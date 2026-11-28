@@ -2,7 +2,7 @@ import * as gw from '../packages/gamma-world-rules/index.js';
 import { readCampaign } from './campaign.js';
 import { survivorStatus } from './roster.js';
 import { loadRegion } from './world.js';
-import { mountCombat } from './combat-scene.js';
+import { mountCombat, fatigueTrack } from './combat-scene.js';
 
 const $ = id => document.getElementById(id), el = (tag, text = '', cls = '') => { const n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; };
 const TYPE = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated animal', plant: 'Mutated plant', robot: 'Robot' };
@@ -60,6 +60,7 @@ function frames(state) {
     $('worldHpFill').style.width = `${100 * Math.max(0, me.hp) / me.maxHp}%`;
     $('pcHp').className = 'hp-track ' + (me.hp / me.maxHp > .6 ? '' : me.hp / me.maxHp > .3 ? 'warn' : 'low');
     $('pcHpText').textContent = `${me.hp} / ${me.maxHp} HP`;
+    $('pcFatigue').replaceChildren(...[fatigueTrack(me)].filter(Boolean));
     $('stats').textContent = `${TYPE[me.species] ?? me.species} · MS ${me.attributes.MS} · DX ${me.attributes.DX}`;
     $('pcConds').replaceChildren(...[me.poisoned && cond('poison', `Poisoned: ${Math.max(0, me.poisoned.deadline - state.round)} more rounds to take an antidote`), me.bleeding && cond('bleed', 'Bleeding: bind the wound')].filter(Boolean));
     const allies = state.actors.filter(a => a.ally);
@@ -69,7 +70,8 @@ function frames(state) {
         line.append(el('strong', a.name), el('span', `AC ${a.armorClass}`));
         bar.style.width = `${100 * Math.max(0, a.hp) / a.maxHp}%`;
         track.append(bar);
-        body.append(line, track, el('small', `${Math.max(0, a.hp)} / ${a.maxHp}${a.fled ? ' · Fled' : ''}`));
+        const tire = a.hp > 0 && !a.fled ? fatigueTrack(a, { text: false }) : null;
+        body.append(line, track, ...(tire ? [tire] : []), el('small', `${Math.max(0, a.hp)} / ${a.maxHp}${a.fled ? ' · Fled' : ''}`));
         box.append(el('div', a.name[0], 'portrait'), body);
         return box;
     }));

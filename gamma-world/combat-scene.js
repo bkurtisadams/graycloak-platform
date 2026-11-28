@@ -12,6 +12,18 @@ const STEP = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0], arrowup: [0, -1], a
 const CAMPAIGN_WALLS = [{ x: 6, y: 3 }, { x: 6, y: 4 }, { x: 6, y: 5 }, { x: 9, y: 6 }];
 const PRACTICE_NAMES = ['Thistle', 'Sable', 'Bracken', 'Ember'], PRACTICE_STOCK = ['badger', 'bear', 'dog', 'cat'];
 
+// Fatigue bar for a unit frame: it fills as the fighter tires, turns amber when the penalty begins and red when the weapon cannot be used.
+export function fatigueTrack(a, { text = true } = {}) {
+    const f = gw.fatigueOutlook(a);
+    if (!f.tires) return null;
+    const track = document.createElement('div'), bar = document.createElement('div'), label = f.blocked ? `Too tired to attack · rest ${f.restNeeded}` : f.factor ? `Fatigue −${f.factor} · weapon class ${f.wc} → ${f.wc - f.factor}` : `Fatigue · tires in ${f.ahead} round${f.ahead === 1 ? '' : 's'}`;
+    track.className = `fatigue-track${f.blocked ? ' spent' : f.factor ? ' tired' : ''}`;
+    track.title = `${label}${a.exhausted ? ' (doubled: no rest)' : ''}. Fatigue builds each round of fighting; a round spent resting takes one off.`;
+    bar.style.width = `${Math.round(100 * f.fill)}%`;
+    track.append(bar);
+    if (text) { const s = document.createElement('span'); s.textContent = label; track.append(s); }
+    return track;
+}
 const SEEN = { natural: 'natural attack', radiate: 'radiation', poison: 'poison', laser: 'laser fire' };
 
 export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false } = {}) {

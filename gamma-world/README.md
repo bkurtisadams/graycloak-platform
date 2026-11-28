@@ -452,3 +452,13 @@ Automated-referee policies (not from the book): which key each action holds, and
 
 Tests: 146 game tests and 3 lobby tests pass. Checked in headless Chrome at 1440x900: a campaign fight, practice, mouse targeting and the Stop button.
 
+## v0.6.26 — fatigue bar
+
+Extract over v0.6.25 at the repository root. No save or schema changes. No rule changed.
+
+- Fatigue is now shown under hit points on the survivor's frame for the whole fight, and as a thin bar on each companion's frame. Fatigue builds, so the bar fills: empty when fresh, filling round by round toward the round the weapon and armour begin to tire the fighter ("tires in 13 rounds"), amber once the penalty has begun ("Fatigue −2 · weapon class 3 → 1"), red when the weapon cannot be used. A round spent resting takes one off, as before.
+- It went unnoticed in testing because, by the fatigue table, a long sword only begins to tire on the 14th round of a fight (a two-handed sword on the 11th, a dagger on the 18th), and nothing was shown until then.
+- `fatigueOutlook()` in the rules package supplies the count; the bar does no arithmetic of its own. Robots and unarmed fighters show no bar.
+
+Tests: 147 game tests and 3 lobby tests pass. Checked in headless Chrome: practice with two companions, and a campaign fight.
+

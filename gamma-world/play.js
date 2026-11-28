@@ -3,7 +3,7 @@ import { STOCK, purse, owned, characterFor, buy, sell, equip, rest, repair, awar
 import { manifestRadiation, readCampaign, selectRecord, updateEntry, applyProgress } from './campaign.js';
 import { sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepToward, sitePosition, startOf, ancestry, exitTo, clockOf, addMinutes, describeDistance, describeTime, FIRST_SCENE } from './scenes.js';
 import { loadRegion } from './world.js';
-import { mountCombat } from './combat-scene.js';
+import { mountCombat, fatigueTrack } from './combat-scene.js';
 import { party, followers, seekCompanion, approach, takeOn, dismiss, payWages, describe, WAGE, OFFER } from './party.js';
 // The country outside the valley is read from the campaign map before the first draw. Without it the valley still plays.
 let worldError = null;
@@ -760,6 +760,7 @@ function drawFrames() {
     $('pcHp').className = 'hp-track ' + hpClass(hp, max);
     $('pcHpText').textContent = c ? `${hp} / ${max} HP` : '';
     $('stats').textContent = c ? `${(me?.experience ?? c.experience).toLocaleString('en-US')} XP · ${TYPE[c.species] ?? c.species}` : '';
+    $('pcFatigue').replaceChildren(...[me && c ? fatigueTrack(me) : null].filter(Boolean));
     const due = (entry?.radiation ?? []).filter(r => !r.done), marks = [];
     if (me?.poisoned) marks.push(cond('poison', `Poisoned: ${Math.max(0, me.poisoned.deadline - fight.round)} more round${me.poisoned.deadline - fight.round === 1 ? '' : 's'} to take an antidote`, 'bad'));
     if (me ? me.bleeding : c?.bleeding) marks.push(cond('bleed', 'Bleeding: bind the wound', 'bad'));
@@ -782,7 +783,8 @@ function drawFrames() {
         track.className = 'hp-track ' + hpClass(now, ch.maxHp);
         bar.style.width = `${100 * Math.max(0, now) / ch.maxHp}%`;
         track.append(bar);
-        body.append(line, track, el('small', `${Math.max(0, now)} / ${ch.maxHp} · ${a?.fled ? 'Fled' : m.role === 'follower' ? 'Follower' : 'Hireling'} · ${m.stock || m.species}${m.wage ? ` · ${m.wage} a day` : ''}`));
+        const tire = a && a.hp > 0 && !a.fled ? fatigueTrack(a, { text: false }) : null;
+        body.append(line, track, ...(tire ? [tire] : []), el('small', `${Math.max(0, now)} / ${ch.maxHp} · ${a?.fled ? 'Fled' : m.role === 'follower' ? 'Follower' : 'Hireling'} · ${m.stock || m.species}${m.wage ? ` · ${m.wage} a day` : ''}`));
         box.append(port, body);
         return box;
     }));

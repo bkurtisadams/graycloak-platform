@@ -178,3 +178,17 @@ test('creature frame: discovery shows only what has been seen; open statistics s
     }
     finally { t.restore(); }
 });
+
+test('fatigue builds: the outlook counts down to the round the penalty begins, and resting pushes it back', () => {
+    const base = gw.generateCharacter({ species: 'psh', name: 'Tiring', rng: () => .5 }), ch = gw.deriveCharacter(base, gw.mutationDraft(base, 'selected'), [], { armorId: 'none', weaponId: 'long-sword' });
+    const p = { ...gw.beginInteractive(gw.createEncounter(ch, { creature: 'badder', count: 1, meeting: false, surprisePossible: false }), { rng: () => .5 }).actors[0], attributes: { ...ch.attributes, PS: 10 }, exhausted: false };
+    const at = (fightRounds, rest = 0) => gw.fatigueOutlook({ ...p, fightRounds, rest });
+    assert.deepEqual([at(0).tires, at(0).ahead, at(0).fill, at(0).factor], [true, 13, 0, 0], 'a long sword tires on the 14th round');
+    assert.deepEqual([at(12).ahead, at(12).factor], [1, 0]);
+    assert.ok(at(6).fill > at(0).fill && at(12).fill > at(6).fill && at(12).fill < 1);
+    assert.deepEqual([at(13).ahead, at(13).factor, at(13).fill], [0, 1, 1]);
+    assert.deepEqual([at(15).factor, at(15).blocked, at(16).blocked], [3, true, true], 'weapon class 3: unusable at a penalty of 3');
+    assert.deepEqual([at(13, 1).factor, at(13, 1).ahead], [0, 1], 'a round of rest takes one off');
+    assert.equal(gw.fatigueOutlook({ ...p, species: 'robot' }).tires, false);
+    assert.equal(gw.fatigueOutlook({ ...p, hp: 0 }).tires, false);
+});
