@@ -65,6 +65,7 @@ export function routeMovement(kilometers, { fatigued = false } = {}) { if (!Numb
     throw new RangeError('Referee walking rate must be 1–10 km per route turn'); return { seconds: 14400, kilometers: kilometers * (fatigued ? .5 : 1) }; }
 export * from './equipment.js';
 export * from './character-mechanics.js';
+export * from "./battlefield.js";
 export * from "./encounter.js";
 export * from "./technology.js";
 export * from "./actions.js";

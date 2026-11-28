@@ -125,9 +125,11 @@ function drawScene() {
             const site = sc.sites.find(t => t.x === x && t.y === y), wall = sc.blocked.has(`${x},${y}`), b = el('button');
             if (site && !hex) { const tag = el('span', site.name); tag.className = 'site-label'; b.append(tag); }
             if (hex) { b.style.setProperty('--x', x); b.style.setProperty('--y', y + (x & 1) / 2); if (sc.terrain) { const t = sc.terrain[y * sc.cols + x]; b.title = sc.terrainNames[t] ?? t; } }
-            b.className = `cell ${wall ? 'wall' : ''} ${site ? 'site' : ''} ${site?.kind === 'exit' ? 'exit' : ''}${hex && sc.terrain ? ` t-${TERRAIN_FILL[sc.terrain[y * sc.cols + x]] ? sc.terrain[y * sc.cols + x] : 'unknown'}` : ''}`;
+            const shelter = !hex && sc.cover?.find(c => c.x === x && c.y === y);
+            b.className = `cell ${wall ? 'wall' : ''} ${site ? 'site' : ''} ${shelter ? `cover cover-${shelter.kind}` : ''} ${site?.kind === 'exit' ? 'exit' : ''}${hex && sc.terrain ? ` t-${TERRAIN_FILL[sc.terrain[y * sc.cols + x]] ? sc.terrain[y * sc.cols + x] : 'unknown'}` : ''}`;
             b.dataset.x = x;
             b.dataset.y = y;
+            if (shelter) b.title = `${gw.COVER[shelter.kind].label[0].toUpperCase()}${gw.COVER[shelter.kind].label.slice(1)}: AC +${gw.COVER[shelter.kind].ac} against attacks from a distance, ${gw.COVER[shelter.kind].hit} to hit for whoever stands here`;
             if (site) b.title = site.name;
             b.disabled = wall;
             cells.push(b);
@@ -515,25 +517,33 @@ function combatChanged(state) {
     const sc = combat.scene, north = el('i', 'N ↑'), view = el('i');
     north.className = 'north';
     view.className = 'view';
-    $('minimap').replaceChildren(...state.actors.filter(a => a.hp > 0 && !a.fled).map(a => mapDot(sc, a.id === 'player' ? 'p' : a.side === 'right' ? 'e' : 'a', a.x, a.y)), view, north);
+    $('minimap').replaceChildren(...[...sc.blocked].map(k => mapDot(sc, 'w', ...k.split(',').map(Number))), ...state.actors.filter(a => a.hp > 0 && !a.fled).map(a => mapDot(sc, a.id === 'player' ? 'p' : a.side === 'right' ? 'e' : 'a', a.x, a.y)), view, north);
     drawView();
     $('site').textContent = 'Combat';
     $('dayLabel').textContent = state.status === 'active' ? `Round ${state.round}` : 'Fight over';
     $('placeTitle').textContent = `Combat · ${homeScene().name}`;
+    $('worldScale').style.width = worldZoom * sc.scale.cells + 'px';
+}
+// The ground for a new fight: the survivor's own map when it is drawn at 3 m squares, otherwise a field made for the terrain underfoot.
+function combatField() {
+    const sc = homeScene(), p = entry.position;
+    if (sc.layout !== 'hex' && sc.cellMeters === 3) return gw.sceneField(sc, p);
+    return gw.generateField(sc.terrain ? sc.terrain[p.y * sc.cols + p.x] : sc.ground ?? 'clear');
 }
 function enterCombat() {
-    const sc = combat.scene, mm = $('minimap');
+    const sc = combat.scene, home = homeScene(), same = sc.home === home.id, mm = $('minimap');
     selected = null;
     hovered = null;
     drawn = null;
     combatChrome(true);
     mm.style.aspectRatio = `${sc.cols} / ${sc.rows}`;
     mm.style.backgroundImage = '';
-    $('minimapName').textContent = sc.name;
+    $('minimapName').textContent = same ? home.name : sc.name;
     $('minimapScale').textContent = '3 m per square';
     $('worldScaleLabel').textContent = sc.scale.label;
-    $('sceneTrail').replaceChildren(...[...ancestry(homeScene()).map(n => n.name), sc.name].map((name, i, all) => {
-        const here = i === all.length - 1, b = el('button', name);
+    // A fight on the survivor's own map is not a new place: the trail keeps the map's name and the view stays where it was.
+    $('sceneTrail').replaceChildren(...[...ancestry(home).map(n => n.name), ...(same ? [] : [sc.name])].map((name, i, all) => {
+        const here = i === all.length - 1, b = el('button', here && same ? `${name} · fight` : name);
         b.type = 'button';
         b.disabled = true;
         b.setAttribute('aria-pressed', String(here));
@@ -541,10 +551,11 @@ function enterCombat() {
         return b;
     }).slice(-3));
     combatChanged(combat.getState());
-    fitWorld();
+    if (same) zoomWorld(worldZoom);
+    else fitWorld();
 }
 function endCombat(last) {
-    const id = entry.id;
+    const id = entry.id, vp = $('viewport'), keep = last?.field?.sceneId && last.field.sceneId === homeScene().id ? { zoom: worldZoom, left: vp.scrollLeft, top: vp.scrollTop } : null;
     if (last?.status === 'active') printedByCharacter.set(id, last.log.length);
     else printedByCharacter.delete(id);
     combat?.dispose();
@@ -553,6 +564,7 @@ function endCombat(last) {
     closeWindow();
     drawn = null;
     load(id);
+    if (keep) { zoomWorld(keep.zoom); vp.scrollLeft = keep.left; vp.scrollTop = keep.top; drawView(); }
     showTab('chat');
     log('Returned to exploration.');
 }
@@ -565,7 +577,7 @@ function beginCombat() {
     try {
         closeWindow();
         showTab('chat');
-        combat = mountCombat({ openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat });
+        combat = mountCombat({ field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat });
         enterCombat();
     }
     catch (e) {

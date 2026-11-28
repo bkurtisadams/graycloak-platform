@@ -227,3 +227,17 @@
 .unit-frame .fatigue-track.spent > div{background:#c9614f;}
 .unit-frame .fatigue-track span{position:absolute;inset:0;text-align:center;font-size:9.5px;font-weight:700;line-height:12px;color:#f6f1dc;text-shadow:0 0 2px #000,0 1px 2px #000;white-space:nowrap;}
 .unit-frame.member .fatigue-track{height:5px;}
+/* v0.6.27: battlefields. Ground tints the field; blockers read as what they are; cover squares carry a mark that survives the reachable tint. */
+#board.combat.g-forest .cell:not(.wall):not(.reachable){background:#56704a;}
+#board.combat.g-ruins .cell:not(.wall):not(.reachable){background:#7a7461;}
+#board.combat.g-rough .cell:not(.wall):not(.reachable){background:#847a5c;}
+#board.combat.g-marsh .cell:not(.wall):not(.reachable){background:#5c7462;}
+#board.combat.g-forest .cell.wall{background:radial-gradient(circle at 50% 50%,#1f3324 0 38%,#2f4a31 39% 62%,transparent 63%),#4a6340 !important;}
+#board.combat.g-rough .cell.wall,#board.combat.g-open .cell.wall{background:radial-gradient(ellipse at 50% 55%,#5d5a52 0 52%,transparent 53%),#847a5c !important;}
+#board.combat.g-marsh .cell.wall{background:radial-gradient(ellipse at 50% 50%,#3d6373 0 60%,transparent 61%),#5c7462 !important;}
+#board .cell.cover{position:relative;}
+#board .cell.cover::before{content:"";position:absolute;inset:12%;border-radius:5px;pointer-events:none;}
+#board .cell.cover-light::before{border:2px dashed #2f4a2c;background:repeating-linear-gradient(45deg,#2f4a2c55 0 3px,transparent 3px 8px);}
+#board .cell.cover-heavy::before{border:2px solid #3b3a35;background:repeating-linear-gradient(45deg,#3b3a3588 0 4px,transparent 4px 7px),repeating-linear-gradient(-45deg,#3b3a3588 0 4px,transparent 4px 7px);}
+#board.combat .cell.site:not(.actor){background:#a08b59;}
+#turnChip .cover-note{color:#cfe0b8 !important;font-weight:600 !important;}

@@ -9,7 +9,6 @@ const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew'
 const ICON = { attack: 'attack', throw: 'throw', bind: 'bleed', flee: 'flee', parley: 'talk', gift: 'gift' };
 const WEAPON = ['attack', 'throw'];
 const STEP = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0], arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0] };
-const CAMPAIGN_WALLS = [{ x: 6, y: 3 }, { x: 6, y: 4 }, { x: 6, y: 5 }, { x: 9, y: 6 }];
 const PRACTICE_NAMES = ['Thistle', 'Sable', 'Bracken', 'Ember'], PRACTICE_STOCK = ['badger', 'bear', 'dog', 'cat'];
 
 // Fatigue bar for a unit frame: it fills as the fighter tires, turns amber when the penalty begins and red when the weapon cannot be used.
@@ -24,9 +23,10 @@ export function fatigueTrack(a, { text = true } = {}) {
     if (text) { const s = document.createElement('span'); s.textContent = label; track.append(s); }
     return track;
 }
+const GROUNDS = ['open', 'forest', 'ruins', 'rough', 'marsh', 'interior'];
 const SEEN = { natural: 'natural attack', radiate: 'radiation', poison: 'poison', laser: 'laser fire' };
 
-export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false } = {}) {
+export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false, field = null } = {}) {
     const $ = id => root.querySelector('#' + id);
     const make = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const campaign = !!characterId;
@@ -58,7 +58,9 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                 const saved = e.encounter;
                 if (previous ? (!saved || saved.round !== previous.round || saved.seconds !== previous.seconds || (saved.revision ?? 0) !== (previous.revision ?? 0)) : !!saved)
                     throw Error('Encounter changed in another tab. Reload to resume.');
-                const stored = storeCombat(e, next);
+                const me = next.actors.find(a => a.id === 'player'), here = next.field?.sceneId && (e.scene ?? null) === next.field.sceneId;
+                // A fight on the survivor's own map leaves them where they ended it.
+                const stored = { ...storeCombat(e, next), ...(here ? { position: { x: me.x, y: me.y } } : {}) };
                 return next.status === 'active' ? stored : settleExperience(stored, e.progress?.experience ?? 0, next.actors.find(a => a.id === 'player').attributes);
             });
         state = next;
@@ -76,7 +78,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             surprisePossible: campaign || setup.surprise !== false,
             meeting: campaign || !setup.hostile,
             intelligentMorale: true,
-            blocked: campaign ? CAMPAIGN_WALLS : [],
+            // The ground: the map the survivor stands on when it is at 3 m squares, otherwise a field made for the terrain.
+            field: campaign ? field?.() ?? gw.generateField('clear') : gw.generateField(setup.ground ?? 'clear'),
         });
         if (pending?.site) fresh.site = pending.site;
         state = null;
@@ -84,10 +87,11 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         targetId = null;
         auto = null;
         printed = old ? Math.min(initialPrinted, state.log.length) : 0;
-        scene = { id: 'combat', name: 'Combat', layout: 'square', cols: state.width, rows: state.height, open: { x: 0, y: 0, cols: state.width, rows: state.height }, cellMeters: 3, scale: { cells: 2, label: '6 m' }, sites: [], blocked: new Set(), parent: null };
+        scene = { id: 'combat', name: 'Combat', layout: 'square', cols: state.width, rows: state.height, open: { x: 0, y: 0, cols: state.width, rows: state.height }, cellMeters: 3, scale: { cells: 2, label: '6 m' }, sites: [], blocked: new Set(state.blocked.map(b => `${b.x},${b.y}`)), parent: null, home: state.field?.sceneId ?? null };
         const board = $('board');
         board.classList?.remove('hex', 'has-image');
-        board.classList?.add('combat');
+        board.classList?.remove(...GROUNDS.map(g => `g-${g}`));
+        board.classList?.add('combat', `g-${state.field?.ground ?? 'open'}`);
         board.style.backgroundImage = '';
         board.style.setProperty('--cols', state.width);
         board.style.setProperty('--rows', state.height);
@@ -169,19 +173,25 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         host.append(box);
     }
     function drawBoard(ended) {
-        const reachable = new Set(), cells = [];
+        const reachable = new Set(), cells = [], p = player(), span = Math.ceil(gw.movementLimit(p, 'charge') / 3) + 1;
+        const cover = new Map((state.cover ?? []).map(c => [`${c.x},${c.y}`, c.kind])), labels = new Map((state.field?.labels ?? []).map(l => [`${l.x},${l.y}`, l.name]));
+        const feature = gw.GROUND_FEATURES[state.field?.ground] ?? gw.GROUND_FEATURES.open, interior = state.field?.ground === 'interior';
         if (!ended)
-            for (let y = 0; y < state.height; y++)
-                for (let x = 0; x < state.width; x++)
+            for (let y = Math.max(0, p.y - span); y <= Math.min(state.height - 1, p.y + span); y++)
+                for (let x = Math.max(0, p.x - span); x <= Math.min(state.width - 1, p.x + span); x++)
                     if (gw.interactivePath(state, x, y)?.length) reachable.add(`${x},${y}`);
         for (let y = 0; y < state.height; y++)
             for (let x = 0; x < state.width; x++) {
-                const a = state.actors.find(a => !a.fled && a.x === x && a.y === y && a.hp > 0) ?? state.actors.find(a => !a.fled && a.x === x && a.y === y);
-                const cell = make('button', '', ['cell', gw.blockedCell(state, x, y) ? 'wall' : '', Math.abs(y - (5 + Math.sin(x * .45) * 1.5)) < 1.1 ? 'road' : (x + y) % 7 === 0 ? 'woods' : '', reachable.has(`${x},${y}`) ? 'reachable' : '', a ? 'actor' : '', a && a.id === targetId ? 'selected' : '', a?.id === 'player' ? 'pc' : ''].filter(Boolean).join(' '));
+                const k = `${x},${y}`, a = state.actors.find(a => !a.fled && a.x === x && a.y === y && a.hp > 0) ?? state.actors.find(a => !a.fled && a.x === x && a.y === y);
+                const wall = gw.blockedCell(state, x, y), kind = cover.get(k), label = labels.get(k);
+                const cell = make('button', '', ['cell', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', reachable.has(k) ? 'reachable' : '', a ? 'actor' : '', a && a.id === targetId ? 'selected' : '', a?.id === 'player' ? 'pc' : ''].filter(Boolean).join(' '));
                 cell.type = 'button';
                 cell.dataset.x = x;
                 cell.dataset.y = y;
-                cell.setAttribute('aria-label', a ? `${a.name}, ${a.side === 'left' ? a.hp + ' HP' : injury(a)}, column ${x + 1}, row ${y + 1}` : `Column ${x + 1}, row ${y + 1}`);
+                const what = wall ? (interior ? 'Wall' : feature.blocker) : kind ? `${interior ? gw.COVER[kind].label[0].toUpperCase() + gw.COVER[kind].label.slice(1) : feature[kind]} (${gw.COVER[kind].label}: AC +${gw.COVER[kind].ac} against attacks from a distance, ${gw.COVER[kind].hit} to hit for whoever stands here)` : label ?? '';
+                if (what) { cell.title = what; cell.dataset.what = what; }
+                cell.setAttribute('aria-label', a ? `${a.name}, ${a.side === 'left' ? a.hp + ' HP' : injury(a)}, column ${x + 1}, row ${y + 1}${kind ? `, in ${gw.COVER[kind].label}` : ''}` : `${what ? what + ', ' : ''}column ${x + 1}, row ${y + 1}`);
+                if (label && !a) cell.append(make('span', label, 'site-label'));
                 if (a) {
                     cell.append(make('span', (a.name || 'P')[0].toUpperCase() + (a.side === 'right' ? a.name.match(/\d+$/)?.[0] ?? '' : ''), `token ${a.side === 'right' ? 'npc' : a.ally ? 'ally' : ''} ${a.hp <= 0 || a.fled ? 'dead' : ''}${auto?.targetId === a.id ? ' marked' : ''}`));
                     if (a.side === 'right') cell.append(make('small', injury(a), 'token-caption'));
@@ -204,7 +214,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         // Creatures are reported by condition, not by number: four bands from uninjured down to near death.
         const left = t.hp <= 0 ? 0 : Math.max(1, Math.ceil(4 * t.hp / t.maxHp));
         [...$('foeBands').children].forEach((b, i) => { b.className = i < left ? 'on' : ''; });
-        $('foeState').textContent = `${mood ? mood[0].toUpperCase() + mood.slice(1) : 'Hostile'} · ${injury(t).toLowerCase()} · ${gw.distance(p, t).toFixed(0)} m`;
+        const shelter = gw.coverOf(state, t);
+        $('foeState').textContent = `${mood ? mood[0].toUpperCase() + mood.slice(1) : 'Hostile'} · ${injury(t).toLowerCase()} · ${gw.distance(p, t).toFixed(0)} m${shelter ? ` · in ${shelter.label}` : ''}`;
         // Discovery: only what can be seen (a weapon in hand) and what it has been seen to do. Open statistics: the printed numbers.
         const seen = [weapon && `carries ${weapon.toLowerCase()}`, ...(t.seen ?? []).filter(k => SEEN[k]).map(k => SEEN[k])].filter(Boolean);
         $('foeAttack').textContent = open
@@ -263,6 +274,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             make('span', ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`),
             ended ? null : make('span', `${left} m left`),
             !ended && tired.factor ? make('span', `Fatigue −${tired.factor}: ${tired.blocked ? 'too tired to attack' : `weapon class ${tired.wc} → ${tired.wc - tired.factor}`}`) : null,
+            !ended && gw.coverOf(state, p) ? make('span', `In ${gw.coverOf(state, p).label}: AC +${gw.coverOf(state, p).ac} from a distance, ${gw.coverOf(state, p).hit} to hit`, 'cover-note') : null,
             pill,
             make('span', ended ? 'Enter: leave' : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
         ].filter(Boolean));
@@ -288,7 +300,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const x = +cell.dataset.x, y = +cell.dataset.y, path = gw.interactivePath(state, x, y, paceOf(e));
         if (path?.length) {
             for (const q of path) { const n = $('board').children[q.y * state.width + q.x]; if (n) n.className += ' path'; }
-            cell.title = `Move ${gw.pathDistance(player(), path).toFixed(1)} m`;
+            cell.title = `Move ${gw.pathDistance(player(), path).toFixed(1)} m${cell.dataset.what ? ` · ${cell.dataset.what}` : ''}`;
         }
         else if (!(x === player().x && y === player().y)) {
             cell.className += ' unreachable-preview';
@@ -325,7 +337,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         board.removeEventListener?.('pointerover', onOver);
         board.removeEventListener?.('pointerleave', clearPreview);
         board.removeEventListener?.('click', onClick);
-        board.classList?.remove('combat');
+        board.classList?.remove('combat', ...GROUNDS.map(g => `g-${g}`));
         $('viewport')?.parentElement?.querySelector?.('.result-banner')?.remove();
         $('combatBar').replaceChildren();
         $('foeFrame').hidden = true;

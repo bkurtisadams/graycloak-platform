@@ -462,3 +462,27 @@ Extract over v0.6.25 at the repository root. No save or schema changes. No rule 
 
 Tests: 147 game tests and 3 lobby tests pass. Checked in headless Chrome: practice with two companions, and a campaign fight.
 
+## v0.6.27 — fights where you stand, fields by terrain, cover
+
+Extract over v0.6.26 at the repository root. No save or schema changes; a fight saved in v0.6.26 resumes on its old field.
+
+- A fight on a map already drawn at 3 m squares (the Ape Village, and any later interior) is fought on that map: its walls, its named places, the survivor on the square they stood on, companions beside them. The view does not jump or refit, and the trail keeps the map's name ("Ape Village · fight"). When it ends the survivor is on the square where they finished; the creatures are gone.
+- Anywhere else (Eden Valley, the region) a 15 by 11 field is made for the ground underfoot: forest (trees, undergrowth, fallen trunks), ruins and city (wall fragments, low walls, rubble), hills, mountains and wastes (outcrops, scrub, boulders), marsh (pools, reeds), open ground (a few rocks and brush). The two ends are kept clear and the sides can always reach each other. The fixed four-wall field is gone. Practice combat has a Ground choice.
+- Cover, by the referee's ruling of 28 Nov 2026: light cover gives +2 armour class and -1 to hit; heavy cover gives +4 and -2. `COVER` in `packages/gamma-world-rules/battlefield.js` holds the numbers. Cover squares are marked on the board (dashed for light, cross-hatched for heavy) and can be stood in. The log says when cover counted.
+- Creatures and companions now move by the way round walls instead of straight at the target, so a hut or a wall no longer strands them.
+- Everything is one encounter engine: `createEncounter` takes a `field` (from `sceneField()` for a drawn map, `generateField()` for terrain); `deploy()` places the two sides on a drawn map.
+- The Ape Village has six placeholder cover squares (log piles, a fence line, a cart, a stone stack) so the rule can be tried there.
+
+Automated-referee policies in this version, for review (none are from the book):
+- Cover applies to a fighter standing in a cover square. The armour class bonus counts only against attacks from a square that is not adjacent; the to-hit penalty is on every weapon, natural or laser attack that fighter makes.
+- Cover affects blows rolled against armour class only (weapons, natural attacks, the laser), not mental attacks, radiation, poison or mutation powers.
+- Armour class improved by cover does not go below 1.
+- On a drawn map the creatures appear in sight of the survivor, 30 m off or more when the map allows and otherwise as far off as it allows, and arrive together.
+- Withdrawing leaves the survivor on the square where they stood.
+- What each kind of ground puts on a field, and how much. Nothing slows movement yet.
+- Shooting past allies or into a melee carries no penalty and no risk to friends.
+
+Not in this version: creatures still fight only hand to hand (ranged AI and its use of line of sight come next).
+
+Tests: 151 game tests and 3 lobby tests pass. Checked in headless Chrome at 1440x900: a fight inside the Ape Village from start to withdrawal (position and view kept), a fight on a generated field, and practice on forest and ruins.
+

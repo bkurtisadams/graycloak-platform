@@ -192,3 +192,74 @@ test('fatigue builds: the outlook counts down to the round the penalty begins, a
     assert.equal(gw.fatigueOutlook({ ...p, species: 'robot' }).tires, false);
     assert.equal(gw.fatigueOutlook({ ...p, hp: 0 }).tires, false);
 });
+
+const fighter = (weaponId = 'long-sword') => { const base = gw.generateCharacter({ species: 'psh', name: 'Field', rng: () => .5 }); return gw.deriveCharacter(base, gw.mutationDraft(base, 'selected'), [], { armorId: 'hide', weaponId }); };
+const seeded = (n = 1) => () => (n = (n * 16807) % 2147483647) / 2147483647;
+
+test('generated fields: features by ground, both ends clear, and the two sides can always reach each other', () => {
+    assert.deepEqual(['forest', 'heavy-forest', 'city', 'hills', 'swamp', 'grassland', 'water', undefined].map(gw.groundFor), ['forest', 'forest', 'ruins', 'rough', 'marsh', 'open', 'open', 'open']);
+    for (const terrain of ['clear', 'forest', 'ruins', 'mountains', 'marsh'])
+        for (let seed = 1; seed <= 40; seed++) {
+            const f = gw.generateField(terrain, { rng: seeded(seed) }), marks = [...f.blocked, ...f.cover];
+            assert.deepEqual([f.width, f.height, f.sceneId], [15, 11, null]);
+            assert.ok(marks.every(c => c.x >= 4 && c.x <= 10 && c.y >= 0 && c.y < 11), 'features stay off the two ends');
+            assert.equal(new Set(marks.map(c => `${c.x},${c.y}`)).size, marks.length, 'no square holds two features');
+            assert.ok(gw.flood(f, { x: 2, y: 5 }).has('11,5'), `${terrain} ${seed}: the sides can reach each other`);
+            assert.ok(f.cover.every(c => gw.COVER[c.kind]));
+        }
+    const forest = gw.generateField('forest', { rng: seeded(7) }), open = gw.generateField('clear', { rng: seeded(7) });
+    assert.ok(forest.blocked.length > open.blocked.length && forest.cover.length > open.cover.length);
+    assert.ok(gw.generateField('ruins', { rng: seeded(3) }).cover.some(c => c.kind === 'heavy'));
+});
+
+test('a fight on a 3 m map uses that map: walls kept, survivor where they stood, creatures in sight 30 m off or as far as the map allows', () => {
+    const walls = new Set(), put = (x, y) => walls.add(`${x},${y}`);
+    for (let x = 0; x < 28; x++) { put(x, 0); put(x, 19); }
+    for (let y = 0; y < 20; y++) { put(0, y); put(27, y); }
+    for (let y = 2; y <= 4; y++) for (let x = 11; x <= 16; x++) put(x, y);
+    const scene = { id: 'village', cols: 28, rows: 20, blocked: walls, cover: [{ x: 12, y: 11, kind: 'light' }], sites: [{ x: 14, y: 10, name: 'Fire pit' }] }, at = { x: 14, y: 10 };
+    for (let seed = 1; seed <= 25; seed++) {
+        const s = gw.createEncounter(fighter(), { creature: 'badder', count: 3, field: gw.sceneField(scene, at), rng: seeded(seed), allies: [gw.generateCompanion({ species: 'animal', stock: 'dog', name: 'Rex' })] });
+        const me = s.actors[0], friend = s.actors[1], foes = s.actors.filter(a => a.side === 'right'), spots = s.actors.map(a => `${a.x},${a.y}`);
+        assert.deepEqual([s.width, s.height, s.field.sceneId, s.blocked.length, s.cover.length, s.field.labels[0].name], [28, 20, 'village', walls.size, 1, 'Fire pit']);
+        assert.deepEqual([me.x, me.y], [14, 10]);
+        assert.ok(Math.max(Math.abs(friend.x - 14), Math.abs(friend.y - 10)) === 1, 'the companion stands beside the survivor');
+        assert.equal(new Set(spots).size, spots.length);
+        assert.ok(spots.every(k => !walls.has(k)));
+        assert.ok(gw.distance(me, foes[0]) >= 30 && gw.lineOfSight(s, me, foes[0]), `seed ${seed}: first creature in sight, 30 m off or more`);
+        assert.ok(foes.every(f => gw.distance(foes[0], f) <= 9), 'the creatures arrive together');
+    }
+    const closet = { id: 'closet', cols: 5, rows: 5, blocked: new Set(), cover: [], sites: [] }, tight = gw.createEncounter(fighter(), { creature: 'badder', count: 1, field: gw.sceneField(closet, { x: 0, y: 0 }) });
+    assert.deepEqual([tight.actors[1].x, tight.actors[1].y], [4, 4], 'no room for 30 m: as far off as the map allows');
+    assert.throws(() => gw.createEncounter(fighter(), { creature: 'badder', count: 8, field: gw.sceneField({ ...closet, cols: 2, rows: 2 }, { x: 0, y: 0 }) }), /No room/);
+});
+
+test("cover (referee's ruling): light +2 AC and -1 to hit, heavy +4 and -2; AC counts against attacks from a distance only", () => {
+    assert.deepEqual([gw.COVER.light.ac, gw.COVER.light.hit, gw.COVER.heavy.ac, gw.COVER.heavy.hit], [2, -1, 4, -2]);
+    const line = (kind, where, foeAt, mode = 'missile', weapon = 'arrow') => {
+        let s = gw.createEncounter(fighter(weapon), { creature: 'badder', count: 1, surprisePossible: false, field: { width: 15, height: 11, ground: 'open', blocked: [], cover: kind ? [{ ...where, kind }] : [], labels: [] }, rng: seeded(11) });
+        s = gw.beginInteractive({ ...s, order: { ...s.order, first: 'left' }, actors: s.actors.map(a => a.id === 'player' ? { ...a, x: 2, y: 5 } : { ...a, ...foeAt }) }, { rng: seeded(11) });
+        const before = s.log.length;
+        s = gw.interactiveCommand(s, { type: 'attack', action: 'weapon', targetId: s.actors[1].id, mode, expectedRevision: s.revision }, { rng: seeded(11) });
+        return s.log.slice(before).join(' | ');
+    };
+    const target = /d20 \d+ vs (\d+)/, need = text => Number(text.match(target)[1]);
+    const far = { x: 8, y: 5 }, open = line(null, far, far), light = line('light', far, far), heavy = line('heavy', far, far);
+    assert.match(light, /Badder 1 is in light cover: AC 4 counts as 2\./);
+    assert.match(heavy, /Badder 1 is in heavy cover: AC 4 counts as 1\./, 'armour class does not go below 1');
+    assert.ok(need(light) > need(open) && need(heavy) >= need(light));
+    assert.doesNotMatch(open, /cover/);
+    const mine = line('heavy', { x: 2, y: 5 }, far);
+    assert.match(mine, /Field attacks from heavy cover: -2 to hit\./);
+    assert.equal(need(mine), need(open), 'the penalty is on the roll, not the number needed');
+    const beside = { x: 3, y: 5 }, melee = line('heavy', beside, beside, 'melee', 'long-sword');
+    assert.doesNotMatch(melee, /counts as/, 'a blow from the next square ignores the cover');
+});
+
+test('creatures close by the way round a wall instead of stopping against it', () => {
+    const wall = Array.from({ length: 9 }, (_, y) => ({ x: 7, y: y + 1 }));
+    let s = gw.createEncounter(fighter(), { creature: 'podog', count: 1, surprisePossible: false, field: { width: 15, height: 11, ground: 'open', blocked: wall, cover: [], labels: [] }, rng: seeded(11) });
+    s = gw.beginInteractive({ ...s, actors: s.actors.map(a => a.id === 'player' ? { ...a, x: 4, y: 5, hp: 500, maxHp: 500 } : { ...a, x: 10, y: 5 }) }, { rng: seeded(11) });
+    for (let i = 0; i < 6 && s.status === 'active' && gw.distance(s.actors[0], s.actors[1]) > 4.3; i++) s = gw.interactiveCommand(s, { type: 'end', expectedRevision: s.revision }, { rng: seeded(11) });
+    assert.ok(gw.distance(s.actors[0], s.actors[1]) <= 4.3, 'the podog went round the wall and reached the survivor');
+});

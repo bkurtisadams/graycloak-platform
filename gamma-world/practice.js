@@ -39,7 +39,7 @@ function character() {
 }
 function options() {
     const picked = bestiary.get($('creature').value);
-    return { character: character(), creature: picked?.key ?? $('creature').value, definition: picked?.definition ?? null, count: Number($('count').value), allies: Number($('allies').value), surprise: $('surprise').checked, hostile: $('hostile').checked, antidotes: ($('antidotes').value.match(/\d+/g) ?? []).map(Number).filter(n => n >= 3 && n <= 18) };
+    return { character: character(), creature: picked?.key ?? $('creature').value, definition: picked?.definition ?? null, count: Number($('count').value), ground: $('ground').value, allies: Number($('allies').value), surprise: $('surprise').checked, hostile: $('hostile').checked, antidotes: ($('antidotes').value.match(/\d+/g) ?? []).map(Number).filter(n => n >= 3 && n <= 18) };
 }
 function post(text) {
     const feed = $('messages'), line = el('div', '', `msg event ${/\bd\d+\b|\d+d\d+/.test(text) ? 'roll' : 'combat'} g-combat`), body = el('div', text, 'text');

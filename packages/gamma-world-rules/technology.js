@@ -44,10 +44,10 @@ export function operateArtifact(a, rng = Math.random) { if (!a.identified)
     throw Error('Identify artifact first'); if (a.definition.capacity && a.charges <= 0)
     throw Error('No energy remaining'); const works = a.functioning ?? (die(100, rng) <= a.functionChance); return { artifact: { ...a, functioning: works, conditionKnown: true, charges: works && a.definition.capacity ? Math.max(0, a.charges - 1) : a.charges }, works }; }
 // Local training range only; armor deflections tracked per target.
-export function laserAttack(a, { ac, distance, deflections = 0, rng = Math.random }) { if (a.definition.name !== TECHNOLOGY.laserPistol.name)
+export function laserAttack(a, { ac, distance, deflections = 0, coverAC = 0, hitModifier = 0, rng = Math.random }) { if (a.definition.name !== TECHNOLOGY.laserPistol.name)
     throw Error('Not a laser pistol'); if (!Number.isFinite(distance) || distance < 0 || distance > 200)
     throw Error('Outside maximum range'); const op = operateArtifact(a, rng); if (!op.works)
-    return { ...op, deflections, hit: false, damage: 0 }; const hit = physicalAttack({ ac, wc: 13, damageDice: 5, damageSides: 6, distance, effectiveRange: 100, rng }); if (hit.hit && deflections < Math.max(0, 3 - ac))
+    return { ...op, deflections, hit: false, damage: 0 }; const hit = physicalAttack({ ac: Math.max(1, ac - coverAC), wc: 13, damageDice: 5, damageSides: 6, distance, effectiveRange: 100, hitModifier, rng }); if (hit.hit && deflections < Math.max(0, 3 - ac))
     return { ...op, ...hit, damage: 0, deflected: true, deflections: deflections + 1 }; return { ...op, ...hit, deflections }; }
 export const ROBOTS = { household: { name: 'General Household Robotoid', hp: 20, ac: 4, stage: 1, backupHours: 4 }, medical: { name: 'Medical Robotoid', hp: 36, ac: 3, stage: 3, backupHours: 24 }, security: { name: 'Security Robotoid', hp: 72, ac: 2, stage: 4, backupHours: null }, engineering: { name: 'Engineering Bot (Standard)', hp: 45, ac: 3, stage: 2, backupHours: 12 } };
 // Explicit local policy: valid credentials + recognized human phenotype; no blanket robot privilege.

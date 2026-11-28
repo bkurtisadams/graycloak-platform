@@ -1,4 +1,5 @@
 // Gamma World 1e (1981), pp.17–21. Local tactical simulation; explicit referee policies in README.
+import { COVER, flood, deploy } from './battlefield.js';
 import { antidoteChance, die, dice, charisma, initiative, physicalAttack, integer, naturalTarget, mentalBlast, characterMovement, receiveDamage, bleedingRound, bindWounds, totalHealing, radiation, characterHazard, physicalPower, PHYSICAL_POWER_RULES, getWeapon, getArmor, equipmentAttack, deriveCharacter, generateCharacter, mutationDraft, laserAttack } from './index.js';
 export const GRID_METERS = 3;
 export const CREATURES = Object.freeze({
@@ -25,11 +26,11 @@ const emptyEffects = () => ({ movementMultiplier: 1, attacksPerRound: 1, mentalR
 function unit(c, id, x, y, side, extra = {}) { return { ...clone(c), id, x, y, side, hd: c.attributes.CN, large: false, intelligent: true, normalMove: 12, fled: false, dying: false, rest: 0, fightRounds: 0, uses: {}, mentalSuccesses: 0, mentalDefenses: 0, plantCharge: 4, ...extra }; }
 function enemy(key, i, rng, definition, count = 1) { const d = definition ?? CREATURES[key]; if (!d)
     throw Error('Unknown creature'); const hp = dice(d.hd, 6, rng), ms = d.ms ?? dice(3, 6, rng); return unit({ name: `${d.name} ${i + 1}`, species: 'creature', attributes: { MS: ms, IN: 10, DX: d.dx, CH: 10, CN: 10, PS: 10 }, hp, maxHp: hp, armorClass: d.ac, mutations: [], equipment: { weaponId: d.weapon ?? null, armorId: 'none' }, effects: { ...emptyEffects(), mentalResistance: ms, poisonResistance: 10, poisonImmune: key === 'podog', radiationResistance: 10 }, reviewRequired: [], experience: 0 }, `npc-${i + 1}`, count > 3 ? 11 + Math.floor(i / 5) * 2 : 11, count > 3 ? 1 + (i % 5) * 2 : 2 + i * 3, 'right', { hd: d.hd, large: d.large, intelligent: d.intelligent, normalMove: d.move, natural: d.natural ?? null, poison: d.poison ?? null, radiate: d.radiate ?? null, drain: d.drain ?? null, creatureKey: key }); }
-export function createEncounter(character, { creature = 'badder', definition = null, allies = [], unwary = false, count = 1, rng = Math.random, surprisePossible = true, blocked = [], meeting = false, intelligentMorale = false } = {}) { if (!character?.selectionComplete || !character.effects || character.hp <= 0)
-    throw Error('Complete a living character first'); integer(count, 1, 8, 'opponents'); const kind = definition ?? CREATURES[creature]; if (!kind) throw Error('Unknown creature'); const places = [[1, 3], [1, 7], [2, 2], [2, 8], [0, 5], [0, 3], [0, 7], [1, 1], [1, 9], [0, 1], [0, 9], [3, 1], [3, 9], [0, 2], [0, 8]]; integer(allies.length, 0, places.length, 'companions'); const player = unit(character, 'player', 2, 5, 'left'), actors = [player, ...allies.map((c, i) => unit(c, `ally-${i + 1}`, places[i][0], places[i][1], 'left', { ally: true, companionId: c.companionId ?? null, moraleAdjust: c.moraleAdjust ?? 0 })), ...Array.from({ length: count }, (_, i) => enemy(creature, i, rng, definition, count))]; /* Travelling fast, a party walks into things "with little or no warning": surprised on 1-3 (policy). */ const order = firstStrike({ leftImmune: !!player.effects.surpriseImmune, possible: surprisePossible, leftOn: unwary ? 3 : 2, rng }); if (creature === 'podog') {
+export function createEncounter(character, { creature = 'badder', definition = null, allies = [], unwary = false, count = 1, rng = Math.random, surprisePossible = true, blocked = [], field = null, meeting = false, intelligentMorale = false } = {}) { if (!character?.selectionComplete || !character.effects || character.hp <= 0)
+    throw Error('Complete a living character first'); integer(count, 1, 8, 'opponents'); const kind = definition ?? CREATURES[creature]; if (!kind) throw Error('Unknown creature'); const places = [[1, 3], [1, 7], [2, 2], [2, 8], [0, 5], [0, 3], [0, 7], [1, 1], [1, 9], [0, 1], [0, 9], [3, 1], [3, 9], [0, 2], [0, 8]]; integer(allies.length, 0, places.length, 'companions'); const player = unit(character, 'player', 2, 5, 'left'), actors = [player, ...allies.map((c, i) => unit(c, `ally-${i + 1}`, places[i][0], places[i][1], 'left', { ally: true, companionId: c.companionId ?? null, moraleAdjust: c.moraleAdjust ?? 0 })), ...Array.from({ length: count }, (_, i) => enemy(creature, i, rng, definition, count))]; /* On a map the survivor is already standing on, everyone is placed on that map; otherwise the two ends of a generated field. */ if (field?.player) { const at = deploy(field, { allies: allies.length, enemies: count, rng }), put = (a, p) => { a.x = p.x; a.y = p.y; }; put(player, at.player); actors.slice(1, 1 + allies.length).forEach((a, i) => put(a, at.allies[i])); actors.slice(1 + allies.length).forEach((a, i) => put(a, at.enemies[i])); } /* Travelling fast, a party walks into things "with little or no warning": surprised on 1-3 (policy). */ const order = firstStrike({ leftImmune: !!player.effects.surpriseImmune, possible: surprisePossible, leftOn: unwary ? 3 : 2, rng }); if (creature === 'podog') {
     order.first = 'right';
     order.mimickedCry = true;
-} return { creatureName: kind.name, intelligentMorale: !!intelligentMorale, meeting: meeting && kind.meeting === 'roll' ? { open: true, speaks: !!kind.speaks, talked: false, gifted: false, result: null } : null, version: 1, round: 1, seconds: 0, width: 15, height: 11, blocked: structuredClone(blocked), actors, order, status: 'active', log: [`Round 1: first strike ${order.first === 'left' ? 'player' : 'creatures'} (${order.left}/${order.right}); ${order.leftSurprised && order.rightSurprised ? 'Both sides surprised' : order.leftSurprised ? 'Your side surprised' : order.rightSurprised ? 'Creatures surprised' : 'Neither side surprised'}.${order.mimickedCry ? ' Podog mimics the prey’s cry and takes first strike.' : ''}`], pendingRulings: [], xpAwarded: 0 }; }
+} return { creatureName: kind.name, intelligentMorale: !!intelligentMorale, meeting: meeting && kind.meeting === 'roll' ? { open: true, speaks: !!kind.speaks, talked: false, gifted: false, result: null } : null, version: 1, round: 1, seconds: 0, width: field?.width ?? 15, height: field?.height ?? 11, blocked: structuredClone(field?.blocked ?? blocked), cover: structuredClone(field?.cover ?? []), field: field ? { ground: field.ground, terrain: field.terrain ?? null, sceneId: field.sceneId ?? null, labels: structuredClone(field.labels ?? []) } : null, actors, order, status: 'active', log: [`Round 1: first strike ${order.first === 'left' ? 'player' : 'creatures'} (${order.left}/${order.right}); ${order.leftSurprised && order.rightSurprised ? 'Both sides surprised' : order.leftSurprised ? 'Your side surprised' : order.rightSurprised ? 'Creatures surprised' : 'Neither side surprised'}.${order.mimickedCry ? ' Podog mimics the prey’s cry and takes first strike.' : ''}`], pendingRulings: [], xpAwarded: 0 }; }
 export const blockedCell = (s, x, y) => (s.blocked ?? []).some(p => p.x === x && p.y === y);
 export function lineOfSight(s, a, b) { const dx = b.x - a.x, dy = b.y - a.y, n = Math.max(Math.abs(dx), Math.abs(dy)) * 2; for (let i = 1; i < n; i++) {
     const x = Math.round(a.x + dx * i / n), y = Math.round(a.y + dy * i / n);
@@ -86,6 +87,8 @@ export function combatFatigue(a) { const weaponId = a?.equipment?.weaponId; if (
 // Fatigue builds with rounds fought. `ahead` is how many more rounds the weapon can be used before the penalty begins (0 once it has);
 // `fill` runs from 0 (fresh) to 1 (the penalty has begun), for a bar that fills as the fighter tires. `tires` is false for those who never do.
 export function fatigueOutlook(a) { const now = combatFatigue(a); if (!a?.equipment?.weaponId || a.hp <= 0) return { ...now, tires: false, ahead: null, fill: 0 }; const until = x => { let n = 0; while (n < 200 && weaponFatigue({ ...x, fightRounds: x.fightRounds + n }) === 0) n++; return n; }; const ahead = until(a), fresh = until({ ...a, fightRounds: 0, rest: 0 }); if (fresh >= 200) return { ...now, tires: false, ahead: null, fill: 0 }; return { ...now, tires: true, ahead, fill: now.factor ? 1 : Math.max(0, Math.min(1, 1 - ahead / Math.max(1, fresh))) }; }
+// Cover (referee's ruling): a fighter standing in a cover square is harder to hit from a distance and attacks at a penalty.
+export function coverOf(s, a) { const c = (s.cover ?? []).find(c => c.x === a.x && c.y === a.y); return c ? COVER[c.kind] ?? null : null; }
 // What the survivor has seen a creature do in this fight; the creature frame shows no more than this unless statistics are open.
 function observe(a, what) { if (a.side !== 'right') return; a.seen ??= []; if (!a.seen.includes(what)) a.seen.push(what); }
 function modeFor(a) { return ['arrow', 'crossbow', 'sling-bullet', 'sling-stone'].includes(a.equipment?.weaponId) ? 'missile' : 'melee'; }
@@ -133,14 +136,14 @@ export function planPlayer(s, plan) { if (s.status !== 'active')
     throw Error('Encounter ended'); return validatePlan(s, s.actors.find(a => a.id === 'player'), plan); }
 function aiPlan(s, a) { const t = s.actors.filter(x => x.side !== a.side && active(x)).sort((p, q) => dist(a, p) - dist(a, q))[0] ?? s.actors.find(x => x.side !== a.side); const action = a.natural ? 'natural' : a.radiate ? 'radiate' : 'weapon', reach = action === 'radiate' ? a.radiate.range : GRID_METERS * Math.SQRT2 + 1e-8; if (!active(t) || action === 'weapon' && getWeapon(a.equipment.weaponId).wc <= weaponFatigue(a))
     return { action: 'rest', move: { x: a.x, y: a.y }, pace: 'normal' }; if (dist(a, t) <= reach)
-    return { action, targetId: t.id, mode: 'melee', move: { x: a.x, y: a.y }, pace: 'normal' }; let best = { x: a.x, y: a.y }, d = dist(a, t); for (let y = 0; y < s.height; y++)
-    for (let x = 0; x < s.width; x++) {
-        const nd = dist({ x, y }, t);
+    return { action, targetId: t.id, mode: 'melee', move: { x: a.x, y: a.y }, pace: 'normal' }; /* Close by the way round: squares are ranked by steps to the target around walls, then by distance. */ const steps = flood(s, t), rank = p => (steps.get(`${p.x},${p.y}`) ?? 1e6) + dist(p, t) / 1e4, span = Math.ceil(movementLimit(a) / GRID_METERS); let best = { x: a.x, y: a.y }, d = rank(a); for (let y = Math.max(0, a.y - span); y <= Math.min(s.height - 1, a.y + span); y++)
+    for (let x = Math.max(0, a.x - span); x <= Math.min(s.width - 1, a.x + span); x++) {
+        const nd = rank({ x, y });
         if (nd < d && findPath(s, a.id, x, y) !== null) {
             best = { x, y };
             d = nd;
         }
-    } return { action: d <= reach ? action : 'advance', targetId: t.id, mode: 'melee', move: best, pace: 'normal' }; }
+    } return { action: dist(best, t) <= reach ? action : 'advance', targetId: t.id, mode: 'melee', move: best, pace: 'normal' }; }
 function note(s, msg) { s.log.push(msg); }
 function moveActor(s, a, p) { if (!active(a))
     return false; const to = p.move; if (!to)
@@ -203,8 +206,14 @@ function attack(s, a, t, p, rng) {
     }
     const d = dist(a, t);
     observe(a, action);
+    // Cover counts for blows that roll against armour class: weapons, natural attacks and the laser. Not mental attacks, radiation or powers.
+    const rolled = ['laser', 'weapon', 'natural', 'plant-8'].includes(action), shelter = rolled && !adjacent(a, t) ? coverOf(s, t) : null, own = rolled ? coverOf(s, a) : null, ac = Math.max(1, t.armorClass - (shelter?.ac ?? 0));
+    if (shelter)
+        note(s, `${t.name} is in ${shelter.label}: AC ${t.armorClass} counts as ${ac}.`);
+    if (own)
+        note(s, `${a.name} attacks from ${own.label}: ${own.hit} to hit.`);
     if (action === 'laser') {
-        const r = laserAttack(a.artifact, { ac: t.armorClass, distance: d, deflections: t.laserDeflections ?? 0, rng });
+        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: shelter?.ac ?? 0, hitModifier: own?.hit ?? 0, distance: d, deflections: t.laserDeflections ?? 0, rng });
         a.artifact = r.artifact;
         t.laserDeflections = r.deflections;
         note(s, `${a.name}: laser ${!r.works ? 'fails to operate' : r.deflected ? 'deflected' : r.hit ? 'hits' : 'misses'}; ${a.artifact.charges} shots left.`);
@@ -214,7 +223,7 @@ function attack(s, a, t, p, rng) {
     }
     if (action === 'weapon') {
         const f = weaponFatigue(a);
-        const r = equipmentAttack({ character: a, weaponId: a.equipment.weaponId, targetAC: t.armorClass, large: t.large, distance: d, mode: p.mode, fatigue: f, rng });
+        const r = equipmentAttack({ character: a, weaponId: a.equipment.weaponId, targetAC: ac, large: t.large, distance: d, mode: p.mode, fatigue: f, situation: own?.hit ?? 0, rng });
         resultRoll(s, a, t, r);
         if (f)
             note(s, `Fatigue reduces weapon class by ${f}.`);
@@ -239,7 +248,7 @@ function attack(s, a, t, p, rng) {
     }
     if (action === 'natural' || action === 'plant-8') {
         const [n, sides] = action === 'plant-8' ? [1, 8] : a.natural;
-        const r = physicalAttack({ ac: t.armorClass, hd: a.hd, damageDice: Math.max(1, n), damageSides: sides, rng });
+        const r = physicalAttack({ ac, hd: a.hd, damageDice: Math.max(1, n), damageSides: sides, hitModifier: own?.hit ?? 0, rng });
         resultRoll(s, a, t, r);
         if (r.hit && n > 0)
             hurt(s, t, r.damage, a, { damageDice: n });

@@ -47,7 +47,9 @@ function build(scene) {
     let x0 = cols, y0 = rows, x1 = -1, y1 = -1;
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!blocked.has(`${x},${y}`)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     const pad = blocked.size ? 2 : 0, open = { x: Math.max(0, x0 - pad), y: Math.max(0, y0 - pad), cols: Math.min(cols, x1 + pad + 1) - Math.max(0, x0 - pad), rows: Math.min(rows, y1 + pad + 1) - Math.max(0, y0 - pad) };
-    return Object.freeze({ ...scene, cols, rows, blocked, open, sites: Object.freeze(sites.map(Object.freeze)) });
+    // Cover squares can be stood in: [x, y, 'light' | 'heavy'].
+    const cover = Object.freeze((scene.cover ?? []).map(([x, y, kind]) => Object.freeze({ x, y, kind })));
+    return Object.freeze({ ...scene, cols, rows, blocked, open, cover, sites: Object.freeze(sites.map(Object.freeze)) });
 }
 // Eden Valley on 200 m hexes over the referee's map. The image is 200 m to 32.26 px, so hex centres are that far
 // apart: rows 32.26 px, columns 27.94 px. Sites are placed by their point on the image, from the referee's key.
@@ -98,6 +100,8 @@ const APE_VILLAGE = build({
     minutesPerCell: 0,
     scale: { cells: 2, label: '6 m' },
     walls: [...ring(0, 0, 27, 19), ...fill(11, 2, 16, 4), ...fill(3, 3, 5, 5), ...fill(3, 8, 5, 10), ...fill(3, 13, 5, 15), ...fill(22, 3, 24, 5), ...fill(22, 14, 24, 16), ...fill(8, 14, 10, 16), ...fill(25, 8, 26, 9)],
+    // Placeholder cover: log piles by the fire, a fence line, a cart and a stone stack.
+    cover: [[12, 11, 'light'], [16, 9, 'light'], [8, 7, 'light'], [9, 7, 'light'], [7, 11, 'heavy'], [24, 12, 'heavy']],
     sites: [
         { id: 'gate', x: 27, y: 11, name: 'Village gate', kind: 'exit', to: 'eden-valley', arrive: 'apes', label: 'Leave the Ape Village' },
         { id: 'lodge', x: 13, y: 5, name: 'Great lodge', kind: 'place' },
