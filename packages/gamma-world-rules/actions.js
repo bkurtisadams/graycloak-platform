@@ -38,3 +38,18 @@ export function worldActions({ entry, character, site, moving = false }) {
 }
 // Slots retain order even if temporarily disabled. Unsupported/passive mutations never become commands.
 export function powerSlots(actions, preferred = []) { const powers = actions.filter(a => !['attack', 'throw', 'bind', 'flee', 'parley', 'gift', 'endTurn'].includes(a.id) && a.visible); const ids = [...new Set([...preferred, ...powers.map(a => a.id)])]; return ids.map(id => powers.find(a => a.id === id)).filter(Boolean); }
+// The combat bar: every action keeps its key for the whole fight. A slot that cannot be used stays in place, greyed, with the reason.
+const BAR = [['1', 'attack', 'Attack'], ['2', 'throw', 'Throw'], ['3', 'bind', 'Bind'], ['4', 'antidote', 'Antidote'], ['5', 'parley', 'Parley'], ['6', 'flee', 'Withdraw']];
+const MEETING_BAR = [['1', 'attack', 'Attack'], ['2', 'parley', 'Talk'], ['3', 'gift', 'Gift'], ['4', 'flee', 'Back away']];
+const POWER_KEYS = ['7', '8', '9', '0'];
+const IDLE = { attack: 'No weapon in hand', throw: 'Nothing in hand to throw', bind: 'No bleeding wound to bind', antidote: 'Not poisoned, or no antidote carried', parley: 'No parley is possible now' };
+export function combatBar(actions, { preferred = [], meeting = false } = {}) {
+    const by = id => actions.find(a => a.id === id);
+    const slot = (key, id, label, a) => ({ key, id: a?.id ?? id, label, action: a?.visible ? a : null, enabled: !!a?.visible && a.enabled, reason: a?.visible ? a.reason : IDLE[id] ?? 'Not available' });
+    if (meeting)
+        return MEETING_BAR.map(([key, id, label]) => slot(key, id, label, by(id))).filter(s => s.action);
+    const doses = actions.filter(a => a.id.startsWith('antidote-') && a.visible), dose = doses.find(a => a.enabled) ?? doses[0];
+    const core = BAR.map(([key, id, label]) => id === 'antidote' ? slot(key, id, dose ? dose.label.replace(/ \(.*$/, '') : label, dose) : slot(key, id, label, by(id)));
+    const powers = powerSlots(actions, preferred).filter(a => !a.id.startsWith('antidote-')).map((a, i) => slot(POWER_KEYS[i] ?? '', a.id, a.label, a));
+    return [...core, ...powers];
+}

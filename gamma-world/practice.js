@@ -79,12 +79,13 @@ function begin() {
     try {
         $('messages').replaceChildren();
         if (combat) combat.restart(options());
-        else { combat = mountCombat({ practice: options(), onChange: frames, onExit: begin }); frames(combat.getState()); }
+        else { combat = mountCombat({ openStats: () => $('openStats').checked, practice: options(), onChange: frames, onExit: begin }); frames(combat.getState()); }
         fit();
     }
     catch (err) { $('guidance').textContent = err.message; }
 }
 $('setup').addEventListener('submit', e => { e.preventDefault(); document.activeElement?.blur?.(); begin(); });
+$('openStats').onchange = () => combat?.render();
 $('worldZoomIn').onclick = () => setZoom(zoom + 6);
 $('worldZoomOut').onclick = () => setZoom(zoom - 6);
 $('worldFit').onclick = fit;

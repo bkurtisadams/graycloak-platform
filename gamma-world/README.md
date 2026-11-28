@@ -437,3 +437,18 @@ Automated-referee policies (not from the book): when the round closes, what auto
 
 Tests: 142 game tests and 3 lobby tests pass. Checked in headless Chrome at 1440x900: a campaign fight start to finish with keys only, pause and resume, mouse targeting and click-to-move, practice with companions, and walking into and out of the village.
 
+## v0.6.25 — combat stabilization: fatigue reading, atomic gifts, fixed keys, auto-attack state, discovery mode
+
+Extract over v0.6.24 at the repository root. No save or schema changes; a fight saved in v0.6.24 resumes. No rule changed.
+
+- Fatigue: the combat bar read fatigue with its own arithmetic and missed the doubling for a survivor without the day's rest, so it could show a smaller penalty than the attack actually took. Every display now reads `combatFatigue()` from the rules package, the same figure the attack matrix uses.
+- Gifts: the 10 domars are now saved in the same update as the encounter. A command refused because the fight changed in another tab spends nothing. A refusal message also stays on screen instead of being overwritten at once.
+- Fixed keys (`combatBar()` in the rules package): 1 Attack, 2 Throw, 3 Bind, 4 Antidote, 5 Parley, 6 Withdraw, then powers on 7, 8, 9, 0 in their saved order. A slot that cannot be used stays in place, greyed, with the reason in its tooltip; being poisoned or wounded lights slots 4 and 3 and moves nothing. The Antidote slot uses the best antidote carried. Leave has no number. The meeting choice has its own short bar (1 Attack, 2 Talk, 3 Gift, 4 Back away). With more than eight slots the bar draws compact.
+- Auto-attack: a red pill in the round chip names the weapon and the target and carries a Stop button; the hint beside it says what Space will do this round (attack again, pass, or rest).
+- Creature information has two modes, switched by a chip beside Dice rolls in the Information tab. Discovery (the default) shows the name, the four condition bands, attitude and distance, a weapon in hand, and only what the creature has been seen to do in this fight (natural attack, poison, radiation); no armour class, damage or intensity. Open statistics shows the printed numbers as before. Practice combat has a tick box and starts open. What has been seen is kept on the creature for the fight (`seen`); it is not yet remembered between fights.
+- Known gap: with dice rolls shown, the log lines still print armour class and intensities in discovery mode. Hide dice rolls for a blind fight.
+
+Automated-referee policies (not from the book): which key each action holds, and that discovery mode hides armour class.
+
+Tests: 146 game tests and 3 lobby tests pass. Checked in headless Chrome at 1440x900: a campaign fight, practice, mouse targeting and the Stop button.
+

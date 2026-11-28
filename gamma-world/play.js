@@ -565,7 +565,7 @@ function beginCombat() {
     try {
         closeWindow();
         showTab('chat');
-        combat = mountCombat({ characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat });
+        combat = mountCombat({ openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat });
         enterCombat();
     }
     catch (e) {
@@ -764,7 +764,7 @@ function drawFrames() {
     if (me?.poisoned) marks.push(cond('poison', `Poisoned: ${Math.max(0, me.poisoned.deadline - fight.round)} more round${me.poisoned.deadline - fight.round === 1 ? '' : 's'} to take an antidote`, 'bad'));
     if (me ? me.bleeding : c?.bleeding) marks.push(cond('bleed', 'Bleeding: bind the wound', 'bad'));
     const weary = gw.restState(entry?.awake ?? 0);
-    if (me && c) { const f = gw.fatigueFactor({ weaponId: me.equipment?.weaponId, armorAC: gw.getArmor(me.equipment?.armorId ?? 'none').ac, rounds: me.fightRounds + 1, rest: me.rest, PS: me.attributes.PS, synthetic: me.species === 'robot' }) * (me.exhausted ? 2 : 1); if (f) marks.push(cond('tired', `Fatigued: weapon class −${f}${me.exhausted ? ' (doubled: no rest)' : ''}`)); }
+    if (me && c) { const f = gw.combatFatigue(me).factor; if (f) marks.push(cond('tired', `Fatigued: weapon class −${f}${me.exhausted ? ' (doubled: no rest)' : ''}`)); }
     else if (weary.exhausted) marks.push(cond('tired', `No rest for ${describeTime(weary.awake)}: travel at half rate, combat fatigue doubled. Sleep to recover.`, 'bad'));
     for (const r of due) marks.push(cond('rad', `Radiation: a ${r.kind === 'defect' ? 'defect' : 'mutation'} appears in ${Math.max(0, r.due - (entry.days ?? 0))} day${r.due - (entry.days ?? 0) === 1 ? '' : 's'}`, 'good'));
     $('pcConds').replaceChildren(...marks);
@@ -819,6 +819,10 @@ for (const b of $('feedFilters').querySelectorAll('[data-filter]')) b.onclick = 
 function showRolls(on) { $('messages').classList.toggle('no-rolls', !on); $('rollsBtn').setAttribute('aria-pressed', String(on)); $('rollsBtn').textContent = on ? 'Dice rolls: shown' : 'Dice rolls: hidden'; localStorage.setItem('graycloak.gw.rolls', on ? 'on' : 'off'); }
 $('rollsBtn').onclick = () => showRolls($('messages').classList.contains('no-rolls'));
 showRolls(localStorage.getItem('graycloak.gw.rolls') !== 'off');
+// Creature information: discovery (what has been seen) by default; open statistics is the referee's view.
+function showStats(open) { $('statsBtn').setAttribute('aria-pressed', String(open)); $('statsBtn').textContent = open ? 'Creature stats: open' : 'Creature stats: discovery'; localStorage.setItem('graycloak.gw.creatureStats', open ? 'open' : 'discovery'); if (combat) combat.render(); }
+$('statsBtn').onclick = () => showStats($('statsBtn').getAttribute('aria-pressed') !== 'true');
+showStats(localStorage.getItem('graycloak.gw.creatureStats') === 'open');
 { const shell = $('worldShell'), saved = Number(localStorage.getItem('graycloak.gw.side')); if (saved) shell.style.setProperty('--side', saved + 'px'); let on = false;
   $('sideGrip').addEventListener('mousedown', e => { on = true; e.preventDefault(); });
   addEventListener('mousemove', e => { if (!on) return; const w = Math.max(260, Math.min(640, shell.getBoundingClientRect().right - e.clientX)); shell.style.setProperty('--side', w + 'px'); localStorage.setItem('graycloak.gw.side', String(Math.round(w))); drawView(); });

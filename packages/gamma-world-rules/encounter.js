@@ -81,6 +81,10 @@ export function availableActions(a) { const out = [{ id: 'weapon', label: a.equi
         out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
 // A character who has not taken the day's rest suffers "a double fatigue loss during combat" (ROUTE MOVEMENT).
 function weaponFatigue(a) { return fatigueFactor({ weaponId: a.equipment?.weaponId, armorAC: getArmor(a.equipment?.armorId ?? 'none').ac, rounds: a.fightRounds + 1, rest: a.rest, PS: a.attributes.PS, synthetic: a.species === 'robot' }) * (a.exhausted ? 2 : 1); }
+// The one fatigue reading for every display: the factor the attack matrix uses, and what it means for the weapon in hand.
+export function combatFatigue(a) { const weaponId = a?.equipment?.weaponId; if (!weaponId || a.hp <= 0) return { factor: 0, wc: 0, blocked: false, restNeeded: 0 }; const wc = getWeapon(weaponId).wc, factor = weaponFatigue(a); return { factor, wc, blocked: factor >= wc, restNeeded: Math.max(0, factor - wc + 1) }; }
+// What the survivor has seen a creature do in this fight; the creature frame shows no more than this unless statistics are open.
+function observe(a, what) { if (a.side !== 'right') return; a.seen ??= []; if (!a.seen.includes(what)) a.seen.push(what); }
 function modeFor(a) { return ['arrow', 'crossbow', 'sling-bullet', 'sling-stone'].includes(a.equipment?.weaponId) ? 'missile' : 'melee'; }
 function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id === p.action))
     throw Error('Action unavailable'); const pace = p.pace ?? 'normal'; if (!['normal', 'trot', 'charge'].includes(pace))
@@ -195,6 +199,7 @@ function attack(s, a, t, p, rng) {
         return;
     }
     const d = dist(a, t);
+    observe(a, action);
     if (action === 'laser') {
         const r = laserAttack(a.artifact, { ac: t.armorClass, distance: d, deflections: t.laserDeflections ?? 0, rng });
         a.artifact = r.artifact;
@@ -235,8 +240,10 @@ function attack(s, a, t, p, rng) {
         resultRoll(s, a, t, r);
         if (r.hit && n > 0)
             hurt(s, t, r.damage, a, { damageDice: n });
-        if (r.hit && action === 'natural' && a.poison)
+        if (r.hit && action === 'natural' && a.poison) {
+            observe(a, 'poison');
             exposure(s, a, t, 'poison', a.poison.intensity, rng, a.poison);
+        }
         return;
     }
     if (action === 'radiate') {

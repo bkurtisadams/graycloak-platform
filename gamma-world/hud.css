@@ -210,3 +210,13 @@
 .practice-setup label.inline{flex-direction:row;align-items:center;gap:6px;}
 .practice-setup select,.practice-setup input:not([type="checkbox"]){width:100%;box-sizing:border-box;}
 .practice-setup button{grid-column:1 / -1;}
+/* v0.6.25: fixed combat slots (a compact bar once there are many), and an auto-attack state that cannot be missed. */
+.play-page .stage .action-bar.compact button{width:58px;height:58px;font-size:10px;}
+.play-page .stage .action-bar.compact button::before{width:18px;height:18px;}
+.play-page .stage .action-bar button:disabled.dim{opacity:.38;}
+#turnChip .auto{display:inline-flex;align-items:center;gap:7px;padding:2px 3px 2px 9px;border:1px solid #c9614f;border-radius:999px;background:#3a211c;color:#f3d9cf;}
+#turnChip .auto b{color:#f0b9a4;font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:10.5px;}
+#turnChip .auto i{font-style:normal;}
+#turnChip .auto button{font:inherit;font-size:11px;font-weight:700;min-height:0;height:22px;line-height:1;padding:0 9px;border-radius:999px;border:1px solid #c9614f;background:#16201a;color:#f3d9cf;cursor:pointer;}
+#turnChip .auto button:hover{background:#c9614f;color:#16201a;}
+#foeAc:empty{display:none;}

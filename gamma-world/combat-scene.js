@@ -7,14 +7,14 @@ import { partyFor } from './party.js';
 const GIFT = 10;
 const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew', peaceful: 'Parted in peace' };
 const ICON = { attack: 'attack', throw: 'throw', bind: 'bleed', flee: 'flee', parley: 'talk', gift: 'gift' };
-const SHORT = { attack: 'Attack', throw: 'Throw', bind: 'Bind', flee: 'Withdraw', parley: 'Parley' };
-const MEET = { attack: 'Attack', parley: 'Talk', gift: 'Gift', flee: 'Back away' };
 const WEAPON = ['attack', 'throw'];
 const STEP = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0], arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0] };
 const CAMPAIGN_WALLS = [{ x: 6, y: 3 }, { x: 6, y: 4 }, { x: 6, y: 5 }, { x: 9, y: 6 }];
 const PRACTICE_NAMES = ['Thistle', 'Sable', 'Bracken', 'Ember'], PRACTICE_STOCK = ['badger', 'bear', 'dog', 'cat'];
 
-export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null } = {}) {
+const SEEN = { natural: 'natural attack', radiate: 'radiation', poison: 'poison', laser: 'laser fire' };
+
+export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false } = {}) {
     const $ = id => root.querySelector('#' + id);
     const make = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const campaign = !!characterId;
@@ -38,9 +38,11 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (ch.hp <= 0 && !entry.encounter) throw Error('Character is dead');
         return ch;
     }
-    function commit(next, previous) {
+    // The encounter and anything it costs are saved in one update, so a refused command spends nothing.
+    function commit(next, previous, cost = 0) {
         if (campaign)
-            entry = updateEntry(characterId, e => {
+            entry = updateEntry(characterId, e0 => {
+                const e = cost ? { ...e0, domars: (e0.domars ?? 100) - cost } : e0;
                 const saved = e.encounter;
                 if (previous ? (!saved || saved.round !== previous.round || saved.seconds !== previous.seconds || (saved.revision ?? 0) !== (previous.revision ?? 0)) : !!saved)
                     throw Error('Encounter changed in another tab. Reload to resume.');
@@ -86,9 +88,9 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         try { const p = JSON.parse(localStorage.getItem('graycloak.gw.powerSlots') || '[]'); return Array.isArray(p) ? p.filter(x => typeof x === 'string') : []; }
         catch { return []; }
     }
-    function command(c) {
+    function command(c, cost = 0) {
         const before = state.revision;
-        try { commit(gw.interactiveCommand(state, { ...c, expectedRevision: state.revision }), state); }
+        try { commit(gw.interactiveCommand(state, { ...c, expectedRevision: state.revision }), state, cost); }
         catch (e) { guidance(e.message); return false; }
         if (!alive(target())) targetId = null;
         if (auto && !alive(state.actors.find(a => a.id === auto.targetId))) auto = null;
@@ -106,15 +108,15 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     }
     function invoke(id) {
         if (!state || state.status !== 'active') return;
+        if (id === 'antidote') id = gw.combatBar(actionsFor(targetId)).find(s => s.key === '4').id;
         const a = actionsFor(targetId).find(a => a.id === id);
-        if (!a?.visible) return;
+        if (!a?.visible) { guidance(gw.combatBar(actionsFor(targetId)).find(s => s.id === id)?.reason ?? 'Action unavailable'); return; }
         if (WEAPON.includes(id) && alive(target()) && !gw.meetingOptions(state)) auto = { id, targetId };
         if (!a.enabled) { render(); guidance(auto?.id === id ? `${a.reason}. Auto-attack is set on ${target().name}: it swings when the attack is legal.` : a.reason || 'Action unavailable'); return; }
-        if (a.command.type === 'meet' && a.command.choice === 'gift' && campaign) {
-            if ((entry.domars ?? 100) < GIFT) { guidance(`A gift costs ${GIFT} domars.`); return; }
-            entry = updateEntry(characterId, e => ({ ...e, domars: (e.domars ?? 100) - GIFT }));
-        }
-        if (command(a.command)) settle();
+        const gift = a.command.type === 'meet' && a.command.choice === 'gift' && campaign;
+        if (gift && (entry.domars ?? 100) < GIFT) { guidance(`A gift costs ${GIFT} domars.`); return; }
+        if (!command(a.command, gift ? GIFT : 0)) return;
+        settle();
         render();
     }
     function pass() {
@@ -138,12 +140,6 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         guidance(gw.meetingOptions(state) ? 'Decide how to meet them first: talk, attack or back away.' : there ? `${there.name} is in the way.` : gw.movementLimit(p, pace) - (turn.moved ?? 0) < 3 ? 'No movement left this round. Press Space to pass the round.' : 'You cannot go that way.');
     }
     function select(id) { targetId = id; if (auto && id) auto = { ...auto, targetId: id }; }
-    function fatigue(a) {
-        const weaponId = a.equipment?.weaponId;
-        if (!weaponId || a.hp <= 0) return { factor: 0, blocked: false, wc: 0, restNeeded: 0 };
-        const wc = gw.getWeapon(weaponId).wc, factor = gw.fatigueFactor({ weaponId, armorAC: gw.getArmor(a.equipment?.armorId ?? 'none').ac, rounds: (a.fightRounds ?? 0) + 1, rest: a.rest ?? 0, PS: a.attributes.PS, synthetic: a.species === 'robot' });
-        return { factor, wc, blocked: factor >= wc, restNeeded: Math.max(0, factor - wc + 1) };
-    }
     const injury = a => a.hp <= 0 ? 'Down' : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
     const leave = () => onExit?.(state);
     function showResult(ended) {
@@ -191,65 +187,73 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const mood = state.meeting?.result?.label;
         $('foePortrait').textContent = t.name[0].toUpperCase();
         $('foeName').textContent = t.name;
-        $('foeAc').textContent = `AC ${t.armorClass}`;
+        const open = !!openStats(), weapon = t.equipment?.weaponId ? gw.getWeapon(t.equipment.weaponId).name : '';
+        $('foeAc').textContent = open ? `AC ${t.armorClass}` : '';
         // Creatures are reported by condition, not by number: four bands from uninjured down to near death.
         const left = t.hp <= 0 ? 0 : Math.max(1, Math.ceil(4 * t.hp / t.maxHp));
         [...$('foeBands').children].forEach((b, i) => { b.className = i < left ? 'on' : ''; });
         $('foeState').textContent = `${mood ? mood[0].toUpperCase() + mood.slice(1) : 'Hostile'} · ${injury(t).toLowerCase()} · ${gw.distance(p, t).toFixed(0)} m`;
-        $('foeAttack').textContent = [t.natural ? (t.natural[0] ? `Attack ${t.natural[0]}d${t.natural[1]}` : 'Touch attack') : '', t.poison ? `${t.poison.paralytic ? 'paralytic ' : ''}poison ${t.poison.intensity}` : '', t.radiate ? `radiation ${t.radiate.intensity}, ${t.radiate.range} m` : ''].filter(Boolean).join(', ');
+        // Discovery: only what can be seen (a weapon in hand) and what it has been seen to do. Open statistics: the printed numbers.
+        const seen = [weapon && `carries ${weapon.toLowerCase()}`, ...(t.seen ?? []).filter(k => SEEN[k]).map(k => SEEN[k])].filter(Boolean);
+        $('foeAttack').textContent = open
+            ? [t.natural ? (t.natural[0] ? `Attack ${t.natural[0]}d${t.natural[1]}` : 'Touch attack') : weapon, t.poison ? `${t.poison.paralytic ? 'paralytic ' : ''}poison ${t.poison.intensity}` : '', t.radiate ? `radiation ${t.radiate.intensity}, ${t.radiate.range} m` : ''].filter(Boolean).join(', ')
+            : seen.length ? `Seen: ${seen.join(', ')}` : 'Nothing seen of its attacks yet';
     }
     function drawBar(states, ended, tired) {
-        const by = id => states.find(a => a.id === id), meeting = gw.meetingOptions(state), slots = [];
-        const slot = (a, label, icon, extra = {}) => { if (a?.visible) slots.push({ a, label, icon, ...extra }); };
-        if (!ended) {
-            slot(by('attack'), meeting ? MEET.attack : tired.blocked && !state.turn?.action ? 'Too tired' : SHORT.attack, ICON.attack);
-            slot(by('throw'), SHORT.throw, ICON.throw);
-            for (const a of gw.powerSlots(states, preferences())) slot(a, a.id.startsWith('antidote-') ? a.label.replace(/ \(.*$/, '') : a.label, a.id.startsWith('antidote-') ? 'poison' : 'power');
-            slot(by('bind'), SHORT.bind, ICON.bind);
-            slot(by('parley'), meeting ? MEET.parley : SHORT.parley, ICON.parley);
-            slot(by('gift'), MEET.gift, ICON.gift, meeting && campaign && (entry.domars ?? 100) < GIFT ? { blocked: `A gift costs ${GIFT} domars` } : {});
-            slot(by('flee'), meeting ? MEET.flee : SHORT.flee, ICON.flee);
-        }
-        const buttons = slots.map(({ a, label, icon, blocked }, i) => {
-            const b = make('button', label);
+        const meeting = gw.meetingOptions(state), broke = meeting && campaign && (entry.domars ?? 100) < GIFT;
+        const slots = ended ? [] : gw.combatBar(states, { preferred: preferences(), meeting: !!meeting });
+        const buttons = slots.map(s => {
+            const weapon = WEAPON.includes(s.id) && !meeting, settable = weapon && !!s.action && alive(target());
+            const b = make('button', s.id === 'attack' && !meeting && tired.blocked && !state.turn?.action ? 'Too tired' : s.label);
             b.type = 'button';
-            b.dataset.icon = icon;
-            if (i < 9) b.dataset.key = String(i + 1);
-            b.dataset.action = a.id;
-            b.disabled = !!blocked || (!a.enabled && !(WEAPON.includes(a.id) && alive(target()) && !meeting));
-            b.title = blocked || (a.enabled ? a.label : `${a.label}: ${a.reason}`);
-            if (auto?.id === a.id) { b.setAttribute('aria-pressed', 'true'); b.title += ' · auto-attack on'; }
-            if (!a.enabled) b.className = 'dim';
-            b.onclick = () => { unfocus(); invoke(a.id); };
+            b.dataset.icon = ICON[s.id] ?? (s.id.startsWith('antidote') ? 'poison' : 'power');
+            if (s.key) b.dataset.key = s.key;
+            b.dataset.action = s.id;
+            const blocked = s.id === 'gift' && broke ? `A gift costs ${GIFT} domars` : '';
+            b.disabled = !!blocked || !s.enabled && !settable;
+            b.title = blocked || (s.enabled ? s.action.label : `${s.action?.label ?? s.label}: ${s.reason}`);
+            if (auto?.id === s.id) { b.setAttribute('aria-pressed', 'true'); b.title += ' · auto-attack on'; }
+            if (!s.enabled) b.className = 'dim';
+            b.onclick = () => { unfocus(); invoke(s.id); };
             return b;
         });
         if (campaign) {
             const b = make('button', ended ? 'Return' : 'Leave');
             b.type = 'button';
             b.dataset.icon = 'back';
-            if (buttons.length < 9) b.dataset.key = String(buttons.length + 1);
             b.dataset.action = 'leave';
-            b.title = ended ? 'Return to exploration' : 'Leave the fight paused and return to the map';
+            b.title = ended ? 'Return to exploration (Enter)' : 'Leave the fight paused and return to the map';
             b.onclick = leave;
             buttons.push(b);
         }
-        $('combatBar').replaceChildren(...buttons);
+        const bar = $('combatBar');
+        bar.className = `action-bar combat-controls${buttons.length > 8 ? ' compact' : ''}`;
+        bar.replaceChildren(...buttons);
     }
     function render() {
         if (!state) return;
-        const p = player(), t = target(), ended = state.status !== 'active', turn = state.turn ?? { moved: 0, action: null }, tired = fatigue(p), meeting = gw.meetingOptions(state), states = actionsFor(targetId);
+        const p = player(), t = target(), ended = state.status !== 'active', turn = state.turn ?? { moved: 0, action: null }, tired = gw.combatFatigue(p), meeting = gw.meetingOptions(state), states = actionsFor(targetId);
         drawBoard(ended);
         drawFoe();
         drawBar(states, ended, tired);
         const chip = $('turnChip'), left = turn.action || p.hp <= 0 ? 0 : +Math.max(0, gw.movementLimit(p, turn.pace ?? 'normal') - turn.moved).toFixed(1), marked = !ended && auto && state.actors.find(a => a.id === auto.targetId);
         chip.hidden = false;
+        const weaponName = p.equipment?.weaponId ? gw.getWeapon(p.equipment.weaponId).name : 'Attack', swingReady = marked && !turn.action && actionsFor(auto.targetId).find(x => x.id === auto.id)?.enabled;
+        const pill = marked ? make('span', null, 'auto') : null;
+        if (pill) {
+            const stop = make('button', 'Stop');
+            stop.type = 'button';
+            stop.title = 'Stop auto-attack (Esc)';
+            stop.onclick = () => { unfocus(); auto = null; render(); };
+            pill.append(make('b', 'Auto-attack'), make('i', `${auto.id === 'throw' ? `Throw ${weaponName.toLowerCase()}` : weaponName} → ${marked.name}`), stop);
+        }
         chip.replaceChildren(...[
-            ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`,
-            ended ? '' : `${left} m left`,
-            !ended && tired.factor ? `Fatigue −${tired.factor}: ${tired.blocked ? 'too tired to attack' : `weapon class ${tired.wc} → ${tired.wc - tired.factor}`}` : '',
-            marked ? `Auto-attack: ${marked.name}` : '',
-            ended ? 'Enter: leave' : 'Space: pass the round',
-        ].filter(Boolean).map(text => make('span', text)));
+            make('span', ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`),
+            ended ? null : make('span', `${left} m left`),
+            !ended && tired.factor ? make('span', `Fatigue −${tired.factor}: ${tired.blocked ? 'too tired to attack' : `weapon class ${tired.wc} → ${tired.wc - tired.factor}`}`) : null,
+            pill,
+            make('span', ended ? 'Enter: leave' : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
+        ].filter(Boolean));
         showResult(ended);
         const error = states.find(a => a.id === 'attack')?.reason ?? '';
         guidance(meeting ? (meeting.result ? `They are ${meeting.result.label} (reaction ${meeting.result.score}). ${meeting.gift ? `Make an offer worth ${GIFT} domars to roll again at +1, attack, or back away.` : 'Attack or back away.'}` : `You have the first move and they have not attacked. Talk (2d6 reaction roll with your Charisma), offer a gift worth ${GIFT} domars for +1, attack, or back away.`)
@@ -293,7 +297,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const k = e.key.toLowerCase(), focus = e.target?.closest?.('button,a');
         const done = () => { e.preventDefault?.(); return true; };
         if (state.status !== 'active') { if (k === 'enter' && !focus) { leave(); return done(); } return false; }
-        if (/^[1-9]$/.test(k)) { const b = [...$('combatBar').children].find(b => b.dataset.key === k); if (b && !b.disabled) b.onclick(); return done(); }
+        if (/^[0-9]$/.test(k)) { const b = [...$('combatBar').children].find(b => b.dataset.key === k); if (b && !b.disabled) b.onclick(); return done(); }
         if (STEP[k]) { step(STEP[k], e.shiftKey ? 'trot' : 'normal'); return done(); }
         if (k === ' ') { if (focus && !focus.closest?.('#board')) return false; pass(); return done(); }
         if (k === 'escape') { auto = null; targetId = null; render(); return done(); }
