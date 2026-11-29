@@ -26,11 +26,11 @@ const emptyEffects = () => ({ movementMultiplier: 1, attacksPerRound: 1, mentalR
 function unit(c, id, x, y, side, extra = {}) { return { ...clone(c), id, x, y, side, hd: c.attributes.CN, large: false, intelligent: true, normalMove: 12, fled: false, dying: false, rest: 0, fightRounds: 0, uses: {}, mentalSuccesses: 0, mentalDefenses: 0, plantCharge: 4, ...extra }; }
 function enemy(key, i, rng, definition, count = 1) { const d = definition ?? CREATURES[key]; if (!d)
     throw Error('Unknown creature'); const hp = dice(d.hd, 6, rng), ms = d.ms ?? dice(3, 6, rng); return unit({ name: `${d.name} ${i + 1}`, species: 'creature', attributes: { MS: ms, IN: 10, DX: d.dx, CH: 10, CN: 10, PS: 10 }, hp, maxHp: hp, armorClass: d.ac, mutations: [], equipment: { weaponId: d.weapon ?? null, armorId: 'none' }, effects: { ...emptyEffects(), mentalResistance: ms, poisonResistance: 10, poisonImmune: key === 'podog', radiationResistance: 10 }, reviewRequired: [], experience: 0 }, `npc-${i + 1}`, count > 3 ? 11 + Math.floor(i / 5) * 2 : 11, count > 3 ? 1 + (i % 5) * 2 : 2 + i * 3, 'right', { hd: d.hd, large: d.large, intelligent: d.intelligent, normalMove: d.move, natural: d.natural ?? null, poison: d.poison ?? null, radiate: d.radiate ?? null, drain: d.drain ?? null, creatureKey: key }); }
-export function createEncounter(character, { creature = 'badder', definition = null, allies = [], unwary = false, count = 1, rng = Math.random, surprisePossible = true, blocked = [], field = null, meeting = false, intelligentMorale = false } = {}) { if (!character?.selectionComplete || !character.effects || character.hp <= 0)
+export function createEncounter(character, { creature = 'badder', definition = null, allies = [], unwary = false, count = 1, rng = Math.random, surprisePossible = true, blocked = [], field = null, meeting = false, intelligentMorale = false, clock = 0 } = {}) { if (!character?.selectionComplete || !character.effects || character.hp <= 0)
     throw Error('Complete a living character first'); integer(count, 1, 8, 'opponents'); const kind = definition ?? CREATURES[creature]; if (!kind) throw Error('Unknown creature'); const places = [[1, 3], [1, 7], [2, 2], [2, 8], [0, 5], [0, 3], [0, 7], [1, 1], [1, 9], [0, 1], [0, 9], [3, 1], [3, 9], [0, 2], [0, 8]]; integer(allies.length, 0, places.length, 'companions'); const player = unit(character, 'player', 2, 5, 'left'), actors = [player, ...allies.map((c, i) => unit(c, `ally-${i + 1}`, places[i][0], places[i][1], 'left', { ally: true, companionId: c.companionId ?? null, moraleAdjust: c.moraleAdjust ?? 0 })), ...Array.from({ length: count }, (_, i) => enemy(creature, i, rng, definition, count))]; /* On a map the survivor is already standing on, everyone is placed on that map; otherwise the two ends of a generated field. */ if (field?.player) { const at = deploy(field, { allies: allies.length, enemies: count, rng }), put = (a, p) => { a.x = p.x; a.y = p.y; }; put(player, at.player); actors.slice(1, 1 + allies.length).forEach((a, i) => put(a, at.allies[i])); actors.slice(1 + allies.length).forEach((a, i) => put(a, at.enemies[i])); } /* Travelling fast, a party walks into things "with little or no warning": surprised on 1-3 (policy). */ const order = firstStrike({ leftImmune: !!player.effects.surpriseImmune, possible: surprisePossible, leftOn: unwary ? 3 : 2, rng }); if (creature === 'podog') {
     order.first = 'right';
     order.mimickedCry = true;
-} return { creatureName: kind.name, intelligentMorale: !!intelligentMorale, meeting: meeting && kind.meeting === 'roll' ? { open: true, speaks: !!kind.speaks, talked: false, gifted: false, result: null } : null, version: 1, round: 1, seconds: 0, width: field?.width ?? 15, height: field?.height ?? 11, blocked: structuredClone(field?.blocked ?? blocked), cover: structuredClone(field?.cover ?? []), field: field ? { ground: field.ground, terrain: field.terrain ?? null, sceneId: field.sceneId ?? null, labels: structuredClone(field.labels ?? []) } : null, actors, order, status: 'active', log: [`Round 1: first strike ${order.first === 'left' ? 'player' : 'creatures'} (${order.left}/${order.right}); ${order.leftSurprised && order.rightSurprised ? 'Both sides surprised' : order.leftSurprised ? 'Your side surprised' : order.rightSurprised ? 'Creatures surprised' : 'Neither side surprised'}.${order.mimickedCry ? ' Podog mimics the prey’s cry and takes first strike.' : ''}`], pendingRulings: [], xpAwarded: 0 }; }
+} return { creatureName: kind.name, intelligentMorale: !!intelligentMorale, meeting: meeting && kind.meeting === 'roll' ? { open: true, speaks: !!kind.speaks, talked: false, gifted: false, result: null } : null, version: 1, round: 1, seconds: 0, clock, width: field?.width ?? 15, height: field?.height ?? 11, blocked: structuredClone(field?.blocked ?? blocked), cover: structuredClone(field?.cover ?? []), field: field ? { ground: field.ground, terrain: field.terrain ?? null, sceneId: field.sceneId ?? null, labels: structuredClone(field.labels ?? []) } : null, actors, order, status: 'active', log: [`Round 1: first strike ${order.first === 'left' ? 'player' : 'creatures'} (${order.left}/${order.right}); ${order.leftSurprised && order.rightSurprised ? 'Both sides surprised' : order.leftSurprised ? 'Your side surprised' : order.rightSurprised ? 'Creatures surprised' : 'Neither side surprised'}.${order.mimickedCry ? ' Podog mimics the prey’s cry and takes first strike.' : ''}`], pendingRulings: [], xpAwarded: 0 }; }
 export const blockedCell = (s, x, y) => (s.blocked ?? []).some(p => p.x === x && p.y === y);
 export function lineOfSight(s, a, b) { const dx = b.x - a.x, dy = b.y - a.y, n = Math.max(Math.abs(dx), Math.abs(dy)) * 2; for (let i = 1; i < n; i++) {
     const x = Math.round(a.x + dx * i / n), y = Math.round(a.y + dy * i / n);
@@ -87,6 +87,8 @@ export function combatFatigue(a) { const weaponId = a?.equipment?.weaponId; if (
 // Fatigue builds with rounds fought. `ahead` is how many more rounds the weapon can be used before the penalty begins (0 once it has);
 // `fill` runs from 0 (fresh) to 1 (the penalty has begun), for a bar that fills as the fighter tires. `tires` is false for those who never do.
 export function fatigueOutlook(a) { const now = combatFatigue(a); if (!a?.equipment?.weaponId || a.hp <= 0) return { ...now, tires: false, ahead: null, fill: 0 }; const until = x => { let n = 0; while (n < 200 && weaponFatigue({ ...x, fightRounds: x.fightRounds + n }) === 0) n++; return n; }; const ahead = until(a), fresh = until({ ...a, fightRounds: 0, rest: 0 }); if (fresh >= 200) return { ...now, tires: false, ahead: null, fill: 0 }; return { ...now, tires: true, ahead, fill: now.factor ? 1 : Math.max(0, Math.min(1, 1 - ahead / Math.max(1, fresh))) }; }
+// Total Healing is limited by the campaign clock, not by the fight's own seconds.
+const fightClock = s => (s.clock ?? 0) + s.seconds;
 // Cover (referee's ruling): a fighter standing in a cover square is harder to hit from a distance and attacks at a penalty.
 export function coverOf(s, a) { const c = (s.cover ?? []).find(c => c.x === a.x && c.y === a.y); return c ? COVER[c.kind] ?? null : null; }
 // What the survivor has seen a creature do in this fight; the creature frame shows no more than this unless statistics are open.
@@ -122,7 +124,7 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
     if (p.action === 'plant-14' && a.plantCharge < 1)
         throw Error('Plant charge depleted');
 } if (p.action === 'heal')
-    totalHealing(a, s.seconds); return { ...p, move: to, pace, mode, path }; }
+    totalHealing(a, fightClock(s)); return { ...p, move: to, pace, mode, path }; }
 function attackInRange(a, t, action, mode) { const d = dist(a, t); if (action === 'laser')
     return d <= 200; if (action === 'weapon') {
     const w = getWeapon(a.equipment.weaponId);
@@ -206,8 +208,8 @@ function attack(s, a, t, p, rng) {
     }
     const d = dist(a, t);
     observe(a, action);
-    // Cover counts for blows that roll against armour class: weapons, natural attacks and the laser. Not mental attacks, radiation or powers.
-    const rolled = ['laser', 'weapon', 'natural', 'plant-8'].includes(action), shelter = rolled && !adjacent(a, t) ? coverOf(s, t) : null, own = rolled ? coverOf(s, a) : null, ac = Math.max(1, t.armorClass - (shelter?.ac ?? 0));
+    // Cover counts for blows that roll against armour class: weapons, natural attacks, the laser and directed physical mutation attacks (referee's ruling). Not mental attacks or area powers.
+    const directed = PHYSICAL_POWER_RULES[{ 'plant-16': 'physical-10', 'plant-33': 'physical-42' }[action] ?? action], rolled = ['laser', 'weapon', 'natural', 'plant-8'].includes(action) || !!directed && !directed.area, shelter = rolled && !adjacent(a, t) ? coverOf(s, t) : null, own = rolled ? coverOf(s, a) : null, ac = Math.max(1, t.armorClass - (shelter?.ac ?? 0));
     if (shelter)
         note(s, `${t.name} is in ${shelter.label}: AC ${t.armorClass} counts as ${ac}.`);
     if (own)
@@ -283,7 +285,7 @@ function attack(s, a, t, p, rng) {
     a.uses[action] = s.round;
     const targets = rule.area ? s.actors.filter(x => x.id !== a.id && active(x)).filter(x => dist(a, x) <= rule.range) : [t];
     if (!rule.area) {
-        const hit = die(20, rng), threshold = naturalTarget(t.armorClass, a.hd);
+        const hit = die(20, rng) + (own?.hit ?? 0), threshold = naturalTarget(ac, a.hd);
         note(s, `${a.name}: power attack d20 ${hit} vs ${threshold}.`);
         if (hit < threshold)
             return;
@@ -345,8 +347,11 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
     note(s, `${a.name} binds wounds.`);
     return;
 } if (p.action === 'heal') {
-    if (a.hp > 0)
-        Object.assign(a, totalHealing(a, s.seconds));
+    if (a.hp > 0) {
+        const before = a.hp;
+        Object.assign(a, totalHealing(a, fightClock(s)));
+        note(s, `${a.name} uses Total Healing: ${before} to ${a.hp} HP.`);
+    }
     return;
 } const t = s.actors.find(x => x.id === p.targetId); try {
     attack(s, a, t, p, rng);

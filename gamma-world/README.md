@@ -486,3 +486,17 @@ Not in this version: creatures still fight only hand to hand (ranged AI and its 
 
 Tests: 151 game tests and 3 lobby tests pass. Checked in headless Chrome at 1440x900: a fight inside the Ape Village from start to withdrawal (position and view kept), a fight on a generated field, and practice on forest and ruins.
 
+## v0.6.28 — mutation audit: coverage by level, Total Healing on the campaign clock, Regeneration, cover on directed powers
+
+Extract over v0.6.27 at the repository root. No save or schema changes. See `gamma-world/MUTATION-AUDIT.md` for the full audit.
+
+- `packages/gamma-world-rules/mutation-rules.js` holds a structured definition for every mutation with code behind it: how far it reaches play, whether it is RAW-confirmed, a referee ruling or unverified, what is missing, and (for attacks) range, recovery, dice and what it rolls against. `mutationCoverage(id)` reads it; only a mutation whose every effect reaches play reports as implemented. The audit document is generated from the same definitions.
+- Total Healing is limited by the campaign clock (once in 24 hours, four times in any seven days) instead of the fight's own seconds, which broke the limits between fights. The log reports the healing. A Total Healing button sits on the exploration bar for survivors who have it.
+- Regeneration is connected to resting: a day heals 1 HP plus body weight / 5.
+- Cover applies to directed physical mutation attacks: Electrical Generation, Heat Generation, Radiated Eyes and plant Heat Generation.
+- Unsupported mutations on existing characters are untouched.
+
+Referee rulings recorded in the audit (28 Nov 2026): attack rolls kept for Heat Generation and provisionally Radiated Eyes; Electrical Generation rolls to establish contact; cover on directed powers; Double Physical Pain and Multiple Damage multiply; Multiple Damage doubles; two-round antidote deadline is a house rule; no hit locations for Partial Carapace; Total Healing's week is rolling.
+
+Tests: 155 game tests and 3 lobby tests pass. Checked in headless Chrome: Total Healing on the exploration bar, resting with Regeneration, a campaign fight and a fight in the Ape Village.
+

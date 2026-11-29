@@ -1,4 +1,4 @@
-import { getWeapon, getArmor, deriveCharacter, healRest } from '../packages/gamma-world-rules/index.js';
+import { getWeapon, getArmor, deriveCharacter, characterRest } from '../packages/gamma-world-rules/index.js';
 import { applyProgress, applyAdvancement, settleExperience } from './campaign.js';
 import { siteAt } from './scenes.js';
 // Printed p.37 category prices. Specific stock, resale, starting purse and local NPCs are referee policies.
@@ -35,6 +35,6 @@ export function sell(e, id) { check(e, true); const s = STOCK.find(x => x.id ===
 export function rest(e, untilHealed = false) { check(e, true); const c = characterFor(e); if (c.species === 'robot')
     throw Error('Robots require repairs'); if (c.bleeding)
     throw Error('Bind wounds before resting'); const worst = (e.party ?? []).reduce((n, m) => Math.max(n, m.damage ?? 0), 0); if (c.hp === c.maxHp && !worst)
-    throw Error('Already at full health'); const days = untilHealed ? Math.max(c.maxHp - c.hp, worst) : 1; const healed = healRest(c, days); return { ...e, awake: 0, party: (e.party ?? []).map(m => ({ ...m, damage: Math.max(0, (m.damage ?? 0) - days) })), days: (e.days ?? 0) + days, progress: { ...e.progress, damage: healed.maxHp - healed.hp, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: c.bleeding, totalHealingUses: c.totalHealingUses ?? [] } }; }
+    throw Error('Already at full health'); /* A day's rest heals 1 HP, plus Regeneration's daily rate for those who have it; companions heal 1 a day. */ const daily = 1 + (c.effects.regenerationPerDay ?? 0), days = untilHealed ? Math.max(Math.ceil((c.maxHp - c.hp) / daily), worst) : 1; const healed = characterRest(c, days); return { ...e, awake: 0, party: (e.party ?? []).map(m => ({ ...m, damage: Math.max(0, (m.damage ?? 0) - days) })), days: (e.days ?? 0) + days, progress: { ...e.progress, damage: healed.maxHp - healed.hp, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: c.bleeding, totalHealingUses: c.totalHealingUses ?? [] } }; }
 export function repair(e) { check(e, true); const c = characterFor(e), i = e.inventory.findIndex(x => x.id === 'spare-part'); if (c.species !== 'robot' || i < 0 || c.hp === c.maxHp)
     throw Error('Repair needs a damaged robot and spare parts'); return { ...e, inventory: e.inventory.filter((_, j) => j !== i), progress: { ...e.progress, damage: c.maxHp - c.hp - 1, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: false, totalHealingUses: [] } }; }

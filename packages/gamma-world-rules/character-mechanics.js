@@ -1,44 +1,13 @@
 import { ATTRIBUTES, SPECIES, integer, dice, artifactIntelligenceModifier, radiation, poison, mentalAttack } from './index.js';
 import { PHYSICAL, MENTAL, PLANT, mutationSlots } from './mutations.js';
 import { getArmor, getWeapon } from './equipment.js';
+import { MUTATION_RULES, mutationRule, coverageStatus } from './mutation-rules.js';
 const entries = [...PHYSICAL, ...MENTAL, ...PLANT];
-// These describe implemented portions, not blanket claims that the entire mutation works.
-export const EFFECT_COVERAGE = Object.freeze({
-    'physical-6': ['partial', 'Double all damage'],
-    'physical-7': ['partial', 'Contact electrical damage 3d6 per round'],
-    'physical-10': ['partial', 'Heat beam 4d6, 15 m, every three rounds'],
-    'physical-37': ['partial', 'Radiation intensity 3d6, 10 m, every four rounds'],
-    'physical-42': ['partial', 'Sonic area damage 3d6, 10 m, every four rounds'],
-    'physical-12': ['implemented', 'Bonus HP; poison resistance 18; radiation resistance +3'],
-    'physical-13': ['partial', 'Base AC 4; encumbrance ruling pending'],
-    'physical-14': ['partial', 'Hearing range 60 m; surprise immunity flag'],
-    'physical-15': ['partial', 'Two additional weapon damage dice'],
-    'physical-17': ['partial', 'Three additional non-powered weapon damage dice'],
-    'physical-21': ['partial', 'Bleeding after injury; 2 HP per round; binding helper'],
-    'physical-23': ['partial', 'Double movement and two attacks per round; scheduler pending'],
-    'physical-29': ['partial', 'Any poison exposure fatal unless antidote; timed resolution pending'],
-    'physical-32': ['partial', 'Base AC 6; half damage for back/head hits'],
-    'physical-33': ['partial', 'Dark movement, sunlight rest healing, food and temperature flags'],
-    'physical-38': ['partial', 'Regeneration based on weight; fractional rate rounded down per day'],
-    'physical-45': ['partial', 'AC 4, half damage, three-quarter movement'],
-    'physical-47': ['partial', '−4 hit modifier; vision limitation flag'],
-    'mental-16': ['implemented', 'Mental resistance +4 (max 18), artifact roll −2'],
-    'mental-24': ['partial', 'Mental blast, 15 m, 3d6, every other round'],
-    'mental-27': ['implemented', 'Mental Strength becomes 3'],
-    'mental-28': ['partial', 'Mental resistance +4 (max 18); mental power detection flag'],
-    'mental-47': ['partial', 'Restore all HP; once per 24 hours, four uses per rolling week'],
-    'mental-31': ['partial', 'Double damage (default referee choice; triple not implemented)'],
-    'plant-8': ['partial', 'One 1d8 jaw attack in sandbox; additional jaws pending'],
-    'plant-14': ['partial', 'Contact electrical attack, 1d6 recharge per round, maximum 4d6'],
-    'plant-16': ['partial', 'Heat beam 4d6, 15 m, every three rounds'],
-    'plant-19': ['partial', 'Weapon manipulation; baseline playable plant already has manipulators'],
-    'plant-20': ['partial', 'Locomotion; baseline playable plant already mobile'],
-    'plant-22': ['partial', 'Normal senses; baseline playable plant already has senses'],
-    'plant-33': ['partial', 'Sonic area attack, 3d6, 10 m, every four rounds'],
-    'plant-38': ['partial', 'Extra 2 damage per die from heat/cold/energy'],
-});
+// Coverage comes from the structured definitions. `status` is the old three-word summary; `level` says how far the
+// mutation really reaches play, `basis` what it rests on, `gaps` what is missing.
+export const EFFECT_COVERAGE = Object.freeze(Object.fromEntries(Object.entries(MUTATION_RULES).map(([id, r]) => [id, [coverageStatus(r.level), r.summary]])));
 export function mutationCoverage(id) { if (!entries.some(e => e.id === id))
-    throw Error('Unknown mutation'); const [status, detail] = EFFECT_COVERAGE[id] ?? ['catalog-only', 'No mechanical effect yet']; return { status, detail }; }
+    throw Error('Unknown mutation'); const r = mutationRule(id); return { status: coverageStatus(r.level), detail: r.summary, level: r.level, use: r.use, basis: r.basis, gaps: r.gaps, ruling: r.ruling }; }
 export function validateBase(c) { if (!c || !SPECIES.includes(c.species) || typeof c.name !== 'string' || c.name.length > 80)
     throw Error('Invalid character'); for (const a of ATTRIBUTES)
     integer(c.attributes?.[a], 3, 18, a); integer(c.maxHp, c.attributes.CN, c.attributes.CN * 6, 'base HP'); integer(c.hp, 0, c.maxHp, 'current base HP'); integer(c.armorClass, 1, 10, 'base armor class'); integer(c.experience, 0, Number.MAX_SAFE_INTEGER, 'experience'); if (c.reviewRequired !== undefined && (!Array.isArray(c.reviewRequired) || c.reviewRequired.some(x => typeof x !== 'string')))

@@ -217,8 +217,10 @@ function render() {
     $('stop').hidden = !timer;
     $('sleepBtn').disabled = busy || !!timer;
     $('sleepBtn').title = 'Sleep for two route turns (8 hours). Six route turns make a day and two of them must be rest.';
-    $('powerDivider').hidden = true;
-    $('worldPowers').replaceChildren();
+    // Powers that work outside a fight sit after the divider. Total Healing is the first.
+    const heal = c?.effects?.totalHealing ? healState() : null;
+    $('powerDivider').hidden = !heal;
+    $('worldPowers').replaceChildren(...(heal ? [heal.button] : []));
     let key = 0;
     for (const b of worldArea.querySelectorAll('.world-controls button')) { if (b.hidden) delete b.dataset.key; else b.dataset.key = ++key; }
     $('placeTitle').textContent = $('site').textContent;
@@ -726,6 +728,25 @@ function answer() {
     else { post('system', `${who.name} wants nothing to do with you. No further attempt can be made.`); maraTopics(); }
 }
 function talkMara() { showTab('chat'); post('npc', 'Welcome to Eden Valley. Stock up before you follow the old road.', MARA); maraTopics(); }
+// Total Healing outside a fight, on the campaign clock: once in 24 hours, four times in any seven days.
+function healState() {
+    const now = clockTotal(entry) * 60, b = el('button', 'Total Healing');
+    let reason = c.hp <= 0 ? 'Too late' : c.hp >= c.maxHp ? 'Already at full health' : entry.encounter || entry.pendingEncounter ? 'Use it in the fight' : '';
+    if (!reason) try { gw.totalHealing(c, now); } catch (e) { reason = e.message; }
+    b.type = 'button';
+    b.dataset.icon = 'power';
+    b.disabled = !!reason;
+    b.title = reason || `Restore all hit points (${c.hp} / ${c.maxHp})`;
+    b.onclick = () => {
+        stop();
+        const healed = gw.totalHealing(c, now), before = c.hp;
+        entry = updateEntry(entry.id, e => ({ ...e, progress: { ...(e.progress ?? {}), damage: 0, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: c.bleeding, totalHealingUses: healed.totalHealingUses } }));
+        c = characterFor(entry);
+        log(`Total Healing: ${before} to ${c.hp} HP. ${clockOf(entry).text}.`);
+        render();
+    };
+    return { button: b };
+}
 function restAt(untilHealed) {
     if (leftTown()) return;
     try {

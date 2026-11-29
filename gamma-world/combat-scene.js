@@ -78,6 +78,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             surprisePossible: campaign || setup.surprise !== false,
             meeting: campaign || !setup.hostile,
             intelligentMorale: true,
+            clock: campaign ? ((entry.days ?? 0) * 1440 + (entry.minutes ?? 360)) * 60 : 0,
             // The ground: the map the survivor stands on when it is at 3 m squares, otherwise a field made for the terrain.
             field: campaign ? field?.() ?? gw.generateField('clear') : gw.generateField(setup.ground ?? 'clear'),
         });

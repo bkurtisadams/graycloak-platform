@@ -66,6 +66,7 @@ export function routeMovement(kilometers, { fatigued = false } = {}) { if (!Numb
 export * from './equipment.js';
 export * from './character-mechanics.js';
 export * from "./battlefield.js";
+export * from "./mutation-rules.js";
 export * from "./encounter.js";
 export * from "./technology.js";
 export * from "./actions.js";
