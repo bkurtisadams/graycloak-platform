@@ -342,3 +342,41 @@ test('victory banner New encounter removes overlay and returns to fresh manual s
         scene.dispose();
     } finally { t.restore(); }
 });
+
+test('laboratory token and tracker inspect, edit live actors without advancing time or saving', async () => {
+    const t = await fight('long-sword', { creature:'badder', count:1 });
+    try {
+        const base=gw.generateCharacter({species:'psh',name:'Inspector survivor',rng:()=>.6});
+        const ch=gw.deriveCharacter(base,gw.mutationDraft(base,'selected'),[],{armorId:'hide',weaponId:'long-sword'});
+        const setup={character:ch,creature:'badder',count:1,allies:1,ground:'clear',seed:'inspector',manualSetup:true,surprise:false,hostile:true};
+        const saved=structuredClone(t.readCampaign());
+        let inspected;
+        const scene=t.mountCombat({root:t.root,practice:setup,onInspect:id=>inspected=id});
+        const cell=t.make('board').children.find(c=>c.dataset.actor==='player');
+        t.make('board').dispatchEvent({type:'contextmenu',target:cell,preventDefault(){}});
+        assert.equal(inspected,'player');
+        const tracker=t.make('combatTracker');
+        const row=tracker.children.find(r=>r.className.includes('tracker-row right'));
+        row.children.find(b=>b.className==='tracker-inspect').onclick();
+        assert.equal(inspected,'npc-1');
+        const edit=(id,patch={})=>{const a=scene.getState().actors.find(x=>x.id===id); scene.editActor(id,{hp:1,fightRounds:20,rest:2,exhausted:true,weaponId:a.equipment?.weaponId,...patch});};
+        edit('player',{weaponId:'arrow'});
+        assert.equal(scene.getState().actors[0].equipment.weaponId,'arrow');
+        assert.equal(scene.getState().actors[0].hp,1);
+        assert.equal(scene.getState().actors[0].fightRounds,20);
+        assert.equal(scene.getState().seconds,0);
+        assert.throws(()=>edit('player',{hp:0}),/HP/);
+        assert.throws(()=>edit('player',{fightRounds:-1}),/Fighting rounds/);
+        scene.beginStaged();
+        if(scene.getState().status==='active') {
+            const before=scene.getState().seconds;
+            edit('npc-1');
+            assert.equal(scene.getState().actors.find(a=>a.id==='npc-1').hp,1);
+            assert.equal(scene.getState().seconds,before);
+        }
+        assert.deepEqual(t.readCampaign(),saved);
+        scene.restart(setup);
+        assert.equal(scene.getState().actors[0].equipment.weaponId,'long-sword');
+        scene.dispose();
+    } finally {t.restore();}
+});

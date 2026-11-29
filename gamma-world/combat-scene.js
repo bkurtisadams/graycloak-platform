@@ -5,6 +5,7 @@ import * as gw from '../packages/gamma-world-rules/index.js';
 import { partyFor } from './party.js';
 import { seededRandom, moveStagedActor } from './tactical-setup.js';
 import { renderTracker } from './combat-tracker.js';
+import { editPracticeActor } from './practice-inspector.js';
 import { applyArtwork } from './assets.js';
 
 const GIFT = 10;
@@ -29,7 +30,7 @@ export function fatigueTrack(a, { text = true } = {}) {
 const GROUNDS = ['open', 'forest', 'ruins', 'rough', 'marsh', 'interior'];
 const SEEN = { natural: 'natural attack', radiate: 'radiation', poison: 'poison', laser: 'laser fire' };
 
-export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false, field = null } = {}) {
+export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false, field = null, onInspect = null } = {}) {
     const $ = id => root.querySelector('#' + id);
     const make = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const campaign = !!characterId;
@@ -276,8 +277,17 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (!alive(target())) targetId = null;
         render();
     }
+    function editActor(id, patch) {
+        if (campaign) throw Error('Combatant overrides are laboratory only.');
+        state = editPracticeActor(state, id, patch);
+        auto = null; picked = null; render();
+    }
+    function inspectToken(e) {
+        const id = e.target.closest?.('.cell')?.dataset.actor;
+        if (!campaign && onInspect && id) { e.preventDefault(); onInspect(id); }
+    }
     function tracker() {
-        renderTracker($('combatTracker'), state, { staged, open: openStats(), targetId, placementId,
+        renderTracker($('combatTracker'), state, { staged, open: openStats(), targetId, placementId, inspect: !campaign ? onInspect : null,
             select: id => { select(id); render(); }, place: id => { placementId = id; render(); }, pass });
     }
     function render() {
@@ -372,6 +382,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function dispose() {
         const board = $('board');
         board.removeEventListener?.('click', onClick);
+        board.removeEventListener?.('contextmenu', inspectToken);
         board.removeEventListener?.('pointerover', hover); board.removeEventListener?.('pointerleave', clearHover);
         board.classList?.remove('combat', ...GROUNDS.map(g => `g-${g}`));
         $('viewport')?.parentElement?.querySelector?.('.result-banner')?.remove();
@@ -382,9 +393,10 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     }
     if (campaign) base = campaignCharacter();
     $('board').addEventListener('click', onClick);
+    if (!campaign && onInspect) $('board').addEventListener('contextmenu', inspectToken);
     $('board').addEventListener('pointerover', hover); $('board').addEventListener('pointerleave', clearHover);
     try { start(); }
     catch (err) { dispose(); throw err; }
     mounting = false;
-    return { get scene() { return scene; }, render, key, pass, dispose, getState: () => state, isStaged: () => staged, beginStaged, position: () => ({ x: player().x, y: player().y }), restart(options) { start(options); onChange?.(state); } };
+    return { get scene() { return scene; }, render, key, pass, dispose, editActor, getState: () => state, isStaged: () => staged, beginStaged, position: () => ({ x: player().x, y: player().y }), restart(options) { start(options); onChange?.(state); } };
 }

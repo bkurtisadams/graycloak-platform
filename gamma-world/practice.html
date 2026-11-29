@@ -20,7 +20,7 @@
 <div class="frame unit-frame" id="pcFrame"><div class="portrait" id="pcPortrait" title="Portrait slot"></div><div class="body">
 <div class="line"><strong id="name"></strong><span id="unitAc"></span></div>
 <div class="hp-track" id="pcHp"><div id="worldHpFill"></div><span id="pcHpText"></span></div><div id="pcFatigue"></div>
-<small id="stats"></small><div class="conds" id="pcConds"></div></div></div>
+<small id="stats"></small><button type="button" id="inspectPlayer">Character sheet / weapon</button><div class="conds" id="pcConds"></div></div></div>
 <div class="party-label" id="partyLabel" hidden>PARTY</div><div id="partyFrames"></div>
 </div>
 <section class="battle-area stage" id="worldArea">
@@ -66,6 +66,19 @@
 <div class="place-card"><strong>Practice does not alter campaign progress</strong><div class="guidance" id="guidance" role="status"></div></div>
 </aside>
 </main>
+<dialog id="practiceInspector" class="practice-inspector" aria-labelledby="inspectName">
+<form id="inspectForm">
+<header><h2 id="inspectName"></h2><button type="button" id="inspectClose" aria-label="Close sheet">Close</button></header>
+<p id="inspectStats"></p><strong>Mutations</strong><p id="inspectMutations"></p>
+<label>Weapon<select id="inspectWeapon"><option value="">No weapon / natural attack</option></select></label>
+<p id="inspectNote"></p>
+<div class="practice-custom"><label>Current HP <span id="inspectMaxHp"></span><input id="inspectHp" type="number" min="1" required></label>
+<label>Fighting rounds<input id="inspectRounds" type="number" min="0" max="100000" required></label>
+<label>Rest rounds<input id="inspectRest" type="number" min="0" max="100000" required></label></div>
+<label><input id="inspectExhausted" type="checkbox"> Exhausted (double fatigue)</label>
+<p id="inspectFatigue"></p><p>Fatigue is derived from fighting rounds, rest, armor, weapon and strength. Changes apply only to this laboratory encounter.</p>
+<p id="inspectError" role="alert"></p><button type="submit" id="inspectApply">Apply overrides</button>
+</form></dialog>
 <script type="module" src="practice.js"></script>
 </body>
 </html>

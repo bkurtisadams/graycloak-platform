@@ -9,7 +9,7 @@ export function trackerRows(state, { staged = false, open = false } = {}) {
         conditions: [a.bleeding && 'Bleeding', a.poisoned && 'Poisoned'].filter(Boolean)
     }));
 }
-export function renderTracker(host, state, { staged, open, targetId, placementId, select, place, pass } = {}) {
+export function renderTracker(host, state, { staged, open, targetId, placementId, select, place, pass, inspect } = {}) {
     if (!host) return;
     const make = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
     host.hidden = false;
@@ -21,6 +21,7 @@ export function renderTracker(host, state, { staged, open, targetId, placementId
         b.onclick = () => staged ? place(a.id) : select(a.id);
         row.append(b, make('small', `${a.hp}${a.dx === null ? '' : ` · DX ${a.dx}`}${(open || a.side === 'left') && a.conditions.length ? ' · '+a.conditions.join(', ') : ''}`));
         if (staged && a.targetable) { const t = make('button','Target','tracker-target'); t.type='button'; t.onclick=()=>select(a.id); row.append(t); }
+        if (inspect) { const b = make('button','Sheet','tracker-inspect'); b.type='button'; b.onclick=()=>inspect(a.id); row.append(b); }
         return row;
     });
     const controls = [];

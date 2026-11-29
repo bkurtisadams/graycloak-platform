@@ -5,6 +5,7 @@ import { loadRegion } from './world.js';
 import { characterFor } from './settlement.js';
 import { seededRandom } from './tactical-setup.js';
 import { loadArtwork, applyArtwork } from './assets.js';
+import { mountPracticeInspector } from './practice-inspector.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
 await loadArtwork();
 
@@ -107,6 +108,8 @@ function frames(state) {
     wasStaged = isStaged;
     $('dayLabel').textContent = !state.turn && state.status === 'active' ? 'Scene setup' : state.status === 'active' ? `Round ${state.round}` : 'Fight over';
 }
+const inspector = mountPracticeInspector($('practiceInspector'), () => combat);
+$('inspectPlayer').onclick = () => inspector.open('player');
 function begin() {
     try {
         const config = options();
@@ -114,7 +117,7 @@ function begin() {
         $('scenarioSettings').open = true;
         $('messages').replaceChildren(); $('events').replaceChildren();
         if (combat) combat.restart(config);
-        else { combat = mountCombat({ openStats: () => $('openStats').checked, practice: config, onChange: frames, onExit: begin }); frames(combat.getState()); }
+        else { combat = mountCombat({ openStats: () => $('openStats').checked, practice: config, onChange: frames, onExit: begin, onInspect: inspector.open }); frames(combat.getState()); }
         fit();
     }
     catch (err) { $('guidance').textContent = err.message; }
@@ -128,11 +131,11 @@ addEventListener('resize', fit);
 { const vp = $('viewport'); let drag = null;
   vp.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? 4 : -4)); }, { passive: false });
   vp.addEventListener('contextmenu', e => e.preventDefault());
-  vp.addEventListener('mousedown', e => { if (e.button === 0) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop }; });
+  vp.addEventListener('mousedown', e => { if (e.button === 0 || e.target.closest?.('.cell')?.dataset.actor) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop }; });
   addEventListener('mousemove', e => { if (drag) { vp.scrollLeft = drag.l - (e.clientX - drag.x); vp.scrollTop = drag.t - (e.clientY - drag.y); } });
   addEventListener('mouseup', () => { drag = null; }); }
 document.addEventListener('keydown', e => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || gw.isTextEntry(e.target)) return;
+    if ($('practiceInspector').open || e.repeat || e.ctrlKey || e.metaKey || e.altKey || gw.isTextEntry(e.target)) return;
     if (e.key.toLowerCase() === 'f') { fit(); return; }
     combat?.key(e);
 });

@@ -378,3 +378,23 @@
 #scenarioSettings > summary { cursor:pointer; font-weight:700; color:#e1c58a; padding:8px 12px; }
 .practice-page .sidebar .pane { min-height:0; }
 #combatTracker .tracker-pass { padding:5px 8px; }
+/* Tactical laboratory: scroll the entire side panel on short displays. */
+.practice-page #worldShell { min-height:0; }
+.practice-page .sidebar { overflow-y:auto; min-height:0; overscroll-behavior:contain; padding-bottom:12px; }
+.practice-page #scenarioSettings { flex:0 0 auto; max-height:none; overflow:visible; }
+.practice-page #combatTracker:not([hidden]) { flex:0 0 auto; max-height:34vh; }
+.practice-page #chat { flex:1 0 150px; min-height:150px; }
+.practice-page .place-card { flex:0 0 auto; margin-bottom:8px; }
+.practice-page .tracker-inspect { grid-column:2; padding:3px 8px; font-size:11px; }
+.practice-inspector { width:min(480px,calc(100vw - 32px)); max-height:85dvh; overflow:auto; box-sizing:border-box; color:#e7dfc4; background:#202c24; border:1px solid #758768; border-radius:8px; padding:16px; }
+.practice-inspector::backdrop { background:#0009; }
+.practice-inspector header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.practice-inspector label { display:block; font-size:13px; }
+.practice-inspector input:not([type=checkbox]), .practice-inspector select { width:100%; box-sizing:border-box; }
+.practice-inspector p { margin:8px 0; font-size:13px; }
+#inspectError { color:#ffb3a5; }
+.practice-page #events[hidden] { display:none; }
+@media (min-width:901px) {
+  .practice-page #worldShell { overflow:hidden; }
+  .practice-page .sidebar { max-height:100%; }
+}
