@@ -30,7 +30,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     const $ = id => root.querySelector('#' + id);
     const make = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const campaign = !!characterId;
-    let entry = null, base = null, state = null, targetId = null, auto = null, printed = 0, scene = null, mounting = true, setup = practice;
+    let entry = null, base = null, state = null, targetId = null, auto = null, picked = null, printed = 0, scene = null, mounting = true, setup = practice;
     const addEvent = msg => { const feed = $('events'); feed.append(make('p', msg)); if (feed.children.length > 300) feed.children[0].remove?.(); };
     const guidance = msg => { $('guidance').textContent = msg; };
     const player = () => state?.actors.find(a => a.id === 'player');
@@ -109,6 +109,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const before = state.revision;
         try { commit(gw.interactiveCommand(state, { ...c, expectedRevision: state.revision }), state, cost); }
         catch (e) { guidance(e.message); return false; }
+        picked = null;
         if (!alive(target())) targetId = null;
         if (auto && !alive(state.actors.find(a => a.id === auto.targetId))) auto = null;
         return state.revision !== before;
@@ -201,6 +202,10 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                 }
                 cells.push(cell);
             }
+        // The square picked as a destination shows its path until it is confirmed or dropped.
+        const way = picked && !ended ? gw.interactivePath(state, picked.x, picked.y, picked.pace) : null;
+        if (way?.length) { for (const q of way) cells[q.y * state.width + q.x].className += ' path'; cells[picked.y * state.width + picked.x].className += ' picked'; }
+        else picked = null;
         $('board').replaceChildren(...cells);
     }
     function drawFoe() {
@@ -285,37 +290,28 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             : ended ? `Encounter ${state.status}. ${state.pendingRulings.join('; ')}`
             : p.dying && !turn.action ? 'Dying stroke: select your attacker and attack at close range, or press Space.'
             : tired.blocked ? `Fatigue: after ${p.fightRounds} rounds of fighting you are too tired to attack with the ${gw.getWeapon(p.equipment.weaponId).name}. Press Space without moving to rest (${tired.restNeeded} round${tired.restNeeded === 1 ? '' : 's'}), or Withdraw.`
-            : !t ? 'Click an opponent or press T to select one. Move with W A S D, the arrows or a click; Shift trots. Space passes the round.'
+            : !t ? 'Click an opponent or press T to select one. Move with W A S D or the arrows, or click a square to see the way and click it again to go; Shift trots. Space passes the round.'
             : auto ? (error ? `${error}. Move into range and the attack follows.` : 'Auto-attack is on: Space or a step in range swings again. Escape stops it.')
             : error ? `${error}. Move into range or choose another action.` : 'Press 1 to attack. After that the attack repeats each round you pass with Space.');
         while (printed < state.log.length) addEvent(state.log[printed++]);
         if (!mounting) onChange?.(state);
     }
     const paceOf = e => e.ctrlKey ? 'charge' : e.shiftKey ? 'trot' : 'normal';
-    const clearPreview = () => { for (const n of $('board').children) if (n.className.includes(' path') || n.className.includes('unreachable-preview')) n.className = n.className.replace(/ (path|unreachable-preview)\b/g, ''); };
-    function onOver(e) {
-        const cell = e.target.closest?.('.cell');
-        if (!cell || !state || cell.dataset.x == null) return;
-        clearPreview();
-        if (cell.dataset.target || state.status !== 'active') return;
-        const x = +cell.dataset.x, y = +cell.dataset.y, path = gw.interactivePath(state, x, y, paceOf(e));
-        if (path?.length) {
-            for (const q of path) { const n = $('board').children[q.y * state.width + q.x]; if (n) n.className += ' path'; }
-            cell.title = `Move ${gw.pathDistance(player(), path).toFixed(1)} m${cell.dataset.what ? ` · ${cell.dataset.what}` : ''}`;
-        }
-        else if (!(x === player().x && y === player().y)) {
-            cell.className += ' unreachable-preview';
-            cell.title = `${gw.distance(player(), { x, y }).toFixed(1)} m · out of reach this round`;
-        }
-    }
+    // Pointing at the field does nothing. One click picks a square and shows the way; a second click on it (a
+    // double-click does both) or Enter makes the move. Clicking an opponent selects it and never moves anyone.
     function onClick(e) {
         const cell = e.target.closest?.('.cell');
         if (!cell || !state || state.status !== 'active' || cell.dataset.x == null) return;
         unfocus();
-        if (cell.dataset.target) { select(cell.dataset.target); render(); return; }
-        const x = +cell.dataset.x, y = +cell.dataset.y;
-        if (x === player().x && y === player().y) return;
-        if (!moveTo(x, y, paceOf(e))) guidance(gw.meetingOptions(state) ? 'Decide how to meet them first: talk, attack or back away.' : 'Out of reach this round. Highlighted squares can be reached; Shift-click trots, Ctrl-click charges.');
+        if (cell.dataset.target) { picked = null; select(cell.dataset.target); render(); return; }
+        const x = +cell.dataset.x, y = +cell.dataset.y, pace = paceOf(e);
+        if (x === player().x && y === player().y) { picked = null; render(); return; }
+        if (picked && picked.x === x && picked.y === y) { moveTo(x, y, picked.pace); return; }
+        const path = gw.interactivePath(state, x, y, pace);
+        if (!path?.length) { picked = null; render(); guidance(gw.meetingOptions(state) ? 'Decide how to meet them first: talk, attack or back away.' : 'Out of reach this round. Highlighted squares can be reached; Shift-click trots, Ctrl-click charges.'); return; }
+        picked = { x, y, pace };
+        render();
+        guidance(`Move ${gw.pathDistance(player(), path).toFixed(1)} m${pace === 'normal' ? '' : ` at a ${pace}`}: click the square again or press Enter. Escape drops it.`);
     }
     function key(e) {
         if (!state) return false;
@@ -325,7 +321,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (/^[0-9]$/.test(k)) { const b = [...$('combatBar').children].find(b => b.dataset.key === k); if (b && !b.disabled) b.onclick(); return done(); }
         if (STEP[k]) { step(STEP[k], e.shiftKey ? 'trot' : 'normal'); return done(); }
         if (k === ' ') { if (focus && !focus.closest?.('#board')) return false; pass(); return done(); }
-        if (k === 'escape') { auto = null; targetId = null; render(); return done(); }
+        if (k === 'enter' && picked && !focus) { moveTo(picked.x, picked.y, picked.pace); return done(); }
+        if (k === 'escape') { if (picked) picked = null; else { auto = null; targetId = null; } render(); return done(); }
         if (k === 't' || k === 'tab' && !focus) {
             const list = foes();
             if (list.length) { select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
@@ -335,8 +332,6 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     }
     function dispose() {
         const board = $('board');
-        board.removeEventListener?.('pointerover', onOver);
-        board.removeEventListener?.('pointerleave', clearPreview);
         board.removeEventListener?.('click', onClick);
         board.classList?.remove('combat', ...GROUNDS.map(g => `g-${g}`));
         $('viewport')?.parentElement?.querySelector?.('.result-banner')?.remove();
@@ -345,8 +340,6 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         $('turnChip').hidden = true;
     }
     if (campaign) base = campaignCharacter();
-    $('board').addEventListener('pointerover', onOver);
-    $('board').addEventListener('pointerleave', clearPreview);
     $('board').addEventListener('click', onClick);
     try { start(); }
     catch (err) { dispose(); throw err; }

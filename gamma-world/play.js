@@ -17,7 +17,7 @@ const idle = () => !opening && !combat && c && c.hp > 0 && !(entry.encounter || 
 const centre = (sc, p) => sc.layout === 'hex' ? { x: p.x * worldZoom + worldZoom * 2 / 3, y: (p.y + (p.x & 1) / 2 + .5) * worldZoom * HEX_H } : { x: (p.x + .5) * worldZoom, y: (p.y + .5) * worldZoom };
 let selected = null, hovered = null;
 const thing = p => { const sc = scene(); return sc.sites.find(s => s.x === p.x && s.y === p.y) ?? (sc.places ?? []).find(s => s.x === p.x && s.y === p.y) ?? (sc.secrets ?? []).find(s => s.x === p.x && s.y === p.y && (entry?.found ?? []).includes(s.id)) ?? null; };
-const KIND = { exit: 'Way out', town: 'Settlement', encounter: 'Unexplored', ruin: 'Ruin', place: 'Landmark', fortification: 'Fortress', village: 'Village', 'robot-farm': 'Robot farm' };
+const KIND = { ground: '', exit: 'Way out', town: 'Settlement', encounter: 'Unexplored', ruin: 'Ruin', place: 'Landmark', fortification: 'Fortress', village: 'Village', 'robot-farm': 'Robot farm' };
 const TERRAIN_FILL = {"plains": "#9c9a6c", "grassland": "#a3a06a", "clear": "#a09d70", "coast": "#aaa67c", "hills": "#928657", "forested-hill": "#69744a", "mountains": "#857b68", "snow-mountains": "#b9b7ae", "forested-mountains": "#5f6851", "forest": "#48613c", "woods": "#526a44", "heavy-forest": "#2b4638", "marsh": "#4d6a5c", "swamp": "#45604f", "desert": "#a48a5e", "badlands": "#96805a", "wasteland": "#96805a", "water": "#476d7c", "sea": "#3f6474", "lake": "#4b7383", "river": "#4b7383", "ruins": "#7d6657", "city": "#74605a", "radioactive": "#7c7a45", "unknown": "#3f4a3d"};
 const hpClass = (hp, max) => hp / max > .6 ? '' : hp / max > .3 ? 'warn' : 'low';
 const TYPE = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated animal', plant: 'Mutated plant', robot: 'Robot' };
@@ -237,7 +237,7 @@ function load(id) { stop(); entry = null; c = null; try {
     else if (entry.scene && (getScene(entry.scene).rev ?? null) !== (entry.sceneRev ?? null)) entry = updateEntry(id, e => ({ ...e, ...startOf(e.scene) }));
     if (c.hp > 0 && !entry.started)
         entry = updateEntry(id, e => ({ ...e, started: true, domars: purse(e), owned: owned(e) }));
-    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Move with Q W E / A S D or the arrow keys, one step each, or click a destination. Hover to see the route and its time.');
+    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Move with Q W E / A S D or the arrow keys, one step each. Or click a place to see the way and its time, then click it again (or press Enter) to go.');
 }
 catch (e) {
     say(e.message + ' — open Character Select to continue.');
@@ -277,19 +277,25 @@ function drawRoute(target, name) {
 function drawTarget() {
     const frame = $('targetFrame'), sc = scene();
     for (const old of $('board').querySelectorAll('.cell.selected')) old.classList.remove('selected');
-    if (!selected || !entry) { frame.hidden = true; if (!hovered) drawRoute(null); return; }
+    if (!selected || !entry) { frame.hidden = true; drawRoute(null); return; }
     $('board').children[selected.y * sc.cols + selected.x]?.classList.add('selected');
-    const here = selected.x === entry.position.x && selected.y === entry.position.y, r = here ? null : drawRoute(selected, selected.name);
+    const here = selected.x === entry.position.x && selected.y === entry.position.y, r = here ? null : drawRoute(selected, selected.kind === 'ground' ? '' : selected.name);
     $('targetTitle').textContent = selected.name;
     $('targetKind').textContent = selected.kind === 'exit' && selected.to !== sc.parent ? 'Way in' : KIND[selected.kind] ?? selected.kind ?? '';
     $('targetRoute').textContent = here ? 'You are here.' : r ? `${r.distance}${r.time ? ` · ${r.time} · arrive ${r.arrive}` : ''}` : 'No way there from here.';
     const exit = selected.kind === 'exit' && hasScene(selected.to) ? `Leads to ${getScene(selected.to).name}. ` : '';
-    $('targetNote').textContent = here ? '' : `${exit}${r?.checks ? `${r.checks} encounter check${r.checks === 1 ? '' : 's'} on the way. ` : ''}${r ? 'Click to go there.' : ''}`;
+    $('targetNote').textContent = here ? '' : `${exit}${r?.checks ? `${r.checks} encounter check${r.checks === 1 ? '' : 's'} on the way. ` : ''}`;
+    $('targetNote').hidden = !$('targetNote').textContent;
+    $('targetGo').hidden = here || !r || !idle();
     frame.hidden = false;
 }
-$('board').addEventListener('mousemove', e => { if (timer || combat) return; const p = cellOf(e), key = p && `${p.x},${p.y}`; if (key === hovered) return; hovered = key; selected = p ? thing(p) : null; if (selected) drawTarget(); else { drawTarget(); drawRoute(p && !p.el.disabled ? p : null); } });
-$('board').addEventListener('mouseleave', () => { if (timer || combat) return; hovered = null; selected = null; drawTarget(); });
-$('board').addEventListener('click', e => { const p = cellOf(e); if (!p || !idle()) return; selected = thing(p); hovered = null; drawTarget(); walkTo({ x: p.x, y: p.y }); });
+// The map is safe to point at and click: hovering does nothing, one click selects a place and shows the way to it,
+// and only a second click on the same place (a double-click does both), Enter, or the Go button sets off.
+const groundAt = p => { const sc = scene(); return { x: p.x, y: p.y, name: sc.terrain ? sc.terrainNames?.[sc.terrain[p.y * sc.cols + p.x]] ?? 'Open ground' : 'Open ground', kind: 'ground' }; };
+const sameSpot = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y;
+function goToSelected() { if (!selected || !idle() || sameSpot(selected, entry.position)) return false; const to = { x: selected.x, y: selected.y }; walkTo(to); return true; }
+$('board').addEventListener('click', e => { const p = cellOf(e); if (!p || combat) return; if (!idle()) return; document.activeElement?.blur?.(); if (sameSpot(selected, p)) { goToSelected(); return; } selected = thing(p) ?? groundAt(p); drawTarget(); });
+$('targetGo').onclick = () => { document.activeElement?.blur?.(); goToSelected(); };
 const clockTotal = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
 // Route movement through uncharted country: one d6 check each day and each night, a six is an encounter (ENCOUNTERS).
 // Returns true when travel was interrupted.
@@ -390,7 +396,7 @@ function walkTo(target) { stop(); const sc = scene(); path = wayTo(sc, target); 
     say('You cannot get there from here.');
     return;
 } if (!path.length)
-    return; { const total = routeMinutes(sc, path); say(`Walking ${describeDistance(sc, path.length)}${total ? `, about ${describeTime(total)}` : ''}. Click elsewhere, press a movement key or Stop to change course.`); } timer = setInterval(() => { try {
+    return; { const total = routeMinutes(sc, path); say(`Walking ${describeDistance(sc, path.length)}${total ? `, about ${describeTime(total)}` : ''}. Press a movement key, Escape or Stop to change course.`); } timer = setInterval(() => { try {
     const p = path.shift();
     if (p && takeStep(p)) return;
     render();
@@ -885,7 +891,7 @@ viewport.onpointerup = viewport.onpointercancel = viewport.onlostpointercapture 
 // Universal tools stay accessible; shortcuts never fire inside text fields or dialogs.
 $('mapBtn').onclick = utility(() => { const sc = scene(); dialog(`Map · ${sc.name}`, [el('p', `One ${unit(sc)} is ${describeDistance(sc, 1)}${sc.minutesPerCell ? `, about ${describeTime(sc.minutesPerCell)} on foot` : ''}.`), ...sc.sites.map(t => row(`${t.name}${t.kind === 'exit' && hasScene(t.to) ? ` (to ${getScene(t.to).name})` : ''}`, [['Walk there', () => { closeWindow(); headFor(t); }, t.x === entry.position.x && t.y === entry.position.y]])), ...(sc.parent ? [] : [el('p', 'This is the widest map so far. The continent map is not built yet.')])]); });
 document.addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || gw.isTextEntry(e.target) || $('gameDialog').open)
-    return; if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if (/^[1-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if (timer) { stop(); render(); } selected = null; drawTarget(); drawRoute(null); return; } if (keyStep(e.key.toLowerCase())) { e.preventDefault(); return; } } const id = { c: 'sheetBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
+    return; if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if (/^[1-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if (timer) { stop(); render(); } selected = null; drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } if (keyStep(e.key.toLowerCase())) { e.preventDefault(); return; } } const id = { c: 'sheetBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
     e.preventDefault();
     $(id).onclick();
 }

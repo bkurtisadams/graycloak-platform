@@ -62,10 +62,21 @@ test('combat scene draws on the shared board with no End Turn button; Space pass
         assert.equal(scene.getState().seconds, start.seconds + 10);
         assert.equal(t.readCampaign().characters[t.id].encounter.seconds, start.seconds + 10);
         assert.ok(changes > 0);
+        // Clicking a square picks it and shows the way; only a second click on it moves.
+        const me = scene.position(), spot = t.make('board').children.find(c => c.className.includes('reachable') && !c.className.includes('actor')), click = cell => t.make('board').dispatchEvent({ type: 'click', target: cell });
+        if (spot) {
+            const [x, y] = [spot.dataset.x, spot.dataset.y], again = () => t.make('board').children.find(c => c.dataset.x === x && c.dataset.y === y);
+            click(spot);
+            assert.deepEqual(scene.position(), me, 'one click does not move');
+            assert.ok(again().className.includes('picked'));
+            assert.match(t.make('guidance').textContent, /click the square again or press Enter/);
+            click(again());
+            assert.deepEqual(scene.position(), { x: +x, y: +y }, 'the second click does');
+        }
         slot(t.make, 'leave').onclick();
         assert.equal(exits, 1);
         scene.dispose();
-        assert.deepEqual([t.make('board').events.click.length, t.make('board').events.pointerover.length], [0, 0]);
+        assert.equal(t.make('board').events.click.length, 0);
         assert.ok(!t.make('board').className.includes('combat'));
     }
     finally { t.restore(); }

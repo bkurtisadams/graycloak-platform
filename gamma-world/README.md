@@ -535,3 +535,14 @@ In the campaign today the only ranged fighters are followers and hirelings whose
 
 Tests: 165 game tests and 3 lobby tests pass. Checked in headless Chrome: practice on ruins with bows on both sides, a campaign fight, and a fight in the Ape Village.
 
+## v0.6.31 — select, then go
+
+Extract over v0.6.30 at the repository root. No save or schema changes. No rule changed.
+
+- Pointing at the map no longer does anything: no route follows the mouse and nothing is selected by hovering.
+- One click selects a place. The target frame shows what it is, the distance, the time and the arrival hour, and the route is drawn to it. Any hex can be selected, not only named sites.
+- Travel starts only on a second click on the same place (a double-click does both), on Enter, or on the Go button in the target frame. Escape clears the selection. The movement keys work as before.
+- Combat follows the same rule, so there is still one way to move everywhere: a click picks a square and shows the way and the distance; a second click on it, or Enter, makes the move. Hovering shows nothing. Clicking an opponent selects it and never moves anyone. Escape drops a picked square first, then the target.
+
+Tests: 165 game tests and 3 lobby tests pass. Checked in headless Chrome: hover, select, second click, Go, Enter and Escape on the Eden Valley map; pick and confirm in combat; a campaign fight and the Ape Village.
+
