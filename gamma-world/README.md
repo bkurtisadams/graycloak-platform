@@ -578,3 +578,7 @@ See [release and testing notes](RELEASE-0.6.33.md) for installation, manual stag
 ## v0.6.33c — combat UI refinement
 
 See [v0.6.33c release notes](RELEASE-0.6.33c.md) for independent lab selection and targeting, compact unit frames, token context menus, weapon overrides, and test instructions. Includes the preceding reset and inspector hotfixes.
+
+## v0.6.33d — combat activation and turn sequencing
+
+See [v0.6.33d release notes](RELEASE-0.6.33d.md). The Tactical Laboratory defaults to manual control of every combatant, with optional assisted and automatic modes. New campaign encounters use assisted activation. The tracker follows the rules engine's side-initiative queue; End Turn advances one combatant, and round effects occur once after the queue. Legacy saved encounters retain their old sequencing. Intra-side Dexterity order is a documented referee convention.

@@ -1,4 +1,5 @@
 // Gamma World 1e (1981), pp.17–21. Local tactical simulation; explicit referee policies in README.
+import { activationQueue, freshTurn, activeCombatant, eligibleCombatant } from './combat-sequence.js';
 import { COVER, flood, deploy } from './battlefield.js';
 import { antidoteChance, die, dice, charisma, initiative, physicalAttack, integer, naturalTarget, mentalBlast, characterMovement, receiveDamage, bleedingRound, bindWounds, totalHealing, radiation, characterHazard, physicalPower, PHYSICAL_POWER_RULES, getWeapon, getArmor, equipmentAttack, deriveCharacter, generateCharacter, mutationDraft, laserAttack } from './index.js';
 export const GRID_METERS = 3;
@@ -74,7 +75,7 @@ export function findPath(s, actorId, x, y, pace = 'normal') {
 }
 const poweredIds = ['physical-7', 'physical-10', 'physical-37', 'physical-42', 'plant-8', 'plant-14', 'plant-16', 'plant-33'];
 export function availableActions(a) { const out = [{ id: 'weapon', label: a.equipment?.weaponId ? getWeapon(a.equipment.weaponId).name : 'Weapon' }]; if (a.artifact?.identified && a.artifact.definition.name === 'Laser pistol')
-    out.push({ id: 'laser', label: `Laser pistol (${a.artifact.charges} shots)` }); if (a.natural)
+    out.push({ id: 'laser', label: `Laser pistol (${a.artifact.charges} shots)` }); if (a.radiate) out.push({id:'radiate', label:'Radiation'}); if (a.natural)
     out.push({ id: 'natural', label: 'Natural attack' }); if (a.effects.mentalBlast)
     out.push({ id: 'mental-24', label: 'Mental Blast' }); if (a.effects.totalHealing)
     out.push({ id: 'heal', label: 'Total Healing' }); for (const id of poweredIds)
@@ -525,7 +526,7 @@ export function meetingOptions(s) {
     if (!m?.open || s.status !== 'active') return null;
     return { talk: m.speaks && !m.talked, gift: m.speaks, attack: true, leave: true, result: m.result };
 }
-function openHalf(s, rng) { for (const a of s.actors) {
+function openHalf(s, rng, sequence = false) { for (const a of s.actors) {
     a.acted = false;
     a.dying = false;
     if (moraleDue(s, a)) {
@@ -542,6 +543,7 @@ function openHalf(s, rng) { for (const a of s.actors) {
         if (s.status !== 'active') { s.turn.action = 'parley'; return; }
         if (s.meeting.open) s.order = { ...s.order, first: 'left' };
     }
+    if (sequence) { openSequence(s); if (!s.turn) finishHalf(s,rng,true); return; }
     if (s.meeting?.open) return;
     if (pc(s).hp <= 0 && !pc(s).dying && allies(s).some(active) && s.round < 200) {
         // The survivor is down: the round plays out between companions and creatures with no one to wait for.
@@ -555,7 +557,7 @@ function openHalf(s, rng) { for (const a of s.actors) {
     finishHalf(s, rng);
 else if (enemies(s).every(a => !active(a)))
     finishHalf(s, rng); }
-function finishHalf(s, rng) { const p = pc(s); for (const a of s.actors) {
+function finishHalf(s, rng, sequence = false) { const p = pc(s); for (const a of s.actors) {
     if (active(a) && a.bleeding) {
         const old = a.hp;
         Object.assign(a, bleedingRound(a));
@@ -579,9 +581,9 @@ else if (enemies(s).every(a => !active(a))) {
     p.experience += s.xpAwarded;
 } if (s.status === 'active') {
     s.round++;
-    s.order = initiative({ leftHighDX: p.attributes.DX >= 17, rightHighDX: enemies(s).some(a => active(a) && a.attributes.DX >= 17), rng });
+    s.order = initiative({ leftHighDX: sequence ? s.actors.some(a => a.side === 'left' && active(a) && a.attributes.DX >= 17) : p.attributes.DX >= 17, rightHighDX: enemies(s).some(a => active(a) && a.attributes.DX >= 17), rng });
     note(s, `Round ${s.round}: ${s.order.first === 'left' ? 'Your side acts first' : s.order.first === 'right' ? 'Creatures act first' : 'Simultaneous attacks'} (initiative ${s.order.left}–${s.order.right}).`);
-    openHalf(s, rng);
+    openHalf(s, rng, sequence);
 }
 else
     note(s, `Encounter ended: ${s.status}${s.xpAwarded ? `, ${s.xpAwarded} XP` : ''}.`); }
@@ -590,24 +592,24 @@ export function beginInteractive(state, { rng = Math.random } = {}) { if (state.
 const paceRank = { normal: 0, trot: 1, charge: 2 };
 function effectivePace(s, requested = 'normal') { if (!Object.hasOwn(paceRank, requested))
     throw Error('Unknown pace'); const old = s.turn?.pace ?? 'normal'; return paceRank[requested] > paceRank[old] ? requested : old; }
-export function interactivePath(s, x, y, pace = 'normal') { const p = pc(s); if (s.status !== 'active' || !s.turn || s.turn.action || !active(p) || s.meeting?.open)
+export function interactivePath(s, x, y, pace = 'normal') { const p = activeCombatant(s); if (s.status !== 'active' || !s.turn || s.turn.action || !p || !active(p) || s.meeting?.open)
     return null; const selected = effectivePace(s, pace), path = findPath(s, p.id, x, y, selected); return path && pathDistance(p, path) + s.turn.moved <= movementLimit(p, selected) + 1e-8 ? path : null; }
 // Optional first-strike negotiation for the limited Badder sandbox. Reaction table p.7;
 // eligibility and consequences are explicit automated-referee policies, not RAW diplomacy combat.
-export function canParley(s) { const p = pc(s); return !s.meeting && s.status === 'active' && s.round === 1 && s.order.first === 'left' && s.turn && !s.turn.action && !s.turn.moved && active(p) && ['psh', 'humanoid', 'animal'].includes(p.species) && enemies(s).some(active) && enemies(s).filter(active).every(a => a.creatureKey === 'badder'); }
+export function canParley(s) { const p = pc(s); return (!s.sequence || s.sequence.activeId === 'player') && !s.meeting && s.status === 'active' && s.round === 1 && s.order.first === 'left' && s.turn && !s.turn.action && !s.turn.moved && active(p) && ['psh', 'humanoid', 'animal'].includes(p.species) && enemies(s).some(active) && enemies(s).filter(active).every(a => a.creatureKey === 'badder'); }
 export function interactivePlan(s, action, targetId, mode) { if (s.status !== 'active' || !s.turn || s.turn.action)
-    throw Error('Your action has already been used or encounter ended'); const p = pc(s); if (!active(p)) {
+    throw Error('Your action has already been used or encounter ended'); const p = activeCombatant(s); if (!p) throw Error('No active combatant'); if (!active(p)) {
     if (!p.dying || targetId !== p.dyingTarget || !['weapon', 'natural', 'plant-8', 'physical-7', 'plant-14'].includes(action) || mode === 'missile')
         throw Error('Only a close-range dying stroke is possible');
     const temp = clone(s);
-    pc(temp).hp = 1;
-    return planPlayer(temp, { action, targetId, mode });
+    const actor = activeCombatant(temp); actor.hp = 1;
+    return validatePlan(temp, actor, { action, targetId, mode });
 } if (s.turn.moved && ['rest', 'bind', 'heal'].includes(action))
     throw Error('Cannot combine this action with movement'); if (s.turn.moved && s.turn.pace !== 'normal' && s.turn.pace && p.species !== 'robot' && (action === 'weapon' && (mode ?? modeFor(p)) === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33', 'mental-24'].includes(action)))
-    throw Error('Cannot use that attack after trotting or charging'); return planPlayer(s, { action, targetId, mode }); }
+    throw Error('Cannot use that attack after trotting or charging'); return validatePlan(s, p, { action, targetId, mode }); }
 export function interactiveCommand(state, command, { rng = Math.random } = {}) { if (state.status !== 'active' || !state.turn)
     throw Error('No active player turn'); if (command.expectedRevision !== state.revision)
-    throw Error('Stale combat action'); const s = clone(state), p = pc(s); if (s.meeting?.open && command.type !== 'meet') throw Error('Decide how to meet them first: talk, attack or back away'); if (command.type === 'move') {
+    throw Error('Stale combat action'); const s = clone(state), p = activeCombatant(s); if (!p) throw Error('No active combatant'); if (s.meeting?.open && command.type !== 'meet') throw Error('Decide how to meet them first: talk, attack or back away'); if (command.type === 'move') {
     const pace = effectivePace(s, command.pace), path = interactivePath(s, command.x, command.y, pace);
     if (!path?.length)
         throw Error('Destination unreachable or movement already finished');
@@ -664,6 +666,14 @@ else if (command.type === 'parley') {
     else
         note(s, score <= 5 ? 'The Badders reject the overture.' : 'The Badders hesitate but do not agree to safe passage.');
 }
+else if (command.type === 'ai') {
+    if (!s.sequence || s.turn.action || s.turn.moved) throw Error('AI requires an unused combatant turn');
+    const plan = active(p) ? aiPlan(s,p) : {action:p.natural?'natural':'weapon',mode:'melee',targetId:p.dyingTarget};
+    if (active(p)) moveActor(s,p,plan);
+    s.turn.action = plan.action;
+    if (s.order.first === 'simultaneous') s.turn.queued = plan; else act(s,p,plan,rng);
+    note(s, `${p.name} (AI) ${s.order.first === 'simultaneous' ? 'declares' : 'chooses'} ${plan.action}${plan.targetId ? ' → '+(s.actors.find(a=>a.id===plan.targetId)?.name??plan.targetId) : ''}.`);
+}
 else if (command.type === 'attack') {
     const plan = interactivePlan(s, command.action, command.targetId, command.mode);
     s.turn.action = plan.action;
@@ -673,6 +683,13 @@ else if (command.type === 'attack') {
     }
     else
         act(s, p, plan, rng);
+}
+else if (command.type === 'end' && s.sequence) {
+    if (!s.turn.action && active(p)) {
+        const plan = {action:s.turn.moved?'advance':'rest'}; s.turn.action=plan.action;
+        if (s.order.first === 'simultaneous') s.turn.queued=plan; else act(s,p,plan,rng);
+    }
+    advanceSequence(s,rng);
 }
 else if (command.type === 'end') {
     if (!s.turn.action && active(p)) {
@@ -699,3 +716,35 @@ else if (command.type === 'end') {
 }
 else
     throw Error('Unknown combat command'); s.revision++; return s; }
+
+// Explicit individual activation API. The older survivor/half-round API remains supported for saved campaigns.
+function openSequence(s) {
+    const queue = activationQueue(s.actors, s.order.first, !!s.meeting?.open);
+    s.sequence = {queue, index:0, activeId:queue[0] ?? null, completed:[], declarations:[]};
+    const a = activeCombatant(s);
+    s.turn = a ? freshTurn(a) : null;
+    if (a) note(s, `${a.name} is acting.`);
+}
+export function beginSequenced(state, {rng=Math.random}={}) {
+    if (state.turn || state.status !== 'active') return clone(state);
+    const s = clone(state); s.revision=(s.revision??0)+1; openHalf(s,rng,true); return s;
+}
+function advanceSequence(s,rng) {
+    const q=s.sequence, a=activeCombatant(s);
+    if (s.turn.queued) q.declarations.push({id:a.id, plan:s.turn.queued});
+    q.completed.push(a.id);
+    // A declaration consumes this activation, but act() must still be able to resolve it on a tie.
+    if (!s.turn.queued) a.acted=true;
+    note(s, `${a.name} ends turn.`);
+    while (++q.index < q.queue.length) {
+        const next=s.actors.find(x=>x.id===q.queue[q.index]);
+        if (!eligibleCombatant(next)) { q.completed.push(next.id); continue; }
+        q.activeId=next.id; s.turn=freshTurn(next); note(s, `${next.name} is acting.`); return;
+    }
+    if (s.order.first === 'simultaneous') {
+        note(s,'Simultaneous declarations resolve together.');
+        for (const d of q.declarations) { const actor=s.actors.find(x=>x.id===d.id); act(s,actor,d.plan,rng,true); }
+    }
+    q.activeId=null; s.turn=null;
+    finishHalf(s,rng,true);
+}

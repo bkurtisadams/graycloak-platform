@@ -8,6 +8,7 @@ export function editPracticeActor(state, id, patch) {
     const hp = gw.integer(patch.hp, 1, a.maxHp, 'HP');
     const fightRounds = gw.integer(patch.fightRounds, 0, 100000, 'Fighting rounds');
     const rest = gw.integer(patch.rest, 0, 100000, 'Rest rounds');
+    if (gw.hasDeclaredAction(state,id) && (patch.weaponId||null)!==(a.equipment?.weaponId??null)) throw Error('Weapon locked until simultaneous declarations resolve.');
     if (patch.weaponId) gw.getWeapon(patch.weaponId);
     if (a.natural && (patch.weaponId || null) !== (a.equipment?.weaponId ?? null)) throw Error('Natural attacks cannot be replaced.');
     if (!patch.weaponId && a.equipment?.weaponId) throw Error('Choose a weapon.');
@@ -35,8 +36,8 @@ export function mountPracticeInspector(dialog, getCombat) {
         // Natural-only creatures retain their innate attack; don't silently replace it.
         const editable=state.status==='active' && a.hp>0 && !a.fled && !a.dying;
         for (const k of ['inspectHp','inspectRounds','inspectRest','inspectExhausted','inspectApply']) $(k).disabled=!editable;
-        weapon.disabled=!editable || !!a.natural;
-        $('inspectNote').textContent=a.natural ? 'Natural attack: weapon changes are disabled.' : 'Lab override: weapon changes are free and do not advance a round.';
+        weapon.disabled=!editable || !!a.natural || gw.hasDeclaredAction(state,id);
+        $('inspectNote').textContent=gw.hasDeclaredAction(state,id)?'Weapon locked until simultaneous declarations resolve.':a.natural ? 'Natural attack: weapon changes are disabled.' : 'Lab override: weapon changes are free and do not advance a round.';
         const f=gw.combatFatigue(a);
         $('inspectFatigue').textContent=`Current fatigue penalty: ${f.factor}${f.blocked?' · unable to attack':''}`;
         $('inspectError').textContent='';

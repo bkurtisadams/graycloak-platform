@@ -530,6 +530,7 @@ function enterCombat() {
     combatChanged(combat.getState());
     if (same) zoomWorld(worldZoom);
     else fitWorld();
+    combat.centerActive();
 }
 function endCombat(last) {
     const id = entry.id, vp = $('viewport'), keep = last?.field?.sceneId && last.field.sceneId === homeScene().id ? { zoom: worldZoom, left: vp.scrollLeft, top: vp.scrollTop } : null;
@@ -554,7 +555,7 @@ function beginCombat() {
     try {
         closeWindow();
         showTab('chat');
-        combat = mountCombat({ field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat });
+        combat = mountCombat({ activationMode:'assisted', field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat });
         enterCombat();
     }
     catch (e) {
@@ -756,6 +757,7 @@ function cond(icon, title, cls = '') { const i = el('i'); i.className = `ico-${i
 function drawFrames() {
     const fight = combat?.getState?.(), live = id => fight?.actors.find(a => id === 'player' ? a.id === 'player' : a.companionId === id);
     const me = live('player'), hp = me ? me.hp : c?.hp ?? 0, max = me?.maxHp ?? c?.maxHp ?? 1;
+    $('pcFrame').classList.toggle('acting', fight?.status==='active' && fight?.sequence?.activeId==='player');
     $('name').textContent = c?.name || 'No active character';
     $('unitAc').textContent = c ? `AC ${me?.armorClass ?? c.armorClass}` : '';
     $('pcPortrait').textContent = (c?.name || '?')[0].toUpperCase();
@@ -777,7 +779,7 @@ function drawFrames() {
     $('partyLabel').hidden = !members.length;
     $('partyFrames').replaceChildren(...members.map(m => {
         const a = live(m.id), ch = m.character, now = a ? a.hp : ch.maxHp - (m.damage ?? 0), box = el('div'), body = el('div'), line = el('div'), track = el('div'), bar = el('div'), port = el('div', m.name[0]);
-        box.className = `frame unit-frame member${a && (a.hp <= 0 || a.fled) ? ' down' : ''}`;
+        box.className = `frame unit-frame member${a && (a.hp <= 0 || a.fled) ? ' down' : ''}${a && fight?.sequence?.activeId===a.id && fight.status==='active'?' acting':''}`;
         box.title = 'Open the Company tab of the character sheet';
         box.onclick = () => sheet.show('company');
         port.className = 'portrait';

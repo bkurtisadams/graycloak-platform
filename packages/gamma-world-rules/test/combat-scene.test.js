@@ -411,3 +411,102 @@ test('lab selection, target and weapon override are independent; inspection does
         scene.dispose();
     } finally { t.restore(); }
 });
+
+test('sequenced lab activates every tracker row, moves active enemy, preserves inspection independence, resets deterministically', async () => {
+    const t=await fight('long-sword',{creature:'badder',count:1});
+    try {
+        const b=gw.generateCharacter({species:'psh',name:'Queue test',rng:()=>.6});
+        const ch=gw.deriveCharacter(b,gw.mutationDraft(b,'selected'),[],{armorId:'hide',weaponId:'long-sword'});
+        const setup={character:ch,creature:'badder',count:2,allies:1,seed:'queue-d',manualSetup:true,surprise:false,hostile:true,activationMode:'manual'};
+        const saved=structuredClone(t.readCampaign());
+        const scene=t.mountCombat({root:t.root,practice:setup,openStats:()=>true});
+        scene.beginStaged();
+        const start=structuredClone(scene.getState()), queue=start.sequence.queue;
+        const cell=id=>t.make('board').children.find(c=>c.dataset.actor===id);
+        const click=c=>t.make('board').dispatchEvent({type:'click',target:c});
+        const end=()=>slot(t.make,'endTurn').onclick();
+        assert.equal(queue.length,4);
+        for(let i=0;i<queue.length;i++) {
+            const id=queue[i], s=scene.getState();
+            assert.equal(s.sequence.activeId,id);assert.equal(scene.selectedId(),id);
+            assert.match(cell(id).className,/active-unit/);
+            assert.match(t.make('combatTracker').children.find(c=>c.className.includes(' acting')).textContent,/Acting now/);
+            assert.match(t.make('turnChip').textContent,new RegExp(s.actors.find(a=>a.id===id).name));
+            if(i===0) {
+                const other=queue.find(x=>x!==id);
+                click(cell(other));assert.equal(scene.selectedId(),other);
+                const before=structuredClone(scene.getState());scene.pass();scene.key(press('w'));assert.deepEqual(scene.getState(),before);
+                click(cell(id));
+                const pos=s.actors.find(a=>a.id===id), free=t.make('board').children.find(c=>c.className.includes('reachable') && !c.dataset.actor);
+                if(free) {const x=+free.dataset.x,y=+free.dataset.y;click(free);click(t.make('board').children.find(c=>+c.dataset.x===x&&+c.dataset.y===y));const moved=scene.getState().actors.find(a=>a.id===id);assert.deepEqual([moved.x,moved.y],[x,y]);assert.ok(moved.x!==pos.x||moved.y!==pos.y);}
+            }
+            assert.equal(scene.getState().seconds,0);end();
+        }
+        assert.equal(scene.getState().round,2);assert.equal(scene.getState().seconds,10);
+        assert.equal(scene.selectedId(),scene.getState().sequence.activeId);
+        scene.restart(setup);scene.beginStaged();assert.deepEqual(scene.getState(),start);
+        assert.deepEqual(t.readCampaign(),saved);scene.dispose();
+    } finally {t.restore();}
+});
+
+test('automatic lab separates AI action from advancement; pause, reset and dispose cancel scheduled work', async () => {
+    const t=await fight('long-sword',{creature:'badder',count:1});
+    const priorSet=globalThis.setTimeout, priorClear=globalThis.clearTimeout;
+    let n=0;const timers=new Map();
+    globalThis.setTimeout=(fn)=>{timers.set(++n,fn);return n;};globalThis.clearTimeout=id=>timers.delete(id);
+    try {
+        const b=gw.generateCharacter({species:'psh',name:'AI queue',rng:()=>.6}),ch=gw.deriveCharacter(b,gw.mutationDraft(b),[],{armorId:'hide',weaponId:'long-sword'});
+        const setup={character:ch,creature:'badder',count:2,seed:'ai-d',manualSetup:true,surprise:false,hostile:true,activationMode:'automatic'};
+        const scene=t.mountCombat({root:t.root,practice:setup});
+        scene.beginStaged();assert.equal(timers.size,1);
+        const id=scene.getState().sequence.activeId;
+        const run=()=>{const [key,fn]=timers.entries().next().value;timers.delete(key);fn();};
+        run();assert.equal(scene.getState().sequence.activeId,id);assert.ok(scene.getState().turn.action);assert.equal(timers.size,1);
+        slot(t.make,'pauseAI').onclick();assert.equal(timers.size,0);assert.ok(slot(t.make,'aiStep'));
+        slot(t.make,'aiStep').onclick();assert.notEqual(scene.getState().sequence.activeId,id);assert.equal(timers.size,0);
+        slot(t.make,'pauseAI').onclick();assert.equal(timers.size,1);
+        scene.restart(setup);assert.equal(timers.size,0);assert.equal(scene.isStaged(),true);scene.beginStaged();assert.equal(timers.size,1);
+        scene.dispose();assert.equal(timers.size,0);
+    } finally {globalThis.setTimeout=priorSet;globalThis.clearTimeout=priorClear;t.restore();}
+});
+
+test('new campaign encounter uses sequenced assisted mode and resumes the saved active combatant', async () => {
+    const t=await fight('long-sword',{creature:'podog',count:2,definition:{...gw.CREATURES.podog,meeting:null}});
+    const priorSet=globalThis.setTimeout, priorClear=globalThis.clearTimeout;
+    let n=0;const timers=new Map();
+    globalThis.setTimeout=fn=>{timers.set(++n,fn);return n;};globalThis.clearTimeout=id=>timers.delete(id);
+    try {
+        let scene=t.mountCombat({root:t.root,characterId:t.id,activationMode:'assisted'});
+        // Podog always has first strike; no immediate hidden enemy half-round.
+        assert.equal(scene.getState().sequence.activeId,'npc-1');assert.equal(scene.getState().seconds,0);
+        assert.equal(timers.size,1);
+        const run=()=>{const [key,fn]=timers.entries().next().value;timers.delete(key);fn();};
+        run();assert.ok(scene.getState().turn.action);assert.equal(scene.getState().sequence.activeId,'npc-1');
+        const saved=JSON.parse(JSON.stringify(scene.getState()));assert.deepEqual(t.readCampaign().characters[t.id].encounter,saved);
+        scene.dispose();assert.equal(timers.size,0);
+        scene=t.mountCombat({root:t.root,characterId:t.id,activationMode:'assisted'});
+        assert.deepEqual(scene.getState(),saved);assert.equal(timers.size,1);run();assert.equal(scene.getState().sequence.activeId,'npc-2');assert.equal(scene.getState().seconds,0);
+        scene.dispose();
+    } finally {globalThis.setTimeout=priorSet;globalThis.clearTimeout=priorClear;t.restore();}
+});
+
+test('lab attack button uses the active creature, not the survivor, and waits for End Turn', async () => {
+    const t=await fight('long-sword',{creature:'badder',count:1});
+    try {
+        const b=gw.generateCharacter({species:'psh',name:'Attack test',rng:()=>.6}),ch=gw.deriveCharacter(b,gw.mutationDraft(b),[],{armorId:'hide',weaponId:'long-sword'});
+        const setup={character:ch,creature:'podog',count:1,seed:'attack-d',manualSetup:true,surprise:false,hostile:true,activationMode:'manual'};
+        const scene=t.mountCombat({root:t.root,practice:setup,openStats:()=>true});
+        const cell=(x,y)=>t.make('board').children.find(c=>+c.dataset.x===x&&+c.dataset.y===y);
+        const click=c=>t.make('board').dispatchEvent({type:'click',target:c});
+        const player=scene.getState().actors[0];
+        const free=t.make('board').children.find(c=>!c.dataset.actor&&!c.className.includes('wall')&&Math.abs(+c.dataset.x-player.x)+Math.abs(+c.dataset.y-player.y)===1);
+        assert.ok(free);scene.selectUnit('npc-1');click(free);scene.beginStaged();
+        assert.equal(scene.getState().sequence.activeId,'npc-1');assert.equal(scene.selectedId(),'npc-1');
+        scene.targetUnit('player');assert.equal(scene.targetId(),'player');assert.equal(slot(t.make,'attack').disabled,false);
+        slot(t.make,'attack').onclick();
+        assert.equal(scene.getState().turn.action,'natural');assert.equal(scene.getState().sequence.activeId,'npc-1');assert.equal(scene.getState().seconds,0);
+        assert.match(t.make('turnChip').textContent,/Action chosen/);assert.equal(slot(t.make,'attack').disabled,true);
+        slot(t.make,'endTurn').onclick();assert.equal(scene.getState().sequence.activeId,'player');assert.equal(scene.selectedId(),'player');
+        scene.dispose();
+    } finally {t.restore();}
+});

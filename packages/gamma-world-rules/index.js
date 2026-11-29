@@ -74,3 +74,5 @@ export * from "./experience.js";
 export * from "./wandering.js";
 export * from "./companions.js";
 export * from "./travel.js";
+
+export * from "./combat-sequence.js";

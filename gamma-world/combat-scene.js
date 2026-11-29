@@ -1,5 +1,5 @@
 // Combat as a scene of the play screen: the fight is drawn on the shared board, with the shared frames and action bar.
-// Rounds advance when the player acts or passes (Space or the tracker button); there is no timer.
+// Sequenced encounters activate one combatant at a time; legacy saves retain half-round controls.
 import { readCampaign, updateEntry, applyProgress, applyAdvancement, settleExperience, storeCombat } from './campaign.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { partyFor } from './party.js';
@@ -32,15 +32,27 @@ export function fatigueTrack(a, { text = true } = {}) {
 const GROUNDS = ['open', 'forest', 'ruins', 'rough', 'marsh', 'interior'];
 const SEEN = { natural: 'natural attack', radiate: 'radiation', poison: 'poison', laser: 'laser fire' };
 
-export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false, field = null, onInspect = null } = {}) {
+export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false, field = null, onInspect = null, activationMode = null } = {}) {
     const $ = id => root.querySelector('#' + id);
     const make = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const campaign = !!characterId;
     const selection = createUnitSelection();
     let lastTokenClick = null;
     const selected = () => state?.actors.find(a => a.id === selection.id);
-    const canControl = () => campaign || selection.id === 'player';
+    const sequenced = () => !!state?.sequence;
+    const acting = () => gw.activeCombatant(state) ?? player();
+    const mode = () => campaign ? activationMode ?? 'assisted' : setup?.activationMode ?? 'manual';
+    const aiTurn = () => sequenced() && state.status === 'active' && !!state.sequence.activeId && !state.meeting?.open && (mode() === 'automatic' || mode() === 'assisted' && acting()?.side === 'right');
+    const canControl = () => sequenced() ? selection.id === state.sequence.activeId && !aiTurn() : campaign || selection.id === 'player';
+    let aiTimer = null, paused = false;
+    function cancelAI() { if (aiTimer !== null) clearTimeout(aiTimer); aiTimer=null; }
+    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); picked=null; auto=null; if (target()?.side === acting()?.side) targetId=null; }
+    function centerActive() { if (!sequenced()) return; const a=acting(), vp=$('viewport'), board=$('board'); if (!a || !vp?.scrollTo || !board?.offsetWidth) return; vp.scrollTo(Math.max(0,(board.offsetLeft||0)+(a.x+.5)*board.offsetWidth/state.width-vp.clientWidth/2), Math.max(0,(board.offsetTop||0)+(a.y+.5)*board.offsetHeight/state.height-vp.clientHeight/2)); }
+    function aiStep() { if (!aiTurn()) return; if (command({type:state.turn.action?'end':'ai'})) render(); else { paused=true; const msg=$('guidance').textContent; render(); guidance('AI paused: '+msg); } }
+    function scheduleAI() { cancelAI(); if (!aiTurn() || paused || staged) return; const delay=campaign?650:Math.max(100,Math.min(2000,Number(setup.aiDelay)||650)); aiTimer=setTimeout(()=>{ aiTimer=null; if (!campaign && ($('practiceInspector')?.open || $('tokenMenu')?.hidden === false && $('tokenMenu')?.children.length)) { scheduleAI(); return; } aiStep(); }, delay); }
     function chooseUnit(id) { selection.select(id); placementId = id; picked = null; auto = null; render(); }
+    function fitTurnChip() { const bar=$('combatBar'), chip=$('turnChip'); if (bar?.offsetHeight && chip?.style) chip.style.bottom=`${bar.offsetHeight+20}px`; }
+    const barObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(fitTurnChip) : null;
     function closeMenu() { const menu = $('tokenMenu'); if (menu) menu.hidden = true; }
     let entry = null, base = null, state = null, targetId = null, auto = null, picked = null, printed = 0, scene = null, mounting = true, setup = practice, staged = false, placementId = null, hoveredId = null, rng = Math.random;
     const addEvent = msg => { const feed = $('events'); feed.append(make('p', msg)); if (feed.children.length > 300) feed.children[0].remove?.(); };
@@ -48,7 +60,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     const player = () => state?.actors.find(a => a.id === 'player');
     const target = () => state?.actors.find(a => a.id === targetId);
     const alive = a => !!a && a.hp > 0 && !a.fled;
-    const foes = () => state.actors.filter(a => a.side === 'right' && alive(a));
+    const foes = () => state.actors.filter(a => a.side !== (sequenced() ? acting().side : 'left') && alive(a));
     const unfocus = () => globalThis.document?.activeElement?.blur?.();
 
     function campaignCharacter() {
@@ -78,6 +90,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         state = next;
     }
     function start(options = setup) {
+        cancelAI(); paused=false;
         setup = options;
         rng = !campaign && setup.seed !== undefined && setup.seed !== null && setup.seed !== "" ? seededRandom(setup.seed + ":combat") : Math.random;
         staged = !campaign && !!setup.manualSetup; placementId = null; hoveredId = null;
@@ -98,9 +111,9 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         });
         if (pending?.site) fresh.site = pending.site;
         state = null;
-        commit(staged ? fresh : gw.beginInteractive(fresh, { rng }), old);
+        commit(staged ? fresh : !old && (campaign ? activationMode : setup.activationMode) ? gw.beginSequenced(fresh,{rng}) : gw.beginInteractive(fresh, { rng }), old);
         targetId = null;
-        selection.select('player'); placementId = 'player'; lastTokenClick = null; closeMenu();
+        selection.select('player'); placementId = 'player'; lastTokenClick = null; closeMenu(); focusActive();
         auto = null;
         picked = null;
         printed = old ? Math.min(initialPrinted, state.log.length) : 0;
@@ -114,24 +127,25 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         board.style.setProperty('--rows', state.height);
         board.style.gridTemplateColumns = `repeat(${state.width},var(--cell))`;
         board.style.gridTemplateRows = `repeat(${state.height},var(--cell))`;
-        render();
+        render(); centerActive();
     }
-    const actionsFor = id => gw.combatActions(state, !campaign && state.actors.find(a=>a.id===id)?.side==='left' ? null : id);
+    const actionsFor = id => gw.combatActions(state, !sequenced() && !campaign && state.actors.find(a=>a.id===id)?.side==='left' ? null : id);
     function preferences() {
         try { const p = JSON.parse(localStorage.getItem('graycloak.gw.powerSlots') || '[]'); return Array.isArray(p) ? p.filter(x => typeof x === 'string') : []; }
         catch { return []; }
     }
     function command(c, cost = 0) {
-        const before = state.revision;
+        const before = state.revision, oldActive=state.sequence?.activeId, oldRound=state.round;
         try { commit(gw.interactiveCommand(state, { ...c, expectedRevision: state.revision }, { rng }), state, cost); }
         catch (e) { guidance(e.message); return false; }
         picked = null;
         if (!alive(target())) targetId = null;
         if (auto && !alive(state.actors.find(a => a.id === auto.targetId))) auto = null;
+        if (sequenced() && (state.sequence.activeId !== oldActive || state.round !== oldRound)) { focusActive(); centerActive(); }
         return state.revision !== before;
     }
     // The round closes itself once the survivor's action is spent; movement alone leaves it open.
-    function settle() { if (state.status === 'active' && state.turn?.action) command({ type: 'end' }); }
+    function settle() { if (!sequenced() && state.status === 'active' && state.turn?.action) command({ type: 'end' }); }
     function swing() {
         if (!auto || state.status !== 'active' || state.turn?.action) return false;
         const a = actionsFor(auto.targetId).find(a => a.id === auto.id);
@@ -145,7 +159,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (id === 'antidote') id = gw.combatBar(actionsFor(targetId)).find(s => s.key === '4').id;
         const a = actionsFor(targetId).find(a => a.id === id);
         if (!a?.visible) { guidance(gw.combatBar(actionsFor(targetId)).find(s => s.id === id)?.reason ?? 'Action unavailable'); return; }
-        if (WEAPON.includes(id) && alive(target()) && target().side==='right' && !gw.meetingOptions(state)) auto = { id, targetId };
+        if (!sequenced() && WEAPON.includes(id) && alive(target()) && target().side==='right' && !gw.meetingOptions(state)) auto = { id, targetId };
         if (!a.enabled) { render(); guidance(auto?.id === id ? `${a.reason}. Auto-attack is set on ${target().name}: it swings when the attack is legal.` : a.reason || 'Action unavailable'); return; }
         const gift = a.command.type === 'meet' && a.command.choice === 'gift' && campaign;
         if (gift && (entry.domars ?? 100) < GIFT) { guidance(`A gift costs ${GIFT} domars.`); return; }
@@ -156,22 +170,22 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function pass() {
         if (staged || !state || state.status !== 'active' || !canControl()) return;
         if (gw.meetingOptions(state)) { guidance('Decide how to meet them first: talk, attack or back away.'); return; }
-        if (!swing()) command({ type: 'end' });
+        if (sequenced() || !swing()) command({ type: 'end' });
         render();
     }
     function moveTo(x, y, pace) {
         if (!canControl() || !gw.interactivePath(state, x, y, pace)?.length) return false;
-        if (command({ type: 'move', x, y, pace })) swing();
+        if (command({ type: 'move', x, y, pace }) && !sequenced()) swing();
         render();
         return true;
     }
     function step([dx, dy], pace) {
         if (staged || !state || state.status !== 'active' || !canControl()) return;
-        const p = player(), x = p.x + dx, y = p.y + dy, there = state.actors.find(a => a.x === x && a.y === y && alive(a));
-        if (there?.side === 'right') { if(campaign) {select(there.id);render();} else chooseUnit(there.id); guidance(campaign?'Opponent targeted. Choose an attack explicitly.':'Opponent selected. Press T over it to target, then select the survivor to act.'); return; }
+        const p = acting(), x = p.x + dx, y = p.y + dy, there = state.actors.find(a => a.x === x && a.y === y && alive(a));
+        if (there && there.side !== p.side) { if(campaign) {select(there.id);render();} else chooseUnit(there.id); guidance(campaign?'Opponent targeted. Choose an attack explicitly.':'Opponent selected. Press T over it to target, then select the acting combatant.'); return; }
         if (moveTo(x, y, pace)) return;
         const turn = state.turn ?? {};
-        guidance(gw.meetingOptions(state) ? 'Decide how to meet them first: talk, attack or back away.' : there ? `${there.name} is in the way.` : gw.movementLimit(p, pace) - (turn.moved ?? 0) < 3 ? 'No movement left this round. Press Space to pass the round.' : 'You cannot go that way.');
+        guidance(gw.meetingOptions(state) ? 'Decide how to meet them first: talk, attack or back away.' : there ? `${there.name} is in the way.` : gw.movementLimit(p, pace) - (turn.moved ?? 0) < 3 ? sequenced()?'No movement left this turn. Press Space to end the turn.':'No movement left this round. Press Space to pass the round.' : 'You cannot go that way.');
     }
     function select(id) { if (id !== targetId) auto = null; targetId = id; }
     function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
@@ -192,7 +206,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         host.append(box);
     }
     function drawBoard(ended) {
-        const reachable = new Set(), cells = [], p = player(), span = Math.ceil(gw.movementLimit(p, 'charge') / 3) + 1;
+        const reachable = new Set(), cells = [], p = acting(), span = Math.ceil(gw.movementLimit(p, 'charge') / 3) + 1;
         const cover = new Map((state.cover ?? []).map(c => [`${c.x},${c.y}`, c.kind])), labels = new Map((state.field?.labels ?? []).map(l => [`${l.x},${l.y}`, l.name]));
         const feature = gw.GROUND_FEATURES[state.field?.ground] ?? gw.GROUND_FEATURES.open, interior = state.field?.ground === 'interior';
         if (!ended && !staged && canControl())
@@ -203,7 +217,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             for (let x = 0; x < state.width; x++) {
                 const k = `${x},${y}`, a = state.actors.find(a => !a.fled && a.x === x && a.y === y && a.hp > 0) ?? state.actors.find(a => !a.fled && a.x === x && a.y === y);
                 const wall = gw.blockedCell(state, x, y), kind = cover.get(k), label = labels.get(k);
-                const cell = make('button', '', ['cell', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', reachable.has(k) ? 'reachable' : '', a ? 'actor' : '', a && (campaign ? a.id === targetId : a.id === selection.id) ? 'selected' : '', !campaign && a?.id === targetId && a ? 'targeted-unit' : '', a?.id === 'player' ? 'pc' : ''].filter(Boolean).join(' '));
+                const cell = make('button', '', ['cell', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', reachable.has(k) ? 'reachable' : '', a ? 'actor' : '', a && (campaign ? a.id === targetId : a.id === selection.id) ? 'selected' : '', !campaign && a?.id === targetId && a ? 'targeted-unit' : '', a?.id === 'player' ? 'pc' : '', sequenced() && !ended && a?.id === state.sequence.activeId ? 'active-unit' : ''].filter(Boolean).join(' '));
                 cell.type = 'button';
                 cell.dataset.x = x;
                 cell.dataset.y = y;
@@ -228,7 +242,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         $('board').replaceChildren(...cells);
     }
     function drawFoe() {
-        const t = target(), frame = $('foeFrame'), p = (!campaign && selected()) || player();
+        const t = target(), frame = $('foeFrame'), p = (!campaign && selected()) || acting();
         frame.hidden = !t;
         if (!t) return;
         const mood = state.meeting?.result?.label;
@@ -250,10 +264,10 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     }
     function drawBar(states, ended, tired) {
         const meeting = gw.meetingOptions(state), broke = meeting && campaign && (entry.domars ?? 100) < GIFT;
-        const slots = ended ? [] : gw.combatBar(states, { preferred: preferences(), meeting: !!meeting });
+        const slots = ended || campaign && aiTurn() ? [] : gw.combatBar(states, { preferred: preferences(), meeting: !!meeting });
         const buttons = slots.map(s => {
-            const weapon = WEAPON.includes(s.id) && !meeting, settable = weapon && !!s.action && alive(target());
-            const b = make('button', s.id === 'attack' && !meeting && tired.blocked && !state.turn?.action ? 'Too tired' : s.label);
+            const weapon = WEAPON.includes(s.id) && !meeting, settable = !sequenced() && weapon && !!s.action && alive(target());
+            const b = make('button', s.id === 'attack' && !meeting && tired.blocked && !state.turn?.action && !acting().natural ? 'Too tired' : s.label);
             b.type = 'button';
             b.dataset.icon = ICON[s.id] ?? (s.id.startsWith('antidote') ? 'poison' : 'power');
             if (s.key) b.dataset.key = s.key;
@@ -266,6 +280,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             b.onclick = () => { unfocus(); invoke(s.id); };
             return b;
         });
+        if (sequenced() && !ended && !meeting && !(campaign && aiTurn())) { const a=states.find(s=>s.id==='rest'), b=make('button','Rest / wait'); b.type='button'; b.dataset.action='rest'; b.dataset.icon='rest'; b.disabled=!canControl()||!a?.enabled; b.title=a?.reason||'Rest this combatant'; b.onclick=()=>invoke('rest'); buttons.push(b); }
         if (campaign) {
             const b = make('button', ended ? 'Return' : 'Leave');
             b.type = 'button';
@@ -279,13 +294,14 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         bar.className = `action-bar combat-controls${buttons.length > 8 ? ' compact' : ''}`;
         bar.replaceChildren(...buttons);
         if (!campaign) appendLabControls(bar, ended);
+        else if (sequenced() && !ended) appendSequenceControls(bar);
     }
     function beginStaged() {
         if (!staged) return;
-        try { commit(gw.beginInteractive(state, { rng }), null); } catch (err) { guidance(err.message); return; }
-        staged = false; placementId = null;
+        try { commit(setup.activationMode ? gw.beginSequenced(state,{rng}) : gw.beginInteractive(state, { rng }), null); } catch (err) { guidance(err.message); return; }
+        staged = false; placementId = null; focusActive();
         if (!alive(target())) targetId = null;
-        render();
+        render(); centerActive();
     }
     function editActor(id, patch) {
         if (campaign) throw Error('Combatant overrides are laboratory only.');
@@ -300,11 +316,19 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             const none = make('option', 'Natural / unarmed'); none.value = ''; picker.append(none);
             for (const w of gw.WEAPONS) { const o = make('option', w.name); o.value = w.id; picker.append(o); }
             picker.value = a.equipment?.weaponId ?? '';
-            picker.disabled = ended || !alive(a) || !!a.natural || !!a.dying;
+            picker.disabled = ended || !alive(a) || !!a.natural || !!a.dying || gw.hasDeclaredAction(state,a.id);
             picker.onchange = () => { try { editActor(a.id, {hp:a.hp, fightRounds:a.fightRounds ?? 0, rest:a.rest ?? 0, exhausted:a.exhausted, weaponId:picker.value}); } catch(err) { picker.value=a.equipment?.weaponId ?? ''; guidance(err.message); } };
             label.append(picker); bar.append(label);
         }
-        if (!staged && !ended) { const b=make('button','Pass round','lab-pass'); b.type='button'; b.disabled=!canControl() || !!gw.meetingOptions(state); b.onclick=pass; bar.append(b); }
+        if (!staged && !ended) appendSequenceControls(bar);
+    }
+    function appendSequenceControls(bar) {
+        const b=make('button',sequenced()?'End Turn':'Pass round','lab-pass'); b.type='button'; b.dataset.action='endTurn'; b.dataset.icon='end'; b.disabled=!canControl() || !!gw.meetingOptions(state); b.onclick=pass; bar.append(b);
+        if (sequenced() && mode() !== 'manual') {
+            const pause=make('button',paused?'Resume AI':'Pause AI','lab-pass'); pause.type='button'; pause.dataset.action='pauseAI'; pause.dataset.icon=paused?'resume':'stop'; pause.onclick=()=>{paused=!paused;render();}; bar.append(pause);
+            if(aiTurn() && paused) { const step=make('button',state.turn?.action?'Next actor':'AI action','lab-pass'); step.type='button'; step.dataset.action='aiStep'; step.dataset.icon='end'; step.onclick=aiStep; bar.append(step); }
+        }
+        if (sequenced() && selection.id !== state.sequence.activeId) { const focus=make('button','Acting unit','lab-pass'); focus.type='button'; focus.onclick=()=>{focusActive();render();centerActive();};bar.append(focus); }
     }
     function inspectToken(e) {
         const id = e.target.closest?.('.cell')?.dataset.actor;
@@ -324,15 +348,16 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             drawBoard(false); drawFoe();
             const b = make('button', 'Begin Combat', 'primary'); b.type = 'button'; b.onclick = beginStaged;
             $('combatBar').replaceChildren(b); appendLabControls($('combatBar'));
-            $('turnChip').hidden = false; $('turnChip').textContent = 'SCENE SETUP · No time passes';
+            $('turnChip').hidden = false; $('turnChip').textContent = 'SCENE SETUP · No time passes'; fitTurnChip();
             guidance(placementId ? 'Click an empty square to place the selected token. Hover + T targets independently. Begin Combat when ready.' : 'Select a token to place it, or hover and press T to target it.');
             if (!mounting) onChange?.(state, selection.id, targetId);
             return;
         }
-        const p = player(), t = target(), ended = state.status !== 'active', turn = state.turn ?? { moved: 0, action: null }, tired = gw.combatFatigue(p), meeting = gw.meetingOptions(state), states = actionsFor(targetId);
+        const p = acting(), t = target(), ended = state.status !== 'active', turn = state.turn ?? { moved: 0, action: null }, tired = gw.combatFatigue(p), meeting = gw.meetingOptions(state), states = actionsFor(targetId);
         drawBoard(ended);
         drawFoe();
-        drawBar(states, ended, tired);
+        drawBar(states, ended, tired); fitTurnChip();
+        const showActingStats = !campaign || p.side==='left' || openStats();
         const chip = $('turnChip'), left = turn.action || p.hp <= 0 ? 0 : +Math.max(0, gw.movementLimit(p, turn.pace ?? 'normal') - turn.moved).toFixed(1), marked = !ended && auto && state.actors.find(a => a.id === auto.targetId);
         chip.hidden = false;
         const weaponName = p.equipment?.weaponId ? gw.getWeapon(p.equipment.weaponId).name : 'Attack', swingReady = marked && !turn.action && actionsFor(auto.targetId).find(x => x.id === auto.id)?.enabled;
@@ -345,16 +370,17 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             pill.append(make('b', 'Auto-attack'), make('i', `${auto.id === 'throw' ? `Throw ${weaponName.toLowerCase()}` : weaponName} → ${marked.name}`), stop);
         }
         chip.replaceChildren(...[
-            make('span', ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`),
-            ended ? null : make('span', `${left} m left`),
-            !ended && tired.factor ? make('span', `Fatigue −${tired.factor}: ${tired.blocked ? 'too tired to attack' : `weapon class ${tired.wc} → ${tired.wc - tired.factor}`}`) : null,
+            make('span', ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : sequenced() ? `Round ${state.round} · ${p.name} · ${aiTurn()?'AI turn':turn.action?'Action chosen':'Acting'}${state.order.first==='simultaneous'?' · Simultaneous':''}` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`),
+            ended || !showActingStats ? null : make('span', `${left} m left`),
+            !ended && showActingStats && tired.factor ? make('span', `Fatigue −${tired.factor}: ${tired.blocked ? 'too tired to attack' : `weapon class ${tired.wc} → ${tired.wc - tired.factor}`}`) : null,
             !ended && gw.coverOf(state, p) ? make('span', `In ${gw.coverOf(state, p).label}: AC +${gw.coverOf(state, p).ac} from a distance, ${gw.coverOf(state, p).hit} to hit`, 'cover-note') : null,
             pill,
-            make('span', ended ? 'Enter: leave' : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
+            make('span', ended ? 'Enter: leave' : sequenced() ? 'Space: End Turn' : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
         ].filter(Boolean));
         showResult(ended);
         const error = states.find(a => a.id === 'attack')?.reason ?? '';
-        guidance(!canControl() && !ended ? 'Inspecting another combatant. Select the survivor to move, attack or pass.' : meeting ? (meeting.result ? `They are ${meeting.result.label} (reaction ${meeting.result.score}). ${meeting.gift ? `Make an offer worth ${GIFT} domars to roll again at +1, attack, or back away.` : 'Attack or back away.'}` : `You have the first move and they have not attacked. Talk (2d6 reaction roll with your Charisma), offer a gift worth ${GIFT} domars for +1, attack, or back away.`)
+        if (sequenced() && !ended && !meeting) guidance(aiTurn() ? `${p.name} is acting (AI). ${paused?'AI paused. Resume or step.':''}` : !canControl() ? `${p.name} is acting. Select the acting unit to continue.` : turn.action ? `${p.name}: ${state.order.first==='simultaneous'?'Action declared; resolves when all turns finish.':'Action resolved.'} End Turn to continue.` : `${p.name}: move, target an opponent, attack, use a mutation or rest. End Turn when finished.`);
+        else guidance(!canControl() && !ended ? 'Inspecting another combatant. Select the survivor to move, attack or pass.' : meeting ? (meeting.result ? `They are ${meeting.result.label} (reaction ${meeting.result.score}). ${meeting.gift ? `Make an offer worth ${GIFT} domars to roll again at +1, attack, or back away.` : 'Attack or back away.'}` : `You have the first move and they have not attacked. Talk (2d6 reaction roll with your Charisma), offer a gift worth ${GIFT} domars for +1, attack, or back away.`)
             : ended ? `Encounter ${state.status}. ${state.pendingRulings.join('; ')}`
             : p.dying && !turn.action ? 'Dying stroke: select your attacker and attack at close range, or press Space.'
             : tired.blocked ? `Fatigue: after ${p.fightRounds} rounds of fighting you are too tired to attack with the ${gw.getWeapon(p.equipment.weaponId).name}. Press Space without moving to rest (${tired.restNeeded} round${tired.restNeeded === 1 ? '' : 's'}), or Withdraw.`
@@ -363,6 +389,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             : error ? `${error}. Move into range or choose another action.` : 'Press 1 to attack. After that the attack repeats each round you pass with Space.');
         while (printed < state.log.length) addEvent(state.log[printed++]);
         if (!mounting) onChange?.(state, selection.id, targetId);
+        scheduleAI();
     }
     const paceOf = e => e.ctrlKey ? 'charge' : e.shiftKey ? 'trot' : 'normal';
     // Pointing at the field does nothing. One click picks a square and shows the way; a second click on it (a
@@ -387,16 +414,17 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             try { state = moveStagedActor(state, placementId, +cell.dataset.x, +cell.dataset.y); render(); } catch (err) { guidance(err.message); }
             return;
         }
-        if (!canControl()) { guidance('Select the survivor to move or act. Other units are inspection only during combat.'); return; }
+        if (campaign && cell.dataset.target) { picked=null; select(cell.dataset.target); render(); return; }
+        if (!canControl()) { guidance(sequenced()?'Select the acting combatant to move or act.':'Select the survivor to move or act. Other units are inspection only during combat.'); return; }
         if (cell.dataset.target) { picked = null; select(cell.dataset.target); render(); return; }
         const x = +cell.dataset.x, y = +cell.dataset.y, pace = paceOf(e);
-        if (x === player().x && y === player().y) { picked = null; render(); return; }
+        if (x === acting().x && y === acting().y) { picked = null; render(); return; }
         if (picked && picked.x === x && picked.y === y) { moveTo(x, y, picked.pace); return; }
         const path = gw.interactivePath(state, x, y, pace);
         if (!path?.length) { picked = null; render(); guidance(gw.meetingOptions(state) ? 'Decide how to meet them first: talk, attack or back away.' : 'Out of reach this round. Highlighted squares can be reached; Shift-click trots, Ctrl-click charges.'); return; }
         picked = { x, y, pace };
         render();
-        guidance(`Move ${gw.pathDistance(player(), path).toFixed(1)} m${pace === 'normal' ? '' : ` at a ${pace}`}: click the square again or press Enter. Escape drops it.`);
+        guidance(`Move ${gw.pathDistance(acting(), path).toFixed(1)} m${pace === 'normal' ? '' : ` at a ${pace}`}: click the square again or press Enter. Escape drops it.`);
     }
     function key(e) {
         if (!state) return false;
@@ -420,23 +448,27 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function hover(e) { hoveredId = e.target.closest?.('.cell')?.dataset.target ?? null; }
     function clearHover() { hoveredId = null; }
     function dispose() {
+        cancelAI();
         const board = $('board');
         board.removeEventListener?.('click', onClick);
         board.removeEventListener?.('contextmenu', inspectToken); closeMenu();
         board.removeEventListener?.('pointerover', hover); board.removeEventListener?.('pointerleave', clearHover);
         board.classList?.remove('combat', ...GROUNDS.map(g => `g-${g}`));
         $('viewport')?.parentElement?.querySelector?.('.result-banner')?.remove();
+        barObserver?.disconnect();
         $('combatBar').replaceChildren();
+        if ($('turnChip')?.style) $('turnChip').style.bottom='';
         $('foeFrame').hidden = true;
         $('turnChip').hidden = true;
         if ($('combatTracker')) { $('combatTracker').hidden = true; $('combatTracker').replaceChildren(); }
     }
     if (campaign) base = campaignCharacter();
+    barObserver?.observe($('combatBar'));
     $('board').addEventListener('click', onClick);
     if (!campaign && onInspect) { $('board').addEventListener('contextmenu', inspectToken); }
     $('board').addEventListener('pointerover', hover); $('board').addEventListener('pointerleave', clearHover);
     try { start(); }
     catch (err) { dispose(); throw err; }
     mounting = false;
-    return { selectUnit:chooseUnit, targetUnit:id=>{select(id);render();}, selectedId:()=>selection.id, targetId:()=>targetId, get scene() { return scene; }, render, key, pass, dispose, editActor, getState: () => state, isStaged: () => staged, beginStaged, position: () => ({ x: player().x, y: player().y }), restart(options) { start(options); onChange?.(state, selection.id, targetId); } };
+    return { centerActive, selectUnit:chooseUnit, targetUnit:id=>{select(id);render();}, selectedId:()=>selection.id, targetId:()=>targetId, get scene() { return scene; }, render, key, pass, dispose, editActor, getState: () => state, isStaged: () => staged, beginStaged, position: () => ({ x: player().x, y: player().y }), restart(options) { start(options); onChange?.(state, selection.id, targetId); } };
 }

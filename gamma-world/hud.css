@@ -417,3 +417,14 @@
 .practice-page .stage .action-bar button.lab-pass {width:90px;min-width:90px;}
 .practice-page .stage .action-bar button.lab-pass::before {display:none;}
 @media (max-width:900px) { .practice-page #foeFrame {left:auto;right:0;max-width:48%;} }
+/* Explicit activation is independent of selection and target outlines. */
+#board .cell.active-unit { box-shadow: inset 0 0 0 3px #efcb72; }
+.tracker-row.acting { border-left: 4px solid #efcb72; background: #4c4b32; }
+.tracker-row.acting .tracker-select { color: #ffe4a4; font-weight: bold; }
+
+.unit-frame.acting {outline:2px solid #efcb72;outline-offset:1px;}
+
+#board .cell.active-unit .token { box-shadow:0 0 0 3px #efcb72,0 2px 4px #172019a0; }
+#board .cell.active-unit { z-index:4; }
+#turnChip { white-space:normal; }
+.practice-page #turnChip {max-width:calc(100% - 24px);}

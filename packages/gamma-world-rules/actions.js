@@ -1,11 +1,12 @@
 // Shared availability policy; actual commands remain validated by encounter.js.
 import { availableActions, interactivePlan, canParley, meetingOptions } from './encounter.js';
+import { activeCombatant } from './combat-sequence.js';
 import { getWeapon } from './equipment.js';
 import { antidoteChance } from './index.js';
 export const isTextEntry = target => !!target?.closest?.('input,select,textarea,[contenteditable]:not([contenteditable="false"])');
 const status = (id, label, visible, reason = '', extra = {}) => ({ id, label, visible, enabled: visible && !reason, reason, ...extra });
 export function combatActions(s, targetId) {
-    const p = s?.actors.find(a => a.id === 'player');
+    const p = activeCombatant(s);
     if (!p)
         return [];
     const meet = meetingOptions(s);
@@ -23,9 +24,10 @@ export function combatActions(s, targetId) {
             reason = e.message;
         }
     } return status(id, label, visible, reason, { command: { type: 'attack', action, targetId, mode: attackMode } }); };
-    const result = [check('attack', weapon ? `Attack · ${weapon.name}` : 'Attack', 'weapon', mode, !!weapon), check('throw', 'Throw', 'weapon', 'missile', !!weapon && mode === 'melee' && weapon.range !== null)];
-    for (const a of list.filter(a => !['weapon', 'advance', 'rest', 'bind', 'flee'].includes(a.id)))
+    const result = [check('attack', p.natural ? 'Natural attack' : weapon ? `Attack · ${weapon.name}` : 'Attack', p.natural ? 'natural' : 'weapon', p.natural ? 'melee' : mode, !!weapon || !!p.natural), check('throw', 'Throw', 'weapon', 'missile', !!weapon && mode === 'melee' && weapon.range !== null)];
+    for (const a of list.filter(a => !['weapon', 'advance', 'rest', 'bind', 'flee', ...(p.natural ? ['natural'] : [])].includes(a.id)))
         result.push(check(a.id, a.label, a.id));
+    if (s.sequence) result.push(check('rest', 'Rest / wait', 'rest'));
     result.push(check('bind', 'Bind wounds', 'bind', undefined, !!p.bleeding), check('flee', 'Withdraw', 'flee'), status('parley', 'Parley', canParley(s), '', { command: { type: 'parley' } }), status('endTurn', 'End Turn', true, active ? '' : 'Encounter ended', { command: { type: 'end' } }));
     // Poisoned with a D result: each antidote carried may be tried, at the printed chance, until the 2 rounds run out.
     if (active && p.poisoned) for (const n of [...new Set(p.antidotes ?? [])].sort((a, b) => antidoteChance(p.poisoned.intensity, b) - antidoteChance(p.poisoned.intensity, a)))
@@ -37,7 +39,7 @@ export function worldActions({ entry, character, site, moving = false }) {
     return [status('interact', site?.kind === 'exit' ? site.label : site?.kind === 'town' ? 'Talk to Mara' : site?.kind === 'encounter' ? 'Investigate clearing' : 'Search outpost', !!site && site.kind !== 'place' && !(site.kind === 'encounter' && e?.clearingResolved) && !(site.kind === 'ruin' && a), locked), status('supply', 'Collect supplies', site?.kind === 'town' && !e?.inventory?.some(i => i.id === 'supplies'), locked), status('resume', 'Resume encounter', !!(e?.encounter || e?.pendingEncounter)), status('experiment', 'Experiment', !!a && !a.identified, locked), status('install', 'Install hydrogen cell', !!a?.identified && !!e?.inventory?.some(i => i.id === 'hydrogen-cell'), locked), status('stop', 'Stop', moving)];
 }
 // Slots retain order even if temporarily disabled. Unsupported/passive mutations never become commands.
-export function powerSlots(actions, preferred = []) { const powers = actions.filter(a => !['attack', 'throw', 'bind', 'flee', 'parley', 'gift', 'endTurn'].includes(a.id) && a.visible); const ids = [...new Set([...preferred, ...powers.map(a => a.id)])]; return ids.map(id => powers.find(a => a.id === id)).filter(Boolean); }
+export function powerSlots(actions, preferred = []) { const powers = actions.filter(a => !['attack', 'throw', 'bind', 'flee', 'parley', 'gift', 'rest', 'endTurn'].includes(a.id) && a.visible); const ids = [...new Set([...preferred, ...powers.map(a => a.id)])]; return ids.map(id => powers.find(a => a.id === id)).filter(Boolean); }
 // The combat bar: every action keeps its key for the whole fight. A slot that cannot be used stays in place, greyed, with the reason.
 const BAR = [['1', 'attack', 'Attack'], ['2', 'throw', 'Throw'], ['3', 'bind', 'Bind'], ['4', 'antidote', 'Antidote'], ['5', 'parley', 'Parley'], ['6', 'flee', 'Withdraw']];
 const MEETING_BAR = [['1', 'attack', 'Attack'], ['2', 'parley', 'Talk'], ['3', 'gift', 'Gift'], ['4', 'flee', 'Back away']];

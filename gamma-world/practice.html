@@ -12,7 +12,7 @@
 <body class="play-page mmo practice-page in-combat">
 <header class="topbar">
 <a class="brand" href="index.html" title="Character Select">GAMMA WORLD</a>
-<span class="clock" role="status">Tactical laboratory v0.6.33c · <span id="dayLabel"></span></span>
+<span class="clock" role="status">Tactical laboratory v0.6.33d · <span id="dayLabel"></span></span>
 <nav aria-label="Main navigation"><a href="index.html">Character Select</a><a href="play.html">Play</a><a href="lab.html">Rules Lab</a></nav>
 </header>
 <main id="worldShell">
@@ -49,9 +49,11 @@
 <label>Companions<select id="allies"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
 <label>Antidotes carried<input id="antidotes" size="8" placeholder="e.g. 8 18" title="Poison intensities, practice only"></label>
 <label class="inline"><input type="checkbox" id="surprise" checked> Surprise possible</label>
-<label class="inline"><input type="checkbox" id="hostile"> Hostile (no reaction roll)</label>
+<label class="inline"><input type="checkbox" id="hostile" checked> Hostile (no reaction roll)</label>
 <label class="inline"><input type="checkbox" id="openStats" checked> Show creature statistics</label>
 <label>Seed (blank = random)<input id="seed" value="12345" maxlength="100"></label>
+<label>Combat control<select id="activationMode"><option value="manual">Manual: every combatant</option><option value="assisted">Assisted: AI enemies</option><option value="automatic">Automatic: AI all</option></select></label>
+<label>AI pace<select id="aiDelay"><option value="250">Fast</option><option value="650" selected>Normal</option><option value="1200">Slow</option></select></label>
 <label class="inline"><input type="checkbox" id="manualSetup" checked> Place tokens before combat</label>
 <details><summary>Custom test survivor (developer overrides)</summary><div class="practice-custom">
 <label class="wide">Add mutation<select id="testMutationPicker"><option value="">Choose a mutation…</option></select></label><label class="wide">Selected mutation IDs (comma separated)<input id="testMutations" placeholder="physical-17, mental-24"></label>

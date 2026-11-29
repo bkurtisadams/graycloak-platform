@@ -67,7 +67,7 @@ function character(seed) {
 function options() {
     const picked = bestiary.get($('creature').value), listed = picked?.definition ?? gw.CREATURES[$('creature').value], weapon = $('foeWeapon').value;
     const seed = $('seed').value.trim();
-    return { seed, manualSetup: $('manualSetup').checked, character: character(seed), creature: picked?.key ?? $('creature').value, definition: weapon && listed?.weapon ? { ...listed, weapon } : picked?.definition ?? null, allyWeapon: $('allyWeapon').value, count: Number($('count').value), ground: $('ground').value, allies: Number($('allies').value), surprise: $('surprise').checked, hostile: $('hostile').checked, antidotes: ($('antidotes').value.match(/\d+/g) ?? []).map(Number).filter(n => n >= 3 && n <= 18) };
+    return { seed, activationMode: $('activationMode').value, aiDelay: Number($('aiDelay').value), manualSetup: $('manualSetup').checked, character: character(seed), creature: picked?.key ?? $('creature').value, definition: weapon && listed?.weapon ? { ...listed, weapon } : picked?.definition ?? null, allyWeapon: $('allyWeapon').value, count: Number($('count').value), ground: $('ground').value, allies: Number($('allies').value), surprise: $('surprise').checked, hostile: $('hostile').checked, antidotes: ($('antidotes').value.match(/\d+/g) ?? []).map(Number).filter(n => n >= 3 && n <= 18) };
 }
 function post(text) {
     const feed = $('messages'), line = el('div', '', `msg event ${/\bd\d+\b|\d+d\d+/.test(text) ? 'roll' : 'combat'} g-combat`), body = el('div', text, 'text');
@@ -99,7 +99,7 @@ function begin() {
         $('messages').replaceChildren(); $('events').replaceChildren();
         if (combat) combat.restart(config);
         else { combat = mountCombat({ openStats: () => $('openStats').checked, practice: config, onChange: frames, onExit: begin, onInspect: inspector.open }); frames(combat.getState()); }
-        fit();
+        fit(); combat?.centerActive();
     }
     catch (err) { $('guidance').textContent = err.message; }
 }
