@@ -17,7 +17,7 @@ const ICONS = {
 };
 const LEVEL = { play: ['In play', 'ok'], partial: ['Partly in play', 'warn'], engine: ['Not in play yet', 'off'], creation: ['Applied at creation', 'ok'], abstracted: ['Assumed, no separate effect', 'off'], reference: ['Reference only', 'off'] };
 const USE = { attack: 'Attack', utility: 'Use on yourself', passive: 'Passive', defect: 'Defect' };
-const TABS = [['sheet', 'Sheet', 'C'], ['mutations', 'Mutations', 'P'], ['gear', 'Gear', 'I'], ['company', 'Company', '']];
+const TABS = [['sheet', 'Sheet', 'K'], ['mutations', 'Mutations', 'P'], ['gear', 'Gear', 'I'], ['company', 'Company', '']];
 const STORE = 'graycloak.gw.sheetWindow';
 const signed = n => (n >= 0 ? '+' : '−') + Math.abs(n);
 const diceText = d => d ? `${d[0]}d${d[1]}${d[2] ? signed(d[2]) : ''}` : 'None';

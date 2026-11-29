@@ -7,7 +7,9 @@ import { seededRandom } from './tactical-setup.js';
 import { loadArtwork } from './assets.js';
 import { mountPracticeInspector } from './practice-inspector.js';
 import { mountCombat } from './combat-scene.js';
-import { renderPracticeFrames } from './unit-frames.js';
+import { renderCombatFrames } from './unit-frames.js';
+import { mountKeyboardSettings } from './keyboard-settings.js';
+import { isMovementKey } from './grid-adapter.js';
 await loadArtwork();
 
 const $ = id => document.getElementById(id), el = (tag, text = '', cls = '') => { const n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; };
@@ -81,12 +83,13 @@ new MutationObserver(list => { for (const m of list) for (const n of m.addedNode
 function setZoom(n) { zoom = Math.max(18, Math.min(96, n)); $('board').style.setProperty('--cell', zoom + 'px'); $('worldScale').style.width = zoom * 2 + 'px'; }
 function fit() { const vp = $('viewport'), sc = combat?.scene; if (!sc || !vp.clientWidth) return; setZoom(Math.floor(Math.min(vp.clientWidth / sc.cols, vp.clientHeight / sc.rows))); vp.scrollTo(0, 0); }
 function frames(state, selectedId = combat?.selectedId(), targetId = combat?.targetId()) {
-    renderPracticeFrames(state,{selectedId,targetId,open:$('openStats').checked,onSelect:id=>combat?.selectUnit(id)});
+    renderCombatFrames(state,{selectedId,targetId,open:$('openStats').checked,onSelect:id=>combat?.selectUnit(id)});
     const isStaged = !state.turn && state.status === 'active';
     if (wasStaged && state.turn && state.status === 'active') $('scenarioSettings').open = false;
     wasStaged = isStaged;
     $('dayLabel').textContent = !state.turn && state.status === 'active' ? 'Scene setup' : state.status === 'active' ? `Round ${state.round}` : 'Fight over';
 }
+const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
 const inspector = mountPracticeInspector($('practiceInspector'), () => combat);
 $('inspectPlayer').onclick = $('pcPortrait').onclick = () => inspector.open(combat?.selectedId());
 $('foePortrait').onclick = () => inspector.open(combat?.targetId());
@@ -109,14 +112,15 @@ $('worldZoomIn').onclick = () => setZoom(zoom + 6);
 $('worldZoomOut').onclick = () => setZoom(zoom - 6);
 $('worldFit').onclick = fit;
 addEventListener('resize', fit);
-{ const vp = $('viewport'); let drag = null;
-  vp.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? 4 : -4)); }, { passive: false });
-  vp.addEventListener('contextmenu', e => e.preventDefault());
-  vp.addEventListener('mousedown', e => { if (e.button === 0 || e.target.closest?.('.cell')?.dataset.actor) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop }; });
-  addEventListener('mousemove', e => { if (drag) { vp.scrollLeft = drag.l - (e.clientX - drag.x); vp.scrollTop = drag.t - (e.clientY - drag.y); } });
-  addEventListener('mouseup', () => { drag = null; }); }
+// Zoom toward the cursor; shared canvas controller owns panning and token gestures.
+$('viewport').addEventListener('wheel', e => {
+    e.preventDefault(); const vp=$('viewport'), b=$('board'), r=b.getBoundingClientRect(), v=vp.getBoundingClientRect();
+    const fx=(e.clientX-r.left)/r.width, fy=(e.clientY-r.top)/r.height;
+    setZoom(zoom+(e.deltaY<0?4:-4));
+    vp.scrollLeft=b.offsetLeft+fx*b.offsetWidth-(e.clientX-v.left);vp.scrollTop=b.offsetTop+fy*b.offsetHeight-(e.clientY-v.top);
+},{passive:false});
 document.addEventListener('keydown', e => {
-    if ($('practiceInspector').open || e.repeat || e.ctrlKey || e.metaKey || e.altKey || gw.isTextEntry(e.target)) return;
+    if (keyboardSettings.isOpen() || $('practiceInspector').open || e.repeat || e.ctrlKey && !isMovementKey(e) || e.metaKey || e.altKey || gw.isTextEntry(e.target)) return;
     if (e.key.toLowerCase() === 'f') { fit(); return; }
     combat?.key(e);
 });

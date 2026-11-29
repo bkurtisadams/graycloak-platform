@@ -1,3 +1,4 @@
+import { MOVEMENT_PACES, movementMeters, baseMovement } from './movement.js';
 // Gamma World 1e (1981), pp.17–21. Local tactical simulation; explicit referee policies in README.
 import { activationQueue, freshTurn, activeCombatant, eligibleCombatant } from './combat-sequence.js';
 import { COVER, flood, deploy } from './battlefield.js';
@@ -24,9 +25,9 @@ export function firstStrike({ leftImmune = false, rightImmune = false, possible 
 const clone = x => structuredClone(x), active = a => a.hp > 0 && !a.fled, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * GRID_METERS, adjacent = (a, b) => dist(a, b) <= GRID_METERS * Math.SQRT2 + 1e-8;
 export const distance = dist;
 const emptyEffects = () => ({ movementMultiplier: 1, attacksPerRound: 1, mentalResistance: 10 });
-function unit(c, id, x, y, side, extra = {}) { return { ...clone(c), id, x, y, side, hd: c.attributes.CN, large: false, intelligent: true, normalMove: 12, fled: false, dying: false, rest: 0, fightRounds: 0, uses: {}, mentalSuccesses: 0, mentalDefenses: 0, plantCharge: 4, ...extra }; }
+function unit(c, id, x, y, side, extra = {}) { return { ...clone(c), id, x, y, side, hd: c.attributes.CN, large: false, intelligent: true, normalMove: c.normalMove ?? 12, fled: false, dying: false, rest: 0, fightRounds: 0, uses: {}, mentalSuccesses: 0, mentalDefenses: 0, plantCharge: 4, ...extra }; }
 function enemy(key, i, rng, definition, count = 1) { const d = definition ?? CREATURES[key]; if (!d)
-    throw Error('Unknown creature'); const hp = dice(d.hd, 6, rng), ms = d.ms ?? dice(3, 6, rng); return unit({ name: `${d.name} ${i + 1}`, species: 'creature', attributes: { MS: ms, IN: 10, DX: d.dx, CH: 10, CN: 10, PS: 10 }, hp, maxHp: hp, armorClass: d.ac, mutations: [], equipment: { weaponId: d.weapon ?? null, armorId: 'none' }, effects: { ...emptyEffects(), mentalResistance: ms, poisonResistance: 10, poisonImmune: key === 'podog', radiationResistance: 10 }, reviewRequired: [], experience: 0 }, `npc-${i + 1}`, count > 3 ? 11 + Math.floor(i / 5) * 2 : 11, count > 3 ? 1 + (i % 5) * 2 : 2 + i * 3, 'right', { hd: d.hd, large: d.large, intelligent: d.intelligent, normalMove: d.move, natural: d.natural ?? null, poison: d.poison ?? null, radiate: d.radiate ?? null, drain: d.drain ?? null, creatureKey: key }); }
+    throw Error('Unknown creature'); const hp = dice(d.hd, 6, rng), ms = d.ms ?? dice(3, 6, rng); return unit({ name: `${d.name} ${i + 1}`, species: d.species === 'robot' ? 'robot' : 'creature', ...(d.species==='robot'&&d.robotKph!=null?{robotKph:d.robotKph}:{}), attributes: { MS: ms, IN: 10, DX: d.dx, CH: 10, CN: 10, PS: 10 }, hp, maxHp: hp, armorClass: d.ac, mutations: [], equipment: { weaponId: d.weapon ?? null, armorId: 'none' }, effects: { ...emptyEffects(), mentalResistance: ms, poisonResistance: 10, poisonImmune: key === 'podog', radiationResistance: 10 }, reviewRequired: [], experience: 0 }, `npc-${i + 1}`, count > 3 ? 11 + Math.floor(i / 5) * 2 : 11, count > 3 ? 1 + (i % 5) * 2 : 2 + i * 3, 'right', { hd: d.hd, large: d.large, intelligent: d.intelligent, normalMove: d.move ?? 12, natural: d.natural ?? null, poison: d.poison ?? null, radiate: d.radiate ?? null, drain: d.drain ?? null, creatureKey: key }); }
 export function createEncounter(character, { creature = 'badder', definition = null, allies = [], unwary = false, count = 1, rng = Math.random, surprisePossible = true, blocked = [], field = null, meeting = false, intelligentMorale = false, clock = 0 } = {}) { if (!character?.selectionComplete || !character.effects || character.hp <= 0)
     throw Error('Complete a living character first'); integer(count, 1, 8, 'opponents'); const kind = definition ?? CREATURES[creature]; if (!kind) throw Error('Unknown creature'); const places = [[1, 3], [1, 7], [2, 2], [2, 8], [0, 5], [0, 3], [0, 7], [1, 1], [1, 9], [0, 1], [0, 9], [3, 1], [3, 9], [0, 2], [0, 8]]; integer(allies.length, 0, places.length, 'companions'); const player = unit(character, 'player', 2, 5, 'left'), actors = [player, ...allies.map((c, i) => unit(c, `ally-${i + 1}`, places[i][0], places[i][1], 'left', { ally: true, companionId: c.companionId ?? null, moraleAdjust: c.moraleAdjust ?? 0 })), ...Array.from({ length: count }, (_, i) => enemy(creature, i, rng, definition, count))]; /* On a map the survivor is already standing on, everyone is placed on that map; otherwise the two ends of a generated field. */ if (field?.player) { const at = deploy(field, { allies: allies.length, enemies: count, rng }), put = (a, p) => { a.x = p.x; a.y = p.y; }; put(player, at.player); actors.slice(1, 1 + allies.length).forEach((a, i) => put(a, at.allies[i])); actors.slice(1 + allies.length).forEach((a, i) => put(a, at.enemies[i])); } /* Travelling fast, a party walks into things "with little or no warning": surprised on 1-3 (policy). */ const order = firstStrike({ leftImmune: !!player.effects.surpriseImmune, possible: surprisePossible, leftOn: unwary ? 3 : 2, rng }); if (creature === 'podog') {
     order.first = 'right';
@@ -39,39 +40,43 @@ export function lineOfSight(s, a, b) { const dx = b.x - a.x, dy = b.y - a.y, n =
         return false;
 } return true; }
 const occupant = (s, x, y, except) => blockedCell(s, x, y) || s.actors.some(a => a.id !== except && active(a) && a.x === x && a.y === y);
-export function movementLimit(a, pace = 'normal') { if (!['normal', 'trot', 'charge'].includes(pace))
-    throw Error('Unknown pace'); return characterMovement(a, a.normalMove * ({ normal: 1, trot: 4 / 3, charge: 2 }[pace])); }
+export function movementLimit(a, pace = 'normal') {
+    if (!Object.hasOwn(MOVEMENT_PACES, pace)) throw Error('Unknown pace');
+    const speed = a.species === 'robot' && a.robotKph != null ? 'normal' : pace;
+    return characterMovement(a, movementMeters(baseMovement(a), speed, a.movementModifier ?? 1));
+}
 export function pathDistance(start, path) { let total = 0, prev = start; for (const next of path) {
     total += dist(prev, next);
     prev = next;
 } return total; }
-export function findPath(s, actorId, x, y, pace = 'normal') {
-    const a = s.actors.find(t => t.id === actorId);
-    if (!a || !active(a))
-        return null;
-    integer(x, 0, s.width - 1, 'x');
-    integer(y, 0, s.height - 1, 'y');
-    if (occupant(s, x, y, a.id))
-        return null;
-    const max = movementLimit(a, pace), queue = [{ x: a.x, y: a.y, path: [], cost: 0 }], best = new Map([[`${a.x},${a.y}`, 0]]);
-    while (queue.length) {
-        queue.sort((u, v) => u.cost - v.cost);
-        const cur = queue.shift();
-        if (cur.cost > best.get(`${cur.x},${cur.y}`) + 1e-8)
-            continue;
-        if (cur.x === x && cur.y === y)
-            return cur.path;
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-            const nx = cur.x + dx, ny = cur.y + dy, k = `${nx},${ny}`, cost = cur.cost + Math.hypot(dx, dy) * GRID_METERS;
-            if (nx < 0 || ny < 0 || nx >= s.width || ny >= s.height || cost > max + 1e-8 || cost >= (best.get(k) ?? Infinity) - 1e-8 || occupant(s, nx, ny, a.id))
-                continue;
-            if (dx && dy && (occupant(s, cur.x + dx, cur.y, a.id) || occupant(s, cur.x, cur.y + dy, a.id)))
-                continue;
-            best.set(k, cost);
-            queue.push({ x: nx, y: ny, path: [...cur.path, { x: nx, y: ny }], cost });
+// The same bounded shortest-path search supplies movement commands and reachability previews.
+function movementTree(s, a, max, goal = null) {
+    const start=`${a.x},${a.y}`, queue=[{x:a.x,y:a.y,cost:0}], best=new Map([[start,0]]), previous=new Map();
+    const blocked=new Set((s.blocked??[]).map(p=>`${p.x},${p.y}`));
+    for(const other of s.actors)if(other.id!==a.id&&active(other))blocked.add(`${other.x},${other.y}`);
+    const occupied=(x,y)=>blocked.has(`${x},${y}`);
+    while(queue.length){
+        queue.sort((u,v)=>u.cost-v.cost);
+        const cur=queue.shift(), key=`${cur.x},${cur.y}`;
+        if(cur.cost>best.get(key)+1e-8)continue;
+        if(key===goal)break;
+        for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+            const x=cur.x+dx,y=cur.y+dy,k=`${x},${y}`,cost=cur.cost+Math.hypot(dx,dy)*GRID_METERS;
+            if(x<0||y<0||x>=s.width||y>=s.height||cost>max+1e-8||cost>=(best.get(k)??Infinity)-1e-8||occupied(x,y))continue;
+            if(dx&&dy&&(occupied(cur.x+dx,cur.y)||occupied(cur.x,cur.y+dy)))continue;
+            best.set(k,cost);previous.set(k,key);queue.push({x,y,cost});
         }
     }
-    return null;
+    return {best,previous,start};
+}
+export function findPath(s, actorId, x, y, pace = 'normal') {
+    const a=s.actors.find(t=>t.id===actorId);if(!a||!active(a))return null;
+    integer(x,0,s.width-1,'x');integer(y,0,s.height-1,'y');
+    if(occupant(s,x,y,a.id))return null;
+    const goal=`${x},${y}`,tree=movementTree(s,a,movementLimit(a,pace),goal);
+    if(!tree.best.has(goal))return null;
+    const path=[];for(let key=goal;key!==tree.start;key=tree.previous.get(key)){const [px,py]=key.split(',').map(Number);path.unshift({x:px,y:py});}
+    return path;
 }
 const poweredIds = ['physical-7', 'physical-10', 'physical-37', 'physical-42', 'plant-8', 'plant-14', 'plant-16', 'plant-33'];
 export function availableActions(a) { const out = [{ id: 'weapon', label: a.equipment?.weaponId ? getWeapon(a.equipment.weaponId).name : 'Weapon' }]; if (a.artifact?.identified && a.artifact.definition.name === 'Laser pistol')
@@ -98,13 +103,13 @@ export function coverOf(s, a) { const c = (s.cover ?? []).find(c => c.x === a.x 
 function observe(a, what) { if (a.side !== 'right') return; a.seen ??= []; if (!a.seen.includes(what)) a.seen.push(what); }
 function modeFor(a) { return ['arrow', 'crossbow', 'sling-bullet', 'sling-stone'].includes(a.equipment?.weaponId) ? 'missile' : 'melee'; }
 function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id === p.action))
-    throw Error('Action unavailable'); const pace = p.pace ?? 'normal'; if (!['normal', 'trot', 'charge'].includes(pace))
+    throw Error('Action unavailable'); const pace = p.pace ?? 'normal'; if (!Object.hasOwn(MOVEMENT_PACES, pace))
     throw Error('Unknown pace'); const to = p.move ?? { x: a.x, y: a.y }; const path = findPath(s, a.id, to.x, to.y, pace); if (path === null)
     throw Error('Destination unreachable'); if (path.length && ['rest', 'bind', 'heal'].includes(p.action))
     throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance'].includes(p.action); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
     throw Error('Invalid weapon attack mode'); if (p.action === 'weapon' && getWeapon(a.equipment.weaponId).wc <= weaponFatigue(a))
-    throw Error('Too fatigued to attack with this weapon; rest first'); if (path.length && pace !== 'normal' && a.species !== 'robot' && (p.action === 'weapon' && mode === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33', 'mental-24'].includes(p.action)))
-    throw Error('Cannot use that ranged attack while trotting or charging'); if (attacks) {
+    throw Error('Too fatigued to attack with this weapon; rest first'); if (path.length && pace !== 'normal' && a.species !== 'robot' && (p.action === 'weapon' && mode === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33'].includes(p.action)))
+    throw Error('Cannot use that ranged attack while trotting or charging (or moving at maximum speed)'); if (attacks) {
     const t = s.actors.find(t => t.id === p.targetId);
     if (!t || !active(t) || t.side === a.side)
         throw Error('Select a living opponent');
@@ -589,11 +594,21 @@ else
     note(s, `Encounter ended: ${s.status}${s.xpAwarded ? `, ${s.xpAwarded} XP` : ''}.`); }
 export function beginInteractive(state, { rng = Math.random } = {}) { if (state.turn || state.status !== 'active')
     return clone(state); const s = clone(state); s.revision = (s.revision ?? 0) + 1; openHalf(s, rng); return s; }
-const paceRank = { normal: 0, trot: 1, charge: 2 };
-function effectivePace(s, requested = 'normal') { if (!Object.hasOwn(paceRank, requested))
+const paceRank = { normal: 0, trot: 1, charge: 2, maximum: 3 };
+export function effectivePace(s, requested = 'normal') { if (!Object.hasOwn(paceRank, requested))
     throw Error('Unknown pace'); const old = s.turn?.pace ?? 'normal'; return paceRank[requested] > paceRank[old] ? requested : old; }
-export function interactivePath(s, x, y, pace = 'normal') { const p = activeCombatant(s); if (s.status !== 'active' || !s.turn || s.turn.action || !p || !active(p) || s.meeting?.open)
-    return null; const selected = effectivePace(s, pace), path = findPath(s, p.id, x, y, selected); return path && pathDistance(p, path) + s.turn.moved <= movementLimit(p, selected) + 1e-8 ? path : null; }
+function movingActor(s) {const a=activeCombatant(s);return s.status==='active'&&s.turn&&!s.turn.action&&a&&active(a)&&!s.meeting?.open?a:null;}
+export function interactivePath(s, x, y, pace = 'normal') {
+    if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=s.width||y>=s.height)return null;
+    const a=movingActor(s);if(!a)return null;
+    const selected=effectivePace(s,pace),path=findPath(s,a.id,x,y,selected);
+    return path&&pathDistance(a,path)+s.turn.moved<=movementLimit(a,selected)+1e-8?path:null;
+}
+export function interactiveReachable(s,pace='normal') {
+    const a=movingActor(s);if(!a)return new Set();
+    const remaining=movementLimit(a,effectivePace(s,pace))-(s.turn.moved??0);
+    const tree=movementTree(s,a,Math.max(0,remaining));const result=new Set(tree.best.keys());result.delete(tree.start);return result;
+}
 // Optional first-strike negotiation for the limited Badder sandbox. Reaction table p.7;
 // eligibility and consequences are explicit automated-referee policies, not RAW diplomacy combat.
 export function canParley(s) { const p = pc(s); return (!s.sequence || s.sequence.activeId === 'player') && !s.meeting && s.status === 'active' && s.round === 1 && s.order.first === 'left' && s.turn && !s.turn.action && !s.turn.moved && active(p) && ['psh', 'humanoid', 'animal'].includes(p.species) && enemies(s).some(active) && enemies(s).filter(active).every(a => a.creatureKey === 'badder'); }
@@ -605,8 +620,8 @@ export function interactivePlan(s, action, targetId, mode) { if (s.status !== 'a
     const actor = activeCombatant(temp); actor.hp = 1;
     return validatePlan(temp, actor, { action, targetId, mode });
 } if (s.turn.moved && ['rest', 'bind', 'heal'].includes(action))
-    throw Error('Cannot combine this action with movement'); if (s.turn.moved && s.turn.pace !== 'normal' && s.turn.pace && p.species !== 'robot' && (action === 'weapon' && (mode ?? modeFor(p)) === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33', 'mental-24'].includes(action)))
-    throw Error('Cannot use that attack after trotting or charging'); return validatePlan(s, p, { action, targetId, mode }); }
+    throw Error('Cannot combine this action with movement'); if (s.turn.moved && s.turn.pace !== 'normal' && s.turn.pace && p.species !== 'robot' && (action === 'weapon' && (mode ?? modeFor(p)) === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33'].includes(action)))
+    throw Error('Cannot use that attack after trotting or charging (or moving at maximum speed)'); return validatePlan(s, p, { action, targetId, mode }); }
 export function interactiveCommand(state, command, { rng = Math.random } = {}) { if (state.status !== 'active' || !state.turn)
     throw Error('No active player turn'); if (command.expectedRevision !== state.revision)
     throw Error('Stale combat action'); const s = clone(state), p = activeCombatant(s); if (!p) throw Error('No active combatant'); if (s.meeting?.open && command.type !== 'meet') throw Error('Decide how to meet them first: talk, attack or back away'); if (command.type === 'move') {

@@ -360,16 +360,31 @@
 .sh-company .sh-head{margin:6px 0 0;}
 @media (max-width:820px){.sh-cols,.sh-split.mut,.sh-split.gear{grid-template-columns:1fr;}.sh-member{grid-template-columns:52px 1fr;}.sh-name{width:auto;flex:1;}}
 /* v0.6.33: tracker and manual deployment */
-#combatTracker:not([hidden]) { display:grid; gap:5px; padding:8px 12px; border-bottom:1px solid #52604d; max-height:34vh; overflow:auto; flex-shrink:0; }
-#combatTracker > strong { color:#e1c58a; font-size:12px; letter-spacing:.05em; }
-#combatTracker small { color:#b9c2b0; font-size:11px; }
-.tracker-row { display:grid; grid-template-columns:1fr auto; gap:2px 6px; padding:4px 6px; border-left:3px solid #759b71; background:#202c24; }
-.tracker-row.right { border-left-color:#c47868; }
-.tracker-row.targeted { outline:1px solid #d7aa63; }
-.tracker-row.placing { background:#49543b; }
-.tracker-row button.tracker-select { text-align:left; min-height:24px; padding:2px 4px; grid-column:1; }
-.tracker-row small { grid-column:1; }
-.tracker-row .tracker-target { grid-column:2; grid-row:1 / 3; }
+#combatTracker:not([hidden]) { display:flex; flex-direction:column; gap:3px; padding:6px 8px; border-bottom:1px solid #52604d; max-height:clamp(160px,38vh,440px); flex:0 0 auto; min-width:0; }
+.tracker-heading,.tracker-footer {display:flex;align-items:center;justify-content:space-between;gap:6px;flex:none;min-width:0;}
+.tracker-heading strong {color:#e1c58a;font-size:12px;letter-spacing:.04em;}
+#combatTracker small {color:#b9c2b0;font-size:11px;}
+.tracker-list {min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px;}
+.tracker-row {display:flex;align-items:center;gap:3px;flex:none;height:36px;box-sizing:border-box;padding:2px 3px;border-left:3px solid #759b71;background:#202c24;border-radius:3px;min-width:0;}
+.tracker-row.right {border-left-color:#c47868;}
+.tracker-row.placing {background:#384a37;}
+.tracker-row.targeted {box-shadow:inset 0 0 0 1px #c47868;}
+#combatTracker .tracker-select {display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:30px;min-height:0;padding:0 2px;text-align:left;border:0;background:transparent;color:inherit;box-shadow:none;}
+.tracker-portrait {width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:3px;background:#455b40;color:#e7dfc4;font-weight:700;overflow:hidden;}
+.tracker-row.right .tracker-portrait {background:#65463c;}
+.tracker-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;}
+.tracker-done {margin-left:auto;color:#a1b39a;font-size:12px;}
+#combatTracker .tracker-target {display:grid;place-items:center;flex:none;width:30px;height:30px;min-height:0;padding:0;border:0;background:transparent;color:#a7b0a1;box-shadow:none;}
+.tracker-crosshair {position:relative;width:14px;height:14px;border:1px solid currentColor;border-radius:50%;box-sizing:border-box;}
+.tracker-crosshair::before,.tracker-crosshair::after {content:"";position:absolute;top:50%;left:50%;background:currentColor;transform:translate(-50%,-50%);}
+.tracker-crosshair::before {width:18px;height:1px;}.tracker-crosshair::after {width:1px;height:18px;}
+#combatTracker .tracker-target[aria-pressed=true] {color:#ffab91;}
+.tracker-row.completed:not(.acting) .tracker-name {opacity:.65;}
+.tracker-row.defeated .tracker-name {text-decoration:line-through;opacity:.55;}
+#combatTracker button:focus-visible {outline:2px solid #e1c58a;outline-offset:-2px;}
+.tracker-row:hover {filter:brightness(1.15);}
+#combatTracker .tracker-pass {min-height:28px;font-size:12px;padding:3px 8px;white-space:nowrap;}
+#board .cell.tracker-hover .token {filter:brightness(1.35);outline:2px dashed #fff1c4;outline-offset:3px;}
 .game-art { width:100%; height:100%; object-fit:contain; border-radius:inherit; pointer-events:none; }
 .practice-setup details { grid-column:1 / -1; }
 .practice-custom { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
@@ -377,15 +392,15 @@
 #scenarioSettings { flex:0 1 auto; min-height:0; max-height:48vh; overflow:auto; border-bottom:1px solid #52604d; }
 #scenarioSettings > summary { cursor:pointer; font-weight:700; color:#e1c58a; padding:8px 12px; }
 .practice-page .sidebar .pane { min-height:0; }
-#combatTracker .tracker-pass { padding:5px 8px; }
+
 /* Tactical laboratory: scroll the entire side panel on short displays. */
 .practice-page #worldShell { min-height:0; }
 .practice-page .sidebar { overflow-y:auto; min-height:0; overscroll-behavior:contain; padding-bottom:12px; }
 .practice-page #scenarioSettings { flex:0 0 auto; max-height:none; overflow:visible; }
-.practice-page #combatTracker:not([hidden]) { flex:0 0 auto; max-height:34vh; }
+
 .practice-page #chat { flex:1 0 150px; min-height:150px; }
 .practice-page .place-card { flex:0 0 auto; margin-bottom:8px; }
-.practice-page .tracker-inspect { grid-column:2; padding:3px 8px; font-size:11px; }
+
 .practice-inspector { width:min(480px,calc(100vw - 32px)); max-height:85dvh; overflow:auto; box-sizing:border-box; color:#e7dfc4; background:#202c24; border:1px solid #758768; border-radius:8px; padding:16px; }
 .practice-inspector::backdrop { background:#0009; }
 .practice-inspector header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
@@ -399,32 +414,56 @@
   .practice-page .sidebar { max-height:100%; }
 }
 /* v0.6.33c: compact selection and target frames, lab-only controls */
-.practice-page #pcFrame[hidden], .practice-page #tokenMenu[hidden] { display:none; }
-.practice-page #inspectPlayer { min-width:24px; padding:2px 4px; font-size:14px; line-height:1; }
-.practice-page .unit-frame button.portrait { padding:0; cursor:pointer; flex-shrink:0; }
-.practice-page #board .cell.selected { box-shadow:inset 0 0 0 3px #b9e694 !important; }
-.practice-page #board .cell.targeted-unit { outline:2px solid #f2a289; outline-offset:-5px; z-index:3; }
-.practice-page .cell.targeted-unit .token-caption {display:block;}
+#pcFrame[hidden], #tokenMenu[hidden] { display:none; }
+#inspectPlayer { min-width:24px; padding:2px 4px; font-size:14px; line-height:1; }
+.unit-frame button.portrait { padding:0; cursor:pointer; flex-shrink:0; }
+.in-combat #board .cell.selected { box-shadow:inset 0 0 0 3px #b9e694 !important; }
+.in-combat #board .cell.targeted-unit { outline:2px solid #f2a289; outline-offset:-5px; z-index:3; }
+.in-combat .cell.targeted-unit .token-caption {display:block;}
 .practice-page .lab-weapon { display:flex; flex-direction:column; font-size:10px; min-width:110px; max-width:180px; }
 .practice-page .lab-weapon select { width:100%; font-size:12px; }
-.practice-page .lab-token-menu { position:fixed; z-index:100; display:flex; flex-direction:column; gap:4px; padding:8px; background:#202c24; border:1px solid #a9b48c; border-radius:5px; box-shadow:0 4px 14px #0009; max-width:calc(100vw - 12px); }
-.practice-page .lab-token-menu button { text-align:left; }
-.practice-page .tracker-row .tracker-target {grid-row:1;}
-.practice-page .tracker-row .tracker-inspect {grid-row:2;}
-.practice-page .stage .action-bar {max-width:calc(100% - 24px);}
-.practice-page .stage .action-bar button {width:58px;min-width:58px;height:54px;min-height:54px;font-size:10px;}
-.practice-page .stage .action-bar button::before {width:18px;height:18px;}
-.practice-page .stage .action-bar button.lab-pass {width:90px;min-width:90px;}
-.practice-page .stage .action-bar button.lab-pass::before {display:none;}
+.lab-token-menu { position:fixed; z-index:100; display:flex; flex-direction:column; gap:4px; padding:8px; background:#202c24; border:1px solid #a9b48c; border-radius:5px; box-shadow:0 4px 14px #0009; max-width:calc(100vw - 12px); }
+.lab-token-menu button { text-align:left; }
+
+
+.in-combat .stage .combat-controls {max-width:calc(100% - 24px);}
+.in-combat .stage .combat-controls button {width:58px;min-width:58px;height:54px;min-height:54px;font-size:10px;}
+.in-combat .stage .combat-controls button::before {width:18px;height:18px;}
+.in-combat .stage .combat-controls button.lab-pass {width:90px;min-width:90px;}
+.in-combat .stage .combat-controls button.lab-pass::before {display:none;}
 @media (max-width:900px) { .practice-page #foeFrame {left:auto;right:0;max-width:48%;} }
 /* Explicit activation is independent of selection and target outlines. */
 #board .cell.active-unit { box-shadow: inset 0 0 0 3px #efcb72; }
-.tracker-row.acting { border-left: 4px solid #efcb72; background: #4c4b32; }
-.tracker-row.acting .tracker-select { color: #ffe4a4; font-weight: bold; }
+.tracker-row.acting { border-left: 3px solid #efcb72; background: #4c4b32; }
+#combatTracker .tracker-row.acting .tracker-select { color: #ffe4a4; font-weight: bold; }
 
 .unit-frame.acting {outline:2px solid #efcb72;outline-offset:1px;}
 
 #board .cell.active-unit .token { box-shadow:0 0 0 3px #efcb72,0 2px 4px #172019a0; }
 #board .cell.active-unit { z-index:4; }
 #turnChip { white-space:normal; }
-.practice-page #turnChip {max-width:calc(100% - 24px);}
+.in-combat #turnChip {max-width:calc(100% - 24px);}
+
+.combat-frame-label {display:none!important;}
+.in-combat .combat-frame-label {display:block!important;}
+.in-combat #frames .unit-frame .portrait {width:44px;height:44px;}
+.in-combat #frames .unit-frame {padding:6px 8px;}
+/* v0.6.33f: common canvas gestures and persistent empty unit frames. */
+#pcFrame.empty-unit .hp-track {opacity:.35;}
+#pcFrame.empty-unit .portrait, #foePortrait:disabled {opacity:.6;}
+#board .cell.selected-token {outline:2px solid #a4cc83;outline-offset:-2px;}
+#board .cell.drag-path {box-shadow:inset 0 0 0 2px #a9d583!important;background-color:#82945f!important;}
+#board .cell.drag-ok {box-shadow:inset 0 0 0 3px #c1e49a!important;z-index:4;overflow:visible;clip-path:none;}
+#board .cell.drag-invalid {box-shadow:inset 0 0 0 3px #d67e6e!important;z-index:4;overflow:visible;clip-path:none;}
+#board .drag-ghost:not(.drag-cost) {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:70%;height:70%;border-radius:50%;background:#a2c388aa;color:#fff;border:2px solid #dceac5;font-size:14px;pointer-events:none;z-index:5;}
+#board .drag-invalid .drag-ghost:not(.drag-cost) {background:#bd695a99;border-color:#e4a69a;}
+#board .drag-cost {position:absolute;bottom:100%;left:50%;transform:translateX(-50%);padding:4px 7px;border-radius:3px;background:#18241e;color:#f0e7cf;border:1px solid #a5c48d;white-space:nowrap;font-size:11px;pointer-events:none;z-index:6;}
+#board .drag-invalid .drag-cost {border-color:#d67e6e;}
+#board .cell.actor,#board .cell.player {cursor:grab;touch-action:none;}
+#viewport {touch-action:none;user-select:none;}
+.action-bar .movement-pace {display:flex;flex-direction:column;gap:3px;font-size:10px;min-width:86px;align-self:center;color:var(--cream,#ded8c2);}
+.action-bar .movement-pace select {width:100%;font-size:12px;}
+.movement-settings {max-width:min(420px,92vw);}
+.movement-settings h2 {margin:0 0 8px;}
+.movement-settings-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
+.movement-settings .practice-custom {margin-top:10px;}

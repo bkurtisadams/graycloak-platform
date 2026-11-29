@@ -181,7 +181,7 @@ test('movement keys take one step: six ways on hexes, four on squares, never int
   const gate = sitePosition(valley, 'gate');
   assert.ok(['n', 'ne', 'se', 's', 'sw', 'nw'].some(d => stepToward(valley, gate, d) === null), 'the wall stops a step');
   assert.deepEqual(stepToward(legacy, { x: 2, y: 5 }, 'e'), { x: 3, y: 5 });
-  assert.equal(stepToward(legacy, { x: 2, y: 5 }, 'ne'), null);
+  assert.deepEqual(stepToward(legacy, { x: 2, y: 5 }, 'ne'), {x:3,y:4});
   assert.equal(stepToward(legacy, { x: 0, y: 0 }, 'w'), null);
 });
 

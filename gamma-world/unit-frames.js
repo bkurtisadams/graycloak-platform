@@ -1,14 +1,31 @@
 import { applyArtwork } from './assets.js';
 import { fatigueTrack } from './combat-scene.js';
 
-export function renderPracticeFrames(state, {selectedId, targetId, onSelect, open}) {
+// Keep the card mounted so deselection never shifts surrounding HUD elements.
+export function renderEmptySelected($) {
+    $('pcFrame').hidden=false;
+    $('pcFrame').classList.remove('foe','acting');
+    $('pcFrame').classList.add('empty-unit');
+    $('inspectPlayer').disabled=$('pcPortrait').disabled=true;
+    $('name').textContent='No token selected';
+    $('unitAc').textContent='';
+    $('pcPortrait').textContent='?';applyArtwork($('pcPortrait'),'portraits','');
+    $('worldHpFill').style.width='0%';$('pcHp').className='hp-track';$('pcHpText').textContent='';
+    $('pcFatigue').replaceChildren();$('pcConds').replaceChildren();
+    $('stats').textContent='Click a token to select';
+}
+
+export function renderCombatFrames(state, {selectedId, targetId, onSelect, open}) {
     const $ = id => document.getElementById(id);
     const el = (tag,text="",cls="") => {const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
     const me = state.actors.find(a => a.id === selectedId), cond = (icon, title) => { const i = el('i', '', `ico-${icon} bad`); i.title = title; return i; };
-    $('pcFrame').hidden = !me;
+    $('pcFrame').hidden = false;
+    if (!me) renderEmptySelected($);
     if (me) {
+    $('pcFrame').classList.remove('empty-unit');
     const visible = me.side === 'left' || open;
     $('pcFrame').classList.toggle('foe',me.side==='right');
+    $('pcFrame').classList.toggle('acting',state.status==='active'&&state.sequence?.activeId===me.id);
     $('inspectPlayer').disabled = $('pcPortrait').disabled = !visible;
     $('name').textContent = me.name || 'Unnamed survivor';
     $('unitAc').textContent = visible ? `AC ${me.armorClass}` : '';
@@ -26,7 +43,7 @@ export function renderPracticeFrames(state, {selectedId, targetId, onSelect, ope
     const allies = state.actors.filter(a => a.ally);
     $('partyLabel').hidden = !allies.length;
     $('partyFrames').replaceChildren(...allies.map(a => {
-        const box = el('div', '', `frame unit-frame member${a.hp <= 0 || a.fled ? ' down' : ''}`), body = el('div', '', 'body'), line = el('div', '', 'line'), track = el('div', '', 'hp-track'), bar = el('div');
+        const box = el('div', '', `frame unit-frame member${a.hp <= 0 || a.fled ? ' down' : ''}${state.status==='active'&&state.sequence?.activeId===a.id?' acting':''}`), body = el('div', '', 'body'), line = el('div', '', 'line'), track = el('div', '', 'hp-track'), bar = el('div');
         line.append(el('strong', a.name), el('span', `AC ${a.armorClass}`));
         bar.style.width = `${100 * Math.max(0, a.hp) / a.maxHp}%`;
         track.append(bar);
@@ -36,3 +53,6 @@ export function renderPracticeFrames(state, {selectedId, targetId, onSelect, ope
         return box;
     }));
 }
+
+// Compatibility for callers outside the campaign.
+export const renderPracticeFrames = renderCombatFrames;

@@ -1,1 +1,1 @@
-{"name":"@graycloak/gamma-world-rules","version":"0.6.33-d","private":true,"type":"module","exports":"./index.js","scripts":{"test":"node --test"}}
+{"name":"@graycloak/gamma-world-rules","version":"0.6.33-f","private":true,"type":"module","exports":"./index.js","scripts":{"test":"node --test"}}

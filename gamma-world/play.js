@@ -8,6 +8,12 @@ import { sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepTowa
 import { loadRegion } from './world.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
 import { mountSheet } from './sheet.js';
+import { renderCombatFrames, renderEmptySelected } from './unit-frames.js';
+import { mountCanvasControls } from './canvas-controller.js';
+import { mountKeyboardSettings } from './keyboard-settings.js';
+import { gridStep, isMovementKey } from './grid-adapter.js';
+import { showMovePreview, clearMovePreview } from './movement-controller.js';
+import { renderTokenMenu } from './token-menu.js';
 import { party, followers, seekCompanion, approach, takeOn, dismiss, payWages, describe, WAGE, OFFER } from './party.js';
 // The country outside the valley is read from the campaign map before the first draw. Without it the valley still plays.
 await loadArtwork();
@@ -25,10 +31,11 @@ const sheet = mountSheet({
     artifact: item => artifactActions(item, c, !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, () => { showBag(); sheet.render(); }),
     dismiss: m => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); showParty(); render(); }
 });
+const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
 const cellOf = e => { const b = e.target.closest?.('.cell'); return b && b.dataset.x != null ? { x: Number(b.dataset.x), y: Number(b.dataset.y), el: b } : null; };
 const idle = () => !opening && !combat && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter);
 const centre = (sc, p) => sc.layout === 'hex' ? { x: p.x * worldZoom + worldZoom * 2 / 3, y: (p.y + (p.x & 1) / 2 + .5) * worldZoom * HEX_H } : { x: (p.x + .5) * worldZoom, y: (p.y + .5) * worldZoom };
-let selected = null, hovered = null;
+let selected = null, hovered = null, worldSelected = false, lastWorldClick = 0;
 const thing = p => { const sc = scene(); return sc.sites.find(s => s.x === p.x && s.y === p.y) ?? (sc.places ?? []).find(s => s.x === p.x && s.y === p.y) ?? (sc.secrets ?? []).find(s => s.x === p.x && s.y === p.y && (entry?.found ?? []).includes(s.id)) ?? null; };
 const KIND = { ground: '', exit: 'Way out', town: 'Settlement', encounter: 'Unexplored', ruin: 'Ruin', place: 'Landmark', fortification: 'Fortress', village: 'Village', 'robot-farm': 'Robot farm' };
 const TERRAIN_FILL = {"plains": "#9c9a6c", "grassland": "#a3a06a", "clear": "#a09d70", "coast": "#aaa67c", "hills": "#928657", "forested-hill": "#69744a", "mountains": "#857b68", "snow-mountains": "#b9b7ae", "forested-mountains": "#5f6851", "forest": "#48613c", "woods": "#526a44", "heavy-forest": "#2b4638", "marsh": "#4d6a5c", "swamp": "#45604f", "desert": "#a48a5e", "badlands": "#96805a", "wasteland": "#96805a", "water": "#476d7c", "sea": "#3f6474", "lake": "#4b7383", "river": "#4b7383", "ruins": "#7d6657", "city": "#74605a", "radioactive": "#7c7a45", "unknown": "#3f4a3d"};
@@ -156,8 +163,8 @@ function render() {
     if (combat) { combat.render(); return; }
     const sc = scene(), board = $('board');
     if (drawn !== sc.id) drawScene();
-    for (const old of board.querySelectorAll('.player')) { old.classList.remove('player', 'party'); if (old.firstChild?.nodeType === 3) old.firstChild.remove(); }
-    if (entry) { const cell = board.children[entry.position.y * sc.cols + entry.position.x]; if (cell) { cell.classList.add('player'); cell.classList.toggle('party', party(entry).length > 0); cell.dataset.initial = (c?.name || 'P')[0].toUpperCase(); cell.prepend('PC'); } }
+    for (const old of board.querySelectorAll('.player')) { old.classList.remove('player', 'party','selected-token'); delete old.dataset.actor; if (old.firstChild?.nodeType === 3) old.firstChild.remove(); }
+    if (entry) { const cell = board.children[entry.position.y * sc.cols + entry.position.x]; if (cell) { cell.classList.add('player'); cell.dataset.actor='player'; cell.classList.toggle('selected-token',worldSelected); cell.classList.toggle('party', party(entry).length > 0); cell.dataset.initial = (c?.name || 'P')[0].toUpperCase(); cell.prepend('PC'); } }
     $('worldScale').style.width = worldZoom * sc.scale.cells + 'px';
     drawFrames();
     $('dayLabel').textContent = entry ? clockOf(entry).text : '';
@@ -196,7 +203,7 @@ function render() {
     sheet.render();
     if (!combat && !opening) flushNews();
 }
-function load(id) { stop(); resetStamp(); entry = null; c = null; try {
+function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected = true; try {
     entry = selectRecord(id);
     if (entry.wizardDraft) throw Error('Finish this draft from Character Select before playing.');
     c = characterFor(entry);
@@ -206,7 +213,7 @@ function load(id) { stop(); resetStamp(); entry = null; c = null; try {
     else if (entry.scene && (getScene(entry.scene).rev ?? null) !== (entry.sceneRev ?? null)) entry = updateEntry(id, e => ({ ...e, ...startOf(e.scene) }));
     if (c.hp > 0 && !entry.started)
         entry = updateEntry(id, e => ({ ...e, started: true, domars: purse(e), owned: owned(e) }));
-    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Move with Q W E / A S D or the arrow keys, one step each. Or click a place to see the way and its time, then click it again (or press Enter) to go.');
+    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Select your token, then drag it or use movement keys. On hexes use Q W E / Z S C (A/D also work). Click a landmark to plan a route; Enter travels there.');
 }
 catch (e) {
     say(e.message + ' — open Character Select to continue.');
@@ -221,6 +228,7 @@ $('roster').addEventListener('change', () => load($('roster').value));
 $('stop').onclick = () => { stop(); render(); };
 // The map: hover shows the route and its cost, a click walks, a click on a site selects it and a double-click goes there.
 // Time for a run of steps, counting the slower pace once the party is short of rest.
+function routeLength(sc, from, steps) {let total=0;for(const p of steps){total+=sc.layout==='hex'?1:Math.hypot(p.x-from.x,p.y-from.y);from=p;}return total;}
 function routeMinutes(sc, steps) { let awake = entry.awake ?? 0, total = 0, at = entry.position; for (const p of steps) { const plan = stepPlan(sc, p, awake, at); total += plan.total; awake = plan.awake; at = p; } return total; }
 function routeTo(target) {
     const sc = scene(), steps = wayTo(sc, target);
@@ -229,7 +237,7 @@ function routeTo(target) {
     const arrive = (() => { const d = Math.floor(to / 1440), m = to % 1440, hm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; return d === Math.floor(from / 1440) ? hm : `Day ${d + 1}, ${hm}`; })();
     // Encounter checks are made once each day and each night of travel: count the periods this route enters.
     const checks = sc.encounters && steps.length ? gw.travelPeriod(to).index - gw.travelPeriod(from).index + (entry.wandering?.period === gw.travelPeriod(from).index ? 0 : 1) : 0;
-    return { steps, distance: describeDistance(sc, steps.length), time: minutes ? describeTime(minutes) : '', arrive, checks };
+    return { steps, distance: describeDistance(sc, routeLength(sc, entry.position, steps)), time: minutes ? describeTime(minutes) : '', arrive, checks };
 }
 function drawRoute(target, name) {
     const board = $('board'), line = board.querySelector('#route polyline'), tip = board.querySelector('#routeTip'), sc = scene();
@@ -246,7 +254,7 @@ function drawRoute(target, name) {
 function drawTarget() {
     const frame = $('targetFrame'), sc = scene();
     for (const old of $('board').querySelectorAll('.cell.selected')) old.classList.remove('selected');
-    if (!selected || !entry) { frame.hidden = true; drawRoute(null); return; }
+    if (!selected || !entry) { frame.hidden = !entry; $('targetTitle').textContent='No destination selected'; $('targetKind').textContent='';$('targetRoute').textContent='Click a landmark to plan travel';$('targetNote').textContent='';$('targetNote').hidden=true;$('targetGo').hidden=true;drawRoute(null); return; }
     $('board').children[selected.y * sc.cols + selected.x]?.classList.add('selected');
     const here = selected.x === entry.position.x && selected.y === entry.position.y, r = here ? null : drawRoute(selected, selected.kind === 'ground' ? '' : selected.name);
     $('targetTitle').textContent = selected.name;
@@ -263,7 +271,15 @@ function drawTarget() {
 const groundAt = p => { const sc = scene(); return { x: p.x, y: p.y, name: sc.terrain ? sc.terrainNames?.[sc.terrain[p.y * sc.cols + p.x]] ?? 'Open ground' : 'Open ground', kind: 'ground' }; };
 const sameSpot = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y;
 function goToSelected() { if (!selected || !idle() || sameSpot(selected, entry.position)) return false; const to = { x: selected.x, y: selected.y }; walkTo(to); return true; }
-$('board').addEventListener('click', e => { const p = cellOf(e); if (!p || combat) return; if (!idle()) return; document.activeElement?.blur?.(); if (sameSpot(selected, p)) { goToSelected(); return; } selected = thing(p) ?? groundAt(p); drawTarget(); });
+function selectWorld(on) {worldSelected=!!on;drawFrames();for(const cell of $('board').querySelectorAll('.player'))cell.classList.toggle('selected-token',worldSelected);}
+$('board').addEventListener('click', e => {
+    const p=cellOf(e);if(!p||combat||!entry)return;document.activeElement?.blur?.();
+    if(p.el.dataset.actor==='player'){const now=Date.now();selectWorld(true);if(now-lastWorldClick<450){lastWorldClick=0;sheet.show('sheet');}else lastWorldClick=now;return;}
+    lastWorldClick=0;
+    const site=thing(p);
+    if(site&&idle()){selectWorld(false);if(sameSpot(selected,p)){goToSelected();return;}selected=site;drawTarget();return;}
+    selectWorld(false);selected=null;drawTarget();
+});
 $('targetGo').onclick = () => { document.activeElement?.blur?.(); goToSelected(); };
 const clockTotal = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
 // Route movement through uncharted country: one d6 check each day and each night, a six is an encounter (ENCOUNTERS).
@@ -313,7 +329,7 @@ const forcedMarch = () => localStorage.getItem('graycloak.gw.forced') === 'on';
 const pace = () => localStorage.getItem('graycloak.gw.pace') === 'search' ? 'search' : 'travel';
 // Walking minutes for one step, before any stop for sleep. A step along an old road or trail goes faster (travel.js).
 function walkMinutes(sc, from, p, halved = false) {
-    if (!(sc.route && sc.terrain)) return Math.max(sc.minutesPerCell ? 1 : 0, Math.round((sc.minutesPerCell ?? 0) / gw.PACE[pace()])) * (halved ? 2 : 1);
+    if (!(sc.route && sc.terrain)) return Math.max(sc.minutesPerCell ? 1 : 0, Math.round((sc.minutesPerCell ?? 0) * (sc.layout==='hex'?1:Math.hypot(p.x-from.x,p.y-from.y)) / gw.PACE[pace()])) * (halved ? 2 : 1);
     const a = sc.ways?.[from.y * sc.cols + from.x], b = sc.ways?.[p.y * sc.cols + p.x], way = a && b ? (a === 'road' && b === 'road' ? 'road' : 'trail') : null;
     return gw.travelMinutes(sc.cellMeters / 1000, gw.wayRate(gw.routeRate(sc.terrain[p.y * sc.cols + p.x], pace()), way, gw.routeRate('clear', pace())), { halved });
 }
@@ -322,7 +338,7 @@ function stepPlan(sc, p, awake = entry.awake ?? 0, from = entry.position) {
     return gw.marchTime(walkMinutes(sc, from, p, forced && gw.restState(awake).exhausted), awake, { forced });
 }
 // Clicking walks the way that takes least time, which on the region means keeping to roads and easier ground.
-const wayTo = (sc, target) => scenePath(sc, entry.position, target, sc.route ? (a, b) => walkMinutes(sc, a, b) : null);
+const wayTo = (sc, target) => scenePath(sc, entry.position, target, sc.route ? (a, b) => walkMinutes(sc, a, b) : sc.layout==='hex'?null:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y));
 function takeStep(p) {
     const sc = scene(), from = clockTotal(entry), plan = stepPlan(sc, p);
     entry = updateEntry(entry.id, d => addMinutes({ ...d, position: p, steps: (d.steps ?? 0) + 1, awake: plan.awake }, plan.total));
@@ -365,7 +381,7 @@ function walkTo(target) { stop(); const sc = scene(); path = wayTo(sc, target); 
     say('You cannot get there from here.');
     return;
 } if (!path.length)
-    return; { const total = routeMinutes(sc, path); say(`Walking ${describeDistance(sc, path.length)}${total ? `, about ${describeTime(total)}` : ''}. Press a movement key, Escape or Stop to change course.`); } timer = setInterval(() => { try {
+    return; { const total = routeMinutes(sc, path); say(`Walking ${describeDistance(sc, routeLength(sc,entry.position,path))}${total ? `, about ${describeTime(total)}` : ''}. Press a movement key, Escape or Stop to change course.`); } timer = setInterval(() => { try {
     const p = path.shift();
     if (p && takeStep(p)) return;
     render();
@@ -380,17 +396,16 @@ catch (err) {
     stop();
     say(err.message);
 } }, 180); render(); }
-// Movement keys: one step each. Hex maps use Q W E / A S D for the six sides; arrows and squares use the four ways.
-const HEX_KEYS = { w: 'n', s: 's', q: 'nw', e: 'ne', a: 'sw', d: 'se', arrowup: 'n', arrowdown: 's', arrowleft: 'w', arrowright: 'e' }, SQUARE_KEYS = { w: 'n', s: 's', a: 'w', d: 'e', arrowup: 'n', arrowdown: 's', arrowleft: 'w', arrowright: 'e' };
+// Keyboard and token dragging both request legal travel; each actual step still processes time and encounters.
 function keyStep(key) {
-    const sc = scene(), direction = (sc.layout === 'hex' ? HEX_KEYS : SQUARE_KEYS)[key];
-    if (!direction || !idle()) return false;
-    stop();
-    selected = null;
-    hovered = null;
-    const to = stepToward(sc, entry.position, direction);
-    if (!to) { render(); say('You cannot go that way.'); return true; }
-    try { if (takeStep(to)) return true; render(); arrived(); } catch (err) { say(err.message); }
+    if(!isMovementKey(key,scene().layout))return false;
+    if(!worldSelected||!idle())return true;
+    const sc=scene(),from=entry.position,to=gridStep(sc.layout,from,key);
+    if(!to)return false;
+    stop();selected=null;hovered=null;
+    const route=wayTo(sc,to);
+    if(!route||route.length!==1){render();say('You cannot go that way.');return true;}
+    try{if(takeStep(to))return true;render();arrived();}catch(err){say(err.message);}
     return true;
 }
 $('interact').onclick = () => { stop(); const s = atSite(); if (opening || combat || !s || !c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter))
@@ -555,7 +570,7 @@ function beginCombat() {
     try {
         closeWindow();
         showTab('chat');
-        combat = mountCombat({ activationMode:'assisted', field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat });
+        combat = mountCombat({ activationMode:'assisted', field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat, onInspect: inspectCombatUnit });
         enterCombat();
     }
     catch (e) {
@@ -754,7 +769,22 @@ $('journalBtn').onclick = utility(() => dialog('Journal', [el('p', 'Eden Valley:
 // Game-only terrain colours (the campaign map keeps its own). hud.css draws the matching symbols.
 function cond(icon, title, cls = '') { const i = el('i'); i.className = `ico-${icon} ${cls}`; i.title = title; return i; }
 // Survivor and party frames, shared by the world and by combat (live from the fight when one is on).
+function inspectCombatUnit(id) {
+    if (!combat) { sheet.show('sheet'); return; }
+    const a=combat.getState().actors.find(a=>a.id===id);
+    if (!a) return;
+    if (a.id==='player') { sheet.show('sheet'); return; }
+    if (a.side==='left') { sheet.show('company'); return; }
+    if (localStorage.getItem('graycloak.gw.creatureStats')!=='open') return;
+    dialog(a.name,[el('p',`HP ${Math.max(0,a.hp)} / ${a.maxHp} · AC ${a.armorClass}`),el('p',Object.entries(a.attributes??{}).map(([k,v])=>`${k} ${v}`).join(' · ')),el('p',a.equipment?.weaponId?gw.getWeapon(a.equipment.weaponId).name:'Natural / unarmed')]);
+}
+$('pcPortrait').onclick=$('inspectPlayer').onclick=()=>inspectCombatUnit(combat?.selectedId());
+$('foePortrait').onclick=()=>inspectCombatUnit(combat?.targetId());
+document.addEventListener('click',e=>{if(!e.target.closest?.('#tokenMenu'))$('tokenMenu').hidden=true;});
 function drawFrames() {
+    const current=combat?.getState?.();
+    if(current) { renderCombatFrames(current,{selectedId:combat.selectedId(),targetId:combat.targetId(),open:localStorage.getItem('graycloak.gw.creatureStats')==='open',onSelect:id=>combat.selectUnit(id)}); return; }
+    $('pcFrame').hidden=false; $('pcFrame').classList.remove('foe','empty-unit'); $('pcPortrait').disabled=false; $('inspectPlayer').disabled=false;
     const fight = combat?.getState?.(), live = id => fight?.actors.find(a => id === 'player' ? a.id === 'player' : a.companionId === id);
     const me = live('player'), hp = me ? me.hp : c?.hp ?? 0, max = me?.maxHp ?? c?.maxHp ?? 1;
     $('pcFrame').classList.toggle('acting', fight?.status==='active' && fight?.sequence?.activeId==='player');
@@ -775,6 +805,7 @@ function drawFrames() {
     else if (weary.exhausted) marks.push(cond('tired', `No rest for ${describeTime(weary.awake)}: travel at half rate, combat fatigue doubled. Sleep to recover.`, 'bad'));
     for (const r of due) marks.push(cond('rad', `Radiation: a ${r.kind === 'defect' ? 'defect' : 'mutation'} appears in ${Math.max(0, r.due - (entry.days ?? 0))} day${r.due - (entry.days ?? 0) === 1 ? '' : 's'}`, 'good'));
     $('pcConds').replaceChildren(...marks);
+    if(!worldSelected||!entry)renderEmptySelected($);
     const members = entry ? party(entry) : [];
     $('partyLabel').hidden = !members.length;
     $('partyFrames').replaceChildren(...members.map(m => {
@@ -811,7 +842,14 @@ $('mmCentre').onclick = centreOnSurvivor;
 $('mmCollapse').onclick = () => { const on = $('minimap').parentElement.classList.toggle('collapsed'); $('mmCollapse').textContent = on ? '+' : '–'; $('mmCollapse').title = on ? 'Show the minimap' : 'Collapse the minimap'; };
 // Mouse wheel zooms toward the cursor; the right or middle button drags the map.
 $('viewport').addEventListener('wheel', e => { e.preventDefault(); const vp = $('viewport'), b = $('board'), r = b.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height, v = vp.getBoundingClientRect(); zoomWorld(worldZoom + (e.deltaY < 0 ? 4 : -4)); vp.scrollLeft = b.offsetLeft + fx * b.offsetWidth - (e.clientX - v.left); vp.scrollTop = b.offsetTop + fy * b.offsetHeight - (e.clientY - v.top); drawView(); }, { passive: false });
-{ let drag = null; const vp = $('viewport'); vp.addEventListener('mousedown', e => { if (e.button === 0) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop }; }); addEventListener('mousemove', e => { if (drag) { vp.scrollLeft = drag.l - (e.clientX - drag.x); vp.scrollTop = drag.t - (e.clientY - drag.y); } }); addEventListener('mouseup', () => { drag = null; }); vp.addEventListener('contextmenu', e => e.preventDefault()); }
+// The same gesture controller as combat; disabled while combat owns the viewport.
+const worldCanvas=mountCanvasControls($('viewport'),{board:$('board'),enabled:()=>!combat&&!opening,actorAt:cell=>cell?.dataset.actor,
+    select:()=>{stop();selectWorld(true);},
+    preview:(id,p)=>{if(!p||!idle()||!worldSelected){clearMovePreview($('board'));return;}const r=routeTo(p);showMovePreview($('board'),p,r?.steps??null,r?`${r.distance}${r.time?' · '+r.time:''}`:'No way there',c);},
+    commit:(id,p)=>{if(worldSelected&&idle()){selected=null;drawTarget();walkTo(p);}},clear:()=>clearMovePreview($('board')),
+    onContext:(id,e)=>{if(!c)return;renderTokenMenu($('tokenMenu'),c,e,{select:()=>selectWorld(true),target:()=>{},inspect:()=>sheet.show('sheet'),canInspect:true,canTarget:false,laboratory:false});}
+});
+$('viewport').addEventListener('click',e=>{if(!combat&&e.target===$('viewport'))selectWorld(false);});
 $('gridBtn').onclick = () => { const off = $('board').classList.toggle('no-grid'); localStorage.setItem('graycloak.gw.grid', off ? 'off' : 'on'); $('gridBtn').setAttribute('aria-pressed', String(!off)); };
 $('gridBtn').setAttribute('aria-pressed', String(localStorage.getItem('graycloak.gw.grid') !== 'off'));
 $('stop').onclick = () => { stop(); render(); say('You stop.'); };
@@ -842,23 +880,10 @@ function fitWorld() { const vp = $('viewport'), sc = scene(), o = sc.open, hex =
 $('worldFit').onclick = fitWorld;
 fitWorld();
 globalThis.addEventListener?.('resize', fitWorld);
-const viewport = $('viewport');
-let pan = null;
-viewport.oncontextmenu = e => e.preventDefault();
-viewport.onpointerdown = e => { if (e.button === 2) {
-    e.preventDefault();
-    pan = { x: e.clientX, y: e.clientY, l: viewport.scrollLeft, t: viewport.scrollTop };
-    viewport.setPointerCapture(e.pointerId);
-} };
-viewport.onpointermove = e => { if (pan) {
-    viewport.scrollLeft = pan.l + pan.x - e.clientX;
-    viewport.scrollTop = pan.t + pan.y - e.clientY;
-} };
-viewport.onpointerup = viewport.onpointercancel = viewport.onlostpointercapture = () => pan = null;
 // Universal tools stay accessible; shortcuts never fire inside text fields or dialogs.
 $('mapBtn').onclick = utility(() => { const sc = scene(); dialog(`Map · ${sc.name}`, [el('p', `One ${unit(sc)} is ${describeDistance(sc, 1)}${sc.minutesPerCell ? `, about ${describeTime(sc.minutesPerCell)} on foot` : ''}.`), ...sc.sites.map(t => row(`${t.name}${t.kind === 'exit' && hasScene(t.to) ? ` (to ${getScene(t.to).name})` : ''}`, [['Walk there', () => { closeWindow(); headFor(t); }, t.x === entry.position.x && t.y === entry.position.y]])), ...(sc.parent ? [] : [el('p', 'This is the widest map so far. The continent map is not built yet.')])]); });
-document.addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || gw.isTextEntry(e.target) || $('gameDialog').open)
-    return; if (e.key === 'Escape' && sheet.isOpen()) { sheet.close(); return; } if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if (/^[0-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => !x.hidden && x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if (timer) { stop(); render(); } selected = null; drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } if (keyStep(e.key.toLowerCase())) { e.preventDefault(); return; } } const id = { c: 'sheetBtn', p: 'mutBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
+document.addEventListener('keydown', e => { if (e.repeat || e.ctrlKey && (!combat || !isMovementKey(e)) || e.metaKey || e.altKey || gw.isTextEntry(e.target) || $('gameDialog').open || keyboardSettings.isOpen())
+    return; if (e.key === 'Escape' && sheet.isOpen()) { sheet.close(); return; } if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if(keyStep(e)){e.preventDefault();return;} if (/^[0-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => !x.hidden && x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if(worldCanvas.cancel()){e.preventDefault();return;} if (timer) { stop(); render(); } selected = null; selectWorld(false); drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } } const id = { k: 'sheetBtn', p: 'mutBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
     e.preventDefault();
     $(id).onclick();
 }

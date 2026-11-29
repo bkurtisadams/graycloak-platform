@@ -1,37 +1,50 @@
-// A view of the actual side-based round, not an independent initiative system.
-export function trackerRows(state, { staged = false, open = false } = {}) {
-    const first = staged ? 'left' : state.order.first;
-    const queue = state.sequence?.queue ?? [];
-    const rank=id=>queue.includes(id)?queue.indexOf(id):999;
-    return [...state.actors].sort((a,b) => queue.length ? rank(a.id)-rank(b.id) : Number(b.side === first) - Number(a.side === first)).map(a => ({
-        id: a.id, name: a.name, side: a.side, dx: open || a.side === 'left' ? a.attributes.DX : null,
-        hp: open || a.side === 'left' ? `${Math.max(0,a.hp)}/${a.maxHp} HP` : a.hp <= 0 ? 'Down' : a.hp === a.maxHp ? 'Uninjured' : a.hp/a.maxHp <= .25 ? 'Near death' : 'Wounded',
-        status: a.fled ? 'Fled' : a.hp <= 0 ? a.dying ? (state.sequence?.activeId===a.id?'Acting now · dying stroke':'Dying stroke') : 'Down' : staged ? 'Ready' : state.status !== 'active' ? 'Finished' : state.sequence ? (a.id===state.sequence.activeId ? state.turn?.action?'Action chosen':'Acting now' : state.sequence.completed.includes(a.id)?'Turn complete':'Awaiting turn') : a.acted ? 'Acted' : state.meeting?.open ? 'Meeting' : a.id === 'player' ? 'Your action' : 'Pending',
-        targetable: a.side === 'right' && a.hp > 0 && !a.fled,
-        conditions: [a.bleeding && 'Bleeding', a.poisoned && 'Poisoned'].filter(Boolean)
-    }));
+import { applyArtwork } from './assets.js';
+
+// The tracker is a projection of the rules engine's queue, never a second initiative system.
+export function trackerRows(state, { staged = false } = {}) {
+    const first = staged ? 'left' : state.order.first, queue = state.sequence?.queue ?? [];
+    const rank = id => queue.includes(id) ? queue.indexOf(id) : Infinity;
+    return [...state.actors].sort((a,b) => queue.length ? (rank(a.id)-rank(b.id) || 0) : Number(b.side===first)-Number(a.side===first)).map(a => {
+        const acting = !staged && state.status==='active' && a.id===state.sequence?.activeId;
+        const down = a.hp<=0 && !a.dying, complete = state.sequence ? state.sequence.completed.includes(a.id) : !!a.acted;
+        const status = a.fled?'Fled':down?'Defeated':a.dying?(acting?'Acting now · dying stroke':'Dying stroke'):staged?'Ready':state.status!=='active'?'Finished':acting?'Acting now':complete?'Turn complete':state.meeting?.open?'Meeting':'Awaiting turn';
+        return {id:a.id,name:a.name,side:a.side,portrait:a.creatureKey??a.companionId??a.id,species:a.species,acting,down,fled:!!a.fled,complete,status,targetable:a.hp>0&&!a.fled};
+    });
 }
-export function renderTracker(host, state, { staged, open, targetId, placementId, selectedId, laboratory, select, place, pass, canPass = true, inspect } = {}) {
-    if (!host) return;
-    const make = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
-    host.hidden = false;
-    const heading = make('strong', staged ? 'SCENE SETUP' : `COMBAT TRACKER · ROUND ${state.round}`);
-    const note = make('small', staged ? 'Select a token, then click an empty square to place it. Use Target separately.' : state.meeting?.open ? 'Encounter reaction pending' : state.status !== 'active' ? 'Encounter finished' : state.order.first === 'left' ? 'Your side first' : state.order.first === 'right' ? 'Creatures first' : 'Simultaneous round');
-    const rows = trackerRows(state,{staged,open}).map(a => {
-        const row = make('div', '', `tracker-row ${a.side}${a.id === targetId ? ' targeted' : ''}${state.status==='active' && a.id===state.sequence?.activeId?' acting':''}${a.id === (laboratory ? selectedId : placementId) && (laboratory || staged) ? ' placing' : ''}`);
-        const b = make('button', `${a.name} · ${a.status}`, 'tracker-select'); b.type='button'; b.disabled = laboratory || staged ? false : !a.targetable;
-        b.onclick = () => laboratory || staged ? place(a.id) : select(a.id);
-        if (state.status==='active' && a.id===state.sequence?.activeId) b.setAttribute('aria-current','step');
-        row.append(b, make('small', `${a.hp}${a.dx === null ? '' : ` · DX ${a.dx}`}${(open || a.side === 'left') && a.conditions.length ? ' · '+a.conditions.join(', ') : ''}`));
-        if ((laboratory && state.actors.some(x=>x.id===a.id&&x.hp>0&&!x.fled) || staged && a.targetable)) { const t = make('button','Target','tracker-target'); t.type='button'; t.onclick=()=>select(a.id); row.append(t); }
-        if (inspect && (!laboratory || open || a.side === 'left')) { const b = make('button',laboratory?'▤':'Sheet','tracker-inspect'); b.type='button'; b.title='Character sheet'; b.setAttribute('aria-label',`Character sheet for ${a.name}`); b.onclick=()=>inspect(a.id); row.append(b); }
+export function renderTracker(host,state,{staged=false,targetId,selectedId,select,place,pass,canPass=true,inspect,canInspect=()=>false,canTarget=()=>true,hover,context}={}) {
+    if(!host)return;
+    const make=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n;};
+    const button=(text,cls,label,fn)=>{const b=make('button',text,cls);b.type='button';b.title=label;b.setAttribute('aria-label',label);b.onclick=fn;return b;};
+    const previous=host.dataset.activeId, scroll=host.children[1]?.scrollTop??0;
+    host.hidden=false;
+    const heading=make('div','','tracker-heading');
+    heading.append(make('strong',staged?'SCENE SETUP':'COMBAT TRACKER'),make('small',staged?'Place tokens':`Round ${state.round}`));
+    const list=make('div','','tracker-list');list.setAttribute('aria-label','Combatants in activation order');
+    const rows=trackerRows(state,{staged}).map(a=>{
+        const row=make('div','',`tracker-row ${a.side}${a.acting?' acting':''}${a.id===selectedId?' placing':''}${a.id===targetId?' targeted':''}${a.down||a.fled?' defeated':''}${a.complete?' completed':''}`);
+        row.dataset.actor=a.id;row.title=a.status;
+        const name=button('','tracker-select',`${a.name}, ${a.status}`,()=>place?.(a.id));
+        const portrait=make('span',(a.name||'?')[0].toUpperCase(),'tracker-portrait');applyArtwork(portrait,'portraits',a.portrait,a.species);
+        name.append(portrait,make('span',a.name,'tracker-name'));
+        if(a.acting)name.setAttribute('aria-current','step');
+        if(a.complete&&!a.acting&&!a.down&&!a.fled)name.append(make('span','✓','tracker-done'));
+        if(inspect&&canInspect(a.id))name.ondblclick=()=>inspect(a.id);
+        const t=button('','tracker-target',`${a.id===targetId?'Clear target':'Target'} ${a.name}`,()=>select?.(a.id===targetId?null:a.id));
+        t.disabled=!a.targetable||!canTarget(a.id);t.setAttribute('aria-pressed',String(a.id===targetId));
+        t.append(make('span','','tracker-crosshair'));
+        row.append(name,t);
+        row.onpointerenter=()=>hover?.(a.id);row.onpointerleave=()=>hover?.(null);
+        if(context)row.oncontextmenu=e=>context(a.id,e);
         return row;
     });
-    const controls = [];
-    if (!staged && state.status === 'active' && pass) { const b = make('button', state.sequence?'End Turn (Space)':'Pass round (Space)', 'tracker-pass'); b.type='button'; b.disabled=!canPass || !!state.meeting?.open; b.onclick=pass; controls.push(b); }
-    const previous=host.dataset.activeId;
-    host.replaceChildren(heading,note,...rows,...controls);
-    const id=state.status==='active' ? state.sequence?.activeId??'' : '';
-    host.dataset.activeId=id;
-    if(id && previous!==id) { const current=rows.find(r=>r.className.includes(' acting')); if(current && typeof host.getBoundingClientRect==='function') { const r=current.getBoundingClientRect(), h=host.getBoundingClientRect(); if(r.bottom>h.bottom) host.scrollTop+=r.bottom-h.bottom; else if(r.top<h.top) host.scrollTop+=r.top-h.top; } }
+    list.append(...rows);
+    const footer=make('div','','tracker-footer');
+    const active=rows.find(r=>r.className.includes(' acting'));
+    const status=staged?'Select and place tokens':state.status!=='active'?'Encounter finished':state.meeting?.open?'Reaction pending':state.order.first==='simultaneous'?'Simultaneous':state.order.first==='left'?'Allies first':'Creatures first';
+    footer.append(make('small',status));
+    if(!staged&&state.status==='active'&&pass){const b=button(state.sequence?'End Turn':'Pass round','tracker-pass','End turn (Space)',pass);b.disabled=!canPass||!!state.meeting?.open;footer.append(b);}
+    hover?.(null);
+    host.replaceChildren(heading,list,footer);list.scrollTop=scroll;
+    const id=active?.dataset.actor??'';host.dataset.activeId=id;
+    if(id&&id!==previous&&active.getBoundingClientRect&&list.getBoundingClientRect){const r=active.getBoundingClientRect(),h=list.getBoundingClientRect();if(r.bottom>h.bottom)list.scrollTop+=r.bottom-h.bottom;else if(r.top<h.top)list.scrollTop+=r.top-h.top;}
 }

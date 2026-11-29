@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import * as gw from '../index.js';
 
 class Element {
-    constructor(tag = 'div') { this.tag = tag; this.children = []; this.events = {}; this.attrs = {}; this._text = ''; this.className = ''; this.disabled = false; this.hidden = false; this.dataset = {}; this.style = { setProperty: (k, v) => { this.style[k] = v; } }; this.classList = { add: (...c) => { this.className = [...new Set([...this.className.split(' '), ...c])].filter(Boolean).join(' '); }, remove: (...c) => { this.className = this.className.split(' ').filter(x => !c.includes(x)).join(' '); } }; }
+    constructor(tag = 'div') { this.tag = tag; this.children = []; this.events = {}; this.attrs = {}; this._text = ''; this.className = ''; this.disabled = false; this.hidden = false; this.dataset = {}; this.scrollLeft=0; this.scrollTop=0; this.style = { setProperty: (k, v) => { this.style[k] = v; } }; this.classList = { add: (...c) => { this.className = [...new Set([...this.className.split(' '), ...c])].filter(Boolean).join(' '); }, remove: (...c) => { this.className = this.className.split(' ').filter(x => !c.includes(x)).join(' '); } }; }
     set textContent(v) { this._text = String(v ?? ''); this.children = []; }
     get textContent() { return this._text + this.children.map(x => x.textContent).join(''); }
-    append(...x) { this.children.push(...x); }
+    append(...x) { for(const c of x)c.parent=this; this.children.push(...x); }
+    remove() { if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this); }
+    querySelectorAll(selector) { return this.children.filter(c=>c.className.split(" ").includes(selector.slice(1))); }
     replaceChildren(...x) { this._text = ''; this.children = [...x]; }
     addEventListener(k, fn) { (this.events[k] ??= []).push(fn); }
     removeEventListener(k, fn) { this.events[k] = (this.events[k] ?? []).filter(f => f !== fn); }
@@ -24,7 +26,7 @@ async function fight(weaponId, pending, seq = [.3, .8, .4, .6]) {
     make('foeBands').append(new Element('i'), new Element('i'), new Element('i'), new Element('i'));
     const root = { querySelector: s => make(s.slice(1)) };
     const prior = { document: globalThis.document, localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage, location: globalThis.location, random: Math.random };
-    Object.assign(globalThis, { document: { createElement: t => new Element(t) }, localStorage: storage(), sessionStorage: storage(), location: { href: '', search: '' } });
+    Object.assign(globalThis, { document: { createElement: t => new Element(t), getElementById: make }, localStorage: storage(), sessionStorage: storage(), location: { href: '', search: '' } });
     let i = 0;
     Math.random = () => seq[i++ % seq.length];
     const restore = () => { Math.random = prior.random; for (const k of ['document', 'localStorage', 'sessionStorage', 'location']) { if (prior[k] === undefined) delete globalThis[k]; else globalThis[k] = prior[k]; } };
@@ -36,6 +38,12 @@ async function fight(weaponId, pending, seq = [.3, .8, .4, .6]) {
         return { id, make, root, readCampaign, mountCombat, restore };
     }
     catch (e) { restore(); throw e; }
+}
+function drag(make,id,x,y, modifiers={}) {
+    const board=make('board'),vp=make('viewport'),from=board.children.find(c=>c.dataset.actor===id);
+    const event=(type,px,py,target)=>({type,pointerId:1,button:0,clientX:px*10+5,clientY:py*10+5,target,preventDefault(){},...modifiers});
+    const old=document.elementFromPoint;document.elementFromPoint=()=>board.children.find(c=>+c.dataset.x===x&&+c.dataset.y===y);
+    try {vp.dispatchEvent(event('pointerdown',+from.dataset.x,+from.dataset.y,from));vp.dispatchEvent(event('pointermove',x,y,document.elementFromPoint()));vp.dispatchEvent(event('pointerup',x,y,document.elementFromPoint()));} finally {document.elementFromPoint=old;}
 }
 const slot = (make, action) => make('combatBar').children.find(b => b.dataset.action === action);
 
@@ -62,16 +70,14 @@ test('combat scene draws on the shared board with no End Turn button; Space pass
         assert.equal(scene.getState().seconds, start.seconds + 10);
         assert.equal(t.readCampaign().characters[t.id].encounter.seconds, start.seconds + 10);
         assert.ok(changes > 0);
-        // Clicking a square picks it and shows the way; only a second click on it moves.
-        const me = scene.position(), spot = t.make('board').children.find(c => c.className.includes('reachable') && !c.className.includes('actor')), click = cell => t.make('board').dispatchEvent({ type: 'click', target: cell });
+        const me = scene.position(), spot = t.make('board').children.find(c => c.className.includes('reachable') && !c.dataset.actor);
         if (spot) {
-            const [x, y] = [spot.dataset.x, spot.dataset.y], again = () => t.make('board').children.find(c => c.dataset.x === x && c.dataset.y === y);
-            click(spot);
-            assert.deepEqual(scene.position(), me, 'one click does not move');
-            assert.ok(again().className.includes('picked'));
-            assert.match(t.make('guidance').textContent, /click the square again or press Enter/);
-            click(again());
-            assert.deepEqual(scene.position(), { x: +x, y: +y }, 'the second click does');
+            const x=+spot.dataset.x,y=+spot.dataset.y;
+            t.make('board').dispatchEvent({type:'click',target:spot});
+            assert.deepEqual(scene.position(),me);
+            assert.equal(scene.selectedId(),null);
+            drag(t.make,'player',x,y);
+            assert.deepEqual(scene.position(),{x,y});
         }
         slot(t.make, 'leave').onclick();
         assert.equal(exits, 1);
@@ -293,7 +299,7 @@ test('manual practice deployment preserves target and positions, consumes no rou
         click(t.make('board').children.find(c=>c.dataset.actor==='player'));
         const free = t.make('board').children.find(c=>!c.dataset.actor && !c.className.includes('wall'));
         const pos={x:+free.dataset.x,y:+free.dataset.y};
-        click(free); assert.deepEqual(scene.position(),pos);
+        drag(t.make,"player",pos.x,pos.y); assert.deepEqual(scene.position(),pos);
         assert.equal(scene.getState().seconds,0);
         scene.key(press('t')); const selected=t.make('foeName').textContent;
         assert.ok(selected); assert.equal(t.make('foeFrame').hidden,false);
@@ -305,7 +311,7 @@ test('manual practice deployment preserves target and positions, consumes no rou
         assert.equal(t.make('foeName').textContent,selected);
         scene.pass(); const result=structuredClone(scene.getState());
         scene.restart(setup); assert.deepEqual(scene.getState(),first);
-        click(t.make('board').children.find(c=>c.dataset.actor==='player')); click(cell(pos.x,pos.y));
+        drag(t.make,"player",pos.x,pos.y);
         assert.deepEqual(scene.getState(),staged);
         scene.key(press('t')); scene.beginStaged(); scene.pass();
         assert.deepEqual(scene.getState(),result,'same seed and commands reproduce the entire state');
@@ -358,8 +364,8 @@ test('laboratory token and tracker inspect, edit live actors without advancing t
         t.make('tokenMenu').children[3].onclick();
         assert.equal(inspected,'player');
         const tracker=t.make('combatTracker');
-        const row=tracker.children.find(r=>r.className.includes('tracker-row right'));
-        row.children.find(b=>b.className==='tracker-inspect').onclick();
+        const row=tracker.children[1].children.find(r=>r.className.includes('tracker-row right'));
+        row.children.find(b=>b.className==='tracker-select').ondblclick();
         assert.equal(inspected,'npc-1');
         const edit=(id,patch={})=>{const a=scene.getState().actors.find(x=>x.id===id); scene.editActor(id,{hp:1,fightRounds:20,rest:2,exhausted:true,weaponId:a.equipment?.weaponId,...patch});};
         edit('player',{weaponId:'arrow'});
@@ -405,7 +411,7 @@ test('lab selection, target and weapon override are independent; inspection does
         scene.beginStaged(); click('npc-1');
         const before=structuredClone(scene.getState()); scene.pass(); scene.key(press('w')); scene.key(press('1'));
         assert.deepEqual(scene.getState(),before);
-        scene.key(press('c')); assert.equal(inspected,'npc-1');
+        scene.key(press('k')); assert.equal(inspected,'npc-1');
         click('player'); assert.equal(scene.targetId(),'npc-2');
         scene.restart(setup); assert.equal(scene.selectedId(),'player'); assert.equal(scene.targetId(),null);
         scene.dispose();
@@ -430,7 +436,7 @@ test('sequenced lab activates every tracker row, moves active enemy, preserves i
             const id=queue[i], s=scene.getState();
             assert.equal(s.sequence.activeId,id);assert.equal(scene.selectedId(),id);
             assert.match(cell(id).className,/active-unit/);
-            assert.match(t.make('combatTracker').children.find(c=>c.className.includes(' acting')).textContent,/Acting now/);
+            assert.match(t.make('combatTracker').children[1].children.find(c=>c.className.includes(' acting')).title,/Acting now/);
             assert.match(t.make('turnChip').textContent,new RegExp(s.actors.find(a=>a.id===id).name));
             if(i===0) {
                 const other=queue.find(x=>x!==id);
@@ -438,7 +444,7 @@ test('sequenced lab activates every tracker row, moves active enemy, preserves i
                 const before=structuredClone(scene.getState());scene.pass();scene.key(press('w'));assert.deepEqual(scene.getState(),before);
                 click(cell(id));
                 const pos=s.actors.find(a=>a.id===id), free=t.make('board').children.find(c=>c.className.includes('reachable') && !c.dataset.actor);
-                if(free) {const x=+free.dataset.x,y=+free.dataset.y;click(free);click(t.make('board').children.find(c=>+c.dataset.x===x&&+c.dataset.y===y));const moved=scene.getState().actors.find(a=>a.id===id);assert.deepEqual([moved.x,moved.y],[x,y]);assert.ok(moved.x!==pos.x||moved.y!==pos.y);}
+                if(free) {const x=+free.dataset.x,y=+free.dataset.y;drag(t.make,id,x,y);const moved=scene.getState().actors.find(a=>a.id===id);assert.deepEqual([moved.x,moved.y],[x,y]);assert.ok(moved.x!==pos.x||moved.y!==pos.y);}
             }
             assert.equal(scene.getState().seconds,0);end();
         }
@@ -500,7 +506,7 @@ test('lab attack button uses the active creature, not the survivor, and waits fo
         const click=c=>t.make('board').dispatchEvent({type:'click',target:c});
         const player=scene.getState().actors[0];
         const free=t.make('board').children.find(c=>!c.dataset.actor&&!c.className.includes('wall')&&Math.abs(+c.dataset.x-player.x)+Math.abs(+c.dataset.y-player.y)===1);
-        assert.ok(free);scene.selectUnit('npc-1');click(free);scene.beginStaged();
+        assert.ok(free);drag(t.make,'npc-1',+free.dataset.x,+free.dataset.y);scene.beginStaged();
         assert.equal(scene.getState().sequence.activeId,'npc-1');assert.equal(scene.selectedId(),'npc-1');
         scene.targetUnit('player');assert.equal(scene.targetId(),'player');assert.equal(slot(t.make,'attack').disabled,false);
         slot(t.make,'attack').onclick();
@@ -509,4 +515,49 @@ test('lab attack button uses the active creature, not the survivor, and waits fo
         slot(t.make,'endTurn').onclick();assert.equal(scene.getState().sequence.activeId,'player');assert.equal(scene.selectedId(),'player');
         scene.dispose();
     } finally {t.restore();}
+});
+
+test('compact shared tracker: selection, crosshair toggle, hover, context and sheet access do not change combat state', async () => {
+    const t=await fight('long-sword',{creature:'badder',count:2});
+    try {
+        const b=gw.generateCharacter({species:'psh',name:'Compact tracker',rng:()=>.6});
+        const ch=gw.deriveCharacter(b,gw.mutationDraft(b,'selected'),[],{armorId:'hide',weaponId:'long-sword'});
+        const setup={character:ch,creature:'badder',count:2,seed:'compact',manualSetup:true,surprise:false,hostile:true,activationMode:'manual'};
+        let inspected;
+        const scene=t.mountCombat({root:t.root,practice:setup,openStats:()=>true,onInspect:id=>inspected=id});
+        const row=id=>t.make('combatTracker').children[1].children.find(r=>r.dataset.actor===id);
+        const cell=id=>t.make('board').children.find(c=>c.dataset.actor===id);
+        const before=structuredClone(scene.getState());
+        assert.equal(row('npc-1').children.length,2);
+        assert.equal(row('npc-1').children[0].children[1].textContent, before.actors.find(a=>a.id==='npc-1').name);
+        assert.ok(!row('npc-1').textContent.includes('HP'));
+        row('npc-1').children[0].onclick();assert.equal(scene.selectedId(),'npc-1');assert.equal(scene.targetId(),null);
+        row('npc-2').children[1].onclick();assert.equal(scene.targetId(),'npc-2');assert.equal(scene.selectedId(),'npc-1');
+        row('npc-2').children[1].onclick();assert.equal(scene.targetId(),null);
+        row('npc-2').onpointerenter();assert.match(cell('npc-2').className,/tracker-hover/);
+        row('npc-2').onpointerleave();assert.doesNotMatch(cell('npc-2').className,/tracker-hover/);
+        row('npc-2').oncontextmenu({preventDefault(){}});assert.equal(t.make('tokenMenu').hidden,false);
+        t.make('tokenMenu').children[3].onclick();assert.equal(inspected,'npc-2');
+        row('player').children[0].onclick();row('player').children[0].onclick();assert.equal(inspected,'player');
+        assert.deepEqual(scene.getState(),before);
+        scene.beginStaged();assert.equal(row(scene.getState().sequence.activeId).children[0].getAttribute('aria-current'),'step');scene.dispose();
+    } finally {t.restore();}
+});
+
+test('sequenced campaign uses compact independent selection and targeting without revealing enemy sheets', async () => {
+    const t=await fight('long-sword',{creature:'podog',count:2,definition:{...gw.CREATURES.podog,meeting:null}});
+    const priorSet=globalThis.setTimeout,priorClear=globalThis.clearTimeout;globalThis.setTimeout=()=>1;globalThis.clearTimeout=()=>{};
+    try {
+        let inspected=null;
+        const scene=t.mountCombat({root:t.root,characterId:t.id,activationMode:'assisted',onInspect:id=>inspected=id});
+        const row=id=>t.make('combatTracker').children[1].children.find(r=>r.dataset.actor===id);
+        const before=structuredClone(scene.getState());
+        row('player').children[0].onclick();assert.equal(scene.selectedId(),'player');assert.equal(scene.targetId(),null);
+        row('npc-2').children[1].onclick();assert.equal(scene.targetId(),'npc-2');assert.equal(scene.selectedId(),'player');
+        assert.equal(row('npc-2').children[0].ondblclick,undefined);
+        row('npc-2').oncontextmenu({preventDefault(){}});assert.equal(t.make('tokenMenu').children[3].disabled,true);
+        assert.equal(inspected,null);assert.deepEqual(scene.getState(),before);
+        assert.throws(()=>scene.editActor('npc-2',{hp:1}),/laboratory only/);
+        scene.dispose();
+    } finally {globalThis.setTimeout=priorSet;globalThis.clearTimeout=priorClear;t.restore();}
 });

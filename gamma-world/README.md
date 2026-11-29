@@ -1,3 +1,7 @@
+# Current release: v0.6.33f
+
+See [Unified Canvas and Token Controls](RELEASE-0.6.33f.md) for current movement, shortcuts, install and verification. The historical sections below describe earlier releases; superseded control instructions do not apply.
+
 # Gamma World 1e — v0.4.0 ancient technology lab
 
 ## Install and run
@@ -582,3 +586,7 @@ See [v0.6.33c release notes](RELEASE-0.6.33c.md) for independent lab selection a
 ## v0.6.33d — combat activation and turn sequencing
 
 See [v0.6.33d release notes](RELEASE-0.6.33d.md). The Tactical Laboratory defaults to manual control of every combatant, with optional assisted and automatic modes. New campaign encounters use assisted activation. The tracker follows the rules engine's side-initiative queue; End Turn advances one combatant, and round effects occur once after the queue. Legacy saved encounters retain their old sequencing. Intra-side Dexterity order is a documented referee convention.
+
+## v0.6.33e — compact combat tracker and shared combat HUD
+
+See [v0.6.33e release notes](RELEASE-0.6.33e.md). Both campaign combat and the Tactical Laboratory use the compact tracker, shared combat unit frames, and common combat action-bar sizing. Select by name, target by crosshair, hover to highlight, and double-click or right-click to inspect eligible units. The active row follows the existing activation queue; no initiative or round mechanics changed. Laboratory overrides remain isolated.

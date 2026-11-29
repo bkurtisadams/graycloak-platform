@@ -32,12 +32,12 @@ test('creatures and companions use the heat, radiation, sonic and mental attacks
     assert.ok(gw.mutationCoverage('physical-7').gaps.some(g => /never use it/.test(g)));
 });
 
-test('the sheet is one window with four tabs, opened by C, P and I, and never stops travel', () => {
+test('the sheet is one window with four tabs, opened by K, P and I, and never stops travel', () => {
     const sheet = read('sheet.js'), play = read('play.js'), html = read('play.html');
-    assert.match(sheet, /\['sheet', 'Sheet', 'C'\], \['mutations', 'Mutations', 'P'\], \['gear', 'Gear', 'I'\], \['company', 'Company', ''\]/);
+    assert.match(sheet, /\['sheet', 'Sheet', 'K'\], \['mutations', 'Mutations', 'P'\], \['gear', 'Gear', 'I'\], \['company', 'Company', ''\]/);
     assert.doesNotMatch(sheet, /\bstop\(\)|showModal|<dialog/);
     assert.doesNotMatch(sheet, /side === 'right'|foe|creature/i, 'the opponent is never read by the sheet');
-    assert.match(play, /c: 'sheetBtn', p: 'mutBtn', i: 'bagBtn'/);
+    assert.match(play, /k: 'sheetBtn', p: 'mutBtn', i: 'bagBtn'/);
     assert.match(play, /e\.key === 'Escape' && sheet\.isOpen\(\)/);
     for (const id of ['sheetBtn', 'mutBtn', 'bagBtn', 'bagTab', 'partyTab']) assert.match(html, new RegExp(`id="${id}"`));
     assert.doesNotMatch(play, /function showSheet/);

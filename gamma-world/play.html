@@ -12,20 +12,21 @@
 <body class="play-page mmo">
 <header class="topbar">
 <a class="brand" href="index.html" title="Exit to Character Select">GAMMA WORLD</a>
-<button id="sheetBtn">Character <kbd>C</kbd></button>
+<button id="sheetBtn">Character <kbd>K</kbd></button>
 <button id="mutBtn">Mutations <kbd>P</kbd></button>
 <button id="bagBtn">Inventory <kbd>I</kbd></button>
 <button id="mapBtn">Map <kbd>M</kbd></button>
 <button id="journalBtn">Journal <kbd>J</kbd></button>
 <span class="clock" role="status"><span id="site"></span> · <span id="dayLabel"></span></span>
+<button id="controlsBtn" type="button" title="Movement keyboard settings">Controls</button>
 <button id="mapExpand">Hide panel</button>
 <a class="plain" href="lab.html">Rules Lab</a>
 <a class="button exit" href="index.html">Exit to Character Select</a>
 </header>
 <main id="worldShell">
 <div id="frames">
-<div class="frame unit-frame" id="pcFrame"><div class="portrait" id="pcPortrait" title="Portrait slot"></div><div class="body">
-<div class="line"><strong id="name"></strong><span id="unitAc"></span></div>
+<div class="frame unit-frame" id="pcFrame"><button type="button" class="portrait" id="pcPortrait" title="Character sheet"></button><div class="body">
+<small class="combat-frame-label">SELECTED</small><div class="line"><strong id="name"></strong><span id="unitAc"></span><button type="button" id="inspectPlayer" title="Character sheet" aria-label="Character sheet">▤</button></div>
 <div class="hp-track" id="pcHp"><div id="worldHpFill"></div><span id="pcHpText"></span></div><div id="pcFatigue"></div>
 <small id="stats"></small><div class="conds" id="pcConds"></div></div></div>
 <div class="party-label" id="partyLabel" hidden>PARTY</div><div id="partyFrames"></div>
@@ -34,8 +35,8 @@
 <div class="map-viewport" id="viewport"><div class="map-board" id="board"></div></div>
 <div class="hud-top">
 <div class="frame" id="targetFrame" hidden><div class="line"><strong id="targetTitle"></strong><span class="kind" id="targetKind"></span></div><div class="route" id="targetRoute"></div><div class="note" id="targetNote"></div><button type="button" class="go" id="targetGo" title="Travel there (Enter, or click the place again)" hidden>Go</button></div>
-<div class="frame unit-frame foe" id="foeFrame" hidden><div class="portrait" id="foePortrait" title="Portrait slot"></div><div class="body">
-<div class="line"><strong id="foeName"></strong><span id="foeAc"></span></div>
+<div class="frame unit-frame foe" id="foeFrame" hidden><button type="button" class="portrait" id="foePortrait" title="Target character sheet"></button><div class="body">
+<small class="combat-frame-label">TARGET</small><div class="line"><strong id="foeName"></strong><span id="foeAc"></span></div>
 <div class="bands" id="foeBands"><i></i><i></i><i></i><i></i></div>
 <small id="foeState"></small><small class="attack" id="foeAttack"></small></div></div>
 <div class="view-switch" id="sceneTrail" role="group" aria-label="Where you are"></div>
@@ -71,6 +72,7 @@
 <form id="chatForm"><label>Say<input id="chatText" maxlength="500" placeholder="Message" autocomplete="off" required></label><button>Send</button></form>
 </aside>
 </main>
+<div id="tokenMenu" class="lab-token-menu" hidden></div>
 <dialog id="gameDialog"><div class="heading"><h2 id="dialogTitle"></h2><button id="closeDialog" aria-label="Close dialog">Close</button></div><div id="dialogBody"></div></dialog>
 <script type="module" src="play.js"></script>
 </body>

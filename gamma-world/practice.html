@@ -12,8 +12,8 @@
 <body class="play-page mmo practice-page in-combat">
 <header class="topbar">
 <a class="brand" href="index.html" title="Character Select">GAMMA WORLD</a>
-<span class="clock" role="status">Tactical laboratory v0.6.33d · <span id="dayLabel"></span></span>
-<nav aria-label="Main navigation"><a href="index.html">Character Select</a><a href="play.html">Play</a><a href="lab.html">Rules Lab</a></nav>
+<span class="clock" role="status">Tactical laboratory v0.6.33f · <span id="dayLabel"></span></span>
+<nav aria-label="Main navigation"><button id="controlsBtn" type="button" title="Movement keyboard settings">Controls</button><a href="index.html">Character Select</a><a href="play.html">Play</a><a href="lab.html">Rules Lab</a></nav>
 </header>
 <main id="worldShell">
 <div id="frames">
@@ -78,6 +78,7 @@
 <div class="practice-custom"><label>Current HP <span id="inspectMaxHp"></span><input id="inspectHp" type="number" min="1" required></label>
 <label>Fighting rounds<input id="inspectRounds" type="number" min="0" max="100000" required></label>
 <label>Rest rounds<input id="inspectRest" type="number" min="0" max="100000" required></label></div>
+<div class="practice-custom"><label>Base move (m / round)<input id="inspectMove" type="number" min="0" max="1000" step="any" required></label><label>Movement multiplier<input id="inspectMoveMod" type="number" min="0" max="10" step="any" required></label><label id="inspectRobotRow" hidden>Robot speed (kph)<input id="inspectRobotSpeed" type="number" min="0" max="1000" step="any" placeholder="Unset"></label></div>
 <label><input id="inspectExhausted" type="checkbox"> Exhausted (double fatigue)</label>
 <p id="inspectFatigue"></p><p>Fatigue is derived from fighting rounds, rest, armor, weapon and strength. Changes apply only to this laboratory encounter.</p>
 <p id="inspectError" role="alert"></p><button type="submit" id="inspectApply">Apply overrides</button>

@@ -161,28 +161,28 @@ export function ancestry(scene) {
 }
 export const exitTo = (scene, targetId) => scene.sites.find(s => s.kind === 'exit' && s.to === targetId) ?? null;
 
-const SQUARE = [[1, 0], [-1, 0], [0, 1], [0, -1]], HEX_EVEN = [[0, -1], [0, 1], [1, -1], [1, 0], [-1, -1], [-1, 0]], HEX_ODD = [[0, -1], [0, 1], [1, 0], [1, 1], [-1, 0], [-1, 1]];
+const SQUARE = [[1, 0], [-1, 0], [0, 1], [0, -1], [1,1], [1,-1], [-1,1], [-1,-1]], HEX_EVEN = [[0, -1], [0, 1], [1, -1], [1, 0], [-1, -1], [-1, 0]], HEX_ODD = [[0, -1], [0, 1], [1, 0], [1, 1], [-1, 0], [-1, 1]];
 export const stepsFrom = (scene, x) => scene.layout === 'hex' ? (x & 1 ? HEX_ODD : HEX_EVEN) : SQUARE;
 // One step in a compass direction, for the movement keys. On hexes: n, s, ne, se, nw, sw, plus e and w, which keep to
-// the row (the map's columns are staggered, so a sideways step alternates up and down). On squares: n, s, e, w.
+// the row (the map's columns are staggered, so a sideways step alternates up and down). On squares: all eight directions, no blocked-corner diagonal.
 export function stepToward(scene, from, direction) {
     const odd = from.x & 1, hex = scene.layout === 'hex';
-    const d = hex ? { n: [0, -1], s: [0, 1], ne: [1, odd ? 0 : -1], se: [1, odd ? 1 : 0], nw: [-1, odd ? 0 : -1], sw: [-1, odd ? 1 : 0], e: [1, 0], w: [-1, 0] }[direction] : { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[direction];
+    const d = hex ? { n: [0, -1], s: [0, 1], ne: [1, odd ? 0 : -1], se: [1, odd ? 1 : 0], nw: [-1, odd ? 0 : -1], sw: [-1, odd ? 1 : 0], e: [1, 0], w: [-1, 0] }[direction] : { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0], ne:[1,-1],nw:[-1,-1],se:[1,1],sw:[-1,1] }[direction];
     if (!d) return null;
     const to = { x: from.x + d[0], y: from.y + d[1] };
-    return isBlocked(scene, to.x, to.y) ? null : to;
+    return isBlocked(scene,to.x,to.y)||!hex&&d[0]&&d[1]&&(isBlocked(scene,to.x,from.y)||isBlocked(scene,from.x,to.y)) ? null : to;
 }
 // Shortest path of steps to adjacent cells, or null when the destination cannot be reached.
 export function scenePath(scene, start, end, cost = null) {
     if (!Number.isInteger(end.x) || !Number.isInteger(end.y) || isBlocked(scene, end.x, end.y)) return null;
-    if (cost) return quickestPath(scene, start, end, cost);
+    if (cost || scene.layout!=='hex') return quickestPath(scene,start,end,cost??((a,b)=>Math.hypot(a.x-b.x,a.y-b.y)));
     const queue = [[start, []]], seen = new Set([`${start.x},${start.y}`]);
     while (queue.length) {
         const [p, path] = queue.shift();
         if (p.x === end.x && p.y === end.y) return path;
         for (const [dx, dy] of stepsFrom(scene, p.x)) {
             const x = p.x + dx, y = p.y + dy, k = `${x},${y}`;
-            if (seen.has(k) || isBlocked(scene, x, y)) continue;
+            if (seen.has(k) || isBlocked(scene, x, y) || scene.layout!=='hex'&&dx&&dy&&(isBlocked(scene,p.x+dx,p.y)||isBlocked(scene,p.x,p.y+dy))) continue;
             seen.add(k);
             queue.push([{ x, y }, [...path, { x, y }]]);
         }
@@ -199,7 +199,7 @@ function quickestPath(scene, start, end, cost) {
         if (p.x === end.x && p.y === end.y) { const path = []; for (let q = p; key(q) !== key(start); q = prev.get(key(q))) path.unshift(q); return path; }
         for (const [dx, dy] of stepsFrom(scene, p.x)) {
             const q = { x: p.x + dx, y: p.y + dy };
-            if (isBlocked(scene, q.x, q.y)) continue;
+            if (isBlocked(scene, q.x, q.y) || scene.layout!=='hex'&&dx&&dy&&(isBlocked(scene,p.x+dx,p.y)||isBlocked(scene,p.x,p.y+dy))) continue;
             const t = at + cost(p, q);
             if (t < (best.get(key(q)) ?? Infinity)) { if (!best.has(key(q))) open.push(q); best.set(key(q), t); prev.set(key(q), p); }
         }

@@ -9,12 +9,14 @@ import { editPracticeActor } from './practice-inspector.js';
 import { createUnitSelection } from './unit-selection.js';
 import { renderTokenMenu } from './token-menu.js';
 import { applyArtwork } from './assets.js';
+import { mountCanvasControls } from './canvas-controller.js';
+import { gridStep, isMovementKey } from './grid-adapter.js';
+import { PACE_LABELS, requestedPace, showMovePreview, clearMovePreview } from './movement-controller.js';
 
 const GIFT = 10;
 const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew', peaceful: 'Parted in peace' };
 const ICON = { attack: 'attack', throw: 'throw', bind: 'bleed', flee: 'flee', parley: 'talk', gift: 'gift' };
 const WEAPON = ['attack', 'throw'];
-const STEP = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0], arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0] };
 const PRACTICE_NAMES = ['Thistle', 'Sable', 'Bracken', 'Ember'], PRACTICE_STOCK = ['badger', 'bear', 'dog', 'cat'];
 
 // Fatigue bar for a unit frame: it fills as the fighter tires, turns amber when the penalty begins and red when the weapon cannot be used.
@@ -37,24 +39,24 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     const make = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const campaign = !!characterId;
     const selection = createUnitSelection();
-    let lastTokenClick = null;
+    let lastTokenClick = null, lastTrackerClick = null, trackerInspectedAt = 0;
     const selected = () => state?.actors.find(a => a.id === selection.id);
     const sequenced = () => !!state?.sequence;
     const acting = () => gw.activeCombatant(state) ?? player();
     const mode = () => campaign ? activationMode ?? 'assisted' : setup?.activationMode ?? 'manual';
     const aiTurn = () => sequenced() && state.status === 'active' && !!state.sequence.activeId && !state.meeting?.open && (mode() === 'automatic' || mode() === 'assisted' && acting()?.side === 'right');
-    const canControl = () => sequenced() ? selection.id === state.sequence.activeId && !aiTurn() : campaign || selection.id === 'player';
-    let aiTimer = null, paused = false;
+    const canControl = () => sequenced() ? selection.id === state.sequence.activeId && !aiTurn() : selection.id === 'player';
+    let aiTimer = null, paused = false, movePace = 'normal';
     function cancelAI() { if (aiTimer !== null) clearTimeout(aiTimer); aiTimer=null; }
-    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); picked=null; auto=null; if (target()?.side === acting()?.side) targetId=null; }
+    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); auto=null; if (target()?.side === acting()?.side) targetId=null; }
     function centerActive() { if (!sequenced()) return; const a=acting(), vp=$('viewport'), board=$('board'); if (!a || !vp?.scrollTo || !board?.offsetWidth) return; vp.scrollTo(Math.max(0,(board.offsetLeft||0)+(a.x+.5)*board.offsetWidth/state.width-vp.clientWidth/2), Math.max(0,(board.offsetTop||0)+(a.y+.5)*board.offsetHeight/state.height-vp.clientHeight/2)); }
     function aiStep() { if (!aiTurn()) return; if (command({type:state.turn.action?'end':'ai'})) render(); else { paused=true; const msg=$('guidance').textContent; render(); guidance('AI paused: '+msg); } }
-    function scheduleAI() { cancelAI(); if (!aiTurn() || paused || staged) return; const delay=campaign?650:Math.max(100,Math.min(2000,Number(setup.aiDelay)||650)); aiTimer=setTimeout(()=>{ aiTimer=null; if (!campaign && ($('practiceInspector')?.open || $('tokenMenu')?.hidden === false && $('tokenMenu')?.children.length)) { scheduleAI(); return; } aiStep(); }, delay); }
-    function chooseUnit(id) { selection.select(id); placementId = id; picked = null; auto = null; render(); }
+    function scheduleAI() { cancelAI(); if (!aiTurn() || paused || staged) return; const delay=campaign?650:Math.max(100,Math.min(2000,Number(setup.aiDelay)||650)); aiTimer=setTimeout(()=>{ aiTimer=null; if ((!campaign && $('practiceInspector')?.open) || $('tokenMenu')?.hidden === false && $('tokenMenu')?.children.length) { scheduleAI(); return; } aiStep(); }, delay); }
+    function chooseUnit(id) { selection.select(id); auto = null; render(); }
     function fitTurnChip() { const bar=$('combatBar'), chip=$('turnChip'); if (bar?.offsetHeight && chip?.style) chip.style.bottom=`${bar.offsetHeight+20}px`; }
     const barObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(fitTurnChip) : null;
     function closeMenu() { const menu = $('tokenMenu'); if (menu) menu.hidden = true; }
-    let entry = null, base = null, state = null, targetId = null, auto = null, picked = null, printed = 0, scene = null, mounting = true, setup = practice, staged = false, placementId = null, hoveredId = null, rng = Math.random;
+    let entry = null, base = null, state = null, targetId = null, auto = null, printed = 0, scene = null, mounting = true, setup = practice, staged = false, hoveredId = null, rng = Math.random;
     const addEvent = msg => { const feed = $('events'); feed.append(make('p', msg)); if (feed.children.length > 300) feed.children[0].remove?.(); };
     const guidance = msg => { $('guidance').textContent = msg; };
     const player = () => state?.actors.find(a => a.id === 'player');
@@ -90,10 +92,11 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         state = next;
     }
     function start(options = setup) {
+        canvas.cancel(); movePace='normal';
         cancelAI(); paused=false;
         setup = options;
         rng = !campaign && setup.seed !== undefined && setup.seed !== null && setup.seed !== "" ? seededRandom(setup.seed + ":combat") : Math.random;
-        staged = !campaign && !!setup.manualSetup; placementId = null; hoveredId = null;
+        staged = !campaign && !!setup.manualSetup; hoveredId = null;
         const old = campaign ? entry.encounter : null, pending = campaign ? entry.pendingEncounter : null;
         if (!campaign) base = { ...setup.character, antidotes: [...(setup.antidotes ?? [])] };
         const allies = campaign ? partyFor(entry, base) : Array.from({ length: setup.allies ?? 0 }, (_, i) => { const made = gw.generateCompanion({ species: 'animal', stock: PRACTICE_STOCK[i % 4], name: PRACTICE_NAMES[i % 4], rng }); return { ...made, equipment: setup.allyWeapon ? { ...made.equipment, weaponId: setup.allyWeapon } : made.equipment, moraleAdjust: gw.leadership(base, 'animal').morale }; });
@@ -113,9 +116,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         state = null;
         commit(staged ? fresh : !old && (campaign ? activationMode : setup.activationMode) ? gw.beginSequenced(fresh,{rng}) : gw.beginInteractive(fresh, { rng }), old);
         targetId = null;
-        selection.select('player'); placementId = 'player'; lastTokenClick = null; closeMenu(); focusActive();
+        selection.select('player'); lastTokenClick = null; lastTrackerClick = null; trackerInspectedAt=0; closeMenu(); focusActive();
         auto = null;
-        picked = null;
         printed = old ? Math.min(initialPrinted, state.log.length) : 0;
         scene = { id: 'combat', name: 'Combat', layout: 'square', cols: state.width, rows: state.height, open: { x: 0, y: 0, cols: state.width, rows: state.height }, cellMeters: 3, scale: { cells: 2, label: '6 m' }, sites: [], blocked: new Set(state.blocked.map(b => `${b.x},${b.y}`)), parent: null, home: state.field?.sceneId ?? null };
         const board = $('board');
@@ -138,9 +140,9 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const before = state.revision, oldActive=state.sequence?.activeId, oldRound=state.round;
         try { commit(gw.interactiveCommand(state, { ...c, expectedRevision: state.revision }, { rng }), state, cost); }
         catch (e) { guidance(e.message); return false; }
-        picked = null;
         if (!alive(target())) targetId = null;
         if (auto && !alive(state.actors.find(a => a.id === auto.targetId))) auto = null;
+        if (state.round !== oldRound || state.sequence?.activeId !== oldActive) { movePace='normal'; canvas.cancel(); }
         if (sequenced() && (state.sequence.activeId !== oldActive || state.round !== oldRound)) { focusActive(); centerActive(); }
         return state.revision !== before;
     }
@@ -173,22 +175,37 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (sequenced() || !swing()) command({ type: 'end' });
         render();
     }
-    function moveTo(x, y, pace) {
-        if (!canControl() || !gw.interactivePath(state, x, y, pace)?.length) return false;
-        if (command({ type: 'move', x, y, pace }) && !sequenced()) swing();
-        render();
-        return true;
+    function moveTo(x, y, pace = movePace) {
+        if (!state || state.status !== 'active' || !selected()) return false;
+        if (staged) {try { state=moveStagedActor(state,selection.id,x,y); render();return true; } catch(err) { guidance(err.message);return false; }}
+        if (!canControl()) { guidance('Select the acting combatant to move.'); return false; }
+        if (!gw.interactivePath(state,x,y,pace)?.length) {guidance('Destination unreachable or movement already finished.');return false;}
+        if (!command({ type: 'move', x, y, pace })) return false;
+        if (!sequenced()) swing();
+        render(); return true;
     }
-    function step([dx, dy], pace) {
-        if (staged || !state || state.status !== 'active' || !canControl()) return;
-        const p = acting(), x = p.x + dx, y = p.y + dy, there = state.actors.find(a => a.x === x && a.y === y && alive(a));
-        if (there && there.side !== p.side) { if(campaign) {select(there.id);render();} else chooseUnit(there.id); guidance(campaign?'Opponent targeted. Choose an attack explicitly.':'Opponent selected. Press T over it to target, then select the acting combatant.'); return; }
-        if (moveTo(x, y, pace)) return;
-        const turn = state.turn ?? {};
-        guidance(gw.meetingOptions(state) ? 'Decide how to meet them first: talk, attack or back away.' : there ? `${there.name} is in the way.` : gw.movementLimit(p, pace) - (turn.moved ?? 0) < 3 ? sequenced()?'No movement left this turn. Press Space to end the turn.':'No movement left this round. Press Space to pass the round.' : 'You cannot go that way.');
+    function step(key, pace) {
+        const a=selected(); if (!a || (!staged && !canControl())) return false;
+        const to=gridStep('square',a,key); if(!to)return false;
+        // Never path around an adjacent obstruction when the player requested a single diagonal step.
+        if(!staged && Math.abs(to.x-a.x) && Math.abs(to.y-a.y)) {
+            const path=gw.interactivePath(state,to.x,to.y,pace);
+            if(path?.length!==1){guidance('That diagonal step is blocked.');return false;}
+        }
+        return moveTo(to.x,to.y,pace);
+    }
+    function previewMove(id,point,event) {
+        const board=$('board'), a=selected();
+        if(!point || !a || a.id!==id){clearMovePreview(board);return;}
+        const pace=requestedPace(event,movePace);
+        let path=null, label='Destination unreachable';
+        if(staged) {try {moveStagedActor(state,id,point.x,point.y);path=[point];label='Place token (no time passes)';}catch(err){label=err.message;}}
+        else if(canControl()) {path=gw.interactivePath(state,point.x,point.y,pace);if(path) label=`${gw.pathDistance(a,path).toFixed(1)} m · ${PACE_LABELS[pace]}`;}
+        else label='Only the acting combatant can move';
+        showMovePreview(board,point,path,label,a);guidance(label);
     }
     function select(id) { if (id !== targetId) auto = null; targetId = id; }
-    function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
+    function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id===targetId?null:hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
     const injury = a => a.hp <= 0 ? 'Down' : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
     const leave = () => onExit?.(state);
     function showResult(ended) {
@@ -206,18 +223,14 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         host.append(box);
     }
     function drawBoard(ended) {
-        const reachable = new Set(), cells = [], p = acting(), span = Math.ceil(gw.movementLimit(p, 'charge') / 3) + 1;
+        const reachable = !ended&&!staged&&canControl()?gw.interactiveReachable(state,movePace):new Set(), cells=[];
         const cover = new Map((state.cover ?? []).map(c => [`${c.x},${c.y}`, c.kind])), labels = new Map((state.field?.labels ?? []).map(l => [`${l.x},${l.y}`, l.name]));
         const feature = gw.GROUND_FEATURES[state.field?.ground] ?? gw.GROUND_FEATURES.open, interior = state.field?.ground === 'interior';
-        if (!ended && !staged && canControl())
-            for (let y = Math.max(0, p.y - span); y <= Math.min(state.height - 1, p.y + span); y++)
-                for (let x = Math.max(0, p.x - span); x <= Math.min(state.width - 1, p.x + span); x++)
-                    if (gw.interactivePath(state, x, y)?.length) reachable.add(`${x},${y}`);
         for (let y = 0; y < state.height; y++)
             for (let x = 0; x < state.width; x++) {
                 const k = `${x},${y}`, a = state.actors.find(a => !a.fled && a.x === x && a.y === y && a.hp > 0) ?? state.actors.find(a => !a.fled && a.x === x && a.y === y);
                 const wall = gw.blockedCell(state, x, y), kind = cover.get(k), label = labels.get(k);
-                const cell = make('button', '', ['cell', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', reachable.has(k) ? 'reachable' : '', a ? 'actor' : '', a && (campaign ? a.id === targetId : a.id === selection.id) ? 'selected' : '', !campaign && a?.id === targetId && a ? 'targeted-unit' : '', a?.id === 'player' ? 'pc' : '', sequenced() && !ended && a?.id === state.sequence.activeId ? 'active-unit' : ''].filter(Boolean).join(' '));
+                const cell = make('button', '', ['cell', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', reachable.has(k) ? 'reachable' : '', a ? 'actor' : '', a && a.id === selection.id ? 'selected' : '', a?.id === targetId && a ? 'targeted-unit' : '', a?.id === 'player' ? 'pc' : '', sequenced() && !ended && a?.id === state.sequence.activeId ? 'active-unit' : ''].filter(Boolean).join(' '));
                 cell.type = 'button';
                 cell.dataset.x = x;
                 cell.dataset.y = y;
@@ -229,22 +242,18 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                     cell.dataset.actor = a.id;
                     cell.append(make('span', (a.name || 'P')[0].toUpperCase() + (a.side === 'right' ? a.name.match(/\d+$/)?.[0] ?? '' : ''), `token ${a.side === 'right' ? 'npc' : a.ally ? 'ally' : ''} ${a.hp <= 0 || a.fled ? 'dead' : ''}${auto?.targetId === a.id ? ' marked' : ''}`));
                     applyArtwork(cell.children[0], 'tokens', a.creatureKey ?? a.companionId ?? a.id);
-                    if (a.side === 'right') cell.append(make('small', injury(a), 'token-caption'));
+                    if (a.side === 'right') cell.append(make('small', `${a.name} · ${injury(a)}`, 'token-caption'));
                     if (a.ally) cell.append(make('small', `${a.name} ${a.hp}/${a.maxHp}`, 'token-caption'));
                     if (alive(a) && (a.side === 'right' || !campaign)) cell.dataset.target = a.id;
                 }
                 cells.push(cell);
             }
-        // The square picked as a destination shows its path until it is confirmed or dropped.
-        const way = picked && !ended ? gw.interactivePath(state, picked.x, picked.y, picked.pace) : null;
-        if (way?.length) { for (const q of way) cells[q.y * state.width + q.x].className += ' path'; cells[picked.y * state.width + picked.x].className += ' picked'; }
-        else picked = null;
         $('board').replaceChildren(...cells);
     }
     function drawFoe() {
         const t = target(), frame = $('foeFrame'), p = (!campaign && selected()) || acting();
-        frame.hidden = !t;
-        if (!t) return;
+        frame.hidden = false;
+        if (!t) { $('foePortrait').disabled=true; $('foePortrait').textContent='?'; applyArtwork($('foePortrait'),'portraits',''); $('foeName').textContent='No target selected'; $('foeAc').textContent=''; $('foeState').textContent='Hover + T to target'; $('foeAttack').textContent=''; for(const b of $('foeBands').children)b.className=''; return; }
         const mood = state.meeting?.result?.label;
         $('foePortrait').textContent = t.name[0].toUpperCase();
         applyArtwork($('foePortrait'), 'portraits', t.creatureKey ?? t.id);
@@ -293,20 +302,30 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const bar = $('combatBar');
         bar.className = `action-bar combat-controls${buttons.length > 8 ? ' compact' : ''}`;
         bar.replaceChildren(...buttons);
+        if (!ended && !meeting) appendMovementControls(bar);
         if (!campaign) appendLabControls(bar, ended);
         else if (sequenced() && !ended) appendSequenceControls(bar);
+    }
+    function appendMovementControls(bar) {
+        const label=make('label','Movement pace','movement-pace'), picker=make('select');
+        picker.setAttribute('aria-label','Movement pace');
+        for(const [value,text] of Object.entries(PACE_LABELS)){const o=make('option',text);o.value=value;picker.append(o);}
+        picker.value=gw.effectivePace(state,movePace);picker.disabled=!canControl()||!!state.turn?.action||acting()?.species==='robot'&&acting().robotKph!=null;
+        if((acting()?.side==='left'||openStats())&&acting()?.species==='robot'&&acting().robotKph!=null)label.title=`Robot rated ${acting().robotKph} kph; fixed speed allowance`;
+        picker.onchange=()=>{movePace=picker.value;render();};
+        label.append(picker);bar.append(label);
     }
     function beginStaged() {
         if (!staged) return;
         try { commit(setup.activationMode ? gw.beginSequenced(state,{rng}) : gw.beginInteractive(state, { rng }), null); } catch (err) { guidance(err.message); return; }
-        staged = false; placementId = null; focusActive();
+        staged = false; focusActive();
         if (!alive(target())) targetId = null;
         render(); centerActive();
     }
     function editActor(id, patch) {
         if (campaign) throw Error('Combatant overrides are laboratory only.');
         state = editPracticeActor(state, id, patch);
-        auto = null; picked = null; render();
+        auto = null; render();
     }
     function appendLabControls(bar, ended = false) {
         const a = selected();
@@ -330,14 +349,20 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         }
         if (sequenced() && selection.id !== state.sequence.activeId) { const focus=make('button','Acting unit','lab-pass'); focus.type='button'; focus.onclick=()=>{focusActive();render();centerActive();};bar.append(focus); }
     }
-    function inspectToken(e) {
-        const id = e.target.closest?.('.cell')?.dataset.actor;
-        if (!campaign && onInspect && id) { e.preventDefault(); const a=state.actors.find(x=>x.id===id); renderTokenMenu($('tokenMenu'), a, e, {select:()=>chooseUnit(id), target:()=>{select(id);render();}, inspect:()=>onInspect(id), canInspect:openStats() || a.side==='left', canTarget:alive(a)}); }
+    const canInspect = id => !!onInspect && state.actors.some(a=>a.id===id && (openStats() || a.side==='left'));
+    const canTarget = id => state.actors.some(a=>a.id===id && alive(a) && (!campaign || a.side==='right'));
+    function contextUnit(id,e) {
+        const a=state.actors.find(x=>x.id===id), menu=$('tokenMenu');
+        if(!a||!menu)return;
+        e.preventDefault?.();
+        renderTokenMenu(menu,a,e,{select:()=>chooseUnit(id),target:()=>{select(targetId===id?null:id);render();},inspect:()=>onInspect?.(id),canInspect:canInspect(id),canTarget:canTarget(id),laboratory:!campaign});
     }
-    function doubleToken(e) { const a=state?.actors.find(x=>x.id===e.target.closest?.('.cell')?.dataset.actor); if(a && (openStats() || a.side==='left')) onInspect?.(a.id); }
+    function inspectToken(e) { const id=e.target.closest?.('.cell')?.dataset.actor;if(id)contextUnit(id,e); }
+    function doubleToken(e) { const id=e.target.closest?.('.cell')?.dataset.actor;if(canInspect(id))onInspect(id); }
+    function trackerHover(id) { for(const cell of $('board').children) { if(cell.dataset.actor && cell.dataset.actor===id)cell.classList.add('tracker-hover');else cell.classList.remove('tracker-hover'); } }
     function tracker() {
-        renderTracker($('combatTracker'), state, { staged, open: openStats(), targetId, placementId, selectedId:campaign?null:selection.id, laboratory:!campaign, inspect: !campaign ? onInspect : null,
-            select: id => { select(id); render(); }, place: chooseUnit, pass, canPass:canControl() });
+        renderTracker($('combatTracker'),state,{staged,targetId,selectedId:selection.id,inspect:id=>{if(Date.now()-trackerInspectedAt>450){lastTrackerClick=null;onInspect?.(id);}},canInspect,canTarget,hover:trackerHover,context:contextUnit,
+            select:id=>{select(id);render();},place:id=>{const now=Date.now(),twice=lastTrackerClick?.id===id&&now-lastTrackerClick.time<450;lastTrackerClick=twice?null:{id,time:now};if(selection.id!==id)chooseUnit(id);else closeMenu();if(twice&&canInspect(id)){trackerInspectedAt=now;onInspect(id);}},pass,canPass:canControl()});
     }
     function render() {
         if (!state) return;
@@ -349,7 +374,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             const b = make('button', 'Begin Combat', 'primary'); b.type = 'button'; b.onclick = beginStaged;
             $('combatBar').replaceChildren(b); appendLabControls($('combatBar'));
             $('turnChip').hidden = false; $('turnChip').textContent = 'SCENE SETUP · No time passes'; fitTurnChip();
-            guidance(placementId ? 'Click an empty square to place the selected token. Hover + T targets independently. Begin Combat when ready.' : 'Select a token to place it, or hover and press T to target it.');
+            guidance(selection.id ? 'Drag the selected token or use movement keys to place it. Hover + T targets independently. Begin Combat when ready.' : 'Select a token to place it, or hover and press T to target it.');
             if (!mounting) onChange?.(state, selection.id, targetId);
             return;
         }
@@ -357,8 +382,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         drawBoard(ended);
         drawFoe();
         drawBar(states, ended, tired); fitTurnChip();
-        const showActingStats = !campaign || p.side==='left' || openStats();
-        const chip = $('turnChip'), left = turn.action || p.hp <= 0 ? 0 : +Math.max(0, gw.movementLimit(p, turn.pace ?? 'normal') - turn.moved).toFixed(1), marked = !ended && auto && state.actors.find(a => a.id === auto.targetId);
+        const showActingStats = p.side==='left' || openStats();
+        const chip = $('turnChip'), left = turn.action || p.hp <= 0 ? 0 : +Math.max(0, gw.movementLimit(p, gw.effectivePace(state, movePace)) - turn.moved).toFixed(1), marked = !ended && auto && state.actors.find(a => a.id === auto.targetId);
         chip.hidden = false;
         const weaponName = p.equipment?.weaponId ? gw.getWeapon(p.equipment.weaponId).name : 'Attack', swingReady = marked && !turn.action && actionsFor(auto.targetId).find(x => x.id === auto.id)?.enabled;
         const pill = marked ? make('span', null, 'auto') : null;
@@ -371,7 +396,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         }
         chip.replaceChildren(...[
             make('span', ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : sequenced() ? `Round ${state.round} · ${p.name} · ${aiTurn()?'AI turn':turn.action?'Action chosen':'Acting'}${state.order.first==='simultaneous'?' · Simultaneous':''}` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`),
-            ended || !showActingStats ? null : make('span', `${left} m left`),
+            ended || !showActingStats ? null : make('span', `${PACE_LABELS[gw.effectivePace(state,movePace)]} · ${+(turn.moved??0).toFixed(1)} m moved · ${left} m left`),
             !ended && showActingStats && tired.factor ? make('span', `Fatigue −${tired.factor}: ${tired.blocked ? 'too tired to attack' : `weapon class ${tired.wc} → ${tired.wc - tired.factor}`}`) : null,
             !ended && gw.coverOf(state, p) ? make('span', `In ${gw.coverOf(state, p).label}: AC +${gw.coverOf(state, p).ac} from a distance, ${gw.coverOf(state, p).hit} to hit`, 'cover-note') : null,
             pill,
@@ -384,61 +409,39 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             : ended ? `Encounter ${state.status}. ${state.pendingRulings.join('; ')}`
             : p.dying && !turn.action ? 'Dying stroke: select your attacker and attack at close range, or press Space.'
             : tired.blocked ? `Fatigue: after ${p.fightRounds} rounds of fighting you are too tired to attack with the ${gw.getWeapon(p.equipment.weaponId).name}. Press Space without moving to rest (${tired.restNeeded} round${tired.restNeeded === 1 ? '' : 's'}), or Withdraw.`
-            : !t ? (campaign?'Click an opponent or press T to target one. ':'Hover an opponent and press T to target one. ') + 'Move with W A S D or the arrows, or click a square to see the way and click it again to go; Shift trots. Space passes the round.'
+            : !t ? 'Hover an opponent and press T to target one. ' + 'Drag a token or use movement keys. Shift trots; Ctrl charges. Space passes the round.'
             : auto ? (error ? `${error}. Move into range and the attack follows.` : 'Auto-attack is on: Space or a step in range swings again. Escape stops it.')
             : error ? `${error}. Move into range or choose another action.` : 'Press 1 to attack. After that the attack repeats each round you pass with Space.');
         while (printed < state.log.length) addEvent(state.log[printed++]);
         if (!mounting) onChange?.(state, selection.id, targetId);
         scheduleAI();
     }
-    const paceOf = e => e.ctrlKey ? 'charge' : e.shiftKey ? 'trot' : 'normal';
-    // Pointing at the field does nothing. One click picks a square and shows the way; a second click on it (a
-    // double-click does both) or Enter makes the move. Clicking an opponent selects it and never moves anyone.
     function onClick(e) {
-        const cell = e.target.closest?.('.cell');
-        if (!cell || !state || cell.dataset.x == null) return;
-        if (!campaign && cell.dataset.actor) {
-            unfocus();
-            const id=cell.dataset.actor, now=Date.now(), twice=lastTokenClick?.id===id && now-lastTokenClick.time<450;
-            lastTokenClick=twice?null:{id,time:now};
-            if(selection.id!==id) chooseUnit(id);
-            else closeMenu();
-            if(twice) doubleToken(e);
-            return;
-        }
-        lastTokenClick=null;
-        if (state.status !== 'active') return;
+        const cell=e.target.closest?.('.cell'); if(!state||!cell||cell.dataset.x==null)return;
         unfocus();
-        if (staged) {
-            if (cell.dataset.actor) { placementId = cell.dataset.actor; if (cell.dataset.target) select(cell.dataset.target); render(); return; }
-            try { state = moveStagedActor(state, placementId, +cell.dataset.x, +cell.dataset.y); render(); } catch (err) { guidance(err.message); }
-            return;
-        }
-        if (campaign && cell.dataset.target) { picked=null; select(cell.dataset.target); render(); return; }
-        if (!canControl()) { guidance(sequenced()?'Select the acting combatant to move or act.':'Select the survivor to move or act. Other units are inspection only during combat.'); return; }
-        if (cell.dataset.target) { picked = null; select(cell.dataset.target); render(); return; }
-        const x = +cell.dataset.x, y = +cell.dataset.y, pace = paceOf(e);
-        if (x === acting().x && y === acting().y) { picked = null; render(); return; }
-        if (picked && picked.x === x && picked.y === y) { moveTo(x, y, picked.pace); return; }
-        const path = gw.interactivePath(state, x, y, pace);
-        if (!path?.length) { picked = null; render(); guidance(gw.meetingOptions(state) ? 'Decide how to meet them first: talk, attack or back away.' : 'Out of reach this round. Highlighted squares can be reached; Shift-click trots, Ctrl-click charges.'); return; }
-        picked = { x, y, pace };
-        render();
-        guidance(`Move ${gw.pathDistance(acting(), path).toFixed(1)} m${pace === 'normal' ? '' : ` at a ${pace}`}: click the square again or press Enter. Escape drops it.`);
+        const id=cell.dataset.actor;
+        if(id) {
+            const now=Date.now(), twice=lastTokenClick?.id===id && now-lastTokenClick.time<450;
+            lastTokenClick=twice?null:{id,time:now};
+            if(selection.id!==id)chooseUnit(id);else closeMenu();
+            if(twice)doubleToken(e);
+        } else {lastTokenClick=null;chooseUnit(null);}
     }
+    const canvas=mountCanvasControls($('viewport'),{board:$('board'),actorAt:cell=>cell?.dataset.actor,select:id=>{if(selection.id!==id)chooseUnit(id);},preview:previewMove,commit:(id,p,e)=>{if(selection.id===id)moveTo(p.x,p.y,requestedPace(e,movePace));},clear:()=>clearMovePreview($('board')),onContext:contextUnit});
+    function blankCanvas(e) {if(!e.target.closest?.('.cell') && e.target===$('viewport'))chooseUnit(null);}
     function key(e) {
         if (!state) return false;
         const k = e.key.toLowerCase(), focus = e.target?.closest?.('button,a');
         const done = () => { e.preventDefault?.(); return true; };
-        if (!campaign && k === 'c') { const a=selected(); if(a && (openStats() || a.side==='left')) onInspect?.(a.id); return done(); }
-        if (!campaign && k === 'escape' && $('tokenMenu') && !$('tokenMenu').hidden) { closeMenu(); return done(); }
-        if (staged) { if (k === 't' || k === 'tab' && !focus) { cycleTarget(k === 't'); return done(); } if (k === 'escape') { placementId = null; selection.select(null); targetId = null; render(); return done(); } return false; }
+        if (onInspect && k === 'k') { const a=selected(); if(a && (openStats() || a.side==='left')) {onInspect(a.id);return done();} return done(); }
+        if (k === 'escape' && canvas.cancel()) return done();
+        if (k === 'escape' && $('tokenMenu') && !$('tokenMenu').hidden) { closeMenu(); return done(); }
+        if (staged) { if (k === 't' || k === 'tab' && !focus) { cycleTarget(k === 't'); return done(); } if (k === 'escape') { chooseUnit(null); return done(); } if(isMovementKey(e)){step(e,requestedPace(e,movePace));return done();} return false; }
         if (state.status !== 'active') { if (k === 'enter' && !focus) { leave(); return done(); } return false; }
+        if (isMovementKey(e)) { step(e,requestedPace(e,movePace)); return done(); }
         if (/^[0-9]$/.test(k)) { const b = [...$('combatBar').children].find(b => b.dataset.key === k); if (b && !b.disabled) b.onclick(); return done(); }
-        if (STEP[k]) { step(STEP[k], e.shiftKey ? 'trot' : 'normal'); return done(); }
         if (k === ' ') { if (focus && !focus.closest?.('#board')) return false; pass(); return done(); }
-        if (k === 'enter' && picked && !focus) { moveTo(picked.x, picked.y, picked.pace); return done(); }
-        if (k === 'escape') { if (picked) picked = null; else if (auto || targetId) { auto = null; targetId = null; } else if (!campaign) selection.select(null); render(); return done(); }
+        if (k === 'escape') { if (auto) auto=null; else selection.select(null); render(); return done(); }
         if (k === 't' || k === 'tab' && !focus) {
             cycleTarget(k === 't');
             return done();
@@ -448,6 +451,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function hover(e) { hoveredId = e.target.closest?.('.cell')?.dataset.target ?? null; }
     function clearHover() { hoveredId = null; }
     function dispose() {
+        canvas.dispose(); $('viewport').removeEventListener?.('click',blankCanvas);
         cancelAI();
         const board = $('board');
         board.removeEventListener?.('click', onClick);
@@ -464,11 +468,11 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     }
     if (campaign) base = campaignCharacter();
     barObserver?.observe($('combatBar'));
-    $('board').addEventListener('click', onClick);
-    if (!campaign && onInspect) { $('board').addEventListener('contextmenu', inspectToken); }
+    $('board').addEventListener('click', onClick); $('viewport').addEventListener('click',blankCanvas);
+    $('board').addEventListener('contextmenu', inspectToken);
     $('board').addEventListener('pointerover', hover); $('board').addEventListener('pointerleave', clearHover);
     try { start(); }
     catch (err) { dispose(); throw err; }
     mounting = false;
-    return { centerActive, selectUnit:chooseUnit, targetUnit:id=>{select(id);render();}, selectedId:()=>selection.id, targetId:()=>targetId, get scene() { return scene; }, render, key, pass, dispose, editActor, getState: () => state, isStaged: () => staged, beginStaged, position: () => ({ x: player().x, y: player().y }), restart(options) { start(options); onChange?.(state, selection.id, targetId); } };
+    return { centerActive, moveSelected:moveTo, selectUnit:chooseUnit, targetUnit:id=>{select(id);render();}, selectedId:()=>selection.id, targetId:()=>targetId, get scene() { return scene; }, render, key, pass, dispose, editActor, getState: () => state, isStaged: () => staged, beginStaged, position: () => ({ x: player().x, y: player().y }), restart(options) { start(options); onChange?.(state, selection.id, targetId); } };
 }

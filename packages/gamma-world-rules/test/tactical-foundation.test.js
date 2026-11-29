@@ -17,7 +17,7 @@ test('manual placement rejects walls, collisions, off-map and post-start moves',
 });
 test('tracker hides enemy numerical stats and uses actual round flags rather than DX sorting',()=>{
     const s=gw.createEncounter(char(),{rng:seededRandom('tracker')});s.order.first='right';s.actors[1].acted=true;
-    const rows=trackerRows(s);assert.equal(rows[0].side,'right');assert.equal(rows[0].dx,null);assert.equal(rows[0].hp,'Uninjured');assert.equal(rows[0].status,'Acted');assert.ok(trackerRows(s,{open:true})[0].hp.includes('HP'));assert.equal(trackerRows(s,{staged:true})[0].id,'player');
+    const rows=trackerRows(s);assert.equal(rows[0].side,'right');assert.equal('dx' in rows[0],false);assert.equal('hp' in rows[0],false);assert.equal(rows[0].status,'Turn complete');assert.equal('hp' in trackerRows(s,{open:true})[0],false);assert.equal(trackerRows(s,{staged:true})[0].id,'player');
 });
 test('weapon damage profile and roll share strength, mutation dice and advancement',()=>{
     const c=char();c.effects.damagePerDie=1;const p=gw.weaponDamageProfile(c,'long-sword');assert.deepEqual(p,{count:1,sides:8,extra:4,strength:2,perDie:1,flat:7,damageDice:5});const attack=gw.equipmentAttack({character:c,weaponId:'long-sword',targetAC:10,rng:()=>.99});assert.equal(attack.damage,39);assert.equal(attack.damageDice,p.damageDice);

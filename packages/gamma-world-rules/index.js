@@ -1,3 +1,5 @@
+import { movementMeters, robotMetersPerRound, MOVEMENT_PACES } from './movement.js';
+export { MOVEMENT_PACES, movementMeters, robotMetersPerRound, baseMovement } from './movement.js';
 // Gamma World 1e, third printing (1981). Printed pages in comments.
 export function integer(n, min, max, label = 'value') { if (!Number.isInteger(n) || n < min || n > max)
     throw new RangeError(`${label}: expected integer ${min}–${max}`); return n; }
@@ -53,10 +55,9 @@ export function antidoteChance(poisonIntensity, antidoteIntensity) { integer(poi
 export function healRest(character, days) { integer(days, 0, 100000); if (character.hp <= 0 || character.species === 'robot')
     return { ...character }; return { ...character, hp: Math.min(character.maxHp, character.hp + days) }; }
 export function initiative({ leftHighDX = false, rightHighDX = false, rng = Math.random } = {}) { const left = die(6, rng) + Number(leftHighDX), right = die(6, rng) + Number(rightHighDX); return { left, right, first: left === right ? 'simultaneous' : left > right ? 'left' : 'right' }; }
-export function movement({ mode = 'combat', pace = 'normal', indoors = false, encumbered = false } = {}) { if (mode === 'search')
+export function movement({ mode = 'combat', pace = 'normal', indoors = false, encumbered = false, normalMove = 12, robotKph = null, modifier = 1 } = {}) { if (mode === 'search')
     return { seconds: 10, meters: (indoors ? 1 : 6) * (encumbered ? .5 : 1) }; if (mode !== 'combat')
-    throw new RangeError('Use referee-defined route movement'); if (!['normal', 'trot', 'charge'].includes(pace))
-    throw new RangeError('pace'); return { seconds: 10, meters: { normal: 12, trot: 16, charge: 24 }[pace], canFire: pace === 'normal', requiresRuling: encumbered }; }
+    throw new RangeError('Use referee-defined route movement'); if(!Object.hasOwn(MOVEMENT_PACES,pace))throw new RangeError('Unknown pace'); return { seconds: 10, meters: movementMeters(robotKph == null ? normalMove : robotMetersPerRound(robotKph), robotKph == null ? pace : 'normal', modifier), canFire: robotKph != null || pace === 'normal', requiresRuling: encumbered }; }
 export function artifactCondition(rng = Math.random) { const roll = dice(2, 6, rng); const i = roll <= 5 ? 0 : roll <= 7 ? 1 : roll <= 9 ? 2 : roll - 7; return { roll, condition: ['broken', 'poor', 'fair', 'good', 'excellent', 'perfect'][i], functionChance: i * 20 }; }
 export { PHYSICAL, MENTAL, PLANT, mutationSlots, mutationResult, rollMutation, radiationMutation, selectedDefects, mutationDraft, assignWorkshopDefects } from './mutations.js';
 export const dexterityHitModifier = strengthDamageModifier;
