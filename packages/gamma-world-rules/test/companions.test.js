@@ -30,7 +30,9 @@ test('reaction to being asked along: 12 follows, 9-11 hires on, 6-8 is uncertain
   assert.deepEqual([r.rolled, r.modifier, r.score, r.label, r.outcome], [9, 3, 12, 'enthusiastic', 'follower']);
 });
 
-const companion = () => gw.generateCompanion({ species: 'animal', stock: 'badger', name: 'Thistle' });
+// A fixed companion: an unseeded one made the fight below end differently about one run in thirteen.
+const lcg = seed => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+const companion = () => gw.generateCompanion({ species: 'animal', stock: 'badger', name: 'Thistle', rng: lcg(1) });
 test('a companion is rolled as a character: 3d6 attributes, mutations, primitive arms', () => {
   for (let i = 0; i < 20; i++) {
     const c = companion();

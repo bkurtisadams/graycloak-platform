@@ -4,6 +4,7 @@ import { manifestRadiation, readCampaign, selectRecord, updateEntry, applyProgre
 import { sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepToward, sitePosition, startOf, ancestry, exitTo, clockOf, addMinutes, describeDistance, describeTime, FIRST_SCENE } from './scenes.js';
 import { loadRegion } from './world.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
+import { mountSheet } from './sheet.js';
 import { party, followers, seekCompanion, approach, takeOn, dismiss, payWages, describe, WAGE, OFFER } from './party.js';
 // The country outside the valley is read from the campaign map before the first draw. Without it the valley still plays.
 let worldError = null;
@@ -12,6 +13,14 @@ const HEX_H = 2 / Math.sqrt(3), unit = sc => sc.layout === 'hex' ? 'hex' : 'squa
 const worldArea = document.getElementById('worldArea');
 const $ = id => id === 'worldArea' ? worldArea : worldArea.querySelector('#' + id) ?? document.getElementById(id), el = (tag, text = '') => { const n = document.createElement(tag); n.textContent = text; return n; };
 let entry = null, c = null, path = [], timer = null, combat = null, opening = false, worldZoom = 36;
+// The character sheet is mounted before the first draw; what it calls is declared further down.
+const sheet = mountSheet({
+    entry: () => entry, character: () => c, fight: () => combat?.getState?.() ?? null, purse: () => purse(entry), owned: () => owned(entry), party: () => party(entry),
+    locked: () => !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, slot: barSlot,
+    equip: (kind, id) => run(e => equip(e, kind, id), () => {}),
+    artifact: item => artifactActions(item, c, !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, () => { showBag(); sheet.render(); }),
+    dismiss: m => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); showParty(); render(); }
+});
 const cellOf = e => { const b = e.target.closest?.('.cell'); return b && b.dataset.x != null ? { x: Number(b.dataset.x), y: Number(b.dataset.y), el: b } : null; };
 const idle = () => !opening && !combat && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter);
 const centre = (sc, p) => sc.layout === 'hex' ? { x: p.x * worldZoom + worldZoom * 2 / 3, y: (p.y + (p.x & 1) / 2 + .5) * worldZoom * HEX_H } : { x: (p.x + .5) * worldZoom, y: (p.y + .5) * worldZoom };
@@ -225,6 +234,7 @@ function render() {
     for (const b of worldArea.querySelectorAll('.world-controls button')) { if (b.hidden) delete b.dataset.key; else b.dataset.key = ++key; }
     $('placeTitle').textContent = $('site').textContent;
     drawTarget();
+    sheet.render();
     if (!combat && !opening) flushNews();
 }
 function load(id) { stop(); entry = null; c = null; try {
@@ -521,7 +531,6 @@ function combatChanged(state) {
     if (!combat) return;
     entry = readCampaign().characters[entry.id] ?? entry;
     drawFrames();
-    if (activeUtility === showSheet && !$('utilityPanel').hidden) showSheet();
     const sc = combat.scene, north = el('i', 'N ↑'), view = el('i');
     north.className = 'north';
     view.className = 'view';
@@ -531,6 +540,7 @@ function combatChanged(state) {
     $('dayLabel').textContent = state.status === 'active' ? `Round ${state.round}` : 'Fight over';
     $('placeTitle').textContent = `Combat · ${homeScene().name}`;
     $('worldScale').style.width = worldZoom * sc.scale.cells + 'px';
+    sheet.render();
 }
 // The ground for a new fight: the survivor's own map when it is drawn at 3 m squares, otherwise a field made for the terrain underfoot.
 function combatField() {
@@ -628,21 +638,20 @@ catch (e) {
     say(e.message);
     post('system', e.message);
 } }
-function showSheet() { try {
-    const ch = current(), stats = el('div');
-    stats.className = 'stats';
-    for (const [k, v] of Object.entries(ch.attributes)) {
-        const box = el('div');
-        box.className = 'stat';
-        box.append(el('small', k), el('strong', v));
-        stats.append(box);
+// What can be done with an Ancient device, for the Bag tab and the Gear tab of the character sheet.
+function artifactActions(item, ch, locked, after = () => {}) {
+    const a = item.artifact, notes = [], buttons = [];
+    if (!a.identified) {
+        const stuck = !gw.canIdentify(a, { IN: ch.attributes.IN, mutations: ch.mutations, scientificGenius: ch.effects.scientificGenius });
+        if (stuck) notes.push(a.node === 'S' ? 'This device is beyond this survivor’s understanding. Ask Mara in Eden Valley to lead the research.' : 'This line of experiment is a dead end. Restart identification, or ask Mara in Eden Valley to lead the research.');
+        buttons.push(['Experiment', () => { $('experiment').onclick(); after(); }, locked || stuck], ['Restart identification', () => run(e => ({ ...e, inventory: e.inventory.map(i => i.id === item.id ? { ...i, artifact: gw.interruptIdentification(i.artifact) } : i) }), after), locked]);
+        if (atSite()?.kind === 'town')
+            buttons.push(['Ask Mara to lead research', () => run(e => withArtifact(e, item.id, gw.experiment(e.inventory.find(i => i.id === item.id).artifact, { IN: 12, assistants: 1 })), after), locked]);
     }
-    const names = ch.mutations.map(id => [...gw.PHYSICAL, ...gw.MENTAL, ...gw.PLANT].find(x => x.id === id)?.name ?? id);
-    dialog(ch.name || 'Survivor', [el('p', `${ch.species} · HP ${ch.hp}/${ch.maxHp} · AC ${ch.armorClass} · XP ${ch.experience}`), stats, el('h3', 'Mutations'), ...names.map(n => el('p', n)), el('h3', 'Experience'), el('p', `${ch.experience.toLocaleString('en-US')} XP · next bonus roll at ${(gw.EXPERIENCE_THRESHOLDS.find(t => t > ch.experience) ?? (Math.floor(ch.experience / 1000000) + 1) * 1000000).toLocaleString('en-US')}`), ...(entry.advancement?.bonuses ?? []).map(b => el('p', `${b.threshold.toLocaleString('en-US')} XP: ${b.text}`)), el('p', ch.reviewRequired.join('; ') || 'No pending construction rulings.')]);
+    if (a.identified && entry.inventory.some(i => i.id === 'hydrogen-cell'))
+        buttons.push(['Install cell', () => { $('install').onclick(); after(); }, locked]);
+    return { notes, buttons };
 }
-catch (e) {
-    say(e.message);
-} }
 function showBag() { try {
     const ch = current(), o = owned(entry), locked = !!(entry.encounter || entry.pendingEncounter) || ch.hp <= 0;
     const body = [el('p', `${purse(entry)} domars`), el('h3', 'Owned equipment')];
@@ -655,18 +664,7 @@ function showBag() { try {
     body.push(el('h3', 'Recovered items'));
     for (const item of entry.inventory) {
         const a = item.artifact, buttons = [];
-        if (a) {
-            buttons.push(['Examine', () => dialog('Artifact', [el('p', a.identified ? a.definition.name : 'Unidentified Ancient device'), el('p', a.identified ? `${a.charges ?? 0} shots remaining${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : 'Its purpose is unknown.'), row('Done', [['Close', closeWindow]])])]);
-            if (!a.identified) {
-                const stuck = !gw.canIdentify(a, { IN: ch.attributes.IN, mutations: ch.mutations, scientificGenius: ch.effects.scientificGenius });
-                if (stuck) body.push(el('p', a.node === 'S' ? 'This device is beyond this survivor’s understanding. Ask Mara in Eden Valley to lead the research.' : 'This line of experiment is a dead end. Restart identification, or ask Mara in Eden Valley to lead the research.'));
-                buttons.push(['Experiment', () => { $('experiment').onclick(); showBag(); }, locked || stuck], ['Restart identification', () => run(e => ({ ...e, inventory: e.inventory.map(i => i.id === item.id ? { ...i, artifact: gw.interruptIdentification(i.artifact) } : i) }), showBag), locked]);
-                if (atSite()?.kind === 'town')
-                    buttons.push(['Ask Mara to lead research', () => run(e => withArtifact(e, item.id, gw.experiment(e.inventory.find(i => i.id === item.id).artifact, { IN: 12, assistants: 1 })), showBag), locked]);
-            }
-            if (a.identified && entry.inventory.some(i => i.id === 'hydrogen-cell'))
-                buttons.push(['Install cell', () => { $('install').onclick(); showBag(); }, locked]);
-        }
+        if (a) { const info = artifactActions(item, ch, locked, showBag); for (const n of info.notes) body.push(el('p', n)); buttons.push(['Examine', () => sheet.show('gear')], ...info.buttons); }
         body.push(row(a?.identified ? `${a.definition.name} · ${a.charges} shots${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : item.name, buttons));
     }
     if (!entry.inventory.length)
@@ -741,6 +739,7 @@ function healState() {
     if (!reason) try { gw.totalHealing(c, now); } catch (e) { reason = e.message; }
     b.type = 'button';
     b.dataset.icon = 'power';
+    b.dataset.action = 'mental-47';
     b.disabled = !!reason;
     b.title = reason || `Restore all hit points (${c.hp} / ${c.maxHp})`;
     b.onclick = () => {
@@ -781,8 +780,14 @@ function showTrade() { try {
 catch (e) {
     say(e.message);
 } }
-$('sheetBtn').onclick = utility(showSheet);
-$('bagBtn').onclick = () => showTab('bag');
+// The character sheet: one movable window, four tabs. C, P and I open it at a tab; the same key closes it. It never stops travel.
+function barSlot(id) {
+    const b = combat ? [...$('combatBar').children].find(x => x.dataset.action === id) : [...$('worldPowers').children].find(x => x.dataset.action === id);
+    return b ? { key: b.dataset.key ?? '', enabled: !b.disabled, reason: b.disabled ? b.title : '', click: () => b.click() } : null;
+}
+$('sheetBtn').onclick = () => sheet.toggle('sheet');
+$('mutBtn').onclick = () => sheet.toggle('mutations');
+$('bagBtn').onclick = () => sheet.toggle('gear');
 $('tradeBtn').onclick = () => { if (inTown()) { activeUtility = showTrade; showTrade(); } };
 $('restBtn').onclick = () => restAt(true);
 $('journalBtn').onclick = utility(() => dialog('Journal', [el('p', 'Eden Valley: visit the settlement for supplies, conversation and trade.'), el('p', 'Forest clearing: investigate the patrol.'), el('p', 'Ancient outpost: recover and identify the device.'), el('p', 'Prototype region; authored campaign coordinates not yet mapped.')]));
@@ -813,8 +818,8 @@ function drawFrames() {
     $('partyFrames').replaceChildren(...members.map(m => {
         const a = live(m.id), ch = m.character, now = a ? a.hp : ch.maxHp - (m.damage ?? 0), box = el('div'), body = el('div'), line = el('div'), track = el('div'), bar = el('div'), port = el('div', m.name[0]);
         box.className = `frame unit-frame member${a && (a.hp <= 0 || a.fled) ? ' down' : ''}`;
-        box.title = 'Open the Party tab';
-        box.onclick = () => showTab('party');
+        box.title = 'Open the Company tab of the character sheet';
+        box.onclick = () => sheet.show('company');
         port.className = 'portrait';
         body.className = 'body';
         line.className = 'line';
@@ -891,7 +896,7 @@ viewport.onpointerup = viewport.onpointercancel = viewport.onlostpointercapture 
 // Universal tools stay accessible; shortcuts never fire inside text fields or dialogs.
 $('mapBtn').onclick = utility(() => { const sc = scene(); dialog(`Map · ${sc.name}`, [el('p', `One ${unit(sc)} is ${describeDistance(sc, 1)}${sc.minutesPerCell ? `, about ${describeTime(sc.minutesPerCell)} on foot` : ''}.`), ...sc.sites.map(t => row(`${t.name}${t.kind === 'exit' && hasScene(t.to) ? ` (to ${getScene(t.to).name})` : ''}`, [['Walk there', () => { closeWindow(); headFor(t); }, t.x === entry.position.x && t.y === entry.position.y]])), ...(sc.parent ? [] : [el('p', 'This is the widest map so far. The continent map is not built yet.')])]); });
 document.addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || gw.isTextEntry(e.target) || $('gameDialog').open)
-    return; if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if (/^[1-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if (timer) { stop(); render(); } selected = null; drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } if (keyStep(e.key.toLowerCase())) { e.preventDefault(); return; } } const id = { c: 'sheetBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
+    return; if (e.key === 'Escape' && sheet.isOpen()) { sheet.close(); return; } if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if (/^[1-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if (timer) { stop(); render(); } selected = null; drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } if (keyStep(e.key.toLowerCase())) { e.preventDefault(); return; } } const id = { c: 'sheetBtn', p: 'mutBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
     e.preventDefault();
     $(id).onclick();
 }

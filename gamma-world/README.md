@@ -546,3 +546,27 @@ Extract over v0.6.30 at the repository root. No save or schema changes. No rule 
 
 Tests: 165 game tests and 3 lobby tests pass. Checked in headless Chrome: hover, select, second click, Go, Enter and Escape on the Eden Valley map; pick and confirm in combat; a campaign fight and the Ape Village.
 
+
+## v0.6.32 — the character sheet
+
+Extract over v0.6.31 at the repository root. No save or schema changes. No rule changed. Built to the approved mockup (design boards 8 to 11).
+
+- **One character sheet, four tabs.** A window that floats over the play screen with Sheet, Mutations, Gear and Company tabs. Name, type, weight, hit points, fatigue and purse stay in its header on every tab. Drag it by its title bar; it remembers where you left it and which tab was open.
+- **Keys.** C opens the Sheet tab, P the Mutations tab, I the Gear tab. The same key again closes the window, as do Esc and the X. The top bar has Character, Mutations and Inventory buttons for the same three. A click on a party frame opens the Company tab.
+- **Reading never stops travel.** The window is not a dialog: the map, the movement keys and a journey under way all carry on beneath it. Only acting (equipping, dismissing) stops a journey, as it did before.
+- **Sheet:** the six attributes with what each one gives, armour class, to-hit and damage adjustments, movement, the weapon in hand, the three resistances, condition, experience with the next bonus roll, and languages.
+- **Mutations:** only the mutations this survivor has, grouped physical, mental and plant, each marked attack, passive, use-on-yourself or defect. The detail pane reads from the game's own mutation definitions: damage, range, recovery, what it rolls against, whether cover applies, how far it is in play, the ruling it rests on, and what is not modelled. A usable mutation shows its key and a Use button that presses the same slot as the action bar.
+- **Gear:** weapon in hand and armour worn, filters, and the list. Selecting a weapon or armour shows its printed numbers beside what is in use before you equip. Devices keep their Experiment, Restart, Ask Mara and Install cell actions. Alike items are counted together.
+- **Company:** followers against the Charisma limit, hirelings, wages due each dawn, and each companion's hit points, armour class, weapon, mutations and pay, with Dismiss.
+- **In a fight** the sheet shows your survivor's own numbers as they stand in the fight (hit points, fatigue, bleeding, poison, cover and what cover does to armour class and to-hit) and companions' hit points. It never shows the opponent.
+- The side panel's Bag and Party tabs stay as quick lists. The old Character pop-up is gone.
+- **Mutation definitions corrected.** Heat Generation, Radiated Eyes, Sonic Attack Ability and Mental Blast still said companions and creatures never use them; they have since v0.6.30. The four are now marked in play, and `MUTATION-AUDIT.md` is regenerated.
+- A companion test that failed about one run in thirteen (it built an unseeded random companion) now uses a fixed one.
+
+For review:
+- **Languages.** From the LANGUAGES text: every survivor is shown as speaking the common tongue. Tribal languages, creature speech (the Badder line) and machines that answer only their programmed language are not modelled; each would need a ruling.
+- **Esc** closes the sheet first when it is open, before it clears a selection or a target.
+- **Not as in the mockup:** travel supplies have no Use button (nothing in the game consumes them by hand), and an antidote's Use button works only in a fight, where it presses the antidote slot (key 4).
+- **Not in this version:** item instances, drag and drop, a paperdoll, docking, companion orders, a rulebook mutation reference.
+
+Tests: 169 game tests and 3 lobby tests pass. Checked in headless Chrome: all four tabs against the mockup, walking with the sheet open, dragging, equipping from the Gear tab, the keys, and the sheet during a campaign fight.
