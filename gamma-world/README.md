@@ -500,3 +500,20 @@ Referee rulings recorded in the audit (28 Nov 2026): attack rolls kept for Heat 
 
 Tests: 155 game tests and 3 lobby tests pass. Checked in headless Chrome: Total Healing on the exploration bar, resting with Regeneration, a campaign fight and a fight in the Ape Village.
 
+## v0.6.29 — mutations checked against the printed text
+
+Extract over v0.6.28 at the repository root. No save or schema changes. `gamma-world/MUTATION-AUDIT.md` has the full check.
+
+- Every coded mutation and all five roll tables were checked against the printed descriptions (pp. 9-16). The tables and defect flags match. Each definition in `mutation-rules.js` now says RAW or ruling, and none is unchecked.
+- Molecular Understanding: one extra die on any damage inflicted in combat.
+- Genius Capability: military genius has +4 to hit with any weapon and one extra damage die; economic genius has +3 Charisma (max 18).
+- Dual Brain and Heightened Brain Talent: two saving throws against a mental attack (never four), coded as the attack having to succeed on two rolls. Dual Brain gains Mental Strength from mental combat at half rate.
+- Vision Defect: -4 now applies to natural attacks and directed powers as well as weapons.
+- Photosynthetic Skin: a day of rest heals four times as fast.
+
+Automated-referee policies (not from the book): two saving throws means two attack rolls; a day of rest at a settlement counts as basking.
+
+Open rulings are listed in the audit under "Still open".
+
+Tests: 160 game tests and 3 lobby tests pass.
+

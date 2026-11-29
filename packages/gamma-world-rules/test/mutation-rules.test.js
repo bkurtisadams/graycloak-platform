@@ -67,3 +67,57 @@ test('Regeneration adds to the day\'s rest; without it a day heals 1', () => {
     assert.equal(gw.characterRest(quick, 1).hp, Math.min(quick.maxHp, 16));
     assert.equal(gw.characterRest({ ...quick, bleeding: true }, 1).hp, 1, 'no healing while bleeding');
 });
+
+function withGenius(roll, ids = ['mental-14']) {
+    const base = { ...gw.generateCharacter({ species: 'humanoid', name: 'Genius', rng: seeded(9) }), mutationCounts: { physical: 1, mental: ids.filter(i => i.startsWith('mental')).length } };
+    const picks = ['physical-15', ...ids], slots = picks.map(id => ({ kind: id.split('-')[0], type: 'choice', goodOnly: true }));
+    return { base, c: gw.deriveCharacter(base, { method: 'selected', slots, defects: { physical: 0, mental: 0, refereeChoice: 0 }, geniusRoll: roll }, picks, { armorId: 'hide', weaponId: 'long-sword' }) };
+}
+
+test('Genius Capability (mental 14): military +4 to hit and one die with any weapon; scientific -1 on artifacts; economic +3 Charisma', () => {
+    const plain = withGenius(undefined).c, military = withGenius(2).c, scientific = withGenius(3).c, { base, c: economic } = withGenius(6);
+    assert.deepEqual([plain.effects.genius, plain.effects.weaponHitModifier, plain.effects.weaponExtraDice], [null, 0, 2], 'a character made before the d6 was recorded has no variant');
+    assert.deepEqual([military.effects.genius, military.effects.weaponHitModifier, military.effects.weaponExtraDice], ['military', 4, 3]);
+    assert.deepEqual([scientific.effects.scientificGenius, scientific.effects.artifactModifier - plain.effects.artifactModifier], [true, -1]);
+    assert.deepEqual([economic.effects.genius, economic.attributes.CH], ['economic', Math.min(18, base.attributes.CH + 3)]);
+    const swing = c => gw.equipmentAttack({ character: c, weaponId: 'long-sword', targetAC: 5, rng: () => .5 });
+    assert.equal(swing(military).hitModifier - swing(plain).hitModifier, 4);
+    assert.equal(swing(military).damageDice - swing(plain).damageDice, 1);
+});
+
+test('Molecular Understanding (mental 30): one extra die on weapon blows and on power damage', () => {
+    const plain = mutant(['mental-24']), keen = mutant(['mental-24', 'mental-30']);
+    assert.deepEqual([plain.effects.combatExtraDice, keen.effects.combatExtraDice], [0, 1]);
+    const swing = c => gw.equipmentAttack({ character: c, weaponId: 'long-sword', targetAC: 9, rng: () => .99 });
+    assert.equal(swing(keen).damageDice - swing(plain).damageDice, 1);
+    assert.equal(swing(keen).damage - swing(plain).damage, 6);
+    const victim = { species: 'humanoid', attributes: { MS: 3 }, effects: { mentalResistance: 3 } };
+    const blast = c => gw.mentalBlast({ attacker: { ...c, attributes: { ...c.attributes, MS: 18 } }, defender: victim, distance: 9, round: 1, rng: () => .99 });
+    assert.equal(blast(keen).damage - blast(plain).damage, 6);
+    assert.equal(gw.mutationCoverage('mental-30').level, 'play');
+});
+
+test('Dual Brain and Heightened Brain Talent: two saving throws (never four), and Dual Brain gains Mental Strength at half rate', () => {
+    const one = mutant(['mental-16']), dual = mutant(['mental-9']), talent = mutant(['mental-15']), both = mutant(['mental-9', 'mental-15']);
+    assert.deepEqual([one, dual, talent, both].map(c => c.effects.mentalSaves), [1, 2, 2, 2]);
+    assert.deepEqual([one, dual, talent].map(c => c.effects.mentalGainEvery), [5, 10, 5]);
+    const attacker = { ...mutant(['mental-24']), attributes: { MS: 12 } }, at = c => ({ species: 'humanoid', attributes: { MS: 12 }, effects: { mentalResistance: 12, mentalSaves: c.effects.mentalSaves } });
+    const rolls = seq => { let i = 0; return () => seq[i++ % seq.length]; };
+    const need = gw.mentalAttack({ attackerMS: 12, defenderMS: 12, rng: () => .5 }).target, high = (need - .5) / 20, low = (need - 1.5) / 20;
+    const hit = (c, seq) => gw.mentalBlast({ attacker, defender: at(c), distance: 5, round: 1, rng: rolls(seq) }).hit;
+    assert.equal(hit(one, [high, low]), true, 'one save: the first roll decides');
+    assert.equal(hit(dual, [high, low]), false, 'two saves: the second roll saved');
+    assert.equal(hit(dual, [high, high]), true);
+    assert.equal(hit(talent, [low, high]), false);
+});
+
+test('Vision Defect is -4 on every roll to hit; Photosynthetic Skin heals four times as fast at rest', () => {
+    const eyes = mutant([]), poor = { ...eyes, effects: { ...eyes.effects, hitModifier: -4 } }, swing = c => gw.equipmentAttack({ character: c, weaponId: 'long-sword', targetAC: 5, rng: () => .5 }).hitModifier;
+    assert.equal(swing(poor) - swing(eyes), -4);
+    const sun = { ...mutant(['physical-33']), hp: 1 }, plain = { ...mutant([]), hp: 1 };
+    assert.deepEqual([gw.characterRest(sun, 2, { basking: true }).hp, gw.characterRest(sun, 2).hp, gw.characterRest(plain, 2, { basking: true }).hp], [9, 3, 3]);
+});
+
+test('every definition has been checked against the printed text, and every ruling says what it is', () => {
+    for (const [id, r] of Object.entries(gw.MUTATION_RULES)) { assert.notEqual(r.basis, 'unverified', id); if (r.basis === 'ruling') assert.ok(r.ruling.length > 20, id); }
+});

@@ -87,6 +87,8 @@ export function combatFatigue(a) { const weaponId = a?.equipment?.weaponId; if (
 // Fatigue builds with rounds fought. `ahead` is how many more rounds the weapon can be used before the penalty begins (0 once it has);
 // `fill` runs from 0 (fresh) to 1 (the penalty has begun), for a bar that fills as the fighter tires. `tires` is false for those who never do.
 export function fatigueOutlook(a) { const now = combatFatigue(a); if (!a?.equipment?.weaponId || a.hp <= 0) return { ...now, tires: false, ahead: null, fill: 0 }; const until = x => { let n = 0; while (n < 200 && weaponFatigue({ ...x, fightRounds: x.fightRounds + n }) === 0) n++; return n; }; const ahead = until(a), fresh = until({ ...a, fightRounds: 0, rest: 0 }); if (fresh >= 200) return { ...now, tires: false, ahead: null, fill: 0 }; return { ...now, tires: true, ahead, fill: now.factor ? 1 : Math.max(0, Math.min(1, 1 - ahead / Math.max(1, fresh))) }; }
+// Molecular Understanding's extra die on damage that is not a weapon blow (weapons add it in equipmentAttack).
+const moreDice = (a, rng) => dice(a.effects?.combatExtraDice ?? 0, 6, rng);
 // Total Healing is limited by the campaign clock, not by the fight's own seconds.
 const fightClock = s => (s.clock ?? 0) + s.seconds;
 // Cover (referee's ruling): a fighter standing in a cover square is harder to hit from a distance and attacks at a penalty.
@@ -165,10 +167,10 @@ function hurt(s, t, amount, a, ctx = {}) { const before = t.hp; if (before <= 0)
     note(s, `${t.name} falls${t.dying ? ' (close-range dying stroke eligible)' : ''}.`);
 } return before - t.hp; }
 function advanceMS(s, a, key) { if (a.species === 'robot' || a.mutations.includes('mental-27'))
-    return; a[key] = (a[key] ?? 0) + 1; if (a[key] % 5 === 0 && a.attributes.MS < 18) {
+    return; a[key] = (a[key] ?? 0) + 1; if (a[key] % (a.effects.mentalGainEvery ?? 5) === 0 && a.attributes.MS < 18) {
     a.attributes.MS++;
     a.effects.mentalResistance = Math.min(18, (a.effects.mentalResistance ?? a.attributes.MS - 1) + 1);
-    note(s, `${a.name} gains 1 Mental Strength after five ${key === 'mentalSuccesses' ? 'damaging attacks' : 'successful defenses'}.`);
+    note(s, `${a.name} gains 1 Mental Strength after ${a.effects.mentalGainEvery === 10 ? 'ten' : 'five'} ${key === 'mentalSuccesses' ? 'damaging attacks' : 'successful defenses'}.`);
 } }
 function resultRoll(s, a, t, r) { note(s, `${a.name} → ${t.name}: ${r.reason ?? (r.roll === null ? String(r.target) : `d20 ${r.roll} vs ${r.target}`)}${r.reason ? '' : r.hit ? ' HIT' : ' MISS'}.`); }
 // Poison and radiation delivered by a creature (pp.28-29 matrices through characterHazard). A number is dice of
@@ -215,12 +217,12 @@ function attack(s, a, t, p, rng) {
     if (own)
         note(s, `${a.name} attacks from ${own.label}: ${own.hit} to hit.`);
     if (action === 'laser') {
-        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: shelter?.ac ?? 0, hitModifier: own?.hit ?? 0, distance: d, deflections: t.laserDeflections ?? 0, rng });
+        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: shelter?.ac ?? 0, hitModifier: (own?.hit ?? 0) + (a.effects?.hitModifier ?? 0) + (a.effects?.weaponHitModifier ?? 0), distance: d, deflections: t.laserDeflections ?? 0, rng });
         a.artifact = r.artifact;
         t.laserDeflections = r.deflections;
         note(s, `${a.name}: laser ${!r.works ? 'fails to operate' : r.deflected ? 'deflected' : r.hit ? 'hits' : 'misses'}; ${a.artifact.charges} shots left.`);
         if (r.hit && !r.deflected)
-            hurt(s, t, r.damage, a, { damageType: 'energy', damageDice: 5 });
+            hurt(s, t, r.damage + dice((a.effects?.combatExtraDice ?? 0) + (a.effects?.genius === 'military' ? 1 : 0), 6, rng), a, { damageType: 'energy', damageDice: 5 });
         return;
     }
     if (action === 'weapon') {
@@ -250,10 +252,10 @@ function attack(s, a, t, p, rng) {
     }
     if (action === 'natural' || action === 'plant-8') {
         const [n, sides] = action === 'plant-8' ? [1, 8] : a.natural;
-        const r = physicalAttack({ ac, hd: a.hd, damageDice: Math.max(1, n), damageSides: sides, hitModifier: own?.hit ?? 0, rng });
+        const r = physicalAttack({ ac, hd: a.hd, damageDice: Math.max(1, n), damageSides: sides, hitModifier: (own?.hit ?? 0) + (a.effects?.hitModifier ?? 0), rng });
         resultRoll(s, a, t, r);
         if (r.hit && n > 0)
-            hurt(s, t, r.damage, a, { damageDice: n });
+            hurt(s, t, r.damage + moreDice(a, rng), a, { damageDice: n });
         if (r.hit && action === 'natural' && a.poison) {
             observe(a, 'poison');
             exposure(s, a, t, 'poison', a.poison.intensity, rng, a.poison);
@@ -272,7 +274,7 @@ function attack(s, a, t, p, rng) {
             return;
         a.plantCharge = 0;
         a.uses[action] = s.round;
-        hurt(s, t, dice(n, 6, rng), a, { damageType: 'electrical', damageDice: n });
+        hurt(s, t, dice(n, 6, rng) + moreDice(a, rng), a, { damageType: 'electrical', damageDice: n });
         return;
     }
     const alias = { 'plant-16': 'physical-10', 'plant-33': 'physical-42' }[action] ?? action, rule = PHYSICAL_POWER_RULES[alias];
@@ -285,12 +287,13 @@ function attack(s, a, t, p, rng) {
     a.uses[action] = s.round;
     const targets = rule.area ? s.actors.filter(x => x.id !== a.id && active(x)).filter(x => dist(a, x) <= rule.range) : [t];
     if (!rule.area) {
-        const hit = die(20, rng) + (own?.hit ?? 0), threshold = naturalTarget(ac, a.hd);
+        const hit = die(20, rng) + (own?.hit ?? 0) + (a.effects?.hitModifier ?? 0), threshold = naturalTarget(ac, a.hd);
         note(s, `${a.name}: power attack d20 ${hit} vs ${threshold}.`);
         if (hit < threshold)
             return;
     }
     const power = physicalPower({ attacker: { ...a, mutations: [...a.mutations, alias], hp: Math.max(1, a.hp) }, mutationId: alias, targets: targets.map(x => ({ id: x.id, distance: rule.contact ? 0 : dist(a, x), touching: adjacent(a, x) })), round: s.round, rng });
+    const more = moreDice(a, rng);
     for (const r of power.results) {
         const victim = s.actors.find(x => x.id === r.id);
         if (r.type === 'radiation') {
@@ -311,7 +314,7 @@ function attack(s, a, t, p, rng) {
                 s.pendingRulings.push(`${victim.name}: ${outcome.outcome} manifests in 7 days`);
         }
         else
-            hurt(s, victim, r.damage, a, { damageType: r.type, damageDice: r.damageDice });
+            hurt(s, victim, r.damage + more, a, { damageType: r.type, damageDice: r.damageDice });
     }
 }
 function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled || !active(a) && !(a.dying || simultaneous))
