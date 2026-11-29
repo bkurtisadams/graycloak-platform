@@ -570,3 +570,7 @@ For review:
 - **Not in this version:** item instances, drag and drop, a paperdoll, docking, companion orders, a rulebook mutation reference.
 
 Tests: 169 game tests and 3 lobby tests pass. Checked in headless Chrome: all four tabs against the mockup, walking with the sheet open, dragging, equipping from the Gear tab, the keys, and the sheet during a campaign fight.
+
+## v0.6.33 — tactical foundation
+
+See [release and testing notes](RELEASE-0.6.33.md) for installation, manual staging, deterministic practice combat, the shared combat tracker, fixed exploration shortcuts, artwork manifest and character-sheet corrections. Campaign exploration and the original side-based combat rules are retained; living NPC encounters are a follow-up.

@@ -274,3 +274,42 @@ test('creatures close by the way round a wall instead of stopping against it', (
     for (let i = 0; i < 6 && s.status === 'active' && gw.distance(s.actors[0], s.actors[1]) > 4.3; i++) s = gw.interactiveCommand(s, { type: 'end', expectedRevision: s.revision }, { rng: seeded(11) });
     assert.ok(gw.distance(s.actors[0], s.actors[1]) <= 4.3, 'the podog went round the wall and reached the survivor');
 });
+
+test('manual practice deployment preserves target and positions, consumes no rounds, and replays identically', async () => {
+    const t = await fight('long-sword', { creature:'badder', count:1 });
+    try {
+        const base = gw.generateCharacter({ species:'psh',name:'Seeded survivor',rng:()=>.6 });
+        const ch = gw.deriveCharacter(base,gw.mutationDraft(base,'selected'),[],{armorId:'hide',weaponId:'long-sword',acquired:['physical-17']});
+        const setup = { character:ch, creature:'badder', count:2, allies:1, ground:'forest', seed:'regression-33', manualSetup:true, surprise:false, hostile:true };
+        const before = structuredClone(t.readCampaign());
+        const scene = t.mountCombat({ root:t.root, practice:setup });
+        assert.equal(scene.isStaged(),true);
+        assert.equal(scene.getState().turn,undefined);
+        assert.equal(scene.getState().seconds,0);
+        assert.match(t.make('combatTracker').textContent,/SCENE SETUP/);
+        const first = structuredClone(scene.getState());
+        const click = cell => t.make('board').dispatchEvent({type:'click',target:cell});
+        const cell = (x,y) => t.make('board').children.find(c=>+c.dataset.x===x && +c.dataset.y===y);
+        click(t.make('board').children.find(c=>c.dataset.actor==='player'));
+        const free = t.make('board').children.find(c=>!c.dataset.actor && !c.className.includes('wall'));
+        const pos={x:+free.dataset.x,y:+free.dataset.y};
+        click(free); assert.deepEqual(scene.position(),pos);
+        assert.equal(scene.getState().seconds,0);
+        scene.key(press('t')); const selected=t.make('foeName').textContent;
+        assert.ok(selected); assert.equal(t.make('foeFrame').hidden,false);
+        assert.equal(scene.getState().turn,undefined,'targeting never starts the encounter');
+        const staged=structuredClone(scene.getState());
+        scene.beginStaged(); assert.equal(scene.isStaged(),false);
+        assert.ok(scene.getState().turn); assert.deepEqual(scene.position(),pos);
+        assert.match(t.make('combatTracker').textContent,/COMBAT TRACKER/);
+        assert.equal(t.make('foeName').textContent,selected);
+        scene.pass(); const result=structuredClone(scene.getState());
+        scene.restart(setup); assert.deepEqual(scene.getState(),first);
+        click(t.make('board').children.find(c=>c.dataset.actor==='player')); click(cell(pos.x,pos.y));
+        assert.deepEqual(scene.getState(),staged);
+        scene.key(press('t')); scene.beginStaged(); scene.pass();
+        assert.deepEqual(scene.getState(),result,'same seed and commands reproduce the entire state');
+        assert.deepEqual(t.readCampaign(),before,'practice never writes to campaign');
+        scene.dispose(); assert.equal(t.make('combatTracker').hidden,true);
+    } finally { t.restore(); }
+});

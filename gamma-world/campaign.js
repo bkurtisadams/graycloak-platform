@@ -1,6 +1,6 @@
 // Local campaign persistence. No server authority or cross-player synchronization yet.
 import { startOf, FIRST_SCENE } from './scenes.js';
-import { thresholdsCrossed, rollExperienceBonus, radiationMutation } from '../packages/gamma-world-rules/index.js';
+import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier } from '../packages/gamma-world-rules/index.js';
 export const KEY = 'graycloak.gw.campaign.v1';
 export function readCampaign(storage = localStorage) { const raw = storage.getItem(KEY); return raw ? JSON.parse(raw) : { version: 1, active: null, characters: {} }; }
 export function writeCampaign(data, storage = localStorage) { storage.setItem(KEY, JSON.stringify(data)); return data; }
@@ -30,6 +30,7 @@ export function applyAdvancement(c, entry) {
         else if (b.kind === 'hit') effects.hitModifier = (effects.hitModifier ?? 0) + 1;
         else if (b.kind === 'damage') effects.damagePerDie = (effects.damagePerDie ?? 0) + 1;
     }
+    effects.artifactModifier = artifactModifier({ IN: attributes.IN, mutations: c.mutations, scientificGenius: effects.scientificGenius });
     return { ...c, attributes, effects };
 }
 export function settleExperience(entry, before, attributes, rng = Math.random) {

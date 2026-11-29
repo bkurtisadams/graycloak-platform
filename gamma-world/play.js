@@ -1,3 +1,6 @@
+import { createGameFeed, classify } from './game-log.js';
+import { assignFixedSlots } from './action-slots.js';
+import { loadArtwork, applyArtwork } from './assets.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { STOCK, purse, owned, characterFor, buy, sell, equip, rest, repair, awardExperience } from './settlement.js';
 import { manifestRadiation, readCampaign, selectRecord, updateEntry, applyProgress } from './campaign.js';
@@ -7,6 +10,7 @@ import { mountCombat, fatigueTrack } from './combat-scene.js';
 import { mountSheet } from './sheet.js';
 import { party, followers, seekCompanion, approach, takeOn, dismiss, payWages, describe, WAGE, OFFER } from './party.js';
 // The country outside the valley is read from the campaign map before the first draw. Without it the valley still plays.
+await loadArtwork();
 let worldError = null;
 try { registerScene(await loadRegion()); } catch (e) { worldError = e; }
 const HEX_H = 2 / Math.sqrt(3), unit = sc => sc.layout === 'hex' ? 'hex' : 'square';
@@ -32,51 +36,7 @@ const hpClass = (hp, max) => hp / max > .6 ? '' : hp / max > .3 ? 'warn' : 'low'
 const TYPE = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated animal', plant: 'Mutated plant', robot: 'Robot' };
 const printedByCharacter = new Map();
 const device = () => entry?.inventory.find(i => i.id === 'outpost-device')?.artifact;
-// One Information feed. Every line carries the game time and a tag; dice rolls are kept, in their own quieter style.
-let lastStampDay = null;
-function stamp() {
-    if (!entry) return '';
-    const day = (entry.days ?? 0) + 1, m = entry.minutes ?? 360, hm = `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-    const text = day === lastStampDay ? hm : `Day ${day} · ${hm}`;
-    lastStampDay = day;
-    return text;
-}
-const ROLL = /\bd\d+\b|\d+d\d+|morale check|Reaction:|intensity \d+ vs/i, FIGHT = /attack|falls|flee|damage|Round \d|Encounter|morale|victory|defeat|killed|poison|radiation|antidote|first strike|surpris|withdraw|parley|rests\.|moves \d|dying|binds/i;
-function classify(text, fromCombat = false) {
-    const group = fromCombat || FIGHT.test(text) ? 'combat' : 'travel';
-    return ROLL.test(text) ? { tag: 'roll', label: 'Roll', group } : { tag: group, label: group === 'combat' ? 'Combat' : 'Travel', group };
-}
-function post(kind, text, speaker, as) {
-    const feed = $('messages'), line = document.createElement('div'), meta = document.createElement('div'), body = document.createElement('div');
-    const k = as ?? (kind === 'event' ? classify(text) : kind === 'system' ? { tag: 'system', label: 'System', group: 'system' } : { tag: 'npc', label: kind === 'me' ? 'You' : 'NPC', group: 'npc' });
-    line.className = `msg ${kind} ${k.tag} g-${k.group}`;
-    meta.className = 'meta';
-    meta.append(el('time', stamp()), el('b', k.label));
-    body.className = 'text';
-    if (speaker) body.append(el('strong', speaker + ': '), text);
-    else body.textContent = text;
-    line.append(meta, body);
-    const pinned = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
-    const tail = feed.querySelector('.choices');
-    if (tail) feed.insertBefore(line, tail); else feed.append(line);
-    while (feed.children.length > 300) feed.firstChild.remove();
-    if (pinned) feed.scrollTop = feed.scrollHeight;
-    return line;
-}
-function choices(options) {
-    for (const old of $('messages').querySelectorAll('.choices')) old.remove();
-    const line = el('p');
-    line.className = 'msg choices';
-    for (const [label, fn, hidden] of options) {
-        if (hidden) continue;
-        const b = el('button', label);
-        b.type = 'button';
-        b.onclick = fn;
-        line.append(b);
-    }
-    $('messages').append(line);
-    $('messages').scrollTop = $('messages').scrollHeight;
-}
+const { post, choices, resetStamp } = createGameFeed({ currentEntry: () => entry, $, el });
 function showTab(name) {
     for (const [tab, pane] of [['chatTab', 'chat'], ['eventsTab', 'events'], ['partyTab', 'partyPane'], ['bagTab', 'bagPane']]) {
         const on = tab === name + 'Tab';
@@ -230,14 +190,13 @@ function render() {
     const heal = c?.effects?.totalHealing ? healState() : null;
     $('powerDivider').hidden = !heal;
     $('worldPowers').replaceChildren(...(heal ? [heal.button] : []));
-    let key = 0;
-    for (const b of worldArea.querySelectorAll('.world-controls button')) { if (b.hidden) delete b.dataset.key; else b.dataset.key = ++key; }
+    assignFixedSlots(worldArea.querySelectorAll('.world-controls button'));
     $('placeTitle').textContent = $('site').textContent;
     drawTarget();
     sheet.render();
     if (!combat && !opening) flushNews();
 }
-function load(id) { stop(); entry = null; c = null; try {
+function load(id) { stop(); resetStamp(); entry = null; c = null; try {
     entry = selectRecord(id);
     if (entry.wizardDraft) throw Error('Finish this draft from Character Select before playing.');
     c = characterFor(entry);
@@ -796,10 +755,11 @@ function cond(icon, title, cls = '') { const i = el('i'); i.className = `ico-${i
 // Survivor and party frames, shared by the world and by combat (live from the fight when one is on).
 function drawFrames() {
     const fight = combat?.getState?.(), live = id => fight?.actors.find(a => id === 'player' ? a.id === 'player' : a.companionId === id);
-    const me = live('player'), hp = me ? me.hp : c?.hp ?? 0, max = c?.maxHp ?? 1;
+    const me = live('player'), hp = me ? me.hp : c?.hp ?? 0, max = me?.maxHp ?? c?.maxHp ?? 1;
     $('name').textContent = c?.name || 'No active character';
-    $('unitAc').textContent = c ? `AC ${c.armorClass}` : '';
+    $('unitAc').textContent = c ? `AC ${me?.armorClass ?? c.armorClass}` : '';
     $('pcPortrait').textContent = (c?.name || '?')[0].toUpperCase();
+    applyArtwork($('pcPortrait'), 'portraits', entry?.id, c?.species);
     $('worldHpFill').style.width = c ? `${100 * hp / max}%` : '0';
     $('pcHp').className = 'hp-track ' + hpClass(hp, max);
     $('pcHpText').textContent = c ? `${hp} / ${max} HP` : '';
@@ -896,7 +856,7 @@ viewport.onpointerup = viewport.onpointercancel = viewport.onlostpointercapture 
 // Universal tools stay accessible; shortcuts never fire inside text fields or dialogs.
 $('mapBtn').onclick = utility(() => { const sc = scene(); dialog(`Map · ${sc.name}`, [el('p', `One ${unit(sc)} is ${describeDistance(sc, 1)}${sc.minutesPerCell ? `, about ${describeTime(sc.minutesPerCell)} on foot` : ''}.`), ...sc.sites.map(t => row(`${t.name}${t.kind === 'exit' && hasScene(t.to) ? ` (to ${getScene(t.to).name})` : ''}`, [['Walk there', () => { closeWindow(); headFor(t); }, t.x === entry.position.x && t.y === entry.position.y]])), ...(sc.parent ? [] : [el('p', 'This is the widest map so far. The continent map is not built yet.')])]); });
 document.addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || gw.isTextEntry(e.target) || $('gameDialog').open)
-    return; if (e.key === 'Escape' && sheet.isOpen()) { sheet.close(); return; } if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if (/^[1-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if (timer) { stop(); render(); } selected = null; drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } if (keyStep(e.key.toLowerCase())) { e.preventDefault(); return; } } const id = { c: 'sheetBtn', p: 'mutBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
+    return; if (e.key === 'Escape' && sheet.isOpen()) { sheet.close(); return; } if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if (/^[0-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => !x.hidden && x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if (timer) { stop(); render(); } selected = null; drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } if (keyStep(e.key.toLowerCase())) { e.preventDefault(); return; } } const id = { c: 'sheetBtn', p: 'mutBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
     e.preventDefault();
     $(id).onclick();
 }

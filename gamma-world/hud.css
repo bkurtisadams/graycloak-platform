@@ -359,3 +359,22 @@
 .sh-member .vitals small{font-size:12px;color:#b9c2b0;}
 .sh-company .sh-head{margin:6px 0 0;}
 @media (max-width:820px){.sh-cols,.sh-split.mut,.sh-split.gear{grid-template-columns:1fr;}.sh-member{grid-template-columns:52px 1fr;}.sh-name{width:auto;flex:1;}}
+/* v0.6.33: tracker and manual deployment */
+#combatTracker:not([hidden]) { display:grid; gap:5px; padding:8px 12px; border-bottom:1px solid #52604d; max-height:34vh; overflow:auto; flex-shrink:0; }
+#combatTracker > strong { color:#e1c58a; font-size:12px; letter-spacing:.05em; }
+#combatTracker small { color:#b9c2b0; font-size:11px; }
+.tracker-row { display:grid; grid-template-columns:1fr auto; gap:2px 6px; padding:4px 6px; border-left:3px solid #759b71; background:#202c24; }
+.tracker-row.right { border-left-color:#c47868; }
+.tracker-row.targeted { outline:1px solid #d7aa63; }
+.tracker-row.placing { background:#49543b; }
+.tracker-row button.tracker-select { text-align:left; min-height:24px; padding:2px 4px; grid-column:1; }
+.tracker-row small { grid-column:1; }
+.tracker-row .tracker-target { grid-column:2; grid-row:1 / 3; }
+.game-art { width:100%; height:100%; object-fit:contain; border-radius:inherit; pointer-events:none; }
+.practice-setup details { grid-column:1 / -1; }
+.practice-custom { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.practice-custom label.wide { grid-column:1 / -1; }
+#scenarioSettings { flex:0 1 auto; min-height:0; max-height:48vh; overflow:auto; border-bottom:1px solid #52604d; }
+#scenarioSettings > summary { cursor:pointer; font-weight:700; color:#e1c58a; padding:8px 12px; }
+.practice-page .sidebar .pane { min-height:0; }
+#combatTracker .tracker-pass { padding:5px 8px; }

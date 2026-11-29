@@ -9,6 +9,13 @@ export function getWeapon(id) { const w = WEAPONS.find(w => w.id === id); if (!w
     throw Error('Unknown weapon'); return w; }
 export function getArmor(id) { const a = ARMOR.find(a => a.id === id); if (!a)
     throw Error('Unknown armor'); return a; }
+// Shared non-powered weapon damage profile, for both rules resolution and the character sheet.
+export function weaponDamageProfile(character, weaponId, large = false) {
+    const w = getWeapon(weaponId), p = character.effects ?? {}, [count, sides, bonus] = large ? w.large : w.small;
+    const extra = (p.weaponExtraDice ?? 0) + (p.nonPoweredExtraDice ?? 0) + (p.combatExtraDice ?? 0);
+    const strength = strengthDamageModifier(character.attributes.PS), perDie = p.damagePerDie ?? 0;
+    return { count, sides, extra, strength, perDie, flat: bonus + strength + perDie * (count + extra), damageDice: count + extra };
+}
 // Isolated attack preview, not encounter simulation. Melee distance 3m is a prototype ruling.
 export function equipmentAttack({ character, weaponId, targetAC, large = false, distance = 0, mode = 'melee', fatigue = 0, situation = 0, rng = Math.random }) { const w = getWeapon(weaponId), p = character.effects ?? {}; if (!Number.isFinite(distance) || distance < 0)
     throw Error('Invalid distance'); if (!['melee', 'missile'].includes(mode))
@@ -17,4 +24,4 @@ export function equipmentAttack({ character, weaponId, targetAC, large = false, 
     throw Error('Weapon has no printed missile range'); if (!Number.isInteger(fatigue) || fatigue < 0)
     throw Error('Invalid fatigue'); const effectiveWC = w.wc - fatigue; if (effectiveWC < 1)
     return { hit: false, roll: null, damage: 0, reason: 'too fatigued to attack', effectiveWC }; const target = weaponTarget(targetAC, effectiveWC); const range = mode === 'missile' ? w.range : 3 * Math.SQRT2; if (distance > (mode === 'missile' ? range * 2 : range))
-    return { target, hit: false, roll: null, damage: 0, reason: 'out-of-range' }; const rangePenalty = mode === 'missile' && distance > range ? -5 : 0; const hitModifier = dexterityHitModifier(character.attributes.DX) + (p.hitModifier ?? 0) + (p.weaponHitModifier ?? 0) + situation; const roll = die(20, rng), hit = roll + hitModifier + rangePenalty >= target; const [count, sides, bonus] = large ? w.large : w.small; const extra = (p.weaponExtraDice ?? 0) + (p.nonPoweredExtraDice ?? 0) + (p.combatExtraDice ?? 0); return { target, roll, hit, hitModifier, rangePenalty, effectiveWC, damageDice: count + extra, damage: hit ? Math.max(0, dice(count, sides, rng) + (extra ? dice(extra, 6, rng) : 0) + bonus + strengthDamageModifier(character.attributes.PS) + (p.damagePerDie ?? 0) * (count + extra)) : 0 }; }
+    return { target, hit: false, roll: null, damage: 0, reason: 'out-of-range' }; const rangePenalty = mode === 'missile' && distance > range ? -5 : 0; const hitModifier = dexterityHitModifier(character.attributes.DX) + (p.hitModifier ?? 0) + (p.weaponHitModifier ?? 0) + situation; const roll = die(20, rng), hit = roll + hitModifier + rangePenalty >= target; const { count, sides, extra, flat, damageDice } = weaponDamageProfile(character, weaponId, large); return { target, roll, hit, hitModifier, rangePenalty, effectiveWC, damageDice, damage: hit ? Math.max(0, dice(count, sides, rng) + (extra ? dice(extra, 6, rng) : 0) + flat) : 0 }; }

@@ -2,12 +2,16 @@ import * as gw from '../packages/gamma-world-rules/index.js';
 import { readCampaign } from './campaign.js';
 import { survivorStatus } from './roster.js';
 import { loadRegion } from './world.js';
+import { characterFor } from './settlement.js';
+import { seededRandom } from './tactical-setup.js';
+import { loadArtwork, applyArtwork } from './assets.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
+await loadArtwork();
 
 const $ = id => document.getElementById(id), el = (tag, text = '', cls = '') => { const n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; };
 const TYPE = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated animal', plant: 'Mutated plant', robot: 'Robot' };
 const derive = r => gw.deriveCharacter(r.base, r.generation, r.choices, { ...r.equipment, weightKg: r.weightKg });
-let combat = null, zoom = 42, workshop = null;
+let combat = null, zoom = 42, workshop = null, wasStaged = true;
 
 try {
     const data = JSON.parse(sessionStorage.getItem('graycloak.gw.sandbox.character') || 'null');
@@ -18,6 +22,10 @@ catch { workshop = null; }
 const option = (select, value, text) => { const o = el('option', text); o.value = value; $(select).append(o); return o; };
 if (workshop) { option('practiceRoster', 'workshop', `${workshop.name || 'Workshop character'} (from the workshop)`); $('practiceRoster').value = 'workshop'; }
 for (const e of Object.values(readCampaign().characters)) if (survivorStatus(e).ready) option('practiceRoster', e.id, e.record.base.name || 'Unnamed survivor');
+for (const m of [...gw.PHYSICAL,...gw.MENTAL]) option('testMutationPicker', m.id, `${m.name}${m.defect ? ' (defect)' : ''} · ${gw.mutationCoverage(m.id).level}`);
+$('testMutationPicker').onchange = () => { const picker=$('testMutationPicker'), input=$('testMutations'); if (picker.value) input.value=[...new Set([...input.value.split(',').map(s=>s.trim()).filter(Boolean),picker.value])].join(', '); picker.value=''; };
+for (const w of gw.WEAPONS) option('testWeapon', w.id, w.name);
+for (const a of gw.ARMOR.filter(a => !a.advanced)) option('testArmor', a.id, a.name);
 for (const [id, c] of Object.entries(gw.CREATURES)) option('creature', id, c.name);
 // Every creature on the encounter tables that can be played, straight from the campaign bestiary.
 const bestiary = new Map();
@@ -28,18 +36,36 @@ loadRegion().then(sc => {
         bestiary.set(`bestiary:${found.key}`, found);
         option('creature', `bestiary:${found.key}`, `${name} — ${found.definition.notes.split('.')[0]}`);
     }
-}).catch(() => {});
+}).catch(err => { post(`Regional bestiary unavailable: ${err.message}. Built-in opponents remain available.`); });
 
-function character() {
-    const id = $('practiceRoster').value, saved = readCampaign().characters[id];
-    if (id === 'workshop' && workshop) return workshop;
-    if (saved) return derive(saved.record);
-    const b = gw.generateCharacter({ species: 'psh', name: 'Test survivor' });
-    return gw.deriveCharacter(b, gw.mutationDraft(b), [], { armorId: 'hide', weaponId: 'long-sword' });
+function character(seed) {
+    const id = $('practiceRoster').value, saved = readCampaign().characters[id], rng = seed ? seededRandom(seed + ':character') : Math.random;
+    const weaponId = $('testWeapon').value, armorId = $('testArmor').value;
+    let ch;
+    if (id === 'workshop' && workshop) ch = structuredClone(workshop);
+    else if (saved) ch = characterFor(saved);
+    else {
+        const b = gw.generateCharacter({ species: 'psh', name: 'Test survivor', rng });
+        for (const a of gw.ATTRIBUTES) if ($('test'+a).value !== '') b.attributes[a] = gw.integer(Number($('test'+a).value),3,18,a);
+        b.hp = b.maxHp = gw.dice(b.attributes.CN,6,rng);
+        const acquired = [...new Set($('testMutations').value.split(',').map(s=>s.trim()).filter(Boolean))];
+        for (const m of acquired) if (![...gw.PHYSICAL,...gw.MENTAL,...gw.PLANT].some(x=>x.id===m)) throw Error('Unknown mutation: '+m);
+        if (acquired.some(m=>m.startsWith('plant-'))) throw Error('Plant mutation overrides require a plant Workshop character');
+        ch = gw.deriveCharacter(b, gw.mutationDraft(b,'selected',rng), [], { armorId: armorId || 'hide', weaponId: weaponId || 'long-sword', acquired });
+    }
+    if (id) {
+        if ($('testMutations').value.trim() || gw.ATTRIBUTES.some(a=>$('test'+a).value!=='')) throw Error('Attribute and mutation overrides require Generated test survivor');
+        if (weaponId) ch = {...ch,equipment:{...ch.equipment,weaponId}};
+        if (armorId) ch = {...ch,equipment:{...ch.equipment,armorId},armorClass:Math.min(ch.naturalArmorClass,gw.getArmor(armorId).ac)};
+    }
+    if ($('testHp').value !== '') ch.hp = gw.integer(Number($('testHp').value),1,ch.maxHp,'Starting HP');
+    if (ch.hp <= 0) throw Error('Choose a living survivor or override starting HP');
+    return ch;
 }
 function options() {
     const picked = bestiary.get($('creature').value), listed = picked?.definition ?? gw.CREATURES[$('creature').value], weapon = $('foeWeapon').value;
-    return { character: character(), creature: picked?.key ?? $('creature').value, definition: weapon && listed?.weapon ? { ...listed, weapon } : picked?.definition ?? null, allyWeapon: $('allyWeapon').value, count: Number($('count').value), ground: $('ground').value, allies: Number($('allies').value), surprise: $('surprise').checked, hostile: $('hostile').checked, antidotes: ($('antidotes').value.match(/\d+/g) ?? []).map(Number).filter(n => n >= 3 && n <= 18) };
+    const seed = $('seed').value.trim();
+    return { seed, manualSetup: $('manualSetup').checked, character: character(seed), creature: picked?.key ?? $('creature').value, definition: weapon && listed?.weapon ? { ...listed, weapon } : picked?.definition ?? null, allyWeapon: $('allyWeapon').value, count: Number($('count').value), ground: $('ground').value, allies: Number($('allies').value), surprise: $('surprise').checked, hostile: $('hostile').checked, antidotes: ($('antidotes').value.match(/\d+/g) ?? []).map(Number).filter(n => n >= 3 && n <= 18) };
 }
 function post(text) {
     const feed = $('messages'), line = el('div', '', `msg event ${/\bd\d+\b|\d+d\d+/.test(text) ? 'roll' : 'combat'} g-combat`), body = el('div', text, 'text');
@@ -57,6 +83,7 @@ function frames(state) {
     $('name').textContent = me.name || 'Unnamed survivor';
     $('unitAc').textContent = `AC ${me.armorClass}`;
     $('pcPortrait').textContent = (me.name || '?')[0].toUpperCase();
+    applyArtwork($('pcPortrait'), 'portraits', me.species);
     $('worldHpFill').style.width = `${100 * Math.max(0, me.hp) / me.maxHp}%`;
     $('pcHp').className = 'hp-track ' + (me.hp / me.maxHp > .6 ? '' : me.hp / me.maxHp > .3 ? 'warn' : 'low');
     $('pcHpText').textContent = `${me.hp} / ${me.maxHp} HP`;
@@ -75,13 +102,18 @@ function frames(state) {
         box.append(el('div', a.name[0], 'portrait'), body);
         return box;
     }));
-    $('dayLabel').textContent = state.status === 'active' ? `Round ${state.round}` : 'Fight over';
+    const isStaged = !state.turn && state.status === 'active';
+    if (wasStaged && state.turn && state.status === 'active') $('scenarioSettings').open = false;
+    wasStaged = isStaged;
+    $('dayLabel').textContent = !state.turn && state.status === 'active' ? 'Scene setup' : state.status === 'active' ? `Round ${state.round}` : 'Fight over';
 }
 function begin() {
     try {
-        $('messages').replaceChildren();
-        if (combat) combat.restart(options());
-        else { combat = mountCombat({ openStats: () => $('openStats').checked, practice: options(), onChange: frames, onExit: begin }); frames(combat.getState()); }
+        const config = options();
+        wasStaged = true;
+        $('messages').replaceChildren(); $('events').replaceChildren();
+        if (combat) combat.restart(config);
+        else { combat = mountCombat({ openStats: () => $('openStats').checked, practice: config, onChange: frames, onExit: begin }); frames(combat.getState()); }
         fit();
     }
     catch (err) { $('guidance').textContent = err.message; }

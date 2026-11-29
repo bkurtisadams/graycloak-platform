@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gamma World · Practice combat</title>
+<title>Gamma World · Tactical laboratory</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="tactical.css">
 <link rel="stylesheet" href="mmo.css">
@@ -12,7 +12,7 @@
 <body class="play-page mmo practice-page in-combat">
 <header class="topbar">
 <a class="brand" href="index.html" title="Character Select">GAMMA WORLD</a>
-<span class="clock" role="status">Practice combat · <span id="dayLabel"></span></span>
+<span class="clock" role="status">Tactical laboratory · <span id="dayLabel"></span></span>
 <nav aria-label="Main navigation"><a href="index.html">Character Select</a><a href="play.html">Play</a><a href="lab.html">Rules Lab</a></nav>
 </header>
 <main id="worldShell">
@@ -39,7 +39,7 @@
 <div class="action-bar combat-controls" id="combatBar" aria-label="Combat actions"></div>
 </section>
 <aside class="information battle-info sidebar" id="sharedInformation">
-<form class="practice-setup" id="setup">
+<details id="scenarioSettings" open><summary>Scenario settings</summary><form class="practice-setup" id="setup">
 <label>Survivor<select id="practiceRoster"><option value="">Generated test survivor</option></select></label>
 <label>Opponent<select id="creature"></select></label>
 <label>Number<select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
@@ -51,8 +51,16 @@
 <label class="inline"><input type="checkbox" id="surprise" checked> Surprise possible</label>
 <label class="inline"><input type="checkbox" id="hostile"> Hostile (no reaction roll)</label>
 <label class="inline"><input type="checkbox" id="openStats" checked> Show creature statistics</label>
-<button id="start">New encounter</button>
-</form>
+<label>Seed (blank = random)<input id="seed" value="12345" maxlength="100"></label>
+<label class="inline"><input type="checkbox" id="manualSetup" checked> Place tokens before combat</label>
+<details><summary>Custom test survivor (developer overrides)</summary><div class="practice-custom">
+<label class="wide">Add mutation<select id="testMutationPicker"><option value="">Choose a mutation…</option></select></label><label class="wide">Selected mutation IDs (comma separated)<input id="testMutations" placeholder="physical-17, mental-24"></label>
+<label>MS<input id="testMS" type="number" min="3" max="18" placeholder="rolled"></label><label>IN<input id="testIN" type="number" min="3" max="18" placeholder="rolled"></label><label>DX<input id="testDX" type="number" min="3" max="18" placeholder="rolled"></label><label>CH<input id="testCH" type="number" min="3" max="18" placeholder="rolled"></label><label>CN<input id="testCN" type="number" min="3" max="18" placeholder="rolled"></label><label>PS<input id="testPS" type="number" min="3" max="18" placeholder="rolled"></label>
+<label>Starting HP<input id="testHp" type="number" min="1" placeholder="full"></label><label>Weapon<select id="testWeapon"><option value="">As saved / generated</option></select></label><label>Armor<select id="testArmor"><option value="">As saved / generated</option></select></label>
+</div><small>Attributes and mutation overrides apply to a generated survivor only. HP and gear also apply to saved copies. No changes are saved to the campaign.</small></details>
+<button id="start">New encounter / reset</button>
+</form></details>
+<section id="combatTracker" aria-label="Combat tracker" hidden></section>
 <div id="chat"><div id="messages" class="feed pane" role="log" aria-live="polite" data-filter="all"></div></div>
 <div id="events" class="feed pane" role="log" hidden></div>
 <div class="place-card"><strong>Practice does not alter campaign progress</strong><div class="guidance" id="guidance" role="status"></div></div>

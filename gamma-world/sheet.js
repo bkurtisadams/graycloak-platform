@@ -3,6 +3,7 @@
 // play screen. In a fight every number is the survivor's own as it stands in the fight. The opponent is never shown here.
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { fatigueTrack } from './combat-scene.js';
+import { applyArtwork } from './assets.js';
 
 const TYPE = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated animal', plant: 'Mutated plant', robot: 'Robot' };
 const MISSILE = ['arrow', 'crossbow', 'sling-stone', 'sling-bullet'];
@@ -20,6 +21,7 @@ const TABS = [['sheet', 'Sheet', 'C'], ['mutations', 'Mutations', 'P'], ['gear',
 const STORE = 'graycloak.gw.sheetWindow';
 const signed = n => (n >= 0 ? '+' : '−') + Math.abs(n);
 const diceText = d => d ? `${d[0]}d${d[1]}${d[2] ? signed(d[2]) : ''}` : 'None';
+const damageText = d => `${d.count}d${d.sides}${d.extra ? ` + ${d.extra}d6` : ''}${d.flat ? ` ${signed(d.flat)}` : ''}`;
 const lower = s => s[0].toLowerCase() + s.slice(1);
 const catalog = () => [...gw.PHYSICAL, ...gw.MENTAL, ...gw.PLANT];
 
@@ -29,9 +31,10 @@ function h(tag, cls = '', ...kids) {
     for (const k of kids.flat(Infinity)) if (k != null && k !== false) n.append(k);
     return n;
 }
-function icon(name, size = 18) {
+function icon(name, size = 18, artworkId = null) {
     const s = h('span', 'ico');
     s.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ICONS.pack}</svg>`;
+    if (artworkId) applyArtwork(s, 'icons', artworkId);
     return s;
 }
 const head = t => h('div', 'sh-head', t);
@@ -117,24 +120,25 @@ export function mountSheet(ctx) {
         if (!tire) { const fill = h('div'); fill.style.width = weary.exhausted && !me ? '100%' : '0'; tire = h('div', `fatigue-track${weary.exhausted ? ' tired' : ''}`, fill, h('span', '', me ? 'Fatigue · does not tire' : weary.exhausted ? 'No rest: combat fatigue doubled' : 'Fatigue · fresh')); tire.title = 'Fatigue builds each round of fighting; a round spent resting takes one off.'; }
         const kind = `${TYPE[c.species] ?? c.species}${c.animalStock ? `, ${c.animalStock} stock` : ''}${c.weightKg ? ` · ${c.weightKg} kg` : ''}`;
         ident.replaceChildren(h('div', 'sh-portrait', (c.name || '?')[0].toUpperCase()), h('div', 'sh-name', h('strong', '', c.name || 'Survivor'), h('span', '', kind)),
-            h('div', 'sh-bars', hpBar(hp, c.maxHp), tire), h('div', 'sh-purse', h('small', '', 'Purse'), h('strong', '', `${ctx.purse()} domars`)));
+            h('div', 'sh-bars', hpBar(hp, me?.maxHp ?? c.maxHp), tire), h('div', 'sh-purse', h('small', '', 'Purse'), h('strong', '', `${ctx.purse()} domars`)));
         ident.querySelector('.sh-portrait').title = 'Portrait slot';
+        applyArtwork(ident.querySelector('.sh-portrait'), 'portraits', entry.id, c.species);
     }
     function drawTabs() {
         tabs.replaceChildren(...TABS.map(([id, label, k]) => { const b = button('', () => show(id)); b.append(label, ...(k ? [keycap(k)] : [])); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(state.tab === id)); b.dataset.tab = id; return b; }));
     }
     // ---- Sheet ----
     function sheetTab(c, entry, me) {
-        const A = c.attributes, fx = c.effects, ch = gw.charisma(A.CH), dx = gw.dexterityHitModifier(A.DX), ps = gw.strengthDamageModifier(A.PS), art = gw.artifactIntelligenceModifier(A.IN) + (fx.artifactModifier ?? 0);
+        const live = me ?? c, A = live.attributes, fx = live.effects, ch = gw.charisma(A.CH), dx = gw.dexterityHitModifier(A.DX), ps = gw.strengthDamageModifier(A.PS), art = gw.artifactModifier({ IN: A.IN, mutations: live.mutations, scientificGenius: fx.scientificGenius });
         const attrs = [['MS', 'Mental Strength', `Mental resistance ${fx.mentalResistance}`], ['IN', 'Intelligence', art ? `Figuring out artifacts ${signed(art)} on the die` : 'Figuring out artifacts'], ['DX', 'Dexterity', `To hit ${signed(dx)}`],
-            ['CH', 'Charisma', `Reaction ${signed(ch.reaction)} · up to ${ch.followers} follower${ch.followers === 1 ? '' : 's'}`], ['CN', 'Constitution', `Poison resistance ${fx.poisonResistance} · radiation ${fx.radiationResistance}`], ['PS', 'Physical Strength', `Damage ${signed(ps)}`]];
+            ['CH', 'Charisma', `Reaction ${signed(ch.reaction)} · up to ${ch.followers} same-type follower${ch.followers === 1 ? '' : 's'}`], ['CN', 'Constitution', `Poison resistance ${fx.poisonResistance} · radiation ${fx.radiationResistance}`], ['PS', 'Physical Strength', `Damage ${signed(ps)}`]];
         const left = h('div', '', head('Attributes'), attrs.map(([k, n, e]) => h('div', 'sh-attr', h('strong', 'abbr', k), h('div', '', h('div', '', n), h('small', '', e)), h('strong', 'score', String(A[k])))));
-        const armor = gw.getArmor(c.equipment.armorId), weapon = gw.getWeapon((me ?? c).equipment.weaponId), fight = ctx.fight(), cover = me && fight ? gw.coverOf(fight, me) : null;
+        const armor = gw.getArmor(live.equipment.armorId), weapon = gw.getWeapon((me ?? c).equipment.weaponId), fight = ctx.fight(), cover = me && fight ? gw.coverOf(fight, me) : null;
         const hit = dx + (fx.hitModifier ?? 0) + (fx.weaponHitModifier ?? 0) + (cover?.hit ?? 0), hitWhy = [`Dexterity ${A.DX}`, (fx.hitModifier ?? 0) + (fx.weaponHitModifier ?? 0) ? `mutations ${signed((fx.hitModifier ?? 0) + (fx.weaponHitModifier ?? 0))}` : '', cover ? `${cover.label} ${signed(cover.hit)}` : ''].filter(Boolean).join(' · ');
-        const extra = (fx.combatExtraDice ?? 0) + (fx.weaponExtraDice ?? 0), move = gw.characterMovement(c, gw.movement().meters);
+        const damage = gw.weaponDamageProfile(live, weapon.id), largeDamage = gw.weaponDamageProfile(live, weapon.id, true), move = me ? gw.movementLimit(me, 'normal') : gw.characterMovement(live, gw.movement().meters);
         const combat = h('div', '', head('Combat'),
-            line('Armour class', c.armorClass, cover ? `${armor.name} · ${Math.max(1, c.armorClass - cover.ac)} against distant attackers, in ${cover.label}` : armor.name),
-            line('To hit', signed(hit), hitWhy), line('Damage', signed(ps) + (extra ? ` and ${extra}d6` : ''), `Physical Strength ${A.PS}${extra ? ' · mutations add dice' : ''}`),
+            line('Armour class', live.armorClass, cover ? `${armor.name} · ${Math.max(1, live.armorClass - cover.ac)} against distant attackers, in ${cover.label}` : armor.name),
+            line('To hit', signed(hit), hitWhy), line('Damage', damageText(damage), `Larger: ${damageText(largeDamage)} · PS ${signed(ps)}${damage.extra ? ` · mutations +${damage.extra}d6` : ''}${damage.perDie ? ` · advancement +${damage.perDie} per die` : ''}`),
             line('Movement', `${move} m a round`, 'Shift trots, Ctrl charges'),
             line('In hand', weapon.name, `Weapon class ${weapon.wc} · ${diceText(weapon.small)}, ${diceText(weapon.large)} against larger${weapon.range ? ` · ${weapon.range} m` : ''}`));
         const resist = h('div', '', head('Resistance'), line('Mental', fx.mentalResistance), line('Poison', fx.poisonResistance), line('Radiation', fx.radiationResistance));
@@ -160,7 +164,7 @@ export function mountSheet(ctx) {
         if (!rows.length) return h('div', 'sh-empty', `${c.name || 'This survivor'} has no mutations.`);
         if (!rows.some(r => r.id === selMut)) selMut = rows[0].id;
         const item = r => { const [label, tone] = LEVEL[r.level] ?? LEVEL.reference, slot = ctx.slot(r.id), sub = h('small', '', `${USE[r.use] ?? 'Passive'} · `, h('span', tone, label));
-            const row = h('div', `sh-item${r.id === selMut ? ' on' : ''}`, h('span', 'slot', icon(r.icon)), h('div', 'text', h('div', 'name', r.name), sub), slot?.key ? keycap(slot.key) : h('span'));
+            const row = h('div', `sh-item${r.id === selMut ? ' on' : ''}`, h('span', 'slot', icon(r.icon, 18, r.id)), h('div', 'text', h('div', 'name', r.name), sub), slot?.key ? keycap(slot.key) : h('span'));
             row.tabIndex = 0; row.onclick = () => { selMut = r.id; render(); }; row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); row.onclick(); } }; return row; };
         const groups = [['physical', 'Physical'], ['mental', 'Mental'], ['plant', 'Plant']].map(([k, t]) => [t, rows.filter(r => r.kind === k)]).filter(g => g[1].length);
         const list = h('div', 'sh-list', groups.map(([t, rs]) => [head(t), rs.map(item)]), h('div', 'sh-legend', [['ok', 'In play'], ['warn', 'Partly in play'], ['off', 'Not in play']].map(([c2, t]) => h('span', '', h('i', c2), t))));
@@ -176,7 +180,7 @@ export function mountSheet(ctx) {
         if (ready && !slot.enabled && slot.reason) ready.title = slot.reason;
         const use = slot && r.use !== 'passive' ? button(`Use ${r.name.toLowerCase()}`, slot.click, { disabled: !slot.enabled, title: slot.enabled ? '' : slot.reason, cls: 'sh-primary' }) : null;
         const why = use && !slot.enabled && slot.reason ? h('div', 'muted', slot.reason) : null;
-        const detail = h('div', 'sh-detail', h('div', 'sh-title', h('span', 'slot big gold', icon(r.icon, 28)), h('div', 'text', h('strong', '', r.name), h('small', '', `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.defect ? 'defect' : 'mutation'} · ${lower(USE[r.use] ?? 'Passive')}`)), ready),
+        const detail = h('div', 'sh-detail', h('div', 'sh-title', h('span', 'slot big gold', icon(r.icon, 28, r.id)), h('div', 'text', h('strong', '', r.name), h('small', '', `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.defect ? 'defect' : 'mutation'} · ${lower(USE[r.use] ?? 'Passive')}`)), ready),
             h('p', '', r.summary), stats,
             h('div', '', head('In this game'), h('div', '', h('span', `lvl ${tone}`, `${label}. `), r.ruling || (r.basis === 'raw' ? 'As printed.' : r.basis === 'unverified' ? 'Not yet checked against the book.' : ''))),
             h('div', '', head('Not modelled'), r.gaps.length ? h('ul', '', r.gaps.map(g => h('li', '', g))) : h('div', 'muted', r.level === 'play' || r.level === 'creation' ? 'Nothing: every effect of this mutation reaches play.' : 'This mutation has no effect in the game yet.')),
@@ -197,11 +201,11 @@ export function mountSheet(ctx) {
             : r.kind === 'artifact' ? button('Examine', () => { selGear = r.key; render(); })
             : r.item.antidote ? (() => { const s = ctx.slot(`antidote-${r.item.antidote}`); return button('Use', () => s.click(), { disabled: !s?.enabled, title: s?.enabled ? '' : s?.reason || 'Taken in a fight, when poisoned (key 4)' }); })() : h('span');
         const shown = rows.filter(r => filter === 'all' || r.kind === filter);
-        const list = h('div', 'sh-items', shown.length ? shown.map(r => { const row = h('div', `sh-item${r.key === selGear ? ' on' : ''}`, h('span', 'slot', icon(r.icon)), h('div', 'text', h('div', 'name', r.name), h('small', '', r.detail)), act(r)); row.tabIndex = 0; row.onclick = () => { selGear = r.key; render(); }; row.onkeydown = e => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); row.onclick(); } }; return row; }) : h('div', 'muted', 'Nothing of this kind is carried.'));
+        const list = h('div', 'sh-items', shown.length ? shown.map(r => { const row = h('div', `sh-item${r.key === selGear ? ' on' : ''}`, h('span', 'slot', icon(r.icon, 18, r.id)), h('div', 'text', h('div', 'name', r.name), h('small', '', r.detail)), act(r)); row.tabIndex = 0; row.onclick = () => { selGear = r.key; render(); }; row.onkeydown = e => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); row.onclick(); } }; return row; }) : h('div', 'muted', 'Nothing of this kind is carried.'));
         const r = rows.find(x => x.key === selGear), cmp = (label, a, b) => h('div', 'sh-cmp', h('span', '', label), h('strong', '', String(a)), h('span', 'other', String(b)));
         let detail = h('div', 'sh-detail', h('div', 'muted', 'Nothing is carried.'));
         if (r) {
-            const title = sub => h('div', 'sh-title', h('span', 'slot big', icon(r.icon, 24)), h('div', 'text', h('strong', '', r.name), h('small', '', sub)));
+            const title = sub => h('div', 'sh-title', h('span', 'slot big', icon(r.icon, 24, r.id)), h('div', 'text', h('strong', '', r.name), h('small', '', sub)));
             if (r.kind === 'weapon') { const w = r.def, o = gw.getWeapon(c.equipment.weaponId);
                 detail = h('div', 'sh-detail', title(`Weapon${w.range ? MISSILE.includes(r.id) ? ' · missile' : ' · can be thrown' : ''}`), h('div', 'sh-cmp headrow', h('span'), h('span', '', r.equipped ? 'In hand' : r.name), h('span', 'other', r.equipped ? '' : 'In hand')),
                     cmp('Weapon class', w.wc, r.equipped ? '' : o.wc), cmp('Damage, man-sized or smaller', diceText(w.small), r.equipped ? '' : diceText(o.small)), cmp('Damage, larger', diceText(w.large), r.equipped ? '' : diceText(o.large)), cmp('Range', w.range ? `${w.range} m` : 'None', r.equipped ? '' : o.range ? `${o.range} m` : 'None'),
