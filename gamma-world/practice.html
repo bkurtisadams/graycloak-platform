@@ -12,22 +12,22 @@
 <body class="play-page mmo practice-page in-combat">
 <header class="topbar">
 <a class="brand" href="index.html" title="Character Select">GAMMA WORLD</a>
-<span class="clock" role="status">Tactical laboratory · <span id="dayLabel"></span></span>
+<span class="clock" role="status">Tactical laboratory v0.6.33c · <span id="dayLabel"></span></span>
 <nav aria-label="Main navigation"><a href="index.html">Character Select</a><a href="play.html">Play</a><a href="lab.html">Rules Lab</a></nav>
 </header>
 <main id="worldShell">
 <div id="frames">
-<div class="frame unit-frame" id="pcFrame"><div class="portrait" id="pcPortrait" title="Portrait slot"></div><div class="body">
-<div class="line"><strong id="name"></strong><span id="unitAc"></span></div>
+<div class="frame unit-frame" id="pcFrame"><button type="button" class="portrait" id="pcPortrait" title="Open selected character sheet"></button><div class="body">
+<small>SELECTED</small><div class="line"><strong id="name"></strong><span id="unitAc"></span><button type="button" id="inspectPlayer" title="Character sheet" aria-label="Character sheet">▤</button></div>
 <div class="hp-track" id="pcHp"><div id="worldHpFill"></div><span id="pcHpText"></span></div><div id="pcFatigue"></div>
-<small id="stats"></small><button type="button" id="inspectPlayer">Character sheet / weapon</button><div class="conds" id="pcConds"></div></div></div>
+<small id="stats"></small><div class="conds" id="pcConds"></div></div></div>
 <div class="party-label" id="partyLabel" hidden>PARTY</div><div id="partyFrames"></div>
 </div>
 <section class="battle-area stage" id="worldArea">
 <div class="map-viewport" id="viewport"><div class="map-board" id="board"></div></div>
 <div class="hud-top">
-<div class="frame unit-frame foe" id="foeFrame" hidden><div class="portrait" id="foePortrait" title="Portrait slot"></div><div class="body">
-<div class="line"><strong id="foeName"></strong><span id="foeAc"></span></div>
+<div class="frame unit-frame foe" id="foeFrame" hidden><button type="button" class="portrait" id="foePortrait" title="Target character sheet"></button><div class="body">
+<small>TARGET</small><div class="line"><strong id="foeName"></strong><span id="foeAc"></span></div>
 <div class="bands" id="foeBands"><i></i><i></i><i></i><i></i></div>
 <small id="foeState"></small><small class="attack" id="foeAttack"></small></div></div>
 </div>
@@ -66,6 +66,7 @@
 <div class="place-card"><strong>Practice does not alter campaign progress</strong><div class="guidance" id="guidance" role="status"></div></div>
 </aside>
 </main>
+<div id="tokenMenu" class="lab-token-menu" hidden></div>
 <dialog id="practiceInspector" class="practice-inspector" aria-labelledby="inspectName">
 <form id="inspectForm">
 <header><h2 id="inspectName"></h2><button type="button" id="inspectClose" aria-label="Close sheet">Close</button></header>

@@ -351,9 +351,11 @@ test('laboratory token and tracker inspect, edit live actors without advancing t
         const setup={character:ch,creature:'badder',count:1,allies:1,ground:'clear',seed:'inspector',manualSetup:true,surprise:false,hostile:true};
         const saved=structuredClone(t.readCampaign());
         let inspected;
-        const scene=t.mountCombat({root:t.root,practice:setup,onInspect:id=>inspected=id});
+        const scene=t.mountCombat({root:t.root,practice:setup,openStats:()=>true,onInspect:id=>inspected=id});
         const cell=t.make('board').children.find(c=>c.dataset.actor==='player');
         t.make('board').dispatchEvent({type:'contextmenu',target:cell,preventDefault(){}});
+        assert.equal(inspected,undefined,'right click opens menu, not sheet');
+        t.make('tokenMenu').children[3].onclick();
         assert.equal(inspected,'player');
         const tracker=t.make('combatTracker');
         const row=tracker.children.find(r=>r.className.includes('tracker-row right'));
@@ -379,4 +381,33 @@ test('laboratory token and tracker inspect, edit live actors without advancing t
         assert.equal(scene.getState().actors[0].equipment.weaponId,'long-sword');
         scene.dispose();
     } finally {t.restore();}
+});
+
+
+test('lab selection, target and weapon override are independent; inspection does not control combat', async () => {
+    const t=await fight('long-sword',{creature:'badder',count:1});
+    try {
+        const base=gw.generateCharacter({species:'psh',name:'Selection',rng:()=>.6});
+        const ch=gw.deriveCharacter(base,gw.mutationDraft(base,'selected'),[],{armorId:'hide',weaponId:'long-sword'});
+        const setup={character:ch,creature:'badder',count:2,seed:'ui33c',manualSetup:true,surprise:false,hostile:true};
+        let inspected;
+        const scene=t.mountCombat({root:t.root,practice:setup,openStats:()=>true,onInspect:id=>inspected=id});
+        const cell=id=>t.make('board').children.find(c=>c.dataset.actor===id);
+        const click=id=>t.make('board').dispatchEvent({type:'click',target:cell(id)});
+        click('npc-1'); assert.equal(scene.selectedId(),'npc-1'); assert.equal(scene.targetId(),null);
+        t.make('board').dispatchEvent({type:'pointerover',target:cell('npc-2')});
+        scene.key(press('t')); assert.equal(scene.targetId(),'npc-2'); assert.equal(scene.selectedId(),'npc-1');
+        assert.match(cell('npc-1').className,/selected/); assert.match(cell('npc-2').className,/targeted-unit/);
+        click('player'); assert.equal(scene.targetId(),'npc-2');
+        const picker=t.make('combatBar').children.find(c=>c.className==='lab-weapon').children[0];
+        picker.value='arrow'; picker.onchange(); assert.equal(scene.getState().actors[0].equipment.weaponId,'arrow');
+        assert.equal(scene.getState().seconds,0);
+        scene.beginStaged(); click('npc-1');
+        const before=structuredClone(scene.getState()); scene.pass(); scene.key(press('w')); scene.key(press('1'));
+        assert.deepEqual(scene.getState(),before);
+        scene.key(press('c')); assert.equal(inspected,'npc-1');
+        click('player'); assert.equal(scene.targetId(),'npc-2');
+        scene.restart(setup); assert.equal(scene.selectedId(),'player'); assert.equal(scene.targetId(),null);
+        scene.dispose();
+    } finally { t.restore(); }
 });

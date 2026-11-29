@@ -1,0 +1,38 @@
+import { applyArtwork } from './assets.js';
+import { fatigueTrack } from './combat-scene.js';
+
+export function renderPracticeFrames(state, {selectedId, targetId, onSelect, open}) {
+    const $ = id => document.getElementById(id);
+    const el = (tag,text="",cls="") => {const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
+    const me = state.actors.find(a => a.id === selectedId), cond = (icon, title) => { const i = el('i', '', `ico-${icon} bad`); i.title = title; return i; };
+    $('pcFrame').hidden = !me;
+    if (me) {
+    const visible = me.side === 'left' || open;
+    $('pcFrame').classList.toggle('foe',me.side==='right');
+    $('inspectPlayer').disabled = $('pcPortrait').disabled = !visible;
+    $('name').textContent = me.name || 'Unnamed survivor';
+    $('unitAc').textContent = visible ? `AC ${me.armorClass}` : '';
+    $('pcPortrait').textContent = (me.name || '?')[0].toUpperCase();
+    applyArtwork($('pcPortrait'), 'portraits', me.creatureKey ?? me.id, me.species);
+    $('worldHpFill').style.width = `${visible ? 100 * Math.max(0, me.hp) / me.maxHp : 0}%`;
+    $('pcHp').className = 'hp-track ' + (!visible || me.hp / me.maxHp > .6 ? '' : me.hp / me.maxHp > .3 ? 'warn' : 'low');
+    $('pcHpText').textContent = visible ? `${Math.max(0,me.hp)} / ${me.maxHp} HP` : me.hp<=0?'Down':me.hp===me.maxHp?'Uninjured':'Wounded';
+    $('pcFatigue').replaceChildren(...[visible && fatigueTrack(me)].filter(Boolean));
+    $('stats').textContent = visible ? `DX ${me.attributes.DX}` : '';
+    $('pcConds').replaceChildren(...[visible && me.poisoned && cond('poison', `Poisoned: ${Math.max(0, me.poisoned.deadline - state.round)} more rounds to take an antidote`), visible && me.bleeding && cond('bleed', 'Bleeding: bind the wound')].filter(Boolean));
+    }
+    const target=state.actors.find(a=>a.id===targetId);
+    $('foePortrait').disabled = !target || (target.side==='right' && !open);
+    const allies = state.actors.filter(a => a.ally);
+    $('partyLabel').hidden = !allies.length;
+    $('partyFrames').replaceChildren(...allies.map(a => {
+        const box = el('div', '', `frame unit-frame member${a.hp <= 0 || a.fled ? ' down' : ''}`), body = el('div', '', 'body'), line = el('div', '', 'line'), track = el('div', '', 'hp-track'), bar = el('div');
+        line.append(el('strong', a.name), el('span', `AC ${a.armorClass}`));
+        bar.style.width = `${100 * Math.max(0, a.hp) / a.maxHp}%`;
+        track.append(bar);
+        const tire = a.hp > 0 && !a.fled ? fatigueTrack(a, { text: false }) : null;
+        body.append(line, track, ...(tire ? [tire] : []), el('small', `${Math.max(0, a.hp)} / ${a.maxHp}${a.fled ? ' · Fled' : ''}`));
+        box.append(el('div', a.name[0], 'portrait'), body); box.onclick=()=>onSelect(a.id);
+        return box;
+    }));
+}

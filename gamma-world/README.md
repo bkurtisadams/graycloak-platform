@@ -574,3 +574,7 @@ Tests: 169 game tests and 3 lobby tests pass. Checked in headless Chrome: all fo
 ## v0.6.33 — tactical foundation
 
 See [release and testing notes](RELEASE-0.6.33.md) for installation, manual staging, deterministic practice combat, the shared combat tracker, fixed exploration shortcuts, artwork manifest and character-sheet corrections. Campaign exploration and the original side-based combat rules are retained; living NPC encounters are a follow-up.
+
+## v0.6.33c — combat UI refinement
+
+See [v0.6.33c release notes](RELEASE-0.6.33c.md) for independent lab selection and targeting, compact unit frames, token context menus, weapon overrides, and test instructions. Includes the preceding reset and inspector hotfixes.

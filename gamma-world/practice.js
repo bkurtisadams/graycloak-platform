@@ -4,9 +4,10 @@ import { survivorStatus } from './roster.js';
 import { loadRegion } from './world.js';
 import { characterFor } from './settlement.js';
 import { seededRandom } from './tactical-setup.js';
-import { loadArtwork, applyArtwork } from './assets.js';
+import { loadArtwork } from './assets.js';
 import { mountPracticeInspector } from './practice-inspector.js';
-import { mountCombat, fatigueTrack } from './combat-scene.js';
+import { mountCombat } from './combat-scene.js';
+import { renderPracticeFrames } from './unit-frames.js';
 await loadArtwork();
 
 const $ = id => document.getElementById(id), el = (tag, text = '', cls = '') => { const n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; };
@@ -79,37 +80,17 @@ new MutationObserver(list => { for (const m of list) for (const n of m.addedNode
 
 function setZoom(n) { zoom = Math.max(18, Math.min(96, n)); $('board').style.setProperty('--cell', zoom + 'px'); $('worldScale').style.width = zoom * 2 + 'px'; }
 function fit() { const vp = $('viewport'), sc = combat?.scene; if (!sc || !vp.clientWidth) return; setZoom(Math.floor(Math.min(vp.clientWidth / sc.cols, vp.clientHeight / sc.rows))); vp.scrollTo(0, 0); }
-function frames(state) {
-    const me = state.actors.find(a => a.id === 'player'), cond = (icon, title) => { const i = el('i', '', `ico-${icon} bad`); i.title = title; return i; };
-    $('name').textContent = me.name || 'Unnamed survivor';
-    $('unitAc').textContent = `AC ${me.armorClass}`;
-    $('pcPortrait').textContent = (me.name || '?')[0].toUpperCase();
-    applyArtwork($('pcPortrait'), 'portraits', me.species);
-    $('worldHpFill').style.width = `${100 * Math.max(0, me.hp) / me.maxHp}%`;
-    $('pcHp').className = 'hp-track ' + (me.hp / me.maxHp > .6 ? '' : me.hp / me.maxHp > .3 ? 'warn' : 'low');
-    $('pcHpText').textContent = `${me.hp} / ${me.maxHp} HP`;
-    $('pcFatigue').replaceChildren(...[fatigueTrack(me)].filter(Boolean));
-    $('stats').textContent = `${TYPE[me.species] ?? me.species} · MS ${me.attributes.MS} · DX ${me.attributes.DX}`;
-    $('pcConds').replaceChildren(...[me.poisoned && cond('poison', `Poisoned: ${Math.max(0, me.poisoned.deadline - state.round)} more rounds to take an antidote`), me.bleeding && cond('bleed', 'Bleeding: bind the wound')].filter(Boolean));
-    const allies = state.actors.filter(a => a.ally);
-    $('partyLabel').hidden = !allies.length;
-    $('partyFrames').replaceChildren(...allies.map(a => {
-        const box = el('div', '', `frame unit-frame member${a.hp <= 0 || a.fled ? ' down' : ''}`), body = el('div', '', 'body'), line = el('div', '', 'line'), track = el('div', '', 'hp-track'), bar = el('div');
-        line.append(el('strong', a.name), el('span', `AC ${a.armorClass}`));
-        bar.style.width = `${100 * Math.max(0, a.hp) / a.maxHp}%`;
-        track.append(bar);
-        const tire = a.hp > 0 && !a.fled ? fatigueTrack(a, { text: false }) : null;
-        body.append(line, track, ...(tire ? [tire] : []), el('small', `${Math.max(0, a.hp)} / ${a.maxHp}${a.fled ? ' · Fled' : ''}`));
-        box.append(el('div', a.name[0], 'portrait'), body);
-        return box;
-    }));
+function frames(state, selectedId = combat?.selectedId(), targetId = combat?.targetId()) {
+    renderPracticeFrames(state,{selectedId,targetId,open:$('openStats').checked,onSelect:id=>combat?.selectUnit(id)});
     const isStaged = !state.turn && state.status === 'active';
     if (wasStaged && state.turn && state.status === 'active') $('scenarioSettings').open = false;
     wasStaged = isStaged;
     $('dayLabel').textContent = !state.turn && state.status === 'active' ? 'Scene setup' : state.status === 'active' ? `Round ${state.round}` : 'Fight over';
 }
 const inspector = mountPracticeInspector($('practiceInspector'), () => combat);
-$('inspectPlayer').onclick = () => inspector.open('player');
+$('inspectPlayer').onclick = $('pcPortrait').onclick = () => inspector.open(combat?.selectedId());
+$('foePortrait').onclick = () => inspector.open(combat?.targetId());
+document.addEventListener('click',e=>{if(!e.target.closest?.('#tokenMenu')) $('tokenMenu').hidden=true;});
 function begin() {
     try {
         const config = options();
