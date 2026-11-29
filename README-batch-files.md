@@ -11,6 +11,7 @@ well as run from a prompt.
 | `test-rules.bat` | The security rules. Checks the two rules files match first, then starts the emulator, runs the suite, and shuts it down. |
 | `emulator.bat` | Starts the emulator and leaves it running, for repeated test runs or the emulator UI at http://127.0.0.1:4000 |
 | `serve-traveller.bat` | Serves the Traveller client at http://localhost:8080/client/index.html |
+| `gw.bat` | Serves the repository root and opens the Gamma World game at http://localhost:8080/gamma-world/ (uses port 8080 too, so not alongside `serve-traveller.bat` or the emulator) |
 
 ## The one gotcha
 

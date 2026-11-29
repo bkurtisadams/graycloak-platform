@@ -69,7 +69,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         setup = options;
         const old = campaign ? entry.encounter : null, pending = campaign ? entry.pendingEncounter : null;
         if (!campaign) base = { ...setup.character, antidotes: [...(setup.antidotes ?? [])] };
-        const allies = campaign ? partyFor(entry, base) : Array.from({ length: setup.allies ?? 0 }, (_, i) => ({ ...gw.generateCompanion({ species: 'animal', stock: PRACTICE_STOCK[i % 4], name: PRACTICE_NAMES[i % 4] }), moraleAdjust: gw.leadership(base, 'animal').morale }));
+        const allies = campaign ? partyFor(entry, base) : Array.from({ length: setup.allies ?? 0 }, (_, i) => { const made = gw.generateCompanion({ species: 'animal', stock: PRACTICE_STOCK[i % 4], name: PRACTICE_NAMES[i % 4] }); return { ...made, equipment: setup.allyWeapon ? { ...made.equipment, weaponId: setup.allyWeapon } : made.equipment, moraleAdjust: gw.leadership(base, 'animal').morale }; });
         const fresh = old ?? gw.createEncounter(base, {
             unwary: !!pending?.unwary, allies,
             definition: pending?.definition ?? setup?.definition ?? null,

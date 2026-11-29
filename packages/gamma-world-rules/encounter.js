@@ -138,16 +138,57 @@ function attackInRange(a, t, action, mode) { const d = dist(a, t); if (action ==
     return d <= 10; return false; }
 export function planPlayer(s, plan) { if (s.status !== 'active')
     throw Error('Encounter ended'); return validatePlan(s, s.actors.find(a => a.id === 'player'), plan); }
-function aiPlan(s, a) { const t = s.actors.filter(x => x.side !== a.side && active(x)).sort((p, q) => dist(a, p) - dist(a, q))[0] ?? s.actors.find(x => x.side !== a.side); const action = a.natural ? 'natural' : a.radiate ? 'radiate' : 'weapon', reach = action === 'radiate' ? a.radiate.range : GRID_METERS * Math.SQRT2 + 1e-8; if (!active(t) || action === 'weapon' && getWeapon(a.equipment.weaponId).wc <= weaponFatigue(a))
-    return { action: 'rest', move: { x: a.x, y: a.y }, pace: 'normal' }; if (dist(a, t) <= reach)
-    return { action, targetId: t.id, mode: 'melee', move: { x: a.x, y: a.y }, pace: 'normal' }; /* Close by the way round: squares are ranked by steps to the target around walls, then by distance. */ const steps = flood(s, t), rank = p => (steps.get(`${p.x},${p.y}`) ?? 1e6) + dist(p, t) / 1e4, span = Math.ceil(movementLimit(a) / GRID_METERS); let best = { x: a.x, y: a.y }, d = rank(a); for (let y = Math.max(0, a.y - span); y <= Math.min(s.height - 1, a.y + span); y++)
-    for (let x = Math.max(0, a.x - span); x <= Math.min(s.width - 1, a.x + span); x++) {
-        const nd = rank({ x, y });
-        if (nd < d && findPath(s, a.id, x, y) !== null) {
-            best = { x, y };
-            d = nd;
+// How a creature or companion fights without orders (automated-referee policy; the book gives none):
+// 1. Sonic Attack when it is ready, a foe is inside it and no friend is.
+// 2. Hand to hand with anyone adjacent. A fighter whose only weapon is a missile weapon keeps shooting.
+// 3. A ranged attack (missile weapon, Heat Generation, Radiated Eyes, Mental Blast, a creature's radiation) at the
+//    nearest foe in range with a clear line of sight.
+// 4. With a ranged attack but no shot: walk, at normal pace, to the nearest square that gives one, and shoot from it.
+// 5. Otherwise close in by the way round walls.
+const AI_POWERS = [['physical-10', 15], ['plant-16', 15], ['physical-37', 10], ['mental-24', 15]], AI_SONIC = ['physical-42', 'plant-33'];
+function powerReady(s, a, id) { const last = a.uses?.[id]; if (last == null) return true; return s.round - last >= (id === 'mental-24' ? 2 : PHYSICAL_POWER_RULES[{ 'plant-16': 'physical-10', 'plant-33': 'physical-42' }[id] ?? id].interval); }
+function aiPlan(s, a) {
+    const foes = s.actors.filter(x => x.side !== a.side && active(x)).sort((p, q) => dist(a, p) - dist(a, q)), t = foes[0] ?? s.actors.find(x => x.side !== a.side);
+    const here = { x: a.x, y: a.y }, stay = { move: here, pace: 'normal' }, has = id => !!a.mutations?.includes(id), weaponId = a.equipment?.weaponId ?? null;
+    const tired = !!weaponId && getWeapon(weaponId).wc <= weaponFatigue(a), bow = !!weaponId && modeFor(a) === 'missile';
+    if (!active(t))
+        return { action: 'rest', ...stay };
+    const sonic = AI_SONIC.find(id => has(id) && powerReady(s, a, id));
+    if (sonic && foes.some(f => dist(a, f) <= 10) && !s.actors.some(x => x.id !== a.id && x.side === a.side && active(x) && dist(a, x) <= 10))
+        return { action: sonic, targetId: t.id, ...stay };
+    const hand = a.natural ? 'natural' : has('physical-7') ? 'physical-7' : weaponId && !bow && !tired ? 'weapon' : null, beside = foes.find(f => adjacent(a, f));
+    if (beside && hand)
+        return { action: hand, targetId: beside.id, mode: 'melee', ...stay };
+    const ranged = [];
+    if (bow && !tired) ranged.push({ action: 'weapon', mode: 'missile', range: 2 * getWeapon(weaponId).range });
+    for (const [id, range] of AI_POWERS) if (has(id) && powerReady(s, a, id)) ranged.push({ action: id, range, skip: id === 'mental-24' ? 'robot' : null });
+    if (!a.natural && a.radiate) ranged.push({ action: 'radiate', range: a.radiate.range });
+    const shot = from => { for (const o of ranged) { const f = foes.find(f => f.species !== o.skip && dist(from, f) <= o.range && lineOfSight(s, from, f)); if (f) return { action: o.action, targetId: f.id, mode: o.mode ?? 'melee' }; } return null; };
+    const now = shot(here);
+    if (now)
+        return { ...now, ...stay };
+    const span = Math.ceil(movementLimit(a) / GRID_METERS);
+    if (ranged.length) {
+        let best = null;
+        for (let y = Math.max(0, a.y - span); y <= Math.min(s.height - 1, a.y + span); y++)
+            for (let x = Math.max(0, a.x - span); x <= Math.min(s.width - 1, a.x + span); x++) {
+                const path = findPath(s, a.id, x, y), plan = path?.length ? shot({ x, y }) : null, cost = plan ? pathDistance(a, path) : 0;
+                if (plan && (!best || cost < best.cost)) best = { ...plan, move: { x, y }, pace: 'normal', cost };
+            }
+        if (best) { const { cost, ...plan } = best; return plan; }
+    }
+    if (!hand && !ranged.length && tired)
+        return { action: 'rest', ...stay };
+    /* Close by the way round: squares are ranked by steps to the target around walls, then by distance. */
+    const reach = GRID_METERS * Math.SQRT2 + 1e-8, steps = flood(s, t), rank = p => (steps.get(`${p.x},${p.y}`) ?? 1e6) + dist(p, t) / 1e4;
+    let best = here, d = rank(a);
+    for (let y = Math.max(0, a.y - span); y <= Math.min(s.height - 1, a.y + span); y++)
+        for (let x = Math.max(0, a.x - span); x <= Math.min(s.width - 1, a.x + span); x++) {
+            const nd = rank({ x, y });
+            if (nd < d && findPath(s, a.id, x, y) !== null) { best = { x, y }; d = nd; }
         }
-    } return { action: dist(best, t) <= reach ? action : 'advance', targetId: t.id, mode: 'melee', move: best, pace: 'normal' }; }
+    return { action: hand && dist(best, t) <= reach ? hand : 'advance', targetId: t.id, mode: 'melee', move: best, pace: 'normal' };
+}
 function note(s, msg) { s.log.push(msg); }
 function moveActor(s, a, p) { if (!active(a))
     return false; const to = p.move; if (!to)
@@ -341,7 +382,7 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
         if (t && active(t) && !a.natural && a.radiate && dist(a, t) <= a.radiate.range)
             attack(s, a, t, { ...p, action: 'radiate' }, rng);
         else if (t && active(t) && adjacent(a, t))
-            attack(s, a, t, { ...p, action: a.natural ? 'natural' : 'weapon', mode: 'melee' }, rng);
+            attack(s, a, t, { ...p, action: a.natural ? 'natural' : 'weapon', mode: a.natural ? 'melee' : modeFor(a) }, rng);
     }
     a.fightRounds++;
     return;

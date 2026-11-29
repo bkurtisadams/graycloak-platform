@@ -517,3 +517,21 @@ Open rulings are listed in the audit under "Still open".
 
 Tests: 160 game tests and 3 lobby tests pass.
 
+## v0.6.30 — ranged AI and line of sight; gw.bat
+
+Extract over v0.6.29 at the repository root. No save or schema changes. No rule changed; this is how creatures and companions choose what to do.
+
+- `gw.bat` at the repository root serves it on port 8080 and opens the game. Double-click it; close the window to stop.
+- Creatures and companions with a ranged attack use it from range instead of walking into melee: a missile weapon (bow, sling, crossbow), Heat Generation, Radiated Eyes, Mental Blast, or a creature's radiation.
+- They need a clear line of sight. With no shot they walk, at normal pace, to the nearest square that gives one and shoot from there the same round. Nothing shoots through a wall.
+- A fighter with only a missile weapon keeps shooting when someone is adjacent. One with a hand weapon or natural attack fights hand to hand when a foe is beside it, and uses a power from range when one is ready.
+- Companions use Sonic Attack only when no friend stands inside its 10 m; Electrical Generation when a foe is adjacent.
+- Powers recover as the rules say (Heat Generation every third round, and so on); in between the companion fights with its weapon.
+- Practice combat can give weapon-carrying opponents a bow, sling or crossbow, and give companions bows or slings, to try ranged fights and cover.
+
+Automated-referee policies (not from the book): the order of choices above; shooting past allies or into a melee carries no penalty and no risk to friends; ranged fighters do not back away to keep their distance and do not seek cover.
+
+In the campaign today the only ranged fighters are followers and hirelings whose rolled mutations include an attack power, and creatures with a radiation aura. No creature in the bestiary carries a missile weapon yet, and hirelings are armed from a hand-weapon list.
+
+Tests: 165 game tests and 3 lobby tests pass. Checked in headless Chrome: practice on ruins with bows on both sides, a campaign fight, and a fight in the Ape Village.
+
