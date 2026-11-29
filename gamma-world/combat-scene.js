@@ -92,6 +92,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         commit(staged ? fresh : gw.beginInteractive(fresh, { rng }), old);
         targetId = null;
         auto = null;
+        picked = null;
         printed = old ? Math.min(initialPrinted, state.log.length) : 0;
         scene = { id: 'combat', name: 'Combat', layout: 'square', cols: state.width, rows: state.height, open: { x: 0, y: 0, cols: state.width, rows: state.height }, cellMeters: 3, scale: { cells: 2, label: '6 m' }, sites: [], blocked: new Set(state.blocked.map(b => `${b.x},${b.y}`)), parent: null, home: state.field?.sceneId ?? null };
         const board = $('board');
@@ -283,6 +284,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (!state) return;
         tracker();
         if (staged) {
+            showResult(false);
             drawBoard(false); drawFoe();
             const b = make('button', 'Begin Combat', 'primary'); b.type = 'button'; b.onclick = beginStaged;
             $('combatBar').replaceChildren(b);

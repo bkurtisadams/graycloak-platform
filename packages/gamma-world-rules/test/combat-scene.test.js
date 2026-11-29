@@ -313,3 +313,32 @@ test('manual practice deployment preserves target and positions, consumes no rou
         scene.dispose(); assert.equal(t.make('combatTracker').hidden,true);
     } finally { t.restore(); }
 });
+
+test('victory banner New encounter removes overlay and returns to fresh manual setup', async () => {
+    const t = await fight('long-sword', { creature:'badder', count:1 });
+    try {
+        const host = new Element();
+        host.querySelector = selector => host.children.find(n => '.' + n.className === selector);
+        host.append = n => { host.children.push(n); n.remove = () => { host.children = host.children.filter(x => x !== n); }; };
+        t.make('viewport').parentElement = host;
+        const base = gw.generateCharacter({species:'psh',name:'Reset survivor',rng:()=>.9});
+        const ch = gw.deriveCharacter(base,gw.mutationDraft(base,'selected'),[],{armorId:'hide',weaponId:'long-sword',acquired:['physical-17']});
+        const setup = {character:ch,creature:'badder',count:1,ground:'clear',seed:'reset',manualSetup:true,surprise:false,hostile:true};
+        const scene = t.mountCombat({root:t.root,practice:setup,onExit:()=>scene.restart(setup)});
+        const initial = structuredClone(scene.getState());
+        scene.beginStaged();
+        // Force a terminal state to isolate the result-overlay lifecycle from combat dice.
+        scene.getState().status = 'victory';
+        scene.render();
+        const banner = host.querySelector('.result-banner');
+        assert.ok(banner);
+        banner.children.find(n=>n.tag==='button').onclick();
+        assert.equal(host.querySelector('.result-banner'),undefined);
+        assert.equal(scene.isStaged(),true);
+        assert.deepEqual(scene.getState(),initial);
+        assert.equal(t.make('combatBar').children[0].textContent,'Begin Combat');
+        scene.beginStaged();
+        assert.equal(scene.isStaged(),false);
+        scene.dispose();
+    } finally { t.restore(); }
+});

@@ -111,6 +111,7 @@ function begin() {
     try {
         const config = options();
         wasStaged = true;
+        $('scenarioSettings').open = true;
         $('messages').replaceChildren(); $('events').replaceChildren();
         if (combat) combat.restart(config);
         else { combat = mountCombat({ openStats: () => $('openStats').checked, practice: config, onChange: frames, onExit: begin }); frames(combat.getState()); }
