@@ -69,7 +69,7 @@ const EDEN_VALLEY = build({
         // The trading post is a placeholder on the old road north of the gate.
         { id: 'trading-post', at: [984, 694], name: 'Trading post', kind: 'town' },
         { id: 'apes', at: [573, 225], name: 'Ape Village', kind: 'exit', to: 'ape-village', arrive: 'gate', label: 'Enter the Ape Village' },
-        { id: 'complex', at: [727, 187], name: 'Complex entrance', kind: 'place' },
+        { id: 'complex', at: [727, 187], name: 'Complex entrance', kind: 'exit', to: 'ancient-annex', arrive: 'entrance', label: 'Enter the Ancient annex' },
         { id: 'rats', at: [576, 401], name: 'Rats', kind: 'place' },
         { id: 'bears', at: [771, 298], name: 'Bears', kind: 'place' },
         { id: 'badgers', at: [562, 523], name: 'Badgers', kind: 'place' },
@@ -112,6 +112,21 @@ const APE_VILLAGE = build({
     start: 'gate',
 });
 
+// An explicitly provisional, authored demonstration site for living encounters. The outer valley map is unchanged.
+const ANCIENT_ANNEX = build({
+    id:'ancient-annex', rev:1, name:'Ancient annex', parent:'eden-valley', interior:true,
+    cols:24, rows:16, cellMeters:3, minutesPerCell:0, scale:{cells:2,label:'6 m'},
+    walls:[...ring(0,0,23,15), ...fill(8,1,8,5), ...fill(8,9,8,14), ...fill(16,1,16,4), ...fill(16,8,16,14), ...fill(11,11,13,12)],
+    cover:[[11,5,'light'],[14,9,'heavy'],[19,5,'light']],
+    sites:[{id:'entrance',x:0,y:7,name:'Valley exit',kind:'exit',to:'eden-valley',arrive:'complex',label:'Leave the Ancient annex'},
+        {id:'hall',x:12,y:7,name:'Central hall',kind:'place'}, {id:'cache',x:21,y:6,name:'Ancient equipment cache',kind:'ruin'}],
+    start:'entrance',
+    living:{creature:'badder', disposition:'hostile', detectionMeters:12, spawns:[
+        {id:'annex-guard-1',x:13,y:7,patrol:[{x:13,y:7},{x:13,y:6},{x:14,y:6},{x:14,y:7}]},
+        {id:'annex-guard-2',x:19,y:6,patrol:[{x:19,y:6},{x:20,y:6},{x:20,y:7},{x:19,y:7}]}
+    ]}
+});
+
 // The original 20 x 12 test grid, kept so saves and tests from before scenes still resolve.
 const LEGACY = build({
     id: 'legacy',
@@ -132,7 +147,7 @@ const LEGACY = build({
 });
 
 // The country outside the valley comes from the campaign map (world.js) and is registered once that has loaded.
-export const SCENES = { [EDEN_VALLEY.id]: EDEN_VALLEY, [APE_VILLAGE.id]: APE_VILLAGE, [LEGACY.id]: LEGACY };
+export const SCENES = { [EDEN_VALLEY.id]: EDEN_VALLEY, [APE_VILLAGE.id]: APE_VILLAGE, [LEGACY.id]: LEGACY, [ANCIENT_ANNEX.id]: ANCIENT_ANNEX };
 export function registerScene(definition) { return SCENES[definition.id] = build(definition); }
 export const hasScene = id => Object.hasOwn(SCENES, id);
 export const FIRST_SCENE = EDEN_VALLEY.id;

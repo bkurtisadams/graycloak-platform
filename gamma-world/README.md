@@ -1,6 +1,6 @@
-# Current release: v0.6.33f
+# Current release: v0.6.34
 
-See [Unified Canvas and Token Controls](RELEASE-0.6.33f.md) for current movement, shortcuts, install and verification. The historical sections below describe earlier releases; superseded control instructions do not apply.
+See [Living Encounters](RELEASE-0.6.34.md) for persistent local actors, detection, encounter transitions, install and verification. The [Unified Canvas and Token Controls](RELEASE-0.6.33f.md) document remains the reference for movement and shortcuts. The historical sections below describe earlier releases; superseded control instructions do not apply.
 
 # Gamma World 1e — v0.4.0 ancient technology lab
 

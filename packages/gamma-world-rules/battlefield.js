@@ -90,6 +90,18 @@ export function deploy(field, { allies = 0, enemies = 1, rng = Math.random } = {
     const wall = new Set(field.blocked.map(p => key(p.x, p.y))), me = field.player, steps = flood({ ...field, blocked: wall }, me);
     const cells = [...steps.keys()].map(k => { const [x, y] = k.split(',').map(Number); return { x, y, steps: steps.get(k), m: Math.hypot(x - me.x, y - me.y) * 3 }; });
     const taken = new Set([key(me.x, me.y)]), take = c => { taken.add(key(c.x, c.y)); return { x: c.x, y: c.y }; }, open = c => !taken.has(key(c.x, c.y));
+    // Reserve pre-existing scene actors before placing followers; never redeploy enemies.
+    const fixed = field.sceneActors;
+    if (fixed) {
+        if (fixed.length !== enemies) throw Error('Scene actor count mismatch');
+        const foes = fixed.map(a => {
+            if (!Number.isInteger(a.x) || !Number.isInteger(a.y) || a.x < 0 || a.y < 0 || a.x >= field.width || a.y >= field.height || wall.has(key(a.x,a.y)) || !open(a)) throw Error('Scene actor position is blocked or occupied');
+            return take(a);
+        });
+        const friends = [...cells].sort((a,b)=>a.steps-b.steps||a.m-b.m).filter(open).slice(0,allies).map(take);
+        if(friends.length!==allies) throw Error('No room for companions on this map');
+        return {player:{x:me.x,y:me.y},allies:friends,enemies:foes};
+    }
     const near = [...cells].sort((a, b) => a.steps - b.steps || a.m - b.m);
     const friends = near.filter(open).slice(0, allies).map(take);
     const seen = cells.filter(c => open(c) && clearSight(wall, me, c)), far = seen.filter(c => c.m >= 30);

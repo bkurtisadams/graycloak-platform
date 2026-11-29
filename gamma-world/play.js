@@ -8,12 +8,13 @@ import { sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepTowa
 import { loadRegion } from './world.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
 import { mountSheet } from './sheet.js';
-import { renderCombatFrames, renderEmptySelected } from './unit-frames.js';
+import { renderCombatFrames, renderEmptySelected, renderSelectedUnit } from './unit-frames.js';
 import { mountCanvasControls } from './canvas-controller.js';
 import { mountKeyboardSettings } from './keyboard-settings.js';
 import { gridStep, isMovementKey } from './grid-adapter.js';
 import { showMovePreview, clearMovePreview } from './movement-controller.js';
 import { renderTokenMenu } from './token-menu.js';
+import { initializeLiving, sceneActors, activeSceneActors, advanceLiving, explorationPath, livingField, requestLivingEncounter, detects, living } from './living-encounters.js';
 import { party, followers, seekCompanion, approach, takeOn, dismiss, payWages, describe, WAGE, OFFER } from './party.js';
 // The country outside the valley is read from the campaign map before the first draw. Without it the valley still plays.
 await loadArtwork();
@@ -36,6 +37,37 @@ const cellOf = e => { const b = e.target.closest?.('.cell'); return b && b.datas
 const idle = () => !opening && !combat && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter);
 const centre = (sc, p) => sc.layout === 'hex' ? { x: p.x * worldZoom + worldZoom * 2 / 3, y: (p.y + (p.x & 1) / 2 + .5) * worldZoom * HEX_H } : { x: (p.x + .5) * worldZoom, y: (p.y + .5) * worldZoom };
 let selected = null, hovered = null, worldSelected = false, lastWorldClick = 0;
+let worldUnit = null, worldTarget = null, worldHovered = null, lastLocalClick=null;
+const knownStats=()=>localStorage.getItem('graycloak.gw.creatureStats')==='open';
+const localActors=()=>sceneActors(entry,homeScene()).filter(a=>!a.fled);
+const visibleActors=()=>!entry?[]:localActors().filter(a=>living(a)&&detects(homeScene(),a,entry.position,30));
+const localActor=id=>visibleActors().find(a=>a.id===id);
+function selectLocal(id) {worldUnit=id==='player'||localActor(id)?id:null;worldSelected=worldUnit==='player';drawFrames();drawLocalTokens();$('engageLocal').disabled=!idle()||!worldSelected;}
+function targetLocal(id) {worldTarget=localActor(id)&&living(localActor(id))?id:null;selected=null;render();}
+function engageLocal(id) {if(!idle()||!localActor(id)||!living(localActor(id)))return;stop();entry=updateEntry(entry.id,e=>requestLivingEncounter(e,homeScene(),{hostile:true}));if(entry.pendingEncounter){log(`${c.name||'The survivor'} confronts ${localActor(id).name}.`);beginCombat();}}
+function clearLocalTokens() {
+    for(const old of $('board').querySelectorAll('.local-actor')) {old.classList.remove('local-actor','actor','selected','targeted-unit','local-hostile');if(old.dataset.actor!=='player')delete old.dataset.actor;delete old.dataset.target;for(const token of old.querySelectorAll('.token,.token-caption'))token.remove();}
+}
+function drawLocalTokens() {
+    const sc=homeScene(),board=$('board');
+    clearLocalTokens();
+    for(const cell of board.querySelectorAll('.player'))cell.classList.toggle('selected-token',worldSelected);
+    if(!entry||!sc.living||combat)return;
+    for(const a of visibleActors()) {
+        if(!living(a))continue;
+        const cell=board.children[a.y*sc.cols+a.x];if(!cell||cell.dataset.actor==='player')continue;
+        cell.classList.add('local-actor','actor','local-hostile');cell.classList.toggle('selected',worldUnit===a.id);cell.classList.toggle('targeted-unit',worldTarget===a.id);cell.dataset.actor=a.id;cell.dataset.target=a.id;
+        const token=el('span',a.name[0]+(a.name.match(/\d+$/)?.[0]??''));token.className='token npc';applyArtwork(token,'tokens',a.creatureKey??a.id);const name=el('small',a.name);name.className='token-caption';cell.append(token,name);
+    }
+}
+function drawLocalTarget() {
+    const a=localActor(worldTarget);if(!a||!living(a)){worldTarget=null;$('foeFrame').hidden=true;return false;}
+    $('foeFrame').hidden=false;$('targetFrame').hidden=true;$('foePortrait').disabled=!knownStats();$('foePortrait').textContent=a.name[0];applyArtwork($('foePortrait'),'portraits',a.creatureKey??a.id);
+    $('foeName').textContent=a.name;$('foeAc').textContent=knownStats()?`AC ${a.armorClass}`:'';
+    const bands=Math.ceil(4*a.hp/a.maxHp);[...$('foeBands').children].forEach((b,i)=>b.className=i<bands?'on':'');
+    $('foeState').textContent=`${Math.round(gw.distance(entry.position,a))} m · ${a.hp===a.maxHp?'Uninjured':'Wounded'}`;
+    $('foeAttack').textContent='Exploration · Right-click to initiate an encounter';return true;
+}
 const thing = p => { const sc = scene(); return sc.sites.find(s => s.x === p.x && s.y === p.y) ?? (sc.places ?? []).find(s => s.x === p.x && s.y === p.y) ?? (sc.secrets ?? []).find(s => s.x === p.x && s.y === p.y && (entry?.found ?? []).includes(s.id)) ?? null; };
 const KIND = { ground: '', exit: 'Way out', town: 'Settlement', encounter: 'Unexplored', ruin: 'Ruin', place: 'Landmark', fortification: 'Fortress', village: 'Village', 'robot-farm': 'Robot farm' };
 const TERRAIN_FILL = {"plains": "#9c9a6c", "grassland": "#a3a06a", "clear": "#a09d70", "coast": "#aaa67c", "hills": "#928657", "forested-hill": "#69744a", "mountains": "#857b68", "snow-mountains": "#b9b7ae", "forested-mountains": "#5f6851", "forest": "#48613c", "woods": "#526a44", "heavy-forest": "#2b4638", "marsh": "#4d6a5c", "swamp": "#45604f", "desert": "#a48a5e", "badlands": "#96805a", "wasteland": "#96805a", "water": "#476d7c", "sea": "#3f6474", "lake": "#4b7383", "river": "#4b7383", "ruins": "#7d6657", "city": "#74605a", "radioactive": "#7c7a45", "unknown": "#3f4a3d"};
@@ -86,6 +118,7 @@ let drawn = null;
 function drawScene() {
     const sc = scene(), board = $('board');
     drawn = sc.id;
+    worldUnit=worldSelected?'player':null;worldTarget=null;worldHovered=null;
     const hex = sc.layout === 'hex';
     board.classList.toggle('hex', hex);
     board.style.setProperty('--cols', sc.cols);
@@ -93,6 +126,7 @@ function drawScene() {
     board.style.gridTemplateColumns = `repeat(${sc.cols},var(--cell))`;
     board.style.gridTemplateRows = `repeat(${sc.rows},var(--cell))`;
     board.classList.toggle('has-image', !!sc.image);
+    board.classList.toggle('living-map',!!sc.living);
     board.style.backgroundImage = sc.image ? `url("${sc.image.src}")` : '';
     board.style.backgroundSize = sc.image ? `calc(var(--cell) * ${sc.image.width / sc.pixelsPerCell}) calc(var(--cell) * ${sc.image.height / sc.pixelsPerCell})` : '';
     const cells = [];
@@ -163,16 +197,18 @@ function render() {
     if (combat) { combat.render(); return; }
     const sc = scene(), board = $('board');
     if (drawn !== sc.id) drawScene();
+    clearLocalTokens();
     for (const old of board.querySelectorAll('.player')) { old.classList.remove('player', 'party','selected-token'); delete old.dataset.actor; if (old.firstChild?.nodeType === 3) old.firstChild.remove(); }
     if (entry) { const cell = board.children[entry.position.y * sc.cols + entry.position.x]; if (cell) { cell.classList.add('player'); cell.dataset.actor='player'; cell.classList.toggle('selected-token',worldSelected); cell.classList.toggle('party', party(entry).length > 0); cell.dataset.initial = (c?.name || 'P')[0].toUpperCase(); cell.prepend('PC'); } }
     $('worldScale').style.width = worldZoom * sc.scale.cells + 'px';
-    drawFrames();
+    if(worldUnit&&worldUnit!=='player'&&!localActor(worldUnit))worldUnit=null;
+    drawLocalTokens();drawFrames();
     $('dayLabel').textContent = entry ? clockOf(entry).text : '';
     const dot = (cls, x, y) => mapDot(sc, cls, x, y);
     const north = el('i', 'N ↑'), view = el('i');
     north.className = 'north';
     view.className = 'view';
-    $('minimap').replaceChildren(...(sc.image || sc.layout === 'hex' ? [] : [...sc.blocked].map(k => dot('w', ...k.split(',').map(Number)))), ...sc.sites.map(p => dot('s', p.x, p.y)), ...(entry ? [dot('p', entry.position.x, entry.position.y)] : []), view, north);
+    $('minimap').replaceChildren(...(sc.image || sc.layout === 'hex' ? [] : [...sc.blocked].map(k => dot('w', ...k.split(',').map(Number)))), ...sc.sites.map(p => dot('s', p.x, p.y)), ...(entry ? [dot('p', entry.position.x, entry.position.y)] : []), ...visibleActors().filter(living).map(a=>dot('e',a.x,a.y)), view, north);
     drawView();
     const s = atSite();
     $('site').textContent = s?.name || (sc.terrain && entry ? sc.terrainNames[sc.terrain[entry.position.y * sc.cols + entry.position.x]] : sc.parent ? sc.name : 'Wilderness');
@@ -197,13 +233,14 @@ function render() {
     const heal = c?.effects?.totalHealing ? healState() : null;
     $('powerDivider').hidden = !heal;
     $('worldPowers').replaceChildren(...(heal ? [heal.button] : []));
+    $('engageLocal').hidden=!localActor(worldTarget);$('engageLocal').disabled=!idle()||!worldSelected;
     assignFixedSlots(worldArea.querySelectorAll('.world-controls button'));
     $('placeTitle').textContent = $('site').textContent;
     drawTarget();
     sheet.render();
     if (!combat && !opening) flushNews();
 }
-function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected = true; try {
+function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected = true; worldUnit='player';worldTarget=null;worldHovered=null; try {
     entry = selectRecord(id);
     if (entry.wizardDraft) throw Error('Finish this draft from Character Select before playing.');
     c = characterFor(entry);
@@ -213,6 +250,7 @@ function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected 
     else if (entry.scene && (getScene(entry.scene).rev ?? null) !== (entry.sceneRev ?? null)) entry = updateEntry(id, e => ({ ...e, ...startOf(e.scene) }));
     if (c.hp > 0 && !entry.started)
         entry = updateEntry(id, e => ({ ...e, started: true, domars: purse(e), owned: owned(e) }));
+    if(homeScene().living && entry.livingScenes?.[entry.scene]?.rev!==homeScene().rev && !entry.encounter && !entry.pendingEncounter)entry=updateEntry(id,e=>initializeLiving(e,homeScene()));
     say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Select your token, then drag it or use movement keys. On hexes use Q W E / Z S C (A/D also work). Click a landmark to plan a route; Enter travels there.');
 }
 catch (e) {
@@ -252,8 +290,10 @@ function drawRoute(target, name) {
     return r;
 }
 function drawTarget() {
+    if(combat)return;
     const frame = $('targetFrame'), sc = scene();
-    for (const old of $('board').querySelectorAll('.cell.selected')) old.classList.remove('selected');
+    for (const old of $('board').querySelectorAll('.cell.selected:not(.local-actor)')) old.classList.remove('selected');
+    if(drawLocalTarget()){drawRoute(null);return;}
     if (!selected || !entry) { frame.hidden = !entry; $('targetTitle').textContent='No destination selected'; $('targetKind').textContent='';$('targetRoute').textContent='Click a landmark to plan travel';$('targetNote').textContent='';$('targetNote').hidden=true;$('targetGo').hidden=true;drawRoute(null); return; }
     $('board').children[selected.y * sc.cols + selected.x]?.classList.add('selected');
     const here = selected.x === entry.position.x && selected.y === entry.position.y, r = here ? null : drawRoute(selected, selected.kind === 'ground' ? '' : selected.name);
@@ -271,15 +311,18 @@ function drawTarget() {
 const groundAt = p => { const sc = scene(); return { x: p.x, y: p.y, name: sc.terrain ? sc.terrainNames?.[sc.terrain[p.y * sc.cols + p.x]] ?? 'Open ground' : 'Open ground', kind: 'ground' }; };
 const sameSpot = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y;
 function goToSelected() { if (!selected || !idle() || sameSpot(selected, entry.position)) return false; const to = { x: selected.x, y: selected.y }; walkTo(to); return true; }
-function selectWorld(on) {worldSelected=!!on;drawFrames();for(const cell of $('board').querySelectorAll('.player'))cell.classList.toggle('selected-token',worldSelected);}
+function selectWorld(on) {selectLocal(on?'player':null);}
 $('board').addEventListener('click', e => {
     const p=cellOf(e);if(!p||combat||!entry)return;document.activeElement?.blur?.();
     if(p.el.dataset.actor==='player'){const now=Date.now();selectWorld(true);if(now-lastWorldClick<450){lastWorldClick=0;sheet.show('sheet');}else lastWorldClick=now;return;}
     lastWorldClick=0;
+    if(p.el.dataset.actor&&p.el.dataset.actor!=='player'){const id=p.el.dataset.actor,now=Date.now(),twice=lastLocalClick?.id===id&&now-lastLocalClick.time<450;lastLocalClick=twice?null:{id,time:now};stop();selectLocal(id);if(twice)inspectCombatUnit(id);return;}
+    lastLocalClick=null;
     const site=thing(p);
-    if(site&&idle()){selectWorld(false);if(sameSpot(selected,p)){goToSelected();return;}selected=site;drawTarget();return;}
+    if(site&&idle()){worldTarget=null;$('engageLocal').hidden=true;selectWorld(false);if(sameSpot(selected,p)){goToSelected();return;}selected=site;drawTarget();return;}
     selectWorld(false);selected=null;drawTarget();
 });
+$('engageLocal').onclick=()=>engageLocal(worldTarget);
 $('targetGo').onclick = () => { document.activeElement?.blur?.(); goToSelected(); };
 const clockTotal = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
 // Route movement through uncharted country: one d6 check each day and each night, a six is an encounter (ENCOUNTERS).
@@ -338,10 +381,17 @@ function stepPlan(sc, p, awake = entry.awake ?? 0, from = entry.position) {
     return gw.marchTime(walkMinutes(sc, from, p, forced && gw.restState(awake).exhausted), awake, { forced });
 }
 // Clicking walks the way that takes least time, which on the region means keeping to roads and easier ground.
-const wayTo = (sc, target) => scenePath(sc, entry.position, target, sc.route ? (a, b) => walkMinutes(sc, a, b) : sc.layout==='hex'?null:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y));
+const wayTo = (sc, target) => explorationPath(sc,activeSceneActors(entry,sc), entry.position, target, sc.route ? (a, b) => walkMinutes(sc, a, b) : sc.layout==='hex'?null:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y));
 function takeStep(p) {
     const sc = scene(), from = clockTotal(entry), plan = stepPlan(sc, p);
-    entry = updateEntry(entry.id, d => addMinutes({ ...d, position: p, steps: (d.steps ?? 0) + 1, awake: plan.awake }, plan.total));
+    let contact=null;
+    if(sc.living && explorationPath(sc,activeSceneActors(entry,sc),entry.position,p)?.length!==1){stop();render();say('The route is blocked by an actor or wall.');return true;}
+    entry = updateEntry(entry.id, d => {
+        const moved=addMinutes({ ...d, position: p, steps: (d.steps ?? 0) + 1, awake: plan.awake }, plan.total);
+        const result=advanceLiving(moved,sc);contact=result.detected;return result.entry;
+    });
+    if(contact){stop();render();log(`Alert! ${contact.name} detects the party. ${sc.living.disposition==='hostile'?'Combat begins.':'Resolve the encounter.'}`);beginCombat();return true;}
+
     if (plan.camps) log(`Made camp ${plan.camps === 1 ? 'once' : plan.camps + ' times'} on the way: two route turns of sleep each.`);
     dayTick(Math.floor(from / 1440));
     if (sc.encounters && wander(sc, from)) return true;
@@ -413,7 +463,8 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (opening || comba
     if (s.kind === 'exit') {
         if (!hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
         const to = getScene(s.to);
-        entry = updateEntry(entry.id, e => ({ ...e, scene: to.id, sceneRev: to.rev ?? null, position: sitePosition(to, s.arrive) }));
+        entry = updateEntry(entry.id, e => initializeLiving({ ...e, scene: to.id, sceneRev: to.rev ?? null, position: sitePosition(to, s.arrive) },to));
+        worldUnit='player';worldSelected=true;worldTarget=null;
         log(`${s.label}. ${clockOf(entry).text}.`);
         render();
         say(to.route ? `You are now on the ${to.name} map. One ${unit(to)} is ${describeDistance(to, 1)}: ${pace() === 'travel' ? 'travelling' : 'searching'}, about ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('clear', pace())))} in the open, ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('forest', pace())))} in forest or hills, ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('mountains', pace())))} in mountains or swamp.` : `You are now on the ${to.name} map. One ${unit(to)} is ${describeDistance(to, 1)}${to.minutesPerCell ? ` and takes about ${describeTime(to.minutesPerCell)} to cross` : ''}.`);
@@ -519,13 +570,14 @@ function combatChanged(state) {
 // The ground for a new fight: the survivor's own map when it is drawn at 3 m squares, otherwise a field made for the terrain underfoot.
 function combatField() {
     const sc = homeScene(), p = entry.position;
-    if (sc.layout !== 'hex' && sc.cellMeters === 3) return gw.sceneField(sc, p);
+    if (sc.layout !== 'hex' && sc.cellMeters === 3) return livingField(entry,sc);
     return gw.generateField(sc.terrain ? sc.terrain[p.y * sc.cols + p.x] : sc.ground ?? 'clear');
 }
 function enterCombat() {
     const sc = combat.scene, home = homeScene(), same = sc.home === home.id, mm = $('minimap');
     selected = null;
     hovered = null;
+    worldTarget=null;worldUnit=null;
     drawn = null;
     combatChrome(true);
     mm.style.aspectRatio = `${sc.cols} / ${sc.rows}`;
@@ -570,7 +622,7 @@ function beginCombat() {
     try {
         closeWindow();
         showTab('chat');
-        combat = mountCombat({ activationMode:'assisted', field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat, onInspect: inspectCombatUnit });
+        combat = mountCombat({ activationMode:'assisted', initialTarget:worldTarget, field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat, onInspect: inspectCombatUnit });
         enterCombat();
     }
     catch (e) {
@@ -770,16 +822,16 @@ $('journalBtn').onclick = utility(() => dialog('Journal', [el('p', 'Eden Valley:
 function cond(icon, title, cls = '') { const i = el('i'); i.className = `ico-${icon} ${cls}`; i.title = title; return i; }
 // Survivor and party frames, shared by the world and by combat (live from the fight when one is on).
 function inspectCombatUnit(id) {
-    if (!combat) { sheet.show('sheet'); return; }
-    const a=combat.getState().actors.find(a=>a.id===id);
+    if (!combat && id==='player') { sheet.show('sheet'); return; }
+    const a=combat?combat.getState().actors.find(a=>a.id===id):localActor(id);
     if (!a) return;
     if (a.id==='player') { sheet.show('sheet'); return; }
     if (a.side==='left') { sheet.show('company'); return; }
     if (localStorage.getItem('graycloak.gw.creatureStats')!=='open') return;
     dialog(a.name,[el('p',`HP ${Math.max(0,a.hp)} / ${a.maxHp} · AC ${a.armorClass}`),el('p',Object.entries(a.attributes??{}).map(([k,v])=>`${k} ${v}`).join(' · ')),el('p',a.equipment?.weaponId?gw.getWeapon(a.equipment.weaponId).name:'Natural / unarmed')]);
 }
-$('pcPortrait').onclick=$('inspectPlayer').onclick=()=>inspectCombatUnit(combat?.selectedId());
-$('foePortrait').onclick=()=>inspectCombatUnit(combat?.targetId());
+$('pcPortrait').onclick=$('inspectPlayer').onclick=()=>inspectCombatUnit(combat?combat.selectedId():worldUnit);
+$('foePortrait').onclick=()=>inspectCombatUnit(combat?combat.targetId():worldTarget);
 document.addEventListener('click',e=>{if(!e.target.closest?.('#tokenMenu'))$('tokenMenu').hidden=true;});
 function drawFrames() {
     const current=combat?.getState?.();
@@ -805,7 +857,7 @@ function drawFrames() {
     else if (weary.exhausted) marks.push(cond('tired', `No rest for ${describeTime(weary.awake)}: travel at half rate, combat fatigue doubled. Sleep to recover.`, 'bad'));
     for (const r of due) marks.push(cond('rad', `Radiation: a ${r.kind === 'defect' ? 'defect' : 'mutation'} appears in ${Math.max(0, r.due - (entry.days ?? 0))} day${r.due - (entry.days ?? 0) === 1 ? '' : 's'}`, 'good'));
     $('pcConds').replaceChildren(...marks);
-    if(!worldSelected||!entry)renderEmptySelected($);
+    if(!worldSelected||!entry) {const a=localActor(worldUnit);if(a)renderSelectedUnit({actors:[a],round:0,status:'exploration'},{selectedId:a.id,open:knownStats()});else renderEmptySelected($);}
     const members = entry ? party(entry) : [];
     $('partyLabel').hidden = !members.length;
     $('partyFrames').replaceChildren(...members.map(m => {
@@ -844,12 +896,14 @@ $('mmCollapse').onclick = () => { const on = $('minimap').parentElement.classLis
 $('viewport').addEventListener('wheel', e => { e.preventDefault(); const vp = $('viewport'), b = $('board'), r = b.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height, v = vp.getBoundingClientRect(); zoomWorld(worldZoom + (e.deltaY < 0 ? 4 : -4)); vp.scrollLeft = b.offsetLeft + fx * b.offsetWidth - (e.clientX - v.left); vp.scrollTop = b.offsetTop + fy * b.offsetHeight - (e.clientY - v.top); drawView(); }, { passive: false });
 // The same gesture controller as combat; disabled while combat owns the viewport.
 const worldCanvas=mountCanvasControls($('viewport'),{board:$('board'),enabled:()=>!combat&&!opening,actorAt:cell=>cell?.dataset.actor,
-    select:()=>{stop();selectWorld(true);},
-    preview:(id,p)=>{if(!p||!idle()||!worldSelected){clearMovePreview($('board'));return;}const r=routeTo(p);showMovePreview($('board'),p,r?.steps??null,r?`${r.distance}${r.time?' · '+r.time:''}`:'No way there',c);},
-    commit:(id,p)=>{if(worldSelected&&idle()){selected=null;drawTarget();walkTo(p);}},clear:()=>clearMovePreview($('board')),
-    onContext:(id,e)=>{if(!c)return;renderTokenMenu($('tokenMenu'),c,e,{select:()=>selectWorld(true),target:()=>{},inspect:()=>sheet.show('sheet'),canInspect:true,canTarget:false,laboratory:false});}
+    select:id=>{stop();selectLocal(id);},
+    preview:(id,p)=>{if(id!=='player'||!p||!idle()||!worldSelected){clearMovePreview($('board'));return;}const r=routeTo(p);showMovePreview($('board'),p,r?.steps??null,r?`${r.distance}${r.time?' · '+r.time:''}`:'No way there',c);},
+    commit:(id,p)=>{if(id==='player'&&worldSelected&&idle()){selected=null;drawTarget();walkTo(p);}},clear:()=>clearMovePreview($('board')),
+    onContext:(id,e)=>{const a=id==='player'?c:localActor(id);if(!a)return;renderTokenMenu($('tokenMenu'),a,e,{select:()=>selectLocal(id),target:()=>targetLocal(worldTarget===id?null:id),inspect:()=>inspectCombatUnit(id),canInspect:id==='player'||knownStats(),canTarget:id!=='player'&&living(a),laboratory:false,...(id!=='player'?{engage:()=>engageLocal(id),canEngage:idle()&&living(a)}:{})});}
 });
 $('viewport').addEventListener('click',e=>{if(!combat&&e.target===$('viewport'))selectWorld(false);});
+$('board').addEventListener('pointerover',e=>{if(!combat)worldHovered=e.target.closest?.('.cell')?.dataset.target??null;});
+$('board').addEventListener('pointerleave',()=>{worldHovered=null;});
 $('gridBtn').onclick = () => { const off = $('board').classList.toggle('no-grid'); localStorage.setItem('graycloak.gw.grid', off ? 'off' : 'on'); $('gridBtn').setAttribute('aria-pressed', String(!off)); };
 $('gridBtn').setAttribute('aria-pressed', String(localStorage.getItem('graycloak.gw.grid') !== 'off'));
 $('stop').onclick = () => { stop(); render(); say('You stop.'); };
@@ -866,7 +920,7 @@ function showRolls(on) { $('messages').classList.toggle('no-rolls', !on); $('rol
 $('rollsBtn').onclick = () => showRolls($('messages').classList.contains('no-rolls'));
 showRolls(localStorage.getItem('graycloak.gw.rolls') !== 'off');
 // Creature information: discovery (what has been seen) by default; open statistics is the referee's view.
-function showStats(open) { $('statsBtn').setAttribute('aria-pressed', String(open)); $('statsBtn').textContent = open ? 'Creature stats: open' : 'Creature stats: discovery'; localStorage.setItem('graycloak.gw.creatureStats', open ? 'open' : 'discovery'); if (combat) combat.render(); }
+function showStats(open) { $('statsBtn').setAttribute('aria-pressed', String(open)); $('statsBtn').textContent = open ? 'Creature stats: open' : 'Creature stats: discovery'; localStorage.setItem('graycloak.gw.creatureStats', open ? 'open' : 'discovery'); if (combat) combat.render(); else if(entry)render(); }
 $('statsBtn').onclick = () => showStats($('statsBtn').getAttribute('aria-pressed') !== 'true');
 showStats(localStorage.getItem('graycloak.gw.creatureStats') === 'open');
 { const shell = $('worldShell'), saved = Number(localStorage.getItem('graycloak.gw.side')); if (saved) shell.style.setProperty('--side', saved + 'px'); let on = false;
@@ -883,7 +937,7 @@ globalThis.addEventListener?.('resize', fitWorld);
 // Universal tools stay accessible; shortcuts never fire inside text fields or dialogs.
 $('mapBtn').onclick = utility(() => { const sc = scene(); dialog(`Map · ${sc.name}`, [el('p', `One ${unit(sc)} is ${describeDistance(sc, 1)}${sc.minutesPerCell ? `, about ${describeTime(sc.minutesPerCell)} on foot` : ''}.`), ...sc.sites.map(t => row(`${t.name}${t.kind === 'exit' && hasScene(t.to) ? ` (to ${getScene(t.to).name})` : ''}`, [['Walk there', () => { closeWindow(); headFor(t); }, t.x === entry.position.x && t.y === entry.position.y]])), ...(sc.parent ? [] : [el('p', 'This is the widest map so far. The continent map is not built yet.')])]); });
 document.addEventListener('keydown', e => { if (e.repeat || e.ctrlKey && (!combat || !isMovementKey(e)) || e.metaKey || e.altKey || gw.isTextEntry(e.target) || $('gameDialog').open || keyboardSettings.isOpen())
-    return; if (e.key === 'Escape' && sheet.isOpen()) { sheet.close(); return; } if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if(keyStep(e)){e.preventDefault();return;} if (/^[0-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => !x.hidden && x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if(worldCanvas.cancel()){e.preventDefault();return;} if (timer) { stop(); render(); } selected = null; selectWorld(false); drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } } const id = { k: 'sheetBtn', p: 'mutBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
+    return; if (e.key === 'Escape' && sheet.isOpen()) { sheet.close(); return; } if (e.key === 'Home') { centreOnSurvivor(); return; } if (e.key.toLowerCase() === 'f') { fitWorld(); return; } if (combat) { if (combat.key(e)) return; } else { if(e.key.toLowerCase()==='t'&&worldHovered&&localActor(worldHovered)){e.preventDefault();targetLocal(worldTarget===worldHovered?null:worldHovered);return;} if(e.key.toLowerCase()==='k'&&worldUnit){e.preventDefault();inspectCombatUnit(worldUnit);return;} if(keyStep(e)){e.preventDefault();return;} if (/^[0-9]$/.test(e.key)) { const b = [...worldArea.querySelectorAll('.world-controls button')].find(x => !x.hidden && x.dataset.key === e.key); if (b && !b.disabled) b.click(); return; } if (e.key === 'Escape') { if(worldCanvas.cancel()){e.preventDefault();return;} if (timer) { stop(); render(); } selected = null; selectWorld(false); drawTarget(); drawRoute(null); return; } if (e.key === 'Enter' && selected && !e.target.closest?.('button,a') && goToSelected()) { e.preventDefault(); return; } } const id = { k: 'sheetBtn', p: 'mutBtn', i: 'bagBtn', m: 'mapBtn', j: 'journalBtn' }[e.key.toLowerCase()]; if (id) {
     e.preventDefault();
     $(id).onclick();
 }

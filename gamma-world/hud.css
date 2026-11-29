@@ -467,3 +467,11 @@
 .movement-settings h2 {margin:0 0 8px;}
 .movement-settings-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
 .movement-settings .practice-custom {margin-top:10px;}
+/* The authored local map retains its terrain and dimensions through exploration and combat. */
+#board.living-map .cell.local-actor {cursor:pointer;overflow:visible;z-index:2;}
+#board.living-map .cell.local-actor .token {background:#84584a;color:#f6ead6;border-color:#deb298;}
+#board.living-map .cell.local-actor.selected .token {outline:2px solid #a9d38e;outline-offset:2px;}
+#board.living-map .cell.local-actor.targeted-unit .token {box-shadow:0 0 0 3px #d77c66;}
+#board.living-map .cell.local-actor.targeted-unit .token-caption {display:block;}
+#board.living-map .cell.wall {background:#363d35;}
+#board.living-map .cell:not(.wall):not(.reachable):not(.site):not(.cover) {background-color:#6a7564;}

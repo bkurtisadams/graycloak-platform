@@ -15,7 +15,7 @@ export function renderEmptySelected($) {
     $('stats').textContent='Click a token to select';
 }
 
-export function renderCombatFrames(state, {selectedId, targetId, onSelect, open}) {
+export function renderSelectedUnit(state, {selectedId, open}) {
     const $ = id => document.getElementById(id);
     const el = (tag,text="",cls="") => {const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
     const me = state.actors.find(a => a.id === selectedId), cond = (icon, title) => { const i = el('i', '', `ico-${icon} bad`); i.title = title; return i; };
@@ -38,6 +38,11 @@ export function renderCombatFrames(state, {selectedId, targetId, onSelect, open}
     $('stats').textContent = visible ? `DX ${me.attributes.DX}` : '';
     $('pcConds').replaceChildren(...[visible && me.poisoned && cond('poison', `Poisoned: ${Math.max(0, me.poisoned.deadline - state.round)} more rounds to take an antidote`), visible && me.bleeding && cond('bleed', 'Bleeding: bind the wound')].filter(Boolean));
     }
+}
+export function renderCombatFrames(state, {selectedId, targetId, onSelect, open}) {
+    renderSelectedUnit(state,{selectedId,open});
+    const $ = id => document.getElementById(id);
+    const el = (tag,text="",cls="") => {const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
     const target=state.actors.find(a=>a.id===targetId);
     $('foePortrait').disabled = !target || (target.side==='right' && !open);
     const allies = state.actors.filter(a => a.ally);

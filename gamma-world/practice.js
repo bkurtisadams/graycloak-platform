@@ -85,9 +85,9 @@ function fit() { const vp = $('viewport'), sc = combat?.scene; if (!sc || !vp.cl
 function frames(state, selectedId = combat?.selectedId(), targetId = combat?.targetId()) {
     renderCombatFrames(state,{selectedId,targetId,open:$('openStats').checked,onSelect:id=>combat?.selectUnit(id)});
     const isStaged = !state.turn && state.status === 'active';
-    if (wasStaged && state.turn && state.status === 'active') $('scenarioSettings').open = false;
+    if (wasStaged && (state.turn||combat?.isExploring()) && state.status === 'active') $('scenarioSettings').open = false;
     wasStaged = isStaged;
-    $('dayLabel').textContent = !state.turn && state.status === 'active' ? 'Scene setup' : state.status === 'active' ? `Round ${state.round}` : 'Fight over';
+    $('dayLabel').textContent = !state.turn && state.status === 'active' ? (combat?.isExploring()?'Exploration':'Scene setup') : state.status === 'active' ? `Round ${state.round}` : 'Fight over';
 }
 const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
 const inspector = mountPracticeInspector($('practiceInspector'), () => combat);

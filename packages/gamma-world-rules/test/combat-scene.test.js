@@ -561,3 +561,41 @@ test('sequenced campaign uses compact independent selection and targeting withou
         scene.dispose();
     } finally {globalThis.setTimeout=priorSet;globalThis.clearTimeout=priorClear;t.restore();}
 });
+
+test('living laboratory starts exploration, patrols, then activates tracker on detection without redeployment', async()=>{
+    const t=await fight('long-sword',{creature:'badder',count:1});
+    try {
+        const base=gw.generateCharacter({species:'psh',name:'Explorer',rng:()=>.6});
+        const setup={character:gw.deriveCharacter(base,gw.mutationDraft(base,'selected'),[],{armorId:'hide',weaponId:'long-sword'}),creature:'badder',count:1,ground:'clear',seed:'living-ui',manualSetup:true,activationMode:'manual',surprise:false,hostile:true};
+        const before=structuredClone(t.readCampaign()), scene=t.mountCombat({root:t.root,practice:setup});
+        scene.selectUnit('player');scene.moveSelected(1,5);scene.selectUnit('npc-1');scene.moveSelected(11,5);
+        const enemy=structuredClone(scene.getState().actors[1]);
+        slot(t.make,'explore').onclick();assert.equal(scene.isExploring(),true);assert.equal(t.make('combatTracker').hidden,true);
+        assert.match(t.make('turnChip').textContent,/EXPLORATION/);
+        scene.selectUnit('npc-1');assert.equal(scene.moveSelected(10,5),false);scene.selectUnit('player');
+        assert.equal(scene.moveSelected(2,5),true);assert.equal(scene.getState().turn,undefined);
+        const target={x:9,y:5};scene.moveSelected(target.x,target.y);
+        assert.equal(scene.isExploring(),false);assert.equal(scene.isStaged(),false);assert.ok(scene.getState().sequence.activeId);
+        assert.equal(t.make('combatTracker').hidden,false);assert.match(scene.getState().log.join('\n'),/detects the party/);
+        assert.equal(scene.getState().actors[1].hp,enemy.hp);assert.equal(scene.getState().seconds,0);
+        assert.deepEqual(t.readCampaign(),before);scene.dispose();
+    } finally {t.restore();}
+});
+
+test('campaign mounts and resumes a living encounter with original actor IDs and positions',async()=>{
+    const t=await fight('long-sword',{creature:'badder',count:1});
+    try {
+        const {getScene,startOf}=await import('../../../gamma-world/scenes.js');
+        const {initializeLiving,requestLivingEncounter,livingField,sceneActors}=await import('../../../gamma-world/living-encounters.js');
+        const {updateEntry}=await import('../../../gamma-world/campaign.js');
+        const map=getScene('ancient-annex');let e=initializeLiving({...t.readCampaign().characters[t.id],...startOf(map.id),pendingEncounter:null},map,()=>.5);
+        e=requestLivingEncounter({...e,position:{x:10,y:7}},map);
+        updateEntry(t.id,()=>e);
+        let scene=t.mountCombat({root:t.root,characterId:t.id,activationMode:'manual',field:()=>livingField(e,map)});
+        assert.deepEqual(scene.getState().actors.filter(a=>a.side==='right').map(a=>[a.id,a.x,a.y,a.hp]),sceneActors(e,map).map(a=>[a.id,a.x,a.y,a.hp]));
+        assert.deepEqual(scene.position(),e.position);assert.equal(scene.scene.home,map.id);
+        const snapshot=JSON.parse(JSON.stringify(scene.getState()));scene.dispose();
+        scene=t.mountCombat({root:t.root,characterId:t.id,activationMode:'manual',field:()=>{throw Error('Cannot recreate a saved battle');}});
+        assert.deepEqual(scene.getState(),snapshot);scene.dispose();
+    }finally{t.restore();}
+});
