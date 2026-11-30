@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as gw from '../index.js';
-import { gearRows, mutationRows } from '../../../gamma-world/sheet.js';
+import { gearRows, mutationRows, acSource } from '../../../gamma-world/sheet.js';
 
 const read = f => readFileSync(new URL(`../../../gamma-world/${f}`, import.meta.url), 'utf8');
 
@@ -16,6 +16,14 @@ test('the Gear tab lists owned weapons and armour, counts alike items and keeps 
     assert.equal(rows[2].detail, 'Weapon class 9 · 1d6 · 100 m');
     assert.deepEqual([rows[5].count, rows[5].detail, rows[6].count], [2, '2 carried', 1]);
     assert.deepEqual([rows[7].name, rows[7].detail], ['Unidentified Ancient device', 'Purpose unknown']);
+});
+
+test('armour class says where it comes from and stays quiet when nothing is worn', () => {
+    const c = (armorId, mutations = [], natural = 10) => ({ equipment: { armorId }, mutations, naturalArmorClass: natural });
+    assert.equal(acSource(c('none')), '');
+    assert.equal(acSource(c('hide')), gw.getArmor('hide').name);
+    assert.match(acSource(c('none', ['physical-45'], 4)), /^Natural armour 4 from .+/);
+    assert.match(acSource(c('hide', ['physical-45'], 4)), /better than the/);
 });
 
 test('the Mutations tab shows only the survivor\'s own mutations, read from the mutation definitions', () => {

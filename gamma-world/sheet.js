@@ -23,6 +23,14 @@ const signed = n => (n >= 0 ? '+' : '−') + Math.abs(n);
 const diceText = d => d ? `${d[0]}d${d[1]}${d[2] ? signed(d[2]) : ''}` : 'None';
 const damageText = d => `${d.count}d${d.sides}${d.extra ? ` + ${d.extra}d6` : ''}${d.flat ? ` ${signed(d.flat)}` : ''}`;
 const lower = s => s[0].toLowerCase() + s.slice(1);
+const NATURAL_ARMOUR = ['physical-13', 'physical-32', 'physical-45'];
+// Where the armour class comes from: the armour worn, or natural armour from mutations when that is better. Nothing worn, nothing said.
+export function acSource(character) {
+    const natural = character.naturalArmorClass ?? 10, armor = gw.getArmor(character.equipment.armorId), worn = armor.ac < 10 ? armor : null;
+    const names = character.mutations.filter(id => NATURAL_ARMOUR.includes(id)).map(id => gw.PHYSICAL.find(m => m.id === id)?.name).filter(Boolean).join(' and ');
+    if (natural < 10 && names && (!worn || natural <= worn.ac)) return `Natural armour ${natural} from ${names}${worn ? `, better than the ${lower(worn.name)}` : ''}`;
+    return worn ? worn.name : '';
+}
 const catalog = () => [...gw.PHYSICAL, ...gw.MENTAL, ...gw.PLANT];
 
 function h(tag, cls = '', ...kids) {
@@ -133,11 +141,11 @@ export function mountSheet(ctx) {
         const attrs = [['MS', 'Mental Strength', `Mental resistance ${fx.mentalResistance}`], ['IN', 'Intelligence', art ? `Figuring out artifacts ${signed(art)} on the die` : 'Figuring out artifacts'], ['DX', 'Dexterity', `To hit ${signed(dx)}`],
             ['CH', 'Charisma', `Reaction ${signed(ch.reaction)} · up to ${ch.followers} same-type follower${ch.followers === 1 ? '' : 's'}`], ['CN', 'Constitution', `Poison resistance ${fx.poisonResistance} · radiation ${fx.radiationResistance}`], ['PS', 'Physical Strength', `Damage ${signed(ps)}`]];
         const left = h('div', '', head('Attributes'), attrs.map(([k, n, e]) => h('div', 'sh-attr', h('strong', 'abbr', k), h('div', '', h('div', '', n), h('small', '', e)), h('strong', 'score', String(A[k])))));
-        const armor = gw.getArmor(live.equipment.armorId), weapon = gw.getWeapon((me ?? c).equipment.weaponId), fight = ctx.fight(), cover = me && fight ? gw.coverOf(fight, me) : null;
+        const weapon = gw.getWeapon((me ?? c).equipment.weaponId), fight = ctx.fight(), cover = me && fight ? gw.coverOf(fight, me) : null;
         const hit = dx + (fx.hitModifier ?? 0) + (fx.weaponHitModifier ?? 0) + (cover?.hit ?? 0), hitWhy = [`Dexterity ${A.DX}`, (fx.hitModifier ?? 0) + (fx.weaponHitModifier ?? 0) ? `mutations ${signed((fx.hitModifier ?? 0) + (fx.weaponHitModifier ?? 0))}` : '', cover ? `${cover.label} ${signed(cover.hit)}` : ''].filter(Boolean).join(' · ');
         const damage = gw.weaponDamageProfile(live, weapon.id), largeDamage = gw.weaponDamageProfile(live, weapon.id, true), move = me ? gw.movementLimit(me, 'normal') : gw.characterMovement(live, gw.movement().meters);
         const combat = h('div', '', head('Combat'),
-            line('Armour class', live.armorClass, cover ? `${armor.name} · ${Math.max(1, live.armorClass - cover.ac)} against distant attackers, in ${cover.label}` : armor.name),
+            line('Armour class', live.armorClass, cover ? `${acSource(c) ? acSource(c) + ' · ' : ''}${Math.max(1, live.armorClass - cover.ac)} against distant attackers, in ${cover.label}` : acSource(c)),
             line('To hit', signed(hit), hitWhy), line('Damage', damageText(damage), `Larger: ${damageText(largeDamage)} · PS ${signed(ps)}${damage.extra ? ` · mutations +${damage.extra}d6` : ''}${damage.perDie ? ` · advancement +${damage.perDie} per die` : ''}`),
             line('Movement', `${move} m a round`, 'Shift trots, Ctrl charges'),
             line('In hand', weapon.name, `Weapon class ${weapon.wc} · ${diceText(weapon.small)}, ${diceText(weapon.large)} against larger${weapon.range ? ` · ${weapon.range} m` : ''}`));
@@ -190,11 +198,11 @@ export function mountSheet(ctx) {
     // ---- Gear ----
     const FILTERS = [['all', 'All'], ['weapon', 'Weapons'], ['armor', 'Armour'], ['artifact', 'Artifacts'], ['item', 'Supplies']];
     function gearTab(c, entry) {
-        const rows = gearRows(entry, ctx.owned()), locked = ctx.locked(), lockNote = c.hp <= 0 ? 'The dead change nothing.' : 'Weapons and armour cannot be changed during a fight.';
+        const rows = gearRows(entry, ctx.owned()).filter(r => !(r.kind === 'armor' && r.id === 'none')), locked = ctx.locked(), lockNote = c.hp <= 0 ? 'The dead change nothing.' : 'Weapons and armour cannot be changed during a fight.';
         const inHand = rows.find(r => r.kind === 'weapon' && r.equipped), worn = rows.find(r => r.kind === 'armor' && r.equipped);
         if (!rows.some(r => r.key === selGear)) selGear = (rows.find(r => !r.equipped) ?? rows[0])?.key ?? null;
         const used = (label, ico, text) => h('div', 'sh-used', h('span', 'slot gold', icon(ico, 20)), h('div', '', h('small', '', label), h('strong', '', text)));
-        const inuse = h('div', 'sh-inuse', used('Weapon in hand', inHand?.icon ?? 'sword', inHand?.name ?? gw.getWeapon(c.equipment.weaponId).name), used(`Armour worn · AC ${c.armorClass}`, 'armor', worn?.name ?? gw.getArmor(c.equipment.armorId).name));
+        const inuse = h('div', 'sh-inuse', used('Weapon in hand', inHand?.icon ?? 'sword', inHand?.name ?? gw.getWeapon(c.equipment.weaponId).name), used(`Armour · AC ${c.armorClass}`, 'armor', worn?.name ?? 'None worn'));
         const chips = h('div', 'sh-filters', FILTERS.map(([id, label]) => { const b = button(label, () => { filter = id; render(); }, { cls: 'sh-filter' }); b.setAttribute('aria-pressed', String(filter === id)); return b; }));
         const act = r => r.kind === 'weapon' ? (r.equipped ? h('span', 'state', 'In hand') : button('Equip', () => ctx.equip('weapon', r.id), { disabled: locked, title: locked ? lockNote : '' }))
             : r.kind === 'armor' ? (r.equipped ? h('span', 'state', 'Worn') : button(r.id === 'none' ? 'Take off' : 'Wear', () => ctx.equip('armor', r.id), { disabled: locked, title: locked ? lockNote : '' }))
@@ -212,7 +220,7 @@ export function mountSheet(ctx) {
                     r.equipped ? h('div', 'muted', 'This is the weapon in hand.') : button(`Equip the ${lower(r.name)}`, () => ctx.equip('weapon', r.id), { disabled: locked, cls: 'sh-primary' }), h('div', 'sh-foot', lockNote)); }
             else if (r.kind === 'armor') { const o = gw.getArmor(c.equipment.armorId);
                 detail = h('div', 'sh-detail', title('Armour'), h('div', 'sh-cmp headrow', h('span'), h('span', '', r.equipped ? 'Worn' : 'This'), h('span', 'other', r.equipped ? '' : 'Worn')), cmp('Armour class', r.def.ac, r.equipped ? '' : o.ac),
-                    r.equipped ? h('div', 'muted', 'This is the armour worn.') : button(r.id === 'none' ? 'Take off the armour' : `Wear the ${lower(r.name)}`, () => ctx.equip('armor', r.id), { disabled: locked, cls: 'sh-primary' }), h('div', 'sh-foot', lockNote)); }
+                    r.equipped ? button('Take off the armour', () => ctx.equip('armor', 'none'), { disabled: locked, cls: 'sh-primary' }) : button(`Wear the ${lower(r.name)}`, () => ctx.equip('armor', r.id), { disabled: locked, cls: 'sh-primary' }), h('div', 'sh-foot', lockNote)); }
             else if (r.kind === 'artifact') { const a = r.item.artifact, info = ctx.artifact(r.item);
                 detail = h('div', 'sh-detail', title('Ancient device'), h('p', '', a.identified ? `${a.charges ?? 0} shots remaining${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : 'Its purpose is unknown.'), info.notes.map(n => h('p', 'muted', n)), info.buttons.map(([label, fn, disabled]) => button(label, fn, { disabled }))); }
             else detail = h('div', 'sh-detail', title(r.item.antidote ? 'Antidote' : 'Supplies'), line('Carried', r.count), r.item.antidote ? h('p', 'muted', `Counters poison of intensity ${r.item.antidote}. Taken in a fight when poisoned: key 4, or Use here.`) : null);

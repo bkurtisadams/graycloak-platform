@@ -191,3 +191,6 @@ body.play-page > header.topbar .topmenu__list .exit { margin-top: 2px; border-to
 .practice-page .stage:has(.combat-controls:not([hidden])) .map-tools { bottom: 96px; }
 .play-page .stage:has(.combat-controls:not([hidden])) .scale-bar,
 .practice-page .stage:has(.combat-controls:not([hidden])) .scale-bar { bottom: 96px; }
+
+/* Site and place names on hex maps are clickable like the hex they label */
+.hex-label { pointer-events: auto; cursor: pointer; }

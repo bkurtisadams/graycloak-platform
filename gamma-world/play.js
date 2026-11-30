@@ -155,7 +155,7 @@ function drawScene() {
         extras.push(svg);
     }
     if (hex) {
-        const tag = (p, cls) => { const t = el('span', p.name); t.className = `hex-label ${cls} k-${p.kind ?? ''}`; t.style.setProperty('--x', p.x); t.style.setProperty('--y', p.y + (p.x & 1) / 2); return t; };
+        const tag = (p, cls) => { const t = el('span', p.name); t.className = `hex-label ${cls} k-${p.kind ?? ''}`; t.style.setProperty('--x', p.x); t.style.setProperty('--y', p.y + (p.x & 1) / 2); t.addEventListener('click', ev => { ev.stopPropagation(); $('board').querySelector(`.cell[data-x="${p.x}"][data-y="${p.y}"]`)?.click(); }); return t; };
         extras.push(...[...(sc.places ?? []), ...secretsOf(sc)].filter(p => !sc.sites.some(s => s.x === p.x && s.y === p.y)).map(p => tag(p, 'place')), ...sc.sites.map(s => tag(s, 'site')));
     }
     const route = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -426,7 +426,7 @@ function tire() {
     if (!state.exhausted && entry.tiredTold) entry = updateEntry(entry.id, e => ({ ...e, tiredTold: false }));
     return false;
 }
-const arrived = () => say(atSite() ? `Arrived at ${atSite().name}. ${clockOf(entry).text}.` : `${clockOf(entry).text}.`);
+const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${s.kind !== 'place' && !act.disabled ? ` Press ${act.textContent} (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
 function walkTo(target) { stop(); const sc = scene(); path = wayTo(sc, target); if (!path) {
     say('You cannot get there from here.');
     return;
@@ -817,7 +817,7 @@ $('mutBtn').onclick = () => sheet.toggle('mutations');
 $('bagBtn').onclick = () => sheet.toggle('gear');
 $('tradeBtn').onclick = () => { if (inTown()) { activeUtility = showTrade; showTrade(); } };
 $('restBtn').onclick = () => restAt(true);
-$('journalBtn').onclick = utility(() => dialog('Journal', [el('p', 'Eden Valley: visit the settlement for supplies, conversation and trade.'), el('p', 'Forest clearing: investigate the patrol.'), el('p', 'Ancient outpost: recover and identify the device.'), el('p', 'Prototype region; authored campaign coordinates not yet mapped.')]));
+$('journalBtn').onclick = utility(() => dialog('Journal', [el('p', 'Eden Valley: visit the settlement for supplies, conversation and trade.'), el('p', 'Forest clearing: on the Eden Valley region map, outside the Valley gate. Travel there, then press Investigate to see who is about.'), el('p', 'Ancient outpost: also on the region map. Search it for the device, then identify it.'), el('p', 'Prototype region; authored campaign coordinates not yet mapped.')]));
 // Game-only terrain colours (the campaign map keeps its own). hud.css draws the matching symbols.
 function cond(icon, title, cls = '') { const i = el('i'); i.className = `ico-${icon} ${cls}`; i.title = title; return i; }
 // Survivor and party frames, shared by the world and by combat (live from the fight when one is on).
