@@ -1,7 +1,7 @@
 import { readCampaign, saveRecord, selectRecord, applyProgress, updateEntry } from './campaign.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
 const $ = id => document.getElementById(id);
-let draft = null, choices = [], character = null, recordId = null;
+let draft = null, choices = [], character = null, recordId = null, lastPreview = null;
 const node = (tag, text, cls) => { const n = document.createElement(tag); n.textContent = text; if (cls)
     n.className = cls; return n; };
 function stat(label, value) { const div = node('div', '', 'stat'); div.append(node('small', label), node('strong', value)); return div; }
@@ -69,7 +69,7 @@ function update() { if (draft)
 }
 catch (err) {
     guidance(err.message);
-} $('attributes').replaceChildren(...Object.entries(c.attributes).map(([k, v]) => stat(k, v))); $('derived').replaceChildren(stat('Hit Points', `${c.hp}/${c.maxHp}`), stat('Base HP', base.maxHp), stat('Mutation HP bonus', c.maxHp - base.maxHp), stat('AC', c.armorClass), stat('Natural AC', c.naturalArmorClass ?? base.armorClass), stat('Experience', c.experience), stat('Hit modifier', gw.dexterityHitModifier(c.attributes.DX) + (c.effects?.hitModifier ?? 0))); for (const id of ['attack', 'sandbox', 'enterWorld'])
+} lastPreview = c; $('attributes').replaceChildren(...Object.entries(c.attributes).map(([k, v]) => stat(k, v))); $('derived').replaceChildren(stat('Hit Points', `${c.hp}/${c.maxHp}`), stat('Base HP', base.maxHp), stat('Mutation HP bonus', c.maxHp - base.maxHp), stat('AC', c.armorClass), stat('Natural AC', c.naturalArmorClass ?? base.armorClass), stat('Experience', c.experience), stat('Hit modifier', gw.dexterityHitModifier(c.attributes.DX) + (c.effects?.hitModifier ?? 0))); for (const id of ['attack', 'sandbox', 'enterWorld'])
     $(id).disabled = !character; $('sandbox').textContent = character ? 'Practice combat' : 'Practice combat (finish selections)'; for (const id of ['download', 'save'])
     $(id).disabled = !draft; $('save').textContent = character ? 'Save character' : 'Save draft'; $('download').textContent = character ? 'Export JSON' : 'Export draft JSON'; }
 $('builder').addEventListener('submit', e => { e.preventDefault(); try {
@@ -188,6 +188,7 @@ event('Rules laboratory v0.6.34 initialized. Select mutations to preview immedia
 
 // Wizard adapter: reuse the existing generation, preview and persistence handlers.
 export function wizardState(){return {generated:!!draft,ready:!!character,species:draft?.character.species,recordId};}
+export function wizardPreview(){return draft?{base:draft.character,current:lastPreview??draft.character,slots:slots().length,chosen:choices.filter(Boolean).length,complete:!!character}:null;}
 export function wizardRestore(id){const e=readCampaign().characters[id];if(!e||e.started)throw Error('Only unstarted survivors can be edited.');recordId=id;restore(e.record);}
 export function wizardName(name){if(!draft)throw Error('Generate attributes first.');draft.character.name=String(name).trim();update();}
 export function wizardSave(final=false){saveRoster();updateEntry(recordId,e=>({...e,wizardDraft:!final}));return recordId;}
