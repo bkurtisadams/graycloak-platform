@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gamma World · Style guide</title>
+<link rel="stylesheet" href="gw-theme.css">
+<style>
+  /* Layout for this page only. Nothing here belongs in the game. */
+  body { padding-bottom: 80px; background: radial-gradient(ellipse at 30% 0%, var(--gw-panel) 0%, var(--gw-bg) 60%); min-height: 100vh; }
+  .sg-wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  .sg-top { padding: 28px 0 8px; }
+  .sg-top p { max-width: 70ch; color: var(--gw-muted); }
+  nav.sg-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 6px; }
+  section.sg { margin-top: 44px; }
+  section.sg > h2 { font-size: var(--gw-fs-xl); margin: 0 0 4px; color: var(--gw-gold-title); }
+  section.sg > .lede { margin: 0 0 16px; color: var(--gw-muted); max-width: 75ch; }
+  .sg-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .sg-grid { display: grid; gap: 14px; }
+  .sg-2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  .sg-card { background: var(--gw-panel); border: 1px solid var(--gw-line-soft); border-radius: var(--gw-r-lg); padding: 16px; }
+  .sg-card h3 { margin: 0 0 10px; font-size: var(--gw-fs-sm); letter-spacing: var(--gw-caps); text-transform: uppercase; color: var(--gw-gold); }
+  .sg-sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .sg-sw div { border: 1px solid var(--gw-line-soft); border-radius: var(--gw-r-md); overflow: hidden; background: var(--gw-hud-solid); font-size: var(--gw-fs-xs); }
+  .sg-sw i { display: block; height: 34px; }
+  .sg-sw span { display: block; padding: 4px 7px; }
+  .sg-sw code { display: block; color: var(--gw-text); font-size: 11px; }
+  .sg-sw em { font-style: normal; color: var(--gw-dim); }
+  .sg-stage { position: relative; overflow: hidden; border: 1px solid var(--gw-line); border-radius: var(--gw-r-xl); background: #4f5a3a url("maps/eden-valley.webp") 50% 40%/cover; }
+  .sg-table { width: 100%; border-collapse: collapse; font-size: var(--gw-fs-sm); }
+  .sg-table th, .sg-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--gw-line-soft); vertical-align: top; }
+  .sg-table th { color: var(--gw-gold); font-size: var(--gw-fs-xs); letter-spacing: var(--gw-caps); text-transform: uppercase; }
+  .sg-table code { color: var(--gw-gold-title); }
+  .sg-pass { color: var(--gw-ok); font-weight: 700; } .sg-fail { color: var(--gw-danger-hi); font-weight: 700; }
+  .sg-do li, .sg-dont li { margin: 0 0 6px; }
+  .sg-do { color: var(--gw-text); } .sg-dont { color: var(--gw-text); }
+  .sg-win-demo { position: relative; min-height: 360px; }
+  .sg-win-demo .gw-window { position: absolute; left: 24px; top: 20px; width: 460px; }
+  .sg-cells { display: grid; grid-template-columns: repeat(6, 44px); gap: 0; width: max-content; padding: 10px; }
+  .sg-cells .gw-cell { width: 44px; height: 44px; display: grid; place-items: center; }
+  .sg-scene { height: 640px; }
+  .sg-scene > .gw-frame, .sg-scene > .sg-abs { position: absolute; }
+  .sg-side { position: absolute; right: 0; top: 0; bottom: 0; width: 330px; background: var(--gw-hud-solid); border-left: 1px solid var(--gw-line); display: flex; flex-direction: column; }
+  .sg-side .gw-log { flex: 1; overflow: auto; }
+  .sg-side form { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--gw-line-soft); }
+  .sg-side form input { flex: 1; min-width: 0; font: var(--gw-fs-md) var(--gw-font); padding: 7px 9px; background: var(--gw-inset); color: var(--gw-text); border: 1px solid var(--gw-line); border-radius: var(--gw-r-md); }
+  .sg-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--gw-line-faint); }
+</style>
+</head>
+<body class="gw-page">
+
+<!-- Icon sprite. Stroke icons on a 24 grid, coloured by currentColor. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></symbol>
+    <symbol id="i-talk" viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trade" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rest" viewBox="0 0 24 24"><path d="M12 4 4 20h16zM9.5 20l2.5-5 2.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-attack" viewBox="0 0 24 24"><path d="M5 19 16 8M14 4l6 0 0 6M5 15l4 4M4 20l2-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></g></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 3 20h18z"/><path d="M12 10v5M12 17.5v.5"/></g></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 8l8 8"/></g></symbol>
+    <symbol id="i-bleed" viewBox="0 0 24 24"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rad" viewBox="0 0 24 24"><g fill="currentColor"><path d="M12 12 16.5 4.2A9 9 0 0 0 7.5 4.2Z"/><path d="M12 12 3 12A9 9 0 0 0 7.5 19.8Z"/><path d="M12 12 16.5 19.8A9 9 0 0 0 21 12Z"/></g><circle cx="12" cy="12" r="1.7" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-poison" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5 10a1.5 1.5 0 0 0 1.4 2h11.2a1.5 1.5 0 0 0 1.4-2L14 9V3M8 15h8"/></g></symbol>
+    <symbol id="i-mut" viewBox="0 0 24 24"><path d="M12 3l2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="sg-wrap">
+  <header class="sg-top">
+    <div class="gw-eyebrow">Graycloak · Gamma World</div>
+    <h1 class="gw-title" style="margin:6px 0 10px">STYLE GUIDE</h1>
+    <p>One look for every screen: character select, the world, the creator and the rules lab. It is built from the colours and pieces your HUD and Character window already use, so the game screens barely change. The tool pages are what move toward the game. Everything below is live from <code>gw-theme.css</code>; try the buttons, dialogs and the draggable window.</p>
+    <nav class="sg-nav" aria-label="Sections">
+      <a class="gw-btn gw-btn--sm" href="#colour">Colour</a><a class="gw-btn gw-btn--sm" href="#buttons">Buttons &amp; controls</a><a class="gw-btn gw-btn--sm" href="#windows">Windows &amp; dialogs</a>
+      <a class="gw-btn gw-btn--sm" href="#talk">NPC talk &amp; log</a><a class="gw-btn gw-btn--sm" href="#status">Status &amp; feedback</a><a class="gw-btn gw-btn--sm" href="#highlights">Map highlights</a>
+      <a class="gw-btn gw-btn--sm" href="#scene">Whole screen</a><a class="gw-btn gw-btn--sm" href="#adopt">Adopting it</a>
+      <button class="gw-btn gw-btn--sm gw-btn--primary" id="themeBtn" style="margin-left:auto">Theme: Balanced</button>
+    </nav>
+  </header>
+
+  <!-- ===================== COLOUR ===================== -->
+  <section class="sg" id="colour">
+    <h2>Colour</h2>
+    <p class="lede">Gold is the only accent. It means "selected", "active" or "do this". Red, amber, green and blue are for status and always come with an icon or a word. Swatches read their values from the CSS, so this page cannot go out of date.</p>
+    <div class="sg-grid sg-2" id="swatches"></div>
+    <div class="sg-card" style="margin-top:14px">
+      <h3>Text contrast (computed live, target 4.5 : 1)</h3>
+      <table class="sg-table" id="contrast"><thead><tr><th>Text</th><th>On</th><th>Ratio</th><th></th></tr></thead><tbody></tbody></table>
+      <p class="gw-dim" style="margin:10px 0 0"><code>--gw-danger</code> is for borders and fills only. Red text uses <code>--gw-danger-hi</code>.</p>
+    </div>
+  </section>
+
+  <!-- ===================== BUTTONS ===================== -->
+  <section class="sg" id="buttons">
+    <h2>Buttons &amp; controls</h2>
+    <p class="lede">One gold primary per surface. Pressed and selected look the same everywhere: gold border, warm fill. Focus is a gold ring, so keyboard play is visible.</p>
+    <div class="sg-grid sg-2">
+      <div class="sg-card">
+        <h3>Buttons</h3>
+        <div class="sg-row" style="margin-bottom:12px">
+          <button class="gw-btn gw-btn--primary">Enter World</button><button class="gw-btn">Rename</button>
+          <button class="gw-btn" aria-pressed="true">Grid on</button><button class="gw-btn gw-btn--danger">Delete character</button>
+          <button class="gw-btn gw-btn--quiet">Cancel</button><button class="gw-btn" disabled>Disabled</button>
+        </div>
+        <div class="sg-row">
+          <button class="gw-btn gw-btn--sm">Small</button><button class="gw-btn gw-btn--sm gw-btn--primary">Small primary</button>
+          <button class="gw-btn gw-btn--icon" aria-label="Close"><svg width="14" height="14"><use href="#i-close"/></svg></button>
+          <button class="gw-btn gw-btn--lg gw-btn--primary">Begin Adventure</button>
+        </div>
+      </div>
+      <div class="sg-card">
+        <h3>Filters, tabs, keycaps</h3>
+        <div class="sg-row" style="margin-bottom:12px" id="pills">
+          <button class="gw-pill" aria-pressed="true">All</button><button class="gw-pill" aria-pressed="false">Travel</button><button class="gw-pill" aria-pressed="false">Combat</button><button class="gw-pill" aria-pressed="false">NPC</button>
+        </div>
+        <div class="gw-tabs" role="tablist" id="demoTabs" style="margin-bottom:12px">
+          <button role="tab" aria-selected="true">Sheet <span class="gw-kbd">K</span></button><button role="tab" aria-selected="false">Mutations <span class="gw-kbd">P</span></button><button role="tab" aria-selected="false">Gear <span class="gw-kbd">I</span></button>
+        </div>
+        <div class="sg-row"><span class="gw-kbd">Space</span><span class="gw-dim">pass the round</span><span class="gw-kbd">Esc</span><span class="gw-dim">close window</span></div>
+      </div>
+      <div class="sg-card">
+        <h3>Form fields</h3>
+        <label class="gw-field">Survivor name<input placeholder="Character name"><small>1 to 80 characters.</small></label>
+        <label class="gw-field">Character type<select><option>Pure Strain Human</option><option>Humanoid</option><option>Mutated Animal</option></select></label>
+        <label class="gw-field is-bad">Animal stock<input value=""><small>Enter an animal stock.</small></label>
+      </div>
+      <div class="sg-card">
+        <h3>Action bar</h3>
+        <div class="gw-frame gw-actionbar" style="width:max-content;max-width:100%;flex-wrap:wrap">
+          <button class="gw-action gw-action--primary" data-key="1"><svg><use href="#i-talk"/></svg>Talk</button>
+          <button class="gw-action" data-key="3"><svg><use href="#i-trade"/></svg>Trade</button>
+          <button class="gw-action" data-key="4"><svg><use href="#i-rest"/></svg>Rest</button>
+          <button class="gw-action" data-key="5" aria-pressed="true"><svg><use href="#i-attack"/></svg>Attack</button>
+          <button class="gw-action gw-action--auto" data-key="6"><svg><use href="#i-attack"/></svg>Auto: on</button>
+          <button class="gw-action" data-key="7" disabled><svg><use href="#i-stop"/></svg>Stop</button>
+        </div>
+        <p class="gw-dim" style="margin:10px 0 0">Normal, selected, auto-attack (red, cannot be missed), disabled.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== WINDOWS & DIALOGS ===================== -->
+  <section class="sg" id="windows">
+    <h2>Windows &amp; dialogs</h2>
+    <p class="lede"><b>Windows</b> are for looking things up while play continues: Character, Mutations, Gear, Journal, Map. They are draggable, open from a hotkey, close with Esc, and the world stays clickable. <b>Dialogs</b> are modal and are for one decision that must be made first: confirm a delete, leave an encounter, choose one. Conversation never uses a dialog. It goes in the chat pane.</p>
+    <div class="sg-card">
+      <div class="sg-row" style="margin-bottom:12px">
+        <button class="gw-btn" id="openWin">Open Journal window</button>
+        <button class="gw-btn" data-dialog="dlgConfirm">Confirm dialog</button>
+        <button class="gw-btn gw-btn--danger" data-dialog="dlgDanger">Destructive dialog</button>
+        <button class="gw-btn" data-dialog="dlgChoose">Choice dialog</button>
+      </div>
+      <div class="sg-stage sg-win-demo" id="winStage">
+        <section class="gw-window" id="demoWin" role="dialog" aria-label="Journal" hidden>
+          <div class="gw-window__bar" id="demoWinBar">
+            <svg width="14" height="14"><use href="#i-grip"/></svg><strong class="gw-window__title">Journal</strong><span class="gw-kbd">J</span><span class="gw-window__gap"></span>
+            <button class="gw-btn gw-btn--icon" id="closeWin" aria-label="Close (Esc)"><svg width="14" height="14"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="gw-tabs" role="tablist"><button role="tab" aria-selected="true">Notes</button><button role="tab" aria-selected="false">Places</button></div>
+          <div class="gw-window__body">
+            <p style="margin:0 0 8px">Eden Valley: visit the settlement for supplies, conversation and trade.</p>
+            <p style="margin:0 0 8px">Forest clearing: investigate the patrol.</p>
+            <p style="margin:0">Ancient outpost: recover and identify the device.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <dialog class="gw-dialog" id="dlgConfirm" aria-labelledby="t1">
+    <div class="gw-dialog__head"><h2 id="t1">Leave Eden Valley?</h2><button class="gw-btn gw-btn--icon" data-close aria-label="Close"><svg width="14" height="14"><use href="#i-close"/></svg></button></div>
+    <div class="gw-dialog__body"><p>The trip to the Valley gate takes about 40 minutes on foot.</p><p class="gw-dim">Your party will travel with you.</p></div>
+    <div class="gw-dialog__foot"><button class="gw-btn gw-btn--quiet" data-close>Stay</button><button class="gw-btn gw-btn--primary" data-close>Travel</button></div>
+  </dialog>
+  <dialog class="gw-dialog gw-dialog--danger" id="dlgDanger" aria-labelledby="t2">
+    <div class="gw-dialog__head"><h2 id="t2">Delete Test Survivor?</h2><button class="gw-btn gw-btn--icon" data-close aria-label="Close"><svg width="14" height="14"><use href="#i-close"/></svg></button></div>
+    <div class="gw-dialog__body"><p>This removes the character and their saved progress from this browser. It cannot be undone.</p><p class="gw-dim">Export the character first if you want a copy.</p></div>
+    <div class="gw-dialog__foot"><button class="gw-btn gw-btn--quiet" data-close>Keep character</button><button class="gw-btn gw-btn--danger" data-close>Delete</button></div>
+  </dialog>
+  <dialog class="gw-dialog" id="dlgChoose" aria-labelledby="t3">
+    <div class="gw-dialog__head"><h2 id="t3">The fight is over</h2></div>
+    <div class="gw-dialog__body"><p>Two Badders are down and one fled. What now?</p>
+      <div class="gw-choices" style="padding:0;border:0"><button class="gw-choice" data-close><kbd>1</kbd>Search the bodies</button><button class="gw-choice" data-close><kbd>2</kbd>Rest here</button><button class="gw-choice" data-close><kbd>3</kbd>Return to exploration</button></div></div>
+  </dialog>
+
+  <!-- ===================== NPC TALK ===================== -->
+  <section class="sg" id="talk">
+    <h2>NPC talk &amp; the log</h2>
+    <p class="lede">The chat pane carries everything spoken or reported. The label colour and the label word both say what kind of line it is. NPC lines get a gold rule and the speaker's name; replies are numbered choices so the number keys work. Dice lines are quiet monospace and can be hidden.</p>
+    <div class="sg-grid sg-2">
+      <div class="sg-card" style="padding:0;overflow:hidden">
+        <div class="sg-filters" id="logFilters"><button class="gw-pill" aria-pressed="true">All</button><button class="gw-pill" aria-pressed="false">Travel</button><button class="gw-pill" aria-pressed="false">Combat</button><button class="gw-pill" aria-pressed="false">NPC</button><span style="flex:1"></span><button class="gw-pill" aria-pressed="true">Dice rolls: shown</button></div>
+        <div class="gw-log" id="demoLog" style="max-height:420px;overflow:auto;background:var(--gw-hud-solid)">
+          <div class="gw-msg"><div class="gw-msg__meta"><time>Day 1 · 06:00</time><b>System</b></div><div class="gw-msg__text">Welcome back, Test Survivor. Day 1 in Eden Valley.</div></div>
+          <div class="gw-msg gw-msg--travel"><div class="gw-msg__meta"><time>06:20</time><b>Travel</b></div><div class="gw-msg__text">You cross the old road and reach the Trading post.</div></div>
+          <div class="gw-msg gw-msg--combat"><div class="gw-msg__meta"><time>06:41</time><b>Combat</b></div><div class="gw-msg__text">Badder 1 bites you for 4 damage.</div></div>
+          <div class="gw-msg gw-msg--roll"><div class="gw-msg__meta"><time>06:41</time><b>Roll</b></div><div class="gw-msg__text">to hit 1d20 = 14 vs AC 10 → hit · damage 1d6 = 4</div></div>
+          <div class="gw-msg gw-msg--npc"><div class="gw-msg__meta"><time>07:02</time><b>Mara</b></div><div class="gw-msg__text">“You came from the north road? Nobody comes from the north road.” <em>She looks over your club.</em></div></div>
+          <div class="gw-choices" id="demoChoices">
+            <button class="gw-choice" data-say="I was told you trade for anything the Ancients left behind."><kbd>1</kbd>Ask about trade</button>
+            <button class="gw-choice" data-say="What lives in the old complex?"><kbd>2</kbd>Ask about the complex</button>
+            <button class="gw-choice" data-say="Never mind."><kbd>3</kbd>Leave</button>
+          </div>
+        </div>
+      </div>
+      <div class="sg-card">
+        <h3>Rules for talk</h3>
+        <ul class="sg-do" style="margin:0;padding-left:18px">
+          <li>NPC speech goes in the chat pane, never a pop-up.</li>
+          <li>Stage directions are italic and muted.</li>
+          <li>Choices are numbered 1 to 4 and answer to the number keys.</li>
+          <li>Combat and dice lines stay in the same log so the story reads in order.</li>
+          <li>The pills filter by kind. Dice can be hidden without hiding results.</li>
+        </ul>
+        <h3 style="margin-top:18px">Tooltip with the rule behind it</h3>
+        <div class="gw-tip"><b>Cover: light</b><br>+2 AC, −1 to hit for the attacker.<span class="gw-tip__src">House ruling · no printed cover rules</span></div>
+        <div class="gw-tip" style="margin-top:8px"><b>Fatigue</b><br>Builds each round of fighting. Weapon class 0 cannot attack.<span class="gw-tip__src">GW 1e p.21 · fatigue matrix</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== STATUS ===================== -->
+  <section class="sg" id="status">
+    <h2>Status &amp; feedback</h2>
+    <p class="lede">Hit points are green, then amber, then red. Fatigue is blue and fills as it builds, then amber, then red. Radiation, poison and mutation each get their own hue and their own icon.</p>
+    <div class="sg-grid sg-2">
+      <div class="sg-card">
+        <h3>Unit frames</h3>
+        <div class="sg-row" style="align-items:flex-start;gap:14px">
+          <div class="gw-frame gw-unit"><span class="gw-avatar">T</span><div class="gw-unit__body">
+            <div class="gw-unit__tag">Selected</div><div class="gw-unit__line"><strong>Test Survivor</strong><span>AC 10</span></div>
+            <div class="gw-bar" style="--v:70%"><i></i><span>14 / 20 HP</span></div><div class="gw-bar gw-bar--fatigue" style="--v:35%"><i></i><span>Fatigue · fresh</span></div>
+            <div class="gw-chips"><span class="gw-chip gw-chip--bad" title="Bleeding"><svg><use href="#i-bleed"/></svg></span><span class="gw-chip gw-chip--rad" title="Irradiated"><svg><use href="#i-rad"/></svg></span><span class="gw-chip gw-chip--mutation" title="Mental power active"><svg><use href="#i-mut"/></svg></span></div>
+          </div></div>
+          <div class="gw-frame gw-unit gw-unit--foe"><span class="gw-avatar gw-avatar--foe">B</span><div class="gw-unit__body">
+            <div class="gw-unit__tag">Target</div><div class="gw-unit__line"><strong>Badder 1</strong><span>AC 6</span></div>
+            <div class="gw-bands"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div><small class="gw-dim">Wounded</small>
+          </div></div>
+        </div>
+      </div>
+      <div class="sg-card">
+        <h3>Bars</h3>
+        <div style="display:grid;gap:8px">
+          <div class="gw-bar" style="--v:90%"><i></i><span>HP 18 / 20</span></div>
+          <div class="gw-bar is-warn" style="--v:45%"><i></i><span>HP 9 / 20</span></div>
+          <div class="gw-bar is-low" style="--v:15%"><i></i><span>HP 3 / 20</span></div>
+          <div class="gw-bar gw-bar--fatigue" style="--v:30%"><i></i><span>Fatigue</span></div>
+          <div class="gw-bar gw-bar--fatigue is-warn" style="--v:75%"><i></i><span>Fatigue · penalty begins</span></div>
+          <div class="gw-bar gw-bar--rad" style="--v:40%"><i></i><span>Radiation</span></div>
+          <div class="gw-bar gw-bar--xp" style="--v:55%"><i></i><span>1,650 / 3,000 XP</span></div>
+        </div>
+      </div>
+      <div class="sg-card">
+        <h3>Banners and toasts</h3>
+        <div style="display:grid;gap:8px">
+          <div class="gw-banner"><svg><use href="#i-info"/></svg><div><b>Travel.</b> Click a landmark to plan a route, then press Enter.</div></div>
+          <div class="gw-banner gw-banner--ok"><svg><use href="#i-check"/></svg><div><b>Antidote worked.</b> The poison is gone.</div></div>
+          <div class="gw-banner gw-banner--warn"><svg><use href="#i-warn"/></svg><div><b>Tired.</b> Another round of fighting adds a penalty.</div></div>
+          <div class="gw-banner gw-banner--danger"><svg><use href="#i-stop"/></svg><div><b>You fall.</b> Your companions fight on.</div></div>
+          <div class="gw-banner gw-banner--gold"><svg><use href="#i-check"/></svg><div><b>Victory.</b> <button class="gw-btn gw-btn--sm gw-btn--primary" style="margin-left:6px">Return to exploration</button></div></div>
+        </div>
+        <div style="margin-top:12px"><button class="gw-btn gw-btn--sm" id="toastBtn">Show a toast</button></div>
+      </div>
+      <div class="sg-card">
+        <h3>Status icons (always colour + shape)</h3>
+        <div class="sg-row">
+          <span class="gw-chip gw-chip--bad"><svg><use href="#i-bleed"/></svg></span><span class="gw-dim">bleeding</span>
+          <span class="gw-chip gw-chip--poison"><svg><use href="#i-poison"/></svg></span><span class="gw-dim">poisoned</span>
+          <span class="gw-chip gw-chip--rad"><svg><use href="#i-rad"/></svg></span><span class="gw-dim">radiation</span>
+          <span class="gw-chip gw-chip--mutation"><svg><use href="#i-mut"/></svg></span><span class="gw-dim">mutation</span>
+          <span class="gw-chip"><svg><use href="#i-warn"/></svg></span><span class="gw-dim">caution</span>
+        </div>
+        <div class="sg-row" style="margin-top:14px">
+          <div class="gw-stat"><small>MS</small><strong>11</strong></div><div class="gw-stat"><small>DX</small><strong>16</strong></div><div class="gw-stat"><small>CN</small><strong>6</strong></div>
+          <span class="gw-slot"><svg width="18" height="18"><use href="#i-attack"/></svg></span><span class="gw-slot gw-slot--gold"><svg width="18" height="18"><use href="#i-rest"/></svg></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== HIGHLIGHTS ===================== -->
+  <section class="sg" id="highlights">
+    <h2>Map highlights</h2>
+    <p class="lede">Six meanings, six treatments, the same on hex maps and square combat maps. <b>Gold ring</b> = selected. <b>Pale fill</b> = under the pointer. <b>Red ring</b> = target. <b>Blue ring</b> = party. <b>Green fill</b> = reachable. <b>Gold dashes</b> = planned route. Walls and unseen cells are dark. Selection is always thicker than hover so the two never read as the same.</p>
+    <div class="sg-grid sg-2">
+      <div class="sg-card">
+        <h3>Hex scene (Eden Valley, regions)</h3>
+        <div class="sg-stage" style="height:300px"><svg id="hexDemo" width="100%" height="100%" viewBox="0 0 520 300" preserveAspectRatio="xMidYMid slice"></svg></div>
+        <div class="sg-row" style="margin-top:10px">
+          <span class="gw-token">T</span><span class="gw-dim">you</span><span class="gw-token gw-token--party">K</span><span class="gw-dim">party</span><span class="gw-token gw-token--foe">B</span><span class="gw-dim">foe</span><span class="gw-token gw-token--npc">M</span><span class="gw-dim">NPC</span><span class="gw-token gw-token--foe gw-token--down">B</span><span class="gw-dim">down</span>
+        </div>
+      </div>
+      <div class="sg-card">
+        <h3>Square scene (combat, interiors)</h3>
+        <div class="sg-stage" style="background:#5f7a4e"><div class="sg-cells" id="cellDemo"></div></div>
+        <table class="sg-table" style="margin-top:10px"><tbody>
+          <tr><td><code>.gw-hex--select / .gw-cell--select</code></td><td>Selected</td></tr>
+          <tr><td><code>--hover</code></td><td>Under the pointer (pale fill)</td></tr>
+          <tr><td><code>--target</code></td><td>Targeted creature</td></tr>
+          <tr><td><code>--friend</code></td><td>Party member</td></tr>
+          <tr><td><code>--reach</code></td><td>Reachable this round</td></tr>
+          <tr><td><code>--block</code></td><td>Wall, unseen, blocked</td></tr>
+          <tr><td><code>.gw-route</code></td><td>Planned route</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== WHOLE SCREEN ===================== -->
+  <section class="sg" id="scene">
+    <h2>Whole screen</h2>
+    <p class="lede">All of it together over the real Eden Valley map: unit frames, target frame, action bar with auto-attack on, a toast, and the chat sidebar with an NPC conversation in progress. This is the mockup to approve before anything else is rewired.</p>
+    <div class="sg-stage sg-scene">
+      <div class="gw-frame gw-unit" style="left:12px;top:12px"><span class="gw-avatar">T</span><div class="gw-unit__body">
+        <div class="gw-unit__tag">Selected</div><div class="gw-unit__line"><strong>Test Survivor</strong><span>AC 10</span></div>
+        <div class="gw-bar" style="--v:70%"><i></i><span>14 / 20 HP</span></div><div class="gw-bar gw-bar--fatigue gw-bar--sm" style="--v:35%"><i></i></div></div></div>
+      <div class="gw-frame gw-unit gw-unit--member" style="left:12px;top:100px"><span class="gw-avatar gw-avatar--party">K</span><div class="gw-unit__body"><div class="gw-unit__line"><strong>Kara</strong><span>AC 8</span></div><div class="gw-bar gw-bar--sm is-warn" style="--v:50%"><i></i></div></div></div>
+      <div class="gw-frame gw-unit gw-unit--foe" style="left:276px;top:12px;width:238px"><span class="gw-avatar gw-avatar--foe">B</span><div class="gw-unit__body">
+        <div class="gw-unit__tag">Target</div><div class="gw-unit__line"><strong>Badder 1</strong><span>AC 6</span></div><div class="gw-bands"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div></div></div>
+      <div class="gw-banner gw-banner--warn gw-toast" style="position:absolute;left:276px;top:96px"><svg><use href="#i-warn"/></svg><div><b>Tired.</b> One more round adds a penalty.</div></div>
+      <div class="gw-frame gw-actionbar" style="left:50%;bottom:14px;transform:translateX(calc(-50% - 165px))">
+        <button class="gw-action" data-key="1"><svg><use href="#i-talk"/></svg>Talk</button><button class="gw-action" data-key="3"><svg><use href="#i-trade"/></svg>Trade</button>
+        <button class="gw-action" data-key="4"><svg><use href="#i-rest"/></svg>Rest</button><button class="gw-action gw-action--primary" data-key="5"><svg><use href="#i-attack"/></svg>Club</button>
+        <button class="gw-action gw-action--auto" data-key="6"><svg><use href="#i-attack"/></svg>Auto: on</button>
+      </div>
+      <div class="gw-frame" style="position:absolute;left:50%;bottom:92px;transform:translateX(calc(-50% - 165px));padding:5px 12px;font-size:var(--gw-fs-sm);font-weight:600;white-space:nowrap">
+        <span style="color:var(--gw-gold-hi)">Round 3</span> · <span style="color:var(--gw-text-2)">Space passes</span></div>
+      <svg style="position:absolute;left:0;top:0;width:calc(100% - 330px);height:100%;pointer-events:none" viewBox="0 0 850 640" preserveAspectRatio="xMinYMin meet">
+        <polyline class="gw-route" points="218,470 303,430 400,440 522,380"/>
+        <polygon class="gw-hex gw-hex--select" points="248,470 233,444 203,444 188,470 203,496 233,496"/>
+        <polygon class="gw-hex gw-hex--target" points="552,380 537,354 507,354 492,380 507,406 537,406"/>
+        <g><circle cx="218" cy="470" r="14" fill="#11160f"/><circle cx="218" cy="470" r="11.5" style="fill:var(--gw-ok-hi)"/><text x="218" y="474.5" text-anchor="middle" font-size="12" font-weight="700" fill="#11160f">T</text></g>
+        <g><circle cx="522" cy="380" r="14" fill="#11160f"/><circle cx="522" cy="380" r="11.5" style="fill:var(--gw-danger)"/><text x="522" y="384.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">B</text></g>
+      </svg>
+      <aside class="sg-side">
+        <div class="sg-filters"><button class="gw-pill" aria-pressed="true">All</button><button class="gw-pill" aria-pressed="false">Combat</button><button class="gw-pill" aria-pressed="false">NPC</button></div>
+        <div class="gw-log">
+          <div class="gw-msg gw-msg--combat"><div class="gw-msg__meta"><time>06:41</time><b>Combat</b></div><div class="gw-msg__text">Badder 1 bites you for 4 damage.</div></div>
+          <div class="gw-msg gw-msg--roll"><div class="gw-msg__meta"><time>06:41</time><b>Roll</b></div><div class="gw-msg__text">to hit 14 vs AC 10 → hit</div></div>
+          <div class="gw-msg gw-msg--npc"><div class="gw-msg__meta"><time>07:02</time><b>Mara</b></div><div class="gw-msg__text">“You came from the north road?” <em>She looks over your club.</em></div></div>
+          <div class="gw-choices"><button class="gw-choice"><kbd>1</kbd>Ask about trade</button><button class="gw-choice"><kbd>2</kbd>Ask about the complex</button><button class="gw-choice"><kbd>3</kbd>Leave</button></div>
+        </div>
+        <form onsubmit="return false"><input placeholder="Say…" aria-label="Say"><button class="gw-btn gw-btn--sm">Send</button></form>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ===================== ADOPTING ===================== -->
+  <section class="sg" id="adopt">
+    <h2>Adopting it</h2>
+    <p class="lede">Nothing in the game uses <code>gw-theme.css</code> yet, so nothing has changed. When approved it can move in one page at a time, because every class here is prefixed and cannot collide with the old CSS.</p>
+    <div class="sg-grid sg-2">
+      <div class="sg-card">
+        <h3>What replaces what</h3>
+        <table class="sg-table"><thead><tr><th>Today</th><th>Becomes</th></tr></thead><tbody>
+          <tr><td>Filled green buttons <code>#526847</code> on tool pages</td><td><code>.gw-btn</code> (primary is gold)</td></tr>
+          <tr><td><code>#utilityPanel</code> (Journal, Map) and green Close</td><td><code>.gw-window</code> like Character</td></tr>
+          <tr><td><code>&lt;dialog id="gameDialog"&gt;</code></td><td><code>.gw-dialog</code></td></tr>
+          <tr><td><code>.msg</code> kinds in chat</td><td><code>.gw-msg--travel / combat / npc / roll</code></td></tr>
+          <tr><td><code>.hp-track</code>, <code>.fatigue-track</code></td><td><code>.gw-bar</code> with <code>--fatigue</code></td></tr>
+          <tr><td>Six hard-coded golds</td><td><code>--gw-gold</code>, <code>--gw-gold-hi</code>, <code>--gw-gold-title</code></td></tr>
+          <tr><td><code>"Space Grotesk"</code> (never loaded)</td><td><code>--gw-font</code></td></tr>
+          <tr><td><code>.select-screen</code>, header bars, <code>.sheet-window</code></td><td>Keep. Point them at the tokens.</td></tr>
+        </tbody></table>
+      </div>
+      <div class="sg-card">
+        <h3>House rules for the look</h3>
+        <ul class="sg-do" style="margin:0;padding-left:18px">
+          <li>No raw hex colours in page CSS. Use a token or a class.</li>
+          <li>One gold primary button per surface.</li>
+          <li>Colour never stands alone: add an icon or a word.</li>
+          <li>Selected is gold. Hover is a pale fill. They must look different.</li>
+          <li>Windows for lookups, dialogs for decisions, chat for talk.</li>
+          <li>Esc closes the top window or dialog. Hotkeys show as keycaps.</li>
+          <li>Foe stats stay hidden until discovered. Bands, not numbers.</li>
+          <li>Fatigue is blue and fills. HP is green and drains.</li>
+        </ul>
+        <h3 style="margin-top:18px">Making a second look later</h3>
+        <p class="gw-muted" style="margin:0">All colour lives in the <code>:root</code> block, so a parchment look for OD&amp;D or a console look for Traveller is one more block of tokens, not new CSS.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ---- swatches, read live from the CSS ---- */
+const groups = [
+  ['Surfaces', ['--gw-bg','--gw-page','--gw-panel','--gw-hud-solid','--gw-raised','--gw-inset','--gw-track']],
+  ['Lines', ['--gw-line','--gw-line-mid','--gw-line-soft','--gw-line-faint']],
+  ['Text', ['--gw-text','--gw-text-2','--gw-muted','--gw-dim']],
+  ['Gold (the accent)', ['--gw-gold','--gw-gold-hi','--gw-gold-title','--gw-gold-bg','--gw-gold-bg-hi']],
+  ['Status', ['--gw-ok','--gw-ok-hi','--gw-warn','--gw-danger','--gw-danger-hi','--gw-danger-bg','--gw-info','--gw-fatigue','--gw-rad','--gw-poison','--gw-mutation']],
+  ['Map highlights', ['--gw-hl-select','--gw-hl-hover','--gw-hl-target','--gw-hl-friend','--gw-hl-reach','--gw-hl-route','--gw-hl-block']]
+];
+const root = getComputedStyle(document.documentElement);
+const isNew = new Set(['--gw-rad','--gw-poison','--gw-mutation']);
+const sw = document.getElementById('swatches');
+function renderSwatches() {
+sw.replaceChildren();
+const root = getComputedStyle(document.documentElement);
+for (const [name, vars] of groups) {
+  const card = document.createElement('div'); card.className = 'sg-card';
+  card.innerHTML = '<h3>' + name + '</h3><div class="sg-sw"></div>';
+  const box = card.querySelector('.sg-sw');
+  for (const v of vars) {
+    const val = root.getPropertyValue(v).trim();
+    const d = document.createElement('div');
+    d.innerHTML = '<i style="background:var(' + v + ');' + (v.startsWith('--gw-hl-') ? 'background-image:linear-gradient(#4f5a3a,#4f5a3a);background-blend-mode:normal' : '') + '"></i><span><code>' + v.replace('--gw-','') + '</code><em>' + val + (isNew.has(v) ? ' · new' : '') + '</em></span>';
+    if (v.startsWith('--gw-hl-')) d.querySelector('i').style.background = 'linear-gradient(var(' + v + '),var(' + v + ')),#4f5a3a';
+    box.append(d);
+  }
+  sw.append(card);
+}
+}
+
+/* ---- contrast table ---- */
+const rgb = h => { h = h.trim().replace('#',''); if (h.length === 3) h = [...h].map(c=>c+c).join(''); return [0,2,4].map(i => parseInt(h.slice(i,i+2),16)/255); };
+const lum = h => { const [r,g,b] = rgb(h).map(c => c <= .03928 ? c/12.92 : Math.pow((c+.055)/1.055, 2.4)); return .2126*r + .7152*g + .0722*b; };
+const ratio = (a,b) => { const x = lum(a), y = lum(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05); };
+const pairs = [['--gw-text','--gw-hud-solid'],['--gw-text-2','--gw-hud-solid'],['--gw-muted','--gw-hud-solid'],['--gw-dim','--gw-hud-solid'],['--gw-dim','--gw-raised'],
+  ['--gw-gold-title','--gw-hud-solid'],['--gw-gold-hi','--gw-gold-bg'],['--gw-gold-hi','--gw-gold-bg-hi'],['--gw-danger-hi','--gw-hud-solid'],['--gw-info','--gw-hud-solid'],
+  ['--gw-ok','--gw-hud-solid'],['--gw-warn','--gw-hud-solid'],['--gw-rad','--gw-hud-solid'],['--gw-poison','--gw-hud-solid'],['--gw-mutation','--gw-hud-solid']];
+const tb = document.querySelector('#contrast tbody');
+function renderContrast() {
+tb.replaceChildren();
+const root = getComputedStyle(document.documentElement);
+for (const [f,b] of pairs) {
+  const r = ratio(root.getPropertyValue(f), root.getPropertyValue(b)), ok = r >= 4.5;
+  tb.insertAdjacentHTML('beforeend', '<tr><td><code>' + f.replace('--gw-','') + '</code></td><td><code>' + b.replace('--gw-','') + '</code></td><td>' + r.toFixed(2) + '</td><td class="' + (ok?'sg-pass':'sg-fail') + '">' + (ok?'pass':'fail') + '</td></tr>');
+}
+}
+renderSwatches(); renderContrast();
+const themes = ['balanced','vivid','classic'];
+document.getElementById('themeBtn').onclick = e => { const cur = document.documentElement.dataset.theme || 'balanced'; const next = themes[(themes.indexOf(cur) + 1) % themes.length]; if (next === 'balanced') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = next; e.target.textContent = 'Theme: ' + next[0].toUpperCase() + next.slice(1); renderSwatches(); renderContrast(); };
+
+/* ---- pills and tabs ---- */
+document.querySelectorAll('#pills, #logFilters').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('.gw-pill'); if (!b) return;
+  if (b.textContent.startsWith('Dice')) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.textContent = on ? 'Dice rolls: shown' : 'Dice rolls: hidden'; document.querySelectorAll('#demoLog .gw-msg--roll').forEach(m => m.style.display = on ? '' : 'none'); return; }
+  g.querySelectorAll('.gw-pill:not([aria-pressed][data-x])').forEach(p => { if (!p.textContent.startsWith('Dice')) p.setAttribute('aria-pressed', p === b); });
+  if (g.id === 'logFilters') { const k = b.textContent.toLowerCase(); document.querySelectorAll('#demoLog .gw-msg').forEach(m => { const kind = ['travel','combat','npc','roll'].find(x => m.classList.contains('gw-msg--' + x)) || 'system'; m.style.display = (k === 'all' || kind === k || kind === 'system') ? '' : 'none'; }); }
+}));
+document.addEventListener('click', e => { const t = e.target.closest('.gw-tabs button'); if (!t) return; t.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', x === t)); });
+
+/* ---- dialogs ---- */
+document.querySelectorAll('[data-dialog]').forEach(b => b.onclick = () => document.getElementById(b.dataset.dialog).showModal());
+document.querySelectorAll('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+
+/* ---- window: open, close on Esc, drag by the bar ---- */
+const win = document.getElementById('demoWin'), stage = document.getElementById('winStage');
+const closeWin = () => { win.hidden = true; };
+document.getElementById('openWin').onclick = () => { win.hidden = false; };
+document.getElementById('closeWin').onclick = closeWin;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeWin(); if (e.key.toLowerCase() === 'j' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) win.hidden = !win.hidden; });
+let drag = null;
+document.getElementById('demoWinBar').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; drag = { dx: e.clientX - win.offsetLeft, dy: e.clientY - win.offsetTop }; e.currentTarget.setPointerCapture(e.pointerId); });
+document.getElementById('demoWinBar').addEventListener('pointermove', e => { if (!drag) return; win.style.left = Math.max(0, Math.min(stage.clientWidth - win.offsetWidth, e.clientX - drag.dx)) + 'px'; win.style.top = Math.max(0, Math.min(stage.clientHeight - win.offsetHeight, e.clientY - drag.dy)) + 'px'; });
+document.getElementById('demoWinBar').addEventListener('pointerup', () => { drag = null; });
+
+/* ---- NPC choices add to the log ---- */
+document.getElementById('demoChoices').addEventListener('click', e => {
+  const b = e.target.closest('.gw-choice'); if (!b) return;
+  const log = document.getElementById('demoLog'), say = b.dataset.say;
+  const you = document.createElement('div'); you.className = 'gw-msg'; you.innerHTML = '<div class="gw-msg__meta"><time>07:03</time><b>You</b></div><div class="gw-msg__text"></div>'; you.querySelector('.gw-msg__text').textContent = '“' + say + '”';
+  log.insertBefore(you, document.getElementById('demoChoices')); log.scrollTop = log.scrollHeight;
+});
+
+/* ---- toast ---- */
+document.getElementById('toastBtn').onclick = () => {
+  const t = document.createElement('div'); t.className = 'gw-banner gw-banner--ok gw-toast'; t.style.cssText = 'position:fixed;right:20px;bottom:20px';
+  t.innerHTML = '<svg><use href="#i-check"/></svg><div><b>Saved.</b> Your survivor is stored in this browser.</div>'; document.body.append(t); setTimeout(() => t.remove(), 2600);
+};
+
+/* ---- hex demo: flat-top hexes, states by position ---- */
+(() => {
+  const svg = document.getElementById('hexDemo'), R = 34, W = R*2, H = Math.sqrt(3)*R, NS = 'http://www.w3.org/2000/svg';
+  const state = { '2,2':'select', '5,3':'target', '3,1':'friend', '3,2':'reach', '4,2':'reach', '4,3':'reach', '2,3':'reach', '1,2':'block', '1,3':'block', '6,2':'block', '4,0':'hover' };
+  const route = [];
+  for (let c = 0; c < 8; c++) for (let r = 0; r < 4; r++) {
+    const x = 40 + c*R*1.5, y = 38 + r*H + (c % 2 ? H/2 : 0);
+    const pts = [0,1,2,3,4,5].map(i => { const a = Math.PI/180*60*i; return (x + R*Math.cos(a)).toFixed(1) + ',' + (y + R*Math.sin(a)).toFixed(1); }).join(' ');
+    const p = document.createElementNS(NS, 'polygon'); p.setAttribute('points', pts); p.setAttribute('class', 'gw-hex' + (state[c+','+r] ? ' gw-hex--' + state[c+','+r] : ''));
+    svg.append(p);
+    if (['2,2','3,2','4,2','4,3','5,3'].includes(c+','+r)) route.push([c,r,x,y]);
+  }
+  const line = document.createElementNS(NS, 'polyline'); line.setAttribute('class', 'gw-route'); line.setAttribute('points', route.map(q => q[2].toFixed(1) + ',' + q[3].toFixed(1)).join(' ')); svg.append(line);
+  const tok = (x, y, cls, t) => { const g = document.createElementNS(NS, 'g'); g.innerHTML = '<circle cx="'+x+'" cy="'+y+'" r="13" fill="var(--gw-bg)"/><circle cx="'+x+'" cy="'+y+'" r="11" style="fill:' + cls + '"/><text x="'+x+'" y="'+(y+4)+'" text-anchor="middle" font-size="12" font-weight="700" fill="#11160f">'+t+'</text>'; svg.append(g); };
+  const at = (c,r) => [40 + c*R*1.5, 38 + r*H + (c % 2 ? H/2 : 0)];
+  let [x,y] = at(2,2); tok(x,y,'var(--gw-ok-hi)','T'); [x,y] = at(3,1); tok(x,y,'var(--gw-info)','K'); [x,y] = at(5,3); tok(x,y,'var(--gw-danger)','B');
+})();
+
+/* ---- square cells demo ---- */
+(() => {
+  const g = document.getElementById('cellDemo'), kinds = {
+    '1,1':['gw-cell--select','T','gw-token'], '4,1':['gw-cell--target','B','gw-token gw-token--foe'], '2,2':['gw-cell--friend','K','gw-token gw-token--party'],
+    '2,1':['gw-cell--reach'], '3,1':['gw-cell--reach'], '1,2':['gw-cell--reach'], '3,2':['gw-cell--reach'], '0,0':['gw-cell--block'], '5,1':['gw-cell--hover'], '1,0':['gw-cell--block'], '5,3':['gw-cell--block'], '0,3':['gw-cell--block'] };
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) {
+    const k = kinds[c+','+r], d = document.createElement('div'); d.className = 'gw-cell' + (k ? ' ' + k[0] : '');
+    if (k && k[1]) d.innerHTML = '<span class="' + k[2] + '">' + k[1] + '</span>'; g.append(d);
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,11 +1,12 @@
+/* Old variable names are aliases of gw-theme.css tokens (mmo.css and tactical.css still use them). */
 :root {
   color-scheme: dark;
-  --bg: #171e1a;
-  --panel: #252e26;
-  --line: #485547;
-  --cream: #e7dfc4;
-  --muted: #aab69f;
-  --accent: #d5b779;
+  --bg: var(--gw-page);
+  --panel: var(--gw-panel);
+  --line: var(--gw-line-mid);
+  --cream: var(--gw-text);
+  --muted: var(--gw-muted);
+  --accent: var(--gw-gold);
 }
 * {
   box-sizing: border-box;
@@ -14,15 +15,15 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--cream);
-  font: 15px/1.5 system-ui,sans-serif;
+  font: 15px/1.5 var(--gw-font);
 }
 header {
   padding: 16px 24px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--gw-line);
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  background: #303b2e;
+  background: var(--gw-hud-solid);
   font-size: 13px;
   letter-spacing: 1px;
 }
@@ -41,8 +42,8 @@ main {
 }
 aside,section {
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 1px solid var(--gw-line-soft);
+  border-radius: var(--gw-r-lg);
   padding: 22px;
 }
 h1,h2,h3,p {
@@ -57,7 +58,7 @@ h2 {
 }
 h3 {
   margin-top: 24px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--gw-line-soft);
   padding-bottom: 8px;
 }
 label {
@@ -71,19 +72,27 @@ label {
 input,select,button {
   font: inherit;
   padding: 9px;
-  border: 1px solid #62705a;
-  border-radius: 5px;
-  background: #19231c;
-  color: var(--cream);
+  border: 1px solid var(--gw-line);
+  border-radius: var(--gw-r-md);
+  background: var(--gw-inset);
+  color: var(--gw-text);
   min-width: 0;
 }
+input:focus-visible,select:focus-visible,button:focus-visible {
+  outline: 2px solid var(--gw-gold-hi);
+  outline-offset: 2px;
+}
 button {
-  background: #526847;
+  background: var(--gw-raised);
   font-weight: 650;
   cursor: pointer;
 }
+body:not(.mmo) button:hover:not(:disabled) {
+  border-color: var(--gw-gold);
+  color: var(--gw-gold-hi);
+}
 button:disabled {
-  opacity: .4;
+  opacity: .45;
   cursor: default;
 }
 form button {
@@ -103,10 +112,10 @@ form button {
   margin: 10px 0;
 }
 .stat {
-  border: 1px solid var(--line);
-  background: #1c261e;
+  border: 1px solid var(--gw-line-soft);
+  background: var(--gw-inset);
   padding: 12px;
-  border-radius: 6px;
+  border-radius: var(--gw-r-md);
 }
 .stat small {
   display: block;
@@ -120,7 +129,7 @@ form button {
   font-size: 13px;
 }
 .mutation {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--gw-line-soft);
   padding: 9px 0;
 }
 .mutation small {
@@ -143,8 +152,8 @@ form button {
 output {
   display: block;
   padding: 12px;
-  background: #19231c;
-  border-radius: 5px;
+  background: var(--gw-inset);
+  border-radius: var(--gw-r-md);
 }
 [hidden] {
   display: none!important;
@@ -181,14 +190,16 @@ main {
   flex: 1;
 }
 .tabs button[aria-pressed=true] {
-  border-color: var(--accent);
+  border-color: var(--gw-gold);
+  background: var(--gw-gold-bg);
+  color: var(--gw-gold-hi);
 }
 .feed {
   height: 240px;
   overflow: auto;
-  background: #19231c;
+  background: var(--gw-inset);
   padding: 10px;
-  border-radius: 5px;
+  border-radius: var(--gw-r-md);
   overflow-wrap: anywhere;
 }
 .feed p,#effects p {
@@ -231,8 +242,8 @@ input[type=file] {
   flex-wrap: wrap;
   gap: 8px 16px;
   padding: 12px;
-  background: #354331;
-  border-radius: 6px;
+  background: var(--gw-raised);
+  border-radius: var(--gw-r-md);
   margin: 8px 0;
   font-size: 13px;
 }
