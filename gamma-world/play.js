@@ -675,6 +675,10 @@ function artifactActions(item, ch, locked, after = () => {}) {
         if (atSite()?.kind === 'town')
             buttons.push(['Ask Mara to lead research', () => run(e => withArtifact(e, item.id, gw.experiment(e.inventory.find(i => i.id === item.id).artifact, { IN: 12, assistants: 1 })), after), locked]);
     }
+    if (a.identified && a.definition.name === 'Laser pistol')
+        notes.push(a.charges > 0 && a.functioning !== false
+            ? `Fire it in a fight from its own action slot, "Laser pistol", beside Withdraw (default key 7). Select a target first. ${a.charges} shots remain.`
+            : 'It cannot fire. It needs a charged hydrogen cell. Use Install cell.');
     if (a.identified && entry.inventory.some(i => i.id === 'hydrogen-cell'))
         buttons.push(['Install cell', () => { $('install').onclick(); after(); }, locked]);
     return { notes, buttons };
