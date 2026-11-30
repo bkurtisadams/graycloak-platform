@@ -74,3 +74,6 @@ main.creator { max-width: 1100px; padding: 24px; }
   .gw-steps li:not(.is-current) .gw-steps__label { display: none; }
   .gw-steps li:not(.is-current) { flex: none; }
 }
+
+#wizardDiscard { background: none; border-color: transparent; color: var(--gw-danger-hi); }
+#wizardDiscard:hover:not(:disabled) { border-color: var(--gw-danger); color: var(--gw-danger-hi); }

@@ -1,5 +1,5 @@
 import * as gw from '../packages/gamma-world-rules/index.js';
-import { wizardPreview } from './app.js';
+import { wizardPreview, wizardDiscard } from './app.js';
 
 const $ = id => document.getElementById(id);
 const TYPES = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated Animal', plant: 'Intelligent Plant', robot: 'Robot' };
@@ -124,7 +124,7 @@ const later = () => setTimeout(render, 0);
 
 function init() {
     buildSteps();
-    const lock = el('p', 'creator-note', 'Type is locked once attributes are rolled. Start a new survivor to change it.');
+    const lock = el('p', 'creator-note', 'Type is locked once attributes are rolled. Discard the character to pick another type.');
     lock.id = 'typeLock';
     lock.hidden = true;
     $('typeCards').after(lock);
@@ -133,6 +133,11 @@ function init() {
         $('species').value = r.value;
         $('species').dispatchEvent(new Event('change'));
         render();
+    });
+    $('wizardDiscard').addEventListener('click', () => $('discardDialog').showModal());
+    $('discardDialog').addEventListener('close', () => {
+        if ($('discardDialog').returnValue !== 'discard') return;
+        try { wizardDiscard(); location.href = 'create.html'; } catch (e) { $('wizardError').textContent = e.message; }
     });
     $('species').addEventListener('change', later);
     const main = document.querySelector('main.creator');

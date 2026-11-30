@@ -1,5 +1,6 @@
 import { readCampaign, saveRecord, selectRecord, applyProgress, updateEntry } from './campaign.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
+import { deleteSurvivor } from './roster.js';
 const $ = id => document.getElementById(id);
 let draft = null, choices = [], character = null, recordId = null, lastPreview = null;
 const node = (tag, text, cls) => { const n = document.createElement(tag); n.textContent = text; if (cls)
@@ -189,6 +190,8 @@ event('Rules laboratory v0.6.34 initialized. Select mutations to preview immedia
 // Wizard adapter: reuse the existing generation, preview and persistence handlers.
 export function wizardState(){return {generated:!!draft,ready:!!character,species:draft?.character.species,recordId};}
 export function wizardPreview(){return draft?{base:draft.character,current:lastPreview??draft.character,slots:slots().length,chosen:choices.filter(Boolean).length,complete:!!character}:null;}
+export function wizardReroll(){if(!draft)throw Error('Roll attributes first.');const keep=recordId;$('builder').dispatchEvent(new Event('submit',{cancelable:true}));recordId=keep;if(!draft)throw Error($('status').textContent||'Unable to reroll');}
+export function wizardDiscard(){const e=recordId&&readCampaign().characters[recordId];if(e&&e.started)throw Error('A started survivor cannot be discarded here.');if(e)deleteSurvivor(recordId);draft=null;choices=[];character=null;recordId=null;lastPreview=null;$('attributes').replaceChildren();$('derived').replaceChildren();$('mutations').textContent='Generate a character to begin.';$('effects').replaceChildren();}
 export function wizardRestore(id){const e=readCampaign().characters[id];if(!e||e.started)throw Error('Only unstarted survivors can be edited.');recordId=id;restore(e.record);}
 export function wizardName(name){if(!draft)throw Error('Generate attributes first.');draft.character.name=String(name).trim();update();}
 export function wizardSave(final=false){saveRoster();updateEntry(recordId,e=>({...e,wizardDraft:!final}));return recordId;}
