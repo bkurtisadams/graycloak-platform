@@ -177,3 +177,17 @@ body.play-page > header.topbar .topmenu__list .exit { margin-top: 2px; border-to
 .play-empty h2 { margin: 0 0 8px; font-size: var(--gw-fs-xl); color: var(--gw-gold-title); }
 .play-empty p { margin: 0 0 16px; color: var(--gw-text-2); }
 .play-empty .gw-btn { margin: 0 4px; text-decoration: none; }
+
+/* Combat and setup buttons grow to fit their labels instead of clipping them */
+.stage .action-bar.combat-controls button {
+  height: auto;
+  min-height: 66px;
+  padding-bottom: 7px;
+  min-width: 64px;
+  font-size: 10.5px;
+  line-height: 1.15;
+}
+.play-page .stage:has(.combat-controls:not([hidden])) .map-tools,
+.practice-page .stage:has(.combat-controls:not([hidden])) .map-tools { bottom: 96px; }
+.play-page .stage:has(.combat-controls:not([hidden])) .scale-bar,
+.practice-page .stage:has(.combat-controls:not([hidden])) .scale-bar { bottom: 96px; }

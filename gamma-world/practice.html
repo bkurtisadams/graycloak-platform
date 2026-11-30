@@ -8,11 +8,12 @@
 <link rel="stylesheet" href="tactical.css">
 <link rel="stylesheet" href="mmo.css">
 <link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="game-ui.css">
 </head>
 <body class="play-page mmo practice-page in-combat">
 <header class="topbar">
 <a class="brand" href="index.html" title="Character Select">GAMMA WORLD</a>
-<span class="clock" role="status">Tactical laboratory v0.6.34 · <span id="dayLabel"></span></span>
+<span class="clock" role="status">Tactical laboratory v<span data-version></span> · <span id="dayLabel"></span></span>
 <nav aria-label="Main navigation"><button id="controlsBtn" type="button" title="Movement keyboard settings">Controls</button><a href="index.html">Character Select</a><a href="play.html">Play</a><a href="lab.html">Rules Lab</a></nav>
 </header>
 <main id="worldShell">
@@ -84,5 +85,5 @@
 <p id="inspectError" role="alert"></p><button type="submit" id="inspectApply">Apply overrides</button>
 </form></dialog>
 <script type="module" src="practice.js"></script>
-</body>
+<script type="module" src="version.js"></script></body>
 </html>

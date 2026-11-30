@@ -1,6 +1,7 @@
 import { readCampaign, saveRecord, selectRecord, applyProgress, updateEntry } from './campaign.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { deleteSurvivor } from './roster.js';
+import { VERSION } from './version.js';
 const $ = id => document.getElementById(id);
 let draft = null, choices = [], character = null, recordId = null, lastPreview = null;
 const node = (tag, text, cls) => { const n = document.createElement(tag); n.textContent = text; if (cls)
@@ -185,7 +186,7 @@ $('chatForm').addEventListener('submit', e => { e.preventDefault(); const msg = 
     return; $('messages').append(node('p', `${character?.name || 'You'}: ${msg}`)); if ($('messages').children.length > 100)
     $('messages').firstChild.remove(); $('chatText').value = ''; $('messages').scrollTop = $('messages').scrollHeight; });
 refreshRoster();
-event('Rules laboratory v0.6.34 initialized. Select mutations to preview immediately.');
+event(`Rules laboratory v${VERSION} initialized. Select mutations to preview immediately.`);
 
 // Wizard adapter: reuse the existing generation, preview and persistence handlers.
 export function wizardState(){return {generated:!!draft,ready:!!character,species:draft?.character.species,recordId};}
