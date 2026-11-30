@@ -14,7 +14,10 @@ import { mountKeyboardSettings } from './keyboard-settings.js';
 import { gridStep, isMovementKey } from './grid-adapter.js';
 import { showMovePreview, clearMovePreview } from './movement-controller.js';
 import { renderTokenMenu } from './token-menu.js';
-import { initializeLiving, sceneActors, activeSceneActors, advanceLiving, explorationPath, livingField, requestLivingEncounter, detects, living } from './living-encounters.js';
+import { initializeLiving, sceneActors, activeSceneActors, advanceLiving, explorationPath, livingField, requestLivingEncounter, detects, living, localDisposition, localDialogue } from './living-encounters.js';
+import { localGeometry, localObjects, availableObjects } from './local-interactions.js';
+import { followLocalParty, localPartyActors } from './local-party.js';
+import {moveLocal,actLocal} from './local-movement.js';
 import { party, followers, seekCompanion, approach, takeOn, dismiss, payWages, describe, WAGE, OFFER } from './party.js';
 // The country outside the valley is read from the campaign map before the first draw. Without it the valley still plays.
 await loadArtwork();
@@ -30,7 +33,7 @@ const sheet = mountSheet({
     locked: () => !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, slot: barSlot,
     equip: (kind, id) => run(e => equip(e, kind, id), () => {}),
     artifact: item => artifactActions(item, c, !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, () => { showBag(); sheet.render(); }),
-    dismiss: m => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); showParty(); render(); }
+    dismiss: m => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); render(); }
 });
 const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
 const cellOf = e => { const b = e.target.closest?.('.cell'); return b && b.dataset.x != null ? { x: Number(b.dataset.x), y: Number(b.dataset.y), el: b } : null; };
@@ -39,25 +42,56 @@ const centre = (sc, p) => sc.layout === 'hex' ? { x: p.x * worldZoom + worldZoom
 let selected = null, hovered = null, worldSelected = false, lastWorldClick = 0;
 let worldUnit = null, worldTarget = null, worldHovered = null, lastLocalClick=null;
 const knownStats=()=>localStorage.getItem('graycloak.gw.creatureStats')==='open';
-const localActors=()=>sceneActors(entry,homeScene()).filter(a=>!a.fled);
-const visibleActors=()=>!entry?[]:localActors().filter(a=>living(a)&&detects(homeScene(),a,entry.position,30));
+const localActors=()=>[...sceneActors(entry,homeScene()).filter(a=>!a.fled),...localPartyActors(entry,homeScene())];
+const visibleActors=()=>!entry?[]:localActors().filter(a=>living(a)&&(a.ally||detects(homeScene(),a,entry.position,30)));
 const localActor=id=>visibleActors().find(a=>a.id===id);
 function selectLocal(id) {worldUnit=id==='player'||localActor(id)?id:null;worldSelected=worldUnit==='player';drawFrames();drawLocalTokens();$('engageLocal').disabled=!idle()||!worldSelected;}
-function targetLocal(id) {worldTarget=localActor(id)&&living(localActor(id))?id:null;selected=null;render();}
-function engageLocal(id) {if(!idle()||!localActor(id)||!living(localActor(id)))return;stop();entry=updateEntry(entry.id,e=>requestLivingEncounter(e,homeScene(),{hostile:true}));if(entry.pendingEncounter){log(`${c.name||'The survivor'} confronts ${localActor(id).name}.`);beginCombat();}}
+function targetLocal(id) {worldTarget=localActor(id)&&!localActor(id).ally&&living(localActor(id))?id:null;selected=null;render();}
+function engageLocal(id) {if(!idle()||!localActor(id)||localActor(id).ally||!living(localActor(id)))return;const name=localActor(id).name;stop();entry=updateEntry(entry.id,e=>requestLivingEncounter(e,homeScene(),{hostile:true,targetId:id}));if(entry.pendingEncounter){log(`${c.name||'The survivor'} confronts ${name}.`);beginCombat();}}
 function clearLocalTokens() {
-    for(const old of $('board').querySelectorAll('.local-actor')) {old.classList.remove('local-actor','actor','selected','targeted-unit','local-hostile');if(old.dataset.actor!=='player')delete old.dataset.actor;delete old.dataset.target;for(const token of old.querySelectorAll('.token,.token-caption'))token.remove();}
+    for(const old of $('board').querySelectorAll('.local-actor')) {old.classList.remove('local-actor','actor','selected','targeted-unit','local-hostile','local-neutral','local-friendly','local-companion');if(old.dataset.actor!=='player')delete old.dataset.actor;delete old.dataset.target;for(const token of old.querySelectorAll('.token,.token-caption'))token.remove();}
+}
+function drawLocalObjects(sc) {
+    const board=$('board');
+    for(const marker of board.querySelectorAll('.local-object-marker'))marker.remove();
+    for(const cell of board.querySelectorAll('.local-object')){cell.classList.remove('local-object','local-door','local-container','local-corpse','local-open','local-searched');if(cell.dataset.localTitle!==undefined){cell.title=cell.dataset.localTitle;delete cell.dataset.localTitle;}}
+    if(!entry||!sc.interior||combat)return;
+    for(const o of localObjects(entry,sc)){
+        const cell=board.children[o.y*sc.cols+o.x];if(!cell)continue;
+        if(cell.dataset.localTitle===undefined)cell.dataset.localTitle=cell.title;
+        cell.classList.add('local-object',`local-${o.kind}`);cell.classList.toggle('local-open',!!o.open);cell.classList.toggle('local-searched',!!o.searched);
+        if(o.kind==='door'){cell.classList.toggle('wall',!o.open);cell.disabled=!o.open;}
+        const marker=el('span',o.kind==='door'?(o.open?'▯':'▣'):o.kind==='corpse'?'†':o.searched?'□':'▣');marker.className='local-object-marker';marker.title=o.name+(o.kind==='door'?(o.open?' (open)':' (closed)'):o.searched?' (searched)':'');cell.title=marker.title;cell.append(marker);
+    }
+}
+const canTalk=a=>!!entry&&!!a&&!a.ally&&living(a)&&['friendly','neutral'].includes(localDisposition(entry,homeScene(),a))&&Math.hypot(a.x-entry.position.x,a.y-entry.position.y)<=1.01;
+function nearbyInteractions(){return !entry?[]:[...availableObjects(entry,baseScene()),...visibleActors().filter(canTalk).map(a=>({...a,kind:'npc'}))];}
+function talkLocal(a){if(!idle()||!canTalk(a))return;say(localDialogue(homeScene(),a));dialog(a.name,[el('p',localDialogue(homeScene(),a))]);}
+function showLocalInteractions(){
+    if(!idle())return;
+    const items=nearbyInteractions();
+    dialog('Nearby interactions',items.length?items.map(o=>o.kind==='npc'?row(o.name,[['Talk',()=>talkLocal(localActor(o.id))]]):row(`${o.name}${o.kind==='door'?(o.open?' · Open':' · Closed'):o.searched?' · Searched':''}` ,[[o.kind==='door'?(o.open?'Close':'Open'):o.searched?'Empty':'Search / take contents',()=>doLocalInteraction(o.id),!!o.searched]])):[el('p','Move next to an object or nonhostile NPC.')]);
+}
+function doLocalInteraction(id){
+    if(!idle())return;stop();const sc=baseScene(),o=availableObjects(entry,sc).find(o=>o.id===id),before=clockTotal(entry);if(!o)return;
+    let contact=null;
+    try{
+        entry=updateEntry(entry.id,e=>{const result=actLocal(e,sc,id);contact=result.detected;return result.entry;});
+        c=characterFor(entry);dayTick(Math.floor(before/1440));
+        log(o.kind==='door'?`${o.open?'Closed':'Opened'} ${o.name}.`:`Searched ${o.name}. ${(o.items??[]).map(i=>i.name).join(', ')||'Nothing useful found.'}`);
+        render();if(contact){closeWindow();log(`Alert! ${contact.name} detects the party.`);beginCombat();}else showLocalInteractions();
+    }catch(e){say(e.message);}
 }
 function drawLocalTokens() {
     const sc=homeScene(),board=$('board');
     clearLocalTokens();
     for(const cell of board.querySelectorAll('.player'))cell.classList.toggle('selected-token',worldSelected);
-    if(!entry||!sc.living||combat)return;
+    if(!entry||!sc.interior||combat)return;
     for(const a of visibleActors()) {
         if(!living(a))continue;
         const cell=board.children[a.y*sc.cols+a.x];if(!cell||cell.dataset.actor==='player')continue;
-        cell.classList.add('local-actor','actor','local-hostile');cell.classList.toggle('selected',worldUnit===a.id);cell.classList.toggle('targeted-unit',worldTarget===a.id);cell.dataset.actor=a.id;cell.dataset.target=a.id;
-        const token=el('span',a.name[0]+(a.name.match(/\d+$/)?.[0]??''));token.className='token npc';applyArtwork(token,'tokens',a.creatureKey??a.id);const name=el('small',a.name);name.className='token-caption';cell.append(token,name);
+        cell.classList.add('local-actor','actor',a.ally?'local-companion':`local-${localDisposition(entry,sc,a)==='wary'?'hostile':localDisposition(entry,sc,a)}`);cell.classList.toggle('selected',worldUnit===a.id);cell.classList.toggle('targeted-unit',worldTarget===a.id);cell.dataset.actor=a.id;if(!a.ally)cell.dataset.target=a.id;
+        const token=el('span',a.name[0]+(a.name.match(/\d+$/)?.[0]??''));token.className=`token ${a.ally?'ally':'npc'}`;applyArtwork(token,'tokens',a.creatureKey??a.id);const name=el('small',a.name);name.className='token-caption';cell.append(token,name);
     }
 }
 function drawLocalTarget() {
@@ -65,8 +99,8 @@ function drawLocalTarget() {
     $('foeFrame').hidden=false;$('targetFrame').hidden=true;$('foePortrait').disabled=!knownStats();$('foePortrait').textContent=a.name[0];applyArtwork($('foePortrait'),'portraits',a.creatureKey??a.id);
     $('foeName').textContent=a.name;$('foeAc').textContent=knownStats()?`AC ${a.armorClass}`:'';
     const bands=Math.ceil(4*a.hp/a.maxHp);[...$('foeBands').children].forEach((b,i)=>b.className=i<bands?'on':'');
-    $('foeState').textContent=`${Math.round(gw.distance(entry.position,a))} m · ${a.hp===a.maxHp?'Uninjured':'Wounded'}`;
-    $('foeAttack').textContent='Exploration · Right-click to initiate an encounter';return true;
+    $('foeState').textContent=`${Math.round(Math.hypot(entry.position.x-a.x,entry.position.y-a.y)*homeScene().cellMeters)} m · ${a.hp===a.maxHp?'Uninjured':'Wounded'}`;
+    $('foeAttack').textContent=`${localDisposition(entry,homeScene(),a)} · Right-click to initiate an encounter`;return true;
 }
 const thing = p => { const sc = scene(); return sc.sites.find(s => s.x === p.x && s.y === p.y) ?? (sc.places ?? []).find(s => s.x === p.x && s.y === p.y) ?? (sc.secrets ?? []).find(s => s.x === p.x && s.y === p.y && (entry?.found ?? []).includes(s.id)) ?? null; };
 const KIND = { ground: '', exit: 'Way out', town: 'Settlement', encounter: 'Unexplored', ruin: 'Ruin', place: 'Landmark', fortification: 'Fortress', village: 'Village', 'robot-farm': 'Robot farm' };
@@ -110,7 +144,8 @@ function flushNews() {
     for (const line of news) log(line);
 }
 function atSite() { return entry && siteAt(entry); }
-const homeScene = () => sceneOf(entry && hasScene(entry.scene ?? 'legacy') ? entry : { scene: FIRST_SCENE });
+const baseScene = () => sceneOf(entry && hasScene(entry.scene ?? 'legacy') ? entry : { scene: FIRST_SCENE });
+const homeScene = () => localGeometry(entry,baseScene());
 // While a fight is on, the scene is the combat field: zoom, fit, pan and the minimap work on it unchanged.
 const scene = () => combat?.scene ?? homeScene();
 let drawn = null;
@@ -126,7 +161,7 @@ function drawScene() {
     board.style.gridTemplateColumns = `repeat(${sc.cols},var(--cell))`;
     board.style.gridTemplateRows = `repeat(${sc.rows},var(--cell))`;
     board.classList.toggle('has-image', !!sc.image);
-    board.classList.toggle('living-map',!!sc.living);
+    board.classList.toggle('living-map',!!sc.interior);
     board.style.backgroundImage = sc.image ? `url("${sc.image.src}")` : '';
     board.style.backgroundSize = sc.image ? `calc(var(--cell) * ${sc.image.width / sc.pixelsPerCell}) calc(var(--cell) * ${sc.image.height / sc.pixelsPerCell})` : '';
     const cells = [];
@@ -202,13 +237,13 @@ function render() {
     if (entry) { const cell = board.children[entry.position.y * sc.cols + entry.position.x]; if (cell) { cell.classList.add('player'); cell.dataset.actor='player'; cell.classList.toggle('selected-token',worldSelected); cell.classList.toggle('party', party(entry).length > 0); cell.dataset.initial = (c?.name || 'P')[0].toUpperCase(); cell.prepend('PC'); } }
     $('worldScale').style.width = worldZoom * sc.scale.cells + 'px';
     if(worldUnit&&worldUnit!=='player'&&!localActor(worldUnit))worldUnit=null;
-    drawLocalTokens();drawFrames();
+    drawLocalObjects(sc);drawLocalTokens();drawFrames();
     $('dayLabel').textContent = entry ? clockOf(entry).text : '';
     const dot = (cls, x, y) => mapDot(sc, cls, x, y);
     const north = el('i', 'N ↑'), view = el('i');
     north.className = 'north';
     view.className = 'view';
-    $('minimap').replaceChildren(...(sc.image || sc.layout === 'hex' ? [] : [...sc.blocked].map(k => dot('w', ...k.split(',').map(Number)))), ...sc.sites.map(p => dot('s', p.x, p.y)), ...(entry ? [dot('p', entry.position.x, entry.position.y)] : []), ...visibleActors().filter(living).map(a=>dot('e',a.x,a.y)), view, north);
+    $('minimap').replaceChildren(...(sc.image || sc.layout === 'hex' ? [] : [...sc.blocked].map(k => dot('w', ...k.split(',').map(Number)))), ...sc.sites.map(p => dot('s', p.x, p.y)), ...(entry ? [dot('p', entry.position.x, entry.position.y)] : []), ...visibleActors().filter(living).map(a=>dot(a.ally?'p':localDisposition(entry,sc,a)==='hostile'?'e':'s',a.x,a.y)), view, north);
     drawView();
     const s = atSite();
     $('site').textContent = s?.name || (sc.terrain && entry ? sc.terrainNames[sc.terrain[entry.position.y * sc.cols + entry.position.x]] : sc.parent ? sc.name : 'Wilderness');
@@ -233,6 +268,9 @@ function render() {
     const heal = c?.effects?.totalHealing ? healState() : null;
     $('powerDivider').hidden = !heal;
     $('worldPowers').replaceChildren(...(heal ? [heal.button] : []));
+    $('localInteract').hidden=!entry||!sc.interior;
+    $('localInteract').disabled=!idle()||!nearbyInteractions().length;
+    $('localInteract').title=$('localInteract').disabled?'Move next to a door, container, remains or nonhostile NPC':'Interact with nearby objects or NPCs';
     $('engageLocal').hidden=!localActor(worldTarget);$('engageLocal').disabled=!idle()||!worldSelected;
     assignFixedSlots(worldArea.querySelectorAll('.world-controls button'));
     $('placeTitle').textContent = $('site').textContent;
@@ -245,12 +283,12 @@ function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected 
     if (entry.wizardDraft) throw Error('Finish this draft from Character Select before playing.');
     c = characterFor(entry);
     if (!entry.scene && !entry.encounter && !entry.pendingEncounter) entry = updateEntry(id, e => ({ ...e, ...startOf(FIRST_SCENE) }));
-    // A scene that is missing sends the survivor home; one that was redrawn (rev) puts them back at its entry point.
+    // A missing scene sends the survivor home; revised scenes retain a valid saved position.
     if (entry.scene && !hasScene(entry.scene)) entry = updateEntry(id, e => ({ ...e, ...startOf(FIRST_SCENE) }));
-    else if (entry.scene && (getScene(entry.scene).rev ?? null) !== (entry.sceneRev ?? null)) entry = updateEntry(id, e => ({ ...e, ...startOf(e.scene) }));
+    else if (entry.scene && !entry.encounter && !entry.pendingEncounter && (getScene(entry.scene).rev ?? null) !== (entry.sceneRev ?? null)) entry = updateEntry(id, e => {const sc=localGeometry(e,getScene(e.scene));return e.position&&e.position.x>=0&&e.position.y>=0&&e.position.x<sc.cols&&e.position.y<sc.rows&&!sc.blocked.has(`${e.position.x},${e.position.y}`)?{...e,sceneRev:sc.rev??null}:{...e,...startOf(e.scene)};});
     if (c.hp > 0 && !entry.started)
         entry = updateEntry(id, e => ({ ...e, started: true, domars: purse(e), owned: owned(e) }));
-    if(homeScene().living && entry.livingScenes?.[entry.scene]?.rev!==homeScene().rev && !entry.encounter && !entry.pendingEncounter)entry=updateEntry(id,e=>initializeLiving(e,homeScene()));
+    if(!entry.encounter&&!entry.pendingEncounter&&(homeScene().interior||homeScene().living))entry=updateEntry(id,e=>followLocalParty(initializeLiving(e,homeScene()),homeScene()));
     say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Select your token, then drag it or use movement keys. On hexes use Q W E / Z S C (A/D also work). Click a landmark to plan a route; Enter travels there.');
 }
 catch (e) {
@@ -323,6 +361,7 @@ $('board').addEventListener('click', e => {
     selectWorld(false);selected=null;drawTarget();
 });
 $('engageLocal').onclick=()=>engageLocal(worldTarget);
+$('localInteract').onclick=showLocalInteractions;
 $('targetGo').onclick = () => { document.activeElement?.blur?.(); goToSelected(); };
 const clockTotal = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
 // Route movement through uncharted country: one d6 check each day and each night, a six is an encounter (ENCOUNTERS).
@@ -387,12 +426,13 @@ function takeStep(p) {
     let contact=null;
     if(sc.living && explorationPath(sc,activeSceneActors(entry,sc),entry.position,p)?.length!==1){stop();render();say('The route is blocked by an actor or wall.');return true;}
     entry = updateEntry(entry.id, d => {
-        const moved=addMinutes({ ...d, position: p, steps: (d.steps ?? 0) + 1, awake: plan.awake }, plan.total);
+        if(sc.interior){const result=moveLocal(d,baseScene(),c,p);contact=result.detected;return result.entry;}
+        const moved=addMinutes({...d,position:p,steps:(d.steps??0)+1,awake:plan.awake},plan.total);
         const result=advanceLiving(moved,sc);contact=result.detected;return result.entry;
     });
-    if(contact){stop();render();log(`Alert! ${contact.name} detects the party. ${sc.living.disposition==='hostile'?'Combat begins.':'Resolve the encounter.'}`);beginCombat();return true;}
+    if(contact){stop();dayTick(Math.floor(from/1440));render();log(`Alert! ${contact.name} detects the party. ${entry.pendingEncounter.hostile?'Combat begins.':'Resolve the encounter.'}`);beginCombat();return true;}
 
-    if (plan.camps) log(`Made camp ${plan.camps === 1 ? 'once' : plan.camps + ' times'} on the way: two route turns of sleep each.`);
+    if (!sc.interior && plan.camps) log(`Made camp ${plan.camps === 1 ? 'once' : plan.camps + ' times'} on the way: two route turns of sleep each.`);
     dayTick(Math.floor(from / 1440));
     if (sc.encounters && wander(sc, from)) return true;
     discover(sc);
@@ -463,7 +503,7 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (opening || comba
     if (s.kind === 'exit') {
         if (!hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
         const to = getScene(s.to);
-        entry = updateEntry(entry.id, e => initializeLiving({ ...e, scene: to.id, sceneRev: to.rev ?? null, position: sitePosition(to, s.arrive) },to));
+        entry = updateEntry(entry.id, e => {const next={...e,scene:to.id,sceneRev:to.rev??null,position:sitePosition(to,s.arrive),localParty:null};const sc=localGeometry(next,to);return followLocalParty(initializeLiving(next,sc),sc);});
         worldUnit='player';worldSelected=true;worldTarget=null;
         log(`${s.label}. ${clockOf(entry).text}.`);
         render();
@@ -726,7 +766,7 @@ function showParty() {
     const pane = $('partyPane'), list = entry ? party(entry) : [];
     if (!entry || !c) { pane.replaceChildren(el('p', 'No survivor selected.')); return; }
     const rows = list.map(m => { const ch = m.character, hp = ch.maxHp - (m.damage ?? 0), row = document.createElement('div'); row.className = 'party-member';
-        const out = el('button', 'Dismiss'); out.onclick = () => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); showParty(); };
+        const out = el('button', 'Dismiss'); out.onclick = () => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); };
         row.append(el('strong', m.name), el('span', `${m.stock || m.species} · ${m.role}${m.wage ? ` · ${m.wage} domars a day` : ''}`), el('span', `HP ${hp}/${ch.maxHp} · AC ${ch.armorClass} · ${gw.getWeapon(ch.equipment.weaponId).name}`), el('small', ch.mutations.length ? `Mutations: ${ch.mutations.map(id => [...gw.PHYSICAL, ...gw.MENTAL].find(x => x.id === id)?.name ?? id).join(', ')} (not used in fights yet)` : 'No mutations'), out); return row; });
     pane.replaceChildren(el('p', leaderLine()), ...(rows.length ? rows : [el('p', 'You travel alone. Ask at the trading post for companions.')]));
 }
@@ -861,7 +901,7 @@ function drawFrames() {
     else if (weary.exhausted) marks.push(cond('tired', `No rest for ${describeTime(weary.awake)}: travel at half rate, combat fatigue doubled. Sleep to recover.`, 'bad'));
     for (const r of due) marks.push(cond('rad', `Radiation: a ${r.kind === 'defect' ? 'defect' : 'mutation'} appears in ${Math.max(0, r.due - (entry.days ?? 0))} day${r.due - (entry.days ?? 0) === 1 ? '' : 's'}`, 'good'));
     $('pcConds').replaceChildren(...marks);
-    if(!worldSelected||!entry) {const a=localActor(worldUnit);if(a)renderSelectedUnit({actors:[a],round:0,status:'exploration'},{selectedId:a.id,open:knownStats()});else renderEmptySelected($);}
+    if(!worldSelected||!entry) {const a=localActor(worldUnit);if(a)renderSelectedUnit({actors:[a],round:0,status:'exploration'},{selectedId:a.id,open:a.ally||knownStats()});else renderEmptySelected($);}
     const members = entry ? party(entry) : [];
     $('partyLabel').hidden = !members.length;
     $('partyFrames').replaceChildren(...members.map(m => {
@@ -903,7 +943,7 @@ const worldCanvas=mountCanvasControls($('viewport'),{board:$('board'),enabled:()
     select:id=>{stop();selectLocal(id);},
     preview:(id,p)=>{if(id!=='player'||!p||!idle()||!worldSelected){clearMovePreview($('board'));return;}const r=routeTo(p);showMovePreview($('board'),p,r?.steps??null,r?`${r.distance}${r.time?' · '+r.time:''}`:'No way there',c);},
     commit:(id,p)=>{if(id==='player'&&worldSelected&&idle()){selected=null;drawTarget();walkTo(p);}},clear:()=>clearMovePreview($('board')),
-    onContext:(id,e)=>{const a=id==='player'?c:localActor(id);if(!a)return;renderTokenMenu($('tokenMenu'),a,e,{select:()=>selectLocal(id),target:()=>targetLocal(worldTarget===id?null:id),inspect:()=>inspectCombatUnit(id),canInspect:id==='player'||knownStats(),canTarget:id!=='player'&&living(a),laboratory:false,...(id!=='player'?{engage:()=>engageLocal(id),canEngage:idle()&&living(a)}:{})});}
+    onContext:(id,e)=>{const a=id==='player'?c:localActor(id);if(!a)return;renderTokenMenu($('tokenMenu'),a,e,{select:()=>selectLocal(id),target:()=>targetLocal(worldTarget===id?null:id),inspect:()=>inspectCombatUnit(id),canInspect:id==='player'||a.ally||knownStats(),canTarget:id!=='player'&&!a.ally&&living(a),laboratory:false,...(id!=='player'&&!a.ally?{engage:()=>engageLocal(id),canEngage:idle()&&living(a),...(canTalk(a)?{talk:()=>talkLocal(a),canTalk:idle()}: {})}:{})});}
 });
 $('viewport').addEventListener('click',e=>{if(!combat&&e.target===$('viewport'))selectWorld(false);});
 $('board').addEventListener('pointerover',e=>{if(!combat)worldHovered=e.target.closest?.('.cell')?.dataset.target??null;});

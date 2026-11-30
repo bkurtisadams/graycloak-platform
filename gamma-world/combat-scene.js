@@ -1,3 +1,4 @@
+import { rememberCombatParty } from './local-party.js';
 // Combat as a scene of the play screen: the fight is drawn on the shared board, with the shared frames and action bar.
 // Sequenced encounters activate one combatant at a time; legacy saves retain half-round controls.
 import { readCampaign, updateEntry, applyProgress, applyAdvancement, settleExperience, storeCombat } from './campaign.js';
@@ -88,7 +89,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                     throw Error('Encounter changed in another tab. Reload to resume.');
                 const me = next.actors.find(a => a.id === 'player'), here = next.field?.sceneId && (e.scene ?? null) === next.field.sceneId;
                 // A fight on the survivor's own map leaves them where they ended it.
-                const stored = finishLiving({ ...storeCombat(e, next), ...(here ? { position: { x: me.x, y: me.y } } : {}) }, next);
+                const stored = rememberCombatParty(finishLiving({ ...storeCombat(e, next), ...(here ? { position: { x: me.x, y: me.y } } : {}) }, next),next);
                 return next.status === 'active' ? stored : settleExperience(stored, e.progress?.experience ?? 0, next.actors.find(a => a.id === 'player').attributes);
             });
         state = next;

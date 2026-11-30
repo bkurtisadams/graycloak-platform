@@ -114,17 +114,22 @@ const APE_VILLAGE = build({
 
 // An explicitly provisional, authored demonstration site for living encounters. The outer valley map is unchanged.
 const ANCIENT_ANNEX = build({
-    id:'ancient-annex', rev:1, name:'Ancient annex', parent:'eden-valley', interior:true,
+    id:'ancient-annex', rev:2, name:'Ancient annex', parent:'eden-valley', interior:true,
     cols:24, rows:16, cellMeters:3, minutesPerCell:0, scale:{cells:2,label:'6 m'},
-    walls:[...ring(0,0,23,15), ...fill(8,1,8,5), ...fill(8,9,8,14), ...fill(16,1,16,4), ...fill(16,8,16,14), ...fill(11,11,13,12)],
+    walls:[...ring(0,0,23,15), ...fill(8,1,8,5).filter(([,y])=>y!==3), ...fill(8,9,8,14), ...fill(16,1,16,4), ...fill(16,8,16,14), ...fill(11,11,13,12)],
     cover:[[11,5,'light'],[14,9,'heavy'],[19,5,'light']],
     sites:[{id:'entrance',x:0,y:7,name:'Valley exit',kind:'exit',to:'eden-valley',arrive:'complex',label:'Leave the Ancient annex'},
         {id:'hall',x:12,y:7,name:'Central hall',kind:'place'}, {id:'cache',x:21,y:6,name:'Ancient equipment cache',kind:'ruin'}],
     start:'entrance',
-    living:{creature:'badder', disposition:'hostile', detectionMeters:12, spawns:[
+    objects:[
+        {id:'service-door',kind:'door',name:'Service door',x:8,y:3,open:false},
+        {id:'west-locker',kind:'container',name:'Abandoned locker',x:5,y:3,items:[{id:'antidote-12',name:'Antidote, poison intensity 12',antidote:12},{id:'dagger',name:'Dagger',weaponId:'dagger'}]},
+        {id:'east-crate',kind:'container',name:'Maintenance crate',x:21,y:10,items:[{id:'salvage',name:'Ancient mechanical salvage'}]}
+    ],
+    living:{groups:[{id:'default',creature:'badder', disposition:'hostile', detectionMeters:12, spawns:[
         {id:'annex-guard-1',x:13,y:7,patrol:[{x:13,y:7},{x:13,y:6},{x:14,y:6},{x:14,y:7}]},
         {id:'annex-guard-2',x:19,y:6,patrol:[{x:19,y:6},{x:20,y:6},{x:20,y:7},{x:19,y:7}]}
-    ]}
+    ]},{id:'scavenger',creature:'ark',disposition:'neutral',detectionMeters:12,dialogue:'The scavenger points toward the old service door. Keep clear of the Badders in the central hall.',spawns:[{id:'annex-scavenger',name:'Ark scavenger',x:4,y:4}]}]}
 });
 
 // The original 20 x 12 test grid, kept so saves and tests from before scenes still resolve.

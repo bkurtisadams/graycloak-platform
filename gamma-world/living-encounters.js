@@ -1,16 +1,33 @@
 // Local-scene encounter lifecycle, independent of DOM and storage. Patrol/detection distances
 // are explicit automated-referee policies, not printed Gamma World aggro rules.
-import { createSceneEnemy, lineOfSight, sceneField } from '../packages/gamma-world-rules/index.js';
+import { createSceneEnemy, lineOfSight, sceneField, baseMovement, characterMovement } from '../packages/gamma-world-rules/index.js';
 import { scenePath, isBlocked } from './scenes.js';
 const key = p => `${p.x},${p.y}`;
 export const living = a => a.hp > 0 && !a.fled;
-const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y)*3;
+const distance = (scene,a,b) => Math.hypot(a.x-b.x,a.y-b.y)*(scene.cellMeters??3);
+const groups = scene => scene.living?.groups ?? (scene.living ? [{id:'default',...scene.living}] : []);
+const groupOf = a => a.groupId ?? 'default';
+const members = (actors,id) => actors.filter(a=>living(a)&&groupOf(a)===id);
 export function initializeLiving(entry, scene, rng=Math.random) {
     if(!scene.living) return entry;
     const old=entry.livingScenes?.[scene.id];
-    if(old?.rev===scene.rev) return entry;
-    const actors=scene.living.spawns.map((p,index)=>({...createSceneEnemy(scene.living.creature,p.id,p.x,p.y,{rng,index}),patrol:structuredClone(p.patrol??[]),patrolIndex:0}));
-    return {...entry,livingScenes:{...entry.livingScenes,[scene.id]:{rev:scene.rev,actors,suppressed:false,pacified:false}}};
+    if(old&&old.rev===scene.rev) return entry;
+    const used=new Set(entry.position?[key(entry.position)]:[]);
+    const actors=groups(scene).flatMap(g=>(g.spawns??[]).map((p,index)=>{
+        const saved=old?.actors?.find(a=>a.id===p.id);
+        const actor={...(saved??createSceneEnemy(g.creature,p.id,p.x,p.y,{rng,index})),...(g.id==='default'?{}:{groupId:g.id}),...(p.name?{name:p.name}:{}),patrol:structuredClone(p.patrol??[]),patrolIndex:(saved?.patrolIndex??0)%Math.max(1,p.patrol?.length??0)};
+        if(g.id==='default')delete actor.groupId;
+        if(living(actor)){
+            if(isBlocked(scene,actor.x,actor.y)||used.has(key(actor))){
+                const cells=[];for(let y=0;y<scene.rows;y++)for(let x=0;x<scene.cols;x++)if(!isBlocked(scene,x,y)&&!used.has(`${x},${y}`))cells.push({x,y});
+                cells.sort((a,b)=>distance(scene,actor,a)-distance(scene,actor,b));
+                if(!cells.length)throw Error('No free square for local actor');Object.assign(actor,cells[0]);
+            }
+            used.add(key(actor));
+        }
+        return actor;
+    }));
+    return {...entry,livingScenes:{...entry.livingScenes,[scene.id]:{...old,rev:scene.rev,actors,suppressed:old?.suppressed??false,pacified:old?.pacified??false}}};
 }
 export const sceneActors = (entry,scene) => entry?.livingScenes?.[scene.id]?.actors ?? [];
 export const activeSceneActors = (entry,scene) => sceneActors(entry,scene).filter(living);
@@ -22,7 +39,7 @@ export function explorationPath(scene,actors,from,to,cost=null) {
 }
 // Line of sight, not omniscient detection. Both sides still use the existing first-strike rules on engagement.
 export function detects(scene,actor,position,range=12) {
-    if(!living(actor)||distance(actor,position)>range+1e-8)return false;
+    if(!living(actor)||distance(scene,actor,position)>range+1e-8)return false;
     return lineOfSight({blocked:[...scene.blocked].map(k=>{const [x,y]=k.split(',').map(Number);return {x,y};})},actor,position);
 }
 // The clock advances on a completed exploration step, not on mouse movements or rendering.
@@ -43,37 +60,77 @@ export function patrolStep(scene,actors,position,otherOccupants=[]) {
 export function detection(scene,actors,position,range) {
     return actors.find(a=>detects(scene,a,position,range));
 }
-export function advanceLiving(entry,scene,{otherOccupants=[]}={}) {
-    const old=entry.livingScenes?.[scene.id];
-    if(!scene.living||!old||entry.encounter||entry.pendingEncounter)return {entry,detected:null};
-    // Check the player's completed step before patrols move; then check their new positions.
-    const range=scene.living.detectionMeters??12;
-    const first=detection(scene,old.actors,entry.position,range);
-    const actors=first&&!old.suppressed&&!old.pacified?old.actors:patrolStep(scene,old.actors,entry.position,otherOccupants);
-    const seen=first??detection(scene,actors,entry.position,range);
-    // After withdrawing, don't immediately restart the fight. Leave detection range to rearm.
-    const suppressed=old.suppressed && !!seen;
-    const detected=!old.pacified&&!suppressed&&seen?seen:null;
-    const next={...entry,livingScenes:{...entry.livingScenes,[scene.id]:{...old,actors,suppressed}}};
-    if(detected)next.pendingEncounter={creature:scene.living.creature,count:actors.filter(living).length,livingScene:scene.id,hostile:scene.living.disposition==='hostile'};
-    return {entry:next,detected};
+const groupState=(old,id)=>id==='default'?old:(old.groups?.[id]??{});
+function setGroup(old,id,patch){return id==='default'?{...old,...patch}:{...old,groups:{...old.groups,[id]:{...groupState(old,id),...patch}}};}
+export const localDialogue=(scene,actor)=>groups(scene).find(g=>g.id===groupOf(actor))?.dialogue??'They have nothing to tell you right now.';
+export function localDisposition(entry,scene,actor){
+    const g=groups(scene).find(g=>g.id===groupOf(actor));
+    return groupState(entry?.livingScenes?.[scene.id]??{},groupOf(actor)).pacified?'neutral':g?.disposition??'neutral';
 }
-export function requestLivingEncounter(entry,scene,{hostile=scene.living?.disposition==='hostile'}={}) {
-    if(entry.encounter||entry.pendingEncounter||!scene.living||!activeSceneActors(entry,scene).length)return entry;
-    return {...entry,pendingEncounter:{creature:scene.living.creature,count:activeSceneActors(entry,scene).length,livingScene:scene.id,hostile}};
+const pending=(scene,g,actors,hostile)=>({creature:g.creature,count:members(actors,g.id).length,livingScene:scene.id,groupId:g.id,hostile});
+export function advanceLiving(entry,scene,{otherOccupants=[],elapsedSeconds=null}={}) {
+    let old=entry.livingScenes?.[scene.id];
+    if(!scene.living||!old||entry.encounter||entry.pendingEncounter)return {entry,detected:null};
+    let actors=old.actors;
+    const check=()=>{
+        for(const g of groups(scene)){
+            const seen=detection(scene,members(actors,g.id),entry.position,g.detectionMeters??12), st=groupState(old,g.id);
+            if(st.suppressed&&!seen)old=setGroup(old,g.id,{suppressed:false});
+            if(seen&&g.disposition!=='friendly'&&g.disposition!=='neutral'&&!st.pacified&&!st.suppressed)return {g,seen};
+        }
+        return null;
+    };
+    let contact=check();
+    if(!contact){
+        if(elapsedSeconds==null)actors=patrolStep(scene,actors,entry.position,otherOccupants);
+        else {
+            actors=structuredClone(actors);
+            // Accumulate distance rather than tying patrol speed to animation frames.
+            for(const actor of actors){if(!living(actor)||!actor.patrol?.length)continue;actor.patrolCredit=(actor.patrolCredit??0)+elapsedSeconds*baseMovement(actor)/10;}
+            for(let i=0;i<100;i++){
+                const eligible=actors.filter(a=>living(a)&&a.patrol?.length&&a.patrolCredit>=(scene.cellMeters??3));
+                if(!eligible.length)break;
+                let progressed=false;
+                for(const a of eligible){
+                    const goal=a.patrol[(a.patrolIndex+1)%a.patrol.length];
+                    const path=explorationPath({...scene,blocked:new Set([...scene.blocked,key(entry.position)])},[...actors.filter(b=>b.id!==a.id&&living(b)),...otherOccupants],a,goal);
+                    const step=path?.[0], cost=step?distance(scene,a,step):scene.cellMeters??3;
+                    if(a.patrolCredit+1e-8<cost)continue;
+                    progressed=true;a.patrolCredit-=cost;if(step)Object.assign(a,step);if(key(a)===key(goal))a.patrolIndex=(a.patrolIndex+1)%a.patrol.length;
+                }
+                contact=check();if(contact)break;
+                if(!progressed)break;
+            }
+        }
+        contact??=check();
+        if(contact&&elapsedSeconds!=null)for(const a of actors)if(a.patrolCredit!=null)a.patrolCredit=Math.min(a.patrolCredit,(scene.cellMeters??3)*Math.SQRT2);
+    }
+    const next={...entry,livingScenes:{...entry.livingScenes,[scene.id]:{...old,actors}}};
+    if(contact)next.pendingEncounter=pending(scene,contact.g,actors,contact.g.disposition==='hostile');
+    return {entry:next,detected:contact?.seen??null};
+}
+export function requestLivingEncounter(entry,scene,{hostile,targetId=null}={}) {
+    if(entry.encounter||entry.pendingEncounter||!scene.living)return entry;
+    const actors=sceneActors(entry,scene), target=targetId?actors.find(a=>a.id===targetId&&living(a)):actors.find(a=>living(a)&&!['friendly','neutral'].includes(groups(scene).find(g=>g.id===groupOf(a))?.disposition));
+    const g=target&&groups(scene).find(g=>g.id===groupOf(target));
+    if(!g)return entry;
+    return {...entry,pendingEncounter:pending(scene,g,actors,hostile??g.disposition==='hostile')};
 }
 export function livingField(entry,scene) {
     const field=sceneField(scene,entry.position);
+    if(entry.localParty?.sceneId===scene.id)field.allyPositions=(entry.party??[]).filter(m=>!m.dead).map(m=>entry.localParty.positions[m.id]??null);
     if(entry.pendingEncounter?.livingScene!==scene.id)return field;
-    return {...field,livingScene:scene.id,sceneActors:activeSceneActors(entry,scene)};
+    const id=entry.pendingEncounter.groupId??'default', actors=activeSceneActors(entry,scene);
+    return {...field,livingScene:scene.id,sceneActors:members(actors,id),blocked:[...field.blocked,...actors.filter(a=>groupOf(a)!==id).map(a=>({x:a.x,y:a.y}))]};
 }
-// At completion, combat positions and wounds win. Dead/fled actors never respawn on a reload.
-// Actors who fled are treated as departed from this local site. A peaceful meeting pacifies the group.
 export function finishLiving(entry,state) {
     const id=state.field?.livingScene, old=entry.livingScenes?.[id];
     if(!id||!old||state.status==='active')return entry;
-    const actors=old.actors.map(a=>{const b=state.actors.find(x=>x.id===a.id&&x.side==='right');return b?{...a,...structuredClone(b),dying:false,acted:false}:a;});
-    return {...entry,livingScenes:{...entry.livingScenes,[id]:{...old,actors,suppressed:state.status==='withdrawn',pacified:old.pacified||state.status==='peaceful'}}};
+    const participants=state.actors.filter(a=>a.side==='right');
+    const actors=old.actors.map(a=>{const b=participants.find(x=>x.id===a.id);return b?{...a,...structuredClone(b),dying:false,acted:false}:a;});
+    let updated={...old,actors};
+    for(const g of new Set(participants.map(groupOf)))updated=setGroup(updated,g,{suppressed:state.status==='withdrawn',pacified:!!groupState(old,g).pacified||state.status==='peaceful'});
+    return {...entry,livingScenes:{...entry.livingScenes,[id]:updated}};
 }
 
 // A laboratory scenario uses the same patrol and detection code but never touches localStorage.
@@ -95,7 +152,8 @@ export function labExplorationStep(state,scene,entry,to) {
     const allies=state.actors.filter(a=>a.side==='left'&&a.id!=='player'&&living(a));
     const path=explorationPath(scene,[...sceneActors(entry,scene),...allies],entry.position,to);
     if(path?.length!==1)throw Error('Exploration step blocked');
-    const result=advanceLiving({...entry,position:to},scene,{otherOccupants:allies});
+    const player=state.actors.find(a=>a.id==='player'),speed=characterMovement(player,baseMovement(player));
+    const result=advanceLiving({...entry,position:to},scene,{otherOccupants:allies,elapsedSeconds:distance(scene,entry.position,to)*10/Math.max(.1,speed)});
     const actors=state.actors.map(a=>a.id==='player'?{...a,...to}:a.side==='right'?sceneActors(result.entry,scene).find(b=>a.id===b.id)??a:a);
     return {...result,state:{...state,actors}};
 }

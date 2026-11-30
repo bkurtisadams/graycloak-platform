@@ -592,7 +592,7 @@ test('campaign mounts and resumes a living encounter with original actor IDs and
         e=requestLivingEncounter({...e,position:{x:10,y:7}},map);
         updateEntry(t.id,()=>e);
         let scene=t.mountCombat({root:t.root,characterId:t.id,activationMode:'manual',field:()=>livingField(e,map)});
-        assert.deepEqual(scene.getState().actors.filter(a=>a.side==='right').map(a=>[a.id,a.x,a.y,a.hp]),sceneActors(e,map).map(a=>[a.id,a.x,a.y,a.hp]));
+        assert.deepEqual(scene.getState().actors.filter(a=>a.side==='right').map(a=>[a.id,a.x,a.y,a.hp]),sceneActors(e,map).filter(a=>a.creatureKey==='badder').map(a=>[a.id,a.x,a.y,a.hp]));
         assert.deepEqual(scene.position(),e.position);assert.equal(scene.scene.home,map.id);
         const snapshot=JSON.parse(JSON.stringify(scene.getState()));scene.dispose();
         scene=t.mountCombat({root:t.root,characterId:t.id,activationMode:'manual',field:()=>{throw Error('Cannot recreate a saved battle');}});

@@ -16,7 +16,7 @@ test('annex is reachable from the authored valley entrance; local actor generati
   const e=fresh(), saved=JSON.parse(JSON.stringify(e));
   assert.deepEqual(fresh(),e);
   assert.deepEqual(initializeLiving(saved,scene,()=>{throw Error('Must not reroll existing actor');}),e);
-  assert.equal(sceneActors(e,scene).length,2);
+  assert.equal(sceneActors(e,scene).length,3);assert.equal(sceneActors(e,scene).filter(a=>a.creatureKey==='badder').length,2);
   for(const a of sceneActors(e,scene))assert.ok(a.hp>0&&!isBlocked(scene,a.x,a.y));
 });
 
@@ -39,7 +39,7 @@ test('contact interrupts exploration with an atomic pending encounter; combat re
   const ally={...character(),name:'Ally',companionId:'test-ally'};
   const fight=gw.createEncounter(character(),{creature:'badder',count:2,field,allies:[ally],meeting:false,rng:seededRandom('other')});
   assert.equal(fight.field.livingScene,scene.id);assert.equal(fight.width,scene.cols);assert.equal(fight.height,scene.rows);
-  assert.deepEqual(fight.actors.filter(a=>a.side==='right'),actors);
+  assert.deepEqual(fight.actors.filter(a=>a.side==='right'),actors.filter(a=>a.creatureKey==='badder'));assert.ok(fight.blocked.some(p=>p.x===actors[2].x&&p.y===actors[2].y));
   assert.deepEqual({x:fight.actors[0].x,y:fight.actors[0].y},e.position);
   assert.equal(new Set(fight.actors.map(a=>`${a.x},${a.y}`)).size,fight.actors.length);
   assert.equal(fight.meeting,null);
@@ -49,7 +49,7 @@ test('contact interrupts exploration with an atomic pending encounter; combat re
 test('defeated and fled enemies remain absent after battle and revisiting; wounds and positions persist',()=>{
   const e=detectParty(), fight=stateFor(e);fight.status='victory';const [a,b]=fight.actors.filter(a=>a.side==='right');a.hp=0;b.hp=1;b.fled=true;b.x+=1;
   const stored=finishLiving({...e,pendingEncounter:null},fight), saved=JSON.parse(JSON.stringify(stored));
-  assert.equal(activeSceneActors(saved,scene).length,0);assert.equal(sceneActors(saved,scene)[1].hp,1);assert.equal(sceneActors(saved,scene)[1].x,b.x);
+  assert.deepEqual(activeSceneActors(saved,scene).map(a=>a.id),['annex-scavenger']);assert.equal(sceneActors(saved,scene)[1].hp,1);assert.equal(sceneActors(saved,scene)[1].x,b.x);
   assert.deepEqual(initializeLiving(saved,scene,()=>{throw Error('No respawn');}),saved);
   assert.equal(advanceLiving(saved,scene).detected,null);
   assert.equal(requestLivingEncounter(saved,scene).pendingEncounter,null);

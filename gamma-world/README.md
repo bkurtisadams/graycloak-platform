@@ -2,7 +2,7 @@
 
 A browser game and rules lab for TSR Gamma World, first edition (1981 printing), set in Eden Valley. Static files, no build step. Characters and progress are saved in the browser (`localStorage`).
 
-Current release: **v0.6.34**. See [RELEASE-0.6.34.md](RELEASE-0.6.34.md) for living encounters and [RELEASE-0.6.33f.md](RELEASE-0.6.33f.md) for movement and shortcuts. Older notes are in [HISTORY.md](HISTORY.md).
+Current release: **v0.6.35**. See [RELEASE-0.6.35.md](RELEASE-0.6.35.md) for local-world interactions and [RELEASE-0.6.34.md](RELEASE-0.6.34.md) for living encounters. Older notes are in [HISTORY.md](HISTORY.md).
 
 ## Run
 

@@ -98,7 +98,10 @@ export function deploy(field, { allies = 0, enemies = 1, rng = Math.random } = {
             if (!Number.isInteger(a.x) || !Number.isInteger(a.y) || a.x < 0 || a.y < 0 || a.x >= field.width || a.y >= field.height || wall.has(key(a.x,a.y)) || !open(a)) throw Error('Scene actor position is blocked or occupied');
             return take(a);
         });
-        const friends = [...cells].sort((a,b)=>a.steps-b.steps||a.m-b.m).filter(open).slice(0,allies).map(take);
+        const near=[...cells].sort((a,b)=>a.steps-b.steps||a.m-b.m), friends=Array(allies).fill(null);
+        for(let i=0;i<allies;i++){const p=field.allyPositions?.[i];if(p&&open(p)&&steps.has(key(p.x,p.y)))friends[i]=take(p);}
+        for(let i=0;i<allies;i++)if(!friends[i]){const p=near.find(open);if(p)friends[i]=take(p);}
+        if(friends.some(p=>!p))throw Error('No room for companions on this map');
         if(friends.length!==allies) throw Error('No room for companions on this map');
         return {player:{x:me.x,y:me.y},allies:friends,enemies:foes};
     }
