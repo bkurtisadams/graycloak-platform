@@ -33,12 +33,44 @@ export function connectOnline() {
             sync, emulators: emulatorsWanted(),
             get user() { return user; },
             onUser(fn) { watchers.add(fn); return () => watchers.delete(fn); },
+            // Email and password first (as GCC does: the same accounts work here), Google second. signInGoogle must be
+            // called straight from a click, with nothing awaited before it, or the browser may block the popup.
             signIn: () => authSdk.signInWithPopup(auth, new authSdk.GoogleAuthProvider()),
+            signInGoogle: () => authSdk.signInWithPopup(auth, new authSdk.GoogleAuthProvider()),
+            signInEmail: (email, password) => authSdk.signInWithEmailAndPassword(auth, email, password),
+            createAccount: async (name, email, password) => {
+                const cred = await authSdk.createUserWithEmailAndPassword(auth, email, password);
+                if (name) { await authSdk.updateProfile(cred.user, { displayName: name }); user = auth.currentUser; for (const w of watchers) w(user); }
+                return cred;
+            },
+            resetPassword: email => authSdk.sendPasswordResetEmail(auth, email),
             signOut: () => authSdk.signOut(auth),
         };
         return session;
     })().catch(e => { connecting = null; throw Error(`Online play is unavailable: ${e.message}`); });
 }
+// Firebase's sign-in errors in plain words (GCC's wording). null: nothing to report (the player closed the popup).
+const AUTH_WORDS = {
+    'auth/email-already-in-use': 'That email is already registered. Try signing in.',
+    'auth/invalid-email': 'Please enter a valid email address.',
+    'auth/missing-email': 'Enter your email address first.',
+    'auth/missing-password': 'Enter your password.',
+    'auth/user-disabled': 'This account has been disabled.',
+    'auth/user-not-found': 'No account found with that email.',
+    'auth/wrong-password': 'Incorrect password.',
+    'auth/invalid-credential': 'Invalid email or password.',
+    'auth/invalid-login-credentials': 'Invalid email or password.',
+    'auth/weak-password': 'Password must be at least 6 characters.',
+    'auth/too-many-requests': 'Too many attempts. Please try again later.',
+    'auth/network-request-failed': 'Network error. Check your connection.',
+    'auth/popup-blocked': 'The browser blocked the Google window. Allow popups for this site, or sign in with email.',
+    'auth/operation-not-allowed': 'This way of signing in is not turned on for the project.',
+};
+export function authMessage(e) {
+    if (e?.code === 'auth/popup-closed-by-user' || e?.code === 'auth/cancelled-popup-request') return null;
+    return AUTH_WORDS[e?.code] ?? e?.message ?? String(e);
+}
+
 // After each save, a linked character's play is sent to the server (a short pause gathers a burst of saves).
 // onState('saving' | 'saved' | 'reloaded' | 'error', result).
 export function autoPush(s, onState = () => {}) {

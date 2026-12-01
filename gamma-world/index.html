@@ -15,6 +15,21 @@
 <div class="game-subtitle">FIRST EDITION · GRAYCLOAK CAMPAIGN CORNER</div>
 </div>
 <nav aria-label="Main navigation" data-site-nav></nav>
+<dialog class="gw-dialog" id="signInDialog" aria-labelledby="signInTitle">
+  <form method="dialog" class="gw-dialog__head"><h2 id="signInTitle">Sign in</h2><button class="gw-btn gw-btn--quiet gw-btn--icon" value="close" aria-label="Close">✕</button></form>
+  <form class="gw-dialog__body" id="signInForm" novalidate>
+    <p class="sign-in-note">Use your Graycloak's Campaign Corner account: the same email and password work here.</p>
+    <label class="gw-field" id="signInNameField" hidden>Name shown to other players<input id="signInName" autocomplete="nickname" maxlength="40"></label>
+    <label class="gw-field">Email<input id="signInEmail" type="email" autocomplete="email" required></label>
+    <label class="gw-field">Password<input id="signInPassword" type="password" autocomplete="current-password" minlength="6" required></label>
+    <p class="sign-in-error" id="signInError" role="alert" hidden></p>
+    <div class="sign-in-row"><button class="gw-btn gw-btn--primary" id="signInSubmit" type="submit">Sign in</button>
+      <button class="gw-btn gw-btn--quiet gw-btn--sm" id="signInForgot" type="button">Forgot password?</button></div>
+    <p class="sign-in-switch"><span id="signInSwitchText">New here?</span> <button class="gw-btn gw-btn--quiet gw-btn--sm" id="signInSwitch" type="button">Create an account</button></p>
+    <div class="sign-in-or"><span>or</span></div>
+    <button class="gw-btn sign-in-google" id="signInGoogle" type="button" disabled>Sign in with Google</button>
+  </form>
+</dialog>
 <div class="realm" id="realm">Playing as <strong id="playerName">Local player</strong> <button class="quiet" id="signIn" type="button">Sign in</button><button class="quiet" id="signOut" type="button" hidden>Sign out</button><br><span id="realmLine">Realm: Eden Valley · saved in this browser</span></div>
 </header>
 <main>

@@ -265,3 +265,18 @@ main.technology {
 .technology input[type=checkbox] {
   align-self: start;
 }
+
+/* Sign-in panel (survivors page): email and password first, Google second. */
+.sign-in-note { color: var(--gw-muted); font-size: var(--gw-fs-sm); }
+.sign-in-error { color: var(--gw-danger-hi); font-size: var(--gw-fs-sm); }
+.sign-in-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sign-in-switch { margin-top: 10px !important; font-size: var(--gw-fs-sm); color: var(--gw-muted); }
+.sign-in-or { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--gw-dim); font-size: var(--gw-fs-xs); text-transform: uppercase; letter-spacing: .1em; }
+.sign-in-or::before, .sign-in-or::after { content: ''; flex: 1; border-top: 1px solid var(--gw-line-soft); }
+.sign-in-google { width: 100%; }
+#signInDialog .sign-in-row .gw-btn--primary { flex: 0 0 auto; width: auto; min-width: 120px; }
+#signInDialog .sign-in-row .gw-btn--quiet, #signInDialog .sign-in-switch .gw-btn { width: auto; flex: 0 0 auto; margin: 0; }
+#signInDialog .sign-in-switch { display: flex; align-items: center; gap: 6px; }
+#signInDialog .sign-in-switch span { font: inherit; letter-spacing: normal; text-transform: none; color: var(--gw-muted); }
+#signInDialog .sign-in-switch .gw-btn { color: var(--gw-gold); padding-left: 4px; padding-right: 4px; }
+#signInDialog .gw-dialog__head { padding-top: 10px; padding-bottom: 8px; }

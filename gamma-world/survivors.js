@@ -1,5 +1,5 @@
 import { readCampaign, saveRecord, selectRecord } from './campaign.js';
-import { connectOnline, anyLinked, emulatorsWanted } from './online-play.js';
+import { connectOnline, anyLinked, emulatorsWanted, authMessage } from './online-play.js';
 import { placeName, clockOf } from './scenes.js';
 import { migrateLegacy, survivorStatus, validateRecord, renameSurvivor, deleteSurvivor } from './roster.js';
 import { characterFor } from './settlement.js';
@@ -168,11 +168,56 @@ async function refreshServer() {
     status(failed ? `Online: ${failed.error}` : 'Signed in. Characters kept on the server are up to date.');
 }
 async function goOnline() {
-    online ??= await connectOnline();
-    online.onUser(() => refreshServer().catch(err => status(err.message)));
+    if (online) return online;
+    const s = await connectOnline();
+    if (!online) { online = s; online.onUser(() => refreshServer().catch(err => status(err.message))); }
     return online;
 }
-$('signIn').onclick = guard(async () => { const s = await goOnline(); if (!s.user) await s.signIn(); await refreshServer(); });
+// Sign in opens the panel at once; Firebase loads behind it. The Google button waits for it, so its click opens the
+// popup directly (one click, one popup: a second popup request cancels the first).
+let signUp = false, signInBusy = false;
+const signInBox = $('signInDialog');
+function signInMode(up) {
+    signUp = up;
+    $('signInTitle').textContent = up ? 'Create an account' : 'Sign in';
+    $('signInNameField').hidden = !up;
+    $('signInSubmit').textContent = up ? 'Create account' : 'Sign in';
+    $('signInForgot').hidden = up;
+    $('signInSwitchText').textContent = up ? 'Have an account?' : 'New here?';
+    $('signInSwitch').textContent = up ? 'Sign in' : 'Create an account';
+    $('signInPassword').autocomplete = up ? 'new-password' : 'current-password';
+    signInSay('');
+}
+function signInSay(text, ok = false) { const p = $('signInError'); p.textContent = text; p.hidden = !text; p.style.color = ok ? 'var(--gw-ok)' : ''; }
+function signInWait(on) { signInBusy = on; for (const id of ['signInSubmit', 'signInForgot', 'signInSwitch']) $(id).disabled = on; $('signInGoogle').disabled = on || !online; }
+async function signedInNow() { signInBox.close(); renderOnline(); }
+async function signInTry(fn) {
+    if (signInBusy) return;
+    signInWait(true); signInSay('');
+    try { await fn(); } catch (err) { const m = authMessage(err); if (m) signInSay(m); } finally { signInWait(false); }
+}
+$('signIn').onclick = () => {
+    signInMode(false); signInBox.showModal(); $('signInEmail').focus();
+    $('signInGoogle').disabled = true;
+    goOnline().then(() => { signInWait(signInBusy); if (online.user) signedInNow(); }).catch(err => signInSay(err.message));
+};
+$('signInSwitch').onclick = () => signInMode(!signUp);
+$('signInForm').onsubmit = ev => { ev.preventDefault(); signInTry(async () => {
+    const email = $('signInEmail').value.trim(), password = $('signInPassword').value, name = $('signInName').value.trim();
+    if (!email) throw { code: 'auth/missing-email' };
+    if (!password) throw { code: 'auth/missing-password' };
+    const s = await goOnline();
+    if (signUp) await s.createAccount(name, email, password); else await s.signInEmail(email, password);
+    await signedInNow();
+}); };
+$('signInForgot').onclick = () => signInTry(async () => {
+    const email = $('signInEmail').value.trim();
+    if (!email) throw { code: 'auth/missing-email' };
+    await (await goOnline()).resetPassword(email);
+    signInSay(`A password reset email has been sent to ${email}.`, true);
+});
+$('signInGoogle').onclick = () => { if (!online || signInBusy) return; signInWait(true); signInSay('');
+    online.signInGoogle().then(signedInNow).catch(err => { const m = authMessage(err); if (m) signInSay(m); }).finally(() => signInWait(false)); };
 $('signOut').onclick = guard(async () => { await online?.signOut(); serverList = []; renderOnline(); status('Signed out. Characters stay playable offline in this browser.'); });
 $('goOnline').onclick = guard(async () => { const e = selected(); const r = await online.sync.upload(e.id, online.user.uid); if (!r.ok) throw Error(r.error); render(); renderOnline(); status(`${nameOf(e)} is now kept on the server.`); });
 $('reloadOnline').onclick = guard(async () => { const e = selected(); const p = await online.sync.push(e.id); if (!p.ok && p.code !== 'stale') throw Error(p.error); const r = await online.sync.pull(e.id, online.user.uid); if (!r.ok) throw Error(r.error); render(); renderOnline(); status('Reloaded from the server.'); });
