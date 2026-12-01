@@ -140,7 +140,7 @@ const printedByCharacter = new Map();
 // The device the world-bar Experiment and Install buttons act on: the first not yet identified, or the first identified one.
 const device = () => artifactItems(entry).find(i => !i.artifact.identified) ?? null;
 const identifiedDevice = () => artifactItems(entry).find(i => i.artifact.identified) ?? null;
-const { post, choices, resetStamp } = createGameFeed({ currentEntry: () => entry, $, el });
+const { post, postCard, choices, resetStamp } = createGameFeed({ currentEntry: () => entry, $, el });
 function showTab(name) {
     for (const [tab, pane] of [['chatTab', 'chat'], ['eventsTab', 'events'], ['partyTab', 'partyPane'], ['bagTab', 'bagPane']]) {
         const on = tab === name + 'Tab';
@@ -156,7 +156,7 @@ function showTab(name) {
 function log(msg, at = null) { post('event', msg, null, null, at); }
 function say(msg) { $('guidance').textContent = msg; }
 // Combat writes its log to the hidden Events sink; each new line is copied into the feed.
-new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.textContent) post('event', n.textContent, null, classify(n.textContent, true)); }).observe(document.getElementById('events'), { childList: true });
+new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) { if (n.dataset?.card) { try { postCard(JSON.parse(n.dataset.card)); continue; } catch { /* fall back to the text */ } } if (n.textContent) post('event', n.textContent, null, classify(n.textContent, true)); } }).observe(document.getElementById('events'), { childList: true });
 function stop() { clearInterval(timer); timer = null; path = []; }
 // Experience for a find is awarded once it is correctly identified (printed p.42).
 function withArtifact(e, uid, artifact) {
@@ -206,7 +206,7 @@ function drawScene() {
             b.className = `cell ${wall ? 'wall' : ''} ${site ? 'site' : ''} ${shelter ? `cover cover-${shelter.kind}` : ''} ${site?.kind === 'exit' ? 'exit' : ''}${hex && sc.terrain ? ` t-${TERRAIN_FILL[sc.terrain[y * sc.cols + x]] ? sc.terrain[y * sc.cols + x] : 'unknown'}` : ''}`;
             b.dataset.x = x;
             b.dataset.y = y;
-            if (shelter) b.title = `${gw.COVER[shelter.kind].label[0].toUpperCase()}${gw.COVER[shelter.kind].label.slice(1)}: AC +${gw.COVER[shelter.kind].ac} against attacks from a distance, ${gw.COVER[shelter.kind].hit} to hit for whoever stands here`;
+            if (shelter) b.title = `${gw.COVER[shelter.kind].label[0].toUpperCase()}${gw.COVER[shelter.kind].label.slice(1)}: ${gw.COVER[shelter.kind].effect}`;
             if (site) b.title = site.name;
             b.disabled = wall;
             cells.push(b);
@@ -615,6 +615,7 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (opening || comba
             return;
         }
         entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: 'badder', count: 1, site: 'clearing' } }));
+        log(`${s.name}: a lone Badder is foraging here. ${gw.CREATURES.badder.notes}`);
         beginCombat();
         return;
     }
@@ -680,7 +681,7 @@ try {
         if (at > 0) post('me', line.slice(at + 2), line.slice(0, at)); else post('me', line);
     }
     refresh();
-    if (c) post('system', `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1} in Eden Valley.`);
+    if (c) post('system', `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1}, ${homeScene()?.name ?? 'Eden Valley'}.`);
     if (c && (entry?.encounter || entry?.pendingEncounter)) queueMicrotask(()=>beginCombat());
 }
 catch (e) {

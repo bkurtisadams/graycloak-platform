@@ -251,26 +251,27 @@ test('a fight on a 3 m map uses that map: walls kept, survivor where they stood,
     assert.throws(() => gw.createEncounter(fighter(), { creature: 'badder', count: 8, field: gw.sceneField({ ...closet, cols: 2, rows: 2 }, { x: 0, y: 0 }) }), /No room/);
 });
 
-test("cover (referee's ruling): light +2 AC and -1 to hit, heavy +4 and -2; AC counts against attacks from a distance only", () => {
-    assert.deepEqual([gw.COVER.light.ac, gw.COVER.light.hit, gw.COVER.heavy.ac, gw.COVER.heavy.hit], [2, -1, 4, -2]);
-    const line = (kind, where, foeAt, mode = 'missile', weapon = 'arrow') => {
+test("cover (2e UNDER COVER, ruling 1 Dec 2026): solid cover is -3 to be hit from a distance; brush gives none; no penalty for the one in cover; melee ignores it", () => {
+    assert.deepEqual([gw.COVER.heavy.solid, gw.COVER.heavy.hit, gw.COVER.light.solid, gw.COVER.light.hit], [true, -3, false, 0]);
+    const line = (kind, where, foeAt, mode = 'missile', weapon = 'arrow', rng = seeded(11)) => {
         let s = gw.createEncounter(fighter(weapon), { creature: 'badder', count: 1, surprisePossible: false, field: { width: 15, height: 11, ground: 'open', blocked: [], cover: kind ? [{ ...where, kind }] : [], labels: [] }, rng: seeded(11) });
         s = gw.beginInteractive({ ...s, order: { ...s.order, first: 'left' }, actors: s.actors.map(a => a.id === 'player' ? { ...a, x: 2, y: 5 } : { ...a, ...foeAt }) }, { rng: seeded(11) });
         const before = s.log.length;
-        s = gw.interactiveCommand(s, { type: 'attack', action: 'weapon', targetId: s.actors[1].id, mode, expectedRevision: s.revision }, { rng: seeded(11) });
+        s = gw.interactiveCommand(s, { type: 'attack', action: 'weapon', targetId: s.actors[1].id, mode, expectedRevision: s.revision }, { rng });
         return s.log.slice(before).join(' | ');
     };
-    const target = /d20 \d+ vs (\d+)/, need = text => Number(text.match(target)[1]);
-    const far = { x: 8, y: 5 }, open = line(null, far, far), light = line('light', far, far), heavy = line('heavy', far, far);
-    assert.match(light, /Badder 1 is in light cover: AC 4 counts as 2\./);
-    assert.match(heavy, /Badder 1 is in heavy cover: AC 4 counts as 1\./, 'armour class does not go below 1');
-    assert.ok(need(light) > need(open) && need(heavy) >= need(light));
+    const need = text => Number(text.match(/d20 \d+ vs (\d+)/)[1]);
+    const far = { x: 8, y: 5 }, open = line(null, far, far), solid = line('heavy', far, far), brush = line('light', far, far);
+    assert.match(solid, /Badder 1 is in solid cover: -3 to hit from a distance\./);
+    assert.doesNotMatch(brush, /cover/, 'brush hides but does not protect');
     assert.doesNotMatch(open, /cover/);
-    const mine = line('heavy', { x: 2, y: 5 }, far);
-    assert.match(mine, /Field attacks from heavy cover: -2 to hit\./);
-    assert.equal(need(mine), need(open), 'the penalty is on the roll, not the number needed');
+    // A roll that just hits in the open misses against solid cover.
+    const n = need(open), exactly = () => (n - 1 + 0.5) / 20;
+    assert.match(line(null, far, far, 'missile', 'arrow', exactly), /HIT/);
+    assert.match(line('heavy', far, far, 'missile', 'arrow', exactly), /MISS/);
+    assert.doesNotMatch(line('heavy', { x: 2, y: 5 }, far), /cover/, 'the one in cover shoots without penalty');
     const beside = { x: 3, y: 5 }, melee = line('heavy', beside, beside, 'melee', 'long-sword');
-    assert.doesNotMatch(melee, /counts as/, 'a blow from the next square ignores the cover');
+    assert.doesNotMatch(melee, /cover/, 'a blow from the next square ignores the cover');
 });
 
 test('creatures close by the way round a wall instead of stopping against it', () => {

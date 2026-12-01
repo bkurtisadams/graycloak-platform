@@ -63,6 +63,15 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     let exploring=false, labScene=null, labEntry=null;
     let entry = null, base = null, state = null, targetId = null, auto = null, printed = 0, scene = null, mounting = true, setup = practice, staged = false, hoveredId = null, rng = Math.random;
     const addEvent = msg => { const feed = $('events'); feed.append(make('p', msg)); if (feed.children.length > 300) feed.children[0].remove?.(); };
+    // An attack card (encounter.js) in place of its log lines. Discovery mode keeps a foe's armour class, hit dice and
+    // hit points hidden, as the target frame does: the card then gives only the number needed and the foe's condition.
+    const addCard = card => {
+        const t = state.actors.find(a => a.id === card.targetId), open = !!openStats(), ours = card.attackerSide === 'left' && t?.side === 'left';
+        const view = { ...card, showBasis: open || ours, hpText: !t || !card.hp ? null : (t.side === 'left' || open) && !card.hp.robot ? `${card.hp.now} / ${card.hp.max} HP` : card.hp.helpless ? card.hp.helpless : injury({ ...t, hp: card.hp.now, maxHp: card.hp.max, helpless: card.hp.helpless ? { why: card.hp.helpless } : null }) };
+        const p = make('p', state.log.slice(card.at, card.end).join(' '));
+        p.dataset.card = JSON.stringify(view);
+        const feed = $('events'); feed.append(p); if (feed.children.length > 300) feed.children[0].remove?.();
+    };
     const guidance = msg => { $('guidance').textContent = msg; };
     const player = () => state?.actors.find(a => a.id === 'player');
     const target = () => state?.actors.find(a => a.id === targetId);
@@ -236,7 +245,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         host.querySelector('.result-banner')?.remove();
         if (!ended) return;
         const box = make('div', null, 'result-banner'), p = player(), fallen = state.status === 'victory' && p.hp <= 0;
-        box.append(make('h2', fallen ? 'Fallen' : RESULT[state.status] ?? state.status), make('p', fallen ? `${p.name || 'Your survivor'} has fallen, but the companions held the field.` : state.status === 'victory' ? `${state.xpAwarded} experience gained. ${p.hp} / ${p.maxHp} HP left after ${state.round} round${state.round === 1 ? '' : 's'}.` : state.status === 'defeat' ? `${p.name || 'Your survivor'} has fallen.` : state.status === 'subdued' ? `${p.name || 'Your survivor'} lies ${p.helpless?.why ?? 'helpless'} for ${state.subdued?.minutes ?? 1} minute${state.subdued?.minutes === 1 ? '' : 's'}. Its work done, the robot moves on. ${p.hp} / ${p.maxHp} HP.` : `The encounter is over. ${p.hp} / ${p.maxHp} HP.`));
+        box.append(make('h2', fallen ? 'Fallen' : RESULT[state.status] ?? state.status), make('p', fallen ? `${p.name || 'Your survivor'} has fallen, but the companions held the field.` : state.status === 'victory' ? `${state.xpAwarded} experience gained. ${p.hp} / ${p.maxHp} HP left after ${state.round} round${state.round === 1 ? '' : 's'}.` : state.status === 'defeat' ? `${p.name || 'Your survivor'} has fallen.` : state.status === 'subdued' ? `${p.name || 'Your survivor'} lies ${p.helpless?.why ?? 'helpless'} for ${gw.spanText(state.subdued?.minutes ?? 1)}. Its work done, the robot moves on. ${p.hp} / ${p.maxHp} HP.` : `The encounter is over. ${p.hp} / ${p.maxHp} HP.`));
         const b = make('button', campaign ? (state.status === 'defeat' ? 'Leave the field' : 'Return to exploration') : 'New encounter', 'primary');
         b.type = 'button';
         b.title = 'Enter';
@@ -256,7 +265,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                 cell.type = 'button';
                 cell.dataset.x = x;
                 cell.dataset.y = y;
-                const what = wall ? (interior ? 'Wall' : feature.blocker) : kind ? `${interior ? gw.COVER[kind].label[0].toUpperCase() + gw.COVER[kind].label.slice(1) : feature[kind]} (${gw.COVER[kind].label}: AC +${gw.COVER[kind].ac} against attacks from a distance, ${gw.COVER[kind].hit} to hit for whoever stands here)` : label ?? '';
+                const what = wall ? (interior ? 'Wall' : feature.blocker) : kind ? `${interior ? gw.COVER[kind].label[0].toUpperCase() + gw.COVER[kind].label.slice(1) : feature[kind]} (${gw.COVER[kind].label}: ${gw.COVER[kind].effect})` : label ?? '';
                 if (what) { cell.title = what; cell.dataset.what = what; }
                 cell.setAttribute('aria-label', a ? `${a.name}, ${a.side === 'left' ? a.hp + ' HP' : injury(a)}, column ${x + 1}, row ${y + 1}${kind ? `, in ${gw.COVER[kind].label}` : ''}` : `${what ? what + ', ' : ''}column ${x + 1}, row ${y + 1}`);
                 if (label && !a) cell.append(make('span', label, 'site-label'));
@@ -445,7 +454,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             : !t ? 'Hover an opponent and press T to target one. ' + 'Drag a token or use movement keys. Shift trots; Ctrl charges. Space passes the round.'
             : auto ? (error ? `${error}. Move into range and the attack follows.` : 'Auto-attack is on: Space or a step in range swings again. Escape stops it.')
             : error ? `${error}. Move into range or choose another action.` : 'Press 1 to attack. After that the attack repeats each round you pass with Space.');
-        while (printed < state.log.length) addEvent(state.log[printed++]);
+        while (printed < state.log.length) { const card = state.cards?.find(c => c.at === printed && c.end > c.at); if (card) { addCard(card); printed = card.end; } else addEvent(state.log[printed++]); }
         if (!mounting) onChange?.(state, selection.id, targetId);
         scheduleAI();
     }

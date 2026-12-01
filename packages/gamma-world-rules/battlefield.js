@@ -1,11 +1,13 @@
 // Battlefields: the ground a fight is fought on. The book gives no tactical terrain or cover rules; everything here is
 // automated-referee policy or the referee's house ruling, listed in the README. Squares are 3 m.
 
-// Referee's ruling (28 Nov 2026): cover improves armour class against attacks from a distance and hinders the
-// covered fighter's own attacks. Armour class runs downward, so the bonus lowers the number.
+// 2e UNDER COVER (referee's ruling, 1 Dec 2026, replacing the 28 Nov light/heavy house rule): a character "wholly or
+// partially hidden by something solid (door, wall, etc.)" is harder to hit with ranged or thrown weapons: 3 is taken
+// from the attacker's to-hit roll. The character in cover takes no penalty. Melee ignores cover. Light cover (brush)
+// hides but is not solid: no protection. `hit` is the attacker's modifier.
 export const COVER = Object.freeze({
-    light: Object.freeze({ kind: 'light', ac: 2, hit: -1, label: 'light cover' }),
-    heavy: Object.freeze({ kind: 'heavy', ac: 4, hit: -2, label: 'heavy cover' }),
+    light: Object.freeze({ kind: 'light', solid: false, hit: 0, label: 'light cover', effect: 'brush: hides, but no protection' }),
+    heavy: Object.freeze({ kind: 'heavy', solid: true, hit: -3, label: 'solid cover', effect: '-3 to be hit by ranged and thrown attacks' }),
 });
 
 const GROUNDS = {

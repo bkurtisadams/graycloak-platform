@@ -34,6 +34,33 @@ function post(kind, text, speaker, as, at = null) {
     if (pinned) feed.scrollTop = feed.scrollHeight;
     return line;
 }
+// An attack card (encounter.js openCard): what was used, the roll and each modifier against the number needed, the
+// matrix it was read on, damage and the target's condition after. One card replaces that attack's text lines.
+const signed = n => (n > 0 ? `+${n}` : `−${Math.abs(n)}`);
+function postCard(c) {
+    const box = document.createElement('div'), row = (cls, ...kids) => { const d = document.createElement('div'); d.className = cls; d.append(...kids); return d; };
+    const outcome = c.reason ? c.reason[0].toUpperCase() + c.reason.slice(1) : c.effect && c.hit ? (c.hp?.helpless ? c.hp.helpless[0].toUpperCase() + c.hp.helpless.slice(1) : 'Hit') : c.hit ? 'Hit' : 'Miss';
+    box.className = `attack-card ${c.hit ? 'hit' : 'miss'}`;
+    const head = row('ac-head', el('span', `Round ${c.round}`), el('b', outcome));
+    const title = row('ac-title', el('span', `${c.attacker} → ${c.target ?? '?'}`), el('i', ` · ${c.via}`));
+    box.append(head, title);
+    if (c.roll != null) {
+        const total = c.roll + (c.mods ?? []).reduce((n, m) => n + m.value, 0);
+        const parts = [`d20 ${c.roll}`, ...(c.mods ?? []).map(m => `${signed(m.value)} ${m.label}`)];
+        box.append(row('ac-line', `${parts.join(' ')}${c.mods?.length ? ` = ${total}` : ''}${c.need != null ? ` vs ${c.need}` : ''}`, ...(c.showBasis && c.basis ? [el('span', ` (${c.basis})`)] : [])));
+    }
+    if (c.damage) box.append(row('ac-line', `Damage ${c.damage.dice} = ${c.damage.total}`));
+    if (c.effect) box.append(row('ac-line', c.effect));
+    if (c.hpText) {
+        const bar = document.createElement('span'), fill = document.createElement('span');
+        bar.className = 'ac-bar'; fill.style.width = `${c.hp && c.hp.max ? Math.max(0, Math.min(100, 100 * c.hp.now / c.hp.max)) : 0}%`; bar.append(fill);
+        box.append(row('ac-hp', el('span', c.target ?? ''), bar, el('span', c.hpText)));
+    }
+    if (c.note) box.append(row('ac-note', c.note));
+    const line = post('event', '', null, { tag: 'combat', label: 'Combat', group: 'combat' });
+    line.querySelector('.text').replaceChildren(box);
+    return line;
+}
 function choices(options) {
     for (const old of $('messages').querySelectorAll('.choices')) old.remove();
     const line = el('p');
@@ -49,5 +76,5 @@ function choices(options) {
     $('messages').scrollTop = $('messages').scrollHeight;
 }
 
-return { post, choices, resetStamp: () => { lastStampDay = null; } };
+return { post, postCard, choices, resetStamp: () => { lastStampDay = null; } };
 }

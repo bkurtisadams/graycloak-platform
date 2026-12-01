@@ -44,7 +44,7 @@ test('Total Healing runs on the campaign clock: usable in a fight, once in 24 ho
     assert.equal(heal(fight(spent, 17 * day + 60)).enabled, true, 'the first use has left the seven-day window');
 });
 
-test('cover applies to directed physical mutation attacks (ruling), not to area powers', () => {
+test('solid cover applies to directed physical mutation attacks (ruling), not to area powers', () => {
     const ch = mutant(['physical-10', 'physical-42']);
     const shot = (action, kind) => {
         let s = gw.createEncounter(ch, { creature: 'badder', count: 1, surprisePossible: false, field: { width: 15, height: 11, ground: 'open', blocked: [], cover: kind ? [{ x: 5, y: 5, kind }] : [], labels: [] }, rng: seeded(11) });
@@ -53,10 +53,8 @@ test('cover applies to directed physical mutation attacks (ruling), not to area 
         s = gw.interactiveCommand(s, { type: 'attack', action, targetId: s.actors[1].id, expectedRevision: s.revision }, { rng: seeded(11) });
         return s.log.slice(before).join(' | ');
     };
-    const need = t => Number(t.match(/power attack d20 \d+ vs (\d+)/)[1]);
-    const open = shot('physical-10', null), heavy = shot('physical-10', 'heavy');
-    assert.match(heavy, /Badder 1 is in heavy cover: AC 4 counts as 1\./);
-    assert.ok(need(heavy) > need(open));
+    const heavy = shot('physical-10', 'heavy');
+    assert.match(heavy, /Badder 1 is in solid cover: -3 to hit from a distance\./);
     assert.doesNotMatch(shot('physical-42', 'heavy'), /cover/);
 });
 

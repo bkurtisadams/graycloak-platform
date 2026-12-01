@@ -528,3 +528,18 @@
 .sheet-window.sheet-window .sh-confirm button.sh-danger{border-color:#c9614f;background:#4a1f1a;color:#f6d3c8;}
 .sh-grid tfoot td{font-weight:700;color:#f0dfae;border-bottom:none;border-top:1px solid #3c4a3b;background:#1a241c;}
 .sh-grid .sub{display:inline;margin-left:6px;font-size:11px;color:#9aa690;}
+
+/* Attack cards in the Information feed (game-log.js postCard). */
+.attack-card{margin:4px 0 2px;padding:7px 10px;background:var(--gw-inset,#142118);border:1px solid var(--gw-line-soft,#344e38);border-radius:6px;}
+.attack-card .ac-head{display:flex;justify-content:space-between;font-size:11px;color:var(--gw-dim,#96ab8d);}
+.attack-card.hit .ac-head b{color:var(--gw-ok,#7fd26c);font-weight:700;}
+.attack-card.miss .ac-head b{color:var(--gw-muted,#bac8af);font-weight:700;}
+.attack-card .ac-title{font-size:13.5px;color:var(--gw-text,#eee6cc);margin:1px 0 4px;}
+.attack-card .ac-title span{font-weight:700;}
+.attack-card .ac-title i{font-style:normal;color:var(--gw-gold,#e6c168);}
+.attack-card .ac-line{font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.55;color:var(--gw-text-2,#d5e0c8);}
+.attack-card .ac-line span{color:var(--gw-dim,#96ab8d);}
+.attack-card .ac-hp{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:12px;color:var(--gw-muted,#bac8af);}
+.attack-card .ac-bar{flex:1;height:5px;background:var(--gw-band-off,#4a2621);border-radius:3px;overflow:hidden;}
+.attack-card .ac-bar span{display:block;height:100%;background:var(--gw-band-on,#c44e3f);}
+.attack-card .ac-note{margin-top:4px;font-size:11.5px;color:var(--gw-gold-title,#f0d488);}
