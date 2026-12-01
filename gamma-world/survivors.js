@@ -198,6 +198,8 @@ async function signInTry(fn) {
 }
 $('signIn').onclick = () => {
     signInMode(false); signInBox.showModal(); $('signInEmail').focus();
+    // The local emulators keep their own accounts: GCC's are not there.
+    if (emulatorsWanted()) { $('signInNote').textContent = 'Local test server (?emu=1): it has its own accounts, not GCC\'s. Use Create an account to make a test account here. To sign in with your GCC account, open the game without ?emu=1.'; $('signInNote').style.color = 'var(--gw-warn)'; }
     $('signInGoogle').disabled = true;
     goOnline().then(() => { signInWait(signInBusy); if (online.user) signedInNow(); }).catch(err => signInSay(err.message));
 };

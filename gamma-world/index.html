@@ -18,7 +18,7 @@
 <dialog class="gw-dialog" id="signInDialog" aria-labelledby="signInTitle">
   <form method="dialog" class="gw-dialog__head"><h2 id="signInTitle">Sign in</h2><button class="gw-btn gw-btn--quiet gw-btn--icon" value="close" aria-label="Close">✕</button></form>
   <form class="gw-dialog__body" id="signInForm" novalidate>
-    <p class="sign-in-note">Use your Graycloak's Campaign Corner account: the same email and password work here.</p>
+    <p class="sign-in-note" id="signInNote">Use your Graycloak's Campaign Corner account: the same email and password work here. An account made with Google has no password: use Google, or Forgot password? to set one.</p>
     <label class="gw-field" id="signInNameField" hidden>Name shown to other players<input id="signInName" autocomplete="nickname" maxlength="40"></label>
     <label class="gw-field">Email<input id="signInEmail" type="email" autocomplete="email" required></label>
     <label class="gw-field">Password<input id="signInPassword" type="password" autocomplete="current-password" minlength="6" required></label>
