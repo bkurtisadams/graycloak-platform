@@ -283,9 +283,8 @@ function render() {
         b.hidden = !action.visible;
         b.disabled = !action.enabled;
         b.title = action.reason;
-        b.textContent = action.id === 'interact' ? ({ exit: s?.to === sc.parent ? 'Leave' : 'Enter', town: 'Talk', encounter: 'Investigate', ruin: 'Search' })[s?.kind] ?? 'Interact' : action.id === 'supply' ? 'Supplies' : action.id === 'resume' ? 'Resume' : action.label;
+        b.textContent = action.id === 'interact' ? ({ exit: s?.to === sc.parent ? 'Leave' : 'Enter', town: 'Talk', encounter: 'Investigate', ruin: 'Search' })[s?.kind] ?? 'Interact' : action.id === 'resume' ? 'Resume' : action.label;
         if (action.id === 'interact') { b.dataset.icon = ({ exit: s?.to === sc.parent ? 'leave' : 'enter', town: 'talk', encounter: 'search', ruin: 'search' })[s?.kind] ?? 'talk'; b.title = action.reason || (s ? action.label : 'Nothing to interact with here'); b.hidden = false; b.disabled = !action.visible || !action.enabled; }
-        if (action.id === 'supply') { b.hidden = false; b.disabled = !action.visible || !action.enabled; if (!action.visible) b.title = 'Supplies are collected at the trading post'; }
     } // Artifact interactions belong in inventory, not the exploration toolbar.
     $('experiment').hidden = true;
     $('install').hidden = true;
@@ -441,6 +440,19 @@ function wander(sc, from) {
     const playable = sc.bestiary && gw.playableCreature(sc.bestiary, met.creature);
     // Tribesmen, Androids and Cryptic Alliances are built from the content data (content/specials.js).
     const special = !playable && specialEncounter(met.creature, met.number, c?.species ?? 'psh', Math.random, sc.alliances?.[i]?.id ?? null);
+    if (special?.robot && !special.definition) {
+        log(`Encounter (${where}): d20 = ${met.roll}, Robotic Unit: d18 = ${special.robot.roll}, a ${special.robot.name.toLowerCase()} (${special.robot.mode}). Robots other than the security robotoid are not played yet; you keep your distance and travel on.`);
+        render();
+        say(`${clockOf(entry).text}. You came upon a ${special.robot.name.toLowerCase()} and kept your distance. Click a destination to continue.`);
+        return true;
+    }
+    if (special?.robot) {
+        log(`Encounter (${where}): d20 = ${met.roll}, Robotic Unit: d18 = ${special.robot.roll}, a ${special.robot.name.toLowerCase()}, ${special.robot.mode === 'wild' ? 'wild: its circuits are damaged and it attacks' : 'programmed: it patrols and subdues violence'}. ${special.definition.notes}`);
+        entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: special.key, definition: special.definition, count: 1, site: 'wandering', unwary: pace() === 'travel', ...(special.hostile ? { hostile: true } : {}) } }));
+        render();
+        beginCombat();
+        return true;
+    }
     if (special) {
         const n = special.count, count = Math.min(n, 8);
         log(`Encounter (${where}): d20 = ${met.roll}, ${met.creature}: ${n} ${n === 1 ? special.definition.name : special.definition.plural}${count < n ? ` (${count} take the field, the rest stand off)` : ''}. ${special.definition.notes}`);
@@ -611,8 +623,6 @@ catch (err) {
     say(err.message);
 } };
 $('resume').onclick = () => { stop(); beginCombat(); };
-$('supply').onclick = () => { if (!c || c.hp <= 0 || atSite()?.kind !== 'town' || (entry.encounter || entry.pendingEncounter) || entry.inventory.some(i => i.id === 'supplies'))
-    return; entry = updateEntry(entry.id, d => ({ ...d, inventory: [...d.inventory, { id: 'supplies', name: 'Travel supplies' }] })); log('Travel supplies collected.'); render(); };
 $('experiment').onclick = () => experimentOn(device()?.uid);
 function experimentOn(uid) { try {
     const item = findItem(entry, uid);
@@ -993,7 +1003,7 @@ function drawFrames() {
     $('partyLabel').hidden = !members.length;
     $('partyFrames').replaceChildren(...members.map(m => {
         const a = live(m.id), ch = m.character, now = a ? a.hp : ch.maxHp - (m.damage ?? 0), box = el('div'), body = el('div'), line = el('div'), track = el('div'), bar = el('div'), port = el('div', m.name[0]);
-        box.className = `frame unit-frame member${a && (a.hp <= 0 || a.fled) ? ' down' : ''}${a && fight?.sequence?.activeId===a.id && fight.status==='active'?' acting':''}`;
+        box.className = `frame unit-frame member${a && (a.hp <= 0 || a.fled || a.helpless) ? ' down' : ''}${a && fight?.sequence?.activeId===a.id && fight.status==='active'?' acting':''}`;
         box.title = 'Open the Company tab of the character sheet';
         box.onclick = () => sheet.show('company');
         port.className = 'portrait';

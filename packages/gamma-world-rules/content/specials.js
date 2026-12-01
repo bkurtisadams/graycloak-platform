@@ -1,9 +1,10 @@
 // Encounter-table results that are not single bestiary creatures: Tribesmen, Androids and Cryptic Alliances, built as
-// creature definitions the tactical engine plays (encounter.js createEncounter). Robotic Units come later.
+// creature definitions the tactical engine plays (encounter.js createEncounter). Robotic Units: content/robot-foes.js.
 // The engine fields one kind of foe per encounter, so a group is armed and typed alike (a ruling). Every choice the
 // book leaves to the referee is marked "ruling" here and listed in the release notes.
 import { die, dice } from '../index.js';
 import { ALLIANCES } from './alliances.js';
+import { robotEncounter } from './robot-foes.js';
 
 // Rank and file have Constitution 10, so 10 hit dice (hit points are Constitution d6, CREATING CHARACTERS): ruling.
 const RANK_AND_FILE_HD = 10;
@@ -85,11 +86,13 @@ export function allianceEncounter(leaderSpecies, rng = Math.random, alliance = p
     };
 }
 
-// The engine-ready encounter for a special table result, or null (Robotic Unit, No Encounter).
+// The engine-ready encounter for a special table result, or null (No Encounter). A Robotic Unit not yet played comes
+// back with `definition: null` and the unit's name, to be reported as a sighting.
 // `allianceId`: the alliance whose territory the party is in or near, if any.
 export function specialEncounter(name, number, leaderSpecies, rng = Math.random, allianceId = null) {
     if (name === 'Tribesmen') return tribesmen(number ?? dice(2, 10, rng), rng);
     if (name === 'Android') return androids(number ?? 1, rng);
+    if (name === 'Robotic Unit') { const r = robotEncounter(rng); return { key: r.id, count: 1, definition: r.definition, hostile: r.hostile, robot: r }; }
     if (name === 'Cryptic Alliance') { const near = allianceId && ALLIANCES.find(a => a.id === allianceId); return near ? allianceEncounter(leaderSpecies, rng, near) : allianceEncounter(leaderSpecies, rng); }
     return null;
 }

@@ -10,7 +10,7 @@ const hero = leader('psh');
 const meet = (sp, s = 3) => { const e = gw.createEncounter(hero, { creature: sp.key, definition: sp.definition, count: Math.min(sp.count, 8), meeting: !sp.hostile, intelligentMorale: true, surprisePossible: false, rng: seeded(s) }); return gw.beginInteractive({ ...e, order: { ...e.order, first: 'left' } }, { rng: seeded(s) }); };
 const alliance = id => ALLIANCES.find(a => a.id === id);
 
-test('every special result the tables can roll, except robots, becomes a playable encounter', () => {
+test('every special result the tables can roll becomes a playable encounter', () => {
     for (const name of ['Tribesmen', 'Android', 'Cryptic Alliance']) for (const sp of ['psh', 'humanoid', 'animal']) for (let s = 1; s < 30; s++) {
         const e = specialEncounter(name, name === 'Tribesmen' ? 12 : 1, sp, seeded(s));
         assert.ok(e && e.definition && e.count >= 1, `${name} for ${sp}`);
@@ -18,7 +18,7 @@ test('every special result the tables can roll, except robots, becomes a playabl
         assert.equal(state.status, 'active');
         assert.equal(state.actors.filter(a => a.side === 'right').length, Math.min(e.count, 8));
     }
-    assert.equal(specialEncounter('Robotic Unit', 2, 'psh'), null);
+    assert.equal(specialEncounter('Robotic Unit', 2, 'psh', () => 0).definition, null, 'a light cargo lifter: a sighting');
     assert.equal(specialEncounter('No Encounter', null, 'psh'), null);
 });
 

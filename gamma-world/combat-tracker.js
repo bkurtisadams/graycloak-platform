@@ -40,7 +40,7 @@ export function renderTracker(host,state,{staged=false,targetId,selectedId,selec
     list.append(...rows);
     const footer=make('div','','tracker-footer');
     const active=rows.find(r=>r.className.includes(' acting'));
-    const status=staged?'Select and place tokens':state.status!=='active'?'Encounter finished':state.meeting?.open?'Reaction pending':state.order.first==='simultaneous'?'Simultaneous':state.order.first==='left'?'Allies first':'Creatures first';
+    const status=staged?'Select and place tokens':state.status!=='active'?'Encounter finished':state.meeting?.open?(state.meeting.programmed?'Watching':'Reaction pending'):state.order.first==='simultaneous'?'Simultaneous':state.order.first==='left'?'Allies first':'Creatures first';
     footer.append(make('small',status));
     if(!staged&&state.status==='active'&&pass){const b=button(state.sequence?'End Turn':'Pass round','tracker-pass','End turn (Space)',pass);b.disabled=!canPass||!!state.meeting?.open;footer.append(b);}
     hover?.(null);

@@ -18,7 +18,7 @@ import { gridStep, isMovementKey } from './grid-adapter.js';
 import { PACE_LABELS, requestedPace, showMovePreview, clearMovePreview } from './movement-controller.js';
 
 const GIFT = 10;
-const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew', peaceful: 'Parted in peace' };
+const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew', peaceful: 'Parted in peace', subdued: 'Subdued' };
 const ICON = { attack: 'attack', throw: 'throw', bind: 'bleed', flee: 'flee', parley: 'talk', gift: 'gift' };
 const WEAPON = ['attack', 'throw'];
 const PRACTICE_NAMES = ['Thistle', 'Sable', 'Bracken', 'Ember'], PRACTICE_STOCK = ['badger', 'bear', 'dog', 'cat'];
@@ -228,7 +228,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     }
     function select(id) { if (id !== targetId) auto = null; targetId = id; }
     function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id===targetId?null:hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
-    const injury = a => a.hp <= 0 ? 'Down' : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
+    const injury = a => a.hp <= 0 ? 'Down' : a.helpless ? a.helpless.why[0].toUpperCase() + a.helpless.why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
     const leave = () => onExit?.(state);
     function showResult(ended) {
         const host = $('viewport')?.parentElement;
@@ -236,7 +236,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         host.querySelector('.result-banner')?.remove();
         if (!ended) return;
         const box = make('div', null, 'result-banner'), p = player(), fallen = state.status === 'victory' && p.hp <= 0;
-        box.append(make('h2', fallen ? 'Fallen' : RESULT[state.status] ?? state.status), make('p', fallen ? `${p.name || 'Your survivor'} has fallen, but the companions held the field.` : state.status === 'victory' ? `${state.xpAwarded} experience gained. ${p.hp} / ${p.maxHp} HP left after ${state.round} round${state.round === 1 ? '' : 's'}.` : state.status === 'defeat' ? `${p.name || 'Your survivor'} has fallen.` : `The encounter is over. ${p.hp} / ${p.maxHp} HP.`));
+        box.append(make('h2', fallen ? 'Fallen' : RESULT[state.status] ?? state.status), make('p', fallen ? `${p.name || 'Your survivor'} has fallen, but the companions held the field.` : state.status === 'victory' ? `${state.xpAwarded} experience gained. ${p.hp} / ${p.maxHp} HP left after ${state.round} round${state.round === 1 ? '' : 's'}.` : state.status === 'defeat' ? `${p.name || 'Your survivor'} has fallen.` : state.status === 'subdued' ? `${p.name || 'Your survivor'} lies ${p.helpless?.why ?? 'helpless'} for ${state.subdued?.minutes ?? 1} minute${state.subdued?.minutes === 1 ? '' : 's'}. Its work done, the robot moves on. ${p.hp} / ${p.maxHp} HP.` : `The encounter is over. ${p.hp} / ${p.maxHp} HP.`));
         const b = make('button', campaign ? (state.status === 'defeat' ? 'Leave the field' : 'Return to exploration') : 'New encounter', 'primary');
         b.type = 'button';
         b.title = 'Enter';
@@ -262,7 +262,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                 if (label && !a) cell.append(make('span', label, 'site-label'));
                 if (a) {
                     cell.dataset.actor = a.id;
-                    cell.append(make('span', (a.name || 'P')[0].toUpperCase() + (a.side === 'right' ? a.name.match(/\d+$/)?.[0] ?? '' : ''), `token ${a.side === 'right' ? 'npc' : a.ally ? 'ally' : ''} ${a.hp <= 0 || a.fled ? 'dead' : ''}${auto?.targetId === a.id ? ' marked' : ''}`));
+                    cell.append(make('span', (a.name || 'P')[0].toUpperCase() + (a.side === 'right' ? a.name.match(/\d+$/)?.[0] ?? '' : ''), `token ${a.side === 'right' ? 'npc' : a.ally ? 'ally' : ''} ${a.hp <= 0 || a.fled ? 'dead' : a.helpless ? 'dead helpless' : ''}${auto?.targetId === a.id ? ' marked' : ''}`));
                     applyArtwork(cell.children[0], 'tokens', a.creatureKey ?? a.companionId ?? a.id);
                     if (a.side === 'right') cell.append(make('small', `${a.name} · ${injury(a)}`, 'token-caption'));
                     if (a.ally) cell.append(make('small', `${a.name} ${a.hp}/${a.maxHp}`, 'token-caption'));
@@ -438,7 +438,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         showResult(ended);
         const error = states.find(a => a.id === 'attack')?.reason ?? '';
         if (sequenced() && !ended && !meeting) guidance(aiTurn() ? `${p.name} is acting (AI). ${paused?'AI paused. Resume or step.':''}` : !canControl() ? `${p.name} is acting. Select the acting unit to continue.` : turn.action ? `${p.name}: ${state.order.first==='simultaneous'?'Action declared; resolves when all turns finish.':'Action resolved.'} End Turn to continue.` : `${p.name}: move, target an opponent, attack, use a mutation or rest. End Turn when finished.`);
-        else guidance(!canControl() && !ended ? 'Inspecting another combatant. Select the survivor to move, attack or pass.' : meeting ? (meeting.result ? `They are ${meeting.result.label} (reaction ${meeting.result.score}). ${meeting.gift ? `Make an offer worth ${GIFT} domars to roll again at +1, attack, or back away.` : 'Attack or back away.'}` : `You have the first move and they have not attacked. Talk (2d6 reaction roll with your Charisma), offer a gift worth ${GIFT} domars for +1, attack, or back away.`)
+        else guidance(!canControl() && !ended ? 'Inspecting another combatant. Select the survivor to move, attack or pass.' : meeting ? (meeting.result?.programmed ? 'It keeps to its programming and waits. It acts only if you turn to violence: attack or back away.' : meeting.result ? `They are ${meeting.result.label} (reaction ${meeting.result.score}). ${meeting.gift ? `Make an offer worth ${GIFT} domars to roll again at +1, attack, or back away.` : 'Attack or back away.'}` : `You have the first move and they have not attacked. Talk (2d6 reaction roll with your Charisma), offer a gift worth ${GIFT} domars for +1, attack, or back away.`)
             : ended ? `Encounter ${state.status}. ${state.pendingRulings.join('; ')}`
             : p.dying && !turn.action ? 'Dying stroke: select your attacker and attack at close range, or press Space.'
             : tired.blocked ? `Fatigue: after ${p.fightRounds} rounds of fighting you are too tired to attack with the ${gw.getWeapon(p.equipment.weaponId).name}. Press Space without moving to rest (${tired.restNeeded} round${tired.restNeeded === 1 ? '' : 's'}), or Withdraw.`

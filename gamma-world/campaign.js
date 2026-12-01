@@ -1,5 +1,5 @@
 // Local campaign persistence. No server authority or cross-player synchronization yet.
-import { startOf, FIRST_SCENE } from './scenes.js';
+import { startOf, FIRST_SCENE, addMinutes } from './scenes.js';
 import { withItemIds, readiedArtifactIndex } from './items.js';
 import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier, itemQty } from '../packages/gamma-world-rules/index.js';
 export const KEY = 'graycloak.gw.campaign.v1';
@@ -75,7 +75,8 @@ export function manifestRadiation(entry, rng = Math.random) {
     }
     return { ...entry, acquired, radiation: entry.radiation.map(r => due.includes(r) ? { ...r, done: true } : r), advancement: { bonuses: entry.advancement?.bonuses ?? [], news: [...(entry.advancement?.news ?? []), ...news] } };
 }
-export function storeCombat(entry, state) { const p = state.actors.find(a => a.id === 'player'); if (!p)
+// Subdued (a security robotoid's work): the party lies helpless, then the day goes on; stunning damage is gone.
+export function storeCombat(entry, state) { if (state.status === 'subdued') entry = addMinutes(entry, state.subdued?.minutes ?? 1); const p = state.actors.find(a => a.id === 'player'); if (!p)
     throw Error('Missing player'); const kept = afterCombat(entry, state, p); return { ...entry, radiation: kept.radiation, party: kept.party, advancement: kept.fallen.length ? { bonuses: entry.advancement?.bonuses ?? [], news: [...(entry.advancement?.news ?? []), ...kept.fallen.map(n => `${n} was killed in the fight.`)] } : entry.advancement, inventory: (r => kept.inventory.map((i, n) => n === r && p.artifact ? { ...i, artifact: p.artifact } : i))(readiedArtifactIndex(kept.inventory)), encounter: state.status === 'active' ? structuredClone(state) : null, pendingEncounter: null, clearingResolved: entry.clearingResolved || state.site === 'clearing' && ['victory', 'peaceful'].includes(state.status), progress: { damage: p.maxHp - p.hp, experience: p.experience, MS: p.attributes.MS, mentalResistance: p.effects.mentalResistance, bleeding: p.bleeding, totalHealingUses: p.totalHealingUses } }; }
 // Prototype settlement map, not the existing authored campaign geography.
 export const WORLD = { width: 20, height: 12, sites: [{ x: 2, y: 5, name: 'Eden Valley', kind: 'town' }, { x: 10, y: 5, name: 'Forest clearing', kind: 'encounter' }, { x: 17, y: 8, name: 'Ancient outpost', kind: 'ruin' }], walls: [[7, 3], [7, 4], [7, 6], [7, 7], [13, 2], [13, 3], [13, 4], [13, 5], [16, 7], [17, 7], [18, 7]] };

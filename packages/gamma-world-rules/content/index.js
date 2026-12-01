@@ -15,6 +15,7 @@ export * from './trade.js';
 export * from './bestiary.js';
 export * from './specials.js';
 export * from './territory.js';
+export * from './robot-foes.js';
 
 // Trade goods named after a game weapon or armour take its name from there.
 export const tradeGoods = () => TRADE_GOODS.map(t => t.name ? t : { ...t, name: t.kind === 'weapon' ? getWeapon(t.id).name : getArmor(t.id).name });

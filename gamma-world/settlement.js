@@ -29,7 +29,6 @@ function check(e, town = false) { if (e.encounter || e.pendingEncounter)
 export function buy(e, id) { check(e, true); const s = STOCK.find(x => x.id === id); if (!s)
     throw Error('Item unavailable'); if (purse(e) < s.price)
     throw Error('Not enough domars'); const o = structuredClone(owned(e)); if (s.kind !== 'item' && o[s.kind].includes(id))
-    throw Error('Already owned'); if (s.kind === 'item' && id === 'supplies' && e.inventory.some(i => i.id === id))
     throw Error('Already owned'); if (s.kind === 'item' && id === 'spare-part' && e.record.base.species !== 'robot')
     throw Error('Only robots can use these parts in this prototype'); return { ...e, domars: purse(e) - s.price, owned: s.kind === 'item' ? o : { ...o, [s.kind]: [...o[s.kind], id] }, inventory: s.kind === 'item' ? addItems(e.inventory, { id, name: s.name, ...(s.antidote ? { antidote: s.antidote } : {}) }) : e.inventory }; }
 export function equip(e, kind, id) { check(e); if (!['armor', 'weapon'].includes(kind) || !owned(e)[kind].includes(id))
