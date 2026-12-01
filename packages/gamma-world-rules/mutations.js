@@ -25,9 +25,18 @@ export function rollMutation(kind, species, rng = Math.random) { let good = fals
     return { ...r, roll, goodOnly: good };
 } throw new Error('Mutation reroll limit reached'); }
 export function selectedDefects(counts) { const p = integer(counts.physical, 1, 4), m = integer(counts.mental, 1, 4); return { physical: p >= 3 ? 1 : 0, mental: m >= 3 ? 1 : 0, refereeChoice: p === 2 && m === 2 ? 1 : 0 }; }
+// A character never holds the same mutation twice: a duplicate roll is discarded and rolled again (referee ruling,
+// 1 Dec 2026). `seen` holds the ids already rolled for this character.
+function rollFresh(kind, species, rng, seen) {
+    for (let i = 0; i < 200; i++) {
+        const r = rollMutation(kind, species, rng);
+        if (r.type !== 'mutation' || !seen.has(r.entry.id)) { if (r.entry) seen.add(r.entry.id); return r; }
+    }
+    throw Error('Mutation duplicate reroll limit reached');
+}
 export function mutationDraft(character, method = 'random', rng = Math.random) { if (!['random', 'selected'].includes(method))
     throw new RangeError('mutation method'); if (['psh', 'robot'].includes(character.species))
-    return { method, slots: [], defects: null }; const slots = []; if (character.species === 'plant') {
+    return { method, slots: [], defects: null }; const slots = [], seen = new Set(); if (character.species === 'plant') {
     let remaining = integer(character.mutationCounts.plant, 1, 4), extra = 0;
     while (remaining > 0) {
         if (method === 'selected') {
@@ -35,7 +44,7 @@ export function mutationDraft(character, method = 'random', rng = Math.random) {
             remaining--;
             continue;
         }
-        const roll = rollMutation('plant', 'plant', rng);
+        const roll = rollFresh('plant', 'plant', rng, seen);
         if (roll.type === 'extra-mutation') {
             if (++extra > 20)
                 throw Error('Plant bonus roll limit reached');
@@ -48,7 +57,7 @@ export function mutationDraft(character, method = 'random', rng = Math.random) {
     return { method, slots, extra, defects: null };
 } for (const kind of ['physical', 'mental'])
     for (let i = 0; i < character.mutationCounts[kind]; i++)
-        slots.push({ kind, ...(method === 'random' ? rollMutation(kind, character.species, rng) : { type: 'choice', goodOnly: true }) }); return { method, slots, defects: method === 'selected' ? selectedDefects(character.mutationCounts) : null }; }
+        slots.push({ kind, ...(method === 'random' ? rollFresh(kind, character.species, rng, seen) : { type: 'choice', goodOnly: true }) }); return { method, slots, defects: method === 'selected' ? selectedDefects(character.mutationCounts) : null }; }
 // One source of truth for both UI and validation, including referee defect slots.
 function rawMutationSlots(base, generation) { if (!Array.isArray(generation?.slots) || !['random', 'selected'].includes(generation.method))
     throw Error('Invalid mutation generation'); const slots = [...generation.slots]; if (['psh', 'robot'].includes(base.species)) {
@@ -79,11 +88,17 @@ function rawMutationSlots(base, generation) { if (!Array.isArray(generation?.slo
 export function assignWorkshopDefects(base, generation, rng = Math.random) {
     const next = structuredClone(generation);
     next.strictSelections = true;
+    // No mutation twice, whichever method made the character (ruling, 1 Dec 2026). Older records lack the flag and
+    // keep whatever they rolled.
+    next.uniqueMutations = true;
+    const held = new Set(next.slots.filter(s => s.entry).map(s => s.entry.id));
     if (['humanoid', 'animal'].includes(base.species))
         next.geniusRoll = die(6, rng);
     next.refereeDefects = mutationSlots(base, next).filter(s => s.defectOnly).map(s => {
-        const choices = (s.kind === 'either' ? [...PHYSICAL, ...MENTAL] : s.kind === 'physical' ? PHYSICAL : s.kind === 'mental' ? MENTAL : PLANT).filter(e => e.defect);
-        return choices[die(choices.length, rng) - 1].id;
+        const choices = (s.kind === 'either' ? [...PHYSICAL, ...MENTAL] : s.kind === 'physical' ? PHYSICAL : s.kind === 'mental' ? MENTAL : PLANT).filter(e => e.defect && !held.has(e.id));
+        const id = choices[die(choices.length, rng) - 1].id;
+        held.add(id);
+        return id;
     });
     return next;
 }

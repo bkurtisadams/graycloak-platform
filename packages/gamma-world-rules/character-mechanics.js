@@ -28,7 +28,7 @@ export function validateSelections(base, generation, ids, { preview = false } = 
     const e = entries.find(x => x.id === id);
     if (!e || (s.kind === 'either' ? !['physical', 'mental'].includes(e.kind) : s.kind !== e.kind) || s.defectOnly && !e.defect || !s.defectOnly && (s.goodOnly || generation.method === 'selected') && e.defect || s.entry && s.entry.id !== id)
         throw Error('Invalid mutation selection in slot ' + (i + 1));
-    if (generation.strictSelections && generation.method === 'selected' && selected.some(m => m.id === e.id))
+    if ((generation.uniqueMutations || generation.strictSelections && generation.method === 'selected') && selected.some(m => m.id === e.id))
         throw Error('Duplicate mutation selection: ' + e.name);
     selected.push(e);
 } return selected; }
