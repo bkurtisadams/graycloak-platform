@@ -1,5 +1,6 @@
 import {transferLoad,groundCargo,dropCargo,recoverCargo,dropItems,dropItem,dropGear} from './load-inventory.js';
 import { quest, setQuest, findItem, mapItem, artifactItems, consume, countOf } from './items.js';
+import { specialEncounter } from '../packages/gamma-world-rules/content/specials.js';
 import {sightCells,rememberSight,discoveryState,isRevealed,senseHints,discoveryJournal,knownCells as knownExplorationCells,hazardStep,radiationAt} from './discovery.js';
 import { createGameFeed, classify } from './game-log.js';
 import { assignFixedSlots } from './action-slots.js';
@@ -417,7 +418,18 @@ function wander(sc, from) {
     const where = `${sc.terrainNames[sc.terrain[i]] ?? sc.terrain[i]}, ${key} table`;
     if (met.creature === 'No Encounter') { log(`Encounter (${where}): d20 = ${met.roll}, no encounter.`); return false; }
     stop();
-    const playable = sc.bestiary && gw.playableCreature(sc.bestiary, met.creature), count = Math.min(met.number ?? 1, 8);
+    const playable = sc.bestiary && gw.playableCreature(sc.bestiary, met.creature);
+    // Tribesmen, Androids and Cryptic Alliances are built from the content data (content/specials.js).
+    const special = !playable && specialEncounter(met.creature, met.number, c?.species ?? 'psh');
+    if (special) {
+        const n = special.count, count = Math.min(n, 8);
+        log(`Encounter (${where}): d20 = ${met.roll}, ${met.creature}: ${n} ${n === 1 ? special.definition.name : special.definition.plural}${count < n ? ` (${count} take the field, the rest stand off)` : ''}. ${special.definition.notes}`);
+        entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: special.key, definition: special.definition, count, site: 'wandering', unwary: pace() === 'travel', ...(special.hostile ? { hostile: true } : {}) } }));
+        render();
+        beginCombat();
+        return true;
+    }
+    const count = Math.min(met.number ?? 1, 8);
     if (!playable) {
         const why = met.creature === 'Cryptic Alliance' ? 'which alliance is per the referee\'s map' : met.creature === 'Tribesmen' ? `a band of ${met.number}` : `${met.number ?? 1} sighted`;
         log(`Encounter (${where}): d20 = ${met.roll}, ${met.creature} (${why}). This encounter cannot be played yet; you avoid it and travel on.`);
