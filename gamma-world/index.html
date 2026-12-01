@@ -15,7 +15,7 @@
 <div class="game-subtitle">FIRST EDITION · GRAYCLOAK CAMPAIGN CORNER</div>
 </div>
 <nav aria-label="Main navigation" data-site-nav></nav>
-<div class="realm">Playing as <strong>Local player</strong><br>Realm: Eden Valley · saved in this browser</div>
+<div class="realm" id="realm">Playing as <strong id="playerName">Local player</strong> <button class="quiet" id="signIn" type="button">Sign in</button><button class="quiet" id="signOut" type="button" hidden>Sign out</button><br><span id="realmLine">Realm: Eden Valley · saved in this browser</span></div>
 </header>
 <main>
 <section class="preview" id="preview" aria-live="polite"></section>
@@ -25,6 +25,13 @@
 <a class="create slot" id="createCharacter" href="create.html" style="text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center">Create New Character</a>
 <button class="import" id="importLink" type="button">Import character file</button>
 <input id="importSurvivor" type="file" accept="application/json,.json" hidden>
+<div class="online-box" id="onlineBox" hidden>
+<h2>ONLINE</h2>
+<p id="onlineLine"></p>
+<button id="goOnline" type="button" hidden>Play this character online</button>
+<button class="quiet" id="reloadOnline" type="button" hidden>Reload from the server</button>
+<div id="serverOnly"></div>
+</div>
 <p id="rosterStatus" role="status"></p>
 </aside>
 </main>

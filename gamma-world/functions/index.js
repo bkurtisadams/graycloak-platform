@@ -1,13 +1,42 @@
+// gamma-world/functions: the Gamma World server on graycloaks-campaign-corner (codebase "gamma-world", built by
+// scripts/build.mjs into graycloak-adnd\gamma-world-functions). The ODD pattern: callable functions over pure services.
+//   gwCommand  every command of gw-service.mjs: mine, upload, push, trade, remove
+//   gwLobby    the v0.6.0 chat lobby, emulator-only
 import { createHash } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { setGlobalOptions } from 'firebase-functions/v2';
 import { validateLobbyRequest } from './lobby.mjs';
+import { createGammaService } from './gw-service.mjs';
+import { game } from './game.mjs';
+
+// Same region as the Firestore database (nam5) and the ODD and Traveller functions.
+setGlobalOptions({ region: 'us-central1', maxInstances: 2 });
 initializeApp();
-export const gwLobby = onCall({ region: 'us-central1' }, async (request) => {
-    // This release is deliberately emulator-only; no production write path.
+const db = getFirestore();
+
+// The service's transaction surface on Firestore: all reads, then all writes, in one transaction.
+const store = {
+    run: fn => db.runTransaction(t => fn({
+        get: async path => { const snap = await t.get(db.doc(path)); return snap.exists ? snap.data() : null; },
+        set: (path, data) => { t.set(db.doc(path), data); },
+        delete: path => { t.delete(db.doc(path)); },
+        query: async (collection, field, value) => (await t.get(db.collection(collection).where(field, '==', value))).docs.map(d => d.data()),
+    })),
+};
+const service = createGammaService({ store, game });
+
+// { ok, ... } or { ok: false, code, error }; only a call with no signed-in user is thrown back as an error.
+export const gwCommand = onCall({ timeoutSeconds: 30, memory: '256MiB' }, async request => {
+    if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Sign in first');
+    return service.command(request.auth.uid, request.data ?? {});
+});
+
+export const gwLobby = onCall({}, async (request) => {
+    // Deliberately emulator-only; no production write path.
     if (!process.env.FIRESTORE_EMULATOR_HOST || process.env.FUNCTIONS_EMULATOR !== 'true')
-        throw new HttpsError('failed-precondition', 'Gamma World lobby is emulator-only in v0.6.0');
+        throw new HttpsError('failed-precondition', 'Gamma World lobby is emulator-only');
     let cmd;
     try {
         cmd = validateLobbyRequest(request.auth, request.data);
@@ -15,7 +44,7 @@ export const gwLobby = onCall({ region: 'us-central1' }, async (request) => {
     catch (e) {
         throw new HttpsError(e.code || 'invalid-argument', e.message);
     }
-    const db = getFirestore(), messages = db.collection('gwDevLobbyMessages');
+    const messages = db.collection('gwDevLobbyMessages');
     if (cmd.op === 'list') {
         const snap = await messages.orderBy('createdAt', 'desc').limit(50).get();
         return { messages: snap.docs.reverse().map(d => ({ id: d.id, name: d.data().name, message: d.data().message })) };

@@ -82,7 +82,32 @@ export function selectRecord(id, storage = localStorage) { const st = store(stor
     throw Error('Character not found'); idx.active = id; st.put(keys.index, idx); return e; }
 // One character's records: read, change, write back.
 export function updateEntry(id, fn, storage = localStorage) { const st = store(storage), idx = loadIndex(st, storage), e = compose(st, idx, id); if (!e)
-    throw Error('Character not found'); const next = withItemIds(fn(structuredClone(e))); writeEntry(st, idx, { ...next, id }); st.put(keys.index, idx); return next; }
+    throw Error('Character not found'); const next = withItemIds(fn(structuredClone(e))); writeEntry(st, idx, { ...next, id }); st.put(keys.index, idx); saved(id); return next; }
+// Online play (online-sync.js): told after each save, so a character kept on the server can send what changed.
+const listeners = new Set();
+export function onSaved(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function saved(id) { for (const fn of listeners) { try { fn(id); } catch (e) { console.error(e); } } }
+// One character's records as plain data, the shape the server sends: { character, fight, instances: { scene }, world }.
+export function localRecords(id, storage = localStorage) {
+    const st = store(storage), idx = loadIndex(st, storage), c = st.get(keys.character(id));
+    if (!c) return null;
+    const owner = ownerOf(c.data), instances = {};
+    for (const s of idx.instances?.[owner] ?? []) { const r = st.get(keys.instance(owner, s)); if (r) instances[s] = r.data; }
+    return { character: c.data, fight: st.get(keys.fight(owner))?.data ?? null, instances, world: st.get(keys.world)?.data ?? { scenes: {} } };
+}
+// The server's records for one character replace the local ones (after an upload, a trade, or a refused push).
+export function applyRecords(id, records, storage = localStorage) {
+    const st = store(storage), idx = loadIndex(st, storage), owner = ownerOf({ ...records.character.data, id });
+    if (!idx.characters.includes(id)) idx.characters.push(id);
+    putRecord(st, keys.character(id), records.character.data);
+    if (records.fight?.data) putRecord(st, keys.fight(owner), records.fight.data); else st.remove(keys.fight(owner));
+    const scenes = Object.keys(records.instances ?? {});
+    for (const s of idx.instances[owner] ?? []) if (!scenes.includes(s)) st.remove(keys.instance(owner, s));
+    for (const s of scenes) putRecord(st, keys.instance(owner, s), records.instances[s].data);
+    if (scenes.length) idx.instances[owner] = scenes; else delete idx.instances[owner];
+    if (records.world) putRecord(st, keys.world, records.world.data);
+    st.put(keys.index, idx);
+}
 export function applyProgress(c, p) { if (!p)
     return c; return { ...c, hp: Math.max(0, c.maxHp - p.damage), experience: p.experience, attributes: { ...c.attributes, MS: p.MS }, effects: { ...c.effects, mentalResistance: p.mentalResistance }, bleeding: p.bleeding, totalHealingUses: p.totalHealingUses ?? [] }; }
 // Experience bonuses (printed p.42). Mental Strength gains live in progress because combat already carries them;

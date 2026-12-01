@@ -21,6 +21,7 @@ import { gridStep, isMovementKey } from './grid-adapter.js';
 import { showMovePreview, clearMovePreview } from './movement-controller.js';
 import { renderTokenMenu } from './token-menu.js';
 import { enterFacility, leaveFacility, markCleared } from './facility.js';
+import { connectOnline, anyLinked, autoPush } from './online-play.js';
 import { initializeLiving, sceneActors, activeSceneActors, advanceLiving, explorationPath, livingField, requestLivingEncounter, detects, living, localDisposition, localDialogue } from './living-encounters.js';
 import { localGeometry, localObjects, availableObjects } from './local-interactions.js';
 import { followLocalParty, localPartyActors } from './local-party.js';
@@ -926,12 +927,13 @@ function healState() {
     };
     return { button: b };
 }
-function restAt(untilHealed) {
+async function restAt(untilHealed) {
     if (leftTown()) return;
     try {
         stop();
         const before = entry.days ?? 0, robot = c.species === 'robot';
-        entry = updateEntry(entry.id, e => robot ? repair(e) : rest(e, untilHealed));
+        if (onlineHere()) { const r = await online.sync.trade(entry.id, robot ? 'repair' : 'rest', { untilHealed }); if (!r.ok) throw Error(r.error); entry = readCampaign().characters[entry.id]; }
+        else entry = updateEntry(entry.id, e => robot ? repair(e) : rest(e, untilHealed));
         c = characterFor(entry);
         dayTick(before);
         render();
@@ -939,6 +941,26 @@ function restAt(untilHealed) {
         log(robot ? `Repairs made. ${c.hp} / ${c.maxHp} HP.` : `Rested ${days} day${days === 1 ? '' : 's'}. ${c.hp} / ${c.maxHp} HP.`);
     } catch (e) { say(e.message); post('system', e.message); }
 }
+// ── Online play: a character kept on the server trades and rests there (online-sync.js); play is sent after saves. ──
+let online = null;
+const onlineHere = () => !!(online?.user && entry && online.sync.isLinked(entry.id, online.user.uid));
+async function settle(action, args, local, next) {
+    if (!onlineHere()) return run(local, next);
+    stop();
+    try {
+        const r = await online.sync.trade(entry.id, action, args);
+        if (!r.ok) { say(r.error); post('system', r.error); if (r.code !== 'stale') return; }
+        entry = readCampaign().characters[entry.id];
+        c = characterFor(entry);
+        render();
+        next();
+    } catch (e) { say(e.message); post('system', e.message); }
+}
+function onlineState(state, r) {
+    if (state === 'reloaded') { load(entry.id); say('This character was changed on another device; it has been reloaded from the server.'); post('system', 'Reloaded from the server.'); }
+    else if (state === 'error') post('system', `Online: not saved to the server yet (${r?.error ?? 'no answer'}). It will be sent with the next save.`);
+}
+if (anyLinked()) connectOnline().then(s => { online = s; autoPush(s, onlineState); if (onlineHere()) s.sync.push(entry.id).then(r => r.code === 'stale' && onlineState('reloaded')); }).catch(e => post('system', e.message));
 function showTrade() { try {
     current();
     const o = owned(entry), body = [el('p', `Purse: ${purse(entry)} domars · Mara buys back at half price.`), el('h3', 'Mara sells')];
@@ -946,7 +968,7 @@ function showTrade() { try {
         const has = item.kind === 'item' ? entry.inventory.some(x => x.id === item.id) : o[item.kind].includes(item.id);
         if (item.id === 'spare-part' && c.species !== 'robot')
             continue;
-        body.push(row(`${item.name} · ${item.price} domars`, [['Buy', () => run(e => buy(e, item.id), showTrade), purse(entry) < item.price || has && item.kind !== 'item'], ['Sell', () => run(e => sell(e, item.id), showTrade), item.kind === 'item' || !has || entry.record.equipment[item.kind + 'Id'] === item.id]]));
+        body.push(row(`${item.name} · ${item.price} domars`, [['Buy', () => settle('buy', { item: item.id }, e => buy(e, item.id), showTrade), purse(entry) < item.price || has && item.kind !== 'item'], ['Sell', () => settle('sell', { item: item.id }, e => sell(e, item.id), showTrade), item.kind === 'item' || !has || entry.record.equipment[item.kind + 'Id'] === item.id]]));
     }
     // Selling from the pack: one at a time, at Mara's offer (settlement.js saleOffer).
     const pack = entry.inventory;
@@ -955,7 +977,7 @@ function showTrade() { try {
     for (const item of pack) {
         const offer = saleOffer(item), name = item.artifact?.identified ? item.artifact.definition.name : item.name;
         body.push(row(`${gw.itemQty(item) > 1 ? `${name} × ${gw.itemQty(item)}` : name} · ${offer.refuse ? offer.refuse : `${offer.domars} domars${gw.itemQty(item) > 1 ? ' each' : ''} (${offer.why[0].toLowerCase() + offer.why.slice(1)})`}`,
-            [['Sell', () => run(e => sellItem(e, item.uid), showTrade), !!offer.refuse]]));
+            [['Sell', () => settle('sellItem', { uid: item.uid }, e => sellItem(e, item.uid), showTrade), !!offer.refuse]]));
     }
     if (pack.some(i => i.artifact)) body.push(el('p', 'Ancient devices draw attention: word of a sale gets around.'));
     body.push(row('Done trading', [['Close', closeWindow]]));

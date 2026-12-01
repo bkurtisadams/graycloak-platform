@@ -1,0 +1,192 @@
+// ---------------------------------------------------------------------------
+// gamma-world/functions/gw-service.mjs: the Gamma World server (v0.6.50, first slice).
+//
+// The ODD pattern (odd/functions): no Firebase in here. The store and the game modules are handed in, so tests run it
+// on a memory store and index.js runs it on Firestore. Every call is one transaction. A refused call writes nothing.
+//
+// One shared world (referee decision, 1 Dec 2026). The records are the ones the browser keeps since v0.6.49
+// (gamma-world/save-store.js), each with its own revision:
+//   gwPlayers/{uid}                    { characters: [id] }
+//   gwCharacters/{id}                  { ownerUid, rev, data }   the character
+//   gwFights/{owner}                   { ownerUid, rev, data }   the fight in progress
+//   gwInstances/{owner}__{scene}       { ownerUid, owner, scene, rev, data }   a party's copy of a facility
+//   gwWorld/{world}                    { rev, data }             shared scenes: { scenes }
+// Clients read their own documents (firestore.rules); only this service writes.
+//
+// Commands (gwCommand { op, ... }), each returning { ok: true, ... } or { ok: false, code, error }:
+//   mine      the caller's characters, every record with its revision
+//   upload    a character played offline joins the server (once); its piles in shared places join the world
+//   push      records changed in the browser by play the server does not run yet (travel, fights), each sent with the
+//             revision it was based on; a stale one refuses the whole push
+//   trade     buy, sell, sellItem, equip, rest, repair: the server runs the trading-post rules on its own copy
+//   remove    a character and its records leave the server (the world keeps what was left in it)
+// Not authoritative yet: push trusts what the browser played. Travel and fights move here next.
+// ---------------------------------------------------------------------------
+
+export const WORLD_ID = 'eden';
+const ID = /^[A-Za-z0-9:_-]{1,80}$/;
+const clean = v => JSON.parse(JSON.stringify(v ?? null));
+export const paths = {
+    player: uid => `gwPlayers/${uid}`,
+    character: id => `gwCharacters/${id}`,
+    fight: owner => `gwFights/${owner}`,
+    instance: (owner, scene) => `gwInstances/${owner}__${scene}`,
+    world: () => `gwWorld/${WORLD_ID}`,
+};
+const TRADE = ['buy', 'sell', 'sellItem', 'equip', 'rest', 'repair'];
+
+// game: { splitEntry, joinEntry, ownerOf, withItemIds, isPrivate, settlement: { buy, sell, sellItem, equip, rest, repair } }
+export function createGammaService({ store, game, now = () => Date.now() }) {
+    const refuse = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+    // Everything stored for one character, as { character, fight, instances: { scene: rec }, world } with revisions.
+    async function load(tx, id) {
+        const character = await tx.get(paths.character(id));
+        if (!character) return null;
+        const owner = game.ownerOf({ ...character.data, id });
+        const instances = {};
+        for (const doc of await tx.query('gwInstances', 'owner', owner)) instances[doc.scene] = doc;
+        return { character, fight: await tx.get(paths.fight(owner)), instances, world: await tx.get(paths.world()), owner };
+    }
+    const records = r => ({
+        character: { rev: r.character.rev, data: r.character.data },
+        fight: r.fight ? { rev: r.fight.rev, data: r.fight.data } : null,
+        instances: Object.fromEntries(Object.entries(r.instances).map(([s, d]) => [s, { rev: d.rev, data: d.data }])),
+        world: r.world ? { rev: r.world.rev, data: r.world.data } : { rev: 0, data: { scenes: {} } },
+    });
+    const entryOf = r => game.withItemIds(game.joinEntry(r.character.data, r.fight?.data ?? null, Object.fromEntries(Object.entries(r.instances).map(([s, d]) => [s, d.data])), r.world?.data));
+    async function mayUse(tx, uid, id) {
+        if (!ID.test(String(id ?? ''))) return refuse('invalid-argument', 'No such character');
+        const r = await load(tx, id);
+        if (!r) return refuse('not-found', 'No such character on the server');
+        if (r.character.ownerUid !== uid) return refuse('permission-denied', 'That character is not yours');
+        return r;
+    }
+    // Writes an entry back as records: only those that changed, each at its revision + 1, and returns the records as
+    // they now stand (Firestore allows no reads after writes in a transaction). `mergeWorld` adds the entry's shared
+    // piles to the world instead of taking its view as the whole world (an upload).
+    function writeEntry(tx, uid, r, entry, { mergeWorld = false } = {}) {
+        const parts = game.splitEntry(entry, game.isPrivate), owner = game.ownerOf(entry), out = { instances: {} };
+        const put = (path, old, data, extra = {}) => { if (old && same(old.data, data)) return { rev: old.rev, data: old.data }; const rev = (old?.rev ?? 0) + 1; tx.set(path, clean({ ...extra, ownerUid: uid, rev, data, updatedAt: now() })); return { rev, data: clean(data) }; };
+        out.character = put(paths.character(entry.id), r?.character, parts.character);
+        out.fight = null;
+        if (Object.keys(parts.fight).length) out.fight = put(paths.fight(owner), r?.fight, parts.fight);
+        else if (r?.fight) tx.delete(paths.fight(owner));
+        for (const s of Object.keys(r?.instances ?? {})) if (!parts.instances[s]) tx.delete(paths.instance(owner, s));
+        for (const [s, d] of Object.entries(parts.instances)) out.instances[s] = put(paths.instance(owner, s), r?.instances?.[s], d, { owner, scene: s });
+        const world = r?.world?.data ?? { scenes: {} }, scenes = {};
+        for (const s of new Set([...Object.keys(world.scenes ?? {}), ...Object.keys(parts.shared)])) {
+            const old = world.scenes?.[s], d = !mergeWorld ? parts.shared[s] : !parts.shared[s] ? old : { ...old, ...parts.shared[s], ground: [...(old?.ground ?? []), ...(parts.shared[s].ground ?? [])] };
+            if (d && Object.keys(d).length) scenes[s] = Object.fromEntries(Object.entries(d).filter(([, v]) => !(Array.isArray(v) && !v.length)));
+        }
+        const next = { ...world, scenes };
+        if (!r?.world || !same(r.world.data, next)) { const rev = (r?.world?.rev ?? 0) + 1; tx.set(paths.world(), clean({ rev, data: next, updatedAt: now() })); out.world = { rev, data: clean(next) }; }
+        else out.world = { rev: r.world.rev, data: r.world.data };
+        return out;
+    }
+
+    async function mine(uid) {
+        return store.run(async tx => {
+            const player = await tx.get(paths.player(uid)), out = [];
+            for (const id of player?.characters ?? []) { const r = await load(tx, id); if (r && r.character.ownerUid === uid) out.push({ id, records: records(r) }); }
+            return { ok: true, characters: out };
+        });
+    }
+    async function upload(uid, entry) {
+        if (!entry || !ID.test(String(entry.id ?? '')) || !entry.record?.base) return refuse('invalid-argument', 'Not a character');
+        return store.run(async tx => {
+            if (await tx.get(paths.character(entry.id))) return refuse('already-exists', 'That character is already on the server');
+            const player = await tx.get(paths.player(uid)), world = await tx.get(paths.world());
+            const fresh = game.withItemIds(clean(entry)), written = writeEntry(tx, uid, { world }, fresh, { mergeWorld: true });
+            tx.set(paths.player(uid), { characters: [...new Set([...(player?.characters ?? []), entry.id])], updatedAt: now() });
+            return { ok: true, id: entry.id, records: written };
+        });
+    }
+    // records: { character?: { base, data }, fight?: { base, data|null }, instances?: { scene: { base, data|null } }, world?: { base, data } }
+    async function push(uid, id, sent) {
+        return store.run(async tx => {
+            const r = await mayUse(tx, uid, id);
+            if (r.ok === false) return r;
+            const stale = (have, s) => s && (have?.rev ?? 0) !== (s.base ?? 0);
+            if (stale(r.character, sent.character) || stale(r.fight, sent.fight) || stale(r.world, sent.world) || Object.entries(sent.instances ?? {}).some(([s, x]) => stale(r.instances[s], x)))
+                return refuse('stale', 'This character was changed elsewhere; reload it from the server', { records: records(r) });
+            const owner = r.owner, revs = {};
+            const put = (path, old, data, extra = {}) => { const rev = (old?.rev ?? 0) + 1; tx.set(path, clean({ ...extra, ownerUid: uid, rev, data, updatedAt: now() })); return rev; };
+            if (sent.character) { if (sent.character.data?.id !== id && sent.character.data?.id != null) return refuse('invalid-argument', 'Character id mismatch'); revs.character = put(paths.character(id), r.character, sent.character.data); }
+            if (sent.fight) { if (sent.fight.data) revs.fight = put(paths.fight(owner), r.fight, sent.fight.data); else { tx.delete(paths.fight(owner)); revs.fight = 0; } }
+            for (const [s, x] of Object.entries(sent.instances ?? {})) { revs.instances ??= {}; if (x.data) revs.instances[s] = put(paths.instance(owner, s), r.instances[s], x.data, { owner, scene: s }); else { tx.delete(paths.instance(owner, s)); revs.instances[s] = 0; } }
+            if (sent.world) { revs.world = (r.world?.rev ?? 0) + 1; tx.set(paths.world(), clean({ rev: revs.world, data: sent.world.data, updatedAt: now() })); }
+            return { ok: true, revs };
+        });
+    }
+    async function trade(uid, id, action, args = {}, base = null) {
+        if (!TRADE.includes(action)) return refuse('invalid-argument', 'Unknown trade');
+        return store.run(async tx => {
+            const r = await mayUse(tx, uid, id);
+            if (r.ok === false) return r;
+            if (base != null && base !== r.character.rev) return refuse('stale', 'This character was changed elsewhere; reload it from the server', { records: records(r) });
+            const e = entryOf(r), s = game.settlement;
+            let next;
+            try {
+                next = action === 'buy' ? s.buy(e, String(args.item))
+                    : action === 'sell' ? s.sell(e, String(args.item))
+                    : action === 'sellItem' ? s.sellItem(e, String(args.uid), 1)
+                    : action === 'equip' ? s.equip(e, String(args.kind), String(args.item))
+                    : action === 'rest' ? s.rest(e, !!args.untilHealed)
+                    : s.repair(e);
+            } catch (err) { return refuse('failed-precondition', err.message); }
+            return { ok: true, records: writeEntry(tx, uid, r, game.withItemIds(next)) };
+        });
+    }
+    async function remove(uid, id) {
+        return store.run(async tx => {
+            const r = await mayUse(tx, uid, id);
+            if (r.ok === false) return r;
+            const player = await tx.get(paths.player(uid));
+            for (const s of Object.keys(r.instances)) tx.delete(paths.instance(r.owner, s));
+            if (r.fight) tx.delete(paths.fight(r.owner));
+            tx.delete(paths.character(id));
+            tx.set(paths.player(uid), { characters: (player?.characters ?? []).filter(x => x !== id), updatedAt: now() });
+            return { ok: true };
+        });
+    }
+    // One entry point for the callable function.
+    async function command(uid, data = {}) {
+        if (!uid) return refuse('unauthenticated', 'Sign in first');
+        switch (data.op) {
+            case 'mine': return mine(uid);
+            case 'upload': return upload(uid, data.entry);
+            case 'push': return push(uid, String(data.id ?? ''), data.records ?? {});
+            case 'trade': return trade(uid, String(data.id ?? ''), data.action, data.args, data.base ?? null);
+            case 'remove': return remove(uid, String(data.id ?? ''));
+            default: return refuse('invalid-argument', 'Unknown command');
+        }
+    }
+    return { command, mine, upload, push, trade, remove };
+}
+
+// A memory store with the transaction surface the service uses (tests, and the emulator-free dev path).
+export function memoryStore(initial = {}) {
+    const docs = new Map(Object.entries(clean(initial)));
+    let running = Promise.resolve();
+    return {
+        docs,
+        run(fn) {
+            const go = async () => {
+                // As Firestore: every read comes before the first write.
+                const writes = new Map(), read = path => { if (writes.size) throw Error('Firestore transactions require all reads before all writes'); return clean(docs.get(path) ?? null); };
+                const tx = {
+                    get: async path => read(path),
+                    set: (path, data) => writes.set(path, clean(data)),
+                    delete: path => writes.set(path, null),
+                    query: async (collection, field, value) => [...docs.keys()].filter(p => p.startsWith(`${collection}/`)).map(read).filter(d => d && d[field] === value),
+                };
+                const out = await fn(tx);
+                if (out?.ok !== false) for (const [p, d] of writes) d === null ? docs.delete(p) : docs.set(p, d);
+                return out;
+            };
+            return (running = running.then(go, go));
+        },
+    };
+}

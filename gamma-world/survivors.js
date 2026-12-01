@@ -1,4 +1,5 @@
 import { readCampaign, saveRecord, selectRecord } from './campaign.js';
+import { connectOnline, anyLinked, emulatorsWanted } from './online-play.js';
 import { placeName, clockOf } from './scenes.js';
 import { migrateLegacy, survivorStatus, validateRecord, renameSurvivor, deleteSurvivor } from './roster.js';
 import { characterFor } from './settlement.js';
@@ -13,7 +14,7 @@ const el = (tag, text, cls) => {
 };
 const TYPES = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated animal', plant: 'Intelligent plant', robot: 'Robot' };
 const MUTATIONS = [...gw.PHYSICAL, ...gw.MENTAL, ...gw.PLANT];
-let selectedId = null;
+let selectedId = null, online = null, serverList = [];
 
 const entries = () => Object.values(readCampaign().characters);
 const selected = () => readCampaign().characters[selectedId] ?? null;
@@ -85,8 +86,8 @@ function renderButtons() {
     for (const id of ['renameCharacter', 'exportCharacter', 'deleteCharacter']) $(id).disabled = !e;
 }
 
-function render() { renderList(); renderPreview(); renderButtons(); }
-const guard = fn => () => { try { fn(); } catch (err) { status(err.message); } };
+function render() { renderList(); renderPreview(); renderButtons(); renderOnline(); }
+const guard = fn => () => { try { const r = fn(); if (r?.catch) r.catch(err => status(err.message)); } catch (err) { status(err.message); } };
 
 $('enterWorld').onclick = guard(() => {
     const e = selected();
@@ -111,9 +112,14 @@ $('exportCharacter').onclick = guard(() => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     status('Exported the character build. Campaign progress is not included.');
 });
-$('deleteCharacter').onclick = guard(() => {
+$('deleteCharacter').onclick = guard(async () => {
     const e = selected();
-    if (e && confirm(`Permanently delete ${nameOf(e)} and all campaign progress?`)) { deleteSurvivor(e.id); selectedId = null; render(); }
+    if (!e) return;
+    const kept = online?.sync.isLinked(e.id) || JSON.parse(localStorage.getItem('graycloak.gw.v2.online') || '{}')[e.id];
+    if (kept && !online?.user) throw Error('This character is kept on the server. Sign in to delete it.');
+    if (!confirm(`Permanently delete ${nameOf(e)} and all campaign progress${kept ? ', here and on the server' : ''}?`)) return;
+    if (kept) { const r = await online.sync.remove(e.id); if (!r.ok) throw Error(r.error); }
+    deleteSurvivor(e.id); selectedId = null; render(); renderOnline();
 });
 $('importLink').onclick = () => $('importSurvivor').click();
 $('importSurvivor').onchange = async () => {
@@ -130,3 +136,46 @@ $('importSurvivor').onchange = async () => {
 };
 try { migrateLegacy(); } catch (err) { status('Could not migrate old save: ' + err.message); }
 render();
+
+// ── Online play (online-play.js). Signed out, everything is as before: saved in this browser. ──
+function renderOnline() {
+    const box = $('onlineBox'), u = online?.user, e = selected();
+    $('playerName').textContent = u ? (u.displayName || u.email || 'Signed in') : 'Local player';
+    $('signIn').hidden = !!u;
+    $('signOut').hidden = !u;
+    $('realmLine').textContent = u ? `Realm: Eden Valley · online${online.emulators ? ' (local emulators)' : ''}` : 'Realm: Eden Valley · saved in this browser';
+    box.hidden = !u;
+    if (!u) return;
+    const linked = e && online.sync.isLinked(e.id, u.uid), elsewhere = e && online.sync.isLinked(e.id) && !linked;
+    $('onlineLine').textContent = !e ? 'Select a character.' : linked ? `${nameOf(e)} is kept on the server: play here or on any device you sign in on.` : elsewhere ? `${nameOf(e)} belongs to another account.` : e.started || survivorStatus(e).ready ? `${nameOf(e)} is saved only in this browser.` : 'Finish creating this character first.';
+    $('goOnline').hidden = !e || linked || elsewhere || !survivorStatus(e).ready;
+    $('reloadOnline').hidden = !linked;
+    const here = new Set(entries().map(x => x.id)), away = serverList.filter(c => !here.has(c.id));
+    $('serverOnly').replaceChildren(...(away.length ? [el('p', 'On the server, not yet in this browser:')] : []), ...away.map(c => {
+        const b = el('button', `Bring ${c.records.character.data.record?.base?.name || 'a character'} here`, 'quiet');
+        b.type = 'button';
+        b.onclick = guard(async () => { const r = await online.sync.pull(c.id, u.uid); if (!r.ok) throw Error(r.error); selectedId = c.id; render(); renderOnline(); status('Brought from the server.'); });
+        return b;
+    }));
+}
+async function refreshServer() {
+    if (!online?.user) { serverList = []; return; }
+    const res = await online.sync.signedIn(online.user.uid);
+    const failed = Object.values(res).find(r => !r.ok);
+    const mine = await online.sync.list();
+    serverList = mine.ok ? mine.characters : [];
+    render(); renderOnline();
+    status(failed ? `Online: ${failed.error}` : 'Signed in. Characters kept on the server are up to date.');
+}
+async function goOnline() {
+    online ??= await connectOnline();
+    online.onUser(() => refreshServer().catch(err => status(err.message)));
+    return online;
+}
+$('signIn').onclick = guard(async () => { const s = await goOnline(); if (!s.user) await s.signIn(); await refreshServer(); });
+$('signOut').onclick = guard(async () => { await online?.signOut(); serverList = []; renderOnline(); status('Signed out. Characters stay playable offline in this browser.'); });
+$('goOnline').onclick = guard(async () => { const e = selected(); const r = await online.sync.upload(e.id, online.user.uid); if (!r.ok) throw Error(r.error); render(); renderOnline(); status(`${nameOf(e)} is now kept on the server.`); });
+$('reloadOnline').onclick = guard(async () => { const e = selected(); const p = await online.sync.push(e.id); if (!p.ok && p.code !== 'stale') throw Error(p.error); const r = await online.sync.pull(e.id, online.user.uid); if (!r.ok) throw Error(r.error); render(); renderOnline(); status('Reloaded from the server.'); });
+// A browser that has characters on the server, or a page opened with ?emu=1, connects on its own (sign-in is remembered).
+if (anyLinked() || emulatorsWanted()) goOnline().then(() => refreshServer()).catch(err => status(err.message));
+

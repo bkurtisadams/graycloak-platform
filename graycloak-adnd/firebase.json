@@ -12,7 +12,8 @@
         "test",
         "docs",
         "traveller-functions",
-        "odd-functions"
+        "odd-functions",
+        "gamma-world-functions"
       ]
     },
     {
@@ -29,6 +30,17 @@
     {
       "codebase": "odd",
       "source": "odd-functions",
+      "runtime": "nodejs22",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ]
+    },
+    {
+      "codebase": "gamma-world",
+      "source": "gamma-world-functions",
       "runtime": "nodejs22",
       "ignore": [
         "node_modules",
