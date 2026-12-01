@@ -264,7 +264,8 @@ export function clockOf(entry) {
 }
 export function addMinutes(entry, minutes) {
     const total = (entry.minutes ?? DAY_START) + minutes;
-    return { ...entry, days: (entry.days ?? 0) + Math.floor(total / 1440), minutes: total % 1440 };
+    // Negative minutes step the clock back (an encounter met partway through a step).
+    return { ...entry, days: (entry.days ?? 0) + Math.floor(total / 1440), minutes: ((total % 1440) + 1440) % 1440 };
 }
 export function describeDistance(scene, cells) {
     const meters = cells * scene.cellMeters;

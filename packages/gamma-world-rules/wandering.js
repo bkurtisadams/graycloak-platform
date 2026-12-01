@@ -17,15 +17,20 @@ export function wanderingCheck(period, rng = Math.random) {
     const roll = die(6, rng), hour = roll === 6 ? die(12, rng) : null;
     return { period: period.index, night: period.night, roll, hour, at: hour ? period.start + (hour - 1) * 60 : null };
 }
-// Advance travel from one time to another. A pending encounter falls due once its time is reached (or at once, if
+// Advance travel from one time to another. A booked encounter falls due once its time is reached (or at once, if
 // travel began after that hour); otherwise entering a new period makes that period's check.
+// Times returned: check.made, when the check was made (the period's start, or when travel entered it); at, when a due
+// encounter happens. A booking whose day or night ended before travel resumed is dropped (expired): the party was off
+// the road (referee policy, 1 Dec 2026).
 export function advanceWandering(state, from, to, rng = Math.random) {
-    if (state?.at != null && to >= state.at) return { state: { ...state, at: null }, due: true, check: null };
+    let expired = null;
+    if (state?.at != null && from > travelPeriod(state.at).start + PERIOD - 1) { expired = state.at; state = { ...state, at: null }; }
+    if (state?.at != null && to >= state.at) return { state: { ...state, at: null }, due: true, at: Math.max(state.at, from), check: null, expired };
     const period = travelPeriod(to);
-    if (state?.period === period.index) return { state, due: false, check: null };
-    const check = wanderingCheck(period, rng);
-    if (check.at != null && check.at <= to) return { state: { period: check.period, at: null }, due: true, check };
-    return { state: { period: check.period, at: check.at }, due: false, check };
+    if (state?.period === period.index) return { state, due: false, check: null, expired };
+    const check = { ...wanderingCheck(period, rng), made: Math.max(period.start, from) };
+    if (check.at != null && check.at <= to) return { state: { period: check.period, at: null }, due: true, at: Math.max(check.at, from), check, expired };
+    return { state: { period: check.period, at: check.at }, due: false, check, expired };
 }
 export function tableKey(data, { terrain, hazard = null, feature = null } = {}) {
     return data.FEATURE_TO_TABLE?.[feature] ?? (hazard === 'radiation' ? 'radioactive' : null) ?? data.TERRAIN_TO_TABLE?.[terrain]

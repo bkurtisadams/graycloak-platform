@@ -152,7 +152,8 @@ function showTab(name) {
     if (name === 'bag') showBag();
     if (name === 'party') showParty();
 }
-function log(msg) { post('event', msg); }
+// `at`: the game time the line is about, when that is earlier than now (total minutes).
+function log(msg, at = null) { post('event', msg, null, null, at); }
 function say(msg) { $('guidance').textContent = msg; }
 // Combat writes its log to the hidden Events sink; each new line is copied into the feed.
 new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.textContent) post('event', n.textContent, null, classify(n.textContent, true)); }).observe(document.getElementById('events'), { childList: true });
@@ -401,6 +402,7 @@ $('engageLocal').onclick=()=>engageLocal(worldTarget);
 $('localInteract').onclick=showLocalInteractions;$('searchLocal').onclick=doSearch;
 $('targetGo').onclick = () => { document.activeElement?.blur?.(); goToSelected(); };
 const clockTotal = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
+const hhmm = total => { const m = ((total % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 // Route movement through uncharted country: one d6 check each day and each night, a six is an encounter (ENCOUNTERS).
 // Returns true when travel was interrupted.
 function wander(sc, from) {
@@ -412,19 +414,22 @@ function wander(sc, from) {
         const end = Math.min(to, gw.travelPeriod(t).start + gw.PERIOD - 1);
         r = gw.advanceWandering(state, t, end);
         state = r.state;
-        if (r.check) log(`Random encounter check (${r.check.night ? 'night' : 'day'}): d6 = ${r.check.roll}${r.check.roll === 6 ? `, an encounter in hour ${r.check.hour} of the ${r.check.night ? 'night' : 'day'}` : ', none'}.`);
+        if (r.expired != null) log(`The encounter due at ${hhmm(r.expired)} never came: the party was off the road.`, t);
+        if (r.check) log(`Random encounter check (${r.check.night ? 'night' : 'day'}): d6 = ${r.check.roll}${r.check.roll !== 6 ? ', none' : r.due ? `, an encounter in hour ${r.check.hour} of the ${r.check.night ? 'night' : 'day'}` : `, an encounter in hour ${r.check.hour} of the ${r.check.night ? 'night' : 'day'} (${hhmm(r.check.at)}), if the party is still on the road then`}.`, r.check.made);
         // Near an alliance's territory: 75% a day of meeting its representatives, besides the table (CRYPTIC ALLIANCES).
         const day = Math.floor(gw.travelPeriod(t).index / 2);
         if (near && allianceDay !== day && !r.due) {
             allianceDay = day;
             const a = ALLIANCES.find(x => x.id === near.id), d = allianceDailyCheck();
-            log(`${a.name} ${near.inside ? 'territory' : 'territory nearby'}: d100 = ${d.roll}${d.met ? ', their people are about' : ', none met today'} (75% a day).`);
+            log(`${a.name} ${near.inside ? 'territory' : 'territory nearby'}: d100 = ${d.roll}${d.met ? ', their people are about' : ', none met today'} (75% a day).`, Math.max(t, gw.travelPeriod(t).start));
             if (d.met) { allianceMet = a; break; }
         }
         if (r.due) break;
         t = end + 1;
     }
-    entry = updateEntry(entry.id, e => ({ ...e, wandering: state, allianceDay }));
+    // An encounter partway through a step: the party meets it then, not at the end of the step (the clock stops there).
+    const dueAt = r?.due ? r.at : allianceMet ? Math.max(t, gw.travelPeriod(t).start) : null;
+    entry = updateEntry(entry.id, e => { const back = dueAt == null ? 0 : clockTotal(e) - dueAt; const next = { ...e, wandering: state, allianceDay }; return back > 0 ? { ...addMinutes(next, -back), awake: Math.max(0, (e.awake ?? 0) - back) } : next; });
     if (allianceMet) {
         stop();
         const sp = allianceEncounter(c?.species ?? 'psh', Math.random, allianceMet), count = Math.min(sp.count, 8);
@@ -596,7 +601,7 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (opening || comba
         const to = getScene(s.to);
         // Facilities: leaving one stamps the day; entering one applies its instance rules (facility.js).
         let arrivalNews = [];
-        entry = updateEntry(entry.id, e => {const left=leaveFacility(e,homeScene());const {entry:came,news}=enterFacility(left,to);arrivalNews=news;const next={...came,scene:to.id,sceneRev:to.rev??null,position:sitePosition(to,s.arrive),localParty:null};const sc=localGeometry(next,to);return rememberSight(followLocalParty(initializeLiving(next,sc),sc),sc,c);});
+        entry = updateEntry(entry.id, e => {const left={...leaveFacility(e,homeScene()),...(e.wandering?.at!=null?{wandering:{...e.wandering,at:null}}:{})};const {entry:came,news}=enterFacility(left,to);arrivalNews=news;const next={...came,scene:to.id,sceneRev:to.rev??null,position:sitePosition(to,s.arrive),localParty:null};const sc=localGeometry(next,to);return rememberSight(followLocalParty(initializeLiving(next,sc),sc),sc,c);});
         for (const n of arrivalNews) log(n);
         worldUnit='player';worldSelected=true;worldTarget=null;
         log(`${s.label}. ${clockOf(entry).text}.`);
@@ -900,9 +905,9 @@ function recruitChoices() {
 function answer() {
     const r = entry.recruit, who = r.candidate, x = r.reaction;
     post('system', `Reaction: 2d6 ${x.rolled}${x.modifier ? ` ${x.modifier > 0 ? '+' : '−'} ${Math.abs(x.modifier)}` : ''} = ${x.score}, ${x.label}.`);
-    const join = () => { try { entry = updateEntry(entry.id, e => takeOn(e)); render(); log(`${describe(who)} joins as a ${r.state}.`); post('npc', r.state === 'follower' ? 'I am with you.' : 'Paid each dawn, and I am yours.', who.name); } catch (err) { post('system', err.message); } maraTopics(); };
+    const join = () => { try { entry = updateEntry(entry.id, e => takeOn(e)); render(); log(`${describe(who)} joins as a ${r.state}.`); post('npc', r.state === 'follower' ? 'I am with you.' : 'Paid by the week, and I am yours.', who.name); } catch (err) { post('system', err.message); } maraTopics(); };
     if (r.state === 'follower') { post('npc', 'I will follow you, and ask nothing for it.', who.name); choices([['Welcome them as a follower', join], ['Decline', () => maraTopics()]]); }
-    else if (r.state === 'hireling') { post('npc', r.capped ? `I would follow you, but you lead as many as you can. I will come for pay: ${WAGE} domars a week.` : `I will come for pay: ${WAGE} domars a week.`, who.name); choices([[`Hire (${WAGE} domars now, then each dawn)`, join], ['Decline', () => maraTopics()]]); }
+    else if (r.state === 'hireling') { post('npc', r.capped ? `I would follow you, but you lead as many as you can. I will come for pay: ${WAGE} domars a week.` : `I will come for pay: ${WAGE} domars a week.`, who.name); choices([[`Hire (${WAGE} domars now, then each week)`, join], ['Decline', () => maraTopics()]]); }
     else if (r.state === 'uncertain') { post('npc', 'I am not sure of you.', who.name); recruitChoices(); }
     else { post('system', `${who.name} wants nothing to do with you. No further attempt can be made.`); maraTopics(); }
 }
