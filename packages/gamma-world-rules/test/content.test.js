@@ -63,7 +63,12 @@ test('robots: eighteen units in table order, printed hit points, armour class an
 
 test('trade goods: printed prices, one gold to five domars, no Ancient artifacts for sale', () => {
     const price = id => TRADE_GOODS.find(t => t.id === id);
-    assert.deepEqual([price('long-sword').domars, price('two-handed-sword').domars, price('crossbow').domars, price('hide').domars, price('boat-large').gold], [50, 75, 150, 300, 200]);
+    assert.deepEqual([price('long-sword').domars, price('two-handed-sword').domars, price('crossbow').domars, price('hide').domars, price('large-boat').gold], [50, 75, 150, 100, 200]);
+    // 2e armour (gold x5): shield 10, furs or heavy skins 3, leather 20 for cured hide, chainmail 40 for piece metal.
+    assert.deepEqual(['shield', 'skins', 'hide', 'metal'].map(id => [price(id).domars, price(id).as2e]), [[50, 'Shield'], [15, 'Furs or Heavy Skins'], [100, 'Leather Armor'], [200, 'Chainmail']]);
+    // 2e transport: wagon 80 gold, armour class 7 and 80 hit points, 5 kph.
+    assert.deepEqual(['ac', 'hp', 'gold', 'domars', 'kph'].map(k => price('wagon')[k]), [7, 80, 80, 400, 5]);
+    assert.deepEqual([artifactById('bubble-car').vehicle2e.kph, artifactById('military-combustion').vehicle2e.hp, artifactById('plastic-armor').complexity2e], [{ flying: 1050, diving: 100 }, 400, 'EII']);
     // 2e weapon prices (gold x5): dagger 3, short sword 7, short bow with 20 arrows 25, sling with 30 stones 2.
     assert.deepEqual(['dagger', 'short-sword', 'arrow', 'sling-stone'].map(id => [price(id).gold, price(id).domars, price(id).source]), [[3, 15, '2e'], [7, 35, '2e'], [25, 125, '2e'], [2, 10, '2e']]);
     assert.equal(price('arrow').ammo, '20 arrows');

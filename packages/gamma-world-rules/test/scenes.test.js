@@ -161,7 +161,11 @@ test('Eden Valley is a walled hex map: the gate is reachable and the country out
   assert.ok(path.every(p => !isBlocked(valley, p.x, p.y)));
   assert.equal(scenePath(valley, start, { x: 0, y: 0 }), null);
   assert.equal(scenePath(valley, start, { x: 99, y: 5 }), null);
-  assert.deepEqual(valley.sites.filter(s => s.kind === 'place').map(s => s.name), ['Complex entrance', 'Rats', 'Bears', 'Badgers', 'Reptiles', 'Cats', 'Rabbits', 'Dogs', 'Bridge', 'Bridge']);
+  assert.deepEqual(valley.sites.filter(s => s.kind === 'place').map(s => s.name), ['Rats', 'Bears', 'Badgers', 'Reptiles', 'Cats', 'Rabbits', 'Dogs', 'Bridge', 'Bridge']);
+  // The complex is its own map now: its entrance is an exit to the Ancient annex, and the annex's exit leads back to it.
+  const complex = valley.sites.find(s => s.id === 'complex');
+  assert.deepEqual([complex.name, complex.kind, complex.to], ['Complex entrance', 'exit', 'ancient-annex']);
+  assert.equal(getScene('ancient-annex').sites.find(s => s.kind === 'exit').arrive, 'complex');
   assert.equal(new Set(valley.sites.map(s => `${s.x},${s.y}`)).size, valley.sites.length, 'no two sites share a hex');
   assert.ok(valley.open.cols < valley.cols && valley.open.rows < valley.rows);
   // Each site sits on the hex under its point on the referee's map (within one hex of it).
