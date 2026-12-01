@@ -1,8 +1,10 @@
 // Local campaign persistence. No server authority or cross-player synchronization yet.
 import { startOf, FIRST_SCENE } from './scenes.js';
+import { withItemIds, readiedArtifactIndex } from './items.js';
 import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier } from '../packages/gamma-world-rules/index.js';
 export const KEY = 'graycloak.gw.campaign.v1';
-export function readCampaign(storage = localStorage) { const raw = storage.getItem(KEY); return raw ? JSON.parse(raw) : { version: 1, active: null, characters: {} }; }
+export function readCampaign(storage = localStorage) { const raw = storage.getItem(KEY); if (!raw) return { version: 1, active: null, characters: {} };
+    const data = JSON.parse(raw); for (const [id, e] of Object.entries(data.characters ?? {})) data.characters[id] = withItemIds(e); return data; }
 export function writeCampaign(data, storage = localStorage) { storage.setItem(KEY, JSON.stringify(data)); return data; }
 export function saveRecord(record, id, storage = localStorage) { const data = readCampaign(storage); id = id || (globalThis.crypto?.randomUUID?.() ?? ('local-' + Date.now() + '-' + Math.random().toString(36).slice(2))); const old = data.characters[id]; if (old?.encounter || old?.pendingEncounter)
     throw Error('Resume and finish the active encounter before editing this character.'); if (old?.started) {
@@ -13,7 +15,7 @@ export function saveRecord(record, id, storage = localStorage) { const data = re
 export function selectRecord(id, storage = localStorage) { const d = readCampaign(storage); if (!d.characters[id])
     throw Error('Character not found'); d.active = id; writeCampaign(d, storage); return d.characters[id]; }
 export function updateEntry(id, fn, storage = localStorage) { const d = readCampaign(storage); if (!d.characters[id])
-    throw Error('Character not found'); const next = fn(structuredClone(d.characters[id])); d.characters[id] = next; writeCampaign(d, storage); return next; }
+    throw Error('Character not found'); const next = withItemIds(fn(structuredClone(d.characters[id]))); d.characters[id] = next; writeCampaign(d, storage); return next; }
 export function applyProgress(c, p) { if (!p)
     return c; return { ...c, hp: Math.max(0, c.maxHp - p.damage), experience: p.experience, attributes: { ...c.attributes, MS: p.MS }, effects: { ...c.effects, mentalResistance: p.mentalResistance }, bleeding: p.bleeding, totalHealingUses: p.totalHealingUses ?? [] }; }
 // Experience bonuses (printed p.42). Mental Strength gains live in progress because combat already carries them;
@@ -73,7 +75,7 @@ export function manifestRadiation(entry, rng = Math.random) {
     return { ...entry, acquired, radiation: entry.radiation.map(r => due.includes(r) ? { ...r, done: true } : r), advancement: { bonuses: entry.advancement?.bonuses ?? [], news: [...(entry.advancement?.news ?? []), ...news] } };
 }
 export function storeCombat(entry, state) { const p = state.actors.find(a => a.id === 'player'); if (!p)
-    throw Error('Missing player'); const kept = afterCombat(entry, state, p); return { ...entry, radiation: kept.radiation, party: kept.party, advancement: kept.fallen.length ? { bonuses: entry.advancement?.bonuses ?? [], news: [...(entry.advancement?.news ?? []), ...kept.fallen.map(n => `${n} was killed in the fight.`)] } : entry.advancement, inventory: kept.inventory.map(i => i.id === 'outpost-device' && p.artifact ? { ...i, artifact: p.artifact } : i), encounter: state.status === 'active' ? structuredClone(state) : null, pendingEncounter: null, clearingResolved: entry.clearingResolved || state.site === 'clearing' && ['victory', 'peaceful'].includes(state.status), progress: { damage: p.maxHp - p.hp, experience: p.experience, MS: p.attributes.MS, mentalResistance: p.effects.mentalResistance, bleeding: p.bleeding, totalHealingUses: p.totalHealingUses } }; }
+    throw Error('Missing player'); const kept = afterCombat(entry, state, p); return { ...entry, radiation: kept.radiation, party: kept.party, advancement: kept.fallen.length ? { bonuses: entry.advancement?.bonuses ?? [], news: [...(entry.advancement?.news ?? []), ...kept.fallen.map(n => `${n} was killed in the fight.`)] } : entry.advancement, inventory: (r => kept.inventory.map((i, n) => n === r && p.artifact ? { ...i, artifact: p.artifact } : i))(readiedArtifactIndex(kept.inventory)), encounter: state.status === 'active' ? structuredClone(state) : null, pendingEncounter: null, clearingResolved: entry.clearingResolved || state.site === 'clearing' && ['victory', 'peaceful'].includes(state.status), progress: { damage: p.maxHp - p.hp, experience: p.experience, MS: p.attributes.MS, mentalResistance: p.effects.mentalResistance, bleeding: p.bleeding, totalHealingUses: p.totalHealingUses } }; }
 // Prototype settlement map, not the existing authored campaign geography.
 export const WORLD = { width: 20, height: 12, sites: [{ x: 2, y: 5, name: 'Eden Valley', kind: 'town' }, { x: 10, y: 5, name: 'Forest clearing', kind: 'encounter' }, { x: 17, y: 8, name: 'Ancient outpost', kind: 'ruin' }], walls: [[7, 3], [7, 4], [7, 6], [7, 7], [13, 2], [13, 3], [13, 4], [13, 5], [16, 7], [17, 7], [18, 7]] };
 export function worldPath(start, end) { if (!Number.isInteger(end.x) || !Number.isInteger(end.y) || end.x < 0 || end.y < 0 || end.x >= WORLD.width || end.y >= WORLD.height)

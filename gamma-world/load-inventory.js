@@ -8,8 +8,6 @@ export function transferLoad(entry, companionId, index, returning=false){
  member.inventory??=[];next.inventory??=[];
  const from=returning?member.inventory:next.inventory,to=returning?next.inventory:member.inventory;
  if(!Number.isInteger(index)||index<0||index>=from.length)throw Error('Item unavailable');
- // The existing combat, repair, and artifact UI assumes these functional items remain with the survivor.
- if(!returning&&(from[index].artifact||from[index].antidote||['hydrogen-cell','spare-part','supplies'].includes(from[index].id)))throw Error('This item must remain with the survivor for its current gameplay functions');
  to.push(...from.splice(index,1));return next;
 }
 // Loose cargo may be cached on the ground, then recovered at the same location.
@@ -20,8 +18,6 @@ export function dropCargo(entry,index){
  const next=structuredClone(entry);
  if(!Number.isInteger(index)||index<0||index>=next.inventory.length)throw Error('Item unavailable');
  const [item]=next.inventory.splice(index,1);
- // The unique outpost artifact is also the existing quest completion marker.
- if(item.artifact||item.id==='supplies')throw Error('This item is tied to existing campaign state and cannot yet be dropped');
  const id=(next.groundCargoSerial??0)+1;
  next.groundCargoSerial=id;next.groundCargo=[...(next.groundCargo??[]),{id,scene:next.scene??'legacy',x:next.position.x,y:next.position.y,item}];return next;
 }
@@ -41,6 +37,12 @@ export function dropItems(entry,itemId,n=1){
  let next=entry;
  for(let k=0;k<n;k++){const index=next.inventory.findLastIndex(i=>!i.artifact&&i.id===itemId);next=dropCargo(next,index);}
  return next;
+}
+// Drops one particular item (an Ancient device, say) by its uid.
+export function dropItem(entry,uid){
+ const index=(entry.inventory??[]).findIndex(i=>i.uid===uid);
+ if(index<0)throw Error('Item unavailable');
+ return dropCargo(entry,index);
 }
 // Drops an owned weapon or armour that is not in use. It lies on the ground here like any other cargo.
 export function dropGear(entry,kind,id){

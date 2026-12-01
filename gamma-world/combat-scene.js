@@ -1,3 +1,4 @@
+import { readiedArtifact } from './items.js';
 import {characterFor} from './settlement.js';
 import { rememberCombatParty } from './local-party.js';
 // Combat as a scene of the play screen: the fight is drawn on the shared board, with the shared frames and action bar.
@@ -76,7 +77,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const ch = characterFor(entry);
         ch.antidotes = entry.inventory.filter(i => i.antidote).map(i => i.antidote);
         ch.exhausted = gw.restState(entry.awake ?? 0).exhausted;
-        ch.artifact = entry.inventory.find(i => i.id === 'outpost-device')?.artifact;
+        ch.artifact = readiedArtifact(entry)?.artifact;
         if (ch.hp <= 0 && !entry.encounter) throw Error('Character is dead');
         return ch;
     }

@@ -2,7 +2,7 @@
 
 A browser game and rules lab for TSR Gamma World, first edition (1981 printing), set in Eden Valley. Static files, no build step. Characters and progress are saved in the browser (`localStorage`).
 
-Current release: **v0.6.38** (Site navigation and inventory grid). See [RELEASE-0.6.38.md](RELEASE-0.6.38.md). See [RELEASE-0.6.37.md](RELEASE-0.6.37.md) for gear weights and initial Ancient Security. See [RELEASE-0.6.36a.md](RELEASE-0.6.36a.md) for encumbrance. See [RELEASE-0.6.36.md](RELEASE-0.6.36.md) for exploration and discovery. See [RELEASE-0.6.35.md](RELEASE-0.6.35.md) for local-world interactions and [RELEASE-0.6.34.md](RELEASE-0.6.34.md) for living encounters. Older notes are in [HISTORY.md](HISTORY.md).
+Current release: **v0.6.39** (Item instances and quest flags). See [RELEASE-0.6.39.md](RELEASE-0.6.39.md). See [RELEASE-0.6.38.md](RELEASE-0.6.38.md) for site navigation and the inventory grid. See [RELEASE-0.6.37.md](RELEASE-0.6.37.md) for gear weights and initial Ancient Security. See [RELEASE-0.6.36a.md](RELEASE-0.6.36a.md) for encumbrance. See [RELEASE-0.6.36.md](RELEASE-0.6.36.md) for exploration and discovery. See [RELEASE-0.6.35.md](RELEASE-0.6.35.md) for local-world interactions and [RELEASE-0.6.34.md](RELEASE-0.6.34.md) for living encounters. Older notes are in [HISTORY.md](HISTORY.md).
 
 ## Run
 
@@ -35,6 +35,10 @@ Open `http://localhost:8080/gamma-world/` and hard-refresh (Ctrl+F5) after updat
 ## Navigation
 
 `site-nav.js` builds the header on every page from one list (`PAGES`). To add a page, add one line there, put `<nav aria-label="Main navigation" data-site-nav></nav>` in its header and load `site-nav.js`. A test fails if an HTML page is missing from the list. The play screen shows the same pages as a "Go to" list in its Menu (`data-site-nav="menu"`).
+
+## Items and quests
+
+`items.js`: every item carries its own `uid` (given on load and on every save), and quest progress lives in `entry.quests` (for example `outpostSearched`), never in whether an item is carried. Code that acts on one particular device finds it by uid. Combat takes the readied Ancient weapon: a laser that can fire, else any identified laser, else the first device.
 
 ## Look and feel
 

@@ -39,13 +39,10 @@ export function gearWeightLabel(r) {
     return kgText(r.weightKg);
 }
 const kgShort = kg => kg == null ? '?' : `${Math.round(kg * 100) / 100} kg`;
-// Why a Gear row cannot be dropped, or '' when it can. Equipped gear must be put away first; Ancient devices and travel
-// supplies carry quest and travel state that dropping would break (load-inventory.js refuses them too).
+// Why a Gear row cannot be dropped, or '' when it can. Equipped gear must be put away first.
 export function dropBlock(r, locked = false, lockNote = 'Not during a fight.') {
     if (locked) return lockNote;
     if (r.equipped) return r.kind === 'weapon' ? 'Equip another weapon before dropping this one.' : 'Take the armour off before dropping it.';
-    if (r.kind === 'artifact') return 'Ancient devices cannot be dropped yet.';
-    if (r.kind === 'item' && r.id === 'supplies') return 'Travel supplies cannot be dropped yet.';
     return '';
 }
 const catalog = () => [...gw.PHYSICAL, ...gw.MENTAL, ...gw.PLANT];
@@ -86,7 +83,7 @@ export function gearRows(entry, owned) {
     for (const id of new Set([...(owned.armor??[]),eq.armorId].filter(Boolean))) { const a = gw.getArmor(id); rows.push({ key: `armor:${id}`, kind: 'armor', id, name: a.name, icon: 'armor', detail: `Armour class ${a.ac}`, equipped: eq.armorId === id, def: a }); }
     const seen = new Map();
     (entry.inventory??[]).forEach((item, index) => {
-        if (item.artifact) { const a = item.artifact; rows.push({ key: `artifact:${index}`, kind: 'artifact', id: item.id, item, name: a.identified ? a.definition.name : 'Unidentified Ancient device', icon: 'device', detail: a.identified ? `${a.charges ?? 0} shots remaining${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : 'Purpose unknown' }); return; }
+        if (item.artifact) { const a = item.artifact; rows.push({ key: `artifact:${item.uid ?? index}`, kind: 'artifact', id: item.id, item, name: a.identified ? a.definition.name : 'Unidentified Ancient device', icon: 'device', detail: a.identified ? `${a.charges ?? 0} shots remaining${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : 'Purpose unknown' }); return; }
         const k = `item:${item.id}`;
         if (seen.has(k)) { const r = seen.get(k); r.count++; r.detail = `${r.count} carried`; return; }
         const r = { key: k, kind: 'item', id: item.id, item, name: item.name, icon: item.antidote ? 'flask' : 'pack', count: 1, detail: '1 carried' };

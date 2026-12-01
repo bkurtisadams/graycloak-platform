@@ -1,4 +1,5 @@
-import {transferLoad,groundCargo,dropCargo,recoverCargo,dropItems,dropGear} from './load-inventory.js';
+import {transferLoad,groundCargo,dropCargo,recoverCargo,dropItems,dropItem,dropGear} from './load-inventory.js';
+import { quest, setQuest, findItem, mapItem, artifactItems } from './items.js';
 import {sightCells,rememberSight,discoveryState,isRevealed,senseHints,discoveryJournal,knownCells as knownExplorationCells,hazardStep,radiationAt} from './discovery.js';
 import { createGameFeed, classify } from './game-log.js';
 import { assignFixedSlots } from './action-slots.js';
@@ -35,7 +36,7 @@ const sheet = mountSheet({
     locked: () => !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, slot: barSlot,
     equip: (kind, id) => run(e => equip(e, kind, id), () => {}),
     artifact: item => artifactActions(item, c, !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, () => { showBag(); sheet.render(); }),
-    drop: (r, n = 1) => run(e => r.kind === 'item' ? dropItems(e, r.id, n) : dropGear(e, r.kind, r.id), () => { log(`Dropped ${n > 1 ? `${n} × ${r.name}` : r.name} here.`); if (!$('bagPane').hidden) showBag(); }),
+    drop: (r, n = 1) => run(e => r.kind === 'item' ? dropItems(e, r.id, n) : r.kind === 'artifact' ? dropItem(e, r.item.uid) : dropGear(e, r.kind, r.id), () => { log(`Dropped ${n > 1 ? `${n} × ${r.name}` : r.name} here.`); if (!$('bagPane').hidden) showBag(); }),
     dismiss: m => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); render(); }
 });
 const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
@@ -131,7 +132,9 @@ const TERRAIN_FILL = {"plains": "#9c9a6c", "grassland": "#a3a06a", "clear": "#a0
 const hpClass = (hp, max) => hp / max > .6 ? '' : hp / max > .3 ? 'warn' : 'low';
 const TYPE = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated animal', plant: 'Mutated plant', robot: 'Robot' };
 const printedByCharacter = new Map();
-const device = () => entry?.inventory.find(i => i.id === 'outpost-device')?.artifact;
+// The device the world-bar Experiment and Install buttons act on: the first not yet identified, or the first identified one.
+const device = () => artifactItems(entry).find(i => !i.artifact.identified) ?? null;
+const identifiedDevice = () => artifactItems(entry).find(i => i.artifact.identified) ?? null;
 const { post, choices, resetStamp } = createGameFeed({ currentEntry: () => entry, $, el });
 function showTab(name) {
     for (const [tab, pane] of [['chatTab', 'chat'], ['eventsTab', 'events'], ['partyTab', 'partyPane'], ['bagTab', 'bagPane']]) {
@@ -150,8 +153,8 @@ function say(msg) { $('guidance').textContent = msg; }
 new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.textContent) post('event', n.textContent, null, classify(n.textContent, true)); }).observe(document.getElementById('events'), { childList: true });
 function stop() { clearInterval(timer); timer = null; path = []; }
 // Experience for a find is awarded once it is correctly identified (printed p.42).
-function withArtifact(e, itemId, artifact) {
-    const old = e.inventory.find(i => i.id === itemId)?.artifact, next = { ...e, inventory: e.inventory.map(i => i.id === itemId ? { ...i, artifact } : i) };
+function withArtifact(e, uid, artifact) {
+    const old = findItem(e, uid)?.artifact, next = mapItem(e, uid, i => ({ ...i, artifact }));
     const points = artifact.identified && !old?.identified ? gw.ARTIFACT_EXPERIENCE[artifact.definition.name] ?? 0 : 0;
     if (!points) return next;
     const out = awardExperience(next, points);
@@ -560,11 +563,11 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (opening || comba
         return;
     }
     if (s.kind === 'ruin') {
-        if (entry.inventory.some(i => i.id === 'outpost-device')) {
+        if (quest(entry, 'outpostSearched')) {
             say('You already recovered the device.');
             return;
         }
-        entry = updateEntry(entry.id, d => { const found = awardExperience({ ...d, inventory: [...d.inventory, { id: 'outpost-device', name: 'Unidentified Ancient device', artifact: { ...gw.discoverArtifact(gw.TECHNOLOGY.laserPistol), functioning: true } }, { id: 'hydrogen-cell', name: 'Charged hydrogen cell' }] }, gw.ARTIFACT_EXPERIENCE['Hydrogen energy cell']); found.advancement = { bonuses: found.advancement?.bonuses ?? [], news: [`Recovered a charged hydrogen energy cell: ${gw.ARTIFACT_EXPERIENCE['Hydrogen energy cell']} experience.`, ...(found.advancement?.news ?? [])] }; return found; });
+        entry = updateEntry(entry.id, d => { const found = awardExperience({ ...setQuest(d, 'outpostSearched'), inventory: [...d.inventory, { id: 'outpost-device', name: 'Unidentified Ancient device', artifact: { ...gw.discoverArtifact(gw.TECHNOLOGY.laserPistol), functioning: true } }, { id: 'hydrogen-cell', name: 'Charged hydrogen cell' }] }, gw.ARTIFACT_EXPERIENCE['Hydrogen energy cell']); found.advancement = { bonuses: found.advancement?.bonuses ?? [], news: [`Recovered a charged hydrogen energy cell: ${gw.ARTIFACT_EXPERIENCE['Hydrogen energy cell']} experience.`, ...(found.advancement?.news ?? [])] }; return found; });
         c = characterFor(entry);
         log('Recovered an unidentified device. Open Inventory and choose Experiment.');
     }
@@ -578,30 +581,34 @@ catch (err) {
 $('resume').onclick = () => { stop(); beginCombat(); };
 $('supply').onclick = () => { if (!c || c.hp <= 0 || atSite()?.kind !== 'town' || (entry.encounter || entry.pendingEncounter) || entry.inventory.some(i => i.id === 'supplies'))
     return; entry = updateEntry(entry.id, d => ({ ...d, inventory: [...d.inventory, { id: 'supplies', name: 'Travel supplies' }] })); log('Travel supplies collected.'); render(); };
-$('experiment').onclick = () => { try {
-    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !device() || device().identified)
+$('experiment').onclick = () => experimentOn(device()?.uid);
+function experimentOn(uid) { try {
+    const item = findItem(entry, uid);
+    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !item?.artifact || item.artifact.identified)
         return;
     stop();
-    const a = gw.experiment(device(), { IN: c.attributes.IN, mutations: c.mutations, scientificGenius: c.effects.scientificGenius });
-    entry = updateEntry(entry.id, e => withArtifact(e, 'outpost-device', a));
+    const a = gw.experiment(item.artifact, { IN: c.attributes.IN, mutations: c.mutations, scientificGenius: c.effects.scientificGenius });
+    entry = updateEntry(entry.id, e => withArtifact(e, uid, a));
     c = characterFor(entry);
     log(a.identified ? 'Identified ' + a.definition.name + '.' : a.last.hazard ? 'Hazardous result; identification restarts. Harm requires referee ruling.' : 'Experimentation continues. ' + a.minutes.toFixed(1) + ' game minutes elapsed.');
     render();
 }
 catch (e) {
     say(e.message);
-} };
-$('install').onclick = () => { try {
-    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !entry.inventory.some(i => i.id === 'hydrogen-cell'))
+} }
+$('install').onclick = () => installOn(identifiedDevice()?.uid);
+function installOn(uid) { try {
+    const item = findItem(entry, uid), cell = entry.inventory.find(i => i.id === 'hydrogen-cell');
+    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !cell || !item?.artifact?.identified)
         return;
-    const a = gw.installCell(device(), 'hydrogen');
-    entry = updateEntry(entry.id, e => ({ ...e, inventory: e.inventory.filter(i => i.id !== 'hydrogen-cell').map(i => i.id === 'outpost-device' ? { ...i, artifact: a } : i) }));
-    log('Charged cell installed. Laser pistol ready in combat.');
+    const a = gw.installCell(item.artifact, 'hydrogen');
+    entry = updateEntry(entry.id, e => mapItem({ ...e, inventory: e.inventory.filter(i => i.uid !== cell.uid) }, uid, i => ({ ...i, artifact: a })));
+    log(`Charged cell installed in the ${a.definition.name.toLowerCase()}. Ready in combat.`);
     render();
 }
 catch (e) {
     say(e.message);
-} };
+} }
 $('chatTab').onclick = () => showTab('chat');
 
 $('bagTab').onclick = () => showTab('bag');
@@ -751,16 +758,16 @@ function artifactActions(item, ch, locked, after = () => {}) {
     if (!a.identified) {
         const stuck = !gw.canIdentify(a, { IN: ch.attributes.IN, mutations: ch.mutations, scientificGenius: ch.effects.scientificGenius });
         if (stuck) notes.push(a.node === 'S' ? 'This device is beyond this survivor’s understanding. Ask Mara in Eden Valley to lead the research.' : 'This line of experiment is a dead end. Restart identification, or ask Mara in Eden Valley to lead the research.');
-        buttons.push(['Experiment', () => { $('experiment').onclick(); after(); }, locked || stuck], ['Restart identification', () => run(e => ({ ...e, inventory: e.inventory.map(i => i.id === item.id ? { ...i, artifact: gw.interruptIdentification(i.artifact) } : i) }), after), locked]);
+        buttons.push(['Experiment', () => { experimentOn(item.uid); after(); }, locked || stuck], ['Restart identification', () => run(e => mapItem(e, item.uid, i => ({ ...i, artifact: gw.interruptIdentification(i.artifact) })), after), locked]);
         if (atSite()?.kind === 'town')
-            buttons.push(['Ask Mara to lead research', () => run(e => withArtifact(e, item.id, gw.experiment(e.inventory.find(i => i.id === item.id).artifact, { IN: 12, assistants: 1 })), after), locked]);
+            buttons.push(['Ask Mara to lead research', () => run(e => withArtifact(e, item.uid, gw.experiment(findItem(e, item.uid).artifact, { IN: 12, assistants: 1 })), after), locked]);
     }
     if (a.identified && a.definition.name === 'Laser pistol')
         notes.push(a.charges > 0 && a.functioning !== false
             ? `Fire it in a fight from its own action slot, "Laser pistol", beside Withdraw (default key 7). Select a target first. ${a.charges} shots remain.`
             : 'It cannot fire. It needs a charged hydrogen cell. Use Install cell.');
     if (a.identified && entry.inventory.some(i => i.id === 'hydrogen-cell'))
-        buttons.push(['Install cell', () => { $('install').onclick(); after(); }, locked]);
+        buttons.push(['Install cell', () => { installOn(item.uid); after(); }, locked]);
     return { notes, buttons };
 }
 function showBag() { try {
@@ -775,9 +782,9 @@ function showBag() { try {
     body.push(el('h3', 'Recovered items'));
     for (const [index,item] of entry.inventory.entries()) {
         const a = item.artifact, buttons = [];
-        if(!a&&item.id!=='supplies') buttons.push(['Drop',()=>run(e=>dropCargo(e,index),showBag),locked]);
-        for(const m of party(entry)) if(!a&&!item.antidote&&! ['hydrogen-cell','spare-part','supplies'].includes(item.id)) buttons.push([`Give to ${m.name}`,()=>run(e=>transferLoad(e,m.id,index),showBag),locked]);
-        if (a) { const info = artifactActions(item, ch, locked, showBag); for (const n of info.notes) body.push(el('p', n)); buttons.push(['Examine', () => sheet.show('gear', `artifact:${index}`)], ...info.buttons); }
+        buttons.push(['Drop',()=>run(e=>dropCargo(e,index),showBag),locked]);
+        for(const m of party(entry)) buttons.push([`Give to ${m.name}`,()=>run(e=>transferLoad(e,m.id,index),showBag),locked]);
+        if (a) { const info = artifactActions(item, ch, locked, showBag); for (const n of info.notes) body.push(el('p', n)); buttons.push(['Examine', () => sheet.show('gear', `artifact:${item.uid}`)], ...info.buttons); }
         body.push(row(a?.identified ? `${a.definition.name} · ${a.charges} shots${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : `${item.name} · ${gw.itemWeight(item)??'Unknown'} kg`, buttons));
     }
     if (!entry.inventory.length)

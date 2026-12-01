@@ -14,7 +14,7 @@ test('grid drop takes n of a grouped item, leaves the rest and other items in pl
     assert.equal(groundCargo(d).length, 2);
     assert.throws(() => dropItems(e, 'antidote-12', 4), /carry 3/);
     assert.throws(() => dropItems(e, 'antidote-12', 0), /carry/);
-    assert.throws(() => dropItems(e, 'supplies', 1), /cannot yet be dropped/);
+    assert.equal(groundCargo(dropItems(e, 'supplies', 1)).length, 1);
     assert.equal(e.inventory.length, 4, 'original entry untouched');
 });
 
@@ -32,15 +32,15 @@ test('dropping owned gear removes it from owned and recovering returns it to own
     assert.throws(() => dropGear({ ...e, encounter: {} }, 'weapon', 'dagger'), /encounter/);
 });
 
-test('grid rows: one row per kind with count, and Delete is blocked for equipped, artifacts, supplies and fights', () => {
+test('grid rows: one row per kind with count, and Delete is blocked only for equipped gear and fights', () => {
     const e = { ...base(), inventory: [...base().inventory, { id: 'outpost-device', name: 'Unidentified Ancient device', artifact: { identified: false } }] };
     const rows = gearRows(e, e.owned), anti = rows.find(r => r.id === 'antidote-12');
     assert.equal(anti.count, 3);
     assert.equal(rows.filter(r => r.id === 'antidote-12').length, 1);
     assert.match(dropBlock(rows.find(r => r.id === 'long-sword')), /Equip another/);
     assert.match(dropBlock(rows.find(r => r.id === 'hide')), /Take the armour off/);
-    assert.match(dropBlock(rows.find(r => r.kind === 'artifact')), /Ancient devices/);
-    assert.match(dropBlock(rows.find(r => r.id === 'supplies')), /supplies/);
+    assert.equal(dropBlock(rows.find(r => r.kind === 'artifact')), '');
+    assert.equal(dropBlock(rows.find(r => r.id === 'supplies')), '');
     assert.equal(dropBlock(rows.find(r => r.id === 'dagger')), '');
     assert.equal(dropBlock(anti), '');
     assert.equal(dropBlock(anti, true, 'In a fight'), 'In a fight');
