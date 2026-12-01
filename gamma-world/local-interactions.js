@@ -1,3 +1,4 @@
+import { addItems } from './items.js';
 import {isRevealed} from './discovery.js';
 // Persistent, scene-keyed interactions. Loot contents are authored once, not rerolled.
 import {sceneActors,living} from './living-encounters.js';
@@ -34,7 +35,7 @@ export function interactObject(entry,scene,id,character=null){
         patch={searched:true};
         for(const item of o.items??[]){
             if(item.weaponId){owned={...(owned??{weapon:[entry.record?.equipment?.weaponId].filter(Boolean),armor:['none',entry.record?.equipment?.armorId].filter(Boolean)}),weapon:[...new Set([...(owned?.weapon??[entry.record?.equipment?.weaponId].filter(Boolean)),item.weaponId])]};}
-            else inventory=[...inventory,{...item,id:`${scene.id}:${o.id}:${item.id}`,sourceId:item.id}];
+            else inventory=addItems(inventory,{...item,sourceId:item.id});
         }
     }
     return {...entry,inventory,owned,localObjects:{...entry.localObjects,[scene.id]:{...records(entry,scene),[id]:patch}}};

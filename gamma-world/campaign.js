@@ -1,7 +1,7 @@
 // Local campaign persistence. No server authority or cross-player synchronization yet.
 import { startOf, FIRST_SCENE } from './scenes.js';
 import { withItemIds, readiedArtifactIndex } from './items.js';
-import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier } from '../packages/gamma-world-rules/index.js';
+import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier, itemQty } from '../packages/gamma-world-rules/index.js';
 export const KEY = 'graycloak.gw.campaign.v1';
 export function readCampaign(storage = localStorage) { const raw = storage.getItem(KEY); if (!raw) return { version: 1, active: null, characters: {} };
     const data = JSON.parse(raw); for (const [id, e] of Object.entries(data.characters ?? {})) data.characters[id] = withItemIds(e); return data; }
@@ -54,8 +54,9 @@ export function settleExperience(entry, before, attributes, rng = Math.random) {
 }
 // Antidotes used in the fight leave the bag; radiation results (M, or a survived D) are filed to appear a week later.
 function afterCombat(entry, state, p) {
-    const left = p.antidotes ? [...p.antidotes] : null;
-    const inventory = entry.inventory.filter(i => { if (!i.antidote || !left) return true; const k = left.indexOf(i.antidote); if (k < 0) return false; left.splice(k, 1); return true; });
+    // Doses left after the fight, by intensity; each antidote stack keeps at most what is left of its intensity.
+    const left = p.antidotes ? p.antidotes.reduce((m, n) => m.set(n, (m.get(n) ?? 0) + 1), new Map()) : null;
+    const inventory = entry.inventory.flatMap(i => { if (!i.antidote || !left) return [i]; const keep = Math.min(itemQty(i), left.get(i.antidote) ?? 0); left.set(i.antidote, (left.get(i.antidote) ?? 0) - keep); return keep ? [{ ...i, qty: keep }] : []; });
     const stamp = `${entry.days ?? 0}:${entry.minutes ?? 360}:${entry.steps ?? 0}`, known = new Set((entry.radiation ?? []).map(r => r.id));
     const fresh = (state.pendingEffects ?? []).map((e, i) => ({ id: `${stamp}:${i}`, kind: e.kind, due: (entry.days ?? 0) + 7 })).filter(r => !known.has(r.id));
     // Companions carry their wounds out of the fight. The dead are struck from the party once it is over; one who broke and fled rejoins (policy).

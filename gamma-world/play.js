@@ -1,5 +1,5 @@
 import {transferLoad,groundCargo,dropCargo,recoverCargo,dropItems,dropItem,dropGear} from './load-inventory.js';
-import { quest, setQuest, findItem, mapItem, artifactItems } from './items.js';
+import { quest, setQuest, findItem, mapItem, artifactItems, consume, countOf } from './items.js';
 import {sightCells,rememberSight,discoveryState,isRevealed,senseHints,discoveryJournal,knownCells as knownExplorationCells,hazardStep,radiationAt} from './discovery.js';
 import { createGameFeed, classify } from './game-log.js';
 import { assignFixedSlots } from './action-slots.js';
@@ -36,7 +36,7 @@ const sheet = mountSheet({
     locked: () => !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, slot: barSlot,
     equip: (kind, id) => run(e => equip(e, kind, id), () => {}),
     artifact: item => artifactActions(item, c, !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, () => { showBag(); sheet.render(); }),
-    drop: (r, n = 1) => run(e => r.kind === 'item' ? dropItems(e, r.id, n) : r.kind === 'artifact' ? dropItem(e, r.item.uid) : dropGear(e, r.kind, r.id), () => { log(`Dropped ${n > 1 ? `${n} × ${r.name}` : r.name} here.`); if (!$('bagPane').hidden) showBag(); }),
+    drop: (r, n = 1) => run(e => r.kind === 'item' ? dropItems(e, r.item.uid, n) : r.kind === 'artifact' ? dropItem(e, r.item.uid) : dropGear(e, r.kind, r.id), () => { log(`Dropped ${n > 1 ? `${n} × ${r.name}` : r.name} here.`); if (!$('bagPane').hidden) showBag(); }),
     dismiss: m => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); render(); }
 });
 const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
@@ -598,11 +598,11 @@ catch (e) {
 } }
 $('install').onclick = () => installOn(identifiedDevice()?.uid);
 function installOn(uid) { try {
-    const item = findItem(entry, uid), cell = entry.inventory.find(i => i.id === 'hydrogen-cell');
-    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !cell || !item?.artifact?.identified)
+    const item = findItem(entry, uid);
+    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !countOf(entry, 'hydrogen-cell') || !item?.artifact?.identified)
         return;
     const a = gw.installCell(item.artifact, 'hydrogen');
-    entry = updateEntry(entry.id, e => mapItem({ ...e, inventory: e.inventory.filter(i => i.uid !== cell.uid) }, uid, i => ({ ...i, artifact: a })));
+    entry = updateEntry(entry.id, e => mapItem(consume(e, 'hydrogen-cell'), uid, i => ({ ...i, artifact: a })));
     log(`Charged cell installed in the ${a.definition.name.toLowerCase()}. Ready in combat.`);
     render();
 }
@@ -770,6 +770,8 @@ function artifactActions(item, ch, locked, after = () => {}) {
         buttons.push(['Install cell', () => { installOn(item.uid); after(); }, locked]);
     return { notes, buttons };
 }
+const qtyName = item => gw.itemQty(item) > 1 ? `${item.name} × ${gw.itemQty(item)}` : item.name;
+const kgOf = item => { const w = gw.itemWeight(item); return w == null ? 'Unknown kg' : `${Math.round(w * gw.itemQty(item) * 1000) / 1000} kg`; };
 function showBag() { try {
     const ch = current(), o = owned(entry), locked = !!(entry.encounter || entry.pendingEncounter) || ch.hp <= 0;
     const load=ch.encumbrance; const body = [el('p', `${purse(entry)} domars · ${load.kg} kg · ${load.label}${load.unknown.length?' · Unknown weights: '+load.unknown.join(', '):''}`), el('h3', 'Owned equipment')];
@@ -785,13 +787,13 @@ function showBag() { try {
         buttons.push(['Drop',()=>run(e=>dropCargo(e,index),showBag),locked]);
         for(const m of party(entry)) buttons.push([`Give to ${m.name}`,()=>run(e=>transferLoad(e,m.id,index),showBag),locked]);
         if (a) { const info = artifactActions(item, ch, locked, showBag); for (const n of info.notes) body.push(el('p', n)); buttons.push(['Examine', () => sheet.show('gear', `artifact:${item.uid}`)], ...info.buttons); }
-        body.push(row(a?.identified ? `${a.definition.name} · ${a.charges} shots${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : `${item.name} · ${gw.itemWeight(item)??'Unknown'} kg`, buttons));
+        body.push(row(a?.identified ? `${a.definition.name} · ${a.charges} shots${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : `${qtyName(item)} · ${kgOf(item)}`, buttons));
     }
     if (!entry.inventory.length)
         body.push(el('p', 'No recovered items.'));
-    for(const m of party(entry)){body.push(el('h3',`${m.name} · ${gw.withLoad(m.character,m.owned,m.inventory).encumbrance.kg} kg`));for(const [index,item] of (m.inventory??[]).entries())body.push(row(`${item.name} · ${gw.itemWeight(item)??'Unknown'} kg`,[['Take back',()=>run(e=>transferLoad(e,m.id,index,true),showBag),locked]]));}
+    for(const m of party(entry)){body.push(el('h3',`${m.name} · ${gw.withLoad(m.character,m.owned,m.inventory).encumbrance.kg} kg`));for(const [index,item] of (m.inventory??[]).entries())body.push(row(`${qtyName(item)} · ${kgOf(item)}`,[['Take back',()=>run(e=>transferLoad(e,m.id,index,true),showBag),locked]]));}
     body.push(el('h3','Dropped cargo here'));
-    for(const cargo of groundCargo(entry))body.push(row(`${cargo.item.name} · ${gw.itemWeight(cargo.item)??'Unknown'} kg`,[['Recover',()=>run(e=>recoverCargo(e,cargo.id),showBag),locked]]));
+    for(const cargo of groundCargo(entry))body.push(row(`${qtyName(cargo.item)} · ${kgOf(cargo.item)}`,[['Recover',()=>run(e=>recoverCargo(e,cargo.id),showBag),locked]]));
     if(!groundCargo(entry).length)body.push(el('p','No dropped cargo at this location.'));
     $('bagPane').replaceChildren(...body);
 }

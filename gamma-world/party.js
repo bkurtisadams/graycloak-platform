@@ -1,3 +1,4 @@
+import { addItems } from './items.js';
 // Followers and hirelings in the campaign (CHARISMA, and "Non-player characters ... may also serve as followers or
 // hirelings"). The printed rules: who can be led and how many, the reaction roll, offers worth a point or two, morale
 // adjustment. Automated-referee policies are marked; they stand in for "it is up to the referee".
@@ -44,7 +45,7 @@ export function takeOn(e) {
     const member = { ...who, role: r.state, damage: 0, ...(r.state === 'hireling' ? { wage: WAGE } : {}) };
     return { ...e, domars: purse(e) - (member.wage ?? 0), party: [...(e.party ?? []), member], recruit: { day: r.day, roll: r.roll, candidate: null, joined: who.name } };
 }
-export function dismiss(e, id) { const m=(e.party??[]).find(x=>x.id===id); return { ...e, inventory:[...(e.inventory??[]),...(m?.inventory??[])], party: (e.party ?? []).filter(m => m.id !== id) }; }
+export function dismiss(e, id) { const m=(e.party??[]).find(x=>x.id===id); return { ...e, inventory:addItems(e.inventory??[],...(m?.inventory??[])), party: (e.party ?? []).filter(m => m.id !== id) }; }
 // Each dawn hirelings are paid; one who cannot be paid leaves.
 export function payWages(e, days) {
     let domars = purse(e), members = [...(e.party ?? [])];

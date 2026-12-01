@@ -2,7 +2,7 @@
 
 A browser game and rules lab for TSR Gamma World, first edition (1981 printing), set in Eden Valley. Static files, no build step. Characters and progress are saved in the browser (`localStorage`).
 
-Current release: **v0.6.39** (Item instances and quest flags). See [RELEASE-0.6.39.md](RELEASE-0.6.39.md). See [RELEASE-0.6.38.md](RELEASE-0.6.38.md) for site navigation and the inventory grid. See [RELEASE-0.6.37.md](RELEASE-0.6.37.md) for gear weights and initial Ancient Security. See [RELEASE-0.6.36a.md](RELEASE-0.6.36a.md) for encumbrance. See [RELEASE-0.6.36.md](RELEASE-0.6.36.md) for exploration and discovery. See [RELEASE-0.6.35.md](RELEASE-0.6.35.md) for local-world interactions and [RELEASE-0.6.34.md](RELEASE-0.6.34.md) for living encounters. Older notes are in [HISTORY.md](HISTORY.md).
+Current release: **v0.6.40** (Item catalog and stacks). See [RELEASE-0.6.40.md](RELEASE-0.6.40.md). See [RELEASE-0.6.39.md](RELEASE-0.6.39.md) for item instances and quest flags. See [RELEASE-0.6.38.md](RELEASE-0.6.38.md) for site navigation and the inventory grid. See [RELEASE-0.6.37.md](RELEASE-0.6.37.md) for gear weights and initial Ancient Security. See [RELEASE-0.6.36a.md](RELEASE-0.6.36a.md) for encumbrance. See [RELEASE-0.6.36.md](RELEASE-0.6.36.md) for exploration and discovery. See [RELEASE-0.6.35.md](RELEASE-0.6.35.md) for local-world interactions and [RELEASE-0.6.34.md](RELEASE-0.6.34.md) for living encounters. Older notes are in [HISTORY.md](HISTORY.md).
 
 ## Run
 
@@ -38,7 +38,7 @@ Open `http://localhost:8080/gamma-world/` and hard-refresh (Ctrl+F5) after updat
 
 ## Items and quests
 
-`items.js`: every item carries its own `uid` (given on load and on every save), and quest progress lives in `entry.quests` (for example `outpostSearched`), never in whether an item is carried. Code that acts on one particular device finds it by uid. Combat takes the readied Ancient weapon: a laser that can fire, else any identified laser, else the first device.
+Items work like Foundry's embedded items. The catalog (`packages/gamma-world-rules/item-catalog.js`, `ITEMS`) says what each kind is: name, weight, whether it stacks. A carried item is an instance: `uid` (random, 16 letters and digits, like Foundry's `_id`), `id` naming its catalog kind (like Foundry's compendium source), `qty` on stackable kinds, and its own state (charges, identification). Alike stackable items merge into one record; devices and ID cards never stack. `gamma-world/items.js` has the helpers (`addItems`, `takeFrom`, `consume`, `countOf`) and brings saves into shape on load and on every save. Quest progress lives in `entry.quests` (for example `outpostSearched`), never in whether an item is carried. Combat takes the readied Ancient weapon: a laser that can fire, else any identified laser, else the first device.
 
 ## Look and feel
 

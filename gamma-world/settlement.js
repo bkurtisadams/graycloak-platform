@@ -1,3 +1,4 @@
+import { countOf, consume, addItems } from './items.js';
 import { withLoad, getWeapon, getArmor, deriveCharacter, characterRest } from '../packages/gamma-world-rules/index.js';
 import { applyProgress, applyAdvancement, settleExperience } from './campaign.js';
 import { siteAt } from './scenes.js';
@@ -26,7 +27,7 @@ export function buy(e, id) { check(e, true); const s = STOCK.find(x => x.id === 
     throw Error('Not enough domars'); const o = structuredClone(owned(e)); if (s.kind !== 'item' && o[s.kind].includes(id))
     throw Error('Already owned'); if (s.kind === 'item' && id === 'supplies' && e.inventory.some(i => i.id === id))
     throw Error('Already owned'); if (s.kind === 'item' && id === 'spare-part' && e.record.base.species !== 'robot')
-    throw Error('Only robots can use these parts in this prototype'); return { ...e, domars: purse(e) - s.price, owned: s.kind === 'item' ? o : { ...o, [s.kind]: [...o[s.kind], id] }, inventory: s.kind === 'item' ? [...e.inventory, { id, name: s.name, ...(s.antidote ? { antidote: s.antidote } : {}) }] : e.inventory }; }
+    throw Error('Only robots can use these parts in this prototype'); return { ...e, domars: purse(e) - s.price, owned: s.kind === 'item' ? o : { ...o, [s.kind]: [...o[s.kind], id] }, inventory: s.kind === 'item' ? addItems(e.inventory, { id, name: s.name, ...(s.antidote ? { antidote: s.antidote } : {}) }) : e.inventory }; }
 export function equip(e, kind, id) { check(e); if (!['armor', 'weapon'].includes(kind) || !owned(e)[kind].includes(id))
     throw Error('Equipment is not owned'); return { ...e, record: { ...e.record, equipment: { ...e.record.equipment, [kind + 'Id']: id } } }; }
 export function sell(e, id) { check(e, true); const s = STOCK.find(x => x.id === id && x.kind !== 'item'); if (!s || !owned(e)[s.kind].includes(id))
@@ -36,5 +37,5 @@ export function rest(e, untilHealed = false) { check(e, true); const c = charact
     throw Error('Robots require repairs'); if (c.bleeding)
     throw Error('Bind wounds before resting'); const worst = (e.party ?? []).reduce((n, m) => Math.max(n, m.damage ?? 0), 0); if (c.hp === c.maxHp && !worst)
     throw Error('Already at full health'); /* A day's rest heals 1 HP (4 with Photosynthetic Skin: a day of rest is taken as basking, policy), plus Regeneration's daily rate; companions heal 1 a day. */ const daily = (c.effects.photosynthesis ? 4 : 1) + (c.effects.regenerationPerDay ?? 0), days = untilHealed ? Math.max(Math.ceil((c.maxHp - c.hp) / daily), worst) : 1; const healed = characterRest(c, days, { basking: true }); return { ...e, awake: 0, party: (e.party ?? []).map(m => ({ ...m, damage: Math.max(0, (m.damage ?? 0) - days) })), days: (e.days ?? 0) + days, progress: { ...e.progress, damage: healed.maxHp - healed.hp, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: c.bleeding, totalHealingUses: c.totalHealingUses ?? [] } }; }
-export function repair(e) { check(e, true); const c = characterFor(e), i = e.inventory.findIndex(x => x.id === 'spare-part'); if (c.species !== 'robot' || i < 0 || c.hp === c.maxHp)
-    throw Error('Repair needs a damaged robot and spare parts'); return { ...e, inventory: e.inventory.filter((_, j) => j !== i), progress: { ...e.progress, damage: c.maxHp - c.hp - 1, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: false, totalHealingUses: [] } }; }
+export function repair(e) { check(e, true); const c = characterFor(e); if (c.species !== 'robot' || !countOf(e, 'spare-part') || c.hp === c.maxHp)
+    throw Error('Repair needs a damaged robot and spare parts'); return { ...consume(e, 'spare-part'), progress: { ...e.progress, damage: c.maxHp - c.hp - 1, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: false, totalHealingUses: [] } }; }

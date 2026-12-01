@@ -4,6 +4,7 @@
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { fatigueTrack } from './combat-scene.js';
 import { applyArtwork } from './assets.js';
+import { normalList } from './items.js';
 
 const TYPE = { psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated animal', plant: 'Mutated plant', robot: 'Robot' };
 const MISSILE = ['arrow', 'crossbow', 'sling-stone', 'sling-bullet'];
@@ -35,7 +36,7 @@ export function acSource(character) {
 const kgText = kg => kg == null ? 'Unknown weight' : `${Math.round(kg * 1000) / 1000} kg`;
 export function gearWeightLabel(r) {
     if (r.kind === 'armor' && r.equipped && r.loadKg !== r.weightKg) return `${kgText(r.weightKg)} · ${kgText(r.loadKg)} counted`;
-    if (r.count > 1) return `${r.mixedWeight ? "Mixed unit weights" : `${kgText(r.weightKg)} each`} · ${kgText(r.loadKg)} total`;
+    if (r.count > 1) return `${kgText(r.weightKg)} each · ${kgText(r.loadKg)} total`;
     return kgText(r.weightKg);
 }
 const kgShort = kg => kg == null ? '?' : `${Math.round(kg * 100) / 100} kg`;
@@ -81,22 +82,14 @@ export function gearRows(entry, owned) {
     const rows = [], eq = entry.record.equipment;
     for (const id of new Set([...(owned.weapon??[]),eq.weaponId].filter(Boolean))) { const w = gw.getWeapon(id); rows.push({ key: `weapon:${id}`, kind: 'weapon', id, name: w.name, icon: MISSILE.includes(id) ? 'bow' : 'sword', detail: [`Weapon class ${w.wc}`, diceText(w.small), w.range ? (MISSILE.includes(id) ? `${w.range} m` : `thrown ${w.range} m`) : ''].filter(Boolean).join(' · '), equipped: eq.weaponId === id, def: w }); }
     for (const id of new Set([...(owned.armor??[]),eq.armorId].filter(Boolean))) { const a = gw.getArmor(id); rows.push({ key: `armor:${id}`, kind: 'armor', id, name: a.name, icon: 'armor', detail: `Armour class ${a.ac}`, equipped: eq.armorId === id, def: a }); }
-    const seen = new Map();
-    (entry.inventory??[]).forEach((item, index) => {
+    normalList(entry.inventory ?? []).forEach((item, index) => {
         if (item.artifact) { const a = item.artifact; rows.push({ key: `artifact:${item.uid ?? index}`, kind: 'artifact', id: item.id, item, name: a.identified ? a.definition.name : 'Unidentified Ancient device', icon: 'device', detail: a.identified ? `${a.charges ?? 0} shots remaining${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : 'Purpose unknown' }); return; }
-        const k = `item:${item.id}`;
-        if (seen.has(k)) { const r = seen.get(k); r.count++; r.detail = `${r.count} carried`; return; }
-        const r = { key: k, kind: 'item', id: item.id, item, name: item.name, icon: item.antidote ? 'flask' : 'pack', count: 1, detail: '1 carried' };
-        seen.set(k, r); rows.push(r);
+        const count = gw.itemQty(item);
+        rows.push({ key: `item:${item.uid ?? index}`, kind: 'item', id: item.id, item, name: item.name ?? gw.catalogItem(item)?.name ?? item.id, icon: item.antidote ? 'flask' : 'pack', count, detail: `${count} carried` });
     });
     for (const r of rows) {
         if (r.kind === 'weapon' || r.kind === 'armor') Object.assign(r,gw.equipmentLoad(r.kind,r.id,r.equipped));
-        else r.loadKg = r.weightKg = gw.itemWeight(r.item);
-        if (r.kind === 'item' && r.count > 1) {
-            const weights = entry.inventory.filter(i => !i.artifact && i.id === r.id).map(gw.itemWeight);
-            r.loadKg = weights.some(w => w == null) ? null : weights.reduce((a,b) => a+b,0);
-            if (weights.some(w => w !== r.weightKg)) { r.weightKg = null; r.mixedWeight = true; }
-        }
+        else { r.weightKg = gw.itemWeight(r.item); r.loadKg = r.weightKg == null ? null : r.weightKg * (r.count ?? 1); }
     }
     return rows;
 }
@@ -237,7 +230,7 @@ export function mountSheet(ctx) {
         else { const s = r.item.antidote ? ctx.slot(`antidote-${r.item.antidote}`) : null;
             detail = h('div', 'sh-detail', r.item.antidote ? h('p', 'muted', `Counters poison of intensity ${r.item.antidote}. Taken in a fight when poisoned: key 4, or Use here.`) : h('p', 'muted', 'Supplies.'),
                 s ? button('Use', () => s.click(), { disabled: !s.enabled, title: s.enabled ? '' : s.reason || 'Taken in a fight, when poisoned (key 4)', cls: 'sh-primary' }) : null); }
-        detail.append(h('div', 'sh-weights', line('Item weight', r.count > 1 && !r.mixedWeight ? `${kgText(r.weightKg)} each` : kgText(r.weightKg)), line('Counts toward load', kgText(r.loadKg))));
+        detail.append(h('div', 'sh-weights', line('Item weight', r.count > 1 ? `${kgText(r.weightKg)} each` : kgText(r.weightKg)), line('Counts toward load', kgText(r.loadKg))));
         if ((r.kind === 'weapon' || r.kind === 'armor') && locked) detail.append(h('div', 'sh-foot', lockNote));
         return detail;
     }

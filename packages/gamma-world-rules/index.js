@@ -79,3 +79,4 @@ export * from "./travel.js";
 export * from "./combat-sequence.js";
 
 export * from './encumbrance.js';
+export * from './item-catalog.js';
