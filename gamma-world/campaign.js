@@ -1,21 +1,88 @@
-// Local campaign persistence. No server authority or cross-player synchronization yet.
-import { startOf, FIRST_SCENE, addMinutes } from './scenes.js';
+// Local campaign persistence, split into records ready for a server (save-store.js). No server authority yet.
+import { startOf, FIRST_SCENE, addMinutes, hasScene, getScene } from './scenes.js';
+import { keys, store, splitEntry, joinEntry, ownerOf, LEGACY_KEY } from './save-store.js';
 import { withItemIds, readiedArtifactIndex } from './items.js';
 import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier, itemQty } from '../packages/gamma-world-rules/index.js';
-export const KEY = 'graycloak.gw.campaign.v1';
-export function readCampaign(storage = localStorage) { const raw = storage.getItem(KEY); if (!raw) return { version: 1, active: null, characters: {} };
-    const data = JSON.parse(raw); for (const [id, e] of Object.entries(data.characters ?? {})) data.characters[id] = withItemIds(e); return data; }
-export function writeCampaign(data, storage = localStorage) { storage.setItem(KEY, JSON.stringify(data)); return data; }
+// Saves are kept as separate records (save-store.js, schema 2): character, fight, facility instances and the shared
+// world. These functions keep the old shape for callers: readCampaign gives { version, active, characters: { id: entry } }.
+export const KEY = keys.index;
+const isPrivate = id => hasScene(id) && !!getScene(id).interior;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function putRecord(st, key, data) { const old = st.get(key); if (old && same(old.data, data)) return; st.put(key, { rev: (old?.rev ?? 0) + 1, data }); }
+function loadIndex(st, storage) {
+    const idx = st.get(keys.index);
+    if (idx) return idx;
+    const fresh = { version: 2, active: null, characters: [], instances: {} }, raw = storage.getItem(LEGACY_KEY);
+    if (!raw) return fresh;
+    // Schema 1: one blob. It is left in place, untouched, as a backup. Ground piles get ids unique across characters.
+    const v1 = JSON.parse(raw);
+    fresh.active = v1.active ?? null;
+    for (const [id, e0] of Object.entries(v1.characters ?? {})) {
+        const { groundCargoSerial, ...e } = withItemIds(e0);
+        if (e.groundCargo) e.groundCargo = e.groundCargo.map(p => ({ ...p, id: `${id}:${p.id}` }));
+        writeEntry(st, fresh, { ...e, id }, { merge: true });
+    }
+    st.put(keys.index, fresh);
+    return fresh;
+}
+function compose(st, idx, id) {
+    const c = st.get(keys.character(id));
+    if (!c) return null;
+    const owner = ownerOf(c.data), inst = {};
+    for (const s of idx.instances?.[owner] ?? []) { const r = st.get(keys.instance(owner, s)); if (r) inst[s] = r.data; }
+    return withItemIds(joinEntry(c.data, st.get(keys.fight(owner))?.data ?? null, inst, st.get(keys.world)?.data));
+}
+// One entry back into its records; only records whose contents changed are written, each with its revision raised.
+// An entry read from the records carries the whole shared world as it saw it, so a shared scene missing from it has been
+// emptied. An entry that was not (a migrated save, a new character) only adds to the world: merge.
+function writeEntry(st, idx, entry, { merge = false } = {}) {
+    if (!idx.characters.includes(entry.id)) idx.characters.push(entry.id);
+    const parts = splitEntry(entry, isPrivate), owner = ownerOf(entry);
+    putRecord(st, keys.character(entry.id), parts.character);
+    if (Object.keys(parts.fight).length) putRecord(st, keys.fight(owner), parts.fight); else st.remove(keys.fight(owner));
+    for (const s of idx.instances[owner] ?? []) if (!parts.instances[s]) st.remove(keys.instance(owner, s));
+    for (const [s, d] of Object.entries(parts.instances)) putRecord(st, keys.instance(owner, s), d);
+    if (Object.keys(parts.instances).length) idx.instances[owner] = Object.keys(parts.instances); else delete idx.instances[owner];
+    const world = st.get(keys.world)?.data ?? { scenes: {} }, scenes = {};
+    for (const s of new Set([...Object.keys(world.scenes ?? {}), ...Object.keys(parts.shared)])) {
+        const old = world.scenes?.[s], d = !merge ? parts.shared[s] : !parts.shared[s] ? old : { ...old, ...parts.shared[s], ground: [...(old?.ground ?? []), ...(parts.shared[s].ground ?? [])] };
+        if (d && Object.keys(d).length) scenes[s] = Object.fromEntries(Object.entries(d).filter(([, v]) => !(Array.isArray(v) && !v.length)));
+    }
+    putRecord(st, keys.world, { ...world, scenes });
+}
+function removeCharacter(st, idx, id) {
+    const c = st.get(keys.character(id)), owner = c ? ownerOf(c.data) : id;
+    for (const s of idx.instances[owner] ?? []) st.remove(keys.instance(owner, s));
+    delete idx.instances[owner];
+    st.remove(keys.fight(owner));
+    st.remove(keys.character(id));
+    idx.characters = idx.characters.filter(x => x !== id);
+}
+export function readCampaign(storage = localStorage) {
+    const st = store(storage), idx = loadIndex(st, storage), characters = {};
+    for (const id of idx.characters) { const e = compose(st, idx, id); if (e) characters[id] = e; }
+    return { version: 2, active: idx.active ?? null, characters };
+}
+// Writes what differs from the stored records: changed characters are written, missing ones removed.
+export function writeCampaign(data, storage = localStorage) {
+    const st = store(storage), idx = loadIndex(st, storage);
+    for (const id of [...idx.characters]) if (!data.characters?.[id]) removeCharacter(st, idx, id);
+    for (const [id, e] of Object.entries(data.characters ?? {})) { const now = withItemIds({ ...e, id }), was = compose(st, idx, id); if (!same(was, now)) writeEntry(st, idx, now, { merge: !was }); }
+    idx.active = data.active ?? null;
+    st.put(keys.index, idx);
+    return data;
+}
 export function saveRecord(record, id, storage = localStorage) { const data = readCampaign(storage); id = id || (globalThis.crypto?.randomUUID?.() ?? ('local-' + Date.now() + '-' + Math.random().toString(36).slice(2))); const old = data.characters[id]; if (old?.encounter || old?.pendingEncounter)
     throw Error('Resume and finish the active encounter before editing this character.'); if (old?.started) {
     const comparable = r => JSON.stringify([Object.fromEntries(Object.entries(r.base).filter(([k]) => k !== 'name')), r.generation, r.choices, r.equipment, r.weightKg]);
     if (comparable(old.record) !== comparable(record))
         throw Error('Adventuring characters cannot be rebuilt in the workshop. Equip owned gear in the world, or create a new character.');
 } data.characters[id] = { ...old, id, record: structuredClone(record), progress: old?.progress ?? null, inventory: old?.inventory ?? [], ...(old ? { position: old.position ?? { x: 2, y: 5 } } : startOf(FIRST_SCENE)), encounter: old?.encounter ?? null }; data.active = id; writeCampaign(data, storage); return id; }
-export function selectRecord(id, storage = localStorage) { const d = readCampaign(storage); if (!d.characters[id])
-    throw Error('Character not found'); d.active = id; writeCampaign(d, storage); return d.characters[id]; }
-export function updateEntry(id, fn, storage = localStorage) { const d = readCampaign(storage); if (!d.characters[id])
-    throw Error('Character not found'); const next = withItemIds(fn(structuredClone(d.characters[id]))); d.characters[id] = next; writeCampaign(d, storage); return next; }
+export function selectRecord(id, storage = localStorage) { const st = store(storage), idx = loadIndex(st, storage), e = compose(st, idx, id); if (!e)
+    throw Error('Character not found'); idx.active = id; st.put(keys.index, idx); return e; }
+// One character's records: read, change, write back.
+export function updateEntry(id, fn, storage = localStorage) { const st = store(storage), idx = loadIndex(st, storage), e = compose(st, idx, id); if (!e)
+    throw Error('Character not found'); const next = withItemIds(fn(structuredClone(e))); writeEntry(st, idx, { ...next, id }); st.put(keys.index, idx); return next; }
 export function applyProgress(c, p) { if (!p)
     return c; return { ...c, hp: Math.max(0, c.maxHp - p.damage), experience: p.experience, attributes: { ...c.attributes, MS: p.MS }, effects: { ...c.effects, mentalResistance: p.mentalResistance }, bleeding: p.bleeding, totalHealingUses: p.totalHealingUses ?? [] }; }
 // Experience bonuses (printed p.42). Mental Strength gains live in progress because combat already carries them;

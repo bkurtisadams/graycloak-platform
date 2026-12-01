@@ -1,5 +1,5 @@
 import {owned} from './settlement.js';
-import {addItems,takeFrom} from './items.js';
+import {addItems,takeFrom,randomID} from './items.js';
 import {getWeapon,getArmor,isStackable} from '../packages/gamma-world-rules/index.js';
 // Transfer loose items without changing the existing single-owner weapon/armor model. A stack moves whole and merges
 // into a matching stack on the other side.
@@ -21,8 +21,9 @@ export function groundCargo(entry){return (entry.groundCargo??[]).filter(x=>x.sc
 function onGround(entry,item){
  const here=groundCargo(entry).find(x=>isStackable(item)&&isStackable(x.item)&&x.item.id===item.id);
  if(here)return {...entry,groundCargo:entry.groundCargo.map(x=>x===here?{...x,item:{...x.item,qty:(x.item.qty??1)+(item.qty??1)}}:x)};
- const id=(entry.groundCargoSerial??0)+1;
- return {...entry,groundCargoSerial:id,groundCargo:[...(entry.groundCargo??[]),{id,scene:entry.scene??'legacy',x:entry.position.x,y:entry.position.y,item}]};
+ // Piles in shared places can be seen by every character, so the id is random, not a per-character count.
+ const id=randomID();
+ return {...entry,groundCargo:[...(entry.groundCargo??[]),{id,scene:entry.scene??'legacy',x:entry.position.x,y:entry.position.y,item}]};
 }
 export function dropCargo(entry,index){
  if(entry.encounter||entry.pendingEncounter)throw Error('Finish the encounter first');
