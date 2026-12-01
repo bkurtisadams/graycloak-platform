@@ -79,3 +79,25 @@ test('companions follow, allow backtracking, avoid collisions and retain positio
 test('interaction clock advances once and empty containers cannot consume more time',()=>{
  let e={...fresh(),position:{x:5,y:4}};const r=actLocal(e,map,'west-locker');assert.equal(r.entry.localSecondRemainder,5);assert.deepEqual(actLocal(r.entry,map,'west-locker'),{entry:r.entry,detected:null});
 });
+
+test('security door requires valid clearance and recognized human, persists authorization',()=>{
+ const e={...fresh(),position:{x:18,y:6}}, c=character();
+ assert.throws(()=>interactObject(e,map,'security-door',c),/Access denied/);
+ assert.equal(scenePath(localGeometry(e,map),e.position,{x:21,y:2}),null);
+ const valid={...e,inventory:[{id:'stage-iv-id',credential:{stage:4,valid:true}}]};
+ assert.throws(()=>interactObject(valid,map,'security-door',{...c,species:'animal'}),/Access denied/);
+ assert.throws(()=>interactObject(valid,map,'security-door',{...c,species:'humanoid',mutations:['physical-11']}),/Access denied/);
+ assert.throws(()=>interactObject({...valid,inventory:[{credential:{stage:3,valid:true}}]},map,'security-door',c),/Access denied/);
+ assert.throws(()=>interactObject({...valid,inventory:[{credential:{stage:4,valid:false}}]},map,'security-door',c),/Access denied/);
+ const next=interactObject(valid,map,'security-door',c);
+ assert.equal(localGeometry(roundtrip(next),map).blocked.has('18,5'),false);
+ assert.equal(localObjects(next,map).find(o=>o.id==='security-door').authorized,true);
+ assert.ok(scenePath(localGeometry(next,map),next.position,{x:21,y:2}));
+ const locker=interactObject({...next,position:{x:20,y:2}},map,'security-locker',c);
+ assert.equal(locker.inventory.length,3);
+ assert.equal(gw.itemWeight(locker.inventory.find(i=>i.sourceId==='duralloy-sheet')),.15);
+ assert.deepEqual(interactObject(roundtrip(locker),map,'security-locker',c),locker);
+ const closed=interactObject({...next,inventory:[]},map,'security-door',c);
+ assert.ok(localGeometry(closed,map).blocked.has('18,5'));
+ assert.equal(localObjects(interactObject(closed,map,'security-door',c),map).find(o=>o.id==='security-door').open,true);
+});

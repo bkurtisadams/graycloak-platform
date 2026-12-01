@@ -2,7 +2,7 @@
 
 A browser game and rules lab for TSR Gamma World, first edition (1981 printing), set in Eden Valley. Static files, no build step. Characters and progress are saved in the browser (`localStorage`).
 
-Current release: **v0.6.35**. See [RELEASE-0.6.35.md](RELEASE-0.6.35.md) for local-world interactions and [RELEASE-0.6.34.md](RELEASE-0.6.34.md) for living encounters. Older notes are in [HISTORY.md](HISTORY.md).
+Current release: **v0.6.38** (Site navigation and inventory grid). See [RELEASE-0.6.38.md](RELEASE-0.6.38.md). See [RELEASE-0.6.37.md](RELEASE-0.6.37.md) for gear weights and initial Ancient Security. See [RELEASE-0.6.36a.md](RELEASE-0.6.36a.md) for encumbrance. See [RELEASE-0.6.36.md](RELEASE-0.6.36.md) for exploration and discovery. See [RELEASE-0.6.35.md](RELEASE-0.6.35.md) for local-world interactions and [RELEASE-0.6.34.md](RELEASE-0.6.34.md) for living encounters. Older notes are in [HISTORY.md](HISTORY.md).
 
 ## Run
 
@@ -24,12 +24,17 @@ Open `http://localhost:8080/gamma-world/` and hard-refresh (Ctrl+F5) after updat
 | `index.html` | Character Select: pick, rename, export or delete a survivor, enter the world |
 | `create.html` | Creator: type cards, roll, mutations, equipment, name. Live preview, Reroll and Discard |
 | `play.html` | The game: Eden Valley map, travel, trade, rest, encounters and tactical combat |
-| `lab.html` | Rules Lab hub (developer tools, not linked from the play screen) |
+| `lab.html` | Rules Lab hub (developer tools; every page is also in the header's Rules Lab drop-down and the play screen's Menu) |
 | `workshop.html` | Rules workshop: full character record, attack and matrix lookups |
 | `technology.html` | Ancient technology: artifact identification charts, laser tests, robots |
+| `local-world-lab.html` | Local world lab: fog, searching, hazards, mutations and save/reload fixtures |
 | `practice.html` | Tactical lab: practice combat that never touches campaign saves |
 | `lobby.html` | Developer-only Firebase emulator lobby (see HISTORY.md for setup) |
 | `styleguide.html` | Live style guide for the design system |
+
+## Navigation
+
+`site-nav.js` builds the header on every page from one list (`PAGES`). To add a page, add one line there, put `<nav aria-label="Main navigation" data-site-nav></nav>` in its header and load `site-nav.js`. A test fails if an HTML page is missing from the list. The play screen shows the same pages as a "Go to" list in its Menu (`data-site-nav="menu"`).
 
 ## Look and feel
 

@@ -1,3 +1,5 @@
+import {transferLoad,groundCargo,dropCargo,recoverCargo,dropItems,dropGear} from './load-inventory.js';
+import {sightCells,rememberSight,discoveryState,isRevealed,senseHints,discoveryJournal,knownCells as knownExplorationCells,hazardStep,radiationAt} from './discovery.js';
 import { createGameFeed, classify } from './game-log.js';
 import { assignFixedSlots } from './action-slots.js';
 import { loadArtwork, applyArtwork } from './assets.js';
@@ -17,7 +19,7 @@ import { renderTokenMenu } from './token-menu.js';
 import { initializeLiving, sceneActors, activeSceneActors, advanceLiving, explorationPath, livingField, requestLivingEncounter, detects, living, localDisposition, localDialogue } from './living-encounters.js';
 import { localGeometry, localObjects, availableObjects } from './local-interactions.js';
 import { followLocalParty, localPartyActors } from './local-party.js';
-import {moveLocal,actLocal} from './local-movement.js';
+import {moveLocal,actLocal,searchLocal} from './local-movement.js';
 import { party, followers, seekCompanion, approach, takeOn, dismiss, payWages, describe, WAGE, OFFER } from './party.js';
 // The country outside the valley is read from the campaign map before the first draw. Without it the valley still plays.
 await loadArtwork();
@@ -33,6 +35,7 @@ const sheet = mountSheet({
     locked: () => !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, slot: barSlot,
     equip: (kind, id) => run(e => equip(e, kind, id), () => {}),
     artifact: item => artifactActions(item, c, !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, () => { showBag(); sheet.render(); }),
+    drop: (r, n = 1) => run(e => r.kind === 'item' ? dropItems(e, r.id, n) : dropGear(e, r.kind, r.id), () => { log(`Dropped ${n > 1 ? `${n} × ${r.name}` : r.name} here.`); if (!$('bagPane').hidden) showBag(); }),
     dismiss: m => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); render(); }
 });
 const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
@@ -43,7 +46,7 @@ let selected = null, hovered = null, worldSelected = false, lastWorldClick = 0;
 let worldUnit = null, worldTarget = null, worldHovered = null, lastLocalClick=null;
 const knownStats=()=>localStorage.getItem('graycloak.gw.creatureStats')==='open';
 const localActors=()=>[...sceneActors(entry,homeScene()).filter(a=>!a.fled),...localPartyActors(entry,homeScene())];
-const visibleActors=()=>!entry?[]:localActors().filter(a=>living(a)&&(a.ally||detects(homeScene(),a,entry.position,30)));
+const visibleActors=()=>{if(!entry)return [];const sc=homeScene(),visible=sightCells(entry,sc,c);return localActors().filter(a=>living(a)&&(a.ally||(visible?visible.has(`${a.x},${a.y}`):detects(sc,a,entry.position,30))));};
 const localActor=id=>visibleActors().find(a=>a.id===id);
 function selectLocal(id) {worldUnit=id==='player'||localActor(id)?id:null;worldSelected=worldUnit==='player';drawFrames();drawLocalTokens();$('engageLocal').disabled=!idle()||!worldSelected;}
 function targetLocal(id) {worldTarget=localActor(id)&&!localActor(id).ally&&living(localActor(id))?id:null;selected=null;render();}
@@ -56,7 +59,9 @@ function drawLocalObjects(sc) {
     for(const marker of board.querySelectorAll('.local-object-marker'))marker.remove();
     for(const cell of board.querySelectorAll('.local-object')){cell.classList.remove('local-object','local-door','local-container','local-corpse','local-open','local-searched');if(cell.dataset.localTitle!==undefined){cell.title=cell.dataset.localTitle;delete cell.dataset.localTitle;}}
     if(!entry||!sc.interior||combat)return;
+    const visible=sightCells(entry,sc,c);
     for(const o of localObjects(entry,sc)){
+        if(visible&&!visible.has(`${o.x},${o.y}`)&&o.kind!=='door')continue;
         const cell=board.children[o.y*sc.cols+o.x];if(!cell)continue;
         if(cell.dataset.localTitle===undefined)cell.dataset.localTitle=cell.title;
         cell.classList.add('local-object',`local-${o.kind}`);cell.classList.toggle('local-open',!!o.open);cell.classList.toggle('local-searched',!!o.searched);
@@ -70,17 +75,35 @@ function talkLocal(a){if(!idle()||!canTalk(a))return;say(localDialogue(homeScene
 function showLocalInteractions(){
     if(!idle())return;
     const items=nearbyInteractions();
-    dialog('Nearby interactions',items.length?items.map(o=>o.kind==='npc'?row(o.name,[['Talk',()=>talkLocal(localActor(o.id))]]):row(`${o.name}${o.kind==='door'?(o.open?' · Open':' · Closed'):o.searched?' · Searched':''}` ,[[o.kind==='door'?(o.open?'Close':'Open'):o.searched?'Empty':'Search / take contents',()=>doLocalInteraction(o.id),!!o.searched]])):[el('p','Move next to an object or nonhostile NPC.')]);
+    dialog('Nearby interactions',items.length?items.map(o=>o.kind==='npc'?row(o.name,[['Talk',()=>talkLocal(localActor(o.id))]]):row(`${o.name}${o.kind==='door'?(o.open?' · Open':o.security&&!o.authorized?' · Clearance required':' · Closed'):o.searched?' · Searched':''}` ,[[o.kind==='door'?(o.open?'Close':o.security&&!o.authorized?'Present ID':'Open'):o.searched?'Empty':'Search / take contents',()=>doLocalInteraction(o.id),!!o.searched]])):[el('p','Move next to an object or nonhostile NPC.')]);
 }
 function doLocalInteraction(id){
     if(!idle())return;stop();const sc=baseScene(),o=availableObjects(entry,sc).find(o=>o.id===id),before=clockTotal(entry);if(!o)return;
-    let contact=null;
+    let contact=null,result;
     try{
-        entry=updateEntry(entry.id,e=>{const result=actLocal(e,sc,id);contact=result.detected;return result.entry;});
+        entry=updateEntry(entry.id,e=>{result=actLocal(e,sc,id,c);contact=result.detected;return result.entry;});
+        for(const msg of result.news??[])log(msg);
         c=characterFor(entry);dayTick(Math.floor(before/1440));
         log(o.kind==='door'?`${o.open?'Closed':'Opened'} ${o.name}.`:`Searched ${o.name}. ${(o.items??[]).map(i=>i.name).join(', ')||'Nothing useful found.'}`);
         render();if(contact){closeWindow();log(`Alert! ${contact.name} detects the party.`);beginCombat();}else showLocalInteractions();
     }catch(e){say(e.message);}
+}
+function drawDiscovery(sc){
+    const visible=sightCells(entry,sc,c), d=discoveryState(entry,sc), seen=new Set([...(d.seen??[]),...(visible??[])]);
+    for(const cell of $('board').querySelectorAll('.cell')){
+        const k=`${cell.dataset.x},${cell.dataset.y}`, unknown=!!visible&&!seen.has(k), dim=!!visible&&!visible.has(k)&&!unknown;
+        cell.classList.toggle('unexplored',unknown);cell.classList.toggle('remembered',dim);
+        cell.classList.remove('known-hazard');
+        if(unknown){if(cell.dataset.fogTitle===undefined)cell.dataset.fogTitle=cell.title;cell.title='Unexplored';cell.setAttribute('aria-label','Unexplored');}else{if(cell.dataset.fogTitle!==undefined){cell.title=cell.dataset.fogTitle;delete cell.dataset.fogTitle;}cell.removeAttribute('aria-label');}
+    }
+    if(!visible)return;
+    for(const h of sc.exploration.hazards??[])if(isRevealed(entry,sc,h))for(const p of h.cells??[h]){
+        const cell=$('board').children[p.y*sc.cols+p.x];if(cell&&seen.has(`${p.x},${p.y}`)){cell.classList.add('known-hazard');cell.title=h.name;}
+    }
+}
+function doSearch(){
+    if(!idle())return;stop();const before=clockTotal(entry);let result;
+    try{entry=updateEntry(entry.id,e=>(result=searchLocal(e,baseScene(),c)).entry);c=characterFor(entry);for(const msg of result.news)log(msg);dayTick(Math.floor(before/1440));render();if(result.detected)beginCombat();}catch(e){say(e.message);}
 }
 function drawLocalTokens() {
     const sc=homeScene(),board=$('board');
@@ -102,7 +125,7 @@ function drawLocalTarget() {
     $('foeState').textContent=`${Math.round(Math.hypot(entry.position.x-a.x,entry.position.y-a.y)*homeScene().cellMeters)} m · ${a.hp===a.maxHp?'Uninjured':'Wounded'}`;
     $('foeAttack').textContent=`${localDisposition(entry,homeScene(),a)} · Right-click to initiate an encounter`;return true;
 }
-const thing = p => { const sc = scene(); return sc.sites.find(s => s.x === p.x && s.y === p.y) ?? (sc.places ?? []).find(s => s.x === p.x && s.y === p.y) ?? (sc.secrets ?? []).find(s => s.x === p.x && s.y === p.y && (entry?.found ?? []).includes(s.id)) ?? null; };
+const thing = p => { const sc = scene(),known=knownExplorationCells(entry,sc,c);if(known&&!known.has(`${p.x},${p.y}`))return null; return sc.sites.find(s => s.x === p.x && s.y === p.y) ?? (sc.places ?? []).find(s => s.x === p.x && s.y === p.y) ?? (sc.secrets ?? []).find(s => s.x === p.x && s.y === p.y && (entry?.found ?? []).includes(s.id)) ?? null; };
 const KIND = { ground: '', exit: 'Way out', town: 'Settlement', encounter: 'Unexplored', ruin: 'Ruin', place: 'Landmark', fortification: 'Fortress', village: 'Village', 'robot-farm': 'Robot farm' };
 const TERRAIN_FILL = {"plains": "#9c9a6c", "grassland": "#a3a06a", "clear": "#a09d70", "coast": "#aaa67c", "hills": "#928657", "forested-hill": "#69744a", "mountains": "#857b68", "snow-mountains": "#b9b7ae", "forested-mountains": "#5f6851", "forest": "#48613c", "woods": "#526a44", "heavy-forest": "#2b4638", "marsh": "#4d6a5c", "swamp": "#45604f", "desert": "#a48a5e", "badlands": "#96805a", "wasteland": "#96805a", "water": "#476d7c", "sea": "#3f6474", "lake": "#4b7383", "river": "#4b7383", "ruins": "#7d6657", "city": "#74605a", "radioactive": "#7c7a45", "unknown": "#3f4a3d"};
 const hpClass = (hp, max) => hp / max > .6 ? '' : hp / max > .3 ? 'warn' : 'low';
@@ -237,13 +260,15 @@ function render() {
     if (entry) { const cell = board.children[entry.position.y * sc.cols + entry.position.x]; if (cell) { cell.classList.add('player'); cell.dataset.actor='player'; cell.classList.toggle('selected-token',worldSelected); cell.classList.toggle('party', party(entry).length > 0); cell.dataset.initial = (c?.name || 'P')[0].toUpperCase(); cell.prepend('PC'); } }
     $('worldScale').style.width = worldZoom * sc.scale.cells + 'px';
     if(worldUnit&&worldUnit!=='player'&&!localActor(worldUnit))worldUnit=null;
-    drawLocalObjects(sc);drawLocalTokens();drawFrames();
+    drawLocalObjects(sc);drawLocalTokens();drawDiscovery(sc);drawFrames();
     $('dayLabel').textContent = entry ? clockOf(entry).text : '';
     const dot = (cls, x, y) => mapDot(sc, cls, x, y);
+    const knownCells=sc.exploration?new Set([...(discoveryState(entry,sc).seen??[]),...(sightCells(entry,sc,c)??[])]):null;
+    const known=(x,y)=>!knownCells||knownCells.has(`${x},${y}`);
     const north = el('i', 'N ↑'), view = el('i');
     north.className = 'north';
     view.className = 'view';
-    $('minimap').replaceChildren(...(sc.image || sc.layout === 'hex' ? [] : [...sc.blocked].map(k => dot('w', ...k.split(',').map(Number)))), ...sc.sites.map(p => dot('s', p.x, p.y)), ...(entry ? [dot('p', entry.position.x, entry.position.y)] : []), ...visibleActors().filter(living).map(a=>dot(a.ally?'p':localDisposition(entry,sc,a)==='hostile'?'e':'s',a.x,a.y)), view, north);
+    $('minimap').replaceChildren(...(sc.image || sc.layout === 'hex' ? [] : [...sc.blocked].filter(k=>!knownCells||knownCells.has(k)).map(k => dot('w', ...k.split(',').map(Number)))), ...sc.sites.filter(p=>known(p.x,p.y)).map(p => dot('s', p.x, p.y)), ...(entry ? [dot('p', entry.position.x, entry.position.y)] : []), ...visibleActors().filter(living).map(a=>dot(a.ally?'p':localDisposition(entry,sc,a)==='hostile'?'e':'s',a.x,a.y)), view, north);
     drawView();
     const s = atSite();
     $('site').textContent = s?.name || (sc.terrain && entry ? sc.terrainNames[sc.terrain[entry.position.y * sc.cols + entry.position.x]] : sc.parent ? sc.name : 'Wilderness');
@@ -268,6 +293,8 @@ function render() {
     const heal = c?.effects?.totalHealing ? healState() : null;
     $('powerDivider').hidden = !heal;
     $('worldPowers').replaceChildren(...(heal ? [heal.button] : []));
+    $('searchLocal').hidden=!sc.exploration;$('searchLocal').disabled=!idle();
+    $('senseHints').textContent=entry?senseHints(entry,sc,c,localActors()).join(' '):'';
     $('localInteract').hidden=!entry||!sc.interior;
     $('localInteract').disabled=!idle()||!nearbyInteractions().length;
     $('localInteract').title=$('localInteract').disabled?'Move next to a door, container, remains or nonhostile NPC':'Interact with nearby objects or NPCs';
@@ -276,6 +303,7 @@ function render() {
     $('placeTitle').textContent = $('site').textContent;
     drawTarget();
     sheet.render();
+    if(entry&&c&&!$('bagPane').hidden)showBag();
     if (!combat && !opening) flushNews();
 }
 function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected = true; worldUnit='player';worldTarget=null;worldHovered=null; try {
@@ -288,7 +316,7 @@ function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected 
     else if (entry.scene && !entry.encounter && !entry.pendingEncounter && (getScene(entry.scene).rev ?? null) !== (entry.sceneRev ?? null)) entry = updateEntry(id, e => {const sc=localGeometry(e,getScene(e.scene));return e.position&&e.position.x>=0&&e.position.y>=0&&e.position.x<sc.cols&&e.position.y<sc.rows&&!sc.blocked.has(`${e.position.x},${e.position.y}`)?{...e,sceneRev:sc.rev??null}:{...e,...startOf(e.scene)};});
     if (c.hp > 0 && !entry.started)
         entry = updateEntry(id, e => ({ ...e, started: true, domars: purse(e), owned: owned(e) }));
-    if(!entry.encounter&&!entry.pendingEncounter&&(homeScene().interior||homeScene().living))entry=updateEntry(id,e=>followLocalParty(initializeLiving(e,homeScene()),homeScene()));
+    if(!entry.encounter&&!entry.pendingEncounter&&(homeScene().interior||homeScene().living))entry=updateEntry(id,e=>rememberSight(followLocalParty(initializeLiving(e,homeScene()),homeScene()),homeScene(),c));
     say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Select your token, then drag it or use movement keys. On hexes use Q W E / Z S C (A/D also work). Click a landmark to plan a route; Enter travels there.');
 }
 catch (e) {
@@ -361,7 +389,7 @@ $('board').addEventListener('click', e => {
     selectWorld(false);selected=null;drawTarget();
 });
 $('engageLocal').onclick=()=>engageLocal(worldTarget);
-$('localInteract').onclick=showLocalInteractions;
+$('localInteract').onclick=showLocalInteractions;$('searchLocal').onclick=doSearch;
 $('targetGo').onclick = () => { document.activeElement?.blur?.(); goToSelected(); };
 const clockTotal = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
 // Route movement through uncharted country: one d6 check each day and each night, a six is an encounter (ENCOUNTERS).
@@ -411,27 +439,37 @@ const forcedMarch = () => localStorage.getItem('graycloak.gw.forced') === 'on';
 const pace = () => localStorage.getItem('graycloak.gw.pace') === 'search' ? 'search' : 'travel';
 // Walking minutes for one step, before any stop for sleep. A step along an old road or trail goes faster (travel.js).
 function walkMinutes(sc, from, p, halved = false) {
-    if (!(sc.route && sc.terrain)) return Math.max(sc.minutesPerCell ? 1 : 0, Math.round((sc.minutesPerCell ?? 0) * (sc.layout==='hex'?1:Math.hypot(p.x-from.x,p.y-from.y)) / gw.PACE[pace()])) * (halved ? 2 : 1);
+    const load = Math.min(gw.loadMultiplier(c ?? characterFor(entry)), ...(entry.party??[]).filter(m=>!m.dead).map(m=>gw.loadMultiplier(gw.withLoad(m.character,m.owned,m.inventory))));
+    if (!(sc.route && sc.terrain)) return Math.max(sc.minutesPerCell ? 1 : 0, Math.round((sc.minutesPerCell ?? 0) * (sc.layout==='hex'?1:Math.hypot(p.x-from.x,p.y-from.y)) / gw.PACE[pace()] * (halved ? 2 : 1) / load));
     const a = sc.ways?.[from.y * sc.cols + from.x], b = sc.ways?.[p.y * sc.cols + p.x], way = a && b ? (a === 'road' && b === 'road' ? 'road' : 'trail') : null;
-    return gw.travelMinutes(sc.cellMeters / 1000, gw.wayRate(gw.routeRate(sc.terrain[p.y * sc.cols + p.x], pace()), way, gw.routeRate('clear', pace())), { halved });
+    return gw.travelMinutes(sc.cellMeters / 1000, gw.wayRate(gw.routeRate(sc.terrain[p.y * sc.cols + p.x], pace()), way, gw.routeRate('clear', pace())), { halved, multiplier: load });
 }
 function stepPlan(sc, p, awake = entry.awake ?? 0, from = entry.position) {
     const forced = forcedMarch();
     return gw.marchTime(walkMinutes(sc, from, p, forced && gw.restState(awake).exhausted), awake, { forced });
 }
 // Clicking walks the way that takes least time, which on the region means keeping to roads and easier ground.
-const wayTo = (sc, target) => explorationPath(sc,activeSceneActors(entry,sc), entry.position, target, sc.route ? (a, b) => walkMinutes(sc, a, b) : sc.layout==='hex'?null:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y));
+const wayTo = (sc, target) => {
+    const known=knownExplorationCells(entry,sc,c), cost=sc.route?(a,b)=>walkMinutes(sc,a,b):sc.layout==='hex'?null:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    if(!known)return explorationPath(sc,activeSceneActors(entry,sc),entry.position,target,cost);
+    // Route previews cannot traverse unseen corridors. One adjacent unknown square may be attempted.
+    if(Math.max(Math.abs(target.x-entry.position.x),Math.abs(target.y-entry.position.y))<=1)return explorationPath(sc,activeSceneActors(entry,sc),entry.position,target,cost);
+    const blocked=new Set(sc.blocked);for(let y=0;y<sc.rows;y++)for(let x=0;x<sc.cols;x++)if(!known.has(`${x},${y}`))blocked.add(`${x},${y}`);
+    return explorationPath({...sc,blocked},visibleActors().filter(a=>!a.ally),entry.position,target,cost);
+};
 function takeStep(p) {
     const sc = scene(), from = clockTotal(entry), plan = stepPlan(sc, p);
-    let contact=null;
-    if(sc.living && explorationPath(sc,activeSceneActors(entry,sc),entry.position,p)?.length!==1){stop();render();say('The route is blocked by an actor or wall.');return true;}
+    let contact=null, discoveryResult=null;
+    if(sc.interior && explorationPath(sc,activeSceneActors(entry,sc),entry.position,p)?.length!==1){stop();render();say('The route is blocked by an actor or wall.');return true;}
     entry = updateEntry(entry.id, d => {
-        if(sc.interior){const result=moveLocal(d,baseScene(),c,p);contact=result.detected;return result.entry;}
+        if(sc.interior){const result=discoveryResult=moveLocal(d,baseScene(),c,p);contact=result.detected;return result.entry;}
         const moved=addMinutes({...d,position:p,steps:(d.steps??0)+1,awake:plan.awake},plan.total);
         const result=advanceLiving(moved,sc);contact=result.detected;return result.entry;
     });
+    if(discoveryResult){c=characterFor(entry);for(const msg of discoveryResult.news??[])log(msg);}
     if(contact){stop();dayTick(Math.floor(from/1440));render();log(`Alert! ${contact.name} detects the party. ${entry.pendingEncounter.hostile?'Combat begins.':'Resolve the encounter.'}`);beginCombat();return true;}
 
+    if(discoveryResult?.stop){stop();dayTick(Math.floor(from/1440));render();return true;}
     if (!sc.interior && plan.camps) log(`Made camp ${plan.camps === 1 ? 'once' : plan.camps + ' times'} on the way: two route turns of sleep each.`);
     dayTick(Math.floor(from / 1440));
     if (sc.encounters && wander(sc, from)) return true;
@@ -452,7 +490,9 @@ function discover(sc) {
 // of exertion the referee "may have to enforce this rule by declaring the players unconscious".
 function sleep(forced = false) {
     const sc = scene(), from = clockTotal(entry);
-    entry = updateEntry(entry.id, d => addMinutes({ ...d, awake: 0 }, gw.REST_MINUTES));
+    if(!forced&&radiationAt(sc,entry.position).length){say('This location is unsafe for sleeping. Move away first.');return true;}
+    let result;entry = updateEntry(entry.id, d => {const slept=addMinutes({ ...d, awake: 0 }, gw.REST_MINUTES);if(!radiationAt(sc,d.position).length)return slept;result=hazardStep(slept,sc,c,gw.REST_MINUTES*60);return result.entry;});
+    if(result){c=characterFor(entry);for(const msg of result.news)log(msg);}
     dayTick(Math.floor(from / 1440));
     log(forced ? `After two days without rest ${c.name || 'the survivor'} collapses and sleeps for two route turns. ${clockOf(entry).text}.` : `Slept for two route turns (8 hours). ${clockOf(entry).text}.`);
     if (sc.encounters && wander(sc, from)) return true;
@@ -503,7 +543,7 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (opening || comba
     if (s.kind === 'exit') {
         if (!hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
         const to = getScene(s.to);
-        entry = updateEntry(entry.id, e => {const next={...e,scene:to.id,sceneRev:to.rev??null,position:sitePosition(to,s.arrive),localParty:null};const sc=localGeometry(next,to);return followLocalParty(initializeLiving(next,sc),sc);});
+        entry = updateEntry(entry.id, e => {const next={...e,scene:to.id,sceneRev:to.rev??null,position:sitePosition(to,s.arrive),localParty:null};const sc=localGeometry(next,to);return rememberSight(followLocalParty(initializeLiving(next,sc),sc),sc,c);});
         worldUnit='player';worldSelected=true;worldTarget=null;
         log(`${s.label}. ${clockOf(entry).text}.`);
         render();
@@ -725,21 +765,27 @@ function artifactActions(item, ch, locked, after = () => {}) {
 }
 function showBag() { try {
     const ch = current(), o = owned(entry), locked = !!(entry.encounter || entry.pendingEncounter) || ch.hp <= 0;
-    const body = [el('p', `${purse(entry)} domars`), el('h3', 'Owned equipment')];
+    const load=ch.encumbrance; const body = [el('p', `${purse(entry)} domars · ${load.kg} kg · ${load.label}${load.unknown.length?' · Unknown weights: '+load.unknown.join(', '):''}`), el('h3', 'Owned equipment')];
     for (const kind of ['weapon', 'armor'])
         for (const id of o[kind]) {
             const name = (kind === 'weapon' ? gw.getWeapon(id) : gw.getArmor(id)).name;
             const equipped = entry.record.equipment[kind + 'Id'] === id;
-            body.push(row(name + (equipped ? ' · Equipped' : ''), [['Equip', () => run(e => equip(e, kind, id), showBag), locked || equipped]]));
+            body.push(row(name + ` · ${(kind==='weapon'?gw.WEAPON_KG:gw.ARMOR_KG)[id]??'Unknown'} kg` + (equipped ? ' · Equipped' : ''), [['Equip', () => run(e => equip(e, kind, id), showBag), locked || equipped]]));
         }
     body.push(el('h3', 'Recovered items'));
-    for (const item of entry.inventory) {
+    for (const [index,item] of entry.inventory.entries()) {
         const a = item.artifact, buttons = [];
-        if (a) { const info = artifactActions(item, ch, locked, showBag); for (const n of info.notes) body.push(el('p', n)); buttons.push(['Examine', () => sheet.show('gear')], ...info.buttons); }
-        body.push(row(a?.identified ? `${a.definition.name} · ${a.charges} shots${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : item.name, buttons));
+        if(!a&&item.id!=='supplies') buttons.push(['Drop',()=>run(e=>dropCargo(e,index),showBag),locked]);
+        for(const m of party(entry)) if(!a&&!item.antidote&&! ['hydrogen-cell','spare-part','supplies'].includes(item.id)) buttons.push([`Give to ${m.name}`,()=>run(e=>transferLoad(e,m.id,index),showBag),locked]);
+        if (a) { const info = artifactActions(item, ch, locked, showBag); for (const n of info.notes) body.push(el('p', n)); buttons.push(['Examine', () => sheet.show('gear', `artifact:${index}`)], ...info.buttons); }
+        body.push(row(a?.identified ? `${a.definition.name} · ${a.charges} shots${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : `${item.name} · ${gw.itemWeight(item)??'Unknown'} kg`, buttons));
     }
     if (!entry.inventory.length)
         body.push(el('p', 'No recovered items.'));
+    for(const m of party(entry)){body.push(el('h3',`${m.name} · ${gw.withLoad(m.character,m.owned,m.inventory).encumbrance.kg} kg`));for(const [index,item] of (m.inventory??[]).entries())body.push(row(`${item.name} · ${gw.itemWeight(item)??'Unknown'} kg`,[['Take back',()=>run(e=>transferLoad(e,m.id,index,true),showBag),locked]]));}
+    body.push(el('h3','Dropped cargo here'));
+    for(const cargo of groundCargo(entry))body.push(row(`${cargo.item.name} · ${gw.itemWeight(cargo.item)??'Unknown'} kg`,[['Recover',()=>run(e=>recoverCargo(e,cargo.id),showBag),locked]]));
+    if(!groundCargo(entry).length)body.push(el('p','No dropped cargo at this location.'));
     $('bagPane').replaceChildren(...body);
 }
 catch (e) {
@@ -765,9 +811,9 @@ function leaderLine() { const l = gw.leadership(c, 'animal'); return `With the v
 function showParty() {
     const pane = $('partyPane'), list = entry ? party(entry) : [];
     if (!entry || !c) { pane.replaceChildren(el('p', 'No survivor selected.')); return; }
-    const rows = list.map(m => { const ch = m.character, hp = ch.maxHp - (m.damage ?? 0), row = document.createElement('div'); row.className = 'party-member';
+    const rows = list.map(m => { const ch = gw.withLoad(m.character,m.owned,m.inventory), hp = ch.maxHp - (m.damage ?? 0), row = document.createElement('div'); row.className = 'party-member';
         const out = el('button', 'Dismiss'); out.onclick = () => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); };
-        row.append(el('strong', m.name), el('span', `${m.stock || m.species} · ${m.role}${m.wage ? ` · ${m.wage} domars a day` : ''}`), el('span', `HP ${hp}/${ch.maxHp} · AC ${ch.armorClass} · ${gw.getWeapon(ch.equipment.weaponId).name}`), el('small', ch.mutations.length ? `Mutations: ${ch.mutations.map(id => [...gw.PHYSICAL, ...gw.MENTAL].find(x => x.id === id)?.name ?? id).join(', ')} (not used in fights yet)` : 'No mutations'), out); return row; });
+        row.append(el('strong', m.name), el('span', `${m.stock || m.species} · ${m.role}${m.wage ? ` · ${m.wage} domars a day` : ''}`), el('span', `HP ${hp}/${ch.maxHp} · AC ${ch.armorClass} · ${gw.getWeapon(ch.equipment.weaponId).name} · ${ch.encumbrance.kg} kg · ${ch.encumbrance.label}`), el('small', ch.mutations.length ? `Mutations: ${ch.mutations.map(id => [...gw.PHYSICAL, ...gw.MENTAL].find(x => x.id === id)?.name ?? id).join(', ')} (not used in fights yet)` : 'No mutations'), out); return row; });
     pane.replaceChildren(el('p', leaderLine()), ...(rows.length ? rows : [el('p', 'You travel alone. Ask at the trading post for companions.')]));
 }
 function dayTick(before) {
@@ -861,7 +907,7 @@ $('mutBtn').onclick = () => sheet.toggle('mutations');
 $('bagBtn').onclick = () => sheet.toggle('gear');
 $('tradeBtn').onclick = () => { if (inTown()) { activeUtility = showTrade; showTrade(); } };
 $('restBtn').onclick = () => restAt(true);
-$('journalBtn').onclick = utility(() => dialog('Journal', [el('p', 'Eden Valley: visit the settlement for supplies, conversation and trade.'), el('p', 'Forest clearing: on the Eden Valley region map, outside the Valley gate. Travel there, then press Investigate to see who is about.'), el('p', 'Ancient outpost: also on the region map. Search it for the device, then identify it.'), el('p', 'Prototype region; authored campaign coordinates not yet mapped.')]));
+$('journalBtn').onclick = utility(() => dialog('Journal', [...discoveryJournal(entry,getScene('ancient-annex')).map(name=>el('p','Ancient Annex discovery: '+name)), el('p', 'Eden Valley: visit the settlement for supplies, conversation and trade.'), el('p', 'Forest clearing: on the Eden Valley region map, outside the Valley gate. Travel there, then press Investigate to see who is about.'), el('p', 'Ancient outpost: also on the region map. Search it for the device, then identify it.'), el('p', 'Prototype region; authored campaign coordinates not yet mapped.')]));
 // Game-only terrain colours (the campaign map keeps its own). hud.css draws the matching symbols.
 function cond(icon, title, cls = '') { const i = el('i'); i.className = `ico-${icon} ${cls}`; i.title = title; return i; }
 // Survivor and party frames, shared by the world and by combat (live from the fight when one is on).

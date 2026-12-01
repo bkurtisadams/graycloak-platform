@@ -335,3 +335,52 @@
   --gw-hl-hover: #ffe08a40;  --gw-hl-reach: #7dff8a40;  --gw-hl-block: #050a06b3;
 }
 
+
+/* ---------- Site navigation (site-nav.js) ----------
+   One header nav on every page: Character Select, Create, Play, and a Rules Lab drop-down with every tool page.
+   The play screen gets the same pages as a flat "Go to" list in its Menu. */
+.gw-siteheader {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px;
+  padding: 10px 22px; background: var(--gw-hud-solid); border-bottom: 1px solid var(--gw-line);
+  font: var(--gw-fs-sm)/1.4 var(--gw-font);
+}
+.gw-siteheader .gw-brand { font-weight: 700; font-size: 13px; letter-spacing: .2em; color: var(--gw-gold-title); text-decoration: none; }
+.gw-siteheader .gw-crumb { color: var(--gw-muted); letter-spacing: .08em; text-transform: uppercase; }
+.gw-siteheader .gw-crumb a { color: var(--gw-muted); text-decoration: none; }
+nav.gw-sitenav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; font-size: 13px; letter-spacing: 0; }
+nav.gw-sitenav > a,
+nav.gw-sitenav .gw-sitenav__toggle {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 0; width: auto; margin: 0;
+  padding: 6px 12px; border: 1px solid transparent; border-radius: var(--gw-r-md);
+  background: none; color: var(--gw-text-2); font: inherit; text-decoration: none; cursor: pointer; white-space: nowrap;
+}
+nav.gw-sitenav .gw-sitenav__toggle::after { content: ""; width: 0; height: 0; border: 4px solid transparent; border-top-color: currentColor; margin-top: 4px; }
+nav.gw-sitenav.gw-sitenav > a:hover,
+nav.gw-sitenav.gw-sitenav .gw-sitenav__toggle:hover { color: var(--gw-gold-hi); border-color: var(--gw-line-soft); }
+nav.gw-sitenav.gw-sitenav > a[aria-current="page"],
+nav.gw-sitenav.gw-sitenav .gw-sitenav__toggle.is-current,
+nav.gw-sitenav.gw-sitenav .gw-sitenav__toggle[aria-expanded="true"] { color: var(--gw-gold-hi); border-color: var(--gw-gold); background: var(--gw-gold-bg); }
+.gw-sitenav__group { position: relative; }
+.gw-sitenav__menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: var(--gw-z-dialog, 80);
+  min-width: 250px; display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  background: var(--gw-hud-solid); border: 1px solid var(--gw-line); border-radius: var(--gw-r-lg); box-shadow: var(--gw-shadow-hud);
+}
+.gw-sitenav__menu[hidden] { display: none; }
+.gw-sitenav__menu a { display: block; padding: 7px 10px; border: 1px solid transparent; border-radius: var(--gw-r-md); color: var(--gw-text); text-decoration: none; }
+.gw-sitenav__menu a small { display: block; color: var(--gw-muted); font-size: var(--gw-fs-xs, 11px); }
+.gw-sitenav__menu a:hover,
+.gw-sitenav__menu a:focus-visible { background: var(--gw-raised); border-color: var(--gw-line-soft); color: var(--gw-gold-hi); outline: none; }
+.gw-sitenav__menu a[aria-current="page"] { border-color: var(--gw-gold); background: var(--gw-gold-bg); color: var(--gw-gold-hi); }
+/* Character select keeps its large title; the nav sits between title and realm. */
+.select-screen > header nav.gw-sitenav { margin-left: auto; margin-right: 12px; }
+.select-screen > header nav.gw-sitenav > a,
+.select-screen > header nav.gw-sitenav .gw-sitenav__toggle { min-height: 0; }
+/* Play screen Menu: "Go to" list. */
+.gw-sitenav-list { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; padding-top: 6px; border-top: 1px solid var(--gw-line-soft); }
+.gw-sitenav-list__title { padding: 2px 10px; font-size: var(--gw-fs-xs, 11px); letter-spacing: .12em; text-transform: uppercase; color: var(--gw-dim); }
+.gw-sitenav-list a.button { text-decoration: none; }
+@media (max-width: 720px) {
+  nav.gw-sitenav { margin-left: 0; width: 100%; }
+  .gw-sitenav__menu { left: 0; right: auto; }
+}

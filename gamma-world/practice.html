@@ -14,7 +14,7 @@
 <header class="topbar">
 <a class="brand" href="index.html" title="Character Select">GAMMA WORLD</a>
 <span class="clock" role="status">Tactical laboratory v<span data-version></span> · <span id="dayLabel"></span></span>
-<nav aria-label="Main navigation"><button id="controlsBtn" type="button" title="Movement keyboard settings">Controls</button><a href="index.html">Character Select</a><a href="play.html">Play</a><a href="lab.html">Rules Lab</a></nav>
+<nav aria-label="Main navigation" data-site-nav><button id="controlsBtn" type="button" title="Movement keyboard settings" data-keep>Controls</button><a href="index.html">Character Select</a><a href="play.html">Play</a><a href="lab.html">Rules Lab</a></nav>
 </header>
 <main id="worldShell">
 <div id="frames">
@@ -85,5 +85,5 @@
 <p id="inspectError" role="alert"></p><button type="submit" id="inspectApply">Apply overrides</button>
 </form></dialog>
 <script type="module" src="practice.js"></script>
-<script type="module" src="version.js"></script></body>
+<script type="module" src="site-nav.js"></script><script type="module" src="version.js"></script></body>
 </html>

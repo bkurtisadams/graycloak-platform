@@ -1,3 +1,4 @@
+import {characterFor} from './settlement.js';
 import { rememberCombatParty } from './local-party.js';
 // Combat as a scene of the play screen: the fight is drawn on the shared board, with the shared frames and action bar.
 // Sequenced encounters activate one combatant at a time; legacy saves retain half-round controls.
@@ -72,7 +73,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         entry = readCampaign().characters[characterId];
         if (!entry) throw Error('Select a saved character in the world first');
         const r = entry.record;
-        const ch = applyAdvancement(applyProgress(gw.deriveCharacter(r.base, r.generation, r.choices, { ...r.equipment, weightKg: r.weightKg, acquired: entry.acquired ?? [] }), entry.progress), entry);
+        const ch = characterFor(entry);
         ch.antidotes = entry.inventory.filter(i => i.antidote).map(i => i.antidote);
         ch.exhausted = gw.restState(entry.awake ?? 0).exhausted;
         ch.artifact = entry.inventory.find(i => i.id === 'outpost-device')?.artifact;

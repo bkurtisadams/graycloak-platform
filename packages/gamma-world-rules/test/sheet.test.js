@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as gw from '../index.js';
-import { gearRows, mutationRows, acSource } from '../../../gamma-world/sheet.js';
+import { gearRows, gearWeightLabel, mutationRows, acSource } from '../../../gamma-world/sheet.js';
 
 const read = f => readFileSync(new URL(`../../../gamma-world/${f}`, import.meta.url), 'utf8');
 
@@ -49,4 +49,24 @@ test('the sheet is one window with four tabs, opened by K, P and I, and never st
     assert.match(play, /e\.key === 'Escape' && sheet\.isOpen\(\)/);
     for (const id of ['sheetBtn', 'mutBtn', 'bagBtn', 'bagTab', 'partyTab']) assert.match(html, new RegExp(`id="${id}"`));
     assert.doesNotMatch(play, /function showSheet/);
+});
+
+test('Gear weights reconcile with actual encumbrance including worn shield and grouped supplies',()=>{
+ const entry={record:{equipment:{weaponId:'long-sword',armorId:'hide-shield'}},inventory:[{id:'supplies',name:'Supplies'},{id:'supplies',name:'Supplies'},{id:'mystery',name:'Mystery'}]};
+ const owned={weapon:['long-sword','dagger'],armor:['hide-shield','metal']};
+ const rows=gearRows(entry,owned);
+ assert.equal(rows.find(r=>r.id==='hide-shield').weightKg,14);
+ assert.equal(rows.find(r=>r.id==='hide-shield').loadKg,5);
+ assert.equal(rows.find(r=>r.id==='supplies').loadKg,4);
+ assert.equal(rows.find(r=>r.id==='mystery').weightKg,null);
+ assert.equal(rows.reduce((n,r)=>n+(r.loadKg??0),0),gw.carriedLoad(entry.record.equipment,owned,entry.inventory).kg);
+});
+
+
+test('Gear labels display actual weights, counted weights, unit totals and unknowns',()=>{
+ assert.equal(gearWeightLabel({kind:'weapon',weightKg:4,loadKg:4}),'4 kg');
+ assert.equal(gearWeightLabel({kind:'armor',equipped:true,weightKg:9,loadKg:0}),'9 kg · 0 kg counted');
+ assert.equal(gearWeightLabel({kind:'item',count:2,weightKg:.25,loadKg:.5}),'0.25 kg each · 0.5 kg total');
+ assert.equal(gearWeightLabel({kind:'item',weightKg:null,loadKg:null}),'Unknown weight');
+ assert.match(read('sheet.js'),/gearWeightLabel\(r\)/);
 });

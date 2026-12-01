@@ -1,4 +1,4 @@
-import { getWeapon, getArmor, deriveCharacter, characterRest } from '../packages/gamma-world-rules/index.js';
+import { withLoad, getWeapon, getArmor, deriveCharacter, characterRest } from '../packages/gamma-world-rules/index.js';
 import { applyProgress, applyAdvancement, settleExperience } from './campaign.js';
 import { siteAt } from './scenes.js';
 // Printed p.37 category prices. Specific stock, resale, starting purse and local NPCs are referee policies.
@@ -10,7 +10,7 @@ export const STOCK = Object.freeze([
 ].map(x => Object.freeze({ ...x, name: x.name ?? (x.kind === 'weapon' ? getWeapon(x.id).name : getArmor(x.id).name) })));
 export const purse = e => e.domars ?? 100;
 export function owned(e) { return e.owned ?? { weapon: [e.record.equipment.weaponId], armor: ['none', e.record.equipment.armorId].filter((v, i, a) => a.indexOf(v) === i) }; }
-export function characterFor(e) { const r = e.record; return applyAdvancement(applyProgress(deriveCharacter(r.base, r.generation, r.choices, { ...r.equipment, weightKg: r.weightKg, acquired: e.acquired ?? [] }), e.progress), e); }
+export function characterFor(e) { const r = e.record; return withLoad(applyAdvancement(applyProgress(deriveCharacter(r.base, r.generation, r.choices, { ...r.equipment, weightKg: r.weightKg, acquired: e.acquired ?? [] }), e.progress), e), owned(e), e.inventory ?? []); }
 // Adds experience outside combat (identified artifacts) and rolls any bonus the new total earns.
 export function awardExperience(e, points, rng = Math.random) {
     const c = characterFor(e), before = c.experience;

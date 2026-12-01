@@ -13,7 +13,8 @@ const ICONS = {
     flask: '<path d="M10 3h4M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>', pack: '<rect x="6" y="8" width="12" height="12" rx="2"/><path d="M9 8V6a3 3 0 0 1 6 0v2M9 13h6"/>',
     heat: '<path d="M12 3s5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>', mind: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
     heal: '<path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/><path d="M12 9v5M9.5 11.5h5"/>', body: '<circle cx="12" cy="6" r="3"/><path d="M6 21v-5a6 6 0 0 1 12 0v5"/>',
-    grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>'
+    grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>', trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'
 };
 const LEVEL = { play: ['In play', 'ok'], partial: ['Partly in play', 'warn'], engine: ['Not in play yet', 'off'], creation: ['Applied at creation', 'ok'], abstracted: ['Assumed, no separate effect', 'off'], reference: ['Reference only', 'off'] };
 const USE = { attack: 'Attack', utility: 'Use on yourself', passive: 'Passive', defect: 'Defect' };
@@ -30,6 +31,22 @@ export function acSource(character) {
     const names = character.mutations.filter(id => NATURAL_ARMOUR.includes(id)).map(id => gw.PHYSICAL.find(m => m.id === id)?.name).filter(Boolean).join(' and ');
     if (natural < 10 && names && (!worn || natural <= worn.ac)) return `Natural armour ${natural} from ${names}${worn ? `, better than the ${lower(worn.name)}` : ''}`;
     return worn ? worn.name : '';
+}
+const kgText = kg => kg == null ? 'Unknown weight' : `${Math.round(kg * 1000) / 1000} kg`;
+export function gearWeightLabel(r) {
+    if (r.kind === 'armor' && r.equipped && r.loadKg !== r.weightKg) return `${kgText(r.weightKg)} · ${kgText(r.loadKg)} counted`;
+    if (r.count > 1) return `${r.mixedWeight ? "Mixed unit weights" : `${kgText(r.weightKg)} each`} · ${kgText(r.loadKg)} total`;
+    return kgText(r.weightKg);
+}
+const kgShort = kg => kg == null ? '?' : `${Math.round(kg * 100) / 100} kg`;
+// Why a Gear row cannot be dropped, or '' when it can. Equipped gear must be put away first; Ancient devices and travel
+// supplies carry quest and travel state that dropping would break (load-inventory.js refuses them too).
+export function dropBlock(r, locked = false, lockNote = 'Not during a fight.') {
+    if (locked) return lockNote;
+    if (r.equipped) return r.kind === 'weapon' ? 'Equip another weapon before dropping this one.' : 'Take the armour off before dropping it.';
+    if (r.kind === 'artifact') return 'Ancient devices cannot be dropped yet.';
+    if (r.kind === 'item' && r.id === 'supplies') return 'Travel supplies cannot be dropped yet.';
+    return '';
 }
 const catalog = () => [...gw.PHYSICAL, ...gw.MENTAL, ...gw.PLANT];
 
@@ -65,16 +82,25 @@ function hpBar(hp, max, cls = '') {
 // What the Gear tab lists: owned weapons and armour, then carried items (alike items counted together, each device on its own).
 export function gearRows(entry, owned) {
     const rows = [], eq = entry.record.equipment;
-    for (const id of owned.weapon) { const w = gw.getWeapon(id); rows.push({ key: `weapon:${id}`, kind: 'weapon', id, name: w.name, icon: MISSILE.includes(id) ? 'bow' : 'sword', detail: [`Weapon class ${w.wc}`, diceText(w.small), w.range ? (MISSILE.includes(id) ? `${w.range} m` : `thrown ${w.range} m`) : ''].filter(Boolean).join(' · '), equipped: eq.weaponId === id, def: w }); }
-    for (const id of owned.armor) { const a = gw.getArmor(id); rows.push({ key: `armor:${id}`, kind: 'armor', id, name: a.name, icon: 'armor', detail: `Armour class ${a.ac}`, equipped: eq.armorId === id, def: a }); }
+    for (const id of new Set([...(owned.weapon??[]),eq.weaponId].filter(Boolean))) { const w = gw.getWeapon(id); rows.push({ key: `weapon:${id}`, kind: 'weapon', id, name: w.name, icon: MISSILE.includes(id) ? 'bow' : 'sword', detail: [`Weapon class ${w.wc}`, diceText(w.small), w.range ? (MISSILE.includes(id) ? `${w.range} m` : `thrown ${w.range} m`) : ''].filter(Boolean).join(' · '), equipped: eq.weaponId === id, def: w }); }
+    for (const id of new Set([...(owned.armor??[]),eq.armorId].filter(Boolean))) { const a = gw.getArmor(id); rows.push({ key: `armor:${id}`, kind: 'armor', id, name: a.name, icon: 'armor', detail: `Armour class ${a.ac}`, equipped: eq.armorId === id, def: a }); }
     const seen = new Map();
-    entry.inventory.forEach((item, index) => {
+    (entry.inventory??[]).forEach((item, index) => {
         if (item.artifact) { const a = item.artifact; rows.push({ key: `artifact:${index}`, kind: 'artifact', id: item.id, item, name: a.identified ? a.definition.name : 'Unidentified Ancient device', icon: 'device', detail: a.identified ? `${a.charges ?? 0} shots remaining${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : 'Purpose unknown' }); return; }
         const k = `item:${item.id}`;
         if (seen.has(k)) { const r = seen.get(k); r.count++; r.detail = `${r.count} carried`; return; }
         const r = { key: k, kind: 'item', id: item.id, item, name: item.name, icon: item.antidote ? 'flask' : 'pack', count: 1, detail: '1 carried' };
         seen.set(k, r); rows.push(r);
     });
+    for (const r of rows) {
+        if (r.kind === 'weapon' || r.kind === 'armor') Object.assign(r,gw.equipmentLoad(r.kind,r.id,r.equipped));
+        else r.loadKg = r.weightKg = gw.itemWeight(r.item);
+        if (r.kind === 'item' && r.count > 1) {
+            const weights = entry.inventory.filter(i => !i.artifact && i.id === r.id).map(gw.itemWeight);
+            r.loadKg = weights.some(w => w == null) ? null : weights.reduce((a,b) => a+b,0);
+            if (weights.some(w => w !== r.weightKg)) { r.weightKg = null; r.mixedWeight = true; }
+        }
+    }
     return rows;
 }
 // The survivor's own mutations for the Mutations tab, read from the game's mutation definitions.
@@ -88,7 +114,7 @@ export function mutationRows(character) {
 }
 
 export function mountSheet(ctx) {
-    let state = { x: null, y: null, tab: 'sheet' }, open = false, selGear = null, selMut = null, filter = 'all';
+    let state = { x: null, y: null, tab: 'sheet' }, open = false, editKey = null, dropKey = null, dropQty = 1, selMut = null, filter = 'all';
     try { state = { ...state, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch { /* first visit */ }
     const win = h('section', 'sheet-window'), bar = h('div', 'sh-bar'), ident = h('div', 'sh-ident'), tabs = h('div', 'sh-tabs'), body = h('div', 'sh-body');
     win.hidden = true;
@@ -196,36 +222,74 @@ export function mountSheet(ctx) {
         return h('div', 'sh-split mut', list, detail);
     }
     // ---- Gear ----
+    // One grid, one row per thing carried: Name · Weight · Qty · Edit · Delete. Edit opens the row's own panel underneath
+    // (equip, wear, use, examine, compare); Delete drops the item on the ground here, after a confirmation in the row.
     const FILTERS = [['all', 'All'], ['weapon', 'Weapons'], ['armor', 'Armour'], ['artifact', 'Artifacts'], ['item', 'Supplies']];
+    function gearDetail(r, c, locked, lockNote) {
+        const cmp = (label, a, b) => h('div', 'sh-cmp', h('span', '', label), h('strong', '', String(a)), h('span', 'other', String(b)));
+        let detail;
+        if (r.kind === 'weapon') { const w = r.def, o = gw.getWeapon(c.equipment.weaponId);
+            detail = h('div', 'sh-detail', h('small', '', r.detail), h('div', 'sh-cmp headrow', h('span'), h('span', '', r.equipped ? 'In hand' : r.name), h('span', 'other', r.equipped ? '' : 'In hand')),
+                cmp('Weapon class', w.wc, r.equipped ? '' : o.wc), cmp('Damage, man-sized or smaller', diceText(w.small), r.equipped ? '' : diceText(o.small)), cmp('Damage, larger', diceText(w.large), r.equipped ? '' : diceText(o.large)), cmp('Range', w.range ? `${w.range} m` : 'None', r.equipped ? '' : o.range ? `${o.range} m` : 'None'),
+                r.equipped ? h('div', 'muted', 'This is the weapon in hand.') : button(`Equip the ${lower(r.name)}`, () => ctx.equip('weapon', r.id), { disabled: locked, title: locked ? lockNote : '', cls: 'sh-primary' })); }
+        else if (r.kind === 'armor') { const o = gw.getArmor(c.equipment.armorId);
+            detail = h('div', 'sh-detail', h('div', 'sh-cmp headrow', h('span'), h('span', '', r.equipped ? 'Worn' : 'This'), h('span', 'other', r.equipped ? '' : 'Worn')), cmp('Armour class', r.def.ac, r.equipped ? '' : o.ac),
+                r.equipped ? button('Take off the armour', () => ctx.equip('armor', 'none'), { disabled: locked, title: locked ? lockNote : '', cls: 'sh-primary' }) : button(`Wear the ${lower(r.name)}`, () => ctx.equip('armor', r.id), { disabled: locked, title: locked ? lockNote : '', cls: 'sh-primary' })); }
+        else if (r.kind === 'artifact') { const a = r.item.artifact, info = ctx.artifact(r.item);
+            detail = h('div', 'sh-detail', h('p', '', a.identified ? `${a.charges ?? 0} shots remaining${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : 'Its purpose is unknown.'), info.notes.map(n => h('p', 'muted', n)), h('div', 'sh-actions', info.buttons.map(([label, fn, disabled]) => button(label, fn, { disabled })))); }
+        else { const s = r.item.antidote ? ctx.slot(`antidote-${r.item.antidote}`) : null;
+            detail = h('div', 'sh-detail', r.item.antidote ? h('p', 'muted', `Counters poison of intensity ${r.item.antidote}. Taken in a fight when poisoned: key 4, or Use here.`) : h('p', 'muted', 'Supplies.'),
+                s ? button('Use', () => s.click(), { disabled: !s.enabled, title: s.enabled ? '' : s.reason || 'Taken in a fight, when poisoned (key 4)', cls: 'sh-primary' }) : null); }
+        detail.append(h('div', 'sh-weights', line('Item weight', r.count > 1 && !r.mixedWeight ? `${kgText(r.weightKg)} each` : kgText(r.weightKg)), line('Counts toward load', kgText(r.loadKg))));
+        if ((r.kind === 'weapon' || r.kind === 'armor') && locked) detail.append(h('div', 'sh-foot', lockNote));
+        return detail;
+    }
     function gearTab(c, entry) {
         const rows = gearRows(entry, ctx.owned()).filter(r => !(r.kind === 'armor' && r.id === 'none')), locked = ctx.locked(), lockNote = c.hp <= 0 ? 'The dead change nothing.' : 'Weapons and armour cannot be changed during a fight.';
+        if (!rows.some(r => r.key === editKey)) editKey = null;
+        if (!rows.some(r => r.key === dropKey)) dropKey = null;
         const inHand = rows.find(r => r.kind === 'weapon' && r.equipped), worn = rows.find(r => r.kind === 'armor' && r.equipped);
-        if (!rows.some(r => r.key === selGear)) selGear = (rows.find(r => !r.equipped) ?? rows[0])?.key ?? null;
         const used = (label, ico, text) => h('div', 'sh-used', h('span', 'slot gold', icon(ico, 20)), h('div', '', h('small', '', label), h('strong', '', text)));
         const inuse = h('div', 'sh-inuse', used('Weapon in hand', inHand?.icon ?? 'sword', inHand?.name ?? gw.getWeapon(c.equipment.weaponId).name), used(`Armour · AC ${c.armorClass}`, 'armor', worn?.name ?? 'None worn'));
+        const load = c.encumbrance ? h('p', 'sh-load', `${c.encumbrance.kg} kg carried · ${c.encumbrance.label} · ${gw.characterMovement(c, gw.baseMovement(c)).toFixed(1)} m/round${c.encumbrance.unknown.length ? ' · Unknown: ' + c.encumbrance.unknown.join(', ') : ''}`) : null;
         const chips = h('div', 'sh-filters', FILTERS.map(([id, label]) => { const b = button(label, () => { filter = id; render(); }, { cls: 'sh-filter' }); b.setAttribute('aria-pressed', String(filter === id)); return b; }));
-        const act = r => r.kind === 'weapon' ? (r.equipped ? h('span', 'state', 'In hand') : button('Equip', () => ctx.equip('weapon', r.id), { disabled: locked, title: locked ? lockNote : '' }))
-            : r.kind === 'armor' ? (r.equipped ? h('span', 'state', 'Worn') : button(r.id === 'none' ? 'Take off' : 'Wear', () => ctx.equip('armor', r.id), { disabled: locked, title: locked ? lockNote : '' }))
-            : r.kind === 'artifact' ? button('Examine', () => { selGear = r.key; render(); })
-            : r.item.antidote ? (() => { const s = ctx.slot(`antidote-${r.item.antidote}`); return button('Use', () => s.click(), { disabled: !s?.enabled, title: s?.enabled ? '' : s?.reason || 'Taken in a fight, when poisoned (key 4)' }); })() : h('span');
         const shown = rows.filter(r => filter === 'all' || r.kind === filter);
-        const list = h('div', 'sh-items', shown.length ? shown.map(r => { const row = h('div', `sh-item${r.key === selGear ? ' on' : ''}`, h('span', 'slot', icon(r.icon, 18, r.id)), h('div', 'text', h('div', 'name', r.name), h('small', '', r.detail)), act(r)); row.tabIndex = 0; row.onclick = () => { selGear = r.key; render(); }; row.onkeydown = e => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); row.onclick(); } }; return row; }) : h('div', 'muted', 'Nothing of this kind is carried.'));
-        const r = rows.find(x => x.key === selGear), cmp = (label, a, b) => h('div', 'sh-cmp', h('span', '', label), h('strong', '', String(a)), h('span', 'other', String(b)));
-        let detail = h('div', 'sh-detail', h('div', 'muted', 'Nothing is carried.'));
-        if (r) {
-            const title = sub => h('div', 'sh-title', h('span', 'slot big', icon(r.icon, 24, r.id)), h('div', 'text', h('strong', '', r.name), h('small', '', sub)));
-            if (r.kind === 'weapon') { const w = r.def, o = gw.getWeapon(c.equipment.weaponId);
-                detail = h('div', 'sh-detail', title(`Weapon${w.range ? MISSILE.includes(r.id) ? ' · missile' : ' · can be thrown' : ''}`), h('div', 'sh-cmp headrow', h('span'), h('span', '', r.equipped ? 'In hand' : r.name), h('span', 'other', r.equipped ? '' : 'In hand')),
-                    cmp('Weapon class', w.wc, r.equipped ? '' : o.wc), cmp('Damage, man-sized or smaller', diceText(w.small), r.equipped ? '' : diceText(o.small)), cmp('Damage, larger', diceText(w.large), r.equipped ? '' : diceText(o.large)), cmp('Range', w.range ? `${w.range} m` : 'None', r.equipped ? '' : o.range ? `${o.range} m` : 'None'),
-                    r.equipped ? h('div', 'muted', 'This is the weapon in hand.') : button(`Equip the ${lower(r.name)}`, () => ctx.equip('weapon', r.id), { disabled: locked, cls: 'sh-primary' }), h('div', 'sh-foot', lockNote)); }
-            else if (r.kind === 'armor') { const o = gw.getArmor(c.equipment.armorId);
-                detail = h('div', 'sh-detail', title('Armour'), h('div', 'sh-cmp headrow', h('span'), h('span', '', r.equipped ? 'Worn' : 'This'), h('span', 'other', r.equipped ? '' : 'Worn')), cmp('Armour class', r.def.ac, r.equipped ? '' : o.ac),
-                    r.equipped ? button('Take off the armour', () => ctx.equip('armor', 'none'), { disabled: locked, cls: 'sh-primary' }) : button(`Wear the ${lower(r.name)}`, () => ctx.equip('armor', r.id), { disabled: locked, cls: 'sh-primary' }), h('div', 'sh-foot', lockNote)); }
-            else if (r.kind === 'artifact') { const a = r.item.artifact, info = ctx.artifact(r.item);
-                detail = h('div', 'sh-detail', title('Ancient device'), h('p', '', a.identified ? `${a.charges ?? 0} shots remaining${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : 'Its purpose is unknown.'), info.notes.map(n => h('p', 'muted', n)), info.buttons.map(([label, fn, disabled]) => button(label, fn, { disabled }))); }
-            else detail = h('div', 'sh-detail', title(r.item.antidote ? 'Antidote' : 'Supplies'), line('Carried', r.count), r.item.antidote ? h('p', 'muted', `Counters poison of intensity ${r.item.antidote}. Taken in a fight when poisoned: key 4, or Use here.`) : null);
+        const cell = (cls, ...kids) => h('td', cls, ...kids), th = (t, cls = '') => { const n = h('th', cls, t); n.scope = 'col'; return n; };
+        const iconBtn = (name, label, fn, opts = {}) => { const b = button('', fn, { ...opts, title: opts.title || label }); b.setAttribute('aria-label', label); b.append(icon(name, 15)); return b; };
+        const tbody = h('tbody');
+        for (const r of shown) {
+            const qty = r.count ?? 1, block = dropBlock(r, locked, lockNote), editing = r.key === editKey, dropping = r.key === dropKey;
+            const tag = r.equipped ? h('span', 'sh-tag', r.kind === 'weapon' ? 'In hand' : 'Worn') : null;
+            // The column is what counts toward load, so it adds up to the total row; worn armour also shows its own weight.
+            const weight = h('span', '', kgShort(r.loadKg), r.kind === 'armor' && r.equipped && r.loadKg !== r.weightKg ? h('small', 'sub', `${kgShort(r.weightKg)} worn`) : null);
+            const tr = h('tr', `sh-gridrow${editing ? ' editing' : ''}${dropping ? ' dropping' : ''}`,
+                cell('name', h('div', 'namecell', h('span', 'slot sm', icon(r.icon, 15, r.id)), h('span', 'nm', r.name), tag)),
+                cell('num', weight),
+                cell('num', String(qty)),
+                cell('act', iconBtn('edit', editing ? `Close ${r.name}` : `Edit ${r.name}`, () => { editKey = editing ? null : r.key; dropKey = null; render(); }, { cls: `sh-icon${editing ? ' on' : ''}` })),
+                cell('act', iconBtn('trash', `Drop ${r.name}`, () => { dropKey = dropping ? null : r.key; editKey = null; dropQty = 1; render(); }, { disabled: !!block, title: block || `Drop ${r.name} here`, cls: 'sh-icon danger' })));
+            tr.title = `${r.detail ?? ''}${r.detail ? ' · ' : ''}${gearWeightLabel(r)}`;
+            tr.ondblclick = () => { editKey = editing ? null : r.key; dropKey = null; render(); };
+            tr.setAttribute('aria-expanded', String(editing));
+            tbody.append(tr);
+            if (editing) { const td = h('td', 'sh-editcell', gearDetail(r, c, locked, lockNote)); td.colSpan = 5; tbody.append(h('tr', 'sh-editrow', td)); }
+            if (dropping) {
+                const max = qty, input = max > 1 ? h('input') : null;
+                if (input) { Object.assign(input, { type: 'number', min: 1, max, value: Math.min(dropQty, max) }); input.oninput = () => { dropQty = Math.max(1, Math.min(max, Math.floor(+input.value || 1))); }; input.setAttribute('aria-label', 'How many to drop'); input.onkeydown = e => e.stopPropagation(); }
+                const confirm = button('Drop', () => { const n = input ? Math.max(1, Math.min(max, Math.floor(+input.value || 1))) : 1; dropKey = null; ctx.drop(r, n); }, { cls: 'sh-danger' });
+                const td = h('td', 'sh-confirm', h('span', '', max > 1 ? 'Drop ' : `Drop the ${lower(r.name)} here? `), input, max > 1 ? h('span', '', ` of ${max} here? `) : null,
+                    h('small', '', 'It stays on the ground at this spot; pick it up again from the Bag tab while you stand here.'), h('span', 'sh-actions', confirm, button('Cancel', () => { dropKey = null; render(); })));
+                td.colSpan = 5;
+                tbody.append(h('tr', 'sh-droprow', td));
+            }
         }
-        return h('div', 'sh-split gear', h('div', 'sh-stack', inuse, h('div', '', chips, list)), detail);
+        if (!shown.length) { const td = h('td', 'muted', 'Nothing of this kind is carried.'); td.colSpan = 5; tbody.append(h('tr', '', td)); }
+        const total = shown.reduce((n, r) => n + (r.count ?? 1), 0), kg = shown.reduce((n, r) => n + (r.loadKg ?? 0), 0);
+        const totalName = h('td', 'name', filter === 'all' ? 'Total counted toward load' : 'Total shown'), spacer = h('td');
+        spacer.colSpan = 2;
+        const table = h('table', 'sh-grid', h('thead', '', h('tr', '', th('Name'), th('Weight', 'num'), th('Qty', 'num'), th('Edit', 'act'), th('Delete', 'act'))), tbody,
+            h('tfoot', '', h('tr', '', totalName, h('td', 'num', kgShort(kg)), h('td', 'num', String(total)), spacer)));
+        return h('div', 'sh-gear', h('div', 'sh-geartop', inuse, load), chips, h('div', 'sh-gridwrap', table));
     }
     // ---- Company ----
     function companyTab(c, entry) {
@@ -246,17 +310,17 @@ export function mountSheet(ctx) {
         if (!open) return;
         const c = ctx.character(), entry = ctx.entry();
         if (!c || !entry) { ident.replaceChildren(); tabs.replaceChildren(); body.replaceChildren(h('div', 'sh-empty', 'No survivor selected.')); return; }
-        const me = fightActor(), keep = [...body.querySelectorAll('.sh-list,.sh-items,.sh-detail')].map(n => n.scrollTop), top = body.scrollTop;
+        const me = fightActor(), keep = [...body.querySelectorAll('.sh-list,.sh-gridwrap,.sh-detail')].map(n => n.scrollTop), top = body.scrollTop;
         const focus = document.activeElement && body.contains(document.activeElement) ? document.activeElement.textContent : null;
         drawIdent(c, entry, me);
         drawTabs();
         body.replaceChildren(state.tab === 'mutations' ? mutationsTab(c) : state.tab === 'gear' ? gearTab(c, entry) : state.tab === 'company' ? companyTab(c, entry) : sheetTab(c, entry, me));
         body.dataset.tab = state.tab;
         body.scrollTop = top;
-        [...body.querySelectorAll('.sh-list,.sh-items,.sh-detail')].forEach((n, i) => { n.scrollTop = keep[i] ?? 0; });
+        [...body.querySelectorAll('.sh-list,.sh-gridwrap,.sh-detail')].forEach((n, i) => { n.scrollTop = keep[i] ?? 0; });
         if (focus) [...body.querySelectorAll('button,.sh-item')].find(n => n.textContent === focus)?.focus({ preventScroll: true });
     }
-    function show(tab = state.tab) { state.tab = TABS.some(t => t[0] === tab) ? tab : 'sheet'; open = true; win.hidden = false; render(); place(); save(); }
+    function show(tab = state.tab, gearKey = null) { if (gearKey) { editKey = gearKey; dropKey = null; filter = 'all'; } state.tab = TABS.some(t => t[0] === tab) ? tab : 'sheet'; open = true; win.hidden = false; render(); place(); save(); }
     function close() { if (!open) return; open = false; win.hidden = true; if (win.contains(document.activeElement)) document.activeElement.blur(); }
     // The same key that opened a tab closes the window; a different key switches tabs.
     function toggle(tab) { if (open && state.tab === tab) close(); else show(tab); }

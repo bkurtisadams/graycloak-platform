@@ -114,16 +114,21 @@ const APE_VILLAGE = build({
 
 // An explicitly provisional, authored demonstration site for living encounters. The outer valley map is unchanged.
 const ANCIENT_ANNEX = build({
-    id:'ancient-annex', rev:2, name:'Ancient annex', parent:'eden-valley', interior:true,
+    id:'ancient-annex', rev:4, name:'Ancient annex', parent:'eden-valley', interior:true,
     cols:24, rows:16, cellMeters:3, minutesPerCell:0, scale:{cells:2,label:'6 m'},
-    walls:[...ring(0,0,23,15), ...fill(8,1,8,5).filter(([,y])=>y!==3), ...fill(8,9,8,14), ...fill(16,1,16,4), ...fill(16,8,16,14), ...fill(11,11,13,12)],
+    walls:[...ring(0,0,23,15), ...fill(8,1,8,5).filter(([,y])=>y!==3), ...fill(8,9,8,14), ...fill(16,1,16,4), ...fill(17,5,22,5).filter(([x])=>x!==18), ...fill(16,8,16,14), ...fill(11,11,13,12)],
     cover:[[11,5,'light'],[14,9,'heavy'],[19,5,'light']],
     sites:[{id:'entrance',x:0,y:7,name:'Valley exit',kind:'exit',to:'eden-valley',arrive:'complex',label:'Leave the Ancient annex'},
         {id:'hall',x:12,y:7,name:'Central hall',kind:'place'}, {id:'cache',x:21,y:6,name:'Ancient equipment cache',kind:'ruin'}],
     start:'entrance',
+    exploration:{hazards:[{id:'floor-pit',kind:'pit',name:'Collapsed floor trap',x:7,y:5,hidden:true,damage:6},{id:'residual-radiation',kind:'radiation',name:'Residual radiation',x:19,y:11,hidden:true,notice:'A faded radiation warning placard marks the contaminated floor.',intensity:3,cells:[{x:19,y:11},{x:20,y:11},{x:19,y:12},{x:20,y:12}]}]},
     objects:[
+        {id:'hidden-panel',kind:'container',name:'Concealed service panel',x:6,y:2,hidden:true,items:[{id:'service-notes',name:'Ancient maintenance notes'}]},
         {id:'service-door',kind:'door',name:'Service door',x:8,y:3,open:false},
         {id:'west-locker',kind:'container',name:'Abandoned locker',x:5,y:3,items:[{id:'antidote-12',name:'Antidote, poison intensity 12',antidote:12},{id:'dagger',name:'Dagger',weaponId:'dagger'}]},
+        {id:'credential-desk',kind:'container',name:'Abandoned security desk',x:6,y:4,items:[{id:'stage-iv-id',name:'Stage IV identification card',credential:{stage:4,valid:true}}]},
+        {id:'security-door',kind:'door',name:'Ancient security door',x:18,y:5,open:false,security:{unit:'security'}},
+        {id:'security-locker',kind:'container',name:'Secured equipment locker',x:21,y:2,items:[{id:'duralloy-sheet',name:'Duralloy sheet'},{id:'backpack',name:'Ancient backpack'}]},
         {id:'east-crate',kind:'container',name:'Maintenance crate',x:21,y:10,items:[{id:'salvage',name:'Ancient mechanical salvage'}]}
     ],
     living:{groups:[{id:'default',creature:'badder', disposition:'hostile', detectionMeters:12, spawns:[

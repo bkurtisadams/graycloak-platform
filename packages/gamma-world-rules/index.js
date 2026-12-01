@@ -77,3 +77,5 @@ export * from "./companions.js";
 export * from "./travel.js";
 
 export * from "./combat-sequence.js";
+
+export * from './encumbrance.js';

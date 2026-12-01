@@ -39,9 +39,7 @@ header nav a {
   text-decoration: none;
 }
 header nav a:hover { color: var(--gw-gold-hi); border-color: var(--gw-line-soft); }
-/* Current section is set on <body data-nav> so the nav markup stays identical on every page. */
-body[data-nav="lab"] header nav a[href="lab.html"],
-body[data-nav="select"] header nav a[href="index.html"] { color: var(--gw-gold-hi); border-color: var(--gw-gold); background: var(--gw-gold-bg); }
+/* The current page is marked by site-nav.js (aria-current), so the nav markup stays identical on every page. */
 main.landing { display: block; max-width: 960px; margin: 28px auto; }
 .landing section { margin-bottom: 16px; }
 summary { cursor: pointer; }

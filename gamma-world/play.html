@@ -23,6 +23,7 @@
 <div class="topmenu__list" id="menuList" role="group" aria-label="Game menu" hidden>
 <button id="controlsBtn" type="button" title="Movement keyboard settings">Controls</button>
 <button id="mapExpand">Hide panel</button>
+<div data-site-nav="menu"></div>
 <a class="button exit" href="index.html">Exit to Character Select</a>
 </div></div>
 </header>
@@ -54,7 +55,7 @@
 </div>
 <div class="action-bar world-controls">
 <button id="interact" class="primary" data-icon="talk">Interact</button><button id="resume" data-icon="resume" hidden>Resume</button><button id="tradeBtn" data-icon="trade">Trade</button><button id="restBtn" data-icon="rest">Rest</button><button id="supply" data-icon="supplies">Supplies</button><button id="sleepBtn" data-icon="tired">Sleep</button><button id="paceBtn" data-icon="end" aria-pressed="false">Pace: Travelling</button><button id="marchBtn" data-icon="flee" aria-pressed="false">Forced march: Off</button><button id="stop" data-icon="stop" hidden>Stop</button><button id="experiment" hidden>Identify device</button><button id="install" hidden>Install hydrogen cell</button>
-<button type="button" id="localInteract" data-icon="search" hidden>Nearby interactions</button><button type="button" id="engageLocal" data-icon="attack" hidden>Engage target</button><span class="divider" id="powerDivider" hidden></span><span id="worldPowers" style="display:contents"></span>
+<button type="button" id="searchLocal" data-icon="search" hidden>Search area</button><button type="button" id="localInteract" data-icon="search" hidden>Nearby interactions</button><button type="button" id="engageLocal" data-icon="attack" hidden>Engage target</button><span id="senseHints" role="status"></span><span class="divider" id="powerDivider" hidden></span><span id="worldPowers" style="display:contents"></span>
 </div>
 <div class="frame turn-chip" id="turnChip" role="status" hidden></div>
 <div class="action-bar combat-controls" id="combatBar" aria-label="Combat actions" hidden></div>
@@ -79,5 +80,6 @@
 <dialog id="gameDialog"><div class="heading"><h2 id="dialogTitle"></h2><button id="closeDialog" aria-label="Close dialog">Close</button></div><div id="dialogBody"></div></dialog>
 <script type="module" src="play.js"></script>
 <script type="module" src="play-ui.js"></script>
+<script type="module" src="site-nav.js"></script>
 </body>
 </html>

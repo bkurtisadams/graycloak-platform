@@ -44,7 +44,7 @@ export function takeOn(e) {
     const member = { ...who, role: r.state, damage: 0, ...(r.state === 'hireling' ? { wage: WAGE } : {}) };
     return { ...e, domars: purse(e) - (member.wage ?? 0), party: [...(e.party ?? []), member], recruit: { day: r.day, roll: r.roll, candidate: null, joined: who.name } };
 }
-export function dismiss(e, id) { return { ...e, party: (e.party ?? []).filter(m => m.id !== id) }; }
+export function dismiss(e, id) { const m=(e.party??[]).find(x=>x.id===id); return { ...e, inventory:[...(e.inventory??[]),...(m?.inventory??[])], party: (e.party ?? []).filter(m => m.id !== id) }; }
 // Each dawn hirelings are paid; one who cannot be paid leaves.
 export function payWages(e, days) {
     let domars = purse(e), members = [...(e.party ?? [])];
@@ -59,6 +59,6 @@ export function payWages(e, days) {
 }
 // The party as it enters a fight: each companion's character at current hit points, with the leader's morale adjustment.
 export function partyFor(e, leader = characterFor(e)) {
-    return party(e).map(m => ({ ...m.character, hp: Math.max(1, m.character.maxHp - (m.damage ?? 0)), companionId: m.id, moraleAdjust: gw.leadership(leader, m.species).morale }));
+    return party(e).map(m => ({ ...gw.withLoad(m.character,m.owned,m.inventory), hp: Math.max(1, m.character.maxHp - (m.damage ?? 0)), companionId: m.id, moraleAdjust: gw.leadership(leader, m.species).morale }));
 }
 export { describe };

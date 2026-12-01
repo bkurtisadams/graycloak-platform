@@ -1,3 +1,4 @@
+import {loadMultiplier} from './encumbrance.js';
 import { ATTRIBUTES, SPECIES, integer, dice, radiation, poison, mentalAttack } from './index.js';
 import { PHYSICAL, MENTAL, PLANT, mutationSlots } from './mutations.js';
 import { getArmor, getWeapon } from './equipment.js';
@@ -48,7 +49,7 @@ function derive(base, generation, ids, { armorId = 'none', weaponId = 'club', we
     review.push('Conflicting poison mutations'); if (has('mental-27') && (has('mental-16') || has('mental-28')))
     review.push('Conflicting mental resistance mutations'); return { ...base, schemaVersion: 2, attributes: { ...a }, hp: base.hp === 0 ? 0 : base.hp + bonus, maxHp: base.maxHp + bonus, armorClass: Math.min(naturalAC, armor.ac), naturalArmorClass: naturalAC, mutations: [...ids], equipment: { armorId, weaponId }, weightKg, effects: e, reviewRequired: review, selectionComplete: missing === 0, status: review.length ? 'draft' : 'local-ready', mutationEffectsApplied: 'partial', bleeding: false, totalHealingUses: [] }; }
 export function characterMovement(c, meters, { dark = false } = {}) { if (!Number.isFinite(meters) || meters < 0)
-    throw Error('Invalid distance'); return meters * c.effects.movementMultiplier * (dark && c.effects.photosynthesis ? .5 : 1); }
+    throw Error('Invalid distance'); return meters * loadMultiplier(c) * c.effects.movementMultiplier * (dark && c.effects.photosynthesis ? .5 : 1); }
 // Explicit damage context; no duplicate carapace reductions. Multipliers combine (prototype ruling).
 export function receiveDamage(c, amount, { location = 'body', damageType = 'ordinary', damageDice = 0 } = {}) { integer(amount, 0, 100000, 'damage'); integer(damageDice, 0, 100000, 'damage dice'); const e = c.effects; let n = amount; if (n && e.plantTemperature && ['heat', 'cold', 'energy'].includes(damageType))
     n += 2 * damageDice; if (n && e.photosynthesis && ['heat', 'cold'].includes(damageType))

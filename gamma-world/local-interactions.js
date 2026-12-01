@@ -1,11 +1,12 @@
+import {isRevealed} from './discovery.js';
 // Persistent, scene-keyed interactions. Loot contents are authored once, not rerolled.
 import {sceneActors,living} from './living-encounters.js';
-import {getWeapon} from '../packages/gamma-world-rules/index.js';
+import {getWeapon,authorizeRobot} from '../packages/gamma-world-rules/index.js';
 const key=p=>`${p.x},${p.y}`;
 const nearby=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<=1.01;
 const records=(entry,scene)=>entry?.localObjects?.[scene.id]??{};
 export function localObjects(entry,scene){
-    return [...(scene.objects??[]),...sceneActors(entry,scene).filter(a=>!living(a)&&!a.fled).map(a=>({id:`corpse:${a.id}`,kind:'corpse',name:`${a.name} remains`,x:a.x,y:a.y,items:a.equipment?.weaponId?[{id:`salvage:${a.id}`,name:`Recovered ${getWeapon(a.equipment.weaponId).name}`,weaponId:a.equipment.weaponId}]:[]}))].map(o=>({...o,...records(entry,scene)[o.id]}));
+    return [...(scene.objects??[]),...sceneActors(entry,scene).filter(a=>!living(a)&&!a.fled).map(a=>({id:`corpse:${a.id}`,kind:'corpse',name:`${a.name} remains`,x:a.x,y:a.y,items:a.equipment?.weaponId?[{id:`salvage:${a.id}`,name:`Recovered ${getWeapon(a.equipment.weaponId).name}`,weaponId:a.equipment.weaponId}]:[]}))].filter(o=>isRevealed(entry,scene,o)).map(o=>({...o,...records(entry,scene)[o.id]}));
 }
 export function localGeometry(entry,scene){
     const doors=(scene.objects??[]).filter(o=>o.kind==='door');if(!doors.length)return scene;
@@ -14,13 +15,20 @@ export function localGeometry(entry,scene){
     return {...scene,blocked};
 }
 export function availableObjects(entry,scene){return localObjects(entry,scene).filter(o=>nearby(entry.position,o));}
-export function interactObject(entry,scene,id){
+export function interactObject(entry,scene,id,character=null){
     if(entry.encounter||entry.pendingEncounter)throw Error('Finish the encounter first');
     const o=availableObjects(entry,scene).find(o=>o.id===id);if(!o)throw Error('Move next to the object first');
     let patch, inventory=entry.inventory??[], owned=entry.owned;
     if(o.kind==='door'){
+        if(o.security && !o.open && !o.authorized){
+            const stage = Math.max(0,...inventory.filter(i=>i.credential?.valid===true).map(i=>i.credential.stage));
+            const species=character?.species;
+            // Conservative referee policy: any physical mutation blocks this installation's scanner.
+            const visibleMutation=(character?.mutations??[]).some(m=>m.startsWith('physical-'));
+            if(!authorizeRobot({species,visibleMutation,stage,valid:stage>0,unit:o.security.unit}))throw Error('Access denied: recognized human and valid clearance required.');
+        }
         if(o.open&&(key(entry.position)===key(o)||sceneActors(entry,scene).some(a=>living(a)&&key(a)===key(o))||entry.localParty?.sceneId===scene.id&&Object.values(entry.localParty.positions).some(p=>key(p)===key(o))))throw Error('Doorway occupied');
-        patch={open:!o.open};
+        patch={open:!o.open,...(o.security?{authorized:true}:{})};
     }else{
         if(o.searched)return entry;
         patch={searched:true};

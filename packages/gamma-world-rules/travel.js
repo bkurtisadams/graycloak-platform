@@ -24,9 +24,10 @@ export const PRINTED_ROUTE_KM = Object.freeze(['clear', 'mountains', 'snow-mount
 export const PACE = Object.freeze({ travel: 2.5, search: 1 });
 export const routeRate = (terrain, pace = 'search') => (ROUTE_KM[terrain] ?? 4) * (PACE[pace] ?? 1);
 // Minutes to cover a distance at a route rate; a party that has gone without its rest travels at half rate.
-export function travelMinutes(kilometers, kmPerTurn, { halved = false } = {}) {
+export function travelMinutes(kilometers, kmPerTurn, { halved = false, multiplier = 1 } = {}) {
     if (!(kilometers >= 0) || !(kmPerTurn >= 1 && kmPerTurn <= 25)) throw new RangeError('Route rates run from 1 km a turn to 5 km an hour');
-    return Math.round(kilometers / (kmPerTurn * (halved ? 0.5 : 1)) * ROUTE_TURN_MINUTES);
+    if (!(multiplier > 0 && multiplier <= 1)) throw new RangeError('Invalid route multiplier');
+    return Math.round(kilometers / (kmPerTurn * multiplier * (halved ? 0.5 : 1)) * ROUTE_TURN_MINUTES);
 }
 // awake: minutes of activity since the last rest of two route turns.
 export function restState(awake = 0) {
