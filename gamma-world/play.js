@@ -370,7 +370,7 @@ function drawTarget() {
     const frame = $('targetFrame'), sc = scene();
     for (const old of $('board').querySelectorAll('.cell.selected:not(.local-actor)')) old.classList.remove('selected');
     if(drawLocalTarget()){drawRoute(null);return;}
-    if (!selected || !entry) { frame.hidden = !entry; $('targetTitle').textContent='No destination selected'; $('targetKind').textContent='';$('targetRoute').textContent='Click a landmark to plan travel';$('targetNote').textContent='';$('targetNote').hidden=true;$('targetGo').hidden=true;drawRoute(null); return; }
+    if (!selected || !entry) { frame.hidden = !entry; $('targetTitle').textContent='No destination selected'; $('targetKind').textContent='';$('targetRoute').textContent='Click a place or a hex to plan travel';$('targetNote').textContent='';$('targetNote').hidden=true;$('targetGo').hidden=true;drawRoute(null); return; }
     $('board').children[selected.y * sc.cols + selected.x]?.classList.add('selected');
     const here = selected.x === entry.position.x && selected.y === entry.position.y, r = here ? null : drawRoute(selected, selected.kind === 'ground' ? '' : selected.name);
     $('targetTitle').textContent = selected.name;
@@ -394,8 +394,9 @@ $('board').addEventListener('click', e => {
     lastWorldClick=0;
     if(p.el.dataset.actor&&p.el.dataset.actor!=='player'){const id=p.el.dataset.actor,now=Date.now(),twice=lastLocalClick?.id===id&&now-lastLocalClick.time<450;lastLocalClick=twice?null:{id,time:now};stop();selectLocal(id);if(twice)inspectCombatUnit(id);return;}
     lastLocalClick=null;
-    const site=thing(p);
-    if(site&&idle()){worldTarget=null;$('engageLocal').hidden=true;selectWorld(false);if(sameSpot(selected,p)){goToSelected();return;}selected=site;drawTarget();return;}
+    // A place, or any hex or square, becomes the destination; choosing one keeps the survivor selected (the keys go on working).
+    const site=thing(p)??(knownExplorationCells(entry,scene(),c)?.has?.(`${p.x},${p.y}`)===false?null:groundAt(p));
+    if(site&&idle()){worldTarget=null;$('engageLocal').hidden=true;selectWorld(true);if(sameSpot(selected,p)){goToSelected();return;}selected=site;drawTarget();return;}
     selectWorld(false);selected=null;drawTarget();
 });
 $('engageLocal').onclick=()=>engageLocal(worldTarget);
@@ -585,7 +586,9 @@ catch (err) {
 // Keyboard and token dragging both request legal travel; each actual step still processes time and encounters.
 function keyStep(key) {
     if(!isMovementKey(key,scene().layout))return false;
-    if(!worldSelected||!idle())return true;
+    // The movement keys always move the survivor (unless another unit is selected): nothing has to be selected first.
+    if(!idle()||worldUnit&&worldUnit!=='player')return true;
+    if(!worldSelected)selectWorld(true);
     const sc=scene(),from=entry.position,to=gridStep(sc.layout,from,key);
     if(!to)return false;
     stop();selected=null;hovered=null;
