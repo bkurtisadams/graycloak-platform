@@ -20,6 +20,7 @@ import { mountKeyboardSettings } from './keyboard-settings.js';
 import { gridStep, isMovementKey } from './grid-adapter.js';
 import { showMovePreview, clearMovePreview } from './movement-controller.js';
 import { renderTokenMenu } from './token-menu.js';
+import { enterFacility, leaveFacility, markCleared } from './facility.js';
 import { initializeLiving, sceneActors, activeSceneActors, advanceLiving, explorationPath, livingField, requestLivingEncounter, detects, living, localDisposition, localDialogue } from './living-encounters.js';
 import { localGeometry, localObjects, availableObjects } from './local-interactions.js';
 import { followLocalParty, localPartyActors } from './local-party.js';
@@ -322,6 +323,8 @@ function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected 
     if (c.hp > 0 && !entry.started)
         entry = updateEntry(id, e => ({ ...e, started: true, domars: purse(e), owned: owned(e) }));
     if(!entry.encounter&&!entry.pendingEncounter&&(homeScene().interior||homeScene().living))entry=updateEntry(id,e=>rememberSight(followLocalParty(initializeLiving(e,homeScene()),homeScene()),homeScene(),c));
+    // A fight just won may have cleared a facility for good.
+    if(!entry.encounter&&!entry.pendingEncounter&&homeScene().facility){let news=[];entry=updateEntry(id,e=>{const r=markCleared(e,homeScene());news=r.news;return r.entry;});for(const n of news)log(n);}
     say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Select your token, then drag it or use movement keys. On hexes use Q W E / Z S C (A/D also work). Click a landmark to plan a route; Enter travels there.');
 }
 catch (e) {
@@ -590,7 +593,10 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (opening || comba
     if (s.kind === 'exit') {
         if (!hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
         const to = getScene(s.to);
-        entry = updateEntry(entry.id, e => {const next={...e,scene:to.id,sceneRev:to.rev??null,position:sitePosition(to,s.arrive),localParty:null};const sc=localGeometry(next,to);return rememberSight(followLocalParty(initializeLiving(next,sc),sc),sc,c);});
+        // Facilities: leaving one stamps the day; entering one applies its instance rules (facility.js).
+        let arrivalNews = [];
+        entry = updateEntry(entry.id, e => {const left=leaveFacility(e,homeScene());const {entry:came,news}=enterFacility(left,to);arrivalNews=news;const next={...came,scene:to.id,sceneRev:to.rev??null,position:sitePosition(to,s.arrive),localParty:null};const sc=localGeometry(next,to);return rememberSight(followLocalParty(initializeLiving(next,sc),sc),sc,c);});
+        for (const n of arrivalNews) log(n);
         worldUnit='player';worldSelected=true;worldTarget=null;
         log(`${s.label}. ${clockOf(entry).text}.`);
         render();

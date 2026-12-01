@@ -1,3 +1,4 @@
+import { facility } from './facility.js';
 // Scenes: every map the survivor can stand on. A scene is a background image (optional), a grid laid over it (squares, or
 // hexes when layout is 'hex': flat-topped, odd columns set half a hex lower, as on the campaign map),
 // the cells that cannot be entered, the sites placed on it, and exits that lead to other scenes.
@@ -112,30 +113,52 @@ const APE_VILLAGE = build({
     start: 'gate',
 });
 
-// An explicitly provisional, authored demonstration site for living encounters. The outer valley map is unchanged.
-const ANCIENT_ANNEX = build({
-    id:'ancient-annex', rev:4, name:'Ancient annex', parent:'eden-valley', interior:true,
-    cols:24, rows:16, cellMeters:3, minutesPerCell:0, scale:{cells:2,label:'6 m'},
-    walls:[...ring(0,0,23,15), ...fill(8,1,8,5).filter(([,y])=>y!==3), ...fill(8,9,8,14), ...fill(16,1,16,4), ...fill(17,5,22,5).filter(([x])=>x!==18), ...fill(16,8,16,14), ...fill(11,11,13,12)],
-    cover:[[11,5,'light'],[14,9,'heavy'],[19,5,'light']],
-    sites:[{id:'entrance',x:0,y:7,name:'Valley exit',kind:'exit',to:'eden-valley',arrive:'complex',label:'Leave the Ancient annex'},
-        {id:'hall',x:12,y:7,name:'Central hall',kind:'place'}, {id:'cache',x:21,y:6,name:'Ancient equipment cache',kind:'ruin'}],
-    start:'entrance',
-    exploration:{hazards:[{id:'floor-pit',kind:'pit',name:'Collapsed floor trap',x:7,y:5,hidden:true,damage:6},{id:'residual-radiation',kind:'radiation',name:'Residual radiation',x:19,y:11,hidden:true,notice:'A faded radiation warning placard marks the contaminated floor.',intensity:3,cells:[{x:19,y:11},{x:20,y:11},{x:19,y:12},{x:20,y:12}]}]},
-    objects:[
-        {id:'hidden-panel',kind:'container',name:'Concealed service panel',x:6,y:2,hidden:true,items:[{id:'service-notes',name:'Ancient maintenance notes'}]},
-        {id:'service-door',kind:'door',name:'Service door',x:8,y:3,open:false},
-        {id:'west-locker',kind:'container',name:'Abandoned locker',x:5,y:3,items:[{id:'antidote-12',name:'Antidote, poison intensity 12',antidote:12},{id:'dagger',name:'Dagger',weaponId:'dagger'}]},
-        {id:'credential-desk',kind:'container',name:'Abandoned security desk',x:6,y:4,items:[{id:'stage-iv-id',name:'Stage IV identification card',credential:{stage:4,valid:true}}]},
-        {id:'security-door',kind:'door',name:'Ancient security door',x:18,y:5,open:false,security:{unit:'security'}},
-        {id:'security-locker',kind:'container',name:'Secured equipment locker',x:21,y:2,items:[{id:'duralloy-sheet',name:'Duralloy sheet'},{id:'backpack',name:'Ancient backpack'}]},
-        {id:'east-crate',kind:'container',name:'Maintenance crate',x:21,y:10,items:[{id:'salvage',name:'Ancient mechanical salvage'}]}
+// An explicitly provisional, authored demonstration site for living encounters, built from the facility template
+// (facility.js). Inhabitants come back after 7 days away unless all the Badders are killed (referee policy).
+const ANCIENT_ANNEX = build(facility({
+    id: 'ancient-annex', rev: 4, name: 'Ancient annex', parent: 'eden-valley',
+    map: [
+        '########################',
+        '#.......#.......#......#',
+        '#.....p.#.......#....l.#',
+        '#....w..d.......#......#',
+        '#...k.c.#.......#......#',
+        '#......t#..,.....#s#####',
+        '#..................b.C.#',
+        'E...........Ha.........#',
+        '#...............#......#',
+        '#.......#.....;.#......#',
+        '#.......#.......#....x.#',
+        '#.......#..###..#..rr..#',
+        '#.......#..###..#..rr..#',
+        '#.......#.......#......#',
+        '#.......#.......#......#',
+        '########################',
     ],
-    living:{groups:[{id:'default',creature:'badder', disposition:'hostile', detectionMeters:12, spawns:[
-        {id:'annex-guard-1',x:13,y:7,patrol:[{x:13,y:7},{x:13,y:6},{x:14,y:6},{x:14,y:7}]},
-        {id:'annex-guard-2',x:19,y:6,patrol:[{x:19,y:6},{x:20,y:6},{x:20,y:7},{x:19,y:7}]}
-    ]},{id:'scavenger',creature:'ark',disposition:'neutral',detectionMeters:12,dialogue:'The scavenger points toward the old service door. Keep clear of the Badders in the central hall.',spawns:[{id:'annex-scavenger',name:'Ark scavenger',x:4,y:4}]}]}
-});
+    legend: {
+        E: { site: { id: 'entrance', name: 'Valley exit', kind: 'exit', to: 'eden-valley', arrive: 'complex', label: 'Leave the Ancient annex' } },
+        H: { site: { id: 'hall', name: 'Central hall', kind: 'place' } },
+        C: { site: { id: 'cache', name: 'Ancient equipment cache', kind: 'ruin' } },
+        p: { object: { id: 'hidden-panel', kind: 'container', name: 'Concealed service panel', hidden: true, items: [{ id: 'service-notes', name: 'Ancient maintenance notes' }] } },
+        d: { object: { id: 'service-door', kind: 'door', name: 'Service door', open: false } },
+        w: { object: { id: 'west-locker', kind: 'container', name: 'Abandoned locker', items: [{ id: 'antidote-12', name: 'Antidote, poison intensity 12', antidote: 12 }, { id: 'dagger', name: 'Dagger', weaponId: 'dagger' }] } },
+        c: { object: { id: 'credential-desk', kind: 'container', name: 'Abandoned security desk', items: [{ id: 'stage-iv-id', name: 'Stage IV identification card', credential: { stage: 4, valid: true } }] } },
+        s: { object: { id: 'security-door', kind: 'door', name: 'Ancient security door', open: false, security: { unit: 'security' } } },
+        l: { object: { id: 'security-locker', kind: 'container', name: 'Secured equipment locker', items: [{ id: 'duralloy-sheet', name: 'Duralloy sheet' }, { id: 'backpack', name: 'Ancient backpack' }] } },
+        x: { object: { id: 'east-crate', kind: 'container', name: 'Maintenance crate', items: [{ id: 'salvage', name: 'Ancient mechanical salvage' }] } },
+        t: { hazard: { id: 'floor-pit', kind: 'pit', name: 'Collapsed floor trap', hidden: true, damage: 6 } },
+        r: { area: true, hazard: { id: 'residual-radiation', kind: 'radiation', name: 'Residual radiation', hidden: true, notice: 'A faded radiation warning placard marks the contaminated floor.', intensity: 3 } },
+        a: { spawn: { id: 'annex-guard-1', route: [[0, 0], [0, -1], [1, -1], [1, 0]] } },
+        b: { spawn: { id: 'annex-guard-2', route: [[0, 0], [1, 0], [1, 1], [0, 1]] } },
+        k: { spawn: { id: 'annex-scavenger', group: 'scavenger', name: 'Ark scavenger' } },
+    },
+    groups: [
+        { id: 'default', creature: 'badder', disposition: 'hostile', detectionMeters: 12 },
+        { id: 'scavenger', creature: 'ark', disposition: 'neutral', detectionMeters: 12, dialogue: 'The scavenger points toward the old service door. Keep clear of the Badders in the central hall.' },
+    ],
+    respawn: { creatures: 7, containers: null },
+    clearedFlag: 'annexCleared',
+}));
 
 // The original 20 x 12 test grid, kept so saves and tests from before scenes still resolve.
 const LEGACY = build({

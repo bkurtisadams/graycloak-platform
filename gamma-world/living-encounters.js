@@ -15,7 +15,7 @@ export function initializeLiving(entry, scene, rng=Math.random) {
     const used=new Set(entry.position?[key(entry.position)]:[]);
     const actors=groups(scene).flatMap(g=>(g.spawns??[]).map((p,index)=>{
         const saved=old?.actors?.find(a=>a.id===p.id);
-        const actor={...(saved??createSceneEnemy(g.creature,p.id,p.x,p.y,{rng,index})),...(g.id==='default'?{}:{groupId:g.id}),...(p.name?{name:p.name}:{}),patrol:structuredClone(p.patrol??[]),patrolIndex:(saved?.patrolIndex??0)%Math.max(1,p.patrol?.length??0)};
+        const actor={...(saved??createSceneEnemy(g.creature,p.id,p.x,p.y,{rng,index,definition:g.definition??null})),...(g.id==='default'?{}:{groupId:g.id}),...(p.name?{name:p.name}:{}),patrol:structuredClone(p.patrol??[]),patrolIndex:(saved?.patrolIndex??0)%Math.max(1,p.patrol?.length??0)};
         if(g.id==='default')delete actor.groupId;
         if(living(actor)){
             if(isBlocked(scene,actor.x,actor.y)||used.has(key(actor))){
