@@ -68,8 +68,8 @@ const KIT_OVERRIDE = Object.freeze({ 'knights-of-genetic-purity': { weapon: 'lan
 // 2d4 (ruling). The engine fields at most 8; the rest stand off.
 export function allianceGroupSize(a, rng = Math.random) { return a.groupSize?.max ?? (a.groupSize?.min ? Math.max(a.groupSize.min, dice(2, 4, rng)) : dice(2, 4, rng)); }
 
-// "Cryptic Alliance encountered will be per the referee's map": the map gives each alliance only a region name, so
-// which one is met is a d13 roll over the book's list until the map places their territories (ruling).
+// "Cryptic Alliance encountered will be per the referee's map": the alliance whose territory the party is in or near on
+// the campaign map (content/territory.js), otherwise a d13 roll over the book's list (ruling).
 export function allianceEncounter(leaderSpecies, rng = Math.random, alliance = pick(ALLIANCES, rng)) {
     if (alliance.id === 'created') { const a = androids(dice(1, 4, rng), rng); return { ...a, key: 'alliance-created', alliance: alliance.id, definition: { ...a.definition, notes: `${alliance.name}: ${alliance.aims} ${a.definition.notes}` } }; }
     const people = pick(alliance.members, rng), size = allianceGroupSize(alliance, rng), kit = { ...ALLIANCE_KIT[alliance.technology], ...(KIT_OVERRIDE[alliance.id] ?? {}) };
@@ -86,9 +86,10 @@ export function allianceEncounter(leaderSpecies, rng = Math.random, alliance = p
 }
 
 // The engine-ready encounter for a special table result, or null (Robotic Unit, No Encounter).
-export function specialEncounter(name, number, leaderSpecies, rng = Math.random) {
+// `allianceId`: the alliance whose territory the party is in or near, if any.
+export function specialEncounter(name, number, leaderSpecies, rng = Math.random, allianceId = null) {
     if (name === 'Tribesmen') return tribesmen(number ?? dice(2, 10, rng), rng);
     if (name === 'Android') return androids(number ?? 1, rng);
-    if (name === 'Cryptic Alliance') return allianceEncounter(leaderSpecies, rng);
+    if (name === 'Cryptic Alliance') { const near = allianceId && ALLIANCES.find(a => a.id === allianceId); return near ? allianceEncounter(leaderSpecies, rng, near) : allianceEncounter(leaderSpecies, rng); }
     return null;
 }

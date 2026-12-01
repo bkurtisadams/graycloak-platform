@@ -1,3 +1,4 @@
+import { territoryMap, allianceNear } from '../packages/gamma-world-rules/content/territory.js';
 // The campaign world. The country outside Eden Valley is not drawn for the game: it is read from the same
 // data and generator the GCC Gamma World map uses (gcc/gw-*.js), so the game and the campaign map are one world.
 // Parents are 30-mile hexes; each holds 3-mile sub-hexes whose terrain is authored or generated from a fixed seed.
@@ -21,6 +22,8 @@ function script(src) {
         document.head.append(s);
     });
 }
+// Working edits made on the campaign map in this browser (same origin), or {}.
+function working(root, key) { try { return JSON.parse(root.localStorage?.getItem(key) ?? 'null') ?? {}; } catch { return {}; } }
 function annotations(root) {
     const committed = root.GW_AUTHORED?.stores?.['gw-annotations'];
     try {
@@ -43,10 +46,17 @@ export function regionFrom(root, { cols = 31, rows = 23, centre = null } = {}) {
     const home = data.svgToAxial(named.x, named.y), cx = Math.floor(cols / 2), cy = Math.floor(rows / 2);
     const axial = (x, y) => ({ Q: home.Q + x - cx, R: home.R + (y - cy) - (Math.floor(x / 2) - Math.floor(cx / 2)) });
     const cell = (Q, R) => { const x = Q - home.Q + cx; return { x, y: R - home.R + cy + Math.floor(x / 2) - Math.floor(cx / 2) }; };
-    const terrain = [], hazards = [], walls = [];
+    const terrain = [], hazards = [], walls = [], alliances = [];
+    // Cryptic Alliance territory, as the campaign map shows it (committed layer with working edits): the nearest within
+    // one parent hex of each sub-hex's parent, or null (content/territory.js).
+    const territories = territoryMap(root.GW_AUTHORED?.stores?.['gw-territory'] ?? {}, working(root, 'gw-territory'));
+    const near = new Map(), spacing = Math.hypot(...['x', 'y'].map(k => data.parentSvgCenter(0, 1)[k] - data.parentSvgCenter(0, 0)[k]));
+    const hexDistance = (a, b) => { const p = data.parentSvgCenter(a.col, a.row), q = data.parentSvgCenter(b.col, b.row); return Math.round(Math.hypot(p.x - q.x, p.y - q.y) / spacing); };
     for (let y = 0; y < rows; y++)
         for (let x = 0; x < cols; x++) {
-            const { Q, R } = axial(x, y), sub = data.getSubhexAt(Q, R), t = sub.terrain || 'unknown';
+            const { Q, R } = axial(x, y), sub = data.getSubhexAt(Q, R), t = sub.terrain || 'unknown', owner = data.ownerOf(Q, R), key = `${owner.col},${owner.row}`;
+            if (!near.has(key)) near.set(key, allianceNear(territories, owner, hexDistance));
+            alliances.push(near.get(key));
             terrain.push(t);
             hazards.push(sub.hazard || null);
             if (t === 'water') walls.push([x, y]);
@@ -90,7 +100,7 @@ export function regionFrom(root, { cols = 31, rows = 23, centre = null } = {}) {
         name: 'Eden Valley region',
         parent: null,
         layout: 'hex',
-        cols, rows, walls, terrain, hazards,
+        cols, rows, walls, terrain, hazards, alliances,
         // Travel here is route movement through uncharted country, so random encounters are checked (ENCOUNTERS).
         encounters: root.GWEncounterData ?? null,
         bestiary: root.GWCreatures?.creatures ?? null,

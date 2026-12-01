@@ -1,6 +1,8 @@
 import {transferLoad,groundCargo,dropCargo,recoverCargo,dropItems,dropItem,dropGear} from './load-inventory.js';
 import { quest, setQuest, findItem, mapItem, artifactItems, consume, countOf } from './items.js';
-import { specialEncounter } from '../packages/gamma-world-rules/content/specials.js';
+import { specialEncounter, allianceEncounter } from '../packages/gamma-world-rules/content/specials.js';
+import { ALLIANCES } from '../packages/gamma-world-rules/content/alliances.js';
+import { allianceDailyCheck } from '../packages/gamma-world-rules/content/territory.js';
 import {sightCells,rememberSight,discoveryState,isRevealed,senseHints,discoveryJournal,knownCells as knownExplorationCells,hazardStep,radiationAt} from './discovery.js';
 import { createGameFeed, classify } from './game-log.js';
 import { assignFixedSlots } from './action-slots.js';
@@ -401,16 +403,34 @@ const clockTotal = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
 function wander(sc, from) {
     // A slow step can run through more than one day or night: each period entered gets its own check, in order.
     const to = clockTotal(entry);
-    let r = null, t = from, state = entry.wandering ?? null;
+    let r = null, t = from, state = entry.wandering ?? null, allianceMet = null, allianceDay = entry.allianceDay ?? null;
+    const near = sc.alliances?.[entry.position.y * sc.cols + entry.position.x] ?? null;
     while (t < to) {
         const end = Math.min(to, gw.travelPeriod(t).start + gw.PERIOD - 1);
         r = gw.advanceWandering(state, t, end);
         state = r.state;
         if (r.check) log(`Random encounter check (${r.check.night ? 'night' : 'day'}): d6 = ${r.check.roll}${r.check.roll === 6 ? `, an encounter in hour ${r.check.hour} of the ${r.check.night ? 'night' : 'day'}` : ', none'}.`);
+        // Near an alliance's territory: 75% a day of meeting its representatives, besides the table (CRYPTIC ALLIANCES).
+        const day = Math.floor(gw.travelPeriod(t).index / 2);
+        if (near && allianceDay !== day && !r.due) {
+            allianceDay = day;
+            const a = ALLIANCES.find(x => x.id === near.id), d = allianceDailyCheck();
+            log(`${a.name} ${near.inside ? 'territory' : 'territory nearby'}: d100 = ${d.roll}${d.met ? ', their people are about' : ', none met today'} (75% a day).`);
+            if (d.met) { allianceMet = a; break; }
+        }
         if (r.due) break;
         t = end + 1;
     }
-    entry = updateEntry(entry.id, e => ({ ...e, wandering: state }));
+    entry = updateEntry(entry.id, e => ({ ...e, wandering: state, allianceDay }));
+    if (allianceMet) {
+        stop();
+        const sp = allianceEncounter(c?.species ?? 'psh', Math.random, allianceMet), count = Math.min(sp.count, 8);
+        log(`Cryptic Alliance: ${sp.count} ${sp.definition.plural}${count < sp.count ? ` (${count} take the field, the rest stand off)` : ''}. ${sp.definition.notes}`);
+        entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: sp.key, definition: sp.definition, count, site: 'wandering', unwary: pace() === 'travel', ...(sp.hostile ? { hostile: true } : {}) } }));
+        render();
+        beginCombat();
+        return true;
+    }
     if (!r) return false;
     if (!r.due) return false;
     const i = entry.position.y * sc.cols + entry.position.x, place = sc.places.find(p => p.x === entry.position.x && p.y === entry.position.y);
@@ -420,7 +440,7 @@ function wander(sc, from) {
     stop();
     const playable = sc.bestiary && gw.playableCreature(sc.bestiary, met.creature);
     // Tribesmen, Androids and Cryptic Alliances are built from the content data (content/specials.js).
-    const special = !playable && specialEncounter(met.creature, met.number, c?.species ?? 'psh');
+    const special = !playable && specialEncounter(met.creature, met.number, c?.species ?? 'psh', Math.random, sc.alliances?.[i]?.id ?? null);
     if (special) {
         const n = special.count, count = Math.min(n, 8);
         log(`Encounter (${where}): d20 = ${met.roll}, ${met.creature}: ${n} ${n === 1 ? special.definition.name : special.definition.plural}${count < n ? ` (${count} take the field, the rest stand off)` : ''}. ${special.definition.notes}`);
