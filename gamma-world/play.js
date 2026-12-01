@@ -767,7 +767,9 @@ function beginCombat() {
     try {
         closeWindow();
         showTab('chat');
-        combat = mountCombat({ activationMode:'assisted', initialTarget:worldTarget, field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat, onInspect: inspectCombatUnit });
+        combat = mountCombat({ activationMode:'assisted', initialTarget:worldTarget, field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat, onInspect: inspectCombatUnit,
+            // A character kept on the server fights there: the server rolls the dice (v0.6.56).
+            remote: () => onlineHere() ? online.sync : null });
         enterCombat();
     }
     catch (e) {

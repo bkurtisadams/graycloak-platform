@@ -83,3 +83,83 @@ test('the memory store holds the service to Firestore\'s rule: no reads after wr
     const store = memoryStore();
     await assert.rejects(store.run(async tx => { tx.set('a/b', { x: 1 }); await tx.get('a/b'); }), /reads before all writes/);
 });
+
+// ── Fights on the server (v0.6.56) ──
+import { characterFor } from '../../settlement.js';
+import { fightResult } from '../../fight-rules.js';
+// A fight begun in the browser (as combat-scene.js begins it), saved into the entry.
+function inFight(id, seed = 1) {
+    let x = seed; const rng = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+    const e = entry(id), base = characterFor(e);
+    const fresh = gw.createEncounter(base, { allies: [], rng, creature: 'badder', count: 1, meeting: false, surprisePossible: false, intelligentMorale: true, clock: 0, field: gw.generateField('clear') });
+    return fightResult(e, gw.beginSequenced(fresh, { rng }), null);
+}
+// Plays the fight to its end through the server: the AI acts for whoever is active (the player's side may ask for it too).
+async function playOut(call, uid, id, limit = 400) {
+    let last;
+    for (let i = 0; i < limit; i++) {
+        const fight = (await call(uid, { op: 'mine' })).characters.find(c => c.id === id).records.fight?.data?.encounter;
+        if (!fight || fight.status !== 'active') return { fight, last };
+        last = await call(uid, { op: 'fight', id, command: { type: fight.turn?.action ? 'end' : 'ai', expectedRevision: fight.revision } });
+        assert.equal(last.ok, true, last.error);
+    }
+    throw Error('fight did not end');
+}
+
+test('a fight command is played by the server with its own dice, and the fight is saved', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: inFight('ash') });
+    const before = store.docs.get(paths.fight('ash'));
+    const enc = before.data.encounter;
+    const r = await call('u1', { op: 'fight', id: 'ash', command: { type: enc.turn?.action ? 'end' : 'ai', expectedRevision: enc.revision }, base: before.rev });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.records.fight.rev, before.rev + 1);
+    assert.ok(r.records.fight.data.encounter.revision > enc.revision);
+    assert.ok(r.records.fight.data.encounter.log.length > enc.log.length, 'the server logged what happened');
+});
+
+test('a fight command made on an old copy is refused as stale and the server copy comes back', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: inFight('ash') });
+    const enc = store.docs.get(paths.fight('ash')).data.encounter, cmd = { type: enc.turn?.action ? 'end' : 'ai', expectedRevision: enc.revision };
+    assert.equal((await call('u1', { op: 'fight', id: 'ash', command: cmd })).ok, true);
+    const again = await call('u1', { op: 'fight', id: 'ash', command: cmd });
+    assert.equal(again.code, 'stale');
+    assert.ok(again.records.fight.data.encounter.revision > enc.revision);
+    assert.equal((await call('u1', { op: 'fight', id: 'ash', command: cmd, base: 1 })).code, 'stale', 'an old fight revision too');
+});
+
+test("the server refuses fight commands that are not the player's to give", async () => {
+    const { call, store } = setup();
+    assert.equal((await call('u1', { op: 'fight', id: 'ash', command: { type: 'ai' } })).code, 'not-found');
+    await call('u1', { op: 'upload', entry: entry('bo') });
+    assert.equal((await call('u1', { op: 'fight', id: 'bo', command: { type: 'ai' } })).code, 'failed-precondition', 'no fight');
+    await call('u1', { op: 'upload', entry: inFight('ash') });
+    assert.equal((await call('u2', { op: 'fight', id: 'ash', command: { type: 'ai' } })).code, 'permission-denied');
+    assert.equal((await call('u1', { op: 'fight', id: 'ash', command: 'attack' })).code, 'invalid-argument');
+    // On a foe's turn, only its own action or the end of its turn may be asked for.
+    for (let i = 0; i < 20; i++) {
+        const enc = store.docs.get(paths.fight('ash')).data.encounter;
+        const active = enc.actors.find(a => a.id === enc.sequence?.activeId);
+        if (active?.side === 'right' && !enc.turn?.action) {
+            const r = await call('u1', { op: 'fight', id: 'ash', command: { type: 'move', x: active.x, y: Math.max(0, active.y - 1), expectedRevision: enc.revision } });
+            assert.equal(r.code, 'failed-precondition'); assert.match(r.error, /turn/);
+            return;
+        }
+        await call('u1', { op: 'fight', id: 'ash', command: { type: enc.turn?.action ? 'end' : 'ai', expectedRevision: enc.revision } });
+    }
+    assert.fail('no foe turn came up');
+});
+
+test('a fight played out on the server ends there: the fight record closes and the character keeps the result', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: inFight('ash', 7) });
+    const { fight, last } = await playOut(call, 'u1', 'ash');
+    assert.notEqual(last.status, 'active', 'the last command ended the fight');
+    assert.equal(fight?.status === 'active', false);
+    assert.equal(store.docs.has(paths.fight('ash')) && store.docs.get(paths.fight('ash')).data.encounter?.status === 'active', false, 'no fight left in progress');
+    const ch = store.docs.get(paths.character('ash')).data;
+    assert.ok(ch.progress, 'the fight\'s wounds and experience are kept on the character');
+    assert.equal(ch.progress.experience, ch.progress.experience ?? 0);
+    assert.deepEqual(last.records.character.data, ch, 'the browser is sent the character as the server keeps it');
+});

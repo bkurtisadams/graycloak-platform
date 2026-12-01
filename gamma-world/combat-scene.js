@@ -1,12 +1,12 @@
 import { readiedArtifact, antidoteDoses } from './items.js';
 import {characterFor} from './settlement.js';
-import { rememberCombatParty } from './local-party.js';
+import { fightResult, GIFT } from './fight-rules.js';
 // Combat as a scene of the play screen: the fight is drawn on the shared board, with the shared frames and action bar.
 // Sequenced encounters activate one combatant at a time; legacy saves retain half-round controls.
-import { readCampaign, updateEntry, applyProgress, applyAdvancement, settleExperience, storeCombat } from './campaign.js';
+import { readCampaign, updateEntry, applyProgress, applyAdvancement } from './campaign.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { partyFor } from './party.js';
-import { finishLiving, labLivingScene, startLabExploration, labExplorationStep, explorationPath, sceneActors, detection } from './living-encounters.js';
+import { labLivingScene, startLabExploration, labExplorationStep, explorationPath, sceneActors, detection } from './living-encounters.js';
 import { seededRandom, moveStagedActor } from './tactical-setup.js';
 import { renderTracker } from './combat-tracker.js';
 import { editPracticeActor } from './practice-inspector.js';
@@ -17,7 +17,6 @@ import { mountCanvasControls } from './canvas-controller.js';
 import { gridStep, isMovementKey } from './grid-adapter.js';
 import { PACE_LABELS, requestedPace, showMovePreview, clearMovePreview } from './movement-controller.js';
 
-const GIFT = 10;
 const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew', peaceful: 'Parted in peace', subdued: 'Subdued' };
 const ICON = { attack: 'attack', throw: 'throw', bind: 'bleed', flee: 'flee', parley: 'talk', gift: 'gift' };
 const WEAPON = ['attack', 'throw'];
@@ -38,7 +37,7 @@ export function fatigueTrack(a, { text = true } = {}) {
 const GROUNDS = ['open', 'forest', 'ruins', 'rough', 'marsh', 'interior'];
 const SEEN = { natural: 'natural attack', radiate: 'radiation', poison: 'poison', laser: 'laser fire' };
 
-export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false, field = null, onInspect = null, activationMode = null, initialTarget = null } = {}) {
+export function mountCombat({ root = globalThis.document, characterId = null, practice = null, initialPrinted = 0, onExit = null, onChange = null, openStats = () => false, field = null, onInspect = null, activationMode = null, initialTarget = null, remote = null } = {}) {
     const $ = id => root.querySelector('#' + id);
     const make = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const campaign = !!characterId;
@@ -54,7 +53,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function cancelAI() { if (aiTimer !== null) clearTimeout(aiTimer); aiTimer=null; }
     function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); auto=null; if (target()?.side === acting()?.side) targetId=null; }
     function centerActive() { if (!sequenced()) return; const a=acting(), vp=$('viewport'), board=$('board'); if (!a || !vp?.scrollTo || !board?.offsetWidth) return; vp.scrollTo(Math.max(0,(board.offsetLeft||0)+(a.x+.5)*board.offsetWidth/state.width-vp.clientWidth/2), Math.max(0,(board.offsetTop||0)+(a.y+.5)*board.offsetHeight/state.height-vp.clientHeight/2)); }
-    function aiStep() { if (!aiTurn()) return; if (command({type:state.turn.action?'end':'ai'})) render(); else { paused=true; const msg=$('guidance').textContent; render(); guidance('AI paused: '+msg); } }
+    function aiStep() { if (!aiTurn() || waiting) return; after(command({type:state.turn.action?'end':'ai'}), ok => { if (ok) render(); else { paused=true; const msg=$('guidance').textContent; render(); guidance('AI paused: '+msg); } }); }
     function scheduleAI() { cancelAI(); if (!aiTurn() || paused || staged) return; const delay=campaign?650:Math.max(100,Math.min(2000,Number(setup.aiDelay)||650)); aiTimer=setTimeout(()=>{ aiTimer=null; if ((!campaign && $('practiceInspector')?.open) || $('tokenMenu')?.hidden === false && $('tokenMenu')?.children.length) { scheduleAI(); return; } aiStep(); }, delay); }
     function chooseUnit(id) { selection.select(id); auto = null; render(); }
     function fitTurnChip() { const bar=$('combatBar'), chip=$('turnChip'); if (bar?.offsetHeight && chip?.style) chip.style.bottom=`${bar.offsetHeight+20}px`; }
@@ -91,18 +90,9 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         return ch;
     }
     // The encounter and anything it costs are saved in one update, so a refused command spends nothing.
+    // (fight-rules.js: the same step the server runs for a character kept online.)
     function commit(next, previous, cost = 0) {
-        if (campaign)
-            entry = updateEntry(characterId, e0 => {
-                const e = cost ? { ...e0, domars: (e0.domars ?? 100) - cost } : e0;
-                const saved = e.encounter;
-                if (previous ? (!saved || saved.round !== previous.round || saved.seconds !== previous.seconds || (saved.revision ?? 0) !== (previous.revision ?? 0)) : !!saved)
-                    throw Error('Encounter changed in another tab. Reload to resume.');
-                const me = next.actors.find(a => a.id === 'player'), here = next.field?.sceneId && (e.scene ?? null) === next.field.sceneId;
-                // A fight on the survivor's own map leaves them where they ended it.
-                const stored = rememberCombatParty(finishLiving({ ...storeCombat(e, next), ...(here ? { position: { x: me.x, y: me.y } } : {}) }, next),next);
-                return next.status === 'active' ? stored : settleExperience(stored, e.progress?.experience ?? 0, next.actors.find(a => a.id === 'player').attributes);
-            });
+        if (campaign) entry = updateEntry(characterId, e0 => fightResult(e0, next, previous, cost));
         state = next;
     }
     function start(options = setup) {
@@ -150,10 +140,34 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         try { const p = JSON.parse(localStorage.getItem('graycloak.gw.powerSlots') || '[]'); return Array.isArray(p) ? p.filter(x => typeof x === 'string') : []; }
         catch { return []; }
     }
+    // Online (a character kept on the server), the server rolls the dice: the command is sent, and the fight comes back
+    // in the character's records. One command at a time; input waits meanwhile. Offline it runs here, as always.
+    // Offline every step stays synchronous; online a step returns a promise, and `after` chains either kind.
+    let waiting = false;
+    const sending = () => campaign && remote?.();
+    const after = (v, f) => v && typeof v.then === 'function' ? v.then(f) : f(v);
     function command(c, cost = 0) {
+        const server = sending();
+        if (server) return waiting ? false : remoteCommand(server, c);
         const before = state.revision, oldActive=state.sequence?.activeId, oldRound=state.round;
         try { commit(gw.interactiveCommand(state, { ...c, expectedRevision: state.revision }, { rng }), state, cost); }
         catch (e) { guidance(e.message); return false; }
+        return commanded(before, oldActive, oldRound);
+    }
+    async function remoteCommand(server, c) {
+        const before = state.revision, oldActive=state.sequence?.activeId, oldRound=state.round;
+        waiting = true; $('combatBar')?.classList?.add('waiting');
+        try {
+            const r = await server.fight(characterId, { ...c, expectedRevision: state.revision });
+            entry = readCampaign().characters[characterId] ?? entry;
+            // The fight as the server left it (when it is over, the saved fight is gone and only this tells the result).
+            if (r.ok) state = r.state ?? entry.encounter ?? state;
+            else { if (r.code === 'stale' && entry.encounter) state = entry.encounter; guidance(r.error); render(); return false; }
+        } catch (e) { guidance(e.message); return false; }
+        finally { waiting = false; $('combatBar')?.classList?.remove('waiting'); }
+        return commanded(before, oldActive, oldRound);
+    }
+    function commanded(before, oldActive, oldRound) {
         if (!alive(target())) targetId = null;
         if (auto && !alive(state.actors.find(a => a.id === auto.targetId))) auto = null;
         if (state.round !== oldRound || state.sequence?.activeId !== oldActive) { movePace='normal'; canvas.cancel(); }
@@ -161,17 +175,15 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         return state.revision !== before;
     }
     // The round closes itself once the survivor's action is spent; movement alone leaves it open.
-    function settle() { if (!sequenced() && state.status === 'active' && state.turn?.action) command({ type: 'end' }); }
+    function settle() { if (!sequenced() && state.status === 'active' && state.turn?.action) return command({ type: 'end' }); }
     function swing() {
         if (!auto || state.status !== 'active' || state.turn?.action) return false;
         const a = actionsFor(auto.targetId).find(a => a.id === auto.id);
         if (!a?.visible || !a.enabled) return false;
-        if (!command(a.command)) return false;
-        settle();
-        return true;
+        return after(command(a.command), ok => ok ? after(settle(), () => true) : false);
     }
     function invoke(id) {
-        if (staged || !state || state.status !== 'active' || !canControl()) return;
+        if (waiting || staged || !state || state.status !== 'active' || !canControl()) return;
         if (id === 'antidote') id = gw.combatBar(actionsFor(targetId)).find(s => s.key === '4').id;
         const a = actionsFor(targetId).find(a => a.id === id);
         if (!a?.visible) { guidance(gw.combatBar(actionsFor(targetId)).find(s => s.id === id)?.reason ?? 'Action unavailable'); return; }
@@ -179,15 +191,12 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (!a.enabled) { render(); guidance(auto?.id === id ? `${a.reason}. Auto-attack is set on ${target().name}: it swings when the attack is legal.` : a.reason || 'Action unavailable'); return; }
         const gift = a.command.type === 'meet' && a.command.choice === 'gift' && campaign;
         if (gift && (entry.domars ?? 100) < GIFT) { guidance(`A gift costs ${GIFT} domars.`); return; }
-        if (!command(a.command, gift ? GIFT : 0)) return;
-        settle();
-        render();
+        return after(command(a.command, gift ? GIFT : 0), ok => { if (ok) return after(settle(), () => render()); });
     }
     function pass() {
-        if (staged || !state || state.status !== 'active' || !canControl()) return;
+        if (waiting || staged || !state || state.status !== 'active' || !canControl()) return;
         if (gw.meetingOptions(state)) { guidance('Decide how to meet them first: talk, attack or back away.'); return; }
-        if (sequenced() || !swing()) command({ type: 'end' });
-        render();
+        return after(sequenced() ? false : swing(), swung => after(swung ? null : command({ type: 'end' }), () => render()));
     }
     function explorationRoute(x,y) {
         if(!exploring||selection.id!=='player')return null;
@@ -204,14 +213,12 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         render();return true;
     }
     function moveTo(x, y, pace = movePace) {
-        if (!state || state.status !== 'active' || !selected()) return false;
+        if (waiting || !state || state.status !== 'active' || !selected()) return false;
         if (staged&&exploring)return exploreTo(x,y);
         if (staged) {try { state=moveStagedActor(state,selection.id,x,y); render();return true; } catch(err) { guidance(err.message);return false; }}
         if (!canControl()) { guidance('Select the acting combatant to move.'); return false; }
         if (!gw.interactivePath(state,x,y,pace)?.length) {guidance('Destination unreachable or movement already finished.');return false;}
-        if (!command({ type: 'move', x, y, pace })) return false;
-        if (!sequenced()) swing();
-        render(); return true;
+        return after(command({ type: 'move', x, y, pace }), ok => !ok ? false : after(sequenced() ? null : swing(), () => { render(); return true; }));
     }
     function step(key, pace) {
         const a=selected(); if (!a || (!staged && !canControl())) return false;

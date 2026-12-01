@@ -543,3 +543,6 @@
 .attack-card .ac-bar{flex:1;height:5px;background:var(--gw-band-off,#4a2621);border-radius:3px;overflow:hidden;}
 .attack-card .ac-bar span{display:block;height:100%;background:var(--gw-band-on,#c44e3f);}
 .attack-card .ac-note{margin-top:4px;font-size:11.5px;color:var(--gw-gold-title,#f0d488);}
+
+/* A fight command is with the server: the bar waits for its answer. */
+#combatBar.waiting { opacity: .6; pointer-events: none; cursor: progress; }

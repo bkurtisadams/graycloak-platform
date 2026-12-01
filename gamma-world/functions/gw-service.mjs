@@ -19,8 +19,11 @@
 //   push      records changed in the browser by play the server does not run yet (travel, fights), each sent with the
 //             revision it was based on; a stale one refuses the whole push
 //   trade     buy, sell, sellItem, equip, rest, repair: the server runs the trading-post rules on its own copy
+//   fight     one command in the fight in progress (v0.6.56): the server rolls the dice, saves the fight and anything
+//             it changed in the character (wounds, purse, experience at the end), and sends back the records
 //   remove    a character and its records leave the server (the world keeps what was left in it)
-// Not authoritative yet: push trusts what the browser played. Travel and fights move here next.
+// Not authoritative yet: push trusts what the browser played for travel, and a fight is still begun in the browser.
+// Fight start and travel move here next.
 // ---------------------------------------------------------------------------
 
 export const WORLD_ID = 'eden';
@@ -35,8 +38,8 @@ export const paths = {
 };
 const TRADE = ['buy', 'sell', 'sellItem', 'equip', 'rest', 'repair'];
 
-// game: { splitEntry, joinEntry, ownerOf, withItemIds, isPrivate, settlement: { buy, sell, sellItem, equip, rest, repair } }
-export function createGammaService({ store, game, now = () => Date.now() }) {
+// game: { splitEntry, joinEntry, ownerOf, withItemIds, isPrivate, settlement: { ... }, fight: { step } }
+export function createGammaService({ store, game, now = () => Date.now(), random = Math.random }) {
     const refuse = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -139,6 +142,20 @@ export function createGammaService({ store, game, now = () => Date.now() }) {
             return { ok: true, records: writeEntry(tx, uid, r, game.withItemIds(next)) };
         });
     }
+    // command: an encounter command (encounter.js) with expectedRevision; base: the fight record's revision it was made on.
+    async function fight(uid, id, command, base = null) {
+        if (!command || typeof command !== 'object' || typeof command.type !== 'string') return refuse('invalid-argument', 'Not a fight command');
+        return store.run(async tx => {
+            const r = await mayUse(tx, uid, id);
+            if (r.ok === false) return r;
+            if (!r.fight?.data?.encounter) return refuse('failed-precondition', 'No fight in progress', { records: records(r) });
+            if (base != null && base !== r.fight.rev || command.expectedRevision != null && command.expectedRevision !== (r.fight.data.encounter.revision ?? 0)) return refuse('stale', 'This fight was changed elsewhere; it has been reloaded from the server', { records: records(r) });
+            let step;
+            try { step = game.fight.step(entryOf(r), clean(command), random); }
+            catch (err) { return refuse('failed-precondition', err.message, { records: records(r) }); }
+            return { ok: true, status: step.state.status, state: clean(step.state), records: writeEntry(tx, uid, r, game.withItemIds(step.entry)) };
+        });
+    }
     async function remove(uid, id) {
         return store.run(async tx => {
             const r = await mayUse(tx, uid, id);
@@ -159,11 +176,12 @@ export function createGammaService({ store, game, now = () => Date.now() }) {
             case 'upload': return upload(uid, data.entry);
             case 'push': return push(uid, String(data.id ?? ''), data.records ?? {});
             case 'trade': return trade(uid, String(data.id ?? ''), data.action, data.args, data.base ?? null);
+            case 'fight': return fight(uid, String(data.id ?? ''), data.command, data.base ?? null);
             case 'remove': return remove(uid, String(data.id ?? ''));
             default: return refuse('invalid-argument', 'Unknown command');
         }
     }
-    return { command, mine, upload, push, trade, remove };
+    return { command, mine, upload, push, trade, fight, remove };
 }
 
 // A memory store with the transaction surface the service uses (tests, and the emulator-free dev path).

@@ -5,7 +5,7 @@
 // A character is linked once it is uploaded. For each linked character this remembers, per record, the server's
 // revision and the data as last agreed (graycloak.gw.v2.online). What differs locally since then is pending, and is
 // pushed with the revision it was based on; a refusal as stale brings the server's records back and they win.
-// Trading and resting go to the server, which runs the rules on its own copy and sends back the result.
+// Trading, resting and fight commands go to the server, which runs the rules on its own copy and sends back the result.
 import { readCampaign, localRecords, applyRecords } from './campaign.js';
 
 export const LINK_KEY = 'graycloak.gw.v2.online';
@@ -79,6 +79,17 @@ export function createSync({ call, storage = localStorage }) {
             return res;
         });
     }
+    // A fight command: anything pending goes first (a fight just begun here), then the server plays the command with its
+    // own dice and sends back the records. A stale refusal brings the server's fight back.
+    async function fight(id, command) {
+        const sent = await push(id);
+        if (!sent.ok) return sent;
+        return serial(async () => {
+            const link = links()[id], res = await call({ op: 'fight', id, command, base: link.synced.fight?.rev ?? 0 });
+            if ((res.ok || res.code === 'stale') && res.records) agree(id, link.uid, res.records);
+            return res;
+        });
+    }
     // On signing in: every linked character of this account sends what is pending, then takes the server's copy.
     async function signedIn(uid) {
         const out = {};
@@ -90,5 +101,5 @@ export function createSync({ call, storage = localStorage }) {
     const list = () => serial(() => call({ op: 'mine' }));
     // A character leaves the server; this browser's copy is the caller's to delete.
     const remove = id => serial(async () => { const res = await call({ op: 'remove', id }); if (res.ok) unlink(id); return res; });
-    return { isLinked, linkedFor, pending, upload, push, pull, trade, signedIn, unlink, list, remove };
+    return { isLinked, linkedFor, pending, upload, push, pull, trade, fight, signedIn, unlink, list, remove };
 }
