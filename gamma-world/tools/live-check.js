@@ -1,0 +1,87 @@
+// Gamma World live server check (v0.6.58). Paste all of this into the browser console on the game's Character Select
+// page (http://localhost:8000/gamma-world/), signed in. It works on its own throwaway character ("Live Check",
+// id gwtest-...), which it uploads, trades with, fights with, and then removes from the server. Your own characters and
+// this browser's saves are not touched. Add ?emu=1 to the page address to check the local emulators instead.
+(async () => {
+    const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
+    const results = [], times = [];
+    const note = (check, ok, detail = '') => { results.push({ check, result: ok ? 'PASS' : 'FAIL', detail }); (ok ? console.log : console.warn)(`${ok ? 'PASS' : 'FAIL'}  ${check}${detail ? ' — ' + detail : ''}`); return ok; };
+    const { connectOnline } = await import('./online-play.js');
+    const session = await connectOnline();
+    if (!note('signed in', !!session.user, session.user ? `${session.user.email ?? session.user.displayName} (${session.emulators ? 'local emulators' : 'live server'})` : 'Sign in first, then paste again.')) return;
+    // The page's own Firebase app, so the call is made as the signed-in player.
+    const [appSdk, fnSdk] = await Promise.all([import(`${SDK}/firebase-app.js`), import(`${SDK}/firebase-functions.js`)]);
+    const fns = fnSdk.getFunctions(appSdk.getApps().find(a => a.name === 'gamma-world'), 'us-central1');
+    if (session.emulators) { try { fnSdk.connectFunctionsEmulator(fns, '127.0.0.1', 5001); } catch {} }
+    const callable = fnSdk.httpsCallable(fns, 'gwCommand');
+    const call = async (data, label = data.op) => {
+        const t = performance.now();
+        try { const r = (await callable(data)).data; times.push({ label, ms: Math.round(performance.now() - t) }); return r; }
+        catch (e) { times.push({ label, ms: Math.round(performance.now() - t) }); return { ok: false, code: e.code, error: e.message }; }
+    };
+
+    // 1. The server answers.
+    const mine = await call({ op: 'mine' });
+    if (!note('server answers (mine)', mine.ok, mine.ok ? `${mine.characters.length} character(s) of yours on the server` : `${mine.code}: ${mine.error} — is it deployed (gamma-world\\functions\\deploy.bat)?`)) return report();
+
+    // 2. A throwaway character at the Eden Valley trading post.
+    const gw = await import('../packages/gamma-world-rules/index.js');
+    const { characterFor } = await import('./settlement.js');
+    const { fightResult } = await import('./fight-rules.js');
+    const { startOf } = await import('./scenes.js');
+    const id = `gwtest-${Date.now()}`, base = gw.generateCharacter({ species: 'psh', name: 'Live Check', rng: Math.random });
+    const entry = { id, record: { format: 'graycloak-gw-workshop', version: 2, base, generation: gw.mutationDraft(base, 'selected'), choices: [], equipment: { weaponId: 'club' }, weightKg: 70 },
+        inventory: [], progress: null, encounter: null, started: true, domars: 100, ...startOf('eden-valley') };
+    const fight0 = gw.beginSequenced(gw.createEncounter(characterFor(entry), { allies: [], creature: 'badder', count: 1, meeting: false, surprisePossible: false, intelligentMorale: true, clock: 0, field: gw.generateField('clear') }), {});
+    const up = await call({ op: 'upload', entry });
+    if (!note('upload a character', up.ok, up.ok ? `character rev ${up.records.character.rev}` : `${up.code}: ${up.error}`)) return report();
+
+    try {
+        // 3. Rules held by the server.
+        const again = await call({ op: 'upload', entry });
+        note('the same character cannot be uploaded twice', again.code === 'already-exists', again.code ?? 'accepted');
+        const buy = await call({ op: 'trade', id, action: 'buy', args: { item: 'dagger' } }, 'trade');
+        note('trade runs on the server', buy.ok && buy.records.character.data.domars < 100, buy.ok ? `purse 100 → ${buy.records.character.data.domars}` : `${buy.code}: ${buy.error}`);
+
+        // 4. A fight with one badder begins (in the browser, as now), and the server plays it.
+        const fighting = fightResult({ ...entry, ...buy.records.character.data, id }, fight0, null);
+        const begun = await call({ op: 'push', id, records: { fight: { base: buy.records.fight?.rev ?? 0, data: { encounter: fighting.encounter, pendingEncounter: null } } } });
+        if (!note('a fight begun in the browser reaches the server', begun.ok, begun.ok ? `fight rev ${begun.revs.fight}` : `${begun.code}: ${begun.error}`)) return;
+        const busy = await call({ op: 'trade', id, action: 'buy', args: { item: 'dagger' } }, 'trade');
+        note('no trading during a fight', busy.code === 'failed-precondition', busy.ok ? 'accepted' : busy.error);
+        let state = fighting.encounter, rev = begun.revs.fight, n = 0, first = null;
+        const stale = { type: state.turn?.action ? 'end' : 'ai', expectedRevision: state.revision };
+        while (state.status === 'active' && n < 300) {
+            const r = await call({ op: 'fight', id, command: { type: state.turn?.action ? 'end' : 'ai', expectedRevision: state.revision }, base: rev }, 'fight');
+            if (!r.ok) { note('fight command', false, `after ${n}: ${r.code}: ${r.error}`); break; }
+            first ??= r; state = r.state; rev = r.records.fight?.rev ?? rev; n++;
+            if (n === 1 && state.status === 'active') {
+                const old = await call({ op: 'fight', id, command: stale }, 'fight');
+                note('a command on an old copy of the fight is refused as stale', old.code === 'stale', old.code ?? 'accepted');
+            }
+        }
+        note('fight commands played by the server', state.status !== 'active', `${n} commands, ended: ${state.status}`);
+        note('the server sends the fight\'s log back', (first?.state?.log?.length ?? 0) > fight0.log.length, `${first?.state?.log?.length ?? 0} log lines after the first command`);
+        const after = await call({ op: 'mine' });
+        const ch = after.characters?.find(c => c.id === id)?.records;
+        note('the fight result is kept on the character', !!ch?.character.data.progress && !ch.fight?.data?.encounter, ch ? `HP lost ${ch.character.data.progress?.damage}, experience ${ch.character.data.progress?.experience ?? 0}, ${ch.fight?.data?.encounter ? 'fight still in progress' : 'no fight in progress'}` : 'character missing');
+        const none = await call({ op: 'fight', id, command: { type: 'ai' } }, 'fight');
+        note('no fight, no fight commands', none.code === 'failed-precondition', none.code ?? 'accepted');
+    } finally {
+        // 5. Clean up.
+        const gone = await call({ op: 'remove', id });
+        const left = await call({ op: 'mine' });
+        note('the test character is removed', gone.ok && !left.characters?.some(c => c.id === id), gone.ok ? '' : `${gone.code}: ${gone.error} — remove ${id} by hand if it shows in the Online panel`);
+    }
+    report();
+
+    function report() {
+        const ms = times.map(t => t.ms).sort((a, b) => a - b), fightMs = times.filter(t => t.label === 'fight').map(t => t.ms).sort((a, b) => a - b);
+        const mid = a => a.length ? a[Math.floor(a.length / 2)] : null;
+        console.table(results);
+        console.log(`Calls: ${ms.length}. Time per call: median ${mid(ms)} ms, slowest ${ms.at(-1)} ms (the first call can be slow while the server wakes).`);
+        if (fightMs.length) console.log(`Fight commands: ${fightMs.length}, median ${mid(fightMs)} ms, slowest ${fightMs.at(-1)} ms.`);
+        const failed = results.filter(r => r.result === 'FAIL').length;
+        console.log(failed ? `%c${failed} check(s) failed — copy this output for Claude.` : '%cAll checks passed.', `font-weight:bold;color:${failed ? '#d9534f' : '#5cb85c'}`);
+    }
+})();
