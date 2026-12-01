@@ -47,6 +47,9 @@ test('artifacts: printed weapon stats, charts and experience values', () => {
     assert.equal(ARTIFACTS.filter(a => a.category === 'pistol').length, 6);
     assert.equal(ARTIFACTS.filter(a => a.category === 'armor').length, 10);
     assert.equal(ARTIFACTS.filter(a => a.category === 'medical').length, 12);
+    // 2e codes: laser pistol D III, vibro blade C II, energy mace B II, cells A/B, drugs E.
+    assert.deepEqual(['laser-pistol', 'vibro-blade', 'energy-mace', 'chemical-cell', 'solar-cell', 'stim-dose', 'mind-booster'].map(id => artifactById(id).complexity2e), ['DIII', 'CII', 'BII', 'AII', 'BII', 'EIII', 'EI']);
+    assert.match(check('artifact', { ...artifactById('laser-pistol'), complexity2e: 'Z9' }).join(), /complexity2e/);
 });
 
 test('robots: eighteen units in table order, printed hit points, armour class and control stage', () => {
@@ -54,11 +57,16 @@ test('robots: eighteen units in table order, printed hit points, armour class an
     assert.deepEqual(ROBOT_TABLE.map(robotById).filter(Boolean).length, 18);
     assert.deepEqual(['security-robotoid', 'warbot', 'household-robotoid'].map(id => { const r = robotById(id); return [r.hp, r.ac, r.stage]; }), [[72, 2, 4], [500, 1, null], [20, 4, 1]]);
     assert.ok(robotById('death-machine').armed && robotById('death-machine').field.absorbs === 400);
+    for (const id of ['cybernetic-installation', 'think-tank']) assert.deepEqual([robotById(id).attackable, robotById(id).hp, robotById(id).ac], [false, null, null]);
+    assert.ok(ROBOT_UNITS.filter(r => r.id !== 'cybernetic-installation' && r.id !== 'think-tank').every(r => r.attackable && r.hp > 0));
 });
 
 test('trade goods: printed prices, one gold to five domars, no Ancient artifacts for sale', () => {
     const price = id => TRADE_GOODS.find(t => t.id === id);
-    assert.deepEqual([price('long-sword').domars, price('two-handed-sword').domars, price('crossbow').domars, price('hide').domars, price('boat-large').gold], [50, 75, 100, 300, 200]);
+    assert.deepEqual([price('long-sword').domars, price('two-handed-sword').domars, price('crossbow').domars, price('hide').domars, price('boat-large').gold], [50, 75, 150, 300, 200]);
+    // 2e weapon prices (gold x5): dagger 3, short sword 7, short bow with 20 arrows 25, sling with 30 stones 2.
+    assert.deepEqual(['dagger', 'short-sword', 'arrow', 'sling-stone'].map(id => [price(id).gold, price(id).domars, price(id).source]), [[3, 15, '2e'], [7, 35, '2e'], [25, 125, '2e'], [2, 10, '2e']]);
+    assert.equal(price('arrow').ammo, '20 arrows');
     assert.ok(TRADE_GOODS.every(t => !artifactById(t.id) || t.id === 'hydrogen-cell'));
 });
 

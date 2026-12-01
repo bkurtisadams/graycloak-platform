@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as gw from '../index.js';
-import { seekCompanion, approach, takeOn, payWages, partyFor, followers, WAGE, OFFER } from '../../../gamma-world/party.js';
+import { seekCompanion, approach, takeOn, payWages, partyFor, followers, WAGE, WAGE_DAYS, OFFER } from '../../../gamma-world/party.js';
 import { storeCombat } from '../../../gamma-world/campaign.js';
 import { rest } from '../../../gamma-world/settlement.js';
 import { startOf } from '../../../gamma-world/scenes.js';
@@ -77,14 +77,19 @@ test('the follower limit holds: beyond it an enthusiastic recruit comes only for
   assert.deepEqual([r.recruit.reaction.outcome, r.recruit.state, r.recruit.capped], ['follower', 'hireling', true]);
 });
 
-test('hirelings are paid each dawn and leave when they cannot be; followers cost nothing', () => {
-  const m = role => ({ id: role, name: role, species: 'animal', stock: 'cat', role, damage: 0, character: companion(), ...(role === 'hireling' ? { wage: WAGE } : {}) });
-  const e = { domars: 12, party: [m('follower'), m('hireling')] };
-  const two = payWages(e, 2);
-  assert.deepEqual([two.entry.domars, two.entry.party.length, two.news], [2, 2, ['Hirelings paid 10 domars.']]);
-  const three = payWages(e, 3);
-  assert.deepEqual([three.entry.domars, three.entry.party.map(x => x.role)], [2, ['follower']]);
-  assert.match(three.news[1], /is not paid and leaves/);
+test('hirelings cost 50 domars a week: the first week on hiring, then each week at the dawn it falls due; followers cost nothing', () => {
+  assert.deepEqual([WAGE, WAGE_DAYS], [50, 7]);
+  const m = (role, daysPaid) => ({ id: role, name: role, species: 'animal', stock: 'cat', role, damage: 0, character: companion(), ...(role === 'hireling' ? { wage: WAGE, daysPaid } : {}) });
+  const e = { domars: 60, party: [m('follower'), m('hireling', 7)] };
+  const six = payWages(e, 6);
+  assert.deepEqual([six.entry.domars, six.entry.party[1].daysPaid, six.news], [60, 1, []]);
+  const seven = payWages(e, 7);
+  assert.deepEqual([seven.entry.domars, seven.entry.party[1].daysPaid, seven.news], [10, 7, ['Hirelings paid 50 domars.']]);
+  const broke = payWages(e, 14);
+  assert.deepEqual([broke.entry.domars, broke.entry.party.map(x => x.role)], [10, ['follower']]);
+  assert.match(broke.news[1], /is not paid and leaves/);
+  const old = payWages({ domars: 0, party: [{ ...m('hireling'), daysPaid: undefined }] }, 6);
+  assert.deepEqual([old.entry.party.length, old.entry.party[0].daysPaid], [1, 1], 'saves from before weekly pay start a fresh paid week');
 });
 
 test('companions fight beside the survivor, check morale with the leader\'s adjustment, and carry wounds home', () => {

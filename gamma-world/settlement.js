@@ -1,13 +1,17 @@
+import { TRADE_GOODS } from '../packages/gamma-world-rules/content/trade.js';
 import { countOf, consume, addItems } from './items.js';
 import { withLoad, getWeapon, getArmor, deriveCharacter, characterRest } from '../packages/gamma-world-rules/index.js';
 import { applyProgress, applyAdvancement, settleExperience } from './campaign.js';
 import { siteAt } from './scenes.js';
 // Printed p.37 category prices. Specific stock, resale, starting purse and local NPCs are referee policies.
+// What the Eden Valley trading post sells. Weapon and armour prices come from the content trade list (2e weapon prices,
+// 1e categories otherwise). Antidotes: 2e lists a specific antidote at 10 gold, 50 domars (referee ruling 1 Dec 2026);
+// which intensities are stocked follows the region's creatures. Spare parts are a game item with a placeholder price.
+const price = id => TRADE_GOODS.find(t => t.id === id).domars;
 export const STOCK = Object.freeze([
-    { id: 'dagger', kind: 'weapon', price: 50 }, { id: 'short-sword', kind: 'weapon', price: 50 }, { id: 'long-sword', kind: 'weapon', price: 50 }, { id: 'arrow', kind: 'weapon', price: 75 }, { id: 'crossbow', kind: 'weapon', price: 100 },
-    { id: 'shield', kind: 'armor', price: 50 }, { id: 'hide', kind: 'armor', price: 300 }, { id: 'supplies', kind: 'item', price: 5, name: 'Travel supplies' }, { id: 'spare-part', kind: 'item', price: 5, name: 'Robot spare part' },
-    // Each poison intensity has its own antidote (POISON MATRIX). Which are stocked and the price are placeholders: these are the poisons of the region's creatures.
-    ...[8, 9, 12, 14, 15, 16, 18].map(n => ({ id: `antidote-${n}`, kind: 'item', price: 30, name: `Antidote, poison intensity ${n}`, antidote: n }))
+    ...['dagger', 'short-sword', 'long-sword', 'arrow', 'crossbow'].map(id => ({ id, kind: 'weapon', price: price(id) })),
+    { id: 'shield', kind: 'armor', price: price('shield') }, { id: 'hide', kind: 'armor', price: price('hide') }, { id: 'supplies', kind: 'item', price: price('supplies'), name: 'Travel supplies' }, { id: 'spare-part', kind: 'item', price: 5, name: 'Robot spare part' },
+    ...[8, 9, 12, 14, 15, 16, 18].map(n => ({ id: `antidote-${n}`, kind: 'item', price: 50, name: `Antidote, poison intensity ${n}`, antidote: n }))
 ].map(x => Object.freeze({ ...x, name: x.name ?? (x.kind === 'weapon' ? getWeapon(x.id).name : getArmor(x.id).name) })));
 export const purse = e => e.domars ?? 100;
 export function owned(e) { return e.owned ?? { weapon: [e.record.equipment.weaponId], armor: ['none', e.record.equipment.armorId].filter((v, i, a) => a.indexOf(v) === i) }; }

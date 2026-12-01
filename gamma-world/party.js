@@ -5,7 +5,10 @@ import { addItems } from './items.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { characterFor, purse } from './settlement.js';
 
-export const WAGE = 5;          // Policy placeholder: domars a day for a hireling, paid each dawn. The pasted rules give no rate.
+// 2e HIRING AND RECRUITING: a hireling who adventures needs 10 gold pieces a week in support (5 domars to the gold
+// piece). Referee ruling (1 Dec 2026): 50 domars a week, the first week paid on hiring, each further week at the dawn it falls due.
+export const WAGE = 50;
+export const WAGE_DAYS = 7;
 export const OFFER = 10;        // Policy: an offer worth one point on the reaction roll costs 10 domars, as at meetings.
 export const INTEREST = 4;      // Policy: in a small settlement someone is interested on 4+ on a d6, asked once a day.
 // Eden Valley's people are its freed animal communities (the map key).
@@ -41,19 +44,22 @@ export function approach(e, offer = false, rng = Math.random) {
 export function takeOn(e) {
     const r = e.recruit, who = r?.candidate;
     if (!who || !['follower', 'hireling'].includes(r.state)) throw Error('No one has agreed to come');
-    if (r.state === 'hireling' && purse(e) < WAGE) throw Error(`The first day's pay is ${WAGE} domars`);
-    const member = { ...who, role: r.state, damage: 0, ...(r.state === 'hireling' ? { wage: WAGE } : {}) };
+    if (r.state === 'hireling' && purse(e) < WAGE) throw Error(`The first week's pay is ${WAGE} domars`);
+    const member = { ...who, role: r.state, damage: 0, ...(r.state === 'hireling' ? { wage: WAGE, daysPaid: WAGE_DAYS } : {}) };
     return { ...e, domars: purse(e) - (member.wage ?? 0), party: [...(e.party ?? []), member], recruit: { day: r.day, roll: r.roll, candidate: null, joined: who.name } };
 }
 export function dismiss(e, id) { const m=(e.party??[]).find(x=>x.id===id); return { ...e, inventory:addItems(e.inventory??[],...(m?.inventory??[])), party: (e.party ?? []).filter(m => m.id !== id) }; }
-// Each dawn hirelings are paid; one who cannot be paid leaves.
+// Each dawn uses up a day of a hireling's paid week; when the week is used up the next week is paid, and one who
+// cannot be paid leaves. daysPaid counts the days of service still paid for (older saves without it start a fresh week).
 export function payWages(e, days) {
-    let domars = purse(e), members = [...(e.party ?? [])];
+    let domars = purse(e), members = (e.party ?? []).map(m => m.role === 'hireling' && !m.dead && m.daysPaid == null ? { ...m, daysPaid: WAGE_DAYS } : m);
     const news = [];
-    for (let d = 0; d < days; d++) for (const m of members.filter(m => m.role === 'hireling' && !m.dead)) {
-        if (domars >= m.wage) domars -= m.wage;
-        else { members = members.filter(x => x !== m); news.push(`${describe(m)} is not paid and leaves.`); }
-    }
+    for (let d = 0; d < days; d++) members = members.flatMap(m => {
+        if (m.role !== 'hireling' || m.dead) return [m];
+        if (m.daysPaid > 1) return [{ ...m, daysPaid: m.daysPaid - 1 }];
+        if (domars >= m.wage) { domars -= m.wage; return [{ ...m, daysPaid: WAGE_DAYS }]; }
+        news.push(`${describe(m)} is not paid and leaves.`); return [];
+    });
     const paid = purse(e) - domars;
     if (paid) news.unshift(`Hirelings paid ${paid} domars.`);
     return { entry: { ...e, domars, party: members }, news };

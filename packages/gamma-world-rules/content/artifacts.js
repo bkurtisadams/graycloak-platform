@@ -1,11 +1,15 @@
 // Artifacts of the Ancients (ARTIFACTS AND EQUIPMENT, pp. 29-37), experience values (p. 42), identification chart
 // (CHART A/B/C lists, p. 31) and weapon class (WEAPON CLASS TABLE, p. 19). Ranges in meters. `life` is battery life as
-// printed (shots, minutes or hours). Items the chart lists do not name (drugs, cells) are put on Chart A as simple items:
-// a ruling, marked chartRuling.
+// printed (shots, minutes or hours). Items the 1e charts do not name (drugs, cells) are put on Chart A, marked
+// chartRuling. 2e backs this: it rates the cells A or B, its simplest complexities, and rates the drugs E, the complexity
+// it gives the energy cloak, communications sender and anti-grav sled, which 1e puts on Chart A.
 const d = (count, sides) => ({ count, sides });
 const r = (effective, max) => ({ effective, max });
 const cell = (type, life, cells = 1) => ({ cell: type, cells, life });
-const x = (id, name, category, chart, xp, more = {}) => Object.freeze({ id, name, category, chart, xp, wc: null, range: null, damage: null, power: null, ac: null, area: null, notes: '', ...more });
+// 2e WEAPON TABLE and GENERAL EQUIPMENT TABLE CODE column: complexity letter A-H and Tech Level I-III, for the items
+// 2e lists (supplied by the referee, 1 Dec 2026). The game identifies artifacts on the 1e charts; this is reference.
+export const COMPLEXITY_2E = Object.freeze({ 'slug-thrower': 'DII', 'needler': 'DIII', 'stun-ray': 'DIII', 'laser-pistol': 'DIII', 'mark-v-blaster': 'DIII', 'black-ray-gun': 'DIII', 'stun-rifle': 'DIII', 'laser-rifle': 'DIII', 'mark-vii-blaster-rifle': 'DIII', 'fusion-rifle': 'DIII', 'vibro-dagger': 'CII', 'vibro-blade': 'CII', 'energy-mace': 'BII', 'stun-whip': 'DII', 'tear-gas-grenade': 'FII', 'stun-grenade': 'FII', 'poison-gas-grenade': 'FIII', 'chemical-explosive-grenade': 'FIII', 'fragmentation-grenade': 'FII', 'energy-grenade': 'FIII', 'photon-grenade': 'FIII', 'torc-grenade': 'FIII', 'small-damage-pack': 'FIII', 'concentrated-damage-pack-small': 'FIII', 'concentrated-damage-pack-large': 'FIII', 'fission-bomb': 'FIII', 'fusion-bomb': 'FIII', 'concussion-bomb': 'FIII', 'matter-bomb': 'FIII', 'negation-bomb': 'FIII', 'neutron-bomb': 'FIII', 'trek-bomb': 'FIII', 'mutation-bomb': 'FIII', 'micro-missile': 'FIII', 'mini-missile': 'FIII', 'surface-missile': 'FIII', 'portent': 'BIII', 'energy-cloak': 'EIII', 'control-baton': 'BIII', 'communications-sender': 'EII', 'medi-kit': 'EIII', 'anti-grav-sled': 'EIII', 'uv-ir-goggles': 'BIII', 'chemical-cell': 'AII', 'solar-cell': 'BII', 'hydrogen-cell': 'AII', 'atomic-cell': 'AIII', 'energy-cell-charger': 'EIII', 'pain-reducer': 'EII', 'mind-booster': 'EI', 'sustenance-dose': 'EIII', 'interra-shot': 'EIII', 'stim-dose': 'EIII', 'cur-in-dose': 'EIII', 'suggestion-change': 'EIII', 'accelera-dose': 'EII', 'anti-radiation-serum': 'EIII' });
+const x = (id, name, category, chart, xp, more = {}) => Object.freeze({ id, name, category, chart, xp, wc: null, range: null, damage: null, power: null, ac: null, area: null, notes: '', complexity2e: COMPLEXITY_2E[id] ?? null, ...more });
 
 export const ARTIFACTS = Object.freeze([
     // PISTOLS (d6)

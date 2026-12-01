@@ -37,7 +37,7 @@ Electrical Generation's recharge.
 Found by this check and not in the earlier comparison:
 
 1. **Heightened Touch does nothing in the game.** The book says it gives a better chance to figure out ancient devices and points to ARTIFACT USE AND OPERATION for the amount. That section is needed.
-2. **Electrical Generation is not an attack in the book.** It does 3d6 each melee turn "to those touching the mutant", with no roll. The ruling in force (roll to establish contact) stands, but by the text a creature that bites or claws the mutant is touching it. Whether such attackers take the shock needs a ruling.
+2. **Electrical Generation is not an attack in the book.** It does 3d6 each melee turn "to those touching the mutant", with no roll. The ruling in force (roll to establish contact) stands, but by the text a creature that bites or claws the mutant is touching it. Settled 1 Dec 2026 with 2e ("those touched by" the user): attackers that strike the mutant do not take the shock; only plants with the mutation shock whatever touches them.
 3. **Heat Generation's attack roll has support in the text.** The plant version speaks of a "to-hit" die roll for heat beams, so keeping the roll is consistent with the book, not only a ruling.
 4. **Mental Defenselessness.** The book only sets Mental Strength to 3. The game also stops it ever improving through mental combat; that is game policy, not RAW.
 5. **Vision Defect's -4 is on any roll to hit in combat.** The game applied it to weapons only. Corrected.
@@ -79,7 +79,7 @@ and chooses when to discharge.
 | Item | Needed |
 |---|---|
 | Heightened Touch | The ARTIFACT USE AND OPERATION text |
-| Electrical Generation | Ruling: what counts as existing contact; do creatures that strike the mutant with claw or bite take the shock |
+| Electrical Generation | Ruling: what counts as existing contact (whether striking creatures take the shock was settled 1 Dec 2026: they don't) |
 | Economic genius: triple profit | Ruling on what it means at the trading post |
 | Dual Brain: extra mental mutations | Ruling: how many, how chosen, and whether existing characters get them |
 | No Sensory Nerve Endings with Regeneration | Ruling |
@@ -126,7 +126,7 @@ and chooses when to discharge.
 
 | Mutation | What the game does | Rests on | Missing |
 |---|---|---|---|
-| Electrical Generation | Electrical contact: 3d6 to a touching target, every round, rolled to hit; cover penalty applies to the user. | RAW numbers, ruling on the working. The book gives 3d6 each melee turn "to those touching the mutant" and no attack roll. Ruling: a roll is needed to establish contact, none once contact exists. | "Contact already exists" is not modelled: every use rolls to hit; Whether creatures that strike the mutant with claw or bite take the shock is undecided; Companions and creatures never use it (they do use the heat, radiation, mental and sonic attacks) |
+| Electrical Generation | Electrical contact: 3d6 to a touching target, every round, rolled to hit; cover penalty applies to the user. | RAW numbers, ruling on the working. The book gives 3d6 each melee turn "to those touching the mutant" and no attack roll. Ruling: a roll is needed to establish contact, none once contact exists. Settled 1 Dec 2026 with 2e: the shock goes to those the mutant touches, not to creatures that strike it. | "Contact already exists" is not modelled: every use rolls to hit; Companions and creatures never use it (they do use the heat, radiation, mental and sonic attacks) |
 | Heightened Hearing | Cannot be surprised. | RAW | Hearing and identifying sounds to 60 m: there are no detection mechanics to use it |
 | Increased Speed | Movement doubled; two weapon or natural attacks a round. | RAW | Mental tasks done in much less time (no figure given); Both attacks go against the same target |
 | No Sensory Nerve Endings (D) | +2 on artifact identification rolls. | RAW | Cannot detect a surprise attack from behind; Cannot tell when to regenerate lost hit points: its effect on a mutant who also has Regeneration is undecided |

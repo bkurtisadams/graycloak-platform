@@ -1,9 +1,10 @@
 // Common robotic units (ROBOTIC UNITS, pp. 38-41), experience values (p. 42). `stage` is the I.D. stage that vocal
 // control needs; null where the unit takes no vocal orders (cargo movers obey their stage too; warbots and death
 // machines obey only their own cybernetic installation). `kph` is the fastest printed speed; convert with x2.8 for
-// meters per melee round. Hit points as printed; where both dice and points are printed the points are used.
+// meters per melee round. Hit points as printed; where both dice and points are printed the points are used. Units that
+// cannot be attacked have hit points and armour class null.
 const u = (id, name, power, sensors, stage, hp, ac, kph, xp, more = {}) => Object.freeze({ id, name, power: Object.freeze(power), sensors: Object.freeze(sensors), stage, hp, ac, kph, xp,
-    chart: more.chart ?? 'B', control: more.control ?? 'vocal', armed: !!more.armed, field: more.field ?? null, load: more.load ?? null, weapons: Object.freeze(more.weapons ?? []), notes: more.notes ?? '' });
+    chart: more.chart ?? 'B', attackable: more.attackable ?? true, control: more.control ?? 'vocal', armed: !!more.armed, field: more.field ?? null, load: more.load ?? null, weapons: Object.freeze(more.weapons ?? []), notes: more.notes ?? '' });
 
 export const ROBOT_MODES = Object.freeze(['programmed', 'wild', 'controlled']);
 export const ROBOT_UNITS = Object.freeze([
@@ -28,8 +29,11 @@ export const ROBOT_UNITS = Object.freeze([
         weapons: ['4 micro-missile launchers', '6 torc grenade launchers 500 m', '4 black ray cannons 200 m', '8 batteries of 3 Mark VII rifles', '25 matter bombs, launcher 200 m', '6 laser batteries of 5: 20d6/15d6/10d6 to 750/1500/3000 m'] }),
     u('death-machine', 'Death machine', ['nuclear'], ['standard', 'infrared', 'ultraviolet'], null, 750, 1, 150, 10000, { armed: true, control: 'only its cybernetic installation', field: { absorbs: 400 },
         weapons: ['2 blaster cannons 100/75/50 points to 750/1500/3000 m', '6 black ray cannons 300 m', '16 batteries of 4 Mark VII rifles', '4 trek guns 200 m', '8 laser batteries of 5', '6 mini-missile launchers', '5d10 fusion bombs, launcher 3000 m', 'energy damping field 50 m'] }),
-    u('cybernetic-installation', 'Permanent cybernetic installation', ['nuclear plants'], ['via subsidiary units'], 5, 1000, 1, 0, null, { chart: 'C', control: 'Stage V, special electronic', notes: 'Building-sized; controls every unit of its installation. Hit points are not printed: 1000 is a placeholder. Taking one over is its own reward (no experience value).' }),
-    u('think-tank', 'Think tank', ['nuclear plants'], ['standard', 'special radio'], 5, 1000, 1, 0, null, { chart: 'C', control: 'Stage V, special electronic', notes: 'Plans for contingencies and answers questions; Stage IV and V may talk to it, not command it. Guarded by its own cybernetic installation. Hit points not printed: placeholder.' })
+    // Referee ruling (1 Dec 2026), following 2e: building-sized brains that cannot be attacked. You get past one through its
+    // robots and security, or talk to it. 2e: an installation controls 5d12 mixed robots; a think tank takes orders from no
+    // one and reacts +5 to Pure Strain Humans, -5 to others.
+    u('cybernetic-installation', 'Permanent cybernetic installation', ['nuclear plants'], ['via subsidiary units'], 5, null, null, 0, null, { chart: 'C', attackable: false, control: 'Stage V, special electronic', notes: 'Building-sized; controls every unit of its installation (2e: 5d12 mixed robots). Taking one over is its own reward (no experience value).' }),
+    u('think-tank', 'Think tank', ['nuclear plants'], ['standard', 'special radio'], 5, null, null, 0, null, { chart: 'C', attackable: false, control: 'Stage V, special electronic; takes orders from no one', notes: 'Plans for contingencies and answers questions; Stage IV and V may talk to it, not command it. Guarded by its own cybernetic installation. 2e: reaction +5 for Pure Strain Humans, -5 for others.' })
 ]);
 export const robotById = id => ROBOT_UNITS.find(r => r.id === id) ?? null;
 // ROBOTIC UNITS random table (2d6 read as 1-18) from ARTIFACT CATEGORY, in printed order.

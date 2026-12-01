@@ -1,8 +1,13 @@
-// TRADE, VALUE, AND EXCHANGE (p. 37): the printed price list in domars and gold (one gold piece trades for 5 domars).
-// Printed categories map onto the game's weapon and armour ids; which weapon counts as "standard cut and thrust" or
-// "heavier and larger" is a ruling (classRuling). Ancient artifacts are not for sale: "It will usually be impossible to
-// purchase them. They may be sold by players, but they attract so much attention that they may be stolen."
+// TRADE, VALUE, AND EXCHANGE (1e p. 37): the printed price list in domars and gold (one gold piece trades for 5 domars).
+// Weapons: referee ruling (1 Dec 2026) to use the 2e WEAPON TABLE's price for each weapon, in gold pieces, at 5 domars
+// to the gold piece (source: '2e'). 2e sells bows, crossbows and slings with ammunition (+20 arrows, +30 bolts, +30
+// bullets or stones). Everything else keeps the 1e categories. Ancient artifacts are not for sale: "It will usually be
+// impossible to purchase them. They may be sold by players, but they attract so much attention that they may be stolen."
 export const DOMARS_PER_GOLD = 5;
+// 2e WEAPON TABLE, COST column (gold pieces), for the weapons the game has.
+export const WEAPON_GOLD_2E = Object.freeze({ 'battle-axe': 7, club: 3, crossbow: 30, dagger: 3, flail: 5, 'hand-axe': 4, javelin: 2, lance: 5, 'long-sword': 10, mace: 5,
+    'morning-star': 7, polearm: 7, arrow: 25, 'short-sword': 7, 'sling-bullet': 5, 'sling-stone': 2, spear: 3, 'two-handed-sword': 15 });
+export const WEAPON_AMMO_2E = Object.freeze({ arrow: '20 arrows', crossbow: '30 bolts', 'sling-bullet': '30 bullets', 'sling-stone': '30 stones' });
 export const PRICE_CLASSES = Object.freeze({
     'standard-weapon': { name: 'Standard cut and thrust weapons', domars: 50 }, 'heavy-weapon': { name: 'Heavier and larger weapons', domars: 75 },
     shield: { name: 'Shield', domars: 50 }, armor: { name: 'Armor', domars: 300 }, bow: { name: 'Bow', domars: 75 }, quiver: { name: 'Quiver of 15 arrows', domars: 10 },
@@ -14,9 +19,8 @@ export const PRICE_CLASSES = Object.freeze({
 });
 const item = (id, name, kind, cls, more = {}) => Object.freeze({ id, name, kind, priceClass: cls, domars: PRICE_CLASSES[cls].domars, gold: PRICE_CLASSES[cls].domars / DOMARS_PER_GOLD, ...more });
 export const TRADE_GOODS = Object.freeze([
-    ...['dagger', 'short-sword', 'long-sword', 'hand-axe', 'spear', 'club', 'mace', 'javelin', 'sling-stone', 'sling-bullet'].map(id => item(id, null, 'weapon', 'standard-weapon', { classRuling: true })),
-    ...['battle-axe', 'two-handed-sword', 'polearm', 'flail', 'morning-star', 'lance'].map(id => item(id, null, 'weapon', 'heavy-weapon', { classRuling: true })),
-    item('arrow', null, 'weapon', 'bow'), item('crossbow', null, 'weapon', 'crossbow'), item('quiver', 'Quiver of 15 arrows', 'item', 'quiver'), item('bolts', 'Case of 15 crossbow bolts', 'item', 'bolts'),
+    ...Object.entries(WEAPON_GOLD_2E).map(([id, gold]) => Object.freeze({ id, name: null, kind: 'weapon', priceClass: null, domars: gold * DOMARS_PER_GOLD, gold, source: '2e', ammo: WEAPON_AMMO_2E[id] ?? null })),
+    item('quiver', 'Quiver of 15 arrows', 'item', 'quiver'), item('bolts', 'Case of 15 crossbow bolts', 'item', 'bolts'),
     item('shield', null, 'armor', 'shield'), item('skins', null, 'armor', 'armor', { classRuling: true }), item('hide', null, 'armor', 'armor'),
     item('backpack', 'Backpack', 'item', 'clothing'), item('heavy-clothing', 'Heavy clothing', 'item', 'clothing'), item('bedroll', 'Bedroll', 'item', 'clothing'),
     item('rope', 'Rope', 'item', 'supplies'), item('lantern', 'Lantern', 'item', 'supplies'), item('supplies', 'Travel supplies', 'item', 'supplies'),

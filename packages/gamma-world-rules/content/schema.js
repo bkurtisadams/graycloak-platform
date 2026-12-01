@@ -35,12 +35,14 @@ export const KINDS = Object.freeze({
         range: v => v == null || range(v) === '' ? '' : range(v),
         damage: v => v == null || dice(v) === '' || (T.object(v) && (T.int(v.points) || T.string(v.effect))) ? '' : 'must be dice, { points } or { effect }',
         power: v => v == null || (T.object(v) && T.string(v.cell) && T.int(v.cells ?? 1)) ? '' : 'must be { cell, cells?, life? } or null',
-        ac: v => v == null || between(1, 10)(v) === '' ? '' : 'must be armour class 1-10 or null'
+        ac: v => v == null || between(1, 10)(v) === '' ? '' : 'must be armour class 1-10 or null',
+        complexity2e: v => v == null || /^[A-H]I{1,3}$/.test(v) ? '' : 'must be a 2e code such as DIII or null'
     },
     robot: {
         id: ['string', true], name: ['string', true], power: ['array', true], sensors: ['array', true],
         stage: v => v == null || between(1, 5)(v) === '' ? '' : 'must be an I.D. stage 1-5 or null (no vocal control)',
-        hp: v => Number.isInteger(v) && v > 0 ? '' : 'must be hit points', ac: between(1, 10),
+        hp: v => v === null || (Number.isInteger(v) && v > 0) ? '' : 'must be hit points, or null for a unit that cannot be attacked', ac: v => v === null || between(1, 10)(v) === '' ? '' : 'must be armour class 1-10, or null for a unit that cannot be attacked',
+        attackable: ['bool', true],
         kph: v => v == null || (T.number(v) && v >= 0) ? '' : 'must be kilometers per hour or null',
         xp: v => v == null || (Number.isInteger(v) && v >= 0) ? '' : 'must be experience points or null', chart: oneOf('B', 'C')
     },

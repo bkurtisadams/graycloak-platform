@@ -822,7 +822,7 @@ function showParty() {
     if (!entry || !c) { pane.replaceChildren(el('p', 'No survivor selected.')); return; }
     const rows = list.map(m => { const ch = gw.withLoad(m.character,m.owned,m.inventory), hp = ch.maxHp - (m.damage ?? 0), row = document.createElement('div'); row.className = 'party-member';
         const out = el('button', 'Dismiss'); out.onclick = () => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); };
-        row.append(el('strong', m.name), el('span', `${m.stock || m.species} · ${m.role}${m.wage ? ` · ${m.wage} domars a day` : ''}`), el('span', `HP ${hp}/${ch.maxHp} · AC ${ch.armorClass} · ${gw.getWeapon(ch.equipment.weaponId).name} · ${ch.encumbrance.kg} kg · ${ch.encumbrance.label}`), el('small', ch.mutations.length ? `Mutations: ${ch.mutations.map(id => [...gw.PHYSICAL, ...gw.MENTAL].find(x => x.id === id)?.name ?? id).join(', ')} (not used in fights yet)` : 'No mutations'), out); return row; });
+        row.append(el('strong', m.name), el('span', `${m.stock || m.species} · ${m.role}${m.wage ? ` · ${m.wage} domars a week` : ''}`), el('span', `HP ${hp}/${ch.maxHp} · AC ${ch.armorClass} · ${gw.getWeapon(ch.equipment.weaponId).name} · ${ch.encumbrance.kg} kg · ${ch.encumbrance.label}`), el('small', ch.mutations.length ? `Mutations: ${ch.mutations.map(id => [...gw.PHYSICAL, ...gw.MENTAL].find(x => x.id === id)?.name ?? id).join(', ')} (not used in fights yet)` : 'No mutations'), out); return row; });
     pane.replaceChildren(el('p', leaderLine()), ...(rows.length ? rows : [el('p', 'You travel alone. Ask at the trading post for companions.')]));
 }
 function dayTick(before) {
@@ -853,7 +853,7 @@ function answer() {
     post('system', `Reaction: 2d6 ${x.rolled}${x.modifier ? ` ${x.modifier > 0 ? '+' : '−'} ${Math.abs(x.modifier)}` : ''} = ${x.score}, ${x.label}.`);
     const join = () => { try { entry = updateEntry(entry.id, e => takeOn(e)); render(); log(`${describe(who)} joins as a ${r.state}.`); post('npc', r.state === 'follower' ? 'I am with you.' : 'Paid each dawn, and I am yours.', who.name); } catch (err) { post('system', err.message); } maraTopics(); };
     if (r.state === 'follower') { post('npc', 'I will follow you, and ask nothing for it.', who.name); choices([['Welcome them as a follower', join], ['Decline', () => maraTopics()]]); }
-    else if (r.state === 'hireling') { post('npc', r.capped ? `I would follow you, but you lead as many as you can. I will come for pay: ${WAGE} domars a day.` : `I will come for pay: ${WAGE} domars a day.`, who.name); choices([[`Hire (${WAGE} domars now, then each dawn)`, join], ['Decline', () => maraTopics()]]); }
+    else if (r.state === 'hireling') { post('npc', r.capped ? `I would follow you, but you lead as many as you can. I will come for pay: ${WAGE} domars a week.` : `I will come for pay: ${WAGE} domars a week.`, who.name); choices([[`Hire (${WAGE} domars now, then each dawn)`, join], ['Decline', () => maraTopics()]]); }
     else if (r.state === 'uncertain') { post('npc', 'I am not sure of you.', who.name); recruitChoices(); }
     else { post('system', `${who.name} wants nothing to do with you. No further attempt can be made.`); maraTopics(); }
 }

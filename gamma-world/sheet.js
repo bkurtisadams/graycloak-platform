@@ -289,10 +289,10 @@ export function mountSheet(ctx) {
         const cards = list.map(m => { const a = fight?.actors.find(x => x.companionId === m.id), ch = m.character, now = a ? a.hp : ch.maxHp - (m.damage ?? 0), follower = m.role === 'follower';
             const stock = m.stock ? `${TYPE[m.species] ?? m.species}, ${m.stock} stock` : TYPE[m.species] ?? m.species;
             return h('div', `sh-member${a && (a.hp <= 0 || a.fled) ? ' down' : ''}`, h('div', `sh-portrait small ${follower ? 'follower' : 'hireling'}`, m.name[0]),
-                h('div', 'text', h('div', 'who', h('strong', '', m.name), h('span', `role ${follower ? 'ok' : 'warn'}`, follower ? 'Follower' : 'Hireling'), a?.fled ? h('span', 'role off', 'Fled') : null), h('div', 'kind', `${stock} · ${follower ? 'serves out of loyalty' : `${m.wage} domars a day`}`), h('small', '', `Mutations: ${ch.mutations.length ? names(ch.mutations) : 'None'}`)),
+                h('div', 'text', h('div', 'who', h('strong', '', m.name), h('span', `role ${follower ? 'ok' : 'warn'}`, follower ? 'Follower' : 'Hireling'), a?.fled ? h('span', 'role off', 'Fled') : null), h('div', 'kind', `${stock} · ${follower ? 'serves out of loyalty' : `${m.wage} domars a week · ${m.daysPaid ?? 7} day${(m.daysPaid ?? 7) === 1 ? '' : 's'} paid`}`), h('small', '', `Mutations: ${ch.mutations.length ? names(ch.mutations) : 'None'}`)),
                 h('div', 'vitals', hpBar(now, ch.maxHp), h('small', '', `AC ${ch.armorClass} · ${gw.getWeapon(ch.equipment.weaponId).name}`)),
                 button('Dismiss', () => ctx.dismiss(m), { disabled: busy, title: busy ? 'Finish the encounter first' : `${m.name} leaves the party` })); });
-        return h('div', 'sh-company', h('div', 'sh-stats', stat('Followers', `${nf} of ${lead.followers}`), stat('Hirelings', String(list.length - nf)), stat('Wages due each dawn', `${wages} domars`)), head('With you'),
+        return h('div', 'sh-company', h('div', 'sh-stats', stat('Followers', `${nf} of ${lead.followers}`), stat('Hirelings', String(list.length - nf)), stat('Wages each week', `${wages} domars`)), head('With you'),
             cards.length ? cards : h('div', 'sh-empty', 'You travel alone. Ask at the trading post for companions.'),
             h('div', 'sh-foot', `Followers are limited by Charisma (${lead.followers} of the valley's mutated animals); hirelings are not. In a fight their hit points here follow the fight. Orders are not in this version.`));
     }
