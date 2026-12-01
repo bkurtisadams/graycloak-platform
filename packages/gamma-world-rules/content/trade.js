@@ -38,3 +38,26 @@ export const TRADE_GOODS = Object.freeze([
     item('riding-beast', 'Riding beast (non-horselike)', 'mount', 'beast-other'), item('riding-horse', 'Riding beast (horselike)', 'mount', 'beast-horse'), item('saddle', 'Saddle and saddle bags', 'item', 'tack'),
     ...TRANSPORT_2E.map(t => Object.freeze({ id: t.id, name: t.name, kind: 'transport', priceClass: null, domars: t.gold * DOMARS_PER_GOLD, gold: t.gold, source: '2e', ac: t.ac, hp: t.hp, kph: t.kph }))
 ]);
+
+// 2e COST column (gold pieces) for Ancient items, from the WEAPON, ARMOR and GENERAL EQUIPMENT TABLES (referee's
+// screenshots, 1 Dec 2026). null = "*", not available for sale: Mara will not buy it (referee ruling, 1 Dec 2026).
+// Cells are sold in pairs in 2e; the price here is for one cell. Slug thrower: 2e Slug Throwing Pistol B (the .38, the
+// 1e base calibre). Matter bomb: 2e Matter Bomb Alpha. Ids follow content/artifacts.js and the item catalog.
+export const ARTIFACT_GOLD_2E = Object.freeze({
+    'slug-thrower': 200, needler: 150, 'stun-ray': 550, 'laser-pistol': 600, 'mark-v-blaster': null, 'black-ray-gun': null,
+    'stun-rifle': 750, 'laser-rifle': 900, 'mark-vii-blaster-rifle': null, 'fusion-rifle': null,
+    'vibro-dagger': 90, 'vibro-blade': 150, 'energy-mace': 150, 'stun-whip': 90,
+    'tear-gas-grenade': 30, 'stun-grenade': 60, 'poison-gas-grenade': 120, 'chemical-explosive-grenade': 90, 'fragmentation-grenade': 100,
+    'energy-grenade': 200, 'photon-grenade': 200, 'torc-grenade': 400,
+    'small-damage-pack': 40, 'concentrated-damage-pack-small': null, 'concentrated-damage-pack-large': null, 'fission-bomb': null, 'fusion-bomb': null,
+    'concussion-bomb': null, 'matter-bomb': 300, 'negation-bomb': null, 'neutron-bomb': null, 'trek-bomb': null, 'mutation-bomb': null,
+    'micro-missile': null, 'mini-missile': null, 'surface-missile': null,
+    'sheath-armor': 120, 'powered-plate': 1000, 'powered-alloyed-plate': 1200, 'plastic-armor': 360, 'energized-armor': 750, 'inertia-armor': 1100,
+    'powered-scout-armor': null, 'powered-battle-armor': null, 'powered-attack-armor': null, 'powered-assault-armor': null,
+    'civilian-combustion': 4000, 'military-combustion': 5500, 'turbine-car': 4500, 'hover-car': 5000, 'flit-car': null, 'environmental-car': null, 'bubble-car': null,
+    portent: 250, 'energy-cloak': null, 'control-baton': null, 'communications-sender': 250, communicator: 200, 'medi-kit': 300, 'anti-grav-sled': null,
+    'uv-ir-goggles': null, 'ultraviolet-goggles': null, 'chemical-cell': 10, 'solar-cell': 75, 'hydrogen-cell': 40, 'atomic-cell': null, 'energy-cell-charger': null,
+    'pain-reducer': 60, 'mind-booster': 160, 'sustenance-dose': 1, 'interra-shot': null, 'stim-dose': 30, 'cur-in-dose': 200, 'suggestion-change': null,
+    'accelera-dose': 100, 'anti-radiation-serum': null, 'rejuv-chamber': null, 'stasis-chamber': null, 'life-ray': null,
+    'stage-i-id': 1, 'stage-ii-id': 2, 'stage-iii-id': 500, 'stage-iv-id': 2000, 'stage-v-id': null,
+});

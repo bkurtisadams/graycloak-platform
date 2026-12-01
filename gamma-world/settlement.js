@@ -1,5 +1,6 @@
-import { TRADE_GOODS } from '../packages/gamma-world-rules/content/trade.js';
-import { countOf, consume, addItems } from './items.js';
+import { TRADE_GOODS, ARTIFACT_GOLD_2E, DOMARS_PER_GOLD } from '../packages/gamma-world-rules/content/trade.js';
+import { ARTIFACTS } from '../packages/gamma-world-rules/content/artifacts.js';
+import { countOf, consume, addItems, findItem, takeFrom } from './items.js';
 import { withLoad, getWeapon, getArmor, deriveCharacter, characterRest } from '../packages/gamma-world-rules/index.js';
 import { applyProgress, applyAdvancement, settleExperience } from './campaign.js';
 import { siteAt } from './scenes.js';
@@ -42,3 +43,37 @@ export function rest(e, untilHealed = false) { check(e, true); const c = charact
     throw Error('Already at full health'); /* A day's rest heals 1 HP (4 with Photosynthetic Skin: a day of rest is taken as basking, policy), plus Regeneration's daily rate; companions heal 1 a day. */ const daily = (c.effects.photosynthesis ? 4 : 1) + (c.effects.regenerationPerDay ?? 0), days = untilHealed ? Math.max(Math.ceil((c.maxHp - c.hp) / daily), worst) : 1; const healed = characterRest(c, days, { basking: true }); return { ...e, awake: 0, party: (e.party ?? []).map(m => ({ ...m, damage: Math.max(0, (m.damage ?? 0) - days) })), days: (e.days ?? 0) + days, progress: { ...e.progress, damage: healed.maxHp - healed.hp, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: c.bleeding, totalHealingUses: c.totalHealingUses ?? [] } }; }
 export function repair(e) { check(e, true); const c = characterFor(e); if (c.species !== 'robot' || !countOf(e, 'spare-part') || c.hp === c.maxHp)
     throw Error('Repair needs a damaged robot and spare parts'); return { ...consume(e, 'spare-part'), progress: { ...e.progress, damage: c.maxHp - c.hp - 1, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: false, totalHealingUses: [] } }; }
+
+// SELLING FROM THE PACK (referee rulings, 1 Dec 2026). Everything sells at half its price, as weapons and armour do:
+// - Ancient artifacts: half the 2e COST (ARTIFACT_GOLD_2E, 5 domars to the gold piece); a device known not to work, half
+//   again. 2e "not available for sale" items: Mara won't buy them. An unidentified device: a flat junk price, and the
+//   party never learns what it was. 1e warns that sold artifacts "attract so much attention that they may be stolen";
+//   no theft roll yet.
+// - Goods Mara stocks: half her price. Other trade goods: half the 1e price list. Anything else: she has no use for it.
+export const JUNK_PRICE = 25;
+const half = n => Math.floor(n / 2);
+const artifactId = a => ARTIFACTS.find(x => x.name.toLowerCase() === String(a.definition?.name ?? '').toLowerCase())?.id ?? null;
+export function saleOffer(item) {
+    if (!item) return { domars: 0, refuse: 'Item unavailable' };
+    if (item.artifact) {
+        const a = item.artifact, name = a.definition?.name ?? 'device';
+        if (!a.identified) return { domars: JUNK_PRICE, why: 'Unidentified: Mara pays a junk price' };
+        const id = artifactId(a) ?? item.id, gold = ARTIFACT_GOLD_2E[id];
+        if (gold == null) return { domars: 0, refuse: `Mara can't put a price on a ${name.toLowerCase()}` };
+        const broken = a.functioning === false && a.conditionKnown !== false;
+        return { domars: Math.floor(gold * DOMARS_PER_GOLD / (broken ? 4 : 2)), why: broken ? 'Half the 2e price, halved again: it does not work' : 'Half the 2e price' };
+    }
+    const stock = STOCK.find(x => x.id === item.id && x.kind === 'item');
+    if (stock) return { domars: half(stock.price), why: 'Half her price' };
+    if (item.id in ARTIFACT_GOLD_2E) { const gold = ARTIFACT_GOLD_2E[item.id]; return gold == null ? { domars: 0, refuse: `Mara can't put a price on it` } : { domars: half(gold * DOMARS_PER_GOLD), why: 'Half the 2e price' }; }
+    const good = TRADE_GOODS.find(t => t.id === item.id && t.kind === 'item');
+    if (good) return { domars: half(good.domars), why: 'Half the list price' };
+    return { domars: 0, refuse: 'Mara has no use for it' };
+}
+export function sellItem(e, uid, n = 1) {
+    check(e, true);
+    const item = findItem(e, uid), offer = saleOffer(item);
+    if (offer.refuse) throw Error(offer.refuse);
+    const { list } = takeFrom(e.inventory, uid, n);
+    return { ...e, inventory: list, domars: purse(e) + offer.domars * n };
+}

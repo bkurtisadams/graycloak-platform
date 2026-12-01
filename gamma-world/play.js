@@ -8,7 +8,7 @@ import { createGameFeed, classify } from './game-log.js';
 import { assignFixedSlots } from './action-slots.js';
 import { loadArtwork, applyArtwork } from './assets.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
-import { STOCK, purse, owned, characterFor, buy, sell, equip, rest, repair, awardExperience } from './settlement.js';
+import { STOCK, purse, owned, characterFor, buy, sell, equip, rest, repair, awardExperience, saleOffer, sellItem } from './settlement.js';
 import { manifestRadiation, readCampaign, selectRecord, updateEntry, applyProgress } from './campaign.js';
 import { sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepToward, sitePosition, startOf, ancestry, exitTo, clockOf, addMinutes, describeDistance, describeTime, FIRST_SCENE } from './scenes.js';
 import { loadRegion } from './world.js';
@@ -935,13 +935,23 @@ function restAt(untilHealed) {
 }
 function showTrade() { try {
     current();
-    const o = owned(entry), body = [el('p', `Purse: ${purse(entry)} domars · resale at half price (prototype policy).`)];
+    const o = owned(entry), body = [el('p', `Purse: ${purse(entry)} domars · Mara buys back at half price.`), el('h3', 'Mara sells')];
     for (const item of STOCK) {
         const has = item.kind === 'item' ? entry.inventory.some(x => x.id === item.id) : o[item.kind].includes(item.id);
         if (item.id === 'spare-part' && c.species !== 'robot')
             continue;
-        body.push(row(`${item.name} · ${item.price} domars`, [['Buy', () => run(e => buy(e, item.id), showTrade), purse(entry) < item.price || has && item.id !== 'spare-part'], ['Sell', () => run(e => sell(e, item.id), showTrade), item.kind === 'item' || !has || entry.record.equipment[item.kind + 'Id'] === item.id]]));
+        body.push(row(`${item.name} · ${item.price} domars`, [['Buy', () => run(e => buy(e, item.id), showTrade), purse(entry) < item.price || has && item.kind !== 'item'], ['Sell', () => run(e => sell(e, item.id), showTrade), item.kind === 'item' || !has || entry.record.equipment[item.kind + 'Id'] === item.id]]));
     }
+    // Selling from the pack: one at a time, at Mara's offer (settlement.js saleOffer).
+    const pack = entry.inventory;
+    body.push(el('h3', 'Sell from your pack'));
+    if (!pack.length) body.push(el('p', 'Your pack is empty.'));
+    for (const item of pack) {
+        const offer = saleOffer(item), name = item.artifact?.identified ? item.artifact.definition.name : item.name;
+        body.push(row(`${gw.itemQty(item) > 1 ? `${name} × ${gw.itemQty(item)}` : name} · ${offer.refuse ? offer.refuse : `${offer.domars} domars${gw.itemQty(item) > 1 ? ' each' : ''} (${offer.why[0].toLowerCase() + offer.why.slice(1)})`}`,
+            [['Sell', () => run(e => sellItem(e, item.uid), showTrade), !!offer.refuse]]));
+    }
+    if (pack.some(i => i.artifact)) body.push(el('p', 'Ancient devices draw attention: word of a sale gets around.'));
     body.push(row('Done trading', [['Close', closeWindow]]));
     dialog('Mara · Trading post', body);
 }
