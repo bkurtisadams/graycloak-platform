@@ -19,7 +19,13 @@ export function connectOnline() {
         const auth = authSdk.getAuth(app), fns = fnSdk.getFunctions(app, 'us-central1');
         if (emulatorsWanted()) { authSdk.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); fnSdk.connectFunctionsEmulator(fns, '127.0.0.1', 5001); }
         const callable = fnSdk.httpsCallable(fns, 'gwCommand');
-        const sync = createSync({ call: async data => (await callable(data)).data });
+        // A function that is not deployed answers with no CORS headers, which the browser reports as a network error.
+        const call = async data => { try { return (await callable(data)).data; } catch (e) {
+            if (e.code === 'functions/internal' || e.code === 'functions/unavailable' || e.code === 'functions/not-found')
+                return { ok: false, code: 'unreachable', error: emulatorsWanted() ? 'The Gamma World server is not answering. Is emulators.bat running?' : 'The Gamma World server is not answering. Has it been deployed (gamma-world\\functions\\deploy.bat)? To test locally, use gw.bat emu.' };
+            return { ok: false, code: e.code ?? 'error', error: e.message };
+        } };
+        const sync = createSync({ call });
         let user = null;
         const watchers = new Set();
         await new Promise(ready => authSdk.onAuthStateChanged(auth, u => { user = u; ready(); for (const w of watchers) w(u); }));
