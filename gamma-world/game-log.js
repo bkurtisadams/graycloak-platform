@@ -7,6 +7,15 @@ export function classify(text, fromCombat = false) {
 export function createGameFeed({ currentEntry, $, el }) {
 // One Information feed. Every line carries the game time and a tag; dice rolls are kept, in their own quieter style.
 let lastStampDay = null;
+// The feed follows the newest line unless the player has scrolled up to read; scrolling back down follows again.
+// (Decided by the player's scrolling, not by how far the last line reached: an attack card grows after it is added.)
+let follow = true, hooked = null;
+function feedOf() {
+    const feed = $('messages');
+    if (feed && hooked !== feed) { hooked = feed; feed.addEventListener('scroll', () => { if (feed.clientHeight) follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40; }); }
+    return feed;
+}
+function toBottom() { const feed = feedOf(); if (feed && follow) feed.scrollTop = feed.scrollHeight; }
 // `at`: a game time in total minutes, for a line about something that happened earlier than now (a check made at the
 // start of a long step); otherwise the character's clock.
 function stamp(at = null) {
@@ -18,7 +27,7 @@ function stamp(at = null) {
     return text;
 }
 function post(kind, text, speaker, as, at = null) {
-    const feed = $('messages'), line = document.createElement('div'), meta = document.createElement('div'), body = document.createElement('div');
+    const feed = feedOf(), line = document.createElement('div'), meta = document.createElement('div'), body = document.createElement('div');
     const k = as ?? (kind === 'event' ? classify(text) : kind === 'system' ? { tag: 'system', label: 'System', group: 'system' } : { tag: 'npc', label: kind === 'me' ? 'You' : 'NPC', group: 'npc' });
     line.className = `msg ${kind} ${k.tag} g-${k.group}`;
     meta.className = 'meta';
@@ -27,11 +36,10 @@ function post(kind, text, speaker, as, at = null) {
     if (speaker) body.append(el('strong', speaker + ': '), text);
     else body.textContent = text;
     line.append(meta, body);
-    const pinned = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
     const tail = feed.querySelector('.choices');
     if (tail) feed.insertBefore(line, tail); else feed.append(line);
     while (feed.children.length > 300) feed.firstChild.remove();
-    if (pinned) feed.scrollTop = feed.scrollHeight;
+    toBottom();
     return line;
 }
 // An attack card (encounter.js openCard): what was used, the roll and each modifier against the number needed, the
@@ -59,6 +67,7 @@ function postCard(c) {
     if (c.note) box.append(row('ac-note', c.note));
     const line = post('event', '', null, { tag: 'combat', label: 'Combat', group: 'combat' });
     line.querySelector('.text').replaceChildren(box);
+    toBottom();
     return line;
 }
 function choices(options) {
@@ -73,8 +82,8 @@ function choices(options) {
         line.append(b);
     }
     $('messages').append(line);
-    $('messages').scrollTop = $('messages').scrollHeight;
+    follow = true; toBottom();
 }
 
-return { post, postCard, choices, resetStamp: () => { lastStampDay = null; } };
+return { post, postCard, choices, toBottom, resetStamp: () => { lastStampDay = null; } };
 }

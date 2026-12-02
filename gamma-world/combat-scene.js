@@ -51,7 +51,13 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     const canControl = () => sequenced() ? selection.id === state.sequence.activeId && !aiTurn() : selection.id === 'player';
     let aiTimer = null, paused = false, movePace = 'normal';
     function cancelAI() { if (aiTimer !== null) clearTimeout(aiTimer); aiTimer=null; }
-    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); auto=null; if (target()?.side === acting()?.side) targetId=null; }
+    // The foe the player last targeted is kept across turns. In the campaign the foes' side is always the computer's, so
+    // the target stays through their turns; in the laboratory (both sides played) it is cleared while its own side acts
+    // and comes back when the other side acts again, while it still stands.
+    let chosenTarget = null;
+    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); auto=null; if (!campaign && target()?.side === acting()?.side) targetId=null;
+        const kept = state.actors.find(a => a.id === chosenTarget);
+        if (!targetId && acting()?.side === 'left' && alive(kept) && kept.side !== 'left') targetId = chosenTarget; }
     function centerActive() { if (!sequenced()) return; const a=acting(), vp=$('viewport'), board=$('board'); if (!a || !vp?.scrollTo || !board?.offsetWidth) return; vp.scrollTo(Math.max(0,(board.offsetLeft||0)+(a.x+.5)*board.offsetWidth/state.width-vp.clientWidth/2), Math.max(0,(board.offsetTop||0)+(a.y+.5)*board.offsetHeight/state.height-vp.clientHeight/2)); }
     function aiStep() { if (!aiTurn() || waiting) return; after(command({type:state.turn.action?'end':'ai'}), ok => { if (ok) render(); else { paused=true; const msg=$('guidance').textContent; render(); guidance('AI paused: '+msg); } }); }
     function scheduleAI() { cancelAI(); if (!aiTurn() || paused || staged) return; const delay=campaign?650:Math.max(100,Math.min(2000,Number(setup.aiDelay)||650)); aiTimer=setTimeout(()=>{ aiTimer=null; if ((!campaign && $('practiceInspector')?.open) || $('tokenMenu')?.hidden === false && $('tokenMenu')?.children.length) { scheduleAI(); return; } aiStep(); }, delay); }
@@ -113,7 +119,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (pending?.site) fresh.site = pending.site;
         state = null;
         commit(staged ? fresh : !old && (campaign ? activationMode : setup.activationMode) ? gw.beginSequenced(fresh,{rng}) : gw.beginInteractive(fresh, { rng }), old);
-        targetId = initialTarget&&fresh.actors.some(a=>a.id===initialTarget&&alive(a))?initialTarget:null;
+        targetId = initialTarget&&fresh.actors.some(a=>a.id===initialTarget&&alive(a))?initialTarget:null; chosenTarget = targetId;
         selection.select('player'); lastTokenClick = null; lastTrackerClick = null; trackerInspectedAt=0; closeMenu(); focusActive();
         auto = null;
         printed = old ? Math.min(initialPrinted, state.log.length) : 0;
@@ -236,7 +242,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         else label='Only the acting combatant can move';
         showMovePreview(board,point,path,label,a);guidance(label);
     }
-    function select(id) { if (id !== targetId) auto = null; targetId = id; }
+    function select(id) { if (id !== targetId) auto = null; targetId = id; if (id == null) chosenTarget = null; else if (state?.actors.find(a => a.id === id)?.side === 'right') chosenTarget = id; }
     function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id===targetId?null:hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
     const injury = a => a.hp <= 0 ? 'Down' : a.helpless ? a.helpless.why[0].toUpperCase() + a.helpless.why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
     const leave = () => onExit?.(state);

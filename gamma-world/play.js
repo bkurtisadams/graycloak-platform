@@ -147,7 +147,7 @@ const printedByCharacter = new Map();
 // The device the world-bar Experiment and Install buttons act on: the first not yet identified, or the first identified one.
 const device = () => artifactItems(entry).find(i => !i.artifact.identified) ?? null;
 const identifiedDevice = () => artifactItems(entry).find(i => i.artifact.identified) ?? null;
-const { post, postCard, choices, resetStamp } = createGameFeed({ currentEntry: () => entry, $, el });
+const { post, postCard, choices, resetStamp, toBottom } = createGameFeed({ currentEntry: () => entry, $, el });
 function showTab(name) {
     for (const [tab, pane] of [['chatTab', 'chat'], ['eventsTab', 'events'], ['partyTab', 'partyPane'], ['bagTab', 'bagPane']]) {
         const on = tab === name + 'Tab';
@@ -155,6 +155,7 @@ function showTab(name) {
         $(tab).setAttribute('aria-pressed', String(on));
     }
     $('chatForm').hidden = name !== 'chat';
+    if (name === 'chat') toBottom();
     $('feedFilters').hidden = name !== 'chat';
     if (name === 'bag') showBag();
     if (name === 'party') showParty();
@@ -1059,8 +1060,8 @@ $('paceBtn').onclick = () => { localStorage.setItem('graycloak.gw.pace', pace() 
 showPace();
 $('sleepBtn').onclick = () => { if (!idle()) return; stop(); if (onlineHere()) { campOnline(); return; } try { if (!sleep()) say(`Rested. ${clockOf(entry).text}.`); } catch (err) { say(err.message); } };
 // Feed filters and the sidebar width are remembered.
-for (const b of $('feedFilters').querySelectorAll('[data-filter]')) b.onclick = () => { $('messages').dataset.filter = b.dataset.filter; for (const o of $('feedFilters').querySelectorAll('[data-filter]')) o.setAttribute('aria-pressed', String(o === b)); };
-function showRolls(on) { $('messages').classList.toggle('no-rolls', !on); $('rollsBtn').setAttribute('aria-pressed', String(on)); $('rollsBtn').textContent = on ? 'Dice rolls: shown' : 'Dice rolls: hidden'; localStorage.setItem('graycloak.gw.rolls', on ? 'on' : 'off'); }
+for (const b of $('feedFilters').querySelectorAll('[data-filter]')) b.onclick = () => { $('messages').dataset.filter = b.dataset.filter; for (const o of $('feedFilters').querySelectorAll('[data-filter]')) o.setAttribute('aria-pressed', String(o === b)); toBottom(); };
+function showRolls(on) { $('messages').classList.toggle('no-rolls', !on); toBottom(); $('rollsBtn').setAttribute('aria-pressed', String(on)); $('rollsBtn').textContent = on ? 'Dice rolls: shown' : 'Dice rolls: hidden'; localStorage.setItem('graycloak.gw.rolls', on ? 'on' : 'off'); }
 $('rollsBtn').onclick = () => showRolls($('messages').classList.contains('no-rolls'));
 showRolls(localStorage.getItem('graycloak.gw.rolls') !== 'off');
 // Creature information: discovery (what has been seen) by default; open statistics is the referee's view.
