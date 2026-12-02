@@ -1,6 +1,6 @@
 import { readiedArtifact, antidoteDoses } from './items.js';
 import {characterFor} from './settlement.js';
-import { fightResult, GIFT } from './fight-rules.js';
+import { fightResult, fighterOf, GIFT } from './fight-rules.js';
 // Combat as a scene of the play screen: the fight is drawn on the shared board, with the shared frames and action bar.
 // Sequenced encounters activate one combatant at a time; legacy saves retain half-round controls.
 import { readCampaign, updateEntry, applyProgress, applyAdvancement } from './campaign.js';
@@ -81,13 +81,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function campaignCharacter() {
         entry = readCampaign().characters[characterId];
         if (!entry) throw Error('Select a saved character in the world first');
-        const r = entry.record;
-        const ch = characterFor(entry);
-        ch.antidotes = antidoteDoses(entry);
-        ch.exhausted = gw.restState(entry.awake ?? 0).exhausted;
-        ch.artifact = readiedArtifact(entry)?.artifact;
-        if (ch.hp <= 0 && !entry.encounter) throw Error('Character is dead');
-        return ch;
+        return fighterOf(entry);
     }
     // The encounter and anything it costs are saved in one update, so a refused command spends nothing.
     // (fight-rules.js: the same step the server runs for a character kept online.)

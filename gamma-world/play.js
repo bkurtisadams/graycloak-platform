@@ -13,6 +13,7 @@ import { manifestRadiation, readCampaign, selectRecord, updateEntry, applyProgre
 import { sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepToward, sitePosition, startOf, ancestry, exitTo, clockOf, addMinutes, describeDistance, describeTime, FIRST_SCENE } from './scenes.js';
 import { loadRegion } from './world.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
+import { fightField } from './fight-rules.js';
 import { mountSheet } from './sheet.js';
 import { renderCombatFrames, renderEmptySelected, renderSelectedUnit } from './unit-frames.js';
 import { mountCanvasControls } from './canvas-controller.js';
@@ -713,11 +714,8 @@ function combatChanged(state) {
     sheet.render();
 }
 // The ground for a new fight: the survivor's own map when it is drawn at 3 m squares, otherwise a field made for the terrain underfoot.
-function combatField() {
-    const sc = homeScene(), p = entry.position;
-    if (sc.layout !== 'hex' && sc.cellMeters === 3) return livingField(entry,sc);
-    return gw.generateField(sc.terrain ? sc.terrain[p.y * sc.cols + p.x] : sc.ground ?? 'clear');
-}
+// (fight-rules.js: the server makes it the same way for a character kept online.)
+function combatField() { return fightField(entry); }
 function enterCombat() {
     const sc = combat.scene, home = homeScene(), same = sc.home === home.id, mm = $('minimap');
     selected = null;
@@ -758,13 +756,21 @@ function endCombat(last) {
     showTab('chat');
     log('Returned to exploration.');
 }
-function beginCombat() {
+async function beginCombat() {
     if (opening || combat || !entry || !c || c.hp <= 0 && !entry.encounter)
         return;
     stop();
     opening = true;
     const id = entry.id;
     try {
+        // A character kept on the server has its fight begun there: the server places the foes and rolls surprise and
+        // initiative (v0.6.59). The fight then opens as a fight in progress.
+        if (onlineReady) await onlineReady;
+        if (onlineHere() && entry.pendingEncounter && !entry.encounter) {
+            const r = await online.sync.fightBegin(id);
+            entry = readCampaign().characters[id] ?? entry;
+            if (!r.ok && !entry.encounter) throw Error(`The fight could not begin on the server: ${r.error}`);
+        }
         closeWindow();
         showTab('chat');
         combat = mountCombat({ activationMode:'assisted', initialTarget:worldTarget, field: combatField, openStats: () => localStorage.getItem('graycloak.gw.creatureStats') === 'open', characterId: id, initialPrinted: entry.encounter ? printedByCharacter.get(id) ?? 0 : 0, onChange: combatChanged, onExit: endCombat, onInspect: inspectCombatUnit,
@@ -971,7 +977,8 @@ function onlineState(state, r) {
     if (state === 'reloaded') { load(entry.id); say('This character was changed on another device; it has been reloaded from the server.'); post('system', 'Reloaded from the server.'); }
     else if (state === 'error') post('system', `Online: not saved to the server yet (${r?.error ?? 'no answer'}). It will be sent with the next save.`);
 }
-if (anyLinked()) connectOnline().then(s => { online = s; autoPush(s, onlineState); if (onlineHere()) s.sync.push(entry.id).then(r => r.code === 'stale' && onlineState('reloaded')); }).catch(e => post('system', e.message));
+// The connection is awaited by anything that must go to the server once it is up (a fight waiting at page load).
+const onlineReady = anyLinked() ? connectOnline().then(s => { online = s; autoPush(s, onlineState); if (onlineHere()) s.sync.push(entry.id).then(r => r.code === 'stale' && onlineState('reloaded')); }).catch(e => post('system', e.message)) : null;
 function showTrade() { try {
     current();
     const o = owned(entry), body = [el('p', `Purse: ${purse(entry)} domars · Mara buys back at half price.`), el('h3', 'Mara sells')];

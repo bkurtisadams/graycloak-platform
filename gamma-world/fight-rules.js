@@ -5,6 +5,12 @@ import * as gw from '../packages/gamma-world-rules/index.js';
 import { settleExperience, storeCombat } from './campaign.js';
 import { finishLiving } from './living-encounters.js';
 import { rememberCombatParty } from './local-party.js';
+import { livingField } from './living-encounters.js';
+import { localGeometry } from './local-interactions.js';
+import { characterFor } from './settlement.js';
+import { partyFor } from './party.js';
+import { readiedArtifact, antidoteDoses } from './items.js';
+import { sceneOf, hasScene } from './scenes.js';
 
 export const GIFT = 10;
 
@@ -42,4 +48,39 @@ export function fightStep(entry, c, rng = Math.random) {
     allowed(state, c ?? {});
     const next = gw.interactiveCommand(state, { ...c, expectedRevision: state.revision }, { rng });
     return { entry: fightResult(entry, next, state, fightCost(c), rng), state: next };
+}
+
+// The survivor as they go into a fight: the character with antidotes, rest and a readied artifact (combat-scene.js).
+export function fighterOf(entry) {
+    const ch = characterFor(entry);
+    ch.antidotes = antidoteDoses(entry);
+    ch.exhausted = gw.restState(entry.awake ?? 0).exhausted;
+    ch.artifact = readiedArtifact(entry)?.artifact;
+    if (ch.hp <= 0 && !entry.encounter) throw Error('Character is dead');
+    return ch;
+}
+// The ground for a new fight: the survivor's own map when it is drawn at 3 m squares, otherwise a field made for the
+// terrain underfoot (play.js used to make it).
+export function fightField(entry, rng = Math.random) {
+    if (!hasScene(entry.scene ?? 'legacy')) throw Error(`The map ${entry.scene} is not available`);
+    const sc = localGeometry(entry, sceneOf(entry)), p = entry.position;
+    if (sc.layout !== 'hex' && sc.cellMeters === 3) return livingField(entry, sc);
+    return gw.generateField(sc.terrain ? sc.terrain[p.y * sc.cols + p.x] : sc.ground ?? 'clear', { rng });
+}
+// The encounter waiting in the entry (pendingEncounter) becomes the fight: the foes are placed, surprise and the first
+// initiative are rolled, in turn order (the play screen's 'assisted' mode). { entry, state }.
+export function fightBegin(entry, rng = Math.random, field = fightField(entry, rng)) {
+    if (entry.encounter) throw Error('A fight is already in progress.');
+    const pending = entry.pendingEncounter;
+    if (!pending) throw Error('No encounter is waiting.');
+    const base = fighterOf(entry);
+    const fresh = gw.createEncounter(base, {
+        unwary: !!pending.unwary, allies: partyFor(entry, base), rng,
+        definition: pending.definition ?? null, creature: pending.creature ?? 'badder', count: pending.count ?? 1,
+        surprisePossible: true, meeting: !pending.hostile, intelligentMorale: true,
+        clock: ((entry.days ?? 0) * 1440 + (entry.minutes ?? 360)) * 60, field,
+    });
+    if (pending.site) fresh.site = pending.site;
+    const state = gw.beginSequenced(fresh, { rng });
+    return { entry: fightResult(entry, state, null, 0, rng), state };
 }

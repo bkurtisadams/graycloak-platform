@@ -19,7 +19,11 @@ for (const entry of await readdir(out)) if (entry !== 'node_modules') await rm(p
 await mkdir(path.join(out, 'gamma-world', 'functions'), { recursive: true });
 // The game: every module at the top of gamma-world\ (no pages, styles or tests).
 for (const f of await readdir(gameDir)) if (f.endsWith('.js')) await cp(path.join(gameDir, f), path.join(out, 'gamma-world', f));
-for (const f of ['index.js', 'lobby.mjs', 'gw-service.mjs', 'game.mjs']) await cp(path.join(functionsDir, f), path.join(out, 'gamma-world', 'functions', f));
+for (const f of ['index.js', 'lobby.mjs', 'gw-service.mjs', 'game.mjs', 'region.mjs']) await cp(path.join(functionsDir, f), path.join(out, 'gamma-world', 'functions', f));
+// The GCC map scripts the region is built from (region.mjs), at gcc\ beside gamma-world\ as in the repository.
+const { REGION_SCRIPTS, OPTIONAL_SCRIPTS } = await import(pathToFileURL(path.join(functionsDir, 'region.mjs')).href);
+await mkdir(path.join(out, 'gcc'), { recursive: true });
+for (const f of [...REGION_SCRIPTS, ...OPTIONAL_SCRIPTS]) await cp(path.join(platform, 'gcc', f), path.join(out, 'gcc', f)).catch(err => { if (REGION_SCRIPTS.includes(f)) throw err; });
 // The rules package, without its tests.
 await cp(path.join(platform, 'packages', 'gamma-world-rules'), path.join(out, 'packages', 'gamma-world-rules'), { recursive: true, filter: src => !/[\\/](test|node_modules)([\\/]|$)/.test(src.slice(platform.length)) });
 // package.json at the root, pointing at the nested entry point.
@@ -38,4 +42,5 @@ const { createGammaService, memoryStore } = await import(pathToFileURL(path.join
 const { game } = await import(pathToFileURL(path.join(out, 'gamma-world', 'functions', 'game.mjs')).href);
 const service = createGammaService({ store: memoryStore(), game });
 if ((await service.command('build-check', { op: 'mine' })).ok !== true) { console.error('the built service does not answer'); process.exit(1); }
+if (!(await game.ready)) { console.error('the built service cannot build the Eden Valley region from gcc\\'); process.exit(1); }
 console.log(`built ${out}`);

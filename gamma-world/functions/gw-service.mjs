@@ -19,11 +19,13 @@
 //   push      records changed in the browser by play the server does not run yet (travel, fights), each sent with the
 //             revision it was based on; a stale one refuses the whole push
 //   trade     buy, sell, sellItem, equip, rest, repair: the server runs the trading-post rules on its own copy
+//   begin     the encounter waiting for the character becomes a fight (v0.6.59): the server places the foes and rolls
+//             surprise and initiative, on the map the character stands on
 //   fight     one command in the fight in progress (v0.6.56): the server rolls the dice, saves the fight and anything
 //             it changed in the character (wounds, purse, experience at the end), and sends back the records
 //   remove    a character and its records leave the server (the world keeps what was left in it)
-// Not authoritative yet: push trusts what the browser played for travel, and a fight is still begun in the browser.
-// Fight start and travel move here next.
+// Not authoritative yet: push trusts what the browser played for travel (it moves here next). A fight begun in the
+// browser (offline, then pushed) is still accepted.
 // ---------------------------------------------------------------------------
 
 export const WORLD_ID = 'eden';
@@ -156,6 +158,17 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             return { ok: true, status: step.state.status, state: clean(step.state), records: writeEntry(tx, uid, r, game.withItemIds(step.entry)) };
         });
     }
+    async function begin(uid, id, base = null) {
+        return store.run(async tx => {
+            const r = await mayUse(tx, uid, id);
+            if (r.ok === false) return r;
+            if (base != null && base !== (r.fight?.rev ?? 0)) return refuse('stale', 'This character was changed elsewhere; it has been reloaded from the server', { records: records(r) });
+            let step;
+            try { step = game.fight.begin(entryOf(r), random); }
+            catch (err) { return refuse('failed-precondition', err.message, { records: records(r) }); }
+            return { ok: true, status: step.state.status, state: clean(step.state), records: writeEntry(tx, uid, r, game.withItemIds(step.entry)) };
+        });
+    }
     async function remove(uid, id) {
         return store.run(async tx => {
             const r = await mayUse(tx, uid, id);
@@ -171,17 +184,19 @@ export function createGammaService({ store, game, now = () => Date.now(), random
     // One entry point for the callable function.
     async function command(uid, data = {}) {
         if (!uid) return refuse('unauthenticated', 'Sign in first');
+        if (game.ready) await game.ready;
         switch (data.op) {
             case 'mine': return mine(uid);
             case 'upload': return upload(uid, data.entry);
             case 'push': return push(uid, String(data.id ?? ''), data.records ?? {});
             case 'trade': return trade(uid, String(data.id ?? ''), data.action, data.args, data.base ?? null);
+            case 'begin': return begin(uid, String(data.id ?? ''), data.base ?? null);
             case 'fight': return fight(uid, String(data.id ?? ''), data.command, data.base ?? null);
             case 'remove': return remove(uid, String(data.id ?? ''));
             default: return refuse('invalid-argument', 'Unknown command');
         }
     }
-    return { command, mine, upload, push, trade, fight, remove };
+    return { command, mine, upload, push, trade, begin, fight, remove };
 }
 
 // A memory store with the transaction surface the service uses (tests, and the emulator-free dev path).

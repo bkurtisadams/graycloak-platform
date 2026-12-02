@@ -90,6 +90,16 @@ export function createSync({ call, storage = localStorage }) {
             return res;
         });
     }
+    // A fight begins on the server from the encounter waiting for the character (anything pending goes first).
+    async function fightBegin(id) {
+        const sent = await push(id);
+        if (!sent.ok) return sent;
+        return serial(async () => {
+            const link = links()[id], res = await call({ op: 'begin', id, base: link.synced.fight?.rev ?? 0 });
+            if ((res.ok || res.code === 'stale') && res.records) agree(id, link.uid, res.records);
+            return res;
+        });
+    }
     // On signing in: every linked character of this account sends what is pending, then takes the server's copy.
     async function signedIn(uid) {
         const out = {};
@@ -101,5 +111,5 @@ export function createSync({ call, storage = localStorage }) {
     const list = () => serial(() => call({ op: 'mine' }));
     // A character leaves the server; this browser's copy is the caller's to delete.
     const remove = id => serial(async () => { const res = await call({ op: 'remove', id }); if (res.ok) unlink(id); return res; });
-    return { isLinked, linkedFor, pending, upload, push, pull, trade, fight, signedIn, unlink, list, remove };
+    return { isLinked, linkedFor, pending, upload, push, pull, trade, fight, fightBegin, signedIn, unlink, list, remove };
 }

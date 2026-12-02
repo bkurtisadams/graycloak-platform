@@ -163,3 +163,47 @@ test('a fight played out on the server ends there: the fight record closes and t
     assert.equal(ch.progress.experience, ch.progress.experience ?? 0);
     assert.deepEqual(last.records.character.data, ch, 'the browser is sent the character as the server keeps it');
 });
+
+// ── Fights begun on the server (v0.6.59) ──
+import { sitePosition } from '../../scenes.js';
+const waiting = (id, more = {}) => entry(id, { pendingEncounter: { creature: 'badder', count: 2, site: 'wandering', hostile: true }, ...more });
+
+test('a fight begins on the server from the encounter waiting for the character', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: waiting('ash') });
+    const r = await call('u1', { op: 'begin', id: 'ash' });
+    assert.equal(r.ok, true, r.error);
+    const enc = store.docs.get(paths.fight('ash')).data.encounter;
+    assert.equal(enc.status, 'active');
+    assert.equal(enc.actors.filter(a => a.side === 'right').length, 2, 'both badders placed');
+    assert.ok(enc.sequence, 'in turn order, as the play screen fights');
+    assert.equal(store.docs.get(paths.fight('ash')).data.pendingEncounter, null, 'the waiting encounter is used up');
+    assert.deepEqual(r.state.actors.map(a => a.id), enc.actors.map(a => a.id));
+    // It plays on through the fight command.
+    const go = await call('u1', { op: 'fight', id: 'ash', command: { type: enc.turn?.action ? 'end' : 'ai', expectedRevision: enc.revision } });
+    assert.equal(go.ok, true, go.error);
+});
+
+test('a fight cannot be begun twice, or with nothing waiting', async () => {
+    const { call } = setup();
+    await call('u1', { op: 'upload', entry: entry('bo') });
+    assert.equal((await call('u1', { op: 'begin', id: 'bo' })).error, 'No encounter is waiting.');
+    await call('u1', { op: 'upload', entry: waiting('ash') });
+    assert.equal((await call('u1', { op: 'begin', id: 'ash' })).ok, true);
+    assert.equal((await call('u1', { op: 'begin', id: 'ash' })).code, 'failed-precondition');
+    assert.equal((await call('u2', { op: 'begin', id: 'ash' })).code, 'permission-denied');
+});
+
+test('out on the region map the server makes the battlefield from the terrain underfoot', async () => {
+    const region = await game.ready;
+    assert.ok(region, 'the server built the region from the gcc map scripts');
+    const { call, store } = setup();
+    const home = sitePosition(region, 'eden-valley'), at = { x: home.x + 1, y: home.y };
+    await call('u1', { op: 'upload', entry: waiting('ash', { scene: region.id, sceneRev: region.rev ?? null, position: at }) });
+    const r = await call('u1', { op: 'begin', id: 'ash' });
+    assert.equal(r.ok, true, r.error);
+    const enc = store.docs.get(paths.fight('ash')).data.encounter;
+    const t = region.terrain[at.y * region.cols + at.x];
+    assert.equal(enc.field.ground, gw.generateField(t).ground, `the field matches the ${t} underfoot`);
+    assert.ok(enc.width >= 10 && enc.height >= 10);
+});

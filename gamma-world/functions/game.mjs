@@ -2,14 +2,20 @@
 // folder (scripts/build.mjs) keeps the repository's layout, so these paths hold there too.
 import { splitEntry, joinEntry, ownerOf } from '../save-store.js';
 import { withItemIds } from '../items.js';
-import { hasScene, getScene } from '../scenes.js';
+import { hasScene, getScene, registerScene } from '../scenes.js';
+import { loadRegionNode } from './region.mjs';
 import { buy, sell, sellItem, equip, rest, repair } from '../settlement.js';
-import { fightStep } from '../fight-rules.js';
+import { fightStep, fightBegin } from '../fight-rules.js';
+
+// The region outside Eden Valley, built from the GCC map scripts as the browser builds it (region.mjs). Without it the
+// server can still run everything that happens inside the valley.
+export const regionReady = loadRegionNode().then(sc => { registerScene(sc); return sc; }, err => { console.error('Gamma World region not loaded:', err.message); return null; });
 
 export const game = {
     splitEntry, joinEntry, ownerOf, withItemIds,
     // A facility (an interior scene) is a party's private copy; every other scene is shared (campaign.js).
     isPrivate: id => hasScene(id) && !!getScene(id).interior,
     settlement: { buy, sell, sellItem, equip, rest, repair },
-    fight: { step: fightStep },
+    fight: { step: fightStep, begin: fightBegin },
+    ready: regionReady,
 };
