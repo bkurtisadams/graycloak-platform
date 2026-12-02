@@ -47,8 +47,16 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     const sequenced = () => !!state?.sequence;
     const acting = () => gw.activeCombatant(state) ?? player();
     const mode = () => campaign ? activationMode ?? 'assisted' : setup?.activationMode ?? 'manual';
-    const aiTurn = () => sequenced() && state.status === 'active' && !!state.sequence.activeId && !state.meeting?.open && (mode() === 'automatic' || mode() === 'assisted' && acting()?.side === 'right');
-    const canControl = () => sequenced() ? selection.id === state.sequence.activeId && !aiTurn() : selection.id === 'player';
+    // A party's fight (party-fight.js, v0.6.63): the server plays the foes and anyone away; a player commands only their
+    // own fighters (their character is 'player' in their view; each fighter carries its member).
+    const inParty = () => !!state?.party;
+    const mine = a => !inParty() || !a?.memberId || a.memberId === characterId;
+    const aiTurn = () => !inParty() && sequenced() && state.status === 'active' && !!state.sequence.activeId && !state.meeting?.open && (mode() === 'automatic' || mode() === 'assisted' && acting()?.side === 'right');
+    const canControl = () => sequenced() ? selection.id === state.sequence.activeId && !aiTurn() && mine(acting()) : selection.id === 'player';
+    // Another player's turn: whose it is (or null).
+    // A party's award is shared among the player characters still standing (party-fight.js partyResults).
+    const partyShare = () => { if (!inParty()) return state.xpAwarded; const me = player(), standing = state.actors.filter(a => (a.id === 'player' || a.pc) && a.hp > 0).length; return me?.hp > 0 ? Math.floor((state.xpAwarded ?? 0) / Math.max(1, standing)) : 0; };
+    const othersTurn = () => inParty() && state.status === 'active' && acting()?.side === 'left' && !mine(acting()) ? acting() : null;
     let aiTimer = null, paused = false, movePace = 'normal';
     function cancelAI() { if (aiTimer !== null) clearTimeout(aiTimer); aiTimer=null; }
     // The foe the player last targeted is kept across turns. In the campaign the foes' side is always the computer's, so
@@ -118,7 +126,9 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         });
         if (pending?.site) fresh.site = pending.site;
         state = null;
-        commit(staged ? fresh : !old && (campaign ? activationMode : setup.activationMode) ? gw.beginSequenced(fresh,{rng}) : gw.beginInteractive(fresh, { rng }), old);
+        // Online, a fight already on the server opens as it is: nothing is saved here (the server keeps it).
+        if (campaign && old && sending()) state = old;
+        else commit(staged ? fresh : !old && (campaign ? activationMode : setup.activationMode) ? gw.beginSequenced(fresh,{rng}) : gw.beginInteractive(fresh, { rng }), old);
         targetId = initialTarget&&fresh.actors.some(a=>a.id===initialTarget&&alive(a))?initialTarget:null; chosenTarget = targetId;
         selection.select('player'); lastTokenClick = null; lastTrackerClick = null; trackerInspectedAt=0; closeMenu(); focusActive();
         auto = null;
@@ -158,7 +168,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const before = state.revision, oldActive=state.sequence?.activeId, oldRound=state.round;
         waiting = true; $('combatBar')?.classList?.add('waiting');
         try {
-            const r = await server.fight(characterId, { ...c, expectedRevision: state.revision });
+            const r = await server.fight(characterId, { ...c, expectedRevision: state.revision, ...(inParty() && targetId ? { hint: targetId } : {}) });
             entry = readCampaign().characters[characterId] ?? entry;
             // The fight as the server left it (when it is over, the saved fight is gone and only this tells the result).
             if (r.ok) state = r.state ?? entry.encounter ?? state;
@@ -167,6 +177,29 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         finally { waiting = false; $('combatBar')?.classList?.remove('waiting'); }
         return commanded(before, oldActive, oldRound);
     }
+    // A party's fight: while another player (or the server) has the turn, ask the server every 2 seconds.
+    let waitStart = Date.now(), watching = false;
+    async function watchParty() {
+        const server = sending();
+        if (!server || !state || !inParty() || waiting || watching || state.status !== 'active' || canControl()) return;
+        watching = true;
+        try {
+            const before = state.revision, oldActive = state.sequence?.activeId, oldRound = state.round;
+            const r = await server.fight(characterId, { type: 'watch' });
+            entry = readCampaign().characters[characterId] ?? entry;
+            if (r.ok && r.state) {
+                waitStart = Date.now() - (r.waited ?? 0);
+                if (r.state.revision !== before) { state = r.state; commanded(before, oldActive, oldRound); }
+            } else if (!entry.encounter) {
+                // Another player's command ended it: how it ended is on the character (lastFight).
+                const end = entry.lastFight;
+                state = { ...state, status: end?.status ?? 'victory', log: [...state.log, ...(end?.log ?? [])] };
+            }
+            render();
+        } catch { /* the next check will try again */ }
+        finally { watching = false; }
+    }
+    const watchTimer = setInterval(watchParty, 2000);
     function commanded(before, oldActive, oldRound) {
         if (!alive(target())) targetId = null;
         if (auto && !alive(state.actors.find(a => a.id === auto.targetId))) auto = null;
@@ -252,7 +285,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         host.querySelector('.result-banner')?.remove();
         if (!ended) return;
         const box = make('div', null, 'result-banner'), p = player(), fallen = state.status === 'victory' && p.hp <= 0;
-        box.append(make('h2', fallen ? 'Fallen' : RESULT[state.status] ?? state.status), make('p', fallen ? `${p.name || 'Your survivor'} has fallen, but the companions held the field.` : state.status === 'victory' ? `${state.xpAwarded} experience gained. ${p.hp} / ${p.maxHp} HP left after ${state.round} round${state.round === 1 ? '' : 's'}.` : state.status === 'defeat' ? `${p.name || 'Your survivor'} has fallen.` : state.status === 'subdued' ? `${p.name || 'Your survivor'} lies ${p.helpless?.why ?? 'helpless'} for ${gw.spanText(state.subdued?.minutes ?? 1)}. Its work done, the robot moves on. ${p.hp} / ${p.maxHp} HP.` : `The encounter is over. ${p.hp} / ${p.maxHp} HP.`));
+        box.append(make('h2', fallen ? 'Fallen' : RESULT[state.status] ?? state.status), make('p', fallen ? `${p.name || 'Your survivor'} has fallen, but the companions held the field.` : state.status === 'victory' ? `${partyShare()} experience gained. ${p.hp} / ${p.maxHp} HP left after ${state.round} round${state.round === 1 ? '' : 's'}.` : state.status === 'defeat' ? `${p.name || 'Your survivor'} has fallen.` : state.status === 'subdued' ? `${p.name || 'Your survivor'} lies ${p.helpless?.why ?? 'helpless'} for ${gw.spanText(state.subdued?.minutes ?? 1)}. Its work done, the robot moves on. ${p.hp} / ${p.maxHp} HP.` : `The encounter is over. ${p.hp} / ${p.maxHp} HP.`));
         const b = make('button', campaign ? (state.status === 'defeat' ? 'Leave the field' : 'Return to exploration') : 'New encounter', 'primary');
         b.type = 'button';
         b.title = 'Enter';
@@ -327,6 +360,16 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             b.onclick = () => { unfocus(); invoke(s.id); };
             return b;
         });
+        // On another player's turn: who is acting, and after their 30 seconds (at once if they are away) a Skip.
+        const other = !ended && othersTurn();
+        if (other) {
+            const left = Math.max(0, Math.ceil(30 - (Date.now() - waitStart) / 1000)), away = !!state.party.away?.[other.memberId];
+            const b = make('button', away ? `Play for ${other.name}` : left > 0 ? `Skip in ${left} s` : `Skip ${other.name}'s turn`);
+            b.type = 'button'; b.dataset.action = 'skip'; b.dataset.icon = 'end'; b.disabled = !away && left > 0 || waiting;
+            b.title = away ? `${other.name}'s player is away: their character attacks their target or holds.` : `${other.name}'s player has 30 seconds; then their character attacks their target or holds.`;
+            b.onclick = () => { unfocus(); after(command({ type: 'skip' }), () => render()); };
+            buttons.push(b);
+        }
         if (sequenced() && !ended && !meeting && !(campaign && aiTurn())) { const a=states.find(s=>s.id==='rest'), b=make('button','Rest / wait'); b.type='button'; b.dataset.action='rest'; b.dataset.icon='rest'; b.disabled=!canControl()||!a?.enabled; b.title=a?.reason||'Rest this combatant'; b.onclick=()=>invoke('rest'); buttons.push(b); }
         if (campaign) {
             const b = make('button', ended ? 'Return' : 'Leave');
@@ -500,6 +543,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function hover(e) { hoveredId = e.target.closest?.('.cell')?.dataset.target ?? null; }
     function clearHover() { hoveredId = null; }
     function dispose() {
+        clearInterval(watchTimer);
         canvas.dispose(); $('viewport').removeEventListener?.('click',blankCanvas);
         cancelAI();
         const board = $('board');

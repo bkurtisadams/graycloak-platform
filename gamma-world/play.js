@@ -601,7 +601,7 @@ function installOn(uid) {
 $('chatTab').onclick = () => showTab('chat');
 
 $('bagTab').onclick = () => showTab('bag');
-$('partyTab').onclick = () => showTab('party');
+$('partyTab').onclick = () => { showTab('party'); refreshParty(); };
 $('chatForm').onsubmit = e => { e.preventDefault(); const msg = $('chatText').value.trim(); if (msg) {
     const line = `${c?.name || 'You'}: ${msg}`;
     const data = JSON.parse(localStorage.getItem('graycloak.gw.chat.local') || '[]');
@@ -819,8 +819,57 @@ function showParty() {
     const rows = list.map(m => { const ch = gw.withLoad(m.character,m.owned,m.inventory), hp = ch.maxHp - (m.damage ?? 0), row = document.createElement('div'); row.className = 'party-member';
         const out = el('button', 'Dismiss'); out.onclick = () => act('dismiss', { member: m.id }, () => { log(`${describe(m)} leaves the party.`); showParty(); });
         row.append(el('strong', m.name), el('span', `${m.stock || m.species} · ${m.role}${m.wage ? ` · ${m.wage} domars a week` : ''}`), el('span', `HP ${hp}/${ch.maxHp} · AC ${ch.armorClass} · ${gw.getWeapon(ch.equipment.weaponId).name} · ${ch.encumbrance.kg} kg · ${ch.encumbrance.label}`), el('small', ch.mutations.length ? `Mutations: ${ch.mutations.map(id => [...gw.PHYSICAL, ...gw.MENTAL].find(x => x.id === id)?.name ?? id).join(', ')} (not used in fights yet)` : 'No mutations'), out); return row; });
-    pane.replaceChildren(el('p', leaderLine()), ...(rows.length ? rows : [el('p', 'You travel alone. Ask at the trading post for companions.')]));
+    pane.replaceChildren(...playersSection(), el('h3', 'Companions'), el('p', leaderLine()), ...(rows.length ? rows : [el('p', 'You travel alone. Ask at the trading post for companions.')]));
 }
+// ── Parties of player characters (v0.6.63): the Players part of the Party tab, kept fresh from the server. ──
+let partyInfo = null, partyBusy = false;
+function playersSection() {
+    if (!onlineHere()) return linkedHere(entry.id) ? [] : [el('h3', 'Players'), el('p', 'Put this character on the server (Character Select, Online) to travel and fight with other players.')];
+    const out = [el('h3', 'Players')], info = partyInfo, button = (label, fn, disabled = false) => { const b = el('button', label); b.type = 'button'; b.disabled = disabled || partyBusy || !!(entry.encounter || entry.pendingEncounter); b.onclick = fn; return b; };
+    if (!info) { out.push(el('p', 'Asking the server…')); return out; }
+    const line = (m, ...buttons) => { const r = document.createElement('div'); r.className = 'party-member'; r.append(el('strong', m.name), el('span', `${m.species ?? ''}${m.hp != null ? ` · HP ${m.hp}/${m.maxHp}` : ''}`), ...buttons); return r; };
+    if (info.members.length) {
+        out.push(el('p', 'Your party travels together, on one clock: whoever moves, everyone goes.'), ...info.members.map(m => line(m)));
+        out.push(button('Leave the party', () => partyDo({ do: 'leave' }, 'You left the party.')));
+    } else out.push(el('p', 'You are not in a party.'));
+    if (info.invites.length) { out.push(el('h4', 'Invitations')); for (const i of info.invites) { const r = document.createElement('div'); r.className = 'party-member'; r.append(el('strong', i.name), button('Accept', () => partyDo({ do: 'accept', from: i.from }, `You joined ${i.name}'s party.`)), button('Decline', () => partyDo({ do: 'decline', from: i.from }, `You declined ${i.name}.`))); out.push(r); } }
+    out.push(el('h4', 'Here with you'));
+    out.push(...(info.nearby.length ? info.nearby.map(m => line(m, button('Invite', () => partyDo({ do: 'invite', target: m.id }, `Invited ${m.name}.`), !!m.partyId))) : [el('p', 'No other player characters are here.')]));
+    return out;
+}
+async function partyDo(args, said) {
+    if (!onlineHere() || partyBusy) return;
+    partyBusy = true; showParty();
+    try {
+        const r = await online.sync.party(entry.id, args);
+        if (!r.ok) { say(r.error); post('system', r.error); }
+        else { post('system', said); if (args.do === 'accept' || args.do === 'leave') { await online.sync.pull(entry.id, online.user.uid); load(entry.id); } }
+    } catch (err) { say(err.message); }
+    partyBusy = false;
+    await refreshParty();
+}
+// Every 10 seconds (and when the Party tab opens): who is here, the party, invitations; and whether another member
+// has moved the party or begun a fight (then this character's copy is taken again).
+async function refreshParty() {
+    if (!onlineHere() || serverOnly || combat || opening || walkingOnline || acting) return;
+    const id = entry.id;
+    try {
+        const info = await online.sync.party(id, { do: 'info' });
+        if (!info.ok || entry?.id !== id) return;
+        const wasIn = !!partyInfo?.partyId, invites = partyInfo?.invites?.length ?? 0;
+        partyInfo = info;
+        if (online.sync.behind(id, info) && !combat && !opening && !walkingOnline && !acting) {
+            await online.sync.pull(id, online.user.uid);
+            if (entry?.id !== id) return;
+            log(info.partyId ? 'Your party moved on: you are with them.' : 'Your character was changed on the server: it has been brought up to date.');
+            load(id);
+        }
+        if (info.invites.length > invites) post('system', `${info.invites.at(-1).name} invites you to join their party (Party tab).`);
+        if (wasIn && !info.partyId) post('system', 'Your party has broken up.');
+        if (!$('partyPane').hidden) showParty();
+    } catch { /* the next check will try again */ }
+}
+setInterval(refreshParty, 10000);
 function dayTick(before) {
     const days = (entry.days ?? 0) - before;
     if (days <= 0 || !party(entry).some(m => m.role === 'hireling')) return;

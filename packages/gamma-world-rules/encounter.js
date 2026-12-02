@@ -287,7 +287,7 @@ function exposure(s, a, victim, kind, intensity, rng, { paralytic = false, stone
     else if (o.outcome === 'fatal-poison' && victim.antidotes?.length) { victim.poisoned = { intensity, deadline: s.round + 2, stone }; note(s, `${label}: D. ${victim.name} will ${stone ? 'turn to stone' : 'die'} unless an antidote works within 2 melee rounds.`); }
     else if (o.outcome === 'fatal-poison') kill(stone ? `${victim.name} turns to stone.` : `fatal, and there is no antidote. ${victim.name} dies.`);
     else if (o.outcome === 'death') kill(`fatal. ${victim.name} dies.`);
-    else { note(s, `${label}: ${o.outcome === 'defect' ? 'D, survived (20%) with a mutational defect' : 'M, a new mutation'}, to appear in one week.`); s.pendingRulings.push(`${victim.name}: ${o.outcome} manifests in 7 days`); if (victim.id === 'player') (s.pendingEffects ??= []).push({ kind: o.outcome }); }
+    else { note(s, `${label}: ${o.outcome === 'defect' ? 'D, survived (20%) with a mutational defect' : 'M, a new mutation'}, to appear in one week.`); s.pendingRulings.push(`${victim.name}: ${o.outcome} manifests in 7 days`); if (victim.id === 'player' || victim.pc) (s.pendingEffects ??= []).push({ kind: o.outcome, actorId: victim.id }); }
 }
 // HELPLESS: paralysed, stunned or knocked out. Out of the fight (no actions, not a target) until the time runs out.
 // Robots are not affected. Minutes run on the fight clock (10 seconds a melee round).

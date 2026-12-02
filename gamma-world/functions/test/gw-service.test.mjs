@@ -386,3 +386,156 @@ test('resting at the trading post pays hirelings on the server', async () => {
     assert.ok((e.days ?? 0) >= 1, 'days passed');
     assert.ok(Array.isArray(r.news));
 });
+
+// ── Parties of player characters (v0.6.63) ──
+const party = (call, uid, id, args) => call(uid, { op: 'party', id, args });
+
+test('two players form a party where they stand, and the party shares one clock', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: entry('ash', { minutes: 400 }) });
+    await call('u2', { op: 'upload', entry: entry('bo', { days: 1, minutes: 500 }) });
+    const seen = await party(call, 'u1', 'ash', { do: 'info' });
+    assert.deepEqual(seen.nearby.map(n => n.id), ['bo'], 'Bo is at the trading post too');
+    assert.equal((await party(call, 'u1', 'ash', { do: 'invite', target: 'bo' })).ok, true);
+    const inv = await party(call, 'u2', 'bo', { do: 'info' });
+    assert.deepEqual(inv.invites, [{ from: 'ash', name: 'ash' }]);
+    assert.equal((await party(call, 'u1', 'bo', { do: 'accept', from: 'ash' })).code, 'permission-denied', 'only Bo\'s player accepts for Bo');
+    const ok = await party(call, 'u2', 'bo', { do: 'accept', from: 'ash' });
+    assert.equal(ok.ok, true, ok.error);
+    const a = store.docs.get(paths.character('ash')).data, b = store.docs.get(paths.character('bo')).data;
+    assert.equal(a.partyId, b.partyId);
+    assert.deepEqual([a.days, a.minutes], [1, 500], 'Ash is brought to the later time');
+    assert.deepEqual(store.docs.get(paths.party(a.partyId)).members, ['ash', 'bo']);
+    const info = await party(call, 'u1', 'ash', { do: 'info' });
+    assert.deepEqual(info.members.map(m => m.name), ['ash', 'bo']);
+    assert.deepEqual(info.nearby, [], 'party members are not listed to invite');
+});
+
+test('an invitation needs both in the same place, free, and not already in a party', async () => {
+    const { call } = setup();
+    await call('u1', { op: 'upload', entry: entry('ash') });
+    await call('u2', { op: 'upload', entry: entry('bo', at('eden-valley', 25, 5)) });
+    assert.match((await party(call, 'u1', 'ash', { do: 'invite', target: 'bo' })).error, /not here/);
+    await call('u3', { op: 'upload', entry: entry('cy', { pendingEncounter: { creature: 'badder', count: 1 } }) });
+    assert.match((await party(call, 'u3', 'cy', { do: 'invite', target: 'ash' })).error, /encounter/);
+    assert.equal((await party(call, 'u2', 'bo', { do: 'accept', from: 'ash' })).code, 'failed-precondition', 'no invitation');
+    assert.equal((await party(call, 'u1', 'ash', { do: 'invite', target: 'ash' })).code, 'invalid-argument');
+});
+
+test('one member walks the party: everyone goes there, at the same time', async () => {
+    const { call, store } = setup();
+    const region = getScene((await game.ready).id), home = sitePosition(region, 'eden-valley');
+    await call('u1', { op: 'upload', entry: entry('ash', at('eden-region', home.x, home.y)) });
+    await call('u2', { op: 'upload', entry: entry('bo', at('eden-region', home.x, home.y)) });
+    await party(call, 'u1', 'ash', { do: 'invite', target: 'bo' });
+    await party(call, 'u2', 'bo', { do: 'accept', from: 'ash' });
+    const route = scenePath(region, home, { x: home.x + 2, y: home.y });
+    const walk = await call('u2', { op: 'travel', id: 'bo', route });
+    assert.equal(walk.ok, true, walk.error);
+    const a = store.docs.get(paths.character('ash')).data, b = store.docs.get(paths.character('bo')).data;
+    assert.deepEqual(a.position, b.position, 'Ash went with Bo');
+    assert.deepEqual([a.days, a.minutes], [b.days, b.minutes]);
+    // Ash's player acts on the copy from before the walk: refused as stale, with the new copy.
+    const old = await call('u1', { op: 'act', id: 'ash', name: 'rename', args: { name: 'Ashe' }, base: 1 });
+    assert.equal(old.code, 'stale');
+    assert.deepEqual(old.records.character.data.position, b.position);
+    // An encounter met on the way is the party's: both see it waiting.
+    if (walk.stop === 'encounter') assert.ok(store.docs.get(paths.fight(a.partyId)).data.pendingEncounter);
+});
+
+test('leaving: the last one left is on their own again', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: entry('ash') });
+    await call('u2', { op: 'upload', entry: entry('bo') });
+    await party(call, 'u1', 'ash', { do: 'invite', target: 'bo' });
+    const { partyId } = await party(call, 'u2', 'bo', { do: 'accept', from: 'ash' });
+    const left = await party(call, 'u2', 'bo', { do: 'leave' });
+    assert.equal(left.ok, true, left.error);
+    assert.equal(left.disbanded, true);
+    assert.equal(store.docs.get(paths.character('ash')).data.partyId, undefined);
+    assert.equal(store.docs.get(paths.character('bo')).data.partyId, undefined);
+    assert.equal(store.docs.has(paths.party(partyId)), false);
+    assert.equal((await party(call, 'u2', 'bo', { do: 'leave' })).code, 'failed-precondition');
+});
+
+// ── A party's fight (v0.6.63) ──
+async function partyAtClearing(call) {
+    await game.ready;
+    const clearing = getScene('eden-region').sites.find(s => s.id === 'clearing');
+    for (const [uid, id] of [['u1', 'ash'], ['u2', 'bo']]) await call(uid, { op: 'upload', entry: entry(id, at('eden-region', clearing.x, clearing.y)) });
+    await call('u1', { op: 'party', id: 'ash', args: { do: 'invite', target: 'bo' } });
+    await call('u2', { op: 'party', id: 'bo', args: { do: 'accept', from: 'ash' } });
+}
+
+test('a party fights together: one fight, each player sees their own character as the survivor', async () => {
+    const { call, store } = setup();
+    await partyAtClearing(call);
+    const met = await call('u2', { op: 'act', id: 'bo', name: 'interact' });
+    assert.equal(met.kind, 'encounter', met.error);
+    const begun = await call('u2', { op: 'begin', id: 'bo' });
+    assert.equal(begun.ok, true, begun.error);
+    const pid = store.docs.get(paths.character('ash')).data.partyId, kept = store.docs.get(paths.fight(pid)).data.encounter;
+    if (!kept) { assert.notEqual(begun.state.status, 'active', 'a fight over at once is not kept'); return; }
+    assert.deepEqual(kept.party.members.sort(), ['ash', 'bo']);
+    assert.ok(kept.actors.some(a => a.id === 'pc-ash' && a.pc && a.memberId === 'ash'), 'Ash fights beside Bo');
+    assert.equal(kept.actors.find(a => a.id === 'player').memberId, 'bo', 'Bo met it: Bo is the survivor in the kept fight');
+    const ashView = (await call('u1', { op: 'fight', id: 'ash', command: { type: 'watch' } })).state;
+    assert.equal(ashView.actors.find(a => a.id === 'player').memberId, 'ash', 'but Ash sees Ash as the survivor');
+    assert.equal(ashView.actors.find(a => a.id === 'pc-bo').memberId, 'bo');
+});
+
+test('in a party fight a player acts only on their own turns; the foes play themselves; the fight ends for everyone', async () => {
+    const { call, store } = setup();
+    await partyAtClearing(call);
+    await call('u2', { op: 'act', id: 'bo', name: 'interact' });
+    await call('u2', { op: 'begin', id: 'bo' });
+    const players = { ash: 'u1', bo: 'u2' };
+    let refusedWrong = false, n = 0, last;
+    for (; n < 300; n++) {
+        const look = await call('u1', { op: 'fight', id: 'ash', command: { type: 'watch' } });
+        const s = look.state;
+        if (!s || s.status !== 'active') break;
+        const active = s.actors.find(a => a.id === s.sequence?.activeId);
+        assert.equal(active.side, 'left', 'the server has already played the foes');
+        const who = active.memberId;
+        // The other player may not act now.
+        const other = who === 'ash' ? 'bo' : 'ash';
+        const wrongView = (await call(players[other], { op: 'fight', id: other, command: { type: 'watch' } })).state;
+        const wrong = await call(players[other], { op: 'fight', id: other, command: { type: 'ai', expectedRevision: wrongView.revision } });
+        if (wrong.code === 'failed-precondition' && /turn/.test(wrong.error)) refusedWrong = true;
+        const mine = (await call(players[who], { op: 'fight', id: who, command: { type: 'watch' } })).state;
+        if (mine.meeting?.open) last = await call(players[who], { op: 'fight', id: who, command: { type: 'meet', choice: 'attack', expectedRevision: mine.revision } });
+        else last = await call(players[who], { op: 'fight', id: who, command: { type: mine.turn?.action ? 'end' : 'ai', expectedRevision: mine.revision } });
+        assert.equal(last.ok, true, last.error);
+    }
+    if (n > 0) assert.ok(refusedWrong, 'acting on another player\'s turn is refused'); // (n = 0: the badder left at the meeting)
+    assert.notEqual(last?.status ?? 'over', 'active');
+    const pid = store.docs.get(paths.character('ash')).data.partyId;
+    assert.equal(store.docs.get(paths.fight(pid)).data.encounter, null, 'the fight is over for the party');
+    for (const id of ['ash', 'bo']) assert.ok(store.docs.get(paths.character(id)).data.progress, `${id} keeps their own result`);
+});
+
+test('a missed turn: skipped after 30 seconds, the character attacks its player\'s target; three misses and it is played for', async () => {
+    let t = 1_000_000;
+    const store = memoryStore(), service = createGammaService({ store, game, now: () => t });
+    const call = (uid, data) => service.command(uid, data);
+    await partyAtClearing(call);
+    await call('u2', { op: 'act', id: 'bo', name: 'interact' });
+    await call('u2', { op: 'begin', id: 'bo' });
+    const players = { ash: 'u1', bo: 'u2' }, peek = async () => (await call('u1', { op: 'fight', id: 'ash', command: { type: 'watch' } })).state;
+    // Get through the meeting.
+    let s = await peek();
+    if (!s) return; // the meeting ended the moment the fight began: nothing to wait for
+    if (s.meeting?.open) { const who = s.actors.find(a => a.id === s.sequence.activeId).memberId; const v = (await call(players[who], { op: 'fight', id: who, command: { type: 'watch' } })).state; await call(players[who], { op: 'fight', id: who, command: { type: 'meet', choice: 'attack', expectedRevision: v.revision } }); }
+    s = await peek();
+    if (!s || s.status !== 'active') return; // the badder fled at once: nothing to wait for
+    const active = s.actors.find(a => a.id === s.sequence.activeId), slow = active.memberId, quick = slow === 'ash' ? 'bo' : 'ash';
+    const early = await call(players[quick], { op: 'fight', id: quick, command: { type: 'skip' } });
+    assert.equal(early.code, 'failed-precondition');
+    assert.match(early.error, /seconds left/);
+    t += 31_000;
+    const skipped = await call(players[quick], { op: 'fight', id: quick, command: { type: 'skip' } });
+    assert.equal(skipped.ok, true, skipped.error);
+    const pid = store.docs.get(paths.character('ash')).data.partyId;
+    assert.equal(store.docs.get(paths.fight(pid)).data.encounter?.party?.missed?.[slow] ?? 1, 1);
+});

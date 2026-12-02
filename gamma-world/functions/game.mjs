@@ -6,9 +6,11 @@ import { hasScene, getScene, registerScene, sceneOf } from '../scenes.js';
 import { localGeometry } from '../local-interactions.js';
 import { walkRoute, camp, payDays } from '../travel-rules.js';
 import { runAction } from '../actions.js';
+import * as partyFight from '../party-fight.js';
+import { interactiveCommand } from '../../packages/gamma-world-rules/index.js';
 import { loadRegionNode } from './region.mjs';
-import { buy, sell, sellItem, equip, rest, repair } from '../settlement.js';
-import { fightStep, fightBegin } from '../fight-rules.js';
+import { buy, sell, sellItem, equip, rest, repair, characterFor } from '../settlement.js';
+import { fightStep, fightBegin, fightCost } from '../fight-rules.js';
 
 // The region outside Eden Valley, built from the GCC map scripts as the browser builds it (region.mjs). Without it the
 // server can still run everything that happens inside the valley.
@@ -25,5 +27,8 @@ export const game = {
     sceneFor: e => hasScene(e.scene ?? 'legacy') ? localGeometry(e, sceneOf(e)) : null,
     travel: { walk: walkRoute, camp },
     act: runAction,
+    characterFor,
+    // A party's fight (party-fight.js), and the engine's command for the server's own turns in it.
+    partyFight, command: interactiveCommand, fightCost,
     payDays,
 };

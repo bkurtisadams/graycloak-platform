@@ -80,7 +80,7 @@ test('radiation M and a survived D are filed from the fight and appear one week 
   s.actors[1].x = s.actors[0].x + 1; s.actors[1].y = s.actors[0].y;
   s = gw.resolveRound(s, { action: 'rest' }, { rng: seq(0.5) });
   assert.match(s.log.join(' '), /Radiation intensity 10 vs 12: M, a new mutation, to appear in one week/);
-  assert.deepEqual(s.pendingEffects, [{ kind: 'mutation' }]);
+  assert.deepEqual(s.pendingEffects, [{ kind: 'mutation', actorId: 'player' }]);
   const record = { base: { species: 'humanoid' }, choices: ['physical-12'] };
   let entry = storeCombat({ record, inventory: [], days: 3, minutes: 600, steps: 9 }, s);
   assert.deepEqual(entry.radiation, [{ id: '3:600:9:0', kind: 'mutation', due: 10 }]);

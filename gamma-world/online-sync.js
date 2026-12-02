@@ -88,7 +88,7 @@ export function createSync({ call, storage = localStorage }) {
         if (!sent.ok) return sent;
         return serial(async () => {
             const link = links()[id], res = await call({ op: 'fight', id, command, base: link.synced.fight?.rev ?? 0 });
-            if ((res.ok || res.code === 'stale') && res.records) agree(id, link.uid, res.records);
+            if ((res.ok || res.code === 'stale' || res.code === 'failed-precondition') && res.records) agree(id, link.uid, res.records);
             return res;
         });
     }
@@ -105,6 +105,11 @@ export function createSync({ call, storage = localStorage }) {
     const travel = (id, route, opts) => onServer(id, { op: 'travel', route, opts });
     const act = (id, name, args = {}) => onServer(id, { op: 'act', name, args });
     const camp = (id, opts) => onServer(id, { op: 'camp', opts });
+    // Parties (v0.6.63): what the server says about the party, nearby players and invitations; invite, accept, decline,
+    // leave. Joining or leaving changes this character's records on the server, so its copy is then taken again.
+    const party = (id, args) => serial(() => call({ op: 'party', id, args }));
+    // Has the server's copy moved on from this browser's (another member moved the party, or began a fight)?
+    const behind = (id, info) => { const s = links()[id]?.synced; return !!s && (info.rev !== s.character.rev || (info.fightRev ?? 0) !== (s.fight?.rev ?? 0)); };
     // A fight begins on the server from the encounter waiting for the character (anything pending goes first).
     async function fightBegin(id) {
         const sent = await push(id);
@@ -126,5 +131,5 @@ export function createSync({ call, storage = localStorage }) {
     const list = () => serial(() => call({ op: 'mine' }));
     // A character leaves the server; this browser's copy is the caller's to delete.
     const remove = id => serial(async () => { const res = await call({ op: 'remove', id }); if (res.ok) unlink(id); return res; });
-    return { isLinked, linkedFor, pending, upload, push, pull, trade, travel, camp, act, fight, fightBegin, signedIn, unlink, list, remove };
+    return { isLinked, linkedFor, pending, upload, push, pull, trade, travel, camp, act, party, behind, fight, fightBegin, signedIn, unlink, list, remove };
 }
