@@ -4,7 +4,8 @@ import { splitEntry, joinEntry, ownerOf } from '../save-store.js';
 import { withItemIds } from '../items.js';
 import { hasScene, getScene, registerScene, sceneOf } from '../scenes.js';
 import { localGeometry } from '../local-interactions.js';
-import { walkRoute, camp } from '../travel-rules.js';
+import { walkRoute, camp, payDays } from '../travel-rules.js';
+import { runAction } from '../actions.js';
 import { loadRegionNode } from './region.mjs';
 import { buy, sell, sellItem, equip, rest, repair } from '../settlement.js';
 import { fightStep, fightBegin } from '../fight-rules.js';
@@ -23,4 +24,6 @@ export const game = {
     // The map a character stands on, as the play screen sees it (with any doors opened or things moved there).
     sceneFor: e => hasScene(e.scene ?? 'legacy') ? localGeometry(e, sceneOf(e)) : null,
     travel: { walk: walkRoute, camp },
+    act: runAction,
+    payDays,
 };

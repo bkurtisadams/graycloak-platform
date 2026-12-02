@@ -15,6 +15,7 @@ import { loadRegion } from './world.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
 import { fightField } from './fight-rules.js';
 import * as travel from './travel-rules.js';
+import { runAction } from './actions.js';
 import { mountSheet } from './sheet.js';
 import { renderCombatFrames, renderEmptySelected, renderSelectedUnit } from './unit-frames.js';
 import { mountCanvasControls } from './canvas-controller.js';
@@ -23,7 +24,7 @@ import { gridStep, isMovementKey } from './grid-adapter.js';
 import { showMovePreview, clearMovePreview } from './movement-controller.js';
 import { renderTokenMenu } from './token-menu.js';
 import { enterFacility, leaveFacility, markCleared } from './facility.js';
-import { connectOnline, anyLinked, autoPush } from './online-play.js';
+import { connectOnline, anyLinked, autoPush, linkedHere } from './online-play.js';
 import { initializeLiving, sceneActors, activeSceneActors, advanceLiving, explorationPath, livingField, requestLivingEncounter, detects, living, localDisposition, localDialogue } from './living-encounters.js';
 import { localGeometry, localObjects, availableObjects } from './local-interactions.js';
 import { followLocalParty, localPartyActors } from './local-party.js';
@@ -37,20 +38,25 @@ const HEX_H = 2 / Math.sqrt(3), unit = sc => sc.layout === 'hex' ? 'hex' : 'squa
 const worldArea = document.getElementById('worldArea');
 const $ = id => id === 'worldArea' ? worldArea : worldArea.querySelector('#' + id) ?? document.getElementById(id), el = (tag, text = '') => { const n = document.createElement(tag); n.textContent = text; return n; };
 let entry = null, c = null, path = [], timer = null, combat = null, opening = false, worldZoom = 36;
+// The connection to the server (online play), set up further down; declared here because a character opened while
+// the page loads already waits for it.
+let online = null, onlineReady = null;
 // The character sheet is mounted before the first draw; what it calls is declared further down.
 const sheet = mountSheet({
     entry: () => entry, character: () => c, fight: () => combat?.getState?.() ?? null, purse: () => purse(entry), owned: () => owned(entry), party: () => party(entry),
     locked: () => !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, slot: barSlot,
-    equip: (kind, id) => run(e => equip(e, kind, id), () => {}),
+    equip: (kind, id) => act('equip', { kind, id }),
     artifact: item => artifactActions(item, c, !!(entry.encounter || entry.pendingEncounter) || c.hp <= 0, () => { showBag(); sheet.render(); }),
-    drop: (r, n = 1) => run(e => r.kind === 'item' ? dropItems(e, r.item.uid, n) : r.kind === 'artifact' ? dropItem(e, r.item.uid) : dropGear(e, r.kind, r.id), () => { log(`Dropped ${n > 1 ? `${n} × ${r.name}` : r.name} here.`); if (!$('bagPane').hidden) showBag(); }),
-    dismiss: m => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); render(); }
+    drop: (r, n = 1) => act('drop', { kind: r.kind, uid: r.item?.uid, id: r.id, n }, () => { log(`Dropped ${n > 1 ? `${n} × ${r.name}` : r.name} here.`); if (!$('bagPane').hidden) showBag(); }),
+    dismiss: m => act('dismiss', { member: m.id }, () => { log(`${describe(m)} leaves the party.`); showParty(); })
 });
 const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
 const cellOf = e => { const b = e.target.closest?.('.cell'); return b && b.dataset.x != null ? { x: Number(b.dataset.x), y: Number(b.dataset.y), el: b } : null; };
 // walkingOnline: a route is with the server (v0.6.60), and nothing else starts until it answers.
 let walkingOnline = false;
-const idle = () => !opening && !combat && !walkingOnline && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter);
+// serverOnly: a character kept on the server, with nobody signed in here: it is shown but cannot be played.
+let serverOnly = false;
+const idle = () => !opening && !combat && !walkingOnline && !serverOnly && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter);
 const centre = (sc, p) => sc.layout === 'hex' ? { x: p.x * worldZoom + worldZoom * 2 / 3, y: (p.y + (p.x & 1) / 2 + .5) * worldZoom * HEX_H } : { x: (p.x + .5) * worldZoom, y: (p.y + .5) * worldZoom };
 let selected = null, hovered = null, worldSelected = false, lastWorldClick = 0;
 let worldUnit = null, worldTarget = null, worldHovered = null, lastLocalClick=null;
@@ -60,7 +66,7 @@ const visibleActors=()=>{if(!entry)return [];const sc=homeScene(),visible=sightC
 const localActor=id=>visibleActors().find(a=>a.id===id);
 function selectLocal(id) {worldUnit=id==='player'||localActor(id)?id:null;worldSelected=worldUnit==='player';drawFrames();drawLocalTokens();$('engageLocal').disabled=!idle()||!worldSelected;}
 function targetLocal(id) {worldTarget=localActor(id)&&!localActor(id).ally&&living(localActor(id))?id:null;selected=null;render();}
-function engageLocal(id) {if(!idle()||!localActor(id)||localActor(id).ally||!living(localActor(id)))return;const name=localActor(id).name;stop();entry=updateEntry(entry.id,e=>requestLivingEncounter(e,homeScene(),{hostile:true,targetId:id}));if(entry.pendingEncounter){log(`${c.name||'The survivor'} confronts ${name}.`);beginCombat();}}
+function engageLocal(id) {if(!idle()||!localActor(id)||localActor(id).ally||!living(localActor(id)))return;act('engage',{target:id},r=>{for(const n of r.news??[])log(n);if(entry.pendingEncounter)beginCombat();});}
 function clearLocalTokens() {
     for(const old of $('board').querySelectorAll('.local-actor')) {old.classList.remove('local-actor','actor','selected','targeted-unit','local-hostile','local-neutral','local-friendly','local-companion');if(old.dataset.actor!=='player')delete old.dataset.actor;delete old.dataset.target;for(const token of old.querySelectorAll('.token,.token-caption'))token.remove();}
 }
@@ -88,15 +94,12 @@ function showLocalInteractions(){
     dialog('Nearby interactions',items.length?items.map(o=>o.kind==='npc'?row(o.name,[['Talk',()=>talkLocal(localActor(o.id))]]):row(`${o.name}${o.kind==='door'?(o.open?' · Open':o.security&&!o.authorized?' · Clearance required':' · Closed'):o.searched?' · Searched':''}` ,[[o.kind==='door'?(o.open?'Close':o.security&&!o.authorized?'Present ID':'Open'):o.searched?'Empty':'Search / take contents',()=>doLocalInteraction(o.id),!!o.searched]])):[el('p','Move next to an object or nonhostile NPC.')]);
 }
 function doLocalInteraction(id){
-    if(!idle())return;stop();const sc=baseScene(),o=availableObjects(entry,sc).find(o=>o.id===id),before=clockTotal(entry);if(!o)return;
-    let contact=null,result;
-    try{
-        entry=updateEntry(entry.id,e=>{result=actLocal(e,sc,id,c);contact=result.detected;return result.entry;});
-        for(const msg of result.news??[])log(msg);
-        c=characterFor(entry);dayTick(Math.floor(before/1440));
+    if(!idle())return;stop();const sc=baseScene(),o=availableObjects(entry,sc).find(o=>o.id===id);if(!o)return;
+    act('useObject',{id},r=>{
+        for(const msg of r.news??[])log(msg);
         log(o.kind==='door'?`${o.open?'Closed':'Opened'} ${o.name}.`:`Searched ${o.name}. ${(o.items??[]).map(i=>i.name).join(', ')||'Nothing useful found.'}`);
-        render();if(contact){closeWindow();log(`Alert! ${contact.name} detects the party.`);beginCombat();}else showLocalInteractions();
-    }catch(e){say(e.message);}
+        render();if(r.stop==='encounter'){closeWindow();log(`Alert! ${r.detected} detects the party.`);beginCombat();}else showLocalInteractions();
+    });
 }
 function drawDiscovery(sc){
     const visible=sightCells(entry,sc,c), d=discoveryState(entry,sc), seen=new Set([...(d.seen??[]),...(visible??[])]);
@@ -112,8 +115,8 @@ function drawDiscovery(sc){
     }
 }
 function doSearch(){
-    if(!idle())return;stop();const before=clockTotal(entry);let result;
-    try{entry=updateEntry(entry.id,e=>(result=searchLocal(e,baseScene(),c)).entry);c=characterFor(entry);for(const msg of result.news)log(msg);dayTick(Math.floor(before/1440));render();if(result.detected)beginCombat();}catch(e){say(e.message);}
+    if(!idle())return;stop();
+    act('search',{},r=>{for(const msg of r.news??[])log(msg);render();if(r.stop==='encounter')beginCombat();});
 }
 function drawLocalTokens() {
     const sc=homeScene(),board=$('board');
@@ -171,13 +174,12 @@ function withArtifact(e, uid, artifact) {
     out.advancement = { bonuses: out.advancement?.bonuses ?? [], news: [`Identified the ${artifact.definition.name}: ${points.toLocaleString('en-US')} experience.`, ...(out.advancement?.news ?? [])] };
     return out;
 }
+// Radiation that has come due and what was gained: told once (actions.js 'news', on the server when online).
+let newsBusy = false;
 function flushNews() {
-    if (entry?.radiation?.some(r => !r.done && (entry.days ?? 0) >= r.due)) entry = updateEntry(entry.id, e => manifestRadiation(e));
-    const news = entry?.advancement?.news;
-    if (!news?.length) return;
-    entry = updateEntry(entry.id, e => ({ ...e, advancement: { ...e.advancement, news: [] } }));
-    c = characterFor(entry);
-    for (const line of news) log(line);
+    if (newsBusy || serverOnly || !entry || !(entry.radiation?.some(r => !r.done && (entry.days ?? 0) >= r.due) || entry.advancement?.news?.length)) return;
+    newsBusy = true;
+    act('news', {}, r => { for (const line of r.news ?? []) log(line); }, { quiet: true }).finally(() => { newsBusy = false; });
 }
 function atSite() { return entry && siteAt(entry); }
 const baseScene = () => sceneOf(entry && hasScene(entry.scene ?? 'legacy') ? entry : { scene: FIRST_SCENE });
@@ -318,24 +320,37 @@ function render() {
     if(entry&&c&&!$('bagPane').hidden)showBag();
     if (!combat && !opening) flushNews();
 }
-function load(id) { stop(); resetStamp(); entry = null; c = null; worldSelected = true; worldUnit='player';worldTarget=null;worldHovered=null; try {
+function load(id) { stop(); resetStamp(); entry = null; c = null; serverOnly = false; worldSelected = true; worldUnit='player';worldTarget=null;worldHovered=null; try {
     entry = selectRecord(id);
     if (entry.wizardDraft) throw Error('Finish this draft from Character Select before playing.');
     c = characterFor(entry);
-    if (!entry.scene && !entry.encounter && !entry.pendingEncounter) entry = updateEntry(id, e => ({ ...e, ...startOf(FIRST_SCENE) }));
-    // A missing scene sends the survivor home; revised scenes retain a valid saved position.
-    if (entry.scene && !hasScene(entry.scene)) entry = updateEntry(id, e => ({ ...e, ...startOf(FIRST_SCENE) }));
-    else if (entry.scene && !entry.encounter && !entry.pendingEncounter && (getScene(entry.scene).rev ?? null) !== (entry.sceneRev ?? null)) entry = updateEntry(id, e => {const sc=localGeometry(e,getScene(e.scene));return e.position&&e.position.x>=0&&e.position.y>=0&&e.position.x<sc.cols&&e.position.y<sc.rows&&!sc.blocked.has(`${e.position.x},${e.position.y}`)?{...e,sceneRev:sc.rev??null}:{...e,...startOf(e.scene)};});
-    if (c.hp > 0 && !entry.started)
-        entry = updateEntry(id, e => ({ ...e, started: true, domars: purse(e), owned: owned(e) }));
-    if(!entry.encounter&&!entry.pendingEncounter&&(homeScene().interior||homeScene().living))entry=updateEntry(id,e=>rememberSight(followLocalParty(initializeLiving(e,homeScene()),homeScene()),homeScene(),c));
-    // A fight just won may have cleared a facility for good.
-    if(!entry.encounter&&!entry.pendingEncounter&&homeScene().facility){let news=[];entry=updateEntry(id,e=>{const r=markCleared(e,homeScene());news=r.news;return r.entry;});for(const n of news)log(n);}
-    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Select your token, then drag it or use movement keys. On hexes use Q W E / Z S C (A/D also work). Click a landmark to plan a route; Enter travels there.');
+    // A character kept on the server is opened there (actions.js 'prepare'); played offline, it is opened here.
+    // (After the page script has finished loading: the connection is set up at its end.)
+    if (linkedHere(id)) { serverOnly = true; opened(); queueMicrotask(() => prepareOnline(id)); return; }
+    let r;
+    entry = updateEntry(id, e => (r = runAction(e, 'prepare')).entry);
+    c = characterFor(entry);
+    for (const n of r.news) log(n);
+    opened();
 }
 catch (e) {
     say(e.message + ' — open Character Select to continue.');
 } render(); }
+function opened() {
+    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Select your token, then drag it or use movement keys. On hexes use Q W E / Z S C (A/D also work). Click a landmark to plan a route; Enter travels there.');
+}
+// Once the connection is up: signed in as the character's player, the server opens it and play goes on; otherwise it
+// waits for a sign-in (play here would not be kept).
+async function prepareOnline(id) {
+    if (onlineReady) await onlineReady;
+    if (entry?.id !== id) return;
+    if (!onlineHere()) { render(); say('This character is kept on the server. Sign in on Character Select (as the player it belongs to) to play it.'); post('system', 'Kept on the server: sign in to play.'); return; }
+    serverOnly = false;
+    const r = await act('prepare', {}, r => { for (const n of r.news ?? []) log(n); }, { quiet: true });
+    if (entry?.id !== id) return;
+    opened(); render();
+    if (r && (entry.encounter || entry.pendingEncounter)) beginCombat();
+}
 function refresh() { const d = readCampaign(); const placeholder = el('option', 'Select character'); placeholder.value = ''; $('roster').replaceChildren(placeholder, ...Object.values(d.characters).map(e => { const o = el('option', e.record.base.name || 'Unnamed survivor'); o.value = e.id; return o; })); $('roster').value = d.active || ''; if (d.active)
     load(d.active);
 else {
@@ -447,16 +462,36 @@ function takeStep(p) {
         if (r.stop !== 'blocked') entry = updateEntry(entry.id, () => r.entry);
         return travelled(r);
     }
-    // Inside a facility: searching, sneaking and the creatures that live there (played in the browser).
-    const from = clockTotal(entry);
-    if(explorationPath(sc,activeSceneActors(entry,sc),entry.position,p)?.length!==1){stop();render();say('The route is blocked by an actor or wall.');return true;}
-    let contact=null, discoveryResult=null;
-    entry = updateEntry(entry.id, d => {const result=discoveryResult=moveLocal(d,baseScene(),c,p);contact=result.detected;return result.entry;});
-    if(discoveryResult){c=characterFor(entry);for(const msg of discoveryResult.news??[])log(msg);}
-    if(contact){stop();dayTick(Math.floor(from/1440));render();log(`Alert! ${contact.name} detects the party. ${entry.pendingEncounter.hostile?'Combat begins.':'Resolve the encounter.'}`);beginCombat();return true;}
-    if(discoveryResult?.stop){stop();dayTick(Math.floor(from/1440));render();return true;}
-    dayTick(Math.floor(from / 1440));
-    return tire();
+    // Inside a facility: searching, sneaking and the creatures that live there (actions.js 'localStep').
+    let r;
+    try { entry = updateEntry(entry.id, e => (r = runAction(e, 'localStep', p)).entry); }
+    catch (err) { stop(); render(); say(err.message); return true; }
+    return inside(r);
+}
+// What a step inside a facility says happened: its lines, and a fight or a reason to stop.
+function inside(r) {
+    c = characterFor(entry);
+    for (const msg of r.news ?? []) log(msg);
+    if (r.stop === 'encounter') { stop(); render(); beginCombat(); return true; }
+    if (r.stop) { stop(); render(); if (r.say) say(r.say); return true; }
+    return false;
+}
+// Online, inside a facility: each square is a step the server takes (it is where the creatures notice the party).
+async function walkInside(route) {
+    stop(); walkingOnline = true; render();
+    let stopped = false;
+    try {
+        for (const p of route) {
+            const r = await online.sync.act(entry.id, 'localStep', { x: p.x, y: p.y });
+            entry = readCampaign().characters[entry.id] ?? entry; c = characterFor(entry);
+            if (!r.ok) { say(r.error); stopped = true; break; }
+            walkingOnline = false;
+            if (inside(r)) { stopped = true; break; }
+            walkingOnline = true; render();
+        }
+    } catch (err) { say(err.message); stopped = true; }
+    walkingOnline = false;
+    if (!stopped) { selected = null; render(); arrived(); } else render();
 }
 // Searching finds what travelling walks past: a lair, vault or other unmarked feature in the hex entered.
 const secretsOf = sc => (sc.secrets ?? []).filter(x => (entry?.found ?? []).includes(x.id));
@@ -467,13 +502,6 @@ function sleep(forced = false) {
     entry = updateEntry(entry.id, () => r.entry);
     if (travelled({ ...r, stop: r.stop === 'collapse' ? null : r.stop })) return true;
     render();
-    return false;
-}
-function tire() {
-    const state = gw.restState(entry.awake ?? 0);
-    if (state.collapse) { stop(); sleep(true); return true; }
-    if (state.exhausted && !entry.tiredTold) { entry = updateEntry(entry.id, e => ({ ...e, tiredTold: true })); log('No rest in four route turns: travel is at half rate and combat fatigue is doubled until you sleep.'); }
-    if (!state.exhausted && entry.tiredTold) entry = updateEntry(entry.id, e => ({ ...e, tiredTold: false }));
     return false;
 }
 const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${s.kind !== 'place' && !act.disabled ? ` Press ${act.textContent} (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
@@ -506,8 +534,9 @@ function walkTo(target) { stop(); const sc = scene(); path = wayTo(sc, target); 
     say('You cannot get there from here.');
     return;
 } if (!path.length)
-    return; { const total = routeMinutes(sc, path); say(`Walking ${describeDistance(sc, routeLength(sc,entry.position,path))}${total ? `, about ${describeTime(total)}` : ''}.${travelOnline() ? '' : ' Press a movement key, Escape or Stop to change course.'}`); }
-    if (travelOnline()) { const route = path; path = []; walkOnline(route); return; } timer = setInterval(() => { try {
+    return; { const total = routeMinutes(sc, path); say(`Walking ${describeDistance(sc, routeLength(sc,entry.position,path))}${total ? `, about ${describeTime(total)}` : ''}.${onlineHere() ? '' : ' Press a movement key, Escape or Stop to change course.'}`); }
+    if (travelOnline()) { const route = path; path = []; walkOnline(route); return; }
+    if (onlineHere()) { const route = path; path = []; walkInside(route); return; } timer = setInterval(() => { try {
     const p = path.shift();
     if (p && takeStep(p)) return;
     render();
@@ -534,79 +563,40 @@ function keyStep(key) {
     const route=wayTo(sc,to);
     if(!route||route.length!==1){render();say('You cannot go that way.');return true;}
     if(travelOnline()){walkOnline([to]);return true;}
+    if(onlineHere()){walkInside([to]);return true;}
     try{if(takeStep(to))return true;render();arrived();}catch(err){say(err.message);}
     return true;
 }
-$('interact').onclick = () => { stop(); const s = atSite(); if (opening || combat || !s || !c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter))
-    return; try {
-    if (s.kind === 'exit') {
-        if (!hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
-        const to = getScene(s.to);
-        // Facilities: leaving one stamps the day; entering one applies its instance rules (facility.js).
-        let arrivalNews = [];
-        entry = updateEntry(entry.id, e => {const left={...leaveFacility(e,homeScene()),...(e.wandering?.at!=null?{wandering:{...e.wandering,at:null}}:{})};const {entry:came,news}=enterFacility(left,to);arrivalNews=news;const next={...came,scene:to.id,sceneRev:to.rev??null,position:sitePosition(to,s.arrive),localParty:null};const sc=localGeometry(next,to);return rememberSight(followLocalParty(initializeLiving(next,sc),sc),sc,c);});
-        for (const n of arrivalNews) log(n);
-        worldUnit='player';worldSelected=true;worldTarget=null;
-        log(`${s.label}. ${clockOf(entry).text}.`);
-        render();
-        say(to.route ? `You are now on the ${to.name} map. One ${unit(to)} is ${describeDistance(to, 1)}: ${pace() === 'travel' ? 'travelling' : 'searching'}, about ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('clear', pace())))} in the open, ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('forest', pace())))} in forest or hills, ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('mountains', pace())))} in mountains or swamp.` : `You are now on the ${to.name} map. One ${unit(to)} is ${describeDistance(to, 1)}${to.minutesPerCell ? ` and takes about ${describeTime(to.minutesPerCell)} to cross` : ''}.`);
-        return;
-    }
-    if (s.kind === 'encounter') {
-        if (entry.clearingResolved) {
-            say('The clearing is quiet.');
-            return;
+$('interact').onclick = () => { stop(); const s = atSite(); if (!idle() || !s)
+    return;
+    if (s.kind === 'exit' && !hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
+    if (s.kind === 'town') { talkMara(); render(); return; }
+    // The place itself (actions.js 'interact'): a way to another map, the clearing, the ruin.
+    act('interact', {}, r => {
+        for (const n of r.news ?? []) log(n);
+        if (r.say) say(r.say);
+        if (r.kind === 'exit') {
+            const to = getScene(r.to);
+            worldUnit='player';worldSelected=true;worldTarget=null;
+            render();
+            say(to.route ? `You are now on the ${to.name} map. One ${unit(to)} is ${describeDistance(to, 1)}: ${pace() === 'travel' ? 'travelling' : 'searching'}, about ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('clear', pace())))} in the open, ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('forest', pace())))} in forest or hills, ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('mountains', pace())))} in mountains or swamp.` : `You are now on the ${to.name} map. One ${unit(to)} is ${describeDistance(to, 1)}${to.minutesPerCell ? ` and takes about ${describeTime(to.minutesPerCell)} to cross` : ''}.`);
         }
-        entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: 'badder', count: 1, site: 'clearing' } }));
-        log(`${s.name}: a lone Badder is foraging here. ${gw.CREATURES.badder.notes}`);
-        beginCombat();
-        return;
-    }
-    if (s.kind === 'ruin') {
-        if (quest(entry, 'outpostSearched')) {
-            say('You already recovered the device.');
-            return;
-        }
-        entry = updateEntry(entry.id, d => { const found = awardExperience({ ...setQuest(d, 'outpostSearched'), inventory: [...d.inventory, { id: 'outpost-device', name: 'Unidentified Ancient device', artifact: { ...gw.discoverArtifact(gw.TECHNOLOGY.laserPistol), functioning: true } }, { id: 'hydrogen-cell', name: 'Charged hydrogen cell' }] }, gw.ARTIFACT_EXPERIENCE['Hydrogen energy cell']); found.advancement = { bonuses: found.advancement?.bonuses ?? [], news: [`Recovered a charged hydrogen energy cell: ${gw.ARTIFACT_EXPERIENCE['Hydrogen energy cell']} experience.`, ...(found.advancement?.news ?? [])] }; return found; });
-        c = characterFor(entry);
-        log('Recovered an unidentified device. Open Inventory and choose Experiment.');
-    }
-    else
-        talkMara();
-    render();
-}
-catch (err) {
-    say(err.message);
-} };
+        else if (r.kind === 'encounter') beginCombat();
+    });
+};
 $('resume').onclick = () => { stop(); beginCombat(); };
 $('experiment').onclick = () => experimentOn(device()?.uid);
-function experimentOn(uid) { try {
+function experimentOn(uid) {
     const item = findItem(entry, uid);
-    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !item?.artifact || item.artifact.identified)
-        return;
-    stop();
-    const a = gw.experiment(item.artifact, { IN: c.attributes.IN, mutations: c.mutations, scientificGenius: c.effects.scientificGenius });
-    entry = updateEntry(entry.id, e => withArtifact(e, uid, a));
-    c = characterFor(entry);
-    log(a.identified ? 'Identified ' + a.definition.name + '.' : a.last.hazard ? 'Hazardous result; identification restarts. Harm requires referee ruling.' : 'Experimentation continues. ' + a.minutes.toFixed(1) + ' game minutes elapsed.');
-    render();
+    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !item?.artifact || item.artifact.identified) return;
+    act('experiment', { uid }, r => { for (const n of r.news ?? []) log(n); });
 }
-catch (e) {
-    say(e.message);
-} }
 $('install').onclick = () => installOn(identifiedDevice()?.uid);
-function installOn(uid) { try {
+function installOn(uid) {
     const item = findItem(entry, uid);
-    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !countOf(entry, 'hydrogen-cell') || !item?.artifact?.identified)
-        return;
-    const a = gw.installCell(item.artifact, 'hydrogen');
-    entry = updateEntry(entry.id, e => mapItem(consume(e, 'hydrogen-cell'), uid, i => ({ ...i, artifact: a })));
-    log(`Charged cell installed in the ${a.definition.name.toLowerCase()}. Ready in combat.`);
-    render();
+    if (!c || c.hp <= 0 || (entry.encounter || entry.pendingEncounter) || !countOf(entry, 'hydrogen-cell') || !item?.artifact?.identified) return;
+    act('install', { uid }, r => { for (const n of r.news ?? []) log(n); });
 }
-catch (e) {
-    say(e.message);
-} }
 $('chatTab').onclick = () => showTab('chat');
 
 $('bagTab').onclick = () => showTab('bag');
@@ -625,7 +615,7 @@ try {
     }
     refresh();
     if (c) post('system', `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1}, ${homeScene()?.name ?? 'Eden Valley'}.`);
-    if (c && (entry?.encounter || entry?.pendingEncounter)) queueMicrotask(()=>beginCombat());
+    if (!serverOnly && c && (entry?.encounter || entry?.pendingEncounter)) queueMicrotask(()=>beginCombat());
 }
 catch (e) {
     say(e.message);
@@ -696,7 +686,7 @@ function endCombat(last) {
     log('Returned to exploration.');
 }
 async function beginCombat() {
-    if (opening || combat || !entry || !c || c.hp <= 0 && !entry.encounter)
+    if (serverOnly || opening || combat || !entry || !c || c.hp <= 0 && !entry.encounter)
         return;
     stop();
     opening = true;
@@ -763,9 +753,9 @@ function artifactActions(item, ch, locked, after = () => {}) {
     if (!a.identified) {
         const stuck = !gw.canIdentify(a, { IN: ch.attributes.IN, mutations: ch.mutations, scientificGenius: ch.effects.scientificGenius });
         if (stuck) notes.push(a.node === 'S' ? 'This device is beyond this survivor’s understanding. Ask Mara in Eden Valley to lead the research.' : 'This line of experiment is a dead end. Restart identification, or ask Mara in Eden Valley to lead the research.');
-        buttons.push(['Experiment', () => { experimentOn(item.uid); after(); }, locked || stuck], ['Restart identification', () => run(e => mapItem(e, item.uid, i => ({ ...i, artifact: gw.interruptIdentification(i.artifact) })), after), locked]);
+        buttons.push(['Experiment', () => { experimentOn(item.uid); after(); }, locked || stuck], ['Restart identification', () => act('restartIdentification', { uid: item.uid }, after), locked]);
         if (atSite()?.kind === 'town')
-            buttons.push(['Ask Mara to lead research', () => run(e => withArtifact(e, item.uid, gw.experiment(findItem(e, item.uid).artifact, { IN: 12, assistants: 1 })), after), locked]);
+            buttons.push(['Ask Mara to lead research', () => act('maraResearch', { uid: item.uid }, after), locked]);
     }
     if (a.identified && a.definition.name === 'Laser pistol')
         notes.push(a.charges > 0 && a.functioning !== false
@@ -784,21 +774,21 @@ function showBag() { try {
         for (const id of o[kind]) {
             const name = (kind === 'weapon' ? gw.getWeapon(id) : gw.getArmor(id)).name;
             const equipped = entry.record.equipment[kind + 'Id'] === id;
-            body.push(row(name + ` · ${(kind==='weapon'?gw.WEAPON_KG:gw.ARMOR_KG)[id]??'Unknown'} kg` + (equipped ? ' · Equipped' : ''), [['Equip', () => run(e => equip(e, kind, id), showBag), locked || equipped]]));
+            body.push(row(name + ` · ${(kind==='weapon'?gw.WEAPON_KG:gw.ARMOR_KG)[id]??'Unknown'} kg` + (equipped ? ' · Equipped' : ''), [['Equip', () => act('equip', { kind, id }, showBag), locked || equipped]]));
         }
     body.push(el('h3', 'Recovered items'));
     for (const [index,item] of entry.inventory.entries()) {
         const a = item.artifact, buttons = [];
-        buttons.push(['Drop',()=>run(e=>dropCargo(e,index),showBag),locked]);
-        for(const m of party(entry)) buttons.push([`Give to ${m.name}`,()=>run(e=>transferLoad(e,m.id,index),showBag),locked]);
+        buttons.push(['Drop',()=>act('dropFromBag',{index},showBag),locked]);
+        for(const m of party(entry)) buttons.push([`Give to ${m.name}`,()=>act('give',{member:m.id,index},showBag),locked]);
         if (a) { const info = artifactActions(item, ch, locked, showBag); for (const n of info.notes) body.push(el('p', n)); buttons.push(['Examine', () => sheet.show('gear', `artifact:${item.uid}`)], ...info.buttons); }
         body.push(row(a?.identified ? `${a.definition.name} · ${a.charges} shots${a.conditionKnown && a.functioning === false ? ' · Nonfunctional' : ''}` : `${qtyName(item)} · ${kgOf(item)}`, buttons));
     }
     if (!entry.inventory.length)
         body.push(el('p', 'No recovered items.'));
-    for(const m of party(entry)){body.push(el('h3',`${m.name} · ${gw.withLoad(m.character,m.owned,m.inventory).encumbrance.kg} kg`));for(const [index,item] of (m.inventory??[]).entries())body.push(row(`${qtyName(item)} · ${kgOf(item)}`,[['Take back',()=>run(e=>transferLoad(e,m.id,index,true),showBag),locked]]));}
+    for(const m of party(entry)){body.push(el('h3',`${m.name} · ${gw.withLoad(m.character,m.owned,m.inventory).encumbrance.kg} kg`));for(const [index,item] of (m.inventory??[]).entries())body.push(row(`${qtyName(item)} · ${kgOf(item)}`,[['Take back',()=>act('takeBack',{member:m.id,index},showBag),locked]]));}
     body.push(el('h3','Dropped cargo here'));
-    for(const cargo of groundCargo(entry))body.push(row(`${qtyName(cargo.item)} · ${kgOf(cargo.item)}`,[['Recover',()=>run(e=>recoverCargo(e,cargo.id),showBag),locked]]));
+    for(const cargo of groundCargo(entry))body.push(row(`${qtyName(cargo.item)} · ${kgOf(cargo.item)}`,[['Recover',()=>act('recover',{cargo:cargo.id},showBag),locked]]));
     if(!groundCargo(entry).length)body.push(el('p','No dropped cargo at this location.'));
     $('bagPane').replaceChildren(...body);
 }
@@ -826,7 +816,7 @@ function showParty() {
     const pane = $('partyPane'), list = entry ? party(entry) : [];
     if (!entry || !c) { pane.replaceChildren(el('p', 'No survivor selected.')); return; }
     const rows = list.map(m => { const ch = gw.withLoad(m.character,m.owned,m.inventory), hp = ch.maxHp - (m.damage ?? 0), row = document.createElement('div'); row.className = 'party-member';
-        const out = el('button', 'Dismiss'); out.onclick = () => { if (entry.encounter || entry.pendingEncounter) { say('Finish the encounter first.'); return; } entry = updateEntry(entry.id, e => dismiss(e, m.id)); log(`${describe(m)} leaves the party.`); render(); showParty(); };
+        const out = el('button', 'Dismiss'); out.onclick = () => act('dismiss', { member: m.id }, () => { log(`${describe(m)} leaves the party.`); showParty(); });
         row.append(el('strong', m.name), el('span', `${m.stock || m.species} · ${m.role}${m.wage ? ` · ${m.wage} domars a week` : ''}`), el('span', `HP ${hp}/${ch.maxHp} · AC ${ch.armorClass} · ${gw.getWeapon(ch.equipment.weaponId).name} · ${ch.encumbrance.kg} kg · ${ch.encumbrance.label}`), el('small', ch.mutations.length ? `Mutations: ${ch.mutations.map(id => [...gw.PHYSICAL, ...gw.MENTAL].find(x => x.id === id)?.name ?? id).join(', ')} (not used in fights yet)` : 'No mutations'), out); return row; });
     pane.replaceChildren(el('p', leaderLine()), ...(rows.length ? rows : [el('p', 'You travel alone. Ask at the trading post for companions.')]));
 }
@@ -839,24 +829,22 @@ function dayTick(before) {
 }
 function seek() {
     if (leftTown()) return;
-    try {
-        entry = updateEntry(entry.id, e => seekCompanion(e));
+    act('seek', {}, () => {
         const r = entry.recruit;
         if (!r.candidate) { post('system', `You ask around where the valley folk gather (d6 ${r.roll}, someone comes forward on 4 or more). No one is interested today.`); maraTopics(); return; }
         post('system', `You ask around where the valley folk gather (d6 ${r.roll}). ${describe(r.candidate)} will hear you out. ${leaderLine()}`);
         recruitChoices();
-    }
-    catch (err) { post('system', err.message); maraTopics(); }
+    }).then(r => { if (!r) maraTopics(); });
 }
 function recruitChoices() {
     const r = entry.recruit, who = r.candidate, first = r.state === 'open';
-    const speak = offer => { try { entry = updateEntry(entry.id, e => approach(e, offer)); render(); answer(); } catch (err) { post('system', err.message); recruitChoices(); } };
+    const speak = offer => act('speak', { offer }, () => answer()).then(r => { if (!r) recruitChoices(); });
     choices([['Make your case', () => speak(false), !first], [`Make an offer (${OFFER} domars, +1)`, () => speak(true)], ['Leave it', () => { post('system', `You part from ${who.name}.`); maraTopics(); }]]);
 }
 function answer() {
     const r = entry.recruit, who = r.candidate, x = r.reaction;
     post('system', `Reaction: 2d6 ${x.rolled}${x.modifier ? ` ${x.modifier > 0 ? '+' : '−'} ${Math.abs(x.modifier)}` : ''} = ${x.score}, ${x.label}.`);
-    const join = () => { try { entry = updateEntry(entry.id, e => takeOn(e)); render(); log(`${describe(who)} joins as a ${r.state}.`); post('npc', r.state === 'follower' ? 'I am with you.' : 'Paid by the week, and I am yours.', who.name); } catch (err) { post('system', err.message); } maraTopics(); };
+    const join = () => act('join', {}, () => { log(`${describe(who)} joins as a ${r.state}.`); post('npc', r.state === 'follower' ? 'I am with you.' : 'Paid by the week, and I am yours.', who.name); }).then(() => maraTopics());
     if (r.state === 'follower') { post('npc', 'I will follow you, and ask nothing for it.', who.name); choices([['Welcome them as a follower', join], ['Decline', () => maraTopics()]]); }
     else if (r.state === 'hireling') { post('npc', r.capped ? `I would follow you, but you lead as many as you can. I will come for pay: ${WAGE} domars a week.` : `I will come for pay: ${WAGE} domars a week.`, who.name); choices([[`Hire (${WAGE} domars now, then each week)`, join], ['Decline', () => maraTopics()]]); }
     else if (r.state === 'uncertain') { post('npc', 'I am not sure of you.', who.name); recruitChoices(); }
@@ -874,12 +862,7 @@ function healState() {
     b.disabled = !!reason;
     b.title = reason || `Restore all hit points (${c.hp} / ${c.maxHp})`;
     b.onclick = () => {
-        stop();
-        const healed = gw.totalHealing(c, now), before = c.hp;
-        entry = updateEntry(entry.id, e => ({ ...e, progress: { ...(e.progress ?? {}), damage: 0, experience: c.experience, MS: c.attributes.MS, mentalResistance: c.effects.mentalResistance, bleeding: c.bleeding, totalHealingUses: healed.totalHealingUses } }));
-        c = characterFor(entry);
-        log(`Total Healing: ${before} to ${c.hp} HP. ${clockOf(entry).text}.`);
-        render();
+        act('totalHealing', {}, r => { for (const n of r.news ?? []) log(n); });
     };
     return { button: b };
 }
@@ -888,18 +871,42 @@ async function restAt(untilHealed) {
     try {
         stop();
         const before = entry.days ?? 0, robot = c.species === 'robot';
-        if (onlineHere()) { const r = await online.sync.trade(entry.id, robot ? 'repair' : 'rest', { untilHealed }); if (!r.ok) throw Error(r.error); entry = readCampaign().characters[entry.id]; }
-        else entry = updateEntry(entry.id, e => robot ? repair(e) : rest(e, untilHealed));
-        c = characterFor(entry);
-        dayTick(before);
+        if (onlineHere()) { const r = await online.sync.trade(entry.id, robot ? 'repair' : 'rest', { untilHealed }); if (!r.ok) throw Error(r.error); entry = readCampaign().characters[entry.id]; c = characterFor(entry); for (const n of r.news ?? []) log(n); }
+        else { entry = updateEntry(entry.id, e => robot ? repair(e) : rest(e, untilHealed)); c = characterFor(entry); dayTick(before); }
         render();
         const days = (entry.days ?? 0) - before;
         log(robot ? `Repairs made. ${c.hp} / ${c.maxHp} HP.` : `Rested ${days} day${days === 1 ? '' : 's'}. ${c.hp} / ${c.maxHp} HP.`);
     } catch (e) { say(e.message); post('system', e.message); }
 }
 // ── Online play: a character kept on the server trades and rests there (online-sync.js); play is sent after saves. ──
-let online = null;
 const onlineHere = () => !!(online?.user && entry && online.sync.isLinked(entry.id, online.user.uid));
+// An action in the world (actions.js): played here for a character played offline, by the server for one kept there.
+// `then(result)` runs once it is done ({ news, ...what the action tells }); a refusal is said and nothing changes.
+let acting = false;
+async function act(name, args = {}, then = () => {}, { quiet = false } = {}) {
+    if (!entry) return null;
+    if (!quiet) { if (acting) return null; stop(); }
+    const id = entry.id;
+    let r;
+    try {
+        if (onlineHere()) {
+            acting = true;
+            try { r = await online.sync.act(id, name, args); } finally { acting = false; }
+            if (entry?.id !== id) return null;
+            entry = readCampaign().characters[id] ?? entry; c = characterFor(entry);
+            if (!r.ok) { render(); say(r.error); if (!quiet) post('system', r.error); return null; }
+        } else {
+            let out;
+            entry = updateEntry(id, e => (out = runAction(e, name, args)).entry);
+            c = characterFor(entry);
+            const { entry: _, ...told } = out;
+            r = { ok: true, ...told };
+        }
+        then(r);
+        render();
+        return r;
+    } catch (err) { say(err.message); if (!quiet) post('system', err.message); render(); return null; }
+}
 async function settle(action, args, local, next) {
     if (!onlineHere()) return run(local, next);
     stop();
@@ -914,10 +921,11 @@ async function settle(action, args, local, next) {
 }
 function onlineState(state, r) {
     if (state === 'reloaded') { load(entry.id); say('This character was changed on another device; it has been reloaded from the server.'); post('system', 'Reloaded from the server.'); }
+    else if (state === 'discarded') { load(entry.id); post('system', 'A change made in this browser was not kept: this character is played on the server. The server\'s copy is back.'); }
     else if (state === 'error') post('system', `Online: not saved to the server yet (${r?.error ?? 'no answer'}). It will be sent with the next save.`);
 }
 // The connection is awaited by anything that must go to the server once it is up (a fight waiting at page load).
-const onlineReady = anyLinked() ? connectOnline().then(s => { online = s; autoPush(s, onlineState); if (onlineHere()) s.sync.push(entry.id).then(r => r.code === 'stale' && onlineState('reloaded')); }).catch(e => post('system', e.message)) : null;
+onlineReady = anyLinked() ? connectOnline().then(s => { online = s; autoPush(s, onlineState); if (onlineHere()) s.sync.push(entry.id).then(r => r.code === 'stale' && onlineState('reloaded')); }).catch(e => post('system', e.message)) : null;
 function showTrade() { try {
     current();
     const o = owned(entry), body = [el('p', `Purse: ${purse(entry)} domars · Mara buys back at half price.`), el('h3', 'Mara sells')];

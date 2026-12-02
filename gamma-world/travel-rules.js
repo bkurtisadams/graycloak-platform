@@ -44,7 +44,7 @@ export function legalStep(entry, sc, p) {
 }
 
 // Hirelings are paid for each day that passes.
-function payDays(entry, beforeDay, logs) {
+export function payDays(entry, beforeDay, logs) {
     const days = (entry.days ?? 0) - beforeDay;
     if (days <= 0 || !party(entry).some(m => m.role === 'hireling')) return entry;
     const paid = payWages(entry, days);
@@ -145,7 +145,7 @@ export function camp(entry, sc, o = {}, rng = Math.random, { forced = false } = 
 }
 
 // No rest in four route turns: half rate and doubled combat fatigue; after two days the survivor collapses.
-function tire(entry, sc, o, rng, logs) {
+export function restCheck(entry, sc, o, rng, logs) {
     const state = gw.restState(entry.awake ?? 0);
     if (state.collapse) { const s = camp(entry, sc, o, rng, { forced: true }); return { entry: s.entry, logs: [...logs, ...s.logs], stop: s.stop ?? 'collapse', say: s.say }; }
     let e = entry;
@@ -179,7 +179,7 @@ export function travelStep(entry, sc, p, o = {}, rng = Math.random) {
         e = w.entry;
     }
     e = discover(e, sc, opts.pace, logs);
-    return tire(e, sc, opts, rng, logs);
+    return restCheck(e, sc, opts, rng, logs);
 }
 
 // A route of steps, walked until it ends or something stops it. { entry, logs, walked: [positions], stop, say }.

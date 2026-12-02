@@ -16,8 +16,11 @@
 // Commands (gwCommand { op, ... }), each returning { ok: true, ... } or { ok: false, code, error }:
 //   mine      the caller's characters, every record with its revision
 //   upload    a character played offline joins the server (once); its piles in shared places join the world
-//   push      records changed in the browser by play the server does not run yet (travel, fights), each sent with the
-//             revision it was based on; a stale one refuses the whole push
+//   push      refused (v0.6.61): a character kept on the server is played only by the server. The refusal sends the
+//             server's records back, so a browser that changed its copy anyway takes the server's again
+//   act       any other action in the world (actions.js): the bag, Ancient devices, companions, healing, the place the
+//             survivor stands at (ways to other maps, the clearing, the ruin), moving and searching inside facilities,
+//             confronting a creature, a new name, and opening the character for play
 //   trade     buy, sell, sellItem, equip, rest, repair: the server runs the trading-post rules on its own copy
 //   begin     the encounter waiting for the character becomes a fight (v0.6.59): the server places the foes and rolls
 //             surprise and initiative, on the map the character stands on
@@ -27,8 +30,7 @@
 //   fight     one command in the fight in progress (v0.6.56): the server rolls the dice, saves the fight and anything
 //             it changed in the character (wounds, purse, experience at the end), and sends back the records
 //   remove    a character and its records leave the server (the world keeps what was left in it)
-// Not authoritative yet: push still trusts what the browser played inside facilities and between maps (entering and
-// leaving places), and accepts a fight or travel played offline and sent up afterwards.
+// Everything a character kept on the server does is played here. Offline play is for characters not on the server.
 // ---------------------------------------------------------------------------
 
 export const WORLD_ID = 'eden';
@@ -44,7 +46,7 @@ export const paths = {
 const TRADE = ['buy', 'sell', 'sellItem', 'equip', 'rest', 'repair'];
 
 // game: { splitEntry, joinEntry, ownerOf, withItemIds, isPrivate, settlement: { ... }, fight: { step } }
-export function createGammaService({ store, game, now = () => Date.now(), random = Math.random }) {
+export function createGammaService({ store, game, now = () => Date.now(), random = Math.random, lockedPush = true }) {
     const refuse = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -116,6 +118,7 @@ export function createGammaService({ store, game, now = () => Date.now(), random
         return store.run(async tx => {
             const r = await mayUse(tx, uid, id);
             if (r.ok === false) return r;
+            if (lockedPush) return refuse('locked', 'This character is kept on the server: what was changed in this browser is not kept, and the server\'s copy has been brought back.', { records: records(r) });
             const stale = (have, s) => s && (have?.rev ?? 0) !== (s.base ?? 0);
             if (stale(r.character, sent.character) || stale(r.fight, sent.fight) || stale(r.world, sent.world) || Object.entries(sent.instances ?? {}).some(([s, x]) => stale(r.instances[s], x)))
                 return refuse('stale', 'This character was changed elsewhere; reload it from the server', { records: records(r) });
@@ -134,8 +137,8 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             const r = await mayUse(tx, uid, id);
             if (r.ok === false) return r;
             if (base != null && base !== r.character.rev) return refuse('stale', 'This character was changed elsewhere; reload it from the server', { records: records(r) });
-            const e = entryOf(r), s = game.settlement;
-            let next;
+            const e = entryOf(r), s = game.settlement, day = Math.floor(((e.days ?? 0) * 1440 + (e.minutes ?? 360)) / 1440);
+            let next, paid = [];
             try {
                 next = action === 'buy' ? s.buy(e, String(args.item))
                     : action === 'sell' ? s.sell(e, String(args.item))
@@ -144,7 +147,9 @@ export function createGammaService({ store, game, now = () => Date.now(), random
                     : action === 'rest' ? s.rest(e, !!args.untilHealed)
                     : s.repair(e);
             } catch (err) { return refuse('failed-precondition', err.message); }
-            return { ok: true, records: writeEntry(tx, uid, r, game.withItemIds(next)) };
+            // Days spent resting are days of wages for hirelings.
+            if ((action === 'rest' || action === 'repair') && game.payDays) next = game.payDays(next, day, paid);
+            return { ok: true, news: paid.map(l => l.text), records: writeEntry(tx, uid, r, game.withItemIds(next)) };
         });
     }
     // command: an encounter command (encounter.js) with expectedRevision; base: the fight record's revision it was made on.
@@ -206,6 +211,19 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             return { ok: true, logs: rest.logs, stop: rest.stop, say: rest.say, records: writeEntry(tx, uid, r, game.withItemIds(rest.entry)) };
         });
     }
+    async function act(uid, id, name, args = {}, base = null) {
+        if (typeof name !== 'string') return refuse('invalid-argument', 'Not an action');
+        return store.run(async tx => {
+            const r = await mayUse(tx, uid, id);
+            if (r.ok === false) return r;
+            if (base != null && base !== r.character.rev) return refuse('stale', 'This character was changed elsewhere; it has been reloaded from the server', { records: records(r) });
+            let out;
+            try { out = game.act(entryOf(r), name, clean(args) ?? {}, random); }
+            catch (err) { return refuse('failed-precondition', err.message, { records: records(r) }); }
+            const { entry: next, ...told } = out;
+            return { ok: true, ...clean(told), records: writeEntry(tx, uid, r, game.withItemIds(next)) };
+        });
+    }
     async function remove(uid, id) {
         return store.run(async tx => {
             const r = await mayUse(tx, uid, id);
@@ -227,6 +245,7 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             case 'upload': return upload(uid, data.entry);
             case 'push': return push(uid, String(data.id ?? ''), data.records ?? {});
             case 'trade': return trade(uid, String(data.id ?? ''), data.action, data.args, data.base ?? null);
+            case 'act': return act(uid, String(data.id ?? ''), data.name, data.args, data.base ?? null);
             case 'travel': return travel(uid, String(data.id ?? ''), data.route, data.opts, data.base ?? null);
             case 'camp': return campHere(uid, String(data.id ?? ''), data.opts, data.base ?? null);
             case 'begin': return begin(uid, String(data.id ?? ''), data.base ?? null);
@@ -235,7 +254,7 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             default: return refuse('invalid-argument', 'Unknown command');
         }
     }
-    return { command, mine, upload, push, trade, travel, camp: campHere, begin, fight, remove };
+    return { command, mine, upload, push, trade, act, travel, camp: campHere, begin, fight, remove };
 }
 
 // A memory store with the transaction surface the service uses (tests, and the emulator-free dev path).

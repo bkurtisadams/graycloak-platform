@@ -9,6 +9,8 @@ const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
 let session = null, connecting = null;
 export const emulatorsWanted = () => new URLSearchParams(globalThis.location?.search ?? '').has('emu');
 // Has this browser any character kept on the server? Only then does a page connect on its own.
+// Is this character kept on the server (by whichever account)? Then it is played only there.
+export function linkedHere(id, storage = localStorage) { try { return !!JSON.parse(storage.getItem(LINK_KEY) || '{}')[id]; } catch { return false; } }
 export function anyLinked(storage = localStorage) { try { return Object.keys(JSON.parse(storage.getItem(LINK_KEY) || '{}')).length > 0; } catch { return false; } }
 
 export function connectOnline() {
@@ -85,7 +87,7 @@ export function autoPush(s, onState = () => {}) {
                 waiting.delete(id);
                 onState('saving');
                 const r = await s.sync.push(id).catch(e => ({ ok: false, error: e.message }));
-                onState(r.ok ? 'saved' : r.code === 'stale' ? 'reloaded' : 'error', r);
+                onState(r.discarded ? 'discarded' : r.ok ? 'saved' : r.code === 'stale' ? 'reloaded' : 'error', r);
             }
         }, 800);
     });

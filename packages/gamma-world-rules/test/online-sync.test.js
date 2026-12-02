@@ -23,16 +23,16 @@ test('a character played offline goes online once, and stays playable from the b
     assert.equal(srv.store.docs.get(paths.character('ash')).data.domars, 100);
 });
 
-test('play in the browser is pushed with the revision it was based on', async () => {
+test('a change made in the browser to a character kept on the server is not kept: the server copy comes back', async () => {
     const srv = server(), b = browser(srv, 'u1');
     started(b, 'ash');
     await b.sync.upload('ash', 'u1');
-    updateEntry('ash', e => ({ ...e, position: { x: 7, y: 7 }, livingScenes: { 'ancient-annex': { rev: 4, actors: [] } } }), b.s);
-    assert.deepEqual(Object.keys(b.sync.pending('ash')), ['character', 'instances']);
-    assert.deepEqual(await b.sync.push('ash'), { ok: true, sent: true });
+    updateEntry('ash', e => ({ ...e, domars: 9999, position: { x: 7, y: 7 } }), b.s);
+    assert.deepEqual(Object.keys(b.sync.pending('ash')), ['character']);
+    assert.deepEqual(await b.sync.push('ash'), { ok: true, sent: false, discarded: true });
     assert.equal(b.sync.pending('ash'), null);
-    assert.equal(srv.store.docs.get(paths.character('ash')).data.position.x, 7);
-    assert.equal(srv.store.docs.get(paths.instance('ash', 'ancient-annex')).rev, 1);
+    assert.equal(readCampaign(b.s).characters.ash.domars, 100, 'the server copy is back in the browser');
+    assert.equal(srv.store.docs.get(paths.character('ash')).data.domars, 100);
 });
 
 test("trading is the server's: the result comes back and replaces the browser's copy", async () => {
@@ -45,38 +45,35 @@ test("trading is the server's: the result comes back and replaces the browser's 
     const ash = readCampaign(b.s).characters.ash;
     assert.equal(ash.domars, 85);
     assert.ok(ash.owned.weapon.includes('dagger'));
-    assert.equal(ash.minutes, 400, 'what was pending went first');
-    assert.equal(srv.store.docs.get(paths.character('ash')).data.minutes, 400);
+    assert.notEqual(ash.minutes, 400, 'what the browser changed by itself was not kept');
     assert.equal((await b.sync.trade('ash', 'buy', { item: 'dagger' })).code, 'failed-precondition');
 });
 
-test('two browsers: the second to push from an old copy is refused and gets the server copy', async () => {
+test('two browsers: the one acting on an old copy is refused and gets the server copy', async () => {
     const srv = server(), home = browser(srv, 'u1'), laptop = browser(srv, 'u1');
     started(home, 'ash');
     await home.sync.upload('ash', 'u1');
-    // The laptop signs in and takes the server's copy.
+    // The laptop signs in and takes the server's copy, then buys a dagger.
     saveRecord(record('ash'), 'ash', laptop.s);
-    const l = JSON.parse(home.s.getItem('graycloak.gw.v2.online'));
-    laptop.s.setItem('graycloak.gw.v2.online', JSON.stringify(l));
+    laptop.s.setItem('graycloak.gw.v2.online', home.s.getItem('graycloak.gw.v2.online'));
     await laptop.sync.pull('ash', 'u1');
-    updateEntry('ash', e => ({ ...e, position: { x: 1, y: 1 } }), laptop.s);
-    await laptop.sync.push('ash');
-    updateEntry('ash', e => ({ ...e, position: { x: 9, y: 9 } }), home.s);
-    const r = await home.sync.push('ash');
+    assert.equal((await laptop.sync.trade('ash', 'buy', { item: 'dagger' })).ok, true);
+    // Home still has the old copy: its action is refused, and it now has the laptop's dagger.
+    const r = await home.sync.act('ash', 'rename', { name: 'Ashe' });
     assert.equal(r.code, 'stale');
-    assert.deepEqual(readCampaign(home.s).characters.ash.position, { x: 1, y: 1 }, 'the server copy wins');
-    assert.equal(home.sync.pending('ash'), null);
+    assert.ok(readCampaign(home.s).characters.ash.owned.weapon.includes('dagger'), 'the server copy wins');
+    assert.equal((await home.sync.act('ash', 'rename', { name: 'Ashe' })).ok, true, 'and the next action goes through');
 });
 
-test('a linked character played signed out sends its play on the next sign-in', async () => {
+test('a character kept on the server, played signed out, is the server\'s again on the next sign-in', async () => {
     const srv = server(), b = browser(srv, 'u1');
     started(b, 'ash');
     await b.sync.upload('ash', 'u1');
     updateEntry('ash', e => ({ ...e, days: 3 }), b.s);
     const out = await b.sync.signedIn('u1');
     assert.deepEqual(out, { ash: { ok: true } });
-    assert.equal(srv.store.docs.get(paths.character('ash')).data.days, 3);
-    assert.equal(readCampaign(b.s).characters.ash.days, 3);
+    assert.equal(srv.store.docs.get(paths.character('ash')).data.days ?? 0, 0);
+    assert.equal(readCampaign(b.s).characters.ash.days ?? 0, 0);
 });
 
 test("another account's sign-in leaves this account's characters alone", async () => {

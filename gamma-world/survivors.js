@@ -1,5 +1,5 @@
 import { readCampaign, saveRecord, selectRecord } from './campaign.js';
-import { connectOnline, anyLinked, emulatorsWanted, authMessage } from './online-play.js';
+import { connectOnline, anyLinked, emulatorsWanted, authMessage, linkedHere } from './online-play.js';
 import { placeName, clockOf } from './scenes.js';
 import { migrateLegacy, survivorStatus, validateRecord, renameSurvivor, deleteSurvivor } from './roster.js';
 import { characterFor } from './settlement.js';
@@ -96,10 +96,18 @@ $('enterWorld').onclick = guard(() => {
     selectRecord(e.id);
     location.href = 'play.html';
 });
-$('renameCharacter').onclick = guard(() => {
+$('renameCharacter').onclick = guard(async () => {
     const e = selected();
     const name = e && prompt('Character name', e.record.base.name);
-    if (name != null && e) { renameSurvivor(e.id, name); render(); }
+    if (name == null || !e) return;
+    // A character kept on the server is renamed there (it is played only there).
+    if (linkedHere(e.id)) {
+        if (!online?.user || !online.sync.isLinked(e.id, online.user.uid)) throw Error('This character is kept on the server: sign in as its player to rename it.');
+        const r = await online.sync.act(e.id, 'rename', { name });
+        if (!r.ok) throw Error(r.error);
+        render(); renderOnline(); return;
+    }
+    renameSurvivor(e.id, name); render();
 });
 $('exportCharacter').onclick = guard(() => {
     const e = selected();

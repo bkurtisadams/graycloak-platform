@@ -57,6 +57,8 @@ export function createSync({ call, storage = localStorage }) {
             return { ok: true, sent: true };
         }
         if (res.code === 'stale' && res.records) agree(id, link.uid, res.records);
+        // A character kept on the server is played only there (v0.6.61): what this browser changed is put back.
+        if (res.code === 'locked' && res.records) { agree(id, link.uid, res.records); return { ok: true, sent: false, discarded: true }; }
         return res;
     });
     // The server's copy replaces the local one (on sign-in, after anything pending was sent).
@@ -101,6 +103,7 @@ export function createSync({ call, storage = localStorage }) {
         });
     })();
     const travel = (id, route, opts) => onServer(id, { op: 'travel', route, opts });
+    const act = (id, name, args = {}) => onServer(id, { op: 'act', name, args });
     const camp = (id, opts) => onServer(id, { op: 'camp', opts });
     // A fight begins on the server from the encounter waiting for the character (anything pending goes first).
     async function fightBegin(id) {
@@ -123,5 +126,5 @@ export function createSync({ call, storage = localStorage }) {
     const list = () => serial(() => call({ op: 'mine' }));
     // A character leaves the server; this browser's copy is the caller's to delete.
     const remove = id => serial(async () => { const res = await call({ op: 'remove', id }); if (res.ok) unlink(id); return res; });
-    return { isLinked, linkedFor, pending, upload, push, pull, trade, travel, camp, fight, fightBegin, signedIn, unlink, list, remove };
+    return { isLinked, linkedFor, pending, upload, push, pull, trade, travel, camp, act, fight, fightBegin, signedIn, unlink, list, remove };
 }

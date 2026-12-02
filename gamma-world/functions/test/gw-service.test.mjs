@@ -55,17 +55,16 @@ test('trading runs on the server: the purse is the server\'s, not the browser\'s
     assert.equal((await call('u1', { op: 'trade', id: 'ash', action: 'launder', args: {} })).code, 'invalid-argument');
 });
 
-test('a push is refused whole if any record moved on since the browser read it', async () => {
+test('what a browser changes in its own copy is not kept: push is refused and the server copy comes back', async () => {
     const { call, store } = setup();
     await call('u1', { op: 'upload', entry: entry('ash') });
     const c = store.docs.get(paths.character('ash'));
-    const moved = await call('u1', { op: 'push', id: 'ash', records: { character: { base: 1, data: { ...c.data, position: { x: 9, y: 9 } } }, instances: { 'ancient-annex': { base: 0, data: { livingScene: { rev: 4, actors: [] } } } } } });
-    assert.deepEqual(moved, { ok: true, revs: { character: 2, instances: { 'ancient-annex': 1 } } });
-    const stale = await call('u1', { op: 'push', id: 'ash', records: { character: { base: 1, data: { ...c.data, domars: 9999 } } } });
-    assert.equal(stale.code, 'stale');
-    assert.equal(stale.records.character.rev, 2, 'the current records come back so the browser can reload');
-    assert.equal(store.docs.get(paths.character('ash')).data.position.x, 9);
+    const r = await call('u1', { op: 'push', id: 'ash', records: { character: { base: 1, data: { ...c.data, domars: 9999, position: { x: 9, y: 9 } } } } });
+    assert.equal(r.code, 'locked');
+    assert.equal(r.records.character.rev, 1, 'the server copy comes back');
     assert.equal(store.docs.get(paths.character('ash')).data.domars, 100);
+    assert.equal(store.docs.get(paths.character('ash')).rev, 1);
+    assert.equal((await call('u2', { op: 'push', id: 'ash', records: {} })).code, 'permission-denied');
 });
 
 test('removing a character takes its records but leaves the world', async () => {
@@ -276,6 +275,114 @@ test('camping on the server: two route turns of sleep, rested, and the night\'s 
     assert.equal(r.ok, true, r.error);
     const after = store.docs.get(paths.character('ash')).data;
     assert.equal(after.awake, 0);
-    assert.ok(clock(after) >= clock(before) + gw.REST_MINUTES || r.stop === 'encounter');
+    // A night encounter stops the clock at its hour (whether it is fought or kept at a distance).
+    assert.ok(clock(after) >= clock(before) + gw.REST_MINUTES || ['encounter', 'avoided'].includes(r.stop), `slept ${clock(after) - clock(before)} minutes, stop ${r.stop}`);
     assert.ok(r.logs.some(l => /Slept for two route turns/.test(l.text)));
+});
+
+// ── Everything else on the server: actions (v0.6.61) ──
+const act = (call, id, name, args = {}, uid = 'u1') => call(uid, { op: 'act', id, name, args });
+const at = (scene, x, y, more = {}) => ({ scene, sceneRev: getScene(scene).rev ?? null, position: { x, y }, ...more });
+
+test('ways between maps are taken on the server: into the Ancient annex and back out', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: entry('ash', at('eden-valley', 25, 5)) });
+    const inside = await act(call, 'ash', 'interact');
+    assert.equal(inside.ok, true, inside.error);
+    assert.equal(inside.kind, 'exit');
+    const e = store.docs.get(paths.character('ash')).data;
+    assert.equal(e.scene, 'ancient-annex');
+    assert.deepEqual(e.position, sitePosition(getScene('ancient-annex'), 'entrance'));
+    assert.ok(store.docs.has(paths.instance('ash', 'ancient-annex')), 'the party has its own copy of the facility');
+    const step = await act(call, 'ash', 'localStep', { x: e.position.x + 1, y: e.position.y });
+    assert.equal(step.ok, true, step.error);
+    assert.equal(store.docs.get(paths.character('ash')).data.position.x, e.position.x + 1);
+    assert.equal((await act(call, 'ash', 'localStep', { x: e.position.x + 5, y: e.position.y })).code, 'failed-precondition', 'one square at a time');
+    const look = await act(call, 'ash', 'search');
+    assert.equal(look.ok, true, look.error);
+    assert.ok(Array.isArray(look.news));
+    // Back to the entrance and out.
+    await act(call, 'ash', 'localStep', { x: e.position.x, y: e.position.y });
+    const out = await act(call, 'ash', 'interact');
+    assert.equal(out.ok, true, out.error);
+    assert.equal(store.docs.get(paths.character('ash')).data.scene, 'eden-valley');
+});
+
+test('from the region into Eden Valley, and the outpost ruin searched once', async () => {
+    const { call, store } = setup();
+    await game.ready;
+    await call('u1', { op: 'upload', entry: entry('ash', at('eden-region', 18, 11)) });
+    const ruin = await act(call, 'ash', 'interact');
+    assert.equal(ruin.ok, true, ruin.error);
+    assert.equal(ruin.kind, 'ruin');
+    const e = store.docs.get(paths.character('ash')).data;
+    assert.ok(e.inventory.some(i => i.artifact), 'the device is in the bag');
+    assert.ok((e.progress?.experience ?? e.experience ?? 0) >= 0);
+    assert.equal((await act(call, 'ash', 'interact')).kind, 'searched', 'only once');
+    const news = await act(call, 'ash', 'news');
+    assert.ok(news.news.some(l => /hydrogen/.test(l)), 'the find is news');
+    assert.equal((await act(call, 'ash', 'news')).news.length, 0, 'news is told once');
+    await call('u1', { op: 'upload', entry: entry('bo', at('eden-region', 15, 11)) });
+    const home = await act(call, 'bo', 'interact');
+    assert.equal(home.ok, true, home.error);
+    assert.equal(store.docs.get(paths.character('bo')).data.scene, 'eden-valley');
+});
+
+test('the bag on the server: drop, recover, equip, give nothing that is not there', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: entry('ash') });
+    await call('u1', { op: 'trade', id: 'ash', action: 'buy', args: { item: 'dagger' } });
+    const dropped = await act(call, 'ash', 'drop', { kind: 'weapon', id: 'dagger' });
+    assert.equal(dropped.ok, true, dropped.error);
+    const pile = store.docs.get(paths.world()).data.scenes['eden-valley'].ground.at(-1);
+    assert.ok(pile, 'the dagger lies on the ground for everyone');
+    const back = await act(call, 'ash', 'recover', { cargo: pile.id });
+    assert.equal(back.ok, true, back.error);
+    assert.equal(store.docs.get(paths.world()).data.scenes['eden-valley']?.ground?.some(g => g.id === pile.id) ?? false, false);
+    assert.equal((await act(call, 'ash', 'equip', { kind: 'weapon', id: 'dagger' })).ok, true);
+    assert.equal((await act(call, 'ash', 'give', { member: 'nobody', index: 0 })).code, 'failed-precondition');
+    assert.equal((await act(call, 'ash', 'dropFromBag', { index: 99 })).code, 'failed-precondition');
+});
+
+test('companions are sought at the trading post only, with the server\'s dice', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: entry('ash') });
+    const r = await act(call, 'ash', 'seek');
+    assert.equal(r.ok, true, r.error);
+    assert.ok(store.docs.get(paths.character('ash')).data.recruit, 'the d6 was rolled and kept');
+    await call('u1', { op: 'upload', entry: entry('bo', at('eden-valley', 25, 5)) });
+    assert.match((await act(call, 'bo', 'seek')).error, /Mara/);
+});
+
+test('actions are refused when the screen would refuse them', async () => {
+    const { call } = setup();
+    await call('u1', { op: 'upload', entry: entry('ash', { pendingEncounter: { creature: 'badder', count: 1 } }) });
+    assert.match((await act(call, 'ash', 'seek')).error, /encounter/);
+    assert.equal((await act(call, 'ash', 'nonsense')).code, 'failed-precondition');
+    assert.equal((await act(call, 'ash', 'seek', {}, 'u2')).code, 'permission-denied');
+    assert.equal((await act(call, 'ash', 'engage', { target: 'nobody' })).code, 'failed-precondition');
+    assert.equal((await call('u1', { op: 'act', id: 'ash', name: 42 })).code, 'invalid-argument');
+});
+
+test('a new name, and opening a character for play, on the server', async () => {
+    const { call, store } = setup();
+    await call('u1', { op: 'upload', entry: entry('ash', { scene: 'gone-map', started: false }) });
+    const ready = await act(call, 'ash', 'prepare');
+    assert.equal(ready.ok, true, ready.error);
+    const e = store.docs.get(paths.character('ash')).data;
+    assert.equal(e.scene, 'eden-valley', 'a missing map sends the survivor home');
+    assert.equal(e.started, true);
+    assert.equal((await act(call, 'ash', 'rename', { name: 'Ashe' })).ok, true);
+    assert.equal(store.docs.get(paths.character('ash')).data.record.base.name, 'Ashe');
+});
+
+test('resting at the trading post pays hirelings on the server', async () => {
+    const { call, store } = setup();
+    const hired = { id: 'h1', name: 'Tam', role: 'hireling', wage: 10, character: gw.generateCompanion({ species: 'animal', stock: 'dog', name: 'Tam', rng: (n => () => (n = (n * 9301 + 49297) % 233280) / 233280)(3) }), owned: { weapon: [], armor: [] }, inventory: [] };
+    await call('u1', { op: 'upload', entry: entry('ash', { party: [hired], progress: { damage: 5, experience: 0, MS: 10, mentalResistance: 10 } }) });
+    const r = await call('u1', { op: 'trade', id: 'ash', action: 'rest', args: { untilHealed: true } });
+    assert.equal(r.ok, true, r.error);
+    const e = store.docs.get(paths.character('ash')).data;
+    assert.ok((e.days ?? 0) >= 1, 'days passed');
+    assert.ok(Array.isArray(r.news));
 });
