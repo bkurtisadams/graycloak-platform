@@ -21,11 +21,14 @@
 //   trade     buy, sell, sellItem, equip, rest, repair: the server runs the trading-post rules on its own copy
 //   begin     the encounter waiting for the character becomes a fight (v0.6.59): the server places the foes and rolls
 //             surprise and initiative, on the map the character stands on
+//   travel    a route walked on an open map (v0.6.60): the server takes each step, keeps the clock, makes camp, rolls
+//             the encounter checks, and stops at the first encounter; returns the steps taken and what happened
+//   camp      two route turns of sleep where the character stands (and the night's encounter check)
 //   fight     one command in the fight in progress (v0.6.56): the server rolls the dice, saves the fight and anything
 //             it changed in the character (wounds, purse, experience at the end), and sends back the records
 //   remove    a character and its records leave the server (the world keeps what was left in it)
-// Not authoritative yet: push trusts what the browser played for travel (it moves here next). A fight begun in the
-// browser (offline, then pushed) is still accepted.
+// Not authoritative yet: push still trusts what the browser played inside facilities and between maps (entering and
+// leaving places), and accepts a fight or travel played offline and sent up afterwards.
 // ---------------------------------------------------------------------------
 
 export const WORLD_ID = 'eden';
@@ -169,6 +172,40 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             return { ok: true, status: step.state.status, state: clean(step.state), records: writeEntry(tx, uid, r, game.withItemIds(step.entry)) };
         });
     }
+    // route: [{ x, y }] of neighbouring cells, at most MAX_ROUTE; opts: { pace: 'travel'|'search', forced }.
+    const MAX_ROUTE = 200;
+    const travelOpts = o => ({ pace: o?.pace === 'search' ? 'search' : 'travel', forced: !!o?.forced });
+    async function travel(uid, id, route, opts, base = null) {
+        if (!Array.isArray(route) || !route.length || route.length > MAX_ROUTE || !route.every(p => Number.isInteger(p?.x) && Number.isInteger(p?.y)))
+            return refuse('invalid-argument', `A route is 1 to ${MAX_ROUTE} steps`);
+        return store.run(async tx => {
+            const r = await mayUse(tx, uid, id);
+            if (r.ok === false) return r;
+            if (base != null && base !== r.character.rev) return refuse('stale', 'This character was changed elsewhere; it has been reloaded from the server', { records: records(r) });
+            const e = entryOf(r), sc = game.sceneFor(e);
+            if (!sc) return refuse('failed-precondition', 'That map is not on the server', { records: records(r) });
+            if (sc.interior) return refuse('failed-precondition', 'Moving inside a facility is played in the browser', { records: records(r) });
+            let walk;
+            try { walk = game.travel.walk(e, sc, route.map(p => ({ x: p.x, y: p.y })), travelOpts(opts), random); }
+            catch (err) { return refuse('failed-precondition', err.message, { records: records(r) }); }
+            if (!walk.walked.length) return refuse('failed-precondition', walk.say ?? 'You cannot go that way.', { records: records(r) });
+            return { ok: true, walked: walk.walked, logs: walk.logs, stop: walk.stop, say: walk.say, records: writeEntry(tx, uid, r, game.withItemIds(walk.entry)) };
+        });
+    }
+    async function campHere(uid, id, opts, base = null) {
+        return store.run(async tx => {
+            const r = await mayUse(tx, uid, id);
+            if (r.ok === false) return r;
+            if (base != null && base !== r.character.rev) return refuse('stale', 'This character was changed elsewhere; it has been reloaded from the server', { records: records(r) });
+            const e = entryOf(r), sc = game.sceneFor(e);
+            if (!sc) return refuse('failed-precondition', 'That map is not on the server', { records: records(r) });
+            let rest;
+            try { rest = game.travel.camp(e, sc, travelOpts(opts), random); }
+            catch (err) { return refuse('failed-precondition', err.message, { records: records(r) }); }
+            if (rest.stop === 'blocked') return refuse('failed-precondition', rest.say, { records: records(r) });
+            return { ok: true, logs: rest.logs, stop: rest.stop, say: rest.say, records: writeEntry(tx, uid, r, game.withItemIds(rest.entry)) };
+        });
+    }
     async function remove(uid, id) {
         return store.run(async tx => {
             const r = await mayUse(tx, uid, id);
@@ -190,13 +227,15 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             case 'upload': return upload(uid, data.entry);
             case 'push': return push(uid, String(data.id ?? ''), data.records ?? {});
             case 'trade': return trade(uid, String(data.id ?? ''), data.action, data.args, data.base ?? null);
+            case 'travel': return travel(uid, String(data.id ?? ''), data.route, data.opts, data.base ?? null);
+            case 'camp': return campHere(uid, String(data.id ?? ''), data.opts, data.base ?? null);
             case 'begin': return begin(uid, String(data.id ?? ''), data.base ?? null);
             case 'fight': return fight(uid, String(data.id ?? ''), data.command, data.base ?? null);
             case 'remove': return remove(uid, String(data.id ?? ''));
             default: return refuse('invalid-argument', 'Unknown command');
         }
     }
-    return { command, mine, upload, push, trade, begin, fight, remove };
+    return { command, mine, upload, push, trade, travel, camp: campHere, begin, fight, remove };
 }
 
 // A memory store with the transaction surface the service uses (tests, and the emulator-free dev path).

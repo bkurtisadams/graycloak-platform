@@ -1,6 +1,6 @@
-// Gamma World live server check (v0.6.59). Paste all of this into the browser console on the game's Character Select
+// Gamma World live server check (v0.6.60). Paste all of this into the browser console on the game's Character Select
 // page (http://localhost:8000/gamma-world/), signed in. It works on its own throwaway character ("Live Check",
-// id gwtest-...), which it uploads, trades with, fights with, and then removes from the server. Your own characters and
+// id gwtest-..., and a second one for travel), which it uploads, trades with, fights with, walks, and then removes from the server. Your own characters and
 // this browser's saves are not touched. Add ?emu=1 to the page address to check the local emulators instead.
 (async () => {
     const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
@@ -69,6 +69,8 @@
         const none = await call({ op: 'fight', id, command: { type: 'ai' } }, 'fight');
         note('no fight, no fight commands', none.code === 'failed-precondition', none.code ?? 'accepted');
     } finally {
+        // 5. Travel on the region map, with a second throwaway character standing at Eden Valley's gate.
+        await travelChecks();
         // 5. Clean up.
         const gone = await call({ op: 'remove', id });
         const left = await call({ op: 'mine' });
@@ -76,12 +78,42 @@
     }
     report();
 
+    async function travelChecks() {
+        const { loadRegion } = await import('./world.js');
+        const { registerScene, scenePath, sitePosition } = await import('./scenes.js');
+        let region;
+        try { region = registerScene(await loadRegion()); } catch (e) { note('the region map loads', false, e.message); return; }
+        const tid = `gwtest-${Date.now()}-road`, home = sitePosition(region, 'eden-valley'), clock = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
+        const walker = { ...entry, id: tid, record: { ...entry.record, base: { ...entry.record.base, name: 'Live Check Road' } }, scene: region.id, sceneRev: region.rev ?? null, position: home };
+        const up2 = await call({ op: 'upload', entry: walker });
+        if (!note('a second character goes on the server, on the region map', up2.ok, up2.ok ? '' : `${up2.code}: ${up2.error}`)) return;
+        try {
+            const route = scenePath(region, home, { x: Math.min(region.cols - 1, home.x + 3), y: home.y });
+            const walk = await call({ op: 'travel', id: tid, route, opts: { pace: 'travel' } }, 'travel');
+            const after = walk.records?.character?.data;
+            note('the server walks a route', walk.ok && walk.walked.length >= 1, walk.ok ? `${walk.walked.length} of ${route.length} steps, ${walk.logs.length} log lines, ${clock(after) - clock(up2.records.character.data)} minutes${walk.stop ? `, stopped: ${walk.stop}` : ''}` : `${walk.code}: ${walk.error}`);
+            const leap = await call({ op: 'travel', id: tid, route: [{ x: Math.max(0, (after?.position?.x ?? home.x) - 6), y: home.y }] }, 'travel');
+            note('no leaping across the map', leap.code === 'failed-precondition', leap.code ?? 'accepted');
+            if (walk.ok && walk.stop === 'encounter') {
+                const stuck = await call({ op: 'camp', id: tid }, 'camp');
+                note('no camping with an encounter waiting', stuck.code === 'failed-precondition', stuck.code ?? 'accepted');
+            } else {
+                const rest = await call({ op: 'camp', id: tid, opts: {} }, 'camp');
+                note('camping on the server', rest.ok && rest.records.character.data.awake === 0, rest.ok ? (rest.logs.find(l => /Slept/.test(l.text))?.text ?? '') : `${rest.code}: ${rest.error}`);
+            }
+        } finally {
+            const gone = await call({ op: 'remove', id: tid });
+            note('the second test character is removed', gone.ok, gone.ok ? '' : `${gone.code}: ${gone.error} — remove ${tid} by hand if it shows in the Online panel`);
+        }
+    }
+
     function report() {
-        const ms = times.map(t => t.ms).sort((a, b) => a - b), fightMs = times.filter(t => t.label === 'fight').map(t => t.ms).sort((a, b) => a - b);
+        const ms = times.map(t => t.ms).sort((a, b) => a - b), fightMs = times.filter(t => t.label === 'fight').map(t => t.ms).sort((a, b) => a - b), travelMs = times.filter(t => t.label === 'travel').map(t => t.ms).sort((a, b) => a - b);
         const mid = a => a.length ? a[Math.floor(a.length / 2)] : null;
         console.table(results);
         console.log(`Calls: ${ms.length}. Time per call: median ${mid(ms)} ms, slowest ${ms.at(-1)} ms (the first call can be slow while the server wakes).`);
         if (fightMs.length) console.log(`Fight commands: ${fightMs.length}, median ${mid(fightMs)} ms, slowest ${fightMs.at(-1)} ms.`);
+        if (travelMs.length) console.log(`Travel commands: ${travelMs.length}, median ${mid(travelMs)} ms, slowest ${travelMs.at(-1)} ms.`);
         const failed = results.filter(r => r.result === 'FAIL').length;
         console.log(failed ? `%c${failed} check(s) failed — copy this output for Claude.` : '%cAll checks passed.', `font-weight:bold;color:${failed ? '#d9534f' : '#5cb85c'}`);
     }

@@ -90,6 +90,18 @@ export function createSync({ call, storage = localStorage }) {
             return res;
         });
     }
+    // Travel and camping: anything pending goes first, then the server walks the route (or rests) on its copy.
+    const onServer = (id, data) => (async () => {
+        const sent = await push(id);
+        if (!sent.ok) return sent;
+        return serial(async () => {
+            const link = links()[id], res = await call({ ...data, id, base: link.synced.character.rev });
+            if ((res.ok || res.code === 'stale' || res.code === 'failed-precondition') && res.records) agree(id, link.uid, res.records);
+            return res;
+        });
+    })();
+    const travel = (id, route, opts) => onServer(id, { op: 'travel', route, opts });
+    const camp = (id, opts) => onServer(id, { op: 'camp', opts });
     // A fight begins on the server from the encounter waiting for the character (anything pending goes first).
     async function fightBegin(id) {
         const sent = await push(id);
@@ -111,5 +123,5 @@ export function createSync({ call, storage = localStorage }) {
     const list = () => serial(() => call({ op: 'mine' }));
     // A character leaves the server; this browser's copy is the caller's to delete.
     const remove = id => serial(async () => { const res = await call({ op: 'remove', id }); if (res.ok) unlink(id); return res; });
-    return { isLinked, linkedFor, pending, upload, push, pull, trade, fight, fightBegin, signedIn, unlink, list, remove };
+    return { isLinked, linkedFor, pending, upload, push, pull, trade, travel, camp, fight, fightBegin, signedIn, unlink, list, remove };
 }

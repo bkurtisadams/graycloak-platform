@@ -207,3 +207,75 @@ test('out on the region map the server makes the battlefield from the terrain un
     assert.equal(enc.field.ground, gw.generateField(t).ground, `the field matches the ${t} underfoot`);
     assert.ok(enc.width >= 10 && enc.height >= 10);
 });
+
+// ── Travel on the server (v0.6.60) ──
+import { scenePath, getScene } from '../../scenes.js';
+async function onRegion(call, id, more = {}) {
+    const region = getScene((await game.ready).id), home = sitePosition(region, 'eden-valley');
+    await call('u1', { op: 'upload', entry: entry(id, { scene: region.id, sceneRev: region.rev ?? null, position: home, ...more }) });
+    return { region, home };
+}
+const clock = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
+
+test('the server walks a route on the region: steps, clock and encounter checks are its own', async () => {
+    const { call, store } = setup();
+    const { region, home } = await onRegion(call, 'ash');
+    const far = { x: Math.min(region.cols - 1, home.x + 4), y: home.y };
+    const route = scenePath(region, home, far);
+    assert.ok(route?.length >= 3, 'a route of several steps');
+    const before = store.docs.get(paths.character('ash')).data;
+    const r = await call('u1', { op: 'travel', id: 'ash', route, opts: { pace: 'travel' } });
+    assert.equal(r.ok, true, r.error);
+    assert.ok(r.walked.length >= 1 && r.walked.length <= route.length);
+    const after = store.docs.get(paths.character('ash')).data;
+    assert.deepEqual(after.position, r.walked.at(-1), 'the character stands where the walk ended');
+    assert.ok(clock(after) > clock(before), 'time passed');
+    assert.ok(r.logs.every(l => typeof l.text === 'string'));
+    if (r.walked.length < route.length) assert.ok(['encounter', 'avoided', 'collapse'].includes(r.stop), `stopped early for a reason: ${r.stop}`);
+    if (r.stop === 'encounter') assert.ok(store.docs.get(paths.fight('ash')).data.pendingEncounter, 'a fight waits for the begin command');
+});
+
+test('the server refuses travel that is not a walk of neighbouring steps', async () => {
+    const { call } = setup();
+    const { home } = await onRegion(call, 'ash');
+    assert.equal((await call('u1', { op: 'travel', id: 'ash', route: [{ x: home.x + 5, y: home.y }] })).code, 'failed-precondition', 'no leaping across the map');
+    assert.equal((await call('u1', { op: 'travel', id: 'ash', route: [] })).code, 'invalid-argument');
+    assert.equal((await call('u1', { op: 'travel', id: 'ash', route: 'east' })).code, 'invalid-argument');
+    assert.equal((await call('u2', { op: 'travel', id: 'ash', route: [{ x: home.x + 1, y: home.y }] })).code, 'permission-denied');
+    assert.equal((await call('u1', { op: 'travel', id: 'ash', route: [{ x: home.x + 1, y: home.y }], base: 99 })).code, 'stale');
+});
+
+test('no travel while an encounter waits', async () => {
+    const { call } = setup();
+    const { home } = await onRegion(call, 'ash', { pendingEncounter: { creature: 'badder', count: 1, site: 'wandering', hostile: true } });
+    const r = await call('u1', { op: 'travel', id: 'ash', route: [{ x: home.x + 1, y: home.y }] });
+    assert.equal(r.code, 'failed-precondition');
+    assert.match(r.error, /encounter/);
+});
+
+test('a booked encounter comes due on the road at its hour (the server rolls it)', async () => {
+    const { call, store } = setup();
+    const { region, home } = await onRegion(call, 'ash');
+    const e = store.docs.get(paths.character('ash')).data, now = clock(e);
+    // An encounter booked for an hour from now, as a six on the period's check books one.
+    const booked = { ...e, wandering: { period: gw.travelPeriod(now).index, at: now + 60 } };
+    store.docs.set(paths.character('ash'), { ...store.docs.get(paths.character('ash')), data: booked });
+    const route = scenePath(region, home, { x: Math.min(region.cols - 1, home.x + 3), y: home.y });
+    const r = await call('u1', { op: 'travel', id: 'ash', route });
+    assert.equal(r.ok, true, r.error);
+    assert.ok(['encounter', 'avoided'].includes(r.stop), `the walk stopped at the encounter (${r.stop})`);
+    assert.ok(r.logs.some(l => /^Encounter \(/.test(l.text)), 'the encounter table roll is logged');
+    assert.equal(r.walked.length, 1, 'met on the first step, which takes longer than an hour');
+});
+
+test('camping on the server: two route turns of sleep, rested, and the night\'s check', async () => {
+    const { call, store } = setup();
+    await onRegion(call, 'ash', { awake: 300 });
+    const before = store.docs.get(paths.character('ash')).data;
+    const r = await call('u1', { op: 'camp', id: 'ash', opts: {} });
+    assert.equal(r.ok, true, r.error);
+    const after = store.docs.get(paths.character('ash')).data;
+    assert.equal(after.awake, 0);
+    assert.ok(clock(after) >= clock(before) + gw.REST_MINUTES || r.stop === 'encounter');
+    assert.ok(r.logs.some(l => /Slept for two route turns/.test(l.text)));
+});

@@ -14,6 +14,7 @@ import { sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepTowa
 import { loadRegion } from './world.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
 import { fightField } from './fight-rules.js';
+import * as travel from './travel-rules.js';
 import { mountSheet } from './sheet.js';
 import { renderCombatFrames, renderEmptySelected, renderSelectedUnit } from './unit-frames.js';
 import { mountCanvasControls } from './canvas-controller.js';
@@ -47,7 +48,9 @@ const sheet = mountSheet({
 });
 const keyboardSettings=mountKeyboardSettings($('controlsBtn'));
 const cellOf = e => { const b = e.target.closest?.('.cell'); return b && b.dataset.x != null ? { x: Number(b.dataset.x), y: Number(b.dataset.y), el: b } : null; };
-const idle = () => !opening && !combat && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter);
+// walkingOnline: a route is with the server (v0.6.60), and nothing else starts until it answers.
+let walkingOnline = false;
+const idle = () => !opening && !combat && !walkingOnline && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter);
 const centre = (sc, p) => sc.layout === 'hex' ? { x: p.x * worldZoom + worldZoom * 2 / 3, y: (p.y + (p.x & 1) / 2 + .5) * worldZoom * HEX_H } : { x: (p.x + .5) * worldZoom, y: (p.y + .5) * worldZoom };
 let selected = null, hovered = null, worldSelected = false, lastWorldClick = 0;
 let worldUnit = null, worldTarget = null, worldHovered = null, lastLocalClick=null;
@@ -405,87 +408,6 @@ $('localInteract').onclick=showLocalInteractions;$('searchLocal').onclick=doSear
 $('targetGo').onclick = () => { document.activeElement?.blur?.(); goToSelected(); };
 const clockTotal = e => (e.days ?? 0) * 1440 + (e.minutes ?? 360);
 const hhmm = total => { const m = ((total % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-// Route movement through uncharted country: one d6 check each day and each night, a six is an encounter (ENCOUNTERS).
-// Returns true when travel was interrupted.
-function wander(sc, from) {
-    // A slow step can run through more than one day or night: each period entered gets its own check, in order.
-    const to = clockTotal(entry);
-    let r = null, t = from, state = entry.wandering ?? null, allianceMet = null, allianceDay = entry.allianceDay ?? null;
-    const near = sc.alliances?.[entry.position.y * sc.cols + entry.position.x] ?? null;
-    while (t < to) {
-        const end = Math.min(to, gw.travelPeriod(t).start + gw.PERIOD - 1);
-        r = gw.advanceWandering(state, t, end);
-        state = r.state;
-        if (r.expired != null) log(`The encounter due at ${hhmm(r.expired)} never came: the party was off the road.`, t);
-        if (r.check) log(`Random encounter check (${r.check.night ? 'night' : 'day'}): d6 = ${r.check.roll}${r.check.roll !== 6 ? ', none' : r.due ? `, an encounter in hour ${r.check.hour} of the ${r.check.night ? 'night' : 'day'}` : `, an encounter in hour ${r.check.hour} of the ${r.check.night ? 'night' : 'day'} (${hhmm(r.check.at)}), if the party is still on the road then`}.`, r.check.made);
-        // Near an alliance's territory: 75% a day of meeting its representatives, besides the table (CRYPTIC ALLIANCES).
-        const day = Math.floor(gw.travelPeriod(t).index / 2);
-        if (near && allianceDay !== day && !r.due) {
-            allianceDay = day;
-            const a = ALLIANCES.find(x => x.id === near.id), d = allianceDailyCheck();
-            log(`${a.name} ${near.inside ? 'territory' : 'territory nearby'}: d100 = ${d.roll}${d.met ? ', their people are about' : ', none met today'} (75% a day).`, Math.max(t, gw.travelPeriod(t).start));
-            if (d.met) { allianceMet = a; break; }
-        }
-        if (r.due) break;
-        t = end + 1;
-    }
-    // An encounter partway through a step: the party meets it then, not at the end of the step (the clock stops there).
-    const dueAt = r?.due ? r.at : allianceMet ? Math.max(t, gw.travelPeriod(t).start) : null;
-    entry = updateEntry(entry.id, e => { const back = dueAt == null ? 0 : clockTotal(e) - dueAt; const next = { ...e, wandering: state, allianceDay }; return back > 0 ? { ...addMinutes(next, -back), awake: Math.max(0, (e.awake ?? 0) - back) } : next; });
-    if (allianceMet) {
-        stop();
-        const sp = allianceEncounter(c?.species ?? 'psh', Math.random, allianceMet), count = Math.min(sp.count, 8);
-        log(`Cryptic Alliance: ${sp.count} ${sp.definition.plural}${count < sp.count ? ` (${count} take the field, the rest stand off)` : ''}. ${sp.definition.notes}`);
-        entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: sp.key, definition: sp.definition, count, site: 'wandering', unwary: pace() === 'travel', ...(sp.hostile ? { hostile: true } : {}) } }));
-        render();
-        beginCombat();
-        return true;
-    }
-    if (!r) return false;
-    if (!r.due) return false;
-    const i = entry.position.y * sc.cols + entry.position.x, place = sc.places.find(p => p.x === entry.position.x && p.y === entry.position.y);
-    const key = gw.tableKey(sc.encounters, { terrain: sc.terrain[i], hazard: sc.hazards[i], feature: place?.kind }), met = gw.rollEncounter(sc.encounters, key);
-    const where = `${sc.terrainNames[sc.terrain[i]] ?? sc.terrain[i]}, ${key} table`;
-    if (met.creature === 'No Encounter') { log(`Encounter (${where}): d20 = ${met.roll}, no encounter.`); return false; }
-    stop();
-    const playable = sc.bestiary && gw.playableCreature(sc.bestiary, met.creature);
-    // Tribesmen, Androids and Cryptic Alliances are built from the content data (content/specials.js).
-    const special = !playable && specialEncounter(met.creature, met.number, c?.species ?? 'psh', Math.random, sc.alliances?.[i]?.id ?? null);
-    if (special?.robot && !special.definition) {
-        log(`Encounter (${where}): d20 = ${met.roll}, Robotic Unit: d18 = ${special.robot.roll}, a ${special.robot.name.toLowerCase()} (${special.robot.mode}). Robots other than the security robotoid are not played yet; you keep your distance and travel on.`);
-        render();
-        say(`${clockOf(entry).text}. You came upon a ${special.robot.name.toLowerCase()} and kept your distance. Click a destination to continue.`);
-        return true;
-    }
-    if (special?.robot) {
-        log(`Encounter (${where}): d20 = ${met.roll}, Robotic Unit: d18 = ${special.robot.roll}, a ${special.robot.name.toLowerCase()}, ${special.robot.mode === 'wild' ? 'wild: its circuits are damaged and it attacks' : 'programmed: it patrols and subdues violence'}. ${special.definition.notes}`);
-        entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: special.key, definition: special.definition, count: 1, site: 'wandering', unwary: pace() === 'travel', ...(special.hostile ? { hostile: true } : {}) } }));
-        render();
-        beginCombat();
-        return true;
-    }
-    if (special) {
-        const n = special.count, count = Math.min(n, 8);
-        log(`Encounter (${where}): d20 = ${met.roll}, ${met.creature}: ${n} ${n === 1 ? special.definition.name : special.definition.plural}${count < n ? ` (${count} take the field, the rest stand off)` : ''}. ${special.definition.notes}`);
-        entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: special.key, definition: special.definition, count, site: 'wandering', unwary: pace() === 'travel', ...(special.hostile ? { hostile: true } : {}) } }));
-        render();
-        beginCombat();
-        return true;
-    }
-    const count = Math.min(met.number ?? 1, 8);
-    if (!playable) {
-        const why = met.creature === 'Cryptic Alliance' ? 'which alliance is per the referee\'s map' : met.creature === 'Tribesmen' ? `a band of ${met.number}` : `${met.number ?? 1} sighted`;
-        log(`Encounter (${where}): d20 = ${met.roll}, ${met.creature} (${why}). This encounter cannot be played yet; you avoid it and travel on.`);
-        render();
-        say(`${clockOf(entry).text}. You came upon ${met.creature} and kept your distance. Click a destination to continue.`);
-        return true;
-    }
-    log(`Encounter (${where}): d20 = ${met.roll}, ${met.creature}, ${met.number ?? 1} appearing${count < (met.number ?? 1) ? ` (${count} take the field)` : ''}. ${playable.definition.notes ?? ''}`);
-    entry = updateEntry(entry.id, e => ({ ...e, pendingEncounter: { creature: playable.key, definition: playable.definition, count, site: 'wandering', unwary: pace() === 'travel' } }));
-    render();
-    beginCombat();
-    return true;
-}
 function headFor(site) { if (site && !opening && !combat && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter)) walkTo({ x: site.x, y: site.y }); }
 // Every move is a run of single steps: a movement key takes one, a click queues the steps of the shortest way.
 // Returns true when the step was interrupted by an encounter.
@@ -495,17 +417,10 @@ function headFor(site) { if (site && !opening && !combat && c && c.hp > 0 && !(e
 const forcedMarch = () => localStorage.getItem('graycloak.gw.forced') === 'on';
 // Travelling (5 km an hour in the open) is the normal pace; searching is the printed careful rate, 2.5 times slower.
 const pace = () => localStorage.getItem('graycloak.gw.pace') === 'search' ? 'search' : 'travel';
-// Walking minutes for one step, before any stop for sleep. A step along an old road or trail goes faster (travel.js).
-function walkMinutes(sc, from, p, halved = false) {
-    const load = Math.min(gw.loadMultiplier(c ?? characterFor(entry)), ...(entry.party??[]).filter(m=>!m.dead).map(m=>gw.loadMultiplier(gw.withLoad(m.character,m.owned,m.inventory))));
-    if (!(sc.route && sc.terrain)) return Math.max(sc.minutesPerCell ? 1 : 0, Math.round((sc.minutesPerCell ?? 0) * (sc.layout==='hex'?1:Math.hypot(p.x-from.x,p.y-from.y)) / gw.PACE[pace()] * (halved ? 2 : 1) / load));
-    const a = sc.ways?.[from.y * sc.cols + from.x], b = sc.ways?.[p.y * sc.cols + p.x], way = a && b ? (a === 'road' && b === 'road' ? 'road' : 'trail') : null;
-    return gw.travelMinutes(sc.cellMeters / 1000, gw.wayRate(gw.routeRate(sc.terrain[p.y * sc.cols + p.x], pace()), way, gw.routeRate('clear', pace())), { halved, multiplier: load });
-}
-function stepPlan(sc, p, awake = entry.awake ?? 0, from = entry.position) {
-    const forced = forcedMarch();
-    return gw.marchTime(walkMinutes(sc, from, p, forced && gw.restState(awake).exhausted), awake, { forced });
-}
+// Walking minutes and the march plan for a step (travel-rules.js, which the server runs too).
+const travelOptions = () => ({ pace: pace(), forced: forcedMarch() });
+function walkMinutes(sc, from, p, halved = false) { return travel.walkMinutes(entry, sc, from, p, { pace: pace(), halved }); }
+function stepPlan(sc, p, awake = entry.awake ?? 0, from = entry.position) { return travel.stepPlan(entry, sc, p, travelOptions(), awake, from); }
 // Clicking walks the way that takes least time, which on the region means keeping to roads and easier ground.
 const wayTo = (sc, target) => {
     const known=knownExplorationCells(entry,sc,c), cost=sc.route?(a,b)=>walkMinutes(sc,a,b):sc.layout==='hex'?null:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -515,45 +430,42 @@ const wayTo = (sc, target) => {
     const blocked=new Set(sc.blocked);for(let y=0;y<sc.rows;y++)for(let x=0;x<sc.cols;x++)if(!known.has(`${x},${y}`))blocked.add(`${x},${y}`);
     return explorationPath({...sc,blocked},visibleActors().filter(a=>!a.ally),entry.position,target,cost);
 };
+// What a travel result says happened (travel-rules.js): its lines go to the log, and a fight opens or the walk stops.
+function travelled(r) {
+    for (const line of r.logs ?? []) log(line.text, line.at ?? null);
+    c = characterFor(entry);
+    if ((r.logs ?? []).some(l => /you find/.test(l.text))) drawn = null;
+    if (r.stop === 'encounter') { stop(); render(); beginCombat(); return true; }
+    if (r.stop) { stop(); render(); if (r.say) say(r.say); return true; }
+    return false;
+}
 function takeStep(p) {
-    const sc = scene(), from = clockTotal(entry), plan = stepPlan(sc, p);
+    const sc = scene();
+    if (!sc.interior) {
+        // Open maps: travel-rules.js, as the server walks them for a character kept online.
+        const r = travel.travelStep(entry, sc, p, travelOptions());
+        if (r.stop !== 'blocked') entry = updateEntry(entry.id, () => r.entry);
+        return travelled(r);
+    }
+    // Inside a facility: searching, sneaking and the creatures that live there (played in the browser).
+    const from = clockTotal(entry);
+    if(explorationPath(sc,activeSceneActors(entry,sc),entry.position,p)?.length!==1){stop();render();say('The route is blocked by an actor or wall.');return true;}
     let contact=null, discoveryResult=null;
-    if(sc.interior && explorationPath(sc,activeSceneActors(entry,sc),entry.position,p)?.length!==1){stop();render();say('The route is blocked by an actor or wall.');return true;}
-    entry = updateEntry(entry.id, d => {
-        if(sc.interior){const result=discoveryResult=moveLocal(d,baseScene(),c,p);contact=result.detected;return result.entry;}
-        const moved=addMinutes({...d,position:p,steps:(d.steps??0)+1,awake:plan.awake},plan.total);
-        const result=advanceLiving(moved,sc);contact=result.detected;return result.entry;
-    });
+    entry = updateEntry(entry.id, d => {const result=discoveryResult=moveLocal(d,baseScene(),c,p);contact=result.detected;return result.entry;});
     if(discoveryResult){c=characterFor(entry);for(const msg of discoveryResult.news??[])log(msg);}
     if(contact){stop();dayTick(Math.floor(from/1440));render();log(`Alert! ${contact.name} detects the party. ${entry.pendingEncounter.hostile?'Combat begins.':'Resolve the encounter.'}`);beginCombat();return true;}
-
     if(discoveryResult?.stop){stop();dayTick(Math.floor(from/1440));render();return true;}
-    if (!sc.interior && plan.camps) log(`Made camp ${plan.camps === 1 ? 'once' : plan.camps + ' times'} on the way: two route turns of sleep each.`);
     dayTick(Math.floor(from / 1440));
-    if (sc.encounters && wander(sc, from)) return true;
-    discover(sc);
     return tire();
 }
 // Searching finds what travelling walks past: a lair, vault or other unmarked feature in the hex entered.
 const secretsOf = sc => (sc.secrets ?? []).filter(x => (entry?.found ?? []).includes(x.id));
-function discover(sc) {
-    if (pace() !== 'search') return;
-    const here = (sc.secrets ?? []).filter(x => x.x === entry.position.x && x.y === entry.position.y && !(entry.found ?? []).includes(x.id));
-    if (!here.length) return;
-    entry = updateEntry(entry.id, e => ({ ...e, found: [...(e.found ?? []), ...here.map(x => x.id)] }));
-    for (const x of here) log(`Searching the ${sc.terrainNames[sc.terrain[x.y * sc.cols + x.x]]?.toLowerCase() ?? 'ground'}, you find ${x.name} (${x.kind}). It is marked on your map.`);
-    drawn = null;
-}
-// The day's rest: two route turns of sleep. Without it travel is at half rate and combat fatigue doubles; after two days
-// of exertion the referee "may have to enforce this rule by declaring the players unconscious".
+// The day's rest: two route turns of sleep (travel-rules.js camp). Returns true when something interrupted it.
 function sleep(forced = false) {
-    const sc = scene(), from = clockTotal(entry);
-    if(!forced&&radiationAt(sc,entry.position).length){say('This location is unsafe for sleeping. Move away first.');return true;}
-    let result;entry = updateEntry(entry.id, d => {const slept=addMinutes({ ...d, awake: 0 }, gw.REST_MINUTES);if(!radiationAt(sc,d.position).length)return slept;result=hazardStep(slept,sc,c,gw.REST_MINUTES*60);return result.entry;});
-    if(result){c=characterFor(entry);for(const msg of result.news)log(msg);}
-    dayTick(Math.floor(from / 1440));
-    log(forced ? `After two days without rest ${c.name || 'the survivor'} collapses and sleeps for two route turns. ${clockOf(entry).text}.` : `Slept for two route turns (8 hours). ${clockOf(entry).text}.`);
-    if (sc.encounters && wander(sc, from)) return true;
+    const r = travel.camp(entry, scene(), travelOptions(), Math.random, { forced });
+    if (r.stop === 'blocked') { say(r.say); return true; }
+    entry = updateEntry(entry.id, () => r.entry);
+    if (travelled({ ...r, stop: r.stop === 'collapse' ? null : r.stop })) return true;
     render();
     return false;
 }
@@ -565,11 +477,37 @@ function tire() {
     return false;
 }
 const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${s.kind !== 'place' && !act.disabled ? ` Press ${act.textContent} (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
+// Online, on the open maps, the server walks the route with its own dice (travel-rules.js) and the token then follows
+// the steps it took; the walk is the server's, so it cannot be stopped partway once sent.
+async function walkOnline(route) {
+    stop(); walkingOnline = true; render();
+    let r;
+    try { r = await online.sync.travel(entry.id, route, travelOptions()); }
+    catch (err) { walkingOnline = false; render(); say(err.message); return; }
+    const after = readCampaign().characters[entry.id] ?? entry;
+    if (!r.ok) { walkingOnline = false; entry = after; c = characterFor(entry); render(); say(r.error); if (r.code === 'stale') post('system', r.error); return; }
+    await new Promise(done => { let i = 0; const shown = setInterval(() => { if (i < r.walked.length - 1) { entry = { ...after, position: r.walked[i++] }; render(); return; } clearInterval(shown); done(); }, 120); });
+    walkingOnline = false; entry = after; c = characterFor(entry);
+    if (travelled(r)) return;
+    selected = null; render(); arrived();
+}
+async function campOnline() {
+    stop(); walkingOnline = true; render();
+    let r;
+    try { r = await online.sync.camp(entry.id, travelOptions()); }
+    catch (err) { r = { ok: false, error: err.message }; }
+    walkingOnline = false;
+    entry = readCampaign().characters[entry.id] ?? entry; c = characterFor(entry);
+    if (!r.ok) { render(); say(r.error); return; }
+    if (!travelled({ ...r, stop: r.stop === 'collapse' ? null : r.stop })) { render(); say(`Rested. ${clockOf(entry).text}.`); }
+}
+const travelOnline = () => onlineHere() && !scene().interior;
 function walkTo(target) { stop(); const sc = scene(); path = wayTo(sc, target); if (!path) {
     say('You cannot get there from here.');
     return;
 } if (!path.length)
-    return; { const total = routeMinutes(sc, path); say(`Walking ${describeDistance(sc, routeLength(sc,entry.position,path))}${total ? `, about ${describeTime(total)}` : ''}. Press a movement key, Escape or Stop to change course.`); } timer = setInterval(() => { try {
+    return; { const total = routeMinutes(sc, path); say(`Walking ${describeDistance(sc, routeLength(sc,entry.position,path))}${total ? `, about ${describeTime(total)}` : ''}.${travelOnline() ? '' : ' Press a movement key, Escape or Stop to change course.'}`); }
+    if (travelOnline()) { const route = path; path = []; walkOnline(route); return; } timer = setInterval(() => { try {
     const p = path.shift();
     if (p && takeStep(p)) return;
     render();
@@ -595,6 +533,7 @@ function keyStep(key) {
     stop();selected=null;hovered=null;
     const route=wayTo(sc,to);
     if(!route||route.length!==1){render();say('You cannot go that way.');return true;}
+    if(travelOnline()){walkOnline([to]);return true;}
     try{if(takeStep(to))return true;render();arrived();}catch(err){say(err.message);}
     return true;
 }
@@ -1110,7 +1049,7 @@ showMarch();
 function showPace() { const slow = pace() === 'search'; $('paceBtn').setAttribute('aria-pressed', String(slow)); $('paceBtn').textContent = slow ? 'Pace: Searching' : 'Pace: Travelling'; $('paceBtn').dataset.icon = slow ? 'search' : 'end'; $('paceBtn').title = slow ? 'Searching: the printed careful rate (8 km a route turn in the open, 1 in mountains). You find hidden lairs and vaults in the hexes you enter.' : 'Travelling: 5 km an hour in the open, slower in rough country. You walk past hidden things, and in a random encounter you are surprised on 1-3.'; }
 $('paceBtn').onclick = () => { localStorage.setItem('graycloak.gw.pace', pace() === 'search' ? 'travel' : 'search'); showPace(); hovered = null; };
 showPace();
-$('sleepBtn').onclick = () => { if (!idle()) return; stop(); try { if (!sleep()) say(`Rested. ${clockOf(entry).text}.`); } catch (err) { say(err.message); } };
+$('sleepBtn').onclick = () => { if (!idle()) return; stop(); if (onlineHere()) { campOnline(); return; } try { if (!sleep()) say(`Rested. ${clockOf(entry).text}.`); } catch (err) { say(err.message); } };
 // Feed filters and the sidebar width are remembered.
 for (const b of $('feedFilters').querySelectorAll('[data-filter]')) b.onclick = () => { $('messages').dataset.filter = b.dataset.filter; for (const o of $('feedFilters').querySelectorAll('[data-filter]')) o.setAttribute('aria-pressed', String(o === b)); };
 function showRolls(on) { $('messages').classList.toggle('no-rolls', !on); $('rollsBtn').setAttribute('aria-pressed', String(on)); $('rollsBtn').textContent = on ? 'Dice rolls: shown' : 'Dice rolls: hidden'; localStorage.setItem('graycloak.gw.rolls', on ? 'on' : 'off'); }
