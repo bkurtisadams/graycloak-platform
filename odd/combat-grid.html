@@ -1906,7 +1906,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.584.03";
+const BUILD = "v1.584.04";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.577.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -2697,7 +2697,10 @@ function renderDelveStage(el, g, uid) {
   const near = !sp ? [] : V.parties.filter((pt) => pt.id !== sp.id && pt.at.x === sp.at.x && pt.at.y === sp.at.y);
   const others = near.map((pt) => `<div class="pb-other"><span>${esc(pt.members.map((m) => m.name).join(", "))}</span><button type="button" data-dv-join="${esc(pt.id)}" ${free && !pt.meeting && sp.members.some((m) => m.mine) ? "" : "disabled"}>Join</button></div>`).join("");
   const note = !sp ? "" : sp.meeting ? (sp.meeting.choice ? "Waiting on the referee." : sp.walks ? "The party must answer." : `Waiting on the party\u2019s leader: ${esc(delveLead(sp).name)}.`) : !sp.walks ? `${esc(delveLead(sp).name)} leads: his player walks the party.` : sp.restDue ? "One turn in six is spent resting." : sp.left < 10 ? "The turn\u2019s movement is spent." : multi ? "Drag a name to change the marching order. Three walk abreast in a ten-foot passage. The front rank forces doors and meets what is ahead." : "Click a lit square to walk there. The party moves at its slowest member\u2019s rate.";
-  const acts = !sp || !sp.walks || sp.meeting ? "" : `<button type="button" data-dv="search" ${sp.spent > 0 || sp.restDue ? "disabled" : busy} title="A whole turn searching the walls here for secret doors: found on a 1 or 2, an elf on 1 to 4">Search here</button><button type="button" data-dv="rest" ${sp.spent > 0 ? "disabled" : busy} title="A whole turn motionless">Rest a turn</button><button type="button" class="done" data-dv="end" ${busy} title="The turn ends: a d6 is thrown for wandering monsters, and a 6 brings them">End the turn</button>`;
+  const twoTurnRest = sp?.restTurns > 1;
+  const restLabel = twoTurnRest ? "Rest a turn · 2 needed" : "Rest a turn";
+  const restTip = twoTurnRest ? "The next rest takes two turns after pursuit. This action spends one turn." : "A whole turn motionless";
+  const acts = !sp || !sp.walks || sp.meeting ? "" : `<button type="button" data-dv="search" ${sp.spent > 0 || sp.restDue ? "disabled" : busy} title="A whole turn searching the walls here for secret doors: found on a 1 or 2, an elf on 1 to 4">Search here</button><button type="button" data-dv="rest" ${sp.spent > 0 ? "disabled" : busy} title="${restTip}">${restLabel}</button><button type="button" class="done" data-dv="end" ${busy} title="The turn ends: a d6 is thrown for wandering monsters, and a 6 brings them">End the turn</button>`;
   el.innerHTML = `<div class="lcard world dungeon"><div class="dg-stage dark">${dmap.delveSvg(V, { reach, sel: sp?.id ?? null, colourOfMember })}<div class="dg-over">${top}${toast}<div class="dg-mid">${card}</div></div><div class="dg-tip" id="dgTip" hidden></div></div>
     <div class="dv-dock">${chips}${others}<span class="dv-note">${note}</span>${acts ? `<span class="dv-acts">${acts}</span>` : ""}</div></div>`;
   bindPartyStrip(el);
@@ -2763,7 +2766,7 @@ function bindDelve(el, V, sp, reach) {
     search: () => delveOp("delveSearch", { id: sp.id }), rest: () => delveOp("delveRest", { id: sp.id }),
     end: async () => { const r = await delveOp("delveEnd", { id: sp.id }); if (r.ok && !r.wandering && !delve.msg) { delve.msg = "The turn passes quietly."; renderLobbyStage(); } },
     leave: async () => { const r = await delveOp("delveLeave", { id: sp.id }); if (r.ok) { const id = sp.members.find((m) => m.mine)?.id ?? null; lobby.view = { id, place: null, at: null, dest: null, who: null }; world.msg = `Out of ${V.name}.`; loadWorld(true); } },
-    evade: async () => { const r = await delveOp("delveEvade", { id: sp.id }); if (r.ok) { delve.msg = r.outcome === "escaped" ? `The party got away. ${(r.log ?? []).join(" ")}` : `Caught. ${(r.log ?? []).join(" ")}`; renderLobbyStage(); } },
+    evade: async () => { const r = await delveOp("delveEvade", { id: sp.id }); if (r.ok) { delve.msg = r.outcome === "escaped" ? ["The party got away.", ...(r.log ?? []), "The next rest takes two turns."].join(" ") : `Caught. ${(r.log ?? []).join(" ")}`; renderLobbyStage(); } },
     parley: () => delveOp("delveParley", { id: sp.id }), stand: () => delveOp("delveStand", { id: sp.id }),
     adjust: () => delveOp("delveAdjust", { id: sp.id, number: Number($("#dvNum")?.value ?? 1) }),
     pass: () => delveOp("delveResolve", { id: sp.id }), cleared: () => delveOp("delveResolve", { id: sp.id, cleared: true }),
