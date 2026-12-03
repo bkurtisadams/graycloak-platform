@@ -50,7 +50,13 @@ ${place.inn ? man(424, 392, "I", "The innkeeper") : ""}${place.market ? man(566,
 
 /** The doors on the map: a spot to click at each (or, for the referee looking in, only to read). */
 export function villageDoorsHtml(place, on = null, live = false) {
-  return villageSpots(place).map(([k, sp]) => `<${live ? 'button type="button"' : "span"} class="vg-door${on === k ? " on" : ""}" ${live ? `data-w-spot="${k}"` : ""} title="${esc(villageSpotName(k, place))}: ${esc(sp.kind)}" aria-label="${esc(villageSpotName(k, place))}" style="left:${sp.x / 8.6}%;top:${sp.y / 6.8}%;width:${(sp.r * 2) / 8.6}%"></${live ? "button" : "span"}>`).join("");
+  return villageSpots(place).map(([k, sp]) => {
+    // The inn's front and sign stay clickable when a token stands by the door.
+    const hit = k === "inn" ? { x: 370, y: 340, width: 140, height: 120 } : { x: sp.x, y: sp.y, width: sp.r * 2 };
+    const height = hit.height ? `;height:${hit.height / 6.8}%` : "";
+    const name = esc(villageSpotName(k, place));
+    return `<${live ? 'button type="button"' : "span"} class="vg-door${k === "inn" ? " vg-inn-door" : ""}${on === k ? " on" : ""}" ${live ? `data-w-spot="${k}"` : ""} title="${name}: ${esc(sp.kind)}" aria-label="${name}" style="left:${hit.x / 8.6}%;top:${hit.y / 6.8}%;width:${hit.width / 8.6}%${height}"></${live ? "button" : "span"}>`;
+  }).join("");
 }
 
 export function villageMapHtml(placeName, place, markers, counters, crumb, acting) {
@@ -244,6 +250,7 @@ export const VILLAGE_CSS = `
 .lobbystage .vg-dock .ps-ch[draggable] { flex-direction: row; align-items: center; gap: 8px; cursor: grab; }
 /* a door on the village map: a spot to click, ringed when the company stands at it */
 .lobbystage .vg-door { position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; padding: 0; border: 2px dashed transparent; border-radius: 50%; background: transparent !important; z-index: 2; cursor: pointer; }
+.lobbystage .vg-door.vg-inn-door { border-radius: 6px; }
 .lobbystage button.vg-door:hover, .lobbystage button.vg-door:focus-visible { border-color: #b3362b; background: rgba(245,215,138,.35) !important; outline: none; }
 .lobbystage .vg-door.on { border-color: #b3362b; border-style: solid; background: rgba(245,215,138,.45) !important; }
 .lobbystage .hexscene .w-card.vg-doorcard { width: min(290px, calc(100% - 24px)); }

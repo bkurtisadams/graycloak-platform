@@ -98,7 +98,7 @@ test("village-ui.mjs loads on its own and gives the page what it draws the villa
   assert.match(vg.villageSvg({ inn: "The Ox and Ford", market: true }), /The Ox and Ford[\s\S]*Market/);
   assert.doesNotMatch(vg.villageSvg({}), /Market<|innkeeper/, "a place with no inn or market is drawn without them");
   assert.match(vg.doorCardHtml("road", {}, "Langstead"), /Leave by the road/);
-  assert.match(grid, /import \* as vg from "\.\/village-ui\.mjs";/);
+  assert.match(grid, /import \* as vg from "\.\/village-ui\.mjs(?:\?v=[\d.]+)?";/);
 });
 
 test("the inn's hiring box (v1.574.00): the men in service, those who answered, and the notices, from the rules' own numbers", async () => {
@@ -219,4 +219,23 @@ test("the Orders card shows the melee bonus on the blow it modifies", () => {
   assert.doesNotMatch(one.lines, /28%/);
   const two = orderWords(rowan, { weaponId: "sword", dice: 2, bonus: 1 }, foe);
   assert.match(two.lines, /42%.*28%/);
+});
+
+test("decorative wilderness overlays leave hexes clickable", () => {
+  assert.match(grid, /<g pointer-events="none">\$\{rivers\}\$\{tracks\}\$\{fords\}\$\{realms\}<\/g>/);
+});
+
+test("the inn button reaches the facade without moving the village arrival point", async () => {
+  const { villageDoorsHtml, VILLAGE_SPOTS } = await import("../village-ui.mjs");
+  const markup = villageDoorsHtml({ inn: "The Ox and Ford" }, null, true);
+  const inn = /<button[^>]+data-w-spot="inn"[^>]*>/.exec(markup)?.[0];
+  assert.ok(inn);
+  assert.match(inn, /aria-label="The Ox and Ford"/);
+  const hit = /left:([\d.]+)%;top:([\d.]+)%;width:([\d.]+)%;height:([\d.]+)%/.exec(inn);
+  assert.ok(hit);
+  const [, x, y, width, height] = hit.map(Number);
+  assert.ok(Math.abs(365 / 8.6 - x) < width / 2);
+  assert.ok(Math.abs(330 / 6.8 - y) < height / 2);
+  assert.ok(Math.abs(VILLAGE_SPOTS.inn.x / 8.6 - x) < width / 2);
+  assert.ok(Math.abs(VILLAGE_SPOTS.inn.y / 6.8 - y) < height / 2);
 });
