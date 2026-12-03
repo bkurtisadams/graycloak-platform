@@ -195,6 +195,27 @@ test("standing opens the fight on the level, the game runs the monsters, and a p
   assert.equal(on.ok, true, on.error); assert.equal(on.delve.parties[0].meeting, null);
 });
 
+test("a player-led delve leaves the referee’s character under referee control", async () => {
+  const g = await game();
+  const bren = await g.make("bob", "Bren"), fingol = await g.make("kurt", "Fingol");
+  await down(g, bren, fingol);
+  await g.call("bob", { op: "delveMove", id: bren, to: { x: 4, y: 1 } });
+  await g.call("bob", { op: "delveMove", id: bren, to: { x: 7, y: 1 } });
+  g.setDice(2);
+  await g.call("bob", { op: "delveDoor", id: bren, at: { x: 8, y: 1 }, act: "force" });
+  g.setDice(4, 4, 4);
+  await g.call("bob", { op: "delveMove", id: bren, to: { x: 10, y: 2 } });
+  const r = await g.call("bob", { op: "delveStand", id: bren });
+  assert.equal(r.ok, true, r.error);
+  assert.ok(r.fid);
+  const paths = fightPaths("c1", r.fid);
+  const fight = rules.fightStore.fromStored(g.store.docs.get(paths.state));
+  const controller = (id) => fight.control[fight.figures.find((f) => f.charId === id).id];
+  assert.equal(controller(bren), "bob");
+  assert.equal(controller(fingol), "referee");
+  assert.deepEqual(g.store.docs.get(paths.fight).players, ["bob"]);
+});
+
 test("a meeting stood before the game opened fights itself can be stood again, and a monster without statistics says why", async () => {
   const g = await game(); const brom = await g.make("bob", "Brom"); await down(g, brom);
   g.setDice(6, 1, 1, 4, 5, 5); await g.call("bob", { op: "delveEnd", id: brom });
