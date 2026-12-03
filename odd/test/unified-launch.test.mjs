@@ -332,3 +332,14 @@ test("shared combat submits a valid End Turn directly and keeps the order warnin
   assert.deepEqual(submissions, [[1]], "the warning alone does not submit a turn");
   assert.match(dialogs[0].innerHTML, /End Turn anyway/);
 });
+
+test("the referee returns to the completed fight’s dungeon level", () => {
+  const getScene = new Function("alive", body("refereeDelveReturn") + "\nreturn refereeDelveReturn;")((f) => f.hp > 0);
+  const header = { phase: "over", delve: { lid: "fosscraig-1" } };
+  const anfi = { charId: "anfi", hp: 7 };
+  assert.deepEqual(getScene(false, header, {}, { id: null }, [anfi]), { delve: "fosscraig-1", id: "anfi" });
+  assert.deepEqual(getScene(false, header, {}, null, [{ ...anfi, hp: 0 }]), { delve: "fosscraig-1", id: null });
+  assert.equal(getScene(false, header, {}, { delve: "fosscraig-1" }, [anfi]), null);
+  assert.equal(getScene(true, header, {}, null, [anfi]), null);
+  assert.equal(getScene(false, { ...header, phase: "fight" }, { phase: "fight" }, null, [anfi]), null);
+});
