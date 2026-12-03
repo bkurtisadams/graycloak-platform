@@ -116,6 +116,20 @@ function install(e, { uid }) {
 }
 
 // ── Companions (at the trading post) ──
+function maraExpedition(e, { report }) {
+    able(e);
+    if (!inTown(e)) throw Error('Speak to Mara at the trading post.');
+    if (report && !quest(e, 'outpostSearched')) throw Error('Recover the device from the Ancient annex first.');
+    if (!report) return { entry: setQuest(e, 'maraAnnexLead'), news: [] };
+    const device = (e.inventory ?? []).find(item => item.id === 'outpost-device');
+    const reply = device?.artifact?.identified
+        ? 'An Ancient pistol. Keep a charged cell handy. If you want to know what those people were rebuilding, look for Restorationists on the roads toward Ditroyt.'
+        : device
+            ? 'Set the device down carefully. If you want help identifying it, open it in your inventory and ask me to lead the research. The Restorationists on the roads toward Ditroyt may know more about the old world.'
+            : 'I hear you found the cache. If you want to learn more about the old world, look for Restorationists on the roads toward Ditroyt.';
+    return { entry: setQuest(e, 'maraAnnexReported'), news: [], reply };
+}
+
 function seek(e) { able(e); if (!inTown(e)) throw Error('You are no longer with Mara in Eden Valley.'); return { entry: seekCompanion(e), news: [] }; }
 function speak(e, { offer }) { able(e); if (!inTown(e)) throw Error('You are no longer with Mara in Eden Valley.'); return { entry: approach(e, !!offer), news: [] }; }
 function join(e) { able(e); if (!inTown(e)) throw Error('You are no longer with Mara in Eden Valley.'); return { entry: takeOn(e), news: [] }; }
@@ -210,7 +224,7 @@ export const ACTIONS = {
     prepare, news: takeNews, rename,
     equip: equipOwned, drop, dropFromBag, give, takeBack, recover,
     experiment, restartIdentification, maraResearch, install,
-    seek, speak, join, dismiss: leave, totalHealing,
+    maraExpedition, seek, speak, join, dismiss: leave, totalHealing,
     interact, localStep, useObject, search, engage,
 };
 // Runs an action by name. Throws when it is refused (nothing changes).

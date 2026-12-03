@@ -3,12 +3,39 @@ import assert from 'node:assert/strict';
 import * as gw from '../../../packages/gamma-world-rules/index.js';
 import { createGammaService, memoryStore, paths } from '../gw-service.mjs';
 import { game } from '../game.mjs';
-import { startOf } from '../../scenes.js';
+import { getScene, sitePosition, startOf } from '../../scenes.js';
 
 const record = name => { const base = gw.generateCharacter({ species: 'psh', name, rng: () => .5 }); return { format: 'graycloak-gw-workshop', version: 2, base, generation: gw.mutationDraft(base, 'selected'), choices: [], equipment: { weaponId: 'club', armorId: 'none' }, weightKg: 70 }; };
 // A character at the Eden Valley trading post, as the browser keeps it.
 const entry = (id, more = {}) => ({ id, record: record(id), inventory: [], progress: null, encounter: null, started: true, domars: 100, ...startOf('eden-valley'), ...more });
 const setup = () => { const store = memoryStore(), service = createGammaService({ store, game, now: () => 1 }); return { store, service, call: (uid, data) => service.command(uid, data) }; };
+
+test('Mara records the annex lead and accepts the salvage report only in town after discovery', async () => {
+    const { call } = setup();
+    const talk = (id, report = false) => call('u1', { op: 'act', id, name: 'maraExpedition', args: { report } });
+    await call('u1', { op: 'upload', entry: entry('ash') });
+    const lead = await talk('ash');
+    assert.equal(lead.records.character.data.quests.maraAnnexLead, true);
+    assert.equal((await talk('ash', true)).code, 'failed-precondition');
+
+    const scene = getScene('ancient-annex');
+    await call('u1', { op: 'upload', entry: entry('bo', {
+        ...startOf(scene.id),
+        position: sitePosition(scene, 'cache'),
+        quests: { maraAnnexLead: true },
+    }) });
+    const cache = await call('u1', { op: 'act', id: 'bo', name: 'interact' });
+    assert.equal(cache.records.character.data.quests.outpostSearched, true);
+    assert.equal((await talk('bo', true)).code, 'failed-precondition');
+
+    await call('u1', { op: 'upload', entry: entry('cy', {
+        quests: { outpostSearched: true },
+        inventory: [{ id: 'outpost-device', artifact: { identified: false } }],
+    }) });
+    const report = await talk('cy', true);
+    assert.equal(report.records.character.data.quests.maraAnnexReported, true);
+    assert.match(report.reply, /lead the research.*Restorationists/);
+});
 
 test('only a signed-in player may call', async () => {
     const { call } = setup();
@@ -164,7 +191,6 @@ test('a fight played out on the server ends there: the fight record closes and t
 });
 
 // ── Fights begun on the server (v0.6.59) ──
-import { sitePosition } from '../../scenes.js';
 const waiting = (id, more = {}) => entry(id, { pendingEncounter: { creature: 'badder', count: 2, site: 'wandering', hostile: true }, ...more });
 
 test('a fight begins on the server from the encounter waiting for the character', async () => {
@@ -208,7 +234,7 @@ test('out on the region map the server makes the battlefield from the terrain un
 });
 
 // ── Travel on the server (v0.6.60) ──
-import { scenePath, getScene } from '../../scenes.js';
+import { scenePath } from '../../scenes.js';
 async function onRegion(call, id, more = {}) {
     const region = getScene((await game.ready).id), home = sitePosition(region, 'eden-valley');
     await call('u1', { op: 'upload', entry: entry(id, { scene: region.id, sceneRev: region.rev ?? null, position: home, ...more }) });

@@ -1,5 +1,5 @@
 import {transferLoad,groundCargo,dropCargo,recoverCargo,dropItems,dropItem,dropGear} from './load-inventory.js';
-import { quest, setQuest, findItem, mapItem, artifactItems, consume, countOf } from './items.js';
+import { quest, findItem, mapItem, artifactItems, consume, countOf } from './items.js';
 import { specialEncounter, allianceEncounter } from '../packages/gamma-world-rules/content/specials.js';
 import { ALLIANCES } from '../packages/gamma-world-rules/content/alliances.js';
 import { allianceDailyCheck } from '../packages/gamma-world-rules/content/territory.js';
@@ -268,6 +268,7 @@ function drawScene() {
 }
 const mapDot = (sc, cls, x, y) => { const i = el('i'), pct = (n, of) => `${100 * n / of}%`; i.className = cls; Object.assign(i.style, { left: pct(x, sc.cols), top: pct(y, sc.rows), width: pct(1, sc.cols), height: pct(1, sc.rows) }); return i; };
 function render() {
+    if (!inTown() || timer || walkingOnline) clearTownChoices();
     if (combat) { combat.render(); return; }
     const sc = scene(), board = $('board');
     if (drawn !== sc.id) drawScene();
@@ -321,7 +322,7 @@ function render() {
     if(entry&&c&&!$('bagPane').hidden)showBag();
     if (!combat && !opening) flushNews();
 }
-function load(id) { stop(); resetStamp(); entry = null; c = null; serverOnly = false; worldSelected = true; worldUnit='player';worldTarget=null;worldHovered=null; try {
+function load(id) { stop(); clearTownChoices(); resetStamp(); entry = null; c = null; serverOnly = false; worldSelected = true; worldUnit='player';worldTarget=null;worldHovered=null; try {
     entry = selectRecord(id);
     if (entry.wizardDraft) throw Error('Finish this draft from Character Select before playing.');
     c = characterFor(entry);
@@ -797,11 +798,13 @@ catch (e) {
     say(e.message);
 } }
 const MARA = 'Mara';
-const inTown = () => atSite()?.kind === 'town' && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter);
+function inTown() { return atSite()?.kind === 'town' && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter); }
 function maraTopics() {
+    if (!inTown() || timer || walkingOnline) return;
     choices([
-        ['Ask about the forest', () => ask('What is out in the forest?', 'Badders have been seen near the clearing. Keep your weapon ready, but talk first if they allow it.')],
-        ['Ask about the ruins', () => ask('Anything worth salvaging in the ruins?', 'An Ancient outpost lies east of the clearing. Bring any strange devices back and we will study them.')],
+        ['Ask about the forest', () => ask('What is out in the forest?', 'Badders have been seen at Forest clearing, on the regional map beyond the Valley gate. Keep your weapon ready, but talk first if they allow it.')],
+        ['Ask about the ruins', () => discussAnnex(false)],
+        ['Report the Ancient salvage', () => discussAnnex(true), !quest(entry, 'outpostSearched') || quest(entry, 'maraAnnexReported')],
         ['Trade', () => { if (leftTown()) return; showTrade(); }],
         ['Look for companions', () => seek()],
         ['Rest one day', () => restAt(false), c?.species === 'robot'],
@@ -809,7 +812,21 @@ function maraTopics() {
         ['Repair', () => restAt(false), c?.species !== 'robot'],
     ]);
 }
-function leftTown() { if (inTown()) return false; post('system', 'You are no longer with Mara in Eden Valley.'); for (const old of $('messages').querySelectorAll('.choices')) old.remove(); return true; }
+function clearTownChoices() { $('messages').querySelector('.choices')?.remove(); }
+function leftTown() {
+    if (inTown() && !timer && !walkingOnline) return false;
+    clearTownChoices();
+    return true;
+}
+const annexLead = 'Look for Complex entrance on the Eden Valley map. Enter the Ancient annex and search the Ancient equipment cache beyond the central hall. Bring back word of what you find. Your Journal can plot the route.';
+function discussAnnex(report) {
+    if (leftTown()) return;
+    act('maraExpedition', { report }, result => {
+        post('me', report ? 'I found Ancient salvage in the annex.' : 'Anything worth salvaging in the ruins?', c.name || 'You');
+        post('npc', report ? result.reply : annexLead, MARA);
+        maraTopics();
+    });
+}
 function ask(question, answer) { if (leftTown()) return; post('me', question, c.name || 'You'); post('npc', answer, MARA); maraTopics(); }
 // Followers and hirelings. The CHARISMA rules give the limit, the reaction roll and the adjustments; the rest is the automated referee.
 function leaderLine() { const l = gw.leadership(c, 'animal'); return `With the valley's mutated animals your Charisma ${c.attributes.CH} allows ${l.followers} follower${l.followers === 1 ? '' : 's'} (you have ${followers(entry).length}), reaction ${l.reaction >= 0 ? '+' : ''}${l.reaction}, morale ${l.morale >= 0 ? '+' : ''}${l.morale}. Hirelings are not limited.`; }
@@ -887,11 +904,13 @@ function seek() {
     }).then(r => { if (!r) maraTopics(); });
 }
 function recruitChoices() {
+    if (leftTown()) return;
     const r = entry.recruit, who = r.candidate, first = r.state === 'open';
     const speak = offer => act('speak', { offer }, () => answer()).then(r => { if (!r) recruitChoices(); });
     choices([['Make your case', () => speak(false), !first], [`Make an offer (${OFFER} domars, +1)`, () => speak(true)], ['Leave it', () => { post('system', `You part from ${who.name}.`); maraTopics(); }]]);
 }
 function answer() {
+    if (leftTown()) return;
     const r = entry.recruit, who = r.candidate, x = r.reaction;
     post('system', `Reaction: 2d6 ${x.rolled}${x.modifier ? ` ${x.modifier > 0 ? '+' : '−'} ${Math.abs(x.modifier)}` : ''} = ${x.score}, ${x.label}.`);
     const join = () => act('join', {}, () => { log(`${describe(who)} joins as a ${r.state}.`); post('npc', r.state === 'follower' ? 'I am with you.' : 'Paid by the week, and I am yours.', who.name); }).then(() => maraTopics());
@@ -925,7 +944,9 @@ async function restAt(untilHealed) {
         else { entry = updateEntry(entry.id, e => robot ? repair(e) : rest(e, untilHealed)); c = characterFor(entry); dayTick(before); }
         render();
         const days = (entry.days ?? 0) - before;
-        log(robot ? `Repairs made. ${c.hp} / ${c.maxHp} HP.` : `Rested ${days} day${days === 1 ? '' : 's'}. ${c.hp} / ${c.maxHp} HP.`);
+        const summary = robot ? `Repairs made. ${c.hp} / ${c.maxHp} HP.` : `Rested ${days} day${days === 1 ? '' : 's'}. ${c.hp} / ${c.maxHp} HP.`;
+        log(summary);
+        say(`${summary} ${clockOf(entry).text}.`);
     } catch (e) { say(e.message); post('system', e.message); }
 }
 // ── Online play: a character kept on the server trades and rests there (online-sync.js); play is sent after saves. ──
@@ -1011,7 +1032,42 @@ $('mutBtn').onclick = () => sheet.toggle('mutations');
 $('bagBtn').onclick = () => sheet.toggle('gear');
 $('tradeBtn').onclick = () => { if (inTown()) { activeUtility = showTrade; showTrade(); } };
 $('restBtn').onclick = () => restAt(true);
-$('journalBtn').onclick = utility(() => dialog('Journal', [...discoveryJournal(entry,getScene('ancient-annex')).map(name=>el('p','Ancient Annex discovery: '+name)), el('p', 'Eden Valley: visit the settlement for supplies, conversation and trade.'), el('p', 'Forest clearing: on the Eden Valley region map, outside the Valley gate. Travel there, then press Investigate to see who is about.'), el('p', 'Ancient outpost: also on the region map. Search it for the device, then identify it.'), el('p', 'Prototype region; authored campaign coordinates not yet mapped.')]));
+// Plot only the next leg. The ordinary Go and Interact controls handle travel and scene transitions.
+function expeditionLeg(destinationScene, siteId) {
+    if (!entry) return null;
+    const here = homeScene();
+    if (here.id === destinationScene) return here.sites.find(site => site.id === siteId) ?? null;
+    const from = ancestry(here), to = ancestry(getScene(destinationScene));
+    const shared = from.findLastIndex(level => to.some(other => other.id === level.id));
+    if (shared < 0) return null;
+    return exitTo(here, from.length > shared + 1 ? here.parent : to[shared + 1].id);
+}
+function showJournal() {
+    const found = quest(entry, 'outpostSearched'), reported = quest(entry, 'maraAnnexReported');
+    const body = [el('h3', 'Expeditions')];
+    if (found || quest(entry, 'maraAnnexLead')) {
+        const leg = found ? expeditionLeg(FIRST_SCENE, 'trading-post') : expeditionLeg('ancient-annex', 'cache');
+        const here = leg && sameSpot(leg, entry.position);
+        const actions = !reported && leg && !here ? [[`Plot route to ${leg.name}`, () => {
+            if (!idle() || timer) return;
+            closeWindow();
+            worldTarget = null;
+            selected = leg;
+            drawTarget();
+        }, !idle() || !!timer]] : [];
+        body.push(el('h4', 'Mara’s Ancient annex lead'), row(
+            reported ? 'Reported to Mara. She suggested looking for Restorationists on the roads toward Ditroyt.'
+                : found ? 'Cache recovered. Report the salvage to Mara at the trading post.'
+                : 'Enter the Ancient annex through Complex entrance and search the equipment cache beyond the central hall.',
+            actions
+        ));
+        if (!reported && here) body.push(el('p', `You are at ${leg.name}. Use the local action to continue.`));
+    } else body.push(el('p', 'Talk to Mara at the Eden Valley trading post and ask about the ruins.'));
+    body.push(el('p', 'Forest clearing is on the regional map beyond the Valley gate. Travel there and choose Investigate.'));
+    if (entry) body.push(...discoveryJournal(entry, getScene('ancient-annex')).map(name => el('p', `Ancient annex discovery: ${name}`)));
+    dialog('Journal', body);
+}
+$('journalBtn').onclick = utility(showJournal);
 // Game-only terrain colours (the campaign map keeps its own). hud.css draws the matching symbols.
 function cond(icon, title, cls = '') { const i = el('i'); i.className = `ico-${icon} ${cls}`; i.title = title; return i; }
 // Survivor and party frames, shared by the world and by combat (live from the fight when one is on).
