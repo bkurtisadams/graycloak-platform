@@ -1154,6 +1154,31 @@ function setTarget(f, t, extra = {}) {
   order(f, { target: t.id, ...extra });
 }
 function clearTarget(f) { if (f) order(f, { target: null }); }
+function targetPicker() {
+  const pick = state.targetPick;
+  if (pick && (state.phase !== "fight" || state.step !== pick.step || state.round !== pick.round || state.selected !== pick.id)) state.targetPick = null;
+  return state.targetPick;
+}
+function beginTargetPick(f, patch = {}) {
+  if (!mineOk(f) || !active(f) || state.phase !== "fight") return;
+  state.targetPick = { id: f.id, round: state.round, step: state.step, patch };
+  $("#dragInfo").textContent = `Click or tap an enemy to target it with ${f.name}. Esc cancels.`;
+  renderActionBar();
+}
+function pickEnemy(t) {
+  const pick = targetPicker();
+  if (!pick) return false;
+  const f = byId(pick.id);
+  if (!f || !active(f) || !mineOk(f)) { state.targetPick = null; return false; }
+  if (!t || !alive(t) || !present(t) || f.side === t.side) {
+    $("#dragInfo").textContent = `Choose a living enemy for ${f.name}, or press Esc to cancel.`;
+    return true;
+  }
+  state.targetPick = null;
+  $("#dragInfo").textContent = "";
+  setTarget(f, t, pick.patch);
+  return true;
+}
 
 /* ---------- melee ---------- */
 const inMeleeLastRound = (t, exceptId) => ml.inMeleeLastRound(state, t, exceptId);function strikeCard(res, atk, def, facing) {
@@ -1881,7 +1906,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.584.01";
+const BUILD = "v1.584.02";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.577.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -4225,6 +4250,7 @@ function renderActionBar() {
 }
 function drawActionBar() {
   const el = $("#actionbar"); const f = state.selected != null ? byId(state.selected) : null;
+  const pickingTarget = !!targetPicker();
   // On a phone the bar is a bottom sheet under the map; on a desktop it floats over the map's foot.
   const phone = window.matchMedia("(max-width: 700px)").matches;
   if (phone && el.parentElement === wrap) wrap.after(el); else if (!phone && el.parentElement !== wrap) wrap.appendChild(el);
@@ -4320,7 +4346,7 @@ function drawActionBar() {
         <span class="abx-t">${w.title}</span>${w.lines}
         ${probs.length ? `<span class="ab-warn">${probs.map(esc).join(" \u00b7 ")}</span>` : ""}
         <span>${switcher(f)}<button type="button" class="ab-more" id="abDetails" title="Open ${esc(f.name)}'s ${f.charId ? "character sheet" : "details"}">${f.charId && TABLE && charOf(f.charId) ? "Sheet" : "Details"}</button></span></div>
-      <div class="abx-grp abx-order"><span>Order</span><div class="ab-actions">${acts.join("")}</div><div><button type="button" data-othertarget title="Then click an enemy on the map">Other target</button></div></div>
+      <div class="abx-grp abx-order"><span>Order</span><div class="ab-actions">${acts.join("")}</div><div><button type="button" data-othertarget aria-pressed="${pickingTarget}" title="Then click an enemy on the map">${pickingTarget ? "Cancel target selection" : "Other target"}</button></div></div>
       ${sb}${foot}</div>`;
   } else
   el.innerHTML = `
@@ -4341,7 +4367,12 @@ function drawActionBar() {
     <div class="ab-actions">${cap ? `<span class="ab-cap">${esc(cap)}</span>` : ""}${acts.join("")}${hint ? `<span class="ab-k ab-hint">${esc(hint)}</span>` : ""}${fight || acts.length || hint ? "" : `<span class="ab-k">${state.phase === "setup" ? "Setup: drag figures to place them." : !alive(f) ? "Down." : helpless(f) ? `${esc(f.status)}.` : ""}</span>`}${fight && state.step === "orders" ? orderPreview(f, t) : ""}</div>
     ${sb}${foot ? `<div class="abx">${foot}</div>` : ""}`;
   bindProxies(el);
-  el.querySelector("[data-othertarget]")?.addEventListener("click", () => { $("#dragInfo").textContent = `Click an enemy on the map to make it ${f.name}'s target.`; });
+  el.querySelector("[data-othertarget]")?.addEventListener("click", () => {
+    if (!targetPicker()) { beginTargetPick(f, f.action === "melee" || f.action === "fire" ? { action: f.action } : {}); return; }
+    state.targetPick = null;
+    $("#dragInfo").textContent = "";
+    renderActionBar();
+  });
   el.querySelector("[data-undomove]")?.addEventListener("click", () => { const r = runAction({ type: "undo-move", id: f.id }); if (!r.ok && r.error) $("#dragInfo").innerHTML = `<span class="bad">${esc(r.error)}</span>`; render(); });
   el.querySelector("#abCentre")?.addEventListener("click", (e) => { e.preventDefault(); cam.x = (centre(f).x + 0.5) * PX; cam.y = (centre(f).y + 0.5) * PX; applyView(); });
   el.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => { state.selected = Number(b.dataset.pick); ensureVisible(byId(state.selected)); render(); }));
@@ -4356,18 +4387,23 @@ function drawActionBar() {
     const a = b.dataset.act;
     if (a === "castmenu") { abCast = abCast === f.id ? null : f.id; renderActionBar(); return; }
     abCast = null;
-    if (a === "melee") order(f, { action: "melee", stance: "attack" });
-    else if (a === "parry") order(f, { action: "melee", stance: "parry" });
-    else if (a === "hold") order(f, { action: "hold" });
+    const aimedOrder = a === "melee" || a === "parry"
+      ? { action: "melee", stance: a === "parry" ? "parry" : "attack" }
+      : a === "fire" ? { action: "fire" } : null;
+    state.targetPick = null;
+    if (aimedOrder) {
+      order(f, aimedOrder);
+      if (!f.target) beginTargetPick(f, aimedOrder);
+      return;
+    }
+    if (a === "hold") order(f, { action: "hold" });
     else if (a === "passthrough") order(f, { action: f.action === "passthrough" && !isOrders() ? "melee" : "passthrough" });
     else if (a.startsWith("draw:")) { drawWeapon(f, Number(a.slice(5))); return; }
     else if (a === "splitfire") { const r = runAction({ type: "split-fire", id: f.id, targetId: f.target }); if (!r.ok) $("#dragInfo").innerHTML = `<span class="bad">${esc(r.error)}</span>`; render(); return; }
     else if (a === "charge") { const r = runAction({ type: "charge-mode", id: f.id, on: !f.charging }); $("#dragInfo").textContent = !r.ok ? r.error : f.charging ? `Charging: up to ${chargeInches(f)}″, and the move must end in contact with an enemy.` : ""; render(); return; }
-    else if (a === "fire") order(f, { action: "fire" });
     else if (a.startsWith("cast:")) { enterCast(f, a.slice(5)); return; }
     else if (a === "search") { const list = searchable(f); if (list.length === 1) openLoot(f, list[0]); else if (list.length) openDrawer("figure"); else $("#dragInfo").textContent = "Nothing to search next to this figure."; return; }
     else if (a === "more") { openDrawer("figure"); return; }
-    if (!f.target && a !== "hold" && a !== "cast:protectionEvil") $("#dragInfo").textContent = "Now tap an enemy to choose the target.";
     render();
   }));
 }
@@ -4933,7 +4969,8 @@ $("#map").addEventListener("click", (e) => {
     if (!m.a || m.locked) Object.assign(m, { a: c, b: c, locked: false }); else Object.assign(m, { b: c, locked: true });
     renderOverlay(); return;
   }
-  let f = figAt(e.target);
+  const f = figAt(e.target);
+  if (pickEnemy(f)) return;
   const cur = state.selected != null ? byId(state.selected) : null;
   // a fallen figure: search it if the selected character stands beside it; otherwise just look at it
   // (it no longer walks him onto the body; drag the token to step onto that square)
@@ -4977,6 +5014,7 @@ $("#map").addEventListener("mouseleave", () => { state.hover = null; renderOverl
 document.addEventListener("keydown", (e) => {
   if (e.target.matches?.("input, select, textarea, [contenteditable]")) return;
   if (state.cast && e.key === "Escape") { exitCast("Casting cancelled."); return; }
+  if (e.key === "Escape" && targetPicker()) { state.targetPick = null; $("#dragInfo").textContent = ""; renderActionBar(); return; }
   if (/^[1-6]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !state.cast) { const b = document.querySelector(`#actionbar [data-slot="${e.key}"]`); if (b) { e.preventDefault(); if (!b.disabled) b.click(); return; } }
   if (state.cast && e.key === "Enter") { confirmCast(); return; }
   if (e.key === "Escape") { state.selected = null; state.group = new Set(); hideCtx(); if (state.measure.on) toggleMeasure(false); render(); }
@@ -5193,8 +5231,7 @@ wrap.addEventListener("pointerdown", (e) => {
   const mouse = e.pointerType === "mouse";
   const f = figAt(e.target);
   if (mouse && e.button === 2) { drag = { mode: "pan", x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, right: true }; state.rightDragged = false; return; }
-  if (state.measure.on) { drag = null; return; }
-  if (state.cast) { drag = null; return; }
+  if (state.measure.on || state.cast || targetPicker()) { drag = null; return; }
   if (f && (e.button === 0 || !mouse) && f.placed && present(f) && mineOk(f)) {
     drag = { mode: "token", fid: f.id, x: e.clientX, y: e.clientY, moved: false };
     state.dragged = false; return;

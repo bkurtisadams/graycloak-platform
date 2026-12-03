@@ -143,3 +143,32 @@ test("the inn's retainers box (v1.577.00): those in service, the one who came fo
   assert.match(sheet(true), /Loyalty<\/span><span>10/); assert.doesNotMatch(sheet(false), /Loyalty/, "a player's sheet never shows it");
   assert.match(sheet(false), /A retainer of Brom since day 3, for 200 gp/);
 });
+
+test("explicit order targeting assigns an enemy even when tap-to-target is off", () => {
+  const state = { phase: "fight", step: "orders", round: 1, selected: 1 };
+  const rowan = { id: 1, name: "Sister Rowan", side: "A", mine: true };
+  const ant = { id: 2, name: "Giant Ant 1", side: "B" };
+  const calls = [];
+  const dragInfo = { textContent: "" };
+  const pickerCode = grid.slice(grid.indexOf("function targetPicker()"), grid.indexOf("/* ---------- melee ---------- */"));
+  const { beginTargetPick, pickEnemy } = new Function("state", "mineOk", "active", "alive", "present", "byId", "setTarget", "$", "renderActionBar",
+    pickerCode + "\nreturn { beginTargetPick, pickEnemy };")(
+    state, (f) => f.mine, Boolean, Boolean, Boolean, () => rowan,
+    (...args) => calls.push(args), () => dragInfo, () => {}
+  );
+  beginTargetPick(rowan, { action: "melee", stance: "attack" });
+  assert.equal(pickEnemy(null), true);
+  assert.equal(pickEnemy(rowan), true);
+  assert.equal(calls.length, 0);
+  assert.equal(pickEnemy(ant), true);
+  assert.deepEqual(calls, [[rowan, ant, { action: "melee", stance: "attack" }]]);
+  assert.equal(state.selected, rowan.id);
+  assert.equal(pickEnemy(ant), false);
+  beginTargetPick(rowan);
+  state.round++;
+  assert.equal(pickEnemy(ant), false);
+
+  const mapClick = grid.slice(grid.indexOf('$("#map").addEventListener("click"'), grid.indexOf("function emptyClick()"));
+  before(mapClick, "if (pickEnemy(f)) return;", '$("#tapTarget").checked', "Explicit selection precedes the optional tap shortcut.");
+  before(mapClick, "if (pickEnemy(f)) return;", "if (f) { setGroup([f.id]);", "Explicit selection precedes opening the enemy card.");
+});
