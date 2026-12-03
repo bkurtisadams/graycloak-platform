@@ -92,6 +92,27 @@ jobs:
           grep -c "odd-chainmail-rules-$V/index.js" gcc/odd/combat-grid.html
           grep -c "online.mjs?v=$V" gcc/odd/combat-grid.html
           echo "assembled gcc/odd and gcc/packages/odd-chainmail-rules (imports stamped $V)"
+      # Gamma World uses the shared GCC map scripts and its sibling rules package.
+      - name: Assemble Gamma World
+        run: |
+          set -euo pipefail
+          rm -rf gcc/gamma-world gcc/packages/gamma-world-rules
+          mkdir -p gcc/packages gcc/gamma-world
+          cp -r gamma-world/. gcc/gamma-world/
+          rm -rf gcc/gamma-world/functions gcc/gamma-world/tools
+          rm -f gcc/gamma-world/firebase.json gcc/gamma-world/firestore.rules
+          cp -r packages/gamma-world-rules gcc/packages/gamma-world-rules
+          rm -rf gcc/packages/gamma-world-rules/node_modules gcc/packages/gamma-world-rules/test
+          # Local development has a sibling gcc/ directory; on Pages gcc/ is the site root.
+          sed -i "s#const GCC = '../gcc/';#const GCC = '../';#" gcc/gamma-world/world.js
+          VERSION=$(node -p "require('./packages/gamma-world-rules/package.json').version")
+          printf 'version %s\ncommit %s\nbuilt %s\n' "$VERSION" "$GITHUB_SHA" "$(date -u +%FT%TZ)" > gcc/gamma-world/BUILD.txt
+          test -f gcc/gamma-world/index.html
+          test -f gcc/packages/gamma-world-rules/index.js
+          grep -F "const GCC = '../';" gcc/gamma-world/world.js
+          for f in gw-authored gw-terrain-data gcc-rng gw-subhex-data gw-encounter-data gw-creatures; do
+            test -f "gcc/$f.js"
+          done
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v4
         with:

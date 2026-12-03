@@ -1,4 +1,5 @@
-// gcc-data.js v1.7.3 — 2026-10-24
+// gcc-data.js v1.7.4 — 2026-12-02
+// v1.7.4: Gamma World 1e launch link.
 // v1.7.3: the OD&D tool reads 'Open the game'.
 // v1.7.2: odd-game carries campaignParam 'c': the Tools menu appends the open
 //         campaign's id (gcc-header v2.2.0), so Launch game works from there too.
@@ -126,6 +127,15 @@ const GCC = (function() {
       tools: [
         { id: 'odd-game', name: 'Open the game', href: 'odd/index.html', campaignParam: 'c' },
         { id: 'odd-chainmail', name: 'Chainmail Battles', href: 'chainmail-board.html' },
+      ]
+    },
+    {
+      id: 'gamma-world',
+      name: 'Gamma World 1st Edition',
+      icon: '☢',
+      color: '#8b8638',
+      tools: [
+        { id: 'gw-game', name: 'Launch game', href: 'gamma-world/index.html' },
       ]
     },
     {
