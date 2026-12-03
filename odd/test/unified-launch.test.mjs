@@ -259,3 +259,23 @@ test("town party includes a companion whose character sheet is unavailable", asy
   assert.match(grid, /const currentTownParty = townParty\(acting,/);
   assert.equal(townParty(bren, "Kingwold"), null);
 });
+
+test("the referee’s overview follows their own character into a shared delve", () => {
+  const lobby = { view: { id: null }, lastChar: "fingol" }, calls = [];
+  const table = { setup: false, game: {} }, online = { api: {} };
+  const follow = new Function("lobby", "meUid", "PLAYER", "table", "online", "openDelve",
+    body("followRefereeCharacter") + "\nreturn followRefereeCharacter;")(
+    lobby, () => "ref", false, table, online, (...args) => calls.push(args)
+  );
+  const fingol = { id: "fingol", owner: "ref", status: "ready", under: { lid: "fosscraig-1" } };
+  const bren = { ...fingol, id: "bren", owner: "tester" };
+  assert.equal(follow([], [bren]), false);
+  assert.equal(follow([{ ...fingol, under: null }], [bren, fingol]), true);
+  assert.deepEqual(calls, [["fosscraig-1", "fingol"]]);
+  assert.equal(follow([fingol], [fingol]), false);
+  lobby.view = { dungeon: "another-level" };
+  assert.equal(follow([], [fingol]), false);
+  lobby.view = null;
+  table.game.live = { fid: "fight" };
+  assert.equal(follow([], [fingol]), false);
+});
