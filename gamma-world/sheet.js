@@ -250,10 +250,13 @@ export function mountSheet(ctx) {
         for (const r of shown) {
             const qty = r.count ?? 1, block = dropBlock(r, locked, lockNote), editing = r.key === editKey, dropping = r.key === dropKey;
             const tag = r.equipped ? h('span', 'sh-tag', r.kind === 'weapon' ? 'In hand' : 'Worn') : null;
+            // A device's next step (Experiment, Install cell) right on its row, not only behind Edit (v0.6.65).
+            const next = r.kind === 'artifact' ? ctx.artifact(r.item).buttons.find(([label, , off]) => !off && ['Experiment', 'Install cell'].includes(label)) : null;
+            const quick = next ? button(next[0], next[1], { cls: 'sh-quick', title: `${next[0]}: ${r.name}` }) : null;
             // The column is what counts toward load, so it adds up to the total row; worn armour also shows its own weight.
             const weight = h('span', '', kgShort(r.loadKg), r.kind === 'armor' && r.equipped && r.loadKg !== r.weightKg ? h('small', 'sub', `${kgShort(r.weightKg)} worn`) : null);
             const tr = h('tr', `sh-gridrow${editing ? ' editing' : ''}${dropping ? ' dropping' : ''}`,
-                cell('name', h('div', 'namecell', h('span', 'slot sm', icon(r.icon, 15, r.id)), h('span', 'nm', r.name), tag)),
+                cell('name', h('div', 'namecell', h('span', 'slot sm', icon(r.icon, 15, r.id)), h('span', 'nm', r.name), tag, quick)),
                 cell('num', weight),
                 cell('num', String(qty)),
                 cell('act', iconBtn('edit', editing ? `Close ${r.name}` : `Edit ${r.name}`, () => { editKey = editing ? null : r.key; dropKey = null; render(); }, { cls: `sh-icon${editing ? ' on' : ''}` })),

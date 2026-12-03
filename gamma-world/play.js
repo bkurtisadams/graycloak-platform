@@ -85,20 +85,24 @@ function drawLocalObjects(sc) {
         const marker=el('span',o.kind==='door'?(o.open?'▯':'▣'):o.kind==='corpse'?'†':o.searched?'□':'▣');marker.className='local-object-marker';marker.title=o.name+(o.kind==='door'?(o.open?' (open)':' (closed)'):o.searched?' (searched)':'');cell.title=marker.title;cell.append(marker);
     }
 }
-const canTalk=a=>!!entry&&!!a&&!a.ally&&living(a)&&['friendly','neutral'].includes(localDisposition(entry,homeScene(),a))&&Math.hypot(a.x-entry.position.x,a.y-entry.position.y)<=1.01;
+const canTalk=a=>!!entry&&!!a&&!a.ally&&living(a)&&['friendly','neutral'].includes(localDisposition(entry,homeScene(),a))&&Math.max(Math.abs(a.x-entry.position.x),Math.abs(a.y-entry.position.y))<=1;
 function nearbyInteractions(){return !entry?[]:[...availableObjects(entry,baseScene()),...visibleActors().filter(canTalk).map(a=>({...a,kind:'npc'}))];}
-function talkLocal(a){if(!idle()||!canTalk(a))return;say(localDialogue(homeScene(),a));dialog(a.name,[el('p',localDialogue(homeScene(),a))]);}
+function talkLocal(a){if(!idle()||!canTalk(a))return;closeWindow();showTab('chat');post('npc',localDialogue(homeScene(),a),a.name);}
+// What the Interact button (key 1) does where there is no place: the one thing within reach, or the list of them.
+const usableNearby=()=>nearbyInteractions().filter(o=>!o.searched);
+function interactNearby(){const near=usableNearby();if(near.length===1){const o=near[0];if(o.kind==='npc')talkLocal(localActor(o.id));else doLocalInteraction(o.id,false);}else if(near.length)showLocalInteractions();}
+function nearbyVerb(o){return o.kind==='npc'?'Talk':o.kind==='door'?(o.open?'Close':o.security&&!o.authorized?'Present ID':'Open'):'Search';}
 function showLocalInteractions(){
     if(!idle())return;
     const items=nearbyInteractions();
     dialog('Nearby interactions',items.length?items.map(o=>o.kind==='npc'?row(o.name,[['Talk',()=>talkLocal(localActor(o.id))]]):row(`${o.name}${o.kind==='door'?(o.open?' · Open':o.security&&!o.authorized?' · Clearance required':' · Closed'):o.searched?' · Searched':''}` ,[[o.kind==='door'?(o.open?'Close':o.security&&!o.authorized?'Present ID':'Open'):o.searched?'Empty':'Search / take contents',()=>doLocalInteraction(o.id),!!o.searched]])):[el('p','Move next to an object or nonhostile NPC.')]);
 }
-function doLocalInteraction(id){
+function doLocalInteraction(id,list=true){
     if(!idle())return;stop();const sc=baseScene(),o=availableObjects(entry,sc).find(o=>o.id===id);if(!o)return;
     act('useObject',{id},r=>{
         for(const msg of r.news??[])log(msg);
         log(o.kind==='door'?`${o.open?'Closed':'Opened'} ${o.name}.`:`Searched ${o.name}. ${(o.items??[]).map(i=>i.name).join(', ')||'Nothing useful found.'}`);
-        render();if(r.stop==='encounter'){closeWindow();log(`Alert! ${r.detected} detects the party.`);beginCombat();}else showLocalInteractions();
+        render();if(r.stop==='encounter'){closeWindow();log(`Alert! ${r.detected} detects the party.`);beginCombat();}else if(list)showLocalInteractions();
     });
 }
 function drawDiscovery(sc){
@@ -296,6 +300,10 @@ function render() {
         b.title = action.reason;
         b.textContent = action.id === 'interact' ? ({ exit: s?.to === sc.parent ? 'Leave' : 'Enter', town: 'Talk', encounter: 'Investigate', ruin: 'Search' })[s?.kind] ?? 'Interact' : action.id === 'resume' ? 'Resume' : action.label;
         if (action.id === 'interact') { b.dataset.icon = ({ exit: s?.to === sc.parent ? 'leave' : 'enter', town: 'talk', encounter: 'search', ruin: 'search' })[s?.kind] ?? 'talk'; b.title = action.reason || (s ? action.label : 'Nothing to interact with here'); b.hidden = false; b.disabled = !action.visible || !action.enabled; }
+    }
+    if (!s && sc.interior && entry) {
+        const near = usableNearby(), one = near.length === 1 ? near[0] : null, b = $('interact');
+        if (near.length) { b.textContent = one ? nearbyVerb(one) : 'Interact'; b.dataset.icon = one?.kind === 'door' ? 'enter' : one && one.kind !== 'npc' ? 'search' : 'talk'; b.title = one ? `${nearbyVerb(one)}: ${one.name}` : 'Choose what to interact with'; b.disabled = !idle() || !!timer; }
     }
     if (s?.villageAction) {
         const interact = $('interact'), store = s.villageAction === 'store';
@@ -577,7 +585,7 @@ function keyStep(key) {
     try{if(takeStep(to))return true;render();arrived();}catch(err){say(err.message);}
     return true;
 }
-$('interact').onclick = () => { stop(); const s = atSite(); if (!idle() || !s)
+$('interact').onclick = () => { stop(); const s = atSite(); if (idle() && !s && baseScene().interior) { interactNearby(); return; } if (!idle() || !s)
     return;
     if (s.kind === 'exit' && !hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
     if (s.kind === 'town') { talkMara(); render(); return; }

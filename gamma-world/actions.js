@@ -10,7 +10,7 @@ import { quest, setQuest, findItem, mapItem, consume, countOf } from './items.js
 import { transferLoad, dropCargo, recoverCargo, dropItems, dropItem, dropGear } from './load-inventory.js';
 import { purse, owned, characterFor, equip, awardExperience } from './settlement.js';
 import { manifestRadiation } from './campaign.js';
-import { sceneOf, getScene, hasScene, siteAt, sitePosition, startOf, clockOf, FIRST_SCENE } from './scenes.js';
+import { sceneOf, getScene, hasScene, siteAt, sitePosition, startOf, clockOf, addMinutes, FIRST_SCENE } from './scenes.js';
 import { enterFacility, leaveFacility, markCleared } from './facility.js';
 import { initializeLiving, requestLivingEncounter, living, sceneActors, detects, explorationPath, activeSceneActors } from './living-encounters.js';
 import { localGeometry } from './local-interactions.js';
@@ -95,7 +95,9 @@ function experiment(e, { uid }) {
     if (!item?.artifact || item.artifact.identified) throw Error('Nothing to experiment on.');
     if (!gw.canIdentify(item.artifact, { IN: c.attributes.IN, mutations: c.mutations, scientificGenius: c.effects.scientificGenius })) throw Error('This line of experiment is a dead end.');
     const a = gw.experiment(item.artifact, { IN: c.attributes.IN, mutations: c.mutations, scientificGenius: c.effects.scientificGenius });
-    return { entry: withArtifact(e, uid, a), news: [a.identified ? 'Identified ' + a.definition.name + '.' : a.last.hazard ? 'Hazardous result; identification restarts. Harm requires referee ruling.' : 'Experimentation continues. ' + a.minutes.toFixed(1) + ' game minutes elapsed.'] };
+    // The attempt's minutes go on the clock (v0.6.65).
+    const spent = Math.max(0, Math.round(a.minutes - (item.artifact.minutes ?? 0)));
+    return { entry: addMinutes(withArtifact(e, uid, a), spent), news: [a.identified ? 'Identified ' + a.definition.name + '.' : a.last.hazard ? 'Hazardous result; identification restarts. Harm requires referee ruling.' : `Experimentation continues: ${spent} minutes, ${Math.round(a.minutes)} in all.`] };
 }
 function restartIdentification(e, { uid }) {
     able(e);
@@ -174,7 +176,7 @@ function interact(e) {
         if (quest(e, 'outpostSearched')) return { entry: e, news: [], kind: 'searched', say: 'You already recovered the device.' };
         const found = awardExperience({ ...setQuest(e, 'outpostSearched'), inventory: [...e.inventory, { id: 'outpost-device', name: 'Unidentified Ancient device', artifact: { ...gw.discoverArtifact(gw.TECHNOLOGY.laserPistol), functioning: true } }, { id: 'hydrogen-cell', name: 'Charged hydrogen cell' }] }, gw.ARTIFACT_EXPERIENCE['Hydrogen energy cell']);
         found.advancement = { bonuses: found.advancement?.bonuses ?? [], news: [`Recovered a charged hydrogen energy cell: ${gw.ARTIFACT_EXPERIENCE['Hydrogen energy cell']} experience.`, ...(found.advancement?.news ?? [])] };
-        return { entry: found, news: ['Recovered an unidentified device. Open Inventory and choose Experiment.'], kind: 'ruin' };
+        return { entry: found, news: ['Recovered an unidentified device. Open Inventory (I) and press Experiment on its row.'], kind: 'ruin' };
     }
     return { entry: e, news: [], kind: s.kind };
 }
