@@ -88,7 +88,7 @@ test("a fight's viewer is the player himself or the referee", () => {
 test("a fight the game opened: found by the monster's key, and anyone in it goes back to the dungeon when it is over", () => {
   assert.ok(grid.includes("MONSTERS.find((x) => x.key === e.monsterKey)"));
   assert.ok(grid.includes('function autoOver() { return !!(online.on && online.header?.auto && state.phase === "over"); }'));
-  assert.ok(grid.includes('if (autoOver()) { backToScene(); return; }'));
+  assert.ok(grid.includes('if (autoOver()) { finishAutomaticFight(); return; }'));
   assert.ok(grid.includes("The fight opens on this part of the level; the game runs the monsters."));
 });
 
@@ -171,4 +171,38 @@ test("explicit order targeting assigns an enemy even when tap-to-target is off",
   const mapClick = grid.slice(grid.indexOf('$("#map").addEventListener("click"'), grid.indexOf("function emptyClick()"));
   before(mapClick, "if (pickEnemy(f)) return;", '$("#tapTarget").checked', "Explicit selection precedes the optional tap shortcut.");
   before(mapClick, "if (pickEnemy(f)) return;", "if (f) { setGroup([f.id]);", "Explicit selection precedes opening the enemy card.");
+});
+
+test("the last fallen character offers a replacement and reuses an existing draft", async () => {
+  const mine = [{ id: "rowan", status: "ready", hp: 6 }];
+  const figures = [{ charId: "rowan", hp: 0 }];
+  const lobby = { view: {}, error: "" };
+  const calls = [];
+  const flow = new Function("PLAYER", "table", "myChars", "meUid", "myFigs", "alive", "lobby", "backToScene", "rollAnother", "renderLobbyStage",
+    body("needsReplacement") + body("afterFightLabel") + body("finishAutomaticFight") + "\nreturn { afterFightLabel, finishAutomaticFight };")(
+    true, { charsLoaded: true }, () => mine, () => "tester", () => figures,
+    (f) => f.hp > 0, lobby, async () => { calls.push("settle"); return true; }, async () => calls.push("roll"), () => calls.push("show draft")
+  );
+  assert.equal(flow.afterFightLabel(), "Roll a replacement");
+  await flow.finishAutomaticFight();
+  assert.deepEqual(calls, ["settle", "roll"]);
+  mine.push({ id: "draft", status: "draft" });
+  assert.equal(flow.afterFightLabel(), "Finish replacement");
+  await flow.finishAutomaticFight();
+  assert.equal(lobby.editing, "draft");
+  assert.equal(calls.at(-1), "show draft");
+  mine.push({ id: "bren", status: "ready", hp: 4 });
+  assert.equal(flow.afterFightLabel(), "Back to the dungeon");
+  await flow.finishAutomaticFight();
+  assert.equal(calls.at(-1), "settle");
+});
+
+test("expedition entry describes the charge for the current party", () => {
+  const chars = { bren: { expedition: true }, rowan: { expedition: null } };
+  const cost = new Function("charOf", body("expeditionCost") + "\nreturn expeditionCost;")((id) => chars[id]);
+  const party = (...ids) => ({ members: ids.map((id) => ({ id })) });
+  assert.equal(cost(party("bren")), "Ongoing expedition: no extra days");
+  assert.equal(cost(party("rowan")), "New expedition: 1 week");
+  assert.equal(cost(party("bren", "rowan")), "New expedition members: 1 week each");
+  assert.equal(cost(party("bren", "unseen")), "1 week for any new expedition members");
 });
