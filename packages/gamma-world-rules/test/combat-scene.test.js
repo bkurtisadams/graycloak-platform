@@ -600,3 +600,29 @@ test('campaign mounts and resumes a living encounter with original actor IDs and
         assert.deepEqual(scene.getState(),snapshot);scene.dispose();
     }finally{t.restore();}
 });
+
+test('campaign turn order: clicking a foe targets it and keeps the survivor selected; Space repeats the attack each turn', async () => {
+    const t=await fight('long-sword',{creature:'podog',count:1,definition:{...gw.CREATURES.podog,meeting:null}});
+    const priorSet=globalThis.setTimeout,priorClear=globalThis.clearTimeout,queue=[];globalThis.setTimeout=f=>{queue.push(f);return queue.length;};globalThis.clearTimeout=()=>{};
+    const runAI=scene=>{for(let n=0;n<40&&queue.length&&scene.getState().status==='active'&&scene.getState().sequence.activeId!=='player';n++)queue.shift()();queue.length=0;};
+    try {
+        const scene=t.mountCombat({root:t.root,characterId:t.id,activationMode:'assisted'});
+        runAI(scene);
+        const cell=id=>t.make('board').children.find(c=>c.dataset.actor===id);
+        t.make('board').dispatchEvent({type:'click',target:cell('npc-1')});
+        assert.equal(scene.targetId(),'npc-1');assert.equal(scene.selectedId(),'player');
+        slot(t.make,'attack').onclick();
+        const swings=()=>(scene.getState().cards??[]).filter(c=>c.attackerSide==='left').length;
+        let before=swings();
+        for(let round=0;round<6&&scene.getState().status==='active';round++){
+            if(scene.getState().sequence.activeId!=='player'){runAI(scene);continue;}
+            before=swings();scene.pass();
+            if(scene.getState().status!=='active')break;
+            const p=scene.getState().actors[0],f=scene.getState().actors[1];
+            if(Math.max(Math.abs(p.x-f.x),Math.abs(p.y-f.y))<=1&&!p.fled){assert.ok(swings()>before||scene.getState().status!=='active','Space attacks the marked foe');break;}
+            runAI(scene);
+        }
+        assert.ok(swings()>0);
+        scene.dispose();
+    } finally {globalThis.setTimeout=priorSet;globalThis.clearTimeout=priorClear;t.restore();}
+});

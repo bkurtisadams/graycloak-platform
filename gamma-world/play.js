@@ -421,7 +421,7 @@ $('board').addEventListener('click', e => {
     const p=cellOf(e);if(!p||combat||!entry)return;document.activeElement?.blur?.();
     if(p.el.dataset.actor==='player'){const now=Date.now();selectWorld(true);if(now-lastWorldClick<450){lastWorldClick=0;sheet.show('sheet');}else lastWorldClick=now;return;}
     lastWorldClick=0;
-    if(p.el.dataset.actor&&p.el.dataset.actor!=='player'){const id=p.el.dataset.actor,now=Date.now(),twice=lastLocalClick?.id===id&&now-lastLocalClick.time<450;lastLocalClick=twice?null:{id,time:now};stop();selectLocal(id);if(twice)inspectCombatUnit(id);return;}
+    if(p.el.dataset.actor&&p.el.dataset.actor!=='player'){const id=p.el.dataset.actor,now=Date.now(),twice=lastLocalClick?.id===id&&now-lastLocalClick.time<450;lastLocalClick=twice?null:{id,time:now};stop();if(localActor(id)&&!localActor(id).ally){selectWorld(true);targetLocal(id);}else selectLocal(id);if(twice)inspectCombatUnit(id);return;}
     lastLocalClick=null;
     // A place, or any hex or square, becomes the destination; choosing one keeps the survivor selected (the keys go on working).
     const site=thing(p)??(knownExplorationCells(entry,scene(),c)?.has?.(`${p.x},${p.y}`)===false?null:groundAt(p));
@@ -1198,7 +1198,7 @@ $('mmCollapse').onclick = () => { const on = $('minimap').parentElement.classLis
 $('viewport').addEventListener('wheel', e => { e.preventDefault(); const vp = $('viewport'), b = $('board'), r = b.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height, v = vp.getBoundingClientRect(); zoomWorld(worldZoom + (e.deltaY < 0 ? 4 : -4)); vp.scrollLeft = b.offsetLeft + fx * b.offsetWidth - (e.clientX - v.left); vp.scrollTop = b.offsetTop + fy * b.offsetHeight - (e.clientY - v.top); drawView(); }, { passive: false });
 // The same gesture controller as combat; disabled while combat owns the viewport.
 const worldCanvas=mountCanvasControls($('viewport'),{board:$('board'),enabled:()=>!combat&&!opening,actorAt:cell=>cell?.dataset.actor,
-    select:id=>{stop();selectLocal(id);},
+    select:id=>{stop();if(id==='player'||!localActor(id)||localActor(id).ally)selectLocal(id);},
     preview:(id,p)=>{if(id!=='player'||!p||!idle()||!worldSelected){clearMovePreview($('board'));return;}const r=routeTo(p);showMovePreview($('board'),p,r?.steps??null,r?`${r.distance}${r.time?' · '+r.time:''}`:'No way there',c);},
     commit:(id,p)=>{if(id==='player'&&worldSelected&&idle()){selected=null;drawTarget();walkTo(p);}},clear:()=>clearMovePreview($('board')),
     onContext:(id,e)=>{const a=id==='player'?c:localActor(id);if(!a)return;renderTokenMenu($('tokenMenu'),a,e,{select:()=>selectLocal(id),target:()=>targetLocal(worldTarget===id?null:id),inspect:()=>inspectCombatUnit(id),canInspect:id==='player'||a.ally||knownStats(),canTarget:id!=='player'&&!a.ally&&living(a),laboratory:false,...(id!=='player'&&!a.ally?{engage:()=>engageLocal(id),canEngage:idle()&&living(a),...(canTalk(a)?{talk:()=>talkLocal(a),canTalk:idle()}: {})}:{})});}

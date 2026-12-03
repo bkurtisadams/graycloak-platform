@@ -19,7 +19,7 @@ import { PACE_LABELS, requestedPace, showMovePreview, clearMovePreview } from '.
 
 const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew', peaceful: 'Parted in peace', subdued: 'Subdued' };
 const ICON = { attack: 'attack', throw: 'throw', bind: 'bleed', flee: 'flee', parley: 'talk', gift: 'gift' };
-const WEAPON = ['attack', 'throw'];
+const WEAPON = ['attack', 'throw', 'laser'];
 const PRACTICE_NAMES = ['Thistle', 'Sable', 'Bracken', 'Ember'], PRACTICE_STOCK = ['badger', 'bear', 'dog', 'cat'];
 
 // Fatigue bar for a unit frame: it fills as the fighter tires, turns amber when the penalty begins and red when the weapon cannot be used.
@@ -63,7 +63,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     // the target stays through their turns; in the laboratory (both sides played) it is cleared while its own side acts
     // and comes back when the other side acts again, while it still stands.
     let chosenTarget = null;
-    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); auto=null; if (!campaign && target()?.side === acting()?.side) targetId=null;
+    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); if (!campaign && target()?.side === acting()?.side) targetId=null;
         const kept = state.actors.find(a => a.id === chosenTarget);
         if (!targetId && acting()?.side === 'left' && alive(kept) && kept.side !== 'left') targetId = chosenTarget; }
     function centerActive() { if (!sequenced()) return; const a=acting(), vp=$('viewport'), board=$('board'); if (!a || !vp?.scrollTo || !board?.offsetWidth) return; vp.scrollTo(Math.max(0,(board.offsetLeft||0)+(a.x+.5)*board.offsetWidth/state.width-vp.clientWidth/2), Math.max(0,(board.offsetTop||0)+(a.y+.5)*board.offsetHeight/state.height-vp.clientHeight/2)); }
@@ -210,7 +210,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     // The round closes itself once the survivor's action is spent; movement alone leaves it open.
     function settle() { if (!sequenced() && state.status === 'active' && state.turn?.action) return command({ type: 'end' }); }
     function swing() {
-        if (!auto || state.status !== 'active' || state.turn?.action) return false;
+        if (!auto || state.status !== 'active' || state.turn?.action || !canControl() || auto.unit !== acting()?.id) return false;
         const a = actionsFor(auto.targetId).find(a => a.id === auto.id);
         if (!a?.visible || !a.enabled) return false;
         return after(command(a.command), ok => ok ? after(settle(), () => true) : false);
@@ -220,7 +220,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (id === 'antidote') id = gw.combatBar(actionsFor(targetId)).find(s => s.key === '4').id;
         const a = actionsFor(targetId).find(a => a.id === id);
         if (!a?.visible) { guidance(gw.combatBar(actionsFor(targetId)).find(s => s.id === id)?.reason ?? 'Action unavailable'); return; }
-        if (!sequenced() && WEAPON.includes(id) && alive(target()) && target().side==='right' && !gw.meetingOptions(state)) auto = { id, targetId };
+        if (WEAPON.includes(id) && alive(target()) && target().side !== acting()?.side && !gw.meetingOptions(state)) auto = { id, targetId, unit: acting()?.id };
         if (!a.enabled) { render(); guidance(auto?.id === id ? `${a.reason}. Auto-attack is set on ${target().name}: it swings when the attack is legal.` : a.reason || 'Action unavailable'); return; }
         const gift = a.command.type === 'meet' && a.command.choice === 'gift' && campaign;
         if (gift && (entry.domars ?? 100) < GIFT) { guidance(`A gift costs ${GIFT} domars.`); return; }
@@ -229,7 +229,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function pass() {
         if (waiting || staged || !state || state.status !== 'active' || !canControl()) return;
         if (gw.meetingOptions(state)) { guidance('Decide how to meet them first: talk, attack or back away.'); return; }
-        return after(sequenced() ? false : swing(), swung => after(swung ? null : command({ type: 'end' }), () => render()));
+        // Auto-attack: Space swings at the marked foe when the attack is legal, then the turn ends (in turn order the swing does not end it).
+        return after(swing(), swung => after(state.status !== 'active' || swung && !sequenced() ? null : command({ type: 'end' }), () => render()));
     }
     function explorationRoute(x,y) {
         if(!exploring||selection.id!=='player')return null;
@@ -251,7 +252,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (staged) {try { state=moveStagedActor(state,selection.id,x,y); render();return true; } catch(err) { guidance(err.message);return false; }}
         if (!canControl()) { guidance('Select the acting combatant to move.'); return false; }
         if (!gw.interactivePath(state,x,y,pace)?.length) {guidance('Destination unreachable or movement already finished.');return false;}
-        return after(command({ type: 'move', x, y, pace }), ok => !ok ? false : after(sequenced() ? null : swing(), () => { render(); return true; }));
+        return after(command({ type: 'move', x, y, pace }), ok => !ok ? false : after(swing(), () => { render(); return true; }));
     }
     function step(key, pace) {
         const a=selected(); if (!a || (!staged && !canControl())) return false;
@@ -275,6 +276,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         else label='Only the acting combatant can move';
         showMovePreview(board,point,path,label,a);guidance(label);
     }
+    const foeOf = id => { const a = state?.actors.find(a => a.id === id), me = sequenced() ? acting() : player(); return campaign && !staged && alive(a) && !!me && a.side !== me.side && (!campaign || a.side === 'right'); };
     function select(id) { if (id !== targetId) auto = null; targetId = id; if (id == null) chosenTarget = null; else if (state?.actors.find(a => a.id === id)?.side === 'right') chosenTarget = id; }
     function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id===targetId?null:hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
     const injury = a => a.hp <= 0 ? 'Down' : a.helpless ? a.helpless.why[0].toUpperCase() + a.helpless.why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
@@ -324,7 +326,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function drawFoe() {
         const t = target(), frame = $('foeFrame'), p = (!campaign && selected()) || acting();
         frame.hidden = false;
-        if (!t) { $('foePortrait').disabled=true; $('foePortrait').textContent='?'; applyArtwork($('foePortrait'),'portraits',''); $('foeName').textContent='No target selected'; $('foeAc').textContent=''; $('foeState').textContent='Hover + T to target'; $('foeAttack').textContent=''; for(const b of $('foeBands').children)b.className=''; return; }
+        if (!t) { $('foePortrait').disabled=true; $('foePortrait').textContent='?'; applyArtwork($('foePortrait'),'portraits',''); $('foeName').textContent='No target selected'; $('foeAc').textContent=''; $('foeState').textContent='Click an opponent (or hover + T) to target'; $('foeAttack').textContent=''; for(const b of $('foeBands').children)b.className=''; return; }
         const mood = state.meeting?.result?.label;
         $('foePortrait').textContent = t.name[0].toUpperCase();
         applyArtwork($('foePortrait'), 'portraits', t.creatureKey ?? t.id);
@@ -346,7 +348,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const meeting = gw.meetingOptions(state), broke = meeting && campaign && (entry.domars ?? 100) < GIFT;
         const slots = ended || campaign && aiTurn() ? [] : gw.combatBar(states, { preferred: preferences(), meeting: !!meeting });
         const buttons = slots.map(s => {
-            const weapon = WEAPON.includes(s.id) && !meeting, settable = !sequenced() && weapon && !!s.action && alive(target());
+            const weapon = WEAPON.includes(s.id) && !meeting, settable = weapon && !!s.action && alive(target()) && !(sequenced() && state.turn?.action);
             const b = make('button', s.id === 'attack' && !meeting && tired.blocked && !state.turn?.action && !acting().natural ? 'Too tired' : s.label);
             b.type = 'button';
             b.dataset.icon = ICON[s.id] ?? (s.id.startsWith('antidote') ? 'poison' : 'power');
@@ -484,7 +486,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             stop.type = 'button';
             stop.title = 'Stop auto-attack (Esc)';
             stop.onclick = () => { unfocus(); auto = null; render(); };
-            pill.append(make('b', 'Auto-attack'), make('i', `${auto.id === 'throw' ? `Throw ${weaponName.toLowerCase()}` : weaponName} → ${marked.name}`), stop);
+            pill.append(make('b', 'Auto-attack'), make('i', `${auto.id === 'throw' ? `Throw ${weaponName.toLowerCase()}` : auto.id === 'laser' ? 'Laser pistol' : weaponName} → ${marked.name}`), stop);
         }
         chip.replaceChildren(...[
             make('span', ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : sequenced() ? `Round ${state.round} · ${p.name} · ${aiTurn()?'AI turn':turn.action?'Action chosen':'Acting'}${state.order.first==='simultaneous'?' · Simultaneous':''}` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`),
@@ -492,16 +494,16 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             !ended && showActingStats && tired.factor ? make('span', `Fatigue −${tired.factor}: ${tired.blocked ? 'too tired to attack' : `weapon class ${tired.wc} → ${tired.wc - tired.factor}`}`) : null,
             !ended && gw.coverOf(state, p) ? make('span', `In ${gw.coverOf(state, p).label}: AC +${gw.coverOf(state, p).ac} from a distance, ${gw.coverOf(state, p).hit} to hit`, 'cover-note') : null,
             pill,
-            make('span', ended ? 'Enter: leave' : sequenced() ? 'Space: End Turn' : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
+            make('span', ended ? 'Enter: leave' : sequenced() ? (marked && !turn.action ? `Space: ${swingReady ? 'attack, then end turn' : 'end turn (attack follows in range)'} · Esc: stop` : 'Space: End Turn') : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
         ].filter(Boolean));
         showResult(ended);
         const error = states.find(a => a.id === 'attack')?.reason ?? '';
-        if (sequenced() && !ended && !meeting) guidance(aiTurn() ? `${p.name} is acting (AI). ${paused?'AI paused. Resume or step.':''}` : !canControl() ? `${p.name} is acting. Select the acting unit to continue.` : turn.action ? `${p.name}: ${state.order.first==='simultaneous'?'Action declared; resolves when all turns finish.':'Action resolved.'} End Turn to continue.` : `${p.name}: move, target an opponent, attack, use a mutation or rest. End Turn when finished.`);
+        if (sequenced() && !ended && !meeting) guidance(aiTurn() ? `${p.name} is acting (AI). ${paused?'AI paused. Resume or step.':''}` : !canControl() ? `${p.name} is acting. Select the acting unit to continue.` : turn.action ? `${p.name}: ${state.order.first==='simultaneous'?'Action declared; resolves when all turns finish.':'Action resolved.'} Space ends the turn.` : marked ? `Auto-attack on ${marked.name}: Space ${swingReady ? 'attacks and ends the turn' : 'ends the turn; the attack follows once in range'}. Escape stops it.` : !t ? `${p.name}: click an opponent to target it, then attack (1) or use a power. Space ends the turn.` : `${p.name}: attack (1) or use a power; it repeats each turn you press Space. Space alone ends the turn.`);
         else guidance(!canControl() && !ended ? 'Inspecting another combatant. Select the survivor to move, attack or pass.' : meeting ? (meeting.result?.programmed ? 'It keeps to its programming and waits. It acts only if you turn to violence: attack or back away.' : meeting.result ? `They are ${meeting.result.label} (reaction ${meeting.result.score}). ${meeting.gift ? `Make an offer worth ${GIFT} domars to roll again at +1, attack, or back away.` : 'Attack or back away.'}` : `You have the first move and they have not attacked. Talk (2d6 reaction roll with your Charisma), offer a gift worth ${GIFT} domars for +1, attack, or back away.`)
             : ended ? `Encounter ${state.status}. ${state.pendingRulings.join('; ')}`
             : p.dying && !turn.action ? 'Dying stroke: select your attacker and attack at close range, or press Space.'
             : tired.blocked ? `Fatigue: after ${p.fightRounds} rounds of fighting you are too tired to attack with the ${gw.getWeapon(p.equipment.weaponId).name}. Press Space without moving to rest (${tired.restNeeded} round${tired.restNeeded === 1 ? '' : 's'}), or Withdraw.`
-            : !t ? 'Hover an opponent and press T to target one. ' + 'Drag a token or use movement keys. Shift trots; Ctrl charges. Space passes the round.'
+            : !t ? 'Click an opponent (or hover and press T) to target it. ' + 'Drag a token or use movement keys. Shift trots; Ctrl charges. Space passes the round.'
             : auto ? (error ? `${error}. Move into range and the attack follows.` : 'Auto-attack is on: Space or a step in range swings again. Escape stops it.')
             : error ? `${error}. Move into range or choose another action.` : 'Press 1 to attack. After that the attack repeats each round you pass with Space.');
         while (printed < state.log.length) { const card = state.cards?.find(c => c.at === printed && c.end > c.at); if (card) { addCard(card); printed = card.end; } else addEvent(state.log[printed++]); }
@@ -515,11 +517,13 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if(id) {
             const now=Date.now(), twice=lastTokenClick?.id===id && now-lastTokenClick.time<450;
             lastTokenClick=twice?null:{id,time:now};
-            if(selection.id!==id)chooseUnit(id);else closeMenu();
+            // An opponent is targeted, as in an MMO; the acting unit stays selected. One's own side is selected.
+            if(foeOf(id)){closeMenu();if(id!==targetId){select(id);render();}}
+            else if(selection.id!==id)chooseUnit(id);else closeMenu();
             if(twice)doubleToken(e);
         } else {lastTokenClick=null;chooseUnit(null);}
     }
-    const canvas=mountCanvasControls($('viewport'),{board:$('board'),actorAt:cell=>cell?.dataset.actor,select:id=>{if(selection.id!==id)chooseUnit(id);},preview:previewMove,commit:(id,p,e)=>{if(selection.id===id)moveTo(p.x,p.y,requestedPace(e,movePace));},clear:()=>clearMovePreview($('board')),onContext:contextUnit});
+    const canvas=mountCanvasControls($('viewport'),{board:$('board'),actorAt:cell=>cell?.dataset.actor,select:id=>{if(selection.id!==id&&!foeOf(id))chooseUnit(id);},preview:previewMove,commit:(id,p,e)=>{if(selection.id===id)moveTo(p.x,p.y,requestedPace(e,movePace));},clear:()=>clearMovePreview($('board')),onContext:contextUnit});
     function blankCanvas(e) {if(!e.target.closest?.('.cell') && e.target===$('viewport'))chooseUnit(null);}
     function key(e) {
         if (!state) return false;
