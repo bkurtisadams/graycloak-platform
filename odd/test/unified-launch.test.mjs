@@ -239,3 +239,22 @@ test("the inn button reaches the facade without moving the village arrival point
   assert.ok(Math.abs(VILLAGE_SPOTS.inn.x / 8.6 - x) < width / 2);
   assert.ok(Math.abs(VILLAGE_SPOTS.inn.y / 6.8 - y) < height / 2);
 });
+
+test("town party includes a companion whose character sheet is unavailable", async () => {
+  const bren = { id: "bren", name: "Bren Ironford", doing: "town", where: "Langstead", cls: "fightingMan" };
+  const fingol = { id: "fingol", name: "Fingol", doing: "town", where: "Langstead", cls: "fightingMan", hp: 7, maxHp: 7 };
+  const summary = { id: bren.id, day: 38, members: [bren, fingol] };
+  const townParty = new Function("partyFor", "charOf", "world", body("townParty") + "\nreturn townParty;")(
+    () => summary, (id) => id === bren.id ? bren : null, { home: "Langstead" }
+  );
+  const party = townParty(bren, "Langstead");
+  assert.equal(party.leader, bren);
+  assert.equal(party.day, 38);
+  assert.deepEqual(party.members.map((c) => [c.name, !!c.summaryOnly]), [["Bren Ironford", false], ["Fingol", true]]);
+  const { villageDockHtml } = await import("../village-ui.mjs");
+  const dock = villageDockHtml({ view: {}, may: (c) => c.id === bren.id, clsAbbr: () => "FM", grip: "" }, bren, party.members, "Langstead");
+  assert.match(dock, /Fingol/);
+  assert.doesNotMatch(dock, /data-ps-open="fingol"|data-mo="fingol"/);
+  assert.match(grid, /const currentTownParty = townParty\(acting,/);
+  assert.equal(townParty(bren, "Kingwold"), null);
+});

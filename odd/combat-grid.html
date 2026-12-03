@@ -993,7 +993,7 @@ import { connectOnline } from "./online.mjs";
 import * as wmap from "./world-map.mjs";
 import * as dmap from "./dungeon-map.mjs";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.584.06";
+import * as vg from "./village-ui.mjs?v=1.584.07";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1903,10 +1903,10 @@ const villageEnv = (uid) => ({ rs, people: table.game?.people, may: (x) => !PLAY
 const villageMapHtml = (placeName, place, markers, counters, crumb) => vg.villageMapHtml(placeName, place, markers, counters, crumb, !!lobby.view?.id);
 const villageTokensHtml = (here, c, uid) => vg.villageTokensHtml(villageEnv(uid), here, c);
 const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv(uid), c, here, placeName);
-const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, villageGroup(c, uid, placeName), placeName);
+const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.584.06";
+const BUILD = "v1.584.07";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.577.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -1931,6 +1931,7 @@ async function loadWorld(force = false) {
   else world.error = r.error ?? "Couldn't load the map.";
   renderVersion();
   renderLobbyStage();
+  if (sbTab === "party") renderRoster();
 }
 function openWorld(id, place = null) {
   const c = id ? charOf(id) : null;
@@ -1946,7 +1947,7 @@ async function worldOp(op, data) {
   world.busy = false;
   if (!r.ok) world.error = r.error ?? "That didn't work.";
   else if (r.character) { const i = table.chars.findIndex((c) => c.id === r.character.id); if (i >= 0) table.chars[i] = r.character; }
-  if (r.ok && r.parties) world.parties = r.parties;
+  if (r.ok && r.parties) { world.parties = r.parties; if (sbTab === "party") renderRoster(); }
   if (r.ok && ["move", "camp", "rumour", "evade"].includes(op)) await loadWorld(true); else renderLobbyStage();
   return r;
 }
@@ -1995,6 +1996,16 @@ function villageGroup(c, uid, placeName) {
   const here = villageHere(placeName), pid = (x) => x.party ?? x.id, may = (x) => !PLAYER || rs.levelOf(x, uid) >= rs.OWNERSHIP.OWNER;
   let g = here.filter((x) => pid(x) === pid(c)).filter(may); if (!g.some((x) => x.id === c.id)) g.unshift(c);
   return g.map((x, i) => [x, i]).sort((a, b) => (a[0].march ?? 1e6) - (b[0].march ?? 1e6) || a[1] - b[1]).map(([x]) => x);
+}
+/** The public party summary can include members whose sheets this viewer cannot open. */
+function townParty(c, placeName) {
+  if (!c || c.doing !== "town" || !placeName) return null;
+  const party = partyFor(c.id);
+  if (!party || !party.members.every((m) => m.doing === "town" && (m.where ?? world.home) === placeName)) return null;
+  const members = party.members.map((m) => charOf(m.id) ?? { ...m, summaryOnly: true });
+  members.sort((a, b) => (a.march ?? 1e6) - (b.march ?? 1e6));
+  const leader = members.find((m) => m.id === party.id);
+  return leader ? { leader, members, where: placeName, day: party.day } : null;
 }
 /** The company walks: the one acted for goes to the spot, the rest fall in behind him along the way he came. */
 function villageWalk(c, uid, placeName, to) {
@@ -2237,7 +2248,7 @@ let partiesTimer = null;
 function refreshParties() {
   if (!world.loaded || !online.api?.world) return;
   clearTimeout(partiesTimer);
-  partiesTimer = setTimeout(async () => { const r = await online.api.world("parties", table.cid); if (r.ok) { world.parties = r.parties ?? []; if (lobby.view && !lobby.view.dungeon && !online.api?.fight) renderLobbyStage(); } }, 400);
+  partiesTimer = setTimeout(async () => { const r = await online.api.world("parties", table.cid); if (r.ok) { world.parties = r.parties ?? []; if (lobby.view && !lobby.view.dungeon && !online.api?.fight) renderLobbyStage(); if (sbTab === "party") renderRoster(); } }, 400);
 }
 /** Where the selected party can still get to today, by what this viewer knows of the map (an unknown hex is guessed clear). */
 function reachOf(sp) {
@@ -4505,8 +4516,22 @@ function renderRoster() {
     return { leader, members, area: areaOf(leader), where: leader.where ?? world.home, under: !!leader.under, day: Math.max(...members.map(charDay)) };
   }).sort((a, b) => (a.leader.name ?? "").localeCompare(b.leader.name ?? ""));
   const acting = lobby.view?.id ? charOf(lobby.view.id) : null, hereArea = acting && alive(acting) ? areaOf(acting) : null, busy = world.busy || delve.busy;
+  const currentTownParty = townParty(acting, acting?.where ?? world.home);
+  if (currentTownParty) {
+    const memberIds = new Set(currentTownParty.members.map((m) => m.id));
+    for (let i = parties.length - 1; i >= 0; i--) {
+      if (parties[i].members.some((m) => memberIds.has(m.id))) parties.splice(i, 1);
+    }
+    if (!q || currentTownParty.members.some((m) => m.name.toLowerCase().includes(q))) {
+      parties.unshift({ ...currentTownParty, area: hereArea, under: false });
+    }
+  }
   const RANKS = ["front rank", "second rank", "third rank", "fourth rank", "fifth rank"], may = (c) => ref || rs.levelOf(c, uid) >= rs.OWNERSHIP.OWNER;
   const ptRow = (pt, c, i, live) => {
+    if (c.summaryOnly) {
+      const color = g.people?.[c.owner]?.color ?? "#7b8794";
+      return `<div class="pt-row limited"><span class="pt-nogrip"></span><span class="dot" style="background:${esc(color)}"></span><span class="pt-n"><b>${esc(c.name)}</b> <small>${esc(nameOf(c.owner))}</small></span>${c.id === pt.leader.id ? '<span class="pt-leads">leads</span>' : ""}</div>`;
+    }
     const lvl = ref ? 3 : rs.levelOf(c, uid), p = g.people?.[c.owner] ?? {}, multi = pt.members.length > 1, lead = c.id === pt.leader.id;
     const sub = lvl < 2 ? esc(p.name ?? "") : `${esc(clsAbbr(c))} ${c.level ?? 1} \u00b7 ${multi ? RANKS[Math.floor(i / 3)] ?? `rank ${Math.floor(i / 3) + 1}` : esc(p.name ?? "Player")}`;
     const drag = live && may(c) && !busy && !c.encounter && c.doing !== "encounter";
@@ -4540,10 +4565,10 @@ function renderRoster() {
       const pt = here.find((x) => x.leader.id === box.dataset.pt); if (!pt) return;
       if (!pt.members.some((m) => m.id === id)) { partyOp(c, [id], pt.leader.id); return; }
       // within his own party: the marching order, dropped before the row he lands on (after it, on its lower half)
-      const onRow = ev.target.closest?.(".pt-row"), ids = pt.members.map((m) => m.id).filter((x) => x !== id); if (!onRow || onRow.dataset.actor === id) return;
+      const onRow = ev.target.closest?.(".pt-row"), ids = pt.members.map((m) => m.id).filter((x) => x !== id); if (!onRow?.dataset.actor || onRow.dataset.actor === id) return;
       const rb = onRow.getBoundingClientRect(); ids.splice(ids.indexOf(onRow.dataset.actor) + (ev.clientY > rb.top + rb.height / 2 ? 1 : 0), 0, id);
       ids.forEach((x, n) => { const m = charOf(x); if (m) m.march = n; });
-      if (c.under) delveOp("delveMarch", { id: pt.leader.id, order: ids }); else { online.api.world("march", table.cid, { id, order: ids }); renderLobbyStage(); }
+      if (c.under) delveOp("delveMarch", { id: pt.leader.id, order: ids }); else { online.api.world("march", table.cid, { id, order: ids.filter((memberId) => { const m = charOf(memberId); return m && may(m); }) }); renderLobbyStage(); }
     });
   });
 }
@@ -4874,6 +4899,7 @@ function chatLine(e, live = false) {
   const was = e.id ? [...$("#log").querySelectorAll("[data-chat]")].find((x) => x.dataset.chat === e.id) : null;
   if (was) was.outerHTML = html; else logAppend(html);
   if (live && kind === "travel") showArrival(e);
+  if (live && e.uid === "world" && e.kind === "party") refreshParties();
 }
 function refreshChatAs() {
   const sel = $("#chatAs"), list = chatSpeakers(), key = list.map((x) => x.join(":")).join("|");
