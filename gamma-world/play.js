@@ -327,6 +327,7 @@ function render() {
     $('worldPowers').replaceChildren(...(heal ? [heal.button] : []));
     $('searchLocal').hidden=!sc.exploration;$('searchLocal').disabled=!idle();
     $('senseHints').textContent=entry?senseHints(entry,sc,c,localActors()).join(' '):'';
+    showPace(); $('marchBtn').hidden=!!sc.interior;
     $('localInteract').hidden=!entry||!sc.interior;
     $('localInteract').disabled=!idle()||!nearbyInteractions().length;
     $('localInteract').title=$('localInteract').disabled?'Move next to a door, container, remains or nonhostile NPC':'Interact with nearby objects or NPCs';
@@ -482,7 +483,7 @@ function takeStep(p) {
     }
     // Inside a facility: searching, sneaking and the creatures that live there (actions.js 'localStep').
     let r;
-    try { entry = updateEntry(entry.id, e => (r = runAction(e, 'localStep', p)).entry); }
+    try { entry = updateEntry(entry.id, e => (r = runAction(e, 'localStep', { x: p.x, y: p.y, pace: pace() })).entry); }
     catch (err) { stop(); render(); say(err.message); return true; }
     return inside(r);
 }
@@ -500,7 +501,7 @@ async function walkInside(route) {
     let stopped = false;
     try {
         for (const p of route) {
-            const r = await online.sync.act(entry.id, 'localStep', { x: p.x, y: p.y });
+            const r = await online.sync.act(entry.id, 'localStep', { x: p.x, y: p.y, pace: pace() });
             entry = readCampaign().characters[entry.id] ?? entry; c = characterFor(entry);
             if (!r.ok) { say(r.error); stopped = true; break; }
             walkingOnline = false;
@@ -1220,7 +1221,7 @@ $('stop').onclick = () => { stop(); render(); say('You stop.'); };
 function showMarch() { const on = forcedMarch(); $('marchBtn').setAttribute('aria-pressed', String(on)); $('marchBtn').textContent = on ? 'Forced march: On' : 'Forced march: Off'; $('marchBtn').title = on ? 'No stops for sleep. After four route turns without rest: half travel rate and double combat fatigue; after two days you collapse.' : 'The party makes camp for two route turns whenever four have passed without rest.'; }
 $('marchBtn').onclick = () => { localStorage.setItem('graycloak.gw.forced', forcedMarch() ? 'off' : 'on'); showMarch(); hovered = null; };
 showMarch();
-function showPace() { const slow = pace() === 'search'; $('paceBtn').setAttribute('aria-pressed', String(slow)); $('paceBtn').textContent = slow ? 'Pace: Searching' : 'Pace: Travelling'; $('paceBtn').dataset.icon = slow ? 'search' : 'end'; $('paceBtn').title = slow ? 'Searching: the printed careful rate (8 km a route turn in the open, 1 in mountains). You find hidden lairs and vaults in the hexes you enter.' : 'Travelling: 5 km an hour in the open, slower in rough country. You walk past hidden things, and in a random encounter you are surprised on 1-3.'; }
+function showPace() { const slow = pace() === 'search'; $('paceBtn').setAttribute('aria-pressed', String(slow)); $('paceBtn').textContent = slow ? 'Pace: Searching' : 'Pace: Travelling'; $('paceBtn').dataset.icon = slow ? 'search' : 'end'; const indoors = !!entry && !!baseScene()?.interior; $('paceBtn').title = indoors ? (slow ? 'Searching: 1 m per 10 seconds, about 30 seconds a square (slower under load). Hidden things within 3 m are found as you go.' : 'Travelling: normal walking, 12 m per 10 seconds. You walk past hidden things unless you Search area.') : slow ? 'Searching: the printed careful rate (8 km a route turn in the open, 1 in mountains). You find hidden lairs and vaults in the hexes you enter.' : 'Travelling: 5 km an hour in the open, slower in rough country. You walk past hidden things, and in a random encounter you are surprised on 1-3.'; }
 $('paceBtn').onclick = () => { localStorage.setItem('graycloak.gw.pace', pace() === 'search' ? 'travel' : 'search'); showPace(); hovered = null; };
 showPace();
 $('sleepBtn').onclick = () => { if (!idle()) return; stop(); if (onlineHere()) { campOnline(); return; } try { if (!sleep()) say(`Rested. ${clockOf(entry).text}.`); } catch (err) { say(err.message); } };

@@ -54,3 +54,12 @@ test('heightened vision extends sight on unobstructed ground, but does not see t
 test('search cannot proceed during encounters and consumes time only on legal actions',()=>{
  const e=entry(5,2),c=character();assert.throws(()=>searchLocal({...e,pendingEncounter:{}},map,c,rng),/Cannot search/);assert.equal(e.localSecondRemainder,undefined);
 });
+test('indoor pace: searching is a twelfth of normal walking, finds hidden things as it goes and stops short of a pit',()=>{
+ const c=character(),e=entry(7,4),total=x=>(x.days??0)*86400+(x.minutes??360)*60+(x.localSecondRemainder??0);
+ const walk=moveLocal(e,map,c,{x:7,y:5},rng),careful=moveLocal(e,map,c,{x:7,y:5},rng,{pace:'search'});
+ assert.equal(walk.stop,true);assert.ok(walk.entry.progress.damage>0);
+ assert.equal(careful.stop,true);assert.equal(careful.entry.position.x,7);assert.equal(careful.entry.position.y,4);assert.equal(careful.entry.progress,undefined);
+ assert.ok(discoveryState(careful.entry,map).found.includes('floor-pit'));assert.match(careful.news.join(' '),/stop short/);
+ const open=entry(3,6),a=moveLocal(open,map,c,{x:4,y:6},rng),b=moveLocal(open,map,c,{x:4,y:6},rng,{pace:'search'});
+ assert.ok(Math.abs((total(b.entry)-total(open))-12*(total(a.entry)-total(open)))<1e-6);
+});

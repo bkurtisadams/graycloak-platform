@@ -22,5 +22,3 @@ More fixes from the new-player playtest (3 Dec 2026).
 - `sheet.js` + `hud.css`: the `sh-quick` button on artifact rows.
 - Tests: `test/clock.test.js`.
 
-## Still open
-- Moving inside a facility costs no time (its squares are 0 minutes each). Searching the area is also free.

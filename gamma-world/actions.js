@@ -183,11 +183,11 @@ function interact(e) {
 
 // ── Inside a facility: a step, a door or container, a search, confronting someone. ──
 function interiorOnly(e) { const sc = localGeometry(e, sceneHere(e)); if (!sc.interior) throw Error('That is done inside a facility.'); return sc; }
-function localStep(e, { x, y }, rng) {
+function localStep(e, { x, y, pace }, rng) {
     able(e);
     const sc = interiorOnly(e), p = { x: int(x, 'square'), y: int(y, 'square') }, from = clockTotal(e), news = [];
     if (explorationPath(sc, activeSceneActors(e, sc), e.position, p)?.length !== 1) throw Error('The route is blocked by an actor or wall.');
-    const r = moveLocal(e, sceneHere(e), characterFor(e), p);
+    const r = moveLocal(e, sceneHere(e), characterFor(e), p, rng, { pace: pace === 'search' ? 'search' : 'travel' });
     let next = payDays(r.entry, Math.floor(from / 1440), news);
     news.unshift(...(r.news ?? []));
     if (r.detected) return { entry: next, news: [...news, `Alert! ${r.detected.name} detects the party. ${next.pendingEncounter?.hostile ? 'Combat begins.' : 'Resolve the encounter.'}`], stop: 'encounter' };
