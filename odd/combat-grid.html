@@ -366,6 +366,10 @@ tr.editor .adders { flex-wrap: wrap; gap: 6px; }
 .lobbystage .dg-stage.dark { background: #000; }
 .lobbystage .dv-card { pointer-events: auto; margin-left: auto; flex: 0 0 340px; max-height: 100%; overflow-y: auto; box-sizing: border-box; background: #fbfdfe; color: #1f2b38; border: 1px solid #1f2b38; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.25); font-size: 14px; }
 .lobbystage .dv-card.enc { border: 2px solid #b3362b; background: #fff8f6; }
+.lobbystage .dv-meeting { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; flex: 0 0 auto; max-height: 120px; overflow: auto; padding: 6px 10px; border: 1px solid var(--red); border-radius: 6px; background: var(--card); font-size: .88rem; }
+.lobbystage .dv-meeting .row { display: flex; flex-wrap: wrap; gap: 4px; }
+.lobbystage .dv-meeting button { min-height: 32px; padding: 2px 8px; }
+.lobbystage .dv-meeting summary { cursor: pointer; }
 .lobbystage .dv-card h3 { margin: 0; font-size: 17px; } .lobbystage .dv-card h3 small { font: 400 12px var(--type); color: #56616d; margin-left: 8px; }
 .lobbystage .dv-card h4 { margin: 0; font-size: 15px; } .lobbystage .dv-card .note { font-size: 13px; color: #56616d; } .lobbystage .dv-card .mon { color: #b3362b; }
 .lobbystage .dv-act { display: flex; flex-direction: column; gap: 4px; } .lobbystage .dv-act + .dv-act { border-top: 1px solid #d5dbe3; padding-top: 8px; }
@@ -536,6 +540,16 @@ body.table.lobby #strip, body.table.lobby #subline, body.table.lobby #openSetup,
 .stage #mini { right: 16px; bottom: 14px; z-index: 3; }
 .actionbar { position: absolute; left: 16px; right: 236px; bottom: 14px; display: flex; align-items: center; gap: 16px; background: var(--card); border: 1px solid var(--ink); border-radius: 8px; padding: 12px 14px; box-shadow: 0 4px 14px rgba(0,0,0,.3); z-index: 3; }
 .actionbar[hidden] { display: none; }
+.actionbar.docked, .lastready.docked-ready { position: static; inset: auto; width: auto; max-width: none; margin-top: 6px; box-shadow: none; }
+.actionbar.docked { gap: 6px; padding: 6px 9px; flex-wrap: wrap; }
+.actionbar.docked .abx { gap: 6px 10px; align-items: center; }
+.actionbar.docked .abx-main, .actionbar.docked .abx-order { flex: 1 1 160px; }
+.actionbar.docked .abx-t { font-size: 1rem; }
+.actionbar.docked .ab-k, .actionbar.docked .abx-k { font-size: .75rem; }
+.actionbar.docked details summary { cursor: pointer; font-size: .84rem; }
+.actionbar.docked .abx button { min-height: 30px; padding: 2px 7px; }
+.actionbar.docked .abx button.go { min-height: 38px; }
+#refReplacement:not([hidden]) { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* the card's grip: a tab on its top edge (desktop) */
 .ab-grip { position: absolute; top: -21px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--ink); border-bottom: none; border-radius: 8px 8px 0 0; padding: 0 8px; height: 22px; cursor: grab; user-select: none; touch-action: none; }
 .ab-grip:active { cursor: grabbing; }
@@ -883,6 +897,7 @@ body.infight #stepText, body.infight #chips { display: none; }
     <div class="lobbystage" id="lobbyStage" hidden></div>
     <div class="arrive" id="arrive" role="status" aria-live="polite"></div>
   </div>
+  <div id="refReplacement" hidden></div>
   <p id="dragInfo" aria-live="polite"></p>
   <p class="step" id="stepText"></p>
  </div>
@@ -1676,6 +1691,7 @@ function renderLobbyStage() {
   const el = $("#lobbyStage"); if (!el) return;
   const g = table.game, show = TABLE && !!g && !online.api?.fight && !table.setup;
   el.hidden = !show; document.body.classList.toggle("lobby", show);
+  renderRefereeReplacement(show);
   if (sbTab === "scenes") renderScenes();
   renderKeyDialog();
   if (!show) { if (TABLE && online.api?.fight) setCrumb(["The Westmark", (table.fights ?? []).find((f) => f.fid === online.api.fight.fid)?.title || "the fight"]); return; }
@@ -1686,6 +1702,28 @@ function renderLobbyStage() {
   if (lobby.view?.dungeon && !PLAYER) { renderDungeonStage(el, g, uid); return; }
   if (lobby.view) { renderWorldStage(el, g, uid); return; }
   renderBoard(el, g, uid, !PLAYER); // no scene to show (a player with nothing on the map): the board
+}
+/** A referee can finish adjudicating the fight, then roll for their own fallen character. */
+function refereeReplacement(chars, uid) {
+  const mine = chars.filter((c) => c.owner === uid);
+  if (mine.some((c) => c.status === "ready" && c.doing !== "dead" && (c.hp ?? 1) > 0)) return null;
+  const fallen = mine.filter((c) => c.doing === "dead").sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0))[0];
+  return fallen ? { fallen, draft: mine.find((c) => c.status === "draft") } : null;
+}
+function renderRefereeReplacement(show) {
+  const el = $("#refReplacement"), uid = meUid();
+  const replacement = show && !PLAYER && uid && table.charsLoaded ? refereeReplacement(table.chars, uid) : null;
+  el.hidden = !replacement;
+  if (!replacement) return;
+  const { fallen, draft } = replacement;
+  el.innerHTML = `<button type="button" ${lobby.rolling ? "disabled" : ""}>${draft ? "Finish replacement" : "Roll a replacement"} for ${esc(fallen.name)}</button>`;
+  el.querySelector("button").onclick = async () => {
+    if (draft) { openCharSheet(draft.id); return; }
+    if (lobby.rolling) return;
+    lobby.rolling = true;
+    renderRefereeReplacement(true);
+    try { await createActor(); } finally { lobby.rolling = false; renderLobbyStage(); }
+  };
 }
 /** The scene the stage opens on: the referee's kingdom map; a player's selected (or first) character's scene. */
 function defaultScene(uid) {
@@ -1921,7 +1959,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.584.11";
+const BUILD = "v1.584.12";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.577.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -2671,21 +2709,19 @@ const delveSurprise = (m) => (m.surprise === "party" ? "The party is surprised."
 /** A meeting underground: the party's three answers (Book III, Avoiding Monsters), then the referee's part. */
 function delveMeetingCard(sp) {
   const m = sp.meeting, busy = delve.busy ? "disabled" : "", lead = delveLead(sp);
-  if (!m.type) return `<section class="dv-card enc" aria-label="A meeting"><h3>${esc(m.kind)}</h3><div class="note">${esc(lead.name)}'s party has met them.</div></section>`;
-  const head = `<h3>${esc(m.kind)}<small>${m.type === "room" ? "in the room" : "wandering"} \u00b7 turn ${m.turn}</small></h3><div class="note">${m.number != null ? `${m.number} of them, ` : ""}seen at ${m.feet} feet. ${delveSurprise(m)}${m.surprise === "monsters" && m.forcers?.length ? ` Those who forced the door (${esc(sp.members.filter((x) => m.forcers.includes(x.id)).map((x) => x.name).join(", "))}) gain nothing by it.` : ""}</div>`;
-  const react = m.reaction ? `Reaction: <b>${esc(m.reaction.result ?? "")}</b>${m.reaction.total != null ? ` (2d6 = ${m.reaction.total})` : m.reaction.why ? ` (${esc(m.reaction.why)})` : ""}.` : "";
-  const said = m.outcome === "attacked" ? `The party hailed them. ${react} They attack.` : m.outcome === "parley" ? `The party hailed them. Reaction: <b>${esc(m.reaction?.result ?? "")}</b>${m.reaction?.total != null ? ` (2d6 = ${m.reaction.total})` : m.reaction?.why ? ` (${esc(m.reaction.why)})` : ""}.`
-    : m.outcome === "caught" ? `The party ran and was caught. ${esc((m.log ?? []).join(" "))}` : m.outcome === "stand" ? "The party stands to meet them." : "";
-  const refs = PLAYER ? "" : `<div class="dv-act"><h4>The referee</h4><div class="row"><label class="note" for="dvNum">How many come</label><input id="dvNum" type="number" min="0" max="500" value="${m.number ?? 1}" style="width:64px"><button type="button" data-dv="adjust" ${busy}>Set</button></div><div class="row"><button type="button" data-dv="pass" ${busy}>Let them pass</button><button type="button" data-dv="cleared" ${busy} title="The meeting is over and these monsters are gone from the level">Dealt with</button></div></div>`;
-  if (m.choice && m.fid) return `<section class="dv-card enc" aria-label="A meeting">${head}<div class="note">${said}</div><div class="note"><b>The fight is on.</b></div>${table.game?.live?.fid === m.fid ? "" : refs}</section>`;
-  if (m.choice) return `<section class="dv-card enc" aria-label="A meeting">${head}<div class="note">${said}</div>
-    <div class="dv-act"><h4>The fight</h4><div class="note">${table.game?.live ? "Another fight is under way; this one opens when it is done." : "The fight opens on this part of the level; the game runs the monsters."}</div><div class="row"><button type="button" class="red" data-dv="stand" ${!sp.walks || table.game?.live ? "disabled" : busy}>Fight</button>${PLAYER ? "" : `<button type="button" data-dv="fight" ${busy} title="The old way: set both sides up yourself on an open floor">Set it up by hand</button>`}</div></div>${refs}</section>`;
-  const cannot = !sp.walks ? "disabled" : busy, mayRun = uw.mayAvoid({ monstersSurprisedParty: m.surprise === "party", feet: m.feet, monstersSurprised: m.surprise === "monsters" });
-  return `<section class="dv-card enc" aria-label="A meeting">${head}
-    <div class="dv-act"><h4>Evade</h4><div class="note">${mayRun ? `The party may run, back the way it came. They follow while they can see it within ${uw.PURSUIT_SIGHT_FEET} feet; a corner or a door shakes them on a 3 to 6.` : `Surprised within ${uw.NO_AVOID_FEET} feet: there is no getting away.`}</div><div class="row"><button type="button" class="primary" data-dv="evade" ${mayRun ? cannot : "disabled title=\"There is no getting away\""}>Run for it</button></div></div>
-    ${m.parleyed ? `<div class="dv-act"><h4>Parley</h4><div class="note">The party hailed them. ${react} They stand wary: run, or stand.</div></div>` : `<div class="dv-act"><h4>Parley</h4><div class="note">The reaction roll, 2d6: hostile and they attack, friendly and they let the party be.</div><div class="row"><button type="button" data-dv="parley" ${cannot}>Hail them</button></div></div>`}
-    <div class="dv-act"><h4>Stand</h4><div class="note">The fight opens on this part of the level; the game runs the monsters.</div><div class="row"><button type="button" class="red" data-dv="stand" ${cannot}>Stand and fight</button></div></div>
-    ${sp.walks ? "" : `<div class="note">${esc(lead.name)} leads: his player answers for the party.</div>`}${refs}</section>`;
+  const start = '<section class="dv-meeting" aria-label="A meeting">';
+  if (!m.type) return `${start}<b>${esc(m.kind)}</b><span>Waiting on ${esc(lead.name)}’s party.</span></section>`;
+  const head = `<b>${m.number != null ? `${m.number} ` : ""}${esc(m.kind)}</b><span>${m.feet} feet · ${delveSurprise(m)}</span>`;
+  const refTools = PLAYER ? "" : `<details><summary>Referee options</summary><div class="row"><label for="dvNum">Number</label><input id="dvNum" type="number" min="0" max="500" value="${m.number ?? 1}" style="width:64px"><button type="button" data-dv="adjust" ${busy}>Set</button><button type="button" data-dv="pass" ${busy}>Let them pass</button><button type="button" data-dv="cleared" ${busy}>Dealt with</button>${m.choice && !m.fid ? `<button type="button" data-dv="fight" ${busy}>Set up by hand</button>` : ""}</div></details>`;
+  if (m.choice && m.fid) return `${start}${head}<b>The fight is on.</b></section>`;
+  if (m.choice) return `${start}${head}<span>${table.game?.live ? "Waiting for the current fight to end." : "Fight pending."}</span><button type="button" class="red" data-dv="stand" ${!sp.walks || table.game?.live ? "disabled" : busy}>Fight</button>${refTools}</section>`;
+  const cannot = !sp.walks ? "disabled" : busy;
+  const mayRun = uw.mayAvoid({ monstersSurprisedParty: m.surprise === "party", feet: m.feet, monstersSurprised: m.surprise === "monsters" });
+  return `${start}${head}<div class="row">
+    <button type="button" data-dv="evade" ${mayRun ? cannot : 'disabled title="Surprised too close to get away"'}>Run for it</button>
+    ${m.parleyed ? "<span>They stand wary.</span>" : `<button type="button" data-dv="parley" ${cannot}>Hail them</button>`}
+    <button type="button" class="red" data-dv="stand" title="The fight opens on this part of the level; the game runs the monsters." ${cannot}>Stand and fight</button></div>
+    ${sp.walks ? "" : `<span>Waiting on ${esc(lead.name)}.</span>`}${refTools}</section>`;
 }
 /** What the party stands beside: doors to listen at or force, the stairs out. */
 /** A party's leader underground: the view lists its members in marching order, so the leader is named, not first (v1.568.00). */
@@ -2720,7 +2756,8 @@ function renderDelveStage(el, g, uid) {
   const turn = sp ? `${sp.day ? `Party day ${sp.day} \u00b7 ` : ""}${turn0} \u00b7 ${below}` : turn0;
   const top = `<div class="dg-top"><span class="dg-pill">10 feet a square \u00b7 each square is nine \u00b7 wheel zooms, right-drag pans</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}<button type="button" data-dv="refmap">The referee\u2019s map</button></span>`}</div>`;
   const toast = delve.error ? `<span class="dv-toast bad">${esc(delve.error)}</span>` : delve.msg ? `<span class="dv-toast">${esc(delve.msg)}</span>` : "";
-  const card = !sp ? "" : sp.meeting ? delveMeetingCard(sp) : delveHereCard(sp);
+  const meeting = sp?.meeting ? delveMeetingCard(sp) : "";
+  const card = sp && !sp.meeting ? delveHereCard(sp) : "";
   const multi = !!sp && sp.members.length > 1, free = !!sp && !sp.meeting && !delve.busy;
   // the marching order (approved mockup 25 Nov 2026): the party by rank, three abreast, each name dragged to its place
   const leadId = sp ? delveLead(sp).id : null, mayOrder = !!(sp && multi && sp.walks && free);
@@ -2740,7 +2777,7 @@ function renderDelveStage(el, g, uid) {
   const restTip = twoTurnRest ? "The next rest takes two turns after pursuit. This action spends one turn." : "A whole turn motionless";
   const acts = !sp || !sp.walks || sp.meeting ? "" : `<button type="button" data-dv="search" ${sp.spent > 0 || sp.restDue ? "disabled" : busy} title="A whole turn searching the walls here for secret doors: found on a 1 or 2, an elf on 1 to 4">Search here</button><button type="button" data-dv="rest" ${sp.spent > 0 ? "disabled" : busy} title="${restTip}">${restLabel}</button><button type="button" class="done" data-dv="end" ${busy} title="The turn ends: a d6 is thrown for wandering monsters, and a 6 brings them">End the turn</button>`;
   el.innerHTML = `<div class="lcard world dungeon"><div class="dg-stage dark">${dmap.delveSvg(V, { reach, sel: sp?.id ?? null, colourOfMember })}<div class="dg-over">${top}${toast}<div class="dg-mid">${card}</div></div><div class="dg-tip" id="dgTip" hidden></div></div>
-    <div class="dv-dock">${chips}${others}<span class="dv-note">${note}</span>${acts ? `<span class="dv-acts">${acts}</span>` : ""}</div></div>`;
+    ${meeting}<div class="dv-dock">${chips}${others}${meeting ? "" : `<span class="dv-note">${note}</span>`}${acts ? `<span class="dv-acts">${acts}</span>` : ""}</div></div>`;
   bindPartyStrip(el);
   bindDelve(el, V, sp, reach);
 }
@@ -3292,9 +3329,15 @@ function renderAutoButtons() {
   const bar = $("#actionbar"); if (bar && !bar.hidden && bar.querySelector("[data-proxy]")) drawActionBar();
 }
 function placeReadyBox(box, anchor) {
-  $("#wrap").appendChild(box);
-  const bar = $("#actionbar"); box.style.bottom = `${(bar && !bar.hidden && !bar.classList.contains("free") ? bar.offsetHeight : 0) + 24}px`;
-  if (anchor === $("#step")) { box.style.top = "12px"; box.style.bottom = ""; }
+  const bar = $("#actionbar");
+  if (bar.classList.contains("docked")) {
+    box.classList.add("docked-ready");
+    $("#dragInfo").before(box);
+  } else {
+    $("#wrap").appendChild(box);
+    box.style.bottom = `${(!bar.hidden && !bar.classList.contains("free") ? bar.offsetHeight : 0) + 24}px`;
+    if (anchor === $("#step")) { box.style.top = "12px"; box.style.bottom = ""; }
+  }
   box.querySelector("[data-no]").onclick = () => box.remove();
   box.querySelector("[data-go]").focus();
 }
@@ -4323,14 +4366,27 @@ function orderWords(f, p, t) {
 function renderActionBar() {
   drawActionBar();
   if (!$("#sheetWin").hidden) titleSheet();
-  const el = $("#actionbar"); gripActionBar(el); placeActionBar(el);
+  const el = $("#actionbar");
+  if (el.classList.contains("docked")) { el.classList.remove("mini", "free"); el.style.left = el.style.top = ""; }
+  else { gripActionBar(el); placeActionBar(el); }
 }
 function drawActionBar() {
   const el = $("#actionbar"); const f = state.selected != null ? byId(state.selected) : null;
   const pickingTarget = !!targetPicker();
-  // On a phone the bar is a bottom sheet under the map; on a desktop it floats over the map's foot.
-  const phone = window.matchMedia("(max-width: 700px)").matches;
-  if (phone && el.parentElement === wrap) wrap.after(el); else if (!phone && el.parentElement !== wrap) wrap.appendChild(el);
+  const docked = TABLE && !!online.api?.fight && state.phase !== "setup";
+  const belowMap = docked || window.matchMedia("(max-width: 700px)").matches;
+  el.classList.toggle("docked", docked);
+  if (belowMap && el.parentElement === wrap) wrap.after(el); else if (!belowMap && el.parentElement !== wrap) wrap.appendChild(el);
+  const waiting = docked && state.phase === "fight" && (state.step.startsWith("move-") || isOrders())
+    && !myFigs().some((g) => needsReady(g) && !isReadyFig(g));
+  const waitKey = `${online.api?.fight?.fid}:${state.round}:${state.step}`;
+  if (waiting && state.inspectWait !== waitKey) {
+    el.hidden = false;
+    el.innerHTML = `<span>${esc(waitReason(f ?? {}))}</span>${f ? '<button type="button" id="inspectWait">Show controls</button>' : ""}`;
+    el.querySelector("#inspectWait")?.addEventListener("click", () => { state.inspectWait = waitKey; renderActionBar(); });
+    return;
+  }
+  if (!waiting) state.inspectWait = null;
   if (state.phase === "fight" && state.step === "elect" && mayElectHere() && !document.body.classList.contains("lobby")) { electCard(el); return; }
   if (!f || !f.placed) {
     const idle = state.phase === "fight" && !document.body.classList.contains("lobby") && state.figures.some((g) => g.placed);
@@ -4418,9 +4474,10 @@ function drawActionBar() {
     // Orders (approved mockup, Dec 2026): what he will do in a sentence, the odds, his order, one Ready.
     const need = state.figures.filter((g) => mineOk(g) && (PLAYER ? g.mine : controllerOfFig(g) !== "game") && needsReady(g)), at = need.findIndex((g) => g.id === f.id);
     const w = orderWords(f, p, t);
+    const detailsOpen = el.querySelector(`details[data-order-figure="${f.id}"]`)?.open;
     el.innerHTML = `<div class="abx">
       <div class="abx-main"><span class="abx-k">Round ${state.round} \u00b7 orders${at >= 0 && need.length > 1 ? ` \u00b7 ${at + 1} of ${need.length}` : ""}</span>
-        <span class="abx-t">${w.title}</span>${w.lines}
+        <span class="abx-t">${w.title}</span>${w.lines && docked ? `<details data-order-figure="${f.id}" ${detailsOpen ? "open" : ""}><summary>Odds and details</summary>${w.lines}</details>` : w.lines}
         ${probs.length ? `<span class="ab-warn">${probs.map(esc).join(" \u00b7 ")}</span>` : ""}
         <span>${switcher(f)}<button type="button" class="ab-more" id="abDetails" title="Open ${esc(f.name)}'s ${f.charId ? "character sheet" : "details"}">${f.charId && TABLE && charOf(f.charId) ? "Sheet" : "Details"}</button></span></div>
       <div class="abx-grp abx-order"><span>Order</span><div class="ab-actions">${acts.join("")}</div><div><button type="button" data-othertarget aria-pressed="${pickingTarget}" title="Then click an enemy on the map">${pickingTarget ? "Cancel target selection" : "Other target"}</button></div></div>

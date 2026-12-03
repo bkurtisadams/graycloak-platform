@@ -279,3 +279,21 @@ test("the referee’s overview follows their own character into a shared delve",
   table.game.live = { fid: "fight" };
   assert.equal(follow([], [fingol]), false);
 });
+
+test("a referee can replace their own fallen character after settlement", () => {
+  const replacement = new Function(body("refereeReplacement") + "\nreturn refereeReplacement;")();
+  const fingol = { id: "fingol", owner: "ref", status: "ready", doing: "dead", hp: 0 };
+  const bren = { ...fingol, id: "bren", owner: "tester" };
+  const draft = { id: "draft", owner: "ref", status: "draft" };
+  assert.equal(replacement([bren], "ref"), null);
+  assert.deepEqual(replacement([bren, fingol, draft], "ref"), { fallen: fingol, draft });
+  assert.equal(replacement([fingol, { ...fingol, id: "other", doing: "town", hp: 4 }], "ref"), null);
+});
+
+test("dungeon encounter decisions render after the map", () => {
+  const render = body("renderDelveStage");
+  before(render, 'id="dgTip"', '${meeting}<div class="dv-dock">', "Encounter controls sit outside the canvas.");
+  assert.match(body("delveMeetingCard"), /class="dv-meeting"/);
+  assert.match(body("delveMeetingCard"), /data-dv="stand"/);
+  assert.match(body("drawActionBar"), /if \(belowMap && el\.parentElement === wrap\) wrap\.after\(el\)/);
+});
