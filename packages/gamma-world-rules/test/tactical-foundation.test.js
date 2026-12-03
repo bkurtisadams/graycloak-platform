@@ -32,3 +32,10 @@ test('artwork manifest accepts local assets and rejects external or traversal pa
     assert.equal(await loadArtwork(async()=>({ok:true,json:async()=>({tokens:{badder:'tokens/badder.webp',unsafe:'../secret.png',remote:'https://example.com/a.png'}})})),true);assert.match(artworkPath('tokens','badder'),/assets\/tokens\/badder.webp$/);assert.equal(artworkPath('tokens','unsafe'),null);assert.equal(artworkPath('tokens','remote'),null);assert.equal(artworkPath('tokens','none'),null);
 });
 test('extracted feed keeps combat and travel classification',()=>{assert.equal(classify('Round 2: attack d20').tag,'roll');assert.equal(classify('Road ahead').group,'travel');assert.equal(classify('Something happens',true).group,'combat');});
+
+test('trade and handling lines file under Travel even when they name poison or an antidote', async () => {
+    const { classify } = await import('../../../gamma-world/game-log.js');
+    assert.equal(classify('Bought Antidote, poison intensity 12 for 50 domars. Purse: 45 domars.').group, 'travel');
+    assert.equal(classify('Searched Abandoned locker. Antidote, poison intensity 12, Dagger').group, 'travel');
+    assert.equal(classify('Rusk attacks Badder 1: 6 damage.').group, 'combat');
+});

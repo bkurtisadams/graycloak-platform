@@ -77,3 +77,6 @@ main.creator { max-width: 1100px; padding: 24px; }
 
 #wizardDiscard { background: none; border-color: transparent; color: var(--gw-danger-hi); }
 #wizardDiscard:hover:not(:disabled) { border-color: var(--gw-danger); color: var(--gw-danger-hi); }
+
+/* Equipment step: what the chosen weapon and armour are (v0.6.67). */
+.creator .gear-info { display: block; margin-top: 4px; font-size: var(--gw-fs-sm); color: var(--gw-muted); font-weight: 400; }

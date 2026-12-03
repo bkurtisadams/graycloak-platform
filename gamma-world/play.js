@@ -1021,22 +1021,43 @@ function onlineState(state, r) {
 onlineReady = anyLinked() ? connectOnline().then(s => { online = s; autoPush(s, onlineState); if (onlineHere()) s.sync.push(entry.id).then(r => r.code === 'stale' && onlineState('reloaded')); }).catch(e => post('system', e.message)) : null;
 function showTrade() { try {
     current();
+    // Buying and selling are separate lists (v0.6.67): Mara's stock, then what the survivor can sell her. Every trade is
+    // written to the chat with the purse after it.
     const o = owned(entry), body = [el('p', `Purse: ${purse(entry)} domars · Mara buys back at half price.`), el('h3', 'Mara sells')];
-    for (const item of STOCK) {
-        const has = item.kind === 'item' ? entry.inventory.some(x => x.id === item.id) : o[item.kind].includes(item.id);
-        if (item.id === 'spare-part' && c.species !== 'robot')
-            continue;
-        body.push(row(`${item.name} · ${item.price} domars`, [['Buy', () => settle('buy', { item: item.id }, e => buy(e, item.id), showTrade), purse(entry) < item.price || has && item.kind !== 'item'], ['Sell', () => settle('sell', { item: item.id }, e => sell(e, item.id), showTrade), item.kind === 'item' || !has || entry.record.equipment[item.kind + 'Id'] === item.id]]));
+    const trade = (action, args, local, note) => settle(action, args, local, () => { log(`${note} Purse: ${purse(entry)} domars.`); showTrade(); });
+    const nameOf = id => STOCK.find(x => x.id === id)?.name ?? (gw.WEAPONS.find(w => w.id === id) ?? gw.ARMOR.find(a => a.id === id))?.name ?? id;
+    const doses = STOCK.filter(x => x.antidote);
+    for (const item of STOCK.filter(x => !x.antidote)) {
+        if (item.id === 'spare-part' && c.species !== 'robot') continue;
+        const name = item.name ?? nameOf(item.id), has = item.kind !== 'item' && o[item.kind].includes(item.id);
+        body.push(row(`${name} · ${item.price} domars${has ? ' · Owned' : ''}`, [['Buy', () => trade('buy', { item: item.id }, e => buy(e, item.id), `Bought ${name} for ${item.price} domars.`), purse(entry) < item.price || has]]));
     }
-    // Selling from the pack: one at a time, at Mara's offer (settlement.js saleOffer).
+    // The antidotes: one row, the intensity chosen from a list.
+    if (doses.length) {
+        const r = el('div'), pick = document.createElement('select'), b = el('button', 'Buy');
+        r.className = 'item-row';
+        for (const d of doses) { const opt = el('option', `Intensity ${d.antidote}`); opt.value = d.id; pick.append(opt); }
+        pick.setAttribute('aria-label', 'Antidote intensity');
+        const price = doses[0].price;
+        b.disabled = purse(entry) < price;
+        b.onclick = () => { const d = doses.find(x => x.id === pick.value); trade('buy', { item: d.id }, e => buy(e, d.id), `Bought ${d.name} for ${d.price} domars.`); };
+        r.append(el('span', `Antidote · ${price} domars`), pick, b);
+        body.push(r, el('p', 'An antidote works only against poison of its own intensity. Each is used once.'));
+    }
+    // Selling: weapons and armour Mara stocks (not the ones in use), then the pack, one at a time at her offer.
+    body.push(el('h3', 'Sell to Mara'));
+    const gear = ['weapon', 'armor'].flatMap(kind => o[kind].filter(id => STOCK.some(x => x.id === id && x.kind === kind)).map(id => ({ kind, id })));
+    for (const { kind, id } of gear) {
+        const inUse = entry.record.equipment[kind + 'Id'] === id, price = Math.floor(STOCK.find(x => x.id === id).price / 2), name = nameOf(id);
+        body.push(row(`${name} · ${inUse ? (kind === 'weapon' ? 'in hand: ready another weapon first' : 'worn: change armour first') : `${price} domars`}`, [['Sell', () => trade('sell', { item: id }, e => sell(e, id), `Sold ${name} for ${price} domars.`), inUse]]));
+    }
     const pack = entry.inventory;
-    body.push(el('h3', 'Sell from your pack'));
-    if (!pack.length) body.push(el('p', 'Your pack is empty.'));
     for (const item of pack) {
         const offer = saleOffer(item), name = item.artifact?.identified ? item.artifact.definition.name : item.name;
         body.push(row(`${gw.itemQty(item) > 1 ? `${name} × ${gw.itemQty(item)}` : name} · ${offer.refuse ? offer.refuse : `${offer.domars} domars${gw.itemQty(item) > 1 ? ' each' : ''} (${offer.why[0].toLowerCase() + offer.why.slice(1)})`}`,
-            [['Sell', () => settle('sellItem', { uid: item.uid }, e => sellItem(e, item.uid), showTrade), !!offer.refuse]]));
+            [['Sell', () => trade('sellItem', { uid: item.uid }, e => sellItem(e, item.uid), `Sold ${name} for ${offer.domars} domars.`), !!offer.refuse]]));
     }
+    if (!gear.length && !pack.length) body.push(el('p', 'Nothing to sell. Mara buys the weapons and armour she stocks, and what you carry in your pack.'));
     if (pack.some(i => i.artifact)) body.push(el('p', 'Ancient devices draw attention: word of a sale gets around.'));
     body.push(row('Done trading', [['Close', closeWindow]]));
     dialog('Mara · Trading post', body);

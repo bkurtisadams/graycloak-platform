@@ -17,12 +17,18 @@ $('weapon').value = 'club';
 $('species').addEventListener('change', () => { $('stockLabel').hidden = $('species').value !== 'animal'; $('stock').required = $('species').value === 'animal'; $('mutationMethod').disabled = ['psh', 'robot'].includes($('species').value); });
 $('species').dispatchEvent(new Event('change'));
 function slots() { return gw.mutationSlots(draft.character, draft.mutations); }
+// How far a mutation reaches play (the Mutations window's words), and a line a new player can read (v0.6.67).
+const LEVEL = { play: ['In play', 'ok'], partial: ['Partly in play', 'warn'], creation: ['Applied at creation', 'ok'], abstracted: ['No separate effect', 'off'], reference: ['Not in play yet', 'off'] };
+function coverageLine(id) { const m = gw.mutationCoverage(id), [label, tone] = LEVEL[m.level] ?? ['Not in play yet', 'off']; const box = node('span', '', 'mut-cover'); box.append(node('b', label, 'mut-level mut-' + tone), node('span', m.level === 'reference' ? 'Kept on your sheet; the referee rules what it does.' : m.detail)); return box; }
+const KIND = { physical: 'Physical', mental: 'Mental', plant: 'Plant', either: 'Physical or mental' };
 function render() { const c = draft.character; $('charName').textContent = c.name || 'Unnamed survivor'; $('type').textContent = ({ psh: 'Pure Strain Human', humanoid: 'Humanoid', animal: 'Mutated Animal', plant: 'Intelligent Plant (experimental)', robot: 'Robot (experimental)' })[c.species] + (c.animalStock ? ' · ' + c.animalStock : ''); const list = $('mutations'); list.replaceChildren(); const ss = slots(); if (!ss.length)
     list.append(node('p', 'No mutations for this character type.')); for (const [i, slot] of ss.entries()) {
     const row = node('div', '', 'mutation');
     if (slot.entry) {
         choices[i] = slot.entry.id;
-        row.append(node('strong', slot.entry.name + (slot.entry.defect ? ' (defect)' : '')), node('small', `${slot.kind} · ${slot.defectOnly ? 'Assigned by referee' : 'Roll ' + slot.roll} · ${gw.mutationCoverage(slot.entry.id).detail}`));
+        const title = node('strong', slot.entry.name + (slot.entry.defect ? ' (defect)' : ''));
+        title.title = slot.defectOnly ? 'Assigned by the referee' : `d100 roll ${slot.roll}`;
+        row.append(title, node('small', `${KIND[slot.kind] ?? slot.kind}${slot.defectOnly ? ' · assigned by the referee' : ''}`), coverageLine(slot.entry.id));
     }
     else {
         const select = node('select', '');
@@ -31,8 +37,10 @@ function render() { const c = draft.character; $('charName').textContent = c.nam
         placeholder.value = '';
         select.append(placeholder);
         const entries = slot.kind === 'either' ? [...gw.PHYSICAL, ...gw.MENTAL] : slot.kind === 'physical' ? gw.PHYSICAL : slot.kind === 'plant' ? gw.PLANT : gw.MENTAL;
-        for (const entry of entries.filter(e => slot.defectOnly ? e.defect : !slot.goodOnly || !e.defect)) {
-            const option = node('option', entry.name + (entry.defect ? ' (defect)' : '') + '');
+        // A choice left to the player lists mutations, not defects; each says how far it reaches play.
+        for (const entry of entries.filter(e => slot.defectOnly ? e.defect : !e.defect)) {
+            const level = LEVEL[gw.mutationCoverage(entry.id).level]?.[0] ?? 'Not in play yet';
+            const option = node('option', `${entry.name}${entry.defect ? ' (defect)' : ''} · ${level}`);
             option.value = entry.id;
             select.append(option);
         }
@@ -42,12 +50,21 @@ function render() { const c = draft.character; $('charName').textContent = c.nam
             select.value = choices[i] || '';
             guidance('That mutation is already selected. Choose a different one.');
             return;
-        } choices[i] = select.value; update(); });
-        row.append(node('small', `${slot.kind} · ${slot.defectOnly ? 'referee defect selection (local demo)' : 'player choice'}`), select);
+        } choices[i] = select.value; render(); });
+        row.append(node('strong', slot.defectOnly ? 'Defect' : 'Your choice'), node('small', `${KIND[slot.kind] ?? slot.kind}${slot.defectOnly ? ' · assigned by the referee' : ''}`), select);
+        if (select.value) row.append(coverageLine(select.value));
     }
     list.append(row);
 } update(); }
-function update() { if (draft)
+// What the chosen weapon and armour are, under their lists (v0.6.67).
+const MISSILE = ['arrow', 'crossbow', 'sling-stone', 'sling-bullet'], dice = d => d ? `${d[0]}d${d[1]}${d[2] ? (d[2] > 0 ? '+' : '') + d[2] : ''}` : 'none';
+function gearInfo() {
+    const w = gw.getWeapon($('weapon').value), a = gw.getArmor($('armor').value), wkg = gw.WEAPON_KG?.[w.id], akg = gw.ARMOR_KG?.[a.id];
+    if (!$('weaponInfo')) return;
+    $('weaponInfo').textContent = [`Weapon class ${w.wc}`, `${dice(w.small)} damage${w.large && dice(w.large) !== dice(w.small) ? `, ${dice(w.large)} against larger` : ''}`, w.range ? `${MISSILE.includes(w.id) ? 'range' : 'thrown'} ${w.range} m` : 'melee only', wkg != null ? `${wkg} kg` : ''].filter(Boolean).join(' · ');
+    $('armorInfo').textContent = [`Armour class ${a.ac} (lower is better)`, akg ? `${akg} kg` : ''].filter(Boolean).join(' · ');
+}
+function update() { gearInfo(); if (draft)
     $('saveStatus').textContent = 'Unsaved changes. Save character or draft above.'; character = null; $('effects').replaceChildren(); const base = draft?.character; if (!base)
     return; let c = base; try {
     c = gw.previewCharacter(base, draft.mutations, choices, { armorId: $('armor').value, weaponId: $('weapon').value, weightKg: Number($('weight').value) });
@@ -196,3 +213,4 @@ export function wizardDiscard(){const e=recordId&&readCampaign().characters[reco
 export function wizardRestore(id){const e=readCampaign().characters[id];if(!e||e.started)throw Error('Only unstarted survivors can be edited.');recordId=id;restore(e.record);}
 export function wizardName(name){if(!draft)throw Error('Generate attributes first.');draft.character.name=String(name).trim();update();}
 export function wizardSave(final=false){saveRoster();updateEntry(recordId,e=>({...e,wizardDraft:!final}));return recordId;}
+gearInfo();

@@ -280,3 +280,10 @@ main.technology {
 #signInDialog .sign-in-switch span { font: inherit; letter-spacing: normal; text-transform: none; color: var(--gw-muted); }
 #signInDialog .sign-in-switch .gw-btn { color: var(--gw-gold); padding-left: 4px; padding-right: 4px; }
 #signInDialog .gw-dialog__head { padding-top: 10px; padding-bottom: 8px; }
+
+/* Creator: how far each mutation reaches play (v0.6.67). */
+.mutation .mut-cover { display: flex; gap: 8px; align-items: baseline; font-size: .85em; line-height: 1.35; }
+.mutation .mut-level { flex: none; font-size: .8em; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.mutation .mut-ok { color: var(--gw-ok, #7fd26c); }
+.mutation .mut-warn { color: var(--gw-warn, #eab43a); }
+.mutation .mut-off { color: var(--gw-muted, #a9b39a); }

@@ -1,6 +1,8 @@
 const ROLL = /\bd\d+\b|\d+d\d+|morale check|Reaction:|intensity \d+ vs/i, FIGHT = /attack|falls|flee|damage|Round \d|Encounter|morale|victory|defeat|killed|poison|radiation|antidote|first strike|surpris|withdraw|parley|rests\.|moves \d|dying|binds/i;
+const CHORE = /^(Bought|Sold|Searched|Opened|Closed|Discovered|Recovered|Identified|Experimentation)\b/;
 export function classify(text, fromCombat = false) {
-    const group = fromCombat || FIGHT.test(text) ? 'combat' : 'travel';
+    // Trading and handling things are never fight lines, whatever they name (an antidote, a radiation suit).
+    const group = fromCombat || !CHORE.test(text) && FIGHT.test(text) ? 'combat' : 'travel';
     return ROLL.test(text) ? { tag: 'roll', label: 'Roll', group } : { tag: group, label: group === 'combat' ? 'Combat' : 'Travel', group };
 }
 
