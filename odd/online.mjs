@@ -33,7 +33,11 @@ export async function connectOnline({ emulators = false } = {}) {
     import(`${SDK}/firebase-app.js`), import(`${SDK}/firebase-auth.js`),
     import(`${SDK}/firebase-firestore.js`), import(`${SDK}/firebase-functions.js`)
   ]);
-  const app = appSdk.initializeApp(ODD_FIREBASE_CONFIG, 'odd-online');
+  // GCC uses Firebase's default app. The app name is part of the persisted
+  // Auth session key, so production must use the same name to share sign-in.
+  const appName = emulators ? 'odd-emulator' : '[DEFAULT]';
+  const app = appSdk.getApps().find(candidate => candidate.name === appName)
+    ?? appSdk.initializeApp(ODD_FIREBASE_CONFIG, appName);
   const auth = authSdk.getAuth(app);
   const db = fsSdk.getFirestore(app);
   const fns = fnSdk.getFunctions(app, 'us-central1');
