@@ -2,7 +2,7 @@
 import { startOf, FIRST_SCENE, addMinutes, hasScene, getScene } from './scenes.js';
 import { keys, store, splitEntry, joinEntry, ownerOf, LEGACY_KEY } from './save-store.js';
 import { withItemIds, readiedArtifactIndex } from './items.js';
-import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier, itemQty } from '../packages/gamma-world-rules/index.js';
+import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier, itemQty, helplessOf } from '../packages/gamma-world-rules/index.js';
 // Saves are kept as separate records (save-store.js, schema 2): character, fight, facility instances and the shared
 // world. These functions keep the old shape for callers: readCampaign gives { version, active, characters: { id: entry } }.
 export const KEY = keys.index;
@@ -169,6 +169,9 @@ export function manifestRadiation(entry, rng = Math.random) {
 }
 // Subdued (a security robotoid's work): the party lies helpless, then the day goes on; stunning damage is gone.
 export function storeCombat(entry, state) { if (state.status === 'subdued') entry = addMinutes(entry, state.subdued?.minutes ?? 1);
+    // Won (or left) with someone on the survivor's side still helpless, knocked out or paralysed: that time passes
+    // before the party goes on (effects on the campaign clock, v0.6.76).
+    else if (state.status !== 'active') { const m = Math.max(0, ...state.actors.filter(a => a.side === 'left' && a.hp > 0 && helplessOf(a)).map(a => Math.ceil((helplessOf(a).until - (state.seconds ?? 0)) / 60))); if (m > 0) entry = addMinutes(entry, m); }
     // A finished fight's rounds go on the clock, rounded up to the minute (v0.6.65).
     if (state.status !== 'active' && state.seconds > 0) entry = addMinutes(entry, Math.ceil(state.seconds / 60)); const p = state.actors.find(a => a.id === 'player'); if (!p)
     throw Error('Missing player'); const kept = afterCombat(entry, state, p); return { ...entry, radiation: kept.radiation, party: kept.party, advancement: kept.fallen.length ? { bonuses: entry.advancement?.bonuses ?? [], news: [...(entry.advancement?.news ?? []), ...kept.fallen.map(n => `${n} was killed in the fight.`)] } : entry.advancement, inventory: (r => kept.inventory.map((i, n) => n === r && p.artifact ? { ...i, artifact: p.artifact } : i))(readiedArtifactIndex(kept.inventory)), encounter: state.status === 'active' ? structuredClone(state) : null, pendingEncounter: null, clearingResolved: entry.clearingResolved || state.site === 'clearing' && ['victory', 'peaceful'].includes(state.status), progress: { damage: p.maxHp - p.hp, experience: p.experience, MS: p.attributes.MS, mentalResistance: p.effects.mentalResistance, bleeding: p.bleeding, totalHealingUses: p.totalHealingUses, willForceUses: p.willForceUses ?? [] } }; }

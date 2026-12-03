@@ -3,7 +3,8 @@
 import { createSceneEnemy, lineOfSight, sceneField, baseMovement, characterMovement } from '../packages/gamma-world-rules/index.js';
 import { scenePath, isBlocked } from './scenes.js';
 const key = p => `${p.x},${p.y}`;
-export const living = a => a.hp > 0 && !a.fled;
+// A foe taken prisoner (tied up, v0.6.76) is gone from the scene like one that fled.
+export const living = a => a.hp > 0 && !a.fled && !a.captive;
 const distance = (scene,a,b) => Math.hypot(a.x-b.x,a.y-b.y)*(scene.cellMeters??3);
 const groups = scene => scene.living?.groups ?? (scene.living ? [{id:'default',...scene.living}] : []);
 const groupOf = a => a.groupId ?? 'default';

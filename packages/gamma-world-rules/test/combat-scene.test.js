@@ -121,19 +121,19 @@ test('combat bar: every action keeps its key; a slot that cannot be used stays i
     let s = gw.beginInteractive(gw.createEncounter(ch, { creature: 'badder', count: 1, meeting: false, surprisePossible: false }), { rng: () => .5 });
     const keys = bar => bar.map(b => `${b.key}:${b.id}`).join(' ');
     const calm = gw.combatBar(gw.combatActions(s, s.actors[1].id));
-    assert.equal(keys(calm), '1:attack 2:throw 3:bind 4:antidote 5:parley 6:flee');
+    assert.equal(keys(calm), '1:attack 2:throw 3:bind 4:antidote 5:parley 6:flee 7:knockout');
     assert.deepEqual([calm[2].action, calm[2].enabled, calm[2].reason], [null, false, 'No bleeding wound to bind']);
     assert.deepEqual([calm[3].action, calm[3].enabled, calm[3].reason], [null, false, 'Not poisoned, or no antidote carried']);
     s = structuredClone(s);
     Object.assign(s.actors[0], { bleeding: true, poisoned: { intensity: 12, deadline: s.round + 2 } });
     const hurt = gw.combatBar(gw.combatActions(s, s.actors[1].id));
-    assert.equal(keys(hurt), '1:attack 2:throw 3:bind 4:antidote-18 5:parley 6:flee', 'poison and a wound fill their own slots; nothing else moves');
+    assert.equal(keys(hurt), '1:attack 2:throw 3:bind 4:antidote-18 5:parley 6:flee 7:knockout', 'poison and a wound fill their own slots; nothing else moves');
     assert.equal(hurt[3].label, 'Antidote 18');
     assert.equal(hurt[3].enabled, true);
     const meet = gw.combatBar(gw.combatActions(gw.beginInteractive(gw.createEncounter(ch, { creature: 'badder', count: 1, meeting: true, surprisePossible: false }), { rng: () => .5 })), { meeting: true });
     assert.equal(keys(meet).startsWith('1:attack'), true);
     const powers = gw.combatBar([...gw.combatActions(s, s.actors[1].id), ...['mental-1', 'physical-7', 'plant-8', 'plant-14', 'mental-9'].map(id => ({ id, label: id, visible: true, enabled: id !== 'physical-7', reason: id === 'physical-7' ? 'Power recovering' : '' }))], { preferred: ['plant-8'] });
-    assert.equal(keys(powers.slice(6)), '7:plant-8 8:mental-1 9:physical-7 0:plant-14 :mental-9');
+    assert.equal(keys(powers.slice(6)), '7:plant-8 8:mental-1 9:physical-7 0:plant-14 :mental-9 :knockout', 'the knock-out blow and the rouse / tie-up choices come after the powers');
     assert.deepEqual([powers[8].enabled, powers[8].reason], [false, 'Power recovering']);
 });
 

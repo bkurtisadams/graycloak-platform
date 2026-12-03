@@ -5,6 +5,9 @@ export function integer(n, min, max, label = 'value') { if (!Number.isInteger(n)
     throw new RangeError(`${label}: expected integer ${min}–${max}`); return n; }
 export function die(sides, rng = Math.random) { integer(sides, 1, 100000, 'sides'); const r = rng(); if (!Number.isFinite(r) || r < 0 || r >= 1)
     throw new RangeError('RNG must return [0,1)'); return Math.floor(r * sides) + 1; }
+// ATTRIBUTE CHECKS (GW 2e): d% at or under the attribute, or a multiple of it for an easier task (5 x CN against a
+// knock-out blow; DX x 5 to leap a 4 m fissure). { roll, target, success }.
+export function attributeCheck(score, multiple = 1, rng = Math.random) { const target = Math.max(0, Math.round(score * multiple)), roll = die(100, rng); return { roll, target, success: roll <= target }; }
 export function dice(count, sides, rng = Math.random) { integer(count, 0, 10000, 'count'); return Array.from({ length: count }, () => die(sides, rng)).reduce((a, b) => a + b, 0); }
 export const ATTRIBUTES = Object.freeze(['MS', 'IN', 'DX', 'CH', 'CN', 'PS']);
 export const SPECIES = Object.freeze(['psh', 'humanoid', 'animal', 'plant', 'robot']);

@@ -295,7 +295,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function keepAim() { try { if (AIM_KEY()) localStorage.setItem(AIM_KEY(), JSON.stringify({ targetId, auto, printed })); } catch { /* storage unavailable */ } }
     function select(id) { if (id !== targetId) auto = null; targetId = id; if (id == null) chosenTarget = null; else if (state?.actors.find(a => a.id === id)?.side === 'right') chosenTarget = id; }
     function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id===targetId?null:hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
-    const injury = a => a.hp <= 0 ? 'Down' : gw.helplessOf(a) ? gw.helplessOf(a).why[0].toUpperCase() + gw.helplessOf(a).why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
+    const injury = a => a.hp <= 0 ? 'Down' : a.captive ? 'Prisoner' : gw.helplessOf(a) ? gw.helplessOf(a).why[0].toUpperCase() + gw.helplessOf(a).why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
     const leave = () => onExit?.(state);
     function showResult(ended) {
         const host = $('viewport')?.parentElement;
@@ -341,7 +341,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                 if (label && !a && !hidden) cell.append(make('span', label, 'site-label'));
                 if (a) {
                     cell.dataset.actor = a.id;
-                    cell.append(make('span', (a.name || 'P')[0].toUpperCase() + (a.side === 'right' ? a.name.match(/\d+$/)?.[0] ?? '' : ''), `token ${a.side === 'right' ? 'npc' : a.ally ? 'ally' : ''} ${a.hp <= 0 || a.fled ? 'dead' : gw.helplessOf(a) ? 'dead helpless' : ''}${auto?.targetId === a.id ? ' marked' : ''}`));
+                    cell.append(make('span', (a.name || 'P')[0].toUpperCase() + (a.side === 'right' ? a.name.match(/\d+$/)?.[0] ?? '' : ''), `token ${a.side === 'right' ? 'npc' : a.ally ? 'ally' : ''} ${a.hp <= 0 || a.fled ? 'dead' : a.captive || gw.helplessOf(a) ? 'dead helpless' : ''}${auto?.targetId === a.id ? ' marked' : ''}`));
                     applyArtwork(cell.children[0], 'tokens', a.creatureKey ?? a.companionId ?? a.id);
                     if (a.side === 'right') cell.append(make('small', `${a.name} · ${injury(a)}`, 'token-caption'));
                     // Timed effects (conditions, v0.6.75): small marks on the token, with the time left in the tooltip.

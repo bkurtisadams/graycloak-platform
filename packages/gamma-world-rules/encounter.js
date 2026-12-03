@@ -2,9 +2,9 @@ import { MOVEMENT_PACES, movementMeters, baseMovement } from './movement.js';
 // Gamma World 1e (1981), pp.17–21. Local tactical simulation; explicit referee policies in README.
 import { activationQueue, freshTurn, activeCombatant, eligibleCombatant } from './combat-sequence.js';
 import { COVER, flood, deploy } from './battlefield.js';
-import { addCondition, removeCondition, conditionOf, conditionEnded, conditionChange, conditionMods, helplessOf, poisonOf, willForceOf, helplessCondition, poisonCondition, willForceCondition, migrateConditions } from './conditions.js';
+import { addCondition, removeCondition, conditionOf, conditionEnded, conditionChange, conditionMods, helplessOf, poisonOf, willForceOf, helplessCondition, poisonCondition, willForceCondition, exposedCondition, migrateConditions } from './conditions.js';
 import { weaponDamageProfile } from './equipment.js';
-import { dexterityHitModifier, antidoteChance, die, dice, charisma, initiative, physicalAttack, integer, naturalTarget, mentalBlast, characterMovement, receiveDamage, bleedingRound, bindWounds, totalHealing, radiation, characterHazard, physicalPower, PHYSICAL_POWER_RULES, getWeapon, getArmor, equipmentAttack, deriveCharacter, generateCharacter, mutationDraft, laserAttack } from './index.js';
+import { attributeCheck, dexterityHitModifier, antidoteChance, die, dice, charisma, initiative, physicalAttack, integer, naturalTarget, mentalBlast, characterMovement, receiveDamage, bleedingRound, bindWounds, totalHealing, radiation, characterHazard, physicalPower, PHYSICAL_POWER_RULES, getWeapon, getArmor, equipmentAttack, deriveCharacter, generateCharacter, mutationDraft, laserAttack } from './index.js';
 export const GRID_METERS = 3;
 export const CREATURES = Object.freeze({
     badder: { name: 'Badder', meeting: 'roll', speaks: true, ac: 4, hd: 6, move: 12, ms: 16, dx: 18, intelligent: true, weapon: 'club', large: false, notes: 'Empathic and keen-nosed, but hard of hearing. They fight with clubs.' },
@@ -24,7 +24,7 @@ export function firstStrike({ leftImmune = false, rightImmune = false, possible 
     left = die(6, rng);
     right = die(6, rng);
 } throw Error('First strike tie reroll limit reached'); }
-const clone = x => structuredClone(x), active = a => a.hp > 0 && !a.fled && !helplessOf(a), down = a => a.hp <= 0 || !!helplessOf(a), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * GRID_METERS, adjacent = (a, b) => dist(a, b) <= GRID_METERS * Math.SQRT2 + 1e-8;
+const clone = x => structuredClone(x), active = a => a.hp > 0 && !a.fled && !a.captive && !helplessOf(a), down = a => a.hp <= 0 || !!a.captive || !!helplessOf(a), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * GRID_METERS, adjacent = (a, b) => dist(a, b) <= GRID_METERS * Math.SQRT2 + 1e-8;
 export const distance = dist;
 const emptyEffects = () => ({ movementMultiplier: 1, attacksPerRound: 1, mentalResistance: 10 });
 function unit(c, id, x, y, side, extra = {}) { return { ...clone(c), id, x, y, side, hd: c.attributes.CN, large: false, intelligent: true, normalMove: c.normalMove ?? 12, fled: false, dying: false, rest: 0, fightRounds: 0, uses: {}, mentalSuccesses: 0, mentalDefenses: 0, plantCharge: 4, ...extra }; }
@@ -87,7 +87,7 @@ export function findPath(s, actorId, x, y, pace = 'normal') {
 // Will Force (mental 49): +1 to hit for 1d10 rounds, once in 24 hours by the campaign clock (v0.6.69). It is not the
 // round's action: the book lets it go with any other power. Doubling an ability is the referee's.
 const doubled = a => willForceOf(a)?.mode === 'double' ? 2 : 1;
-function fadeBoosts(s) { for (const a of s.actors) { const c = conditionOf(a, 'willForce'); if (c && conditionEnded(c, s)) { removeCondition(a, 'willForce'); note(s, `${a.name}'s Will Force fades.`); } } }
+function fadeBoosts(s) { for (const a of s.actors) { const c = conditionOf(a, 'willForce'), x = conditionOf(a, 'exposed'); if (c && conditionEnded(c, s)) { removeCondition(a, 'willForce'); note(s, `${a.name}'s Will Force fades.`); } if (x && conditionEnded(x, s)) removeCondition(a, 'exposed'); } }
 export function willForceState(a, s) { if (!a?.effects?.willForce) return null; if (willForceOf(a)) return { ready: false, reason: `Will Force is on until the end of round ${willForceOf(a).until}` }; const now = fightClock(s), last = (a.willForceUses ?? []).filter(t => t <= now).at(-1); return last != null && now - last < 86400 ? { ready: false, reason: 'Will Force is used once in 24 hours' } : a.hp > 0 ? { ready: true, reason: '' } : { ready: false, reason: 'Not while down' }; }
 const poweredIds = ['physical-7', 'physical-10', 'physical-36', 'physical-37', 'physical-42', 'plant-8', 'plant-14', 'plant-16', 'plant-33'];
 export function availableActions(a) { const out = [{ id: 'weapon', label: a.equipment?.weaponId ? getWeapon(a.equipment.weaponId).name : 'Weapon' }]; if (a.artifact?.identified && a.artifact.definition.name === 'Laser pistol')
@@ -96,7 +96,7 @@ export function availableActions(a) { const out = [{ id: 'weapon', label: a.equi
     out.push({ id: 'mental-24', label: 'Mental Blast' }); if (a.effects.totalHealing)
     out.push({ id: 'heal', label: 'Total Healing' }); for (const id of poweredIds)
     if (a.mutations.includes(id))
-        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
+        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
 // A character who has not taken the day's rest suffers "a double fatigue loss during combat" (ROUTE MOVEMENT).
 function weaponFatigue(a) { return fatigueFactor({ weaponId: a.equipment?.weaponId, armorAC: getArmor(a.equipment?.armorId ?? 'none').ac, rounds: a.fightRounds + 1, rest: a.rest, PS: a.attributes.PS, synthetic: a.species === 'robot' }) * (a.exhausted ? 2 : 1); }
 // The one fatigue reading for every display: the factor the attack matrix uses, and what it means for the weapon in hand.
@@ -117,7 +117,7 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
     throw Error('Action unavailable'); const pace = p.pace ?? 'normal'; if (!Object.hasOwn(MOVEMENT_PACES, pace))
     throw Error('Unknown pace'); const to = p.move ?? { x: a.x, y: a.y }; const path = findPath(s, a.id, to.x, to.y, pace); if (path === null)
     throw Error('Destination unreachable'); if (path.length && ['rest', 'bind', 'heal'].includes(p.action))
-    throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance'].includes(p.action); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
+    throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance', 'rouse', 'tieUp'].includes(p.action); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
     throw Error('Invalid weapon attack mode'); if (p.action === 'weapon' && getWeapon(a.equipment.weaponId).wc <= weaponFatigue(a))
     throw Error('Too fatigued to attack with this weapon; rest first'); if (path.length && pace !== 'normal' && a.species !== 'robot' && (p.action === 'weapon' && mode === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33'].includes(p.action)))
     throw Error('Cannot use that ranged attack while trotting or charging (or moving at maximum speed)'); if (attacks) {
@@ -129,6 +129,8 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
         throw Error('Ordinary mental attacks do not affect robots in this sandbox');
     if (!attackInRange(projected, t, p.action, mode))
         throw Error('Target out of range');
+    if (p.action === 'knockout' && knockoutBlock(a, t))
+        throw Error(knockoutBlock(a, t));
     if (!lineOfSight(s, projected, t))
         throw Error('Line of sight blocked');
     if (p.action === 'laser' && a.artifact.functioning === false)
@@ -142,9 +144,32 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
         throw Error('Mental Blast is recovering');
     if (p.action === 'plant-14' && a.plantCharge < 1)
         throw Error('Plant charge depleted');
+} if (p.action === 'rouse' || p.action === 'tieUp') {
+    const t = s.actors.find(t => t.id === p.targetId), rouse = p.action === 'rouse';
+    if (!t || t.hp <= 0 || t.captive || helplessOf(t)?.why !== 'unconscious' || (t.side === a.side) !== rouse)
+        throw Error(rouse ? 'Only an unconscious companion can be roused' : 'Only an unconscious opponent can be tied up');
+    if (!adjacent({ ...a, ...to }, t))
+        throw Error('Move next to them first');
 } if (p.action === 'heal')
     totalHealing(a, fightClock(s)); return { ...p, move: to, pace, mode, path }; }
-function attackInRange(a, t, action, mode) { const d = dist(a, t); if (action === 'laser')
+// TAKING PRISONERS and CHARACTER UNCONSCIOUSNESS (GW 2e; Kurt, 3 Dec 2026). A declared knock-out blow does no damage,
+// hit or miss. Any weapon with something blunt on it will do in melee (pommel, butt, shaft, stave) and fists without
+// one; at range only a sling or a thrown club. It rolls as a club (weapon class 1), fists on column 1 of Matrix II.
+// Not against a target of more than 3 times the attacker's hit point score, robots, plants or powered armour (only a
+// mutation knocks its wearer out). The attacker is exposed (+3 to hit them) until their next turn. A hit: the target
+// checks d% against 5 x CN (creatures without a CN have 10) or falls unconscious for 1d10 minutes. An unconscious
+// companion can be roused by one beside them (water, a slap; ruling: it always works and takes the action); an
+// unconscious opponent can be tied up, a prisoner (out of the fight, worth its experience as if defeated).
+const KO_MISSILES = ['sling-stone', 'sling-bullet', 'club'], POWERED = ['plate-plastic', 'powered-defense', 'powered-assault'];
+export function knockoutBlock(a, t) {
+    if (t.species === 'robot' || t.species === 'plant' || t.kit) return `${t.name} cannot be knocked out (robots and plants)`;
+    if (POWERED.includes(t.equipment?.armorId)) return `${t.name} wears powered armour: only a mutation can knock the wearer out`;
+    if (t.maxHp > 3 * a.maxHp) return `${t.name} is too tough to knock out (more than 3 times your hit point score)`;
+    return '';
+}
+function attackInRange(a, t, action, mode) { const d = dist(a, t); if (action === 'knockout')
+    return mode === 'missile' ? KO_MISSILES.includes(a.equipment?.weaponId) && d <= 2 * (getWeapon(a.equipment.weaponId).range ?? 0) : adjacent(a, t); if (action === 'rouse' || action === 'tieUp')
+    return adjacent(a, t); if (action === 'laser')
     return d <= 200; if (action === 'weapon') {
     const w = getWeapon(a.equipment.weaponId);
     return mode === 'missile' ? d <= 2 * (w.range ?? 0) : adjacent(a, t);
@@ -307,6 +332,8 @@ function makeHelpless(s, t, why, minutes) {
 export function spanText(minutes) { const h = Math.floor(minutes / 60), m = minutes % 60, part = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`; return h ? (m ? `${part(h, 'hour')} ${part(m, 'minute')}` : part(h, 'hour')) : part(m, 'minute'); }
 // A paralysis rod needs bare skin: armour or a force field keeps it off (ordinary clothing is ignored; ruling).
 export const rodBlocked = t => (t.equipment?.armorId ?? 'none') !== 'none' || !!t.forceField;
+// The fight won, the unconscious foes are tied up at leisure: prisoners, worth their experience as if defeated.
+function takePrisoners(s) { for (const a of s.actors) if (a.side === 'right' && a.hp > 0 && !a.fled && !a.captive && helplessOf(a)?.why === 'unconscious') { a.captive = true; note(s, `${a.name} is tied up: a prisoner.`); } }
 function wake(s) {
     for (const a of s.actors) { const c = conditionOf(a, 'helpless'); if (c && a.hp > 0 && conditionEnded(c, s)) { note(s, `${a.name} ${c.data.why === 'unconscious' ? 'comes round' : 'can move again'}.`); removeCondition(a, 'helpless'); a.stun = 0; } }
 }
@@ -323,7 +350,7 @@ function robotDevice(s, a, t, action, rng) {
     if (action === 'paralysis') {
         if (rodBlocked(t)) { note(s, `${a.name}: the ${k.paralysis.name} cannot reach bare skin on ${t.name}.`); return; }
         for (let n = 0; n < (k.paralysis.attacks ?? 1) && active(t); n++) {
-            const r = physicalAttack({ ac: t.armorClass, hd: a.hd, damageDice: 1, damageSides: 6, rng });
+            const r = physicalAttack({ ac: t.armorClass, hd: a.hd, damageDice: 1, damageSides: 6, hitModifier: conditionChange(t, 'hitAgainst'), rng });
             const card = openCard(s, a, t, { kind: 'attack', via: k.paralysis.name.replace(/s$/, ''), roll: r.roll, need: r.target, hit: r.hit, mods: [], basis: `${a.hd} HD vs AC ${t.armorClass}, bare skin` });
             note(s, `${a.name} → ${t.name}: ${k.paralysis.name} d20 ${r.roll} vs ${r.target} ${r.hit ? 'HIT' : 'MISS'}.`);
             if (r.hit) { const h = dice(4, 4, rng); makeHelpless(s, t, 'unconscious and paralysed', h * 60); card.effect = `Unconscious and paralysed 4d4 = ${h} hours`; }
@@ -332,7 +359,7 @@ function robotDevice(s, a, t, action, rng) {
         return;
     }
     if (action === 'slug') {
-        const r = physicalAttack({ ac: t.armorClass, hd: a.hd, damageDice: k.slug.dice, damageSides: 6, rng });
+        const r = physicalAttack({ ac: t.armorClass, hd: a.hd, damageDice: k.slug.dice, damageSides: 6, hitModifier: conditionChange(t, 'hitAgainst'), rng });
         const card = openCard(s, a, t, { kind: 'attack', via: k.slug.name, roll: r.roll, need: r.target, hit: r.hit, mods: [], basis: `${a.hd} HD vs AC ${t.armorClass}, ${Math.round(dist(a, t))} m` });
         note(s, `${a.name} → ${t.name}: ${k.slug.name} d20 ${r.roll} vs ${r.target} ${r.hit ? 'HIT' : 'MISS'}.`);
         if (!r.hit) { closeCard(s, card, t); return; }
@@ -373,12 +400,33 @@ function attack(s, a, t, p, rng) {
     const d = dist(a, t);
     observe(a, action);
     // Cover counts for blows that roll against armour class: weapons, natural attacks, the laser and directed physical mutation attacks (referee's ruling). Not mental attacks or area powers.
-    const directed = PHYSICAL_POWER_RULES[{ 'plant-16': 'physical-10', 'plant-33': 'physical-42' }[action] ?? action], rolled = ['laser', 'weapon', 'natural', 'plant-8'].includes(action) || !!directed && !directed.area, behind = rolled && !adjacent(a, t) ? coverOf(s, t) : null, shelter = behind?.solid ? behind : null, own = shelter ? { hit: shelter.hit } : null, ac = t.armorClass;
+    const directed = PHYSICAL_POWER_RULES[{ 'plant-16': 'physical-10', 'plant-33': 'physical-42' }[action] ?? action], rolled = ['laser', 'weapon', 'natural', 'plant-8', 'knockout'].includes(action) || !!directed && !directed.area, behind = rolled && !adjacent(a, t) ? coverOf(s, t) : null, shelter = behind?.solid ? behind : null, own = shelter ? { hit: shelter.hit } : null, ac = t.armorClass;
     if (shelter)
         note(s, `${t.name} is in solid cover: ${shelter.hit} to hit from a distance.`);
+    if (action === 'knockout') {
+        const why = knockoutBlock(a, t);
+        if (why) { note(s, `${a.name}: ${why}.`); return; }
+        addCondition(a, exposedCondition(s.round));
+        const w = a.equipment?.weaponId ? getWeapon(a.equipment.weaponId) : null, far = p.mode === 'missile' && d > (w?.range ?? 0) ? -5 : 0;
+        const bonus = (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + conditionChange(t, 'hitAgainst') + far;
+        let r;
+        if (w) r = equipmentAttack({ character: a, weaponId: 'club', targetAC: ac, large: t.large, distance: 0, mode: 'melee', fatigue: 0, situation: bonus, rng });
+        else { const roll = die(20, rng), need = naturalTarget(ac, 1); r = { roll, target: need, hit: roll + bonus + (a.effects?.hitModifier ?? 0) >= need }; }
+        const card = openCard(s, a, t, { kind: 'attack', via: `${w ? w.name : 'Fists'}: knock out`, mode: p.mode, roll: r.roll, need: r.target ?? null, hit: !!r.hit,
+            mods: mods([['DX', w ? dexterityHitModifier(a.attributes?.DX ?? 10) : 0], ['mutation', a.effects?.hitModifier], ...conditionMods(a), ['target exposed', conditionChange(t, 'hitAgainst')], ['cover', own?.hit], ['long range', far]]),
+            basis: `${w ? 'as a club, WC 1' : 'natural, Matrix II column 1'} vs AC ${ac}; no damage` });
+        note(s, `${a.name} tries to knock ${t.name} out (no damage): d20 ${r.roll} vs ${r.target} ${r.hit ? 'HIT' : 'MISS'}. ${a.name} is exposed: +3 to hit them until their next turn.`);
+        if (r.hit) {
+            const cn = t.attributes?.CN ?? 10, c = attributeCheck(cn, 5, rng);
+            if (c.success) { note(s, `${t.name} checks CN ${cn} x 5: d100 ${c.roll} vs ${c.target}, and shrugs it off.`); card.effect = `CN x 5: d100 ${c.roll} vs ${c.target}, shrugged off`; }
+            else { const m = die(10, rng); card.effect = `CN x 5: d100 ${c.roll} vs ${c.target}, unconscious ${m} minute${m === 1 ? '' : 's'}`; makeHelpless(s, t, 'unconscious', m); }
+        }
+        closeCard(s, card, t);
+        return;
+    }
     if (action === 'laser') {
-        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: 0, hitModifier: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + (a.effects?.hitModifier ?? 0) + (a.effects?.weaponHitModifier ?? 0) + (a.effects?.intuitionHit ?? 0), distance: d, deflections: t.laserDeflections ?? 0, rng });
-        const card = openCard(s, a, t, { kind: 'attack', via: a.artifact.definition?.name ?? 'Laser', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit && !r.deflected, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit]]), basis: `vs AC ${ac}, ${Math.round(d)} m`, reason: !r.works ? 'fails to operate' : r.deflected ? 'deflected' : null, note: `${r.artifact.charges} shots left` });
+        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: 0, hitModifier: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + conditionChange(t, 'hitAgainst') + (a.effects?.hitModifier ?? 0) + (a.effects?.weaponHitModifier ?? 0) + (a.effects?.intuitionHit ?? 0), distance: d, deflections: t.laserDeflections ?? 0, rng });
+        const card = openCard(s, a, t, { kind: 'attack', via: a.artifact.definition?.name ?? 'Laser', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit && !r.deflected, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['target exposed', conditionChange(t, 'hitAgainst')], ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit]]), basis: `vs AC ${ac}, ${Math.round(d)} m`, reason: !r.works ? 'fails to operate' : r.deflected ? 'deflected' : null, note: `${r.artifact.charges} shots left` });
         a.artifact = r.artifact;
         t.laserDeflections = r.deflections;
         note(s, `${a.name}: laser ${!r.works ? 'fails to operate' : r.deflected ? 'deflected' : r.hit ? 'hits' : 'misses'}; ${a.artifact.charges} shots left.`);
@@ -391,7 +439,7 @@ function attack(s, a, t, p, rng) {
     }
     if (action === 'weapon') {
         const f = weaponFatigue(a), w = getWeapon(a.equipment.weaponId), card = openCard(s, a, t, { kind: 'attack', via: w.name, mode: p.mode, note: p.secondBlow ?? null });
-        const r = equipmentAttack({ character: a, weaponId: a.equipment.weaponId, targetAC: ac, large: t.large, distance: d, mode: p.mode, fatigue: f, situation: (own?.hit ?? 0) + conditionChange(a, 'hitModifier'), rng });
+        const r = equipmentAttack({ character: a, weaponId: a.equipment.weaponId, targetAC: ac, large: t.large, distance: d, mode: p.mode, fatigue: f, situation: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + conditionChange(t, 'hitAgainst'), rng });
         resultRoll(s, a, t, r);
         if (f)
             note(s, `Fatigue reduces weapon class by ${f}.`);
@@ -399,7 +447,7 @@ function attack(s, a, t, p, rng) {
             hurt(s, t, r.damage, a, { damageDice: r.damageDice });
         const prof = weaponDamageProfile(a, w.id, t.large);
         Object.assign(card, { roll: r.roll, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null,
-            mods: mods([['DX', dexterityHitModifier(a.attributes?.DX ?? 10)], ['mutation', a.effects?.hitModifier], ...conditionMods(a), ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit], ['long range', r.rangePenalty]]),
+            mods: mods([['DX', dexterityHitModifier(a.attributes?.DX ?? 10)], ['mutation', a.effects?.hitModifier], ...conditionMods(a), ['target exposed', conditionChange(t, 'hitAgainst')], ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit], ['long range', r.rangePenalty]]),
             basis: `WC ${r.effectiveWC ?? w.wc}${f ? ` (${w.wc} − ${f} tired)` : ''} vs AC ${ac}${p.mode === 'missile' ? `, ${Math.round(d)} m` : ''}${t.large ? ', large target' : ''}`,
             ...(r.hit ? { damage: { dice: diceText(prof.count, prof.sides, prof.extra, prof.flat), total: t.lastDamage } } : {}) });
         closeCard(s, card, t);
@@ -426,11 +474,11 @@ function attack(s, a, t, p, rng) {
     if (action === 'natural' || action === 'plant-8') {
         const [n, sides] = action === 'plant-8' ? [1, 8] : a.natural;
         const card = openCard(s, a, t, { kind: 'attack', via: action === 'plant-8' ? 'Carnivorous jaws' : a.naturalName ?? 'Natural attack', note: p.secondBlow ?? null });
-        const r = physicalAttack({ ac, hd: a.hd, damageDice: Math.max(1, n), damageSides: sides, hitModifier: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + (a.effects?.hitModifier ?? 0), rng });
+        const r = physicalAttack({ ac, hd: a.hd, damageDice: Math.max(1, n), damageSides: sides, hitModifier: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + conditionChange(t, 'hitAgainst') + (a.effects?.hitModifier ?? 0), rng });
         resultRoll(s, a, t, r);
         if (r.hit && n > 0)
             hurt(s, t, r.damage + moreDice(a, rng), a, { damageDice: n });
-        Object.assign(card, { roll: r.roll, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['cover', own?.hit]]), basis: `${a.hd} HD vs AC ${ac}`, ...(r.hit && n > 0 ? { damage: { dice: diceText(n, sides), total: t.lastDamage } } : {}) });
+        Object.assign(card, { roll: r.roll, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['target exposed', conditionChange(t, 'hitAgainst')], ['cover', own?.hit]]), basis: `${a.hd} HD vs AC ${ac}`, ...(r.hit && n > 0 ? { damage: { dice: diceText(n, sides), total: t.lastDamage } } : {}) });
         if (r.hit && action === 'natural' && a.poison) {
             observe(a, 'poison');
             exposure(s, a, t, 'poison', a.poison.intensity, rng, a.poison);
@@ -464,8 +512,8 @@ function attack(s, a, t, p, rng) {
     a.uses[action] = s.round;
     const targets = rule.area ? s.actors.filter(x => x.id !== a.id && active(x)).filter(x => dist(a, x) <= rule.range) : [t];
     if (!rule.area) {
-        const raw = die(20, rng), hit = raw + (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + (a.effects?.hitModifier ?? 0), threshold = naturalTarget(ac, a.hd);
-        const card = openCard(s, a, t, { kind: 'attack', via: rule.name ?? alias, roll: raw, need: threshold, hit: hit >= threshold, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['cover', own?.hit]]), basis: `${a.hd} HD vs AC ${ac}` });
+        const raw = die(20, rng), hit = raw + (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + conditionChange(t, 'hitAgainst') + (a.effects?.hitModifier ?? 0), threshold = naturalTarget(ac, a.hd);
+        const card = openCard(s, a, t, { kind: 'attack', via: rule.name ?? alias, roll: raw, need: threshold, hit: hit >= threshold, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['target exposed', conditionChange(t, 'hitAgainst')], ['cover', own?.hit]]), basis: `${a.hd} HD vs AC ${ac}` });
         note(s, `${a.name}: power attack d20 ${hit} vs ${threshold}.`);
         closeCard(s, card, t);
         if (hit < threshold)
@@ -538,6 +586,12 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
         note(s, `${a.name} uses Total Healing: ${before} to ${a.hp} HP.`);
     }
     return;
+} if (p.action === 'rouse' || p.action === 'tieUp') {
+    const t = s.actors.find(x => x.id === p.targetId);
+    if (!t || t.hp <= 0 || t.captive || !adjacent(a, t) || helplessOf(t)?.why !== 'unconscious') { note(s, `${a.name}: no one to ${p.action === 'rouse' ? 'rouse' : 'tie up'} there.`); return; }
+    if (p.action === 'rouse') { removeCondition(t, 'helpless'); t.stun = 0; note(s, `${a.name} rouses ${t.name} with water, a slap and a shake. ${t.name} comes round.`); }
+    else { t.captive = true; note(s, `${a.name} ties up ${t.name}: a prisoner.`); }
+    return;
 } const t = s.actors.find(x => x.id === p.targetId); try {
     attack(s, a, t, p, rng);
     if (a.effects.attacksPerRound > 1 && ['weapon', 'natural', 'plant-8'].includes(p.action) && t && active(t))
@@ -595,7 +649,8 @@ export function resolveRound(state, plan, { rng = Math.random } = {}) {
         s.status = 'withdrawn';
     else if (enemies.every(a => !active(a))) {
         s.status = 'victory';
-        s.xpAwarded = enemies.filter(a => a.hp === 0).reduce((n, a) => n + (a.xpValue ?? a.maxHp), 0);
+        takePrisoners(s);
+        s.xpAwarded = enemies.filter(a => a.hp === 0 || a.captive).reduce((n, a) => n + (a.xpValue ?? a.maxHp), 0);
         p.experience += s.xpAwarded;
     }
     if (s.status === 'active') {
@@ -735,7 +790,8 @@ else if (p.fled)
     s.status = 'withdrawn';
 else if (enemies(s).every(a => !active(a))) {
     s.status = 'victory';
-    s.xpAwarded = enemies(s).filter(a => a.hp === 0).reduce((n, a) => n + (a.xpValue ?? a.maxHp), 0);
+    takePrisoners(s);
+    s.xpAwarded = enemies(s).filter(a => a.hp === 0 || a.captive).reduce((n, a) => n + (a.xpValue ?? a.maxHp), 0);
     p.experience += s.xpAwarded;
 } if (s.status === 'active') {
     s.round++;

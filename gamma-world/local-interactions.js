@@ -7,7 +7,7 @@ const key=p=>`${p.x},${p.y}`;
 const nearby=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<=1.01;
 const records=(entry,scene)=>entry?.localObjects?.[scene.id]??{};
 export function localObjects(entry,scene){
-    return [...(scene.objects??[]),...sceneActors(entry,scene).filter(a=>!living(a)&&!a.fled).map(a=>({id:`corpse:${a.id}`,kind:'corpse',name:`${a.name} remains`,x:a.x,y:a.y,items:a.equipment?.weaponId?[{id:`salvage:${a.id}`,name:`Recovered ${getWeapon(a.equipment.weaponId).name}`,weaponId:a.equipment.weaponId}]:[]}))].filter(o=>isRevealed(entry,scene,o)).map(o=>({...o,...records(entry,scene)[o.id]}));
+    return [...(scene.objects??[]),...sceneActors(entry,scene).filter(a=>!living(a)&&!a.fled).map(a=>({id:`corpse:${a.id}`,kind:'corpse',name:a.captive?`${a.name}, bound prisoner`:`${a.name} remains`,x:a.x,y:a.y,items:a.equipment?.weaponId?[{id:`salvage:${a.id}`,name:`Recovered ${getWeapon(a.equipment.weaponId).name}`,weaponId:a.equipment.weaponId}]:[]}))].filter(o=>isRevealed(entry,scene,o)).map(o=>({...o,...records(entry,scene)[o.id]}));
 }
 export function localGeometry(entry,scene){
     const doors=(scene.objects??[]).filter(o=>o.kind==='door');if(!doors.length)return scene;
