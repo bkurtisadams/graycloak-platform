@@ -7,10 +7,10 @@ import { dexterityHitModifier, antidoteChance, die, dice, charisma, initiative, 
 export const GRID_METERS = 3;
 export const CREATURES = Object.freeze({
     badder: { name: 'Badder', meeting: 'roll', speaks: true, ac: 4, hd: 6, move: 12, ms: 16, dx: 18, intelligent: true, weapon: 'club', large: false, notes: 'Empathic and keen-nosed, but hard of hearing. They fight with clubs.' },
-    ark: { name: 'Ark', ac: 4, hd: 8, move: 15, ms: 10, dx: 10, intelligent: true, weapon: 'club', large: true, notes: 'Armed with club and shield. Not yet played: telekinesis, weather manipulation, life leech.' },
-    podog: { name: 'Podog', meeting: 'roll', ac: 5, hd: 4, move: 15, ms: null, dx: 10, intelligent: false, natural: [2, 6], large: true, notes: 'A wild podog: bites and slashes for 2d6, opens with a mimicked cry, and is immune to poison. Not yet played: mounted armour class, pack tactics, dual brains.' },
-    brutorz: { name: 'Brutorz', meeting: 'roll', speaks: true, ac: 7, hd: 14, move: 18, ms: 12, dx: 10, intelligent: true, natural: [3, 6], large: true, notes: 'Bites for 3d6. Not yet played: kicks, precognition.' },
-    arn: { name: 'Arn', meeting: 'roll', ac: 9, hd: 8, move: 3, ms: null, dx: 10, intelligent: false, natural: [2, 6], large: false, notes: 'Fights on the ground when provoked. Not yet played: flight.' },
+    ark: { name: 'Ark', ac: 4, hd: 8, move: 15, ms: 10, dx: 10, intelligent: true, weapon: 'club', large: true, notes: 'Armed with club and shield. Left to the referee: telekinesis, weather manipulation, life leech.' },
+    podog: { name: 'Podog', meeting: 'roll', ac: 5, hd: 4, move: 15, ms: null, dx: 10, intelligent: false, natural: [2, 6], large: true, notes: 'A wild podog: bites and slashes for 2d6, opens with a mimicked cry, and is immune to poison. Left to the referee: mounted armour class, pack tactics, dual brains.' },
+    brutorz: { name: 'Brutorz', meeting: 'roll', speaks: true, ac: 7, hd: 14, move: 18, ms: 12, dx: 10, intelligent: true, natural: [3, 6], large: true, notes: 'Bites for 3d6. Left to the referee: kicks, precognition.' },
+    arn: { name: 'Arn', meeting: 'roll', ac: 9, hd: 8, move: 3, ms: null, dx: 10, intelligent: false, natural: [2, 6], large: false, notes: 'Fights on the ground when provoked. Left to the referee: flight.' },
 });
 const weaponStart = { 'battle-axe': 14, 'hand-axe': 14, arrow: 15, crossbow: 15, club: 15, dagger: 18, flail: 12, javelin: 16, lance: 14, mace: 14, 'morning-star': 13, polearm: 12, 'sling-bullet': 18, 'sling-stone': 18, spear: 16, 'long-sword': 14, 'short-sword': 14, 'two-handed-sword': 11 };
 export function fatigueFactor({ weaponId, armorAC = 10, rounds = 0, rest = 0, PS = 10, synthetic = false }) { integer(rounds, 0, 100000); integer(rest, 0, 100000); if (synthetic)

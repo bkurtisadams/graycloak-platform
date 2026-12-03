@@ -549,3 +549,7 @@
 #combatBar.waiting { opacity: .6; pointer-events: none; cursor: progress; }
 
 #board.living-map.has-image .cell.wall {background:rgba(11, 16, 12, .22) !important;}
+
+/* A fight on a facility map keeps the fog (v0.6.71). */
+#board.combat .cell.unexplored {background:#111914!important;border-color:#18211b!important;box-shadow:none!important;color:transparent!important;}
+#board.combat .cell.unexplored > * {visibility:hidden!important;}

@@ -106,7 +106,9 @@ export function advanceLiving(entry,scene,{otherOccupants=[],elapsedSeconds=null
         if(contact&&elapsedSeconds!=null)for(const a of actors)if(a.patrolCredit!=null)a.patrolCredit=Math.min(a.patrolCredit,(scene.cellMeters??3)*Math.SQRT2);
     }
     const next={...entry,livingScenes:{...entry.livingScenes,[scene.id]:{...old,actors}}};
-    if(contact)next.pendingEncounter=pending(scene,contact.g,actors,contact.g.disposition==='hostile');
+    // Being seen opens a meeting, whatever the group's disposition: the reaction roll decides (ruling: reaction rolls
+    // at every meeting, 27 Nov 2026; applied to facility creatures 3 Dec 2026). Only the player's own Initiate is hostile.
+    if(contact)next.pendingEncounter=pending(scene,contact.g,actors,false);
     return {entry:next,detected:contact?.seen??null};
 }
 export function requestLivingEncounter(entry,scene,{hostile,targetId=null}={}) {

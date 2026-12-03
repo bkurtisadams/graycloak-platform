@@ -17,7 +17,33 @@ function feedOf() {
     if (feed && hooked !== feed) { hooked = feed; feed.addEventListener('scroll', () => { if (feed.clientHeight) follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40; }); }
     return feed;
 }
-function toBottom() { const feed = feedOf(); if (feed && follow) feed.scrollTop = feed.scrollHeight; }
+function toBottom() { const feed = feedOf(); if (feed && follow) feed.scrollTop = feed.scrollHeight; keep(); }
+// The feed is kept per character in this browser (v0.6.71), so a reload does not wipe it: the last 150 lines, as
+// drawn (text was set as text, so the saved markup holds no markup of its own). Choices are never kept.
+const FEED_KEY = id => `graycloak.gw.feed.${id}`;
+let keepTimer = null;
+function keep() {
+    if (keepTimer || typeof setTimeout !== 'function') return;
+    keepTimer = setTimeout(() => {
+        keepTimer = null;
+        const id = currentEntry()?.id, feed = $('messages');
+        if (!id || !feed) return;
+        try { localStorage.setItem(FEED_KEY(id), JSON.stringify([...feed.children].filter(n => !n.classList.contains('choices')).slice(-150).map(n => n.outerHTML))); } catch { /* storage full or unavailable */ }
+    }, 400);
+}
+// Puts back a character's saved feed; returns how many lines came back.
+function restore(id) {
+    const feed = feedOf();
+    if (!feed || !id) return 0;
+    let lines = [];
+    try { lines = JSON.parse(localStorage.getItem(FEED_KEY(id)) || '[]'); } catch { lines = []; }
+    const t = document.createElement('template');
+    t.innerHTML = lines.filter(x => typeof x === 'string').join('');
+    for (const n of t.content.querySelectorAll('script,iframe,object,embed,[onload],[onclick],[onerror]')) n.remove();
+    feed.replaceChildren(...t.content.children);
+    follow = true; toBottom();
+    return feed.children.length;
+}
 // `at`: a game time in total minutes, for a line about something that happened earlier than now (a check made at the
 // start of a long step); otherwise the character's clock.
 function stamp(at = null) {
@@ -87,5 +113,5 @@ function choices(options) {
     follow = true; toBottom();
 }
 
-return { post, postCard, choices, toBottom, resetStamp: () => { lastStampDay = null; } };
+return { post, postCard, choices, toBottom, restore, resetStamp: () => { lastStampDay = null; } };
 }

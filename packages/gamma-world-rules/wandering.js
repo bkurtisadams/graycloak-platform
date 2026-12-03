@@ -86,6 +86,6 @@ export function playableCreature(bestiary, name) {
     if (aura) { used.add(aura); definition.radiate = { intensity: Number(INTENSITY.exec(aura.d)[1]), range: Number(/(\d+)m radius/.exec(aura.d)[1]) }; said.push(`${aura.n} intensity ${definition.radiate.intensity}, ${definition.radiate.range} m`); }
     if (drain && definition.poison?.paralytic) { used.add(drain); definition.drain = Number(/^(\d+)hp/.exec(drain.d)[1]); said.push(`${drain.n} ${definition.drain} a turn on a paralysed victim`); }
     const unplayed = [...attacks.filter(a => !used.has(a)).map(a => a.n), ...(c.mutations ?? [])];
-    definition.notes = `${said.join('; ')}.${unplayed.length ? ` Not yet played: ${unplayed.join(', ')}.` : ''}`;
+    definition.notes = `${said.join('; ')}.${unplayed.length ? ` Left to the referee: ${unplayed.join(', ')}.` : ''}`;
     return { key, definition };
 }

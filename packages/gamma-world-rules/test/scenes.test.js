@@ -54,7 +54,7 @@ test('random encounters: one d6 each day and night, a six sets the hour, then d2
 test('bestiary creatures with a dice attack can be fought; the rest are reported, not invented', () => {
   const yexil = gw.playableCreature(region.bestiary, 'Yexil');
   assert.deepEqual([yexil.definition.ac, yexil.definition.hd, yexil.definition.natural, yexil.definition.large], [6, 10, [3, 6], true]);
-  assert.match(yexil.definition.notes, /Not yet played: Eye laser/);
+  assert.match(yexil.definition.notes, /Left to the referee: Eye laser/);
   assert.equal(gw.playableCreature(region.bestiary, 'Badder').definition, gw.CREATURES.badder);
   assert.equal(gw.playableCreature(region.bestiary, 'Horl Choo').definition.natural.join('d'), '3d6');
   for (const name of ['Hisser', 'Perth', 'Android', 'Tribesmen', 'Cryptic Alliance', 'Robotic Unit', 'Kep', 'Zarn', 'Win Seen', 'Barl Nep']) assert.equal(gw.playableCreature(region.bestiary, name), null, name);

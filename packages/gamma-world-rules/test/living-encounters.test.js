@@ -33,7 +33,7 @@ test('patrol step respects walls, player and other occupied cells; detection req
 });
 
 test('contact interrupts exploration with an atomic pending encounter; combat retains positions, IDs and rolled HP',()=>{
-  const e=detectParty(), actors=sceneActors(e,scene);assert.equal(e.pendingEncounter.livingScene,scene.id);assert.equal(e.pendingEncounter.hostile,true);
+  const e=detectParty(), actors=sceneActors(e,scene);assert.equal(e.pendingEncounter.livingScene,scene.id);assert.equal(e.pendingEncounter.hostile,false,'being seen opens a meeting (reaction roll)');
   assert.deepEqual(advanceLiving(e,scene),{entry:e,detected:null});
   const field=livingField(e,scene);assert.equal(field.sceneId,scene.id);
   const ally={...character(),name:'Ally',companionId:'test-ally'};

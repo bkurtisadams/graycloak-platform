@@ -151,7 +151,7 @@ const printedByCharacter = new Map();
 // The device the world-bar Experiment and Install buttons act on: the first not yet identified, or the first identified one.
 const device = () => artifactItems(entry).find(i => !i.artifact.identified) ?? null;
 const identifiedDevice = () => artifactItems(entry).find(i => i.artifact.identified) ?? null;
-const { post, postCard, choices, resetStamp, toBottom } = createGameFeed({ currentEntry: () => entry, $, el });
+const { post, postCard, choices, resetStamp, toBottom, restore: restoreFeed } = createGameFeed({ currentEntry: () => entry, $, el });
 function showTab(name) {
     for (const [tab, pane] of [['chatTab', 'chat'], ['eventsTab', 'events'], ['partyTab', 'partyPane'], ['bagTab', 'bagPane']]) {
         const on = tab === name + 'Tab';
@@ -356,7 +356,7 @@ catch (e) {
     say(e.message + ' — open Character Select to continue.');
 } render(); }
 function opened() {
-    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Select your token, then drag it or use movement keys. On hexes use Q W E / Z S C (A/D also work). Click a landmark to plan a route; Enter travels there.');
+    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Click a place or a square to plan a route, then Go (or press Enter). Step with W A S D or the arrow keys (Q E Z C for diagonals; on hexes Q W E / Z S C). Click a creature to target it; right-click it for more.');
 }
 // Once the connection is up: signed in as the character's player, the server opens it and play goes on; otherwise it
 // waits for a sign-in (play here would not be kept).
@@ -484,7 +484,11 @@ function takeStep(p) {
     // Inside a facility: searching, sneaking and the creatures that live there (actions.js 'localStep').
     let r;
     try { entry = updateEntry(entry.id, e => (r = runAction(e, 'localStep', { x: p.x, y: p.y, pace: pace() })).entry); }
-    catch (err) { stop(); render(); say(err.message); return true; }
+    catch (err) {
+        // A creature has stepped into the way since the route was planned: plan again from here (v0.6.71).
+        if (/blocked by an actor/.test(err.message)) { const again = wayTo(sc, path?.length ? path[path.length - 1] : p); if (again?.length) { path = again; return false; } }
+        stop(); render(); say(/blocked by an actor/.test(err.message) ? 'Something is in the way.' : err.message); return true;
+    }
     return inside(r);
 }
 // What a step inside a facility says happened: its lines, and a fight or a reason to stop.
@@ -523,7 +527,7 @@ function sleep(forced = false) {
     render();
     return false;
 }
-const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${(s.kind !== 'place' || s.villageAction) && !act.disabled ? ` Press ${act.textContent} (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : s.villageAction === 'store' ? 'buy travel supplies' : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
+const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${(s.kind !== 'place' || s.villageAction) && !act.disabled ? ` Use ${act.textContent} on the action bar (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : s.villageAction === 'store' ? 'buy travel supplies' : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
 // Online, on the open maps, the server walks the route with its own dice (travel-rules.js) and the token then follows
 // the steps it took; the walk is the server's, so it cannot be stopped partway once sent.
 async function walkOnline(route) {
@@ -580,7 +584,7 @@ function keyStep(key) {
     if(!to)return false;
     stop();selected=null;hovered=null;
     const route=wayTo(sc,to);
-    if(!route||route.length!==1){render();say('You cannot go that way.');return true;}
+    if(!route||route.length!==1){const who=sc.interior?visibleActors().find(a=>a.x===to.x&&a.y===to.y):null;render();say(who?`${who.name} is in the way.`:'You cannot go that way.');return true;}
     if(travelOnline()){walkOnline([to]);return true;}
     if(onlineHere()){walkInside([to]);return true;}
     try{if(takeStep(to))return true;render();arrived();}catch(err){say(err.message);}
@@ -633,12 +637,15 @@ $('chatForm').onsubmit = e => { e.preventDefault(); const msg = $('chatText').va
     post('me', msg, c?.name || 'You');
 } $('chatText').value = ''; };
 try {
-    for (const line of JSON.parse(localStorage.getItem('graycloak.gw.chat.local') || '[]')) {
+    // The character's own feed comes back from this browser (v0.6.71); without one, the old local chat lines.
+    const kept = entry ? restoreFeed(entry.id) : 0;
+    if (!kept) for (const line of JSON.parse(localStorage.getItem('graycloak.gw.chat.local') || '[]')) {
         const at = line.indexOf(': ');
         if (at > 0) post('me', line.slice(at + 2), line.slice(0, at)); else post('me', line);
     }
     refresh();
-    if (c) post('system', `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1}, ${homeScene()?.name ?? 'Eden Valley'}.`);
+    // A survivor who has never moved is new: point them at Mara.
+    if (c) post('system', entry.steps || kept ? `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1}, ${homeScene()?.name ?? 'Eden Valley'}.` : `Welcome to Eden Valley, ${c.name || 'survivor'}. Mara keeps the trading post here: press Talk (1) to ask her where to begin.`);
     if (!serverOnly && c && (entry?.encounter || entry?.pendingEncounter)) queueMicrotask(()=>beginCombat());
 }
 catch (e) {
@@ -830,9 +837,20 @@ function maraTopics() {
         ['Trade', () => { if (leftTown()) return; showTrade(); }],
         ['Look for companions', () => seek()],
         ['Rest one day', () => restAt(false), c?.species === 'robot'],
-        ['Rest until healed', () => restAt(true), c?.species === 'robot'],
+        ['Rest until healed', () => confirmRest(), c?.species === 'robot'],
         ['Repair', () => restAt(false), c?.species !== 'robot'],
     ]);
+}
+// Resting until healed can pass many days on the survivor's own clock: say how many first (v0.6.71). The count is the
+// one settlement.js rest() uses.
+function confirmRest() {
+    if (leftTown()) return;
+    const daily = (c.effects.photosynthesis ? 4 : 1) + (c.effects.regenerationPerDay ?? 0), worst = (entry.party ?? []).reduce((n, m) => Math.max(n, m.damage ?? 0), 0);
+    const days = Math.max(Math.ceil((c.maxHp - c.hp) / daily), worst);
+    if (days <= 1) { restAt(true); return; }
+    const wages = (entry.party ?? []).some(m => m.wage) ? ' Hirelings are paid for every day.' : '';
+    post('system', `Resting until healed takes ${days} days, to Day ${(entry.days ?? 0) + days + 1}.${wages}`);
+    choices([[`Rest ${days} days`, () => restAt(true)], ['Rest one day instead', () => restAt(false)], ['Cancel', () => maraTopics()]]);
 }
 function clearTownChoices() { $('messages').querySelector('.choices')?.remove(); }
 function leftTown() {

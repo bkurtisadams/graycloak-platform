@@ -1,5 +1,8 @@
 import { readiedArtifact, antidoteDoses } from './items.js';
 import {characterFor} from './settlement.js';
+import { knownCells } from './discovery.js';
+import { hasScene, getScene } from './scenes.js';
+import { localGeometry } from './local-interactions.js';
 import { fightResult, fighterOf, GIFT } from './fight-rules.js';
 // Combat as a scene of the play screen: the fight is drawn on the shared board, with the shared frames and action bar.
 // Sequenced encounters activate one combatant at a time; legacy saves retain half-round controls.
@@ -129,9 +132,11 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         // Online, a fight already on the server opens as it is: nothing is saved here (the server keeps it).
         if (campaign && old && sending()) state = old;
         else commit(staged ? fresh : !old && (campaign ? activationMode : setup.activationMode) ? gw.beginSequenced(fresh,{rng}) : gw.beginInteractive(fresh, { rng }), old);
-        targetId = initialTarget&&fresh.actors.some(a=>a.id===initialTarget&&alive(a))?initialTarget:null; chosenTarget = targetId;
+        // A fight resumed after a reload keeps its target and auto-attack (v0.6.71).
+        const keptAim = old ? readAim() : null;
+        targetId = initialTarget&&fresh.actors.some(a=>a.id===initialTarget&&alive(a))?initialTarget:keptAim && state.actors.some(a=>a.id===keptAim.targetId&&alive(a))?keptAim.targetId:null; chosenTarget = targetId;
         selection.select('player'); lastTokenClick = null; lastTrackerClick = null; trackerInspectedAt=0; closeMenu(); focusActive();
-        auto = null;
+        auto = keptAim?.auto && keptAim.auto.targetId === targetId ? keptAim.auto : null;
         printed = old ? Math.min(initialPrinted, state.log.length) : 0;
         scene = { id: 'combat', name: 'Combat', layout: 'square', cols: state.width, rows: state.height, open: { x: 0, y: 0, cols: state.width, rows: state.height }, cellMeters: 3, scale: { cells: 2, label: '6 m' }, sites: [], blocked: new Set(state.blocked.map(b => `${b.x},${b.y}`)), parent: null, home: state.field?.sceneId ?? null };
         const board = $('board');
@@ -277,6 +282,9 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         showMovePreview(board,point,path,label,a);guidance(label);
     }
     const foeOf = id => { const a = state?.actors.find(a => a.id === id), me = sequenced() ? acting() : player(); return campaign && !staged && alive(a) && !!me && a.side !== me.side && (!campaign || a.side === 'right'); };
+    const AIM_KEY = () => campaign ? `graycloak.gw.aim.${characterId}` : null;
+    function readAim() { try { return AIM_KEY() ? JSON.parse(localStorage.getItem(AIM_KEY()) || 'null') : null; } catch { return null; } }
+    function keepAim() { try { if (AIM_KEY()) localStorage.setItem(AIM_KEY(), JSON.stringify({ targetId, auto })); } catch { /* storage unavailable */ } }
     function select(id) { if (id !== targetId) auto = null; targetId = id; if (id == null) chosenTarget = null; else if (state?.actors.find(a => a.id === id)?.side === 'right') chosenTarget = id; }
     function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id===targetId?null:hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
     const injury = a => a.hp <= 0 ? 'Down' : a.helpless ? a.helpless.why[0].toUpperCase() + a.helpless.why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
@@ -295,22 +303,34 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         box.append(b);
         host.append(box);
     }
+    // A fight on a facility map keeps its fog (v0.6.71): only ground the survivor has seen, or sees from where they now
+    // stand, is drawn; the fighters themselves always show.
+    function fogCells() {
+        try {
+            const id = state.field?.sceneId, p = player();
+            if (!campaign || !entry || !id || !hasScene(id) || !p) return null;
+            const sc = localGeometry(entry, getScene(id));
+            return sc.exploration ? knownCells({ ...entry, position: { x: p.x, y: p.y } }, sc, characterFor(entry)) : null;
+        } catch { return null; }
+    }
     function drawBoard(ended) {
-        const reachable = !ended&&!staged&&canControl()?gw.interactiveReachable(state,movePace):new Set(), cells=[];
+        const fog = fogCells(), reachable = !ended&&!staged&&canControl()?gw.interactiveReachable(state,movePace):new Set(), cells=[];
         const cover = new Map((state.cover ?? []).map(c => [`${c.x},${c.y}`, c.kind])), labels = new Map((state.field?.labels ?? []).map(l => [`${l.x},${l.y}`, l.name]));
         const feature = gw.GROUND_FEATURES[state.field?.ground] ?? gw.GROUND_FEATURES.open, interior = state.field?.ground === 'interior';
         for (let y = 0; y < state.height; y++)
             for (let x = 0; x < state.width; x++) {
                 const k = `${x},${y}`, a = state.actors.find(a => !a.fled && a.x === x && a.y === y && a.hp > 0) ?? state.actors.find(a => !a.fled && a.x === x && a.y === y);
                 const wall = gw.blockedCell(state, x, y), kind = cover.get(k), label = labels.get(k);
-                const cell = make('button', '', ['cell', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', reachable.has(k) ? 'reachable' : '', a ? 'actor' : '', a && a.id === selection.id ? 'selected' : '', a?.id === targetId && a ? 'targeted-unit' : '', a?.id === 'player' ? 'pc' : '', sequenced() && !ended && a?.id === state.sequence.activeId ? 'active-unit' : ''].filter(Boolean).join(' '));
+                const hidden = fog && !a && !fog.has(k);
+                const cell = make('button', '', ['cell', hidden ? 'unexplored' : '', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', reachable.has(k) ? 'reachable' : '', a ? 'actor' : '', a && a.id === selection.id ? 'selected' : '', a?.id === targetId && a ? 'targeted-unit' : '', a?.id === 'player' ? 'pc' : '', sequenced() && !ended && a?.id === state.sequence.activeId ? 'active-unit' : ''].filter(Boolean).join(' '));
                 cell.type = 'button';
                 cell.dataset.x = x;
                 cell.dataset.y = y;
                 const what = wall ? (interior ? 'Wall' : feature.blocker) : kind ? `${interior ? gw.COVER[kind].label[0].toUpperCase() + gw.COVER[kind].label.slice(1) : feature[kind]} (${gw.COVER[kind].label}: ${gw.COVER[kind].effect})` : label ?? '';
                 if (what) { cell.title = what; cell.dataset.what = what; }
                 cell.setAttribute('aria-label', a ? `${a.name}, ${a.side === 'left' ? a.hp + ' HP' : injury(a)}, column ${x + 1}, row ${y + 1}${kind ? `, in ${gw.COVER[kind].label}` : ''}` : `${what ? what + ', ' : ''}column ${x + 1}, row ${y + 1}`);
-                if (label && !a) cell.append(make('span', label, 'site-label'));
+                if (hidden) { cell.title = 'Unexplored'; delete cell.dataset.what; cell.setAttribute('aria-label', 'Unexplored'); }
+                if (label && !a && !hidden) cell.append(make('span', label, 'site-label'));
                 if (a) {
                     cell.dataset.actor = a.id;
                     cell.append(make('span', (a.name || 'P')[0].toUpperCase() + (a.side === 'right' ? a.name.match(/\d+$/)?.[0] ?? '' : ''), `token ${a.side === 'right' ? 'npc' : a.ally ? 'ally' : ''} ${a.hp <= 0 || a.fled ? 'dead' : a.helpless ? 'dead helpless' : ''}${auto?.targetId === a.id ? ' marked' : ''}`));
@@ -507,7 +527,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             : auto ? (error ? `${error}. Move into range and the attack follows.` : 'Auto-attack is on: Space or a step in range swings again. Escape stops it.')
             : error ? `${error}. Move into range or choose another action.` : 'Press 1 to attack. After that the attack repeats each round you pass with Space.');
         while (printed < state.log.length) { const card = state.cards?.find(c => c.at === printed && c.end > c.at); if (card) { addCard(card); printed = card.end; } else addEvent(state.log[printed++]); }
-        if (!mounting) onChange?.(state, selection.id, targetId);
+        keepAim(); if (!mounting) onChange?.(state, selection.id, targetId);
         scheduleAI();
     }
     function onClick(e) {
