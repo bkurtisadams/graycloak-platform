@@ -217,3 +217,5 @@ export function wizardRestore(id){const e=readCampaign().characters[id];if(!e||e
 export function wizardName(name){if(!draft)throw Error('Generate attributes first.');draft.character.name=String(name).trim();update();}
 export function wizardSave(final=false){saveRoster();updateEntry(recordId,e=>({...e,wizardDraft:!final}));return recordId;}
 gearInfo();
+// A suggested name (v0.6.74): fills the Name box; click again for another.
+if (typeof document !== 'undefined' && $('randomName')) $('randomName').onclick = () => { $('name').value = gw.randomName(); $('name').dispatchEvent(new Event('input')); };
