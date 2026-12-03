@@ -94,6 +94,18 @@ test("walking: a day toward Fosscraig by the track arrives; the hexes become kno
   assert.ok(!chat(g.store, "ann").some((e) => /The referee let/.test(e.text)), "a ruling is the referee's own");
 });
 
+test("starting a march on a mapped track skips the lost roll", async () => {
+  const g = game(), id = await brom(g);
+  const { m, c } = await walkDay(g, "bob", id, { dir: "NE" });
+  assert.equal(m.place, "Fosscraig");
+  assert.equal(c.ok, true, c.error);
+  g.setDice(1, 4); // would send a party starting in trackless mountains south
+  const back = await g.call("bob", { op: "move", id, path: [{ q: 1, r: -1 }] });
+  assert.equal(back.ok, true, back.error);
+  assert.equal(back.lost, false);
+  assert.deepEqual(back.end, { q: 1, r: -1 });
+});
+
 test("lost in the woods: the die picks the direction; six days then rest; camp rolls twice", async () => {
   const g = game(); const id = await brom(g);
   let { m: r, c } = await walkDay(g, "bob", id, { dir: "NW" }); assert.equal(r.ok, true, r.error); assert.equal(c.ok, true, c.error); // lost (clear never); the night's d6=1: nothing
@@ -101,6 +113,8 @@ test("lost in the woods: the die picks the direction; six days then rest; camp r
   assert.equal(r.path.length, 2, "the clear hex and Kingwold by its track (1 + 1), the next wood (2) is too far");
   assert.equal(ch().where, "Kingwold"); assert.equal(ch().doing, "town", "a village: he's in town");
   assert.ok(g.store.docs.get(g.p.known).hexes["-3,0"], "a village teaches its ring");
+  const untracked = await g.call("kurt", { op: "paint", q: -2, r: 0, track: false });
+  assert.equal(untracked.ok, true, untracked.error);
   ({ m: r, c } = await walkDay(g, "bob", id, { dir: "NE" }, [1, 4])); // starting on woods: lost on a 1 → direction die 4 = S
   assert.equal(r.ok, true, r.error); assert.equal(r.lost, true); assert.equal(r.end.r, 1, "went S instead"); assert.equal(r.left, 0, "a lost party's day is spent");
   for (let d = 0; d < 4; d++) { ({ m: r, c } = await walkDay(g, "bob", id, { dir: "SE" }, [6])); assert.equal(r.ok, true, r.error); assert.equal(c.ok, true, c.error); }

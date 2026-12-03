@@ -205,6 +205,7 @@ test("expedition entry describes the charge for the current party", () => {
   assert.equal(cost(party("rowan")), "New expedition: 1 week");
   assert.equal(cost(party("bren", "rowan")), "New expedition members: 1 week each");
   assert.equal(cost(party("bren", "unseen")), "1 week for any new expedition members");
+  assert.equal(cost(party("rowan", "unseen")), "1 week for any new expedition members");
 });
 
 test("the Orders card shows the melee bonus on the blow it modifies", () => {

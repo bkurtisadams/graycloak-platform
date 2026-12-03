@@ -15,7 +15,7 @@
 //   party  {ids, with?}    these leave their parties and travel together: into the party of `with`, or as a new one led by the first
 //   lead   {id}            the leader's player hands the lead to a member
 //   move   {id, path|to|dir}  the party walks hex to hex within the day's factors (3 on foot; the first hex is always entered).
-//                          The first step of a day rolls for lost (a lost party walks its whole day where the die sends it);
+//                          The first step of a day off a track rolls for lost (a lost party walks its whole day where the die sends it);
 //                          walked hexes become known; ending on a village enters it and learns its ring. {ids} of several
 //                          not yet a party forms them first.
 //   camp   {id}            after walking: the day ends (the one wandering-monster check, daysWalked + 1). Without walking:
@@ -63,7 +63,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.581.00";
+export const SERVER_BUILD = "v1.584.09";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -621,7 +621,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const members = band.members, names = nameList(members);
         const waiting = members.find((c) => c.doing === "encounter");
         if (waiting) return refuse("bad-request", `${waiting.name} has an encounter waiting on the referee`);
-        const h0 = hexOf(band.leader), terrain0 = map.hexes[W.key(h0.q, h0.r)]?.t ?? "clear";
+        const h0 = hexOf(band.leader), startHex = map.hexes[W.key(h0.q, h0.r)], terrain0 = startHex?.t ?? "clear";
         const spent0 = P.daySpent(band), today = Math.max(...members.map((c) => dayOf(c, day0)));
         const asCh = members.map((ch) => ({ id: ch.id, ch }));
 
@@ -663,9 +663,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         if (!path?.length) return refuse("bad-request", "which way?");
         if (spent0 === 0) {
-          // the day begins: Book III's lost roll, by the terrain the party starts on; a lost party walks its day where the die sends it
+          // The day’s lost roll uses the starting terrain. A mapped track keeps the party oriented.
           day = today + 1;
-          lost = W.isLost(terrain0, d6());
+          lost = !startHex?.track && W.isLost(terrain0, d6());
           if (lost) { heading = W.lostDirection(d6()); path = line(h0, heading); }
         }
         const walk = W.walkPath({ from: h0, path, spent: spent0, hexAt });
