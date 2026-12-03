@@ -474,7 +474,7 @@
 #board.living-map .cell.local-actor.targeted-unit .token {box-shadow:0 0 0 3px #d77c66;}
 #board.living-map .cell.local-actor.targeted-unit .token-caption {display:block;}
 #board.living-map .cell.wall {background:#363d35;}
-#board.living-map .cell:not(.wall):not(.reachable):not(.site):not(.cover) {background-color:#6a7564;}
+#board.living-map:not(.has-image) .cell:not(.wall):not(.reachable):not(.site):not(.cover) {background-color:#6a7564;}
 
 /* Local exploration: distinct dispositions, persistent objects and door state. */
 #board.living-map .cell.local-neutral .token {background:#416a75;border-color:#9bd0d5;color:#edf9fb;}
@@ -546,3 +546,5 @@
 
 /* A fight command is with the server: the bar waits for its answer. */
 #combatBar.waiting { opacity: .6; pointer-events: none; cursor: progress; }
+
+#board.living-map.has-image .cell.wall {background:rgba(11, 16, 12, .22) !important;}

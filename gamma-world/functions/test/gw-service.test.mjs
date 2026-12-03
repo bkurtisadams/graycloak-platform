@@ -37,6 +37,25 @@ test('Mara records the annex lead and accepts the salvage report only in town af
     assert.match(report.reply, /lead the research.*Restorationists/);
 });
 
+test('Ape Village records Orra’s lead at the fire and sells only supplies at the storehouse', async () => {
+    const { call } = setup();
+    const village = getScene('ape-village');
+    const visitor = (id, site) => entry(id, {
+        ...startOf(village.id), position: sitePosition(village, site),
+    });
+    await call('u1', { op: 'upload', entry: visitor('ora', 'fire') });
+    await call('u1', { op: 'upload', entry: visitor('pip', 'store') });
+    const ask = id => call('u1', { op: 'act', id, name: 'apeVillageLead' });
+    assert.equal((await ask('ora')).records.character.data.quests.apeVillageDitroytLead, true);
+    assert.equal((await ask('pip')).code, 'failed-precondition');
+    const buyAt = (id, item) => call('u1', { op: 'trade', id, action: 'buy', args: { item } });
+    assert.equal((await buyAt('ora', 'supplies')).code, 'failed-precondition');
+    assert.equal((await buyAt('pip', 'dagger')).code, 'failed-precondition');
+    const supplies = await buyAt('pip', 'supplies');
+    assert.equal(supplies.records.character.data.domars, 95);
+    assert.equal(supplies.records.character.data.inventory[0].id, 'supplies');
+});
+
 test('only a signed-in player may call', async () => {
     const { call } = setup();
     assert.equal((await call(null, { op: 'mine' })).code, 'unauthenticated');

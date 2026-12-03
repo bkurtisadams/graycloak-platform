@@ -54,7 +54,9 @@ function prepare(entry, args, rng) {
     // A missing scene sends the survivor home; revised scenes retain a valid saved position.
     if (e.scene && !hasScene(e.scene)) e = { ...e, ...startOf(FIRST_SCENE) };
     else if (e.scene && !busy(e) && (getScene(e.scene).rev ?? null) !== (e.sceneRev ?? null)) {
-        const sc = localGeometry(e, getScene(e.scene)), p = e.position;
+        const sc = localGeometry(e, getScene(e.scene));
+        // The illustrated village has a new grid origin and dimensions. Old coordinates have no matching landmark.
+        const p = sc.id === 'ape-village' && (e.sceneRev ?? 0) < 2 ? null : e.position;
         e = p && p.x >= 0 && p.y >= 0 && p.x < sc.cols && p.y < sc.rows && !sc.blocked.has(`${p.x},${p.y}`) ? { ...e, sceneRev: sc.rev ?? null } : { ...e, ...startOf(e.scene) };
     }
     const c = characterFor(e);
@@ -123,11 +125,17 @@ function maraExpedition(e, { report }) {
     if (!report) return { entry: setQuest(e, 'maraAnnexLead'), news: [] };
     const device = (e.inventory ?? []).find(item => item.id === 'outpost-device');
     const reply = device?.artifact?.identified
-        ? 'An Ancient pistol. Keep a charged cell handy. If you want to know what those people were rebuilding, look for Restorationists on the roads toward Ditroyt.'
+        ? 'An Ancient pistol. Keep a charged cell handy. If you want to know what those people were rebuilding, ask Orra at Ape Village’s communal fire about the Restorationists on the roads toward Ditroyt.'
         : device
             ? 'Set the device down carefully. If you want help identifying it, open it in your inventory and ask me to lead the research. The Restorationists on the roads toward Ditroyt may know more about the old world.'
-            : 'I hear you found the cache. If you want to learn more about the old world, look for Restorationists on the roads toward Ditroyt.';
+            : 'I hear you found the cache. If you want to learn more about the old world, ask Orra at Ape Village’s communal fire about the Restorationists on the roads toward Ditroyt.';
     return { entry: setQuest(e, 'maraAnnexReported'), news: [], reply };
+}
+
+function apeVillageLead(e) {
+    able(e);
+    if (siteAt(e)?.villageAction !== 'fire') throw Error('Speak with Orra at the communal fire.');
+    return { entry: setQuest(e, 'apeVillageDitroytLead'), news: [] };
 }
 
 function seek(e) { able(e); if (!inTown(e)) throw Error('You are no longer with Mara in Eden Valley.'); return { entry: seekCompanion(e), news: [] }; }
@@ -224,7 +232,7 @@ export const ACTIONS = {
     prepare, news: takeNews, rename,
     equip: equipOwned, drop, dropFromBag, give, takeBack, recover,
     experiment, restartIdentification, maraResearch, install,
-    maraExpedition, seek, speak, join, dismiss: leave, totalHealing,
+    maraExpedition, apeVillageLead, seek, speak, join, dismiss: leave, totalHealing,
     interact, localStep, useObject, search, engage,
 };
 // Runs an action by name. Throws when it is refused (nothing changes).

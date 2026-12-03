@@ -85,30 +85,33 @@ const EDEN_VALLEY = build({
     start: 'trading-post',
 });
 
-// Interiors are square maps at 3 m a square (the book's suggested scale for buildings). The Ape Village is the first:
-// a placeholder layout inside a palisade, to be replaced when the referee's own plan is supplied.
-const fill = (x0, y0, x1, y1) => { const out = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push([x, y]); return out; };
-const ring = (x0, y0, x1, y1) => fill(x0, y0, x1, y1).filter(([x, y]) => x === x0 || x === x1 || y === y0 || y === y1);
+// Ape Village uses a 64 px image grid at 3 m per square. Sites sit on approaches to the buildings.
 const APE_VILLAGE = build({
     id: 'ape-village',
-    rev: 1,
+    rev: 2,
     name: 'Ape Village',
     parent: 'eden-valley',
     interior: true,
-    cols: 28,
-    rows: 20,
+    image: { src: 'maps/ape-village.webp', width: 2048, height: 2048 },
+    pixelsPerCell: 64,
     cellMeters: 3,
     minutesPerCell: 0,
     scale: { cells: 2, label: '6 m' },
-    walls: [...ring(0, 0, 27, 19), ...fill(11, 2, 16, 4), ...fill(3, 3, 5, 5), ...fill(3, 8, 5, 10), ...fill(3, 13, 5, 15), ...fill(22, 3, 24, 5), ...fill(22, 14, 24, 16), ...fill(8, 14, 10, 16), ...fill(25, 8, 26, 9)],
-    // Placeholder cover: log piles by the fire, a fence line, a cart and a stone stack.
-    cover: [[12, 11, 'light'], [16, 9, 'light'], [8, 7, 'light'], [9, 7, 'light'], [7, 11, 'heavy'], [24, 12, 'heavy']],
+    bounds: [[600, 300], [1010, 325], [1350, 400], [1850, 420], [2048, 348],
+        [2048, 690], [1930, 875], [1900, 1450], [1560, 1780], [975, 1840],
+        [585, 1780], [300, 1620], [0, 1420], [0, 1110], [280, 1040], [395, 880],
+        [460, 680], [515, 465]],
+    walls: [[11, 9], [12, 9], [11, 10], [12, 10], [16, 7], [17, 7], [21, 8], [21, 9], [22, 9],
+        [25, 12], [25, 13], [27, 16], [27, 17], [25, 21], [26, 21], [26, 22],
+        [21, 24], [22, 24], [22, 25], [23, 25], [21, 26], [22, 26], [23, 26],
+        [16, 24], [17, 24], [18, 24], [16, 25], [17, 25], [18, 25], [16, 26], [17, 26], [18, 26],
+        [10, 24], [10, 25], [10, 26], [7, 22], [6, 23], [7, 23], [11, 19], [10, 20], [11, 20], [12, 20],
+        [4, 19], [5, 19], [18, 16]],
     sites: [
-        { id: 'gate', x: 27, y: 11, name: 'Village gate', kind: 'exit', to: 'eden-valley', arrive: 'apes', label: 'Leave the Ape Village' },
-        { id: 'lodge', x: 13, y: 5, name: 'Great lodge', kind: 'place' },
-        { id: 'fire', x: 14, y: 10, name: 'Fire pit', kind: 'place' },
-        { id: 'store', x: 11, y: 15, name: 'Storehouse', kind: 'place' },
-        { id: 'watch', x: 25, y: 10, name: 'Watch platform', kind: 'place' },
+        { id: 'gate', at: [2000, 450], name: 'Village gate', kind: 'exit', to: 'eden-valley', arrive: 'apes', label: 'Leave the Ape Village' },
+        { id: 'watch', at: [1870, 500], name: 'Lookout', kind: 'place', villageAction: 'watch' },
+        { id: 'fire', at: [1170, 978], name: 'Communal fire', kind: 'place', villageAction: 'fire' },
+        { id: 'store', at: [1470, 705], name: 'Storehouse', kind: 'place', villageAction: 'store' },
     ],
     start: 'gate',
 });

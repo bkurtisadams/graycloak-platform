@@ -27,7 +27,7 @@ function check(e, town = false) { if (e.encounter || e.pendingEncounter)
     throw Error('Finish the encounter first'); if (characterFor(e).hp <= 0)
     throw Error('Character is dead'); if (town && siteAt(e)?.kind !== 'town')
     throw Error('Visit Eden Valley to trade or rest'); }
-export function buy(e, id) { check(e, true); const s = STOCK.find(x => x.id === id); if (!s)
+export function buy(e, id) { check(e, !(id === 'supplies' && siteAt(e)?.villageAction === 'store')); const s = STOCK.find(x => x.id === id); if (!s)
     throw Error('Item unavailable'); if (purse(e) < s.price)
     throw Error('Not enough domars'); const o = structuredClone(owned(e)); if (s.kind !== 'item' && o[s.kind].includes(id))
     throw Error('Already owned'); if (s.kind === 'item' && id === 'spare-part' && e.record.base.species !== 'robot')

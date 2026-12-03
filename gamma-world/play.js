@@ -296,7 +296,15 @@ function render() {
         b.title = action.reason;
         b.textContent = action.id === 'interact' ? ({ exit: s?.to === sc.parent ? 'Leave' : 'Enter', town: 'Talk', encounter: 'Investigate', ruin: 'Search' })[s?.kind] ?? 'Interact' : action.id === 'resume' ? 'Resume' : action.label;
         if (action.id === 'interact') { b.dataset.icon = ({ exit: s?.to === sc.parent ? 'leave' : 'enter', town: 'talk', encounter: 'search', ruin: 'search' })[s?.kind] ?? 'talk'; b.title = action.reason || (s ? action.label : 'Nothing to interact with here'); b.hidden = false; b.disabled = !action.visible || !action.enabled; }
-    } // Artifact interactions belong in inventory, not the exploration toolbar.
+    }
+    if (s?.villageAction) {
+        const interact = $('interact'), store = s.villageAction === 'store';
+        interact.textContent = store ? 'Shop' : 'Talk';
+        interact.dataset.icon = store ? 'trade' : 'talk';
+        interact.title = interact.textContent;
+        interact.disabled = !idle() || !!timer;
+    }
+    // Artifact interactions belong in inventory, not the exploration toolbar.
     $('experiment').hidden = true;
     $('install').hidden = true;
     const busy = !c || c.hp <= 0 || !!(entry.encounter || entry.pendingEncounter), town = s?.kind === 'town';
@@ -506,7 +514,7 @@ function sleep(forced = false) {
     render();
     return false;
 }
-const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${s.kind !== 'place' && !act.disabled ? ` Press ${act.textContent} (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
+const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${(s.kind !== 'place' || s.villageAction) && !act.disabled ? ` Press ${act.textContent} (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : s.villageAction === 'store' ? 'buy travel supplies' : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
 // Online, on the open maps, the server walks the route with its own dice (travel-rules.js) and the token then follows
 // the steps it took; the walk is the server's, so it cannot be stopped partway once sent.
 async function walkOnline(route) {
@@ -573,6 +581,7 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (!idle() || !s)
     return;
     if (s.kind === 'exit' && !hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
     if (s.kind === 'town') { talkMara(); render(); return; }
+    if (s.villageAction) { visitApeVillageSite(s.villageAction); return; }
     // The place itself (actions.js 'interact'): a way to another map, the clearing, the ruin.
     act('interact', {}, r => {
         for (const n of r.news ?? []) log(n);
@@ -581,6 +590,10 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (!idle() || !s)
             const to = getScene(r.to);
             worldUnit='player';worldSelected=true;worldTarget=null;
             render();
+            if (to.id === 'ape-village') {
+                say('Ape Village. The lookout is just down the trail from the gate.');
+                return;
+            }
             say(to.route ? `You are now on the ${to.name} map. One ${unit(to)} is ${describeDistance(to, 1)}: ${pace() === 'travel' ? 'travelling' : 'searching'}, about ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('clear', pace())))} in the open, ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('forest', pace())))} in forest or hills, ${describeTime(gw.travelMinutes(to.cellMeters / 1000, gw.routeRate('mountains', pace())))} in mountains or swamp.` : `You are now on the ${to.name} map. One ${unit(to)} is ${describeDistance(to, 1)}${to.minutesPerCell ? ` and takes about ${describeTime(to.minutesPerCell)} to cross` : ''}.`);
         }
         else if (r.kind === 'encounter') beginCombat();
@@ -1042,27 +1055,66 @@ function expeditionLeg(destinationScene, siteId) {
     if (shared < 0) return null;
     return exitTo(here, from.length > shared + 1 ? here.parent : to[shared + 1].id);
 }
+function visitApeVillageSite(site) {
+    if (!idle() || atSite()?.villageAction !== site) return;
+    if (site === 'watch') {
+        dialog('Tavi · Village lookout', [el('p', 'Follow the path to the communal fire. Orra speaks for the village. If you need supplies, the storehouse is just off the trail.')]);
+    } else if (site === 'fire') {
+        const heard = quest(entry, 'apeVillageDitroytLead');
+        const annex = quest(entry, 'outpostSearched') || quest(entry, 'maraAnnexLead');
+        dialog('Orra · Village speaker', [
+            el('p', heard ? 'The road report is in your Journal. Take supplies if you’re crossing the mountains.'
+                : annex ? 'Mara sent you about the old world? A Restorationist party stopped here recently.'
+                    : 'Welcome to our fire, traveler. We’ve had other visitors asking about the old world.'),
+            ...(heard ? [] : [row('Ask where the travelers went.', [['Ask about the Restorationists', () => act('apeVillageLead', {}, () => {
+                const clue = 'They were looking for lost records near Ditroyt. The mountain road is slow, so stock up before you go. Your Journal can plot the route.';
+                post('npc', clue, 'Orra');
+                dialog('Orra · Village speaker', [el('p', clue)]);
+            })]])]),
+        ]);
+    } else {
+        const supply = STOCK.find(item => item.id === 'supplies');
+        dialog('Ape Village · Storehouse', [
+            el('p', `Purse: ${purse(entry)} domars · Travel supplies carried: ${countOf(entry, supply.id)}`),
+            row(`${supply.name} · ${supply.price} domars`, [['Buy', () => {
+                if (!idle() || atSite()?.villageAction !== 'store') return;
+                settle('buy', { item: supply.id }, e => buy(e, supply.id), () => visitApeVillageSite('store'));
+            }, purse(entry) < supply.price]]),
+        ]);
+    }
+}
+function journalRoute(destinationScene, siteId) {
+    if (!hasScene(destinationScene)) return [];
+    const leg = expeditionLeg(destinationScene, siteId);
+    if (!leg || sameSpot(leg, entry.position)) return [];
+    return [[`Plot route to ${leg.name}`, () => {
+        if (!idle() || timer) return;
+        closeWindow();
+        worldTarget = null;
+        selected = leg;
+        drawTarget();
+    }, !idle() || !!timer]];
+}
 function showJournal() {
     const found = quest(entry, 'outpostSearched'), reported = quest(entry, 'maraAnnexReported');
     const body = [el('h3', 'Expeditions')];
     if (found || quest(entry, 'maraAnnexLead')) {
         const leg = found ? expeditionLeg(FIRST_SCENE, 'trading-post') : expeditionLeg('ancient-annex', 'cache');
         const here = leg && sameSpot(leg, entry.position);
-        const actions = !reported && leg && !here ? [[`Plot route to ${leg.name}`, () => {
-            if (!idle() || timer) return;
-            closeWindow();
-            worldTarget = null;
-            selected = leg;
-            drawTarget();
-        }, !idle() || !!timer]] : [];
+        const actions = reported ? [] : found ? journalRoute(FIRST_SCENE, 'trading-post') : journalRoute('ancient-annex', 'cache');
         body.push(el('h4', 'Mara’s Ancient annex lead'), row(
-            reported ? 'Reported to Mara. She suggested looking for Restorationists on the roads toward Ditroyt.'
+            reported ? 'Reported to Mara. She suggested speaking to Orra at Ape Village’s communal fire.'
                 : found ? 'Cache recovered. Report the salvage to Mara at the trading post.'
                 : 'Enter the Ancient annex through Complex entrance and search the equipment cache beyond the central hall.',
             actions
         ));
         if (!reported && here) body.push(el('p', `You are at ${leg.name}. Use the local action to continue.`));
     } else body.push(el('p', 'Talk to Mara at the Eden Valley trading post and ask about the ruins.'));
+    if (quest(entry, 'apeVillageDitroytLead')) {
+        body.push(el('h4', 'The road to Ditroyt'), row('Orra said a Restorationist party was headed toward the ruins to look for lost records.', journalRoute('eden-region', 'outpost')));
+    } else if (reported) {
+        body.push(el('h4', 'Visit Ape Village'), row('Ask Orra at the communal fire about the Restorationists.', journalRoute('ape-village', 'fire')));
+    }
     body.push(el('p', 'Forest clearing is on the regional map beyond the Valley gate. Travel there and choose Investigate.'));
     if (entry) body.push(...discoveryJournal(entry, getScene('ancient-annex')).map(name => el('p', `Ancient annex discovery: ${name}`)));
     dialog('Journal', body);

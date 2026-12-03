@@ -226,13 +226,14 @@ test('distances and times read in the scene\'s own units', () => {
 test('the Ape Village is an interior on 3 m squares, entered from its hex in Eden Valley and left by its gate', () => {
   const valley = getScene('eden-valley'), village = getScene('ape-village'), door = valley.sites.find(s => s.id === 'apes');
   assert.deepEqual([door.kind, door.to, door.arrive], ['exit', 'ape-village', 'gate']);
-  assert.deepEqual([village.layout ?? 'square', village.cellMeters, village.parent, village.cols, village.rows], ['square', 3, 'eden-valley', 28, 20]);
+  assert.deepEqual([village.layout ?? 'square', village.cellMeters, village.parent, village.cols, village.rows], ['square', 3, 'eden-valley', 32, 32]);
   assert.deepEqual(ancestry(village).map(s => s.id), ['eden-region', 'eden-valley', 'ape-village']);
   const gate = sitePosition(village, 'gate');
   assert.deepEqual(startOf('ape-village').position, gate);
   assert.deepEqual([exitTo(village, 'eden-valley').arrive, sitePosition(valley, 'apes')], ['apes', { x: door.x, y: door.y }]);
   for (const s of village.sites) assert.ok(scenePath(village, gate, s), `${s.name} can be reached from the gate`);
-  assert.equal(stepToward(village, gate, 's'), null, 'the palisade closes the map edge');
-  assert.equal(isBlocked(village, 12, 3), true, 'the great lodge is solid');
+  assert.equal(village.image.src, 'maps/ape-village.webp');
+  assert.equal(isBlocked(village, 3, 8), true, 'the lake is impassable');
+  assert.equal(isBlocked(village, 18, 16), true, 'the central fire is impassable');
   assert.equal(describeDistance(village, 4), '12 m');
 });
