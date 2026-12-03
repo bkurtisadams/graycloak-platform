@@ -197,6 +197,10 @@ Changes made during extraction:
   with nobody able to make it. `runner.moralePass`: no morale check once one
   side has no one left; before, orcs who had just killed the last character
   could fail morale and flee, ending the fight with no winner.
+- 0.44.0: new `autoplay.mjs` for the round in one click (Kurt, Dec 2026):
+  `closeOrders` (who closes on whom before contact: his target, else the
+  nearest enemy; archers and Magic-Users stay put), `otherAttack` (a figure with no one in reach stands unless
+  he could shoot or cast) and `inContact`.
 
 ## Open items
 
