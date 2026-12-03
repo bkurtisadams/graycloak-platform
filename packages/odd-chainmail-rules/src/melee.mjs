@@ -54,8 +54,9 @@ export function combatProfile(f) {
   }
   const m = mon(f);
   const p = monsterAttackProfile(m); const dice = m.key === "hydra" && f.hp != null ? hydraHeads(Math.max(0, f.hp)) : monsterAttackDice(m);
-  if (p.method === "weapon") { const w = f.weaponId ?? weaponIdForClass(p.weaponClass); return { weaponId: w, parryWeaponId: w, dice, bonus: 0, fcLabel: `${dice} HD`, profileAttack: false }; }
-  return { weaponId: "polearm", parryWeaponId: null, dice, bonus: 0, fcLabel: `${dice} HD, ${p.description.toLowerCase()}`, profileAttack: true, damageDice: Number.isInteger(p.damage.dice) ? p.damage.dice : 1, damageFlat: p.damage.bonus || 0 }; // 0 dice: a bite that only poisons (the giant centipede)
+  const plus = dice > 0 ? Math.max(0, m.hd.bonus || 0) : 0; const hdLabel = `${dice} HD${plus ? `, one at +${plus}` : ""}`; // Book II: the hit dice's plus rides one attack
+  if (p.method === "weapon") { const w = f.weaponId ?? weaponIdForClass(p.weaponClass); return { weaponId: w, parryWeaponId: w, dice, bonus: plus, fcLabel: hdLabel, profileAttack: false }; }
+  return { weaponId: "polearm", parryWeaponId: null, dice, bonus: plus, fcLabel: `${hdLabel}, ${p.description.toLowerCase()}`, profileAttack: true, damageDice: Number.isInteger(p.damage.dice) ? p.damage.dice : 1, damageFlat: p.damage.bonus || 0 }; // 0 dice: a bite that only poisons (the giant centipede)
 }
 /** The figure as the combat engine sees it this round. A broken weapon gives no attack or parry dice (Kurt). */
 export function combatant(f, facing, extra = {}) {
@@ -385,6 +386,14 @@ function runSelfTests() {
 
   ok(combatProfile(pc(1, "A", 0, 0)).dice === 1 && combatProfile(pc(1, "A", 0, 0, { level: 2 })).dice === 2, "Man +1 throws one die, 2 Men +1 two");
   ok(combatProfile(orc(1, 0, 0, { weaponId: "twohanded" })).weaponId === "twohanded", "an orc's chosen weapon");
+  {
+    const prof = (key) => combatProfile(orc(1, 0, 0, { monsterKey: key }));
+    ok(prof("troll").dice === 6 && prof("troll").bonus === 3, "Book II: a troll attacks six times, once at +3");
+    ok(prof("ogre").dice === 4 && prof("ogre").bonus === 1 && prof("ogre").damageFlat === 2, "an ogre: four attacks, one at +1, 1d6+2 a hit");
+    ok(prof("hobgoblin").bonus === 1 && !prof("hobgoblin").profileAttack, "a hobgoblin's +1 rides his weapon blow");
+    ok(prof("orc").bonus === 0 && prof("goblin").bonus === 0, "no plus for an orc; a goblin's 1-1 is not a minus to hit");
+    ok(prof("troll").fcLabel.includes("one at +3"), "the label says which attack carries the plus");
+  }
   ok(combatant(pc(1, "A", 0, 0, { weaponBroken: true })).thrown === 0, "a broken weapon gives no attack dice");
 
   // Exchange: two figures fighting each other.

@@ -185,6 +185,12 @@ Changes made during extraction:
   `delve.fightSetup` cuts the 54 x 30 fight board out of the level's sheet
   (three cells to a 10' square) and stands both sides on it at the sighting
   distance.
+- 0.42.0: a monster's hit-dice plus now rides one of its attacks (Book II:
+  a troll attacks six times, once at +3). `melee.combatProfile` returned
+  `bonus: 0` for every monster before. A minus (the goblin's 1-1) is not
+  applied to the roll. Rulings recorded in `fighting-capability.mjs` (Kurt,
+  Dec 2026): no Fantasy Combat Table, and the full attack count applies
+  against every opponent, not only normal men.
 
 ## Open items
 

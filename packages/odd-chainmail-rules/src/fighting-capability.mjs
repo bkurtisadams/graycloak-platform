@@ -13,6 +13,17 @@
  * "Hero ±X" / "Superhero ±X" adjusts the count from the anchors Hero = 4,
  * Superhero = 8 (the FCT being dropped, count is all the ± now does).
  *
+ * RULING (Kurt, Dec 2026) — no Fantasy Combat Table. On that table a
+ * successful roll kills outright; OD&D fights on hit points. Book III's
+ * "kill equal only to a hit" conversion was weighed and left out: the
+ * table's scores, set for one-roll kills, make hit-point fights between
+ * big figures run 10 to 15 rounds and ignore armor.
+ *
+ * RULING (Kurt, Dec 2026) — the full count applies against every opponent.
+ * Book II gives one roll per hit die "versus normal men", and Chainmail one
+ * attack against fantastic opponents; with no FCT to carry those fights the
+ * limit is not applied, for characters or monsters.
+ *
  * RULING — the "Wizard" tier (MU 10+): Chainmail's literal "fights as two
  * Armored Foot" would drop a Necromancer below the Sorcerer's Hero +1. We
  * read "Wizard" as the (dropped) FCT-row identity and PLATEAU the man-count
