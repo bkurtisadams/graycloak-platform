@@ -54,7 +54,14 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     // own fighters (their character is 'player' in their view; each fighter carries its member).
     const inParty = () => !!state?.party;
     const mine = a => !inParty() || !a?.memberId || a.memberId === characterId;
-    const aiTurn = () => !inParty() && sequenced() && state.status === 'active' && !!state.sequence.activeId && !state.meeting?.open && (mode() === 'automatic' || mode() === 'assisted' && acting()?.side === 'right');
+    // Companions fight on their own in the campaign (Kurt, 3 Dec 2026); the player may take one over, and that choice is
+    // kept per survivor (localStorage graycloak.gw.takeover.<id>: the companion ids played by hand).
+    const TAKE_KEY = `graycloak.gw.takeover.${characterId}`;
+    const takenOver = new Set((() => { try { const v = JSON.parse(globalThis.localStorage?.getItem(TAKE_KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })());
+    const companion = a => campaign && !inParty() && a?.side === 'left' && a.id !== 'player' && !!a.companionId;
+    const ownAI = a => companion(a) && !takenOver.has(a.companionId);
+    function takeOver(a, on) { if (on) takenOver.add(a.companionId); else takenOver.delete(a.companionId); try { globalThis.localStorage?.setItem(TAKE_KEY, JSON.stringify([...takenOver])); } catch {} cancelAI(); render(); }
+    const aiTurn = () => !inParty() && sequenced() && state.status === 'active' && !!state.sequence.activeId && !state.meeting?.open && (mode() === 'automatic' || mode() === 'assisted' && (acting()?.side === 'right' || ownAI(acting())));
     const canControl = () => sequenced() ? selection.id === state.sequence.activeId && !aiTurn() && mine(acting()) : selection.id === 'player';
     // Another player's turn: whose it is (or null).
     // A party's award is shared among the player characters still standing (party-fight.js partyResults).
@@ -459,6 +466,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             const pause=make('button',paused?'Resume AI':'Pause AI','lab-pass'); pause.type='button'; pause.dataset.action='pauseAI'; pause.dataset.icon=paused?'resume':'stop'; pause.onclick=()=>{paused=!paused;render();}; bar.append(pause);
             if(aiTurn() && paused) { const step=make('button',state.turn?.action?'Next actor':'AI action','lab-pass'); step.type='button'; step.dataset.action='aiStep'; step.dataset.icon='end'; step.onclick=aiStep; bar.append(step); }
         }
+        const mate = companion(selected()) ? selected() : companion(acting()) ? acting() : null;
+        if (mate && state.status === 'active' && mode() === 'assisted') { const own = ownAI(mate), t = make('button', own ? `Take over ${mate.name}` : `Let ${mate.name} fight alone`, 'lab-pass'); t.type = 'button'; t.dataset.action = 'takeOver'; t.dataset.icon = own ? 'resume' : 'stop'; t.title = own ? `${mate.name} fights on its own. Take over to choose its moves yourself; the choice is kept.` : `You choose ${mate.name}'s moves. Let it fight on its own again.`; t.onclick = () => takeOver(mate, own); bar.append(t); }
         if (sequenced() && selection.id !== state.sequence.activeId) { const focus=make('button','Acting unit','lab-pass'); focus.type='button'; focus.onclick=()=>{focusActive();render();centerActive();};bar.append(focus); }
     }
     const canInspect = id => !!onInspect && state.actors.some(a=>a.id===id && (openStats() || a.side==='left'));

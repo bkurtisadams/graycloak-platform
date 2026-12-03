@@ -144,6 +144,28 @@ export function camp(entry, sc, o = {}, rng = Math.random, { forced = false } = 
     return { entry: e, logs, stop: forced ? 'collapse' : null, say: null };
 }
 
+// Waiting where the survivor stands (v0.6.73, Kurt's call 3 Dec 2026): the clock runs on without sleep, so fatigue still
+// builds; hirelings are paid for each day begun; out on a map with encounters the wait is checked like a night's camp.
+export const WAIT_CHOICES = Object.freeze([[60, '1 hour'], [240, '4 hours'], ['morning', 'until morning'], [1440, '1 day']]);
+export function waitMinutes(entry, choice) { if (choice !== 'morning') return Number(choice); const t = clockTotal(entry) % 1440; return t < 360 ? 360 - t : 1440 - t + 360; }
+export function wait(entry, sc, choice, o = {}, rng = Math.random) {
+    if (entry.encounter || entry.pendingEncounter) return { entry, logs: [], stop: 'blocked', say: 'Finish the encounter first.' };
+    if (characterFor(entry).hp <= 0) return { entry, logs: [], stop: 'blocked', say: 'This character is dead.' };
+    const minutes = Math.round(waitMinutes(entry, choice));
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return { entry, logs: [], stop: 'blocked', say: 'Wait from 1 minute to a day.' };
+    const from = clockTotal(entry), logs = [];
+    let e = addMinutes({ ...entry, awake: (entry.awake ?? 0) + minutes }, minutes);
+    if (radiationAt(sc, entry.position).length) { const h = hazardStep(e, sc, characterFor(e), minutes * 60, rng); e = h.entry; for (const n of h.news) logs.push({ text: n, at: null }); }
+    e = payDays(e, Math.floor(from / 1440), logs);
+    const h = +(minutes / 60).toFixed(1);
+    logs.push({ text: `Waited ${minutes >= 60 ? `${h} hour${h === 1 ? '' : 's'}` : `${minutes} minute${minutes === 1 ? '' : 's'}`}. ${clockOf(e).text}.`, at: null });
+    const rested = restCheck(e, sc, o, rng, logs);
+    if (rested.stop) return rested;
+    e = rested.entry;
+    if (sc.encounters) { const w = wanderCheck(e, sc, from, o, rng); return { entry: w.entry, logs: [...rested.logs, ...w.logs], stop: w.stop ?? null, say: w.say }; }
+    return { entry: e, logs: rested.logs, stop: null, say: null };
+}
+
 // No rest in four route turns: half rate and doubled combat fatigue; after two days the survivor collapses.
 export function restCheck(entry, sc, o, rng, logs) {
     const state = gw.restState(entry.awake ?? 0);

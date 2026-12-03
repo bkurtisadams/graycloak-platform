@@ -64,7 +64,7 @@ function gearInfo() {
     $('weaponInfo').textContent = [`Weapon class ${w.wc}`, `${dice(w.small)} damage${w.large && dice(w.large) !== dice(w.small) ? `, ${dice(w.large)} against larger` : ''}`, w.range ? `${MISSILE.includes(w.id) ? 'range' : 'thrown'} ${w.range} m` : 'melee only', wkg != null ? `${wkg} kg` : ''].filter(Boolean).join(' · ');
     $('armorInfo').textContent = [`Armour class ${a.ac} (lower is better)`, akg ? `${akg} kg` : ''].filter(Boolean).join(' · ');
 }
-function update() { gearInfo(); if (draft)
+function update() { gearInfo(); if ($('startingMoney')) $('startingMoney').textContent = draft?.startingDomars ? draft.coin ? `Starting money: 4d4 (${draft.coin.join(' + ')}) × 10 gold = ${draft.startingDomars / 5} gold pieces, ${draft.startingDomars} domars.` : `Starting money: ${draft.startingDomars} domars.` : ''; if (draft)
     $('saveStatus').textContent = 'Unsaved changes. Save character or draft above.'; character = null; $('effects').replaceChildren(); const base = draft?.character; if (!base)
     return; let c = base; try {
     c = gw.previewCharacter(base, draft.mutations, choices, { armorId: $('armor').value, weaponId: $('weapon').value, weightKg: Number($('weight').value) });
@@ -93,7 +93,10 @@ catch (err) {
     $(id).disabled = !draft; $('save').textContent = character ? 'Save character' : 'Save draft'; $('download').textContent = character ? 'Export JSON' : 'Export draft JSON'; }
 $('builder').addEventListener('submit', e => { e.preventDefault(); try {
     const c = gw.generateCharacter({ name: $('name').value, species: $('species').value, animalStock: $('stock').value, method: $('method').value });
-    draft = { character: c, mutations: gw.assignWorkshopDefects(c, gw.mutationDraft(c, $('mutationMethod').value)) };
+    // Starting money (GW 2e, Kurt's ruling 3 Dec 2026): 4d4 x 10 gold pieces, at 5 domars to the gold piece (the 2e
+    // price ruling): 200 to 800 domars.
+    const coin = Array.from({ length: 4 }, () => 1 + Math.floor(Math.random() * 4));
+    draft = { character: c, mutations: gw.assignWorkshopDefects(c, gw.mutationDraft(c, $('mutationMethod').value)), startingDomars: 50 * coin.reduce((a, b) => a + b, 0), coin };
     choices = [];
     recordId = null;
     render();
@@ -106,7 +109,7 @@ catch (err) {
 for (const id of ['armor', 'weapon', 'weight'])
     $(id).addEventListener('change', update);
 function record() { if (!draft)
-    throw Error('Generate a character first'); return { format: 'graycloak-gw-workshop', version: 2, base: draft.character, generation: draft.mutations, choices: [...choices], equipment: { armorId: $('armor').value, weaponId: $('weapon').value }, weightKg: Number($('weight').value), character }; }
+    throw Error('Generate a character first'); return { format: 'graycloak-gw-workshop', version: 2, base: draft.character, generation: draft.mutations, choices: [...choices], equipment: { armorId: $('armor').value, weaponId: $('weapon').value }, weightKg: Number($('weight').value), ...(draft.startingDomars ? { startingDomars: draft.startingDomars } : {}), character }; }
 $('sandbox').addEventListener('click', () => { try {
     sessionStorage.setItem('graycloak.gw.sandbox.character', JSON.stringify(record()));
     location.href = 'practice.html';
@@ -118,7 +121,7 @@ function restore(data) { if (data?.schemaVersion === 1 && data.mutationEffectsAp
     const { mutationGeneration, mutations, mutationEffectsApplied, duplicateMutationReview, ...base } = data;
     data = { format: 'graycloak-gw-workshop', version: 2, base: { ...base, mutations: [] }, generation: mutationGeneration, choices: mutations, equipment: { armorId: 'none', weaponId: 'club' }, weightKg: 70 };
 } if (data?.format !== 'graycloak-gw-workshop' || data.version !== 2)
-    throw Error('Expected a v0.2 workshop record or Phase 1 draft'); const c = gw.previewCharacter(data.base, data.generation, data.choices, { ...data.equipment, weightKg: data.weightKg }); draft = { character: data.base, mutations: data.generation }; choices = [...data.choices]; $('armor').value = c.equipment.armorId; $('weapon').value = c.equipment.weaponId; $('weight').value = c.weightKg; $('name').value = c.name; $('species').value = c.species; $('stock').value = c.animalStock || ''; $('species').dispatchEvent(new Event('change')); $('mutationMethod').value = draft.mutations.method; render(); $('saveStatus').textContent = 'Loaded saved character or draft.'; event('Loaded ' + (c.name || 'unnamed survivor') + '.'); }
+    throw Error('Expected a v0.2 workshop record or Phase 1 draft'); const c = gw.previewCharacter(data.base, data.generation, data.choices, { ...data.equipment, weightKg: data.weightKg }); draft = { character: data.base, mutations: data.generation, startingDomars: data.startingDomars ?? null, coin: null }; choices = [...data.choices]; $('armor').value = c.equipment.armorId; $('weapon').value = c.equipment.weaponId; $('weight').value = c.weightKg; $('name').value = c.name; $('species').value = c.species; $('stock').value = c.animalStock || ''; $('species').dispatchEvent(new Event('change')); $('mutationMethod').value = draft.mutations.method; render(); $('saveStatus').textContent = 'Loaded saved character or draft.'; event('Loaded ' + (c.name || 'unnamed survivor') + '.'); }
 $('download').addEventListener('click', () => { try {
     const url = URL.createObjectURL(new Blob([JSON.stringify(record(), null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');

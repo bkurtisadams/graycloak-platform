@@ -58,12 +58,12 @@ test('authoring mistakes are reported with the square', () => {
 
 test('the Ancient annex is built from the template and plays as before', () => {
     const annex = getScene('ancient-annex');
-    assert.equal(annex.rev, 4, 'unchanged: saves keep their state');
+    assert.equal(annex.rev, 5, 'v0.6.73 added the security robotoid; saved actors are kept');
     assert.deepEqual(annex.sites.map(s => [s.id, s.x, s.y]), [['entrance', 0, 7], ['hall', 12, 7], ['cache', 21, 6]]);
     assert.deepEqual(annex.objects.map(o => [o.id, o.x, o.y]), [['hidden-panel', 6, 2], ['service-door', 8, 3], ['west-locker', 5, 3], ['credential-desk', 6, 4], ['security-door', 18, 5], ['security-locker', 21, 2], ['east-crate', 21, 10]]);
     assert.deepEqual(annex.exploration.hazards.find(h => h.id === 'residual-radiation').cells, [{ x: 19, y: 11 }, { x: 20, y: 11 }, { x: 19, y: 12 }, { x: 20, y: 12 }]);
     assert.equal(annex.blocked.size, 107);
-    assert.deepEqual(annex.living.groups.map(g => g.spawns.map(s => s.id)), [['annex-guard-1', 'annex-guard-2'], ['annex-scavenger']]);
+    assert.deepEqual(annex.living.groups.map(g => g.spawns.map(s => s.id)), [['annex-guard-1', 'annex-guard-2'], ['annex-scavenger'], ['annex-robotoid']]);
     assert.deepEqual(annex.facility, { respawn: { creatures: 7, containers: null }, clearedFlag: 'annexCleared' });
 });
 

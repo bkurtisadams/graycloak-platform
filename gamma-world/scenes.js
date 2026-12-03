@@ -1,4 +1,5 @@
 import { facility } from './facility.js';
+import { robotDefinition } from '../packages/gamma-world-rules/content/index.js';
 // Scenes: every map the survivor can stand on. A scene is a background image (optional), a grid laid over it (squares, or
 // hexes when layout is 'hex': flat-topped, odd columns set half a hex lower, as on the campaign map),
 // the cells that cannot be entered, the sites placed on it, and exits that lead to other scenes.
@@ -119,7 +120,7 @@ const APE_VILLAGE = build({
 // An explicitly provisional, authored demonstration site for living encounters, built from the facility template
 // (facility.js). Inhabitants come back after 7 days away unless all the Badders are killed (referee policy).
 const ANCIENT_ANNEX = build(facility({
-    id: 'ancient-annex', rev: 4, name: 'Ancient annex', parent: 'eden-valley',
+    id: 'ancient-annex', rev: 5, name: 'Ancient annex', parent: 'eden-valley',
     map: [
         '########################',
         '#.......#.......#......#',
@@ -127,7 +128,7 @@ const ANCIENT_ANNEX = build(facility({
         '#....w..d.......#......#',
         '#...k.c.#.......#......#',
         '#......t#..,.....#s#####',
-        '#..................b.C.#',
+        '#................g.b.C.#',
         'E...........Ha.........#',
         '#...............#......#',
         '#.......#.....;.#......#',
@@ -146,7 +147,7 @@ const ANCIENT_ANNEX = build(facility({
         d: { object: { id: 'service-door', kind: 'door', name: 'Service door', open: false } },
         w: { object: { id: 'west-locker', kind: 'container', name: 'Abandoned locker', items: [{ id: 'antidote-12', name: 'Antidote, poison intensity 12', antidote: 12 }, { id: 'dagger', name: 'Dagger', weaponId: 'dagger' }] } },
         c: { object: { id: 'credential-desk', kind: 'container', name: 'Abandoned security desk', items: [{ id: 'stage-iv-id', name: 'Stage IV identification card', credential: { stage: 4, valid: true } }] } },
-        s: { object: { id: 'security-door', kind: 'door', name: 'Ancient security door', open: false, security: { unit: 'security' } } },
+        s: { object: { id: 'security-door', kind: 'door', name: 'Ancient security door', open: false, security: { unit: 'security', guard: 'annex-robotoid' } } },
         l: { object: { id: 'security-locker', kind: 'container', name: 'Secured equipment locker', items: [{ id: 'duralloy-sheet', name: 'Duralloy sheet' }, { id: 'backpack', name: 'Ancient backpack' }] } },
         x: { object: { id: 'east-crate', kind: 'container', name: 'Maintenance crate', items: [{ id: 'salvage', name: 'Ancient mechanical salvage' }] } },
         t: { hazard: { id: 'floor-pit', kind: 'pit', name: 'Collapsed floor trap', hidden: true, damage: 6 } },
@@ -154,10 +155,14 @@ const ANCIENT_ANNEX = build(facility({
         a: { spawn: { id: 'annex-guard-1', route: [[0, 0], [0, -1], [1, -1], [1, 0]] } },
         b: { spawn: { id: 'annex-guard-2', route: [[0, 0], [1, 0], [1, 1], [0, 1]] } },
         k: { spawn: { id: 'annex-scavenger', group: 'scavenger', name: 'Ark scavenger' } },
+        g: { spawn: { id: 'annex-robotoid', group: 'robotoid', name: 'Security robotoid' } },
     },
     groups: [
         { id: 'default', creature: 'badder', disposition: 'hostile', detectionMeters: 12 },
         { id: 'scavenger', creature: 'ark', disposition: 'neutral', detectionMeters: 12, dialogue: 'The scavenger points toward the old service door. Keep clear of the Badders in the central hall.' },
+        // The security robotoid guarding the security door (Kurt, 3 Dec 2026). Programmed mode: it stands its post, does
+        // not speak and acts only on violence (attacking it opens the fight; the meeting rules in encounter.js).
+        { id: 'robotoid', creature: 'security-robotoid', definition: robotDefinition('security-robotoid'), disposition: 'neutral', detectionMeters: 6, dialogue: 'The security robotoid stands before the security door, its sensors tracking you. It does not speak. It is programmed to subdue anyone who turns to violence, and the door beside it wants a valid clearance card.' },
     ],
     respawn: { creatures: 7, containers: null },
     clearedFlag: 'annexCleared',

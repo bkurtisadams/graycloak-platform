@@ -71,7 +71,7 @@ test('patrol distance is accumulated over elapsed seconds and uses scene scale',
 test('companions follow, allow backtracking, avoid collisions and retain positions on entering and returning from combat',()=>{
  const c=character();let e=followLocalParty({...fresh(),party:[{id:'a',name:'A',character:c,damage:0},{id:'b',name:'B',character:c,damage:0}]},map);
  const initial=localPartyActors(e,map);assert.equal(initial.length,2);assert.equal(new Set([key(e.position),...initial.map(key)]).size,3);
- for(const to of [{x:1,y:7},{x:2,y:7},{x:1,y:7},{x:2,y:7}]){e=moveLocal(e,map,c,to).entry;const allies=localPartyActors(e,map);assert.equal(allies.length,2);assert.equal(new Set([key(e.position),...allies.map(key),...activeSceneActors(e,map).map(key)]).size,6);}
+ for(const to of [{x:1,y:7},{x:2,y:7},{x:1,y:7},{x:2,y:7}]){e=moveLocal(e,map,c,to).entry;const allies=localPartyActors(e,map);assert.equal(allies.length,2);assert.equal(new Set([key(e.position),...allies.map(key),...activeSceneActors(e,map).map(key)]).size,7);}
  e={...e,position:{x:10,y:7},localParty:{sceneId:map.id,positions:{a:{x:9,y:7},b:{x:9,y:6}}}};e=requestLivingEncounter(e,map,{targetId:'annex-guard-1'});
  const field=livingField(e,localGeometry(e,map)),s=gw.createEncounter(c,{creature:'badder',count:2,allies:e.party.map(m=>({...m.character,companionId:m.id})),field,rng:rng()});
  assert.deepEqual(s.actors.filter(a=>a.companionId).map(key),['9,7','9,6']);s.status='withdrawn';const saved=rememberCombatParty(finishLiving({...e,pendingEncounter:null},s),s);assert.deepEqual(saved.localParty,e.localParty);

@@ -321,6 +321,7 @@ function render() {
     $('stop').hidden = !timer;
     $('sleepBtn').disabled = busy || !!timer;
     $('sleepBtn').title = 'Sleep for two route turns (8 hours). Six route turns make a day and two of them must be rest.';
+    { const w = waitChoice(); $('waitBtn').disabled = busy || !!timer; $('waitBtn').textContent = w == null ? 'Wait' : `Wait ${waitLabel(w)}`; $('waitBtn').title = w == null ? 'Let time pass where you stand: choose how long.' : `Wait ${waitLabel(w)}. Right-click to choose another length.`; }
     // Powers that work outside a fight sit after the divider. Total Healing is the first.
     const heal = c?.effects?.totalHealing ? healState() : null;
     $('powerDivider').hidden = !heal;
@@ -641,7 +642,7 @@ try {
     // (After refresh(), which loads the active character.)
     refresh();
     const kept = entry ? restoreFeed(entry.id) : 0;
-    for (const n of [...$('messages').querySelectorAll('.msg.system')]) if (/^Welcome (back|to Eden Valley)/.test(n.querySelector('.text')?.textContent ?? '')) n.remove();
+    for (const n of [...$('messages').querySelectorAll('.msg.system')]) if (/^Welcome (back|to Eden Valley)|has fallen\. Choose another survivor/.test(n.querySelector('.text')?.textContent ?? '')) n.remove();
     if (!kept) for (const line of JSON.parse(localStorage.getItem('graycloak.gw.chat.local') || '[]')) {
         const at = line.indexOf(': ');
         if (at > 0) post('me', line.slice(at + 2), line.slice(0, at)); else post('me', line);
@@ -1274,6 +1275,40 @@ showMarch();
 function showPace() { const slow = pace() === 'search'; $('paceBtn').setAttribute('aria-pressed', String(slow)); $('paceBtn').textContent = slow ? 'Pace: Searching' : 'Pace: Travelling'; $('paceBtn').dataset.icon = slow ? 'search' : 'end'; const indoors = !!entry && !!baseScene()?.interior; $('paceBtn').title = indoors ? (slow ? 'Searching: 1 m per 10 seconds, about 30 seconds a square (slower under load). Hidden things within 3 m are found as you go.' : 'Travelling: normal walking, 12 m per 10 seconds. You walk past hidden things unless you Search area.') : slow ? 'Searching: the printed careful rate (8 km a route turn in the open, 1 in mountains). You find hidden lairs and vaults in the hexes you enter.' : 'Travelling: 5 km an hour in the open, slower in rough country. You walk past hidden things, and in a random encounter you are surprised on 1-3.'; }
 $('paceBtn').onclick = () => { localStorage.setItem('graycloak.gw.pace', pace() === 'search' ? 'travel' : 'search'); showPace(); hovered = null; };
 showPace();
+// Wait (v0.6.73): time passes where the survivor stands, the length chosen once and remembered in this browser.
+const WAIT_KEY = 'graycloak.gw.wait';
+function waitChoice() { try { const v = localStorage.getItem(WAIT_KEY); const hit = travel.WAIT_CHOICES.find(([k]) => String(k) === v); return hit ? hit[0] : null; } catch { return null; } }
+const waitLabel = v => travel.WAIT_CHOICES.find(([k]) => String(k) === String(v))?.[1] ?? '';
+function chooseWait(e) {
+    const host = $('tokenMenu'), head = el('strong', 'Wait how long?');
+    host.replaceChildren(head, ...travel.WAIT_CHOICES.map(([k, label]) => { const b = el('button', label[0].toUpperCase() + label.slice(1)); b.type = 'button'; if (String(k) === String(waitChoice())) b.classList.add('current'); b.onclick = () => { host.hidden = true; try { localStorage.setItem(WAIT_KEY, String(k)); } catch { /* storage unavailable */ } doWait(k); }; return b; }));
+    host.hidden = false;
+    const r = e?.currentTarget?.getBoundingClientRect?.() ?? $('waitBtn').getBoundingClientRect();
+    host.style.left = `${Math.max(0, Math.min(r.left, innerWidth - (host.offsetWidth || 220)))}px`;
+    host.style.top = `${Math.max(0, r.top - (host.offsetHeight || 180) - 6)}px`;
+}
+function doWait(k) {
+    if (!idle()) return; stop(); render();
+    if (onlineHere()) { waitOnline(k); return; }
+    try {
+        const r = travel.wait(entry, scene(), k, travelOptions(), Math.random);
+        if (r.stop === 'blocked') { say(r.say); return; }
+        entry = updateEntry(entry.id, () => r.entry);
+        if (!travelled({ ...r, stop: r.stop === 'collapse' ? null : r.stop })) { render(); say(`Waited. ${clockOf(entry).text}.`); }
+    } catch (err) { say(err.message); }
+}
+async function waitOnline(k) {
+    walkingOnline = true; render();
+    let r;
+    try { r = await online.sync.camp(entry.id, { ...travelOptions(), wait: k }); }
+    catch (err) { r = { ok: false, error: err.message }; }
+    walkingOnline = false;
+    entry = readCampaign().characters[entry.id] ?? entry; c = characterFor(entry);
+    if (!r.ok) { render(); say(r.error); return; }
+    if (!travelled({ ...r, stop: r.stop === 'collapse' ? null : r.stop })) { render(); say(`Waited. ${clockOf(entry).text}.`); }
+}
+$('waitBtn').onclick = e => { e.stopPropagation(); const w = waitChoice(); if (w == null) chooseWait(e); else doWait(w); };
+$('waitBtn').oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); chooseWait(e); };
 $('sleepBtn').onclick = () => { if (!idle()) return; stop(); if (onlineHere()) { campOnline(); return; } try { if (!sleep()) say(`Rested. ${clockOf(entry).text}.`); } catch (err) { say(err.message); } };
 // Feed filters and the sidebar width are remembered.
 for (const b of $('feedFilters').querySelectorAll('[data-filter]')) b.onclick = () => { $('messages').dataset.filter = b.dataset.filter; for (const o of $('feedFilters').querySelectorAll('[data-filter]')) o.setAttribute('aria-pressed', String(o === b)); toBottom(); };

@@ -14,7 +14,10 @@ export const STOCK = Object.freeze([
     { id: 'shield', kind: 'armor', price: price('shield') }, { id: 'hide', kind: 'armor', price: price('hide') }, { id: 'supplies', kind: 'item', price: price('supplies'), name: 'Travel supplies' }, { id: 'spare-part', kind: 'item', price: 5, name: 'Robot spare part' },
     ...[8, 9, 12, 14, 15, 16, 18].map(n => ({ id: `antidote-${n}`, kind: 'item', price: 50, name: `Antidote, poison intensity ${n}`, antidote: n }))
 ].map(x => Object.freeze({ ...x, name: x.name ?? (x.kind === 'weapon' ? getWeapon(x.id).name : getArmor(x.id).name) })));
-export const purse = e => e.domars ?? 100;
+// A survivor made from v0.6.73 on brings their rolled starting money (4d4 x 10 gold = 200-800 domars, multiples of 50);
+// older ones start with 100. Anything else in the record is ignored.
+const startingDomars = r => Number.isInteger(r?.startingDomars) && r.startingDomars >= 200 && r.startingDomars <= 800 && r.startingDomars % 50 === 0 ? r.startingDomars : 100;
+export const purse = e => e.domars ?? startingDomars(e.record);
 export function owned(e) { return e.owned ?? { weapon: [e.record.equipment.weaponId], armor: ['none', e.record.equipment.armorId].filter((v, i, a) => a.indexOf(v) === i) }; }
 export function characterFor(e) { const r = e.record; return withLoad(applyAdvancement(applyProgress(deriveCharacter(r.base, r.generation, r.choices, { ...r.equipment, weightKg: r.weightKg, acquired: e.acquired ?? [] }), e.progress), e), owned(e), e.inventory ?? []); }
 // Adds experience outside combat (identified artifacts) and rolls any bonus the new total earns.

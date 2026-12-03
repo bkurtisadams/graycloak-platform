@@ -67,7 +67,7 @@ export function localDisposition(entry,scene,actor){
     const g=groups(scene).find(g=>g.id===groupOf(actor));
     return groupState(entry?.livingScenes?.[scene.id]??{},groupOf(actor)).pacified?'neutral':g?.disposition??'neutral';
 }
-const pending=(scene,g,actors,hostile)=>({creature:g.creature,count:members(actors,g.id).length,livingScene:scene.id,groupId:g.id,hostile});
+const pending=(scene,g,actors,hostile)=>({creature:g.creature,...(g.definition?{definition:g.definition}:{}),count:members(actors,g.id).length,livingScene:scene.id,groupId:g.id,hostile});
 export function advanceLiving(entry,scene,{otherOccupants=[],elapsedSeconds=null}={}) {
     let old=entry.livingScenes?.[scene.id];
     if(!scene.living||!old||entry.encounter||entry.pendingEncounter)return {entry,detected:null};

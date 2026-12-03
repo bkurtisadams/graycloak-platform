@@ -556,3 +556,5 @@
 
 /* A fallen survivor's token (v0.6.71). */
 #board .cell.player.fallen { filter: grayscale(1) brightness(.6); }
+
+#tokenMenu button.current { outline: 1px solid var(--gw-accent, #e2b84a); }

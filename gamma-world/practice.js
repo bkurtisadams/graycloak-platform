@@ -1,4 +1,5 @@
 import * as gw from '../packages/gamma-world-rules/index.js';
+import { robotDefinition } from '../packages/gamma-world-rules/content/index.js';
 import { readCampaign } from './campaign.js';
 import { survivorStatus } from './roster.js';
 import { loadRegion } from './world.js';
@@ -30,9 +31,11 @@ for (const m of [...gw.PHYSICAL,...gw.MENTAL]) option('testMutationPicker', m.id
 $('testMutationPicker').onchange = () => { const picker=$('testMutationPicker'), input=$('testMutations'); if (picker.value) input.value=[...new Set([...input.value.split(',').map(s=>s.trim()).filter(Boolean),picker.value])].join(', '); picker.value=''; };
 for (const w of gw.WEAPONS) option('testWeapon', w.id, w.name);
 for (const a of gw.ARMOR.filter(a => !a.advanced)) option('testArmor', a.id, a.name);
-for (const [id, c] of Object.entries(gw.CREATURES)) option('creature', id, c.name);
-// Every creature on the encounter tables that can be played, straight from the campaign bestiary.
 const bestiary = new Map();
+for (const [id, c] of Object.entries(gw.CREATURES)) option('creature', id, c.name);
+// Robotic units that are played (content/robot-foes.js), wild: they attack on sight rather than wait (v0.6.73).
+for (const id of ['security-robotoid']) { const d = robotDefinition(id, 'wild'); if (!d) continue; bestiary.set(`robot:${id}`, { key: id, definition: d }); option('creature', `robot:${id}`, `${d.name} — robotic unit`); }
+// Every creature on the encounter tables that can be played, straight from the campaign bestiary.
 loadRegion().then(sc => {
     for (const name of [...new Set(Object.values(sc.encounters.ENCOUNTER_TABLES).flat().map(r => r.creature))].sort()) {
         const found = gw.playableCreature(sc.bestiary, name);

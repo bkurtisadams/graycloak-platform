@@ -16,7 +16,7 @@ test('annex is reachable from the authored valley entrance; local actor generati
   const e=fresh(), saved=JSON.parse(JSON.stringify(e));
   assert.deepEqual(fresh(),e);
   assert.deepEqual(initializeLiving(saved,scene,()=>{throw Error('Must not reroll existing actor');}),e);
-  assert.equal(sceneActors(e,scene).length,3);assert.equal(sceneActors(e,scene).filter(a=>a.creatureKey==='badder').length,2);
+  assert.equal(sceneActors(e,scene).length,4);assert.equal(sceneActors(e,scene).filter(a=>a.creatureKey==='badder').length,2);
   for(const a of sceneActors(e,scene))assert.ok(a.hp>0&&!isBlocked(scene,a.x,a.y));
 });
 
@@ -49,7 +49,7 @@ test('contact interrupts exploration with an atomic pending encounter; combat re
 test('defeated and fled enemies remain absent after battle and revisiting; wounds and positions persist',()=>{
   const e=detectParty(), fight=stateFor(e);fight.status='victory';const [a,b]=fight.actors.filter(a=>a.side==='right');a.hp=0;b.hp=1;b.fled=true;b.x+=1;
   const stored=finishLiving({...e,pendingEncounter:null},fight), saved=JSON.parse(JSON.stringify(stored));
-  assert.deepEqual(activeSceneActors(saved,scene).map(a=>a.id),['annex-scavenger']);assert.equal(sceneActors(saved,scene)[1].hp,1);assert.equal(sceneActors(saved,scene)[1].x,b.x);
+  assert.deepEqual(activeSceneActors(saved,scene).map(a=>a.id),['annex-scavenger','annex-robotoid']);assert.equal(sceneActors(saved,scene)[1].hp,1);assert.equal(sceneActors(saved,scene)[1].x,b.x);
   assert.deepEqual(initializeLiving(saved,scene,()=>{throw Error('No respawn');}),saved);
   assert.equal(advanceLiving(saved,scene).detected,null);
   assert.equal(requestLivingEncounter(saved,scene).pendingEncounter,null);
@@ -78,4 +78,22 @@ test('laboratory exploration uses the same patrol and detection transition witho
   assert.ok(seen);assert.ok(e.pendingEncounter);assert.equal(state.round,1);assert.equal(state.seconds,0);assert.equal(state.turn,undefined);
   assert.equal(state.actors[1].id,seen.id);assert.equal(state.actors[1].hp,first.livingScenes[map.id].actors[0].hp);
   const positions=state.actors.map(a=>[a.x,a.y]);const started=gw.beginSequenced(state,{rng:seededRandom('lab combat')});assert.deepEqual(started.actors.map(a=>[a.x,a.y]),positions);
+});
+
+test('a security robotoid guards the annex security door: it stands its post, waits, and fights only when attacked', async () => {
+  const { interactObject } = await import('../../../gamma-world/local-interactions.js');
+  const { localDisposition, localDialogue } = await import('../../../gamma-world/living-encounters.js');
+  const annex = getScene('ancient-annex');
+  const door = annex.objects.find(o => o.id === 'security-door');
+  let e = initializeLiving({ position: { x: 18, y: 6 } }, annex, () => 0.5);
+  const robot = sceneActors(e, annex).find(a => a.id === 'annex-robotoid');
+  assert.ok(robot && robot.hp === 72 && Math.max(Math.abs(robot.x - door.x), Math.abs(robot.y - door.y)) <= 1, 'beside the door');
+  assert.equal(robot.name, 'Security robotoid');
+  assert.equal(localDisposition(e, annex, robot), 'neutral');
+  assert.match(localDialogue(annex, robot), /does not speak/);
+  assert.throws(() => interactObject(e, annex, 'security-door', { species: 'psh', mutations: [] }), /Security robotoid turns its sensors on you\. Access denied: no valid clearance card/);
+  // Attacking it: a fight against the robot alone, from its own engine definition.
+  const p = requestLivingEncounter(e, annex, { hostile: true, targetId: 'annex-robotoid' }).pendingEncounter;
+  assert.equal(p.groupId, 'robotoid'); assert.equal(p.count, 1); assert.equal(p.definition.name, 'Security robotoid'); assert.equal(p.hostile, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(p)), p, 'stored as plain data');
 });

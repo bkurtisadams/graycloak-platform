@@ -235,7 +235,8 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             const e = entryOf(r), sc = game.sceneFor(e);
             if (!sc) return refuse('failed-precondition', 'That map is not on the server', { records: records(r) });
             let rest;
-            try { rest = game.travel.camp(e, sc, travelOpts(opts), random); }
+            // A wait (v0.6.73) rides on the camp op: opts.wait names the choice (minutes, or 'morning').
+            try { rest = opts?.wait != null ? game.travel.wait(e, sc, opts.wait === 'morning' ? 'morning' : Number(opts.wait), travelOpts(opts), random) : game.travel.camp(e, sc, travelOpts(opts), random); }
             catch (err) { return refuse('failed-precondition', err.message, { records: records(r) }); }
             if (rest.stop === 'blocked') return refuse('failed-precondition', rest.say, { records: records(r) });
             return { ok: true, logs: rest.logs, stop: rest.stop, say: rest.say, records: settle(tx, uid, r, p, rest.entry) };

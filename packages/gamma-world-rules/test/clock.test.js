@@ -27,3 +27,16 @@ test('a finished fight puts its rounds on the clock, rounded up to the minute; a
     fight.status = 'victory';
     assert.equal(total(storeCombat(e, fight)) - total(e), 3);
 });
+
+test('waiting passes the chosen time, keeps fatigue building and can run to morning', async () => {
+    const travel = await import('../../../gamma-world/travel-rules.js');
+    const { getScene } = await import('../../../gamma-world/scenes.js');
+    const sc = getScene('eden-valley'), e = { ...entry({ scene: 'eden-valley', position: { ...sc.start }, minutes: 14 * 60 + 41 }), awake: 100 };
+    const r = travel.wait(e, sc, 240, {}, () => .99);
+    assert.equal(total(r.entry) - total(e), 240);
+    assert.equal(r.entry.awake, 340);
+    assert.match(r.logs.map(l => l.text).join(' '), /Waited 4 hours/);
+    const m = travel.wait(e, sc, 'morning', {}, () => .99);
+    assert.equal(total(m.entry) % 1440, 360);
+    assert.equal(travel.wait({ ...e, encounter: {} }, sc, 60).stop, 'blocked');
+});
