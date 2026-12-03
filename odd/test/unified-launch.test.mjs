@@ -310,3 +310,25 @@ test("Actors enables party drops on the kingdom overview without a selected toke
   assert.deepEqual(result.rest, [dungeon]);
   assert.match(roster, /spotOf\(c\) === spotOf\(pt\.leader\)/);
 });
+
+test("shared combat submits a valid End Turn directly and keeps the order warning", () => {
+  const figures = [{ id: 1, name: "Alden" }, { id: 2, name: "Anfi", ready: true }];
+  const submissions = [];
+  const dialogs = [];
+  const run = new Function("state", "needsReady", "isReadyFig", "document", "isOrders", "byId",
+    "orderCheck", "tableHandoff", "sendReady", "placeReadyBox", "esc", "aloneInFight", "render",
+    body("markReady") + "\nreturn markReady;");
+  const document = {
+    querySelector: () => null,
+    createElement: () => ({ setAttribute() {}, querySelectorAll: () => [], querySelector: () => ({}) }),
+  };
+  const makeTurn = (check) => run({ figures }, () => true, (f) => f.ready, document, () => true,
+    (id) => figures.find((f) => f.id === id), check, () => true, (ids) => submissions.push(ids),
+    (box) => dialogs.push(box), String, () => false, () => {});
+  makeTurn(() => ({ state: "stand" }))([1]);
+  assert.deepEqual(submissions, [[1]], "the final valid turn submits without a second confirmation");
+  assert.deepEqual(dialogs, []);
+  makeTurn(() => ({ state: "decide", text: "Alden needs a target.", fixes: [] }))([1]);
+  assert.deepEqual(submissions, [[1]], "the warning alone does not submit a turn");
+  assert.match(dialogs[0].innerHTML, /End Turn anyway/);
+});

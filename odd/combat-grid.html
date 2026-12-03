@@ -860,6 +860,10 @@ body.infight #stepText, body.infight #chips { display: none; }
     <div class="refpop" id="refPop" hidden>
       <button id="prevStep" class="stepnav" hidden>◀ Previous step</button>
       <button id="nextStepBtn" class="stepnav" hidden>Next step ▶</button>
+      <button id="fightOn" class="done primary" hidden title="One click for the round: your figures close on the enemy if they are not in contact, keep their orders, and the round resolves">Fight round</button>
+      <button id="fightOut" class="done" hidden title="Keep fighting round after round on the same orders, until someone drops, breaks off or the fight ends">Fight to the end</button>
+      <button id="fightStop" class="done" hidden>Stop</button>
+      <button id="undoBtn" class="stepnav" hidden>Undo</button>
       <label class="auto" title="Side B moves by each figure's behaviour profile"><input type="checkbox" id="autoB"> Side B by behaviour</label>
       <hr>
       <button id="openSetup">Setup</button>
@@ -880,10 +884,6 @@ body.infight #stepText, body.infight #chips { display: none; }
     <button id="electFirst" class="done" hidden title="Chainmail p.8: the initiative winner chooses">Move first</button>
     <button id="electLast" class="done" hidden title="Chainmail p.8: move last (counter-move) to see the enemy's move first">Move last</button>
     <span class="readybox" id="readyBox" hidden><span id="readySide">Side A ready</span> <span class="count" id="readyCount">0 of 0</span> <span class="why">The step resolves when all are ready.</span></span>
-    <button id="fightOn" class="done primary" hidden title="One click for the round: your figures close on the enemy if they are not in contact, keep their orders, and the round resolves">Fight round</button>
-    <button id="fightOut" class="done" hidden title="Keep fighting round after round on the same orders, until someone drops, breaks off or the fight ends">Fight to the end</button>
-    <button id="fightStop" class="done" hidden>Stop</button>
-    <button id="undoBtn" class="stepnav" hidden>Undo</button>
     </span>
     <button id="step" class="done" disabled>Start fight</button>
   </div>
@@ -1514,11 +1514,29 @@ async function goOnline() {
   return online.api;
 }
 /** Send an action to the server. The answer's events arrive through the feed; a refusal shows here. */
+function phaseUpdatePending() {
+  const sync = online.phaseSync;
+  return !!sync && (sync.pending > 0 || sync.rev > (state.rev ?? 0));
+}
+/** Keep End Turn unavailable until our queued actions are reflected in the fight view. */
+async function sendTracked(action, api) {
+  const sync = online.phaseSync;
+  if (sync) sync.pending += 1;
+  renderPhaseSubmit();
+  try {
+    const result = await api.send(action, fightStore.RULES_VERSION);
+    if (sync && result.ok && Number.isInteger(result.rev)) sync.rev = Math.max(sync.rev, result.rev);
+    return result;
+  } finally {
+    if (sync) sync.pending -= 1;
+    if (sync === online.phaseSync) renderPhaseSubmit();
+  }
+}
 function sendOnline(action) {
   const api = online.api;
   if (!api?.fight) return { ok: false, error: "No online fight is open." };
   renderOnlineNote("Sending\u2026");
-  api.send(action, fightStore.RULES_VERSION).then((res) => { renderOnlineNote(); if (!res.ok) sendRefused(res, null); });
+  sendTracked(action, api).then((res) => { renderOnlineNote(); if (!res.ok) sendRefused(res, null); });
   return { ok: true, pending: true, events: [] };
 }
 /** A refusal that came from the server's own rules, as against a call that never got an answer (v1.582.00). */
@@ -1535,7 +1553,7 @@ async function doAll(items, { auto = null } = {}) {
   const api = online.api; if (!api?.fight) return { ok: false, error: "No online fight is open." };
   for (const it of items) {
     renderOnlineNote("Sending\u2026");
-    const res = await api.send(it.action, fightStore.RULES_VERSION);
+    const res = await sendTracked(it.action, api);
     renderOnlineNote();
     if (!res.ok) {
       if (it.soft && res.code === "refused") { logAppend(`<div class="card note">${esc(res.error ?? "He stays where he is.")}</div>`); continue; } // he can't get there this round: he stays, the rest go on
@@ -1968,7 +1986,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.584.14";
+const BUILD = "v1.584.15";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.577.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -3098,6 +3116,7 @@ function openOnline(cid, fid) {
   followGame(cid, fid);
   // the referee opening a fight makes it the game's live fight: players' pages follow
   if (!PLAYER && !(TABLE && table.game?.live?.fid === fid)) api.game("live", cid, { fid }).catch?.(() => {});
+  online.phaseSync = { pending: 0, rev: 0 };
   $("#log").innerHTML = ""; online.header = null; online.lastStep = null; online.auto = null; online.electSent = null;
   const viewer = PLAYER ? api.user?.uid : "referee";
   if (!viewer) { $("#onlineNote").textContent = "Sign in first."; return; }
@@ -3348,7 +3367,8 @@ function placeReadyBox(box, anchor) {
     box.style.bottom = `${(!bar.hidden && !bar.classList.contains("free") ? bar.offsetHeight : 0) + 24}px`;
     if (anchor === $("#step")) { box.style.top = "12px"; box.style.bottom = ""; }
   }
-  box.querySelector("[data-no]").onclick = () => box.remove();
+  box.querySelector("[data-no]").onclick = () => { box.remove(); renderPhaseSubmit(); anchor?.focus(); };
+  if (tableHandoff()) renderPhaseSubmit();
   box.querySelector("[data-go]").focus();
 }
 /**
@@ -3363,18 +3383,29 @@ function markReady(ids, anchor) {
   if (probs.length) {
     const box = document.createElement("div");
     box.className = "lastready"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Orders that will do nothing");
-    const goText = (n) => `${last ? "Resolve round" : "Lock orders"}${n ? " anyway" : ""}`;
+    const goText = (n) => `${tableHandoff() ? "End Turn" : last ? "Resolve round" : "Ready"}${n ? " anyway" : ""}`;
     box.innerHTML = `<b>${probs.length > 1 ? "These orders" : "This order"} will do nothing this round.</b>${probs.map((p, i) => `<div class="lr-row" data-row="${i}"><span>${esc(p.c.text)}</span>${p.c.fixes.length ? `<span class="lr-fix">${p.c.fixes.map((x, j) => `<button type="button" data-fix="${i}:${j}"${x.title ? ` title="${esc(x.title)}"` : ""}>${esc(x.label)}</button>`).join("")}</span>` : ""}</div>`).join("")}<div class="btns"><button type="button" class="primary" data-go>${goText(probs.length)}</button><button type="button" data-no>Not yet</button></div>`;
-    box.querySelectorAll("[data-fix]").forEach((b) => (b.onclick = () => {
+    box.querySelectorAll("[data-fix]").forEach((b) => (b.onclick = async () => {
       const [i, j] = b.dataset.fix.split(":").map(Number), p = probs[i];
-      const fx = p.c.fixes[j]; if (fx.stand) standIds.add(p.f.id); else runAction({ type: "orders", id: p.f.id, ...fx.patch });
+      const fx = p.c.fixes[j];
+      if (fx.stand) standIds.add(p.f.id);
+      else {
+        const go = box.querySelector("[data-go]");
+        box.querySelectorAll("[data-fix]").forEach((button) => { button.disabled = true; });
+        go.disabled = true;
+        const result = await doAll([{ action: { type: "orders", id: p.f.id, ...fx.patch } }]);
+        box.querySelectorAll("[data-fix]").forEach((button) => { button.disabled = false; });
+        go.disabled = false;
+        if (tableHandoff()) renderPhaseSubmit();
+        if (!result.ok) return;
+      }
       box.querySelector(`[data-row="${i}"]`)?.remove();
       box.querySelector("[data-go]").textContent = goText(box.querySelectorAll(".lr-row").length);
     }));
     box.querySelector("[data-go]").onclick = () => { box.remove(); sendReady(ids); render(); };
     placeReadyBox(box, anchor); return;
   }
-  if (!last || aloneInFight()) { sendReady(ids); return; }
+  if (tableHandoff() || !last || aloneInFight()) { sendReady(ids); return; }
   const box = document.createElement("div");
   const orders = isOrders();
   const confirm = orders ? "Resolve round" : "End movement";
@@ -3407,7 +3438,7 @@ function whoName(c) {
 }
 const andList = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a.at(-1)}` : a[0] ?? "");
 const tableHandoff = () => TABLE && !!online.api?.fight && state.phase === "fight" && (movingSide() || isOrders());
-const phaseSubmitLabel = () => isOrders() ? "Lock orders" : "Done moving";
+const phaseSubmitLabel = () => tableHandoff() ? "End Turn" : isOrders() ? "Ready" : "Done moving";
 const nextMovementPhase = () => movingSide() === state.firstSide ? `side ${other(state.firstSide)} moves` : "Orders";
 function phaseProgress() {
   const figures = state.figures.filter(needsReady);
@@ -3431,10 +3462,14 @@ function renderPhaseSubmit() {
   map.classList.toggle("phase-submit-room", !!active);
   if (active) map.style.setProperty("--phase-map-top", `${map.getBoundingClientRect().top + window.scrollY}px`);
   if (!figure) return;
-  $("#phaseSubmitFor").textContent = `${figure.name} · ${isOrders() ? "Orders" : "Movement"}`;
+  const pending = phaseUpdatePending();
+  $("#phaseSubmitFor").textContent = pending ? `Saving ${figure.name}’s action…` : `Your turn: ${figure.name}`;
   const button = $("#phaseSubmitButton");
   button.textContent = phaseSubmitLabel();
+  button.disabled = pending || confirmation.childElementCount > 0;
   button.onclick = () => markReady([figure.id], button);
+  const confirm = confirmation.querySelector("[data-go]");
+  if (confirm) confirm.disabled = pending;
 }
 window.addEventListener("resize", renderPhaseSubmit);
 
@@ -3474,7 +3509,7 @@ function statusBlock(f) {
   const body = !needsReady(f)
     ? `<span class="v st-other">${!alive(f) ? "Down" : !active(f) ? esc(f.status ?? "Out") : mayElectHere() ? "Your call" : isOrders() ? "Nothing to decide" : movingSide() && f.side !== movingSide() ? "Not moving" : "Waiting"}</span>${alive(f) && active(f) && !mayElectHere() ? `<span class="why">${esc(waitReason(f))}</span>` : ""}`
     : isReadyFig(f)
-      ? `<span class="v st-ready">\u2713 ${isOrders() ? "Confirmed" : "Done moving"}</span><span class="why">${esc(waitReason(f))}</span><button type="button" class="back" data-unready="${f.id}">${isOrders() ? "Change orders" : "Not done yet"}</button>`
+      ? `<span class="v st-ready">\u2713 ${isOrders() ? "Confirmed" : "Done moving"}</span><span class="why">${esc(waitReason(f))}</span><button type="button" class="back" data-unready="${f.id}">${tableHandoff() ? "Reopen turn" : isOrders() ? "Change orders" : "Not done yet"}</button>`
       : `<span class="v st-deciding">${isOrders() ? "Deciding" : "Moving"}</span><button type="button" class="go primary" data-ready="${f.id}">${phaseSubmitLabel()}</button>`;
   if (tableHandoff() && needsReady(f) && !isReadyFig(f)) return "";
   return `<div class="ab-status"><span class="k">Status</span>${body}</div>`;
@@ -3510,13 +3545,13 @@ function renderOnlineTable() {
   // your move: this page has figures still deciding
   const mine = live ? myFigs().filter((f) => needsReady(f) && !isReadyFig(f)) : [];
   const yours = PLAYER && mine.length > 0;
-  $("#yourMove").hidden = !yours;
-  if (yours) {
+  $("#yourMove").hidden = !(yours || (tableHandoff() && mine.length));
+  if (!$("#yourMove").hidden) {
     const names = mine.map((f) => f.name), list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    $("#yourMove b").textContent = isOrders() ? "Orders." : "Your move.";
+    $("#yourMove b").textContent = tableHandoff() ? (isOrders() ? "Orders." : "Movement.") : isOrders() ? "Orders." : "Your move.";
     $("#yourMoveText").textContent = tableHandoff()
-      ? isOrders() ? `Choose orders for ${list}, then click Lock orders. Next: resolve the round.`
-        : `Move ${list}, then click Done moving. Next: ${nextMovementPhase()}.`
+      ? isOrders() ? "Choose an action and target, then click End Turn."
+        : "Move your character or stay in place, then click End Turn."
       : isOrders()
       ? `Declare ${list}'s fire, spell or melee, then mark ${names.length > 1 ? "them" : "him"} Ready. Your foes are choosing too; you'll see their choices when the round resolves.`
       : `Move ${list} and set ${names.length > 1 ? "their" : "his"} orders, then mark ${names.length > 1 ? "them" : "him"} Ready.`;
@@ -4363,6 +4398,8 @@ const numWord = (n) => NUM_WORD[n] ?? String(n);
 const theName = (t) => (t.kind === "monster" && !t.charId && !/\d$/.test(t.name) ? `the ${t.name}` : t.name);
 /** The run buttons, drawn in the card: each stands for the control of the same id (kept out of sight in the strip) and clicks it. */
 function runGroupHtml(label) {
+  if (TABLE && online.api?.fight) return PLAYER && !$("#fightStop").hidden
+    ? '<button type="button" data-proxy="fightStop">Stop automatic combat</button>' : "";
   const b = (id, text) => { const o = $(`#${id}`); return o.hidden ? "" : `<button type="button" data-proxy="${id}"${o.disabled ? " disabled" : ""}${o.title ? ` title="${esc(o.title)}"` : ""}>${text}</button>`; };
   const run = b("fightOn", "Fight round") + b("fightOut", "Fight to the end") + b("fightStop", "Stop"), inner = run + b("undoBtn", "Undo");
   return inner ? `${run ? '<div class="abx-div"></div>' : ""}<div class="abx-grp">${run ? `<span>${esc(label)}</span>` : ""}<div>${inner}</div></div>` : "";
@@ -4438,7 +4475,8 @@ function drawActionBar() {
   const waitKey = `${online.api?.fight?.fid}:${state.round}:${state.step}`;
   if (waiting && state.inspectWait !== waitKey) {
     el.hidden = false;
-    el.innerHTML = `<span>${esc(waitReason(f ?? {}))}</span>${f ? '<button type="button" id="inspectWait">Show controls</button>' : ""}`;
+    el.innerHTML = f ? '<button type="button" id="inspectWait">Show controls</button>' : "";
+    el.hidden = !f;
     el.querySelector("#inspectWait")?.addEventListener("click", () => { state.inspectWait = waitKey; renderActionBar(); });
     return;
   }
@@ -4482,7 +4520,7 @@ function drawActionBar() {
     const wpn = p.profileAttack ? "natural attack" : (WEAPON_LABEL[p.weaponId] ?? "").toLowerCase();
     const noShot = !f.missile ? "no missile" : ms.ammoLeft(f) === 0 ? `out of ${ms.AMMO_NAME[ms.AMMO_TYPE[f.missile]][1]}` : "";
     const arrow = t ? `→ ${tokenLabel(t)}` : "", melee = f.action === "melee" && f.stance !== "parry";
-    const slot = (n, id, label, sub, on, dead, title = "") => `<button data-act="${id}" data-slot="${n}" class="${on === "open" ? "open" : on ? "on" : ""}"${dead ? " disabled" : ""}${title ? ` title="${esc(title)}"` : ""}><span class="sk">${n}</span><span class="sl">${esc(label)}</span><span class="ss">${esc(dead || sub)}</span></button>`;
+    const slot = (n, id, label, sub, on, dead, title = "") => docked && dead ? "" : `<button data-act="${id}" data-slot="${n}" class="${on === "open" ? "open" : on ? "on" : ""}"${dead ? " disabled" : ""}${title ? ` title="${esc(title)}"` : ""}><span class="sk">${n}</span><span class="sl">${esc(label)}</span><span class="ss">${esc(dead || sub)}</span></button>`;
     acts.push(`<div class="ab-tray">${[
       slot(1, "fire", "Fire", f.action === "fire" && arrow ? arrow : f.missile ? MISSILE_LABEL[f.missile].toLowerCase() : "", f.action === "fire", noShot),
       slot(2, "melee", "Melee", melee && arrow ? arrow : wpn, melee, ""),
