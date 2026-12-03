@@ -760,6 +760,71 @@ body.player-mode #reset, body.player-mode .strip label.auto, body.player-mode:no
 .frow .fopen .fs { font-size: .85rem; color: var(--pencil); }
 .frow .fopen .fs b { color: #2f5c8a; }
 .flist details summary { cursor: pointer; color: var(--pencil); margin: 4px 0; }
+
+/* ---------- the fight screen, Dec 2026 (approved mockup): one referee menu, the strip as an indicator, every choice in the card ---------- */
+.refmenu { position: relative; }
+.refmenu > #refBtn { min-height: 36px; padding: 0 12px; border-radius: 6px; background: var(--card); color: var(--ink); }
+.refmenu > #refBtn[aria-expanded="true"] { background: var(--ink) !important; color: var(--card) !important; }
+.refpop { position: absolute; right: 0; top: 42px; z-index: 30; width: 230px; background: var(--card); border: 1px solid var(--ink); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.refpop[hidden] { display: none; }
+.refpop button, .refpop a.btn, .refpop label.auto { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 0 !important; border-radius: 6px; background: none; color: var(--ink); text-align: left; text-decoration: none; font: inherit; font-size: .9rem; cursor: pointer; }
+.refpop [hidden] { display: none !important; }
+.refpop button:hover:not(:disabled), .refpop a.btn:hover { background: #e3e9ee; }
+.refpop button.danger { color: #a12d23 !important; }
+.refpop button, .refpop a.btn { background: none !important; }
+.refpop hr { border: 0; border-top: 1px solid var(--grid); margin: 4px 0; width: 100%; }
+#crumb:not([hidden]) ~ #subline { display: none; }
+body.player-mode #refMenu, body.table.lobby #refMenu { display: none; }
+.strip { padding: 8px 14px; }
+.strip-ctl { display: none; }
+body.infight #step { display: none; }
+.round { flex-direction: row; align-items: baseline; gap: 10px; }
+.round-n { font-size: 1.6rem; }
+.pill { border: none; padding: 0; color: #4c5762; }
+.pill.past { background: none; }
+.pill.now { padding: 5px 14px; }
+.pills .sep { color: #4c5762; }
+.stripnote { font-family: var(--type); font-size: .82rem; color: #4c5762; }
+body.infight #stepText, body.infight #chips { display: none; }
+.actionbar .abx { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 16px; }
+.actionbar .abx > button.go, .actionbar .abx > .abx-grp:not(.abx-order), .actionbar .abx > .ab-status { align-self: center; }
+.actionbar > .abx:only-child { flex: 1 1 auto; }
+.actionbar > .abx:empty { display: none; }
+.actionbar .abx .ab-actions { flex: 0 0 auto; }
+.actionbar .abx .ab-tray { min-width: 0; }
+.abx-main { flex: 1 1 190px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.abx-k { font-family: var(--type); font-size: .75rem; letter-spacing: .06em; color: #4c5762; text-transform: uppercase; }
+.abx-t { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
+.abx-d { font-size: .95rem; }
+.abx-odds { font-family: var(--type); font-size: .95rem; margin-top: 2px; }
+.abx-long { font-size: .88rem; color: #a12d23; }
+.abx-tick { font-size: .88rem; color: #4c5762; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; }
+.abx-grp { display: flex; flex-direction: column; gap: 6px; }
+.abx-grp > span { font-size: .8rem; color: #4c5762; }
+.abx-grp > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.abx-div { width: 1px; align-self: stretch; background: var(--grid); }
+.actionbar .abx button { font: inherit; font-size: .88rem; min-height: 36px; padding: 0 12px; border: 1px solid var(--ink); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
+.actionbar .abx button.go { min-height: 44px; padding: 0 18px; font-size: 1rem; font-weight: 600; background: var(--ink); color: var(--card); }
+.abx-order { flex: 0 0 250px; }
+.actionbar.mini .abx-order, .actionbar.mini .abx-div, .actionbar.mini .abx-grp, .actionbar.mini .abx-main > :not(.abx-t), .actionbar.mini .abx-tick { display: none !important; }
+.actionbar.mini .abx { flex-wrap: nowrap; align-items: center; }
+.actionbar.mini .abx-t { font-size: 1rem; white-space: nowrap; }
+@media (max-width: 700px) { .abx-order, .abx-main { flex: 1 1 100%; } .actionbar .abx > button.go { flex: 1 1 40%; } .refpop { position: fixed; right: 8px; top: 52px; } }
+.refmenu > #refBtn { white-space: nowrap; }
+.actionbar .abx .ab-status { flex: 0 0 auto; }
+.actionbar .abx .ab-status .k, .actionbar .abx .ab-status .st-deciding { display: none; }
+.actionbar .abx .ab-status button.go { width: auto; min-height: 44px; padding: 0 18px; border-radius: 6px; }
+.abx-order .ab-actions { width: 100%; }
+.actionbar .abx .ab-status { align-self: center; border-left: 0; padding-left: 0; }
+.actionbar .abx button:disabled { opacity: .45; cursor: default; }
+.map text.tlabel, .map rect.tlabel { pointer-events: none; }
+.map.far .tlabel { display: none; }
+#log details.dice { display: inline; }
+#log details.dice > summary { display: inline; cursor: pointer; color: var(--side-a); text-decoration: underline; list-style: none; }
+#log details.dice > summary::-webkit-details-marker { display: none; }
+#log details.dice[open] > summary { display: block; }
+#log details.dice > div { color: #4c5762; }
+#log .line.sum { padding-left: 0; }
 </style>
 </head>
 <body>
@@ -768,27 +833,37 @@ body.player-mode #reset, body.player-mode .strip label.auto, body.player-mode:no
   <span class="crumb" id="crumb" hidden></span><span class="daychip" id="dayChip" hidden></span><span class="sub" id="subline">40' room with corridors · seed 1974</span>
   <div class="grow"></div>
   <span class="presence" id="hereDots" aria-label="Here now"></span>
-  <a id="toLobby" class="btn" hidden href="#" title="End the fight: everyone goes back to the table between fights">End the fight</a>
-  <button id="openSetup">Setup</button>
-  <button id="reset" disabled>Reset</button>
+  <div class="refmenu" id="refMenu">
+    <button type="button" id="refBtn" aria-haspopup="true" aria-expanded="false" aria-controls="refPop">Referee ▾</button>
+    <div class="refpop" id="refPop" hidden>
+      <button id="prevStep" class="stepnav" hidden>◀ Previous step</button>
+      <button id="nextStepBtn" class="stepnav" hidden>Next step ▶</button>
+      <label class="auto" title="Side B moves by each figure's behaviour profile"><input type="checkbox" id="autoB"> Side B by behaviour</label>
+      <hr>
+      <button id="openSetup">Setup</button>
+      <a id="toLobby" class="btn" hidden href="#" title="End the fight: everyone goes back to the table between fights">End the fight</a>
+      <hr>
+      <button id="reset" class="danger" disabled>Reset the fight</button>
+    </div>
+  </div>
 </header>
 <section class="strip" id="strip" aria-label="Round and phase">
   <div class="strip-row">
     <div class="round"><span class="round-k">ROUND</span><span class="round-n" id="roundN">0</span></div>
     <div class="round-phone"><span class="round-k" id="roundK">ROUND 0</span><span class="phase-now" id="phaseNow">Setup</span></div>
-    <button id="prevStep" class="stepnav" hidden>◀ Previous</button>
     <div class="pills" id="pills"></div>
-    <button id="nextStepBtn" class="stepnav" hidden>Next ▶</button>
     <div class="grow"></div>
-    <label class="auto" title="Side B moves by each figure's behaviour profile"><input type="checkbox" id="autoB"> Side B by behaviour</label>
+    <span class="stripnote" id="stripNote"></span>
+    <span class="strip-ctl">
     <button id="electFirst" class="done" hidden title="Chainmail p.8: the initiative winner chooses">Move first</button>
     <button id="electLast" class="done" hidden title="Chainmail p.8: move last (counter-move) to see the enemy's move first">Move last</button>
     <span class="readybox" id="readyBox" hidden><span id="readySide">Side A ready</span> <span class="count" id="readyCount">0 of 0</span> <span class="why">The step resolves when all are ready.</span></span>
-    <button id="fightOn" class="done primary" hidden title="One click for the round: your figures close on the enemy if they are not in contact, keep their orders, and the round resolves">Fight on</button>
-    <button id="fightOut" class="done" hidden title="Keep fighting round after round on the same orders, until someone drops, breaks off or the fight ends">Fight it out</button>
+    <button id="fightOn" class="done primary" hidden title="One click for the round: your figures close on the enemy if they are not in contact, keep their orders, and the round resolves">Fight round</button>
+    <button id="fightOut" class="done" hidden title="Keep fighting round after round on the same orders, until someone drops, breaks off or the fight ends">Fight to the end</button>
     <button id="fightStop" class="done" hidden>Stop</button>
-    <button id="step" class="done" disabled>Start fight</button>
     <button id="undoBtn" class="stepnav" hidden>Undo</button>
+    </span>
+    <button id="step" class="done" disabled>Start fight</button>
   </div>
   <div class="chips" id="chips"></div>
 </section>
@@ -798,7 +873,7 @@ body.player-mode #reset, body.player-mode .strip label.auto, body.player-mode:no
  <div class="map-col">
   <div class="map-wrap" id="wrap"><svg class="map" id="map" role="img" aria-label="Dungeon map with figures"></svg>
     <div class="banner" id="banner" hidden><span class="banner-k" id="bannerK"></span><span id="bannerText"></span><a href="#log" id="bannerLog">Full log</a></div>
-    <div class="mapbar"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="measure" title="Measure a distance: click a start and an end (M)">Measure</button><button id="groupMode" title="Tap figures to add or remove them from the group">Select group</button><button id="showTargets" aria-pressed="false" title="Show every figure's target line (otherwise: the selected figure, the one under the pointer, and chargers)">Show targets</button></div>
+    <div class="mapbar"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="fit" title="Zoom to the figures in the fight (the whole map before a fight)">Fit fight</button><button id="measure" title="Measure a distance: click a start and an end (M)">Measure</button><button id="groupMode" title="Tap figures to add or remove them from the group">Select group</button><button id="showTargets" aria-pressed="false" title="Show every figure's target line (otherwise: the selected figure, the one under the pointer, and chargers)">Show targets</button></div>
     <div id="mini" title="Minimap: click to jump"><svg id="miniSvg" aria-label="Minimap"></svg></div>
     <div class="actionbar" id="actionbar"></div>
     <div class="lobbystage" id="lobbyStage" hidden></div>
@@ -1087,13 +1162,19 @@ const inMeleeLastRound = (t, exceptId) => ml.inMeleeLastRound(state, t, exceptId
   const w = prof.profileAttack ? "natural attack" : (WEAPON_LABEL[prof.weaponId] ?? prof.weaponId).toLowerCase();
   const where = facing && facing !== "front" ? `, from the ${FACING_LABEL[facing]}` : "";
   const wl = `${w}${atk.weaponBroken && !combatProfile(atk).profileAttack ? ", broken" : ""}`;
-  const head = `<div class="line note">${esc(atk.name)} (${wl}) → ${esc(def.name)}, AC ${def.ac}${where}: needs ${res.toHitNumber}</div>`;
-  if (!res.dice.length) return head + `<div class="line note">${atk.weaponBroken && !combatProfile(atk).profileAttack ? "no blows: his weapon is broken" : "no blows thrown (parrying)"}</div>`;
-  return head + res.dice.map((d) => {
+  const need = res.toHitNumber;
+  if (!res.dice.length) return `<div class="line sum">${esc(wl)}${where} \u00b7 needs ${need}</div><div class="line note">${atk.weaponBroken && !combatProfile(atk).profileAttack ? "no blows: his weapon is broken" : "no blows thrown (parrying)"}</div>`;
+  const lines = res.dice.map((d) => {
     const mods = []; if (d.bonus) mods.push(d.bonus > 0 ? `+${d.bonus}` : `${d.bonus}`); if (d.parried) { const pm = (d.roll ?? []).reduce((x, y) => x + y, 0) + (d.bonus ?? 0) - d.effective; mods.push(`\u2212${pm > 0 ? pm : 2} parry`); }
     const out = d.hit ? `<span class="hit">hit, ${d.damage} damage</span>` : "miss";
-    return `<div class="line">2d6 [${d.roll.join(",")}]${mods.length ? " " + mods.join(" ") : ""} = ${d.effective} vs ${res.toHitNumber}: ${out}${d.speed ? " (extra blow)" : ""}${d.broke ? ' <span class="hit">— parrying weapon breaks</span>' : ""}</div>`;
+    return `<div class="line">2d6 [${d.roll.join(",")}]${mods.length ? " " + mods.join(" ") : ""} = ${d.effective} vs ${need}: ${out}${d.speed ? " (extra blow)" : ""}${d.broke ? ' <span class="hit">\u2014 parrying weapon breaks</span>' : ""}</div>`;
   }).join("");
+  // the summary (approved mockup, Dec 2026): blows, the number needed with its chance, and how it came out
+  const n = res.dice.length, modOf = (d) => d.effective - (d.roll ?? []).reduce((x, y) => x + y, 0), m0 = modOf(res.dice[0]), same = res.dice.every((d) => modOf(d) === m0);
+  const odds = same ? `${m0 ? `, ${m0 > 0 ? "+" : "\u2212"}${Math.abs(m0)}` : ""} (${pct2d6(need, m0)}%${n > 1 ? " each" : ""})` : ` (${pct2d6(need, 0)}% unmodified)`;
+  const hits = res.dice.filter((d) => d.hit), dmg = hits.reduce((x, d) => x + (d.damage ?? 0), 0);
+  const out = hits.length ? `<span class="hit">${n > 1 ? `${hits.length} hit` : "hit"}, ${dmg} damage</span>` : `<b>${n > 1 ? "all miss" : "miss"}</b>`;
+  return `<div class="line sum">${esc(wl)}${where}${n > 1 ? ` \u00b7 ${n} blows` : ""} \u00b7 needs ${need}${odds} \u00b7 ${out} <details class="dice"><summary>show dice</summary><div>${lines}</div></details></div>`;
 }
 /** Render a package log card ({ title, note, items }) as HTML. */
 function renderCard(card) {
@@ -1800,7 +1881,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.583.00";
+const BUILD = "v1.584.00";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.577.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -3134,6 +3215,7 @@ function renderAutoButtons() {
   $("#fightOn").hidden = !base || none; $("#fightOut").hidden = !base || none || !aloneInFight();
   $("#fightStop").hidden = !on || online.auto.mode !== "out";
   $("#step").classList.toggle("primary", !can && !on);
+  const bar = $("#actionbar"); if (bar && !bar.hidden && bar.querySelector("[data-proxy]")) drawActionBar();
 }
 function placeReadyBox(box, anchor) {
   $("#wrap").appendChild(box);
@@ -3228,7 +3310,7 @@ function statusBlock(f) {
     ? `<span class="v st-other">${!alive(f) ? "Down" : !active(f) ? esc(f.status ?? "Out") : mayElectHere() ? "Your call" : isOrders() ? "Nothing to decide" : movingSide() && f.side !== movingSide() ? "Not moving" : "Waiting"}</span>${alive(f) && active(f) && !mayElectHere() ? `<span class="why">${esc(waitReason(f))}</span>` : ""}`
     : isReadyFig(f)
       ? `<span class="v st-ready">\u2713 ${isOrders() ? "Confirmed" : "Done moving"}</span><span class="why">${esc(waitReason(f))}</span><button type="button" class="back" data-unready="${f.id}">${isOrders() ? "Change orders" : "Not done yet"}</button>`
-      : `<span class="v st-deciding">${isOrders() ? "Deciding" : "Moving"}</span><button type="button" class="go primary" data-ready="${f.id}">${isOrders() ? "Confirm orders" : "Done moving"}</button>`;
+      : `<span class="v st-deciding">${isOrders() ? "Deciding" : "Moving"}</span><button type="button" class="go primary" data-ready="${f.id}">${isOrders() ? "Ready" : "Done moving"}</button>`;
   return `<div class="ab-status"><span class="k">Status</span>${body}</div>`;
 }
 /** A player with more than one character switches between them in the bar's header. */
@@ -3591,6 +3673,18 @@ function renderMap() {
       ${holdsPassThrough(f) ? `<g pointer-events="none"><title>Holding pass-through fire</title><circle cx="${cx + 5.4 * S}" cy="${cy + 5.4 * S}" r="2.7" fill="var(--target)" stroke="#fff" stroke-width=".5"/><path d="M${cx + 5.4 * S - 1.3} ${cy + 5.4 * S + 1} L${cx + 5.4 * S + 1.2} ${cy + 5.4 * S - 1} M${cx + 5.4 * S} ${cy + 5.4 * S - 1.1} L${cx + 5.4 * S + 1.25} ${cy + 5.4 * S - 1.05} L${cx + 5.4 * S + 1.15} ${cy + 5.4 * S + 0.15}" stroke="#fff" stroke-width=".7" fill="none" stroke-linecap="round"/></g>` : ""}
       ${helpless(f) ? `<g pointer-events="none"><circle cx="${cx + 5.4 * S}" cy="${cy - 5.4 * S}" r="2.7" fill="#5b4fc4" stroke="#fff" stroke-width=".5"/><text x="${cx + 5.4 * S}" y="${cy - 5.4 * S + 1.25}" text-anchor="middle" font-size="3.6" font-weight="700" fill="#fff">${f.status === "asleep" ? "z" : f.status === "paralyzed" ? "P" : "H"}</text></g>` : ""}</g>`);
   }
+  // name and hit points by each figure (approved mockup, Dec 2026): under it, or over it when someone stands just below; none when hemmed in
+  const cellTaken = new Set(); for (const g of state.figures) if (g.placed && alive(g) && present(g)) for (let dx = 0; dx < sz(g); dx++) for (let dy = 0; dy < sz(g); dy++) cellTaken.add(`${g.x + dx},${g.y + dy}`);
+  for (const f of state.figures) {
+    if (!f.placed || !alive(f) || !present(f)) continue;
+    const S = sz(f), cx = (centre(f).x + 0.5) * PX, cy = (centre(f).y + 0.5) * PX, r = 6.4 * S + (S - 1) * 1.2;
+    const span = (y) => Array.from({ length: S }, (_, dx) => `${f.x + dx},${y}`), below = span(f.y + S).some((k) => cellTaken.has(k)), above = span(f.y - 1).some((k) => cellTaken.has(k));
+    if (below && (above || (PLAYER && f.mine))) continue;
+    // beside another figure there is room for the hit points only (the token carries his short name)
+    const beside = Array.from({ length: S }, (_, dy) => [`${f.x - 1},${f.y + dy}`, `${f.x + S},${f.y + dy}`]).flat().some((k) => cellTaken.has(k));
+    const words = beside ? (hpText(f) ?? "") : `${f.name}${hpText(f) ? ` \u00b7 ${hpText(f)} hp` : ""}`; if (!words) continue;
+    parts.push(`<text class="tlabel" x="${cx}" y="${below ? cy - r - 2.6 : cy + r + 5.2}" text-anchor="middle" font-size="4" font-family="var(--serif)" font-weight="600" fill="#1f2b38" stroke="#fbfdfe" stroke-width="1.4" paint-order="stroke" pointer-events="none">${esc(words)}</text>`);
+  }
   const nowMs = Date.now();
   for (const fx of state.fx ?? []) {
     const f = byId(fx.id); if (!f || !f.placed || !fx.hit) continue;
@@ -3870,7 +3964,7 @@ function renderStrip() {
   const between = st === "init" && state.round > 0;
   const idx = fight && !between ? order.indexOf(st === "elect" ? "init" : st === "missiles" || st === "melee" ? "resolve" : st) : -1;
   const electing = fight && st === "elect";
-  const label = (k) => k === "init" ? (state.init ? `Initiative \u00b7 A ${state.init.a}, B ${state.init.b}${electing ? ` \u00b7 side ${state.init.winner} chooses` : ""}` : "Initiative") : k === "orders" ? "Orders" : k === "resolve" ? (st === "missiles" ? "Resolve \u00b7 missiles &amp; spells" : st === "melee" ? "Resolve \u00b7 melee" : "Resolve") : k === "move-first" ? "First move" : k === "move-last" ? "Last move" : `${k.slice(5) === f ? "First" : "Last"} move \u00b7 side ${k.slice(5)}${ptBadge(k.slice(5))}`;
+  const label = (k) => k === "init" ? "Initiative" : k === "orders" ? "Orders" : k === "resolve" ? (st === "missiles" ? "Resolve \u00b7 missiles &amp; spells" : st === "melee" ? "Resolve \u00b7 melee" : "Resolve") : k === "move-first" ? "First move" : k === "move-last" ? "Last move" : `${k.slice(5) === f ? "First" : "Last"} move \u00b7 side ${k.slice(5)}${ptBadge(k.slice(5))}`;
   function ptBadge(side) { if (!fight) return ""; const c = passThroughCounts(side); return c.ready ? ` \u00b7 \u21e2 ${c.ready} ready` : c.fired ? ` \u00b7 \u21e2 ${c.fired} fired` : ""; }
   const keys = f ? order : ["init", "move-first", "move-last", "orders", "resolve"];
   $("#pills").innerHTML = keys.map((k, i) => {
@@ -3885,6 +3979,10 @@ function renderStrip() {
   const mayElect = electing && (!PLAYER || (online.header?.waitingOn ?? []).includes(online.api?.user?.uid));
   btn.hidden = mayElect || (PLAYER && state.phase === "fight" && !myFigs().some((f) => needsReady(f) && !isReadyFig(f))) || (!online.on && state.phase === "fight"); // a player sees it while any of his figures still owes a Ready: one click for all of them // the player's page shows the Ready count; local play steps with Next
   document.body.classList.toggle("online-fight", online.on && state.phase !== "setup");
+  document.body.classList.toggle("infight", fight);
+  // the strip's note: the dice at the election, else who the step is waiting on (the choices themselves are in the card)
+  const owing = fight && (st.startsWith("move-") || st === "orders") ? myFigs().filter((g) => needsReady(g) && !isReadyFig(g)) : [];
+  $("#stripNote").textContent = !fight ? "" : (st === "elect" || (st === "init" && !between)) && state.init ? `Side A ${state.init.a}, side B ${state.init.b}` : owing.length ? `Waiting on you: ${owing.map((g) => g.name).join(", ")}` : online.on ? waitReason({}) : "";
   // ◀ Previous / Next ▶ / Undo: the referee's (and local play's), as on the Chainmail board
   const ref = !PLAYER && fight;
   for (const id of ["prevStep", "nextStepBtn", "undoBtn"]) $(`#${id}`).hidden = !ref;
@@ -4015,7 +4113,7 @@ $("#tkFilters")?.addEventListener("click", (e) => {
 function renderChips() {
   if (state.phase === "fight" && state.step === "elect") {
     const w = state.init.winner;
-    $("#chips").innerHTML = `<div class="elect-note">Side ${w} won initiative (A ${state.init.a}, B ${state.init.b}). Side ${w} chooses: <b>move first</b>, or <b>move last</b> and see the other side's move before making its own (Chainmail p.8).</div>`;
+    $("#chips").innerHTML = ""; // the election is asked in the card (Dec 2026)
     return;
   }
   const side = state.step?.startsWith("move-") && state.phase === "fight" ? state.step.slice(5) : (state.selected != null ? byId(state.selected)?.side : "A") ?? "A";
@@ -4066,6 +4164,60 @@ function gripActionBar(el) {
     g.onpointerup = () => { g.onpointermove = g.onpointerup = null; saveAbPlace(); };
   };
 }
+/** Chance, as a fraction, that two dice plus mod meet need. */
+const frac2d6 = (need, mod = 0) => { let n = 0; for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b + mod >= need) n++; return n / 36; };
+const pct2d6 = (need, mod = 0) => Math.round(frac2d6(need, mod) * 100);
+const NUM_WORD = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const numWord = (n) => NUM_WORD[n] ?? String(n);
+const theName = (t) => (t.kind === "monster" && !t.charId && !/\d$/.test(t.name) ? `the ${t.name}` : t.name);
+/** The run buttons, drawn in the card: each stands for the control of the same id (kept out of sight in the strip) and clicks it. */
+function runGroupHtml(label) {
+  const b = (id, text) => { const o = $(`#${id}`); return o.hidden ? "" : `<button type="button" data-proxy="${id}"${o.disabled ? " disabled" : ""}${o.title ? ` title="${esc(o.title)}"` : ""}>${text}</button>`; };
+  const run = b("fightOn", "Fight round") + b("fightOut", "Fight to the end") + b("fightStop", "Stop"), inner = run + b("undoBtn", "Undo");
+  return inner ? `${run ? '<div class="abx-div"></div>' : ""}<div class="abx-grp">${run ? `<span>${esc(label)}</span>` : ""}<div>${inner}</div></div>` : "";
+}
+/** The card's one filled button when the selected figure has none of his own: the step's action. */
+function primaryHtml() {
+  if (state.phase !== "fight" || state.step === "elect") return "";
+  if (online.on) { const o = $("#step"); return o.hidden || o.disabled ? "" : `<button type="button" class="go primary" data-proxy="step">${esc(stepLabel())}</button>`; }
+  return `<button type="button" class="go primary" data-proxy="nextStepBtn"${$("#nextStepBtn").disabled ? " disabled" : ""}>${esc(stepLabel())}</button>`;
+}
+function bindProxies(el) { el.querySelectorAll("[data-proxy]").forEach((b) => (b.onclick = () => $(`#${b.dataset.proxy}`).click())); }
+/** The election, asked in the card and nowhere else (approved mockup, Dec 2026). */
+function electCard(el) {
+  const w = state.init.winner, mine = myFigs().filter((g) => g.placed), yours = PLAYER || (mine.length > 0 && mine.every((g) => g.side === w));
+  el.hidden = false;
+  el.innerHTML = `<div class="abx">
+    <div class="abx-main"><span class="abx-k">Round ${state.round} \u00b7 ${yours ? "your call" : `side ${w}'s call`}</span>
+      <span class="abx-t">${yours ? "Your side" : `Side ${w}`} won the initiative. Move first or last?</span>
+      ${online.on ? `<label class="abx-tick"><input type="checkbox" id="abElectAlways"> Always choose this; don't ask again</label>` : ""}</div>
+    <button type="button" class="go primary" data-elect="move" title="Side ${w} moves first">Move first</button>
+    <button type="button" class="go primary" data-elect="counter" title="Side ${w} moves last and sees the other side's move before making its own (Chainmail p.8)">Move last</button>
+    ${runGroupHtml("Or let it run on standing orders")}</div>`;
+  el.querySelectorAll("[data-elect]").forEach((b) => (b.onclick = () => {
+    if (el.querySelector("#abElectAlways")?.checked) { const v = b.dataset.elect === "move" ? "first" : "last"; $("#electPref").value = v; try { localStorage.setItem("odd-elect-pref", v); } catch {} }
+    elect(b.dataset.elect);
+  }));
+  bindProxies(el);
+}
+/** The Orders card's words for a figure's order (approved mockup): { title, lines } in HTML. */
+function orderWords(f, p, t) {
+  const a = f.action ?? "melee", name = esc(f.name), foe = t && present(t) ? t : null;
+  if (a !== "melee") {
+    const sp = a.startsWith("cast:") ? combatSpellsFor(f.cls, f.slotsLeft ?? [], f.remembered).find((x) => x.id === a.slice(5)) : null;
+    const title = a === "fire" ? (foe ? `${name} fires at ${esc(theName(foe))}` : `${name} is to fire`) : sp ? `${name} casts ${esc(sp.name)}` : a === "hold" ? `${name} holds` : a === "passthrough" ? `${name} holds pass-through fire` : name;
+    return { title, lines: orderPreview(f, t) };
+  }
+  if (!foe || !adjacent(f, foe)) return { title: `${name} has no one in reach`, lines: `<span class="abx-d">${foe ? `His target, ${esc(theName(foe))}, is ${distIn(f, foe)}\u2033 away. ` : ""}He will stand this round.</span>` };
+  const n = needsAgainst(f, foe), rear = n.facing === "rear" ? 1 : 0, fr = frac2d6(n.needs, rear), dice = Math.max(1, p.dice || 1);
+  const wpn = p.profileAttack ? "Natural attack" : (WEAPON_LABEL[p.weaponId] ?? "Weapon");
+  const rounds = fr > 0 ? Math.max(1, Math.round(1 / (fr * dice))) : 0;
+  return { title: `${name} ${f.stance === "parry" ? "parries" : "attacks"} ${esc(theName(foe))}`, lines:
+    `<span class="abx-d">${esc(wpn)} \u00b7 in contact${n.facing !== "front" ? `, from the ${FACING_LABEL[n.facing]}` : ""}</span>`
+    + (f.stance === "parry" ? `<span class="abx-d">He strikes no blow: his dice ward off ${esc(theName(foe))}'s.</span>`
+      : `<span class="abx-odds">needs ${n.needs}${rear ? ", +1 for the rear" : ""}${p.bonus ? `, one blow at +${p.bonus}` : ""} \u00b7 <b>${pct2d6(n.needs, rear)}% a blow</b>${dice > 1 ? ` \u00b7 ${dice} blows` : ""}</span>`
+      + (fr === 0 ? `<span class="abx-long">He cannot hit on these dice.</span>` : fr * dice <= 0.12 ? `<span class="abx-long">Long odds: about one hit in ${numWord(rounds)} rounds.</span>` : "")) };
+}
 function renderActionBar() {
   drawActionBar();
   if (!$("#sheetWin").hidden) titleSheet();
@@ -4076,6 +4228,7 @@ function drawActionBar() {
   // On a phone the bar is a bottom sheet under the map; on a desktop it floats over the map's foot.
   const phone = window.matchMedia("(max-width: 700px)").matches;
   if (phone && el.parentElement === wrap) wrap.after(el); else if (!phone && el.parentElement !== wrap) wrap.appendChild(el);
+  if (state.phase === "fight" && state.step === "elect" && mayElectHere() && !document.body.classList.contains("lobby")) { electCard(el); return; }
   if (!f || !f.placed) {
     const idle = state.phase === "fight" && !document.body.classList.contains("lobby") && state.figures.some((g) => g.placed);
     if (!idle) { el.hidden = true; return; }
@@ -4089,8 +4242,10 @@ function drawActionBar() {
         <span class="ab-sub">${mine.length ? "Pick one of yours, or click any figure on the map." : "Click a figure on the map or a Tracker row."}</span>
         ${mine.length ? `<span class="ab-switch">${mine.map((g) => `<button type="button" data-pick="${g.id}" title="${esc(g.name)}">${esc(g.charId ? g.name : tokenLabel(g))}${needsReady(g) && !isReadyFig(g) ? " •" : ""}</button>`).join("")}</span>` : ""}</div>
     </div>
-    <div class="ab-actions">${why ? `<span class="ab-k ab-hint">${esc(why)}</span>` : ""}</div>`;
+    <div class="ab-actions">${why ? `<span class="ab-k ab-hint">${esc(why)}</span>` : ""}</div>
+    <div class="abx">${primaryHtml()}${runGroupHtml("Or all of yours at once")}</div>`;
     el.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => { state.selected = Number(b.dataset.pick); ensureVisible(byId(state.selected)); render(); }));
+    bindProxies(el);
     return;
   }
   el.hidden = false;
@@ -4155,6 +4310,19 @@ function drawActionBar() {
     el.querySelectorAll("[data-cast]").forEach((b) => (b.onclick = () => (b.dataset.cast === "confirm" ? confirmCast() : exitCast("Casting cancelled."))));
     return;
   }
+  const sb = statusBlock(f), foot = `${sb.includes("data-ready") ? "" : primaryHtml()}${runGroupHtml("Or all of yours at once")}`;
+  if (fight && state.step === "orders") {
+    // Orders (approved mockup, Dec 2026): what he will do in a sentence, the odds, his order, one Ready.
+    const need = state.figures.filter((g) => mineOk(g) && (PLAYER ? g.mine : controllerOfFig(g) !== "game") && needsReady(g)), at = need.findIndex((g) => g.id === f.id);
+    const w = orderWords(f, p, t);
+    el.innerHTML = `<div class="abx">
+      <div class="abx-main"><span class="abx-k">Round ${state.round} \u00b7 orders${at >= 0 && need.length > 1 ? ` \u00b7 ${at + 1} of ${need.length}` : ""}</span>
+        <span class="abx-t">${w.title}</span>${w.lines}
+        ${probs.length ? `<span class="ab-warn">${probs.map(esc).join(" \u00b7 ")}</span>` : ""}
+        <span>${switcher(f)}<button type="button" class="ab-more" id="abDetails" title="Open ${esc(f.name)}'s ${f.charId ? "character sheet" : "details"}">${f.charId && TABLE && charOf(f.charId) ? "Sheet" : "Details"}</button></span></div>
+      <div class="abx-grp abx-order"><span>Order</span><div class="ab-actions">${acts.join("")}</div><div><button type="button" data-othertarget title="Then click an enemy on the map">Other target</button></div></div>
+      ${sb}${foot}</div>`;
+  } else
   el.innerHTML = `
     <div class="ab-row">
       <span class="ab-tile ${f.side === "A" ? "a" : "b"}" aria-hidden="true">${esc(tokenLabel(f))}</span>
@@ -4171,14 +4339,16 @@ function drawActionBar() {
       ${state.step === "orders" && state.phase === "fight" ? "" : tgt}
     </div>
     <div class="ab-actions">${cap ? `<span class="ab-cap">${esc(cap)}</span>` : ""}${acts.join("")}${hint ? `<span class="ab-k ab-hint">${esc(hint)}</span>` : ""}${fight || acts.length || hint ? "" : `<span class="ab-k">${state.phase === "setup" ? "Setup: drag figures to place them." : !alive(f) ? "Down." : helpless(f) ? `${esc(f.status)}.` : ""}</span>`}${fight && state.step === "orders" ? orderPreview(f, t) : ""}</div>
-    ${statusBlock(f)}`;
+    ${sb}${foot ? `<div class="abx">${foot}</div>` : ""}`;
+  bindProxies(el);
+  el.querySelector("[data-othertarget]")?.addEventListener("click", () => { $("#dragInfo").textContent = `Click an enemy on the map to make it ${f.name}'s target.`; });
   el.querySelector("[data-undomove]")?.addEventListener("click", () => { const r = runAction({ type: "undo-move", id: f.id }); if (!r.ok && r.error) $("#dragInfo").innerHTML = `<span class="bad">${esc(r.error)}</span>`; render(); });
   el.querySelector("#abCentre")?.addEventListener("click", (e) => { e.preventDefault(); cam.x = (centre(f).x + 0.5) * PX; cam.y = (centre(f).y + 0.5) * PX; applyView(); });
   el.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => { state.selected = Number(b.dataset.pick); ensureVisible(byId(state.selected)); render(); }));
   el.querySelectorAll("[data-ready]").forEach((b) => (b.onclick = () => markReady([Number(b.dataset.ready)], b)));
   el.querySelectorAll("[data-unready]").forEach((b) => (b.onclick = () => runAction({ type: "unready", ids: [Number(b.dataset.unready)] })));
   // desktop order: who | move | actions | target
-  if (window.matchMedia("(min-width: 701px)").matches) { const tEl = el.querySelector(".ab-target"); if (tEl) el.appendChild(tEl); }
+  if (window.matchMedia("(min-width: 701px)").matches) { const tEl = el.querySelector(".ab-target"); if (tEl) el.appendChild(tEl); const ft = el.querySelector(":scope > .abx:not(:only-child)"); if (ft) el.appendChild(ft); }
   el.querySelector("#abDetails").onclick = (e) => { e.preventDefault(); if (f.charId && charOf(f.charId)) openCharSheet(f.charId); else openDrawer("figure"); };
   el.querySelectorAll("[data-elect]").forEach((b) => (b.onclick = () => elect(b.dataset.elect)));
   el.querySelectorAll("[data-tip]").forEach((t) => { const go = () => { abTip = abTip === t.dataset.tip ? null : t.dataset.tip; drawActionBar(); }; t.onclick = go; t.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
@@ -4729,7 +4899,7 @@ function render() {
   renderOnlineTable();
   refreshChatAs(); refreshChatTo();
   if (state.phase === "fight") refreshFacing();
-  renderMap(); renderSide("A"); renderSide("B"); renderDetail(); renderStrip(); renderChips(); renderActionBar(); renderBanner();
+  renderMap(); renderSide("A"); renderSide("B"); renderDetail(); renderStrip(); renderChips(); renderActionBar(); renderBanner(); fitOnOpen();
   sidebarTabs(); if (sbTab === "tracker") renderTracker();
   const fight = state.phase === "fight";
   $("#start").disabled = state.phase !== "setup"; $("#reset").disabled = state.phase === "setup";
@@ -4913,7 +5083,16 @@ $("#prevStep").addEventListener("click", () => { const r = runAction({ type: "st
 $("#nextStepBtn").addEventListener("click", () => { if (online.on) runAction({ type: "force-next" }); else nextStep(); });
 $("#undoBtn").addEventListener("click", () => { if (online.on) runAction({ type: "undo" }); else localUndoPop(); });
 $("#step").addEventListener("click", () => { if (autoOver()) { backToScene(); return; } if (PLAYER) { if (state.phase === "setup") openDrawer("setup"); else nextStep(); return; } if (state.phase === "setup") { startFight(); if (state.phase === "fight") nextStep(); } else nextStep(); });
-$("#reset").addEventListener("click", resetFight);
+let resetArmed = 0;
+$("#reset").addEventListener("click", () => {
+  if (Date.now() > resetArmed) { resetArmed = Date.now() + 4000; $("#reset").textContent = "Click again to reset"; setTimeout(() => { $("#reset").textContent = "Reset the fight"; }, 4000); return; }
+  resetArmed = 0; $("#reset").textContent = "Reset the fight"; resetFight();
+});
+const refOpen = (on) => { $("#refPop").hidden = !on; $("#refBtn").setAttribute("aria-expanded", on ? "true" : "false"); };
+$("#refBtn").addEventListener("click", (e) => { e.stopPropagation(); refOpen($("#refPop").hidden); });
+$("#refPop").addEventListener("click", (e) => { const b = e.target.closest("button, a"); if (b && !(b.id === "reset" && resetArmed)) refOpen(false); e.stopPropagation(); });
+document.addEventListener("click", () => refOpen(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") refOpen(false); });
 $("#tapTarget").checked = window.matchMedia?.("(pointer: coarse)").matches ?? false;
 try { const v = localStorage.getItem("odd-empty-click"); if (v) $("#emptyClick").value = v; } catch {}
 $("#emptyClick").addEventListener("change", (e) => { try { localStorage.setItem("odd-empty-click", e.target.value); } catch {} });
@@ -4931,6 +5110,7 @@ function applyView() {
   cam.x = Math.min(Math.max(cam.x, Math.min(vw / 2, W * PX / 2)), Math.max(W * PX - vw / 2, W * PX / 2));
   cam.y = Math.min(Math.max(cam.y, Math.min(vh / 2, H * PX / 2)), Math.max(H * PX - vh / 2, H * PX / 2));
   $("#map").setAttribute("viewBox", `${cam.x - vw / 2} ${cam.y - vh / 2} ${vw} ${vh}`);
+  $("#map").classList.toggle("far", cam.z < 0.9); // name labels only when they can be read
   const r = $("#miniView"); if (r) { r.setAttribute("x", cam.x - vw / 2); r.setAttribute("y", cam.y - vh / 2); r.setAttribute("width", vw); r.setAttribute("height", vh); }
 }
 function worldAt(clientX, clientY) {
@@ -4950,6 +5130,15 @@ function fitBox(x0, y0, x1, y1, maxZ = 1.0) {
   cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2; applyView();
 }
 const fitAll = () => fitBox(0, 0, W * PX, H * PX, 3);
+/** Zoom to the figures in the fight, leaving room at the foot for the card (the whole map before a fight). */
+function fitFight() {
+  const figs = state.figures.filter((f) => f.placed && present(f));
+  if (state.phase !== "fight" || !figs.length) { fitAll(); return; }
+  const [x0, y0, x1, y1] = boxOf(figs); fitBox(x0, y0 - PX, x1, y1 + PX * 5, 2.2);
+}
+let fitSeen = null;
+/** Once for each fight this page comes to (opened here, or reopened): fit the map to it. */
+function fitOnOpen() { const k = state.phase === "fight" ? `${online.api?.fight?.fid ?? "local"}:${state.saved ? 1 : 0}` : null; if (k && k !== fitSeen) setTimeout(fitFight, 0); fitSeen = k; }
 function clusters(figs) {
   const left = figs.slice(), out = [];
   while (left.length) {
@@ -4983,7 +5172,7 @@ $("#group").addEventListener("click", () => {
   const gs = clusters(state.figures.filter((f) => f.side === side && f.placed && present(f))); if (!gs.length) return;
   const [x0, y0, x1, y1] = boxOf(gs[groupIdx++ % gs.length]); fitBox(x0, y0, x1, y1);
 });
-$("#zIn").addEventListener("click", () => zoomAt(1.25)); $("#zOut").addEventListener("click", () => zoomAt(0.8)); $("#fit").addEventListener("click", fitAll);
+$("#zIn").addEventListener("click", () => zoomAt(1.25)); $("#zOut").addEventListener("click", () => zoomAt(0.8)); $("#fit").addEventListener("click", fitFight);
 $("#saveView").addEventListener("click", () => { try { localStorage.setItem(VIEW_KEY(), JSON.stringify({ x: cam.x, y: cam.y, z: cam.z })); $("#saveView").textContent = "View saved"; setTimeout(() => ($("#saveView").textContent = "Save view"), 1500); } catch {} });
 wrap.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
 /* Pointer input. Mouse: right-drag pans, left-drag a figure moves it with a
