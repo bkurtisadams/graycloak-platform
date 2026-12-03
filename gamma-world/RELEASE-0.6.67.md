@@ -25,6 +25,3 @@ More fixes from the new-player playtest (3 Dec 2026). Browser only: no deploy ne
 `app.js`, `wizard.js`, `create.html`, `style.css`, `creator.css` (creator); `play.js` (trade); `game-log.js`
 (classification, tested in `tactical-foundation.test.js`).
 
-## Open
-- Not-in-play mutations still have no description of what the book says they do. The descriptions are not in the
-  repository.

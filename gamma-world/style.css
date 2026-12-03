@@ -287,3 +287,5 @@ main.technology {
 .mutation .mut-ok { color: var(--gw-ok, #7fd26c); }
 .mutation .mut-warn { color: var(--gw-warn, #eab43a); }
 .mutation .mut-off { color: var(--gw-muted, #a9b39a); }
+.mutation .mut-cover .mut-book { display: block; }
+.mutation .mut-cover .mut-game { display: block; color: var(--muted); }

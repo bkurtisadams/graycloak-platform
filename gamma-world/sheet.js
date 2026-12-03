@@ -99,7 +99,7 @@ export function mutationRows(character) {
     return character.mutations.map(id => {
         const m = all.find(x => x.id === id), r = gw.mutationRule(id), cover = gw.mutationCoverage(id), a = r?.action ?? null;
         const type = a?.type ?? '', ico = type === 'mental' ? 'mind' : type === 'healing' ? 'heal' : a ? 'heat' : m?.kind === 'mental' ? 'mind' : 'body';
-        return { id, name: m?.name ?? id, kind: m?.kind ?? 'physical', defect: !!m?.defect, use: m?.defect ? 'defect' : cover.use ?? 'passive', level: cover.level, summary: cover.detail, gaps: cover.gaps ?? [], ruling: cover.ruling ?? '', basis: cover.basis, action: a, icon: ico };
+        return { id, name: m?.name ?? id, kind: m?.kind ?? 'physical', defect: !!m?.defect, use: m?.defect ? 'defect' : cover.use ?? 'passive', level: cover.level, summary: cover.level === 'reference' ? '' : cover.detail, text: gw.mutationText(id), gaps: cover.gaps ?? [], ruling: cover.ruling ?? '', basis: cover.basis, action: a, icon: ico };
     });
 }
 
@@ -205,8 +205,8 @@ export function mountSheet(ctx) {
         const use = slot && r.use !== 'passive' ? button(`Use ${r.name.toLowerCase()}`, slot.click, { disabled: !slot.enabled, title: slot.enabled ? '' : slot.reason, cls: 'sh-primary' }) : null;
         const why = use && !slot.enabled && slot.reason ? h('div', 'muted', slot.reason) : null;
         const detail = h('div', 'sh-detail', h('div', 'sh-title', h('span', 'slot big gold', icon(r.icon, 28, r.id)), h('div', 'text', h('strong', '', r.name), h('small', '', `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.defect ? 'defect' : 'mutation'} · ${lower(USE[r.use] ?? 'Passive')}`)), ready),
-            h('p', '', r.summary), stats,
-            h('div', '', head('In this game'), h('div', '', h('span', `lvl ${tone}`, `${label}. `), r.ruling || (r.basis === 'raw' ? 'As printed.' : r.basis === 'unverified' ? 'Not yet checked against the book.' : ''))),
+            r.text ? h('p', '', r.text) : null, stats,
+            h('div', '', head('In this game'), h('div', '', h('span', `lvl ${tone}`, `${label}. `), r.summary ? `${r.summary} ` : '', r.ruling || (r.basis === 'raw' ? 'As printed.' : r.basis === 'unverified' ? '' : ''))),
             h('div', '', head('Not modelled'), r.gaps.length ? h('ul', '', r.gaps.map(g => h('li', '', g))) : h('div', 'muted', r.level === 'play' || r.level === 'creation' ? 'Nothing: every effect of this mutation reaches play.' : 'This mutation has no effect in the game yet.')),
             use, why, r.use === 'attack' ? h('div', 'sh-foot', slot?.key ? `In a fight, press ${slot.key} or use the slot on the action bar.` : 'Attack mutations take a key on the action bar when a fight begins.') : null);
         return h('div', 'sh-split mut', list, detail);
