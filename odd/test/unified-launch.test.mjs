@@ -295,7 +295,8 @@ test("dungeon encounter decisions render after the map", () => {
   before(render, 'id="dgTip"', '${meeting}<div class="dv-dock">', "Encounter controls sit outside the canvas.");
   assert.match(body("delveMeetingCard"), /class="dv-meeting"/);
   assert.match(body("delveMeetingCard"), /data-dv="stand"/);
-  assert.match(body("drawActionBar"), /if \(belowMap && el\.parentElement === wrap\) wrap\.after\(el\)/);
+  assert.match(body("drawActionBar"), /const after = docked \? \$\("#phaseConfirmation"\) : wrap;/);
+  assert.match(body("drawActionBar"), /if \(belowMap && after\.nextElementSibling !== el\) after\.after\(el\)/);
 });
 
 test("Actors enables party drops on the kingdom overview without a selected token", () => {

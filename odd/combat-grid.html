@@ -549,6 +549,10 @@ body.table.lobby #strip, body.table.lobby #subline, body.table.lobby #openSetup,
 .actionbar.docked details summary { cursor: pointer; font-size: .84rem; }
 .actionbar.docked .abx button { min-height: 30px; padding: 2px 7px; }
 .actionbar.docked .abx button.go { min-height: 38px; }
+.phase-submit { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 6px 10px; background: var(--card); border: 1px solid var(--ink); border-radius: 6px; }
+.phase-submit[hidden] { display: none; }
+.phase-submit button { min-height: 40px; flex-shrink: 0; }
+.stage .map-wrap.phase-submit-room { height: min(680px, max(180px, calc(100dvh - var(--phase-map-top, 220px) - 68px))); min-height: 0; }
 #refReplacement:not([hidden]) { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* the card's grip: a tab on its top edge (desktop) */
 .ab-grip { position: absolute; top: -21px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--ink); border-bottom: none; border-radius: 8px 8px 0 0; padding: 0 8px; height: 22px; cursor: grab; user-select: none; touch-action: none; }
@@ -897,6 +901,11 @@ body.infight #stepText, body.infight #chips { display: none; }
     <div class="lobbystage" id="lobbyStage" hidden></div>
     <div class="arrive" id="arrive" role="status" aria-live="polite"></div>
   </div>
+  <div id="phaseSubmit" class="phase-submit" hidden>
+    <span id="phaseSubmitFor"></span>
+    <button type="button" class="primary" id="phaseSubmitButton" aria-describedby="phaseSubmitFor"></button>
+  </div>
+  <div id="phaseConfirmation"></div>
   <div id="refReplacement" hidden></div>
   <p id="dragInfo" aria-live="polite"></p>
   <p class="step" id="stepText"></p>
@@ -1959,7 +1968,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.584.13";
+const BUILD = "v1.584.14";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.577.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -3332,7 +3341,8 @@ function placeReadyBox(box, anchor) {
   const bar = $("#actionbar");
   if (bar.classList.contains("docked")) {
     box.classList.add("docked-ready");
-    $("#dragInfo").before(box);
+    if (tableHandoff()) $("#phaseConfirmation").append(box);
+    else $("#dragInfo").before(box);
   } else {
     $("#wrap").appendChild(box);
     box.style.bottom = `${(!bar.hidden && !bar.classList.contains("free") ? bar.offsetHeight : 0) + 24}px`;
@@ -3353,7 +3363,7 @@ function markReady(ids, anchor) {
   if (probs.length) {
     const box = document.createElement("div");
     box.className = "lastready"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Orders that will do nothing");
-    const goText = (n) => `${last ? "Ready and resolve" : "Ready"}${n ? " anyway" : ""}`;
+    const goText = (n) => `${last ? "Resolve round" : "Lock orders"}${n ? " anyway" : ""}`;
     box.innerHTML = `<b>${probs.length > 1 ? "These orders" : "This order"} will do nothing this round.</b>${probs.map((p, i) => `<div class="lr-row" data-row="${i}"><span>${esc(p.c.text)}</span>${p.c.fixes.length ? `<span class="lr-fix">${p.c.fixes.map((x, j) => `<button type="button" data-fix="${i}:${j}"${x.title ? ` title="${esc(x.title)}"` : ""}>${esc(x.label)}</button>`).join("")}</span>` : ""}</div>`).join("")}<div class="btns"><button type="button" class="primary" data-go>${goText(probs.length)}</button><button type="button" data-no>Not yet</button></div>`;
     box.querySelectorAll("[data-fix]").forEach((b) => (b.onclick = () => {
       const [i, j] = b.dataset.fix.split(":").map(Number), p = probs[i];
@@ -3366,9 +3376,11 @@ function markReady(ids, anchor) {
   }
   if (!last || aloneInFight()) { sendReady(ids); return; }
   const box = document.createElement("div");
-  box.className = "lastready"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Resolve now?");
+  const orders = isOrders();
+  const confirm = orders ? "Resolve round" : "End movement";
+  box.className = "lastready"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", confirm);
   const names = ids.map((id) => byId(id)?.name).filter(Boolean), list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-  box.innerHTML = `<b>Everyone else is ready.</b><span>Marking ${esc(list)} ${isOrders() ? "resolves the round now: fire, spells, then melee." : "ends this move now."}</span><div class="btns"><button type="button" class="primary" data-go>Resolve</button><button type="button" data-no>Not yet</button></div>`;
+  box.innerHTML = `<b>Everyone else is ready.</b><span>Submitting for ${esc(list)} ${orders ? "resolves the round now." : `ends this move. Next: ${nextMovementPhase()}.`}</span><div class="btns"><button type="button" class="primary" data-go>${confirm}</button><button type="button" data-no>Not yet</button></div>`;
   box.querySelector("[data-go]").onclick = () => { box.remove(); sendReady(ids); render(); };
   placeReadyBox(box, anchor);
 }
@@ -3394,6 +3406,38 @@ function whoName(c) {
   return c === me ? "you" : (state.people?.[c]?.name ?? "a player");
 }
 const andList = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a.at(-1)}` : a[0] ?? "");
+const tableHandoff = () => TABLE && !!online.api?.fight && state.phase === "fight" && (movingSide() || isOrders());
+const phaseSubmitLabel = () => isOrders() ? "Lock orders" : "Done moving";
+const nextMovementPhase = () => movingSide() === state.firstSide ? `side ${other(state.firstSide)} moves` : "Orders";
+function phaseProgress() {
+  const figures = state.figures.filter(needsReady);
+  const ready = andList(figures.filter(isReadyFig).map((f) => f.name));
+  const waiting = andList(figures.filter((f) => !isReadyFig(f)).map((f) => f.name));
+  return [ready && `${ready} ready`, waiting && `Waiting for ${waiting}`].filter(Boolean).join(" · ");
+}
+function renderPhaseSubmit() {
+  const active = tableHandoff();
+  const dock = $("#phaseSubmit");
+  const owing = active ? myFigs().filter((f) => needsReady(f) && !isReadyFig(f)) : [];
+  const figure = owing.find((f) => f.id === state.selected) ?? owing[0];
+  const confirmation = $("#phaseConfirmation");
+  const key = active ? `${online.api.fight.fid}:${state.round}:${state.step}` : "";
+  if (confirmation.dataset.phase !== key) {
+    confirmation.replaceChildren();
+    confirmation.dataset.phase = key;
+  }
+  dock.hidden = !figure;
+  const map = $("#wrap");
+  map.classList.toggle("phase-submit-room", !!active);
+  if (active) map.style.setProperty("--phase-map-top", `${map.getBoundingClientRect().top + window.scrollY}px`);
+  if (!figure) return;
+  $("#phaseSubmitFor").textContent = `${figure.name} · ${isOrders() ? "Orders" : "Movement"}`;
+  const button = $("#phaseSubmitButton");
+  button.textContent = phaseSubmitLabel();
+  button.onclick = () => markReady([figure.id], button);
+}
+window.addEventListener("resize", renderPhaseSubmit);
+
 /** May this page make the initiative winner's choice now? (the referee always; a player when he is the side's caller) */
 const mayElectHere = () => state.phase === "fight" && state.step === "elect" && !!state.init?.winner && (!PLAYER || (online.header?.waitingOn ?? []).includes(online.api?.user?.uid));
 /** What the step is waiting on, in words, for the card's status (replaces a bare "Waiting"). */
@@ -3407,6 +3451,10 @@ function waitReason(f) {
     return `${whoName(c) === "you" ? "You" : `Side ${state.init.winner}'s caller, ${whoName(c)},`} ${whoName(c) === "you" ? "choose" : "chooses"} to move first or last`;
   }
   if (st === "init") return state.round ? "Round over: initiative is rolled next" : "Initiative is rolled next";
+  if (tableHandoff()) {
+    if (st === "orders") return phaseProgress() || "All orders are in";
+    return [`Side ${movingSide()} moves`, phaseProgress()].filter(Boolean).join(" · ");
+  }
   if (st.startsWith("move-")) { const sd = st.slice(5); return names ? `${f.side === sd ? "" : `Side ${sd} is moving; `}waiting on ${names}` : `Side ${sd} is moving`; }
   if (st === "orders") return names ? `Orders: waiting on ${names}` : "All orders are in";
   if (st === "missiles" || st === "artillery") return "Missiles and spells are resolving";
@@ -3427,7 +3475,8 @@ function statusBlock(f) {
     ? `<span class="v st-other">${!alive(f) ? "Down" : !active(f) ? esc(f.status ?? "Out") : mayElectHere() ? "Your call" : isOrders() ? "Nothing to decide" : movingSide() && f.side !== movingSide() ? "Not moving" : "Waiting"}</span>${alive(f) && active(f) && !mayElectHere() ? `<span class="why">${esc(waitReason(f))}</span>` : ""}`
     : isReadyFig(f)
       ? `<span class="v st-ready">\u2713 ${isOrders() ? "Confirmed" : "Done moving"}</span><span class="why">${esc(waitReason(f))}</span><button type="button" class="back" data-unready="${f.id}">${isOrders() ? "Change orders" : "Not done yet"}</button>`
-      : `<span class="v st-deciding">${isOrders() ? "Deciding" : "Moving"}</span><button type="button" class="go primary" data-ready="${f.id}">${isOrders() ? "Ready" : "Done moving"}</button>`;
+      : `<span class="v st-deciding">${isOrders() ? "Deciding" : "Moving"}</span><button type="button" class="go primary" data-ready="${f.id}">${phaseSubmitLabel()}</button>`;
+  if (tableHandoff() && needsReady(f) && !isReadyFig(f)) return "";
   return `<div class="ab-status"><span class="k">Status</span>${body}</div>`;
 }
 /** A player with more than one character switches between them in the bar's header. */
@@ -3465,13 +3514,16 @@ function renderOnlineTable() {
   if (yours) {
     const names = mine.map((f) => f.name), list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
     $("#yourMove b").textContent = isOrders() ? "Orders." : "Your move.";
-    $("#yourMoveText").textContent = isOrders()
+    $("#yourMoveText").textContent = tableHandoff()
+      ? isOrders() ? `Choose orders for ${list}, then click Lock orders. Next: resolve the round.`
+        : `Move ${list}, then click Done moving. Next: ${nextMovementPhase()}.`
+      : isOrders()
       ? `Declare ${list}'s fire, spell or melee, then mark ${names.length > 1 ? "them" : "him"} Ready. Your foes are choosing too; you'll see their choices when the round resolves.`
       : `Move ${list} and set ${names.length > 1 ? "their" : "his"} orders, then mark ${names.length > 1 ? "them" : "him"} Ready.`;
   }
   // the referee's grey banner: who the step waits on, and what Next does
   const rb = $("#refBanner"), waitFigs = live && !PLAYER ? state.figures.filter((g) => needsReady(g) && !isReadyFig(g)) : [];
-  rb.hidden = !waitFigs.length;
+  rb.hidden = !waitFigs.length || !!tableHandoff();
   if (waitFigs.length) {
     const byWho = new Map();
     for (const g of waitFigs) { const c = controllerOfFig(g); const k = c === "referee" ? "you" : (state.people?.[c]?.name ?? "a player"); if (!byWho.has(k)) byWho.set(k, []); byWho.get(k).push(g.name); }
@@ -4120,7 +4172,7 @@ function renderStrip() {
   document.body.classList.toggle("infight", fight);
   // the strip's note: the dice at the election, else who the step is waiting on (the choices themselves are in the card)
   const owing = fight && (st.startsWith("move-") || st === "orders") ? myFigs().filter((g) => needsReady(g) && !isReadyFig(g)) : [];
-  $("#stripNote").textContent = !fight ? "" : (st === "elect" || (st === "init" && !between)) && state.init ? `Side A ${state.init.a}, side B ${state.init.b}` : owing.length ? `Waiting on you: ${owing.map((g) => g.name).join(", ")}` : online.on ? waitReason({}) : "";
+  $("#stripNote").textContent = !fight ? "" : (st === "elect" || (st === "init" && !between)) && state.init ? `Side A ${state.init.a}, side B ${state.init.b}` : tableHandoff() ? waitReason({}) : owing.length ? `Waiting on you: ${owing.map((g) => g.name).join(", ")}` : online.on ? waitReason({}) : "";
   // ◀ Previous / Next ▶ / Undo: the referee's (and local play's), as on the Chainmail board
   const ref = !PLAYER && fight;
   for (const id of ["prevStep", "nextStepBtn", "undoBtn"]) $(`#${id}`).hidden = !ref;
@@ -4129,6 +4181,7 @@ function renderStrip() {
     $("#prevStep").disabled = !(st === "orders" || (second && st === `move-${second}`));
     $("#prevStep").title = st === "orders" ? `Back to Last move (side ${second}): re-opens it; nothing is reverted` : $("#prevStep").disabled ? "Nothing to go back to in this round" : `Back to First move (side ${state.firstSide}): re-opens it; nothing is reverted`;
     $("#nextStepBtn").disabled = state.phase === "over" || (!online.on && electing);
+    $("#nextStepBtn").textContent = tableHandoff() ? isOrders() ? "Resolve round ▶" : "End movement ▶" : "Next step ▶";
     $("#nextStepBtn").title = online.on ? (st === "orders" ? "Resolve now: anyone not Ready goes in with standing orders" : st.startsWith("move-") ? "End this move now: anyone not Ready stays where he is" : st === "elect" ? "Elect for the winner (move last)" : "Advance") : stepLabel();
     $("#undoBtn").disabled = !online.on && !localUndo.length;
     $("#undoBtn").title = online.on ? "Undo the last action, for everyone" : localUndo.length ? "Undo the last action" : "Nothing to undo";
@@ -4316,7 +4369,7 @@ function runGroupHtml(label) {
 }
 /** The card's one filled button when the selected figure has none of his own: the step's action. */
 function primaryHtml() {
-  if (state.phase !== "fight" || state.step === "elect") return "";
+  if (state.phase !== "fight" || state.step === "elect" || tableHandoff()) return "";
   if (online.on) { const o = $("#step"); return o.hidden || o.disabled ? "" : `<button type="button" class="go primary" data-proxy="step">${esc(stepLabel())}</button>`; }
   return `<button type="button" class="go primary" data-proxy="nextStepBtn"${$("#nextStepBtn").disabled ? " disabled" : ""}>${esc(stepLabel())}</button>`;
 }
@@ -4365,6 +4418,7 @@ function orderWords(f, p, t) {
 }
 function renderActionBar() {
   drawActionBar();
+  renderPhaseSubmit();
   if (!$("#sheetWin").hidden) titleSheet();
   const el = $("#actionbar");
   if (el.classList.contains("docked")) { el.classList.remove("mini", "free"); el.style.left = el.style.top = ""; }
@@ -4376,7 +4430,9 @@ function drawActionBar() {
   const docked = TABLE && !!online.api?.fight && state.phase !== "setup";
   const belowMap = docked || window.matchMedia("(max-width: 700px)").matches;
   el.classList.toggle("docked", docked);
-  if (belowMap && el.parentElement === wrap) wrap.after(el); else if (!belowMap && el.parentElement !== wrap) wrap.appendChild(el);
+  const after = docked ? $("#phaseConfirmation") : wrap;
+  if (belowMap && after.nextElementSibling !== el) after.after(el);
+  else if (!belowMap && el.parentElement !== wrap) wrap.appendChild(el);
   const waiting = docked && state.phase === "fight" && (state.step.startsWith("move-") || isOrders())
     && !myFigs().some((g) => needsReady(g) && !isReadyFig(g));
   const waitKey = `${online.api?.fight?.fid}:${state.round}:${state.step}`;
