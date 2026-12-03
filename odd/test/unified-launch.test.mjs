@@ -297,3 +297,15 @@ test("dungeon encounter decisions render after the map", () => {
   assert.match(body("delveMeetingCard"), /data-dv="stand"/);
   assert.match(body("drawActionBar"), /if \(belowMap && el\.parentElement === wrap\) wrap\.after\(el\)/);
 });
+
+test("Actors enables party drops on the kingdom overview without a selected token", () => {
+  const roster = body("renderRoster");
+  const grouping = roster.slice(roster.indexOf("  const local ="), roster.indexOf("  const partiesHtml"));
+  const groups = new Function("hereArea", "areas", "acting", grouping + "\nreturn { here, rest, actionable };");
+  const surface = [{ area: "h|0,0", under: false, leader: { id: "alden" } }];
+  const dungeon = [{ area: "u|fosscraig-1", under: true, leader: { id: "bren" } }];
+  const result = groups(null, new Map([["h|0,0", surface], ["u|fosscraig-1", dungeon]]), null);
+  assert.deepEqual(result.actionable, surface);
+  assert.deepEqual(result.rest, [dungeon]);
+  assert.match(roster, /spotOf\(c\) === spotOf\(pt\.leader\)/);
+});
