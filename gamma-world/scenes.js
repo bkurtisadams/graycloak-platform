@@ -162,7 +162,7 @@ const ANCIENT_ANNEX = build(facility({
         { id: 'scavenger', creature: 'ark', disposition: 'neutral', detectionMeters: 12, dialogue: 'The scavenger points toward the old service door. Keep clear of the Badders in the central hall.' },
         // The security robotoid guarding the security door (Kurt, 3 Dec 2026). Programmed mode: it stands its post, does
         // not speak and acts only on violence (attacking it opens the fight; the meeting rules in encounter.js).
-        { id: 'robotoid', creature: 'security-robotoid', definition: robotDefinition('security-robotoid'), disposition: 'neutral', detectionMeters: 6, dialogue: 'The security robotoid stands before the security door, its sensors tracking you. It does not speak. It is programmed to subdue anyone who turns to violence, and the door beside it wants a valid clearance card.' },
+        { id: 'robotoid', creature: 'security-robotoid', definition: robotDefinition('security-robotoid'), disposition: 'neutral', intervenes: 9, detectionMeters: 6, dialogue: 'The security robotoid stands before the security door, its sensors tracking you. It does not speak. It is programmed to subdue anyone who turns to violence, and the door beside it wants a valid clearance card.' },
     ],
     respawn: { creatures: 7, containers: null },
     clearedFlag: 'annexCleared',

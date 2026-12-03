@@ -66,6 +66,7 @@ function setGroup(old,id,patch){return id==='default'?{...old,...patch}:{...old,
 export const localDialogue=(scene,actor)=>groups(scene).find(g=>g.id===groupOf(actor))?.dialogue??'They have nothing to tell you right now.';
 export function localDisposition(entry,scene,actor){
     const g=groups(scene).find(g=>g.id===groupOf(actor));
+    if(actor?.provoked)return 'hostile';
     return groupState(entry?.livingScenes?.[scene.id]??{},groupOf(actor)).pacified?'neutral':g?.disposition??'neutral';
 }
 const pending=(scene,g,actors,hostile)=>({creature:g.creature,...(g.definition?{definition:g.definition}:{}),count:members(actors,g.id).length,livingScene:scene.id,groupId:g.id,hostile});
@@ -77,7 +78,8 @@ export function advanceLiving(entry,scene,{otherOccupants=[],elapsedSeconds=null
         for(const g of groups(scene)){
             const seen=detection(scene,members(actors,g.id),entry.position,g.detectionMeters??12), st=groupState(old,g.id);
             if(st.suppressed&&!seen)old=setGroup(old,g.id,{suppressed:false});
-            if(seen&&g.disposition!=='friendly'&&g.disposition!=='neutral'&&!st.pacified&&!st.suppressed)return {g,seen};
+            const provoked=members(actors,g.id).some(a=>a.provoked&&living(a));
+            if(seen&&(provoked||g.disposition!=='friendly'&&g.disposition!=='neutral'&&!st.pacified)&&!st.suppressed)return {g,seen};
         }
         return null;
     };
@@ -109,7 +111,8 @@ export function advanceLiving(entry,scene,{otherOccupants=[],elapsedSeconds=null
     const next={...entry,livingScenes:{...entry.livingScenes,[scene.id]:{...old,actors}}};
     // Being seen opens a meeting, whatever the group's disposition: the reaction roll decides (ruling: reaction rolls
     // at every meeting, 27 Nov 2026; applied to facility creatures 3 Dec 2026). Only the player's own Initiate is hostile.
-    if(contact)next.pendingEncounter=pending(scene,contact.g,actors,false);
+    // A guard provoked by an earlier fight attacks on sight (kill on sight).
+    if(contact)next.pendingEncounter=pending(scene,contact.g,actors,members(actors,contact.g.id).some(a=>a.provoked&&living(a)));
     return {entry:next,detected:contact?.seen??null};
 }
 export function requestLivingEncounter(entry,scene,{hostile,targetId=null}={}) {
@@ -124,12 +127,17 @@ export function livingField(entry,scene) {
     if(entry.localParty?.sceneId===scene.id)field.allyPositions=(entry.party??[]).filter(m=>!m.dead).map(m=>entry.localParty.positions[m.id]??null);
     if(entry.pendingEncounter?.livingScene!==scene.id)return field;
     const id=entry.pendingEncounter.groupId??'default', actors=activeSceneActors(entry,scene);
-    return {...field,livingScene:scene.id,sceneActors:members(actors,id),blocked:[...field.blocked,...actors.filter(a=>groupOf(a)!==id).map(a=>({x:a.x,y:a.y}))]};
+    // Guards near the fight stand by in it (a group with intervenes: metres): they step in against whoever strikes first.
+    const fighting=members(actors,id), near=(a,b)=>Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y))*(scene.cellMeters??3);
+    const bystanders=actors.filter(a=>groupOf(a)!==id&&!a.provoked&&groups(scene).find(g=>g.id===groupOf(a))?.intervenes>0&&[entry.position,...fighting].some(b=>b&&near(a,b)<=groups(scene).find(g=>g.id===groupOf(a)).intervenes));
+    return {...field,livingScene:scene.id,sceneActors:fighting,...(bystanders.length?{bystanders:structuredClone(bystanders)}:{}),blocked:[...field.blocked,...actors.filter(a=>groupOf(a)!==id&&!bystanders.includes(a)).map(a=>({x:a.x,y:a.y}))]};
 }
 export function finishLiving(entry,state) {
     const id=state.field?.livingScene, old=entry.livingScenes?.[id];
     if(!id||!old||state.status==='active')return entry;
-    const participants=state.actors.filter(a=>a.side==='right');
+    // A guard that stood by keeps its post; one that stepped in on the survivor's side is written back as it stood (its
+    // damage) without the fight's side; one turned against the survivor stays provoked: hostile from now on.
+    const participants=state.actors.filter(a=>a.side==='right'&&!a.standby||a.guard&&!a.standby).map(a=>a.guard?(({side,ally,standby,...rest})=>rest)(a):a);
     const actors=old.actors.map(a=>{const b=participants.find(x=>x.id===a.id);return b?{...a,...structuredClone(b),dying:false,acted:false}:a;});
     let updated={...old,actors};
     for(const g of new Set(participants.map(groupOf)))updated=setGroup(updated,g,{suppressed:state.status==='withdrawn',pacified:!!groupState(old,g).pacified||state.status==='peaceful'});

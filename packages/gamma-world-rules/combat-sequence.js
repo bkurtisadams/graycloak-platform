@@ -1,5 +1,5 @@
 // Side initiative is authoritative; Dexterity ordering within a side is an explicit referee convention.
-export const eligibleCombatant = a => !!a && !a.fled && (a.hp > 0 || a.dying);
+export const eligibleCombatant = a => !!a && !a.fled && !a.standby && (a.hp > 0 || a.dying);
 export function activationQueue(actors, first, meeting = false) {
     const side = first === 'right' ? 'right' : 'left';
     return actors.filter(eligibleCombatant).sort((a,b) =>

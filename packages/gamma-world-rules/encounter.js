@@ -24,7 +24,7 @@ export function firstStrike({ leftImmune = false, rightImmune = false, possible 
     left = die(6, rng);
     right = die(6, rng);
 } throw Error('First strike tie reroll limit reached'); }
-const clone = x => structuredClone(x), active = a => a.hp > 0 && !a.fled && !a.captive && !helplessOf(a), down = a => a.hp <= 0 || !!a.captive || !!helplessOf(a), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * GRID_METERS, adjacent = (a, b) => dist(a, b) <= GRID_METERS * Math.SQRT2 + 1e-8;
+const clone = x => structuredClone(x), active = a => a.hp > 0 && !a.fled && !a.captive && !a.standby && !helplessOf(a), down = a => a.hp <= 0 || !!a.captive || !!helplessOf(a), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * GRID_METERS, adjacent = (a, b) => dist(a, b) <= GRID_METERS * Math.SQRT2 + 1e-8;
 export const distance = dist;
 const emptyEffects = () => ({ movementMultiplier: 1, attacksPerRound: 1, mentalResistance: 10 });
 function unit(c, id, x, y, side, extra = {}) { return { ...clone(c), id, x, y, side, hd: c.attributes.CN, large: false, intelligent: true, normalMove: c.normalMove ?? 12, fled: false, dying: false, rest: 0, fightRounds: 0, uses: {}, mentalSuccesses: 0, mentalDefenses: 0, plantCharge: 4, ...extra }; }
@@ -35,7 +35,7 @@ export function createSceneEnemy(creature, id, x, y, {rng=Math.random, definitio
     const a=enemy(creature,index,rng,definition); return {...a,id,x,y};
 }
 export function createEncounter(character, { creature = 'badder', definition = null, allies = [], unwary = false, count = 1, rng = Math.random, surprisePossible = true, blocked = [], field = null, meeting = false, intelligentMorale = false, clock = 0 } = {}) { if (!character?.selectionComplete || !character.effects || character.hp <= 0)
-    throw Error('Complete a living character first'); integer(count, 1, 8, 'opponents'); const kind = definition ?? CREATURES[creature]; if (!kind) throw Error('Unknown creature'); if(field?.sceneActors&&(!field.player||field.sceneActors.length!==count||new Set(field.sceneActors.map(a=>a.id)).size!==count||field.sceneActors.some(a=>!active(a)||a.side!=='right'||a.creatureKey!==creature||a.id==='player'||a.id.startsWith('ally-'))))throw Error('Invalid persistent scene actors'); const places = [[1, 3], [1, 7], [2, 2], [2, 8], [0, 5], [0, 3], [0, 7], [1, 1], [1, 9], [0, 1], [0, 9], [3, 1], [3, 9], [0, 2], [0, 8]]; integer(allies.length, 0, places.length, 'companions'); const player = unit(character, 'player', 2, 5, 'left'), actors = [player, ...allies.map((c, i) => unit(c, `ally-${i + 1}`, places[i][0], places[i][1], 'left', { ally: true, companionId: c.companionId ?? null, moraleAdjust: c.moraleAdjust ?? 0 })), ...(field?.sceneActors ? clone(field.sceneActors) : Array.from({ length: count }, (_, i) => enemy(creature, i, rng, definition, count)))]; /* On a map the survivor is already standing on, everyone is placed on that map; otherwise the two ends of a generated field. */ if (field?.player) { const at = deploy(field, { allies: allies.length, enemies: count, rng }), put = (a, p) => { a.x = p.x; a.y = p.y; }; put(player, at.player); actors.slice(1, 1 + allies.length).forEach((a, i) => put(a, at.allies[i])); actors.slice(1 + allies.length).forEach((a, i) => put(a, at.enemies[i])); } /* Travelling fast, a party walks into things "with little or no warning": surprised on 1-3 (policy). */ const order = firstStrike({ leftImmune: !!player.effects.surpriseImmune, possible: surprisePossible, leftOn: unwary ? 3 : 2, rng }); if (creature === 'podog') {
+    throw Error('Complete a living character first'); integer(count, 1, 8, 'opponents'); const kind = definition ?? CREATURES[creature]; if (!kind) throw Error('Unknown creature'); if(field?.sceneActors&&(!field.player||field.sceneActors.length!==count||new Set(field.sceneActors.map(a=>a.id)).size!==count||field.sceneActors.some(a=>!active(a)||a.side!=='right'||a.creatureKey!==creature||a.id==='player'||a.id.startsWith('ally-'))))throw Error('Invalid persistent scene actors'); const places = [[1, 3], [1, 7], [2, 2], [2, 8], [0, 5], [0, 3], [0, 7], [1, 1], [1, 9], [0, 1], [0, 9], [3, 1], [3, 9], [0, 2], [0, 8]]; integer(allies.length, 0, places.length, 'companions'); const player = unit(character, 'player', 2, 5, 'left'), actors = [player, ...allies.map((c, i) => unit(c, `ally-${i + 1}`, places[i][0], places[i][1], 'left', { ally: true, companionId: c.companionId ?? null, moraleAdjust: c.moraleAdjust ?? 0 })), ...(field?.sceneActors ? clone(field.sceneActors) : Array.from({ length: count }, (_, i) => enemy(creature, i, rng, definition, count))), ...clone(field?.bystanders ?? []).map(b => ({ ...b, side: 'right', standby: true, guard: true }))]; /* On a map the survivor is already standing on, everyone is placed on that map; otherwise the two ends of a generated field. */ if (field?.player) { const at = deploy(field, { allies: allies.length, enemies: count, rng }), put = (a, p) => { a.x = p.x; a.y = p.y; }; put(player, at.player); actors.slice(1, 1 + allies.length).forEach((a, i) => put(a, at.allies[i])); actors.slice(1 + allies.length, 1 + allies.length + count).forEach((a, i) => put(a, at.enemies[i])); } /* Travelling fast, a party walks into things "with little or no warning": surprised on 1-3 (policy). */ const order = firstStrike({ leftImmune: !!player.effects.surpriseImmune, possible: surprisePossible, leftOn: unwary ? 3 : 2, rng }); if (creature === 'podog') {
     order.first = 'right';
     order.mimickedCry = true;
 } return { creatureName: kind.name, ...(kind.plural ? { creaturePlural: kind.plural } : {}), intelligentMorale: !!intelligentMorale, meeting: meeting && kind.meeting === 'programmed' ? { open: true, speaks: false, programmed: true, talked: true, gifted: false, result: null } : meeting && kind.meeting === 'roll' ? { open: true, speaks: !!kind.speaks, talked: false, gifted: false, result: null, ...(kind.reaction ? { bonus: kind.reaction, why: kind.reactionWhy ?? '' } : {}) } : null, version: 1, round: 1, seconds: 0, clock, width: field?.width ?? 15, height: field?.height ?? 11, blocked: structuredClone(field?.blocked ?? blocked), cover: structuredClone(field?.cover ?? []), field: field ? { ground: field.ground, terrain: field.terrain ?? null, sceneId: field.sceneId ?? null, livingScene: field.livingScene ?? null, labels: structuredClone(field.labels ?? []) } : null, actors, order, status: 'active', log: [`Round 1: first strike ${order.first === 'left' ? 'player' : 'creatures'} (${order.left}/${order.right}); ${order.leftSurprised && order.rightSurprised ? 'Both sides surprised' : order.leftSurprised ? 'Your side surprised' : order.rightSurprised ? 'Creatures surprised' : 'Neither side surprised'}.${order.mimickedCry ? ' Podog mimics the prey’s cry and takes first strike.' : ''}`], pendingRulings: [], xpAwarded: 0 }; }
@@ -166,6 +166,19 @@ export function knockoutBlock(a, t) {
     if (POWERED.includes(t.equipment?.armorId)) return `${t.name} wears powered armour: only a mutation can knock the wearer out`;
     if (t.maxHp > 3 * a.maxHp) return `${t.name} is too tough to knock out (more than 3 times your hit point score)`;
     return '';
+}
+// A guard standing by (the annex's security robotoid, Kurt 3 Dec 2026): it waits beside the fight and steps in
+// against whoever strikes first, subduing that side. Turned on the survivor's side, it stays hostile to them
+// afterwards (provoked), the way old MMOs made a player kill-on-sight for attacking a neutral.
+function guardsStepIn(s, a) {
+    if (s.struckFirst) return;
+    s.struckFirst = a.side;
+    for (const b of s.actors.filter(b => b.standby && b.hp > 0)) {
+        b.standby = false;
+        b.side = a.side === 'left' ? 'right' : 'left';
+        if (b.side === 'left') b.ally = true; else b.provoked = true;
+        note(s, `${b.name} steps in to subdue ${a.side === 'left' ? `${a.name} and companions` : `the ${a.name.replace(/ \d+$/, '')}s`}, who struck first.`);
+    }
 }
 function attackInRange(a, t, action, mode) { const d = dist(a, t); if (action === 'knockout')
     return mode === 'missile' ? KO_MISSILES.includes(a.equipment?.weaponId) && d <= 2 * (getWeapon(a.equipment.weaponId).range ?? 0) : adjacent(a, t); if (action === 'rouse' || action === 'tieUp')
@@ -592,7 +605,7 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
     if (p.action === 'rouse') { removeCondition(t, 'helpless'); t.stun = 0; note(s, `${a.name} rouses ${t.name} with water, a slap and a shake. ${t.name} comes round.`); }
     else { t.captive = true; note(s, `${a.name} ties up ${t.name}: a prisoner.`); }
     return;
-} const t = s.actors.find(x => x.id === p.targetId); try {
+} const t = s.actors.find(x => x.id === p.targetId); if (t && t.side !== a.side) guardsStepIn(s, a); try {
     attack(s, a, t, p, rng);
     if (a.effects.attacksPerRound > 1 && ['weapon', 'natural', 'plant-8'].includes(p.action) && t && active(t))
         attack(s, a, t, { ...p, secondBlow: 'Second blow (Increased Speed)' }, rng);

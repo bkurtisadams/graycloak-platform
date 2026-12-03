@@ -61,7 +61,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     const companion = a => campaign && !inParty() && a?.side === 'left' && a.id !== 'player' && !!a.companionId;
     const ownAI = a => companion(a) && !takenOver.has(a.companionId);
     function takeOver(a, on) { if (on) takenOver.add(a.companionId); else takenOver.delete(a.companionId); try { globalThis.localStorage?.setItem(TAKE_KEY, JSON.stringify([...takenOver])); } catch {} cancelAI(); render(); }
-    const aiTurn = () => !inParty() && sequenced() && state.status === 'active' && !!state.sequence.activeId && !state.meeting?.open && (mode() === 'automatic' || mode() === 'assisted' && (acting()?.side === 'right' || ownAI(acting())));
+    const aiTurn = () => !inParty() && sequenced() && state.status === 'active' && !!state.sequence.activeId && !state.meeting?.open && (mode() === 'automatic' || mode() === 'assisted' && (acting()?.side === 'right' || ownAI(acting()) || acting()?.guard && acting()?.side === 'left'));
     const canControl = () => sequenced() ? selection.id === state.sequence.activeId && !aiTurn() && mine(acting()) : selection.id === 'player';
     // Another player's turn: whose it is (or null).
     // A party's award is shared among the player characters still standing (party-fight.js partyResults).
@@ -295,7 +295,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function keepAim() { try { if (AIM_KEY()) localStorage.setItem(AIM_KEY(), JSON.stringify({ targetId, auto, printed })); } catch { /* storage unavailable */ } }
     function select(id) { if (id !== targetId) auto = null; targetId = id; if (id == null) chosenTarget = null; else if (state?.actors.find(a => a.id === id)?.side === 'right') chosenTarget = id; }
     function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id===targetId?null:hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
-    const injury = a => a.hp <= 0 ? 'Down' : a.captive ? 'Prisoner' : gw.helplessOf(a) ? gw.helplessOf(a).why[0].toUpperCase() + gw.helplessOf(a).why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
+    const injury = a => a.hp <= 0 ? 'Down' : a.captive ? 'Prisoner' : a.standby ? 'Standing by' : gw.helplessOf(a) ? gw.helplessOf(a).why[0].toUpperCase() + gw.helplessOf(a).why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
     const leave = () => onExit?.(state);
     function showResult(ended) {
         const host = $('viewport')?.parentElement;
