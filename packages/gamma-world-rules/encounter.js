@@ -85,7 +85,8 @@ export function findPath(s, actorId, x, y, pace = 'normal') {
 }
 // Will Force (mental 49): +1 to hit for 1d10 rounds, once in 24 hours by the campaign clock (v0.6.69). It is not the
 // round's action: the book lets it go with any other power. Doubling an ability is the referee's.
-function fadeBoosts(s) { for (const a of s.actors) if (a.willForce && s.round > a.willForce.until) { a.effects = { ...a.effects, hitModifier: (a.effects.hitModifier ?? 0) - a.willForce.bonus }; note(s, `${a.name}'s Will Force fades.`); delete a.willForce; } }
+const doubled = a => a.willForce?.mode === 'double' ? 2 : 1;
+function fadeBoosts(s) { for (const a of s.actors) if (a.willForce && s.round > a.willForce.until) { a.effects = { ...a.effects, hitModifier: (a.effects.hitModifier ?? 0) - (a.willForce.bonus ?? 0) }; note(s, `${a.name}'s Will Force fades.`); delete a.willForce; } }
 export function willForceState(a, s) { if (!a?.effects?.willForce) return null; if (a.willForce) return { ready: false, reason: `Will Force is on until the end of round ${a.willForce.until}` }; const now = fightClock(s), last = (a.willForceUses ?? []).filter(t => t <= now).at(-1); return last != null && now - last < 86400 ? { ready: false, reason: 'Will Force is used once in 24 hours' } : a.hp > 0 ? { ready: true, reason: '' } : { ready: false, reason: 'Not while down' }; }
 const poweredIds = ['physical-7', 'physical-10', 'physical-36', 'physical-37', 'physical-42', 'plant-8', 'plant-14', 'plant-16', 'plant-33'];
 export function availableActions(a) { const out = [{ id: 'weapon', label: a.equipment?.weaponId ? getWeapon(a.equipment.weaponId).name : 'Weapon' }]; if (a.artifact?.identified && a.artifact.definition.name === 'Laser pistol')
@@ -412,8 +413,8 @@ function attack(s, a, t, p, rng) {
         a.uses[action] = s.round;
         const card = openCard(s, a, t, { kind: 'mental', via: 'Mental blast', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null, mods: [], basis: `MS ${a.ms ?? '?'} vs MS ${t.ms ?? '?'} (mental attack matrix)` });
         resultRoll(s, a, t, r);
-        const damage = r.hit ? hurt(s, t, r.damage, a, { damageType: 'mental', damageDice: 3 }) : 0;
-        if (r.hit) card.damage = { dice: '3d6', total: t.lastDamage };
+        const twice = doubled(a) === 2, damage = r.hit ? hurt(s, t, r.damage + (twice ? dice(3, 6, rng) : 0), a, { damageType: 'mental', damageDice: twice ? 6 : 3 }) : 0;
+        if (r.hit) card.damage = { dice: twice ? '6d6 (Will Force)' : '3d6', total: t.lastDamage };
         closeCard(s, card, t);
         if (damage > 0)
             advanceMS(s, a, 'mentalSuccesses');
@@ -449,7 +450,7 @@ function attack(s, a, t, p, rng) {
             return;
         a.plantCharge = 0;
         a.uses[action] = s.round;
-        hurt(s, t, dice(n, 6, rng) + moreDice(a, rng), a, { damageType: 'electrical', damageDice: n });
+        hurt(s, t, dice(n * doubled(a), 6, rng) + moreDice(a, rng), a, { damageType: 'electrical', damageDice: n * doubled(a) });
         return;
     }
     const alias = { 'plant-16': 'physical-10', 'plant-33': 'physical-42' }[action] ?? action, rule = PHYSICAL_POWER_RULES[alias];
@@ -469,7 +470,8 @@ function attack(s, a, t, p, rng) {
         if (hit < threshold)
             return;
     }
-    const power = physicalPower({ attacker: { ...a, mutations: [...a.mutations, alias], hp: Math.max(1, a.hp) }, mutationId: alias, targets: targets.map(x => ({ id: x.id, distance: rule.contact ? 0 : dist(a, x), touching: adjacent(a, x) })), round: s.round, rng });
+    const power = physicalPower({ attacker: { ...a, mutations: [...a.mutations, alias], hp: Math.max(1, a.hp) }, mutationId: alias, targets: targets.map(x => ({ id: x.id, distance: rule.contact ? 0 : dist(a, x), touching: adjacent(a, x) })), round: s.round, multiplier: doubled(a), rng });
+    if (doubled(a) === 2) note(s, `Will Force doubles ${a.name}'s ${rule.name ?? 'power'}.`);
     const more = moreDice(a, rng);
     for (const r of power.results) {
         const victim = s.actors.find(x => x.id === r.id);
@@ -806,11 +808,13 @@ else if (command.type === 'willForce') {
     const w = willForceState(p, s);
     if (!w) throw Error('No Will Force');
     if (!w.ready) throw Error(w.reason);
-    const rounds = die(10, rng);
-    p.willForce = { until: s.round + rounds - 1, bonus: 1 };
-    p.effects = { ...p.effects, hitModifier: (p.effects.hitModifier ?? 0) + 1 };
+    // GW 2e (ruling 3 Dec 2026): 1d4 minutes (6 rounds a minute), once a day; either +1 to hit, or the effect of every
+    // mutation used meanwhile doubled.
+    const mode = command.mode === 'double' ? 'double' : 'hit', minutes = die(4, rng), rounds = minutes * 6;
+    p.willForce = { until: s.round + rounds - 1, mode, bonus: mode === 'hit' ? 1 : 0 };
+    if (mode === 'hit') p.effects = { ...p.effects, hitModifier: (p.effects.hitModifier ?? 0) + 1 };
     p.willForceUses = [...(p.willForceUses ?? []).filter(t => fightClock(s) - t < 7 * 86400), fightClock(s)];
-    note(s, `${p.name} uses Will Force: +1 to hit for d10 ${rounds} round${rounds === 1 ? '' : 's'}.`);
+    note(s, `${p.name} uses Will Force: ${mode === 'hit' ? '+1 to hit' : 'mutations doubled'} for d4 ${minutes} minute${minutes === 1 ? '' : 's'} (${rounds} rounds).`);
 }
 else if (command.type === 'antidote') {
     if (!active(p) || !p.poisoned) throw Error('No poison to treat');

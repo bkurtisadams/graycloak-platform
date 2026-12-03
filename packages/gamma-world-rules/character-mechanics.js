@@ -98,7 +98,7 @@ export const PHYSICAL_POWER_RULES = Object.freeze({
     // Quills/Spines: a touch, or a throw of up to 3 m; quills as a dagger (d4), spines d12 (the user's effects.quillSides).
     'physical-36': Object.freeze({ interval: 1, range: 3, dice: 1, sides: 'quills', type: 'ordinary' })
 });
-export function physicalPower({ attacker, mutationId, targets, round, lastUsedRound = null, rng = Math.random }) { const rule = PHYSICAL_POWER_RULES[mutationId]; if (!rule || !attacker.mutations.includes(mutationId) || attacker.hp <= 0)
+export function physicalPower({ attacker, mutationId, targets, round, lastUsedRound = null, multiplier = 1, rng = Math.random }) { const rule = PHYSICAL_POWER_RULES[mutationId]; if (!rule || !attacker.mutations.includes(mutationId) || attacker.hp <= 0)
     throw Error('Physical mutation unavailable'); integer(round, 1, 1000000, 'round'); if (lastUsedRound !== null) {
     integer(lastUsedRound, 1, round, 'last used');
     if (round - lastUsedRound < rule.interval)
@@ -109,4 +109,4 @@ export function physicalPower({ attacker, mutationId, targets, round, lastUsedRo
         throw Error('Invalid target');
     seen.add(t.id);
 } const eligible = targets.filter(t => !t.self && t.distance <= rule.range && (!rule.contact || t.touching === true)); if (!rule.area && eligible.length !== 1)
-    throw Error('Target out of range or contact'); const sides = rule.sides === 'quills' ? attacker.effects?.quillSides ?? 4 : rule.sides ?? 6, roll = dice(rule.dice, sides, rng); return { mutationId, lastUsedRound: round, rolled: roll, results: eligible.map(t => ({ id: t.id, type: rule.type, ...(rule.type === 'radiation' ? { intensity: roll } : { damage: roll, damageDice: rule.dice }) })) }; }
+    throw Error('Target out of range or contact'); /* Will Force (2e): the effect doubled, as twice the dice; a radiation intensity is capped at 18. */ const n = rule.dice * (multiplier === 2 ? 2 : 1), sides = rule.sides === 'quills' ? attacker.effects?.quillSides ?? 4 : rule.sides ?? 6, roll = dice(n, sides, rng); return { mutationId, lastUsedRound: round, rolled: roll, results: eligible.map(t => ({ id: t.id, type: rule.type, ...(rule.type === 'radiation' ? { intensity: Math.min(18, roll) } : { damage: roll, damageDice: n }) })) }; }

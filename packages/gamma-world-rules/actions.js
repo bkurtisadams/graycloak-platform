@@ -29,7 +29,11 @@ export function combatActions(s, targetId) {
         result.push(check(a.id, a.label, a.id));
     // Will Force does not take the round's action (encounter.js willForceState).
     const will = willForceState(p, s);
-    if (will && active) result.push(status('mental-49', 'Will Force', true, will.ready ? '' : will.reason, { command: { type: 'willForce' } }));
+    // GW 2e: either +1 to hit, or the effects of mutations used meanwhile doubled (offered when the fighter has a power).
+    if (will && active) {
+        result.push(status('mental-49', 'Will Force: +1 to hit', true, will.ready ? '' : will.reason, { command: { type: 'willForce', mode: 'hit' } }));
+        if (list.some(x => /^(physical|plant)-|^mental-24$/.test(x.id))) result.push(status('mental-49-double', 'Will Force: double mutations', true, will.ready ? '' : will.reason, { command: { type: 'willForce', mode: 'double' } }));
+    }
     if (s.sequence) result.push(check('rest', 'Rest / wait', 'rest'));
     result.push(check('bind', 'Bind wounds', 'bind', undefined, !!p.bleeding), check('flee', 'Withdraw', 'flee'), status('parley', 'Parley', canParley(s), '', { command: { type: 'parley' } }), status('endTurn', 'End Turn', true, active ? '' : 'Encounter ended', { command: { type: 'end' } }));
     // Poisoned with a D result: each antidote carried may be tried, at the printed chance, until the 2 rounds run out.

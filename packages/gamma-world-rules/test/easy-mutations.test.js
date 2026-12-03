@@ -60,19 +60,39 @@ test('Quills/Spines: a power attack of 1d4 (quills) or 1d12 (spines) at up to 3 
     assert.ok(gw.availableActions(quills).some(a => a.id === 'physical-36' && a.label === 'Quills'));
 });
 
-test('Will Force: +1 to hit for d10 rounds without using the action, once in 24 hours, and it fades', () => {
+test('Will Force (2e): +1 to hit for d4 minutes without using the action, once a day, and it fades', () => {
     const c = mutant(['mental-49']);
     let i = 0;
-    let s = gw.beginInteractive(gw.createEncounter({ ...c, selectionComplete: true }, { rng: () => [.2, .8][i++ % 2] }), { rng: () => .5 });
-    const bar = s => gw.combatActions(s, 'npc-1').find(a => a.id === 'mental-49');
+    let s = gw.beginInteractive(gw.createEncounter({ ...c, selectionComplete: true }, { creature: 'brutorz', rng: () => [.2, .8][i++ % 2] }), { rng: () => .5 });
+    const bar = (s, id = 'mental-49') => gw.combatActions(s, 'npc-1').find(a => a.id === id);
     assert.equal(bar(s).enabled, true);
+    assert.equal(bar(s, 'mental-49-double'), undefined, 'no doubling offered without an attack mutation');
     const before = s.actors[0].effects.hitModifier;
-    s = gw.interactiveCommand(s, { type: 'willForce', expectedRevision: s.revision }, { rng: () => 0 });
+    s = gw.interactiveCommand(s, { ...bar(s).command, expectedRevision: s.revision }, { rng: () => 0 });
     assert.equal(s.actors[0].effects.hitModifier, before + 1);
     assert.equal(s.turn.action ?? null, null, 'not the round\'s action');
     assert.equal(bar(s).enabled, false);
-    assert.equal(s.actors[0].willForce.until, s.round);
-    s = gw.interactiveCommand(s, { type: 'end', expectedRevision: s.revision }, { rng: () => .5 });
-    assert.equal(s.status, 'active', 'the fight goes on into round 2');
-    { assert.equal(s.actors[0].willForce, undefined); assert.equal(s.actors[0].effects.hitModifier, before); assert.match(s.log.join(' '), /Will Force fades/); assert.match(bar(s).reason, /once in 24 hours/); }
+    assert.equal(s.actors[0].willForce.until, s.round + 5, 'd4 1 minute = 6 rounds');
+    for (let n = 0; n < 6 && s.status === 'active'; n++) { s = structuredClone(s); s.actors[0].hp = s.actors[0].maxHp; s = gw.interactiveCommand(s, { type: 'end', expectedRevision: s.revision }, { rng: () => .5 }); }
+    assert.equal(s.status, 'active');
+    assert.equal(s.actors[0].willForce, undefined);
+    assert.equal(s.actors[0].effects.hitModifier, before);
+    assert.match(s.log.join(' '), /Will Force fades/);
+    assert.match(bar(s).reason, /once in 24 hours/);
+});
+
+test('Will Force (2e) doubling: attack mutations roll twice the dice; radiation intensity at most 18', () => {
+    const heat = mutant(['physical-10']), eyes = mutant(['physical-37']);
+    const once = gw.physicalPower({ attacker: heat, mutationId: 'physical-10', targets: [{ id: 'x', distance: 5 }], round: 1, rng: () => .999 }).results[0];
+    const twice = gw.physicalPower({ attacker: heat, mutationId: 'physical-10', targets: [{ id: 'x', distance: 5 }], round: 1, multiplier: 2, rng: () => .999 }).results[0];
+    assert.deepEqual([once.damage, once.damageDice, twice.damage, twice.damageDice], [24, 4, 48, 8]);
+    assert.equal(gw.physicalPower({ attacker: eyes, mutationId: 'physical-37', targets: [{ id: 'x', distance: 5 }], round: 1, multiplier: 2, rng: () => .999 }).results[0].intensity, 18);
+    const both = mutant(['physical-10', 'mental-49']);
+    let i = 0;
+    const s = gw.beginInteractive(gw.createEncounter({ ...both, selectionComplete: true }, { rng: () => [.2, .8][i++ % 2] }), { rng: () => .5 });
+    const d = gw.combatActions(s, 'npc-1').find(a => a.id === 'mental-49-double');
+    const after = gw.interactiveCommand(s, { ...d.command, expectedRevision: s.revision }, { rng: () => .99 });
+    assert.equal(after.actors[0].willForce.mode, 'double');
+    assert.equal(after.actors[0].effects.hitModifier, s.actors[0].effects.hitModifier, 'doubling gives no to-hit');
+    assert.equal(after.actors[0].willForce.until, s.round + 23, 'd4 4 minutes = 24 rounds');
 });

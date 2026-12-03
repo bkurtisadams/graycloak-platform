@@ -195,9 +195,9 @@ export function mountSheet(ctx) {
         const r = rows.find(x => x.id === selMut), a = r.action, slot = ctx.slot(r.id), [label, tone] = LEVEL[r.level] ?? LEVEL.reference;
         const stat = (k, v) => h('div', 'sh-stat', h('small', '', k), h('strong', '', v));
         const stats = a ? h('div', 'sh-stats',
-            stat(a.type === 'radiation' ? 'Intensity' : ['healing', 'will'].includes(a.type) ? 'Effect' : 'Damage', a.diceText ?? (a.dice ? `${a.dice}d6 ${a.type}` : a.type === 'healing' ? 'All hit points' : a.type === 'will' ? '+1 to hit, 1d10 rounds' : 'See below')),
+            stat(a.type === 'radiation' ? 'Intensity' : ['healing', 'will'].includes(a.type) ? 'Effect' : 'Damage', a.diceText ?? (a.dice ? `${a.dice}d6 ${a.type}` : a.type === 'healing' ? 'All hit points' : a.type === 'will' ? '+1 to hit, or mutations doubled' : 'See below')),
             stat('Range', a.self ? 'Yourself' : a.contact ? 'Touch' : a.area ? `All within ${a.range} m` : `${a.range} m`),
-            stat('Recovery', a.type === 'will' ? 'Once in 24 hours' : !a.interval ? 'See below' : a.interval === 1 ? 'Every round' : a.interval === 2 ? 'Every other round' : `Every ${a.interval}${a.interval === 3 ? 'rd' : 'th'} round`),
+            stat('Recovery', a.type === 'will' ? 'Once a day, 1d4 minutes' : !a.interval ? 'See below' : a.interval === 1 ? 'Every round' : a.interval === 2 ? 'Every other round' : `Every ${a.interval}${a.interval === 3 ? 'rd' : 'th'} round`),
             stat('Rolls against', a.roll === 'none' ? 'No roll' : a.roll[0].toUpperCase() + a.roll.slice(1)),
             stat('Cover', a.roll === 'armour class' ? 'Applies' : 'Does not apply'), stat('Key', slot?.key || (r.use === 'attack' ? 'In a fight' : 'None'))) : null;
         const ready = slot ? h('span', `sh-ready ${slot.enabled ? 'ok' : 'off'}`, slot.enabled ? 'Ready' : 'Not ready') : null;
