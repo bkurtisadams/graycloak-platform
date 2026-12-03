@@ -278,7 +278,7 @@ function render() {
     if (drawn !== sc.id) drawScene();
     clearLocalTokens();
     for (const old of board.querySelectorAll('.player')) { old.classList.remove('player', 'party','selected-token'); delete old.dataset.actor; if (old.firstChild?.nodeType === 3) old.firstChild.remove(); }
-    if (entry) { const cell = board.children[entry.position.y * sc.cols + entry.position.x]; if (cell) { cell.classList.add('player'); cell.dataset.actor='player'; cell.classList.toggle('selected-token',worldSelected); cell.classList.toggle('party', party(entry).length > 0); cell.dataset.initial = (c?.name || 'P')[0].toUpperCase(); cell.prepend('PC'); } }
+    if (entry) { const cell = board.children[entry.position.y * sc.cols + entry.position.x]; if (cell) { cell.classList.add('player'); cell.dataset.actor='player'; cell.classList.toggle('selected-token',worldSelected); cell.classList.toggle('party', party(entry).length > 0); cell.classList.toggle('fallen', !!c && c.hp <= 0); cell.dataset.initial = (c?.name || 'P')[0].toUpperCase(); cell.prepend('PC'); } }
     $('worldScale').style.width = worldZoom * sc.scale.cells + 'px';
     if(worldUnit&&worldUnit!=='player'&&!localActor(worldUnit))worldUnit=null;
     drawLocalObjects(sc);drawLocalTokens();drawDiscovery(sc);drawFrames();
@@ -638,14 +638,18 @@ $('chatForm').onsubmit = e => { e.preventDefault(); const msg = $('chatText').va
 } $('chatText').value = ''; };
 try {
     // The character's own feed comes back from this browser (v0.6.71); without one, the old local chat lines.
+    // (After refresh(), which loads the active character.)
+    refresh();
     const kept = entry ? restoreFeed(entry.id) : 0;
+    for (const n of [...$('messages').querySelectorAll('.msg.system')]) if (/^Welcome (back|to Eden Valley)/.test(n.querySelector('.text')?.textContent ?? '')) n.remove();
     if (!kept) for (const line of JSON.parse(localStorage.getItem('graycloak.gw.chat.local') || '[]')) {
         const at = line.indexOf(': ');
         if (at > 0) post('me', line.slice(at + 2), line.slice(0, at)); else post('me', line);
     }
-    refresh();
     // A survivor who has never moved is new: point them at Mara.
-    if (c) post('system', entry.steps || kept ? `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1}, ${homeScene()?.name ?? 'Eden Valley'}.` : `Welcome to Eden Valley, ${c.name || 'survivor'}. Mara keeps the trading post here: press Talk (1) to ask her where to begin.`);
+    // A fallen survivor is told so, and pointed back to Character Select (v0.6.71).
+    if (c && c.hp <= 0) { post('system', `${c.name || 'This survivor'} has fallen. Choose another survivor, or make a new one, at Character Select.`); }
+    else if (c) post('system', entry.steps || kept ? `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1}, ${homeScene()?.name ?? 'Eden Valley'}.` : `Welcome to Eden Valley, ${c.name || 'survivor'}. Mara keeps the trading post here: press Talk (1) to ask her where to begin.`);
     if (!serverOnly && c && (entry?.encounter || entry?.pendingEncounter)) queueMicrotask(()=>beginCombat());
 }
 catch (e) {
@@ -936,6 +940,13 @@ function dayTick(before) {
 }
 function seek() {
     if (leftTown()) return;
+    // Someone found earlier today is still there after a reload or a walk (v0.6.71): pick the talk up again.
+    const r0 = entry.recruit;
+    if (r0?.candidate && r0.day === (entry.days ?? 0) && ['open', 'uncertain', 'follower', 'hireling'].includes(r0.state)) {
+        post('system', `${describe(r0.candidate)} is still waiting to hear from you.`);
+        if (r0.state === 'open') recruitChoices(); else answer();
+        return;
+    }
     act('seek', {}, () => {
         const r = entry.recruit;
         if (!r.candidate) { post('system', `You ask around where the valley folk gather (d6 ${r.roll}, someone comes forward on 4 or more). No one is interested today.`); maraTopics(); return; }
@@ -955,7 +966,7 @@ function answer() {
     post('system', `Reaction: 2d6 ${x.rolled}${x.modifier ? ` ${x.modifier > 0 ? '+' : '−'} ${Math.abs(x.modifier)}` : ''} = ${x.score}, ${x.label}.`);
     const join = () => act('join', {}, () => { log(`${describe(who)} joins as a ${r.state}.`); post('npc', r.state === 'follower' ? 'I am with you.' : 'Paid by the week, and I am yours.', who.name); }).then(() => maraTopics());
     if (r.state === 'follower') { post('npc', 'I will follow you, and ask nothing for it.', who.name); choices([['Welcome them as a follower', join], ['Decline', () => maraTopics()]]); }
-    else if (r.state === 'hireling') { post('npc', r.capped ? `I would follow you, but you lead as many as you can. I will come for pay: ${WAGE} domars a week.` : `I will come for pay: ${WAGE} domars a week.`, who.name); choices([[`Hire (${WAGE} domars now, then each week)`, join], ['Decline', () => maraTopics()]]); }
+    else if (r.state === 'hireling') { post('npc', r.capped ? `I would follow you, but you lead as many as you can. I will come for pay: ${WAGE} domars a week.` : `I will come for pay: ${WAGE} domars a week.`, who.name); if (purse(entry) < WAGE) post('system', `You have ${purse(entry)} domars: not enough for the first week's pay.`); choices([[purse(entry) < WAGE ? `Hire (${WAGE} domars: you have ${purse(entry)})` : `Hire (${WAGE} domars now, then each week)`, () => { if (purse(entry) < WAGE) { post('system', `The first week's pay is ${WAGE} domars; you have ${purse(entry)}.`); answer(); return; } join(); }], ['Decline', () => maraTopics()]]); }
     else if (r.state === 'uncertain') { post('npc', 'I am not sure of you.', who.name); recruitChoices(); }
     else { post('system', `${who.name} wants nothing to do with you. No further attempt can be made.`); maraTopics(); }
 }
@@ -1105,21 +1116,21 @@ function expeditionLeg(destinationScene, siteId) {
 }
 function visitApeVillageSite(site) {
     if (!idle() || atSite()?.villageAction !== site) return;
+    // NPC talk goes in the chat pane, not a pop-up (ruling 27 Nov 2026; Ape Village moved over in v0.6.71).
     if (site === 'watch') {
-        dialog('Tavi · Village lookout', [el('p', 'Follow the path to the communal fire. Orra speaks for the village. If you need supplies, the storehouse is just off the trail.')]);
+        showTab('chat'); post('npc', 'Follow the path to the communal fire. Orra speaks for the village. If you need supplies, the storehouse is just off the trail.', 'Tavi');
     } else if (site === 'fire') {
         const heard = quest(entry, 'apeVillageDitroytLead');
         const annex = quest(entry, 'outpostSearched') || quest(entry, 'maraAnnexLead');
-        dialog('Orra · Village speaker', [
-            el('p', heard ? 'The road report is in your Journal. Take supplies if you’re crossing the mountains.'
-                : annex ? 'Mara sent you about the old world? A Restorationist party stopped here recently.'
-                    : 'Welcome to our fire, traveler. We’ve had other visitors asking about the old world.'),
-            ...(heard ? [] : [row('Ask where the travelers went.', [['Ask about the Restorationists', () => act('apeVillageLead', {}, () => {
-                const clue = 'They were looking for lost records near Ditroyt. The mountain road is slow, so stock up before you go. Your Journal can plot the route.';
-                post('npc', clue, 'Orra');
-                dialog('Orra · Village speaker', [el('p', clue)]);
-            })]])]),
-        ]);
+        showTab('chat');
+        post('npc', heard ? 'The road report is in your Journal. Take supplies if you’re crossing the mountains.'
+            : annex ? 'Mara sent you about the old world? A Restorationist party stopped here recently.'
+                : 'Welcome to our fire, traveler. We’ve had other visitors asking about the old world.', 'Orra');
+        if (!heard) choices([['Ask about the Restorationists', () => act('apeVillageLead', {}, () => {
+            post('me', 'Where did the travelers go?', c.name || 'You');
+            post('npc', 'They were looking for lost records near Ditroyt. The mountain road is slow, so stock up before you go. Your Journal can plot the route.', 'Orra');
+            choices([]);
+        })], ['Leave the fire', () => choices([])]]);
     } else {
         const supply = STOCK.find(item => item.id === 'supplies');
         dialog('Ape Village · Storehouse', [
@@ -1223,7 +1234,7 @@ function drawFrames() {
         bar.style.width = `${100 * Math.max(0, now) / ch.maxHp}%`;
         track.append(bar);
         const tire = a && a.hp > 0 && !a.fled ? fatigueTrack(a, { text: false }) : null;
-        body.append(line, track, ...(tire ? [tire] : []), el('small', `${Math.max(0, now)} / ${ch.maxHp} · ${a?.fled ? 'Fled' : m.role === 'follower' ? 'Follower' : 'Hireling'} · ${m.stock || m.species}${m.wage ? ` · ${m.wage} a day` : ''}`));
+        body.append(line, track, ...(tire ? [tire] : []), el('small', `${Math.max(0, now)} / ${ch.maxHp} · ${a?.fled ? 'Fled' : m.role === 'follower' ? 'Follower' : 'Hireling'} · ${m.stock || m.species}${m.wage ? ` · ${m.wage} domars a week` : ''}`));
         box.append(port, body);
         return box;
     }));

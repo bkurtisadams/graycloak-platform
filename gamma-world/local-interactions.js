@@ -26,7 +26,8 @@ export function interactObject(entry,scene,id,character=null){
             const species=character?.species;
             // Conservative referee policy: any physical mutation blocks this installation's scanner.
             const visibleMutation=(character?.mutations??[]).some(m=>m.startsWith('physical-'));
-            if(!authorizeRobot({species,visibleMutation,stage,valid:stage>0,unit:o.security.unit}))throw Error('Access denied: recognized human and valid clearance required.');
+            // Say which test failed (v0.6.71): the card, or the scanner's view of the bearer.
+            if(!authorizeRobot({species,visibleMutation,stage,valid:stage>0,unit:o.security.unit}))throw Error(stage<=0?'Access denied: no valid clearance card.':authorizeRobot({species:'psh',stage,valid:true,unit:o.security.unit})?'Access denied: the scanner accepts only unmutated humans.':'Access denied: your clearance is too low for this door.');
         }
         if(o.open&&(key(entry.position)===key(o)||sceneActors(entry,scene).some(a=>living(a)&&key(a)===key(o))||entry.localParty?.sceneId===scene.id&&Object.values(entry.localParty.positions).some(p=>key(p)===key(o))))throw Error('Doorway occupied');
         patch={open:!o.open,...(o.security?{authorized:true}:{})};

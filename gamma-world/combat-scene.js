@@ -137,7 +137,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         targetId = initialTarget&&fresh.actors.some(a=>a.id===initialTarget&&alive(a))?initialTarget:keptAim && state.actors.some(a=>a.id===keptAim.targetId&&alive(a))?keptAim.targetId:null; chosenTarget = targetId;
         selection.select('player'); lastTokenClick = null; lastTrackerClick = null; trackerInspectedAt=0; closeMenu(); focusActive();
         auto = keptAim?.auto && keptAim.auto.targetId === targetId ? keptAim.auto : null;
-        printed = old ? Math.min(initialPrinted, state.log.length) : 0;
+        // Lines already in the kept chat feed are not printed again after a reload (v0.6.71).
+        printed = old ? Math.min(Math.max(initialPrinted, keptAim?.printed ?? 0), state.log.length) : 0;
         scene = { id: 'combat', name: 'Combat', layout: 'square', cols: state.width, rows: state.height, open: { x: 0, y: 0, cols: state.width, rows: state.height }, cellMeters: 3, scale: { cells: 2, label: '6 m' }, sites: [], blocked: new Set(state.blocked.map(b => `${b.x},${b.y}`)), parent: null, home: state.field?.sceneId ?? null };
         const board = $('board');
         board.classList?.remove('hex', 'has-image');
@@ -284,7 +285,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     const foeOf = id => { const a = state?.actors.find(a => a.id === id), me = sequenced() ? acting() : player(); return campaign && !staged && alive(a) && !!me && a.side !== me.side && (!campaign || a.side === 'right'); };
     const AIM_KEY = () => campaign ? `graycloak.gw.aim.${characterId}` : null;
     function readAim() { try { return AIM_KEY() ? JSON.parse(localStorage.getItem(AIM_KEY()) || 'null') : null; } catch { return null; } }
-    function keepAim() { try { if (AIM_KEY()) localStorage.setItem(AIM_KEY(), JSON.stringify({ targetId, auto })); } catch { /* storage unavailable */ } }
+    function keepAim() { try { if (AIM_KEY()) localStorage.setItem(AIM_KEY(), JSON.stringify({ targetId, auto, printed })); } catch { /* storage unavailable */ } }
     function select(id) { if (id !== targetId) auto = null; targetId = id; if (id == null) chosenTarget = null; else if (state?.actors.find(a => a.id === id)?.side === 'right') chosenTarget = id; }
     function cycleTarget(useHover = true) { const list = foes(); const hovered = useHover && state.actors.find(a => a.id === hoveredId && alive(a) && (!campaign || a.side === 'right')); if (hovered) select(hovered.id===targetId?null:hovered.id); else if (list.length) select(list[(list.findIndex(a => a.id === targetId) + 1) % list.length].id); render(); }
     const injury = a => a.hp <= 0 ? 'Down' : a.helpless ? a.helpless.why[0].toUpperCase() + a.helpless.why.slice(1) : a.hp === a.maxHp ? 'Uninjured' : a.hp / a.maxHp > .75 ? 'Lightly wounded' : a.hp / a.maxHp > .5 ? 'Wounded' : a.hp / a.maxHp > .25 ? 'Badly wounded' : 'Near death';
@@ -497,7 +498,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         drawFoe();
         drawBar(states, ended, tired); fitTurnChip();
         const showActingStats = p.side==='left' || openStats();
-        const chip = $('turnChip'), left = turn.action || p.hp <= 0 ? 0 : +Math.max(0, gw.movementLimit(p, gw.effectivePace(state, movePace)) - turn.moved).toFixed(1), marked = !ended && auto && state.actors.find(a => a.id === auto.targetId);
+        const chip = $('turnChip'), left = turn.action || p.hp <= 0 ? 0 : +Math.max(0, gw.movementLimit(p, gw.effectivePace(state, movePace)) - turn.moved).toFixed(1), marked = !ended && auto && (!auto.unit || auto.unit === p.id) && state.actors.find(a => a.id === auto.targetId);
         chip.hidden = false;
         const weaponName = p.equipment?.weaponId ? gw.getWeapon(p.equipment.weaponId).name : 'Attack', swingReady = marked && !turn.action && actionsFor(auto.targetId).find(x => x.id === auto.id)?.enabled;
         const pill = marked ? make('span', null, 'auto') : null;

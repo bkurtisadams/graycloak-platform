@@ -553,3 +553,6 @@
 /* A fight on a facility map keeps the fog (v0.6.71). */
 #board.combat .cell.unexplored {background:#111914!important;border-color:#18211b!important;box-shadow:none!important;color:transparent!important;}
 #board.combat .cell.unexplored > * {visibility:hidden!important;}
+
+/* A fallen survivor's token (v0.6.71). */
+#board .cell.player.fallen { filter: grayscale(1) brightness(.6); }
