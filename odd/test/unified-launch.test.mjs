@@ -206,3 +206,17 @@ test("expedition entry describes the charge for the current party", () => {
   assert.equal(cost(party("bren", "rowan")), "New expedition members: 1 week each");
   assert.equal(cost(party("bren", "unseen")), "1 week for any new expedition members");
 });
+
+test("the Orders card shows the melee bonus on the blow it modifies", () => {
+  const odds = grid.slice(grid.indexOf("const frac2d6 ="), grid.indexOf("\n", grid.indexOf("const frac2d6 =")));
+  const orderWords = new Function("needsAgainst", "adjacent", "present", "esc", "theName", "WEAPON_LABEL", "FACING_LABEL",
+    odds + "\n" + body("orderWords") + "\nreturn orderWords;")(
+    () => ({ needs: 9, facing: "front" }), () => true, () => true, String, (f) => f.name, { sword: "Sword" }, {}
+  );
+  const rowan = { name: "Bren Ironford" }, foe = { name: "Bandit 1" };
+  const one = orderWords(rowan, { weaponId: "sword", dice: 1, bonus: 1 }, foe);
+  assert.match(one.lines, /42%/);
+  assert.doesNotMatch(one.lines, /28%/);
+  const two = orderWords(rowan, { weaponId: "sword", dice: 2, bonus: 1 }, foe);
+  assert.match(two.lines, /42%.*28%/);
+});
