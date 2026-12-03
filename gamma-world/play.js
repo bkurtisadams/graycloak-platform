@@ -1212,7 +1212,8 @@ function drawFrames() {
     $('stats').textContent = c ? `${(me?.experience ?? c.experience).toLocaleString('en-US')} XP · ${TYPE[c.species] ?? c.species}` : '';
     $('pcFatigue').replaceChildren(...[me && c ? fatigueTrack(me) : null].filter(Boolean));
     const due = (entry?.radiation ?? []).filter(r => !r.done), marks = [];
-    if (me?.poisoned) marks.push(cond('poison', `Poisoned: ${Math.max(0, me.poisoned.deadline - fight.round)} more round${me.poisoned.deadline - fight.round === 1 ? '' : 's'} to take an antidote`, 'bad'));
+    // Timed effects on the survivor in a fight (conditions, v0.6.75): poison, Will Force, helpless.
+    for (const k of me ? gw.conditionsOf(me) : []) marks.push(cond(gw.conditionIcon(k), gw.conditionText(k, fight), k.kind === 'willForce' ? 'good' : 'bad'));
     if (me ? me.bleeding : c?.bleeding) marks.push(cond('bleed', 'Bleeding: bind the wound', 'bad'));
     const weary = gw.restState(entry?.awake ?? 0);
     if (me && c) { const f = gw.combatFatigue(me).factor; if (f) marks.push(cond('tired', `Fatigued: weapon class −${f}${me.exhausted ? ' (doubled: no rest)' : ''}`)); }
@@ -1224,7 +1225,7 @@ function drawFrames() {
     $('partyLabel').hidden = !members.length;
     $('partyFrames').replaceChildren(...members.map(m => {
         const a = live(m.id), ch = m.character, now = a ? a.hp : ch.maxHp - (m.damage ?? 0), box = el('div'), body = el('div'), line = el('div'), track = el('div'), bar = el('div'), port = el('div', m.name[0]);
-        box.className = `frame unit-frame member${a && (a.hp <= 0 || a.fled || a.helpless) ? ' down' : ''}${a && fight?.sequence?.activeId===a.id && fight.status==='active'?' acting':''}`;
+        box.className = `frame unit-frame member${a && (a.hp <= 0 || a.fled || gw.helplessOf(a)) ? ' down' : ''}${a && fight?.sequence?.activeId===a.id && fight.status==='active'?' acting':''}`;
         box.title = 'Open the Company tab of the character sheet';
         box.onclick = () => sheet.show('company');
         port.className = 'portrait';

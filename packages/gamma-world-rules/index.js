@@ -82,3 +82,4 @@ export * from "./combat-sequence.js";
 export * from './encumbrance.js';
 export * from './item-catalog.js';
 export * from "./names.js";
+export * from "./conditions.js";

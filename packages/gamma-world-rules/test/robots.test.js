@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { helplessOf } from '../conditions.js';
 import assert from 'node:assert/strict';
 import * as gw from '../index.js';
 import { robotDefinition, robotEncounter, playableRobot, ROBOT_TABLE, specialEncounter } from '../content/index.js';
@@ -53,7 +54,7 @@ test('attacked, it subdues rather than kills: the survivor ends helpless with no
     const p = s.actors.find(a => a.id === 'player');
     assert.equal(s.status, 'subdued');
     assert.equal(p.hp, p.maxHp);
-    assert.ok(['paralysed', 'unconscious', 'stunned'].includes(p.helpless.why));
+    assert.ok(['paralysed', 'unconscious', 'stunned'].includes(helplessOf(p).why));
     assert.ok(s.subdued.minutes >= 1);
     assert.match(s.log.join(' '), /side is subdued and lies helpless/);
 });
@@ -77,7 +78,7 @@ test('stunning damage knocks out at half hit points and never touches hit points
     s = fightOut(s, 200);
     const p = s.actors.find(a => a.id === 'player');
     assert.equal(s.status, 'subdued');
-    assert.equal(p.helpless.why, 'unconscious');
+    assert.equal(helplessOf(p).why, 'unconscious');
     assert.ok(p.stun >= Math.ceil(p.maxHp / 2));
     assert.equal(p.hp, p.maxHp);
     assert.ok(s.subdued.minutes >= 1 && s.subdued.minutes <= 6);

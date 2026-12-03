@@ -558,3 +558,9 @@
 #board .cell.player.fallen { filter: grayscale(1) brightness(.6); }
 
 #tokenMenu button.current { outline: 1px solid var(--gw-accent, #e2b84a); }
+
+/* Timed effects on a combat token (v0.6.75): a row of small marks at the token's top right. */
+.cell .token-conds { position: absolute; top: 1px; right: 1px; display: flex; gap: 1px; z-index: 3; pointer-events: auto; }
+.cell .token-conds i { width: 12px; height: 12px; border-radius: 50%; background: rgba(20,24,18,.85); color: #e46a5a; display: inline-flex; align-items: center; justify-content: center; }
+.cell .token-conds i.good { color: #8fd17a; }
+.cell .token-conds i::before { width: 9px; height: 9px; }

@@ -171,7 +171,7 @@ export function mountSheet(ctx) {
         if ((me ? me.hp : c.hp) <= 0) chip('Dead', true);
         chip(weary.exhausted ? 'No rest: half travel rate, fatigue doubled' : 'Rested', weary.exhausted);
         chip(bleeding ? 'Bleeding: bind the wound' : 'No wounds bleeding', bleeding);
-        if (me?.poisoned) chip(`Poisoned: ${Math.max(0, me.poisoned.deadline - fight.round)} round${me.poisoned.deadline - fight.round === 1 ? '' : 's'} to take an antidote`, true); else chip('Not poisoned');
+        if (gw.poisonOf(me)) chip(gw.conditionText(gw.conditionOf(me, 'poisoned') ?? { kind: 'poisoned', ends: { round: gw.poisonOf(me).deadline } }, fight), true); else chip('Not poisoned');
         if (cover) chip(`In ${cover.label}`);
         for (const r of (entry.radiation ?? []).filter(r => !r.done)) chip(`Radiation: a ${r.kind === 'defect' ? 'defect' : 'mutation'} appears in ${Math.max(0, r.due - (entry.days ?? 0))} day${r.due - (entry.days ?? 0) === 1 ? '' : 's'}`, true);
         const xpNow = me?.experience ?? c.experience, next = gw.EXPERIENCE_THRESHOLDS.find(t => t > xpNow) ?? (Math.floor(xpNow / 1000000) + 1) * 1000000, bonuses = entry.advancement?.bonuses ?? [];

@@ -2,6 +2,7 @@ import { MOVEMENT_PACES, movementMeters, baseMovement } from './movement.js';
 // Gamma World 1e (1981), pp.17–21. Local tactical simulation; explicit referee policies in README.
 import { activationQueue, freshTurn, activeCombatant, eligibleCombatant } from './combat-sequence.js';
 import { COVER, flood, deploy } from './battlefield.js';
+import { addCondition, removeCondition, conditionOf, conditionEnded, conditionChange, conditionMods, helplessOf, poisonOf, willForceOf, helplessCondition, poisonCondition, willForceCondition, migrateConditions } from './conditions.js';
 import { weaponDamageProfile } from './equipment.js';
 import { dexterityHitModifier, antidoteChance, die, dice, charisma, initiative, physicalAttack, integer, naturalTarget, mentalBlast, characterMovement, receiveDamage, bleedingRound, bindWounds, totalHealing, radiation, characterHazard, physicalPower, PHYSICAL_POWER_RULES, getWeapon, getArmor, equipmentAttack, deriveCharacter, generateCharacter, mutationDraft, laserAttack } from './index.js';
 export const GRID_METERS = 3;
@@ -23,7 +24,7 @@ export function firstStrike({ leftImmune = false, rightImmune = false, possible 
     left = die(6, rng);
     right = die(6, rng);
 } throw Error('First strike tie reroll limit reached'); }
-const clone = x => structuredClone(x), active = a => a.hp > 0 && !a.fled && !a.helpless, down = a => a.hp <= 0 || !!a.helpless, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * GRID_METERS, adjacent = (a, b) => dist(a, b) <= GRID_METERS * Math.SQRT2 + 1e-8;
+const clone = x => structuredClone(x), active = a => a.hp > 0 && !a.fled && !helplessOf(a), down = a => a.hp <= 0 || !!helplessOf(a), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * GRID_METERS, adjacent = (a, b) => dist(a, b) <= GRID_METERS * Math.SQRT2 + 1e-8;
 export const distance = dist;
 const emptyEffects = () => ({ movementMultiplier: 1, attacksPerRound: 1, mentalResistance: 10 });
 function unit(c, id, x, y, side, extra = {}) { return { ...clone(c), id, x, y, side, hd: c.attributes.CN, large: false, intelligent: true, normalMove: c.normalMove ?? 12, fled: false, dying: false, rest: 0, fightRounds: 0, uses: {}, mentalSuccesses: 0, mentalDefenses: 0, plantCharge: 4, ...extra }; }
@@ -85,9 +86,9 @@ export function findPath(s, actorId, x, y, pace = 'normal') {
 }
 // Will Force (mental 49): +1 to hit for 1d10 rounds, once in 24 hours by the campaign clock (v0.6.69). It is not the
 // round's action: the book lets it go with any other power. Doubling an ability is the referee's.
-const doubled = a => a.willForce?.mode === 'double' ? 2 : 1;
-function fadeBoosts(s) { for (const a of s.actors) if (a.willForce && s.round > a.willForce.until) { a.effects = { ...a.effects, hitModifier: (a.effects.hitModifier ?? 0) - (a.willForce.bonus ?? 0) }; note(s, `${a.name}'s Will Force fades.`); delete a.willForce; } }
-export function willForceState(a, s) { if (!a?.effects?.willForce) return null; if (a.willForce) return { ready: false, reason: `Will Force is on until the end of round ${a.willForce.until}` }; const now = fightClock(s), last = (a.willForceUses ?? []).filter(t => t <= now).at(-1); return last != null && now - last < 86400 ? { ready: false, reason: 'Will Force is used once in 24 hours' } : a.hp > 0 ? { ready: true, reason: '' } : { ready: false, reason: 'Not while down' }; }
+const doubled = a => willForceOf(a)?.mode === 'double' ? 2 : 1;
+function fadeBoosts(s) { for (const a of s.actors) { const c = conditionOf(a, 'willForce'); if (c && conditionEnded(c, s)) { removeCondition(a, 'willForce'); note(s, `${a.name}'s Will Force fades.`); } } }
+export function willForceState(a, s) { if (!a?.effects?.willForce) return null; if (willForceOf(a)) return { ready: false, reason: `Will Force is on until the end of round ${willForceOf(a).until}` }; const now = fightClock(s), last = (a.willForceUses ?? []).filter(t => t <= now).at(-1); return last != null && now - last < 86400 ? { ready: false, reason: 'Will Force is used once in 24 hours' } : a.hp > 0 ? { ready: true, reason: '' } : { ready: false, reason: 'Not while down' }; }
 const poweredIds = ['physical-7', 'physical-10', 'physical-36', 'physical-37', 'physical-42', 'plant-8', 'plant-14', 'plant-16', 'plant-33'];
 export function availableActions(a) { const out = [{ id: 'weapon', label: a.equipment?.weaponId ? getWeapon(a.equipment.weaponId).name : 'Weapon' }]; if (a.artifact?.identified && a.artifact.definition.name === 'Laser pistol')
     out.push({ id: 'laser', label: `Laser pistol (${a.artifact.charges} shots)` }); if (a.radiate) out.push({id:'radiate', label:'Radiation'}); if (a.natural)
@@ -271,7 +272,7 @@ function advanceMS(s, a, key) { if (a.species === 'robot' || a.mutations.include
 // read on, the damage dice, the target's hit points after), for the chat card (gamma-world/game-log.js). The text
 // lines stay in s.log as before; a card covers log lines at..end-1 and is drawn in their place.
 function openCard(s, a, t, data) { const c = { at: s.log.length, end: null, round: s.round, attacker: a.name, attackerSide: a.side, target: t?.name ?? null, targetId: t?.id ?? null, ...data }; (s.cards ??= []).push(c); return c; }
-function closeCard(s, c, t) { c.end = s.log.length; if (t) c.hp = { now: Math.max(0, t.hp), max: t.maxHp, side: t.side, helpless: t.helpless?.why ?? null, robot: t.species === 'robot' }; }
+function closeCard(s, c, t) { c.end = s.log.length; if (t) c.hp = { now: Math.max(0, t.hp), max: t.maxHp, side: t.side, helpless: helplessOf(t)?.why ?? null, robot: t.species === 'robot' }; }
 const mods = list => list.filter(([, v]) => v).map(([label, value]) => ({ label, value }));
 const diceText = (n, sides, extra = 0, flat = 0) => `${n > 1 ? n : ''}d${sides}${extra ? ` + ${extra}d6` : ''}${flat ? ` ${flat > 0 ? '+' : '−'} ${Math.abs(flat)}` : ''}`;
 function resultRoll(s, a, t, r) { note(s, `${a.name} → ${t.name}: ${r.reason ?? (r.roll === null ? String(r.target) : `d20 ${r.roll} vs ${r.target}`)}${r.reason ? '' : r.hit ? ' HIT' : ' MISS'}.`); }
@@ -289,7 +290,7 @@ function exposure(s, a, victim, kind, intensity, rng, { paralytic = false, stone
     if (o.outcome === 'immune') note(s, `${label}: ${victim.name} is immune.`);
     else if (o.outcome === 'damage') { if (o.damage > 0) { note(s, `${label}: ${o.cell}d6.`); hurt(s, victim, o.damage, null, { damageType: kind, damageDice: o.cell }); } else note(s, `${label}: no effect.`); }
     else if (o.outcome === 'fatal-poison' && paralytic) kill(`${victim.name} is paralysed and helpless.${a.drain ? ` ${a.name} drains ${a.drain} hit points a turn;` : ''} with no companion to intervene, ${victim.name} dies.`);
-    else if (o.outcome === 'fatal-poison' && victim.antidotes?.length) { victim.poisoned = { intensity, deadline: s.round + 2, stone }; note(s, `${label}: D. ${victim.name} will ${stone ? 'turn to stone' : 'die'} unless an antidote works within 2 melee rounds.`); }
+    else if (o.outcome === 'fatal-poison' && victim.antidotes?.length) { addCondition(victim, poisonCondition(intensity, s.round + 2, stone, a.name ?? null)); note(s, `${label}: D. ${victim.name} will ${stone ? 'turn to stone' : 'die'} unless an antidote works within 2 melee rounds.`); }
     else if (o.outcome === 'fatal-poison') kill(stone ? `${victim.name} turns to stone.` : `fatal, and there is no antidote. ${victim.name} dies.`);
     else if (o.outcome === 'death') kill(`fatal. ${victim.name} dies.`);
     else { note(s, `${label}: ${o.outcome === 'defect' ? 'D, survived (20%) with a mutational defect' : 'M, a new mutation'}, to appear in one week.`); s.pendingRulings.push(`${victim.name}: ${o.outcome} manifests in 7 days`); if (victim.id === 'player' || victim.pc) (s.pendingEffects ??= []).push({ kind: o.outcome, actorId: victim.id }); }
@@ -300,14 +301,14 @@ function makeHelpless(s, t, why, minutes) {
     if (!active(t)) return;
     if (t.species === 'robot') { note(s, `${t.name} is a robot: no effect.`); return; }
     const m = Math.max(1, minutes);
-    t.helpless = { why, until: s.seconds + m * 60 };
+    addCondition(t, helplessCondition(why, s.seconds + m * 60));
     note(s, `${t.name} is ${why} for ${spanText(m)}.`);
 }
 export function spanText(minutes) { const h = Math.floor(minutes / 60), m = minutes % 60, part = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`; return h ? (m ? `${part(h, 'hour')} ${part(m, 'minute')}` : part(h, 'hour')) : part(m, 'minute'); }
 // A paralysis rod needs bare skin: armour or a force field keeps it off (ordinary clothing is ignored; ruling).
 export const rodBlocked = t => (t.equipment?.armorId ?? 'none') !== 'none' || !!t.forceField;
 function wake(s) {
-    for (const a of s.actors) if (a.helpless && a.hp > 0 && s.seconds >= a.helpless.until) { note(s, `${a.name} ${a.helpless.why === 'unconscious' ? 'comes round' : 'can move again'}.`); a.helpless = null; a.stun = 0; }
+    for (const a of s.actors) { const c = conditionOf(a, 'helpless'); if (c && a.hp > 0 && conditionEnded(c, s)) { note(s, `${a.name} ${c.data.why === 'unconscious' ? 'comes round' : 'can move again'}.`); removeCondition(a, 'helpless'); a.stun = 0; } }
 }
 // A robot's devices (ROBOTIC UNITS: robots are treated like creatures, to hit by hit dice; one type of weapon a round).
 // paralysis: the paralysis rods, carried at 3 m on the padded tentacles, which do no damage themselves (ruling, 1 Dec
@@ -355,7 +356,7 @@ function robotDevice(s, a, t, action, rng) {
 }
 // The 2 melee rounds allowed for an antidote have passed.
 function poisonTick(s) {
-    for (const a of s.actors) if (active(a) && a.poisoned && s.round >= a.poisoned.deadline) { note(s, `No antidote in time: ${a.name} ${a.poisoned.stone ? 'turns to stone' : 'dies of poison'}.`); a.hp = 0; a.dying = false; a.poisoned = null; }
+    for (const a of s.actors) { const c = conditionOf(a, 'poisoned'); if (active(a) && c && conditionEnded(c, s)) { note(s, `No antidote in time: ${a.name} ${c.data.stone ? 'turns to stone' : 'dies of poison'}.`); a.hp = 0; a.dying = false; removeCondition(a, 'poisoned'); } }
 }
 function attack(s, a, t, p, rng) {
     if (!t || !active(t))
@@ -376,8 +377,8 @@ function attack(s, a, t, p, rng) {
     if (shelter)
         note(s, `${t.name} is in solid cover: ${shelter.hit} to hit from a distance.`);
     if (action === 'laser') {
-        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: 0, hitModifier: (own?.hit ?? 0) + (a.effects?.hitModifier ?? 0) + (a.effects?.weaponHitModifier ?? 0) + (a.effects?.intuitionHit ?? 0), distance: d, deflections: t.laserDeflections ?? 0, rng });
-        const card = openCard(s, a, t, { kind: 'attack', via: a.artifact.definition?.name ?? 'Laser', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit && !r.deflected, mods: mods([['mutation', a.effects?.hitModifier], ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit]]), basis: `vs AC ${ac}, ${Math.round(d)} m`, reason: !r.works ? 'fails to operate' : r.deflected ? 'deflected' : null, note: `${r.artifact.charges} shots left` });
+        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: 0, hitModifier: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + (a.effects?.hitModifier ?? 0) + (a.effects?.weaponHitModifier ?? 0) + (a.effects?.intuitionHit ?? 0), distance: d, deflections: t.laserDeflections ?? 0, rng });
+        const card = openCard(s, a, t, { kind: 'attack', via: a.artifact.definition?.name ?? 'Laser', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit && !r.deflected, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit]]), basis: `vs AC ${ac}, ${Math.round(d)} m`, reason: !r.works ? 'fails to operate' : r.deflected ? 'deflected' : null, note: `${r.artifact.charges} shots left` });
         a.artifact = r.artifact;
         t.laserDeflections = r.deflections;
         note(s, `${a.name}: laser ${!r.works ? 'fails to operate' : r.deflected ? 'deflected' : r.hit ? 'hits' : 'misses'}; ${a.artifact.charges} shots left.`);
@@ -390,7 +391,7 @@ function attack(s, a, t, p, rng) {
     }
     if (action === 'weapon') {
         const f = weaponFatigue(a), w = getWeapon(a.equipment.weaponId), card = openCard(s, a, t, { kind: 'attack', via: w.name, mode: p.mode, note: p.secondBlow ?? null });
-        const r = equipmentAttack({ character: a, weaponId: a.equipment.weaponId, targetAC: ac, large: t.large, distance: d, mode: p.mode, fatigue: f, situation: own?.hit ?? 0, rng });
+        const r = equipmentAttack({ character: a, weaponId: a.equipment.weaponId, targetAC: ac, large: t.large, distance: d, mode: p.mode, fatigue: f, situation: (own?.hit ?? 0) + conditionChange(a, 'hitModifier'), rng });
         resultRoll(s, a, t, r);
         if (f)
             note(s, `Fatigue reduces weapon class by ${f}.`);
@@ -398,7 +399,7 @@ function attack(s, a, t, p, rng) {
             hurt(s, t, r.damage, a, { damageDice: r.damageDice });
         const prof = weaponDamageProfile(a, w.id, t.large);
         Object.assign(card, { roll: r.roll, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null,
-            mods: mods([['DX', dexterityHitModifier(a.attributes?.DX ?? 10)], ['mutation', a.effects?.hitModifier], ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit], ['long range', r.rangePenalty]]),
+            mods: mods([['DX', dexterityHitModifier(a.attributes?.DX ?? 10)], ['mutation', a.effects?.hitModifier], ...conditionMods(a), ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit], ['long range', r.rangePenalty]]),
             basis: `WC ${r.effectiveWC ?? w.wc}${f ? ` (${w.wc} − ${f} tired)` : ''} vs AC ${ac}${p.mode === 'missile' ? `, ${Math.round(d)} m` : ''}${t.large ? ', large target' : ''}`,
             ...(r.hit ? { damage: { dice: diceText(prof.count, prof.sides, prof.extra, prof.flat), total: t.lastDamage } } : {}) });
         closeCard(s, card, t);
@@ -425,11 +426,11 @@ function attack(s, a, t, p, rng) {
     if (action === 'natural' || action === 'plant-8') {
         const [n, sides] = action === 'plant-8' ? [1, 8] : a.natural;
         const card = openCard(s, a, t, { kind: 'attack', via: action === 'plant-8' ? 'Carnivorous jaws' : a.naturalName ?? 'Natural attack', note: p.secondBlow ?? null });
-        const r = physicalAttack({ ac, hd: a.hd, damageDice: Math.max(1, n), damageSides: sides, hitModifier: (own?.hit ?? 0) + (a.effects?.hitModifier ?? 0), rng });
+        const r = physicalAttack({ ac, hd: a.hd, damageDice: Math.max(1, n), damageSides: sides, hitModifier: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + (a.effects?.hitModifier ?? 0), rng });
         resultRoll(s, a, t, r);
         if (r.hit && n > 0)
             hurt(s, t, r.damage + moreDice(a, rng), a, { damageDice: n });
-        Object.assign(card, { roll: r.roll, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null, mods: mods([['mutation', a.effects?.hitModifier], ['cover', own?.hit]]), basis: `${a.hd} HD vs AC ${ac}`, ...(r.hit && n > 0 ? { damage: { dice: diceText(n, sides), total: t.lastDamage } } : {}) });
+        Object.assign(card, { roll: r.roll, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['cover', own?.hit]]), basis: `${a.hd} HD vs AC ${ac}`, ...(r.hit && n > 0 ? { damage: { dice: diceText(n, sides), total: t.lastDamage } } : {}) });
         if (r.hit && action === 'natural' && a.poison) {
             observe(a, 'poison');
             exposure(s, a, t, 'poison', a.poison.intensity, rng, a.poison);
@@ -463,8 +464,8 @@ function attack(s, a, t, p, rng) {
     a.uses[action] = s.round;
     const targets = rule.area ? s.actors.filter(x => x.id !== a.id && active(x)).filter(x => dist(a, x) <= rule.range) : [t];
     if (!rule.area) {
-        const raw = die(20, rng), hit = raw + (own?.hit ?? 0) + (a.effects?.hitModifier ?? 0), threshold = naturalTarget(ac, a.hd);
-        const card = openCard(s, a, t, { kind: 'attack', via: rule.name ?? alias, roll: raw, need: threshold, hit: hit >= threshold, mods: mods([['mutation', a.effects?.hitModifier], ['cover', own?.hit]]), basis: `${a.hd} HD vs AC ${ac}` });
+        const raw = die(20, rng), hit = raw + (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + (a.effects?.hitModifier ?? 0), threshold = naturalTarget(ac, a.hd);
+        const card = openCard(s, a, t, { kind: 'attack', via: rule.name ?? alias, roll: raw, need: threshold, hit: hit >= threshold, mods: mods([['mutation', a.effects?.hitModifier], ...conditionMods(a), ['cover', own?.hit]]), basis: `${a.hd} HD vs AC ${ac}` });
         note(s, `${a.name}: power attack d20 ${hit} vs ${threshold}.`);
         closeCard(s, card, t);
         if (hit < threshold)
@@ -496,7 +497,7 @@ function attack(s, a, t, p, rng) {
             hurt(s, victim, r.damage + more, a, { damageType: r.type, damageDice: r.damageDice });
     }
 }
-function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled || a.helpless || !active(a) && !(a.dying || simultaneous))
+function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled || helplessOf(a) || !active(a) && !(a.dying || simultaneous))
     return; a.acted = true; if (!active(a) && !simultaneous) {
     if (p.action === 'advance' && a.side === 'right' && a.dyingTarget === p.targetId)
         p = { ...p, action: a.natural ? 'natural' : 'weapon', mode: 'melee' };
@@ -546,7 +547,7 @@ catch (err) {
     note(s, `${a.name}: ${err.message}`);
 } a.fightRounds++; }
 export function resolveRound(state, plan, { rng = Math.random } = {}) {
-    const playerPlan = planPlayer(state, plan), s = clone(state), p = s.actors.find(a => a.id === 'player');
+    const playerPlan = planPlayer(state, plan), s = migrateConditions(clone(state)), p = s.actors.find(a => a.id === 'player');
     const starting = s.actors.filter(active).map(a => a.id);
     for (const a of s.actors) {
         a.acted = false;
@@ -612,8 +613,8 @@ export function resolveRound(state, plan, { rng = Math.random } = {}) {
 function endDown(s, p) {
     if (p.hp <= 0) { s.status = 'defeat'; return; }
     s.status = 'subdued';
-    const left = s.actors.filter(a => a.side === 'left' && a.hp > 0 && a.helpless);
-    s.subdued = { minutes: Math.max(1, ...left.map(a => Math.ceil((a.helpless.until - s.seconds) / 60))) };
+    const left = s.actors.filter(a => a.side === 'left' && a.hp > 0 && helplessOf(a));
+    s.subdued = { minutes: Math.max(1, ...left.map(a => Math.ceil((helplessOf(a).until - s.seconds) / 60))) };
     note(s, `${p.name}'s side is subdued and lies helpless for ${spanText(s.subdued.minutes)}.`);
 }
 // Interactive half-round API. Existing resolveRound remains for legacy callers/tests.
@@ -724,11 +725,11 @@ function finishHalf(s, rng, sequence = false) { const p = pc(s); for (const a of
         a.plantCharge = Math.min(4, a.plantCharge + 1);
     a.dying = false;
 } poisonTick(s); s.seconds += 10; wake(s); /* Referee ruling: when the survivor falls the companions fight on. The fight is lost only when no one on the survivor's side stands. */ const stand = allies(s).some(active), foes = enemies(s).some(active); if (down(p) && !(stand && foes)) {
-    if (stand) { s.status = 'victory'; note(s, p.hp > 0 ? `The companions hold the field while ${p.name} lies ${p.helpless.why}.` : `The companions hold the field, but ${p.name} has fallen.`); }
+    if (stand) { s.status = 'victory'; note(s, p.hp > 0 ? `The companions hold the field while ${p.name} lies ${helplessOf(p).why}.` : `The companions hold the field, but ${p.name} has fallen.`); }
     else endDown(s, p);
 }
 else if (down(p)) {
-    if (!s.leaderFell) { s.leaderFell = true; note(s, p.hp > 0 ? `${p.name} is ${p.helpless.why}. The companions fight on.` : `${p.name} has fallen. The companions fight on.`); }
+    if (!s.leaderFell) { s.leaderFell = true; note(s, p.hp > 0 ? `${p.name} is ${helplessOf(p).why}. The companions fight on.` : `${p.name} has fallen. The companions fight on.`); }
 }
 else if (p.fled)
     s.status = 'withdrawn';
@@ -746,7 +747,7 @@ else if (enemies(s).every(a => !active(a))) {
 else
     note(s, `Encounter ended: ${s.status}${s.xpAwarded ? `, ${s.xpAwarded} XP` : ''}.`); }
 export function beginInteractive(state, { rng = Math.random } = {}) { if (state.turn || state.status !== 'active')
-    return clone(state); const s = clone(state); s.revision = (s.revision ?? 0) + 1; openHalf(s, rng); return s; }
+    return clone(state); const s = migrateConditions(clone(state)); s.revision = (s.revision ?? 0) + 1; openHalf(s, rng); return s; }
 const paceRank = { normal: 0, trot: 1, charge: 2, maximum: 3 };
 export function effectivePace(s, requested = 'normal') { if (!Object.hasOwn(paceRank, requested))
     throw Error('Unknown pace'); const old = s.turn?.pace ?? 'normal'; return paceRank[requested] > paceRank[old] ? requested : old; }
@@ -777,7 +778,7 @@ export function interactivePlan(s, action, targetId, mode) { if (s.status !== 'a
     throw Error('Cannot use that attack after trotting or charging (or moving at maximum speed)'); return validatePlan(s, p, { action, targetId, mode }); }
 export function interactiveCommand(state, command, { rng = Math.random } = {}) { if (state.status !== 'active' || !state.turn)
     throw Error('No active player turn'); if (command.expectedRevision !== state.revision)
-    throw Error('Stale combat action'); const s = clone(state), p = activeCombatant(s); if (!p) throw Error('No active combatant'); if (s.meeting?.open && command.type !== 'meet') throw Error('Decide how to meet them first: talk, attack or back away'); if (command.type === 'move') {
+    throw Error('Stale combat action'); const s = migrateConditions(clone(state)), p = activeCombatant(s); if (!p) throw Error('No active combatant'); if (s.meeting?.open && command.type !== 'meet') throw Error('Decide how to meet them first: talk, attack or back away'); if (command.type === 'move') {
     const pace = effectivePace(s, command.pace), path = interactivePath(s, command.x, command.y, pace);
     if (!path?.length)
         throw Error('Destination unreachable or movement already finished');
@@ -811,26 +812,25 @@ else if (command.type === 'willForce') {
     // GW 2e (ruling 3 Dec 2026): 1d4 minutes (6 rounds a minute), once a day; either +1 to hit, or the effect of every
     // mutation used meanwhile doubled.
     const mode = command.mode === 'double' ? 'double' : 'hit', minutes = die(4, rng), rounds = minutes * 6;
-    p.willForce = { until: s.round + rounds - 1, mode, bonus: mode === 'hit' ? 1 : 0 };
-    if (mode === 'hit') p.effects = { ...p.effects, hitModifier: (p.effects.hitModifier ?? 0) + 1 };
+    addCondition(p, willForceCondition(s.round + rounds - 1, mode));
     p.willForceUses = [...(p.willForceUses ?? []).filter(t => fightClock(s) - t < 7 * 86400), fightClock(s)];
     note(s, `${p.name} uses Will Force: ${mode === 'hit' ? '+1 to hit' : 'mutations doubled'} for d4 ${minutes} minute${minutes === 1 ? '' : 's'} (${rounds} rounds).`);
 }
 else if (command.type === 'antidote') {
-    if (!active(p) || !p.poisoned) throw Error('No poison to treat');
+    if (!active(p) || !poisonOf(p)) throw Error('No poison to treat');
     if (s.turn.action) throw Error('Your action has already been used');
     const i = (p.antidotes ?? []).indexOf(command.intensity);
     if (i < 0) throw Error('You do not carry that antidote');
     p.antidotes.splice(i, 1);
-    const chance = antidoteChance(p.poisoned.intensity, command.intensity), roll = chance >= 100 ? null : die(100, rng);
+    const chance = antidoteChance(poisonOf(p).intensity, command.intensity), roll = chance >= 100 ? null : die(100, rng);
     s.turn.action = 'antidote';
     p.acted = true;
     if (roll === null || roll <= chance) {
-        note(s, `${p.name} takes the intensity ${command.intensity} antidote against intensity ${p.poisoned.intensity} poison: ${roll === null ? 'the specific antidote, certain' : `${chance}% chance, d100 ${roll}`}. It works; 2d6 damage.`);
-        p.poisoned = null;
+        note(s, `${p.name} takes the intensity ${command.intensity} antidote against intensity ${poisonOf(p).intensity} poison: ${roll === null ? 'the specific antidote, certain' : `${chance}% chance, d100 ${roll}`}. It works; 2d6 damage.`);
+        removeCondition(p, 'poisoned');
         hurt(s, p, dice(2, 6, rng), null, { damageType: 'poison', damageDice: 2 });
     }
-    else note(s, `${p.name} takes the intensity ${command.intensity} antidote against intensity ${p.poisoned.intensity} poison: ${chance}% chance, d100 ${roll}. It fails.`);
+    else note(s, `${p.name} takes the intensity ${command.intensity} antidote against intensity ${poisonOf(p).intensity} poison: ${chance}% chance, d100 ${roll}. It fails.`);
 }
 else if (command.type === 'parley') {
     if (!canParley(s))
@@ -907,7 +907,7 @@ function openSequence(s) {
 }
 export function beginSequenced(state, {rng=Math.random}={}) {
     if (state.turn || state.status !== 'active') return clone(state);
-    const s = clone(state); s.revision=(s.revision??0)+1; openHalf(s,rng,true); return s;
+    const s = migrateConditions(clone(state)); s.revision=(s.revision??0)+1; openHalf(s,rng,true); return s;
 }
 function advanceSequence(s,rng) {
     const q=s.sequence, a=activeCombatant(s);

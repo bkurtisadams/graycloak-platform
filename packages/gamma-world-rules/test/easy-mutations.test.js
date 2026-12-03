@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { conditionChange, willForceOf } from '../conditions.js';
 import assert from 'node:assert/strict';
 import * as gw from '../index.js';
 
@@ -67,16 +68,16 @@ test('Will Force (2e): +1 to hit for d4 minutes without using the action, once a
     const bar = (s, id = 'mental-49') => gw.combatActions(s, 'npc-1').find(a => a.id === id);
     assert.equal(bar(s).enabled, true);
     assert.equal(bar(s, 'mental-49-double'), undefined, 'no doubling offered without an attack mutation');
-    const before = s.actors[0].effects.hitModifier;
+    const before = conditionChange(s.actors[0], 'hitModifier');
     s = gw.interactiveCommand(s, { ...bar(s).command, expectedRevision: s.revision }, { rng: () => 0 });
-    assert.equal(s.actors[0].effects.hitModifier, before + 1);
+    assert.equal(conditionChange(s.actors[0], 'hitModifier'), before + 1, 'the +1 is the Will Force condition');
     assert.equal(s.turn.action ?? null, null, 'not the round\'s action');
     assert.equal(bar(s).enabled, false);
-    assert.equal(s.actors[0].willForce.until, s.round + 5, 'd4 1 minute = 6 rounds');
+    assert.equal(willForceOf(s.actors[0]).until, s.round + 5, 'd4 1 minute = 6 rounds');
     for (let n = 0; n < 6 && s.status === 'active'; n++) { s = structuredClone(s); s.actors[0].hp = s.actors[0].maxHp; s = gw.interactiveCommand(s, { type: 'end', expectedRevision: s.revision }, { rng: () => .5 }); }
     assert.equal(s.status, 'active');
-    assert.equal(s.actors[0].willForce, undefined);
-    assert.equal(s.actors[0].effects.hitModifier, before);
+    assert.equal(willForceOf(s.actors[0]), null);
+    assert.equal(conditionChange(s.actors[0], 'hitModifier'), before);
     assert.match(s.log.join(' '), /Will Force fades/);
     assert.match(bar(s).reason, /once in 24 hours/);
 });
@@ -92,7 +93,7 @@ test('Will Force (2e) doubling: attack mutations roll twice the dice; radiation 
     const s = gw.beginInteractive(gw.createEncounter({ ...both, selectionComplete: true }, { rng: () => [.2, .8][i++ % 2] }), { rng: () => .5 });
     const d = gw.combatActions(s, 'npc-1').find(a => a.id === 'mental-49-double');
     const after = gw.interactiveCommand(s, { ...d.command, expectedRevision: s.revision }, { rng: () => .99 });
-    assert.equal(after.actors[0].willForce.mode, 'double');
-    assert.equal(after.actors[0].effects.hitModifier, s.actors[0].effects.hitModifier, 'doubling gives no to-hit');
-    assert.equal(after.actors[0].willForce.until, s.round + 23, 'd4 4 minutes = 24 rounds');
+    assert.equal(willForceOf(after.actors[0]).mode, 'double');
+    assert.equal(conditionChange(after.actors[0], 'hitModifier'), 0, 'doubling gives no to-hit');
+    assert.equal(willForceOf(after.actors[0]).until, s.round + 23, 'd4 4 minutes = 24 rounds');
 });

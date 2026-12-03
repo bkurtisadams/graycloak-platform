@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { poisonOf } from '../conditions.js';
 import assert from 'node:assert/strict';
 import * as g from '../index.js';
 import { trackerRows } from '../../../gamma-world/combat-tracker.js';
@@ -68,9 +69,9 @@ test('round-end bleeding, poison, plant recharge and fatigue are applied once, n
     Object.assign(actor(initial,'player'),{bleeding:true,poisoned:{intensity:12,deadline:2},plantCharge:0});
     let s=begin(initial);
     for(let j=0;j<3;j++){s=end(s);assert.equal(actor(s,'player').hp,100);assert.equal(actor(s,'player').plantCharge,0);assert.equal(s.seconds,0);}
-    s=end(s);assert.equal(actor(s,'player').hp,98);assert.equal(actor(s,'player').plantCharge,1);assert.equal(s.seconds,10);assert.ok(actor(s,'player').poisoned);
+    s=end(s);assert.equal(actor(s,'player').hp,98);assert.equal(actor(s,'player').plantCharge,1);assert.equal(s.seconds,10);assert.ok(poisonOf(actor(s,'player')));
     for(let j=0;j<4;j++)s=end(s);
-    assert.equal(actor(s,'player').hp,0);assert.equal(actor(s,'player').poisoned,null);assert.equal(s.seconds,20);
+    assert.equal(actor(s,'player').hp,0);assert.equal(poisonOf(actor(s,'player')),null);assert.equal(s.seconds,20);
     assert.equal(s.status,'active','companion continues after leader falls');
     assert.ok(!s.sequence.queue.includes('player'));
 });

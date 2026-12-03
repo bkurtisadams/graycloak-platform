@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { poisonOf } from '../conditions.js';
 import assert from 'node:assert/strict';
 import { radiationCell, poisonCell, antidoteChance } from '../index.js';
 
@@ -36,7 +37,7 @@ function clawed(antidotes) {
 }
 const act = (s, command, ...rolls) => gw.interactiveCommand(s, { ...command, expectedRevision: s.revision }, { rng: seq(...rolls) });
 const end = (s, ...rolls) => act(s, { type: 'end' }, ...rolls);
-const untilPoisoned = s => { for (let i = 0; i < 6 && s.status === 'active' && !s.actors[0].poisoned; i++) s = end(s, 0.99); return s; };
+const untilPoisoned = s => { for (let i = 0; i < 6 && s.status === 'active' && !poisonOf(s.actors[0]); i++) s = end(s, 0.99); return s; };
 
 test('antidotes: none carried is death at once; the specific antidote is certain and costs 2d6', () => {
   let s = untilPoisoned(clawed([]));
@@ -44,11 +45,11 @@ test('antidotes: none carried is death at once; the specific antidote is certain
   assert.match(s.log.join(' '), /fatal, and there is no antidote/);
   s = untilPoisoned(clawed([8, 14]));
   assert.equal(s.status, 'active');
-  assert.deepEqual(s.actors[0].poisoned.intensity, 8);
+  assert.deepEqual(poisonOf(s.actors[0]).intensity, 8);
   const offered = gw.combatActions(s, s.actors[1].id).filter(a => a.id.startsWith('antidote-')).map(a => a.label);
   assert.deepEqual(offered, ['Antidote 8 (100%)', 'Antidote 14 (100%)']);
   const cured = act(s, { type: 'antidote', intensity: 8 }, 0.5);
-  assert.equal(cured.actors[0].poisoned, null);
+  assert.equal(poisonOf(cured.actors[0]), null);
   assert.deepEqual(cured.actors[0].antidotes, [14]);
   assert.equal(cured.actors[0].hp, 40 - 8, '2d6 with both dice showing 4');
   assert.match(cured.log.join(' '), /the specific antidote, certain\. It works; 2d6 damage/);
@@ -62,9 +63,9 @@ test('antidotes: another intensity is 50% plus or minus 10% a level, and time ru
   let s = untilPoisoned(clawed([6, 6, 6]));
   const failed = act(s, { type: 'antidote', intensity: 6 }, 0.9);
   assert.match(failed.log.join(' '), /30% chance, d100 91\. It fails/);
-  assert.ok(failed.actors[0].poisoned);
+  assert.ok(poisonOf(failed.actors[0]));
   const worked = act(s, { type: 'antidote', intensity: 6 }, 0.2, 0);
-  assert.equal(worked.actors[0].poisoned, null);
+  assert.equal(poisonOf(worked.actors[0]), null);
   // No further attempt: the survivor lasts the rest of this round and two more, then dies.
   let t = s, rounds = 0;
   while (t.status === 'active' && rounds < 6) { t = end(t, 0); rounds++; }

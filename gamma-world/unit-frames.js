@@ -1,4 +1,5 @@
 import { applyArtwork } from './assets.js';
+import * as gw from '../packages/gamma-world-rules/index.js';
 import { fatigueTrack } from './combat-scene.js';
 
 // Keep the card mounted so deselection never shifts surrounding HUD elements.
@@ -18,7 +19,7 @@ export function renderEmptySelected($) {
 export function renderSelectedUnit(state, {selectedId, open}) {
     const $ = id => document.getElementById(id);
     const el = (tag,text="",cls="") => {const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
-    const me = state.actors.find(a => a.id === selectedId), cond = (icon, title) => { const i = el('i', '', `ico-${icon} bad`); i.title = title; return i; };
+    const me = state.actors.find(a => a.id === selectedId), cond = (icon, title, tone = 'bad') => { const i = el('i', '', `ico-${icon} ${tone}`); i.title = title; return i; };
     $('pcFrame').hidden = false;
     if (!me) renderEmptySelected($);
     if (me) {
@@ -36,7 +37,7 @@ export function renderSelectedUnit(state, {selectedId, open}) {
     $('pcHpText').textContent = visible ? `${Math.max(0,me.hp)} / ${me.maxHp} HP` : me.hp<=0?'Down':me.hp===me.maxHp?'Uninjured':'Wounded';
     $('pcFatigue').replaceChildren(...[visible && fatigueTrack(me)].filter(Boolean));
     $('stats').textContent = visible ? `DX ${me.attributes.DX}` : '';
-    $('pcConds').replaceChildren(...[visible && me.poisoned && cond('poison', `Poisoned: ${Math.max(0, me.poisoned.deadline - state.round)} more rounds to take an antidote`), visible && me.bleeding && cond('bleed', 'Bleeding: bind the wound')].filter(Boolean));
+    $('pcConds').replaceChildren(...[...(visible ? gw.conditionsOf(me).map(c => cond(gw.conditionIcon(c), gw.conditionText(c, state), c.kind === 'willForce' ? 'good' : 'bad')) : []), visible && me.bleeding && cond('bleed', 'Bleeding: bind the wound')].filter(Boolean));
     }
 }
 export function renderCombatFrames(state, {selectedId, targetId, onSelect, open}) {
