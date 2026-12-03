@@ -144,3 +144,10 @@ export const MUTATION_TEXT = Object.freeze({
     'plant-42': 'Wings or a gas bag that let it drift slowly with the wind.',
 });
 export const mutationText = id => MUTATION_TEXT[id] ?? '';
+// What was rolled at creation for a mutation that varies (v0.6.69), from the character's effects; '' when nothing.
+export function rolledText(id, effects = {}) {
+    if (id === 'physical-44') return effects.heightM ? `${effects.heightM} m tall.` : '';
+    if (id === 'physical-41') return effects.skin ? `${effects.skin[0].toUpperCase() + effects.skin.slice(1)} skin.` : '';
+    if (id === 'physical-36') return effects.quills ? (effects.quills === 'spines' ? 'Spines, 1d12.' : 'Quills, 1d4.') : '';
+    return '';
+}

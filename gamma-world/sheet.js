@@ -99,7 +99,7 @@ export function mutationRows(character) {
     return character.mutations.map(id => {
         const m = all.find(x => x.id === id), r = gw.mutationRule(id), cover = gw.mutationCoverage(id), a = r?.action ?? null;
         const type = a?.type ?? '', ico = type === 'mental' ? 'mind' : type === 'healing' ? 'heal' : a ? 'heat' : m?.kind === 'mental' ? 'mind' : 'body';
-        return { id, name: m?.name ?? id, kind: m?.kind ?? 'physical', defect: !!m?.defect, use: m?.defect ? 'defect' : cover.use ?? 'passive', level: cover.level, summary: cover.level === 'reference' ? '' : cover.detail, text: gw.mutationText(id), gaps: cover.gaps ?? [], ruling: cover.ruling ?? '', basis: cover.basis, action: a, icon: ico };
+        return { id, name: m?.name ?? id, kind: m?.kind ?? 'physical', defect: !!m?.defect, use: m?.defect ? 'defect' : cover.use ?? 'passive', level: cover.level, summary: [gw.rolledText(id, character.effects), cover.level === 'reference' ? '' : cover.detail].filter(Boolean).join(' '), text: gw.mutationText(id), gaps: cover.gaps ?? [], ruling: cover.ruling ?? '', basis: cover.basis, action: a, icon: ico };
     });
 }
 
@@ -162,7 +162,7 @@ export function mountSheet(ctx) {
         const damage = gw.weaponDamageProfile(live, weapon.id), largeDamage = gw.weaponDamageProfile(live, weapon.id, true), move = me ? gw.movementLimit(me, 'normal') : gw.characterMovement(live, gw.movement().meters);
         const combat = h('div', '', head('Combat'),
             line('Armour class', live.armorClass, cover ? `${acSource(c) ? acSource(c) + ' · ' : ''}${Math.max(1, live.armorClass - cover.ac)} against distant attackers, in ${cover.label}` : acSource(c)),
-            line('To hit', signed(hit), hitWhy), line('Damage', damageText(damage), `Larger: ${damageText(largeDamage)} · PS ${signed(ps)}${damage.extra ? ` · mutations +${damage.extra}d6` : ''}${damage.perDie ? ` · advancement +${damage.perDie} per die` : ''}`),
+            line('To hit', signed(hit), hitWhy), line('Damage', damageText(damage), `Larger: ${damageText(largeDamage)} · PS ${signed(ps)}${damage.extra ? ` · mutations +${damage.extra}d6` : ''}${damage.perDie ? ` · +${damage.perDie} per die` : ''}`),
             line('Movement', `${move} m a round`, 'Shift trots, Ctrl charges'),
             line('In hand', weapon.name, `Weapon class ${weapon.wc} · ${diceText(weapon.small)}, ${diceText(weapon.large)} against larger${weapon.range ? ` · ${weapon.range} m` : ''}`));
         const resist = h('div', '', head('Resistance'), line('Mental', fx.mentalResistance), line('Poison', fx.poisonResistance), line('Radiation', fx.radiationResistance));
@@ -195,9 +195,9 @@ export function mountSheet(ctx) {
         const r = rows.find(x => x.id === selMut), a = r.action, slot = ctx.slot(r.id), [label, tone] = LEVEL[r.level] ?? LEVEL.reference;
         const stat = (k, v) => h('div', 'sh-stat', h('small', '', k), h('strong', '', v));
         const stats = a ? h('div', 'sh-stats',
-            stat(a.type === 'radiation' ? 'Intensity' : a.type === 'healing' ? 'Effect' : 'Damage', a.dice ? `${a.dice}d6 ${a.type}` : a.type === 'healing' ? 'All hit points' : 'See below'),
+            stat(a.type === 'radiation' ? 'Intensity' : ['healing', 'will'].includes(a.type) ? 'Effect' : 'Damage', a.diceText ?? (a.dice ? `${a.dice}d6 ${a.type}` : a.type === 'healing' ? 'All hit points' : a.type === 'will' ? '+1 to hit, 1d10 rounds' : 'See below')),
             stat('Range', a.self ? 'Yourself' : a.contact ? 'Touch' : a.area ? `All within ${a.range} m` : `${a.range} m`),
-            stat('Recovery', !a.interval ? 'See below' : a.interval === 1 ? 'Every round' : a.interval === 2 ? 'Every other round' : `Every ${a.interval}${a.interval === 3 ? 'rd' : 'th'} round`),
+            stat('Recovery', a.type === 'will' ? 'Once in 24 hours' : !a.interval ? 'See below' : a.interval === 1 ? 'Every round' : a.interval === 2 ? 'Every other round' : `Every ${a.interval}${a.interval === 3 ? 'rd' : 'th'} round`),
             stat('Rolls against', a.roll === 'none' ? 'No roll' : a.roll[0].toUpperCase() + a.roll.slice(1)),
             stat('Cover', a.roll === 'armour class' ? 'Applies' : 'Does not apply'), stat('Key', slot?.key || (r.use === 'attack' ? 'In a fight' : 'None'))) : null;
         const ready = slot ? h('span', `sh-ready ${slot.enabled ? 'ok' : 'off'}`, slot.enabled ? 'Ready' : 'Not ready') : null;

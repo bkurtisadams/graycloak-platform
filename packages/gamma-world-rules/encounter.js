@@ -83,14 +83,18 @@ export function findPath(s, actorId, x, y, pace = 'normal') {
     const path=[];for(let key=goal;key!==tree.start;key=tree.previous.get(key)){const [px,py]=key.split(',').map(Number);path.unshift({x:px,y:py});}
     return path;
 }
-const poweredIds = ['physical-7', 'physical-10', 'physical-37', 'physical-42', 'plant-8', 'plant-14', 'plant-16', 'plant-33'];
+// Will Force (mental 49): +1 to hit for 1d10 rounds, once in 24 hours by the campaign clock (v0.6.69). It is not the
+// round's action: the book lets it go with any other power. Doubling an ability is the referee's.
+function fadeBoosts(s) { for (const a of s.actors) if (a.willForce && s.round > a.willForce.until) { a.effects = { ...a.effects, hitModifier: (a.effects.hitModifier ?? 0) - a.willForce.bonus }; note(s, `${a.name}'s Will Force fades.`); delete a.willForce; } }
+export function willForceState(a, s) { if (!a?.effects?.willForce) return null; if (a.willForce) return { ready: false, reason: `Will Force is on until the end of round ${a.willForce.until}` }; const now = fightClock(s), last = (a.willForceUses ?? []).filter(t => t <= now).at(-1); return last != null && now - last < 86400 ? { ready: false, reason: 'Will Force is used once in 24 hours' } : a.hp > 0 ? { ready: true, reason: '' } : { ready: false, reason: 'Not while down' }; }
+const poweredIds = ['physical-7', 'physical-10', 'physical-36', 'physical-37', 'physical-42', 'plant-8', 'plant-14', 'plant-16', 'plant-33'];
 export function availableActions(a) { const out = [{ id: 'weapon', label: a.equipment?.weaponId ? getWeapon(a.equipment.weaponId).name : 'Weapon' }]; if (a.artifact?.identified && a.artifact.definition.name === 'Laser pistol')
     out.push({ id: 'laser', label: `Laser pistol (${a.artifact.charges} shots)` }); if (a.radiate) out.push({id:'radiate', label:'Radiation'}); if (a.natural)
     out.push({ id: 'natural', label: 'Natural attack' }); if (a.effects.mentalBlast)
     out.push({ id: 'mental-24', label: 'Mental Blast' }); if (a.effects.totalHealing)
     out.push({ id: 'heal', label: 'Total Healing' }); for (const id of poweredIds)
     if (a.mutations.includes(id))
-        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
+        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
 // A character who has not taken the day's rest suffers "a double fatigue loss during combat" (ROUTE MOVEMENT).
 function weaponFatigue(a) { return fatigueFactor({ weaponId: a.equipment?.weaponId, armorAC: getArmor(a.equipment?.armorId ?? 'none').ac, rounds: a.fightRounds + 1, rest: a.rest, PS: a.attributes.PS, synthetic: a.species === 'robot' }) * (a.exhausted ? 2 : 1); }
 // The one fatigue reading for every display: the factor the attack matrix uses, and what it means for the weapon in hand.
@@ -371,13 +375,13 @@ function attack(s, a, t, p, rng) {
     if (shelter)
         note(s, `${t.name} is in solid cover: ${shelter.hit} to hit from a distance.`);
     if (action === 'laser') {
-        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: 0, hitModifier: (own?.hit ?? 0) + (a.effects?.hitModifier ?? 0) + (a.effects?.weaponHitModifier ?? 0), distance: d, deflections: t.laserDeflections ?? 0, rng });
-        const card = openCard(s, a, t, { kind: 'attack', via: a.artifact.definition?.name ?? 'Laser', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit && !r.deflected, mods: mods([['mutation', a.effects?.hitModifier], ['military genius', a.effects?.weaponHitModifier], ['cover', own?.hit]]), basis: `vs AC ${ac}, ${Math.round(d)} m`, reason: !r.works ? 'fails to operate' : r.deflected ? 'deflected' : null, note: `${r.artifact.charges} shots left` });
+        const r = laserAttack(a.artifact, { ac: t.armorClass, coverAC: 0, hitModifier: (own?.hit ?? 0) + (a.effects?.hitModifier ?? 0) + (a.effects?.weaponHitModifier ?? 0) + (a.effects?.intuitionHit ?? 0), distance: d, deflections: t.laserDeflections ?? 0, rng });
+        const card = openCard(s, a, t, { kind: 'attack', via: a.artifact.definition?.name ?? 'Laser', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit && !r.deflected, mods: mods([['mutation', a.effects?.hitModifier], ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit]]), basis: `vs AC ${ac}, ${Math.round(d)} m`, reason: !r.works ? 'fails to operate' : r.deflected ? 'deflected' : null, note: `${r.artifact.charges} shots left` });
         a.artifact = r.artifact;
         t.laserDeflections = r.deflections;
         note(s, `${a.name}: laser ${!r.works ? 'fails to operate' : r.deflected ? 'deflected' : r.hit ? 'hits' : 'misses'}; ${a.artifact.charges} shots left.`);
         if (r.hit && !r.deflected) {
-            hurt(s, t, r.damage + dice((a.effects?.combatExtraDice ?? 0) + (a.effects?.genius === 'military' ? 1 : 0), 6, rng), a, { damageType: 'energy', damageDice: 5 });
+            hurt(s, t, r.damage + dice((a.effects?.combatExtraDice ?? 0) + (a.effects?.genius === 'military' ? 1 : 0), 6, rng) + (a.effects?.intuition ? 3 * 5 : 0), a, { damageType: 'energy', damageDice: 5 });
             card.damage = { dice: '5d6', total: t.lastDamage };
         }
         closeCard(s, card, t);
@@ -393,7 +397,7 @@ function attack(s, a, t, p, rng) {
             hurt(s, t, r.damage, a, { damageDice: r.damageDice });
         const prof = weaponDamageProfile(a, w.id, t.large);
         Object.assign(card, { roll: r.roll, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null,
-            mods: mods([['DX', dexterityHitModifier(a.attributes?.DX ?? 10)], ['mutation', a.effects?.hitModifier], ['military genius', a.effects?.weaponHitModifier], ['cover', own?.hit], ['long range', r.rangePenalty]]),
+            mods: mods([['DX', dexterityHitModifier(a.attributes?.DX ?? 10)], ['mutation', a.effects?.hitModifier], ['military genius', a.effects?.weaponHitModifier], ['intuition', a.effects?.intuitionHit], ['cover', own?.hit], ['long range', r.rangePenalty]]),
             basis: `WC ${r.effectiveWC ?? w.wc}${f ? ` (${w.wc} − ${f} tired)` : ''} vs AC ${ac}${p.mode === 'missile' ? `, ${Math.round(d)} m` : ''}${t.large ? ', large target' : ''}`,
             ...(r.hit ? { damage: { dice: diceText(prof.count, prof.sides, prof.extra, prof.flat), total: t.lastDamage } } : {}) });
         closeCard(s, card, t);
@@ -593,6 +597,7 @@ export function resolveRound(state, plan, { rng = Math.random } = {}) {
     }
     if (s.status === 'active') {
         s.round++;
+        fadeBoosts(s);
         s.order = initiative({ leftHighDX: active(p) && p.attributes.DX >= 17, rightHighDX: enemies.some(a => active(a) && a.attributes.DX >= 17), rng });
         note(s, `Round ${s.round}: ${s.order.first === 'left' ? 'Your side acts first' : s.order.first === 'right' ? 'Creatures act first' : 'Simultaneous attacks'} (initiative ${s.order.left}–${s.order.right}).`);
     }
@@ -731,6 +736,7 @@ else if (enemies(s).every(a => !active(a))) {
     p.experience += s.xpAwarded;
 } if (s.status === 'active') {
     s.round++;
+    fadeBoosts(s);
     s.order = initiative({ leftHighDX: sequence ? s.actors.some(a => a.side === 'left' && active(a) && a.attributes.DX >= 17) : p.attributes.DX >= 17, rightHighDX: enemies(s).some(a => active(a) && a.attributes.DX >= 17), rng });
     note(s, `Round ${s.round}: ${s.order.first === 'left' ? 'Your side acts first' : s.order.first === 'right' ? 'Creatures act first' : 'Simultaneous attacks'} (initiative ${s.order.left}–${s.order.right}).`);
     openHalf(s, rng, sequence);
@@ -795,6 +801,16 @@ else if (command.type === 'meet') {
         settleMeeting(s, reactionRoll(s, gift ? 1 : 0, rng), true);
     }
     else throw Error('Unknown meeting choice');
+}
+else if (command.type === 'willForce') {
+    const w = willForceState(p, s);
+    if (!w) throw Error('No Will Force');
+    if (!w.ready) throw Error(w.reason);
+    const rounds = die(10, rng);
+    p.willForce = { until: s.round + rounds - 1, bonus: 1 };
+    p.effects = { ...p.effects, hitModifier: (p.effects.hitModifier ?? 0) + 1 };
+    p.willForceUses = [...(p.willForceUses ?? []).filter(t => fightClock(s) - t < 7 * 86400), fightClock(s)];
+    note(s, `${p.name} uses Will Force: +1 to hit for d10 ${rounds} round${rounds === 1 ? '' : 's'}.`);
 }
 else if (command.type === 'antidote') {
     if (!active(p) || !p.poisoned) throw Error('No poison to treat');

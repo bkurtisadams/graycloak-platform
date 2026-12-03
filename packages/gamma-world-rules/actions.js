@@ -1,5 +1,5 @@
 // Shared availability policy; actual commands remain validated by encounter.js.
-import { availableActions, interactivePlan, canParley, meetingOptions } from './encounter.js';
+import { availableActions, interactivePlan, canParley, meetingOptions, willForceState } from './encounter.js';
 import { activeCombatant } from './combat-sequence.js';
 import { getWeapon } from './equipment.js';
 import { antidoteChance } from './index.js';
@@ -27,6 +27,9 @@ export function combatActions(s, targetId) {
     const result = [check('attack', p.natural ? 'Natural attack' : weapon ? `Attack · ${weapon.name}` : 'Attack', p.natural ? 'natural' : 'weapon', p.natural ? 'melee' : mode, !!weapon || !!p.natural), check('throw', 'Throw', 'weapon', 'missile', !!weapon && mode === 'melee' && weapon.range !== null)];
     for (const a of list.filter(a => !['weapon', 'advance', 'rest', 'bind', 'flee', ...(p.natural ? ['natural'] : [])].includes(a.id)))
         result.push(check(a.id, a.label, a.id));
+    // Will Force does not take the round's action (encounter.js willForceState).
+    const will = willForceState(p, s);
+    if (will && active) result.push(status('mental-49', 'Will Force', true, will.ready ? '' : will.reason, { command: { type: 'willForce' } }));
     if (s.sequence) result.push(check('rest', 'Rest / wait', 'rest'));
     result.push(check('bind', 'Bind wounds', 'bind', undefined, !!p.bleeding), check('flee', 'Withdraw', 'flee'), status('parley', 'Parley', canParley(s), '', { command: { type: 'parley' } }), status('endTurn', 'End Turn', true, active ? '' : 'Encounter ended', { command: { type: 'end' } }));
     // Poisoned with a D result: each antidote carried may be tried, at the printed chance, until the 2 rounds run out.

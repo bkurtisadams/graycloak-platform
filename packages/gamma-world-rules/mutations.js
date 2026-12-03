@@ -92,8 +92,14 @@ export function assignWorkshopDefects(base, generation, rng = Math.random) {
     // keep whatever they rolled.
     next.uniqueMutations = true;
     const held = new Set(next.slots.filter(s => s.entry).map(s => s.entry.id));
-    if (['humanoid', 'animal'].includes(base.species))
+    if (['humanoid', 'animal'].includes(base.species)) {
         next.geniusRoll = die(6, rng);
+        // Rolled once at creation, used only if the mutation is held (v0.6.69): Taller's extra metres (d6, printed),
+        // which Skin Structure Change (d4 over the book's four suggestions, policy) and quills or spines (d2, policy).
+        next.tallerRoll = die(6, rng);
+        next.skinRoll = die(4, rng);
+        next.quillRoll = die(2, rng);
+    }
     next.refereeDefects = mutationSlots(base, next).filter(s => s.defectOnly).map(s => {
         const choices = (s.kind === 'either' ? [...PHYSICAL, ...MENTAL] : s.kind === 'physical' ? PHYSICAL : s.kind === 'mental' ? MENTAL : PLANT).filter(e => e.defect && !held.has(e.id));
         const id = choices[die(choices.length, rng) - 1].id;
