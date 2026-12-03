@@ -22,7 +22,7 @@ import { apply, Step, moverOf, AI_ELECTION } from "./runner.mjs";
 import { present } from "./board.mjs";
 import { mayAct, controllerOf, PLAYER_COLOURS } from "./view.mjs";
 
-import { needsReady, isReady, unreadyIds, readyCount, waitingOn, stepKey } from "./readiness.mjs";
+import { needsReady, isReady, unreadyIds, readyCount, waitingOn, stepKey, callerOf } from "./readiness.mjs";
 export { needsReady, isReady, unreadyIds, readyCount, waitingOn };
 const doneKey = stepKey;
 
@@ -41,7 +41,7 @@ export function advance(state, rng, { autoResolve = true, roundsBegun = 0 } = {}
   for (let guard = 0; guard < 12 && state.phase === "fight"; guard++) {
     const side = moverOf(state.step);
     if (state.step === Step.INIT && autoResolve && roundsBegun === 0) { roundsBegun++; run({ type: "begin-round" }); continue; }
-    if (state.step === Step.ELECT && gameRunsSide(state, state.init.winner)) { run({ type: "elect", side: state.init.winner, choice: AI_ELECTION, ai: true }); continue; }
+    if (state.step === Step.ELECT && ["game", null].includes(callerOf(state, state.init.winner))) { run({ type: "elect", side: state.init.winner, choice: AI_ELECTION, ai: true }); continue; }
     if (side) {
       if (gameRunsSide(state, side) && state.behaved !== doneKey(state)) { state.behaved = doneKey(state); run({ type: "behave", side }); continue; }
       if (!unreadyIds(state).length) { run({ type: "end-move", side }); continue; }
@@ -196,6 +196,14 @@ async function runSelfTests() {
     ok(st.step === "orders" && unreadyIds(st).join() === "4", "three of four ready: still Orders");
     const r = applyAs(st, ref, { type: "force-next" }, rng);
     ok(r.ok && r.events[0].type === "forced" && r.events[0].notReady.join() === "Orc 4" && st.step !== "orders", "Next resolves now, naming who wasn't Ready");
+  }
+  {
+    // every monster down but a troll that will rise: its side still wins initiative, and nobody is there to call it
+    const { st, rng } = fight({ 1: "kurt", 2: "kurt", 3: "game", 4: "game" });
+    Object.assign(st.figures[2], { monsterKey: "troll", hp: -5, firstHitRound: 1 }); st.figures[3].hp = 0;
+    Object.assign(st, { round: 3, step: "elect", init: { a: 2, b: 5, winner: "B" } });
+    advance(st, rng);
+    ok(st.step.startsWith("move-") && waitingOn(st).join() === "kurt", "a side with no one standing elects by itself; the fight goes on to the players");
   }
   {
     const { st } = fight({ 1: "kurt", 2: "bob", 3: "game", 4: "game" }); st.people = { referee: { name: "Ref", color: "#1f2b38" }, kurt: { name: "Kurt", color: PLAYER_COLOURS[0] }, bob: { name: "Bob", color: PLAYER_COLOURS[1] } };

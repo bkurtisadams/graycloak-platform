@@ -421,6 +421,7 @@ const rollOf = (r) => ({ dice: r.dice, total: r.total, modified: r.modified, bon
  */
 export function moralePass(state, rng) {
   const out = [];
+  if (!["A", "B"].every((s) => state.figures.some((f) => f.side === s && present(f)))) return out; // no one left to face: nobody checks
   state.leaderLostDone = state.leaderLostDone ?? {};
   const fearChecked = asSet(state.fearChecked), moraleChecked = asSet(state.moraleChecked), lairNoted = asSet(state.lairNoted);
 
@@ -492,6 +493,14 @@ async function runSelfTests() {
   const orc = (id, side, x, extra) => ({ id, side, origSide: side, name: `Orc ${id}`, kind: "monster", monsterKey: "orc", x, y: 5, placed: true, hp: 4, maxHp: 4, ...extra });
   const fresh = (figs) => ({ phase: "fight", round: 0, step: "init", width: 30, height: 10, walls: open(30, 10), figures: figs, chests: [], leader: { A: null, B: null } });
 
+  {
+    // the last character is down: the orcs who killed him don't check morale for their own loss (they would at 1 in 3)
+    const st = fresh([fig(1, "A", { hp: 0 }), orc(2, "B", 5, { hp: 0 }), orc(3, "B", 6), orc(4, "B", 7)]);
+    ok(moralePass(st, seq([d6(1), d6(1)])).length === 0, "no morale check once one side has no one left");
+    checkOver(st); ok(st.phase === "over" && st.winner === "B", "and the side still standing wins");
+    const live = fresh([fig(1, "A"), orc(2, "B", 5, { hp: 0 }), orc(3, "B", 6), orc(4, "B", 7)]);
+    ok(moralePass(live, seq([d6(1), d6(1)])).some((e) => e.type === "morale"), "with an enemy still up they check as before");
+  }
   // Sequence and election.
   {
     const st = fresh([fig(1, "A"), orc(2, "B", 20)]);

@@ -191,6 +191,12 @@ Changes made during extraction:
   applied to the roll. Rulings recorded in `fighting-capability.mjs` (Kurt,
   Dec 2026): no Fantasy Combat Table, and the full attack count applies
   against every opponent, not only normal men.
+- 0.43.0: two fight-flow fixes. `session.advance`: a side with no one
+  standing (every monster down but a troll that will rise) that wins
+  initiative now elects by itself; before, the fight stopped at the election
+  with nobody able to make it. `runner.moralePass`: no morale check once one
+  side has no one left; before, orcs who had just killed the last character
+  could fail morale and flee, ending the fight with no winner.
 
 ## Open items
 
