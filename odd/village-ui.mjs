@@ -67,7 +67,7 @@ export function villageTokensHtml(env, here, c) {
 
 /** The card at a door (the mockup's): what the building is for, and the way in. */
 export function doorCardHtml(k, place, placeName) {
-  const sp = VILLAGE_SPOTS[k], says = { inn: "Rest and rumours. The innkeeper is at his door. Hiring and the strongbox come with a later pass.", market: "Stalls on the green: buy at Book I\u2019s prices, sell for half, and hand things to one another.", road: `Out of ${placeName}, onto the kingdom map.`, smith: "Not open yet: the smith comes with a later pass.", stable: "Not open yet: the stable comes with a later pass.", shrine: "Not open yet: the shrine comes with a later pass.", board: "Not open yet: notices and hiring come with a later pass." }[k];
+  const sp = VILLAGE_SPOTS[k], says = { inn: "Rest, ask about rumours, look for hirelings and retainers, or use the strongbox.", market: "Stalls on the green: buy at Book I\u2019s prices, sell for half, and hand things to one another.", road: `Out of ${placeName}, onto the kingdom map.`, smith: "Not open yet: the smith comes with a later pass.", stable: "Not open yet: the stable comes with a later pass.", shrine: "Not open yet: the shrine comes with a later pass.", board: "Looking for help? Post hiring notices at the inn." }[k];
   return `<h3>${esc(villageSpotName(k, place))} <small>${esc(sp.kind)}</small></h3><div class="note">${esc(says)}</div><div class="row">${k === "road" ? `<button type="button" class="primary" id="vgRoad">Leave by the road</button>` : `<button type="button" class="primary" id="vgGoIn" data-k="${k}" ${sp.open ? "" : "disabled"}>Go in</button>`}</div>`;
 }
 /**
@@ -186,7 +186,10 @@ export function villageDockHtml(env, c, g, placeName) {
   const names = ["Front rank", "Second rank", "Third rank", "Fourth rank", "Fifth rank"], ranks = []; g.forEach((m, i) => (ranks[Math.floor(i / 3)] ??= []).push(m));
   const chips = multi ? ranks.map((row, r) => `<div class="mo-rank"><div class="mo-h">${names[r] ?? `Rank ${r + 1}`}</div><div class="mo-row">${row.map(chip).join("")}</div></div>`).join("") : g.map(chip).join("");
   const note = multi ? "Click to walk; the party follows its leader. The people of the village stand on the map, and so do other players\u2019 characters." : "Click to walk. He is alone: parties are made in the Actors tab, by dragging one character onto another.";
-  return `<div class="ps-strip dv-dock vg-dock">${chips}<span class="dv-note">${note}</span><span class="dv-acts"><button type="button" id="wLeaveScene" title="Out of ${esc(placeName)}, onto the kingdom map" ${env.busy ? "disabled" : ""}>Leave by the road</button></span></div>`;
+  const fosscraigLead = placeName === "Langstead" && !c.expedition
+    ? "<b>Fosscraig</b> · Leave by the road, then follow the track east to the ruin on the wilderness map.<br>"
+    : "";
+  return `<div class="ps-strip dv-dock vg-dock">${chips}<span class="dv-note">${fosscraigLead}${note}</span><span class="dv-acts"><button type="button" id="wLeaveScene" title="Out of ${esc(placeName)}, onto the kingdom map" ${env.busy ? "disabled" : ""}>Leave by the road</button></span></div>`;
 }
 
 /** The styles of the trade panel, the doors and the dock (the page adds them to its own). */

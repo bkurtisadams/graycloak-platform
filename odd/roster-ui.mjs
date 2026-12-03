@@ -209,7 +209,7 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
 }
 
 /** Chargen for a rolled character the viewer may finish. */
-export function chargenHtml(rs, ch, { error = "", busy = false }) {
+export function chargenHtml(rs, ch, { error = "", busy = false, name = ch.name }) {
   const sh = rs.sheetFor(ch), ch2 = rs.choicesFor(ch);
   // one scrolling list in Book I's order: item, weight, cost (approved mockup 21 Oct 2026); a row the class may not buy greys with the reason
   const shop = `<div class="rs-shoplist"><table><thead><tr><th>Item</th><th class="num">Weight</th><th class="num">Cost</th><th></th></tr></thead><tbody>${rs.SHOP.map((e) => {
@@ -225,7 +225,7 @@ export function chargenHtml(rs, ch, { error = "", busy = false }) {
     <div class="rs-step"><h4>1 \u00b7 Rolled 3d6 in order</h4>${abilityBoxes(rs, ch, sh, { rolled: true })}<div class="note">${n(ch.gold)} gp to start (3d6 \u00d7 10). The dice are the server's. Don't like him? Reroll, or finish and roll another.</div>
       <div class="row"><button type="button" data-rs-reroll ${busy ? "disabled" : ""}>Reroll everything</button></div></div>
     <div class="rs-step"><h4>2 \u00b7 Who he is</h4><div class="rs-form">
-      <label>Name <input id="rsName" maxlength="${rs.NAME_MAX}" value="${esc(ch.name)}" placeholder="Brom"></label>
+      <label>Name <input id="rsName" maxlength="${rs.NAME_MAX}" value="${esc(name)}" placeholder="Brom"></label>
       <label>Race <select data-rs-basic="race">${opts(rs.RACES.map((r) => [r, RACE_LABEL[r]]), ch.race)}</select></label>
       <label>Class <select data-rs-basic="cls">${opts(ch2.classes.map((c) => [c, rs.CLASS_LABEL[c]]), ch.cls)}</select></label>
       <label>Alignment <select data-rs-basic="alignment">${opts(ch2.alignments.map((a) => [a, rs.ALIGN_LABEL[a]]), ch.alignment)}</select></label></div>
