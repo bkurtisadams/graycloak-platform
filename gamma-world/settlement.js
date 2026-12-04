@@ -49,10 +49,10 @@ export function repair(e) { check(e, true); const c = characterFor(e); if (c.spe
 
 // SELLING FROM THE PACK (referee rulings, 1 Dec 2026). Everything sells at half its price, as weapons and armour do:
 // - Ancient artifacts: half the 2e COST (ARTIFACT_GOLD_2E, 5 domars to the gold piece); a device known not to work, half
-//   again. 2e "not available for sale" items: Mara won't buy them. An unidentified device: a flat junk price, and the
+//   again. 2e "not available for sale" items: Whisker won't buy them. An unidentified device: a flat junk price, and the
 //   party never learns what it was. 1e warns that sold artifacts "attract so much attention that they may be stolen";
 //   no theft roll yet.
-// - Goods Mara stocks: half her price. Other trade goods: half the 1e price list. Anything else: she has no use for it.
+// - Goods Whisker stocks: half his price. Other trade goods: half the 1e price list. Anything else: he has no use for it.
 export const JUNK_PRICE = 25;
 const half = n => Math.floor(n / 2);
 const artifactId = a => ARTIFACTS.find(x => x.name.toLowerCase() === String(a.definition?.name ?? '').toLowerCase())?.id ?? null;
@@ -60,18 +60,18 @@ export function saleOffer(item) {
     if (!item) return { domars: 0, refuse: 'Item unavailable' };
     if (item.artifact) {
         const a = item.artifact, name = a.definition?.name ?? 'device';
-        if (!a.identified) return { domars: JUNK_PRICE, why: 'Unidentified: Mara pays a junk price' };
+        if (!a.identified) return { domars: JUNK_PRICE, why: 'Unidentified: Whisker pays a junk price' };
         const id = artifactId(a) ?? item.id, gold = ARTIFACT_GOLD_2E[id];
-        if (gold == null) return { domars: 0, refuse: `Mara can't put a price on a ${name.toLowerCase()}` };
+        if (gold == null) return { domars: 0, refuse: `Whisker can't put a price on a ${name.toLowerCase()}` };
         const broken = a.functioning === false && a.conditionKnown !== false;
         return { domars: Math.floor(gold * DOMARS_PER_GOLD / (broken ? 4 : 2)), why: broken ? 'Half the 2e price, halved again: it does not work' : 'Half the 2e price' };
     }
     const stock = STOCK.find(x => x.id === item.id && x.kind === 'item');
-    if (stock) return { domars: half(stock.price), why: 'Half her price' };
-    if (item.id in ARTIFACT_GOLD_2E) { const gold = ARTIFACT_GOLD_2E[item.id]; return gold == null ? { domars: 0, refuse: `Mara can't put a price on it` } : { domars: half(gold * DOMARS_PER_GOLD), why: 'Half the 2e price' }; }
+    if (stock) return { domars: half(stock.price), why: 'Half his price' };
+    if (item.id in ARTIFACT_GOLD_2E) { const gold = ARTIFACT_GOLD_2E[item.id]; return gold == null ? { domars: 0, refuse: `Whisker can't put a price on it` } : { domars: half(gold * DOMARS_PER_GOLD), why: 'Half the 2e price' }; }
     const good = TRADE_GOODS.find(t => t.id === item.id && t.kind === 'item');
     if (good) return { domars: half(good.domars), why: 'Half the list price' };
-    return { domars: 0, refuse: 'Mara has no use for it' };
+    return { domars: 0, refuse: 'Whisker has no use for it' };
 }
 export function sellItem(e, uid, n = 1) {
     check(e, true);

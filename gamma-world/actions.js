@@ -19,6 +19,7 @@ import { moveLocal, actLocal, searchLocal } from './local-movement.js';
 import { rememberSight, sightCells } from './discovery.js';
 import { seekCompanion, approach, takeOn, dismiss } from './party.js';
 import { clockTotal, payDays as payDaysLogged, restCheck } from './travel-rules.js';
+import { accept as acceptQuest, handIn, abandon, progressQuests, NPCS } from './quests.js';
 // Wages for the days that passed, as plain lines for `news`.
 const payDays = (e, beforeDay, news) => { const logs = []; const out = payDaysLogged(e, beforeDay, logs); news.push(...logs.map(l => l.text)); return out; };
 
@@ -106,7 +107,7 @@ function restartIdentification(e, { uid }) {
 }
 function maraResearch(e, { uid }) {
     able(e);
-    if (!inTown(e)) throw Error('Mara is in Eden Valley.');
+    if (!inTown(e)) throw Error('Whisker is at the trading post in Eden Valley.');
     const item = findItem(e, str(uid, 'item'));
     if (!item?.artifact || item.artifact.identified) throw Error('Nothing to research.');
     return { entry: withArtifact(e, uid, gw.experiment(item.artifact, { IN: 12, assistants: 1 })), news: [] };
@@ -122,27 +123,35 @@ function install(e, { uid }) {
 // ── Companions (at the trading post) ──
 function maraExpedition(e, { report }) {
     able(e);
-    if (!inTown(e)) throw Error('Speak to Mara at the trading post.');
+    if (!inTown(e)) throw Error('Speak to Whisker at the trading post.');
     if (report && !quest(e, 'outpostSearched')) throw Error('Recover the device from the Ancient annex first.');
     if (!report) return { entry: setQuest(e, 'maraAnnexLead'), news: [] };
     const device = (e.inventory ?? []).find(item => item.id === 'outpost-device');
     const reply = device?.artifact?.identified
-        ? 'An Ancient pistol. Keep a charged cell handy. If you want to know what those people were rebuilding, ask Orra at Ape Village’s communal fire about the Restorationists on the roads toward Ditroyt.'
+        ? 'An Ancient pistol. Keep a charged cell handy. If you want to know what those people were rebuilding, ask Kondo at Ape Village’s communal fire about the Restorationists on the roads toward Ditroyt.'
         : device
             ? 'Set the device down carefully. If you want help identifying it, open it in your inventory and ask me to lead the research. The Restorationists on the roads toward Ditroyt may know more about the old world.'
-            : 'I hear you found the cache. If you want to learn more about the old world, ask Orra at Ape Village’s communal fire about the Restorationists on the roads toward Ditroyt.';
+            : 'I hear you found the cache. If you want to learn more about the old world, ask Kondo at Ape Village’s communal fire about the Restorationists on the roads toward Ditroyt.';
     return { entry: setQuest(e, 'maraAnnexReported'), news: [], reply };
 }
 
 function apeVillageLead(e) {
     able(e);
-    if (siteAt(e)?.villageAction !== 'fire') throw Error('Speak with Orra at the communal fire.');
+    if (siteAt(e)?.villageAction !== 'fire') throw Error('Speak with Kondo at the communal fire.');
     return { entry: setQuest(e, 'apeVillageDitroytLead'), news: [] };
 }
 
-function seek(e) { able(e); if (!inTown(e)) throw Error('You are no longer with Mara in Eden Valley.'); return { entry: seekCompanion(e), news: [] }; }
-function speak(e, { offer }) { able(e); if (!inTown(e)) throw Error('You are no longer with Mara in Eden Valley.'); return { entry: approach(e, !!offer), news: [] }; }
-function join(e) { able(e); if (!inTown(e)) throw Error('You are no longer with Mara in Eden Valley.'); return { entry: takeOn(e), news: [] }; }
+// ── Quests (quests.js): taken from, and handed in to, whoever stands at the site the survivor is on. ──
+function npcHere(e, npc) {
+    if (!NPCS[npc] || siteAt(e)?.npc !== npc) throw Error(`${NPCS[npc]?.name ?? 'They'} ${NPCS[npc] ? 'is not here' : 'are not here'}.`);
+}
+function questAccept(e, { id, npc }) { able(e); npcHere(e, str(npc, 'giver')); return acceptQuest(e, str(id, 'quest'), npc); }
+function questHandIn(e, { id, npc, choice }) { able(e); npcHere(e, str(npc, 'giver')); return handIn(e, str(id, 'quest'), npc, choice == null ? null : str(choice, 'reward')); }
+function questAbandon(e, { id }) { able(e); return abandon(e, str(id, 'quest')); }
+
+function seek(e) { able(e); if (!inTown(e)) throw Error('You are no longer with Whisker at the trading post.'); return { entry: seekCompanion(e), news: [] }; }
+function speak(e, { offer }) { able(e); if (!inTown(e)) throw Error('You are no longer with Whisker at the trading post.'); return { entry: approach(e, !!offer), news: [] }; }
+function join(e) { able(e); if (!inTown(e)) throw Error('You are no longer with Whisker at the trading post.'); return { entry: takeOn(e), news: [] }; }
 function leave(e, { member }) { able(e); return { entry: dismiss(e, str(member, 'companion')), news: [] }; }
 
 // Total Healing outside a fight, on the campaign clock: once in 24 hours, four times in any seven days.
@@ -236,10 +245,14 @@ export const ACTIONS = {
     experiment, restartIdentification, maraResearch, install,
     maraExpedition, apeVillageLead, seek, speak, join, dismiss: leave, totalHealing,
     interact, localStep, useObject, search, engage,
+    questAccept, questHandIn, questAbandon,
 };
 // Runs an action by name. Throws when it is refused (nothing changes).
 export function runAction(entry, name, args = {}, rng = Math.random) {
     const fn = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : null;
     if (!fn) throw Error(`Unknown action ${name}`);
-    return fn(entry, args && typeof args === 'object' ? args : {}, rng);
+    const out = fn(entry, args && typeof args === 'object' ? args : {}, rng);
+    // Whatever the action changed may have finished a quest step (quests.js).
+    const q = progressQuests(out.entry);
+    return q.news.length ? { ...out, entry: q.entry, news: [...(out.news ?? []), ...q.news] } : out;
 }

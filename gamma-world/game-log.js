@@ -1,5 +1,6 @@
 const ROLL = /\bd\d+\b|\d+d\d+|morale check|Reaction:|intensity \d+ vs/i, FIGHT = /attack|falls|flee|damage|Round \d|Encounter|morale|victory|defeat|killed|poison|radiation|antidote|first strike|surpris|withdraw|parley|rests\.|moves \d|dying|binds/i;
-const CHORE = /^(Bought|Sold|Searched|Opened|Closed|Discovered|Recovered|Identified|Experimentation)\b/;
+// Quest lines (quests.js) are not fight lines either, though a reward may be an antidote or a radiation serum.
+const CHORE = /^(Bought|Sold|Searched|Opened|Closed|Discovered|Recovered|Identified|Experimentation)\b| completed[:.]| abandoned\.|\. Next: |\. Return to [A-Z]/;
 export function classify(text, fromCombat = false) {
     // Trading and handling things are never fight lines, whatever they name (an antidote, a radiation suit).
     const group = fromCombat || !CHORE.test(text) && FIGHT.test(text) ? 'combat' : 'travel';

@@ -11,6 +11,9 @@ export const CREATURES = Object.freeze({
     ark: { name: 'Ark', ac: 4, hd: 8, move: 15, ms: 10, dx: 10, intelligent: true, weapon: 'club', large: true, notes: 'Armed with club and shield. Left to the referee: telekinesis, weather manipulation, life leech.' },
     podog: { name: 'Podog', meeting: 'roll', ac: 5, hd: 4, move: 15, ms: null, dx: 10, intelligent: false, natural: [2, 6], large: true, notes: 'A wild podog: bites and slashes for 2d6, opens with a mimicked cry, and is immune to poison. Left to the referee: mounted armour class, pack tactics, dual brains.' },
     brutorz: { name: 'Brutorz', meeting: 'roll', speaks: true, ac: 7, hd: 14, move: 18, ms: 12, dx: 10, intelligent: true, natural: [3, 6], large: true, notes: 'Bites for 3d6. Left to the referee: kicks, precognition.' },
+    // Iron Society stragglers (v0.6.82): mutated humanoids with scavenged spears who were away when Ironhold fell (Kurt's
+    // campaign); a 1e mutated humanoid band played by the automated referee.
+    straggler: { name: 'Iron Society straggler', meeting: 'roll', speaks: true, ac: 6, hd: 6, move: 12, ms: 12, dx: 12, intelligent: true, weapon: 'spear', large: false, notes: 'Iron Society mutants who were away from Ironhold when it fell. Spears and scrap armour; their mutations are left to the referee.' },
     arn: { name: 'Arn', meeting: 'roll', ac: 9, hd: 8, move: 3, ms: null, dx: 10, intelligent: false, natural: [2, 6], large: false, notes: 'Fights on the ground when provoked. Left to the referee: flight.' },
 });
 const weaponStart = { 'battle-axe': 14, 'hand-axe': 14, arrow: 15, crossbow: 15, club: 15, dagger: 18, flail: 12, javelin: 16, lance: 14, mace: 14, 'morning-star': 13, polearm: 12, 'sling-bullet': 18, 'sling-stone': 18, spear: 16, 'long-sword': 14, 'short-sword': 14, 'two-handed-sword': 11 };

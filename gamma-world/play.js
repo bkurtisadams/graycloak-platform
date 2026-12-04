@@ -10,12 +10,13 @@ import { loadArtwork, applyArtwork } from './assets.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { STOCK, purse, owned, characterFor, buy, sell, equip, rest, repair, awardExperience, saleOffer, sellItem } from './settlement.js';
 import { manifestRadiation, readCampaign, selectRecord, updateEntry, applyProgress } from './campaign.js';
-import { sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepToward, sitePosition, startOf, ancestry, exitTo, clockOf, addMinutes, describeDistance, describeTime, FIRST_SCENE } from './scenes.js';
+import { SCENES, sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepToward, sitePosition, startOf, ancestry, exitTo, clockOf, addMinutes, describeDistance, describeTime, FIRST_SCENE } from './scenes.js';
 import { loadRegion } from './world.js';
 import { mountCombat, fatigueTrack } from './combat-scene.js';
 import { fightField } from './fight-rules.js';
 import * as travel from './travel-rules.js';
 import { runAction } from './actions.js';
+import { NPCS, offers, activeQuests, doneQuests, readyToHandIn, currentStep, stepCount, questDef } from './quests.js';
 import { mountSheet } from './sheet.js';
 import { renderCombatFrames, renderEmptySelected, renderSelectedUnit } from './unit-frames.js';
 import { mountCanvasControls } from './canvas-controller.js';
@@ -272,7 +273,8 @@ function drawScene() {
 }
 const mapDot = (sc, cls, x, y) => { const i = el('i'), pct = (n, of) => `${100 * n / of}%`; i.className = cls; Object.assign(i.style, { left: pct(x, sc.cols), top: pct(y, sc.rows), width: pct(1, sc.cols), height: pct(1, sc.rows) }); return i; };
 function render() {
-    if (!inTown() || timer || walkingOnline) clearTownChoices();
+    // Talk choices stay while the survivor stands where someone can be talked to (the trading post, a leader, the fire).
+    if (!(inTown() || idle() && (atSite()?.npc || atSite()?.villageAction)) || timer || walkingOnline) clearTownChoices();
     if (combat) { combat.render(); return; }
     const sc = scene(), board = $('board');
     if (drawn !== sc.id) drawScene();
@@ -304,6 +306,10 @@ function render() {
     if (!s && sc.interior && entry) {
         const near = usableNearby(), one = near.length === 1 ? near[0] : null, b = $('interact');
         if (near.length) { b.textContent = one ? nearbyVerb(one) : 'Interact'; b.dataset.icon = one?.kind === 'door' ? 'enter' : one && one.kind !== 'npc' ? 'search' : 'talk'; b.title = one ? `${nearbyVerb(one)}: ${one.name}` : 'Choose what to interact with'; b.disabled = !idle() || !!timer; }
+    }
+    if (s?.npc && s.kind === 'place' && !s.villageAction) {
+        const interact = $('interact');
+        interact.textContent = 'Talk'; interact.dataset.icon = 'talk'; interact.title = s.talkLabel ?? 'Talk'; interact.hidden = false; interact.disabled = !idle() || !!timer;
     }
     if (s?.villageAction) {
         const interact = $('interact'), store = s.villageAction === 'store';
@@ -528,7 +534,7 @@ function sleep(forced = false) {
     render();
     return false;
 }
-const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${(s.kind !== 'place' || s.villageAction) && !act.disabled ? ` Use ${act.textContent} on the action bar (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : s.villageAction === 'store' ? 'buy travel supplies' : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
+const arrived = () => { const s = atSite(), act = $('interact'); say(s ? `Arrived at ${s.name}. ${clockOf(entry).text}.${(s.kind !== 'place' || s.villageAction || s.npc) && !act.disabled ? ` Use ${act.textContent} on the action bar (key 1) to ${s.kind === 'encounter' ? 'look around' : s.kind === 'ruin' ? 'search the ruin' : s.kind === 'exit' ? `${act.textContent.toLowerCase()} here` : s.villageAction === 'store' ? 'buy travel supplies' : 'talk'}.` : ''}` : `${clockOf(entry).text}.`); };
 // Online, on the open maps, the server walks the route with its own dice (travel-rules.js) and the token then follows
 // the steps it took; the walk is the server's, so it cannot be stopped partway once sent.
 async function walkOnline(route) {
@@ -596,6 +602,7 @@ $('interact').onclick = () => { stop(); const s = atSite(); if (idle() && !s && 
     if (s.kind === 'exit' && !hasScene(s.to)) { say(`The country beyond is not available: ${worldError?.message ?? 'the campaign map did not load'}. It is read from the gcc folder beside gamma-world.`); return; }
     if (s.kind === 'town') { talkMara(); render(); return; }
     if (s.villageAction) { visitApeVillageSite(s.villageAction); return; }
+    if (s.npc && s.kind === 'place') { talkTo(s.npc); return; }
     // The place itself (actions.js 'interact'): a way to another map, the clearing, the ruin.
     act('interact', {}, r => {
         for (const n of r.news ?? []) log(n);
@@ -647,10 +654,10 @@ try {
         const at = line.indexOf(': ');
         if (at > 0) post('me', line.slice(at + 2), line.slice(0, at)); else post('me', line);
     }
-    // A survivor who has never moved is new: point them at Mara.
+    // A survivor who has never moved is new: point them at Whisker.
     // A fallen survivor is told so, and pointed back to Character Select (v0.6.71).
     if (c && c.hp <= 0) { post('system', `${c.name || 'This survivor'} has fallen. Choose another survivor, or make a new one, at Character Select.`); }
-    else if (c) post('system', entry.steps || kept ? `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1}, ${homeScene()?.name ?? 'Eden Valley'}.` : `Welcome to Eden Valley, ${c.name || 'survivor'}. Mara keeps the trading post here: press Talk (1) to ask her where to begin.`);
+    else if (c) post('system', entry.steps || kept ? `Welcome back, ${c.name || 'survivor'}. Day ${(entry.days ?? 0) + 1}, ${homeScene()?.name ?? 'Eden Valley'}.` : `Welcome to Eden Valley, ${c.name || 'survivor'}. Whisker, the Rats' quartermaster, keeps the trading post here: press Talk (1) to ask him where to begin. The tribal leaders have work too: see your Journal (J).`);
     if (!serverOnly && c && (entry?.encounter || entry?.pendingEncounter)) queueMicrotask(()=>beginCombat());
 }
 catch (e) {
@@ -788,10 +795,10 @@ function artifactActions(item, ch, locked, after = () => {}) {
     const a = item.artifact, notes = [], buttons = [];
     if (!a.identified) {
         const stuck = !gw.canIdentify(a, { IN: ch.attributes.IN, mutations: ch.mutations, scientificGenius: ch.effects.scientificGenius });
-        if (stuck) notes.push(a.node === 'S' ? 'This device is beyond this survivor’s understanding. Ask Mara in Eden Valley to lead the research.' : 'This line of experiment is a dead end. Restart identification, or ask Mara in Eden Valley to lead the research.');
+        if (stuck) notes.push(a.node === 'S' ? 'This device is beyond this survivor’s understanding. Ask Whisker in Eden Valley to lead the research.' : 'This line of experiment is a dead end. Restart identification, or ask Whisker in Eden Valley to lead the research.');
         buttons.push(['Experiment', () => { experimentOn(item.uid); after(); }, locked || stuck], ['Restart identification', () => act('restartIdentification', { uid: item.uid }, after), locked]);
         if (atSite()?.kind === 'town')
-            buttons.push(['Ask Mara to lead research', () => act('maraResearch', { uid: item.uid }, after), locked]);
+            buttons.push(['Ask Whisker to lead research', () => act('maraResearch', { uid: item.uid }, after), locked]);
     }
     if (a.identified && a.definition.name === 'Laser pistol')
         notes.push(a.charges > 0 && a.functioning !== false
@@ -831,11 +838,12 @@ function showBag() { try {
 catch (e) {
     say(e.message);
 } }
-const MARA = 'Mara';
+const MARA = 'Whisker';
 function inTown() { return atSite()?.kind === 'town' && c && c.hp > 0 && !(entry.encounter || entry.pendingEncounter); }
 function maraTopics() {
     if (!inTown() || timer || walkingOnline) return;
     choices([
+        ...questTopics('whisker', maraTopics),
         ['Ask about the forest', () => ask('What is out in the forest?', 'Badders have been seen at Forest clearing, on the regional map beyond the Valley gate. Keep your weapon ready, but talk first if they allow it.')],
         ['Ask about the ruins', () => discussAnnex(false)],
         ['Report the Ancient salvage', () => discussAnnex(true), !quest(entry, 'outpostSearched') || quest(entry, 'maraAnnexReported')],
@@ -971,7 +979,71 @@ function answer() {
     else if (r.state === 'uncertain') { post('npc', 'I am not sure of you.', who.name); recruitChoices(); }
     else { post('system', `${who.name} wants nothing to do with you. No further attempt can be made.`); maraTopics(); }
 }
-function talkMara() { showTab('chat'); post('npc', 'Welcome to Eden Valley. Stock up before you follow the old road.', MARA); maraTopics(); }
+// ── Quests (quests.js, v0.6.82): what a leader offers and what can be handed in to them. Talk goes in the chat pane. ──
+const atNpc = npc => !!entry && atSite()?.npc === npc && idle() && !timer;
+const rewardText = r => [r?.xp ? `${r.xp} XP` : '', r?.domars ? `${r.domars} domars` : '', ...(r?.items ?? []).map(i => i[2] ?? i[0]), r?.choice?.length ? `a choice of ${r.choice.map(i => i[2] ?? i[0]).join(' or ')}` : ''].filter(Boolean).join(', ');
+function questTopics(npc, back) {
+    if (!entry || !c || c.hp <= 0) return [];
+    const out = [], name = NPCS[npc]?.name ?? npc;
+    for (const q of activeQuests(entry).filter(q => q.def.giver === npc)) {
+        if (readyToHandIn(entry, q.id)) out.push([`Report: ${q.def.title}`, () => reportQuest(npc, q.id, back)]);
+        else out.push([`About “${q.def.title}”`, () => {
+            if (!atNpc(npc)) return;
+            const st = currentStep(entry, q.id), n = st ? stepCount(entry, st, q.state) : null;
+            post('me', `About ${q.def.title}…`, c.name || 'You');
+            post('npc', st ? `${st.text}${n ? ` (${n} so far.)` : ''}` : 'Come back with it.', name);
+            back();
+        }]);
+    }
+    for (const q of offers(entry, npc)) out.push([`Ask about work: ${q.title}`, () => offerQuest(npc, q, back)]);
+    return out;
+}
+function offerQuest(npc, q, back) {
+    if (!atNpc(npc)) return;
+    const name = NPCS[npc].name, pay = rewardText(q.reward);
+    post('me', 'Is there work?', c.name || 'You');
+    post('npc', q.offer, name);
+    if (pay) post('system', `${q.title}. Reward: ${pay}.`);
+    choices([[`Accept “${q.title}”`, () => act('questAccept', { id: q.id, npc }, r => {
+        post('system', `Quest taken: ${q.title}. ${q.steps[0].text} It is in your Journal (J).`);
+        for (const n of r.news ?? []) log(n);
+        back();
+    })], ['Not now', () => back()]]);
+}
+function reportQuest(npc, id, back) {
+    if (!atNpc(npc)) return;
+    const d = questDef(entry, id), name = NPCS[npc].name;
+    const finish = choice => act('questHandIn', { id, npc, ...(choice ? { choice } : {}) }, r => { post('npc', r.reply, name); for (const n of r.news ?? []) log(n); sheet.render(); back(); });
+    post('me', `${d.title}: it is done.`, c.name || 'You');
+    if (d.reward?.choice?.length) { post('npc', 'Take your pick.', name); choices([...d.reward.choice.map(([item, , label]) => [`Take ${label ?? item}`, () => finish(item)]), ['Later', () => back()]]); }
+    else finish(null);
+}
+function talkTo(npc) {
+    const who = NPCS[npc];
+    if (!who || !atNpc(npc)) return;
+    showTab('chat');
+    post('npc', who.greet, who.name);
+    const topics = () => { if (!atNpc(npc)) { choices([]); return; } choices([...questTopics(npc, topics), ['Leave', () => choices([])]]); };
+    topics();
+}
+// Where a quest step can be plotted to from here: the site, the way into its map, or a place on the campaign map.
+function questLeg(step) {
+    if (!step || !entry) return null;
+    const sc = hasScene(step.scene) ? getScene(step.scene) : null;
+    if (step.kind === 'go' && sc) {
+        const target = step.site ? sc.sites.find(x => x.id === step.site) : sc.sites.find(x => x.name === step.place) ?? sc.places?.find(x => x.name === step.place) ?? sc.secrets?.find(x => x.name === step.place);
+        if (!target) return null;
+        return homeScene().id === sc.id ? target : expeditionLeg(sc.id, sc.start);
+    }
+    if (step.kind === 'clear' && homeScene().id === step.scene) return null;
+    if (step.kind === 'clear') for (const other of Object.values(SCENES)) { const way = other.sites.find(x => x.kind === 'exit' && x.to === step.scene); if (way) return expeditionLeg(other.id, way.id); }
+    return null;
+}
+function plotLeg(leg) {
+    if (!leg || sameSpot(leg, entry.position)) return [];
+    return [[`Plot route to ${leg.name}`, () => { if (!idle() || timer) return; closeWindow(); worldTarget = null; selected = leg; drawTarget(); }, !idle() || !!timer]];
+}
+function talkMara() { showTab('chat'); post('npc', NPCS.whisker.greet, MARA); maraTopics(); }
 // Total Healing outside a fight, on the campaign clock: once in 24 hours, four times in any seven days.
 function healState() {
     const now = clockTotal(entry) * 60, b = el('button', 'Total Healing');
@@ -1051,9 +1123,9 @@ function onlineState(state, r) {
 onlineReady = anyLinked() ? connectOnline().then(s => { online = s; autoPush(s, onlineState); if (onlineHere()) s.sync.push(entry.id).then(r => r.code === 'stale' && onlineState('reloaded')); }).catch(e => post('system', e.message)) : null;
 function showTrade() { try {
     current();
-    // Buying and selling are separate lists (v0.6.67): Mara's stock, then what the survivor can sell her. Every trade is
+    // Buying and selling are separate lists (v0.6.67): Whisker's stock, then what the survivor can sell him. Every trade is
     // written to the chat with the purse after it.
-    const o = owned(entry), body = [el('p', `Purse: ${purse(entry)} domars · Mara buys back at half price.`), el('h3', 'Mara sells')];
+    const o = owned(entry), body = [el('p', `Purse: ${purse(entry)} domars · Whisker buys back at half price.`), el('h3', 'Whisker sells')];
     const trade = (action, args, local, note) => settle(action, args, local, () => { log(`${note} Purse: ${purse(entry)} domars.`); showTrade(); });
     const nameOf = id => STOCK.find(x => x.id === id)?.name ?? (gw.WEAPONS.find(w => w.id === id) ?? gw.ARMOR.find(a => a.id === id))?.name ?? id;
     const doses = STOCK.filter(x => x.antidote);
@@ -1074,8 +1146,8 @@ function showTrade() { try {
         r.append(el('span', `Antidote · ${price} domars`), pick, b);
         body.push(r, el('p', 'An antidote works only against poison of its own intensity. Each is used once.'));
     }
-    // Selling: weapons and armour Mara stocks (not the ones in use), then the pack, one at a time at her offer.
-    body.push(el('h3', 'Sell to Mara'));
+    // Selling: weapons and armour Whisker stocks (not the ones in use), then the pack, one at a time at his offer.
+    body.push(el('h3', 'Sell to Whisker'));
     const gear = ['weapon', 'armor'].flatMap(kind => o[kind].filter(id => STOCK.some(x => x.id === id && x.kind === kind)).map(id => ({ kind, id })));
     for (const { kind, id } of gear) {
         const inUse = entry.record.equipment[kind + 'Id'] === id, price = Math.floor(STOCK.find(x => x.id === id).price / 2), name = nameOf(id);
@@ -1087,10 +1159,10 @@ function showTrade() { try {
         body.push(row(`${gw.itemQty(item) > 1 ? `${name} × ${gw.itemQty(item)}` : name} · ${offer.refuse ? offer.refuse : `${offer.domars} domars${gw.itemQty(item) > 1 ? ' each' : ''} (${offer.why[0].toLowerCase() + offer.why.slice(1)})`}`,
             [['Sell', () => trade('sellItem', { uid: item.uid }, e => sellItem(e, item.uid), `Sold ${name} for ${offer.domars} domars.`), !!offer.refuse]]));
     }
-    if (!gear.length && !pack.length) body.push(el('p', 'Nothing to sell. Mara buys the weapons and armour she stocks, and what you carry in your pack.'));
+    if (!gear.length && !pack.length) body.push(el('p', 'Nothing to sell. Whisker buys the weapons and armour he stocks, and what you carry in your pack.'));
     if (pack.some(i => i.artifact)) body.push(el('p', 'Ancient devices draw attention: word of a sale gets around.'));
     body.push(row('Done trading', [['Close', closeWindow]]));
-    dialog('Mara · Trading post', body);
+    dialog('Whisker · Trading post', body);
 }
 catch (e) {
     say(e.message);
@@ -1119,19 +1191,20 @@ function visitApeVillageSite(site) {
     if (!idle() || atSite()?.villageAction !== site) return;
     // NPC talk goes in the chat pane, not a pop-up (ruling 27 Nov 2026; Ape Village moved over in v0.6.71).
     if (site === 'watch') {
-        showTab('chat'); post('npc', 'Follow the path to the communal fire. Orra speaks for the village. If you need supplies, the storehouse is just off the trail.', 'Tavi');
+        showTab('chat'); post('npc', 'Follow the path to the communal fire. Kondo speaks for the village. If you need supplies, the storehouse is just off the trail.', 'Ape sentry');
     } else if (site === 'fire') {
         const heard = quest(entry, 'apeVillageDitroytLead');
         const annex = quest(entry, 'outpostSearched') || quest(entry, 'maraAnnexLead');
         showTab('chat');
         post('npc', heard ? 'The road report is in your Journal. Take supplies if you’re crossing the mountains.'
-            : annex ? 'Mara sent you about the old world? A Restorationist party stopped here recently.'
-                : 'Welcome to our fire, traveler. We’ve had other visitors asking about the old world.', 'Orra');
-        if (!heard) choices([['Ask about the Restorationists', () => act('apeVillageLead', {}, () => {
+            : annex ? 'Whisker sent you about the old world? A Restorationist party stopped here recently.'
+                : 'Welcome to our fire, traveler. We’ve had other visitors asking about the old world.', 'Kondo');
+        const fireTopics = () => choices([...questTopics('kondo', fireTopics), ['Ask about the Restorationists', () => act('apeVillageLead', {}, () => {
             post('me', 'Where did the travelers go?', c.name || 'You');
-            post('npc', 'They were looking for lost records near Ditroyt. The mountain road is slow, so stock up before you go. Your Journal can plot the route.', 'Orra');
-            choices([]);
-        })], ['Leave the fire', () => choices([])]]);
+            post('npc', 'They were looking for lost records near Ditroyt. The mountain road is slow, so stock up before you go. Your Journal can plot the route.', 'Kondo');
+            fireTopics();
+        }), quest(entry, 'apeVillageDitroytLead')], ['Leave the fire', () => choices([])]]);
+        fireTopics();
     } else {
         const supply = STOCK.find(item => item.id === 'supplies');
         dialog('Ape Village · Storehouse', [
@@ -1157,23 +1230,34 @@ function journalRoute(destinationScene, siteId) {
 }
 function showJournal() {
     const found = quest(entry, 'outpostSearched'), reported = quest(entry, 'maraAnnexReported');
-    const body = [el('h3', 'Expeditions')];
+    const body = [el('h3', 'Quests')], mine = activeQuests(entry);
+    if (!mine.length) body.push(el('p', 'No quests taken. The tribal leaders have work: Whisker at the trading post, Kondo at the Ape Village fire, Bramble by the Bears, and Digger, Lynara, Prince, Longear and Varn in their tribes’ homes.'));
+    for (const q of mine) {
+        const st = currentStep(entry, q.id), n = st ? stepCount(entry, st, q.state) : null, ready = readyToHandIn(entry, q.id);
+        const text = ready ? `Done: return to ${NPCS[q.def.giver]?.name ?? 'the one who sent you'}.` : `${st?.text ?? ''}${n ? ` (${n})` : ''}`;
+        body.push(el('h4', `${q.def.title} · ${NPCS[q.def.giver]?.name ?? ''}`), row(text, [...plotLeg(ready ? questLeg({ kind: 'go', scene: NPCS[q.def.giver]?.scene, site: NPCS[q.def.giver]?.site }) : questLeg(st)),
+            ['Abandon', () => act('questAbandon', { id: q.id }, r => { for (const m of r.news ?? []) log(m); showJournal(); })]]));
+    }
+    const finished = doneQuests(entry).filter(q => !q.id.startsWith('task:'));
+    const tasks = doneQuests(entry).length - finished.length;
+    if (finished.length || tasks) body.push(el('p', `Completed: ${[...finished.map(q => q.title), ...(tasks ? [`${tasks} task${tasks === 1 ? '' : 's'} for the tribes`] : [])].join(', ')}.`));
+    body.push(el('h3', 'Expeditions'));
     if (found || quest(entry, 'maraAnnexLead')) {
         const leg = found ? expeditionLeg(FIRST_SCENE, 'trading-post') : expeditionLeg('ancient-annex', 'cache');
         const here = leg && sameSpot(leg, entry.position);
         const actions = reported ? [] : found ? journalRoute(FIRST_SCENE, 'trading-post') : journalRoute('ancient-annex', 'cache');
-        body.push(el('h4', 'Mara’s Ancient annex lead'), row(
-            reported ? 'Reported to Mara. She suggested speaking to Orra at Ape Village’s communal fire.'
-                : found ? 'Cache recovered. Report the salvage to Mara at the trading post.'
+        body.push(el('h4', 'Whisker’s Ancient annex lead'), row(
+            reported ? 'Reported to Whisker. He suggested speaking to Kondo at Ape Village’s communal fire.'
+                : found ? 'Cache recovered. Report the salvage to Whisker at the trading post.'
                 : 'Enter the Ancient annex through Complex entrance and search the equipment cache beyond the central hall.',
             actions
         ));
         if (!reported && here) body.push(el('p', `You are at ${leg.name}. Use the local action to continue.`));
-    } else body.push(el('p', 'Talk to Mara at the Eden Valley trading post and ask about the ruins.'));
+    } else body.push(el('p', 'Talk to Whisker at the Eden Valley trading post and ask about the ruins.'));
     if (quest(entry, 'apeVillageDitroytLead')) {
-        body.push(el('h4', 'The road to Ditroyt'), row('Orra said a Restorationist party was headed toward the ruins to look for lost records.', journalRoute('eden-region', 'outpost')));
+        body.push(el('h4', 'The road to Ditroyt'), row('Kondo said a Restorationist party was headed toward the ruins to look for lost records.', journalRoute('eden-region', 'outpost')));
     } else if (reported) {
-        body.push(el('h4', 'Visit Ape Village'), row('Ask Orra at the communal fire about the Restorationists.', journalRoute('ape-village', 'fire')));
+        body.push(el('h4', 'Visit Ape Village'), row('Ask Kondo at the communal fire about the Restorationists.', journalRoute('ape-village', 'fire')));
     }
     body.push(el('p', 'Forest clearing is on the regional map beyond the Valley gate. Travel there and choose Investigate.'));
     if (entry) body.push(...discoveryJournal(entry, getScene('ancient-annex')).map(name => el('p', `Ancient annex discovery: ${name}`)));

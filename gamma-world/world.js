@@ -11,6 +11,8 @@ const OPTIONAL = ['gw-ancient-roads.js'];
 const ROOT3 = Math.sqrt(3), KM_PER_MILE = 1.609344;
 // Eden Valley on the campaign map (world SVG units), about 90 miles south of Spokane. Used when no marker is named for it.
 const EDEN = { x: 456, y: 279.13 };
+// Campaign-map places the game has drawn, by their name on the map, and the scene each leads into (scenes.js).
+export const ENTERABLE = { 'Fort Marsh': 'fort-marsh' };
 const SHOWN = new Set(['city', 'town', 'village', 'fortification', 'ruin', 'robot-farm', 'monastery', 'installation']);
 
 function script(src) {
@@ -122,6 +124,8 @@ export function regionFrom(root, { cols = 31, rows = 23, centre = null } = {}) {
             { id: 'eden-valley', x: cx, y: cy, name: 'Eden Valley', kind: 'exit', to: 'eden-valley', arrive: 'gate', label: 'Enter Eden Valley' },
             { id: 'clearing', ...clearing, name: 'Forest clearing', kind: 'encounter' },
             { id: 'outpost', ...outpost, name: ruin?.name ?? 'Ancient outpost', kind: 'ruin' },
+            // Places on the campaign map that have a map of their own in the game: a way in (v0.6.82).
+            ...places.filter(p => ENTERABLE[p.name] && !(p.x === outpost.x && p.y === outpost.y)).map(p => ({ id: ENTERABLE[p.name], x: p.x, y: p.y, name: p.name, kind: 'exit', to: ENTERABLE[p.name], arrive: 'road-east', label: `Enter ${p.name}` })),
         ],
         start: 'eden-valley',
     };

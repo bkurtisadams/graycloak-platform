@@ -1,4 +1,4 @@
-export const VERSION = '0.6.81';
+export const VERSION = '0.6.82';
 
 if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function')
     for (const node of document.querySelectorAll('[data-version]')) node.textContent = VERSION;

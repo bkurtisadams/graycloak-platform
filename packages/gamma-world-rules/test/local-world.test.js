@@ -21,20 +21,20 @@ test('neutral scavenger is independent; nearby contact never starts combat unles
  const ark=byId(r.entry,'annex-scavenger');assert.equal(localDisposition(r.entry,map,ark),'neutral');
  e=requestLivingEncounter(r.entry,map,{targetId:ark.id,hostile:true});assert.equal(e.pendingEncounter.creature,'ark');assert.equal(e.pendingEncounter.count,1);
  const field=livingField(e,localGeometry(e,map));assert.deepEqual(field.sceneActors.map(a=>a.id),[ark.id]);
- assert.ok(field.blocked.some(p=>key(p)===key(byId(e,'annex-guard-1'))));
+ assert.ok(field.blocked.some(p=>key(p)===key(byId(e,'annex-straggler-1'))));
 });
 test('peaceful/withdrawal state affects only participating groups, not the other actors',()=>{
  const e=requestLivingEncounter({...fresh(),position:{x:4,y:3}},map,{targetId:'annex-scavenger',hostile:true});
  const s=gw.createEncounter(character(),{creature:'ark',count:1,field:livingField(e,localGeometry(e,map)),meeting:false,rng:rng()});
  s.status='withdrawn';const next=finishLiving({...e,pendingEncounter:null},s);
  assert.equal(next.livingScenes[map.id].groups.scavenger.suppressed,true);assert.equal(next.livingScenes[map.id].suppressed,false);
- assert.deepEqual(byId(next,'annex-guard-1'),byId(e,'annex-guard-1'));
- const hostile=advanceLiving({...next,position:{x:12,y:7}},localGeometry(next,map),{elapsedSeconds:0});assert.equal(hostile.entry.pendingEncounter.creature,'badder');
+ assert.deepEqual(byId(next,'annex-straggler-1'),byId(e,'annex-straggler-1'));
+ const hostile=advanceLiving({...next,position:{x:12,y:7}},localGeometry(next,map),{elapsedSeconds:0});assert.equal(hostile.entry.pendingEncounter.creature,'straggler');
 });
 test('revision migration preserves wounds, death and old group state while adding new authored actors',()=>{
  const oldMap={...map,rev:1,living:{creature:'badder',disposition:'hostile',spawns:map.living.groups[0].spawns}};
  let e=initializeLiving(startOf(map.id),oldMap,rng());e.livingScenes[map.id].actors[0].hp=0;e.livingScenes[map.id].actors[1].hp=1;e.livingScenes[map.id].pacified=true;
- e=initializeLiving(roundtrip(e),map,rng());assert.equal(byId(e,'annex-guard-1').hp,0);assert.equal(byId(e,'annex-guard-2').hp,1);assert.equal(e.livingScenes[map.id].pacified,true);assert.ok(byId(e,'annex-scavenger').hp>0);
+ e=initializeLiving(roundtrip(e),map,rng());assert.equal(byId(e,'annex-straggler-1').hp,0);assert.equal(byId(e,'annex-straggler-2').hp,1);assert.equal(e.livingScenes[map.id].pacified,true);assert.ok(byId(e,'annex-scavenger').hp>0);
  assert.deepEqual(initializeLiving(roundtrip(e),map,()=>{throw Error('unexpected reroll');}),e);
 });
 test('closed door blocks movement and sight; opening persists; occupied doorway cannot close',()=>{
@@ -52,10 +52,10 @@ test('containers enforce reach and persist searches, actual inventory and equipm
  assert.throws(()=>interactObject({...saved,pendingEncounter:{}},map,'west-locker'),/Finish/);
 });
 test('victory creates lootable remains; fleeing does not; corpse gear transfers once',()=>{
- let e=requestLivingEncounter({...fresh(),position:{x:12,y:7}},map,{targetId:'annex-guard-1'});const s=gw.createEncounter(character(),{creature:'badder',count:2,field:livingField(e,map),meeting:false,rng:rng()});
+ let e=requestLivingEncounter({...fresh(),position:{x:12,y:7}},map,{targetId:'annex-straggler-1'});const s=gw.createEncounter(character(),{creature:'straggler',count:2,field:livingField(e,map),meeting:false,rng:rng()});
  const foes=s.actors.filter(a=>a.side==='right');foes[0].hp=0;foes[1].fled=true;s.status='victory';e=finishLiving({...e,pendingEncounter:null},s);
- const corpses=localObjects(e,map).filter(o=>o.kind==='corpse');assert.equal(corpses.length,1);assert.equal(corpses[0].id,'corpse:annex-guard-1');
- e=interactObject({...e,position:{x:foes[0].x-1,y:foes[0].y}},map,corpses[0].id);assert.ok(e.owned.weapon.includes('club'));assert.deepEqual(interactObject(roundtrip(e),map,corpses[0].id),e);
+ const corpses=localObjects(e,map).filter(o=>o.kind==='corpse');assert.equal(corpses.length,1);assert.equal(corpses[0].id,'corpse:annex-straggler-1');
+ e=interactObject({...e,position:{x:foes[0].x-1,y:foes[0].y}},map,corpses[0].id);assert.ok(e.owned.weapon.includes('spear'));assert.deepEqual(interactObject(roundtrip(e),map,corpses[0].id),e);
 });
 test('local movement uses printed normal movement rate and stores minute carry independent of rendering',()=>{
  const e=fresh(),c=character();assert.equal(localStepSeconds(e,map,c,{x:e.position.x+1,y:e.position.y}),2.5);
@@ -64,7 +64,7 @@ test('local movement uses printed normal movement rate and stores minute carry i
  assert.throws(()=>moveLocal(e,map,c,{x:e.position.x+3,y:e.position.y}),/blocked/);
 });
 test('patrol distance is accumulated over elapsed seconds and uses scene scale',()=>{
- const e=fresh(),a=byId(e,'annex-guard-1');let r=advanceLiving(e,map,{elapsedSeconds:1});assert.equal(key(byId(r.entry,a.id)),key(a));
+ const e=fresh(),a=byId(e,'annex-straggler-1');let r=advanceLiving(e,map,{elapsedSeconds:1});assert.equal(key(byId(r.entry,a.id)),key(a));
  r=advanceLiving(r.entry,map,{elapsedSeconds:1.5});assert.notEqual(key(byId(r.entry,a.id)),key(a));
  assert.equal(detects({...map,cellMeters:6},a,{x:a.x-3,y:a.y},12),false);
 });
@@ -72,8 +72,8 @@ test('companions follow, allow backtracking, avoid collisions and retain positio
  const c=character();let e=followLocalParty({...fresh(),party:[{id:'a',name:'A',character:c,damage:0},{id:'b',name:'B',character:c,damage:0}]},map);
  const initial=localPartyActors(e,map);assert.equal(initial.length,2);assert.equal(new Set([key(e.position),...initial.map(key)]).size,3);
  for(const to of [{x:1,y:7},{x:2,y:7},{x:1,y:7},{x:2,y:7}]){e=moveLocal(e,map,c,to).entry;const allies=localPartyActors(e,map);assert.equal(allies.length,2);assert.equal(new Set([key(e.position),...allies.map(key),...activeSceneActors(e,map).map(key)]).size,7);}
- e={...e,position:{x:10,y:7},localParty:{sceneId:map.id,positions:{a:{x:9,y:7},b:{x:9,y:6}}}};e=requestLivingEncounter(e,map,{targetId:'annex-guard-1'});
- const field=livingField(e,localGeometry(e,map)),s=gw.createEncounter(c,{creature:'badder',count:2,allies:e.party.map(m=>({...m.character,companionId:m.id})),field,rng:rng()});
+ e={...e,position:{x:10,y:7},localParty:{sceneId:map.id,positions:{a:{x:9,y:7},b:{x:9,y:6}}}};e=requestLivingEncounter(e,map,{targetId:'annex-straggler-1'});
+ const field=livingField(e,localGeometry(e,map)),s=gw.createEncounter(c,{creature:'straggler',count:2,allies:e.party.map(m=>({...m.character,companionId:m.id})),field,rng:rng()});
  assert.deepEqual(s.actors.filter(a=>a.companionId).map(key),['9,7','9,6']);s.status='withdrawn';const saved=rememberCombatParty(finishLiving({...e,pendingEncounter:null},s),s);assert.deepEqual(saved.localParty,e.localParty);
 });
 test('interaction clock advances once and empty containers cannot consume more time',()=>{

@@ -7,6 +7,7 @@
 // null for "now". `stop` is why walking stopped early: 'encounter' (a fight is waiting: pendingEncounter is set),
 // 'avoided' (something was met that cannot be played yet; the party kept its distance), 'collapse' (no rest in two
 // days: the survivor slept where they stood), 'blocked', or null.
+import { progressQuests } from './quests.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
 import { specialEncounter, allianceEncounter } from '../packages/gamma-world-rules/content/specials.js';
 import { ALLIANCES } from '../packages/gamma-world-rules/content/alliances.js';
@@ -201,7 +202,10 @@ export function travelStep(entry, sc, p, o = {}, rng = Math.random) {
         e = w.entry;
     }
     e = discover(e, sc, opts.pace, logs);
-    return restCheck(e, sc, opts, rng, logs);
+    const r = restCheck(e, sc, opts, rng, logs);
+    // Arriving somewhere may finish a quest step (quests.js).
+    const q = progressQuests(r.entry);
+    return q.news.length ? { ...r, entry: q.entry, logs: [...r.logs, ...q.news.map(text => ({ text, at: null }))] } : r;
 }
 
 // A route of steps, walked until it ends or something stops it. { entry, logs, walked: [positions], stop, say }.

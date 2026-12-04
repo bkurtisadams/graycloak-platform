@@ -11,6 +11,7 @@ import { characterFor } from './settlement.js';
 import { partyFor } from './party.js';
 import { readiedArtifact, antidoteDoses } from './items.js';
 import { sceneOf, hasScene } from './scenes.js';
+import { tallyFight, progressQuests } from './quests.js';
 
 export const GIFT = 10;
 
@@ -29,7 +30,11 @@ export function fightResult(e0, next, previous, cost = 0, rng = Math.random) {
     const me = next.actors.find(a => a.id === 'player'), here = next.field?.sceneId && (e.scene ?? null) === next.field.sceneId;
     // A fight on the survivor's own map leaves them where they ended it.
     const stored = rememberCombatParty(finishLiving({ ...storeCombat(e, next), ...(here ? { position: { x: me.x, y: me.y } } : {}) }, next), next);
-    return next.status === 'active' ? stored : settleExperience(stored, e.progress?.experience ?? 0, me.attributes, rng);
+    if (next.status === 'active') return stored;
+    // The fight is over: count who fell and who was taken (quests.js), and see whether a quest step is done.
+    const settled = settleExperience(previous?.status === 'active' || !previous ? tallyFight(stored, next) : stored, e.progress?.experience ?? 0, me.attributes, rng);
+    const q = progressQuests(settled);
+    return q.news.length ? { ...q.entry, advancement: { bonuses: q.entry.advancement?.bonuses ?? [], news: [...(q.entry.advancement?.news ?? []), ...q.news] } } : q.entry;
 }
 
 // Who may be ordered about on the survivor's side: on a foe's turn (in turn order) only its AI action or the end of

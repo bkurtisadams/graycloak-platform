@@ -10,7 +10,7 @@ const record = name => { const base = gw.generateCharacter({ species: 'psh', nam
 const entry = (id, more = {}) => ({ id, record: record(id), inventory: [], progress: null, encounter: null, started: true, domars: 100, ...startOf('eden-valley'), ...more });
 const setup = () => { const store = memoryStore(), service = createGammaService({ store, game, now: () => 1 }); return { store, service, call: (uid, data) => service.command(uid, data) }; };
 
-test('Mara records the annex lead and accepts the salvage report only in town after discovery', async () => {
+test('Whisker records the annex lead and accepts the salvage report only in town after discovery', async () => {
     const { call } = setup();
     const talk = (id, report = false) => call('u1', { op: 'act', id, name: 'maraExpedition', args: { report } });
     await call('u1', { op: 'upload', entry: entry('ash') });
@@ -396,7 +396,7 @@ test('companions are sought at the trading post only, with the server\'s dice', 
     assert.equal(r.ok, true, r.error);
     assert.ok(store.docs.get(paths.character('ash')).data.recruit, 'the d6 was rolled and kept');
     await call('u1', { op: 'upload', entry: entry('bo', at('eden-valley', 25, 5)) });
-    assert.match((await act(call, 'bo', 'seek')).error, /Mara/);
+    assert.match((await act(call, 'bo', 'seek')).error, /Whisker/);
 });
 
 test('actions are refused when the screen would refuse them', async () => {

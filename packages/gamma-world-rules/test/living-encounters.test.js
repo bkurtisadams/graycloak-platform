@@ -16,7 +16,7 @@ test('annex is reachable from the authored valley entrance; local actor generati
   const e=fresh(), saved=JSON.parse(JSON.stringify(e));
   assert.deepEqual(fresh(),e);
   assert.deepEqual(initializeLiving(saved,scene,()=>{throw Error('Must not reroll existing actor');}),e);
-  assert.equal(sceneActors(e,scene).length,4);assert.equal(sceneActors(e,scene).filter(a=>a.creatureKey==='badder').length,2);
+  assert.equal(sceneActors(e,scene).length,4);assert.equal(sceneActors(e,scene).filter(a=>a.creatureKey==='straggler').length,2);
   for(const a of sceneActors(e,scene))assert.ok(a.hp>0&&!isBlocked(scene,a.x,a.y));
 });
 
@@ -37,9 +37,9 @@ test('contact interrupts exploration with an atomic pending encounter; combat re
   assert.deepEqual(advanceLiving(e,scene),{entry:e,detected:null});
   const field=livingField(e,scene);assert.equal(field.sceneId,scene.id);
   const ally={...character(),name:'Ally',companionId:'test-ally'};
-  const fight=gw.createEncounter(character(),{creature:'badder',count:2,field,allies:[ally],meeting:false,rng:seededRandom('other')});
+  const fight=gw.createEncounter(character(),{creature:'straggler',count:2,field,allies:[ally],meeting:false,rng:seededRandom('other')});
   assert.equal(fight.field.livingScene,scene.id);assert.equal(fight.width,scene.cols);assert.equal(fight.height,scene.rows);
-  assert.deepEqual(fight.actors.filter(a=>a.side==='right'&&!a.standby),actors.filter(a=>a.creatureKey==='badder'));assert.ok(fight.blocked.some(p=>p.x===actors[2].x&&p.y===actors[2].y));
+  assert.deepEqual(fight.actors.filter(a=>a.side==='right'&&!a.standby),actors.filter(a=>a.creatureKey==='straggler'));assert.ok(fight.blocked.some(p=>p.x===actors[2].x&&p.y===actors[2].y));
   assert.deepEqual({x:fight.actors[0].x,y:fight.actors[0].y},e.position);
   assert.equal(new Set(fight.actors.map(a=>`${a.x},${a.y}`)).size,fight.actors.length);
   assert.equal(fight.meeting,null);
@@ -99,23 +99,23 @@ test('a security robotoid guards the annex security door: it stands its post, wa
 });
 
 test('the security robotoid stands by a fight beside it and steps in against whoever strikes first; turned on the survivor it stays hostile', () => {
-  const near = () => { let e = fresh(); const g2 = sceneActors(e, scene).find(a => a.id === 'annex-guard-2'); g2.x = 18; g2.y = 6; return requestLivingEncounter({ ...e, position: { x: 18, y: 7 } }, scene, { hostile: true, targetId: 'annex-guard-2' }); };
+  const near = () => { let e = fresh(); const g2 = sceneActors(e, scene).find(a => a.id === 'annex-straggler-2'); g2.x = 18; g2.y = 6; return requestLivingEncounter({ ...e, position: { x: 18, y: 7 } }, scene, { hostile: true, targetId: 'annex-straggler-2' }); };
   let e = near();
   const field = livingField(e, scene);
   assert.deepEqual(field.bystanders.map(a => a.id), ['annex-robotoid'], 'within 9 m of the fight');
-  let s = gw.beginSequenced(gw.createEncounter(character(), { creature: 'badder', count: e.pendingEncounter.count, field, meeting: false, surprisePossible: false, rng: seededRandom('c') }), { rng: () => .5 });
+  let s = gw.beginSequenced(gw.createEncounter(character(), { creature: 'straggler', count: e.pendingEncounter.count, field, meeting: false, surprisePossible: false, rng: seededRandom('c') }), { rng: () => .5 });
   const robot = () => s.actors.find(a => a.id === 'annex-robotoid');
   assert.equal(robot().standby, true);
   assert.equal(gw.combatActions(s, 'annex-robotoid').find(a => a.id === 'attack')?.enabled, false, 'not a target while it stands by');
   // The survivor strikes first.
   s.sequence.activeId = 'player';
-  const g = s.actors.find(a => a.id === 'annex-guard-2');
+  const g = s.actors.find(a => a.id === 'annex-straggler-2');
   Object.assign(s.actors[0], { x: g.x + 1, y: g.y + 1 });
   s = gw.interactiveCommand(s, { type: 'attack', action: 'weapon', targetId: g.id, mode: 'melee', expectedRevision: s.revision }, { rng: () => .5 });
   assert.equal(robot().side, 'right'); assert.equal(robot().standby, false); assert.equal(robot().provoked, true);
   assert.match(s.log.join(' '), /Security robotoid steps in to subdue Test and companions, who struck first/);
   // Afterwards it is hostile: it attacks on sight.
-  s.status = 'victory'; for (const a of s.actors) if (a.creatureKey === 'badder') a.hp = 0;
+  s.status = 'victory'; for (const a of s.actors) if (a.creatureKey === 'straggler') a.hp = 0;
   e = finishLiving(e, s);
   const r = sceneActors(e, scene).find(a => a.id === 'annex-robotoid');
   assert.equal(r.provoked, true); assert.equal(r.ally, undefined); assert.equal(r.standby, undefined);
@@ -124,10 +124,10 @@ test('the security robotoid stands by a fight beside it and steps in against who
 });
 
 test('when the Badders strike first the robotoid steps in on the survivor\'s side', () => {
-  const e = (() => { let e = fresh(); const g2 = sceneActors(e, scene).find(a => a.id === 'annex-guard-2'); g2.x = 18; g2.y = 6; return requestLivingEncounter({ ...e, position: { x: 18, y: 7 } }, scene, { hostile: true, targetId: 'annex-guard-2' }); })();
-  let s = gw.beginSequenced(gw.createEncounter(character(), { creature: 'badder', count: e.pendingEncounter.count, field: livingField(e, scene), meeting: false, surprisePossible: false, rng: seededRandom('c') }), { rng: () => .5 });
-  s.sequence.activeId = 'annex-guard-2';
-  const g = s.actors.find(a => a.id === 'annex-guard-2'); Object.assign(s.actors[0], { x: g.x + 1, y: g.y + 1 });
+  const e = (() => { let e = fresh(); const g2 = sceneActors(e, scene).find(a => a.id === 'annex-straggler-2'); g2.x = 18; g2.y = 6; return requestLivingEncounter({ ...e, position: { x: 18, y: 7 } }, scene, { hostile: true, targetId: 'annex-straggler-2' }); })();
+  let s = gw.beginSequenced(gw.createEncounter(character(), { creature: 'straggler', count: e.pendingEncounter.count, field: livingField(e, scene), meeting: false, surprisePossible: false, rng: seededRandom('c') }), { rng: () => .5 });
+  s.sequence.activeId = 'annex-straggler-2';
+  const g = s.actors.find(a => a.id === 'annex-straggler-2'); Object.assign(s.actors[0], { x: g.x + 1, y: g.y + 1 });
   s = gw.interactiveCommand(s, { type: 'attack', action: 'weapon', targetId: 'player', mode: 'melee', expectedRevision: s.revision }, { rng: () => .5 });
   const robot = s.actors.find(a => a.id === 'annex-robotoid');
   assert.equal(robot.side, 'left'); assert.equal(robot.ally, true); assert.equal(robot.provoked, undefined);

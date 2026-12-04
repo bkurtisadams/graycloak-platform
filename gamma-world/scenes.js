@@ -1,4 +1,5 @@
 import { facility } from './facility.js';
+import { NPCS } from './quest-data.js';
 import { robotDefinition } from '../packages/gamma-world-rules/content/index.js';
 // Scenes: every map the survivor can stand on. A scene is a background image (optional), a grid laid over it (squares, or
 // hexes when layout is 'hex': flat-topped, odd columns set half a hex lower, as on the campaign map),
@@ -36,7 +37,7 @@ function build(scene) {
     const cols = scene.image ? (hex ? Math.floor(scene.image.width / p - 1 / 3) : Math.ceil(scene.image.width / p)) : scene.cols;
     const rows = scene.image ? (hex ? Math.floor(scene.image.height / (p * 2 / ROOT3) - 0.5) : Math.ceil(scene.image.height / p)) : scene.rows;
     // A site may be placed by a point on the image (at: [px, py]) and lands on the cell under it.
-    const sites = scene.sites.map(s => s.at ? { ...s, ...cellAt(scene, ...s.at) } : s);
+    const sites = scene.sites.map(s => s.at ? { ...s, ...cellAt(scene, ...s.at) } : s).map(s => s.npc && NPCS[s.npc] ? { ...s, talkLabel: `Talk to ${NPCS[s.npc].name}` } : s);
     const blocked = new Set((scene.walls ?? []).map(q => q.join(',')));
     if (scene.bounds)
         for (let y = 0; y < rows; y++)
@@ -69,16 +70,18 @@ const EDEN_VALLEY = build({
     bounds: [[462, 136], [697, 112], [760, 178], [773, 241], [889, 340], [1109, 683], [1017, 790], [677, 901], [481, 568], [358, 385], [358, 301]],
     sites: [
         // The trading post is a placeholder on the old road north of the gate.
-        { id: 'trading-post', at: [984, 694], name: 'Trading post', kind: 'town' },
+        { id: 'trading-post', at: [984, 694], name: 'Trading post', kind: 'town', npc: 'whisker' },
         { id: 'apes', at: [573, 225], name: 'Ape Village', kind: 'exit', to: 'ape-village', arrive: 'gate', label: 'Enter the Ape Village' },
         { id: 'complex', at: [727, 187], name: 'Complex entrance', kind: 'exit', to: 'ancient-annex', arrive: 'entrance', label: 'Enter the Ancient annex' },
-        { id: 'rats', at: [576, 401], name: 'Rats', kind: 'place' },
-        { id: 'bears', at: [771, 298], name: 'Bears', kind: 'place' },
-        { id: 'badgers', at: [562, 523], name: 'Badgers', kind: 'place' },
-        { id: 'reptiles', at: [866, 446], name: 'Reptiles', kind: 'place' },
-        { id: 'cats', at: [625, 641], name: 'Cats', kind: 'place' },
-        { id: 'rabbits', at: [958, 590], name: 'Rabbits', kind: 'place' },
-        { id: 'dogs', at: [890, 745], name: 'Dogs', kind: 'place' },
+        // The tribes' homes (Kurt's maps, 4 Dec 2026). The Bears have no map yet: Bramble meets visitors on the valley map.
+        { id: 'rats', at: [576, 401], name: 'Rats', kind: 'exit', to: 'rats-home', arrive: 'gate', label: 'Enter the Rats\u2019 home' },
+        { id: 'bears', at: [771, 298], name: 'Bears', kind: 'place', npc: 'bramble' },
+        { id: 'badgers', at: [562, 523], name: 'Badgers', kind: 'exit', to: 'badgers-home', arrive: 'gate', label: 'Enter the Badgers\u2019 home' },
+        { id: 'reptiles', at: [866, 446], name: 'Reptiles', kind: 'exit', to: 'reptiles-home', arrive: 'gate', label: 'Enter the Reptiles\u2019 home' },
+        { id: 'cats', at: [625, 641], name: 'Cats', kind: 'exit', to: 'cats-home', arrive: 'gate', label: 'Enter the Cats\u2019 home' },
+        { id: 'rabbits', at: [958, 590], name: 'Rabbits', kind: 'exit', to: 'rabbits-home', arrive: 'gate', label: 'Enter the Rabbits\u2019 warren' },
+        { id: 'dogs', at: [890, 745], name: 'Dogs', kind: 'exit', to: 'dogs-home', arrive: 'gate', label: 'Enter the Dogs\u2019 camp' },
+        { id: 'mud-patch', at: [520, 330], name: 'Mud patch', kind: 'exit', to: 'mud-patch', arrive: 'trail', label: 'Go down to the mud patch' },
         { id: 'north-bridge', at: [686, 379], name: 'Bridge', kind: 'place' },
         { id: 'south-bridge', at: [860, 826], name: 'Bridge', kind: 'place' },
         { id: 'gate', at: [990, 785], name: 'Valley gate', kind: 'exit', to: 'eden-region', arrive: 'eden-valley', label: 'Leave Eden Valley' },
@@ -111,16 +114,16 @@ const APE_VILLAGE = build({
     sites: [
         { id: 'gate', at: [2000, 450], name: 'Village gate', kind: 'exit', to: 'eden-valley', arrive: 'apes', label: 'Leave the Ape Village' },
         { id: 'watch', at: [1870, 500], name: 'Lookout', kind: 'place', villageAction: 'watch' },
-        { id: 'fire', at: [1170, 978], name: 'Communal fire', kind: 'place', villageAction: 'fire' },
+        { id: 'fire', at: [1170, 978], name: 'Communal fire', kind: 'place', villageAction: 'fire', npc: 'kondo' },
         { id: 'store', at: [1470, 705], name: 'Storehouse', kind: 'place', villageAction: 'store' },
     ],
     start: 'gate',
 });
 
 // An explicitly provisional, authored demonstration site for living encounters, built from the facility template
-// (facility.js). Inhabitants come back after 7 days away unless all the Badders are killed (referee policy).
+// (facility.js). Inhabitants come back after 7 days away unless all the stragglers are killed (referee policy).
 const ANCIENT_ANNEX = build(facility({
-    id: 'ancient-annex', rev: 5, name: 'Ancient annex', parent: 'eden-valley',
+    id: 'ancient-annex', rev: 6, name: 'Ancient annex', parent: 'eden-valley',
     map: [
         '########################',
         '#.......#.......#......#',
@@ -152,20 +155,92 @@ const ANCIENT_ANNEX = build(facility({
         x: { object: { id: 'east-crate', kind: 'container', name: 'Maintenance crate', items: [{ id: 'salvage', name: 'Ancient mechanical salvage' }] } },
         t: { hazard: { id: 'floor-pit', kind: 'pit', name: 'Collapsed floor trap', hidden: true, damage: 6 } },
         r: { area: true, hazard: { id: 'residual-radiation', kind: 'radiation', name: 'Residual radiation', hidden: true, notice: 'A faded radiation warning placard marks the contaminated floor.', intensity: 3 } },
-        a: { spawn: { id: 'annex-guard-1', route: [[0, 0], [0, -1], [1, -1], [1, 0]] } },
-        b: { spawn: { id: 'annex-guard-2', route: [[0, 0], [1, 0], [1, 1], [0, 1]] } },
+        a: { spawn: { id: 'annex-straggler-1', route: [[0, 0], [0, -1], [1, -1], [1, 0]] } },
+        b: { spawn: { id: 'annex-straggler-2', route: [[0, 0], [1, 0], [1, 1], [0, 1]] } },
         k: { spawn: { id: 'annex-scavenger', group: 'scavenger', name: 'Ark scavenger' } },
         g: { spawn: { id: 'annex-robotoid', group: 'robotoid', name: 'Security robotoid' } },
     },
     groups: [
-        { id: 'default', creature: 'badder', disposition: 'hostile', detectionMeters: 12 },
-        { id: 'scavenger', creature: 'ark', disposition: 'neutral', detectionMeters: 12, dialogue: 'The scavenger points toward the old service door. Keep clear of the Badders in the central hall.' },
+        // Iron Society stragglers who were away from Ironhold when it fell (Kurt, 4 Dec 2026: the annex need not hold Badders).
+        { id: 'default', creature: 'straggler', disposition: 'hostile', detectionMeters: 12 },
+        { id: 'scavenger', creature: 'ark', disposition: 'neutral', detectionMeters: 12, dialogue: 'The scavenger points toward the old service door. Keep clear of the Iron Society stragglers in the central hall. They came here after Ironhold fell.' },
         // The security robotoid guarding the security door (Kurt, 3 Dec 2026). Programmed mode: it stands its post, does
         // not speak and acts only on violence (attacking it opens the fight; the meeting rules in encounter.js).
         { id: 'robotoid', creature: 'security-robotoid', definition: robotDefinition('security-robotoid'), disposition: 'neutral', intervenes: 9, detectionMeters: 6, dialogue: 'The security robotoid stands before the security door, its sensors tracking you. It does not speak. It is programmed to subdue anyone who turns to violence, and the door beside it wants a valid clearance card.' },
     ],
     respawn: { creatures: 7, containers: null },
     clearedFlag: 'annexCleared',
+}));
+
+// ── Illustrated places (Kurt's maps, 4 Dec 2026). Each map has a 5 ft grid (squarePixels, measured: the Dogs' camp
+// has its grid drawn on; the others are judged from beds and doors). A cell here is two of those squares, 10 ft, about
+// the 3 m square the tactical engine fights on, so a fight happens on the map itself (as in the Ape Village). Sites,
+// objects and creatures are placed by their point on the image (at: [px, py]); buildings that cannot be entered are
+// blocked by their outline on the image (blocks: [[x0, y0, x1, y1]] in pixels: the cells whose centres fall inside).
+function illustrated(spec) {
+    const p = spec.squarePixels * 2, cell = at => ({ x: Math.floor(at[0] / p), y: Math.floor(at[1] / p) });
+    const walls = (spec.blocks ?? []).flatMap(([x0, y0, x1, y1]) => { const out = []; for (let y = 0; (y + .5) * p <= y1; y++) for (let x = 0; (x + .5) * p <= x1; x++) if ((x + .5) * p >= x0 && (y + .5) * p >= y0) out.push([x, y]); return out; });
+    const place = o => o.at ? (({ at, ...rest }) => ({ ...rest, ...cell(at) }))(o) : o;
+    const groups = spec.groups ?? [];
+    const living = groups.length ? { groups: groups.map(({ spawns, ...g }) => ({ ...g, spawns: spawns.map(place) })) } : null;
+    return {
+        id: spec.id, rev: spec.rev ?? 1, name: spec.name, parent: spec.parent, interior: true, layout: 'square',
+        image: spec.image, pixelsPerCell: p, cellMeters: 3, minutesPerCell: 0, scale: { cells: 2, label: '20 ft' },
+        bounds: spec.bounds, walls, sites: spec.sites, start: spec.start ?? 'gate',
+        objects: (spec.objects ?? []).map(place), exploration: { hazards: [] },
+        ...(living ? { living } : {}),
+        ...(spec.facility ? { facility: spec.facility } : {}),
+    };
+}
+// A tribe's home: a way back to the valley and the leader who speaks for the tribe.
+const home = (tribe, name, file, size, p, gate, leader, leaderAt, extra = {}) => build(illustrated({
+    id: `${tribe}-home`, name, parent: 'eden-valley', image: { src: `maps/${file}`, width: size[0], height: size[1] }, squarePixels: p,
+    sites: [
+        { id: 'gate', at: gate, name: 'Way out', kind: 'exit', to: 'eden-valley', arrive: tribe, label: `Leave the ${name}` },
+        { id: 'leader', at: leaderAt, name: leader.where, kind: 'place', npc: leader.npc },
+    ], ...extra,
+}));
+const RATS_HOME = home('rats', 'Rats’ home', 'rats-home.webp', [2576, 1405], 50, [110, 700], { npc: 'rat-clerk', where: 'Storehouse yard' }, [920, 700]);
+const BADGERS_HOME = home('badgers', 'Badgers’ home', 'badgers-home.webp', [2048, 2048], 90, [1000, 1990], { npc: 'digger', where: 'Meeting hut' }, [1020, 1230]);
+const REPTILES_HOME = home('reptiles', 'Reptiles’ home', 'reptiles-home.webp', [2576, 2576], 50, [736, 1619], { npc: 'varn', where: 'Fire pit' }, [865, 1030], {
+    // Everything but the lake.
+    bounds: [[0, 0], [2576, 0], [2576, 1030], [1800, 1110], [1564, 1288], [1325, 1619], [1104, 1840], [1030, 2576], [0, 2576]],
+});
+const CATS_HOME = home('cats', 'Cats’ home', 'cats-home.webp', [2576, 2075], 50, [1288, 2040], { npc: 'lynara', where: 'Great platform' }, [1288, 1012]);
+const RABBITS_HOME = home('rabbits', 'Rabbits’ warren', 'rabbits-home.webp', [2576, 1405], 50, [2450, 700], { npc: 'longear', where: 'Warren mouth' }, [1700, 700]);
+const DOGS_HOME = home('dogs', 'Dogs’ camp', 'dogs-home.webp', [2576, 1438], 43, [1290, 60], { npc: 'prince', where: 'Parade ground' }, [1290, 720]);
+
+// The mud patch below the north lake: a crep leaf has burrowed into the ground here and is growing again (quest
+// 'The Seedling'). Cleared for good once the seedling is dead.
+const CREP_SEEDLING = { name: 'Crep seedling', meeting: 'roll', speaks: false, ac: 3, hd: 5, move: 1, ms: 10, dx: 6, intelligent: false, large: false, fearless: true, natural: [2, 6],
+    notes: 'A young crep plant regrown from a burrowed leaf: parasitic vines lash anything within reach. It barely moves. Its grown mutations (Death Field, Life Leech, Molecular Disruption) have not come in yet.' };
+const MUD_PATCH = build(illustrated({
+    id: 'mud-patch', name: 'Mud patch', parent: 'eden-valley', image: { src: 'maps/mud-patch.webp', width: 1698, height: 926 }, squarePixels: 50,
+    bounds: [[700, 0], [1698, 0], [1698, 926], [510, 926], [520, 500], [620, 250]],
+    sites: [{ id: 'trail', at: [1660, 470], name: 'Trail up to the valley', kind: 'exit', to: 'eden-valley', arrive: 'mud-patch', label: 'Climb back up to the valley' }],
+    start: 'trail',
+    groups: [{ id: 'crep', creature: 'crep-seedling', definition: CREP_SEEDLING, disposition: 'hostile', detectionMeters: 6, spawns: [{ id: 'crep-seedling', at: [1007, 473], name: 'Crep seedling' }] }],
+    facility: { respawn: { creatures: null, containers: null }, clearedFlag: 'mudPatchCleared' },
+}));
+
+// Fort Marsh, on the old road west of the valley (campaign map). The party cleared it in the campaign; the Marshal AI
+// still holds the Iron Society prisoners in its holding block, and Pike the security robotoid keeps the checkpoint.
+// Buildings are blocked; their doors are the sites and objects.
+const FORT_MARSH = build(illustrated({
+    id: 'fort-marsh', name: 'Fort Marsh', parent: 'eden-region', image: { src: 'maps/fort-marsh.webp', width: 1208, height: 880 }, squarePixels: 23,
+    bounds: [[230, 46], [1035, 46], [1035, 300], [1208, 300], [1208, 390], [1035, 390], [1035, 517], [230, 517], [230, 390], [0, 390], [0, 300], [230, 300]],
+    blocks: [[299, 115, 552, 299], [598, 115, 759, 253], [782, 92, 1012, 253], [299, 437, 575, 598], [621, 437, 713, 529]],
+    sites: [
+        { id: 'road-west', at: [20, 345], name: 'Old road west', kind: 'exit', to: 'eden-region', arrive: 'fort-marsh', label: 'Leave Fort Marsh' },
+        { id: 'road-east', at: [1190, 345], name: 'Old road east', kind: 'exit', to: 'eden-region', arrive: 'fort-marsh', label: 'Leave Fort Marsh' },
+        { id: 'holding', at: [414, 391], name: 'Holding block', kind: 'place' },
+    ],
+    start: 'road-east',
+    objects: [{ id: 'marshal-terminal', at: [667, 391], kind: 'container', name: 'Marshal’s command terminal', items: [{ id: 'release-order', name: 'Marshal’s release order' }] }],
+    groups: [{ id: 'robotoid', creature: 'security-robotoid', definition: robotDefinition('security-robotoid'), disposition: 'neutral', intervenes: 9, detectionMeters: 6,
+        dialogue: 'Pike, the fort’s security robotoid, stands before the holding block. "Checkpoint. Detainees await disposition."',
+        spawns: [{ id: 'pike', at: [506, 391], name: 'Pike' }] }],
+    facility: { respawn: { creatures: null, containers: null }, clearedFlag: null },
 }));
 
 // The original 20 x 12 test grid, kept so saves and tests from before scenes still resolve.
@@ -188,7 +263,7 @@ const LEGACY = build({
 });
 
 // The country outside the valley comes from the campaign map (world.js) and is registered once that has loaded.
-export const SCENES = { [EDEN_VALLEY.id]: EDEN_VALLEY, [APE_VILLAGE.id]: APE_VILLAGE, [LEGACY.id]: LEGACY, [ANCIENT_ANNEX.id]: ANCIENT_ANNEX };
+export const SCENES = Object.fromEntries([EDEN_VALLEY, APE_VILLAGE, LEGACY, ANCIENT_ANNEX, RATS_HOME, BADGERS_HOME, REPTILES_HOME, CATS_HOME, RABBITS_HOME, DOGS_HOME, MUD_PATCH, FORT_MARSH].map(sc => [sc.id, sc]));
 export function registerScene(definition) { return SCENES[definition.id] = build(definition); }
 export const hasScene = id => Object.hasOwn(SCENES, id);
 export const FIRST_SCENE = EDEN_VALLEY.id;
