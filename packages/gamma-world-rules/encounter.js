@@ -87,7 +87,8 @@ export function findPath(s, actorId, x, y, pace = 'normal') {
 // Will Force (mental 49): +1 to hit for 1d10 rounds, once in 24 hours by the campaign clock (v0.6.69). It is not the
 // round's action: the book lets it go with any other power. Doubling an ability is the referee's.
 const doubled = a => willForceOf(a)?.mode === 'double' ? 2 : 1;
-function fadeBoosts(s) { for (const a of s.actors) { const c = conditionOf(a, 'willForce'), x = conditionOf(a, 'exposed'); if (c && conditionEnded(c, s)) { removeCondition(a, 'willForce'); note(s, `${a.name}'s Will Force fades.`); } if (x && conditionEnded(x, s)) removeCondition(a, 'exposed'); } }
+function fadeBoosts(s) { for (const a of s.actors) { const c = conditionOf(a, 'willForce'); if (c && conditionEnded(c, s)) { removeCondition(a, 'willForce'); note(s, `${a.name}'s Will Force fades.`); }
+    for (const k of ['exposed', 'reflecting', 'forceField', 'trapped', 'density']) { const x = conditionOf(a, k); if (!x || !conditionEnded(x, s)) continue; removeCondition(a, k); if (k === 'density') a.effects = { ...a.effects, movementMultiplier: (a.effects?.movementMultiplier ?? 1) / x.data.speed }; if (!['exposed', 'reflecting'].includes(k)) note(s, `${a.name}: ${x.label.toLowerCase()} ends.`); } } }
 export function willForceState(a, s) { if (!a?.effects?.willForce) return null; if (willForceOf(a)) return { ready: false, reason: `Will Force is on until the end of round ${willForceOf(a).until}` }; const now = fightClock(s), last = (a.willForceUses ?? []).filter(t => t <= now).at(-1); return last != null && now - last < 86400 ? { ready: false, reason: 'Will Force is used once in 24 hours' } : a.hp > 0 ? { ready: true, reason: '' } : { ready: false, reason: 'Not while down' }; }
 const poweredIds = ['physical-7', 'physical-10', 'physical-36', 'physical-37', 'physical-42', 'plant-8', 'plant-14', 'plant-16', 'plant-33'];
 export function availableActions(a) { const out = [{ id: 'weapon', label: a.equipment?.weaponId ? getWeapon(a.equipment.weaponId).name : 'Weapon' }]; if (a.artifact?.identified && a.artifact.definition.name === 'Laser pistol')
@@ -96,7 +97,7 @@ export function availableActions(a) { const out = [{ id: 'weapon', label: a.equi
     out.push({ id: 'mental-24', label: 'Mental Blast' }); if (a.effects.totalHealing)
     out.push({ id: 'heal', label: 'Total Healing' }); for (const id of poweredIds)
     if (a.mutations.includes(id))
-        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.species !== 'robot') for (const [id, label] of Object.entries(MIND_POWERS)) if (a.mutations?.includes(id)) out.push({ id, label }); if (a.controlledBy) out.push({ id: 'release', label: 'Release control' }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
+        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.species !== 'robot') for (const [id, label] of Object.entries(MIND_POWERS)) if (a.mutations?.includes(POWER_OF[id] ?? id)) out.push({ id, label }); if (a.controlledBy) out.push({ id: 'release', label: 'Release control' }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
 // A character who has not taken the day's rest suffers "a double fatigue loss during combat" (ROUTE MOVEMENT).
 function weaponFatigue(a) { return fatigueFactor({ weaponId: a.equipment?.weaponId, armorAC: getArmor(a.equipment?.armorId ?? 'none').ac, rounds: a.fightRounds + 1, rest: a.rest, PS: a.attributes.PS, synthetic: a.species === 'robot' }) * (a.exhausted ? 2 : 1); }
 // The one fatigue reading for every display: the factor the attack matrix uses, and what it means for the weapon in hand.
@@ -115,9 +116,9 @@ function observe(a, what) { if (a.side !== 'right') return; a.seen ??= []; if (!
 function modeFor(a) { return ['arrow', 'crossbow', 'sling-bullet', 'sling-stone'].includes(a.equipment?.weaponId) ? 'missile' : 'melee'; }
 function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id === p.action))
     throw Error('Action unavailable'); const pace = p.pace ?? 'normal'; if (!Object.hasOwn(MOVEMENT_PACES, pace))
-    throw Error('Unknown pace'); const to = p.move ?? { x: a.x, y: a.y }; const path = findPath(s, a.id, to.x, to.y, pace); if (path === null)
+    throw Error('Unknown pace'); const to = conditionOf(a, 'trapped') ? { x: a.x, y: a.y } : p.move ?? { x: a.x, y: a.y }; const path = findPath(s, a.id, to.x, to.y, pace); if (path === null)
     throw Error('Destination unreachable'); if (path.length && ['rest', 'bind', 'heal'].includes(p.action))
-    throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance', 'rouse', 'tieUp', ...MIND_AREA].includes(p.action); if (MIND_AREA.includes(p.action) && powerBlock(s, a, p.action)) throw Error(powerBlock(s, a, p.action)); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
+    throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); if (p.action === 'mental-37' && path.length) throw Error('Reflection needs you to stand still'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance', 'rouse', 'tieUp', 'mental-7', ...MIND_AREA].includes(p.action); if (MIND_AREA.includes(p.action) && powerBlock(s, a, p.action)) throw Error(powerBlock(s, a, p.action)); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
     throw Error('Invalid weapon attack mode'); if (p.action === 'weapon' && getWeapon(a.equipment.weaponId).wc <= weaponFatigue(a))
     throw Error('Too fatigued to attack with this weapon; rest first'); if (path.length && pace !== 'normal' && a.species !== 'robot' && (p.action === 'weapon' && mode === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33'].includes(p.action)))
     throw Error('Cannot use that ranged attack while trotting or charging (or moving at maximum speed)'); if (attacks) {
@@ -146,6 +147,12 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
         throw Error('Mental Blast is recovering');
     if (p.action === 'plant-14' && a.plantCharge < 1)
         throw Error('Plant charge depleted');
+} if (p.action === 'mental-7') {
+    const t = s.actors.find(t => t.id === p.targetId), projected = { ...a, ...to };
+    if (!t || t.hp <= 0 || t.fled) throw Error('Select someone to change');
+    if (powerBlock(s, a, 'mental-7', t)) throw Error(powerBlock(s, a, 'mental-7', t));
+    if (dist(projected, t) > 30) throw Error('Target out of range');
+    if (t.id !== a.id && !lineOfSight(s, projected, t)) throw Error('Line of sight blocked');
 } if (p.action === 'rouse' || p.action === 'tieUp') {
     const t = s.actors.find(t => t.id === p.targetId), rouse = p.action === 'rouse';
     if (!t || t.hp <= 0 || t.captive || helplessOf(t)?.why !== 'unconscious' || (t.side === a.side) !== rouse)
@@ -184,9 +191,11 @@ function guardsStepIn(s, a) {
 }
 // MIND POWERS (1e mutations, 2e where 1e is silent; Kurt's rulings 3 Dec 2026). None works on robots except
 // Molecular Disruption. Daily uses are kept in a.powerUses (fight-clock seconds), carried between fights.
-const MIND_POWERS = { 'mental-5': 'Death Field', 'mental-20': 'Life Leech', 'mental-35': 'Pyrokinesis', 'mental-4': 'Cryokinesis', 'mental-29': 'Molecular Disruption', 'mental-25': 'Mental Control' };
-const MIND_RANGE = { 'mental-35': 25, 'mental-4': 25, 'mental-29': 30, 'mental-25': 15 }, MIND_AREA = ['mental-5', 'mental-20', 'release'];
-const DAILY = { 'mental-5': 2, 'mental-25': 1 };
+const MIND_POWERS = { 'mental-5': 'Death Field', 'mental-20': 'Life Leech', 'mental-35': 'Pyrokinesis', 'mental-4': 'Cryokinesis', 'mental-29': 'Molecular Disruption', 'mental-25': 'Mental Control', 'mental-13': 'Force Field', 'mental-38-self': 'Repulsion Field (self)', 'mental-38': 'Repulsion Field (trap)', 'mental-37': 'Reflection', 'physical-4': 'Density Control', 'mental-7': 'Density Control (others)' };
+const POWER_OF = { 'mental-38-self': 'mental-38' };
+const MIND_RANGE = { 'mental-35': 25, 'mental-4': 25, 'mental-29': 30, 'mental-25': 15, 'mental-38': 15 }, MIND_AREA = ['mental-5', 'mental-20', 'release', 'mental-13', 'mental-38-self', 'mental-37', 'physical-4'];
+// Uses a day; Force Field and Repulsion Field share one field a day (ruling).
+const DAILY = { 'mental-5': 2, 'mental-25': 1, field: 1, 'physical-4': 2, 'mental-7': 2 }, DAILY_KEY = { 'mental-13': 'field', 'mental-38': 'field', 'mental-38-self': 'field' };
 const usedToday = (a, id, now) => (a.powerUses?.[id] ?? []).filter(t => t <= now && now - t < 86400).length;
 function useDaily(a, id, now) { a.powerUses = { ...a.powerUses, [id]: [...(a.powerUses?.[id] ?? []).filter(t => now - t < 7 * 86400), now] }; }
 const leechedToday = (a, now) => (a.leechLog ?? []).filter(x => now - x.t < 86400).reduce((n, x) => n + x.n, 0);
@@ -194,7 +203,10 @@ export const lifeLeechRange = a => 10 + 3 * Math.floor((a.attributes?.MS ?? 10) 
 const living = t => t.hp > 0 && !t.fled && !t.captive && t.species !== 'robot' && !t.kit;
 export function powerBlock(s, a, id, t = null) {
     const now = fightClock(s);
-    if (DAILY[id] && usedToday(a, id, now) >= DAILY[id]) return `${MIND_POWERS[id]} is used ${DAILY[id] === 1 ? 'once' : 'twice'} a day`;
+    const k = DAILY_KEY[id] ?? id;
+    if (DAILY[k] && usedToday(a, k, now) >= DAILY[k]) return k === 'field' ? 'A force or repulsion field is raised once a day' : `${MIND_POWERS[id]} is used ${DAILY[k] === 1 ? 'once' : 'twice'} a day`;
+    if (id === 'mental-37' && (s.turn?.moved ?? 0) > 0 && a.id === s.sequence?.activeId) return 'Reflection needs you to stand still this turn';
+    if (t && id === 'mental-7' && (t.species === 'robot' || t.kit)) return 'Density Control changes only living bodies';
     if (id === 'mental-20' && leechedToday(a, now) >= 300) return 'Life Leech has drained 300 points today';
     if (id === 'mental-25' && conditionOf(a, 'controlling')) return 'Already controlling another body';
     if (id === 'mental-25' && !s.sequence) return 'Mental Control needs turn-by-turn combat';
@@ -210,6 +222,19 @@ export function powerBlock(s, a, id, t = null) {
 function mindArea(s, a, p, rng) {
     const now = fightClock(s);
     if (p.action === 'release') { const holder = s.actors.find(x => x.id === a.controlledBy); releaseControl(s, a, holder, `${holder?.name ?? 'The controller'} lets ${a.name} go.`); return; }
+    if (p.action === 'mental-13' || p.action === 'mental-38-self') {
+        useDaily(a, 'field', now);
+        const pts = dice(5, 6, rng), label = p.action === 'mental-13' ? 'Force field' : 'Repulsion field';
+        addCondition(a, { kind: 'forceField', label, source: POWER_OF[p.action] ?? p.action, ends: { seconds: s.seconds + 3600 }, data: { points: pts, max: pts } });
+        note(s, `${a.name} raises a ${label.toLowerCase()}: it will take ${pts} damage (5d6) and lasts an hour.`);
+        return;
+    }
+    if (p.action === 'mental-37') {
+        addCondition(a, { kind: 'reflecting', label: 'Reflecting', source: 'mental-37', ends: { round: s.round + 1 }, data: {} });
+        note(s, `${a.name} stands still and concentrates, ready to turn attacks back.`);
+        return;
+    }
+    if (p.action === 'physical-4') { useDaily(a, 'physical-4', now); setDensity(s, a, 2, a); return; }
     guardsStepIn(s, a);
     if (p.action === 'mental-5') {
         useDaily(a, 'mental-5', now);
@@ -223,7 +248,7 @@ function mindArea(s, a, p, rng) {
     const range = lifeLeechRange(a);
     let room = 300 - leechedToday(a, now), total = 0;
     note(s, `${a.name} leeches life from everyone within ${range} m.`);
-    for (const t of s.actors.filter(t => t.id !== a.id && living(t) && (t.intelligent || !t.creatureKey) && dist(a, t) <= range)) {
+    for (const t of s.actors.filter(t => t.id !== a.id && living(t) && (t.intelligent || !t.creatureKey) && !t.mutations?.includes('mental-37') && dist(a, t) <= range)) {
         if (room <= 0) break;
         const n = hurt(s, t, Math.min(6, room), a, { damageType: 'leech' });
         total += n; room -= n;
@@ -255,6 +280,13 @@ function mindAttack(s, a, t, p, rng) {
         closeCard(s, card, t);
         return;
     }
+    if (action === 'mental-38') {
+        useDaily(a, 'field', now);
+        const pts = dice(5, 6, rng);
+        addCondition(t, { kind: 'trapped', label: 'Trapped in a repulsion field', source: 'mental-38', ends: { seconds: s.seconds + 3600 }, data: { points: pts, max: pts, by: a.id } });
+        note(s, `${a.name} closes a repulsion field around ${t.name} (${pts} to batter down, 5d6): it cannot leave, strike out, or be struck.`);
+        return;
+    }
     if (action === 'mental-29') {
         const ms = a.attributes?.MS ?? 10, robot = t.species === 'robot' || !!t.kit, chance = (robot ? 3 : 5) * ms, ready = (a.disruptReadyAt ?? 0) <= now, roll = die(100, rng), works = ready && roll <= chance;
         const card = openCard(s, a, t, { kind: 'mental', via: 'Molecular Disruption', hit: works, mods: [], basis: `${robot ? 'metal' : 'living being'}: ${robot ? 3 : 5} x MS ${ms} = ${chance}%` });
@@ -281,7 +313,56 @@ function mindAttack(s, a, t, p, rng) {
     closeCard(s, card, t);
 }
 // Spent by Molecular Disruption: half movement until weakUntil (campaign clock), in this and later fights that day.
-function weaken(s) { for (const a of s.actors) if (!a.weakApplied && (a.weakUntil ?? 0) > fightClock(s)) { a.weakApplied = true; a.effects = { ...a.effects, movementMultiplier: (a.effects?.movementMultiplier ?? 1) / 2 }; } }
+// Fields and density changes raised in an earlier fight within the hour (a.lasting, campaign seconds) come back.
+function restoreLasting(s) { for (const a of s.actors) { if (!a.lasting?.length) continue; for (const c of a.lasting) { const left = c.untilClock - fightClock(s); if (left <= 0 || conditionOf(a, c.kind)) continue; const { untilClock, ...rest } = c; addCondition(a, { ...rest, ends: { seconds: s.seconds + left } }); if (c.kind === 'density') a.effects = { ...a.effects, movementMultiplier: (a.effects?.movementMultiplier ?? 1) * c.data.speed }; } delete a.lasting; } }
+function weaken(s) { restoreLasting(s); for (const a of s.actors) if (!a.weakApplied && (a.weakUntil ?? 0) > fightClock(s)) { a.weakApplied = true; a.effects = { ...a.effects, movementMultiplier: (a.effects?.movementMultiplier ?? 1) / 2 }; } }
+// DENSITY CONTROL (2e numbers; Kurt 3 Dec 2026). Steps of 10%: each step denser takes 10% off size and speed and 1
+// off the to-hit roll of anyone attacking; lighter the reverse. Two steps denser also takes 3 more off puncturing and
+// slug-throwing attacks. 60 minutes. On the bar: yourself or a companion two steps denser, a foe two steps lighter.
+function setDensity(s, t, steps, by) {
+    if (t.species === 'robot' || t.kit) { note(s, `${t.name} is no living body: no change.`); return; }
+    const old = conditionOf(t, 'density');
+    if (old) t.effects = { ...t.effects, movementMultiplier: (t.effects?.movementMultiplier ?? 1) / old.data.speed };
+    const speed = 1 - steps / 10;
+    t.effects = { ...t.effects, movementMultiplier: (t.effects?.movementMultiplier ?? 1) * speed };
+    addCondition(t, { kind: 'density', label: steps > 0 ? `Denser (${steps * 10}% smaller)` : `Lighter (${-steps * 10}% larger)`, source: by.id === t.id ? 'physical-4' : 'mental-7', ends: { seconds: s.seconds + 3600 }, changes: { hitAgainst: -steps }, data: { steps, speed } });
+    note(s, `${by.name} makes ${by.id === t.id ? 'their own body' : t.name} ${steps > 0 ? 'denser' : 'lighter'}: ${steps > 0 ? 'smaller' : 'larger'} by ${Math.abs(steps) * 10}%, ${steps > 0 ? 'harder' : 'easier'} to hit (${steps > 0 ? '-' : '+'}${Math.abs(steps)}), speed ${Math.round(speed * 100)}%, for an hour.`);
+}
+const PUNCTURING = ['arrow', 'crossbow', 'spear', 'javelin', 'lance', 'polearm'];
+export const densityShield = (t, weaponId) => (conditionOf(t, 'density')?.data.steps ?? 0) >= 2 && PUNCTURING.includes(weaponId) ? -3 : 0;
+// A field's points soak what it can; spent, it collapses. Mental attacks, leeching and poison pass through.
+const THROUGH = ['mental', 'leech', 'poison'];
+function fieldSoak(s, holder, kind, amount, verb) {
+    const f = conditionOf(holder, kind); if (!f || amount <= 0) return amount;
+    const soak = Math.min(f.data.points, amount);
+    f.data = { ...f.data, points: f.data.points - soak };
+    note(s, `${verb}: ${soak} damage spent on the field (${f.data.points} left).`);
+    if (f.data.points <= 0) { removeCondition(holder, kind); note(s, `${holder.name}'s ${kind === 'trapped' ? 'prison of force' : f.label.toLowerCase()} collapses.`); }
+    return amount - soak;
+}
+// ABSORPTION (1e types, rolled at creation; lasers are heat, Kurt 3 Dec 2026): an extra store of damage of one type,
+// as large as the hit point score, kept apart from ordinary damage; it clears as ordinary damage heals (2e).
+const ABSORB_TYPES = { cold: ['cold'], heat: ['heat', 'energy', 'fire'], light: ['light'], paralysis: ['paralysis-ray'], radiation: ['radiation'], mental: ['mental'] };
+function absorb(s, t, amount, type) {
+    const k = t.effects?.absorbs; if (!k || amount <= 0 || !ABSORB_TYPES[k]?.includes(type)) return amount;
+    const room = Math.max(0, t.maxHp - (t.absorbed ?? 0)), take = Math.min(room, amount);
+    if (!take) return amount;
+    t.absorbed = (t.absorbed ?? 0) + take;
+    note(s, `${t.name} absorbs ${take} ${k} damage (${t.absorbed} of ${t.maxHp} absorbed).`);
+    return amount - take;
+}
+// REFLECTION (2e; Kurt 3 Dec 2026): standing still and concentrating, all of the damage of the first turn in which the
+// mutant is attacked goes back to the attacker, half in the second, a quarter after; a turn without attacks starts over.
+function reflect(s, t, a, amount, ctx) {
+    if (!a || a.id === t.id || amount <= 0 || ctx.reflected || !conditionOf(t, 'reflecting')) return amount;
+    const r = t.reflectStreak, n = r?.round === s.round ? r.n : r?.round === s.round - 1 ? r.n + 1 : 1;
+    t.reflectStreak = { round: s.round, n };
+    const back = Math.floor(amount * (n === 1 ? 1 : n === 2 ? .5 : .25));
+    if (!back) return amount;
+    note(s, `${t.name} reflects ${back} damage back at ${a.name}.`);
+    hurt(s, a, back, t, { ...ctx, reflected: true });
+    return amount - back;
+}
 function releaseControl(s, host, holder, text) {
     if (!host) return;
     Object.assign(host, { side: host.trueSide ?? 'right' }); delete host.controlledBy; delete host.trueSide; delete host.ally;
@@ -402,7 +483,7 @@ function robotPlan(s, a, foes, t) {
 }
 function note(s, msg) { s.log.push(msg); }
 function moveActor(s, a, p) { if (!active(a))
-    return false; const to = p.move; if (!to)
+    return false; if (conditionOf(a, 'trapped')) return true; const to = p.move; if (!to)
     return true; const path = findPath(s, a.id, to.x, to.y, p.pace ?? 'normal'); if (!path) {
     note(s, `${a.name}: planned destination blocked; remains in place.`);
     return false;
@@ -413,7 +494,10 @@ function moveActor(s, a, p) { if (!active(a))
     note(s, `${a.name} moves ${+meters.toFixed(1)} m.`);
 } return true; }
 function hurt(s, t, amount, a, ctx = {}) { const before = t.hp; if (before <= 0)
-    return 0; if (amount > 0 && t.leech?.points > 0 && fightClock(s) < t.leech.until) { const soak = Math.min(t.leech.points, amount); t.leech = { ...t.leech, points: t.leech.points - soak }; amount -= soak; note(s, `${t.name}'s leeched life soaks ${soak} damage.`); if (!amount) return 0; } if (amount > 0) t.hurtAt = s.seconds; const updated = receiveDamage(t, amount, ctx); Object.assign(t, updated); note(s, `${t.name} takes ${t.lastDamage} damage${t.side === 'left' ? ` (${before} → ${t.hp} HP)` : ''}.`); if (t.hp === 0) {
+    return 0; const type = ctx.damageType ?? 'ordinary';
+    if (!THROUGH.includes(type)) { if (a && a.id !== t.id && conditionOf(a, 'trapped')) { fieldSoak(s, a, 'trapped', amount, `${a.name} batters the repulsion field`); return 0; } amount = fieldSoak(s, t, 'trapped', amount, `The repulsion field around ${t.name} takes the blow`); amount = fieldSoak(s, t, 'forceField', amount, `${t.name}'s field takes the blow`); if (!amount) return 0; }
+    amount = reflect(s, t, a, amount, ctx); amount = absorb(s, t, amount, type); if (!amount) return 0;
+    if (amount > 0 && t.leech?.points > 0 && fightClock(s) < t.leech.until) { const soak = Math.min(t.leech.points, amount); t.leech = { ...t.leech, points: t.leech.points - soak }; amount -= soak; note(s, `${t.name}'s leeched life soaks ${soak} damage.`); if (!amount) return 0; } if (amount > 0) t.hurtAt = s.seconds; const updated = receiveDamage(t, amount, ctx); Object.assign(t, updated); note(s, `${t.name} takes ${t.lastDamage} damage${t.side === 'left' ? ` (${before} → ${t.hp} HP)` : ''}.`); if (t.hp === 0) {
     // A robot fighting with its devices is destroyed outright: no dying stroke (ruling).
     t.dying = !t.kit && !t.acted && !t.fled && a && adjacent(a, t) && t.lastDamage - before < before / 2 && t.lastDamage >= before;
     t.dyingTarget = t.dying ? a.id : null;
@@ -465,7 +549,7 @@ function makeHelpless(s, t, why, minutes) {
 }
 export function spanText(minutes) { const h = Math.floor(minutes / 60), m = minutes % 60, part = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`; return h ? (m ? `${part(h, 'hour')} ${part(m, 'minute')}` : part(h, 'hour')) : part(m, 'minute'); }
 // A paralysis rod needs bare skin: armour or a force field keeps it off (ordinary clothing is ignored; ruling).
-export const rodBlocked = t => (t.equipment?.armorId ?? 'none') !== 'none' || !!t.forceField;
+export const rodBlocked = t => (t.equipment?.armorId ?? 'none') !== 'none' || !!t.forceField || !!conditionOf(t, 'forceField');
 // The fight won, the unconscious foes are tied up at leisure: prisoners, worth their experience as if defeated.
 function takePrisoners(s) { releaseAll(s); for (const a of s.actors) if (a.side === 'right' && a.hp > 0 && !a.fled && !a.captive && helplessOf(a)?.why === 'unconscious') { a.captive = true; note(s, `${a.name} is tied up: a prisoner.`); } }
 function wake(s) {
@@ -493,7 +577,7 @@ function robotDevice(s, a, t, action, rng) {
         return;
     }
     if (action === 'slug') {
-        const r = physicalAttack({ ac: t.armorClass, hd: a.hd, damageDice: k.slug.dice, damageSides: 6, hitModifier: conditionChange(t, 'hitAgainst'), rng });
+        const r = physicalAttack({ ac: t.armorClass, hd: a.hd, damageDice: k.slug.dice, damageSides: 6, hitModifier: conditionChange(t, 'hitAgainst') + ((conditionOf(t, 'density')?.data.steps ?? 0) >= 2 ? -3 : 0), rng });
         const card = openCard(s, a, t, { kind: 'attack', via: k.slug.name, roll: r.roll, need: r.target, hit: r.hit, mods: [], basis: `${a.hd} HD vs AC ${t.armorClass}, ${Math.round(dist(a, t))} m` });
         note(s, `${a.name} → ${t.name}: ${k.slug.name} d20 ${r.roll} vs ${r.target} ${r.hit ? 'HIT' : 'MISS'}.`);
         if (!r.hit) { closeCard(s, card, t); return; }
@@ -577,7 +661,7 @@ function attack(s, a, t, p, rng) {
     }
     if (action === 'weapon') {
         const f = weaponFatigue(a), w = getWeapon(a.equipment.weaponId), card = openCard(s, a, t, { kind: 'attack', via: w.name, mode: p.mode, note: p.secondBlow ?? null });
-        const r = equipmentAttack({ character: a, weaponId: a.equipment.weaponId, targetAC: ac, large: t.large, distance: d, mode: p.mode, fatigue: f, situation: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + conditionChange(t, 'hitAgainst'), rng });
+        const r = equipmentAttack({ character: a, weaponId: a.equipment.weaponId, targetAC: ac, large: t.large, distance: d, mode: p.mode, fatigue: f, situation: (own?.hit ?? 0) + conditionChange(a, 'hitModifier') + conditionChange(t, 'hitAgainst') + densityShield(t, a.equipment?.weaponId), rng });
         resultRoll(s, a, t, r);
         if (f)
             note(s, `Fatigue reduces weapon class by ${f}.`);
@@ -727,6 +811,13 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
 } if (MIND_AREA.includes(p.action)) {
     mindArea(s, a, p, rng);
     return;
+} if (p.action === 'mental-7') {
+    const t = s.actors.find(x => x.id === p.targetId);
+    if (!t || t.hp <= 0) { note(s, `${a.name}: no one to change there.`); return; }
+    useDaily(a, 'mental-7', fightClock(s));
+    if (t.side !== a.side) guardsStepIn(s, a);
+    setDensity(s, t, t.side === a.side ? 2 : -2, a);
+    return;
 } if (p.action === 'rouse' || p.action === 'tieUp') {
     const t = s.actors.find(x => x.id === p.targetId);
     if (!t || t.hp <= 0 || t.captive || !adjacent(a, t) || helplessOf(t)?.why !== 'unconscious') { note(s, `${a.name}: no one to ${p.action === 'rouse' ? 'rouse' : 'tie up'} there.`); return; }
@@ -857,7 +948,10 @@ export const REACTIONS = Object.freeze([[2, 'extremely hostile'], [5, 'hostile']
 export function reactionLabel(score) { return REACTIONS.find(([max]) => score <= max)[1]; }
 // The Charisma and character-type adjustments assume the two sides can communicate (p.8); without that the roll is unadjusted.
 function reactionRoll(s, bonus, rng) {
-    const p = pc(s), rolled = dice(2, 6, rng), modifier = (s.meeting?.speaks === false ? 0 : charisma(Math.min(18, Math.max(3, p.attributes.CH))).reaction + (p.species === 'animal' ? 0 : -1)) + bonus + (s.meeting?.bonus ?? 0), score = Math.min(12, Math.max(2, rolled + modifier));
+    const p = pc(s), hostile = p.mutations?.includes('mental-17'), rolled = dice(2, 6, rng), modifier = (s.meeting?.speaks === false ? 0 : charisma(Math.min(18, Math.max(3, p.attributes.CH))).reaction + (p.species === 'animal' ? 0 : -1)) + bonus + (s.meeting?.bonus ?? 0) + (hostile ? -3 : 0);
+    let score = Math.min(12, Math.max(2, rolled + modifier));
+    // HOSTILITY FIELD (defect; 2e): -3 to reactions, and anyone within 30 m failing a check against 2 x IN picks a fight.
+    if (hostile) for (const a of s.actors.filter(a => a.side === 'right' && active(a) && dist(p, a) <= 30)) { const c = attributeCheck(a.attributes?.IN ?? 10, 2, rng); if (!c.success) { note(s, `${a.name} grows quarrelsome in ${p.name}'s hostility field (2 x IN: d100 ${c.roll} vs ${c.target}) and picks a fight.`); score = 2; break; } }
     return { rolled, modifier, score, label: reactionLabel(score) };
 }
 function them(s) { const list = s.actors.filter(a => a.side === 'right' && active(a)), name = s.creatureName ?? CREATURES[list[0]?.creatureKey]?.name ?? 'creature', many = list.length > 1; return { who: many ? `The ${s.creaturePlural ?? name + 's'}` : `The ${name}`, many }; }
@@ -945,7 +1039,21 @@ else if (enemies(s).every(a => !active(a))) {
 else
     note(s, `Encounter ended: ${s.status}${s.xpAwarded ? `, ${s.xpAwarded} XP` : ''}.`); }
 export function beginInteractive(state, { rng = Math.random } = {}) { if (state.turn || state.status !== 'active')
-    return clone(state); const s = migrateConditions(clone(state)); s.revision = (s.revision ?? 0) + 1; openHalf(s, rng); return s; }
+    return clone(state); const s = migrateConditions(clone(state)); s.revision = (s.revision ?? 0) + 1; startDefects(s, rng); if (s.status === 'active') openHalf(s, rng); return s; }
+// Defects that strike as a fight opens. FEAR IMPULSE (2e numbers): meeting the object of the fear, the survivor flees
+// for 1d20 minutes (the side withdraws), or, surprised and unable to get away, falls unconscious for 1d8 minutes.
+// EPILEPSY (1e, with 2e's Seizures numbers; ruled on surprise): 2% when surprised, 1d10 minutes unable to act.
+function startDefects(s, rng) {
+    if (s.defectsChecked) return; s.defectsChecked = true;
+    const p = pc(s); if (!p || !active(p)) return;
+    const fear = p.effects?.fearOf;
+    const feared = fear && s.actors.find(a => a.side === 'right' && a.hp > 0 && (a.creatureKey === fear.key || fear.key === 'robot' && (a.species === 'robot' || a.kit)));
+    if (feared) {
+        if (s.order?.leftSurprised) { const m = die(8, rng); note(s, `${p.name} is gripped by terror at the sight of ${feared.name} and, caught unawares, cannot flee.`); makeHelpless(s, p, 'unconscious', m); }
+        else { const m = die(20, rng); s.status = 'withdrawn'; s.feared = { minutes: m }; note(s, `${p.name} is gripped by terror at the sight of ${feared.name} and flees for ${m} minute${m === 1 ? '' : 's'}.`); return; }
+    }
+    if (p.mutations?.includes('mental-11') && s.order?.leftSurprised && die(100, rng) <= 2) { const m = die(10, rng); note(s, `Surprised, ${p.name} suffers an epileptic seizure.`); makeHelpless(s, p, 'in a seizure', m); }
+}
 const paceRank = { normal: 0, trot: 1, charge: 2, maximum: 3 };
 export function effectivePace(s, requested = 'normal') { if (!Object.hasOwn(paceRank, requested))
     throw Error('Unknown pace'); const old = s.turn?.pace ?? 'normal'; return paceRank[requested] > paceRank[old] ? requested : old; }
@@ -979,6 +1087,7 @@ export function interactiveCommand(state, command, opts = {}) { const s = comman
 function commandStep(state, command, { rng = Math.random } = {}) { if (state.status !== 'active' || !state.turn)
     throw Error('No active player turn'); if (command.expectedRevision !== state.revision)
     throw Error('Stale combat action'); const s = migrateConditions(clone(state)), p = activeCombatant(s); if (!p) throw Error('No active combatant'); if (s.meeting?.open && command.type !== 'meet') throw Error('Decide how to meet them first: talk, attack or back away'); if (command.type === 'move') {
+    if (conditionOf(p, 'trapped')) throw Error('Held in a repulsion field: you cannot leave it');
     const pace = effectivePace(s, command.pace), path = interactivePath(s, command.x, command.y, pace);
     if (!path?.length)
         throw Error('Destination unreachable or movement already finished');
@@ -1107,7 +1216,7 @@ function openSequence(s) {
 }
 export function beginSequenced(state, {rng=Math.random}={}) {
     if (state.turn || state.status !== 'active') return clone(state);
-    const s = migrateConditions(clone(state)); s.revision=(s.revision??0)+1; openHalf(s,rng,true); return s;
+    const s = migrateConditions(clone(state)); s.revision=(s.revision??0)+1; startDefects(s, rng); if (s.status === 'active') openHalf(s,rng,true); return s;
 }
 function advanceSequence(s,rng) {
     const q=s.sequence, a=activeCombatant(s);

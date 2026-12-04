@@ -99,6 +99,10 @@ export function assignWorkshopDefects(base, generation, rng = Math.random) {
         next.tallerRoll = die(6, rng);
         next.skinRoll = die(4, rng);
         next.quillRoll = die(2, rng);
+        // Absorption's damage type (d6) and Fear Impulse's object (d6, then d100 for which one) (v0.6.79).
+        next.absorbRoll = die(6, rng);
+        next.fearRoll = die(6, rng);
+        next.fearPick = die(100, rng);
     }
     next.refereeDefects = mutationSlots(base, next).filter(s => s.defectOnly).map(s => {
         const choices = (s.kind === 'either' ? [...PHYSICAL, ...MENTAL] : s.kind === 'physical' ? PHYSICAL : s.kind === 'mental' ? MENTAL : PLANT).filter(e => e.defect && !held.has(e.id));
