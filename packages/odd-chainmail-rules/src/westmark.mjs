@@ -3,7 +3,7 @@
  *
  * A Saxon-sized kingdom (Wessex, about 400 land hexes at 5 miles a hex) on a sheet of 28 columns by
  * 22 rows, flat-topped axial hexes with Langstead at (0,0). The Grey Water lies along the south-west;
- * the Foss runs from the Fells past Langstead's ford to the sea at Fossmouth. The Westmark was the
+ * the Foss comes down from Hartwold through the Fells, past Langstead's ford to the sea at Fossmouth. The Westmark was the
  * west march of Ambrey and threw off its king within living memory: Ambrey fills the east edge,
  * Hartwold the hills beyond the Fells to the north, Sælond the south-east coast, and the Wild the
  * north-west, where no king rules. The neighbours are a band of land and a town or two each.
@@ -45,8 +45,11 @@ export const PLACES = Object.freeze({
   Dunholm: { q: -9, r: 2, kind: "ruin", realm: "wild", desc: "A hill-fort in the Wild, held by nobody for a hundred years, or by something." },
 });
 
-/** The Foss, from the Fells to the sea, as a chain of river hexes; the five hexes south of Langstead are the original key. */
+/** The Foss, from Hartwold to the sea, as a chain of river hexes; the five hexes south of Langstead are the original key.
+ *  It rises in Hartwold beyond the north edge and cuts south through the Fells east of the Barrows (Kurt, 4 Dec 2026:
+ *  the Hartwold river on the regional map and the Foss are one river), then runs as before past Langstead's ford. */
 export const FOSS = Object.freeze([
+  [6, -13], [6, -12], [6, -11], [6, -10], [6, -9], [6, -8], [6, -7], [6, -6],
   [5, -5], [4, -4], [4, -3], [3, -2], [2, -1], [1, 0], [0, 1], [-1, 1], [-2, 1], [-3, 2], [-3, 3], [-4, 4], [-4, 5], [-5, 6], [-5, 7],
 ].map(([q, r]) => key(q, r)));
 /** The Ambre, Ambrey's river, running south to the Sæling coast. */
@@ -185,6 +188,7 @@ function runSelfTests() {
   ok(w.hexes["0,0"].place === "Langstead" && w.hexes["0,0"].ford && w.hexes["2,-2"].place === "Fosscraig" && w.hexes["2,-2"].t === "mountains" && w.hexes["-2,0"].place === "Kingwold" && w.hexes["-2,0"].t === "woods", "the three old places as they were");
   ok(w.hexes["3,-3"].t === "mountains" && w.hexes["-3,0"].t === "woods", "the old key's lie of the land near Langstead holds");
   ok(["0,1", "-1,1", "1,0", "-2,1", "2,-1"].every((k) => w.hexes[k].t === "river"), "the five river hexes south of Langstead");
+  ok(["6,-13", "6,-10", "6,-7", "6,-6", "5,-5"].every((k) => w.hexes[k].t === "river") && w.hexes["6,-13"].realm === "hartwold", "the Foss comes down from Hartwold through the Fells (one river with the Hartwold river)");
   ok(w.hexes["-5,7"].t === "river" && w.hexes["-4,7"].place === "Fossmouth" && w.hexes["-4,7"].t !== "sea", "the Foss reaches the sea beside Fossmouth");
   const sameRealm = Object.values(w.hexes).filter((h) => h.t !== "sea" && h.t !== "river").map((h) => h.realm);
   ok(sameRealm.includes("westmark") && sameRealm.includes("ambrey") && sameRealm.includes("hartwold") && sameRealm.includes("saelond") && sameRealm.includes("wild"), "five realms on the sheet");
