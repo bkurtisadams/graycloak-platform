@@ -4,7 +4,7 @@ import { activationQueue, freshTurn, activeCombatant, eligibleCombatant } from '
 import { COVER, flood, deploy } from './battlefield.js';
 import { addCondition, removeCondition, conditionOf, conditionEnded, conditionChange, conditionMods, helplessOf, poisonOf, willForceOf, helplessCondition, poisonCondition, willForceCondition, exposedCondition, migrateConditions } from './conditions.js';
 import { weaponDamageProfile } from './equipment.js';
-import { attributeCheck, dexterityHitModifier, antidoteChance, die, dice, charisma, initiative, physicalAttack, integer, naturalTarget, mentalBlast, characterMovement, receiveDamage, bleedingRound, bindWounds, totalHealing, radiation, characterHazard, physicalPower, PHYSICAL_POWER_RULES, getWeapon, getArmor, equipmentAttack, deriveCharacter, generateCharacter, mutationDraft, laserAttack } from './index.js';
+import { attributeCheck, mentalAttack, dexterityHitModifier, antidoteChance, die, dice, charisma, initiative, physicalAttack, integer, naturalTarget, mentalBlast, characterMovement, receiveDamage, bleedingRound, bindWounds, totalHealing, radiation, characterHazard, physicalPower, PHYSICAL_POWER_RULES, getWeapon, getArmor, equipmentAttack, deriveCharacter, generateCharacter, mutationDraft, laserAttack } from './index.js';
 export const GRID_METERS = 3;
 export const CREATURES = Object.freeze({
     badder: { name: 'Badder', meeting: 'roll', speaks: true, ac: 4, hd: 6, move: 12, ms: 16, dx: 18, intelligent: true, weapon: 'club', large: false, notes: 'Empathic and keen-nosed, but hard of hearing. They fight with clubs.' },
@@ -96,7 +96,7 @@ export function availableActions(a) { const out = [{ id: 'weapon', label: a.equi
     out.push({ id: 'mental-24', label: 'Mental Blast' }); if (a.effects.totalHealing)
     out.push({ id: 'heal', label: 'Total Healing' }); for (const id of poweredIds)
     if (a.mutations.includes(id))
-        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
+        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.species !== 'robot') for (const [id, label] of Object.entries(MIND_POWERS)) if (a.mutations?.includes(id)) out.push({ id, label }); if (a.controlledBy) out.push({ id: 'release', label: 'Release control' }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
 // A character who has not taken the day's rest suffers "a double fatigue loss during combat" (ROUTE MOVEMENT).
 function weaponFatigue(a) { return fatigueFactor({ weaponId: a.equipment?.weaponId, armorAC: getArmor(a.equipment?.armorId ?? 'none').ac, rounds: a.fightRounds + 1, rest: a.rest, PS: a.attributes.PS, synthetic: a.species === 'robot' }) * (a.exhausted ? 2 : 1); }
 // The one fatigue reading for every display: the factor the attack matrix uses, and what it means for the weapon in hand.
@@ -117,7 +117,7 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
     throw Error('Action unavailable'); const pace = p.pace ?? 'normal'; if (!Object.hasOwn(MOVEMENT_PACES, pace))
     throw Error('Unknown pace'); const to = p.move ?? { x: a.x, y: a.y }; const path = findPath(s, a.id, to.x, to.y, pace); if (path === null)
     throw Error('Destination unreachable'); if (path.length && ['rest', 'bind', 'heal'].includes(p.action))
-    throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance', 'rouse', 'tieUp'].includes(p.action); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
+    throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance', 'rouse', 'tieUp', ...MIND_AREA].includes(p.action); if (MIND_AREA.includes(p.action) && powerBlock(s, a, p.action)) throw Error(powerBlock(s, a, p.action)); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
     throw Error('Invalid weapon attack mode'); if (p.action === 'weapon' && getWeapon(a.equipment.weaponId).wc <= weaponFatigue(a))
     throw Error('Too fatigued to attack with this weapon; rest first'); if (path.length && pace !== 'normal' && a.species !== 'robot' && (p.action === 'weapon' && mode === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33'].includes(p.action)))
     throw Error('Cannot use that ranged attack while trotting or charging (or moving at maximum speed)'); if (attacks) {
@@ -131,6 +131,8 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
         throw Error('Target out of range');
     if (p.action === 'knockout' && knockoutBlock(a, t))
         throw Error(knockoutBlock(a, t));
+    if (MIND_RANGE[p.action] && powerBlock(s, a, p.action, t))
+        throw Error(powerBlock(s, a, p.action, t));
     if (!lineOfSight(s, projected, t))
         throw Error('Line of sight blocked');
     if (p.action === 'laser' && a.artifact.functioning === false)
@@ -180,9 +182,126 @@ function guardsStepIn(s, a) {
         note(s, `${b.name} steps in to subdue ${a.side === 'left' ? `${a.name} and companions` : `the ${a.name.replace(/ \d+$/, '')}s`}, who struck first.`);
     }
 }
+// MIND POWERS (1e mutations, 2e where 1e is silent; Kurt's rulings 3 Dec 2026). None works on robots except
+// Molecular Disruption. Daily uses are kept in a.powerUses (fight-clock seconds), carried between fights.
+const MIND_POWERS = { 'mental-5': 'Death Field', 'mental-20': 'Life Leech', 'mental-35': 'Pyrokinesis', 'mental-4': 'Cryokinesis', 'mental-29': 'Molecular Disruption', 'mental-25': 'Mental Control' };
+const MIND_RANGE = { 'mental-35': 25, 'mental-4': 25, 'mental-29': 30, 'mental-25': 15 }, MIND_AREA = ['mental-5', 'mental-20', 'release'];
+const DAILY = { 'mental-5': 2, 'mental-25': 1 };
+const usedToday = (a, id, now) => (a.powerUses?.[id] ?? []).filter(t => t <= now && now - t < 86400).length;
+function useDaily(a, id, now) { a.powerUses = { ...a.powerUses, [id]: [...(a.powerUses?.[id] ?? []).filter(t => now - t < 7 * 86400), now] }; }
+const leechedToday = (a, now) => (a.leechLog ?? []).filter(x => now - x.t < 86400).reduce((n, x) => n + x.n, 0);
+export const lifeLeechRange = a => 10 + 3 * Math.floor((a.attributes?.MS ?? 10) / 4);
+const living = t => t.hp > 0 && !t.fled && !t.captive && t.species !== 'robot' && !t.kit;
+export function powerBlock(s, a, id, t = null) {
+    const now = fightClock(s);
+    if (DAILY[id] && usedToday(a, id, now) >= DAILY[id]) return `${MIND_POWERS[id]} is used ${DAILY[id] === 1 ? 'once' : 'twice'} a day`;
+    if (id === 'mental-20' && leechedToday(a, now) >= 300) return 'Life Leech has drained 300 points today';
+    if (id === 'mental-25' && conditionOf(a, 'controlling')) return 'Already controlling another body';
+    if (id === 'mental-25' && !s.sequence) return 'Mental Control needs turn-by-turn combat';
+    if (id === 'release' && !a.controlledBy) return 'Not under mental control';
+    if (t && id !== 'mental-29' && (t.species === 'robot' || t.kit)) return `${MIND_POWERS[id]} has no effect on robots`;
+    if (t && id === 'mental-29' && t.large) return `${t.name} is too massive to disrupt (over 50 kg)`;
+    return '';
+}
+// Death Field: everyone within 20 m, friend and foe, drained to 1 hit point; the user lies drained d20 rounds (1e),
+// twice a day (2e). Life Leech: an action each round (2e), 6 points from every intelligent being within 10 m + 3 m
+// per 4 MS (1e), friend and foe; it heals the user's damage first, the rest is leeched life that soaks damage first
+// and fades after 24 hours; 300 points a day at most (2e).
+function mindArea(s, a, p, rng) {
+    const now = fightClock(s);
+    if (p.action === 'release') { const holder = s.actors.find(x => x.id === a.controlledBy); releaseControl(s, a, holder, `${holder?.name ?? 'The controller'} lets ${a.name} go.`); return; }
+    guardsStepIn(s, a);
+    if (p.action === 'mental-5') {
+        useDaily(a, 'mental-5', now);
+        note(s, `${a.name} unleashes a Death Field: everyone within 20 m is drained.`);
+        for (const t of s.actors.filter(t => t.id !== a.id && living(t) && t.hp > 1 && dist(a, t) <= 20)) { t.hp = 1; t.hurtAt = s.seconds; note(s, `${t.name} is drained to 1 hit point.`); }
+        const r = die(20, rng);
+        addCondition(a, helplessCondition('drained', s.seconds + r * 10, 'mental-5'));
+        note(s, `${a.name} lies on the ground, nearly unconscious, for ${r} round${r === 1 ? '' : 's'}.`);
+        return;
+    }
+    const range = lifeLeechRange(a);
+    let room = 300 - leechedToday(a, now), total = 0;
+    note(s, `${a.name} leeches life from everyone within ${range} m.`);
+    for (const t of s.actors.filter(t => t.id !== a.id && living(t) && (t.intelligent || !t.creatureKey) && dist(a, t) <= range)) {
+        if (room <= 0) break;
+        const n = hurt(s, t, Math.min(6, room), a, { damageType: 'leech' });
+        total += n; room -= n;
+    }
+    const heal = Math.min(total, a.maxHp - a.hp), extra = total - heal;
+    a.hp += heal;
+    if (extra) a.leech = { points: (fightClock(s) < (a.leech?.until ?? 0) ? a.leech.points : 0) + extra, until: now + 86400 };
+    a.leechLog = [...(a.leechLog ?? []).filter(x => now - x.t < 86400), { t: now, n: total }];
+    note(s, total ? `${a.name} drains ${total} points: ${heal} heal${heal === 1 ? 's' : ''} ${a.name}${extra ? `, ${extra} held as leeched life (24 hours)` : ''}.` : 'No one in range to drain.');
+}
+// Pyrokinesis / Cryokinesis (1e, 25 m): 1d6 the first round, a die more each round the mutant keeps on the same target,
+// 10d6 from the 10th round on (2e). Anything else, moving or being hurt breaks the concentration. No effect on robots.
+// Molecular Disruption (1e): living 5% per point of MS, robots 3%; nothing over 50 kg (large). Whether it works or
+// not the user drops to 1 hit point and half movement for a day, and it cannot work again for a hidden d6 days.
+// Mental Control (1e; once a day): a mental attack within 15 m. The host fights on the user's side, played by the
+// user, while the user's own body lies motionless; the user shares the host's knock-out or death, and may let go.
+function mindAttack(s, a, t, p, rng) {
+    const action = p.action, now = fightClock(s);
+    guardsStepIn(s, a);
+    if (action === 'mental-35' || action === 'mental-4') {
+        const f = a.focus, moved = (p.path?.length ?? 0) > 0 || (s.turn?.moved ?? 0) > 0 && a.id === s.sequence?.activeId;
+        const keep = !!f && f.id === action && f.targetId === t.id && f.round === s.round - 1 && !moved && (a.hurtAt ?? -1) <= f.at;
+        const n = keep ? Math.min(10, f.dice + 1) : 1, k = n * doubled(a), heat = action === 'mental-35';
+        a.focus = { id: action, targetId: t.id, round: s.round, at: s.seconds, dice: n };
+        const card = openCard(s, a, t, { kind: 'mental', via: heat ? 'Pyrokinesis' : 'Cryokinesis', hit: true, mods: [], basis: `round ${n} of concentration on ${t.name}${n === 10 ? ' (full)' : ''}` });
+        note(s, `${a.name} ${keep ? 'keeps concentrating' : 'concentrates'} on ${t.name}: ${k}d6 ${heat ? 'heat' : 'cold'}.`);
+        hurt(s, t, dice(k, 6, rng), a, { damageType: heat ? 'heat' : 'cold', damageDice: k });
+        card.damage = { dice: `${k}d6${doubled(a) === 2 ? ' (Will Force)' : ''}`, total: t.lastDamage };
+        closeCard(s, card, t);
+        return;
+    }
+    if (action === 'mental-29') {
+        const ms = a.attributes?.MS ?? 10, robot = t.species === 'robot' || !!t.kit, chance = (robot ? 3 : 5) * ms, ready = (a.disruptReadyAt ?? 0) <= now, roll = die(100, rng), works = ready && roll <= chance;
+        const card = openCard(s, a, t, { kind: 'mental', via: 'Molecular Disruption', hit: works, mods: [], basis: `${robot ? 'metal' : 'living being'}: ${robot ? 3 : 5} x MS ${ms} = ${chance}%` });
+        if (works) { t.hp = 0; t.dying = false; t.disintegrated = true; note(s, `${a.name} disrupts ${t.name}: nothing remains.`); card.effect = 'disrupted: nothing remains'; }
+        else { note(s, `${a.name}'s Molecular Disruption on ${t.name} fails.`); card.effect = 'fails'; }
+        closeCard(s, card, t);
+        a.disruptReadyAt = now + die(6, rng) * 86400;
+        if (a.hp > 1) a.hp = 1;
+        a.weakUntil = now + 86400;
+        weaken(s);
+        note(s, `${a.name} is spent: 1 hit point and half movement for a day.`);
+        return;
+    }
+    useDaily(a, 'mental-25', now);
+    const r = mentalAttack({ attackerMS: a.attributes?.MS ?? 10, defenderMS: t.effects?.mentalResistance ?? t.attributes?.MS ?? 10, rng });
+    const card = openCard(s, a, t, { kind: 'mental', via: 'Mental Control', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit, mods: [], basis: `MS ${a.attributes?.MS ?? '?'} vs MS ${t.effects?.mentalResistance ?? t.attributes?.MS ?? '?'} (mental attack matrix)` });
+    if (r.hit) {
+        Object.assign(t, { controlledBy: a.id, trueSide: t.side, side: a.side, ally: true, acted: true });
+        addCondition(a, { kind: 'controlling', label: `Controlling ${t.name}`, source: 'mental-25', ends: {}, data: { targetId: t.id } });
+        addCondition(a, helplessCondition('in another body', s.seconds + 7 * 86400, 'mental-25'));
+        note(s, `${a.name} takes over ${t.name}'s body; ${a.name}'s own body lies motionless.`);
+        card.effect = `${t.name} is controlled`;
+    } else note(s, `${t.name} resists ${a.name}'s Mental Control.`);
+    closeCard(s, card, t);
+}
+// Spent by Molecular Disruption: half movement until weakUntil (campaign clock), in this and later fights that day.
+function weaken(s) { for (const a of s.actors) if (!a.weakApplied && (a.weakUntil ?? 0) > fightClock(s)) { a.weakApplied = true; a.effects = { ...a.effects, movementMultiplier: (a.effects?.movementMultiplier ?? 1) / 2 }; } }
+function releaseControl(s, host, holder, text) {
+    if (!host) return;
+    Object.assign(host, { side: host.trueSide ?? 'right' }); delete host.controlledBy; delete host.trueSide; delete host.ally;
+    if (holder) { removeCondition(holder, 'controlling'); if (helplessOf(holder)?.why === 'in another body') removeCondition(holder, 'helpless'); }
+    if (text) note(s, text);
+}
+// The controller shares the host's fate (1e): knocked out with it, or dead with it.
+function controlLink(s, host, fate, seconds = 0) {
+    if (!host.controlledBy) return;
+    const holder = s.actors.find(x => x.id === host.controlledBy);
+    releaseControl(s, host, holder, null);
+    if (!holder) return;
+    if (fate === 'dies') { holder.hp = 0; holder.dying = false; note(s, `${holder.name} dies with the body ${holder.name} held.`); }
+    else { addCondition(holder, helplessCondition('unconscious', s.seconds + seconds, 'mental-25')); note(s, `${holder.name} is knocked out with ${host.name}.`); }
+}
+function releaseAll(s) { for (const h of s.actors.filter(x => x.controlledBy)) { const holder = s.actors.find(x => x.id === h.controlledBy); releaseControl(s, h, holder, `${holder?.name ?? 'The controller'} returns to ${holder ? 'their own' : 'its'} body; ${h.name} is free.`); } }
 function attackInRange(a, t, action, mode) { const d = dist(a, t); if (action === 'knockout')
     return mode === 'missile' ? KO_MISSILES.includes(a.equipment?.weaponId) && d <= 2 * (getWeapon(a.equipment.weaponId).range ?? 0) : adjacent(a, t); if (action === 'rouse' || action === 'tieUp')
-    return adjacent(a, t); if (action === 'laser')
+    return adjacent(a, t); if (MIND_RANGE[action])
+    return d <= MIND_RANGE[action]; if (action === 'laser')
     return d <= 200; if (action === 'weapon') {
     const w = getWeapon(a.equipment.weaponId);
     return mode === 'missile' ? d <= 2 * (w.range ?? 0) : adjacent(a, t);
@@ -294,11 +413,12 @@ function moveActor(s, a, p) { if (!active(a))
     note(s, `${a.name} moves ${+meters.toFixed(1)} m.`);
 } return true; }
 function hurt(s, t, amount, a, ctx = {}) { const before = t.hp; if (before <= 0)
-    return 0; const updated = receiveDamage(t, amount, ctx); Object.assign(t, updated); note(s, `${t.name} takes ${t.lastDamage} damage${t.side === 'left' ? ` (${before} → ${t.hp} HP)` : ''}.`); if (t.hp === 0) {
+    return 0; if (amount > 0 && t.leech?.points > 0 && fightClock(s) < t.leech.until) { const soak = Math.min(t.leech.points, amount); t.leech = { ...t.leech, points: t.leech.points - soak }; amount -= soak; note(s, `${t.name}'s leeched life soaks ${soak} damage.`); if (!amount) return 0; } if (amount > 0) t.hurtAt = s.seconds; const updated = receiveDamage(t, amount, ctx); Object.assign(t, updated); note(s, `${t.name} takes ${t.lastDamage} damage${t.side === 'left' ? ` (${before} → ${t.hp} HP)` : ''}.`); if (t.hp === 0) {
     // A robot fighting with its devices is destroyed outright: no dying stroke (ruling).
     t.dying = !t.kit && !t.acted && !t.fled && a && adjacent(a, t) && t.lastDamage - before < before / 2 && t.lastDamage >= before;
     t.dyingTarget = t.dying ? a.id : null;
     note(s, `${t.name} falls${t.dying ? ' (close-range dying stroke eligible)' : ''}.`);
+    controlLink(s, t, 'dies');
 } return before - t.hp; }
 function advanceMS(s, a, key) { if (a.species === 'robot' || a.mutations.includes('mental-27'))
     return; a[key] = (a[key] ?? 0) + 1; if (a[key] % (a.effects.mentalGainEvery ?? 5) === 0 && a.attributes.MS < 18) {
@@ -341,12 +461,13 @@ function makeHelpless(s, t, why, minutes) {
     const m = Math.max(1, minutes);
     addCondition(t, helplessCondition(why, s.seconds + m * 60));
     note(s, `${t.name} is ${why} for ${spanText(m)}.`);
+    if (why.includes('unconscious')) controlLink(s, t, 'unconscious', m * 60);
 }
 export function spanText(minutes) { const h = Math.floor(minutes / 60), m = minutes % 60, part = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`; return h ? (m ? `${part(h, 'hour')} ${part(m, 'minute')}` : part(h, 'hour')) : part(m, 'minute'); }
 // A paralysis rod needs bare skin: armour or a force field keeps it off (ordinary clothing is ignored; ruling).
 export const rodBlocked = t => (t.equipment?.armorId ?? 'none') !== 'none' || !!t.forceField;
 // The fight won, the unconscious foes are tied up at leisure: prisoners, worth their experience as if defeated.
-function takePrisoners(s) { for (const a of s.actors) if (a.side === 'right' && a.hp > 0 && !a.fled && !a.captive && helplessOf(a)?.why === 'unconscious') { a.captive = true; note(s, `${a.name} is tied up: a prisoner.`); } }
+function takePrisoners(s) { releaseAll(s); for (const a of s.actors) if (a.side === 'right' && a.hp > 0 && !a.fled && !a.captive && helplessOf(a)?.why === 'unconscious') { a.captive = true; note(s, `${a.name} is tied up: a prisoner.`); } }
 function wake(s) {
     for (const a of s.actors) { const c = conditionOf(a, 'helpless'); if (c && a.hp > 0 && conditionEnded(c, s)) { note(s, `${a.name} ${c.data.why === 'unconscious' ? 'comes round' : 'can move again'}.`); removeCondition(a, 'helpless'); a.stun = 0; } }
 }
@@ -416,6 +537,10 @@ function attack(s, a, t, p, rng) {
     const directed = PHYSICAL_POWER_RULES[{ 'plant-16': 'physical-10', 'plant-33': 'physical-42' }[action] ?? action], rolled = ['laser', 'weapon', 'natural', 'plant-8', 'knockout'].includes(action) || !!directed && !directed.area, behind = rolled && !adjacent(a, t) ? coverOf(s, t) : null, shelter = behind?.solid ? behind : null, own = shelter ? { hit: shelter.hit } : null, ac = t.armorClass;
     if (shelter)
         note(s, `${t.name} is in solid cover: ${shelter.hit} to hit from a distance.`);
+    if (MIND_RANGE[action]) {
+        mindAttack(s, a, t, p, rng);
+        return;
+    }
     if (action === 'knockout') {
         const why = knockoutBlock(a, t);
         if (why) { note(s, `${a.name}: ${why}.`); return; }
@@ -599,6 +724,9 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
         note(s, `${a.name} uses Total Healing: ${before} to ${a.hp} HP.`);
     }
     return;
+} if (MIND_AREA.includes(p.action)) {
+    mindArea(s, a, p, rng);
+    return;
 } if (p.action === 'rouse' || p.action === 'tieUp') {
     const t = s.actors.find(x => x.id === p.targetId);
     if (!t || t.hp <= 0 || t.captive || !adjacent(a, t) || helplessOf(t)?.why !== 'unconscious') { note(s, `${a.name}: no one to ${p.action === 'rouse' ? 'rouse' : 'tie up'} there.`); return; }
@@ -613,7 +741,8 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
 catch (err) {
     note(s, `${a.name}: ${err.message}`);
 } a.fightRounds++; }
-export function resolveRound(state, plan, { rng = Math.random } = {}) {
+export function resolveRound(state, plan, opts = {}) { const s = roundStep(state, plan, opts); if (s !== state && s.status !== 'active') releaseAll(s); return s; }
+function roundStep(state, plan, { rng = Math.random } = {}) {
     const playerPlan = planPlayer(state, plan), s = migrateConditions(clone(state)), p = s.actors.find(a => a.id === 'player');
     const starting = s.actors.filter(active).map(a => a.id);
     for (const a of s.actors) {
@@ -745,7 +874,7 @@ export function meetingOptions(s) {
     if (!m?.open || s.status !== 'active') return null;
     return { talk: m.speaks && !m.talked, gift: m.speaks, attack: true, leave: true, result: m.result };
 }
-function openHalf(s, rng, sequence = false) { for (const a of s.actors) {
+function openHalf(s, rng, sequence = false) { weaken(s); for (const a of s.actors) {
     a.acted = false;
     a.dying = false;
     if (moraleDue(s, a)) {
@@ -845,7 +974,9 @@ export function interactivePlan(s, action, targetId, mode) { if (s.status !== 'a
 } if (s.turn.moved && ['rest', 'bind', 'heal'].includes(action))
     throw Error('Cannot combine this action with movement'); if (s.turn.moved && s.turn.pace !== 'normal' && s.turn.pace && p.species !== 'robot' && (action === 'weapon' && (mode ?? modeFor(p)) === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33'].includes(action)))
     throw Error('Cannot use that attack after trotting or charging (or moving at maximum speed)'); return validatePlan(s, p, { action, targetId, mode }); }
-export function interactiveCommand(state, command, { rng = Math.random } = {}) { if (state.status !== 'active' || !state.turn)
+// A fight that ends with a body under Mental Control gives it back first.
+export function interactiveCommand(state, command, opts = {}) { const s = commandStep(state, command, opts); if (s !== state && s.status !== 'active') releaseAll(s); return s; }
+function commandStep(state, command, { rng = Math.random } = {}) { if (state.status !== 'active' || !state.turn)
     throw Error('No active player turn'); if (command.expectedRevision !== state.revision)
     throw Error('Stale combat action'); const s = migrateConditions(clone(state)), p = activeCombatant(s); if (!p) throw Error('No active combatant'); if (s.meeting?.open && command.type !== 'meet') throw Error('Decide how to meet them first: talk, attack or back away'); if (command.type === 'move') {
     const pace = effectivePace(s, command.pace), path = interactivePath(s, command.x, command.y, pace);
