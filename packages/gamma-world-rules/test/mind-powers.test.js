@@ -45,6 +45,7 @@ test('Pyrokinesis: a die more each round on the same target; another action brea
     const hurtNow = structuredClone(s); hurtNow.actors[0].hurtAt = hurtNow.seconds + 1;
     const broke = cmd(end(hurtNow), { type: 'attack', action: 'mental-35', targetId: b.id }, () => .99);
     assert.equal(broke.cards.at(-1).damage.dice, '1d6', 'being hurt breaks the concentration');
+    assert.match(broke.log.join(' '), /hurt since last round: back to 1d6/, 'the log says why');
     const f = structuredClone(s); f.actors[0].focus.dice = 10;
     const t = end(f); const g = cmd(t, { type: 'attack', action: 'mental-35', targetId: b.id }, () => .99);
     if (g.actors[0].focus.dice === 10) assert.match(g.cards.at(-1).damage.dice, /^10d6/, '10d6 from the 10th round on');

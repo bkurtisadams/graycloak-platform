@@ -230,7 +230,7 @@ function mindArea(s, a, p, rng) {
         return;
     }
     if (p.action === 'mental-37') {
-        addCondition(a, { kind: 'reflecting', label: 'Reflecting', source: 'mental-37', ends: { round: s.round + 1 }, data: {} });
+        addCondition(a, { kind: 'reflecting', label: 'Reflecting', source: 'mental-37', ends: { round: s.round + 2 }, data: {} }); // held until this actor's next action (act clears it), so foes acting first next round are reflected
         note(s, `${a.name} stands still and concentrates, ready to turn attacks back.`);
         return;
     }
@@ -274,7 +274,8 @@ function mindAttack(s, a, t, p, rng) {
         const n = keep ? Math.min(10, f.dice + 1) : 1, k = n * doubled(a), heat = action === 'mental-35';
         a.focus = { id: action, targetId: t.id, round: s.round, at: s.seconds, dice: n };
         const card = openCard(s, a, t, { kind: 'mental', via: heat ? 'Pyrokinesis' : 'Cryokinesis', hit: true, mods: [], basis: `round ${n} of concentration on ${t.name}${n === 10 ? ' (full)' : ''}` });
-        note(s, `${a.name} ${keep ? 'keeps concentrating' : 'concentrates'} on ${t.name}: ${k}d6 ${heat ? 'heat' : 'cold'}.`);
+        const broke = keep || !f || f.round !== s.round - 1 ? '' : f.id !== action || f.targetId !== t.id ? ' (a new target: back to 1d6)' : moved ? ' (you moved: back to 1d6)' : (a.hurtAt ?? -1) > f.at ? ' (hurt since last round: back to 1d6)' : '';
+        note(s, `${a.name} ${keep ? 'keeps concentrating' : 'concentrates'} on ${t.name}: ${k}d6 ${heat ? 'heat' : 'cold'}${broke}.`);
         hurt(s, t, dice(k, 6, rng), a, { damageType: heat ? 'heat' : 'cold', damageDice: k });
         card.damage = { dice: `${k}d6${doubled(a) === 2 ? ' (Will Force)' : ''}`, total: t.lastDamage };
         closeCard(s, card, t);
@@ -768,7 +769,7 @@ function attack(s, a, t, p, rng) {
     }
 }
 function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled || helplessOf(a) || !active(a) && !(a.dying || simultaneous))
-    return; a.acted = true; if (!active(a) && !simultaneous) {
+    return; a.acted = true; if (conditionOf(a, 'reflecting')) removeCondition(a, 'reflecting'); if (!active(a) && !simultaneous) {
     if (p.action === 'advance' && a.side === 'right' && a.dyingTarget === p.targetId)
         p = { ...p, action: a.natural ? 'natural' : 'weapon', mode: 'melee' };
     if (!['weapon', 'natural', 'plant-8', 'physical-7', 'plant-14'].includes(p.action) || p.targetId !== a.dyingTarget || p.mode === 'missile') {
@@ -1020,7 +1021,7 @@ function finishHalf(s, rng, sequence = false) { const p = pc(s); for (const a of
     else endDown(s, p);
 }
 else if (down(p)) {
-    if (!s.leaderFell) { s.leaderFell = true; note(s, p.hp > 0 ? `${p.name} is ${helplessOf(p).why}. The companions fight on.` : `${p.name} has fallen. The companions fight on.`); }
+    if (!s.leaderFell && helplessOf(p)?.why !== 'in another body') { s.leaderFell = true; note(s, p.hp > 0 ? `${p.name} is ${helplessOf(p).why}. The companions fight on.` : `${p.name} has fallen. The companions fight on.`); }
 }
 else if (p.fled)
     s.status = 'withdrawn';

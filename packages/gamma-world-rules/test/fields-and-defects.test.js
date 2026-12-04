@@ -45,6 +45,18 @@ test('Reflection (2e): all of the first turn\'s damage goes back, half the secon
     assert.match(hit.log.join(' '), /reflects \d+ damage back at Badder 1/);
 });
 
+test('Reflection holds into the next round until the reflector acts again (foes who act first are reflected)', () => {
+    let s = seq(mutant(['mental-37'])); s.sequence.activeId = 'player';
+    s = cmd(s, { type: 'attack', action: 'mental-37' });
+    const r0 = s.round;
+    for (let i = 0; i < 8 && s.round === r0; i++) s = cmd(s, { type: s.sequence.activeId === 'player' || s.turn.action || s.turn.moved ? 'end' : 'ai' });
+    assert.equal(s.round, r0 + 1);
+    assert.ok(gw.conditionOf(s.actors[0], 'reflecting'), 'still concentrating at the start of the next round');
+    const t = structuredClone(s); t.sequence.activeId = 'player'; t.turn = { ...t.turn, action: null, moved: 0 }; t.actors[0].acted = false;
+    const after = cmd(t, { type: 'attack', action: 'rest' });
+    assert.equal(gw.conditionOf(after.actors[0], 'reflecting'), null, 'doing something else ends it');
+});
+
 test('Absorption: one damage type, a store as large as the hit point score; heat includes lasers', () => {
     let s = fight(mutant(['mental-1'], { absorbs: 'mental' }));
     const p = s.actors[0];
