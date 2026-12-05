@@ -11,6 +11,7 @@ import {
   rollPercentileStrength,
   rollStartingAge,
   rollStartingGold,
+  rollHeightWeight,
   rollStartingHitPoints,
 } from '../dist/index.js';
 
@@ -87,4 +88,17 @@ test('maximum age remains inside a plausible bracket', () => {
   const age = rollMaximumAge('human', sequenceRandom([0.5, 0.5]));
   assert.ok(age >= 91);
   assert.ok(age <= 120);
+});
+
+test('height/weight table ranges are rolled as dice, not as dice of that many sides', () => {
+  const maxed = rollHeightWeight('human', 'male', () => 0.9999);
+  assert.equal(maxed.height, 72 + 12);
+  assert.equal(maxed.weight, 175 + 60);
+  const low = rollHeightWeight('human', 'male', () => 0);
+  assert.equal(low.height, 72 - 1);
+  assert.equal(low.weight, 175 - 3);
+  for (let i = 0; i < 2000; i += 1) {
+    const { weight } = rollHeightWeight('dwarf', 'male');
+    assert.ok(weight >= 150 - 16 && weight <= 150 + 24, `dwarf weight ${weight}`);
+  }
 });

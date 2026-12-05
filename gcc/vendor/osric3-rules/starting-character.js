@@ -227,6 +227,10 @@ export const HEIGHT_WEIGHT_DISTRIBUTION = Object.freeze({
     'half-orc': { hUnder: 45, hOver: 75, wUnder: 30, wOver: 55 },
     human: { hUnder: 20, hOver: 80, wUnder: 25, wOver: 75 },
 });
+function rollRange(range, random) {
+    const [count, max] = range;
+    return rollDice(count, max / count, random);
+}
 export function rollHeightWeight(raceId, genderId, random) {
     const table = HEIGHT_WEIGHT[genderId][raceId];
     const distribution = HEIGHT_WEIGHT_DISTRIBUTION[raceId];
@@ -234,10 +238,10 @@ export function rollHeightWeight(raceId, genderId, random) {
     const heightRoll = rollPercentile(random);
     let height;
     if (heightRoll <= distribution.hUnder) {
-        height = table.hAvg - rollDice(table.hUnder[0], table.hUnder[1], random);
+        height = table.hAvg - rollRange(table.hUnder, random);
     }
     else if (heightRoll > distribution.hOver) {
-        height = table.hAvg + rollDice(table.hOver[0], table.hOver[1], random);
+        height = table.hAvg + rollRange(table.hOver, random);
     }
     else {
         const varianceRoll = rollPercentile(random);
@@ -253,10 +257,10 @@ export function rollHeightWeight(raceId, genderId, random) {
     let weight;
     const lightRace = table.wAvg <= 100;
     if (weightRoll <= distribution.wUnder) {
-        weight = table.wAvg - rollDice(table.wUnder[0], table.wUnder[1], random);
+        weight = table.wAvg - rollRange(table.wUnder, random);
     }
     else if (weightRoll > distribution.wOver) {
-        weight = table.wAvg + rollDice(table.wOver[0], table.wOver[1], random);
+        weight = table.wAvg + rollRange(table.wOver, random);
     }
     else {
         const varianceRoll = rollPercentile(random);

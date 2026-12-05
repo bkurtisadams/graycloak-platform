@@ -106,7 +106,7 @@ body{height:100vh;overflow:hidden;display:flex;flex-direction:column;background:
 <script src="gcc-encounters.js?v=88742a1f"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script>
-var W=2600,H=2600,GC=100,RATE=120;
+var W=2600,H=2600,GC=100,RATE=120,HOMMLET_HEX='N4-96',tokEl=null,ts=0;
 var POIS=[
   {id:'wench', name:'Inn of the Welcome Wench', fx:0.346, fy:0.494, c:'#e0a83a'},
   {id:'smith', name:'Blacksmith',               fx:0.514, fy:0.463, c:'#d8603a'},
@@ -121,6 +121,7 @@ var sqPx=W/GC;
 function clampZoom(z){return Math.max(0.25,Math.min(7,z));}
 function apply(){world.style.transform='translate('+pan.x+'px,'+pan.y+'px) scale('+zoom+')';
   document.querySelectorAll('.pin').forEach(function(p){p.style.transform='translate(-50%,-50%) scale('+(1/zoom)+')';});
+  if(tokEl)tokEl.style.transform='translate(-50%,-50%) scale('+Math.max(1,26/(ts*zoom))+')';
   if(openPin)positionPopup(openPin);}
 function fit(){var r=vp.getBoundingClientRect();zoom=clampZoom(Math.min(r.width/W,r.height/H)*0.98);pan.x=(r.width-W*zoom)/2;pan.y=(r.height-H*zoom)/2;apply();}
 function centerOn(fx,fy,z){var r=vp.getBoundingClientRect();zoom=clampZoom(z);pan.x=r.width/2-fx*W*zoom;pan.y=r.height/2-fy*H*zoom;apply();}
@@ -172,9 +173,15 @@ function makePins(){POIS.forEach(function(p){var el=document.createElement('div'
   p._el=el;world.appendChild(el);});}
 function syncPins(){POIS.forEach(function(p){p._el.style.left=(p.fx*W)+'px';p._el.style.top=(p.fy*H)+'px';});}
 var popup=document.getElementById('popup');
+popup.addEventListener('pointerdown',function(e){e.stopPropagation();});
 function positionPopup(p){popup.style.left=(pan.x+p.fx*W*zoom+14)+'px';popup.style.top=(pan.y+p.fy*H*zoom-10)+'px';}
 function openPopup(p){openPin=p;document.getElementById('p-name').textContent=p.name;popup.style.display='block';positionPopup(p);
-  document.getElementById('p-go').onclick=function(){moveToken(p.fx,p.fy);closePopup();toast('Val walks to '+p.name);};}
+  var go=document.getElementById('p-go'),pf=document.getElementById('p-fight'),leave=p.id==='road';
+  go.textContent=leave?'Leave Hommlet \u2192 world map':'Travel here';pf.style.display=leave?'none':'';
+  go.onclick=function(){moveToken(p.fx,p.fy);closePopup();
+    if(leave){toast('Setting out from Hommlet\u2026');setTimeout(function(){location.href='greyhawk-map.html?hex='+HOMMLET_HEX;},600);return;}
+    toast(walkerName()+' walks to '+p.name);};}
+function walkerName(){var n=document.getElementById('cname');return (n&&n.textContent)||'You';}
 function closePopup(){popup.style.display='none';openPin=null;}
 document.getElementById('p-close').onclick=closePopup;
 var toastEl=document.getElementById('toast'),tt;function toast(t){toastEl.textContent=t;toastEl.style.display='block';clearTimeout(tt);tt=setTimeout(function(){toastEl.style.display='none';},2400);}

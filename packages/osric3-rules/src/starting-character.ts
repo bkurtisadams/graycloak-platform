@@ -310,6 +310,11 @@ export interface HeightWeightResult {
   weight: number;
 }
 
+function rollRange(range: readonly [number, number], random?: RandomSource): number {
+  const [count, max] = range;
+  return rollDice(count, max / count, random);
+}
+
 export function rollHeightWeight(
   raceId: RaceId,
   genderId: GenderId,
@@ -322,9 +327,9 @@ export function rollHeightWeight(
   let height: number;
 
   if (heightRoll <= distribution.hUnder) {
-    height = table.hAvg - rollDice(table.hUnder[0], table.hUnder[1], random);
+    height = table.hAvg - rollRange(table.hUnder, random);
   } else if (heightRoll > distribution.hOver) {
-    height = table.hAvg + rollDice(table.hOver[0], table.hOver[1], random);
+    height = table.hAvg + rollRange(table.hOver, random);
   } else {
     const varianceRoll = rollPercentile(random);
     const variance = shortRace ? rollDice(1, 3, random) : rollDice(1, 4, random);
@@ -338,9 +343,9 @@ export function rollHeightWeight(
   const lightRace = table.wAvg <= 100;
 
   if (weightRoll <= distribution.wUnder) {
-    weight = table.wAvg - rollDice(table.wUnder[0], table.wUnder[1], random);
+    weight = table.wAvg - rollRange(table.wUnder, random);
   } else if (weightRoll > distribution.wOver) {
-    weight = table.wAvg + rollDice(table.wOver[0], table.wOver[1], random);
+    weight = table.wAvg + rollRange(table.wOver, random);
   } else {
     const varianceRoll = rollPercentile(random);
     const variance = lightRace ? rollDice(1, 4, random) : rollDice(1, 8, random);

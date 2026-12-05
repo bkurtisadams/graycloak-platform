@@ -1,4 +1,4 @@
-// adnd-chargen.js v1.2.0 - 2026-06-05
+// adnd-chargen.js v1.2.1 - 2026-12-04 - height/weight ranges rolled as dice (5-60 = 5d12)
 // AD&D 1e Character Generation Rules (PHB/DMG)
 // Ported from AMMOG chargen.js (C:\ammog_2) - browser global, no logic changes
 
@@ -497,6 +497,10 @@ const HW_DIST = {
   human:    { hUnder: 20, hOver: 80, wUnder: 25, wOver: 75 },
 };
 
+function rollRange([count, max]) {
+  return roll(count, max / count);
+}
+
 function rollHeightWeight(race, gender) {
   const gdr = (gender === 'female') ? 'female' : 'male';
   const tbl = HEIGHT_WEIGHT[gdr][race] || HEIGHT_WEIGHT[gdr].human;
@@ -507,9 +511,9 @@ function rollHeightWeight(race, gender) {
   const hRoll = Math.floor(Math.random() * 100) + 1;
   let height;
   if (hRoll <= dist.hUnder) {
-    height = tbl.hAvg - roll(tbl.hUnder[0], tbl.hUnder[1]);
+    height = tbl.hAvg - rollRange(tbl.hUnder);
   } else if (hRoll > dist.hOver) {
-    height = tbl.hAvg + roll(tbl.hOver[0], tbl.hOver[1]);
+    height = tbl.hAvg + rollRange(tbl.hOver);
   } else {
     // Average band: roll d% for minor variance (DMG: 01-30 shorter 1-4.5", 71-00 taller 1-4.5")
     const vRoll = Math.floor(Math.random() * 100) + 1;
@@ -524,9 +528,9 @@ function rollHeightWeight(race, gender) {
   let weight;
   const lightRace = tbl.wAvg <= 100;
   if (wRoll <= dist.wUnder) {
-    weight = tbl.wAvg - roll(tbl.wUnder[0], tbl.wUnder[1]);
+    weight = tbl.wAvg - rollRange(tbl.wUnder);
   } else if (wRoll > dist.wOver) {
-    weight = tbl.wAvg + roll(tbl.wOver[0], tbl.wOver[1]);
+    weight = tbl.wAvg + rollRange(tbl.wOver);
   } else {
     const vRoll = Math.floor(Math.random() * 100) + 1;
     const variance = lightRace ? roll(1, 4) : roll(1, 8);

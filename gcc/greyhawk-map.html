@@ -531,7 +531,7 @@
   #btn-image-align.active { background:rgba(68,204,255,.25); color:#88ddff; border-color:#44ccff; }
 </style>
 </head>
-<body>
+<body data-no-version-badge>
 
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
   <a href="index.html" class="gcc-brand" title="Back to Dashboard"><div class="gcc-title-wrap"><div class="gcc-title">GRAYCLOAK'S</div><div class="gcc-subtitle">CAMPAIGN CORNER</div></div></a>
@@ -601,6 +601,7 @@
     </div>
     <div class="panel-row"><label>Hexes Explored</label><div class="value" id="p-explored">0</div></div>
     <hr class="panel-divider">
+    <button class="panel-btn primary" id="p-btn-enter-town" style="display:none">🏘 Enter Hommlet</button>
     <button class="panel-btn primary" id="p-btn-move-here" style="display:none">→ Move Here</button>
     <button class="panel-btn" id="p-btn-plan-journey" style="display:none">🧭 Plan Journey</button>
     <button class="panel-btn" id="p-btn-landmark-info" style="display:none">ℹ Landmark Info</button>
@@ -2324,10 +2325,10 @@ function saveLostPrefs(p){
 // hoisted), the fallback values are inlined inside loadPartyPos.
 // DEFAULT_PARTY_COL / DEFAULT_PARTY_ROW remain available as exported
 // names for code that runs after the state init has completed.
-const DEFAULT_PARTY_COL = 64;  // City of Greyhawk hex (Darlene D4-86)
-const DEFAULT_PARTY_ROW = 44;
+const DEFAULT_PARTY_COL = 54;  // Hommlet hex (Darlene N4-96), the campaign's home base
+const DEFAULT_PARTY_ROW = 49;
 function loadPartyPos(){
-  const FALLBACK = { col: 64, row: 44 };
+  const FALLBACK = { col: 54, row: 49 };
   try {
     const raw = localStorage.getItem('gh-party-pos');
     if (!raw) return { ...FALLBACK };
@@ -2494,10 +2495,10 @@ function buildHexGrid(){
   const labelsG=document.createElementNS(ns,'g'); labelsG.id='hex-labels'; labelsG.style.display=state.showLabels?'':'none';
   const markerG=document.createElementNS(ns,'g'); markerG.id='party-marker'; markerG.style.pointerEvents='none';
   const pulse=document.createElementNS(ns,'circle');
-  pulse.setAttribute('r','9'); pulse.setAttribute('fill','rgba(204,34,0,.28)');
+  pulse.setAttribute('r','18'); pulse.setAttribute('fill','rgba(204,34,0,.28)');
   pulse.setAttribute('class','party-pulse'); pulse.id='party-pulse';
   const dot=document.createElementNS(ns,'circle');
-  dot.setAttribute('r','5'); dot.setAttribute('fill','#dd2200');
+  dot.setAttribute('r','9'); dot.setAttribute('fill','#dd2200');
   dot.setAttribute('stroke','#ffaa88'); dot.setAttribute('stroke-width','1.5'); dot.id='party-dot';
   markerG.appendChild(pulse); markerG.appendChild(dot);
   const g=gridSize();
@@ -3062,6 +3063,11 @@ function updateSidePanel(col,row,terrain,region,dist){
   // (that's a separate user action).
   const moveBtn = document.getElementById('p-btn-move-here');
   const planBtn = document.getElementById('p-btn-plan-journey');
+  const townBtn = document.getElementById('p-btn-enter-town');
+  if (townBtn){
+    const atTown = col === state.partyCol && row === state.partyRow && hexIdStr(col, row) === TOWN_SCENES.hex;
+    townBtn.style.display = atTown ? '' : 'none';
+  }
   // Active journey (executing or paused) blocks Move Here and
   // repurposes Plan Journey as Resume Journey. Move Here would
   // teleport the party off the route mid-trip; Plan Journey would
@@ -4316,6 +4322,11 @@ function doZoom(factor,cx,cy){
   state.panX=cx-r*(cx-state.panX); state.panY=cy-r*(cy-state.panY);
   state.zoom=nz; clampPan(); applyTransform();
 }
+const TOWN_SCENES = { hex: 'N4-96', href: 'hommlet.html' };
+function focusParty(minZoom){
+  if(state.zoom<minZoom){state.zoom=minZoom;clampPan();applyTransform();}
+  centerOnHex(state.partyCol,state.partyRow);
+}
 function centerOnHex(col,row){
   const {x:mx,y:my}=hexCenterDisplay(col,row);
   const {x,y}=mapToStage(mx,my);
@@ -4724,6 +4735,9 @@ function wireEvents(){
   // Explore Sub-Map → opens the subhex editor window for the currently
   // selected parent hex. Window is modeless and draggable; main map
   // stays fully interactive at 30mi while it's open. See gcc-subhex-view.js.
+  document.getElementById('p-btn-enter-town').addEventListener('click', () => {
+    location.href = TOWN_SCENES.href;
+  });
   document.getElementById('p-btn-explore').addEventListener('click', () => {
     if (state.selectedCol === null || state.selectedRow === null){
       showToast('Click a hex first, then Explore Sub-Map');
@@ -5160,7 +5174,7 @@ function wireEvents(){
 
     if(e.key==='m'||e.key==='M') document.getElementById('btn-move-mode').click();
     if(e.key==='l'||e.key==='L') document.getElementById('btn-hex-labels').click();
-    if(e.key==='h'||e.key==='H') centerOnHex(state.partyCol,state.partyRow);
+    if(e.key==='h'||e.key==='H') focusParty(0.6);
     if(e.key==='='||e.key==='+') doZoom(1.2);
     if(e.key==='-') doZoom(.83);
     if(e.key==='Escape'){ closeMoveDialog(); closeLandmarkInfo(); }
@@ -5234,6 +5248,22 @@ function init(){
       refreshJourneyOverlay();
       showJourneyLog();
     }
+    const enterHex = new URLSearchParams(location.search).get('hex');
+    if (enterHex){
+      const p = darleneToInternal(enterHex);
+      if (p && !state.journey){
+        state.partyCol = p.col; state.partyRow = p.row;
+        savePartyPos(p.col, p.row);
+        revealFogAtParty(p.col, p.row);
+        updatePartyMarker();
+        setTimeout(()=>{
+          if (!document.getElementById('side-panel').classList.contains('open')) document.getElementById('btn-panel-toggle')?.click();
+        }, 250);
+      }
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
+    let hasActivePC = false;
+    try { hasActivePC = !!localStorage.getItem('gcc-active-char'); } catch (e) {}
     const w=document.getElementById('map-wrap');
     // Start at whichever is smaller: the default 0.5, or a zoom that fits the
     // full padded stage in the viewport. On smaller windows this ensures the
@@ -5247,7 +5277,7 @@ function init(){
     state.panX=(w.clientWidth-stageBounds.width*state.zoom)/2;
     state.panY=(w.clientHeight-stageBounds.height*state.zoom)/2;
     clampPan(); applyTransform();
-    setTimeout(()=>centerOnHex(state.partyCol,state.partyRow),120);
+    setTimeout(()=>hasActivePC ? focusParty(0.6) : centerOnHex(state.partyCol,state.partyRow),120);
     showToast('H=center party  M=move mode  L=labels');
     // Auto-open a tool panel if the URL hash asks for it
     // (dropdown link: greyhawk-map.html#voyage → opens Voyage Simulator)
@@ -5272,7 +5302,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.0.10';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.0.11';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

@@ -1763,7 +1763,7 @@ function saveChar(){
     try{localStorage.setItem(STORAGE_KEY,JSON.stringify(chars));autosave();
     if(typeof GCCSync!=='undefined'&&GCCSync.notifySync)GCCSync.notifySync(STORAGE_KEY);
     if(isNew){
-      MPDialog.confirm('Saved','"'+CHAR.characterName+'" saved. Enter the world?',{okText:'Play',cancelText:'Keep editing'}).then(go=>{if(go)location.href='play.html';});
+      MPDialog.confirm('Saved','"'+CHAR.characterName+'" saved. Enter the world?',{okText:'Play',cancelText:'Keep editing'}).then(go=>{if(!go)return;try{localStorage.setItem('gcc-active-char',CHAR._id);}catch(e){}location.href='hommlet.html';});
     }else{
       MPDialog.alert('Saved','"'+CHAR.characterName+'" saved.');
     }
