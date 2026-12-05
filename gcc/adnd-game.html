@@ -187,6 +187,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
       <button class="btn" data-open="char">Character <span class="k">C</span></button>
       <button class="btn" data-open="inv">Inventory <span class="k">I</span></button>
       <button class="btn" data-open="map">Map <span class="k">M</span></button>
+      <button class="btn" data-open="spells">Spells <span class="k">B</span></button>
       <button class="btn" data-open="journal">Journal <span class="k">J</span></button>
       <button class="btn" id="gm-btn" style="display:none;border-color:#7a5a9a;color:#d9c2f0" title="GM tools: edit characters, heal, resurrect, teleport, invulnerability">GM <span class="k">G</span></button>
       <button class="btn" id="w-menu-btn" aria-label="Game menu" style="width:34px">≡</button>
@@ -240,11 +241,15 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=5608a5e8"></script>
 <script src="adnd-purse.js?v=79a6957f"></script>
-<script src="adnd-monsters.js?v=5382e15f"></script>
+<script src="adnd-monsters.js?v=15a77185"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.7.2 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.8.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.8.0: spellcasting — Spells window (B): slots from the kernel, memorizing after 8 hours' rest, casting outside a fight;
+//         Cast on the combat bar for you and henchmen: casting time in segments, spells lost when the caster is hit;
+//         cure light wounds, bless, protection from evil, command, light, magic missile, sleep, shield, burning hands,
+//         charm person; turning undead. Rulings recorded: henchman pool 3, +25 company morale when you fall.
 // v0.7.2: company following fixed — a member standing on its step got a NaN position (vanished, then never followed);
 //         members follow in a line from the first step; clicking a member opens their card instead of walking onto them.
 // v0.7.1: GM tools always listed in the ≡ menu; choosing it turns GM mode on (with a confirm) if it is off.
@@ -273,7 +278,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.7.2';
+window.GCC_VERSION='adnd-game v0.8.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -539,6 +544,7 @@ function draw(){
   dctx.fillStyle='rgba(6,5,3,'+(0.9*(1-base)).toFixed(3)+')';dctx.fillRect(0,0,W,H);
   dctx.globalCompositeOperation='destination-out';
   const lights=lightVis.slice();
+  spellLights().forEach(L=>lights.push({L,poly:visPoly(L.x,L.y,L.r+1)}));
   if(torchLit){const ls=lightSrc();lights.push({L:{x:ls.x,y:ls.y,r:6},poly:visPoly(ls.x,ls.y,7)});}
   lights.push({L:{x:tok.x,y:tok.y,r:1.6},poly:visCache});
   lights.forEach(({L,poly})=>{if(poly.length<3)return;dctx.save();polyPath(dctx,poly);dctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=dctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.55,'rgba(0,0,0,.85)');g.addColorStop(1,'rgba(0,0,0,0)');dctx.fillStyle=g;dctx.fillRect(X-r,Y-r,r*2,r*2);dctx.restore();});
@@ -711,10 +717,11 @@ function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is loc
 document.addEventListener('keydown',e=>{
   if(!$('world').classList.contains('on')||e.target.tagName==='INPUT')return;
   const k=e.key.toLowerCase();
-  if(k==='escape'){if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
+  if(k==='escape'){if(CB&&CB.aim){cancelAim();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
   if(CB){if(k===' '){e.preventDefault();const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
-    if(/^[1-6]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
+    if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
+  if(k==='b'){openWin('spells');return;}
   if(k==='c')openWin('char');else if(k==='i')openWin('inv');else if(k==='m')openWin('map');else if(k==='j')openWin('journal');
   else if(k==='h'){follow=true;draw();}
   else if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('.slot')[+k-1];if(b&&!b.disabled)b.click();}
@@ -758,6 +765,7 @@ function leaveTown(p){
   $('go-map').onclick=()=>{nar('You take the road east out of Hommlet.');setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
 }
 async function travelTo(sc,at,text){
+  endPrepare();
   cancelAnimationFrame(walking);path=[];torchLit=false;const prev=SC;
   if(prev==='hommlet'&&sc!=='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
   await loadScene(sc,at.level);buildSegs();
@@ -809,6 +817,7 @@ function infraSq(){return /dwarf|elf|gnome|half-?orc|halfling/i.test(CUR.race||'
 function litAt(x,y){
   if(!S.dark&&ambient(getClock(CUR).min)>=.45)return true;
   if(torchLit){const ls=lightSrc();if(Math.hypot(x-ls.x,y-ls.y)<=6)return true;}
+  if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r))return true;
   return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
 }
 function inLOS(x,y){if(!visCache)visCache=visPoly(tok.x,tok.y,60);return visCache.length>2&&pip(x,y,visCache);}
@@ -829,12 +838,13 @@ function drawFoes(z){
     if(tg){ctx.fillStyle='rgba(232,85,63,.35)';ctx.beginPath();ctx.arc(X,Y,r+5,0,Math.PI*2);ctx.fill();}
     ctx.fillStyle='#5a2a20';ctx.strokeStyle=tg?'#e8553f':'#b0503f';ctx.lineWidth=tg?3:2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
     ctx.fillStyle='#ffd9cf';ctx.font='700 '+Math.round(Math.max(10,r*.8))+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(f.name.charAt(0),X,Y+1);
+    if(f.asleep||f.turned||f.prone){ctx.font='700 11px Alegreya, serif';const tx=f.asleep?'z z':f.turned?'turned':'down',tw=ctx.measureText(tx).width+8;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-tw/2,Y-r-16,tw,14);ctx.fillStyle=f.asleep?'#bcd0f0':'#efe6c6';ctx.fillText(tx,X,Y-r-9);}
     if(f.hp<f.hpMax){const w=r*2;ctx.fillStyle='#3a1612';ctx.fillRect(X-r,Y+r+3,w,4);ctx.fillStyle='#c9473a';ctx.fillRect(X-r,Y+r+3,w*Math.max(0,f.hp/f.hpMax),4);}
     ctx.restore();});
 }
 // ── the character's numbers ──
 function curHp(){return (CUR.hpCurrent!==''&&CUR.hpCurrent!=null)?+CUR.hpCurrent:+(CUR.hpMax||0);}
-function setHp(v){if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}CUR.hpCurrent=v;saveChar(CUR);hud();}
+function setHp(v){if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}if(CB&&v<curHp())disruptCast(ME0);CUR.hpCurrent=v;saveChar(CUR);hud();}
 function classThac0(){
   const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-'));
   const lv=String(CUR.level||1).split('/').map(x=>parseInt(x,10)||1);
@@ -910,6 +920,8 @@ function pcToHit(f,w){
   if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const sq=dist(f,ME()),r=w.range||[7,14,21];const rm=sq<=r[0]*2?0:sq<=r[1]*2?-2:-5;if(rm){mod+=rm;parts.push([rm,'range']);}}
   else if(sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
   if(w.magic){mod+=w.magic;parts.push([w.magic,'magic']);}
+  if(CUR&&fxOn(ME0,'bless')){mod+=1;parts.push([1,'bless']);}
+  if(f.prone||(f.asleep&&w.ranged)){mod+=4;parts.push([4,f.asleep?'asleep':'on the ground']);}
   return {need:matrixNeed(classThac0(),f.M.ac),mod,parts};
 }
 const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
@@ -951,7 +963,7 @@ function startCombat(g,pick){
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=24&&canCome(f):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
-  CUR.restStreak=0;
+  CUR.restStreak=0;endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
     allies:party().filter(a=>fitToFight(a)&&okPos(a)).map(defM),pchecks:0};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
@@ -999,7 +1011,8 @@ function newRound(){
   if(!CB||endCheck())return;
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
-  CB.round++;CB.moved=0;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
+  CB.round++;CB.pending=[];CB.aim=null;CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
+  CB.moved=0;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
   // initiative: d6 a side, the segment you act in (low is better). A missile weapon in hand moves you by your Dexterity.
   const a=d(6),b=d(6),w=curWeapon(),mi=w.ranged?(dexProf().missileAdjustment||0):0,pcSeg=Math.max(1,a-mi);
@@ -1015,7 +1028,7 @@ function newRound(){
 function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
-  const st=CB.order[i];CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
+  const st=CB.order[i];if(!st.pc){resolvePending(st.seg);if(endCheck())return;}CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
   if(st.pc){CB.after=()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);}
   else foesAct(st.foes,()=>runOrder(i+1),false);
 }
@@ -1030,6 +1043,7 @@ function afterPlayer(){
   if(endCheck())return;const go=CB.after;CB.after=null;go&&setTimeout(go,250);
 }
 function endRound(){if(!CB)return;
+  resolvePending(10);if(endCheck())return;
   if(CB.fleeing&&CB.foes.filter(fighting).every(f=>!canReach(f,ME0)&&(dist(f,ME())>fullSq2(f)||!inLOS(f.x,f.y)))){escaped();return;}
   setTimeout(newRound,350);}
 function foesAct(list,done,surprise){
@@ -1043,6 +1057,8 @@ function foesAct(list,done,surprise){
 }
 function foeAct(f,surprise){
   CB.acted.add(f);
+  if(f.asleep)return;
+  if(f.cmd){const c=f.cmd;f.cmd=null;if(c==='flee'){routeAway(f,surprise);return;}f.prone=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> '+(c==='fall'?'gets back to its feet':'stands rooted')+' — no attack this round.');return;}
   if(f.routing){if(!f.dead)routeAway(f,surprise);return;}       // a foe slain in a tied segment still strikes, but does not run
   const T=partyTargets();if(!T.length)return;
   const inR=T.filter(t=>canReach(f,t));
@@ -1103,15 +1119,15 @@ function foeAttack(f,o){
   o=o||{};
   f.M.attacks.forEach(a=>{
     if(!CB||curHp()<=0||f.fled)return;
-    let ac=pcAC({charging:o.pcCharging,rear:o.rear}),head=false;
+    let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:o.rear}),'melee'),head=false;const pf=pfeMod(ME0,f);
     if(unhelmed()&&ac<10&&d(6)===1){head=true;ac=10;}                          // 1.6.3.5: no helmet, 1 in 6 lands on the head
     const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0);
-    const need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry,h=curHp();
-    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
+    const need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry-pf,h=curHp();
+    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
-      if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20);sys('Save vs poison: d20 <b>'+sr+'</b>, needs '+sv+'.');if(sr<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20);sys('Save vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+', needs '+sv+'.');if(sr+pf<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>: miss. <span class="sys">'+roll+'</span>');
   });
 }
@@ -1124,10 +1140,10 @@ function foeShoot(f,t){
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
       line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
     else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
-  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),aStat(a).ac)+far,r=d(20),h=aHp(a);
+  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,aStat(a).ac,'missile'))+far+pfeMod(a,f),r=d(20),h=aHp(a);
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
     else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');return;}
-  const need=matrixNeed(monThac0(f.M),pcAC())+far,r=d(20),h=curHp();
+  const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC(),'missile'))+far+pfeMod(ME0,f),r=d(20),h=curHp();
   if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');}
   else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':'')+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');
 }
@@ -1155,6 +1171,7 @@ function combatMoveTo(tx,ty){
     logl('You move '+ft+' ft.');CB.phase='pc';barState();renderTarget();if(CB.moved>=moveBudget())afterPlayer();});
 }
 function combatClick(x,y){
+  if(CB.aim){aimClick(x,y);return;}
   if(HT()){henchClick(x,y);return;}
   const f=foeAt(x,y);
   if(f){CB.target=f;renderTarget();draw();if(CB.phase==='pc')pcAttack(f);else toast('Target: '+f.name+'. Wait for your turn.');return;}
@@ -1205,6 +1222,7 @@ function pcAttack(f,force){
 function resolvePcAttack(f,w,o){
   o=o||{};const shots=w.ranged?Math.min(w.rof||1,2):1,sp=strProf();
   for(let s=0;s<shots&&fighting(f);s++){
+    if(f.asleep&&!w.ranged){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');break;}
     if(w.ranged){const it=ammoItem(w.ammo);if(!it)break;useAmmo(it);}
     const th=pcToHit(f,w);if(o.charge){th.mod+=2;th.parts.push([2,'charge']);}if(o.flee){th.mod+=4;th.parts.push([4,'fleeing foe']);}
     const r=d(20),tot=r+th.mod,hit=tot>=th.need,modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
@@ -1212,7 +1230,7 @@ function resolvePcAttack(f,w,o){
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+f.M.ac+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,tot2=Math.max(1,base+sd+w.magic);
-      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
+      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}if(!slain&&f.asleep){f.asleep=false;sys('The '+ESC(f.name.toLowerCase())+' wakes.');}
       html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+((sd||w.magic)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);
@@ -1301,7 +1319,7 @@ function pcDown(by){
   const carried=by==='company';endCombat();
   setTimeout(async()=>{
     const days=Math.max(0,1-h),pen=Math.max(0,-(conProf().hitPointAdjustment||0)),coma=d(6);
-    addMinutes(CUR,(days+pen)*1440+coma*10);setHp(Math.max(1,h+days));CUR.restStreak=0;restAllies(days+pen);
+    addMinutes(CUR,(days+pen)*1440+coma*10);restSpells();setHp(Math.max(1,h+days));CUR.restStreak=0;restAllies(days+pen);
     const k=getClock(CUR);CUR.recoverUntil=absMin(k)+7*1440;saveChar(CUR);
     const who=carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
     await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. '+who+'; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. You must rest a full week before anything strenuous.');
@@ -1323,6 +1341,7 @@ function recoveringWin(){
 // ── natural healing (1.6.6.1): 1 hp a day of uninterrupted rest; a Constitution penalty delays it that many days;
 //    a Constitution bonus is added over the second week; four weeks of rest restores everyone ──
 function restDays(n){
+  restSpells();
   const mx=+(CUR.hpMax||0);let hp=curHp(),gained=0;const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment,pen=Math.max(0,-(ca||0)),bonus=Math.max(0,ca||0);
   for(let i=0;i<n;i++){CUR.restStreak=(+CUR.restStreak||0)+1;const s=CUR.restStreak;
     if(s>pen&&hp<mx){hp++;gained++;}
@@ -1379,11 +1398,11 @@ function renderTarget(){
   el.classList.add('on');
 }
 let EXPLORE_BAR=null;
-const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['parry','Parry','M10 3 4 6v4c0 4 3 6 6 7 3-1 6-3 6-7V6z'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
+const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['cast','Cast','M10 2l2 5.2 5.5.6-4.2 3.6 1.3 5.4L10 14l-4.6 2.8 1.3-5.4L2.5 7.8 8 7.2z'],['parry','Parry','M10 3 4 6v4c0 4 3 6 6 7 3-1 6-3 6-7V6z'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
 function swapBar(on){
   const bar=$('abar');
   if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
-    bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
+    bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
       '<span style="width:16px"></span><button class="wide" data-cact="end">End turn <span style="color:var(--tx3);font-family:Alegreya,serif">· Space</span></button>';
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
   else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;$('leave-btn').onclick=()=>{const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
@@ -1401,6 +1420,8 @@ $('abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-cact]');if(!b||!CB)return;const a=b.dataset.cact;
   if(a==='use'){if(HT()){memberWin(HT().a);return;}openWin('inv');return;}
   if(a==='switch'){toggleWpick();return;}
+  if(a==='cast'){toggleSpick();return;}
+  if(CB.aim)cancelAim();
   if(CB.phase==='hench'){
     if(a==='attack')henchAttack(CB.target);else if(a==='parry')henchParry();else if(a==='flee')henchFallBack();
     else if(a==='end'){line(allyName(HT().a)+' holds.');henchEnd();}return;}
@@ -1415,8 +1436,9 @@ $('abar').addEventListener('click',e=>{
 // Hirelings (torchbearers, porters, men-at-arms) are 0-level and fight on the monster "<1-1" row; henchmen are classed
 // characters. They follow you, fight on your side's initiative segment, and check morale against their loyalty (2.2.4).
 // Shares of treasure and of XP: 4 for you, 2 for each henchman, 1 for each hireling (GMG ch. 2 intro).
-// GM rulings and open points (Dec 2026): you command henchmen in a fight, hirelings are run by the game; Hommlet's pool of would-be henchmen is
-// a GM number (SCENES.hommlet.henchPool); Table 2.2.3A skips 81–90, so those rolls are rolled again.
+// GM rulings (Dec 2026): you command henchmen in a fight, hirelings are run by the game; Hommlet's pool of would-be henchmen
+// is 3 (SCENES.hommlet.henchPool); +25 to your company's morale roll when you fall. Open: Table 2.2.3A skips 81–90, so those
+// rolls are rolled again.
 const R9=window.ADNDRetinue;
 const retKey=c=>'gcc-retinue-'+c._id;
 let RET=null,TRAIL=[];
@@ -1431,7 +1453,7 @@ const nowAbs=()=>absMin(getClock(CUR));
 function party(){return RET?RET.members:[];}
 function aHp(m){return m.kind==='henchman'?+(m.ch.hpCurrent!==''&&m.ch.hpCurrent!=null?m.ch.hpCurrent:m.ch.hpMax):+(m.hp!=null?m.hp:m.hpMax);}
 function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
-function setAHp(m,v){if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
+function setAHp(m,v){if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
 const aFirst=m=>String(m.name||'').split(' ')[0];
 function roleOf(m){
   if(m.kind==='henchman')return m.ch.characterClass+' '+m.ch.level;
@@ -1519,7 +1541,7 @@ function partyHud(){
 
 // ── in a fight ──
 const fk=o=>o.pc?'pc':o.gid!=null?o.gid+':'+o.i:'a:'+o.id;
-const allyUp=a=>aHp(a)>0&&!a.out;
+const allyUp=a=>aHp(a)>0&&!a.out&&!a.ko;
 const allyFights=a=>allyUp(a)&&!a.routing;
 function partyTargets(){const t=[];if(CB&&curHp()>0&&!CB.pcOut)t.push(ME0);if(CB)CB.allies.forEach(a=>{if(allyUp(a))t.push(a);});return t;}
 function clearLine(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b),n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
@@ -1531,13 +1553,13 @@ function aSay(t){line(t);}
 function foeHitAlly(f,a,o){
   o=o||{};
   f.M.attacks.forEach(at=>{
-    if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0;
-    const need=matrixNeed(monThac0(f.M),st.ac),r=d(20),tot=r+bonus-parry,h=aHp(a);
-    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+', needs '+need;
+    if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0,pf=pfeMod(a,f);
+    const need=matrixNeed(monThac0(f.M),shieldAC(a,st.ac,'melee')),r=d(20),tot=r+bonus-parry-pf,h=aHp(a);
+    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+', needs '+need;
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(at.dmg));setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
-      if(at.poison==='death'){const sr=d(20);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>, needs '+st.save+'.');if(sr<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(at.poison==='death'){const sr=d(20);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
       if(aHp(a)<=0)allyDown(a);
     }else aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites at':'attacks')+' '+allyName(a)+': miss. <span class="sys">'+roll+'</span>');
   });saveRet();
@@ -1549,14 +1571,17 @@ function allyDown(a){
 // your company's blows
 function allyStrike(a,f,o){
   o=o||{};const st=aStat(a),w=o.ranged?st.ranged:st.melee;
+  if(f.asleep&&!o.ranged){slay(f,allyName(a)+' slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
   const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const sq=dist(a,f),r=w.range;const rm=sq<=r[0]*2?0:sq<=r[1]*2?-2:-5;if(rm){mod+=rm;mods.push([rm,'range']);}}
   else if(st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
   if(o.charge){mod+=2;mods.push([2,'charge']);}
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
+  if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
+  if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
   const need=matrixNeed(st.thac0,f.M.ac),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base+(o.ranged?0:st.dmgAdj)+(w.magic||0));f.hp-=n;const slain=f.hp<=0;
-    if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
+    if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}else if(f.asleep)f.asleep=false;
     line(allyName(a)+' '+(o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
   moraleCheck(f.gid);
@@ -1731,7 +1756,7 @@ function keepBack(a,surprise){
   const c=cellsAway(a,Math.min(aBudget(a,surprise),4));if(c){a.x=c[0]+.5;a.y=c[1]+.5;line(allyName(a)+' keeps well back.');}
 }
 // morale for your side (1.6.8 with the 2.2.4 modifiers): each member checks against their loyalty score.
-// Checks come at a quarter and at half of your side down, and when you fall (GM: +25 for losing the leader).
+// Checks come at a quarter and at half of your side down, and when you fall (GM ruling, Dec 2026: +25 for losing the leader).
 function partyMorale(reason){
   if(!CB||!CB.allies.length)return;
   const total=1+CB.allies.length,lost=(curHp()<=0||CB.pcOut?1:0)+CB.allies.filter(a=>aHp(a)<=0||a.out).length,frac=lost/total,n=CB.pchecks||0;
@@ -1760,7 +1785,7 @@ function settleAfterFight(){
   party().forEach(a=>{
     if(a.dead)return;
     if(CB&&CB.allies.includes(a)&&!a.out&&aHp(a)>0)a.battles=(+a.battles||0)+1;
-    if(aHp(a)<=0)a.recoverUntil=now+(1-aHp(a))*1440+7*1440;
+    if(aHp(a)<=0||a.ko)a.recoverUntil=now+Math.max(0,1-aHp(a))*1440+7*1440;a.ko=false;
     a.out=false;a.routing=false;
   });
   const lost=party().filter(a=>a.dead||a.deserting);
@@ -2002,7 +2027,7 @@ function trainOne(row,c){
   if(!hench&&recovering()){toast('You are not fit to train yet.');return;}
   if(hench&&own>0)setPurse(c,ADNDPurse.deductGP(purse(c),Math.min(own,row.cost)).purse);
   if(mine>0)setPurse(CUR,ADNDPurse.deductGP(purse(CUR),mine).purse);
-  const weeks=d(3);if(hench)restDays(weeks*7);else{addMinutes(CUR,weeks*7*1440);CUR.restStreak=0;}
+  const weeks=d(3);if(hench)restDays(weeks*7);else{addMinutes(CUR,weeks*7*1440);CUR.restStreak=0;restSpells();}
   const cl=clsList(c),t=trainedLevels(c),i=cl.indexOf(row.cls);t[i]=row.from+1;
   c.levelTrained=t.join('/');c.level=c.levelTrained;
   // hit points: the class's die (or its flat gain past name level) plus Constitution, shared across a multi-class's classes
@@ -2173,6 +2198,7 @@ function buyItem(it,p){
   hud();openPlaceWin(p);
 }
 function openWin(kind){
+  if(kind==='spells'){spellsWin();return;}
   $('w-menu').classList.remove('on');
   const c=CUR;
   if(kind==='char'){
@@ -2215,7 +2241,7 @@ function openWin(kind){
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
       (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
     const done=(t,g)=>{torchLit=false;nar(t);logl(t+(g?' +'+g+' hp.':''));if(SC==='hommlet')processArrivals();closeWin();hud();draw();};
-    $('rest-night').onclick=()=>{const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);done('You sleep through the night and wake at first light.',0);};
+    $('rest-night').onclick=()=>{const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);if(m>=480)restSpells();done('You sleep through the night and wake at first light.',0);};
     $('rest-day').onclick=()=>{const g=restDays(1);done('You rest for a full day.',g);};
     $('rest-week').onclick=()=>{const g=restDays(7);done('You rest for a week.',g);};
     if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while((curHp()<mx||recovering())&&n<28){g+=restDays(1);n++;}done('You rest for '+n+' day'+(n===1?'':'s')+(recovering()?'.':' and are fit to travel.'),g);};
@@ -2251,6 +2277,275 @@ async function enterWorld(id){
   const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
   resize();hud();renderFeed();
+}
+
+// ═══ SPELLS (OSRIC 3.0 PG ch. 5 spell lists, ch. 6 casting in combat) ═══
+// Spell facts (range, casting time, duration) come from the shared spell catalog (engine/src/spells.js), per class.
+// The sheet's spell entries are used as they are: {name, level, qty memorized, cast, memorized, cls}.
+// Casting in a fight: a spell starts on your side's segment and goes off its casting time later (1 segment = at once,
+// 1 round = at the end of the round). A caster who takes damage before it goes off loses the spell. You cannot move
+// and cast in the same round. Spells come back after 8 hours of rest; changing which spells are memorized is allowed
+// after that rest until the next fight or journey, at 10 minutes per spell level memorized.
+// Spells the game knows how to run (first level): cure light wounds, bless, protection from evil, command, light,
+// magic missile, sleep, shield, burning hands, charm person. Others can be memorized but have no effect yet.
+// GM points to rule on (Dec 2026): sleep affects foes only (not your own side); a charmed foe leaves the fight as
+// overcome (full XP); command's word is one of halt, fall or flee; bless gives +1 to hit (no morale bonus yet);
+// turned undead flee for 3d4 rounds and count as driven off if they get out of sight; a magic-user henchman's
+// spellbook is Read Magic plus one attack, one defence and one utility spell; memorizing costs 10 minutes a spell level.
+let SPB=null;
+import('./engine/src/spells.js').then(m=>{SPB=m.BattlesystemSpells;}).catch(e=>console.warn('spell catalog did not load',e));
+const TRAD={Cleric:'cleric',Druid:'druid','Magic-User':'magic-user',Illusionist:'illusionist'};
+const CLS_LABEL={cleric:'Cleric',druid:'Druid','magic-user':'Magic-user',illusionist:'Illusionist'};
+const BOOK_CLS=new Set(['magic-user','illusionist']);   // spells from a spellbook; clerics and druids pray for any on their list
+const nkey=s=>String(s||'').toLowerCase().replace(/[’']/g,"'").replace(/\s+/g,' ').trim();
+const IMPL={
+  'cure light wounds':{aim:'ally',ooc:true},'bless':{aim:'self'},'protection from evil':{aim:'ally',ooc:true},
+  'command':{aim:'foe',word:true},'light':{aim:'self',ooc:true},'magic missile':{aim:'foe'},'sleep':{aim:'point'},
+  'shield':{aim:'self',ooc:true},'burning hands':{aim:'foe'},'charm person':{aim:'foe'}
+};
+const HENCH_PREFS={cleric:['Cure Light Wounds','Bless','Protection From Evil','Command','Light'],
+  'magic-user':['Sleep','Magic Missile','Shield','Burning Hands','Charm Person','Protection From Evil','Light'],druid:[],illusionist:[]};
+function casterClasses(c){
+  if(!c||!RULES||!RULES.getSpellSlots)return [];
+  const cl=clsList(c),lv=lvList(c.levelTrained!=null&&c.levelTrained!==''?c.levelTrained:c.level,c),out=[];
+  cl.forEach((k,i)=>{let s=null;try{s=RULES.getSpellSlots(k,lv[i],+c.wis||0);}catch(e){}if(!s)return;
+    if(s.type==='Ranger'){out.push({cls:'druid',lvl:Math.max(1,lv[i]-7),slots:s.druid.slice()});out.push({cls:'magic-user',lvl:Math.max(1,lv[i]-8),slots:s.mu.slice()});return;}
+    const t=TRAD[s.type];if(t)out.push({cls:t,lvl:k==='paladin'?Math.max(1,lv[i]-8):lv[i],slots:s.levels.slice()});});
+  return out.filter(x=>x.slots.some(n=>n>0));
+}
+function listNames(cls,lv){return SPB?SPB.spellNames(cls,lv):[];}
+function spellCls(c,e){
+  if(e.cls)return e.cls;const cc=casterClasses(c);
+  const hit=cc.find(x=>listNames(x.cls,+e.level).some(n=>nkey(n)===nkey(e.name)));return hit?hit.cls:(cc[0]&&cc[0].cls)||null;
+}
+function spellInfo(c,e){
+  const cls=spellCls(c,e),cc=casterClasses(c).find(x=>x.cls===cls),L=cc?cc.lvl:1,lv=+e.level||1;
+  const meta=SPB?SPB.spellMetadataForKeys([cls],lv,e.name):null,impl=IMPL[nkey(meta?meta.name:e.name)]||null;
+  const ctT=String(meta&&meta.castingTime||'1 segment'),ctN=parseFloat(ctT)||1,ct=/round/i.test(ctT)?Math.round(ctN*10):Math.round(ctN);
+  const rT=String(meta&&meta.range||'0');let range;
+  if(/touch/i.test(rT))range='touch';else{const m=rT.match(/(\d+(?:\.\d+)?)[^\d+]*(?:\+\s*(\d+(?:\.\d+)?)[^\d]*\/\s*level)?/);range=m?(+m[1]+(m[2]?+m[2]*L:0)):0;}
+  let dur=0;const dT=String(meta&&meta.duration||'');const re=/(\d+)\s*(?:melee\s+)?(round|turn)s?(\s*\/\s*level)?/gi;let mm;
+  while((mm=re.exec(dT)))dur+=(+mm[1])*(/turn/i.test(mm[2])?10:1)*(mm[3]?L:1);
+  return {cls,L,lv,name:meta?meta.name:e.name,meta,impl,ct:Math.max(1,ct),range,dur};
+}
+const ftPerInch=()=>CB&&CB.group&&CB.group.outdoors?30:10;
+function rangeSq(I){return I.range==='touch'?null:I.range*ftPerInch()/5;}
+const left=e=>Math.max(0,(+e.qty||0)-(+e.cast||0));
+function memList(c){return (c.spells||[]).filter(e=>e&&e.name&&e.memorized&&+e.qty>0);}
+function memUsed(c,cls,lv){return memList(c).filter(e=>+e.level===lv&&spellCls(c,e)===cls).reduce((s,e)=>s+(+e.qty||0),0);}
+function knownSpells(c,cls,lv){
+  if(!BOOK_CLS.has(cls))return listNames(cls,lv);
+  return (c.spells||[]).filter(e=>e&&e.name&&+e.level===lv&&spellCls(c,e)===cls).map(e=>e.name).filter((n,i,a)=>a.findIndex(x=>nkey(x)===nkey(n))===i);
+}
+function spellsRested(c){if(!c)return;(c.spells||[]).forEach(e=>{e.cast=0;});c.canPrepare=true;}
+function restSpells(){spellsRested(CUR);party().forEach(m=>{if(m.kind==='henchman')spellsRested(m.ch);});saveChar(CUR);saveRet();}
+function endPrepare(){if(CUR)CUR.canPrepare=false;party().forEach(m=>{if(m.kind==='henchman')m.ch.canPrepare=false;});}
+// a henchman's first spellbook and memorized spells
+function ensureHenchSpells(m){
+  if(!m||m.kind!=='henchman'||m.ch._spellsInit||!SPB||!RULES)return;
+  const c=m.ch,cc=casterClasses(c);if(!cc.length){c._spellsInit=true;return;}
+  if(!c.spells)c.spells=[];
+  cc.forEach(x=>{
+    if(x.cls==='magic-user'&&!c.spells.some(e=>spellCls(c,e)==='magic-user')){
+      const pick=a=>a[Math.floor(Math.random()*a.length)];
+      ['Read Magic',pick(['Magic Missile','Sleep','Burning Hands','Charm Person']),pick(['Shield','Protection From Evil']),pick(['Light','Detect Magic'])]
+        .forEach(n=>c.spells.push({name:n,level:1,qty:0,cast:0,memorized:false,cls:'magic-user'}));
+    }
+    x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;const prefs=(HENCH_PREFS[x.cls]||[]).filter(p=>knownSpells(c,x.cls,lv).some(k=>nkey(k)===nkey(p)));
+      const pool=prefs.length?prefs:knownSpells(c,x.cls,lv).filter(k=>nkey(k)!=='read magic');if(!pool.length)return;
+      for(let s=0;s<n;s++)setMem(c,x.cls,lv,pool[s%pool.length],+1);});
+  });
+  c._spellsInit=true;c.canPrepare=false;saveRet();
+}
+function setMem(c,cls,lv,name,d){
+  if(!c.spells)c.spells=[];let e=c.spells.find(x=>x&&nkey(x.name)===nkey(name)&&+x.level===lv&&spellCls(c,x)===cls);
+  if(!e){if(d<0)return;e={name,level:lv,qty:0,cast:0,memorized:true,cls};c.spells.push(e);}
+  e.qty=Math.max(0,(+e.qty||0)+d);e.memorized=e.qty>0;e.cast=Math.min(+e.cast||0,e.qty);if(!e.cls)e.cls=cls;
+  if(!BOOK_CLS.has(cls)&&e.qty===0)c.spells=c.spells.filter(x=>x!==e);
+}
+
+// ── effects on people (bless, protection from evil, shield, light): fx on the character, ending at a clock time ──
+function fxHolder(t){return t===ME0?CUR:t.kind==='henchman'?t.ch:t;}
+function fxOn(t,k){const h=fxHolder(t);if(!h||!h.fx)return null;const n=nowAbs();return h.fx.find(e=>e.k===k&&e.until>n)||null;}
+function addFx(t,k,mins){const h=fxHolder(t),n=nowAbs();h.fx=(h.fx||[]).filter(e=>e.k!==k&&e.until>n);h.fx.push({k,until:n+Math.max(1,mins)});if(t===ME0)saveChar(CUR);else saveRet();}
+const evil=f=>/E$/.test(String(f.M.align||''));
+function shieldAC(t,ac,kind){return fxOn(t,'shield')?Math.min(ac,kind==='missile'?3:4):ac;}
+function pfeMod(t,f){return f&&fxOn(t,'pfe')&&evil(f)?2:0;}
+function spellLights(){const L=[];if(!CUR)return L;if(fxOn(ME0,'light'))L.push({x:tok.x,y:tok.y,r:4});party().forEach(m=>{if(okPos(m)&&fxOn(m,'light'))L.push({x:m.x,y:m.y,r:4});});return L;}
+function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=>e.until>n).map(e=>({bless:'blessed',pfe:'protected from evil',shield:'shielded',light:'light'}[e.k]||e.k)+' '+Math.ceil(e.until-n)+(e.until-n>=2?' min':' min'));}
+
+// ── monsters and spells ──
+function monHD(M){const h=M.hd||{};let n=+h.hitDice||0;if(n<=0)return .5;if(h.modifier==='plus')n+=Math.min(4,+h.bonus||0)/8;else if(h.modifier==='minus')n-=.1;return n;}
+function monSave(f){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier==='plus'?1:0));try{return RULES.getSavingThrows('fighter',lv)[4];}catch(e){return 17;}}
+function slay(f,how){f.hp=Math.min(f.hp,0);f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;line(how);moraleCheck(f.gid);}
+
+// ── who casts ──
+const wChar=w=>w===ME0?CUR:w.ch;
+const wTag=w=>w===ME0?'<b style="color:var(--gold)">'+ESC(firstName())+'</b>':allyName(w);
+const wSave=w=>{if(w===ME0)saveChar(CUR);else saveRet();};
+function wMoved(w){return w===ME0?CB.moved>0:!!(HT()&&HT().moved);}
+function wEnd(w){draw();if(w===ME0)afterPlayer();else henchEnd();}
+function turnLevelOf(c){const cl=clsList(c),lv=lvList(c.level,c);let b=0;cl.forEach((k,i)=>{try{b=Math.max(b,RULES.getTurnLevel(k,lv[i])||0);}catch(e){}});return b;}
+
+// ── the Cast picker on the combat bar ──
+function castOptions(w){
+  const c=wChar(w),out=[];if(!c)return out;if(w!==ME0)ensureHenchSpells(w);
+  const tl=turnLevelOf(c),und=CB.foes.filter(f=>fighting(f)&&f.M.undead&&!f.turned&&canSee(f.x,f.y));
+  if(tl>0){const fail=und.length&&und.every(f=>CB.turnFail&&CB.turnFail.has(fk(w)+'|'+f.M.undead));
+    out.push({turn:true,label:'Turn undead',sub:und.length?(fail?'you failed against these':'no casting time'):'no undead in sight',ok:!!und.length&&!fail});}
+  memList(c).forEach(e=>{const I=spellInfo(c,e),n=left(e);
+    const base={e,I,label:I.name,sub:(n+' of '+e.qty+' left')+' · '+(I.ct>=10?Math.round(I.ct/10)+' round':I.ct+' seg')+(I.range==='touch'?' · touch':I.range?' · '+Math.round(I.range*ftPerInch())+' ft':'')};
+    if(!I.impl){out.push({...base,ok:false,sub:'not in the game yet'});return;}
+    if(!n){out.push({...base,ok:false,sub:'cast — rest to regain'});return;}
+    if(CB.inSurprise&&I.ct>1){out.push({...base,ok:false,sub:'too slow for a surprise segment'});return;}
+    if(I.impl.word)['Halt','Fall','Flee'].forEach(wd=>out.push({...base,word:wd.toLowerCase(),label:I.name+': “'+wd+'”',ok:true}));
+    else out.push({...base,ok:true});});
+  return out;
+}
+function toggleSpick(force){
+  const P=$('spick');if(!P)return;const on=force!=null?force:!P.classList.contains('on');if(!on||!CB){P.classList.remove('on');return;}
+  const w=HT()?HT().a:ME0;if(!(CB.phase==='pc'||CB.phase==='hench')){toast('Wait for your turn.');return;}
+  const L=castOptions(w);
+  P.innerHTML='<div class="h">'+(w===ME0?'CAST':ESC(aFirst(w).toUpperCase())+' CASTS')+(wMoved(w)?' — MOVED, NO SPELL THIS ROUND':'')+'</div>'+
+    (L.length?L.map((o,i)=>'<button data-si="'+i+'"'+(o.ok&&!wMoved(w)?'':' disabled')+'>'+ESC(o.label)+'<span class="d">'+ESC(o.sub)+'</span></button>').join(''):'<div class="h" style="padding-top:4px">No spells memorized. Choose them in the Spells window (B) after a night’s rest.</div>');
+  P.querySelectorAll('[data-si]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();P.classList.remove('on');pickCast(w,L[+b.dataset.si]);});
+  P.classList.add('on');
+}
+document.addEventListener('click',e=>{const P=$('spick');if(P&&P.classList.contains('on')&&!e.target.closest('#spick,[data-cact="cast"]'))P.classList.remove('on');});
+function pickCast(w,o){
+  if(!CB||!o)return;
+  if(o.turn){turnUndead(w);return;}
+  const a=o.I.impl.aim;
+  if(a==='self'){beginCast(w,o.e,w,null);return;}
+  CB.aim={w,e:o.e,I:o.I,word:o.word};
+  $('hint').textContent=o.label+': '+(a==='foe'?'click a foe':a==='ally'?'click yourself or one of your company':'click the middle of the area')+' · Esc cancels';
+  if(a==='foe'&&CB.target&&fighting(CB.target)&&aimOk(CB.aim,CB.target,true))return beginCast(w,o.e,CB.target,o.word);
+  toast(o.label+': pick a target.');
+}
+function cancelAim(){if(!CB||!CB.aim)return;CB.aim=null;$('hint').textContent=HT()?aFirst(HT().a)+'’s turn · click a foe to attack · click a square to move · Space holds':'Click a foe to attack · click a square to move · Space ends your turn';}
+function aimOk(A,t,quiet){
+  const w=A.w,I=A.I,R=rangeSq(I),say=m=>{if(!quiet)toast(m);return false;};
+  if(I.range==='touch'){if(t!==w&&!canReach(w,t))return say('You must be within 10 ft to touch them.');return true;}
+  if(nkey(I.name)==='burning hands'){if(gap(w,t)>1)return say('Burning hands reaches only the foes right beside the caster.');return true;}
+  if(R!=null&&dist(w,t)>R+.5)return say('Out of range ('+Math.round(I.range*ftPerInch())+' ft).');
+  if(!canSee(t.x,t.y)||(w!==ME0&&!clearLine(w,t)))return say('No clear line to there.');
+  return true;
+}
+function aimClick(x,y){
+  const A=CB.aim,I=A.I,a=I.impl.aim;
+  if(a==='foe'){const f=foeAt(x,y);if(!f){toast('Click a foe.');return;}if(!aimOk(A,f))return;CB.target=f;beginCast(A.w,A.e,f,A.word);return;}
+  if(a==='ally'){let t=null;if(Math.hypot(tok.x-x,tok.y-y)<=.7&&curHp()>-10)t=ME0;else t=CB.allies.find(m=>okPos(m)&&!m.out&&Math.hypot(m.x-x,m.y-y)<=.7)||null;
+    if(!t){toast('Click yourself or one of your company.');return;}if(!aimOk(A,t))return;beginCast(A.w,A.e,t,null);return;}
+  const p={x:Math.floor(x)+.5,y:Math.floor(y)+.5};if(!aimOk(A,p))return;beginCast(A.w,A.e,p,null);
+}
+function beginCast(w,e,tgt,word){
+  if(!CB)return;CB.aim=null;cancelAim();const c=wChar(w),I=spellInfo(c,e);
+  if(wMoved(w)){toast('You cannot move and cast in the same round.');return;}
+  e.cast=(+e.cast||0)+1;wSave(w);
+  const seg=CB.inSurprise?CB.sseg:(CB.seg||1),P={w,e,I,tgt,word,done:Math.min(10,seg+I.ct-1),lost:false};
+  if(CB.inSurprise||I.ct<=1){line(wTag(w)+' casts <b>'+ESC(I.name)+'</b>.');resolveSpell(P);}
+  else{CB.pending=CB.pending||[];CB.pending.push(P);line(wTag(w)+' begins casting <b>'+ESC(I.name)+'</b> — it goes off '+(I.ct>=10?'at the end of the round':'in segment '+P.done)+'.');}
+  wEnd(w);
+}
+function resolvePending(upto){if(!CB||!CB.pending)return;const due=CB.pending.filter(p=>p.done<=upto);CB.pending=CB.pending.filter(p=>p.done>upto);due.forEach(p=>{if(!p.lost)resolveSpell(p);});}
+function disruptCast(w){if(!CB||!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost){p.lost=true;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}
+function resolveSpell(P){
+  const w=P.w,I=P.I,k=nkey(I.name),L=I.L,t=P.tgt;
+  if(w===ME0?(curHp()<=0||CB.pcOut):!allyUp(w)){line(wTag(w)+'’s <b>'+ESC(I.name)+'</b> spell is lost.');return;}
+  const dmgFoe=(f,n,how)=>{f.hp-=n;if(f.hp<=0){f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}else if(f.asleep){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes up.');}
+    line(how+': <b>'+n+'</b> damage to the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>'+(f.dead?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.'));};
+  if(k==='magic missile'){let f=t;if(!fighting(f)){f=nearestOf(w,CB.foes.filter(x=>fighting(x)&&canSee(x.x,x.y)&&dist(w,x)<=(rangeSq(I)||99)));if(!f){line('The missiles find no target.');return;}}
+    const n=Math.max(1,Math.ceil(L/2)),rolls=Array.from({length:n},()=>d(4)+1);dmgFoe(f,rolls.reduce((a,b)=>a+b,0),wTag(w)+'’s magic missile'+(n>1?'s ('+rolls.join(' + ')+')':' ('+rolls[0]+')')+' strike'+(n>1?'':'s')+' unerringly');moraleCheck(f.gid);return;}
+  if(k==='sleep'){
+    const cand=CB.foes.filter(f=>fighting(f)&&!f.asleep&&!f.M.undead&&Math.hypot(f.x-t.x,f.y-t.y)<=3.05).map(f=>({f,hd:monHD(f.M)})).filter(o=>SPB.sleepBand(o.hd)).sort((a,b)=>a.hd-b.hd);
+    if(!cand.length){line('<b>Sleep</b> settles over the area, but nothing there falls asleep.');return;}
+    const cap=SPB.sleepCreatureCapacity(cand[0].hd),hit=cand.slice(0,cap.count);
+    sys('Sleep: '+cap.band.label+' — '+(cap.rolls.length?'rolled '+cap.rolls.join('+')+' → ':'')+cap.count+' creature'+(cap.count===1?'':'s')+'.');
+    hit.forEach(o=>{o.f.asleep=true;o.f.sleepTo=CB.round+5*L;o.f.routing=false;});
+    line(hit.length?hit.map(o=>'the <b class="foe">'+ESC(o.f.name.toLowerCase())+'</b>').join(', ')+' '+(hit.length>1?'drop':'drops')+' into a magical sleep.':'<b>Sleep</b> touches nothing that it can overcome.');return;}
+  if(k==='burning hands'){const dx=t.x-w.x,dy=t.y-w.y,ang=Math.atan2(dy,dx);
+    const hit=CB.foes.filter(f=>fighting(f)&&gap(w,f)<=1&&(f===t||Math.abs(((Math.atan2(f.y-w.y,f.x-w.x)-ang+Math.PI*3)%(Math.PI*2))-Math.PI)<=Math.PI/3));
+    if(!hit.length){line('The flames lick at empty air.');return;}hit.forEach(f=>dmgFoe(f,L,wTag(w)+'’s burning hands'));hit.forEach(f=>moraleCheck(f.gid));return;}
+  if(k==='charm person'){if(!fighting(t)){line('The spell finds no one.');return;}
+    if(!t.M.person||t.M.undead){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> is not a person — the charm has no hold on it.');return;}
+    const need=monSave(t),r=d(20);sys('Save vs spells: d20 <b>'+r+'</b>, needs '+need+'.');
+    if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> shakes off the charm.');return;}
+    t.surrendered=true;t.charmed=true;t.routing=false;t.asleep=false;line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> lowers its weapon and looks on '+ESC(firstName())+' as a friend — <b class="hit">charmed</b>.');moraleCheck(t.gid);return;}
+  if(k==='command'){if(!fighting(t)){line('The word falls on no one.');return;}
+    if(monHD(t.M)>=6){const need=monSave(t),r=d(20);sys('Save vs spells (6 HD or more): d20 <b>'+r+'</b>, needs '+need+'.');if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> ignores the command.');return;}}
+    if(t.M.undead){line('The undead do not heed the command.');return;}
+    t.cmd=P.word||'halt';line(wTag(w)+' commands: “'+cap(t.cmd)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({halt:'stands stock still',fall:'drops to the ground',flee:'turns to run'}[t.cmd])+'.');
+    if(t.cmd==='fall')t.prone=true;return;}
+  if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);
+    if(t===ME0)setHp(now);else{setAHp(t,now);if(was<=0)t.ko=true;saveRet();}
+    line(wTag(w)+' lays on hands: <b class="hit">+'+(now-was)+'</b> hit points for '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' ('+was+' → '+now+')'+(was<=0?' — alive, but out of the fight.':'.'));hud();return;}
+  if(k==='bless'){const T=partyTargets().filter(x=>dist(w,x)<=5.05&&!CB.foes.some(f=>fighting(f)&&canReach(f,x)));
+    T.forEach(x=>addFx(x,'bless',6));line(T.length?'<b>Bless</b>: '+T.map(x=>x===ME0?'<b>'+ESC(firstName())+'</b>':allyName(x)).join(', ')+' — +1 to hit for 6 rounds.':'<b>Bless</b>: everyone near is already in melee — the blessing takes no hold.');return;}
+  if(k==='protection from evil'){addFx(t,'pfe',I.dur);line('<b>Protection from evil</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: evil foes −2 to hit, +2 to saves.');return;}
+  if(k==='shield'){addFx(w,'shield',I.dur);line('<b>Shield</b> on '+wTag(w)+' for '+I.dur+' rounds: AC 4 in melee, AC 3 against arrows and bolts.');return;}
+  if(k==='light'){addFx(w,'light',I.dur);visCache=null;line('<b>Light</b> glows from '+wTag(w)+'’s gear for '+I.dur+' minutes.');return;}
+}
+// ── turning undead (PG: the cleric's table; the kernel holds the matrix) ──
+function turnUndead(w){
+  const c=wChar(w),tl=turnLevelOf(c);CB.turnFail=CB.turnFail||new Set();
+  const und=CB.foes.filter(f=>fighting(f)&&f.M.undead&&!f.turned&&canSee(f.x,f.y)&&!CB.turnFail.has(fk(w)+'|'+f.M.undead));
+  if(!und.length){toast('No undead you can turn.');return;}
+  const types=[...new Set(und.map(f=>f.M.undead))];line(wTag(w)+' raises a holy symbol against the undead!');
+  types.forEach(ty=>{let res=null;try{res=RULES.getTurnUndeadResult(tl,ty);}catch(e){}
+    if(!res||res.result==='none'){line('The '+ESC(ty)+'s are beyond '+ESC(w===ME0?firstName():aFirst(w))+'’s power to turn.');CB.turnFail.add(fk(w)+'|'+ty);return;}
+    if(res.result==='roll'){const r=d(20);sys('Turn undead: d20 <b>'+r+'</b>, needs '+res.needed+'.');if(r<res.needed){line('The '+ESC(ty)+'s are not turned.');CB.turnFail.add(fk(w)+'|'+ty);return;}}
+    const n=ADNDMonsters.rollDice(res.affected),pool=und.filter(f=>f.M.undead===ty).sort((a,b)=>dist(w,a)-dist(w,b)).slice(0,n);
+    sys('Affected: '+res.affected+' → '+n+'.');
+    pool.forEach(f=>{if(res.result==='destroyed'){f.hp=0;f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">crumbles to dust</b>.');}
+      else{f.turned=true;f.routing=true;f.turnedTo=CB.round+ADNDMonsters.rollDice(RULES.TURNED_DURATION_ROUNDS_DICE||'3d4');line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">is turned</b> and flees.');}});
+  });
+  wEnd(w);
+}
+
+// ── the Spells window (B): what is memorized, preparing after rest, casting outside a fight ──
+let SPW='pc';
+function spellsWin(wk){
+  if(!CUR)return;$('w-menu').classList.remove('on');SPW=wk||SPW;
+  const hs=party().filter(m=>m.kind==='henchman'),m=SPW==='pc'?null:hs.find(x=>String(x.id)===String(SPW));if(!m)SPW='pc';
+  const w=m||ME0,c=m?m.ch:CUR;if(m)ensureHenchSpells(m);
+  if(!SPB||!RULES){winShell('Spells','Loading the spell lists…','<div class="empty">One moment — the spell lists are still loading. Try again.</div>','<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',460);bindClose();return;}
+  const cc=casterClasses(c),prep=c.canPrepare!==false&&!CB;
+  const who=hs.length?'<div class="row"><span class="nm">Caster</span><select id="sp-who" class="gm-in" style="width:220px"><option value="pc">'+ESC(CUR.characterName||'You')+' (you)</option>'+hs.map(x=>'<option value="'+ESC(x.id)+'"'+(String(x.id)===String(SPW)?' selected':'')+'>'+ESC(x.name)+' ('+ESC(roleOf(x))+')</option>').join('')+'</select></div>':'';
+  const targets=[['pc',CUR.characterName||'You']].concat(party().filter(x=>okPos(x)).map(x=>[x.id,x.name]));
+  let body=who;
+  if(!cc.length)body+='<div class="empty">'+ESC(m?m.name:'You')+' cast'+(m?'s':'')+' no spells'+(turnLevelOf(c)?' — but can turn undead in a fight (Cast)':'')+'.</div>';
+  cc.forEach(x=>x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;const used=memUsed(c,x.cls,lv);
+    body+='<div class="cat">'+ESC(CLS_LABEL[x.cls].toUpperCase())+' · LEVEL '+lv+' · '+used+' of '+n+' memorized</div>';
+    const mem=memList(c).filter(e=>+e.level===lv&&spellCls(c,e)===x.cls);
+    mem.forEach(e=>{const I=spellInfo(c,e),ok=I.impl&&I.impl.ooc&&left(e)>0&&!CB;
+      body+='<div class="row"><span class="nm"><b>'+ESC(I.name)+'</b> <span style="font-size:13px;color:var(--tx3)">'+left(e)+' of '+e.qty+' ready'+(I.impl?'':' · not in the game yet')+'</span></span>'+
+        (ok&&I.impl.aim==='ally'?'<select class="gm-in" data-spt="'+ESC(c.spells.indexOf(e))+'">'+targets.map(([v,l])=>'<option value="'+ESC(v)+'">'+ESC(l)+'</option>').join('')+'</select>':'')+
+        (ok?'<button class="buy" data-spc="'+c.spells.indexOf(e)+'">Cast</button>':'')+
+        (prep?'<button class="btn" data-spm="'+ESC(x.cls+'|'+lv+'|'+I.name)+'" data-d="-1">−</button>':'')+'</div>';});
+    if(prep){const kn=knownSpells(c,x.cls,lv);
+      body+='<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">'+(kn.length?kn.map(nm=>{const im=!!IMPL[nkey(nm)];return '<button class="btn" style="font-size:12px;padding:3px 8px'+(im?'':';opacity:.65')+'" data-spm="'+ESC(x.cls+'|'+lv+'|'+nm)+'" data-d="1"'+(used>=n?' disabled':'')+' title="'+(im?'Memorize':'Memorize — no effect in the game yet')+'">+ '+ESC(nm)+'</button>';}).join(''):
+        '<span class="empty">'+(BOOK_CLS.has(x.cls)?'No level '+lv+' spells in the spellbook. Add them on the character sheet.':'—')+'</span>')+'</div>';}
+  }));
+  const fx=fxText(w);if(fx.length)body+='<div class="cat">IN EFFECT</div><div style="font-size:14px">'+ESC(fx.join(' · '))+'</div>';
+  const foot='<div class="win-f">'+(CB?'In a fight, cast from the action bar (Cast).':prep?'Rested: choose spells, then press Done (10 min per spell level).':'Rest 8 hours to regain spells and change them.')+
+    (prep&&cc.length?'<button class="buy" id="sp-done" style="margin-left:auto">Done</button>':'')+'<button class="btn" style="'+(prep&&cc.length?'':'margin-left:auto')+'" data-close>Close</button></div>';
+  winShell('Spells',(m?m.name:CUR.characterName||'You')+(cc.length?' · '+cc.map(x=>CLS_LABEL[x.cls]+' caster level '+x.lvl).join(' · '):''),body,foot,'',480);bindClose();
+  if($('sp-who'))$('sp-who').onchange=e=>spellsWin(e.target.value);
+  win.querySelectorAll('[data-spm]').forEach(b=>b.onclick=()=>{const [cls,lv,nm]=b.dataset.spm.split('|');setMem(c,cls,+lv,nm,+b.dataset.d);wSave(w);spellsWin();});
+  if($('sp-done'))$('sp-done').onclick=()=>{const mins=memList(c).reduce((s,e)=>s+(+e.level||1)*(+e.qty||0),0)*10;c.canPrepare=false;if(mins)addMinutes(CUR,mins);wSave(w);
+    logl((m?ESC(m.name)+' memorizes':'You memorize')+' spells'+(mins?' ('+mins+' minutes)':'')+'.');hud();spellsWin();};
+  win.querySelectorAll('[data-spc]').forEach(b=>b.onclick=()=>{const e=c.spells[+b.dataset.spc];if(!e||!left(e))return;const I=spellInfo(c,e),sel=win.querySelector('[data-spt="'+b.dataset.spc+'"]');
+    let t=w;if(sel){t=sel.value==='pc'?ME0:party().find(x=>String(x.id)===sel.value)||w;}
+    e.cast=(+e.cast||0)+1;wSave(w);castOutside(w,I,t);spellsWin();});
+}
+function castOutside(w,I,t){
+  const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
+  if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);if(t===ME0)setHp(now);else{setAHp(t,now);if(now>0&&was<=0)t.recoverUntil=t.recoverUntil||null;saveRet();}
+    logl(nm+' cast cure light wounds on '+(t===ME0?'yourself':ESC(aFirst(t)))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
+  else if(k==='protection from evil'){addFx(t,'pfe',I.dur);logl(nm+' cast protection from evil on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
+  else if(k==='shield'){addFx(w,'shield',I.dur);logl(nm+' cast shield ('+I.dur+' minutes).');}
+  else if(k==='light'){addFx(w,'light',I.dur);visCache=null;logl(nm+' cast light ('+I.dur+' minutes).');}
+  hud();draw();
 }
 
 // ═══ GM TOOLS (for testing) ═══

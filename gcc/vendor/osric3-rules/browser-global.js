@@ -1,4 +1,4 @@
-import { OSRIC3_RULESET, applyMulticlassExperienceAward, awardLegacyCharacterExperience, getCharismaDisplayProfile, getRuleSourceRecord, listRuleSourceRecords, getConstitutionDisplayProfile, getDexterityDisplayProfile, getIntelligenceDisplayProfile, getSpellSlots, getStrengthCombatProfile, getAttackMatrixClass, getThiefSkillProfile, getThiefSkillBase, getBackstab, getTurnLevel, getTurnUndeadResult, getClassLinearThac0, getBestClassLinearThac0, getMonsterLinearThac0, getWeaponVsArmorAdjustment, linearToMatrixTarget, resolveAttackTarget, getStrengthWeightAllowance, getWisdomDisplayProfile, splitMulticlassExperienceAward, evaluateEncumbrance, getHitDiceAtLevel, HIT_DIE_PROGRESSION, getLevelTitle, getExperienceThreshold, applyRacialAbilityAdjustments, getSingleClassEligibility, getValidMulticlassCombinations, meetsClassMinimums, rollStartingHitPoints, } from './index.js';
+import { OSRIC3_RULESET, applyMulticlassExperienceAward, awardLegacyCharacterExperience, getCharismaDisplayProfile, getRuleSourceRecord, listRuleSourceRecords, getConstitutionDisplayProfile, getDexterityDisplayProfile, getIntelligenceDisplayProfile, getSpellSlots, getStrengthCombatProfile, getAttackMatrixClass, getThiefSkillProfile, getThiefSkillBase, getBackstab, getTurnLevel, getTurnUndeadResult, getSavingThrows, TURNED_DURATION_ROUNDS_DICE, getClassLinearThac0, getBestClassLinearThac0, getMonsterLinearThac0, getWeaponVsArmorAdjustment, linearToMatrixTarget, resolveAttackTarget, getStrengthWeightAllowance, getWisdomDisplayProfile, splitMulticlassExperienceAward, evaluateEncumbrance, getHitDiceAtLevel, HIT_DIE_PROGRESSION, getLevelTitle, getExperienceThreshold, applyRacialAbilityAdjustments, getSingleClassEligibility, getValidMulticlassCombinations, meetsClassMinimums, rollStartingHitPoints, } from './index.js';
 export const GraycloakOSRIC3 = Object.freeze({
     version: OSRIC3_RULESET.packageVersion,
     getSpellSlots,
@@ -8,6 +8,8 @@ export const GraycloakOSRIC3 = Object.freeze({
     getBackstab,
     getTurnLevel,
     getTurnUndeadResult,
+    getSavingThrows,
+    TURNED_DURATION_ROUNDS_DICE,
     getClassLinearThac0,
     getBestClassLinearThac0,
     getMonsterLinearThac0,

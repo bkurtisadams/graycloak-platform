@@ -1,4 +1,5 @@
-// adnd-monsters.js v0.3.0 - 2026-12-05
+// adnd-monsters.js v0.4.0 - 2026-12-05
+// v0.4.0: spell tags — align, person, undead (see TAGS).
 // OSRIC 3.0 monster statistics (Gamemaster Guide, Chapter Ten), browser global.
 // Each entry was checked by eye against its printed page (page numbers below).
 // hd: { hitDice, modifier: 'plus'|'minus'|null, bonus } feeds the kernel's monster
@@ -45,6 +46,18 @@
       move: 150, attacks: [{ name: 'bite', dmg: '1d4', poison: 'death' }], xp: [155, 4], morale: 65, size: 'L',
       notes: 'Bite: save vs death or die.' },
   };
+
+  // Spell tags (Dec 2026 — alignments to check against the GMG stat blocks): align is the stat block's alignment
+  // (protection from evil works against the evil ones); person marks a man-sized or smaller humanoid that charm person
+  // and hold person can touch; undead names the turning row in the rules kernel (undead also ignore sleep and charm).
+  const TAGS = {
+    'frog-giant-1': { align: 'N' }, 'frog-giant-2': { align: 'N' }, 'frog-giant-3': { align: 'N' },
+    'bandit-footman': { align: 'NE', person: true }, 'bandit-archer': { align: 'NE', person: true },
+    'ogre': { align: 'CE' }, 'zombie': { align: 'N', undead: 'zombie' },
+    'rat-giant': { align: 'NE' }, 'rat-giant-bigger': { align: 'NE' },
+    'snake-giant-boa': { align: 'N' }, 'snake-giant-adder': { align: 'N' },
+  };
+  Object.keys(TAGS).forEach((k) => { if (MONSTERS[k]) Object.assign(MONSTERS[k], TAGS[k]); });
 
   function rollDice(expr, rnd) {
     rnd = rnd || Math.random;
