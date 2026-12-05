@@ -121,6 +121,22 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .feed .card .d b{color:#f4ead2}
 .foe{color:var(--foe)}.hit{color:var(--good)}.miss{color:var(--tx3)}
 .slot.go{box-shadow:0 0 12px rgba(226,180,92,.5)}
+.wield{position:absolute;left:14px;top:11px;bottom:8px;width:285px;display:flex;align-items:center;gap:10px;background:var(--chip);border:1px solid var(--brd);border-radius:3px;padding:0 10px;color:var(--tx);text-align:left;cursor:pointer}
+.wield:hover{border-color:#8a6a3a}
+.wield svg{stroke:var(--gold);flex-shrink:0}
+.wield .wl{font-family:'Alegreya SC',serif;font-size:10px;letter-spacing:1.5px;color:var(--tx3);line-height:1}
+.wield .wn{font-size:14px;font-weight:700;color:#f4ead2;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wield .ws{font-size:12px;color:var(--tx3);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wield .wa{margin-left:auto;color:var(--tx3);font-size:12px}
+.wpick{position:absolute;left:14px;bottom:70px;width:320px;background:#1d1711;border:1px solid #8a6a3a;border-radius:4px;box-shadow:0 8px 30px rgba(0,0,0,.6);padding:8px;display:none;z-index:6}
+.wpick.on{display:block}
+.wpick .h{font-family:'Alegreya SC',serif;font-size:11px;letter-spacing:1.5px;color:var(--tx3);padding:2px 4px 6px}
+.wpick button{display:flex;width:100%;align-items:baseline;gap:8px;background:transparent;border:1px solid transparent;border-radius:3px;color:var(--tx);padding:6px 8px;text-align:left;font-family:Alegreya,serif;font-size:14px}
+.wpick button:hover:not(:disabled){background:var(--chip);border-color:var(--brd)}
+.wpick button.cur{border-color:var(--gold)}
+.wpick button:disabled{opacity:.45}
+.wpick .d{margin-left:auto;font-size:12px;color:var(--tx3)}
+@media (max-width:1250px){.wield{width:190px}}
 .toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(20,15,10,.94);border:1px solid #8a6a3a;border-radius:4px;padding:8px 16px;font-size:14px;z-index:8;display:none}
 </style>
 </head>
@@ -199,6 +215,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
   </div>
   <div class="abar" id="abar">
     <div class="xpline"><i id="w-xp"></i></div>
+    <button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div>
     <button class="slot" data-act="attack" title="No foe in reach"><span class="n">1</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 15 5M12 4h4v4M6 12l2 2" stroke-width="1.8" fill="none"/></svg>Attack</button>
     <button class="slot" data-act="search"><span class="n">2</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke-width="1.8" fill="none"/><path d="m12.5 12.5 4.5 4.5" stroke-width="1.8"/></svg>Search</button>
     <button class="slot" data-act="talk"><span class="n">3</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v9H9l-4 3v-3H3z" stroke-width="1.8" fill="none"/></svg>Talk</button>
@@ -225,8 +242,10 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.1.1: dark dialogs; lobby Delete records a sync tombstone; duplicate copies labelled with save date.
 // v0.2.0: several scenes (Hommlet, the moathouse) with levels and stairs; hidden and locked doors;
 //         walking opens doors on the way; monsters placed from encounter files; fights where you stand.
+// v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
+//         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.2.1';
+window.GCC_VERSION='adnd-game v0.2.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -532,7 +551,7 @@ function hud(){
   const pl=placeAt(tok.x,tok.y),SD=SCENES[SC];$('w-where').textContent=SD.name+(pl?' · '+pl.name:LV&&SD.levelNames?' · '+SD.levelNames[LV]:'');
   $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':'');
   const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
-  const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);
+  const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();
   if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>';renderTarget();return;}
   $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>';
 }
@@ -640,7 +659,7 @@ cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(.45,Math.min(1
 cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
   if(CB){combatClick(x,y);return;}
-  {const f=foeAt(x,y);if(f){startCombat(grp(f.gid));return;}}
+  {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
   const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
   const b=bldgAt(x,y),pl=b!=null?placeAt(x,y):null;
@@ -764,7 +783,8 @@ function noticedBy(){
     if(pcLit||dd<=1.6||(f.M.infravision&&dd<=12)||canSee(f.x,f.y))return g;}
   return null;
 }
-function foeAt(x,y,any){return FOES.find(f=>(any||alive(f))&&Math.hypot(f.x-x,f.y-y)<=foeR(f)+.25&&canSee(f.x,f.y))||null;}
+function foeAt(x,y,any){let best=null,bd=1e9;   // nearest visible foe within its token or 16 screen px
+  FOES.forEach(f=>{if(!(any||alive(f))||!canSee(f.x,f.y))return;const dd=Math.hypot(f.x-x,f.y-y);if(dd<=Math.max(foeR(f)+.25,16/(PX*cam.z))&&dd<bd){bd=dd;best=f;}});return best;}
 function drawFoes(z){
   FOES.forEach(f=>{if(!canSee(f.x,f.y))return;const [X,Y]=w2s(f.x,f.y),r=Math.max(9,foeR(f)*z),tg=CB&&CB.target===f;
     ctx.save();
@@ -795,8 +815,45 @@ function weaponDef(w){
   return all.find(x=>x.name.toLowerCase()===n)||all.find(x=>n.includes(x.name.toLowerCase()))||null;
 }
 function dmgExpr(arr){return arr?arr[0]+'d'+arr[1]+(arr[2]?'+'+arr[2]:''):null;}
-function curWeapon(){const L=weaponList(),w=L[(CB&&CB.wi||0)%L.length],D=weaponDef(w)||{};
-  return {name:w.name,ranged:!!D.ranged,dmg:dmgExpr(D.damage)||w.dmg||'1d6',dmgL:dmgExpr(D.damageL)||dmgExpr(D.damage)||w.dmg||'1d6',range:D.range||null,ammo:D.ammoType||null,rof:D.rof||1,verb:D.verb||'attacks',magic:magicOf(w.name)};}
+function wieldIdx(){const n=weaponList().length;return Math.max(0,Math.min(n-1,+CUR.wieldIdx||0));}
+function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w)||{};
+  return {name:w.name,twoHand:!!D.twoHand,ranged:!!D.ranged,dmg:dmgExpr(D.damage)||w.dmg||'1d6',dmgL:dmgExpr(D.damageL)||dmgExpr(D.damage)||w.dmg||'1d6',range:D.range||null,ammo:D.ammoType||null,rof:D.rof||1,verb:D.verb||'attacks',magic:magicOf(w.name)};}
+function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
+function ammoCount(type){const re={arrow:/arrow/i,bolt:/bolt/i,sling_bullet:/bullet|stone/i}[type];return re?(CUR.items||[]).filter(i=>re.test(i.name||'')).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
+const AMMO_WORD={arrow:'arrows',bolt:'bolts',sling_bullet:'sling stones'};
+function weaponLine(w){
+  const dmg=w.dmg.replace(/^1d/,'d')+(w.dmgL!==w.dmg?'/'+w.dmgL.replace(/^1d/,'d'):'');
+  const parts=[dmg,w.twoHand?'2 hands':'1 hand'];
+  if(w.ranged&&w.ammo)parts.push(ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'shots'));
+  if(hasShield())parts.push(w.twoHand?'shield slung':'+ shield');
+  return parts.join(' · ');
+}
+// The "Wielding" panel on the action bar and its weapon picker.
+const WSVG={melee:'<svg width="26" height="26" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 15 5M12 4h4v4M6 12l2 2" stroke-width="1.8" fill="none"/></svg>',
+  ranged:'<svg width="26" height="26" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3c6 2 9 6 9 14M5 3l0 14M3 10h13M13 8l3 2-3 2" stroke-width="1.6" fill="none"/></svg>'};
+function renderWield(){
+  const el=$('wield');if(!el||!CUR)return;const w=curWeapon();
+  el.innerHTML=(w.ranged?WSVG.ranged:WSVG.melee)+'<div style="min-width:0"><div class="wl">WIELDING</div><div class="wn">'+ESC(w.name)+'</div><div class="ws">'+ESC(weaponLine(w))+'</div></div><span class="wa">▾</span>';
+  el.onclick=e=>{e.stopPropagation();toggleWpick();};
+}
+function toggleWpick(force){
+  const P=$('wpick');if(!P)return;const on=force!=null?force:!P.classList.contains('on');
+  if(!on){P.classList.remove('on');return;}
+  const L=weaponList(),cur=wieldIdx(),mine=!CB||CB.phase==='pc';
+  P.innerHTML='<div class="h">'+(CB?(mine?'CHANGING WEAPONS USES YOUR ATTACK THIS ROUND':'WAIT FOR YOUR TURN TO CHANGE WEAPONS'):'READY A WEAPON')+'</div>'+
+    L.map((x,i)=>{const w=curWeapon(i);return '<button data-wi="'+i+'" class="'+(i===cur?'cur':'')+'"'+((CB&&!mine)||i===cur?' disabled':'')+'>'+ESC(w.name)+'<span class="d">'+ESC(weaponLine(w))+'</span></button>';}).join('')+
+    (L.length<2?'<div class="h" style="padding-top:6px">Buy more weapons from the smith or the trader.</div>':'');
+  P.querySelectorAll('[data-wi]').forEach(b=>b.onclick=e=>{e.stopPropagation();setWield(+b.dataset.wi);});
+  P.classList.add('on');
+}
+document.addEventListener('click',e=>{const P=$('wpick');if(P&&P.classList.contains('on')&&!e.target.closest('#wpick,#wield,[data-cact="switch"]'))P.classList.remove('on');});
+function setWield(i){
+  toggleWpick(false);if(i===wieldIdx())return;
+  if(CB&&CB.phase!=='pc'){toast('Wait for your turn.');return;}
+  CUR.wieldIdx=i;saveChar(CUR);const w=curWeapon();renderWield();
+  if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+' (that uses your attack this round).');renderTarget();afterPlayer();}
+  else{logl('You ready your '+ESC(w.name.toLowerCase())+'.');toast('Wielding: '+w.name);}
+}
 function ammoItem(type){const re={arrow:/arrow/i,bolt:/bolt/i,sling_bullet:/bullet|stone/i}[type];return re&&(CUR.items||[]).find(i=>re.test(i.name||'')&&+(i.qty||1)>0);}
 function useAmmo(it){it.qty=(+(it.qty||1))-1;if(it.qty<=0)CUR.items=CUR.items.filter(x=>x!==it);}
 function pcToHit(f,w){
@@ -813,18 +870,18 @@ const halfSq=()=>Math.floor(moveRate()*10/5/2),fullSq=()=>Math.floor(moveRate()*
 function card(html){say('log','<div class="card">'+html+'</div>');}
 function line(html){say('log','<div>'+html+'</div>');}
 function sys(t){say('log','<div class="sys">'+t+'</div>');}
-function startCombat(g){
+function startCombat(g,pick){
   if(CB)return;cancelAnimationFrame(walking);path=[];closeWin();
   // only foes that can see you join; the rest of a group behind a shut door join when they find you
   const foes=FOES.filter(f=>alive(f)&&inLOS(f.x,f.y)&&(f.gid===g.id?dist(f,ME())<=Math.max(g.aggro,8)+4:dist(f,ME())<=8));if(!foes.length)return;
-  CB={round:0,foes,group:g,target:null,wi:0,phase:'start',moved:0,checked:{}};
+  CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checked:{}};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
   say('log','<div class="nar">'+ESC(g.intro||'Foes!')+'</div>');nar(g.intro||'Foes!');
   const sf=Math.max(...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6);
   CB.pcSurprised=rp<=sf;CB.foeSurprised=rf<=2;
   sys('Surprise: you d6 <b>'+rp+'</b> (surprised on 1–'+sf+') · '+ESC(g.name)+' d6 <b>'+rf+'</b> (1–2). '+
     (CB.pcSurprised&&!CB.foeSurprised?'<b class="foe">You are surprised!</b>':CB.foeSurprised&&!CB.pcSurprised?'<b class="hit">They are caught off guard.</b>':'Neither side is surprised.'));
-  CB.target=nearestFoe();swapBar(true);follow=true;
+  CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;
   newRound();
 }
 function nearestFoe(){let b=null,bd=1e9;CB.foes.forEach(f=>{if(!alive(f)||!canSee(f.x,f.y))return;const dd=dist(f,ME());if(dd<bd){bd=dd;b=f;}});return b;}
@@ -921,7 +978,7 @@ function combatMoveTo(tx,ty){
 }
 function combatClick(x,y){
   const f=foeAt(x,y);
-  if(f){CB.target=f;renderTarget();draw();if(CB.phase==='pc')pcAttack(f);return;}
+  if(f){CB.target=f;renderTarget();draw();if(CB.phase==='pc')pcAttack(f);else toast('Target: '+f.name+'. Wait for your turn.');return;}
   if(foeAt(x,y,true))return;
   walkTo(x,y);
 }
@@ -1039,6 +1096,7 @@ function renderTarget(){
   el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET</div>'+
     '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+f.M.ac+' · '+sizeName[f.M.size]+'</span></div>'+
     '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
+    '<div style="font-size:13px;color:var(--tx2)">With <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b>'+(w.ranged?(dd>(w.range||[7,14,21])[2]*2?' · <b class="foe">out of range</b>':' · '+ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'shots')):(adj?'':' · step in to strike'))+'</div>'+
     '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(adj?'adjacent':Math.round(dd)*5+' ft away')+' · you need <b style="color:#f4ead2">'+th.need+'</b> to hit'+(th.mod?' ('+(th.mod>0?'+':'')+th.mod+' to your roll)':'')+'</div>';
   el.classList.add('on');
 }
@@ -1047,13 +1105,13 @@ const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['parry','Parry',
 function swapBar(on){
   const bar=$('abar');
   if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
-    bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
+    bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
       '<span style="width:16px"></span><button class="wide" data-cact="end">End turn <span style="color:var(--tx3);font-family:Alegreya,serif">· Space</span></button>';
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
   else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;$('leave-btn').onclick=()=>{const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
     $('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
     $('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}
-  barState();
+  renderWield();barState();
 }
 function barState(){
   const my=CB&&CB.phase==='pc';
@@ -1063,10 +1121,10 @@ function barState(){
 $('abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-cact]');if(!b||!CB)return;const a=b.dataset.cact;
   if(a==='use'){openWin('inv');return;}
-  if(CB.phase!=='pc'){toast('Wait for your turn.');return;}
+  if(a==='switch'){toggleWpick();return;}
+  if(CB.phase!=='pc'){toast('It is the foes’ turn — wait for yours.');return;}
   if(a==='attack')pcAttack(CB.target);
   else if(a==='parry'){const n=Math.max(0,strProf().hitAdjustment);if(!n){toast('Parrying uses your Strength to-hit bonus, and you have none.');return;}CB.parry=true;logl('You parry: foes are −'+n+' to hit you this round.');afterPlayer();}
-  else if(a==='switch'){const L=weaponList();if(L.length<2){toast('You have only one weapon.');return;}CB.wi=(CB.wi+1)%L.length;logl('You switch to your '+ESC(curWeapon().name.toLowerCase())+'.');renderTarget();afterPlayer();}
   else if(a==='fallback')pcBackOff(false);
   else if(a==='flee')pcBackOff(true);
   else if(a==='end'){logl('You end your turn.');afterPlayer();}
