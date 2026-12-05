@@ -1,11 +1,13 @@
-// adnd-purse.js v1.0.0 - 2026-06-05 (ported from AMMOG purse.js, browser global)
-// AD&D 1e monetary system: cp, sp, ep, gp, pp
-// 200 cp = 20 sp = 2 ep = 1 gp = 1/5 pp
+// adnd-purse.js v1.1.0 - 2026-12-05 (ported from AMMOG purse.js, browser global)
+// v1.1.0: OSRIC 3.0 coin rates (GM ruling, Dec 2026): 1 pp = 5 gp; 1 gp = 2 ep = 10 sp = 100 cp — every conversion
+//         goes through CP_VALUE; change is given in the fewest coins (gp, then sp, then cp), not all in copper.
+// Coins: cp, sp, ep, gp, pp
 
 const COIN_TYPES = ['cp', 'sp', 'ep', 'gp', 'pp'];
 
 // Value of each coin type in copper pieces
-const CP_VALUE = { cp: 1, sp: 10, ep: 100, gp: 200, pp: 1000 };
+const CP_VALUE = { cp: 1, sp: 10, ep: 50, gp: 100, pp: 500 };
+const GP = CP_VALUE.gp;
 
 // Display colors for UI
 const COIN_COLORS = { cp: '#c84', sp: '#ccc', ep: '#8cf', gp: '#d4a017', pp: '#e8e8ff' };
@@ -35,18 +37,18 @@ function toCP(purse) {
 
 // Total value in gold pieces (may be fractional)
 function toGP(purse) {
-  return toCP(purse) / 200;
+  return toCP(purse) / GP;
 }
 
 // Can the purse afford a price denominated in GP?
 function canAffordGP(purse, gpPrice) {
-  return toCP(purse) >= Math.ceil(gpPrice * 200);
+  return toCP(purse) >= Math.ceil(gpPrice * GP);
 }
 
 // Deduct a GP-denominated price from purse. Pays with largest coins first.
 // Returns { success, purse, change } or { success: false }
 function deductGP(purse, gpPrice) {
-  const costCP = Math.ceil(gpPrice * 200);
+  const costCP = Math.ceil(gpPrice * GP);
   const totalCP = toCP(purse);
   if (totalCP < costCP) return { success: false };
 
@@ -64,10 +66,10 @@ function deductGP(purse, gpPrice) {
     remaining -= paid;
   }
 
-  // If overpaid (remaining < 0), give change in smallest coins possible
+  // If overpaid (remaining < 0), give change in the fewest common coins: gold, then silver, then copper
   if (remaining < 0) {
     let change = -remaining;
-    for (const t of COIN_TYPES) {
+    for (const t of ['gp', 'sp', 'cp']) {
       if (change <= 0) break;
       const val = CP_VALUE[t];
       const coins = Math.floor(change / val);
@@ -102,18 +104,18 @@ function addMixed(purse, coins) {
 function changeToGP(purse, feePercent) {
   const totalCP = toCP(purse);
   const afterFee = Math.floor(totalCP * (1 - feePercent / 100));
-  const pp = Math.floor(afterFee / 1000);
-  const gp = Math.floor((afterFee - pp * 1000) / 200);
-  const remainder = afterFee - pp * 1000 - gp * 200;
+  const pp = Math.floor(afterFee / CP_VALUE.pp);
+  const gp = Math.floor((afterFee - pp * CP_VALUE.pp) / GP);
+  const remainder = afterFee - pp * CP_VALUE.pp - gp * GP;
   // Remainder stays as ep/sp/cp
-  const ep = Math.floor(remainder / 100);
-  const sp = Math.floor((remainder - ep * 100) / 10);
-  const cp = remainder - ep * 100 - sp * 10;
+  const ep = Math.floor(remainder / CP_VALUE.ep);
+  const sp = Math.floor((remainder - ep * CP_VALUE.ep) / CP_VALUE.sp);
+  const cp = remainder - ep * CP_VALUE.ep - sp * CP_VALUE.sp;
   return normalize({ cp, sp, ep, gp, pp });
 }
 
 // Break a larger denomination into smaller coins (money changer, with fee)
-// e.g. break 1 gp into sp: gives 20 sp minus fee
+// e.g. break 1 gp into sp: gives 10 sp minus fee
 function breakCoins(purse, fromType, fromAmount, toType, feePercent) {
   const p = clone(purse);
   if (p[fromType] < fromAmount) return { success: false };
@@ -161,7 +163,7 @@ function fromGold(goldAmount) {
 
 // "Equivalent GP" — for display/comparison, rounded
 function equivGP(purse) {
-  return Math.floor(toCP(purse) / 200);
+  return Math.floor(toCP(purse) / GP);
 }
 
 const ADNDPurse = {
