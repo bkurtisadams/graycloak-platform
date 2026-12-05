@@ -109,6 +109,18 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .gcc-dlg-overlay{--bg:#0f0c09;--bg2:#2b2117;--bg-card:#1d1711;--bg-section:#221a12;--brd:#8a6a3a;--brd-lt:#4d3b24;--tx:#eadfc6;--tx2:#cdbf9f;--tx3:#a8977a;--accent:#d9a441;--accent-dim:#8a6a3a;--red:#b3392b;--green:#5a9a5a;--hover-bg:#2a2117;--fb:Alegreya,serif;--fd:Cinzel,serif;--fsc:'Alegreya SC',serif;--gcc-dlg-top:160px}
 .gcc-dlg-overlay .gcc-dlg-title{color:#f4ead2}
 .gcc-dlg-overlay .gcc-dlg-btn{font-size:13px;padding:6px 16px}
+.initbar{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:none;align-items:center;gap:10px;background:rgba(20,15,10,.92);border:1px solid #8a6a3a;border-radius:4px;padding:8px 14px;z-index:4;white-space:nowrap}
+.initbar.on{display:flex}
+.initbar .sep{width:1px;height:22px;background:var(--brd2)}
+.chip{width:24px;height:24px;border-radius:50%;border:2px solid #b0503f;background:#3d221b;color:#ffd9cf;font-family:Cinzel,serif;font-size:11px;display:flex;align-items:center;justify-content:center}
+.chip.me{width:28px;height:28px;font-size:12px;border-color:var(--gold);background:#4a3720;color:var(--gold);box-shadow:0 0 8px rgba(226,180,92,.7)}
+.tgt{position:absolute;left:16px;top:16px;width:250px;background:rgba(20,15,10,.92);border:1px solid #b0503f;border-radius:4px;padding:10px 12px;display:none;flex-direction:column;gap:6px;z-index:4}
+.tgt.on{display:flex}
+.tgt .hpbar{height:10px}
+.feed .card .d{font-size:13px;color:var(--tx2)}
+.feed .card .d b{color:#f4ead2}
+.foe{color:var(--foe)}.hit{color:var(--good)}.miss{color:var(--tx3)}
+.slot.go{box-shadow:0 0 12px rgba(226,180,92,.5)}
 .toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(20,15,10,.94);border:1px solid #8a6a3a;border-radius:4px;padding:8px 16px;font-size:14px;z-index:8;display:none}
 </style>
 </head>
@@ -171,7 +183,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
     <div id="vp">
       <canvas id="cv"></canvas>
       <canvas id="minimap" width="160" height="160"></canvas>
-      <div class="mm-cap"><span>Hommlet · 5 ft squares</span></div>
+      <div class="mm-cap"><span id="mm-cap">Hommlet · 5 ft squares</span></div>
+      <div class="initbar" id="initbar"></div>
+      <div class="tgt" id="tgt"></div>
       <div class="hint" id="hint">Click the ground to walk · click a building to visit · right-drag to look around</div>
       <div class="toast" id="toast"></div>
       <div class="win" id="win" style="left:40px;top:20px;width:420px"></div>
@@ -183,7 +197,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
       <div class="say"><label><span style="color:var(--tx3)" id="say-ch">Say</span><input type="text" id="say" placeholder="Speak to those nearby…"></label></div>
     </div>
   </div>
-  <div class="abar">
+  <div class="abar" id="abar">
     <div class="xpline"><i id="w-xp"></i></div>
     <button class="slot" data-act="attack" title="No foe in reach"><span class="n">1</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 15 5M12 4h4v4M6 12l2 2" stroke-width="1.8" fill="none"/></svg>Attack</button>
     <button class="slot" data-act="search"><span class="n">2</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke-width="1.8" fill="none"/><path d="m12.5 12.5 4.5 4.5" stroke-width="1.8"/></svg>Search</button>
@@ -205,13 +219,24 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=5608a5e8"></script>
 <script src="adnd-purse.js?v=79a6957f"></script>
+<script src="adnd-monsters.js?v=7b5ece84"></script>
 <script>
-// adnd-game.html v0.1.1 — 2026-12-05 — lobby + world screen (Hommlet) for the AD&D/OSRIC game
+// adnd-game.html v0.2.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
 // v0.1.1: dark dialogs; lobby Delete records a sync tombstone; duplicate copies labelled with save date.
-window.GCC_VERSION='adnd-game v0.1.1';
+// v0.2.0: several scenes (Hommlet, the moathouse) with levels and stairs; hidden and locked doors;
+//         walking opens doors on the way; monsters placed from encounter files; fights where you stand.
+window.GCC_VERSION='adnd-game v0.2.0';
 GCC.init&&GCC.init();
-const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char',SCENE_ID='hommlet';
+const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
+// Each scene: its map file, the ground picture used behind the lobby, where a newcomer arrives,
+// and how many lobby pixels to draw per 5 ft square.
+const SCENES={
+  hommlet:{name:'Hommlet',file:'maps/hommlet_scene.json',ground:'maps/hommlet_ground.webp',start:{x:36.5,y:53.5},lobbyPx:16.5},
+  moathouse:{name:'The Moathouse',file:'maps/moathouse_scene.json',ground:'maps/moathouse_ground.webp',encounters:'maps/moathouse_encounters.json',
+    start:{level:'1st-floor',x:20.5,y:40.5},lobbyPx:33,levelNames:{'1st-floor':'Ground floor',dungeon:'Cellar','2nd-floor':'Upper floor'}}
+};
+let SC='hommlet',LV=null;
 const ESC=s=>{const d=document.createElement('div');d.textContent=(s==null?'':String(s));return d.innerHTML;};
 const $=id=>document.getElementById(id);
 const lj=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
@@ -229,7 +254,10 @@ function saveChar(c){
   if(i>=0)list[i]=c;else list.push(c);
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
 }
-const posKey=c=>'gcc-scenepos-'+SCENE_ID+'-'+c._id;
+const posKey=(c,sc)=>'gcc-scenepos-'+(sc||SC)+'-'+c._id;
+const whereKey=c=>'gcc-where-'+c._id;
+function whereOf(c){const w=localStorage.getItem(whereKey(c));return SCENES[w]?w:'hommlet';}
+function isDead(c){return c.hpCurrent!==''&&c.hpCurrent!=null&&+c.hpCurrent<=-10;}
 const clockKey=c=>'gcc-clock-'+c._id;
 function xpTotal(c){return (+(c.xpTotal||0))+(+(c.xpTotal2||0))+(+(c.xpTotal3||0));}
 function clsKey(c){return String(c.characterClass||'').toLowerCase().split('/')[0].trim().replace(/[\s-]+/g,'_');}
@@ -267,25 +295,28 @@ function renderLobby(){
   const savedOn=c=>{const t=c._saved||c._updated||c.updatedAt;const d=t?new Date(t):null;return d&&!isNaN(d)?d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'date unknown';};
   $('lb-list').innerHTML=list.length?list.map(c=>{
     const k=lj(clockKey(c)),hurt=c.hpMax&&c.hpCurrent!==''&&c.hpCurrent!=null&&+c.hpCurrent<+c.hpMax;
-    const where=lj(posKey(c))?'Hommlet':'Not yet in the world';
+    const wsc=whereOf(c),where=isDead(c)?'Dead':lj(posKey(c,wsc))?SCENES[wsc].name:'Not yet in the world';
     return '<button class="lb-char'+(String(c._id)===String(lbSel)?' on':'')+'" data-id="'+ESC(c._id)+'"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span><span class="s2"'+(hurt?' style="color:#c9774f"':'')+'>'+ESC(where)+(hurt?' · wounded '+ESC(c.hpCurrent)+'/'+ESC(c.hpMax)+' hp':'')+(k?' · '+ESC(dateText(k)):'')+'</span>'+(dupes[sig(c)]>1?'<span class="s2" style="color:#d9a441">Duplicate copy · saved '+ESC(savedOn(c))+'</span>':'')+'</span></button>';
   }).join(''):'<div class="empty">No characters yet. Create your first one below.</div>';
   $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{lbSel=b.dataset.id;renderLobby();});
-  $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.ondblclick=()=>enterWorld(b.dataset.id));
+  $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.ondblclick=()=>{const x=list.find(q=>String(q._id)===b.dataset.id);if(x&&!isDead(x))enterWorld(b.dataset.id);});
   const c=list.find(x=>String(x._id)===String(lbSel));
   $('lb-date').textContent='The Flanaess · '+dateText(c?getClock(c):START);
-  const pos=c&&lj(posKey(c));const fx=pos?pos.fx:0.36,fy=pos?pos.fy:0.53;
-  const bg=$('lb-bg');bg.style.backgroundImage='url(maps/hommlet_ground.webp)';
-  bg.style.backgroundPosition='calc(50% - '+Math.round((fx-0.5)*1650)+'px) calc(50% - '+Math.round((fy-0.5)*1650)+'px)';
+  const wsc=c?whereOf(c):'hommlet',SD=SCENES[wsc],pos=c&&lj(posKey(c,wsc));
+  const px=pos?pos.fx*100:SD.start.x,py=pos?pos.fy*100:SD.start.y,pps=SD.lobbyPx,cols=wsc==='hommlet'?100:52;
+  const bg=$('lb-bg');bg.style.backgroundImage='url('+SD.ground+')';bg.style.backgroundSize=Math.round(cols*pps)+'px auto';
+  bg.style.backgroundPosition='calc(50% - '+Math.round((px-cols/2)*pps)+'px) calc(50% - '+Math.round((py-cols/2*(wsc==='hommlet'?1:42/52))*pps)+'px)';
   if(!c){$('lb-mid').innerHTML='<div style="font-size:17px;color:#d8caa9;margin-bottom:120px;text-shadow:0 2px 8px #000">Roll up a hero to begin.</div>';$('lb-sheet').innerHTML='<div class="empty">No character selected.</div>';return}
-  const place=pos?(placeAt(pos.fx*100,pos.fy*100)||{name:'Hommlet'}).name.toUpperCase()+(placeAt(pos.fx*100,pos.fy*100)?' · HOMMLET':''):'HOMMLET';
+  const hp0=wsc==='hommlet'&&pos?lobbyPlace(pos.fx*100,pos.fy*100):null;
+  const place=wsc!=='hommlet'?SD.name.toUpperCase()+(pos&&pos.level&&SD.levelNames?' · '+SD.levelNames[pos.level].toUpperCase():''):hp0?hp0.name.toUpperCase()+' · HOMMLET':'HOMMLET';
   $('lb-mid').innerHTML='<div class="lb-place">'+ESC(place)+'</div>'+
     '<div class="port" style="width:150px;height:150px;border-width:4px;font-size:64px;background:radial-gradient(circle at 40% 35%,#5c4628,#2a2014);box-shadow:0 0 40px rgba(226,180,92,.35),0 12px 30px rgba(0,0,0,.6)">'+portHtml(c)+'</div>'+
     '<div class="cz" style="margin-top:14px;font-weight:800;font-size:34px;letter-spacing:1px;color:#f4ead2;text-shadow:0 2px 10px rgba(0,0,0,.8)">'+ESC(c.characterName||'Unnamed')+'</div>'+
     '<div style="font-size:17px;color:#d8caa9;text-shadow:0 2px 8px rgba(0,0,0,.8)">'+ESC(clsLine(c))+(c.alignment?' · '+ESC(c.alignment):'')+'</div>'+
-    '<button class="gold-btn" id="lb-enter" style="margin-top:22px;font-size:20px;padding:16px 64px">ENTER WORLD</button>'+
+    (isDead(c)?'<div style="margin-top:22px;font-size:16px;color:#e8826a;text-shadow:0 2px 8px #000">This character died ('+ESC(c.hpCurrent)+' hp). The GM can restore them on the character sheet.</div>':
+    '<button class="gold-btn" id="lb-enter" style="margin-top:22px;font-size:20px;padding:16px 64px">ENTER WORLD</button>')+
     '<button id="lb-del" style="margin-top:12px;font-size:13px;color:#b9a888;background:transparent;border:0;padding:6px 10px">Delete character…</button>';
-  $('lb-enter').onclick=()=>enterWorld(c._id);
+  if($('lb-enter'))$('lb-enter').onclick=()=>enterWorld(c._id);
   $('lb-del').onclick=()=>deleteChar(c);
   const ab=[['STR',strText(c)],['INT',c.int],['WIS',c.wis],['DEX',c.dex],['CON',c.con],['CHA',c.cha]];
   const items=(c.items||[]).filter(i=>i&&i.name).map(i=>i.name+(+i.qty>1&&!/\(\d+/.test(i.name)?' ('+i.qty+')':''));
@@ -303,7 +334,7 @@ async function deleteChar(c){
   if(typeof GCCSync!=='undefined'&&GCCSync.recordListDeletes)GCCSync.recordListDeletes(CHARS_KEY,[c._id]);
   const list=allChars().filter(x=>String(x._id)!==String(c._id));
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
-  try{localStorage.removeItem(posKey(c));localStorage.removeItem(clockKey(c));}catch(e){}
+  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));}catch(e){}
   lbSel=null;renderLobby();
 }
 $('lb-new').onclick=()=>{location.href='adnd.html?new=1';};
@@ -314,55 +345,84 @@ function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.to
 const PX=40;
 let S=null,IMG=null,ROOFS=null,CUR=null,tok={x:36.5,y:53.5},cam={x:36.5,y:53.5,z:1},torchLit=false,follow=true;
 let doorState={},segCache=null,visCache=null,lightVis=[],path=[],walking=null,lastBldg=null,openPlace=null;
-const PLACES=[
+let PLACES=[];
+const HOMMLET_PLACES=[
   {id:'wench',name:'Inn of the Welcome Wench',x:34.6,y:49.4,kind:'inn',greet:'The innkeeper wipes his hands and looks you over.',npc:'Innkeeper',hello:'“Welcome, traveller. A bed, a meal, or news of the road?”'},
   {id:'smith',name:'Blacksmith',x:51.4,y:46.3,kind:'shop',shop:'blacksmith',greet:'Heat rolls off the forge. The smith sets down his hammer.',npc:'Smith',hello:'“Arms and armour, made right here. What do you need?”'},
   {id:'trader',name:"Trader's establishment",x:38.6,y:16.5,kind:'shop',shop:'general',greet:'Shelves of rope, lamps and sacks line the walls.',npc:'Trader',hello:'“Supplies for the road? You won’t find better prices this side of Verbobonc.”'},
   {id:'druid',name:"Druid's dwelling",x:60.2,y:66.2,kind:'shop',shop:'temple',greet:'Herbs hang drying from the rafters.',npc:'Druid',hello:'“Healing has its price, and its season. What ails you?”'},
-  {id:'road',name:'Road out of Hommlet',x:97.5,y:50.4,kind:'exit'}
+  {id:'road',name:'Road out of Hommlet',label:'Road out of Hommlet →',x:97.5,y:50.4,kind:'exit'}
 ];
+const MOATHOUSE_PLACES=[
+  {id:'track',name:'Track back to Hommlet',label:'Track to Hommlet ↓',x:20.5,y:41.4,kind:'exit',level:'1st-floor'}
+];
+PLACES=HOMMLET_PLACES;
 let ROOM=null;const GROUPS={};
 function roomGroup(r){if(GROUPS[r])return GROUPS[r];const N=S.cols,set=new Set([r]);
   for(let i=0;i<ROOM.length;i++){if(ROOM[i]!==r)continue;const x=i%N,y=(i/N)|0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=N||yy>=S.rows)continue;const v=ROOM[yy*N+xx];if(v)set.add(v);}}
   return GROUPS[r]=set;}
 function bldgAt(x,y){if(!ROOM)return null;const cx=Math.floor(x),cy=Math.floor(y);if(cx<0||cy<0||cx>=S.cols||cy>=S.rows)return null;return ROOM[cy*S.cols+cx]||null;}
 function placeRoom(p){if(p._room!==undefined)return p._room;let best=null,bd=9;for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){const r=bldgAt(p.x+dx,p.y+dy),d=dx*dx+dy*dy;if(r&&d<bd){bd=d;best=r;}}return p._room=best;}
+function lobbyPlace(x,y){let best=null,bd=4;HOMMLET_PLACES.forEach(p=>{const d=Math.hypot(p.x-x,p.y-y);if(d<bd){bd=d;best=p}});return best&&best.kind!=='exit'?best:null;}
 function placeAt(x,y){
   if(!S){let best=null,bd=4;PLACES.forEach(p=>{const d=Math.hypot(p.x-x,p.y-y);if(d<bd){bd=d;best=p}});return best&&best.kind!=='exit'?best:null;}
   const b=bldgAt(x,y);if(b==null)return null;return PLACES.find(p=>p.kind!=='exit'&&placeRoom(p)===b)||null;
 }
 function pip(x,y,poly){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if(((a[1]>y)!==(b[1]>y))&&(x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]))c=!c;}return c;}
 
-async function loadScene(){
-  if(S)return;
-  S=await fetch('maps/hommlet_scene.json').then(r=>r.json());
-  S.doors.forEach(d=>{doorState[d.id]=d.kind==='window'?true:d.closed;});
-  ROOM=new Int16Array(S.cols*S.rows);let ri=0;(S.rooms&&S.rooms.rle||[]).forEach(([v,n])=>{ROOM.fill(v,ri,ri+n);ri+=n;});
-  Object.assign(doorState,lj('gcc-doors-'+SCENE_ID)||{});
-  IMG=await loadImg(S.image.replace(/^maps\//,'maps/'));
-  ROOFS=S.roofs?await loadImg(S.roofs).catch(()=>null):null;
+// Scenes. S is always the level being shown: cols, rows, ftPerSquare, walls, doors, lights, image.
+// Hommlet's file is a single level; the moathouse file holds several levels joined by stairs.
+const RAW={},IMGS={};let UNDER=null,found={};
+const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':'gcc-doors-'+SC+'-'+LV+'-'+CUR._id;
+const foundKey=()=>'gcc-found-'+SC+'-'+CUR._id;
+async function loadScene(sc,lv){
+  if(!RAW[sc])RAW[sc]=await fetch(SCENES[sc].file).then(r=>r.json());
+  const R=RAW[sc];SC=sc;GROUPS_RESET();
+  if(R.levels){
+    const L=R.levels.find(x=>x.id===lv)||R.levels.find(x=>x.id===SCENES[sc].start.level)||R.levels[0];LV=L.id;
+    S={cols:R.cols,rows:R.rows,ftPerSquare:R.ftPerSquare,walls:L.walls,doors:L.doors,lights:L.lights,image:L.image,dark:L.dark,stairs:R.stairs.filter(t=>t.levels.includes(L.id))};
+    ROOM=null;ROOFS=null;PLACES=MOATHOUSE_PLACES.filter(p=>!p.level||p.level===LV);
+    UNDER=L.id==='2nd-floor'?await loadImg(SCENES[sc].ground):null;
+  }else{
+    LV=null;S=R;S.stairs=[];PLACES=HOMMLET_PLACES;UNDER=null;
+    ROOM=new Int16Array(S.cols*S.rows);let ri=0;(S.rooms&&S.rooms.rle||[]).forEach(([v,n])=>{ROOM.fill(v,ri,ri+n);ri+=n;});
+    ROOFS=S.roofs?await loadImg(S.roofs).catch(()=>null):null;
+  }
+  doorState={};S.doors.forEach(d=>{doorState[d.id]=d.kind==='window'?true:d.closed;});
+  Object.assign(doorState,lj(doorKey())||{});
+  found=lj(foundKey())||{};
+  IMG=await loadImg(S.image);
+  $('mm-cap').textContent=SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:'')+' · 5 ft squares';
+  await loadFoes();
 }
-function loadImg(src){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=src;});}
+function loadImg(src){if(IMGS[src])return Promise.resolve(IMGS[src]);return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{IMGS[src]=i;res(i);};i.onerror=rej;i.src=src;});}
+function GROUPS_RESET(){Object.keys(GROUPS).forEach(k=>delete GROUPS[k]);}
+const secretKey=d=>(LV||'')+':'+d.id;
+const hiddenDoor=d=>d.secret&&!found[secretKey(d)];
+const lockedDoor=d=>d.locked&&!(lj(doorKey()+'-unlocked')||{})[d.id];
 
 // segments: sight blockers / move blockers
 function buildSegs(){
   const sight=[],move=[];
   S.walls.forEach(w=>{const s=[w[0],w[1],w[2],w[3]];move.push(s);if(w[4]!=='fence')sight.push(s);});
+  const shut=[];   // walls that stay walls even if you are willing to open doors on the way
   S.doors.forEach(d=>{const s=[d.x1,d.y1,d.x2,d.y2];const closed=doorState[d.id];
-    if(d.kind==='window'){move.push(s);return;}
-    if(closed){move.push(s);if(d.in!=='fence')sight.push(s);}
+    if(d.kind==='window'){move.push(s);shut.push(s);return;}
+    if(closed){move.push(s);if(d.in!=='fence')sight.push(s);if(hiddenDoor(d)||lockedDoor(d))shut.push(s);}
   });
-  segCache={sight,move,grid:bucket(move)};visCache=null;lightVis=[];
+  const walls=move.filter(s=>!S.doors.some(d=>d.kind!=='window'&&s[0]===d.x1&&s[1]===d.y1&&s[2]===d.x2&&s[3]===d.y2)).concat(shut);
+  segCache={sight,move,grid:bucket(move),doorGrid:bucket(walls)};visCache=null;lightVis=[];
 }
 function bucket(segs){const g=new Map();segs.forEach(s=>{for(let cx=Math.floor(Math.min(s[0],s[2]))-1;cx<=Math.floor(Math.max(s[0],s[2]))+1;cx++)for(let cy=Math.floor(Math.min(s[1],s[3]))-1;cy<=Math.floor(Math.max(s[1],s[3]))+1;cy++){const k=cx*1000+cy;if(!g.has(k))g.set(k,[]);g.get(k).push(s);}});return g;}
 function orient(ax,ay,bx,by,cx,cy){return (bx-ax)*(cy-ay)-(by-ay)*(cx-ax);}
 function crosses(x1,y1,x2,y2,s){const E=1e-9;const d1=orient(s[0],s[1],s[2],s[3],x1,y1),d2=orient(s[0],s[1],s[2],s[3],x2,y2);if(Math.abs(d1)<E&&Math.abs(d2)<E)return false;const d3=orient(x1,y1,x2,y2,s[0],s[1]),d4=orient(x1,y1,x2,y2,s[2],s[3]);return d1*d2<=E&&d3*d4<=E;}
-function stepBlocked(ax,ay,bx,by){
-  const g=segCache.grid,L=(g.get(ax*1000+ay)||[]).concat(g.get(bx*1000+by)||[]);
+function stepBlocked(ax,ay,bx,by,viaDoors){
+  const g=viaDoors?segCache.doorGrid:segCache.grid,L=(g.get(ax*1000+ay)||[]).concat(g.get(bx*1000+by)||[]);
   for(const s of L)if(crosses(ax+.5,ay+.5,bx+.5,by+.5,s))return true;return false;
 }
-function findPath(sx,sy,tx,ty){
+function findPath(sx,sy,tx,ty,viaDoors,avoid){
   if(sx===tx&&sy===ty)return [];
+  const blocked=(a,b,c,d)=>stepBlocked(a,b,c,d,viaDoors);
   const N=S.cols,key=(x,y)=>y*N+x,open=[[0,sx,sy]],g=new Map([[key(sx,sy),0]]),from=new Map();
   const H=(x,y)=>Math.max(Math.abs(x-tx),Math.abs(y-ty));
   let it=0;
@@ -373,8 +433,9 @@ function findPath(sx,sy,tx,ty){
     const gc=g.get(key(x,y));
     for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
       const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=S.rows)continue;
-      if(stepBlocked(x,y,nx,ny))continue;
-      if(dx&&dy&&(stepBlocked(x,y,nx,y)||stepBlocked(x,y,x,ny)))continue;
+      if(blocked(x,y,nx,ny))continue;
+      if(dx&&dy&&(blocked(x,y,nx,y)||blocked(x,y,x,ny)))continue;
+      if(avoid&&avoid(nx,ny)&&!(nx===tx&&ny===ty))continue;
       const ng=gc+1,k=key(nx,ny);
       if(!g.has(k)||ng<g.get(k)){g.set(k,ng);from.set(k,key(x,y));open.push([ng+H(nx,ny),nx,ny]);}
     }
@@ -410,12 +471,14 @@ function polyPath(c,pts){c.beginPath();pts.forEach((p,i)=>{const [X,Y]=w2s(p[0],
 function draw(){
   if(!S||!IMG||!CUR)return;
   if(follow){cam.x=tok.x;cam.y=tok.y;}
-  const z=PX*cam.z,W=cv.width,H=cv.height,k=getClock(CUR),amb=ambient(k.min);
+  const z=PX*cam.z,W=cv.width,H=cv.height,k=getClock(CUR),amb=S.dark?0.04:ambient(k.min);
   ctx.fillStyle='#070605';ctx.fillRect(0,0,W,H);
-  const [ix,iy]=w2s(0,0);ctx.drawImage(IMG,ix,iy,S.cols*z,S.rows*z);
+  const [ix,iy]=w2s(0,0);
+  if(UNDER){ctx.globalAlpha=.4;ctx.drawImage(UNDER,ix,iy,S.cols*z,S.rows*z);ctx.globalAlpha=1;}
+  ctx.drawImage(IMG,ix,iy,S.cols*z,S.rows*z);
   const inB=bldgAt(tok.x,tok.y);
   if(ROOFS){ctx.drawImage(ROOFS,ix,iy,S.cols*z,S.rows*z);if(inB!=null){const near=roomGroup(inB);ctx.save();ctx.beginPath();for(let cy=0;cy<S.rows;cy++)for(let cx=0;cx<S.cols;cx++){let hit=false;for(let dy=-1;dy<=1&&!hit;dy++)for(let dx=-1;dx<=1&&!hit;dx++){const yy=cy+dy,xx=cx+dx;if(xx>=0&&yy>=0&&xx<S.cols&&yy<S.rows&&ROOM[yy*S.cols+xx]&&near.has(ROOM[yy*S.cols+xx]))hit=true;}if(hit){const [X,Y]=w2s(cx,cy);ctx.rect(X,Y,z+.5,z+.5);}}ctx.clip();ctx.drawImage(IMG,ix,iy,S.cols*z,S.rows*z);ctx.restore();}}
-  S.doors.forEach(d=>{if(d.kind==='window')return;const [a,b]=w2s(d.x1,d.y1),[c,e]=w2s(d.x2,d.y2);ctx.lineCap='round';
+  S.doors.forEach(d=>{if(d.kind==='window'||hiddenDoor(d))return;const [a,b]=w2s(d.x1,d.y1),[c,e]=w2s(d.x2,d.y2);ctx.lineCap='round';
     if(doorState[d.id]){ctx.strokeStyle='#7a5228';ctx.lineWidth=Math.max(3,z*.18);ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke();ctx.strokeStyle='#c99a4e';ctx.lineWidth=1.5;ctx.stroke();}
     else{ctx.strokeStyle='rgba(201,154,78,.55)';ctx.setLineDash([4,4]);ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke();ctx.setLineDash([]);}});
   // lighting
@@ -434,9 +497,13 @@ function draw(){
   ctx.drawImage(dark,0,0);
   lightVis.forEach(({L,poly})=>{if(poly.length<3)return;ctx.save();polyPath(ctx,poly);ctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,170,80,.28)');g.addColorStop(1,'rgba(255,140,40,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();});
   if(torchLit){const [X,Y]=w2s(tok.x,tok.y),r=6*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,180,90,.22)');g.addColorStop(1,'rgba(255,150,60,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);}
+  // stairs you can see
+  S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(!canSee(cx,cy))return;const other=t.levels.find(l=>l!==LV),up=lvElev(other)>lvElev(LV);
+    const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
   // places
   PLACES.forEach(p=>{if(p.kind==='exit'||(inB!=null&&placeRoom(p)===inB))return;const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.name,wd=ctx.measureText(t).width+12;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#f4ead2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,X,Y);});
-  { const p=PLACES.find(q=>q.kind==='exit');const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t='Road out of Hommlet →',wd=ctx.measureText(t).width+12;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='right';ctx.fillText(t,X-6,Y);}
+  PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
+  drawFoes(z);
   // path + token
   if(path.length){ctx.strokeStyle='rgba(226,180,92,.55)';ctx.lineWidth=2;ctx.setLineDash([3,5]);ctx.beginPath();const [a,b]=w2s(tok.x,tok.y);ctx.moveTo(a,b);path.forEach(p=>{const [X,Y]=w2s(p[0]+.5,p[1]+.5);ctx.lineTo(X,Y);});ctx.stroke();ctx.setLineDash([]);}
   const [TX,TY]=w2s(tok.x,tok.y),tr=Math.max(14,z*.45);
@@ -447,7 +514,7 @@ function draw(){
 }
 const mm=$('minimap'),mctx=mm.getContext('2d');
 function drawMini(){
-  const s=160/S.cols*1.6,ox=80-tok.x*s,oy=80-tok.y*s;
+  const s=160/S.cols*(S.cols>60?1.6:3),ox=80-tok.x*s,oy=80-tok.y*s;
   mctx.save();mctx.clearRect(0,0,160,160);mctx.beginPath();mctx.arc(80,80,80,0,Math.PI*2);mctx.clip();
   mctx.fillStyle='#070605';mctx.fillRect(0,0,160,160);mctx.drawImage(ROOFS||IMG,ox,oy,S.cols*s,S.rows*s);
   mctx.fillStyle='#e2b45c';mctx.shadowColor='#e2b45c';mctx.shadowBlur=6;mctx.beginPath();mctx.arc(80,80,4,0,Math.PI*2);mctx.fill();mctx.shadowBlur=0;
@@ -461,10 +528,11 @@ function hud(){
   $('w-cls').textContent=cap(c.characterClass)+(c.level?' '+c.level:'');
   $('w-hp').textContent='HP '+hp+' / '+(c.hpMax||'—');$('w-hpfill').style.width=Math.max(0,Math.min(100,hp/mx*100))+'%';
   $('w-ac').textContent=c.ac||'—';$('w-gp').textContent=gpText(c);
-  const pl=placeAt(tok.x,tok.y);$('w-where').textContent='Hommlet'+(pl?' · '+pl.name:'');
-  $('w-when').textContent=dateText(k)+' · '+timeText(k);
+  const pl=placeAt(tok.x,tok.y),SD=SCENES[SC];$('w-where').textContent=SD.name+(pl?' · '+pl.name:LV&&SD.levelNames?' · '+SD.levelNames[LV]:'');
+  $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':'');
   const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
-  document.querySelector('[data-act="torch"]').classList.toggle('lit',torchLit);
+  const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);
+  if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>';renderTarget();return;}
   $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>';
 }
 
@@ -483,24 +551,44 @@ let toastT;function toast(t){const el=$('toast');el.textContent=t;el.style.displ
 
 // ── movement ──
 function moveRate(){const m=String(CUR.moveBase||'').match(/\d+/);return m?+m[0]:12;}
+function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&doorState[d.id]&&crosses(ax+.5,ay+.5,bx+.5,by+.5,[d.x1,d.y1,d.x2,d.y2]))||null;}
+// Walk along a path, opening ordinary closed doors on the way; stops early if monsters notice you.
 function walkTo(tx,ty,then){
+  if(CB){combatMoveTo(tx,ty);return false;}
   tx=Math.max(0,Math.min(S.cols-1,Math.floor(tx)));ty=Math.max(0,Math.min(S.rows-1,Math.floor(ty)));
-  const p=findPath(Math.floor(tok.x),Math.floor(tok.y),tx,ty);
+  const sx=Math.floor(tok.x),sy=Math.floor(tok.y);
+  let p=findPath(sx,sy,tx,ty);if(p===null)p=findPath(sx,sy,tx,ty,true);
   if(p===null){toast('You can’t get there from here.');return false;}
   path=p;follow=true;closeWin();
-  const total=p.length;let i=0;cancelAnimationFrame(walking);
+  let done=0,cell=[sx,sy],checked=false;cancelAnimationFrame(walking);
   let last=performance.now();
   const step=now=>{
-    if(!path.length){finishWalk(total,then);return;}
-    const [nx,ny]=path[0],gx=nx+.5,gy=ny+.5,dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
-    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;}else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
+    if(!path.length){finishWalk(done,then);return;}
+    const [nx,ny]=path[0];
+    if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
+    const gx=nx+.5,gy=ny+.5,dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
+    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;cell=[nx,ny];checked=false;done++;
+      const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g);return;}}
+    else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
     draw();walking=requestAnimationFrame(step);
   };
   walking=requestAnimationFrame(step);return true;
 }
+function savePos(){sj(posKey(CUR),{fx:tok.x/100,fy:tok.y/100,level:LV});try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}}
+let stairHold=false;
+function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
+function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
+async function takeStairs(t){
+  const to=t.levels.find(l=>l!==LV),up=lvElev(to)>lvElev(LV);
+  await loadScene(SC,to);buildSegs();stairHold=true;savePos();addMinutes(CUR,1);
+  nar(up?'You climb the stairs.':'You go down the stairs'+(S.dark?' into darkness.':'.'));logl('Stairs to the '+(SCENES[SC].levelNames[to]||to).toLowerCase()+'.');
+  if(S.dark&&!torchLit&&!infraSq())toast('It is pitch dark down here. Light a torch (5).');
+  hud();draw();
+}
 function finishWalk(squares,then){
   const ft=squares*S.ftPerSquare,mins=ft/(moveRate()*10)*10;
-  sj(posKey(CUR),{fx:tok.x/100,fy:tok.y/100});
+  savePos();
+  const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
   if(squares){addMinutes(CUR,mins);logl('Walked '+ft+' ft ('+(Math.round(mins*10)/10)+' min).');}
   const b=bldgAt(tok.x,tok.y);
   if(b!==lastBldg){lastBldg=b;const pl=placeAt(tok.x,tok.y);if(pl){nar('You step into the '+pl.name+'. '+pl.greet);if(pl.npc)say('local','<div><b style="color:var(--npc)">'+ESC(pl.npc)+':</b> '+ESC(pl.hello)+'</div>');}else if(b==null)nar('You step back out into the village.');}
@@ -521,7 +609,8 @@ function nearestOpenCell(x,y,b){
 }
 
 function goToPlace(p){
-  if(p.kind==='exit'){walkTo(p.x-1,p.y,()=>leaveTown());return;}
+  if(CB)return;
+  if(p.kind==='exit'){walkTo(p.id==='road'?p.x-1:p.x,p.id==='road'?p.y:p.y-.6,()=>leaveTown(p));return;}
   const b=placeRoom(p);
   if(b!=null&&bldgAt(tok.x,tok.y)===b){openPlaceWin(p);return;}
   const cell=nearestOpenCell(p.x,p.y,b);
@@ -547,20 +636,24 @@ window.addEventListener('mouseup',()=>{drag=null;});
 cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(.45,Math.min(1.8,cam.z*(e.deltaY<0?1.12:1/1.12)));draw();},{passive:false});
 cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
+  if(CB){combatClick(x,y);return;}
+  {const f=foeAt(x,y);if(f){startCombat(grp(f.gid));return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
-  const ex=PLACES.find(p=>p.kind==='exit');if(Math.hypot(ex.x-x,ex.y-y)<3){goToPlace(ex);return;}
+  const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
   const b=bldgAt(x,y),pl=b!=null?placeAt(x,y):null;
   if(pl&&bldgAt(tok.x,tok.y)!==b){goToPlace(pl);return;}
   walkTo(x,y);
 });
-$('minimap').addEventListener('click',e=>{const r=mm.getBoundingClientRect(),s=160/S.cols*1.6;walkTo(tok.x+(e.clientX-r.left-80)/s,tok.y+(e.clientY-r.top-80)/s);});
+$('minimap').addEventListener('click',e=>{if(CB)return;const r=mm.getBoundingClientRect(),s=160/S.cols*(S.cols>60?1.6:3);walkTo(tok.x+(e.clientX-r.left-80)/s,tok.y+(e.clientY-r.top-80)/s);});
 function doorMid(d){return [(d.x1+d.x2)/2,(d.y1+d.y2)/2];}
-function doorNear(x,y,R){let best=null,bd=R;S.doors.forEach(d=>{if(d.kind==='window')return;const [mx,my]=doorMid(d),dd=Math.hypot(mx-x,my-y);if(dd<bd){bd=dd;best=d;}});return best;}
-function toggleDoor(d){doorState[d.id]=!doorState[d.id];sj('gcc-doors-'+SCENE_ID,doorState);buildSegs();logl((d.kind==='gate'?'Gate ':'Door ')+(doorState[d.id]?'closed':'opened')+'.');draw();}
+function doorNear(x,y,R){let best=null,bd=R;S.doors.forEach(d=>{if(d.kind==='window'||hiddenDoor(d))return;const [mx,my]=doorMid(d),dd=Math.hypot(mx-x,my-y);if(dd<bd){bd=dd;best=d;}});return best;}
+function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is locked.');logl('Tried a locked door.');return;}doorState[d.id]=!doorState[d.id];sj(doorKey(),doorState);buildSegs();logl((d.kind==='gate'?'Gate ':'Door ')+(doorState[d.id]?'closed':'opened')+'.');draw();}
 document.addEventListener('keydown',e=>{
   if(!$('world').classList.contains('on')||e.target.tagName==='INPUT')return;
   const k=e.key.toLowerCase();
   if(k==='escape'){closeWin();$('w-menu').classList.remove('on');return;}
+  if(CB){if(k===' '){e.preventDefault();const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
+    if(/^[1-6]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
   if(k==='c')openWin('char');else if(k==='i')openWin('inv');else if(k==='m')openWin('map');else if(k==='j')openWin('journal');
   else if(k==='h'){follow=true;draw();}
   else if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('.slot')[+k-1];if(b&&!b.disabled)b.click();}
@@ -569,19 +662,412 @@ document.addEventListener('keydown',e=>{
 
 // ── actions ──
 document.querySelector('.abar').addEventListener('click',e=>{
-  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
-  if(a==='attack'){toast('No foe in reach.');return;}
-  if(a==='search'){addMinutes(CUR,10);nar('You search the area carefully for a turn. You find nothing out of the ordinary.');logl('Searched: 1 turn (10 min).');hud();draw();return;}
+  const b=e.target.closest('[data-act]');if(!b||CB)return;const a=b.dataset.act;
+  if(a==='attack'){const f=FOES.find(q=>alive(q)&&canSee(q.x,q.y));if(f)startCombat(grp(f.gid));else toast('No foe in sight.');return;}
+  if(a==='search'){doSearch();return;}
   if(a==='talk'){const pl=placeAt(tok.x,tok.y);if(pl)openPlaceWin(pl);else toast('There is no one close enough to talk to.');return;}
   if(a==='open'){const d=doorNear(tok.x,tok.y,1.8);if(d)toggleDoor(d);else toast('No door within reach.');return;}
-  if(a==='torch'){
-    if(!torchLit&&!(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0)){toast('You have no torches. The trader sells them.');return;}
-    torchLit=!torchLit;logl(torchLit?'You light a torch.':'You put out your torch.');hud();draw();return;}
-  if(a==='rest'){openWin('rest');return;}
+  if(a==='torch'){toggleTorch();return;}
+  if(a==='rest'){if(SC!=='hommlet'&&FOES.some(f=>alive(f)&&dist(f,ME())<12)){toast('Not with foes this close.');return;}openWin('rest');return;}
   if(a==='use'){openWin('inv');return;}
 });
-$('leave-btn').onclick=()=>goToPlace(PLACES.find(p=>p.kind==='exit'));
-function leaveTown(){nar('You take the road east out of Hommlet.');setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},500);}
+$('leave-btn').onclick=()=>{const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
+function toggleTorch(){
+  if(!torchLit&&!(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0)){toast('You have no torches. The trader sells them.');return;}
+  torchLit=!torchLit;logl(torchLit?'You light a torch.':'You put out your torch.');visCache=null;hud();draw();
+  const g=noticedBy();if(g)startCombat(g);
+}
+// Searching for a turn: each hidden door within 10 ft is found on 1 in 6 (elves and half-elves 2 in 6).
+function doSearch(){
+  addMinutes(CUR,10);const elf=/elf/i.test(CUR.race||''),need=elf?2:1;let hit=null;
+  S.doors.forEach(d=>{if(!hiddenDoor(d))return;const [mx,my]=doorMid(d);if(Math.hypot(mx-tok.x,my-tok.y)>2.6)return;const r=1+Math.floor(Math.random()*6);
+    logl('Search for hidden doors: d6 <b>'+r+'</b>, need '+need+' or less.');if(r<=need){found[secretKey(d)]=1;sj(foundKey(),found);hit=d;}});
+  if(hit){nar('Your fingers find a seam in the stonework — a hidden door!');buildSegs();}
+  else nar('You search the area carefully for a turn. You find nothing out of the ordinary.');
+  logl('Searched: 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g);
+}
+function leaveTown(p){
+  if(SC==='moathouse'){travelTo('hommlet',{x:95.5,y:50.5},'You follow the overgrown track back west to Hommlet.');return;}
+  winShell('The road east','Where are you headed?',
+    '<div class="row"><span class="nm"><b>The ruined moathouse</b><br><span style="font-size:13px;color:var(--tx3)">A rutted track east into the marsh. About an hour on foot. Folk say bandits use it now.</span></span><button class="buy" id="go-mh">Go</button></div>'+
+    '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">Travel the Flanaess hex by hex.</span></span><button class="buy" id="go-map">Open</button></div>',
+    '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
+  $('go-mh').onclick=()=>{closeWin();travelTo('moathouse',SCENES.moathouse.start,'You take the track east into the marsh. After an hour the moathouse rises out of the reeds, its walls black with moss.');};
+  $('go-map').onclick=()=>{nar('You take the road east out of Hommlet.');setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
+}
+async function travelTo(sc,at,text){
+  cancelAnimationFrame(walking);path=[];torchLit=false;
+  await loadScene(sc,at.level);buildSegs();
+  tok.x=Math.floor(at.x)+.5;tok.y=Math.floor(at.y)+.5;lastBldg=bldgAt(tok.x,tok.y);follow=true;
+  addMinutes(CUR,60);savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' (1 hour).');
+  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
+  resize();hud();
+}
+
+// ═══ MONSTERS AND FIGHTS ═══
+// Rules used (OSRIC 3.0 where the Gamemaster Guide gives them; the rest are house defaults marked ⚑ for the GM to rule on):
+//  • Surprise: d6 each side, surprised on 1–2 (giant frogs surprise on 1–4). A surprised side loses the first round.
+//  • Initiative: d6 per side each round, high acts first; ties are simultaneous (a foe slain on a tie still strikes).
+//    Zombies always act last in the round (GMG p.255).
+//  • To-hit: OSRIC linear attack matrices from the rules kernel (class and monster rows, repeating-20 span),
+//    Strength to-hit/damage for melee, Dexterity missile bonus and range modifier for missiles.
+//  • ⚑ Movement: move up to half your movement and still attack, or up to your full movement without attacking.
+//  • ⚑ Parry: give up your attack; foes subtract your Strength to-hit bonus from their rolls this round.
+//  • ⚑ Switch weapon takes your attack for the round. ⚑ Fall back: half move away, no free attacks.
+//    ⚑ Flee: full move away; foes beside you get a free attack against your rear armour class.
+//  • Morale (monsters with a morale %): checked once when half the group is down; d100 over morale and they run.
+//  • ⚑ Down: at 0 to −9 hp you are out of the fight and wake a day later at the Welcome Wench with 1 hp;
+//    at −10 or below the character is dead.
+//  • ⚑ XP: full value for every foe slain or routed (OSRIC base + per hit point).
+let ENC=null,FOES=[],CB=null,RULES=window.GraycloakOSRIC3||null;
+import('./vendor/osric3-rules/browser-global.js').then(()=>{RULES=window.GraycloakOSRIC3||null;}).catch(e=>console.warn('OSRIC rules kernel did not load',e));
+const d=n=>1+Math.floor(Math.random()*n);
+const foesKey=(c,sc)=>'gcc-foes-'+sc+'-'+c._id;
+const grp=id=>ENC&&ENC.groups.find(g=>g.id===id);
+const alive=f=>!f.dead&&!f.fled;
+const sizeName={T:'Tiny',S:'Small',M:'Man-sized',L:'Large'};
+const foeR=f=>({T:.3,S:.35,M:.4,L:.85})[f.M.size]||.4;
+const reachOf=f=>f.M.size==='L'?2.2:1.6;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const ME=()=>({x:tok.x,y:tok.y});
+async function loadFoes(){
+  FOES=[];const E=SCENES[SC].encounters;if(!E||!window.ADNDMonsters)return;
+  if(!ENC)ENC=await fetch(E).then(r=>r.json()).catch(()=>null);if(!ENC)return;
+  const st=lj(foesKey(CUR,SC))||{};
+  ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
+    const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
+    const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
+    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,hx:m.x,hy:m.y,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled)});
+  }));
+  saveFoes();
+}
+function saveFoes(){
+  if(!CUR||!ENC)return;const st=lj(foesKey(CUR,SC))||{};
+  FOES.forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled};});
+  sj(foesKey(CUR,SC),st);
+}
+// ── seeing ──
+function infraSq(){return /dwarf|elf|gnome|half-?orc|halfling/i.test(CUR.race||'')?12:0;}   // 60 ft
+function litAt(x,y){
+  if(!S.dark&&ambient(getClock(CUR).min)>=.45)return true;
+  if(torchLit&&Math.hypot(x-tok.x,y-tok.y)<=6)return true;
+  return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
+}
+function inLOS(x,y){if(!visCache)visCache=visPoly(tok.x,tok.y,60);return visCache.length>2&&pip(x,y,visCache);}
+function canSee(x,y){const dd=Math.hypot(x-tok.x,y-tok.y);if(dd<=1.6)return true;if(!inLOS(x,y))return false;return litAt(x,y)||dd<=infraSq();}
+function noticedBy(){
+  if(CB||!FOES.length)return null;const pcLit=litAt(tok.x,tok.y);
+  for(const f of FOES){if(!alive(f))continue;const g=grp(f.gid),dd=dist(f,ME());if(!g||dd>g.aggro||!inLOS(f.x,f.y))continue;
+    if(pcLit||dd<=1.6||(f.M.infravision&&dd<=12)||canSee(f.x,f.y))return g;}
+  return null;
+}
+function foeAt(x,y,any){return FOES.find(f=>(any||alive(f))&&Math.hypot(f.x-x,f.y-y)<=foeR(f)+.25&&canSee(f.x,f.y))||null;}
+function drawFoes(z){
+  FOES.forEach(f=>{if(!canSee(f.x,f.y))return;const [X,Y]=w2s(f.x,f.y),r=Math.max(9,foeR(f)*z),tg=CB&&CB.target===f;
+    ctx.save();
+    if(f.dead||f.fled){if(f.fled){ctx.restore();return;}ctx.globalAlpha=.7;ctx.fillStyle='#231d19';ctx.strokeStyle='#5b4a40';ctx.lineWidth=2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#8a7a6e';ctx.font='700 '+Math.round(r)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('✕',X,Y+1);ctx.restore();return;}
+    if(tg){ctx.fillStyle='rgba(232,85,63,.35)';ctx.beginPath();ctx.arc(X,Y,r+5,0,Math.PI*2);ctx.fill();}
+    ctx.fillStyle='#5a2a20';ctx.strokeStyle=tg?'#e8553f':'#b0503f';ctx.lineWidth=tg?3:2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#ffd9cf';ctx.font='700 '+Math.round(Math.max(10,r*.8))+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(f.name.charAt(0),X,Y+1);
+    if(f.hp<f.hpMax){const w=r*2;ctx.fillStyle='#3a1612';ctx.fillRect(X-r,Y+r+3,w,4);ctx.fillStyle='#c9473a';ctx.fillRect(X-r,Y+r+3,w*Math.max(0,f.hp/f.hpMax),4);}
+    ctx.restore();});
+}
+// ── the character's numbers ──
+function curHp(){return (CUR.hpCurrent!==''&&CUR.hpCurrent!=null)?+CUR.hpCurrent:+(CUR.hpMax||0);}
+function setHp(v){CUR.hpCurrent=v;saveChar(CUR);hud();}
+function classThac0(){
+  const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-'));
+  const lv=String(CUR.level||1).split('/').map(x=>parseInt(x,10)||1);
+  try{if(RULES)return RULES.getBestClassLinearThac0(cls.map((c,i)=>({classId:c,level:lv[i]||lv[0]})));}catch(e){}
+  return 20;
+}
+function monThac0(M){try{if(RULES)return RULES.getMonsterLinearThac0({hitDice:M.hd.hitDice,modifier:M.hd.modifier});}catch(e){}return M.hd.hitDice<1?21:19;}
+function matrixNeed(lin,ac){try{if(RULES)return RULES.resolveAttackTarget({linearThac0:lin,armorClass:ac}).matrixTarget;}catch(e){}const v=lin-ac;return v<20?v:v<26?20:v-5;}
+function strProf(){try{if(RULES)return RULES.getStrengthCombatProfile(+CUR.str||10,+CUR.strPct||0);}catch(e){}return {hitAdjustment:0,damageAdjustment:0};}
+function magicOf(name){const m=String(name||'').match(/\+(\d)/);return m?+m[1]:0;}
+function weaponList(){const w=(CUR.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
+function weaponDef(w){
+  const n=String(w.name).toLowerCase().replace(/\s*\+\d.*$/,'').trim(),E=window.ADNDEquipment||{};
+  const all=Object.values(E.WEAPONS||{}).concat(Object.values(E.RANGED_WEAPONS||{}));
+  return all.find(x=>x.name.toLowerCase()===n)||all.find(x=>n.includes(x.name.toLowerCase()))||null;
+}
+function dmgExpr(arr){return arr?arr[0]+'d'+arr[1]+(arr[2]?'+'+arr[2]:''):null;}
+function curWeapon(){const L=weaponList(),w=L[(CB&&CB.wi||0)%L.length],D=weaponDef(w)||{};
+  return {name:w.name,ranged:!!D.ranged,dmg:dmgExpr(D.damage)||w.dmg||'1d6',dmgL:dmgExpr(D.damageL)||dmgExpr(D.damage)||w.dmg||'1d6',range:D.range||null,ammo:D.ammoType||null,rof:D.rof||1,verb:D.verb||'attacks',magic:magicOf(w.name)};}
+function ammoItem(type){const re={arrow:/arrow/i,bolt:/bolt/i,sling_bullet:/bullet|stone/i}[type];return re&&(CUR.items||[]).find(i=>re.test(i.name||'')&&+(i.qty||1)>0);}
+function useAmmo(it){it.qty=(+(it.qty||1))-1;if(it.qty<=0)CUR.items=CUR.items.filter(x=>x!==it);}
+function pcToHit(f,w){
+  const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
+  const parts=[];let mod=0;
+  if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const sq=dist(f,ME()),r=w.range||[7,14,21];const rm=sq<=r[0]*2?0:sq<=r[1]*2?-2:-5;if(rm){mod+=rm;parts.push([rm,'range']);}}
+  else if(sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
+  if(w.magic){mod+=w.magic;parts.push([w.magic,'magic']);}
+  return {need:matrixNeed(classThac0(),f.M.ac),mod,parts};
+}
+const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
+// ── combat flow ──
+const halfSq=()=>Math.floor(moveRate()*10/5/2),fullSq=()=>Math.floor(moveRate()*10/5);
+function card(html){say('log','<div class="card">'+html+'</div>');}
+function line(html){say('log','<div>'+html+'</div>');}
+function sys(t){say('log','<div class="sys">'+t+'</div>');}
+function startCombat(g){
+  if(CB)return;cancelAnimationFrame(walking);path=[];closeWin();
+  // only foes that can see you join; the rest of a group behind a shut door join when they find you
+  const foes=FOES.filter(f=>alive(f)&&inLOS(f.x,f.y)&&(f.gid===g.id?dist(f,ME())<=Math.max(g.aggro,8)+4:dist(f,ME())<=8));if(!foes.length)return;
+  CB={round:0,foes,group:g,target:null,wi:0,phase:'start',moved:0,checked:{}};
+  feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
+  say('log','<div class="nar">'+ESC(g.intro||'Foes!')+'</div>');nar(g.intro||'Foes!');
+  const sf=Math.max(...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6);
+  CB.pcSurprised=rp<=sf;CB.foeSurprised=rf<=2;
+  sys('Surprise: you d6 <b>'+rp+'</b> (surprised on 1–'+sf+') · '+ESC(g.name)+' d6 <b>'+rf+'</b> (1–2). '+
+    (CB.pcSurprised&&!CB.foeSurprised?'<b class="foe">You are surprised!</b>':CB.foeSurprised&&!CB.pcSurprised?'<b class="hit">They are caught off guard.</b>':'Neither side is surprised.'));
+  CB.target=nearestFoe();swapBar(true);follow=true;
+  newRound();
+}
+function nearestFoe(){let b=null,bd=1e9;CB.foes.forEach(f=>{if(!alive(f)||!canSee(f.x,f.y))return;const dd=dist(f,ME());if(dd<bd){bd=dd;b=f;}});return b;}
+function newRound(){
+  if(!CB||endCheck())return;
+  // pull in more of the group if they now see you; break off if no foe is in sight at all
+  FOES.forEach(f=>{if(alive(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
+  if(CB.round>0&&!CB.foes.some(f=>alive(f)&&(inLOS(f.x,f.y)||dist(f,ME())<=reachOf(f)))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
+  CB.round++;CB.moved=0;CB.parry=false;CB.fleeing=false;addMinutes(CUR,1);
+  CB.startAlive=new Set(CB.foes.filter(alive));
+  if(CB.round===1&&CB.pcSurprised!==CB.foeSurprised){CB.surprise=CB.pcSurprised?'pc':'foes';CB.init=null;CB.first=CB.pcSurprised?'foes':'pc';
+    sys('Round 1 — '+(CB.pcSurprised?ESC(CB.group.name)+' act while you are caught flat-footed.':'You strike before they can react.'));}
+  else{CB.surprise=null;const a=d(6),b=d(6);CB.init={pc:a,foe:b};CB.first=a>b?'pc':b>a?'foes':'tie';
+    sys('Round '+CB.round+' — Party '+a+', '+ESC(CB.group.name)+' '+b+'. '+(CB.first==='pc'?'You act first.':CB.first==='foes'?'They act first.':'Tied — blows land together.'));}
+  renderInit();hud();
+  if(CB.surprise==='pc')foesAct('all',endRound);
+  else if(CB.first==='foes')foesAct('early',playerTurn);
+  else playerTurn();
+}
+function playerTurn(){if(!CB)return;if(endCheck())return;CB.phase='pc';if(!CB.target||!alive(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();}
+function afterPlayer(){
+  if(!CB)return;CB.phase='foes';renderInit();barState();saveChar(CUR);saveFoes();hud();draw();
+  if(endCheck())return;
+  if(CB.surprise==='foes'){endRound();return;}
+  foesAct(CB.first==='foes'?'late':'all',endRound);
+}
+function endRound(){if(!CB)return;
+  if(CB.fleeing&&CB.foes.filter(alive).every(f=>dist(f,ME())>6||!inLOS(f.x,f.y))){escaped();return;}
+  setTimeout(newRound,350);}
+function foesAct(which,done){
+  const tie=CB.first==='tie';
+  let list=CB.foes.filter(f=>!f.fled&&(alive(f)||(tie&&CB.startAlive.has(f)&&f.diedRound===CB.round)));
+  if(which==='early')list=list.filter(f=>!f.M.actsLast);else if(which==='late')list=list.filter(f=>f.M.actsLast);
+  else list=list.filter(f=>!f.M.actsLast).concat(list.filter(f=>f.M.actsLast));
+  let i=0;
+  const next=()=>{if(!CB)return;if(curHp()<=0){pcDown();return;}if(i>=list.length){draw();done();return;}const f=list[i++];foeAct(f);draw();setTimeout(next,420);};
+  next();
+}
+function foeAct(f){
+  if(f.routing){const dest=awayCell(f,fullSq2(f));if(dest){f.x=dest[0]+.5;f.y=dest[1]+.5;}
+    if(!inLOS(f.x,f.y)||dist(f,ME())>10){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');return;}
+  const dd=dist(f,ME()),reach=reachOf(f);
+  if(f.dead&&dd>reach)return;
+  if(f.constricting&&f.M.constrict&&dd<=reach){const n=ADNDMonsters.rollDice(f.M.constrict),h=curHp();setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes <b>'+ESC(firstName())+'</b> in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');return;}
+  if(dd<=reach){foeAttack(f);return;}
+  if(f.M.ranged&&dd<=f.M.ranged.squares&&inLOS(f.x,f.y)&&!(f.dead)){foeShoot(f);return;}
+  // close in: half move and attack, or full move without
+  const half=Math.floor(fullSq2(f)/2),full=fullSq2(f),g=grp(f.gid);
+  const occ=(x,y)=>CB.foes.some(o=>o!==f&&alive(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);
+  const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y),false,occ);
+  if(!p||!p.length){return;}
+  let steps=0;
+  for(const [cx,cy] of p){if(steps>=full)break;if(cx===Math.floor(tok.x)&&cy===Math.floor(tok.y))break;
+    if(g&&g.leash&&Math.hypot(cx+.5-f.hx,cy+.5-f.hy)>g.leash)break;if(occ(cx,cy))break;
+    f.x=cx+.5;f.y=cy+.5;steps++;if(dist(f,ME())<=reach)break;}
+  if(steps&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> moves in.');
+  if(dist(f,ME())<=reach&&steps<=half&&!f.dead)foeAttack(f);
+}
+const fullSq2=f=>Math.floor((f.M.move||60)/5);
+function firstName(){return (CUR.characterName||'you').split(' ')[0];}
+function pcAC(){return CB&&CB.rearAttack?+(CUR.acRear!=null&&CUR.acRear!==''?CUR.acRear:CUR.ac||10):+(CUR.ac!=null&&CUR.ac!==''?CUR.ac:10);}
+function foeAttack(f){
+  f.M.attacks.forEach(a=>{
+    if(!CB||curHp()<=0||f.fled)return;
+    const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,need=matrixNeed(monThac0(f.M),pcAC()),r=d(20),tot=r-parry,h=curHp();
+    const roll='d20 '+r+(parry?' − '+parry+' parry':'')+', needs '+need;
+    if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));setHp(h-n);
+      line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
+      if(f.M.constrict)f.constricting=true;
+      if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20);sys('Save vs poison: d20 <b>'+sr+'</b>, needs '+sv+'.');if(sr<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
+    }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>: miss. <span class="sys">'+roll+'</span>');
+  });
+}
+function foeShoot(f){const R=f.M.ranged,need=matrixNeed(monThac0(f.M),pcAC())+(dist(f,ME())>7?2:0),r=d(20),h=curHp();
+  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');}
+  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow: miss. <span class="sys">d20 '+r+', needs '+need+'</span>');}
+// ── your actions ──
+function animateTo(p,then){
+  let last=performance.now();cancelAnimationFrame(walking);
+  const step=now=>{if(!p.length){savePos();draw();then&&then();return;}const [nx,ny]=p[0],gx=nx+.5,gy=ny+.5,dx=gx-tok.x,dy=gy-tok.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
+    if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;draw();walking=requestAnimationFrame(step);};
+  walking=requestAnimationFrame(step);
+}
+const occupiedByFoe=(x,y)=>CB&&CB.foes.some(o=>alive(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);
+function combatMoveTo(tx,ty){
+  if(!CB||CB.phase!=='pc'){toast('Wait for your turn.');return;}
+  const left=fullSq()-CB.moved;if(left<=0){toast('You have used all your movement this round.');return;}
+  const p=findPath(Math.floor(tok.x),Math.floor(tok.y),Math.floor(tx),Math.floor(ty),false,occupiedByFoe);
+  if(!p||!p.length){toast('You can’t get there from here.');return;}
+  if(occupiedByFoe(p[p.length-1][0],p[p.length-1][1]))p.pop();
+  const go=p.slice(0,left);CB.moved+=go.length;CB.phase='moving';barState();
+  logl('You move '+go.length*5+' ft'+(CB.moved>halfSq()?' (too far to attack this round).':'.'));
+  animateTo(go,()=>{if(!CB)return;CB.phase='pc';barState();renderTarget();if(CB.moved>=fullSq())afterPlayer();});
+}
+function combatClick(x,y){
+  const f=foeAt(x,y);
+  if(f){CB.target=f;renderTarget();draw();if(CB.phase==='pc')pcAttack(f);return;}
+  if(foeAt(x,y,true))return;
+  walkTo(x,y);
+}
+function pcAttack(f){
+  if(!CB||CB.phase!=='pc')return;f=f||CB.target;if(!f||!alive(f)){toast('Pick a foe — click one on the map.');return;}
+  if(CB.moved>halfSq()){toast('You moved too far to attack this round. End your turn (Space).');return;}
+  const w=curWeapon(),reach=reachOf(f);
+  if(w.ranged){
+    if(!canSee(f.x,f.y)){toast('You can’t see that foe.');return;}
+    const r=(w.range||[7,14,21])[2]*2;if(dist(f,ME())>r){toast('Out of range.');return;}
+    if(!ammoItem(w.ammo)){toast('You are out of '+(w.ammo||'ammunition').replace('_',' ')+'s.');return;}
+    resolvePcAttack(f,w);return;
+  }
+  if(dist(f,ME())<=reach){resolvePcAttack(f,w);return;}
+  // step in beside it, within what is left of half your movement
+  const left=halfSq()-CB.moved,occ=(x,y)=>occupiedByFoe(x,y)&&!(Math.floor(f.x)===x&&Math.floor(f.y)===y);
+  const p=findPath(Math.floor(tok.x),Math.floor(tok.y),Math.floor(f.x),Math.floor(f.y),false,occ);
+  if(!p){toast('You can’t reach it from here.');return;}
+  let k=0;while(k<p.length&&Math.hypot(p[k][0]+.5-f.x,p[k][1]+.5-f.y)>reach)k++;
+  if(k>=p.length||k+1>left){toast('Too far to reach this round — move closer, or end your turn.');return;}
+  const go=p.slice(0,k+1);CB.moved+=go.length;CB.phase='moving';barState();
+  animateTo(go,()=>{if(!CB)return;CB.phase='pc';resolvePcAttack(f,w);});
+}
+function resolvePcAttack(f,w){
+  const shots=w.ranged?Math.min(w.rof||1,2):1,sp=strProf();
+  for(let s=0;s<shots&&alive(f);s++){
+    if(w.ranged){const it=ammoItem(w.ammo);if(!it)break;useAmmo(it);}
+    const th=pcToHit(f,w),r=d(20),tot=r+th.mod,hit=tot>=th.need;
+    const modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
+    let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.ranged?'shoots at':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
+      '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+f.M.ac+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
+    if(hit){
+      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,tot2=Math.max(1,base+sd+w.magic);
+      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.constricting=false;}
+      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+((sd||w.magic)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
+    }
+    card(html);
+  }
+  saveChar(CUR);moraleCheck(f.gid);if(!alive(CB.target))CB.target=nearestFoe();afterPlayer();
+}
+function woundWord(f){const p=f.hp/f.hpMax;return p>=1?'unhurt':p>.5?'wounded':p>0?'badly wounded':'down';}
+function moraleCheck(gid){
+  const g=grp(gid),mem=CB.foes.filter(f=>f.gid===gid);if(!g||CB.checked[gid])return;
+  const down=mem.filter(f=>f.dead).length,M=mem[0].M;if(M.morale==null||down*2<mem.length||!mem.some(alive))return;
+  CB.checked[gid]=1;const r=d(100);
+  if(r>M.morale){mem.filter(alive).forEach(f=>{f.routing=true;});sys('Morale: d100 <b>'+r+'</b> against '+M.morale+'% — <b class="hit">the '+ESC(g.name.toLowerCase())+' break and run!</b>');}
+  else sys('Morale: d100 <b>'+r+'</b> against '+M.morale+'% — they stand and fight.');
+}
+function awayCell(from,budget){
+  const seen=reachable(),N=S.cols;let best=null,bs=-1;const fx=Math.floor(from.x),fy=Math.floor(from.y);
+  for(let cy=Math.max(0,fy-budget);cy<=Math.min(S.rows-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
+    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||occupiedByFoe(cx,cy))continue;
+    const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;
+    const sc=from===ME()?Math.min(...CB.foes.filter(alive).map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y))):Math.hypot(cx+.5-tok.x,cy+.5-tok.y);
+    if(sc>bs){bs=sc;best=[cx,cy];}}
+  return best;
+}
+function pcBackOff(full){
+  if(!CB||CB.phase!=='pc')return;
+  const budget=(full?fullSq():halfSq())-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
+  const me={x:tok.x,y:tok.y};
+  if(full){const adj=CB.foes.filter(f=>alive(f)&&dist(f,me)<=reachOf(f));
+    if(adj.length){sys('You turn and run — foes beside you get a free swing at your back (AC '+(CUR.acRear||CUR.ac)+').');CB.rearAttack=true;adj.forEach(f=>foeAttack(f));CB.rearAttack=false;if(curHp()<=0){pcDown();return;}}}
+  const fx=Math.floor(tok.x),fy=Math.floor(tok.y);let best=null,bs=-1;
+  for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=S.cols||cy>=S.rows||occupiedByFoe(cx,cy))continue;
+    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(alive).map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y)));if(sc<=bs)continue;
+    const p=findPath(fx,fy,cx,cy,false,occupiedByFoe);if(p&&p.length<=budget){bs=sc;best=p;}}
+  if(!best||!best.length){toast('There is nowhere to go.');return;}
+  CB.moved+=best.length;CB.fleeing=!!full;CB.phase='moving';barState();
+  logl(full?'You flee '+best.length*5+' ft.':'You fall back '+best.length*5+' ft.');
+  animateTo(best,()=>{if(CB){CB.phase='pc';afterPlayer();}});
+}
+function escaped(){
+  sys('You get away. The '+ESC(CB.group.name.toLowerCase())+' lose sight of you and go back to their lair.');
+  CB.foes.forEach(f=>{if(alive(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
+  nar('You break away and catch your breath.');endCombat();
+}
+function endCheck(){
+  if(!CB)return true;if(curHp()<=0){pcDown();return true;}
+  if(CB.foes.some(alive))return false;
+  let xp=0;CB.foes.forEach(f=>{xp+=ADNDMonsters.xpFor(f.type,f.hpMax);});
+  const res=awardXP(xp);
+  const many=CB.foes.length>1,nm=many?'your foes':'the '+CB.foes[0].name.toLowerCase();
+  card('<div><b class="hit">Victory</b> — '+ESC(nm)+(many?' are ':' is ')+(CB.foes.every(f=>f.dead)?'slain':'beaten')+'.</div><div class="d">Experience: <b>'+xp+'</b>'+(res&&res.split&&res.split.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>');
+  nar('The fight is over. You earn '+xp+' experience.');
+  if(xpNext(CUR)&&xpTotal(CUR)>=xpNext(CUR))nar('You have earned enough experience to advance a level. Train and update your character sheet.');
+  endCombat();return true;
+}
+function awardXP(n){
+  if(n<=0)return null;
+  if(RULES&&typeof RULES.awardLegacyCharacterExperience==='function'){try{const r=RULES.awardLegacyCharacterExperience(CUR,n);if(r&&r.applied&&r.character){Object.assign(CUR,r.character);saveChar(CUR);return r;}}catch(e){console.warn(e);}}
+  CUR.xpTotal=(+(CUR.xpTotal||0))+n;saveChar(CUR);return null;
+}
+function pcDown(){
+  if(!CB)return;const h=curHp();saveFoes();
+  if(h<=-10){card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');nar('Everything goes dark, and stays dark.');endCombat();
+    setTimeout(async()=>{await GCCDialog.alert?GCCDialog.alert('Your character has died','The GM can restore them by setting their hit points on the character sheet.'):0;show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},900);return;}
+  card('<div><b class="foe">You fall</b> at '+h+' hit points.</div>');nar('The world spins and goes dark…');endCombat();
+  setTimeout(async()=>{addMinutes(CUR,24*60);setHp(1);await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench, bandaged and aching. A passing woodsman found you and carried you back. A day has gone by.');},1400);
+}
+function endCombat(){if(!CB)return;CB=null;saveFoes();saveChar(CUR);swapBar(false);$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();}
+// ── combat display ──
+function renderInit(){
+  if(!CB){$('initbar').classList.remove('on');return;}
+  const first=CB.first==='foes',me='<span class="chip me">'+ESC((CUR.characterName||'?').charAt(0))+'</span>',fs=CB.foes.filter(alive).slice(0,6).map(f=>'<span class="chip">'+ESC(f.name.charAt(0))+'</span>').join('');
+  const order=first?fs+'<span style="color:#6b5a3c;padding:0 2px">›</span>'+me:me+'<span style="color:#6b5a3c;padding:0 2px">›</span>'+fs;
+  $('initbar').innerHTML='<span class="cz" style="font-weight:700;font-size:14px;color:#f4ead2">Round '+CB.round+'</span><span class="sep"></span>'+
+    '<span style="font-size:13px;color:var(--tx2)">'+(CB.init?'Initiative: <b style="color:var(--gold)">Party '+CB.init.pc+'</b> · '+ESC(CB.group.name)+' '+CB.init.foe:(CB.surprise==='pc'?'You are surprised':'They are surprised'))+'</span><span class="sep"></span>'+
+    '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(CB.phase==='pc'||CB.phase==='moving'?'Your turn':'Their turn')+'</span>';
+  $('initbar').classList.add('on');
+}
+function renderTarget(){
+  const f=CB&&CB.target,el=$('tgt');if(!f||!alive(f)){el.classList.remove('on');return;}
+  const w=curWeapon(),th=pcToHit(f,w),dd=dist(f,ME()),adj=dd<=reachOf(f);
+  el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET</div>'+
+    '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+f.M.ac+' · '+sizeName[f.M.size]+'</span></div>'+
+    '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
+    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(adj?'adjacent':Math.round(dd)*5+' ft away')+' · you need <b style="color:#f4ead2">'+th.need+'</b> to hit'+(th.mod?' ('+(th.mod>0?'+':'')+th.mod+' to your roll)':'')+'</div>';
+  el.classList.add('on');
+}
+let EXPLORE_BAR=null;
+const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['parry','Parry','M10 3 4 6v4c0 4 3 6 6 7 3-1 6-3 6-7V6z'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['fallback','Fall back','M16 10H5M9 6l-4 4 4 4'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
+function swapBar(on){
+  const bar=$('abar');
+  if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
+    bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
+      '<span style="width:16px"></span><button class="wide" data-cact="end">End turn <span style="color:var(--tx3);font-family:Alegreya,serif">· Space</span></button>';
+    $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
+  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;$('leave-btn').onclick=()=>{const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
+    $('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
+    $('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}
+  barState();
+}
+function barState(){
+  const my=CB&&CB.phase==='pc';
+  document.querySelectorAll('[data-cact]').forEach(b=>{b.disabled=!my;b.classList.toggle('lit',my&&b.dataset.cact==='attack'&&!!CB.target);b.classList.toggle('go',my&&b.dataset.cact==='attack'&&!!CB.target);});
+  if(CB)renderInit();
+}
+$('abar').addEventListener('click',e=>{
+  const b=e.target.closest('[data-cact]');if(!b||!CB)return;const a=b.dataset.cact;
+  if(a==='use'){openWin('inv');return;}
+  if(CB.phase!=='pc'){toast('Wait for your turn.');return;}
+  if(a==='attack')pcAttack(CB.target);
+  else if(a==='parry'){const n=Math.max(0,strProf().hitAdjustment);if(!n){toast('Parrying uses your Strength to-hit bonus, and you have none.');return;}CB.parry=true;logl('You parry: foes are −'+n+' to hit you this round.');afterPlayer();}
+  else if(a==='switch'){const L=weaponList();if(L.length<2){toast('You have only one weapon.');return;}CB.wi=(CB.wi+1)%L.length;logl('You switch to your '+ESC(curWeapon().name.toLowerCase())+'.');renderTarget();afterPlayer();}
+  else if(a==='fallback')pcBackOff(false);
+  else if(a==='flee')pcBackOff(true);
+  else if(a==='end'){logl('You end your turn.');afterPlayer();}
+});
 
 // ── windows ──
 const win=$('win');
@@ -650,7 +1136,7 @@ function openWin(kind){
   if(kind==='inv'){
     const items=(c.items||[]).filter(i=>i&&i.name);
     winShell('Inventory',items.length+' items carried',items.length?items.map(i=>'<div class="row"><span class="nm">'+ESC(i.name)+'</span><span class="pr">'+(+i.qty>1&&!/\(\d+/.test(i.name)?'×'+ESC(i.qty):'')+'</span>'+(/torch/i.test(i.name)?'<button class="buy" data-torch>'+(torchLit?'Put out':'Light')+'</button>':'')+'</div>').join(''):'<div class="empty">Your pack is empty.</div>',pursFoot(),'',380);
-    bindClose();const t=win.querySelector('[data-torch]');if(t)t.onclick=()=>{document.querySelector('[data-act="torch"]').click();openWin('inv');};return;
+    bindClose();const t=win.querySelector('[data-torch]');if(t)t.onclick=()=>{toggleTorch();if(!CB)openWin('inv');else openWin('inv');};return;
   }
   if(kind==='map'){
     winShell('Hommlet','Click a place to walk there','<canvas id="bigmap" width="520" height="520" style="width:520px;height:520px;cursor:pointer;border:1px solid var(--brd2)"></canvas>',pursFoot(),'',552);bindClose();
@@ -676,7 +1162,7 @@ win.addEventListener('mousedown',e=>{const h=e.target.closest('.win-h');if(!h||e
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openWin(b.dataset.open));
 $('w-menu-btn').onclick=()=>$('w-menu').classList.toggle('on');
 $('w-menu').onclick=e=>{const b=e.target.closest('[data-menu]');if(!b)return;$('w-menu').classList.remove('on');
-  if(b.dataset.menu==='lobby'){show('lobby');history.replaceState(null,'',location.pathname);renderLobby();}
+  if(b.dataset.menu==='lobby'){if(CB){toast('Not in the middle of a fight.');return;}show('lobby');history.replaceState(null,'',location.pathname);renderLobby();}
   else if(b.dataset.menu==='sheet')location.href='adnd.html?id='+encodeURIComponent(CUR._id);
   else if(b.dataset.menu==='keys')winShell('Keys and controls','',
     '<div class="kv"><span>Walk</span><b>Left-click the ground</b><span>Visit a building</span><b>Click it</b><span>Look around</span><b>Right-drag · wheel to zoom</b><span>Back to your character</span><b>H</b><span>Character · Inventory · Map · Journal</span><b>C · I · M · J</b><span>Actions</span><b>1 – 7</b><span>Open or close a door</span><b>Click it, or 4 when beside it</b><span>Chat</span><b>Enter</b><span>Close a window</span><b>Esc</b></div>','','',420);};
@@ -686,14 +1172,15 @@ async function enterWorld(id){
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   CUR=c;show('world');
   history.replaceState(null,'',location.pathname+'?enter=1');
-  try{await loadScene();}catch(e){toast('Could not load the map.');console.error(e);return;}
-  buildSegs();
-  const pos=lj(posKey(c));
-  if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=36.5;tok.y=53.5;}
+  CB=null;const sc=whereOf(c),pos=lj(posKey(c,sc));
+  try{await loadScene(sc,pos&&pos.level);}catch(e){toast('Could not load the map.');console.error(e);return;}
+  buildSegs();stairHold=true;
+  if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}
   tok.x=Math.floor(tok.x)+.5;tok.y=Math.floor(tok.y)+.5;
   follow=true;lastBldg=bldgAt(tok.x,tok.y);
   const saved=lj('gcc-feed-'+c._id);FEED.local=saved&&saved.local||[];FEED.log=saved&&saved.log||[];FEED.party=[];
-  const k=getClock(c);nar((pos?'You return to Hommlet':'You arrive in Hommlet')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
+  const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
+  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
   resize();hud();renderFeed();
 }
 
