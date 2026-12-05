@@ -244,7 +244,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.7.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.7.2 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.7.2: company following fixed — a member standing on its step got a NaN position (vanished, then never followed);
+//         members follow in a line from the first step; clicking a member opens their card instead of walking onto them.
 // v0.7.1: GM tools always listed in the ≡ menu; choosing it turns GM mode on (with a confirm) if it is off.
 // v0.7.0: GM tools (?gm=1; G or the GM button) — edit any character or henchman's identity, abilities, HP, AC,
 //         saves, coin and gear; heal; give XP and train; invulnerable (you or company); see everything; win or end a
@@ -271,7 +273,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.7.1';
+window.GCC_VERSION='adnd-game v0.7.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -694,6 +696,7 @@ cv.addEventListener('click',e=>{
   if(gmTeleport&&!CB){gmTeleportTo(x,y);return;}
   if(CB){combatClick(x,y);return;}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
+  {const m=party().find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){memberWin(m);return;}}
   {const c=lootAt(x,y);if(c){openLoot(c);return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
   const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
@@ -950,7 +953,7 @@ function startCombat(g,pick){
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
-    allies:party().filter(a=>fitToFight(a)&&a.x!=null).map(defM),pchecks:0};
+    allies:party().filter(a=>fitToFight(a)&&okPos(a)).map(defM),pchecks:0};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
   const intro=again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
@@ -1327,7 +1330,7 @@ function restDays(n){
     if(s>=28&&hp<mx){gained+=mx-hp;hp=mx;}}
   addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);restAllies(n);return gained;
 }
-function endCombat(){if(!CB)return;settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();}
+function endCombat(){if(!CB)return;settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();}
 // ── combat display ──
 function renderInit(){
   if(!CB){$('initbar').classList.remove('on');return;}
@@ -1419,7 +1422,7 @@ const retKey=c=>'gcc-retinue-'+c._id;
 let RET=null,TRAIL=[];
 function loadRet(){
   RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};
-  RET.members.forEach(m=>{if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;defM(m);});
+  RET.members.forEach(m=>{if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
 }
 function saveRet(){if(CUR&&RET)sj(retKey(CUR),RET);}
 function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
@@ -1461,7 +1464,7 @@ function aAmmo(a){if(a.kind!=='henchman')return +a.ammo||0;const st=aStat(a),re=
 function spendAmmo(a){if(a.kind!=='henchman'){a.ammo--;return;}const st=aStat(a),re=st.ranged&&AMMO_RE[st.ranged.ammo];if(!re)return;
   const it=(a.ch.items||[]).find(i=>re.test(i.name||'')&&+(i.qty||1)>0);if(!it)return;it.qty=(+(it.qty||1))-1;if(it.qty<=0)a.ch.items=a.ch.items.filter(x=>x!==it);}
 function porterCap(){return party().filter(m=>m.kind==='porter'&&aHp(m)>0).length*R9.STANDARD.porter.carry;}
-function torchbearer(){return party().find(m=>m.kind==='torchbearer'&&aHp(m)>0&&m.x!=null)||null;}
+function torchbearer(){return party().find(m=>m.kind==='torchbearer'&&aHp(m)>0&&okPos(m))||null;}
 function lightSrc(){const t=torchbearer();return t?{x:t.x,y:t.y}:{x:tok.x,y:tok.y};}
 
 // ── where they stand: around you on arrival, then a few steps behind as you walk ──
@@ -1471,24 +1474,34 @@ function placeParty(){
     for(let cy=Math.floor(tok.y)-4;cy<=Math.floor(tok.y)+4;cy++)for(let cx=Math.floor(tok.x)-4;cx<=Math.floor(tok.x)+4;cx++){
       if(cx<0||cy<0||cx>=N||cy>=S.rows||!seen[cy*N+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cx+.5-tok.x,cy+.5-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
     if(best){m.x=best[0]+.5;m.y=best[1]+.5;taken.add(best.join(','));}else{m.x=tok.x;m.y=tok.y;}});
-  TRAIL=[];
+  seedTrail();
+}
+// Following in a line: the nearest member steps into the square you just left, the next into the square the first
+// left, and so on. Re-seeded from where everyone stands after each walk, so nobody waits for a long trail to form.
+let ORDER=[];
+const okPos=m=>Number.isFinite(m.x)&&Number.isFinite(m.y);
+function seedTrail(){
+  ORDER=party().filter(okPos).sort((a,b)=>Math.hypot(a.x-tok.x,a.y-tok.y)-Math.hypot(b.x-tok.x,b.y-tok.y));
+  TRAIL=ORDER.map(m=>[Math.floor(m.x),Math.floor(m.y)]);
 }
 // put each member on a square of their own (after a walk, and when a fight starts mid-step)
 function snapParty(){
   if(!S)return;const taken=new Set([Math.floor(tok.x)+','+Math.floor(tok.y)]);FOES.forEach(f=>{if(alive(f))taken.add(Math.floor(f.x)+','+Math.floor(f.y));});
-  party().forEach(m=>{if(m.x==null)return;let cx=Math.floor(m.x),cy=Math.floor(m.y);
+  party().forEach(m=>{if(!okPos(m))return;let cx=Math.floor(m.x),cy=Math.floor(m.y);
     if(taken.has(cx+','+cy)){let best=null,bd=1e9;for(let y=cy-3;y<=cy+3;y++)for(let x=cx-3;x<=cx+3;x++){if(x<0||y<0||x>=S.cols||y>=S.rows||taken.has(x+','+y))continue;
         const p=findPath(cx,cy,x,y);if(!p||p.length>4)continue;const dd=Math.hypot(x-cx,y-cy);if(dd<bd){bd=dd;best=[x,y];}}
       if(best){cx=best[0];cy=best[1];}}
     m.x=cx+.5;m.y=cy+.5;taken.add(cx+','+cy);});
+  if(!CB)seedTrail();
 }
 function trailStep(cell){TRAIL.unshift(cell);if(TRAIL.length>party().length+2)TRAIL.length=party().length+2;}
 function followStep(sp){
-  party().forEach((m,k)=>{const t=TRAIL[k];if(!t||m.x==null)return;const gx=t[0]+.5,gy=t[1]+.5,dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
-    if(dd<=sp){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
+  sp=Math.max(0,+sp||0);if(party().some(m=>!okPos(m)||!ORDER.includes(m)))placeParty();   // a newcomer, or a position lost
+  ORDER.forEach((m,k)=>{const t=TRAIL[k];if(!t)return;const gx=t[0]+.5,gy=t[1]+.5,dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
+    if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
 }
 function drawParty(z){
-  party().forEach(m=>{if(m.x==null)return;const [X,Y]=w2s(m.x,m.y),r=Math.max(10,z*.36),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
+  party().forEach(m=>{if(!okPos(m))return;const [X,Y]=w2s(m.x,m.y),r=Math.max(10,z*.36),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
     if(gone)return;ctx.save();
     ctx.globalAlpha=down?.6:1;ctx.fillStyle=down?'#2a2a24':m.kind==='henchman'?'#2e4a3a':'#34402a';ctx.strokeStyle=down?'#6a6a5a':m.kind==='henchman'?'#9fd0a8':'#b8c98a';ctx.lineWidth=2;
     if(m.routing)ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);
