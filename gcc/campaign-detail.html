@@ -488,6 +488,58 @@ a.ses-row-title:hover{color:var(--accent)}
 .battle-lnk:hover{filter:brightness(1.2)}
 .battle-del{color:#a03030;border-color:#a03030}
 .battles-note{font-size:12px;opacity:.6;font-style:italic}
+.tbtn{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:7px 13px;font-size:13px;font-family:var(--fb);font-weight:700;color:var(--tx2);background:var(--bg-card);border:1px solid var(--brd-lt);border-radius:4px;text-decoration:none;cursor:pointer;white-space:nowrap}
+.tbtn:hover{border-color:var(--accent-dim);color:var(--tx)}
+.tbtn.primary{background:var(--accent);border-color:var(--accent);color:var(--bg-card)}.tbtn.primary:hover{filter:brightness(1.12);color:var(--bg-card)}
+.tbtn.big{font-size:15px;padding:11px 18px}
+.tools-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0 18px}
+@media(max-width:760px){.tools-split{grid-template-columns:1fr}}
+.tools-box{background:var(--bg-card);border:1px solid var(--brd);border-radius:6px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.tools-box-h{font-family:var(--fsc);font-size:10px;letter-spacing:1.5px;color:var(--tx3)}
+.tools-btns{display:flex;gap:8px;flex-wrap:wrap}
+.tools-note{font-size:12px;color:var(--tx3)}
+.gm-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.gm-tool{display:flex;flex-direction:column;text-decoration:none;color:var(--accent);font-size:13px}.gm-tool span{font-size:11px;color:var(--tx2)}.gm-tool:hover b{text-decoration:underline}
+.play-wrap{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.play-card{flex:999 1 460px;min-width:0;background:var(--bg-card);border:1px solid var(--brd);border-radius:6px;padding:16px 18px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.play-port{width:60px;height:60px;border-radius:50%;object-fit:cover;background:var(--accent);color:var(--bg-card);font-family:var(--fd);font-size:26px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.play-info{flex:1;min-width:180px;display:flex;flex-direction:column;gap:3px}
+.play-name{font-family:var(--fd);font-size:19px;font-weight:700;color:var(--tx)}
+.play-line{font-size:13px;color:var(--tx2)}.play-line b{color:var(--tx)}
+.play-acts{display:flex;flex-direction:column;gap:7px;min-width:200px}
+.play-btns{display:flex;gap:7px}.play-btns .tbtn{flex:1}
+.play-none{display:flex;flex-direction:column;gap:10px;width:100%}
+.play-side{flex:1 1 220px;display:flex;flex-direction:column;gap:10px}
+.play-side-card{background:var(--bg-card);border:1px solid var(--brd);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;text-decoration:none}
+.play-side-card b{font-size:14px;color:var(--tx)}.play-side-card span{font-size:12px;color:var(--tx2)}.play-side-card:hover{border-color:var(--accent-dim)}
+.bt-hdr{justify-content:flex-start;flex-wrap:wrap}
+.bt-hint{font-size:12px;color:var(--tx3)}
+.bt-filters{display:flex;gap:4px}
+.bt-pill{font-family:var(--fb);font-size:12px;padding:3px 11px;border-radius:12px;border:1px solid var(--brd-lt);background:transparent;color:var(--tx2);cursor:pointer}
+.bt-pill.on{background:var(--accent);border-color:var(--accent);color:var(--bg-card);font-weight:700}
+.bt-new{margin-left:auto;display:flex;border:1px solid var(--accent);border-radius:4px;overflow:hidden;font-size:13px;font-weight:700}
+.bt-new span{background:var(--accent);color:var(--bg-card);padding:6px 12px}
+.bt-new a{padding:6px 12px;border-left:1px solid var(--accent);color:var(--accent);text-decoration:none}.bt-new a:hover{background:var(--bg-card-hover)}
+.bt-row{background:var(--bg-card);border:1px solid var(--brd);border-radius:6px;padding:12px 16px;display:grid;grid-template-columns:110px minmax(0,1fr) 170px 290px;gap:14px;align-items:center}
+@media(max-width:760px){.bt-row{grid-template-columns:1fr}}
+.bt-row.draft{background:transparent;border-style:dashed;border-color:var(--brd-lt)}
+.bt-stage{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--tx2)}
+.bt-badge{font-family:var(--fsc);font-size:10px;letter-spacing:1px;padding:2px 7px;border-radius:2px;align-self:flex-start;border:1px solid var(--brd-lt);color:var(--tx2);justify-self:start}
+.bt-badge.live{background:#a8372a;border-color:#a8372a;color:#fff}
+.bt-badge.setup{color:var(--accent);border-color:var(--accent-dim)}
+.bt-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bt-name{font-family:var(--fd);font-weight:700;font-size:15px;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-dname{font-weight:700;font-size:14px;color:var(--tx2)}
+.bt-sub{font-size:12px;color:var(--tx2)}.bt-sub b{color:var(--tx)}
+.bt-who{font-size:12px;color:var(--tx3)}.bt-who.on{color:#2a7a36;font-weight:700}
+.bt-acts{display:flex;gap:7px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.bt-acts .tbtn{padding:6px 12px;font-size:12px}
+.bt-txt{font-size:12px;font-weight:700;color:var(--accent);cursor:pointer;padding:6px 8px}.bt-txt.danger{color:#a8372a}
+.bt-more-wrap{position:relative}.bt-more{width:32px;padding:6px 0}
+.bt-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;background:var(--bg-card);border:1px solid var(--brd-lt);border-radius:4px;box-shadow:0 4px 14px rgba(0,0,0,.18);display:flex;flex-direction:column;min-width:120px}
+.bt-menu[hidden]{display:none}
+.bt-menu a{padding:7px 12px;font-size:13px;color:var(--tx);text-decoration:none;cursor:pointer}.bt-menu a:hover{background:var(--bg-card-hover)}.bt-menu a.danger{color:#a8372a}
+.bt-more-line{font-size:12px;color:var(--tx2);padding-left:4px}.bt-more-line a{font-weight:700;color:var(--accent);cursor:pointer}
 /* the OD&D game card (v1.578.00): read from the game, grouped by party; the fallen and the unfinished fold away below.
    A player (v1.579.00) gets his own characters first, a card each with Play, then who else is about */
 .odd-game{display:flex;flex-direction:column;gap:10px;margin-bottom:14px;padding:12px 14px;border:1px solid var(--border,#d8d0c0);border-radius:8px}
@@ -1245,7 +1297,7 @@ async function render(){
   }
 
   const oddHtml=camp.system==='odd'?`<div class="sec-hdr"><div class="sec-title">OD&amp;D GAME</div></div><div class="odd-game" id="fights-row"><span class="battles-note">loading…</span></div>`:'';
-  const overviewHtml=`${oddHtml}${descHtml}<div class="details-grid">${dr('WORLD',camp.world)}${dr('GENRE',camp.genre)}${dr(gml.toUpperCase(),camp.gm)}${dr('PLAYERS',playersStr)}${dr('SCHEDULE',camp.schedule)}${dr('PLAY MODE',pm+(camp.vttLabel?' ('+camp.vttLabel+')':''))}${dr('XP METHOD',camp.xpMethod)}${dr('STARTED',camp.startDate?formatDate(camp.startDate):(camp.created?formatDate(camp.created):''))}${nextStr?`<div class="detail-row"><span class="detail-label">NEXT SESSION</span><span class="detail-value" style="color:var(--accent);font-weight:700">${ESC(nextStr)}</span></div>`:''}${dr('RULEBOOKS',camp.rulebooks)}${camp.houseRules?`<div class="detail-row detail-full"><span class="detail-label">HOUSE RULES</span><span class="detail-value">${ESC(camp.houseRules)}</span></div>`:''}</div>${rulesHtml}<div class="sec-hdr"><div class="sec-title">TOOLS</div></div><div class="tools-row">${tools.filter(t=>t.id!=='odd-game').map(t=>{const cls=t.href?'tool-chip':'tool-chip disabled';let href=t.href||'';if(href&&campId&&/map\.html$/i.test(href.split('?')[0]))href+=(href.includes('?')?'&':'?')+'campaign='+encodeURIComponent(campId);if(href&&campId&&/(chainmail|battlesystem)-board\.html$/i.test(href.split('?')[0]))href+=(href.includes('?')?'&':'?')+'camp='+encodeURIComponent(campId);if(href&&campId&&/^odd\/index\.html$/i.test(href.split('?')[0])){href=oddBase()+'index.html?c='+encodeURIComponent(campId);}if(href&&/^traveller\//i.test(href))href=travBase()+href;return`<a class="${cls}"${href?' href="'+ESC(href)+'"':''}><span class="tool-bullet">◆</span> ${ESC(t.name)}</a>`}).join('')}${campId?`<a class="tool-chip" href="tabletop.html?camp=${encodeURIComponent(campId)}" title="Shared map canvas: the GM draws and places tokens, players watch live"><span class="tool-bullet">◆</span> Tabletop</a>`:''}</div><div class="sec-hdr"><div class="sec-title">BATTLES</div></div><div class="battles-list" id="battles-row"><span class="battles-note">loading…</span></div>`;
+  const overviewHtml=`${oddHtml}${descHtml}<div class="details-grid">${dr('WORLD',camp.world)}${dr('GENRE',camp.genre)}${dr(gml.toUpperCase(),camp.gm)}${dr('PLAYERS',playersStr)}${dr('SCHEDULE',camp.schedule)}${dr('PLAY MODE',pm+(camp.vttLabel?' ('+camp.vttLabel+')':''))}${dr('XP METHOD',camp.xpMethod)}${dr('STARTED',camp.startDate?formatDate(camp.startDate):(camp.created?formatDate(camp.created):''))}${nextStr?`<div class="detail-row"><span class="detail-label">NEXT SESSION</span><span class="detail-value" style="color:var(--accent);font-weight:700">${ESC(nextStr)}</span></div>`:''}${dr('RULEBOOKS',camp.rulebooks)}${camp.houseRules?`<div class="detail-row detail-full"><span class="detail-label">HOUSE RULES</span><span class="detail-value">${ESC(camp.houseRules)}</span></div>`:''}</div>${rulesHtml}${buildToolsHtml(tools)}${battlesHdrHtml(tools)}<div class="battles-list" id="battles-row"><span class="battles-note">loading…</span></div>`;
 
   // Party tab — helper to build a single entity card
   function buildEntityCard(resolved,ch,refKey,idx,camp,opts){
@@ -2834,28 +2886,148 @@ vehModal.addEventListener('click',e=>{if(e.target===vehModal)closeVehModal()});
 // Any signed-in user may read battles (rules v9); links carry camp+battle so
 // the board opens net-live. GMs get Resume; everyone gets Play and Watch.
 let _battles=null;
+// ── Tools: Play card / GM tools (gcc-data flags play, gm, gmAlso, board, hideChip) ──
+function toolHref(t){
+  let href=t.href||'';
+  if(href&&campId&&/map\.html$/i.test(href.split(/[?#]/)[0]))href=href.replace(/^([^#?]*)(\?[^#]*)?/,(m,a,q)=>a+(q?q+'&':'?')+'campaign='+encodeURIComponent(campId));
+  if(href&&campId&&/(chainmail|battlesystem)-board\.html$/i.test(href.split('?')[0]))href+=(href.includes('?')?'&':'?')+'camp='+encodeURIComponent(campId);
+  if(href&&campId&&/^odd\/index\.html$/i.test(href.split('?')[0]))href=oddBase()+'index.html?c='+encodeURIComponent(campId);
+  if(href&&/^traveller\//i.test(href))href=travBase()+href;
+  return href;
+}
+function toolChip(t){return`<a class="tool-chip" href="${ESC(toolHref(t))}"><span class="tool-bullet">◆</span> ${ESC(t.name)}</a>`}
+function buildToolsHtml(tools){
+  const live=tools.filter(t=>t.id!=='odd-game'&&t.href&&!t.hideChip&&!t.board);
+  const play=live.filter(t=>t.play),gmTools=live.filter(t=>t.gm||t.gmAlso),other=live.filter(t=>!t.play&&!t.gm);
+  const tt=campId?'tabletop.html?camp='+encodeURIComponent(campId):'';
+  const ttChip=tt?`<a class="tool-chip" href="${ESC(tt)}" title="Shared map canvas: the GM draws and places tokens, players watch live"><span class="tool-bullet">◆</span> Tabletop</a>`:'';
+  if(!play.length)return`<div class="sec-hdr"><div class="sec-title">TOOLS</div></div><div class="tools-row">${other.map(toolChip).join('')}${ttChip}</div>`;
+  const primary=play.find(t=>t.primary)||play[0],side=play.filter(t=>t!==primary);
+  const otherHtml=other.length?`<div class="sec-hdr"><div class="sec-title">TOOLS</div></div><div class="tools-row">${other.map(toolChip).join('')}</div>`:'';
+  if(_isPlayerMode){
+    const sideCard=(name,sub,href)=>`<a class="play-side-card" href="${ESC(href)}"><b>${ESC(name)}</b><span>${ESC(sub||'')}</span></a>`;
+    return`<div class="sec-hdr"><div class="sec-title">PLAY</div></div><div class="play-wrap"><div class="play-card" id="play-card"><div class="entity-empty">Loading…</div></div><div class="play-side">${side.map(t=>sideCard(t.name,t.sub,toolHref(t))).join('')}${tt?sideCard('Tabletop','Watch the GM’s shared map live',tt):''}</div></div>${otherHtml}`;
+  }
+  const btn=(label,href,cls)=>`<a class="tbtn${cls?' '+cls:''}" href="${ESC(href)}">${ESC(label)}</a>`;
+  const gmLink=(name,sub,href)=>`<a class="gm-tool" href="${ESC(href)}"><b>${ESC(name)}</b><span>${ESC(sub||'')}</span></a>`;
+  return`<div class="tools-split"><div class="tools-box"><div class="tools-box-h">PLAY — WHAT PLAYERS SEE</div><div class="tools-btns">${btn('▶ '+primary.name,toolHref(primary),'primary')}${side.map(t=>btn(t.name,toolHref(t))).join('')}${tt?btn('Tabletop',tt):''}</div><div class="tools-note">Character sheets open from each card on the Party tab.</div></div><div class="tools-box"><div class="tools-box-h">GM TOOLS — HIDDEN FROM PLAYERS</div><div class="gm-tools">${gmTools.map(t=>gmLink(t.gmName||t.name,t.gmSub||t.sub,toolHref(t))).join('')}${tt?gmLink('Tabletop (draw)','Draw and place tokens live',tt):''}</div></div></div>${otherHtml}`;
+}
+function battlesHdrHtml(tools){
+  const boards=tools.filter(t=>t.board&&t.href);
+  const nb=(!_isPlayerMode&&boards.length&&campId)?`<div class="bt-new"><span>+ New battle</span>${boards.map(t=>`<a href="${ESC(toolHref(t))}">${ESC(t.board)}</a>`).join('')}</div>`:'';
+  const note=_isPlayerMode?'<span class="bt-hint">Only battles you can join or watch are listed</span>':'<span class="bt-filters" id="battle-filters"></span>';
+  return`<div class="sec-hdr bt-hdr"><div class="sec-title">BATTLES</div>${note}${nb}</div>`;
+}
+async function loadPlayCard(){
+  const el=document.getElementById('play-card');if(!el)return;
+  const user=GCCAuth?.getUser();
+  if(!user){el.innerHTML='<div class="entity-empty">Sign in to play.</div>';return}
+  const camp=getCamp();if(!camp)return;
+  const sysDef=GCC.SYSTEM_DEFS.find(s=>s.id===camp.system)||{},tools=sysDef.tools||[];
+  const playT=tools.find(t=>t.play&&t.primary)||tools.find(t=>t.play);
+  const charTool=tools.find(t=>t.charList&&!t.vehicles);
+  let me=null,ch=null;
+  try{const players=await GCCInvite.getPlayers(campId);me=players.find(p=>p.uid===user.uid);
+    if(me&&me.charId)ch=await GCCInvite.getPlayerCharacterWithFallback(campId,user.uid,me.listKey,me.charId);}catch(e){console.warn('[GCC] play card:',e)}
+  if(!ch){
+    el.innerHTML=`<div class="play-none"><div class="entity-empty">You haven't joined this campaign with a character yet.</div><div class="play-btns"><button class="tbtn primary" id="play-join">Join with character</button>${charTool?`<a class="tbtn" href="${ESC(charTool.href)}">Roll a new one</a>`:''}</div></div>`;
+    document.getElementById('play-join')?.addEventListener('click',()=>openCharPickerModal(camp.system,charTool?charTool.charList:''));
+    return;
+  }
+  const r=resolveChar(ch,camp.system,me.listKey);
+  const cap=s=>s?String(s).charAt(0).toUpperCase()+String(s).slice(1):'';
+  const hp=ch.hpMax?`HP ${ch.hpCurrent!=null&&ch.hpCurrent!==''?ch.hpCurrent:ch.hpMax}/${ch.hpMax}`:'';
+  const ac=(ch.ac!==undefined&&ch.ac!=='')?'AC '+ch.ac:'';
+  const line=[cap(r.sub).replace(' · ',' '),hp,ac].filter(Boolean).join(' · ');
+  let seen='';try{if(localStorage.getItem('gcc-scenepos-hommlet-'+me.charId))seen='Hommlet';}catch(e){}
+  const port=r.portrait?`<img class="play-port" src="${r.portrait}" alt="">`:`<div class="play-port">${ESC((r.name||'?').charAt(0).toUpperCase())}</div>`;
+  const sheet=(!me.gmAssigned&&charTool)?charTool.href+'?id='+encodeURIComponent(me.charId):'';
+  el.innerHTML=`${port}<div class="play-info"><div class="play-name">${ESC(r.name)}</div>${line?`<div class="play-line">${ESC(line)}</div>`:''}${seen?`<div class="play-line">Last seen in <b>${ESC(seen)}</b></div>`:''}</div><div class="play-acts">${playT?'<button class="tbtn primary big" id="play-go">▶ Continue adventure</button>':''}<div class="play-btns">${sheet?`<a class="tbtn" href="${ESC(sheet)}">Character sheet</a>`:''}${playT?`<a class="tbtn" href="${ESC(toolHref(playT))}">Switch</a>`:''}</div></div>`;
+  document.getElementById('play-go')?.addEventListener('click',()=>{
+    let local=false;
+    try{localStorage.setItem('gcc-active-char',me.charId);const list=JSON.parse(localStorage.getItem(charTool?charTool.charList:'')||'[]');local=list.some(c=>String(c._id)===String(me.charId));}catch(e){}
+    location.href=(local&&playT.continueHref)?playT.continueHref:toolHref(playT);
+  });
+}
+// ── Battles ──
+let _battleFilter=null,_battlesAll=false;
+function battleInfo(b){
+  const fmt=b.format||(String(b.snapshot||'').slice(0,120).indexOf('"format":"battlesystem-board"')>=0?'battlesystem-board':'');   // v0.70.1: older docs carry format only inside the snapshot
+  const board=(fmt==='battlesystem-board')?'battlesystem-board.html':'chainmail-board.html';
+  const base=board+'?camp='+encodeURIComponent(campId)+'&battle='+encodeURIComponent(b.id);
+  let units=[];try{const p=JSON.parse(b.snapshot||'{}');const st=p.state||p;units=(st.units||[]).filter(u=>u&&!u.destroyed);}catch(e){}
+  const sg=b.stage||null,live=sg?!sg.setup:b.status==='live',draft=!live&&!units.length;
+  const sides={};units.forEach(u=>{const sd=u.side||'A';sides[sd]=sides[sd]||new Map();if(u.controllerUid)sides[sd].set(u.controllerUid,u.controllerName||'player');});
+  const uid=GCCAuth?.getUser()?.uid;let mySide=null;
+  Object.keys(sides).forEach(sd=>{if(sides[sd].has(uid))mySide=sd});
+  const inBattle=!!mySide||(Array.isArray(b.viewerUids)&&b.viewerUids.includes(uid));
+  return{board,label:fmt==='battlesystem-board'?'Battlesystem':'Chainmail',base,live,draft,kind:live?'live':draft?'draft':'setup',sides,mySide,inBattle,sg};
+}
+function battleSidesText(i){
+  const ks=Object.keys(i.sides).sort();
+  if(!ks.some(k=>i.sides[k].size))return'Sides not assigned';
+  return ks.map(k=>'Side '+k+': '+(i.sides[k].size?[...i.sides[k].values()].join(', '):'GM')).join(' · ');
+}
 function renderBattlesRow(){
   const row=document.getElementById('battles-row');if(!row)return;
-  if(typeof GCCAuth==='undefined'||!GCCAuth.getUser()){row.innerHTML='<span class="battles-note">Sign in to see battles.</span>';return}
+  const fl=document.getElementById('battle-filters');
+  if(typeof GCCAuth==='undefined'||!GCCAuth.getUser()){row.innerHTML='<span class="battles-note">Sign in to see battles.</span>';if(fl)fl.innerHTML='';return}
   if(_battles===null){row.innerHTML='<span class="battles-note">loading…</span>';return}
-  if(!_battles.length){row.innerHTML='<span class="battles-note">No battles yet — open '+((GCC.SYSTEM_DEFS.find(s=>s.id===getCamp().system)||{}).tools||[]).filter(t=>/(chainmail|battlesystem)-board\.html$/i.test(t.href||'')).map(t=>t.name).join(' or ')+' above and load or build one.</span>';return}
-  row.innerHTML=_battles.map(b=>{
-    //const base='chainmail-board.html?camp='+encodeURIComponent(campId)+'&battle='+encodeURIComponent(b.id);
-    const fmt=b.format||(String(b.snapshot||'').slice(0,120).indexOf('"format":"battlesystem-board"')>=0?'battlesystem-board':'');   // v0.70.1: older docs carry format only inside the snapshot
-    const board=(fmt==='battlesystem-board')?'battlesystem-board.html':'chainmail-board.html';
-    const base=board+'?camp='+encodeURIComponent(campId)+'&battle='+encodeURIComponent(b.id);
-    // v0.70.0: stage from the board (Deployment / Round N · Phase) plus who is connected right now
-    const sg=b.stage||null;
-    const stLabel=sg?(sg.setup?'DEPLOYING':'ROUND '+ESC(String(sg.round||0))+' · '+ESC(String(sg.phase||'').toUpperCase())):(b.status==='live'?'LIVE':'SETUP');
-    const st='<span class="battle-st'+(sg?(!sg.setup?' live':''):(b.status==='live'?' live':''))+'">'+stLabel+'</span>';
+  let list=_battles.map(b=>({b,i:battleInfo(b)}));
+  if(_isPlayerMode)list=list.filter(x=>!x.i.draft);
+  const order={live:0,setup:1,draft:2};
+  list.sort((x,y)=>order[x.i.kind]-order[y.i.kind]);
+  const nLive=list.filter(x=>x.i.kind==='live').length,nSetup=list.filter(x=>x.i.kind!=='live').length;
+  if(!_isPlayerMode){
+    if(_battleFilter===null)_battleFilter=nLive?'live':nSetup?'setup':'all';
+    if(fl)fl.innerHTML=list.length?[['live','Live',nLive],['setup','Setting up',nSetup],['all','All',list.length]].map(([k,l,n])=>`<button class="bt-pill${_battleFilter===k?' on':''}" data-filter="${k}">${l} ${n}</button>`).join(''):'';
+    if(_battleFilter==='live')list=list.filter(x=>x.i.kind==='live');
+    else if(_battleFilter==='setup')list=list.filter(x=>x.i.kind!=='live');
+  }
+  if(!list.length){row.innerHTML=`<span class="battles-note">${_isPlayerMode?'No battles to join or watch yet.':(_battles.length?'None here — try another filter.':(document.querySelector('.bt-new')?'No battles yet — start one with + New battle.':'No battles yet.'))}</span>`;bindBattleRow(row);return}
+  const total=list.length,shown=_battlesAll?list:list.slice(0,4);
+  const fmtD=ms=>ms?new Date(ms).toLocaleDateString(undefined,{month:'short',day:'numeric'}):'';
+  let html=shown.map(({b,i})=>{
+    const name=ESC(b.name||'Untitled battle'),when=fmtD(b._updated);
     const pr=b._presence||{gm:0,players:0,spectators:0};
-    const who=pr.gm||pr.players||pr.spectators?'<span class="battle-who on" title="connected now">● '+(pr.gm?'GM':'')+(pr.players?(pr.gm?' · ':'')+pr.players+' playing':'')+(pr.spectators?((pr.gm||pr.players)?' · ':'')+pr.spectators+' watching':'')+'</span>':'<span class="battle-who" title="nobody connected">○ idle</span>';
-    const when=b._updated?new Date(b._updated).toLocaleDateString():'';
-    const gm=!_isPlayerMode?`<a class="battle-lnk" href="${ESC(base)}">Resume</a>`:'';
-    const del=!_isPlayerMode?`<a class="battle-lnk battle-del" data-del="${ESC(b.id)}" data-name="${ESC(b.name||'Untitled battle')}">Delete</a>`:'';
-    return `<div class="battle-row">${st}<span class="battle-name" title="${ESC(b.name||'')}">${ESC(b.name||'Untitled battle')}</span>${who}<span class="battle-when">${ESC(when)}</span>${gm}<a class="battle-lnk" href="${ESC(base)}&player=1">Play</a><a class="battle-lnk" href="${ESC(base)}&spectate=1">Watch</a>${del}</div>`;
+    const who=pr.gm||pr.players||pr.spectators?'<span class="bt-who on">● '+[pr.gm?'GM':'',pr.players?pr.players+' playing':'',pr.spectators?pr.spectators+' watching':''].filter(Boolean).join(' · ')+'</span>':`<span class="bt-who">○ ${i.draft||_isPlayerMode?'Nobody connected':'Idle'}${!_isPlayerMode&&!i.draft&&when?' · '+ESC(when):''}</span>`;
+    if(i.draft)return`<div class="bt-row draft"><span class="bt-badge draft">DRAFT</span><div class="bt-main"><span class="bt-dname">Untitled battle${when?' · '+ESC(when):''}</span><span class="bt-sub">${i.label} · empty board · hidden from players${b.name&&!/^Battle — |^Untitled/.test(b.name)?' · '+name:''}</span></div>${who}<div class="bt-acts"><a class="bt-txt" data-act="rename" data-id="${ESC(b.id)}" data-name="${name}">Name it</a><a class="bt-txt danger" data-act="del" data-id="${ESC(b.id)}" data-name="${name}">Delete</a></div></div>`;
+    const stage=i.live?(i.sg?'Round '+ESC(String(i.sg.round||0))+' · '+ESC(String(i.sg.phase||'')):'In progress'):(_isPlayerMode?'Being set up':'Visible to players');
+    const badge=i.live?'<span class="bt-badge live">LIVE</span>':'<span class="bt-badge setup">DEPLOYING</span>';
+    let sub;
+    if(_isPlayerMode)sub=i.label+' · '+(i.mySide?`You command <b>Side ${ESC(i.mySide)}</b>`:i.inBattle?'You have units in this battle':ESC(battleSidesText(i)));
+    else sub=i.label+' · '+ESC(battleSidesText(i));
+    let acts;
+    if(_isPlayerMode)acts=(i.inBattle?`<a class="tbtn primary" href="${ESC(i.base)}&player=1">Join battle</a>`:'')+`<a class="tbtn" href="${ESC(i.base)}&spectate=1">Watch</a>`;
+    else acts=`<a class="tbtn primary" href="${ESC(i.base)}">Open as GM</a><button class="tbtn" data-act="copy" data-href="${ESC(i.base)}&player=1">Copy player link</button><span class="bt-more-wrap"><button class="tbtn bt-more" data-act="more" aria-label="More actions: rename, watch, delete">⋯</button><span class="bt-menu" hidden><a data-act="rename" data-id="${ESC(b.id)}" data-name="${name}">Rename</a><a href="${ESC(i.base)}&spectate=1">Watch</a><a class="danger" data-act="del" data-id="${ESC(b.id)}" data-name="${name}">Delete</a></span></span>`;
+    return`<div class="bt-row"><div class="bt-stage">${badge}<span>${stage}</span></div><div class="bt-main"><span class="bt-name">${name}</span><span class="bt-sub">${sub}</span></div>${who}<div class="bt-acts">${acts}</div></div>`;
   }).join('');
-  row.onclick=(e)=>{const b=e.target.closest('[data-del]');if(!b)return;e.preventDefault();deleteBattle(b.dataset.del,b.dataset.name)};
+  if(total>shown.length)html+=`<div class="bt-more-line">+ ${total-shown.length} more — <a data-act="all">show all ${total}</a></div>`;
+  else if(_battlesAll&&total>4)html+=`<div class="bt-more-line"><a data-act="few">show fewer</a></div>`;
+  row.innerHTML=html;
+  bindBattleRow(row);
+}
+function bindBattleRow(row){
+  const fl=document.getElementById('battle-filters');
+  if(fl)fl.onclick=e=>{const p=e.target.closest('[data-filter]');if(!p)return;_battleFilter=p.dataset.filter;_battlesAll=false;renderBattlesRow();};
+  row.onclick=async e=>{
+    const a=e.target.closest('[data-act]');
+    if(!a){row.querySelectorAll('.bt-menu').forEach(m=>m.hidden=true);return}
+    const act=a.dataset.act;if(act!=='more')row.querySelectorAll('.bt-menu').forEach(m=>m.hidden=true);
+    if(act==='more'){e.preventDefault();const m=a.parentElement.querySelector('.bt-menu');const open=m.hidden;row.querySelectorAll('.bt-menu').forEach(x=>x.hidden=true);m.hidden=!open;return}
+    if(act==='all'||act==='few'){_battlesAll=act==='all';renderBattlesRow();return}
+    if(act==='copy'){const link=new URL(a.dataset.href,location.href).href;const done=()=>{const t=a.textContent;a.textContent='Copied ✓';setTimeout(()=>{a.textContent=t},1500)};if(navigator.clipboard)navigator.clipboard.writeText(link).then(done,()=>prompt('Player link:',link));else prompt('Player link:',link);return}
+    if(act==='del'){e.preventDefault();deleteBattle(a.dataset.id,a.dataset.name);return}
+    if(act==='rename'){e.preventDefault();renameBattle(a.dataset.id,a.dataset.name);return}
+  };
+}
+async function renameBattle(battleId,name){
+  const p=GCCDialog.prompt('Name this battle',{okText:'Save',placeholder:'e.g. Battle of Emridy Meadows'});
+  const ta=document.querySelector('.gcc-dlg-textarea');if(ta&&name&&!/^Untitled|^Battle — /.test(name)){ta.value=name;ta.select();}
+  const v=await p;if(v==null)return;const nn=String(v).trim().slice(0,80);if(!nn)return;
+  try{const db=firebase.firestore();await db.collection('campaigns').doc(campId).collection('battles').doc(battleId).update({name:nn});}
+  catch(e){console.warn('[GCC] battle rename failed:',e);alert('Rename failed: '+(e.message||e))}
+  loadBattles();
 }
 async function deleteBattle(battleId,name){
   const ok=await GCCDialog.confirm('Delete battle','Delete "'+name+'"? Spectator and player links to it will stop working. This cannot be undone.',{okText:'Delete',danger:true});
@@ -2875,7 +3047,7 @@ async function loadBattles(){
   try{
     const db=(typeof firebase!=='undefined'&&firebase.firestore)?firebase.firestore():null;
     if(!db||typeof GCCAuth==='undefined'||!GCCAuth.getUser()){_battles=[];renderBattlesRow();return}
-    const qs=await db.collection('campaigns').doc(campId).collection('battles').orderBy('_updated','desc').limit(12).get();
+    const qs=await db.collection('campaigns').doc(campId).collection('battles').orderBy('_updated','desc').limit(24).get();
     _battles=qs.docs.map(d=>Object.assign({id:d.id},d.data()));
     // v0.70.0: who is connected to each battle right now (heartbeats are stale after 90 s)
     const now=Date.now();
@@ -3044,7 +3216,7 @@ async function loadFights(){
 }
 // render() rebuilds the overview innerHTML, emptying #battles-row — repopulate
 // from cache after every render. Function-declaration binding is reassignable.
-{const _renderBase=render;render=async function(){await _renderBase.apply(this,arguments);renderBattlesRow();renderFightsRow()};}
+{const _renderBase=render;render=async function(){await _renderBase.apply(this,arguments);renderBattlesRow();renderFightsRow();loadPlayCard()};}
 
 // Detect player mode: if user is not the owner, fetch shared data from Firestore
 (async function initPage(){

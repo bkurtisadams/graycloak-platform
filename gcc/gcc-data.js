@@ -1,4 +1,6 @@
-// gcc-data.js v1.7.4 — 2026-12-02
+// gcc-data.js v1.8.0 — 2026-12-04
+// v1.8.0: tool flags for the campaign page — play/primary/continueHref (players' Play card),
+//         gm/gmAlso/gmName/gmSub (GM tools card), board (New battle), hideChip.
 // v1.7.4: Gamma World 1e launch link.
 // v1.7.3: the OD&D tool reads 'Open the game'.
 // v1.7.2: odd-game carries campaignParam 'c': the Tools menu appends the open
@@ -104,19 +106,19 @@ const GCC = (function() {
       icon: '🗡',
       color: '#5a8a30',
       tools: [
-        { id: 'add1-play', name: 'Play / Character Select', href: 'play.html' },
-        { id: 'add1-map', name: 'Campaign Map', href: 'greyhawk-map.html' },
-        { id: 'add1-hommlet', name: 'Hommlet (home base)', href: 'hommlet.html' },
-        { id: 'add1-dsim', name: 'Dungeon Encounter Sim', href: 'dungeon-encounter.html' },
-        { id: 'add1-char', name: 'Character Sheet', href: 'adnd.html', charList: 'gcc-add1e-chars' },
+        { id: 'add1-play', name: 'Play / Character Select', href: 'play.html', play: true, primary: true, continueHref: 'hommlet.html' },
+        { id: 'add1-map', name: 'World Map', href: 'greyhawk-map.html', play: true, sub: 'Where the party stands, what has been explored', gmAlso: true, gmName: 'World map (GM)', gmSub: 'Hex, edges, coast, finance, trade, Move Here' },
+        { id: 'add1-hommlet', name: 'Hommlet (home base)', href: 'hommlet.html', gm: true, gmName: 'Hommlet (edit)', gmSub: 'Pins, grid, test fights' },
+        { id: 'add1-dsim', name: 'Dungeon Encounter Sim', href: 'dungeon-encounter.html', gm: true, gmSub: 'Test a fight with any party' },
+        { id: 'add1-char', name: 'Character Sheet', href: 'adnd.html', charList: 'gcc-add1e-chars', hideChip: true },
         { id: 'add1-enc', name: 'Encounter Generator', href: null },
         { id: 'add1-trs', name: 'Treasure Generator', href: null },
         { id: 'add1-wild', name: 'Wilderness Generator', href: null },
         { id: 'add1-dun', name: 'DMG Dungeon Builder', href: null },
-        { id: 'add1-voy', name: 'Voyage Simulator', href: 'greyhawk-map.html#voyage' },
-        { id: 'add1-set', name: 'Settlement Editor', href: 'settlement-editor.html' },
-        { id: 'add1-chainmail', name: 'Chainmail Battles', href: 'chainmail-board.html' },
-        { id: 'add1-battlesystem', name: 'Battlesystem Battles', href: 'battlesystem-board.html' },
+        { id: 'add1-voy', name: 'Voyage Simulator', href: 'greyhawk-map.html#voyage', gm: true, gmSub: 'Opens inside the world map' },
+        { id: 'add1-set', name: 'Settlement Editor', href: 'settlement-editor.html', gm: true, gmSub: 'Towns, services, NPCs' },
+        { id: 'add1-chainmail', name: 'Chainmail Battles', href: 'chainmail-board.html', board: 'Chainmail' },
+        { id: 'add1-battlesystem', name: 'Battlesystem Battles', href: 'battlesystem-board.html', board: 'Battlesystem' },
       ]
     },
     {
@@ -126,7 +128,7 @@ const GCC = (function() {
       color: '#8a5a30',
       tools: [
         { id: 'odd-game', name: 'Open the game', href: 'odd/index.html', campaignParam: 'c' },
-        { id: 'odd-chainmail', name: 'Chainmail Battles', href: 'chainmail-board.html' },
+        { id: 'odd-chainmail', name: 'Chainmail Battles', href: 'chainmail-board.html', board: 'Chainmail' },
       ]
     },
     {
