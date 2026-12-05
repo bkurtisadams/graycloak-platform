@@ -30,6 +30,11 @@ import {
   HIT_DIE_PROGRESSION,
   getLevelTitle,
   getExperienceThreshold,
+  applyRacialAbilityAdjustments,
+  getSingleClassEligibility,
+  getValidMulticlassCombinations,
+  meetsClassMinimums,
+  rollStartingHitPoints,
 } from './index.js';
 
 export const GraycloakOSRIC3 = Object.freeze({
@@ -64,6 +69,11 @@ export const GraycloakOSRIC3 = Object.freeze({
   HIT_DIE_PROGRESSION,
   getLevelTitle,
   getExperienceThreshold,
+  applyRacialAbilityAdjustments,
+  getSingleClassEligibility,
+  getValidMulticlassCombinations,
+  meetsClassMinimums,
+  rollStartingHitPoints,
 });
 
 Object.assign(globalThis, { GraycloakOSRIC3 });

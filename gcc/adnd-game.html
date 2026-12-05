@@ -119,7 +119,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .tgt .hpbar{height:10px}
 .feed .card .d{font-size:13px;color:var(--tx2)}
 .feed .card .d b{color:#f4ead2}
-.foe{color:var(--foe)}.hit{color:var(--good)}.miss{color:var(--tx3)}
+.foe{color:var(--foe)}.hit{color:var(--good)}.miss{color:var(--tx3)}.ally{color:#9fd0a8}
 .slot.go{box-shadow:0 0 12px rgba(226,180,92,.5)}
 .wield{position:absolute;left:14px;top:11px;bottom:8px;width:285px;display:flex;align-items:center;gap:10px;background:var(--chip);border:1px solid var(--brd);border-radius:3px;padding:0 10px;color:var(--tx);text-align:left;cursor:pointer}
 .wield:hover{border-color:#8a6a3a}
@@ -238,11 +238,17 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-purse.js?v=79a6957f"></script>
 <script src="adnd-monsters.js?v=5382e15f"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
+<script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.4.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.5.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.5.0: hirelings and henchmen (OSRIC 3.0 GMG ch. 2) — torchbearers, porters and men-at-arms hired at the inn,
+//         henchmen recruited and made offers; the company follows you and fights on your segment; loyalty as
+//         morale (2.2.4); you can fall while they fight on; shares of treasure and XP (4/2/1); wages and dungeon pay.
 // v0.1.1: dark dialogs; lobby Delete records a sync tombstone; duplicate copies labelled with save date.
 // v0.2.0: several scenes (Hommlet, the moathouse) with levels and stairs; hidden and locked doors;
 //         walking opens doors on the way; monsters placed from encounter files; fights where you stand.
+// v0.4.1: OSRIC coin rates (1 gp = 10 sp = 100 cp, 1 pp = 5 gp) via adnd-purse v1.1.0; XP for foes driven off,
+//         paid once per monster, and for foes overcome before you flee or fall.
 // v0.4.0: treasure (OSRIC GMG ch. 12) on bodies and in lairs, loot window, coin weight and encumbrance,
 //         treasure XP on reaching Hommlet, training at the inn (PG 1.5.6), selling gems and jewellery.
 // v0.3.1: a whole group joins the fight if it can reach you; repeat meetings get a short line; recovering
@@ -253,14 +259,15 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.4.0';
+window.GCC_VERSION='adnd-game v0.5.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
 // Each scene: its map file, the ground picture used behind the lobby, where a newcomer arrives,
 // and how many lobby pixels to draw per 5 ft square.
 const SCENES={
-  hommlet:{name:'Hommlet',file:'maps/hommlet_scene.json',ground:'maps/hommlet_ground.webp',start:{x:36.5,y:53.5},lobbyPx:16.5},
+  hommlet:{name:'Hommlet',file:'maps/hommlet_scene.json',ground:'maps/hommlet_ground.webp',start:{x:36.5,y:53.5},lobbyPx:16.5,
+    henchPool:3},   // GM number: adventurers in or near Hommlet who might take service (GMG 2.2.3 Demographics)
   moathouse:{name:'The Moathouse',file:'maps/moathouse_scene.json',ground:'maps/moathouse_ground.webp',encounters:'maps/moathouse_encounters.json',
     start:{level:'1st-floor',x:20.5,y:40.5},lobbyPx:33,levelNames:{'1st-floor':'Ground floor',dungeon:'Cellar','2nd-floor':'Upper floor'}}
 };
@@ -362,7 +369,7 @@ async function deleteChar(c){
   if(typeof GCCSync!=='undefined'&&GCCSync.recordListDeletes)GCCSync.recordListDeletes(CHARS_KEY,[c._id]);
   const list=allChars().filter(x=>String(x._id)!==String(c._id));
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
-  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));}catch(e){}
+  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));localStorage.removeItem('gcc-retinue-'+c._id);}catch(e){}
   lbSel=null;renderLobby();
 }
 $('lb-new').onclick=()=>{location.href='adnd.html?new=1';};
@@ -517,21 +524,21 @@ function draw(){
   dctx.fillStyle='rgba(6,5,3,'+(0.9*(1-base)).toFixed(3)+')';dctx.fillRect(0,0,W,H);
   dctx.globalCompositeOperation='destination-out';
   const lights=lightVis.slice();
-  if(torchLit)lights.push({L:{x:tok.x,y:tok.y,r:6},poly:visPoly(tok.x,tok.y,7)});
+  if(torchLit){const ls=lightSrc();lights.push({L:{x:ls.x,y:ls.y,r:6},poly:visPoly(ls.x,ls.y,7)});}
   lights.push({L:{x:tok.x,y:tok.y,r:1.6},poly:visCache});
   lights.forEach(({L,poly})=>{if(poly.length<3)return;dctx.save();polyPath(dctx,poly);dctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=dctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.55,'rgba(0,0,0,.85)');g.addColorStop(1,'rgba(0,0,0,0)');dctx.fillStyle=g;dctx.fillRect(X-r,Y-r,r*2,r*2);dctx.restore();});
   dctx.globalCompositeOperation='source-over';
   if(visCache.length>2){dctx.save();dctx.beginPath();dctx.rect(0,0,W,H);visCache.forEach((p,i)=>{const [X,Y]=w2s(p[0],p[1]);i?dctx.lineTo(X,Y):dctx.moveTo(X,Y);});dctx.closePath();dctx.fillStyle='rgba(6,5,3,.55)';dctx.fill('evenodd');dctx.restore();}
   ctx.drawImage(dark,0,0);
   lightVis.forEach(({L,poly})=>{if(poly.length<3)return;ctx.save();polyPath(ctx,poly);ctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,170,80,.28)');g.addColorStop(1,'rgba(255,140,40,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();});
-  if(torchLit){const [X,Y]=w2s(tok.x,tok.y),r=6*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,180,90,.22)');g.addColorStop(1,'rgba(255,150,60,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);}
+  if(torchLit){const ls=lightSrc(),[X,Y]=w2s(ls.x,ls.y),r=6*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,180,90,.22)');g.addColorStop(1,'rgba(255,150,60,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);}
   // stairs you can see
   S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(!canSee(cx,cy))return;const other=t.levels.find(l=>l!==LV),up=lvElev(other)>lvElev(LV);
     const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
   // places
   PLACES.forEach(p=>{if(p.kind==='exit'||(inB!=null&&placeRoom(p)===inB))return;const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.name,wd=ctx.measureText(t).width+12;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#f4ead2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,X,Y);});
   PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
-  drawLoot(z);drawFoes(z);
+  drawLoot(z);drawFoes(z);drawParty(z);
   // path + token
   if(path.length){ctx.strokeStyle='rgba(226,180,92,.55)';ctx.lineWidth=2;ctx.setLineDash([3,5]);ctx.beginPath();const [a,b]=w2s(tok.x,tok.y);ctx.moveTo(a,b);path.forEach(p=>{const [X,Y]=w2s(p[0]+.5,p[1]+.5);ctx.lineTo(X,Y);});ctx.stroke();ctx.setLineDash([]);}
   const [TX,TY]=w2s(tok.x,tok.y),tr=Math.max(14,z*.45);
@@ -560,8 +567,8 @@ function hud(){
   $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':recovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(CUR.recoverUntil)))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
   const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();
-  if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>';renderTarget();return;}
-  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>';
+  if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+(CB.pcOut?' <span style="color:var(--foe);font-size:12px">down</span>':'')+partyHud()+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>';renderTarget();return;}
+  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud():'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
 }
 
 // ── feed ──
@@ -597,10 +604,10 @@ function walkTo(tx,ty,then){
     const [nx,ny]=path[0];
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
     const gx=nx+.5,gy=ny+.5,dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
-    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;cell=[nx,ny];checked=false;done++;
+    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);cell=[nx,ny];checked=false;done++;
       const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g);return;}}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
-    draw();walking=requestAnimationFrame(step);
+    followStep(sp);draw();walking=requestAnimationFrame(step);
   };
   walking=requestAnimationFrame(step);return true;
 }
@@ -610,12 +617,13 @@ function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
 async function takeStairs(t){
   const to=t.levels.find(l=>l!==LV),up=lvElev(to)>lvElev(LV);
-  await loadScene(SC,to);buildSegs();stairHold=true;savePos();addMinutes(CUR,1);
+  await loadScene(SC,to);buildSegs();stairHold=true;savePos();addMinutes(CUR,1);placeParty();
   nar(up?'You climb the stairs.':'You go down the stairs'+(S.dark?' into darkness.':'.'));logl('Stairs to the '+(SCENES[SC].levelNames[to]||to).toLowerCase()+'.');
   if(S.dark&&!torchLit&&!infraSq())toast('It is pitch dark down here. Light a torch (5).');
   hud();draw();
 }
 function finishWalk(squares,then){
+  followStep(99);snapParty();
   const ft=squares*S.ftPerSquare,mins=ft/(moveRate()*10)*10;
   savePos();if(squares>0&&+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
@@ -730,12 +738,15 @@ function leaveTown(p){
   $('go-map').onclick=()=>{nar('You take the road east out of Hommlet.');setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
 }
 async function travelTo(sc,at,text){
-  cancelAnimationFrame(walking);path=[];torchLit=false;
+  cancelAnimationFrame(walking);path=[];torchLit=false;const prev=SC;
+  if(prev==='hommlet'&&sc!=='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
   await loadScene(sc,at.level);buildSegs();
-  tok.x=Math.floor(at.x)+.5;tok.y=Math.floor(at.y)+.5;lastBldg=bldgAt(tok.x,tok.y);follow=true;
-  const mins=Math.round(60*baseMove()/Math.max(1,moveRate()));      // an hour at your full movement; longer when weighed down
-  addMinutes(CUR,mins);savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' ('+(mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(mins>60?', slowed by your load':'')+').');
-  if(sc==='hommlet')bankTreasure();
+  tok.x=Math.floor(at.x)+.5;tok.y=Math.floor(at.y)+.5;lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();
+  // an hour at your full movement; longer when you, or the slowest of your company, are slower
+  const slow=Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10));
+  const mins=Math.round(60*baseMove()/Math.max(1,slow));
+  addMinutes(CUR,mins);savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' ('+(mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
+  if(sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
   resize();hud();
 }
@@ -745,7 +756,8 @@ async function travelTo(sc,at,text){
 //  • no declared actions (the book allows skipping them except for spells); switching weapons is free;
 //  • the monsters stand where the rolled encounter distance puts them, as far as walls and sight lines allow;
 //  • a lone character who falls is found and carried to the inn (coma, then a week of rest);
-//  • XP for foes slain or surrendered, none for foes that run away.
+//  • XP for foes slain, surrendered or put to flight (PG 1.5.6 "otherwise overcome") — paid once per monster (xpPaid),
+//    and for those overcome before you flee or fall as well as at victory.
 let ENC=null,FOES=[],CB=null,RULES=window.GraycloakOSRIC3||null;
 import('./vendor/osric3-rules/browser-global.js').then(()=>{RULES=window.GraycloakOSRIC3||null;}).catch(e=>console.warn('OSRIC rules kernel did not load',e));
 const d=n=>1+Math.floor(Math.random()*n);
@@ -763,20 +775,20 @@ async function loadFoes(){
   ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
     const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
-    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,hx:m.x,hy:m.y,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered)});
+    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,hx:m.x,hy:m.y,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),xpPaid:!!(s&&s.xpPaid)});
   }));
   saveFoes();
 }
 function saveFoes(){
   if(!CUR||!ENC)return;const st=lj(foesKey(CUR,SC))||{};
-  FOES.forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered};});
+  FOES.forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid};});
   sj(foesKey(CUR,SC),st);
 }
 // ── seeing ──
 function infraSq(){return /dwarf|elf|gnome|half-?orc|halfling/i.test(CUR.race||'')?12:0;}   // 60 ft
 function litAt(x,y){
   if(!S.dark&&ambient(getClock(CUR).min)>=.45)return true;
-  if(torchLit&&Math.hypot(x-tok.x,y-tok.y)<=6)return true;
+  if(torchLit){const ls=lightSrc();if(Math.hypot(x-ls.x,y-ls.y)<=6)return true;}
   return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
 }
 function inLOS(x,y){if(!visCache)visCache=visPoly(tok.x,tok.y,60);return visCache.length>2&&pip(x,y,visCache);}
@@ -880,7 +892,7 @@ const fighting=f=>alive(f)&&!f.surrendered;
 const active=f=>fighting(f)&&!f.routing;
 function firstName(){return (CUR.characterName||'you').split(' ')[0];}
 function dexProf(){try{if(RULES)return RULES.getDexterityDisplayProfile(+CUR.dex||10);}catch(e){}return {reactionAdjustment:0,missileAdjustment:0,defenseAdjustment:0};}
-function conProf(){try{if(RULES)return RULES.getConstitutionDisplayProfile(+CUR.con||10);}catch(e){}return {hitPointAdjustment:0,fighterHitPointAdjustment:0};}
+function conProf(c){c=c||CUR;try{if(RULES)return RULES.getConstitutionDisplayProfile(+c.con||10);}catch(e){}return {hitPointAdjustment:0,fighterHitPointAdjustment:0};}
 const isWarrior=()=>/fighter|paladin|ranger/i.test(CUR.characterClass||'');
 function eqWeapon(id){const E=window.ADNDEquipment||{};return (E.WEAPONS||{})[id]||(E.RANGED_WEAPONS||{})[id]||null;}
 function foeWeapon(f){const a=f.M.attacks[0]||{};return a.weapon?eqWeapon(a.weapon):null;}     // null = natural attacks
@@ -889,7 +901,9 @@ function pcWeaponDef(){return weaponDef(weaponList()[wieldIdx()])||null;}
 const cellOf=o=>[Math.floor(o.x),Math.floor(o.y)];
 const ext=o=>o&&o.M&&o.M.size==='L'?1:0;                          // a Large creature fills 2×2 squares
 function gap(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);return Math.max(0,Math.max(Math.abs(ax-bx),Math.abs(ay-by))-ext(a)-ext(b));}
-function bodyAt(x,y,not){if(CB&&!not.includes('pc')&&Math.floor(tok.x)===x&&Math.floor(tok.y)===y)return true;return FOES.some(o=>fighting(o)&&!not.includes(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);}
+function bodyAt(x,y,not){if(CB&&!not.includes('pc')&&Math.floor(tok.x)===x&&Math.floor(tok.y)===y)return true;
+  if(CB&&CB.allies&&CB.allies.some(a=>allyUp(a)&&!not.includes(a)&&Math.floor(a.x)===x&&Math.floor(a.y)===y))return true;
+  return FOES.some(o=>fighting(o)&&!not.includes(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);}
 function canReach(a,b){   // in melee range: within 10 ft, no wall between, nobody standing in the way
   if(gap(a,b)>2)return false;const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);const n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
   for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy))return false;
@@ -900,13 +914,14 @@ const ME0={pc:true};Object.defineProperties(ME0,{x:{get:()=>tok.x},y:{get:()=>to
 const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
 // ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
 function startCombat(g,pick){
-  if(CB)return;cancelAnimationFrame(walking);path=[];closeWin();
+  if(CB)return;cancelAnimationFrame(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=24&&canCome(f):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;
-  CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set()};
+  CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
+    allies:party().filter(a=>fitToFight(a)&&a.x!=null).map(defM),pchecks:0};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
   const intro=again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
@@ -928,7 +943,7 @@ function placeAtEncounterDistance(g,foes,close){
   const taken=[];let moved=0;
   foes.forEach(f=>{const [fx,fy]=cellOf(f),R=g.leash||12;let best=null,bs=1e9;
     for(let cy=fy-R;cy<=fy+R;cy++)for(let cx=fx-R;cx<=fx+R;cx++){if(cx<0||cy<0||cx>=S.cols||cy>=S.rows)continue;
-      if(g.leash&&Math.hypot(cx+.5-f.hx,cy+.5-f.hy)>g.leash)continue;if(taken.some(t=>t[0]===cx&&t[1]===cy)||(cx===Math.floor(tok.x)&&cy===Math.floor(tok.y)))continue;
+      if(g.leash&&Math.hypot(cx+.5-f.hx,cy+.5-f.hy)>g.leash)continue;if(taken.some(t=>t[0]===cx&&t[1]===cy)||(cx===Math.floor(tok.x)&&cy===Math.floor(tok.y))||CB.allies.some(a=>Math.floor(a.x)===cx&&Math.floor(a.y)===cy))continue;
       if(!inLOS(cx+.5,cy+.5))continue;const dd=Math.hypot(cx+.5-tok.x,cy+.5-tok.y),sc=Math.abs(dd-want)*4+Math.hypot(cx-fx,cy-fy)*.5;
       if(sc<bs){if(cx!==fx||cy!==fy){const p=findPath(fx,fy,cx,cy);if(!p||p.length>R*2)continue;}bs=sc;best=[cx,cy];}}
     if(best){if(best[0]!==fx||best[1]!==fy)moved++;f.x=best[0]+.5;f.y=best[1]+.5;taken.push(best);}});
@@ -946,13 +961,13 @@ function nextSurpriseSeg(){
   sys('Surprise segment '+s+': '+(pcCan&&foeCan?'both sides act.':pcCan?'you act; they are still caught flat-footed.':'they act; you are still caught flat-footed.'));
   renderInit();
   const foesGo=()=>{if(foeCan)foesAct(CB.foes.filter(fighting),nextSurpriseSeg,true);else nextSurpriseSeg();};
-  if(pcCan){CB.after=foesGo;playerTurn(true);}else foesGo();
+  if(pcCan){CB.after=()=>alliesAct(true,foesGo);playerTurn(true);}else foesGo();
 }
 function newRound(){
   if(!CB||endCheck())return;
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
-  CB.round++;CB.moved=0;CB.parry=false;CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();addMinutes(CUR,1);
+  CB.round++;CB.moved=0;CB.parry=false;CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
   // initiative: d6 a side, the segment you act in (low is better). A missile weapon in hand moves you by your Dexterity.
   const a=d(6),b=d(6),w=curWeapon(),mi=w.ranged?(dexProf().missileAdjustment||0):0,pcSeg=Math.max(1,a-mi);
@@ -969,12 +984,12 @@ function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
   const st=CB.order[i];CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
-  if(st.pc){CB.after=()=>runOrder(i+1);playerTurn(false);}
+  if(st.pc){CB.after=()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);}
   else foesAct(st.foes,()=>runOrder(i+1),false);
 }
 function playerTurn(surprise){
   if(!CB)return;if(endCheck())return;
-  if(CB.pcDone){CB.after&&CB.after();return;}                  // already struck this round (against a charge)
+  if(CB.pcDone||CB.pcOut){const go=CB.after;CB.after=null;go&&setTimeout(go,CB.pcOut?150:0);return;}   // already struck (against a charge), or down
   CB.phase='pc';CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();
 }
@@ -991,39 +1006,56 @@ function foesAct(list,done,surprise){
   let L=list.filter(f=>{if(fighting(f))return true;if(f.diedRound!==CB.round||f.diedSeg!==seg||f.surrendered||f.fled)return false;
     const fw=foeWeapon(f);if(fw&&psf!=null&&psf<fw.speedFactor){sys('Your '+ESC(curWeapon().name.toLowerCase())+' was faster: the '+ESC(f.name.toLowerCase())+'’s blow never lands.');return false;}return true;});
   let i=0;
-  const next=()=>{if(!CB)return;if(curHp()<=0){pcDown();return;}if(i>=L.length){draw();done();return;}const f=L[i++];if(!CB.acted.has(f))foeAct(f,surprise);hud();draw();setTimeout(next,420);};
+  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){draw();done();return;}const f=L[i++];if(!CB.acted.has(f))foeAct(f,surprise);hud();draw();setTimeout(next,420);};
   next();
 }
 function foeAct(f,surprise){
   CB.acted.add(f);
-  if(f.routing){routeAway(f,surprise);return;}
-  const reach=canReach(f,ME0);
-  if(f.constricting&&f.M.constrict&&reach){const n=ADNDMonsters.rollDice(f.M.constrict),h=curHp();setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes <b>'+ESC(firstName())+'</b> in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');return;}
-  if(reach){if(CB.noAtkOnPc.has(f)){line('<b class="foe">'+ESC(f.name)+'</b> gives ground as you close — no blow this round.');return;}foeAttack(f);return;}
+  if(f.routing){if(!f.dead)routeAway(f,surprise);return;}       // a foe slain in a tied segment still strikes, but does not run
+  const T=partyTargets();if(!T.length)return;
+  const inR=T.filter(t=>canReach(f,t));
+  if(f.constricting&&f.M.constrict){const v=f.constrictOn||ME0;
+    if(inR.includes(v)){const n=ADNDMonsters.rollDice(f.M.constrict);
+      if(v===ME0){const h=curHp();setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes <b>'+ESC(firstName())+'</b> in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');}
+      else{const h=aHp(v);setAHp(v,h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes '+allyName(v)+' in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');if(aHp(v)<=0)allyDown(v);saveRet();}
+      return;}
+    f.constricting=false;}
+  if(inR.length){
+    const others=inR.filter(x=>x!==ME0);
+    const t=inR.includes(f.foeTgt)?f.foeTgt:inR.includes(ME0)&&(!others.length||Math.random()<.5)?ME0:others[Math.floor(Math.random()*others.length)];f.foeTgt=t;
+    if(t===ME0){if(CB.noAtkOnPc.has(f)){line('<b class="foe">'+ESC(f.name)+'</b> gives ground as you close — no blow this round.');return;}foeAttack(f);return;}
+    if(CB.noAtk.has(fk(f)+'>'+fk(t))){line('<b class="foe">'+ESC(f.name)+'</b> and '+allyName(t)+' size each other up — no blow this round.');return;}
+    foeHitAlly(f,t);return;}
   if(f.dead)return;
-  if(f.M.ranged&&inLOS(f.x,f.y)&&dist(f,ME())<=f.M.ranged.squares&&!engagedWithAnyone(f)){foeShoot(f);return;}
+  if(f.M.ranged){const vis=T.filter(t=>(t===ME0?inLOS(f.x,f.y):clearLine(f,t))&&dist(f,t)<=f.M.ranged.squares);if(vis.length){foeShoot(f,nearestOf(f,vis));return;}}
   // charge (twice its move, +2, once a turn) or close in (full move, no attack this round)
+  const t=nearestOf(f,T);
   const g=grp(f.gid),full=surprise?segCap(fullSq2(f)):fullSq2(f),canCharge=(CB.round-(f.lastCharge??-99))>=10;
   const occ=(x,y)=>bodyAt(x,y,[f]);
-  const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y),false,occ);if(!p||!p.length)return;
-  const route=[];for(const c of p){if(c[0]===Math.floor(tok.x)&&c[1]===Math.floor(tok.y))break;if(g&&g.leash&&Math.hypot(c[0]+.5-f.hx,c[1]+.5-f.hy)>g.leash)break;route.push(c);}
+  const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(t.x),Math.floor(t.y),false,occ);if(!p||!p.length)return;
+  const route=[];for(const c of p){if(c[0]===Math.floor(t.x)&&c[1]===Math.floor(t.y))break;if(g&&g.leash&&Math.hypot(c[0]+.5-f.hx,c[1]+.5-f.hy)>g.leash)break;route.push(c);}
   const probe=c=>({x:c[0]+.5,y:c[1]+.5,M:f.M});
-  let k=route.findIndex(c=>canReach(probe(c),ME0));
+  let k=route.findIndex(c=>canReach(probe(c),t));
+  const who=t===ME0?'':' at '+allyName(t);
   if(canCharge&&k>=0&&k+1<=full*2){            // a charge if it can arrive in reach this round
-    f.x=route[k][0]+.5;f.y=route[k][1]+.5;f.lastCharge=CB.round;
-    line('<b class="foe">'+ESC(f.name)+'</b> charges!');draw();
-    const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
-    if(pl>fl&&!CB.pcDone&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
-    foeAttack(f,{charge:true});return;
+    f.x=route[k][0]+.5;f.y=route[k][1]+.5;f.lastCharge=CB.round;f.foeTgt=t;
+    line('<b class="foe">'+ESC(f.name)+'</b> charges'+who+'!');draw();
+    if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
+      if(pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
+      foeAttack(f,{charge:true});}
+    else foeHitAlly(f,t,{charge:true});
+    return;
   }
   const steps=Math.min(full,k>=0?k+1:route.length);let moved=0;
   for(let i=0;i<steps;i++){f.x=route[i][0]+.5;f.y=route[i][1]+.5;moved++;}
-  if(moved&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> '+(canReach(f,ME0)?'closes in — it cannot attack until next round, and neither can you strike it this round.':'moves in.'));
-  if(canReach(f,ME0))CB.pcNoAtk.add(f);
+  const near=canReach(f,t);
+  if(moved&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> '+(near?(t===ME0?'closes in — it cannot attack until next round, and neither can you strike it this round.':'closes with '+allyName(t)+' — no blows between them this round.'):'moves in.'));
+  if(near){f.foeTgt=t;if(t===ME0)CB.pcNoAtk.add(f);else{CB.noAtk.add(fk(f)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(f));}}
 }
-function engagedWithAnyone(f){return canReach(f,ME0);}
+function engagedWithAnyone(f){return partyTargets().some(t=>canReach(f,t));}
 function routeAway(f,surprise){
-  if(canReach(f,ME0)&&curHp()>0){sys('The '+ESC(f.name.toLowerCase())+' turns to run — you get a free swing at +4.');resolvePcAttack(f,curWeapon(),{free:true,flee:true});if(!fighting(f))return;}
+  if(canReach(f,ME0)&&curHp()>0&&!CB.pcOut){sys('The '+ESC(f.name.toLowerCase())+' turns to run — you get a free swing at +4.');resolvePcAttack(f,curWeapon(),{free:true,flee:true});if(!fighting(f))return;}
+  for(const a of CB.allies){if(!fighting(f))return;if(allyFights(a)&&!aStat(a).noncombatant&&canReach(a,f)){sys('The '+ESC(f.name.toLowerCase())+' turns to run — '+ESC(aFirst(a))+' gets a free swing at +4.');allyStrike(a,f,{flee:true});}}
   const dest=awayCell(f,surprise?segCap(fullSq2(f)):fullSq2(f));if(dest){f.x=dest[0]+.5;f.y=dest[1]+.5;}
   if(!inLOS(f.x,f.y)||dist(f,ME())>12){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');
 }
@@ -1046,20 +1078,23 @@ function foeAttack(f,o){
     const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
-      if(f.M.constrict)f.constricting=true;
+      if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
       if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20);sys('Save vs poison: d20 <b>'+sr+'</b>, needs '+sv+'.');if(sr<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>: miss. <span class="sys">'+roll+'</span>');
   });
 }
-function foeShoot(f){
+function foeShoot(f,t){
   // 1.6.2.6: firing into a melee hits a random one of those fighting there
-  const R=f.M.ranged,mates=CB.foes.filter(o=>o!==f&&fighting(o)&&canReach(o,ME0));
-  const pool=['pc'].concat(mates),pick=pool[Math.floor(Math.random()*pool.length)];
-  const far=dist(f,ME())>7?2:0;
-  if(pick!=='pc'){const need=matrixNeed(monThac0(f.M),pick.M.ac)+far,r=d(20);
+  t=t||ME0;const R=f.M.ranged,mates=CB.foes.filter(o=>o!==f&&fighting(o)&&canReach(o,t));
+  const pool=[t].concat(mates),pick=pool[Math.floor(Math.random()*pool.length)];
+  const far=dist(f,t)>7?2:0;
+  if(pick.gid!=null){const need=matrixNeed(monThac0(f.M),pick.M.ac)+far,r=d(20);
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
-      line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b> beside you: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
+      line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
     else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
+  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),aStat(a).ac)+far,r=d(20),h=aHp(a);
+    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
+    else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');return;}
   const need=matrixNeed(monThac0(f.M),pcAC())+far,r=d(20),h=curHp();
   if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');}
   else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':'')+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');
@@ -1071,7 +1106,7 @@ function animateTo(p,then){
     if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;draw();walking=requestAnimationFrame(step);};
   walking=requestAnimationFrame(step);
 }
-const occupiedByFoe=(x,y)=>CB&&CB.foes.some(o=>fighting(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);
+const occupiedByFoe=(x,y)=>CB&&(CB.foes.some(o=>fighting(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y)||CB.allies.some(a=>allyUp(a)&&Math.floor(a.x)===x&&Math.floor(a.y)===y));
 const pcProbe=c=>({x:c[0]+.5,y:c[1]+.5,pc:true});
 function moveBudget(){return CB.cap!=null?CB.cap:fullSq();}
 function combatMoveTo(tx,ty){
@@ -1125,7 +1160,7 @@ function pcAttack(f,force){
     CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+p.length*5+' ft!');
     animateTo(p,()=>{if(!CB)return;
       const fw=foeWeapon(f),pl=pcWeaponDef()?pcWeaponDef().length||0:0;
-      if(fw&&(fw.length||0)>pl&&!CB.acted.has(f)&&!(CB.inSurprise&&CB.sseg<=CB.sur.foe)){sys('The '+ESC(f.name.toLowerCase())+'’s weapon is longer — it strikes first.');CB.acted.add(f);foeAttack(f,{pcCharging:true});if(curHp()<=0){pcDown();return;}}
+      if(fw&&(fw.length||0)>pl&&!CB.acted.has(f)&&!(CB.inSurprise&&CB.sseg<=CB.sur.foe)){sys('The '+ESC(f.name.toLowerCase())+'’s weapon is longer — it strikes first.');CB.acted.add(f);foeAttack(f,{pcCharging:true});if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
       resolvePcAttack(f,w,{charge:true});afterPlayer();});
     return;
   }
@@ -1161,7 +1196,7 @@ function moraleCheck(gid){
   if(!(n===0&&frac>=.25||n===1&&frac>=.5))return;
   CB.checks[gid]=n+1;
   const base=M.morale!=null?M.morale:50+5*Math.max(1,M.hd.hitDice);
-  const standing=mem.filter(active).length,mods=[[lost*5,lost+' of theirs down'],[frac>=.25?5:0,'25% casualties'],[frac>=.5?15:0,'50% casualties'],[standing>1?-10:0,'they outnumber you']].filter(m=>m[0]);
+  const standing=mem.filter(active).length,mods=[[lost*5,lost+' of theirs down'],[frac>=.25?5:0,'25% casualties'],[frac>=.5?15:0,'50% casualties'],[standing>partyTargets().length?-10:0,'they outnumber you']].filter(m=>m[0]);
   const r=d(100),tot=r+mods.reduce((a,m)=>a+m[0],0),margin=tot-base;
   const mtxt=mods.map(m=>sgn(m[0])+' '+m[1]).join('');
   if(margin<=0){sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — they stand.'+(n+1===2?' They will fight to the death.':''));if(n+1===2)CB.checks[gid+'-fanatic']=1;return;}
@@ -1182,7 +1217,7 @@ function pcFlee(){
   const budget=moveBudget()-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
   const eng=engagedFoes();
   if(eng.length){sys('You turn and run — every foe within 10 ft strikes at +4'+(Math.max(0,strProf().hitAdjustment)?' (you parry as you go)':'')+'.');
-    CB.parry=Math.max(0,strProf().hitAdjustment)>0;eng.forEach(f=>{CB.acted.add(f);foeAttack(f,{flee:true});});if(curHp()<=0){pcDown();return;}}
+    CB.parry=Math.max(0,strProf().hitAdjustment)>0;eng.forEach(f=>{CB.acted.add(f);foeAttack(f,{flee:true});});if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
   const fx=Math.floor(tok.x),fy=Math.floor(tok.y);let best=null,bs=-1;
   for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=S.cols||cy>=S.rows||occupiedByFoe(cx,cy))continue;
     if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y)));if(sc<=bs)continue;
@@ -1195,39 +1230,48 @@ function pcFlee(){
 function escaped(){
   sys('You get away. The '+ESC(CB.group.name.toLowerCase())+' lose sight of you and go back to their lair.');
   CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
+  {const r=payOvercome();if(r.xp)nar('You earn '+r.mine+' experience for the foes you overcame before breaking away.');}
+  if(CB.allies.some(allyUp))nar('Your company gets clear with you.');
   nar('You break away and catch your breath.');endCombat();
 }
 function endCheck(){
-  if(!CB)return true;if(curHp()<=0){pcDown();return true;}
-  if(CB.foes.some(fighting))return false;                              // routed foes are still on the field until they get away
-  // XP for foes slain or surrendered; none for those that got away
-  const won=CB.foes.filter(f=>f.dead||f.surrendered);let xp=0;won.forEach(f=>{xp+=ADNDMonsters.xpFor(f.type,f.hpMax);});
-  const res=awardXP(xp),nf=CB.foes.filter(f=>f.fled).length,ns=CB.foes.filter(f=>f.surrendered).length;
-  card('<div><b class="hit">Victory</b> — '+won.length+' slain or taken'+(ns?' ('+ns+' surrendered)':'')+(nf?', '+nf+' fled (no XP)':'')+'.</div><div class="d">Experience: <b>'+xp+'</b>'+(res&&res.split&&res.split.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>');
-  nar('The fight is over. You earn '+xp+' experience.');
+  if(!CB)return true;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return true;}
+  if(CB.pcOut&&curHp()<=-10){pcDown();return true;}
+  if(CB.foes.some(fighting)){if(CB.pcOut&&!CB.allies.some(allyFights)){pcDown();return true;}return false;}   // routed foes are still on the field until they get away
+  // XP for every foe overcome — slain, surrendered or driven off (PG 1.5.6), shared with your company (4/2/1)
+  const r=payOvercome(),nd=CB.foes.filter(f=>f.dead).length,nf=CB.foes.filter(f=>f.fled).length,ns=CB.foes.filter(f=>f.surrendered).length;
+  card('<div><b class="hit">Victory</b> — '+[nd?nd+' slain':'',ns?ns+' surrendered':'',nf?nf+' driven off':''].filter(Boolean).join(', ')+'.</div><div class="d">Experience: <b>'+r.xp+'</b>'+(r.T?' · your four shares of '+r.T+': <b>'+r.mine+'</b>':'')+(r.res&&r.res.split&&r.res.split.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>'+(r.notes||[]).map(t=>'<div class="d hit">'+ESC(t)+'</div>').join(''));
+  if(CB.pcOut){pcDown('company');return true;}
+  nar('The fight is over. You earn '+r.mine+' experience.');
   ensureLoot();if(lootHere().some(c=>c.kind==='body'))nar('Click a fallen foe marked with gold to search it.');
   endCombat();return true;
 }
-function awardXP(n){
-  if(n<=0)return null;
-  if(RULES&&typeof RULES.awardLegacyCharacterExperience==='function'){try{
-    const trained=trainedLevels().join('/'),r=RULES.awardLegacyCharacterExperience(CUR,n);
-    if(r&&r.applied&&r.character){Object.assign(CUR,r.character);CUR.levelReady=CUR.level;CUR.levelTrained=trained;CUR.level=trained;   // new levels need training first (PG 1.5.6)
-      saveChar(CUR);if(canTrain())nar('You have enough experience for a new level. Train at the inn in Hommlet to gain it.');return r;}}catch(e){console.warn(e);}}
-  CUR.xpTotal=(+(CUR.xpTotal||0))+n;saveChar(CUR);return null;
+// Pay XP once for each foe overcome in this fight that hasn't been paid for yet.
+function payOvercome(){
+  let xp=0;if(!CB)return{xp,mine:0,res:null};
+  CB.foes.forEach(f=>{if(f.xpPaid||!(f.dead||f.surrendered||f.fled))return;f.xpPaid=true;xp+=ADNDMonsters.xpFor(f.type,f.hpMax);});
+  saveFoes();if(xp<=0)return{xp,mine:0,res:null};return Object.assign({xp},shareXP(xp));
+}
+function awardXP(n){      // new levels need training first (PG 1.5.6)
+  if(n<=0)return null;const was=canTrain(),r=awardXPTo(CUR,n);saveChar(CUR);
+  if(!was&&canTrain())nar('You have enough experience for a new level. Train at the inn in Hommlet to gain it.');return r;
 }
 // ── falling (1.6.6): unconscious at 0, dead at −10. GM ruling for a lone character: found and carried to the inn,
 //    healed by bed rest to 1 hp, a coma of 1–6 turns, then a week of rest before anything strenuous. ──
-function pcDown(){
+function pcDown(by){
   if(!CB)return;const h=curHp();saveFoes();
-  if(h<=-10){card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');nar('Everything goes dark, and stays dark.');endCombat();
+  if(h<=-10){if(RET){RET.members=[];saveRet();}card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');nar('Everything goes dark, and stays dark.');endCombat();
     setTimeout(async()=>{await GCCDialog.alert?GCCDialog.alert('Your character has died','The GM can restore them by setting their hit points on the character sheet.'):0;show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},900);return;}
-  card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');endCombat();
+  if(by!=='company'){const r=payOvercome();if(r.xp)sys('Experience for the foes you overcame before falling: <b>'+r.mine+'</b>.');
+    if(!CB.pcOut){card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');}
+    else card('<div><b class="foe">Your company is beaten.</b></div>');}
+  const carried=by==='company';endCombat();
   setTimeout(async()=>{
     const days=Math.max(0,1-h),pen=Math.max(0,-(conProf().hitPointAdjustment||0)),coma=d(6);
-    addMinutes(CUR,(days+pen)*1440+coma*10);setHp(Math.max(1,h+days));CUR.restStreak=0;
+    addMinutes(CUR,(days+pen)*1440+coma*10);setHp(Math.max(1,h+days));CUR.restStreak=0;restAllies(days+pen);
     const k=getClock(CUR);CUR.recoverUntil=absMin(k)+7*1440;saveChar(CUR);
-    await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. A woodsman found you and carried you back; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. You must rest a full week before anything strenuous.');
+    const who=carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
+    await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. '+who+'; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. You must rest a full week before anything strenuous.');
     logl('Recovering: no travel or fighting until '+dateText(fromAbs(CUR.recoverUntil))+'.');
   },1400);
 }
@@ -1251,20 +1295,20 @@ function restDays(n){
     if(s>pen&&hp<mx){hp++;gained++;}
     if(s===14&&bonus&&hp<mx){const b=Math.min(bonus,mx-hp);hp+=b;gained+=b;}
     if(s>=28&&hp<mx){gained+=mx-hp;hp=mx;}}
-  addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);return gained;
+  addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);restAllies(n);return gained;
 }
-function endCombat(){if(!CB)return;CB=null;saveFoes();saveChar(CUR);swapBar(false);$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();}
+function endCombat(){if(!CB)return;settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();}
 // ── combat display ──
 function renderInit(){
   if(!CB){$('initbar').classList.remove('on');return;}
-  const me='<span class="chip me">'+ESC((CUR.characterName||'?').charAt(0))+'</span>',fs=CB.foes.filter(fighting).slice(0,6).map(f=>'<span class="chip">'+ESC(f.name.charAt(0))+'</span>').join(''),arr='<span style="color:#6b5a3c;padding:0 2px">›</span>';
+  const me='<span class="chip me">'+ESC((CUR.characterName||'?').charAt(0))+'</span>'+CB.allies.filter(allyUp).slice(0,5).map(a=>'<span class="chip" style="border-color:#9fd0a8;color:#d6e6c8;background:#25382a">'+ESC(a.name.charAt(0))+'</span>').join(''),fs=CB.foes.filter(fighting).slice(0,6).map(f=>'<span class="chip">'+ESC(f.name.charAt(0))+'</span>').join(''),arr='<span style="color:#6b5a3c;padding:0 2px">›</span>';
   const mine=CB.phase==='pc'||CB.phase==='moving';
   let head,info,order;
   if(CB.inSurprise){head='Surprise · segment '+CB.sseg;info='You surprised '+CB.sur.pc+' · '+ESC(CB.group.name)+' '+CB.sur.foe;order=CB.sseg>CB.sur.pc?me+(CB.sseg>CB.sur.foe?arr+fs:''):fs;}
   else{const I=CB.init||{};head='Round '+CB.round;info='Segments: <b style="color:var(--gold)">you '+I.pcSeg+'</b> · '+ESC(CB.group.name)+' '+I.foeSeg;order=(I.pcSeg<=I.foeSeg?me+arr+fs:fs+arr+me);}
   $('initbar').innerHTML='<span class="cz" style="font-weight:700;font-size:14px;color:#f4ead2">'+head+'</span><span class="sep"></span>'+
     '<span style="font-size:13px;color:var(--tx2)">'+info+'</span><span class="sep"></span>'+
-    '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(mine?'Your turn':'Their turn')+(CB.seg&&!CB.inSurprise?' · segment '+CB.seg:'')+'</span>';
+    '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(CB.pcOut?'Your company fights on':mine?'Your turn':'Their turn')+(CB.seg&&!CB.inSurprise?' · segment '+CB.seg:'')+'</span>';
   $('initbar').classList.add('on');
 }
 function renderTarget(){
@@ -1312,6 +1356,342 @@ $('abar').addEventListener('click',e=>{
   else if(a==='end'){logl('You end your turn.');afterPlayer();}
 });
 
+// ═══ THE COMPANY: HIRELINGS AND HENCHMEN (OSRIC 3.0 GMG ch. 2) ═══
+// Hirelings (torchbearers, porters, men-at-arms) are 0-level and fight on the monster "<1-1" row; henchmen are classed
+// characters. They follow you, fight on your side's initiative segment, and check morale against their loyalty (2.2.4).
+// Shares of treasure and of XP: 4 for you, 2 for each henchman, 1 for each hireling (GMG ch. 2 intro).
+// GM rulings and open points (Dec 2026): henchmen are run by the game for now; Hommlet's pool of would-be henchmen is
+// a GM number (SCENES.hommlet.henchPool); Table 2.2.3A skips 81–90, so those rolls are rolled again.
+const R9=window.ADNDRetinue;
+const retKey=c=>'gcc-retinue-'+c._id;
+let RET=null,TRAIL=[];
+function loadRet(){
+  RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};
+  RET.members.forEach(m=>{if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;defM(m);});
+}
+function saveRet(){if(CUR&&RET)sj(retKey(CUR),RET);}
+function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
+function defM(m){if(!Object.getOwnPropertyDescriptor(m,'M'))Object.defineProperty(m,'M',{value:{size:'M'},enumerable:false,configurable:true});return m;}
+const nowAbs=()=>absMin(getClock(CUR));
+function party(){return RET?RET.members:[];}
+function aHp(m){return m.kind==='henchman'?+(m.ch.hpCurrent!==''&&m.ch.hpCurrent!=null?m.ch.hpCurrent:m.ch.hpMax):+(m.hp!=null?m.hp:m.hpMax);}
+function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
+function setAHp(m,v){if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
+const aFirst=m=>String(m.name||'').split(' ')[0];
+function roleOf(m){
+  if(m.kind==='henchman')return m.ch.characterClass+' '+m.ch.level;
+  if(m.kind==='soldier')return R9.SOLDIERS[m.type].name;return R9.STANDARD[m.kind].name;
+}
+function fitToFight(m){return aHp(m)>0&&!(m.recoverUntil&&nowAbs()<m.recoverUntil);}
+// combat numbers for a member
+function aStat(m){
+  if(m.kind==='henchman'){const c=m.ch,lv=String(c.level||1).split('/').map(x=>parseInt(x,10)||1);let th=20,sp={hitAdjustment:0,damageAdjustment:0},mi=0;
+    try{th=RULES.getBestClassLinearThac0(m.classes.map((k,i)=>({classId:k,level:lv[i]||lv[0]})));}catch(e){}
+    try{sp=RULES.getStrengthCombatProfile(+c.str||10,+c.strPct||0);}catch(e){}
+    try{mi=+ADNDEquipment.dexMissileBonus(+c.dex||10)||0;}catch(e){}
+    const W=(c.weapons||[]).map(w=>({w,D:weaponDef(w)||{}}));const me=W.find(x=>!x.D.ranged)||{w:{name:'Fists'},D:{}};
+    return {thac0:th,ac:+(c.ac||10),move:120,melee:{name:me.w.name,dmg:dmgExpr(me.D.damage)||'1d2',dmgL:dmgExpr(me.D.damageL)||dmgExpr(me.D.damage)||'1d2'},ranged:null,
+      hitAdj:sp.hitAdjustment||0,dmgAdj:sp.damageAdjustment||0,missAdj:mi,save:+(c.savePPD||14),noncombatant:false};}
+  const S=m.kind==='soldier'?R9.SOLDIERS[m.type]:R9.STANDARD[m.kind],mel=m.melee||S.melee||S.weapon,me=eqWeapon(mel.id)||{};
+  let rg=null;if(S.ranged){const E=eqWeapon(S.ranged.id)||{};rg={name:S.ranged.name,dmg:S.ranged.dmg,dmgL:S.ranged.dmg,range:E.range||[7,14,21],rof:E.rof||1};}
+  return {thac0:monThac0({hd:{hitDice:0,modifier:null,bonus:0}}),ac:+m.ac,move:+m.move||90,melee:{name:mel.name,dmg:mel.dmg,dmgL:dmgExpr(me.damageL)||mel.dmg},ranged:rg,
+    hitAdj:0,dmgAdj:0,missAdj:0,save:16,noncombatant:!!S.noncombatant};
+}
+function porterCap(){return party().filter(m=>m.kind==='porter'&&aHp(m)>0).length*R9.STANDARD.porter.carry;}
+function torchbearer(){return party().find(m=>m.kind==='torchbearer'&&aHp(m)>0&&m.x!=null)||null;}
+function lightSrc(){const t=torchbearer();return t?{x:t.x,y:t.y}:{x:tok.x,y:tok.y};}
+
+// ── where they stand: around you on arrival, then a few steps behind as you walk ──
+function placeParty(){
+  if(!RET||!S)return;const seen=reachable(),N=S.cols,taken=new Set([Math.floor(tok.x)+','+Math.floor(tok.y)]);
+  party().forEach(m=>{defM(m);let best=null,bd=1e9;
+    for(let cy=Math.floor(tok.y)-4;cy<=Math.floor(tok.y)+4;cy++)for(let cx=Math.floor(tok.x)-4;cx<=Math.floor(tok.x)+4;cx++){
+      if(cx<0||cy<0||cx>=N||cy>=S.rows||!seen[cy*N+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cx+.5-tok.x,cy+.5-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
+    if(best){m.x=best[0]+.5;m.y=best[1]+.5;taken.add(best.join(','));}else{m.x=tok.x;m.y=tok.y;}});
+  TRAIL=[];
+}
+// put each member on a square of their own (after a walk, and when a fight starts mid-step)
+function snapParty(){
+  if(!S)return;const taken=new Set([Math.floor(tok.x)+','+Math.floor(tok.y)]);FOES.forEach(f=>{if(alive(f))taken.add(Math.floor(f.x)+','+Math.floor(f.y));});
+  party().forEach(m=>{if(m.x==null)return;let cx=Math.floor(m.x),cy=Math.floor(m.y);
+    if(taken.has(cx+','+cy)){let best=null,bd=1e9;for(let y=cy-3;y<=cy+3;y++)for(let x=cx-3;x<=cx+3;x++){if(x<0||y<0||x>=S.cols||y>=S.rows||taken.has(x+','+y))continue;
+        const p=findPath(cx,cy,x,y);if(!p||p.length>4)continue;const dd=Math.hypot(x-cx,y-cy);if(dd<bd){bd=dd;best=[x,y];}}
+      if(best){cx=best[0];cy=best[1];}}
+    m.x=cx+.5;m.y=cy+.5;taken.add(cx+','+cy);});
+}
+function trailStep(cell){TRAIL.unshift(cell);if(TRAIL.length>party().length+2)TRAIL.length=party().length+2;}
+function followStep(sp){
+  party().forEach((m,k)=>{const t=TRAIL[k];if(!t||m.x==null)return;const gx=t[0]+.5,gy=t[1]+.5,dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
+    if(dd<=sp){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
+}
+function drawParty(z){
+  party().forEach(m=>{if(m.x==null)return;const [X,Y]=w2s(m.x,m.y),r=Math.max(10,z*.36),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
+    if(gone)return;ctx.save();
+    ctx.globalAlpha=down?.6:1;ctx.fillStyle=down?'#2a2a24':m.kind==='henchman'?'#2e4a3a':'#34402a';ctx.strokeStyle=down?'#6a6a5a':m.kind==='henchman'?'#9fd0a8':'#b8c98a';ctx.lineWidth=2;
+    if(m.routing)ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle=down?'#9a9a8a':'#eaf3dc';ctx.font='700 '+Math.round(r*.85)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(down?'✕':(m.name||'?').charAt(0),X,Y+1);
+    if(hp<mx&&!down){const w=r*2;ctx.fillStyle='#1d2a16';ctx.fillRect(X-r,Y+r+3,w,4);ctx.fillStyle='#8fd08f';ctx.fillRect(X-r,Y+r+3,w*Math.max(0,hp/mx),4);}
+    if(cam.z>=.8){ctx.font='600 10px Alegreya, serif';const nm=aFirst(m),nw=ctx.measureText(nm).width+8;ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(X-nw/2,Y-r-15,nw,13);ctx.fillStyle='#d6e6c8';ctx.fillText(nm,X,Y-r-8);}
+    ctx.restore();});
+}
+function partyHud(){
+  const ms=party();if(!ms.length)return '';
+  return ms.map(m=>{const hp=aHp(m),mx=aMax(m),st=hp<=0?'down':m.routing?'running':m.out?'gone':'';
+    return '<br><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+hp+'/'+mx+(st?' <span style="color:var(--foe);font-size:12px">'+st+'</span>':'');}).join('');
+}
+
+// ── in a fight ──
+const fk=o=>o.pc?'pc':o.gid!=null?o.gid+':'+o.i:'a:'+o.id;
+const allyUp=a=>aHp(a)>0&&!a.out;
+const allyFights=a=>allyUp(a)&&!a.routing;
+function partyTargets(){const t=[];if(CB&&curHp()>0&&!CB.pcOut)t.push(ME0);if(CB)CB.allies.forEach(a=>{if(allyUp(a))t.push(a);});return t;}
+function clearLine(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b),n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
+  for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy))return false;px=cx;py=cy;}return true;}
+function nearestOf(from,list){let b=null,bd=1e9;list.forEach(t=>{const dd=dist(from,t);if(dd<bd){bd=dd;b=t;}});return b;}
+const allyName=a=>'<b class="ally">'+ESC(aFirst(a))+'</b>';
+function aSay(t){line(t);}
+// a foe's blows against one of your company
+function foeHitAlly(f,a,o){
+  o=o||{};
+  f.M.attacks.forEach(at=>{
+    if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0);
+    const need=matrixNeed(monThac0(f.M),st.ac),r=d(20),tot=r+bonus,h=aHp(a);
+    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+', needs '+need;
+    if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(at.dmg));setAHp(a,h-n);
+      aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
+      if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
+      if(at.poison==='death'){const sr=d(20);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>, needs '+st.save+'.');if(sr<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(aHp(a)<=0)allyDown(a);
+    }else aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites at':'attacks')+' '+allyName(a)+': miss. <span class="sys">'+roll+'</span>');
+  });saveRet();
+}
+function allyDown(a){
+  const h=aHp(a);if(h<=-10){a.dead=true;line(allyName(a)+' <b class="foe">is killed.</b>');}else line(allyName(a)+' <b class="foe">falls</b>, unconscious at '+h+' hit points.');
+  a.routing=false;partyMorale('loss');
+}
+// your company's blows
+function allyStrike(a,f,o){
+  o=o||{};const st=aStat(a),w=o.ranged?st.ranged:st.melee;
+  const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const sq=dist(a,f),r=w.range;const rm=sq<=r[0]*2?0:sq<=r[1]*2?-2:-5;if(rm){mod+=rm;mods.push([rm,'range']);}}
+  else if(st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
+  if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
+  const need=matrixNeed(st.thac0,f.M.ac),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
+  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base+(o.ranged?0:st.dmgAdj));f.hp-=n;const slain=f.hp<=0;
+    if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
+    line(allyName(a)+' '+(o.ranged?'shoots':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
+  else line(allyName(a)+' '+(o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
+  moraleCheck(f.gid);
+}
+// firing into a melee (1.6.2.6): the shot goes to a random one of those fighting there
+function intoMelee(f){const mates=partyTargets().filter(t=>canReach(t,f));return mates.length?[f].concat(mates):[f];}
+function allyShoot(a,f){
+  const st=aStat(a),shots=Math.min(st.ranged.rof||1,2);
+  for(let s=0;s<shots&&CB&&fighting(f)&&a.ammo>0;s++){a.ammo--;
+    const pool=intoMelee(f),pk=pool[Math.floor(Math.random()*pool.length)];
+    if(pk===f){allyStrike(a,f,{ranged:true});continue;}
+    const need=matrixNeed(st.thac0,pk===ME0?pcAC():aStat(pk).ac),r=d(20);
+    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(st.ranged.dmg));
+      if(pk===ME0){const h=curHp();setHp(h-n);line(allyName(a)+' fires into the melee and hits <b>'+ESC(firstName())+'</b>: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');}
+      else{const h=aHp(pk);setAHp(pk,h-n);line(allyName(a)+' fires into the melee and hits '+allyName(pk)+': <b>'+n+'</b> damage.');if(aHp(pk)<=0)allyDown(pk);}}
+    else line(allyName(a)+' fires into the melee and misses everyone.');
+  }
+  saveRet();
+}
+// a member's turn, on your side's segment
+function alliesAct(surprise,done){
+  if(!CB)return;const L=CB.allies.filter(allyUp);let i=0;
+  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){draw();done();return;}
+    const a=L[i++];if(allyUp(a))allyAct(a,surprise);hud();draw();setTimeout(next,320);};
+  next();
+}
+function aBudget(a,surprise){const sq=Math.floor(aStat(a).move/5);return surprise?segCap(sq):sq;}
+function allyAct(a,surprise){
+  const st=aStat(a),foes=CB.foes.filter(fighting);if(!foes.length)return;
+  if(a.routing){allyRun(a,surprise);return;}
+  const reach=foes.filter(f=>canReach(a,f));
+  if(CB.fleeing){allyFallBack(a,surprise,reach);return;}
+  if(reach.length){const ok=reach.filter(f=>!CB.noAtk.has(fk(a)+'>'+fk(f)));
+    if(!ok.length){line(allyName(a)+' squares up to the foe that just closed — no blow this round.');return;}
+    const t=ok.includes(CB.target)?CB.target:ok.slice().sort((x,y)=>x.hp-y.hp)[0];allyStrike(a,t);return;}
+  if(st.noncombatant){keepBack(a,surprise);return;}
+  // archers shoot at foes nobody on your side is fighting; otherwise they draw a hand weapon and close in
+  if(st.ranged&&a.ammo>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&dist(a,f)<=st.ranged.range[2]*2&&intoMelee(f).length===1);
+    if(vis.length){allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));return;}}
+  // close in: a full move, ending as it comes within 10 ft (no blow either way this round)
+  const t=nearestOf(a,foes),full=aBudget(a,surprise);
+  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(t.x),Math.floor(t.y),false,(x,y)=>bodyAt(x,y,[a,t]));if(!p||!p.length){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}
+  const route=[];for(const c of p){if(c[0]===Math.floor(t.x)&&c[1]===Math.floor(t.y))break;route.push(c);}
+  const probe=c=>defM({x:c[0]+.5,y:c[1]+.5});const k=route.findIndex(c=>canReach(probe(c),t));
+  const steps=Math.min(full,k>=0?k+1:route.length);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=route[steps-1][0]+.5;a.y=route[steps-1][1]+.5;
+  if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
+  else line(allyName(a)+' moves up.');
+}
+function cellsAway(from,budget){
+  const N=S.cols,fx=Math.floor(from.x),fy=Math.floor(from.y),foes=CB.foes.filter(fighting);let best=null,bs=-1;
+  for(let cy=Math.max(0,fy-budget);cy<=Math.min(S.rows-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
+    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||bodyAt(cx,cy,[from]))continue;
+    const sc=foes.length?Math.min(...foes.map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y))):0;if(sc<=bs+.01)continue;
+    const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;bs=sc;best=[cx,cy];}
+  return best;
+}
+function freeSwings(a){CB.foes.filter(f=>fighting(f)&&!f.routing&&canReach(f,a)).forEach(f=>{if(aHp(a)>0){CB.acted.add(f);foeHitAlly(f,a,{flee:true});}});}
+function allyRun(a,surprise){
+  freeSwings(a);if(aHp(a)<=0)return;
+  const c=cellsAway(a,aBudget(a,surprise));if(c){a.x=c[0]+.5;a.y=c[1]+.5;}
+  const near=CB.foes.filter(fighting).some(f=>dist(f,a)<=12&&clearLine(f,a));
+  if(!near){a.out=true;line(allyName(a)+' runs off out of sight.');}else line(allyName(a)+' runs.');
+}
+function allyFallBack(a,surprise,reach){
+  if(reach.length)freeSwings(a);if(aHp(a)<=0)return;
+  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tok.x),Math.floor(tok.y),false,(x,y)=>bodyAt(x,y,[a]));
+  if(p&&p.length){const go=p.slice(0,Math.min(aBudget(a,surprise),Math.max(1,p.length-1)));const c=go[go.length-1];a.x=c[0]+.5;a.y=c[1]+.5;}
+  line(allyName(a)+' falls back with you.');
+}
+function keepBack(a,surprise){
+  const foes=CB.foes.filter(fighting),nf=nearestOf(a,foes);if(!nf||dist(nf,a)>4)return;
+  const c=cellsAway(a,Math.min(aBudget(a,surprise),4));if(c){a.x=c[0]+.5;a.y=c[1]+.5;line(allyName(a)+' keeps well back.');}
+}
+// morale for your side (1.6.8 with the 2.2.4 modifiers): each member checks against their loyalty score.
+// Checks come at a quarter and at half of your side down, and when you fall (GM: +25 for losing the leader).
+function partyMorale(reason){
+  if(!CB||!CB.allies.length)return;
+  const total=1+CB.allies.length,lost=(curHp()<=0||CB.pcOut?1:0)+CB.allies.filter(a=>aHp(a)<=0||a.out).length,frac=lost/total,n=CB.pchecks||0;
+  if(reason==='leader'){if(CB.leaderChecked)return;CB.leaderChecked=1;}
+  else{if(n>=2||!(n===0&&frac>=.25||n===1&&frac>=.5))return;CB.pchecks=n+1;}
+  const now=nowAbs();
+  CB.allies.filter(a=>allyUp(a)&&!a.routing).forEach(a=>{
+    const L=R9.loyalty(CUR,a,now).score;if(L>100){sys(ESC(aFirst(a))+' is fanatically loyal and stands firm.');return;}
+    const mods=[[lost*5,lost+' of yours down'],[frac>=.25?5:0,'25% down'],[frac>=.5?15:0,'50% down'],[reason==='leader'?25:0,'you have fallen']].filter(x=>x[0]);
+    const r=d(100),tot=r+mods.reduce((s,x)=>s+x[0],0),margin=tot-L,mt=mods.map(x=>sgn(x[0])+' '+x[1]).join('');
+    if(margin<=0){sys('Morale, '+ESC(aFirst(a))+': d100 <b>'+r+'</b>'+mt+' = '+tot+' against loyalty '+L+' — holds.');return;}
+    a.routing=true;if(margin>=51)a.deserting=true;
+    sys('Morale, '+ESC(aFirst(a))+': d100 <b>'+r+'</b>'+mt+' = '+tot+' against loyalty '+L+' — <b class="foe">'+(a.deserting?(a.kind==='torchbearer'?'throws down the torch and flees for good':'flees for good'):'breaks and runs')+'!</b>');
+  });
+  saveRet();
+}
+// you have dropped: the fight goes on while your company can carry it
+function pcFalls(){
+  const h=curHp();
+  if(h<=-10||!CB.allies.some(allyFights)){pcDown();return true;}
+  CB.pcOut=true;card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding. Your company fights on.</div>');
+  nar('The world spins and goes dark…');CB.target=null;partyMorale('leader');renderInit();barState();return false;
+}
+function settleAfterFight(){
+  const now=nowAbs();
+  party().forEach(a=>{
+    if(a.dead)return;
+    if(CB&&CB.allies.includes(a)&&!a.out&&aHp(a)>0)a.battles=(+a.battles||0)+1;
+    if(aHp(a)<=0)a.recoverUntil=now+(1-aHp(a))*1440+7*1440;
+    a.out=false;a.routing=false;
+  });
+  const lost=party().filter(a=>a.dead||a.deserting);
+  lost.forEach(a=>{logl(ESC(a.name)+(a.dead?' died.':' deserted you.'));});
+  RET.members=party().filter(a=>!a.dead&&!a.deserting);saveRet();
+  if(lost.length)nar(lost.map(a=>a.name+(a.dead?' is dead.':' has deserted you.')).join(' '));
+}
+function restAllies(days){party().forEach(a=>{const mx=aMax(a);let h=aHp(a);for(let i=0;i<days&&h<mx;i++)h++;setAHp(a,h);});saveRet();}
+
+// ── XP and treasure shares, wages ──
+function shareTotal(){return 4+party().reduce((s,m)=>s+R9.shareOf(m),0);}
+function awardXPTo(c,n){
+  if(n<=0)return null;
+  if(RULES&&typeof RULES.awardLegacyCharacterExperience==='function'){try{
+    const trained=trainedLevels(c).join('/'),r=RULES.awardLegacyCharacterExperience(c,n);
+    if(r&&r.applied&&r.character){Object.assign(c,r.character);c.levelReady=c.level;c.levelTrained=trained;c.level=trained;return r;}}catch(e){console.warn(e);}}
+  c.xpTotal=(+(c.xpTotal||0))+n;return null;
+}
+// hand out XP: your four shares, each henchman's two (hirelings' single shares are theirs and go nowhere)
+function shareXP(xp){
+  if(!party().length)return {mine:xp,res:awardXP(xp),notes:[]};
+  const T=shareTotal(),mine=Math.floor(xp*4/T),notes=[];
+  party().forEach(m=>{const s=Math.floor(xp*R9.shareOf(m)/T);m.xp=(+m.xp||0)+s;if(m.kind==='henchman'&&s>0){const was=canTrain(m.ch);awardXPTo(m.ch,s);if(!was&&canTrain(m.ch))notes.push(m.name+' is ready to train for a new level.');}});
+  saveRet();return {mine,res:awardXP(mine),notes,T};
+}
+function owedGp(){return party().reduce((s,m)=>s+(+m.owedSp||0),0)/10;}
+function payMember(m,sp){       // pay what you can from your purse; the rest stays owed
+  const gp=sp/10,pu=purse(CUR),have=ADNDPurse.toGP(pu),pay=Math.min(gp,have);
+  if(pay>0)setPurse(CUR,ADNDPurse.deductGP(pu,pay).purse);
+  const left=Math.round((gp-pay)*10);m.owedSp=(+m.owedSp||0)+Math.max(0,left);
+  if(m.kind==='henchman'&&pay>0){m.ch.wealthGP=(+(m.ch.wealthGP||0))+Math.floor(pay);}
+  return pay;
+}
+// back in Hommlet: dungeon pay and shares are settled, and soldiers' monthly wages fall due
+function homeComing(v){
+  const now=nowAbs(),days=RET.departAbs!=null?Math.max(1,Math.ceil((now-RET.departAbs)/1440)):0,rows=[];let paid=0;
+  RET.departAbs=null;
+  const T=shareTotal();
+  party().forEach(m=>{let sp=0,why=[];
+    if(days){if(m.kind==='torchbearer'||m.kind==='porter'){sp+=3*R9.STANDARD[m.kind].daily*days;why.push(days+' day'+(days>1?'s':'')+' at 3 sp');}
+      else if(m.kind==='soldier'){const x=Math.ceil(2*R9.SOLDIERS[m.type].wage/30*days);sp+=x;why.push('dungeon pay '+x+' sp');}}
+    const share=v>0?Math.floor(v*R9.shareOf(m)/T):0;if(share){sp+=share*10;why.push((R9.shareOf(m)===2?'half':'quarter')+' share '+share+' gp');}
+    if(m.kind==='henchman'&&share>0){const was=canTrain(m.ch);awardXPTo(m.ch,share);if(!was&&canTrain(m.ch))rows.push(ESC(m.name)+' is ready to train.');}
+    if(sp>0){const p=payMember(m,sp);paid+=p;rows.push(ESC(m.name)+': '+why.join(', ')+' — paid '+(Math.round(p*10)/10)+' gp'+(+m.owedSp?' <b class="foe">('+(m.owedSp/10)+' gp still owed)</b>':''));}
+  });
+  payDue();saveRet();saveChar(CUR);
+  if(rows.length)card('<div><b>Settling up with your company</b></div>'+rows.map(r=>'<div class="d">'+r+'</div>').join(''));
+  return T;
+}
+// soldiers want each month's wage in advance; a month unpaid and they leave
+function payDue(){
+  const now=nowAbs();let left=[];
+  party().forEach(m=>{if(m.kind!=='soldier')return;const w=R9.SOLDIERS[m.type].wage;
+    while(m.paidUntil<=now){if(now>=m.paidUntil+R9.MONTH){left.push(m);break;}
+      if(SC==='hommlet'&&ADNDPurse.canAffordGP(purse(CUR),w/10)){setPurse(CUR,ADNDPurse.deductGP(purse(CUR),w/10).purse);m.paidUntil+=R9.MONTH;logl('Paid '+ESC(m.name)+' a month’s wage ('+w+' sp).');}else break;}});
+  if(left.length){RET.members=party().filter(m=>!left.includes(m));left.forEach(m=>nar(m.name+' has gone: a month without pay.'));}
+  saveRet();saveChar(CUR);
+}
+
+// ── recruiting henchmen (2.2.3) ──
+function processArrivals(){
+  const R=RET.recruit,now=nowAbs();if(!R.pending||!R.pending.length)return 0;let n=0,lost=0;
+  R.pending=R.pending.filter(p=>{if(p.at>now)return true;
+    if(RET.awaySince!=null&&p.at>=RET.awaySince){lost++;return false;}
+    R.applicants.push(p.app);n++;return false;});
+  if(lost)nar(lost+(lost>1?' would-be henchmen':' would-be henchman')+' came asking for you while you were away, and left.');
+  if(n)nar(n>1?n+' adventurers have turned up at the inn asking for work.':'An adventurer has turned up at the inn asking for work.');
+  saveRet();return n;
+}
+function recruit(sel,rounds){
+  const now=nowAbs(),R=RET.recruit;
+  const cost=(sel.crier?10:0)+(sel.notices?50:0)+(sel.agents?300:0)+Math.min(50,Math.floor((+rounds||0)/10)*10);
+  if(!cost){toast('Choose at least one way to spread the word.');return;}
+  if(!ADNDPurse.canAffordGP(purse(CUR),cost)){toast('That costs '+cost+' gp.');return;}
+  setPurse(CUR,ADNDPurse.deductGP(purse(CUR),cost).purse);
+  const rp=R9.recruitPercent(sel,rounds),pool=SCENES.hommlet.henchPool||0,exp=pool*rp.pct/100;
+  let n=Math.floor(exp);if(Math.random()<exp-n)n++;
+  const win2=ADNDMonsters.rollDice('2d4'),lvl=Math.max(...lvList(CUR.level).map(Number));
+  R.last=now;R.pending=[];for(let i=0;i<n;i++)R.pending.push({at:now+d(win2)*1440-d(600),app:R9.rollApplicant(lvl)});
+  sys('Recruiting: '+rp.parts.map(p=>p[0]+' '+(p[1]>=0?'+':'−')+Math.abs(p[1])+'%').join(', ')+' = <b>'+rp.pct+'%</b> of those looking for service. Cost '+cost+' gp.');
+  nar(n?'Word goes round Hommlet that you are looking for companions. Stay in the village over the next '+win2+' days in case anyone comes asking.':'You spread the word around Hommlet, but nobody seems interested this month.');
+  saveRet();saveChar(CUR);
+}
+function makeOffer(app,gp,room){
+  const kit=R9.kitFor(app.classes),total=gp+kit.cost;
+  if(party().filter(m=>m.kind==='henchman').length>=maxHench()){toast('Your Charisma allows no more henchmen.');return null;}
+  if(!ADNDPurse.canAffordGP(purse(CUR),total)){toast('The offer and their kit come to '+total+' gp.');return null;}
+  const oc=R9.offerChance(CUR,app,gp,room),r=d(100),ok=r<=oc.chance;
+  sys('Offer to '+ESC(app.ch.characterName)+': '+oc.parts.map(p=>p[0]+' '+(p[1]>=0?'+':'−')+Math.abs(p[1])+'%').join(', ')+' = '+oc.chance+'%. d100 <b>'+r+'</b> — '+(ok?'<b class="hit">accepted</b>':'<b class="foe">refused</b>')+'.');
+  RET.recruit.applicants=RET.recruit.applicants.filter(a=>a!==app);
+  if(!ok){nar(app.ch.characterName+' thinks it over and turns you down.');saveRet();return false;}
+  setPurse(CUR,ADNDPurse.deductGP(purse(CUR),total).purse);
+  const m=uniqueName(defM(R9.makeHenchman(app,nowAbs())));m.room=!!room;RET.members.push(m);placeParty();
+  nar(app.ch.characterName+' shakes your hand. You pay '+gp+' gp and outfit them ('+kit.cost+' gp): '+kit.text+'.');
+  saveRet();saveChar(CUR);hud();draw();return true;
+}
+function maxHench(){try{return RULES.getCharismaDisplayProfile(+CUR.cha||10).maximumHenchmen;}catch(e){return 1;}}
+function hireStandard(kind){
+  const m=uniqueName(defM(R9.makeHireling(kind,nowAbs())));RET.members.push(m);placeParty();saveRet();
+  nar(m.name+' agrees to come along as your '+R9.STANDARD[kind].name.toLowerCase()+' — 1 sp a day, or 3 sp a day and a quarter share in a dungeon, paid when you get back.');hud();draw();
+}
+function marketNow(){const mo=Math.floor(nowAbs()/R9.MONTH);if(RET.market.month!==mo){RET.market={month:mo,list:R9.villageSoldiers()};saveRet();}return RET.market.list;}
+function hireSoldier(type){
+  const S9=R9.SOLDIERS[type],L=marketNow(),e=L.find(x=>x.type===type);if(!e||e.n<=0){toast('No more of those this month.');return;}
+  const cost=S9.wage/10+S9.kit;if(!ADNDPurse.canAffordGP(purse(CUR),cost)){toast('A month’s wage and their kit come to '+cost+' gp.');return;}
+  setPurse(CUR,ADNDPurse.deductGP(purse(CUR),cost).purse);e.n--;
+  const m=uniqueName(defM(R9.makeSoldier(type,nowAbs())));RET.members.push(m);placeParty();saveRet();saveChar(CUR);
+  nar(m.name+', '+S9.name.toLowerCase()+', takes your coin: a month’s wage in advance ('+S9.wage+' sp) and '+S9.kit+' gp for '+S9.kitText+'.');hud();draw();
+}
+
 // ═══ TREASURE, CARRYING, AND TRAINING (OSRIC 3.0 GMG ch. 12, PG 1.5.6) ═══
 // Loot comes from each monster's loot class: carried loot on the body, lair loot as a hoard where the
 // encounter file puts it. Coins weigh 1 "coin" each (10 to the pound). Treasure is worth 1 XP a gold piece
@@ -1347,7 +1727,7 @@ function carriedCoins(){
   const p=purse(CUR);return w+p.cp+p.sp+p.ep+p.gp+p.pp;
 }
 function loadInfo(extra){
-  const w=carriedCoins()+(extra||0);let cat='normal',mult=1,th=null;
+  const w=Math.max(0,carriedCoins()+(extra||0)-porterCap());let cat='normal',mult=1,th=null;   // porters take up to 50 lb each
   try{if(RULES){const e=RULES.evaluateEncumbrance(w,+CUR.str||10,+CUR.strPct||0);cat=e.category;mult=e.movementMultiplier;th=e.thresholds;}}catch(e){}
   return {w,cat,mult,th,move:Math.floor(baseMove()*mult)};
 }
@@ -1374,10 +1754,11 @@ function pendingValue(){
 // arriving in a village or town: treasure brought back is worth its value in XP
 function bankTreasure(){
   const v=pendingValue();CUR.pendingCoins={cp:0,sp:0,ep:0,gp:0,pp:0};(CUR.items||[]).forEach(i=>{i.pendingXP=0;});
+  const T=RET?homeComing(v):4,mine=Math.floor(v*4/T);      // your company's shares are paid out of it in coin (4/2/1)
   if(v<=0){saveChar(CUR);return;}
-  awardXP(v);
-  card('<div><b class="hit">Treasure brought home</b></div><div class="d">'+v.toLocaleString()+' gp in coin, gems and jewellery = <b>'+v.toLocaleString()+' XP</b> · total '+xpTotal(CUR).toLocaleString()+'</div>');
-  nar('You bring your treasure safely to Hommlet: '+v.toLocaleString()+' experience.');
+  awardXP(mine);
+  card('<div><b class="hit">Treasure brought home</b></div><div class="d">'+v.toLocaleString()+' gp in coin, gems and jewellery'+(T>4?' · your four shares of '+T+' = <b>'+mine.toLocaleString()+' XP</b>':' = <b>'+v.toLocaleString()+' XP</b>')+' · total '+xpTotal(CUR).toLocaleString()+'</div>');
+  nar('You bring your treasure safely to Hommlet: '+mine.toLocaleString()+' experience.');
 }
 function lootWin(c){
   const coins=['pp','gp','ep','sp','cp'].filter(k=>c.coins[k]);
@@ -1426,43 +1807,50 @@ function drawLoot(z){
     ctx.restore();});
 }
 // ── training (PG 1.5.6) ──
-function clsList(){return String(CUR.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-')).filter(Boolean);}
-function lvList(v){const L=String(v==null?'1':v).split('/').map(x=>parseInt(x,10)||1);const n=clsList().length;while(L.length<n)L.push(L[0]||1);return L.slice(0,n);}
-function trainedLevels(){return lvList(CUR.levelTrained!=null&&CUR.levelTrained!==''?CUR.levelTrained:CUR.level);}
-function readyLevels(){return lvList(CUR.levelReady!=null&&CUR.levelReady!==''?CUR.levelReady:CUR.level);}
-function canTrain(){const t=trainedLevels(),r=readyLevels();return r.some((l,i)=>l>t[i]);}
-function trainingRows(){
-  const t=trainedLevels(),r=readyLevels(),cl=clsList();
+function clsList(c){c=c||CUR;return String(c.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-')).filter(Boolean);}
+function lvList(v,c){const L=String(v==null?'1':v).split('/').map(x=>parseInt(x,10)||1);const n=clsList(c).length;while(L.length<n)L.push(L[0]||1);return L.slice(0,n);}
+function trainedLevels(c){c=c||CUR;return lvList(c.levelTrained!=null&&c.levelTrained!==''?c.levelTrained:c.level,c);}
+function readyLevels(c){c=c||CUR;return lvList(c.levelReady!=null&&c.levelReady!==''?c.levelReady:c.level,c);}
+function canTrain(c){const t=trainedLevels(c),r=readyLevels(c);return r.some((l,i)=>l>t[i]);}
+function trainingRows(c){c=c||CUR;
+  const t=trainedLevels(c),r=readyLevels(c),cl=clsList(c);
   return cl.map((c,i)=>({cls:c,from:t[i],ready:r[i],cost:1500*t[i]})).filter(x=>x.ready>x.from);
 }
-function trainOne(row){
-  const pu=purse(CUR);if(!ADNDPurse.canAffordGP(pu,row.cost)){toast('Training costs '+row.cost.toLocaleString()+' gp.');return;}
-  if(recovering()){toast('You are not fit to train yet.');return;}
-  setPurse(CUR,ADNDPurse.deductGP(pu,row.cost).purse);
-  const weeks=d(3);addMinutes(CUR,weeks*7*1440);CUR.restStreak=0;
-  const cl=clsList(),t=trainedLevels(),i=cl.indexOf(row.cls);t[i]=row.from+1;
-  CUR.levelTrained=t.join('/');CUR.level=CUR.levelTrained;
+// A henchman trains on their own coin; you make up any shortfall, and wait in Hommlet (resting) while they train.
+function trainOne(row,c){
+  c=c||CUR;const hench=c!==CUR,own=hench?ADNDPurse.toGP(purse(c)):0,mine=hench?Math.max(0,row.cost-own):row.cost;
+  if(!ADNDPurse.canAffordGP(purse(CUR),mine)){toast('Training costs '+row.cost.toLocaleString()+' gp'+(hench&&own?' ('+Math.floor(own)+' from their own purse)':'')+'.');return;}
+  if(!hench&&recovering()){toast('You are not fit to train yet.');return;}
+  if(hench&&own>0)setPurse(c,ADNDPurse.deductGP(purse(c),Math.min(own,row.cost)).purse);
+  if(mine>0)setPurse(CUR,ADNDPurse.deductGP(purse(CUR),mine).purse);
+  const weeks=d(3);if(hench)restDays(weeks*7);else{addMinutes(CUR,weeks*7*1440);CUR.restStreak=0;}
+  const cl=clsList(c),t=trainedLevels(c),i=cl.indexOf(row.cls);t[i]=row.from+1;
+  c.levelTrained=t.join('/');c.level=c.levelTrained;
   // hit points: the class's die (or its flat gain past name level) plus Constitution, shared across a multi-class's classes
   let hd=null,adj=0,roll=0,flat=0;
   try{const p=RULES.HIT_DIE_PROGRESSION[row.cls],before=RULES.getHitDiceAtLevel(row.cls,row.from),after=RULES.getHitDiceAtLevel(row.cls,row.from+1);hd=p.dieSize;
     const dice=after.dice-before.dice;flat=after.flatBonus-before.flatBonus;for(let k=0;k<dice;k++)roll+=d(hd);
-    if(dice>0){const cp=conProf();adj=/fighter|paladin|ranger/.test(row.cls)?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment;adj*=dice;}}catch(e){roll=d(8);}
+    if(dice>0){const cp=conProf(c);adj=/fighter|paladin|ranger/.test(row.cls)?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment;adj*=dice;}}catch(e){roll=d(8);}
   let gain=roll+flat+adj;if(cl.length>1)gain=Math.floor(gain/cl.length);gain=Math.max(1,gain);
-  CUR.hpMax=(+(CUR.hpMax||0))+gain;CUR.hpCurrent=curHp()+gain;
+  const hpNow=+(c.hpCurrent!==''&&c.hpCurrent!=null?c.hpCurrent:c.hpMax||0);c.hpMax=(+(c.hpMax||0))+gain;c.hpCurrent=hpNow+gain;
   // saving throws: the best of the character's classes at their trained levels
   if(window.ADNDClassData&&ADNDClassData.getSavingThrows){const best=[99,99,99,99,99];cl.forEach((c,k)=>{const sv=ADNDClassData.getSavingThrows(c,t[k])||[];sv.forEach((v,j)=>{if(v<best[j])best[j]=v;});});
-    ['savePPD','savePP','saveRSW','saveBW','saveSpell'].forEach((f,j)=>{if(best[j]<99)CUR[f]=best[j];});}
-  saveChar(CUR);
+    ['savePPD','savePP','saveRSW','saveBW','saveSpell'].forEach((f,j)=>{if(best[j]<99)c[f]=best[j];});}
+  saveChar(CUR);if(hench)saveRet();
   let title='';try{title=RULES.getLevelTitle(row.cls,t[i]);}catch(e){}
-  card('<div><b class="hit">Trained to '+cap(row.cls.replace('-',' '))+' '+t[i]+'</b>'+(title?' — '+ESC(title):'')+'</div><div class="d">'+weeks+' week'+(weeks>1?'s':'')+' of training · '+row.cost.toLocaleString()+' gp · hit points '+(hd?'d'+hd+' '+roll:'')+(flat?' + '+flat:'')+(adj?sgn(adj)+' Con':'')+(cl.length>1?' ÷ '+cl.length:'')+' = <b>+'+gain+'</b> (max '+CUR.hpMax+')</div>');
-  nar('After '+weeks+' week'+(weeks>1?'s':'')+' of hard training you are now '+(title||('level '+t[i]))+'.');
+  card('<div><b class="hit">'+(hench?ESC(c.characterName)+' trained':'Trained')+' to '+cap(row.cls.replace('-',' '))+' '+t[i]+'</b>'+(title?' — '+ESC(title):'')+'</div><div class="d">'+weeks+' week'+(weeks>1?'s':'')+' of training · '+row.cost.toLocaleString()+' gp'+(hench?' ('+Math.floor(Math.min(own,row.cost))+' from their purse, '+Math.ceil(mine)+' from yours)':'')+' · hit points '+(hd?'d'+hd+' '+roll:'')+(flat?' + '+flat:'')+(adj?sgn(adj)+' Con':'')+(cl.length>1?' ÷ '+cl.length:'')+' = <b>+'+gain+'</b> (max '+c.hpMax+')</div>');
+  nar(hench?'After '+weeks+' week'+(weeks>1?'s':'')+' of training, '+c.characterName+' is now '+(title||('level '+t[i]))+'.':'After '+weeks+' week'+(weeks>1?'s':'')+' of hard training you are now '+(title||('level '+t[i]))+'.');
   hud();
 }
 function trainBody(){
-  const rows=trainingRows();
-  if(!rows.length){const nx=xpNext(CUR);return '<div class="empty" style="padding:8px 0">You have nothing new to learn yet.'+(nx?' Next level at '+nx.toLocaleString()+' XP (you have '+xpTotal(CUR).toLocaleString()+').':'')+'</div>';}
-  return '<div style="font-size:13px;color:var(--tx3);margin-bottom:6px">Training takes 1d3 weeks and costs 1,500 gp × your current level (OSRIC 1.5.6).</div>'+
+  const rows=trainingRows(),hs=party().filter(m=>m.kind==='henchman'&&canTrain(m.ch));
+  let h;
+  if(!rows.length){const nx=xpNext(CUR);h='<div class="empty" style="padding:8px 0">You have nothing new to learn yet.'+(nx?' Next level at '+nx.toLocaleString()+' XP (you have '+xpTotal(CUR).toLocaleString()+').':'')+'</div>';}
+  else h='<div style="font-size:13px;color:var(--tx3);margin-bottom:6px">Training takes 1d3 weeks and costs 1,500 gp × your current level (OSRIC 1.5.6).</div>'+
     rows.map((r,k)=>'<div class="row"><span class="nm">'+cap(r.cls.replace('-',' '))+' '+r.from+' → '+(r.from+1)+(r.ready>r.from+1?' <span style="color:var(--tx3);font-size:12px">(ready for '+r.ready+')</span>':'')+'</span><span class="pr">'+r.cost.toLocaleString()+' gp</span><button class="buy" data-train="'+k+'"'+(ADNDPurse.equivGP(purse(CUR))<r.cost?' disabled title="Not enough coin"':'')+'>Train</button></div>').join('');
+  if(hs.length)h+='<div class="cat">YOUR HENCHMEN</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">They pay from their own purse; you make up the rest, and wait in Hommlet while they train.</div>'+
+    hs.map(m=>trainingRows(m.ch).map((r,k)=>'<div class="row"><span class="nm">'+ESC(m.name)+': '+cap(r.cls.replace('-',' '))+' '+r.from+' → '+(r.from+1)+' <span style="color:var(--tx3);font-size:12px">(their purse '+gpText(m.ch)+' gp)</span></span><span class="pr">'+r.cost.toLocaleString()+' gp</span><button class="buy" data-htrain="'+ESC(m.id)+':'+k+'">Train</button></div>').join('')).join('');
+  return h;
 }
 // trader buys gems and jewellery at their value (appraisal is not modelled yet)
 function sellBody(){
@@ -1473,6 +1861,77 @@ function sellBody(){
 function sellItem(k){
   const t=(CUR.items||[]).filter(i=>i.treasure==='gem'||i.treasure==='jewellery'),i=t[k];if(!i)return;
   CUR.items=CUR.items.filter(x=>x!==i);const p=purse(CUR);p.gp+=+i.value||0;setPurse(CUR,p);saveChar(CUR);logl('Sold '+ESC(i.name)+' for '+(+i.value).toLocaleString()+' gp.');hud();
+}
+
+// ── the inn's Hire tab ──
+let HIRE_VIEW=null;
+const SMALL='style="font-size:12px;color:var(--tx3)"';
+function hireBody(){
+  processArrivals();payDue();
+  if(HIRE_VIEW&&HIRE_VIEW.offer){const app=RET.recruit.applicants.find(a=>a.id===HIRE_VIEW.offer);if(app)return offerBody(app);HIRE_VIEW=null;}
+  const now=nowAbs(),ms=party(),nh=ms.filter(m=>m.kind==='henchman').length,mx=maxHench();
+  let h='<div class="cat">YOUR COMPANY</div>';
+  h+=ms.length?ms.map((m,k)=>{const L=R9.loyalty(CUR,m,now);
+    return '<div class="row"><span class="nm"><b>'+ESC(m.name)+'</b> <span '+SMALL+'>'+ESC(roleOf(m))+' · '+aHp(m)+'/'+aMax(m)+' hp'+(m.recoverUntil&&now<m.recoverUntil?' · recovering':'')+'</span><br>'+
+      '<span '+SMALL+'>'+ESC(L.word.name)+' (loyalty '+L.score+')'+(+m.owedSp?' · <span class="foe">owed '+(m.owedSp/10)+' gp</span>':'')+(m.kind==='soldier'?' · paid until '+ESC(dateText(fromAbs(m.paidUntil))):'')+(m.kind==='henchman'&&canTrain(m.ch)?' · <span class="hit">ready to train</span>':'')+'</span></span>'+
+      '<button class="btn" data-mem="'+k+'">Details</button><button class="btn" data-dis="'+k+'">Dismiss</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">You travel alone.</div>';
+  const ow=owedGp();if(ow>0)h+='<div class="row"><span class="nm">You owe your company '+ow+' gp.</span><button class="buy" id="pay-owed">Pay what you owe</button></div>';
+  h+='<div class="cat">TORCHBEARERS AND PORTERS</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">1 sp a day in the village (Table 2.2.1A). For a dungeon they want triple pay, 3 sp a day, and a quarter share of the treasure, settled when you get back to Hommlet. They go no deeper than the third level.</div>'+
+    ['torchbearer','porter'].map(k=>'<div class="row"><span class="nm"><b>'+R9.STANDARD[k].name+'</b> <span '+SMALL+'>'+ESC(R9.STANDARD[k].blurb)+'</span></span><span class="pr">3 sp a day</span><button class="buy" data-hire="'+k+'">Hire</button></div>').join('');
+  const mk=marketNow().filter(x=>x.n>0);
+  h+='<div class="cat">MEN-AT-ARMS LOOKING FOR WORK THIS MONTH</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">A month’s wage in advance and their kit (Table 2.2.2B). In a dungeon they also want triple daily pay and a quarter share, settled in Hommlet.</div>'+
+    (mk.length?mk.map(x=>{const S9=R9.SOLDIERS[x.type];return '<div class="row"><span class="nm"><b>'+S9.name+'</b> ×'+x.n+'<br><span '+SMALL+'>'+ESC(S9.kitText)+' · AC '+S9.ac+' · move '+(S9.move/10)+'"</span></span><span class="pr">'+S9.wage+' sp a month + '+S9.kit+' gp kit</span><button class="buy" data-sol="'+x.type+'"'+(ADNDPurse.toGP(purse(CUR))<S9.wage/10+S9.kit?' disabled title="Not enough coin"':'')+'>Hire</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">No soldiers in the village want work this month.</div>');
+  const R=RET.recruit,next=R.last!=null?R.last+R9.MONTH:null,can=next==null||now>=next;
+  h+='<div class="cat">HENCHMEN — '+nh+' OF '+mx+' FOR YOUR CHARISMA</div>';
+  if(R.applicants.length)h+=R.applicants.map((a,k)=>{const she=a.ch.sex==='female';return '<div class="row"><span class="nm"><b>'+ESC(a.ch.characterName)+'</b>, '+(she?'a woman':'a man')+(a.ch.race!=='human'?' ('+ESC(a.ch.race)+')':'')+'. Says '+(she?'she':'he')+' is a '+ESC(a.seen.said.toLowerCase())+'.<br><span '+SMALL+'>'+ESC(cap(a.seen.look))+'; '+ESC(a.seen.exp)+'.</span></span><button class="buy" data-offer="'+k+'"'+(nh>=mx?' disabled title="Your Charisma allows no more henchmen"':'')+'>Make an offer</button></div>';}).join('');
+  if(R.pending&&R.pending.length)h+='<div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">Word is out. Anyone interested will come asking over the next few days — be in Hommlet when they do.</span><button class="btn" id="rc-wait">Wait a day</button></div>';
+  if(can)h+='<div style="font-size:13px;color:var(--tx3);margin:4px 0">Spread the word, once a month (2.2.3). Each way after the first takes 5% off the total. Applicants turn up over 2d4 days.</div>'+
+    [['crier','Hire a public crier',10],['notices','Post notices',50],['agents','Use agents',300]].map(([k,l,c])=>'<label class="row" style="cursor:pointer"><span class="nm"><input type="checkbox" data-rc="'+k+'" style="accent-color:#e2b45c"> '+l+'</span><span class="pr">'+c+' gp</span></label>').join('')+
+    '<div class="row"><span class="nm">Stand rounds at the inn <span '+SMALL+'>(1d4% for each 10 gp, up to 50 gp)</span></span><input type="number" id="rc-rounds" min="0" max="50" step="10" value="0" style="width:70px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px;font:inherit"></div>'+
+    '<div style="display:flex;justify-content:flex-end;margin:4px 0"><button class="buy" id="rc-go">Spread the word</button></div>';
+  else h+='<div class="empty" style="padding:4px 0">You last went looking on '+ESC(dateText(fromAbs(R.last)))+'. You can try again on '+ESC(dateText(fromAbs(next)))+'.</div>';
+  return h;
+}
+function offerBody(a){
+  const kit=R9.kitFor(a.classes),min=100*a.level,she=a.ch.sex==='female';
+  return '<div style="line-height:1.5;margin-bottom:8px"><b>'+ESC(a.ch.characterName)+'</b>, '+(she?'a woman':'a man')+(a.ch.race!=='human'?' ('+ESC(a.ch.race)+')':'')+', says '+(she?'she':'he')+' is a '+ESC(a.seen.said.toLowerCase())+'. '+ESC(cap(a.seen.look))+'; '+ESC(a.seen.exp)+'.</div>'+
+    '<div style="font-size:14px;line-height:1.6">The least they will consider: <b>'+min+' gp</b>.<br>Their kit, which you must provide: <b>'+ESC(kit.text)+'</b> ('+kit.cost+' gp).<br>They also expect a half share of treasure, and healing when hurt.</div>'+
+    '<div class="row" style="margin-top:8px"><span class="nm">Gold you offer <span '+SMALL+'>(every 10 gp above the minimum helps)</span></span><input type="number" id="of-gp" min="'+min+'" step="10" value="'+min+'" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px;font:inherit"></div>'+
+    '<label class="row" style="cursor:pointer"><span class="nm"><input type="checkbox" id="of-room" checked style="accent-color:#e2b45c"> Free room and board</span></label>'+
+    '<div id="of-tot" style="font-size:13px;color:var(--tx3);margin:6px 0"></div>'+
+    '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="of-back">Back</button><button class="buy" id="of-go">Make the offer</button></div>';
+}
+function bindHire(p){
+  const re=()=>openPlaceWin(p,'hire');
+  win.querySelectorAll('[data-hire]').forEach(b=>b.onclick=()=>{hireStandard(b.dataset.hire);re();});
+  win.querySelectorAll('[data-sol]').forEach(b=>b.onclick=()=>{hireSoldier(b.dataset.sol);re();});
+  win.querySelectorAll('[data-offer]').forEach(b=>b.onclick=()=>{const a=RET.recruit.applicants[+b.dataset.offer];if(a){HIRE_VIEW={offer:a.id};re();}});
+  win.querySelectorAll('[data-mem]').forEach(b=>b.onclick=()=>memberWin(party()[+b.dataset.mem],p));
+  win.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{const m=party()[+b.dataset.dis];if(!m)return;
+    const ok=await GCCDialog.confirm('Dismiss '+ESC(m.name),ESC(m.name)+' leaves your service'+(+m.owedSp?' (you still owe '+(m.owedSp/10)+' gp, which you will not pay)':'')+'.',{okText:'Dismiss'});if(!ok)return;
+    RET.members=party().filter(x=>x!==m);saveRet();nar(m.name+' takes their leave.');hud();draw();re();});
+  if($('pay-owed'))$('pay-owed').onclick=()=>{party().forEach(m=>{const o=+m.owedSp||0;if(o>0){m.owedSp=0;payMember(m,o);}});saveRet();saveChar(CUR);hud();re();};
+  if($('rc-wait'))$('rc-wait').onclick=()=>{const g=restDays(1);processArrivals();nar('You wait a day at the inn.'+(g?' (+'+g+' hp)':''));hud();re();};
+  if($('rc-go'))$('rc-go').onclick=()=>{const sel={};win.querySelectorAll('[data-rc]').forEach(c=>{if(c.checked)sel[c.dataset.rc]=1;});recruit(sel,+($('rc-rounds').value||0));hud();re();};
+  if($('of-gp')){const a=RET.recruit.applicants.find(x=>x.id===HIRE_VIEW.offer),kit=R9.kitFor(a.classes);
+    const upd=()=>{const g=Math.max(0,Math.floor(+$('of-gp').value||0));$('of-tot').innerHTML='You pay <b>'+(g+kit.cost)+' gp</b> if they accept ('+g+' gp offer + '+kit.cost+' gp kit). Your purse: '+gpText(CUR)+' gp.';};
+    $('of-gp').oninput=upd;upd();
+    $('of-back').onclick=()=>{HIRE_VIEW=null;re();};
+    $('of-go').onclick=()=>{const g=Math.floor(+$('of-gp').value||0);if(g<100*a.level){toast('They will not consider less than '+100*a.level+' gp.');return;}const r=makeOffer(a,g,$('of-room').checked);if(r===null)return;HIRE_VIEW=null;hud();re();};
+  }
+}
+function memberWin(m,back){
+  if(!m)return;const L=R9.loyalty(CUR,m,nowAbs()),st=aStat(m),c=m.ch;
+  const ab=c?[['STR',strText(c)],['INT',c.int],['WIS',c.wis],['DEX',c.dex],['CON',c.con],['CHA',c.cha]]:null;
+  const body=(ab?'<div class="ab-grid" style="margin-bottom:10px">'+ab.map(([l,v])=>'<div class="ab"><div class="l">'+l+'</div><div class="v">'+ESC(v||'—')+'</div></div>').join('')+'</div>':'')+
+    '<div class="kv"><span>Hit points</span><b>'+aHp(m)+' / '+aMax(m)+'</b><span>Armour class</span><b>'+st.ac+(c&&c.armorWorn?' ('+ESC(c.armorWorn)+')':'')+'</b>'+
+    '<span>Fights with</span><b>'+ESC(st.melee.name)+' '+ESC(st.melee.dmg)+(st.ranged?' · '+ESC(st.ranged.name)+' '+ESC(st.ranged.dmg)+' ('+m.ammo+' shots left)':'')+'</b>'+
+    (c?'<span>Alignment</span><b>'+ESC(c.alignment||'—')+'</b><span>Experience</span><b>'+xpTotal(c).toLocaleString()+(canTrain(c)?' — ready to train':'')+'</b><span>Their purse</span><b>'+gpText(c)+' gp</b>':'<span>Fights won</span><b>'+(+m.battles||0)+'</b>')+
+    '<span>In your service since</span><b>'+ESC(dateText(fromAbs(m.hiredAbs)))+'</b></div>'+
+    '<div class="cat" style="margin-top:8px">LOYALTY — '+ESC(L.word.name.toUpperCase())+' ('+L.score+')</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">'+ESC(L.word.text)+' Checked as morale in a fight (OSRIC 2.2.4).</div>'+
+    '<div class="kv">'+L.parts.map(([l,v])=>'<span>'+ESC(l)+'</span><b>'+(v>0&&l!=='Base'?'+':'')+v+'</b>').join('')+'</div>';
+  winShell(m.name,roleOf(m),body,'<div class="win-f"><button class="btn" id="mem-back">Back</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',440);bindClose();
+  $('mem-back').onclick=()=>{if(back)openPlaceWin(back,'hire');else closeWin();};
 }
 
 // ── windows ──
@@ -1488,18 +1947,21 @@ function bindClose(){win.querySelectorAll('[data-close]').forEach(b=>b.onclick=c
 function openPlaceWin(p,tab){
   openPlace=p;
   if(p.kind==='inn'){
-    const T=tab||'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['train','Training'+(canTrain()?' ●':'')],['rumours','Rumours'],['hire','Hire']].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+    if(tab!=='hire')HIRE_VIEW=null;
+    const T=tab||'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['train','Training'+(canTrain()||party().some(m=>m.kind==='henchman'&&canTrain(m.ch))?' ●':'')],['rumours','Rumours'],['hire','Hire']].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
     const unpriced=n=>'<div class="row"><span class="nm">'+n+'</span><span class="pr">[PRICE]</span><button class="buy" disabled title="The GM has not set this price yet">Take</button></div>';
     let body;
     if(T==='room')body=unpriced('Common room, one night')+unpriced('Private room, one night')+'<div class="row"><span class="nm">Stable and feed a horse</span><span class="pr">[PRICE]</span><button class="buy" disabled>No horse</button></div>';
     else if(T==='food')body=unpriced('Hot meal')+unpriced('Ale, a tankard')+unpriced('Wine, a cup');
     else if(T==='train')body=trainBody();
     else if(T==='rumours')body='<div class="empty" style="padding:8px 0">The innkeeper shrugs. “Quiet of late.” <br>(No rumours written yet.)</div>';
-    else body='<div class="empty" style="padding:8px 0">Nobody here is looking for work tonight. <br>(Hirelings come in a later update.)</div>';
+    else body=hireBody();
     const hurt=+(CUR.hpCurrent||CUR.hpMax||0)<+(CUR.hpMax||0);
-    winShell(p.name,p.greet,body,'<div class="note">'+(hurt?'You are hurt. Resting a full day heals by the OSRIC rest rule — use Rest (6).':'You are unhurt.')+'</div>'+pursFoot(),tabs);
+    winShell(p.name,p.greet,body,(T==='hire'?'':'<div class="note">'+(hurt?'You are hurt. Resting a full day heals by the OSRIC rest rule — use Rest (6).':'You are unhurt.')+'</div>')+pursFoot(),tabs,T==='hire'?520:null);
     win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();
-    win.querySelectorAll('[data-train]').forEach(b=>b.onclick=()=>{const r=trainingRows()[+b.dataset.train];if(r){trainOne(r);openPlaceWin(p,'train');}});return;
+    win.querySelectorAll('[data-train]').forEach(b=>b.onclick=()=>{const r=trainingRows()[+b.dataset.train];if(r){trainOne(r);openPlaceWin(p,'train');}});
+    win.querySelectorAll('[data-htrain]').forEach(b=>b.onclick=()=>{const [id,k]=b.dataset.htrain.split(':'),m=party().find(x=>x.id===id),r=m&&trainingRows(m.ch)[+k];if(r){trainOne(r,m.ch);openPlaceWin(p,'train');}});
+    if(T==='hire')bindHire(p);return;
   }
   if(p.kind==='shop'){
     const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/')[0].trim();
@@ -1547,7 +2009,7 @@ function openWin(kind){
     const items=(c.items||[]).filter(i=>i&&i.name);
     const L=loadInfo(),pu=purse(c),pend=pendingValue();
     const coinRows=['pp','gp','ep','sp','cp'].filter(k=>pu[k]).map(k=>'<div class="row"><span class="nm">'+pu[k].toLocaleString()+' '+k+'</span><span class="pr" style="color:var(--tx3)">'+Math.round(pu[k]/10)+' lb</span>'+(CB?'':'<button class="btn" data-dropc="'+k+'">Drop…</button>')+'</div>').join('');
-    winShell('Inventory',items.length+' items carried · '+Math.round(L.w/10)+' lb · '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'")':''),
+    winShell('Inventory',items.length+' items carried · '+Math.round(L.w/10)+' lb'+(porterCap()?' after porters':'')+' · '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'")':''),
       (coinRows?'<div class="cat">COIN</div>'+coinRows:'')+'<div class="cat">PACK</div>'+(items.length?items.map((i,n)=>'<div class="row"><span class="nm">'+ESC(i.name)+(i.value?' <span style="color:var(--tx3);font-size:12px">'+(+i.value).toLocaleString()+' gp</span>':'')+'</span><span class="pr">'+(+i.qty>1&&!/\(\d+/.test(i.name)?'×'+ESC(i.qty):'')+'</span>'+(/torch/i.test(i.name)?'<button class="buy" data-torch>'+(torchLit?'Put out':'Light')+'</button>':'')+(i.treasure&&!CB?'<button class="btn" data-dropi="'+n+'">Drop</button>':'')+'</div>').join(''):'<div class="empty">Your pack is empty.</div>')+
       (pend?'<div class="note" style="margin-top:8px">Treasure worth '+pend.toLocaleString()+' gp will count as experience once you bring it to Hommlet.</div>':''),pursFoot(),'',420);
     bindClose();const t=win.querySelector('[data-torch]');if(t)t.onclick=()=>{toggleTorch();openWin('inv');};
@@ -1573,7 +2035,7 @@ function openWin(kind){
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
       (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
-    const done=(t,g)=>{torchLit=false;nar(t);logl(t+(g?' +'+g+' hp.':''));closeWin();hud();draw();};
+    const done=(t,g)=>{torchLit=false;nar(t);logl(t+(g?' +'+g+' hp.':''));if(SC==='hommlet')processArrivals();closeWin();hud();draw();};
     $('rest-night').onclick=()=>{const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);done('You sleep through the night and wake at first light.',0);};
     $('rest-day').onclick=()=>{const g=restDays(1);done('You rest for a full day.',g);};
     $('rest-week').onclick=()=>{const g=restDays(7);done('You rest for a week.',g);};
@@ -1596,14 +2058,14 @@ $('w-menu').onclick=e=>{const b=e.target.closest('[data-menu]');if(!b)return;$('
 async function enterWorld(id){
   const c=roster().find(x=>String(x._id)===String(id));if(!c)return;
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
-  CUR=c;show('world');
+  CUR=c;show('world');loadRet();
   history.replaceState(null,'',location.pathname+'?enter=1');
   CB=null;const sc=whereOf(c),pos=lj(posKey(c,sc));
   try{await loadScene(sc,pos&&pos.level);}catch(e){toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
   if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}
   tok.x=Math.floor(tok.x)+.5;tok.y=Math.floor(tok.y)+.5;
-  follow=true;lastBldg=bldgAt(tok.x,tok.y);
+  follow=true;lastBldg=bldgAt(tok.x,tok.y);placeParty();
   const saved=lj('gcc-feed-'+c._id);FEED.local=saved&&saved.local||[];FEED.log=saved&&saved.log||[];FEED.party=[];
   const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
