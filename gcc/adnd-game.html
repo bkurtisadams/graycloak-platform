@@ -106,6 +106,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .menu.on{display:flex}
 .menu button,.menu a{text-align:left;padding:9px 14px;font-size:14px;color:var(--tx);background:none;border:0}
 .menu button:hover,.menu a:hover{background:var(--chip)}
+.gcc-dlg-overlay{--bg:#0f0c09;--bg2:#2b2117;--bg-card:#1d1711;--bg-section:#221a12;--brd:#8a6a3a;--brd-lt:#4d3b24;--tx:#eadfc6;--tx2:#cdbf9f;--tx3:#a8977a;--accent:#d9a441;--accent-dim:#8a6a3a;--red:#b3392b;--green:#5a9a5a;--hover-bg:#2a2117;--fb:Alegreya,serif;--fd:Cinzel,serif;--fsc:'Alegreya SC',serif;--gcc-dlg-top:160px}
+.gcc-dlg-overlay .gcc-dlg-title{color:#f4ead2}
+.gcc-dlg-overlay .gcc-dlg-btn{font-size:13px;padding:6px 16px}
 .toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(20,15,10,.94);border:1px solid #8a6a3a;border-radius:4px;padding:8px 16px;font-size:14px;z-index:8;display:none}
 </style>
 </head>
@@ -203,8 +206,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-equipment.js?v=5608a5e8"></script>
 <script src="adnd-purse.js?v=79a6957f"></script>
 <script>
-// adnd-game.html v0.1.0 — 2026-12-05 — lobby + world screen (Hommlet) for the AD&D/OSRIC game
-window.GCC_VERSION='adnd-game v0.1.0';
+// adnd-game.html v0.1.1 — 2026-12-05 — lobby + world screen (Hommlet) for the AD&D/OSRIC game
+// v0.1.1: dark dialogs; lobby Delete records a sync tombstone; duplicate copies labelled with save date.
+window.GCC_VERSION='adnd-game v0.1.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char',SCENE_ID='hommlet';
 const MAP_HEX='N4-96';
@@ -217,8 +221,8 @@ const cap=s=>s?String(s).charAt(0).toUpperCase()+String(s).slice(1):'';
 // ── characters ──
 function allChars(){return (GCC.load&&GCC.load(CHARS_KEY))||lj(CHARS_KEY)||[];}
 function roster(){
-  const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid;
-  return allChars().filter(c=>!c.ownerUid||!uid||c.ownerUid===uid);
+  const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set();
+  return allChars().filter(c=>c&&(!c.ownerUid||!uid||c.ownerUid===uid)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
 }
 function saveChar(c){
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
@@ -259,10 +263,12 @@ function renderLobby(){
   if(list.length&&!list.some(c=>String(c._id)===String(lbSel)))lbSel=list[0]._id;
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null;
   $('lb-acct').textContent=u?(u.email||'Signed in'):'Not signed in';
+  const sig=c=>[c.characterName,c.characterClass,c.level,c.race].join('|').toLowerCase(),dupes={};list.forEach(c=>{dupes[sig(c)]=(dupes[sig(c)]||0)+1;});
+  const savedOn=c=>{const t=c._saved||c._updated||c.updatedAt;const d=t?new Date(t):null;return d&&!isNaN(d)?d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'date unknown';};
   $('lb-list').innerHTML=list.length?list.map(c=>{
     const k=lj(clockKey(c)),hurt=c.hpMax&&c.hpCurrent!==''&&c.hpCurrent!=null&&+c.hpCurrent<+c.hpMax;
     const where=lj(posKey(c))?'Hommlet':'Not yet in the world';
-    return '<button class="lb-char'+(String(c._id)===String(lbSel)?' on':'')+'" data-id="'+ESC(c._id)+'"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span><span class="s2"'+(hurt?' style="color:#c9774f"':'')+'>'+ESC(where)+(hurt?' · wounded '+ESC(c.hpCurrent)+'/'+ESC(c.hpMax)+' hp':'')+(k?' · '+ESC(dateText(k)):'')+'</span></span></button>';
+    return '<button class="lb-char'+(String(c._id)===String(lbSel)?' on':'')+'" data-id="'+ESC(c._id)+'"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span><span class="s2"'+(hurt?' style="color:#c9774f"':'')+'>'+ESC(where)+(hurt?' · wounded '+ESC(c.hpCurrent)+'/'+ESC(c.hpMax)+' hp':'')+(k?' · '+ESC(dateText(k)):'')+'</span>'+(dupes[sig(c)]>1?'<span class="s2" style="color:#d9a441">Duplicate copy · saved '+ESC(savedOn(c))+'</span>':'')+'</span></button>';
   }).join(''):'<div class="empty">No characters yet. Create your first one below.</div>';
   $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{lbSel=b.dataset.id;renderLobby();});
   $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.ondblclick=()=>enterWorld(b.dataset.id));
@@ -294,6 +300,7 @@ function renderLobby(){
 async function deleteChar(c){
   const ok=await GCCDialog.confirm('Delete character','Delete '+ESC(c.characterName||'this character')+'? This cannot be undone.',{okText:'Delete',danger:true});
   if(!ok)return;
+  if(typeof GCCSync!=='undefined'&&GCCSync.recordListDeletes)GCCSync.recordListDeletes(CHARS_KEY,[c._id]);
   const list=allChars().filter(x=>String(x._id)!==String(c._id));
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
   try{localStorage.removeItem(posKey(c));localStorage.removeItem(clockKey(c));}catch(e){}
