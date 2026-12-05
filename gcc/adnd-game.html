@@ -195,7 +195,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
       <button data-menu="lobby">Return to character select</button>
       <button data-menu="sheet">Open full character sheet</button>
       <button data-menu="keys">Keys and controls</button>
-      <button data-menu="gm" id="gm-menu" style="display:none">GM tools (G)</button>
+      <button data-menu="gm" id="gm-menu">GM tools (G)</button>
       <a href="index.html">Leave to the Campaign Corner</a>
     </div>
   </div>
@@ -244,7 +244,8 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.7.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.7.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.7.1: GM tools always listed in the ≡ menu; choosing it turns GM mode on (with a confirm) if it is off.
 // v0.7.0: GM tools (?gm=1; G or the GM button) — edit any character or henchman's identity, abilities, HP, AC,
 //         saves, coin and gear; heal; give XP and train; invulnerable (you or company); see everything; win or end a
 //         fight; teleport by click or to any scene and level; advance time; reveal doors; restock monsters;
@@ -270,7 +271,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.7.0';
+window.GCC_VERSION='adnd-game v0.7.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2215,8 +2216,8 @@ win.addEventListener('mousedown',e=>{const h=e.target.closest('.win-h');if(!h||e
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openWin(b.dataset.open));
 $('w-menu-btn').onclick=()=>$('w-menu').classList.toggle('on');
 $('gm-btn').onclick=()=>gmWin();
-$('w-menu').onclick=e=>{const b=e.target.closest('[data-menu]');if(!b)return;$('w-menu').classList.remove('on');
-  if(b.dataset.menu==='gm'){gmWin();return;}
+$('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)return;$('w-menu').classList.remove('on');
+  if(b.dataset.menu==='gm'){if(!isGM()){if(GCCDialog.confirm&&!(await GCCDialog.confirm('Turn on GM mode?','GM tools let you edit characters, heal, resurrect, teleport and more. This turns them on in this browser; open the page with ?gm=0 to turn them off.')))return;try{localStorage.setItem(GM_KEY,'1');}catch(e){}$('gm-btn').style.display='';}gmWin();return;}
   if(b.dataset.menu==='lobby'){if(CB){toast('Not in the middle of a fight.');return;}show('lobby');history.replaceState(null,'',location.pathname);renderLobby();}
   else if(b.dataset.menu==='sheet')location.href='adnd.html?id='+encodeURIComponent(CUR._id);
   else if(b.dataset.menu==='keys')winShell('Keys and controls','',
@@ -2384,7 +2385,7 @@ async function gmJump(sc,lv){
 (function boot(){
   const q=new URLSearchParams(location.search);
   try{if(q.get('gm')==='1')localStorage.setItem(GM_KEY,'1');else if(q.get('gm')==='0')localStorage.removeItem(GM_KEY);}catch(e){}
-  $('gm-btn').style.display=$('gm-menu').style.display=isGM()?'':'none';
+  $('gm-btn').style.display=isGM()?'':'none';
   const act=localStorage.getItem(ACTIVE_KEY);
   if(q.get('enter')&&act&&roster().some(c=>String(c._id)===String(act))){enterWorld(act);return;}
   show('lobby');renderLobby();
