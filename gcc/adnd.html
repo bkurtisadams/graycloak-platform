@@ -30,6 +30,8 @@ body{min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--fb
 .adnd-hdr-btns{display:flex;gap:3px;align-items:center;flex-wrap:wrap}
 .hdr-btn{padding:3px 7px;font-size:9px;background:#2a3a4a;border:1px solid #4a6a7a;color:#ccc;border-radius:2px;cursor:pointer;font-family:var(--fb);font-weight:700}
 .hdr-btn:hover{border-color:#d4a843;background:#3a4a5a}
+a.hdr-btn{text-decoration:none;display:inline-block;line-height:1.6}
+.hdr-back{border-color:#d4a843;color:#d4a843;margin-right:10px}
 .adnd-ftr{font-size:8px;color:#3a5a70;text-align:center;padding:6px;background:var(--bg2);border-top:1px solid #8ab4d0}
 .sheet-wrap{flex:1;overflow-y:auto;overflow-x:auto;padding:10px}
 .sheet{width:100%;max-width:740px;min-width:360px;margin:0 auto;background:var(--paper);border:2px solid var(--ink);padding:10px 14px 8px;position:relative;overflow:hidden}
@@ -306,7 +308,7 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <div class="gcc-tools-overlay" id="gcc-tools-overlay"></div>
 
 <div class="adnd-hdr"><div class="adnd-hdr-in">
-  <div><div class="adnd-logo-title">AD&D 1ST EDITION</div><div class="adnd-logo-sub">Character Record</div></div>
+  <div style="display:flex;align-items:center"><a class="hdr-btn hdr-back" href="adnd-game.html" title="Back to the game's character lobby">◂ GAME LOBBY</a><div><div class="adnd-logo-title">AD&D 1ST EDITION</div><div class="adnd-logo-sub">Character Record</div></div></div>
   <div class="adnd-hdr-btns">
     <button class="hdr-btn" id="btn-roll-stats">ROLL</button>
     <button class="hdr-btn" id="btn-shop">SHOP</button>
@@ -747,6 +749,8 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="adnd-equipment.js?v=5608a5e8"></script>
 <script src="adnd-purse.js?v=79a6957f"></script>
 <script>
+// adnd.html sheet v1.1.0 — 2026-12-05: ?new=1 opens a blank sheet; ROLL → Race & Class always starts a new
+// character; SAVE asks before replacing a different character; header link back to the game lobby.
 const STORAGE_KEY=GCC.KEYS.add1eChars;
 const AUTOSAVE_KEY='gcc_add1e_autosave';
 let CHAR={};
@@ -1769,7 +1773,17 @@ function saveChar(){
     }
     }catch(e){MPDialog.alert('Error','Failed: '+e.message);}
   }
-  if(idx>=0){
+  const oldName=idx>=0?(chars[idx].characterName||'Unnamed'):'';
+  if(idx>=0&&oldName!==CHAR.characterName){
+    // The sheet was loaded from another character. Never replace it without asking.
+    MPDialog.choose('Save "'+CHAR.characterName+'"',[
+      {label:'Save as a new character',desc:'"'+oldName+'" stays saved as it is.'},
+      {label:'Replace "'+oldName+'"',desc:'Rename that character to "'+CHAR.characterName+'" and overwrite it.'}
+    ],{intro:'This sheet was loaded from "'+oldName+'".'}).then(i=>{
+      if(i===0){CHAR._id=GCC.genId?GCC.genId('add'):('add_'+Date.now());saveChar();}
+      else if(i===1)doSave();
+    });
+  }else if(idx>=0){
     MPDialog.confirm('Overwrite','Overwrite existing save of "'+CHAR.characterName+'"?',{okText:'Overwrite',cancelText:'Cancel'}).then(ok=>{if(ok)doSave();});
   }else{doSave();}
 }
@@ -1813,7 +1827,8 @@ function loadChar(){
     });
   },100);
 }
-function newChar(){MPDialog.confirm('New Character','Clear all fields?',{okText:'Clear',cancelText:'Cancel',danger:true}).then(ok=>{if(!ok)return;CHAR={};document.querySelectorAll('[data-field]').forEach(el=>{el.value='';});populateAll();autosave();});}
+function blankSheet(){CHAR={};document.querySelectorAll('[data-field]').forEach(el=>{el.value='';});populateAll();autosave();}
+function newChar(){MPDialog.confirm('New Character','Clear all fields?',{okText:'Clear',cancelText:'Cancel',danger:true}).then(ok=>{if(!ok)return;blankSheet();});}
 function deleteChar(){if(!CHAR._id){MPDialog.alert('Delete','Not saved yet.');return;}MPDialog.confirm('Delete','"'+(CHAR.characterName||'Unnamed')+'"?',{okText:'Delete',cancelText:'Cancel',danger:true}).then(ok=>{if(!ok)return;const chars=getAllChars();const idx=chars.findIndex(c=>c._id===CHAR._id);if(idx>=0){chars.splice(idx,1);localStorage.setItem(STORAGE_KEY,JSON.stringify(chars));if(typeof GCCSync!=='undefined'&&GCCSync.notifySync)GCCSync.notifySync(STORAGE_KEY);}CHAR={};document.querySelectorAll('[data-field]').forEach(el=>{el.value='';});populateAll();autosave();});}
 function exportChar(){collectFields();const b=new Blob([JSON.stringify(CHAR,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(CHAR.characterName||'char').replace(/[^a-zA-Z0-9]/g,'_')+'.json';a.click();}
 function importChar(){const inp=document.createElement('input');inp.type='file';inp.accept='.json';inp.onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=ev=>{try{CHAR=JSON.parse(ev.target.result);populateAll();autosave();MPDialog.alert('Imported','"'+(CHAR.characterName||'Unnamed')+'" loaded.');}catch(err){MPDialog.alert('Error','Invalid JSON.');}};r.readAsText(f);};inp.click();}
@@ -2562,6 +2577,13 @@ document.addEventListener('change',e=>{
 (function(){
   function loadAndPopulate(){
     const p=new URLSearchParams(window.location.search);const id=p.get('id');
+    if(p.get('new')){
+      // "Create new character" from the game lobby: start blank, and open the roller.
+      try{localStorage.removeItem(AUTOSAVE_KEY);}catch(e){}CHAR={};populateAll();
+      history.replaceState(null,'',location.pathname);
+      setTimeout(()=>{const b=document.getElementById('btn-roll-stats');if(b)b.click();},300);
+      return;
+    }
     if(id){
       const ch=getAllChars().find(c=>c._id===id);
       if(ch)CHAR=JSON.parse(JSON.stringify(ch));
@@ -2719,7 +2741,21 @@ document.addEventListener('change',e=>{
   backBtn.addEventListener('click',()=>showStage('roll'));
   raceSel.addEventListener('change',refreshClasses);
 
-  buildGo.addEventListener('click',()=>{
+  // Race & Class builds a NEW character. If the sheet already holds one, start a blank sheet first
+  // so nothing (id, armour, items, XP) carries over from it.
+  buildGo.addEventListener('click',async()=>{
+    const cur=(typeof CHAR!=='undefined'&&CHAR)||{};
+    if(cur._id||cur.characterName){
+      const saved=cur._id&&getAllChars().some(c=>c._id===cur._id);
+      overlay.style.display='none';   // the roller sits above the dialog layer; hide it while asking
+      const ok=await MPDialog.confirm('New character',
+        (saved?'This makes a new character. "'+(cur.characterName||'Unnamed')+'" stays saved as it is.'
+              :'This makes a new character. Unsaved changes to "'+(cur.characterName||'this sheet')+'" will be lost.'),
+        {okText:'Make new character',cancelText:'Cancel'});
+      overlay.style.display='flex';
+      if(!ok)return;
+      blankSheet();
+    }
     const race=raceSel.value, sex=sexSel.value, val=classSel.value;
     const isMulti=val.indexOf('mc:')===0;
     const comps=isMulti?val.slice(3).split('/'):[val];
