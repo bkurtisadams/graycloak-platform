@@ -241,11 +241,13 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=5608a5e8"></script>
 <script src="adnd-purse.js?v=79a6957f"></script>
-<script src="adnd-monsters.js?v=15a77185"></script>
+<script src="adnd-monsters.js?v=d6c7358b"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=eda9f41d"></script>
 <script>
-// adnd-game.html v0.8.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.9.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.9.0: the abbey (Gnarley Forest, 60 miles east): map from the Foundry scene, roofs that lift room by room, orcs,
+//         giant spider, giant rats and grey ooze; travel by the day for long roads (spells regained on the way).
 // v0.8.1: hirelings have their own alignment (DMG NPC table, d10), shown on their card and counted in loyalty.
 // v0.8.0: spellcasting — Spells window (B): slots from the kernel, memorizing after 8 hours' rest, casting outside a fight;
 //         Cast on the combat bar for you and henchmen: casting time in segments, spells lost when the caster is hit;
@@ -279,7 +281,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.8.1';
+window.GCC_VERSION='adnd-game v0.9.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -289,7 +291,10 @@ const SCENES={
   hommlet:{name:'Hommlet',file:'maps/hommlet_scene.json',ground:'maps/hommlet_ground.webp',start:{x:36.5,y:53.5},lobbyPx:16.5,
     henchPool:3},   // GM number: adventurers in or near Hommlet who might take service (GMG 2.2.3 Demographics)
   moathouse:{name:'The Moathouse',file:'maps/moathouse_scene.json',ground:'maps/moathouse_ground.webp',encounters:'maps/moathouse_encounters.json',
-    start:{level:'1st-floor',x:20.5,y:40.5},lobbyPx:33,levelNames:{'1st-floor':'Ground floor',dungeon:'Cellar','2nd-floor':'Upper floor'}}
+    start:{level:'1st-floor',x:20.5,y:40.5},lobbyPx:33,cols:52,rows:42,levelNames:{'1st-floor':'Ground floor',dungeon:'Cellar','2nd-floor':'Upper floor'}},
+  // the abbey in the Gnarley Forest, about 60 miles east of Hommlet (GM, Dec 2026): the Greyhawk Wars campaign's first dungeon
+  abbey:{name:'The Abbey',file:'maps/abbey_scene.json',ground:'maps/abbey_ground.webp',encounters:'maps/abbey_encounters.json',
+    start:{level:'abbey',x:14.5,y:36.5},lobbyPx:33,cols:28,rows:38,miles:60}
 };
 let SC='hommlet',LV=null;
 const ESC=s=>{const d=document.createElement('div');d.textContent=(s==null?'':String(s));return d.innerHTML;};
@@ -358,9 +363,9 @@ function renderLobby(){
   const c=list.find(x=>String(x._id)===String(lbSel));
   $('lb-date').textContent='The Flanaess · '+dateText(c?getClock(c):START);
   const wsc=c?whereOf(c):'hommlet',SD=SCENES[wsc],pos=c&&lj(posKey(c,wsc));
-  const px=pos?pos.fx*100:SD.start.x,py=pos?pos.fy*100:SD.start.y,pps=SD.lobbyPx,cols=wsc==='hommlet'?100:52;
+  const px=pos?pos.fx*100:SD.start.x,py=pos?pos.fy*100:SD.start.y,pps=SD.lobbyPx,cols=wsc==='hommlet'?100:(SD.cols||52);
   const bg=$('lb-bg');bg.style.backgroundImage='url('+SD.ground+')';bg.style.backgroundSize=Math.round(cols*pps)+'px auto';
-  bg.style.backgroundPosition='calc(50% - '+Math.round((px-cols/2)*pps)+'px) calc(50% - '+Math.round((py-cols/2*(wsc==='hommlet'?1:42/52))*pps)+'px)';
+  bg.style.backgroundPosition='calc(50% - '+Math.round((px-cols/2)*pps)+'px) calc(50% - '+Math.round((py-cols/2*(wsc==='hommlet'?1:(SD.rows||42)/(SD.cols||52)))*pps)+'px)';
   if(!c){$('lb-mid').innerHTML='<div style="font-size:17px;color:#d8caa9;margin-bottom:120px;text-shadow:0 2px 8px #000">Roll up a hero to begin.</div>';$('lb-sheet').innerHTML='<div class="empty">No character selected.</div>';return}
   const hp0=wsc==='hommlet'&&pos?lobbyPlace(pos.fx*100,pos.fy*100):null;
   const place=wsc!=='hommlet'?SD.name.toUpperCase()+(pos&&pos.level&&SD.levelNames?' · '+SD.levelNames[pos.level].toUpperCase():''):hp0?hp0.name.toUpperCase()+' · HOMMLET':'HOMMLET';
@@ -409,6 +414,9 @@ const HOMMLET_PLACES=[
   {id:'druid',name:"Druid's dwelling",x:59.9,y:67.9,kind:'shop',shop:'temple',greet:'Herbs hang drying from the rafters.',npc:'Druid',hello:'“Healing has its price, and its season. What ails you?”'},
   {id:'road',name:'Road out of Hommlet',label:'Road out of Hommlet →',x:97.5,y:50.4,kind:'exit'}
 ];
+const ABBEY_PLACES=[
+  {id:'road',name:'Road back to Hommlet',label:'Road to Hommlet ↓',x:14.5,y:37.6,kind:'exit',level:'abbey'}
+];
 const MOATHOUSE_PLACES=[
   {id:'track',name:'Track back to Hommlet',label:'Track to Hommlet ↓',x:20.5,y:41.4,kind:'exit',level:'1st-floor'}
 ];
@@ -437,7 +445,10 @@ async function loadScene(sc,lv){
   if(R.levels){
     const L=R.levels.find(x=>x.id===lv)||R.levels.find(x=>x.id===SCENES[sc].start.level)||R.levels[0];LV=L.id;
     S={cols:R.cols,rows:R.rows,ftPerSquare:R.ftPerSquare,walls:L.walls,doors:L.doors,lights:L.lights,image:L.image,dark:L.dark,stairs:R.stairs.filter(t=>t.levels.includes(L.id))};
-    ROOM=null;ROOFS=null;PLACES=MOATHOUSE_PLACES.filter(p=>!p.level||p.level===LV);
+    ROOM=null;ROOFS=null;PLACES=(sc==='abbey'?ABBEY_PLACES:MOATHOUSE_PLACES).filter(p=>!p.level||p.level===LV);
+    if(R.rooms){S.rooms=R.rooms;ROOM=new Int16Array(S.cols*S.rows);let ri=0;R.rooms.rle.forEach(([v,n])=>{ROOM.fill(v,ri,ri+n);ri+=n;});
+      if(R.rooms.groups){const ids=new Set(ROOM);ids.forEach(i=>{if(!i)return;const g=R.rooms.groups.find(a=>a.includes(i));GROUPS[i]=new Set(g||[i]);});}}
+    if(R.roofs)ROOFS=await loadImg(R.roofs).catch(()=>null);
     UNDER=L.id==='2nd-floor'?await loadImg(SCENES[sc].ground):null;
   }else{
     LV=null;S=R;S.stairs=[];PLACES=HOMMLET_PLACES;UNDER=null;
@@ -653,7 +664,7 @@ function finishWalk(squares,then){
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
   if(squares){addMinutes(CUR,mins);logl('Walked '+ft+' ft ('+(Math.round(mins*10)/10)+' min).');}
   const b=bldgAt(tok.x,tok.y);
-  if(b!==lastBldg){lastBldg=b;const pl=placeAt(tok.x,tok.y);if(pl){nar('You step into the '+pl.name+'. '+pl.greet);if(pl.npc)say('local','<div><b style="color:var(--npc)">'+ESC(pl.npc)+':</b> '+ESC(pl.hello)+'</div>');}else if(b==null)nar('You step back out into the village.');}
+  if(b!==lastBldg){lastBldg=b;const pl=placeAt(tok.x,tok.y);if(pl){nar('You step into the '+pl.name+'. '+pl.greet);if(pl.npc)say('local','<div><b style="color:var(--npc)">'+ESC(pl.npc)+':</b> '+ESC(pl.hello)+'</div>');}else if(b!=null&&S.rooms&&S.rooms.names&&S.rooms.names[b])nar('You enter the '+S.rooms.names[b]+'.');else if(b==null)nar(SC==='hommlet'?'You step back out into the village.':'You step back outside.');}
   hud();draw();if(then)then();
 }
 function reachable(){
@@ -758,11 +769,14 @@ function doSearch(){
 function leaveTown(p){
   if(recovering()){recoveringWin();return;}
   if(SC==='moathouse'){travelTo('hommlet',{x:95.5,y:50.5},'You follow the overgrown track back west to Hommlet.');return;}
+  if(SC==='abbey'){travelTo('hommlet',{x:95.5,y:50.5},'You leave the abbey and take the forest paths west, out of the Gnarley and back along the road to Hommlet.');return;}
   winShell('The road east','Where are you headed?',
     '<div class="row"><span class="nm"><b>The ruined moathouse</b><br><span style="font-size:13px;color:var(--tx3)">A rutted track east into the marsh. About an hour on foot. Folk say bandits use it now.</span></span><button class="buy" id="go-mh">Go</button></div>'+
+    '<div class="row"><span class="nm"><b>The old abbey</b><br><span style="font-size:13px;color:var(--tx3)">About 60 miles east, in the Gnarley Forest — two or three days on foot. Deserted since the bandits there were driven out, years ago.</span></span><button class="buy" id="go-ab">Go</button></div>'+
     '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">Travel the Flanaess hex by hex.</span></span><button class="buy" id="go-map">Open</button></div>',
     '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
   $('go-mh').onclick=()=>{closeWin();travelTo('moathouse',SCENES.moathouse.start,'You take the track east into the marsh. After an hour the moathouse rises out of the reeds, its walls black with moss.');};
+  $('go-ab').onclick=()=>{closeWin();travelTo('abbey',SCENES.abbey.start,'You take the road east and then forest paths deep into the Gnarley. On the third day the abbey’s grey walls show through the trees.');};
   $('go-map').onclick=()=>{nar('You take the road east out of Hommlet.');setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
 }
 async function travelTo(sc,at,text){
@@ -773,8 +787,10 @@ async function travelTo(sc,at,text){
   tok.x=Math.floor(at.x)+.5;tok.y=Math.floor(at.y)+.5;lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();
   // an hour at your full movement; longer when you, or the slowest of your company, are slower
   const slow=Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10));
-  const mins=Math.round(60*baseMove()/Math.max(1,slow));
-  addMinutes(CUR,mins);savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' ('+(mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
+  // a long road (the abbey, 60 miles): miles a day = move in inches × 2 (OSRIC MR ÷ 5 on normal terrain), camping on the way
+  const miles=SCENES[sc].miles||SCENES[prev].miles||0;
+  const mins=miles?Math.round(miles/(Math.max(1,slow)*2)*1440):Math.round(60*baseMove()/Math.max(1,slow));
+  addMinutes(CUR,mins);if(mins>=1440)restSpells();savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' ('+(mins>=2880?(Math.round(mins/720)/2)+' days':mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(miles?(slow<12?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):''):mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
   if(sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
   resize();hud();
@@ -799,7 +815,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const ME=()=>({x:tok.x,y:tok.y});
 async function loadFoes(){
   FOES=[];const E=SCENES[SC].encounters;if(!E||!window.ADNDMonsters)return;
-  if(!ENC)ENC=await fetch(E).then(r=>r.json()).catch(()=>null);if(!ENC)return;
+  if(!ENC||ENC.scene!==SC)ENC=await fetch(E).then(r=>r.json()).catch(()=>null);if(!ENC)return;
   const st=lj(foesKey(CUR,SC))||{};
   ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
@@ -2458,7 +2474,7 @@ function resolveSpell(P){
   if(k==='magic missile'){let f=t;if(!fighting(f)){f=nearestOf(w,CB.foes.filter(x=>fighting(x)&&canSee(x.x,x.y)&&dist(w,x)<=(rangeSq(I)||99)));if(!f){line('The missiles find no target.');return;}}
     const n=Math.max(1,Math.ceil(L/2)),rolls=Array.from({length:n},()=>d(4)+1);dmgFoe(f,rolls.reduce((a,b)=>a+b,0),wTag(w)+'’s magic missile'+(n>1?'s ('+rolls.join(' + ')+')':' ('+rolls[0]+')')+' strike'+(n>1?'':'s')+' unerringly');moraleCheck(f.gid);return;}
   if(k==='sleep'){
-    const cand=CB.foes.filter(f=>fighting(f)&&!f.asleep&&!f.M.undead&&Math.hypot(f.x-t.x,f.y-t.y)<=3.05).map(f=>({f,hd:monHD(f.M)})).filter(o=>SPB.sleepBand(o.hd)).sort((a,b)=>a.hd-b.hd);
+    const cand=CB.foes.filter(f=>fighting(f)&&!f.asleep&&!f.M.undead&&!f.M.mindless&&Math.hypot(f.x-t.x,f.y-t.y)<=3.05).map(f=>({f,hd:monHD(f.M)})).filter(o=>SPB.sleepBand(o.hd)).sort((a,b)=>a.hd-b.hd);
     if(!cand.length){line('<b>Sleep</b> settles over the area, but nothing there falls asleep.');return;}
     const cap=SPB.sleepCreatureCapacity(cand[0].hd),hit=cand.slice(0,cap.count);
     sys('Sleep: '+cap.band.label+' — '+(cap.rolls.length?'rolled '+cap.rolls.join('+')+' → ':'')+cap.count+' creature'+(cap.count===1?'':'s')+'.');
@@ -2474,7 +2490,7 @@ function resolveSpell(P){
     t.surrendered=true;t.charmed=true;t.routing=false;t.asleep=false;line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> lowers its weapon and looks on '+ESC(firstName())+' as a friend — <b class="hit">charmed</b>.');moraleCheck(t.gid);return;}
   if(k==='command'){if(!fighting(t)){line('The word falls on no one.');return;}
     if(monHD(t.M)>=6){const need=monSave(t),r=d(20);sys('Save vs spells (6 HD or more): d20 <b>'+r+'</b>, needs '+need+'.');if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> ignores the command.');return;}}
-    if(t.M.undead){line('The undead do not heed the command.');return;}
+    if(t.M.undead||t.M.mindless){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> cannot heed a command.');return;}
     t.cmd=P.word||'halt';line(wTag(w)+' commands: “'+cap(t.cmd)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({halt:'stands stock still',fall:'drops to the ground',flee:'turns to run'}[t.cmd])+'.');
     if(t.cmd==='fall')t.prone=true;return;}
   if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);

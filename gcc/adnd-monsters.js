@@ -1,4 +1,5 @@
-// adnd-monsters.js v0.4.0 - 2026-12-05
+// adnd-monsters.js v0.5.0 - 2026-12-05
+// v0.5.0: orc, giant spider, grey ooze for the abbey (from 1e figures, to check against the GMG).
 // v0.4.0: spell tags — align, person, undead (see TAGS).
 // OSRIC 3.0 monster statistics (Gamemaster Guide, Chapter Ten), browser global.
 // Each entry was checked by eye against its printed page (page numbers below).
@@ -45,6 +46,17 @@
     'snake-giant-adder': { name: 'Giant adder', page: 231, ac: 5, hd: { hitDice: 4, modifier: 'plus', bonus: 2 },
       move: 150, attacks: [{ name: 'bite', dmg: '1d4', poison: 'death' }], xp: [155, 4], morale: 65, size: 'L',
       notes: 'Bite: save vs death or die.' },
+    // ── for the abbey (Dec 2026): entered from the AD&D 1e Monster Manual figures, NOT yet checked against the OSRIC 3.0
+    //    GMG — page, xp, morale and loot classes to confirm (check: true) ──
+    'orc': { name: 'Orc', page: null, check: true, ac: 6, hd: { hitDice: 1, modifier: null, bonus: 0 },
+      move: 90, attacks: [{ name: 'spear', dmg: '1d6', weapon: 'spear' }], xp: [10, 1], morale: 50, size: 'M', infravision: true,
+      loot: { carried: 'Individual 3', lair: 'Hoard 2' }, notes: '-1 to hit in bright sunlight (not yet modelled).' },
+    'spider-giant': { name: 'Giant spider', page: null, check: true, ac: 4, hd: { hitDice: 4, modifier: 'plus', bonus: 4 },
+      move: 30, web: 120, attacks: [{ name: 'bite', dmg: '2d4', poison: 'death' }], xp: [255, 5], morale: 70, size: 'L', infravision: true,
+      surprise: 5, loot: { lair: 'Hoard 2' }, notes: 'Bite: save vs poison or die. Webs not yet modelled.' },
+    'ooze-grey': { name: 'Grey ooze', page: null, check: true, ac: 8, hd: { hitDice: 3, modifier: 'plus', bonus: 3 },
+      move: 10, attacks: [{ name: 'strike', dmg: '2d8' }], xp: [200, 5], morale: null, size: 'M', mindless: true,
+      notes: 'Acid corrodes metal armour; harmed only by lightning among spells (neither yet modelled). Mindless: no sleep, charm or command.' },
   };
 
   // Spell tags (Dec 2026 — alignments to check against the GMG stat blocks): align is the stat block's alignment
@@ -56,6 +68,7 @@
     'ogre': { align: 'CE' }, 'zombie': { align: 'N', undead: 'zombie' },
     'rat-giant': { align: 'NE' }, 'rat-giant-bigger': { align: 'NE' },
     'snake-giant-boa': { align: 'N' }, 'snake-giant-adder': { align: 'N' },
+    'orc': { align: 'LE', person: true }, 'spider-giant': { align: 'CE' }, 'ooze-grey': { align: 'N' },
   };
   Object.keys(TAGS).forEach((k) => { if (MONSTERS[k]) Object.assign(MONSTERS[k], TAGS[k]); });
 

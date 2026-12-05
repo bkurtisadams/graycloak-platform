@@ -1,0 +1,20 @@
+{"format": "gcc-encounters/1", "scene": "abbey",
+ "notes": "The abbey in the Gnarley Forest, three years after the bandits were driven out; the monsters that moved in since (GM stocking, Dec 2026 — change freely). Positions are grid squares (x, y) on the 28x38 abbey map. Rooms: monks' cells (west wing), dining hall and stairs (south-west), kitchen, chapel (north), prior's rooms and storeroom (east wing), bath house (south-east), courtyard and well.",
+ "groups": [
+  {"id": "orcs", "name": "Orcs", "level": "abbey", "aggro": 7, "lair": true,
+   "intro": "Harsh voices and the stink of unwashed hides — orcs, a band of them, have made the old dining hall their den.",
+   "members": [{"type": "orc", "x": 5.5, "y": 28.5}, {"type": "orc", "x": 7.5, "y": 30.5}, {"type": "orc", "x": 9.5, "y": 28.5},
+               {"type": "orc", "x": 6.5, "y": 32.5}, {"type": "orc", "x": 9.5, "y": 23.5}, {"type": "orc", "x": 10.5, "y": 24.5}],
+   "hoard": {"x": 5.5, "y": 33.5, "name": "A sack under the stairs", "found": "Stuffed under the stairs is the orcs' sack of plunder."}},
+  {"id": "spider", "name": "Giant spider", "level": "abbey", "aggro": 5, "lair": true,
+   "intro": "Thick grey webs drape the chapel from rafter to floor. Something huge and many-legged drops toward you.",
+   "members": [{"type": "spider-giant", "x": 14.5, "y": 7.5}],
+   "hoard": {"x": 13.5, "y": 9.5, "name": "Bones and belongings in the webs", "found": "Among the webs by the altar hang the belongings of the spider's victims."}},
+  {"id": "rats", "name": "Giant rats", "level": "abbey", "aggro": 4,
+   "intro": "The sacks in the storeroom heave — giant rats spill out, squealing.",
+   "members": [{"type": "rat-giant", "x": 22.5, "y": 10.5}, {"type": "rat-giant", "x": 22.5, "y": 12.5},
+               {"type": "rat-giant-bigger", "x": 22.5, "y": 14.5}, {"type": "rat-giant", "x": 21.5, "y": 11.5}]},
+  {"id": "ooze", "name": "Grey ooze", "level": "abbey", "aggro": 2,
+   "intro": "What you took for a wet stone in the bath house slides toward you, hissing faintly.",
+   "members": [{"type": "ooze-grey", "x": 22.5, "y": 31.5}]}
+ ]}
