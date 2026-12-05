@@ -234,18 +234,21 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 </div>
 
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-data.js?v=66c5718d"></script>
+<script src="gcc-data.js?v=0c5f929b"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=1e5a9f39"></script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=5608a5e8"></script>
-<script src="adnd-purse.js?v=2019b2dd"></script>
-<script src="adnd-monsters.js?v=d6c7358b"></script>
+<script src="adnd-purse.js?v=79a6957f"></script>
+<script src="adnd-monsters.js?v=5382e15f"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
-<script src="adnd-retinue.js?v=eda9f41d"></script>
+<script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.9.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.9.2 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.9.2: frontage — a 5 ft square holds two man-sized figures (three abreast in 10 ft), smaller tokens drawn side by side;
+//         a companion who can't reach the fight moves up behind and says so once; money changer at the trader (10% cut,
+//         can take the coins you left in the village too).
 // v0.9.1: long trips by OSRIC 1.5.3.2 terrain rates (0.20 / 0.15 / 0.10 miles a day per foot of movement); the abbey route
 //         follows a road and forest trails, so it moves at the normal rate (DMG: roads and trails are normal speed).
 // v0.9.0: the abbey (Gnarley Forest, 60 miles east): map from the Foundry scene, roofs that lift room by room, orcs,
@@ -283,7 +286,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.1';
+window.GCC_VERSION='adnd-game v0.9.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -476,7 +479,8 @@ const lockedDoor=d=>d.locked&&!(lj(doorKey()+'-unlocked')||{})[d.id];
 // segments: sight blockers / move blockers
 function buildSegs(){
   const sight=[],move=[];
-  S.walls.forEach(w=>{const s=[w[0],w[1],w[2],w[3]];move.push(s);if(w[4]!=='fence')sight.push(s);});
+  const dk=q=>{const a=q[0]+','+q[1],b=q[2]+','+q[3];return a<b?a+'|'+b:b+'|'+a;},under=new Set(S.doors.map(d=>dk([d.x1,d.y1,d.x2,d.y2])));
+  S.walls.forEach(w=>{if(under.has(dk(w)))return;const s=[w[0],w[1],w[2],w[3]];move.push(s);if(w[4]!=='fence')sight.push(s);});   // a wall under a door would keep it shut
   const shut=[];   // walls that stay walls even if you are willing to open doors on the way
   S.doors.forEach(d=>{const s=[d.x1,d.y1,d.x2,d.y2];const closed=doorState[d.id];
     if(d.kind==='window'){move.push(s);shut.push(s);return;}
@@ -579,7 +583,7 @@ function draw(){
   drawLoot(z);drawFoes(z);drawParty(z);
   // path + token
   if(path.length){ctx.strokeStyle='rgba(226,180,92,.55)';ctx.lineWidth=2;ctx.setLineDash([3,5]);ctx.beginPath();const [a,b]=w2s(tok.x,tok.y);ctx.moveTo(a,b);path.forEach(p=>{const [X,Y]=w2s(p[0]+.5,p[1]+.5);ctx.lineTo(X,Y);});ctx.stroke();ctx.setLineDash([]);}
-  const [TX,TY]=w2s(tok.x,tok.y),tr=Math.max(14,z*.45);
+  const [TX,TY]=w2s(...drawPos(ME0)),tr=Math.max(10,z*.33);
   ctx.shadowColor='rgba(226,180,92,.7)';ctx.shadowBlur=14;ctx.fillStyle='#4a3720';ctx.beginPath();ctx.arc(TX,TY,tr,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
   ctx.lineWidth=3;ctx.strokeStyle='#e2b45c';ctx.stroke();ctx.fillStyle='#e2b45c';ctx.font='700 '+Math.round(tr)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((CUR.characterName||'?').charAt(0).toUpperCase(),TX,TY+1);
   ctx.font='600 11px Alegreya, serif';const nm=(CUR.characterName||'').split(' ')[0],nw=ctx.measureText(nm).width+12;ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(TX-nw/2,TY+tr+4,nw,16);ctx.fillStyle='#f4ead2';ctx.fillText(nm,TX,TY+tr+12);
@@ -816,7 +820,7 @@ const foesKey=(c,sc)=>'gcc-foes-'+sc+'-'+c._id;
 const grp=id=>ENC&&ENC.groups.find(g=>g.id===id);
 const alive=f=>!f.dead&&!f.fled;
 const sizeName={T:'Tiny',S:'Small',M:'Man-sized',L:'Large'};
-const foeR=f=>({T:.3,S:.35,M:.4,L:.85})[f.M.size]||.4;
+const foeR=f=>({T:.2,S:.26,M:.31,L:.85})[f.M.size]||.31;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const ME=()=>({x:tok.x,y:tok.y});
 async function loadFoes(){
@@ -854,7 +858,7 @@ function noticedBy(){
 function foeAt(x,y,any){let best=null,bd=1e9;   // nearest visible foe within its token or 16 screen px
   FOES.forEach(f=>{if(!(any||(alive(f)&&!f.surrendered))||!canSee(f.x,f.y))return;const dd=Math.hypot(f.x-x,f.y-y);if(dd<=Math.max(foeR(f)+.25,16/(PX*cam.z))&&dd<bd){bd=dd;best=f;}});return best;}
 function drawFoes(z){
-  FOES.forEach(f=>{if(!canSee(f.x,f.y))return;const [X,Y]=w2s(f.x,f.y),r=Math.max(9,foeR(f)*z),tg=CB&&CB.target===f;
+  FOES.forEach(f=>{if(!canSee(f.x,f.y))return;const [X,Y]=w2s(...(fighting(f)?drawPos(f):[f.x,f.y])),r=Math.max(7,foeR(f)*z),tg=CB&&CB.target===f;
     ctx.save();
     if(f.surrendered&&!f.dead){ctx.globalAlpha=.85;ctx.fillStyle='#3d3328';ctx.strokeStyle='#efe6c6';ctx.lineWidth=2;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#efe6c6';ctx.font='700 '+Math.round(Math.max(10,r*.8))+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(f.name.charAt(0),X,Y+1);ctx.restore();return;}
     if(f.dead||f.fled){if(f.fled){ctx.restore();return;}ctx.globalAlpha=.7;ctx.fillStyle='#231d19';ctx.strokeStyle='#5b4a40';ctx.lineWidth=2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#8a7a6e';ctx.font='700 '+Math.round(r)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('✕',X,Y+1);ctx.restore();return;}
@@ -968,13 +972,25 @@ function pcWeaponDef(){return weaponDef(weaponList()[wieldIdx()])||null;}
 const cellOf=o=>[Math.floor(o.x),Math.floor(o.y)];
 const ext=o=>o&&o.M&&o.M.size==='L'?1:0;                          // a Large creature fills 2×2 squares
 function gap(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);return Math.max(0,Math.max(Math.abs(ax-bx),Math.abs(ay-by))-ext(a)-ext(b));}
-function bodyAt(x,y,not){if(CB&&!not.includes('pc')&&Math.floor(tok.x)===x&&Math.floor(tok.y)===y)return true;
-  if(CB&&CB.allies&&CB.allies.some(a=>allyUp(a)&&!not.includes(a)&&Math.floor(a.x)===x&&Math.floor(a.y)===y))return true;
-  return FOES.some(o=>fighting(o)&&!not.includes(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);}
+// Frontage (GM ruling, Dec 2026): about 3 ft for a man-sized figure, so three fight abreast in a 10 ft corridor and a 5 ft
+// square holds two (three Small, four Tiny); a Large creature fills its squares. A square is closed to movement when it is
+// full, or when someone of the other side stands in it. Anyone standing between still blocks a blow (see canReach).
+const SIZE_ROOM={T:.5,S:2/3,M:1,L:2};
+function cellBodies(x,y,not){not=not||[];const L=[];if(!CB)return L;
+  if(!not.includes('pc')&&!not.includes(ME0)&&Math.floor(tok.x)===x&&Math.floor(tok.y)===y)L.push({o:ME0,side:'party',size:'M'});
+  (CB.allies||[]).forEach(a=>{if(allyUp(a)&&!not.includes(a)&&Math.floor(a.x)===x&&Math.floor(a.y)===y)L.push({o:a,side:'party',size:'M'});});
+  FOES.forEach(o=>{if(fighting(o)&&!not.includes(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y)L.push({o,side:'foe',size:o.M.size||'M'});});
+  return L;}
+function bodyAt(x,y,not,side){const L=cellBodies(x,y,not);if(!L.length)return false;if(side&&L.some(b=>b.side!==side))return true;
+  return L.reduce((s,b)=>s+(SIZE_ROOM[b.size]||1),0)>=2;}
+// where to draw a figure that shares its square
+function drawPos(o){const x=o===ME0?tok.x:o.x,y=o===ME0?tok.y:o.y;if(!CB)return [x,y];
+  const L=cellBodies(Math.floor(x),Math.floor(y)).filter(b=>b.size!=='L'),i=L.findIndex(b=>b.o===o);if(L.length<2||i<0)return [x,y];
+  const P=L.length===2?[[-.24,0],[.24,0]]:[[-.24,-.2],[.24,-.2],[0,.24],[0,-.02]];const q=P[i]||[0,0];return [x+q[0],y+q[1]];}
 function canReach(a,b){   // in melee range: within 10 ft, no wall between, nobody standing in the way
   if(gap(a,b)>2)return false;const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);const n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
   for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy))return false;
-    if(i<n&&bodyAt(cx,cy,[a===ME0?'pc':a,b===ME0?'pc':b]))return false;px=cx;py=cy;}
+    if(i<n&&cellBodies(cx,cy,[a===ME0?'pc':a,b===ME0?'pc':b]).length)return false;px=cx;py=cy;}
   return true;
 }
 const ME0={pc:true};Object.defineProperties(ME0,{x:{get:()=>tok.x},y:{get:()=>tok.y}});
@@ -1102,7 +1118,7 @@ function foeAct(f,surprise){
   // charge (twice its move, +2, once a turn) or close in (full move, no attack this round)
   const t=nearestOf(f,T);
   const g=grp(f.gid),full=surprise?segCap(fullSq2(f)):fullSq2(f),canCharge=(CB.round-(f.lastCharge??-99))>=10;
-  const occ=(x,y)=>bodyAt(x,y,[f]);
+  const occ=(x,y)=>bodyAt(x,y,[f],'foe');
   const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(t.x),Math.floor(t.y),false,occ);if(!p||!p.length)return;
   const route=[];for(const c of p){if(c[0]===Math.floor(t.x)&&c[1]===Math.floor(t.y))break;if(g&&g.leash&&Math.hypot(c[0]+.5-f.hx,c[1]+.5-f.hy)>g.leash)break;route.push(c);}
   const probe=c=>({x:c[0]+.5,y:c[1]+.5,M:f.M});
@@ -1177,7 +1193,7 @@ function animateTo(p,then){
     if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;draw();walking=requestAnimationFrame(step);};
   walking=requestAnimationFrame(step);
 }
-const occupiedByFoe=(x,y)=>CB&&(CB.foes.some(o=>fighting(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y)||CB.allies.some(a=>allyUp(a)&&Math.floor(a.x)===x&&Math.floor(a.y)===y));
+const occupiedByFoe=(x,y)=>CB&&bodyAt(x,y,['pc'],'party');
 const pcProbe=c=>({x:c[0]+.5,y:c[1]+.5,pc:true});
 function moveBudget(){return CB.cap!=null?CB.cap:fullSq();}
 function combatMoveTo(tx,ty){
@@ -1281,7 +1297,7 @@ function moraleCheck(gid){
 function awayCell(from,budget){
   const N=S.cols;let best=null,bs=-1;const fx=Math.floor(from.x),fy=Math.floor(from.y);
   for(let cy=Math.max(0,fy-budget);cy<=Math.min(S.rows-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
-    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||occupiedByFoe(cx,cy))continue;
+    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||bodyAt(cx,cy,[from],'foe'))continue;
     const sc=Math.hypot(cx+.5-tok.x,cy+.5-tok.y);if(sc<=bs+.01)continue;const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;
     bs=sc;best=[cx,cy];}
   return bs>dist(from,ME())+.5?best:null;
@@ -1546,7 +1562,7 @@ function followStep(sp){
     if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
 }
 function drawParty(z){
-  party().forEach(m=>{if(!okPos(m))return;const [X,Y]=w2s(m.x,m.y),r=Math.max(10,z*.36),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
+  party().forEach(m=>{if(!okPos(m))return;const [X,Y]=w2s(...drawPos(m)),r=Math.max(8,z*.3),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
     if(gone)return;ctx.save();
     ctx.globalAlpha=down?.6:1;ctx.fillStyle=down?'#2a2a24':m.kind==='henchman'?'#2e4a3a':'#34402a';ctx.strokeStyle=down?'#6a6a5a':m.kind==='henchman'?'#9fd0a8':'#b8c98a';ctx.lineWidth=2;
     if(m.routing)ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);
@@ -1668,7 +1684,7 @@ function henchMove(tx,ty){
   const h=HT(),a=h.a;
   if(hEngaged(a).length){toast(aFirst(a)+' is in melee. Attack, Parry, or Fall back (5) — foes beside them strike at +4.');return;}
   const left=hBudget()-h.moved;if(left<=0){toast(aFirst(a)+' has used their movement.');return;}
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tx),Math.floor(ty),false,(x,y)=>bodyAt(x,y,[a]));
+  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tx),Math.floor(ty),false,(x,y)=>bodyAt(x,y,[a],'party'));
   if(!p||!p.length){toast(aFirst(a)+' can’t get there from here.');return;}
   let go=p.slice(0,left);const probe=c=>defM({x:c[0]+.5,y:c[1]+.5});
   const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&canReach(f,probe(c))));if(k>=0)go=go.slice(0,k+1);   // coming within 10 ft of a foe ends the move
@@ -1678,7 +1694,7 @@ function henchMove(tx,ty){
     line(allyName(a)+' moves '+ft+' ft.');CB.phase='hench';barState();renderTarget();if(h.moved>=hBudget())henchEnd();});
 }
 function henchPlan(a,f){
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(f.x),Math.floor(f.y),false,(x,y)=>bodyAt(x,y,[a,f]));if(!p)return null;
+  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(f.x),Math.floor(f.y),false,(x,y)=>bodyAt(x,y,[a,f],'party'));if(!p)return null;
   const probe=c=>defM({x:c[0]+.5,y:c[1]+.5});const k=p.findIndex(c=>canReach(probe(c),f));return k<0?null:p.slice(0,k+1);
 }
 function henchMode(a,f){
@@ -1719,10 +1735,10 @@ function henchFallBack(){
   const h=HT(),a=h.a,left=hBudget()-h.moved;if(left<=0){toast(aFirst(a)+' has no movement left.');return;}
   const eng=hEngaged(a);if(eng.length){sys(ESC(aFirst(a))+' turns to fall back — every foe within 10 ft strikes at +4.');freeSwings(a);if(aHp(a)<=0){henchEnd();return;}}
   const anchor=CB.pcOut||curHp()<=0?null:ME0;let c=null;
-  if(anchor){const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tok.x),Math.floor(tok.y),false,(x,y)=>bodyAt(x,y,[a]));if(p&&p.length>1)c=p[Math.min(left,p.length-1)-1];}
+  if(anchor){const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tok.x),Math.floor(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));if(p&&p.length>1)c=p[Math.min(left,p.length-1)-1];}
   if(!c||CB.foes.some(f=>fighting(f)&&canReach(f,defM({x:c[0]+.5,y:c[1]+.5}))))c=cellsAway(a,left);
   if(!c){toast('There is nowhere for '+aFirst(a)+' to go.');henchEnd();return;}
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),c[0],c[1],false,(x,y)=>bodyAt(x,y,[a]))||[c];h.moved+=p.length;CB.phase='hmoving';barState();
+  const p=findPath(Math.floor(a.x),Math.floor(a.y),c[0],c[1],false,(x,y)=>bodyAt(x,y,[a],'party'))||[c];h.moved+=p.length;CB.phase='hmoving';barState();
   line(allyName(a)+' falls back '+p.length*5+' ft.');animateAlly(a,p,()=>{if(CB&&HT()===h)henchEnd();});
 }
 function setAutoHench(on){
@@ -1746,17 +1762,22 @@ function allyAct(a,surprise){
     if(vis.length){allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));return;}}
   // close in: a full move, ending as it comes within 10 ft (no blow either way this round)
   const t=nearestOf(a,foes),full=aBudget(a,surprise);
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(t.x),Math.floor(t.y),false,(x,y)=>bodyAt(x,y,[a,t]));if(!p||!p.length){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}
+  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(t.x),Math.floor(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){if(!approach(a,t,full))stuck(a);return;}
   const route=[];for(const c of p){if(c[0]===Math.floor(t.x)&&c[1]===Math.floor(t.y))break;route.push(c);}
   const probe=c=>defM({x:c[0]+.5,y:c[1]+.5});const k=route.findIndex(c=>canReach(probe(c),t));
   const steps=Math.min(full,k>=0?k+1:route.length);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=route[steps-1][0]+.5;a.y=route[steps-1][1]+.5;
   if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
   else line(allyName(a)+' moves up.');
 }
+// no way through to the foe: move up as far as the press of bodies allows, and say so once a fight
+function approach(a,t,budget){const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(t.x),Math.floor(t.y));if(!p)return false;
+  const go=[];for(const c of p){if(go.length>=budget||bodyAt(c[0],c[1],[a],'party'))break;go.push(c);}if(!go.length)return false;
+  const c=go[go.length-1];a.x=c[0]+.5;a.y=c[1]+.5;line(allyName(a)+' moves up behind.');return true;}
+function stuck(a){CB.stuckSaid=CB.stuckSaid||new Set();if(CB.stuckSaid.has(a))return;CB.stuckSaid.add(a);sys(ESC(aFirst(a))+' cannot get past to the fight and waits for an opening.');}
 function cellsAway(from,budget){
   const N=S.cols,fx=Math.floor(from.x),fy=Math.floor(from.y),foes=CB.foes.filter(fighting);let best=null,bs=-1;
   for(let cy=Math.max(0,fy-budget);cy<=Math.min(S.rows-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
-    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||bodyAt(cx,cy,[from]))continue;
+    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||bodyAt(cx,cy,[from],'party'))continue;
     const sc=foes.length?Math.min(...foes.map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y))):0;if(sc<=bs+.01)continue;
     const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;bs=sc;best=[cx,cy];}
   return best;
@@ -1770,7 +1791,7 @@ function allyRun(a,surprise){
 }
 function allyFallBack(a,surprise,reach){
   if(reach.length)freeSwings(a);if(aHp(a)<=0)return;
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tok.x),Math.floor(tok.y),false,(x,y)=>bodyAt(x,y,[a]));
+  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tok.x),Math.floor(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));
   if(p&&p.length){const go=p.slice(0,Math.min(aBudget(a,surprise),Math.max(1,p.length-1)));const c=go[go.length-1];a.x=c[0]+.5;a.y=c[1]+.5;}
   line(allyName(a)+' falls back with you.');
 }
@@ -2085,6 +2106,27 @@ function sellBody(){
   if(!t.length)return '';
   return '<div class="cat">YOUR GEMS AND JEWELLERY</div>'+t.map((i,k)=>'<div class="row"><span class="nm">'+ESC(i.name)+'</span><span class="pr">'+(+i.value).toLocaleString()+' gp</span><button class="buy" data-sell="'+k+'">Sell</button></div>').join('');
 }
+// ── money changer (the trader): copper, silver and electrum into gold, for a cut ──
+const EXCHANGE_FEE=10;   // % — GM number until set from the DMG's money-changing rule
+function smallCoins(o){return (+o.cp||0)+(+o.sp||0)*ADNDPurse.CP_VALUE.sp+(+o.ep||0)*ADNDPurse.CP_VALUE.ep;}
+function leftPiles(){return SC==='hommlet'?LOOT.filter(c=>c.kind==='pile'&&smallCoins(c.coins)>0):[];}
+function changerBody(){
+  const pu=purse(CUR),mine=smallCoins(pu),piles=leftPiles(),inPiles=piles.reduce((s,c)=>s+smallCoins(c.coins),0);
+  const txt=o=>['ep','sp','cp'].filter(k=>+o[k]).map(k=>(+o[k]).toLocaleString()+' '+k).join(', ');
+  const pt={cp:0,sp:0,ep:0};piles.forEach(c=>['cp','sp','ep'].forEach(k=>pt[k]+=+c.coins[k]||0));
+  return '<div class="cat">MONEY CHANGING</div><div style="font-size:14px;color:var(--tx2);margin-bottom:6px">The trader changes copper, silver and electrum into gold, keeping '+EXCHANGE_FEE+'%.</div>'+
+    '<div class="row"><span class="nm">Your purse: '+(mine?txt(pu)+' <span style="color:var(--tx3)">(worth '+(mine/ADNDPurse.CP_VALUE.gp).toLocaleString()+' gp)</span>':'<span style="color:var(--tx3)">no small coins</span>')+'</span></div>'+
+    (inPiles?'<label class="row" style="cursor:pointer"><input type="checkbox" id="chg-piles" checked> <span class="nm">Also the coins you left in the village: '+txt(pt)+' <span style="color:var(--tx3)">(worth '+(inPiles/ADNDPurse.CP_VALUE.gp).toLocaleString()+' gp)</span></span></label>':'')+
+    '<div class="row"><span class="nm"></span><button class="buy" id="chg-go"'+(mine||inPiles?'':' disabled')+'>Change for gold</button></div>';
+}
+function changeCoins(withPiles){
+  const pu=purse(CUR),V=ADNDPurse.CP_VALUE;let cp=smallCoins(pu);const piles=withPiles?leftPiles():[];piles.forEach(c=>{cp+=smallCoins(c.coins);c.coins.cp=0;c.coins.sp=0;c.coins.ep=0;});
+  if(!cp)return;const after=Math.floor(cp*(1-EXCHANGE_FEE/100)),gp=Math.floor(after/V.gp),rem=after-gp*V.gp;
+  setPurse(CUR,ADNDPurse.normalize({cp:rem%V.sp,sp:Math.floor(rem/V.sp),ep:0,gp:pu.gp+gp,pp:pu.pp}));
+  LOOT=LOOT.filter(c=>!(c.kind==='pile'&&isEmptyLoot(c)));saveLoot();saveChar(CUR);
+  const fee=(cp-after)/V.gp;logl('Changed coins worth '+(cp/V.gp).toLocaleString()+' gp for '+gp+' gp'+(rem?' and '+Math.floor(rem/V.sp)+' sp '+(rem%V.sp)+' cp':'')+' (the trader kept '+fee.toLocaleString()+' gp).');
+  say('local','<div><b style="color:var(--npc)">Trader:</b> “Heavy stuff, copper. There — lighter on your back.”</div>');hud();draw();
+}
 function sellItem(k){
   const t=(CUR.items||[]).filter(i=>i.treasure==='gem'||i.treasure==='jewellery'),i=t[k];if(!i)return;
   CUR.items=CUR.items.filter(x=>x!==i);const p=purse(CUR);p.gp+=+i.value||0;setPurse(CUR,p);saveChar(CUR);logl('Sold '+ESC(i.name)+' for '+(+i.value).toLocaleString()+' gp.');hud();
@@ -2196,10 +2238,11 @@ function openPlaceWin(p,tab){
     const cats={};L.items.forEach(it=>{(cats[it.category]=cats[it.category]||[]).push(it);});
     const nm={armor:'Armour',shield:'Shields',weapon:'Weapons',ranged:'Missile weapons',ammo:'Ammunition',supply:'Supplies'};
     const g=ADNDPurse.equivGP(purse(CUR));
-    const body=(p.id==='trader'?sellBody():'')+Object.keys(cats).map(k=>'<div class="cat">'+(nm[k]||cap(k)).toUpperCase()+'</div>'+cats[k].map(it=>'<div class="row"><span class="nm">'+ESC(it.name)+'</span><span class="pr">'+ESC(it.cost)+' gp</span><button class="buy" data-buy="'+ESC(k)+':'+ESC(it.id)+'"'+(+it.cost>g?' disabled title="Not enough coin"':'')+'>Buy</button></div>').join('')).join('')||'<div class="empty">Nothing for sale.</div>';
+    const body=(p.id==='trader'?changerBody()+sellBody():'')+Object.keys(cats).map(k=>'<div class="cat">'+(nm[k]||cap(k)).toUpperCase()+'</div>'+cats[k].map(it=>'<div class="row"><span class="nm">'+ESC(it.name)+'</span><span class="pr">'+ESC(it.cost)+' gp</span><button class="buy" data-buy="'+ESC(k)+':'+ESC(it.id)+'"'+(+it.cost>g?' disabled title="Not enough coin"':'')+'>Buy</button></div>').join('')).join('')||'<div class="empty">Nothing for sale.</div>';
     winShell(p.name,p.greet,body,pursFoot(),'',440);bindClose();
     win.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{const [cat,id]=b.dataset.buy.split(':');const it=L.items.find(x=>x.category===cat&&x.id===id);if(it)buyItem(it,p);});
     win.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>{sellItem(+b.dataset.sell);openPlaceWin(p);});
+    if($('chg-go'))$('chg-go').onclick=()=>{changeCoins($('chg-piles')&&$('chg-piles').checked);openPlaceWin(p);};
   }
 }
 function buyItem(it,p){

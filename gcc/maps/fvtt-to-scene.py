@@ -1,4 +1,5 @@
-"""fvtt-to-scene.py v1.0.0 - 2026-12-05
+"""fvtt-to-scene.py v1.0.1 - 2026-12-05
+v1.0.1: drops walls that lie under a door, and repeated walls (they kept open doors shut).
 Turns a Foundry VTT v14 scene export (Export Data .json) into a game scene file:
 one entry per level (walls, doors with locked/secret state, lights, darkness),
 stairs between levels, and placed tokens - all measured in grid squares.
@@ -82,6 +83,16 @@ def main(argv):
         tokens.append({'name': t.get('name'), 'level': levels[lid]['id'] if lid in levels else None,
                        'x': r3((t['x'] - ox) / g + t.get('width', 1) / 2), 'y': r3((t['y'] - oy) / g + t.get('height', 1) / 2),
                        'size': t.get('width', 1), 'hp': hp.get('max'), 'hostile': t.get('disposition', 0) < 0})
+    # Walls lying exactly under a door (and repeated walls) would keep an open door shut: drop them.
+    key = lambda q: tuple(sorted([(q[0], q[1]), (q[2], q[3])]))
+    for L in levels.values():
+        under = {key([d['x1'], d['y1'], d['x2'], d['y2']]) for d in L['doors']}
+        seen, kept = set(), []
+        for w in L['walls']:
+            k = key(w)
+            if k in under or k in seen: continue
+            seen.add(k); kept.append(w)
+        L['walls'] = kept
     lvls = [L for L in levels.values() if L['walls']]
     scene = {'format': 'gcc-scene/2', 'id': opts.get('id', slug(S.get('name', 'scene'))), 'name': S.get('name', ''),
              'source': src.replace('\\', '/').split('/')[-1], 'cols': cols, 'rows': rows,
