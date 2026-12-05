@@ -243,9 +243,10 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-purse.js?v=79a6957f"></script>
 <script src="adnd-monsters.js?v=15a77185"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
-<script src="adnd-retinue.js?v=753a4e65"></script>
+<script src="adnd-retinue.js?v=eda9f41d"></script>
 <script>
-// adnd-game.html v0.8.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.8.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.8.1: hirelings have their own alignment (DMG NPC table, d10), shown on their card and counted in loyalty.
 // v0.8.0: spellcasting — Spells window (B): slots from the kernel, memorizing after 8 hours' rest, casting outside a fight;
 //         Cast on the combat bar for you and henchmen: casting time in segments, spells lost when the caster is hit;
 //         cure light wounds, bless, protection from evil, command, light, magic missile, sleep, shield, burning hands,
@@ -278,7 +279,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.8.0';
+window.GCC_VERSION='adnd-game v0.8.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1444,7 +1445,7 @@ const retKey=c=>'gcc-retinue-'+c._id;
 let RET=null,TRAIL=[];
 function loadRet(){
   RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};
-  RET.members.forEach(m=>{if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
+  RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
 }
 function saveRet(){if(CUR&&RET)sj(retKey(CUR),RET);}
 function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
@@ -2130,7 +2131,7 @@ function memberWin(m,back){
   const body=(ab?'<div class="ab-grid" style="margin-bottom:10px">'+ab.map(([l,v])=>'<div class="ab"><div class="l">'+l+'</div><div class="v">'+ESC(v||'—')+'</div></div>').join('')+'</div>':'')+
     '<div class="kv"><span>Hit points</span><b>'+aHp(m)+' / '+aMax(m)+'</b><span>Armour class</span><b>'+st.ac+(c&&c.armorWorn?' ('+ESC(c.armorWorn)+')':'')+'</b>'+
     '<span>Fights with</span><b>'+ESC(st.melee.name)+' '+ESC(st.melee.dmg)+(st.ranged?' · '+ESC(st.ranged.name)+' '+ESC(st.ranged.dmg)+' ('+aAmmo(m)+' shots left)':'')+'</b>'+
-    (c?'<span>Alignment</span><b>'+ESC(c.alignment||'—')+'</b><span>Experience</span><b>'+xpTotal(c).toLocaleString()+(canTrain(c)?' — ready to train':'')+'</b><span>Their purse</span><b>'+gpText(c)+' gp</b>':'<span>Fights won</span><b>'+(+m.battles||0)+'</b>')+
+    (!c&&m.align?'<span>Alignment</span><b>'+ESC(R9.ALIGN_NAME[m.align]||m.align)+'</b>':'')+(c?'<span>Alignment</span><b>'+ESC(c.alignment||'—')+'</b><span>Experience</span><b>'+xpTotal(c).toLocaleString()+(canTrain(c)?' — ready to train':'')+'</b><span>Their purse</span><b>'+gpText(c)+' gp</b>':'<span>Fights won</span><b>'+(+m.battles||0)+'</b>')+
     '<span>In your service since</span><b>'+ESC(dateText(fromAbs(m.hiredAbs)))+'</b></div>'+
     '<div class="cat" style="margin-top:8px">LOYALTY — '+ESC(L.word.name.toUpperCase())+' ('+L.score+')</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">'+ESC(L.word.text)+' Checked as morale in a fight (OSRIC 2.2.4).</div>'+
     '<div class="kv">'+L.parts.map(([l,v])=>'<span>'+ESC(l)+'</span><b>'+(v>0&&l!=='Base'?'+':'')+v+'</b>').join('')+'</div>';

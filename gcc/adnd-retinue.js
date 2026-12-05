@@ -1,4 +1,5 @@
-// adnd-retinue.js v0.1.0 - 2026-12-05
+// adnd-retinue.js v0.2.0 - 2026-12-05
+// v0.2.0: alignment of hirelings and henchmen rolled on the DMG's NPC table (d10); hirelings' alignment counts in loyalty.
 // Hirelings and henchmen for the AD&D/OSRIC game (browser global ADNDRetinue).
 // Source: OSRIC 3.0 Gamemaster Guide ch. 2 — intro ("relationship categories", shares, 0-level NPCs),
 // 2.2.1 Standard Hirelings (Table 2.2.1A), 2.2.2 Expert Hirelings / Soldiers (Table 2.2.2B),
@@ -63,7 +64,9 @@
   // ── alignment ──
   const ALIGN = ['LG', 'NG', 'CG', 'LN', 'N', 'CN', 'LE', 'NE', 'CE'];
   const ALIGN_NAME = { LG: 'Lawful Good', NG: 'Neutral Good', CG: 'Chaotic Good', LN: 'Lawful Neutral', N: 'Neutral', CN: 'Chaotic Neutral', LE: 'Lawful Evil', NE: 'Neutral Evil', CE: 'Chaotic Evil' };
-  const ALIGN_W = { LG: 15, NG: 12, CG: 10, LN: 12, N: 16, CN: 12, LE: 8, NE: 8, CE: 7 };
+  // DMG Personae of Non-Player Characters, Alignment (d10) — GM ruling (Dec 2026): hirelings and would-be henchmen are
+  // NPCs met rather than created, so their alignment is rolled on this table (rerolled when it doesn't suit the class).
+  const DMG_ALIGN_D10 = ['LG', 'LN', 'LE', 'NE', 'CE', 'CN', 'CG', 'NG', 'N', 'N'];
   function alignCode(s) {
     if (!s) return null; const t = String(s).toLowerCase().replace(/[^a-z ]/g, ' ');
     if (/true neutral|^\s*neutral\s*$/.test(t) || t.trim() === 'n') return 'N';
@@ -78,9 +81,9 @@
   }
   const CLASS_ALIGN = { paladin: ['LG'], ranger: ['LG', 'NG', 'CG'], druid: ['N'], assassin: ['LE', 'NE', 'CE'], thief: ['LN', 'N', 'CN', 'LE', 'NE', 'CE'] };
   function rollAlignment(classes) {
-    let pool = ALIGN.slice(); classes.forEach((c) => { if (CLASS_ALIGN[c]) pool = pool.filter((a) => CLASS_ALIGN[c].includes(a)); });
-    if (!pool.length) pool = ['N']; const tot = pool.reduce((s, a) => s + ALIGN_W[a], 0); let r = Math.random() * tot;
-    for (const a of pool) { r -= ALIGN_W[a]; if (r <= 0) return a; } return pool[0];
+    classes = classes || [];
+    for (let i = 0; i < 200; i++) { const a = DMG_ALIGN_D10[d(10) - 1]; if (classes.every((c) => !CLASS_ALIGN[c] || CLASS_ALIGN[c].includes(a))) return a; }
+    return 'N';
   }
 
   // ── 2.2.4 loyalty ──
@@ -109,7 +112,8 @@
     const pay = payStatus(m, nowAbs); if (PAY_MOD[pay]) parts.push(['Pay ' + PAY_NAME[pay].toLowerCase(), PAY_MOD[pay]]);
     const pa = alignCode(pc.alignment);
     if (pa) { const [lc, ge] = pa === 'N' ? ['N', 'N'] : [pa[0], pa[1]]; const v = PC_ALIGN_MOD[lc] + PC_GE_MOD[ge]; if (v) parts.push(['Your alignment', v]); }
-    if (m.kind === 'henchman' && m.ch) { const rel = alignRelation(pa, alignCode(m.ch.alignment)); if (REL_MOD[rel]) parts.push([rel + ' alignment', REL_MOD[rel]]); }
+    const ma = m.kind === 'henchman' && m.ch ? alignCode(m.ch.alignment) : m.align || null;
+    if (ma) { const rel = alignRelation(pa, ma); if (REL_MOD[rel]) parts.push([rel + ' alignment', REL_MOD[rel]]); }
     if (m.loyaltyAdj) parts.push(['Other', m.loyaltyAdj]);
     const score = parts.reduce((s, p) => s + p[1], 0);
     return { score, parts, word: loyaltyWord(score), training: TRAINING_NAME[tr], pay };
@@ -138,12 +142,12 @@
   function makeHireling(kind, nowAbs) {
     const S = STANDARD[kind]; const sex = d(6) === 1 ? 'female' : 'male';
     return { id: uid(), kind, name: nameFor('human', sex), sex, race: 'human', hpMax: Math.max(1, rollDice(S.hp)), hp: null, ac: S.ac, move: S.move,
-      melee: S.weapon, hiredAbs: nowAbs, battles: 0, xp: 0 };
+      melee: S.weapon, align: rollAlignment([]), hiredAbs: nowAbs, battles: 0, xp: 0 };
   }
   function makeSoldier(type, nowAbs) {
     const S = SOLDIERS[type]; const sex = d(10) === 1 ? 'female' : 'male';
     return { id: uid(), kind: 'soldier', type, name: nameFor('human', sex), sex, race: 'human', hpMax: d(6), hp: null, ac: S.ac, move: S.move,
-      melee: S.melee, ranged: S.ranged || null, ammo: S.ranged ? S.ranged.ammo : 0, hiredAbs: nowAbs, paidUntil: nowAbs + MONTH, battles: 0, xp: 0 };
+      melee: S.melee, ranged: S.ranged || null, ammo: S.ranged ? S.ranged.ammo : 0, align: rollAlignment([]), hiredAbs: nowAbs, paidUntil: nowAbs + MONTH, battles: 0, xp: 0 };
   }
   function villageSoldiers() { const out = []; VILLAGE_SOLDIERS.forEach(([t, f]) => { const n = Math.max(0, f()); if (n) out.push({ type: t, n }); }); return out; }
 
@@ -266,5 +270,5 @@
 
   window.ADNDRetinue = { STANDARD, SOLDIERS, METHODS, DAY, MONTH, YEAR, ALIGN_NAME, CLASS_LABEL,
     makeHireling, makeSoldier, villageSoldiers, rollApplicant, offerChance, recruitPercent, kitFor, makeHenchman,
-    loyalty, loyaltyWord, payStatus, shareOf, nameFor, alignCode, alignRelation, rollDice, trainingOf };
+    loyalty, loyaltyWord, payStatus, shareOf, nameFor, alignCode, alignRelation, rollAlignment, rollDice, trainingOf };
 })();
