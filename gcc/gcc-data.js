@@ -1,4 +1,5 @@
-// gcc-data.js v1.8.0 — 2026-12-04
+// gcc-data.js v1.8.1 — 2026-12-05
+// v1.8.1: AD&D Play opens the game page (adnd-game.html: lobby + world).
 // v1.8.0: tool flags for the campaign page — play/primary/continueHref (players' Play card),
 //         gm/gmAlso/gmName/gmSub (GM tools card), board (New battle), hideChip.
 // v1.7.4: Gamma World 1e launch link.
@@ -106,7 +107,7 @@ const GCC = (function() {
       icon: '🗡',
       color: '#5a8a30',
       tools: [
-        { id: 'add1-play', name: 'Play / Character Select', href: 'play.html', play: true, primary: true, continueHref: 'hommlet.html' },
+        { id: 'add1-play', name: 'Play / Character Select', href: 'adnd-game.html', play: true, primary: true, continueHref: 'adnd-game.html?enter=1' },
         { id: 'add1-map', name: 'World Map', href: 'greyhawk-map.html', play: true, sub: 'Where the party stands, what has been explored', gmAlso: true, gmName: 'World map (GM)', gmSub: 'Hex, edges, coast, finance, trade, Move Here' },
         { id: 'add1-hommlet', name: 'Hommlet (home base)', href: 'hommlet.html', gm: true, gmName: 'Hommlet (edit)', gmSub: 'Pins, grid, test fights' },
         { id: 'add1-dsim', name: 'Dungeon Encounter Sim', href: 'dungeon-encounter.html', gm: true, gmSub: 'Test a fight with any party' },

@@ -4322,7 +4322,7 @@ function doZoom(factor,cx,cy){
   state.panX=cx-r*(cx-state.panX); state.panY=cy-r*(cy-state.panY);
   state.zoom=nz; clampPan(); applyTransform();
 }
-const TOWN_SCENES = { hex: 'N4-96', href: 'hommlet.html' };
+const TOWN_SCENES = { hex: 'N4-96', href: 'adnd-game.html?enter=1' };
 function focusParty(minZoom){
   if(state.zoom<minZoom){state.zoom=minZoom;clampPan();applyTransform();}
   centerOnHex(state.partyCol,state.partyRow);
@@ -5296,13 +5296,13 @@ function init(){
 }
 window.addEventListener('load',init);
 </script>
-<script src="gcc-data.js?v=4d510a52"></script>
+<script src="gcc-data.js?v=0c5f929b"></script>
 <script src="gcc-header.js?v=8669c2de"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.0.11';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.0.12';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

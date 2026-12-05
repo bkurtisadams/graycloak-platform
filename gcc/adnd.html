@@ -734,7 +734,7 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 
 <div class="pg-page" id="page3"></div>
 
-<script src="gcc-data.js?v=4d510a52"></script>
+<script src="gcc-data.js?v=0c5f929b"></script>
 <script src="gcc-header.js?v=8669c2de"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
@@ -1763,7 +1763,7 @@ function saveChar(){
     try{localStorage.setItem(STORAGE_KEY,JSON.stringify(chars));autosave();
     if(typeof GCCSync!=='undefined'&&GCCSync.notifySync)GCCSync.notifySync(STORAGE_KEY);
     if(isNew){
-      MPDialog.confirm('Saved','"'+CHAR.characterName+'" saved. Enter the world?',{okText:'Play',cancelText:'Keep editing'}).then(go=>{if(!go)return;try{localStorage.setItem('gcc-active-char',CHAR._id);}catch(e){}location.href='hommlet.html';});
+      MPDialog.confirm('Saved','"'+CHAR.characterName+'" saved. Enter the world?',{okText:'Play',cancelText:'Keep editing'}).then(go=>{if(!go)return;try{localStorage.setItem('gcc-active-char',CHAR._id);}catch(e){}location.href='adnd-game.html?enter=1';});
     }else{
       MPDialog.alert('Saved','"'+CHAR.characterName+'" saved.');
     }
