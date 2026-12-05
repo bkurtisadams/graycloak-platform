@@ -245,7 +245,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.9.3 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.9.4 — 2026-12-05
+// v0.9.4: find familiar (OSRIC PG): 100 gp, 2d12 hours, once a year, the caster-level table; a familiar adds its hit points to
+//         yours, and its death costs them plus twice as many permanently. Shown with your company; GM tools can kill it. — lobby + world screen for the AD&D/OSRIC game
 // v0.9.3: one figure to a square again (OSRIC 1.6.10.5); a reach weapon (spear, trident, pole arm) strikes past a friend,
 //         never past a foe. Smaller tokens kept.
 // v0.9.2: frontage — a 5 ft square holds two man-sized figures (withdrawn in v0.9.3), smaller tokens drawn side by side;
@@ -288,7 +290,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.3';
+window.GCC_VERSION='adnd-game v0.9.4';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -611,10 +613,10 @@ function hud(){
   $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':recovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(CUR.recoverUntil)))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
   const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();
-  if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+(CB.pcOut?' <span style="color:var(--foe);font-size:12px">down</span>':'')+partyHud()+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>'+
+  if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+(CB.pcOut?' <span style="color:var(--foe);font-size:12px">down</span>':'')+famLine()+partyHud()+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>'+
     (party().some(m=>m.kind==='henchman')?'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Let the game run my henchmen</label>':'');
     {const b=$('autoh');if(b)b.onchange=()=>setAutoHench(b.checked);}renderTarget();return;}
-  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud():'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
+  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud():'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
 }
 
 // ── feed ──
@@ -2377,7 +2379,7 @@ const nkey=s=>String(s||'').toLowerCase().replace(/[’']/g,"'").replace(/\s+/g,
 const IMPL={
   'cure light wounds':{aim:'ally',ooc:true},'bless':{aim:'self'},'protection from evil':{aim:'ally',ooc:true},
   'command':{aim:'foe',word:true},'light':{aim:'self',ooc:true},'magic missile':{aim:'foe'},'sleep':{aim:'point'},
-  'shield':{aim:'self',ooc:true},'burning hands':{aim:'foe'},'charm person':{aim:'foe'}
+  'shield':{aim:'self',ooc:true},'burning hands':{aim:'foe'},'charm person':{aim:'foe'},'find familiar':{aim:'self',ooc:true,ritual:true}
 };
 const HENCH_PREFS={cleric:['Cure Light Wounds','Bless','Protection From Evil','Command','Light'],
   'magic-user':['Sleep','Magic Missile','Shield','Burning Hands','Charm Person','Protection From Evil','Light'],druid:[],illusionist:[]};
@@ -2472,6 +2474,7 @@ function castOptions(w){
   memList(c).forEach(e=>{const I=spellInfo(c,e),n=left(e);
     const base={e,I,label:I.name,sub:(n+' of '+e.qty+' left')+' · '+(I.ct>=10?Math.round(I.ct/10)+' round':I.ct+' seg')+(I.range==='touch'?' · touch':I.range?' · '+Math.round(I.range*ftPerInch())+' ft':'')};
     if(!I.impl){out.push({...base,ok:false,sub:'not in the game yet'});return;}
+    if(I.impl.ritual){out.push({...base,ok:false,sub:'only outside a fight'});return;}
     if(!n){out.push({...base,ok:false,sub:'cast — rest to regain'});return;}
     if(CB.inSurprise&&I.ct>1){out.push({...base,ok:false,sub:'too slow for a surprise segment'});return;}
     if(I.impl.word)['Halt','Fall','Flee'].forEach(wd=>out.push({...base,word:wd.toLowerCase(),label:I.name+': “'+wd+'”',ok:true}));
@@ -2612,8 +2615,48 @@ function spellsWin(wk){
     logl((m?ESC(m.name)+' memorizes':'You memorize')+' spells'+(mins?' ('+mins+' minutes)':'')+'.');hud();spellsWin();};
   win.querySelectorAll('[data-spc]').forEach(b=>b.onclick=()=>{const e=c.spells[+b.dataset.spc];if(!e||!left(e))return;const I=spellInfo(c,e),sel=win.querySelector('[data-spt="'+b.dataset.spc+'"]');
     let t=w;if(sel){t=sel.value==='pc'?ME0:party().find(x=>String(x.id)===sel.value)||w;}
+    if(nkey(I.name)==='find familiar'){const why=famCheck(w);if(why){toast(why);return;}}
     e.cast=(+e.cast||0)+1;wSave(w);castOutside(w,I,t);spellsWin();});
 }
+// ── find familiar (OSRIC 3.0 PG, arcane level 1): cast over a stocked fire with 100 gp of incense and powders, 2d12 hours;
+//    once a year; the caster-level table decides what answers. A familiar within 120 ft adds its hit points to yours; if it is
+//    killed you permanently lose twice its hit points. In the game the familiar stays with you and out of fights.
+// GM points (Dec 2026): special familiars (brownie, pseudodragon, imp, quasit) get a save vs spells to refuse, as their Hit
+// Dice: ½, 2, 2+2, 3; their hit points are rolled from those Hit Dice and their own powers are not yet in the game.
+const FAM_TABLE=[[2,[5,25,35,45,55,65,75]],[5,[5,25,36,47,58,69,80]],[8,[6,29,40,51,62,73,84]],[11,[6,29,41,53,65,77,89]],[14,[7,33,45,57,69,81,93]],[99,[7,33,46,59,72,85,98]]];
+const FAM_KINDS=['special','cat','hawk','owl','raven','toad','weasel'];
+const FAM_SPECIAL={LG:'brownie',LN:'brownie',CG:'pseudodragon',NG:'pseudodragon',N:'pseudodragon',LE:'imp',NE:'imp',CE:'quasit',CN:'quasit'};
+const FAM_SPECIAL_HD={brownie:{hp:'1d4',save:0},pseudodragon:{hp:'2d8',save:2},imp:{hp:'2d8+2',save:3},quasit:{hp:'3d8',save:3}};
+function famCheck(w){
+  if(w!==ME0)return 'Only you can call a familiar for now — not a henchman.';
+  if(CUR.familiar)return 'You already have a familiar: '+CUR.familiar.kind+'.';
+  if(CUR.familiarTried!=null&&nowAbs()-CUR.familiarTried<364*1440)return 'Find familiar may be tried only once a year — your last try was '+dateText(fromAbs(CUR.familiarTried))+'.';
+  if(!ADNDPurse.canAffordGP(purse(CUR),100))return 'You need 100 gp of incense and powders to sprinkle on the fire.';
+  return null;
+}
+function findFamiliar(I){
+  setPurse(CUR,ADNDPurse.deductGP(purse(CUR),100).purse);CUR.familiarTried=nowAbs();
+  const hrs=d(12)+d(12),r=d(100),col=(FAM_TABLE.find(([mx])=>I.L<=mx)||FAM_TABLE[5])[1];let i=col.findIndex(v=>r<=v),kind=i<0?null:FAM_KINDS[i];
+  addMinutes(CUR,hrs*60);
+  logl('Find familiar: '+hrs+' hours over the fire, d100 <b>'+r+'</b> (caster level '+I.L+') → '+(kind||'none')+'.');
+  if(kind==='special'){const al=R9.alignCode(CUR.alignment)||'N',sp=FAM_SPECIAL[al],S=FAM_SPECIAL_HD[sp];let need=17;try{need=RULES.getSavingThrows('fighter',S.save)[4];}catch(e){}
+    const sv=d(20);logl('A '+sp+' hears the call and may refuse: save vs spells d20 <b>'+sv+'</b>, needs '+need+'.');
+    if(sv>=need){nar('Something answers the call — a '+sp+' — but it will not be bound, and slips away.');saveChar(CUR);hud();return;}
+    bindFamiliar(sp,Math.max(1,ADNDMonsters.rollDice(S.hp)),true);return;}
+  if(!kind){nar('The fire burns down to embers. Nothing answers the call.');saveChar(CUR);hud();return;}
+  bindFamiliar(kind,d(3)+1,false);
+}
+function bindFamiliar(kind,hp,special){
+  CUR.familiar={kind,hp,hpMax:hp,ac:7,special,since:nowAbs()};CUR.hpMax=(+CUR.hpMax||0)+hp;CUR.hpCurrent=curHp()+hp;saveChar(CUR);
+  nar('A '+kind+' comes out of the night to the fire and settles beside you — your familiar.');
+  logl('Your familiar, a '+kind+' ('+hp+' hp), adds '+hp+' hit points to yours while it is within 120 ft'+(special?' — its own special powers are not yet in the game':'')+'.');hud();
+}
+// the familiar is killed: lose its hit points and, permanently, twice as many again (GM tools, for now)
+function familiarDies(){
+  const F=CUR.familiar;if(!F)return;CUR.hpMax=Math.max(1,(+CUR.hpMax||0)-F.hpMax-2*F.hpMax);CUR.hpCurrent=Math.min(curHp(),CUR.hpMax);CUR.familiar=null;saveChar(CUR);
+  nar('Your familiar is dead. You feel the loss in your body.');logl('Familiar killed: −'+F.hpMax+' hit points for its loss, and −'+(2*F.hpMax)+' permanently.');hud();
+}
+function famLine(){const F=CUR&&CUR.familiar;return F?'<br><span style="color:#c9a0e8">●</span> '+cap(F.kind)+' <span style="color:var(--tx4);font-size:12px">familiar</span> '+F.hp+'/'+F.hpMax:'';}
 function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
   if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);if(t===ME0)setHp(now);else{setAHp(t,now);if(now>0&&was<=0)t.recoverUntil=t.recoverUntil||null;saveRet();}
@@ -2621,6 +2664,7 @@ function castOutside(w,I,t){
   else if(k==='protection from evil'){addFx(t,'pfe',I.dur);logl(nm+' cast protection from evil on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
   else if(k==='shield'){addFx(w,'shield',I.dur);logl(nm+' cast shield ('+I.dur+' minutes).');}
   else if(k==='light'){addFx(w,'light',I.dur);visCache=null;logl(nm+' cast light ('+I.dur+' minutes).');}
+  else if(k==='find familiar')findFamiliar(I);
   hud();draw();
 }
 
@@ -2680,6 +2724,7 @@ function gmWin(tab){
     const F=gmFlags(),tog=(k,l,d)=>'<label class="row" style="cursor:pointer"><input type="checkbox" data-flag="'+k+'"'+(F[k]?' checked':'')+'><span class="nm"><b>'+l+'</b><br><span style="font-size:13px;color:var(--tx3)">'+d+'</span></span></label>';
     body=tog('invuln','Invulnerable','Blows, arrows and poison never lower your hit points.')+tog('invulnCo','Company invulnerable','The same for your henchmen and hirelings.')+tog('seeAll','See everything','No darkness; every monster on the level is shown.')+
       '<div class="cat">HEALING</div><div class="row"><span class="nm">Heal fully: hit points to maximum, coma and recovery cleared</span><button class="buy" id="gm-heal">Heal me</button><button class="buy" id="gm-healco">Heal company</button></div>'+
+      '<div class="cat">FAMILIAR</div><div class="row"><span class="nm">'+(CUR.familiar?'Your '+ESC(CUR.familiar.kind)+' ('+CUR.familiar.hp+' hp)':'No familiar')+(CUR.familiarTried!=null?' · last called '+ESC(dateText(fromAbs(CUR.familiarTried))):'')+'</span>'+(CUR.familiar?'<button class="btn" id="gm-famdie">It is killed</button>':'')+(CUR.familiarTried!=null?'<button class="btn" id="gm-famtry">Allow another try</button>':'')+'</div>'+
       '<div class="cat">EXPERIENCE</div><div class="row"><span class="nm">Give experience (counts toward training, as earned)</span><input id="gm-xp" class="gm-in" type="number" min="1" value="1000" style="width:90px"><button class="buy" id="gm-givexp">Give</button></div>'+
       '<div class="row"><span class="nm">Mark every level you are ready for as trained (no cost, no time)</span><button class="buy" id="gm-train"'+(canTrain()?'':' disabled')+'>Train now</button></div>'+
       (CB?'<div class="cat">THIS FIGHT</div><div class="row"><span class="nm">Every foe in the fight is slain; experience as usual</span><button class="buy" id="gm-win">Win the fight</button></div><div class="row"><span class="nm">Foes go back to their lair; no experience</span><button class="btn" id="gm-stop">End the fight</button></div>':'');
@@ -2726,6 +2771,8 @@ function gmWin(tab){
   if(T==='powers'){
     win.querySelectorAll('[data-flag]').forEach(i=>i.onchange=()=>{setGmFlag(i.dataset.flag,i.checked);gmLog({invuln:'invulnerable',invulnCo:'company invulnerable',seeAll:'see everything'}[i.dataset.flag]+' '+(i.checked?'on':'off')+'.');visCache=null;draw();});
     W('gm-heal').onclick=()=>{gmHeal();gmWin('powers');};
+    if(W('gm-famdie'))W('gm-famdie').onclick=()=>{familiarDies();gmLog('your familiar was killed.');gmWin('powers');};
+    if(W('gm-famtry'))W('gm-famtry').onclick=()=>{CUR.familiarTried=null;saveChar(CUR);gmLog('find familiar may be tried again.');gmWin('powers');};
     W('gm-healco').onclick=()=>{party().forEach(m=>{setAHp(m,aMax(m));m.recoverUntil=null;});saveRet();gmLog('healed your company.');hud();draw();};
     W('gm-givexp').onclick=()=>{const n=Math.max(1,Math.floor(+W('gm-xp').value||0));awardXP(n);gmLog('gave '+n.toLocaleString()+' experience.');hud();gmWin('powers');};
     W('gm-train').onclick=()=>{CUR.levelTrained=readyLevels().join('/');CUR.level=CUR.levelTrained;saveChar(CUR);gmLog('trained you to level '+ESC(CUR.level)+'.');hud();gmWin('powers');};
