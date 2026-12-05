@@ -1,25 +1,135 @@
 {
   "format": "gcc-encounters/1",
   "scene": "moathouse",
-  "notes": "Positions are grid squares (x, y) on the 52x42 moathouse map. Change a 'type' to any id in adnd-monsters.js (e.g. snake-giant-adder). hp is optional: set it to fix a monster's hit points, otherwise they are rolled.",
+  "notes": "Positions are grid squares (x, y) on the 52x42 moathouse map. Change a 'type' to any id in adnd-monsters.js (e.g. snake-giant-adder). hp is optional: set it to fix a monster's hit points, otherwise they are rolled. 'outdoors': true measures the encounter distance in yards (OSRIC 1.6.1).",
   "groups": [
-    { "id": "frogs", "name": "Giant frogs", "level": "1st-floor", "aggro": 3, "leash": 6,
+    {
+      "id": "frogs",
+      "name": "Giant frogs",
+      "level": "1st-floor",
+      "aggro": 3,
+      "leash": 6,
       "intro": "The scum on the moat heaves. Huge frogs burst from the water beside the track.",
-      "members": [ { "type": "frog-giant-1", "x": 16.5, "y": 31.5 }, { "type": "frog-giant-1", "x": 15.5, "y": 33.5 }, { "type": "frog-giant-2", "x": 23.5, "y": 31.5 } ] },
-    { "id": "bandits", "name": "Bandits", "level": "1st-floor", "aggro": 8,
+      "members": [
+        {
+          "type": "frog-giant-1",
+          "x": 16.5,
+          "y": 31.5
+        },
+        {
+          "type": "frog-giant-1",
+          "x": 15.5,
+          "y": 33.5
+        },
+        {
+          "type": "frog-giant-2",
+          "x": 23.5,
+          "y": 31.5
+        }
+      ],
+      "outdoors": true
+    },
+    {
+      "id": "bandits",
+      "name": "Bandits",
+      "level": "1st-floor",
+      "aggro": 8,
       "intro": "Rough men lounging in the courtyard spring up and draw steel. “Fresh meat!”",
-      "members": [ { "type": "bandit-footman", "x": 20.5, "y": 22.5 }, { "type": "bandit-footman", "x": 23.5, "y": 24.5 }, { "type": "bandit-archer", "x": 25.5, "y": 20.5 } ] },
-    { "id": "rats", "name": "Giant rats", "level": "dungeon", "aggro": 5,
+      "members": [
+        {
+          "type": "bandit-footman",
+          "x": 20.5,
+          "y": 22.5
+        },
+        {
+          "type": "bandit-footman",
+          "x": 23.5,
+          "y": 24.5
+        },
+        {
+          "type": "bandit-archer",
+          "x": 25.5,
+          "y": 20.5
+        }
+      ],
+      "outdoors": true
+    },
+    {
+      "id": "rats",
+      "name": "Giant rats",
+      "level": "dungeon",
+      "aggro": 5,
       "intro": "Eyes glint between the sacks — rats, big as dogs, pour out squealing.",
-      "members": [ { "type": "rat-giant", "x": 17.5, "y": 9.5 }, { "type": "rat-giant", "x": 18.5, "y": 10.5 }, { "type": "rat-giant-bigger", "x": 17.5, "y": 13.5 }, { "type": "rat-giant", "x": 18.5, "y": 14.5 } ] },
-    { "id": "zombies", "name": "Zombies", "level": "dungeon", "aggro": 6,
+      "members": [
+        {
+          "type": "rat-giant",
+          "x": 17.5,
+          "y": 9.5
+        },
+        {
+          "type": "rat-giant",
+          "x": 18.5,
+          "y": 10.5
+        },
+        {
+          "type": "rat-giant-bigger",
+          "x": 17.5,
+          "y": 13.5
+        },
+        {
+          "type": "rat-giant",
+          "x": 18.5,
+          "y": 14.5
+        }
+      ]
+    },
+    {
+      "id": "zombies",
+      "name": "Zombies",
+      "level": "dungeon",
+      "aggro": 6,
       "intro": "Shuffling shapes turn toward you from the cells' passage. The stench of the grave fills the air.",
-      "members": [ { "type": "zombie", "x": 28.5, "y": 19.5 }, { "type": "zombie", "x": 29.5, "y": 22.5 } ] },
-    { "id": "ogre", "name": "Ogre", "level": "dungeon", "aggro": 7,
+      "members": [
+        {
+          "type": "zombie",
+          "x": 28.5,
+          "y": 19.5
+        },
+        {
+          "type": "zombie",
+          "x": 29.5,
+          "y": 22.5
+        }
+      ]
+    },
+    {
+      "id": "ogre",
+      "name": "Ogre",
+      "level": "dungeon",
+      "aggro": 7,
       "intro": "A hulking ogre rises from a heap of furs, hefting a club the size of a man.",
-      "members": [ { "type": "ogre", "x": 33.5, "y": 21.5, "hp": 24 } ] },
-    { "id": "snake", "name": "Giant snake", "level": "dungeon", "aggro": 4,
+      "members": [
+        {
+          "type": "ogre",
+          "x": 33.5,
+          "y": 21.5,
+          "hp": 24
+        }
+      ]
+    },
+    {
+      "id": "snake",
+      "name": "Giant snake",
+      "level": "dungeon",
+      "aggro": 4,
       "intro": "Coils thick as a man's thigh slide out of the dark.",
-      "members": [ { "type": "snake-giant-boa", "x": 36.5, "y": 7.5 } ] }
+      "members": [
+        {
+          "type": "snake-giant-boa",
+          "x": 36.5,
+          "y": 7.5
+        }
+      ]
+    }
   ]
 }

@@ -236,16 +236,19 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=5608a5e8"></script>
 <script src="adnd-purse.js?v=79a6957f"></script>
-<script src="adnd-monsters.js?v=7b5ece84"></script>
+<script src="adnd-monsters.js?v=83d93828"></script>
 <script>
-// adnd-game.html v0.2.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.3.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
 // v0.1.1: dark dialogs; lobby Delete records a sync tombstone; duplicate copies labelled with save date.
 // v0.2.0: several scenes (Hommlet, the moathouse) with levels and stairs; hidden and locked doors;
 //         walking opens doors on the way; monsters placed from encounter files; fights where you stand.
+// v0.3.0: fights follow OSRIC 3.0 ch. 6 — surprise segments, low-d6 initiative by segment, speed factor on ties,
+//         Dexterity missile initiative, 10 ft melee range, charge / close / flee (+4), firing into melee, morale
+//         1.6.8 with surrender, encounter distance; natural healing; coma and a week of rest after falling.
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.2.2';
+window.GCC_VERSION='adnd-game v0.3.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -607,7 +610,7 @@ async function takeStairs(t){
 }
 function finishWalk(squares,then){
   const ft=squares*S.ftPerSquare,mins=ft/(moveRate()*10)*10;
-  savePos();
+  savePos();if(squares>0&&+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
   if(squares){addMinutes(CUR,mins);logl('Walked '+ft+' ft ('+(Math.round(mins*10)/10)+' min).');}
   const b=bldgAt(tok.x,tok.y);
@@ -709,6 +712,7 @@ function doSearch(){
   logl('Searched: 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g);
 }
 function leaveTown(p){
+  if(recovering()){toast('You are still recovering — rest until '+dateText(fromAbs(CUR.recoverUntil))+' first (Rest, 6).');return;}
   if(SC==='moathouse'){travelTo('hommlet',{x:95.5,y:50.5},'You follow the overgrown track back west to Hommlet.');return;}
   winShell('The road east','Where are you headed?',
     '<div class="row"><span class="nm"><b>The ruined moathouse</b><br><span style="font-size:13px;color:var(--tx3)">A rutted track east into the marsh. About an hour on foot. Folk say bandits use it now.</span></span><button class="buy" id="go-mh">Go</button></div>'+
@@ -727,20 +731,11 @@ async function travelTo(sc,at,text){
 }
 
 // ═══ MONSTERS AND FIGHTS ═══
-// Rules used (OSRIC 3.0 where the Gamemaster Guide gives them; the rest are house defaults marked ⚑ for the GM to rule on):
-//  • Surprise: d6 each side, surprised on 1–2 (giant frogs surprise on 1–4). A surprised side loses the first round.
-//  • Initiative: d6 per side each round, high acts first; ties are simultaneous (a foe slain on a tie still strikes).
-//    Zombies always act last in the round (GMG p.255).
-//  • To-hit: OSRIC linear attack matrices from the rules kernel (class and monster rows, repeating-20 span),
-//    Strength to-hit/damage for melee, Dexterity missile bonus and range modifier for missiles.
-//  • ⚑ Movement: move up to half your movement and still attack, or up to your full movement without attacking.
-//  • ⚑ Parry: give up your attack; foes subtract your Strength to-hit bonus from their rolls this round.
-//  • ⚑ Switch weapon takes your attack for the round. ⚑ Fall back: half move away, no free attacks.
-//    ⚑ Flee: full move away; foes beside you get a free attack against your rear armour class.
-//  • Morale (monsters with a morale %): checked once when half the group is down; d100 over morale and they run.
-//  • ⚑ Down: at 0 to −9 hp you are out of the fight and wake a day later at the Welcome Wench with 1 hp;
-//    at −10 or below the character is dead.
-//  • ⚑ XP: full value for every foe slain or routed (OSRIC base + per hit point).
+// Rules: OSRIC 3.0 Player Guide ch. 6 (combat) and Gamemaster Guide ch. 10 (monsters). GM rulings (Kurt, Dec 2026):
+//  • no declared actions (the book allows skipping them except for spells); switching weapons is free;
+//  • the monsters stand where the rolled encounter distance puts them, as far as walls and sight lines allow;
+//  • a lone character who falls is found and carried to the inn (coma, then a week of rest);
+//  • XP for foes slain or surrendered, none for foes that run away.
 let ENC=null,FOES=[],CB=null,RULES=window.GraycloakOSRIC3||null;
 import('./vendor/osric3-rules/browser-global.js').then(()=>{RULES=window.GraycloakOSRIC3||null;}).catch(e=>console.warn('OSRIC rules kernel did not load',e));
 const d=n=>1+Math.floor(Math.random()*n);
@@ -749,7 +744,6 @@ const grp=id=>ENC&&ENC.groups.find(g=>g.id===id);
 const alive=f=>!f.dead&&!f.fled;
 const sizeName={T:'Tiny',S:'Small',M:'Man-sized',L:'Large'};
 const foeR=f=>({T:.3,S:.35,M:.4,L:.85})[f.M.size]||.4;
-const reachOf=f=>f.M.size==='L'?2.2:1.6;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const ME=()=>({x:tok.x,y:tok.y});
 async function loadFoes(){
@@ -759,13 +753,13 @@ async function loadFoes(){
   ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
     const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
-    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,hx:m.x,hy:m.y,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled)});
+    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,hx:m.x,hy:m.y,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered)});
   }));
   saveFoes();
 }
 function saveFoes(){
   if(!CUR||!ENC)return;const st=lj(foesKey(CUR,SC))||{};
-  FOES.forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled};});
+  FOES.forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered};});
   sj(foesKey(CUR,SC),st);
 }
 // ── seeing ──
@@ -779,15 +773,16 @@ function inLOS(x,y){if(!visCache)visCache=visPoly(tok.x,tok.y,60);return visCach
 function canSee(x,y){const dd=Math.hypot(x-tok.x,y-tok.y);if(dd<=1.6)return true;if(!inLOS(x,y))return false;return litAt(x,y)||dd<=infraSq();}
 function noticedBy(){
   if(CB||!FOES.length)return null;const pcLit=litAt(tok.x,tok.y);
-  for(const f of FOES){if(!alive(f))continue;const g=grp(f.gid),dd=dist(f,ME());if(!g||dd>g.aggro||!inLOS(f.x,f.y))continue;
+  for(const f of FOES){if(!alive(f)||f.surrendered)continue;const g=grp(f.gid),dd=dist(f,ME());if(!g||dd>g.aggro||!inLOS(f.x,f.y))continue;
     if(pcLit||dd<=1.6||(f.M.infravision&&dd<=12)||canSee(f.x,f.y))return g;}
   return null;
 }
 function foeAt(x,y,any){let best=null,bd=1e9;   // nearest visible foe within its token or 16 screen px
-  FOES.forEach(f=>{if(!(any||alive(f))||!canSee(f.x,f.y))return;const dd=Math.hypot(f.x-x,f.y-y);if(dd<=Math.max(foeR(f)+.25,16/(PX*cam.z))&&dd<bd){bd=dd;best=f;}});return best;}
+  FOES.forEach(f=>{if(!(any||(alive(f)&&!f.surrendered))||!canSee(f.x,f.y))return;const dd=Math.hypot(f.x-x,f.y-y);if(dd<=Math.max(foeR(f)+.25,16/(PX*cam.z))&&dd<bd){bd=dd;best=f;}});return best;}
 function drawFoes(z){
   FOES.forEach(f=>{if(!canSee(f.x,f.y))return;const [X,Y]=w2s(f.x,f.y),r=Math.max(9,foeR(f)*z),tg=CB&&CB.target===f;
     ctx.save();
+    if(f.surrendered&&!f.dead){ctx.globalAlpha=.85;ctx.fillStyle='#3d3328';ctx.strokeStyle='#efe6c6';ctx.lineWidth=2;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#efe6c6';ctx.font='700 '+Math.round(Math.max(10,r*.8))+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(f.name.charAt(0),X,Y+1);ctx.restore();return;}
     if(f.dead||f.fled){if(f.fled){ctx.restore();return;}ctx.globalAlpha=.7;ctx.fillStyle='#231d19';ctx.strokeStyle='#5b4a40';ctx.lineWidth=2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#8a7a6e';ctx.font='700 '+Math.round(r)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('✕',X,Y+1);ctx.restore();return;}
     if(tg){ctx.fillStyle='rgba(232,85,63,.35)';ctx.beginPath();ctx.arc(X,Y,r+5,0,Math.PI*2);ctx.fill();}
     ctx.fillStyle='#5a2a20';ctx.strokeStyle=tg?'#e8553f':'#b0503f';ctx.lineWidth=tg?3:2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
@@ -839,9 +834,9 @@ function renderWield(){
 function toggleWpick(force){
   const P=$('wpick');if(!P)return;const on=force!=null?force:!P.classList.contains('on');
   if(!on){P.classList.remove('on');return;}
-  const L=weaponList(),cur=wieldIdx(),mine=!CB||CB.phase==='pc';
-  P.innerHTML='<div class="h">'+(CB?(mine?'CHANGING WEAPONS USES YOUR ATTACK THIS ROUND':'WAIT FOR YOUR TURN TO CHANGE WEAPONS'):'READY A WEAPON')+'</div>'+
-    L.map((x,i)=>{const w=curWeapon(i);return '<button data-wi="'+i+'" class="'+(i===cur?'cur':'')+'"'+((CB&&!mine)||i===cur?' disabled':'')+'>'+ESC(w.name)+'<span class="d">'+ESC(weaponLine(w))+'</span></button>';}).join('')+
+  const L=weaponList(),cur=wieldIdx();
+  P.innerHTML='<div class="h">READY A WEAPON</div>'+
+    L.map((x,i)=>{const w=curWeapon(i);return '<button data-wi="'+i+'" class="'+(i===cur?'cur':'')+'"'+(i===cur?' disabled':'')+'>'+ESC(w.name)+'<span class="d">'+ESC(weaponLine(w))+'</span></button>';}).join('')+
     (L.length<2?'<div class="h" style="padding-top:6px">Buy more weapons from the smith or the trader.</div>':'');
   P.querySelectorAll('[data-wi]').forEach(b=>b.onclick=e=>{e.stopPropagation();setWield(+b.dataset.wi);});
   P.classList.add('on');
@@ -849,9 +844,8 @@ function toggleWpick(force){
 document.addEventListener('click',e=>{const P=$('wpick');if(P&&P.classList.contains('on')&&!e.target.closest('#wpick,#wield,[data-cact="switch"]'))P.classList.remove('on');});
 function setWield(i){
   toggleWpick(false);if(i===wieldIdx())return;
-  if(CB&&CB.phase!=='pc'){toast('Wait for your turn.');return;}
   CUR.wieldIdx=i;saveChar(CUR);const w=curWeapon();renderWield();
-  if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+' (that uses your attack this round).');renderTarget();afterPlayer();}
+  if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+'.');renderTarget();}
   else{logl('You ready your '+ESC(w.name.toLowerCase())+'.');toast('Wielding: '+w.name);}
 }
 function ammoItem(type){const re={arrow:/arrow/i,bolt:/bolt/i,sling_bullet:/bullet|stone/i}[type];return re&&(CUR.items||[]).find(i=>re.test(i.name||'')&&+(i.qty||1)>0);}
@@ -865,89 +859,176 @@ function pcToHit(f,w){
   return {need:matrixNeed(classThac0(),f.M.ac),mod,parts};
 }
 const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
-// ── combat flow ──
-const halfSq=()=>Math.floor(moveRate()*10/5/2),fullSq=()=>Math.floor(moveRate()*10/5);
+// ── combat flow (OSRIC 3.0 Player Guide ch. 6) ──
+const fullSq=()=>Math.floor(moveRate()*10/5);                 // a round's movement in 5 ft squares
+const fullSq2=f=>Math.floor((f.M.move||60)/5);
+const segCap=n=>Math.max(1,Math.round(n/10));                   // movement in one segment is a tenth of a round's
 function card(html){say('log','<div class="card">'+html+'</div>');}
 function line(html){say('log','<div>'+html+'</div>');}
 function sys(t){say('log','<div class="sys">'+t+'</div>');}
+const fighting=f=>alive(f)&&!f.surrendered;
+const active=f=>fighting(f)&&!f.routing;
+function firstName(){return (CUR.characterName||'you').split(' ')[0];}
+function dexProf(){try{if(RULES)return RULES.getDexterityDisplayProfile(+CUR.dex||10);}catch(e){}return {reactionAdjustment:0,missileAdjustment:0,defenseAdjustment:0};}
+function conProf(){try{if(RULES)return RULES.getConstitutionDisplayProfile(+CUR.con||10);}catch(e){}return {hitPointAdjustment:0,fighterHitPointAdjustment:0};}
+const isWarrior=()=>/fighter|paladin|ranger/i.test(CUR.characterClass||'');
+function eqWeapon(id){const E=window.ADNDEquipment||{};return (E.WEAPONS||{})[id]||(E.RANGED_WEAPONS||{})[id]||null;}
+function foeWeapon(f){const a=f.M.attacks[0]||{};return a.weapon?eqWeapon(a.weapon):null;}     // null = natural attacks
+function pcWeaponDef(){return weaponDef(weaponList()[wieldIdx()])||null;}
+// ── 10 ft melee range on 5 ft squares (1.6.10.5, 1.6.11.1) ──
+const cellOf=o=>[Math.floor(o.x),Math.floor(o.y)];
+const ext=o=>o&&o.M&&o.M.size==='L'?1:0;                          // a Large creature fills 2×2 squares
+function gap(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);return Math.max(0,Math.max(Math.abs(ax-bx),Math.abs(ay-by))-ext(a)-ext(b));}
+function bodyAt(x,y,not){if(CB&&!not.includes('pc')&&Math.floor(tok.x)===x&&Math.floor(tok.y)===y)return true;return FOES.some(o=>fighting(o)&&!not.includes(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);}
+function canReach(a,b){   // in melee range: within 10 ft, no wall between, nobody standing in the way
+  if(gap(a,b)>2)return false;const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);const n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
+  for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy))return false;
+    if(i<n&&bodyAt(cx,cy,[a===ME0?'pc':a,b===ME0?'pc':b]))return false;px=cx;py=cy;}
+  return true;
+}
+const ME0={pc:true};Object.defineProperties(ME0,{x:{get:()=>tok.x},y:{get:()=>tok.y}});
+const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
+// ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
 function startCombat(g,pick){
   if(CB)return;cancelAnimationFrame(walking);path=[];closeWin();
-  // only foes that can see you join; the rest of a group behind a shut door join when they find you
-  const foes=FOES.filter(f=>alive(f)&&inLOS(f.x,f.y)&&(f.gid===g.id?dist(f,ME())<=Math.max(g.aggro,8)+4:dist(f,ME())<=8));if(!foes.length)return;
-  CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checked:{}};
+  const foes=FOES.filter(f=>active(f)&&inLOS(f.x,f.y)&&(f.gid===g.id?dist(f,ME())<=Math.max(g.aggro,8)+6:dist(f,ME())<=8));if(!foes.length)return;
+  CUR.restStreak=0;
+  CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set()};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
   say('log','<div class="nar">'+ESC(g.intro||'Foes!')+'</div>');nar(g.intro||'Foes!');
-  const sf=Math.max(...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6);
-  CB.pcSurprised=rp<=sf;CB.foeSurprised=rf<=2;
-  sys('Surprise: you d6 <b>'+rp+'</b> (surprised on 1–'+sf+') · '+ESC(g.name)+' d6 <b>'+rf+'</b> (1–2). '+
-    (CB.pcSurprised&&!CB.foeSurprised?'<b class="foe">You are surprised!</b>':CB.foeSurprised&&!CB.pcSurprised?'<b class="hit">They are caught off guard.</b>':'Neither side is surprised.'));
+  // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
+  const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
+  const pcBase=rp<=sf?rp:0,foeBase=rf<=2?rf:0,pcS=Math.max(0,pcBase-dx);
+  CB.sur={pc:pcS,foe:foeBase};
+  sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
+    (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':'')+'. ':'')+
+    (foeBase?'They are surprised for '+foeBase+' segment'+(foeBase>1?'s':'')+'. ':'')+(!pcS&&!foeBase?'Neither side is surprised.':''));
+  placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
   CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;
-  newRound();
+  const segs=Math.max(CB.sur.pc,CB.sur.foe);
+  if(segs&&CB.sur.pc!==CB.sur.foe){CB.inSurprise=true;CB.sseg=0;nextSurpriseSeg();}else newRound();
 }
-function nearestFoe(){let b=null,bd=1e9;CB.foes.forEach(f=>{if(!alive(f)||!canSee(f.x,f.y))return;const dd=dist(f,ME());if(dd<bd){bd=dd;b=f;}});return b;}
+function placeAtEncounterDistance(g,foes,close){
+  // 1d4+4 × 10 ft (yards outdoors), or 1d3 × 10 if either side is surprised; walls and sight lines limit where they can stand.
+  const roll=close?d(3):d(4)+4,unit=g.outdoors?3:1,want=roll*10*unit/5;
+  const taken=[];let moved=0;
+  foes.forEach(f=>{const [fx,fy]=cellOf(f),R=g.leash||12;let best=null,bs=1e9;
+    for(let cy=fy-R;cy<=fy+R;cy++)for(let cx=fx-R;cx<=fx+R;cx++){if(cx<0||cy<0||cx>=S.cols||cy>=S.rows)continue;
+      if(g.leash&&Math.hypot(cx+.5-f.hx,cy+.5-f.hy)>g.leash)continue;if(taken.some(t=>t[0]===cx&&t[1]===cy)||(cx===Math.floor(tok.x)&&cy===Math.floor(tok.y)))continue;
+      if(!inLOS(cx+.5,cy+.5))continue;const dd=Math.hypot(cx+.5-tok.x,cy+.5-tok.y),sc=Math.abs(dd-want)*4+Math.hypot(cx-fx,cy-fy)*.5;
+      if(sc<bs){if(cx!==fx||cy!==fy){const p=findPath(fx,fy,cx,cy);if(!p||p.length>R*2)continue;}bs=sc;best=[cx,cy];}}
+    if(best){if(best[0]!==fx||best[1]!==fy)moved++;f.x=best[0]+.5;f.y=best[1]+.5;taken.push(best);}});
+  const near=Math.round(Math.min(...foes.map(f=>dist(f,ME())))*5);
+  sys('Encounter distance: '+(close?'1d3':'1d4+4')+' → '+roll+' × 10 '+(g.outdoors?'yd':'ft')+' = '+roll*10*unit+' ft. '+(Math.abs(near-roll*10*unit)>10?'The ground puts the nearest at '+near+' ft.':'The nearest is '+near+' ft away.'));
+}
+function nearestFoe(){let b=null,bd=1e9;CB.foes.forEach(f=>{if(!fighting(f)||!canSee(f.x,f.y))return;const dd=dist(f,ME());if(dd<bd){bd=dd;b=f;}});return b;}
+// surprise segments: whoever is not surprised in a segment may take one action, moving a tenth of a round's distance
+function nextSurpriseSeg(){
+  if(!CB||endCheck())return;CB.sseg++;
+  const s=CB.sseg,pcCan=s>CB.sur.pc,foeCan=s>CB.sur.foe;
+  if(s>Math.max(CB.sur.pc,CB.sur.foe)){CB.inSurprise=false;newRound();return;}
+  addMinutes(CUR,.1);CB.acted=new Set();CB.moved=0;CB.cap=null;CB.pcDone=false;CB.seg=s;
+  sys('Surprise segment '+s+': '+(pcCan&&foeCan?'both sides act.':pcCan?'you act; they are still caught flat-footed.':'they act; you are still caught flat-footed.'));
+  renderInit();
+  const foesGo=()=>{if(foeCan)foesAct(CB.foes.filter(fighting),nextSurpriseSeg,true);else nextSurpriseSeg();};
+  if(pcCan){CB.after=foesGo;playerTurn(true);}else foesGo();
+}
 function newRound(){
   if(!CB||endCheck())return;
-  // pull in more of the group if they now see you; break off if no foe is in sight at all
-  FOES.forEach(f=>{if(alive(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
-  if(CB.round>0&&!CB.foes.some(f=>alive(f)&&(inLOS(f.x,f.y)||dist(f,ME())<=reachOf(f)))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
-  CB.round++;CB.moved=0;CB.parry=false;CB.fleeing=false;addMinutes(CUR,1);
-  CB.startAlive=new Set(CB.foes.filter(alive));
-  if(CB.round===1&&CB.pcSurprised!==CB.foeSurprised){CB.surprise=CB.pcSurprised?'pc':'foes';CB.init=null;CB.first=CB.pcSurprised?'foes':'pc';
-    sys('Round 1 — '+(CB.pcSurprised?ESC(CB.group.name)+' act while you are caught flat-footed.':'You strike before they can react.'));}
-  else{CB.surprise=null;const a=d(6),b=d(6);CB.init={pc:a,foe:b};CB.first=a>b?'pc':b>a?'foes':'tie';
-    sys('Round '+CB.round+' — Party '+a+', '+ESC(CB.group.name)+' '+b+'. '+(CB.first==='pc'?'You act first.':CB.first==='foes'?'They act first.':'Tied — blows land together.'));}
-  renderInit();hud();
-  if(CB.surprise==='pc')foesAct('all',endRound);
-  else if(CB.first==='foes')foesAct('early',playerTurn);
-  else playerTurn();
+  FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
+  if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
+  CB.round++;CB.moved=0;CB.parry=false;CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();addMinutes(CUR,1);
+  CB.startAlive=new Set(CB.foes.filter(fighting));
+  // initiative: d6 a side, the segment you act in (low is better). A missile weapon in hand moves you by your Dexterity.
+  const a=d(6),b=d(6),w=curWeapon(),mi=w.ranged?(dexProf().missileAdjustment||0):0,pcSeg=Math.max(1,a-mi);
+  CB.init={pc:a,foe:b,pcSeg,foeSeg:b};
+  const order=[];order.push({seg:pcSeg,pc:true});
+  const early=CB.foes.filter(f=>fighting(f)&&!f.M.actsLast),late=CB.foes.filter(f=>fighting(f)&&f.M.actsLast);
+  if(early.length)order.push({seg:b,foes:early});if(late.length)order.push({seg:10,foes:late});
+  order.sort((x,y)=>x.seg-y.seg||(x.pc?-1:1));CB.order=order;
+  sys('Round '+CB.round+' — initiative: you <b>'+a+'</b>'+(mi?' (bow in hand, Dexterity '+(mi>0?'−':'+')+Math.abs(mi)+' → segment '+pcSeg+')':'')+', '+ESC(CB.group.name)+' <b>'+b+'</b>. '+
+    (pcSeg<b?'You act first.':pcSeg>b?'They act first.':'Same segment — blows land together.')+(late.length?' Zombies always act last.':''));
+  renderInit();hud();runOrder(0);
 }
-function playerTurn(){if(!CB)return;if(endCheck())return;CB.phase='pc';if(!CB.target||!alive(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();}
+function runOrder(i){
+  if(!CB)return;if(endCheck())return;
+  if(i>=CB.order.length){endRound();return;}
+  const st=CB.order[i];CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
+  if(st.pc){CB.after=()=>runOrder(i+1);playerTurn(false);}
+  else foesAct(st.foes,()=>runOrder(i+1),false);
+}
+function playerTurn(surprise){
+  if(!CB)return;if(endCheck())return;
+  if(CB.pcDone){CB.after&&CB.after();return;}                  // already struck this round (against a charge)
+  CB.phase='pc';CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
+  if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();
+}
 function afterPlayer(){
-  if(!CB)return;CB.phase='foes';renderInit();barState();saveChar(CUR);saveFoes();hud();draw();
-  if(endCheck())return;
-  if(CB.surprise==='foes'){endRound();return;}
-  foesAct(CB.first==='foes'?'late':'all',endRound);
+  if(!CB)return;CB.phase='foes';CB.pcDone=true;renderInit();barState();saveChar(CUR);saveFoes();hud();draw();
+  if(endCheck())return;const go=CB.after;CB.after=null;go&&setTimeout(go,250);
 }
 function endRound(){if(!CB)return;
-  if(CB.fleeing&&CB.foes.filter(alive).every(f=>dist(f,ME())>6||!inLOS(f.x,f.y))){escaped();return;}
+  if(CB.fleeing&&CB.foes.filter(fighting).every(f=>!canReach(f,ME0)&&(dist(f,ME())>fullSq2(f)||!inLOS(f.x,f.y)))){escaped();return;}
   setTimeout(newRound,350);}
-function foesAct(which,done){
-  const tie=CB.first==='tie';
-  let list=CB.foes.filter(f=>!f.fled&&(alive(f)||(tie&&CB.startAlive.has(f)&&f.diedRound===CB.round)));
-  if(which==='early')list=list.filter(f=>!f.M.actsLast);else if(which==='late')list=list.filter(f=>f.M.actsLast);
-  else list=list.filter(f=>!f.M.actsLast).concat(list.filter(f=>f.M.actsLast));
+function foesAct(list,done,surprise){
+  // foes slain earlier in a tied segment still strike, unless your weapon is faster than theirs (speed factor, 1.6.1.3)
+  const seg=CB.seg,pw=pcWeaponDef(),psf=pw&&pw.speedFactor!=null?pw.speedFactor:null;
+  let L=list.filter(f=>{if(fighting(f))return true;if(f.diedRound!==CB.round||f.diedSeg!==seg||f.surrendered||f.fled)return false;
+    const fw=foeWeapon(f);if(fw&&psf!=null&&psf<fw.speedFactor){sys('Your '+ESC(curWeapon().name.toLowerCase())+' was faster: the '+ESC(f.name.toLowerCase())+'’s blow never lands.');return false;}return true;});
   let i=0;
-  const next=()=>{if(!CB)return;if(curHp()<=0){pcDown();return;}if(i>=list.length){draw();done();return;}const f=list[i++];foeAct(f);draw();setTimeout(next,420);};
+  const next=()=>{if(!CB)return;if(curHp()<=0){pcDown();return;}if(i>=L.length){draw();done();return;}const f=L[i++];if(!CB.acted.has(f))foeAct(f,surprise);hud();draw();setTimeout(next,420);};
   next();
 }
-function foeAct(f){
-  if(f.routing){const dest=awayCell(f,fullSq2(f));if(dest){f.x=dest[0]+.5;f.y=dest[1]+.5;}
-    if(!inLOS(f.x,f.y)||dist(f,ME())>10){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');return;}
-  const dd=dist(f,ME()),reach=reachOf(f);
-  if(f.dead&&dd>reach)return;
-  if(f.constricting&&f.M.constrict&&dd<=reach){const n=ADNDMonsters.rollDice(f.M.constrict),h=curHp();setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes <b>'+ESC(firstName())+'</b> in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');return;}
-  if(dd<=reach){foeAttack(f);return;}
-  if(f.M.ranged&&dd<=f.M.ranged.squares&&inLOS(f.x,f.y)&&!(f.dead)){foeShoot(f);return;}
-  // close in: half move and attack, or full move without
-  const half=Math.floor(fullSq2(f)/2),full=fullSq2(f),g=grp(f.gid);
-  const occ=(x,y)=>CB.foes.some(o=>o!==f&&alive(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);
-  const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y),false,occ);
-  if(!p||!p.length){return;}
-  let steps=0;
-  for(const [cx,cy] of p){if(steps>=full)break;if(cx===Math.floor(tok.x)&&cy===Math.floor(tok.y))break;
-    if(g&&g.leash&&Math.hypot(cx+.5-f.hx,cy+.5-f.hy)>g.leash)break;if(occ(cx,cy))break;
-    f.x=cx+.5;f.y=cy+.5;steps++;if(dist(f,ME())<=reach)break;}
-  if(steps&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> moves in.');
-  if(dist(f,ME())<=reach&&steps<=half&&!f.dead)foeAttack(f);
+function foeAct(f,surprise){
+  CB.acted.add(f);
+  if(f.routing){routeAway(f,surprise);return;}
+  const reach=canReach(f,ME0);
+  if(f.constricting&&f.M.constrict&&reach){const n=ADNDMonsters.rollDice(f.M.constrict),h=curHp();setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes <b>'+ESC(firstName())+'</b> in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');return;}
+  if(reach){if(CB.noAtkOnPc.has(f)){line('<b class="foe">'+ESC(f.name)+'</b> gives ground as you close — no blow this round.');return;}foeAttack(f);return;}
+  if(f.dead)return;
+  if(f.M.ranged&&inLOS(f.x,f.y)&&dist(f,ME())<=f.M.ranged.squares&&!engagedWithAnyone(f)){foeShoot(f);return;}
+  // charge (twice its move, +2, once a turn) or close in (full move, no attack this round)
+  const g=grp(f.gid),full=surprise?segCap(fullSq2(f)):fullSq2(f),canCharge=(CB.round-(f.lastCharge??-99))>=10;
+  const occ=(x,y)=>bodyAt(x,y,[f]);
+  const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y),false,occ);if(!p||!p.length)return;
+  const route=[];for(const c of p){if(c[0]===Math.floor(tok.x)&&c[1]===Math.floor(tok.y))break;if(g&&g.leash&&Math.hypot(c[0]+.5-f.hx,c[1]+.5-f.hy)>g.leash)break;route.push(c);}
+  const probe=c=>({x:c[0]+.5,y:c[1]+.5,M:f.M});
+  let k=route.findIndex(c=>canReach(probe(c),ME0));
+  if(canCharge&&k>=0&&k+1<=full*2){            // a charge if it can arrive in reach this round
+    f.x=route[k][0]+.5;f.y=route[k][1]+.5;f.lastCharge=CB.round;
+    line('<b class="foe">'+ESC(f.name)+'</b> charges!');draw();
+    const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
+    if(pl>fl&&!CB.pcDone&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
+    foeAttack(f,{charge:true});return;
+  }
+  const steps=Math.min(full,k>=0?k+1:route.length);let moved=0;
+  for(let i=0;i<steps;i++){f.x=route[i][0]+.5;f.y=route[i][1]+.5;moved++;}
+  if(moved&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> '+(canReach(f,ME0)?'closes in — it cannot attack until next round, and neither can you strike it this round.':'moves in.'));
+  if(canReach(f,ME0))CB.pcNoAtk.add(f);
 }
-const fullSq2=f=>Math.floor((f.M.move||60)/5);
-function firstName(){return (CUR.characterName||'you').split(' ')[0];}
-function pcAC(){return CB&&CB.rearAttack?+(CUR.acRear!=null&&CUR.acRear!==''?CUR.acRear:CUR.ac||10):+(CUR.ac!=null&&CUR.ac!==''?CUR.ac:10);}
-function foeAttack(f){
+function engagedWithAnyone(f){return canReach(f,ME0);}
+function routeAway(f,surprise){
+  if(canReach(f,ME0)&&curHp()>0){sys('The '+ESC(f.name.toLowerCase())+' turns to run — you get a free swing at +4.');resolvePcAttack(f,curWeapon(),{free:true,flee:true});if(!fighting(f))return;}
+  const dest=awayCell(f,surprise?segCap(fullSq2(f)):fullSq2(f));if(dest){f.x=dest[0]+.5;f.y=dest[1]+.5;}
+  if(!inLOS(f.x,f.y)||dist(f,ME())>12){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');
+}
+function pcAC(opt){
+  let ac=+(CUR.ac!=null&&CUR.ac!==''?CUR.ac:10);
+  if(opt&&opt.rear)return +(CUR.acRear!=null&&CUR.acRear!==''?CUR.acRear:ac);
+  if(opt&&opt.charging){const da=+(CUR.acDexAdj||0);ac=da<0?ac-da:ac+1;}       // a charger loses Dexterity to AC (or −1 AC)
+  return ac;
+}
+// 1.6.3.5 unhelmed: off until the shops sell helmets (every character would be bare-headed otherwise)
+function unhelmed(){return false;}
+function foeAttack(f,o){
+  o=o||{};
   f.M.attacks.forEach(a=>{
     if(!CB||curHp()<=0||f.fled)return;
-    const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,need=matrixNeed(monThac0(f.M),pcAC()),r=d(20),tot=r-parry,h=curHp();
-    const roll='d20 '+r+(parry?' − '+parry+' parry':'')+', needs '+need;
+    let ac=pcAC({charging:o.pcCharging,rear:o.rear}),head=false;
+    if(unhelmed()&&ac<10&&d(6)===1){head=true;ac=10;}                          // 1.6.3.5: no helmet, 1 in 6 lands on the head
+    const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0);
+    const need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry,h=curHp();
+    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict)f.constricting=true;
@@ -955,9 +1036,19 @@ function foeAttack(f){
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>: miss. <span class="sys">'+roll+'</span>');
   });
 }
-function foeShoot(f){const R=f.M.ranged,need=matrixNeed(monThac0(f.M),pcAC())+(dist(f,ME())>7?2:0),r=d(20),h=curHp();
+function foeShoot(f){
+  // 1.6.2.6: firing into a melee hits a random one of those fighting there
+  const R=f.M.ranged,mates=CB.foes.filter(o=>o!==f&&fighting(o)&&canReach(o,ME0));
+  const pool=['pc'].concat(mates),pick=pool[Math.floor(Math.random()*pool.length)];
+  const far=dist(f,ME())>7?2:0;
+  if(pick!=='pc'){const need=matrixNeed(monThac0(f.M),pick.M.ac)+far,r=d(20);
+    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
+      line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b> beside you: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
+    else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
+  const need=matrixNeed(monThac0(f.M),pcAC())+far,r=d(20),h=curHp();
   if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');}
-  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow: miss. <span class="sys">d20 '+r+', needs '+need+'</span>');}
+  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':'')+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');
+}
 // ── your actions ──
 function animateTo(p,then){
   let last=performance.now();cancelAnimationFrame(walking);
@@ -965,16 +1056,21 @@ function animateTo(p,then){
     if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;draw();walking=requestAnimationFrame(step);};
   walking=requestAnimationFrame(step);
 }
-const occupiedByFoe=(x,y)=>CB&&CB.foes.some(o=>alive(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);
+const occupiedByFoe=(x,y)=>CB&&CB.foes.some(o=>fighting(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y);
+const pcProbe=c=>({x:c[0]+.5,y:c[1]+.5,pc:true});
+function moveBudget(){return CB.cap!=null?CB.cap:fullSq();}
 function combatMoveTo(tx,ty){
   if(!CB||CB.phase!=='pc'){toast('Wait for your turn.');return;}
-  const left=fullSq()-CB.moved;if(left<=0){toast('You have used all your movement this round.');return;}
+  if(engagedFoes().length){toast('You are in melee. Attack, Parry, or Flee (5) — foes beside you strike at +4 if you run.');return;}
+  const left=moveBudget()-CB.moved;if(left<=0){toast('You have used your movement.');return;}
   const p=findPath(Math.floor(tok.x),Math.floor(tok.y),Math.floor(tx),Math.floor(ty),false,occupiedByFoe);
   if(!p||!p.length){toast('You can’t get there from here.');return;}
-  if(occupiedByFoe(p[p.length-1][0],p[p.length-1][1]))p.pop();
-  const go=p.slice(0,left);CB.moved+=go.length;CB.phase='moving';barState();
-  logl('You move '+go.length*5+' ft'+(CB.moved>halfSq()?' (too far to attack this round).':'.'));
-  animateTo(go,()=>{if(!CB)return;CB.phase='pc';barState();renderTarget();if(CB.moved>=fullSq())afterPlayer();});
+  let go=p.slice(0,left);const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&canReach(f,pcProbe(c))));
+  if(k>=0)go=go.slice(0,k+1);                                                       // stepping into 10 ft of a foe ends your move
+  const ft=go.length*5;CB.moved+=go.length;CB.phase='moving';barState();
+  animateTo(go,()=>{if(!CB)return;const eng=engagedFoes();
+    if(eng.length){eng.forEach(f=>CB.noAtkOnPc.add(f));logl('You close in ('+ft+' ft). No attack this round — and they cannot strike you until next round.');afterPlayer();return;}
+    logl('You move '+ft+' ft.');CB.phase='pc';barState();renderTarget();if(CB.moved>=moveBudget())afterPlayer();});
 }
 function combatClick(x,y){
   const f=foeAt(x,y);
@@ -982,87 +1078,117 @@ function combatClick(x,y){
   if(foeAt(x,y,true))return;
   walkTo(x,y);
 }
-function pcAttack(f){
-  if(!CB||CB.phase!=='pc')return;f=f||CB.target;if(!f||!alive(f)){toast('Pick a foe — click one on the map.');return;}
-  if(CB.moved>halfSq()){toast('You moved too far to attack this round. End your turn (Space).');return;}
-  const w=curWeapon(),reach=reachOf(f);
+function chargePlan(f){
+  // a path that ends in 10 ft of the foe, within twice your movement (1.6.2.1)
+  const occ=(x,y)=>occupiedByFoe(x,y)&&!(Math.floor(f.x)===x&&Math.floor(f.y)===y);
+  const p=findPath(Math.floor(tok.x),Math.floor(tok.y),Math.floor(f.x),Math.floor(f.y),false,occ);if(!p)return null;
+  const k=p.findIndex(c=>canReach(f,pcProbe(c)));if(k<0)return null;return p.slice(0,k+1);
+}
+function attackMode(f){
+  const w=curWeapon();if(w.ranged)return 'shoot';
+  if(canReach(f,ME0))return CB.pcNoAtk.has(f)?'blocked':'strike';
+  const p=chargePlan(f);if(!p)return 'none';
+  const chargeOk=CB.moved===0&&(CB.round-CB.lastCharge)>=10&&p.length<=moveBudget()*2;
+  return chargeOk?'charge':'close';
+}
+function pcAttack(f,force){
+  if(!CB||CB.phase!=='pc')return;f=f||CB.target;if(!f||!fighting(f)){toast('Pick a foe — click one on the map.');return;}
+  const w=curWeapon();
   if(w.ranged){
+    if(CB.moved){toast('You cannot move and shoot in the same round.');return;}
+    if(engagedFoes().length&&!engagedFoes().includes(f)){}
     if(!canSee(f.x,f.y)){toast('You can’t see that foe.');return;}
     const r=(w.range||[7,14,21])[2]*2;if(dist(f,ME())>r){toast('Out of range.');return;}
-    if(!ammoItem(w.ammo)){toast('You are out of '+(w.ammo||'ammunition').replace('_',' ')+'s.');return;}
-    resolvePcAttack(f,w);return;
+    if(!ammoItem(w.ammo)){toast('You are out of '+(AMMO_WORD[w.ammo]||'ammunition')+'.');return;}
+    resolvePcAttack(f,w);afterPlayer();return;
   }
-  if(dist(f,ME())<=reach){resolvePcAttack(f,w);return;}
-  // step in beside it, within what is left of half your movement
-  const left=halfSq()-CB.moved,occ=(x,y)=>occupiedByFoe(x,y)&&!(Math.floor(f.x)===x&&Math.floor(f.y)===y);
-  const p=findPath(Math.floor(tok.x),Math.floor(tok.y),Math.floor(f.x),Math.floor(f.y),false,occ);
-  if(!p){toast('You can’t reach it from here.');return;}
-  let k=0;while(k<p.length&&Math.hypot(p[k][0]+.5-f.x,p[k][1]+.5-f.y)>reach)k++;
-  if(k>=p.length||k+1>left){toast('Too far to reach this round — move closer, or end your turn.');return;}
-  const go=p.slice(0,k+1);CB.moved+=go.length;CB.phase='moving';barState();
-  animateTo(go,()=>{if(!CB)return;CB.phase='pc';resolvePcAttack(f,w);});
+  if(canReach(f,ME0)){if(CB.pcNoAtk.has(f)){toast('It closed with you this round — you can strike it next round.');return;}resolvePcAttack(f,w);afterPlayer();return;}
+  const mode=force||attackMode(f);
+  if(mode==='none'){toast('You can’t reach it from here.');return;}
+  const p=chargePlan(f);
+  if(mode==='charge'){
+    CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+p.length*5+' ft!');
+    animateTo(p,()=>{if(!CB)return;
+      const fw=foeWeapon(f),pl=pcWeaponDef()?pcWeaponDef().length||0:0;
+      if(fw&&(fw.length||0)>pl&&!CB.acted.has(f)&&!(CB.inSurprise&&CB.sseg<=CB.sur.foe)){sys('The '+ESC(f.name.toLowerCase())+'’s weapon is longer — it strikes first.');CB.acted.add(f);foeAttack(f,{pcCharging:true});if(curHp()<=0){pcDown();return;}}
+      resolvePcAttack(f,w,{charge:true});afterPlayer();});
+    return;
+  }
+  // close in: up to your full move, ending as you come within 10 ft
+  const go=p.slice(0,moveBudget()-CB.moved),ft=go.length*5;CB.moved+=go.length;CB.phase='moving';barState();
+  animateTo(go,()=>{if(!CB)return;if(canReach(f,ME0)){CB.noAtkOnPc.add(f);logl('You close in ('+ft+' ft). No attack this round — and it cannot strike you until next round.');}
+    else logl('You move '+ft+' ft toward it.');afterPlayer();});
 }
-function resolvePcAttack(f,w){
-  const shots=w.ranged?Math.min(w.rof||1,2):1,sp=strProf();
-  for(let s=0;s<shots&&alive(f);s++){
+function resolvePcAttack(f,w,o){
+  o=o||{};const shots=w.ranged?Math.min(w.rof||1,2):1,sp=strProf();
+  for(let s=0;s<shots&&fighting(f);s++){
     if(w.ranged){const it=ammoItem(w.ammo);if(!it)break;useAmmo(it);}
-    const th=pcToHit(f,w),r=d(20),tot=r+th.mod,hit=tot>=th.need;
-    const modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
-    let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.ranged?'shoots at':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
+    const th=pcToHit(f,w);if(o.charge){th.mod+=2;th.parts.push([2,'charge']);}if(o.flee){th.mod+=4;th.parts.push([4,'fleeing foe']);}
+    const r=d(20),tot=r+th.mod,hit=tot>=th.need,modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
+    let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+f.M.ac+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,tot2=Math.max(1,base+sd+w.magic);
-      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.constricting=false;}
+      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
       html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+((sd||w.magic)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);
   }
-  saveChar(CUR);moraleCheck(f.gid);if(!alive(CB.target))CB.target=nearestFoe();afterPlayer();
+  saveChar(CUR);moraleCheck(f.gid);if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();
 }
 function woundWord(f){const p=f.hp/f.hpMax;return p>=1?'unhurt':p>.5?'wounded':p>0?'badly wounded':'down';}
+// ── morale (1.6.8): at most two checks a battle; fail by up to 50 and they retreat, by 51 or more they surrender ──
 function moraleCheck(gid){
-  const g=grp(gid),mem=CB.foes.filter(f=>f.gid===gid);if(!g||CB.checked[gid])return;
-  const down=mem.filter(f=>f.dead).length,M=mem[0].M;if(M.morale==null||down*2<mem.length||!mem.some(alive))return;
-  CB.checked[gid]=1;const r=d(100);
-  if(r>M.morale){mem.filter(alive).forEach(f=>{f.routing=true;});sys('Morale: d100 <b>'+r+'</b> against '+M.morale+'% — <b class="hit">the '+ESC(g.name.toLowerCase())+' break and run!</b>');}
-  else sys('Morale: d100 <b>'+r+'</b> against '+M.morale+'% — they stand and fight.');
+  if(!CB)return;const g=grp(gid),mem=CB.foes.filter(f=>f.gid===gid);if(!g||!mem.length)return;const M=mem[0].M;
+  if(M.morale==null)return;                                                        // mindless and fearless creatures never check
+  const lost=mem.filter(f=>f.dead||f.fled||f.surrendered).length,frac=lost/mem.length,n=CB.checks[gid]||0;
+  if(!mem.some(active)||n>=2||CB.checks[gid+'-fanatic'])return;
+  if(!(n===0&&frac>=.25||n===1&&frac>=.5))return;
+  CB.checks[gid]=n+1;
+  const base=M.morale!=null?M.morale:50+5*Math.max(1,M.hd.hitDice);
+  const standing=mem.filter(active).length,mods=[[lost*5,lost+' of theirs down'],[frac>=.25?5:0,'25% casualties'],[frac>=.5?15:0,'50% casualties'],[standing>1?-10:0,'they outnumber you']].filter(m=>m[0]);
+  const r=d(100),tot=r+mods.reduce((a,m)=>a+m[0],0),margin=tot-base;
+  const mtxt=mods.map(m=>sgn(m[0])+' '+m[1]).join('');
+  if(margin<=0){sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — they stand.'+(n+1===2?' They will fight to the death.':''));if(n+1===2)CB.checks[gid+'-fanatic']=1;return;}
+  const surrender=margin>=51||mem.filter(active).every(f=>!awayCell(f,fullSq2(f)));
+  mem.filter(active).forEach(f=>{if(surrender){f.surrendered=true;}else f.routing=true;});
+  sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender?'<b class="hit">The '+ESC(g.name.toLowerCase())+' throw down their arms and surrender.</b>':'<b class="hit">The '+ESC(g.name.toLowerCase())+' break and run!</b>'));
 }
 function awayCell(from,budget){
-  const seen=reachable(),N=S.cols;let best=null,bs=-1;const fx=Math.floor(from.x),fy=Math.floor(from.y);
+  const N=S.cols;let best=null,bs=-1;const fx=Math.floor(from.x),fy=Math.floor(from.y);
   for(let cy=Math.max(0,fy-budget);cy<=Math.min(S.rows-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
     if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||occupiedByFoe(cx,cy))continue;
-    const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;
-    const sc=from===ME()?Math.min(...CB.foes.filter(alive).map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y))):Math.hypot(cx+.5-tok.x,cy+.5-tok.y);
-    if(sc>bs){bs=sc;best=[cx,cy];}}
-  return best;
+    const sc=Math.hypot(cx+.5-tok.x,cy+.5-tok.y);if(sc<=bs+.01)continue;const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;
+    bs=sc;best=[cx,cy];}
+  return bs>dist(from,ME())+.5?best:null;
 }
-function pcBackOff(full){
+function pcFlee(){
   if(!CB||CB.phase!=='pc')return;
-  const budget=(full?fullSq():halfSq())-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
-  const me={x:tok.x,y:tok.y};
-  if(full){const adj=CB.foes.filter(f=>alive(f)&&dist(f,me)<=reachOf(f));
-    if(adj.length){sys('You turn and run — foes beside you get a free swing at your back (AC '+(CUR.acRear||CUR.ac)+').');CB.rearAttack=true;adj.forEach(f=>foeAttack(f));CB.rearAttack=false;if(curHp()<=0){pcDown();return;}}}
+  const budget=moveBudget()-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
+  const eng=engagedFoes();
+  if(eng.length){sys('You turn and run — every foe within 10 ft strikes at +4'+(Math.max(0,strProf().hitAdjustment)?' (you parry as you go)':'')+'.');
+    CB.parry=Math.max(0,strProf().hitAdjustment)>0;eng.forEach(f=>{CB.acted.add(f);foeAttack(f,{flee:true});});if(curHp()<=0){pcDown();return;}}
   const fx=Math.floor(tok.x),fy=Math.floor(tok.y);let best=null,bs=-1;
   for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=S.cols||cy>=S.rows||occupiedByFoe(cx,cy))continue;
-    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(alive).map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y)));if(sc<=bs)continue;
+    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y)));if(sc<=bs)continue;
     const p=findPath(fx,fy,cx,cy,false,occupiedByFoe);if(p&&p.length<=budget){bs=sc;best=p;}}
-  if(!best||!best.length){toast('There is nowhere to go.');return;}
-  CB.moved+=best.length;CB.fleeing=!!full;CB.phase='moving';barState();
-  logl(full?'You flee '+best.length*5+' ft.':'You fall back '+best.length*5+' ft.');
-  animateTo(best,()=>{if(CB){CB.phase='pc';afterPlayer();}});
+  if(!best||!best.length){toast('There is nowhere to go.');afterPlayer();return;}
+  CB.moved+=best.length;CB.fleeing=true;CB.phase='moving';barState();
+  logl('You flee '+best.length*5+' ft.');
+  animateTo(best,()=>{if(CB)afterPlayer();});
 }
 function escaped(){
   sys('You get away. The '+ESC(CB.group.name.toLowerCase())+' lose sight of you and go back to their lair.');
-  CB.foes.forEach(f=>{if(alive(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
+  CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
   nar('You break away and catch your breath.');endCombat();
 }
 function endCheck(){
   if(!CB)return true;if(curHp()<=0){pcDown();return true;}
-  if(CB.foes.some(alive))return false;
-  let xp=0;CB.foes.forEach(f=>{xp+=ADNDMonsters.xpFor(f.type,f.hpMax);});
-  const res=awardXP(xp);
-  const many=CB.foes.length>1,nm=many?'your foes':'the '+CB.foes[0].name.toLowerCase();
-  card('<div><b class="hit">Victory</b> — '+ESC(nm)+(many?' are ':' is ')+(CB.foes.every(f=>f.dead)?'slain':'beaten')+'.</div><div class="d">Experience: <b>'+xp+'</b>'+(res&&res.split&&res.split.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>');
+  if(CB.foes.some(fighting))return false;                              // routed foes are still on the field until they get away
+  // XP for foes slain or surrendered; none for those that got away
+  const won=CB.foes.filter(f=>f.dead||f.surrendered);let xp=0;won.forEach(f=>{xp+=ADNDMonsters.xpFor(f.type,f.hpMax);});
+  const res=awardXP(xp),nf=CB.foes.filter(f=>f.fled).length,ns=CB.foes.filter(f=>f.surrendered).length;
+  card('<div><b class="hit">Victory</b> — '+won.length+' slain or taken'+(ns?' ('+ns+' surrendered)':'')+(nf?', '+nf+' fled (no XP)':'')+'.</div><div class="d">Experience: <b>'+xp+'</b>'+(res&&res.split&&res.split.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>');
   nar('The fight is over. You earn '+xp+' experience.');
   if(xpNext(CUR)&&xpTotal(CUR)>=xpNext(CUR))nar('You have earned enough experience to advance a level. Train and update your character sheet.');
   endCombat();return true;
@@ -1072,36 +1198,66 @@ function awardXP(n){
   if(RULES&&typeof RULES.awardLegacyCharacterExperience==='function'){try{const r=RULES.awardLegacyCharacterExperience(CUR,n);if(r&&r.applied&&r.character){Object.assign(CUR,r.character);saveChar(CUR);return r;}}catch(e){console.warn(e);}}
   CUR.xpTotal=(+(CUR.xpTotal||0))+n;saveChar(CUR);return null;
 }
+// ── falling (1.6.6): unconscious at 0, dead at −10. GM ruling for a lone character: found and carried to the inn,
+//    healed by bed rest to 1 hp, a coma of 1–6 turns, then a week of rest before anything strenuous. ──
 function pcDown(){
   if(!CB)return;const h=curHp();saveFoes();
   if(h<=-10){card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');nar('Everything goes dark, and stays dark.');endCombat();
     setTimeout(async()=>{await GCCDialog.alert?GCCDialog.alert('Your character has died','The GM can restore them by setting their hit points on the character sheet.'):0;show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},900);return;}
-  card('<div><b class="foe">You fall</b> at '+h+' hit points.</div>');nar('The world spins and goes dark…');endCombat();
-  setTimeout(async()=>{addMinutes(CUR,24*60);setHp(1);await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench, bandaged and aching. A passing woodsman found you and carried you back. A day has gone by.');},1400);
+  card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');endCombat();
+  setTimeout(async()=>{
+    const days=Math.max(0,1-h),pen=Math.max(0,-(conProf().hitPointAdjustment||0)),coma=d(6);
+    addMinutes(CUR,(days+pen)*1440+coma*10);setHp(Math.max(1,h+days));CUR.restStreak=0;
+    const k=getClock(CUR);CUR.recoverUntil=absMin(k)+7*1440;saveChar(CUR);
+    await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. A woodsman found you and carried you back; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. You must rest a full week before anything strenuous.');
+    logl('Recovering: no travel or fighting until '+dateText(fromAbs(CUR.recoverUntil))+'.');
+  },1400);
+}
+function absMin(k){return (k.year*364+k.doy)*1440+k.min;}
+function fromAbs(m){const y=Math.floor(m/(364*1440));m-=y*364*1440;const doy=Math.floor(m/1440);return {year:y,doy,min:m-doy*1440};}
+function recovering(){return CUR&&CUR.recoverUntil&&absMin(getClock(CUR))<CUR.recoverUntil;}
+// ── natural healing (1.6.6.1): 1 hp a day of uninterrupted rest; a Constitution penalty delays it that many days;
+//    a Constitution bonus is added over the second week; four weeks of rest restores everyone ──
+function restDays(n){
+  const mx=+(CUR.hpMax||0);let hp=curHp(),gained=0;const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment,pen=Math.max(0,-(ca||0)),bonus=Math.max(0,ca||0);
+  for(let i=0;i<n;i++){CUR.restStreak=(+CUR.restStreak||0)+1;const s=CUR.restStreak;
+    if(s>pen&&hp<mx){hp++;gained++;}
+    if(s===14&&bonus&&hp<mx){const b=Math.min(bonus,mx-hp);hp+=b;gained+=b;}
+    if(s>=28&&hp<mx){gained+=mx-hp;hp=mx;}}
+  addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);return gained;
 }
 function endCombat(){if(!CB)return;CB=null;saveFoes();saveChar(CUR);swapBar(false);$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();}
 // ── combat display ──
 function renderInit(){
   if(!CB){$('initbar').classList.remove('on');return;}
-  const first=CB.first==='foes',me='<span class="chip me">'+ESC((CUR.characterName||'?').charAt(0))+'</span>',fs=CB.foes.filter(alive).slice(0,6).map(f=>'<span class="chip">'+ESC(f.name.charAt(0))+'</span>').join('');
-  const order=first?fs+'<span style="color:#6b5a3c;padding:0 2px">›</span>'+me:me+'<span style="color:#6b5a3c;padding:0 2px">›</span>'+fs;
-  $('initbar').innerHTML='<span class="cz" style="font-weight:700;font-size:14px;color:#f4ead2">Round '+CB.round+'</span><span class="sep"></span>'+
-    '<span style="font-size:13px;color:var(--tx2)">'+(CB.init?'Initiative: <b style="color:var(--gold)">Party '+CB.init.pc+'</b> · '+ESC(CB.group.name)+' '+CB.init.foe:(CB.surprise==='pc'?'You are surprised':'They are surprised'))+'</span><span class="sep"></span>'+
-    '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(CB.phase==='pc'||CB.phase==='moving'?'Your turn':'Their turn')+'</span>';
+  const me='<span class="chip me">'+ESC((CUR.characterName||'?').charAt(0))+'</span>',fs=CB.foes.filter(fighting).slice(0,6).map(f=>'<span class="chip">'+ESC(f.name.charAt(0))+'</span>').join(''),arr='<span style="color:#6b5a3c;padding:0 2px">›</span>';
+  const mine=CB.phase==='pc'||CB.phase==='moving';
+  let head,info,order;
+  if(CB.inSurprise){head='Surprise · segment '+CB.sseg;info='You surprised '+CB.sur.pc+' · '+ESC(CB.group.name)+' '+CB.sur.foe;order=CB.sseg>CB.sur.pc?me+(CB.sseg>CB.sur.foe?arr+fs:''):fs;}
+  else{const I=CB.init||{};head='Round '+CB.round;info='Segments: <b style="color:var(--gold)">you '+I.pcSeg+'</b> · '+ESC(CB.group.name)+' '+I.foeSeg;order=(I.pcSeg<=I.foeSeg?me+arr+fs:fs+arr+me);}
+  $('initbar').innerHTML='<span class="cz" style="font-weight:700;font-size:14px;color:#f4ead2">'+head+'</span><span class="sep"></span>'+
+    '<span style="font-size:13px;color:var(--tx2)">'+info+'</span><span class="sep"></span>'+
+    '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(mine?'Your turn':'Their turn')+(CB.seg&&!CB.inSurprise?' · segment '+CB.seg:'')+'</span>';
   $('initbar').classList.add('on');
 }
 function renderTarget(){
-  const f=CB&&CB.target,el=$('tgt');if(!f||!alive(f)){el.classList.remove('on');return;}
-  const w=curWeapon(),th=pcToHit(f,w),dd=dist(f,ME()),adj=dd<=reachOf(f);
+  const f=CB&&CB.target,el=$('tgt');if(!f||!fighting(f)){el.classList.remove('on');return;}
+  const w=curWeapon(),th=pcToHit(f,w),dd=dist(f,ME()),reach=canReach(f,ME0),mode=CB.phase==='pc'?attackMode(f):null;
+  let how;
+  if(w.ranged)how=(CB.moved?'<b class="foe">you moved — no shot this round</b>':dd>(w.range||[7,14,21])[2]*2?'<b class="foe">out of range</b>':ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'shots'));
+  else if(reach)how=CB.pcNoAtk.has(f)?'<b class="foe">it closed with you — strike next round</b>':'in reach';
+  else how=mode==='charge'?'charge (+2) or close in':mode==='close'?'close in (no attack this round)':'out of reach';
   el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET</div>'+
     '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+f.M.ac+' · '+sizeName[f.M.size]+'</span></div>'+
     '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
-    '<div style="font-size:13px;color:var(--tx2)">With <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b>'+(w.ranged?(dd>(w.range||[7,14,21])[2]*2?' · <b class="foe">out of range</b>':' · '+ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'shots')):(adj?'':' · step in to strike'))+'</div>'+
-    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(adj?'adjacent':Math.round(dd)*5+' ft away')+' · you need <b style="color:#f4ead2">'+th.need+'</b> to hit'+(th.mod?' ('+(th.mod>0?'+':'')+th.mod+' to your roll)':'')+'</div>';
+    '<div style="font-size:13px;color:var(--tx2)">With <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
+    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd)*5+' ft away')+' · you need <b style="color:#f4ead2">'+th.need+'</b> to hit'+(th.mod?' ('+(th.mod>0?'+':'')+th.mod+' to your roll)':'')+'</div>'+
+    (mode==='charge'?'<div style="display:flex;gap:6px;margin-top:2px"><button class="btn" data-tact="charge" style="flex:1">Charge (+2)</button><button class="btn" data-tact="close" style="flex:1">Close in</button></div>':'');
+  el.querySelectorAll('[data-tact]').forEach(b=>b.onclick=()=>pcAttack(f,b.dataset.tact));
   el.classList.add('on');
 }
 let EXPLORE_BAR=null;
-const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['parry','Parry','M10 3 4 6v4c0 4 3 6 6 7 3-1 6-3 6-7V6z'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['fallback','Fall back','M16 10H5M9 6l-4 4 4 4'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
+const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['parry','Parry','M10 3 4 6v4c0 4 3 6 6 7 3-1 6-3 6-7V6z'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
 function swapBar(on){
   const bar=$('abar');
   if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
@@ -1115,7 +1271,7 @@ function swapBar(on){
 }
 function barState(){
   const my=CB&&CB.phase==='pc';
-  document.querySelectorAll('[data-cact]').forEach(b=>{b.disabled=!my;b.classList.toggle('lit',my&&b.dataset.cact==='attack'&&!!CB.target);b.classList.toggle('go',my&&b.dataset.cact==='attack'&&!!CB.target);});
+  document.querySelectorAll('[data-cact]').forEach(b=>{b.disabled=!my&&b.dataset.cact!=='use'&&b.dataset.cact!=='switch';b.classList.toggle('lit',my&&b.dataset.cact==='attack'&&!!CB.target);b.classList.toggle('go',my&&b.dataset.cact==='attack'&&!!CB.target);});
   if(CB)renderInit();
 }
 $('abar').addEventListener('click',e=>{
@@ -1124,9 +1280,8 @@ $('abar').addEventListener('click',e=>{
   if(a==='switch'){toggleWpick();return;}
   if(CB.phase!=='pc'){toast('It is the foes’ turn — wait for yours.');return;}
   if(a==='attack')pcAttack(CB.target);
-  else if(a==='parry'){const n=Math.max(0,strProf().hitAdjustment);if(!n){toast('Parrying uses your Strength to-hit bonus, and you have none.');return;}CB.parry=true;logl('You parry: foes are −'+n+' to hit you this round.');afterPlayer();}
-  else if(a==='fallback')pcBackOff(false);
-  else if(a==='flee')pcBackOff(true);
+  else if(a==='parry'){const n=Math.max(0,strProf().hitAdjustment);if(!n){toast('Parrying uses your Strength to-hit bonus, and you have none.');return;}CB.parry=true;logl('You parry: foes are −'+n+' to hit you in melee this round.');afterPlayer();}
+  else if(a==='flee')pcFlee();
   else if(a==='end'){logl('You end your turn.');afterPlayer();}
 });
 
@@ -1208,12 +1363,21 @@ function openWin(kind){
   }
   if(kind==='journal'){winShell('Journal','Everything that has happened to '+(c.characterName||'you'),FEED.log.length?FEED.log.slice().reverse().join(''):'<div class="empty">Nothing recorded yet.</div>','','',420);return;}
   if(kind==='rest'){
-    const hp=+(c.hpCurrent!==''&&c.hpCurrent!=null?c.hpCurrent:c.hpMax),mx=+(c.hpMax||0),pl=placeAt(tok.x,tok.y);
-    winShell('Rest','Sleep until morning',
-      '<div style="line-height:1.5">'+(pl&&pl.kind==='inn'?'You can rest here at the inn.':'You will sleep where you stand. Inside the inn is safer.')+'<br>'+
-      (hp<mx?'Hit points: '+hp+' / '+mx+'. A night’s rest restores 1 hit point (OSRIC rest rule; longer bed rest heals more — not yet built).':'You are unhurt.')+'</div>',
-      '<div class="win-f"><button class="buy" id="rest-go">Rest until morning</button><button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',380);bindClose();
-    $('rest-go').onclick=()=>{const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);if(hp<mx){c.hpCurrent=Math.min(mx,hp+1);saveChar(c);}torchLit=false;nar('You sleep through the night and wake at first light.');logl('Rested '+Math.round(m/60)+' hours.'+(hp<mx?' +1 hp.':''));closeWin();hud();draw();};
+    const hp=curHp(),mx=+(c.hpMax||0),pl=placeAt(tok.x,tok.y),st=+c.restStreak||0,rec=recovering();
+    const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment;
+    const rows='<div class="kv"><span>Hit points</span><b>'+hp+' / '+mx+'</b><span>Days of rest so far</span><b>'+st+'</b>'+
+      (rec?'<span>Recovering until</span><b>'+ESC(dateText(fromAbs(c.recoverUntil)))+'</b>':'')+'</div>';
+    winShell('Rest',pl&&pl.kind==='inn'?'A bed at the inn':'Resting where you are',
+      rows+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
+      (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
+      '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
+      (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
+    const done=(t,g)=>{torchLit=false;nar(t);logl(t+(g?' +'+g+' hp.':''));closeWin();hud();draw();};
+    $('rest-night').onclick=()=>{const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);done('You sleep through the night and wake at first light.',0);};
+    $('rest-day').onclick=()=>{const g=restDays(1);done('You rest for a full day.',g);};
+    $('rest-week').onclick=()=>{const g=restDays(7);done('You rest for a week.',g);};
+    if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while(curHp()<mx&&n<28){g+=restDays(1);n++;}done('You rest for '+n+' day'+(n===1?'':'s')+'.',g);};
+    if($('rest-fit'))$('rest-fit').onclick=()=>{let g=0,n=0;while(recovering()&&n<8){g+=restDays(1);n++;}done('After '+n+' day'+(n===1?'':'s')+' of rest you are fit to travel again.',g);};
   }
 }
 // drag windows

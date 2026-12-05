@@ -64,22 +64,22 @@ export function getWisdomDisplayProfile(score) {
     });
 }
 const DEXTERITY_TABLE = Object.freeze([
-    { reactionAdjustment: -3, missileAdjustment: -3, defenseAdjustment: 4 },
-    { reactionAdjustment: -2, missileAdjustment: -2, defenseAdjustment: 3 },
-    { reactionAdjustment: -1, missileAdjustment: -1, defenseAdjustment: 2 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 1 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0 },
-    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: -1 },
-    { reactionAdjustment: 1, missileAdjustment: 1, defenseAdjustment: -2 },
-    { reactionAdjustment: 2, missileAdjustment: 2, defenseAdjustment: -3 },
-    { reactionAdjustment: 3, missileAdjustment: 3, defenseAdjustment: -4 },
+    { reactionAdjustment: -3, missileAdjustment: -3, defenseAdjustment: 4, agilitySaveAdjustment: -4 },
+    { reactionAdjustment: -2, missileAdjustment: -2, defenseAdjustment: 3, agilitySaveAdjustment: -3 },
+    { reactionAdjustment: -1, missileAdjustment: -1, defenseAdjustment: 2, agilitySaveAdjustment: -2 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 1, agilitySaveAdjustment: -1 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0, agilitySaveAdjustment: 0 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0, agilitySaveAdjustment: 0 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0, agilitySaveAdjustment: 0 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0, agilitySaveAdjustment: 0 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0, agilitySaveAdjustment: 0 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0, agilitySaveAdjustment: 0 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0, agilitySaveAdjustment: 0 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: 0, agilitySaveAdjustment: 0 },
+    { reactionAdjustment: 0, missileAdjustment: 0, defenseAdjustment: -1, agilitySaveAdjustment: 1 },
+    { reactionAdjustment: 1, missileAdjustment: 1, defenseAdjustment: -2, agilitySaveAdjustment: 2 },
+    { reactionAdjustment: 2, missileAdjustment: 2, defenseAdjustment: -3, agilitySaveAdjustment: 3 },
+    { reactionAdjustment: 3, missileAdjustment: 3, defenseAdjustment: -4, agilitySaveAdjustment: 4 },
 ]);
 export function getDexterityDisplayProfile(score) {
     return Object.freeze({ ...(DEXTERITY_TABLE[score3To18(score) - 3] ?? DEXTERITY_TABLE[7]) });

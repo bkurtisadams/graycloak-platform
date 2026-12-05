@@ -35,6 +35,7 @@ test('Dexterity, Constitution, and Charisma display profiles cover sheet fields'
     reactionAdjustment: 3,
     missileAdjustment: 3,
     defenseAdjustment: -4,
+    agilitySaveAdjustment: 4,
   });
   assert.deepEqual(getConstitutionDisplayProfile(17), {
     hitPointAdjustment: 2,
@@ -47,4 +48,13 @@ test('Dexterity, Constitution, and Charisma display profiles cover sheet fields'
     loyaltyAdjustment: 20,
     reactionAdjustment: 25,
   });
+});
+
+test('Dexterity agility saving throw modifier follows OSRIC Table 1.1.3a', () => {
+  const ag = { 3: -4, 4: -3, 5: -2, 6: -1, 7: 0, 10: 0, 14: 0, 15: 1, 16: 2, 17: 3, 18: 4, 19: 4 };
+  for (const [score, want] of Object.entries(ag)) assert.equal(getDexterityDisplayProfile(+score).agilitySaveAdjustment, want, 'Dex ' + score);
+  // the surprise, missile and AC columns of the same table
+  assert.deepEqual([3, 15, 16, 17, 18, 19].map((s) => getDexterityDisplayProfile(s).reactionAdjustment), [-3, 0, 1, 2, 3, 3]);
+  assert.deepEqual([3, 15, 16, 17, 18, 19].map((s) => getDexterityDisplayProfile(s).missileAdjustment), [-3, 0, 1, 2, 3, 3]);
+  assert.deepEqual([3, 6, 14, 15, 18, 19].map((s) => getDexterityDisplayProfile(s).defenseAdjustment), [4, 1, 0, -1, -4, -4]);
 });
