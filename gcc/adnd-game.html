@@ -137,6 +137,8 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .wpick button:disabled{opacity:.45}
 .wpick .d{margin-left:auto;font-size:12px;color:var(--tx3)}
 @media (max-width:1250px){.wield{width:190px}}
+.gm-grid{display:flex;flex-wrap:wrap;gap:8px 12px}.gm-f{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--tx3)}
+.gm-in{background:#140f0a;border:1px solid var(--brd2);border-radius:3px;color:var(--tx);font-family:Alegreya,serif;font-size:14px;padding:4px 6px}.gm-in:focus{outline:none;border-color:var(--gold)}
 .toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(20,15,10,.94);border:1px solid #8a6a3a;border-radius:4px;padding:8px 16px;font-size:14px;z-index:8;display:none}
 </style>
 </head>
@@ -186,12 +188,14 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
       <button class="btn" data-open="inv">Inventory <span class="k">I</span></button>
       <button class="btn" data-open="map">Map <span class="k">M</span></button>
       <button class="btn" data-open="journal">Journal <span class="k">J</span></button>
+      <button class="btn" id="gm-btn" style="display:none;border-color:#7a5a9a;color:#d9c2f0" title="GM tools: edit characters, heal, resurrect, teleport, invulnerability">GM <span class="k">G</span></button>
       <button class="btn" id="w-menu-btn" aria-label="Game menu" style="width:34px">≡</button>
     </div>
     <div class="menu" id="w-menu">
       <button data-menu="lobby">Return to character select</button>
       <button data-menu="sheet">Open full character sheet</button>
       <button data-menu="keys">Keys and controls</button>
+      <button data-menu="gm" id="gm-menu" style="display:none">GM tools (G)</button>
       <a href="index.html">Leave to the Campaign Corner</a>
     </div>
   </div>
@@ -229,7 +233,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 </div>
 
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-data.js?v=0c5f929b"></script>
+<script src="gcc-data.js?v=66c5718d"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=1e5a9f39"></script>
@@ -240,7 +244,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.6.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.7.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.7.0: GM tools (?gm=1; G or the GM button) — edit any character or henchman's identity, abilities, HP, AC,
+//         saves, coin and gear; heal; give XP and train; invulnerable (you or company); see everything; win or end a
+//         fight; teleport by click or to any scene and level; advance time; reveal doors; restock monsters;
+//         set the henchman pool; dismiss or set HP of company members; resurrect a dead character from the lobby.
 // v0.6.0: you command your henchmen in a fight (GMG 2.2.3: the player runs them) — on your side's segment each
 //         henchman takes a turn of your choosing: attack, charge or close in, shoot, parry, switch weapon, move,
 //         fall back or hold. Hirelings and henchmen who break stay under game control. "Game runs them" toggle.
@@ -262,7 +270,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.6.0';
+window.GCC_VERSION='adnd-game v0.7.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -351,10 +359,11 @@ function renderLobby(){
     '<div class="port" style="width:150px;height:150px;border-width:4px;font-size:64px;background:radial-gradient(circle at 40% 35%,#5c4628,#2a2014);box-shadow:0 0 40px rgba(226,180,92,.35),0 12px 30px rgba(0,0,0,.6)">'+portHtml(c)+'</div>'+
     '<div class="cz" style="margin-top:14px;font-weight:800;font-size:34px;letter-spacing:1px;color:#f4ead2;text-shadow:0 2px 10px rgba(0,0,0,.8)">'+ESC(c.characterName||'Unnamed')+'</div>'+
     '<div style="font-size:17px;color:#d8caa9;text-shadow:0 2px 8px rgba(0,0,0,.8)">'+ESC(clsLine(c))+(c.alignment?' · '+ESC(c.alignment):'')+'</div>'+
-    (isDead(c)?'<div style="margin-top:22px;font-size:16px;color:#e8826a;text-shadow:0 2px 8px #000">This character died ('+ESC(c.hpCurrent)+' hp). The GM can restore them on the character sheet.</div>':
+    (isDead(c)?'<div style="margin-top:22px;font-size:16px;color:#e8826a;text-shadow:0 2px 8px #000">This character died ('+ESC(c.hpCurrent)+' hp). The GM can restore them'+(isGM()?'.':' on the character sheet.')+'</div>'+(isGM()?'<button class="gold-btn" id="lb-raise" style="margin-top:14px;font-size:16px;padding:12px 40px;background:linear-gradient(180deg,#c9a0e8,#7a5a9a);border-color:#e6d2f5">GM: RESURRECT</button>':''):
     '<button class="gold-btn" id="lb-enter" style="margin-top:22px;font-size:20px;padding:16px 64px">ENTER WORLD</button>')+
     '<button id="lb-del" style="margin-top:12px;font-size:13px;color:#b9a888;background:transparent;border:0;padding:6px 10px">Delete character…</button>';
   if($('lb-enter'))$('lb-enter').onclick=()=>enterWorld(c._id);
+  if($('lb-raise'))$('lb-raise').onclick=()=>{c.hpCurrent=+c.hpMax||1;c.recoverUntil=null;c.restStreak=0;saveChar(c);toast((c.characterName||'The character')+' lives again.');renderLobby();};
   $('lb-del').onclick=()=>deleteChar(c);
   const ab=[['STR',strText(c)],['INT',c.int],['WIS',c.wis],['DEX',c.dex],['CON',c.con],['CHA',c.cha]];
   const items=(c.items||[]).filter(i=>i&&i.name).map(i=>i.name+(+i.qty>1&&!/\(\d+/.test(i.name)?' ('+i.qty+')':''));
@@ -532,7 +541,7 @@ function draw(){
   lights.forEach(({L,poly})=>{if(poly.length<3)return;dctx.save();polyPath(dctx,poly);dctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=dctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.55,'rgba(0,0,0,.85)');g.addColorStop(1,'rgba(0,0,0,0)');dctx.fillStyle=g;dctx.fillRect(X-r,Y-r,r*2,r*2);dctx.restore();});
   dctx.globalCompositeOperation='source-over';
   if(visCache.length>2){dctx.save();dctx.beginPath();dctx.rect(0,0,W,H);visCache.forEach((p,i)=>{const [X,Y]=w2s(p[0],p[1]);i?dctx.lineTo(X,Y):dctx.moveTo(X,Y);});dctx.closePath();dctx.fillStyle='rgba(6,5,3,.55)';dctx.fill('evenodd');dctx.restore();}
-  ctx.drawImage(dark,0,0);
+  if(!seeAll())ctx.drawImage(dark,0,0);
   lightVis.forEach(({L,poly})=>{if(poly.length<3)return;ctx.save();polyPath(ctx,poly);ctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,170,80,.28)');g.addColorStop(1,'rgba(255,140,40,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();});
   if(torchLit){const ls=lightSrc(),[X,Y]=w2s(ls.x,ls.y),r=6*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,180,90,.22)');g.addColorStop(1,'rgba(255,150,60,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);}
   // stairs you can see
@@ -681,6 +690,7 @@ window.addEventListener('mouseup',()=>{drag=null;});
 cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(.45,Math.min(1.8,cam.z*(e.deltaY<0?1.12:1/1.12)));draw();},{passive:false});
 cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
+  if(gmTeleport&&!CB){gmTeleportTo(x,y);return;}
   if(CB){combatClick(x,y);return;}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
   {const c=lootAt(x,y);if(c){openLoot(c);return;}}
@@ -697,7 +707,8 @@ function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is loc
 document.addEventListener('keydown',e=>{
   if(!$('world').classList.contains('on')||e.target.tagName==='INPUT')return;
   const k=e.key.toLowerCase();
-  if(k==='escape'){closeWin();$('w-menu').classList.remove('on');return;}
+  if(k==='escape'){if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
+  if(k==='g'&&isGM()){gmWin();return;}
   if(CB){if(k===' '){e.preventDefault();const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
     if(/^[1-6]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
   if(k==='c')openWin('char');else if(k==='i')openWin('inv');else if(k==='m')openWin('map');else if(k==='j')openWin('journal');
@@ -797,7 +808,7 @@ function litAt(x,y){
   return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
 }
 function inLOS(x,y){if(!visCache)visCache=visPoly(tok.x,tok.y,60);return visCache.length>2&&pip(x,y,visCache);}
-function canSee(x,y){const dd=Math.hypot(x-tok.x,y-tok.y);if(dd<=1.6)return true;if(!inLOS(x,y))return false;return litAt(x,y)||dd<=infraSq();}
+function canSee(x,y){if(seeAll())return true;const dd=Math.hypot(x-tok.x,y-tok.y);if(dd<=1.6)return true;if(!inLOS(x,y))return false;return litAt(x,y)||dd<=infraSq();}
 function noticedBy(){
   if(CB||!FOES.length)return null;const pcLit=litAt(tok.x,tok.y);
   for(const f of FOES){if(!alive(f)||f.surrendered)continue;const g=grp(f.gid),dd=dist(f,ME());if(!g||dd>g.aggro||!inLOS(f.x,f.y))continue;
@@ -819,7 +830,7 @@ function drawFoes(z){
 }
 // ── the character's numbers ──
 function curHp(){return (CUR.hpCurrent!==''&&CUR.hpCurrent!=null)?+CUR.hpCurrent:+(CUR.hpMax||0);}
-function setHp(v){CUR.hpCurrent=v;saveChar(CUR);hud();}
+function setHp(v){if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}CUR.hpCurrent=v;saveChar(CUR);hud();}
 function classThac0(){
   const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-'));
   const lv=String(CUR.level||1).split('/').map(x=>parseInt(x,10)||1);
@@ -1416,7 +1427,7 @@ const nowAbs=()=>absMin(getClock(CUR));
 function party(){return RET?RET.members:[];}
 function aHp(m){return m.kind==='henchman'?+(m.ch.hpCurrent!==''&&m.ch.hpCurrent!=null?m.ch.hpCurrent:m.ch.hpMax):+(m.hp!=null?m.hp:m.hpMax);}
 function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
-function setAHp(m,v){if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
+function setAHp(m,v){if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
 const aFirst=m=>String(m.name||'').split(' ')[0];
 function roleOf(m){
   if(m.kind==='henchman')return m.ch.characterClass+' '+m.ch.level;
@@ -2203,7 +2214,9 @@ win.addEventListener('mousedown',e=>{const h=e.target.closest('.win-h');if(!h||e
   window.addEventListener('mousemove',mv);window.addEventListener('mouseup',up);});
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openWin(b.dataset.open));
 $('w-menu-btn').onclick=()=>$('w-menu').classList.toggle('on');
+$('gm-btn').onclick=()=>gmWin();
 $('w-menu').onclick=e=>{const b=e.target.closest('[data-menu]');if(!b)return;$('w-menu').classList.remove('on');
+  if(b.dataset.menu==='gm'){gmWin();return;}
   if(b.dataset.menu==='lobby'){if(CB){toast('Not in the middle of a fight.');return;}show('lobby');history.replaceState(null,'',location.pathname);renderLobby();}
   else if(b.dataset.menu==='sheet')location.href='adnd.html?id='+encodeURIComponent(CUR._id);
   else if(b.dataset.menu==='keys')winShell('Keys and controls','',
@@ -2226,9 +2239,152 @@ async function enterWorld(id){
   resize();hud();renderFeed();
 }
 
+// ═══ GM TOOLS (for testing) ═══
+// Turned on by opening the page with ?gm=1 (the campaign page's GM tools link does this); ?gm=0 turns it off.
+// A browser switch only — until the game is server-authoritative, anyone who knows the address could turn it on.
+const GM_KEY='gcc-adnd-gm';
+function isGM(){try{return localStorage.getItem(GM_KEY)==='1';}catch(e){return false;}}
+const gmKey=()=>'gcc-gmflags-'+CUR._id;
+function gmFlags(){return (CUR&&lj(gmKey()))||{};}
+function setGmFlag(k,v){const f=gmFlags();f[k]=v;sj(gmKey(),f);}
+const invuln=()=>isGM()&&!!gmFlags().invuln;
+const invulnCo=()=>isGM()&&!!gmFlags().invulnCo;
+const seeAll=()=>isGM()&&!!gmFlags().seeAll;
+let gmTeleport=false,GM_WHO='pc';
+function gmLog(t){logl('<b style="color:#c9a0e8">GM:</b> '+t);}
+// the character being edited: you, or one of your henchmen
+function gmTarget(){if(GM_WHO==='pc')return {c:CUR,m:null};const m=party().find(x=>String(x.id)===String(GM_WHO));return m&&m.kind==='henchman'?{c:m.ch,m}:{c:CUR,m:null};}
+function gmSave(t){if(t.m)saveRet();else saveChar(CUR);hud();draw();}
+function recalcAC(c){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+(+(c.acMagAdj||0));}
+const GM_CAT=[['WEAPONS','weapon','Weapons'],['RANGED_WEAPONS','ranged','Missile weapons'],['AMMO','ammo','Ammunition'],['ARMOR','armor','Armour'],['SHIELDS','shield','Shields'],['SUPPLIES','supply','Supplies']];
+function gmCatalog(){const E=window.ADNDEquipment||{},out=[];GM_CAT.forEach(([k,cat,lab])=>Object.entries(E[k]||{}).forEach(([id,it])=>out.push({...it,id,category:cat,group:lab})));return out;}
+function gmGive(c,it,qty){
+  const cat=it.category;
+  if(cat==='weapon'||cat==='ranged'){for(let i=0;i<qty;i++){if(!c.weapons)c.weapons=[];const w={name:it.name};if(it.speedFactor!=null)w.speed=String(it.speedFactor);if(it.damage)w.dmg=it.damage[0]+'d'+it.damage[1];c.weapons.push(w);}}
+  else if(cat==='armor'){c.acBase=it.ac;c.armorWorn=it.name;recalcAC(c);}
+  else if(cat==='shield'){c.acShieldAdj=-(it.acBonus||1);recalcAC(c);}
+  if(!c.items)c.items=[];const n=(it.qty||1)*qty,ex=c.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo'||cat==='custom'));
+  const per=it.perWeight!=null?it.perWeight:Math.round((it.weight||0)*10/(it.qty||1)*100)/100;
+  if(ex)ex.qty=(+(ex.qty||1))+n;else c.items.push({name:it.name,qty:n,weight:per,location:'',notes:cat});
+}
+function gmWin(tab){
+  if(!isGM()||!CUR)return;$('w-menu').classList.remove('on');
+  const T=tab||'char',t=gmTarget(),c=t.c,hs=party().filter(m=>m.kind==='henchman');
+  const tabs='<div class="win-tabs">'+[['char','Character'],['gear','Coin & gear'],['powers','Powers'],['world','World'],['company','Company']].map(([k,l])=>'<button data-gtab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const who=(T==='char'||T==='gear')&&hs.length?'<div class="row"><span class="nm">Editing</span><select id="gm-who" class="gm-in" style="width:200px"><option value="pc">'+ESC(CUR.characterName||'You')+' (you)</option>'+hs.map(m=>'<option value="'+ESC(m.id)+'"'+(String(m.id)===String(GM_WHO)?' selected':'')+'>'+ESC(m.name)+' (henchman)</option>').join('')+'</select></div>':'';
+  const inp=(f,l,w,type)=>'<label class="gm-f"><span>'+l+'</span><input class="gm-in" data-f="'+f+'" type="'+(type||'text')+'" value="'+ESC(c[f]==null?'':c[f])+'" style="width:'+(w||70)+'px"></label>';
+  let body='',foot='';
+  if(T==='char'){
+    body=who+'<div class="cat">IDENTITY</div><div class="gm-grid">'+inp('characterName','Name',180)+inp('race','Race',110)+inp('characterClass','Class',120)+inp('alignment','Alignment',140)+inp('level','Level',60)+inp('xpTotal','Experience',90)+'</div>'+
+      '<div class="cat">ABILITIES</div><div class="gm-grid">'+inp('str','STR',46)+inp('strPct','STR %',46)+inp('int','INT',46)+inp('wis','WIS',46)+inp('dex','DEX',46)+inp('con','CON',46)+inp('cha','CHA',46)+'</div>'+
+      '<div class="cat">COMBAT</div><div class="gm-grid">'+inp('hpCurrent','HP now',56)+inp('hpMax','HP max',56)+inp('ac','AC',46)+inp('acRear','AC rear',46)+(t.m?'':inp('moveBase','Move',56))+'</div>'+
+      '<div class="cat">SAVING THROWS</div><div class="gm-grid">'+inp('savePPD','Para/poison',46)+inp('savePP','Petri/poly',46)+inp('saveRSW','Rod/staff/wand',46)+inp('saveBW','Breath',46)+inp('saveSpell','Spells',46)+'</div>'+
+      '<div class="note" style="margin:10px 0 0">Saved as typed: changing Dexterity or armour here does not recalculate AC, and setting the level skips training.</div>';
+    foot='<div class="win-f"><button class="buy" id="gm-save">Save changes</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>';
+  }else if(T==='gear'){
+    const pu=purse(c),cat=gmCatalog(),groups=[...new Set(cat.map(x=>x.group))];
+    body=who+'<div class="cat">COIN</div><div class="gm-grid">'+['pp','gp','ep','sp','cp'].map(k=>'<label class="gm-f"><span>'+k+'</span><input class="gm-in" data-coin="'+k+'" type="number" min="0" value="'+(pu[k]||0)+'" style="width:84px"></label>').join('')+'</div>'+
+      '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" id="gm-coins">Set coins</button><button class="btn" data-addgp="100">+100 gp</button><button class="btn" data-addgp="1000">+1,000 gp</button><button class="btn" data-addgp="10000">+10,000 gp</button></div>'+
+      '<div class="cat">ARMOUR</div><div class="row"><span class="nm">'+ESC(c.armorWorn||'None')+(+(c.acShieldAdj||0)?' and shield':'')+' · AC '+ESC(c.ac||'—')+'</span><button class="btn" id="gm-noarmor">Remove armour</button><button class="btn" id="gm-noshield">Remove shield</button></div>'+
+      '<div class="cat">WEAPONS</div>'+((c.weapons||[]).length?(c.weapons||[]).map((w,i)=>'<div class="row"><span class="nm">'+ESC(w.name)+'</span><button class="btn" data-delw="'+i+'">Remove</button></div>').join(''):'<div class="empty">None.</div>')+
+      '<div class="cat">PACK</div>'+((c.items||[]).length?(c.items||[]).map((it,i)=>'<div class="row"><span class="nm">'+ESC(it.name)+'</span><input class="gm-in" data-qty="'+i+'" type="number" min="0" value="'+(+(it.qty||1))+'" style="width:64px"><button class="btn" data-deli="'+i+'">Remove</button></div>').join(''):'<div class="empty">Nothing.</div>')+
+      '<div class="cat">GIVE</div><div style="display:flex;gap:6px;align-items:center"><select id="gm-item" class="gm-in" style="flex:1">'+groups.map(g=>'<optgroup label="'+ESC(g)+'">'+cat.filter(x=>x.group===g).map(x=>'<option value="'+ESC(x.category+':'+x.id)+'">'+ESC(x.name)+'</option>').join('')+'</optgroup>').join('')+'</select><input id="gm-iq" class="gm-in" type="number" min="1" value="1" style="width:56px"><button class="buy" id="gm-give">Give</button></div>'+
+      '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><input id="gm-cname" class="gm-in" placeholder="Anything else: name it" style="flex:1"><input id="gm-cq" class="gm-in" type="number" min="1" value="1" style="width:56px" title="How many"><input id="gm-cw" class="gm-in" type="number" min="0" value="0" style="width:56px" title="Weight of one, in coins (10 to the pound)"><button class="buy" id="gm-cgive">Give</button></div>';
+    foot='<div class="win-f">Changes save at once.<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
+  }else if(T==='powers'){
+    const F=gmFlags(),tog=(k,l,d)=>'<label class="row" style="cursor:pointer"><input type="checkbox" data-flag="'+k+'"'+(F[k]?' checked':'')+'><span class="nm"><b>'+l+'</b><br><span style="font-size:13px;color:var(--tx3)">'+d+'</span></span></label>';
+    body=tog('invuln','Invulnerable','Blows, arrows and poison never lower your hit points.')+tog('invulnCo','Company invulnerable','The same for your henchmen and hirelings.')+tog('seeAll','See everything','No darkness; every monster on the level is shown.')+
+      '<div class="cat">HEALING</div><div class="row"><span class="nm">Heal fully: hit points to maximum, coma and recovery cleared</span><button class="buy" id="gm-heal">Heal me</button><button class="buy" id="gm-healco">Heal company</button></div>'+
+      '<div class="cat">EXPERIENCE</div><div class="row"><span class="nm">Give experience (counts toward training, as earned)</span><input id="gm-xp" class="gm-in" type="number" min="1" value="1000" style="width:90px"><button class="buy" id="gm-givexp">Give</button></div>'+
+      '<div class="row"><span class="nm">Mark every level you are ready for as trained (no cost, no time)</span><button class="buy" id="gm-train"'+(canTrain()?'':' disabled')+'>Train now</button></div>'+
+      (CB?'<div class="cat">THIS FIGHT</div><div class="row"><span class="nm">Every foe in the fight is slain; experience as usual</span><button class="buy" id="gm-win">Win the fight</button></div><div class="row"><span class="nm">Foes go back to their lair; no experience</span><button class="btn" id="gm-stop">End the fight</button></div>':'');
+    foot='<div class="win-f">Resurrection: pick a dead character in the lobby.<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
+  }else if(T==='world'){
+    const opts=Object.entries(SCENES).flatMap(([k,s])=>s.levelNames?Object.entries(s.levelNames).map(([l,n])=>[k+'|'+l,s.name+' · '+n]):[[k+'|',s.name]]);
+    body='<div class="cat">TELEPORT</div><div class="row"><span class="nm">Click anywhere on this map to appear there</span><button class="buy" id="gm-tp"'+(CB?' disabled':'')+'>Teleport</button></div>'+
+      '<div class="row"><span class="nm">Go to</span><select id="gm-scene" class="gm-in" style="width:220px">'+opts.map(([v,n])=>'<option value="'+ESC(v)+'"'+(v===SC+'|'+(LV||'')?' selected':'')+'>'+ESC(n)+'</option>').join('')+'</select><button class="buy" id="gm-jump"'+(CB?' disabled':'')+'>Go</button></div>'+
+      '<div class="cat">TIME</div><div class="row"><span class="nm">Move the clock on (no healing)</span><input id="gm-hrs" class="gm-in" type="number" min="1" value="8" style="width:64px"><select id="gm-unit" class="gm-in"><option value="60">hours</option><option value="1440">days</option></select><button class="buy" id="gm-time">Advance</button></div>'+
+      '<div class="cat">THIS LEVEL</div><div class="row"><span class="nm">Find every hidden door and unlock every locked one</span><button class="buy" id="gm-doors">Reveal doors</button></div>'+
+      '<div class="row"><span class="nm">Bring every monster here back to life, at home, unmet</span><button class="buy" id="gm-respawn"'+(CB?' disabled':'')+'>Restock monsters</button></div>'+
+      (SC==='hommlet'&&RET?'<div class="row"><span class="nm">Would-be henchmen in or near Hommlet (GM number)</span><input id="gm-pool" class="gm-in" type="number" min="0" value="'+(SCENES.hommlet.henchPool||0)+'" style="width:56px"><button class="btn" id="gm-poolset">Set for this visit</button></div>':'');
+    foot='<div class="win-f">'+(CB?'Teleporting waits until the fight is over.':'')+'<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
+  }else{
+    const ms=party();
+    body=ms.length?ms.map(m=>'<div class="row"><span class="nm"><b>'+ESC(m.name)+'</b> <span style="font-size:13px;color:var(--tx3)">'+ESC(roleOf(m))+'</span></span><span style="font-size:13px;color:var(--tx3)">HP</span><input class="gm-in" data-mhp="'+ESC(m.id)+'" type="number" value="'+aHp(m)+'" style="width:56px"><span style="font-size:13px;color:var(--tx3)">/ '+aMax(m)+'</span><button class="btn" data-mdis="'+ESC(m.id)+'">Dismiss</button></div>').join(''):'<div class="empty">You have no company. Hire at the inn in Hommlet.</div>';
+    body+='<div class="note" style="margin:10px 0 0">Edit a henchman’s abilities, coin and gear from the Character and Coin &amp; gear tabs.</div>';
+    foot='<div class="win-f">'+(ms.length?'<button class="buy" id="gm-mhpset">Set hit points</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
+  }
+  winShell('GM tools',(T==='char'||T==='gear')?'Editing '+(t.m?t.m.name:(CUR.characterName||'you')):'Only you see this',body,foot,tabs,500);bindClose();
+  win.querySelectorAll('[data-gtab]').forEach(b=>b.onclick=()=>gmWin(b.dataset.gtab));
+  const W=id=>win.querySelector('#'+id);
+  if(W('gm-who'))W('gm-who').onchange=e=>{GM_WHO=e.target.value;gmWin(T);};
+  if(T==='char')W('gm-save').onclick=()=>{
+    const NUM=new Set(['xpTotal','str','strPct','int','wis','dex','con','cha','hpCurrent','hpMax','ac','acRear','savePPD','savePP','saveRSW','saveBW','saveSpell']);
+    const was=JSON.stringify(c);win.querySelectorAll('[data-f]').forEach(i=>{const f=i.dataset.f,v=i.value.trim();c[f]=NUM.has(f)&&v!==''&&!isNaN(+v)?+v:v;});
+    if(c.level!=null&&c.level!==''){c.level=String(c.level);c.levelTrained=c.level;c.levelReady=c.level;}
+    if(+c.hpCurrent>+c.hpMax)c.hpMax=+c.hpCurrent;
+    if(t.m){t.m.name=c.characterName||t.m.name;}
+    if(was!==JSON.stringify(c)){gmSave(t);gmLog('edited '+ESC(c.characterName||'the character')+'.');toast('Saved.');}gmWin('char');};
+  if(T==='gear'){
+    W('gm-coins').onclick=()=>{const p={};win.querySelectorAll('[data-coin]').forEach(i=>p[i.dataset.coin]=Math.max(0,Math.floor(+i.value||0)));setPurse(c,ADNDPurse.normalize(p));gmSave(t);gmLog('set the purse of '+ESC(c.characterName)+'.');gmWin('gear');};
+    win.querySelectorAll('[data-addgp]').forEach(b=>b.onclick=()=>{const p=purse(c);p.gp+=+b.dataset.addgp;setPurse(c,p);gmSave(t);gmLog('gave '+(+b.dataset.addgp).toLocaleString()+' gp to '+ESC(c.characterName)+'.');gmWin('gear');});
+    W('gm-noarmor').onclick=()=>{c.acBase=10;c.armorWorn='';recalcAC(c);gmSave(t);gmWin('gear');};
+    W('gm-noshield').onclick=()=>{c.acShieldAdj=0;recalcAC(c);gmSave(t);gmWin('gear');};
+    win.querySelectorAll('[data-delw]').forEach(b=>b.onclick=()=>{c.weapons.splice(+b.dataset.delw,1);if(t.m)c.wieldIdx=0;else if(+c.wieldIdx>=c.weapons.length)c.wieldIdx=0;gmSave(t);renderWield();gmWin('gear');});
+    win.querySelectorAll('[data-deli]').forEach(b=>b.onclick=()=>{c.items.splice(+b.dataset.deli,1);gmSave(t);gmWin('gear');});
+    win.querySelectorAll('[data-qty]').forEach(i=>i.onchange=()=>{const n=Math.max(0,Math.floor(+i.value||0)),k=+i.dataset.qty;if(n)c.items[k].qty=n;else c.items.splice(k,1);gmSave(t);gmWin('gear');});
+    W('gm-give').onclick=()=>{const [cat,id]=W('gm-item').value.split(':'),it=gmCatalog().find(x=>x.category===cat&&x.id===id),q=Math.max(1,Math.floor(+W('gm-iq').value||1));if(!it)return;
+      gmGive(c,it,q);gmSave(t);renderWield();gmLog('gave '+ESC(it.name)+(q>1?' ×'+q:'')+' to '+ESC(c.characterName)+'.');gmWin('gear');};
+    W('gm-cgive').onclick=()=>{const n=W('gm-cname').value.trim();if(!n){toast('Name the item first.');return;}const q=Math.max(1,Math.floor(+W('gm-cq').value||1));
+      gmGive(c,{name:n,category:'custom',perWeight:Math.max(0,+W('gm-cw').value||0)},q);gmSave(t);gmLog('gave '+ESC(n)+(q>1?' ×'+q:'')+' to '+ESC(c.characterName)+'.');gmWin('gear');};
+  }
+  if(T==='powers'){
+    win.querySelectorAll('[data-flag]').forEach(i=>i.onchange=()=>{setGmFlag(i.dataset.flag,i.checked);gmLog({invuln:'invulnerable',invulnCo:'company invulnerable',seeAll:'see everything'}[i.dataset.flag]+' '+(i.checked?'on':'off')+'.');visCache=null;draw();});
+    W('gm-heal').onclick=()=>{gmHeal();gmWin('powers');};
+    W('gm-healco').onclick=()=>{party().forEach(m=>{setAHp(m,aMax(m));m.recoverUntil=null;});saveRet();gmLog('healed your company.');hud();draw();};
+    W('gm-givexp').onclick=()=>{const n=Math.max(1,Math.floor(+W('gm-xp').value||0));awardXP(n);gmLog('gave '+n.toLocaleString()+' experience.');hud();gmWin('powers');};
+    W('gm-train').onclick=()=>{CUR.levelTrained=readyLevels().join('/');CUR.level=CUR.levelTrained;saveChar(CUR);gmLog('trained you to level '+ESC(CUR.level)+'.');hud();gmWin('powers');};
+    if(W('gm-win'))W('gm-win').onclick=()=>{closeWin();if(!CB)return;CB.foes.filter(fighting).forEach(f=>{f.hp=Math.min(f.hp,0);f.dead=true;f.routing=false;f.diedRound=CB.round;f.diedSeg=CB.seg;});gmLog('struck down every foe.');CB.hturn=null;endCheck();};
+    if(W('gm-stop'))W('gm-stop').onclick=()=>{closeWin();if(!CB)return;CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});CB.hturn=null;gmLog('ended the fight.');endCombat();};
+  }
+  if(T==='world'){
+    W('gm-tp').onclick=()=>{if(CB)return;gmTeleport=true;closeWin();$('hint').textContent='GM teleport: click where you want to appear · Esc cancels';toast('Click the map to teleport.');};
+    W('gm-jump').onclick=async()=>{if(CB)return;const [sc,lv]=W('gm-scene').value.split('|');closeWin();await gmJump(sc,lv||null);};
+    W('gm-time').onclick=()=>{const n=Math.max(1,+W('gm-hrs').value||1)*(+W('gm-unit').value);addMinutes(CUR,n);gmLog('moved the clock on '+(n>=1440?n/1440+' day'+(n>1440?'s':''):n/60+' hour'+(n>60?'s':''))+'.');hud();draw();};
+    W('gm-doors').onclick=()=>{const un=lj(doorKey()+'-unlocked')||{};let a=0,b=0;S.doors.forEach(d=>{if(d.secret&&!found[secretKey(d)]){found[secretKey(d)]=1;a++;}if(d.locked&&!un[d.id]){un[d.id]=1;b++;}});
+      sj(foundKey(),found);sj(doorKey()+'-unlocked',un);buildSegs();draw();gmLog('revealed '+a+' hidden and unlocked '+b+' locked door'+(a+b===1?'':'s')+'.');};
+    W('gm-respawn').onclick=async()=>{if(CB)return;localStorage.removeItem(foesKey(CUR,SC));const met=lj(metKey())||{};(ENC?ENC.groups:[]).forEach(g=>delete met[g.id]);sj(metKey(),met);await loadFoes();draw();gmLog('restocked the monsters here.');};
+    if(W('gm-poolset'))W('gm-poolset').onclick=()=>{SCENES.hommlet.henchPool=Math.max(0,Math.floor(+W('gm-pool').value||0));gmLog('Hommlet’s pool of would-be henchmen is '+SCENES.hommlet.henchPool+' until you reload.');};
+  }
+  if(T==='company'){
+    win.querySelectorAll('[data-mdis]').forEach(b=>b.onclick=async()=>{const m=party().find(x=>String(x.id)===b.dataset.mdis);if(!m)return;
+      if(GCCDialog.confirm&&!(await GCCDialog.confirm('Dismiss '+m.name+'?','They leave your service at once, unpaid wages and all.')))return;
+      RET.members=party().filter(x=>x!==m);if(CB)CB.allies=CB.allies.filter(x=>x!==m);saveRet();gmLog('dismissed '+ESC(m.name)+'.');hud();draw();gmWin('company');});
+    if(W('gm-mhpset'))W('gm-mhpset').onclick=()=>{win.querySelectorAll('[data-mhp]').forEach(i=>{const m=party().find(x=>String(x.id)===i.dataset.mhp);if(m&&i.value!==''){const v=Math.floor(+i.value);if(m.kind!=='henchman'&&v>m.hpMax)m.hpMax=v;if(m.kind==='henchman'&&v>+m.ch.hpMax)m.ch.hpMax=v;setAHp(m,v);if(v>0)m.recoverUntil=null;}});saveRet();gmLog('set your company’s hit points.');hud();draw();gmWin('company');};
+  }
+}
+function gmHeal(){CUR.hpCurrent=+CUR.hpMax||1;CUR.recoverUntil=null;CUR.restStreak=0;saveChar(CUR);gmLog('healed you fully.');hud();draw();}
+function gmTeleportTo(x,y){
+  gmTeleport=false;$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';
+  const cx=Math.floor(x),cy=Math.floor(y);if(cx<0||cy<0||cx>=S.cols||cy>=S.rows){toast('That is off the map.');return;}
+  cancelAnimationFrame(walking);path=[];tok.x=cx+.5;tok.y=cy+.5;visCache=null;lastBldg=bldgAt(tok.x,tok.y);stairHold=!!stairAt(tok.x,tok.y);follow=true;placeParty();savePos();hud();draw();gmLog('teleported.');
+}
+async function gmJump(sc,lv){
+  cancelAnimationFrame(walking);path=[];
+  try{await loadScene(sc,lv);}catch(e){toast('Could not load that map.');return;}
+  buildSegs();const st=SCENES[sc].start||{};let at=null;
+  if(!st.level||st.level===LV)at=[st.x,st.y];else{const t=S.stairs[0];if(t)at=[t.x+t.w/2,t.y+t.h/2];}
+  if(!at)at=[S.cols/2,S.rows/2];tok.x=Math.floor(at[0])+.5;tok.y=Math.floor(at[1])+.5;stairHold=true;
+  visCache=null;lightVis=[];lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();savePos();
+  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
+  resize();hud();gmLog('teleported to '+ESC(SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:''))+'.');
+}
+
 // boot
 (function boot(){
   const q=new URLSearchParams(location.search);
+  try{if(q.get('gm')==='1')localStorage.setItem(GM_KEY,'1');else if(q.get('gm')==='0')localStorage.removeItem(GM_KEY);}catch(e){}
+  $('gm-btn').style.display=$('gm-menu').style.display=isGM()?'':'none';
   const act=localStorage.getItem(ACTIVE_KEY);
   if(q.get('enter')&&act&&roster().some(c=>String(c._id)===String(act))){enterWorld(act);return;}
   show('lobby');renderLobby();

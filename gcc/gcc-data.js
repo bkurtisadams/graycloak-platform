@@ -1,4 +1,5 @@
-// gcc-data.js v1.8.1 — 2026-12-05
+// gcc-data.js v1.8.2 — 2026-12-05
+// v1.8.2: AD&D GM tools card gets "Game (GM mode)" — adnd-game.html?gm=1.
 // v1.8.1: AD&D Play opens the game page (adnd-game.html: lobby + world).
 // v1.8.0: tool flags for the campaign page — play/primary/continueHref (players' Play card),
 //         gm/gmAlso/gmName/gmSub (GM tools card), board (New battle), hideChip.
@@ -109,6 +110,7 @@ const GCC = (function() {
       tools: [
         { id: 'add1-play', name: 'Play / Character Select', href: 'adnd-game.html', play: true, primary: true, continueHref: 'adnd-game.html?enter=1' },
         { id: 'add1-map', name: 'World Map', href: 'greyhawk-map.html', play: true, sub: 'Where the party stands, what has been explored', gmAlso: true, gmName: 'World map (GM)', gmSub: 'Hex, edges, coast, finance, trade, Move Here' },
+        { id: 'add1-gmgame', name: 'Game (GM mode)', href: 'adnd-game.html?gm=1', gm: true, gmSub: 'Edit characters, heal, resurrect, teleport, invulnerable' },
         { id: 'add1-hommlet', name: 'Hommlet (home base)', href: 'hommlet.html', gm: true, gmName: 'Hommlet (edit)', gmSub: 'Pins, grid, test fights' },
         { id: 'add1-dsim', name: 'Dungeon Encounter Sim', href: 'dungeon-encounter.html', gm: true, gmSub: 'Test a fight with any party' },
         { id: 'add1-char', name: 'Character Sheet', href: 'adnd.html', charList: 'gcc-add1e-chars', hideChip: true },
