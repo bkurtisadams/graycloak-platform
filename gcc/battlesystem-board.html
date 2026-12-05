@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- battlesystem-board.html · v0.71.0 · SHARED PLAYERS: persistent presence, per-tab heartbeat, visible assignments and advisory phase readiness. -->
 <!-- battlesystem-board.html · v0.70.2 · HERO-VS-UNIT CONTACT REACH. RULING (Kurt, 2026-10-19): a 1:1 counter and an army unit are in base contact at ≤ ½″ (CONTACT_GLUE) — the [7.8] close-enough band applied as REACH rather than glue, since v0.61.6.5 keeps counters out of the seam settle. pairContactReach returns it for mixed pairs and meleeState's Hero/figure path reads inPairContact, so a Hero a quarter inch from a card fights it and a card charging a Hero engages. 1:1 vs 1:1 stays at the 0.75″ grid adjacency; unit vs unit stays base-to-base. Ammunition loadout log names the ammunition instead of its key. -->
 <!-- battlesystem-board.html · v0.70.1 · PLAYER EQUIP INTENTS + BATTLE DOC FORMAT. A player's Hero sheet now enables the Melee weapon, Fire with and Ammunition selects on a controlled 1:1; a change posts an 'equip' intent that the GM board applies through the ordinary setters (setMeleeWeaponInHand keeps its [8.2] Melee-Phase lock), so a Hero whose Fire with sits on a dagger can be switched to her bow from the player's side before an Initial Missile shot. The public battle doc carries format:'battlesystem-board' at the top level so the campaign page's Battles card opens the right board (it previously read only chainmail). -->
 <!-- battlesystem-board.html · v0.70.0 · PRESENCE + PLAYERS PANEL. Every connected board (GM, player, spectator) heartbeats battles/{bid}/presence/{uid} every 30 s (stale after 90 s; needs the matching GCC Firestore rules block). The GM dock gains a Players tab: the campaign roster with a connected dot, each player's controlled units with one-click Clear, and + Assign… opening a unit picker — assignment no longer requires selecting a unit first; the roster re-reads on tab open or ↻. Connected accounts that are not on the campaign roster are listed as 'not on roster' so the missing invite is visible. The public battle doc now carries stage {setup, round, phase, moverSide} and counts for the campaign page's Battles card; a player with no units sees the name the GM will see them under. -->
@@ -17,7 +18,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.70.2</title>
+<title>Battlesystem — Battlefield · v0.71.0</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -130,6 +131,9 @@
   .board-wrap { grid-column:1; grid-row:1; min-width:0; min-height:0; height:100%; background:var(--field); border:0; border-right:1px solid var(--field-edge);
     border-radius:0; overflow:hidden; position:relative; -webkit-user-select:none; user-select:none; }
   #board { display:block; width:100%; height:100%; min-height:0; cursor:default; -webkit-user-select:none; user-select:none; -webkit-user-drag:none; }
+  #shared-players { position:absolute; bottom:10px; left:10px; width:min(290px,75%); max-height:55%; overflow:auto; background:var(--panel,#f4ead4); border:1px solid var(--rule,#9b8868); border-radius:6px; box-shadow:0 2px 8px #0004; z-index:5; font-size:12px; }
+  #shared-players-toggle { width:100%; text-align:left; font-weight:bold; padding:8px; }
+  #shared-players-body { padding:6px; } .shared-person { padding:5px 2px; border-bottom:1px solid #99886655; } .shared-person-head { display:flex; align-items:center; gap:6px; } .shared-person-head small { margin-left:auto; } .shared-unit { display:block; margin:3px 0 0 16px; text-align:left; max-width:95%; } .shared-online { color:#287b42; } .shared-offline { color:#888; }
   #board text { -webkit-user-select:none; user-select:none; }
 
   aside.side-panel { grid-column:3; min-width:0; min-height:0; display:flex; flex-direction:column; overflow:hidden;
@@ -1044,6 +1048,7 @@
     <div id="terrain-panel" class="hintline" hidden style="padding:4px 10px"></div>
     <div id="conditions-panel" hidden></div>
     <div class="board-wrap"><svg id="board"></svg>
+      <section id="shared-players" hidden aria-label="Battle participants"><button id="shared-players-toggle" type="button" aria-expanded="true">Players</button><div id="shared-players-body"><div id="shared-players-list"></div><button id="shared-ready" type="button" hidden>Ready</button><button id="shared-manage" type="button" hidden>Manage assignments</button></div></section>
       <div id="privacy-preview-banner" class="privacy-preview-banner" hidden>
         <strong id="privacy-preview-label">TEST VIEW</strong>
         <span>battlefield preview from filtered transport snapshot</span>
@@ -1162,7 +1167,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.70.2';
+const SIM_VERSION = '0.71.0';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -9763,6 +9768,7 @@ function renderUnit(u, combatCue=null) {
   const looseFootprint = u.formation==='skirmish' && !isIndividual(u);   // [7.4] skirmishers are figures, not a block: see through the footprint
   gr.appendChild(el('rect', looseFootprint ? { x:0, y:0, width:r.w*PXI, height:r.h*PXI, rx:3, fill:'#efe7d2', 'fill-opacity':.14, stroke:sideD, 'stroke-width':1, 'stroke-dasharray':'4 3', opacity: u.routed ? .62 : .96 } : { x:0, y:0, width:r.w*PXI, height:r.h*PXI, rx:3,
     fill:'#efe7d2', 'fill-opacity':.78, stroke:sideD, 'stroke-width':1.6, opacity: u.routed ? .62 : .96 }));   // v0.61.8: friendly cards overlap freely, so the base is translucent enough to read what lies under it
+  if(state.net.player&&NET.controlsUnit(u))gr.appendChild(el('rect',{x:-2,y:-2,width:r.w*PXI+4,height:r.h*PXI+4,rx:4,fill:'none',stroke:'#278c55','stroke-width':2,'stroke-dasharray':'5 3','pointer-events':'none'}));
   const dueCount=(!state.net.player&&!state.net.spectate)?dueChecksOf(u).length:0;
   if(dueCount)gr.appendChild(el('rect',{x:-3,y:-3,width:r.w*PXI+6,height:r.h*PXI+6,rx:5,'class':'bs-due-outline'}));
   const ptHotFirer=!!ptDecision&&ptDecision.firerId===u.id,ptHotTarget=!!ptDecision&&ptDecision.moverId===u.id;
@@ -11836,7 +11842,7 @@ function syncUnitSheetTools() {                                      // v0.62.7:
     if (rb) { rb.hidden=isIndividual(u); rb.onclick=()=>{ pushUndo('remove'); state.units=state.units.filter(x=>x.id!==u.id); state.selId=null; renderAll(); }; }
   }
 }
-function renderAll() { syncMountedPairs(); pruneIndividualCombatCadence(); syncInvisibleContacts(); reseatAnchoredFigures(); syncUnitSheetTools(); if(state.net.player||state.net.spectate){const su=state.units.find(x=>x.id===state.selId),tu=state.units.find(x=>x.id===state.targetId);if(su&&!viewerCanRenderUnit(su))state.selId=null;if(tu&&!viewerCanRenderUnit(tu))state.targetId=null;} renderBoard(); renderRail(); renderSel(); syncActions(); syncPhaseFlowGuidance(); if(activeDockTab==='players')NET.renderPlayersPanel();
+function renderAll() { syncMountedPairs(); pruneIndividualCombatCadence(); syncInvisibleContacts(); reseatAnchoredFigures(); syncUnitSheetTools(); if(state.net.player||state.net.spectate){const su=state.units.find(x=>x.id===state.selId),tu=state.units.find(x=>x.id===state.targetId);if(su&&!viewerCanRenderUnit(su))state.selId=null;if(tu&&!viewerCanRenderUnit(tu))state.targetId=null;} renderBoard(); renderRail(); renderSel(); syncActions(); syncPhaseFlowGuidance(); NET.renderSharedPlayers(); if(activeDockTab==='players')NET.renderPlayersPanel();
   $('#btn-begin').style.display = state.setup ? '' : 'none';
   $('#btn-advance').style.display = state.setup ? 'none' : '';
   { const bs=$('#btn-back-setup'); if(bs){ bs.hidden=false; bs.classList.toggle('parked', state.setup || state.net.player || state.net.spectate); } }
@@ -12523,7 +12529,7 @@ $('#btn-turn').onclick = turnUndeadAtTarget;
 $('#btn-pt').onclick = () => { const [a] = selTarget(); togglePassThrough(a); };
 $('#btn-charge').onclick = () => { if(state.net.player){const [a,d]=selTarget();NET.sendAction('charge',a,d);return;} chargeToTarget(); };
 $('#btn-rally').onclick = () => { const [a] = selTarget(); if(state.net.player){NET.sendAction('rally',a,null);return;} if (rallyState(a).ok) attemptRallySelected(a); };
-$('#btn-advance').onclick = advancePhase;
+$('#btn-advance').onclick = () => { if(NET.confirmAdvance()) advancePhase(); };
 (function buildMuster() {
   const grid = $('#spawn-grid');
   const arm=(t,openEdit=false)=>{state.place={typeId:t.id,openEdit};svg.style.cursor='crosshair';log('phase',`Placing ${esc(t.name)}`,openEdit?'click the board to place; its roster editor will open immediately':'click the board to place · shift-click places more · Esc cancels');};
@@ -12866,6 +12872,28 @@ const NET = (function () {
   // assignment done from the player's row (unit picker) instead of per unit.
   const PRESENCE_MS = 30000, PRESENCE_STALE_MS = 90000;
   let presenceTimer = null, presenceUnsub = null, presence = new Map(), rosterCache = null, rosterAt = 0, rosterErr = '';
+  const sessionId = 's'+Math.random().toString(36).slice(2)+Date.now().toString(36);
+  let readyKey = '', presenceHealthy = false, presenceDocs = [];
+  const phaseKey = () => JSON.stringify([state.setup,state.round,state.phaseIdx,state.phaseStepId,state.moverSide]);
+  function aggregatePresence(docs, now=Date.now()) {
+    const next=new Map();
+    for(const d of docs){const x=d.data()||{}; const sessions=Object.values(x.sessions||{}); if(x.at)sessions.push(x);
+      const records=sessions.map(v=>({...v,at:v.at?.toMillis?.()||0})).filter(v=>v.at>0).sort((a,b)=>b.at-a.at);
+      const live=records.filter(v=>!v.closed&&now-v.at<PRESENCE_STALE_MS), latest=live[0]||records[0]; if(!latest)continue;
+      next.set(d.id,{uid:d.id,name:latest.name||d.id,role:live.some(v=>v.role==='gm')?'gm':live.some(v=>v.role==='player')?'player':latest.role||'player',at:latest.at,online:!!live.length,readyKeys:live.filter(v=>v.role==='player').map(v=>v.ready)});
+    } return next;
+  }
+  function sharedModel(){const rows=new Map(); if(!state.net.player&&!state.net.spectate)for(const p of rosterCache||[])rows.set(p.uid,{...p,role:'player',online:false});
+    for(const p of presence.values())rows.set(p.uid,{...rows.get(p.uid),...p});
+    for(const u of state.units){if(!u.controllerUid||!viewerCanRenderUnit(u)||u.figures<=0)continue;if(!rows.has(u.controllerUid))rows.set(u.controllerUid,{uid:u.controllerUid,name:u.controllerName||'Player',role:'player',online:false});}
+    return [...rows.values()].map(p=>({...p,ready:!!p.readyKeys?.includes(phaseKey()),units:state.units.filter(u=>u.controllerUid===p.uid&&u.figures>0&&viewerCanRenderUnit(u))})).sort((a,b)=>(b.role==='gm')-(a.role==='gm')||b.online-a.online||a.name.localeCompare(b.name));}
+  function renderSharedPlayers(){const panel=$('#shared-players');if(!panel)return;panel.hidden=!state.net.battleId||!user;if(panel.hidden)return;
+    const rows=sharedModel(); $('#shared-players-toggle').textContent='Players · '+rows.filter(p=>p.online).length+' online'+(presenceHealthy?'':' · connecting');
+    $('#shared-players-list').innerHTML=rows.map(p=>`<div class="shared-person"><div class="shared-person-head"><span class="${p.online?'shared-online':'shared-offline'}" aria-label="${p.online?'Online':'Offline'}">●</span><b>${esc(p.name)}${p.uid===user.uid?' (You)':''}</b><small>${!p.online?(p.role==='gm'?'DM · Offline':'Offline'):p.role==='gm'?'DM':p.role==='spectator'?'Watching':p.ready?'Ready':'Waiting'}</small></div>${p.units.map(u=>`<button type="button" class="shared-unit" data-unit="${esc(u.id)}">${esc(uName(u))}</button>`).join('')}</div>`).join('');
+    const ready=$('#shared-ready');ready.hidden=!state.net.player||state.setup;ready.disabled=!presenceHealthy||!state.units.some(u=>u.figures>0&&controlsUnit(u));ready.textContent=readyKey===phaseKey()?'Undo ready':'Ready for next phase';$('#shared-manage').hidden=!canAssign();
+  }
+  function confirmAdvance(){if(!canAssign()||state.setup)return true;const waiting=sharedModel().filter(p=>p.online&&p.role==='player'&&p.units.length&&!p.ready);return !waiting.length||window.confirm('Players still waiting: '+waiting.map(p=>p.name).join(', ')+'. Advance anyway?');}
+
   const presenceRef = () => battleRef().collection('presence');
   const presenceRole = () => state.net.spectate ? 'spectator' : state.net.player ? 'player' : 'gm';
   function stageSummary() {   // what the campaign page's Battles card shows
@@ -12875,28 +12903,23 @@ const NET = (function () {
   }
   async function beatPresence() {
     if (!db || !user || !state.net.battleId) return;
-    try { await presenceRef().doc(user.uid).set({ uid: user.uid, name: me().name, role: presenceRole(), at: firebase.firestore.FieldValue.serverTimestamp(), build: SIM_VERSION }); }
-    catch (e) { console.warn('[NET] presence beat failed:', e.message); }
+    try { await presenceRef().doc(user.uid).set({uid:user.uid,sessions:{[sessionId]:{name:me().name,role:presenceRole(),at:firebase.firestore.FieldValue.serverTimestamp(),build:SIM_VERSION,closed:false,ready:readyKey===phaseKey()?readyKey:''}}},{merge:true}); }
+    catch (e) { presenceHealthy=false; renderSharedPlayers(); console.warn('[NET] presence beat failed:', e.message); }
   }
   function startPresence() {
     if (presenceTimer || !db || !user || !state.net.battleId) return;
-    beatPresence(); presenceTimer = setInterval(beatPresence, PRESENCE_MS);
-    addEventListener('pagehide', () => { try { presenceRef().doc(user.uid).delete(); } catch (e) {} });
-    presenceUnsub = presenceRef().onSnapshot(qs => {
-      const now = Date.now(), next = new Map();
-      qs.docs.forEach(d => { const x = d.data() || {}, at = x.at && x.at.toMillis ? x.at.toMillis() : 0;
-        next.set(d.id, { uid: d.id, name: x.name || d.id, role: x.role || 'player', at, online: at === 0 || now - at < PRESENCE_STALE_MS }); });
-      presence = next;
-      renderPlayersPanel();
-    }, err => console.warn('[NET] presence feed error:', err));
-    setInterval(() => { let changed = false; const now = Date.now(); for (const p of presence.values()) { const on = p.at === 0 || now - p.at < PRESENCE_STALE_MS; if (on !== p.online) { p.online = on; changed = true; } } if (changed) renderPlayersPanel(); }, PRESENCE_MS);
+    beatPresence(); presenceTimer=setInterval(beatPresence,PRESENCE_MS);
+    addEventListener('pagehide',()=>{try{presenceRef().doc(user.uid).update({['sessions.'+sessionId+'.closed']:true}).catch(()=>{});}catch(e){}});
+    presenceUnsub=presenceRef().onSnapshot(qs=>{presenceHealthy=true;presenceDocs=qs.docs;presence=aggregatePresence(presenceDocs);renderPlayersPanel();renderSharedPlayers();},err=>{presenceHealthy=false;renderSharedPlayers();console.warn('[NET] presence feed error:',err);});
+    setInterval(()=>{presence=aggregatePresence(presenceDocs);renderPlayersPanel();renderSharedPlayers();},5000);
+    refreshRoster();
   }
   async function refreshRoster(force) {
     if (!db || !state.net.campId || state.net.spectate || state.net.player) return rosterCache || [];
     if (!force && rosterCache && Date.now() - rosterAt < 60000) return rosterCache;
     try { rosterCache = await fetchPlayers(); rosterAt = Date.now(); rosterErr = ''; }
     catch (e) { rosterCache = rosterCache || []; rosterErr = e.message || String(e); }
-    renderPlayersPanel(); return rosterCache;
+    renderPlayersPanel(); renderSharedPlayers(); return rosterCache;
   }
   function playersPanelModel() {   // pure, for tests: roster ∪ connected non-GM accounts, with their units
     const roster = rosterCache || [], byUid = new Map(roster.map(p => [p.uid, { uid: p.uid, name: p.name, onRoster: true }]));
@@ -13364,7 +13387,8 @@ const NET = (function () {
     init, schedulePublish, publishNow, publishPayload, publishPayloadForSides, publishPayloadFull, applyRemote,
     diagnosticAudience, privacyAudit,
     shareSpectateLink, sharePlayerLink, sendMove, sendAction, sendEquip, playerVerbsNow, ownsUnit, controlsUnit, canAssign, openAssignMenu,
-    refreshRoster, renderPlayersPanel, assignControl, clearControl,
+    refreshRoster, renderPlayersPanel, renderSharedPlayers, confirmAdvance, assignControl, clearControl,
+    toggleReady(){if(!state.net.player||state.setup||!presenceHealthy)return;readyKey=readyKey===phaseKey()?'':phaseKey();beatPresence();renderSharedPlayers();},
     // self-test hooks — not for gameplay use
     _test: {
       get timerStarts() { return timerStarts; },
@@ -13375,6 +13399,10 @@ const NET = (function () {
     },
   };
 })();
+$('#shared-players-toggle').onclick=()=>{const b=$('#shared-players-body');b.hidden=!b.hidden;$('#shared-players-toggle').setAttribute('aria-expanded',String(!b.hidden));};
+$('#shared-ready').onclick=()=>NET.toggleReady();
+$('#shared-manage').onclick=()=>setDockTab('players');
+$('#shared-players-list').onclick=e=>{const b=e.target.closest('[data-unit]');if(!b)return;const u=state.units.find(w=>String(w.id)===b.dataset.unit);if(!u||!viewerCanRenderUnit(u))return;state.selId=u.id;const c=centerPoint(u);state.view.x=c.x*PXI-BOARD_W*PXI/state.view.k/2;state.view.y=c.y*PXI-BOARD_H*PXI/state.view.k/2;renderAll();};
 $('#btn-net-share').onclick = () => NET.shareSpectateLink();
 $('#btn-net-share-player').onclick = () => NET.sharePlayerLink();
 
