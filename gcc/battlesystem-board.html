@@ -18,7 +18,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.71.0</title>
+<title>Battlesystem — Battlefield · v0.71.1</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -1041,6 +1041,7 @@
       <span class="ag-col c-end"><span class="ag-r1"></span><span class="ag-r2"></span><span class="ag-r3"></span></span>
       <span id="phase-flow-hint" class="phase-flow-hint" hidden></span>
     </div>
+    <div id="player-next" role="status" hidden style="padding:5px 10px;font-weight:600"></div>
     <div id="due-panel" class="due-panel" hidden></div>
   </div>
 
@@ -1167,7 +1168,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.71.0';
+const SIM_VERSION = '0.71.1';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -6910,12 +6911,12 @@ function syncPhaseSequenceMirrors(){
 function phaseActionSide(u,kind){if(!u)return null;return kind==='rally'?u.side:magicCombatSide(u);}
 /* v0.60.4 BOARD CUES — which units can (gold) or must (amber) act in the current step.
    Derived from the same predicates that light the verbs, so the board and the buttons never disagree. */
-function unitStepCue(u){
-  if(!u||u.figures<=0||state.setup||state.cues===false)return null;
+function unitStepCue(u, forGuidance=false){
+  if(!u||u.figures<=0||state.setup||(!forGuidance&&state.cues===false))return null;
   const step=activePhaseStep(),id=curPhase().id;
-  if(state.net.player&&u.side!==state.net.side)return null;if(state.net.spectate)return null;
+  if(state.net.player&&!NET.controlsUnit(u))return null;if(state.net.spectate)return null;
   // MUST states apply regardless of whose entry it is
-  if(dueChecksOf(u).length)return{kind:'must',glyph:'⚑',due:true,title:`${dueChecksOf(u).length} check${dueChecksOf(u).length===1?'':'s'} DUE — click to roll the oldest`};   // v0.61.5.3
+  if(dueChecksOf(u).length)return{kind:'must',glyph:'⚑',due:true,title:`${dueChecksOf(u).length} check${dueChecksOf(u).length===1?'':'s'} DUE — ${state.net.player?'waiting for DM':'click to roll the oldest'}`};   // v0.61.5.3
   if(id==='melee'&&skirmishMustFlee(u))return{kind:'must',glyph:'⇠',title:'contacted skirmishers must Flee [2.9]'};
   if(state.individualCombatPending&&(state.individualCombatPending.aId===u.id||state.individualCombatPending.bId===u.id))return{kind:'must',glyph:'▶',title:'paused Individual Combat — continue'};
   if(step){
@@ -7169,6 +7170,7 @@ function primaryFlowActionId(){
 function syncPhaseFlowGuidance(){
   const hint=$('#phase-flow-hint'),pass=$('#btn-pass-flow'),pm=$('#btn-pass-move'),next=$('#btn-advance'),step=activePhaseStep(),seq=phaseSequenceForPhase();
   if(hint){const pr=phasePrompt();hint.hidden=state.setup;hint.innerHTML=state.setup?'':`${pr.refusal?`<b class="amber">⚠ ${esc(pr.refusal)}</b> · `:''}${esc(pr.text)}${pr.blocked&&!pr.refusal?` <span class="muted">· ${esc(pr.blocked)}</span>`:''}`;hint.title=`${pr.refusal?pr.refusal+' · ':''}${pr.text}${pr.blocked?' · '+pr.blocked:''}`;}
+  if(hint && state.net.player) hint.hidden=true;
   if(pass){pass.hidden=false;pass.classList.toggle('parked',state.setup||!step||step.kind==='movement'||state.net.spectate||state.net.player);if(step&&step.kind!=='movement'){const i=phaseStepIndex(),n=seq[i+1];pass.textContent=`${armyName(step.side)} done ▸`;pass.title=`Finish the ${step.label} entry for ${armyName(step.side)}${n?` → ${n.label} · ${armyName(n.side)}`:''}`;}}
   if(pm&&curPhase().id==='movement'&&step?.kind==='movement'){const i=phaseStepIndex(),n=seq[i+1];pm.textContent=n?`${armyName(step.side)} done → ${armyName(n.side)} moves`:`${armyName(step.side)} done — end movement`;pm.title=`Finish ${armyName(step.side)}'s explicit Movement entry${n?` and hand movement to ${armyName(n.side)}`:''}`;}
   const obligation=phaseFlowObligation();if(next&&!state.setup){
@@ -7320,6 +7322,19 @@ function playerMayMoveNow(u) {
   const ctl=magicControlState(u);
   if (profileOf(u).unitType === 'mob' && (!ctl||ctl.partial)) return false; // [2.10], except §14.6A temporary enemy control
   return state.moverSide === magicMovementControlSide(u);
+}
+function playerMoveBlock(u) {
+  if (!playerMayMoveNow(u)) {
+    if (u.routed) return 'Routed units follow rout movement.';
+    if (u.ralliedThisRound) return 'Rallied this round.';
+    if (curPhase().id!=='movement') return 'Movement phase required.';
+    if (state.moverSide!==magicMovementControlSide(u)) return 'Waiting for the other side.';
+    return 'This unit moves by orders.';
+  }
+  if (artilleryOf(profileOf(u)) && u.wounded>0) return 'The wounded crew cannot move its piece.';
+  if (u.shieldWall==='allround') return 'All-round shield wall prevents movement.';
+  if (u.aerialPassResolved) return 'Aerial pass already completed.';
+  return state.setup ? '' : movementLockReason(u)||closedCommandMoveReason(u)||'';
 }
 function passMove() {   // v0.56.2: Movement is an explicit first/second sequence entry
   if (state.setup || curPhase().id !== 'movement' || state.net.spectate || state.net.player) return;
@@ -10023,7 +10038,8 @@ function renderRail() {
   const rail = $('#phase-rail'); rail.innerHTML = '';
   if (state.setup) { $('#round-tag').textContent = 'Setup'; $('#round-tag').title='Setup / muster'; return; }
   const roundText=`Round ${state.round}${state.initiativeWinner ? ` · Initiative: ${armyName(state.initiativeWinner)}` : ''}`;
-  $('#round-tag').textContent = roundText; $('#round-tag').title=roundText;
+  const step=activePhaseStep();
+  $('#round-tag').textContent = state.net.player ? `Round ${state.round} · ${curPhase().label}${step?' · '+armyName(step.side)+' acting':''}` : roundText; $('#round-tag').title=roundText;
   PHASES.forEach((p, i) => {
     const cls = i < state.phaseIdx ? 'done' : i === state.phaseIdx ? 'now' : 'todo';
     const mk = i < state.phaseIdx ? '✓' : '';
@@ -10734,7 +10750,7 @@ function renderSel() {
 
   if (state.net.campId) pane.insertAdjacentHTML('beforeend', `<div class="hintline">Player: ${u.controllerName?`${esc(u.controllerName)}${state.net.player&&NET.controlsUnit(u)?' (you)':''}`:'—'}</div>`);
   if (state.net.spectate || state.net.player) {
-    if (state.net.player && NET.controlsUnit(u)) { const verbs=NET.playerVerbsNow(u); pane.insertAdjacentHTML('beforeend', `<div class="hintline">${playerMayMoveNow(u)?(magicMovementControlSide(u)!==u.side?'Temporarily controlled by your side [14.6A] — drag it to move.':'Your unit — drag it to move.'):(verbs.length?`Your unit — ${verbs.join(' / ')} now; the GM board resolves it.`:'This unit waits for its phase and side.')}</div>`); }
+    if (state.net.player && NET.controlsUnit(u)) { const verbs=NET.playerVerbsNow(u); pane.insertAdjacentHTML('beforeend', `<div class="hintline">${!dueChecksOf(u).length&&!playerMoveBlock(u)?(magicMovementControlSide(u)!==u.side?'Temporarily controlled by your side [14.6A] — drag it to move.':'Your unit — drag it to move.'):(verbs.length?`Your unit — ${verbs.join(' / ')} now; the GM board resolves it.`:'This unit waits for its phase and side.')}</div>`); }
     return;
   }
 
@@ -12241,13 +12257,16 @@ svg.addEventListener('mousedown',evt=>{
   if(state.terrainMode&&!state.net.player){onTerrainMouseDown(p,evt);return;}   // v0.31.0: terrain editor owns the board
   const illusionEl=evt.target.closest('[data-illusion-id]');if(illusionEl&&evt.button===0){const illusion=state.illusions.find(x=>x.id===illusionEl.dataset.illusionId);if(illusion){if(illusion.hallucinatoryTerrain)openHallucinatoryTerrainDialog(illusion);else if(illusion.phantasmalFamily&&illusion.phantasmalFamily!=='phantasmal force')openExtendedPhantasmDialog(illusion);else openIllusionRecordDialog(illusion);}return;}
   const g=evt.target.closest('[data-uid]');
+  let clickFigure=null;
   if(state.place&&!g){const q=snapMoveAnchor(p.x,p.y,moveSnapStep,evt.altKey);placeArmed(q.x,q.y,evt.shiftKey);return;} // v0.42.2: manual muster placement uses the same local grid
   if(g){
     const u=state.units.find(x=>x.id===+g.dataset.uid);
     if(u&&evt.target?.closest?.('[data-cue-due]')&&!evt.shiftKey&&!state.net.player&&!state.net.spectate){ evt.preventDefault(); state.selId=u.id; const c=dueChecksOf(u)[0]; if(c) resolveDueCheck(u,c.id); else renderAll(); return; }   // v0.61.5.3: click the ⚑ to roll the oldest check
     if(u&&evt.target?.closest?.('[data-cue-open]')&&!evt.shiftKey){ evt.preventDefault(); state.selId=u.id; state.extraTargetIds=[]; clearFigureSelection(); if(state.targetId===u.id)state.targetId=null; pruneExtraTargets(); setDockTab('selected'); renderAll(); return; }   // v0.61.3.2/v0.61.4: clicking the engaged cue selects the unit; Wrap / Withdraw / Flee are on the rail
-    { const pipEl=evt.target?.closest?.('[data-fig]'); if(pipEl&&u&&!isIndividual(u)&&!state.net.spectate){ if(state.selId===u.id&&evt.shiftKey&&isSkirmishUnit(u)&&skirmishFigureDragState(u).ok){ evt.preventDefault(); const slot=+pipEl.dataset.fig, c=figureWorldCenter(u,slot); if(c){ figDrag={u,slot,start:{x:c.x,y:c.y},grab:{dx:p.x-c.x,dy:p.y-c.y},off0:figureOffset(u,slot),pre:snap(),plan:null}; return; } }   // v0.61.3: Shift+drag moves one skirmish figure; a Shift+click still toggles selection
-      if(state.selId===u.id){ evt.preventDefault(); toggleFigureSelection(u, +pipEl.dataset.fig, evt.shiftKey); renderAll(); return; } if(isTargeted(u.id)){ evt.preventDefault(); toggleFigureTarget(u, +pipEl.dataset.fig, evt.shiftKey); renderAll(); return; } } }   // v0.61.0/.1 figure selection and figure targeting
+    { const pipEl=evt.target?.closest?.('[data-fig]'); if(pipEl&&u&&!isIndividual(u)&&!state.net.spectate){ if(!state.net.player&&state.selId===u.id&&evt.shiftKey&&isSkirmishUnit(u)&&skirmishFigureDragState(u).ok){ evt.preventDefault(); const slot=+pipEl.dataset.fig, c=figureWorldCenter(u,slot); if(c){ figDrag={u,slot,start:{x:c.x,y:c.y},grab:{dx:p.x-c.x,dy:p.y-c.y},off0:figureOffset(u,slot),pre:snap(),plan:null}; return; } }   // v0.61.3: Shift+drag moves one skirmish figure; a Shift+click still toggles selection
+      if(state.selId===u.id && state.net.player && NET.controlsUnit(u) && !evt.shiftKey && !playerMoveBlock(u)){
+        clickFigure=Number(pipEl.dataset.fig);
+      } else if(state.selId===u.id){ evt.preventDefault(); toggleFigureSelection(u, +pipEl.dataset.fig, evt.shiftKey); renderAll(); return; } if(isTargeted(u.id)){ evt.preventDefault(); toggleFigureTarget(u, +pipEl.dataset.fig, evt.shiftKey); renderAll(); return; } } }   // v0.61.0/.1 figure selection and figure targeting
     if(evt.shiftKey){toggleTarget(u);pruneExtraTargets();renderAll();return;}
     if(state.selId!==u.id){state.extraTargetIds=[];clearFigureSelection();}state.selId=u.id;if(state.targetId===u.id)state.targetId=null;pruneExtraTargets();setDockTab('selected');renderAll();
     const lock=!state.setup?(movementLockReason(u)||closedCommandMoveReason(u)):'';
@@ -12267,7 +12286,7 @@ svg.addEventListener('mousedown',evt=>{
         ...(artImmobile?['a wounded crew cannot move the piece [10.10]']:[]),
         ...(passDone?['its aerial attack pass already completed this Game Round — translation is finished; it may still reface within its remaining Maneuverability Class turn budget [DMG]']:[]),
       ]:[];
-      drag={u,start:{x:u.x,y:u.y},startCenter:c,grab:{dx:p.x-u.x,dy:p.y-u.y},cursor:{...p},requested:{x:u.x,y:u.y},spent0:u.movedIn,baseFacing:tacFacing(u),baseFormationFacing:physFacing(u),pre:state.net.player?null:snap(),plan:null,advNotes};}
+      drag={u,clickFigure,screenX:evt.clientX,screenY:evt.clientY,start:{x:u.x,y:u.y},startCenter:c,grab:{dx:p.x-u.x,dy:p.y-u.y},cursor:{...p},requested:{x:u.x,y:u.y},spent0:u.movedIn,baseFacing:tacFacing(u),baseFormationFacing:physFacing(u),pre:state.net.player?null:snap(),plan:null,advNotes};}
     else if(passDone&&!state.setup) log('phase',`${esc(uName(u))} cannot translate again after its aerial pass`,'the hit-and-run pass completed this Game Round; it may still reface within its remaining Maneuverability Class turn budget [DMG aerial combat]');
     else if(lock&&!state.setup) log('phase',`${esc(uName(u))} cannot be dragged`,lock);
   }else{state.selId=null;state.editId=null;renderAll();}
@@ -12293,7 +12312,7 @@ window.addEventListener('mousemove',evt=>{
   drag.plan=dragPlan(drag.u,drag.start,raw.x,raw.y,drag.spent0,drag.baseFacing);
   {const _r=unitRect(drag.u);drag.u.x=clamp(drag.plan.x,0,BOARD_W-_r.w);drag.u.y=clamp(drag.plan.y,0,BOARD_H-_r.h);}scheduleLiveRender();   // v0.67.0: one render per frame while dragging
 },{passive:false});
-window.addEventListener('mouseup',()=>{
+window.addEventListener('mouseup',evt=>{
   if(figDrag){ const fd=figDrag; figDrag=null; setFigureOffset(fd.u,fd.slot,fd.off0.dx,fd.off0.dy);   // v0.61.3: restore, then commit through the same path the self-tests use
     if(!fd.plan||fd.plan.dist<0.05){ toggleFigureSelection(fd.u,fd.slot,true); renderAll(); return; }
     moveSkirmishFigure(fd.u,fd.slot,fd.plan.x,fd.plan.y,fd.pre); renderAll(); return; }
@@ -12301,10 +12320,16 @@ window.addEventListener('mouseup',()=>{
   if(pan){flushPanViewBox();pan=null;return;}
   if(state.measure.on&&state.measure.dragging){state.measure.dragging=false;const{a,live}=state.measure;if(a&&live&&Math.hypot(live.x-a.x,live.y-a.y)<.05)state.measure.a=state.measure.live=null;renderBoard();return;}
   if(!drag)return;const d=Math.hypot(drag.u.x-drag.start.x,drag.u.y-drag.start.y);
+  if(state.net.player && drag.clickFigure!=null && Math.hypot(evt.clientX-drag.screenX,evt.clientY-drag.screenY)<3){
+    const {u,start,clickFigure}=drag;drag=null;u.x=start.x;u.y=start.y;
+    toggleFigureSelection(u,clickFigure,false);renderAll();return;
+  }
   if(d>.05){
     if(state.net.player){NET.sendMove(drag.u,drag.start.x,drag.start.y,drag.baseFacing);drag=null;renderSel();return;}
     commitDraggedMove(drag);
-  }else{drag.u.x=drag.start.x;drag.u.y=drag.start.y;restoreUnitFacing(drag.u,drag.baseFacing,drag.baseFormationFacing ?? drag.baseFacing);renderBoard();}
+  }else{if(state.net.player && drag.plan && Math.hypot(evt.clientX-drag.screenX,evt.clientY-drag.screenY)>=3)
+      log('phase','No movement sent',esc(playerMoveBlock(drag.u)||'No travel remained within the movement allowance or board edge.'));
+    drag.u.x=drag.start.x;drag.u.y=drag.start.y;restoreUnitFacing(drag.u,drag.baseFacing,drag.baseFormationFacing ?? drag.baseFacing);renderBoard();}
   drag=null;renderSel();
 });
 /* v0.67.0 PERFORMANCE. Three hot paths were rebuilding the whole SVG more than
@@ -12887,7 +12912,32 @@ const NET = (function () {
     for(const p of presence.values())rows.set(p.uid,{...rows.get(p.uid),...p});
     for(const u of state.units){if(!u.controllerUid||!viewerCanRenderUnit(u)||u.figures<=0)continue;if(!rows.has(u.controllerUid))rows.set(u.controllerUid,{uid:u.controllerUid,name:u.controllerName||'Player',role:'player',online:false});}
     return [...rows.values()].map(p=>({...p,ready:!!p.readyKeys?.includes(phaseKey()),units:state.units.filter(u=>u.controllerUid===p.uid&&u.figures>0&&viewerCanRenderUnit(u))})).sort((a,b)=>(b.role==='gm')-(a.role==='gm')||b.online-a.online||a.name.localeCompare(b.name));}
+  function playerNextAction(){
+    const mine=state.units.filter(u=>u.figures>0&&controlsUnit(u)&&viewerCanRenderUnit(u));
+    if(!mine.length)return 'Waiting for the DM to assign a unit.';
+    if(!state.setup && readyKey===phaseKey())return 'Ready · Waiting for DM.';
+    const selected=mine.find(u=>u.id===state.selId);
+    const u=[selected,...mine].find(u=>u&&dueChecksOf(u).length);
+    if(u){const check=dueChecksOf(u)[0];return `${uName(u)} · Waiting for DM to resolve ${check.kind}: ${check.why}.`;}
+    if(state.setup)return 'Deployment · Select an assigned unit to place it.';
+    const step=activePhaseStep();
+    if(step&&!mine.some(u=>(step.kind==='movement'?magicMovementControlSide(u):phaseActionSide(u,step.kind))===step.side))return `Waiting for ${armyName(step.side)} to finish ${step.label}.`;
+    const ordered=selected?[selected,...mine.filter(u=>u!==selected)]:mine;
+    for(const unit of ordered){
+      if(step?.kind==='movement'&&!playerMoveBlock(unit)){
+        const target=unit.charging&&state.units.find(w=>w.id===unit.chargeTargetId);
+        return `${uName(unit)} · ${target?'Drag into contact with '+uName(target):'Drag to move'}. Click Ready for next phase when finished.`;
+      }
+      const cue=unitStepCue(unit,true);
+      if(cue&&cue.kind!=='done'&&step?.kind!=='movement')
+        return `${uName(unit)} · ${cue.title}. Click Ready for next phase when finished.`;
+    }
+    const block=selected && step?.kind==='movement' && playerMoveBlock(selected);
+    return (block?uName(selected)+' · '+block:step?.kind==='initialMissile'?'No assigned unit can fire in this step.':'No player action due.')+' Click Ready for next phase.';
+  }
   function renderSharedPlayers(){const panel=$('#shared-players');if(!panel)return;panel.hidden=!state.net.battleId||!user;if(panel.hidden)return;
+    const prompt=$('#player-next');prompt.hidden=!state.net.player;
+    if(!prompt.hidden){const text=playerNextAction();if(prompt.textContent!==text)prompt.textContent=text;}
     const rows=sharedModel(); $('#shared-players-toggle').textContent='Players · '+rows.filter(p=>p.online).length+' online'+(presenceHealthy?'':' · connecting');
     $('#shared-players-list').innerHTML=rows.map(p=>`<div class="shared-person"><div class="shared-person-head"><span class="${p.online?'shared-online':'shared-offline'}" aria-label="${p.online?'Online':'Offline'}">●</span><b>${esc(p.name)}${p.uid===user.uid?' (You)':''}</b><small>${!p.online?(p.role==='gm'?'DM · Offline':'Offline'):p.role==='gm'?'DM':p.role==='spectator'?'Watching':p.ready?'Ready':'Waiting'}</small></div>${p.units.map(u=>`<button type="button" class="shared-unit" data-unit="${esc(u.id)}">${esc(uName(u))}</button>`).join('')}</div>`).join('');
     const ready=$('#shared-ready');ready.hidden=!state.net.player||state.setup;ready.disabled=!presenceHealthy||!state.units.some(u=>u.figures>0&&controlsUnit(u));ready.textContent=readyKey===phaseKey()?'Undo ready':'Ready for next phase';$('#shared-manage').hidden=!canAssign();
@@ -13166,15 +13216,9 @@ const NET = (function () {
     const u = state.units.find(w => w.id === Number(c.unitId));
     if (!u || u.figures <= 0) return { ok: false, why: 'that unit is gone' };
     if (!c.uid || !(u.controllerUid===c.uid||magicControlPlayerUid(u)===String(c.uid))) return { ok: false, why: `${esc(uName(u))} is not under that player\u2019s control`, u };
-    if (!playerMayMoveNow(u) || movementLockReason(u)) {
-      const why = movementLockReason(u) || (curPhase().id !== 'movement' ? 'it is not the Movement Phase [7.0]'
-        : u.routed ? `${esc(uName(u))} is routed [6.4]`
-        : u.ralliedThisRound ? `${esc(uName(u))} rallied this round \u2014 no move [6.3]`
-        : profileOf(u).unitType === 'mob' ? 'mobs move by orders, not drags [2.10]'
-        : `it is ${armyName(state.moverSide)}\u2019s move`);
-      return { ok: false, why, u };
-    }
-    const nx = Number(c.to && c.to.x), ny = Number(c.to && c.to.y);
+    const blocked=playerMoveBlock(u);
+    if (blocked) return {ok:false,why:esc(blocked),u};
+    const nx = c.to?.x, ny = c.to?.y;
     if (!Number.isFinite(nx) || !Number.isFinite(ny)) return { ok: false, why: 'bad destination', u };
     return { ok: true, u, nx, ny };
   }
@@ -13193,10 +13237,12 @@ const NET = (function () {
     const u=v.u, pre=snap(), start={x:u.x,y:u.y}, startCenter=centerPoint(u), baseFacing=tacFacing(u), baseFormationFacing=physFacing(u), spent0=u.movedIn;
     const plan=dragPlan(u,start,v.nx,v.ny,spent0,baseFacing);
     if (plan.distance<=0.05) { refuse(`no legal move remained for ${esc(uName(u))}`); return; }
-    u.x=clamp(plan.x,0,BOARD_W-1); u.y=clamp(plan.y,0,BOARD_H-1);
+    const footprint=unitRect(u);
+    u.x=clamp(plan.x,0,BOARD_W-footprint.w); u.y=clamp(plan.y,0,BOARD_H-footprint.h);
     const ok=commitDraggedMove({u,start,startCenter,spent0,baseFacing,baseFormationFacing,pre,plan});
     if (!ok) { refuse('the requested leg was illegal under the movement path rules'); return; }
-    log('phase',`Player move · ${esc(uName(u))} (${armyName(u.side)})`,`${who} · path ${fmt(moveTravel(u))}″ · cost ${fmt(u.movedIn)}″ · facing ${u.facing}°`);
+    log('phase',`Player move · ${esc(uName(u))} (${armyName(u.side)})`,`${who} · path ${fmt(moveTravel(u))}″ · cost ${fmt(u.movedIn)}″ · facing ${u.facing}°${u.contactedThisMove?' · enemy contact':''}`);
+    schedulePublish();
   }
 
   function startCommandFeed() {
@@ -13224,9 +13270,18 @@ const NET = (function () {
       $('#sp-status').textContent = 'bad snapshot — waiting for the next publish';
       return;
     }
+    const previouslyOwned=state.net.player ? state.units.filter(w=>controlsUnit(w)&&w.figures>0).map(w=>w.id) : [];
     applySnap(data.state);
     hydrateUnits(state.units, data.simVersion);
     normalizeSetupCommandLinks(state.units);
+    if(state.net.player){
+      const mine=state.units.filter(w=>controlsUnit(w)&&w.figures>0&&viewerCanRenderUnit(w));
+      const gained=mine.filter(w=>!previouslyOwned.includes(w.id));
+      if((!firstRemote || gained.length || previouslyOwned.includes(state.selId)) && !mine.some(w=>w.id===state.selId)){
+        state.selId=(gained.find(w=>dueChecksOf(w).length)||gained[0]||mine[0])?.id??null;
+        state.targetId=null;state.extraTargetIds=[];clearFigureSelection();
+      }
+    }
     if (state.selId && !state.units.some(u => u.id === state.selId)) state.selId = null;
     if (state.targetId && !state.units.some(u => u.id === state.targetId)) state.targetId = null;
     if (typeof data.logHtml === 'string') { const L=$('#log'), stick=logAtBottom(L); L.innerHTML=data.logHtml; syncLogCount(); if(stick) scrollLogToBottom(true); }
@@ -13244,7 +13299,7 @@ const NET = (function () {
       if (state.net.player && user) {
         const owned = state.units.filter(w => w.figures > 0 && controlsUnit(w));
         mine.innerHTML = owned.length
-          ? 'Your units: ' + owned.map(w => `${esc(uName(w))} (${armyName(w.side)})${playerMayMoveNow(w) ? ' — may move' : ''}`).join(' · ')
+          ? 'Your units: ' + owned.map(w => `${esc(uName(w))} (${armyName(w.side)})${!playerMoveBlock(w) && !dueChecksOf(w).length ? ' — may move' : ''}`).join(' · ')
           : `No units assigned to you yet — the GM sees you as ${esc(me().name)}; ask them to assign one.`;
       }
     }
