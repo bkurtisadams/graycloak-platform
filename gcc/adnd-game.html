@@ -245,7 +245,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=eda9f41d"></script>
 <script>
-// adnd-game.html v0.9.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.9.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.9.1: long trips by OSRIC 1.5.3.2 terrain rates (0.20 / 0.15 / 0.10 miles a day per foot of movement); the abbey route
+//         follows a road and forest trails, so it moves at the normal rate (DMG: roads and trails are normal speed).
 // v0.9.0: the abbey (Gnarley Forest, 60 miles east): map from the Foundry scene, roofs that lift room by room, orcs,
 //         giant spider, giant rats and grey ooze; travel by the day for long roads (spells regained on the way).
 // v0.8.1: hirelings have their own alignment (DMG NPC table, d10), shown on their card and counted in loyalty.
@@ -281,7 +283,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.0';
+window.GCC_VERSION='adnd-game v0.9.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -294,8 +296,11 @@ const SCENES={
     start:{level:'1st-floor',x:20.5,y:40.5},lobbyPx:33,cols:52,rows:42,levelNames:{'1st-floor':'Ground floor',dungeon:'Cellar','2nd-floor':'Upper floor'}},
   // the abbey in the Gnarley Forest, about 60 miles east of Hommlet (GM, Dec 2026): the Greyhawk Wars campaign's first dungeon
   abbey:{name:'The Abbey',file:'maps/abbey_scene.json',ground:'maps/abbey_ground.webp',encounters:'maps/abbey_encounters.json',
-    start:{level:'abbey',x:14.5,y:36.5},lobbyPx:33,cols:28,rows:38,miles:60}
+    start:{level:'abbey',x:14.5,y:36.5},lobbyPx:33,cols:28,rows:38,miles:60,terrain:'normal'}   // road, then forest trails: a road or trail moves at the normal rate (DMG; GM ruling, Dec 2026)
 };
+// OSRIC outdoor movement, as in graycloak-adnd's travel code: miles a day = movement in feet × 0.20 normal, 0.15 rugged, 0.10 very rugged
+const TERRAIN_MILES_PER_FT={normal:.20,rugged:.15,'very-rugged':.10};
+function tripDays(miles,terrain,slowInches){return miles/(Math.max(1,slowInches)*10*(TERRAIN_MILES_PER_FT[terrain]||.20));}
 let SC='hommlet',LV=null;
 const ESC=s=>{const d=document.createElement('div');d.textContent=(s==null?'':String(s));return d.innerHTML;};
 const $=id=>document.getElementById(id);
@@ -772,11 +777,12 @@ function leaveTown(p){
   if(SC==='abbey'){travelTo('hommlet',{x:95.5,y:50.5},'You leave the abbey and take the forest paths west, out of the Gnarley and back along the road to Hommlet.');return;}
   winShell('The road east','Where are you headed?',
     '<div class="row"><span class="nm"><b>The ruined moathouse</b><br><span style="font-size:13px;color:var(--tx3)">A rutted track east into the marsh. About an hour on foot. Folk say bandits use it now.</span></span><button class="buy" id="go-mh">Go</button></div>'+
-    '<div class="row"><span class="nm"><b>The old abbey</b><br><span style="font-size:13px;color:var(--tx3)">About 60 miles east, in the Gnarley Forest — two or three days on foot. Deserted since the bandits there were driven out, years ago.</span></span><button class="buy" id="go-ab">Go</button></div>'+
+    '<div class="row"><span class="nm"><b>The old abbey</b><br><span style="font-size:13px;color:var(--tx3)">About 60 miles east, in the Gnarley Forest — two or three days on foot, by road and then forest trails. Deserted since the bandits there were driven out, years ago.</span></span><button class="buy" id="go-ab">Go</button></div>'+
     '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">Travel the Flanaess hex by hex.</span></span><button class="buy" id="go-map">Open</button></div>',
     '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
   $('go-mh').onclick=()=>{closeWin();travelTo('moathouse',SCENES.moathouse.start,'You take the track east into the marsh. After an hour the moathouse rises out of the reeds, its walls black with moss.');};
-  $('go-ab').onclick=()=>{closeWin();travelTo('abbey',SCENES.abbey.start,'You take the road east and then forest paths deep into the Gnarley. On the third day the abbey’s grey walls show through the trees.');};
+  $('go-ab').onclick=()=>{closeWin();const n=Math.ceil(tripDays(SCENES.abbey.miles,SCENES.abbey.terrain,Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10))));
+    travelTo('abbey',SCENES.abbey.start,'You take the road east and then forest paths deep into the Gnarley. On the '+(['first','second','third','fourth','fifth','sixth','seventh'][n-1]||n+'th')+' day the abbey’s grey walls show through the trees.');};
   $('go-map').onclick=()=>{nar('You take the road east out of Hommlet.');setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
 }
 async function travelTo(sc,at,text){
@@ -787,9 +793,9 @@ async function travelTo(sc,at,text){
   tok.x=Math.floor(at.x)+.5;tok.y=Math.floor(at.y)+.5;lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();
   // an hour at your full movement; longer when you, or the slowest of your company, are slower
   const slow=Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10));
-  // a long road (the abbey, 60 miles): miles a day = move in inches × 2 (OSRIC MR ÷ 5 on normal terrain), camping on the way
-  const miles=SCENES[sc].miles||SCENES[prev].miles||0;
-  const mins=miles?Math.round(miles/(Math.max(1,slow)*2)*1440):Math.round(60*baseMove()/Math.max(1,slow));
+  // a long road (the abbey, 60 miles through the Gnarley): OSRIC miles a day by terrain, camping on the way
+  const far=SCENES[sc].miles?SCENES[sc]:SCENES[prev].miles?SCENES[prev]:null,miles=far?far.miles:0;
+  const mins=miles?Math.round(tripDays(miles,far.terrain,slow)*1440):Math.round(60*baseMove()/Math.max(1,slow));
   addMinutes(CUR,mins);if(mins>=1440)restSpells();savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' ('+(mins>=2880?(Math.round(mins/720)/2)+' days':mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(miles?(slow<12?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):''):mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
   if(sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
