@@ -238,17 +238,19 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-purse.js?v=79a6957f"></script>
 <script src="adnd-monsters.js?v=83d93828"></script>
 <script>
-// adnd-game.html v0.3.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.3.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
 // v0.1.1: dark dialogs; lobby Delete records a sync tombstone; duplicate copies labelled with save date.
 // v0.2.0: several scenes (Hommlet, the moathouse) with levels and stairs; hidden and locked doors;
 //         walking opens doors on the way; monsters placed from encounter files; fights where you stand.
+// v0.3.1: a whole group joins the fight if it can reach you; repeat meetings get a short line; recovering
+//         window with Rest until fit when you try to leave; top bar shows the days left.
 // v0.3.0: fights follow OSRIC 3.0 ch. 6 — surprise segments, low-d6 initiative by segment, speed factor on ties,
 //         Dexterity missile initiative, 10 ft melee range, charge / close / flee (+4), firing into melee, morale
 //         1.6.8 with surrender, encounter distance; natural healing; coma and a week of rest after falling.
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.3.0';
+window.GCC_VERSION='adnd-game v0.3.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -357,7 +359,7 @@ async function deleteChar(c){
   if(typeof GCCSync!=='undefined'&&GCCSync.recordListDeletes)GCCSync.recordListDeletes(CHARS_KEY,[c._id]);
   const list=allChars().filter(x=>String(x._id)!==String(c._id));
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
-  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));}catch(e){}
+  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));}catch(e){}
   lbSel=null;renderLobby();
 }
 $('lb-new').onclick=()=>{location.href='adnd.html?new=1';};
@@ -552,7 +554,7 @@ function hud(){
   $('w-hp').textContent='HP '+hp+' / '+(c.hpMax||'—');$('w-hpfill').style.width=Math.max(0,Math.min(100,hp/mx*100))+'%';
   $('w-ac').textContent=c.ac||'—';$('w-gp').textContent=gpText(c);
   const pl=placeAt(tok.x,tok.y),SD=SCENES[SC];$('w-where').textContent=SD.name+(pl?' · '+pl.name:LV&&SD.levelNames?' · '+SD.levelNames[LV]:'');
-  $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':'');
+  $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':recovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(CUR.recoverUntil)))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
   const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();
   if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>';renderTarget();return;}
@@ -712,7 +714,7 @@ function doSearch(){
   logl('Searched: 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g);
 }
 function leaveTown(p){
-  if(recovering()){toast('You are still recovering — rest until '+dateText(fromAbs(CUR.recoverUntil))+' first (Rest, 6).');return;}
+  if(recovering()){recoveringWin();return;}
   if(SC==='moathouse'){travelTo('hommlet',{x:95.5,y:50.5},'You follow the overgrown track back west to Hommlet.');return;}
   winShell('The road east','Where are you headed?',
     '<div class="row"><span class="nm"><b>The ruined moathouse</b><br><span style="font-size:13px;color:var(--tx3)">A rutted track east into the marsh. About an hour on foot. Folk say bandits use it now.</span></span><button class="buy" id="go-mh">Go</button></div>'+
@@ -891,11 +893,15 @@ const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
 // ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
 function startCombat(g,pick){
   if(CB)return;cancelAnimationFrame(walking);path=[];closeWin();
-  const foes=FOES.filter(f=>active(f)&&inLOS(f.x,f.y)&&(f.gid===g.id?dist(f,ME())<=Math.max(g.aggro,8)+6:dist(f,ME())<=8));if(!foes.length)return;
+  // the whole group comes if it can get to you this round or next; others nearby join if they can see you
+  const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
+  const foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=24&&canCome(f):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
+  const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set()};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
-  say('log','<div class="nar">'+ESC(g.intro||'Foes!')+'</div>');nar(g.intro||'Foes!');
+  const intro=again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
+  say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
   const pcBase=rp<=sf?rp:0,foeBase=rf<=2?rf:0,pcS=Math.max(0,pcBase-dx);
@@ -921,6 +927,7 @@ function placeAtEncounterDistance(g,foes,close){
   const near=Math.round(Math.min(...foes.map(f=>dist(f,ME())))*5);
   sys('Encounter distance: '+(close?'1d3':'1d4+4')+' → '+roll+' × 10 '+(g.outdoors?'yd':'ft')+' = '+roll*10*unit+' ft. '+(Math.abs(near-roll*10*unit)>10?'The ground puts the nearest at '+near+' ft.':'The nearest is '+near+' ft away.'));
 }
+const metKey=()=>'gcc-met-'+SC+'-'+CUR._id;
 function nearestFoe(){let b=null,bd=1e9;CB.foes.forEach(f=>{if(!fighting(f)||!canSee(f.x,f.y))return;const dd=dist(f,ME());if(dd<bd){bd=dd;b=f;}});return b;}
 // surprise segments: whoever is not surprised in a segment may take one action, moving a tenth of a round's distance
 function nextSurpriseSeg(){
@@ -1216,6 +1223,15 @@ function pcDown(){
 function absMin(k){return (k.year*364+k.doy)*1440+k.min;}
 function fromAbs(m){const y=Math.floor(m/(364*1440));m-=y*364*1440;const doy=Math.floor(m/1440);return {year:y,doy,min:m-doy*1440};}
 function recovering(){return CUR&&CUR.recoverUntil&&absMin(getClock(CUR))<CUR.recoverUntil;}
+function recoverDays(){return Math.max(1,Math.ceil((CUR.recoverUntil-absMin(getClock(CUR)))/1440));}
+function recoveringWin(){
+  const n=recoverDays();
+  winShell('Still recovering','You were knocked out',
+    '<div style="line-height:1.5">After falling unconscious you must rest a full week before anything strenuous (OSRIC 1.6.6). '+
+    'You can travel again on <b>'+ESC(dateText(fromAbs(CUR.recoverUntil)))+'</b> — '+n+' more day'+(n===1?'':'s')+' of rest.</div>',
+    '<div class="win-f"><button class="buy" id="rec-go">Rest until fit ('+n+' day'+(n===1?'':'s')+')</button><button class="btn" style="margin-left:auto" data-close>Stay in town</button></div>','',420);bindClose();
+  $('rec-go').onclick=()=>{let g=0,k=0;while(recovering()&&k<8){g+=restDays(1);k++;}torchLit=false;const t='After '+k+' day'+(k===1?'':'s')+' of rest you are fit to travel again.';nar(t);logl(t+(g?' +'+g+' hp.':''));closeWin();hud();draw();};
+}
 // ── natural healing (1.6.6.1): 1 hp a day of uninterrupted rest; a Constitution penalty delays it that many days;
 //    a Constitution bonus is added over the second week; four weeks of rest restores everyone ──
 function restDays(n){
@@ -1376,7 +1392,7 @@ function openWin(kind){
     $('rest-night').onclick=()=>{const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);done('You sleep through the night and wake at first light.',0);};
     $('rest-day').onclick=()=>{const g=restDays(1);done('You rest for a full day.',g);};
     $('rest-week').onclick=()=>{const g=restDays(7);done('You rest for a week.',g);};
-    if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while(curHp()<mx&&n<28){g+=restDays(1);n++;}done('You rest for '+n+' day'+(n===1?'':'s')+'.',g);};
+    if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while((curHp()<mx||recovering())&&n<28){g+=restDays(1);n++;}done('You rest for '+n+' day'+(n===1?'':'s')+(recovering()?'.':' and are fit to travel.'),g);};
     if($('rest-fit'))$('rest-fit').onclick=()=>{let g=0,n=0;while(recovering()&&n<8){g+=restDays(1);n++;}done('After '+n+' day'+(n===1?'':'s')+' of rest you are fit to travel again.',g);};
   }
 }
