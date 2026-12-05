@@ -245,7 +245,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.9.4 — 2026-12-05
+// adnd-game.html v0.9.6 — 2026-12-05
+// v0.9.6: a familiar's death (special ones too) costs its hit points plus twice as many permanently — no level loss; a
+//         magic-user whose maximum falls to 0 or below dies.
+// v0.9.5: special familiars from the OSRIC GMG entries — refusal saves, AC, brownie +2 saves, imp and quasit regeneration
+//         and +1 caster level.
 // v0.9.4: find familiar (OSRIC PG): 100 gp, 2d12 hours, once a year, the caster-level table; a familiar adds its hit points to
 //         yours, and its death costs them plus twice as many permanently. Shown with your company; GM tools can kill it. — lobby + world screen for the AD&D/OSRIC game
 // v0.9.3: one figure to a square again (OSRIC 1.6.10.5); a reach weapon (spear, trident, pole arm) strikes past a friend,
@@ -290,7 +294,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.4';
+window.GCC_VERSION='adnd-game v0.9.6';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1062,7 +1066,7 @@ function newRound(){
   if(!CB||endCheck())return;
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
-  CB.round++;CB.pending=[];CB.aim=null;CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
+  CB.round++;CB.pending=[];CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
   CB.moved=0;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
   // initiative: d6 a side, the segment you act in (low is better). A missile weapon in hand moves you by your Dexterity.
@@ -1178,7 +1182,7 @@ function foeAttack(f,o){
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
-      if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20);sys('Save vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+', needs '+sv+'.');if(sr+pf<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20),fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+(fb?' + 2 familiar':'')+', needs '+sv+'.');if(sr+pf+fb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>: miss. <span class="sys">'+roll+'</span>');
   });
 }
@@ -2388,7 +2392,7 @@ function casterClasses(c){
   const cl=clsList(c),lv=lvList(c.levelTrained!=null&&c.levelTrained!==''?c.levelTrained:c.level,c),out=[];
   cl.forEach((k,i)=>{let s=null;try{s=RULES.getSpellSlots(k,lv[i],+c.wis||0);}catch(e){}if(!s)return;
     if(s.type==='Ranger'){out.push({cls:'druid',lvl:Math.max(1,lv[i]-7),slots:s.druid.slice()});out.push({cls:'magic-user',lvl:Math.max(1,lv[i]-8),slots:s.mu.slice()});return;}
-    const t=TRAD[s.type];if(t)out.push({cls:t,lvl:k==='paladin'?Math.max(1,lv[i]-8):lv[i],slots:s.levels.slice()});});
+    const t=TRAD[s.type];if(t)out.push({cls:t,lvl:(k==='paladin'?Math.max(1,lv[i]-8):lv[i])+famLevelBonus(c),slots:s.levels.slice()});});
   return out.filter(x=>x.slots.some(n=>n>0));
 }
 function listNames(cls,lv){return SPB?SPB.spellNames(cls,lv):[];}
@@ -2621,12 +2625,19 @@ function spellsWin(wk){
 // ── find familiar (OSRIC 3.0 PG, arcane level 1): cast over a stocked fire with 100 gp of incense and powders, 2d12 hours;
 //    once a year; the caster-level table decides what answers. A familiar within 120 ft adds its hit points to yours; if it is
 //    killed you permanently lose twice its hit points. In the game the familiar stays with you and out of fights.
-// GM points (Dec 2026): special familiars (brownie, pseudodragon, imp, quasit) get a save vs spells to refuse, as their Hit
-// Dice: ½, 2, 2+2, 3; their hit points are rolled from those Hit Dice and their own powers are not yet in the game.
+// Special familiars from the OSRIC GMG ch. 10 entries (Kurt, Dec 2026): each saves vs spells to refuse — the brownie on its
+// own table (12), the quasit at 13, the pseudo-dragon and imp as their Hit Dice. As familiars: brownie +2 to all its
+// master's saves; imp and quasit regenerate their master 1 hp a round (within 25 ft) and give +1 level of ability (as caster
+// level here); the pseudo-dragon's powers (magic resistance, telepathy, chameleon) have nothing to act on in the game yet.
+// GM ruling (Dec 2026): special familiars add their hit points and cost twice as many on death, like any familiar; no levels
+// are lost.
 const FAM_TABLE=[[2,[5,25,35,45,55,65,75]],[5,[5,25,36,47,58,69,80]],[8,[6,29,40,51,62,73,84]],[11,[6,29,41,53,65,77,89]],[14,[7,33,45,57,69,81,93]],[99,[7,33,46,59,72,85,98]]];
 const FAM_KINDS=['special','cat','hawk','owl','raven','toad','weasel'];
 const FAM_SPECIAL={LG:'brownie',LN:'brownie',CG:'pseudodragon',NG:'pseudodragon',N:'pseudodragon',LE:'imp',NE:'imp',CE:'quasit',CN:'quasit'};
-const FAM_SPECIAL_HD={brownie:{hp:'1d4',save:0},pseudodragon:{hp:'2d8',save:2},imp:{hp:'2d8+2',save:3},quasit:{hp:'3d8',save:3}};
+const FAM_SPECIAL_HD={brownie:{hp:'1d4',saveSpell:12,ac:3},pseudodragon:{hp:'2d8',save:2,ac:2,name:'pseudo-dragon'},imp:{hp:'2d8+2',save:3,ac:2},quasit:{hp:'3d8',saveSpell:13,ac:2}};
+const famIs=(...k)=>!!(CUR&&CUR.familiar&&k.includes(CUR.familiar.kind));
+const famSaveBonus=()=>famIs('brownie')?2:0;
+const famLevelBonus=c=>c===CUR&&famIs('imp','quasit')?1:0;
 function famCheck(w){
   if(w!==ME0)return 'Only you can call a familiar for now — not a henchman.';
   if(CUR.familiar)return 'You already have a familiar: '+CUR.familiar.kind+'.';
@@ -2639,22 +2650,31 @@ function findFamiliar(I){
   const hrs=d(12)+d(12),r=d(100),col=(FAM_TABLE.find(([mx])=>I.L<=mx)||FAM_TABLE[5])[1];let i=col.findIndex(v=>r<=v),kind=i<0?null:FAM_KINDS[i];
   addMinutes(CUR,hrs*60);
   logl('Find familiar: '+hrs+' hours over the fire, d100 <b>'+r+'</b> (caster level '+I.L+') → '+(kind||'none')+'.');
-  if(kind==='special'){const al=R9.alignCode(CUR.alignment)||'N',sp=FAM_SPECIAL[al],S=FAM_SPECIAL_HD[sp];let need=17;try{need=RULES.getSavingThrows('fighter',S.save)[4];}catch(e){}
+  if(kind==='special'){const al=R9.alignCode(CUR.alignment)||'N',sp=FAM_SPECIAL[al],S=FAM_SPECIAL_HD[sp];let need=S.saveSpell||17;if(!S.saveSpell)try{need=RULES.getSavingThrows('fighter',S.save)[4];}catch(e){}
     const sv=d(20);logl('A '+sp+' hears the call and may refuse: save vs spells d20 <b>'+sv+'</b>, needs '+need+'.');
     if(sv>=need){nar('Something answers the call — a '+sp+' — but it will not be bound, and slips away.');saveChar(CUR);hud();return;}
-    bindFamiliar(sp,Math.max(1,ADNDMonsters.rollDice(S.hp)),true);return;}
+    bindFamiliar(sp,Math.max(1,ADNDMonsters.rollDice(S.hp)),true,S.ac);return;}
   if(!kind){nar('The fire burns down to embers. Nothing answers the call.');saveChar(CUR);hud();return;}
   bindFamiliar(kind,d(3)+1,false);
 }
-function bindFamiliar(kind,hp,special){
-  CUR.familiar={kind,hp,hpMax:hp,ac:7,special,since:nowAbs()};CUR.hpMax=(+CUR.hpMax||0)+hp;CUR.hpCurrent=curHp()+hp;saveChar(CUR);
+function bindFamiliar(kind,hp,special,ac){
+  CUR.familiar={kind,hp,hpMax:hp,ac:ac||7,special,since:nowAbs()};CUR.hpMax=(+CUR.hpMax||0)+hp;CUR.hpCurrent=curHp()+hp;saveChar(CUR);
   nar('A '+kind+' comes out of the night to the fire and settles beside you — your familiar.');
-  logl('Your familiar, a '+kind+' ('+hp+' hp), adds '+hp+' hit points to yours while it is within 120 ft'+(special?' — its own special powers are not yet in the game':'')+'.');hud();
+  logl('Your familiar, a '+kind+' ('+hp+' hp), adds '+hp+' hit points to yours while it is within 120 ft'+({brownie:' — and +2 to all your saving throws',imp:' — it regenerates you 1 hp a round in a fight and adds a level to your casting',quasit:' — it regenerates you 1 hp a round in a fight and adds a level to your casting',pseudodragon:' — its other powers have nothing to act on in the game yet'}[kind]||'')+'.');hud();
 }
 // the familiar is killed: lose its hit points and, permanently, twice as many again (GM tools, for now)
 function familiarDies(){
-  const F=CUR.familiar;if(!F)return;CUR.hpMax=Math.max(1,(+CUR.hpMax||0)-F.hpMax-2*F.hpMax);CUR.hpCurrent=Math.min(curHp(),CUR.hpMax);CUR.familiar=null;saveChar(CUR);
-  nar('Your familiar is dead. You feel the loss in your body.');logl('Familiar killed: −'+F.hpMax+' hit points for its loss, and −'+(2*F.hpMax)+' permanently.');hud();
+  // lose the hit points it gave, and permanently twice as many again (GM ruling, Dec 2026: the same for special familiars;
+  // no levels are lost). A magic-user whose maximum falls to 0 or below dies of it.
+  const F=CUR.familiar;if(!F)return;const loss=3*F.hpMax,mx=(+CUR.hpMax||0)-loss,cur=curHp()-loss;CUR.familiar=null;
+  logl('Familiar killed: −'+F.hpMax+' hit points for its loss, and −'+(2*F.hpMax)+' permanently.');
+  if(mx<=0||cur<=-10){CUR.hpMax=Math.max(1,mx);CUR.hpCurrent=-10;saveChar(CUR);
+    nar('Your '+F.kind+' dies, and the shock of it tears the life out of you.');
+    if(CB)endCombat();
+    setTimeout(async()=>{if(GCCDialog.alert)await GCCDialog.alert('Your character has died','The death of '+(CUR.characterName||'your character')+'’s familiar was too much to survive. The GM can restore them.');show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},600);
+    return;}
+  CUR.hpMax=mx;CUR.hpCurrent=Math.min(cur,mx);saveChar(CUR);
+  nar('Your familiar is dead. You feel the loss in your body.'+(CUR.hpCurrent<=0?' You collapse.':''));hud();
 }
 function famLine(){const F=CUR&&CUR.familiar;return F?'<br><span style="color:#c9a0e8">●</span> '+cap(F.kind)+' <span style="color:var(--tx4);font-size:12px">familiar</span> '+F.hp+'/'+F.hpMax:'';}
 function castOutside(w,I,t){
