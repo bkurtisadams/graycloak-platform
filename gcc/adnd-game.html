@@ -245,8 +245,10 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.9.2 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
-// v0.9.2: frontage — a 5 ft square holds two man-sized figures (three abreast in 10 ft), smaller tokens drawn side by side;
+// adnd-game.html v0.9.3 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// v0.9.3: one figure to a square again (OSRIC 1.6.10.5); a reach weapon (spear, trident, pole arm) strikes past a friend,
+//         never past a foe. Smaller tokens kept.
+// v0.9.2: frontage — a 5 ft square holds two man-sized figures (withdrawn in v0.9.3), smaller tokens drawn side by side;
 //         a companion who can't reach the fight moves up behind and says so once; money changer at the trader (10% cut,
 //         can take the coins you left in the village too).
 // v0.9.1: long trips by OSRIC 1.5.3.2 terrain rates (0.20 / 0.15 / 0.10 miles a day per foot of movement); the abbey route
@@ -286,7 +288,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.2';
+window.GCC_VERSION='adnd-game v0.9.3';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -972,25 +974,33 @@ function pcWeaponDef(){return weaponDef(weaponList()[wieldIdx()])||null;}
 const cellOf=o=>[Math.floor(o.x),Math.floor(o.y)];
 const ext=o=>o&&o.M&&o.M.size==='L'?1:0;                          // a Large creature fills 2×2 squares
 function gap(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);return Math.max(0,Math.max(Math.abs(ax-bx),Math.abs(ay-by))-ext(a)-ext(b));}
-// Frontage (GM ruling, Dec 2026): about 3 ft for a man-sized figure, so three fight abreast in a 10 ft corridor and a 5 ft
-// square holds two (three Small, four Tiny); a Large creature fills its squares. A square is closed to movement when it is
-// full, or when someone of the other side stands in it. Anyone standing between still blocks a blow (see canReach).
-const SIZE_ROOM={T:.5,S:2/3,M:1,L:2};
+// One figure to a 5 ft square, as in OSRIC 1.6.10.5's diagram (a Large one fills its squares). Melee range is 10 ft; you can
+// strike past a friend only with a reach weapon (the spear, trident and pole arms: the † "set vs charge" weapons), and never
+// past a foe — which also shields the one behind (GM ruling, Dec 2026, from OSRIC's weapon notes and 1.6.10.5).
+const SIZE_ROOM={T:1,S:1,M:1,L:1};
 function cellBodies(x,y,not){not=not||[];const L=[];if(!CB)return L;
   if(!not.includes('pc')&&!not.includes(ME0)&&Math.floor(tok.x)===x&&Math.floor(tok.y)===y)L.push({o:ME0,side:'party',size:'M'});
   (CB.allies||[]).forEach(a=>{if(allyUp(a)&&!not.includes(a)&&Math.floor(a.x)===x&&Math.floor(a.y)===y)L.push({o:a,side:'party',size:'M'});});
   FOES.forEach(o=>{if(fighting(o)&&!not.includes(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y)L.push({o,side:'foe',size:o.M.size||'M'});});
   return L;}
 function bodyAt(x,y,not,side){const L=cellBodies(x,y,not);if(!L.length)return false;if(side&&L.some(b=>b.side!==side))return true;
-  return L.reduce((s,b)=>s+(SIZE_ROOM[b.size]||1),0)>=2;}
+  return L.reduce((s,b)=>s+(SIZE_ROOM[b.size]||1),0)>=1;}
 // where to draw a figure that shares its square
 function drawPos(o){const x=o===ME0?tok.x:o.x,y=o===ME0?tok.y:o.y;if(!CB)return [x,y];
   const L=cellBodies(Math.floor(x),Math.floor(y)).filter(b=>b.size!=='L'),i=L.findIndex(b=>b.o===o);if(L.length<2||i<0)return [x,y];
   const P=L.length===2?[[-.24,0],[.24,0]]:[[-.24,-.2],[.24,-.2],[0,.24],[0,-.02]];const q=P[i]||[0,0];return [x+q[0],y+q[1]];}
+// a stand-in for a companion on another square: same weapon and side (testing where they could strike from)
+const allyAt=(a,c)=>Object.assign(Object.create(a),{x:c[0]+.5,y:c[1]+.5});
+const sideOf=o=>o===ME0||(o&&o.pc)||(o&&o.kind)?'party':'foe';
+function hasReach(o){let D=null;
+  if(o===ME0||(o&&o.pc)){if(curWeapon().ranged)return false;D=pcWeaponDef();}
+  else if(o&&o.kind){if(o.kind==='henchman'){const w=hWeapon(o);if(w.ranged)return false;D=weaponDef(hWeapons(o)[hWieldIdx(o)]);}else{const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;D=m&&eqWeapon(m.id);}}
+  else if(o&&o.M&&o.M.attacks)D=foeWeapon(o);
+  return !!(D&&D.settable);}
 function canReach(a,b){   // in melee range: within 10 ft, no wall between, nobody standing in the way
   if(gap(a,b)>2)return false;const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);const n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
   for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy))return false;
-    if(i<n&&cellBodies(cx,cy,[a===ME0?'pc':a,b===ME0?'pc':b]).length)return false;px=cx;py=cy;}
+    if(i<n){const L=cellBodies(cx,cy,[a===ME0?'pc':a,b===ME0?'pc':b]);if(L.length&&(L.some(x=>x.side!==sideOf(a))||!hasReach(a)))return false;}px=cx;py=cy;}
   return true;
 }
 const ME0={pc:true};Object.defineProperties(ME0,{x:{get:()=>tok.x},y:{get:()=>tok.y}});
@@ -1686,7 +1696,7 @@ function henchMove(tx,ty){
   const left=hBudget()-h.moved;if(left<=0){toast(aFirst(a)+' has used their movement.');return;}
   const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tx),Math.floor(ty),false,(x,y)=>bodyAt(x,y,[a],'party'));
   if(!p||!p.length){toast(aFirst(a)+' can’t get there from here.');return;}
-  let go=p.slice(0,left);const probe=c=>defM({x:c[0]+.5,y:c[1]+.5});
+  let go=p.slice(0,left);const probe=c=>allyAt(a,c);
   const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&canReach(f,probe(c))));if(k>=0)go=go.slice(0,k+1);   // coming within 10 ft of a foe ends the move
   h.moved+=go.length;const ft=go.length*5;CB.phase='hmoving';barState();
   animateAlly(a,go,()=>{if(!CB||HT()!==h)return;const eng=hEngaged(a);
@@ -1695,7 +1705,7 @@ function henchMove(tx,ty){
 }
 function henchPlan(a,f){
   const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(f.x),Math.floor(f.y),false,(x,y)=>bodyAt(x,y,[a,f],'party'));if(!p)return null;
-  const probe=c=>defM({x:c[0]+.5,y:c[1]+.5});const k=p.findIndex(c=>canReach(probe(c),f));return k<0?null:p.slice(0,k+1);
+  const probe=c=>allyAt(a,c);const k=p.findIndex(c=>canReach(probe(c),f));return k<0?null:p.slice(0,k+1);
 }
 function henchMode(a,f){
   const h=HT(),st=aStat(a);if(st.ranged)return 'shoot';
@@ -1736,7 +1746,7 @@ function henchFallBack(){
   const eng=hEngaged(a);if(eng.length){sys(ESC(aFirst(a))+' turns to fall back — every foe within 10 ft strikes at +4.');freeSwings(a);if(aHp(a)<=0){henchEnd();return;}}
   const anchor=CB.pcOut||curHp()<=0?null:ME0;let c=null;
   if(anchor){const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tok.x),Math.floor(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));if(p&&p.length>1)c=p[Math.min(left,p.length-1)-1];}
-  if(!c||CB.foes.some(f=>fighting(f)&&canReach(f,defM({x:c[0]+.5,y:c[1]+.5}))))c=cellsAway(a,left);
+  if(!c||CB.foes.some(f=>fighting(f)&&canReach(f,allyAt(a,c))))c=cellsAway(a,left);
   if(!c){toast('There is nowhere for '+aFirst(a)+' to go.');henchEnd();return;}
   const p=findPath(Math.floor(a.x),Math.floor(a.y),c[0],c[1],false,(x,y)=>bodyAt(x,y,[a],'party'))||[c];h.moved+=p.length;CB.phase='hmoving';barState();
   line(allyName(a)+' falls back '+p.length*5+' ft.');animateAlly(a,p,()=>{if(CB&&HT()===h)henchEnd();});
@@ -1764,7 +1774,7 @@ function allyAct(a,surprise){
   const t=nearestOf(a,foes),full=aBudget(a,surprise);
   const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(t.x),Math.floor(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){if(!approach(a,t,full))stuck(a);return;}
   const route=[];for(const c of p){if(c[0]===Math.floor(t.x)&&c[1]===Math.floor(t.y))break;route.push(c);}
-  const probe=c=>defM({x:c[0]+.5,y:c[1]+.5});const k=route.findIndex(c=>canReach(probe(c),t));
+  const probe=c=>allyAt(a,c);const k=route.findIndex(c=>canReach(probe(c),t));
   const steps=Math.min(full,k>=0?k+1:route.length);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=route[steps-1][0]+.5;a.y=route[steps-1][1]+.5;
   if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
   else line(allyName(a)+' moves up.');
