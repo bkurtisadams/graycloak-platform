@@ -1,4 +1,4 @@
-// adnd-monsters.js v0.2.0 - 2026-12-05
+// adnd-monsters.js v0.3.0 - 2026-12-05
 // OSRIC 3.0 monster statistics (Gamemaster Guide, Chapter Ten), browser global.
 // Each entry was checked by eye against its printed page (page numbers below).
 // hd: { hitDice, modifier: 'plus'|'minus'|null, bonus } feeds the kernel's monster
@@ -6,6 +6,7 @@
 // xp: [base, perHp]. move: feet per round. morale: % (null = never checks).
 // An attack's `weapon` names an adnd-equipment.js weapon: its speed factor settles tied initiative
 // and its length decides who strikes first against a charge (natural attacks have neither).
+// loot: GMG ch. 12 loot classes from the stat block — carried (on each body) and lair (the hoard).
 (function () {
   'use strict';
 
@@ -20,12 +21,15 @@
       move: 30, swim: 90, attacks: [{ name: 'bite', dmg: '2d4' }], xp: [50, 15], morale: null, size: 'M',
       surprise: 4, notes: 'Surprises on 1-4 (d6).' },
     'bandit-footman': { name: 'Bandit', page: 181, ac: 7, hp: '1d6', hd: { hitDice: 0, modifier: null, bonus: 0 },
-      move: 120, attacks: [{ name: 'sword', dmg: '1d8', weapon: 'long_sword' }], xp: [5, 1], morale: 50, size: 'M', infravision: false },
+      move: 120, attacks: [{ name: 'sword', dmg: '1d8', weapon: 'long_sword' }], xp: [5, 1], morale: 50, size: 'M', infravision: false,
+      loot: { carried: 'Individual 4', lair: 'Hoard 1' } },
     'bandit-archer': { name: 'Bandit archer', page: 181, ac: 7, hp: '1d6', hd: { hitDice: 0, modifier: null, bonus: 0 },
       move: 120, attacks: [{ name: 'dagger', dmg: '1d4', weapon: 'dagger' }], ranged: { name: 'longbow', dmg: '1d6', squares: 14, weapon: 'long_bow' },
-      xp: [5, 1], morale: 50, size: 'M', infravision: false },
+      xp: [5, 1], morale: 50, size: 'M', infravision: false,
+      loot: { carried: 'Individual 4', lair: 'Hoard 1' } },
     'ogre': { name: 'Ogre', page: 210, ac: 5, hd: { hitDice: 4, modifier: 'plus', bonus: 1 },
-      move: 90, attacks: [{ name: 'club', dmg: '1d10', weapon: 'club' }], xp: [95, 5], morale: 70, size: 'L', infravision: true },
+      move: 90, attacks: [{ name: 'club', dmg: '1d10', weapon: 'club' }], xp: [95, 5], morale: 70, size: 'L', infravision: true,
+      loot: { carried: 'Individual 4', lair: ['Hoard 2', 'Cache 3 x10', 'Cache 5'] } },
     'zombie': { name: 'Zombie', page: 255, ac: 8, hd: { hitDice: 2, modifier: null, bonus: 0 },
       move: 60, attacks: [{ name: 'strike', dmg: '1d8' }], xp: [30, 1], morale: null, size: 'M', infravision: true,
       actsLast: true, notes: 'Always last in the round. Immune to sleep, charm, hold, poison, cold.' },

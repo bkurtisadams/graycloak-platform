@@ -236,12 +236,15 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=5608a5e8"></script>
 <script src="adnd-purse.js?v=79a6957f"></script>
-<script src="adnd-monsters.js?v=83d93828"></script>
+<script src="adnd-monsters.js?v=5382e15f"></script>
+<script src="adnd-treasure.js?v=c81a79dd"></script>
 <script>
-// adnd-game.html v0.3.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.4.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
 // v0.1.1: dark dialogs; lobby Delete records a sync tombstone; duplicate copies labelled with save date.
 // v0.2.0: several scenes (Hommlet, the moathouse) with levels and stairs; hidden and locked doors;
 //         walking opens doors on the way; monsters placed from encounter files; fights where you stand.
+// v0.4.0: treasure (OSRIC GMG ch. 12) on bodies and in lairs, loot window, coin weight and encumbrance,
+//         treasure XP on reaching Hommlet, training at the inn (PG 1.5.6), selling gems and jewellery.
 // v0.3.1: a whole group joins the fight if it can reach you; repeat meetings get a short line; recovering
 //         window with Rest until fit when you try to leave; top bar shows the days left.
 // v0.3.0: fights follow OSRIC 3.0 ch. 6 — surprise segments, low-d6 initiative by segment, speed factor on ties,
@@ -250,7 +253,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.3.1';
+window.GCC_VERSION='adnd-game v0.4.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -418,7 +421,7 @@ async function loadScene(sc,lv){
   found=lj(foundKey())||{};
   IMG=await loadImg(S.image);
   $('mm-cap').textContent=SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:'')+' · 5 ft squares';
-  await loadFoes();
+  await loadFoes();loadLoot();ensureLoot();
 }
 function loadImg(src){if(IMGS[src])return Promise.resolve(IMGS[src]);return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{IMGS[src]=i;res(i);};i.onerror=rej;i.src=src;});}
 function GROUPS_RESET(){Object.keys(GROUPS).forEach(k=>delete GROUPS[k]);}
@@ -528,7 +531,7 @@ function draw(){
   // places
   PLACES.forEach(p=>{if(p.kind==='exit'||(inB!=null&&placeRoom(p)===inB))return;const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.name,wd=ctx.measureText(t).width+12;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#f4ead2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,X,Y);});
   PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
-  drawFoes(z);
+  drawLoot(z);drawFoes(z);
   // path + token
   if(path.length){ctx.strokeStyle='rgba(226,180,92,.55)';ctx.lineWidth=2;ctx.setLineDash([3,5]);ctx.beginPath();const [a,b]=w2s(tok.x,tok.y);ctx.moveTo(a,b);path.forEach(p=>{const [X,Y]=w2s(p[0]+.5,p[1]+.5);ctx.lineTo(X,Y);});ctx.stroke();ctx.setLineDash([]);}
   const [TX,TY]=w2s(tok.x,tok.y),tr=Math.max(14,z*.45);
@@ -575,11 +578,13 @@ const logl=t=>say('log','<div class="sys">'+t+'</div>');
 let toastT;function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>el.style.display='none',2200);}
 
 // ── movement ──
-function moveRate(){const m=String(CUR.moveBase||'').match(/\d+/);return m?+m[0]:12;}
+function baseMove(){const m=String(CUR.moveBase||'').match(/\d+/);return m?+m[0]:12;}
+function moveRate(){const L=loadInfo();return Math.max(L.cat==='overloaded'?0:1,L.move);}
 function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&doorState[d.id]&&crosses(ax+.5,ay+.5,bx+.5,by+.5,[d.x1,d.y1,d.x2,d.y2]))||null;}
 // Walk along a path, opening ordinary closed doors on the way; stops early if monsters notice you.
 function walkTo(tx,ty,then){
   if(CB){combatMoveTo(tx,ty);return false;}
+  if(loadInfo().cat==='overloaded'){toast('You are carrying too much to move. Drop something (Inventory, I).');return false;}
   tx=Math.max(0,Math.min(S.cols-1,Math.floor(tx)));ty=Math.max(0,Math.min(S.rows-1,Math.floor(ty)));
   const sx=Math.floor(tok.x),sy=Math.floor(tok.y);
   let p=findPath(sx,sy,tx,ty);if(p===null)p=findPath(sx,sy,tx,ty,true);
@@ -665,6 +670,7 @@ cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
   if(CB){combatClick(x,y);return;}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
+  {const c=lootAt(x,y);if(c){openLoot(c);return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
   const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
   const b=bldgAt(x,y),pl=b!=null?placeAt(x,y):null;
@@ -727,7 +733,9 @@ async function travelTo(sc,at,text){
   cancelAnimationFrame(walking);path=[];torchLit=false;
   await loadScene(sc,at.level);buildSegs();
   tok.x=Math.floor(at.x)+.5;tok.y=Math.floor(at.y)+.5;lastBldg=bldgAt(tok.x,tok.y);follow=true;
-  addMinutes(CUR,60);savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' (1 hour).');
+  const mins=Math.round(60*baseMove()/Math.max(1,moveRate()));      // an hour at your full movement; longer when weighed down
+  addMinutes(CUR,mins);savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' ('+(mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(mins>60?', slowed by your load':'')+').');
+  if(sc==='hommlet')bankTreasure();
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
   resize();hud();
 }
@@ -1197,12 +1205,15 @@ function endCheck(){
   const res=awardXP(xp),nf=CB.foes.filter(f=>f.fled).length,ns=CB.foes.filter(f=>f.surrendered).length;
   card('<div><b class="hit">Victory</b> — '+won.length+' slain or taken'+(ns?' ('+ns+' surrendered)':'')+(nf?', '+nf+' fled (no XP)':'')+'.</div><div class="d">Experience: <b>'+xp+'</b>'+(res&&res.split&&res.split.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>');
   nar('The fight is over. You earn '+xp+' experience.');
-  if(xpNext(CUR)&&xpTotal(CUR)>=xpNext(CUR))nar('You have earned enough experience to advance a level. Train and update your character sheet.');
+  ensureLoot();if(lootHere().some(c=>c.kind==='body'))nar('Click a fallen foe marked with gold to search it.');
   endCombat();return true;
 }
 function awardXP(n){
   if(n<=0)return null;
-  if(RULES&&typeof RULES.awardLegacyCharacterExperience==='function'){try{const r=RULES.awardLegacyCharacterExperience(CUR,n);if(r&&r.applied&&r.character){Object.assign(CUR,r.character);saveChar(CUR);return r;}}catch(e){console.warn(e);}}
+  if(RULES&&typeof RULES.awardLegacyCharacterExperience==='function'){try{
+    const trained=trainedLevels().join('/'),r=RULES.awardLegacyCharacterExperience(CUR,n);
+    if(r&&r.applied&&r.character){Object.assign(CUR,r.character);CUR.levelReady=CUR.level;CUR.levelTrained=trained;CUR.level=trained;   // new levels need training first (PG 1.5.6)
+      saveChar(CUR);if(canTrain())nar('You have enough experience for a new level. Train at the inn in Hommlet to gain it.');return r;}}catch(e){console.warn(e);}}
   CUR.xpTotal=(+(CUR.xpTotal||0))+n;saveChar(CUR);return null;
 }
 // ── falling (1.6.6): unconscious at 0, dead at −10. GM ruling for a lone character: found and carried to the inn,
@@ -1301,6 +1312,169 @@ $('abar').addEventListener('click',e=>{
   else if(a==='end'){logl('You end your turn.');afterPlayer();}
 });
 
+// ═══ TREASURE, CARRYING, AND TRAINING (OSRIC 3.0 GMG ch. 12, PG 1.5.6) ═══
+// Loot comes from each monster's loot class: carried loot on the body, lair loot as a hoard where the
+// encounter file puts it. Coins weigh 1 "coin" each (10 to the pound). Treasure is worth 1 XP a gold piece
+// once you bring it safely to a village or town. Reaching the XP for a level lets you train: 1d3 weeks and
+// 1,500 gp × your current level, before the level's benefits apply.
+const lootKey=()=>'gcc-loot-'+SC+'-'+CUR._id;
+let LOOT=[];
+function loadLoot(){LOOT=lj(lootKey())||[];}
+function saveLoot(){sj(lootKey(),LOOT);}
+function lootHere(){return LOOT.filter(c=>(c.level||null)===(LV||null)&&!isEmptyLoot(c));}
+function isEmptyLoot(c){return ADNDTreasure.coinCount(c)===0&&!(c.items||[]).length;}
+function addLoot(id,x,y,name,kind,specs){
+  if(LOOT.some(c=>c.id===id))return null;
+  const t=ADNDTreasure.empty();(Array.isArray(specs)?specs:[specs]).forEach(s=>ADNDTreasure.rollClass(s,null,t));
+  const c={id,level:LV||null,x,y,name,kind,coins:t.coins,items:t.items};LOOT.push(c);saveLoot();return c;
+}
+// called after fights and on arriving in a scene: bodies with carried loot, and hoards of beaten lairs
+function ensureLoot(){
+  if(!window.ADNDTreasure||!CUR)return;let made=[];
+  FOES.forEach(f=>{const L=f.M.loot;if(!L||!L.carried||!(f.dead||f.surrendered))return;
+    const c=addLoot('body-'+f.gid+'-'+f.i,f.x,f.y,f.surrendered?f.name+'’s purse':f.name+' (body)','body',L.carried);
+    if(c&&f.surrendered){takeAll(c,true);made.push('The surrendered '+f.name.toLowerCase()+' hands over his purse.');}});
+  (ENC&&ENC.groups||[]).filter(g=>g.level===LV&&g.lair&&g.hoard).forEach(g=>{
+    const mem=FOES.filter(f=>f.gid===g.id);if(!mem.length||mem.some(f=>fighting(f)))return;
+    const L=mem[0].M.loot;if(!L||!L.lair)return;
+    const c=addLoot('hoard-'+g.id,g.hoard.x,g.hoard.y,g.hoard.name||'A hoard','hoard',L.lair);
+    if(c)made.push(g.hoard.found||('You find where the '+g.name.toLowerCase()+' kept their treasure.'));});
+  made.forEach(t=>nar(t));
+}
+// ── weight and movement ──
+function carriedCoins(){
+  let w=0;(CUR.items||[]).forEach(i=>{if(i._nocarry)return;w+=(parseFloat(i.weight)||0)*(parseInt(i.qty)||1);});
+  const p=purse(CUR);return w+p.cp+p.sp+p.ep+p.gp+p.pp;
+}
+function loadInfo(extra){
+  const w=carriedCoins()+(extra||0);let cat='normal',mult=1,th=null;
+  try{if(RULES){const e=RULES.evaluateEncumbrance(w,+CUR.str||10,+CUR.strPct||0);cat=e.category;mult=e.movementMultiplier;th=e.thresholds;}}catch(e){}
+  return {w,cat,mult,th,move:Math.floor(baseMove()*mult)};
+}
+const LOAD_WORD={normal:'Unencumbered',heavy:'Heavy',loaded:'Loaded',maximum:'At your limit',overloaded:'Overloaded — you cannot move'};
+// ── taking loot ──
+function takeAll(c,quiet){
+  const p=purse(CUR),got={};['cp','sp','ep','gp','pp'].forEach(k=>{if(c.coins[k]){p[k]+=c.coins[k];got[k]=c.coins[k];c.coins[k]=0;}});setPurse(CUR,p);
+  const items=c.items.splice(0);items.forEach(i=>stowTreasure(i));
+  bankPending(got,items);saveLoot();saveChar(CUR);if(!quiet)logl('Took everything from '+ESC(c.name)+'.');
+}
+function stowTreasure(i){
+  if(!CUR.items)CUR.items=[];
+  const wt=i.kind==='gem'?1:i.kind==='jewellery'?10:i.kind==='map'?1:10;
+  const label=i.kind==='gem'?i.name+' ('+i.grade.toLowerCase()+' gem)':i.name;
+  CUR.items.push({name:label,qty:1,weight:wt,location:'',notes:i.kind,value:i.value||0,treasure:i.kind,pendingXP:(i.kind==='gem'||i.kind==='jewellery')?1:0,_id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)});
+}
+function bankPending(coins,items){
+  const P=CUR.pendingCoins||{cp:0,sp:0,ep:0,gp:0,pp:0};Object.keys(coins||{}).forEach(k=>{P[k]=(P[k]||0)+coins[k];});CUR.pendingCoins=P;
+}
+function pendingValue(){
+  const P=CUR.pendingCoins||{};let v=0;Object.keys(ADNDTreasure.COIN_GP).forEach(k=>{v+=(P[k]||0)*ADNDTreasure.COIN_GP[k];});
+  (CUR.items||[]).forEach(i=>{if(i.pendingXP)v+=+(i.value||0);});return Math.floor(v);
+}
+// arriving in a village or town: treasure brought back is worth its value in XP
+function bankTreasure(){
+  const v=pendingValue();CUR.pendingCoins={cp:0,sp:0,ep:0,gp:0,pp:0};(CUR.items||[]).forEach(i=>{i.pendingXP=0;});
+  if(v<=0){saveChar(CUR);return;}
+  awardXP(v);
+  card('<div><b class="hit">Treasure brought home</b></div><div class="d">'+v.toLocaleString()+' gp in coin, gems and jewellery = <b>'+v.toLocaleString()+' XP</b> · total '+xpTotal(CUR).toLocaleString()+'</div>');
+  nar('You bring your treasure safely to Hommlet: '+v.toLocaleString()+' experience.');
+}
+function lootWin(c){
+  const coins=['pp','gp','ep','sp','cp'].filter(k=>c.coins[k]);
+  const L=loadInfo();
+  const rows=coins.map(k=>'<div class="row"><span class="nm">'+c.coins[k].toLocaleString()+' '+k+'</span><span class="pr" style="color:var(--tx3)">'+Math.round(c.coins[k]/10)+' lb</span><input type="number" min="0" max="'+c.coins[k]+'" value="'+c.coins[k]+'" data-coin="'+k+'" style="width:84px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px;font:inherit"></div>').join('')+
+    c.items.map((i,n)=>'<div class="row"><label class="nm" style="display:flex;gap:8px;align-items:center"><input type="checkbox" checked data-it="'+n+'" style="accent-color:#e2b45c">'+ESC(i.kind==='gem'?i.name+' — '+i.grade.toLowerCase()+' gem':i.name)+'</label><span class="pr">'+(i.value?i.value.toLocaleString()+' gp':'?')+'</span></div>').join('');
+  winShell(c.name,'Worth '+ADNDTreasure.gpValue(c).toLocaleString()+' gp in all',rows||'<div class="empty">Nothing left here.</div>',
+    '<div class="note" id="loot-load"></div><div class="win-f"><button class="buy" id="loot-take">Take selected</button><button class="btn" id="loot-fit">Take what I can carry</button><button class="btn" style="margin-left:auto" data-close>Leave the rest</button></div>','',460);bindClose();
+  const sel=()=>{let coinsW=0,itemsW=0;win.querySelectorAll('[data-coin]').forEach(i=>{coinsW+=Math.max(0,Math.min(+i.max,+i.value||0));});
+    win.querySelectorAll('[data-it]').forEach(b=>{if(b.checked){const it=c.items[+b.dataset.it];itemsW+=it.kind==='gem'||it.kind==='map'?1:10;}});return coinsW+itemsW;};
+  const upd=()=>{const L2=loadInfo(sel());$('loot-load').innerHTML='Carrying '+Math.round(L.w/10)+' lb now → <b>'+Math.round(L2.w/10)+' lb</b> · '+LOAD_WORD[L2.cat]+(L2.cat!=='overloaded'?' · move '+L2.move+'"':'');};
+  win.querySelectorAll('input').forEach(i=>i.oninput=i.onchange=upd);upd();
+  $('loot-take').onclick=()=>{
+    const p=purse(CUR),got={};win.querySelectorAll('[data-coin]').forEach(i=>{const k=i.dataset.coin,n=Math.max(0,Math.min(c.coins[k],Math.floor(+i.value||0)));if(n){p[k]+=n;c.coins[k]-=n;got[k]=n;}});setPurse(CUR,p);
+    const take=[...win.querySelectorAll('[data-it]')].filter(b=>b.checked).map(b=>+b.dataset.it).sort((a,b)=>b-a);
+    const items=take.map(n=>c.items.splice(n,1)[0]);items.forEach(stowTreasure);bankPending(got,items);
+    saveLoot();saveChar(CUR);const v=ADNDTreasure.gpValue({coins:got,items});
+    logl('Took '+[Object.keys(got).map(k=>got[k].toLocaleString()+' '+k).join(', '),items.length?items.length+' item'+(items.length>1?'s':''):''].filter(Boolean).join(' and ')+' ('+v.toLocaleString()+' gp).');
+    closeWin();hud();draw();if(loadInfo().cat==='overloaded')toast('You are carrying too much to move. Drop something (Inventory, I).');
+  };
+  $('loot-fit').onclick=()=>{   // fill up to the most you can carry and still move ("maximum" band)
+    const cap=loadInfo().th?loadInfo().th.maximum:1500;let room=cap-carriedCoins();
+    win.querySelectorAll('[data-it]').forEach(b=>{const it=c.items[+b.dataset.it],w=it.kind==='gem'||it.kind==='map'?1:10;b.checked=room>=w;if(b.checked)room-=w;});
+    ['pp','gp','ep','sp','cp'].forEach(k=>{const i=win.querySelector('[data-coin="'+k+'"]');if(!i)return;const n=Math.max(0,Math.min(c.coins[k],room));i.value=n;room-=n;});upd();
+  };
+}
+// dropping from the pack leaves a pile where you stand
+function dropHere(what){
+  let c=LOOT.find(x=>x.kind==='pile'&&(x.level||null)===(LV||null)&&Math.hypot(x.x-tok.x,x.y-tok.y)<1);
+  if(!c){c={id:'pile-'+Date.now().toString(36),level:LV||null,x:tok.x,y:tok.y,name:'Things you left',kind:'pile',coins:{cp:0,sp:0,ep:0,gp:0,pp:0},items:[]};LOOT.push(c);}
+  if(what.coin){const p=purse(CUR),n=Math.min(p[what.coin],what.n);p[what.coin]-=n;c.coins[what.coin]+=n;setPurse(CUR,p);
+    const P=CUR.pendingCoins||{};if(P[what.coin])P[what.coin]=Math.max(0,P[what.coin]-n);logl('Left '+n.toLocaleString()+' '+what.coin+' here.');}
+  if(what.item){const i=what.item;CUR.items=CUR.items.filter(x=>x!==i);c.items.push({kind:i.treasure,name:i.treasure==='gem'?i.name.replace(/ \(.*\)$/,''):i.name,grade:i.treasure==='gem'?(i.name.match(/\((.*) gem\)/)||[,''])[1]:'',value:+i.value||0});logl('Left '+ESC(i.name)+' here.');}
+  saveLoot();saveChar(CUR);hud();draw();
+}
+function lootAt(x,y){return lootHere().find(c=>canSee(c.x,c.y)&&Math.hypot(c.x-x,c.y-y)<=Math.max(.6,14/(PX*cam.z)))||null;}
+function openLoot(c){
+  if(CB)return;
+  if(Math.hypot(c.x-tok.x,c.y-tok.y)<=1.6){lootWin(c);return;}
+  walkTo(c.x,c.y,()=>lootWin(c));
+}
+function drawLoot(z){
+  lootHere().forEach(c=>{if(!canSee(c.x,c.y))return;const [X,Y]=w2s(c.x,c.y);ctx.save();
+    if(c.kind==='body'){ctx.fillStyle='#e2b45c';ctx.strokeStyle='#1b140c';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(X+z*.32,Y-z*.32,Math.max(4,z*.12),0,Math.PI*2);ctx.fill();ctx.stroke();}
+    else{const s=Math.max(10,z*.42);ctx.fillStyle='#6b4a25';ctx.strokeStyle='#e2b45c';ctx.lineWidth=2;ctx.fillRect(X-s/2,Y-s/3,s,s*.66);ctx.strokeRect(X-s/2,Y-s/3,s,s*.66);ctx.beginPath();ctx.moveTo(X-s/2,Y-s/12);ctx.lineTo(X+s/2,Y-s/12);ctx.stroke();}
+    ctx.restore();});
+}
+// ── training (PG 1.5.6) ──
+function clsList(){return String(CUR.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-')).filter(Boolean);}
+function lvList(v){const L=String(v==null?'1':v).split('/').map(x=>parseInt(x,10)||1);const n=clsList().length;while(L.length<n)L.push(L[0]||1);return L.slice(0,n);}
+function trainedLevels(){return lvList(CUR.levelTrained!=null&&CUR.levelTrained!==''?CUR.levelTrained:CUR.level);}
+function readyLevels(){return lvList(CUR.levelReady!=null&&CUR.levelReady!==''?CUR.levelReady:CUR.level);}
+function canTrain(){const t=trainedLevels(),r=readyLevels();return r.some((l,i)=>l>t[i]);}
+function trainingRows(){
+  const t=trainedLevels(),r=readyLevels(),cl=clsList();
+  return cl.map((c,i)=>({cls:c,from:t[i],ready:r[i],cost:1500*t[i]})).filter(x=>x.ready>x.from);
+}
+function trainOne(row){
+  const pu=purse(CUR);if(!ADNDPurse.canAffordGP(pu,row.cost)){toast('Training costs '+row.cost.toLocaleString()+' gp.');return;}
+  if(recovering()){toast('You are not fit to train yet.');return;}
+  setPurse(CUR,ADNDPurse.deductGP(pu,row.cost).purse);
+  const weeks=d(3);addMinutes(CUR,weeks*7*1440);CUR.restStreak=0;
+  const cl=clsList(),t=trainedLevels(),i=cl.indexOf(row.cls);t[i]=row.from+1;
+  CUR.levelTrained=t.join('/');CUR.level=CUR.levelTrained;
+  // hit points: the class's die (or its flat gain past name level) plus Constitution, shared across a multi-class's classes
+  let hd=null,adj=0,roll=0,flat=0;
+  try{const p=RULES.HIT_DIE_PROGRESSION[row.cls],before=RULES.getHitDiceAtLevel(row.cls,row.from),after=RULES.getHitDiceAtLevel(row.cls,row.from+1);hd=p.dieSize;
+    const dice=after.dice-before.dice;flat=after.flatBonus-before.flatBonus;for(let k=0;k<dice;k++)roll+=d(hd);
+    if(dice>0){const cp=conProf();adj=/fighter|paladin|ranger/.test(row.cls)?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment;adj*=dice;}}catch(e){roll=d(8);}
+  let gain=roll+flat+adj;if(cl.length>1)gain=Math.floor(gain/cl.length);gain=Math.max(1,gain);
+  CUR.hpMax=(+(CUR.hpMax||0))+gain;CUR.hpCurrent=curHp()+gain;
+  // saving throws: the best of the character's classes at their trained levels
+  if(window.ADNDClassData&&ADNDClassData.getSavingThrows){const best=[99,99,99,99,99];cl.forEach((c,k)=>{const sv=ADNDClassData.getSavingThrows(c,t[k])||[];sv.forEach((v,j)=>{if(v<best[j])best[j]=v;});});
+    ['savePPD','savePP','saveRSW','saveBW','saveSpell'].forEach((f,j)=>{if(best[j]<99)CUR[f]=best[j];});}
+  saveChar(CUR);
+  let title='';try{title=RULES.getLevelTitle(row.cls,t[i]);}catch(e){}
+  card('<div><b class="hit">Trained to '+cap(row.cls.replace('-',' '))+' '+t[i]+'</b>'+(title?' — '+ESC(title):'')+'</div><div class="d">'+weeks+' week'+(weeks>1?'s':'')+' of training · '+row.cost.toLocaleString()+' gp · hit points '+(hd?'d'+hd+' '+roll:'')+(flat?' + '+flat:'')+(adj?sgn(adj)+' Con':'')+(cl.length>1?' ÷ '+cl.length:'')+' = <b>+'+gain+'</b> (max '+CUR.hpMax+')</div>');
+  nar('After '+weeks+' week'+(weeks>1?'s':'')+' of hard training you are now '+(title||('level '+t[i]))+'.');
+  hud();
+}
+function trainBody(){
+  const rows=trainingRows();
+  if(!rows.length){const nx=xpNext(CUR);return '<div class="empty" style="padding:8px 0">You have nothing new to learn yet.'+(nx?' Next level at '+nx.toLocaleString()+' XP (you have '+xpTotal(CUR).toLocaleString()+').':'')+'</div>';}
+  return '<div style="font-size:13px;color:var(--tx3);margin-bottom:6px">Training takes 1d3 weeks and costs 1,500 gp × your current level (OSRIC 1.5.6).</div>'+
+    rows.map((r,k)=>'<div class="row"><span class="nm">'+cap(r.cls.replace('-',' '))+' '+r.from+' → '+(r.from+1)+(r.ready>r.from+1?' <span style="color:var(--tx3);font-size:12px">(ready for '+r.ready+')</span>':'')+'</span><span class="pr">'+r.cost.toLocaleString()+' gp</span><button class="buy" data-train="'+k+'"'+(ADNDPurse.equivGP(purse(CUR))<r.cost?' disabled title="Not enough coin"':'')+'>Train</button></div>').join('');
+}
+// trader buys gems and jewellery at their value (appraisal is not modelled yet)
+function sellBody(){
+  const t=(CUR.items||[]).filter(i=>i.treasure==='gem'||i.treasure==='jewellery');
+  if(!t.length)return '';
+  return '<div class="cat">YOUR GEMS AND JEWELLERY</div>'+t.map((i,k)=>'<div class="row"><span class="nm">'+ESC(i.name)+'</span><span class="pr">'+(+i.value).toLocaleString()+' gp</span><button class="buy" data-sell="'+k+'">Sell</button></div>').join('');
+}
+function sellItem(k){
+  const t=(CUR.items||[]).filter(i=>i.treasure==='gem'||i.treasure==='jewellery'),i=t[k];if(!i)return;
+  CUR.items=CUR.items.filter(x=>x!==i);const p=purse(CUR);p.gp+=+i.value||0;setPurse(CUR,p);saveChar(CUR);logl('Sold '+ESC(i.name)+' for '+(+i.value).toLocaleString()+' gp.');hud();
+}
+
 // ── windows ──
 const win=$('win');
 function closeWin(){win.classList.remove('on');openPlace=null;}
@@ -1314,16 +1488,18 @@ function bindClose(){win.querySelectorAll('[data-close]').forEach(b=>b.onclick=c
 function openPlaceWin(p,tab){
   openPlace=p;
   if(p.kind==='inn'){
-    const T=tab||'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['rumours','Rumours'],['hire','Hire']].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+    const T=tab||'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['train','Training'+(canTrain()?' ●':'')],['rumours','Rumours'],['hire','Hire']].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
     const unpriced=n=>'<div class="row"><span class="nm">'+n+'</span><span class="pr">[PRICE]</span><button class="buy" disabled title="The GM has not set this price yet">Take</button></div>';
     let body;
     if(T==='room')body=unpriced('Common room, one night')+unpriced('Private room, one night')+'<div class="row"><span class="nm">Stable and feed a horse</span><span class="pr">[PRICE]</span><button class="buy" disabled>No horse</button></div>';
     else if(T==='food')body=unpriced('Hot meal')+unpriced('Ale, a tankard')+unpriced('Wine, a cup');
+    else if(T==='train')body=trainBody();
     else if(T==='rumours')body='<div class="empty" style="padding:8px 0">The innkeeper shrugs. “Quiet of late.” <br>(No rumours written yet.)</div>';
     else body='<div class="empty" style="padding:8px 0">Nobody here is looking for work tonight. <br>(Hirelings come in a later update.)</div>';
     const hurt=+(CUR.hpCurrent||CUR.hpMax||0)<+(CUR.hpMax||0);
     winShell(p.name,p.greet,body,'<div class="note">'+(hurt?'You are hurt. Resting a full day heals by the OSRIC rest rule — use Rest (6).':'You are unhurt.')+'</div>'+pursFoot(),tabs);
-    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();return;
+    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();
+    win.querySelectorAll('[data-train]').forEach(b=>b.onclick=()=>{const r=trainingRows()[+b.dataset.train];if(r){trainOne(r);openPlaceWin(p,'train');}});return;
   }
   if(p.kind==='shop'){
     const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/')[0].trim();
@@ -1331,9 +1507,10 @@ function openPlaceWin(p,tab){
     const cats={};L.items.forEach(it=>{(cats[it.category]=cats[it.category]||[]).push(it);});
     const nm={armor:'Armour',shield:'Shields',weapon:'Weapons',ranged:'Missile weapons',ammo:'Ammunition',supply:'Supplies'};
     const g=ADNDPurse.equivGP(purse(CUR));
-    const body=Object.keys(cats).map(k=>'<div class="cat">'+(nm[k]||cap(k)).toUpperCase()+'</div>'+cats[k].map(it=>'<div class="row"><span class="nm">'+ESC(it.name)+'</span><span class="pr">'+ESC(it.cost)+' gp</span><button class="buy" data-buy="'+ESC(k)+':'+ESC(it.id)+'"'+(+it.cost>g?' disabled title="Not enough coin"':'')+'>Buy</button></div>').join('')).join('')||'<div class="empty">Nothing for sale.</div>';
+    const body=(p.id==='trader'?sellBody():'')+Object.keys(cats).map(k=>'<div class="cat">'+(nm[k]||cap(k)).toUpperCase()+'</div>'+cats[k].map(it=>'<div class="row"><span class="nm">'+ESC(it.name)+'</span><span class="pr">'+ESC(it.cost)+' gp</span><button class="buy" data-buy="'+ESC(k)+':'+ESC(it.id)+'"'+(+it.cost>g?' disabled title="Not enough coin"':'')+'>Buy</button></div>').join('')).join('')||'<div class="empty">Nothing for sale.</div>';
     winShell(p.name,p.greet,body,pursFoot(),'',440);bindClose();
     win.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{const [cat,id]=b.dataset.buy.split(':');const it=L.items.find(x=>x.category===cat&&x.id===id);if(it)buyItem(it,p);});
+    win.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>{sellItem(+b.dataset.sell);openPlaceWin(p);});
   }
 }
 function buyItem(it,p){
@@ -1347,7 +1524,8 @@ function buyItem(it,p){
   if(cat==='armor'||cat==='shield'){CUR.ac=(+(CUR.acBase||10))+(+(CUR.acDexAdj||0))+(+(CUR.acMagAdj||0))+(+(CUR.acShieldAdj||0));CUR.acShieldless=(+(CUR.acBase||10))+(+(CUR.acDexAdj||0))+(+(CUR.acMagAdj||0));CUR.acRear=(+(CUR.acBase||10))+(+(CUR.acMagAdj||0));}
   if(!CUR.items)CUR.items=[];
   const ex=CUR.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo'));
-  if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);else CUR.items.push({name:it.name,qty:(it.qty||1),weight:Math.round((it.weight||0)*10),location:'',notes:cat});
+  const per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100;    // stored per unit, in coins (10 to the pound)
+  if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);else CUR.items.push({name:it.name,qty:(it.qty||1),weight:per,location:'',notes:cat});
   saveChar(CUR);
   say('local','<div><b style="color:var(--npc)">'+ESC(p.npc||'Shopkeeper')+':</b> “'+ESC(it.name)+' — '+ESC(cost)+' gp. Good choice.”</div>');
   logl('Bought '+ESC(it.name)+' for '+ESC(cost)+' gp.');
@@ -1367,8 +1545,15 @@ function openWin(kind){
   }
   if(kind==='inv'){
     const items=(c.items||[]).filter(i=>i&&i.name);
-    winShell('Inventory',items.length+' items carried',items.length?items.map(i=>'<div class="row"><span class="nm">'+ESC(i.name)+'</span><span class="pr">'+(+i.qty>1&&!/\(\d+/.test(i.name)?'×'+ESC(i.qty):'')+'</span>'+(/torch/i.test(i.name)?'<button class="buy" data-torch>'+(torchLit?'Put out':'Light')+'</button>':'')+'</div>').join(''):'<div class="empty">Your pack is empty.</div>',pursFoot(),'',380);
-    bindClose();const t=win.querySelector('[data-torch]');if(t)t.onclick=()=>{toggleTorch();if(!CB)openWin('inv');else openWin('inv');};return;
+    const L=loadInfo(),pu=purse(c),pend=pendingValue();
+    const coinRows=['pp','gp','ep','sp','cp'].filter(k=>pu[k]).map(k=>'<div class="row"><span class="nm">'+pu[k].toLocaleString()+' '+k+'</span><span class="pr" style="color:var(--tx3)">'+Math.round(pu[k]/10)+' lb</span>'+(CB?'':'<button class="btn" data-dropc="'+k+'">Drop…</button>')+'</div>').join('');
+    winShell('Inventory',items.length+' items carried · '+Math.round(L.w/10)+' lb · '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'")':''),
+      (coinRows?'<div class="cat">COIN</div>'+coinRows:'')+'<div class="cat">PACK</div>'+(items.length?items.map((i,n)=>'<div class="row"><span class="nm">'+ESC(i.name)+(i.value?' <span style="color:var(--tx3);font-size:12px">'+(+i.value).toLocaleString()+' gp</span>':'')+'</span><span class="pr">'+(+i.qty>1&&!/\(\d+/.test(i.name)?'×'+ESC(i.qty):'')+'</span>'+(/torch/i.test(i.name)?'<button class="buy" data-torch>'+(torchLit?'Put out':'Light')+'</button>':'')+(i.treasure&&!CB?'<button class="btn" data-dropi="'+n+'">Drop</button>':'')+'</div>').join(''):'<div class="empty">Your pack is empty.</div>')+
+      (pend?'<div class="note" style="margin-top:8px">Treasure worth '+pend.toLocaleString()+' gp will count as experience once you bring it to Hommlet.</div>':''),pursFoot(),'',420);
+    bindClose();const t=win.querySelector('[data-torch]');if(t)t.onclick=()=>{toggleTorch();openWin('inv');};
+    win.querySelectorAll('[data-dropi]').forEach(b=>b.onclick=()=>{dropHere({item:items[+b.dataset.dropi]});openWin('inv');});
+    win.querySelectorAll('[data-dropc]').forEach(b=>b.onclick=async()=>{const k=b.dataset.dropc;const v=await GCCDialog.prompt('Drop coins',{intro:'How many '+k+' do you leave here? You have '+purse(CUR)[k].toLocaleString()+'.',placeholder:String(purse(CUR)[k]),okText:'Drop'});const n=Math.floor(+v||0);if(n>0)dropHere({coin:k,n});openWin('inv');});
+    return;
   }
   if(kind==='map'){
     winShell('Hommlet','Click a place to walk there','<canvas id="bigmap" width="520" height="520" style="width:520px;height:520px;cursor:pointer;border:1px solid var(--brd2)"></canvas>',pursFoot(),'',552);bindClose();

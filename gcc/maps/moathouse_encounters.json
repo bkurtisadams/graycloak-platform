@@ -1,7 +1,7 @@
 {
   "format": "gcc-encounters/1",
   "scene": "moathouse",
-  "notes": "Positions are grid squares (x, y) on the 52x42 moathouse map. Change a 'type' to any id in adnd-monsters.js (e.g. snake-giant-adder). hp is optional: set it to fix a monster's hit points, otherwise they are rolled. 'outdoors': true measures the encounter distance in yards (OSRIC 1.6.1).",
+  "notes": "Positions are grid squares (x, y) on the 52x42 moathouse map. Change a 'type' to any id in adnd-monsters.js (e.g. snake-giant-adder). hp is optional: set it to fix a monster's hit points, otherwise they are rolled. 'outdoors': true measures the encounter distance in yards (OSRIC 1.6.1). 'lair': true means the group is in its lair: when it is beaten, its lair loot class is rolled into a hoard at 'hoard' {x, y}. The bandits here are an outpost, not their lair (OSRIC brigands' lair is Hoard 1).",
   "groups": [
     {
       "id": "frogs",
@@ -52,7 +52,8 @@
           "y": 20.5
         }
       ],
-      "outdoors": true
+      "outdoors": true,
+      "lair": false
     },
     {
       "id": "rats",
@@ -115,7 +116,14 @@
           "y": 21.5,
           "hp": 24
         }
-      ]
+      ],
+      "lair": true,
+      "hoard": {
+        "x": 34.5,
+        "y": 24.5,
+        "name": "The ogre's heap of furs",
+        "found": "Under the ogre's stinking heap of furs you find its hoard."
+      }
     },
     {
       "id": "snake",

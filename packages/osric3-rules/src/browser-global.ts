@@ -25,6 +25,11 @@ import {
   getStrengthWeightAllowance,
   getWisdomDisplayProfile,
   splitMulticlassExperienceAward,
+  evaluateEncumbrance,
+  getHitDiceAtLevel,
+  HIT_DIE_PROGRESSION,
+  getLevelTitle,
+  getExperienceThreshold,
 } from './index.js';
 
 export const GraycloakOSRIC3 = Object.freeze({
@@ -54,6 +59,11 @@ export const GraycloakOSRIC3 = Object.freeze({
   getCharismaDisplayProfile,
   getRuleSourceRecord,
   listRuleSourceRecords,
+  evaluateEncumbrance,
+  getHitDiceAtLevel,
+  HIT_DIE_PROGRESSION,
+  getLevelTitle,
+  getExperienceThreshold,
 });
 
 Object.assign(globalThis, { GraycloakOSRIC3 });
