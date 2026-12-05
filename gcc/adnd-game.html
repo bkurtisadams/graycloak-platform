@@ -219,13 +219,14 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=5608a5e8"></script>
 <script src="adnd-purse.js?v=79a6957f"></script>
-<script src="adnd-monsters.js?v=7b5ece84"></script>
+<script src="adnd-monsters.js?v=00000000"></script>
 <script>
-// adnd-game.html v0.2.0 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
+// adnd-game.html v0.2.1 — 2026-12-05 — lobby + world screen for the AD&D/OSRIC game
 // v0.1.1: dark dialogs; lobby Delete records a sync tombstone; duplicate copies labelled with save date.
 // v0.2.0: several scenes (Hommlet, the moathouse) with levels and stairs; hidden and locked doors;
 //         walking opens doors on the way; monsters placed from encounter files; fights where you stand.
-window.GCC_VERSION='adnd-game v0.2.0';
+// v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
+window.GCC_VERSION='adnd-game v0.2.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -349,8 +350,8 @@ let PLACES=[];
 const HOMMLET_PLACES=[
   {id:'wench',name:'Inn of the Welcome Wench',x:34.6,y:49.4,kind:'inn',greet:'The innkeeper wipes his hands and looks you over.',npc:'Innkeeper',hello:'“Welcome, traveller. A bed, a meal, or news of the road?”'},
   {id:'smith',name:'Blacksmith',x:51.4,y:46.3,kind:'shop',shop:'blacksmith',greet:'Heat rolls off the forge. The smith sets down his hammer.',npc:'Smith',hello:'“Arms and armour, made right here. What do you need?”'},
-  {id:'trader',name:"Trader's establishment",x:38.6,y:16.5,kind:'shop',shop:'general',greet:'Shelves of rope, lamps and sacks line the walls.',npc:'Trader',hello:'“Supplies for the road? You won’t find better prices this side of Verbobonc.”'},
-  {id:'druid',name:"Druid's dwelling",x:60.2,y:66.2,kind:'shop',shop:'temple',greet:'Herbs hang drying from the rafters.',npc:'Druid',hello:'“Healing has its price, and its season. What ails you?”'},
+  {id:'trader',name:"Trader's establishment",x:37.2,y:19.2,kind:'shop',shop:'general',greet:'Shelves of rope, lamps and sacks line the walls.',npc:'Trader',hello:'“Supplies for the road? You won’t find better prices this side of Verbobonc.”'},
+  {id:'druid',name:"Druid's dwelling",x:59.9,y:67.9,kind:'shop',shop:'temple',greet:'Herbs hang drying from the rafters.',npc:'Druid',hello:'“Healing has its price, and its season. What ails you?”'},
   {id:'road',name:'Road out of Hommlet',label:'Road out of Hommlet →',x:97.5,y:50.4,kind:'exit'}
 ];
 const MOATHOUSE_PLACES=[
@@ -618,7 +619,9 @@ function goToPlace(p){
   if(!cell){
     const seen=reachable(),N=S.cols;let pick=null,bd=1e9;
     S.doors.forEach(d=>{if(d.kind==='window'||!doorState[d.id])return;const [mx,my]=doorMid(d);
-      let touches=false;for(let dy=-1;dy<=1&&!touches;dy++)for(let dx=-1;dx<=1&&!touches;dx++)if(bldgAt(mx+dx*.8,my+dy*.8)===b)touches=true;
+      // a door belongs to the building if any of its squares lies within ~2 squares of the door
+      // (diagonal and L-shaped buildings have few fully-inside squares next to their doors)
+      let touches=false;for(let cy=Math.floor(my)-2;cy<=Math.floor(my)+2&&!touches;cy++)for(let cx=Math.floor(mx)-2;cx<=Math.floor(mx)+2&&!touches;cx++)if(bldgAt(cx+.5,cy+.5)===b&&Math.hypot(cx+.5-mx,cy+.5-my)<=2.3)touches=true;
       if(!touches)return;
       for(let cy=Math.floor(my)-2;cy<=Math.floor(my)+2;cy++)for(let cx=Math.floor(mx)-2;cx<=Math.floor(mx)+2;cx++){if(cx<0||cy<0||cx>=N||cy>=S.rows||!seen[cy*N+cx])continue;const dd=Math.hypot(cx+.5-mx,cy+.5-my);if(dd<1.6&&dd<bd){bd=dd;pick={d,cell:[cx,cy]};}}});
     if(!pick){toast('You can\u2019t find a way in.');return;}
