@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>OD&amp;D Combat Tester: Grid</title>
+<title>OD&amp;D game</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
@@ -1225,14 +1225,15 @@ function pickEnemy(t) {
 }
 
 /* ---------- melee ---------- */
-const inMeleeLastRound = (t, exceptId) => ml.inMeleeLastRound(state, t, exceptId);function strikeCard(res, atk, def, facing) {
-  if (res.immune) return `<div class="line note">${esc(res.caption)}</div>`;
+const inMeleeLastRound = (t, exceptId) => ml.inMeleeLastRound(state, t, exceptId);function strikeCard(res, atk, def, facing, named = false) {
+  const who = named ? `${nameSpan(atk)} \u00b7 ` : "";
+  if (res.immune) return `<div class="line note">${who}${esc(res.caption)}</div>`;
   const prof = combatProfile(atk);
   const w = prof.profileAttack ? "natural attack" : (WEAPON_LABEL[prof.weaponId] ?? prof.weaponId).toLowerCase();
   const where = facing && facing !== "front" ? `, from the ${FACING_LABEL[facing]}` : "";
   const wl = `${w}${atk.weaponBroken && !combatProfile(atk).profileAttack ? ", broken" : ""}`;
   const need = res.toHitNumber;
-  if (!res.dice.length) return `<div class="line sum">${esc(wl)}${where} \u00b7 needs ${need}</div><div class="line note">${atk.weaponBroken && !combatProfile(atk).profileAttack ? "no blows: his weapon is broken" : "no blows thrown (parrying)"}</div>`;
+  if (!res.dice.length) return `<div class="line sum">${who}${esc(wl)}${where} \u00b7 needs ${need}</div><div class="line note">${atk.weaponBroken && !combatProfile(atk).profileAttack ? "no blows: his weapon is broken" : "no blows thrown (parrying)"}</div>`;
   const lines = res.dice.map((d) => {
     const mods = []; if (d.bonus) mods.push(d.bonus > 0 ? `+${d.bonus}` : `${d.bonus}`); if (d.parried) { const pm = (d.roll ?? []).reduce((x, y) => x + y, 0) + (d.bonus ?? 0) - d.effective; mods.push(`\u2212${pm > 0 ? pm : 2} parry`); }
     const out = d.hit ? `<span class="hit">hit, ${d.damage} damage</span>` : "miss";
@@ -1243,14 +1244,15 @@ const inMeleeLastRound = (t, exceptId) => ml.inMeleeLastRound(state, t, exceptId
   const odds = same ? `${m0 ? `, ${m0 > 0 ? "+" : "\u2212"}${Math.abs(m0)}` : ""} (${pct2d6(need, m0)}%${n > 1 ? " each" : ""})` : ` (${pct2d6(need, 0)}% unmodified)`;
   const hits = res.dice.filter((d) => d.hit), dmg = hits.reduce((x, d) => x + (d.damage ?? 0), 0);
   const out = hits.length ? `<span class="hit">${n > 1 ? `${hits.length} hit` : "hit"}, ${dmg} damage</span>` : `<b>${n > 1 ? "all miss" : "miss"}</b>`;
-  return `<div class="line sum">${esc(wl)}${where}${n > 1 ? ` \u00b7 ${n} blows` : ""} \u00b7 needs ${need}${odds} \u00b7 ${out} <details class="dice"><summary>show dice</summary><div>${lines}</div></details></div>`;
+  return `<div class="line sum">${who}${esc(wl)}${where}${n > 1 ? ` \u00b7 ${n} blows` : ""} \u00b7 needs ${need}${odds} \u00b7 ${out} <details class="dice"><summary>show dice</summary><div>${lines}</div></details></div>`;
 }
 /** Render a package log card ({ title, note, items }) as HTML. */
 function renderCard(card) {
   const title = (card.title ?? []).map((g) => g.fig != null ? nameSpan(byId(g.fig)) : g.aside != null ? ` <span class="note">${esc(g.aside)}</span>` : esc(g.text ?? "")).join("");
   if (card.note) return `<div class="card note">${title}</div>`;
   if (card.volleyOnly) return volleyCard(card.items[0].volley);
-  const items = (card.items ?? []).map((it) => it.strike ? strikeCard(it.strike.res, byId(it.strike.atkId), byId(it.strike.defId), it.strike.facing) : `<div class="line${it.hit ? " hit" : ""}">${esc(it.text)}</div>`).join("");
+  const named = new Set((card.items ?? []).filter((it) => it.strike).map((it) => it.strike.atkId)).size > 1;
+  const items = (card.items ?? []).map((it) => it.strike ? strikeCard(it.strike.res, byId(it.strike.atkId), byId(it.strike.defId), it.strike.facing, named) : `<div class="line${it.hit ? " hit" : ""}">${esc(it.text)}</div>`).join("");
   return `<div class="card">${title ? `<div class="who">${title}</div>` : ""}${items}</div>`;
 }
 const nameSpan = (f) => `<span class="${f.side === "A" ? "a" : "b"}">${esc(f.name)}</span>`;
@@ -1600,7 +1602,7 @@ function adoptView(v) {
    combat-grid.html?c=<game> for everyone: the game record says who is a referee; odd/?c= sends you here once you're in.
    The game document says which fight is live; every page opens it in place, and shows the lobby on the stage when none is. */
 const TABLE = new URLSearchParams(location.search).has("c");
-if (TABLE) document.body.classList.add("table"); // a player's table has no Setup: setTableRole hides it once the role is known
+if (TABLE) { document.body.classList.add("table"); const ph = document.querySelector("#log .empty"); if (ph) ph.textContent = "Nothing said yet."; } else document.title = "OD&D combat tester"; // a player's table has no Setup: setTableRole hides it once the role is known
 const table = { cid: new URLSearchParams(location.search).get("c") ?? "", chars: [], folders: [], adSearch: "", adSort: (() => { try { return localStorage.getItem("odd.adSort") || "name"; } catch { return "name"; } })(), adClosed: (() => { try { return new Set(JSON.parse(localStorage.getItem("odd.adClosed") || "[]")); } catch { return new Set(); } })(), game: null, presence: {}, fights: null, menuFor: null, setup: false, lobbyChat: null, here: null };
 const isRefOf = (g, uid) => !!g && !!uid && (g.refereeUid === uid || (g.referees ?? []).includes(uid));
 const ONLINE_MS = 3 * 60 * 1000;
@@ -1807,12 +1809,20 @@ let rosterReady = false;
 const DAY_MS = 86400000;
 const campDay = (g = table.game) => (g?.clock ? g.clock.day + Math.max(0, Math.floor((Date.now() - g.clock.at) / DAY_MS)) : g?.day ?? 1);
 const charDay = (c) => (c.day == null ? campDay() : !c.under && (c.doing === "road" || c.doing === "encounter") ? c.day : Math.max(c.day, campDay()));
+function playedChar() {
+  const inFight = online.api?.fight && state.phase !== "setup" ? myFigs().find((f) => f.charId)?.charId : null;
+  const id = inFight ?? lobby.view?.id ?? (PLAYER ? lobby.lastChar : null), pc = id ? charOf(id) : null;
+  return pc && pc.status === "ready" ? pc : null;
+}
+const dayText = () => { const pc = playedChar(); return pc ? `${pc.name}: day ${charDay(pc)}` : `Campaign day ${campDay()}`; };
 function renderDay() {
   const el = $("#dayChip"); if (!el) return;
   el.hidden = !TABLE || !table.game; if (el.hidden) return;
-  const day = campDay(), week = Math.floor((day - 1) / 7) + 1;
-  el.textContent = `Campaign day ${day} \u00b7 week ${week}`;
-  el.title = "The campaign day: a day of actual time is a day of game time. A party out in the wilderness keeps its own days; a dungeon expedition takes a week.";
+  // Kurt (6 Dec 2026): the header shows the day of the character being played; each party keeps its own time
+  const played = playedChar();
+  const day = played ? charDay(played) : campDay(), week = Math.floor((day - 1) / 7) + 1;
+  el.textContent = played ? `${played.name} \u00b7 day ${day} \u00b7 week ${week}` : `Campaign day ${day} \u00b7 week ${week}`;
+  el.title = played ? `${played.name}'s own day. Each party keeps its own time; the campaign day is ${campDay()} (a day of actual time is a day of game time).` : "The campaign day: a day of actual time is a day of game time. A party out in the wilderness keeps its own days; a dungeon expedition takes a week.";
 }
 setInterval(renderDay, 300000);
 /* ---------- pass 6 (approved boards 5-7, 24 Oct 2026): the campaign board, one row per character ---------- */
@@ -1882,7 +1892,7 @@ function renderPlayerOnboarding(el, g, uid) {
       <div>You're in Langstead, a village a day's walk from the ruin of Fosscraig. Before you roll a character, say who you are to the others.</div>
       <label class="ls-field">Your name in the game <input id="lsName" maxlength="60" value="${esc(me.name ?? "")}"></label>
       <div class="ls-field"><span>Your colour <span class="note">(taken ones are left out)</span></span>
-      <div class="ls-sw">${fv.PLAYER_COLOURS.filter((c) => !taken.has(c)).map((c) => `<button type="button" data-ls-col="${c}" class="${c === colour ? "on" : ""}" style="background:${c}" aria-label="colour ${c}"></button>`).join("")}</div></div>
+      <div class="ls-sw">${fv.PLAYER_COLOURS.filter((c) => !taken.has(c)).map((c) => `<button type="button" data-ls-col="${c}" class="${c === colour ? "on" : ""}" style="background:${c} !important" aria-label="colour ${c}"></button>`).join("")}</div></div>
       ${lobby.error ? `<div class="rs-err">${esc(lobby.error)}</div>` : ""}
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><button class="done" id="lsGo" ${lobby.busy ? "disabled" : ""}>Continue to roll a character</button><span class="note">You can change these later from the Players tab.</span></div></div>`;
     el.querySelectorAll("[data-ls-col]").forEach((b) => b.addEventListener("click", () => { lobby.colour = b.dataset.lsCol; el.querySelectorAll("[data-ls-col]").forEach((x) => x.classList.toggle("on", x === b)); }));
@@ -2017,7 +2027,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.709.00";
+const BUILD = "v1.710.00";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.577.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -2279,7 +2289,8 @@ function hexMapHtml(c, uid) {
   const rivers = riv.paths.map((d) => `<path d="${d}" fill="none" stroke="#4e7391" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#8fb2cf" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`).join("") + riv.lone.map((k) => { const { x, y } = wl.toPixel(wl.parse(k), SZ); return `<circle cx="${x}" cy="${y}" r="6" fill="#8fb2cf" stroke="#4e7391" stroke-width="1.5"/>`; }).join("");
   const tracks = trk.paths.map((d) => `<path d="${d}" fill="none" stroke="rgba(255,250,235,.85)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#8a6a3c" stroke-width="2.4" stroke-dasharray="7 5" stroke-linecap="round" stroke-linejoin="round"/>`).join("");
   const fords = keys.filter((k) => H[k].ford).map((k) => { const { x, y } = wl.toPixel(wl.parse(k), SZ); return `<use href="#symFord" x="${x + 14}" y="${y + 14}"/>`; }).join("");
-  const places = keys.filter((k) => H[k].place).map((k) => { const h = H[k], { x, y } = wl.toPixel(wl.parse(k), SZ), pl = world.places[h.place] ?? {}; return `<use href="${wmap.symbolFor(pl.kind ?? h.kind)}" x="${x}" y="${y - 8}"/><text x="${x}" y="${y + 22}" font-size="12" text-anchor="middle" font-family="Courier Prime, monospace" font-weight="700" fill="#1f2b38" stroke="#fbfdfe" stroke-width="3" paint-order="stroke">${esc(h.place)}${h.rumoured ? "?" : ""}</text>`; }).join("");
+  const wide = keys.length > 120;
+  const places = keys.filter((k) => H[k].place).map((k) => { const h = H[k], { x, y } = wl.toPixel(wl.parse(k), SZ), pl = world.places[h.place] ?? {}; return `<use href="${wmap.symbolFor(pl.kind ?? h.kind)}" x="${x}" y="${y - 8}"/><text x="${x}" y="${y + (wide ? 30 : 22)}" font-size="${wide ? 22 : 12}" text-anchor="middle" font-family="Courier Prime, monospace" font-weight="700" fill="#1f2b38" stroke="#fbfdfe" stroke-width="${wide ? 5 : 3}" paint-order="stroke">${esc(h.place)}${h.rumoured ? "?" : ""}</text>`; }).join("");
   const realms = world.full && world.laidOut && !asPlayers ? wmap.realmLabelsSvg(SZ) : "";
   const sp = c ? partyFor(c.id) : null, rc = reachOf(sp);
   const lit = rc ? Object.keys(rc.hexes).map((k) => `<polygon points="${wmap.polyOf(k, SZ)}" fill="rgba(245,215,138,.2)" stroke="#e0a400" stroke-width="2"/>`).join("") : "";
@@ -2309,7 +2320,7 @@ function hexMapHtml(c, uid) {
   const pending = !PLAYER ? (world.parties ?? []).filter((pt) => pt.encounter).length : 0;
   const refereeToggle = PLAYER ? "" : ` · <button type="button" id="wRefMap" aria-expanded="${refereeOpen}" aria-controls="wRefPanel">${refereeOpen ? "Hide referee’s map" : "Referee’s map"}${pending ? ` (${pending} pending)` : ""}</button>`;
   const refereePanel = PLAYER ? "" : `<section id="wRefPanel" class="w-card w-ref-card" aria-label="Referee’s map" ${refereeOpen ? "" : "hidden"}>${refereeOpen ? refereeMapCard(uid) + hexPanelHtml(c, uid) : ""}</section>`;
-  return `<div class="w-map hex" data-w-fit="${minX},${minY},${maxX - minX},${maxY - minY}">${svg}<div class="w-tip" id="wTip" hidden></div>${partyPopHtml(byHex, sp)}${key}<div class="w-crumb">Campaign day ${campDay()} \u00b7 5 miles a hex \u00b7 a move is a day${world.full && !asPlayers ? "" : ` \u00b7 ${keys.length} hexes known`} \u00b7 <a href="#" id="wFit">fit</a> \u00b7 <a href="#" id="wKey">${world.showKey ? "hide the key" : "key"}</a>${!PLAYER && c ? ` \u00b7 <a href="#" id="wAll">every party</a>` : ""}${PLAYER ? "" : ` \u00b7 <a href="#" id="wDay" title="Move the campaign's calendar on">advance the day</a>`}${toggle}${refereeToggle}</div></div>${card ? `<div class="w-card enc">${card}</div>` : ""}${refereePanel}`;
+  return `<div class="w-map hex" data-w-fit="${minX},${minY},${maxX - minX},${maxY - minY}">${svg}<div class="w-tip" id="wTip" hidden></div>${partyPopHtml(byHex, sp)}${key}<div class="w-crumb">${esc(dayText())} \u00b7 5 miles a hex \u00b7 a move is a day${world.full && !asPlayers ? "" : ` \u00b7 ${keys.length} hexes known`} \u00b7 <a href="#" id="wFit">fit</a> \u00b7 <a href="#" id="wKey">${world.showKey ? "hide the key" : "key"}</a>${!PLAYER && c ? ` \u00b7 <a href="#" id="wAll">every party</a>` : ""}${PLAYER ? "" : ` \u00b7 <a href="#" id="wDay" title="Move the campaign's calendar on">advance the day</a>`}${toggle}${refereeToggle}</div></div>${card ? `<div class="w-card enc">${card}</div>` : ""}${refereePanel}`;
 }
 /** A party is on the kingdom map while any of its members is out of town; in town it is inside the town's scene. */
 const onRoad = (pt) => pt.members.some((m) => m.doing !== "town");
@@ -2427,7 +2438,7 @@ function hexPanelHtml(c, uid) {
   const h = world.hexes[k], t = wl.TERRAIN[h.t] ?? wl.TERRAIN.clear, here = table.chars.filter((x) => x.status === "ready" && x.doing !== "dead" && hexKeyOf(x) === k).map((x) => esc(x.name)).join(", ");
   const facts = `<div class="w-fact"><span>cost</span><b>${Number.isFinite(wl.hexCost(h)) ? wl.hexCost(h) : "\u2014"}${h.track ? " (track)" : h.ford ? " (ford)" : ""}</b><span>lost</span><b>${t.lost ? `on 1\u2013${t.lost}` : "never"}</b><span>monster</span><b>on ${t.encounter === 6 ? "a 6" : `${t.encounter}\u20136`}</b><span>here</span><b>${here || "\u2014"}</b>${h.rumoured ? `<span>known</span><b>by rumour only</b>` : ""}</div>`;
   const pm = world.paint.mode, armed = world.paint.t;
-  const paint = !PLAYER && !world.asPlayers ? `<div class="w-act"><h4>Paint <small class="note">(the referee's key; players see it when they walk it)</small></h4><div class="row"><button data-w-mode="hex" class="${pm === "hex" ? "on" : ""}" title="Paint the selected hex">This hex</button><button data-w-mode="brush" class="${pm === "brush" ? "on" : ""}" title="Pick a terrain, then drag over the map">Brush</button><button data-w-mode="fill" class="${pm === "fill" ? "on" : ""}" title="Pick a terrain, then click a hex to fill its region">Fill</button></div><div class="row">${Object.keys(TERRAIN_FILL).filter((x) => x !== "city" && x !== "unknown").map((x) => `<button data-w-paint="${x}" class="${pm === "hex" ? (h.t === x ? "on" : "") : (armed === x ? "on" : "")}">${x}</button>`).join("")}</div>${pm !== "hex" ? `<div class="note">${armed ? `${pm === "brush" ? "Drag over the map to paint" : "Click a hex to fill its region with"} ${armed}.` : "Pick a terrain."}</div>` : ""}<div class="row"><button data-w-paint="track" class="${h.track ? "on" : ""}">track</button><button data-w-paint="ford" class="${h.ford ? "on" : ""}">ford</button><button data-w-paint="place">${h.place ? `place: ${esc(h.place)}` : "name a place"}</button></div></div>` : "";
+  const paint = !PLAYER && !world.asPlayers ? `<div class="w-act"><h4>Paint <small class="note">(the referee's key; players see it when they walk it)</small></h4><div class="row"><button data-w-mode="hex" class="${pm === "hex" ? "on" : ""}" title="Paint the selected hex">This hex</button><button data-w-mode="brush" class="${pm === "brush" ? "on" : ""}" title="Pick a terrain, then drag over the map">Brush</button><button data-w-mode="fill" class="${pm === "fill" ? "on" : ""}" title="Pick a terrain, then click a hex to fill its region">Fill</button></div><div class="row">${Object.keys(TERRAIN_FILL).filter((x) => x !== "city" && x !== "unknown").map((x) => `<button data-w-paint="${x}" class="${pm === "hex" ? (h.t === x ? "on" : "") : (armed === x ? "on" : "")}">${x}</button>`).join("")}</div>${pm !== "hex" ? `<div class="note">${armed ? `${pm === "brush" ? "Drag over the map to paint" : "Click a hex to fill its region with"} ${armed}.` : "Pick a terrain."}</div>` : ""}<div class="row"><button data-w-paint="track" class="${h.track ? "on" : ""}">track</button><button data-w-paint="ford" class="${h.ford ? "on" : ""}">ford</button><button data-w-paint="place">${h.place ? `place: ${esc(h.place)}` : "name a place"}</button>${h.place ? `<button data-w-paint="hidden" class="${h.hidden ? "on" : ""}" title="Hidden: players see this place only when they enter its hex, or when a rumour names it">hidden</button>` : ""}</div></div>` : "";
   return `<div class="w-act"><h3>${hexNo(k)} <small>${esc(h.t)}${h.track ? " \u00b7 track" : ""}${h.ford ? " \u00b7 ford" : ""}${h.place ? ` \u00b7 ${esc(h.place)}` : ""}</small></h3>${facts}${paint}</div>`;
 }
 /* ---------- pass 9 (approved board 11): the encounter prompt ---------- */
@@ -2493,7 +2504,7 @@ function bindHexMap(el, c, uid) {
         if (!h && !to) return;
         plan.innerHTML = to ? `<polyline points="${[sp.hex, ...to.path].map((s) => { const q = wl.toPixel(s, HEX_SZ); return `${q.x},${q.y}`; }).join(" ")}" fill="none" stroke="#b3362b" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>` : "";
         const facts = h ? `${h.t}${h.track ? ", track" : ""}${h.ford ? ", ford" : ""}${h.place ? ` \u00b7 ${h.place}${h.rumoured ? "?" : ""}` : ""} \u00b7 ${Number.isFinite(wl.hexCost(h)) ? `cost ${wl.hexCost(h)}` : "no crossing on foot"}` : "unknown country";
-        const walk = to ? ` \u00b7 walk here: ${Math.min(to.spent, rc.allowance)} of ${rc.allowance} moved${h ? "" : " if it is clear going"}` : k === here && h?.place && sceneAt(h.place) && walker ? ` \u00b7 click to ${sceneAt(h.place).kind === "dungeon" ? "enter the dungeon" : `enter ${h.place}`}` : "";
+        const walk = to ? ` \u00b7 walk here: ${Math.min(to.spent, rc.allowance)} of ${rc.allowance} moved${h ? "" : " if the going is clear; harder going stops the walk short"}` : k === here && h?.place && sceneAt(h.place) && walker ? ` \u00b7 click to ${sceneAt(h.place).kind === "dungeon" ? "enter the dungeon" : `enter ${h.place}`}` : "";
         tip.textContent = `${hexNo(k)} \u00b7 ${facts}${walk}`; tip.hidden = false;
         poly.classList.add("hover");
       });
@@ -2567,9 +2578,9 @@ function bindHexMap(el, c, uid) {
       });
     }
     el.querySelectorAll("[data-w-paint]").forEach((b) => b.addEventListener("click", async () => {
-      if (world.paint.mode !== "hex" && ["track", "ford", "place"].includes(b.dataset.wPaint) === false) { world.paint.t = b.dataset.wPaint; renderLobbyStage(); return; } // arm the brush or the fill
+      if (world.paint.mode !== "hex" && ["track", "ford", "place", "hidden"].includes(b.dataset.wPaint) === false) { world.paint.t = b.dataset.wPaint; renderLobbyStage(); return; } // arm the brush or the fill
       const k = v.sel, h = world.hexes[k] ?? {}, what = b.dataset.wPaint, { q, r } = wl.parse(k); let patch;
-      if (what === "track") patch = { track: !h.track }; else if (what === "ford") patch = { ford: !h.ford };
+      if (what === "track") patch = { track: !h.track }; else if (what === "ford") patch = { ford: !h.ford }; else if (what === "hidden") patch = { hidden: !h.hidden };
       else if (what === "place") { const name = prompt("Name the place here (blank to remove):", h.place ?? ""); if (name == null) return; const kind = name.trim() ? (prompt("village, town, city, abbey, castle or ruin?", world.places[name.trim()]?.kind ?? "village") ?? "village") : null; patch = { place: name.trim() || null, kind }; }
       else patch = { t: what };
       const res = await worldOp("paint", { q, r, ...patch }); if (res.ok) await loadWorld(true);
@@ -2866,9 +2877,9 @@ function bindDelve(el, V, sp, reach) {
   if (delve.focusMo) { el.querySelector(`.ps-ch[data-mo="${CSS.escape(delve.focusMo)}"]`)?.focus(); delve.focusMo = null; }
   $("#dvAsPlayers")?.addEventListener("change", (ev) => { delve.asPlayers = ev.target.checked; delve.vb = null; delve.userVb = false; renderLobbyStage(); });
   const svg = $("#dvSvg"), stage = el.querySelector(".dg-stage"), tip = $("#dgTip"), S = dmap.CELL;
-  const ext = dmap.seenExtent(V), key = `${ext.x},${ext.y},${ext.w},${ext.h}`;
+  const ext = dmap.seenExtent(V, 2), key = `${ext.x},${ext.y},${ext.w},${ext.h}`;
   const inView = (vb) => sp && sp.at.x * S >= vb.x && sp.at.x * S <= vb.x + vb.w && sp.at.y * S >= vb.y && sp.at.y * S <= vb.y + vb.h;
-  if (!delve.vb || (delve.fitFor !== key && !delve.userVb) || !inView(delve.vb)) { const w = Math.max(ext.w, 30 * S), h = Math.max(ext.h + 6 * S, 20 * S); delve.vb = { x: ext.x - (w - ext.w) / 2, y: ext.y - (h - ext.h) / 2, w, h }; delve.fitFor = key; delve.userVb = false; }
+  if (!delve.vb || (delve.fitFor !== key && !delve.userVb) || !inView(delve.vb)) { const w = Math.max(ext.w, 16 * S), h = Math.max(ext.h + 2 * S, 10 * S); delve.vb = { x: ext.x - (w - ext.w) / 2, y: ext.y - (h - ext.h) / 2, w, h }; delve.fitFor = key; delve.userVb = false; }
   const apply = () => svg.setAttribute("viewBox", `${delve.vb.x} ${delve.vb.y} ${delve.vb.w} ${delve.vb.h}`);
   apply();
   svg.addEventListener("wheel", (ev) => { ev.preventDefault(); const c = dmap.cellAt(svg, ev), vb = delve.vb, z = ev.deltaY > 0 ? 1.15 : 1 / 1.15; const w = Math.min(V.width * S * 1.5, Math.max(80, vb.w * z)), h = vb.h * (w / vb.w); delve.vb = { x: c.px - (c.px - vb.x) * (w / vb.w), y: c.py - (c.py - vb.y) * (h / vb.h), w, h }; delve.userVb = true; apply(); }, { passive: false });
@@ -5154,7 +5165,7 @@ function showArrival(e) {
 function chatLine(e, live = false) {
   const kind = chatKind(e), mine = kind === "ruling" || !(e.to && e.to !== "all");
   if (kind === "ruling" && PLAYER) return;
-  const to = mine ? "" : ` <span class="note">to ${esc(e.toName ?? "")}</span>`;
+  const to = mine ? "" : ` <span class="note">${e.toName ? `to ${esc(e.toName)}` : "\u00b7 private"}</span>`;
   const body = e.roll ? `rolls ${esc(e.roll.expr)}: <span class="roll">[${e.roll.dice.join(", ")}]</span> = <b>${e.roll.total}</b>` : esc(e.text ?? "");
   const html = `<div class="chat k-${esc(kind)}${mine ? "" : " private"}" data-chat="${esc(e.id ?? "")}"><span style="color:${esc(e.color ?? "var(--ink)")};font-weight:700">${e.as ? esc(e.as) : esc(e.person)}</span>${e.as && e.as !== e.person ? ` <span class="note">(${esc(e.person)})</span>` : ""}${to}${e.roll ? " " : ": "}${body}</div>`;
   $("#log").querySelector(".empty")?.remove();
@@ -5849,7 +5860,7 @@ $("#mini").addEventListener("click", (e) => {
   cam.x = (e.clientX - b.left) / b.width * W * PX; cam.y = (e.clientY - b.top) / b.height * H * PX; applyView();
 });
 window.addEventListener("resize", () => { applyView(); renderActionBar(); });
-if (window.ResizeObserver) new ResizeObserver(() => applyView()).observe($("#wrap"));
+if (window.ResizeObserver) { let lastH = 0; new ResizeObserver(([e]) => { const h = e.contentRect.height, jump = lastH && Math.abs(h - lastH) > 40; lastH = h; if (jump && online.on && state.phase === "fight") fitFight(); else applyView(); }).observe($("#wrap")); }
 { let open = true; try { open = localStorage.getItem("odd.logOpen") !== "0"; } catch {} if (!open) setLogOpen(false); }
 
 state.walls = buildWalls("room");

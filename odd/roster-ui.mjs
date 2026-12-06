@@ -102,7 +102,7 @@ export function ownershipHtml(rs, ch, { members, people, referees = [], showGm =
 export const FOLDER_COLOURS = ["#d4a017", "#b45309", "#b91c1c", "#be185d", "#6d28d9", "#1d4ed8", "#0f766e", "#15803d", "#475569"];
 export function folderHtml(f) {
   return `<label class="ow-row"><b>Name</b><input id="fdName" maxlength="60" value="${esc(f?.name ?? "New Folder")}"></label>
-    <div class="fd-cols"><b>Colour</b><span>${["", ...FOLDER_COLOURS].map((c) => `<button type="button" class="fd-col${(f?.color ?? "") === c ? " on" : ""}" data-fcol="${c}" style="background:${c || "transparent"}" title="${c || "none"}">${c ? "" : "\u2205"}</button>`).join("")}</span></div>
+    <div class="fd-cols"><b>Colour</b><span>${["", ...FOLDER_COLOURS].map((c) => `<button type="button" class="fd-col${(f?.color ?? "") === c ? " on" : ""}" data-fcol="${c}" style="background:${c || "transparent"} !important" title="${c || "none"}">${c ? "" : "\u2205"}</button>`).join("")}</span></div>
     <div class="rs-err" id="fdErr"></div><button type="button" class="primary ow-save" data-fd-save>\u{1F4BE} ${f?.id ? "Update Folder" : "Create Folder"}</button>`;
 }
 

@@ -63,7 +63,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.709.00";
+export const SERVER_BUILD = "v1.710.00";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -130,15 +130,16 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
   /** The kingdom from the generator (pass 14), the referee's painting on top; the old radius-5 key if the generator isn't there. */
   const layOut = (painted) => (WM ? WM.generateWestmark({ seed: 1, overrides: painted ?? {} }).hexes : W.fullMap());
   /** What the players know at the start: the home village and its ring of six, from the map as laid out. */
-  const knownOf = (h, rumoured = false) => ({ t: h.t, ...(h.place ? { place: h.place } : {}), ...(h.ford ? { ford: true } : {}), ...(h.track ? { track: true } : {}), ...(rumoured ? { rumoured: true } : {}) });
+  const knownOf = (h, rumoured = false, far = false) => ({ t: h.t, ...(h.place && !(far && h.hidden) ? { place: h.place } : {}), ...(h.ford ? { ford: true } : {}), ...(h.track ? { track: true } : {}), ...(rumoured ? { rumoured: true } : {}), ...(far ? { far: true } : {}) });
   const startingKnowledge = (hexes) => { const home = PLACES[W.WESTMARK.home], out = {}; for (const h of [home, ...W.ring(home)]) { const k = W.key(h.q, h.r); if (hexes[k]) out[k] = knownOf(hexes[k]); } return out; };
-  const learn = (known, map, h, { rumoured = false } = {}) => {
+  // Kurt (6 Dec 2026): a party sees its own hex and the six around it; a place the referee marks hidden shows only from its own hex or a rumour
+  const learn = (known, map, h, { rumoured = false, far = false } = {}) => {
     const k = W.key(h.q, h.r), real = map.hexes[k]; if (!real) return;
     const cur = known.hexes[k];
-    if (cur && !cur.rumoured) return;
-    known.hexes[k] = { t: real.t, ...(real.place ? { place: real.place } : {}), ...(real.ford ? { ford: true } : {}), ...(real.track ? { track: true } : {}), ...(rumoured ? { rumoured: true } : {}) };
+    if (cur && (far || (!cur.rumoured && !cur.far))) return;
+    known.hexes[k] = knownOf(real, rumoured, far);
   };
-  const learnRing = (known, map, h) => { learn(known, map, h); for (const n of W.ring(h)) learn(known, map, n); };
+  const learnRing = (known, map, h) => { learn(known, map, h); for (const n of W.ring(h)) learn(known, map, n, { far: true }); };
 
   async function handle({ uid, data }) {
     const { op, cid } = data ?? {};
@@ -204,10 +205,11 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           if (data.t != null) { next.t = data.t; patch.t = data.t; }
           if (data.track != null) { next.track = !!data.track; patch.track = !!data.track; }
           if (data.ford != null) { next.ford = !!data.ford; patch.ford = !!data.ford; }
+          if (data.hidden != null) { next.hidden = !!data.hidden; patch.hidden = !!data.hidden; }
           if (data.place !== undefined) { if (data.place) { next.place = String(data.place).slice(0, 40); next.kind = ["village", "town", "ruin", "castle", "city", "abbey"].includes(data.kind) ? data.kind : "village"; } else { delete next.place; delete next.kind; } patch.place = next.place ?? ""; patch.kind = next.kind ?? ""; }
-          if (!next.track) delete next.track; if (!next.ford) delete next.ford;
+          if (!next.track) delete next.track; if (!next.ford) delete next.ford; if (!next.hidden || !next.place) delete next.hidden;
           map.hexes[k] = next; map.painted[k] = patch; last = next;
-          if (known.hexes[k]) known.hexes[k] = knownOf(next, !!known.hexes[k].rumoured);
+          if (known.hexes[k]) known.hexes[k] = knownOf(next, !!known.hexes[k].rumoured, !!known.hexes[k].far);
         }
         map.paintedAt = now();
         tx.set(p.map, clean(map)); tx.set(p.known, clean(known));
@@ -218,7 +220,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         if (!ref) return refuse("forbidden", "only the referee lays out the map");
         if (!WM) return refuse("bad-request", "the generator isn't deployed");
         map.hexes = layOut(map.painted ?? {}); map.laidOut = true; map.laidOutAt = now();
-        for (const k of Object.keys(known.hexes)) { if (map.hexes[k]) known.hexes[k] = knownOf(map.hexes[k], !!known.hexes[k].rumoured); else delete known.hexes[k]; }
+        for (const k of Object.keys(known.hexes)) { if (map.hexes[k]) known.hexes[k] = knownOf(map.hexes[k], !!known.hexes[k].rumoured, !!known.hexes[k].far); else delete known.hexes[k]; }
         tx.set(p.map, clean(map)); tx.set(p.known, clean(known));
         return { ok: true, hexes: Object.keys(map.hexes).length };
       }
@@ -594,7 +596,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         for (let i = 0; i < 3; i++) {
           const st = W.pursuitStep({ faster: enc0.speed === "slower", woodsOrSwamp, dirD6: d6(), catchD100: rollDie(100), onD6: d6() });
           const next = W.neighbour(at, st.direction), nh = map.hexes[W.key(next.q, next.r)];
-          if (nh) { at = next; learn(known, map, next); } // the party runs a hex in the pursuit's direction (the referee's map's edge stops it)
+          if (nh) { at = next; learnRing(known, map, next); } // the party runs a hex in the pursuit's direction (the referee's map's edge stops it)
           restOwed += st.restOwed; steps++;
           log2.push(`Pursuit ${steps}: ${st.direction}${nh ? "" : " (the map ends; stood)"}, ${st.chance ? `caught on ${st.chance}: ` : "they cannot catch you: "}${st.caught ? "caught!" : "not yet"}${st.continues ? ", they keep on" : st.caught ? "" : ", they give up"}.`);
           if (st.caught) { caught = true; break; }
@@ -670,9 +672,8 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         const walk = W.walkPath({ from: h0, path, spent: spent0, hexAt });
         if (!walk.path.length) return refuse("bad-request", walk.reason === "unmapped" ? "the referee hasn't mapped that far" : walk.reason === "water" ? "the sea: no crossing on foot" : walk.reason === "spent" ? "not enough of the day left for that hex: make camp" : "no way there from here");
-        for (const step of walk.path) learn(known, map, step);
+        for (const step of walk.path) learnRing(known, map, step);
         const end = walk.end, endHex = hexAt(end), endPlace = endHex?.place ?? null, village = !!endPlace && placeInfo(endPlace)?.kind === "village";
-        if (village) learnRing(known, map, end);
         const where = endPlace ?? W.TERRAIN[endHex?.t ?? "clear"].label;
         const spent = lost ? Math.max(walk.spent, allowance) : walk.spent;
         // the day's walk is one line in the Journal, added to as the party goes on (the action bar counts the day's march)

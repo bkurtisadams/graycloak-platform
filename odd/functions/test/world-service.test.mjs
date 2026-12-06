@@ -61,6 +61,25 @@ test("the map: players know the home village and its ring; the referee sees the 
   assert.ok(g.store.docs.has(g.p.map) && g.store.docs.has(g.p.known), "seeded on first use");
 });
 
+test("sight: walking shows the six hexes around each step; a hidden place shows only from its own hex", async () => {
+  const g = game(); const id = await brom(g);
+  assert.equal((await g.call("kurt", { op: "paint", q: 3, r: -3, place: "Wolf Den", kind: "ruin", hidden: true })).ok, true);
+  assert.equal((await g.call("kurt", { op: "paint", q: 2, r: -3, place: "Old Cairn", kind: "ruin" })).ok, true);
+  g.setDice(1);
+  const r = await g.call("bob", { op: "move", ids: [id], dir: "NE" });
+  assert.equal(r.ok, true, r.error); assert.equal(r.place, "Fosscraig");
+  let known = g.store.docs.get(g.p.known).hexes;
+  assert.ok(known["3,-3"]?.far && !known["3,-3"].place, "a hidden place doesn't show from the next hex");
+  assert.equal(known["2,-3"]?.place, "Old Cairn", "an open place shows from the next hex");
+  g.setDice(1);
+  assert.equal((await g.call("bob", { op: "camp", id })).ok, true);
+  g.setDice(1, 1, 1, 1);
+  const r2 = await g.call("bob", { op: "move", ids: [id], path: [{ q: 3, r: -3 }] });
+  assert.equal(r2.ok, true, r2.error);
+  known = g.store.docs.get(g.p.known).hexes;
+  assert.equal(known["3,-3"].place, "Wolf Den", "entering its hex finds it"); assert.ok(!known["3,-3"].far);
+});
+
 test("walking: a day toward Fosscraig by the track arrives; the hexes become known; the end-of-day check can bring a monster", async () => {
   const g = game(); const id = await brom(g);
   g.setDice(1); // lost? (clear never)
@@ -78,7 +97,7 @@ test("walking: a day toward Fosscraig by the track arrives; the hexes become kno
   ch = g.store.docs.get(`oddCampaigns/c1/characters/${id}`);
   assert.equal(ch.doing, "encounter"); assert.equal(ch.daysWalked, 1); assert.equal(ch.dayMoved, 0);
   const known = g.store.docs.get(g.p.known).hexes;
-  assert.equal(known["1,-1"].t, "clear"); assert.equal(known["2,-2"].place, "Fosscraig"); assert.ok(!known["3,-3"], "a ruin doesn't teach its ring");
+  assert.equal(known["1,-1"].t, "clear"); assert.equal(known["2,-2"].place, "Fosscraig"); assert.ok(known["3,-3"]?.far, "the party sees the six hexes around where it stands");
   assert.equal((await g.call("bob", { op: "move", ids: [id], dir: "N" })).code, "bad-request", "an encounter waits on the referee");
   assert.equal((await g.call("bob", { op: "resolve", id })).code, "forbidden");
   assert.equal((await g.call("kurt", { op: "resolve", id })).ok, true);
