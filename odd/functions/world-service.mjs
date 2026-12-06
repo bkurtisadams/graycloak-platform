@@ -63,7 +63,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.711.00";
+export const SERVER_BUILD = "v1.711.01";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -604,7 +604,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         if (!walks) return refuse("forbidden", "the party's leader answers for it");
         const unopened = !enc0.fid || camp.live?.fid !== enc0.fid; // a fight that couldn't be opened, or one from before the game opened them, may be stood again
-        if (enc0.choice && !ref && !(op === "stand" && unopened && ["stand", "attacked", "caught"].includes(enc0.outcome))) return refuse("bad-request", `the party already chose to ${enc0.choice}: the referee has it`);
+        if (enc0.choice && !ref && !(op === "stand" && unopened && ["stand", "attacked", "caught", "parley"].includes(enc0.outcome))) return refuse("bad-request", `the party already chose to ${enc0.choice}: the referee has it`);
         if (op === "stand" && !unopened) return refuse("bad-request", "the fight is on already");
         if (op === "parley" && enc0.parleyed) return refuse("bad-request", "the party has hailed them already: run, or stand");
         if (op === "stand") {

@@ -242,6 +242,12 @@ test("the meeting outdoors (6 Dec 2026): a hostile hail opens the fight; wary le
   r = await g2.call("bob", { op: "parley", id: id2 }); assert.equal(r.outcome, "wary");
   assert.equal((await g2.call("bob", { op: "parley", id: id2 })).code, "bad-request", "one hail");
   r = await g2.call("bob", { op: "stand", id: id2 }); assert.equal(r.ok, true, r.error); assert.ok(r.fid, "standing opens the fight");
+  // an encounter left by the old code (hailed, waiting on the referee, no fight) may be stood again
+  const g3 = game({ withFights: true }); const id3 = await brom(g3);
+  r = (await walkDay(g3, "bob", id3, { dir: "NE" }, [1], MEET)).c; assert.equal(r?.encounter?.kind, "Goblins");
+  const k3 = `oddCampaigns/c1/characters/${id3}`, old3 = g3.store.docs.get(k3);
+  g3.store.docs.set(k3, { ...old3, encounter: { ...old3.encounter, choice: "parley", outcome: "parley", reaction: { result: "negative" } } });
+  r = await g3.call("bob", { op: "stand", id: id3 }); assert.equal(r.ok, true, r.error); assert.ok(r.fid, "the old hailed encounter opens its fight");
 });
 
 test("a titled man on the road (Book III): the Lord's band is rolled at the meeting and waits for the fight", async () => {
