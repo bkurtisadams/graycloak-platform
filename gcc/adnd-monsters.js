@@ -1,4 +1,5 @@
-// adnd-monsters.js v0.5.0 - 2026-12-05
+// adnd-monsters.js v0.6.0 - 2026-12-06
+// v0.6.0: register() for stat blocks made at run time (road encounters from adnd-bestiary.js).
 // v0.5.0: orc, giant spider, grey ooze for the abbey (from 1e figures, to check against the GMG).
 // v0.4.0: spell tags — align, person, undead (see TAGS).
 // OSRIC 3.0 monster statistics (Gamemaster Guide, Chapter Ten), browser global.
@@ -93,5 +94,8 @@
     return M ? M.xp[0] + M.xp[1] * (hpMax || 0) : 0;
   }
 
-  window.ADNDMonsters = { MONSTERS, get: id => MONSTERS[id] || null, rollDice, rollHp, xpFor };
+  // register(id, M): a stat block made at run time (adnd-road.js builds one from adnd-bestiary.js for each road encounter)
+  function register(id, M) { MONSTERS[id] = M; return M; }
+
+  window.ADNDMonsters = { MONSTERS, get: id => MONSTERS[id] || null, rollDice, rollHp, xpFor, register };
 })();

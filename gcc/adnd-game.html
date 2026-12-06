@@ -235,18 +235,23 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 </div>
 
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-data.js?v=0c5f929b"></script>
+<script src="gcc-data.js?v=66c5718d"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=1e5a9f39"></script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=5608a5e8"></script>
-<script src="adnd-purse.js?v=79a6957f"></script>
-<script src="adnd-monsters.js?v=5382e15f"></script>
+<script src="adnd-purse.js?v=2019b2dd"></script>
+<script src="adnd-monsters.js?v=3e9996fc"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
-<script src="adnd-retinue.js?v=753a4e65"></script>
+<script src="adnd-retinue.js?v=eda9f41d"></script>
+<script src="adnd-bestiary.js?v=f605bb94"></script>
+<script src="adnd-road.js?v=7724080a"></script>
 <script>
 // adnd-game.html v0.12.1 — 2026-12-06
+// v0.13.0: road encounters from the world map (adnd-road.js): a battlefield drawn from the hex's terrain, the monsters from the
+//         OSRIC bestiary (adnd-bestiary.js) at the encounter distance, Fight / Parley / Flee (DMG pursuit and evasion), lair
+//         hoards and carried loot, then back to the journey.
 // v0.12.1: a Large creature fighting in less than 10 ft of width is cramped: −2 to hit, −2 on saves, AC 2 worse (GM ruling).
 // v0.12.0: battle lines (OSRIC 1.6.11.2): "March in a battle line" puts the company in ranks of three behind you where the
 //         passage and their weapons allow; a line whose weapons need more than 10 ft is refused with the reason (GM ruling).
@@ -315,7 +320,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.12.1';
+window.GCC_VERSION='adnd-game v0.13.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -494,7 +499,7 @@ async function loadScene(sc,lv){
     if(R.roofs)ROOFS=await loadImg(R.roofs).catch(()=>null);
     UNDER=L.id==='2nd-floor'?await loadImg(SCENES[sc].ground):null;
   }else{
-    LV=null;S=R;S.stairs=[];PLACES=HOMMLET_PLACES;UNDER=null;
+    LV=null;S=R;S.stairs=[];PLACES=sc==='hommlet'?HOMMLET_PLACES:[];UNDER=null;
     ROOM=new Int16Array(S.cols*S.rows);let ri=0;(S.rooms&&S.rooms.rle||[]).forEach(([v,n])=>{ROOM.fill(v,ri,ri+n);ri+=n;});
     ROOFS=S.roofs?await loadImg(S.roofs).catch(()=>null):null;
   }
@@ -731,7 +736,7 @@ function walkTo(tx,ty,then){
   };
   walking=requestAnimationFrame(step);return true;
 }
-function savePos(){sj(posKey(CUR),{fx:tok.x/100,fy:tok.y/100,level:LV});try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}}
+function savePos(){if(SC==='road')return;sj(posKey(CUR),{fx:tok.x/100,fy:tok.y/100,level:LV});try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}}
 let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
@@ -793,7 +798,7 @@ $('vp').addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('mousedown',e=>{if(e.button===2){drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y};follow=false;}});
 window.addEventListener('mousemove',e=>{if(!drag)return;const z=PX*cam.z;cam.x=drag.cx-(e.clientX-drag.x)/z;cam.y=drag.cy-(e.clientY-drag.y)/z;draw();});
 window.addEventListener('mouseup',()=>{drag=null;});
-cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(.45,Math.min(1.8,cam.z*(e.deltaY<0?1.12:1/1.12)));draw();},{passive:false});
+cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(SC==='road'?.22:.45,Math.min(1.8,cam.z*(e.deltaY<0?1.12:1/1.12)));draw();},{passive:false});
 cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
   if(gmTeleport&&!CB){gmTeleportTo(x,y);return;}
@@ -855,6 +860,7 @@ function doSearch(){
   logl('Searched: 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g);
 }
 function leaveTown(p){
+  if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
   if(recovering()){recoveringWin();return;}
   if(SC==='moathouse'){travelTo('hommlet',{x:95.5,y:50.5},'You follow the overgrown track back west to Hommlet.');return;}
   if(SC==='abbey'){travelTo('hommlet',{x:95.5,y:50.5},'You leave the abbey and take the forest paths west, out of the Gnarley and back along the road to Hommlet.');return;}
@@ -1121,7 +1127,7 @@ function startCombat(g,pick){
   if(CB)return;if(SCOUT_PICK)scoutToggle();cancelAnimationFrame(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
-  const foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=24&&canCome(f):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
+  const reach=g.preset?200:24,foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=reach&&(g.preset||canCome(f)):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
@@ -1129,6 +1135,8 @@ function startCombat(g,pick){
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
   const intro=again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
+  // a road encounter (adnd-road.js) has already rolled surprise and placed the foes at the encounter distance
+  if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
   const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,foeBase=rf<=2?rf:0,pcS=Math.max(0,pcBase-dx);
@@ -1138,6 +1146,7 @@ function startCombat(g,pick){
     (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':'')+'. ':'')+
     (foeBase?'They are surprised for '+foeBase+' segment'+(foeBase>1?'s':'')+'. ':'')+(!pcS&&!foeBase?'Neither side is surprised.':''));
   placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
+  }
   CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;
   const segs=Math.max(CB.sur.pc,CB.sur.foe);
   if(segs&&CB.sur.pc!==CB.sur.foe){CB.inSurprise=true;CB.sseg=0;nextSurpriseSeg();}else newRound();
@@ -1523,7 +1532,7 @@ function awardXP(n){      // new levels need training first (PG 1.5.6)
 // ── falling (1.6.6): unconscious at 0, dead at −10. GM ruling for a lone character: found and carried to the inn,
 //    healed by bed rest to 1 hp, a coma of 1–6 turns, then a week of rest before anything strenuous. ──
 function pcDown(by){
-  if(!CB)return;const h=curHp();saveFoes();
+  if(!CB)return;const h=curHp();saveFoes();if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
   if(h<=-10){if(RET){RET.members=[];saveRet();}card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');nar('Everything goes dark, and stays dark.');endCombat();
     setTimeout(async()=>{await GCCDialog.alert?GCCDialog.alert('Your character has died','The GM can restore them by setting their hit points on the character sheet.'):0;show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},900);return;}
   if(by!=='company'){const r=payOvercome();if(r.xp)sys('Experience for the foes you overcame before falling: <b>'+r.mine+'</b>.');
@@ -1562,7 +1571,8 @@ function restDays(n){
     if(s>=28&&hp<mx){gained+=mx-hp;hp=mx;}}
   addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);restAllies(n);return gained;
 }
-function endCombat(){if(!CB)return;settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();}
+function endCombat(){if(!CB)return;settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();
+  if(SC==='road'&&window.ADNDRoad)setTimeout(()=>ADNDRoad.afterCombat(),300);}
 // ── combat display ──
 function renderInit(){
   if(!CB){$('initbar').classList.remove('on');return;}
@@ -1622,7 +1632,7 @@ function swapBar(on){
       '<span style="width:16px"></span><button class="wide" data-cact="end">End turn <span style="color:var(--tx3);font-family:Alegreya,serif">· Space</span></button>';
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
   else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;$('leave-btn').onclick=()=>{const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
-    $('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
+    $('leave-btn').textContent=SC==='road'?'Continue the journey':SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
     $('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}
   renderWield();barState();
 }
@@ -3151,6 +3161,7 @@ async function gmJump(sc,lv){
   try{if(q.get('gm')==='1')localStorage.setItem(GM_KEY,'1');else if(q.get('gm')==='0')localStorage.removeItem(GM_KEY);}catch(e){}
   $('gm-btn').style.display=isGM()?'':'none';
   const act=localStorage.getItem(ACTIVE_KEY);
+  if(q.get('road')&&act&&window.ADNDRoad&&ADNDRoad.pending()){ADNDRoad.begin(act).then(ok=>{if(!ok)enterWorld(act);});return;}
   if(q.get('enter')&&act&&roster().some(c=>String(c._id)===String(act))){enterWorld(act);return;}
   show('lobby');renderLobby();
 })();

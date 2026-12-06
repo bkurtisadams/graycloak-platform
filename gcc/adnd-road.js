@@ -1,0 +1,351 @@
+// adnd-road.js v0.1.0 - 2026-12-06
+// Road and wilderness encounters for adnd-game.html. The world map (greyhawk-map.html) stages a rolled encounter in
+// localStorage 'gcc-road-encounter' and opens adnd-game.html?enter=1&road=1; this file builds a battlefield from the
+// hex's terrain, puts the monsters at the encounter distance, and offers the player Fight / Parley / Flee.
+// The outcome goes back in 'gcc-road-result' and the world map carries on (or ends) the journey.
+// Rules: monster statistics OSRIC 3.0 GMG ch. 10 (adnd-bestiary.js, number from "No. Encountered", "Lair Chance");
+// surprise and encounter distance as the game's fights (OSRIC); pursuit and evasion: DMG "Pursuit and Evasion of
+// Pursuit" (GM rulings, Dec 2026: average intelligence and up pursue 50% of the time; a semi-intelligent or lesser
+// monster pursues 80%; low intelligence by numbers 20/40/80%). Loaded before the game's own script; every function
+// here runs after the game has booted, so it can use the game's globals.
+(function () {
+  'use strict';
+  const KEY = 'gcc-road-encounter', RES = 'gcc-road-result';
+  const COLS = 100, ROWS = 70, SQ = 16;
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
+  const store = p => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} };
+
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const dice = (expr, r) => { const m = String(expr).match(/(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?/); if (!m) { const n = parseInt(expr, 10); return isNaN(n) ? null : n; }
+    let t = 0; for (let i = 0; i < +m[1]; i++) t += 1 + Math.floor(r() * +m[2]); return t + (m[3] ? (m[3] === '-' ? -1 : 1) * +m[4] : 0); };
+
+  // OSRIC GMG Table 2.1.4A, base XP and XP per hp by hit dice (used when a stat block gives a range or no figure)
+  const XP_TABLE = [[0, 5, 1], [1, 10, 1], [2, 30, 1], [3, 50, 2], [4, 75, 3], [5, 110, 4], [6, 160, 6], [7, 225, 8], [8, 350, 10], [9, 600, 12], [10, 700, 13],
+    [11, 900, 14], [12, 1200, 16], [13, 1500, 17], [14, 1800, 18], [15, 2100, 19], [16, 2400, 20], [17, 2700, 23], [18, 3000, 25], [19, 3500, 28], [20, 4000, 30], [21, 4500, 33]];
+  const xpByTable = hd => { const r = XP_TABLE[Math.max(0, Math.min(21, hd))]; return [r[1], r[2]]; };
+
+  const TERRAIN = {
+    plains: { k: 'plains', label: 'open plains', evade: -50, grass: '#9aa060', trees: 0.01 }, clear: { k: 'plains', label: 'open country', evade: -50, grass: '#a3a56c', trees: 0.01 },
+    desert: { k: 'desert', label: 'desert', evade: -50, grass: '#d8c08a', rocks: 0.01 }, barrens: { k: 'barrens', label: 'scrub and rough ground', evade: 10, grass: '#b59f72', rocks: 0.03, scrub: 0.08 },
+    hills: { k: 'hills', label: 'hills', evade: 10, grass: '#a4a067', rocks: 0.02, hills: true }, swamp: { k: 'swamp', label: 'marsh', evade: 10, grass: '#7d8a5a', pools: 0.05 },
+    forest: { k: 'forest', label: 'forest', evade: 30, grass: '#7f8f52', trees: 0.15 }, hardwood: { k: 'forest', label: 'forest', evade: 30, grass: '#7f8f52', trees: 0.15 },
+    conifer: { k: 'forest', label: 'pine forest', evade: 30, grass: '#6f7f4c', trees: 0.16, pine: true }, jungle: { k: 'forest', label: 'jungle', evade: 30, grass: '#5f7a40', trees: 0.22 },
+    forest_hills: { k: 'forest', label: 'wooded hills', evade: 30, grass: '#8a9258', trees: 0.12, hills: true }, mountains: { k: 'mountains', label: 'mountains', evade: 30, grass: '#9b8e76', rocks: 0.07, hills: true },
+  };
+  const terrainOf = t => TERRAIN[t] || TERRAIN.plains;
+
+  // ── the monster ──
+  function monsterFor(P, r) {
+    const B = window.ADNDBestiary, id = B && B.find(P.monster || '');
+    const e = id ? B.get(id) : null;
+    let M;
+    if (e && (e.hd || e.hp) && e.attacks && e.attacks.length) {
+      let hd = e.hd ? Object.assign({}, e.hd) : { hitDice: 0, modifier: null, bonus: 0 };
+      if (e.hdRange) hd = { hitDice: e.hdRange[0] + Math.floor(r() * (e.hdRange[1] - e.hdRange[0] + 1)), modifier: null, bonus: 0 };
+      const xp = e.xp || (e.xpByHd && e.xpByHd[hd.hitDice]) || xpByTable(hd.hitDice + (hd.modifier === 'plus' ? 1 : 0));
+      M = { name: shortName(e.name), book: e.name, page: e.page, ac: e.ac != null ? e.ac : 7, hd, hp: e.hp, move: e.move || e.fly || e.swim || 90,
+        attacks: e.attacks.map(a => ({ name: a.name, dmg: a.byWeapon ? '1d6' : a.dmg })), xp, morale: e.morale != null ? e.morale : null,
+        size: ({ H: 'L', G: 'L' })[e.size] || e.size || 'M', infravision: /infravision/i.test(e.senses || ''), loot: e.loot && Object.keys(e.loot).length ? e.loot : null,
+        lairChance: e.lair || 0, int: e.int || '', noEnc: e.noEnc || '', source: 'osric' };
+    } else {
+      const mm = P.mm || {};
+      const hdm = String(mm.hitDice || '1').match(/^(\d+)\s*([+-])?\s*(\d+)?/);
+      const hd = hdm ? { hitDice: +hdm[1], modifier: hdm[2] ? (hdm[2] === '+' ? 'plus' : 'minus') : null, bonus: +(hdm[3] || 0) } : { hitDice: 1, modifier: null, bonus: 0 };
+      const n = Math.max(1, parseInt(mm.attacks, 10) || 1), dmg = (String(mm.damage || '1d6').match(/\d+d\d+(?:[+-]\d+)?/) || ['1d6'])[0];
+      M = { name: shortName(mm.name || P.monster || 'Monster'), book: (mm.name || P.monster) + ' (Monster Manual — not in OSRIC)', ac: parseInt(mm.armorClass, 10) || 7, hd,
+        move: parseInt(mm.move, 10) || 90, attacks: Array.from({ length: n }, () => ({ name: 'attack', dmg })), xp: xpByTable(hd.hitDice), morale: null,
+        size: /large/i.test(mm.size || '') ? 'L' : /small/i.test(mm.size || '') ? 'S' : 'M', infravision: false, loot: null,
+        lairChance: parseInt(mm.lairProbability, 10) || 0, int: mm.intelligence || '', noEnc: mm.numberAppearing || '', source: 'mm' };
+    }
+    return M;
+  }
+  function shortName(n) {
+    let s = String(n).replace(/\s*\(.*$/, '');
+    const m = s.match(/^(.*?),\s*(.*)$/);
+    if (m) s = m[2] + ' ' + m[1];
+    return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  }
+  function plural(s, n) {
+    if (n === 1) return s.toLowerCase();
+    const w = s.toLowerCase();
+    if (/(man)$/.test(w)) return w.replace(/man$/, 'men');
+    if (/wolf$/.test(w)) return w.replace(/wolf$/, 'wolves');
+    if (/[^aeiou]y$/.test(w)) return w.replace(/y$/, 'ies');
+    if (/(s|x|ch|sh)$/.test(w)) return w + 'es';
+    return w + 's';
+  }
+  function intScore(t) {
+    const nums = (String(t).match(/\d+/g) || []).map(Number);
+    if (nums.length) return Math.min(...nums);
+    if (/non/i.test(t)) return 0; if (/animal/i.test(t)) return 1; if (/semi/i.test(t)) return 2; if (/low/i.test(t)) return 5; return 8;
+  }
+
+  // ── the battlefield ──
+  function buildMap(P, M, r) {
+    const T = terrainOf(P.terrain), blocked = new Uint8Array(COLS * ROWS), walls = [], deco = [];
+    const sx = 32, sy = 35, road = P.hasRoad;
+    const roadY = x => sy + 5 * Math.sin((x - sx) / 17 + P.phase);
+    const nearRoad = (x, y) => road && Math.abs(y - roadY(x)) < 2.6;
+    const keepClear = (x, y) => Math.hypot(x - sx, y - sy) < 4 || nearRoad(x, y);
+    const put = (x, y) => { blocked[y * COLS + x] = 1; };
+    for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+      if (keepClear(x + .5, y + .5)) continue;
+      const v = r();
+      if (T.trees && v < T.trees) { put(x, y); walls.push([x + .15, y + .15, x + .85, y + .85, 'wall'], [x + .85, y + .15, x + .15, y + .85, 'wall']); deco.push(['tree', x, y]); }
+      else if (T.rocks && v < T.rocks) { put(x, y); walls.push([x + .2, y + .5, x + .8, y + .5, 'fence'], [x + .5, y + .2, x + .5, y + .8, 'fence']); deco.push(['rock', x, y]); }
+      else if (T.scrub && v < T.scrub) deco.push(['scrub', x, y]);
+    }
+    if (T.pools) for (let i = 0; i < Math.round(COLS * ROWS * T.pools / 9); i++) {
+      const cx = 3 + Math.floor(r() * (COLS - 6)), cy = 3 + Math.floor(r() * (ROWS - 6)), w = 2 + Math.floor(r() * 3), h = 1 + Math.floor(r() * 3);
+      if (Math.hypot(cx - sx, cy - sy) < 7 || nearRoad(cx, cy)) continue;
+      for (let y = cy; y < cy + h; y++) for (let x = cx; x < cx + w; x++) put(x, y);
+      walls.push([cx, cy, cx + w, cy, 'fence'], [cx + w, cy, cx + w, cy + h, 'fence'], [cx + w, cy + h, cx, cy + h, 'fence'], [cx, cy + h, cx, cy, 'fence']);
+      deco.push(['pool', cx, cy, w, h]);
+    }
+    walls.push([0, 0, COLS, 0, 'wall'], [COLS, 0, COLS, ROWS, 'wall'], [COLS, ROWS, 0, ROWS, 'wall'], [0, ROWS, 0, 0, 'wall']);
+    return { T, blocked, walls, deco, start: { x: sx + .5, y: sy + .5 }, roadY: road ? roadY : null };
+  }
+  function paint(map, P, r) {
+    const cv = document.createElement('canvas'); cv.width = COLS * SQ; cv.height = ROWS * SQ;
+    const c = cv.getContext('2d'), T = map.T;
+    c.fillStyle = T.grass; c.fillRect(0, 0, cv.width, cv.height);
+    for (let i = 0; i < 260; i++) { c.globalAlpha = .09; c.fillStyle = r() < .5 ? '#000' : '#fff';
+      c.beginPath(); c.ellipse(r() * cv.width, r() * cv.height, 20 + r() * 70, 10 + r() * 34, r() * 3, 0, 7); c.fill(); }
+    c.globalAlpha = 1;
+    if (T.hills) for (let i = 0; i < 18; i++) { const x = r() * cv.width, y = r() * cv.height, w = 120 + r() * 220;
+      for (let k = 4; k > 0; k--) { c.strokeStyle = 'rgba(70,52,28,.22)'; c.lineWidth = 2; c.beginPath(); c.ellipse(x, y, w * k / 4, w * k / 8, .2, 0, 7); c.stroke(); } }
+    if (map.roadY) {
+      c.lineCap = 'round';
+      [[3.4 * SQ, '#9c8458'], [2.6 * SQ, '#c2a979']].forEach(([w, col]) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath();
+        for (let x = -1; x <= COLS + 1; x += .5) { const y = map.roadY(x); x < 0 ? c.moveTo(x * SQ, y * SQ) : c.lineTo(x * SQ, y * SQ); } c.stroke(); });
+      c.setLineDash([3, 14]); c.strokeStyle = '#a88e60'; c.lineWidth = 2; c.beginPath();
+      for (let x = -1; x <= COLS + 1; x += .5) { const y = map.roadY(x); x < 0 ? c.moveTo(x * SQ, y * SQ) : c.lineTo(x * SQ, y * SQ); } c.stroke(); c.setLineDash([]);
+    }
+    map.deco.filter(d => d[0] === 'pool').forEach(([, x, y, w, h]) => { c.fillStyle = '#4f6f6a'; c.strokeStyle = '#3a514b'; c.lineWidth = 2;
+      c.beginPath(); c.ellipse((x + w / 2) * SQ, (y + h / 2) * SQ, w * SQ / 2 + 3, h * SQ / 2 + 3, 0, 0, 7); c.fill(); c.stroke(); });
+    map.deco.filter(d => d[0] === 'scrub').forEach(([, x, y]) => { c.fillStyle = '#7a7a48'; c.beginPath(); c.ellipse((x + .5) * SQ, (y + .5) * SQ, SQ * .45, SQ * .3, 0, 0, 7); c.fill(); });
+    map.deco.filter(d => d[0] === 'rock').forEach(([, x, y]) => { c.fillStyle = '#8c8578'; c.strokeStyle = '#4e463b'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo((x + .15) * SQ, (y + .8) * SQ); c.lineTo((x + .35) * SQ, (y + .2) * SQ); c.lineTo((x + .8) * SQ, (y + .3) * SQ); c.lineTo((x + .9) * SQ, (y + .85) * SQ); c.closePath(); c.fill(); c.stroke(); });
+    if (P.lair && P.lairAt) { const [hx, hy] = P.lairAt; c.fillStyle = 'rgba(40,28,16,.55)'; c.beginPath(); c.ellipse(hx * SQ, hy * SQ, SQ * 3.2, SQ * 2.2, 0, 0, 7); c.fill();
+      c.fillStyle = '#5c4630'; [[-1.4, -.6], [1.2, -.9], [.2, 1]].forEach(([dx, dy]) => { c.beginPath(); c.moveTo((hx + dx - .9) * SQ, (hy + dy + .6) * SQ); c.lineTo((hx + dx) * SQ, (hy + dy - .9) * SQ); c.lineTo((hx + dx + .9) * SQ, (hy + dy + .6) * SQ); c.closePath(); c.fill(); });
+      c.fillStyle = '#d87a2a'; c.beginPath(); c.arc(hx * SQ, (hy - .1) * SQ, SQ * .3, 0, 7); c.fill(); }
+    map.deco.filter(d => d[0] === 'tree').forEach(([, x, y]) => {
+      const X = (x + .5) * SQ, Y = (y + .5) * SQ, R = SQ * (.7 + r() * .3);
+      c.fillStyle = 'rgba(30,40,20,.45)'; c.beginPath(); c.arc(X + 3, Y + 4, R, 0, 7); c.fill();
+      if (T.pine) { c.fillStyle = '#3f5a33'; c.strokeStyle = '#2a3d22'; c.beginPath(); c.moveTo(X, Y - R * 1.2); c.lineTo(X + R, Y + R * .7); c.lineTo(X - R, Y + R * .7); c.closePath(); c.fill(); c.stroke(); }
+      else { c.fillStyle = '#4f6b34'; c.strokeStyle = '#2f4320'; c.lineWidth = 1.2; c.beginPath(); c.arc(X, Y, R, 0, 7); c.fill(); c.stroke();
+        c.fillStyle = '#6a8a45'; c.beginPath(); c.arc(X - R * .3, Y - R * .3, R * .45, 0, 7); c.fill(); } });
+    return cv.toDataURL('image/png');
+  }
+
+  // ── staging the scene in the game ──
+  function placeGroup(map, n, want, r) {
+    const st = map.start, open = (x, y) => x > 1 && y > 1 && x < COLS - 2 && y < ROWS - 2 && !map.blocked[Math.floor(y) * COLS + Math.floor(x)];
+    let best = null;
+    for (let tries = 0; tries < 200 && !best; tries++) {
+      const a = (map.roadY ? (r() < .7 ? 0 : Math.PI) : r() * Math.PI * 2) + (r() - .5) * .9;
+      const x = st.x + Math.cos(a) * want, y = st.y + Math.sin(a) * want;
+      if (open(x, y)) best = [x, y];
+    }
+    if (!best) best = [Math.min(COLS - 3, st.x + want), st.y];
+    const pos = [], taken = new Set();
+    for (let ring = 0; pos.length < n && ring < 30; ring++) for (let dy = -ring; dy <= ring && pos.length < n; dy++) for (let dx = -ring; dx <= ring && pos.length < n; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+      const x = Math.floor(best[0]) + dx * 1, y = Math.floor(best[1]) + dy * 1, k = x + ',' + y;
+      if (taken.has(k) || !open(x + .5, y + .5)) continue; taken.add(k); pos.push([x + .5, y + .5]);
+    }
+    return { at: best, pos };
+  }
+
+  async function begin(id) {
+    const P = load(), c = roster().find(x => String(x._id) === String(id));
+    if (!P || !c) { localStorage.removeItem(KEY); return false; }
+    CUR = c; show('world'); loadRet();
+    try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
+    history.replaceState(null, '', location.pathname + '?enter=1&road=1');
+    CB = null;
+    const r = rng(P.stagedAt % 2147483647);
+    const ph = r(); if (P.phase == null) P.phase = ph * 6;
+    const M = monsterFor(P, r);
+    const map = buildMap(P, M, r);
+    if (!P.started) {
+      const nm = (M.noEnc.match(/\d+d\d+(?:\s*[+-]\s*\d+)?|^\d+$/) || [])[0];
+      P.number = Math.max(1, (nm && dice(nm, Math.random)) || P.number || 1);
+      P.lair = M.lairChance > 0 && d(100) <= M.lairChance;
+      if (P.lair) { const inLair = M.noEnc.match(/\((\d+d\d+)[^)]*in lair\)/); if (inLair) P.number = dice(inLair[1], Math.random) || P.number; }
+      const sf = 2, rp = d(6), rf = d(6), dx = dexProf().reactionAdjustment || 0;
+      const pcBase = rp <= sf ? rp : 0, foeBase = rf <= 2 ? rf : 0;
+      P.sur = { pc: Math.max(0, pcBase - dx), foe: foeBase, rp, rf, pcBase };
+      const close = !!(pcBase || foeBase), roll = close ? d(3) : d(4) + 4;
+      P.dist = { roll, close, yd: roll * 10, squares: roll * 10 * 3 / 5 };
+      P.started = true;
+      ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + c._id));
+      store(P);
+    }
+    const grpPos = placeGroup(map, P.number, P.dist.squares, r);
+    if (P.lair) { const dx = grpPos.at[0] - map.start.x, dy = grpPos.at[1] - map.start.y, L = Math.hypot(dx, dy) || 1;
+      P.lairAt = [Math.min(COLS - 4, Math.max(4, grpPos.at[0] + dx / L * 9)), Math.min(ROWS - 4, Math.max(4, grpPos.at[1] + dy / L * 9))]; }
+    const img = paint(map, P, r);
+    ADNDMonsters.register('road-foe', M);
+    SCENES.road = { name: P.place || 'The road', file: null, encounters: '(road)', start: map.start, lobbyPx: 8 };
+    RAW.road = { cols: COLS, rows: ROWS, ftPerSquare: 5, walls: map.walls, doors: [], lights: [], image: img, rooms: null, roofs: null };
+    ENC = { scene: 'road', groups: [{ id: 'road', name: cap(plural(M.name, 2)), level: null, aggro: -1, leash: 200, outdoors: true, lair: !!P.lair,
+      hoard: P.lair ? { x: P.lairAt[0], y: P.lairAt[1], name: 'Their camp', found: 'You search the camp the ' + plural(M.name, 2) + ' kept, and find where they hid their treasure.' } : null,
+      intro: 'The ' + plural(M.name, P.number) + ' come at you!', members: grpPos.pos.map(([x, y]) => ({ type: 'road-foe', x, y })) }] };
+    await loadScene('road'); buildSegs();
+    tok.x = cc(ci(map.start.x)); tok.y = cc(ci(map.start.y)); follow = true; lastBldg = null; placeParty(); cam.z = .32;
+    if (!P.done) { follow = false; cam.x = (map.start.x + grpPos.at[0]) / 2; cam.y = (map.start.y + grpPos.at[1]) / 2; }
+    $('hint').textContent = 'Click the ground to walk · scroll to zoom · right-drag to look around';
+    const saved = lj('gcc-feed-' + c._id); FEED.local = saved && saved.local || []; FEED.log = saved && saved.log || []; FEED.party = [];
+    $('leave-btn').textContent = 'Continue the journey';
+    resize(); hud(); renderFeed();
+    window.ROAD = { P, M, map };
+    if (P.done) { nar(P.doneText || 'The way is clear.'); return true; }
+    if (FOES.length && FOES.every(f => !fighting(f))) { finish('won'); return true; }
+    meet();
+    return true;
+  }
+
+  // ── the meeting ──
+  function light() { const h = getClock(CUR).min / 60; return h >= 7 && h < 17 ? ['full daylight', -30] : (h >= 5 && h < 7) || (h >= 17 && h < 19) ? ['twilight', -10] : ['starlight', 20]; }
+  function speeds() {
+    const { M } = window.ROAD;
+    const mine = Math.min(moveRate() * 10, ...party().filter(m => aHp(m) > 0).map(m => aStat(m).move));
+    return { mine, theirs: M.move || 90 };
+  }
+  function evadeChance() {
+    const { P, M, map } = window.ROAD, s = speeds(), lt = light(), us = 1 + party().filter(m => aHp(m) > 0).length, them = FOES.filter(fighting).length;
+    const parts = [['base', 80]];
+    parts.push(s.mine > s.theirs ? ['you are faster', 10] : s.mine === s.theirs ? ['equal speed', 0] : ['they are faster', -20]);
+    parts.push([map.T.label, map.T.evade]);
+    parts.push(us < 6 ? ['your party under 6', 10] : us <= 11 ? ['your party 6–11', 0] : us <= 50 ? ['your party 12–50', -20] : ['your party over 50', -50]);
+    parts.push(them < 12 ? ['they number under 12', -20] : them <= 24 ? ['they number 12–24', 0] : ['they number over 24', 10]);
+    parts.push([lt[0], lt[1]]);
+    return { chance: parts.reduce((t, p) => t + p[1], 0), parts };
+  }
+  function pursueChance() {
+    const { M } = window.ROAD, i = intScore(M.int), us = 1 + party().filter(m => aHp(m) > 0).length, them = FOES.filter(fighting).length;
+    if (i >= 8) return { chance: 50, why: 'they are intelligent (GM ruling: 50%)' };
+    if (i >= 5) { const c = them < us ? 20 : them <= us * 1.5 ? 40 : them >= us * 3 ? 100 : 80; return { chance: c, why: 'low intelligence; ' + (c === 20 ? 'you outnumber them' : c === 40 ? 'about even numbers' : c === 100 ? 'they far outnumber you' : 'they outnumber you') }; }
+    return { chance: 80, why: 'they are hungry beasts (semi-intelligent or less)' };
+  }
+  const canParley = () => intScore(window.ROAD.M.int) >= 5;
+  const fmt = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + '%';
+
+  function card(html) {
+    let el = $('road-card');
+    if (!el) { el = document.createElement('div'); el.id = 'road-card'; $('vp').appendChild(el); }
+    el.innerHTML = html; el.style.display = html ? 'flex' : 'none';
+    $('hint').style.display = html ? 'none' : '';
+    return el;
+  }
+  function meet() {
+    const { P, M, map } = window.ROAD, n = FOES.filter(fighting).length, who = n + ' ' + plural(M.name, n);
+    const yd = P.dist.yd, lt = light();
+    const headTxt = (map.roadY ? 'Encounter on the road' : 'Encounter in the wilds');
+    const sub = cap(map.T.label) + ' · ' + partOfDay(getClock(CUR).min) + ' · ' + lt[0];
+    if (P.sur.pc && !P.sur.foe) {
+      sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. You are surprised for ' + P.sur.pcBase + ' segment' + (P.sur.pcBase > 1 ? 's' : '') + '.');
+      nar('Ambush! ' + cap(who) + ' burst out at you, about ' + yd + ' yards off.');
+      card(''); fight(); return;
+    }
+    const unseen = P.sur.foe && !P.sur.pc;
+    const ev = evadeChance(), pc = pursueChance();
+    const lede = unseen ? cap(who) + ', about ' + yd + ' yards off. They have not noticed you.' : cap(who) + ' ahead, about ' + yd + ' yards off. They have seen you.';
+    nar(lede);
+    sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. ' + (unseen ? 'They are surprised for ' + P.sur.foe + ' segment' + (P.sur.foe > 1 ? 's' : '') + '.' : P.sur.foe && P.sur.pc ? 'Both sides are surprised.' : 'Neither side is surprised.') +
+      ' Distance ' + (P.dist.close ? '1d3' : '1d4+4') + ' → ' + P.dist.roll + ' × 10 yd.' + (P.lair ? ' They are at their lair.' : M.lairChance ? ' They are away from their lair.' : ''));
+    if (M.source === 'mm') sys(ESC(M.book) + ': fought with Monster Manual figures; it carries no OSRIC loot.');
+    const flee = unseen ? '<button type="button" class="rc-b" data-rc="slip">Slip away<small>unseen — you get away</small></button>'
+      : '<button type="button" class="rc-b" data-rc="flee">Flee<small>' + Math.max(0, Math.min(100, ev.chance)) + '% to get away if they chase</small></button>';
+    const par = canParley() ? '<button type="button" class="rc-b" data-rc="parley" disabled title="Parley needs the NPC and monster reaction table (OSRIC PG Table 1.6.2.8a), not yet in the game">Parley<small>needs the reaction table</small></button>'
+      : '<button type="button" class="rc-b" disabled title="Too unintelligent to talk to">Parley<small>they cannot talk</small></button>';
+    card('<div class="rc-h"><span class="sc">' + headTxt.toUpperCase() + '</span><span>' + ESC(sub) + '</span></div>' +
+      '<div class="rc-t">' + ESC(lede) + '</div>' +
+      '<div class="rc-row"><button type="button" class="rc-b rc-gold" data-rc="fight">Fight<small>' + (unseen ? 'strike while they are unaware' : 'stand and fight here') + '</small></button>' + par + flee + '</div>' +
+      (unseen ? '' : '<div class="rc-n">Flee · will they chase? ' + pc.chance + '% (' + ESC(pc.why) + ') · DMG evasion: ' + ev.parts.map(p => p[0] === 'base' ? 'base 80%' : ESC(p[0]) + ' ' + fmt(p[1])).join(' · ') + '</div>'));
+    $('road-card').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => choose(b.dataset.rc));
+  }
+  function fight(close) {
+    const { P } = window.ROAD, g = ENC.groups[0];
+    card('');
+    g.aggro = 999;
+    g.preset = { sur: { pc: P.sur.pc, foe: P.sur.foe }, close: !!close };
+    if (close) g.leash = 40;
+    startCombat(g);
+  }
+  function choose(what) {
+    const { P, M } = window.ROAD;
+    if (what === 'fight') { fight(); return; }
+    if (what === 'slip') { nar('You keep low and slip away before the ' + plural(M.name, 2) + ' notice you.'); finish('evaded'); return; }
+    if (what !== 'flee') return;
+    card('');
+    const pc = pursueChance(), pr = d(100);
+    sys('Pursuit: ' + pc.chance + '% (' + ESC(pc.why) + ') — d100 <b>' + pr + '</b>.');
+    if (pr > pc.chance) { nar('You fall back the way you came. The ' + plural(M.name, 2) + ' let you go.'); finish('evaded'); return; }
+    nar('You run. The ' + plural(M.name, 2) + ' come after you!');
+    let hours = 0;
+    for (;;) {
+      const ev = evadeChance(), s = speeds(), roll = d(100);
+      if (ev.chance <= 0 && hours > 0) { sys('Evasion chance ' + ev.chance + '%: they run you down.'); caught(hours); return; }
+      sys('Evasion' + (hours ? ' (hour ' + (hours + 1) + ')' : '') + ': ' + ev.parts.map(p => p[0] === 'base' ? '80%' : ESC(p[0]) + ' ' + fmt(p[1])).join(', ') + ' = <b>' + ev.chance + '%</b> — d100 <b>' + roll + '</b>.');
+      if (roll <= ev.chance) { nar(hours ? 'After ' + hours + ' hour' + (hours > 1 ? 's' : '') + ' of running and hiding, you finally lose them.' : 'You break their line of sight and lose them.'); finish('evaded'); return; }
+      if (s.theirs > s.mine || ev.chance <= 0) { caught(hours); return; }
+      hours++; addMinutes(CUR, 60); hud();
+      if (hours > 24) { caught(hours); return; }
+    }
+  }
+  function caught(hours) {
+    nar('They catch up with you' + (hours ? ' after ' + hours + ' hour' + (hours > 1 ? 's' : '') + ' of pursuit' : '') + '. You must turn and fight.');
+    window.ROAD.P.sur = { pc: 0, foe: 0, rp: 0, rf: 0, pcBase: 0 };
+    fight(true);
+  }
+
+  // ── leaving ──
+  function finish(outcome) {
+    const { P } = window.ROAD;
+    P.done = outcome; P.doneText = outcome === 'won' ? 'The fight is over.' : 'You got away.';
+    store(P);
+    nar(outcome === 'won' ? 'Search the fallen if you wish, then continue the journey.' : 'Continue the journey when you are ready.');
+    card('<div class="rc-h"><span class="sc">' + (outcome === 'won' ? 'THE FIGHT IS OVER' : 'YOU GOT AWAY') + '</span></div>' +
+      '<div class="rc-row"><button type="button" class="rc-b rc-gold" data-rc="go">Continue the journey<small>back to the world map</small></button>' +
+      (outcome === 'won' ? '<button type="button" class="rc-b" data-rc="stay">Search first<small>click fallen foes ringed in gold</small></button>' : '') + '</div>');
+    $('road-card').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => b.dataset.rc === 'go' ? leave() : card(''));
+  }
+  function leave(outcome) {
+    const P = load() || (window.ROAD && window.ROAD.P);
+    if (CB) { toast('Not in the middle of a fight.'); return; }
+    if (P && !P.done && FOES.some(fighting)) { toast('Fight, flee or slip away first.'); return; }
+    const out = outcome || (P && P.done) || 'won';
+    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    saveChar(CUR);
+    location.href = (P && P.returnUrl) || 'greyhawk-map.html';
+  }
+  // the fight's end, falling, and getting away are the game's own; these notice them in a road scene
+  function afterCombat() {
+    if (!window.ROAD || SC !== 'road' || CB) return;
+    const P = window.ROAD.P;
+    if (P.done) return;
+    if (FOES.length && FOES.every(f => !fighting(f))) finish('won');
+    else if (FOES.some(fighting)) finish('evaded');
+  }
+  function fell() {
+    const P = load();
+    if (!P) return;
+    try { localStorage.setItem(RES, JSON.stringify({ outcome: 'fell', stagedAt: P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    card('');
+  }
+
+  const css = document.createElement('style');
+  css.textContent = '#road-card{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);width:600px;max-width:calc(100% - 40px);z-index:30;display:none;flex-direction:column;gap:12px;' +
+    'background:rgba(20,15,10,.96);border:1px solid #b0503f;border-radius:4px;box-shadow:0 10px 30px rgba(0,0,0,.6);padding:16px 18px;font-family:Alegreya,serif;color:#eadfc6}' +
+    '#road-card .rc-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:12px;color:#a8977a}#road-card .rc-h .sc{color:#e8826a;font-size:12px;letter-spacing:1.5px}' +
+    '#road-card .rc-t{font-size:18px;line-height:1.4;color:#f4ead2}#road-card .rc-row{display:flex;gap:10px}' +
+    '#road-card .rc-b{flex:1;min-height:62px;font-family:Cinzel,serif;font-weight:700;font-size:15px;color:#eadfc6;background:#2a2117;border:1px solid #8a6a3a;border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}' +
+    '#road-card .rc-b small{font-family:Alegreya,serif;font-weight:500;font-size:12px;color:#b9a888}#road-card .rc-b:hover:not(:disabled){border-color:#e2b45c}' +
+    '#road-card .rc-gold{color:#1b140c;background:linear-gradient(180deg,#f0c873,#c8913a);border-color:#f6dca0}#road-card .rc-gold small{color:#4a3518}' +
+    '#road-card .rc-n{font-size:12px;color:#8f8066;line-height:1.45}';
+  document.head.appendChild(css);
+
+  window.ADNDRoad = { pending: load, begin, leave, afterCombat, fell, KEY, RES };
+})();

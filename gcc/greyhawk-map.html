@@ -4079,6 +4079,7 @@ function tickJourney(){
     j.pendingEncounter = result;
     saveActiveJourney();
     renderJourneyLog();
+    if (handOffToGame(result, entry, slotKey)) return;
     if (typeof GCCEncounterPanel !== 'undefined' && typeof GCCEncounterPanel.show === 'function'){
       GCCEncounterPanel.show(result);
     }
@@ -4139,6 +4140,61 @@ function continueJourney(){
   renderJourneyLog();
   scheduleTick();
 }
+
+// Road encounters are played in the game (adnd-game.html, adnd-road.js) when a character is active: the player
+// sees only what their character would — the monsters, the distance, and Fight / Parley / Flee — on a battlefield
+// drawn from this hex's terrain. The GM panel still opens when no character is active, and for settlements.
+function nearestAreaName(col, row){
+  if (!window.GCCWorldNames) return null;
+  let best = null, bd = 7;
+  for (const n of GCCWorldNames.all()){
+    if (n.kind === 'realm' || n.kind === 'water') continue;
+    const d = hexDistance(col, row, Math.round(n.at[0]), Math.round(n.at[1]));
+    if (d < bd){ bd = d; best = n.name.replace(/\n/g, ' '); }
+  }
+  return best;
+}
+function handOffToGame(result, entry, slotKey){
+  const pc = window.GCC_ACTIVE_PC;
+  if (!pc || !result || !result.monster || !result.mmStats) return false;
+  const col = entry.hex.col, row = entry.hex.row;
+  const hasRoad = typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(col, row).length > 0;
+  const area = nearestAreaName(col, row);
+  const lm = typeof GCCLandmarks !== 'undefined' ? GCCLandmarks.getByHex(col, row) : null;
+  const place = lm ? 'Near ' + lm.name : hasRoad ? 'The road' + (area ? ' · ' + area : '') : (area || 'The wilds');
+  const mm = result.mmStats || {};
+  const payload = {
+    stagedAt: Date.now(), monster: result.monster, number: result.numberRolled || null,
+    mm: { name: mm.name, armorClass: mm.armorClass, hitDice: mm.hitDice, attacks: mm.attacks, damage: mm.damage, move: mm.move, size: mm.size,
+          intelligence: mm.intelligence, lairProbability: mm.lairProbability, numberAppearing: mm.numberAppearing },
+    terrain: getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
+    returnUrl: 'greyhawk-map.html',
+  };
+  try { localStorage.setItem('gcc-road-encounter', JSON.stringify(payload)); } catch (e) { return false; }
+  location.href = 'adnd-game.html?enter=1&road=1';
+  return true;
+}
+// Back from a road encounter: carry on, or end the journey if the character fell (they wake at the inn in Hommlet).
+window.addEventListener('load', function(){
+  setTimeout(function(){
+    let r = null;
+    try { r = JSON.parse(localStorage.getItem('gcc-road-result') || 'null'); } catch (e) {}
+    if (!r) return;
+    localStorage.removeItem('gcc-road-result');
+    const j = state.journey;
+    if (!j || j.status !== 'paused' || j.pauseReason !== 'encounter') return;
+    const said = { won: 'The fight is over. The journey goes on.', evaded: 'You got away. The journey goes on.', fell: 'You fell, and woke at the inn in Hommlet. The journey is over.' }[r.outcome] || 'The journey goes on.';
+    j.log.push({ day: j.currentDay, date: { ...j.currentDate }, type: 'road-encounter', outcome: r.outcome, hex: { col: state.partyCol, row: state.partyRow } });
+    if (r.outcome === 'fell'){
+      abortJourney();
+      state.partyCol = DEFAULT_PARTY_COL; state.partyRow = DEFAULT_PARTY_ROW;
+      savePartyPos(state.partyCol, state.partyRow);
+      updatePartyMarker();
+    }
+    showToast(said);
+    if (r.outcome !== 'fell') window.dispatchEvent(new CustomEvent('gcc-encounter-applied', { detail: r }));
+  }, 500);
+});
 
 // Resume a journey that paused on an encounter once gcc-combat.js has applied
 // the fight result on return from the sim. Deferred a tick so the boot restore
@@ -5396,7 +5452,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.1.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.2.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
