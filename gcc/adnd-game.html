@@ -227,6 +227,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
     <button class="slot" data-act="open"><span class="n">4</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 18V3h10v15M12 10h1" stroke-width="1.8" fill="none"/></svg>Open</button>
     <button class="slot" data-act="torch"><span class="n">5</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3c2 3 3 4 3 6a3 3 0 0 1-6 0c0-2 1-3 3-6zM9 12h2v6H9z" stroke-width="1.6" fill="none"/></svg>Torch</button>
     <button class="slot" data-act="rest"><span class="n">6</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M14 4a6 6 0 1 0 2 9 5 5 0 0 1-2-9z" stroke-width="1.8" fill="none"/></svg>Rest</button>
+    <button class="slot" data-act="familiar" style="display:none" title="Send your familiar to scout, or call it back"><span class="n">8</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 11c3-1 4-5 7-5s4 4 7 5M7 14l3-3 3 3" stroke-width="1.8" fill="none"/></svg><span class="lbl">Familiar</span></button>
     <button class="slot" data-act="use"><span class="n">7</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h12v10H4zM7 7V4h6v3" stroke-width="1.8" fill="none"/></svg>Use item</button>
     <span style="width:16px"></span>
     <button class="wide" id="leave-btn">Leave town by the road</button>
@@ -245,7 +246,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.9.7 — 2026-12-05
+// adnd-game.html v0.9.8 — 2026-12-05
+// v0.9.8: scouting with a familiar (Familiar, 8): its own token, clicks move it, the map shows what it sees; its hit points
+//         leave you beyond 120 ft; GM tools can dismiss a familiar.
 // v0.9.7: saving a character stamps _saved, so the cloud sync keeps the game's changes; the familiar is drawn at your shoulder.
 // v0.9.6: a familiar's death (special ones too) costs its hit points plus twice as many permanently — no level loss; a
 //         magic-user whose maximum falls to 0 or below dies.
@@ -295,7 +298,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.7';
+window.GCC_VERSION='adnd-game v0.9.8';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -458,6 +461,7 @@ const RAW={},IMGS={};let UNDER=null,found={};
 const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':'gcc-doors-'+SC+'-'+LV+'-'+CUR._id;
 const foundKey=()=>'gcc-found-'+SC+'-'+CUR._id;
 async function loadScene(sc,lv){
+  if(typeof SCOUT!=='undefined'&&SCOUT)scoutRecall(true);
   if(!RAW[sc])RAW[sc]=await fetch(SCENES[sc].file).then(r=>r.json());
   const R=RAW[sc];SC=sc;GROUPS_RESET();
   if(R.levels){
@@ -556,7 +560,7 @@ function s2w(px,py){const z=PX*cam.z;return [(px-cv.width/2)/z+cam.x,(py-cv.heig
 function polyPath(c,pts){c.beginPath();pts.forEach((p,i)=>{const [X,Y]=w2s(p[0],p[1]);i?c.lineTo(X,Y):c.moveTo(X,Y);});c.closePath();}
 function draw(){
   if(!S||!IMG||!CUR)return;
-  if(follow){cam.x=tok.x;cam.y=tok.y;}
+  if(follow){cam.x=V().x;cam.y=V().y;}
   const z=PX*cam.z,W=cv.width,H=cv.height,k=getClock(CUR),amb=S.dark?0.04:ambient(k.min);
   ctx.fillStyle='#070605';ctx.fillRect(0,0,W,H);
   const [ix,iy]=w2s(0,0);
@@ -568,7 +572,7 @@ function draw(){
     if(doorState[d.id]){ctx.strokeStyle='#7a5228';ctx.lineWidth=Math.max(3,z*.18);ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke();ctx.strokeStyle='#c99a4e';ctx.lineWidth=1.5;ctx.stroke();}
     else{ctx.strokeStyle='rgba(201,154,78,.55)';ctx.setLineDash([4,4]);ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke();ctx.setLineDash([]);}});
   // lighting
-  if(!visCache)visCache=visPoly(tok.x,tok.y,60);
+  if(!visCache)visCache=visPoly(V().x,V().y,60);
   if(!lightVis.length)lightVis=S.lights.map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
   dctx.globalCompositeOperation='source-over';dctx.clearRect(0,0,W,H);
   const base=inB!=null?Math.max(0.12,amb-0.35):amb;
@@ -596,7 +600,7 @@ function draw(){
   const [TX,TY]=w2s(...drawPos(ME0)),tr=Math.max(10,z*.33);
   ctx.shadowColor='rgba(226,180,92,.7)';ctx.shadowBlur=14;ctx.fillStyle='#4a3720';ctx.beginPath();ctx.arc(TX,TY,tr,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
   ctx.lineWidth=3;ctx.strokeStyle='#e2b45c';ctx.stroke();ctx.fillStyle='#e2b45c';ctx.font='700 '+Math.round(tr)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((CUR.characterName||'?').charAt(0).toUpperCase(),TX,TY+1);
-  drawFamiliar(TX,TY,tr);
+  if(!SCOUT)drawFamiliar(TX,TY,tr);drawScout(z);
   ctx.font='600 11px Alegreya, serif';const nm=(CUR.characterName||'').split(' ')[0],nw=ctx.measureText(nm).width+12;ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(TX-nw/2,TY+tr+4,nw,16);ctx.fillStyle='#f4ead2';ctx.fillText(nm,TX,TY+tr+12);
   drawMini();
 }
@@ -619,7 +623,7 @@ function hud(){
   const pl=placeAt(tok.x,tok.y),SD=SCENES[SC];$('w-where').textContent=SD.name+(pl?' · '+pl.name:LV&&SD.levelNames?' · '+SD.levelNames[LV]:'');
   $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':recovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(CUR.recoverUntil)))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
   const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
-  const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();
+  const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();famBtn();
   if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+(CB.pcOut?' <span style="color:var(--foe);font-size:12px">down</span>':'')+famLine()+partyHud()+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>'+
     (party().some(m=>m.kind==='henchman')?'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Let the game run my henchmen</label>':'');
     {const b=$('autoh');if(b)b.onchange=()=>setAutoHench(b.checked);}renderTarget();return;}
@@ -732,6 +736,7 @@ cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(.45,Math.min(1
 cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
   if(gmTeleport&&!CB){gmTeleportTo(x,y);return;}
+  if(SCOUT&&!CB){scoutMove(x,y);return;}
   if(CB){combatClick(x,y);return;}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
   {const m=party().find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){memberWin(m);return;}}
@@ -749,14 +754,15 @@ function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is loc
 document.addEventListener('keydown',e=>{
   if(!$('world').classList.contains('on')||e.target.tagName==='INPUT')return;
   const k=e.key.toLowerCase();
-  if(k==='escape'){if(CB&&CB.aim){cancelAim();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
+  if(k==='escape'){if(CB&&CB.aim){cancelAim();return;}if(SCOUT){scoutRecall();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
   if(CB){if(k===' '){e.preventDefault();const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
   if(k==='b'){openWin('spells');return;}
   if(k==='c')openWin('char');else if(k==='i')openWin('inv');else if(k==='m')openWin('map');else if(k==='j')openWin('journal');
   else if(k==='h'){follow=true;draw();}
-  else if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('.slot')[+k-1];if(b&&!b.disabled)b.click();}
+  else if(k==='8'){const b=document.querySelector('[data-act="familiar"]');if(b&&b.style.display!=='none')b.click();}
+  else if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('.slot:not([data-act="familiar"])')[+k-1];if(b&&!b.disabled)b.click();}
   else if(k==='enter'){e.preventDefault();$('say').focus();}
 });
 
@@ -770,6 +776,7 @@ document.querySelector('.abar').addEventListener('click',e=>{
   if(a==='torch'){toggleTorch();return;}
   if(a==='rest'){if(SC!=='hommlet'&&FOES.some(f=>alive(f)&&dist(f,ME())<12)){toast('Not with foes this close.');return;}openWin('rest');return;}
   if(a==='use'){openWin('inv');return;}
+  if(a==='familiar'){scoutToggle();return;}
 });
 $('leave-btn').onclick=()=>{const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
 function toggleTorch(){
@@ -858,8 +865,8 @@ function litAt(x,y){
   if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r))return true;
   return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
 }
-function inLOS(x,y){if(!visCache)visCache=visPoly(tok.x,tok.y,60);return visCache.length>2&&pip(x,y,visCache);}
-function canSee(x,y){if(seeAll())return true;const dd=Math.hypot(x-tok.x,y-tok.y);if(dd<=1.6)return true;if(!inLOS(x,y))return false;return litAt(x,y)||dd<=infraSq();}
+function inLOS(x,y){if(!visCache)visCache=visPoly(V().x,V().y,60);return visCache.length>2&&pip(x,y,visCache);}
+function canSee(x,y){if(seeAll())return true;const v=V(),dd=Math.hypot(x-v.x,y-v.y);if(dd<=1.6)return true;if(!inLOS(x,y))return false;return litAt(x,y)||dd<=(SCOUT?famSightSq():infraSq());}
 function noticedBy(){
   if(CB||!FOES.length)return null;const pcLit=litAt(tok.x,tok.y);
   for(const f of FOES){if(!alive(f)||f.surrendered)continue;const g=grp(f.gid),dd=dist(f,ME());if(!g||dd>g.aggro||!inLOS(f.x,f.y))continue;
@@ -1016,7 +1023,7 @@ const ME0={pc:true};Object.defineProperties(ME0,{x:{get:()=>tok.x},y:{get:()=>to
 const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
 // ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
 function startCombat(g,pick){
-  if(CB)return;cancelAnimationFrame(walking);path=[];closeWin();snapParty();
+  if(CB)return;scoutRecall(true);cancelAnimationFrame(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=24&&canCome(f):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
@@ -2669,7 +2676,7 @@ function bindFamiliar(kind,hp,special,ac){
 function familiarDies(){
   // lose the hit points it gave, and permanently twice as many again (GM ruling, Dec 2026: the same for special familiars;
   // no levels are lost). A magic-user whose maximum falls to 0 or below dies of it.
-  const F=CUR.familiar;if(!F)return;const loss=3*F.hpMax,mx=(+CUR.hpMax||0)-loss,cur=curHp()-loss;CUR.familiar=null;
+  if(SCOUT)scoutRecall(true);const F=CUR.familiar;if(!F)return;const loss=(F.away?2:3)*F.hpMax,mx=(+CUR.hpMax||0)-loss,cur=curHp()-loss;CUR.familiar=null;
   logl('Familiar killed: −'+F.hpMax+' hit points for its loss, and −'+(2*F.hpMax)+' permanently.');
   if(mx<=0||cur<=-10){CUR.hpMax=Math.max(1,mx);CUR.hpCurrent=-10;saveChar(CUR);
     nar('Your '+F.kind+' dies, and the shock of it tears the life out of you.');
@@ -2685,6 +2692,43 @@ const famArticle=k=>/^[aeiou]/i.test(k)?'an':'a';
 function drawFamiliar(X,Y,tr){const F=CUR&&CUR.familiar;if(!F)return;const r=Math.max(9,tr*.62),fx=X+tr+r*.55,fy=Y-tr*.7;ctx.save();
   ctx.fillStyle='#2d2340';ctx.strokeStyle='#c9a0e8';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(fx,fy,r,0,Math.PI*2);ctx.fill();ctx.stroke();
   ctx.font=Math.round(r*1.25)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(FAM_ICON[F.kind]||'✦',fx,fy+1);ctx.restore();}
+// ── scouting with a familiar: it leaves your shoulder as its own token; your clicks move it and the map shows what it sees
+//    (walls and closed doors stop it; owls, cats and the special familiars see in the dark to 60 ft, the others need light).
+//    Beyond 120 ft its hit points no longer add to yours (OSRIC). GM point (Dec 2026): foes do not notice a scouting familiar yet.
+let SCOUT=null;
+const V=()=>SCOUT||tok;
+const FAM_DARKSIGHT=new Set(['owl','cat','pseudodragon','imp','quasit','brownie']);
+function famSightSq(){return SCOUT&&CUR.familiar&&FAM_DARKSIGHT.has(CUR.familiar.kind)?12:0;}
+function famInRange(){return !SCOUT||Math.hypot(SCOUT.x-tok.x,SCOUT.y-tok.y)<=24;}
+function famRangeCheck(){const F=CUR&&CUR.familiar;if(!F)return;const inR=famInRange();
+  if(inR&&F.away){F.away=false;CUR.hpMax=(+CUR.hpMax||0)+F.hp;CUR.hpCurrent=curHp()+F.hp;saveChar(CUR);logl('Your '+F.kind+' is back within 120 ft: +'+F.hp+' hit points.');hud();}
+  else if(!inR&&!F.away){F.away=true;CUR.hpMax=Math.max(1,(+CUR.hpMax||0)-F.hp);CUR.hpCurrent=Math.min(curHp()-F.hp,CUR.hpMax);saveChar(CUR);logl('Your '+F.kind+' is more than 120 ft away: −'+F.hp+' hit points until it returns.');hud();}}
+function scoutToggle(){
+  const F=CUR&&CUR.familiar;if(!F){toast('You have no familiar.');return;}
+  if(CB){toast('Not in a fight.');return;}
+  if(SCOUT){scoutRecall();return;}
+  cancelAnimationFrame(walking);path=[];SCOUT={x:tok.x+.5<S.cols?tok.x:tok.x,y:tok.y};visCache=null;follow=true;
+  $('hint').textContent='Scouting with your '+F.kind+' · click to send it · Familiar (8) or Esc calls it back';
+  nar('Your '+F.kind+' '+(/owl|hawk|raven|pseudodragon|imp/.test(F.kind)?'takes wing':'slips away')+' to scout ahead.');famBtn();draw();
+}
+function scoutRecall(quiet){
+  if(!SCOUT)return;const F=CUR.familiar;SCOUT=null;visCache=null;follow=true;cancelAnimationFrame(walking);
+  famRangeCheck();$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';
+  if(!quiet&&F)nar('Your '+F.kind+' returns to you.');famBtn();hud();draw();
+}
+function scoutMove(tx,ty){
+  const p=findPath(Math.floor(SCOUT.x),Math.floor(SCOUT.y),Math.floor(tx),Math.floor(ty));
+  if(!p||!p.length){toast('Your '+CUR.familiar.kind+' can’t get there.');return;}
+  cancelAnimationFrame(walking);let last=performance.now();
+  const step=now=>{if(!SCOUT||!p.length){if(SCOUT){famRangeCheck();draw();}return;}const [nx,ny]=p[0],gx=nx+.5,gy=ny+.5,dx=gx-SCOUT.x,dy=gy-SCOUT.y,dd=Math.hypot(dx,dy),sp=Math.max(0,(now-last)/1000*10);last=now;
+    if(dd<=sp||dd<1e-6){SCOUT.x=gx;SCOUT.y=gy;p.shift();}else{SCOUT.x+=dx/dd*sp;SCOUT.y+=dy/dd*sp;}visCache=null;draw();walking=requestAnimationFrame(step);};
+  walking=requestAnimationFrame(step);
+}
+function famBtn(){const b=document.querySelector('[data-act="familiar"]');if(!b)return;const F=CUR&&CUR.familiar;b.style.display=F?'':'none';
+  const t=b.querySelector('.lbl');if(t)t.textContent=SCOUT?'Recall':'Familiar';b.classList.toggle('lit',!!SCOUT);}
+function drawScout(z){if(!SCOUT||!CUR.familiar)return;const [X,Y]=w2s(SCOUT.x,SCOUT.y),r=Math.max(9,z*.3);ctx.save();
+  ctx.shadowColor='rgba(201,160,232,.8)';ctx.shadowBlur=12;ctx.fillStyle='#2d2340';ctx.strokeStyle='#c9a0e8';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+  ctx.font=Math.round(r*1.2)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(FAM_ICON[CUR.familiar.kind]||'✦',X,Y+1);ctx.restore();}
 function famLine(){const F=CUR&&CUR.familiar;return F?'<br><span style="color:#c9a0e8">●</span> '+cap(F.kind)+' <span style="color:var(--tx4);font-size:12px">familiar</span> '+F.hp+'/'+F.hpMax:'';}
 function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
@@ -2753,7 +2797,7 @@ function gmWin(tab){
     const F=gmFlags(),tog=(k,l,d)=>'<label class="row" style="cursor:pointer"><input type="checkbox" data-flag="'+k+'"'+(F[k]?' checked':'')+'><span class="nm"><b>'+l+'</b><br><span style="font-size:13px;color:var(--tx3)">'+d+'</span></span></label>';
     body=tog('invuln','Invulnerable','Blows, arrows and poison never lower your hit points.')+tog('invulnCo','Company invulnerable','The same for your henchmen and hirelings.')+tog('seeAll','See everything','No darkness; every monster on the level is shown.')+
       '<div class="cat">HEALING</div><div class="row"><span class="nm">Heal fully: hit points to maximum, coma and recovery cleared</span><button class="buy" id="gm-heal">Heal me</button><button class="buy" id="gm-healco">Heal company</button></div>'+
-      '<div class="cat">FAMILIAR</div><div class="row"><span class="nm">'+(CUR.familiar?'Your '+ESC(CUR.familiar.kind)+' ('+CUR.familiar.hp+' hp)':'No familiar')+(CUR.familiarTried!=null?' · last called '+ESC(dateText(fromAbs(CUR.familiarTried))):'')+'</span>'+(CUR.familiar?'<button class="btn" id="gm-famdie">It is killed</button>':'')+(CUR.familiarTried!=null?'<button class="btn" id="gm-famtry">Allow another try</button>':'')+'</div>'+
+      '<div class="cat">FAMILIAR</div><div class="row"><span class="nm">'+(CUR.familiar?'Your '+ESC(CUR.familiar.kind)+' ('+CUR.familiar.hp+' hp)':'No familiar')+(CUR.familiarTried!=null?' · last called '+ESC(dateText(fromAbs(CUR.familiarTried))):'')+'</span>'+(CUR.familiar?'<button class="btn" id="gm-famdie">It is killed</button><button class="btn" id="gm-famgo">Dismiss (no penalty)</button>':'')+(CUR.familiarTried!=null?'<button class="btn" id="gm-famtry">Allow another try</button>':'')+'</div>'+
       '<div class="cat">EXPERIENCE</div><div class="row"><span class="nm">Give experience (counts toward training, as earned)</span><input id="gm-xp" class="gm-in" type="number" min="1" value="1000" style="width:90px"><button class="buy" id="gm-givexp">Give</button></div>'+
       '<div class="row"><span class="nm">Mark every level you are ready for as trained (no cost, no time)</span><button class="buy" id="gm-train"'+(canTrain()?'':' disabled')+'>Train now</button></div>'+
       (CB?'<div class="cat">THIS FIGHT</div><div class="row"><span class="nm">Every foe in the fight is slain; experience as usual</span><button class="buy" id="gm-win">Win the fight</button></div><div class="row"><span class="nm">Foes go back to their lair; no experience</span><button class="btn" id="gm-stop">End the fight</button></div>':'');
@@ -2801,6 +2845,7 @@ function gmWin(tab){
     win.querySelectorAll('[data-flag]').forEach(i=>i.onchange=()=>{setGmFlag(i.dataset.flag,i.checked);gmLog({invuln:'invulnerable',invulnCo:'company invulnerable',seeAll:'see everything'}[i.dataset.flag]+' '+(i.checked?'on':'off')+'.');visCache=null;draw();});
     W('gm-heal').onclick=()=>{gmHeal();gmWin('powers');};
     if(W('gm-famdie'))W('gm-famdie').onclick=()=>{familiarDies();gmLog('your familiar was killed.');gmWin('powers');};
+    if(W('gm-famgo'))W('gm-famgo').onclick=()=>{scoutRecall(true);const F=CUR.familiar;if(!F)return;if(!F.away){CUR.hpMax=Math.max(1,(+CUR.hpMax||0)-F.hp);CUR.hpCurrent=Math.min(curHp()-F.hp,CUR.hpMax);}CUR.familiar=null;saveChar(CUR);gmLog('dismissed your '+F.kind+' (no penalty).');hud();draw();gmWin('powers');};
     if(W('gm-famtry'))W('gm-famtry').onclick=()=>{CUR.familiarTried=null;saveChar(CUR);gmLog('find familiar may be tried again.');gmWin('powers');};
     W('gm-healco').onclick=()=>{party().forEach(m=>{setAHp(m,aMax(m));m.recoverUntil=null;});saveRet();gmLog('healed your company.');hud();draw();};
     W('gm-givexp').onclick=()=>{const n=Math.max(1,Math.floor(+W('gm-xp').value||0));awardXP(n);gmLog('gave '+n.toLocaleString()+' experience.');hud();gmWin('powers');};
