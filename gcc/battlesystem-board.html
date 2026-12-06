@@ -18,7 +18,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.71.1</title>
+<title>Battlesystem — Battlefield · v0.71.2</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -1117,6 +1117,11 @@
   <div class="float-body" id="float-selected-body"></div>
 </div>
 
+<dialog id="resume-dialog" aria-labelledby="resume-heading">
+  <h2 id="resume-heading">Restoring live battle</h2>
+  <p id="resume-message" role="status">Loading the saved DM battlefield…</p>
+  <button type="button" id="resume-retry" hidden>Retry restore</button>
+</dialog>
 <dialog id="privacy-dialog">
   <div class="privacy-head">
     <strong>Multiplayer privacy diagnostics</strong>
@@ -1168,7 +1173,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.71.1';
+const SIM_VERSION = '0.71.2';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -12772,7 +12777,9 @@ const NET = (function () {
     };
   }
 
+  let resumeLocked = false;
   function schedulePublish() {
+    if (resumeLocked) return;
     if (!state.net.campId || state.net.spectate || state.net.player || declined) return;
     dirty = true;
     if (timer) return;   // a window is already open — this mutation rides it
@@ -12781,6 +12788,7 @@ const NET = (function () {
   }
 
   async function publishNow() {
+    if (resumeLocked) return;
     dirty = false;
     if (!db || !user) { chip('err', '⚠ not signed in', 'Sign in to publish this battle'); return; }
     if (state.net.publishing) { schedulePublish(); return; }   // one write in flight at a time
@@ -13246,7 +13254,7 @@ const NET = (function () {
   }
 
   function startCommandFeed() {
-    if (cmdUnsub || !db || !state.net.battleId || state.net.spectate || state.net.player) return;
+    if (resumeLocked || cmdUnsub || !db || !state.net.battleId || state.net.spectate || state.net.player) return;
     cmdUnsub = cmdsRef().onSnapshot(qs => {
       qs.docChanges().forEach(ch => {
         if (ch.type !== 'added') return;
@@ -13359,6 +13367,71 @@ const NET = (function () {
     }
   }
 
+  // The parent document is a player-safe projection. Only the private DM copy
+  // can restore hidden counters, referee information and the full deployment.
+  async function readSavedBattle() {
+    return db.runTransaction(async transaction => {
+      const parent = await transaction.get(battleRef());
+      if (!parent.exists) throw new Error('The battle was not found.');
+      const info = parent.data();
+      const version = /^(\d+)\.(\d+)\.(\d+)$/.exec(info.simVersion || '');
+      const legacy = version && +version[1] === 0 &&
+        (+version[2] < 45 || (+version[2] === 45 && +version[3] < 7)) &&
+        !info.privacyTransport && !(info.transportVersion >= 2);
+      let source = info;
+      if (!legacy) {
+        const authority = await transaction.get(authorityRef());
+        if (!authority.exists) throw new Error('The full DM save is missing.');
+        source = authority.data();
+        if (source.role !== 'gm-authority' || !Number.isSafeInteger(info.seq) || source.seq !== info.seq)
+          throw new Error('The DM save and player feed are at different revisions.');
+      }
+      const data = JSON.parse(source.snapshot || 'null');
+      if (data?.format !== 'battlesystem-board' || !Array.isArray(data.state?.units) ||
+          typeof data.state.setup !== 'boolean' || !Number.isInteger(data.state.phaseIdx))
+        throw new Error('The saved battlefield is incomplete.');
+      return {info, data, audience: source.viewUids || []};
+    });
+  }
+
+  async function resumeBattle(account) {
+    const dialog = $('#resume-dialog');
+    dialog.oncancel = event => event.preventDefault();
+    $('#resume-retry').hidden = true;
+    $('#resume-message').textContent = 'Loading the saved DM battlefield…';
+    if (!dialog.open) dialog.showModal();
+    chip('busy', '⟳ restoring battle');
+    try {
+      const {info, data, audience} = await readSavedBattle();
+      if (user !== account) return false;
+      applySnap(data.state);
+      hydrateUnits(state.units, data.simVersion);
+      normalizeSetupCommandLinks(state.units);
+      state.undoStack = []; state.redoStack = [];
+      state.selId = state.targetId = null;
+      syncUndo();
+      $('#log').innerHTML = typeof data.logHtml === 'string' ? data.logHtml : '';
+      syncLogCount();
+      state.net.name = info.name || state.net.name;
+      state.net.lastPublishedSeq = info.seq || 0;
+      state.net.privateFeedsReady = info.privateFeedsReady === true;
+      state.net.audienceUids = Array.isArray(audience) ? audience : [];
+      setDockTab(state.setup ? 'muster' : 'selected');
+      renderAll();
+      scrollLogToBottom(true);
+      dialog.close();
+      resumeLocked = false;
+      return true;
+    } catch (error) {
+      if (user !== account) return false;
+      $('#resume-message').textContent = 'Restore paused. ' + error.message + ' Publishing is paused.';
+      $('#resume-retry').hidden = false;
+      $('#resume-retry').onclick = () => location.reload();
+      chip('err', '⚠ restore paused', error.message);
+      return false;
+    }
+  }
+
   // ── Boot ────────────────────────────────────────────────────────────────
   function init() {
     const q = new URLSearchParams(location.search);
@@ -13366,6 +13439,7 @@ const NET = (function () {
     state.net.battleId = q.get('battle') || null;
     state.net.spectate = q.get('spectate') === '1';
     state.net.player = !state.net.spectate && q.get('player') === '1';   // spectate wins a conflict
+    resumeLocked = !!(state.net.campId && state.net.battleId && !state.net.player && !state.net.spectate);
     if (!state.net.campId) { state.net.spectate = false; state.net.player = false; return; }   // offline / standalone — fully inert
     if (state.net.spectate) document.body.classList.add('spectate');   // gate inputs before auth resolves
     if (state.net.player) {
@@ -13412,26 +13486,12 @@ const NET = (function () {
       } catch (e) { chip('err', '⚠ Firestore failed', e.message); console.error('[NET] Firestore load failed:', e); return; }
       if (state.net.spectate || state.net.player) startSpectate();
       else {
-        if (state.net.battleId) {   // reconnect — seed the chip's seq and the battle name from
-          try {                     // the doc so a reload neither restarts the count at 1 nor
-            const doc = await battleRef().get();   // republishes as 'Untitled battle'
-            if (doc.exists) {
-              const d = doc.data();
-              state.net.lastPublishedSeq = d.seq || 0;
-              state.net.privateFeedsReady = d.privateFeedsReady === true;
-              if (!state.net.name && d.name) state.net.name = d.name;
-              try {
-                const authDoc = await authorityRef().get();
-                if (authDoc.exists && Array.isArray(authDoc.data().viewUids)) state.net.audienceUids = [...authDoc.data().viewUids];
-              } catch (e) { console.warn('[NET] GM authority metadata unavailable; stale view cleanup will retry after privacy rules are deployed:', e); }
-            }
-          } catch (e) { /* non-fatal — the first publish still lands, chip just starts fresh */ }
-        }
+        if (resumeLocked && !await resumeBattle(u)) return;
         chip('live', state.net.battleId ? `✓ connected (seq ${state.net.lastPublishedSeq})` : '✓ ready — first action publishes',
           state.net.battleId ? 'Publishing to the battle doc' : 'The first mutating action creates the battle doc');
         const share = $('#btn-net-share'); if (share && state.net.battleId) share.hidden = false;
         const pshare = $('#btn-net-share-player'); if (pshare && state.net.battleId) pshare.hidden = false;
-        if (state.net.battleId) schedulePublish();   // announce the current board on (re)connect
+        // Reconnecting announces presence only. The next deliberate change publishes.
         startCommandFeed();   // consume player move intents (no-op until battleId exists)
         startPresence();      // v0.70.0 (no-op until battleId exists)
       }
