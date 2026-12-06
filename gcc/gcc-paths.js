@@ -1,4 +1,8 @@
-// gcc-paths.js v0.10.1 — 2026-05-02
+// gcc-paths.js v0.11.0 — 2026-12-06
+// v0.11.0: base roads and trails come from gcc-world-roads.js (window.GCC_WORLD_ROADS, built by
+// gcc-world-roads-build.mjs) when that file is loaded before this one.
+//
+// v0.10.1 — 2026-05-02
 // v0.10.1: reconcile current mapping with the journey planner.
 // The journey planner's existing inline shipCurrentModifier (in
 // greyhawk-map.html) treats the chain's `current` field (1/2/3) as
@@ -1003,6 +1007,11 @@
     _baseRiver('Trask', 'river', 2, [{col:121,row:39},{col:122,row:40},{col:123,row:39},{col:124,row:40},{col:125,row:40},{col:125,row:41},{col:126,row:41},{col:127,row:40},{col:128,row:40},{col:129,row:39},{col:130,row:39},{col:131,row:39}]);
     _baseRiver('Yol', 'river', 2, [{col:95,row:21},{col:96,row:22},{col:97,row:22},{col:97,row:23},{col:96,row:24},{col:96,row:25},{col:95,row:25},{col:94,row:26},{col:94,row:27},{col:93,row:27},{col:92,row:28},{col:92,row:29},{col:91,row:29},{col:90,row:29},{col:89,row:29},{col:88,row:30},{col:87,row:30}]);
     _baseRiver('Zumker', 'river', 4, [{col:92,row:16},{col:91,row:16},{col:90,row:17},{col:89,row:17},{col:89,row:18},{col:88,row:19},{col:88,row:20},{col:88,row:21},{col:87,row:21},{col:86,row:21},{col:85,row:21},{col:84,row:22},{col:84,row:23},{col:84,row:24},{col:83,row:24},{col:82,row:25},{col:82,row:26}]);
+    const world = (typeof window !== 'undefined' && window.GCC_WORLD_ROADS) ? window.GCC_WORLD_ROADS.roads : [];
+    for (const r of world){
+      try { _baseRoad(r.name, r.kind, r.chain.map(([col, row]) => ({ col, row }))); }
+      catch (e) { console.warn('[gcc-paths] world road skipped:', r.name, e.message); }
+    }
   }
 
   function rebuild(){

@@ -100,6 +100,25 @@
                     paint-order:stroke; text-anchor:middle; dominant-baseline:central;
                     pointer-events:none;
                     filter: drop-shadow(0 0 1.5px rgba(0,0,0,.6)); }
+  /* Drawn world map (gcc-world-map.js): the hex data is the map; the Darlene scan is a GM reference layer
+     (body.wm-scan) that brings back the old view — scan under translucent hex paint, no drawn art or names. */
+  body:not(.wm-scan) #map-img { display:none; }
+  body:not(.wm-scan) #map-stage { background:#3a6378; }
+  body.wm-scan #world-art, body.wm-scan #world-names { display:none; }
+  body.wm-names-off #world-names { display:none; }
+  body.wm-realms-off #world-names .wm-name-realm { display:none; }
+  body:not(.wm-scan) .hex-cell:not(:hover):not(.explored) { fill:transparent; }
+  body:not(.wm-scan) .hex-cell { stroke:rgba(40,28,12,.16); stroke-width:.5; }
+  body:not(.wm-scan) .landmark-label { font-family:'Cinzel',serif; font-size:10px; font-weight:600;
+    fill:#1c140b; stroke:#efe6c6; stroke-width:2.4; stroke-linejoin:round; letter-spacing:.02em; }
+  body:not(.wm-scan) .landmark-label.lk-village,
+  body:not(.wm-scan) .landmark-label.lk-castle { font-size:8px; font-weight:400; }
+  body:not(.wm-scan) .landmark-mark:not(.landmark-override) { fill:#2a2016; stroke:#f1e6c4; stroke-width:1.2; }
+  body:not(.wm-scan) .path-river { stroke:#3a6478; opacity:1; }
+  body:not(.wm-scan) .path-river-casing { stroke:#b4d0d6; opacity:.5; }
+  body:not(.wm-scan) .path-road  { stroke:#7a4a22; stroke-width:2.2; opacity:.9; }
+  body:not(.wm-scan) .path-track { stroke:#6e4520; stroke-width:1.5; stroke-dasharray:5 3; opacity:.85; }
+  #btn-wm-scan.active { background:rgba(68,204,255,.22); color:#aee8ff; border-color:#44ccff; }
   .party-pulse { animation:pulse 2.2s ease-in-out infinite; }
   @keyframes pulse { 0%,100%{opacity:.5;r:7}50%{opacity:.12;r:12} }
 
@@ -554,6 +573,8 @@
   <button class="tb-btn" id="btn-move-mode" data-hideable="true" data-label="Move mode">☩ Move</button>
   <button class="tb-btn" id="btn-hex-labels" data-hideable="true" data-label="Hex IDs">IDs</button>
   <button class="tb-btn" id="btn-coord-labels" data-hideable="true" data-label="Darlene coords" title="Show Darlene column/diagonal labels along map edges">⌨ Coords</button>
+  <button class="tb-btn" id="btn-wm-names" data-hideable="true" data-label="Map names" title="Area names: all · lands only (no realms) · off">Aa Names</button>
+  <button class="tb-btn" id="btn-wm-scan" data-hideable="true" data-label="Reference scan" title="GM reference: show the Darlene scan under the hexes in place of the drawn map (needed for Image and Coast tools)">🗺 Scan</button>
   <div class="sep"></div>
   <button class="tb-btn" id="btn-image-align" data-hideable="true" data-label="Image alignment" title="Drag/scale/rotate the Darlene map to match SVG hexes">🖼 Image</button>
   <button class="tb-btn" id="btn-hex-edit" data-hideable="true" data-label="Hex Editor" title="Open the Hex Editor (Landmarks / Paint / Outline / Draw)">🧰 Hex</button>
@@ -615,13 +636,15 @@
 
 <div id="legend">
   <h3>Terrain</h3>
-  <div class="legend-item"><div class="legend-swatch" style="background:#7a9e5a"></div>Plains / Clear</div>
-  <div class="legend-item"><div class="legend-swatch" style="background:#2d5e28"></div>Forest</div>
-  <div class="legend-item"><div class="legend-swatch" style="background:#8b6e45"></div>Hills</div>
-  <div class="legend-item"><div class="legend-swatch" style="background:#7a6055"></div>Mountains</div>
-  <div class="legend-item"><div class="legend-swatch" style="background:#4a7fa0"></div>Water / Sea</div>
-  <div class="legend-item"><div class="legend-swatch" style="background:#c4b060"></div>Desert / Scrub</div>
-  <div class="legend-item"><div class="legend-swatch" style="background:#3d6b50"></div>Swamp / Marsh</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#c8c08e"></div>Plains / Clear</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#7f9858"></div>Forest</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#b9a56e"></div>Hills</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#9a8670"></div>Mountains</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#5b879a"></div>Water / Sea</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#ddc78f"></div>Desert / Scrub</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#8a9670"></div>Swamp / Marsh</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:none;height:0;border-top:2px solid #7a4a22"></div>Road</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:none;height:0;border-top:2px dashed #6e4520"></div>Trail</div>
 </div>
 
 <div id="coords">Hover over a hex</div>
@@ -872,7 +895,10 @@
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=eae3e326"></script>
 <script src="gcc-terrain.js?v=e9f952f2"></script>
-<script src="gcc-paths.js?v=7e486c1a"></script>
+<script src="gcc-world-roads.js?v=195c0736"></script>
+<script src="gcc-paths.js?v=b80a65e7"></script>
+<script src="gcc-world-names.js?v=b3ab1eae"></script>
+<script src="gcc-world-map.js?v=2441fc7e"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=2a0d81e5"></script>
 <script src="gcc-subhex-data.js?v=7c21c743"></script>
@@ -2479,6 +2505,45 @@ function screenToMap(sx,sy){
   return stageToMap((sx-state.panX)/state.zoom, (sy-topOff-state.panY)/state.zoom);
 }
 
+// ── DRAWN WORLD MAP ───────────────────────────────────────────────────────────
+function initWorldMap(){
+  if (!window.GCCWorldMap) return;
+  GCCWorldMap.init({
+    cols: GRID_COLS, rows: GRID_ROWS, offsetX: cal.offsetX, offsetY: cal.offsetY,
+    colStep, rowStep, center: hexCenter, corners: hexCornersDisplay,
+    toStage: mapToStage,
+    terrainAt: (c, r) => { const t = getHexTerrain(c, r); return typeof t === 'string' ? t : (t && t.t) || 'plains'; },
+  });
+}
+let worldArtTimer = null;
+function rebuildWorldArt(){
+  clearTimeout(worldArtTimer);
+  worldArtTimer = setTimeout(() => {
+    const old = document.getElementById('world-art');
+    if (!old || !window.GCCWorldMap) return;
+    old.replaceWith(GCCWorldMap.build());
+  }, 150);
+}
+if (typeof GCCTerrain !== 'undefined'){
+  for (const fn of ['set', 'clear', 'clearAll']){
+    const orig = GCCTerrain[fn];
+    if (typeof orig !== 'function') continue;
+    GCCTerrain[fn] = function(){ const out = orig.apply(this, arguments); rebuildWorldArt(); return out; };
+  }
+}
+const WM_NAMES = ['all', 'lands', 'off'];
+function applyWorldMapView(){
+  let scan = false, names = 'all';
+  try { scan = localStorage.getItem('gh-wm-scan') === '1'; names = localStorage.getItem('gh-wm-names') || 'all'; } catch(e){}
+  document.body.classList.toggle('wm-scan', scan);
+  document.body.classList.toggle('wm-names-off', names === 'off');
+  document.body.classList.toggle('wm-realms-off', names === 'lands');
+  const sb = document.getElementById('btn-wm-scan'), nb = document.getElementById('btn-wm-names');
+  if (sb) sb.classList.toggle('active', scan);
+  if (nb){ nb.classList.toggle('active', names !== 'off'); nb.textContent = names === 'lands' ? 'Aa Lands' : 'Aa Names'; }
+}
+applyWorldMapView();
+
 // ── BUILD GRID ────────────────────────────────────────────────────────────────
 function buildHexGrid(){
   const svg=document.getElementById('hex-svg');
@@ -2491,6 +2556,8 @@ function buildHexGrid(){
   svg.setAttribute('height', stageBounds.height);
   svg.setAttribute('viewBox', `0 0 ${stageBounds.width} ${stageBounds.height}`);
   svg.innerHTML='';
+  initWorldMap();
+  if (window.GCCWorldMap) svg.appendChild(GCCWorldMap.build());
   const cellsG=document.createElementNS(ns,'g'); cellsG.id='hex-cells';
   const labelsG=document.createElementNS(ns,'g'); labelsG.id='hex-labels'; labelsG.style.display=state.showLabels?'':'none';
   const markerG=document.createElementNS(ns,'g'); markerG.id='party-marker'; markerG.style.pointerEvents='none';
@@ -2537,6 +2604,7 @@ function buildHexGrid(){
   svg.appendChild(buildPathOverlay());
   svg.appendChild(labelsG);
   svg.appendChild(buildCoordLabels());
+  if (window.GCCWorldMap) svg.appendChild(GCCWorldMap.buildNames());
   svg.appendChild(buildLandmarkOverlay());
   svg.appendChild(buildJourneyOverlay());
   // Edges flag-dot overlay (gcc-edges.js). Rebuilt here so the dots
@@ -2760,9 +2828,10 @@ function buildLandmarkOverlay(){
     g.appendChild(mark);
     const label = document.createElementNS(ns,'text');
     label.setAttribute('x', x.toFixed(1));
-    label.setAttribute('y', (y + 9).toFixed(1));
+    label.setAttribute('y', (y + 4.5).toFixed(1));
     label.setAttribute('text-anchor','middle');
-    label.setAttribute('class','landmark-label');
+    label.setAttribute('dominant-baseline','hanging');
+    label.setAttribute('class','landmark-label lk-' + (lm.kind || 'feature'));
     label.textContent = lm.name;
     g.appendChild(label);
 
@@ -2822,6 +2891,20 @@ function smoothPathD(pts){
   }
   return d;
 }
+// River chains run hex centre to hex centre; ends that run out into sea or lake hexes are cut back to the
+// shoreline (the edge between the last land hex and the first water hex).
+function riverPointsToShore(chain){
+  const wet = h => String(getHexTerrain(h.col, h.row) || '').startsWith('water');
+  let a = 0, b = chain.length - 1;
+  while (a < b && wet(chain[a])) a++;
+  while (b > a && wet(chain[b])) b--;
+  const pt = h => { const c = hexCenter(h.col, h.row); return { x:c.x, y:c.y }; };
+  const mid = (p, q) => ({ x:(p.x + q.x) / 2, y:(p.y + q.y) / 2 });
+  const pts = chain.slice(a, b + 1).map(pt);
+  if (a > 0) pts.unshift(mid(pt(chain[a - 1]), pt(chain[a])));
+  if (b < chain.length - 1) pts.push(mid(pt(chain[b]), pt(chain[b + 1])));
+  return pts.map(p => mapToStage(p.x, p.y));
+}
 function buildPathOverlay(){
   const ns = 'http://www.w3.org/2000/svg';
   const g = document.createElementNS(ns, 'g');
@@ -2856,10 +2939,7 @@ function buildPathOverlay(){
             : info.type === 'river'       ? 2.4
             :                                1.5;
     if (chain.length >= 2){
-      const pts = chain.map(h => {
-        const c = hexCenter(h.col, h.row);
-        return mapToStage(c.x, c.y);
-      });
+      const pts = riverPointsToShore(chain);
       const d = smoothPathD(pts);
       // Cartographic casing: a slightly wider dark stroke beneath the blue
       // channel stroke gives the river definition against pale terrain.
@@ -4665,6 +4745,20 @@ function wireEvents(){
     const on = document.body.classList.toggle('coords-shown');
     document.getElementById('btn-coord-labels').classList.toggle('active', on);
   });
+  document.getElementById('btn-wm-scan').addEventListener('click',()=>{
+    const on = !document.body.classList.contains('wm-scan');
+    try { localStorage.setItem('gh-wm-scan', on ? '1' : '0'); } catch(e){}
+    applyWorldMapView();
+    showToast(on ? 'Reference scan on' : 'Drawn map');
+  });
+  document.getElementById('btn-wm-names').addEventListener('click',()=>{
+    let cur = 'all';
+    try { cur = localStorage.getItem('gh-wm-names') || 'all'; } catch(e){}
+    const next = WM_NAMES[(WM_NAMES.indexOf(cur) + 1) % WM_NAMES.length];
+    try { localStorage.setItem('gh-wm-names', next); } catch(e){}
+    applyWorldMapView();
+    showToast(next === 'all' ? 'Area and realm names' : next === 'lands' ? 'Area names only' : 'Names off');
+  });
 
   // Side panel. Opening via the Party button auto-populates the panel
   // from the party's saved hex (state.partyCol/Row, persisted in
@@ -5302,7 +5396,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.0.12';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.1.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
