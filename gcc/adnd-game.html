@@ -246,7 +246,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.9.8 — 2026-12-05
+// adnd-game.html v0.10.1 — 2026-12-05
+// v0.10.1: map window (M) titled by scene and level and drawn at the map's own shape; dungeon maps (and the minimap) show
+//          only the rooms you have entered — rooms found by flood-filling each level's walls and doors.
 // v0.10.0: extra attacks (OSRIC 3.0 PG 1.3.4.3, 1.3.8.3, 1.3.9.3): melee attack combination 3/2 and 2/1 in segments 1 and 10;
 //          heroic assault from 2nd level on foes with under 8 possible hit points; mighty blow from 8th; monk open-hand
 //          damage and attacks by Table 1.3.7.4A.
@@ -305,7 +307,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.10.0';
+window.GCC_VERSION='adnd-game v0.10.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -489,7 +491,42 @@ async function loadScene(sc,lv){
   found=lj(foundKey())||{};
   IMG=await loadImg(S.image);
   $('mm-cap').textContent=SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:'')+' · 5 ft squares';
+  buildRegions();EXPL=lj(explKey())||{};
   await loadFoes();loadLoot();ensureLoot();
+}
+// Explored rooms: each dungeon level's rooms come from flood-filling its walls and doors; the maps show only rooms entered.
+let REG=null,EXPL={},explImg=null;
+const explKey=()=>'gcc-explored-'+SC+'-'+CUR._id;
+const mapsAll=()=>SC==='hommlet';
+function buildRegions(){
+  REG=null;explImg=null;if(mapsAll())return;
+  const N=S.cols,M=S.rows,g=bucket(S.walls.map(w=>[w[0],w[1],w[2],w[3]]).concat(S.doors.map(d=>[d.x1,d.y1,d.x2,d.y2])));
+  const cut=(ax,ay,bx,by)=>{for(const s of (g.get(ax*1000+ay)||[]).concat(g.get(bx*1000+by)||[]))if(crosses(ax+.5,ay+.5,bx+.5,by+.5,s))return true;return false;};
+  const lab=new Int16Array(N*M),size=[0],D=[[1,0],[-1,0],[0,1],[0,-1]];let n=0;
+  for(let st=0;st<N*M;st++){if(lab[st])continue;lab[st]=++n;const q=[st];let c=0;
+    while(q.length){const i=q.pop(),x=i%N,y=(i/N)|0;c++;
+      for(const [dx,dy] of D){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=M)continue;const j=ny*N+nx;if(lab[j]||cut(x,y,nx,ny))continue;lab[j]=n;q.push(j);}}
+    size.push(c);}
+  // slivers left by diagonal walls join the larger room they touch most
+  const small={};for(let i=0;i<N*M;i++)if(size[lab[i]]<=4)(small[lab[i]]=small[lab[i]]||[]).push(i);
+  Object.values(small).forEach(cells=>{const cnt={};cells.forEach(i=>{const x=i%N,y=(i/N)|0;D.forEach(([dx,dy])=>{const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=M)return;const r=lab[ny*N+nx];if(size[r]>4)cnt[r]=(cnt[r]||0)+1;});});
+    const best=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];if(best)cells.forEach(i=>{lab[i]=+best;});});
+  REG=lab;
+}
+const regAt=(x,y)=>{const cx=Math.floor(x),cy=Math.floor(y);return REG&&cx>=0&&cy>=0&&cx<S.cols&&cy<S.rows?REG[cy*S.cols+cx]:0;};
+function explored(x,y){if(!REG)return true;const r=regAt(x,y);return !!r&&(EXPL[LV||'_']||[]).includes(r);}
+function markExplored(){
+  if(!REG||!CUR)return;const r=regAt(tok.x,tok.y),k=LV||'_',a=EXPL[k]||(EXPL[k]=[]);
+  if(!r||a.includes(r))return;a.push(r);sj(explKey(),EXPL);explImg=null;
+}
+// the level picture with unexplored rooms blacked out (Hommlet is shown whole)
+function mapImage(){
+  if(!REG)return ROOFS||IMG;
+  if(explImg)return explImg;
+  const c=document.createElement('canvas'),W=c.width=IMG.naturalWidth||IMG.width,H=c.height=IMG.naturalHeight||IMG.height,x=c.getContext('2d'),kx=W/S.cols,ky=H/S.rows,pad=.15;
+  x.drawImage(IMG,0,0,W,H);x.globalCompositeOperation='destination-in';x.beginPath();
+  for(let cy=0;cy<S.rows;cy++)for(let cx=0;cx<S.cols;cx++)if(explored(cx,cy))x.rect((cx-pad)*kx,(cy-pad)*ky,(1+2*pad)*kx,(1+2*pad)*ky);
+  x.fillStyle='#000';x.fill();return explImg=c;
 }
 function loadImg(src){if(IMGS[src])return Promise.resolve(IMGS[src]);return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{IMGS[src]=i;res(i);};i.onerror=rej;i.src=src;});}
 function GROUPS_RESET(){Object.keys(GROUPS).forEach(k=>delete GROUPS[k]);}
@@ -567,6 +604,7 @@ function s2w(px,py){const z=PX*cam.z;return [(px-cv.width/2)/z+cam.x,(py-cv.heig
 function polyPath(c,pts){c.beginPath();pts.forEach((p,i)=>{const [X,Y]=w2s(p[0],p[1]);i?c.lineTo(X,Y):c.moveTo(X,Y);});c.closePath();}
 function draw(){
   if(!S||!IMG||!CUR)return;
+  markExplored();
   if(follow){cam.x=V().x;cam.y=V().y;}
   const z=PX*cam.z,W=cv.width,H=cv.height,k=getClock(CUR),amb=S.dark?0.04:ambient(k.min);
   ctx.fillStyle='#070605';ctx.fillRect(0,0,W,H);
@@ -615,7 +653,7 @@ const mm=$('minimap'),mctx=mm.getContext('2d');
 function drawMini(){
   const s=160/S.cols*(S.cols>60?1.6:3),ox=80-tok.x*s,oy=80-tok.y*s;
   mctx.save();mctx.clearRect(0,0,160,160);mctx.beginPath();mctx.arc(80,80,80,0,Math.PI*2);mctx.clip();
-  mctx.fillStyle='#070605';mctx.fillRect(0,0,160,160);mctx.drawImage(ROOFS||IMG,ox,oy,S.cols*s,S.rows*s);
+  mctx.fillStyle='#070605';mctx.fillRect(0,0,160,160);mctx.drawImage(mapImage(),ox,oy,S.cols*s,S.rows*s);
   mctx.fillStyle='#e2b45c';mctx.shadowColor='#e2b45c';mctx.shadowBlur=6;mctx.beginPath();mctx.arc(80,80,4,0,Math.PI*2);mctx.fill();mctx.shadowBlur=0;
   mctx.font='700 12px Cinzel, serif';mctx.fillStyle='#f4ead2';mctx.textAlign='center';mctx.fillText('N',80,14);mctx.restore();
 }
@@ -754,7 +792,7 @@ cv.addEventListener('click',e=>{
   if(pl&&bldgAt(tok.x,tok.y)!==b){goToPlace(pl);return;}
   walkTo(x,y);
 });
-$('minimap').addEventListener('click',e=>{if(CB)return;const r=mm.getBoundingClientRect(),s=160/S.cols*(S.cols>60?1.6:3);walkTo(tok.x+(e.clientX-r.left-80)/s,tok.y+(e.clientY-r.top-80)/s);});
+$('minimap').addEventListener('click',e=>{if(CB)return;const r=mm.getBoundingClientRect(),s=160/S.cols*(S.cols>60?1.6:3),x=tok.x+(e.clientX-r.left-80)/s,y=tok.y+(e.clientY-r.top-80)/s;if(!explored(x,y)){toast('You have not been there yet.');return;}walkTo(x,y);});
 function doorMid(d){return [(d.x1+d.x2)/2,(d.y1+d.y2)/2];}
 function doorNear(x,y,R){let best=null,bd=R;S.doors.forEach(d=>{if(d.kind==='window'||hiddenDoor(d))return;const [mx,my]=doorMid(d),dd=Math.hypot(mx-x,my-y);if(dd<bd){bd=dd;best=d;}});return best;}
 function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is locked.');logl('Tried a locked door.');return;}doorState[d.id]=!doorState[d.id];sj(doorKey(),doorState);buildSegs();logl((d.kind==='gate'?'Gate ':'Door ')+(doorState[d.id]?'closed':'opened')+'.');draw();}
@@ -2378,11 +2416,15 @@ function openWin(kind){
     return;
   }
   if(kind==='map'){
-    winShell('Hommlet','Click a place to walk there','<canvas id="bigmap" width="520" height="520" style="width:520px;height:520px;cursor:pointer;border:1px solid var(--brd2)"></canvas>',pursFoot(),'',552);bindClose();
-    const bm=$('bigmap'),b=bm.getContext('2d'),s=520/S.cols;b.drawImage(ROOFS||IMG,0,0,520,520);
-    PLACES.forEach(p=>{b.font='600 12px Alegreya, serif';const wd=b.measureText(p.name).width+10;b.fillStyle='rgba(0,0,0,.7)';b.fillRect(p.x*s-wd/2,p.y*s-9,wd,18);b.fillStyle='#f4ead2';b.textAlign='center';b.textBaseline='middle';b.fillText(p.kind==='exit'?'Road out →':p.name,Math.min(500,p.x*s),p.y*s);});
+    const sd=SCENES[SC],lvn=LV&&sd.levelNames?sd.levelNames[LV]:'',s=520/Math.max(S.cols,S.rows),MW=Math.round(S.cols*s),MH=Math.round(S.rows*s);
+    winShell(sd.name+(lvn?' · '+lvn:''),REG?'Rooms you have entered · click one to walk there':'Click a place to walk there','<canvas id="bigmap" width="'+MW+'" height="'+MH+'" style="display:block;margin:0 auto;width:'+MW+'px;height:'+MH+'px;cursor:pointer;border:1px solid var(--brd2);background:#070605"></canvas>',pursFoot(),'',552);bindClose();
+    const bm=$('bigmap'),b=bm.getContext('2d');b.drawImage(mapImage(),0,0,MW,MH);
+    const tag=(t,x,y,col)=>{b.font='600 12px Alegreya, serif';const wd=b.measureText(t).width+10,X=Math.max(wd/2,Math.min(MW-wd/2,x));b.fillStyle='rgba(0,0,0,.7)';b.fillRect(X-wd/2,y-9,wd,18);b.fillStyle=col;b.textAlign='center';b.textBaseline='middle';b.fillText(t,X,y);};
+    const seen=PLACES.filter(p=>explored(p.x,p.y));
+    seen.forEach(p=>tag(p.kind==='exit'?(p.label||p.name):p.name,p.x*s,p.y*s,p.kind==='exit'?'#e2b45c':'#f4ead2'));
+    S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(t.secret||!explored(cx,cy))return;const up=lvElev(t.levels.find(l=>l!==LV))>lvElev(LV);tag(up?'Stairs up ↑':'Stairs down ↓',cx*s,cy*s,'#e2b45c');});
     b.fillStyle='#e2b45c';b.beginPath();b.arc(tok.x*s,tok.y*s,6,0,Math.PI*2);b.fill();
-    bm.onclick=e=>{const r=bm.getBoundingClientRect(),x=(e.clientX-r.left)/s,y=(e.clientY-r.top)/s;const p=PLACES.find(q=>Math.hypot(q.x-x,q.y-y)<3);if(p)goToPlace(p);else walkTo(x,y);};return;
+    bm.onclick=e=>{const r=bm.getBoundingClientRect(),x=(e.clientX-r.left)/s,y=(e.clientY-r.top)/s;const p=seen.find(q=>Math.hypot(q.x-x,q.y-y)<3);if(p){goToPlace(p);return;}if(!explored(x,y)){toast('You have not been there yet.');return;}walkTo(x,y);};return;
   }
   if(kind==='journal'){winShell('Journal','Everything that has happened to '+(c.characterName||'you'),FEED.log.length?FEED.log.slice().reverse().join(''):'<div class="empty">Nothing recorded yet.</div>','','',420);return;}
   if(kind==='rest'){
