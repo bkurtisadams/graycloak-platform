@@ -14,7 +14,8 @@
  *      reaches, otherwise advance (Cunning at half move, to stay able to join).
  * Each decision is returned as a plain-text reason for the log.
  * Book III's Avoiding Monsters (Kurt, Nov 2026): monsters attack or pursue whatever they see, with no
- * leash to a hoard, and keep after a foe only while no more than 90 feet (9") lies between them.
+ * leash to a hoard, and keep after a foe only while no more than 90 feet (9") lies between them. That is the
+ * underworld's rule: outdoors (state.outdoors, 1" = 10 yards) a band that came to blows comes on from the sighting distance.
  */
 import { MONSTERS } from "./monsters.mjs";
 import { hitDiceFor } from "./hit-dice.mjs";
@@ -79,7 +80,7 @@ export function decide(state, f, events = []) {
   if (g?.holdRound === state.round) { f.action = "hold"; f.target = null; return `${n} holds: uncertain reaction to the parley`; }
   let foes = state.figures.filter((e) => e.side !== f.side && present(e) && e.placed);
   if (!foes.length) return null;
-  if (f.kind === "monster" && foes.every((e) => distIn(f, e) > PURSUIT_INCHES)) { f.action = "hold"; f.target = null; return `${n} lets them go: more than 90 feet between them (Book III)`; }
+  if (f.kind === "monster" && !state.outdoors && foes.every((e) => distIn(f, e) > PURSUIT_INCHES)) { f.action = "hold"; f.target = null; return `${n} lets them go: more than 90 feet between them (Book III)`; }
   if (f.kind === "monster" && avoidsForce(m.mind.intelligence, forceOf(state, f)) && !foes.some((e) => adjacent(f, e))) {
     const fc = forceOf(state, f), why = `${fc.foeCount} against ${fc.ownCount}, ${Math.round(fc.foeHd * 10) / 10} HD against ${Math.round(fc.ownHd * 10) / 10}`;
     f.target = null; f.action = "hold";
@@ -165,6 +166,9 @@ function runSelfTests() {
     const far = st([pc(1, 0, 5), mo(3, "orc", 39, 5)]);
     const gone = behave(far, "B").find((e) => e.type === "behaviour").lines[0].text;
     ok(/lets them go: more than 90 feet/.test(gone) && far.figures[1].x === 39, "no pursuit past 90 feet (Book III)");
+    const field = st([pc(1, 0, 5), mo(3, "orc", 39, 5)]); field.outdoors = true;
+    const comes = behave(field, "B").find((e) => e.type === "behaviour").lines[0].text;
+    ok(!/lets them go/.test(comes) && field.figures[1].x < 39, "outdoors the band comes on from the sighting distance");
     const hoard = st([pc(1, 2, 5), mo(3, "orc", 26, 5)]); hoard.chests = [{ monsterKey: "orc", x: 30, y: 5 }];
     behave(hoard, "B");
     ok(Math.hypot(hoard.figures[1].x - 30, hoard.figures[1].y - 5) / 3 > 6, "lair defenders aren't leashed to the hoard: the orc goes past the old 6\"");

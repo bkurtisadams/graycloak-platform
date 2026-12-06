@@ -63,7 +63,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.713.00";
+export const SERVER_BUILD = "v1.714.00";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -76,8 +76,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
   const hexOf = (ch) => ch.hex ?? { q: PLACES[W.WESTMARK.home].q, r: PLACES[W.WESTMARK.home].r };
   const placeAt = (map, h) => map[W.key(h.q, h.r)]?.place ?? null;
   const placeInfo = (name) => (name && PLACES[name]) || null;
-  /** The monster record behind an encounter's kind ("Goblins" -> goblin), or null for men and the rest. */
-  const monsterOf = (kind) => { const low = String(kind ?? "").toLowerCase(), g = [low, low.replace(/s$/, ""), low.replace(/es$/, ""), low.replace(/ves$/, "f"), low.replace(/ies$/, "y")]; return rules.MONSTERS.find((m) => g.includes(m.name.toLowerCase())) ?? rules.MONSTERS.find((m) => g.includes(m.key)) ?? null; };
+  /** The monster record behind an encounter's kind ("Goblins" -> goblin; "Scorpions" -> the giant scorpion, W.KIND_RECORDS), or null for men and the rest. */
+  const byKey = (k) => (k ? rules.MONSTERS.find((m) => m.key === k) ?? null : null);
+  const monsterOf = (kind, key = null) => { const low = String(kind ?? "").toLowerCase(), g = [low, low.replace(/s$/, ""), low.replace(/es$/, ""), low.replace(/ves$/, "f"), low.replace(/ies$/, "y"), low.replace(/men$/, "man")]; return byKey(key) ?? rules.MONSTERS.find((m) => g.includes(m.name.toLowerCase())) ?? rules.MONSTERS.find((m) => g.includes(m.key)) ?? byKey(W.recordKeyFor?.(kind, rollDie)) ?? null; };
   /** The meeting (pass 9): how many (Book II No. Appearing; the referee's option adjusts it), surprise, the distance, their speed against the party's. */
   function meeting(enc, chars, terrain) {
     const surprise = W.surpriseOf(d6(), d6());
@@ -622,10 +623,13 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         // three cells to the inch; the party on the west, the band the sighting distance east. Returns { fid, why, crowd }.
         const toBlows = (enc) => {
           const FW = rules.delve?.FIGHT_W ?? 54, FH = rules.delve?.FIGHT_H ?? 30, MAXB = 60;
-          const fighters = met.filter((c) => (c.hp ?? 1) > 0), m = enc.band ? null : (enc.monsterKey ? rules.MONSTERS.find((x) => x.key === enc.monsterKey) : null) ?? monsterOf(enc.kind);
-          const rolled = Math.max(0, Math.trunc(Number(enc.number)) || 0), n = Math.min(MAXB, rolled);
+          const fighters = met.filter((c) => (c.hp ?? 1) > 0), m = enc.band ? null : monsterOf(enc.kind, enc.monsterKey);
+          // a meeting from before its kind had a record (no number rolled): Book II's No. Appearing now
+          const na = m && enc.number == null ? W.rollNumberAppearing(m.reference?.numberAppearing, rollDie) : null;
+          const got = m ? { monsterKey: m.key, ...(na ? { number: na.n, max: na.max, dice: na.dice } : {}) } : {};
+          const rolled = Math.max(0, Math.trunc(Number(na ? na.n : enc.number)) || 0), n = Math.min(MAXB, rolled);
           const why = !fights?.openIn ? "the fight service isn't there" : camp.live ? "another fight is under way" : !fighters.length ? "no one in the party can fight" : enc.band ? "" : !m ? `${enc.kind} have no fighting statistics yet` : !n ? "none of them came" : "";
-          if (why) return { fid: null, why, crowd: "" };
+          if (why) return { fid: null, why, crowd: "", got };
           const walls = Array.from({ length: FH }, (_, y) => Array.from({ length: FW }, (_, x) => x === 0 || y === 0 || x === FW - 1 || y === FH - 1));
           const taken = new Set(), ROWS = [14, 13, 15, 12, 16, 11, 17, 10, 18, 9, 19, 8, 20, 7, 21, 6, 22, 5, 23, 4, 24, 3, 25, 2, 26, 1, 27];
           const fits = (x, y, size) => { for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) { const cx = x + i, cy = y + j; if (cx < 1 || cy < 1 || cx > FW - 2 || cy > FH - 2 || taken.has(`${cx},${cy}`)) return false; } return true; };
@@ -640,17 +644,17 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           let stood = 0;
           if (enc.band) for (const npc of [enc.band.leader, ...(enc.band.men ?? [])].slice(0, MAXB)) { const at = stand(1, eastCols, 4); if (!at) continue; const f = roster.toFigure(npc, { id: id++, side: "B" }); figures.push({ ...f, charId: null, npc: true, ...at, placed: true }); stood++; }
           else for (let i = 0; i < n; i++) { const at = stand(m.size ?? 1, eastCols, 4); if (!at) break; figures.push({ id: id++, side: "B", kind: "monster", monsterKey: m.key, name: `${m.name} ${i + 1}`, ac: m.ac, size: m.size ?? 1, stance: "attack", target: null, action: "melee", ...at, placed: true }); stood++; }
-          if (!stood) return { fid: null, why: "there is no room to stand them on the field", crowd: "" };
+          if (!stood) return { fid: null, why: "there is no room to stand them on the field", crowd: "", got };
           const total = enc.band ? 1 + (enc.band.men?.length ?? 0) : rolled;
           const crowd = stood < total ? ` ${stood} of the ${total} ${enc.kind} come at the party; the rest hang back, and the referee may bring them on.` : "";
           const ownerOf = new Map(fighters.map((c) => [c.id, c.owner]));
           const control = Object.fromEntries(figures.map((f) => { if (f.side === "B") return [f.id, "game"]; const owner = ownerOf.get(f.charId ?? f.hiredBy) ?? fighters[0].owner; return [f.id, owner && !isReferee(camp, owner) ? owner : "referee"]; }));
           const fid = `wild-${now().toString(36)}-${rollDie(1000000).toString(36)}`;
           const r = fights.openIn(tx, { cid, fid, title: `${enc.kind} \u00b7 day ${enc.day ?? camp.day ?? 1} \u00b7 ${met[0].where ?? "the road"}`, uid, camp, control, extra: { wild: { hex: hexOf(met[0]) } },
-            state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: FW, height: FH, walls, chests: [] } });
-          if (!r.ok) return { fid: null, why: r.error ?? "the fight couldn't be opened", crowd: "" };
+            state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: FW, height: FH, walls, chests: [], outdoors: true } });
+          if (!r.ok) return { fid: null, why: r.error ?? "the fight couldn't be opened", crowd: "", got };
           tx.set(p.campaign, clean({ ...stored, live: { fid, at: now() } }));
-          return { fid, why: "", crowd };
+          return { fid, why: "", crowd, got };
         };
         const fightLine = (b) => (b.fid ? `The fight is on.${b.crowd}` : `The referee opens the fight (${b.why}).`);
         if (op === "adjust") {
@@ -667,19 +671,19 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         if (op === "parley" && enc0.parleyed) return refuse("bad-request", "the party has hailed them already: run, or stand");
         if (op === "stand") {
           const b = toBlows(enc0);
-          every((ch) => ({ encounter: { ...ch.encounter, choice: "stand", outcome: "stand", fid: b.fid, waits: b.fid ? null : b.why } }));
+          every((ch) => ({ encounter: { ...ch.encounter, ...b.got, choice: "stand", outcome: "stand", fid: b.fid, waits: b.fid ? null : b.why } }));
           if (b.fid || enc0.choice !== "stand" || enc0.waits !== b.why) log(tx, p, camp, `${names} stand${sOf(met)} to meet the ${enc0.kind}. ${fightLine(b)}`, null, { kind: "meeting" });
           return done({ ok: true, outcome: "stand", fid: b.fid });
         }
         if (op === "parley") {
-          const m = monsterOf(enc0.kind);
+          const m = monsterOf(enc0.kind, enc0.monsterKey);
           const r = rules.encounterReaction({ intelligence: enc0.band ? "intelligent" : m?.mind?.intelligence ?? "average", surprisedParty: enc0.surprise === "monsters", monsterSurprised: enc0.surprise === "party", distanceFeet: (enc0.yards ?? 100) * 3 }, () => (rollDie(6) - 0.5) / 6);
           const text = r.rolled ? `2d6 = ${r.dice.join("+")}${r.mods?.total ? ` ${r.mods.total > 0 ? "+" : ""}${r.mods.total}` : ""} = ${r.total}: ${r.result}` : `no roll: ${r.why}`;
           const reaction = { result: r.result, total: r.total ?? null, dice: r.dice ?? null, why: r.why ?? null }, ER = rules.EncounterReaction ?? {};
           // the game reads the dice itself, as underground: hostile, they attack; friendly, they let the party go on; between, run or stand
           if (r.result === ER.NEGATIVE) {
             const b = toBlows(enc0);
-            every((ch) => ({ encounter: { ...ch.encounter, choice: "parley", outcome: b.fid ? "attacked" : "parley", reaction, fid: b.fid, waits: b.fid ? null : b.why } }));
+            every((ch) => ({ encounter: { ...ch.encounter, ...b.got, choice: "parley", outcome: b.fid ? "attacked" : "parley", reaction, fid: b.fid, waits: b.fid ? null : b.why } }));
             log(tx, p, camp, `${names} hail${sOf(met)} the ${enc0.kind}. Reaction ${text}. They attack: ${fightLine(b)}`, null, { kind: "meeting" });
             return done({ ok: true, outcome: b.fid ? "attacked" : "parley", reaction: r.result, text: `${text}. They attack.`, fid: b.fid });
           }
@@ -714,7 +718,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         const endHex = map.hexes[W.key(at.q, at.r)], where = endHex?.place ?? W.TERRAIN[endHex?.t ?? terrain].label;
         const b = caught ? toBlows({ ...enc0, yards: 10 }) : null;
-        if (caught) every((ch) => ({ hex: at, where, restOwed: (ch.restOwed ?? 0) + restOwed, encounter: { ...ch.encounter, choice: "evade", outcome: "caught", terrain: endHex?.t ?? terrain, yards: 10, log: log2, fid: b.fid, waits: b.fid ? null : b.why } }));
+        if (caught) every((ch) => ({ hex: at, where, restOwed: (ch.restOwed ?? 0) + restOwed, encounter: { ...ch.encounter, ...b.got, choice: "evade", outcome: "caught", terrain: endHex?.t ?? terrain, yards: 10, log: log2, fid: b.fid, waits: b.fid ? null : b.why } }));
         else every((ch) => ({ hex: at, where, doing: "road", restOwed: (ch.restOwed ?? 0) + restOwed, encounter: null, lastEncounter: { ...ch.encounter, choice: "evade", outcome: "escaped", log: log2 } }));
         save();
         log(tx, p, camp, `${names} ran from the ${enc0.kind}. ${log2.join(" ")}${caught ? ` ${fightLine(b)}` : ` Half a day's rest owed for each hex run (${restOwed}).`}`, null, { kind: "meeting" });

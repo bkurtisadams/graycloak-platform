@@ -188,6 +188,20 @@ export function wanderingMonster(terrain, roll, { optionalAnimals = false, water
   const kind = table[(roll(12) - 1) % table.length];
   return { type, kind };
 }
+/**
+ * The monster record behind a table name that the name alone doesn't find (Kurt, Nov 2026: the Monster Manual stats what
+ * Book II doesn't). Book III's animals are the giant ones, as on the dungeon tables; a name of several kinds is diced for.
+ * Names not here and not found by name (Toads, Lions, Giants, Dragons, the Hydrae, most swimmers) wait on the referee.
+ */
+export const KIND_RECORDS = Object.freeze({
+  Spiders: ["spider-large", "spider-huge", "spider-giant"], Centipedes: ["giant-centipede"], Lizards: ["lizard-giant", "lizard-subterranean"],
+  Ants: ["giant-ant"], Weasels: ["giant-weasel"], Apes: ["ape-carnivorous"], Beetles: ["beetle-fire", "beetle-boring"], Scorpions: ["giant-scorpion"],
+  Boars: ["boar-giant"], Snakes: ["snake-poisonous", "snake-spitting", "snake-constrictor", "snake-amphisbaena"],
+  "Giant Snakes": ["snake-poisonous", "snake-spitting", "snake-constrictor", "snake-amphisbaena"],
+  Cavemen: ["caveman"], Mermen: ["merman"], Pegasi: ["pegasus"], Medusae: ["medusa"], "Gold Dragons": ["dragon-golden"],
+});
+/** The record's key for a table name (`roll(n)` gives 1..n where it names several), or null. */
+export const recordKeyFor = (kind, roll) => { const o = KIND_RECORDS[kind]; return o ? o[o.length === 1 ? 0 : roll(o.length) - 1] : null; };
 
 /* ---------- the meeting: how many, how far, who saw whom ---------- */
 /** Book II's No. Appearing ("4d10 × 10", "2d6", "1"): rolled, with the dice's maximum; null for "—", "summoned", "conjured". */
@@ -415,6 +429,7 @@ function runSelfTests() {
   e = wanderingMonster("desert", seq(7, 2, 2)); ok(e.type === "flyer" && e.kind === "Rocs", "a blank row rerolls");
   e = wanderingMonster("swamp", seq(6, 4)); ok(e.type === "undead" && e.kind === "Wights", "swamp undead");
   e = wanderingMonster("woods", seq(7, 1), { optionalAnimals: true }); ok(e.kind === "Centaurs", "optional woods animals");
+  ok(recordKeyFor("Scorpions", () => 1) === "giant-scorpion" && recordKeyFor("Snakes", () => 3) === "snake-constrictor" && recordKeyFor("Toads", () => 1) === null && recordKeyFor("Goblins", () => 1) === null, "Book III's animals are the giant ones; a name of several kinds is diced for");
   ok(healingAfter(1) === 0 && healingAfter(2) === 1 && healingAfter(3) === 1 && healingAfter(4) === 2 && healingAfter(7) === 3, "nothing the first day, a point every other day after");
   ok(!mustRest(5) && mustRest(6), "six days then rest");
   ok(rumourCost(6, 10) === 70 && rumourCost(1, 1) === 11, "a round and the barman");

@@ -250,6 +250,33 @@ test("the meeting outdoors (6 Dec 2026): a hostile hail opens the fight; wary le
   r = await g3.call("bob", { op: "stand", id: id3 }); assert.equal(r.ok, true, r.error); assert.ok(r.fid, "the old hailed encounter opens its fight");
 });
 
+test("Book III's animals are the giant ones: Scorpions at Fosscraig are giant scorpions, rolled, and the fight opens (v1.714.00)", async () => {
+  const g = game({ withFights: true }); const id = await brom(g); const ann = await brom(g, "bob", "Ann");
+  assert.equal((await g.call("bob", { op: "party", ids: [id, ann] })).ok, true);
+  const k = `oddCampaigns/c1/characters/${id}`, ch = () => g.store.docs.get(k);
+  // camp: encounter 6 · mountains d8=5 animals · d12=9 Scorpions · surprise 5,5 · sighting 1,2,3,4 · No. Appearing 1d4 = 2
+  const r = (await walkDay(g, "bob", id, { dir: "NE" }, [1], [6, 5, 9, 5, 5, 1, 2, 3, 4, 2])).c;
+  assert.equal(r?.encounter?.kind, "Scorpions", r?.error);
+  assert.equal(ch().encounter.monsterKey, "giant-scorpion"); assert.equal(ch().encounter.number, 2); assert.equal(ch().encounter.dice, "1d4");
+  const s = await g.call("bob", { op: "stand", id }); assert.equal(s.ok, true, s.error); assert.ok(s.fid, "the fight opens");
+  const st = g.store.docs.get(`oddCampaigns/c1/fights/${s.fid}/server/state`), figs = st.state?.figures ?? st.figures;
+  assert.deepEqual(figs.filter((f) => f.side === "B").map((f) => f.monsterKey), ["giant-scorpion", "giant-scorpion"]);
+  assert.equal((st.state ?? st).outdoors, true, "an outdoor fight: no underworld pursuit leash");
+  // a meeting left by v1.713 (no record, no number, the fight refused): stood again, it rolls the number and opens
+  const g2 = game({ withFights: true }); const id2 = await brom(g2), k2 = `oddCampaigns/c1/characters/${id2}`;
+  await walkDay(g2, "bob", id2, { dir: "NE" }, [1], [6, 5, 9, 5, 5, 1, 2, 3, 4, 2]);
+  g2.store.docs.set(k2, { ...g2.store.docs.get(k2), encounter: { ...g2.store.docs.get(k2).encounter, monsterKey: null, number: null, max: null, dice: null, choice: "stand", outcome: "stand", fid: null, waits: "Scorpions have no fighting statistics yet" } });
+  g2.setDice(3); const s2 = await g2.call("bob", { op: "stand", id: id2 });
+  assert.equal(s2.ok, true, s2.error); assert.ok(s2.fid, "the old meeting opens its fight");
+  assert.equal(g2.store.docs.get(k2).encounter.monsterKey, "giant-scorpion"); assert.equal(g2.store.docs.get(k2).encounter.number, 3);
+  // a name with no record still waits on the referee, and says why
+  const g3 = game({ withFights: true }); const id3 = await brom(g3), k3 = `oddCampaigns/c1/characters/${id3}`;
+  await walkDay(g3, "bob", id3, { dir: "NE" }, [1], [6, 5, 9, 5, 5, 1, 2, 3, 4, 2]);
+  g3.store.docs.set(k3, { ...g3.store.docs.get(k3), encounter: { ...g3.store.docs.get(k3).encounter, kind: "Toads", monsterKey: null, number: null } });
+  const s3 = await g3.call("bob", { op: "stand", id: id3 });
+  assert.equal(s3.fid, null); assert.match(g3.store.docs.get(k3).encounter.waits, /Toads have no fighting statistics/);
+});
+
 test("a titled man on the road (Book III): the Lord's band is rolled at the meeting and waits for the fight", async () => {
   const g = game(); const id = await brom(g);
   // walk NE: lost no · encounter d6=6 on mountains · d8=1 men · d12=4 Lord (mountain column) · then the band's dice (defaults to 3s: 2d6 men = 6, levels, hp...)

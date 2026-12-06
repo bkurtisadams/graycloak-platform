@@ -179,10 +179,11 @@ test("the last fallen character offers a replacement and reuses an existing draf
   const figures = [{ charId: "rowan", hp: 0 }];
   const lobby = { view: {}, error: "" };
   const calls = [];
-  const flow = new Function("PLAYER", "table", "myChars", "meUid", "myFigs", "alive", "lobby", "backToScene", "rollAnother", "renderLobbyStage",
-    body("needsReplacement") + body("afterFightLabel") + body("finishAutomaticFight") + "\nreturn { afterFightLabel, finishAutomaticFight };")(
+  const online = { header: { auto: true, delve: { lid: "fosscraig-1" } } };
+  const flow = new Function("PLAYER", "table", "myChars", "meUid", "myFigs", "alive", "lobby", "backToScene", "rollAnother", "renderLobbyStage", "online",
+    body("needsReplacement") + body("backLabel") + body("afterFightLabel") + body("finishAutomaticFight") + "\nreturn { afterFightLabel, finishAutomaticFight };")(
     true, { charsLoaded: true }, () => mine, () => "tester", () => figures,
-    (f) => f.hp > 0, lobby, async () => { calls.push("settle"); return true; }, async () => calls.push("roll"), () => calls.push("show draft")
+    (f) => f.hp > 0, lobby, async () => { calls.push("settle"); return true; }, async () => calls.push("roll"), () => calls.push("show draft"), online
   );
   assert.equal(flow.afterFightLabel(), "Roll a replacement");
   await flow.finishAutomaticFight();
@@ -194,6 +195,8 @@ test("the last fallen character offers a replacement and reuses an existing draf
   assert.equal(calls.at(-1), "show draft");
   mine.push({ id: "bren", status: "ready", hp: 4 });
   assert.equal(flow.afterFightLabel(), "Back to the dungeon");
+  online.header = { auto: true, wild: { hex: { q: 2, r: -2 } } };
+  assert.equal(flow.afterFightLabel(), "Back to the map", "an outdoor fight goes back to the map");
   await flow.finishAutomaticFight();
   assert.equal(calls.at(-1), "settle");
 });
