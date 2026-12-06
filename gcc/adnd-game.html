@@ -246,7 +246,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.11.0 — 2026-12-06
+// adnd-game.html v0.12.0 — 2026-12-06
+// v0.12.0: battle lines (OSRIC 1.6.11.2): "March in a battle line" puts the company in ranks of three behind you where the
+//         passage and their weapons allow; a line whose weapons need more than 10 ft is refused with the reason (GM ruling).
+//         In a fight, three of one side shoulder to shoulder who cannot fit have no room to strike — monsters too. Tiny
+//         creatures share spaces and at most 8 / 10 attack a small / medium opponent in a round (1.6.11.1).
 // v0.11.0: figures stand on 3⅓ ft spaces, three abreast in a 10 ft square (OSRIC 1.6.11.1–2; GM ruling, Dec 2026). The maps keep
 //         their own squares; only where a figure may stand, movement per round and melee reach are counted in spaces. No
 //         standing where a wall runs through the middle of a space. A Large creature fills 3×3 spaces (10 ft).
@@ -310,7 +314,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.11.0';
+window.GCC_VERSION='adnd-game v0.12.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -682,7 +686,8 @@ function hud(){
   if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+(CB.pcOut?' <span style="color:var(--foe);font-size:12px">down</span>':'')+famLine()+partyHud()+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>'+
     (party().some(m=>m.kind==='henchman')?'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Let the game run my henchmen</label>':'');
     {const b=$('autoh');if(b)b.onchange=()=>setAutoHench(b.checked);}renderTarget();return;}
-  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud():'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
+  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud()+'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC 1.6.11.2: three abreast in 10 ft, if their weapons leave room. Otherwise the company follows in single file."><input type="checkbox" id="bline"'+(RET&&RET.line?' checked':'')+' style="vertical-align:-2px"> March in a battle line</label>':'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
+  {const b=$('bline');if(b)b.onchange=()=>setLine(b.checked);}
 }
 
 // ── feed ──
@@ -1055,27 +1060,54 @@ function cellBodies(x,y,not){not=not||[];const L=[];if(!CB)return L;
   (CB.allies||[]).forEach(a=>{if(allyUp(a)&&!not.includes(a)&&ci(a.x)===x&&ci(a.y)===y)L.push({o:a,side:'party',size:'M'});});
   FOES.forEach(o=>{if(fighting(o)&&!not.includes(o)&&ci(o.x)===x&&ci(o.y)===y)L.push({o,side:'foe',size:o.M.size||'M'});});
   return L;}
-function bodyAt(x,y,not,side){const L=cellBodies(x,y,not);if(!L.length)return false;if(side&&L.some(b=>b.side!==side))return true;
+function bodyAt(x,y,not,side){const L=cellBodies(x,y,not).filter(b=>b.size!=='T');if(!L.length)return false;if(side&&L.some(b=>b.side!==side))return true;
   return L.reduce((s,b)=>s+(SIZE_ROOM[b.size]||1),0)>=1;}
 // where to draw a figure that shares its square
 function drawPos(o){const x=o===ME0?tok.x:o.x,y=o===ME0?tok.y:o.y;if(!CB)return [x,y];
   const L=cellBodies(ci(x),ci(y)).filter(b=>b.size!=='L'),i=L.findIndex(b=>b.o===o);if(L.length<2||i<0)return [x,y];
   const P=L.length===2?[[-.24,0],[.24,0]]:[[-.24,-.2],[.24,-.2],[0,.24],[0,-.02]];const q=P[i]||[0,0];return [x+q[0],y+q[1]];}
 // a stand-in for a companion on another square: same weapon and side (testing where they could strike from)
-const allyAt=(a,c)=>Object.assign(Object.create(a),{x:cc(c[0]),y:cc(c[1])});
+const allyAt=(a,c)=>Object.assign(Object.create(a),{x:cc(c[0]),y:cc(c[1]),_self:a});
 const sideOf=o=>o===ME0||(o&&o.pc)||(o&&o.kind)?'party':'foe';
 function hasReach(o){let D=null;
   if(o===ME0||(o&&o.pc)){if(curWeapon().ranged)return false;D=pcWeaponDef();}
   else if(o&&o.kind){if(o.kind==='henchman'){const w=hWeapon(o);if(w.ranged)return false;D=weaponDef(hWeapons(o)[hWieldIdx(o)]);}else{const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;D=m&&eqWeapon(m.id);}}
   else if(o&&o.M&&o.M.attacks)D=foeWeapon(o);
   return !!(D&&D.settable);}
-function canReach(a,b){   // in melee range: within 10 ft, no wall between, nobody standing in the way
-  if(gap(a,b)>2)return false;const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);const n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
+function canReach(a,b){   // in melee range: within 10 ft, no wall between, nobody standing in the way, room to use the weapon
+  if(gap(a,b)>2||crowdedBy(a))return false;const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);const n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
   for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy,false,true))return false;
-    if(i<n){const L=cellBodies(cx,cy,[a===ME0?'pc':a,b===ME0?'pc':b]);if(L.length&&(L.some(x=>x.side!==sideOf(a))||!hasReach(a)))return false;}px=cx;py=cy;}
+    if(i<n&&!isTiny(a)){const L=cellBodies(cx,cy,[a===ME0?'pc':a,b===ME0?'pc':b]).filter(x=>x.size!=='T');if(L.length&&(L.some(x=>x.side!==sideOf(a))||!hasReach(a)))return false;}px=cx;py=cy;}
   return true;
 }
 const ME0={pc:true};Object.defineProperties(ME0,{x:{get:()=>tok.x},y:{get:()=>tok.y}});
+// ── battle lines (1.6.11.2): each small or medium figure needs 3 ft side to side, more for some weapons ("space required");
+// three abreast have 10 ft between them. Monsters are held to the same rule (GM ruling, Dec 2026). ──
+const isTiny=o=>!!(o&&o.M&&o.M.size==='T');
+function spaceOf(o){let D=null;
+  if(o===ME0||(o&&o.pc)){if(!curWeapon().ranged)D=pcWeaponDef();}
+  else if(o&&o.kind){if(o.kind==='henchman'){if(!hWeapon(o).ranged)D=weaponDef(hWeapons(o)[hWieldIdx(o)]);}else{const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;D=m&&eqWeapon(m.id);}}
+  else if(o&&o.M&&o.M.attacks)D=foeWeapon(o);
+  return Math.max(3,+(D&&D.space)||0);}
+const whoText=o=>o===ME0||(o&&o.pc)?firstName():o.kind?aFirst(o):o.name;
+const lineSum=r=>r.reduce((t,o)=>t+spaceOf(o),0);
+const lineText=r=>r.map(o=>ESC(whoText(o))+' '+spaceOf(o)+' ft').join(' + ')+' = '+lineSum(r)+' ft';
+// three of one side standing shoulder to shoulder who cannot all fit: none of them has room to fight
+function crowdedBy(o){
+  if(!CB||!o||ext(o)||isTiny(o))return null;const self=o._self||(o.pc?ME0:o),side=sideOf(o),[x,y]=cellOf(o);
+  const at=(cx,cy)=>{const b=cellBodies(cx,cy,[self===ME0?'pc':self]).find(b=>b.side===side&&(b.size==='S'||b.size==='M'));return b?b.o:null;};
+  for(const [dx,dy] of [[1,0],[0,1]])for(let k=-2;k<=0;k++){const trio=[];
+    for(let i=k;i<k+3;i++){const b=i===0?o:at(x+dx*i,y+dy*i);if(!b)break;trio.push(b);}
+    if(trio.length===3&&lineSum(trio)>10+1e-6)return trio;}
+  return null;}
+const crowdText=r=>'No room to fight: '+r.map(o=>whoText(o)+' '+spaceOf(o)+' ft').join(' + ')+' = '+lineSum(r)+' ft, and three abreast have 10. Step out of the line or change weapon.';
+function uncrowd(route,steps,mk){while(steps>0&&crowdedBy(mk(route[steps-1])))steps--;return steps;}
+// tiny creatures: no more than 8 on a small opponent, 10 on a medium one, 12 on a large one in a round (1.6.11.1)
+function tinyFull(f,t){if(!isTiny(f))return false;
+  const small=/halfling|gnome|dwarf/i.test(t===ME0?(CUR.race||''):((t.ch&&t.ch.race)||'')),cap=small?8:10,k=fk(t);
+  if(!CB.tiny||CB.tiny.r!==CB.round)CB.tiny={r:CB.round,n:{}};
+  if((CB.tiny.n[k]||0)>=cap){line('<b class="foe">'+ESC(f.name)+'</b> cannot get at '+(t===ME0?'you':allyName(t))+' — '+cap+' are on '+(t===ME0?'you':'him')+' already.');return true;}
+  CB.tiny.n[k]=(CB.tiny.n[k]||0)+1;return false;}
 const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
 // ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
 function startCombat(g,pick){
@@ -1201,6 +1233,7 @@ function foeAct(f,surprise){
   if(inR.length){
     const others=inR.filter(x=>x!==ME0);
     const t=inR.includes(f.foeTgt)?f.foeTgt:inR.includes(ME0)&&(!others.length||Math.random()<.5)?ME0:others[Math.floor(Math.random()*others.length)];f.foeTgt=t;
+    if(tinyFull(f,t))return;
     if(t===ME0){if(CB.noAtkOnPc.has(f)){line('<b class="foe">'+ESC(f.name)+'</b> gives ground as you close — no blow this round.');return;}foeAttack(f);return;}
     if(CB.noAtk.has(fk(f)+'>'+fk(t))){line('<b class="foe">'+ESC(f.name)+'</b> and '+allyName(t)+' size each other up — no blow this round.');return;}
     foeHitAlly(f,t);return;}
@@ -1209,10 +1242,10 @@ function foeAct(f,surprise){
   // charge (twice its move, +2, once a turn) or close in (full move, no attack this round)
   const t=nearestOf(f,T);
   const g=grp(f.gid),full=surprise?segCap(fullSq2(f)):fullSq2(f),canCharge=(CB.round-(f.lastCharge??-99))>=10;
-  const occ=(x,y)=>bodyAt(x,y,[f],'foe');
+  const occ=(x,y)=>!isTiny(f)&&bodyAt(x,y,[f],'foe');
   const p=findPath(ci(f.x),ci(f.y),ci(t.x),ci(t.y),false,occ);if(!p||!p.length)return;
   const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;if(g&&g.leash&&Math.hypot(cc(c[0])-f.hx,cc(c[1])-f.hy)>g.leash)break;route.push(c);}
-  const probe=c=>({x:cc(c[0]),y:cc(c[1]),M:f.M});
+  const probe=c=>({x:cc(c[0]),y:cc(c[1]),M:f.M,_self:f});
   let k=route.findIndex(c=>canReach(probe(c),t));
   const who=t===ME0?'':' at '+allyName(t);
   if(canCharge&&k>=0&&k+1<=full*2){            // a charge if it can arrive in reach this round
@@ -1224,7 +1257,7 @@ function foeAct(f,surprise){
     else foeHitAlly(f,t,{charge:true});
     return;
   }
-  const steps=Math.min(full,k>=0?k+1:route.length);let moved=0;
+  const steps=uncrowd(route,Math.min(full,k>=0?k+1:route.length),probe);let moved=0;
   for(let i=0;i<steps;i++){f.x=cc(route[i][0]);f.y=cc(route[i][1]);moved++;}
   const near=canReach(f,t);
   if(moved&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> '+(near?(t===ME0?'closes in — it cannot attack until next round, and neither can you strike it this round.':'closes with '+allyName(t)+' — no blows between them this round.'):'moves in.'));
@@ -1295,6 +1328,7 @@ function combatMoveTo(tx,ty){
   if(!p||!p.length){toast('You can’t get there from here.');return;}
   let go=p.slice(0,left);const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&canReach(f,pcProbe(c))));
   if(k>=0)go=go.slice(0,k+1);                                                       // stepping into 10 ft of a foe ends your move
+  {const tr=crowdedBy(pcProbe(go[go.length-1]));if(tr){toast(crowdText(tr));return;}}
   const ft=ftOf(go.length);CB.moved+=go.length;CB.phase='moving';barState();
   animateTo(go,()=>{if(!CB)return;const eng=engagedFoes();
     if(eng.length){eng.forEach(f=>CB.noAtkOnPc.add(f));logl('You close in ('+ft+' ft). No attack this round — and they cannot strike you until next round.');afterPlayer();return;}
@@ -1326,6 +1360,7 @@ function pcAttack(f,force){
   if(!CB||CB.phase!=='pc')return;f=f||CB.target;if(!f||!fighting(f)){toast('Pick a foe — click one on the map.');return;}
   if(CB.heroicOnly){toast('Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
   const w=curWeapon();
+  if(!w.ranged&&gap(f,ME0)<=2){const tr=crowdedBy(ME0);if(tr){toast(crowdText(tr));return;}}
   if(CB.mac2){if(w.ranged){toast('Your second attack is a melee attack.');return;}if(!canReach(f,ME0)||CB.pcNoAtk.has(f)){toast('Your second attack: pick a foe within reach.');return;}}
   if(w.ranged){
     if(CB.moved){toast('You cannot move and shoot in the same round.');return;}
@@ -1672,13 +1707,15 @@ function placeParty(){
     for(let cy=ci(tok.y)-6;cy<=ci(tok.y)+6;cy++)for(let cx=ci(tok.x)-6;cx<=ci(tok.x)+6;cx++){
       if(cx<0||cy<0||cx>=N||cy>=NR||!seen[cy*N+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
     if(best){m.x=cc(best[0]);m.y=cc(best[1]);taken.add(best.join(','));}else{m.x=tok.x;m.y=tok.y;}});
-  seedTrail();
+  if(RET.line)TRAIL=[];seedTrail();
 }
 // Following in a line: the nearest member steps into the square you just left, the next into the square the first
 // left, and so on. Re-seeded from where everyone stands after each walk, so nobody waits for a long trail to form.
 let ORDER=[];
 const okPos=m=>Number.isFinite(m.x)&&Number.isFinite(m.y);
 function seedTrail(){
+  lineRecheck();
+  if(RET&&RET.line){ORDER=party().filter(okPos);return;}   // ranks keep the company's order; the trail is the leader's own steps
   ORDER=party().filter(okPos).sort((a,b)=>Math.hypot(a.x-tok.x,a.y-tok.y)-Math.hypot(b.x-tok.x,b.y-tok.y));
   TRAIL=ORDER.map(m=>[ci(m.x),ci(m.y)]);
 }
@@ -1693,8 +1730,29 @@ function snapParty(){
   if(!CB)seedTrail();
 }
 function trailStep(cell){TRAIL.unshift(cell);if(TRAIL.length>party().length+2)TRAIL.length=party().length+2;}
+// Battle line on the march (1.6.11.2): ranks of up to three abreast behind the leader, as many as the passage and their
+// weapons allow. A line whose weapons cannot fit in 10 ft is refused, with the reason (GM ruling, Dec 2026).
+function lineProblem(){const L=[ME0].concat(party().filter(m=>okPos(m)&&aHp(m)>0));for(let i=0;i+3<=L.length;i+=3){const r=L.slice(i,i+3);if(lineSum(r)>10+1e-6)return r;}return null;}
+function setLine(on){
+  if(on){const bad=lineProblem();if(bad){RET.line=false;saveRet();toast('No battle line: their weapons need more than 10 ft.');logl('Battle line refused — '+lineText(bad)+', and three abreast have 10 ft. Change a weapon.');hud();return;}}
+  RET.line=!!on;saveRet();logl(on?'The company forms a battle line: three abreast where there is room.':'The company falls into single file.');
+  if(on){TRAIL=[];ORDER=party().filter(okPos);}else seedTrail();hud();draw();}
+function lineRecheck(){if(!RET||!RET.line||!CUR)return;const bad=lineProblem();if(!bad)return;
+  RET.line=false;saveRet();logl('The battle line breaks up — '+lineText(bad)+', and three abreast have 10 ft.');toast('The battle line breaks up: weapons need more than 10 ft.');}
+function followLine(sp){
+  const pc=[ci(tok.x),ci(tok.y)],cells=[pc].concat(TRAIL),taken=new Set([pc.join()]),want=new Map(),q=ORDER.filter(m=>aHp(m)>0);
+  for(let r=0;q.length&&r<cells.length;r++){const A=cells[r],ahead=r?cells[r-1]:null,back=cells[r+1];
+    const d=ahead?[Math.sign(ahead[0]-A[0]),Math.sign(ahead[1]-A[1])]:back?[Math.sign(A[0]-back[0]),Math.sign(A[1]-back[1])]:null;
+    const slots=r?[A]:[];
+    if(d&&(d[0]||d[1]))for(const s of [1,-1]){const c=[A[0]-d[1]*s,A[1]+d[0]*s];if(c[0]<0||c[1]<0||c[0]>=NC||c[1]>=NR||stepBlocked(A[0],A[1],c[0],c[1]))continue;slots.push(c);}
+    const free=slots.filter(c=>!taken.has(c.join())),room=(free.length+(r?0:1))*FT;let used=r?0:spaceOf(ME0);
+    for(const c of free){if(!q.length)break;const s=spaceOf(q[0]);if(used+s>room+1e-6)break;used+=s;want.set(q.shift(),c);taken.add(c.join());}}
+  ORDER.forEach(m=>{const c=want.get(m);if(!c)return;const gx=cc(c[0]),gy=cc(c[1]),dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
+    if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
+}
 function followStep(sp){
   sp=Math.max(0,+sp||0);if(party().some(m=>!okPos(m)||!ORDER.includes(m)))placeParty();   // a newcomer, or a position lost
+  if(RET&&RET.line){followLine(sp);return;}
   ORDER.forEach((m,k)=>{const t=TRAIL[k];if(!t)return;const gx=cc(t[0]),gy=cc(t[1]),dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
     if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
 }
@@ -1825,6 +1883,7 @@ function henchMove(tx,ty){
   if(!p||!p.length){toast(aFirst(a)+' can’t get there from here.');return;}
   let go=p.slice(0,left);const probe=c=>allyAt(a,c);
   const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&canReach(f,probe(c))));if(k>=0)go=go.slice(0,k+1);   // coming within 10 ft of a foe ends the move
+  {const tr=crowdedBy(probe(go[go.length-1]));if(tr){toast(crowdText(tr));return;}}
   h.moved+=go.length;const ft=ftOf(go.length);CB.phase='hmoving';barState();
   animateAlly(a,go,()=>{if(!CB||HT()!==h)return;const eng=hEngaged(a);
     if(eng.length){eng.forEach(f=>{CB.noAtk.add(fk(a)+'>'+fk(f));CB.noAtk.add(fk(f)+'>'+fk(a));});line(allyName(a)+' closes in ('+ft+' ft) — no blows between them this round.');henchEnd();return;}
@@ -1843,6 +1902,7 @@ function henchMode(a,f){
 function henchAttack(f,force){
   const h=HT();if(!h||CB.phase!=='hench')return;const a=h.a;f=f||CB.target;if(!f||!fighting(f)){toast('Pick a foe — click one on the map.');return;}
   const st=aStat(a);
+  if(!st.ranged&&gap(a,f)<=2){const tr=crowdedBy(a);if(tr){toast(crowdText(tr));return;}}
   if(st.ranged){
     if(h.moved){toast(aFirst(a)+' moved — no shot this round.');return;}
     if(!canSee(f.x,f.y)||!clearLine(a,f)){toast(aFirst(a)+' has no clear shot.');return;}
@@ -1902,13 +1962,13 @@ function allyAct(a,surprise){
   const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){if(!approach(a,t,full))stuck(a);return;}
   const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;route.push(c);}
   const probe=c=>allyAt(a,c);const k=route.findIndex(c=>canReach(probe(c),t));
-  const steps=Math.min(full,k>=0?k+1:route.length);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=cc(route[steps-1][0]);a.y=cc(route[steps-1][1]);
+  const steps=uncrowd(route,Math.min(full,k>=0?k+1:route.length),probe);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=cc(route[steps-1][0]);a.y=cc(route[steps-1][1]);
   if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
   else line(allyName(a)+' moves up.');
 }
 // no way through to the foe: move up as far as the press of bodies allows, and say so once a fight
 function approach(a,t,budget){const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y));if(!p)return false;
-  const go=[];for(const c of p){if(go.length>=budget||bodyAt(c[0],c[1],[a],'party'))break;go.push(c);}if(!go.length)return false;
+  const go=[];for(const c of p){if(go.length>=budget||bodyAt(c[0],c[1],[a],'party'))break;go.push(c);}while(go.length&&crowdedBy(allyAt(a,go[go.length-1])))go.pop();if(!go.length)return false;
   const c=go[go.length-1];a.x=cc(c[0]);a.y=cc(c[1]);line(allyName(a)+' moves up behind.');return true;}
 function stuck(a){CB.stuckSaid=CB.stuckSaid||new Set();if(CB.stuckSaid.has(a))return;CB.stuckSaid.add(a);sys(ESC(aFirst(a))+' cannot get past to the fight and waits for an opening.');}
 function cellsAway(from,budget){
