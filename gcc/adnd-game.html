@@ -249,6 +249,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-road.js?v=3803f32b"></script>
 <script>
 // adnd-game.html v0.12.1 — 2026-12-06
+// v0.13.1: the leave button on a road encounter returns to the world map (it looked for a way out of the scene instead).
 // v0.13.0: road encounters from the world map (adnd-road.js): a battlefield drawn from the hex's terrain, the monsters from the
 //         OSRIC bestiary (adnd-bestiary.js) at the encounter distance, Fight / Parley / Flee (DMG pursuit and evasion), lair
 //         hoards and carried loot, then back to the journey.
@@ -320,7 +321,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.13.0';
+window.GCC_VERSION='adnd-game v0.13.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -844,7 +845,7 @@ document.querySelector('.abar').addEventListener('click',e=>{
   if(a==='use'){openWin('inv');return;}
   if(a==='familiar'){scoutToggle();return;}
 });
-$('leave-btn').onclick=()=>{const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
+$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
 function toggleTorch(){
   if(!torchLit&&!(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0)){toast('You have no torches. The trader sells them.');return;}
   torchLit=!torchLit;logl(torchLit?'You light a torch.':'You put out your torch.');visCache=null;hud();draw();
@@ -1631,7 +1632,7 @@ function swapBar(on){
     bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
       '<span style="width:16px"></span><button class="wide" data-cact="end">End turn <span style="color:var(--tx3);font-family:Alegreya,serif">· Space</span></button>';
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
-  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;$('leave-btn').onclick=()=>{const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
+  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
     $('leave-btn').textContent=SC==='road'?'Continue the journey':SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
     $('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}
   renderWield();barState();
