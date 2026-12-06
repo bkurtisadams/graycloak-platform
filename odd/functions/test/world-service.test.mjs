@@ -533,3 +533,15 @@ test("the referee's hand (6 Dec 2026): abilities, hit points, experience, coin, 
   assert.equal((await g.call("kurt", { op: "gm", id, set: {} })).code, "bad-request", "nothing to change");
   assert.ok(chat(g.store, "referee").some((e) => /The referee changed Brom: .*dead/.test(e.text))); assert.ok(!chat(g.store, "bob").some((e) => /The referee changed/.test(e.text)), "the referee's own line");
 });
+
+test("the world bible's places (6 Dec 2026): the hamlets are on the map; a rumour finds the dragon's hidden lair", async () => {
+  const g = game(); const id = await brom(g);
+  const ref = await g.call("kurt", { op: "map" });
+  for (const v of ["Highcote", "Delvham", "Oxley", "Ashford", "The Old Delving", "Sceatha's lair"]) assert.ok(ref.places[v], `${v} is a place`);
+  assert.equal(ref.hexes["2,-5"].hidden, true, "the lair is hidden");
+  const known = () => g.store.docs.get(g.p.known).hexes;
+  assert.ok(!known()["2,-5"], "the players don't know it");
+  g.setDice(1, 1, 7); // the round: 10 + 1 gp; the seventh rumour, about Sceatha
+  const r = await g.call("bob", { op: "rumour", id }); assert.equal(r.ok, true, r.error); assert.match(r.text, /Sceatha/);
+  assert.equal(known()["2,-5"].place, "Sceatha's lair", "the rumour names the place, hidden or not"); assert.ok(known()["2,-5"].rumoured);
+});

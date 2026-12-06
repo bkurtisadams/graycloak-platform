@@ -337,6 +337,16 @@ export const WESTMARK = Object.freeze({
     { text: "Goblins have been seen on the Fosscraig road since the last new moon.", truth: true },
     { text: "The old lord of Fosscraig walled his gold into the well before the fort fell.", truth: false },
     { text: "The river below the ford is deep enough to drown a horse; cross only at the ford.", truth: true, reveals: { q: 0, r: 1 } },
+    // the world bible's sites (Kurt, 6 Dec 2026): each names its place and marks it on the map
+    { text: "The deep levels under Fosscraig were dug before men ever came to the crag.", truth: true, reveals: { q: 2, r: -2 } },
+    { text: "Sceatha, the red dragon of the high Fells north of Fosscraig, sleeps through the winter.", truth: false, reveals: { q: 2, r: -5 } },
+    { text: "The kobolds of the Old Delving pay their tithe because they fear what's below.", truth: true, reveals: { q: -2, r: -3 } },
+    { text: "The hermit in the tower deep in the king's wood will name any magic item, for a price.", truth: true, reveals: { q: -4, r: 1 } },
+    { text: "The Black Chapel's bell rang on midwinter night, in the woods south of the Foss.", truth: true, reveals: { q: -1, r: 5 } },
+    { text: "Something digs at the long grave in Thornbury field.", truth: true, reveals: { q: 3, r: 0 } },
+    { text: "Elves dance in the Pennick stones at midsummer.", truth: false, reveals: { q: 1, r: 4 } },
+    { text: "The miller's gold is still under the wheel of the drowned mill.", truth: false, reveals: { q: -2, r: 1 } },
+    { text: "The tower at Lowbarrow was built to keep something in, not to keep the road.", truth: true, reveals: { q: 5, r: -4 } },
   ]),
 });
 

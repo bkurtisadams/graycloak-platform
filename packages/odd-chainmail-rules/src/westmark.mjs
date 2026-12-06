@@ -43,6 +43,24 @@ export const PLACES = Object.freeze({
   Ambrey: { q: 15, r: -3, kind: "city", realm: "ambrey", inn: "The Golden Lion", market: true, desc: "The old capital, three days east of the border stone." },
   Seaford: { q: 8, r: 4, kind: "town", realm: "saelond", inn: "The Mermaid", market: true, desc: "Sælond's nearest port, richer than Fossmouth and quick to say so." },
   Dunholm: { q: -9, r: 2, kind: "ruin", realm: "wild", desc: "A hill-fort in the Wild, held by nobody for a hundred years, or by something." },
+  // the local area from the world bible (World Builder's Guidebook ch. 5, Kurt 6 Dec 2026): eleven hamlets of under 250 souls, a tavern and a smith at most
+  Highcote: { q: 0, r: -2, kind: "village", realm: "westmark", desc: "The last village on the Brantham road before the pass: carters and an alehouse." },
+  Delvham: { q: -1, r: -3, kind: "village", realm: "westmark", desc: "A mine hamlet under the Fells, beside a moated hall; the reeve deals with the kobolds of the Old Delving." },
+  Leadwick: { q: 4, r: -1, kind: "village", realm: "westmark", desc: "Lead carters' hamlet; the kobold tithe is weighed here before it goes to the mint." },
+  Lowbarrow: { q: 5, r: -4, kind: "village", realm: "westmark", desc: "Shepherds below the Barrows. Its watch tower watches the mounds, not the road." },
+  Thornbury: { q: 3, r: 0, kind: "village", realm: "westmark", shrine: true, desc: "A hamlet with a chapel on the Stanmere road. A battle of the barons' war was fought in its fields eleven years ago, and the dead lie in one long pit in Thornbury field." },
+  Elmstow: { q: -3, r: -1, kind: "village", realm: "westmark", desc: "A baron's moated hall at the edge of the king's wood; the king's foresters lodge here." },
+  Oxley: { q: 1, r: 2, kind: "village", realm: "westmark", desc: "Cattle and cheese, across the Foss from Langstead." },
+  Fernham: { q: -1, r: 3, kind: "village", realm: "westmark", desc: "South-bank farms under a manor house; the lord's steward buys grain for Aldburgh." },
+  Pennick: { q: 1, r: 4, kind: "village", realm: "westmark", desc: "A Wealh name and Wealh folk. The Pennick stones, an old ring of standing stones, crown the hill above." },
+  Wetherden: { q: -2, r: 4, kind: "village", realm: "westmark", desc: "Sheep and wool for Ambring buyers." },
+  Ashford: { q: -3, r: 4, kind: "village", realm: "westmark", desc: "A manor at a ford of the Foss on the way to Aldburgh." },
+  // the sites of interest: a lair, a tower and ruins for meetings and dungeons to hang off later; hidden ones show only from their own hex or a rumour
+  "Sceatha's lair": { q: 2, r: -5, kind: "lair", realm: "westmark", hidden: true, desc: "A cave in the high Fells two hexes north of Fosscraig, home of Sceatha the red dragon, who takes sheep from Lowbarrow to Delvham." },
+  "The Old Delving": { q: -2, r: -3, kind: "ruin", realm: "westmark", desc: "Dwarf-cut lead galleries now worked by tithe-paying kobolds; the lower galleries were walled off." },
+  "The Hermit's Tower": { q: -4, r: 1, kind: "tower", realm: "westmark", hidden: true, desc: "A stone tower deep in the king's wood, where the Kingwold wizard keeps to himself." },
+  "The Black Chapel": { q: -1, r: 5, kind: "ruin", realm: "westmark", hidden: true, desc: "A roofless chapel in the woods south of the Foss, where a cult of Bryne the Burning Sun met until Stanmere's knights burned it." },
+  "The drowned mill": { q: -2, r: 1, kind: "ruin", realm: "westmark", onRiver: true, desc: "A weir-mill on the Foss, abandoned after the long floods." },
 });
 
 /** The Foss, from Hartwold to the sea, as a chain of river hexes; the five hexes south of Langstead are the original key.
@@ -163,8 +181,8 @@ export function generateWestmark({ seed = 1, overrides = {} } = {}) {
   const places = {};
   for (const [name, p] of Object.entries(PLACES)) {
     const k = key(p.q, p.r); if (!hexes[k]) continue;
-    if (hexes[k].t === "sea" || hexes[k].t === "river") hexes[k].t = "clear";
-    hexes[k] = { ...hexes[k], place: name, kind: p.kind, realm: p.realm };
+    if (hexes[k].t === "sea" || (hexes[k].t === "river" && !p.onRiver)) hexes[k].t = "clear";
+    hexes[k] = { ...hexes[k], place: name, kind: p.kind, realm: p.realm, ...(p.hidden ? { hidden: true } : {}) };
     places[name] = { ...p };
   }
   // tracks, each the cheapest land route; crossing a river hex makes a ford
@@ -200,7 +218,10 @@ function runSelfTests() {
   ok(w.hexes["0,0"].track && w.hexes["-2,0"].track && w.hexes["2,-2"].track, "the old tracks from Langstead");
   const fords = Object.values(w.hexes).filter((h) => h.t === "river" && h.ford).length;
   ok(fords >= 2, `tracks ford the rivers (${fords})`);
-  ok(Object.values(w.hexes).every((h) => h.t !== "river" || !h.place), "no place on a river hex");
+  ok(Object.values(w.hexes).every((h) => h.t !== "river" || !h.place || PLACES[h.place]?.onRiver), "no place on a river hex but one built on it");
+  ok(w.hexes["-2,1"].t === "river" && w.hexes["-2,1"].place === "The drowned mill", "the drowned mill stands in the Foss");
+  ok(w.hexes["2,-5"].hidden && w.hexes["2,-5"].kind === "lair" && !w.hexes["0,-2"].hidden, "a hidden place is marked so on its hex");
+  ok(["Highcote", "Delvham", "Leadwick", "Lowbarrow", "Thornbury", "Elmstow", "Oxley", "Fernham", "Pennick", "Wetherden", "Ashford"].every((v) => { const p = PLACES[v], h = w.hexes[key(p.q, p.r)]; return h.place === v && h.t === "clear"; }), "the eleven hamlets, each on clear ground");
   const again = generateWestmark({ seed: 1 });
   ok(JSON.stringify(again.hexes) === JSON.stringify(w.hexes), "deterministic for a seed");
   const kept = generateWestmark({ seed: 1, overrides: { "5,5": { t: "desert" } } });

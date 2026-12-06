@@ -63,7 +63,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.712.00";
+export const SERVER_BUILD = "v1.713.00";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -264,11 +264,11 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         // where he stands: a settlement (in town), a hex (on the road), the whole party with him unless he is taken out of it
         const placeHex = (name) => { const pl = PLACES[name]; if (pl) return { q: pl.q, r: pl.r }; const k = Object.keys(map.hexes).find((kk) => map.hexes[kk].place === name); return k ? W.parse(k) : null; };
         let to = null;
-        if (set.place) { const h = placeHex(String(set.place)); if (!h) return refuse("bad-request", "no such place"); to = { hex: h, where: String(set.place), doing: "town" }; }
-        else if (set.hex && Number.isInteger(set.hex.q) && Number.isInteger(set.hex.r)) { const t = map.hexes[W.key(set.hex.q, set.hex.r)]; if (!t) return refuse("bad-request", "that hex isn't on the map"); to = { hex: { q: set.hex.q, r: set.hex.r }, where: t.place ?? W.TERRAIN[t.t]?.label ?? t.t, doing: t.place && placeInfo(t.place)?.kind !== "ruin" ? "town" : "road" }; }
+        if (set.place) { const h = placeHex(String(set.place)); if (!h) return refuse("bad-request", "no such place"); to = { hex: h, where: String(set.place), doing: ["village", "town", "city", "abbey"].includes(placeInfo(String(set.place))?.kind) ? "town" : "road" }; }
+        else if (set.hex && Number.isInteger(set.hex.q) && Number.isInteger(set.hex.r)) { const t = map.hexes[W.key(set.hex.q, set.hex.r)]; if (!t) return refuse("bad-request", "that hex isn't on the map"); to = { hex: { q: set.hex.q, r: set.hex.r }, where: t.place ?? W.TERRAIN[t.t]?.label ?? t.t, doing: t.place && ["village", "town", "city", "abbey"].includes(placeInfo(t.place)?.kind) ? "town" : "road" }; }
         const alive = set.alive == null ? null : !!set.alive;
         if (alive === false && ch.doing !== "dead") { ch = { ...ch, hp: 0, doing: "dead", diedIn: ch.diedIn ?? "the referee's ruling", encounter: null }; said.push("dead"); }
-        if (alive === true && (ch.doing === "dead" || (ch.hp ?? 0) <= 0)) { const { diedIn, ...rest } = ch; ch = { ...rest, hp: Math.max(1, set.hp != null ? int(set.hp, 1, rest.maxHp ?? 1) : rest.maxHp ?? 1), doing: rest.under ? "dungeon" : rest.where && placeInfo(rest.where)?.kind !== "ruin" && !rest.hex ? "town" : rest.doing === "dead" ? "town" : rest.doing }; said.push("alive again"); }
+        if (alive === true && (ch.doing === "dead" || (ch.hp ?? 0) <= 0)) { const { diedIn, ...rest } = ch; ch = { ...rest, hp: Math.max(1, set.hp != null ? int(set.hp, 1, rest.maxHp ?? 1) : rest.maxHp ?? 1), doing: rest.under ? "dungeon" : rest.where && ["village", "town", "city", "abbey"].includes(placeInfo(rest.where)?.kind) && !rest.hex ? "town" : rest.doing === "dead" ? "town" : rest.doing }; said.push("alive again"); }
         if (set.clearEncounter && ch.encounter) { ch = { ...ch, encounter: null, doing: ch.doing === "encounter" ? "road" : ch.doing }; said.push("encounter cleared"); }
         if (set.day != null) { const v = int(set.day, 1, 99999); if (v !== ch.day) { said.push(`day ${ch.day ?? "?"}\u2192${v}`); ch.day = v; } }
         const band = to ? (set.alone ? [ch0] : ch0.under ? all.filter((c) => c.under && c.party === ch0.party) : (partyHolding(ch0.id)?.members ?? [ch0])) : [ch0];

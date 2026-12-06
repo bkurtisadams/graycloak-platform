@@ -14,8 +14,10 @@ export const HEX_SYMBOLS = `<g id="symVillage"><rect x="-7" y="-3" width="6" hei
 <g id="symCity"><rect x="-10" y="-3" width="20" height="9" fill="#1f2b38"/><rect x="-7" y="-10" width="4" height="7" fill="#1f2b38"/><rect x="-1" y="-12" width="3" height="9" fill="#1f2b38"/><rect x="3" y="-10" width="4" height="7" fill="#1f2b38"/><path d="M-11 -3 L11 -3" stroke="#fbfdfe" stroke-width="1"/></g>
 <g id="symAbbey"><rect x="-6" y="-2" width="12" height="7" fill="#1f2b38"/><rect x="-1.5" y="-11" width="3" height="9" fill="#1f2b38"/><path d="M-4 -8 L4 -8" stroke="#1f2b38" stroke-width="2"/></g>
 <g id="symRuin"><path d="M-8 6 L-8 -2 L-5 -2 L-5 1 L-2 1 L-2 -6 L2 -6 L2 -1 L5 -1 L5 -4 L8 -4 L8 6Z" fill="#4a3418"/></g>
+<g id="symLair"><path d="M-9 6 Q-9 -6 0 -7 Q9 -6 9 6Z" fill="#4a3418"/><path d="M-5 6 Q-5 -1 0 -2 Q5 -1 5 6Z" fill="#14100c"/><circle cx="-2" cy="2" r="1" fill="#e2402f"/><circle cx="2" cy="2" r="1" fill="#e2402f"/></g>
+<g id="symTower"><rect x="-3.5" y="-9" width="7" height="15" fill="#1f2b38"/><path d="M-5 -9 L-5 -12 L-3 -12 L-3 -10 L-1 -10 L-1 -12 L1 -12 L1 -10 L3 -10 L3 -12 L5 -12 L5 -9Z" fill="#1f2b38"/><rect x="-1" y="-5" width="2" height="3" fill="#fbfdfe"/></g>
 <g id="symFord"><path d="M-5 5 L0 -5 M1 5 L6 -5" stroke="#4e7391" stroke-width="1.6" opacity=".8"/></g>`;
-export const symbolFor = (kind) => ({ ruin: "#symRuin", town: "#symTown", city: "#symCity", abbey: "#symAbbey", castle: "#symTown" }[kind] ?? "#symVillage");
+export const symbolFor = (kind) => ({ ruin: "#symRuin", town: "#symTown", city: "#symCity", abbey: "#symAbbey", castle: "#symTown", lair: "#symLair", tower: "#symTower" }[kind] ?? "#symVillage");
 
 /** Chains of adjacent hexes that share a flag (track, river) as smooth SVG paths through their centres. */
 export function coursePaths(hexes, flagOf, SZ = HEX_SZ) {
