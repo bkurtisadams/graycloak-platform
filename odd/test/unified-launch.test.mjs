@@ -291,10 +291,10 @@ test("a referee can replace their own fallen character after settlement", () => 
   assert.equal(replacement([fingol, { ...fingol, id: "other", doing: "town", hp: 4 }], "ref"), null);
 });
 
-test("dungeon encounter decisions render after the map", () => {
+test("a meeting is a dialog over the map, so the party's answer can't be missed (6 Dec 2026)", () => {
   const render = body("renderDelveStage");
-  before(render, 'id="dgTip"', '${meeting}<div class="dv-dock">', "Encounter controls sit outside the canvas.");
-  assert.match(body("delveMeetingCard"), /class="dv-meeting"/);
+  before(render, 'id="dgTip"', '${meeting}</div>', "the meeting sits over the map, inside the stage");
+  assert.match(body("delveMeetingCard"), /class="dv-veil"><section class="dv-meeting" role="dialog" aria-modal="true"/);
   assert.match(body("delveMeetingCard"), /data-dv="stand"/);
   assert.match(body("drawActionBar"), /const after = docked \? \$\("#phaseConfirmation"\) : wrap;/);
   assert.match(body("drawActionBar"), /if \(belowMap && after\.nextElementSibling !== el\) after\.after\(el\)/);
