@@ -19,7 +19,8 @@
  * A meeting that comes to blows is fought on that part of the level (0.41.0): fightSetup() cuts the fight board's
  * window out of the level's sheet (three board cells to a 10' square), stands the party on its square with the
  * rest behind it down the way it came, and the monsters at the sighting distance along the passages, or across
- * their room. Doors stand open for the fight; an unfound secret door is wall.
+ * their room. 0.45.0: the board shows only what the party has seen (and the room fought in); a door is open only
+ * where the party stands in it, so no one walks through a shut door; an unfound secret door is wall.
  */
 
 import { dir8 } from "./engagement.mjs";
@@ -152,8 +153,14 @@ export const FIGHT_W = 54, FIGHT_H = 30, CELLS_PER_SQUARE = 3; // the fight boar
  * wall), party: [{x, y, facing}], monsters: [{x, y, facing}], from (the monsters' square) }. `party` and `monsters`
  * list each figure's size in cells (1 for a man). A figure with no room left on the board is left out (null).
  */
-export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = new Set(), party = [1], monsters = [1] }) {
-  const open = (x, y) => { const c = cellAt(L, x, y); return c !== "#" && (c !== SECRET || found.has(key(x, y))); };
+export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = new Set(), seen = null, party = [1], monsters = [1] }) {
+  const inMeetRoom = (x, y) => !!room && x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h;
+  const open = (x, y) => {
+    const c = cellAt(L, x, y);
+    if (c === "#" || (c === SECRET && !found.has(key(x, y)))) return false;
+    if (seen && !isSeen(seen, x, y) && !inMeetRoom(x, y)) return false;
+    return !DOOR.has(c) || (x === at.x && y === at.y);
+  };
   const floodFrom = (src) => { const d = new Map([[key(src.x, src.y), 0]]), q = [src]; while (q.length) { const c = q.shift(); for (const [dx, dy] of N4) { const n = { x: c.x + dx, y: c.y + dy }, k = key(n.x, n.y); if (!d.has(k) && open(n.x, n.y)) { d.set(k, d.get(key(c.x, c.y)) + 1); q.push(n); } } } return d; };
   const xy = (k) => { const [x, y] = k.split(",").map(Number); return { x, y }; };
   const fromParty = floodFrom(at), want = Math.max(1, Math.min(9, Math.round(feet / SQUARE_FEET)));
@@ -161,6 +168,12 @@ export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = 
   // where the monsters stand: across their room, or the sighting distance off down the passages, ahead rather than back the way the party came
   let cands = [...fromParty.entries()].filter(([, d]) => d > 0 && d <= 9).map(([k, d]) => ({ ...xy(k), d }));
   if (room) { const inRoom = cands.filter((c) => c.x >= room.x && c.x < room.x + room.w && c.y >= room.y && c.y < room.y + room.h); if (inRoom.length) cands = inRoom; }
+  else {
+    const ahead = new Set([key(at.x, at.y)]), q = [at];
+    while (q.length) { const c = q.shift(); for (const [dx, dy] of N4) { const n = { x: c.x + dx, y: c.y + dy }, k = key(n.x, n.y); if (!ahead.has(k) && !behind.has(k) && open(n.x, n.y)) { ahead.add(k); q.push(n); } } }
+    const fore = cands.filter((c) => ahead.has(key(c.x, c.y)));
+    if (fore.length) cands = fore;
+  }
   const score = (c) => Math.abs(c.d - want) * 10 + (behind.has(key(c.x, c.y)) ? 5 : 0) - Math.hypot(c.x - at.x, c.y - at.y) / 10;
   const from = cands.sort((a, b) => score(a) - score(b) || a.y - b.y || a.x - b.x)[0] ?? at;
   const W = FIGHT_W / CELLS_PER_SQUARE, H = FIGHT_H / CELLS_PER_SQUARE;
@@ -228,13 +241,21 @@ function runSelfTests() {
   // a fight: the party of three at the passage's west end, goblins met 40 feet off down the passage
   const fs = fightSetup(L, { at: { x: 3, y: 2 }, trail: [{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }], feet: 40, party: [1, 1, 1], monsters: [1, 1, 1, 1] });
   ok(fs.walls.length === FIGHT_H && fs.walls[0].length === FIGHT_W, "the board is the fight's size");
-  ok(fs.from.x === 7 && fs.from.y === 2, "the monsters stand the sighting distance down the passage, ahead of the party");
+  ok(fs.from.x === 5 && fs.from.y === 2, "the monsters stand down the passage, ahead of the party, on this side of the shut door");
   const wallAt = (c) => fs.walls[c.y][c.x], sqOf = (c) => ({ x: fs.ox + Math.floor(c.x / 3), y: fs.oy + Math.floor(c.y / 3) });
   ok([...fs.party, ...fs.monsters].every((c) => c && !wallAt(c)), "everyone stands on floor");
   ok(new Set([...fs.party, ...fs.monsters].map((c) => key(c.x, c.y))).size === 7, "no two on one cell");
-  ok(fs.party.every((c) => sqOf(c).x === 3 && sqOf(c).y === 2) && fs.monsters.every((c) => sqOf(c).x >= 7), "each side on its own square");
+  ok(fs.party.every((c) => sqOf(c).x === 3 && sqOf(c).y === 2) && fs.monsters.every((c) => sqOf(c).x >= 4 && sqOf(c).x <= 5), "each side on its own square");
   ok(fs.party[0].facing === 0 && fs.monsters[0].facing === 4, "the sides face each other");
-  ok(fs.walls[(2 - fs.oy) * 3][(6 - fs.ox) * 3] === false && fs.walls[(1 - fs.oy) * 3][(4 - fs.ox) * 3] === true, "a door stands open for the fight; an unfound secret door is wall");
+  ok(fs.walls[(2 - fs.oy) * 3][(6 - fs.ox) * 3] === true && fs.walls[(1 - fs.oy) * 3][(4 - fs.ox) * 3] === true, "a shut door is wall, and so is an unfound secret door");
+  const atDoor = fightSetup(L, { at: { x: 6, y: 2 }, feet: 20, room: L.rooms[1], party: [1], monsters: [1] });
+  ok(atDoor.walls[(2 - atDoor.oy) * 3][(6 - atDoor.ox) * 3] === false, "the door the party stands in stands open");
+  const seenStart = reveal(L, blankSeen(L), 1, 2);
+  const masked = fightSetup(L, { at: { x: 3, y: 2 }, feet: 20, seen: seenStart, party: [1], monsters: [1] });
+  ok(masked.walls[(2 - masked.oy) * 3][(5 - masked.ox) * 3] === true && masked.walls[(2 - masked.oy) * 3][(4 - masked.ox) * 3] === false, "the board shows only what the party has seen");
+  const seenDoor = reveal(L, seenStart, 5, 2);
+  const roomFight = fightSetup(L, { at: { x: 6, y: 2 }, feet: 20, room: L.rooms[1], seen: seenDoor, party: [1], monsters: [1, 1] });
+  ok(roomFight.monsters.every(Boolean) && roomFight.walls[(3 - roomFight.oy) * 3][(8 - roomFight.ox) * 3] === false, "the room fought in is on the board, seen or not");
   const big = fightSetup(L, { at: { x: 3, y: 2 }, trail: [{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }], feet: 20, party: Array(12).fill(1), monsters: [2] });
   ok(big.party.every(Boolean) && big.party.some((c) => sqOf2(big, c).x < 3) && big.monsters[0], "a big party spills back down the way it came; a large monster finds four free cells");
   const inRoom = fightSetup(L, { at: { x: 7, y: 2 }, feet: 20, room: L.rooms[1], party: [1], monsters: [1, 1] });
