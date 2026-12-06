@@ -1,4 +1,9 @@
-// gcc-hex-edit.js v1.0.0 — 2026-05-01
+// gcc-hex-edit.js v1.1.0 — 2026-12-06
+// v1.1.0: for the drawn world map. Outline (regions) colours show again (body.he-tab-* classes). Paths: a click on the
+// map picks the river or road through that hex and draws it in gold. Export writes drop-in files: Paint downloads the
+// whole gcc-terrain.js; Paths downloads gcc-world-roads.js and gcc-world-rivers.js. Copy them into gcc\ and Reset.
+//
+// v1.0.0 — 2026-05-01
 // v1.0.0 (Slice 5): per-parent authoring gate. When the currently
 // selected river/road touches any parent that has subhex authoring
 // (via GCCPaths.parentHasSubhexAuthoring), the panel hides edit/
@@ -1207,6 +1212,8 @@
       t.classList.toggle('active', t.dataset.tab === id));
     state.panelEl.querySelectorAll('.he-pane').forEach(p =>
       p.classList.toggle('active', p.id === `he-pane-${id}`));
+    ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.toggle('he-tab-' + t, t === id));
+    setTimeout(pfHighlight, 0);
     // Region overlay: paint when entering, restore terrain when leaving.
     if (id === 'outline' && prev !== 'outline'){
       redrawAllRegionOverlay();
@@ -1776,8 +1783,25 @@
     el.textContent = `${total} painted · ${details}`;
   }
 
-  function onPaintExport(){
-    const src = GCCTerrain.exportMergedSource();
+  function downloadText(name, text){
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  // Export: the whole gcc-terrain.js with this browser's paint baked into BASE_TERRAIN, downloaded as a drop-in
+  // replacement (copy it over gcc\gcc-terrain.js, commit, then Reset All). Falls back to the clipboard block.
+  async function onPaintExport(){
+    const block = GCCTerrain.exportMergedSource();
+    try {
+      const src = await fetch('gcc-terrain.js', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+      const re = /^[ \t]*const BASE_TERRAIN = \{[\s\S]*?^[ \t]*\};/m;
+      if (!re.test(src)) throw new Error('BASE_TERRAIN block not found');
+      downloadText('gcc-terrain.js', src.replace(re, block));
+      showToast('Downloaded gcc-terrain.js — copy it over gcc\\gcc-terrain.js, then Reset All here');
+      return;
+    } catch (e) { console.warn('[hex-edit] terrain file export fell back to clipboard:', e); }
+    const src = block;
     console.log('── gcc-terrain.js export ──');
     console.log(src);
     navigator.clipboard && navigator.clipboard.writeText(src).then(
@@ -2657,7 +2681,7 @@
       onCrossingMapClick(ev);
       return;
     }
-    if (!state.pfTrace){ return; }   // idle: clicks ignored
+    if (!state.pfTrace){ pfPickAtClick(ev); return; }   // idle: a click picks the river or road through that hex
     if (typeof screenToMap !== 'function' || typeof mapToHex !== 'function') return;
     const m = screenToMap(ev.clientX, ev.clientY);
     if (!m) return;
@@ -2810,6 +2834,31 @@
     state.pfSelected = ev.target.value || null;
     refreshPfMeta();
     refreshPfActions();
+    pfHighlight();
+  }
+  // Idle click on the map: select the river (Rivers mode) or road (Roads mode) through the clicked hex. Clicking the
+  // same hex again steps through the others there. The selection is drawn in gold on the map.
+  function pfPickAtClick(ev){
+    if (typeof GCCPaths === 'undefined' || typeof screenToMap !== 'function' || typeof mapToHex !== 'function') return;
+    const m = screenToMap(ev.clientX, ev.clientY), hit = m && mapToHex(m.x, m.y);
+    if (!hit) return;
+    const road = state.pfMode === 'road';
+    const segs = road ? GCCPaths.roadsAt(hit.col, hit.row) : GCCPaths.riversAt(hit.col, hit.row);
+    const names = [...new Set(segs.map(s => s.name).filter(Boolean))];
+    if (!names.length){ pfSetStatus(`No ${road ? 'road or trail' : 'river'} runs through ${hexIdStr(hit.col, hit.row)}.`); return; }
+    const cur = road ? state.pfRoadSelected : state.pfSelected;
+    const pick = names[(names.indexOf(cur) + 1) % names.length];
+    if (road){ state.pfRoadSelected = pick; refreshPfRoadSelect(); }
+    else { state.pfSelected = pick; refreshPfSelect(); }
+    pfHighlight();
+    pfSetStatus(`Selected ${pick}${names.length > 1 ? ` (${names.length} here — click again for the next)` : ''}. Edit Trace to change its course.`);
+  }
+  function pfHighlight(){
+    const name = !state.active || state.activeTab !== 'draw' ? null : state.pfMode === 'road' ? state.pfRoadSelected : state.pfMode === 'river' ? state.pfSelected : null;
+    window.GCC_PATH_SELECTED = name || null;
+    document.querySelectorAll('#path-overlay .path-selected').forEach(el => el.classList.remove('path-selected'));
+    if (!name) return;
+    document.querySelectorAll('#path-overlay [data-name]').forEach(el => { if (el.dataset.name === name) el.classList.add('path-selected'); });
   }
   function onPfNewClick(){
     setPfFormVisible(true);
@@ -3009,6 +3058,7 @@
     state.pfRoadSelected = ev.target.value || null;
     refreshPfRoadMeta();
     refreshPfRoadActions();
+    pfHighlight();
   }
   function onPfRoadNewClick(){
     setPfRoadFormVisible(true);
@@ -3093,6 +3143,7 @@
       pfCancelCrossing();
     }
     state.pfMode = mode;
+    setTimeout(pfHighlight, 0);
     const p = pfPanel(); if (!p) return;
     p.querySelectorAll('.he-pf-mode').forEach(b =>
       b.classList.toggle('active', b.dataset.pfmode === mode));
@@ -3287,8 +3338,24 @@
   }
 
   // ── Bulk actions ───────────────────────────────────────────────────────
+  // Export: two drop-in data files with this browser's edits baked in — gcc-world-roads.js (every road and trail) and
+  // gcc-world-rivers.js (every river and crossing). Copy both over the files in gcc\, commit, then Reset here.
   function onPfExport(){
     if (typeof GCCPaths === 'undefined') return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const roads = GCCPaths.allRoadNames().map(n => ({ name: n, kind: (GCCPaths.getRoadInfo(n) || {}).kind || 'road',
+      chain: (GCCPaths.getRoadChain(n) || []).map(h => [h.col, h.row]) })).filter(r => r.chain.length > 1);
+    const rivers = GCCPaths.allRiverNames().map(n => { const i = GCCPaths.getRiverInfo(n) || {};
+      return { name: n, type: i.type || 'river', current: i.current || 2, chain: (GCCPaths.getRiverChain(n) || []).map(h => [h.col, h.row]) }; });
+    const crossings = {};
+    GCCPaths.allCrossings().forEach(c => { crossings[c.key] = { kind: c.kind, name: c.name || '', notes: c.notes || '' }; });
+    downloadText('gcc-world-roads.js', `// gcc-world-roads.js — exported from the Hex Editor on ${stamp} (the generated network plus the GM's edits).\n` +
+      `// ${roads.filter(r => r.kind === 'road').length} roads, ${roads.filter(r => r.kind !== 'road').length} trails. Loaded by gcc-paths.js as its base roads.\n` +
+      `window.GCC_WORLD_ROADS = ${JSON.stringify({ version: 'gm-' + stamp, roads })};\n`);
+    setTimeout(() => downloadText('gcc-world-rivers.js', `// gcc-world-rivers.js — exported from the Hex Editor on ${stamp}: every river (chain upstream to downstream) and\n` +
+      `// crossing (key = ownerCol-ownerRow-edge). Loaded by gcc-paths.js as its base rivers and crossings.\n` +
+      `window.GCC_WORLD_RIVERS = ${JSON.stringify({ version: 'gm-' + stamp, rivers, crossings })};\n`), 400);
+    showToast('Downloaded gcc-world-roads.js and gcc-world-rivers.js — copy both into gcc\\, then Reset here');
     const data = GCCPaths.exportOverrides();
     const blob = JSON.stringify(data, null, 2);
     console.log('── gcc-paths.js overrides ──');
@@ -3359,6 +3426,9 @@
   }
 
   function exit(){
+    ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.remove('he-tab-' + t));
+    window.GCC_PATH_SELECTED = null;
+    document.querySelectorAll('#path-overlay .path-selected').forEach(el => el.classList.remove('path-selected'));
     if (!state.active) return;
     state.active = false;
     document.body.classList.remove('he-editing');

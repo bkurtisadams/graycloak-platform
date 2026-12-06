@@ -118,6 +118,9 @@
   body:not(.wm-scan) .path-river-casing { stroke:#b4d0d6; opacity:.5; }
   body:not(.wm-scan) .path-road  { stroke:#7a4a22; stroke-width:2.2; opacity:.9; }
   body:not(.wm-scan) .path-track { stroke:#6e4520; stroke-width:1.5; stroke-dasharray:5 3; opacity:.85; }
+  /* Hex Editor on the drawn map: the Outline tab shows region colours on the hexes; the selected river or road is gold. */
+  body.he-tab-outline .hex-cell:not(:hover) { fill:rgba(var(--hex-paint-rgb, 0, 0, 0), var(--hex-paint-alpha, 0)) !important; }
+  #path-overlay .path-selected { stroke:#f0b429 !important; opacity:1 !important; filter:drop-shadow(0 0 3px rgba(240,180,41,.9)); }
   #btn-wm-scan.active { background:rgba(68,204,255,.22); color:#aee8ff; border-color:#44ccff; }
   .party-pulse { animation:pulse 2.2s ease-in-out infinite; }
   @keyframes pulse { 0%,100%{opacity:.5;r:7}50%{opacity:.12;r:12} }
@@ -896,7 +899,8 @@
 <script src="gcc-landmarks.js?v=eae3e326"></script>
 <script src="gcc-terrain.js?v=e9f952f2"></script>
 <script src="gcc-world-roads.js?v=9547f23e"></script>
-<script src="gcc-paths.js?v=b80a65e7"></script>
+<script src="gcc-world-rivers.js?v=c6f1a93f"></script>
+<script src="gcc-paths.js?v=ec07ca23"></script>
 <script src="gcc-world-names.js?v=b3ab1eae"></script>
 <script src="gcc-world-map.js?v=9e70a378"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
@@ -909,7 +913,7 @@
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
 <script src="gcc-publish.js?v=ae27973a"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=37be0d22"></script>
+<script src="gcc-hex-edit.js?v=783203b4"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=65dd8a29"></script>
 <script src="gcc-voyage.js?v=72368540"></script>
@@ -2948,6 +2952,7 @@ function buildPathOverlay(){
       path.setAttribute('d', smoothPathD(pts));
       path.setAttribute('class', cls);
       path.dataset.name = name;
+      if (window.GCC_PATH_SELECTED === name) path.classList.add('path-selected');
       g.appendChild(path);
     }
   }
@@ -2970,7 +2975,7 @@ function buildPathOverlay(){
       g.appendChild(casing);
       const path = document.createElementNS(ns, 'path');
       path.setAttribute('d', d);
-      path.setAttribute('class', 'path-river');
+      path.setAttribute('class', 'path-river' + (window.GCC_PATH_SELECTED === name ? ' path-selected' : ''));
       path.setAttribute('stroke-width', w);
       path.dataset.name = name;
       g.appendChild(path);
@@ -5472,7 +5477,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.2.1';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.3.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

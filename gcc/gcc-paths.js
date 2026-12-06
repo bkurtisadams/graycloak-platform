@@ -1,4 +1,8 @@
-// gcc-paths.js v0.11.0 — 2026-12-06
+// gcc-paths.js v0.12.0 — 2026-12-06
+// v0.12.0: base rivers and crossings come from gcc-world-rivers.js (window.GCC_WORLD_RIVERS) when it is loaded — the
+// Hex Editor's Export writes it. A base crossing deleted in the editor is kept as an override {deleted: true}.
+//
+// v0.11.0 — 2026-12-06
 // v0.11.0: base roads and trails come from gcc-world-roads.js (window.GCC_WORLD_ROADS, built by
 // gcc-world-roads-build.mjs) when that file is loaded before this one.
 //
@@ -909,7 +913,11 @@
         `parent (${colA},${rowA}) or (${colB},${rowB}) is subhex-authored — edit subhex paths instead`
       );
     }
-    if (overrideCrossings[k]){
+    if (baseCrossingKeys.has(k)){
+      overrideCrossings[k] = { deleted: true };
+      saveOverridesLS();
+      rebuild();
+    } else if (overrideCrossings[k]){
       delete overrideCrossings[k];
       saveOverridesLS();
       rebuild();
@@ -950,6 +958,7 @@
   // Hardcoded baseline. Coordinates approximate — replace via the
   // Hex Editor.
   const baseRiverNames = [];
+  let baseCrossingKeys = new Set();
   function _baseRiver(name, type, current, chain){
     baseRiverNames.push(name);
     setRiverFromChain(name, type, current, chain);
@@ -963,6 +972,13 @@
     // Greyhawk Wars campaign data — 44 named rivers from the
     // Darlene/Living Greyhawk maps, painted via the Hex Editor
     // and baked here as the new base layer (v0.2.1).
+    const worldRivers = (typeof window !== 'undefined' && window.GCC_WORLD_RIVERS) ? window.GCC_WORLD_RIVERS.rivers : null;
+    if (worldRivers){
+      for (const r of worldRivers){
+        try { _baseRiver(r.name, r.type, r.current, r.chain.map(([col, row]) => ({ col, row }))); }
+        catch (e) { console.warn('[gcc-paths] world river skipped:', r.name, e.message); }
+      }
+    } else {
     _baseRiver('Selintan', 'great_river', 2, [{col:66,row:43},{col:65,row:43},{col:64,row:44},{col:63,row:44},{col:63,row:45},{col:63,row:46},{col:64,row:47},{col:64,row:48},{col:63,row:48},{col:64,row:49},{col:65,row:49}]);
     _baseRiver('Velverdyva', 'great_river', 2, [{col:38,row:27},{col:37,row:27},{col:37,row:28},{col:38,row:29},{col:38,row:30},{col:39,row:30},{col:39,row:31},{col:39,row:32},{col:39,row:33},{col:39,row:34},{col:40,row:35},{col:41,row:35},{col:42,row:35},{col:43,row:35},{col:44,row:36},{col:45,row:36},{col:44,row:37},{col:44,row:38},{col:44,row:39},{col:44,row:40},{col:45,row:40},{col:46,row:40},{col:47,row:40},{col:47,row:41},{col:47,row:42},{col:47,row:43},{col:47,row:44},{col:48,row:45},{col:49,row:44},{col:50,row:45},{col:50,row:46},{col:50,row:47},{col:51,row:47},{col:52,row:47},{col:53,row:46},{col:54,row:46},{col:54,row:45},{col:54,row:44},{col:55,row:43},{col:55,row:44},{col:56,row:45},{col:57,row:45},{col:58,row:45}]);
     _baseRiver('Sheldomar', 'great_river', 2, [{col:36,row:57},{col:37,row:56},{col:38,row:56},{col:38,row:55},{col:39,row:54},{col:40,row:55},{col:41,row:55},{col:42,row:55},{col:42,row:56},{col:42,row:57},{col:43,row:57},{col:44,row:58},{col:45,row:58},{col:44,row:59},{col:44,row:60},{col:44,row:61},{col:45,row:61},{col:46,row:62},{col:47,row:62},{col:48,row:63},{col:49,row:63},{col:50,row:64},{col:51,row:64},{col:51,row:65},{col:51,row:66},{col:51,row:67},{col:51,row:68}]);
@@ -1007,6 +1023,7 @@
     _baseRiver('Trask', 'river', 2, [{col:121,row:39},{col:122,row:40},{col:123,row:39},{col:124,row:40},{col:125,row:40},{col:125,row:41},{col:126,row:41},{col:127,row:40},{col:128,row:40},{col:129,row:39},{col:130,row:39},{col:131,row:39}]);
     _baseRiver('Yol', 'river', 2, [{col:95,row:21},{col:96,row:22},{col:97,row:22},{col:97,row:23},{col:96,row:24},{col:96,row:25},{col:95,row:25},{col:94,row:26},{col:94,row:27},{col:93,row:27},{col:92,row:28},{col:92,row:29},{col:91,row:29},{col:90,row:29},{col:89,row:29},{col:88,row:30},{col:87,row:30}]);
     _baseRiver('Zumker', 'river', 4, [{col:92,row:16},{col:91,row:16},{col:90,row:17},{col:89,row:17},{col:89,row:18},{col:88,row:19},{col:88,row:20},{col:88,row:21},{col:87,row:21},{col:86,row:21},{col:85,row:21},{col:84,row:22},{col:84,row:23},{col:84,row:24},{col:83,row:24},{col:82,row:25},{col:82,row:26}]);
+    }
     const world = (typeof window !== 'undefined' && window.GCC_WORLD_ROADS) ? window.GCC_WORLD_ROADS.roads : [];
     for (const r of world){
       try { _baseRoad(r.name, r.kind, r.chain.map(([col, row]) => ({ col, row }))); }
@@ -1040,6 +1057,14 @@
       } catch (e) {
         console.warn('[gcc-paths] road override apply failed:', name, e);
       }
+    }
+    // Base crossings (gcc-world-rivers.js) unless an override replaces or deletes them ({deleted: true}).
+    const baseCross = (typeof window !== 'undefined' && window.GCC_WORLD_RIVERS && window.GCC_WORLD_RIVERS.crossings) || {};
+    baseCrossingKeys = new Set(Object.keys(baseCross));
+    for (const [k, def] of Object.entries(baseCross)){
+      if (overrideCrossings[k] || !def || !CROSSING_KINDS.has(def.kind)) continue;
+      const parsed = _parseCrossingKey(k);
+      if (parsed) _addEdgeFeature(parsed.col, parsed.row, parsed.edge, { kind: def.kind, name: def.name || '', notes: def.notes || '' });
     }
     for (const [k, def] of Object.entries(overrideCrossings)){
       if (!def || !CROSSING_KINDS.has(def.kind)) continue;
