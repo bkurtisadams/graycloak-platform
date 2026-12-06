@@ -636,12 +636,12 @@
 
 <div id="legend">
   <h3>Terrain</h3>
-  <div class="legend-item"><div class="legend-swatch" style="background:#c8c08e"></div>Plains / Clear</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#c6d197"></div>Plains / Clear</div>
   <div class="legend-item"><div class="legend-swatch" style="background:#7f9858"></div>Forest</div>
   <div class="legend-item"><div class="legend-swatch" style="background:#b9a56e"></div>Hills</div>
   <div class="legend-item"><div class="legend-swatch" style="background:#9a8670"></div>Mountains</div>
   <div class="legend-item"><div class="legend-swatch" style="background:#5b879a"></div>Water / Sea</div>
-  <div class="legend-item"><div class="legend-swatch" style="background:#ddc78f"></div>Desert / Scrub</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#e3c98c"></div>Desert / Scrub</div>
   <div class="legend-item"><div class="legend-swatch" style="background:#8a9670"></div>Swamp / Marsh</div>
   <div class="legend-item"><div class="legend-swatch" style="background:none;height:0;border-top:2px solid #7a4a22"></div>Road</div>
   <div class="legend-item"><div class="legend-swatch" style="background:none;height:0;border-top:2px dashed #6e4520"></div>Trail</div>
@@ -895,10 +895,10 @@
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=eae3e326"></script>
 <script src="gcc-terrain.js?v=e9f952f2"></script>
-<script src="gcc-world-roads.js?v=195c0736"></script>
+<script src="gcc-world-roads.js?v=9547f23e"></script>
 <script src="gcc-paths.js?v=b80a65e7"></script>
 <script src="gcc-world-names.js?v=b3ab1eae"></script>
-<script src="gcc-world-map.js?v=2441fc7e"></script>
+<script src="gcc-world-map.js?v=9e70a378"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=2a0d81e5"></script>
 <script src="gcc-subhex-data.js?v=7c21c743"></script>
@@ -2893,6 +2893,26 @@ function smoothPathD(pts){
 }
 // River chains run hex centre to hex centre; ends that run out into sea or lake hexes are cut back to the
 // shoreline (the edge between the last land hex and the first water hex).
+// Rivers and roads run hex centre to hex centre; drawn as they are, a run through a row of hexes is ruler-straight.
+// meander() adds two points to each step, pushed sideways by a fixed amount worked out from the step's own end points
+// (not the path's name), so two roads sharing a stretch draw it identically and the map looks the same every time.
+function meander(pts, amp){
+  if (!pts || pts.length < 2) return pts;
+  const out = [pts[0]];
+  const h = (x, y, k) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  for (let i = 0; i < pts.length - 1; i++){
+    let a = pts[i], b = pts[i + 1];
+    const flip = (a.x > b.x) || (a.x === b.x && a.y > b.y);
+    const p = flip ? b : a, q = flip ? a : b;
+    const dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    const mx = Math.round((p.x + q.x) * 2), my = Math.round((p.y + q.y) * 2);
+    const o1 = h(mx, my, 1) * amp, o2 = h(mx, my, 2) * amp;
+    const m1 = { x: p.x + dx / 3 + nx * o1, y: p.y + dy / 3 + ny * o1 }, m2 = { x: p.x + dx * 2 / 3 + nx * o2, y: p.y + dy * 2 / 3 + ny * o2 };
+    if (flip) out.push(m2, m1); else out.push(m1, m2);
+    out.push(b);
+  }
+  return out;
+}
 function riverPointsToShore(chain){
   const wet = h => String(getHexTerrain(h.col, h.row) || '').startsWith('water');
   let a = 0, b = chain.length - 1;
@@ -2920,10 +2940,10 @@ function buildPathOverlay(){
       if (!chain || chain.length < 2) continue;
       const info = GCCPaths.getRoadInfo(name);
       const cls  = info && info.kind === 'track' ? 'path-track' : 'path-road';
-      const pts = chain.map(h => {
+      const pts = meander(chain.map(h => {
         const c = hexCenter(h.col, h.row);
         return mapToStage(c.x, c.y);
-      });
+      }), cls === 'path-road' ? 3.2 : 4);
       const path = document.createElementNS(ns, 'path');
       path.setAttribute('d', smoothPathD(pts));
       path.setAttribute('class', cls);
@@ -2939,7 +2959,7 @@ function buildPathOverlay(){
             : info.type === 'river'       ? 2.4
             :                                1.5;
     if (chain.length >= 2){
-      const pts = riverPointsToShore(chain);
+      const pts = meander(riverPointsToShore(chain), 6.5);
       const d = smoothPathD(pts);
       // Cartographic casing: a slightly wider dark stroke beneath the blue
       // channel stroke gives the river definition against pale terrain.
@@ -5452,7 +5472,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.2.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.2.1';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

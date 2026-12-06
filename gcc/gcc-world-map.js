@@ -1,4 +1,5 @@
-// gcc-world-map.js v0.1.0 — 2026-12-06
+// gcc-world-map.js v0.2.0 — 2026-12-06
+// v0.2.0: plains and clear land pale green (as on the Darlene map), barrens dusty olive; only deserts stay sand-coloured.
 // Draws the World of Greyhawk map from the hex data instead of the Darlene scan: terrain fills, water shaded by
 // distance from shore, coastlines traced along land/water hex edges, terrain symbols, and the area names in
 // gcc-world-names.js. Every layer is a handful of aggregated <path>/<text> elements so 14,000 hexes stay cheap.
@@ -7,7 +8,7 @@
 (function(){
   const NS = 'http://www.w3.org/2000/svg';
   const FILL = {
-    clear: '#d6cd9c', plains: '#c8c08e', barrens: '#c2ad80', desert: '#ddc78f',
+    clear: '#d6dba8', plains: '#c6d197', barrens: '#bcb889', desert: '#e3c98c',
     hills: '#b9a56e', forest_hills: '#9fa266', mountains: '#9a8670',
     forest: '#7f9858', hardwood: '#7f9858', conifer: '#6f8a52', jungle: '#5f7f45', swamp: '#8a9670',
   };
