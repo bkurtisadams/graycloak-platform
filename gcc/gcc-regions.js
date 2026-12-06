@@ -1648,6 +1648,11 @@
     clearOverrides,
     exportMergedSource,
     rebuild,
+    reload: () => {
+      try { OVERRIDE_DEFS = JSON.parse(localStorage.getItem(LS_KEY_DEFS) || '{}') || {}; OVERRIDE_HEXES = JSON.parse(localStorage.getItem(LS_KEY_HEXES) || '{}') || {}; }
+      catch(e){ OVERRIDE_DEFS = {}; OVERRIDE_HEXES = {}; }
+      applyDefs(); rebuild();
+    },
     stats,
     qa,
     colorToRgbTriplet,

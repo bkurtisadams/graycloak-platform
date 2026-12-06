@@ -1126,5 +1126,6 @@
     chainToSegments, validateChain,
     // Lifecycle
     rebuild,
+    reload: () => { loadOverrides(); rebuild(); },
   };
 })();

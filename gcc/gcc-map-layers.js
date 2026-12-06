@@ -1,0 +1,169 @@
+// gcc-map-layers.js v0.1.0 — 2026-12-06
+// Server copies of the world-map edits made in the Hex Editor: terrain, rivers, roads, crossings, landmarks and regions.
+//
+// The editors keep their edits in localStorage keys (WATCHED below). This file adds two Firestore documents:
+//   mapDrafts/greyhawk  — the GM's working copy, autosaved a few seconds after each edit; a GM opening the map on
+//                         another computer picks up the newer draft.
+//   mapLayers/greyhawk  — the published copy. Every signed-in visitor's map loads it over the repo files.
+// Published values are cached in localStorage (CACHE) so the next visit has them before Firestore answers. Reads of a
+// watched key return the published value with this browser's own edits on top (objects merged by key, lists joined),
+// so the stores (gcc-terrain, gcc-paths, gcc-landmarks, gcc-regions) need no other change. Must load BEFORE them.
+// Firestore rules v24: mapLayers read by any signed-in user, written by a GM; mapDrafts GM only.
+(function(){
+  'use strict';
+  const MAP = 'greyhawk';
+  const WATCHED = ['gcc-terrain-overrides-v1', 'gcc-paths-rivers', 'gcc-paths-rivers-deleted', 'gcc-paths-crossings',
+    'gcc-paths-roads', 'gcc-paths-roads-deleted', 'gcc-landmark-overrides-v1', 'gcc-region-defs-v1', 'gcc-region-hexes-v1'];
+  const LABEL = { 'gcc-terrain-overrides-v1': 'terrain', 'gcc-paths-rivers': 'rivers', 'gcc-paths-rivers-deleted': 'rivers',
+    'gcc-paths-crossings': 'crossings', 'gcc-paths-roads': 'roads', 'gcc-paths-roads-deleted': 'roads',
+    'gcc-landmark-overrides-v1': 'landmarks', 'gcc-region-defs-v1': 'regions', 'gcc-region-hexes-v1': 'regions' };
+  const CACHE = 'gcc-map-pub-cache', STAMP = 'gcc-map-draft-stamp';
+  const FB_FIRESTORE_URL = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js';
+  const watched = new Set(WATCHED);
+  const proto = Storage.prototype, rawGet = proto.getItem, rawSet = proto.setItem, rawRemove = proto.removeItem;
+  const lsGet = k => rawGet.call(localStorage, k), lsSet = (k, v) => rawSet.call(localStorage, k, v), lsRemove = k => rawRemove.call(localStorage, k);
+
+  const parse = s => { try { return s == null ? null : JSON.parse(s); } catch (e) { return null; } };
+  function readCache(){ return parse(lsGet(CACHE)) || { version: 0, keys: {} }; }
+  let pub = readCache();
+  function merged(key){
+    const mine = lsGet(key), theirs = pub.keys && pub.keys[key];
+    if (theirs == null) return mine;
+    if (mine == null) return theirs;
+    const a = parse(theirs), b = parse(mine);
+    if (Array.isArray(a) && Array.isArray(b)) return JSON.stringify([...new Set([...a, ...b])]);
+    if (a && b && typeof a === 'object' && typeof b === 'object') return JSON.stringify(Object.assign({}, a, b));
+    return mine;
+  }
+  proto.getItem = function(k){ return (this === localStorage && watched.has(k)) ? merged(k) : rawGet.call(this, k); };
+  proto.setItem = function(k, v){ rawSet.call(this, k, v); if (this === localStorage && watched.has(k)) changed(k); };
+  proto.removeItem = function(k){ rawRemove.call(this, k); if (this === localStorage && watched.has(k)) changed(k); };
+
+  // ── state ──
+  let db = null, uid = null, isGM = false, draftTimer = null, status = { draft: 'none', changed: new Set(), at: null, publishedAt: pub.updatedAt || null };
+  const listeners = [];
+  function emit(){ listeners.forEach(fn => { try { fn(getStatus()); } catch (e) {} }); }
+  function getStatus(){
+    return { isGM, signedIn: !!uid, draft: status.draft, savedAt: status.at, publishedAt: status.publishedAt,
+      changed: [...new Set([...status.changed].map(k => LABEL[k] || k))], unpublished: unpublishedLayers() };
+  }
+  function unpublishedLayers(){
+    const out = new Set();
+    WATCHED.forEach(k => { const mine = lsGet(k); if (mine != null && mine !== (pub.keys || {})[k] && !sameAsPublished(k, mine)) out.add(LABEL[k]); });
+    return [...out];
+  }
+  function sameAsPublished(k, mine){
+    const theirs = (pub.keys || {})[k];
+    if (theirs == null) { const v = parse(mine); return v == null || (Array.isArray(v) ? !v.length : !Object.keys(v).length); }
+    return JSON.stringify(parse(theirs)) === JSON.stringify(parse(mine));
+  }
+  let resetTimer = null;
+  function changed(k){
+    status.changed.add(k);
+    // a store cleared its own edits (Reset in the editor): re-read so the published edits show through again
+    const v = lsGet(k);
+    if ((v == null || v === '{}' || v === '[]') && (pub.keys || {})[k] != null) { clearTimeout(resetTimer); resetTimer = setTimeout(reloadStores, 50); }
+    if (!isGM) { emit(); return; }
+    status.draft = 'pending'; emit();
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 2500);
+  }
+
+  // ── Firestore ──
+  function loadSdk(){
+    return new Promise((resolve, reject) => {
+      if (window.firebase && firebase.firestore) { resolve(); return; }
+      const have = document.querySelector('script[src="' + FB_FIRESTORE_URL + '"]');
+      const s = have || document.createElement('script');
+      s.addEventListener('load', () => resolve()); s.addEventListener('error', () => reject(new Error('firestore SDK load failed')));
+      if (!have) { s.src = FB_FIRESTORE_URL; document.head.appendChild(s); }
+    });
+  }
+  async function getDb(){
+    if (db) return db;
+    for (let i = 0; i < 100 && !(window.firebase && firebase.apps && firebase.apps.length); i++) await new Promise(r => setTimeout(r, 100));
+    if (!(window.firebase && firebase.apps && firebase.apps.length)) throw new Error('firebase not initialised');
+    await loadSdk();
+    db = firebase.firestore();
+    return db;
+  }
+  function localSnapshot(){ const keys = {}; WATCHED.forEach(k => { const v = lsGet(k); if (v != null) keys[k] = v; }); return keys; }
+
+  async function saveDraft(){
+    if (!isGM) return;
+    try {
+      const d = await getDb(), now = Date.now();
+      await d.collection('mapDrafts').doc(MAP).set({ keys: localSnapshot(), updatedAt: now, uid });
+      lsSet(STAMP, String(now));
+      status.draft = 'saved'; status.at = now; emit();
+    } catch (e) { console.warn('[map-layers] draft save failed', e); status.draft = 'failed'; emit(); }
+  }
+  async function publish(){
+    if (!isGM) return { ok: false, reason: 'Only a GM can publish map edits.' };
+    clearTimeout(draftTimer);
+    const d = await getDb(), now = Date.now();
+    // publish the merged view (what this GM sees), so earlier published edits are kept
+    const keys = {};
+    WATCHED.forEach(k => { const v = merged(k); if (v != null) keys[k] = v; });
+    const size = JSON.stringify(keys).length;
+    if (size > 900000) return { ok: false, reason: 'Too much to publish in one document (' + Math.round(size / 1024) + ' KB). Export the files and commit them, then Reset.' };
+    await d.collection('mapLayers').doc(MAP).set({ keys, version: now, updatedAt: now, uid });
+    pub = { version: now, updatedAt: now, keys };
+    lsSet(CACHE, JSON.stringify(pub));
+    // the working copy is now the published copy: clear local edits so later edits show as unpublished again
+    WATCHED.forEach(k => lsRemove(k));
+    await d.collection('mapDrafts').doc(MAP).set({ keys: {}, updatedAt: now, uid });
+    lsSet(STAMP, String(now));
+    status.changed.clear(); status.draft = 'saved'; status.at = now; status.publishedAt = now;
+    reloadStores(); emit();
+    return { ok: true, size };
+  }
+  async function discardDraft(){
+    WATCHED.forEach(k => lsRemove(k));
+    status.changed.clear();
+    if (isGM) await saveDraft();
+    reloadStores(); emit();
+  }
+
+  function reloadStores(){
+    ['GCCTerrain', 'GCCPaths', 'GCCLandmarks', 'GCCRegions'].forEach(n => { const s = window[n]; if (s && typeof s.reload === 'function') { try { s.reload(); } catch (e) { console.warn('[map-layers] reload', n, e); } } });
+    if (typeof window.buildHexGrid === 'function') { try { window.buildHexGrid(); } catch (e) {} }
+    window.dispatchEvent(new CustomEvent('gcc-map-layers-changed'));
+  }
+
+  async function start(){
+    let d;
+    try { d = await getDb(); } catch (e) { console.warn('[map-layers] offline — using the repo files and the last published copy', e); return; }
+    const user = await new Promise(res => {
+      if (window.GCCAuth && GCCAuth.getUser && GCCAuth.getUser()) { res(GCCAuth.getUser()); return; }
+      let done = false; const fin = u => { if (!done) { done = true; res(u); } };
+      if (window.GCCAuth && GCCAuth.onAuthChange) GCCAuth.onAuthChange(u => { if (u) fin(u); });
+      setTimeout(() => fin(window.GCCAuth && GCCAuth.getUser ? GCCAuth.getUser() : null), 6000);
+    });
+    uid = user && user.uid || null;
+    if (!uid) { emit(); return; }
+    let reload = false;
+    try {
+      const snap = await d.collection('mapLayers').doc(MAP).get();
+      const P = snap.exists ? snap.data() : null;
+      if (P && P.version !== pub.version) { pub = { version: P.version, updatedAt: P.updatedAt, keys: P.keys || {} }; lsSet(CACHE, JSON.stringify(pub)); status.publishedAt = P.updatedAt; reload = true; }
+    } catch (e) { console.warn('[map-layers] published copy not read', e); }
+    try { isGM = (await d.collection('gms').doc(uid).get()).exists; } catch (e) { isGM = false; }
+    if (isGM) {
+      try {
+        const snap = await d.collection('mapDrafts').doc(MAP).get();
+        const D = snap.exists ? snap.data() : null, mine = +(lsGet(STAMP) || 0);
+        if (D && D.updatedAt > mine) {
+          WATCHED.forEach(k => { if (D.keys && D.keys[k] != null) lsSet(k, D.keys[k]); else lsRemove(k); });
+          lsSet(STAMP, String(D.updatedAt)); status.at = D.updatedAt; status.draft = 'saved'; reload = true;
+        } else if (status.changed.size) saveDraft();
+        else { status.draft = D ? 'saved' : 'none'; status.at = D ? D.updatedAt : null; }
+      } catch (e) { console.warn('[map-layers] draft not read', e); }
+    }
+    if (reload) reloadStores();
+    emit();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0)); else setTimeout(start, 0);
+
+  window.GCCMapLayers = { publish, discardDraft, saveDraft, getStatus, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
+})();

@@ -1,4 +1,7 @@
-// gcc-hex-edit.js v1.1.0 — 2026-12-06
+// gcc-hex-edit.js v1.2.0 — 2026-12-06
+// v1.2.0: server bar at the foot of the panel (gcc-map-layers.js): draft autosave status, Publish, Discard draft.
+//
+// v1.1.0 — 2026-12-06
 // v1.1.0: for the drawn world map. Outline (regions) colours show again (body.he-tab-* classes). Paths: a click on the
 // map picks the river or road through that hex and draws it in gold. Export writes drop-in files: Paint downloads the
 // whole gcc-terrain.js; Paths downloads gcc-world-roads.js and gcc-world-rivers.js. Copy them into gcc\ and Reset.
@@ -292,9 +295,17 @@
       ${buildPaintPane()}
       ${buildOutlinePane()}
       ${buildPathsPane()}
+      <div class="he-srv" id="he-srv">
+        <div class="he-srv-line" id="he-srv-line">Checking the server…</div>
+        <div class="he-srv-btns">
+          <button class="he-btn" id="he-srv-publish" title="Make these edits live on every player's map">Publish</button>
+          <button class="he-btn he-btn-ghost" id="he-srv-discard" title="Throw away the edits made since the last publish">Discard draft</button>
+        </div>
+      </div>
     `;
     document.body.appendChild(p);
     state.panelEl = p;
+    wireServerBar(p);
 
     // Make the panel draggable by its header. makeDraggable is defined as a
     // global in greyhawk-map.html's inline script. Drag ignores button clicks
@@ -973,6 +984,13 @@
         cursor:pointer; transition:all .12s;
       }
       #hex-edit-panel .he-btn:hover { background:rgba(200,148,26,.25); color:#e8b840; border-color:#c8941a; }
+      #hex-edit-panel .he-srv { flex-shrink:0; border-top:1px solid #5a3a0a; padding:8px 10px; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,.25); }
+      #hex-edit-panel .he-srv-line { font-family:'Crimson Text',serif; font-size:12px; color:#c8a96e; line-height:1.35; }
+      #hex-edit-panel .he-srv-line.warn { color:#ff8866; }
+      #hex-edit-panel .he-srv-sub { color:#8a7550; }
+      #hex-edit-panel .he-srv-btns { display:flex; gap:6px; }
+      #hex-edit-panel .he-srv-btns .he-btn { flex:1; }
+      #hex-edit-panel .he-btn:disabled { opacity:.45; cursor:default; }
       #hex-edit-panel .he-btn.he-danger { color:#cc6644; border-color:#663311; }
       #hex-edit-panel .he-btn.he-danger:hover { background:rgba(180,50,20,.2); color:#ff7755; }
       /* Mini variant: inline alongside labels. No flex:1 / min-width, so
@@ -3387,6 +3405,39 @@
     refreshPfStats();
     if (state.pfMode === 'crossing') refreshPfCrossSelect();
     showToast('Path overrides cleared');
+  }
+
+  // ── Server bar (gcc-map-layers.js): draft autosave status, Publish, Discard draft ──
+  function wireServerBar(p){
+    const line = p.querySelector('#he-srv-line'), pubBtn = p.querySelector('#he-srv-publish'), disBtn = p.querySelector('#he-srv-discard');
+    if (!window.GCCMapLayers){ line.textContent = 'Saved in this browser only (server sync not loaded).'; pubBtn.style.display = disBtn.style.display = 'none'; return; }
+    const t = ms => ms ? new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+    GCCMapLayers.onChange(st => {
+      if (!st.signedIn){ line.innerHTML = 'Saved in this browser only. <b>Sign in</b> to save to the server.'; pubBtn.disabled = disBtn.disabled = true; return; }
+      if (!st.isGM){ line.textContent = 'Signed in, but not as a GM: edits stay in this browser.'; pubBtn.disabled = disBtn.disabled = true; return; }
+      const d = { pending: 'Saving draft…', saved: 'Draft saved ' + t(st.savedAt), failed: 'Draft NOT saved — check your connection', none: 'No draft yet' }[st.draft] || '';
+      const un = st.unpublished.length ? 'Unpublished: ' + st.unpublished.join(', ') : 'Nothing unpublished';
+      line.innerHTML = d + ' · ' + un + '<br><span class="he-srv-sub">Last published ' + t(st.publishedAt) + '</span>';
+      pubBtn.disabled = disBtn.disabled = !st.unpublished.length;
+      line.classList.toggle('warn', st.draft === 'failed');
+    });
+    pubBtn.onclick = async () => {
+      const st = GCCMapLayers.getStatus();
+      if (!confirm('Publish your edits (' + st.unpublished.join(', ') + ') to every player\'s map?')) return;
+      pubBtn.disabled = true;
+      try { const r = await GCCMapLayers.publish(); showToast(r.ok ? 'Map edits published' : r.reason); }
+      catch (e){ console.error(e); showToast('Publish failed — your draft is still saved'); }
+      refreshAfterServer();
+    };
+    disBtn.onclick = async () => {
+      if (!confirm('Throw away every edit made since the last publish? The published map stays as it is.')) return;
+      await GCCMapLayers.discardDraft(); refreshAfterServer(); showToast('Draft discarded');
+    };
+    window.addEventListener('gcc-map-layers-changed', refreshAfterServer);
+  }
+  function refreshAfterServer(){
+    if (!state.panelEl) return;
+    try { updatePaintStats(); refreshSelect(); refreshPfSelect(); refreshPfRoadSelect(); refreshPfStats(); if (typeof refreshRegionSelect === 'function') refreshRegionSelect(); } catch (e) {}
   }
 
   // ── Enter / exit mode ────────────────────────────────────────────────────

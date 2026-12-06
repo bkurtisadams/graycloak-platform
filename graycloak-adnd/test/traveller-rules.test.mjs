@@ -586,6 +586,22 @@ test('Traveller multiplayer rules', { skip: available ? false : `Firestore emula
     await assertFails(referee.doc('events/e1').get());
   });
 
+  await t.test('world-map layers: published copy readable when signed in, written by a GM; drafts are GM-only', async () => {
+    await env.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc('gms/uid-gm').set({ name: 'GM' });
+      await context.firestore().doc('mapLayers/greyhawk').set({ keys: {}, version: 1 });
+    });
+    const gm = env.authenticatedContext('uid-gm').firestore();
+    await assertSucceeds(player.doc('mapLayers/greyhawk').get());
+    await assertFails(anonymous.doc('mapLayers/greyhawk').get());
+    await assertFails(player.doc('mapLayers/greyhawk').set({ keys: {}, version: 2 }));
+    await assertSucceeds(gm.doc('mapLayers/greyhawk').set({ keys: { 'gcc-terrain-overrides-v1': '{}' }, version: 2 }));
+    await assertSucceeds(gm.doc('mapDrafts/greyhawk').set({ keys: {}, updatedAt: 2 }));
+    await assertSucceeds(gm.doc('mapDrafts/greyhawk').get());
+    await assertFails(player.doc('mapDrafts/greyhawk').get());
+    await assertFails(player.doc('mapDrafts/greyhawk').set({ keys: {}, updatedAt: 3 }));
+  });
+
   await env.clearFirestore();
   await env.cleanup();
 });

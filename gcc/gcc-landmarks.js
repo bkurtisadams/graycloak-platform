@@ -474,7 +474,11 @@
     return GH_PENDING.filter(p => !OVERRIDES[p.name]);
   }
 
+  // reload(): read the overrides again (gcc-map-layers.js calls it when the published map edits change)
+  function reload(){ try { const raw = localStorage.getItem(LS_KEY); OVERRIDES = raw ? (JSON.parse(raw) || {}) : {}; } catch(e){ OVERRIDES = {}; } }
+
   window.GCCLandmarks = {
+    reload,
     data: GH_LANDMARKS,
     pending: GH_PENDING,
     getById: getLandmarkById,
