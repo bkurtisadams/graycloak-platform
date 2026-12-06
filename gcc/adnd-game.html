@@ -204,7 +204,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
     <div id="vp">
       <canvas id="cv"></canvas>
       <canvas id="minimap" width="160" height="160"></canvas>
-      <div class="mm-cap"><span id="mm-cap">Hommlet · 5 ft squares</span></div>
+      <div class="mm-cap"><span id="mm-cap">Hommlet · 3⅓ ft spaces</span></div>
       <div class="initbar" id="initbar"></div>
       <div class="tgt" id="tgt"></div>
       <div class="hint" id="hint">Click the ground to walk · click a building to visit · right-drag to look around</div>
@@ -246,7 +246,10 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.10.1 — 2026-12-05
+// adnd-game.html v0.11.0 — 2026-12-06
+// v0.11.0: figures stand on 3⅓ ft spaces, three abreast in a 10 ft square (OSRIC 1.6.11.1–2; GM ruling, Dec 2026). The maps keep
+//         their own squares; only where a figure may stand, movement per round and melee reach are counted in spaces. No
+//         standing where a wall runs through the middle of a space. A Large creature fills 3×3 spaces (10 ft).
 // v0.10.1: map window (M) titled by scene and level and drawn at the map's own shape; dungeon maps (and the minimap) show
 //          only the rooms you have entered — rooms found by flood-filling each level's walls and doors.
 // v0.10.0: extra attacks (OSRIC 3.0 PG 1.3.4.3, 1.3.8.3, 1.3.9.3): melee attack combination 3/2 and 2/1 in segments 1 and 10;
@@ -307,7 +310,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.10.1';
+window.GCC_VERSION='adnd-game v0.11.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -434,6 +437,10 @@ function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.to
 
 // ═══ WORLD ═══
 const PX=40;
+// Figures stand on a lattice of 3⅓ ft spaces — three abreast in a 10 ft square (OSRIC 1.6.11.1–2; GM ruling, Dec 2026).
+// The map keeps its own unit (S.ftPerSquare); G is one space in map squares, ci/cc go from map position to space and back.
+const FT=10/3,WALL_GUARD=.13;let G=2/3,NC=0,NR=0;
+const ci=v=>Math.floor(v/G+1e-9),cc=i=>(i+.5)*G,ftOf=n=>Math.round(n*FT);
 let S=null,IMG=null,ROOFS=null,CUR=null,tok={x:36.5,y:53.5},cam={x:36.5,y:53.5,z:1},torchLit=false,follow=true;
 let doorState={},segCache=null,visCache=null,lightVis=[],path=[],walking=null,lastBldg=null,openPlace=null;
 let PLACES=[];
@@ -486,11 +493,12 @@ async function loadScene(sc,lv){
     ROOM=new Int16Array(S.cols*S.rows);let ri=0;(S.rooms&&S.rooms.rle||[]).forEach(([v,n])=>{ROOM.fill(v,ri,ri+n);ri+=n;});
     ROOFS=S.roofs?await loadImg(S.roofs).catch(()=>null):null;
   }
+  G=FT/(S.ftPerSquare||5);NC=Math.ceil(S.cols/G-1e-9);NR=Math.ceil(S.rows/G-1e-9);
   doorState={};S.doors.forEach(d=>{doorState[d.id]=d.kind==='window'?true:d.closed;});
   Object.assign(doorState,lj(doorKey())||{});
   found=lj(foundKey())||{};
   IMG=await loadImg(S.image);
-  $('mm-cap').textContent=SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:'')+' · 5 ft squares';
+  $('mm-cap').textContent=SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:'')+' · 3⅓ ft spaces';
   buildRegions();EXPL=lj(explKey())||{};
   await loadFoes();loadLoot();ensureLoot();
 }
@@ -550,14 +558,16 @@ function buildSegs(){
 function bucket(segs){const g=new Map();segs.forEach(s=>{for(let cx=Math.floor(Math.min(s[0],s[2]))-1;cx<=Math.floor(Math.max(s[0],s[2]))+1;cx++)for(let cy=Math.floor(Math.min(s[1],s[3]))-1;cy<=Math.floor(Math.max(s[1],s[3]))+1;cy++){const k=cx*1000+cy;if(!g.has(k))g.set(k,[]);g.get(k).push(s);}});return g;}
 function orient(ax,ay,bx,by,cx,cy){return (bx-ax)*(cy-ay)-(by-ay)*(cx-ax);}
 function crosses(x1,y1,x2,y2,s){const E=1e-9;const d1=orient(s[0],s[1],s[2],s[3],x1,y1),d2=orient(s[0],s[1],s[2],s[3],x2,y2);if(Math.abs(d1)<E&&Math.abs(d2)<E)return false;const d3=orient(x1,y1,x2,y2,s[0],s[1]),d4=orient(x1,y1,x2,y2,s[2],s[3]);return d1*d2<=E&&d3*d4<=E;}
-function stepBlocked(ax,ay,bx,by,viaDoors){
-  const g=viaDoors?segCache.doorGrid:segCache.grid,L=(g.get(ax*1000+ay)||[]).concat(g.get(bx*1000+by)||[]);
-  for(const s of L)if(crosses(ax+.5,ay+.5,bx+.5,by+.5,s))return true;return false;
+function segDist(px,py,s){const dx=s[2]-s[0],dy=s[3]-s[1],l=dx*dx+dy*dy;let t=l?((px-s[0])*dx+(py-s[1])*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-s[0]-t*dx,py-s[1]-t*dy);}
+function stepBlocked(ax,ay,bx,by,viaDoors,reachOnly){
+  const g=viaDoors?segCache.doorGrid:segCache.grid,x1=cc(ax),y1=cc(ay),x2=cc(bx),y2=cc(by);
+  const L=(g.get(Math.floor(x1)*1000+Math.floor(y1))||[]).concat(g.get(Math.floor(x2)*1000+Math.floor(y2))||[]);
+  for(const s of L)if(crosses(x1,y1,x2,y2,s)||(!reachOnly&&segDist(x2,y2,s)<WALL_GUARD))return true;return false;
 }
 function findPath(sx,sy,tx,ty,viaDoors,avoid){
   if(sx===tx&&sy===ty)return [];
   const blocked=(a,b,c,d)=>stepBlocked(a,b,c,d,viaDoors);
-  const N=S.cols,key=(x,y)=>y*N+x,open=[[0,sx,sy]],g=new Map([[key(sx,sy),0]]),from=new Map();
+  const N=NC,key=(x,y)=>y*N+x,open=[[0,sx,sy]],g=new Map([[key(sx,sy),0]]),from=new Map();
   const H=(x,y)=>Math.max(Math.abs(x-tx),Math.abs(y-ty));
   let it=0;
   while(open.length&&it++<40000){
@@ -566,7 +576,7 @@ function findPath(sx,sy,tx,ty,viaDoors,avoid){
     if(x===tx&&y===ty){const out=[];let k=key(x,y);while(from.has(k)){out.push([k%N,Math.floor(k/N)]);k=from.get(k);}return out.reverse();}
     const gc=g.get(key(x,y));
     for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
-      const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=S.rows)continue;
+      const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=NR)continue;
       if(blocked(x,y,nx,ny))continue;
       if(dx&&dy&&(blocked(x,y,nx,y)||blocked(x,y,x,ny)))continue;
       if(avoid&&avoid(nx,ny)&&!(nx===tx&&ny===ty))continue;
@@ -641,7 +651,7 @@ function draw(){
   PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
   drawLoot(z);drawFoes(z);drawParty(z);
   // path + token
-  if(path.length){ctx.strokeStyle='rgba(226,180,92,.55)';ctx.lineWidth=2;ctx.setLineDash([3,5]);ctx.beginPath();const [a,b]=w2s(tok.x,tok.y);ctx.moveTo(a,b);path.forEach(p=>{const [X,Y]=w2s(p[0]+.5,p[1]+.5);ctx.lineTo(X,Y);});ctx.stroke();ctx.setLineDash([]);}
+  if(path.length){ctx.strokeStyle='rgba(226,180,92,.55)';ctx.lineWidth=2;ctx.setLineDash([3,5]);ctx.beginPath();const [a,b]=w2s(tok.x,tok.y);ctx.moveTo(a,b);path.forEach(p=>{const [X,Y]=w2s(cc(p[0]),cc(p[1]));ctx.lineTo(X,Y);});ctx.stroke();ctx.setLineDash([]);}
   const [TX,TY]=w2s(...drawPos(ME0)),tr=Math.max(10,z*.33);
   ctx.shadowColor='rgba(226,180,92,.7)';ctx.shadowBlur=14;ctx.fillStyle='#4a3720';ctx.beginPath();ctx.arc(TX,TY,tr,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
   ctx.lineWidth=3;ctx.strokeStyle='#e2b45c';ctx.stroke();ctx.fillStyle='#e2b45c';ctx.font='700 '+Math.round(tr)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((CUR.characterName||'?').charAt(0).toUpperCase(),TX,TY+1);
@@ -691,13 +701,13 @@ let toastT;function toast(t){const el=$('toast');el.textContent=t;el.style.displ
 // ── movement ──
 function baseMove(){const m=String(CUR.moveBase||'').match(/\d+/);return m?+m[0]:12;}
 function moveRate(){const L=loadInfo();return Math.max(L.cat==='overloaded'?0:1,L.move);}
-function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&doorState[d.id]&&crosses(ax+.5,ay+.5,bx+.5,by+.5,[d.x1,d.y1,d.x2,d.y2]))||null;}
+function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&doorState[d.id]&&crosses(cc(ax),cc(ay),cc(bx),cc(by),[d.x1,d.y1,d.x2,d.y2]))||null;}
 // Walk along a path, opening ordinary closed doors on the way; stops early if monsters notice you.
 function walkTo(tx,ty,then){
   if(CB){combatMoveTo(tx,ty);return false;}
   if(loadInfo().cat==='overloaded'){toast('You are carrying too much to move. Drop something (Inventory, I).');return false;}
-  tx=Math.max(0,Math.min(S.cols-1,Math.floor(tx)));ty=Math.max(0,Math.min(S.rows-1,Math.floor(ty)));
-  const sx=Math.floor(tok.x),sy=Math.floor(tok.y);
+  tx=Math.max(0,Math.min(NC-1,ci(tx)));ty=Math.max(0,Math.min(NR-1,ci(ty)));
+  const sx=ci(tok.x),sy=ci(tok.y);
   let p=findPath(sx,sy,tx,ty);if(p===null)p=findPath(sx,sy,tx,ty,true);
   if(p===null){toast('You can’t get there from here.');return false;}
   path=p;follow=true;closeWin();
@@ -707,7 +717,7 @@ function walkTo(tx,ty,then){
     if(!path.length){finishWalk(done,then);return;}
     const [nx,ny]=path[0];
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
-    const gx=nx+.5,gy=ny+.5,dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
+    const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
     if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);cell=[nx,ny];checked=false;done++;
       const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g);return;}famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
@@ -728,7 +738,7 @@ async function takeStairs(t){
 }
 function finishWalk(squares,then){
   followStep(99);snapParty();
-  const ft=squares*S.ftPerSquare,mins=ft/(moveRate()*10)*10;
+  const ft=Math.round(squares*FT),mins=ft/(moveRate()*10)*10;
   savePos();if(squares>0&&+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
   if(squares){addMinutes(CUR,mins);logl('Walked '+ft+' ft ('+(Math.round(mins*10)/10)+' min).');}
@@ -737,16 +747,16 @@ function finishWalk(squares,then){
   hud();draw();if(then)then();
 }
 function reachable(){
-  const N=S.cols,M=S.rows,seen=new Uint8Array(N*M),sx=Math.floor(tok.x),sy=Math.floor(tok.y),q=[sx,sy];seen[sy*N+sx]=1;
+  const N=NC,M=NR,seen=new Uint8Array(N*M),sx=ci(tok.x),sy=ci(tok.y),q=[sx,sy];seen[sy*N+sx]=1;
   for(let h=0;h<q.length;h+=2){const x=q[h],y=q[h+1];
     for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=M||seen[ny*N+nx])continue;
       if(stepBlocked(x,y,nx,ny))continue;if(dx&&dy&&(stepBlocked(x,y,nx,y)||stepBlocked(x,y,x,ny)))continue;seen[ny*N+nx]=1;q.push(nx,ny);}}
   return seen;
 }
 function nearestOpenCell(x,y,b){
-  const seen=reachable(),N=S.cols;let best=null,bd=1e9;
-  for(let cy=Math.max(0,Math.floor(y)-10);cy<=Math.min(S.rows-1,Math.floor(y)+10);cy++)for(let cx=Math.max(0,Math.floor(x)-10);cx<=Math.min(N-1,Math.floor(x)+10);cx++){
-    if(!seen[cy*N+cx])continue;if(b!=null&&ROOM[cy*N+cx]!==b)continue;const d=Math.hypot(cx+.5-x,cy+.5-y);if(d<bd){bd=d;best=[cx,cy];}}
+  const seen=reachable(),N=NC;let best=null,bd=1e9;
+  for(let cy=Math.max(0,ci(y)-15);cy<=Math.min(NR-1,ci(y)+15);cy++)for(let cx=Math.max(0,ci(x)-15);cx<=Math.min(N-1,ci(x)+15);cx++){
+    if(!seen[cy*N+cx])continue;if(b!=null&&bldgAt(cc(cx),cc(cy))!==b)continue;const d=Math.hypot(cc(cx)-x,cc(cy)-y);if(d<bd){bd=d;best=[cx,cy];}}
   return best;
 }
 
@@ -758,17 +768,17 @@ function goToPlace(p){
   const cell=nearestOpenCell(p.x,p.y,b);
   if(!cell&&b==null){walkTo(p.x,p.y,()=>openPlaceWin(p));return;}
   if(!cell){
-    const seen=reachable(),N=S.cols;let pick=null,bd=1e9;
+    const seen=reachable(),N=NC;let pick=null,bd=1e9;
     S.doors.forEach(d=>{if(d.kind==='window'||!doorState[d.id])return;const [mx,my]=doorMid(d);
       // a door belongs to the building if any of its squares lies within ~2 squares of the door
       // (diagonal and L-shaped buildings have few fully-inside squares next to their doors)
-      let touches=false;for(let cy=Math.floor(my)-2;cy<=Math.floor(my)+2&&!touches;cy++)for(let cx=Math.floor(mx)-2;cx<=Math.floor(mx)+2&&!touches;cx++)if(bldgAt(cx+.5,cy+.5)===b&&Math.hypot(cx+.5-mx,cy+.5-my)<=2.3)touches=true;
+      let touches=false;for(let cy=ci(my)-3;cy<=ci(my)+3&&!touches;cy++)for(let cx=ci(mx)-3;cx<=ci(mx)+3&&!touches;cx++)if(bldgAt(cc(cx),cc(cy))===b&&Math.hypot(cc(cx)-mx,cc(cy)-my)<=2.3)touches=true;
       if(!touches)return;
-      for(let cy=Math.floor(my)-2;cy<=Math.floor(my)+2;cy++)for(let cx=Math.floor(mx)-2;cx<=Math.floor(mx)+2;cx++){if(cx<0||cy<0||cx>=N||cy>=S.rows||!seen[cy*N+cx])continue;const dd=Math.hypot(cx+.5-mx,cy+.5-my);if(dd<1.6&&dd<bd){bd=dd;pick={d,cell:[cx,cy]};}}});
+      for(let cy=ci(my)-3;cy<=ci(my)+3;cy++)for(let cx=ci(mx)-3;cx<=ci(mx)+3;cx++){if(cx<0||cy<0||cx>=N||cy>=NR||!seen[cy*N+cx])continue;const dd=Math.hypot(cc(cx)-mx,cc(cy)-my);if(dd<1.6&&dd<bd){bd=dd;pick={d,cell:[cx,cy]};}}});
     if(!pick){toast('You can\u2019t find a way in.');return;}
-    walkTo(pick.cell[0],pick.cell[1],()=>{if(doorState[pick.d.id])toggleDoor(pick.d);goToPlace(p);});return;
+    walkTo(cc(pick.cell[0]),cc(pick.cell[1]),()=>{if(doorState[pick.d.id])toggleDoor(pick.d);goToPlace(p);});return;
   }
-  walkTo(cell[0],cell[1],()=>openPlaceWin(p));
+  walkTo(cc(cell[0]),cc(cell[1]),()=>openPlaceWin(p));
 }
 
 // ── input ──
@@ -857,7 +867,7 @@ async function travelTo(sc,at,text){
   cancelAnimationFrame(walking);path=[];torchLit=false;const prev=SC;
   if(prev==='hommlet'&&sc!=='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
   await loadScene(sc,at.level);buildSegs();
-  tok.x=Math.floor(at.x)+.5;tok.y=Math.floor(at.y)+.5;lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();
+  tok.x=cc(ci(at.x));tok.y=cc(ci(at.y));lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();
   // an hour at your full movement; longer when you, or the slowest of your company, are slower
   const slow=Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10));
   // a long road (the abbey, 60 miles through the Gnarley): OSRIC miles a day by terrain, camping on the way
@@ -1017,8 +1027,8 @@ function pcToHit(f,w){
 }
 const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
 // ── combat flow (OSRIC 3.0 Player Guide ch. 6) ──
-const fullSq=()=>Math.floor(moveRate()*10/5);                 // a round's movement in 5 ft squares
-const fullSq2=f=>Math.floor((f.M.move||60)/5);
+const fullSq=()=>Math.floor(moveRate()*10/FT+1e-9);            // a round's movement in 3⅓ ft spaces
+const fullSq2=f=>Math.floor((f.M.move||60)/FT+1e-9);
 const segCap=n=>Math.max(1,Math.round(n/10));                   // movement in one segment is a tenth of a round's
 function card(html){say('log','<div class="card">'+html+'</div>');}
 function line(html){say('log','<div>'+html+'</div>');}
@@ -1032,27 +1042,27 @@ const isWarrior=()=>/fighter|paladin|ranger/i.test(CUR.characterClass||'');
 function eqWeapon(id){const E=window.ADNDEquipment||{};return (E.WEAPONS||{})[id]||(E.RANGED_WEAPONS||{})[id]||null;}
 function foeWeapon(f){const a=f.M.attacks[0]||{};return a.weapon?eqWeapon(a.weapon):null;}     // null = natural attacks
 function pcWeaponDef(){return weaponDef(weaponList()[wieldIdx()])||null;}
-// ── 10 ft melee range on 5 ft squares (1.6.10.5, 1.6.11.1) ──
-const cellOf=o=>[Math.floor(o.x),Math.floor(o.y)];
-const ext=o=>o&&o.M&&o.M.size==='L'?1:0;                          // a Large creature fills 2×2 squares
-function gap(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);return Math.max(0,Math.max(Math.abs(ax-bx),Math.abs(ay-by))-ext(a)-ext(b));}
-// One figure to a 5 ft square, as in OSRIC 1.6.10.5's diagram (a Large one fills its squares). Melee range is 10 ft; you can
+// ── 10 ft melee range on 3⅓ ft spaces (1.6.10.5, 1.6.11.1–2) ──
+const cellOf=o=>[ci(o.x),ci(o.y)];
+const ext=o=>o&&o.M&&o.M.size==='L'?1:0;                          // a Large creature fills 3×3 spaces (10 ft)
+function gap(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);return Math.round(Math.max(0,Math.max(Math.abs(ax-bx),Math.abs(ay-by))-ext(a)-ext(b))*G*1000)/1000;}   // in map squares
+// One figure to a 3⅓ ft space, three abreast in 10 ft (a Large one fills 3×3). Melee range is 10 ft; you can
 // strike past a friend only with a reach weapon (the spear, trident and pole arms: the † "set vs charge" weapons), and never
 // past a foe — which also shields the one behind (GM ruling, Dec 2026, from OSRIC's weapon notes and 1.6.10.5).
 const SIZE_ROOM={T:1,S:1,M:1,L:1};
 function cellBodies(x,y,not){not=not||[];const L=[];if(!CB)return L;
-  if(!not.includes('pc')&&!not.includes(ME0)&&Math.floor(tok.x)===x&&Math.floor(tok.y)===y)L.push({o:ME0,side:'party',size:'M'});
-  (CB.allies||[]).forEach(a=>{if(allyUp(a)&&!not.includes(a)&&Math.floor(a.x)===x&&Math.floor(a.y)===y)L.push({o:a,side:'party',size:'M'});});
-  FOES.forEach(o=>{if(fighting(o)&&!not.includes(o)&&Math.floor(o.x)===x&&Math.floor(o.y)===y)L.push({o,side:'foe',size:o.M.size||'M'});});
+  if(!not.includes('pc')&&!not.includes(ME0)&&ci(tok.x)===x&&ci(tok.y)===y)L.push({o:ME0,side:'party',size:'M'});
+  (CB.allies||[]).forEach(a=>{if(allyUp(a)&&!not.includes(a)&&ci(a.x)===x&&ci(a.y)===y)L.push({o:a,side:'party',size:'M'});});
+  FOES.forEach(o=>{if(fighting(o)&&!not.includes(o)&&ci(o.x)===x&&ci(o.y)===y)L.push({o,side:'foe',size:o.M.size||'M'});});
   return L;}
 function bodyAt(x,y,not,side){const L=cellBodies(x,y,not);if(!L.length)return false;if(side&&L.some(b=>b.side!==side))return true;
   return L.reduce((s,b)=>s+(SIZE_ROOM[b.size]||1),0)>=1;}
 // where to draw a figure that shares its square
 function drawPos(o){const x=o===ME0?tok.x:o.x,y=o===ME0?tok.y:o.y;if(!CB)return [x,y];
-  const L=cellBodies(Math.floor(x),Math.floor(y)).filter(b=>b.size!=='L'),i=L.findIndex(b=>b.o===o);if(L.length<2||i<0)return [x,y];
+  const L=cellBodies(ci(x),ci(y)).filter(b=>b.size!=='L'),i=L.findIndex(b=>b.o===o);if(L.length<2||i<0)return [x,y];
   const P=L.length===2?[[-.24,0],[.24,0]]:[[-.24,-.2],[.24,-.2],[0,.24],[0,-.02]];const q=P[i]||[0,0];return [x+q[0],y+q[1]];}
 // a stand-in for a companion on another square: same weapon and side (testing where they could strike from)
-const allyAt=(a,c)=>Object.assign(Object.create(a),{x:c[0]+.5,y:c[1]+.5});
+const allyAt=(a,c)=>Object.assign(Object.create(a),{x:cc(c[0]),y:cc(c[1])});
 const sideOf=o=>o===ME0||(o&&o.pc)||(o&&o.kind)?'party':'foe';
 function hasReach(o){let D=null;
   if(o===ME0||(o&&o.pc)){if(curWeapon().ranged)return false;D=pcWeaponDef();}
@@ -1061,7 +1071,7 @@ function hasReach(o){let D=null;
   return !!(D&&D.settable);}
 function canReach(a,b){   // in melee range: within 10 ft, no wall between, nobody standing in the way
   if(gap(a,b)>2)return false;const [ax,ay]=cellOf(a),[bx,by]=cellOf(b);const n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
-  for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy))return false;
+  for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy,false,true))return false;
     if(i<n){const L=cellBodies(cx,cy,[a===ME0?'pc':a,b===ME0?'pc':b]);if(L.length&&(L.some(x=>x.side!==sideOf(a))||!hasReach(a)))return false;}px=cx;py=cy;}
   return true;
 }
@@ -1071,7 +1081,7 @@ const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
 function startCombat(g,pick){
   if(CB)return;if(SCOUT_PICK)scoutToggle();cancelAnimationFrame(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
-  const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
+  const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=24&&canCome(f):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;endPrepare();
@@ -1097,12 +1107,12 @@ function placeAtEncounterDistance(g,foes,close){
   // 1d4+4 × 10 ft (yards outdoors), or 1d3 × 10 if either side is surprised; walls and sight lines limit where they can stand.
   const roll=close?d(3):d(4)+4,unit=g.outdoors?3:1,want=roll*10*unit/5;
   const taken=[];let moved=0;
-  foes.forEach(f=>{const [fx,fy]=cellOf(f),R=g.leash||12;let best=null,bs=1e9;
-    for(let cy=fy-R;cy<=fy+R;cy++)for(let cx=fx-R;cx<=fx+R;cx++){if(cx<0||cy<0||cx>=S.cols||cy>=S.rows)continue;
-      if(g.leash&&Math.hypot(cx+.5-f.hx,cy+.5-f.hy)>g.leash)continue;if(taken.some(t=>t[0]===cx&&t[1]===cy)||(cx===Math.floor(tok.x)&&cy===Math.floor(tok.y))||CB.allies.some(a=>Math.floor(a.x)===cx&&Math.floor(a.y)===cy))continue;
-      if(!inLOS(cx+.5,cy+.5))continue;const dd=Math.hypot(cx+.5-tok.x,cy+.5-tok.y),sc=Math.abs(dd-want)*4+Math.hypot(cx-fx,cy-fy)*.5;
+  foes.forEach(f=>{const [fx,fy]=cellOf(f),R=Math.ceil((g.leash||12)/G);let best=null,bs=1e9;
+    for(let cy=fy-R;cy<=fy+R;cy++)for(let cx=fx-R;cx<=fx+R;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR)continue;
+      if(g.leash&&Math.hypot(cc(cx)-f.hx,cc(cy)-f.hy)>g.leash)continue;if(taken.some(t=>t[0]===cx&&t[1]===cy)||(cx===ci(tok.x)&&cy===ci(tok.y))||CB.allies.some(a=>ci(a.x)===cx&&ci(a.y)===cy))continue;
+      if(!inLOS(cc(cx),cc(cy)))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y),sc=Math.abs(dd-want)*4+Math.hypot(cx-fx,cy-fy)*.5;
       if(sc<bs){if(cx!==fx||cy!==fy){const p=findPath(fx,fy,cx,cy);if(!p||p.length>R*2)continue;}bs=sc;best=[cx,cy];}}
-    if(best){if(best[0]!==fx||best[1]!==fy)moved++;f.x=best[0]+.5;f.y=best[1]+.5;taken.push(best);}});
+    if(best){if(best[0]!==fx||best[1]!==fy)moved++;f.x=cc(best[0]);f.y=cc(best[1]);taken.push(best);}});
   const near=Math.round(Math.min(...foes.map(f=>dist(f,ME())))*5);
   sys('Encounter distance: '+(close?'1d3':'1d4+4')+' → '+roll+' × 10 '+(g.outdoors?'yd':'ft')+' = '+roll*10*unit+' ft. '+(Math.abs(near-roll*10*unit)>10?'The ground puts the nearest at '+near+' ft.':'The nearest is '+near+' ft away.'));
 }
@@ -1164,7 +1174,7 @@ function afterPlayer(){
 }
 function endRound(){if(!CB)return;
   resolvePending(10);if(endCheck())return;
-  if(CB.fleeing&&CB.foes.filter(fighting).every(f=>!canReach(f,ME0)&&(dist(f,ME())>fullSq2(f)||!inLOS(f.x,f.y)))){escaped();return;}
+  if(CB.fleeing&&CB.foes.filter(fighting).every(f=>!canReach(f,ME0)&&(dist(f,ME())>fullSq2(f)*G||!inLOS(f.x,f.y)))){escaped();return;}
   setTimeout(newRound,350);}
 function foesAct(list,done,surprise){
   // foes slain earlier in a tied segment still strike, unless your weapon is faster than theirs (speed factor, 1.6.1.3)
@@ -1200,13 +1210,13 @@ function foeAct(f,surprise){
   const t=nearestOf(f,T);
   const g=grp(f.gid),full=surprise?segCap(fullSq2(f)):fullSq2(f),canCharge=(CB.round-(f.lastCharge??-99))>=10;
   const occ=(x,y)=>bodyAt(x,y,[f],'foe');
-  const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(t.x),Math.floor(t.y),false,occ);if(!p||!p.length)return;
-  const route=[];for(const c of p){if(c[0]===Math.floor(t.x)&&c[1]===Math.floor(t.y))break;if(g&&g.leash&&Math.hypot(c[0]+.5-f.hx,c[1]+.5-f.hy)>g.leash)break;route.push(c);}
-  const probe=c=>({x:c[0]+.5,y:c[1]+.5,M:f.M});
+  const p=findPath(ci(f.x),ci(f.y),ci(t.x),ci(t.y),false,occ);if(!p||!p.length)return;
+  const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;if(g&&g.leash&&Math.hypot(cc(c[0])-f.hx,cc(c[1])-f.hy)>g.leash)break;route.push(c);}
+  const probe=c=>({x:cc(c[0]),y:cc(c[1]),M:f.M});
   let k=route.findIndex(c=>canReach(probe(c),t));
   const who=t===ME0?'':' at '+allyName(t);
   if(canCharge&&k>=0&&k+1<=full*2){            // a charge if it can arrive in reach this round
-    f.x=route[k][0]+.5;f.y=route[k][1]+.5;f.lastCharge=CB.round;f.foeTgt=t;
+    f.x=cc(route[k][0]);f.y=cc(route[k][1]);f.lastCharge=CB.round;f.foeTgt=t;
     line('<b class="foe">'+ESC(f.name)+'</b> charges'+who+'!');draw();
     if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
       if(pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
@@ -1215,7 +1225,7 @@ function foeAct(f,surprise){
     return;
   }
   const steps=Math.min(full,k>=0?k+1:route.length);let moved=0;
-  for(let i=0;i<steps;i++){f.x=route[i][0]+.5;f.y=route[i][1]+.5;moved++;}
+  for(let i=0;i<steps;i++){f.x=cc(route[i][0]);f.y=cc(route[i][1]);moved++;}
   const near=canReach(f,t);
   if(moved&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> '+(near?(t===ME0?'closes in — it cannot attack until next round, and neither can you strike it this round.':'closes with '+allyName(t)+' — no blows between them this round.'):'moves in.'));
   if(near){f.foeTgt=t;if(t===ME0)CB.pcNoAtk.add(f);else{CB.noAtk.add(fk(f)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(f));}}
@@ -1224,7 +1234,7 @@ function engagedWithAnyone(f){return partyTargets().some(t=>canReach(f,t));}
 function routeAway(f,surprise){
   if(canReach(f,ME0)&&curHp()>0&&!CB.pcOut){sys('The '+ESC(f.name.toLowerCase())+' turns to run — you get a free swing at +4.');resolvePcAttack(f,curWeapon(),{free:true,flee:true});if(!fighting(f))return;}
   for(const a of CB.allies){if(!fighting(f))return;if(allyFights(a)&&!aStat(a).noncombatant&&canReach(a,f)){sys('The '+ESC(f.name.toLowerCase())+' turns to run — '+ESC(aFirst(a))+' gets a free swing at +4.');allyStrike(a,f,{flee:true});}}
-  const dest=awayCell(f,surprise?segCap(fullSq2(f)):fullSq2(f));if(dest){f.x=dest[0]+.5;f.y=dest[1]+.5;}
+  const dest=awayCell(f,surprise?segCap(fullSq2(f)):fullSq2(f));if(dest){f.x=cc(dest[0]);f.y=cc(dest[1]);}
   if(!inLOS(f.x,f.y)||dist(f,ME())>12){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');
 }
 function pcAC(opt){
@@ -1270,22 +1280,22 @@ function foeShoot(f,t){
 // ── your actions ──
 function animateTo(p,then){
   let last=performance.now();cancelAnimationFrame(walking);
-  const step=now=>{if(!p.length){savePos();draw();then&&then();return;}const [nx,ny]=p[0],gx=nx+.5,gy=ny+.5,dx=gx-tok.x,dy=gy-tok.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
+  const step=now=>{if(!p.length){savePos();draw();then&&then();return;}const [nx,ny]=p[0],gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
     if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;draw();walking=requestAnimationFrame(step);};
   walking=requestAnimationFrame(step);
 }
 const occupiedByFoe=(x,y)=>CB&&bodyAt(x,y,['pc'],'party');
-const pcProbe=c=>({x:c[0]+.5,y:c[1]+.5,pc:true});
+const pcProbe=c=>({x:cc(c[0]),y:cc(c[1]),pc:true});
 function moveBudget(){return CB.cap!=null?CB.cap:fullSq();}
 function combatMoveTo(tx,ty){
   if(!CB||CB.phase!=='pc'){toast('Wait for your turn.');return;}
   if(engagedFoes().length){toast('You are in melee. Attack, Parry, or Flee (5) — foes beside you strike at +4 if you run.');return;}
   const left=moveBudget()-CB.moved;if(left<=0){toast('You have used your movement.');return;}
-  const p=findPath(Math.floor(tok.x),Math.floor(tok.y),Math.floor(tx),Math.floor(ty),false,occupiedByFoe);
+  const p=findPath(ci(tok.x),ci(tok.y),ci(tx),ci(ty),false,occupiedByFoe);
   if(!p||!p.length){toast('You can’t get there from here.');return;}
   let go=p.slice(0,left);const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&canReach(f,pcProbe(c))));
   if(k>=0)go=go.slice(0,k+1);                                                       // stepping into 10 ft of a foe ends your move
-  const ft=go.length*5;CB.moved+=go.length;CB.phase='moving';barState();
+  const ft=ftOf(go.length);CB.moved+=go.length;CB.phase='moving';barState();
   animateTo(go,()=>{if(!CB)return;const eng=engagedFoes();
     if(eng.length){eng.forEach(f=>CB.noAtkOnPc.add(f));logl('You close in ('+ft+' ft). No attack this round — and they cannot strike you until next round.');afterPlayer();return;}
     logl('You move '+ft+' ft.');CB.phase='pc';barState();renderTarget();if(CB.moved>=moveBudget())afterPlayer();});
@@ -1301,8 +1311,8 @@ function combatClick(x,y){
 }
 function chargePlan(f){
   // a path that ends in 10 ft of the foe, within twice your movement (1.6.2.1)
-  const occ=(x,y)=>occupiedByFoe(x,y)&&!(Math.floor(f.x)===x&&Math.floor(f.y)===y);
-  const p=findPath(Math.floor(tok.x),Math.floor(tok.y),Math.floor(f.x),Math.floor(f.y),false,occ);if(!p)return null;
+  const occ=(x,y)=>occupiedByFoe(x,y)&&!(ci(f.x)===x&&ci(f.y)===y);
+  const p=findPath(ci(tok.x),ci(tok.y),ci(f.x),ci(f.y),false,occ);if(!p)return null;
   const k=p.findIndex(c=>canReach(f,pcProbe(c)));if(k<0)return null;return p.slice(0,k+1);
 }
 function attackMode(f){
@@ -1330,7 +1340,7 @@ function pcAttack(f,force){
   if(mode==='none'){toast('You can’t reach it from here.');return;}
   const p=chargePlan(f);
   if(mode==='charge'){
-    CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+p.length*5+' ft!');
+    CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+ftOf(p.length)+' ft!');
     animateTo(p,()=>{if(!CB)return;
       const fw=foeWeapon(f),pl=pcWeaponDef()?pcWeaponDef().length||0:0;
       if(fw&&(fw.length||0)>pl&&!CB.acted.has(f)&&!(CB.inSurprise&&CB.sseg<=CB.sur.foe)){sys('The '+ESC(f.name.toLowerCase())+'’s weapon is longer — it strikes first.');CB.acted.add(f);foeAttack(f,{pcCharging:true});if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
@@ -1338,7 +1348,7 @@ function pcAttack(f,force){
     return;
   }
   // close in: up to your full move, ending as you come within 10 ft
-  const go=p.slice(0,moveBudget()-CB.moved),ft=go.length*5;CB.moved+=go.length;CB.phase='moving';barState();
+  const go=p.slice(0,moveBudget()-CB.moved),ft=ftOf(go.length);CB.moved+=go.length;CB.phase='moving';barState();
   animateTo(go,()=>{if(!CB)return;if(canReach(f,ME0)){CB.noAtkOnPc.add(f);logl('You close in ('+ft+' ft). No attack this round — and it cannot strike you until next round.');}
     else logl('You move '+ft+' ft toward it.');afterPlayer();});
 }
@@ -1417,10 +1427,10 @@ function moraleCheck(gid){
   sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender?'<b class="hit">The '+ESC(g.name.toLowerCase())+' throw down their arms and surrender.</b>':'<b class="hit">The '+ESC(g.name.toLowerCase())+' break and run!</b>'));
 }
 function awayCell(from,budget){
-  const N=S.cols;let best=null,bs=-1;const fx=Math.floor(from.x),fy=Math.floor(from.y);
-  for(let cy=Math.max(0,fy-budget);cy<=Math.min(S.rows-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
+  const N=NC;let best=null,bs=-1;const fx=ci(from.x),fy=ci(from.y);
+  for(let cy=Math.max(0,fy-budget);cy<=Math.min(NR-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
     if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||bodyAt(cx,cy,[from],'foe'))continue;
-    const sc=Math.hypot(cx+.5-tok.x,cy+.5-tok.y);if(sc<=bs+.01)continue;const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;
+    const sc=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(sc<=bs+.01)continue;const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;
     bs=sc;best=[cx,cy];}
   return bs>dist(from,ME())+.5?best:null;
 }
@@ -1430,13 +1440,13 @@ function pcFlee(){
   const eng=engagedFoes();
   if(eng.length){sys('You turn and run — every foe within 10 ft strikes at +4'+(Math.max(0,strProf().hitAdjustment)?' (you parry as you go)':'')+'.');
     CB.parry=Math.max(0,strProf().hitAdjustment)>0;eng.forEach(f=>{CB.acted.add(f);foeAttack(f,{flee:true});});if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
-  const fx=Math.floor(tok.x),fy=Math.floor(tok.y);let best=null,bs=-1;
-  for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=S.cols||cy>=S.rows||occupiedByFoe(cx,cy))continue;
-    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y)));if(sc<=bs)continue;
+  const fx=ci(tok.x),fy=ci(tok.y);let best=null,bs=-1;
+  for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||occupiedByFoe(cx,cy))continue;
+    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cc(cx)-f.x,cc(cy)-f.y)));if(sc<=bs)continue;
     const p=findPath(fx,fy,cx,cy,false,occupiedByFoe);if(p&&p.length<=budget){bs=sc;best=p;}}
   if(!best||!best.length){toast('There is nowhere to go.');afterPlayer();return;}
   CB.moved+=best.length;CB.fleeing=true;CB.phase='moving';barState();
-  logl('You flee '+best.length*5+' ft.');
+  logl('You flee '+ftOf(best.length)+' ft.');
   animateTo(best,()=>{if(CB)afterPlayer();});
 }
 function escaped(){
@@ -1536,7 +1546,7 @@ function renderHenchTarget(f,el){
     '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
     '<div style="font-size:13px;color:var(--tx2)">'+ESC(aFirst(a))+' with <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
     '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd)*5+' ft away')+' · needs <b style="color:#f4ead2">'+need+'</b> to hit'+(mod?' ('+(mod>0?'+':'')+mod+' to the roll)':'')+'</div>'+
-    '<div style="font-size:12px;color:var(--tx3)">Move left: '+Math.max(0,hBudget()-h.moved)*5+' ft · HP '+aHp(a)+'/'+aMax(a)+'</div>'+
+    '<div style="font-size:12px;color:var(--tx3)">Move left: '+ftOf(Math.max(0,hBudget()-h.moved))+' ft · HP '+aHp(a)+'/'+aMax(a)+'</div>'+
     (mode==='charge'?'<div style="display:flex;gap:6px;margin-top:2px"><button class="btn" data-tact="charge" style="flex:1">Charge (+2)</button><button class="btn" data-tact="close" style="flex:1">Close in</button></div>':'');
   el.querySelectorAll('[data-tact]').forEach(b=>b.onclick=()=>henchAttack(f,b.dataset.tact));
   el.classList.add('on');
@@ -1657,11 +1667,11 @@ function lightSrc(){const t=torchbearer();return t?{x:t.x,y:t.y}:{x:tok.x,y:tok.
 
 // ── where they stand: around you on arrival, then a few steps behind as you walk ──
 function placeParty(){
-  if(!RET||!S)return;const seen=reachable(),N=S.cols,taken=new Set([Math.floor(tok.x)+','+Math.floor(tok.y)]);
+  if(!RET||!S)return;const seen=reachable(),N=NC,taken=new Set([ci(tok.x)+','+ci(tok.y)]);
   party().forEach(m=>{defM(m);let best=null,bd=1e9;
-    for(let cy=Math.floor(tok.y)-4;cy<=Math.floor(tok.y)+4;cy++)for(let cx=Math.floor(tok.x)-4;cx<=Math.floor(tok.x)+4;cx++){
-      if(cx<0||cy<0||cx>=N||cy>=S.rows||!seen[cy*N+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cx+.5-tok.x,cy+.5-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
-    if(best){m.x=best[0]+.5;m.y=best[1]+.5;taken.add(best.join(','));}else{m.x=tok.x;m.y=tok.y;}});
+    for(let cy=ci(tok.y)-6;cy<=ci(tok.y)+6;cy++)for(let cx=ci(tok.x)-6;cx<=ci(tok.x)+6;cx++){
+      if(cx<0||cy<0||cx>=N||cy>=NR||!seen[cy*N+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
+    if(best){m.x=cc(best[0]);m.y=cc(best[1]);taken.add(best.join(','));}else{m.x=tok.x;m.y=tok.y;}});
   seedTrail();
 }
 // Following in a line: the nearest member steps into the square you just left, the next into the square the first
@@ -1670,22 +1680,22 @@ let ORDER=[];
 const okPos=m=>Number.isFinite(m.x)&&Number.isFinite(m.y);
 function seedTrail(){
   ORDER=party().filter(okPos).sort((a,b)=>Math.hypot(a.x-tok.x,a.y-tok.y)-Math.hypot(b.x-tok.x,b.y-tok.y));
-  TRAIL=ORDER.map(m=>[Math.floor(m.x),Math.floor(m.y)]);
+  TRAIL=ORDER.map(m=>[ci(m.x),ci(m.y)]);
 }
 // put each member on a square of their own (after a walk, and when a fight starts mid-step)
 function snapParty(){
-  if(!S)return;const taken=new Set([Math.floor(tok.x)+','+Math.floor(tok.y)]);FOES.forEach(f=>{if(alive(f))taken.add(Math.floor(f.x)+','+Math.floor(f.y));});
-  party().forEach(m=>{if(!okPos(m))return;let cx=Math.floor(m.x),cy=Math.floor(m.y);
-    if(taken.has(cx+','+cy)){let best=null,bd=1e9;for(let y=cy-3;y<=cy+3;y++)for(let x=cx-3;x<=cx+3;x++){if(x<0||y<0||x>=S.cols||y>=S.rows||taken.has(x+','+y))continue;
-        const p=findPath(cx,cy,x,y);if(!p||p.length>4)continue;const dd=Math.hypot(x-cx,y-cy);if(dd<bd){bd=dd;best=[x,y];}}
+  if(!S)return;const taken=new Set([ci(tok.x)+','+ci(tok.y)]);FOES.forEach(f=>{if(alive(f))taken.add(ci(f.x)+','+ci(f.y));});
+  party().forEach(m=>{if(!okPos(m))return;let cx=ci(m.x),cy=ci(m.y);
+    if(taken.has(cx+','+cy)){let best=null,bd=1e9;for(let y=cy-5;y<=cy+5;y++)for(let x=cx-5;x<=cx+5;x++){if(x<0||y<0||x>=NC||y>=NR||taken.has(x+','+y))continue;
+        const p=findPath(cx,cy,x,y);if(!p||p.length>6)continue;const dd=Math.hypot(x-cx,y-cy);if(dd<bd){bd=dd;best=[x,y];}}
       if(best){cx=best[0];cy=best[1];}}
-    m.x=cx+.5;m.y=cy+.5;taken.add(cx+','+cy);});
+    m.x=cc(cx);m.y=cc(cy);taken.add(cx+','+cy);});
   if(!CB)seedTrail();
 }
 function trailStep(cell){TRAIL.unshift(cell);if(TRAIL.length>party().length+2)TRAIL.length=party().length+2;}
 function followStep(sp){
   sp=Math.max(0,+sp||0);if(party().some(m=>!okPos(m)||!ORDER.includes(m)))placeParty();   // a newcomer, or a position lost
-  ORDER.forEach((m,k)=>{const t=TRAIL[k];if(!t)return;const gx=t[0]+.5,gy=t[1]+.5,dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
+  ORDER.forEach((m,k)=>{const t=TRAIL[k];if(!t)return;const gx=cc(t[0]),gy=cc(t[1]),dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
     if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
 }
 function drawParty(z){
@@ -1711,7 +1721,7 @@ const allyUp=a=>aHp(a)>0&&!a.out&&!a.ko;
 const allyFights=a=>allyUp(a)&&!a.routing;
 function partyTargets(){const t=[];if(CB&&curHp()>0&&!CB.pcOut)t.push(ME0);if(CB)CB.allies.forEach(a=>{if(allyUp(a))t.push(a);});return t;}
 function clearLine(a,b){const [ax,ay]=cellOf(a),[bx,by]=cellOf(b),n=Math.max(Math.abs(bx-ax),Math.abs(by-ay));let px=ax,py=ay;
-  for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy))return false;px=cx;py=cy;}return true;}
+  for(let i=1;i<=n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);if(cx===px&&cy===py)continue;if(stepBlocked(px,py,cx,cy,false,true))return false;px=cx;py=cy;}return true;}
 function nearestOf(from,list){let b=null,bd=1e9;list.forEach(t=>{const dd=dist(from,t);if(dd<bd){bd=dd;b=t;}});return b;}
 const allyName=a=>'<b class="ally">'+ESC(aFirst(a))+'</b>';
 function aSay(t){line(t);}
@@ -1797,7 +1807,7 @@ function hBudget(){const h=HT();return aBudget(h.a,h.surprise);}
 function hEngaged(a){return CB.foes.filter(f=>fighting(f)&&canReach(f,a));}
 function animateAlly(a,cells,then){
   let last=performance.now();cancelAnimationFrame(walking);
-  const step=now=>{if(!cells.length){draw();then&&then();return;}const [nx,ny]=cells[0],gx=nx+.5,gy=ny+.5,dx=gx-a.x,dy=gy-a.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
+  const step=now=>{if(!cells.length){draw();then&&then();return;}const [nx,ny]=cells[0],gx=cc(nx),gy=cc(ny),dx=gx-a.x,dy=gy-a.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
     if(dd<=sp){a.x=gx;a.y=gy;cells.shift();}else{a.x+=dx/dd*sp;a.y+=dy/dd*sp;}cam.x=a.x;cam.y=a.y;draw();walking=requestAnimationFrame(step);};
   walking=requestAnimationFrame(step);
 }
@@ -1811,17 +1821,17 @@ function henchMove(tx,ty){
   const h=HT(),a=h.a;
   if(hEngaged(a).length){toast(aFirst(a)+' is in melee. Attack, Parry, or Fall back (5) — foes beside them strike at +4.');return;}
   const left=hBudget()-h.moved;if(left<=0){toast(aFirst(a)+' has used their movement.');return;}
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tx),Math.floor(ty),false,(x,y)=>bodyAt(x,y,[a],'party'));
+  const p=findPath(ci(a.x),ci(a.y),ci(tx),ci(ty),false,(x,y)=>bodyAt(x,y,[a],'party'));
   if(!p||!p.length){toast(aFirst(a)+' can’t get there from here.');return;}
   let go=p.slice(0,left);const probe=c=>allyAt(a,c);
   const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&canReach(f,probe(c))));if(k>=0)go=go.slice(0,k+1);   // coming within 10 ft of a foe ends the move
-  h.moved+=go.length;const ft=go.length*5;CB.phase='hmoving';barState();
+  h.moved+=go.length;const ft=ftOf(go.length);CB.phase='hmoving';barState();
   animateAlly(a,go,()=>{if(!CB||HT()!==h)return;const eng=hEngaged(a);
     if(eng.length){eng.forEach(f=>{CB.noAtk.add(fk(a)+'>'+fk(f));CB.noAtk.add(fk(f)+'>'+fk(a));});line(allyName(a)+' closes in ('+ft+' ft) — no blows between them this round.');henchEnd();return;}
     line(allyName(a)+' moves '+ft+' ft.');CB.phase='hench';barState();renderTarget();if(h.moved>=hBudget())henchEnd();});
 }
 function henchPlan(a,f){
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(f.x),Math.floor(f.y),false,(x,y)=>bodyAt(x,y,[a,f],'party'));if(!p)return null;
+  const p=findPath(ci(a.x),ci(a.y),ci(f.x),ci(f.y),false,(x,y)=>bodyAt(x,y,[a,f],'party'));if(!p)return null;
   const probe=c=>allyAt(a,c);const k=p.findIndex(c=>canReach(probe(c),f));return k<0?null:p.slice(0,k+1);
 }
 function henchMode(a,f){
@@ -1846,10 +1856,10 @@ function henchAttack(f,force){
   if(mode==='none'){toast(aFirst(a)+' can’t reach it from here.');return;}
   const p=henchPlan(a,f);
   if(mode==='charge'){
-    a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges '+p.length*5+' ft!');
+    a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges '+ftOf(p.length)+' ft!');
     animateAlly(a,p,()=>{if(!CB||HT()!==h)return;if(fighting(f)&&canReach(a,f))allyStrike(a,f,{charge:true});henchEnd();});return;
   }
-  const go=p.slice(0,hBudget()-h.moved),ft=go.length*5;h.moved+=go.length;CB.phase='hmoving';barState();
+  const go=p.slice(0,hBudget()-h.moved),ft=ftOf(go.length);h.moved+=go.length;CB.phase='hmoving';barState();
   animateAlly(a,go,()=>{if(!CB||HT()!==h)return;
     if(canReach(a,f)){CB.noAtk.add(fk(a)+'>'+fk(f));CB.noAtk.add(fk(f)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> ('+ft+' ft) — no blows between them this round.');}
     else line(allyName(a)+' moves '+ft+' ft toward it.');henchEnd();});
@@ -1862,11 +1872,11 @@ function henchFallBack(){
   const h=HT(),a=h.a,left=hBudget()-h.moved;if(left<=0){toast(aFirst(a)+' has no movement left.');return;}
   const eng=hEngaged(a);if(eng.length){sys(ESC(aFirst(a))+' turns to fall back — every foe within 10 ft strikes at +4.');freeSwings(a);if(aHp(a)<=0){henchEnd();return;}}
   const anchor=CB.pcOut||curHp()<=0?null:ME0;let c=null;
-  if(anchor){const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tok.x),Math.floor(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));if(p&&p.length>1)c=p[Math.min(left,p.length-1)-1];}
+  if(anchor){const p=findPath(ci(a.x),ci(a.y),ci(tok.x),ci(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));if(p&&p.length>1)c=p[Math.min(left,p.length-1)-1];}
   if(!c||CB.foes.some(f=>fighting(f)&&canReach(f,allyAt(a,c))))c=cellsAway(a,left);
   if(!c){toast('There is nowhere for '+aFirst(a)+' to go.');henchEnd();return;}
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),c[0],c[1],false,(x,y)=>bodyAt(x,y,[a],'party'))||[c];h.moved+=p.length;CB.phase='hmoving';barState();
-  line(allyName(a)+' falls back '+p.length*5+' ft.');animateAlly(a,p,()=>{if(CB&&HT()===h)henchEnd();});
+  const p=findPath(ci(a.x),ci(a.y),c[0],c[1],false,(x,y)=>bodyAt(x,y,[a],'party'))||[c];h.moved+=p.length;CB.phase='hmoving';barState();
+  line(allyName(a)+' falls back '+ftOf(p.length)+' ft.');animateAlly(a,p,()=>{if(CB&&HT()===h)henchEnd();});
 }
 function setAutoHench(on){
   if(!RET)return;RET.autoHench=!!on;saveRet();
@@ -1874,7 +1884,7 @@ function setAutoHench(on){
   const h=HT();if(on&&h&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);follow=true;renderWield();renderTarget();barState();hud();draw();if(!endCheck())setTimeout(h.done,200);}
   else hud();
 }
-function aBudget(a,surprise){const sq=Math.floor(aStat(a).move/5);return surprise?segCap(sq):sq;}
+function aBudget(a,surprise){const sq=Math.floor(aStat(a).move/FT+1e-9);return surprise?segCap(sq):sq;}
 function allyAct(a,surprise){
   const st=aStat(a),foes=CB.foes.filter(fighting);if(!foes.length)return;
   if(a.routing){allyRun(a,surprise);return;}
@@ -1889,42 +1899,42 @@ function allyAct(a,surprise){
     if(vis.length){allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));return;}}
   // close in: a full move, ending as it comes within 10 ft (no blow either way this round)
   const t=nearestOf(a,foes),full=aBudget(a,surprise);
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(t.x),Math.floor(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){if(!approach(a,t,full))stuck(a);return;}
-  const route=[];for(const c of p){if(c[0]===Math.floor(t.x)&&c[1]===Math.floor(t.y))break;route.push(c);}
+  const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){if(!approach(a,t,full))stuck(a);return;}
+  const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;route.push(c);}
   const probe=c=>allyAt(a,c);const k=route.findIndex(c=>canReach(probe(c),t));
-  const steps=Math.min(full,k>=0?k+1:route.length);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=route[steps-1][0]+.5;a.y=route[steps-1][1]+.5;
+  const steps=Math.min(full,k>=0?k+1:route.length);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=cc(route[steps-1][0]);a.y=cc(route[steps-1][1]);
   if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
   else line(allyName(a)+' moves up.');
 }
 // no way through to the foe: move up as far as the press of bodies allows, and say so once a fight
-function approach(a,t,budget){const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(t.x),Math.floor(t.y));if(!p)return false;
+function approach(a,t,budget){const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y));if(!p)return false;
   const go=[];for(const c of p){if(go.length>=budget||bodyAt(c[0],c[1],[a],'party'))break;go.push(c);}if(!go.length)return false;
-  const c=go[go.length-1];a.x=c[0]+.5;a.y=c[1]+.5;line(allyName(a)+' moves up behind.');return true;}
+  const c=go[go.length-1];a.x=cc(c[0]);a.y=cc(c[1]);line(allyName(a)+' moves up behind.');return true;}
 function stuck(a){CB.stuckSaid=CB.stuckSaid||new Set();if(CB.stuckSaid.has(a))return;CB.stuckSaid.add(a);sys(ESC(aFirst(a))+' cannot get past to the fight and waits for an opening.');}
 function cellsAway(from,budget){
-  const N=S.cols,fx=Math.floor(from.x),fy=Math.floor(from.y),foes=CB.foes.filter(fighting);let best=null,bs=-1;
-  for(let cy=Math.max(0,fy-budget);cy<=Math.min(S.rows-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
+  const N=NC,fx=ci(from.x),fy=ci(from.y),foes=CB.foes.filter(fighting);let best=null,bs=-1;
+  for(let cy=Math.max(0,fy-budget);cy<=Math.min(NR-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
     if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||bodyAt(cx,cy,[from],'party'))continue;
-    const sc=foes.length?Math.min(...foes.map(f=>Math.hypot(cx+.5-f.x,cy+.5-f.y))):0;if(sc<=bs+.01)continue;
+    const sc=foes.length?Math.min(...foes.map(f=>Math.hypot(cc(cx)-f.x,cc(cy)-f.y))):0;if(sc<=bs+.01)continue;
     const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;bs=sc;best=[cx,cy];}
   return best;
 }
 function freeSwings(a){CB.foes.filter(f=>fighting(f)&&!f.routing&&canReach(f,a)).forEach(f=>{if(aHp(a)>0){CB.acted.add(f);foeHitAlly(f,a,{flee:true});}});}
 function allyRun(a,surprise){
   freeSwings(a);if(aHp(a)<=0)return;
-  const c=cellsAway(a,aBudget(a,surprise));if(c){a.x=c[0]+.5;a.y=c[1]+.5;}
+  const c=cellsAway(a,aBudget(a,surprise));if(c){a.x=cc(c[0]);a.y=cc(c[1]);}
   const near=CB.foes.filter(fighting).some(f=>dist(f,a)<=12&&clearLine(f,a));
   if(!near){a.out=true;line(allyName(a)+' runs off out of sight.');}else line(allyName(a)+' runs.');
 }
 function allyFallBack(a,surprise,reach){
   if(reach.length)freeSwings(a);if(aHp(a)<=0)return;
-  const p=findPath(Math.floor(a.x),Math.floor(a.y),Math.floor(tok.x),Math.floor(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));
-  if(p&&p.length){const go=p.slice(0,Math.min(aBudget(a,surprise),Math.max(1,p.length-1)));const c=go[go.length-1];a.x=c[0]+.5;a.y=c[1]+.5;}
+  const p=findPath(ci(a.x),ci(a.y),ci(tok.x),ci(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));
+  if(p&&p.length){const go=p.slice(0,Math.min(aBudget(a,surprise),Math.max(1,p.length-1)));const c=go[go.length-1];a.x=cc(c[0]);a.y=cc(c[1]);}
   line(allyName(a)+' falls back with you.');
 }
 function keepBack(a,surprise){
   const foes=CB.foes.filter(fighting),nf=nearestOf(a,foes);if(!nf||dist(nf,a)>4)return;
-  const c=cellsAway(a,Math.min(aBudget(a,surprise),4));if(c){a.x=c[0]+.5;a.y=c[1]+.5;line(allyName(a)+' keeps well back.');}
+  const c=cellsAway(a,Math.min(aBudget(a,surprise),6));if(c){a.x=cc(c[0]);a.y=cc(c[1]);line(allyName(a)+' keeps well back.');}
 }
 // morale for your side (1.6.8 with the 2.2.4 modifiers): each member checks against their loyalty score.
 // Checks come at a quarter and at half of your side down, and when you fall (GM ruling, Dec 2026: +25 for losing the leader).
@@ -2468,7 +2478,7 @@ async function enterWorld(id){
   try{await loadScene(sc,pos&&pos.level);}catch(e){toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
   if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}
-  tok.x=Math.floor(tok.x)+.5;tok.y=Math.floor(tok.y)+.5;
+  tok.x=cc(ci(tok.x));tok.y=cc(ci(tok.y));
   follow=true;lastBldg=bldgAt(tok.x,tok.y);placeParty();
   const saved=lj('gcc-feed-'+c._id);FEED.local=saved&&saved.local||[];FEED.log=saved&&saved.log||[];FEED.party=[];
   const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
@@ -2634,7 +2644,7 @@ function aimClick(x,y){
   if(a==='foe'){const f=foeAt(x,y);if(!f){toast('Click a foe.');return;}if(!aimOk(A,f))return;CB.target=f;beginCast(A.w,A.e,f,A.word);return;}
   if(a==='ally'){let t=null;if(Math.hypot(tok.x-x,tok.y-y)<=.7&&curHp()>-10)t=ME0;else t=CB.allies.find(m=>okPos(m)&&!m.out&&Math.hypot(m.x-x,m.y-y)<=.7)||null;
     if(!t){toast('Click yourself or one of your company.');return;}if(!aimOk(A,t))return;beginCast(A.w,A.e,t,null);return;}
-  const p={x:Math.floor(x)+.5,y:Math.floor(y)+.5};if(!aimOk(A,p))return;beginCast(A.w,A.e,p,null);
+  const p={x:cc(ci(x)),y:cc(ci(y))};if(!aimOk(A,p))return;beginCast(A.w,A.e,p,null);
 }
 function beginCast(w,e,tgt,word){
   if(!CB)return;CB.aim=null;cancelAim();const c=wChar(w),I=spellInfo(c,e);
@@ -2829,14 +2839,14 @@ function scoutToggle(){
 }
 function scoutSend(tx,ty){
   const F=CUR.familiar;SCOUT_PICK=false;$('hint').textContent=SCOUT_HINT;
-  const sx=Math.floor(tok.x),sy=Math.floor(tok.y),gx=Math.floor(tx),gy=Math.floor(ty);
-  if(gx<0||gy<0||gx>=S.cols||gy>=S.rows){famBtn();return;}
+  const sx=ci(tok.x),sy=ci(tok.y),gx=ci(tx),gy=ci(ty);
+  if(gx<0||gy<0||gx>=NC||gy>=NR){famBtn();return;}
   const fc=foeCells(),p=findPath(sx,sy,gx,gy,false,(x,y)=>fc.has(x+','+y));
   if(!p||!p.length){toast('Your '+F.kind+' can’t get there.');famBtn();return;}
-  SCOUT={x:tok.x,y:tok.y,path:p,leg:'out',dest:[gx+.5,gy+.5],seen:new Map(),heard:new Map(),doors:new Set(),rooms:[],cut:null,poly:null,last:0,raf:0};
+  SCOUT={x:tok.x,y:tok.y,path:p,leg:'out',dest:[cc(gx),cc(gy)],seen:new Map(),heard:new Map(),doors:new Set(),rooms:[],cut:null,poly:null,last:0,raf:0};
   nar('Your '+F.kind+' '+(famFlies(F.kind)?'takes wing':'slips away')+' to scout ahead.');famBtn();scoutLook();scoutRun();
 }
-function foeCells(){const s=new Set();FOES.forEach(f=>{if(alive(f))s.add(Math.floor(f.x)+','+Math.floor(f.y));});return s;}
+function foeCells(){const s=new Set();FOES.forEach(f=>{if(alive(f))s.add(ci(f.x)+','+ci(f.y));});return s;}
 function scoutRun(){
   cancelAnimationFrame(SCOUT.raf);SCOUT.last=performance.now();
   const step=now=>{const T=SCOUT;if(!T||!CUR.familiar)return;
@@ -2845,8 +2855,8 @@ function scoutRun(){
     if(T.leg==='home'&&Math.hypot(tok.x-T.x,tok.y-T.y)<=1.2){scoutArrive();return;}
     if(!T.path.length){
       if(T.leg==='out'){scoutTurnBack(null);T.raf=requestAnimationFrame(step);return;}
-      const p=findPath(Math.floor(T.x),Math.floor(T.y),Math.floor(tok.x),Math.floor(tok.y));if(!p||!p.length){scoutArrive();return;}T.path=p;}
-    const [nx,ny]=T.path[0],gx=nx+.5,gy=ny+.5,dx=gx-T.x,dy=gy-T.y,dd=Math.hypot(dx,dy),sp=dt*10;
+      const p=findPath(ci(T.x),ci(T.y),ci(tok.x),ci(tok.y));if(!p||!p.length){scoutArrive();return;}T.path=p;}
+    const [nx,ny]=T.path[0],gx=cc(nx),gy=cc(ny),dx=gx-T.x,dy=gy-T.y,dd=Math.hypot(dx,dy),sp=dt*10;
     if(dd<=sp||dd<1e-6){T.x=gx;T.y=gy;T.path.shift();scoutLook();if(!SCOUT)return;famRangeCheck();
       if(T.leg==='out'&&scoutDanger())return;}
     else{T.x+=dx/dd*sp;T.y+=dy/dd*sp;}
@@ -3054,15 +3064,15 @@ function gmWin(tab){
 function gmHeal(){CUR.hpCurrent=+CUR.hpMax||1;CUR.recoverUntil=null;CUR.restStreak=0;saveChar(CUR);gmLog('healed you fully.');hud();draw();}
 function gmTeleportTo(x,y){
   gmTeleport=false;$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';
-  const cx=Math.floor(x),cy=Math.floor(y);if(cx<0||cy<0||cx>=S.cols||cy>=S.rows){toast('That is off the map.');return;}
-  cancelAnimationFrame(walking);path=[];tok.x=cx+.5;tok.y=cy+.5;visCache=null;lastBldg=bldgAt(tok.x,tok.y);stairHold=!!stairAt(tok.x,tok.y);follow=true;placeParty();savePos();hud();draw();gmLog('teleported.');
+  const cx=ci(x),cy=ci(y);if(cx<0||cy<0||cx>=NC||cy>=NR){toast('That is off the map.');return;}
+  cancelAnimationFrame(walking);path=[];tok.x=cc(cx);tok.y=cc(cy);visCache=null;lastBldg=bldgAt(tok.x,tok.y);stairHold=!!stairAt(tok.x,tok.y);follow=true;placeParty();savePos();hud();draw();gmLog('teleported.');
 }
 async function gmJump(sc,lv){
   cancelAnimationFrame(walking);path=[];
   try{await loadScene(sc,lv);}catch(e){toast('Could not load that map.');return;}
   buildSegs();const st=SCENES[sc].start||{};let at=null;
   if(!st.level||st.level===LV)at=[st.x,st.y];else{const t=S.stairs[0];if(t)at=[t.x+t.w/2,t.y+t.h/2];}
-  if(!at)at=[S.cols/2,S.rows/2];tok.x=Math.floor(at[0])+.5;tok.y=Math.floor(at[1])+.5;stairHold=true;
+  if(!at)at=[S.cols/2,S.rows/2];tok.x=cc(ci(at[0]));tok.y=cc(ci(at[1]));stairHold=true;
   visCache=null;lightVis=[];lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();savePos();
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
   resize();hud();gmLog('teleported to '+ESC(SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:''))+'.');
