@@ -18,7 +18,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.71.2</title>
+<title>Battlesystem — Battlefield · v0.71.3</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -40,6 +40,7 @@
   .tb-actions .ag-lead { min-width:0; }
   .ag-col { display:flex; flex-direction:column; gap:3px; align-items:stretch; min-width:0; }
   .ag-col > span { display:flex; gap:3px; height:22px; }                 /* v0.61.4: a slot can hold two half-width verbs */
+  #pass-both-magic[hidden] { display:none; }
   .ag-col button.slot { flex:1 1 0; min-width:0; width:auto; min-height:22px; height:22px; padding:0 4px; font-size:11px; line-height:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-sizing:border-box; }
   .ag-col button.slot.half[hidden], .ag-col button.slot.gone { display:none !important; }   /* v0.61.4: situational halves collapse; a displaced primary yields its width */
   .ag-col button.slot.must { border-color:#d0782a; border-style:dashed; background:#ffd6b0; color:#5a3a12; font-weight:700; }
@@ -1031,7 +1032,7 @@
       </span>
     </div>
     <div class="tb-row tb-actions" id="tb-actions"><!-- v0.60.5: verbs sit under their phase cell; every slot is fixed so nothing reflows -->
-      <span class="ag-lead"></span>
+      <span class="ag-lead"><button type="button" id="pass-both-magic" hidden>Pass Magic for both sides</button></span>
       <span class="ag-col c-initiative"><span class="ag-r1"><button id="btn-due-one" class="slot half" hidden>⚑ Roll check</button></span><span class="ag-r2"><button id="btn-due-all" class="slot half" hidden>⚑ Roll all</button></span><span class="ag-r3"></span></span>
       <span class="ag-col c-initial"><span class="ag-r1"><button id="btn-fire" class="slot s-fire" hidden>➶ Fire</button></span><span class="ag-r2"></span><span class="ag-r3"><button id="btn-pass-flow" class="slot s-pass" hidden title="Finish the current side/action window and hand the sequence onward">Pass</button></span></span>
       <span class="ag-col c-rally"><span class="ag-r1"><button id="btn-rally" class="slot s-rally" disabled>⚑ Rally</button></span><span class="ag-r2"></span><span class="ag-r3"><button id="btn-pass-rally" class="slot s-pass" hidden title="Finish this side's Rally entry">Pass</button></span></span>
@@ -1173,7 +1174,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.71.2';
+const SIM_VERSION = '0.71.3';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -2996,7 +2997,7 @@ function magicButtonState(u,opts={}) {
   if(opts.invisibilityFreeAttack){const fs=invisibilityFreeAttackState(u,invisibilityFreeAttackTarget(u),'magic');return fs.ok?{ok:true,invisibilityFreeAttack:true}:fs;}
   if(state.setup)return{ok:true};
   const ph=curPhase().id; if(ph!=='missileMagic'&&ph!=='movement')return{ok:false,reason:ph==='melee'?'individual-combat spell timing remains referee-managed; battlefield magic uses Missile & Magic or Movement pass-through [14.1]':'magic is used in Missile & Magic, or as pass-through fire during Movement [14.1]'};
-  if(ph==='missileMagic'){const fg=flowActionGate(u,'magic');if(!fg.ok)return fg;}
+  if(ph==='missileMagic'&&!opts.checkPotential){const fg=flowActionGate(u,'magic');if(!fg.ok)return fg;}
   if(magicStateOf(u).actionsUsed>=1)return{ok:false,reason:'already used a magic action this Game Round [14.1]'};
   return{ok:true};
 }
@@ -6950,10 +6951,12 @@ function unitStepCue(u, forGuidance=false){
 function stepCueCounts(step){const c={can:0,must:0,done:0};for(const u of state.units){const q=unitStepCue(u);if(q&&(!step||q.kind!=='must'||true))c[q.kind]=(c[q.kind]||0)+1;}return c;}
 function phaseStepHasPotential(step){
   if(!step)return false;if(step.kind==='movement')return true;
-  return state.units.some(u=>{
+  return state.units.some(u=>unitHasStepPotential(u,step));
+}
+function unitHasStepPotential(u,step){
     if(!u||u.figures<=0||phaseActionSide(u,step.kind)!==step.side)return false;
     if(step.kind==='rally')return rallyState(u).ok;
-    if(step.kind==='magic')return magicButtonState(u).ok;
+    if(step.kind==='magic')return magicButtonState(u,{checkPotential:true}).ok;
     if(step.kind==='initialMissile'){
       if(artilleryOf(profileOf(u)))return false;const e=missileRowOf(u),mw=missileDataForEntry(u,e);
       return !!mw&&mw.rof>=2&&(u.shotsUsed||0)<1&&volleyGates(u).ok;
@@ -6961,7 +6964,6 @@ function phaseStepHasPotential(step){
     if(step.kind==='missile')return (!artilleryOf(profileOf(u))&&canFireAtAll(u)&&volleyGates(u).ok)||canBombAtAll(u);
     if(step.kind==='artillery')return !!artilleryOf(profileOf(u))&&volleyGates(u).ok;
     return false;
-  });
 }
 const flowWindowHasPotential = phaseStepHasPotential;
 function enterActiveMovementStep(logIt=true){
@@ -7117,9 +7119,16 @@ function phaseFlowObligation(){
   }
   return{ok:true};
 }
-function passPhaseFlow(){
+function passPhaseFlow(bothMagic=false){
   if(state.setup||state.net.spectate||state.net.player)return false;const step=activePhaseStep();if(!step||step.kind==='movement')return false;
-  pushUndo('pass-phase-step');completeActivePhaseStep({logIt:true,automatic:false});renderAll();return true;
+  const both=bothMagic===true;
+  if(both && step.id!=='magic:first')return false;
+  const steps=both?phaseSequenceForPhase().filter(entry=>entry.kind==='magic'):[step];
+  if(!NET.confirmPass(steps))return false;
+  pushUndo('pass-phase-step');
+  completeActivePhaseStep();
+  if(both && activePhaseStep()?.kind==='magic')completeActivePhaseStep();
+  renderAll();return true;
 }
 function phasePrompt(){                                              // v0.60.3: actor · action · exit, from the [1.x] sequence table
   if(state.setup)return{text:'Setup · muster and place units, set command links · Begin battle when both sides are ready',blocked:''};
@@ -7159,7 +7168,7 @@ function syncPhaseAlignedSlots(){                                    // v0.60.5:
   {const [a]=selTarget(),turn=$('#btn-turn'),magicB=$('#btn-magic'),show=!!a&&turnUndeadLevelOf(a)>0,share=show&&!!magicB&&!magicB.classList.contains('parked');if(turn){turn.hidden=false;turn.classList.toggle('gone',!show);turn.classList.toggle('parked',!show);turn.classList.toggle('half',share);}if(magicB)magicB.classList.toggle('half',share);}
   {const [a]=selTarget(),bomb=$('#btn-bomb'),show=!!a&&canFly(a)&&bombCapacityOf(a)>0,share=show&&!!fireMM&&!fireMM.classList.contains('parked');if(bomb){bomb.hidden=false;bomb.classList.toggle('gone',!show);bomb.classList.toggle('parked',!show);bomb.classList.toggle('half',share);}if(fireMM)fireMM.classList.toggle('half',share);}
   const pass=$('#btn-pass-flow');
-  if(pass){const live=!pass.hidden&&!pass.classList.contains('parked');mirror(pass,$('#btn-pass-rally'),live&&kind==='rally');mirror(pass,$('#btn-pass-mm'),live&&(kind==='magic'||kind==='missile'||kind==='artillery'));if(live&&kind!=='initialMissile')pass.classList.add('parked');}
+  if(pass){const live=!pass.hidden&&!pass.classList.contains('parked');$('#btn-pass-rally').textContent=pass.textContent;$('#btn-pass-mm').textContent=pass.textContent;mirror(pass,$('#btn-pass-rally'),live&&kind==='rally');mirror(pass,$('#btn-pass-mm'),live&&(kind==='magic'||kind==='missile'||kind==='artillery'));if(live&&kind!=='initialMissile')pass.classList.add('parked');}
   const pt=$('#btn-pt');if(pt&&!state.setup&&id!=='movement'&&!pt.hidden)pt.classList.add('parked');
 }
 function primaryFlowActionId(){
@@ -7176,7 +7185,8 @@ function syncPhaseFlowGuidance(){
   const hint=$('#phase-flow-hint'),pass=$('#btn-pass-flow'),pm=$('#btn-pass-move'),next=$('#btn-advance'),step=activePhaseStep(),seq=phaseSequenceForPhase();
   if(hint){const pr=phasePrompt();hint.hidden=state.setup;hint.innerHTML=state.setup?'':`${pr.refusal?`<b class="amber">⚠ ${esc(pr.refusal)}</b> · `:''}${esc(pr.text)}${pr.blocked&&!pr.refusal?` <span class="muted">· ${esc(pr.blocked)}</span>`:''}`;hint.title=`${pr.refusal?pr.refusal+' · ':''}${pr.text}${pr.blocked?' · '+pr.blocked:''}`;}
   if(hint && state.net.player) hint.hidden=true;
-  if(pass){pass.hidden=false;pass.classList.toggle('parked',state.setup||!step||step.kind==='movement'||state.net.spectate||state.net.player);if(step&&step.kind!=='movement'){const i=phaseStepIndex(),n=seq[i+1];pass.textContent=`${armyName(step.side)} done ▸`;pass.title=`Finish the ${step.label} entry for ${armyName(step.side)}${n?` → ${n.label} · ${armyName(n.side)}`:''}`;}}
+  $('#pass-both-magic').hidden=state.setup||state.net.player||state.net.spectate||step?.id!=='magic:first';
+  if(pass){pass.hidden=false;pass.classList.toggle('parked',state.setup||!step||step.kind==='movement'||state.net.spectate||state.net.player);if(step&&step.kind!=='movement'){const i=phaseStepIndex(),n=seq[i+1];pass.textContent=`Pass ${armyName(step.side)} ${step.label}`;pass.title=`Finish the ${step.label} entry for ${armyName(step.side)}${n?` → ${n.label} · ${armyName(n.side)}`:''}`;}}
   if(pm&&curPhase().id==='movement'&&step?.kind==='movement'){const i=phaseStepIndex(),n=seq[i+1];pm.textContent=n?`${armyName(step.side)} done → ${armyName(n.side)} moves`:`${armyName(step.side)} done — end movement`;pm.title=`Finish ${armyName(step.side)}'s explicit Movement entry${n?` and hand movement to ${armyName(n.side)}`:''}`;}
   const obligation=phaseFlowObligation();if(next&&!state.setup){
     const pendingMelee=curPhase().id==='melee'&&!state.individualCombatPending?meleePendingEngagements():[];
@@ -10058,7 +10068,7 @@ function renderRail() {
     if (i > 0) { const sep = document.createElement('span'); sep.className = 'psep'; sep.textContent = '›'; rail.appendChild(sep); }
     const d = document.createElement('span');
     d.className = 'pstep ' + cls; d.dataset.phase = p.id;
-    d.innerHTML = `<span class="plabel"><span class="pmk">${mk}</span>${p.label}</span><span class="prow">${pills}</span>`;
+    d.innerHTML = `<span class="plabel"><span class="pmk">${mk}</span>${fw && p.id==='missileMagic' ? fw.label+' · '+armyName(fw.side) : p.label}</span><span class="prow">${pills}</span>`;
     if (p.id==='movement' && electState().ok && !state.net.player && !state.net.spectate) {     // v0.60.5 [1.4]: the winner elects order by clicking the pill of the side that should move first
       d.querySelectorAll('.ppill').forEach(pill=>{ pill.classList.add('elect'); pill.title=`${armyName(state.initiativeWinner||'A')} elects: click to have ${armyName(pill.textContent.trim())} move first [1.4]`; pill.onclick=(ev)=>{ ev.stopPropagation(); const want=pill.textContent.trim(); if(want!==(state.moverSide||state.firstMover)) electOrder(); else log('phase',`${armyName(want)} already moves first`,'[1.4]'); }; });
     }
@@ -12549,6 +12559,7 @@ $('#btn-board').onclick = () => {                                    // v0.61.7:
 };
 $('#btn-fire-mm').onclick = () => $('#btn-fire').onclick && $('#btn-fire').onclick();          // v0.60.5 proxies: same verb, phase-aligned home
 $('#btn-pass-rally').onclick = () => $('#btn-pass-flow').onclick && $('#btn-pass-flow').onclick();
+$('#pass-both-magic').onclick = () => passPhaseFlow(true);
 $('#btn-pass-mm').onclick = () => $('#btn-pass-flow').onclick && $('#btn-pass-flow').onclick();
 $('#btn-melee-all').onclick = () => { resolveAllPendingMelees(); };
 $('#btn-melee').onclick = () => { if(state.net.player){const [a,d]=selTarget();NET.sendAction('melee',a,d);return;} const [a, d] = selTarget(), pend=individualCombatPendingForPair(a,d); if(!pend&&targetIdsAll().length>1&&!isIndividual(a)&&selTargets()[1].every(x=>!isIndividual(x))){resolveMeleeAgainstTargets();return;} if(pend){const st=individualCombatContinuationState(pend);if(st.ok)continueIndividualCombat();else if(a)log('phase',`${esc(uName(a))} cannot continue Individual Combat`,st.reason);return;} const st = meleeState(a, d); if (st.ok) { advWarns(a, st.warns); resolveMelee(a, d); if(!state.setup&&!state.individualCombatPending&&curPhase().id==='melee'){markMeleeEngagementResolved(a,d);maybeFlushMeleeCasualties();renderAll();} } else if (a) log('phase', `${esc(uName(a))} cannot melee`, st.reason); };
@@ -12559,7 +12570,12 @@ $('#btn-turn').onclick = turnUndeadAtTarget;
 $('#btn-pt').onclick = () => { const [a] = selTarget(); togglePassThrough(a); };
 $('#btn-charge').onclick = () => { if(state.net.player){const [a,d]=selTarget();NET.sendAction('charge',a,d);return;} chargeToTarget(); };
 $('#btn-rally').onclick = () => { const [a] = selTarget(); if(state.net.player){NET.sendAction('rally',a,null);return;} if (rallyState(a).ok) attemptRallySelected(a); };
-$('#btn-advance').onclick = () => { if(NET.confirmAdvance()) advancePhase(); };
+$('#btn-advance').onclick = () => {
+  const step=activePhaseStep();
+  if(!state.enforce && curPhase().id==='missileMagic' && step &&
+     !window.confirm('Skip the remaining Missile & Magic steps, including '+armyName(step.side)+' '+step.label+'?'))return;
+  if(NET.confirmAdvance())advancePhase();
+};
 (function buildMuster() {
   const grid = $('#spawn-grid');
   const arm=(t,openEdit=false)=>{state.place={typeId:t.id,openEdit};svg.style.cursor='crosshair';log('phase',`Placing ${esc(t.name)}`,openEdit?'click the board to place; its roster editor will open immediately':'click the board to place · shift-click places more · Esc cancels');};
@@ -12949,6 +12965,21 @@ const NET = (function () {
     const rows=sharedModel(); $('#shared-players-toggle').textContent='Players · '+rows.filter(p=>p.online).length+' online'+(presenceHealthy?'':' · connecting');
     $('#shared-players-list').innerHTML=rows.map(p=>`<div class="shared-person"><div class="shared-person-head"><span class="${p.online?'shared-online':'shared-offline'}" aria-label="${p.online?'Online':'Offline'}">●</span><b>${esc(p.name)}${p.uid===user.uid?' (You)':''}</b><small>${!p.online?(p.role==='gm'?'DM · Offline':'Offline'):p.role==='gm'?'DM':p.role==='spectator'?'Watching':p.ready?'Ready':'Waiting'}</small></div>${p.units.map(u=>`<button type="button" class="shared-unit" data-unit="${esc(u.id)}">${esc(uName(u))}</button>`).join('')}</div>`).join('');
     const ready=$('#shared-ready');ready.hidden=!state.net.player||state.setup;ready.disabled=!presenceHealthy||!state.units.some(u=>u.figures>0&&controlsUnit(u));ready.textContent=readyKey===phaseKey()?'Undo ready':'Ready for next phase';$('#shared-manage').hidden=!canAssign();
+  }
+  function confirmPass(steps){
+    if(!canAssign())return true;
+    const active=activePhaseStep();
+    const pending=[];
+    for(const player of sharedModel()){
+      if(!player.online||player.role!=='player')continue;
+      for(const step of steps){
+        if(step.id===active?.id && player.ready)continue;
+        for(const unit of player.units){
+          if(unitHasStepPotential(unit,step))pending.push(player.name+' · '+uName(unit)+' · '+step.label);
+        }
+      }
+    }
+    return !pending.length || window.confirm('Players with an available action:\n'+pending.join('\n')+'\n\nPass these actions?');
   }
   function confirmAdvance(){if(!canAssign()||state.setup)return true;const waiting=sharedModel().filter(p=>p.online&&p.role==='player'&&p.units.length&&!p.ready);return !waiting.length||window.confirm('Players still waiting: '+waiting.map(p=>p.name).join(', ')+'. Advance anyway?');}
 
@@ -13502,7 +13533,7 @@ const NET = (function () {
     init, schedulePublish, publishNow, publishPayload, publishPayloadForSides, publishPayloadFull, applyRemote,
     diagnosticAudience, privacyAudit,
     shareSpectateLink, sharePlayerLink, sendMove, sendAction, sendEquip, playerVerbsNow, ownsUnit, controlsUnit, canAssign, openAssignMenu,
-    refreshRoster, renderPlayersPanel, renderSharedPlayers, confirmAdvance, assignControl, clearControl,
+    refreshRoster, renderPlayersPanel, renderSharedPlayers, confirmAdvance, confirmPass, assignControl, clearControl,
     toggleReady(){if(!state.net.player||state.setup||!presenceHealthy)return;readyKey=readyKey===phaseKey()?'':phaseKey();beatPresence();renderSharedPlayers();},
     // self-test hooks — not for gameplay use
     _test: {
