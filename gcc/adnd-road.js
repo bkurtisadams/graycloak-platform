@@ -1,4 +1,6 @@
-// adnd-road.js v0.1.0 - 2026-12-06
+// adnd-road.js v0.2.0 - 2026-12-06
+// v0.2.0: parley by OSRIC PG Table 1.6.2.8a with the Charisma reaction modifier (Table 1.1.7a); number encountered from the
+//         encounter table when it gives one, else OSRIC's No. Encountered.
 // Road and wilderness encounters for adnd-game.html. The world map (greyhawk-map.html) stages a rolled encounter in
 // localStorage 'gcc-road-encounter' and opens adnd-game.html?enter=1&road=1; this file builds a battlefield from the
 // hex's terrain, puts the monsters at the encounter distance, and offers the player Fight / Parley / Flee.
@@ -169,10 +171,14 @@
     const M = monsterFor(P, r);
     const map = buildMap(P, M, r);
     if (!P.started) {
+      // how many: the encounter table's own number when it gives one (the DMG outdoor tables do); otherwise OSRIC's
+      // "No. Encountered", which is meant for wilderness areas the GM hasn't given a table of their own (GMG 2.10.1)
+      const fromTable = P.numberSource === 'table' && P.number > 0;
       const nm = (M.noEnc.match(/\d+d\d+(?:\s*[+-]\s*\d+)?|^\d+$/) || [])[0];
-      P.number = Math.max(1, (nm && dice(nm, Math.random)) || P.number || 1);
+      P.number = Math.max(1, fromTable ? P.number : (nm && dice(nm, Math.random)) || P.number || 1);
+      P.numberFrom = fromTable ? 'the encounter table (' + (P.numberFormula || P.number) + ')' : nm ? 'No. Encountered (' + M.noEnc + ')' : 'the encounter table';
       P.lair = M.lairChance > 0 && d(100) <= M.lairChance;
-      if (P.lair) { const inLair = M.noEnc.match(/\((\d+d\d+)[^)]*in lair\)/); if (inLair) P.number = dice(inLair[1], Math.random) || P.number; }
+      if (P.lair && !fromTable) { const inLair = M.noEnc.match(/\((\d+d\d+)[^)]*in lair\)/); if (inLair) P.number = dice(inLair[1], Math.random) || P.number; }
       const sf = 2, rp = d(6), rf = d(6), dx = dexProf().reactionAdjustment || 0;
       const pcBase = rp <= sf ? rp : 0, foeBase = rf <= 2 ? rf : 0;
       P.sur = { pc: Math.max(0, pcBase - dx), foe: foeBase, rp, rf, pcBase };
@@ -254,11 +260,11 @@
     const lede = unseen ? cap(who) + ', about ' + yd + ' yards off. They have not noticed you.' : cap(who) + ' ahead, about ' + yd + ' yards off. They have seen you.';
     nar(lede);
     sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. ' + (unseen ? 'They are surprised for ' + P.sur.foe + ' segment' + (P.sur.foe > 1 ? 's' : '') + '.' : P.sur.foe && P.sur.pc ? 'Both sides are surprised.' : 'Neither side is surprised.') +
-      ' Distance ' + (P.dist.close ? '1d3' : '1d4+4') + ' → ' + P.dist.roll + ' × 10 yd.' + (P.lair ? ' They are at their lair.' : M.lairChance ? ' They are away from their lair.' : ''));
+      ' Number from ' + ESC(P.numberFrom || 'the table') + '.' + ' Distance ' + (P.dist.close ? '1d3' : '1d4+4') + ' → ' + P.dist.roll + ' × 10 yd.' + (P.lair ? ' They are at their lair.' : M.lairChance ? ' They are away from their lair.' : ''));
     if (M.source === 'mm') sys(ESC(M.book) + ': fought with Monster Manual figures; it carries no OSRIC loot.');
     const flee = unseen ? '<button type="button" class="rc-b" data-rc="slip">Slip away<small>unseen — you get away</small></button>'
       : '<button type="button" class="rc-b" data-rc="flee">Flee<small>' + Math.max(0, Math.min(100, ev.chance)) + '% to get away if they chase</small></button>';
-    const par = canParley() ? '<button type="button" class="rc-b" data-rc="parley" disabled title="Parley needs the NPC and monster reaction table (OSRIC PG Table 1.6.2.8a), not yet in the game">Parley<small>needs the reaction table</small></button>'
+    const par = canParley() ? '<button type="button" class="rc-b" data-rc="parley" title="OSRIC PG Table 1.6.2.8a: d100 + your Charisma reaction modifier">Parley<small>reaction ' + fmt(chaReaction()) + ' for Charisma</small></button>'
       : '<button type="button" class="rc-b" disabled title="Too unintelligent to talk to">Parley<small>they cannot talk</small></button>';
     card('<div class="rc-h"><span class="sc">' + headTxt.toUpperCase() + '</span><span>' + ESC(sub) + '</span></div>' +
       '<div class="rc-t">' + ESC(lede) + '</div>' +
@@ -277,6 +283,7 @@
   function choose(what) {
     const { P, M } = window.ROAD;
     if (what === 'fight') { fight(); return; }
+    if (what === 'parley') { parley(); return; }
     if (what === 'slip') { nar('You keep low and slip away before the ' + plural(M.name, 2) + ' notice you.'); finish('evaded'); return; }
     if (what !== 'flee') return;
     card('');
@@ -295,6 +302,31 @@
       if (hours > 24) { caught(hours); return; }
     }
   }
+  // OSRIC PG Table 1.1.7a: Charisma reaction modifier; Table 1.6.2.8a: NPC and monster reaction (d100 + modifier).
+  // GM-ruling placeholders (Dec 2026, to confirm): "obviously outmatched" / "obviously going to win" = outnumbered 3 to 1.
+  const CHA_REACTION = { 3: -25, 4: -20, 5: -15, 6: -10, 7: -5, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0, 13: 5, 14: 10, 15: 15, 16: 25, 17: 30, 18: 35, 19: 40 };
+  function chaReaction() { const c = Math.max(3, Math.min(19, parseInt(CUR.cha, 10) || 10)); return CHA_REACTION[c]; }
+  function parley() {
+    const { M } = window.ROAD, n = FOES.filter(fighting).length, us = 1 + party().filter(m => aHp(m) > 0).length;
+    const roll = d(100), mod = chaReaction(), r = Math.max(1, Math.min(100, roll + mod));
+    const win = n >= us * 3, lose = us >= n * 3, them = 'the ' + plural(M.name, n);
+    const row = r <= 5 ? ['Very hostile', 'fight'] : r <= 25 ? ['Hostile', lose ? 'go' : 'fight'] : r <= 45 ? ['Unfavourable', 'fight']
+      : r <= 55 ? ['Neutral', win ? 'fight' : 'pass'] : r <= 75 ? ['Favourable', 'pass'] : r <= 95 ? ['Friendly', 'pass'] : ['Very friendly', 'pass'];
+    sys('Parley: d100 <b>' + roll + '</b>' + (mod ? ' ' + fmt(mod).replace('%', '') + ' Charisma' : '') + ' = <b>' + r + '</b> — ' + row[0] + '.');
+    card('');
+    const say = {
+      'Very hostile': cap(them) + ' answer with a war-cry and charge.',
+      'Hostile': lose ? cap(them) + ' snarl at you but, seeing the odds, back away into cover.' : cap(them) + ' have no interest in talk. They attack.',
+      'Unfavourable': cap(them) + ' hear you out with narrowed eyes, then go for their weapons.',
+      'Neutral': win ? cap(them) + ' look at how few you are, and laugh. They attack.' : cap(them) + ' listen, keep their distance, and let you go on your way.',
+      'Favourable': cap(them) + ' lower their weapons and wait to hear what you offer. After some talk they let you pass.',
+      'Friendly': cap(them) + ' greet you warily but kindly, trade news of the road, and let you pass.',
+      'Very friendly': cap(them) + ' welcome you, share what they know of the way ahead, and wish you well.',
+    }[row[0]];
+    nar(say);
+    if (row[1] === 'fight') { window.ROAD.P.sur = { pc: 0, foe: 0, rp: 0, rf: 0, pcBase: 0 }; fight(); return; }
+    finish(row[1] === 'go' ? 'evaded' : 'parleyed');
+  }
   function caught(hours) {
     nar('They catch up with you' + (hours ? ' after ' + hours + ' hour' + (hours > 1 ? 's' : '') + ' of pursuit' : '') + '. You must turn and fight.');
     window.ROAD.P.sur = { pc: 0, foe: 0, rp: 0, rf: 0, pcBase: 0 };
@@ -304,10 +336,10 @@
   // ── leaving ──
   function finish(outcome) {
     const { P } = window.ROAD;
-    P.done = outcome; P.doneText = outcome === 'won' ? 'The fight is over.' : 'You got away.';
+    P.done = outcome; P.doneText = outcome === 'won' ? 'The fight is over.' : outcome === 'parleyed' ? 'You parted peacefully.' : 'You got away.';
     store(P);
     nar(outcome === 'won' ? 'Search the fallen if you wish, then continue the journey.' : 'Continue the journey when you are ready.');
-    card('<div class="rc-h"><span class="sc">' + (outcome === 'won' ? 'THE FIGHT IS OVER' : 'YOU GOT AWAY') + '</span></div>' +
+    card('<div class="rc-h"><span class="sc">' + (outcome === 'won' ? 'THE FIGHT IS OVER' : outcome === 'parleyed' ? 'YOU PART IN PEACE' : 'YOU GOT AWAY') + '</span></div>' +
       '<div class="rc-row"><button type="button" class="rc-b rc-gold" data-rc="go">Continue the journey<small>back to the world map</small></button>' +
       (outcome === 'won' ? '<button type="button" class="rc-b" data-rc="stay">Search first<small>click fallen foes ringed in gold</small></button>' : '') + '</div>');
     $('road-card').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => b.dataset.rc === 'go' ? leave() : card(''));

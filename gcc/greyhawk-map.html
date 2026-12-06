@@ -4164,7 +4164,7 @@ function handOffToGame(result, entry, slotKey){
   const place = lm ? 'Near ' + lm.name : hasRoad ? 'The road' + (area ? ' · ' + area : '') : (area || 'The wilds');
   const mm = result.mmStats || {};
   const payload = {
-    stagedAt: Date.now(), monster: result.monster, number: result.numberRolled || null,
+    stagedAt: Date.now(), monster: result.monster, number: result.numberRolled || null, numberSource: result.numberSource || null, numberFormula: result.numberFormula || null,
     mm: { name: mm.name, armorClass: mm.armorClass, hitDice: mm.hitDice, attacks: mm.attacks, damage: mm.damage, move: mm.move, size: mm.size,
           intelligence: mm.intelligence, lairProbability: mm.lairProbability, numberAppearing: mm.numberAppearing },
     terrain: getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
@@ -4183,7 +4183,7 @@ window.addEventListener('load', function(){
     localStorage.removeItem('gcc-road-result');
     const j = state.journey;
     if (!j || j.status !== 'paused' || j.pauseReason !== 'encounter') return;
-    const said = { won: 'The fight is over. The journey goes on.', evaded: 'You got away. The journey goes on.', fell: 'You fell, and woke at the inn in Hommlet. The journey is over.' }[r.outcome] || 'The journey goes on.';
+    const said = { won: 'The fight is over. The journey goes on.', parleyed: 'You parted in peace. The journey goes on.', evaded: 'You got away. The journey goes on.', fell: 'You fell, and woke at the inn in Hommlet. The journey is over.' }[r.outcome] || 'The journey goes on.';
     j.log.push({ day: j.currentDay, date: { ...j.currentDate }, type: 'road-encounter', outcome: r.outcome, hex: { col: state.partyCol, row: state.partyRow } });
     if (r.outcome === 'fell'){
       abortJourney();
