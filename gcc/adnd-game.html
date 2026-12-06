@@ -245,7 +245,8 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.9.6 — 2026-12-05
+// adnd-game.html v0.9.7 — 2026-12-05
+// v0.9.7: saving a character stamps _saved, so the cloud sync keeps the game's changes; the familiar is drawn at your shoulder.
 // v0.9.6: a familiar's death (special ones too) costs its hit points plus twice as many permanently — no level loss; a
 //         magic-user whose maximum falls to 0 or below dies.
 // v0.9.5: special familiars from the OSRIC GMG entries — refusal saves, AC, brownie +2 saves, imp and quasit regeneration
@@ -294,7 +295,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.6';
+window.GCC_VERSION='adnd-game v0.9.7';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -326,6 +327,7 @@ function roster(){
   return allChars().filter(c=>c&&(!c.ownerUid||!uid||c.ownerUid===uid)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
 }
 function saveChar(c){
+  c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
   if(i>=0)list[i]=c;else list.push(c);
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
@@ -594,6 +596,7 @@ function draw(){
   const [TX,TY]=w2s(...drawPos(ME0)),tr=Math.max(10,z*.33);
   ctx.shadowColor='rgba(226,180,92,.7)';ctx.shadowBlur=14;ctx.fillStyle='#4a3720';ctx.beginPath();ctx.arc(TX,TY,tr,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
   ctx.lineWidth=3;ctx.strokeStyle='#e2b45c';ctx.stroke();ctx.fillStyle='#e2b45c';ctx.font='700 '+Math.round(tr)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((CUR.characterName||'?').charAt(0).toUpperCase(),TX,TY+1);
+  drawFamiliar(TX,TY,tr);
   ctx.font='600 11px Alegreya, serif';const nm=(CUR.characterName||'').split(' ')[0],nw=ctx.measureText(nm).width+12;ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(TX-nw/2,TY+tr+4,nw,16);ctx.fillStyle='#f4ead2';ctx.fillText(nm,TX,TY+tr+12);
   drawMini();
 }
@@ -2659,8 +2662,8 @@ function findFamiliar(I){
 }
 function bindFamiliar(kind,hp,special,ac){
   CUR.familiar={kind,hp,hpMax:hp,ac:ac||7,special,since:nowAbs()};CUR.hpMax=(+CUR.hpMax||0)+hp;CUR.hpCurrent=curHp()+hp;saveChar(CUR);
-  nar('A '+kind+' comes out of the night to the fire and settles beside you — your familiar.');
-  logl('Your familiar, a '+kind+' ('+hp+' hp), adds '+hp+' hit points to yours while it is within 120 ft'+({brownie:' — and +2 to all your saving throws',imp:' — it regenerates you 1 hp a round in a fight and adds a level to your casting',quasit:' — it regenerates you 1 hp a round in a fight and adds a level to your casting',pseudodragon:' — its other powers have nothing to act on in the game yet'}[kind]||'')+'.');hud();
+  nar(cap(famArticle(kind))+' '+kind+' comes out of the night to the fire and settles beside you — your familiar.');
+  logl('Your familiar, '+famArticle(kind)+' '+kind+' ('+hp+' hp), adds '+hp+' hit points to yours while it is within 120 ft'+({brownie:' — and +2 to all your saving throws',imp:' — it regenerates you 1 hp a round in a fight and adds a level to your casting',quasit:' — it regenerates you 1 hp a round in a fight and adds a level to your casting',pseudodragon:' — its other powers have nothing to act on in the game yet'}[kind]||'')+'.');hud();
 }
 // the familiar is killed: lose its hit points and, permanently, twice as many again (GM tools, for now)
 function familiarDies(){
@@ -2676,6 +2679,12 @@ function familiarDies(){
   CUR.hpMax=mx;CUR.hpCurrent=Math.min(cur,mx);saveChar(CUR);
   nar('Your familiar is dead. You feel the loss in your body.'+(CUR.hpCurrent<=0?' You collapse.':''));hud();
 }
+const FAM_ICON={cat:'🐈',hawk:'🦅',owl:'🦉',raven:'🐦‍⬛',toad:'🐸',weasel:'🦦',brownie:'🧚',pseudodragon:'🐉',imp:'😈',quasit:'👹'};
+const famArticle=k=>/^[aeiou]/i.test(k)?'an':'a';
+// the familiar beside you: a small token at your shoulder
+function drawFamiliar(X,Y,tr){const F=CUR&&CUR.familiar;if(!F)return;const r=Math.max(9,tr*.62),fx=X+tr+r*.55,fy=Y-tr*.7;ctx.save();
+  ctx.fillStyle='#2d2340';ctx.strokeStyle='#c9a0e8';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(fx,fy,r,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.font=Math.round(r*1.25)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(FAM_ICON[F.kind]||'✦',fx,fy+1);ctx.restore();}
 function famLine(){const F=CUR&&CUR.familiar;return F?'<br><span style="color:#c9a0e8">●</span> '+cap(F.kind)+' <span style="color:var(--tx4);font-size:12px">familiar</span> '+F.hp+'/'+F.hpMax:'';}
 function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
