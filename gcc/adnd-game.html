@@ -246,7 +246,8 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
-// adnd-game.html v0.12.0 — 2026-12-06
+// adnd-game.html v0.12.1 — 2026-12-06
+// v0.12.1: a Large creature fighting in less than 10 ft of width is cramped: −2 to hit, −2 on saves, AC 2 worse (GM ruling).
 // v0.12.0: battle lines (OSRIC 1.6.11.2): "March in a battle line" puts the company in ranks of three behind you where the
 //         passage and their weapons allow; a line whose weapons need more than 10 ft is refused with the reason (GM ruling).
 //         In a fight, three of one side shoulder to shoulder who cannot fit have no room to strike — monsters too. Tiny
@@ -314,7 +315,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.12.0';
+window.GCC_VERSION='adnd-game v0.12.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1028,7 +1029,7 @@ function pcToHit(f,w){
   if(w.magic){mod+=w.magic;parts.push([w.magic,'magic']);}
   if(CUR&&fxOn(ME0,'bless')){mod+=1;parts.push([1,'bless']);}
   if(f.prone||(f.asleep&&w.ranged)){mod+=4;parts.push([4,f.asleep?'asleep':'on the ground']);}
-  return {need:matrixNeed(classThac0(),f.M.ac),mod,parts};
+  return {need:matrixNeed(classThac0(),foeAC(f)),mod,parts};
 }
 const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
 // ── combat flow (OSRIC 3.0 Player Guide ch. 6) ──
@@ -1101,6 +1102,12 @@ function crowdedBy(o){
     if(trio.length===3&&lineSum(trio)>10+1e-6)return trio;}
   return null;}
 const crowdText=r=>'No room to fight: '+r.map(o=>whoText(o)+' '+spaceOf(o)+' ft').join(' + ')+' = '+lineSum(r)+' ft, and three abreast have 10. Step out of the line or change weapon.';
+// A Large creature needs 10 ft to fight (1.6.11.1); in anything narrower it is cramped: −2 to hit, −2 on saving throws and
+// armour class 2 worse — half the penalties of blindness (GM ruling, Dec 2026).
+function cramped(f){if(!f||!f.M||f.M.size!=='L'||!segCache)return 0;const [x,y]=cellOf(f);
+  const run=(dx,dy)=>{let n=1;for(const s of [1,-1])for(let i=1;i<=2;i++){if(stepBlocked(x+dx*s*(i-1),y+dy*s*(i-1),x+dx*s*i,y+dy*s*i))break;n++;}return n;};
+  return Math.min(run(1,0),run(0,1))<3?2:0;}
+const foeAC=f=>f.M.ac+cramped(f);
 function uncrowd(route,steps,mk){while(steps>0&&crowdedBy(mk(route[steps-1])))steps--;return steps;}
 // tiny creatures: no more than 8 on a small opponent, 10 on a medium one, 12 on a large one in a round (1.6.11.1)
 function tinyFull(f,t){if(!isTiny(f))return false;
@@ -1285,8 +1292,8 @@ function foeAttack(f,o){
     let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:o.rear}),'melee'),head=false;const pf=pfeMod(ME0,f);
     if(unhelmed()&&ac<10&&d(6)===1){head=true;ac=10;}                          // 1.6.3.5: no helmet, 1 in 6 lands on the head
     const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0);
-    const need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry-pf,h=curHp();
-    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
+    const cr=cramped(f),need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry-pf-cr,h=curHp();
+    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
@@ -1298,7 +1305,7 @@ function foeShoot(f,t){
   // 1.6.2.6: firing into a melee hits a random one of those fighting there
   t=t||ME0;const R=f.M.ranged,mates=CB.foes.filter(o=>o!==f&&fighting(o)&&canReach(o,t));
   const pool=[t].concat(mates),pick=pool[Math.floor(Math.random()*pool.length)];
-  const far=dist(f,t)>7?2:0;
+  const far=(dist(f,t)>7?2:0)+cramped(f);
   if(pick.gid!=null){const need=matrixNeed(monThac0(f.M),pick.M.ac)+far,r=d(20);
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
       line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
@@ -1435,7 +1442,7 @@ function strikeOnce(f,w,o){const sp=strProf();
     const th=pcToHit(f,w);if(o.charge){th.mod+=2;th.parts.push([2,'charge']);}if(o.flee){th.mod+=4;th.parts.push([4,'fleeing foe']);}
     const r=d(20),tot=r+th.mod,hit=tot>=th.need,modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
-      '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+f.M.ac+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
+      '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,tot2=Math.max(1,base+sd+w.magic+mb);
       f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}if(!slain&&f.asleep){f.asleep=false;sys('The '+ESC(f.name.toLowerCase())+' wakes.');}
@@ -1571,13 +1578,13 @@ function renderInit(){
 }
 function renderHenchTarget(f,el){
   const h=HT(),a=h.a,st=aStat(a),w=st.ranged||st.melee,reach=canReach(a,f),dd=dist(a,f),mode=CB.phase==='hench'?henchMode(a,f):null;
-  const mod=(st.ranged?st.missAdj:st.hitAdj)+(w.magic||0),need=matrixNeed(st.thac0,f.M.ac);
+  const mod=(st.ranged?st.missAdj:st.hitAdj)+(w.magic||0),need=matrixNeed(st.thac0,foeAC(f));
   let how;
   if(st.ranged)how=h.moved?'<b class="foe">moved — no shot this round</b>':dd>st.ranged.range[2]*2?'<b class="foe">out of range</b>':aAmmo(a)+' '+(AMMO_WORD[st.ranged.ammo]||'shots');
   else if(reach)how=mode==='blocked'?'<b class="foe">it closed with them — strike next round</b>':'in reach';
   else how=mode==='charge'?'charge (+2) or close in':mode==='close'?'close in (no attack this round)':'out of reach';
   el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET · FOR '+ESC(aFirst(a).toUpperCase())+'</div>'+
-    '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+f.M.ac+' · '+sizeName[f.M.size]+'</span></div>'+
+    '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+sizeName[f.M.size]+'</span></div>'+
     '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
     '<div style="font-size:13px;color:var(--tx2)">'+ESC(aFirst(a))+' with <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
     '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd)*5+' ft away')+' · needs <b style="color:#f4ead2">'+need+'</b> to hit'+(mod?' ('+(mod>0?'+':'')+mod+' to the roll)':'')+'</div>'+
@@ -1595,7 +1602,7 @@ function renderTarget(){
   else if(reach)how=CB.pcNoAtk.has(f)?'<b class="foe">it closed with you — strike next round</b>':'in reach';
   else how=mode==='charge'?'charge (+2) or close in':mode==='close'?'close in (no attack this round)':'out of reach';
   el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET</div>'+
-    '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+f.M.ac+' · '+sizeName[f.M.size]+'</span></div>'+
+    '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+sizeName[f.M.size]+'</span></div>'+
     '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
     '<div style="font-size:13px;color:var(--tx2)">With <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
     '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd)*5+' ft away')+' · you need <b style="color:#f4ead2">'+th.need+'</b> to hit'+(th.mod?' ('+(th.mod>0?'+':'')+th.mod+' to your roll)':'')+'</div>'+
@@ -1788,8 +1795,8 @@ function foeHitAlly(f,a,o){
   o=o||{};
   f.M.attacks.forEach(at=>{
     if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0,pf=pfeMod(a,f);
-    const need=matrixNeed(monThac0(f.M),shieldAC(a,st.ac,'melee')),r=d(20),tot=r+bonus-parry-pf,h=aHp(a);
-    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+', needs '+need;
+    const need=matrixNeed(monThac0(f.M),shieldAC(a,st.ac,'melee')),r=d(20),cr=cramped(f),tot=r+bonus-parry-pf-cr,h=aHp(a);
+    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need;
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(at.dmg));setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
@@ -1813,7 +1820,7 @@ function allyStrike(a,f,o){
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
   if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
   if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
-  const need=matrixNeed(st.thac0,f.M.ac),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
+  const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base+(o.ranged?0:st.dmgAdj)+(w.magic||0));f.hp-=n;const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}else if(f.asleep)f.asleep=false;
     line(allyName(a)+' '+(o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
@@ -2643,7 +2650,7 @@ function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=
 
 // ── monsters and spells ──
 function monHD(M){const h=M.hd||{};let n=+h.hitDice||0;if(n<=0)return .5;if(h.modifier==='plus')n+=Math.min(4,+h.bonus||0)/8;else if(h.modifier==='minus')n-=.1;return n;}
-function monSave(f){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier==='plus'?1:0));try{return RULES.getSavingThrows('fighter',lv)[4];}catch(e){return 17;}}
+function monSave(f){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier==='plus'?1:0));const cr=cramped(f);try{return RULES.getSavingThrows('fighter',lv)[4]+cr;}catch(e){return 17+cr;}}
 function slay(f,how){f.hp=Math.min(f.hp,0);f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;line(how);moraleCheck(f.gid);}
 
 // ── who casts ──
