@@ -247,6 +247,10 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
 // adnd-game.html v0.9.8 — 2026-12-05
+// v0.9.9: scouting by report (GM ruling Dec 2026): Scout (8), click a place; the familiar goes, looks and listens, comes back
+//         and tells you what it found; the map stays on you. A foe it comes within reach of strikes at it once and it flees.
+//         With you: owl and cat lend night vision (60 ft), owl/cat/weasel hearing warns of foes beyond walls (and those can't
+//         surprise you); a brownie keeps you from being surprised. Rest heals the familiar.
 // v0.9.8: scouting with a familiar (Familiar, 8): its own token, clicks move it, the map shows what it sees; its hit points
 //         leave you beyond 120 ft; GM tools can dismiss a familiar.
 // v0.9.7: saving a character stamps _saved, so the cloud sync keeps the game's changes; the familiar is drawn at your shoulder.
@@ -298,7 +302,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.8';
+window.GCC_VERSION='adnd-game v0.9.9';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -463,7 +467,7 @@ const foundKey=()=>'gcc-found-'+SC+'-'+CUR._id;
 async function loadScene(sc,lv){
   if(typeof SCOUT!=='undefined'&&SCOUT)scoutRecall(true);
   if(!RAW[sc])RAW[sc]=await fetch(SCENES[sc].file).then(r=>r.json());
-  const R=RAW[sc];SC=sc;GROUPS_RESET();
+  const R=RAW[sc];SC=sc;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
   if(R.levels){
     const L=R.levels.find(x=>x.id===lv)||R.levels.find(x=>x.id===SCENES[sc].start.level)||R.levels[0];LV=L.id;
     S={cols:R.cols,rows:R.rows,ftPerSquare:R.ftPerSquare,walls:L.walls,doors:L.doors,lights:L.lights,image:L.image,dark:L.dark,stairs:R.stairs.filter(t=>t.levels.includes(L.id))};
@@ -600,7 +604,7 @@ function draw(){
   const [TX,TY]=w2s(...drawPos(ME0)),tr=Math.max(10,z*.33);
   ctx.shadowColor='rgba(226,180,92,.7)';ctx.shadowBlur=14;ctx.fillStyle='#4a3720';ctx.beginPath();ctx.arc(TX,TY,tr,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
   ctx.lineWidth=3;ctx.strokeStyle='#e2b45c';ctx.stroke();ctx.fillStyle='#e2b45c';ctx.font='700 '+Math.round(tr)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((CUR.characterName||'?').charAt(0).toUpperCase(),TX,TY+1);
-  if(!SCOUT)drawFamiliar(TX,TY,tr);drawScout(z);
+  if(famWithYou())drawFamiliar(TX,TY,tr);drawScout(z);
   ctx.font='600 11px Alegreya, serif';const nm=(CUR.characterName||'').split(' ')[0],nw=ctx.measureText(nm).width+12;ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(TX-nw/2,TY+tr+4,nw,16);ctx.fillStyle='#f4ead2';ctx.fillText(nm,TX,TY+tr+12);
   drawMini();
 }
@@ -664,7 +668,7 @@ function walkTo(tx,ty,then){
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
     const gx=nx+.5,gy=ny+.5,dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
     if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);cell=[nx,ny];checked=false;done++;
-      const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g);return;}}
+      const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g);return;}famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
     followStep(sp);draw();walking=requestAnimationFrame(step);
   };
@@ -736,7 +740,7 @@ cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(.45,Math.min(1
 cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
   if(gmTeleport&&!CB){gmTeleportTo(x,y);return;}
-  if(SCOUT&&!CB){scoutMove(x,y);return;}
+  if(SCOUT_PICK&&!CB){scoutSend(x,y);return;}
   if(CB){combatClick(x,y);return;}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
   {const m=party().find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){memberWin(m);return;}}
@@ -754,7 +758,7 @@ function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is loc
 document.addEventListener('keydown',e=>{
   if(!$('world').classList.contains('on')||e.target.tagName==='INPUT')return;
   const k=e.key.toLowerCase();
-  if(k==='escape'){if(CB&&CB.aim){cancelAim();return;}if(SCOUT){scoutRecall();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
+  if(k==='escape'){if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
   if(CB){if(k===' '){e.preventDefault();const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
@@ -866,7 +870,7 @@ function litAt(x,y){
   return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
 }
 function inLOS(x,y){if(!visCache)visCache=visPoly(V().x,V().y,60);return visCache.length>2&&pip(x,y,visCache);}
-function canSee(x,y){if(seeAll())return true;const v=V(),dd=Math.hypot(x-v.x,y-v.y);if(dd<=1.6)return true;if(!inLOS(x,y))return false;return litAt(x,y)||dd<=(SCOUT?famSightSq():infraSq());}
+function canSee(x,y){if(seeAll())return true;const v=V(),dd=Math.hypot(x-v.x,y-v.y);if(dd<=1.6)return true;if(!inLOS(x,y))return false;return litAt(x,y)||dd<=pcSightSq();}
 function noticedBy(){
   if(CB||!FOES.length)return null;const pcLit=litAt(tok.x,tok.y);
   for(const f of FOES){if(!alive(f)||f.surrendered)continue;const g=grp(f.gid),dd=dist(f,ME());if(!g||dd>g.aggro||!inLOS(f.x,f.y))continue;
@@ -1023,7 +1027,7 @@ const ME0={pc:true};Object.defineProperties(ME0,{x:{get:()=>tok.x},y:{get:()=>to
 const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
 // ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
 function startCombat(g,pick){
-  if(CB)return;scoutRecall(true);cancelAnimationFrame(walking);path=[];closeWin();snapParty();
+  if(CB)return;if(SCOUT_PICK)scoutToggle();cancelAnimationFrame(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(Math.floor(f.x),Math.floor(f.y),Math.floor(tok.x),Math.floor(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=24&&canCome(f):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
@@ -1036,7 +1040,8 @@ function startCombat(g,pick){
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
-  const pcBase=rp<=sf?rp:0,foeBase=rf<=2?rf:0,pcS=Math.max(0,pcBase-dx);
+  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,foeBase=rf<=2?rf:0,pcS=Math.max(0,pcBase-dx);
+  if(warned&&rp<=sf)sys(famIs('brownie')?'Your brownie keeps you from being surprised.':'Your '+CUR.familiar.kind+' heard them coming: you are not surprised.');
   CB.sur={pc:pcS,foe:foeBase};
   sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
     (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':'')+'. ':'')+
@@ -2430,7 +2435,7 @@ function knownSpells(c,cls,lv){
   return (c.spells||[]).filter(e=>e&&e.name&&+e.level===lv&&spellCls(c,e)===cls).map(e=>e.name).filter((n,i,a)=>a.findIndex(x=>nkey(x)===nkey(n))===i);
 }
 function spellsRested(c){if(!c)return;(c.spells||[]).forEach(e=>{e.cast=0;});c.canPrepare=true;}
-function restSpells(){spellsRested(CUR);party().forEach(m=>{if(m.kind==='henchman')spellsRested(m.ch);});saveChar(CUR);saveRet();}
+function restSpells(){spellsRested(CUR);if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;party().forEach(m=>{if(m.kind==='henchman')spellsRested(m.ch);});saveChar(CUR);saveRet();}
 function endPrepare(){if(CUR)CUR.canPrepare=false;party().forEach(m=>{if(m.kind==='henchman')m.ch.canPrepare=false;});}
 // a henchman's first spellbook and memorized spells
 function ensureHenchSpells(m){
@@ -2692,43 +2697,120 @@ const famArticle=k=>/^[aeiou]/i.test(k)?'an':'a';
 function drawFamiliar(X,Y,tr){const F=CUR&&CUR.familiar;if(!F)return;const r=Math.max(9,tr*.62),fx=X+tr+r*.55,fy=Y-tr*.7;ctx.save();
   ctx.fillStyle='#2d2340';ctx.strokeStyle='#c9a0e8';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(fx,fy,r,0,Math.PI*2);ctx.fill();ctx.stroke();
   ctx.font=Math.round(r*1.25)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(FAM_ICON[F.kind]||'✦',fx,fy+1);ctx.restore();}
-// ── scouting with a familiar: it leaves your shoulder as its own token; your clicks move it and the map shows what it sees
-//    (walls and closed doors stop it; owls, cats and the special familiars see in the dark to 60 ft, the others need light).
-//    Beyond 120 ft its hit points no longer add to yours (OSRIC). GM point (Dec 2026): foes do not notice a scouting familiar yet.
-let SCOUT=null;
-const V=()=>SCOUT||tok;
+// ── scouting with a familiar (v0.9.9, GM rulings Dec 2026): you choose a place, the familiar goes there, looks and listens,
+//    and comes back to tell you what it found (1e PHB: it can converse with its master and serve as scout; Polyhedron #25:
+//    an ordinary familiar does not let you see through its eyes). The map stays on you; you see the familiar only while it
+//    is in your own sight. Walls and closed doors stop it. Beyond 120 ft its hit points no longer add to yours (OSRIC).
+//    A foe it comes within reach of strikes at it once, and it turns for home; a familiar killed this way costs you as usual.
+//    A fight that starts while it is away holds it where it is until the fight ends.
+let SCOUT=null,SCOUT_PICK=false;
+const V=()=>tok;
+// senses (1e PHB find familiar table): owl and cat see at night — as here, to 60 ft in the dark; owl, cat and weasel hear
+// (the weasel smells too) — here, out to 30 ft through walls and doors. The special familiars' infravision lets them see
+// in the dark while scouting. Hawk distance vision, raven vision and toad wide-angle vision have nothing to act on yet.
 const FAM_DARKSIGHT=new Set(['owl','cat','pseudodragon','imp','quasit','brownie']);
-function famSightSq(){return SCOUT&&CUR.familiar&&FAM_DARKSIGHT.has(CUR.familiar.kind)?12:0;}
+const FAM_NIGHT=new Set(['owl','cat']),FAM_HEAR=new Set(['owl','cat','weasel']);
+const famWithYou=()=>!!(CUR&&CUR.familiar&&!SCOUT&&!CUR.familiar.away);
+function famSightSq(){return CUR&&CUR.familiar&&FAM_DARKSIGHT.has(CUR.familiar.kind)?12:0;}
+function pcSightSq(){return Math.max(infraSq(),famWithYou()&&FAM_NIGHT.has(CUR.familiar.kind)?12:0);}
+function famHearSq(){return CUR&&CUR.familiar&&FAM_HEAR.has(CUR.familiar.kind)?6:2;}
 function famInRange(){return !SCOUT||Math.hypot(SCOUT.x-tok.x,SCOUT.y-tok.y)<=24;}
 function famRangeCheck(){const F=CUR&&CUR.familiar;if(!F)return;const inR=famInRange();
-  if(inR&&F.away){F.away=false;CUR.hpMax=(+CUR.hpMax||0)+F.hp;CUR.hpCurrent=curHp()+F.hp;saveChar(CUR);logl('Your '+F.kind+' is back within 120 ft: +'+F.hp+' hit points.');hud();}
-  else if(!inR&&!F.away){F.away=true;CUR.hpMax=Math.max(1,(+CUR.hpMax||0)-F.hp);CUR.hpCurrent=Math.min(curHp()-F.hp,CUR.hpMax);saveChar(CUR);logl('Your '+F.kind+' is more than 120 ft away: −'+F.hp+' hit points until it returns.');hud();}}
+  if(inR&&F.away){F.away=false;CUR.hpMax=(+CUR.hpMax||0)+F.hpMax;CUR.hpCurrent=curHp()+F.hpMax;saveChar(CUR);logl('Your '+F.kind+' is back within 120 ft: +'+F.hpMax+' hit points.');hud();}
+  else if(!inR&&!F.away){F.away=true;CUR.hpMax=Math.max(1,(+CUR.hpMax||0)-F.hpMax);CUR.hpCurrent=Math.min(curHp()-F.hpMax,CUR.hpMax);saveChar(CUR);logl('Your '+F.kind+' is more than 120 ft away: −'+F.hpMax+' hit points until it returns.');hud();}}
+const famFlies=k=>/owl|hawk|raven|pseudodragon|imp/.test(k);
+const SCOUT_HINT='Click the ground to walk · click a building or door · right-drag to look around';
 function scoutToggle(){
   const F=CUR&&CUR.familiar;if(!F){toast('You have no familiar.');return;}
+  if(SCOUT){if(SCOUT.leg==='out'){scoutTurnBack('You call it back.');}else toast('Your '+F.kind+' is already on its way back.');return;}
   if(CB){toast('Not in a fight.');return;}
-  if(SCOUT){scoutRecall();return;}
-  cancelAnimationFrame(walking);path=[];SCOUT={x:tok.x+.5<S.cols?tok.x:tok.x,y:tok.y};visCache=null;follow=true;
-  $('hint').textContent='Scouting with your '+F.kind+' · click to send it · Familiar (8) or Esc calls it back';
-  nar('Your '+F.kind+' '+(/owl|hawk|raven|pseudodragon|imp/.test(F.kind)?'takes wing':'slips away')+' to scout ahead.');famBtn();draw();
+  if(SCOUT_PICK){SCOUT_PICK=false;$('hint').textContent=SCOUT_HINT;famBtn();return;}
+  SCOUT_PICK=true;$('hint').textContent='Click where to send your '+F.kind+' — it goes, looks and listens, and comes back to tell you · Esc cancels';famBtn();
 }
-function scoutRecall(quiet){
-  if(!SCOUT)return;const F=CUR.familiar;SCOUT=null;visCache=null;follow=true;cancelAnimationFrame(walking);
-  famRangeCheck();$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';
-  if(!quiet&&F)nar('Your '+F.kind+' returns to you.');famBtn();hud();draw();
+function scoutSend(tx,ty){
+  const F=CUR.familiar;SCOUT_PICK=false;$('hint').textContent=SCOUT_HINT;
+  const sx=Math.floor(tok.x),sy=Math.floor(tok.y),gx=Math.floor(tx),gy=Math.floor(ty);
+  if(gx<0||gy<0||gx>=S.cols||gy>=S.rows){famBtn();return;}
+  const fc=foeCells(),p=findPath(sx,sy,gx,gy,false,(x,y)=>fc.has(x+','+y));
+  if(!p||!p.length){toast('Your '+F.kind+' can’t get there.');famBtn();return;}
+  SCOUT={x:tok.x,y:tok.y,path:p,leg:'out',dest:[gx+.5,gy+.5],seen:new Map(),heard:new Map(),doors:new Set(),rooms:[],cut:null,poly:null,last:0,raf:0};
+  nar('Your '+F.kind+' '+(famFlies(F.kind)?'takes wing':'slips away')+' to scout ahead.');famBtn();scoutLook();scoutRun();
 }
-function scoutMove(tx,ty){
-  const p=findPath(Math.floor(SCOUT.x),Math.floor(SCOUT.y),Math.floor(tx),Math.floor(ty));
-  if(!p||!p.length){toast('Your '+CUR.familiar.kind+' can’t get there.');return;}
-  cancelAnimationFrame(walking);let last=performance.now();
-  const step=now=>{if(!SCOUT||!p.length){if(SCOUT){famRangeCheck();draw();}return;}const [nx,ny]=p[0],gx=nx+.5,gy=ny+.5,dx=gx-SCOUT.x,dy=gy-SCOUT.y,dd=Math.hypot(dx,dy),sp=Math.max(0,(now-last)/1000*10);last=now;
-    if(dd<=sp||dd<1e-6){SCOUT.x=gx;SCOUT.y=gy;p.shift();}else{SCOUT.x+=dx/dd*sp;SCOUT.y+=dy/dd*sp;}visCache=null;draw();walking=requestAnimationFrame(step);};
-  walking=requestAnimationFrame(step);
+function foeCells(){const s=new Set();FOES.forEach(f=>{if(alive(f))s.add(Math.floor(f.x)+','+Math.floor(f.y));});return s;}
+function scoutRun(){
+  cancelAnimationFrame(SCOUT.raf);SCOUT.last=performance.now();
+  const step=now=>{const T=SCOUT;if(!T||!CUR.familiar)return;
+    const dt=Math.max(0,(now-T.last)/1000);T.last=now;
+    if(CB){T.raf=requestAnimationFrame(step);return;}                       // a fight holds it where it is
+    if(T.leg==='home'&&Math.hypot(tok.x-T.x,tok.y-T.y)<=1.2){scoutArrive();return;}
+    if(!T.path.length){
+      if(T.leg==='out'){scoutTurnBack(null);T.raf=requestAnimationFrame(step);return;}
+      const p=findPath(Math.floor(T.x),Math.floor(T.y),Math.floor(tok.x),Math.floor(tok.y));if(!p||!p.length){scoutArrive();return;}T.path=p;}
+    const [nx,ny]=T.path[0],gx=nx+.5,gy=ny+.5,dx=gx-T.x,dy=gy-T.y,dd=Math.hypot(dx,dy),sp=dt*10;
+    if(dd<=sp||dd<1e-6){T.x=gx;T.y=gy;T.path.shift();scoutLook();if(!SCOUT)return;famRangeCheck();
+      if(T.leg==='out'&&scoutDanger())return;}
+    else{T.x+=dx/dd*sp;T.y+=dy/dd*sp;}
+    draw();T.raf=requestAnimationFrame(step);};
+  SCOUT.raf=requestAnimationFrame(step);
+}
+function scoutTurnBack(why){const T=SCOUT;if(!T)return;T.leg='home';T.path=[];if(why)T.cut=why;famBtn();}
+// what it sees and hears from where it is now
+function scoutLook(){const T=SCOUT;if(!T)return;const poly=visPoly(T.x,T.y,60),dark=famSightSq();
+  const sees=(x,y)=>{const dd=Math.hypot(x-T.x,y-T.y);if(dd<=1.6)return true;if(!(poly.length>2&&pip(x,y,poly)))return false;return litAt(x,y)||dd<=dark;};
+  FOES.forEach(f=>{if(!alive(f)||f.surrendered)return;
+    if(sees(f.x,f.y)){const r=T.seen.get(f.gid)||{ids:new Set(),names:new Map(),x:f.x,y:f.y,asleep:true};r.ids.add(f);r.names.set(f,f.name);if(!f.asleep)r.asleep=false;r.x=f.x;r.y=f.y;T.seen.set(f.gid,r);T.heard.delete(f.gid);return;}
+    if(T.seen.has(f.gid)||f.asleep||(f.M.mindless&&!f.M.undead))return;                 // oozes and sleepers make no sound
+    if(Math.hypot(f.x-T.x,f.y-T.y)<=famHearSq()){const h=T.heard.get(f.gid)||{n:0,voices:false,x:f.x,y:f.y,ids:new Set()};if(!h.ids.has(f)){h.ids.add(f);h.n++;}if(f.M.person)h.voices=true;T.heard.set(f.gid,h);}});
+  S.doors.forEach(d=>{if(d.kind==='window'||doorState[d.id])return;const [mx,my]=doorMid(d);if(Math.hypot(mx-T.x,my-T.y)<=8&&sees(mx,my))T.doors.add(d);});
+  const b=bldgAt(T.x,T.y),nm=b!=null&&S.rooms&&S.rooms.names?S.rooms.names[b]:null;if(nm&&!T.rooms.includes(nm))T.rooms.push(nm);
+}
+// a foe it comes within reach of strikes at it once; whatever happens, it turns for home
+function scoutDanger(){const T=SCOUT,F=CUR.familiar;
+  const f=FOES.find(f=>alive(f)&&!f.surrendered&&!f.asleep&&!f.prone&&f.M.attacks&&f.M.attacks.length&&Math.hypot(f.x-T.x,f.y-T.y)<=1.6&&(litAt(T.x,T.y)||f.M.infravision||f.M.mindless));
+  if(!f)return false;const a=f.M.attacks[0],need=matrixNeed(monThac0(f.M),F.ac||7),r=d(20),nm=f.name.toLowerCase(),An=cap(famArticle(nm));
+  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));F.hp=Math.max(0,F.hp-n);
+    logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': hit, '+n+' damage ('+F.hp+'/'+F.hpMax+' left). <span class="sys">d20 '+r+', needs '+need+'</span>');
+    if(F.hp<=0){nar('Far off, through the bond, you feel your '+F.kind+' die.');familiarDies();return true;}
+    saveChar(CUR);scoutTurnBack(An+' '+nm+' struck at it, and it fled, hurt.');}
+  else{logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');scoutTurnBack(An+' '+nm+' struck at it, and it fled.');}
+  hud();draw();return false;
+}
+function scoutArrive(){const T=SCOUT,F=CUR.familiar;if(!T)return;cancelAnimationFrame(T.raf);SCOUT=null;famRangeCheck();famBtn();
+  if(F)scoutReport(T,F);hud();draw();}
+// recall at once (a new scene, its death, the GM): it reports what it has
+function scoutRecall(quiet){if(SCOUT_PICK){SCOUT_PICK=false;if($('hint'))$('hint').textContent=SCOUT_HINT;}
+  const T=SCOUT,F=CUR&&CUR.familiar;if(!T)return;cancelAnimationFrame(T.raf);SCOUT=null;famRangeCheck();famBtn();
+  if(!quiet&&F)scoutReport(T,F);draw();}
+const COUNTW=n=>n===1?'a':n===2?'two':n===3?'three':n<=6?'several':'many';
+const plural=s=>/(s|x|ch|sh)$/.test(s)?s+'es':/[^aeiou]y$/.test(s)?s.slice(0,-1)+'ies':s+'s';
+function compass(x,y){const dx=x-tok.x,dy=y-tok.y,ft=Math.max(10,Math.round(Math.hypot(dx,dy)*(S.ftPerSquare||5)/10)*10);
+  const dirs=['east','south-east','south','south-west','west','north-west','north','north-east'],i=((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8;
+  return 'about '+ft+' ft to the '+dirs[i];}
+function scoutReport(T,F){
+  const out=[];
+  T.seen.forEach(r=>{const by=new Map();r.ids.forEach(f=>{const k=f.name.toLowerCase();by.set(k,(by.get(k)||0)+1);});
+    const what=[...by].map(([k,n])=>n===1?famArticle(k)+' '+k:COUNTW(n)+' '+plural(k)).join(' and ');
+    const b=bldgAt(r.x,r.y),nm=b!=null&&S.rooms&&S.rooms.names?S.rooms.names[b]:null;
+    out.push(cap(what)+', '+compass(r.x,r.y)+(nm?', in the '+nm:'')+(r.asleep?' — asleep':'')+'.');});
+  T.heard.forEach(h=>out.push('It '+(F.kind==='weasel'?'heard and smelled':'heard')+' '+(h.voices?(h.n>1?'voices':'a voice'):(h.n>1?'several things moving':'something moving'))+', '+compass(h.x,h.y)+', out of its sight.'));
+  if(T.doors.size)out.push(T.doors.size===1?'It found a closed door, '+compass(...doorMid([...T.doors][0]))+'.':'It found '+COUNTW(T.doors.size).replace(/^a$/,'one')+' closed doors.');
+  if(T.rooms.length)out.push('It passed through the '+T.rooms.join(', the ')+'.');
+  const head='Your '+F.kind+' is back'+(T.cut?' — '+T.cut.charAt(0).toLowerCase()+T.cut.slice(1).replace(/\.$/,'')+'':'')+'. ';
+  if(!out.length){nar(head+'It found nothing to report.');return;}
+  nar(head+'It tells you what it found.');logl('<b>Your '+ESC(F.kind)+' reports:</b> '+out.map(ESC).join(' '));
 }
 function famBtn(){const b=document.querySelector('[data-act="familiar"]');if(!b)return;const F=CUR&&CUR.familiar;b.style.display=F?'':'none';
-  const t=b.querySelector('.lbl');if(t)t.textContent=SCOUT?'Recall':'Familiar';b.classList.toggle('lit',!!SCOUT);}
-function drawScout(z){if(!SCOUT||!CUR.familiar)return;const [X,Y]=w2s(SCOUT.x,SCOUT.y),r=Math.max(9,z*.3);ctx.save();
+  const t=b.querySelector('.lbl');if(t)t.textContent=SCOUT?(SCOUT.leg==='out'?'Call back':'Returning'):SCOUT_PICK?'Pick a place':'Scout';b.classList.toggle('lit',!!SCOUT||SCOUT_PICK);}
+function drawScout(z){if(!SCOUT||!CUR.familiar||!canSee(SCOUT.x,SCOUT.y))return;const [X,Y]=w2s(SCOUT.x,SCOUT.y),r=Math.max(9,z*.3);ctx.save();
   ctx.shadowColor='rgba(201,160,232,.8)';ctx.shadowBlur=12;ctx.fillStyle='#2d2340';ctx.strokeStyle='#c9a0e8';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.shadowBlur=0;
   ctx.font=Math.round(r*1.2)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(FAM_ICON[CUR.familiar.kind]||'✦',X,Y+1);ctx.restore();}
+// with the familiar beside you: its ears warn you of foes close by beyond a wall or door (once for each group), and a
+// group heard that way cannot surprise you
+let famHeard=new Set();
+function famListen(){if(!famWithYou()||!FAM_HEAR.has(CUR.familiar.kind)||CB)return;const F=CUR.familiar;
+  for(const f of FOES){if(!alive(f)||f.surrendered||f.asleep||(f.M.mindless&&!f.M.undead)||famHeard.has(f.gid))continue;
+    if(Math.hypot(f.x-tok.x,f.y-tok.y)>6||canSee(f.x,f.y))continue;famHeard.add(f.gid);
+    nar('Your '+F.kind+'’s '+(F.kind==='weasel'?'nose and ears':'ears')+' catch '+(f.M.person?'voices':'something moving')+' close by, beyond a wall or door — '+compass(f.x,f.y)+'.');return;}}
 function famLine(){const F=CUR&&CUR.familiar;return F?'<br><span style="color:#c9a0e8">●</span> '+cap(F.kind)+' <span style="color:var(--tx4);font-size:12px">familiar</span> '+F.hp+'/'+F.hpMax:'';}
 function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
