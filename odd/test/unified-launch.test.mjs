@@ -49,7 +49,8 @@ test("the referee and the players get the same stage: the scene, with a player's
   before(code, "if (PLAYER && renderPlayerOnboarding(el, g, uid))", "lobby.view = defaultScene(uid)", "a player's welcome and first roll come before the scene");
   assert.match(code, /if \(lobby\.view\) \{ renderWorldStage\(el, g, uid\); return; \}/, "both roles see the scene");
   assert.match(code, /if \(lobby\.view\?\.dungeon && !PLAYER\)/, "a dungeon draft is the referee's alone");
-  assert.match(body("defaultScene"), /if \(!PLAYER\) return \{ id: null/, "the referee opens on the kingdom map");
+  assert.match(body("defaultScene"), /if \(!PLAYER && !mine\.length\) return \{ id: null/, "a referee with no characters of his own opens on the kingdom map");
+  assert.match(body("defaultScene"), /c\.owner === uid/, "a referee's own characters, by owner, not every character he may see");
 });
 
 test("the sidebar is five tabs, Fights folded into the Tracker (approved mockup 18 Nov 2026)", () => {

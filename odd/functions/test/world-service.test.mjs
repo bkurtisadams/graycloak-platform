@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import * as rules from "../../../packages/odd-chainmail-rules/index.js";
 import { createCharacterService } from "../character-service.mjs";
 import { createWorldService, worldPaths } from "../world-service.mjs";
+import { createFightService } from "../fight-service.mjs";
 
 function memoryStore() {
   const docs = new Map(), copy = (v) => structuredClone(v);
@@ -24,13 +25,14 @@ function memoryStore() {
 }
 
 /** A game with Kurt refereeing, Bob and Ann playing, Bob's Brom finished; dice are scripted per call. */
-function game({ dice = [] } = {}) {
+function game({ dice = [], withFights = false } = {}) {
   const store = memoryStore();
   store.docs.set("oddCampaigns/c1", { refereeUid: "kurt", referees: [], members: ["kurt", "bob", "ann"], people: { kurt: { name: "Kurt" }, bob: { name: "Bob" }, ann: { name: "Ann" } }, day: 1 });
   let n = 0, i = 0;
   const rollDie = (sides) => { const v = dice[i++]; return v == null ? Math.min(4, sides) : Math.min(v, sides); };
   const roster = createCharacterService({ rules, store, now: () => 1000, rollDie: () => 4, newId: () => `ch${++n}` });
-  const world = createWorldService({ rules, store, now: () => 1000, rollDie });
+  const fights = withFights ? createFightService({ rules, store, newSeed: () => 7, resolveUser: async () => null, rollDie }) : null;
+  const world = createWorldService({ rules, store, now: () => 1000, rollDie, fights });
   const rcall = (uid, data) => roster.handle({ uid, data: { cid: "c1", ...data } });
   const call = (uid, data) => world.handle({ uid, data: { cid: "c1", ...data } });
   const setDice = (...v) => { dice = v; i = 0; };
@@ -211,13 +213,35 @@ test("the meeting: a failed evasion is pursued; parley rolls the reaction; stand
   // another meeting, this time parley: reaction 2d6 = 4 + 5 = 9 positive
   let r = (await walkDay(g, "bob", id, { dir: "N" }, [6], MEET)).c; assert.equal(r?.encounter?.kind, "Goblins", r?.error);
   g.setDice(4, 5);
-  r = await g.call("bob", { op: "parley", id }); assert.equal(r.ok, true, r.error); assert.equal(r.reaction, "positive");
-  assert.equal(ch().doing, "encounter", "still the referee's to resolve"); assert.equal(ch().encounter.outcome, "parley");
-  assert.equal((await g.call("bob", { op: "evade", ids: [id] })).code, "bad-request", "one choice");
-  assert.equal((await g.call("kurt", { op: "resolve", id })).ok, true); assert.equal(ch().doing, "road");
+  r = await g.call("bob", { op: "parley", id }); assert.equal(r.ok, true, r.error); assert.equal(r.reaction, "positive"); assert.equal(r.outcome, "friendly");
+  assert.equal(ch().doing, "road", "friendly: they let the party go on"); assert.equal(ch().encounter, null); assert.equal(ch().lastEncounter.outcome, "friendly");
   // stand
   r = (await walkDay(g, "bob", id, { dir: "N" }, [6], MEET)).c; assert.equal(r?.encounter?.kind, "Goblins", r?.error);
   r = await g.call("bob", { op: "stand", id }); assert.equal(r.outcome, "stand"); assert.equal(ch().encounter.choice, "stand");
+  assert.equal(r.fid, null, "no fight service here"); assert.match(ch().encounter.waits, /fight service/);
+});
+
+test("the meeting outdoors (6 Dec 2026): a hostile hail opens the fight; wary leaves run or stand; stand opens it", async () => {
+  const g = game({ withFights: true }); const id = await brom(g); const ann = await brom(g, "bob", "Ann");
+  assert.equal((await g.call("bob", { op: "party", ids: [id, ann] })).ok, true);
+  const ch = () => g.store.docs.get(`oddCampaigns/c1/characters/${id}`);
+  let r = (await walkDay(g, "bob", id, { dir: "NE" }, [1], MEET)).c; assert.equal(r?.encounter?.kind, "Goblins", r?.error);
+  g.setDice(1, 2); // 2d6 = 3: negative
+  r = await g.call("bob", { op: "parley", id }); assert.equal(r.ok, true, r.error); assert.equal(r.reaction, "negative"); assert.equal(r.outcome, "attacked");
+  assert.ok(r.fid, "the game opened the fight"); assert.equal(g.store.docs.get("oddCampaigns/c1").live.fid, r.fid);
+  const st = g.store.docs.get(`oddCampaigns/c1/fights/${r.fid}/server/state`);
+  assert.ok(st, "the fight's state is stored");
+  const figs = st.state?.figures ?? st.figures;
+  assert.equal(figs.filter((f) => f.side === "A").length, 2, "both of the party"); assert.ok(figs.some((f) => f.side === "B" && f.monsterKey === "goblin"), "the goblins");
+  assert.ok(figs.filter((f) => f.side === "A").every((f) => f.placed && f.x < figs.find((b) => b.side === "B").x), "the party to the west of them");
+  assert.equal(ch().encounter.fid, r.fid); assert.equal((await g.call("bob", { op: "stand", id })).code, "bad-request", "the fight is on already");
+  // a fresh game: wary, then stand
+  const g2 = game({ withFights: true }); const id2 = await brom(g2);
+  r = (await walkDay(g2, "bob", id2, { dir: "NE" }, [1], MEET)).c; assert.equal(r?.encounter?.kind, "Goblins");
+  g2.setDice(3, 4); // 7: uncertain
+  r = await g2.call("bob", { op: "parley", id: id2 }); assert.equal(r.outcome, "wary");
+  assert.equal((await g2.call("bob", { op: "parley", id: id2 })).code, "bad-request", "one hail");
+  r = await g2.call("bob", { op: "stand", id: id2 }); assert.equal(r.ok, true, r.error); assert.ok(r.fid, "standing opens the fight");
 });
 
 test("a titled man on the road (Book III): the Lord's band is rolled at the meeting and waits for the fight", async () => {
