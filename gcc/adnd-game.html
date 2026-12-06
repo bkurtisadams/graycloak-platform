@@ -247,6 +247,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-retinue.js?v=753a4e65"></script>
 <script>
 // adnd-game.html v0.9.8 — 2026-12-05
+// v0.10.0: extra attacks (OSRIC 3.0 PG 1.3.4.3, 1.3.8.3, 1.3.9.3): melee attack combination 3/2 and 2/1 in segments 1 and 10;
+//          heroic assault from 2nd level on foes with under 8 possible hit points; mighty blow from 8th; monk open-hand
+//          damage and attacks by Table 1.3.7.4A.
 // v0.9.9: scouting by report (GM ruling Dec 2026): Scout (8), click a place; the familiar goes, looks and listens, comes back
 //         and tells you what it found; the map stays on you. A foe it comes within reach of strikes at it once and it flees.
 //         With you: owl and cat lend night vision (60 ft), owl/cat/weasel hearing warns of foes beyond walls (and those can't
@@ -302,7 +305,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.9.9';
+window.GCC_VERSION='adnd-game v0.10.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -913,6 +916,7 @@ function weaponDef(w){
 function dmgExpr(arr){return arr?arr[0]+'d'+arr[1]+(arr[2]?'+'+arr[2]:''):null;}
 function wieldIdx(){const n=weaponList().length;return Math.max(0,Math.min(n-1,+CUR.wieldIdx||0));}
 function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w)||{};
+  if(w.name==='Fists'&&CUR&&isMonk()){const r=monkRow();return {name:'Open hand',twoHand:false,ranged:false,dmg:r.dmg,dmgL:r.dmg,range:null,ammo:null,rof:1,verb:'strikes',magic:0};}
   return {name:w.name,twoHand:!!D.twoHand,ranged:!!D.ranged,dmg:dmgExpr(D.damage)||w.dmg||'1d6',dmgL:dmgExpr(D.damageL)||dmgExpr(D.damage)||w.dmg||'1d6',range:D.range||null,ammo:D.ammoType||null,rof:D.rof||1,verb:D.verb||'attacks',magic:magicOf(w.name)};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
 function ammoCount(type){const re={arrow:/arrow/i,bolt:/bolt/i,sling_bullet:/bullet|stone/i}[type];return re?(CUR.items||[]).filter(i=>re.test(i.name||'')).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
@@ -1087,19 +1091,27 @@ function newRound(){
   // initiative: d6 a side, the segment you act in (low is better). A missile weapon in hand moves you by your Dexterity.
   const a=d(6),b=d(6),w=curWeapon(),mi=w.ranged?(dexProf().missileAdjustment||0):0,pcSeg=Math.max(1,a-mi);
   CB.init={pc:a,foe:b,pcSeg,foeSeg:b};
-  const order=[];order.push({seg:pcSeg,pc:true});
+  CB.macStruck=false;CB.heroicDone=false;CB.mac2=false;CB.heroicOnly=false;const mac=macRound(),order=[];CB.init.mac=mac;
+  if(mac){order.push({seg:1,pc:true,mac:1});order.push({seg:pcSeg,allies:true});order.push({seg:10,pc:true,mac:2});}
+  else{order.push({seg:pcSeg,pc:true});if(pcSeg>1&&heroicReady())order.push({seg:1,pc:true,heroic:true});}
   const early=CB.foes.filter(f=>fighting(f)&&!f.M.actsLast),late=CB.foes.filter(f=>fighting(f)&&f.M.actsLast);
   if(early.length)order.push({seg:b,foes:early});if(late.length)order.push({seg:10,foes:late});
-  order.sort((x,y)=>x.seg-y.seg||(x.pc?-1:1));CB.order=order;
+  order.sort((x,y)=>x.seg-y.seg||((x.pc||x.allies)?-1:1)||(x.pc?-1:1));CB.order=order;
   sys('Round '+CB.round+' — initiative: you <b>'+a+'</b>'+(mi?' (bow in hand, Dexterity '+(mi>0?'−':'+')+Math.abs(mi)+' → segment '+pcSeg+')':'')+', '+ESC(CB.group.name)+' <b>'+b+'</b>. '+
-    (pcSeg<b?'You act first.':pcSeg>b?'They act first.':'Same segment — blows land together.')+(late.length?' Zombies always act last.':''));
+    (mac?'Melee attack combination: you strike in segments 1 and 10.':pcSeg<b?'You act first.':pcSeg>b?'They act first.':'Same segment — blows land together.')+(late.length?' Zombies always act last.':'')+(order.some(o=>o.heroic)?' You may make a heroic assault in segment 1.':''));
   renderInit();hud();runOrder(0);
 }
 function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
   const st=CB.order[i];if(!st.pc){resolvePending(st.seg);if(endCheck())return;}CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
-  if(st.pc){CB.after=()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);}
+  if(st.allies){if(CB.pcOut){runOrder(i+1);return;}alliesAct(false,()=>runOrder(i+1));return;}
+  if(st.pc&&st.mac===2){
+    if(!CB.macStruck||CB.heroicDone||CB.pcOut||curHp()<=0){runOrder(i+1);return;}
+    if(!CB.foes.some(f=>fighting(f)&&canReach(f,ME0)&&!CB.pcNoAtk.has(f))){sys('Segment 10: no foe in reach for your second attack.');runOrder(i+1);return;}
+    CB.pcDone=false;CB.mac2=true;CB.after=()=>{if(CB)CB.mac2=false;runOrder(i+1);};playerTurn(false);sys('Segment 10: your second attack.');return;}
+  if(st.pc&&st.heroic){if(CB.pcOut||CB.pcDone||!heroicReady()){runOrder(i+1);return;}CB.heroicOnly=true;CB.after=()=>runOrder(i+1);playerTurn(false);return;}
+  if(st.pc){CB.after=st.mac===1?()=>runOrder(i+1):()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);}
   else foesAct(st.foes,()=>runOrder(i+1),false);
 }
 function playerTurn(surprise){
@@ -1244,8 +1256,9 @@ function combatClick(x,y){
   if(CB.aim){aimClick(x,y);return;}
   if(HT()){henchClick(x,y);return;}
   const f=foeAt(x,y);
-  if(f){CB.target=f;renderTarget();draw();if(CB.phase==='pc')pcAttack(f);else toast('Target: '+f.name+'. Wait for your turn.');return;}
+  if(f){CB.target=f;renderTarget();draw();if(CB.phase==='pc'&&!CB.heroicOnly)pcAttack(f);else if(CB.phase!=='pc')toast('Target: '+f.name+'. Wait for your turn.');return;}
   if(foeAt(x,y,true))return;
+  if(CB.heroicOnly||CB.mac2){toast(CB.mac2?'Your second attack comes without moving.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
   walkTo(x,y);
 }
 function chargePlan(f){
@@ -1263,7 +1276,9 @@ function attackMode(f){
 }
 function pcAttack(f,force){
   if(!CB||CB.phase!=='pc')return;f=f||CB.target;if(!f||!fighting(f)){toast('Pick a foe — click one on the map.');return;}
+  if(CB.heroicOnly){toast('Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
   const w=curWeapon();
+  if(CB.mac2){if(w.ranged){toast('Your second attack is a melee attack.');return;}if(!canReach(f,ME0)||CB.pcNoAtk.has(f)){toast('Your second attack: pick a foe within reach.');return;}}
   if(w.ranged){
     if(CB.moved){toast('You cannot move and shoot in the same round.');return;}
     if(engagedFoes().length&&!engagedFoes().includes(f)){}
@@ -1289,23 +1304,61 @@ function pcAttack(f,force){
   animateTo(go,()=>{if(!CB)return;if(canReach(f,ME0)){CB.noAtkOnPc.add(f);logl('You close in ('+ft+' ft). No attack this round — and it cannot strike you until next round.');}
     else logl('You move '+ft+' ft toward it.');afterPlayer();});
 }
+// ── extra attacks (OSRIC 3.0 PG 1.3.4.3 fighter, 1.3.8.3 paladin, 1.3.9.3 ranger, Table 1.3.7.4A monk) ──
+// Melee Attack Combination: 3/2 (fighter and paladin from 7th, ranger from 8th) strikes in segments 1 and 10 of one round,
+// then on initiative the next round, and over again; 2/1 (fighter and paladin 13th, ranger 15th) strikes in segments 1 and
+// 10 every round. The second strike comes only if you struck in melee in segment 1. Weapon specialisation (optional rule)
+// is not in the game yet. Heroic Assault (2nd level on): in segment 1, one attack for each level, each on a different foe
+// in reach that could not have had 8 or more hit points; nothing else that round. Mighty Blow (8th level on): when the roll
+// you need is below zero, that much is added to the damage. Monks: open-hand damage and attacks by Table 1.3.7.4A.
+const pcClass=()=>String(CUR.characterClass||'').toLowerCase();
+const pcLvl=()=>parseInt(CUR.level,10)||1;
+function macRate(){const c=pcClass(),L=pcLvl();if(/fighter|paladin/.test(c))return L>=13?2:L>=7?1.5:1;if(/ranger/.test(c))return L>=15?2:L>=8?1.5:1;return 1;}
+const macRound=()=>{const r=macRate(),w=curWeapon();return !w.ranged&&(r===2||(r===1.5&&CB.round%2===1));};
+const heroicLvl=()=>/fighter|paladin|ranger/.test(pcClass())&&pcLvl()>=2;
+const mightyOK=()=>/fighter|paladin|ranger/.test(pcClass())&&pcLvl()>=8;
+function maxHpOf(M){if(M.hp){const m=String(M.hp).match(/^(\d+)(?:d(\d+))?(?:\s*([+-])\s*(\d+))?$/);if(m)return (m[2]?+m[1]*+m[2]:+m[1])+(m[3]?(m[3]==='+'?1:-1)*+m[4]:0);}
+  const h=M.hd||{};return Math.max(1,(+h.hitDice||0))*8+(h.modifier==='plus'?+h.bonus||0:h.modifier==='minus'?-(+h.bonus||0):0)-(+h.hitDice?0:4);}
+const heroicTarget=f=>maxHpOf(f.M)<8;
+function heroicTargets(){return CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)&&heroicTarget(f)&&!CB.pcNoAtk.has(f)).sort((a,b)=>dist(a,ME())-dist(b,ME()));}
+const heroicReady=()=>!!CB&&heroicLvl()&&!curWeapon().ranged&&!CB.moved&&!CB.heroicDone&&!CB.mac2&&heroicTargets().length>0;
+function heroicAssault(){
+  if(!CB||CB.phase!=='pc'||!heroicReady()){toast('No heroic assault now.');return;}
+  const w=curWeapon(),T=heroicTargets().slice(0,pcLvl());CB.heroicDone=true;CB.macStruck=false;
+  sys('Heroic assault, segment 1: up to '+pcLvl()+' attacks, one each on foes in reach that have under 8 hit points.');
+  T.forEach(f=>{if(fighting(f))resolvePcAttack(f,w,{one:true});});
+  CB.heroicOnly=false;afterPlayer();
+}
+function pcWait(){logl('You wait for your initiative.');CB.heroicOnly=false;CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;go&&setTimeout(go,150);}
+// monk open hand (Table 1.3.7.4A): attacks a round, and the d20 roll that earns one more
+const MONK_OPEN=[[1,0,'1d3'],[1,0,'1d4'],[1,0,'1d6'],[1,16,'1d6'],[1,16,'1d6+1'],[1,11,'1d6+1'],[1,11,'1d6+2'],[1,11,'2d6'],[2,0,'2d6+1'],[2,0,'2d6+1'],
+  [2,13,'2d6+2'],[2,13,'3d6'],[2,13,'3d6+1'],[3,0,'3d6+1'],[3,0,'4d6'],[4,0,'5d6'],[4,0,'6d6']];
+const isMonk=()=>/monk/.test(pcClass());
+const monkRow=()=>{const r=MONK_OPEN[Math.min(17,pcLvl())-1];return {n:r[0],extra:r[1],dmg:r[2]};};
+const monkOpen=w=>isMonk()&&w.name==='Open hand';
+function nextInReach(t){if(t&&fighting(t))return t;return CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)&&!CB.pcNoAtk.has(f)).sort((a,b)=>dist(a,ME())-dist(b,ME()))[0]||null;}
 function resolvePcAttack(f,w,o){
-  o=o||{};const shots=w.ranged?Math.min(w.rof||1,2):1,sp=strProf();
-  for(let s=0;s<shots&&fighting(f);s++){
-    if(f.asleep&&!w.ranged){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');break;}
-    if(w.ranged){const it=ammoItem(w.ammo);if(!it)break;useAmmo(it);}
+  o=o||{};const shots=w.ranged?Math.min(w.rof||1,2):1;if(!w.ranged&&CB)CB.macStruck=true;
+  if(monkOpen(w)&&!o.one){const row=monkRow(),rolls=[];let t=f;
+    for(let s=0;s<row.n;s++){t=nextInReach(t);if(!t)break;const r=strikeOnce(t,w,o);if(r==null)break;rolls.push(r);}
+    if(row.extra&&rolls.some(r=>r>=row.extra)){t=nextInReach(t);if(t){sys('A roll of '+row.extra+' or better: one more blow (Table 1.3.7.4A).');strikeOnce(t,w,o);}}}
+  else for(let s=0;s<shots&&fighting(f);s++){if(strikeOnce(f,w,o)==null)break;}
+  saveChar(CUR);moraleCheck(f.gid);if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();
+}
+// one attack roll; returns the d20, or null when nothing was rolled
+function strikeOnce(f,w,o){const sp=strProf();
+    if(f.asleep&&!w.ranged){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
+    if(w.ranged){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
     const th=pcToHit(f,w);if(o.charge){th.mod+=2;th.parts.push([2,'charge']);}if(o.flee){th.mod+=4;th.parts.push([4,'fleeing foe']);}
     const r=d(20),tot=r+th.mod,hit=tot>=th.need,modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+f.M.ac+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
-      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,tot2=Math.max(1,base+sd+w.magic);
+      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,tot2=Math.max(1,base+sd+w.magic+mb);
       f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}if(!slain&&f.asleep){f.asleep=false;sys('The '+ESC(f.name.toLowerCase())+' wakes.');}
-      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+((sd||w.magic)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
+      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||mb)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
-    card(html);
-  }
-  saveChar(CUR);moraleCheck(f.gid);if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();
+    card(html);return r;
 }
 function woundWord(f){const p=f.hp/f.hpMax;return p>=1?'unhurt':p>.5?'wounded':p>0?'badly wounded':'down';}
 // ── morale (1.6.8): at most two checks a battle; fail by up to 50 and they retreat, by 51 or more they surrender ──
@@ -1427,7 +1480,7 @@ function renderInit(){
   const mine=CB.phase==='pc'||CB.phase==='moving';
   let head,info,order;
   if(CB.inSurprise){head='Surprise · segment '+CB.sseg;info='You surprised '+CB.sur.pc+' · '+ESC(CB.group.name)+' '+CB.sur.foe;order=CB.sseg>CB.sur.pc?me+(CB.sseg>CB.sur.foe?arr+fs:''):fs;}
-  else{const I=CB.init||{};head='Round '+CB.round;info='Segments: <b style="color:var(--gold)">you '+I.pcSeg+'</b> · '+ESC(CB.group.name)+' '+I.foeSeg;order=(I.pcSeg<=I.foeSeg?me+arr+fs:fs+arr+me);}
+  else{const I=CB.init||{};head='Round '+CB.round;info='Segments: <b style="color:var(--gold)">you '+(I.mac?'1 & 10':I.pcSeg)+'</b> · '+ESC(CB.group.name)+' '+I.foeSeg;order=(I.mac?me+arr+fs+arr+me:I.pcSeg<=I.foeSeg?me+arr+fs:fs+arr+me);}
   $('initbar').innerHTML='<span class="cz" style="font-weight:700;font-size:14px;color:#f4ead2">'+head+'</span><span class="sep"></span>'+
     '<span style="font-size:13px;color:var(--tx2)">'+info+'</span><span class="sep"></span>'+
     '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(HT()?ESC(aFirst(HT().a))+'’s turn':CB.pcOut?'Your company fights on':mine?'Your turn':CB.phase==='allies'?'Your company':'Their turn')+(CB.seg&&!CB.inSurprise?' · segment '+CB.seg:'')+'</span>';
@@ -1463,8 +1516,11 @@ function renderTarget(){
     '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
     '<div style="font-size:13px;color:var(--tx2)">With <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
     '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd)*5+' ft away')+' · you need <b style="color:#f4ead2">'+th.need+'</b> to hit'+(th.mod?' ('+(th.mod>0?'+':'')+th.mod+' to your roll)':'')+'</div>'+
-    (mode==='charge'?'<div style="display:flex;gap:6px;margin-top:2px"><button class="btn" data-tact="charge" style="flex:1">Charge (+2)</button><button class="btn" data-tact="close" style="flex:1">Close in</button></div>':'');
+    (mode==='charge'&&!CB.heroicOnly&&!CB.mac2?'<div style="display:flex;gap:6px;margin-top:2px"><button class="btn" data-tact="charge" style="flex:1">Charge (+2)</button><button class="btn" data-tact="close" style="flex:1">Close in</button></div>':'')+
+    (CB.phase==='pc'&&heroicReady()?'<button class="btn" data-heroic="1" style="margin-top:4px;width:100%" title="OSRIC 1.3.4.3: in segment 1, one attack for each of your levels, each on a different foe in reach that has under 8 hit points">Heroic assault · '+Math.min(pcLvl(),heroicTargets().length)+' foe'+(Math.min(pcLvl(),heroicTargets().length)>1?'s':'')+'</button>':'')+
+    (CB.heroicOnly?'<div style="font-size:12px;color:var(--tx3);margin-top:2px">Segment 1 — or press Space to wait for your initiative.</div>':CB.mac2?'<div style="font-size:12px;color:var(--tx3);margin-top:2px">Segment 10 — your second attack.</div>':'');
   el.querySelectorAll('[data-tact]').forEach(b=>b.onclick=()=>pcAttack(f,b.dataset.tact));
+  {const hb=el.querySelector('[data-heroic]');if(hb)hb.onclick=()=>heroicAssault();}
   el.classList.add('on');
 }
 let EXPLORE_BAR=null;
@@ -1490,12 +1546,14 @@ $('abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-cact]');if(!b||!CB)return;const a=b.dataset.cact;
   if(a==='use'){if(HT()){memberWin(HT().a);return;}openWin('inv');return;}
   if(a==='switch'){toggleWpick();return;}
-  if(a==='cast'){toggleSpick();return;}
+  if(a==='cast'){if(CB.phase==='pc'&&(CB.heroicOnly||CB.mac2)){toast(CB.mac2?'Segment 10: attack, or end your turn.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}toggleSpick();return;}
   if(CB.aim)cancelAim();
   if(CB.phase==='hench'){
     if(a==='attack')henchAttack(CB.target);else if(a==='parry')henchParry();else if(a==='flee')henchFallBack();
     else if(a==='end'){line(allyName(HT().a)+' holds.');henchEnd();}return;}
   if(CB.phase!=='pc'){toast('It is the foes’ turn — wait for yours.');return;}
+  if(CB.heroicOnly&&a==='end'){pcWait();return;}
+  if((CB.heroicOnly||CB.mac2)&&a!=='attack'&&a!=='end'){toast(CB.mac2?'Segment 10: attack, or end your turn.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
   if(a==='attack')pcAttack(CB.target);
   else if(a==='parry'){const n=Math.max(0,strProf().hitAdjustment);if(!n){toast('Parrying uses your Strength to-hit bonus, and you have none.');return;}CB.parry=true;logl('You parry: foes are −'+n+' to hit you in melee this round.');afterPlayer();}
   else if(a==='flee')pcFlee();
