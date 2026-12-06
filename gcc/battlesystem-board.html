@@ -18,7 +18,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.71.3</title>
+<title>Battlesystem — Battlefield · v0.71.4</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -810,7 +810,7 @@
   /* Player mode keeps the compact session banner plus the live Selected inspector. */
   body.player #btn-save, body.player #btn-load, body.player #btn-reset, body.player #btn-restart, body.player #btn-campaign, body.player #btn-board,
   body.player #btn-undo, body.player #btn-redo,
-  body.player #btn-melee-all, body.player #btn-aerial-pass, body.player #btn-magic, body.player #btn-pt,
+  body.player #btn-melee-all, body.player #btn-aerial-pass, body.player #btn-pt,
   body.player #btn-begin, body.player #btn-back-setup, body.player #btn-advance, body.player #btn-pass-move, body.player #btn-pass-flow, body.player #btn-elect-order, body.player #btn-automove,
   body.player #btn-net-share, body.player #btn-net-share-player, body.player #btn-privacy, body.player #btn-conditions { display:none !important; }
   body.player #spectate-panel { display:block; flex:0 0 auto; margin:8px 8px 0; }
@@ -1174,7 +1174,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.71.3';
+const SIM_VERSION = '0.71.4';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -11595,7 +11595,7 @@ function confirmMagicAimPoint(point){
     ${affected.length?`<div class="small" style="margin-top:7px">${affected.map(x=>`${esc(x.name)} · ${x.count} figure${x.count===1?'':'s'} touched`).join('<br>')}</div>`:''}</div>
     <div class="magic-use-actions"><button id="mag-aim-cancel" type="button">Cancel</button><button id="mag-aim-back" type="button">Aim again</button><button id="mag-aim-confirm" type="button" class="primary"${placementFailed?' disabled':''}>✦ ${placementFailed?'Choose clear point':failed?'Spend & fail':magicAim.opts.createKind&&magicAim.opts.createKind!=='none'?'Create troops':'Use magic'}</button></div>`;
   document.body.appendChild(dlg);const closeKeep=()=>{dlg.close();};dlg.querySelector('#mag-aim-cancel').onclick=()=>{cancelMagicAim();closeKeep();};dlg.querySelector('#mag-aim-back').onclick=()=>{closeKeep();renderBoard();};
-  dlg.querySelector('#mag-aim-confirm').onclick=()=>{const aim=magicAim;cancelMagicAim(false);const ok=applyMagicUse(u,target,aim.entry,{...aim.opts,geometry});closeKeep();if(!ok)renderAll();};
+  dlg.querySelector('#mag-aim-confirm').onclick=()=>{const aim=magicAim;cancelMagicAim(false);if(state.net.player){NET.sendMagic(u,null,aim.entry,'area',geometry.point);closeKeep();return;}const ok=applyMagicUse(u,target,aim.entry,{...aim.opts,geometry});closeKeep();if(!ok)renderAll();};
   dlg.addEventListener('close',()=>dlg.remove(),{once:true});dlg.showModal();renderBoard();return true;
 }
 const MAGIC_WINDOW_POS_KEY='bs-magic-window';                               // v0.44.14 local presentation preference only
@@ -11613,6 +11613,57 @@ function initMagicFloatingWindow(dlg){
   const onResize=()=>{const r=dlg.getBoundingClientRect(),p=clampPos(r.left,r.top);dlg.style.left=p.x+'px';dlg.style.top=p.y+'px';};window.addEventListener('resize',onResize);
   dlg.querySelectorAll('.magic-use-details').forEach(d=>d.addEventListener('toggle',()=>requestAnimationFrame(onResize)));
   dlg.addEventListener('close',()=>window.removeEventListener('resize',onResize),{once:true});restore();
+}
+function playerMagicStep(u) {
+  const step=activePhaseStep();
+  return !!u && !state.setup && step?.kind==='magic' && step.side===phaseActionSide(u,'magic');
+}
+function playerMagicOptions(u,entry,mode) {
+  const preset=magicUsePreset(entry,'',u)||{}, info=magic1411Preset(entry);
+  return {...preset,targetMode:mode,infoMode:info?.mode||'none',infoSide:u.side};
+}
+function openPlayerMagicDialog(u) {
+  if(!NET.controlsUnit(u)||!playerMagicStep(u)||!magicButtonState(u).ok)return;
+  const entries=magicRosterEntries(u), dlg=document.createElement('dialog');
+  dlg.className='magic-use-dialog';
+  dlg.innerHTML=`<div class="magic-use-head"><h3>Magic · ${esc(uName(u))}</h3></div>
+    <div class="magic-use-body"><label>Spell or ability <select data-entry></select></label>
+    <label>Target <select data-target></select></label><p data-status></p></div>
+    <div class="magic-use-actions"><button data-cancel>Cancel</button><button class="primary" data-use>Use magic</button></div>`;
+  const list=dlg.querySelector('[data-entry]'), targets=dlg.querySelector('[data-target]'), use=dlg.querySelector('[data-use]'), status=dlg.querySelector('[data-status]');
+  entries.forEach((e,i)=>list.add(new Option(e.name,i)));
+  const selection=()=>state.units.find(w=>String(w.id)===targets.value);
+  function refresh(reset) {
+    const e=entries[Number(list.value)], preset=playerMagicOptions(u,e,'self');
+    if(reset){
+      targets.replaceChildren(new Option('Self','self'),new Option('Point on board','area'),new Option('No target','none'));
+      for(const other of state.units.filter(w=>w!==u&&w.figures>0))targets.add(new Option(uName(other),other.id));
+      const mode=preset.infoMode==='detectPath'?'self':preset.defaultTarget||(preset.shape?'area':'self');
+      targets.value=mode==='target'?String(state.targetId):mode;
+      if(targets.selectedIndex<0)targets.selectedIndex=-1;
+      targets.disabled=!!preset.lockTargetMode&&mode!=='target'||preset.infoMode==='detectPath';
+    }
+    const mode=selection()?'target':targets.value, opts=playerMagicOptions(u,e,mode);
+    const st=magicUseState(u,selection()||null,e,opts);
+    use.disabled=!targets.value||!st.ok;
+    status.textContent=st.reason||'The DM board resolves the cast.';
+    use.textContent=mode==='area'?'Aim on board':'Use magic';
+  }
+  list.onchange=()=>refresh(true);targets.onchange=()=>refresh(false);
+  use.onclick=async()=>{
+    const e=entries[Number(list.value)], target=selection(), mode=target?'target':targets.value;
+    if(mode==='area'){
+      if(armMagicAim(u,e,playerMagicOptions(u,e,mode)))dlg.close();
+      else status.textContent='This area requires referee-defined geometry.';
+      return;
+    }
+    use.disabled=true;
+    if(await NET.sendMagic(u,target,e,mode))dlg.close();
+    else {refresh(false);status.textContent='Cast could not be sent. Check the connection and active step.';}
+  };
+  dlg.querySelector('[data-cancel]').onclick=()=>dlg.close();
+  dlg.addEventListener('close',()=>dlg.remove(),{once:true});
+  document.body.appendChild(dlg);refresh(true);dlg.showModal();
 }
 function openMagicUseDialog(u,target=null,opts={}) {
   illusionDepictionChoice='force';
@@ -11762,6 +11813,9 @@ function syncActions() {
   }
   if (state.net.player) {                                             // v0.69.0: a player board lights a verb only on a unit it controls
     const mine=!!a&&NET.controlsUnit(a);
+    mb.disabled=!mine||!playerMagicStep(a)||!mbs.ok;
+    mb.classList.toggle('ready',!mb.disabled);
+    mb.classList.toggle('parked',!playerMagicStep(a));
     for (const id of ['#btn-fire','#btn-melee','#btn-charge','#btn-rally']) { const b=$(id); if(!b) continue; if(!mine){ b.disabled=true; b.classList.remove('ready'); b.title=a?'not one of your units':'select one of your units'; } else if(!b.disabled) b.title=b.title||'posts the action to the GM board, which resolves it'; }
   }
   syncSituationalDock(a);                                             // v0.61.4
@@ -12563,7 +12617,7 @@ $('#pass-both-magic').onclick = () => passPhaseFlow(true);
 $('#btn-pass-mm').onclick = () => $('#btn-pass-flow').onclick && $('#btn-pass-flow').onclick();
 $('#btn-melee-all').onclick = () => { resolveAllPendingMelees(); };
 $('#btn-melee').onclick = () => { if(state.net.player){const [a,d]=selTarget();NET.sendAction('melee',a,d);return;} const [a, d] = selTarget(), pend=individualCombatPendingForPair(a,d); if(!pend&&targetIdsAll().length>1&&!isIndividual(a)&&selTargets()[1].every(x=>!isIndividual(x))){resolveMeleeAgainstTargets();return;} if(pend){const st=individualCombatContinuationState(pend);if(st.ok)continueIndividualCombat();else if(a)log('phase',`${esc(uName(a))} cannot continue Individual Combat`,st.reason);return;} const st = meleeState(a, d); if (st.ok) { advWarns(a, st.warns); resolveMelee(a, d); if(!state.setup&&!state.individualCombatPending&&curPhase().id==='melee'){markMeleeEngagementResolved(a,d);maybeFlushMeleeCasualties();renderAll();} } else if (a) log('phase', `${esc(uName(a))} cannot melee`, st.reason); };
-$('#btn-magic').onclick = () => { const [a,d]=selTarget(); if(a)openMagicUseDialog(a,d); };
+$('#btn-magic').onclick = () => { const [a,d]=selTarget(); if(state.net.player){openPlayerMagicDialog(a);return;}if(a)openMagicUseDialog(a,d); };
 $('#btn-fire').onclick = () => { if(state.net.player){const [a,d]=selTarget();NET.sendAction('fire',a,d);return;} fireAtTarget(); };
 $('#btn-bomb').onclick = dropBombsAtTarget;
 $('#btn-turn').onclick = turnUndeadAtTarget;
@@ -13126,7 +13180,7 @@ const NET = (function () {
   // its unit, its target(s) and any figure-target slots; the GM board stages that
   // selection, re-checks legality with the live state functions and runs the
   // ordinary resolver, so dice, log, casualties and publish stay GM-authoritative.
-  const ACTION_KINDS = Object.freeze(['fire','melee','charge','rally']);
+  const ACTION_KINDS = Object.freeze(['fire','melee','charge','rally','magic']);
   const ACTION_LABEL = Object.freeze({ fire:'fire', melee:'melee', charge:'charge', rally:'rally' });
   function playerVerbsNow(u) {   // which action verbs are legal for this unit right now (hint text + tests)
     if (!u) return [];
@@ -13136,6 +13190,31 @@ const NET = (function () {
     if (chargeState(u, d).ok) out.push('declare a charge');
     if (rallyState(u).ok) out.push('rally');
     return out;
+  }
+  async function sendMagic(u,target,entry,mode,point=null) {
+    if(!controlsUnit(u)||!playerMagicStep(u)||!db||!user||!state.net.battleId)return false;
+    try {
+      await cmdsRef().add({uid:user.uid,name:me().name,action:'magic',unitId:u.id,
+        targetId:target?.id??null,mode,point,sourceId:entry.sourceId,entryName:entry.name,
+        level:entry.level??null,round:state.round,ts:firebase.firestore.FieldValue.serverTimestamp(),build:SIM_VERSION});
+      chip('live','Magic sent · awaiting DM');return true;
+    } catch(e){chip('err','Magic send failed',e.message);return false;}
+  }
+  function resolvePlayerMagic(c,u,d) {
+    if(c.round!==state.round||!playerMagicStep(u))return 'the Magic step has ended';
+    const entry=magicRosterEntries(u).find(e=>e.sourceId===c.sourceId&&e.name===c.entryName&&(e.level??null)===c.level);
+    if(!entry)return 'magic source unavailable';
+    const opts=playerMagicOptions(u,entry,c.mode);
+    if(!['self','target','none','area'].includes(c.mode)||(c.mode==='target'&&!d))return 'choose a valid target';
+    if(opts.lockTargetMode&&opts.defaultTarget&&c.mode!==opts.defaultTarget||opts.infoMode==='detectPath'&&c.mode!=='self')return 'invalid target mode';
+    if(c.mode==='area'){
+      const p=c.point;
+      if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.y<0||p.x>BOARD_W||p.y>BOARD_H)return 'invalid aim point';
+      opts.geometry=magicGeometryPlan(u,opts,p);
+    }
+    const st=magicUseState(u,d,entry,opts);
+    if(!st.ok)return st.reason;
+    return applyMagicUse(u,d,entry,opts)?'':'cast could not resolve';
   }
   async function sendAction(kind, a, d) {
     if (!ACTION_KINDS.includes(kind)) return false;
@@ -13203,10 +13282,10 @@ const NET = (function () {
     if (!u || u.figures <= 0) return { ok:false, why:'that unit is gone' };
     if (!c.uid || !(u.controllerUid===c.uid || magicControlPlayerUid(u)===String(c.uid))) return { ok:false, why:`${esc(uName(u))} is not under that player\u2019s control`, u };
     if (state.setup && !setupSandbox()) return { ok:false, why:'the battle has not begun', u };
-    const needsTarget = kind !== 'rally';
+    const needsTarget = kind !== 'rally' && (kind !== 'magic' || c.mode==='target');
     const d = needsTarget ? state.units.find(w => w.id === Number(c.targetId)) : null;
     if (needsTarget && (!d || d.figures <= 0)) return { ok:false, why:'the target is gone', u };
-    if (needsTarget && !magicTacticalEnemy(u, d)) return { ok:false, why:`${esc(uName(d))} is not an enemy of ${esc(uName(u))}`, u };
+    if (needsTarget && kind!=='magic' && !magicTacticalEnemy(u, d)) return { ok:false, why:`${esc(uName(d))} is not an enemy of ${esc(uName(u))}`, u };
     const extra = Array.isArray(c.targetIds) ? c.targetIds.map(Number).filter(id => id !== (d?d.id:null) && state.units.some(w => w.id === id && w.figures > 0 && magicTacticalEnemy(u, w))) : [];
     const fig = d && !isIndividual(d) && Array.isArray(c.figTarget) ? c.figTarget.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n < d.figures) : [];
     return { ok:true, kind, u, d, extra, fig };
@@ -13226,7 +13305,8 @@ const NET = (function () {
     state.figTarget = d && fig.length ? { unitId:d.id, slots:fig } : null;
     let ok = false, why = '';
     try {
-      if (kind === 'fire') { const st = fireState(u, d); if (!st.ok) why = st.reason; else { log('phase', `Player fire \u00b7 ${esc(uName(u))} (${armyName(u.side)}) \u2192 ${esc(uName(d))}`, who); ok = fireAtTarget(); } }
+      if(kind==='magic'){why=resolvePlayerMagic(c,u,d);ok=!why;}
+      else if (kind === 'fire') { const st = fireState(u, d); if (!st.ok) why = st.reason; else { log('phase', `Player fire \u00b7 ${esc(uName(u))} (${armyName(u.side)}) \u2192 ${esc(uName(d))}`, who); ok = fireAtTarget(); } }
       else if (kind === 'charge') { const st = chargeState(u, d); if (!st.ok) why = st.reason; else { log('phase', `Player charge \u00b7 ${esc(uName(u))} (${armyName(u.side)}) \u2192 ${esc(uName(d))}`, who); ok = chargeToTarget(); } }
       else if (kind === 'rally') { const st = rallyState(u); if (!st.ok) why = st.reason; else { log('phase', `Player rally \u00b7 ${esc(uName(u))} (${armyName(u.side)})`, who); attemptRallySelected(u); ok = true; } }
       else if (kind === 'melee') {
@@ -13532,7 +13612,7 @@ const NET = (function () {
   return {
     init, schedulePublish, publishNow, publishPayload, publishPayloadForSides, publishPayloadFull, applyRemote,
     diagnosticAudience, privacyAudit,
-    shareSpectateLink, sharePlayerLink, sendMove, sendAction, sendEquip, playerVerbsNow, ownsUnit, controlsUnit, canAssign, openAssignMenu,
+    shareSpectateLink, sharePlayerLink, sendMove, sendAction, sendMagic, sendEquip, playerVerbsNow, ownsUnit, controlsUnit, canAssign, openAssignMenu,
     refreshRoster, renderPlayersPanel, renderSharedPlayers, confirmAdvance, confirmPass, assignControl, clearControl,
     toggleReady(){if(!state.net.player||state.setup||!presenceHealthy)return;readyKey=readyKey===phaseKey()?'':phaseKey();beatPresence();renderSharedPlayers();},
     // self-test hooks — not for gameplay use
