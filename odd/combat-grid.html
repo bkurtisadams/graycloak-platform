@@ -1095,7 +1095,13 @@ const needsReady = (f) => (state.needIds ? state.needIds.includes(f.id) : f.side
 const isOrders = () => state.phase === "fight" && state.step === "orders";
 const isReadyFig = (f) => (state.readyIds ? state.readyIds.includes(f.id) : state.ready?.[f.id] === `${state.round}:${state.step}`);
 /** The figures this page marks Ready: the player's own, or on the referee's page the referee's. */
-const myFigs = () => state.figures.filter((f) => (PLAYER ? f.mine : controllerOfFig(f) === "referee"));
+/**
+ * Whose figures the referee's page plays (Kurt, 6 Dec 2026: the referee can step in): his own, those of a player who isn't
+ * here (no heartbeat in ONLINE_MS), and those of a player he chose to play for in this fight (online.actFor).
+ */
+const awayUid = (u) => !(table.presence?.[u] && Date.now() - table.presence[u] < ONLINE_MS);
+const refPlaysUid = (c) => c === "referee" || (online.on && !!c && c !== "game" && (online.actFor?.has(c) || awayUid(c)));
+const myFigs = () => state.figures.filter((f) => (PLAYER ? f.mine : refPlaysUid(controllerOfFig(f))));
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const byId = (id) => state.figures.find((f) => f.id === id);
@@ -3204,7 +3210,7 @@ function openOnline(cid, fid) {
   online.phaseSync = { pending: 0, rev: 0 };
   $("#log").innerHTML = ""; online.header = null; online.lastStep = null; online.auto = null; online.electSent = null;
   // the log names figures from the fight's own list: entries that come in before the first view wait for it (on a reload the page still holds its sample figures)
-  online.viewed = false; online.early = [];
+  online.viewed = false; online.early = []; online.actFor = new Set();
   const entry = (e) => {
     const phase = e.events.find((x) => x.type === "melee" || x.type === "missiles");
     if (phase) { state.events = []; state.fx = []; }
@@ -3404,7 +3410,7 @@ function autoRefused(key, res, why) {
   if (res.code === "stale" && a.retried !== key) { a.retried = key; a.sent = ""; setTimeout(driveAuto, 600); return; }
   stopAuto(`Stopped: ${res.code === "stale" ? "the fight moved on twice under the same command; look at it and go on by hand." : why}`);
 }
-const mayCallHere = () => mayElectHere() && (PLAYER || rd.callerOf(state, state.init.winner) === "referee");
+const mayCallHere = () => mayElectHere() && (PLAYER || refPlaysUid(rd.callerOf(state, state.init.winner)));
 /** The standing election (a setting): always first or always last, sent once a round when the call is this page's. */
 function electByPref() {
   if (!online.on || online.auto || !mayCallHere() || electPref() === "ask") return;
@@ -3995,7 +4001,12 @@ function renderMap() {
 }
 function tokenLabel(f) {
   // a roster character (pass 4) goes by his own name: "Brom" is Br
-  if (f.charId && f.name) { const w = f.name.trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).replace(/^./, (c) => c.toUpperCase()); }
+  if (f.charId && f.name) {
+    const two = (g) => { const w = g.name.trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).replace(/^./, (c) => c.toUpperCase()); };
+    // two of the party with the same two letters (Bren, Brom): each takes his third, Bre and Bro
+    const same = state.figures.some((g) => g !== f && g.charId && g.name && two(g) === two(f));
+    return same && !/\s/.test(f.name.trim()) ? f.name.trim().slice(0, 3).replace(/^./, (c) => c.toUpperCase()) : two(f);
+  }
   const n = f.name.match(/\d+$/)?.[0] ?? "";
   if (f.kind === "pc") return ({ fighter: "F", cleric: "C", "magic-user": "MU", thief: "T", man: { lightFoot: "LF", heavyFoot: "HF", archer: "Ar", crossbow: "Xb", longbow: "Lb", lightHorse: "LH", mediumHorse: "MH", heavyHorse: "HH" }[f.troop] ?? "M" }[f.cls] ?? "?") + n;
   const words = (MONSTERS.find((m) => m.key === f.monsterKey)?.name ?? "?").split(/\s+/);
@@ -4364,7 +4375,7 @@ function trackerTag(f) {
   if (!online.on) return "";
   const c = controllerOfFig(f);
   if (PLAYER) return f.mine ? "you" : c === "referee" ? "referee" : "";
-  return c === "referee" ? "you" : c === "game" ? "game" : "";
+  return c === "referee" ? "you" : c === "game" ? "game" : refPlaysUid(c) ? `you, for ${state.people?.[c]?.name ?? "a player"}` : "";
 }
 function trackerStatus(f) {
   const out = [];
@@ -4607,8 +4618,12 @@ function drawActionBar() {
   const waitKey = `${online.api?.fight?.fid}:${state.round}:${state.step}`;
   if (waiting && state.inspectWait !== waitKey) {
     el.hidden = false;
-    el.innerHTML = f ? '<button type="button" id="inspectWait">Show controls</button>' : "";
-    el.hidden = !f;
+    // the referee: a player who is here but slow (or another login of his own) can be played for, as the absent are
+    const others = PLAYER ? [] : [...new Set(state.figures.filter((g) => needsReady(g) && !isReadyFig(g)).map(controllerOfFig))].filter((c) => c && c !== "referee" && c !== "game");
+    const playFor = others.map((c) => `<button type="button" data-play-for="${esc(c)}" title="Play ${esc(state.figures.filter((g) => controllerOfFig(g) === c && needsReady(g)).map((g) => g.name).join(", "))} for ${esc(state.people?.[c]?.name ?? "the player")} for the rest of this fight">Play for ${esc(state.people?.[c]?.name ?? "the player")}</button>`).join("");
+    el.innerHTML = `${others.length ? `<span class="note">Waiting for ${esc(andList(others.map((c) => state.people?.[c]?.name ?? "a player")))}.</span> ${playFor}` : ""}${f ? ' <button type="button" id="inspectWait">Show controls</button>' : ""}`;
+    el.hidden = !f && !others.length;
+    el.querySelectorAll("[data-play-for]").forEach((b) => b.addEventListener("click", () => { online.actFor.add(b.dataset.playFor); render(); electByPref(); driveAuto(); }));
     el.querySelector("#inspectWait")?.addEventListener("click", () => { state.inspectWait = waitKey; renderActionBar(); });
     return;
   }
