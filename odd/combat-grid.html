@@ -2036,9 +2036,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.711.02";
+const BUILD = "v1.712.00";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.711.01";
+const SERVER_NEEDED = "v1.712.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -4898,6 +4898,52 @@ function renderCharSheet() {
     : ch.status === "draft" ? `<div class="note">${esc(table.game?.people?.[ch.owner]?.name ?? "A player")} is still rolling this character.</div>`
     : rui.sheetHtml(rs, ch, { tab: charSheet.tab, canEdit, ref: iRef(), people: table.game?.people, me: meUid(), editingSpells: charSheet.spells, spellPick: charSheet.spellPick, error: charSheet.error, loyalty: world.loyalty?.[ch.id] ?? null });
   if (keep != null && $("#rsNotes")) { $("#rsNotes").value = keep; $("#rsNotes").focus(); }
+  const gm = $("#rsGm"); if (gm) { gm.innerHTML = gmPanelHtml(ch); bindGmPanel(gm, ch); }
+}
+/* ---------- the referee's hand on a character (6 Dec 2026): stats, hit points, experience, coin, gear, life and death, where he stands ---------- */
+function gmPanelHtml(ch) {
+  const ab = ch.abilities ?? {}, c = ch.coins ?? {}, dead = ch.doing === "dead" || (ch.hp ?? 1) <= 0;
+  const places = Object.keys(world.places ?? {}).sort();
+  const items = (ch.items ?? []).map((it, i) => { const e = rs.SHOP.find((x) => x.key === it.key); return `<div><span>${esc(e?.name ?? it.key)}${(it.qty ?? 1) > 1 ? ` \u00d7${it.qty}` : ""}</span><button type="button" data-gm-take="${i}">Take</button></div>`; }).join("");
+  const hexNow = ch.hex ? `${ch.hex.q},${ch.hex.r}` : "";
+  const where = ch.under ? `underground (${esc(ch.under.lid)})` : `${esc(ch.where ?? "?")} \u00b7 ${esc(doingOf(ch))}`;
+  const inFight = table.game?.live ? `<div class="gm-warn">A fight is live: changes here reach the fight only after it ends.</div>` : "";
+  return `${inFight}<div class="gm-sec"><h4>Now</h4><div class="note">${where} \u00b7 hp ${ch.hp ?? 0}/${ch.maxHp ?? 0} \u00b7 level ${ch.level ?? 1} \u00b7 day ${ch.day ?? "?"}${ch.encounter ? ` \u00b7 meeting ${esc(ch.encounter.kind ?? "")}` : ""}</div></div>
+  <div class="gm-sec"><h4>Abilities</h4><div class="gm-grid">${rs.ABILITIES.map((k) => `<label>${k.toUpperCase()}<input type="number" min="3" max="18" data-gm-ab="${k}" value="${ab[k] ?? 10}"></label>`).join("")}</div></div>
+  <div class="gm-sec"><h4>Hit points, experience, coin</h4><div class="gm-row">
+    <label>hp<input type="number" min="0" data-gm-n="hp" value="${ch.hp ?? 0}"></label><label>max hp<input type="number" min="1" data-gm-n="maxHp" value="${ch.maxHp ?? 1}"></label>
+    <label title="Setting experience sets his level from it">xp<input type="number" min="0" data-gm-n="xp" value="${ch.xp ?? 0}"></label><label title="Setting the level brings his experience into that level's range">level<input type="number" min="1" data-gm-n="level" value="${ch.level ?? 1}"></label></div>
+    <div class="gm-row"><label>gp<input type="number" min="0" data-gm-coin="gp" value="${c.gp ?? 0}"></label><label>sp<input type="number" min="0" data-gm-coin="sp" value="${c.sp ?? 0}"></label><label>cp<input type="number" min="0" data-gm-coin="cp" value="${c.cp ?? 0}"></label><label>day<input type="number" min="1" data-gm-n="day" value="${ch.day ?? ""}"></label></div>
+    <div class="gm-row"><button type="button" class="primary" data-gm-apply>Apply</button><span class="note">Only what you changed is sent.</span></div></div>
+  <div class="gm-sec"><h4>Gear</h4><div class="gm-items">${items || `<span class="note">Nothing.</span>`}</div>
+    <div class="gm-row"><label>Give<select data-gm-give>${rs.SHOP.map((e) => `<option value="${esc(e.key)}">${esc(e.name)}</option>`).join("")}</select></label><label style="flex:0 0 60px">how many<input type="number" min="1" value="1" data-gm-qty></label><button type="button" data-gm-givebtn>Give</button></div></div>
+  <div class="gm-sec"><h4>Life and death</h4><div class="gm-row">${dead ? `<button type="button" data-gm-alive="1">Bring him back</button><span class="note">at full hit points</span>` : `<button type="button" class="danger" data-gm-alive="0">He dies</button>`}${ch.encounter ? `<button type="button" data-gm-clear>Clear the meeting</button>` : ""}</div></div>
+  <div class="gm-sec"><h4>Where he stands</h4>
+    <div class="gm-row"><label>Settlement<select data-gm-place><option value="">\u2014</option>${places.map((pl) => `<option value="${esc(pl)}" ${pl === ch.where && !ch.under ? "selected" : ""}>${esc(pl)}</option>`).join("")}</select></label><label>or hex (q,r)<input data-gm-hex placeholder="2,-2" value="${esc(hexNow)}"></label></div>
+    <div class="gm-row"><label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" data-gm-alone style="width:auto"> take him out of his party</label><button type="button" data-gm-move>Move</button></div>
+    <div class="note">Moving brings him up out of any dungeon and clears a meeting; his party comes with him unless he is taken out of it.</div></div>`;
+}
+function bindGmPanel(el, ch) {
+  const send = async (set) => { const r = await worldOp("gm", { id: ch.id, set }); if (!r.ok) { charSheet.error = r.error ?? "That didn't work."; } else charSheet.error = ""; renderCharSheet(); return r; };
+  el.querySelector("[data-gm-apply]")?.addEventListener("click", () => {
+    const set = {}, ab = {}, coins = {};
+    el.querySelectorAll("[data-gm-ab]").forEach((i) => { const v = Number(i.value); if (v !== (ch.abilities?.[i.dataset.gmAb] ?? 10)) ab[i.dataset.gmAb] = v; });
+    el.querySelectorAll("[data-gm-coin]").forEach((i) => { const v = Number(i.value); if (v !== (ch.coins?.[i.dataset.gmCoin] ?? 0)) coins[i.dataset.gmCoin] = v; });
+    el.querySelectorAll("[data-gm-n]").forEach((i) => { if (i.value === "") return; const k = i.dataset.gmN, v = Number(i.value), was = k === "xp" ? ch.xp ?? 0 : k === "level" ? ch.level ?? 1 : ch[k]; if (v !== was) set[k] = v; });
+    if (Object.keys(ab).length) set.abilities = ab; if (Object.keys(coins).length) set.coins = coins;
+    if (set.xp != null && set.level != null) delete set.level; // experience decides the level
+    if (Object.keys(set).length) send(set);
+  });
+  el.querySelectorAll("[data-gm-take]").forEach((b) => b.addEventListener("click", () => send({ take: Number(b.dataset.gmTake) })));
+  el.querySelector("[data-gm-givebtn]")?.addEventListener("click", () => send({ give: { key: el.querySelector("[data-gm-give]").value, qty: Number(el.querySelector("[data-gm-qty]").value) || 1 } }));
+  el.querySelector("[data-gm-alive]")?.addEventListener("click", (e) => { const back = e.currentTarget.dataset.gmAlive === "1"; if (back || confirm(`${ch.name} dies?`)) send({ alive: back }); });
+  el.querySelector("[data-gm-clear]")?.addEventListener("click", () => send({ clearEncounter: true }));
+  el.querySelector("[data-gm-move]")?.addEventListener("click", () => {
+    const place = el.querySelector("[data-gm-place]").value, hx = el.querySelector("[data-gm-hex]").value.trim(), alone = el.querySelector("[data-gm-alone]").checked;
+    const m = /^(-?\d+)\s*,\s*(-?\d+)$/.exec(hx), set = place ? { place } : m ? { hex: { q: Number(m[1]), r: Number(m[2]) } } : null;
+    if (!set) { charSheet.error = "Pick a settlement, or give a hex as q,r."; renderCharSheet(); return; }
+    send({ ...set, ...(alone ? { alone: true } : {}) });
+  });
 }
 /** One request to oddCharacter for a character; st holds busy/error for the card that asked (the sheet window or the stage). The roster listener redraws, the answer is shown at once. */
 async function charOp(id, op, data = {}, st = charSheet) {

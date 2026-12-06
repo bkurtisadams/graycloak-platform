@@ -510,3 +510,26 @@ test("retainers (v1.577.00): sought at the inn, hired on Book I's two dice, loya
   g.store.docs.set(path("x1"), { ...ch(rid), id: "x1", retainer: { of: id } });
   assert.match((await g.call("bob", { op: "seek", id, cls: "cleric", method: "notices" })).error, /Charisma 3: he may keep 1 and has 1/);
 });
+
+test("the referee's hand (6 Dec 2026): abilities, hit points, experience, coin, gear, death and life, where he stands", async () => {
+  const g = game(); const id = await brom(g); const ann = await brom(g, "bob", "Ann");
+  assert.equal((await g.call("bob", { op: "party", ids: [id, ann] })).ok, true);
+  const ch = (x = id) => g.store.docs.get(`oddCampaigns/c1/characters/${x}`);
+  assert.equal((await g.call("bob", { op: "gm", id, set: { hp: 1 } })).code, "forbidden", "players can't");
+  let r = await g.call("kurt", { op: "gm", id, set: { abilities: { str: 18, cha: 25 }, maxHp: 12, hp: 9, coins: { gp: 500 } } });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(ch().abilities.str, 18); assert.equal(ch().abilities.cha, 18, "3 to 18"); assert.equal(ch().maxHp, 12); assert.equal(ch().hp, 9); assert.equal(ch().coins.gp, 500);
+  r = await g.call("kurt", { op: "gm", id, set: { xp: 4000 } }); assert.equal(ch().xp, 4000); assert.equal(ch().level, rules.levelForXp("fighter", 4000));
+  r = await g.call("kurt", { op: "gm", id, set: { level: 1 } }); assert.equal(ch().level, 1); assert.equal(ch().xp, 0, "xp brought into the level's range");
+  r = await g.call("kurt", { op: "gm", id, set: { give: { key: "plate" } } }); assert.equal(r.ok, true, r.error); assert.ok(ch().items.some((i) => i.key === "plate"));
+  const swordAt = ch().items.findIndex((i) => i.key === "sword");
+  r = await g.call("kurt", { op: "gm", id, set: { take: swordAt } }); assert.ok(!ch().items.some((i) => i.key === "sword")); assert.equal(ch().ready?.weapon ?? null, null, "a weapon taken is no longer in hand");
+  r = await g.call("kurt", { op: "gm", id, set: { alive: false } }); assert.equal(ch().doing, "dead"); assert.equal(ch().hp, 0);
+  r = await g.call("kurt", { op: "gm", id, set: { alive: true } }); assert.notEqual(ch().doing, "dead"); assert.equal(ch().hp, 12); assert.equal(ch().diedIn, undefined);
+  r = await g.call("kurt", { op: "gm", id, set: { hex: { q: 2, r: -2 } } }); assert.equal(r.ok, true, r.error);
+  assert.deepEqual(ch().hex, { q: 2, r: -2 }); assert.deepEqual(ch(ann).hex, { q: 2, r: -2 }, "his party goes with him"); assert.equal(ch().where, "Fosscraig"); assert.equal(ch().doing, "road", "a ruin is not a town");
+  r = await g.call("kurt", { op: "gm", id: ann, set: { place: "Langstead", alone: true } }); assert.equal(r.ok, true, r.error);
+  assert.equal(ch(ann).where, "Langstead"); assert.equal(ch(ann).doing, "town"); assert.equal(ch(ann).party, ann, "taken out of the party"); assert.deepEqual(ch().hex, { q: 2, r: -2 }, "Brom stays");
+  assert.equal((await g.call("kurt", { op: "gm", id, set: {} })).code, "bad-request", "nothing to change");
+  assert.ok(chat(g.store, "referee").some((e) => /The referee changed Brom: .*dead/.test(e.text))); assert.ok(!chat(g.store, "bob").some((e) => /The referee changed/.test(e.text)), "the referee's own line");
+});

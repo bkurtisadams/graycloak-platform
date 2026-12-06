@@ -160,8 +160,9 @@ function abilityBoxes(rs, ch, sh, { rolled = false } = {}) {
 /** The sheet of a finished character: tab is "sheet", "gear" or "notes". */
 export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, editingSpells = false, spellPick = null, error = "", loyalty = null }) {
   const sh = rs.sheetFor(ch), lvl = ch.level ?? 1;
-  const tabs = `<div class="rs-tabs" role="tablist">${[["sheet", "Sheet"], ["gear", "Gear"], ["notes", "Notes"]].map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === tab}" data-rs-tab="${k}">${l}</button>`).join("")}</div>`;
+  const tabs = `<div class="rs-tabs" role="tablist">${[["sheet", "Sheet"], ["gear", "Gear"], ["notes", "Notes"], ...(ref ? [["gm", "GM"]] : [])].map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === tab}" data-rs-tab="${k}">${l}</button>`).join("")}</div>`;
   const err = error ? `<div class="rs-err">${esc(error)}</div>` : "";
+  if (tab === "gm" && ref) return `${tabs}${err}<div class="rs-pad" id="rsGm"></div>`;
   if (tab === "gear") {
     const items = ch.items.map((it) => { const e = rs.SHOP.find((x) => x.key === it.key); return `<tr><td>${esc(e?.name ?? it.key)}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}${it.key === ch.ready?.weapon ? ` <span class="note">in hand</span>` : ""}</td><td class="num">${e?.system?.ammoType && e.system.ammoType !== "none" ? `<span class="note">with the bow</span>` : n((e?.system?.weight ?? 0) * it.qty)}</td></tr>`; }).join("");
     const melee = ch.items.filter((i) => { const e = rs.SHOP.find((x) => x.key === i.key); return e?.type === "weapon" && !/bow/.test(i.key); });
@@ -270,6 +271,18 @@ export const ROSTER_CSS = `
 #sheetSub { flex: 1; }
 .rs-saves { font-size: .78rem; white-space: normal !important; }
 .rs-pad { padding: 0; }
+.gm-sec { border-top: 1px solid #e5e9ef; padding: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.gm-sec:first-child { border-top: 0; padding-top: 0; }
+.gm-sec h4 { margin: 0; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--pencil); }
+.gm-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px 6px; }
+.gm-grid label, .gm-row label { display: flex; flex-direction: column; font-size: .75rem; color: var(--pencil); gap: 2px; }
+.gm-grid input, .gm-row input, .gm-row select { font: inherit; font-size: .9rem; width: 100%; box-sizing: border-box; padding: 3px 5px; color: var(--ink); }
+.gm-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
+.gm-row label { flex: 1 1 70px; }
+.gm-row button { min-height: 32px; }
+.gm-items { display: flex; flex-direction: column; gap: 2px; font-size: .88rem; }
+.gm-items div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.gm-warn { color: var(--red); font-size: .85rem; }
 .rs-err { color: var(--red); font-size: .85rem; margin: 0 0 6px; }
 .rs-warn { color: var(--red); }
 .rs-table { width: 100%; border-collapse: collapse; font-size: .85rem; margin-bottom: 8px; }

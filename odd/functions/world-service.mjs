@@ -63,7 +63,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.711.01";
+export const SERVER_BUILD = "v1.712.00";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -225,6 +225,64 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         return { ok: true, hexes: Object.keys(map.hexes).length };
       }
       if (op === "parties") return { ok: true, parties: summary() };
+
+      // Kurt (6 Dec 2026): the referee's hand on a character: abilities, hit points, experience, coin, gear, alive or dead, where he stands
+      if (op === "gm") {
+        if (!ref) return refuse("forbidden", "only the referee does that");
+        const put = (id, c) => { const next = clean({ ...c, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((x) => x.id === id); if (i >= 0) all[i] = next; };
+        const done = (out) => ({ ...out, parties: summary() });
+        const ch0 = byId(data.id); if (!ch0) return refuse("not-found", "no such character");
+        const set = data.set ?? {}, said = [], int = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.trunc(Number(v)) || 0));
+        let ch = { ...ch0 };
+        if (set.abilities && typeof set.abilities === "object") {
+          const ab = { ...(ch.abilities ?? {}) };
+          for (const k of roster.ABILITIES) if (set.abilities[k] != null) { const v = int(set.abilities[k], 3, 18); if (v !== ab[k]) { said.push(`${k.toUpperCase()} ${ab[k] ?? "?"}\u2192${v}`); ab[k] = v; } }
+          ch.abilities = ab;
+        }
+        if (set.maxHp != null) { const v = int(set.maxHp, 1, 999); if (v !== ch.maxHp) { said.push(`max hp ${ch.maxHp}\u2192${v}`); ch.maxHp = v; } }
+        if (set.hp != null) { const v = int(set.hp, 0, ch.maxHp ?? 999); if (v !== ch.hp) { said.push(`hp ${ch.hp}\u2192${v}`); ch.hp = v; } }
+        if (set.xp != null) { const v = int(set.xp, 0, 99999999); if (v !== ch.xp) { said.push(`xp ${ch.xp ?? 0}\u2192${v}`); ch.xp = v; ch.level = rules.levelForXp(ch.cls, v); } }
+        else if (set.level != null) { const v = int(set.level, 1, 36); if (v !== ch.level) { said.push(`level ${ch.level}\u2192${v}`); ch.level = v; const lo = rules.xpThreshold(ch.cls, v), hi = rules.xpThreshold(ch.cls, v + 1) - 1; if ((ch.xp ?? 0) < lo || (ch.xp ?? 0) > hi) ch.xp = lo; } }
+        if (set.coins && typeof set.coins === "object") {
+          const c = { ...(ch.coins ?? {}) };
+          for (const k of ["gp", "sp", "cp"]) if (set.coins[k] != null) { const v = int(set.coins[k], 0, 99999999); if (v !== (c[k] ?? 0)) { said.push(`${v} ${k} (was ${c[k] ?? 0})`); c[k] = v; } }
+          ch.coins = c;
+        }
+        if (set.give) {
+          const e = roster.SHOP.find((x) => x.key === String(set.give.key ?? "")); if (!e) return refuse("bad-request", "no such item");
+          const qty = int(set.give.qty ?? 1, 1, 999), items = [...(ch.items ?? [])], at = items.findIndex((it) => it.key === e.key);
+          if (at >= 0) items[at] = { ...items[at], qty: (items[at].qty ?? 1) + qty }; else items.push({ key: e.key, qty });
+          ch.items = items; said.push(`given ${qty > 1 ? `${qty} \u00d7 ` : ""}${e.name}`);
+        }
+        if (set.take != null) {
+          const items = [...(ch.items ?? [])], i = Math.trunc(Number(set.take)); if (!items[i]) return refuse("bad-request", "no such item");
+          const e = roster.SHOP.find((x) => x.key === items[i].key); items.splice(i, 1); ch.items = items;
+          if (ch.ready?.weapon && !items.some((it) => it.key === ch.ready.weapon)) ch.ready = { ...ch.ready, weapon: null };
+          if (ch.ready?.missile && !items.some((it) => it.key === ch.ready.missile)) ch.ready = { ...ch.ready, missile: null };
+          said.push(`took ${e?.name ?? "an item"}`);
+        }
+        // where he stands: a settlement (in town), a hex (on the road), the whole party with him unless he is taken out of it
+        const placeHex = (name) => { const pl = PLACES[name]; if (pl) return { q: pl.q, r: pl.r }; const k = Object.keys(map.hexes).find((kk) => map.hexes[kk].place === name); return k ? W.parse(k) : null; };
+        let to = null;
+        if (set.place) { const h = placeHex(String(set.place)); if (!h) return refuse("bad-request", "no such place"); to = { hex: h, where: String(set.place), doing: "town" }; }
+        else if (set.hex && Number.isInteger(set.hex.q) && Number.isInteger(set.hex.r)) { const t = map.hexes[W.key(set.hex.q, set.hex.r)]; if (!t) return refuse("bad-request", "that hex isn't on the map"); to = { hex: { q: set.hex.q, r: set.hex.r }, where: t.place ?? W.TERRAIN[t.t]?.label ?? t.t, doing: t.place && placeInfo(t.place)?.kind !== "ruin" ? "town" : "road" }; }
+        const alive = set.alive == null ? null : !!set.alive;
+        if (alive === false && ch.doing !== "dead") { ch = { ...ch, hp: 0, doing: "dead", diedIn: ch.diedIn ?? "the referee's ruling", encounter: null }; said.push("dead"); }
+        if (alive === true && (ch.doing === "dead" || (ch.hp ?? 0) <= 0)) { const { diedIn, ...rest } = ch; ch = { ...rest, hp: Math.max(1, set.hp != null ? int(set.hp, 1, rest.maxHp ?? 1) : rest.maxHp ?? 1), doing: rest.under ? "dungeon" : rest.where && placeInfo(rest.where)?.kind !== "ruin" && !rest.hex ? "town" : rest.doing === "dead" ? "town" : rest.doing }; said.push("alive again"); }
+        if (set.clearEncounter && ch.encounter) { ch = { ...ch, encounter: null, doing: ch.doing === "encounter" ? "road" : ch.doing }; said.push("encounter cleared"); }
+        if (set.day != null) { const v = int(set.day, 1, 99999); if (v !== ch.day) { said.push(`day ${ch.day ?? "?"}\u2192${v}`); ch.day = v; } }
+        const band = to ? (set.alone ? [ch0] : ch0.under ? all.filter((c) => c.under && c.party === ch0.party) : (partyHolding(ch0.id)?.members ?? [ch0])) : [ch0];
+        if (to) said.push(`${set.alone || band.length === 1 ? "" : "with his party "}to ${to.where}`);
+        if (!said.length) return refuse("bad-request", "nothing to change");
+        for (const m of band) {
+          const base = m.id === ch0.id ? ch : m;
+          const moved = to ? { ...base, hex: to.hex, where: to.where, doing: base.doing === "dead" ? "dead" : to.doing, under: null, encounter: null, trek: null, dayMoved: 0, restOwed: 0, ...(set.alone ? { party: base.id } : {}) } : base;
+          put(m.id, moved);
+        }
+        log(tx, p, camp, `The referee changed ${ch0.name}: ${said.join(", ")}.`, [], { kind: "ruling" });
+        save();
+        return done({ ok: true, character: byId(ch0.id), changed: said });
+      }
 
       // the characters this op is about
       const many = ["move", "camp", "evade", "stand", "party"].includes(op);
