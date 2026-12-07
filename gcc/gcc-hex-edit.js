@@ -1,4 +1,10 @@
-// gcc-hex-edit.js v1.2.0 — 2026-12-06
+// gcc-hex-edit.js v1.3.0 — 2026-12-06
+// v1.3.0: Undo / Redo for every edit (header buttons, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z; while tracing Ctrl+Z steps back
+// through the trace). Drag from a trace's end to draw on; drag any other point to reroute through a new hex; with a
+// river or road selected, dragging one of its points starts the reroute. Split, Join (and Reverse for rivers).
+// The subhex lock now holds only the parts that touch subhex-edited hexes (grey points); the rest is editable.
+//
+// v1.2.0 — 2026-12-06
 // v1.2.0: server bar at the foot of the panel (gcc-map-layers.js): draft autosave status, Publish, Discard draft.
 //
 // v1.1.0 — 2026-12-06
@@ -276,6 +282,9 @@
     pfCrossingArmed: false,    // edge-snap mode armed (waiting for click)
     pfCrossingFormCtx: null,   // {hexA, hexB, riverName, kind, name, isEdit}
     pfCrossingHover: null,     // {hexA, hexB} during hover preview, or null
+    pfDrag: null,              // drag-to-draw / reroute in progress
+    pfSuppressClick: false,    // swallow the click that ends a drag
+    pfArmed: null,             // {what:'split'|'join', kind, name} waiting for a map click
     panelEl: null,
   };
 
@@ -286,7 +295,11 @@
     p.innerHTML = `
       <div class="he-hdr">
         <span>🧰 Hex Editor</span>
-        <button class="he-close" title="Exit (Esc)">✕</button>
+        <span class="he-hist">
+          <button class="he-hist-btn" id="he-undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+          <button class="he-hist-btn" id="he-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
+          <button class="he-close" title="Exit (Esc)">✕</button>
+        </span>
       </div>
       <div class="he-tabs">
         ${TABS.map(t => `<button class="he-tab" data-tab="${t.id}">${t.label}</button>`).join('')}
@@ -445,6 +458,13 @@
     p.querySelector('#he-pf-edit').onclick     = onPfEditClick;
     p.querySelector('#he-pf-meta-edit').onclick = onPfMetaEditClick;
     p.querySelector('#he-pf-delete').onclick   = onPfDeleteClick;
+    p.querySelector('#he-pf-split').onclick    = () => pfArm('split', 'river');
+    p.querySelector('#he-pf-join').onclick     = () => pfArm('join', 'river');
+    p.querySelector('#he-pf-reverse').onclick  = onPfReverseClick;
+    p.querySelector('#he-pf-road-split').onclick = () => pfArm('split', 'road');
+    p.querySelector('#he-pf-road-join').onclick  = () => pfArm('join', 'road');
+    p.querySelector('#he-undo').onclick = () => histStep('undo');
+    p.querySelector('#he-redo').onclick = () => histStep('redo');
     p.querySelector('#he-pf-form-begin').onclick  = onPfFormBegin;
     p.querySelector('#he-pf-form-cancel').onclick = onPfFormCancel;
     p.querySelector('#he-pf-meta-save').onclick   = onPfMetaSave;
@@ -752,6 +772,11 @@
             <button class="he-btn" id="he-pf-meta-edit" disabled>Edit Meta</button>
             <button class="he-btn he-danger" id="he-pf-delete" disabled>Delete</button>
           </div>
+          <div class="he-pf-actrow he-pf-actrow-6">
+            <button class="he-btn" id="he-pf-split" disabled title="Cut this river in two at a hex you click">Split</button>
+            <button class="he-btn" id="he-pf-join" disabled title="Join another river onto the end of this one">Join</button>
+            <button class="he-btn" id="he-pf-reverse" disabled title="Make it flow the other way">Reverse</button>
+          </div>
         </div>
 
         <div class="he-pf-form" id="he-pf-form" style="display:none">
@@ -801,6 +826,10 @@
             <button class="he-btn" id="he-pf-road-meta-edit" disabled>Edit Meta</button>
             <button class="he-btn he-danger" id="he-pf-road-delete" disabled>Delete</button>
           </div>
+          <div class="he-pf-actrow">
+            <button class="he-btn" id="he-pf-road-split" disabled title="Cut this road in two at a hex you click">Split</button>
+            <button class="he-btn" id="he-pf-road-join" disabled title="Join another road or trail onto this one">Join</button>
+          </div>
         </div>
 
         <div class="he-pf-form" id="he-pf-road-form" style="display:none">
@@ -836,6 +865,7 @@
         <div class="he-pf-trace" id="he-pf-trace" style="display:none">
           <div class="he-pf-tracehdr" id="he-pf-tracehdr"></div>
           <div class="he-status" id="he-pf-status">Click an upstream hex to start.</div>
+          <div class="he-pf-hint">Drag from the end point to draw on. Drag any other point to reroute through a new hex. Grey points sit in subhex-edited hexes and stay put.</div>
           <div class="he-pf-tracebtns">
             <button class="he-btn" id="he-pf-undo"   disabled>Undo</button>
             <button class="he-btn" id="he-pf-save"   disabled>Save</button>
@@ -933,6 +963,12 @@
         background:none; border:none; color:#c8a96e; font-size:14px; cursor:pointer; padding:0 4px;
       }
       #hex-edit-panel .he-close:hover { color:#e8b840; }
+      #hex-edit-panel .he-hist { display:flex; align-items:center; gap:4px; }
+      #hex-edit-panel .he-hist-btn { background:rgba(0,0,0,.3); border:1px solid #8b6e45; border-radius:3px; color:#e8d8a8;
+        font-family:inherit; font-size:11px; padding:2px 6px; cursor:pointer; }
+      #hex-edit-panel .he-hist-btn:hover:not(:disabled) { border-color:#e8b840; color:#fff3c8; }
+      #hex-edit-panel .he-hist-btn:disabled { opacity:.4; cursor:default; }
+      #hex-edit-panel .he-pf-actrow-6 { grid-template-columns:1fr 1fr 1fr; }
       #hex-edit-panel .he-tabs {
         display:flex; border-bottom:1px solid #8b6e45; background:rgba(0,0,0,.25);
         flex-shrink:0;
@@ -1184,6 +1220,8 @@
       #hex-edit-panel .he-pf-form-btns .he-btn { font-size:10px; padding:4px 6px; }
       /* Rivers actions: 3-col grid; +New River spans full width on top
          row, then Edit Trace / Edit Meta / Delete share the bottom row. */
+      #hex-edit-panel .he-pf-hint { font-size:11px; color:#9a8660; line-height:1.35; margin:4px 0; }
+      #hex-edit-panel .he-pf-actrow + .he-pf-actrow { margin-top:4px; }
       #hex-edit-panel .he-pf-actrow-4 { grid-template-columns:1fr 1fr 1fr; }
       #hex-edit-panel .he-pf-act-wide { grid-column:1 / -1; }
       #hex-edit-panel .he-pf-form {
@@ -2449,18 +2487,22 @@
   function _authoringBannerHtml(entityLabel, parents){
     if (!parents.length) return '';
     const buttons = parents.map(p => {
-      const id = (typeof darleneFromInternal === 'function')
-        ? darleneFromInternal(p.col, p.row)
-        : `${p.col},${p.row}`;
+      const id = (typeof darleneFromInternal === 'function') ? darleneFromInternal(p.col, p.row)
+        : (typeof hexIdStr === 'function') ? hexIdStr(p.col, p.row) : `${p.col},${p.row}`;
       return `<button class="he-pf-banner-btn" data-pf-open-col="${p.col}" data-pf-open-row="${p.row}">Open ${id} →</button>`;
     }).join('');
     const label = entityLabel === 'crossing' ? 'crossing'
                 : entityLabel === 'road'     ? 'road'
                 : 'river';
-    const parentWord = parents.length === 1 ? 'parent' : 'parents';
+    const hexWord = parents.length === 1 ? 'hex' : 'hexes';
+    if (label === 'crossing') return `
+      <div class="he-pf-banner-title">Subhex-edited — change it in the subhex view</div>
+      <div>This crossing is in a subhex-edited hex, so it is set there.</div>
+      <div class="he-pf-banner-parents">${buttons}</div>
+    `;
     return `
-      <div class="he-pf-banner-title">Subhex-authored — edit subhex paths instead</div>
-      <div>This ${label} touches ${parents.length} ${parentWord} that ${parents.length === 1 ? 'has' : 'have'} subhex authoring. Parent-layer edit controls are disabled for this entity.</div>
+      <div class="he-pf-banner-title">Partly set in the subhex view</div>
+      <div>This ${label} runs through ${parents.length} subhex-edited ${hexWord}. Where it touches ${parents.length === 1 ? 'it' : 'them'} it stays as drawn there (grey points when tracing); everything else can be edited here.</div>
       <div class="he-pf-banner-parents">${buttons}</div>
     `;
   }
@@ -2527,9 +2569,13 @@
     const has = !!state.pfSelected;
     const authored = has ? _selectedRiverAuthoredParents() : [];
     const locked = has && authored.length > 0;
-    p.querySelector('#he-pf-edit').disabled      = !has || locked;
-    p.querySelector('#he-pf-meta-edit').disabled = !has || locked;
+    p.querySelector('#he-pf-edit').disabled      = !has;
+    p.querySelector('#he-pf-meta-edit').disabled = !has;
     p.querySelector('#he-pf-delete').disabled    = !has || locked;
+    p.querySelector('#he-pf-delete').title       = locked ? 'Runs through a subhex-edited hex: split off the rest first, then delete that' : '';
+    p.querySelector('#he-pf-split').disabled     = !has;
+    p.querySelector('#he-pf-join').disabled      = !has;
+    p.querySelector('#he-pf-reverse').disabled   = !has || locked;
     const banner = p.querySelector('#he-pf-banner');
     if (banner){
       if (locked){
@@ -2598,6 +2644,7 @@
   }
   function setPfTraceUI(visible){
     const p = pfPanel(); if (!p) return;
+    setTimeout(refreshHistButtons, 0);
     p.querySelector('#he-pf-trace').style.display = visible ? '' : 'none';
     if (visible){
       pfHideAllIdles();
@@ -2650,6 +2697,7 @@
       poly.setAttribute('class', 'path-trace');
       g.appendChild(poly);
     }
+    const locked = (typeof GCCPaths !== 'undefined' && GCCPaths.lockedChainIndexes) ? GCCPaths.lockedChainIndexes(chain) : new Set();
     for (let i = 0; i < chain.length; i++){
       const h = chain[i];
       const c = hexCenter(h.col, h.row);
@@ -2658,10 +2706,10 @@
       dot.setAttribute('cx', s.x); dot.setAttribute('cy', s.y);
       const isSrc = (i === 0);
       const isEnd = (i === chain.length - 1 && chain.length > 1);
-      dot.setAttribute('r', isSrc ? 5 : isEnd ? 4 : 2.6);
-      dot.setAttribute('class', isSrc ? 'path-trace-source'
+      dot.setAttribute('r', isSrc ? 5 : isEnd ? 4.5 : 3.2);
+      dot.setAttribute('class', (locked.has(i) ? 'path-trace-locked ' : '') + (isSrc ? 'path-trace-source'
                               : isEnd ? 'path-trace-end'
-                              :         'path-trace-vertex');
+                              :         'path-trace-vertex'));
       g.appendChild(dot);
     }
     svg.appendChild(g);
@@ -2695,6 +2743,8 @@
 
   // ── Click handler ──────────────────────────────────────────────────────
   function onPathsClick(ev){
+    if (state.pfSuppressClick){ state.pfSuppressClick = false; return; }
+    if (state.pfArmed){ pfArmedClick(ev); return; }
     if (state.pfMode === 'crossing'){
       onCrossingMapClick(ev);
       return;
@@ -2746,6 +2796,246 @@
     pfRenderTracePreview();
     pfUpdateTraceButtons();
     pfSetStatus(`${chain.length} hex${chain.length===1?'':'es'}. Click adjacent hex to extend, or Save when done.`);
+  }
+
+  // ── Undo / redo (gcc-map-layers.js keeps the history) ─────────────────
+  function pfLabel(text){ if (window.GCCMapLayers && GCCMapLayers.label) GCCMapLayers.label(text); }
+  function refreshHistButtons(){
+    const p = state.panelEl; if (!p || !window.GCCMapLayers) return;
+    const st = GCCMapLayers.getStatus();
+    p.querySelector('#he-undo').disabled = !st.undoLabel || !!state.pfTrace;
+    p.querySelector('#he-redo').disabled = !st.redoLabel || !!state.pfTrace;
+  }
+  function histStep(which){
+    if (!window.GCCMapLayers || !GCCMapLayers.undo){ showToast('Undo needs gcc-map-layers.js'); return; }
+    if (state.pfTrace){ showToast('Save or cancel the trace first'); return; }
+    pfDisarm();
+    const label = which === 'redo' ? GCCMapLayers.redo() : GCCMapLayers.undo();
+    showToast(label ? `${which === 'redo' ? 'Redid' : 'Undid'}: ${label}` : `Nothing to ${which}`);
+    refreshAfterServer();
+    if (state.activeTab === 'paint'){ try { document.querySelectorAll('.hex-cell').forEach(el => { const m = /^hex-(\d+)-(\d+)$/.exec(el.id); if (m) applyPaintToCell(+m[1], +m[2]); }); } catch (e) {} }
+    if (state.activeTab === 'outline'){ try { redrawAllRegionOverlay(); } catch (e) {} }
+    pfHighlight();
+  }
+
+  // ── Path helpers shared by rivers and roads ───────────────────────────
+  const pfSame = (a, b) => a && b && a.col === b.col && a.row === b.row;
+  function pfKindOf(){ return state.pfMode === 'road' ? 'road' : 'river'; }
+  function pfSel(kind){ return kind === 'road' ? state.pfRoadSelected : state.pfSelected; }
+  function pfSetSel(kind, name){ if (kind === 'road') state.pfRoadSelected = name; else state.pfSelected = name; }
+  function pfChain(kind, name){ return (kind === 'road' ? GCCPaths.getRoadChain(name) : GCCPaths.getRiverChain(name)) || []; }
+  function pfInfo(kind, name){ return kind === 'road' ? GCCPaths.getRoadInfo(name) : GCCPaths.getRiverInfo(name); }
+  function pfSave(kind, name, info, chain){
+    if (kind === 'road') GCCPaths.saveRoad(name, info.kind, chain);
+    else GCCPaths.saveRiver(name, info.type, info.current, chain);
+  }
+  function pfDel(kind, name){ if (kind === 'road') GCCPaths.deleteRoad(name); else GCCPaths.deleteRiver(name); }
+  function pfRefresh(kind){ if (kind === 'road') refreshPfRoadSelect(); else refreshPfSelect(); refreshPfStats(); pfHighlight(); }
+  function pfLocked(h){ return typeof GCCPaths.parentHasSubhexAuthoring === 'function' && GCCPaths.parentHasSubhexAuthoring(h.col, h.row); }
+  function pfHexAt(ev){
+    if (typeof screenToMap !== 'function' || typeof mapToHex !== 'function') return null;
+    const m = screenToMap(ev.clientX, ev.clientY);
+    return m ? mapToHex(m.x, m.y) : null;
+  }
+  // Hexes stepping from a (not included) to b (included), each a neighbour of the last, heading straight for b.
+  // Subhex-edited hexes are stepped around unless b is one.
+  function pfStepPath(a, b){
+    const out = [], tb = hexCenter(b.col, b.row), seen = new Set([a.col + ',' + a.row]);
+    let cur = a;
+    for (let n = 0; n < 300 && !pfSame(cur, b); n++){
+      let best = null, bd = Infinity;
+      for (let e = 0; e < 6; e++){
+        const nb = GCCPaths.neighborAcross(cur.col, cur.row, e);
+        if (seen.has(nb.col + ',' + nb.row)) continue;
+        if (!pfSame(nb, b) && pfLocked(nb)) continue;
+        const c = hexCenter(nb.col, nb.row), d = (c.x - tb.x) ** 2 + (c.y - tb.y) ** 2;
+        if (d < bd){ bd = d; best = nb; }
+      }
+      if (!best) break;
+      seen.add(best.col + ',' + best.row);
+      out.push({ col: best.col, row: best.row }); cur = best;
+    }
+    return out;
+  }
+  // Cut out any loop (a hex visited twice keeps its first visit and drops what lay between).
+  function pfNoLoops(chain){
+    const out = [], at = new Map();
+    for (const h of chain){
+      const k = h.col + ',' + h.row;
+      if (at.has(k)){ const j = at.get(k); out.splice(j + 1).forEach(x => at.delete(x.col + ',' + x.row)); continue; }
+      at.set(k, out.length); out.push({ col: h.col, row: h.row });
+    }
+    return out;
+  }
+
+  // ── Drag to draw, drag a point to reroute ─────────────────────────────
+  // While tracing: drag from the end point to draw on (backing over the line takes it back); drag any other point to
+  // move it, and the line re-forms through the new hex. With a river or road selected and no trace open, dragging one
+  // of its points opens the trace and reroutes in one go. A press without a drag is still a click.
+  function onPathsMousedown(ev){
+    if (!state.active || state.activeTab !== 'draw' || ev.button !== 0) return;
+    if (state.pfMode === 'crossing' || state.pfArmed || typeof GCCPaths === 'undefined') return;
+    const hit = pfHexAt(ev); if (!hit) return;
+    const t = state.pfTrace;
+    let d = null;
+    if (!t){
+      const kind = pfKindOf(), name = pfSel(kind);
+      if (!name) return;
+      const chain = pfChain(kind, name), idx = chain.findIndex(h => pfSame(h, hit));
+      if (idx < 0 || GCCPaths.lockedChainIndexes(chain).has(idx)) return;
+      d = { mode: 'idle', kind, name, idx };
+    } else {
+      const chain = t.chain, idx = chain.findIndex(h => pfSame(h, hit));
+      if (chain.length === 0 || idx === chain.length - 1) d = { mode: 'extend' };
+      else if (idx >= 0){
+        if (GCCPaths.lockedChainIndexes(chain).has(idx)){ pfSetStatus(`${hexIdStr(hit.col, hit.row)} is held by a subhex-edited hex.`); return; }
+        d = { mode: 'reroute', idx, base: chain.map(h => ({ col: h.col, row: h.row })) };
+      } else return;
+    }
+    d.start = hit; d.moved = false; d.lastKey = hit.col + ',' + hit.row;
+    state.pfDrag = d;
+    ev.stopPropagation(); ev.stopImmediatePropagation(); ev.preventDefault();
+  }
+  function onPathsMousemove(ev){
+    const d = state.pfDrag; if (!d) return;
+    const hit = pfHexAt(ev); if (!hit) return;
+    const key = hit.col + ',' + hit.row;
+    if (key === d.lastKey) return;
+    d.lastKey = key;
+    if (!d.moved){
+      d.moved = true;
+      document.body.classList.add('he-painting');
+      if (d.mode === 'idle'){
+        if (d.kind === 'road') onPfRoadEditClick(); else onPfEditClick();
+        if (!state.pfTrace){ state.pfDrag = null; return; }
+        d.mode = 'reroute'; d.base = state.pfTrace.chain.map(h => ({ col: h.col, row: h.row }));
+      }
+      if (d.mode === 'extend' && state.pfTrace.chain.length === 0){
+        if (pfLocked(d.start)){ pfSetStatus(`${hexIdStr(d.start.col, d.start.row)} is subhex-edited — start elsewhere.`); state.pfDrag = null; return; }
+        state.pfTrace.chain.push({ col: d.start.col, row: d.start.row });
+      }
+    }
+    const chain = state.pfTrace.chain;
+    if (d.mode === 'extend'){
+      const j = chain.findIndex(h => pfSame(h, hit));
+      if (j >= 0){
+        const locked = GCCPaths.lockedChainIndexes(chain);
+        if ([...locked].some(i => i > j)) { pfSetStatus('Can’t back over a part held by a subhex-edited hex.'); return; }
+        chain.length = j + 1;
+      } else {
+        for (const s of pfStepPath(chain[chain.length - 1], hit)){
+          if (pfLocked(s)){ pfSetStatus(`${hexIdStr(s.col, s.row)} is subhex-edited — draw that part in the subhex view.`); break; }
+          if (chain.some(h => pfSame(h, s))) break;
+          chain.push(s);
+        }
+      }
+      pfSetStatus(`${chain.length} hexes, ending at ${hexIdStr(chain[chain.length - 1].col, chain[chain.length - 1].row)}. Save when done.`);
+    } else {
+      const base = d.base, i = d.idx, before = base.slice(0, i), after = base.slice(i + 1);
+      if (pfLocked(hit)){ pfSetStatus(`${hexIdStr(hit.col, hit.row)} is subhex-edited — pick another hex.`); return; }
+      let mid = before.length ? pfStepPath(before[before.length - 1], hit) : [{ col: hit.col, row: hit.row }];
+      if (!mid.length || !pfSame(mid[mid.length - 1], hit)) return;
+      if (after.length){
+        const tail = pfStepPath(hit, after[0]);
+        if (!tail.length || !pfSame(tail[tail.length - 1], after[0])) return;
+        mid = mid.concat(tail.slice(0, -1));
+      }
+      const next = pfNoLoops(before.concat(mid, after));
+      chain.splice(0, chain.length, ...next);
+      pfSetStatus(`Rerouted through ${hexIdStr(hit.col, hit.row)} · ${chain.length} hexes. Save to keep it, Ctrl+Z to step back.`);
+    }
+    pfRenderTracePreview();
+    pfUpdateTraceButtons();
+  }
+  function onPathsMouseup(){
+    const d = state.pfDrag; if (!d) return;
+    state.pfDrag = null;
+    document.body.classList.remove('he-painting');
+    if (d.moved){ state.pfSuppressClick = true; setTimeout(() => { state.pfSuppressClick = false; }, 80); }
+  }
+
+  // ── Split, join, reverse ──────────────────────────────────────────────
+  function pfArm(what, kind){
+    const name = pfSel(kind); if (!name) return;
+    if (state.pfTrace){ showToast('Save or cancel the trace first'); return; }
+    state.pfArmed = { what, kind, name };
+    document.body.classList.add('he-pf-armed');
+    pfSetStatus(what === 'split'
+      ? `Click the hex on ${name} where it should be cut. (Esc to cancel)`
+      : `Click a ${kind === 'road' ? 'road or trail' : 'river'} whose end meets an end of ${name}. (Esc to cancel)`);
+  }
+  function pfDisarm(){ state.pfArmed = null; document.body.classList.remove('he-pf-armed'); }
+  function pfArmedClick(ev){
+    const a = state.pfArmed, hit = pfHexAt(ev);
+    if (!hit){ pfSetStatus('That was off the map.'); return; }
+    if (a.what === 'split') pfSplitAt(a.kind, a.name, hit);
+    else pfJoinAt(a.kind, a.name, hit);
+  }
+  function pfSplitAt(kind, name, hit){
+    const chain = pfChain(kind, name), info = pfInfo(kind, name);
+    const idx = chain.findIndex(h => pfSame(h, hit));
+    if (idx < 0){ pfSetStatus(`${name} doesn’t run through ${hexIdStr(hit.col, hit.row)}. Click one of its hexes.`); return; }
+    if (idx === 0 || idx === chain.length - 1){ pfSetStatus('That’s an end already — click a hex part way along.'); return; }
+    const suggest = (() => { for (let n = 2; ; n++){ const t = `${name} ${n}`; if (!pfInfo(kind, t)) return t; } })();
+    const other = (prompt(`Cut ${name} at ${hexIdStr(hit.col, hit.row)}. Both parts keep that hex.\n\nName for the part ${kind === 'river' ? 'downstream' : 'after it'}:`, suggest) || '').trim();
+    if (!other){ pfDisarm(); pfSetStatus('Split cancelled.'); return; }
+    if (other === name || pfInfo(kind, other)){ pfSetStatus(`There is already a ${kind} called ${other}.`); return; }
+    try {
+      pfLabel(`Split ${name}`);
+      GCCPaths.batch(() => { pfSave(kind, name, info, chain.slice(0, idx + 1)); pfSave(kind, other, info, chain.slice(idx)); });
+    } catch (e){ pfSetStatus(`Not split: ${e.message}`); return; }
+    pfDisarm();
+    pfRefresh(kind);
+    pfSetStatus(`Split ${name} at ${hexIdStr(hit.col, hit.row)}: ${name} (${idx + 1} hexes) and ${other} (${chain.length - idx} hexes).`);
+    showToast(`Split ${name}`);
+  }
+  // Ways to put chain b onto chain a. Rivers keep their flow, so only end-to-start is offered for them.
+  function pfJoinChains(kind, a, b){
+    const A0 = a[0], A1 = a[a.length - 1], B0 = b[0], B1 = b[b.length - 1];
+    const adj = (x, y) => GCCPaths.areAdjacent(x.col, x.row, y.col, y.row);
+    const rev = c => c.slice().reverse();
+    const opts = [
+      [pfSame(A1, B0), () => a.concat(b.slice(1))], [adj(A1, B0), () => a.concat(b)],
+      [pfSame(B1, A0), () => b.concat(a.slice(1))], [adj(B1, A0), () => b.concat(a)],
+    ];
+    if (kind === 'road') opts.push(
+      [pfSame(A1, B1), () => a.concat(rev(b).slice(1))], [adj(A1, B1), () => a.concat(rev(b))],
+      [pfSame(A0, B0), () => rev(b).concat(a.slice(1))], [adj(A0, B0), () => rev(b).concat(a)]);
+    const hitOpt = opts.find(o => o[0]);
+    return hitOpt ? hitOpt[1]() : null;
+  }
+  function pfJoinAt(kind, name, hit){
+    const segs = kind === 'road' ? GCCPaths.roadsAt(hit.col, hit.row) : GCCPaths.riversAt(hit.col, hit.row);
+    const others = [...new Set(segs.map(s => s.name).filter(n => n && n !== name))];
+    if (!others.length){ pfSetStatus(`No other ${kind === 'road' ? 'road or trail' : 'river'} at ${hexIdStr(hit.col, hit.row)}.`); return; }
+    const a = pfChain(kind, name), info = pfInfo(kind, name);
+    let other = null, joined = null;
+    for (const o of others){ const j = pfJoinChains(kind, a, pfChain(kind, o)); if (j){ other = o; joined = j; break; } }
+    if (!joined){
+      pfSetStatus(kind === 'river'
+        ? `${others[0]} doesn’t start where ${name} ends (or end where it starts). If it flows the wrong way, Reverse it first.`
+        : `${others[0]} has no end next to an end of ${name}.`);
+      return;
+    }
+    const clean = pfNoLoops(joined);
+    if (!confirm(`Join ${other} onto ${name}? ${other} becomes part of ${name} (${clean.length} hexes) and its own name goes.`)) return;
+    try {
+      pfLabel(`Join ${other} onto ${name}`);
+      GCCPaths.batch(() => { pfDel(kind, other); pfSave(kind, name, info, clean); });
+    } catch (e){ pfSetStatus(`Not joined: ${e.message}`); return; }
+    pfDisarm();
+    pfRefresh(kind);
+    pfSetStatus(`Joined ${other} onto ${name}: ${clean.length} hexes.`);
+    showToast(`Joined ${other} onto ${name}`);
+  }
+  function onPfReverseClick(){
+    const name = state.pfSelected; if (!name) return;
+    const chain = pfChain('river', name), info = pfInfo('river', name);
+    try { pfLabel(`Reverse ${name}`); GCCPaths.saveRiver(name, info.type, info.current, chain.slice().reverse()); }
+    catch (e){ showToast(e.message); return; }
+    pfRefresh('river');
+    const s = chain[chain.length - 1];
+    pfSetStatus(`${name} now rises at ${hexIdStr(s.col, s.row)} and flows the other way.`);
   }
 
   // ── Crossings: edge-snap on map click ──────────────────────────────────
@@ -2907,8 +3197,8 @@
   function onPfDeleteClick(){
     if (!state.pfSelected) return;
     const name = state.pfSelected;
-    if (!confirm(`Delete river "${name}"? Base rivers can be restored via Reset All.`)) return;
-    GCCPaths.deleteRiver(name);
+    if (!confirm(`Delete river "${name}"? Ctrl+Z brings it back.`)) return;
+    try { pfLabel(`Delete ${name}`); GCCPaths.deleteRiver(name); } catch (e){ showToast(e.message); return; }
     state.pfSelected = null;
     refreshPfSelect();
     refreshPfStats();
@@ -2929,10 +3219,12 @@
     const t = state.pfTrace;
     if (!t || t.chain.length === 0) return;
     try {
+      pfLabel(`${t.isNew ? 'Draw' : 'Retrace'} ${t.name}`);
       if (t.entityKind === 'road') GCCPaths.saveRoad(t.name, t.kind, t.chain);
       else                          GCCPaths.saveRiver(t.name, t.type, t.current, t.chain);
     } catch (e){
-      showToast(`Save failed: ${e.message}`);
+      pfSetStatus(`Not saved: ${e.message}`);
+      showToast('Not saved — see the editor');
       return;
     }
     if (t.entityKind === 'road') state.pfRoadSelected = t.name;
@@ -2985,8 +3277,11 @@
     const chain = GCCPaths.getRiverChain(oldName);
     if (!chain){ showToast('Chain not found'); return; }
     try {
-      GCCPaths.saveRiver(newName, type, current, chain);
-      if (newName !== oldName) GCCPaths.deleteRiver(oldName);
+      pfLabel(newName !== oldName ? `Rename ${oldName} to ${newName}` : `Edit ${newName}`);
+      GCCPaths.batch(() => {
+        if (newName !== oldName) GCCPaths.deleteRiver(oldName);
+        GCCPaths.saveRiver(newName, type, current, chain);
+      });
     } catch (e){
       showToast(`Save failed: ${e.message}`);
       return;
@@ -3029,9 +3324,12 @@
     const has = !!state.pfRoadSelected;
     const authored = has ? _selectedRoadAuthoredParents() : [];
     const locked = has && authored.length > 0;
-    p.querySelector('#he-pf-road-edit').disabled      = !has || locked;
-    p.querySelector('#he-pf-road-meta-edit').disabled = !has || locked;
+    p.querySelector('#he-pf-road-edit').disabled      = !has;
+    p.querySelector('#he-pf-road-meta-edit').disabled = !has;
     p.querySelector('#he-pf-road-delete').disabled    = !has || locked;
+    p.querySelector('#he-pf-road-delete').title       = locked ? 'Runs through a subhex-edited hex: split off the rest first, then delete that' : '';
+    p.querySelector('#he-pf-road-split').disabled     = !has;
+    p.querySelector('#he-pf-road-join').disabled      = !has;
     const banner = p.querySelector('#he-pf-road-banner');
     if (banner){
       if (locked){
@@ -3106,8 +3404,8 @@
   function onPfRoadDeleteClick(){
     if (!state.pfRoadSelected) return;
     const name = state.pfRoadSelected;
-    if (!confirm(`Delete road "${name}"? Base roads can be restored via Reset All.`)) return;
-    GCCPaths.deleteRoad(name);
+    if (!confirm(`Delete road "${name}"? Ctrl+Z brings it back.`)) return;
+    try { pfLabel(`Delete ${name}`); GCCPaths.deleteRoad(name); } catch (e){ showToast(e.message); return; }
     state.pfRoadSelected = null;
     refreshPfRoadSelect();
     refreshPfStats();
@@ -3132,8 +3430,11 @@
     const chain = GCCPaths.getRoadChain(oldName);
     if (!chain){ showToast('Chain not found'); return; }
     try {
-      GCCPaths.saveRoad(newName, kind, chain);
-      if (newName !== oldName) GCCPaths.deleteRoad(oldName);
+      pfLabel(newName !== oldName ? `Rename ${oldName} to ${newName}` : `Edit ${newName}`);
+      GCCPaths.batch(() => {
+        if (newName !== oldName) GCCPaths.deleteRoad(oldName);
+        GCCPaths.saveRoad(newName, kind, chain);
+      });
     } catch (e){
       showToast(`Save failed: ${e.message}`);
       return;
@@ -3413,10 +3714,13 @@
     if (!window.GCCMapLayers){ line.textContent = 'Saved in this browser only (server sync not loaded).'; pubBtn.style.display = disBtn.style.display = 'none'; return; }
     const t = ms => ms ? new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
     GCCMapLayers.onChange(st => {
+      const u = p.querySelector('#he-undo'), r = p.querySelector('#he-redo');
+      if (u){ u.disabled = !st.undoLabel || !!state.pfTrace; u.title = st.undoLabel ? `Undo ${st.undoLabel} (Ctrl+Z)` : 'Nothing to undo'; }
+      if (r){ r.disabled = !st.redoLabel || !!state.pfTrace; r.title = st.redoLabel ? `Redo ${st.redoLabel} (Ctrl+Y)` : 'Nothing to redo'; }
       if (!st.signedIn){ line.innerHTML = 'Saved in this browser only. <b>Sign in</b> to save to the server.'; pubBtn.disabled = disBtn.disabled = true; return; }
       if (!st.isGM){ line.textContent = 'Signed in, but not as a GM: edits stay in this browser.'; pubBtn.disabled = disBtn.disabled = true; return; }
       const d = { pending: 'Saving draft…', saved: 'Draft saved ' + t(st.savedAt), failed: 'Draft NOT saved — check your connection', none: 'No draft yet' }[st.draft] || '';
-      const un = st.unpublished.length ? 'Unpublished: ' + st.unpublished.join(', ') : 'Nothing unpublished';
+      const un = st.unpublished.length ? 'Unpublished: ' + st.unpublished.join(', ') + (st.undoCount ? ` (${st.undoCount} change${st.undoCount === 1 ? '' : 's'} this session)` : '') : 'Nothing unpublished';
       line.innerHTML = d + ' · ' + un + '<br><span class="he-srv-sub">Last published ' + t(st.publishedAt) + '</span>';
       pubBtn.disabled = disBtn.disabled = !st.unpublished.length;
       line.classList.toggle('warn', st.draft === 'failed');
@@ -3465,6 +3769,9 @@
       // window so we catch the drag even if the cursor leaves the wrap.
       wrap.addEventListener('mousedown', onPaintMousedown, true);
       wrap.addEventListener('mousedown', onOutlineMousedown, true);
+      wrap.addEventListener('mousedown', onPathsMousedown, true);
+      window.addEventListener('mousemove', onPathsMousemove);
+      window.addEventListener('mouseup', onPathsMouseup);
       window.addEventListener('mousemove', onPaintMousemove);
       window.addEventListener('mousemove', onOutlineMousemove);
       window.addEventListener('mouseup', onPaintMouseup);
@@ -3507,7 +3814,11 @@
       wrap.removeEventListener('click', onMapClick, true);
       wrap.removeEventListener('mousedown', onPaintMousedown, true);
       wrap.removeEventListener('mousedown', onOutlineMousedown, true);
+      wrap.removeEventListener('mousedown', onPathsMousedown, true);
     }
+    window.removeEventListener('mousemove', onPathsMousemove);
+    window.removeEventListener('mouseup', onPathsMouseup);
+    state.pfDrag = null; pfDisarm();
     window.removeEventListener('mousemove', onPaintMousemove);
     window.removeEventListener('mousemove', onOutlineMousemove);
     window.removeEventListener('mouseup', onPaintMouseup);
@@ -3520,7 +3831,21 @@
   function toggle(){ state.active ? exit() : enter(); }
 
   function onKey(e){
-    if (e.key === 'Escape'){ exit(); }
+    if (e.key === 'Escape'){
+      if (state.pfArmed){ pfDisarm(); pfSetStatus('Cancelled.'); e.preventDefault(); return; }
+      exit(); return;
+    }
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = (e.key || '').toLowerCase();
+    if (k !== 'z' && k !== 'y') return;
+    const t = e.target, tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;   // let fields undo their own typing
+    e.preventDefault(); e.stopPropagation();
+    const redo = k === 'y' || e.shiftKey;
+    // While tracing, Ctrl+Z steps back through the trace itself.
+    if (!redo && state.activeTab === 'draw' && state.pfTrace){ onPfUndo(); return; }
+    if (!redo && state.activeTab === 'outline' && state.rgMode === 'trace' && state.rgTrace.length){ onRgTraceUndo(); return; }
+    histStep(redo ? 'redo' : 'undo');
   }
 
   // ── React to subhex changes (Slice 5) ────────────────────────────────────

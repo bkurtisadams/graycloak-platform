@@ -1,3 +1,9 @@
+// gcc-paths.js v0.13.0 — 2026-12-06
+// v0.13.0: subhex lock narrowed to the hexes themselves. A river or road that passes through a subhex-edited hex can
+// now be edited everywhere else; only the edges that touch such a hex must stay as they are (checked over all rivers
+// and all roads, so rename, split and join pass). New batch(fn) for all-or-nothing multi-step changes, and
+// lockedChainIndexes(chain) for the editor.
+//
 // gcc-paths.js v0.12.0 — 2026-12-06
 // v0.12.0: base rivers and crossings come from gcc-world-rivers.js (window.GCC_WORLD_RIVERS) when it is loaded — the
 // Hex Editor's Export writes it. A base crossing deleted in the editor is kept as an override {deleted: true}.
@@ -777,44 +783,81 @@
     } catch (e) {}
   }
 
-  // Hard-gate (Slice 3, design Q3 #4 / Q6 helper table). When any chain
-  // hex's parent has subhex authoring, parent-layer CRUD is disabled.
-  // Throws a specific error so Slice 5's UI can catch and display the
-  // disabled-with-explanation banner. UI gates first; this is the
-  // last line of defense.
-  function _assertChainNotSubhexAuthored(chain){
-    if (!chain || !chain.length) return;
-    for (const h of chain){
-      if (_parentHasSubhexAuthoring(h.col, h.row)){
-        throw new Error(
-          `parent (${h.col},${h.row}) is subhex-authored — edit subhex paths instead`
-        );
+  // Subhex lock (v0.13.0). Where a parent hex has subhex paths or lakes, the subhex layer is canonical for every edge
+  // touching that hex. So a river or road may be changed anywhere EXCEPT where it touches such a hex: the set of
+  // "locked edges" (consecutive chain hexes where either side is subhex-authored), summed over every river or every
+  // road, must come out of an edit unchanged. Splitting, joining and renaming keep that set; rerouting outside the
+  // locked hexes keeps it; moving a locked part, or deleting a river that has one, does not and is refused.
+  const _hk = (c, r) => c + ',' + r;
+  function _lockedEdgeList(named){
+    const out = [];
+    for (const entries of Object.values(named)){
+      for (let i = 0; i < entries.length; i++){
+        const a = entries[i];
+        if (entries.length === 1 && _parentHasSubhexAuthoring(a.col, a.row)) out.push(_hk(a.col, a.row));
+        if (i === 0) continue;
+        const b = entries[i - 1];
+        if (_parentHasSubhexAuthoring(a.col, a.row) || _parentHasSubhexAuthoring(b.col, b.row)){
+          const k1 = _hk(a.col, a.row), k2 = _hk(b.col, b.row);
+          out.push(k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1);
+        }
       }
     }
+    return out.sort();
   }
-  // For deleteRiver / deleteRoad, the chain isn't passed in. Look it up
-  // from the in-memory state and gate on that.
-  function _assertNamedRiverNotSubhexAuthored(name){
-    const entries = namedRivers[name];
-    if (!entries || !entries.length) return;
-    for (const e of entries){
-      if (_parentHasSubhexAuthoring(e.col, e.row)){
-        throw new Error(
-          `parent (${e.col},${e.row}) is subhex-authored — edit subhex paths instead`
-        );
-      }
+  function _lockState(){ return { river: _lockedEdgeList(namedRivers), road: _lockedEdgeList(namedRoads) }; }
+  function _lockDiff(before, after){
+    for (const kind of ['river', 'road']){
+      const a = before[kind], b = after[kind];
+      if (a.join(';') === b.join(';')) continue;
+      const count = list => list.reduce((m, k) => (m[k] = (m[k] || 0) + 1, m), {});
+      const ca = count(a), cb = count(b);
+      const k = Object.keys(Object.assign({}, ca, cb)).find(x => (ca[x] || 0) !== (cb[x] || 0));
+      const ends = k.split('|').map(x => x.split(',').map(Number));
+      const [c, r] = ends.find(([cc, rr]) => _parentHasSubhexAuthoring(cc, rr)) || ends[0];
+      const id = (typeof window !== 'undefined' && typeof window.hexIdStr === 'function') ? window.hexIdStr(c, r) : `${c},${r}`;
+      return { kind, col: c, row: r, id };
     }
+    return null;
   }
-  function _assertNamedRoadNotSubhexAuthored(name){
-    const entries = namedRoads[name];
-    if (!entries || !entries.length) return;
-    for (const e of entries){
-      if (_parentHasSubhexAuthoring(e.col, e.row)){
-        throw new Error(
-          `parent (${e.col},${e.row}) is subhex-authored — edit subhex paths instead`
-        );
-      }
+  function _snapOverrides(){
+    return JSON.stringify({ r: overrideRivers, dr: [...deletedBaseRivers], o: overrideRoads, dro: [...deletedBaseRoads] });
+  }
+  function _restoreOverrides(snap){
+    const o = JSON.parse(snap);
+    overrideRivers = o.r; deletedBaseRivers = new Set(o.dr); overrideRoads = o.o; deletedBaseRoads = new Set(o.dro);
+  }
+  let _batchDepth = 0;
+  // Apply a change to the override stores, then check the lock. On a breach roll back and throw; otherwise persist.
+  function _commit(mutate){
+    if (_batchDepth){ mutate(); return; }
+    const before = _lockState(), snap = _snapOverrides();
+    try { mutate(); } catch (e){ _restoreOverrides(snap); throw e; }
+    rebuild();
+    const bad = _lockDiff(before, _lockState());
+    if (bad){
+      _restoreOverrides(snap); rebuild();
+      const what = bad.kind === 'road' ? 'road' : 'river';
+      const e = new Error(`That would change the ${what} where it touches ${bad.id}, which is edited in the subhex view — `
+        + `change that part there. (Split the ${what} first to remove or reroute the rest.)`);
+      e.lockedHex = { col: bad.col, row: bad.row };
+      throw e;
     }
+    saveOverridesLS();
+  }
+  // Several saves and deletes as one all-or-nothing change, checked against the lock once at the end
+  // (rename, split, join). fn runs with saves deferred: read chains before calling batch.
+  function batch(fn){
+    if (_batchDepth){ fn(); return; }
+    _commit(() => { _batchDepth++; try { fn(); } finally { _batchDepth--; } });
+  }
+  // Indexes of the chain hexes that cannot move (subhex-authored, or next to one along the chain).
+  function lockedChainIndexes(chain){
+    const out = new Set();
+    (chain || []).forEach((h, i) => {
+      if (_parentHasSubhexAuthoring(h.col, h.row)){ out.add(i); if (i > 0) out.add(i - 1); if (i < chain.length - 1) out.add(i + 1); }
+    });
+    return out;
   }
 
   // Editor-driven save: persist override + replay.
@@ -823,36 +866,26 @@
     const broken = validateChain(cleanChain);
     if (broken !== null) throw new Error(`chain breaks at index ${broken}`);
     if (!RIVER_TYPES.includes(type)) throw new Error(`bad river type: ${type}`);
-    _assertChainNotSubhexAuthored(cleanChain);
-    overrideRivers[name] = { type, current: +current, chain: cleanChain };
-    deletedBaseRivers.delete(name);
-    saveOverridesLS();
-    rebuild();
+    _commit(() => { overrideRivers[name] = { type, current: +current, chain: cleanChain }; deletedBaseRivers.delete(name); });
   }
   function deleteRiver(name){
-    _assertNamedRiverNotSubhexAuthored(name);
-    if (overrideRivers[name]) delete overrideRivers[name];
-    if (baseRiverNames.includes(name)) deletedBaseRivers.add(name);
-    saveOverridesLS();
-    rebuild();
+    _commit(() => {
+      if (overrideRivers[name]) delete overrideRivers[name];
+      if (baseRiverNames.includes(name)) deletedBaseRivers.add(name);
+    });
   }
   function saveRoad(name, kind, chain){
     const cleanChain = chain.map(h => ({ col: h.col|0, row: h.row|0 }));
     const broken = validateChain(cleanChain);
     if (broken !== null) throw new Error(`chain breaks at index ${broken}`);
     if (!ROAD_KINDS.includes(kind)) throw new Error(`bad road kind: ${kind}`);
-    _assertChainNotSubhexAuthored(cleanChain);
-    overrideRoads[name] = { kind, chain: cleanChain };
-    deletedBaseRoads.delete(name);
-    saveOverridesLS();
-    rebuild();
+    _commit(() => { overrideRoads[name] = { kind, chain: cleanChain }; deletedBaseRoads.delete(name); });
   }
   function deleteRoad(name){
-    _assertNamedRoadNotSubhexAuthored(name);
-    if (overrideRoads[name]) delete overrideRoads[name];
-    if (baseRoadNames.includes(name)) deletedBaseRoads.add(name);
-    saveOverridesLS();
-    rebuild();
+    _commit(() => {
+      if (overrideRoads[name]) delete overrideRoads[name];
+      if (baseRoadNames.includes(name)) deletedBaseRoads.add(name);
+    });
   }
   function clearOverrides(){
     overrideRivers = {};
@@ -1116,7 +1149,7 @@
     // CRUD (persists)
     saveRiver, deleteRiver, clearOverrides, exportOverrides,
     saveRoad, deleteRoad,
-    saveCrossing, deleteCrossing,
+    saveCrossing, deleteCrossing, batch, lockedChainIndexes,
     // Resolver
     edgeRiverInfo, edgeBlocks, edgeRiverCost, edgeRoadBonus,
     edgeRiverDirection, edgeRiverCurrentMph, currentMphFromTier,

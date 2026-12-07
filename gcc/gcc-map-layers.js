@@ -1,4 +1,8 @@
-// gcc-map-layers.js v0.1.0 — 2026-12-06
+// gcc-map-layers.js v0.2.0 — 2026-12-06
+// v0.2.0: undo and redo for every world-map edit (GCCMapLayers.undo/redo/label); getStatus() reports undoLabel,
+// redoLabel and undoCount.
+//
+// v0.1.0 — 2026-12-06
 // Server copies of the world-map edits made in the Hex Editor: terrain, rivers, roads, crossings, landmarks and regions.
 //
 // The editors keep their edits in localStorage keys (WATCHED below). This file adds two Firestore documents:
@@ -36,8 +40,55 @@
     return mine;
   }
   proto.getItem = function(k){ return (this === localStorage && watched.has(k)) ? merged(k) : rawGet.call(this, k); };
-  proto.setItem = function(k, v){ rawSet.call(this, k, v); if (this === localStorage && watched.has(k)) changed(k); };
-  proto.removeItem = function(k){ rawRemove.call(this, k); if (this === localStorage && watched.has(k)) changed(k); };
+  proto.setItem = function(k, v){
+    const mine = this === localStorage && watched.has(k), prev = mine ? lsGet(k) : null;
+    rawSet.call(this, k, v); if (mine) { note(k, prev); changed(k); }
+  };
+  proto.removeItem = function(k){
+    const mine = this === localStorage && watched.has(k), prev = mine ? lsGet(k) : null;
+    rawRemove.call(this, k); if (mine) { note(k, prev); changed(k); }
+  };
+
+  // ── undo / redo ──
+  // Every write to a watched key is recorded. Writes that come together (one save, one paint stroke: until the mouse
+  // is released and 0.6 s pass with no write) make one step. A step holds each key's raw local value before and after,
+  // so undo puts the old values back and reloads the stores. Publish, Discard draft and adopting a server draft clear it.
+  const hist = { undo: [], redo: [] };
+  let group = null, groupTimer = null, applying = false, nextLabel = null;
+  function note(k, prev){
+    if (applying) return;
+    if (!group) group = { before: {}, after: {}, label: null };
+    if (!(k in group.before)) group.before[k] = prev;
+    group.after[k] = lsGet(k);
+    if (nextLabel) { group.label = nextLabel; nextLabel = null; }
+    clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 600);
+  }
+  function closeGroup(){
+    clearTimeout(groupTimer);
+    if (!group) return;
+    const g = group; group = null;
+    const keys = Object.keys(g.before).filter(k => g.before[k] !== g.after[k]);
+    if (!keys.length) return;
+    const pick = o => keys.reduce((m, k) => (m[k] = o[k], m), {});
+    const label = g.label || [...new Set(keys.map(k => LABEL[k] || k))].join(', ') + ' edit';
+    hist.undo.push({ before: pick(g.before), after: pick(g.after), label });
+    if (hist.undo.length > 100) hist.undo.shift();
+    hist.redo = [];
+    emit();
+  }
+  window.addEventListener('mouseup', () => { if (group) { clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 60); } }, true);
+  function applyStep(step, side){
+    applying = true;
+    try { Object.entries(step[side]).forEach(([k, v]) => { if (v == null) lsRemove(k); else lsSet(k, v); }); }
+    finally { applying = false; }
+    Object.keys(step[side]).forEach(changed);
+    reloadStores(); emit();
+  }
+  function undo(){ closeGroup(); const s = hist.undo.pop(); if (!s) return null; applyStep(s, 'before'); hist.redo.push(s); emit(); return s.label; }
+  function redo(){ closeGroup(); const s = hist.redo.pop(); if (!s) return null; applyStep(s, 'after'); hist.undo.push(s); emit(); return s.label; }
+  function clearHistory(){ clearTimeout(groupTimer); group = null; hist.undo = []; hist.redo = []; }
+  // Name the step the next write starts (e.g. "Split Selintan"); otherwise steps are named by layer.
+  function label(text){ if (group) group.label = text; else nextLabel = text; }
 
   // ── state ──
   let db = null, uid = null, isGM = false, draftTimer = null, status = { draft: 'none', changed: new Set(), at: null, publishedAt: pub.updatedAt || null };
@@ -45,7 +96,10 @@
   function emit(){ listeners.forEach(fn => { try { fn(getStatus()); } catch (e) {} }); }
   function getStatus(){
     return { isGM, signedIn: !!uid, draft: status.draft, savedAt: status.at, publishedAt: status.publishedAt,
-      changed: [...new Set([...status.changed].map(k => LABEL[k] || k))], unpublished: unpublishedLayers() };
+      changed: [...new Set([...status.changed].map(k => LABEL[k] || k))], unpublished: unpublishedLayers(),
+      undoLabel: hist.undo.length ? hist.undo[hist.undo.length - 1].label : null,
+      redoLabel: hist.redo.length ? hist.redo[hist.redo.length - 1].label : null,
+      undoCount: hist.undo.length };
   }
   function unpublishedLayers(){
     const out = new Set();
@@ -112,6 +166,7 @@
     lsSet(CACHE, JSON.stringify(pub));
     // the working copy is now the published copy: clear local edits so later edits show as unpublished again
     WATCHED.forEach(k => lsRemove(k));
+    clearHistory();
     await d.collection('mapDrafts').doc(MAP).set({ keys: {}, updatedAt: now, uid });
     lsSet(STAMP, String(now));
     status.changed.clear(); status.draft = 'saved'; status.at = now; status.publishedAt = now;
@@ -120,6 +175,7 @@
   }
   async function discardDraft(){
     WATCHED.forEach(k => lsRemove(k));
+    clearHistory();
     status.changed.clear();
     if (isGM) await saveDraft();
     reloadStores(); emit();
@@ -155,6 +211,7 @@
         const D = snap.exists ? snap.data() : null, mine = +(lsGet(STAMP) || 0);
         if (D && D.updatedAt > mine) {
           WATCHED.forEach(k => { if (D.keys && D.keys[k] != null) lsSet(k, D.keys[k]); else lsRemove(k); });
+          clearHistory();
           lsSet(STAMP, String(D.updatedAt)); status.at = D.updatedAt; status.draft = 'saved'; reload = true;
         } else if (status.changed.size) saveDraft();
         else { status.draft = D ? 'saved' : 'none'; status.at = D ? D.updatedAt : null; }
@@ -165,5 +222,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0)); else setTimeout(start, 0);
 
-  window.GCCMapLayers = { publish, discardDraft, saveDraft, getStatus, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
+  window.GCCMapLayers = { publish, discardDraft, saveDraft, getStatus, undo, redo, label, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
 })();
