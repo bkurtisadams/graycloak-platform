@@ -255,7 +255,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
-// adnd-game.html v0.19.0 — 2026-12-07
+// adnd-game.html v0.19.1 — 2026-12-07
+// v0.19.1: torchbearers and porters are hired for nearby work or a long journey (2.2.1: 1 in 6 agree, 1 in 2 with 2–3
+//          days' extra pay); those hired for nearby stay behind when you set out for the abbey or the road.
 // v0.19.0: townsfolk are figures you click (innkeeper, smith, trader, druid) — no more leaving and coming back in; the
 //          inn sells rooms, food, drink and rumours; the smith and trader buy gear at half the list price; hiring,
 //          recruiting and training move to the Company window (K) in any village or larger; each way of recruiting
@@ -1185,9 +1187,16 @@ function leaveTown(p){
   $('go-mh').onclick=()=>{closeWin();travelTo('moathouse',SCENES.moathouse.start,'You take the track east into the marsh. After an hour the moathouse rises out of the reeds, its walls black with moss.');};
   $('go-ab').onclick=()=>{closeWin();const n=Math.ceil(tripDays(SCENES.abbey.miles,SCENES.abbey.terrain,Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10))));
     travelTo('abbey',SCENES.abbey.start,'You take the road east and then forest paths deep into the Gnarley. On the '+(['first','second','third','fourth','fifth','sixth','seventh'][n-1]||n+'th')+' day the abbey’s grey walls show through the trees.');};
-  $('go-map').onclick=()=>{nar('You take the road east out of Hommlet.');if(typeof ADNDWhere!=='undefined')ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
+  $('go-map').onclick=()=>{shortTermStayBehind();nar('You take the road east out of Hommlet.');if(typeof ADNDWhere!=='undefined')ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
+}
+// Hirelings taken on for a few days nearby won't go far: they stay in Hommlet and leave your service.
+function shortTermStayBehind(){
+  const stay=party().filter(m=>m.term==='short'&&aHp(m)>0);if(!stay.length)return;
+  RET.members=party().filter(m=>!stay.includes(m));saveRet();placeParty();
+  nar(stay.map(m=>m.name).join(' and ')+(stay.length>1?' were':' was')+' hired for nearby work and won’t go so far. '+(stay.length>1?'They stay':(stay[0].sex==='female'?'She stays':'He stays'))+' behind in Hommlet.');
 }
 async function travelTo(sc,at,text){
+  if(SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
   endPrepare();
   cancelAnimationFrame(walking);path=[];torchLit=false;const prev=SC;
   if(prev==='hommlet'&&sc!=='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
@@ -2011,7 +2020,7 @@ function setAHp(m,v){if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no h
 const aFirst=m=>String(m.name||'').split(' ')[0];
 function roleOf(m){
   if(m.kind==='henchman')return m.ch.characterClass+' '+m.ch.level;
-  if(m.kind==='soldier')return R9.SOLDIERS[m.type].name;return R9.STANDARD[m.kind].name;
+  if(m.kind==='soldier')return R9.SOLDIERS[m.type].name;return R9.STANDARD[m.kind].name+(m.term==='short'?' (nearby only)':m.term==='long'?' (long journey)':'');
 }
 function fitToFight(m){return aHp(m)>0&&!(m.recoverUntil&&nowAbs()<m.recoverUntil);}
 // combat numbers for a member
@@ -2492,8 +2501,15 @@ function makeOffer(app,gp,room){
   saveRet();saveChar(CUR);hud();draw();return true;
 }
 function maxHench(){try{return RULES.getCharismaDisplayProfile(+CUR.cha||10).maximumHenchmen;}catch(e){return 1;}}
-function hireStandard(kind){
-  const m=uniqueName(defM(R9.makeHireling(kind,nowAbs())));RET.members.push(m);placeParty();saveRet();
+// Standard hirelings (2.2.1): easy to get for a few days nearby; for a lengthy term with travel only 1 in 6 agree, and
+// two or three days' extra pay raises that to 1 in 2.
+function hireStandard(kind,term){
+  term=term||'short';const S9=R9.STANDARD[kind],long=term!=='short';
+  if(term==='pay'){const sp=3*S9.daily;if(!ADNDPurse.canAffordGP(purse(CUR),sp/10)){toast('That costs '+sp+' sp.');return;}setPurse(CUR,ADNDPurse.deductGP(purse(CUR),sp/10).purse);saveChar(CUR);}
+  if(long){const r=d(6),need=term==='pay'?3:1,ok=r<=need;
+    sys(S9.name+' for a long journey: d6 <b>'+r+'</b> — needs '+(need===1?'1':'1–3')+(term==='pay'?' (3 days’ extra pay)':'')+' — '+(ok?'<b class="hit">agrees</b>':'<b class="foe">declines</b>')+'.');
+    if(!ok){nar('The '+S9.name.toLowerCase()+' shakes his head. A few days around here, maybe — not a long road.'+(term==='pay'?' He keeps the extra pay you offered.':''));hud();return;}}
+  const m=uniqueName(defM(R9.makeHireling(kind,nowAbs())));m.term=long?'long':'short';RET.members.push(m);placeParty();saveRet();
   nar(m.name+' agrees to come along as your '+R9.STANDARD[kind].name.toLowerCase()+' — 1 sp a day, or 3 sp a day and a quarter share in a dungeon, paid when you get back.');hud();draw();
 }
 function marketNow(){const mo=Math.floor(nowAbs()/R9.MONTH);if(RET.market.month!==mo){RET.market={month:mo,list:R9.villageSoldiers()};saveRet();}return RET.market.list;}
@@ -2766,7 +2782,8 @@ function hireBody(){
       '<button class="btn" data-mem="'+k+'">Details</button><button class="btn" data-dis="'+k+'">Dismiss</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">You travel alone.</div>';
   const ow=owedGp();if(ow>0)h+='<div class="row"><span class="nm">You owe your company '+ow+' gp.</span><button class="buy" id="pay-owed">Pay what you owe</button></div>';
   if(town)h+='<div class="cat">TORCHBEARERS AND PORTERS</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">1 sp a day in the village (Table 2.2.1A). For a dungeon they want triple pay, 3 sp a day, and a quarter share of the treasure, settled when you get back to Hommlet. They go no deeper than the third level.</div>'+
-    ['torchbearer','porter'].map(k=>'<div class="row"><span class="nm"><b>'+R9.STANDARD[k].name+'</b> <span '+SMALL+'>'+ESC(R9.STANDARD[k].blurb)+'</span></span><span class="pr">3 sp a day</span><button class="buy" data-hire="'+k+'">Hire</button></div>').join('');
+    ['torchbearer','porter'].map(k=>'<div class="row"><span class="nm"><b>'+R9.STANDARD[k].name+'</b> <span '+SMALL+'>'+ESC(R9.STANDARD[k].blurb)+'</span></span><span class="pr">3 sp a day</span><button class="buy" data-hire="'+k+':short" title="Around here for a few days (Hommlet and the moathouse)">Nearby</button><button class="btn" data-hire="'+k+':long" title="A long journey: only 1 in 6 will agree">Journey</button><button class="btn" data-hire="'+k+':pay" title="A long journey with 3 days’ extra pay ('+3*R9.STANDARD[k].daily+' sp now): 1 in 2 agree">Journey +3 days</button></div>').join('')+
+    '<div style="font-size:12px;color:var(--tx3);margin:2px 0 6px">Hired for nearby, they won’t leave the area — they stay behind if you head for the abbey or out onto the road. For a long journey only 1 in 6 agree; 2–3 days’ extra pay makes it 1 in 2 (2.2.1).</div>';
   const mk=marketNow().filter(x=>x.n>0);
   if(town)h+='<div class="cat">MEN-AT-ARMS LOOKING FOR WORK THIS MONTH</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">A month’s wage in advance and their kit (Table 2.2.2B). In a dungeon they also want triple daily pay and a quarter share, settled in Hommlet.</div>'+
     (mk.length?mk.map(x=>{const S9=R9.SOLDIERS[x.type];return '<div class="row"><span class="nm"><b>'+S9.name+'</b> ×'+x.n+'<br><span '+SMALL+'>'+ESC(S9.kitText)+' · AC '+S9.ac+' · move '+(S9.move/10)+'"</span></span><span class="pr">'+S9.wage+' sp a month + '+S9.kit+' gp kit</span><button class="buy" data-sol="'+x.type+'"'+(ADNDPurse.toGP(purse(CUR))<S9.wage/10+S9.kit?' disabled title="Not enough coin"':'')+'>Hire</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">No soldiers in the village want work this month.</div>');
@@ -2795,7 +2812,7 @@ function offerBody(a){
     '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="of-back">Back</button><button class="buy" id="of-go">Make the offer</button></div>';
 }
 function bindHire(re){
-  win.querySelectorAll('[data-hire]').forEach(b=>b.onclick=()=>{hireStandard(b.dataset.hire);re();});
+  win.querySelectorAll('[data-hire]').forEach(b=>b.onclick=()=>{const [k,t]=b.dataset.hire.split(':');hireStandard(k,t);re();});
   win.querySelectorAll('[data-sol]').forEach(b=>b.onclick=()=>{hireSoldier(b.dataset.sol);re();});
   win.querySelectorAll('[data-offer]').forEach(b=>b.onclick=()=>{const a=RET.recruit.applicants[+b.dataset.offer];if(a){HIRE_VIEW={offer:a.id};re();}});
   win.querySelectorAll('[data-mem]').forEach(b=>b.onclick=()=>memberWin(party()[+b.dataset.mem],re));
