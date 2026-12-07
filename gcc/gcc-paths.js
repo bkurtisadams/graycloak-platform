@@ -1,3 +1,7 @@
+// gcc-paths.js v0.13.1 — 2026-12-07
+// v0.13.1: the lock holds only edges between two subhex-edited hexes, so a 30-mile line can be cut back where it
+// leaves the subhex drawing (e.g. the Selintan's tail past its mouth).
+//
 // gcc-paths.js v0.13.0 — 2026-12-06
 // v0.13.0: subhex lock narrowed to the hexes themselves. A river or road that passes through a subhex-edited hex can
 // now be edited everywhere else; only the edges that touch such a hex must stay as they are (checked over all rivers
@@ -797,7 +801,10 @@
         if (entries.length === 1 && _parentHasSubhexAuthoring(a.col, a.row)) out.push(_hk(a.col, a.row));
         if (i === 0) continue;
         const b = entries[i - 1];
-        if (_parentHasSubhexAuthoring(a.col, a.row) || _parentHasSubhexAuthoring(b.col, b.row)){
+        // v0.13.1: only an edge with BOTH hexes subhex-edited is held. An edge out of such a hex into a free one is
+        // the 30-mile line's own business (travel takes crossings there from the subhex paths anyway), so a river
+        // whose subhex drawing ends at a shore can have its 30-mile tail cut off.
+        if (_parentHasSubhexAuthoring(a.col, a.row) && _parentHasSubhexAuthoring(b.col, b.row)){
           const k1 = _hk(a.col, a.row), k2 = _hk(b.col, b.row);
           out.push(k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1);
         }
@@ -854,8 +861,12 @@
   // Indexes of the chain hexes that cannot move (subhex-authored, or next to one along the chain).
   function lockedChainIndexes(chain){
     const out = new Set();
+    // A hex is held when it is subhex-edited and so is a chain neighbour (its held edge would move with it).
     (chain || []).forEach((h, i) => {
-      if (_parentHasSubhexAuthoring(h.col, h.row)){ out.add(i); if (i > 0) out.add(i - 1); if (i < chain.length - 1) out.add(i + 1); }
+      if (!_parentHasSubhexAuthoring(h.col, h.row)) return;
+      const prev = i > 0 && _parentHasSubhexAuthoring(chain[i - 1].col, chain[i - 1].row);
+      const next = i < chain.length - 1 && _parentHasSubhexAuthoring(chain[i + 1].col, chain[i + 1].row);
+      if (prev || next || chain.length === 1){ out.add(i); if (prev) out.add(i - 1); if (next) out.add(i + 1); }
     });
     return out;
   }
