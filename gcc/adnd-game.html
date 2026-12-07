@@ -244,7 +244,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=1e5a9f39"></script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
-<script src="adnd-equipment.js?v=5608a5e8"></script>
+<script src="adnd-equipment.js?v=f45fce6a"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script src="adnd-monsters.js?v=3e9996fc"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
@@ -255,7 +255,13 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
-// adnd-game.html v0.19.1 — 2026-12-07
+// adnd-game.html v0.20.0 — 2026-12-07
+// v0.20.0: the smith and the trader sell OSRIC 3.0's equipment lists (PG Tables 1.4.2.3A–G) at OSRIC prices and
+//          weights, on tabs; a village does not stock luxuries (plate, war horses, composite bows, silk, '+' prices).
+//          Weapons take OSRIC stats (speed, space, length, damage); "2, or 1 (STR n+)" weapons need both hands
+//          below that Strength. Missile fire uses OSRIC range increments (−2 per increment after the first, none past
+//          five); the heavy crossbow shoots every other round; heavy and light bolts are kept apart; a sling uses
+//          bullets before stones (stones do less). Armour caps your move (PG 1.5.3.3). Old item names still work.
 // v0.19.1: torchbearers and porters are hired for nearby work or a long journey (2.2.1: 1 in 6 agree, 1 in 2 with 2–3
 //          days' extra pay); those hired for nearby stay behind when you set out for the abbey or the road.
 // v0.19.0: townsfolk are figures you click (innkeeper, smith, trader, druid) — no more leaving and coming back in; the
@@ -1304,18 +1310,29 @@ function strProf(){try{if(RULES)return RULES.getStrengthCombatProfile(+CUR.str||
 function magicOf(name){const m=String(name||'').match(/\+(\d)/);return m?+m[1]:0;}
 function weaponList(){const w=(CUR.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
 function weaponDef(w){
-  const n=String(w.name).toLowerCase().replace(/\s*\+\d.*$/,'').trim(),E=window.ADNDEquipment||{};
-  const all=Object.values(E.WEAPONS||{}).concat(Object.values(E.RANGED_WEAPONS||{}));
-  return all.find(x=>x.name.toLowerCase()===n)||all.find(x=>n.includes(x.name.toLowerCase()))||null;
+  const E=window.ADNDEquipment||{};if(!w||!w.name||!E.findWeapon)return null;
+  return E.findWeapon(w.name);           // its name, an old AMMOG name or the OSRIC table name; "+1" ignored
 }
+// "2, or 1 (STR n+)" (Table 1.4.2.3B): both hands unless Strength is n or more
+function twoH(D,str){const E=window.ADNDEquipment;return E&&E.isTwoHanded?E.isTwoHanded(D,str):!!(D&&D.twoHand);}
+// Range increments (Table 1.4.2.3D): −2 to hit for each increment after the first; nothing past five increments.
+// r is the weapon's increment in feet (older data: [short, medium, long] in tens of feet).
+function rangeInc(r){return typeof r==='number'&&r>0?r:Array.isArray(r)?r[0]*10:70;}
+function ftApart(a,b){return dist(a,b)*(S.ftPerSquare||5);}
+function rangeMod(r,a,b){const n=Math.max(1,Math.ceil(ftApart(a,b)/rangeInc(r)-1e-9));return -2*(n-1);}
+function inRange(r,a,b){return ftApart(a,b)<=5*rangeInc(r)+1e-9;}
+// A sling throws bullets first; stones (found, not bought) do less damage.
+function slingStones(items){return !(items||[]).some(i=>/bullet/i.test(i.name||'')&&+(i.qty||1)>0)&&(items||[]).some(i=>/stone/i.test(i.name||'')&&+(i.qty||1)>0);}
 function dmgExpr(arr){return arr?arr[0]+'d'+arr[1]+(arr[2]?'+'+arr[2]:''):null;}
 function wieldIdx(){const n=weaponList().length;return Math.max(0,Math.min(n-1,+CUR.wieldIdx||0));}
 function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w)||{};
   if(w.name==='Fists'&&CUR&&isMonk()){const r=monkRow();return {name:'Open hand',twoHand:false,ranged:false,dmg:r.dmg,dmgL:r.dmg,range:null,ammo:null,rof:1,verb:'strikes',magic:0};}
-  return {name:w.name,twoHand:!!D.twoHand,ranged:!!D.ranged,dmg:dmgExpr(D.damage)||w.dmg||'1d6',dmgL:dmgExpr(D.damageL)||dmgExpr(D.damage)||w.dmg||'1d6',range:D.range||null,ammo:D.ammoType||null,rof:D.rof||1,verb:D.verb||'attacks',magic:magicOf(w.name)};}
+  const st=D.stoneDamage&&slingStones(CUR.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
+  return {name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:dmgExpr(dm)||w.dmg||'1d6',dmgL:dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:D.rof||1,verb:D.verb||'attacks',magic:magicOf(w.name)};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
-function ammoCount(type){const re={arrow:/arrow/i,bolt:/bolt/i,sling_bullet:/bullet|stone/i}[type];return re?(CUR.items||[]).filter(i=>re.test(i.name||'')).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
-const AMMO_WORD={arrow:'arrows',bolt:'bolts',sling_bullet:'sling stones'};
+function ammoRe(type){return {arrow:/arrow/i,bolt:/bolt/i,heavy_bolt:/^(?!.*light).*bolt/i,light_bolt:/^(?!.*heavy).*bolt/i,sling_bullet:/bullet|stone/i}[type]||null;}
+function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
+const AMMO_WORD={arrow:'arrows',bolt:'bolts',heavy_bolt:'heavy bolts',light_bolt:'light bolts',sling_bullet:'sling bullets and stones'};
 function weaponLine(w){
   const dmg=w.dmg.replace(/^1d/,'d')+(w.dmgL!==w.dmg?'/'+w.dmgL.replace(/^1d/,'d'):'');
   const parts=[dmg,w.twoHand?'2 hands':'1 hand'];
@@ -1360,12 +1377,12 @@ function setWield(i){
   if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+'.');renderTarget();}
   else{logl('You ready your '+ESC(w.name.toLowerCase())+'.');toast('Wielding: '+w.name);}
 }
-function ammoItem(type){const re={arrow:/arrow/i,bolt:/bolt/i,sling_bullet:/bullet|stone/i}[type];return re&&(CUR.items||[]).find(i=>re.test(i.name||'')&&+(i.qty||1)>0);}
+function ammoItem(type){const re=ammoRe(type);if(!re)return null;const L=(CUR.items||[]).filter(i=>re.test(i.name||'')&&+(i.qty||1)>0);return L.find(i=>/bullet/i.test(i.name))||L[0]||null;}
 function useAmmo(it){it.qty=(+(it.qty||1))-1;if(it.qty<=0)CUR.items=CUR.items.filter(x=>x!==it);}
 function pcToHit(f,w){
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
   const parts=[];let mod=0;
-  if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const sq=dist(f,ME()),r=w.range||[7,14,21];const rm=sq<=r[0]*2?0:sq<=r[1]*2?-2:-5;if(rm){mod+=rm;parts.push([rm,'range']);}}
+  if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const rm=rangeMod(w.range,f,ME());if(rm){mod+=rm;parts.push([rm,'range']);}}
   else if(sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
   if(w.magic){mod+=w.magic;parts.push([w.magic,'magic']);}
   if(CUR&&fxOn(ME0,'bless')){mod+=1;parts.push([1,'bless']);}
@@ -1717,7 +1734,8 @@ function pcAttack(f,force){
     if(CB.moved){toast('You cannot move and shoot in the same round.');return;}
     if(engagedFoes().length&&!engagedFoes().includes(f)){}
     if(!canSee(f.x,f.y)){toast('You can’t see that foe.');return;}
-    const r=(w.range||[7,14,21])[2]*2;if(dist(f,ME())>r){toast('Out of range.');return;}
+    if(!inRange(w.range,f,ME())){toast('Out of range: '+Math.round(ftApart(f,ME()))+' ft, and the '+w.name.toLowerCase()+' reaches '+5*rangeInc(w.range)+' ft.');return;}
+    if(w.rof<1&&(CB.reloadPC||0)>CB.round){toast('You are still winding the '+w.name.toLowerCase()+' — it shoots every other round.');return;}
     if(!ammoItem(w.ammo)){toast('You are out of '+(AMMO_WORD[w.ammo]||'ammunition')+'.');return;}
     resolvePcAttack(f,w);afterPlayer();return;
   }
@@ -1773,6 +1791,7 @@ const monkOpen=w=>isMonk()&&w.name==='Open hand';
 function nextInReach(t){if(t&&fighting(t))return t;return CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)&&!CB.pcNoAtk.has(f)).sort((a,b)=>dist(a,ME())-dist(b,ME()))[0]||null;}
 function resolvePcAttack(f,w,o){
   o=o||{};const shots=w.ranged?Math.min(w.rof||1,2):1;if(!w.ranged&&CB)CB.macStruck=true;
+  if(w.ranged&&w.rof<1&&CB)CB.reloadPC=CB.round+Math.round(1/w.rof);     // heavy crossbow: ½ a shot a round
   if(monkOpen(w)&&!o.one){const row=monkRow(),rolls=[];let t=f;
     for(let s=0;s<row.n;s++){t=nextInReach(t);if(!t)break;const r=strikeOnce(t,w,o);if(r==null)break;rolls.push(r);}
     if(row.extra&&rolls.some(r=>r>=row.extra)){t=nextInReach(t);if(t){sys('A roll of '+row.extra+' or better: one more blow (Table 1.3.7.4A).');strikeOnce(t,w,o);}}}
@@ -1925,7 +1944,7 @@ function renderHenchTarget(f,el){
   const h=HT(),a=h.a,st=aStat(a),w=st.ranged||st.melee,reach=canReach(a,f),dd=dist(a,f),mode=CB.phase==='hench'?henchMode(a,f):null;
   const mod=(st.ranged?st.missAdj:st.hitAdj)+(w.magic||0),need=matrixNeed(st.thac0,foeAC(f));
   let how;
-  if(st.ranged)how=h.moved?'<b class="foe">moved — no shot this round</b>':dd>st.ranged.range[2]*2?'<b class="foe">out of range</b>':aAmmo(a)+' '+(AMMO_WORD[st.ranged.ammo]||'shots');
+  if(st.ranged)how=h.moved?'<b class="foe">moved — no shot this round</b>':!inRange(st.ranged.range,a,f)?'<b class="foe">out of range</b>':!canFire(a)?'<b class="foe">winding the crossbow</b>':aAmmo(a)+' '+(AMMO_WORD[st.ranged.ammo]||'shots');
   else if(reach)how=mode==='blocked'?'<b class="foe">it closed with them — strike next round</b>':'in reach';
   else how=mode==='charge'?'charge (+2) or close in':mode==='close'?'close in (no attack this round)':'out of reach';
   el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET · FOR '+ESC(aFirst(a).toUpperCase())+'</div>'+
@@ -1943,7 +1962,7 @@ function renderTarget(){
   if(HT()){renderHenchTarget(f,el);return;}
   const w=curWeapon(),th=pcToHit(f,w),dd=dist(f,ME()),reach=canReach(f,ME0),mode=CB.phase==='pc'?attackMode(f):null;
   let how;
-  if(w.ranged)how=(CB.moved?'<b class="foe">you moved — no shot this round</b>':dd>(w.range||[7,14,21])[2]*2?'<b class="foe">out of range</b>':ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'shots'));
+  if(w.ranged)how=(CB.moved?'<b class="foe">you moved — no shot this round</b>':!inRange(w.range,f,ME())?'<b class="foe">out of range</b>':w.rof<1&&(CB.reloadPC||0)>CB.round?'<b class="foe">winding the crossbow</b>':ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'shots'));
   else if(reach)how=CB.pcNoAtk.has(f)?'<b class="foe">it closed with you — strike next round</b>':'in reach';
   else how=mode==='charge'?'charge (+2) or close in':mode==='close'?'close in (no attack this round)':'out of reach';
   el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET</div>'+
@@ -2031,10 +2050,10 @@ function aStat(m){
     try{mi=+ADNDEquipment.dexMissileBonus(+c.dex||10)||0;}catch(e){}
     const L=hWeapons(m),cur=hWeapon(m),me=cur.ranged?(L.map((x,i)=>hWeapon(m,i)).find(x=>!x.ranged)||{name:'Fists',dmg:'1d2',dmgL:'1d2',magic:0}):cur;
     return {thac0:th,ac:+(c.ac||10),move:120,melee:{name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0},
-      ranged:cur.ranged?{name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||[7,14,21],rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic}:null,
+      ranged:cur.ranged?{name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic}:null,
       hitAdj:sp.hitAdjustment||0,dmgAdj:sp.damageAdjustment||0,missAdj:mi,save:+(c.savePPD||14),noncombatant:false};}
   const S=m.kind==='soldier'?R9.SOLDIERS[m.type]:R9.STANDARD[m.kind],mel=m.melee||S.melee||S.weapon,me=eqWeapon(mel.id)||{};
-  let rg=null;if(S.ranged){const E=eqWeapon(S.ranged.id)||{};rg={name:S.ranged.name,dmg:S.ranged.dmg,dmgL:S.ranged.dmg,range:E.range||[7,14,21],rof:E.rof||1};}
+  let rg=null;if(S.ranged){const E=eqWeapon(S.ranged.id)||{};rg={name:S.ranged.name,dmg:S.ranged.dmg,dmgL:S.ranged.dmg,range:E.inc||E.range||70,rof:E.rof||1};}
   return {thac0:monThac0({hd:{hitDice:0,modifier:null,bonus:0}}),ac:+m.ac,move:+m.move||90,melee:{name:mel.name,dmg:mel.dmg,dmgL:dmgExpr(me.damageL)||mel.dmg},ranged:rg,
     hitAdj:0,dmgAdj:0,missAdj:0,save:16,noncombatant:!!S.noncombatant};
 }
@@ -2042,8 +2061,11 @@ function aStat(m){
 function hWeapons(m){const w=(m.ch.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
 function hWieldIdx(m){return Math.max(0,Math.min(hWeapons(m).length-1,+m.ch.wieldIdx||0));}
 function hWeapon(m,i){const w=hWeapons(m)[i==null?hWieldIdx(m):i],D=weaponDef(w)||{};
-  return {name:w.name,twoHand:!!D.twoHand,ranged:!!D.ranged,dmg:dmgExpr(D.damage)||w.dmg||'1d6',dmgL:dmgExpr(D.damageL)||dmgExpr(D.damage)||w.dmg||'1d6',range:D.range||null,ammo:D.ammoType||null,rof:D.rof||1,magic:magicOf(w.name)};}
-const AMMO_RE={arrow:/arrow/i,bolt:/bolt/i,sling_bullet:/bullet|stone/i};
+  const st=D.stoneDamage&&slingStones(m.ch.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
+  return {name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:dmgExpr(dm)||w.dmg||'1d6',dmgL:dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:D.rof||1,magic:magicOf(w.name)};}
+// a heavy crossbow (½ a shot a round) shoots every other round
+function canFire(a){const st=aStat(a);return !(st.ranged&&st.ranged.rof<1&&CB&&CB.reload&&(CB.reload[fk(a)]||0)>CB.round);}
+const AMMO_RE={arrow:ammoRe('arrow'),bolt:ammoRe('bolt'),heavy_bolt:ammoRe('heavy_bolt'),light_bolt:ammoRe('light_bolt'),sling_bullet:ammoRe('sling_bullet')};
 function aAmmo(a){if(a.kind!=='henchman')return +a.ammo||0;const st=aStat(a),re=st.ranged&&AMMO_RE[st.ranged.ammo];
   return re?(a.ch.items||[]).filter(i=>re.test(i.name||'')).reduce((s,i)=>s+(+(i.qty||0)),0):(st.ranged?99:0);}
 function spendAmmo(a){if(a.kind!=='henchman'){a.ammo--;return;}const st=aStat(a),re=st.ranged&&AMMO_RE[st.ranged.ammo];if(!re)return;
@@ -2158,7 +2180,7 @@ function allyDown(a){
 function allyStrike(a,f,o){
   o=o||{};const st=aStat(a),w=o.ranged?st.ranged:st.melee;
   if(f.asleep&&!o.ranged){slay(f,allyName(a)+' slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
-  const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const sq=dist(a,f),r=w.range;const rm=sq<=r[0]*2?0:sq<=r[1]*2?-2:-5;if(rm){mod+=rm;mods.push([rm,'range']);}}
+  const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
   else if(st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
   if(o.charge){mod+=2;mods.push([2,'charge']);}
@@ -2176,6 +2198,8 @@ function allyStrike(a,f,o){
 function intoMelee(f){const mates=partyTargets().filter(t=>canReach(t,f));return mates.length?[f].concat(mates):[f];}
 function allyShoot(a,f){
   const st=aStat(a),shots=Math.min(st.ranged.rof||1,2);
+  if(!canFire(a)){line(allyName(a)+' winds the '+ESC(st.ranged.name.toLowerCase())+'.');return;}
+  if(st.ranged.rof<1){CB.reload=CB.reload||{};CB.reload[fk(a)]=CB.round+Math.round(1/st.ranged.rof);}
   for(let s=0;s<shots&&CB&&fighting(f)&&aAmmo(a)>0;s++){spendAmmo(a);
     const pool=intoMelee(f),pk=pool[Math.floor(Math.random()*pool.length)];
     if(pk===f){allyStrike(a,f,{ranged:true});continue;}
@@ -2258,7 +2282,8 @@ function henchAttack(f,force){
   if(st.ranged){
     if(h.moved){toast(aFirst(a)+' moved — no shot this round.');return;}
     if(!canSee(f.x,f.y)||!clearLine(a,f)){toast(aFirst(a)+' has no clear shot.');return;}
-    if(dist(a,f)>st.ranged.range[2]*2){toast('Out of range.');return;}
+    if(!inRange(st.ranged.range,a,f)){toast('Out of range.');return;}
+    if(!canFire(a)){toast(aFirst(a)+' is still winding the crossbow.');return;}
     if(aAmmo(a)<=0){toast(aFirst(a)+' is out of '+(AMMO_WORD[st.ranged.ammo]||'ammunition')+'.');return;}
     allyShoot(a,f);henchEnd();return;
   }
@@ -2307,7 +2332,7 @@ function allyAct(a,surprise){
     const t=ok.includes(CB.target)?CB.target:ok.slice().sort((x,y)=>x.hp-y.hp)[0];allyStrike(a,t);return;}
   if(st.noncombatant||a.order==='hold'){keepBack(a,surprise);return;}
   if(a.order==='shoot'){
-    if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&dist(a,f)<=st.ranged.range[2]*2&&intoMelee(f).length===1);
+    if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&inRange(st.ranged.range,a,f)&&intoMelee(f).length===1);
       if(vis.length){allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));return;}
       if(foes.some(f=>intoMelee(f).length>1)){if(!CB.holdSaid||!CB.holdSaid.has(a)){(CB.holdSaid=CB.holdSaid||new Set()).add(a);line(allyName(a)+' holds fire rather than shoot into the melee.');}return;}}
     else if(!st.ranged){if(!CB.holdSaid||!CB.holdSaid.has(a)){(CB.holdSaid=CB.holdSaid||new Set()).add(a);line(allyName(a)+' has no missile weapon and stands ready.');}return;}
@@ -2316,7 +2341,7 @@ function allyAct(a,surprise){
   if(a.order==='guard'){
     const near=foes.filter(f=>canReach(f,ME0));
     if(!near.length){
-      if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&dist(a,f)<=st.ranged.range[2]*2&&intoMelee(f).length===1);if(vis.length){allyShoot(a,nearestOf(a,vis));return;}}
+      if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&inRange(st.ranged.range,a,f)&&intoMelee(f).length===1);if(vis.length){allyShoot(a,nearestOf(a,vis));return;}}
       if(dist(a,ME0)>3&&!CB.pcOut){approach(a,ME0,aBudget(a,surprise));}
       return;
     }
@@ -2330,7 +2355,7 @@ function allyAct(a,surprise){
     return;
   }
   // archers shoot at foes nobody on your side is fighting; otherwise they draw a hand weapon and close in
-  if(a.order!=='melee'&&st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&dist(a,f)<=st.ranged.range[2]*2&&intoMelee(f).length===1);
+  if(a.order!=='melee'&&st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&inRange(st.ranged.range,a,f)&&intoMelee(f).length===1);
     if(vis.length){allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));return;}}
   // close in: a full move, ending as it comes within 10 ft (no blow either way this round)
   const t=nearestOf(a,foes),full=aBudget(a,surprise);
@@ -2558,8 +2583,11 @@ function carriedCoins(){
 function loadInfo(extra){
   const w=Math.max(0,carriedCoins()+(extra||0)-porterCap());let cat='normal',mult=1,th=null;   // porters take up to 50 lb each
   try{if(RULES){const e=RULES.evaluateEncumbrance(w,+CUR.str||10,+CUR.strPct||0);cat=e.category;mult=e.movementMultiplier;th=e.thresholds;}}catch(e){}
-  return {w,cat,mult,th,move:Math.floor(baseMove()*mult)};
+  const mv=Math.floor(baseMove()*mult),cap=armourCap(),move=cap!=null?Math.min(mv,cap):mv;
+  return {w,cat,mult,th,move,capped:cap!=null&&cap<mv};
 }
+// Armour sets a maximum movement rate apart from weight (PG 1.5.3.3, Table 1.4.2.3G), in inches (90 ft = 9")
+function armourCap(){const E=window.ADNDEquipment;if(!E||!E.armourMoveCap||!CUR||!CUR.armorWorn)return null;const c=E.armourMoveCap(CUR.armorWorn);return c?c/10:null;}
 const LOAD_WORD={normal:'Unencumbered',heavy:'Heavy',loaded:'Loaded',maximum:'At your limit',overloaded:'Overloaded — you cannot move'};
 // ── taking loot ──
 function takeAll(c,quiet){
@@ -2749,14 +2777,18 @@ function drawNpcs(z,inB){
 }
 // ── selling gear: shopkeepers buy at half the list price ──
 function gearValue(name){
-  const E=ADNDEquipment,n=String(name||'').toLowerCase().replace(/\s*\(.*$/,'').trim();
-  for(const T of [E.WEAPONS,E.RANGED_WEAPONS,E.ARMOR,E.SHIELDS,E.SUPPLIES,E.AMMO])for(const k in (T||{})){const it=T[k],m=String(it.name||'').toLowerCase().replace(/\s*\(.*$/,'').trim();if(m===n||k===n.replace(/\s+/g,'_'))return +it.cost||0;}
-  return 0;
+  if(/\+\d/.test(String(name||'')))return 0;                 // magic: not the smith's or the trader's business
+  const it=ADNDEquipment.findByName(name);if(!it||it.notSold)return 0;
+  return (+it.cost||0)/(it.qty||1);                          // ammunition is priced by the dozen, sold one at a time
 }
 function sellableGear(){
   const out=[],L=weaponList(),wi=wieldIdx();
   (CUR.weapons||[]).forEach((w,i)=>{const v=gearValue(w.name);if(v>0&&!(L[wi]===w))out.push({key:'w'+i,name:w.name,price:v/2});});
-  (CUR.items||[]).forEach((it,i)=>{if(it.treasure)return;const v=gearValue(it.name);if(v>0)out.push({key:'i'+i,name:it.name+(+it.qty>1?' (one of '+it.qty+')':''),price:v/2});});
+  const wn=new Set((CUR.weapons||[]).map(w=>w.name));
+  (CUR.items||[]).forEach((it,i)=>{if(it.treasure)return;
+    if((it.notes==='weapon'||it.notes==='ranged')&&wn.has(it.name))return;   // a bought weapon is in both lists: sold from the weapons
+    if(it.notes==='armor'&&it.name===CUR.armorWorn&&(CUR.items||[]).filter(x=>x.name===it.name).length<2)return;   // not the armour on your back
+    const v=gearValue(it.name);if(v>0)out.push({key:'i'+i,name:it.name+(+it.qty>1?' (one of '+it.qty+')':''),price:v/2});});
   return out;
 }
 function gearSellBody(){
@@ -2765,7 +2797,9 @@ function gearSellBody(){
 }
 function sellGear(key){
   const x=sellableGear().find(q=>q.key===key);if(!x)return;const i=+key.slice(1);
-  if(key[0]==='w'){const w=CUR.weapons[i],wi=wieldIdx();CUR.weapons.splice(i,1);if(i<wi)CUR.wieldIdx=wi-1;logl('Sold '+ESC(w.name)+'.');}
+  if(key[0]==='w'){const w=CUR.weapons[i],wi=wieldIdx();CUR.weapons.splice(i,1);if(i<wi)CUR.wieldIdx=wi-1;
+    const k=(CUR.items||[]).findIndex(x=>x.name===w.name&&(x.notes==='weapon'||x.notes==='ranged'));if(k>=0){const x=CUR.items[k];if(+x.qty>1)x.qty=+x.qty-1;else CUR.items.splice(k,1);}   // and its weight
+    logl('Sold '+ESC(w.name)+'.');}
   else{const it=CUR.items[i];if(+it.qty>1)it.qty=+it.qty-1;else CUR.items.splice(i,1);logl('Sold '+ESC(it.name)+'.');}
   const p=purse(CUR),cp=Math.round(x.price*100);p.gp+=Math.floor(cp/100);p.cp+=cp%100;setPurse(CUR,p);saveChar(CUR);hud();
   logl('The shopkeeper pays '+(Math.round(x.price*100)/100)+' gp.');
@@ -2887,36 +2921,72 @@ function openPlaceWin(p,tab){
     win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();return;
   }
   if(p.kind==='shop'){
-    const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/')[0].trim();
-    const L=ADNDEquipment.getShopListing(p.shop,cls)||{items:[]};
-    const cats={};L.items.forEach(it=>{(cats[it.category]=cats[it.category]||[]).push(it);});
-    const nm={armor:'Armour',shield:'Shields',weapon:'Weapons',ranged:'Missile weapons',ammo:'Ammunition',supply:'Supplies'};
-    const g=ADNDPurse.equivGP(purse(CUR));
-    const body=(p.id==='trader'?changerBody()+sellBody():'')+(p.id==='trader'||p.id==='smith'?gearSellBody():'')+Object.keys(cats).map(k=>'<div class="cat">'+(nm[k]||cap(k)).toUpperCase()+'</div>'+cats[k].map(it=>'<div class="row"><span class="nm">'+ESC(it.name)+'</span><span class="pr">'+ESC(it.cost)+' gp</span><button class="buy" data-buy="'+ESC(k)+':'+ESC(it.id)+'"'+(+it.cost>g?' disabled title="Not enough coin"':'')+'>Buy</button></div>').join('')).join('')||'<div class="empty">Nothing for sale.</div>';
-    winShell(p.name,p.greet,body,pursFoot(),'',440);bindClose();
+    const E=ADNDEquipment,stock=(SCENES[SC]&&/village|hamlet/.test(SCENES[SC].settlement||''))?'village':'town';
+    const L=E.getShopListing(p.shop,null,{stock})||{items:[],elsewhere:[],found:[]};
+    const TABS=p.shop==='blacksmith'?SHOP_TABS.smith:SHOP_TABS.trader,T=TABS.some(t=>t[0]===tab)?tab:TABS[0][0];p._tab=T;
+    const tabs='<div class="win-tabs">'+TABS.map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+    const g=ADNDPurse.equivGP(purse(CUR)),mine=L.items.filter(it=>shopTab(it)===T);
+    let body='';
+    if(T==='sell')body=(p.id==='trader'?changerBody()+sellBody():'')+gearSellBody()||'<div class="empty">You have nothing '+(p.id==='trader'?'the trader':'the smith')+' will buy.</div>';
+    else{
+      const sub={};mine.forEach(it=>{const k=shopSub(it);(sub[k]=sub[k]||[]).push(it);});
+      body=Object.keys(sub).map(k=>(Object.keys(sub).length>1||k!==T?'<div class="cat">'+ESC(SHOP_SUB[k]||k).toUpperCase()+'</div>':'')+sub[k].map(it=>
+        '<div class="row"><span class="nm">'+ESC(it.name)+(it.sold?' <span '+SMALL+'>('+ESC(it.sold)+')</span>':'')+'<br><span '+SMALL+'>'+ESC(shopLine(it))+'</span></span>'+
+        '<span class="pr">'+ESC(E.priceText(it.cost,it.plus))+'</span><button class="buy" data-buy="'+ESC(it.category)+':'+ESC(it.id)+'"'+(+it.cost>g?' disabled title="Not enough coin"':'')+'>Buy</button></div>').join('')).join('')||'<div class="empty">Nothing of that kind for sale here.</div>';
+      const away=L.elsewhere.filter(it=>shopTab(it)===T),fnd=(L.found||[]).filter(n=>T===(p.shop==='blacksmith'?'weapon':'ranged'));
+      if(away.length)body+='<div class="note" style="margin-top:8px">Not stocked in a village — look in a town: '+ESC(away.map(x=>x.name).join(', '))+'.</div>';
+      if(fnd.length)body+='<div class="note" style="margin-top:4px">Not sold, you find your own: '+ESC(fnd.join(', ').toLowerCase())+'.</div>';
+    }
+    winShell(p.name,p.greet,body,pursFoot(),tabs,520);bindClose();
+    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));
     win.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{const [cat,id]=b.dataset.buy.split(':');const it=L.items.find(x=>x.category===cat&&x.id===id);if(it)buyItem(it,p);});
-    win.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>{sellItem(+b.dataset.sell);openPlaceWin(p);});
-    win.querySelectorAll('[data-sellg]').forEach(b=>b.onclick=()=>{sellGear(b.dataset.sellg);openPlaceWin(p);});
-    if($('chg-go'))$('chg-go').onclick=()=>{changeCoins($('chg-piles')&&$('chg-piles').checked);openPlaceWin(p);};
+    win.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>{sellItem(+b.dataset.sell);openPlaceWin(p,T);});
+    win.querySelectorAll('[data-sellg]').forEach(b=>b.onclick=()=>{sellGear(b.dataset.sellg);openPlaceWin(p,T);});
+    if($('chg-go'))$('chg-go').onclick=()=>{changeCoins($('chg-piles')&&$('chg-piles').checked);openPlaceWin(p,T);};
   }
 }
+// Shop tabs: the smith sells melee weapons, armour, shields and metal goods; the trader everything else (GM ruling, Dec 2026).
+const SHOP_TABS={smith:[['weapon','Weapons'],['armor','Armour'],['gear','Ironmongery'],['sell','Sell']],
+  trader:[['ranged','Missile'],['gear','Gear'],['light','Light'],['food','Food'],['containers','Containers'],['clothing','Clothing'],['mounts','Mounts'],['sell','Sell']]};
+const SHOP_SUB={weapon:'Weapons',armor:'Armour',shield:'Shields',ranged:'Missile weapons',ammo:'Ammunition',gear:'Gear',light:'Light',food:'Food and drink',
+  containers:'Containers',clothing:'Clothing',mounts:'Mounts and pack animals',tack:'Tack',vehicles:'Wagons'};
+function shopTab(it){return it.category==='weapon'?'weapon':it.category==='armor'||it.category==='shield'?'armor':it.category==='ranged'||it.category==='ammo'?'ranged':it.group||'gear';}
+function shopSub(it){if(it.category!=='supply')return it.category;if(it.group==='mounts')return it.mount?'mounts':it.vehicle?'vehicles':'tack';return it.group||'gear';}
+// the second line of a shop row: what the thing does, from the OSRIC tables
+function shopLine(it){
+  const E=ADNDEquipment,dx=a=>a?dmgExpr(a).replace(/^1d/,'d'):'',wt=it.weight?it.weight+' lb':'';
+  if(it.category==='weapon'){const h=it.twoHand?(it.oneHandStr?'2 hands, or 1 with Str '+it.oneHandStr+'+':'2 hands'):it.versatile?'1 or 2 hands':'1 hand';
+    return [dx(it.damage)+'/'+dx(it.damageL),h,'speed '+it.speedFactor,'needs '+it.space+' ft',it.settable?'reach, set vs charge':'',wt].filter(Boolean).join(' · ');}
+  if(it.category==='ranged'){const r=it.rof<1?'1 every 2 rounds':it.rof+' a round';
+    return [dx(it.damage)+'/'+dx(it.damageL)+(it.stoneDamage?' (stones '+dx(it.stoneDamage)+')':''),r,it.inc+' ft increments',it.twoHand?'2 hands':'1 hand',it.footOnly?'not from horseback':'',wt].filter(Boolean).join(' · ');}
+  if(it.category==='ammo')return wt+' the dozen';
+  if(it.category==='armor')return ['AC '+it.ac,'move up to '+it.moveCap/10+'"',wt,'helmet included'].filter(Boolean).join(' · ');
+  if(it.category==='shield')return 'AC 1 better · '+wt;
+  if(it.mount)return 'carries '+it.carry+' lb unslowed, '+it.maxLoad+' lb at most'+(it.below?' · the only beast that will go below ground':'');
+  if(it.vehicle)return 'needs a draft animal';
+  if(it.group==='mounts'&&it.wornWeight)return 'on the horse; '+it.wornWeight+' lb if you carry it';
+  return [it.holds?'holds '+it.holds:'',it.burnTurns?'burns '+it.burnTurns+' turns':'',E.weightText(it)].filter(Boolean).join(' · ')||'weighs next to nothing';
+}
 function buyItem(it,p){
-  const pu=purse(CUR),cost=+(it.cost||0);
+  const pu=purse(CUR),cost=+(it.cost||0),price=ADNDEquipment.priceText(cost,it.plus);
   if(!ADNDPurse.canAffordGP(pu,cost)){toast('Not enough coin.');return;}
   setPurse(CUR,ADNDPurse.deductGP(pu,cost).purse);
   const cat=it.category;
-  if(cat==='weapon'||cat==='ranged'){if(!CUR.weapons)CUR.weapons=[];const w={name:it.name};if(it.speedFactor!=null)w.speed=String(it.speedFactor);if(it.damage)w.dmg=it.damage[0]+'d'+it.damage[1];CUR.weapons.push(w);}
+  if(cat==='weapon'||cat==='ranged'){if(!CUR.weapons)CUR.weapons=[];const w={name:it.name};if(it.speedFactor!=null)w.speed=String(it.speedFactor);if(it.damage)w.dmg=dmgExpr(it.damage);CUR.weapons.push(w);}
   else if(cat==='armor'){CUR.acBase=it.ac;CUR.armorWorn=it.name;}
   else if(cat==='shield'){CUR.acShieldAdj=-(it.acBonus||1);}
   if(cat==='armor'||cat==='shield'){CUR.ac=(+(CUR.acBase||10))+(+(CUR.acDexAdj||0))+(+(CUR.acMagAdj||0))+(+(CUR.acShieldAdj||0));CUR.acShieldless=(+(CUR.acBase||10))+(+(CUR.acDexAdj||0))+(+(CUR.acMagAdj||0));CUR.acRear=(+(CUR.acBase||10))+(+(CUR.acMagAdj||0));}
   if(!CUR.items)CUR.items=[];
-  const ex=CUR.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo'));
+  const ex=CUR.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo')&&!it.mount&&!it.vehicle);
   const per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100;    // stored per unit, in coins (10 to the pound)
-  if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);else CUR.items.push({name:it.name,qty:(it.qty||1),weight:per,location:'',notes:cat});
+  if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);
+  else{const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':cat};
+    if(it.mount||it.vehicle)row._nocarry=true;     // beasts and wagons carry themselves (their loads are not worked out yet)
+    CUR.items.push(row);}
   saveChar(CUR);
-  say('local','<div><b style="color:var(--npc)">'+ESC(p.npc||'Shopkeeper')+':</b> “'+ESC(it.name)+' — '+ESC(cost)+' gp. Good choice.”</div>');
-  logl('Bought '+ESC(it.name)+' for '+ESC(cost)+' gp.');
-  hud();openPlaceWin(p);
+  say('local','<div><b style="color:var(--npc)">'+ESC(p.npc||'Shopkeeper')+':</b> “'+ESC(it.name)+(it.sold?', '+ESC(it.sold):'')+' — '+ESC(price)+'. Good choice.”</div>');
+  logl('Bought '+ESC(it.name)+(it.sold?' ('+ESC(it.sold)+')':'')+' for '+ESC(price)+'.');
+  hud();openPlaceWin(p,p._tab);
 }
 function openWin(kind){
   if(kind==='spells'){spellsWin();return;}
@@ -2937,7 +3007,7 @@ function openWin(kind){
     const items=(c.items||[]).filter(i=>i&&i.name);
     const L=loadInfo(),pu=purse(c),pend=pendingValue();
     const coinRows=['pp','gp','ep','sp','cp'].filter(k=>pu[k]).map(k=>'<div class="row"><span class="nm">'+pu[k].toLocaleString()+' '+k+'</span><span class="pr" style="color:var(--tx3)">'+Math.round(pu[k]/10)+' lb</span>'+(CB?'':'<button class="btn" data-dropc="'+k+'">Drop…</button>')+'</div>').join('');
-    winShell('Inventory',items.length+' items carried · '+Math.round(L.w/10)+' lb'+(porterCap()?' after porters':'')+' · '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'")':''),
+    winShell('Inventory',items.length+' items carried · '+Math.round(L.w/10)+' lb'+(porterCap()?' after porters':'')+' · '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'"'+(L.capped?', your armour’s limit':'')+')':''),
       (coinRows?'<div class="cat">COIN</div>'+coinRows:'')+'<div class="cat">PACK</div>'+(items.length?items.map((i,n)=>'<div class="row"><span class="nm">'+ESC(i.name)+(i.value?' <span style="color:var(--tx3);font-size:12px">'+(+i.value).toLocaleString()+' gp</span>':'')+'</span><span class="pr">'+(+i.qty>1&&!/\(\d+/.test(i.name)?'×'+ESC(i.qty):'')+'</span>'+(/torch|lantern/i.test(i.name)?'<button class="buy" data-torch>'+(torchLit?'Put out':'Light')+'</button>':'')+(i.treasure&&!CB?'<button class="btn" data-dropi="'+n+'">Drop</button>':'')+'</div>').join(''):'<div class="empty">Your pack is empty.</div>')+
       (pend?'<div class="note" style="margin-top:8px">Treasure worth '+pend.toLocaleString()+' gp will count as experience once you bring it to Hommlet.</div>':''),pursFoot(),'',420);
     bindClose();const t=win.querySelector('[data-torch]');if(t)t.onclick=()=>{toggleTorch();openWin('inv');};

@@ -39,6 +39,7 @@ main{display:flex;height:calc(100% - 52px)}
   <div class="ctl">
     <label>Seed <input id="seed" size="12" value=""></label>
     <label>Level <select id="level"></select></label>
+    <label>Start <select id="start" title="Level 1's starting area (Table D-1)"><option value="random">D-1 roll</option><option value="1">Area I</option><option value="2">Area II</option><option value="3">Area III</option><option value="4">Area IV</option><option value="5">Area V</option><option value="6">Area VI</option><option value="room">D-2 room</option></select></label>
     <label>Sheet <select id="size"><option value="300">300'</option><option value="400" selected>400'</option><option value="600">600'</option></select></label>
     <button class="gold" id="gen">Generate level</button>
     <button id="view">Tiles view</button>
@@ -55,12 +56,12 @@ main{display:flex;height:calc(100% - 52px)}
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
-<script src="osric-dungeon.js?v=ec7a2e67"></script>
+<script src="osric-dungeon.js?v=ad7c51a7"></script>
 <script>
-// dungeon-gen.html v0.1.0 — 2026-12-07
+// dungeon-gen.html v0.2.0 — 2026-12-07
 // GM page for OSRIC 3.0 random dungeons (GMG 2.7): generate a level on the gc-map-tools geometry with OSRIC's tables,
 // read the room key (contents, monsters with their OSRIC stat blocks, treasure, traps, tricks) and the dice log.
-// Seeded: the same seed and level always give the same map. Deeper levels grow from the stairs of the level above.
+// Level 1 opens with a D-1 starting area (rolled, or the GM picks one). Seeded: the same seed and settings give the same map. Deeper levels grow from the stairs of the level above.
 (function(){
 'use strict';
 const $=id=>document.getElementById(id),ESC=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
@@ -85,10 +86,11 @@ function roomText(p,i){
   if(s.treasure)parts.push('<span class="tre">Treasure: '+ESC(money(s.treasure))+'</span> <span class="s">— '+ESC(s.treasure.container)+(s.treasure.guard?'; guard: '+ESC(s.treasure.guard)+'; hidden: '+ESC(s.treasure.hidden):'')+'</span>');
   if(s.trap)parts.push('<span class="dan">Trap: '+ESC(s.trap.name)+'</span>');
   if(s.trick)parts.push('<span class="dan">Trick: '+ESC(s.trick.feature)+' — '+ESC(s.trick.effect.toLowerCase())+'</span>');
+  if(s.start)parts.push('<span class="s">'+ESC((s.notes||[])[0]||'')+'</span>');
   if(s.stairs)parts.push('Stairs: '+ESC(s.stairs));
-  (s.notes||[]).forEach(n=>parts.push('<span class="s">'+ESC(n)+'</span>'));
+  (s.start?[]:s.notes||[]).forEach(n=>parts.push('<span class="s">'+ESC(n)+'</span>'));
   if(!parts.length)parts.push('<span class="empty">Empty</span>');
-  return '<div class="room'+(p===SEL?' on':'')+'" data-id="'+p.id+'"><b>'+(i+1)+'.</b> '+ESC(p.item.type==='chamber'?'Chamber':p.item.type==='cave'?'Cave':'Room')+' <span class="s">'+ESC(p.label)+'</span><br>'+parts.join('<br>')+'</div>';
+  return '<div class="room'+(p===SEL?' on':'')+'" data-id="'+p.id+'"><b>'+(i+1)+'.</b> '+ESC(s.start?'Starting area '+s.start:p.item.type==='chamber'?'Chamber':p.item.type==='cave'?'Cave':'Room')+(s.start?'':' <span class="s">'+ESC(p.label)+'</span>')+'<br>'+parts.join('<br>')+'</div>';
 }
 function side(){
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===TAB));
@@ -101,7 +103,7 @@ async function generate(){
   if(busy)return;busy=true;$('gen').disabled=true;$('st').textContent='Rolling…';
   const lv=+$('level').value,seed=$('seed').value.trim()||'1',size=+$('size').value;
   // A level deeper than 1 grows from the stairs of the level above, so build the levels above it first (same seed).
-  fresh();G._seed=seed;
+  fresh();G._seed=seed;G._startArea=$('start').value;
   for(let l=1;l<=lv;l++){if(l>1&&!(G._levels[l]&&(G._levels[l].arrivals||[]).length)){$('st').textContent='No stairs lead down to level '+l+' with this seed — try another seed.';busy=false;$('gen').disabled=false;G._currentLevel=l-1;G._scrollToCenter();draw();side();return;}
     await G.generateLevel(l,seed,size,size);}G._currentLevel=lv;SEL=null;
   G._zoom=.8;G._scrollToCenter();draw();side();
@@ -111,7 +113,7 @@ async function generate(){
 $('gen').onclick=generate;
 $('level').onchange=()=>{const lv=+$('level').value;if(G._levels[lv]&&G._levels[lv].pieces.length){G._currentLevel=lv;SEL=null;G._scrollToCenter();draw();side();}};
 $('view').onclick=()=>{G._wallMode=!G._wallMode;$('view').textContent=G._wallMode?'Tiles view':'Walls view';draw();};
-$('exp').onclick=()=>{const out={generator:'osric-dungeon v0.1.0',seed:G._seed,levels:{}};for(const k in G._levels){const L=G._levels[k];if(L.pieces.length)out.levels[k]={pieces:L.pieces};}
+$('exp').onclick=()=>{const out={generator:'osric-dungeon v0.2.0',seed:G._seed,start:G._startArea,levels:{}};for(const k in G._levels){const L=G._levels[k];if(L.pieces.length)out.levels[k]={pieces:L.pieces};}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,1)],{type:'application/json'}));a.download='osric-dungeon-'+(G._seed||'map')+'.json';a.click();};
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{TAB=b.dataset.t;side();});
 // pan, zoom, pick a room
@@ -129,7 +131,7 @@ window.addEventListener('resize',()=>{G._resizeCanvas();draw();});
 side();draw();
 })();
 </script>
-<script>window.GCC_VERSION='dungeon-gen v0.1.0';</script>
+<script>window.GCC_VERSION='dungeon-gen v0.2.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 </body>
 </html>

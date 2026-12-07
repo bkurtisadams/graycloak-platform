@@ -1,114 +1,243 @@
-// adnd-equipment.js v6.0.0 - 2026-06-05
-// AD&D 1e Equipment Definitions, Inventory, Gems & Jewelry
-// Ported from AMMOG equipment.js (C:\ammog_2) - browser global, no logic changes
+// adnd-equipment.js v7.0.0 - 2026-12-07
+// OSRIC 3.0 equipment (PG 1.4.2.3, Tables 1.4.2.3A–G): prices, weights and weapon stats for the game's merchants,
+// the character record and henchman kits. Browser global (window.ADNDEquipment).
+// v7.0.0: replaces the AMMOG 1e PHB data (v6.0.0). GM rulings, Dec 2026:
+//   - OSRIC is the only price and stat list; the old AMMOG ids and names stay as aliases, so saved characters,
+//     bestiary weapons and henchman kits still resolve (getItemDef('mace') gives the heavy mace).
+//   - Weapons OSRIC does not list fold into OSRIC ones: named polearms use Pole arm; the horseman's mace, flail and
+//     pick are the light mace, flail and pick; the bo and jo sticks are the staff.
+//   - The smith sells melee weapons, armour, shields and metal goods; the trader everything else.
+//   - A village does not stock luxuries: plate, war horses, composite bows, silk and banqueting goods, and anything
+//     with an open "+" price. Those are `town: true`.
+//   - Corrections to the printed tables: light pick 4 lb, heavy pick 6 lb; a barrel holds 6 cu ft or 60 lb.
+// Units: cost in gp (1 sp = 0.1, 1 cp = 0.01); weight in pounds. "0 (3)" in the book is worn weight 0, carried 3:
+// stored as weight 0, wornWeight 3. "—" is 0. Container weights are not given in OSRIC and count as 0.
+// Weapons: damage [n, die, bonus] vs Small/Medium, damageL vs Large; speedFactor, space and length (ft) from 1.4.2.3C;
+// twoHand with oneHandStr = "2, or 1 (STR n+)"; settable = the † long-hafted weapons (set vs charge, reach).
+// Missile weapons: inc = range increment in feet (−2 for each increment past the first, none past five);
+// rof per round (heavy crossbow ½ = one shot every other round). Thrown use of melee weapons is in `thrown`
+// but the game cannot throw yet; darts are listed but not sold until it can.
 
-// --- Armor (PHB prices, AC values) ---
-// AC in AD&D: lower is better. Base AC 10, armor sets AC to value.
-const ARMOR = {
-  leather:       { name: 'Leather Armor',     ac: 8,  cost: 5,   weight: 15, classes: ['fighter','ranger','paladin','cleric','druid','thief','assassin','monk','bard'] },
-  studded:       { name: 'Studded Leather',   ac: 7,  cost: 15,  weight: 20, classes: ['fighter','ranger','paladin','cleric','thief','assassin'] },
-  ring_mail:     { name: 'Ring Mail',         ac: 7,  cost: 30,  weight: 25, classes: ['fighter','ranger','paladin','cleric'] },
-  scale_mail:    { name: 'Scale Mail',        ac: 6,  cost: 45,  weight: 40, classes: ['fighter','ranger','paladin','cleric'] },
-  chain_mail:    { name: 'Chain Mail',        ac: 5,  cost: 75,  weight: 30, classes: ['fighter','ranger','paladin','cleric'] },
-  banded_mail:   { name: 'Banded Mail',       ac: 4,  cost: 200, weight: 35, classes: ['fighter','ranger','paladin','cleric'] },
-  plate_mail:    { name: 'Plate Mail',        ac: 3,  cost: 400, weight: 45, classes: ['fighter','ranger','paladin'] },
-};
+(function () {
+'use strict';
+// (wrapped: the game's pages share one global scope, and names like G and F are theirs)
 
-// --- Shields ---
-const SHIELDS = {
-  small_shield:  { name: 'Small Shield',  acBonus: 1, cost: 10,  weight: 5,  classes: ['fighter','ranger','paladin','cleric'] },
-  large_shield:  { name: 'Large Shield',  acBonus: 1, cost: 15,  weight: 8,  classes: ['fighter','ranger','paladin','cleric'] },
-};
-
-// --- Melee Weapons (PHB damage S/M and L, speed factor, weapon vs AC adjustment) ---
-// acAdj: [AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10] — bonus/penalty at short range
-// length: weapon length in feet. space: minimum space in feet to use effectively.
-// settable: 'L' = double dmg vs L when set vs charge (polearms). 'all' = double vs any (spear).
-// twoHand: requires both hands. dismount: can dismount riders (italicized in weapon vs AC table).
 const F = ['fighter','ranger','paladin'];
 const FA = ['fighter','ranger','paladin','assassin'];
 const FC = ['fighter','ranger','paladin','cleric'];
+
+// --- Armour (Table 1.4.2.3G). ac is descending; moveCap in feet per round. All bought armour includes a helmet. ---
+const ARMOR = {
+  banded_mail:  { name: 'Banded Mail',     osric: 'Banded',          ac: 4, cost: 90,  weight: 35, moveCap: 90,  classes: FC, aliases: ['Banded'] },
+  chain_mail:   { name: 'Chain Mail',      osric: 'Chain mail',      ac: 5, cost: 75,  weight: 30, moveCap: 90,  classes: FC },
+  elfin_mail:   { name: 'Elfin Mail',      osric: 'Elfin mail',      ac: 5, cost: 0,   weight: 15, moveCap: 120, notSold: 'Elven smiths give it only to those who do great deeds for the elves.' },
+  leather:      { name: 'Leather Armour',  osric: 'Leather',         ac: 8, cost: 5,   weight: 15, moveCap: 120, classes: ['fighter','ranger','paladin','cleric','druid','thief','assassin','monk','bard'], aliases: ['Leather Armor', 'Leather'] },
+  padded:       { name: 'Padded Armour',   osric: 'Padded',          ac: 8, cost: 4,   weight: 10, moveCap: 90,  aliases: ['Padded Armor', 'Padded'] },
+  plate_mail:   { name: 'Plate Mail',      osric: 'Plate mail',      ac: 3, cost: 400, weight: 45, moveCap: 60,  classes: F, town: true },
+  ring_mail:    { name: 'Ring Mail',       osric: 'Ring mail',       ac: 7, cost: 30,  weight: 35, moveCap: 90,  classes: FC },
+  scale_mail:   { name: 'Scale Mail',      osric: 'Scale or lamellar', ac: 6, cost: 45, weight: 40, moveCap: 60, classes: FC, aliases: ['Lamellar', 'Scale or Lamellar'] },
+  splint_mail:  { name: 'Splint Mail',     osric: 'Splint',          ac: 4, cost: 80,  weight: 40, moveCap: 60,  aliases: ['Splint'] },
+  studded:      { name: 'Studded Leather', osric: 'Studded leather', ac: 7, cost: 15,  weight: 20, moveCap: 90,  classes: ['fighter','ranger','paladin','cleric','thief','assassin'] },
+};
+
+// --- Shields: each improves AC by 1 against 1 / 2 / 3 attacks a round (the attack limit is not enforced yet) ---
+const SHIELDS = {
+  small_shield:  { name: 'Small Shield',  osric: 'Shield, small',  acBonus: 1, attacks: 1, cost: 10, weight: 5,  classes: FC },
+  medium_shield: { name: 'Medium Shield', osric: 'Shield, medium', acBonus: 1, attacks: 2, cost: 12, weight: 8 },
+  large_shield:  { name: 'Large Shield',  osric: 'Shield, large',  acBonus: 1, attacks: 3, cost: 15, weight: 10, classes: FC },
+};
+
+// --- Melee weapons (Tables 1.4.2.3B and C) ---
+const W = (o) => o;
 const WEAPONS = {
-  // --- One-handed weapons ---
-  dagger:        { name: 'Dagger',           damage: [1,4],  damageL: [1,3],   cost: 2,   weight: 1,  length: 1.25, space: 1,  speedFactor: 2,  acAdj: [-3,-3,-2,-2,0,0,1,1,3],   classes: ['fighter','ranger','paladin','cleric','thief','assassin','magic-user','illusionist','druid','monk'], verb: 'stabs' },
-  hand_axe:      { name: 'Hand Axe',         damage: [1,6],  damageL: [1,4],   cost: 1,   weight: 5,  length: 1.5,  space: 1,  speedFactor: 4,  acAdj: [-3,-2,-2,-1,0,0,1,1,1],   classes: FA, verb: 'chops' },
-  club:          { name: 'Club',             damage: [1,6],  damageL: [1,3],   cost: 0,   weight: 3,  length: 3,    space: 2,  speedFactor: 4,  acAdj: [-5,-4,-3,-2,-1,-1,0,0,1], classes: ['fighter','ranger','paladin','cleric','thief','assassin','druid'], verb: 'clubs' },
-  hammer:        { name: 'Hammer',           damage: [1,4,1],damageL: [1,4],   cost: 1,   weight: 5,  length: 1.5,  space: 2,  speedFactor: 4,  acAdj: [0,1,0,1,0,0,0,0,0],       classes: FC, verb: 'smashes' },
-  mace:          { name: 'Mace',             damage: [1,6,1],damageL: [1,6],   cost: 8,   weight: 10, length: 2.5,  space: 4,  speedFactor: 7,  acAdj: [1,1,0,0,0,0,0,1,-1],      classes: FC, verb: 'smashes' },
-  horsemans_mace:{ name: "Horseman's Mace",  damage: [1,6],  damageL: [1,4],   cost: 4,   weight: 5,  length: 1.5,  space: 2,  speedFactor: 6,  acAdj: [1,1,0,0,0,0,0,0,0],       classes: FC, verb: 'smashes' },
-  horsemans_flail:{ name: "Horseman's Flail",damage: [1,4,1],damageL: [1,4,1], cost: 8,   weight: 3,  length: 2,    space: 4,  speedFactor: 6,  acAdj: [0,0,0,0,0,1,1,1,0],       classes: FC, verb: 'flails at' },
-  horsemans_pick:{ name: "Horseman's Pick",  damage: [1,4,1],damageL: [1,4],   cost: 7,   weight: 4,  length: 2,    space: 2,  speedFactor: 5,  acAdj: [1,1,1,1,0,0,-1,-1,-1],    classes: F, verb: 'picks at' },
-  morning_star:  { name: 'Morning Star',     damage: [2,4],  damageL: [1,6,1], cost: 10,  weight: 12, length: 4,    space: 5,  speedFactor: 7,  acAdj: [0,1,1,1,1,1,1,2,2],       classes: FC, verb: 'bashes' },
-  short_sword:   { name: 'Short Sword',      damage: [1,6],  damageL: [1,8],   cost: 8,   weight: 5,  length: 2,    space: 1,  speedFactor: 3,  acAdj: [-3,-2,-1,0,0,0,1,0,2],    classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'slashes' },
-  broad_sword:   { name: 'Broad Sword',      damage: [2,4],  damageL: [1,6,1], cost: 10,  weight: 7,  length: 3.5,  space: 4,  speedFactor: 5,  acAdj: [-3,-2,-1,0,0,1,1,1,2],    classes: F, verb: 'cleaves' },
-  long_sword:    { name: 'Long Sword',       damage: [1,8],  damageL: [1,12],  cost: 15,  weight: 6,  length: 3.5,  space: 3,  speedFactor: 5,  acAdj: [-2,-1,0,0,0,0,0,1,2],     classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'slashes' },
-  scimitar:      { name: 'Scimitar',         damage: [1,8],  damageL: [1,8],   cost: 15,  weight: 4,  length: 3,    space: 2,  speedFactor: 4,  acAdj: [-3,-2,-2,1,0,0,1,1,3],    classes: ['fighter','ranger','paladin','druid','thief'], verb: 'slashes' },
-  battle_axe:    { name: 'Battle Axe',       damage: [1,8],  damageL: [1,8],   cost: 5,   weight: 7,  length: 4,    space: 4,  speedFactor: 7,  acAdj: [-3,-2,-1,-1,0,0,1,1,2],   classes: F, verb: 'cleaves' },
-  // --- Two-handed weapons ---
-  bastard_sword: { name: 'Bastard Sword',    damage: [2,4],  damageL: [2,8],   cost: 25,  weight: 10, length: 4.5,  space: 4,  speedFactor: 6,  acAdj: [0,0,1,1,1,1,1,1,0],       classes: F, verb: 'cleaves', twoHand: true },
-  two_h_sword:   { name: 'Two-Handed Sword', damage: [1,10], damageL: [3,6],   cost: 30,  weight: 25, length: 6,    space: 6,  speedFactor: 10, acAdj: [2,2,2,2,3,3,3,1,0],       classes: F, verb: 'cleaves', twoHand: true },
-  flail:         { name: 'Flail',            damage: [1,6,1],damageL: [2,4],   cost: 8,   weight: 15, length: 4,    space: 6,  speedFactor: 7,  acAdj: [2,2,1,2,1,1,1,1,-1],      classes: FC, verb: 'flails at', twoHand: true },
-  military_pick: { name: 'Military Pick',    damage: [1,6,1],damageL: [2,4],   cost: 8,   weight: 6,  length: 4,    space: 4,  speedFactor: 7,  acAdj: [2,2,1,1,0,-1,-1,-1,-2],   classes: F, verb: 'picks at' },
-  quarterstaff:  { name: 'Quarterstaff',     damage: [1,6],  damageL: [1,6],   cost: 1,   weight: 4,  length: 7,    space: 3,  speedFactor: 4,  acAdj: [-7,-5,-3,-1,0,0,1,1,0],   classes: ['fighter','cleric','magic-user','illusionist','druid','monk'], verb: 'strikes', twoHand: true },
-  bo_stick:      { name: 'Bo Stick',         damage: [1,6],  damageL: [1,3],   cost: 1,   weight: 1,  length: 5,    space: 3,  speedFactor: 3,  acAdj: [-9,-7,-5,-3,-1,0,1,0,3],  classes: ['fighter','monk'], verb: 'strikes', twoHand: true },
-  jo_stick:      { name: 'Jo Stick',         damage: [1,6],  damageL: [1,4],   cost: 1,   weight: 4,  length: 3,    space: 2,  speedFactor: 2,  acAdj: [-8,-6,-4,-2,-1,0,1,0,2],  classes: ['fighter','monk'], verb: 'strikes' },
-  // --- Spear (settable vs ANY charge) ---
-  spear:         { name: 'Spear',            damage: [1,6],  damageL: [1,8],   cost: 1,   weight: 5,  length: 9,    space: 1,  speedFactor: 7,  acAdj: [-2,-1,-1,-1,0,0,0,0,0],   classes: FA, verb: 'thrusts', settable: 'all' },
-  // --- Polearms (settable vs L charge, twoHand, dismount capable) ---
-  bardiche:      { name: 'Bardiche',         damage: [2,4],  damageL: [3,4],   cost: 7,   weight: 12, length: 5,    space: 5,  speedFactor: 9,  acAdj: [-2,-1,0,0,1,1,2,2,3],     classes: F, verb: 'cleaves', twoHand: true, settable: 'L', dismount: true },
-  bec_de_corbin: { name: 'Bec de Corbin',    damage: [1,8],  damageL: [1,6],   cost: 6,   weight: 10, length: 6,    space: 6,  speedFactor: 9,  acAdj: [2,2,2,0,0,0,0,0,-1],      classes: F, verb: 'hooks at', twoHand: true, settable: 'L', dismount: true },
-  bill_guisarme: { name: 'Bill-Guisarme',    damage: [2,4],  damageL: [1,10],  cost: 7,   weight: 15, length: 8,    space: 2,  speedFactor: 10, acAdj: [0,0,0,0,0,0,1,0,0],       classes: F, verb: 'hooks at', twoHand: true, settable: 'L', dismount: true },
-  fauchard:      { name: 'Fauchard',         damage: [1,6],  damageL: [1,8],   cost: 3,   weight: 6,  length: 8,    space: 2,  speedFactor: 8,  acAdj: [-2,-2,-1,-1,0,0,0,-1,-1], classes: F, verb: 'slashes', twoHand: true, settable: 'L' },
-  fauchard_fork: { name: 'Fauchard-Fork',    damage: [1,8],  damageL: [1,10],  cost: 8,   weight: 8,  length: 8,    space: 2,  speedFactor: 8,  acAdj: [-1,-1,-1,0,0,0,1,0,1],    classes: F, verb: 'impales', twoHand: true, settable: 'L', dismount: true },
-  military_fork: { name: 'Military Fork',    damage: [1,8],  damageL: [2,4],   cost: 4,   weight: 7,  length: 7,    space: 1,  speedFactor: 7,  acAdj: [-2,-2,1,0,0,1,1,0,1],     classes: F, verb: 'impales', twoHand: true, settable: 'L', dismount: true },
-  glaive:        { name: 'Glaive',           damage: [1,6],  damageL: [1,10],  cost: 6,   weight: 7,  length: 8,    space: 1,  speedFactor: 8,  acAdj: [-1,-1,0,0,0,0,0,0,0],     classes: F, verb: 'slashes', twoHand: true, settable: 'L' },
-  glaive_guisarme:{ name: 'Glaive-Guisarme', damage: [2,4],  damageL: [2,6],   cost: 10,  weight: 10, length: 8,    space: 1,  speedFactor: 9,  acAdj: [-1,-1,0,0,0,0,0,0,0],     classes: F, verb: 'slashes', twoHand: true, settable: 'L', dismount: true },
-  guisarme:      { name: 'Guisarme',         damage: [2,4],  damageL: [1,8],   cost: 5,   weight: 8,  length: 6,    space: 2,  speedFactor: 8,  acAdj: [-2,-2,-1,-1,0,0,0,-1,-1], classes: F, verb: 'hooks at', twoHand: true, settable: 'L', dismount: true },
-  guisarme_voulge:{ name: 'Guisarme-Voulge', damage: [2,4],  damageL: [2,4],   cost: 8,   weight: 15, length: 7,    space: 2,  speedFactor: 10, acAdj: [-1,-1,0,1,1,1,0,0,0],     classes: F, verb: 'slashes', twoHand: true, settable: 'L', dismount: true },
-  halberd:       { name: 'Halberd',          damage: [1,10], damageL: [2,6],   cost: 9,   weight: 17, length: 5,    space: 5,  speedFactor: 9,  acAdj: [1,1,1,2,2,2,1,1,0],       classes: F, verb: 'cleaves', twoHand: true, settable: 'L', dismount: true },
-  lucern_hammer: { name: 'Lucern Hammer',    damage: [2,4],  damageL: [1,6],   cost: 7,   weight: 15, length: 5,    space: 5,  speedFactor: 9,  acAdj: [1,1,2,2,2,1,1,0,0],       classes: F, verb: 'smashes', twoHand: true, settable: 'L', dismount: true },
-  partisan:      { name: 'Partisan',         damage: [1,6],  damageL: [1,6,1], cost: 10,  weight: 8,  length: 7,    space: 3,  speedFactor: 9,  acAdj: [0,0,0,0,0,0,0,0,0],       classes: F, verb: 'thrusts', twoHand: true, settable: 'L', dismount: true },
-  pike:          { name: 'Pike',             damage: [1,6],  damageL: [1,12],  cost: 3,   weight: 8,  length: 18,   space: 1,  speedFactor: 13, acAdj: [-1,0,0,0,0,0,0,-1,-2],    classes: F, verb: 'impales', twoHand: true, settable: 'L' },
-  ranseur:       { name: 'Ranseur',          damage: [2,4],  damageL: [2,4],   cost: 4,   weight: 5,  length: 8,    space: 1,  speedFactor: 8,  acAdj: [-2,-1,-1,0,0,0,0,0,1],    classes: F, verb: 'impales', twoHand: true, settable: 'L', dismount: true },
-  spetum:        { name: 'Spetum',           damage: [1,6,1],damageL: [2,6],   cost: 3,   weight: 5,  length: 8,    space: 1,  speedFactor: 8,  acAdj: [-2,-1,0,0,0,0,0,1,2],     classes: F, verb: 'impales', twoHand: true, settable: 'L', dismount: true },
-  trident:       { name: 'Trident',          damage: [1,6,1],damageL: [3,4],   cost: 4,   weight: 5,  length: 7,    space: 1,  speedFactor: 7,  acAdj: [-3,-2,-1,-1,0,0,1,0,1],   classes: F, verb: 'impales', settable: 'L', dismount: true },
-  voulge:        { name: 'Voulge',           damage: [2,4],  damageL: [2,4],   cost: 2,   weight: 12, length: 8,    space: 2,  speedFactor: 10, acAdj: [-1,-1,0,1,1,1,0,0,0],     classes: F, verb: 'slashes', twoHand: true, settable: 'L', dismount: true },
+  battle_axe:      W({ name: 'Battle Axe',       osric: 'Axe, battle',       damage: [1,8],   damageL: [1,8],   weight: 7,  cost: 5,    speedFactor: 7,  space: 4, length: 4,   dmgType: 'slashing', twoHand: true, oneHandStr: 15, classes: F,  verb: 'cleaves' }),
+  hand_axe:        W({ name: 'Hand Axe',         osric: 'Axe, hand',         damage: [1,6],   damageL: [1,4],   weight: 5,  cost: 1,    speedFactor: 4,  space: 1, length: 1.5, dmgType: 'slashing', thrown: { inc: 10, rof: 1 }, classes: FA, verb: 'chops' }),
+  club:            W({ name: 'Club',             osric: 'Club',              damage: [1,6],   damageL: [1,3],   weight: 3,  cost: 0.02, speedFactor: 4,  space: 3, length: 3,   dmgType: 'blunt', thrown: { inc: 10, rof: 1 }, classes: ['fighter','ranger','paladin','cleric','thief','assassin','druid'], verb: 'clubs' }),
+  dagger:          W({ name: 'Dagger',           osric: 'Dagger',            damage: [1,4],   damageL: [1,3],   weight: 1,  cost: 2,    speedFactor: 2,  space: 1, length: 1,   dmgType: 'piercing or slashing', thrown: { inc: 10, rof: 2 }, classes: ['fighter','ranger','paladin','cleric','thief','assassin','magic-user','illusionist','druid','monk'], verb: 'stabs' }),
+  heavy_flail:     W({ name: 'Heavy Flail',      osric: 'Flail, heavy',      damage: [1,6,1], damageL: [2,4],   weight: 10, cost: 3,    speedFactor: 7,  space: 6, length: 4,   dmgType: 'blunt', twoHand: true, oneHandStr: 14, classes: FC, verb: 'flails at', aliases: ['Flail', 'Footman\'s Flail'] }),
+  light_flail:     W({ name: 'Light Flail',      osric: 'Flail, light',      damage: [1,4,1], damageL: [1,4,1], weight: 4,  cost: 6,    speedFactor: 6,  space: 4, length: 2,   dmgType: 'blunt', classes: FC, verb: 'flails at', aliases: ['Horseman\'s Flail'] }),
+  halberd:         W({ name: 'Halberd',          osric: 'Halberd',           damage: [1,10],  damageL: [2,6],   weight: 18, cost: 9,    speedFactor: 9,  space: 5, length: 5,   dmgType: 'piercing or slashing', twoHand: true, classes: F, verb: 'cleaves' }),
+  javelin:         W({ name: 'Javelin',          osric: 'Javelin',           damage: [1,6],   damageL: [1,4],   weight: 2,  cost: 0.5,  speedFactor: 8,  space: 1, length: 5,   dmgType: 'piercing', settable: true, thrown: { inc: 20, rof: 1 }, verb: 'thrusts' }),
+  lance:           W({ name: 'Lance',            osric: 'Lance',             damage: [2,4,1], damageL: [3,6],   weight: 15, cost: 6,    speedFactor: 8,  space: 1, length: 10,  dmgType: 'piercing', settable: true, lance: true, verb: 'thrusts' }),
+  heavy_mace:      W({ name: 'Heavy Mace',       osric: 'Mace, heavy',       damage: [1,6,1], damageL: [1,6],   weight: 10, cost: 10,   speedFactor: 7,  space: 4, length: 2.5, dmgType: 'blunt', twoHand: true, oneHandStr: 13, classes: FC, verb: 'smashes', aliases: ['Mace', 'Footman\'s Mace'] }),
+  light_mace:      W({ name: 'Light Mace',       osric: 'Mace, light',       damage: [1,4,1], damageL: [1,4,1], weight: 5,  cost: 4,    speedFactor: 6,  space: 2, length: 2,   dmgType: 'blunt', classes: FC, verb: 'smashes', aliases: ['Horseman\'s Mace'] }),
+  morning_star:    W({ name: 'Morning Star',     osric: 'Morning star',      damage: [2,4],   damageL: [1,6,1], weight: 12, cost: 5,    speedFactor: 7,  space: 5, length: 4,   dmgType: 'blunt or piercing', twoHand: true, oneHandStr: 16, classes: FC, verb: 'bashes' }),
+  heavy_pick:      W({ name: 'Heavy Pick',       osric: 'Pick, heavy',       damage: [1,6,1], damageL: [2,4],   weight: 6,  cost: 8,    speedFactor: 7,  space: 4, length: 4,   dmgType: 'blunt or piercing', twoHand: true, oneHandStr: 14, classes: F, verb: 'picks at', aliases: ['Military Pick', 'Footman\'s Pick'] }),
+  light_pick:      W({ name: 'Light Pick',       osric: 'Pick, light',       damage: [1,4,1], damageL: [1,4],   weight: 4,  cost: 5,    speedFactor: 5,  space: 2, length: 2,   dmgType: 'blunt or piercing', classes: F, verb: 'picks at', aliases: ['Horseman\'s Pick'] }),
+  pole_arm:        W({ name: 'Pole Arm',         osric: 'Pole arm',          damage: [1,6,1], damageL: [1,10],  weight: 8,  cost: 6,    speedFactor: 13, space: 1, length: 8,   dmgType: 'blunt, piercing or slashing', twoHand: true, settable: true, classes: F, verb: 'strikes',
+    aliases: ['Polearm', 'Bardiche', 'Bec de Corbin', 'Bill-Guisarme', 'Fauchard', 'Fauchard-Fork', 'Military Fork', 'Glaive', 'Glaive-Guisarme', 'Guisarme', 'Guisarme-Voulge', 'Lucern Hammer', 'Partisan', 'Pike', 'Ranseur', 'Spetum', 'Voulge'] }),
+  spear:           W({ name: 'Spear',            osric: 'Spear',             damage: [1,6],   damageL: [1,8],   weight: 5,  cost: 1,    speedFactor: 7,  space: 1, length: 6,   dmgType: 'piercing', settable: true, versatile: true, thrown: { inc: 15, rof: 1 }, classes: FA, verb: 'thrusts' }),
+  staff:           W({ name: 'Staff',            osric: 'Staff',             damage: [1,6],   damageL: [1,6],   weight: 5,  cost: 0,    speedFactor: 4,  space: 3, length: 6,   dmgType: 'blunt', twoHand: true, notSold: 'found', classes: ['fighter','cleric','magic-user','illusionist','druid','monk'], verb: 'strikes', aliases: ['Quarterstaff', 'Bo Stick', 'Jo Stick'] }),
+  bastard_sword:   W({ name: 'Bastard Sword',    osric: 'Sword, bastard/claymore', damage: [2,4], damageL: [2,8], weight: 10, cost: 25,  speedFactor: 6,  space: 4, length: 4.5, dmgType: 'slashing', twoHand: true, oneHandStr: 15, classes: F, verb: 'cleaves', aliases: ['Claymore'] }),
+  broad_sword:     W({ name: 'Broad Sword',      osric: 'Sword, broad',      damage: [2,4],   damageL: [1,6,1], weight: 8,  cost: 15,   speedFactor: 5,  space: 4, length: 3.5, dmgType: 'slashing', twoHand: true, oneHandStr: 12, classes: F, verb: 'cleaves', aliases: ['Broadsword'] }),
+  long_sword:      W({ name: 'Long Sword',       osric: 'Sword, long',       damage: [1,8],   damageL: [1,12],  weight: 7,  cost: 15,   speedFactor: 5,  space: 3, length: 3.5, dmgType: 'slashing', classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'slashes', aliases: ['Longsword'] }),
+  scimitar:        W({ name: 'Scimitar',         osric: 'Sword, scimitar/cutlass', damage: [1,8], damageL: [1,8], weight: 5, cost: 15,   speedFactor: 5,  space: 2, length: 3,   dmgType: 'slashing', classes: ['fighter','ranger','paladin','druid','thief'], verb: 'slashes', aliases: ['Cutlass'] }),
+  short_sword:     W({ name: 'Short Sword',      osric: 'Sword, short',      damage: [1,6],   damageL: [1,8],   weight: 3,  cost: 8,    speedFactor: 3,  space: 1, length: 2,   dmgType: 'slashing', classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'slashes', aliases: ['Shortsword'] }),
+  two_h_sword:     W({ name: 'Two-Handed Sword', osric: 'Sword, two-handed', damage: [1,10],  damageL: [3,6],   weight: 25, cost: 30,   speedFactor: 10, space: 6, length: 6,   dmgType: 'slashing', twoHand: true, classes: F, verb: 'cleaves', aliases: ['Two Handed Sword'] }),
+  trident:         W({ name: 'Trident',          osric: 'Trident',           damage: [1,6,1], damageL: [3,4],   weight: 5,  cost: 4,    speedFactor: 6,  space: 1, length: 5,   dmgType: 'piercing', twoHand: true, oneHandStr: 14, settable: true, classes: F, verb: 'impales' }),
+  heavy_warhammer: W({ name: 'Heavy Warhammer',  osric: 'Warhammer, heavy',  damage: [1,6,1], damageL: [1,6],   weight: 10, cost: 7,    speedFactor: 7,  space: 5, length: 4,   dmgType: 'blunt', twoHand: true, oneHandStr: 15, classes: FC, verb: 'smashes' }),
+  light_warhammer: W({ name: 'Light Warhammer',  osric: 'Warhammer, light',  damage: [1,4,1], damageL: [1,4],   weight: 5,  cost: 1,    speedFactor: 6,  space: 2, length: 2,   dmgType: 'blunt', thrown: { inc: 10, rof: 1 }, classes: FC, verb: 'smashes', aliases: ['Hammer', 'War Hammer', 'Warhammer'] }),
 };
 
-// --- Ranged Weapons (PHB) ---
-// rof: attacks per round. ammoType: key into AMMO. range: [short, medium, long] in tiles (10'/tile)
-// acAdj: at short range per PHB; medium -2 and long -5 applied separately via getRangeModifier
+// --- Missile weapons that are launched (Table 1.4.2.3D). Hurled weapons other than darts are melee weapons above. ---
 const RANGED_WEAPONS = {
-  short_bow:       { name: 'Short Bow',        damage: [1,6],  damageL: [1,6],   cost: 15,  weight: 5,  speedFactor: 7, acAdj: [-5,-4,-1,0,0,1,2,2,2],  classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'shoots', ranged: true, ammoType: 'arrow', rof: 2, range: [5, 10, 15], twoHand: true },
-  long_bow:        { name: 'Long Bow',         damage: [1,6],  damageL: [1,6],   cost: 60,  weight: 5,  speedFactor: 8, acAdj: [-1,0,0,1,2,3,3,3,3],    classes: ['fighter','ranger','paladin'], verb: 'shoots', ranged: true, ammoType: 'arrow', rof: 2, range: [7, 14, 21], twoHand: true },
-  light_crossbow:  { name: 'Light Crossbow',   damage: [1,4],  damageL: [1,4],   cost: 12,  weight: 5,  speedFactor: 7, acAdj: [-2,-1,0,0,1,2,3,3,3],   classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'shoots', ranged: true, ammoType: 'bolt', rof: 1, range: [6, 12, 18], twoHand: true },
-  heavy_crossbow:  { name: 'Heavy Crossbow',   damage: [1,4,1],damageL: [1,6,1], cost: 20,  weight: 8,  speedFactor: 10,acAdj: [-1,0,1,2,3,3,4,4,4],    classes: ['fighter','ranger','paladin'], verb: 'shoots', ranged: true, ammoType: 'bolt', rof: 1, range: [8, 16, 24], twoHand: true },
-  sling:           { name: 'Sling',            damage: [1,4,1],damageL: [1,6,1], cost: 1,   weight: 0,  speedFactor: 7, acAdj: [-2,-2,-1,0,0,0,2,1,3],  classes: ['fighter','ranger','paladin','thief','assassin','druid','monk'], verb: 'slings at', ranged: true, ammoType: 'sling_bullet', rof: 1, range: [4, 8, 16] },
+  long_bow:       { name: 'Long Bow',             osric: 'Bow, long',            damage: [1,6],   damageL: [1,6],   inc: 70, rof: 2,   weight: 12,  cost: 60,  ammoType: 'arrow',      twoHand: true, ranged: true, classes: F, verb: 'shoots', aliases: ['Longbow'] },
+  short_bow:      { name: 'Short Bow',            osric: 'Bow, short',           damage: [1,6],   damageL: [1,6],   inc: 50, rof: 2,   weight: 8,   cost: 15,  ammoType: 'arrow',      twoHand: true, ranged: true, classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'shoots', aliases: ['Shortbow'] },
+  comp_long_bow:  { name: 'Composite Long Bow',   osric: 'Composite bow, long',  damage: [1,6],   damageL: [1,6],   inc: 60, rof: 2,   weight: 8,   cost: 100, ammoType: 'arrow',      twoHand: true, ranged: true, town: true, classes: F, verb: 'shoots' },
+  comp_short_bow: { name: 'Composite Short Bow',  osric: 'Composite bow, short', damage: [1,6],   damageL: [1,6],   inc: 50, rof: 2,   weight: 5,   cost: 75,  ammoType: 'arrow',      twoHand: true, ranged: true, town: true, classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'shoots' },
+  heavy_crossbow: { name: 'Heavy Crossbow',       osric: 'Crossbow, heavy',      damage: [1,6,1], damageL: [1,6,1], inc: 80, rof: 0.5, weight: 12,  cost: 20,  ammoType: 'heavy_bolt', twoHand: true, ranged: true, footOnly: true, classes: F, verb: 'shoots' },
+  light_crossbow: { name: 'Light Crossbow',       osric: 'Crossbow, light',      damage: [1,4,1], damageL: [1,4,1], inc: 60, rof: 1,   weight: 4,   cost: 12,  ammoType: 'light_bolt', twoHand: true, ranged: true, classes: ['fighter','ranger','paladin','thief','assassin'], verb: 'shoots' },
+  sling:          { name: 'Sling',                osric: 'Sling',                damage: [1,4,1], damageL: [1,6,1], stoneDamage: [1,4], stoneDamageL: [1,4], inc: 35, rof: 1, weight: 0.5, cost: 0.5, ammoType: 'sling_bullet', ranged: true, classes: ['fighter','ranger','paladin','thief','assassin','druid','monk'], verb: 'slings at' },
+  dart:           { name: 'Dart',                 osric: 'Dart',                 damage: [1,3],   damageL: [1,2],   inc: 15, rof: 3,   weight: 0.5, cost: 0.2, hurled: true, notSold: 'throwing', verb: 'throws' },
 };
 
-// --- Ammo (buy in bundles, tracked as count on player) ---
+// --- Ammunition (Table 1.4.2.3E), sold by the dozen ---
 const AMMO = {
-  arrow:       { name: 'Arrows (20)',       cost: 2,  weight: 3,  qty: 20, ammoType: 'arrow' },
-  bolt:        { name: 'Bolts (30)',        cost: 2,  weight: 3,  qty: 30, ammoType: 'bolt' },
-  sling_bullet:{ name: 'Sling Bullets (10)',cost: 1,  weight: 2,  qty: 10, ammoType: 'sling_bullet' },
+  arrow:        { name: 'Arrows',               osric: 'Arrow',              qty: 12, weight: 4, cost: 2, ammoType: 'arrow',        sold: 'a dozen' },
+  heavy_bolt:   { name: 'Heavy Crossbow Bolts', osric: 'Bolt, heavy crossbow', qty: 12, weight: 4, cost: 4, ammoType: 'heavy_bolt', sold: 'a dozen' },
+  light_bolt:   { name: 'Light Crossbow Bolts', osric: 'Bolt, light crossbow', qty: 12, weight: 2, cost: 2, ammoType: 'light_bolt', sold: 'a dozen', aliases: ['Bolts', 'Crossbow Bolts'] },
+  sling_bullet: { name: 'Sling Bullets',        osric: 'Sling bullet',       qty: 12, weight: 4, cost: 1, ammoType: 'sling_bullet', sold: 'a dozen' },
+  sling_stone:  { name: 'Sling Stones',         osric: 'Sling stone',        qty: 12, weight: 2, cost: 0, ammoType: 'sling_bullet', notSold: 'found' },
 };
 
-// --- Supplies ---
+// --- Everything else (Tables 1.4.2.3A, A.1, A.2): group is the shop heading; shop 'smith' marks metal goods ---
+const G = (group, name, cost, weight, extra) => Object.assign({ name, group, cost, weight }, extra || {});
 const SUPPLIES = {
-  torch:         { name: 'Torch (5)',          cost: 1,  weight: 1, qty: 5, light: { radius: 16, turns: 6, type: 'torch' } },
-  lantern:       { name: 'Lantern',            cost: 10, weight: 2, light: { radius: 12, turns: 24, type: 'lantern' } },
-  oil_flask:     { name: 'Oil Flask',          cost: 1,  weight: 1 },
-  tinderbox:     { name: 'Tinderbox',          cost: 1,  weight: 0 },
-  rations:       { name: 'Iron Rations (7d)',  cost: 5,  weight: 7, consumable: 'rations', charges: 7 },
-  std_rations:   { name: 'Standard Rations (7d)', cost: 3, weight: 10, consumable: 'rations', charges: 7 },
-  rope:          { name: 'Rope (50\')',        cost: 1,  weight: 7 },
-  backpack:      { name: 'Backpack',           cost: 2,  weight: 2 },
-  waterskin:     { name: 'Waterskin',          cost: 1,  weight: 5, consumable: 'water', charges: 2 },
-  healing_potion:{ name: 'Potion of Healing',  cost: 200, weight: 1, heal: [2, 8, 1] }, // 2d4+1
-  antidote:      { name: 'Antidote',           cost: 100, weight: 1 },
+  // light
+  torch:            G('light', 'Torch', 0.01, 1, { burnTurns: 6 }),
+  candle:           G('light', 'Candle, beeswax', 0.01, 0),
+  lamp:             G('light', 'Lamp (bronze)', 0.1, 1),
+  hooded_lantern:   G('light', 'Lantern, hooded', 7, 2, { aliases: ['Lantern', 'Hooded Lantern'] }),
+  bullseye_lantern: G('light', 'Lantern, bullseye', 12, 3, { aliases: ['Bullseye Lantern'] }),
+  oil:              G('light', 'Oil (lamp), pint', 0.1, 1, { aliases: ['Oil Flask', 'Flask of Oil', 'Oil'] }),
+  flint_and_steel:  G('light', 'Flint and steel', 1, 0, { aliases: ['Tinderbox'] }),
+  // food and drink
+  standard_rations: G('food', 'Rations, standard (1 day)', 2, 2, { aliases: ['Standard Rations', 'Rations, standard'] }),
+  trail_rations:    G('food', 'Rations, trail (1 day)', 6, 1, { aliases: ['Iron Rations', 'Trail Rations', 'Rations, trail', 'Rations'] }),
+  ale:              G('food', 'Ale, pint', 0.1, 1),
+  wine:             G('food', 'Wine, pint', 0.5, 1),
+  firewood:         G('food', 'Firewood (1 day)', 0.01, 3),
+  // containers (A.1; OSRIC gives no container weights)
+  backpack:         G('containers', 'Backpack', 2, 0, { holds: '3 cu ft or 30 lb' }),
+  barrel:           G('containers', 'Barrel', 2, 0, { holds: '6 cu ft or 60 lb' }),
+  box:              G('containers', 'Box', 1, 0, { holds: '1 cu ft or 5 lb' }),
+  chest:            G('containers', 'Chest', 2, 0, { holds: '3 cu ft or 30 lb' }),
+  small_pouch:      G('containers', 'Small pouch or purse', 0.2, 0, { holds: '¼ cu ft or 2.5 lb' }),
+  large_pouch:      G('containers', 'Large pouch', 0.4, 0, { holds: '½ cu ft or 5 lb' }),
+  small_sack:       G('containers', 'Small sack', 0.1, 0, { holds: '1 cu ft or 10 lb' }),
+  large_sack:       G('containers', 'Large sack', 0.15, 0, { holds: '4 cu ft or 40 lb' }),
+  satchel:          G('containers', 'Satchel', 1, 0, { holds: 'a spell book and parchment' }),
+  waterskin:        G('containers', 'Waterskin', 1, 0, { holds: '3 pints' }),
+  flask:            G('containers', 'Flask (leather)', 0.03, 0),
+  wine_bottle:      G('containers', 'Bottle (wine)', 2, 1),
+  quiver_12:        G('containers', 'Quiver (12 arrows)', 1, 0),
+  quiver_24:        G('containers', 'Quiver (24 arrows)', 2.5, 0),
+  bolt_case_12:     G('containers', 'Quiver (12 bolts)', 1.2, 0),
+  bolt_case_24:     G('containers', 'Quiver (24 bolts)', 3, 0),
+  scrollcase_bone:  G('containers', 'Scrollcase, bone', 4, 0.5),
+  scrollcase_leather: G('containers', 'Scrollcase, leather', 1, 0.5),
+  // adventuring gear
+  bedroll:          G('gear', 'Bedroll', 0.2, 5),
+  bell:             G('gear', 'Bell', 1, 0),
+  blanket:          G('gear', 'Blanket, woollen', 0.2, 2),
+  block_and_tackle: G('gear', 'Block and tackle', 5, 5),
+  canvas:           G('gear', 'Canvas (1 sq yd)', 0.1, 1),
+  chalk:            G('gear', 'Chalk, piece', 0.01, 0),
+  dice_bone:        G('gear', 'Dice, bone, pair', 0.5, 0),
+  dice_loaded:      G('gear', 'Dice, loaded, pair', 5, 0),
+  fish_hook:        G('gear', 'Fish hook', 0.1, 0),
+  fishing_net:      G('gear', 'Fishing net (25 sq ft)', 0.1, 0),
+  holy_symbol_silver: G('gear', 'Holy symbol, silver', 25, 0, { wornWeight: 1 }),
+  holy_symbol_pewter: G('gear', 'Holy symbol, pewter', 5, 0, { wornWeight: 1 }),
+  holy_symbol_wood: G('gear', 'Holy symbol, wooden', 0.6, 0, { wornWeight: 0.5 }),
+  holy_water:       G('gear', 'Water, holy (vial)', 25, 0.5, { aliases: ['Holy Water'] }),
+  ladder:           G('gear', 'Ladder (10 ft)', 0.5, 20),
+  mirror_steel:     G('gear', 'Mirror (small steel)', 20, 0.5),
+  mirror_silver:    G('gear', 'Mirror (small silver)', 45, 0.5),
+  musical_instrument: G('gear', 'Musical instrument', 5, 1, { town: true, plus: true }),
+  needle_thread:    G('gear', 'Needle and thread', 0.03, 0),
+  parchment:        G('gear', 'Parchment (sheet)', 0.2, 0),
+  pole:             G('gear', 'Pole (10 ft)', 0.2, 8, { aliases: ['10 ft Pole', 'Ten-foot Pole'] }),
+  quill:            G('gear', 'Quill (pen)', 0.1, 0),
+  rope_hemp:        G('gear', 'Rope, hemp (50 ft)', 1, 10, { aliases: ['Rope', 'Rope (50\')', 'Hemp Rope'] }),
+  rope_silk:        G('gear', 'Rope, silk (50 ft)', 10, 5, { town: true, aliases: ['Silk Rope'] }),
+  signal_whistle:   G('gear', 'Signal whistle', 0.8, 0),
+  soap:             G('gear', 'Soap (1 lb)', 0.5, 1),
+  spell_book:       G('gear', 'Spell book (blank)', 25, 5),
+  tent:             G('gear', 'Tent', 10, 20),
+  thieves_tools:    G('gear', 'Thieves\' tools', 30, 1),
+  twine:            G('gear', 'Twine, linen (100 ft)', 0.08, 0.5),
+  vellum:           G('gear', 'Vellum (sheet)', 0.3, 0),
+  whetstone:        G('gear', 'Whetstone', 0.02, 0.5),
+  lock:             G('gear', 'Lock', 20, 0.5, { town: true, plus: true }),
+  // the smith's metal goods
+  caltrops:         G('gear', 'Caltrops', 1, 2, { shop: 'smith' }),
+  cauldron:         G('gear', 'Cauldron and tripod', 2, 15, { shop: 'smith' }),
+  chain:            G('gear', 'Chain (10 ft)', 30, 10, { shop: 'smith' }),
+  crowbar:          G('gear', 'Crowbar', 2, 5, { shop: 'smith' }),
+  grappling_hook:   G('gear', 'Grappling hook', 1, 4, { shop: 'smith' }),
+  hammer_tool:      G('gear', 'Hammer (tool)', 0.5, 2, { shop: 'smith' }),
+  iron_spikes:      G('gear', 'Iron spikes', 1, 5, { shop: 'smith', qty: 12, sold: 'a dozen', aliases: ['Iron Spike', 'Spikes'] }),
+  manacles:         G('gear', 'Manacles', 15, 2, { shop: 'smith' }),
+  piton:            G('gear', 'Piton', 0.1, 0.5, { shop: 'smith' }),
+  pot_iron:         G('gear', 'Pot, iron', 0.5, 5, { shop: 'smith' }),
+  shovel:           G('gear', 'Shovel', 2, 8, { shop: 'smith' }),
+  skillet:          G('gear', 'Skillet', 1, 5, { shop: 'smith' }),
+  // clothing (worn weight 0)
+  belt:             G('clothing', 'Belt', 0.5, 0),
+  boots_soft:       G('clothing', 'Boots, soft', 1, 0, { wornWeight: 3 }),
+  boots_heavy:      G('clothing', 'Boots, heavy', 2, 0, { wornWeight: 5 }),
+  bracer:           G('clothing', 'Bracer, leather', 0.8, 0, { wornWeight: 0.1 }),
+  cloak:            G('clothing', 'Cloak', 0.3, 0, { wornWeight: 1 }),
+  cloak_pin:        G('clothing', 'Pin (cloak)', 0.4, 0),
+  doublet:          G('clothing', 'Doublet, linen', 3, 0, { wornWeight: 0.5 }),
+  gloves:           G('clothing', 'Gloves, kidskin, pair', 3, 0),
+  gown_wool:        G('clothing', 'Gown, woollen', 0.5, 0, { wornWeight: 1 }),
+  gown_linen:       G('clothing', 'Gown, linen', 3, 0, { wornWeight: 1 }),
+  gown_silk:        G('clothing', 'Gown, silk', 50, 0, { wornWeight: 1, town: true, plus: true }),
+  hose:             G('clothing', 'Hose', 1, 0),
+  robe_linen:       G('clothing', 'Robe, linen', 3, 0, { wornWeight: 1 }),
+  robe_silk:        G('clothing', 'Robe, silk', 60, 0, { wornWeight: 1, town: true, plus: true }),
+  shoes_common:     G('clothing', 'Shoes, common', 0.5, 0, { wornWeight: 1 }),
+  shoes_noble:      G('clothing', 'Shoes, noble', 30, 0, { wornWeight: 1, town: true, plus: true }),
+  tunic_wool:       G('clothing', 'Tunic, woollen', 0.3, 0, { wornWeight: 1 }),
+  tunic_banquet:    G('clothing', 'Tunic, banqueting', 10, 0, { wornWeight: 1, town: true, plus: true }),
+  // mounts and pack animals (A.2): carry = encumbered weight, maxLoad = maximum weight, in lb
+  draft_horse:      G('mounts', 'Horse, draft', 15, 0, { mount: true, carry: 400, maxLoad: 800, osric: 'Horse, cart (Draft)' }),
+  nag:              G('mounts', 'Horse, nag', 8, 0, { mount: true, carry: 100, maxLoad: 300 }),
+  palfrey:          G('mounts', 'Horse, palfrey (riding)', 40, 0, { mount: true, carry: 300, maxLoad: 350, town: true, plus: true }),
+  rouncey:          G('mounts', 'Horse, rouncey (all-purpose)', 25, 0, { mount: true, carry: 200, maxLoad: 400 }),
+  war_horse_heavy:  G('mounts', 'Horse, war, heavy', 500, 0, { mount: true, carry: 500, maxLoad: 800, town: true, plus: true }),
+  war_horse_light:  G('mounts', 'Horse, war, light', 200, 0, { mount: true, carry: 300, maxLoad: 500, town: true, plus: true }),
+  war_horse_medium: G('mounts', 'Horse, war, medium', 350, 0, { mount: true, carry: 400, maxLoad: 700, town: true, plus: true }),
+  mule:             G('mounts', 'Mule', 18, 0, { mount: true, carry: 200, maxLoad: 600, below: true }),
+  ox:               G('mounts', 'Ox', 15, 0, { mount: true, carry: 400, maxLoad: 800 }),
+  pony:             G('mounts', 'Pony', 12, 0, { mount: true, carry: 200, maxLoad: 300 }),
+  bridle:           G('mounts', 'Reins, bit and bridle', 2, 0, { wornWeight: 5 }),
+  saddle:           G('mounts', 'Saddle and stirrups', 10, 0, { wornWeight: 20 }),
+  wagon_small:      G('mounts', 'Wagon, small', 100, 0, { vehicle: true }),
+  wagon_large:      G('mounts', 'Wagon, large', 250, 0, { vehicle: true }),
+  // not OSRIC equipment: kept for the old temple shop and saved characters
+  healing_potion:   G('magic', 'Potion of Healing', 200, 1, { shop: 'temple', heal: [2, 8, 1] }),
+  antidote:         G('magic', 'Antidote', 100, 1, { shop: 'temple' }),
 };
+const GROUP_NAMES = { light: 'Light', food: 'Food and drink', containers: 'Containers', gear: 'Adventuring gear', clothing: 'Clothing', mounts: 'Mounts, tack and wagons', magic: 'Potions' };
 
-// --- Gems (DMG gem value table, simplified) ---
+// --- Old AMMOG ids that now mean an OSRIC item (not enumerable, so lists show each item once) ---
+const OLD_IDS = {
+  WEAPONS: { hammer: 'light_warhammer', mace: 'heavy_mace', horsemans_mace: 'light_mace', horsemans_flail: 'light_flail', horsemans_pick: 'light_pick',
+    flail: 'heavy_flail', military_pick: 'heavy_pick', quarterstaff: 'staff', bo_stick: 'staff', jo_stick: 'staff',
+    bardiche: 'pole_arm', bec_de_corbin: 'pole_arm', bill_guisarme: 'pole_arm', fauchard: 'pole_arm', fauchard_fork: 'pole_arm', military_fork: 'pole_arm',
+    glaive: 'pole_arm', glaive_guisarme: 'pole_arm', guisarme: 'pole_arm', guisarme_voulge: 'pole_arm', lucern_hammer: 'pole_arm', partisan: 'pole_arm',
+    pike: 'pole_arm', ranseur: 'pole_arm', spetum: 'pole_arm', voulge: 'pole_arm' },
+  AMMO: { bolt: 'light_bolt' },
+  SUPPLIES: { lantern: 'hooded_lantern', oil_flask: 'oil', tinderbox: 'flint_and_steel', rations: 'trail_rations', std_rations: 'standard_rations', rope: 'rope_hemp' },
+};
+const TABLES = { WEAPONS, RANGED_WEAPONS, ARMOR, SHIELDS, AMMO, SUPPLIES };
+for (const [t, map] of Object.entries(OLD_IDS)) for (const [oldId, id] of Object.entries(map)) Object.defineProperty(TABLES[t], oldId, { value: TABLES[t][id], enumerable: false });
+for (const T of Object.values(TABLES)) for (const [id, it] of Object.entries(T)) it.id = id;
+
+// --- Gems and jewellery (unchanged; not shop goods) ---
 const GEMS = {
   gem_quartz:    { name: 'Quartz',          cost: 10,   weight: 0 },
   gem_turquoise: { name: 'Turquoise',       cost: 10,   weight: 0 },
@@ -118,8 +247,6 @@ const GEMS = {
   gem_topaz:     { name: 'Topaz',           cost: 500,  weight: 0 },
   gem_opal:      { name: 'Black Opal',      cost: 1000, weight: 0 },
 };
-
-// --- Jewelry (DMG) ---
 const JEWELRY = {
   jewel_silver_ring:    { name: 'Silver Ring',     cost: 25,   weight: 0 },
   jewel_gold_chain:     { name: 'Gold Chain',      cost: 100,  weight: 0 },
@@ -127,64 +254,24 @@ const JEWELRY = {
   jewel_jeweled_brooch: { name: 'Jeweled Brooch',  cost: 500,  weight: 0 },
 };
 
-// --- Shop inventories by NPC type ---
+// --- Shops. blacksmith = the smith, general = the trader (ids kept for adnd.html's shop picker) ---
+const supplyIds = (shop) => Object.keys(SUPPLIES).filter((k) => (SUPPLIES[k].shop || 'trader') === shop);
 const SHOP_TYPES = {
-  blacksmith: {
-    name: 'Blacksmith',
-    sells: {
-      armor: Object.keys(ARMOR),
-      shields: Object.keys(SHIELDS),
-      weapons: ['dagger','hand_axe','club','hammer','mace','horsemans_mace','horsemans_flail','horsemans_pick',
-                'morning_star','military_pick','short_sword','broad_sword','long_sword','scimitar','battle_axe',
-                'bastard_sword','two_h_sword','flail','quarterstaff',
-                'spear','trident','halberd','pike','bardiche','partisan','military_fork',
-                'glaive','voulge','bill_guisarme','ranseur','lucern_hammer'],
-      ranged: ['short_bow','long_bow','light_crossbow','heavy_crossbow','sling'],
-      ammo: ['arrow','bolt','sling_bullet'],
-    },
-    buyRate: 0.5,
-  },
-  general: {
-    name: 'General Store',
-    sells: {
-      weapons: ['dagger','club','quarterstaff'],
-      ranged: ['sling'],
-      ammo: ['arrow','bolt','sling_bullet'],
-      supplies: Object.keys(SUPPLIES),
-    },
-    buyRate: 0.3,
-  },
-  temple: {
-    name: 'Temple',
-    sells: {
-      supplies: ['healing_potion', 'antidote'],
-      weapons: ['mace', 'hammer', 'quarterstaff'],
-    },
-    buyRate: 0.4,
-  },
-  money_changer: {
-    name: 'Money Changer',
-    sells: {},
-    buyRate: 0,    // doesn't buy items
-    fee: 3,        // 3% exchange fee
-  },
-  jeweler: {
-    name: 'Jeweler',
-    sells: {},
-    buyRate: 0.8,  // buys gems/jewelry at 80% value per DMG
-  },
+  blacksmith: { name: 'Blacksmith', sells: { armor: Object.keys(ARMOR), shields: Object.keys(SHIELDS), weapons: Object.keys(WEAPONS), supplies: supplyIds('smith') }, buyRate: 0.5 },
+  general:    { name: 'Trader',     sells: { ranged: Object.keys(RANGED_WEAPONS), ammo: Object.keys(AMMO), supplies: supplyIds('trader') }, buyRate: 0.5 },
+  temple:     { name: 'Temple',     sells: { supplies: supplyIds('temple') }, buyRate: 0.5 },
+  money_changer: { name: 'Money Changer', sells: {}, buyRate: 0, fee: 10 },
+  jeweler:    { name: 'Jeweler',    sells: {}, buyRate: 0.8 },
 };
 
-// --- Inventory helpers ---
+// --- Helpers ---
 function canUseItem(charClass, item) {
-  if (!item.classes) return true; // supplies, ammo etc
+  if (!item.classes) return true;
   return item.classes.includes(charClass);
 }
-
 function getItemDef(itemId) {
   return WEAPONS[itemId] || RANGED_WEAPONS[itemId] || ARMOR[itemId] || SHIELDS[itemId] || AMMO[itemId] || SUPPLIES[itemId] || GEMS[itemId] || JEWELRY[itemId] || null;
 }
-
 function getItemCategory(itemId) {
   if (WEAPONS[itemId]) return 'weapon';
   if (RANGED_WEAPONS[itemId]) return 'ranged';
@@ -196,232 +283,139 @@ function getItemCategory(itemId) {
   if (JEWELRY[itemId]) return 'jewelry';
   return null;
 }
+const CATS = [['WEAPONS', 'weapon'], ['RANGED_WEAPONS', 'ranged'], ['ARMOR', 'armor'], ['SHIELDS', 'shield'], ['AMMO', 'ammo'], ['SUPPLIES', 'supply']];
+const norm = (s) => String(s || '').toLowerCase().replace(/\s*\+\d.*$/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/[’']/g, '\'').replace(/\s+/g, ' ').trim();
+// Find an item by the name a character sheet stores: its name, an old AMMOG name or the OSRIC table name.
+// A trailing "(…)" and a magic "+1" are ignored, so "Torch (5)" and "Long Sword +1" still resolve.
+function findByName(name, tables) {
+  const n = norm(name), full = String(name || '').toLowerCase().trim();
+  if (!n) return null;
+  const list = [];
+  for (const [t, cat] of CATS) if (!tables || tables.includes(t)) for (const [id, it] of Object.entries(TABLES[t])) list.push({ id, cat, it });
+  const names = (x) => [x.it.name, x.it.osric].concat(x.it.aliases || []).filter(Boolean);
+  const hit = list.find((x) => names(x).some((m) => m.toLowerCase() === full)) || list.find((x) => names(x).some((m) => norm(m) === n))
+    || list.find((x) => [x.it.name].concat(x.it.aliases || []).some((m) => n.includes(norm(m)) && norm(m).length > 3));
+  return hit ? Object.assign({ id: hit.id, category: hit.cat }, hit.it) : null;
+}
+function findWeapon(name) { return findByName(name, ['WEAPONS', 'RANGED_WEAPONS']); }
+// "2, or 1 (STR n+)": two hands unless the wielder's Strength is n or more
+function isTwoHanded(def, str) {
+  if (!def || !def.twoHand) return false;
+  return !(def.oneHandStr && +str >= def.oneHandStr);
+}
+// A price in gp as the book writes it: "2 gp", "5 sp", "1 cp", "2 gp 5 sp"
+function priceText(gp, plus) {
+  const cp = Math.round((+gp || 0) * 100);
+  if (!cp) return '—';
+  const g = Math.floor(cp / 100), s = Math.floor((cp % 100) / 10), c = cp % 10;
+  let t;
+  if (!g && !s) t = c + ' cp';
+  else if (!g && !c) t = s + ' sp';
+  else if (!g) t = (s * 10 + c) + ' cp';
+  else t = g + ' gp' + (s ? ' ' + s + ' sp' : '') + (c ? ' ' + c + ' cp' : '');
+  return t + (plus ? '+' : '');
+}
+function weightText(it) {
+  if (it.mount || it.vehicle) return '';
+  if (!it.weight && it.wornWeight) return 'worn (' + it.wornWeight + ' lb carried)';
+  return it.weight ? it.weight + ' lb' : '';
+}
 
-// Calculate effective AC from equipment
+// Shop listing. stock 'village' leaves out town-only goods (returned in `elsewhere`). Every class sees everything
+// (a player may be buying for a henchman); `classes` stays on the items for the character record's own filter.
+function getShopListing(shopType, charClass, opts) {
+  const shop = SHOP_TYPES[shopType];
+  if (!shop) return null;
+  const stock = (opts && opts.stock) || 'town';
+  const items = [], elsewhere = [], found = [];
+  const add = (ids, T, category) => (ids || []).forEach((id) => {
+    const it = T[id]; if (!it) return;
+    if (it.notSold) { if (it.notSold === 'found') found.push(it.name); return; }
+    const row = Object.assign({ id, category }, it);
+    if (it.town && stock === 'village') elsewhere.push(row); else items.push(row);
+  });
+  add(shop.sells.armor, ARMOR, 'armor');
+  add(shop.sells.shields, SHIELDS, 'shield');
+  add(shop.sells.weapons, WEAPONS, 'weapon');
+  add(shop.sells.ranged, RANGED_WEAPONS, 'ranged');
+  add(shop.sells.ammo, AMMO, 'ammo');
+  add(shop.sells.supplies, SUPPLIES, 'supply');
+  return { shopName: shop.name, items, elsewhere, found, buyRate: shop.buyRate };
+}
+
+// Armour movement cap (PG 1.5.3.3): the lowest cap of the armour worn, in feet per round, or null
+function armourMoveCap(armourName) {
+  const a = findByName(armourName, ['ARMOR']);
+  return a && a.moveCap ? a.moveCap : null;
+}
+
+// --- Old AMMOG helpers, kept for adnd.html and other callers ---
 function calculateAC(player) {
   let ac = 10;
-  if (player.equippedArmor) {
-    const arm = ARMOR[player.equippedArmor];
-    if (arm) ac = arm.ac;
-  }
-  // Offhand shield bonus (only if offhand is actually a shield)
-  if (player.equippedOffhand && SHIELDS[player.equippedOffhand]) {
-    const sh = SHIELDS[player.equippedOffhand];
-    if (sh) ac -= sh.acBonus;
-  }
+  if (player.equippedArmor && ARMOR[player.equippedArmor]) ac = ARMOR[player.equippedArmor].ac;
+  if (player.equippedOffhand && SHIELDS[player.equippedOffhand]) ac -= SHIELDS[player.equippedOffhand].acBonus;
   ac -= dexAcBonus(player.dex || 10);
   return ac;
 }
-
-// PHB DEX defensive adjustment (positive = better AC)
 function dexAcBonus(dex) {
-  // PHB Table I: Defensive Adjustment (positive = better AC, negative = worse)
-  if (dex <= 3) return -4;
-  if (dex === 4) return -3;
-  if (dex === 5) return -2;
-  if (dex === 6) return -1;
-  if (dex <= 14) return 0;
-  if (dex === 15) return 1;
-  if (dex === 16) return 2;
-  if (dex === 17) return 3;
-  if (dex >= 18) return 4;
-  return 0;
+  if (dex <= 3) return -4; if (dex === 4) return -3; if (dex === 5) return -2; if (dex === 6) return -1;
+  if (dex <= 14) return 0; if (dex === 15) return 1; if (dex === 16) return 2; if (dex === 17) return 3;
+  return 4;
 }
-
-// Get equipped melee weapon info
 function getWeaponInfo(player) {
-  if (player.equippedWeapon) {
-    const w = WEAPONS[player.equippedWeapon];
-    if (w) return { damage: w.damage, damageL: w.damageL || w.damage, acAdj: w.acAdj || null,
-      speedFactor: w.speedFactor || 5, length: w.length || 2, space: w.space || 2,
-      settable: w.settable || false, verb: w.verb, name: w.name, ranged: false };
-  }
-  return { damage: [1, 2], damageL: [1, 2], acAdj: null, speedFactor: 1, length: 2, space: 1,
-    verb: 'punches', name: 'fists', ranged: false };
+  const w = player.equippedWeapon && WEAPONS[player.equippedWeapon];
+  if (w) return { damage: w.damage, damageL: w.damageL || w.damage, speedFactor: w.speedFactor, length: w.length, space: w.space,
+    settable: !!w.settable, verb: w.verb, name: w.name, ranged: false };
+  return { damage: [1, 2], damageL: [1, 2], speedFactor: 1, length: 0, space: 0, verb: 'punches', name: 'fists', ranged: false };
 }
-
-// Get equipped ranged weapon info (null if none)
 function getRangedWeaponInfo(player) {
-  if (player.equippedRanged) {
-    const w = RANGED_WEAPONS[player.equippedRanged];
-    if (w) return { id: player.equippedRanged, damage: w.damage, damageL: w.damageL || w.damage, acAdj: w.acAdj || null,
-      speedFactor: w.speedFactor || 5, verb: w.verb, name: w.name, ranged: true, ammoType: w.ammoType, rof: w.rof, range: w.range };
-  }
-  return null;
+  const w = player.equippedRanged && RANGED_WEAPONS[player.equippedRanged];
+  if (!w) return null;
+  return { id: player.equippedRanged, damage: w.damage, damageL: w.damageL || w.damage, verb: w.verb, name: w.name, ranged: true, ammoType: w.ammoType, rof: w.rof, inc: w.inc };
 }
-
-// PHB Table I: Dex Reaction/Attacking Adjustment (missile to-hit)
+// PHB Table I: missile to-hit adjustment for Dexterity
 function dexMissileBonus(dex) {
-  if (dex <= 3) return -3;
-  if (dex === 4) return -2;
-  if (dex === 5) return -1;
-  if (dex <= 15) return 0;
-  if (dex === 16) return 1;
-  if (dex === 17) return 2;
-  if (dex >= 18) return 3;
-  return 0;
+  if (dex <= 3) return -3; if (dex === 4) return -2; if (dex === 5) return -1;
+  if (dex <= 15) return 0; if (dex === 16) return 1; if (dex === 17) return 2;
+  return 3;
 }
-
-// Range modifier: short=0, medium=-2, long=-5
-function getRangeModifier(distance, rangeBrackets) {
-  if (distance <= rangeBrackets[0]) return { mod: 0, bracket: 'short' };
-  if (distance <= rangeBrackets[1]) return { mod: -2, bracket: 'medium' };
-  if (distance <= rangeBrackets[2]) return { mod: -5, bracket: 'long' };
-  return { mod: null, bracket: 'out of range' }; // too far
+// OSRIC range increments: −2 for each increment past the first; beyond five increments, no shot (mod null)
+function getRangeModifier(distanceFt, inc) {
+  const n = Math.max(1, Math.ceil(distanceFt / inc - 1e-9));
+  if (n > 5) return { mod: null, bracket: 'out of range' };
+  return { mod: -2 * (n - 1), bracket: n === 1 ? 'first increment' : 'increment ' + n };
 }
-
-// Build shop listing for a player (filtered by class)
-function getShopListing(shopType, charClass) {
-  const shop = SHOP_TYPES[shopType];
-  if (!shop) return null;
-
-  const listing = [];
-  if (shop.sells.armor) {
-    for (const id of shop.sells.armor) {
-      const item = ARMOR[id];
-      if (item && canUseItem(charClass, item)) {
-        listing.push({ id, category: 'armor', ...item });
-      }
-    }
-  }
-  if (shop.sells.shields) {
-    for (const id of shop.sells.shields) {
-      const item = SHIELDS[id];
-      if (item && canUseItem(charClass, item)) {
-        listing.push({ id, category: 'shield', ...item });
-      }
-    }
-  }
-  if (shop.sells.weapons) {
-    for (const id of shop.sells.weapons) {
-      const item = WEAPONS[id];
-      if (item && canUseItem(charClass, item)) {
-        listing.push({ id, category: 'weapon', ...item });
-      }
-    }
-  }
-  if (shop.sells.ranged) {
-    for (const id of shop.sells.ranged) {
-      const item = RANGED_WEAPONS[id];
-      if (item && canUseItem(charClass, item)) {
-        listing.push({ id, category: 'ranged', ...item });
-      }
-    }
-  }
-  if (shop.sells.ammo) {
-    for (const id of shop.sells.ammo) {
-      const item = AMMO[id];
-      if (item) listing.push({ id, category: 'ammo', ...item });
-    }
-  }
-  if (shop.sells.supplies) {
-    for (const id of shop.sells.supplies) {
-      const item = SUPPLIES[id];
-      if (item) listing.push({ id, category: 'supply', ...item });
-    }
-  }
-
-  return { shopName: shop.name, items: listing, buyRate: shop.buyRate };
-}
-
-// Calculate total carried weight in pounds
 function calculateWeight(player) {
   let weight = 0;
-  if (player.equippedArmor && ARMOR[player.equippedArmor]) {
-    weight += ARMOR[player.equippedArmor].weight;
-  }
-  // Offhand: could be shield or weapon
-  if (player.equippedOffhand) {
-    if (SHIELDS[player.equippedOffhand]) weight += SHIELDS[player.equippedOffhand].weight;
-    else if (WEAPONS[player.equippedOffhand]) weight += WEAPONS[player.equippedOffhand].weight;
-  }
-  if (player.equippedWeapon && WEAPONS[player.equippedWeapon]) {
-    weight += WEAPONS[player.equippedWeapon].weight;
-  }
-  if (player.equippedRanged && RANGED_WEAPONS[player.equippedRanged]) {
-    weight += RANGED_WEAPONS[player.equippedRanged].weight;
-  }
-  // Ammo weight (rough: 3# per 20 arrows, proportional)
-  const ammo = player.ammo || {};
-  if (ammo.arrow > 0) weight += Math.ceil(ammo.arrow / 20) * 3;
-  if (ammo.bolt > 0) weight += Math.ceil(ammo.bolt / 30) * 3;
-  if (ammo.sling_bullet > 0) weight += Math.ceil(ammo.sling_bullet / 10) * 2;
-  // Inventory items
-  if (player.inventory) {
-    for (const itemId of player.inventory) {
-      const def = getItemDef(itemId);
-      if (def) weight += (def.weight || 0);
-    }
-  }
-  // Gold weight: 10 GP = 1 pound
-  weight += (player.gold || 0) / 10;
-  return weight;
+  for (const id of [player.equippedArmor, player.equippedOffhand, player.equippedWeapon, player.equippedRanged]) { const d = id && getItemDef(id); if (d) weight += d.weight || 0; }
+  for (const id of player.inventory || []) { const d = getItemDef(id); if (d) weight += d.weight || 0; }
+  return weight + (player.gold || 0) / 10;
 }
-
-// Return flat list of all weapons (melee + ranged) with id, name, classes
 function getAllWeapons() {
-  const list = [];
-  for (const [id, w] of Object.entries(WEAPONS)) {
-    list.push({ id, name: w.name, classes: w.classes });
-  }
-  for (const [id, w] of Object.entries(RANGED_WEAPONS)) {
-    list.push({ id, name: w.name, classes: w.classes });
-  }
-  return list;
+  return Object.entries(WEAPONS).concat(Object.entries(RANGED_WEAPONS)).map(([id, w]) => ({ id, name: w.name, classes: w.classes }));
 }
-
-// Valid offhand items: shields, dagger, hand_axe
 const VALID_OFFHAND_WEAPONS = ['dagger', 'hand_axe'];
-function isValidOffhand(itemId) {
-  return !!(SHIELDS[itemId] || VALID_OFFHAND_WEAPONS.includes(itemId));
-}
-
-// What type of thing is in the offhand?
-function getOffhandType(itemId) {
-  if (!itemId) return null;
-  if (SHIELDS[itemId]) return 'shield';
-  if (VALID_OFFHAND_WEAPONS.includes(itemId)) return 'weapon';
-  return null;
-}
-
-// Get offhand weapon info for dual-wield attacks
+function isValidOffhand(itemId) { return !!(SHIELDS[itemId] || VALID_OFFHAND_WEAPONS.includes(itemId)); }
+function getOffhandType(itemId) { if (!itemId) return null; if (SHIELDS[itemId]) return 'shield'; if (VALID_OFFHAND_WEAPONS.includes(itemId)) return 'weapon'; return null; }
 function getOffhandWeaponInfo(player) {
-  if (!player.equippedOffhand) return null;
-  const w = WEAPONS[player.equippedOffhand];
-  if (!w) return null; // it's a shield, not a weapon
-  return { damage: w.damage, damageL: w.damageL || w.damage, acAdj: w.acAdj || null,
-    speedFactor: w.speedFactor || 5, verb: w.verb, name: w.name };
+  const w = player.equippedOffhand && WEAPONS[player.equippedOffhand];
+  return w ? { damage: w.damage, damageL: w.damageL || w.damage, speedFactor: w.speedFactor, verb: w.verb, name: w.name } : null;
 }
-
-// PHB two-weapon attack penalties adjusted by DEX reaction bonus
-// Base: primary -2, secondary -4
-// DEX 16: -1/-3, DEX 17: 0/-2, DEX 18: 0/-1 (never positive)
 function dualWieldPenalties(dex) {
-  let react = 0;
-  if (dex >= 18) react = 3;
-  else if (dex === 17) react = 2;
-  else if (dex === 16) react = 1;
-  // Below 6: additional penalty from reaction adj (added to EACH weapon)
-  let extraPenalty = 0;
-  if (dex <= 5) extraPenalty = dex <= 3 ? -3 : dex === 4 ? -2 : -1;
-  const primary = Math.min(0, -2 + react) + extraPenalty;
-  const secondary = Math.min(0, -4 + react) + extraPenalty;
-  return { primary, secondary };
+  let react = 0; if (dex >= 18) react = 3; else if (dex === 17) react = 2; else if (dex === 16) react = 1;
+  let extra = 0; if (dex <= 5) extra = dex <= 3 ? -3 : dex === 4 ? -2 : -1;
+  return { primary: Math.min(0, -2 + react) + extra, secondary: Math.min(0, -4 + react) + extra };
 }
-
-// Check if main weapon is two-handed
-function isWeaponTwoHanded(weaponId) {
+function isWeaponTwoHanded(weaponId, str) {
   if (!weaponId) return false;
-  const w = WEAPONS[weaponId];
-  if (w && w.twoHand) return true;
-  // All ranged weapons are two-handed
-  if (RANGED_WEAPONS[weaponId]) return true;
-  return false;
+  if (RANGED_WEAPONS[weaponId]) return !!RANGED_WEAPONS[weaponId].twoHand;
+  return isTwoHanded(WEAPONS[weaponId], str);
 }
 
 const ADNDEquipment = {
-  ARMOR, SHIELDS, WEAPONS, RANGED_WEAPONS, AMMO, SUPPLIES, GEMS, JEWELRY, SHOP_TYPES,
-  canUseItem, getItemDef, getItemCategory,
+  VERSION: '7.0.0',
+  ARMOR, SHIELDS, WEAPONS, RANGED_WEAPONS, AMMO, SUPPLIES, GEMS, JEWELRY, SHOP_TYPES, GROUP_NAMES, OLD_IDS,
+  canUseItem, getItemDef, getItemCategory, findByName, findWeapon, isTwoHanded, priceText, weightText, armourMoveCap,
   calculateAC, dexAcBonus, getWeaponInfo, getRangedWeaponInfo,
   dexMissileBonus, getRangeModifier,
   getShopListing, calculateWeight, getAllWeapons,
@@ -430,3 +424,4 @@ const ADNDEquipment = {
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = ADNDEquipment;
 if (typeof window !== 'undefined') window.ADNDEquipment = ADNDEquipment;
+})();

@@ -1,10 +1,11 @@
-// osric-dungeon.js v0.1.0 - 2026-12-07
+// osric-dungeon.js v0.2.0 - 2026-12-07
 // OSRIC 3.0 random dungeons (GMG 2.7) on the gc-map-tools generator's geometry (vendor/gc-map-tools/dungeon-generator.js,
 // run outside Foundry). The generator lays out passages, rooms, doors and stairs on OSRIC's tables (osric-dungeon-data.js);
 // this layer stocks each room the OSRIC way and keeps it on the room as data the game can use:
 //   room.stock = { contents, monster:{name, osricId, level, formula, number, note}, npcParty:{…}, treasure:{…},
 //                  trap:{name} | trick:{feature, effect}, notes:[…] }
-// Seeded: the same seed builds the same dungeon. Level 1 opens with a room from D-2 (D-1 starting areas: next pass).
+// Seeded: the same seed builds the same dungeon. Level 1 opens with a D-1 starting area (I-VI, drawn on the 10' grid
+// from the book's pictures; its doors and passages are the first exits), or with a D-2 room if the GM picks that.
 // Needs: vendor/gc-map-tools/dungeon-data.js, osric-dungeon-data.js, vendor/gc-map-tools/dungeon-generator.js (with the
 // Foundry stand-ins below loaded first), adnd-bestiary.js.
 (function () {
@@ -59,6 +60,52 @@
     return { characters: out, henchmen: hench, note: (hirelings ? 'henchmen and hirelings' : 'henchmen only (no hirelings below level 3)') + ' to make 9' };
   }
 
+  // Table D-1 starting areas, read off the book's six pictures onto the 10' grid (x east, y south, in squares).
+  // parts: r [x, y, w, h] or convex poly corners (the wall view needs convex parts); th = the way a passage stub runs out. exits: door or open passage on the
+  // N/S/E/W edge of a part, at the square named. Stairs are the way in from above.
+  const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+  const R = (id, r, o) => Object.assign({ id, r, name: o && o.name || 'Starting area' }, o || {});
+  const START_AREAS = {
+    1: { w: 11, h: 9, main: 'body', note: 'A 110\' cross passage with two short passages north, opening south into a tapering hall and a passage south; a door at every end.',
+      parts: [R('bar', [0, 2, 11, 1]), R('n1', [3, 0, 1, 2], { type: 'passage', th: 0 }), R('n2', [7, 0, 1, 2], { type: 'passage', th: 0 }),
+        { id: 'funnel', name: 'Starting area', poly: [[3, 3], [8, 3], [7, 4], [4, 4]] }, R('body', [4, 4, 3, 2]), R('s', [5, 6, 1, 3], { type: 'passage', th: 180 })],
+      exits: [{ of: 'bar', side: 'W', at: [0, 2], door: 1 }, { of: 'bar', side: 'E', at: [11, 2], door: 1 }, { of: 'n1', side: 'N', at: [3, 0], door: 1 },
+        { of: 'n2', side: 'N', at: [7, 0], door: 1 }, { of: 's', side: 'S', at: [5, 9], door: 1 }] },
+    2: { w: 11, h: 8, main: 'hall', note: 'A central hall with stepped wings to four corner passages and a niche north; a door at each corner passage and in the niche.',
+      parts: [R('tla', [0, 0, 3, 1]), R('tlc', [2, 1, 1, 1]), R('up', [2, 2, 7, 1]), R('trc', [8, 1, 1, 1]), R('tra', [8, 0, 3, 1]), R('niche', [5, 1, 1, 1], { type: 'passage', th: 0 }),
+        R('hall', [4, 3, 3, 2]), R('lo', [2, 5, 7, 1]), R('blc', [2, 6, 1, 1]), R('bla', [0, 7, 3, 1]), R('brc', [8, 6, 1, 1]), R('bra', [8, 7, 3, 1])],
+      exits: [{ of: 'tla', side: 'W', at: [0, 0], door: 1 }, { of: 'tra', side: 'E', at: [11, 0], door: 1 }, { of: 'bla', side: 'W', at: [0, 7], door: 1 },
+        { of: 'bra', side: 'E', at: [11, 7], door: 1 }, { of: 'niche', side: 'N', at: [5, 1], door: 1 }] },
+    3: { w: 9, h: 10, main: 'big', note: 'Stairs down from above into a 30\' wide hall with arms east and west, opening into a 90\' × 30\' room; doors at the end of each arm and in three walls of the room.',
+      parts: [R('stairs', [4, 0, 1, 2], { type: 'stairs', name: 'Stairs (the way in)' }), R('col', [3, 2, 3, 5]), R('la', [1, 3, 2, 1]), R('ls', [1, 2, 1, 1], { type: 'passage', th: 0 }),
+        R('ra', [6, 3, 2, 1]), R('rs', [7, 2, 1, 1], { type: 'passage', th: 0 }), R('big', [0, 7, 9, 3])],
+      exits: [{ of: 'ls', side: 'N', at: [1, 2], door: 1 }, { of: 'rs', side: 'N', at: [7, 2], door: 1 }, { of: 'big', side: 'W', at: [0, 8], door: 1 },
+        { of: 'big', side: 'E', at: [9, 8], door: 1 }, { of: 'big', side: 'S', at: [4, 10], door: 1 }] },
+    4: { w: 9, h: 8, main: 'oct', note: 'Stairs up from the south into an eight-sided chamber; open passages lead north, east and west.',
+      parts: [{ id: 'oct', name: 'Starting area', poly: [[3, 1], [6, 1], [8, 3], [8, 4], [6, 6], [3, 6], [1, 4], [1, 3]] }, R('n', [4, 0, 1, 1], { type: 'passage', th: 0 }),
+        R('w', [0, 3, 1, 1], { type: 'passage', th: 270 }), R('e', [8, 3, 1, 1], { type: 'passage', th: 90 }), R('stairs', [4, 6, 1, 2], { type: 'stairs', name: 'Stairs (the way in)' })],
+      exits: [{ of: 'n', side: 'N', at: [4, 0] }, { of: 'w', side: 'W', at: [0, 3] }, { of: 'e', side: 'E', at: [9, 3] }] },
+    5: { w: 11, h: 7, main: 'oct', note: 'An eight-sided chamber with a spiral stair in the middle (the way in); doors north and south, open passages east and west, and a closet off the east side behind a door.',
+      parts: [{ id: 'oct', name: 'Starting area', poly: [[4, 0], [7, 0], [9, 2], [9, 5], [7, 7], [4, 7], [2, 5], [2, 2]] }, R('w', [0, 3, 2, 1], { type: 'passage', th: 270 }),
+        R('e', [9, 3, 2, 1], { type: 'passage', th: 90 }), R('closet', [9, 4, 1, 1], { sealed: true, name: 'Closet' }),
+        R('spiral', [4, 2, 3, 3], { type: 'stairs', circle: true, inside: true, name: 'Spiral stairs (the way in)' })],
+      inner: [{ at: [8, 4], side: 'west', seg: [[1, 0], [1, 1]] }],
+      exits: [{ of: 'w', side: 'W', at: [0, 3] }, { of: 'e', side: 'E', at: [11, 3] }, { of: 'oct', side: 'N', at: [5, 0], door: 1 }, { of: 'oct', side: 'S', at: [5, 7], door: 1 }] },
+    6: { w: 9, h: 8, main: 'top', note: 'A 90\' × 40\' room around two 20\' pillars, entered by stairs at the west end of a small room to the south; an open passage north, doors east and west, and a door at the east end of the stair room.',
+      parts: [R('n', [4, 0, 1, 1], { type: 'passage', th: 0 }), R('top', [0, 1, 9, 1]), R('ml', [0, 2, 1, 2]), R('mc', [3, 2, 3, 2]), R('mr', [8, 2, 1, 2]), R('bot', [0, 4, 9, 1]),
+        R('s', [4, 5, 1, 2], { type: 'passage', th: 180 }), R('sr', [2, 7, 5, 1], { name: 'Stair room' }), R('stairs', [2, 7, 2, 1], { type: 'stairs', inside: true, name: 'Stairs (the way in)' })],
+      exits: [{ of: 'n', side: 'N', at: [4, 0] }, { of: 'top', side: 'W', at: [0, 1], door: 1 }, { of: 'mr', side: 'E', at: [9, 2], door: 1 }, { of: 'sr', side: 'E', at: [7, 7], door: 1 }] },
+  };
+  // Edges two polygons share (axis-aligned runs on the same line), as [x1, y1, x2, y2].
+  function sharedEdges(a, b) {
+    const edges = (P) => P.map((p, i) => [p, P[(i + 1) % P.length]]), out = [];
+    for (const [p1, p2] of edges(a)) for (const [q1, q2] of edges(b)) {
+      if (p1[1] === p2[1] && q1[1] === q2[1] && p1[1] === q1[1]) { const lo = Math.max(Math.min(p1[0], p2[0]), Math.min(q1[0], q2[0])), hi = Math.min(Math.max(p1[0], p2[0]), Math.max(q1[0], q2[0])); if (hi > lo) out.push([lo, p1[1], hi, p1[1]]); }
+      else if (p1[0] === p2[0] && q1[0] === q2[0] && p1[0] === q1[0]) { const lo = Math.max(Math.min(p1[1], p2[1]), Math.min(q1[1], q2[1])), hi = Math.min(Math.max(p1[1], p2[1]), Math.max(q1[1], q2[1])); if (hi > lo) out.push([p1[0], lo, p1[0], hi]); }
+    }
+    return out;
+  }
+
   const Base = DungeonGeneratorApp;
   class OSRICDungeon extends Base {
     constructor(opts) { super(opts); this.logLines = []; this._pendingNotes = []; this._contentsTable = D.TABLE_V_F; }
@@ -73,11 +120,56 @@
       finally { Math.random = prev; }
       return this._levels[level].pieces;
     }
+    // D-1: roll d6 for starting area I-VI (or this._startArea = 1-6, or 'room' for a D-2 room as before).
     async _startLevel() {
       this._addLog(`<b>=== Starting Level ${this._level} ===</b>`, 'dg-log-roll');
-      this._addLog('OSRIC D-1: the level opens with a standard room (D-2) — the drawn starting areas I–VI come in a later pass.', 'dg-log-detail');
-      await this._rollRoom('room', { minExits: 1 });
-      if (!this._resumeNextBranch()) { this._addLog('  Start room\'s exits could not be placed — generation cannot proceed.', 'dg-log-detail'); this._exhausted = true; }
+      const pickArea = this._startArea, n = pickArea === 'room' ? 0 : (+pickArea >= 1 && +pickArea <= 6 ? +pickArea : d(6));
+      if (!n) {
+        this._addLog('Level 1 opens with a standard room (D-2), by the GM\'s choice.', 'dg-log-detail');
+        await this._rollRoom('room', { minExits: 1 });
+      } else {
+        this._addLog(`<b>Starting area</b> (D-1${pickArea && pickArea !== 'random' ? ', GM\'s choice' : ', d6: ' + n}): area ${ROMAN[n]}`, 'dg-log-room');
+        this._placeStartArea(n);
+      }
+      if (!this._resumeNextBranch()) { this._addLog('  The starting area\'s exits could not be placed — generation cannot proceed.', 'dg-log-detail'); this._exhausted = true; }
+    }
+    // Lay a D-1 template centred on the cursor: its parts, the openings between them, its doors and open passages.
+    _placeStartArea(n) {
+      const A = START_AREAS[n], ox = Math.round(this._curX) - Math.floor(A.w / 2), oy = Math.round(this._curY) - Math.floor(A.h / 2), placed = {};
+      for (const part of A.parts) {
+        let item, gx, gy;
+        if (part.poly) {
+          const xs = part.poly.map((q) => q[0]), ys = part.poly.map((q) => q[1]); gx = ox + Math.min(...xs); gy = oy + Math.min(...ys);
+          item = { name: part.name, fw: (Math.max(...xs) - Math.min(...xs)) * 10, fh: (Math.max(...ys) - Math.min(...ys)) * 10, shape: 'poly', poly: part.poly.map((q) => [q[0] - Math.min(...xs), q[1] - Math.min(...ys)]) };
+        } else { gx = ox + part.r[0]; gy = oy + part.r[1]; item = { name: part.name, fw: part.r[2] * 10, fh: part.r[3] * 10, shape: part.circle ? 'circle' : 'rect' }; }
+        const type = part.type || 'room';
+        item.type = type; item.color = type === 'stairs' ? D.COLORS.stairs : type === 'passage' ? D.COLORS.passage : D.COLORS.room; item.startArea = n;
+        if (part.th != null) item.th = part.th;
+        if (part.inside) item.inside = true; if (part.sealed) item.sealed = true;
+        placed[part.id] = this._placePiece(item, gx, gy, part.label || part.name, '');
+      }
+      // Openings between the parts (where two parts share an edge), kept on each part for the wall view.
+      const parts = Object.values(placed).filter((p) => !p.item.inside && !p.item.sealed);
+      for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+        for (const sg of sharedEdges(this._pieceCorners(parts[i]), this._pieceCorners(parts[j]))) for (const p of [parts[i], parts[j]]) (p.item.joins ||= []).push([sg[0] - p.gx, sg[1] - p.gy, sg[2] - p.gx, sg[3] - p.gy]);
+      }
+      for (const dr of A.inner || []) this._placePiece({ name: 'Door', fw: dr.side === 'west' || dr.side === 'east' ? 5 : 10, fh: dr.side === 'west' || dr.side === 'east' ? 10 : 5, shape: 'rect', color: D.COLORS.door, type: 'door', doorSeg: dr.seg }, ox + dr.at[0], oy + dr.at[1], 'Door', '');
+      const main = placed[A.main];
+      main.stock = { contents: 'start', start: ROMAN[n], notes: ['Starting area ' + ROMAN[n] + ' (Table D-1). ' + A.note] };
+      this._lastRoomPiece = main;
+      // The exits: a door rolls what lies beyond it (D-20), an open passage goes on the frontier.
+      const SIDE = { N: ['north', 0], S: ['south', 180], E: ['east', 90], W: ['west', 270] };
+      for (const ex of A.exits) {
+        const [side, out] = SIDE[ex.side], x = ox + ex.at[0], y = oy + ex.at[1], alongX = ex.side === 'N' || ex.side === 'S';
+        const pos = { side, outHeading: out, cx: alongX ? x + 0.5 : x, cy: alongX ? y : y + 0.5, gx: ex.side === 'W' ? x - 1 : x, gy: ex.side === 'N' ? y - 1 : y };
+        if (ex.door) { this._curHeading = out; this._placeRoomExit(placed[ex.of], pos, { kind: 'door', wall: side, width: 10 }, 10, alongX, false); }
+        else { this._pushBranch(pos.cx, pos.cy, out, 10); this._addLog(`  Exit: open passage (${side})`, 'dg-log-detail'); }
+      }
+    }
+    // Start-area parts open onto each other where they meet.
+    _capsOf(b) {
+      const caps = super._capsOf(b), j = b.p.item.joins; if (!j) return caps;
+      return caps.concat(j.map((s) => ({ x1: b.gx + s[0], y1: b.gy + s[1], x2: b.gx + s[2], y2: b.gy + s[3] })));
     }
     // When only making a map, a wandering monster result is rolled again (D-18 row 20).
     async _rollWanderingMonster() { this._addLog('  (Making a map — the wandering monster result is ignored and the check rolled again.)', 'dg-log-detail'); }
@@ -178,6 +270,6 @@
     // When a room is placed, notes rolled while sizing it (pools, wells) go with it.
     _placeRoomSliding(item, label) { const p = super._placeRoomSliding(item, label); if (p) { this._lastRoomPiece = p; this._stock(p); } else this._pendingNotes = []; return p; }
   }
-  OSRICDungeon.mulberry32 = mulberry32; OSRICDungeon.seedOf = seedOf; OSRICDungeon.bestiaryId = bestiaryId;
+  OSRICDungeon.START_AREAS = START_AREAS; OSRICDungeon.mulberry32 = mulberry32; OSRICDungeon.seedOf = seedOf; OSRICDungeon.bestiaryId = bestiaryId;
   window.OSRICDungeon = OSRICDungeon;
 })();
