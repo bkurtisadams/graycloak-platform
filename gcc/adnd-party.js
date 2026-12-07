@@ -1,4 +1,5 @@
-// adnd-party.js v0.2.1 — 2026-12-07
+// adnd-party.js v0.2.2 — 2026-12-07
+// v0.2.2: ready() also polls for the Firestore SDK (another script may have started loading it) and gives up after 15 s.
 // v0.2.1: campaignOf() finds a character's campaign from the campaign rosters (AD&D characters rarely carry _campaign).
 // v0.2.0: party log (journal + chat), ready / wait / last seen on cards, the leader's plan, follower rows, Greyhawk dates.
 // AD&D/OSRIC travelling parties (Firestore rules v28).
@@ -35,13 +36,16 @@ const ADNDParty = (function(){
     if (injectedDb || (typeof firebase !== 'undefined' && firebase.firestore)) return Promise.resolve(true);
     if (typeof document === 'undefined' || typeof firebase === 'undefined') return Promise.resolve(false);
     if (!loading) loading = new Promise(res => {
-      const have = document.querySelector('script[src="' + FS_URL + '"]');
-      const done = () => res(!!firebase.firestore);
-      if (have){ if (firebase.firestore) done(); else have.addEventListener('load', done); return; }
-      const sc = document.createElement('script');
-      sc.src = FS_URL; sc.onload = done; sc.onerror = () => res(false);
-      document.head.appendChild(sc);
-    });
+      let settled = false;
+      const done = ok => { if (settled) return; settled = true; clearInterval(poll); clearTimeout(quit); res(!!ok); };
+      const poll = setInterval(() => { if (firebase.firestore) done(true); }, 200);
+      const quit = setTimeout(() => done(!!firebase.firestore), 15000);
+      if (!document.querySelector('script[src="' + FS_URL + '"]')){
+        const sc = document.createElement('script');
+        sc.src = FS_URL; sc.onload = () => done(!!firebase.firestore); sc.onerror = () => done(false);
+        document.head.appendChild(sc);
+      }
+    }).then(ok => { if (!ok) loading = null; return ok; });
     return loading;
   }
 

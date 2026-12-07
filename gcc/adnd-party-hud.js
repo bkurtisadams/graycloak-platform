@@ -1,4 +1,5 @@
-// adnd-party-hud.js v0.1.1 — 2026-12-07
+// adnd-party-hud.js v0.1.2 — 2026-12-07
+// v0.1.2: every check redraws the world map's badge when it ends, and checks run one at a time (the latest wins).
 // v0.1.1: the campaign comes from the campaign rosters when the character does not name one; Form a party always shows
 //         for a signed-in player with an active character, and says why when it cannot.
 // The world map's party view (mockup board 8): game header, your unit frame, party frames, the leader's plan, the march,
@@ -566,7 +567,18 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     }
   }
 
-  async function check(){
+  let checking = null, again = false;
+  function check(){
+    if (checking){ again = true; return checking; }
+    checking = (async () => {
+      do { again = false; try { await checkOnce(); } catch (err){ console.error(err); } } while (again);
+      checking = null;
+      H.badge();
+    })();
+    return checking;
+  }
+
+  async function checkOnce(){
     pc = H.activePC();
     if (!pc || !P()){ stop(); show(false); return; }
     charId = String(pc._id);
