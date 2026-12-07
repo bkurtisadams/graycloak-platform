@@ -1,4 +1,7 @@
-// gcc-hex-edit.js v1.4.1 — 2026-12-06
+// gcc-hex-edit.js v1.4.2 — 2026-12-06
+// v1.4.2: Publish stands out (gold) and stays readable when disabled; the status line says why it is disabled.
+//
+// v1.4.1 — 2026-12-06
 // v1.4.1: status line shows the players' subhex copy; Publish sends it when it has never been sent.
 //
 // v1.4.0 — 2026-12-06
@@ -1035,6 +1038,8 @@
       #hex-edit-panel .he-srv-sub { color:#8a7550; }
       #hex-edit-panel .he-srv-btns { display:flex; gap:6px; }
       #hex-edit-panel .he-srv-btns .he-btn { flex:1; }
+      #hex-edit-panel .he-srv-btns #he-srv-publish { background:#7a5410; border-color:#e8b840; color:#fff3c8; font-weight:600; }
+      #hex-edit-panel .he-srv-btns .he-btn[disabled] { opacity:.6; color:#b89a68; background:rgba(0,0,0,.25); border-color:#6a5030; }
       #hex-edit-panel .he-btn:disabled { opacity:.45; cursor:default; }
       #hex-edit-panel .he-btn.he-danger { color:#cc6644; border-color:#663311; }
       #hex-edit-panel .he-btn.he-danger:hover { background:rgba(180,50,20,.2); color:#ff7755; }
@@ -3726,8 +3731,9 @@
       const u = p.querySelector('#he-undo'), r = p.querySelector('#he-redo');
       if (u){ u.disabled = !st.undoLabel || !!state.pfTrace; u.title = st.undoLabel ? `Undo ${st.undoLabel} (Ctrl+Z)` : 'Nothing to undo'; }
       if (r){ r.disabled = !st.redoLabel || !!state.pfTrace; r.title = st.redoLabel ? `Redo ${st.redoLabel} (Ctrl+Y)` : 'Nothing to redo'; }
-      if (!st.signedIn){ line.innerHTML = 'Saved in this browser only. <b>Sign in</b> to save to the server.'; pubBtn.disabled = disBtn.disabled = true; return; }
-      if (!st.isGM){ line.textContent = 'Signed in, but not as a GM: edits stay in this browser.'; pubBtn.disabled = disBtn.disabled = true; return; }
+      if (!st.signedIn){ line.innerHTML = 'Not signed in — edits are saved in this browser only. <b>Sign in</b> (top right) to publish them.'; pubBtn.disabled = disBtn.disabled = true; pubBtn.title = 'Sign in as a GM to publish'; return; }
+      if (!st.isGM){ line.textContent = 'Signed in, but not as a GM: edits stay in this browser.'; pubBtn.disabled = disBtn.disabled = true; pubBtn.title = 'Only a GM can publish'; return; }
+      pubBtn.title = 'Make these edits live on every player\'s map';
       const d = { pending: 'Saving draft…', saved: 'Draft saved ' + t(st.savedAt), failed: 'Draft NOT saved — check your connection', none: 'No draft yet' }[st.draft] || '';
       const layers = st.unpublished.slice();
       if (st.subhexDirty) layers.push(`subhex (${st.subhexDirty})`);

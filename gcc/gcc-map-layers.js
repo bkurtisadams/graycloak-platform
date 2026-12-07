@@ -1,4 +1,6 @@
-// gcc-map-layers.js v0.4.0 — 2026-12-06
+// gcc-map-layers.js v0.4.1 — 2026-12-06
+// v0.4.1: connects when the user signs in after the page loaded (or sign-in takes longer than 6 s).
+// v0.4.0 — 2026-12-06
 // v0.4.0: players get the subhex layer. Publishing subhex changes also writes the GM's whole subhex layer to
 // mapSubhex/ as a few large documents (publishSubhexBundle); a signed-in player's browser reads mapSubhex/meta on load
 // and, when the version is new, loads the copy once (loadSubhexBundle). getStatus() adds subhexForPlayers / subhexNotSent.
@@ -304,8 +306,25 @@
       if (window.GCCAuth && GCCAuth.onAuthChange) GCCAuth.onAuthChange(u => { if (u) fin(u); });
       setTimeout(() => fin(window.GCCAuth && GCCAuth.getUser ? GCCAuth.getUser() : null), 6000);
     });
+    watchAuth();
     uid = user && user.uid || null;
     if (!uid) { emit(); return; }
+    await connect(d);
+  }
+  // v0.4.1: signing in after the page loaded (or a slow sign-in) still connects; signing out drops back to local.
+  let authWatched = false;
+  function watchAuth(){
+    if (authWatched || !window.GCCAuth || !GCCAuth.onAuthChange) return;
+    authWatched = true;
+    GCCAuth.onAuthChange(async u => {
+      const next = u && u.uid || null;
+      if (next === uid) return;
+      uid = next; isGM = false; bundleMeta = null;
+      if (!uid) { emit(); return; }
+      try { await connect(await getDb()); } catch (e) { console.warn('[map-layers] connect after sign-in failed', e); emit(); }
+    });
+  }
+  async function connect(d){
     let reload = false;
     try {
       const snap = await d.collection('mapLayers').doc(MAP).get();
