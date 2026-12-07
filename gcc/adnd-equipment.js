@@ -1,4 +1,8 @@
-// adnd-equipment.js v7.0.0 - 2026-12-07
+// adnd-equipment.js v7.1.0 - 2026-12-07
+// v7.1.0: container weights from the DMG (backpack 2 lb, large belt pouch 1, small 0.5, large sack 2, small 0.5);
+//         barding with Unearthed Arcana weights and PHB prices (plate 500 gp — the PHB's "15 sp" is a misprint) and
+//         large and small saddlebags (4 and 3 gp), all GM rulings Dec 2026. Barding's AC, move and which horses can
+//         wear it are not stored until mounts are in the game.
 // OSRIC 3.0 equipment (PG 1.4.2.3, Tables 1.4.2.3A–G): prices, weights and weapon stats for the game's merchants,
 // the character record and henchman kits. Browser global (window.ADNDEquipment).
 // v7.0.0: replaces the AMMOG 1e PHB data (v6.0.0). GM rulings, Dec 2026:
@@ -11,7 +15,8 @@
 //     with an open "+" price. Those are `town: true`.
 //   - Corrections to the printed tables: light pick 4 lb, heavy pick 6 lb; a barrel holds 6 cu ft or 60 lb.
 // Units: cost in gp (1 sp = 0.1, 1 cp = 0.01); weight in pounds. "0 (3)" in the book is worn weight 0, carried 3:
-// stored as weight 0, wornWeight 3. "—" is 0. Container weights are not given in OSRIC and count as 0.
+// stored as weight 0, wornWeight 3. "—" is 0. OSRIC gives no container weights: the DMG's are used where it has
+// one, the rest count as 0.
 // Weapons: damage [n, die, bonus] vs Small/Medium, damageL vs Large; speedFactor, space and length (ft) from 1.4.2.3C;
 // twoHand with oneHandStr = "2, or 1 (STR n+)"; settable = the † long-hafted weapons (set vs charge, reach).
 // Missile weapons: inc = range increment in feet (−2 for each increment past the first, none past five);
@@ -100,7 +105,7 @@ const AMMO = {
   sling_stone:  { name: 'Sling Stones',         osric: 'Sling stone',        qty: 12, weight: 2, cost: 0, ammoType: 'sling_bullet', notSold: 'found' },
 };
 
-// --- Everything else (Tables 1.4.2.3A, A.1, A.2): group is the shop heading; shop 'smith' marks metal goods ---
+// --- Everything else (Tables 1.4.2.3A, A.1, A.2; container weights from the DMG): group is the shop heading; shop 'smith' marks metal goods ---
 const G = (group, name, cost, weight, extra) => Object.assign({ name, group, cost, weight }, extra || {});
 const SUPPLIES = {
   // light
@@ -118,14 +123,14 @@ const SUPPLIES = {
   wine:             G('food', 'Wine, pint', 0.5, 1),
   firewood:         G('food', 'Firewood (1 day)', 0.01, 3),
   // containers (A.1; OSRIC gives no container weights)
-  backpack:         G('containers', 'Backpack', 2, 0, { holds: '3 cu ft or 30 lb' }),
+  backpack:         G('containers', 'Backpack', 2, 2, { holds: '3 cu ft or 30 lb' }),
   barrel:           G('containers', 'Barrel', 2, 0, { holds: '6 cu ft or 60 lb' }),
   box:              G('containers', 'Box', 1, 0, { holds: '1 cu ft or 5 lb' }),
   chest:            G('containers', 'Chest', 2, 0, { holds: '3 cu ft or 30 lb' }),
-  small_pouch:      G('containers', 'Small pouch or purse', 0.2, 0, { holds: '¼ cu ft or 2.5 lb' }),
-  large_pouch:      G('containers', 'Large pouch', 0.4, 0, { holds: '½ cu ft or 5 lb' }),
-  small_sack:       G('containers', 'Small sack', 0.1, 0, { holds: '1 cu ft or 10 lb' }),
-  large_sack:       G('containers', 'Large sack', 0.15, 0, { holds: '4 cu ft or 40 lb' }),
+  small_pouch:      G('containers', 'Small pouch or purse', 0.2, 0.5, { holds: '¼ cu ft or 2.5 lb' }),
+  large_pouch:      G('containers', 'Large pouch', 0.4, 1, { holds: '½ cu ft or 5 lb' }),
+  small_sack:       G('containers', 'Small sack', 0.1, 0.5, { holds: '1 cu ft or 10 lb' }),
+  large_sack:       G('containers', 'Large sack', 0.15, 2, { holds: '4 cu ft or 40 lb' }),
   satchel:          G('containers', 'Satchel', 1, 0, { holds: 'a spell book and parchment' }),
   waterskin:        G('containers', 'Waterskin', 1, 0, { holds: '3 pints' }),
   flask:            G('containers', 'Flask (leather)', 0.03, 0),
@@ -215,6 +220,12 @@ const SUPPLIES = {
   pony:             G('mounts', 'Pony', 12, 0, { mount: true, carry: 200, maxLoad: 300 }),
   bridle:           G('mounts', 'Reins, bit and bridle', 2, 0, { wornWeight: 5 }),
   saddle:           G('mounts', 'Saddle and stirrups', 10, 0, { wornWeight: 20 }),
+  saddlebags_large: G('mounts', 'Saddlebags, large', 4, 15, { source: 'DMG', aliases: ['Saddle Bags, large', 'Saddlebag'] }),
+  saddlebags_small: G('mounts', 'Saddlebags, small', 3, 0, { source: 'DMG', notSold: 'weight', aliases: ['Saddle Bags, small'] }),
+  // barding (not in OSRIC): PHB prices, Unearthed Arcana weights; carried by the horse, so not in a rider's load
+  barding_leather:  G('mounts', 'Barding, leather', 100, 160, { barding: true, town: true, source: 'PHB/UA' }),
+  barding_chain:    G('mounts', 'Barding, chain', 250, 350, { barding: true, town: true, source: 'PHB/UA' }),
+  barding_plate:    G('mounts', 'Barding, plate', 500, 500, { barding: true, town: true, source: 'PHB/UA' }),
   wagon_small:      G('mounts', 'Wagon, small', 100, 0, { vehicle: true }),
   wagon_large:      G('mounts', 'Wagon, large', 250, 0, { vehicle: true }),
   // not OSRIC equipment: kept for the old temple shop and saved characters

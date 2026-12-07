@@ -244,7 +244,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=1e5a9f39"></script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
-<script src="adnd-equipment.js?v=f45fce6a"></script>
+<script src="adnd-equipment.js?v=b9785976"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script src="adnd-monsters.js?v=3e9996fc"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
@@ -255,6 +255,8 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
+// adnd-game.html v0.20.1 — 2026-12-07
+// v0.20.1: saddlebags and barding at the trader (barding only in a town); barding is the horse's load, not yours.
 // adnd-game.html v0.20.0 — 2026-12-07
 // v0.20.0: the smith and the trader sell OSRIC 3.0's equipment lists (PG Tables 1.4.2.3A–G) at OSRIC prices and
 //          weights, on tabs; a village does not stock luxuries (plate, war horses, composite bows, silk, '+' prices).
@@ -2949,9 +2951,9 @@ function openPlaceWin(p,tab){
 const SHOP_TABS={smith:[['weapon','Weapons'],['armor','Armour'],['gear','Ironmongery'],['sell','Sell']],
   trader:[['ranged','Missile'],['gear','Gear'],['light','Light'],['food','Food'],['containers','Containers'],['clothing','Clothing'],['mounts','Mounts'],['sell','Sell']]};
 const SHOP_SUB={weapon:'Weapons',armor:'Armour',shield:'Shields',ranged:'Missile weapons',ammo:'Ammunition',gear:'Gear',light:'Light',food:'Food and drink',
-  containers:'Containers',clothing:'Clothing',mounts:'Mounts and pack animals',tack:'Tack',vehicles:'Wagons'};
+  containers:'Containers',clothing:'Clothing',mounts:'Mounts and pack animals',tack:'Tack',barding:'Barding',vehicles:'Wagons'};
 function shopTab(it){return it.category==='weapon'?'weapon':it.category==='armor'||it.category==='shield'?'armor':it.category==='ranged'||it.category==='ammo'?'ranged':it.group||'gear';}
-function shopSub(it){if(it.category!=='supply')return it.category;if(it.group==='mounts')return it.mount?'mounts':it.vehicle?'vehicles':'tack';return it.group||'gear';}
+function shopSub(it){if(it.category!=='supply')return it.category;if(it.group==='mounts')return it.mount?'mounts':it.vehicle?'vehicles':it.barding?'barding':'tack';return it.group||'gear';}
 // the second line of a shop row: what the thing does, from the OSRIC tables
 function shopLine(it){
   const E=ADNDEquipment,dx=a=>a?dmgExpr(a).replace(/^1d/,'d'):'',wt=it.weight?it.weight+' lb':'';
@@ -2964,6 +2966,7 @@ function shopLine(it){
   if(it.category==='shield')return 'AC 1 better · '+wt;
   if(it.mount)return 'carries '+it.carry+' lb unslowed, '+it.maxLoad+' lb at most'+(it.below?' · the only beast that will go below ground':'');
   if(it.vehicle)return 'needs a draft animal';
+  if(it.barding)return 'for a war horse · '+it.weight+' lb, carried by the horse';
   if(it.group==='mounts'&&it.wornWeight)return 'on the horse; '+it.wornWeight+' lb if you carry it';
   return [it.holds?'holds '+it.holds:'',it.burnTurns?'burns '+it.burnTurns+' turns':'',E.weightText(it)].filter(Boolean).join(' · ')||'weighs next to nothing';
 }
@@ -2977,11 +2980,11 @@ function buyItem(it,p){
   else if(cat==='shield'){CUR.acShieldAdj=-(it.acBonus||1);}
   if(cat==='armor'||cat==='shield'){CUR.ac=(+(CUR.acBase||10))+(+(CUR.acDexAdj||0))+(+(CUR.acMagAdj||0))+(+(CUR.acShieldAdj||0));CUR.acShieldless=(+(CUR.acBase||10))+(+(CUR.acDexAdj||0))+(+(CUR.acMagAdj||0));CUR.acRear=(+(CUR.acBase||10))+(+(CUR.acMagAdj||0));}
   if(!CUR.items)CUR.items=[];
-  const ex=CUR.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo')&&!it.mount&&!it.vehicle);
+  const ex=CUR.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo')&&!it.mount&&!it.vehicle&&!it.barding);
   const per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100;    // stored per unit, in coins (10 to the pound)
   if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);
-  else{const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':cat};
-    if(it.mount||it.vehicle)row._nocarry=true;     // beasts and wagons carry themselves (their loads are not worked out yet)
+  else{const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':it.barding?'barding':cat};
+    if(it.mount||it.vehicle||it.barding)row._nocarry=true;     // beasts and wagons carry themselves (their loads are not worked out yet)
     CUR.items.push(row);}
   saveChar(CUR);
   say('local','<div><b style="color:var(--npc)">'+ESC(p.npc||'Shopkeeper')+':</b> “'+ESC(it.name)+(it.sold?', '+ESC(it.sold):'')+' — '+ESC(price)+'. Good choice.”</div>');
