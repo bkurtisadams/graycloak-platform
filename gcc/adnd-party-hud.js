@@ -1,4 +1,5 @@
-// adnd-party-hud.js v0.1.2 — 2026-12-07
+// adnd-party-hud.js v0.1.3 — 2026-12-07
+// v0.1.3: GCCAuth is a top-level const, not a window property — the sign-in hook and the player's name now find it.
 // v0.1.2: every check redraws the world map's badge when it ends, and checks run one at a time (the latest wins).
 // v0.1.1: the campaign comes from the campaign rosters when the character does not name one; Form a party always shows
 //         for a signed-in player with an active character, and says why when it cannot.
@@ -498,7 +499,7 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
   }
 
   function playerName(){
-    const u = window.GCCAuth && GCCAuth.getUser ? GCCAuth.getUser() : null;
+    const u = typeof GCCAuth !== 'undefined' && GCCAuth.getUser ? GCCAuth.getUser() : null;
     return (u && (u.displayName || (u.email || '').split('@')[0])) || '';
   }
 
@@ -600,7 +601,7 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     started = true;
     H = host;
     css();
-    if (window.GCCAuth && GCCAuth.onAuthChange) GCCAuth.onAuthChange(() => check());
+    if (typeof GCCAuth !== 'undefined' && GCCAuth.onAuthChange) GCCAuth.onAuthChange(() => check());
     window.addEventListener('gcc-sync-ready', () => check());
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => check()); else check();
   }
