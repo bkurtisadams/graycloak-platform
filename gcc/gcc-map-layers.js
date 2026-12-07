@@ -1,4 +1,6 @@
-// gcc-map-layers.js v0.4.1 — 2026-12-06
+// gcc-map-layers.js v0.4.2 — 2026-12-06
+// v0.4.2: find GCCAuth by name — it is a top-level const, not window.GCCAuth, so sign-in was never seen.
+// v0.4.1 — 2026-12-06
 // v0.4.1: connects when the user signs in after the page loaded (or sign-in takes longer than 6 s).
 // v0.4.0 — 2026-12-06
 // v0.4.0: players get the subhex layer. Publishing subhex changes also writes the GM's whole subhex layer to
@@ -301,22 +303,27 @@
     let d;
     try { d = await getDb(); } catch (e) { console.warn('[map-layers] offline — using the repo files and the last published copy', e); return; }
     const user = await new Promise(res => {
-      if (window.GCCAuth && GCCAuth.getUser && GCCAuth.getUser()) { res(GCCAuth.getUser()); return; }
+      const A = authApi();
+      if (A && A.getUser && A.getUser()) { res(A.getUser()); return; }
       let done = false; const fin = u => { if (!done) { done = true; res(u); } };
-      if (window.GCCAuth && GCCAuth.onAuthChange) GCCAuth.onAuthChange(u => { if (u) fin(u); });
-      setTimeout(() => fin(window.GCCAuth && GCCAuth.getUser ? GCCAuth.getUser() : null), 6000);
+      if (A && A.onAuthChange) A.onAuthChange(u => { if (u) fin(u); });
+      setTimeout(() => { const B = authApi(); fin(B && B.getUser ? B.getUser() : null); }, 6000);
     });
     watchAuth();
     uid = user && user.uid || null;
     if (!uid) { emit(); return; }
     await connect(d);
   }
+  // gcc-auth.js declares `const GCCAuth` at the top level of a classic script, which is NOT a property of window:
+  // look it up by name (v0.4.2 — window.GCCAuth was always undefined, so the page never saw the signed-in user).
+  function authApi(){ return (typeof GCCAuth !== 'undefined' && GCCAuth) || window.GCCAuth || null; }
   // v0.4.1: signing in after the page loaded (or a slow sign-in) still connects; signing out drops back to local.
   let authWatched = false;
   function watchAuth(){
-    if (authWatched || !window.GCCAuth || !GCCAuth.onAuthChange) return;
+    const A = authApi();
+    if (authWatched || !A || !A.onAuthChange) return;
     authWatched = true;
-    GCCAuth.onAuthChange(async u => {
+    A.onAuthChange(async u => {
       const next = u && u.uid || null;
       if (next === uid) return;
       uid = next; isGM = false; bundleMeta = null;
