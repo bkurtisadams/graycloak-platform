@@ -2699,6 +2699,8 @@ function gmMenuItems(){
     ['h', 'Fog of war'],
     ['fog-preview', 'See the map as players do', fogPreview, 'subhexes'],
     ['fog-brush', 'Fog brush — reveal / hide cells', fogBrush, 'zoomed in'],
+    ['h', 'Clean-up'],
+    ['remove-converted', 'Remove converted subhex rivers', false],
     ['h', 'Reference'],
     ['btn-wm-scan', 'Darlene scan under the map', document.body.classList.contains('wm-scan')],
     ['btn-image-align', 'Align the scan image', on('btn-image-align')],
@@ -2739,7 +2741,40 @@ function gmMenuAction(id){
     GCCSubhexEdit.setFogBrush(true);
     return;
   }
+  if (id === 'remove-converted') return removeConvertedSubhexPaths();
   document.getElementById(id)?.click();
+}
+
+// Subhex paths made by last spring's conversion of the 30-mile rivers: a straight line from each 30-mile hex
+// centre to the next, so every 10th cell sits exactly on a hex centre and there are 10 cells per step. They hide
+// and lock the 30-mile rivers they copy. Hand-drawn paths never match this, so they are kept.
+function convertedSubhexPaths(){
+  const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths;
+  if (!SD || !SP) return [];
+  return SP.listPaths().filter(p => {
+    const n = (p.cells || []).length;
+    if (n < 11 || (n - 1) % 10 !== 0) return false;
+    for (let i = 0; i < n; i += 10){
+      const c = p.cells[i], o = SD.ownerOf(c.Q, c.R);
+      if (!o) return false;
+      const ctr = SD.parentCenterAxial(o.col, o.row);
+      if (ctr.Q !== c.Q || ctr.R !== c.R) return false;
+    }
+    return true;
+  });
+}
+function removeConvertedSubhexPaths(){
+  const list = convertedSubhexPaths();
+  if (!list.length) return showToast('No converted subhex rivers found — nothing to remove');
+  const names = list.map(p => p.name).sort((a, b) => a.localeCompare(b));
+  const kept = GCCSubhexPaths.listPaths().length - list.length;
+  if (!confirm(`Remove ${list.length} subhex paths that are straight copies of the 30-mile rivers?\n\n${names.join(', ')}\n\n`
+    + `${kept} hand-drawn subhex path${kept === 1 ? '' : 's'} stay. The 30-mile rivers show and become editable again. Ctrl+Z undoes this; Publish removes them from players' maps.`)) return;
+  if (window.GCCMapLayers && GCCMapLayers.beginStep){ GCCMapLayers.label(`Remove ${list.length} converted subhex rivers`); GCCMapLayers.beginStep(); }
+  try { list.forEach(p => GCCSubhexPaths.deletePath(p.id)); }
+  finally { if (window.GCCMapLayers && GCCMapLayers.endStep) GCCMapLayers.endStep(); }
+  rebuildPathOverlay();
+  showToast(`Removed ${list.length} converted subhex rivers — Publish to update players' maps`);
 }
 
 const WM_NAMES = ['all', 'lands', 'off'];
@@ -5821,7 +5856,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.10.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.10.1';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
