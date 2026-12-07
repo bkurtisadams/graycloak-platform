@@ -116,6 +116,8 @@
   body:not(.wm-scan) .landmark-mark:not(.landmark-override) { fill:#2a2016; stroke:#f1e6c4; stroke-width:1.2; }
   body:not(.wm-scan) .path-river { stroke:#3a6478; opacity:1; }
   body:not(.wm-scan) .path-river-casing { stroke:#b4d0d6; opacity:.5; }
+  body.subhex-on .hex-cell { fill:transparent !important; stroke:rgba(40,24,6,.55) !important; stroke-width:.9 !important; stroke-dasharray:4 2.5; }
+  body.subhex-on .subhex-lake { opacity:.55; }
   .subhex-lake { fill:#6f9fb2; stroke:#3a6378; stroke-width:.4; opacity:.95; pointer-events:none; }
   body:not(.wm-scan) .path-road  { stroke:#7a4a22; stroke-width:2.2; opacity:.9; }
   body:not(.wm-scan) .path-track { stroke:#6e4520; stroke-width:1.5; stroke-dasharray:5 3; opacity:.85; }
@@ -580,6 +582,7 @@
   <button class="tb-btn" id="btn-hex-labels" data-hideable="true" data-label="Hex IDs">IDs</button>
   <button class="tb-btn" id="btn-coord-labels" data-hideable="true" data-label="Darlene coords" title="Show Darlene column/diagonal labels along map edges">⌨ Coords</button>
   <button class="tb-btn" id="btn-wm-names" data-hideable="true" data-label="Map names" title="Area names: all · lands only (no realms) · off">Aa Names</button>
+  <button class="tb-btn" id="btn-subhex" data-hideable="true" data-label="Subhex map" title="Subhex map (3-mile cells): Auto — shown when zoomed in to 250% or more · On · Off">⬡ Subhex: Auto</button>
   <button class="tb-btn" id="btn-wm-scan" data-hideable="true" data-label="Reference scan" title="GM reference: show the Darlene scan under the hexes in place of the drawn map (needed for Image and Coast tools)">🗺 Scan</button>
   <div class="sep"></div>
   <button class="tb-btn" id="btn-image-align" data-hideable="true" data-label="Image alignment" title="Drag/scale/rotate the Darlene map to match SVG hexes">🖼 Image</button>
@@ -2565,6 +2568,90 @@ window.addEventListener('gcc-map-layers-changed', () => {
   try { rebuildLandmarkOverlay(); } catch(e){}
   try { rebuildPathOverlay(); } catch(e){}
 });
+// ── SUBHEX MAP IN PLACE (v1.8.0) ─────────────────────────────────────────────
+// Zoomed in (250% and up, or always with the toggle On), the world map draws the subhex layer itself: every 3-mile
+// cell in view, coloured by its terrain (procedural, canonical or authored), with terrain glyphs when few enough are
+// in view and features always. The 30-mile hexes show as dashed outlines over it. Paths and lakes are already drawn
+// by the path overlay. Rebuilt after pan and zoom settle and when subhex data changes.
+const SUBHEX_AUTO_ZOOM = 2.5, SUBHEX_MAX_CELLS = 26000, SUBHEX_GLYPH_CELLS = 7000;
+const SUBHEX_MODES = ['auto', 'on', 'off'];
+let subhexMode = (() => { try { return localStorage.getItem('gh-subhex-mode') || 'auto'; } catch(e){ return 'auto'; } })();
+if (!SUBHEX_MODES.includes(subhexMode)) subhexMode = 'auto';
+let subhexTimer = null, subhexShown = false;
+function subhexWanted(){ return subhexMode === 'on' || (subhexMode === 'auto' && state.zoom >= SUBHEX_AUTO_ZOOM); }
+function syncSubhexButton(){
+  const b = document.getElementById('btn-subhex');
+  if (b){ b.textContent = '⬡ Subhex: ' + ({ auto: 'Auto', on: 'On', off: 'Off' })[subhexMode]; b.classList.toggle('active', subhexMode === 'on'); }
+}
+function scheduleSubhexLayer(){ clearTimeout(subhexTimer); subhexTimer = setTimeout(buildSubhexLayer, 140); }
+function buildSubhexLayer(){
+  const svg = document.getElementById('hex-svg');
+  const SD = window.GCCSubhexData;
+  if (!svg || !SD || !SD.cellsInAxialBbox) return;
+  let layer = document.getElementById('subhex-layer');
+  const want = subhexWanted() && !document.body.classList.contains('wm-scan');
+  const label = document.getElementById('mode-label');
+  if (!want){
+    if (layer) layer.remove();
+    subhexShown = false; document.body.classList.remove('subhex-on');
+    if (label && label.dataset.sub) { label.textContent = label.dataset.sub; delete label.dataset.sub; }
+    return;
+  }
+  const w = document.getElementById('map-wrap');
+  const top = (document.getElementById('gcc-bar')?.offsetHeight || 0) + 46;
+  const a = screenToMap(0, top), b = screenToMap(w.clientWidth, top + w.clientHeight);
+  const pad = SD.SUB_R * 2;
+  const bbox = { minX: Math.min(a.x, b.x) - pad, maxX: Math.max(a.x, b.x) + pad, minY: Math.min(a.y, b.y) - pad, maxY: Math.max(a.y, b.y) + pad };
+  const estimate = ((bbox.maxX - bbox.minX) * (bbox.maxY - bbox.minY)) / (2.6 * SD.SUB_R * SD.SUB_R);
+  const ns = 'http://www.w3.org/2000/svg';
+  const next = document.createElementNS(ns, 'g');
+  next.id = 'subhex-layer';
+  next.style.pointerEvents = 'none';
+  if (estimate > SUBHEX_MAX_CELLS){
+    if (layer) layer.replaceWith(next); else insertSubhexLayer(svg, next);
+    subhexShown = false; document.body.classList.remove('subhex-on');
+    if (subhexMode === 'on') showToast('Zoom in further to see the subhex map');
+    return;
+  }
+  const cells = SD.cellsInAxialBbox(bbox);
+  const R = SD.SUB_R, byFill = new Map(), terrCache = new Map();
+  const glyphs = cells.length <= SUBHEX_GLYPH_CELLS && window.GCCSubhexIcons;
+  const glyphG = document.createElementNS(ns, 'g'), featG = document.createElementNS(ns, 'g');
+  glyphG.setAttribute('class', 'subhex-glyphs');
+  for (const c of cells){
+    const owner = SD.ownerOf(c.Q, c.R);
+    if (!owner) continue;
+    const ok = owner.col + ',' + owner.row;
+    let pt = terrCache.get(ok);
+    if (pt === undefined){ pt = getHexTerrain(owner.col, owner.row); terrCache.set(ok, pt); }
+    const sub = SD.getSubhex(c.Q, c.R, pt);
+    const t = sub.terrain;
+    const fill = (t && TERRAIN[t] && TERRAIN[t].rgb) ? `rgb(${TERRAIN[t].rgb})` : '#d8c890';
+    const ctr = SD.subhexSvgCenter(c.Q, c.R), st = mapToStage(ctr.x, ctr.y);
+    let d = '';
+    for (let i = 0; i < 6; i++){ const an = Math.PI / 3 * i; d += (i ? 'L' : 'M') + (st.x + R * 1.03 * Math.cos(an)).toFixed(1) + ',' + (st.y + R * 1.03 * Math.sin(an)).toFixed(1); }
+    byFill.set(fill, (byFill.get(fill) || '') + d + 'Z');
+    if (glyphs) window.GCCSubhexIcons.append(glyphG, t, st.x, st.y, R, c.Q, c.R);
+    if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
+  }
+  for (const [fill, d] of byFill){
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d); path.setAttribute('fill', fill);
+    path.setAttribute('stroke', 'rgba(0,0,0,.12)'); path.setAttribute('stroke-width', '.15');
+    next.appendChild(path);
+  }
+  next.appendChild(glyphG); next.appendChild(featG);
+  if (layer) layer.replaceWith(next); else insertSubhexLayer(svg, next);
+  subhexShown = true; document.body.classList.add('subhex-on');
+  if (label){ if (!label.dataset.sub) label.dataset.sub = label.textContent; label.textContent = 'SUBHEX · 3 MI/HEX'; }
+}
+// Over the drawn world art, under the 30-mile hex grid (its dashed outlines and clicks), rivers, roads and labels.
+function insertSubhexLayer(svg, g){
+  const before = document.getElementById('hex-cells');
+  if (before && before.parentNode === svg) svg.insertBefore(g, before); else svg.appendChild(g);
+}
+window.addEventListener('gcc-subhex-changed', () => { if (subhexShown || subhexWanted()) scheduleSubhexLayer(); });
+
 const WM_NAMES = ['all', 'lands', 'off'];
 function applyWorldMapView(){
   let scan = false, names = 'all';
@@ -4605,6 +4692,7 @@ function confirmMove(){
 function applyTransform(){
   document.getElementById('map-stage').style.transform=`translate(${state.panX}px,${state.panY}px) scale(${state.zoom})`;
   document.getElementById('zoom-display').textContent=Math.round(state.zoom*100)+'%';
+  if (typeof scheduleSubhexLayer === 'function' && (subhexShown || subhexWanted())) scheduleSubhexLayer();
 }
 function clampPan(){
   const w=document.getElementById('map-wrap');
@@ -4629,7 +4717,7 @@ function doZoom(factor,cx,cy){
     w.clientHeight / stageBounds.height
   );
   const floor = Math.min(0.15, fitZoom * 0.95);
-  const nz=Math.max(floor,Math.min(5,state.zoom*factor));
+  const nz=Math.max(floor,Math.min(subhexMode === 'off' ? 5 : 10,state.zoom*factor));
   const r=nz/state.zoom;
   state.panX=cx-r*(cx-state.panX); state.panY=cy-r*(cy-state.panY);
   state.zoom=nz; clampPan(); applyTransform();
@@ -4977,6 +5065,13 @@ function wireEvents(){
     const on = document.body.classList.toggle('coords-shown');
     document.getElementById('btn-coord-labels').classList.toggle('active', on);
   });
+  document.getElementById('btn-subhex').addEventListener('click',()=>{
+    subhexMode = SUBHEX_MODES[(SUBHEX_MODES.indexOf(subhexMode) + 1) % SUBHEX_MODES.length];
+    try { localStorage.setItem('gh-subhex-mode', subhexMode); } catch(e){}
+    syncSubhexButton(); buildSubhexLayer();
+    showToast(subhexMode === 'auto' ? 'Subhex map: shown when zoomed in to 250% or more' : subhexMode === 'on' ? 'Subhex map: always on' : 'Subhex map: off');
+  });
+  syncSubhexButton();
   document.getElementById('btn-wm-scan').addEventListener('click',()=>{
     const on = !document.body.classList.contains('wm-scan');
     try { localStorage.setItem('gh-wm-scan', on ? '1' : '0'); } catch(e){}
@@ -5628,7 +5723,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.7.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.8.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
