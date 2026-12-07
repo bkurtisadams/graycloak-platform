@@ -1,4 +1,9 @@
-// gcc-map-layers.js v0.2.0 — 2026-12-06
+// gcc-map-layers.js v0.3.0 — 2026-12-06
+// v0.3.0: the subhex layer joins in. record(op) takes undo/redo steps from other stores (gcc-subhex-data.js and
+// gcc-subhex-paths.js send cell, lake, region and path edits); a cloud pull clears the history. getStatus() reports
+// subhexDirty (unpublished subhex changes) and publish() also sends them through gcc-publish.js.
+//
+// v0.2.0 — 2026-12-06
 // v0.2.0: undo and redo for every world-map edit (GCCMapLayers.undo/redo/label); getStatus() reports undoLabel,
 // redoLabel and undoCount.
 //
@@ -57,9 +62,19 @@
   let group = null, groupTimer = null, applying = false, nextLabel = null;
   function note(k, prev){
     if (applying) return;
-    if (!group) group = { before: {}, after: {}, label: null };
+    openGroup();
     if (!(k in group.before)) group.before[k] = prev;
     group.after[k] = lsGet(k);
+    if (nextLabel) { group.label = nextLabel; nextLabel = null; }
+    clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 600);
+  }
+  function openGroup(){ if (!group) group = { before: {}, after: {}, label: null, ops: [], tooBig: false }; }
+  // Other stores (the subhex layer) hand in their own steps: { kind, undo(), redo() }, grouped with any key writes.
+  const MAX_OPS = 20000;
+  function record(op){
+    if (applying || !op || typeof op.undo !== 'function' || typeof op.redo !== 'function') return;
+    openGroup();
+    if (group.ops.length < MAX_OPS) group.ops.push(op); else group.tooBig = true;
     if (nextLabel) { group.label = nextLabel; nextLabel = null; }
     clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 600);
   }
@@ -68,10 +83,11 @@
     if (!group) return;
     const g = group; group = null;
     const keys = Object.keys(g.before).filter(k => g.before[k] !== g.after[k]);
-    if (!keys.length) return;
+    if (!keys.length && !g.ops.length) return;
+    if (g.tooBig){ hist.undo = []; hist.redo = []; emit(); return; }   // too large to keep (a scanner run): history starts again
     const pick = o => keys.reduce((m, k) => (m[k] = o[k], m), {});
-    const label = g.label || [...new Set(keys.map(k => LABEL[k] || k))].join(', ') + ' edit';
-    hist.undo.push({ before: pick(g.before), after: pick(g.after), label });
+    const label = g.label || [...new Set(keys.map(k => LABEL[k] || k).concat(g.ops.map(o => o.kind || 'subhex')))].join(', ') + ' edit';
+    hist.undo.push({ before: pick(g.before), after: pick(g.after), ops: g.ops, label });
     if (hist.undo.length > 100) hist.undo.shift();
     hist.redo = [];
     emit();
@@ -79,11 +95,20 @@
   window.addEventListener('mouseup', () => { if (group) { clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 60); } }, true);
   function applyStep(step, side){
     applying = true;
-    try { Object.entries(step[side]).forEach(([k, v]) => { if (v == null) lsRemove(k); else lsSet(k, v); }); }
+    try {
+      Object.entries(step[side]).forEach(([k, v]) => { if (v == null) lsRemove(k); else lsSet(k, v); });
+      const ops = step.ops || [];
+      if (side === 'before') for (let i = ops.length - 1; i >= 0; i--) { try { ops[i].undo(); } catch (e) { console.warn('[map-layers] undo', e); } }
+      else ops.forEach(op => { try { op.redo(); } catch (e) { console.warn('[map-layers] redo', e); } });
+    }
     finally { applying = false; }
     Object.keys(step[side]).forEach(changed);
-    reloadStores(); emit();
+    if (Object.keys(step[side]).length) reloadStores();
+    window.dispatchEvent(new CustomEvent('gcc-map-undo', { detail: { side, label: step.label } }));
+    emit();
   }
+  // A pull from the cloud replaces subhex data under the history: start the history again.
+  window.addEventListener('gcc-subhex-changed', e => { if (e.detail && e.detail.reason === 'cloud-pull') { clearHistory(); emit(); } });
   function undo(){ closeGroup(); const s = hist.undo.pop(); if (!s) return null; applyStep(s, 'before'); hist.redo.push(s); emit(); return s.label; }
   function redo(){ closeGroup(); const s = hist.redo.pop(); if (!s) return null; applyStep(s, 'after'); hist.undo.push(s); emit(); return s.label; }
   function clearHistory(){ clearTimeout(groupTimer); group = null; hist.undo = []; hist.redo = []; }
@@ -93,13 +118,25 @@
   // ── state ──
   let db = null, uid = null, isGM = false, draftTimer = null, status = { draft: 'none', changed: new Set(), at: null, publishedAt: pub.updatedAt || null };
   const listeners = [];
+  // Unpublished subhex changes (cells, paths, lakes, regions), counted by gcc-publish.js.
+  let subhexDirty = { total: 0 }, subhexCountTimer = null;
+  function refreshSubhexDirty(){
+    clearTimeout(subhexCountTimer);
+    subhexCountTimer = setTimeout(async () => {
+      if (!window.GCCPublish || typeof GCCPublish.getDirtyCounts !== 'function') return;
+      try { const c = await GCCPublish.getDirtyCounts(); if (c && c.total !== subhexDirty.total) { subhexDirty = c; emit(); } else if (c) subhexDirty = c; } catch (e) {}
+    }, 250);
+  }
+  window.addEventListener('gcc-subhex-dirty-changed', refreshSubhexDirty);
+  window.addEventListener('gcc-subhex-changed', refreshSubhexDirty);
+  window.addEventListener('load', refreshSubhexDirty);
   function emit(){ listeners.forEach(fn => { try { fn(getStatus()); } catch (e) {} }); }
   function getStatus(){
     return { isGM, signedIn: !!uid, draft: status.draft, savedAt: status.at, publishedAt: status.publishedAt,
       changed: [...new Set([...status.changed].map(k => LABEL[k] || k))], unpublished: unpublishedLayers(),
       undoLabel: hist.undo.length ? hist.undo[hist.undo.length - 1].label : null,
       redoLabel: hist.redo.length ? hist.redo[hist.redo.length - 1].label : null,
-      undoCount: hist.undo.length };
+      undoCount: hist.undo.length, subhexDirty: subhexDirty.total, subhexDirtyBy: subhexDirty };
   }
   function unpublishedLayers(){
     const out = new Set();
@@ -171,7 +208,17 @@
     lsSet(STAMP, String(now));
     status.changed.clear(); status.draft = 'saved'; status.at = now; status.publishedAt = now;
     reloadStores(); emit();
-    return { ok: true, size };
+    // Subhex cells, paths, lakes and regions go to their own collections (subHexes, paths, lakes, mapRegions).
+    let subhex = null;
+    if (window.GCCPublish && typeof GCCPublish.publish === 'function' && subhexDirty.total > 0){
+      try {
+        subhex = await GCCPublish.publish();
+        if (subhex && subhex.ok === false) return { ok: false, size, reason: 'Map layers published, but subhex changes were not: ' + (subhex.reason || 'unknown error') };
+      } catch (e) { return { ok: false, size, reason: 'Map layers published, but subhex changes were not: ' + e.message }; }
+      if (typeof GCCPublish.refreshBadge === 'function') { try { GCCPublish.refreshBadge(); } catch (e) {} }
+      refreshSubhexDirty();
+    }
+    return { ok: true, size, subhex };
   }
   async function discardDraft(){
     WATCHED.forEach(k => lsRemove(k));
@@ -222,5 +269,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0)); else setTimeout(start, 0);
 
-  window.GCCMapLayers = { publish, discardDraft, saveDraft, getStatus, undo, redo, label, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
+  window.GCCMapLayers = { publish, discardDraft, saveDraft, getStatus, undo, redo, label, record, isApplying: () => applying, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
 })();

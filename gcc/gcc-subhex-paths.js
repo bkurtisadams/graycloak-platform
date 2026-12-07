@@ -1,4 +1,6 @@
-// gcc-subhex-paths.js v2.5.0 — 2026-08-13
+// gcc-subhex-paths.js v2.6.0 — 2026-12-06
+// v2.6.0: path edits join the shared world-map undo / redo (GCCMapLayers.record).
+// v2.5.0 — 2026-08-13
 // v2.5.0: mid-path editing primitives. hexLine(a, b) — cube-lerp
 //         axial line, consecutive cells guaranteed neighbors.
 //         replaceSpan(localId, i0, i1, newCells) — splice cells
@@ -147,6 +149,33 @@
     _rebuildPathIndexes();
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed')); } catch(e){}
     _emitDirtyChange();
+    _undoNote();
+  }
+
+  // ── Undo / redo (v2.6.0) ──
+  // Each save is compared with the last saved state (ignoring publish stamps); a change is handed to the shared
+  // world-map history (GCCMapLayers.record) as an op that puts the whole set of paths back, marking the paths it
+  // changes dirty so the next Publish sends them. Cloud pulls resync the snapshot instead of recording.
+  const _stampless = o => JSON.stringify(o, (k, v) => (k === '_dirtyAt' || k === '_publishedAt') ? undefined : v);
+  let _undoSnap = null;
+  function _undoResync(){ _undoSnap = JSON.stringify(PATHS); }
+  function _undoNote(){
+    const now = JSON.stringify(PATHS);
+    const before = _undoSnap;
+    _undoSnap = now;
+    if (before == null || _stampless(JSON.parse(before)) === _stampless(PATHS)) return;
+    const ML = window.GCCMapLayers;
+    if (!ML || typeof ML.record !== 'function') return;
+    ML.record({ kind: 'subhex paths', undo: () => _undoRestore(before), redo: () => _undoRestore(now) });
+  }
+  function _undoRestore(json){
+    const next = JSON.parse(json);
+    const ts = Date.now();
+    for (const id of Object.keys(next)){
+      if (_stampless(next[id]) !== _stampless(PATHS[id])) next[id]._dirtyAt = ts;
+    }
+    PATHS = next;
+    save();
   }
 
   // ── Dirty tracking for cloud publish ─────────────────────────────────
@@ -212,6 +241,7 @@
     }
     try { localStorage.setItem(LS_KEY, JSON.stringify(PATHS)); } catch(e){}
     _rebuildPathIndexes();
+    _undoResync();
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
     // Dirty count may have changed if we overwrote previously-dirty
     // local paths (force-pull case). Fire so the badge refreshes.
@@ -1017,6 +1047,7 @@
   // gcc-subhex-changed listener handle subsequent rebuilds.
   _rebuildPathIndexes();
 
+  _undoResync();
   window.GCCSubhexPaths = {
     PATH_KINDS, RIVER_TIERS, SCHEMA_VERSION,
     pathDocId, parsePathDocId,

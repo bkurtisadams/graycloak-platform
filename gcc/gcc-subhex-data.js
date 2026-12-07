@@ -1,4 +1,6 @@
-// gcc-subhex-data.js v2.13.0 — 2026-08-11
+// gcc-subhex-data.js v2.14.0 — 2026-12-06
+// v2.14.0: cell, lake and region edits join the shared world-map undo / redo (GCCMapLayers.record).
+// v2.13.0 — 2026-08-11
 // v2.13.0: overlay regions join the cloud publish/pull pipeline.
 //          createRegion/renameRegion stamp `_dirtyAt`; importRegions
 //          stamps all docs. New exports: getDirtyRegions,
@@ -652,6 +654,7 @@
     catch(e){ _reportStorageError(LS_REGIONS_KEY, e); }
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed')); } catch(e){}
     _emitLakeDirtyChange();
+    _undoNoteSet('regions');
   }
   function saveLakes(){
     try { localStorage.setItem(LS_LAKES_KEY, JSON.stringify(LAKES)); }
@@ -659,6 +662,44 @@
     _rebuildLakeIndexes();
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed')); } catch(e){}
     _emitLakeDirtyChange();
+    _undoNoteSet('lakes');
+  }
+
+  // ── Undo / redo (v2.14.0) ──
+  // Edits join the shared world-map history (GCCMapLayers.record). A cell op restores one cell's raw override
+  // before/after; a lakes or regions op restores the whole set. Restored entries are marked dirty so the next
+  // Publish sends them. Cloud pulls resync the snapshots instead of recording.
+  const _stampless = o => JSON.stringify(o, (k, v) => (k === '_dirtyAt' || k === '_publishedAt') ? undefined : v);
+  const _undoSnap = { lakes: null, regions: null };
+  function _undoML(){ const ML = window.GCCMapLayers; return ML && typeof ML.record === 'function' ? ML : null; }
+  function _undoResync(which){
+    if (!which || which === 'lakes') _undoSnap.lakes = JSON.stringify(LAKES);
+    if (!which || which === 'regions') _undoSnap.regions = JSON.stringify(REGIONS);
+  }
+  function _undoNoteSet(which){
+    const cur = which === 'lakes' ? LAKES : REGIONS;
+    const now = JSON.stringify(cur), before = _undoSnap[which];
+    _undoSnap[which] = now;
+    if (before == null || _stampless(JSON.parse(before)) === _stampless(cur)) return;
+    const ML = _undoML(); if (!ML) return;
+    ML.record({ kind: 'subhex ' + which, undo: () => _undoRestoreSet(which, before), redo: () => _undoRestoreSet(which, now) });
+  }
+  function _undoRestoreSet(which, json){
+    const next = JSON.parse(json), cur = which === 'lakes' ? LAKES : REGIONS, ts = Date.now();
+    for (const id of Object.keys(next)){ if (_stampless(next[id]) !== _stampless(cur[id])) next[id]._dirtyAt = ts; }
+    if (which === 'lakes'){ LAKES = next; saveLakes(); } else { REGIONS = next; saveRegions(); }
+  }
+  let _undoCellSavePending = false;
+  function _undoNoteCell(id, before){
+    const ML = _undoML(); if (!ML) return;
+    const after = OVERRIDES[id] ? JSON.parse(JSON.stringify(OVERRIDES[id])) : null;
+    if (_stampless(before) === _stampless(after)) return;
+    ML.record({ kind: 'subhex cells', undo: () => _undoSetCell(id, before), redo: () => _undoSetCell(id, after) });
+  }
+  function _undoSetCell(id, entry){
+    if (entry){ OVERRIDES[id] = JSON.parse(JSON.stringify(entry)); _deleted.delete(id); _dirty.add(id); }
+    else { delete OVERRIDES[id]; _dirty.delete(id); _deleted.add(id); }
+    if (!_undoCellSavePending){ _undoCellSavePending = true; Promise.resolve().then(() => { _undoCellSavePending = false; save(); }); }
   }
 
   // ── Lake dirty tracking for cloud publish ────────────────────────────
@@ -786,6 +827,7 @@
     try { localStorage.setItem(LS_LAKES_KEY, JSON.stringify(LAKES)); }
     catch(e){ _reportStorageError(LS_LAKES_KEY, e); }
     _rebuildLakeIndexes();
+    _undoResync('lakes');
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
     // Dirty count may have changed if we overwrote previously-dirty
     // local lakes (force-pull case). Fire so the badge refreshes.
@@ -805,6 +847,7 @@
     }
     try { localStorage.setItem(LS_REGIONS_KEY, JSON.stringify(REGIONS)); }
     catch(e){ _reportStorageError(LS_REGIONS_KEY, e); }
+    _undoResync('regions');
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
     _emitLakeDirtyChange();
     return true;
@@ -950,6 +993,7 @@
 
   function setSubhexOverride(Q, R, fields, opts){
     const id = subhexId(Q, R);
+    const _undoBefore = OVERRIDES[id] ? JSON.parse(JSON.stringify(OVERRIDES[id])) : null;
     const cur = OVERRIDES[id] || {};
     const next = { ...cur };
     let terrainChanged = false;
@@ -1004,6 +1048,7 @@
       _deleted.delete(id);
       _dirty.add(id);
     }
+    _undoNoteCell(id, _undoBefore);
     if (!opts || !opts.deferSave) save();
 
     const newRegionId = next.regionId || null;
@@ -1097,7 +1142,9 @@
   function clearSubhex(Q, R, opts){
     const id = subhexId(Q, R);
     if (id in OVERRIDES){
+      const _undoBefore = JSON.parse(JSON.stringify(OVERRIDES[id]));
       delete OVERRIDES[id];
+      _undoNoteCell(id, _undoBefore);
       _dirty.delete(id);
       _deleted.add(id);
       if (!opts || !opts.deferSave) save();
@@ -1535,6 +1582,7 @@
     }
   }
 
+  _undoResync();
   window.GCCSubhexData = {
     WORLD_SEED, SCHEMA_VERSION, ANCHOR_COL, ANCHOR_ROW, HEX_R, SUB_R,
     FEATURE_KINDS,

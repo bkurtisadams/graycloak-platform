@@ -1,3 +1,5 @@
+// gcc-subhex-view.js v3.6.0 — 2026-12-06
+// v3.6.0 — redraws after the shared undo / redo (Ctrl+Z / Ctrl+Y on the map page, Undo in the Hex Editor).
 // gcc-subhex-view.js v3.5.0 — 2026-08-14
 // v3.5.0 — Fill-the-window viewport. The SVG no longer renders a
 //          fixed 660×580 fixed-aspect canvas (which left part of the
@@ -3869,5 +3871,13 @@
   }
 
   // ── Public API ─────────────────────────────────────────────────────────
+  // v3.6.0: shared undo / redo (gcc-map-layers.js) can change subhex cells, paths, lakes and regions under the
+  // window — redraw it and its panels when that happens.
+  window.addEventListener('gcc-map-undo', () => {
+    if (!state.isOpen) return;
+    for (const fn of [rebuildSVG, syncPaletteUI, syncDetailPanel, syncPathActionButtons, syncModeLabel]){
+      try { fn(); } catch (e) { console.warn('[SubhexView] refresh after undo', e); }
+    }
+  });
   window.GCCSubhexView = { open, close, isOpen, currentParent };
 })();

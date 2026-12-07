@@ -1,4 +1,7 @@
-// gcc-hex-edit.js v1.3.1 — 2026-12-06
+// gcc-hex-edit.js v1.4.0 — 2026-12-06
+// v1.4.0: the status line counts unpublished subhex changes and Publish sends them too; Undo covers subhex edits.
+//
+// v1.3.1 — 2026-12-06
 // v1.3.1: banner wording — the world map now draws subhex-edited hexes from the subhex view.
 //
 // v1.3.0 — 2026-12-06
@@ -3723,16 +3726,22 @@
       if (!st.signedIn){ line.innerHTML = 'Saved in this browser only. <b>Sign in</b> to save to the server.'; pubBtn.disabled = disBtn.disabled = true; return; }
       if (!st.isGM){ line.textContent = 'Signed in, but not as a GM: edits stay in this browser.'; pubBtn.disabled = disBtn.disabled = true; return; }
       const d = { pending: 'Saving draft…', saved: 'Draft saved ' + t(st.savedAt), failed: 'Draft NOT saved — check your connection', none: 'No draft yet' }[st.draft] || '';
-      const un = st.unpublished.length ? 'Unpublished: ' + st.unpublished.join(', ') + (st.undoCount ? ` (${st.undoCount} change${st.undoCount === 1 ? '' : 's'} this session)` : '') : 'Nothing unpublished';
-      line.innerHTML = d + ' · ' + un + '<br><span class="he-srv-sub">Last published ' + t(st.publishedAt) + '</span>';
-      pubBtn.disabled = disBtn.disabled = !st.unpublished.length;
+      const layers = st.unpublished.slice();
+      if (st.subhexDirty) layers.push(`subhex (${st.subhexDirty})`);
+      const un = layers.length ? 'Unpublished: ' + layers.join(', ') + (st.undoCount ? ` · ${st.undoCount} change${st.undoCount === 1 ? '' : 's'} this session` : '') : 'Nothing unpublished';
+      line.innerHTML = d + ' · ' + un + '<br><span class="he-srv-sub">Last published ' + t(st.publishedAt)
+        + (st.subhexDirty ? ' · subhex edits stay in this browser until you publish' : '') + '</span>';
+      pubBtn.disabled = !layers.length;
+      disBtn.disabled = !st.unpublished.length;
+      disBtn.title = st.subhexDirty ? 'Discards Hex Editor edits only — subhex edits are undone with Undo' : '';
       line.classList.toggle('warn', st.draft === 'failed');
     });
     pubBtn.onclick = async () => {
       const st = GCCMapLayers.getStatus();
-      if (!confirm('Publish your edits (' + st.unpublished.join(', ') + ') to every player\'s map?')) return;
+      const what = st.unpublished.slice(); if (st.subhexDirty) what.push(`${st.subhexDirty} subhex change${st.subhexDirty === 1 ? '' : 's'}`);
+      if (!confirm('Publish your edits (' + what.join(', ') + ') to every player\'s map?')) return;
       pubBtn.disabled = true;
-      try { const r = await GCCMapLayers.publish(); showToast(r.ok ? 'Map edits published' : r.reason); }
+      try { const r = await GCCMapLayers.publish(); showToast(r.ok ? 'Map edits published' + (r.subhex ? ' (with subhex)' : '') : r.reason); }
       catch (e){ console.error(e); showToast('Publish failed — your draft is still saved'); }
       refreshAfterServer();
     };

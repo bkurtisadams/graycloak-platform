@@ -894,7 +894,7 @@
 </div>
 <div id="toast"></div>
 
-<script src="gcc-map-layers.js?v=93248c11"></script>
+<script src="gcc-map-layers.js?v=b5187238"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
 <script src="gcc-encounter-data.js?v=f849684f"></script>
 <script src="gcc-encounters.js?v=88742a1f"></script>
@@ -909,20 +909,20 @@
 <script src="gcc-world-map.js?v=9e70a378"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=2a0d81e5"></script>
-<script src="gcc-subhex-data.js?v=7c21c743"></script>
+<script src="gcc-subhex-data.js?v=c8e7c938"></script>
 <script src="gcc-fog.js?v=177caee7"></script>
 <script src="gcc-lost.js?v=71656a2f"></script>
 <script src="gcc-subhex-icons.js?v=a8a47c2a"></script>
-<script src="gcc-subhex-paths.js?v=d46f39a4"></script>
+<script src="gcc-subhex-paths.js?v=dafa99ff"></script>
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
 <script src="gcc-publish.js?v=ae27973a"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=29440830"></script>
+<script src="gcc-hex-edit.js?v=661ed14a"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=65dd8a29"></script>
 <script src="gcc-voyage.js?v=72368540"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-subhex-view.js?v=fe48a26a"></script>
+<script src="gcc-subhex-view.js?v=88cd1eb8"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
 <script src="gcc-edge-flags.js?v=1ad72b5f"></script>
@@ -2539,6 +2539,20 @@ if (typeof GCCTerrain !== 'undefined'){
     GCCTerrain[fn] = function(){ const out = orig.apply(this, arguments); rebuildWorldArt(); return out; };
   }
 }
+// Ctrl+Z / Ctrl+Y outside the Hex Editor (e.g. while the subhex window is open): the shared world-map undo history.
+// The Hex Editor handles its own keys while it is open.
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || document.body.classList.contains('he-editing')) return;
+  const k = (e.key || '').toLowerCase();
+  if (k !== 'z' && k !== 'y') return;
+  const t = e.target, tag = t && t.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+  if (!window.GCCMapLayers || !GCCMapLayers.undo) return;
+  e.preventDefault();
+  const redo = k === 'y' || e.shiftKey;
+  const label = redo ? GCCMapLayers.redo() : GCCMapLayers.undo();
+  if (typeof showToast === 'function') showToast(label ? `${redo ? 'Redid' : 'Undid'}: ${label}` : `Nothing to ${redo ? 'redo' : 'undo'}`);
+});
 // Subhex paths and lakes are drawn on the world map: redraw when they change (subhex editor, cloud pull, IDB load).
 let subhexRedrawTimer = null;
 window.addEventListener('gcc-subhex-changed', () => {
@@ -5614,7 +5628,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.6.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.7.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
