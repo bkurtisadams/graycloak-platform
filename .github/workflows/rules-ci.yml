@@ -6,6 +6,9 @@ on:
       - 'packages/osric3-rules/**'
       - 'gcc/adnd-chargen.js'
       - 'gcc/adnd-chargen-test.js'
+      - 'gcc/osric-wilderness.js'
+      - 'gcc/osric-wilderness-test.js'
+      - 'gcc/adnd-bestiary.js'
       - 'gcc/adnd-class-data.js'
       - 'gcc/gcc-combat.js'
       - 'gcc/vendor/osric3-rules/**'
@@ -21,6 +24,9 @@ on:
       - 'packages/osric3-rules/**'
       - 'gcc/adnd-chargen.js'
       - 'gcc/adnd-chargen-test.js'
+      - 'gcc/osric-wilderness.js'
+      - 'gcc/osric-wilderness-test.js'
+      - 'gcc/adnd-bestiary.js'
       - 'gcc/adnd-class-data.js'
       - 'gcc/gcc-combat.js'
       - 'gcc/vendor/osric3-rules/**'
@@ -54,3 +60,4 @@ jobs:
       - run: node --check gcc/adnd-class-data.js
       - run: node --check gcc/gcc-combat.js
       - run: node gcc/adnd-chargen-test.js
+      - run: node gcc/osric-wilderness-test.js

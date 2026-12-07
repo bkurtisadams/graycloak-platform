@@ -1,4 +1,7 @@
-// adnd-road.js v0.3.0 - 2026-12-07
+// adnd-road.js v0.3.2 - 2026-12-07
+// v0.3.2: fights the OSRIC stat block the world map rolled (osricId from the ch. 9 tables), not a name search.
+// v0.3.1: time spent at the site is what this page adds to the clock, not the clock's difference (a party's later
+//         date arriving mid-fight was counted as hours spent).
 // v0.3.0: after the fight — Continue the journey, Make camp here (the game's Rest window: healing, spells back after a
 //         night), Stop the journey here, or Turn back; the time spent here goes back with the choice.
 // v0.2.0: parley by OSRIC PG Table 1.6.2.8a with the Charisma reaction modifier (Table 1.1.7a); number encountered from the
@@ -40,7 +43,7 @@
 
   // ── the monster ──
   function monsterFor(P, r) {
-    const B = window.ADNDBestiary, id = B && B.find(P.monster || '');
+    const B = window.ADNDBestiary, id = B && ((P.osricId && B.get(P.osricId) ? P.osricId : null) || B.find(P.monster || ''));
     const e = id ? B.get(id) : null;
     let M;
     if (e && (e.hd || e.hp) && e.attacks && e.attacks.length) {
@@ -208,7 +211,9 @@
     const saved = lj('gcc-feed-' + c._id); FEED.local = saved && saved.local || []; FEED.log = saved && saved.log || []; FEED.party = [];
     $('leave-btn').textContent = 'Continue the journey';
     resize(); hud(); renderFeed();
-    window.ROAD = { P, M, map };
+    // Time spent here counts only what this page adds to the clock (fight rounds, searching, camp) — not a jump to the
+    // party's later date, which would push the journey on by days.
+    window.ROAD = { P, M, map, spend(m) { if (!(m > 0)) return; P.spent = (+P.spent || 0) + m; store(P); } };
     if (P.done) { nar(P.doneText || 'The way is clear.'); endCard(P.done); return true; }
     if (FOES.length && FOES.every(f => !fighting(f))) { finish('won'); return true; }
     meet();
@@ -365,7 +370,7 @@
     if (CB) { toast('Not in the middle of a fight.'); return; }
     if (P && !P.done && FOES.some(fighting)) { toast('Fight, flee or slip away first.'); return; }
     const out = outcome || (P && P.done) || 'won';
-    const spent = CUR && P && Number.isFinite(P.startAbs) ? Math.max(0, absMin(getClock(CUR)) - P.startAbs) : 0;
+    const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
     try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
     saveChar(CUR);
     location.href = (P && P.returnUrl) || 'greyhawk-map.html';

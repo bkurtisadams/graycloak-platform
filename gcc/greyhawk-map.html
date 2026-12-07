@@ -914,7 +914,9 @@
 <script src="gcc-map-layers.js?v=7d3cd270"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
 <script src="gcc-encounter-data.js?v=f849684f"></script>
-<script src="gcc-encounters.js?v=88742a1f"></script>
+<script src="adnd-bestiary.js?v=3936f5f6"></script>
+<script src="osric-wilderness.js?v=5dd79452"></script>
+<script src="gcc-encounters.js?v=686e3d89"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -4485,6 +4487,23 @@ function tickJourney(){
     saveActiveJourney();
     renderJourneyLog();
     if (handOffToGame(result, entry, slotKey)) return;
+    // A character is playing but the game can't stage this one (the bestiary has no stat block for it yet): the GM
+    // panel is not for players and sits behind the party view, which left the journey stopped with no way on. Note
+    // it in the log and go on.
+    if (window.GCC_ACTIVE_PC){
+      // OSRIC ch. 9 places (a hamlet, a castle) are passed on the way; its NPC types (Joiners, Survivors…) need the NPC
+      // party tables, not in the game yet.
+      const o = result.osric, what = result.monster && result.monster !== '?' ? String(result.monster).toLowerCase() : 'travellers';
+      const said = o && o.kind === 'place' ? 'You pass ' + (/^[aeiou]/.test(what) ? 'an ' : 'a ') + what.replace(/^(\w+), (\w+)$/, '$2 $1') + ' on the way.'
+        : o && o.kind === 'npc' ? 'You meet another band of adventurers on the way (' + what + '). They go on their way.'
+        : 'You meet ' + what + ' on the way. They pass by.';
+      j.log.push({ day: j.currentDay, date: { ...j.currentDate }, type: 'road-encounter', outcome: 'passed', monster: result.monster || null, hex: { ...entry.hex },
+        message: said + (o && o.kind !== 'creature' ? '' : ' (No stat block in the game yet.)') });
+      saveActiveJourney();
+      showToast(said);
+      setTimeout(continueJourney, 0);
+      return;
+    }
     if (typeof GCCEncounterPanel !== 'undefined' && typeof GCCEncounterPanel.show === 'function'){
       GCCEncounterPanel.show(result);
     }
@@ -4569,7 +4588,7 @@ function handOffToGame(result, entry, slotKey){
   const place = lm ? 'Near ' + lm.name : hasRoad ? 'The road' + (area ? ' · ' + area : '') : (area || 'The wilds');
   const mm = result.mmStats || {};
   const payload = {
-    stagedAt: Date.now(), monster: result.monster, number: result.numberRolled || null, numberSource: result.numberSource || null, numberFormula: result.numberFormula || null,
+    stagedAt: Date.now(), monster: result.monster, osricId: result.osricId || null, number: result.numberRolled || null, numberSource: result.numberSource || null, numberFormula: result.numberFormula || null,
     mm: { name: mm.name, armorClass: mm.armorClass, hitDice: mm.hitDice, attacks: mm.attacks, damage: mm.damage, move: mm.move, size: mm.size,
           intelligence: mm.intelligence, lairProbability: mm.lairProbability, numberAppearing: mm.numberAppearing },
     terrain: getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
@@ -5901,7 +5920,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.14.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.15.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

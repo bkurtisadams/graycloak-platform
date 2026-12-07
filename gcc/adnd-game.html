@@ -249,11 +249,12 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=eda9f41d"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
-<script src="adnd-road.js?v=c822cce7"></script>
+<script src="adnd-road.js?v=e0e90603"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
-// adnd-game.html v0.17.0 — 2026-12-07
+// adnd-game.html v0.17.1 — 2026-12-07
+// v0.17.1: a road encounter counts the minutes this page adds to the clock as time spent at the site (adnd-road v0.3.1).
 // v0.17.0: standing orders for henchmen and hirelings the game runs in a fight — as they see fit, fight in melee, stand
 //         and shoot (never into a melee), guard me, hold back — set in their window with the weapon a henchman wields
 //         (also changeable outside his turn). Road fights end with Continue the journey, Make camp here, Stop the
@@ -404,7 +405,7 @@ function portHtml(c){return c.portrait?'<img src="'+ESC(c.portrait)+'" alt="">':
 const MONTHS=[['Needfest',7],['Fireseek',28],['Readying',28],['Coldeven',28],['Growfest',7],['Planting',28],['Flocktime',28],['Wealsun',28],['Richfest',7],['Reaping',28],['Goodmonth',28],['Harvester',28],['Brewfest',7],['Patchwall',28],["Ready'reat",28],['Sunsebb',28]];
 const START={year:569,doy:(364-28)+11-1,min:17*60};
 function getClock(c){const k=lj(clockKey(c));return k&&k.year?k:{...START};}
-function addMinutes(c,m){const k=getClock(c);k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);return k;}
+function addMinutes(c,m){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));const k=getClock(c);k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);return k;}
 function dateText(k){let d=k.doy;for(const [n,len] of MONTHS){if(d<len)return n+' '+(d+1)+', '+k.year+' CY';d-=len;}return '';}
 function partOfDay(min){const h=min/60;return h<5?'night':h<7?'dawn':h<12?'morning':h<17?'afternoon':h<19?'evening':h<21?'dusk':'night';}
 function timeText(k){const h=Math.floor(k.min/60),m=k.min%60;return partOfDay(k.min)+', '+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');}

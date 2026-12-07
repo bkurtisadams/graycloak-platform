@@ -1,4 +1,9 @@
-// gcc-encounters.js v2.0.0 — 2026-04-30
+// gcc-encounters.js v2.1.0 — 2026-12-07
+// v2.1.0: OSRIC 3.0 wilderness tables (GMG ch. 9, osric-wilderness.js) replace the DMG terrain tables; the World of
+//         Greyhawk regional tables still roll first. Stat blocks come from the OSRIC bestiary first (osricId on the
+//         result), the Monster Manual data only where OSRIC has none. Encounter checks (when, how often) stay DMG.
+// v2.0.1: subtable kinds ('Hill', 'Gold', 'Merchant') look up under their parent ('Giant, Hill', 'Men, Merchant') so
+//         road encounters carry a stat block; 'Men, Tribesman' alias.
 // v2.0.0 (Slice 4): waterborne dispatch. When the caller passes
 // opts.lakeId to check() (typically the journey planner when the
 // party is on a subhex with a lakeId), check() looks up the lake
@@ -90,6 +95,13 @@
     water_coastal:    null,
     water_shallow:    null,
     water_deep:       null,
+  };
+
+  // GCC terrain → OSRIC 3.0 GMG ch. 9 wilderness table (osric-wilderness.js). Barrens (scrub) use Plains; settled
+  // open country (a patrolled or dense population on plains) uses Rural.
+  const TERRAIN_TO_OSRIC = {
+    plains: 'plains', barrens: 'plains', hardwood: 'forest', conifer: 'forest', forest_hills: 'forest', jungle: 'jungle',
+    hills: 'hills', mountains: 'mountains', desert: 'desert', swamp: 'wetlands',
   };
 
   // ── Region → encounter table key ──────────────────────────────────────────
@@ -350,9 +362,15 @@
     if (!Array.isArray(sub)) return result;
     const subResult = rollOnTable(sub);
     if (!subResult) return result;
+    // DMG subtables give the kind alone ('Hill' under Giant, 'Gold' under Dragon, 'Merchant' under Men); the
+    // bestiary files them under the parent ('Giant, Hill', 'Men, Merchant'), so qualify the name when that is
+    // what finds a stat block.
+    let monster = subResult.monster;
+    const parent = result.monster && result.monster !== '?' ? String(result.monster).trim() : '';
+    if (parent && monster && monster !== '?' && !lookupMonster(monster) && lookupMonster(parent + ', ' + monster)) monster = parent + ', ' + monster;
     return {
       ...result,
-      monster: subResult.monster,
+      monster,
       number:  subResult.number || result.number,
       subtable: null,
       subtableUsed: key,
@@ -541,6 +559,7 @@
     // in tables but MM uses the plural form for both — 's' strip
     // covers most of these. Listed for explicit clarity:
     'men, nomads':            'men, tribesmen',
+    'men, tribesman':         'men, tribesmen',
     // Hobgoblin variants fall back to base Hobgoblin.
     'hobgoblin (raiding)':    'hobgoblin',
     'hobgoblins and norkers': 'hobgoblin',
@@ -667,6 +686,7 @@
     if (typeof window.GCCTerrain !== 'undefined'){
       ctx.gccTerrain = window.GCCTerrain.get(col, row);
       ctx.dmgTerrain = TERRAIN_TO_DMG[ctx.gccTerrain] ?? null;
+      ctx.osricTerrain = TERRAIN_TO_OSRIC[ctx.gccTerrain] || null;
     }
     if (typeof window.GCCRegions !== 'undefined'){
       const m = window.GCCRegions.getMembership(col, row);
@@ -745,10 +765,11 @@
         }
       }
     }
-    if (!ctx.tableKey && ctx.dmgTerrain){
-      // Fall back to DMG outdoor table by terrain.
-      ctx.tableKey = `__dmg__:${ctx.dmgTerrain}:${ctx.population}`;
-      ctx.tableSource = 'dmg';
+    if (ctx.osricTerrain === 'plains' && (ctx.population === 'dense' || ctx.population === 'patrolled')) ctx.osricTerrain = 'rural';
+    if (!ctx.tableKey && ctx.osricTerrain && window.OSRICWilderness){
+      // OSRIC 3.0 wilderness tables (GMG ch. 9) by terrain.
+      ctx.tableKey = `__osric__:${ctx.osricTerrain}`;
+      ctx.tableSource = 'osric';
     }
     if (!ctx.tableKey && ctx.dmgTerrain){
       // Fall back to DMG outdoor table by terrain.
@@ -934,8 +955,18 @@
     } else if (ctx.tableSource === 'political' && D.GREYHAWK_REGIONAL_TABLES[ctx.tableKey]){
       result = rollOnTable(D.GREYHAWK_REGIONAL_TABLES[ctx.tableKey]);
     }
-    // Fall back to DMG terrain if regional/geographic gave 'use standard'
-    // or if no overlay table existed in the first place.
+    // Regional/geographic gave 'use standard', or there is no overlay table: the OSRIC 3.0 wilderness tables
+    // (GMG ch. 9) for the hex's terrain. A 'Water' result where no water is near is re-rolled (ch. 9).
+    if ((!result || result.useStandard) && ctx.osricTerrain && window.OSRICWilderness){
+      const o = window.OSRICWilderness.roll(ctx.osricTerrain, { noWater: !hexHasWater(ctx.col, ctx.row) });
+      if (o){
+        const fell = result && result.useStandard ? result : null;
+        result = { roll: o.mainRoll, monster: o.name, number: null, osric: o };
+        if (fell) result.fellThroughFrom = fell;
+        tableSourceUsed = 'osric';
+      }
+    }
+    // DMG terrain tables: only where OSRIC has no table for the hex.
     if (!result || result.useStandard){
       const dmgResult = rollDmgTerrain(ctx.dmgTerrain, ctx.population, ctx.climate);
       if (dmgResult){
@@ -957,10 +988,13 @@
     // table style). resolveSubtable handles both. Pass the terrain
     // so nested subtables (humanoid by terrain) can pick the right
     // sub-array.
-    result = resolveSubtable(result, ctx.dmgTerrain);
+    if (!result.osric) result = resolveSubtable(result, ctx.dmgTerrain);
 
-    // Look up MM stats for the rolled monster.
-    const mmStats = lookupMonster(result.monster);
+    // Stats: the OSRIC bestiary (adnd-bestiary.js) first, so what the world map shows and hands to the game is the
+    // stat block the fight uses; the Monster Manual data only where OSRIC has no entry (regional-table oddities).
+    // OSRIC NPC types and places (hamlets, castles) have no stat block.
+    const osricId = result.osric ? result.osric.statId : bestiaryId(result.monster);
+    const mmStats = osricId ? statsFromBestiary(osricId) : result.osric ? null : lookupMonster(result.monster);
 
     // Airborne party: filter out non-flying creatures. The frequency
     // die already rolled and the table already produced a creature,
@@ -999,7 +1033,7 @@
     } else if (mmStats?.numberAppearing){
       numberAppearing = mmStats.numberAppearing;
       numberRolled = rollDice(numberAppearing);
-      numberSource = 'mm';
+      numberSource = osricId ? 'osric' : 'mm';
     }
 
     // Roll surprise first so its segment value can reduce encounter
@@ -1023,7 +1057,41 @@
       tableRoll: result.roll,
       note: result.note,
       mmStats,
+      osricId: osricId || null,
+      osric: result.osric || null,
       raw: result,
+    };
+  }
+
+  // Is there water in or next to the hex (a river through it, or a water hex beside it)?
+  function hexHasWater(col, row){
+    try {
+      if (typeof window.GCCPaths !== 'undefined' && typeof window.GCCPaths.riversAt === 'function' && window.GCCPaths.riversAt(col, row).length) return true;
+      if (typeof window.GCCTerrain === 'undefined') return true;
+      if (String(window.GCCTerrain.get(col, row) || '').startsWith('water')) return true;
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++){
+        if ((dc || dr) && (typeof window.hexDistance !== "function" || window.hexDistance(col, row, col + dc, row + dr) === 1) && String(window.GCCTerrain.get(col + dc, row + dr) || '').startsWith('water')) return true;
+      }
+      return false;
+    } catch (e) { return true; }
+  }
+  function bestiaryId(name){
+    if (!name || name === '?') return null;
+    if (window.OSRICWilderness){ const id = window.OSRICWilderness.statId(name); if (id) return id; }
+    return window.ADNDBestiary ? window.ADNDBestiary.find(name) : null;
+  }
+  // An OSRIC bestiary entry in the Monster Manual shape the rest of the map uses (GM panel, canFly, hand-off).
+  function statsFromBestiary(id){
+    const B = window.ADNDBestiary, e = B && B.get(id);
+    if (!e) return null;
+    const hd = e.hd ? e.hd.hitDice + (e.hd.modifier === 'plus' ? '+' + (e.hd.bonus || 1) : e.hd.modifier === 'minus' ? '-' + (e.hd.bonus || 1) : '') : (e.hdText || (e.hp ? e.hp + ' hp' : ''));
+    const mv = [e.move ? e.move + ' ft' : null, e.fly ? 'Fly ' + e.fly + ' ft' : null, e.swim ? 'Swim ' + e.swim + ' ft' : null].filter(Boolean).join(', ');
+    return {
+      name: e.name, source: 'osric', osricId: id, page: e.page,
+      armorClass: e.ac, hitDice: hd, attacks: (e.attacks || []).length || null,
+      damage: (e.attacks || []).map(a => a.dmg).join('/') || e.atkText || null,
+      move: mv || null, size: e.size, intelligence: e.int || null, alignment: e.align || null,
+      lairProbability: e.lair != null ? e.lair + '%' : null, numberAppearing: e.noEnc || null, frequency: e.freq || null,
     };
   }
 
