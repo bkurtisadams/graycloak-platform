@@ -1,3 +1,5 @@
+// gcc-publish.js v0.6.2 — 2026-12-07
+// v0.6.2 — waits for the Firestore SDK when another script has already added its tag (the GM check failed with "firebase.firestore is not a function").
 // gcc-publish.js v0.6.1 — 2026-12-06
 // v0.6.1 — deleted paths are deleted from the cloud on publish (tombstones from gcc-subhex-paths.js v2.8.0).
 // gcc-publish.js v0.6.0 — 2026-12-06
@@ -63,9 +65,19 @@
   let _btnEl = null;
   let _badgeEl = null;
 
+  // Another script may have added the SDK's tag before it finished loading: wait until firebase.firestore exists.
   function loadFirestoreSdk(){
     return new Promise((resolve, reject) => {
-      if (document.querySelector(`script[src="${FB_FIRESTORE_URL}"]`)){ resolve(); return; }
+      if (window.firebase && typeof window.firebase.firestore === 'function'){ resolve(); return; }
+      if (document.querySelector(`script[src="${FB_FIRESTORE_URL}"]`)){
+        const t0 = Date.now();
+        const poll = () => {
+          if (window.firebase && typeof window.firebase.firestore === 'function') resolve();
+          else if (Date.now() - t0 > 10000) reject(new Error('firestore SDK load timeout'));
+          else setTimeout(poll, 50);
+        };
+        poll(); return;
+      }
       const s = document.createElement('script');
       s.src = FB_FIRESTORE_URL;
       s.onload = resolve;
