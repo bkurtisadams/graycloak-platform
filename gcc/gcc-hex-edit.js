@@ -1,4 +1,8 @@
-// gcc-hex-edit.js v1.5.1 — 2026-12-06
+// gcc-hex-edit.js v1.5.2 — 2026-12-07
+// v1.5.2: Delete is always offered; for a river or road partly held by subhex-edited hexes it deletes everything
+//         outside the held part. Reverse is only blocked when part of it is actually held.
+//
+// v1.5.1 — 2026-12-06
 // v1.5.1: fog brush bar style.
 //
 // v1.5.0 — 2026-12-06
@@ -2654,11 +2658,11 @@
     const locked = has && authored.length > 0;
     p.querySelector('#he-pf-edit').disabled      = !has;
     p.querySelector('#he-pf-meta-edit').disabled = !has;
-    p.querySelector('#he-pf-delete').disabled    = !has || locked;
-    p.querySelector('#he-pf-delete').title       = locked ? 'Runs through a subhex-edited hex: split off the rest first, then delete that' : '';
+    p.querySelector('#he-pf-delete').disabled    = !has;
+    p.querySelector('#he-pf-delete').title       = locked ? 'Deletes the parts outside the subhex-edited hexes' : '';
     p.querySelector('#he-pf-split').disabled     = !has;
     p.querySelector('#he-pf-join').disabled      = !has;
-    p.querySelector('#he-pf-reverse').disabled   = !has || locked;
+    p.querySelector('#he-pf-reverse').disabled   = !has || (has && GCCPaths.lockedChainIndexes(GCCPaths.getRiverChain(state.pfSelected) || []).size > 0);
     const banner = p.querySelector('#he-pf-banner');
     if (banner){
       if (locked){
@@ -3037,6 +3041,33 @@
     if (d.moved){ state.pfSuppressClick = true; setTimeout(() => { state.pfSuppressClick = false; }, 80); }
   }
 
+  // Delete a river or road. One that runs between subhex-edited hexes can't go entirely (that part belongs to the
+  // subhex view), so offer to delete everything else and keep just that part. (v1.5.2)
+  function pfDeleteOrTrim(kind, name){
+    const chain = pfChain(kind, name), info = pfInfo(kind, name);
+    const held = GCCPaths.lockedChainIndexes(chain);
+    if (!held.size){
+      if (!confirm(`Delete ${kind} "${name}"? Ctrl+Z brings it back.`)) return false;
+      try { pfLabel(`Delete ${name}`); pfDel(kind, name); } catch (e){ showToast(e.message); return false; }
+      return true;
+    }
+    const idx = [...held].sort((a, b) => a - b), lo = idx[0], hi = idx[idx.length - 1];
+    if (hi - lo + 1 !== idx.length){
+      showToast(`${name} runs through subhex-edited hexes in more than one place — Split it between them first`);
+      return false;
+    }
+    if (lo === 0 && hi === chain.length - 1){
+      showToast(`All of ${name} lies between subhex-edited hexes — delete it in the subhex view`);
+      return false;
+    }
+    const a = chain[lo], b = chain[hi];
+    if (!confirm(`${name} runs between subhex-edited hexes from ${hexIdStr(a.col, a.row)} to ${hexIdStr(b.col, b.row)}; that part belongs to the subhex view and stays (it is drawn from there).\n\nDelete the rest of ${name}? Ctrl+Z brings it back.`)) return false;
+    try { pfLabel(`Delete ${name} outside the subhex view`); pfSave(kind, name, info, chain.slice(lo, hi + 1)); }
+    catch (e){ showToast(e.message); return false; }
+    showToast(`Deleted ${name} outside the subhex-edited hexes`);
+    return true;
+  }
+
   // ── Split, join, reverse ──────────────────────────────────────────────
   function pfArm(what, kind){
     const name = pfSel(kind); if (!name) return;
@@ -3280,9 +3311,8 @@
   function onPfDeleteClick(){
     if (!state.pfSelected) return;
     const name = state.pfSelected;
-    if (!confirm(`Delete river "${name}"? Ctrl+Z brings it back.`)) return;
-    try { pfLabel(`Delete ${name}`); GCCPaths.deleteRiver(name); } catch (e){ showToast(e.message); return; }
-    state.pfSelected = null;
+    if (!pfDeleteOrTrim('river', name)) return;
+    state.pfSelected = GCCPaths.getRiverInfo(name) ? name : null;
     refreshPfSelect();
     refreshPfStats();
   }
@@ -3409,8 +3439,8 @@
     const locked = has && authored.length > 0;
     p.querySelector('#he-pf-road-edit').disabled      = !has;
     p.querySelector('#he-pf-road-meta-edit').disabled = !has;
-    p.querySelector('#he-pf-road-delete').disabled    = !has || locked;
-    p.querySelector('#he-pf-road-delete').title       = locked ? 'Runs through a subhex-edited hex: split off the rest first, then delete that' : '';
+    p.querySelector('#he-pf-road-delete').disabled    = !has;
+    p.querySelector('#he-pf-road-delete').title       = locked ? 'Deletes the parts outside the subhex-edited hexes' : '';
     p.querySelector('#he-pf-road-split').disabled     = !has;
     p.querySelector('#he-pf-road-join').disabled      = !has;
     const banner = p.querySelector('#he-pf-road-banner');
@@ -3487,9 +3517,8 @@
   function onPfRoadDeleteClick(){
     if (!state.pfRoadSelected) return;
     const name = state.pfRoadSelected;
-    if (!confirm(`Delete road "${name}"? Ctrl+Z brings it back.`)) return;
-    try { pfLabel(`Delete ${name}`); GCCPaths.deleteRoad(name); } catch (e){ showToast(e.message); return; }
-    state.pfRoadSelected = null;
+    if (!pfDeleteOrTrim('road', name)) return;
+    state.pfRoadSelected = GCCPaths.getRoadInfo(name) ? name : null;
     refreshPfRoadSelect();
     refreshPfStats();
   }
