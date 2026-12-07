@@ -1,4 +1,6 @@
-// adnd-road.js v0.2.0 - 2026-12-06
+// adnd-road.js v0.3.0 - 2026-12-07
+// v0.3.0: after the fight — Continue the journey, Make camp here (the game's Rest window: healing, spells back after a
+//         night), Stop the journey here, or Turn back; the time spent here goes back with the choice.
 // v0.2.0: parley by OSRIC PG Table 1.6.2.8a with the Charisma reaction modifier (Table 1.1.7a); number encountered from the
 //         encounter table when it gives one, else OSRIC's No. Encountered.
 // Road and wilderness encounters for adnd-game.html. The world map (greyhawk-map.html) stages a rolled encounter in
@@ -185,6 +187,7 @@
       const close = !!(pcBase || foeBase), roll = close ? d(3) : d(4) + 4;
       P.dist = { roll, close, yd: roll * 10, squares: roll * 10 * 3 / 5 };
       P.started = true;
+      P.startAbs = absMin(getClock(c));
       ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + c._id));
       store(P);
     }
@@ -206,7 +209,7 @@
     $('leave-btn').textContent = 'Continue the journey';
     resize(); hud(); renderFeed();
     window.ROAD = { P, M, map };
-    if (P.done) { nar(P.doneText || 'The way is clear.'); return true; }
+    if (P.done) { nar(P.doneText || 'The way is clear.'); endCard(P.done); return true; }
     if (FOES.length && FOES.every(f => !fighting(f))) { finish('won'); return true; }
     meet();
     return true;
@@ -338,18 +341,32 @@
     const { P } = window.ROAD;
     P.done = outcome; P.doneText = outcome === 'won' ? 'The fight is over.' : outcome === 'parleyed' ? 'You parted peacefully.' : 'You got away.';
     store(P);
-    nar(outcome === 'won' ? 'Search the fallen if you wish, then continue the journey.' : 'Continue the journey when you are ready.');
+    nar(outcome === 'won' ? 'Search the fallen if you wish, make camp, or go on.' : 'Make camp, or go on when you are ready.');
+    endCard(outcome);
+  }
+  function endCard(outcome) {
     card('<div class="rc-h"><span class="sc">' + (outcome === 'won' ? 'THE FIGHT IS OVER' : outcome === 'parleyed' ? 'YOU PART IN PEACE' : 'YOU GOT AWAY') + '</span></div>' +
       '<div class="rc-row"><button type="button" class="rc-b rc-gold" data-rc="go">Continue the journey<small>back to the world map</small></button>' +
-      (outcome === 'won' ? '<button type="button" class="rc-b" data-rc="stay">Search first<small>click fallen foes ringed in gold</small></button>' : '') + '</div>');
-    $('road-card').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => b.dataset.rc === 'go' ? leave() : card(''));
+      '<button type="button" class="rc-b" data-rc="camp">Make camp here<small>rest: heal, and spells back after a night</small></button>' +
+      (outcome === 'won' ? '<button type="button" class="rc-b" data-rc="stay">Search first<small>click fallen foes ringed in gold</small></button>' : '') + '</div>' +
+      '<div class="rc-row"><button type="button" class="rc-b" data-rc="stop">Stop the journey here<small>plan a new route later</small></button>' +
+      '<button type="button" class="rc-b" data-rc="back">Turn back<small>head back to where you set out</small></button></div>');
+    $('road-card').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => {
+      const k = b.dataset.rc;
+      if (k === 'go') leave(null, 'go');
+      else if (k === 'stop') leave(null, 'stop');
+      else if (k === 'back') leave(null, 'back');
+      else if (k === 'camp') { if (CB) { toast('Not in the middle of a fight.'); return; } openWin('rest'); }
+      else card('');
+    });
   }
-  function leave(outcome) {
+  function leave(outcome, after) {
     const P = load() || (window.ROAD && window.ROAD.P);
     if (CB) { toast('Not in the middle of a fight.'); return; }
     if (P && !P.done && FOES.some(fighting)) { toast('Fight, flee or slip away first.'); return; }
     const out = outcome || (P && P.done) || 'won';
-    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    const spent = CUR && P && Number.isFinite(P.startAbs) ? Math.max(0, absMin(getClock(CUR)) - P.startAbs) : 0;
+    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
     saveChar(CUR);
     location.href = (P && P.returnUrl) || 'greyhawk-map.html';
   }

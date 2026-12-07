@@ -20,6 +20,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .sc{font-family:'Alegreya SC',serif;letter-spacing:2px}
 .btn{font-size:14px;color:var(--tx);background:var(--chip);border:1px solid var(--brd);border-radius:3px;padding:6px 11px}
 .btn:hover{border-color:var(--gold)}
+.btn.on{border-color:var(--gold);color:#f4ead2;background:rgba(226,180,92,.16)}
 .btn .k{color:var(--tx3)}
 .gold-btn{font-family:Cinzel,serif;font-weight:800;letter-spacing:3px;color:#1b140c;background:linear-gradient(180deg,#f0c873,#c8913a);border:1px solid #f6dca0;border-radius:4px;box-shadow:0 0 30px rgba(226,180,92,.35),0 8px 18px rgba(0,0,0,.5)}
 .gold-btn:hover{filter:brightness(1.08)}
@@ -248,11 +249,15 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=eda9f41d"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
-<script src="adnd-road.js?v=3803f32b"></script>
+<script src="adnd-road.js?v=c822cce7"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
-// adnd-game.html v0.16.0 — 2026-12-07
+// adnd-game.html v0.17.0 — 2026-12-07
+// v0.17.0: standing orders for henchmen and hirelings the game runs in a fight — as they see fit, fight in melee, stand
+//         and shoot (never into a melee), guard me, hold back — set in their window with the weapon a henchman wields
+//         (also changeable outside his turn). Road fights end with Continue the journey, Make camp here, Stop the
+//         journey here or Turn back (adnd-road.js).
 // v0.16.0: campaign henchmen (adnd-henchmen.js): a roster character the GM marked as this PC's henchman joins his
 //         company on entering the world, from the sheet the GM published; after play its sheet is written back for the
 //         GM. Loyalty is worked out as for recruits (GMG 2.2.4). Henchmen leave the lobby's list of characters.
@@ -2222,9 +2227,32 @@ function allyAct(a,surprise){
   if(reach.length){const ok=reach.filter(f=>!CB.noAtk.has(fk(a)+'>'+fk(f)));
     if(!ok.length){line(allyName(a)+' squares up to the foe that just closed — no blow this round.');return;}
     const t=ok.includes(CB.target)?CB.target:ok.slice().sort((x,y)=>x.hp-y.hp)[0];allyStrike(a,t);return;}
-  if(st.noncombatant){keepBack(a,surprise);return;}
+  if(st.noncombatant||a.order==='hold'){keepBack(a,surprise);return;}
+  if(a.order==='shoot'){
+    if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&dist(a,f)<=st.ranged.range[2]*2&&intoMelee(f).length===1);
+      if(vis.length){allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));return;}
+      if(foes.some(f=>intoMelee(f).length>1)){if(!CB.holdSaid||!CB.holdSaid.has(a)){(CB.holdSaid=CB.holdSaid||new Set()).add(a);line(allyName(a)+' holds fire rather than shoot into the melee.');}return;}}
+    else if(!st.ranged){if(!CB.holdSaid||!CB.holdSaid.has(a)){(CB.holdSaid=CB.holdSaid||new Set()).add(a);line(allyName(a)+' has no missile weapon and stands ready.');}return;}
+    return;
+  }
+  if(a.order==='guard'){
+    const near=foes.filter(f=>canReach(f,ME0));
+    if(!near.length){
+      if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&dist(a,f)<=st.ranged.range[2]*2&&intoMelee(f).length===1);if(vis.length){allyShoot(a,nearestOf(a,vis));return;}}
+      if(dist(a,ME0)>3&&!CB.pcOut){approach(a,ME0,aBudget(a,surprise));}
+      return;
+    }
+    const t=nearestOf(a,near),full=aBudget(a,surprise);
+    const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){approach(a,t,full);return;}
+    const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;route.push(c);}
+    const probe=c=>allyAt(a,c),k=route.findIndex(c=>canReach(probe(c),t));
+    const steps=uncrowd(route,Math.min(full,k>=0?k+1:route.length),probe);if(!steps)return;a.x=cc(route[steps-1][0]);a.y=cc(route[steps-1][1]);
+    if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' steps in to guard '+ESC(firstName())+' from the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
+    else line(allyName(a)+' moves to guard '+ESC(firstName())+'.');
+    return;
+  }
   // archers shoot at foes nobody on your side is fighting; otherwise they draw a hand weapon and close in
-  if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&dist(a,f)<=st.ranged.range[2]*2&&intoMelee(f).length===1);
+  if(a.order!=='melee'&&st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&dist(a,f)<=st.ranged.range[2]*2&&intoMelee(f).length===1);
     if(vis.length){allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));return;}}
   // close in: a full move, ending as it comes within 10 ft (no blow either way this round)
   const t=nearestOf(a,foes),full=aBudget(a,surprise);
@@ -2665,8 +2693,27 @@ function memberWin(m,back){
     '<span>In your service since</span><b>'+ESC(dateText(fromAbs(m.hiredAbs)))+'</b></div>'+
     '<div class="cat" style="margin-top:8px">LOYALTY — '+ESC(L.word.name.toUpperCase())+' ('+L.score+')</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">'+ESC(L.word.text)+' Checked as morale in a fight (OSRIC 2.2.4).</div>'+
     '<div class="kv">'+L.parts.map(([l,v])=>'<span>'+ESC(l)+'</span><b>'+(v>0&&l!=='Base'?'+':'')+v+'</b>').join('')+'</div>';
-  winShell(m.name,roleOf(m),body,'<div class="win-f"><button class="btn" id="mem-back">Back</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',440);bindClose();
+  const inRet=party().includes(m);
+  const orders=inRet&&!st.noncombatant?'<div class="cat" style="margin-top:10px">IN A FIGHT</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">'+(m.kind==='henchman'&&!(RET&&RET.autoHench)?'You command henchmen on their turns; this order applies when the game runs them.':'What they do when the game runs them.')+'</div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:6px">'+ORDERS.map(([k,l,t])=>'<button class="btn'+((m.order||'')===k?' on':'')+'" data-order="'+k+'" title="'+ESC(t)+'">'+ESC(l)+'</button>').join('')+'</div>'+
+    (m.kind==='henchman'?'<div class="kv" style="margin-top:8px"><span>Wields</span><b><select id="mem-wield" style="font:inherit;background:var(--bg2,#1d1711);color:inherit;border:1px solid var(--brd);border-radius:3px;padding:2px 4px">'+
+      hWeapons(m).map((w,i)=>{const W=hWeapon(m,i);return '<option value="'+i+'"'+(i===hWieldIdx(m)?' selected':'')+'>'+ESC(W.name+(W.ranged?' (missile)':''))+'</option>';}).join('')+'</select></b></div>':''):'';
+  winShell(m.name,roleOf(m),body+orders,'<div class="win-f"><button class="btn" id="mem-back">Back</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',440);bindClose();
   $('mem-back').onclick=()=>{if(back)openPlaceWin(back,'hire');else closeWin();};
+  win.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{setOrder(m,b.dataset.order);memberWin(m,back);});
+  if($('mem-wield'))$('mem-wield').onchange=e=>{m.ch.wieldIdx=+e.target.value;saveRet();renderWield();line(allyName(m)+' now wields '+ESC(hWeapon(m).name.toLowerCase())+'.');memberWin(m,back);};
+}
+// Standing orders for henchmen and hirelings the game runs in a fight; the weapon follows the order.
+const ORDERS=[['','As they see fit','Shoot at foes nobody is fighting, otherwise close in and fight'],['melee','Fight in melee','Close in and fight hand to hand'],
+  ['shoot','Stand and shoot','Stay put and shoot; never into a melee'],['guard','Guard me','Stay by you and fight what comes at you'],['hold','Hold back','Keep out of the fight unless attacked']];
+function setOrder(m,k){
+  m.order=k||null;
+  if(m.kind==='henchman'&&(k==='shoot'||k==='melee'||k==='guard')){
+    const L=hWeapons(m).map((w,i)=>({i,r:hWeapon(m,i).ranged}));
+    const pick=k==='shoot'?L.find(x=>x.r):L.find(x=>!x.r);if(pick)m.ch.wieldIdx=pick.i;
+  }
+  saveRet();renderWield();
+  const O=ORDERS.find(o=>o[0]===(k||''));logl(ESC(m.name)+': '+ESC(O?O[1].toLowerCase():'as they see fit')+'.');
 }
 
 // ── windows ──

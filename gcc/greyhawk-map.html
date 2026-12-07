@@ -4595,9 +4595,17 @@ window.addEventListener('load', function(){
       state.partyCol = DEFAULT_PARTY_COL; state.partyRow = DEFAULT_PARTY_ROW;
       savePartyPos(state.partyCol, state.partyRow);
       updatePartyMarker();
+      showToast(said);
+      return;
     }
+    // Time spent where the fight was (the fight, a camp) moves the journey's clock on, a time-of-day slot per 4 hours.
+    const slots = Math.floor((+r.minutes || 0) / 240);
+    for (let i = 0; i < slots; i++) advanceJourneySlot();
+    if (slots) saveActiveJourney();
+    if (r.after === 'stop'){ abortJourney(); refreshJourneyOverlay(); showToast('You stop the journey here. Plan a new route when you are ready.'); return; }
+    if (r.after === 'back'){ turnBackJourney(); return; }
     showToast(said);
-    if (r.outcome !== 'fell') window.dispatchEvent(new CustomEvent('gcc-encounter-applied', { detail: r }));
+    window.dispatchEvent(new CustomEvent('gcc-encounter-applied', { detail: r }));
   }, 500);
 });
 
@@ -4612,6 +4620,25 @@ window.addEventListener('gcc-encounter-applied', function () {
   }, 0);
 });
 
+// After a road fight the party may turn back: a new journey from here to where this one set out, on the same day.
+function turnBackJourney(){
+  const j = state.journey; if (!j) return;
+  const o = { ...j.origin }, dt = { ...(j.currentDate || j.startDate) }, tod = j.currentTimeOfDay || 'morning', pm = j.profile && j.profile.partyMove;
+  abortJourney();
+  if (o.col === state.partyCol && o.row === state.partyRow){ refreshJourneyOverlay(); showToast('You are back where you set out.'); return; }
+  buildJourneyPlan(o.col, o.row); setJourneyPlanMode('straight');
+  jdSuppressRecompute = true;
+  document.getElementById('jd-month').value = String(dt.monthIdx);
+  document.getElementById('jd-day').value = String(dt.day);
+  document.getElementById('jd-year').value = String(dt.year);
+  document.getElementById('jd-tod').value = tod === 'predawn' ? 'morning' : tod;
+  jdSuppressRecompute = false;
+  if (pm && state.journey.profile && state.journey.profile.mode === 'foot') state.journey.profile.partyMove = pm;
+  recomputeJourneyPlan();
+  if (state.journey.impassable){ showToast(state.journey.impassableReason || 'The way back is impassable'); state.journey = null; refreshJourneyOverlay(); return; }
+  startJourneyExecution();
+  showToast('You turn back the way you came.');
+}
 function abortJourney(){
   const j = state.journey;
   if (!j) return;
@@ -5874,7 +5901,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.13.1';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.14.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
