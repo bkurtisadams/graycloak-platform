@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OSRIC Dungeon Generator · GCC</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;600;700&family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14100b;--panel:#1d1711;--brd:#5a4426;--gold:#e2b45c;--tx:#eadfc6;--tx3:#a89878;--chip:#2a2117}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:15px Alegreya,serif}
+header{display:flex;align-items:center;gap:14px;padding:8px 14px;border-bottom:1px solid var(--brd);background:linear-gradient(180deg,#2b2117,#1d1711)}
+header h1{font:700 18px Cinzel,serif;letter-spacing:1px;margin:0;color:var(--gold)}
+header .ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+label{font-size:13px;color:var(--tx3)}
+input,select{background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:4px 7px;font:inherit}
+button{background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:5px 12px;font:inherit;cursor:pointer}
+button.gold{background:linear-gradient(180deg,#e2b45c,#a8802f);color:#1c140b;border-color:#f0d08a;font-weight:700}
+button:disabled{opacity:.5;cursor:default}
+main{display:flex;height:calc(100% - 52px)}
+#wrap{flex:1;position:relative;overflow:hidden;cursor:grab}
+#wrap.drag{cursor:grabbing}
+#cv{position:absolute;inset:0}
+#side{width:380px;border-left:1px solid var(--brd);background:var(--panel);display:flex;flex-direction:column}
+.tabs{display:flex;border-bottom:1px solid var(--brd)}.tabs button{flex:1;border:0;border-radius:0;background:transparent;color:var(--tx3);padding:9px}
+.tabs button.on{color:var(--gold);border-bottom:2px solid var(--gold)}
+#pane{flex:1;overflow:auto;padding:10px 12px}
+.room{border:1px solid #3a2d1c;border-radius:4px;padding:7px 9px;margin-bottom:7px;cursor:pointer}
+.room.on{border-color:var(--gold);background:#2a2117}
+.room b{color:var(--gold)}.room .s{font-size:13px;color:var(--tx3)}
+.mon{color:#e8a07a}.tre{color:#e8d08a}.dan{color:#e87a7a}
+.log{font-size:12.5px;line-height:1.45;color:#cfc3a8}.log div{margin:1px 0}
+.hint{position:absolute;left:10px;bottom:8px;font-size:12px;color:var(--tx3);background:rgba(0,0,0,.5);padding:3px 8px;border-radius:3px}
+.empty{color:var(--tx3);font-style:italic}
+</style>
+</head>
+<body>
+<header>
+  <h1>OSRIC Dungeon Generator</h1>
+  <div class="ctl">
+    <label>Seed <input id="seed" size="12" value=""></label>
+    <label>Level <select id="level"></select></label>
+    <label>Sheet <select id="size"><option value="300">300'</option><option value="400" selected>400'</option><option value="600">600'</option></select></label>
+    <button class="gold" id="gen">Generate level</button>
+    <button id="view">Tiles view</button>
+    <button id="exp">Export JSON</button>
+  </div>
+  <span id="st" style="margin-left:auto;font-size:13px;color:var(--tx3)"></span>
+</header>
+<main>
+  <div id="wrap"><canvas id="cv"></canvas><div class="hint">Drag to pan · wheel to zoom · click a room for its key</div></div>
+  <div id="side"><div class="tabs"><button data-t="key" class="on">Room key</button><button data-t="log">Dice log</button></div><div id="pane"></div></div>
+</main>
+<script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
+<script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
+<script src="osric-dungeon-data.js?v=28603f16"></script>
+<script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
+<script src="adnd-bestiary.js?v=3936f5f6"></script>
+<script src="osric-dungeon.js?v=ec7a2e67"></script>
+<script>
+// dungeon-gen.html v0.1.0 — 2026-12-07
+// GM page for OSRIC 3.0 random dungeons (GMG 2.7): generate a level on the gc-map-tools geometry with OSRIC's tables,
+// read the room key (contents, monsters with their OSRIC stat blocks, treasure, traps, tricks) and the dice log.
+// Seeded: the same seed and level always give the same map. Deeper levels grow from the stairs of the level above.
+(function(){
+'use strict';
+const $=id=>document.getElementById(id),ESC=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+let G=null,TAB='key',SEL=null,busy=false;
+$('seed').value=Math.random().toString(36).slice(2,8);
+for(let i=1;i<=10;i++)$('level').insertAdjacentHTML('beforeend','<option value="'+i+'">'+i+'</option>');
+function fresh(){G=new OSRICDungeon();G._canvas=$('cv');G._wrap=$('wrap');G._wallMode=true;G._resizeCanvas();}
+fresh();
+const rooms=()=>G._pieces.filter(p=>p.stock).sort((a,b)=>a.id-b.id);
+function draw(){
+  G._drawCanvas(true);
+  const ctx=G._ctx,dpr=window.devicePixelRatio||1,cell=20*G._zoom*dpr,ox=G._panX*dpr,oy=G._panY*dpr;
+  rooms().forEach((p,i)=>{const gw=Math.max(1,Math.ceil(p.item.fw/10)),gh=Math.max(1,Math.ceil(p.item.fh/10)),x=ox+(p.gx+gw/2)*cell,y=oy+(p.gy+gh/2)*cell,r=Math.max(9,7*dpr*Math.min(1.6,G._zoom));
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=p===SEL?'#e2b45c':'rgba(20,16,11,.85)';ctx.fill();ctx.lineWidth=1.5*dpr;ctx.strokeStyle='#e2b45c';ctx.stroke();
+    ctx.fillStyle=p===SEL?'#1c140b':'#f4ead2';ctx.font='700 '+Math.round(r*1.05)+'px Alegreya, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i+1),x,y+1);});
+}
+function money(t){return ['pp','gp','ep','sp','cp'].filter(k=>t[k]).map(k=>t[k].toLocaleString()+' '+k).concat(t.gems?[t.gems+' gem'+(t.gems>1?'s':'')]:[],t.jewellery?[t.jewellery+' piece'+(t.jewellery>1?'s':'')+' of jewellery']:[],t.magic?[t.magic+' magic item'+(t.magic>1?'s':'')]:[]).join(', ')||'nothing';}
+function roomText(p,i){
+  const s=p.stock,parts=[];
+  if(s.monster)parts.push('<span class="mon">'+s.monster.number+' × '+ESC(s.monster.name)+'</span> <span class="s">(monster level '+s.monster.level+', lair '+ESC(s.monster.formula)+(s.monster.note?'; '+ESC(s.monster.note):'')+(s.monster.osricId?'':'; no OSRIC stat block')+')</span>');
+  if(s.npcParty)parts.push('<span class="mon">NPC party:</span> '+s.npcParty.characters.map(c=>ESC(c.race+' '+c.cls+' '+c.level)).join(', ')+' <span class="s">+ '+s.npcParty.henchmen+' '+ESC(s.npcParty.note)+'</span>');
+  if(s.treasure)parts.push('<span class="tre">Treasure: '+ESC(money(s.treasure))+'</span> <span class="s">— '+ESC(s.treasure.container)+(s.treasure.guard?'; guard: '+ESC(s.treasure.guard)+'; hidden: '+ESC(s.treasure.hidden):'')+'</span>');
+  if(s.trap)parts.push('<span class="dan">Trap: '+ESC(s.trap.name)+'</span>');
+  if(s.trick)parts.push('<span class="dan">Trick: '+ESC(s.trick.feature)+' — '+ESC(s.trick.effect.toLowerCase())+'</span>');
+  if(s.stairs)parts.push('Stairs: '+ESC(s.stairs));
+  (s.notes||[]).forEach(n=>parts.push('<span class="s">'+ESC(n)+'</span>'));
+  if(!parts.length)parts.push('<span class="empty">Empty</span>');
+  return '<div class="room'+(p===SEL?' on':'')+'" data-id="'+p.id+'"><b>'+(i+1)+'.</b> '+ESC(p.item.type==='chamber'?'Chamber':p.item.type==='cave'?'Cave':'Room')+' <span class="s">'+ESC(p.label)+'</span><br>'+parts.join('<br>')+'</div>';
+}
+function side(){
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===TAB));
+  if(TAB==='log'){$('pane').innerHTML='<div class="log">'+G.logLines.filter(l=>l.level===G._currentLevel).map(l=>'<div>'+l.text+'</div>').join('')+'</div>';return;}
+  const R=rooms();$('pane').innerHTML=R.length?R.map(roomText).join(''):'<div class="empty">Generate a level to see its rooms.</div>';
+  $('pane').querySelectorAll('.room').forEach(el=>el.onclick=()=>{SEL=G._pieces.find(p=>p.id===+el.dataset.id)||null;centreOn(SEL);side();draw();});
+}
+function centreOn(p){if(!p)return;const cell=20*G._zoom,gw=Math.ceil(p.item.fw/10),gh=Math.ceil(p.item.fh/10);G._panX=$('wrap').clientWidth/2-(p.gx+gw/2)*cell;G._panY=$('wrap').clientHeight/2-(p.gy+gh/2)*cell;}
+async function generate(){
+  if(busy)return;busy=true;$('gen').disabled=true;$('st').textContent='Rolling…';
+  const lv=+$('level').value,seed=$('seed').value.trim()||'1',size=+$('size').value;
+  // A level deeper than 1 grows from the stairs of the level above, so build the levels above it first (same seed).
+  fresh();G._seed=seed;
+  for(let l=1;l<=lv;l++){if(l>1&&!(G._levels[l]&&(G._levels[l].arrivals||[]).length)){$('st').textContent='No stairs lead down to level '+l+' with this seed — try another seed.';busy=false;$('gen').disabled=false;G._currentLevel=l-1;G._scrollToCenter();draw();side();return;}
+    await G.generateLevel(l,seed,size,size);}G._currentLevel=lv;SEL=null;
+  G._zoom=.8;G._scrollToCenter();draw();side();
+  const R=rooms();$('st').textContent='Level '+lv+' · seed '+seed+' · '+G._pieces.length+' pieces, '+R.length+' rooms and chambers';
+  busy=false;$('gen').disabled=false;
+}
+$('gen').onclick=generate;
+$('level').onchange=()=>{const lv=+$('level').value;if(G._levels[lv]&&G._levels[lv].pieces.length){G._currentLevel=lv;SEL=null;G._scrollToCenter();draw();side();}};
+$('view').onclick=()=>{G._wallMode=!G._wallMode;$('view').textContent=G._wallMode?'Tiles view':'Walls view';draw();};
+$('exp').onclick=()=>{const out={generator:'osric-dungeon v0.1.0',seed:G._seed,levels:{}};for(const k in G._levels){const L=G._levels[k];if(L.pieces.length)out.levels[k]={pieces:L.pieces};}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,1)],{type:'application/json'}));a.download='osric-dungeon-'+(G._seed||'map')+'.json';a.click();};
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{TAB=b.dataset.t;side();});
+// pan, zoom, pick a room
+let drag=null;
+$('wrap').addEventListener('mousedown',e=>{drag={x:e.clientX,y:e.clientY,px:G._panX,py:G._panY,moved:false};$('wrap').classList.add('drag');});
+window.addEventListener('mousemove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>3)drag.moved=true;G._panX=drag.px+dx;G._panY=drag.py+dy;draw();});
+window.addEventListener('mouseup',e=>{if(!drag)return;$('wrap').classList.remove('drag');
+  if(!drag.moved){const r=$('wrap').getBoundingClientRect(),cell=20*G._zoom,gx=(e.clientX-r.left-G._panX)/cell,gy=(e.clientY-r.top-G._panY)/cell;
+    SEL=rooms().find(p=>gx>=p.gx&&gy>=p.gy&&gx<=p.gx+Math.ceil(p.item.fw/10)&&gy<=p.gy+Math.ceil(p.item.fh/10))||null;TAB='key';side();draw();
+    const el=SEL&&$('pane').querySelector('.room.on');if(el)el.scrollIntoView({block:'nearest'});}
+  drag=null;});
+$('wrap').addEventListener('wheel',e=>{e.preventDefault();const r=$('wrap').getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,f=e.deltaY<0?1.15:1/1.15,z=Math.max(.15,Math.min(4,G._zoom*f));
+  G._panX=mx-(mx-G._panX)*z/G._zoom;G._panY=my-(my-G._panY)*z/G._zoom;G._zoom=z;draw();},{passive:false});
+window.addEventListener('resize',()=>{G._resizeCanvas();draw();});
+side();draw();
+})();
+</script>
+<script>window.GCC_VERSION='dungeon-gen v0.1.0';</script>
+<script src="gcc-version-badge.js?v=681c7e07"></script>
+</body>
+</html>
