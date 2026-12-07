@@ -254,7 +254,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
-// adnd-game.html v0.18.1 — 2026-12-07
+// adnd-game.html v0.18.2 — 2026-12-07
+// v0.18.2: light per OSRIC PG 1.5.4: torch 40 ft, hooded lantern 30 ft, bullseye an 80 ft beam 10 ft wide (aimed at
+//          your target, else the way you walk); infravision does not work inside any light (yours or another's).
 // v0.18.1: a carried lantern is your light (hooded 30 ft, bullseye 60 ft) — key 5 lights it; a henchman or hireling
 //          with infravision sees 60 ft in the dark and the party sees his foes (target them, shoot at them).
 // v0.18.0: one saved location per campaign and character (adnd-where.js), shared with the world map: Enter World on a
@@ -688,14 +690,14 @@ function draw(){
   dctx.globalCompositeOperation='destination-out';
   const lights=lightVis.slice();
   spellLights().forEach(L=>lights.push({L,poly:visPoly(L.x,L.y,L.r+1)}));
-  if(torchLit){const ls=lightSrc(),R=lightR();lights.push({L:{x:ls.x,y:ls.y,r:R},poly:visPoly(ls.x,ls.y,R+1)});}
+  if(torchLit){const ls=lightSrc(),R=lightR();lights.push({L:{x:ls.x,y:ls.y,r:R},poly:visPoly(ls.x,ls.y,R+1),beam:bullseye()?beamPoly(ls,R):null});}
   lights.push({L:{x:tok.x,y:tok.y,r:1.6},poly:visCache});
-  lights.forEach(({L,poly})=>{if(poly.length<3)return;dctx.save();polyPath(dctx,poly);dctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=dctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.55,'rgba(0,0,0,.85)');g.addColorStop(1,'rgba(0,0,0,0)');dctx.fillStyle=g;dctx.fillRect(X-r,Y-r,r*2,r*2);dctx.restore();});
+  lights.forEach(({L,poly,beam})=>{if(poly.length<3)return;dctx.save();polyPath(dctx,poly);dctx.clip();if(beam){polyPath(dctx,beam);dctx.clip();}const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=dctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.55,'rgba(0,0,0,.85)');g.addColorStop(1,'rgba(0,0,0,0)');dctx.fillStyle=g;dctx.fillRect(X-r,Y-r,r*2,r*2);dctx.restore();});
   dctx.globalCompositeOperation='source-over';
   if(visCache.length>2){dctx.save();dctx.beginPath();dctx.rect(0,0,W,H);visCache.forEach((p,i)=>{const [X,Y]=w2s(p[0],p[1]);i?dctx.lineTo(X,Y):dctx.moveTo(X,Y);});dctx.closePath();dctx.fillStyle='rgba(6,5,3,.55)';dctx.fill('evenodd');dctx.restore();}
   if(!seeAll())ctx.drawImage(dark,0,0);
   lightVis.forEach(({L,poly})=>{if(poly.length<3)return;ctx.save();polyPath(ctx,poly);ctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,170,80,.28)');g.addColorStop(1,'rgba(255,140,40,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();});
-  if(torchLit){const ls=lightSrc(),[X,Y]=w2s(ls.x,ls.y),r=lightR()*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,180,90,.22)');g.addColorStop(1,'rgba(255,150,60,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);}
+  if(torchLit){const ls=lightSrc(),[X,Y]=w2s(ls.x,ls.y),r=lightR()*z;ctx.save();if(bullseye()){polyPath(ctx,beamPoly(ls,lightR()));ctx.clip();}const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,180,90,.22)');g.addColorStop(1,'rgba(255,150,60,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();}
   // stairs you can see
   S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(!canSee(cx,cy))return;const other=t.levels.find(l=>l!==LV),up=lvElev(other)>lvElev(LV);
     const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
@@ -1121,10 +1123,33 @@ document.querySelector('.abar').addEventListener('click',e=>{
   if(a==='familiar'){scoutToggle();return;}
 });
 $('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
-// Light: a lantern when you carry one (hooded, 30 ft; a bullseye lantern 60 ft), else a torch (30 ft).
+// Light (OSRIC 3.0 PG 1.5.4.1): a lantern when you carry one — hooded, a 30 ft radius; bullseye, an 80 ft beam 10 ft
+// wide, aimed at your target in a fight, else the way you last walked — else a torch, 40 ft.
 function lanternItem(){return (CUR&&CUR.items||[]).find(i=>/lantern/i.test(i.name||'')&&+(i.qty||1)>0)||null;}
+function bullseye(){const l=lanternItem();return !!(l&&/bull'?s?-?eye/i.test(l.name));}
 function lightName(){return lanternItem()?'lantern':'torch';}
-function lightR(){const l=lanternItem();return l?(/bull'?s?-?eye/i.test(l.name)?12:6):6;}
+function lightR(){return lanternItem()?(bullseye()?16:6):8;}
+let aimAng=0,aimFrom=null;
+function lightAim(){
+  const t=CB&&CB.target&&fighting(CB.target)?CB.target:null,ls=lightSrc();
+  if(t)return Math.atan2(t.y-ls.y,t.x-ls.x);
+  if(aimFrom&&(aimFrom.x!==tok.x||aimFrom.y!==tok.y)){const a=Math.atan2(tok.y-aimFrom.y,tok.x-aimFrom.x);if(Math.hypot(tok.y-aimFrom.y,tok.x-aimFrom.x)>.2)aimAng=a;}
+  aimFrom={x:tok.x,y:tok.y};return aimAng;
+}
+// Is (x,y) in your own light? A bullseye lights only its beam.
+function inMyLight(x,y){
+  if(!torchLit)return false;const ls=lightSrc(),dx=x-ls.x,dy=y-ls.y,d=Math.hypot(dx,dy),R=lightR();
+  if(d>R)return false;if(!bullseye()||d<=1)return true;
+  const a=lightAim(),along=dx*Math.cos(a)+dy*Math.sin(a),across=Math.abs(-dx*Math.sin(a)+dy*Math.cos(a));
+  return along>0&&across<=1;
+}
+function beamPoly(ls,R){const a=lightAim(),c=Math.cos(a),s=Math.sin(a),w=1;return [[ls.x-s*w,ls.y+c*w],[ls.x+c*R-s*w,ls.y+s*R+c*w],[ls.x+c*R+s*w,ls.y+s*R-c*w],[ls.x+s*w,ls.y-c*w]];}
+// Infravision cannot be used within the ambit of any light source (PG 1.5.4.2).
+function inLightSource(x,y){
+  if(inMyLight(x,y))return true;
+  if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r))return true;
+  return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
+}
 function toggleTorch(){
   if(!torchLit&&!lanternItem()&&!(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0)){toast('You have no torch or lantern. The trader sells them.');return;}
   torchLit=!torchLit;logl(torchLit?'You light your '+lightName()+'.':'You put out your '+lightName()+'.');visCache=null;hud();draw();
@@ -1208,9 +1233,7 @@ function saveFoes(){
 function infraSq(){return /dwarf|elf|gnome|half-?orc|halfling/i.test(CUR.race||'')?12:0;}   // 60 ft
 function litAt(x,y){
   if(!S.dark&&ambient(getClock(CUR).min)>=.45)return true;
-  if(torchLit){const ls=lightSrc();if(Math.hypot(x-ls.x,y-ls.y)<=lightR())return true;}
-  if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r))return true;
-  return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
+  return inLightSource(x,y);
 }
 function inLOS(x,y){if(!visCache){visCache=visPoly(V().x,V().y,60);allyVis.clear();}return visCache.length>2&&pip(x,y,visCache);}
 function canSee(x,y){if(seeAll())return true;const v=V(),dd=Math.hypot(x-v.x,y-v.y);if(dd<=1.6)return true;if(inLOS(x,y)&&(litAt(x,y)||dd<=pcSightSq()))return true;return allySees(x,y);}
@@ -1218,7 +1241,7 @@ function canSee(x,y){if(seeAll())return true;const v=V(),dd=Math.hypot(x-v.x,y-v
 // from where he stands, and the party sees what he sees.
 const INFRA_RE=/dwarf|elf|gnome|half-?orc|halfling/i;
 function allyRace(m){return m.kind==='henchman'?(m.ch&&m.ch.race)||'':m.race||'';}
-function allyInfra(){return party().filter(m=>aHp(m)>0&&okPos(m)&&(INFRA_RE.test(allyRace(m))||m.infravision));}
+function allyInfra(){return party().filter(m=>aHp(m)>0&&okPos(m)&&(INFRA_RE.test(allyRace(m))||m.infravision)&&!inLightSource(m.x,m.y));}
 const allyVis=new Map();
 function allySees(x,y){
   for(const m of allyInfra()){
@@ -3240,7 +3263,7 @@ const FAM_DARKSIGHT=new Set(['owl','cat','pseudodragon','imp','quasit','brownie'
 const FAM_NIGHT=new Set(['owl','cat']),FAM_HEAR=new Set(['owl','cat','weasel']);
 const famWithYou=()=>!!(CUR&&CUR.familiar&&!SCOUT&&!CUR.familiar.away);
 function famSightSq(){return CUR&&CUR.familiar&&FAM_DARKSIGHT.has(CUR.familiar.kind)?12:0;}
-function pcSightSq(){return Math.max(infraSq(),famWithYou()&&FAM_NIGHT.has(CUR.familiar.kind)?12:0);}
+function pcSightSq(){return Math.max(inLightSource(tok.x,tok.y)?0:infraSq(),famWithYou()&&FAM_NIGHT.has(CUR.familiar.kind)?12:0);}
 function famHearSq(){return CUR&&CUR.familiar&&FAM_HEAR.has(CUR.familiar.kind)?6:2;}
 function famInRange(){return !SCOUT||Math.hypot(SCOUT.x-tok.x,SCOUT.y-tok.y)<=24;}
 function famRangeCheck(){const F=CUR&&CUR.familiar;if(!F)return;const inR=famInRange();
