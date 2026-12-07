@@ -3296,7 +3296,17 @@ async function loadFights(){
   if(ready==='noauth'||ready==='timeout'){return}
   if(!GCCAuth.getUser()){return}
 
-  const owner=await GCCInvite.isOwner(campId);
+  // isOwner answers false when its read fails (e.g. a read made as sign-in settles), which used to drop the GM into
+  // player mode. Only a campaign record that names another owner makes this a player's page.
+  let owner=await GCCInvite.isOwner(campId);
+  if(!owner){
+    for(let i=0;i<3&&!owner;i++){
+      await new Promise(r=>setTimeout(r,800));
+      try{const s=await firebase.firestore().collection('campaigns').doc(campId).get();const o=s.exists?(s.data().ownerUid||null):null;
+        owner=!o||o===GCCAuth.getUser().uid;if(o&&o!==GCCAuth.getUser().uid)break;}
+      catch(e){if(i===2)owner=!!localCamp;}
+    }
+  }
   if(!owner){
     // Player mode: fetch shared campaign data from Firestore
     console.log('[GCC] Player mode — fetching shared campaign data');
