@@ -1,4 +1,5 @@
-// adnd-party-hud.js v0.2.0 — 2026-12-07
+// adnd-party-hud.js v0.2.1 — 2026-12-07
+// v0.2.1: planning and setting off start from the leader's own date when it is later than the party's (time spent in town).
 // v0.2.0 (mockup board 7): the leader's bar — Set off, Enter, Plan route, Pace, Make camp, Invite — driving the map's
 //         journey engine at the slowest member's rate and mirroring each step into the party; invitations and joining
 //         from the world-map badge; a member's read-only mini sheet with Pass the crown; Enter Hommlet, the Moathouse
@@ -695,10 +696,10 @@ body.phud #phud-sheet.on { display:flex; }
         location.href = 'adnd-game.html?enter=1';
       } else if (b === 'plan'){
         H.toast('Click the hex the party should travel to.');
-        H.pick((c, r) => { H.planJourney(c, r, abs(), slowest()); });
+        H.pick((c, r) => { H.planJourney(c, r, Math.max(abs() || 0, myClock() || 0), slowest()); });
       } else if (b === 'setoff'){
         const r = routeInfo(); if (!r) return;
-        const ok = H.setOff(r.to.col, r.to.row, abs(), slowest());
+        const ok = H.setOff(r.to.col, r.to.row, Math.max(abs() || 0, myClock() || 0), slowest());
         if (!ok) return;
         (party.roster || []).forEach(id => { const c = cards[id]; if (id !== charId && c && (c.ready || c.wait)) P().clearReady(campId, partyId, id).catch(() => {}); });
         say('The party set off for ' + r.name + '.', 'note');

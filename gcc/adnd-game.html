@@ -186,6 +186,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
     <div style="display:flex;gap:6px">
       <button class="btn" data-open="char">Character <span class="k">C</span></button>
       <button class="btn" data-open="inv">Inventory <span class="k">I</span></button>
+      <button class="btn" data-open="party">Party <span class="k">P</span></button>
       <button class="btn" data-open="map">Map <span class="k">M</span></button>
       <button class="btn" data-open="spells">Spells <span class="k">B</span></button>
       <button class="btn" data-open="journal">Journal <span class="k">J</span></button>
@@ -213,6 +214,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
     </div>
     <div class="side">
       <div class="here" id="here"></div>
+      <div class="here" id="pty-here" style="display:none"></div>
       <div class="tabs" id="tabs"><button data-t="local" class="on">Local</button><button data-t="party">Party</button><button data-t="log">Log</button></div>
       <div class="feed" id="feed"></div>
       <div class="say"><label><span style="color:var(--tx3)" id="say-ch">Say</span><input type="text" id="say" placeholder="Speak to those nearby…"></label></div>
@@ -249,7 +251,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-road.js?v=3803f32b"></script>
 <script src="adnd-party.js?v=b7f394e0"></script>
 <script>
-// adnd-game.html v0.14.2 — 2026-12-07
+// adnd-game.html v0.15.0 — 2026-12-07
+// v0.15.0: parties wherever the character stands (adnd-party.js): Form a party, Join / Decline invitations, Invite from the
+//         campaign roster, Pass the crown and Leave in a Party window (P); the party's members under Here now; the Party
+//         tab is the party's chat and journal. A party formed or joined in a place stands in that place's world-map hex
+//         (Hommlet and the moathouse N4-96, the abbey two hexes east); the leader moves it from the world map.
 // v0.14.2: the party card carries a short sheet (abilities, alignment, armour, weapon, memorised spells, load) for the
 //         leader's mini sheet on the world map.
 // v0.14.1: the party card finds the character's campaign from the campaign rosters (adnd-party.js campaignOf).
@@ -727,6 +733,150 @@ function partyCardSoon(){clearTimeout(PCARD.timer);PCARD.timer=setTimeout(()=>pa
 setInterval(()=>partyCardSync(false),60000);
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{PCARD.char=null;partyCardSync(true);});
 
+// ── the party, wherever the character stands ──
+// The party's place is a world-map hex; a place in the game stands in its hex (Hommlet and the moathouse in N4-96, the
+// abbey two hexes east, GM Dec 2026). The leader moves the party from the world map.
+const SCENE_HEX={hommlet:'54,49',moathouse:'54,49',abbey:'56,49'};
+const PTY={camp:null,pid:null,party:null,cards:{},log:[],un:[],inv:[],char:null,busy:false};
+const pFirst=s=>String(s||'').split(' ')[0];
+function ptyHex(){return SCENE_HEX[SC]||(CUR&&SCENE_HEX[whereOf(CUR)])||null;}
+function ptyOn(){return typeof ADNDParty!=='undefined'&&!!ADNDParty.me();}
+function ptyStop(){PTY.un.forEach(u=>{try{u();}catch(e){}});PTY.un=[];PTY.pid=null;PTY.party=null;PTY.cards={};PTY.log=[];FEED.party=[];}
+async function ptyCheck(){
+  if(!CUR||!ptyOn())return;
+  try{
+    if(!(await ADNDParty.ready()))return;
+    if(PTY.char!==CUR._id){ptyStop();PTY.char=CUR._id;}
+    PTY.camp=await ADNDParty.campaignOf(CUR);
+    if(!PTY.camp){ptyRender();return;}
+    const pid=await ADNDParty.seatOf(PTY.camp,String(CUR._id));
+    if(pid){PTY.inv=[];if(pid!==PTY.pid)ptyWatch(pid);}
+    else{ptyStop();PTY.inv=await ADNDParty.invitesFor(PTY.camp,[String(CUR._id)]).catch(()=>[]);}
+  }catch(e){console.warn('party',e);}
+  ptyRender();
+}
+function ptyWatch(pid){
+  ptyStop();PTY.pid=pid;
+  PTY.un.push(ADNDParty.watch(PTY.camp,pid,s=>{
+    if(s.gone||(s.party&&!(s.party.members||{})[String(CUR._id)])){ptyStop();ptyRender();renderFeed();return;}
+    if(!s.party)return;
+    PTY.party=s.party;PTY.cards=s.cards||{};ptyFollow();ptyRender();
+  }));
+  PTY.un.push(ADNDParty.watchLog(PTY.camp,pid,rows=>{PTY.log=rows;ptyFeed();}));
+  PCARD.char=null;partyCardSync(true);
+}
+// The party's date is the character's when it is later; a day in camp heals (the world map shares the record of it).
+function ptyFollow(){
+  const p=PTY.party;if(!p||!CUR)return;
+  const t=p.clock&&+p.clock.abs;
+  if(Number.isFinite(t)&&t>absMin(getClock(CUR))){sj(clockKey(CUR),fromAbs(t));hud();}
+  const key='gcc-party-rested-'+PTY.pid+'-'+CUR._id,got=+p.rested||0;let had=null;try{had=localStorage.getItem(key);}catch(e){}
+  try{localStorage.setItem(key,String(got));}catch(e){}
+  if(had==null)return;const days=got-(+had);if(!(days>0))return;
+  const mx=+(CUR.hpMax||0),now=(CUR.hpCurrent!==''&&CUR.hpCurrent!=null)?+CUR.hpCurrent:mx;
+  if(now>-10&&now<mx){CUR.hpCurrent=Math.min(mx,now+days);saveChar(CUR);}
+  if(RET)restAllies(days);
+  logl('A day in camp with the party: you and your company heal '+days+' hp.');hud();
+}
+function ptyFeed(){
+  FEED.party=PTY.log.map(x=>{const d=Number.isFinite(x.abs)?'<span style="color:var(--tx4)">'+ESC(ADNDParty.dayText(x.abs))+'</span> · ':'';
+    return x.kind==='chat'?'<div>'+d+'<b style="color:var(--gold)">'+ESC(pFirst(x.name)||'Someone')+':</b> '+ESC(x.text)+'</div>':'<div class="sys">'+d+ESC(x.text)+'</div>';});
+  if(feedTab==='party')renderFeed();
+}
+const ptyLeader=()=>PTY.party&&PTY.party.leader;
+const ptyAmLeader=()=>!!PTY.party&&ptyLeader()===String(CUR._id);
+const ptyLeaderName=()=>pFirst((PTY.cards[ptyLeader()]||{}).name)||'The leader';
+function ptyNote(t){if(PTY.pid)return ADNDParty.say(PTY.camp,PTY.pid,String(CUR._id),CUR.characterName||'',t,'note',absMin(getClock(CUR))).catch(()=>{});return Promise.resolve();}
+const CROWN_SVG='<svg width="13" height="11" viewBox="0 0 14 12" aria-hidden="true" style="vertical-align:-1px"><path d="M1 3 l3 4 l3 -5 l3 5 l3 -4 l-1.2 8 h-9.6 z" fill="#e2b45c" stroke="#1b140c" stroke-width="1"/></svg>';
+function ptyRender(){
+  const el=$('pty-here');if(!el)return;
+  if(!ptyOn()||!PTY.camp){el.style.display='none';return;}
+  el.style.display='';
+  const SM='style="font-size:12px;color:var(--tx3)"',LK='style="color:var(--gold);cursor:pointer;text-decoration:underline"';
+  if(!PTY.pid){
+    const i=PTY.inv[0];
+    el.innerHTML='<span class="sc" '+SM+'>PARTY</span><br>'+(i?ESC(i.name||'A party')+' invites you. <span '+LK+' data-pty="join" data-v="'+ESC(i.partyId)+'">Join</span> · <span '+LK+' data-pty="decline" data-v="'+ESC(i.partyId)+'">Decline</span>'
+      :'<span style="color:var(--tx4)">You travel alone.</span> <span '+LK+' data-pty="form">Form a party</span>');
+  } else if(PTY.party){
+    const r=PTY.party.roster||[],me=String(CUR._id);
+    el.innerHTML='<span class="sc" '+SM+'>YOUR PARTY · '+r.length+'</span> <span '+SM+'>'+CROWN_SVG+' '+ESC(ptyAmLeader()?'You lead':ptyLeaderName()+' leads')+'</span>'+
+      r.filter(id=>id!==me).map(id=>{const c=PTY.cards[id]||{},away=ADNDParty.isAway(c);
+        return '<br><span style="color:'+(away?'var(--tx4)':'#8fd08f')+'">●</span> '+(id===ptyLeader()?CROWN_SVG+' ':'')+ESC(pFirst(c.name)||'Someone')+' <span '+SM+'>'+ESC((c.hp!=null?c.hp:'—')+'/'+(c.hpMax||'—'))+(c.ready?' · ready':'')+(away?' · away':'')+'</span>';}).join('')+
+      (r.length<2?'<br><span style="color:var(--tx4)">No one else yet.</span>':'')+' <br><span '+LK+' data-pty="win">Party window (P)</span>';
+  } else el.innerHTML='<span class="sc" '+SM+'>PARTY</span><br><span style="color:var(--tx4)">…</span>';
+  el.querySelectorAll('[data-pty]').forEach(b=>b.onclick=()=>ptyAct(b.dataset.pty,b.dataset.v));
+  if($('pty-win')&&win.classList.contains('on'))ptyWin();
+}
+function ptyCard(){const c=partyCardOf(CUR);c.seen=Date.now();return c;}
+async function ptyWin(){
+  if(!ptyOn()){winShell('Party','Sign in to play with others','<div class="empty">Parties need you to be signed in.</div>','<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',420);bindClose();return;}
+  if(!PTY.camp){winShell('Party','','<div class="empty" id="pty-win">This character is not on a campaign roster. Add it on the campaign page to play with others.</div>','<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',420);bindClose();return;}
+  const B='class="btn"';let body='<div id="pty-win"></div>',sub='',foot='';
+  if(!PTY.pid){
+    sub='You travel alone';
+    body+=PTY.inv.length?PTY.inv.map(i=>'<div class="row" style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="flex:1">'+ESC(i.name||'A party')+' invites you.</span><button '+B+' data-pty="join" data-v="'+ESC(i.partyId)+'">Join</button><button '+B+' data-pty="decline" data-v="'+ESC(i.partyId)+'">Decline</button></div>').join(''):'<div class="empty" style="margin-bottom:8px">No invitations.</div>';
+    body+='<div style="font-size:13px;color:var(--tx3);line-height:1.4">Form a party here and lead it: invite other players\' characters, and set off together from the world map. Your henchmen and hirelings come with you.</div>';
+    foot='<div class="win-f"><button '+B+' data-pty="form">Form a party</button><button '+B+' style="margin-left:auto" data-close>Close</button></div>';
+  } else if(PTY.party){
+    const p=PTY.party,r=p.roster||[],me=String(CUR._id),lead=ptyAmLeader();
+    sub=lead?'You lead':ptyLeaderName()+' leads';
+    body+=r.map(id=>{const c=PTY.cards[id]||{},away=ADNDParty.isAway(c);
+      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--brd3)"><span style="flex:1">'+(id===p.leader?CROWN_SVG+' ':'')+'<b>'+ESC(c.name||'Someone')+'</b> <span style="font-size:12px;color:var(--tx3)">'+ESC([cap(c.cls)+(c.level?' '+c.level:''),c.player?'Player · '+c.player:'',(c.hp!=null?c.hp:'—')+'/'+(c.hpMax||'—')+' hp',id===me?'you':away?'away':'online',c.ready?'ready':''].filter(Boolean).join(' · '))+'</span></span>'+
+        (lead&&id!==me?'<button '+B+' data-pty="crown" data-v="'+ESC(id)+'">Pass the crown</button>':'')+'</div>';}).join('');
+    const F=ADNDParty.followerRows(PTY.cards,r);
+    if(F.length)body+='<div class="cat" style="margin-top:10px">FOLLOWERS</div>'+F.map(x=>'<div style="font-size:13px;padding:2px 0">'+ESC(x.name)+' <span style="font-size:12px;color:var(--tx3)">'+ESC((x.type==='henchman'?x.role:x.roleLine)+' · '+x.sub)+'</span></div>').join('');
+    if(lead)body+='<div class="cat" style="margin-top:12px">INVITE</div><div id="pty-roster" style="font-size:13px;color:var(--tx3)">Looking up the campaign roster…</div>';
+    body+='<div style="font-size:12px;color:var(--tx4);margin-top:10px">'+(p.journey?'The party is on the road to '+ESC(p.journey.toName||'its destination')+'.':'The party travels from the world map; the leader sets off.')+'</div>';
+    foot='<div class="win-f"><a class="btn" href="greyhawk-map.html">World map</a><button '+B+' data-pty="leave">Leave the party</button><button '+B+' style="margin-left:auto" data-close>Close</button></div>';
+  }
+  winShell('Party',sub,body,foot,'',460);bindClose();
+  win.querySelectorAll('[data-pty]').forEach(b=>b.onclick=()=>ptyAct(b.dataset.pty,b.dataset.v,b));
+  if(PTY.pid&&ptyAmLeader()){
+    try{
+      const [ros,open]=await Promise.all([ADNDParty.roster(PTY.camp),ADNDParty.invitations(PTY.camp,PTY.pid)]);
+      const el=$('pty-roster');if(!el)return;
+      const inP=(PTY.party&&PTY.party.members)||{},pend={};open.forEach(i=>{pend[i.charId]=1;});
+      const L=ros.filter(x=>!inP[x.charId]);
+      el.innerHTML=L.length?L.map(x=>'<div style="display:flex;align-items:center;gap:8px;padding:4px 0"><span style="flex:1;color:var(--tx)"><b>'+ESC(x.name)+'</b> <span style="font-size:12px;color:var(--tx3)">'+ESC([cap(x.cls)+(x.level?' '+x.level:''),x.player].filter(Boolean).join(' · '))+'</span></span>'+
+        (pend[x.charId]?'<span style="font-size:12px;color:var(--gold)">Invited</span><button class="btn" data-pty="withdraw" data-v="'+ESC(x.charId)+'">Withdraw</button>':'<button class="btn" data-pty="invite" data-v="'+ESC(x.charId)+'" data-uid="'+ESC(x.uid)+'" data-name="'+ESC(x.name)+'">Invite</button>')+'</div>').join(''):'Everyone on the roster is already in the party.';
+      el.querySelectorAll('[data-pty]').forEach(b=>b.onclick=()=>ptyAct(b.dataset.pty,b.dataset.v,b));
+    }catch(e){const el=$('pty-roster');if(el)el.textContent='Could not read the campaign roster.';}
+  }
+}
+async function ptyAct(a,v,btn){
+  if(a==='win'){ptyWin();return;}
+  if(PTY.busy)return;PTY.busy=true;
+  const id=String(CUR._id),nm=pFirst(CUR.characterName)||'Someone';
+  try{
+    if(a==='form'){
+      const hex=ptyHex();if(!hex){toast('Form a party in a town or dungeon, or on the world map.');return;}
+      const pid=await ADNDParty.form(PTY.camp,id,{at:{hex},clockAbs:absMin(getClock(CUR)),card:ptyCard()});
+      await ADNDParty.say(PTY.camp,pid,id,CUR.characterName||'','The party formed in '+SCENES[SC].name.replace(/^The /,'the ')+'. '+nm+' leads.','note',absMin(getClock(CUR)));
+      try{localStorage.removeItem('gh-phud-off');}catch(e){}
+      ptyWatch(pid);toast('You lead a party. Press P to invite others.');
+    }else if(a==='join'){
+      const got=await ADNDParty.load(PTY.camp,v);
+      if(!got){PTY.inv=PTY.inv.filter(i=>i.partyId!==v);toast('That party has disbanded.');return;}
+      if(got.party.journey){toast('That party is on the road. Join when it stops.');return;}
+      const h=got.party.at&&got.party.at.hex;
+      if(h&&h!==ptyHex()){toast('That party is somewhere else. Meet it there to join.');return;}
+      const joined=await ADNDParty.join(PTY.camp,v,id,{clockAbs:absMin(getClock(CUR)),card:ptyCard()});
+      await ADNDParty.say(PTY.camp,v,id,CUR.characterName||'',nm+' joined the party.','note',joined&&joined.clock?joined.clock.abs:null);
+      ptyWatch(v);toast('You joined the party.');
+    }else if(a==='decline'){await ADNDParty.decline(PTY.camp,v,id);PTY.inv=PTY.inv.filter(i=>i.partyId!==v);}
+    else if(a==='invite'){await ADNDParty.invite(PTY.camp,PTY.pid,v,btn.dataset.uid,nm+"'s party");ptyNote(nm+' invited '+pFirst(btn.dataset.name)+' to join the party.');}
+    else if(a==='withdraw'){await ADNDParty.decline(PTY.camp,PTY.pid,v);}
+    else if(a==='crown'){await ADNDParty.passLead(PTY.camp,PTY.pid,v);ptyNote(nm+' passed the crown to '+pFirst((PTY.cards[v]||{}).name)+'.');}
+    else if(a==='leave'){
+      if(GCCDialog.confirm&&!(await GCCDialog.confirm('Leave the party?',ptyAmLeader()&&(PTY.party.roster||[]).length>1?'The crown passes to the player who joined earliest.':'You will travel alone.')))return;
+      if((PTY.party.roster||[]).length>1)await ptyNote(nm+' left the party.');
+      await ADNDParty.leave(PTY.camp,PTY.pid,id);ptyStop();PTY.inv=[];renderFeed();toast('You left the party.');
+    }
+  }catch(e){console.warn('party',e);toast(/travelling/.test(String(e&&e.message))?'Not while the party is on the road.':'That did not go through. Try again.');}
+  finally{PTY.busy=false;ptyRender();if(win.classList.contains('on')&&$('pty-win'))ptyWin();}
+}
+if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{PTY.char=null;ptyCheck();});
+
 // ── HUD ──
 function hud(){
   partyCardSoon();
@@ -750,10 +900,10 @@ function hud(){
 let feedTab='local';const FEED={local:[],party:[],log:[]};
 function say(tab,html){FEED[tab].push(html);if(FEED[tab].length>200)FEED[tab].shift();if(tab===feedTab)renderFeed();
   if(CUR)sj('gcc-feed-'+CUR._id,{local:FEED.local.slice(-60),log:FEED.log.slice(-120)});}
-function renderFeed(){const f=$('feed');f.innerHTML=FEED[feedTab].length?FEED[feedTab].join(''):'<div class="sys">'+(feedTab==='party'?'You are not in a party.':'Nothing yet.')+'</div>';f.scrollTop=f.scrollHeight;}
+function renderFeed(){const f=$('feed');f.innerHTML=FEED[feedTab].length?FEED[feedTab].join(''):'<div class="sys">'+(feedTab==='party'?(PTY.pid?'Nothing said yet.':'You are not in a party. Press P to form one.'):'Nothing yet.')+'</div>';f.scrollTop=f.scrollHeight;}
 $('tabs').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;feedTab=b.dataset.t;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));$('say-ch').textContent=feedTab==='party'?'Party':'Say';renderFeed();};
 $('say').onkeydown=e=>{if(e.key!=='Enter')return;const v=e.target.value.trim();if(!v)return;e.target.value='';
-  if(feedTab==='party'){say('party','<div><b style="color:var(--gold)">You:</b> '+ESC(v)+'</div>');return;}
+  if(feedTab==='party'){if(!PTY.pid){toast('You are not in a party.');return;}ADNDParty.say(PTY.camp,PTY.pid,String(CUR._id),CUR.characterName||'',v,'chat',absMin(getClock(CUR))).catch(e=>{console.warn(e);toast('That did not reach the party.');});return;}
   say('local','<div><b style="color:var(--gold)">You:</b> '+ESC(v)+'</div>');};
 const nar=t=>say('local','<div class="nar">'+ESC(t)+'</div>');
 const logl=t=>say('log','<div class="sys">'+t+'</div>');
@@ -875,6 +1025,7 @@ document.addEventListener('keydown',e=>{
   if(CB){if(k===' '){e.preventDefault();const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
   if(k==='b'){openWin('spells');return;}
+  if(k==='p'){openWin('party');return;}
   if(k==='c')openWin('char');else if(k==='i')openWin('inv');else if(k==='m')openWin('map');else if(k==='j')openWin('journal');
   else if(k==='h'){follow=true;draw();}
   else if(k==='8'){const b=document.querySelector('[data-act="familiar"]');if(b&&b.style.display!=='none')b.click();}
@@ -2529,6 +2680,7 @@ function buyItem(it,p){
 }
 function openWin(kind){
   if(kind==='spells'){spellsWin();return;}
+  if(kind==='party'){$('w-menu').classList.remove('on');ptyWin();return;}
   $('w-menu').classList.remove('on');
   const c=CUR;
   if(kind==='char'){
@@ -2611,6 +2763,7 @@ async function enterWorld(id){
   const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
   resize();hud();renderFeed();
+  PTY.char=null;ptyCheck();
 }
 
 // ═══ SPELLS (OSRIC 3.0 PG ch. 5 spell lists, ch. 6 casting in combat) ═══
