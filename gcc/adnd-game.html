@@ -247,8 +247,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-retinue.js?v=eda9f41d"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-road.js?v=3803f32b"></script>
+<script src="adnd-party.js?v=0d3f2a25"></script>
 <script>
-// adnd-game.html v0.12.1 — 2026-12-06
+// adnd-game.html v0.14.0 — 2026-12-07
+// v0.14.0: a character in a party (adnd-party.js) keeps its party card current — hit points, armour class, movement after
+//         encumbrance, and its henchmen and hirelings — for the party frames and the slowest-member pace on the world map.
 // v0.13.1: the leave button on a road encounter returns to the world map (it looked for a way out of the scene instead).
 // v0.13.0: road encounters from the world map (adnd-road.js): a battlefield drawn from the hex's terrain, the monsters from the
 //         OSRIC bestiary (adnd-bestiary.js) at the encounter distance, Fight / Parley / Flee (DMG pursuit and evasion), lair
@@ -679,8 +682,47 @@ function drawMini(){
   mctx.font='700 12px Cinzel, serif';mctx.fillStyle='#f4ead2';mctx.textAlign='center';mctx.fillText('N',80,14);mctx.restore();
 }
 
+// ── party card (world map party frames) ──
+const PCARD={camp:null,char:null,pid:null,sig:'',at:0,timer:null};
+function partyCamp(c){return c&&(c._campaign||(()=>{try{return localStorage.getItem('gcc-active-campaign');}catch(e){return null;}})());}
+function followerCard(m){
+  let wage='';
+  if(m.kind==='soldier'&&R9.SOLDIERS[m.type])wage=(R9.SOLDIERS[m.type].wage/10)+' gp a month';
+  else if(R9.STANDARD[m.kind])wage=(R9.STANDARD[m.kind].monthly/10)+' gp a month';
+  let mv=120;try{mv=+aStat(m).move||120;}catch(e){}
+  return {name:m.name||'',kind:m.kind,role:roleOf(m),move:mv/10,hp:aHp(m),hpMax:aMax(m),wage};
+}
+function partyCardOf(c){
+  const hp=(c.hpCurrent!==''&&c.hpCurrent!=null)?+c.hpCurrent:+(c.hpMax||0);
+  const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null;
+  let move=null;try{move=moveRate();}catch(e){}
+  const card={name:c.characterName||'Unnamed',race:c.race||'',cls:c.characterClass||'',level:c.level||'',hp,hpMax:+(c.hpMax||0),ac:c.ac||'',
+    followers:party().map(followerCard),player:(u&&(u.displayName||(u.email||'').split('@')[0]))||''};
+  if(Number.isFinite(move))card.move=move;
+  if(isDead(c))card.status='dead';
+  return card;
+}
+async function partyCardSync(force){
+  const c=CUR;if(!c||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
+  const camp=partyCamp(c);if(!camp)return;
+  try{
+    if(!(await ADNDParty.ready()))return;
+    if(PCARD.char!==c._id||PCARD.camp!==camp){PCARD.char=c._id;PCARD.camp=camp;PCARD.pid=await ADNDParty.seatOf(camp,String(c._id));PCARD.sig='';}
+    if(!PCARD.pid)return;
+    const card=partyCardOf(c),sig=JSON.stringify(card);
+    if(!force&&sig===PCARD.sig&&Date.now()-PCARD.at<60000)return;
+    card.seen=Date.now();
+    await ADNDParty.setCard(camp,PCARD.pid,String(c._id),card);
+    PCARD.sig=sig;PCARD.at=Date.now();
+  }catch(e){console.warn('party card',e);if(/permission|not-found/i.test(String(e&&(e.code||e.message))))PCARD.pid=null;}
+}
+function partyCardSoon(){clearTimeout(PCARD.timer);PCARD.timer=setTimeout(()=>partyCardSync(false),3000);}
+setInterval(()=>partyCardSync(false),60000);
+if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{PCARD.char=null;partyCardSync(true);});
+
 // ── HUD ──
 function hud(){
+  partyCardSoon();
   const c=CUR,k=getClock(c),hp=(c.hpCurrent!==''&&c.hpCurrent!=null)?+c.hpCurrent:+(c.hpMax||0),mx=+(c.hpMax||0)||1;
   $('w-port').innerHTML=portHtml(c);$('w-name').textContent=c.characterName||'Unnamed';
   $('w-cls').textContent=cap(c.characterClass)+(c.level?' '+c.level:'');

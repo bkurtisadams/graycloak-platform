@@ -1,5 +1,10 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v28 adds what the party frames show: a card may carry the player's name,
+//   ready / wait and when its page was last seen; the leader's player writes
+//   the party's plan (where he means to go, before setting off); and
+//   parties/{id}/log/{entryId} holds the party journal and party chat,
+//   written by members as themselves, read by the campaign.
 // v27 reworks the parties for the GCC game, whose PCs live in each player's
 //   own store rather than as world-bound characters/ Actors: members are GCC
 //   character ids bound to the player who joined with them; an invitation
@@ -233,7 +238,7 @@ service cloud.firestore {
     // Browser updates touch only these fields.
     function partyClientUpdateOnly() {
       return isAuthed()
-        && partyAffects(['leader', 'roster', 'members', 'at', 'clock', 'journey', 'updatedAt'])
+        && partyAffects(['leader', 'roster', 'members', 'at', 'clock', 'journey', 'plan', 'updatedAt'])
         && stampOk(request.resource.data, 'updatedAt');
     }
 
@@ -309,14 +314,15 @@ service cloud.firestore {
         && request.resource.data.leader != resource.data.leader;
     }
 
-    // Only the leader's player moves the party: where it is, its date and the
-    // journey under way.
+    // Only the leader's player moves the party: where it is, its date, the
+    // journey under way and the plan.
     function validPartyMove() {
-      return partyAffects(['at', 'clock', 'journey', 'updatedAt'])
+      return partyAffects(['at', 'clock', 'journey', 'plan', 'updatedAt'])
         && isLeaderPlayer()
         && partyClockForward()
         && (!('at' in request.resource.data) || request.resource.data.at is map)
-        && (request.resource.data.get('journey', null) == null || request.resource.data.journey is map);
+        && (request.resource.data.get('journey', null) == null || request.resource.data.journey is map)
+        && (request.resource.data.get('plan', null) == null || request.resource.data.plan is map);
     }
 
     // The last PC's player disbands the party, freeing his seat in the batch.
@@ -337,7 +343,8 @@ service cloud.firestore {
     // What a member's card may carry: enough for party frames and the pace.
     function validPartyCard(charId) {
       return request.resource.data.keys().hasOnly([
-          'uid', 'name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'followers', 'status', 'updatedAt'
+          'uid', 'name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'followers', 'status',
+          'player', 'ready', 'wait', 'seen', 'updatedAt'
         ])
         && request.resource.data.get('uid', '') is string
         && (!('followers' in request.resource.data)
@@ -443,6 +450,25 @@ service cloud.firestore {
             && (resource.data.uid == request.auth.uid
                 || isCampaignOwner(campaignId) || isGM()
                 || isPartyLeaderPlayer(campaignId, partyId));
+        }
+
+        // The party journal (notes) and party chat, each entry written by a
+        // member's player as himself, for one of his own PCs in the party.
+        match /log/{entryId} {
+          allow read: if isPartyViewer(campaignId);
+          allow create: if isAuthed()
+            && request.resource.data.keys().hasOnly(['kind', 'uid', 'charId', 'name', 'text', 'abs', 'ts'])
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.kind in ['chat', 'note']
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 500
+            && request.resource.data.ts is number
+            && exists(partyPath(campaignId, partyId))
+            && get(partyPath(campaignId, partyId)).data.members
+                 .get(request.resource.data.get('charId', ''), '') == request.auth.uid;
+          allow update: if false;
+          allow delete: if isCampaignOwner(campaignId) || isGM();
         }
       }
 

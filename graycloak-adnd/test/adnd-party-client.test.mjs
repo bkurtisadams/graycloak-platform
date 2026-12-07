@@ -56,3 +56,39 @@ test('leader and travelling checks', () => {
   assert.equal(P.travelling(party), false);
   assert.equal(P.travelling(Object.assign({ journey: { to: '12,7' } }, party)), true);
 });
+
+test('Greyhawk dates from the game clock', () => {
+  const abs = (569 * 364 + 347) * 1440 + 9 * 60;
+  assert.equal(P.dateText(abs), 'Sunsebb 12, 569 CY');
+  assert.equal(P.dayText(abs), 'Sunsebb 12');
+  assert.equal(P.partOfDay(abs), 'morning');
+  assert.equal(P.dayText(569 * 364 * 1440), 'Needfest 1');
+  assert.deepEqual(P.fromAbs(abs), { year: 569, doy: 347, min: 540 });
+});
+
+test('a player is away when his page has not been seen for three minutes', () => {
+  const now = 1_000_000;
+  assert.equal(P.isAway({ seen: now - 60_000 }, now), false);
+  assert.equal(P.isAway({ seen: now - 4 * 60_000 }, now), true);
+  assert.equal(P.isAway({}, now), true);
+});
+
+test('party frames list henchmen one by one and group hirelings under their PC', () => {
+  const cards = {
+    t: { name: 'Testor of Hommlet', followers: [
+      { name: 'Jorn', kind: 'henchman', role: 'Fighter 1', hp: 7, hpMax: 10 },
+      { name: 'Aldo', kind: 'soldier', role: 'Man-at-arms', hp: 5, hpMax: 6, wage: '2 gp a month' },
+      { name: 'Brin', kind: 'soldier', role: 'Man-at-arms', hp: 4, hpMax: 5, wage: '2 gp a month' },
+      { name: 'Wat', kind: 'porter', role: 'Porter', hp: 3, hpMax: 3 },
+    ] },
+    m: { name: 'Mirela Ashwood' },
+  };
+  const rows = P.followerRows(cards, ['t', 'm']);
+  assert.deepEqual(rows.map(r => [r.name, r.sub]), [
+    ['Jorn', 'Henchman of Testor'],
+    ['Man-at-arms \u00d72', 'Hired by Testor \u00b7 2 gp a month'],
+    ['Wat', 'Hired by Testor'],
+  ]);
+  assert.equal(rows[1].hp, 9);
+  assert.equal(rows[1].hpMax, 11);
+});

@@ -4820,6 +4820,7 @@ function applyTransform(){
   if (window.GCCSubhexEdit && subhexShown) GCCSubhexEdit.viewChanged();
   document.getElementById('zoom-display').textContent=Math.round(state.zoom*100)+'%';
   if (typeof scheduleSubhexLayer === 'function' && (subhexShown || subhexWanted())) scheduleSubhexLayer();
+  if (window.GHPartyHUD) GHPartyHUD.viewChanged();
 }
 function clampPan(){
   const w=document.getElementById('map-wrap');
@@ -5857,7 +5858,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.11.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.12.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -5885,7 +5886,11 @@ window.addEventListener('load',init);
     if(pc){
       var hp=(pc.hpCurrent!=null&&pc.hpMax!=null)?(pc.hpCurrent+'/'+pc.hpMax+' hp'):null;
       var sub=[pc.race,((pc.characterClass||'')+(pc.level?' '+pc.level:'')).trim(),hp].filter(Boolean).join(' \u00b7 ');
-      el.innerHTML='<span class="gab-dot">\u25b6</span><span class="gab-name">'+esc(pc.characterName||'Adventurer')+'</span>'+(sub?'<span class="gab-sub">'+esc(sub)+'</span>':'')+'<span class="gab-switch gab-journey">\ud83e\udded Journey</span><a class="gab-switch" href="play.html">Switch</a>';
+      var H=window.GHPartyHUD;
+      var partyLink=H&&H.inParty()?'<span class="gab-switch gab-party" title="Back to the party view">Party view</span>':H&&H.canForm()?'<span class="gab-switch gab-form" title="Start a party with this character as its leader">Form a party</span>':'';
+      el.innerHTML='<span class="gab-dot">\u25b6</span><span class="gab-name">'+esc(pc.characterName||'Adventurer')+'</span>'+(sub?'<span class="gab-sub">'+esc(sub)+'</span>':'')+'<span class="gab-switch gab-journey">\ud83e\udded Journey</span>'+partyLink+'<a class="gab-switch" href="play.html">Switch</a>';
+      var pv=el.querySelector('.gab-party'); if(pv) pv.onclick=function(){ H.resume(); };
+      var fp=el.querySelector('.gab-form'); if(fp) fp.onclick=function(){ fp.textContent='Forming\u2026'; H.form(); };
       var jl=el.querySelector('.gab-journey');
       if(jl) jl.onclick=function(){
         var sp=document.getElementById('side-panel');
@@ -5899,10 +5904,44 @@ window.addEventListener('load',init);
     el.style.display='flex';
   }
   function go(){ badge(readActive()); }
+  window.GHBadge=go;
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',go); else go();
   window.addEventListener('gcc-sync-ready',go);
   window.addEventListener('gcc-encounter-applied',go);
 })();
+</script>
+<script src="adnd-class-data.js?v=78b979a4"></script>
+<script src="adnd-party.js?v=0d3f2a25"></script>
+<script src="adnd-party-hud.js?v=668a5437"></script>
+<script>
+// The party view (adnd-party-hud.js) works the map through this.
+window.GHMapHost = {
+  activePC: () => window.GCC_ACTIVE_PC || null,
+  svg: () => document.getElementById('hex-svg'),
+  stagePos: (c, r) => { const m = hexCenterDisplay(c, r); return mapToStage(m.x, m.y); },
+  toScreen: (x, y) => { const w = document.getElementById('map-wrap').getBoundingClientRect(); return { x: w.left + state.panX + x * state.zoom, y: w.top + state.panY + y * state.zoom }; },
+  zoomLevel: () => state.zoom,
+  pxPerMile: () => rowStep() * state.zoom / 30,
+  zoom: f => doZoom(f),
+  focus: () => focusParty(0.6),
+  relayout: () => { clampPan(); applyTransform(); },
+  setParty: (c, r) => {
+    if (state.partyCol === c && state.partyRow === r) return;
+    state.partyCol = c; state.partyRow = r;
+    savePartyPos(c, r); revealFogAtParty(c, r); updatePartyMarker();
+  },
+  partyHex: () => ({ col: state.partyCol, row: state.partyRow }),
+  distance: (c1, r1, c2, r2) => hexDistance(c1, r1, c2, r2),
+  hexId: (c, r) => hexIdStr(c, r),
+  terrain: (c, r) => { const k = getHexTerrain(c, r), t = TERRAIN[k] || {}; return { key: k, label: t.label || k, difficulty: String(t.difficulty || 'normal').replace('_', '-') }; },
+  onRoad: (c, r) => typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(c, r).length > 0,
+  landmark: (c, r) => { const lm = typeof GCCLandmarks !== 'undefined' ? GCCLandmarks.getByHex(c, r) : null; return lm ? lm.name : null; },
+  area: (c, r) => nearestAreaName(c, r),
+  hexName: (c, r) => GHMapHost.landmark(c, r) || nearestAreaName(c, r) || hexIdStr(c, r),
+  toast: msg => showToast(msg),
+  badge: () => { if (window.GHBadge) window.GHBadge(); },
+};
+GHPartyHUD.init(GHMapHost);
 </script>
 </body>
 </html>

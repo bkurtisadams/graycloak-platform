@@ -1,0 +1,604 @@
+// adnd-party-hud.js v0.1.0 — 2026-12-07
+// The world map's party view (mockup board 8): game header, your unit frame, party frames, the leader's plan, the march,
+// where you are, the party journal and chat, and the travel bar; the party token with the leader's crown on the map.
+// Shown on greyhawk-map.html when the active character is in a party (gcc/adnd-party.js). The page hands over its map
+// through window.GHMapHost. The leader's travel controls come in the next build; the party moves when he says so.
+
+const GHPartyHUD = (function(){
+  'use strict';
+
+  const P = () => window.ADNDParty;
+  const OFF_KEY = 'gh-phud-off';
+  const CROWN = '<svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true"><path d="M1 3 l3 4 l3 -5 l3 5 l3 -4 l-1.2 8 h-9.6 z" fill="#e2b45c" stroke="#1b140c" stroke-width="1"></path></svg>';
+  const NS = 'http://www.w3.org/2000/svg';
+
+  let H = null, pc = null, campId = null, charId = null, partyId = null;
+  let party = null, cards = {}, log = [], others = [];
+  let unsubs = [], beat = null, tab = 'journal', framesOpen = true, started = false, lastAbs = null, gm = false;
+
+  const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+  const $ = id => document.getElementById(id);
+  const first = s => String(s || '').split(' ')[0];
+  const cap = s => s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : '';
+  const uid = () => P() && P().me();
+  const isOff = () => { try { return localStorage.getItem(OFF_KEY) === '1'; } catch (e) { return false; } };
+
+  // ── styles ──
+  function css(){
+    if ($('phud-css')) return;
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+SC:wght@500;700&display=swap';
+    document.head.appendChild(l);
+    const s = document.createElement('style');
+    s.id = 'phud-css';
+    s.textContent = `
+body.phud #topbar, body.phud #side-panel, body.phud #legend, body.phud #coords, body.phud #gcc-active-badge, body.phud #party-marker { display:none !important; }
+body.phud #map-wrap { top:calc(var(--gcc-bar-h) + 52px); right:340px; bottom:74px; background:#3f6b80; }
+#phud-head, #phud-right, #phud-bar, #phud-left, #phud-plan, #phud-zoom, #phud-scale, #phud-route, #phud-menu { display:none; }
+body.phud #phud-head, body.phud #phud-right, body.phud #phud-bar, body.phud #phud-left, body.phud #phud-zoom, body.phud #phud-scale { display:flex; }
+body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
+#phud-head, #phud-right, #phud-bar, #phud-left, #phud-plan, #phud-zoom, #phud-scale, #phud-route, #phud-menu { font-family:Alegreya,serif; color:#eadfc6; user-select:none; }
+#phud-head { position:fixed; z-index:120; top:var(--gcc-bar-h); left:0; right:0; height:52px; box-sizing:border-box; align-items:center; gap:16px; padding:0 16px; background:linear-gradient(180deg,#241c13,#17120d); border-bottom:1px solid #6b5230; }
+#phud-head .t { display:flex; flex-direction:column; gap:1px; }
+#phud-head .t b { font-family:Cinzel,serif; font-weight:700; font-size:16px; letter-spacing:1px; color:#f4ead2; }
+#phud-head .t span { font-size:13px; color:#b9a888; }
+#phud-head .btns { margin-left:auto; display:flex; gap:6px; }
+.phud-btn { font-family:Alegreya,serif; font-size:13px; color:#eadfc6; background:#2a2117; border:1px solid #6b5230; border-radius:3px; padding:6px 10px; cursor:pointer; }
+.phud-btn:hover { border-color:#e2b45c; }
+.phud-btn.on { background:#4a3720; border-color:#e2b45c; }
+.phud-btn .k { color:#a8977a; }
+#phud-menu-btn { width:34px; font-size:16px; padding:0; }
+#phud-menu { position:fixed; z-index:400; flex-direction:column; min-width:220px; background:#1a1208; border:1px solid #e2b45c; border-radius:4px; padding:6px 0; box-shadow:0 8px 24px rgba(0,0,0,.6); }
+#phud-menu.on { display:flex; }
+#phud-menu button { all:unset; cursor:pointer; padding:7px 14px; font-size:14px; color:#eadfc6; }
+#phud-menu button:hover { background:rgba(226,180,92,.15); color:#fff3c8; }
+#phud-left { position:fixed; z-index:110; left:14px; top:calc(var(--gcc-bar-h) + 66px); width:290px; flex-direction:column; gap:8px; max-height:calc(100vh - var(--gcc-bar-h) - 170px); overflow:auto; }
+#phud-unit { all:unset; box-sizing:border-box; cursor:pointer; display:flex; gap:10px; align-items:center; padding:10px; background:rgba(20,15,10,.94); border:1px solid #8a6a3a; border-radius:4px; box-shadow:0 6px 18px rgba(0,0,0,.45); }
+#phud-unit:hover { border-color:#e2b45c; }
+.phud-port { position:relative; flex-shrink:0; border-radius:50%; background:#3d3328; display:flex; align-items:center; justify-content:center; font-family:Cinzel,serif; color:#f4ead2; overflow:visible; }
+.phud-port img { width:100%; height:100%; border-radius:50%; object-fit:cover; }
+.phud-port.big { width:54px; height:54px; border:2px solid #e2b45c; background:#4a3720; font-size:24px; color:#e2b45c; }
+.phud-port.sm { width:30px; height:30px; border:2px solid #cdbf9f; font-size:13px; }
+.phud-port.sm.f { border-color:#8a7a5a; }
+.phud-port .cr { position:absolute; top:-7px; left:6px; }
+.phud-col { flex:1; display:flex; flex-direction:column; gap:4px; min-width:0; }
+.phud-hp { height:13px; border-radius:2px; background:#3a1612; border:1px solid #5c2a22; position:relative; }
+.phud-hp i { position:absolute; top:0; bottom:0; left:0; background:linear-gradient(180deg,#c9473a,#8e2a20); }
+.phud-hp span { position:absolute; inset:0; font-size:9px; line-height:12px; text-align:center; color:#fff; font-weight:700; }
+.phud-hp.sm { height:9px; }
+.phud-hp.sm span { line-height:8px; }
+.phud-xp { height:5px; border-radius:2px; background:#3a1612; border:1px solid #5c2a22; position:relative; }
+.phud-xp i { position:absolute; top:0; bottom:0; left:0; background:linear-gradient(180deg,#e2b45c,#a77b2d); }
+.phud-stats { display:flex; gap:12px; font-size:12px; color:#cdbf9f; }
+.phud-stats b { color:#f4ead2; }
+#phud-frames { background:rgba(20,15,10,.9); border:1px solid #6b5230; border-radius:4px; padding:8px; display:flex; flex-direction:column; gap:6px; }
+.phud-sc { display:flex; align-items:center; gap:6px; font-family:'Alegreya SC',serif; font-size:12px; letter-spacing:1.5px; color:#a8977a; }
+.phud-sc .r { margin-left:auto; font-family:Alegreya,serif; letter-spacing:0; font-size:12px; color:#cdbf9f; display:flex; align-items:center; gap:4px; }
+.phud-fr { box-sizing:border-box; width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; background:rgba(20,15,10,.9); border:1px solid #4a3a24; border-radius:3px; }
+.phud-fr .n { display:flex; align-items:baseline; gap:6px; }
+.phud-fr .n b { font-size:13px; color:#f4ead2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.phud-fr .n .c { font-size:11px; color:#a8977a; white-space:nowrap; }
+.phud-fr .n .s { margin-left:auto; font-size:11px; white-space:nowrap; }
+.phud-fr .sub { font-size:11px; color:#8f8066; }
+.phud-fr .col { gap:3px; }
+.phud-on { color:#8fd08f; } .phud-away { color:#a8977a; }
+.phud-tag { font-size:11px; color:#e2b45c; }
+#phud-plan { position:fixed; z-index:110; left:318px; top:calc(var(--gcc-bar-h) + 66px); width:330px; box-sizing:border-box; background:rgba(20,15,10,.96); border:1px solid #8a6a3a; border-radius:4px; padding:10px 12px; flex-direction:column; gap:6px; box-shadow:0 8px 24px rgba(0,0,0,.5); }
+#phud-plan .a { font-size:14px; color:#f4ead2; } #phud-plan .b { font-size:13px; color:#a8977a; }
+#phud-zoom { position:fixed; z-index:110; right:354px; top:calc(var(--gcc-bar-h) + 66px); flex-direction:column; gap:6px; }
+#phud-zoom button { width:36px; height:36px; font-size:17px; color:#eadfc6; background:rgba(20,15,10,.9); border:1px solid #6b5230; border-radius:3px; cursor:pointer; }
+#phud-zoom button:hover { border-color:#e2b45c; }
+#phud-scale { position:fixed; z-index:110; left:16px; bottom:90px; background:rgba(239,230,198,.9); border:1px solid #6b5230; border-radius:3px; padding:8px 26px 18px 12px; }
+#phud-scale .bar { position:relative; height:6px; border:1px solid #1b140c; }
+#phud-scale .bar i { position:absolute; top:0; height:6px; }
+#phud-scale .bar span { position:absolute; top:9px; transform:translateX(-50%); font-size:11px; color:#1b140c; white-space:nowrap; }
+#phud-route { position:fixed; z-index:105; transform:translate(-50%,-50%); background:rgba(20,15,10,.92); border:1px solid #e2b45c; border-radius:3px; padding:5px 10px; font-size:13px; color:#f4ead2; white-space:nowrap; pointer-events:none; }
+#phud-right { position:fixed; z-index:115; top:calc(var(--gcc-bar-h) + 52px); right:0; bottom:74px; width:340px; box-sizing:border-box; background:#17120d; border-left:1px solid #6b5230; flex-direction:column; min-height:0; }
+#phud-right .sec { padding:12px 16px; border-bottom:1px solid #3a2d1c; }
+#phud-right .sec .phud-sc { margin-bottom:6px; }
+.phud-kv { display:flex; justify-content:space-between; gap:12px; font-size:13px; padding:2px 0; }
+.phud-kv span:first-child { color:#a8977a; } .phud-kv span:last-child { color:#f4ead2; text-align:right; }
+#phud-logbox { flex:1; display:flex; flex-direction:column; min-height:0; padding:12px 16px; gap:8px; }
+#phud-tabs { display:flex; gap:4px; }
+#phud-log { flex:1; display:flex; flex-direction:column; gap:6px; font-size:13px; line-height:1.35; color:#cdbf9f; overflow:auto; min-height:0; }
+#phud-log .d { color:#8f8066; } #phud-log b { color:#f4ead2; }
+#phud-say { display:flex; flex-direction:column; gap:4px; font-size:12px; color:#a8977a; }
+#phud-say input { font-family:Alegreya,serif; font-size:13px; color:#eadfc6; background:#0f0c09; border:1px solid #6b5230; border-radius:3px; padding:7px 8px; outline:none; }
+#phud-say input:focus { border-color:#e2b45c; }
+#phud-bar { position:fixed; z-index:120; left:0; right:0; bottom:0; height:74px; box-sizing:border-box; background:linear-gradient(180deg,#1d1711,#120e0a); border-top:1px solid #6b5230; align-items:center; justify-content:center; gap:8px; padding:0 16px; }
+#phud-bar .who { display:flex; align-items:center; gap:8px; font-size:14px; color:#cdbf9f; margin-right:12px; }
+.phud-big { height:54px; font-family:Cinzel,serif; font-weight:700; font-size:13px; letter-spacing:1px; color:#eadfc6; background:#2a2117; border:1px solid #6b5230; border-radius:3px; padding:0 14px; cursor:pointer; }
+.phud-big:hover { border-color:#e2b45c; }
+.phud-big.gold { color:#1b140c; background:linear-gradient(180deg,#f0c873,#c8913a); border-color:#f6dca0; padding:0 18px; }
+.phud-big.on { background:#4a3720; border-color:#e2b45c; color:#f4ead2; }
+#phud-token text { font-family:Cinzel,serif; }
+`;
+    document.head.appendChild(s);
+  }
+
+  // ── DOM ──
+  function build(){
+    if ($('phud-head')) return;
+    const add = html => { const d = document.createElement('div'); d.innerHTML = html.trim(); const el = d.firstChild; document.body.appendChild(el); return el; };
+    add(`<div id="phud-head"><div class="t"><b>The Flanaess · World map</b><span id="phud-date"></span></div>
+      <div class="btns">
+        <button type="button" class="phud-btn" data-k="c">Character <span class="k">C</span></button>
+        <button type="button" class="phud-btn" data-k="i">Inventory <span class="k">I</span></button>
+        <button type="button" class="phud-btn" data-k="p">Party <span class="k">P</span></button>
+        <button type="button" class="phud-btn on" data-k="m">Map <span class="k">M</span></button>
+        <button type="button" class="phud-btn" data-k="j">Journal <span class="k">J</span></button>
+        <button type="button" class="phud-btn" id="phud-menu-btn" aria-label="Game menu">≡</button>
+      </div></div>`);
+    add(`<div id="phud-menu" role="menu">
+      <button type="button" data-m="game">Back to the game</button>
+      <button type="button" data-m="sheet">Character sheet</button>
+      <button type="button" data-m="gm">GM map tools</button>
+      <button type="button" data-m="corner">Campaign Corner</button></div>`);
+    add(`<div id="phud-left"><button type="button" id="phud-unit" aria-label="Open your character sheet"></button><div id="phud-frames"></div></div>`);
+    add(`<div id="phud-plan"></div>`);
+    add(`<div id="phud-zoom"><button type="button" aria-label="Zoom in" data-z="in">+</button><button type="button" aria-label="Zoom out" data-z="out">−</button><button type="button" aria-label="Centre on the party" data-z="party">◎</button></div>`);
+    add(`<div id="phud-scale"><div class="bar"></div></div>`);
+    add(`<div id="phud-route"></div>`);
+    add(`<div id="phud-right">
+      <div class="sec"><div class="phud-sc">THE MARCH</div><div id="phud-march"></div></div>
+      <div class="sec"><div class="phud-sc">WHERE YOU ARE</div><div id="phud-where"></div></div>
+      <div id="phud-logbox">
+        <div id="phud-tabs"><button type="button" class="phud-btn on" data-t="journal">Journal</button><button type="button" class="phud-btn" data-t="chat">Party chat</button></div>
+        <div id="phud-log"></div>
+        <label id="phud-say">Say to the party<input type="text" id="phud-say-in" placeholder="Type and press Enter" maxlength="500"></label>
+      </div></div>`);
+    add(`<div id="phud-bar"></div>`);
+
+    $('phud-head').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); });
+    $('phud-menu-btn').addEventListener('click', e => { e.stopPropagation(); toggleMenu(); });
+    $('phud-menu').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) menu(b.dataset.m); });
+    document.addEventListener('click', e => { if (!e.target.closest('#phud-menu') && !e.target.closest('#phud-menu-btn')) $('phud-menu').classList.remove('on'); });
+    $('phud-unit').addEventListener('click', () => key('c'));
+    $('phud-zoom').addEventListener('click', e => {
+      const b = e.target.closest('[data-z]'); if (!b) return;
+      if (b.dataset.z === 'in') H.zoom(1.25); else if (b.dataset.z === 'out') H.zoom(0.8); else H.focus();
+    });
+    $('phud-tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) setTab(b.dataset.t); });
+    $('phud-say-in').addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      const t = e.target.value.trim(); if (!t) return;
+      e.target.value = '';
+      say(t, 'chat');
+      if (tab !== 'chat') setTab('chat');
+    });
+    $('phud-bar').addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (b) bar(b.dataset.b); });
+    window.addEventListener('keydown', e => {
+      if (!document.body.classList.contains('phud')) return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (['c', 'i', 'p', 'm', 'j', 'l'].includes(k)){ e.preventDefault(); e.stopImmediatePropagation(); key(k); }
+    }, true);
+  }
+
+  function toggleMenu(){
+    const m = $('phud-menu'), b = $('phud-menu-btn').getBoundingClientRect();
+    m.style.top = (b.bottom + 6) + 'px';
+    m.style.right = (window.innerWidth - b.right) + 'px';
+    m.querySelector('[data-m="gm"]').style.display = gm ? '' : 'none';
+    m.classList.toggle('on');
+  }
+
+  function menu(m){
+    $('phud-menu').classList.remove('on');
+    if (m === 'game') location.href = 'adnd-game.html?enter=1';
+    else if (m === 'sheet') key('c');
+    else if (m === 'corner') location.href = 'index.html';
+    else if (m === 'gm'){ try { localStorage.setItem(OFF_KEY, '1'); } catch (e) {} show(false); H.badge(); }
+  }
+
+  function key(k){
+    if (k === 'c' || k === 'i') location.href = 'adnd.html?id=' + encodeURIComponent(charId);
+    else if (k === 'p'){ framesOpen = !framesOpen; $('phud-frames').style.display = framesOpen ? '' : 'none'; headButtons(); }
+    else if (k === 'j'){ setTab('journal'); $('phud-say-in').focus(); }
+  }
+
+  function headButtons(){
+    document.querySelectorAll('#phud-head [data-k="p"]').forEach(b => b.classList.toggle('on', framesOpen));
+  }
+
+  function setTab(t){
+    tab = t;
+    document.querySelectorAll('#phud-tabs [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    renderLog();
+  }
+
+  function show(on){
+    const was = document.body.classList.contains('phud');
+    document.body.classList.toggle('phud', !!on);
+    if (was !== !!on){ try { H.relayout(); } catch (e) {} }
+    if (on) render();
+    drawToken();
+  }
+
+  // ── what the party shows ──
+  const myCard = () => cards[charId] || null;
+  const leaderId = () => party && party.leader;
+  const leaderCard = () => cards[leaderId()] || null;
+  const leaderName = () => first((leaderCard() || {}).name) || 'The leader';
+  const amLeader = () => !!party && leaderId() === charId;
+  const abs = () => party && party.clock && Number.isFinite(party.clock.abs) ? party.clock.abs : null;
+  const atHex = () => {
+    const h = party && party.at && party.at.hex;
+    const m = /^(\d+),(\d+)$/.exec(String(h || ''));
+    return m ? { col: +m[1], row: +m[2] } : null;
+  };
+  const alive = x => x && x.status !== 'dead' && !(Number.isFinite(+x.hp) && +x.hp <= 0 && x.hp !== '');
+  function bodies(){
+    let n = 0;
+    (party && party.roster || []).forEach(id => { const c = cards[id]; n++; if (c) (c.followers || []).forEach(f => { if (alive(f)) n++; }); });
+    return n;
+  }
+
+  function hpBar(hp, mx, sm){
+    const h = Number(hp), m = Number(mx) || 0;
+    const w = m > 0 && Number.isFinite(h) ? Math.max(0, Math.min(100, h / m * 100)) : 0;
+    const txt = (Number.isFinite(h) ? h : '—') + ' / ' + (m || '—');
+    return `<div class="phud-hp${sm ? ' sm' : ''}"><i style="width:${w}%"></i><span>${esc(txt)}</span></div>`;
+  }
+
+  function port(name, portrait, cls, crown){
+    const inner = portrait ? `<img src="${esc(portrait)}" alt="">` : esc(String(name || '?').charAt(0).toUpperCase());
+    return `<span class="phud-port ${cls}">${inner}${crown ? '<span class="cr">' + CROWN + '</span>' : ''}</span>`;
+  }
+
+  function xpFrac(c){
+    const tot = (+(c.xpTotal || 0)) + (+(c.xpTotal2 || 0)) + (+(c.xpTotal3 || 0));
+    let nx = +c.xpNextLevel || 0;
+    if (!nx && window.ADNDClassData && ADNDClassData.XP_TABLE){
+      const k = String(c.characterClass || '').toLowerCase().split('/')[0].trim().replace(/[\s-]+/g, '_');
+      const T = ADNDClassData.XP_TABLE[k], lv = +(c.level || 1);
+      nx = T && T[lv] != null ? T[lv] : 0;
+    }
+    return nx ? Math.max(0, Math.min(1, tot / nx)) : 0;
+  }
+
+  function gp(c){
+    const v = (+(c.wealthCP || 0)) / 100 + (+(c.wealthSP || 0)) / 10 + (+(c.wealthEP || 0)) / 2 + (+(c.wealthGP || 0)) + (+(c.wealthPP || 0)) * 5;
+    return Math.round(v * 100) / 100;
+  }
+
+  function hpOf(c){ return (c.hpCurrent !== '' && c.hpCurrent != null) ? +c.hpCurrent : +(c.hpMax || 0); }
+  const clsText = (cls, lv) => (cap(cls) + (lv ? ' ' + lv : '')).trim();
+
+  function renderUnit(){
+    const c = pc, card = myCard() || {};
+    const move = Number.isFinite(+card.move) && +card.move > 0 ? +card.move + '″' : '—';
+    $('phud-unit').innerHTML = port(c.characterName, c.portrait, 'big', amLeader())
+      + `<span class="phud-col"><span style="display:flex;align-items:baseline;gap:8px"><b style="font-family:Cinzel,serif;font-size:15px;color:#f4ead2">${esc(c.characterName || 'Unnamed')}</b><span style="font-size:12px;color:#a8977a">${esc(clsText(c.characterClass, c.level))}</span></span>`
+      + hpBar(hpOf(c), c.hpMax)
+      + `<div class="phud-xp"><i style="width:${Math.round(xpFrac(c) * 100)}%"></i></div>`
+      + `<span class="phud-stats"><span>AC <b>${esc(c.ac || '—')}</b></span><span><b>${esc(gp(c))}</b> gp</span><span>Move <b>${esc(move)}</b></span><span style="margin-left:auto;color:#8f8066">C · sheet</span></span></span>`;
+  }
+
+  function renderFrames(){
+    const roster = (party && party.roster) || [];
+    const pcs = roster.filter(id => id !== charId);
+    pcs.sort((a, b) => (a === leaderId() ? -1 : b === leaderId() ? 1 : roster.indexOf(a) - roster.indexOf(b)));
+    let h = `<div class="phud-sc">PARTY · ${bodies()}<span class="r">${CROWN} ${esc(amLeader() ? 'You lead' : leaderName() + ' leads')}</span></div>`;
+    pcs.forEach(id => {
+      const c = cards[id] || {}, lead = id === leaderId(), away = P().isAway(c);
+      const st = c.status === 'dead' ? '<span class="phud-away">● fallen</span>' : away ? '<span class="phud-away">● away</span>' : '<span class="phud-on">● online</span>';
+      const flag = c.ready ? ' · ready' : c.wait ? ' · asks to wait' : '';
+      h += `<div class="phud-fr">${port(c.name, null, 'sm', lead)}<span class="phud-col col"><span class="n"><b>${esc(c.name || 'Someone')}</b><span class="c">${esc(clsText(c.cls, c.level))}</span><span class="s">${st}</span></span>`
+        + hpBar(c.hp, c.hpMax, true)
+        + `<span class="sub">Player${c.player ? ' · ' + esc(c.player) : ''}${lead ? ' · leader' : ''}${esc(flag)}</span></span></div>`;
+    });
+    P().followerRows(cards, roster).forEach(r => {
+      const label = r.count > 1 ? String(r.count) : String(r.name || '?').charAt(0).toUpperCase();
+      h += `<div class="phud-fr"><span class="phud-port sm f">${esc(label)}</span><span class="phud-col col"><span class="n"><b>${esc(r.name)}</b><span class="c">${esc(r.type === 'henchman' ? r.role : r.roleLine)}</span><span class="s"></span></span>`
+        + hpBar(r.hp, r.hpMax, true) + `<span class="sub">${esc(r.sub)}</span></span></div>`;
+    });
+    if (!pcs.length && !P().followerRows(cards, roster).length) h += `<div class="phud-fr"><span class="sub">No one else yet. The leader invites other players' characters.</span></div>`;
+    $('phud-frames').innerHTML = h;
+  }
+
+  function pacePlan(){
+    const pace = P().pace(cards);
+    const here = atHex();
+    const road = here ? H.onRoad(here.col, here.row) : false;
+    const terr = here ? H.terrain(here.col, here.row) : null;
+    const per = pace ? P().milesPerDay(pace.move, road ? 'normal' : (terr && terr.difficulty) || 'normal') : null;
+    return { pace, road, terr, per };
+  }
+
+  function routeInfo(){
+    const pl = party && party.plan, a = atHex();
+    if (!pl || !pl.to || !a) return null;
+    const m = /^(\d+),(\d+)$/.exec(String(pl.to)); if (!m) return null;
+    const to = { col: +m[1], row: +m[2] };
+    const hexes = Number.isFinite(+pl.hexes) ? +pl.hexes : H.distance(a.col, a.row, to.col, to.row);
+    const miles = Number.isFinite(+pl.miles) ? +pl.miles : hexes * 30;
+    const pp = pacePlan();
+    const days = pp.per ? Math.ceil(miles / pp.per) : null;
+    return { to, hexes, miles, days, name: pl.toName || H.hexName(to.col, to.row) };
+  }
+
+  function renderPlan(){
+    const el = $('phud-plan'), pl = party && party.plan, r = routeInfo();
+    const on = !!(pl && r && !amLeader());
+    el.classList.toggle('on', on);
+    if (!on) return;
+    const how = pl.byRoad ? 'along the road' : 'across country';
+    el.innerHTML = `<div class="phud-sc">${CROWN}THE LEADER'S PLAN</div>`
+      + `<div class="a">${esc(leaderName())} will set off for ${esc(r.name)} ${how}, ${esc(String(pl.pace || 'normal').toLowerCase())} pace.</div>`
+      + `<div class="b">Mark yourself ready, or ask him to wait. The party moves when he says so.</div>`;
+  }
+
+  function kv(k, v){ return `<div class="phud-kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`; }
+
+  function renderMarch(){
+    const pp = pacePlan(), r = routeInfo(), j = party && party.journey;
+    let h = kv('Leader', amLeader() ? 'You' : leaderName());
+    h += kv('Heading for', j && j.toName ? j.toName : r ? r.name + ' · ' + r.miles + ' mi' + (party.plan.byRoad ? ' by road' : '') : '—');
+    h += kv('Pace', cap((party && party.plan && party.plan.pace) || 'normal') + (pp.pace ? ' · slowest is ' + pp.pace.move + '″' : ''));
+    h += kv('Per day', pp.per ? (Math.round(pp.per * 10) / 10) + ' mi ' + (pp.road ? 'on the road' : 'in ' + String((pp.terr && pp.terr.label) || 'the wilds').toLowerCase()) : '—');
+    h += kv('Today', j ? 'Day ' + (j.day || 1) + (Number.isFinite(+j.milesToday) && pp.per ? ' · ' + Math.round(+j.milesToday) + ' of ' + Math.round(pp.per) + ' mi' : '') : 'Not under way');
+    const fed = Object.values(cards).filter(c => Number.isFinite(+c.rations));
+    if (fed.length){ const lo = fed.reduce((a, b) => (+b.rations < +a.rations ? b : a)); h += kv('Rations', 'Fewest: ' + first(lo.name) + ', ' + lo.rations + ' day' + (+lo.rations === 1 ? '' : 's')); }
+    $('phud-march').innerHTML = h;
+  }
+
+  function renderWhere(){
+    const a = atHex();
+    if (!a){ $('phud-where').innerHTML = kv('Hex', '—'); return; }
+    const lm = H.landmark(a.col, a.row), t = H.terrain(a.col, a.row), area = H.area(a.col, a.row);
+    const roads = H.onRoad(a.col, a.row);
+    $('phud-where').innerHTML = kv('Hex', (lm ? lm + ' · ' : '') + H.hexId(a.col, a.row))
+      + kv('Terrain', ((t && t.label) || '—') + (area ? ' · ' + area : ''))
+      + kv('On a road', roads ? 'Yes' : 'No');
+  }
+
+  function renderLog(){
+    const box = $('phud-log'); if (!box) return;
+    const rows = log.filter(x => (tab === 'chat' ? x.kind === 'chat' : x.kind === 'note'));
+    if (!rows.length){ box.innerHTML = `<div class="d">${tab === 'chat' ? 'Nothing said yet.' : 'Nothing yet.'}</div>`; return; }
+    const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+    box.innerHTML = rows.map(x => {
+      const d = Number.isFinite(x.abs) ? `<span class="d">${esc(P().dayText(x.abs))}</span> · ` : '';
+      return tab === 'chat' ? `<div>${d}<b>${esc(first(x.name) || 'Someone')}:</b> ${esc(x.text)}</div>` : `<div>${d}${esc(x.text)}</div>`;
+    }).join('');
+    if (stick) box.scrollTop = box.scrollHeight;
+  }
+
+  function renderBar(){
+    const me = myCard() || {};
+    let h;
+    if (amLeader()){
+      const rest = (party.roster || []).filter(id => id !== charId).map(id => cards[id] || {});
+      const ready = rest.filter(c => c.ready).length, wait = rest.filter(c => c.wait).map(c => first(c.name));
+      h = `<div class="who">${CROWN} You lead — the party moves when you say so${rest.length ? ' · ' + ready + ' of ' + rest.length + ' ready' : ''}${wait.length ? ' · ' + esc(wait.join(', ')) + ' asks to wait' : ''}</div>`
+        + `<button type="button" class="phud-big" data-b="leave">Leave the party</button>`;
+    } else {
+      h = `<div class="who">${CROWN} ${esc(leaderName())} leads — the party moves when he says so</div>`
+        + `<button type="button" class="phud-big ${me.ready ? 'on' : 'gold'}" data-b="ready">${me.ready ? 'Ready ✓' : "I'm ready"}</button>`
+        + `<button type="button" class="phud-big${me.wait ? ' on' : ''}" data-b="wait">${me.wait ? 'Asked to wait' : 'Ask to wait'}</button>`
+        + `<button type="button" class="phud-big" data-b="leave">Leave the party</button>`;
+    }
+    $('phud-bar').innerHTML = h;
+  }
+
+  function render(){
+    if (!party || !pc) return;
+    const a = abs();
+    $('phud-date').textContent = a != null ? P().dateText(a) + ' · ' + P().partOfDay(a) : '';
+    renderUnit(); renderFrames(); headButtons(); renderPlan(); renderMarch(); renderWhere(); renderLog(); renderBar(); scale(); drawToken();
+  }
+
+  // ── on the map ──
+  function scale(){
+    const el = document.querySelector('#phud-scale .bar'); if (!el || !H) return;
+    const pxMile = H.pxPerMile();
+    const steps = [1, 2, 3, 5, 10, 15, 20, 30, 60, 90, 150, 300, 600];
+    let st = steps[steps.length - 1];
+    for (const s of steps){ if (s * 3 * pxMile >= 100){ st = s; break; } }
+    const seg = st * pxMile;
+    let h = '';
+    for (let i = 0; i < 3; i++) h += `<i style="left:${(i * seg).toFixed(1)}px;width:${seg.toFixed(1)}px;background:${i % 2 ? '#efe6c6' : '#1b140c'}"></i>`;
+    for (let i = 0; i <= 3; i++) h += `<span style="left:${(i * seg).toFixed(1)}px">${i * st}${i === 3 ? ' mi' : ''}</span>`;
+    el.style.width = (3 * seg).toFixed(1) + 'px';
+    el.innerHTML = h;
+  }
+
+  function el(tag, attrs, parent){
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function stack(g, n, big, crown, label){
+    const r = big ? 15 : 13;
+    if (big) el('circle', { cx: 0, cy: 0, r: 26, fill: 'rgba(226,180,92,.22)' }, g);
+    el('circle', { cx: -8, cy: -4, r, fill: '#3d3328', stroke: '#cdbf9f', 'stroke-width': 2 }, g);
+    el('circle', { cx: -4, cy: -2, r, fill: '#3d3328', stroke: '#cdbf9f', 'stroke-width': 2 }, g);
+    el('circle', big ? { cx: 0, cy: 0, r: 16, fill: '#4a3720', stroke: '#e2b45c', 'stroke-width': 3 } : { cx: 0, cy: 0, r, fill: '#4a3d2f', stroke: '#eadfc6', 'stroke-width': 2 }, g);
+    const t = el('text', { x: 0, y: big ? 5.5 : 4.5, 'text-anchor': 'middle', 'font-weight': 700, 'font-size': big ? 15 : 13, fill: big ? '#e2b45c' : '#f4ead2' }, g);
+    t.textContent = String(n);
+    if (crown) el('path', { d: 'M-10.4 -21.7 l4 6 l6.4 -8 l6.4 8 l4 -6 l-2 11 h-16.8 z', fill: '#e2b45c', stroke: '#1b140c', 'stroke-width': 1.2 }, g);
+    const lt = el('text', { x: big ? 22.6 : 20, y: 4.3, 'font-family': 'Alegreya, serif', 'font-size': big ? 13 : 12, 'font-weight': 700, fill: '#1c140b', stroke: '#efe6c6', 'stroke-width': big ? 3.5 : 3, 'stroke-linejoin': 'round', style: 'paint-order:stroke' }, g);
+    lt.textContent = label;
+  }
+
+  function drawToken(){
+    if (!H) return;
+    const svg = H.svg(); if (!svg) return;
+    let g = svg.querySelector('#phud-token');
+    const on = document.body.classList.contains('phud') && party;
+    if (!on){ if (g) g.remove(); const r = $('phud-route'); if (r) r.classList.remove('on'); return; }
+    if (!g){ g = el('g', { id: 'phud-token', 'pointer-events': 'none' }); }
+    svg.appendChild(g);
+    g.innerHTML = '';
+    const k = 1 / Math.max(.05, H.zoomLevel());
+    others.forEach(o => {
+      if (o.id === partyId) return;
+      const m = /^(\d+),(\d+)$/.exec(String(o.at && o.at.hex || '')); if (!m) return;
+      const p = H.stagePos(+m[1], +m[2]);
+      const og = el('g', { transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) scale(${k})` }, g);
+      stack(og, (o.roster || []).length, false, false, 'Party of ' + (o.roster || []).length);
+    });
+    const a = atHex();
+    const r = routeInfo(), lab = $('phud-route');
+    if (a && r){
+      const p0 = H.stagePos(a.col, a.row), p1 = H.stagePos(r.to.col, r.to.row);
+      el('path', { d: `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`, stroke: '#1b140c', 'stroke-width': 5 * k, 'stroke-linecap': 'round', opacity: .55 }, g);
+      el('path', { d: `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`, stroke: '#e2b45c', 'stroke-width': 2.5 * k, 'stroke-dasharray': `${8 * k} ${6 * k}`, 'stroke-linecap': 'round' }, g);
+      el('circle', { cx: p1.x, cy: p1.y, r: 5 * k, fill: '#e2b45c', stroke: '#1b140c', 'stroke-width': 1.5 * k }, g);
+      const s = H.toScreen((p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
+      lab.style.left = s.x + 'px'; lab.style.top = s.y + 'px';
+      lab.textContent = `Route to ${r.name} · ${r.hexes} hex${r.hexes === 1 ? '' : 'es'} · ${r.miles} mi${r.days ? ' · about ' + r.days + ' day' + (r.days === 1 ? '' : 's') : ''}`;
+      lab.classList.add('on');
+    } else lab.classList.remove('on');
+    if (a){
+      const p = H.stagePos(a.col, a.row);
+      const mg = el('g', { transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) scale(${k})` }, g);
+      stack(mg, bodies(), true, true, (amLeader() ? 'Your' : leaderName() + "'s") + ' party · ' + bodies());
+    }
+  }
+
+  // ── writes ──
+  function say(text, kind){
+    if (!partyId) return Promise.resolve();
+    return P().say(campId, partyId, charId, pc.characterName || '', text, kind, abs()).catch(err => { console.error(err); H.toast('Could not send that to the party.'); });
+  }
+
+  async function bar(b){
+    const me = myCard() || {}, nm = first(pc.characterName) || 'Someone';
+    try {
+      if (b === 'ready'){
+        const on = !me.ready;
+        await P().setReady(campId, partyId, charId, on, false);
+        if (on) say(nm + ' is ready.', 'note');
+      } else if (b === 'wait'){
+        const on = !me.wait;
+        await P().setReady(campId, partyId, charId, false, on);
+        if (on) say(nm + ' asks the party to wait.', 'note');
+      } else if (b === 'leave'){
+        const ok = window.GCCDialog ? await GCCDialog.confirm('Leave the party', 'Leave ' + esc(amLeader() ? 'your' : leaderName() + "'s") + ' party? ' + (amLeader() && (party.roster || []).length > 1 ? 'The crown passes to the player who joined earliest.' : '') , { okText: 'Leave', danger: true }) : window.confirm('Leave the party?');
+        if (!ok) return;
+        if ((party.roster || []).length > 1) await say(nm + ' left the party.', 'note');
+        await P().leave(campId, partyId, charId);
+        stop(); show(false); H.badge();
+        H.toast('You left the party.');
+      }
+    } catch (err){
+      console.error(err);
+      H.toast(/travelling/.test(String(err && err.message)) ? 'Not while the party is on the move.' : 'That did not go through. Try again.');
+    }
+  }
+
+  function playerName(){
+    const u = window.GCCAuth && GCCAuth.getUser ? GCCAuth.getUser() : null;
+    return (u && (u.displayName || (u.email || '').split('@')[0])) || '';
+  }
+
+  function refreshCard(){
+    if (!partyId || !pc) return;
+    const card = { name: pc.characterName || 'Unnamed', race: pc.race || '', cls: pc.characterClass || '', level: pc.level || '', hp: hpOf(pc), hpMax: +(pc.hpMax || 0), ac: pc.ac || '', player: playerName(), seen: Date.now() };
+    if (pc.hpCurrent !== '' && pc.hpCurrent != null && +pc.hpCurrent <= -10) card.status = 'dead';
+    P().setCard(campId, partyId, charId, card).catch(err => console.error(err));
+  }
+
+  // The party's place and date are the PC's own: follow them.
+  function follow(){
+    const a = atHex();
+    if (a) H.setParty(a.col, a.row);
+    const t = abs();
+    if (t != null && t !== lastAbs){
+      lastAbs = t;
+      try {
+        const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null');
+        const mine = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null;
+        if (mine == null || t > mine) localStorage.setItem('gcc-clock-' + charId, JSON.stringify(P().fromAbs(t)));
+      } catch (e) {}
+    }
+  }
+
+  // ── start ──
+  function stop(){
+    unsubs.forEach(u => { try { u(); } catch (e) {} });
+    unsubs = []; clearInterval(beat); beat = null;
+    party = null; cards = {}; log = []; partyId = null;
+  }
+
+  function enter(pid){
+    stop();
+    partyId = pid;
+    build();
+    let fresh = true;
+    unsubs.push(P().watch(campId, pid, s => {
+      if (s.gone){ stop(); show(false); H.badge(); H.toast('Your party has disbanded.'); return; }
+      party = s.party; cards = s.cards || {};
+      if (party && !(party.members || {})[charId]){ stop(); show(false); H.badge(); return; }
+      if (!party) return;
+      follow();
+      if (fresh){ fresh = false; refreshCard(); if (!isOff()) show(true); }
+      else if (document.body.classList.contains('phud')) render();
+    }));
+    unsubs.push(P().watchLog(campId, pid, rows => { log = rows; renderLog(); }));
+    unsubs.push(P().watchParties(campId, list => { others = list; drawToken(); }));
+    beat = setInterval(() => { if (partyId) P().touch(campId, partyId, charId).catch(() => {}); if (document.body.classList.contains('phud')) renderFrames(); }, 60000);
+  }
+
+  async function form(){
+    if (!pc || !campId) return;
+    try {
+      const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null');
+      const clockAbs = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : (569 * 364 + 347) * 1440 + 17 * 60;
+      const here = H.partyHex();
+      const pid = await P().form(campId, charId, { at: { hex: here.col + ',' + here.row }, clockAbs, card: { name: pc.characterName || 'Unnamed', cls: pc.characterClass || '', level: pc.level || '', race: pc.race || '', hp: hpOf(pc), hpMax: +(pc.hpMax || 0), ac: pc.ac || '', player: playerName(), seen: Date.now() } });
+      try { localStorage.removeItem(OFF_KEY); } catch (e) {}
+      await P().say(campId, pid, charId, pc.characterName || '', 'The party formed. ' + (first(pc.characterName) || 'Someone') + ' leads.', 'note', clockAbs);
+      enter(pid);
+    } catch (err){
+      console.error(err);
+      H.toast('Could not form a party. Is this character in the campaign?');
+    }
+  }
+
+  async function check(){
+    pc = H.activePC();
+    if (!pc || !P()){ stop(); show(false); return; }
+    charId = String(pc._id);
+    campId = pc._campaign || new URLSearchParams(location.search).get('campaign') || (() => { try { return localStorage.getItem('gcc-active-campaign'); } catch (e) { return null; } })();
+    if (!campId || !uid()) return;
+    if (!(await P().ready())) return;
+    try {
+      P().isCampaignGM(campId).then(v => { gm = !!v; }).catch(() => {});
+      const pid = await P().seatOf(campId, charId);
+      if (pid){ if (pid !== partyId) enter(pid); else if (!isOff()) show(true); }
+      else { stop(); show(false); }
+    } catch (err){ console.error(err); }
+    H.badge();
+  }
+
+  function init(host){
+    if (started) return;
+    started = true;
+    H = host;
+    css();
+    if (window.GCCAuth && GCCAuth.onAuthChange) GCCAuth.onAuthChange(() => check());
+    window.addEventListener('gcc-sync-ready', () => check());
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => check()); else check();
+  }
+
+  return {
+    init,
+    form,
+    resume(){ try { localStorage.removeItem(OFF_KEY); } catch (e) {} if (party) show(true); H.badge(); },
+    viewChanged(){ if (party && document.body.classList.contains('phud')){ scale(); drawToken(); } },
+    inParty: () => !!partyId,
+    isGM: () => gm,
+    canForm: () => !!(pc && campId && uid() && !partyId),
+    shown: () => document.body.classList.contains('phud'),
+  };
+})();
+if (typeof window !== 'undefined') window.GHPartyHUD = GHPartyHUD;
+if (typeof module !== 'undefined' && module.exports) module.exports = GHPartyHUD;

@@ -1,10 +1,12 @@
-// adnd-party-rules.test.mjs — AD&D/OSRIC travelling parties, rules v27 (Dec 2026)
+// adnd-party-rules.test.mjs — AD&D/OSRIC travelling parties, rules v28 (Dec 2026)
 //
 // campaigns/{id}/parties against the Firestore emulator, driven through gcc/adnd-party.js where a browser would be.
 // What matters: members are GCC character ids bound to the player who joined with them; a join needs the leader's
 // invitation naming that player; the later date wins on joining; only the leader passes the crown or moves the party;
 // the date never runs backwards; a party on a journey takes no joins or leaves; a leader who leaves hands the crown
 // to the earliest joiner; a PC is never in two parties; each member's card is written by its player or the leader.
+// v28: cards carry the player's name, ready / wait and last seen; the leader writes the plan; the party log (journal
+// and chat) takes entries only from members, as themselves.
 //
 // Requires the emulator (test-rules.bat starts it). Skipped when it is not running, so `npm test` still passes.
 
@@ -144,6 +146,37 @@ test('AD&D party rules', { skip: available ? false : `Firestore emulator not ans
     await assertSucceeds(as(KURT).move(CAMP, pid, { at: { hex: '41,30' }, clockAbs: 104 * DAY }));
     await assertFails(kurt.doc(party()).update({ roster: [BRAM, ALDRIC] }));     // no reordering
     await assertFails(kurt.doc(party()).update({ campaignId: 'elsewhere' }));
+  });
+
+  await t.test('ready, wait and last seen on a card; only the leader writes the plan', async () => {
+    await assertSucceeds(as(BOB).setReady(CAMP, pid, BRAM, true, false));
+    await assertSucceeds(as(BOB).touch(CAMP, pid, BRAM));
+    await assertSucceeds(as(BOB).setCard(CAMP, pid, BRAM, { name: 'Bram', player: 'Bob', move: 6 }));
+    assert.equal((await as(KURT).load(CAMP, pid)).cards[BRAM].ready, true);    // merge keeps the flag
+    await assertFails(as(CAROL).setReady(CAMP, pid, BRAM, false, true));
+    await assertFails(as(BOB).move(CAMP, pid, { plan: { to: '50,30', toName: 'Dyvers' } }));
+    await assertSucceeds(as(KURT).move(CAMP, pid, { plan: { to: '50,30', toName: 'Dyvers', byRoad: true, pace: 'normal' } }));
+    await assertFails(kurt.doc(party()).update({ plan: 'Dyvers' }));
+    await assertSucceeds(as(KURT).move(CAMP, pid, { plan: null }));
+  });
+
+  await t.test('the party log: members write as themselves; the campaign reads it', async () => {
+    await assertSucceeds(as(BOB).say(CAMP, pid, BRAM, 'Bram', 'Ready when you are.', 'chat', 104 * DAY));
+    await assertSucceeds(as(KURT).say(CAMP, pid, ALDRIC, 'Aldric', 'The party sets out at dawn.', 'note', 104 * DAY));
+    const log = env.authenticatedContext(BOB).firestore().collection(`${party()}/log`);
+    await assertFails(as(CAROL).say(CAMP, pid, CORA, 'Cora', 'Let me in', 'chat'));           // not a member
+    await assertFails(as(BOB).say(CAMP, pid, ALDRIC, 'Aldric', 'Speaking for Kurt', 'chat'));  // not his PC
+    await assertFails(log.add({ kind: 'chat', uid: KURT, charId: BRAM, name: 'Bram', text: 'forged', ts: 1 }));
+    await assertFails(log.add({ kind: 'shout', uid: BOB, charId: BRAM, name: 'Bram', text: 'hi', ts: 1 }));
+    await assertFails(log.add({ kind: 'chat', uid: BOB, charId: BRAM, name: 'Bram', text: 'x'.repeat(501), ts: 1 }));
+    await assertFails(log.add({ kind: 'chat', uid: BOB, charId: BRAM, name: 'Bram', text: 'hi', ts: 1, extra: true }));
+    const read = await assertSucceeds(carol.collection(`${party()}/log`).get());
+    assert.equal(read.size, 2);
+    await assertFails(outsider.collection(`${party()}/log`).get());
+    const first = read.docs[0].ref.path;
+    await assertFails(bob.doc(first).update({ text: 'changed' }));
+    await assertFails(bob.doc(first).delete());
+    await assertSucceeds(gm.doc(first).delete());
   });
 
   await t.test('on a journey nobody joins or leaves; the crown can still pass', async () => {

@@ -1,8 +1,10 @@
-// adnd-party.js v0.1.0 — 2026-12-07
-// AD&D/OSRIC travelling parties (Firestore rules v27).
+// adnd-party.js v0.2.0 — 2026-12-07
+// v0.2.0: party log (journal + chat), ready / wait / last seen on cards, the leader's plan, follower rows, Greyhawk dates.
+// AD&D/OSRIC travelling parties (Firestore rules v28).
 //   campaigns/{c}/parties/{p}            leader, roster (join order), members {charId: uid}, at, clock {abs}, journey
 //   campaigns/{c}/parties/{p}/cards/{id} each member's card: name, hp, move (inches), followers [{name, kind, move, hp}]
 //   campaigns/{c}/parties/{p}/invites/{id} the leader's invitation, naming the player who may bring that PC
+//   campaigns/{c}/parties/{p}/log/{id}   journal notes and party chat
 //   campaigns/{c}/partyMembers/{id}      one seat per PC, so no PC is in two parties
 // The leader's browser drives travel; members' pages follow the party document.
 
@@ -10,6 +12,9 @@ const ADNDParty = (function(){
   'use strict';
 
   const TERRAIN_MILES_PER_FT = { normal: .20, rugged: .15, 'very-rugged': .10 };
+  const AWAY_MS = 3 * 60 * 1000;
+  const MONTHS = [['Needfest',7],['Fireseek',28],['Readying',28],['Coldeven',28],['Growfest',7],['Planting',28],['Flocktime',28],['Wealsun',28],
+    ['Richfest',7],['Reaping',28],['Goodmonth',28],['Harvester',28],['Brewfest',7],['Patchwall',28],["Ready'reat",28],['Sunsebb',28]];
   let injectedDb = null, injectedUid = null;
 
   function useDb(db, uid){ injectedDb = db || null; injectedUid = uid || null; }
@@ -22,6 +27,23 @@ const ADNDParty = (function(){
     const u = (typeof GCCAuth !== 'undefined' && GCCAuth.getUser) ? GCCAuth.getUser() : null;
     return u && u.uid ? u.uid : null;
   }
+  const FS_URL = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js';
+  let loading = null;
+  // Pages load the Firestore SDK on demand; make sure it is there.
+  function ready(){
+    if (injectedDb || (typeof firebase !== 'undefined' && firebase.firestore)) return Promise.resolve(true);
+    if (typeof document === 'undefined' || typeof firebase === 'undefined') return Promise.resolve(false);
+    if (!loading) loading = new Promise(res => {
+      const have = document.querySelector('script[src="' + FS_URL + '"]');
+      const done = () => res(!!firebase.firestore);
+      if (have){ if (firebase.firestore) done(); else have.addEventListener('load', done); return; }
+      const sc = document.createElement('script');
+      sc.src = FS_URL; sc.onload = done; sc.onerror = () => res(false);
+      document.head.appendChild(sc);
+    });
+    return loading;
+  }
+
   function need(){
     const d = db(), uid = me();
     if (!d) throw new Error('party: no database');
@@ -75,6 +97,49 @@ const ADNDParty = (function(){
     return x === null ? y : y === null ? x : Math.max(x, y);
   }
 
+  // The game's clock: absolute minutes, 364-day years.
+  function fromAbs(m){
+    const y = Math.floor(m / (364 * 1440)); m -= y * 364 * 1440;
+    const doy = Math.floor(m / 1440);
+    return { year: y, doy, min: m - doy * 1440 };
+  }
+  function dayText(abs){
+    let d = fromAbs(abs).doy;
+    for (const [n, len] of MONTHS){ if (d < len) return n + ' ' + (d + 1); d -= len; }
+    return '';
+  }
+  function dateText(abs){ return dayText(abs) + ', ' + fromAbs(abs).year + ' CY'; }
+  function partOfDay(abs){
+    const h = fromAbs(abs).min / 60;
+    return h < 5 ? 'night' : h < 7 ? 'dawn' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 19 ? 'evening' : h < 21 ? 'dusk' : 'night';
+  }
+
+  const isAway = (card, now) => !(card && Number.isFinite(card.seen) && (now == null ? Date.now() : now) - card.seen <= AWAY_MS);
+  const firstName = s => String(s || '').split(' ')[0];
+
+  // Followers as the party frames list them: henchmen one by one, hirelings grouped by kind under the PC who hired them.
+  function followerRows(cards, roster){
+    const order = (roster && roster.length ? roster : Object.keys(cards || {})).filter(id => cards && cards[id]);
+    const rows = [];
+    order.forEach(id => {
+      const c = cards[id], owner = firstName(c.name), groups = {};
+      (c.followers || []).forEach(f => {
+        if (f.kind === 'henchman'){ rows.push({ type: 'henchman', owner: id, name: f.name, role: f.role || '', hp: f.hp, hpMax: f.hpMax, count: 1, sub: 'Henchman of ' + owner }); return; }
+        const k = f.role || f.kind || 'Hireling';
+        const g = groups[k] || (groups[k] = { type: 'hireling', owner: id, role: k, names: [], hp: 0, hpMax: 0, count: 0, wage: f.wage || '' });
+        g.names.push(f.name); g.count++;
+        g.hp += Math.max(0, Number(f.hp) || 0); g.hpMax += Math.max(0, Number(f.hpMax) || 0);
+      });
+      Object.values(groups).forEach(g => {
+        g.name = g.count > 1 ? g.role + ' \u00d7' + g.count : g.names[0];
+        g.roleLine = g.count > 1 ? 'Hirelings' : g.role;
+        g.sub = 'Hired by ' + owner + (g.wage ? ' \u00b7 ' + g.wage : '');
+        rows.push(g);
+      });
+    });
+    return rows;
+  }
+
   const isLeader = (party, uid) => !!(party && party.members && party.members[party.leader] === uid);
   const travelling = party => !!(party && party.journey);
 
@@ -83,6 +148,13 @@ const ADNDParty = (function(){
     const { d } = need();
     const s = await seatRef(d, campId, charId).get();
     return exists(s) ? (s.data().partyId || null) : null;
+  }
+
+  // The campaign's owner or a platform GM: they may switch to the GM map tools.
+  async function isCampaignGM(campId){
+    const { d, uid } = need();
+    const [c, g] = await Promise.all([d.collection('campaigns').doc(campId).get(), d.collection('gms').doc(uid).get()]);
+    return (exists(c) && c.data().ownerUid === uid) || exists(g);
   }
 
   async function load(campId, partyId){
@@ -120,7 +192,7 @@ const ADNDParty = (function(){
 
   // ── writes ──
   function cardData(card, uid){
-    const keep = ['name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'followers', 'status'];
+    const keep = ['name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'followers', 'status', 'player', 'ready', 'wait', 'seen'];
     const out = { uid };
     keep.forEach(k => { if (card && card[k] !== undefined) out[k] = card[k]; });
     return out;
@@ -200,7 +272,43 @@ const ADNDParty = (function(){
 
   async function setCard(campId, partyId, charId, card, ownerUid){
     const { d, uid } = need();
-    await cardRef(d, campId, partyId, charId).set(cardData(card, ownerUid || uid));
+    await cardRef(d, campId, partyId, charId).set(cardData(card, ownerUid || uid), { merge: true });
+  }
+
+  // Ready to go, or asking the party to wait (one clears the other).
+  async function setReady(campId, partyId, charId, ready, wait){
+    const { d } = need();
+    await cardRef(d, campId, partyId, charId).update({ ready: !!ready, wait: !!wait, seen: Date.now() });
+  }
+
+  async function touch(campId, partyId, charId){
+    const { d } = need();
+    await cardRef(d, campId, partyId, charId).update({ seen: Date.now() });
+  }
+
+  // kind 'note' for the journal, 'chat' for party chat; abs is the party's date when it happened.
+  async function say(campId, partyId, charId, name, text, kind, abs){
+    const { d, uid } = need();
+    const t = String(text || '').trim().slice(0, 500);
+    if (!t) return null;
+    const entry = { kind: kind === 'chat' ? 'chat' : 'note', uid, charId: String(charId), name: String(name || ''), text: t, ts: Date.now() };
+    if (Number.isFinite(abs)) entry.abs = abs;
+    const ref = await partyRef(d, campId, partyId).collection('log').add(entry);
+    return ref.id;
+  }
+
+  function watchLog(campId, partyId, cb, limit = 200){
+    const { d } = need();
+    return partyRef(d, campId, partyId).collection('log').orderBy('ts').limitToLast(limit).onSnapshot(qs => {
+      const out = []; qs.forEach(x => out.push(Object.assign({ id: x.id }, x.data()))); cb(out);
+    });
+  }
+
+  function watchParties(campId, cb){
+    const { d } = need();
+    return d.collection('campaigns').doc(campId).collection('parties').onSnapshot(qs => {
+      const out = []; qs.forEach(x => out.push(Object.assign({ id: x.id }, x.data()))); cb(out);
+    });
   }
 
   // Leader only: where the party is, its date (forward only) and the journey (null when none).
@@ -210,16 +318,19 @@ const ADNDParty = (function(){
     const next = {};
     if (change.at !== undefined) next.at = change.at;
     if (change.journey !== undefined) next.journey = change.journey;
+    if (change.plan !== undefined) next.plan = change.plan;
     if (change.clockAbs !== undefined) next.clock = { abs: Number(change.clockAbs) };
     if (Object.keys(next).length) await pRef.update(next);
   }
 
   return {
-    useDb, me,
-    pace, milesPerDay, without, laterAbs, isLeader, travelling,
-    seatOf, load, watch, invitesFor,
-    form, invite, decline, join, leave, passLead, setCard, move,
+    useDb, me, ready, AWAY_MS,
+    pace, milesPerDay, without, laterAbs, isLeader, travelling, isAway, followerRows,
+    fromAbs, dayText, dateText, partOfDay,
+    seatOf, isCampaignGM, load, watch, watchLog, watchParties, invitesFor,
+    form, invite, decline, join, leave, passLead, setCard, setReady, touch, say, move,
   };
 })();
 
+if (typeof window !== 'undefined') window.ADNDParty = ADNDParty;
 if (typeof module !== 'undefined' && module.exports) module.exports = ADNDParty;
