@@ -1,4 +1,6 @@
-// gcc-subhex-paths.js v2.7.0 — 2026-12-06
+// gcc-subhex-paths.js v2.8.0 — 2026-12-06
+// v2.8.0: deleting a published path leaves a tombstone; Publish deletes the cloud doc (getTombstones/clearTombstones).
+// v2.7.0 — 2026-12-06
 // v2.7.0: replaceAllFromBundle(paths) — players load the GM's published subhex copy.
 // v2.6.0 — 2026-12-06
 // v2.6.0: path edits join the shared world-map undo / redo (GCCMapLayers.record).
@@ -211,7 +213,7 @@
     }
     return out;
   }
-  function getDirtyCount(){ return getDirty().length; }
+  function getDirtyCount(){ return getDirty().length + getTombstones().length; }
   function markPublished(ids, ts){
     if (!Array.isArray(ids) || ids.length === 0) return;
     for (const id of ids){
@@ -374,10 +376,18 @@
   function deletePath(localId){
     const docId = pathDocId(localId);
     if (!PATHS[docId]) return false;
+    // v2.8.0: a path that reached the cloud leaves a tombstone, so the next Publish deletes paths/{localId} there too
+    // (otherwise a later ⬇ pull would bring it back).
+    if (PATHS[docId]._publishedAt) { _tombs.add(localId); _saveTombs(); }
     delete PATHS[docId];
     save();
     return true;
   }
+  const TOMB_KEY = 'gcc-subhex-paths-tombstones';
+  const _tombs = new Set((() => { try { return JSON.parse(localStorage.getItem(TOMB_KEY) || '[]'); } catch (e) { return []; } })());
+  function _saveTombs(){ try { localStorage.setItem(TOMB_KEY, JSON.stringify([..._tombs])); } catch (e) {} _emitDirtyChange(); }
+  function getTombstones(){ return [..._tombs].filter(id => !PATHS[pathDocId(id)]); }
+  function clearTombstones(ids){ (ids || []).forEach(id => _tombs.delete(id)); _saveTombs(); }
 
   // Append a cell to the end of a path. Validates adjacency to current
   // last cell (or empty-path start).
@@ -1061,7 +1071,7 @@
 
   _undoResync();
   window.GCCSubhexPaths = {
-    replaceAllFromBundle,
+    replaceAllFromBundle, getTombstones, clearTombstones,
     PATH_KINDS, RIVER_TIERS, SCHEMA_VERSION,
     pathDocId, parsePathDocId,
     listPaths, pathsInParent, getPath, findByKindName, createPath, renamePath, deletePath,

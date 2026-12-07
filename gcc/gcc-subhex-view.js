@@ -1,3 +1,5 @@
+// gcc-subhex-view.js v3.6.1 — 2026-12-06
+// v3.6.1 — path picker reads "pick a path to edit or delete"; delete confirm mentions Ctrl+Z and Publish.
 // gcc-subhex-view.js v3.6.0 — 2026-12-06
 // v3.6.0 — redraws after the shared undo / redo (Ctrl+Z / Ctrl+Y on the map page, Undo in the Hex Editor).
 // gcc-subhex-view.js v3.5.0 — 2026-08-14
@@ -3209,7 +3211,7 @@
     sel.innerHTML = '';
     const noneOpt = document.createElement('option');
     noneOpt.value = '';
-    noneOpt.textContent = '— pick a path to extend —';
+    noneOpt.textContent = '— pick a path to edit or delete —';
     sel.appendChild(noneOpt);
     // Existing paths grouped by kind. Each kind gets its own optgroup
     // so the picker visually separates rivers from roads from trails,
@@ -3580,7 +3582,7 @@
     const path = window.GCCSubhexPaths.getPath(state.armed.value);
     if (!path) return;
     const ok = (typeof confirm === 'function')
-      ? confirm(`Delete path "${path.name}" (${path.kind})? This cannot be undone.`)
+      ? confirm(`Delete path "${path.name}" (${path.kind})? Ctrl+Z brings it back; Publish removes it from players' maps.`)
       : true;
     if (!ok) return;
     window.GCCSubhexPaths.deletePath(state.armed.value);

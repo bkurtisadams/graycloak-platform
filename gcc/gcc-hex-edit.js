@@ -1,4 +1,7 @@
-// gcc-hex-edit.js v1.4.2 — 2026-12-06
+// gcc-hex-edit.js v1.4.3 — 2026-12-06
+// v1.4.3: status line shows subhex changes not yet sent to players.
+//
+// v1.4.2 — 2026-12-06
 // v1.4.2: Publish stands out (gold) and stays readable when disabled; the status line says why it is disabled.
 //
 // v1.4.1 — 2026-12-06
@@ -3738,6 +3741,7 @@
       const layers = st.unpublished.slice();
       if (st.subhexDirty) layers.push(`subhex (${st.subhexDirty})`);
       else if (st.subhexNotSent) layers.push('subhex (not yet sent to players)');
+      else if (st.subhexStale) layers.push('subhex (changes not yet sent to players)');
       const un = layers.length ? 'Unpublished: ' + layers.join(', ') + (st.undoCount ? ` · ${st.undoCount} change${st.undoCount === 1 ? '' : 's'} this session` : '') : 'Nothing unpublished';
       line.innerHTML = d + ' · ' + un + '<br><span class="he-srv-sub">Last published ' + t(st.publishedAt)
         + (st.subhexDirty ? ' · subhex edits stay in this browser until you publish' : '')
@@ -3749,7 +3753,7 @@
     });
     pubBtn.onclick = async () => {
       const st = GCCMapLayers.getStatus();
-      const what = st.unpublished.slice(); if (st.subhexDirty) what.push(`${st.subhexDirty} subhex change${st.subhexDirty === 1 ? '' : 's'}`); else if (st.subhexNotSent) what.push('the subhex layer');
+      const what = st.unpublished.slice(); if (st.subhexDirty) what.push(`${st.subhexDirty} subhex change${st.subhexDirty === 1 ? '' : 's'}`); else if (st.subhexNotSent || st.subhexStale) what.push('the subhex layer');
       if (!confirm('Publish your edits (' + what.join(', ') + ') to every player\'s map?')) return;
       pubBtn.disabled = true;
       try { const r = await GCCMapLayers.publish(); showToast(r.ok ? 'Map edits published' + (r.subhex ? ' (with subhex)' : '') : r.reason); }

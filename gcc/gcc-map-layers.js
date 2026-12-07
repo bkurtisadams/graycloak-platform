@@ -1,4 +1,6 @@
-// gcc-map-layers.js v0.4.2 — 2026-12-06
+// gcc-map-layers.js v0.4.3 — 2026-12-06
+// v0.4.3: subhex changes that leave nothing dirty (a delete) still refresh the players' copy on Publish.
+// v0.4.2 — 2026-12-06
 // v0.4.2: find GCCAuth by name — it is a top-level const, not window.GCCAuth, so sign-in was never seen.
 // v0.4.1 — 2026-12-06
 // v0.4.1: connects when the user signs in after the page loaded (or sign-in takes longer than 6 s).
@@ -136,6 +138,13 @@
       try { const c = await GCCPublish.getDirtyCounts(); if (c && c.total !== subhexDirty.total) { subhexDirty = c; emit(); } else if (c) subhexDirty = c; } catch (e) {}
     }, 250);
   }
+  // Any local subhex change since the players' copy was written (a delete leaves nothing dirty, so count changes too).
+  const SUBHEX_STALE = 'gcc-subhex-bundle-stale';
+  window.addEventListener('gcc-subhex-changed', e => {
+    const r = e.detail && e.detail.reason;
+    if (r === 'cloud-pull' || r === 'idb-hydrate' || lsGet(SUBHEX_STALE) === '1') return;
+    lsSet(SUBHEX_STALE, '1'); emit();
+  });
   window.addEventListener('gcc-subhex-dirty-changed', refreshSubhexDirty);
   window.addEventListener('gcc-subhex-changed', refreshSubhexDirty);
   window.addEventListener('load', refreshSubhexDirty);
@@ -147,6 +156,7 @@
       redoLabel: hist.redo.length ? hist.redo[hist.redo.length - 1].label : null,
       undoCount: hist.undo.length, subhexDirty: subhexDirty.total, subhexDirtyBy: subhexDirty,
       subhexForPlayers: bundleMeta ? { version: bundleMeta.version, counts: bundleMeta.counts } : null,
+      subhexStale: !!(isGM && bundleMeta && lsGet('gcc-subhex-bundle-stale') === '1'),
       subhexNotSent: !!(isGM && !bundleMeta && window.GCCSubhexData && GCCSubhexData.authoredCount && (GCCSubhexData.authoredCount() > 0 || (window.GCCSubhexPaths && GCCSubhexPaths.listPaths().length > 0))) };
   }
   function unpublishedLayers(){
@@ -229,7 +239,7 @@
       } catch (e) { return { ok: false, size, reason: 'Map layers published, but subhex changes were not: ' + e.message }; }
       if (typeof GCCPublish.refreshBadge === 'function') { try { GCCPublish.refreshBadge(); } catch (e) {} }
       refreshSubhexDirty();
-    } else if (getStatus().subhexNotSent){
+    } else if (getStatus().subhexNotSent || getStatus().subhexStale){
       subhex = await publishSubhexBundle();
       if (!subhex.ok) return { ok: false, size, reason: 'Map layers published, but the subhex copy for players was not: ' + subhex.reason };
     }
@@ -277,7 +287,7 @@
     const meta = { version, parts, counts, size: json.length, updatedAt: version, uid };
     await col.doc('meta').set(meta);
     if (prev && prev.version && prev.parts) for (let i = 0; i < prev.parts; i++) { try { await col.doc(`v${prev.version}-${i}`).delete(); } catch (e) {} }
-    bundleMeta = meta; lsSet(SUBHEX_VER, String(version)); emit();
+    bundleMeta = meta; lsSet(SUBHEX_VER, String(version)); lsRemove(SUBHEX_STALE); emit();
     return { ok: true, parts, size: json.length, counts };
   }
   async function loadSubhexBundle(d){

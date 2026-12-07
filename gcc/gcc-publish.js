@@ -1,3 +1,5 @@
+// gcc-publish.js v0.6.1 — 2026-12-06
+// v0.6.1 — deleted paths are deleted from the cloud on publish (tombstones from gcc-subhex-paths.js v2.8.0).
 // gcc-publish.js v0.6.0 — 2026-12-06
 // v0.6.0 — after a successful publish, also writes the players' copy of the whole subhex layer
 //          (GCCMapLayers.publishSubhexBundle in gcc-map-layers.js, collection mapSubhex/).
@@ -142,7 +144,8 @@
         dirtyRegions = window.GCCSubhexData.getDirtyRegions();
       }
 
-      const total = dirtySubhex.length + dirtyLakes.length + dirtyPaths.length + dirtyRegions.length;
+      const pathTombs = (window.GCCSubhexPaths && window.GCCSubhexPaths.getTombstones) ? window.GCCSubhexPaths.getTombstones() : [];
+      const total = dirtySubhex.length + dirtyLakes.length + dirtyPaths.length + dirtyRegions.length + pathTombs.length;
       if (total === 0) return { ok: true, total: 0, published: 0, failed: 0, failures: [] };
 
       let published = 0;
@@ -192,6 +195,19 @@
       if (dirtyRegions.length){
         await pushBatch(dirtyRegions, COL_REGIONS,
           (ids, ts) => window.GCCSubhexData.markRegionsPublished(ids, ts));
+      }
+      // v0.6.1: paths deleted since they were published come out of the cloud too.
+      if (pathTombs.length){
+        try {
+          const batch = _db.batch();
+          pathTombs.forEach(id => batch.delete(_db.collection(COL_PATHS).doc(id)));
+          await batch.commit();
+          window.GCCSubhexPaths.clearTombstones(pathTombs);
+          published += pathTombs.length;
+        } catch(e){
+          console.warn('[Publish] path deletes failed:', e);
+          pathTombs.forEach(id => failures.push({ id, error: e.message || String(e) }));
+        }
       }
 
       // v0.6.0: refresh the players' copy (gcc-map-layers.js) so their maps get these changes.
