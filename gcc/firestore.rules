@@ -1,5 +1,9 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v30 adds campaign henchmen: campaigns/{id}/henchmen/{charId} — a henchman's full sheet, published by the
+//   campaign's GM with the PC it serves (of) and that PC's player (uid). The campaign reads it; the GM writes
+//   it; the master's player may write back only the sheet (and its revision), so play in the game reaches the
+//   GM's copy.
 // v29: a card may carry a short read-only sheet (abilities, alignment, armour, weapon, spells, load) for the
 //   leader's mini sheet; the leader's player records the days the party has rested (rested, never lower),
 //   which each member's page turns into healing for its own character.
@@ -476,6 +480,20 @@ service cloud.firestore {
           allow update: if false;
           allow delete: if isCampaignOwner(campaignId) || isGM();
         }
+      }
+
+      // Campaign henchmen (v30): the GM publishes; the master's player writes back the sheet only.
+      match /henchmen/{charId} {
+        allow read: if isPartyViewer(campaignId);
+        allow create, delete: if isCampaignOwner(campaignId) || isGM();
+        allow update: if isCampaignOwner(campaignId) || isGM()
+          || (isAuthed()
+              && resource.data.get('uid', '') == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sheet', 'rev', 'updatedAt', 'by'])
+              && request.resource.data.sheet is map
+              && request.resource.data.get('by', '') == request.auth.uid
+              && request.resource.data.get('rev', 0) is number
+              && request.resource.data.get('rev', 0) > resource.data.get('rev', 0));
       }
 
       // One seat per PC in a party, so no PC is in two parties at once.

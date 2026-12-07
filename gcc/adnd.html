@@ -659,6 +659,13 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
   <div class="fc" style="flex:2"><input class="fi" data-field="desiresLoves"><div class="lb" style="align-self:flex-start">Desires/Loves</div></div>
 </div>
 
+<!-- ═══ HENCHMEN (campaign roster) ═══ -->
+<div id="hench-sec" style="display:none">
+<div class="sec" style="display:flex;align-items:baseline;gap:8px"><span>Henchmen</span><span class="lb" style="font-size:8px;font-style:italic;font-weight:400;letter-spacing:0;text-transform:none">From the campaign roster — the GM marks them on the campaign page</span></div>
+<table class="h-tbl"><thead><tr><th style="width:34%">Name</th><th style="width:22%">Class</th><th style="width:10%">Level</th><th style="width:18%">Race</th><th style="width:16%">Hit points</th></tr></thead><tbody id="hench-list"></tbody></table>
+</div>
+<div id="hench-of" class="lb" style="display:none;font-size:10px;font-style:italic;text-transform:none;letter-spacing:0;margin:4px 0"></div>
+
 <!-- ═══ COMPATRIOTS ═══ -->
 <div class="sec" style="display:flex;align-items:baseline;gap:8px">
   <span>Compatriots</span>
@@ -742,6 +749,8 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=1e5a9f39"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
+<script src="adnd-party.js?v=b7f394e0"></script>
+<script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-nwp-data.js?v=007fe901"></script>
 <script src="adnd-nwp.js?v=b36be9a4"></script>
 <script src="adnd-chargen.js?v=c8d3dfc4"></script>
@@ -2561,8 +2570,35 @@ function populateAll(){
   renderInventory();
   renderTableRows('associates','assoc-list','add-assoc',[{key:'num',center:true},{key:'name'},{key:'cls'},{key:'level',center:true},{key:'race'},{key:'notes'},{key:'num2',center:true},{key:'name2'},{key:'cls2'},{key:'level2',center:true},{key:'race2'},{key:'notes2'}]);
   renderTableRows('locales','locale-list','add-locale',[{key:'location'},{key:'time'},{key:'details'},{key:'location2'},{key:'time2'},{key:'details2'}]);
-  renderSpells();calcWeight();
+  renderSpells();calcWeight();renderHenchmen();
   if(window.ADNDNWP)ADNDNWP.updateTabVisibility();
+}
+// Campaign henchmen (adnd-henchmen.js): the roster characters the GM marked as this PC's henchmen, and on a henchman's
+// own sheet whose henchman it is. This browser's campaign list first; the published records for other players.
+let _henchSeq=0;
+function renderHenchmen(){
+  const sec=document.getElementById('hench-sec'),body=document.getElementById('hench-list'),of=document.getElementById('hench-of');
+  if(!sec||!body||!of)return;
+  const id=CHAR&&CHAR._id?String(CHAR._id):null,seq=++_henchSeq;
+  sec.style.display='none';of.style.display='none';body.innerHTML='';if(!id)return;
+  const E=s=>{const d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;};
+  let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KEYS.campaigns)||'gcc-campaigns'))||[];}catch(e){}
+  const mine=[];let master=null;
+  camps.forEach(c=>(c&&c.characters||[]).forEach(r=>{
+    if(r&&r.henchman&&String(r.henchmanOf)===id)mine.push(r);
+    if(r&&r.henchman&&String(r._id)===id&&r.henchmanOf){const m=(c.characters||[]).find(x=>String(x._id)===String(r.henchmanOf));if(m)master=m.name||m.characterName;}
+  }));
+  if(master){of.textContent='Henchman of '+master+' (campaign roster).';of.style.display='';}
+  const all=getAllChars();
+  const row=ch=>{const hp=(ch.hpCurrent!==''&&ch.hpCurrent!=null?ch.hpCurrent:ch.hpMax);return '<tr><td>'+E(ch.characterName||ch.name||'Unnamed')+'</td><td>'+E(ch.characterClass||'')+'</td><td style="text-align:center">'+E(ch.level||'')+'</td><td>'+E(ch.race||'')+'</td><td style="text-align:center">'+E((hp==null?'—':hp)+' / '+(ch.hpMax||'—'))+'</td></tr>';};
+  if(mine.length){body.innerHTML=mine.map(r=>row(all.find(x=>String(x._id)===String(r._id))||r)).join('');sec.style.display='';return;}
+  if(typeof ADNDHenchmen==='undefined'||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
+  (async()=>{try{
+    if(!(await ADNDParty.ready()))return;
+    const camp=await ADNDParty.campaignOf(CHAR);if(!camp||seq!==_henchSeq)return;
+    const docs=await ADNDHenchmen.forMaster(camp,id);if(seq!==_henchSeq||!docs.length)return;
+    body.innerHTML=docs.map(d=>row(d.sheet||{name:d.name})).join('');sec.style.display='';
+  }catch(e){}})();
 }
 
 // Re-render NWP tab when fields that affect slot math change

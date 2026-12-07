@@ -9,6 +9,7 @@
 // and chat) takes entries only from members, as themselves.
 // v29: a card may carry a short sheet; the leader records days rested, never lower; the roster lists the campaign's
 // characters with the player each invitation would go to.
+// v30: campaign henchmen — the GM publishes a henchman's sheet; only the master's player writes it back, sheet only.
 //
 // Requires the emulator (test-rules.bat starts it). Skipped when it is not running, so `npm test` still passes.
 
@@ -20,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 
 const P = createRequire(import.meta.url)('../../gcc/adnd-party.js');
+const HM = createRequire(import.meta.url)('../../gcc/adnd-henchmen.js');
 const RULES = fs.readFileSync(fileURLToPath(new URL('../firestore.rules', import.meta.url)), 'utf8');
 const PROJECT_ID = 'graycloaks-campaign-corner';
 const HOST = '127.0.0.1';
@@ -136,7 +138,7 @@ test('AD&D party rules', { skip: available ? false : `Firestore emulator not ans
     await assertFails(as(CAROL).setCard(CAMP, pid, BRAM, { name: 'Bram', hp: 0 }, BOB));
     await assertSucceeds(as(KURT).setCard(CAMP, pid, BRAM, { name: 'Bram', hp: 4, hpMax: 9, move: 6 }, BOB));
     await assertFails(as(KURT).setCard(CAMP, pid, BRAM, { name: 'Bram', hp: 4 }, KURT));  // changes whose card it is
-    await assertFails(bob.doc(card(BRAM)).set({ uid: BOB, name: 'Bram', sheet: { everything: true } }));
+    await assertFails(bob.doc(card(BRAM)).set({ uid: BOB, name: 'Bram', inventory: { everything: true } }));   // not a card field
     await assertFails(as(CAROL).setCard(CAMP, pid, CORA, { name: 'Cora' }));        // not a member yet
     const { cards } = await as(KURT).load(CAMP, pid);
     assert.deepEqual(P.pace(cards), { move: 6, who: ['Bram'] });
@@ -184,6 +186,27 @@ test('AD&D party rules', { skip: available ? false : `Firestore emulator not ans
     assert.equal(by[BRAM].player, 'Bob');
     assert.equal(by['gcc-npc'].uid, GM);
     assert.equal((await as(KURT).invitations(CAMP, pid)).length >= 0, true);
+  });
+
+  await t.test('campaign henchmen: the GM publishes, the master\'s player writes back the sheet only', async () => {
+    const hm = uid => { HM.useDb(raw(uid), uid); return HM; };
+    const jorn = { _id: 'gcc-jorn', characterName: 'Jorn', characterClass: 'Fighter', level: 1, hpMax: 10, hpCurrent: 10, portrait: 'data:image/png;base64,AAAA' };
+    await assertFails(hm(BOB).publish(CAMP, jorn, BRAM));                         // a player cannot publish
+    await assertSucceeds(hm(GM).publish(CAMP, jorn, BRAM));
+    const doc = await hm(BOB).get(CAMP, 'gcc-jorn');
+    assert.equal(doc.of, BRAM); assert.equal(doc.uid, BOB); assert.equal(doc.rev, 1);
+    assert.equal(doc.sheet.portrait, undefined);
+    assert.equal((await hm(BOB).forMaster(CAMP, BRAM)).length, 1);
+    await assertFails(outsider.doc(`campaigns/${CAMP}/henchmen/gcc-jorn`).get());
+    await assertSucceeds(hm(BOB).writeBack(CAMP, 'gcc-jorn', Object.assign({}, jorn, { hpCurrent: 4 }), 2));
+    await assertFails(hm(BOB).writeBack(CAMP, 'gcc-jorn', jorn, 2));             // revision must move on
+    await assertFails(hm(KURT).writeBack(CAMP, 'gcc-jorn', jorn, 3));            // not his henchman
+    await assertFails(hm(CAROL).writeBack(CAMP, 'gcc-jorn', jorn, 3));
+    await assertFails(bob.doc(`campaigns/${CAMP}/henchmen/gcc-jorn`).update({ of: 'someone-else', rev: 3, by: BOB }));
+    await assertFails(bob.doc(`campaigns/${CAMP}/henchmen/gcc-jorn`).delete());
+    assert.equal((await hm(GM).get(CAMP, 'gcc-jorn')).sheet.hpCurrent, 4);
+    await assertSucceeds(hm(GM).unpublish(CAMP, 'gcc-jorn'));
+    HM.useDb(null, null);
   });
 
   await t.test('the party log: members write as themselves; the campaign reads it', async () => {

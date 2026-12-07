@@ -249,9 +249,13 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-retinue.js?v=eda9f41d"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-road.js?v=3803f32b"></script>
+<script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-party.js?v=b7f394e0"></script>
 <script>
-// adnd-game.html v0.15.0 — 2026-12-07
+// adnd-game.html v0.16.0 — 2026-12-07
+// v0.16.0: campaign henchmen (adnd-henchmen.js): a roster character the GM marked as this PC's henchman joins his
+//         company on entering the world, from the sheet the GM published; after play its sheet is written back for the
+//         GM. Loyalty is worked out as for recruits (GMG 2.2.4). Henchmen leave the lobby's list of characters.
 // v0.15.0: parties wherever the character stands (adnd-party.js): Form a party, Join / Decline invitations, Invite from the
 //         campaign roster, Pass the crown and Leave in a Party window (P); the party's members under Here now; the Party
 //         tab is the party's chat and journal. A party formed or joined in a place stands in that place's world-map hex
@@ -360,9 +364,11 @@ const cap=s=>s?String(s).charAt(0).toUpperCase()+String(s).slice(1):'';
 
 // ── characters ──
 function allChars(){return (GCC.load&&GCC.load(CHARS_KEY))||lj(CHARS_KEY)||[];}
+function henchIds(){let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KEYS.campaigns)||'gcc-campaigns'))||[];}catch(e){}
+  return typeof ADNDHenchmen!=='undefined'?ADNDHenchmen.henchmenIn(camps):{};}
 function roster(){
-  const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set();
-  return allChars().filter(c=>c&&(!c.ownerUid||!uid||c.ownerUid===uid)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
+  const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
+  return allChars().filter(c=>c&&!H[String(c._id)]&&(!c.ownerUid||!uid||c.ownerUid===uid)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
 }
 function saveChar(c){
   c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
@@ -733,6 +739,51 @@ function partyCardSoon(){clearTimeout(PCARD.timer);PCARD.timer=setTimeout(()=>pa
 setInterval(()=>partyCardSync(false),60000);
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{PCARD.char=null;partyCardSync(true);});
 
+// ── campaign henchmen (the GM's roster, published for this PC) ──
+const HCH={camp:null,timer:null,busy:false};
+async function henchLoad(){
+  const c=CUR;if(!c||!RET||typeof ADNDHenchmen==='undefined'||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
+  try{
+    if(!(await ADNDParty.ready()))return;
+    const camp=await ADNDParty.campaignOf(c);if(!camp||CUR!==c)return;HCH.camp=camp;
+    const docs=await ADNDHenchmen.forMaster(camp,String(c._id));if(CUR!==c)return;
+    const ids=new Set(docs.map(d=>String(d.id)));let changed=false;
+    docs.forEach(d=>{
+      if(!d.sheet)return;
+      let m=party().find(x=>x.campaign&&String(x.id)===String(d.id));
+      if(!m){
+        const ch=Object.assign({},d.sheet,{_id:String(d.id)});
+        m={id:String(d.id),kind:'henchman',campaign:true,name:ch.characterName||d.name||'Henchman',sex:ch.sex,race:ch.race,classes:ADNDHenchmen.classesOf(ch),ch,hiredAbs:nowAbs(),battles:0,xp:0,rev:+d.rev||0,sig:JSON.stringify(ADNDHenchmen.sheetOf(ch))};
+        RET.members.push(m);defM(m);changed=true;
+        logl(ESC(m.name)+' joins you, your henchman from the campaign.');
+      }else if((+d.rev||0)>(+m.rev||0)&&d.by!==ADNDParty.me()){
+        Object.assign(m.ch,d.sheet);m.name=m.ch.characterName||m.name;m.classes=ADNDHenchmen.classesOf(m.ch);m.rev=+d.rev||0;m.sig=JSON.stringify(ADNDHenchmen.sheetOf(m.ch));changed=true;
+      }
+    });
+    const gone=party().filter(m=>m.campaign&&!ids.has(String(m.id)));
+    if(gone.length){RET.members=RET.members.filter(m=>!gone.includes(m));gone.forEach(m=>logl(ESC(m.name)+' is no longer your henchman.'));changed=true;}
+    if(changed){sj(retKey(CUR),RET);hud();draw();}
+  }catch(e){console.warn('campaign henchmen',e);}
+}
+function henchSoon(){clearTimeout(HCH.timer);HCH.timer=setTimeout(henchPush,4000);}
+async function henchPush(){
+  if(HCH.busy||!CUR||!RET||!HCH.camp||typeof ADNDHenchmen==='undefined')return;
+  const due=party().filter(m=>m.campaign&&m.ch&&JSON.stringify(ADNDHenchmen.sheetOf(m.ch))!==m.sig);if(!due.length)return;
+  HCH.busy=true;
+  try{
+    for(const m of due){
+      const sig=JSON.stringify(ADNDHenchmen.sheetOf(m.ch));
+      try{await ADNDHenchmen.writeBack(HCH.camp,m.id,m.ch,(+m.rev||0)+1);m.rev=(+m.rev||0)+1;m.sig=sig;}
+      catch(e){
+        const d=await ADNDHenchmen.get(HCH.camp,m.id).catch(()=>null);
+        if(d&&d.sheet&&(+d.rev||0)>(+m.rev||0)){Object.assign(m.ch,d.sheet);m.rev=+d.rev;m.sig=JSON.stringify(ADNDHenchmen.sheetOf(m.ch));logl(ESC(m.name)+'’s sheet was changed by the GM; his copy stands.');}
+        else console.warn('henchman write-back',e);
+      }
+    }
+    sj(retKey(CUR),RET);
+  }finally{HCH.busy=false;}
+}
+
 // ── the party, wherever the character stands ──
 // The party's place is a world-map hex; a place in the game stands in its hex (Hommlet and the moathouse in N4-96, the
 // abbey two hexes east, GM Dec 2026). The leader moves the party from the world map.
@@ -875,7 +926,7 @@ async function ptyAct(a,v,btn){
   }catch(e){console.warn('party',e);toast(/travelling/.test(String(e&&e.message))?'Not while the party is on the road.':'That did not go through. Try again.');}
   finally{PTY.busy=false;ptyRender();if(win.classList.contains('on')&&$('pty-win'))ptyWin();}
 }
-if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{PTY.char=null;ptyCheck();});
+if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{PTY.char=null;ptyCheck();if(CUR&&RET)henchLoad();});
 
 // ── HUD ──
 function hud(){
@@ -1875,7 +1926,7 @@ function loadRet(){
   RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};
   RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
 }
-function saveRet(){if(CUR&&RET)sj(retKey(CUR),RET);}
+function saveRet(){if(CUR&&RET)sj(retKey(CUR),RET);henchSoon();}
 function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
 function defM(m){if(!Object.getOwnPropertyDescriptor(m,'M'))Object.defineProperty(m,'M',{value:{size:'M'},enumerable:false,configurable:true});return m;}
 const nowAbs=()=>absMin(getClock(CUR));
@@ -2763,7 +2814,7 @@ async function enterWorld(id){
   const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
   resize();hud();renderFeed();
-  PTY.char=null;ptyCheck();
+  PTY.char=null;ptyCheck();henchLoad();
 }
 
 // ═══ SPELLS (OSRIC 3.0 PG ch. 5 spell lists, ch. 6 casting in combat) ═══

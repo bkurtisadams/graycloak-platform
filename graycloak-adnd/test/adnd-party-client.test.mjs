@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const P = createRequire(import.meta.url)('../../gcc/adnd-party.js');
+const HM = createRequire(import.meta.url)('../../gcc/adnd-henchmen.js');
 
 test('the party moves at its slowest member, followers included', () => {
   const cards = {
@@ -91,4 +92,15 @@ test('party frames list henchmen one by one and group hirelings under their PC',
   ]);
   assert.equal(rows[1].hp, 9);
   assert.equal(rows[1].hpMax, 11);
+});
+
+test('campaign henchmen: class ids, roster links and what the published sheet leaves out', () => {
+  assert.deepEqual(HM.classesOf({ characterClass: 'Fighter/Magic-User' }), ['fighter', 'magic-user']);
+  assert.deepEqual(HM.classesOf({ characterClass: 'Cleric' }), ['cleric']);
+  assert.deepEqual(HM.classesOf({}), ['fighter']);
+  const camps = [{ characters: [{ _id: 'kris' }, { _id: 'jorn', henchman: true, henchmanOf: 'kris' }, { _id: 'old', henchman: true }] }];
+  assert.deepEqual(HM.henchmenIn(camps), { jorn: 'kris' });
+  const sheet = HM.sheetOf({ characterName: 'Jorn', portrait: 'data:x', items: [{ name: 'Spear' }] });
+  assert.equal(sheet.portrait, undefined);
+  assert.equal(sheet.items[0].name, 'Spear');
 });

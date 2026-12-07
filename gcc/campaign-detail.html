@@ -681,6 +681,8 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="gcc-sync.js?v=1e5a9f39"></script>
 <script src="gcc-storage.js?v=e0bcb37c"></script>
 <script src="gcc-invite.js?v=41832d9b"></script>
+<script src="adnd-party.js?v=b7f394e0"></script>
+<script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="gcc-table-feed.js?v=ab655d68"></script>
 <script>
 GCC.init();
@@ -1310,7 +1312,8 @@ async function render(){
     const role=opts.role||resolved.charType||'';
     const roleBadge=role?`<span class="entity-badge ${role}">${role.toUpperCase()}</span>`:'';
     const reserveBadge=opts.reserve?`<span class="entity-badge reserve">INACTIVE</span>`:'';
-    const henchBadge=(camp.system==='add1e'&&ch.henchman)?`<span class="entity-badge hench">HENCHMAN</span>`:'';
+    const henchMaster=(camp.system==='add1e'&&ch.henchman&&ch.henchmanOf)?(camp.characters||[]).find(x=>String(x._id)===String(ch.henchmanOf)):null;
+    const henchBadge=(camp.system==='add1e'&&ch.henchman)?`<span class="entity-badge hench">HENCHMAN${henchMaster?' of '+ESC(String(henchMaster.name||henchMaster.characterName||'').split(' ')[0]):''}</span>`:'';
     const actionsHtml=opts.actions||(opts.manage?charManageActions(ch,role,!!opts.reserve):'');
     const sortAttr=opts.sort!=null?` data-sort="${opts.sort}"`:'';
     const lastSeen=opts.lastSeen||'';
@@ -1517,7 +1520,7 @@ function wireEvents(){
     const card=e.target.closest('.entity-card');
     if(card&&card.dataset.viewHref)window.location.href=card.dataset.viewHref;
   });
-  document.querySelectorAll('[data-char-hench]').forEach(btn=>btn.addEventListener('click',()=>toggleCharFlag(btn.dataset.charHench,'henchman')));
+  document.querySelectorAll('[data-char-hench]').forEach(btn=>btn.addEventListener('click',()=>toggleHench(btn.dataset.charHench)));
   document.querySelectorAll('[data-char-del]').forEach(btn=>btn.addEventListener('click',()=>deleteCharFromCampaign(btn.dataset.charDel)));
   // Banner image upload/remove
   document.getElementById('btn-banner-upload')?.addEventListener('click',()=>document.getElementById('banner-img-file')?.click());
@@ -1843,6 +1846,60 @@ function toggleCharFlag(key,flag){
   GCC.updateCampaign(campId,{characters:camp.characters});
   render();
 }
+
+// ── Campaign henchmen (AD&D; adnd-henchmen.js, rules v30) ──
+// Marking a roster character as a henchman asks whose; its full sheet is published for the master's game, and the
+// game's changes come back here when the GM opens the campaign.
+function henchLocal(entry){
+  const key=entry.storageKey||entry.listKey||'gcc-add1e-chars';let list=[];
+  try{list=(GCC.load(key))||JSON.parse(localStorage.getItem(key))||[];}catch(e){}
+  const ch=list.find(x=>entry._id&&x._id===entry._id)||list.find(x=>(x.characterName||x.name)===entry.name);
+  return {key,list,ch};
+}
+async function henchReady(){return typeof ADNDParty!=='undefined'&&typeof ADNDHenchmen!=='undefined'&&ADNDParty.me()&&await ADNDParty.ready();}
+async function toggleHench(key){
+  const camp=getCamp();if(!camp||!camp.characters)return;
+  const entry=camp.characters.find(c=>(c._id&&c._id===key)||c.name===key);if(!entry)return;
+  if(camp.system!=='add1e'){toggleCharFlag(key,'henchman');return;}
+  if(entry.henchman){
+    entry.henchman=false;delete entry.henchmanOf;GCC.updateCampaign(campId,{characters:camp.characters});render();
+    try{if(await henchReady()&&entry._id)await ADNDHenchmen.unpublish(campId,entry._id);}catch(e){console.warn('henchman',e);}
+    return;
+  }
+  const pcs=camp.characters.filter(c=>c!==entry&&(c.role==='pc'||(!c.role&&!c.isTeam))&&!c.henchman&&c._id);
+  if(!pcs.length){GCCDialog.alert('No PC to serve','Add the PC this henchman serves to the roster first.');return;}
+  const pick=await GCCDialog.choose('Whose henchman is '+ESC(entry.name||'this character')+'?',pcs.map(c=>({label:ESC(c.name||c.characterName||'Unnamed')})),{intro:'The henchman joins that PC\'s company in the game.'});
+  if(pick==null)return;
+  entry.henchman=true;entry.henchmanOf=String(pcs[pick]._id);
+  GCC.updateCampaign(campId,{characters:camp.characters});render();
+  const loc=henchLocal(entry);
+  if(!loc.ch){GCCDialog.alert('Sheet not found','This browser does not hold '+ESC(entry.name||'the henchman')+'\'s character sheet, so the game cannot field it yet. Open the campaign from the browser that has it.');return;}
+  try{if(await henchReady()){await ADNDHenchmen.publish(campId,loc.ch,entry.henchmanOf);}}catch(e){console.warn('henchman',e);GCCDialog.alert('Not published','The henchman is marked, but its sheet could not be shared with the game. Reload the page to try again.');}
+}
+// GM, on opening an AD&D campaign: bring back what play changed, publish what the GM changed, publish what is missing.
+let _henchSynced=false;
+async function henchSync(){
+  const camp=getCamp();if(_henchSynced||_isPlayerMode||!camp||camp.system!=='add1e')return;
+  const list=(camp.characters||[]).filter(c=>c.henchman&&c.henchmanOf&&c._id);if(!list.length)return;
+  if(!(await henchReady()))return;
+  _henchSynced=true;let pulled=0;
+  for(const entry of list){
+    try{
+      const loc=henchLocal(entry);if(!loc.ch)continue;
+      const doc=await ADNDHenchmen.get(campId,entry._id);
+      const mine=+loc.ch._saved||0;
+      if(!doc||String(doc.of)!==String(entry.henchmanOf)||mine>(+doc.updatedAt||0)){await ADNDHenchmen.publish(campId,loc.ch,entry.henchmanOf);continue;}
+      if((+doc.updatedAt||0)>mine&&doc.by!==ADNDParty.me()&&doc.sheet){
+        const keep={_id:loc.ch._id,portrait:loc.ch.portrait,portraitData:loc.ch.portraitData,_image:loc.ch._image};
+        Object.keys(loc.ch).forEach(k=>delete loc.ch[k]);Object.assign(loc.ch,doc.sheet,keep,{_saved:+doc.updatedAt});
+        GCC.save(loc.key,loc.list);pulled++;
+      }
+    }catch(e){console.warn('henchman sync',e);}
+  }
+  if(pulled)render();
+}
+window.addEventListener('gcc-sync-ready',()=>setTimeout(henchSync,500));
+if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(u=>{if(u)setTimeout(henchSync,1500);});
 
 function setCharRole(key,role){
   const camp=getCamp();if(!camp||!camp.characters)return;
