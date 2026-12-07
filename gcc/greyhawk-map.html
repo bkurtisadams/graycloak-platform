@@ -911,6 +911,7 @@
 </div>
 <div id="toast"></div>
 
+<script src="adnd-where.js?v=6bef25ec"></script>
 <script src="gcc-map-layers.js?v=7d3cd270"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
 <script src="gcc-encounter-data.js?v=f849684f"></script>
@@ -2405,8 +2406,43 @@ function loadPartyPos(){
   }
 }
 function savePartyPos(col, row){
+  // A character playing: the map position is his own (adnd-where.js), so another character never moves him.
+  const id = activePcId();
+  if (id){ ADNDWhere.setWorld(id, col, row, hexIdStr(col, row)); return; }
   try { localStorage.setItem('gh-party-pos', `${col},${row}`); }
   catch (e) {}
+}
+function activePcId(){
+  if (typeof ADNDWhere === 'undefined') return null;
+  try { return localStorage.getItem('gcc-active-char') || null; } catch (e) { return null; }
+}
+// The hex a game scene sits in (a character inside one shows there on the map).
+function sceneHex(scene){
+  const h = darleneToInternal('N4-96'); if (!h) return null;
+  return scene === 'abbey' ? { col: h.col + 2, row: h.row } : (scene === 'hommlet' || scene === 'moathouse') ? h : null;
+}
+// Where the playing character is on this map: his outdoor hex, the hex of the scene he is in, or null (no record).
+function pcMapPos(){
+  const id = activePcId(); if (!id) return null;
+  const r = ADNDWhere.get(id); if (!r) return null;
+  if (r.kind === 'world'){
+    if (Number.isFinite(r.col) && Number.isFinite(r.row)) return { col: r.col, row: r.row, kind: 'world' };
+    const p = r.hex ? darleneToInternal(r.hex) : null; return p ? { col: p.col, row: p.row, kind: 'world' } : null;
+  }
+  const p = sceneHex(r.scene); return p ? { col: p.col, row: p.row, kind: 'scene' } : null;
+}
+// The journey keys: the playing character's own (per campaign), else the GM's page-wide ones.
+function journeyKey(base){
+  const id = activePcId(); if (!id) return base;
+  const k = base + ':' + (ADNDWhere.camp() || 'none') + ':' + id;
+  try {
+    // An older page-wide journey goes to the first character who opens the map, once.
+    if (localStorage.getItem(k) == null && localStorage.getItem(base) != null && !localStorage.getItem('gh-journey-migrated')){
+      localStorage.setItem(k, localStorage.getItem(base)); localStorage.removeItem(base);
+      if (base === 'gh-journey-active') localStorage.setItem('gh-journey-migrated', '1');
+    }
+  } catch (e) {}
+  return k;
 }
 
 // Fog of war auto-reveal. Called on every party-position change and once
@@ -4282,7 +4318,7 @@ function hexAtTimelineOffset(tl, offset){
 
 function saveActiveJourney(){
   if (!state.journey || state.journey.status === 'planning') return;
-  try { localStorage.setItem('gh-journey-active', JSON.stringify(state.journey)); }
+  try { localStorage.setItem(journeyKey('gh-journey-active'), JSON.stringify(state.journey)); }
   catch (e) {}
   journeyChanged();
 }
@@ -4290,7 +4326,7 @@ function saveActiveJourney(){
 function journeyChanged(){ try { window.dispatchEvent(new CustomEvent('gh-journey')); } catch (e) {} }
 function loadActiveJourney(){
   try {
-    const raw = localStorage.getItem('gh-journey-active');
+    const raw = localStorage.getItem(journeyKey('gh-journey-active'));
     if (!raw) return null;
     const j = JSON.parse(raw);
     // Defensive: end-state journeys shouldn't live in this slot. The
@@ -4300,7 +4336,7 @@ function loadActiveJourney(){
     // tampering), treat it as gone and remove the stale record so
     // the planner button isn't blocked forever.
     if (!j || j.status === 'arrived' || j.status === 'aborted'){
-      try { localStorage.removeItem('gh-journey-active'); } catch (e) {}
+      try { localStorage.removeItem(journeyKey('gh-journey-active')); } catch (e) {}
       return null;
     }
     // Coerce active → paused on reload so the loop never auto-resumes.
@@ -4310,10 +4346,10 @@ function loadActiveJourney(){
   } catch (e) { return null; }
 }
 function clearActiveJourney(){
-  try { localStorage.removeItem('gh-journey-active'); } catch (e) {}
+  try { localStorage.removeItem(journeyKey('gh-journey-active')); } catch (e) {}
 }
 function archiveJourney(j){
-  try { localStorage.setItem('gh-journey-last', JSON.stringify(j)); } catch (e) {}
+  try { localStorage.setItem(journeyKey('gh-journey-last'), JSON.stringify(j)); } catch (e) {}
   setTimeout(journeyChanged, 0);
 }
 
@@ -4613,6 +4649,7 @@ window.addEventListener('load', function(){
       abortJourney();
       state.partyCol = DEFAULT_PARTY_COL; state.partyRow = DEFAULT_PARTY_ROW;
       savePartyPos(state.partyCol, state.partyRow);
+      { const id = activePcId(); if (id) ADNDWhere.setScene(id, 'hommlet', null); }   // he wakes at the inn
       updatePartyMarker();
       showToast(said);
       return;
@@ -5355,6 +5392,7 @@ function wireEvents(){
   // selected parent hex. Window is modeless and draggable; main map
   // stays fully interactive at 30mi while it's open. See gcc-subhex-view.js.
   document.getElementById('p-btn-enter-town').addEventListener('click', () => {
+    const id = activePcId(); if (id) ADNDWhere.setScene(id, 'hommlet', null);
     location.href = TOWN_SCENES.href;
   });
   document.getElementById('p-btn-explore').addEventListener('click', () => {
@@ -5860,6 +5898,13 @@ function init(){
     // Always restored as 'paused' (loadActiveJourney coerces) so the
     // GM has to click Continue to resume — guards against duplicate
     // rolls on accidental reloads.
+    // The playing character's own place on the map (adnd-where.js); opening the map never moves him.
+    const pcPos = pcMapPos();
+    if (pcPos){
+      state.partyCol = pcPos.col; state.partyRow = pcPos.row;
+      revealFogAtParty(pcPos.col, pcPos.row);
+      updatePartyMarker();
+    }
     const restored = loadActiveJourney();
     if (restored){
       state.journey = restored;
@@ -5869,7 +5914,7 @@ function init(){
     const enterHex = new URLSearchParams(location.search).get('hex');
     if (enterHex){
       const p = darleneToInternal(enterHex);
-      if (p && !state.journey){
+      if (p && !state.journey && !pcPos){
         state.partyCol = p.col; state.partyRow = p.row;
         savePartyPos(p.col, p.row);
         revealFogAtParty(p.col, p.row);
@@ -5920,7 +5965,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.15.1';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.16.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -5977,7 +6022,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-party.js?v=b859b162"></script>
-<script src="adnd-party-hud.js?v=fb2e521b"></script>
+<script src="adnd-party-hud.js?v=678247c6"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
@@ -6051,7 +6096,7 @@ window.GHMapHost = {
   showLog: () => { if (state.journey) showJourneyLog(); },
   // The journey as the party document keeps it.
   // The journey this page last ended (arrived or halted), for a party record that missed the ending.
-  lastJourney: () => { try { const j = JSON.parse(localStorage.getItem('gh-journey-last') || 'null'); return j && j.destination ? GHMapHost.journey(j) : null; } catch (e) { return null; } },
+  lastJourney: () => { try { const j = JSON.parse(localStorage.getItem(journeyKey('gh-journey-last')) || 'null'); return j && j.destination ? GHMapHost.journey(j) : null; } catch (e) { return null; } },
   journey: (jj) => {
     const j = jj || state.journey; if (!j) return null;
     const to = j.destination, hexes = Math.max(0, (j.route || []).length - 1);

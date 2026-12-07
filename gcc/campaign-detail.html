@@ -2958,7 +2958,7 @@ let _battles=null;
 // ── Tools: Play card / GM tools (gcc-data flags play, gm, gmAlso, board, hideChip) ──
 function toolHref(t){
   let href=t.href||'';
-  if(href&&campId&&/map\.html$/i.test(href.split(/[?#]/)[0]))href=href.replace(/^([^#?]*)(\?[^#]*)?/,(m,a,q)=>a+(q?q+'&':'?')+'campaign='+encodeURIComponent(campId));
+  if(href&&campId&&/(map|adnd-game)\.html$/i.test(href.split(/[?#]/)[0]))href=href.replace(/^([^#?]*)(\?[^#]*)?/,(m,a,q)=>a+(q?q+'&':'?')+'campaign='+encodeURIComponent(campId));
   if(href&&campId&&/(chainmail|battlesystem)-board\.html$/i.test(href.split('?')[0]))href+=(href.includes('?')?'&':'?')+'camp='+encodeURIComponent(campId);
   if(href&&campId&&/^odd\/index\.html$/i.test(href.split('?')[0]))href=oddBase()+'index.html?c='+encodeURIComponent(campId);
   if(href&&/^traveller\//i.test(href))href=travBase()+href;
@@ -3008,14 +3008,18 @@ async function loadPlayCard(){
   const hp=ch.hpMax?`HP ${ch.hpCurrent!=null&&ch.hpCurrent!==''?ch.hpCurrent:ch.hpMax}/${ch.hpMax}`:'';
   const ac=(ch.ac!==undefined&&ch.ac!=='')?'AC '+ch.ac:'';
   const line=[cap(r.sub).replace(' · ',' '),hp,ac].filter(Boolean).join(' · ');
-  let seen='';try{if(localStorage.getItem('gcc-scenepos-hommlet-'+me.charId))seen='Hommlet';}catch(e){}
+  let seen='';try{
+    const loc=JSON.parse(localStorage.getItem('gcc-loc-'+campId+'-'+me.charId)||'null'),SN={hommlet:'Hommlet',moathouse:'the Moathouse',abbey:'the Abbey'};
+    if(loc&&loc.kind==='world')seen='the wilds'+(loc.hex?' ('+loc.hex+')':'');else if(loc&&SN[loc.scene])seen=SN[loc.scene];
+    else if(localStorage.getItem('gcc-scenepos-hommlet-'+me.charId))seen='Hommlet';
+  }catch(e){}
   const port=r.portrait?`<img class="play-port" src="${r.portrait}" alt="">`:`<div class="play-port">${ESC((r.name||'?').charAt(0).toUpperCase())}</div>`;
   const sheet=(!me.gmAssigned&&charTool)?charTool.href+'?id='+encodeURIComponent(me.charId):'';
   el.innerHTML=`${port}<div class="play-info"><div class="play-name">${ESC(r.name)}</div>${line?`<div class="play-line">${ESC(line)}</div>`:''}${seen?`<div class="play-line">Last seen in <b>${ESC(seen)}</b></div>`:''}</div><div class="play-acts">${playT?'<button class="tbtn primary big" id="play-go">▶ Continue adventure</button>':''}<div class="play-btns">${sheet?`<a class="tbtn" href="${ESC(sheet)}">Character sheet</a>`:''}${playT?`<a class="tbtn" href="${ESC(toolHref(playT))}">Switch</a>`:''}</div></div>`;
   document.getElementById('play-go')?.addEventListener('click',()=>{
     let local=false;
     try{localStorage.setItem('gcc-active-char',me.charId);const list=JSON.parse(localStorage.getItem(charTool?charTool.charList:'')||'[]');local=list.some(c=>String(c._id)===String(me.charId));}catch(e){}
-    location.href=(local&&playT.continueHref)?playT.continueHref:toolHref(playT);
+    location.href=toolHref((local&&playT.continueHref)?{href:playT.continueHref}:playT);
   });
 }
 // ── Battles ──

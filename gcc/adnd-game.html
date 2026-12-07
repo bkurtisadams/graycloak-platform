@@ -251,9 +251,13 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-road.js?v=e0e90603"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
+<script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
-// adnd-game.html v0.17.1 — 2026-12-07
+// adnd-game.html v0.18.0 — 2026-12-07
+// v0.18.0: one saved location per campaign and character (adnd-where.js), shared with the world map: Enter World on a
+//          character who left town opens the map; leaving Hommlet records that he is outdoors; the lobby lists the
+//          characters of the campaign the player came in from and shows Outdoors · hex for those on the map.
 // v0.17.1: a road encounter counts the minutes this page adds to the clock as time spent at the site (adnd-road v0.3.1).
 // v0.17.0: standing orders for henchmen and hirelings the game runs in a fight — as they see fit, fight in melee, stand
 //         and shoot (never into a melee), guard me, hold back — set in their window with the weapon a henchman wields
@@ -374,7 +378,7 @@ function henchIds(){let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KE
   return typeof ADNDHenchmen!=='undefined'?ADNDHenchmen.henchmenIn(camps):{};}
 function roster(){
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
-  return allChars().filter(c=>c&&!H[String(c._id)]&&(!c.ownerUid||!uid||c.ownerUid===uid)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
+  return allChars().filter(c=>c&&!H[String(c._id)]&&(!c.ownerUid||!uid||c.ownerUid===uid)&&inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
 }
 function saveChar(c){
   c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
@@ -384,7 +388,19 @@ function saveChar(c){
 }
 const posKey=(c,sc)=>'gcc-scenepos-'+(sc||SC)+'-'+c._id;
 const whereKey=c=>'gcc-where-'+c._id;
-function whereOf(c){const w=localStorage.getItem(whereKey(c));return SCENES[w]?w:'hommlet';}
+// Where the character is: the shared record (adnd-where.js) — a scene here, or outdoors on the world map.
+function locOf(c){return c&&typeof ADNDWhere!=='undefined'?ADNDWhere.get(c._id):null;}
+function outdoors(c){const r=locOf(c);return !!(r&&r.kind==='world');}
+function whereOf(c){const r=locOf(c);if(r&&r.kind==='scene'&&SCENES[r.scene])return r.scene;const w=localStorage.getItem(whereKey(c));return SCENES[w]?w:'hommlet';}
+function posOf(c,sc){const r=locOf(c);if(r&&r.kind==='scene'&&r.scene===sc&&r.fx!=null)return {fx:r.fx,fy:r.fy,level:r.level||0};return lj(posKey(c,sc));}
+// The lobby offers the characters of the campaign the player came in from (when that campaign's roster is known here).
+function inCampaign(c){
+  const cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null;if(!cp)return true;
+  let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KEYS.campaigns)||'gcc-campaigns'))||[];}catch(e){}
+  const camp=(Array.isArray(camps)?camps:[]).find(x=>x&&String(x.id)===String(cp));
+  if(!camp||!Array.isArray(camp.characters))return true;
+  const id=String(c._id);return camp.characters.some(r=>r&&(String(r._id)===id||(r._ref&&String(r._ref._id)===id)));
+}
 function isDead(c){return c.hpCurrent!==''&&c.hpCurrent!=null&&+c.hpCurrent<=-10;}
 const clockKey=c=>'gcc-clock-'+c._id;
 function xpTotal(c){return (+(c.xpTotal||0))+(+(c.xpTotal2||0))+(+(c.xpTotal3||0));}
@@ -423,20 +439,20 @@ function renderLobby(){
   const savedOn=c=>{const t=c._saved||c._updated||c.updatedAt;const d=t?new Date(t):null;return d&&!isNaN(d)?d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'date unknown';};
   $('lb-list').innerHTML=list.length?list.map(c=>{
     const k=lj(clockKey(c)),hurt=c.hpMax&&c.hpCurrent!==''&&c.hpCurrent!=null&&+c.hpCurrent<+c.hpMax;
-    const wsc=whereOf(c),where=isDead(c)?'Dead':lj(posKey(c,wsc))?SCENES[wsc].name:'Not yet in the world';
+    const wsc=whereOf(c),out=locOf(c),where=isDead(c)?'Dead':out&&out.kind==='world'?'Outdoors'+(out.hex?' · '+out.hex:''):posOf(c,wsc)?SCENES[wsc].name:'Not yet in the world';
     return '<button class="lb-char'+(String(c._id)===String(lbSel)?' on':'')+'" data-id="'+ESC(c._id)+'"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span><span class="s2"'+(hurt?' style="color:#c9774f"':'')+'>'+ESC(where)+(hurt?' · wounded '+ESC(c.hpCurrent)+'/'+ESC(c.hpMax)+' hp':'')+(k?' · '+ESC(dateText(k)):'')+'</span>'+(dupes[sig(c)]>1?'<span class="s2" style="color:#d9a441">Duplicate copy · saved '+ESC(savedOn(c))+'</span>':'')+'</span></button>';
   }).join(''):'<div class="empty">No characters yet. Create your first one below.</div>';
   $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{lbSel=b.dataset.id;renderLobby();});
   $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.ondblclick=()=>{const x=list.find(q=>String(q._id)===b.dataset.id);if(x&&!isDead(x))enterWorld(b.dataset.id);});
   const c=list.find(x=>String(x._id)===String(lbSel));
   $('lb-date').textContent='The Flanaess · '+dateText(c?getClock(c):START);
-  const wsc=c?whereOf(c):'hommlet',SD=SCENES[wsc],pos=c&&lj(posKey(c,wsc));
+  const wsc=c?whereOf(c):'hommlet',SD=SCENES[wsc],pos=c&&posOf(c,wsc),outRec=c&&locOf(c),isOut=!!(outRec&&outRec.kind==='world');
   const px=pos?pos.fx*100:SD.start.x,py=pos?pos.fy*100:SD.start.y,pps=SD.lobbyPx,cols=wsc==='hommlet'?100:(SD.cols||52);
   const bg=$('lb-bg');bg.style.backgroundImage='url('+SD.ground+')';bg.style.backgroundSize=Math.round(cols*pps)+'px auto';
   bg.style.backgroundPosition='calc(50% - '+Math.round((px-cols/2)*pps)+'px) calc(50% - '+Math.round((py-cols/2*(wsc==='hommlet'?1:(SD.rows||42)/(SD.cols||52)))*pps)+'px)';
   if(!c){$('lb-mid').innerHTML='<div style="font-size:17px;color:#d8caa9;margin-bottom:120px;text-shadow:0 2px 8px #000">Roll up a hero to begin.</div>';$('lb-sheet').innerHTML='<div class="empty">No character selected.</div>';return}
   const hp0=wsc==='hommlet'&&pos?lobbyPlace(pos.fx*100,pos.fy*100):null;
-  const place=wsc!=='hommlet'?SD.name.toUpperCase()+(pos&&pos.level&&SD.levelNames?' · '+SD.levelNames[pos.level].toUpperCase():''):hp0?hp0.name.toUpperCase()+' · HOMMLET':'HOMMLET';
+  const place=isOut?'OUTDOORS'+(outRec.hex?' · '+outRec.hex:''):wsc!=='hommlet'?SD.name.toUpperCase()+(pos&&pos.level&&SD.levelNames?' · '+SD.levelNames[pos.level].toUpperCase():''):hp0?hp0.name.toUpperCase()+' · HOMMLET':'HOMMLET';
   $('lb-mid').innerHTML='<div class="lb-place">'+ESC(place)+'</div>'+
     '<div class="port" style="width:150px;height:150px;border-width:4px;font-size:64px;background:radial-gradient(circle at 40% 35%,#5c4628,#2a2014);box-shadow:0 0 40px rgba(226,180,92,.35),0 12px 30px rgba(0,0,0,.6)">'+portHtml(c)+'</div>'+
     '<div class="cz" style="margin-top:14px;font-weight:800;font-size:34px;letter-spacing:1px;color:#f4ead2;text-shadow:0 2px 10px rgba(0,0,0,.8)">'+ESC(c.characterName||'Unnamed')+'</div>'+
@@ -463,7 +479,7 @@ async function deleteChar(c){
   if(typeof GCCSync!=='undefined'&&GCCSync.recordListDeletes)GCCSync.recordListDeletes(CHARS_KEY,[c._id]);
   const list=allChars().filter(x=>String(x._id)!==String(c._id));
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
-  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));localStorage.removeItem('gcc-retinue-'+c._id);}catch(e){}
+  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));localStorage.removeItem('gcc-retinue-'+c._id);if(typeof ADNDWhere!=='undefined')localStorage.removeItem(ADNDWhere.key(ADNDWhere.camp(),c._id));}catch(e){}
   lbSel=null;renderLobby();
 }
 $('lb-new').onclick=()=>{location.href='adnd.html?new=1';};
@@ -993,7 +1009,7 @@ function walkTo(tx,ty,then){
   };
   walking=requestAnimationFrame(step);return true;
 }
-function savePos(){if(SC==='road')return;sj(posKey(CUR),{fx:tok.x/100,fy:tok.y/100,level:LV});try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}}
+function savePos(){if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);}
 let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
@@ -1130,7 +1146,7 @@ function leaveTown(p){
   $('go-mh').onclick=()=>{closeWin();travelTo('moathouse',SCENES.moathouse.start,'You take the track east into the marsh. After an hour the moathouse rises out of the reeds, its walls black with moss.');};
   $('go-ab').onclick=()=>{closeWin();const n=Math.ceil(tripDays(SCENES.abbey.miles,SCENES.abbey.terrain,Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10))));
     travelTo('abbey',SCENES.abbey.start,'You take the road east and then forest paths deep into the Gnarley. On the '+(['first','second','third','fourth','fifth','sixth','seventh'][n-1]||n+'th')+' day the abbey’s grey walls show through the trees.');};
-  $('go-map').onclick=()=>{nar('You take the road east out of Hommlet.');setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
+  $('go-map').onclick=()=>{nar('You take the road east out of Hommlet.');if(typeof ADNDWhere!=='undefined')ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
 }
 async function travelTo(sc,at,text){
   endPrepare();
@@ -2850,9 +2866,11 @@ $('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)retu
 async function enterWorld(id){
   const c=roster().find(x=>String(x._id)===String(id));if(!c)return;
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
+  // Outdoors: the world map is where this character is.
+  if(outdoors(c)){location.href='greyhawk-map.html';return;}
   CUR=c;show('world');loadRet();
   history.replaceState(null,'',location.pathname+'?enter=1');
-  CB=null;const sc=whereOf(c),pos=lj(posKey(c,sc));
+  CB=null;const sc=whereOf(c),pos=posOf(c,sc);
   try{await loadScene(sc,pos&&pos.level);}catch(e){toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
   if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}

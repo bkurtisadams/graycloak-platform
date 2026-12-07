@@ -1,4 +1,5 @@
-// adnd-party-hud.js v0.2.3 — 2026-12-07
+// adnd-party-hud.js v0.2.4 — 2026-12-07
+// v0.2.4: entering a place records the character there (adnd-where.js).
 // v0.2.3: a party record left "on the road" with no journey running on the leader's page (the map ended it before the
 //         party loaded) is caught up from the map's last journey, else the bar offers Go on / Halt here, which now work.
 // v0.2.2: the route label is a small tag beside the destination while planning, and goes away once the party sets off
@@ -709,6 +710,7 @@ body.phud #phud-sheet.on { display:flex; }
         const pl = (H.places(atHex().col, atHex().row) || []).find(x => x.scene === v); if (!pl) return;
         try {
           localStorage.setItem('gcc-where-' + charId, pl.scene);
+          if (typeof ADNDWhere !== 'undefined') ADNDWhere.setScene(charId, pl.scene, null);
           localStorage.removeItem('gcc-scenepos-' + pl.scene + '-' + charId);
           localStorage.setItem('gcc-active-char', charId);
         } catch (e) {}
