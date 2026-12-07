@@ -5920,7 +5920,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.15.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.15.1';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -5977,7 +5977,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-party.js?v=b859b162"></script>
-<script src="adnd-party-hud.js?v=624eba05"></script>
+<script src="adnd-party-hud.js?v=fb2e521b"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
@@ -6050,8 +6050,10 @@ window.GHMapHost = {
   halt: () => { if (state.journey && state.journey.status !== 'planning'){ abortJourney(); refreshJourneyOverlay(); } },
   showLog: () => { if (state.journey) showJourneyLog(); },
   // The journey as the party document keeps it.
-  journey: () => {
-    const j = state.journey; if (!j) return null;
+  // The journey this page last ended (arrived or halted), for a party record that missed the ending.
+  lastJourney: () => { try { const j = JSON.parse(localStorage.getItem('gh-journey-last') || 'null'); return j && j.destination ? GHMapHost.journey(j) : null; } catch (e) { return null; } },
+  journey: (jj) => {
+    const j = jj || state.journey; if (!j) return null;
     const to = j.destination, hexes = Math.max(0, (j.route || []).length - 1);
     const out = { status: j.status, to: to.col + ',' + to.row, toName: GHMapHost.hexName(to.col, to.row), hexes, miles: hexes * HEX_MILES,
       days: Number.isFinite(j.estDays) ? Math.round(j.estDays * 10) / 10 : null, impassable: !!j.impassable };

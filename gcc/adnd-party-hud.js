@@ -1,4 +1,6 @@
-// adnd-party-hud.js v0.2.2 — 2026-12-07
+// adnd-party-hud.js v0.2.3 — 2026-12-07
+// v0.2.3: a party record left "on the road" with no journey running on the leader's page (the map ended it before the
+//         party loaded) is caught up from the map's last journey, else the bar offers Go on / Halt here, which now work.
 // v0.2.2: the route label is a small tag beside the destination while planning, and goes away once the party sets off
 //         (it sat over the middle of the map on the road, repeating The March panel).
 // v0.2.1: planning and setting off start from the leader's own date when it is later than the party's (time spent in town).
@@ -444,7 +446,9 @@ body.phud #phud-sheet.on { display:flex; }
       const ready = rest.filter(c => c.ready).length, wait = rest.filter(c => c.wait).map(c => first(c.name));
       if (j){
         h = `<div class="who">${CROWN} On the road to ${esc(j.toName || 'the destination')} · day ${esc(j.day || 1)}${j.pauseReason === 'encounter' ? ' · stopped by an encounter' : j.pauseReason ? ' · halted' : ''}</div>`
-          + `<button type="button" class="phud-big gold" data-b="log">Journey log</button>`
+          + (stale()
+            ? `<button type="button" class="phud-big gold" data-b="goon">Go on to ${esc(j.toName || 'the destination')}</button>`
+            : `<button type="button" class="phud-big gold" data-b="log">Journey log</button>`)
           + `<button type="button" class="phud-big" data-b="halt">Halt here</button>`;
       } else {
         const r = routeInfo();
@@ -552,9 +556,9 @@ body.phud #phud-sheet.on { display:flex; }
     const sig = 'plan:' + JSON.stringify(plan); if (sig === lastSent) return; lastSent = sig;
     P().move(campId, partyId, { plan }).catch(err => console.error(err));
   }
-  function mirrorJourney(){
+  function mirrorJourney(jj){
     if (!amLeader() || !party) return;
-    const j = H.journey(); if (!j || j.status === 'planning') return;
+    const j = jj || H.journey(); if (!j || j.status === 'planning') return;
     const here = H.partyHex(), at = { hex: here.col + ',' + here.row };
     const clockAbs = Math.max(abs() || 0, Number.isFinite(j.abs) ? j.abs : 0);
     const done = j.status === 'arrived' || j.status === 'aborted';
@@ -567,6 +571,16 @@ body.phud #phud-sheet.on { display:flex; }
     P().move(campId, partyId, change).then(() => {
       if (done && wasMoving) say(j.status === 'arrived' ? 'The party arrived at ' + j.toName + '.' : 'The party halted at ' + H.hexName(here.col, here.row) + '.', 'note');
     }).catch(err => console.error(err));
+  }
+
+  // The party record says it is on the road but this page has no journey running — the map ended it before the
+  // party had loaded (the record never heard), or it was started in another browser. If this page ended that journey,
+  // write the ending now; otherwise the bar offers to go on or halt (stale()).
+  function stale(){ return !!(party && party.journey && !(H.journey() && H.journey().status !== 'planning')); }
+  function reconcile(){
+    if (!amLeader() || !stale()) return;
+    const last = H.lastJourney && H.lastJourney();
+    if (last && (last.status === 'arrived' || last.status === 'aborted') && last.to === party.journey.to) mirrorJourney(last);
   }
 
   // ── a day in camp: the party's date moves on a day; each member's page heals its own character ──
@@ -709,7 +723,21 @@ body.phud #phud-sheet.on { display:flex; }
         if (!ok) return;
         (party.roster || []).forEach(id => { const c = cards[id]; if (id !== charId && c && (c.ready || c.wait)) P().clearReady(campId, partyId, id).catch(() => {}); });
         say('The party set off for ' + r.name + '.', 'note');
-      } else if (b === 'halt'){ H.halt(); }
+      } else if (b === 'halt'){
+        if (stale()){
+          // Nothing running here to stop: end the party's record of the journey where the party stands.
+          const here = H.partyHex();
+          lastSent = '';
+          await P().move(campId, partyId, { at: { hex: here.col + ',' + here.row }, journey: null, plan: null });
+          say('The party halted at ' + H.hexName(here.col, here.row) + '.', 'note');
+        } else H.halt();
+      }
+      else if (b === 'goon'){
+        // Pick the march up again from where the party stands, on the party's date.
+        const m = /^(\d+),(\d+)$/.exec(String(party.journey.to || '')); if (!m) return;
+        const ok = H.setOff(+m[1], +m[2], Math.max(abs() || 0, myClock() || 0), slowest());
+        if (ok) say('The party went on toward ' + (party.journey.toName || 'its destination') + '.', 'note');
+      }
       else if (b === 'log'){ H.showLog(); }
       else if (b === 'camp'){
         await P().move(campId, partyId, { clockAbs: (abs() || 0) + 1440, rested: (Number(party.rested) || 0) + 1 });
@@ -782,6 +810,7 @@ body.phud #phud-sheet.on { display:flex; }
       if (party && !(party.members || {})[charId]){ stop(); show(false); H.badge(); return; }
       if (!party) return;
       follow();
+      reconcile();
       if (fresh){ fresh = false; refreshCard(); if (!isOff()) show(true); }
       else if (document.body.classList.contains('phud')) render();
     }));
