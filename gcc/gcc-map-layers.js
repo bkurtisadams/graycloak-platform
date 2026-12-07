@@ -1,4 +1,8 @@
-// gcc-map-layers.js v0.5.0 — 2026-12-06
+// gcc-map-layers.js v0.6.0 — 2026-12-07
+// v0.6.0: deleting a published entry sticks — removals are listed under '<key>::rm' (kept in drafts and undo) and taken
+// out of the published values when merging. Reset All now resets to the repo files (published edits too, once you
+// Publish); Discard draft is the way back to what is published.
+// v0.5.0 — 2026-12-06
 // v0.5.0: beginStep()/endStep() keep a slow drag stroke as one undo step.
 // v0.4.3 — 2026-12-06
 // v0.4.3: subhex changes that leave nothing dirty (a delete) still refresh the players' copy on Publish.
@@ -48,23 +52,52 @@
   const parse = s => { try { return s == null ? null : JSON.parse(s); } catch (e) { return null; } };
   function readCache(){ return parse(lsGet(CACHE)) || { version: 0, keys: {} }; }
   let pub = readCache();
+  // v0.6.0: removals. A store writes its whole set back, so an entry it has dropped (a deleted road, an undeleted base
+  // river) is listed under '<key>::rm' and taken out of the published values when merging — before, a published entry
+  // could never be deleted in the browser: the merge put it straight back.
+  const RM = k => k + '::rm';
+  const rmList = k => { const v = parse(lsGet(RM(k))); return Array.isArray(v) ? v : []; };
   function merged(key){
     const mine = lsGet(key), theirs = pub.keys && pub.keys[key];
     if (theirs == null) return mine;
-    if (mine == null) return theirs;
-    const a = parse(theirs), b = parse(mine);
-    if (Array.isArray(a) && Array.isArray(b)) return JSON.stringify([...new Set([...a, ...b])]);
-    if (a && b && typeof a === 'object' && typeof b === 'object') return JSON.stringify(Object.assign({}, a, b));
-    return mine;
+    const a = parse(theirs), b = mine == null ? null : parse(mine), rm = new Set(rmList(key));
+    if (Array.isArray(a)){
+      const base = a.filter(x => !rm.has(typeof x === 'string' ? x : JSON.stringify(x)));
+      return JSON.stringify(Array.isArray(b) ? [...new Set([...base, ...b])] : base);
+    }
+    if (a && typeof a === 'object'){
+      const base = {}; Object.keys(a).forEach(x => { if (!rm.has(x)) base[x] = a[x]; });
+      return JSON.stringify(b && typeof b === 'object' ? Object.assign(base, b) : base);
+    }
+    return mine == null ? theirs : mine;
+  }
+  // What the published values hold that the new local value leaves out: those are removals.
+  function trackRemovals(k, prevMerged, next){
+    const a = parse(prevMerged), b = parse(next), theirs = parse(pub.keys && pub.keys[k]);
+    if (theirs == null || b == null) return;
+    const id = x => typeof x === 'string' ? x : JSON.stringify(x);
+    let rm = new Set(rmList(k));
+    if (Array.isArray(theirs) && Array.isArray(b)){
+      const inNext = new Set(b.map(id));
+      (Array.isArray(a) ? a : []).map(id).forEach(x => { if (!inNext.has(x)) rm.add(x); });
+      inNext.forEach(x => rm.delete(x));
+    } else if (theirs && typeof theirs === 'object' && b && typeof b === 'object'){
+      Object.keys(a && typeof a === 'object' ? a : {}).forEach(x => { if (!(x in b)) rm.add(x); });
+      Object.keys(b).forEach(x => rm.delete(x));
+    } else return;
+    rm = [...rm];
+    if (rm.length) rawSet.call(localStorage, RM(k), JSON.stringify(rm)); else rawRemove.call(localStorage, RM(k));
   }
   proto.getItem = function(k){ return (this === localStorage && watched.has(k)) ? merged(k) : rawGet.call(this, k); };
   proto.setItem = function(k, v){
     const mine = this === localStorage && watched.has(k), prev = mine ? lsGet(k) : null;
-    rawSet.call(this, k, v); if (mine) { note(k, prev); changed(k); }
+    const prevMerged = mine ? merged(k) : null, prevRm = mine ? lsGet(RM(k)) : null;
+    rawSet.call(this, k, v);
+    if (mine) { trackRemovals(k, prevMerged, v); note(k, prev); note(RM(k), prevRm); changed(k); }
   };
   proto.removeItem = function(k){
-    const mine = this === localStorage && watched.has(k), prev = mine ? lsGet(k) : null;
-    rawRemove.call(this, k); if (mine) { note(k, prev); changed(k); }
+    const mine = this === localStorage && watched.has(k), prev = mine ? lsGet(k) : null, prevRm = mine ? lsGet(RM(k)) : null;
+    rawRemove.call(this, k); if (mine) { rawRemove.call(localStorage, RM(k)); note(k, prev); note(RM(k), prevRm); changed(k); }
   };
 
   // ── undo / redo ──
@@ -99,7 +132,7 @@
     if (!keys.length && !g.ops.length) return;
     if (g.tooBig){ hist.undo = []; hist.redo = []; emit(); return; }   // too large to keep (a scanner run): history starts again
     const pick = o => keys.reduce((m, k) => (m[k] = o[k], m), {});
-    const label = g.label || [...new Set(keys.map(k => LABEL[k] || k).concat(g.ops.map(o => o.kind || 'subhex')))].join(', ') + ' edit';
+    const label = g.label || [...new Set(keys.map(k => LABEL[k.replace('::rm', '')] || k).concat(g.ops.map(o => o.kind || 'subhex')))].join(', ') + ' edit';
     hist.undo.push({ before: pick(g.before), after: pick(g.after), ops: g.ops, label });
     if (hist.undo.length > 100) hist.undo.shift();
     hist.redo = [];
@@ -119,7 +152,7 @@
       else ops.forEach(op => { try { op.redo(); } catch (e) { console.warn('[map-layers] redo', e); } });
     }
     finally { applying = false; }
-    Object.keys(step[side]).forEach(changed);
+    Object.keys(step[side]).filter(k => watched.has(k)).forEach(changed);
     if (Object.keys(step[side]).length) reloadStores();
     window.dispatchEvent(new CustomEvent('gcc-map-undo', { detail: { side, label: step.label } }));
     emit();
@@ -167,7 +200,7 @@
   }
   function unpublishedLayers(){
     const out = new Set();
-    WATCHED.forEach(k => { const mine = lsGet(k); if (mine != null && mine !== (pub.keys || {})[k] && !sameAsPublished(k, mine)) out.add(LABEL[k]); });
+    WATCHED.forEach(k => { const mine = lsGet(k); if ((mine != null && mine !== (pub.keys || {})[k] && !sameAsPublished(k, mine)) || rmList(k).length) out.add(LABEL[k]); });
     return [...out];
   }
   function sameAsPublished(k, mine){
@@ -180,7 +213,7 @@
     status.changed.add(k);
     // a store cleared its own edits (Reset in the editor): re-read so the published edits show through again
     const v = lsGet(k);
-    if ((v == null || v === '{}' || v === '[]') && (pub.keys || {})[k] != null) { clearTimeout(resetTimer); resetTimer = setTimeout(reloadStores, 50); }
+    if (v == null && (pub.keys || {})[k] != null) { clearTimeout(resetTimer); resetTimer = setTimeout(reloadStores, 50); }
     if (!isGM) { emit(); return; }
     status.draft = 'pending'; emit();
     clearTimeout(draftTimer);
@@ -205,7 +238,7 @@
     db = firebase.firestore();
     return db;
   }
-  function localSnapshot(){ const keys = {}; WATCHED.forEach(k => { const v = lsGet(k); if (v != null) keys[k] = v; }); return keys; }
+  function localSnapshot(){ const keys = {}; WATCHED.forEach(k => { const v = lsGet(k); if (v != null) keys[k] = v; const r = lsGet(RM(k)); if (r != null) keys[RM(k)] = r; }); return keys; }
 
   async function saveDraft(){
     if (!isGM) return;
@@ -229,7 +262,7 @@
     pub = { version: now, updatedAt: now, keys };
     lsSet(CACHE, JSON.stringify(pub));
     // the working copy is now the published copy: clear local edits so later edits show as unpublished again
-    WATCHED.forEach(k => lsRemove(k));
+    WATCHED.forEach(k => { lsRemove(k); lsRemove(RM(k)); });
     clearHistory();
     await d.collection('mapDrafts').doc(MAP).set({ keys: {}, updatedAt: now, uid });
     lsSet(STAMP, String(now));
@@ -252,7 +285,7 @@
     return { ok: true, size, subhex };
   }
   async function discardDraft(){
-    WATCHED.forEach(k => lsRemove(k));
+    WATCHED.forEach(k => { lsRemove(k); lsRemove(RM(k)); });
     clearHistory();
     status.changed.clear();
     if (isGM) await saveDraft();
@@ -360,7 +393,7 @@
         const snap = await d.collection('mapDrafts').doc(MAP).get();
         const D = snap.exists ? snap.data() : null, mine = +(lsGet(STAMP) || 0);
         if (D && D.updatedAt > mine) {
-          WATCHED.forEach(k => { if (D.keys && D.keys[k] != null) lsSet(k, D.keys[k]); else lsRemove(k); });
+          WATCHED.forEach(k => [k, RM(k)].forEach(x => { if (D.keys && D.keys[x] != null) lsSet(x, D.keys[x]); else lsRemove(x); }));
           clearHistory();
           lsSet(STAMP, String(D.updatedAt)); status.at = D.updatedAt; status.draft = 'saved'; reload = true;
         } else if (status.changed.size) saveDraft();
