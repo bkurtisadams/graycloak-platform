@@ -1333,8 +1333,13 @@ async function render(){
       : `<button class="session-action-btn" data-char-role="${key}" data-role="pc" title="Change to PC">→ PC</button>`;
     if(role==='pc')
       btns+=`<button class="session-action-btn" data-char-reserve="${key}" title="${reserve?'Set active':'Set inactive'}">${reserve?'\u25CF Set Active':'\u25CC Set Inactive'}</button>`;
-    if(camp.system==='add1e')
-      btns+=`<button class="session-action-btn" data-char-hench="${key}" title="${ch.henchman?'Unmark henchman':'Mark as henchman'}">${ch.henchman?'\u2694 Hench':'\u2694 +Hench'}</button>`;
+    if(camp.system==='add1e'&&ch.henchman){
+      const m=ch.henchmanOf?(camp.characters||[]).find(x=>String(x._id)===String(ch.henchmanOf)):null;
+      const mn=m?String(m.name||m.characterName||'').split(' ')[0]:'?';
+      btns+=`<button class="session-action-btn" data-char-serves="${key}" title="Choose which PC this henchman serves">\u2694 Serves: ${ESC(mn)}</button>`;
+      btns+=`<button class="session-action-btn" data-char-hench="${key}" title="No longer a henchman">\u2715 Hench</button>`;
+    } else if(camp.system==='add1e')
+      btns+=`<button class="session-action-btn" data-char-hench="${key}" title="Mark as a PC's henchman">\u2694 +Hench</button>`;
     btns+=`<button class="session-action-btn danger" data-char-del="${key}" title="Remove from campaign">\u2715 Remove</button>`;
     return `<div class="entity-actions">`+btns+`</div>`;
   }
@@ -1521,6 +1526,7 @@ function wireEvents(){
     if(card&&card.dataset.viewHref)window.location.href=card.dataset.viewHref;
   });
   document.querySelectorAll('[data-char-hench]').forEach(btn=>btn.addEventListener('click',()=>toggleHench(btn.dataset.charHench)));
+  document.querySelectorAll('[data-char-serves]').forEach(btn=>btn.addEventListener('click',()=>henchAssign(btn.dataset.charServes)));
   document.querySelectorAll('[data-char-del]').forEach(btn=>btn.addEventListener('click',()=>deleteCharFromCampaign(btn.dataset.charDel)));
   // Banner image upload/remove
   document.getElementById('btn-banner-upload')?.addEventListener('click',()=>document.getElementById('banner-img-file')?.click());
@@ -1866,9 +1872,15 @@ async function toggleHench(key){
     try{if(await henchReady()&&entry._id)await ADNDHenchmen.unpublish(campId,entry._id);}catch(e){console.warn('henchman',e);}
     return;
   }
+  await henchAssign(key);
+}
+// Choose (or change) the PC a henchman serves, and publish its sheet for that PC's game.
+async function henchAssign(key){
+  const camp=getCamp();if(!camp||!camp.characters)return;
+  const entry=camp.characters.find(c=>(c._id&&c._id===key)||c.name===key);if(!entry)return;
   const pcs=camp.characters.filter(c=>c!==entry&&(c.role==='pc'||(!c.role&&!c.isTeam))&&!c.henchman&&c._id);
   if(!pcs.length){GCCDialog.alert('No PC to serve','Add the PC this henchman serves to the roster first.');return;}
-  const pick=await GCCDialog.choose('Whose henchman is '+ESC(entry.name||'this character')+'?',pcs.map(c=>({label:ESC(c.name||c.characterName||'Unnamed')})),{intro:'The henchman joins that PC\'s company in the game.'});
+  const pick=await GCCDialog.choose('Whose henchman is '+ESC(entry.name||'this character')+'?',pcs.map(c=>({label:ESC(c.name||c.characterName||'Unnamed')+(String(c._id)===String(entry.henchmanOf)?' (now)':'')})),{intro:'The henchman joins that PC\'s company in the game.'});
   if(pick==null)return;
   entry.henchman=true;entry.henchmanOf=String(pcs[pick]._id);
   GCC.updateCampaign(campId,{characters:camp.characters});render();
