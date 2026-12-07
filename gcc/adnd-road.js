@@ -1,4 +1,5 @@
-// adnd-road.js v0.3.2 - 2026-12-07
+// adnd-road.js v0.3.3 - 2026-12-07
+// v0.3.3: on a road (patrolled country) a war band of 10+ dice is cut to a tenth of the dice (20d10 → 2d10).
 // v0.3.2: fights the OSRIC stat block the world map rolled (osricId from the ch. 9 tables), not a name search.
 // v0.3.1: time spent at the site is what this page adds to the clock, not the clock's difference (a party's later
 //         date arriving mid-fight was counted as hours spent).
@@ -164,6 +165,8 @@
     return { at: best, pos };
   }
 
+  function patrolled(f) { const m = /^(\d+)d(\d+)(.*)$/.exec(String(f).replace(/\s+/g, '')); if (!m || +m[1] < 10) return null; return Math.max(1, Math.round(+m[1] / 10)) + 'd' + m[2] + m[3]; }
+
   async function begin(id) {
     const P = load(), c = roster().find(x => String(x._id) === String(id));
     if (!P || !c) { localStorage.removeItem(KEY); return false; }
@@ -180,8 +183,11 @@
       // "No. Encountered", which is meant for wilderness areas the GM hasn't given a table of their own (GMG 2.10.1)
       const fromTable = P.numberSource === 'table' && P.number > 0;
       const nm = (M.noEnc.match(/\d+d\d+(?:\s*[+-]\s*\d+)?|^\d+$/) || [])[0];
-      P.number = Math.max(1, fromTable ? P.number : (nm && dice(nm, Math.random)) || P.number || 1);
-      P.numberFrom = fromTable ? 'the encounter table (' + (P.numberFormula || P.number) + ')' : nm ? 'No. Encountered (' + M.noEnc + ')' : 'the encounter table';
+      // On a road the country is patrolled (GM ruling, Dec 2026): a war band's No. Encountered (10 dice or more) is cut
+      // to a tenth of the dice — 20d10 gnolls become 2d10 — so the road meets a wandering group, not the whole tribe.
+      const road = !fromTable && P.hasRoad && nm ? patrolled(nm) : null;
+      P.number = Math.max(1, fromTable ? P.number : (road && dice(road, Math.random)) || (nm && dice(nm, Math.random)) || P.number || 1);
+      P.numberFrom = fromTable ? 'the encounter table (' + (P.numberFormula || P.number) + ')' : road ? 'No. Encountered (' + M.noEnc + '), patrolled road (' + road + ')' : nm ? 'No. Encountered (' + M.noEnc + ')' : 'the encounter table';
       P.lair = M.lairChance > 0 && d(100) <= M.lairChance;
       if (P.lair && !fromTable) { const inLair = M.noEnc.match(/\((\d+d\d+)[^)]*in lair\)/); if (inLair) P.number = dice(inLair[1], Math.random) || P.number; }
       const sf = 2, rp = d(6), rf = d(6), dx = dexProf().reactionAdjustment || 0;
