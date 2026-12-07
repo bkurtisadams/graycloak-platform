@@ -1,4 +1,5 @@
-// adnd-retinue.js v0.2.0 - 2026-12-05
+// adnd-retinue.js v0.2.1 - 2026-12-07
+// v0.2.1: notes on what the offer does not yet model (magic items +15%, associates).
 // v0.2.0: alignment of hirelings and henchmen rolled on the DMG's NPC table (d10); hirelings' alignment counts in loyalty.
 // Hirelings and henchmen for the AD&D/OSRIC game (browser global ADNDRetinue).
 // Source: OSRIC 3.0 Gamemaster Guide ch. 2 — intro ("relationship categories", shares, 0-level NPCs),
@@ -206,6 +207,11 @@
   }
   // The offer (2.2.3): 100 gp a level gives 30%, +1% per 10 gp more, to 60%; no room and board −25%;
   // useful magic +15% (none offered here yet); plus the Charisma adjustment (Table 1.1.7a).
+  // The offer (2.2.3): 100 gp a level at least (30%), +1% per 10 gp above that to 60%; -25% without room and board; the
+  // PC's Charisma reaction adjustment (Table 1.1.7a; GM ruling, Dec 2026).
+  // Not yet: any magic item useful to the NPC adds 15% (magical ammunition counts only in sixes) — needs a way to put
+  // items from your pack into the offer. Also not yet: associates and exceptional henchmen (an NPC in your power more
+  // than two levels above you serves only as an associate for an adventure or two).
   function offerChance(pc, app, gp, room) {
     const min = 100 * app.level; if (gp < min) return { chance: 0, parts: [['Below the minimum of ' + min + ' gp', 0]] };
     const parts = [['Offer of ' + gp + ' gp', Math.min(60, 30 + Math.floor((gp - min) / 10))]];

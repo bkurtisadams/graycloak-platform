@@ -188,6 +188,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
       <button class="btn" data-open="char">Character <span class="k">C</span></button>
       <button class="btn" data-open="inv">Inventory <span class="k">I</span></button>
       <button class="btn" data-open="party">Party <span class="k">P</span></button>
+      <button class="btn" data-open="company">Company <span class="k">K</span></button>
       <button class="btn" data-open="map">Map <span class="k">M</span></button>
       <button class="btn" data-open="spells">Spells <span class="k">B</span></button>
       <button class="btn" data-open="journal">Journal <span class="k">J</span></button>
@@ -247,14 +248,18 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script src="adnd-monsters.js?v=3e9996fc"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
-<script src="adnd-retinue.js?v=eda9f41d"></script>
+<script src="adnd-retinue.js?v=027eeaa5"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-road.js?v=2f2f2dfd"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
-// adnd-game.html v0.18.2 — 2026-12-07
+// adnd-game.html v0.19.0 — 2026-12-07
+// v0.19.0: townsfolk are figures you click (innkeeper, smith, trader, druid) — no more leaving and coming back in; the
+//          inn sells rooms, food, drink and rumours; the smith and trader buy gear at half the list price; hiring,
+//          recruiting and training move to the Company window (K) in any village or larger; each way of recruiting
+//          can be tried once a month on its own (2.2.3).
 // v0.18.2: light per OSRIC PG 1.5.4: torch 40 ft, hooded lantern 30 ft, bullseye an 80 ft beam 10 ft wide (aimed at
 //          your target, else the way you walk); infravision does not work inside any light (yours or another's).
 // v0.18.1: a carried lantern is your light (hooded 30 ft, bullseye 60 ft) — key 5 lights it; a henchman or hireling
@@ -359,7 +364,7 @@ const MAP_HEX='N4-96';
 // and how many lobby pixels to draw per 5 ft square.
 const SCENES={
   hommlet:{name:'Hommlet',file:'maps/hommlet_scene.json',ground:'maps/hommlet_ground.webp',start:{x:36.5,y:53.5},lobbyPx:16.5,
-    henchPool:3},   // GM number: adventurers in or near Hommlet who might take service (GMG 2.2.3 Demographics)
+    settlement:'village',henchPool:3},   // GM number: adventurers in or near Hommlet who might take service (GMG 2.2.3 Demographics)
   moathouse:{name:'The Moathouse',file:'maps/moathouse_scene.json',ground:'maps/moathouse_ground.webp',encounters:'maps/moathouse_encounters.json',
     start:{level:'1st-floor',x:20.5,y:40.5},lobbyPx:33,cols:52,rows:42,levelNames:{'1st-floor':'Ground floor',dungeon:'Cellar','2nd-floor':'Upper floor'}},
   // the abbey in the Gnarley Forest, about 60 miles east of Hommlet (GM, Dec 2026): the Greyhawk Wars campaign's first dungeon
@@ -702,6 +707,7 @@ function draw(){
   S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(!canSee(cx,cy))return;const other=t.levels.find(l=>l!==LV),up=lvElev(other)>lvElev(LV);
     const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
   // places
+  drawNpcs(z,inB);
   PLACES.forEach(p=>{if(p.kind==='exit'||(inB!=null&&placeRoom(p)===inB))return;const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.name,wd=ctx.measureText(t).width+12;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#f4ead2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,X,Y);});
   PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
   drawLoot(z);drawFoes(z);drawParty(z);
@@ -1082,6 +1088,7 @@ cv.addEventListener('click',e=>{
   if(SCOUT_PICK&&!CB){scoutSend(x,y);return;}
   if(CB){combatClick(x,y);return;}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
+  {const n=npcAt(x,y);if(n){talkTo(n);return;}}
   {const m=party().find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){memberWin(m);return;}}
   {const c=lootAt(x,y);if(c){openLoot(c);return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
@@ -1103,6 +1110,7 @@ document.addEventListener('keydown',e=>{
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
   if(k==='b'){openWin('spells');return;}
   if(k==='p'){openWin('party');return;}
+  if(k==='k'){openWin('company');return;}
   if(k==='c')openWin('char');else if(k==='i')openWin('inv');else if(k==='m')openWin('map');else if(k==='j')openWin('journal');
   else if(k==='h'){follow=true;draw();}
   else if(k==='8'){const b=document.querySelector('[data-act="familiar"]');if(b&&b.style.display!=='none')b.click();}
@@ -2460,12 +2468,14 @@ function recruit(sel,rounds){
   if(!cost){toast('Choose at least one way to spread the word.');return;}
   if(!ADNDPurse.canAffordGP(purse(CUR),cost)){toast('That costs '+cost+' gp.');return;}
   setPurse(CUR,ADNDPurse.deductGP(purse(CUR),cost).purse);
-  const rp=R9.recruitPercent(sel,rounds),pool=SCENES.hommlet.henchPool||0,exp=pool*rp.pct/100;
+  const rp=R9.recruitPercent(sel,rounds),pool=SCENES[SC].henchPool||0,exp=pool*rp.pct/100;
   let n=Math.floor(exp);if(Math.random()<exp-n)n++;
   const win2=ADNDMonsters.rollDice('2d4'),lvl=Math.max(...lvList(CUR.level).map(Number));
-  R.last=now;R.pending=[];for(let i=0;i<n;i++)R.pending.push({at:now+d(win2)*1440-d(600),app:R9.rollApplicant(lvl)});
+  R.last=now;R.lastBy=R.lastBy||{};['crier','notices','agents'].forEach(k=>{if(sel[k])R.lastBy[k]=now;});if(+rounds>=10)R.lastBy.rounds=now;
+  R.pending=(R.pending||[]).concat(Array.from({length:n},()=>({at:now+d(win2)*1440-d(600),app:R9.rollApplicant(lvl)})));
   sys('Recruiting: '+rp.parts.map(p=>p[0]+' '+(p[1]>=0?'+':'−')+Math.abs(p[1])+'%').join(', ')+' = <b>'+rp.pct+'%</b> of those looking for service. Cost '+cost+' gp.');
-  nar(n?'Word goes round Hommlet that you are looking for companions. Stay in the village over the next '+win2+' days in case anyone comes asking.':'You spread the word around Hommlet, but nobody seems interested this month.');
+  const town=SCENES[SC].name;
+  nar(n?'Word goes round '+town+' that you are looking for companions. Stay here over the next '+win2+' days in case anyone comes asking.':'You spread the word around '+town+', but nobody seems interested this month.');
   saveRet();saveChar(CUR);
 }
 function makeOffer(app,gp,room){
@@ -2687,33 +2697,92 @@ function sellItem(k){
   CUR.items=CUR.items.filter(x=>x!==i);const p=purse(CUR);p.gp+=+i.value||0;setPurse(CUR,p);saveChar(CUR);logl('Sold '+ESC(i.name)+' for '+(+i.value).toLocaleString()+' gp.');hud();
 }
 
-// ── the inn's Hire tab ──
+// ── the Company window (K): your henchmen and hirelings anywhere; hiring, recruiting and training in a village or larger ──
 let HIRE_VIEW=null;
+function inSettlement(){return !!(SCENES[SC]&&SCENES[SC].settlement);}
+// When a way of recruiting was last used (older saves kept one date for all of them).
+function recruitLast(k){const R=RET.recruit;if(R.lastBy)return R.lastBy[k]!=null?R.lastBy[k]:null;return R.last!=null?R.last:null;}
+function companyWin(tab){
+  if(!CUR||!RET)return;
+  const T=tab==='train'?'train':'hire',town=inSettlement(),ready=canTrain()||party().some(m=>m.kind==='henchman'&&canTrain(m.ch));
+  if(T!=='hire')HIRE_VIEW=null;
+  const tabs='<div class="win-tabs">'+[['hire','Hire'],['train','Training'+(ready?' ●':'')]].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const body=T==='train'?(town?trainBody():'<div class="empty" style="padding:8px 0">Training needs a village or larger.</div>'):hireBody();
+  winShell('Your company',town?SCENES[SC].name:'Away from town',body,pursFoot(),tabs,520);bindClose();
+  const re=()=>companyWin(T);
+  win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>companyWin(b.dataset.tab));
+  win.querySelectorAll('[data-train]').forEach(b=>b.onclick=()=>{const r=trainingRows()[+b.dataset.train];if(r){trainOne(r);re();}});
+  win.querySelectorAll('[data-htrain]').forEach(b=>b.onclick=()=>{const [id,k]=b.dataset.htrain.split(':'),m=party().find(x=>x.id===id),r=m&&trainingRows(m.ch)[+k];if(r){trainOne(r,m.ch);re();}});
+  if(T==='hire')bindHire(re);
+}
+// ── townsfolk you can talk to: a figure in their building; click it to trade (or walk over first) ──
+function npcPlaces(){return PLACES.filter(p=>p.npc&&p.kind!=='exit');}
+// The shopkeeper stands at his spot, or a square aside when you (or one of yours) stand on it.
+function npcPos(p){const busy=(x,y)=>Math.hypot(tok.x-x,tok.y-y)<.9||party().some(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<.9);
+  if(!busy(p.x,p.y))return {x:p.x,y:p.y};for(const [dx,dy] of [[0,-1],[1,0],[-1,0],[0,1]]){const x=p.x+dx,y=p.y+dy;if(bldgAt(x,y)===placeRoom(p)&&!busy(x,y))return {x,y};}return {x:p.x,y:p.y-1};}
+function npcAt(x,y){const r=Math.max(.6,14/(PX*cam.z));return npcPlaces().find(p=>{const q=npcPos(p);return canSee(q.x,q.y)&&Math.hypot(q.x-x,q.y-y)<=r;})||null;}
+function talkTo(p){if(bldgAt(tok.x,tok.y)===placeRoom(p)&&Math.hypot(p.x-tok.x,p.y-tok.y)<=4){openPlaceWin(p);return;}goToPlace(p);}
+function drawNpcs(z,inB){
+  npcPlaces().forEach(p=>{
+    const q=npcPos(p);if(!canSee(q.x,q.y))return;const [X,Y]=w2s(q.x,q.y),r=Math.max(8,.42*z),here=inB!=null&&placeRoom(p)===inB;
+    ctx.save();ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fillStyle='#3a2b1a';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#e2b45c';ctx.stroke();
+    ctx.fillStyle='#f4ead2';ctx.font='700 '+Math.round(r*1.1)+'px Alegreya, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.npc[0],X,Y+1);
+    if(here){ctx.font='600 12px Alegreya, serif';const t=p.npc,wd=ctx.measureText(t).width+10;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y+r+3,wd,16);ctx.fillStyle='#f0d9a0';ctx.fillText(t,X,Y+r+11);}
+    ctx.restore();
+  });
+}
+// ── selling gear: shopkeepers buy at half the list price ──
+function gearValue(name){
+  const E=ADNDEquipment,n=String(name||'').toLowerCase().replace(/\s*\(.*$/,'').trim();
+  for(const T of [E.WEAPONS,E.RANGED_WEAPONS,E.ARMOR,E.SHIELDS,E.SUPPLIES,E.AMMO])for(const k in (T||{})){const it=T[k],m=String(it.name||'').toLowerCase().replace(/\s*\(.*$/,'').trim();if(m===n||k===n.replace(/\s+/g,'_'))return +it.cost||0;}
+  return 0;
+}
+function sellableGear(){
+  const out=[],L=weaponList(),wi=wieldIdx();
+  (CUR.weapons||[]).forEach((w,i)=>{const v=gearValue(w.name);if(v>0&&!(L[wi]===w))out.push({key:'w'+i,name:w.name,price:v/2});});
+  (CUR.items||[]).forEach((it,i)=>{if(it.treasure)return;const v=gearValue(it.name);if(v>0)out.push({key:'i'+i,name:it.name+(+it.qty>1?' (one of '+it.qty+')':''),price:v/2});});
+  return out;
+}
+function gearSellBody(){
+  const g=sellableGear();if(!g.length)return '';
+  return '<div class="cat">SELL YOUR GEAR <span style="font-weight:400;text-transform:none">— half the list price</span></div>'+g.map(x=>'<div class="row"><span class="nm">'+ESC(x.name)+'</span><span class="pr">'+(Math.round(x.price*100)/100)+' gp</span><button class="buy" data-sellg="'+x.key+'">Sell</button></div>').join('');
+}
+function sellGear(key){
+  const x=sellableGear().find(q=>q.key===key);if(!x)return;const i=+key.slice(1);
+  if(key[0]==='w'){const w=CUR.weapons[i],wi=wieldIdx();CUR.weapons.splice(i,1);if(i<wi)CUR.wieldIdx=wi-1;logl('Sold '+ESC(w.name)+'.');}
+  else{const it=CUR.items[i];if(+it.qty>1)it.qty=+it.qty-1;else CUR.items.splice(i,1);logl('Sold '+ESC(it.name)+'.');}
+  const p=purse(CUR),cp=Math.round(x.price*100);p.gp+=Math.floor(cp/100);p.cp+=cp%100;setPurse(CUR,p);saveChar(CUR);hud();
+  logl('The shopkeeper pays '+(Math.round(x.price*100)/100)+' gp.');
+}
 const SMALL='style="font-size:12px;color:var(--tx3)"';
 function hireBody(){
   processArrivals();payDue();
   if(HIRE_VIEW&&HIRE_VIEW.offer){const app=RET.recruit.applicants.find(a=>a.id===HIRE_VIEW.offer);if(app)return offerBody(app);HIRE_VIEW=null;}
-  const now=nowAbs(),ms=party(),nh=ms.filter(m=>m.kind==='henchman').length,mx=maxHench();
+  const now=nowAbs(),ms=party(),nh=ms.filter(m=>m.kind==='henchman').length,mx=maxHench(),town=inSettlement();
   let h='<div class="cat">YOUR COMPANY</div>';
   h+=ms.length?ms.map((m,k)=>{const L=R9.loyalty(CUR,m,now);
     return '<div class="row"><span class="nm"><b>'+ESC(m.name)+'</b> <span '+SMALL+'>'+ESC(roleOf(m))+' · '+aHp(m)+'/'+aMax(m)+' hp'+(m.recoverUntil&&now<m.recoverUntil?' · recovering':'')+'</span><br>'+
       '<span '+SMALL+'>'+ESC(L.word.name)+' (loyalty '+L.score+')'+(+m.owedSp?' · <span class="foe">owed '+(m.owedSp/10)+' gp</span>':'')+(m.kind==='soldier'?' · paid until '+ESC(dateText(fromAbs(m.paidUntil))):'')+(m.kind==='henchman'&&canTrain(m.ch)?' · <span class="hit">ready to train</span>':'')+'</span></span>'+
       '<button class="btn" data-mem="'+k+'">Details</button><button class="btn" data-dis="'+k+'">Dismiss</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">You travel alone.</div>';
   const ow=owedGp();if(ow>0)h+='<div class="row"><span class="nm">You owe your company '+ow+' gp.</span><button class="buy" id="pay-owed">Pay what you owe</button></div>';
-  h+='<div class="cat">TORCHBEARERS AND PORTERS</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">1 sp a day in the village (Table 2.2.1A). For a dungeon they want triple pay, 3 sp a day, and a quarter share of the treasure, settled when you get back to Hommlet. They go no deeper than the third level.</div>'+
+  if(town)h+='<div class="cat">TORCHBEARERS AND PORTERS</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">1 sp a day in the village (Table 2.2.1A). For a dungeon they want triple pay, 3 sp a day, and a quarter share of the treasure, settled when you get back to Hommlet. They go no deeper than the third level.</div>'+
     ['torchbearer','porter'].map(k=>'<div class="row"><span class="nm"><b>'+R9.STANDARD[k].name+'</b> <span '+SMALL+'>'+ESC(R9.STANDARD[k].blurb)+'</span></span><span class="pr">3 sp a day</span><button class="buy" data-hire="'+k+'">Hire</button></div>').join('');
   const mk=marketNow().filter(x=>x.n>0);
-  h+='<div class="cat">MEN-AT-ARMS LOOKING FOR WORK THIS MONTH</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">A month’s wage in advance and their kit (Table 2.2.2B). In a dungeon they also want triple daily pay and a quarter share, settled in Hommlet.</div>'+
+  if(town)h+='<div class="cat">MEN-AT-ARMS LOOKING FOR WORK THIS MONTH</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">A month’s wage in advance and their kit (Table 2.2.2B). In a dungeon they also want triple daily pay and a quarter share, settled in Hommlet.</div>'+
     (mk.length?mk.map(x=>{const S9=R9.SOLDIERS[x.type];return '<div class="row"><span class="nm"><b>'+S9.name+'</b> ×'+x.n+'<br><span '+SMALL+'>'+ESC(S9.kitText)+' · AC '+S9.ac+' · move '+(S9.move/10)+'"</span></span><span class="pr">'+S9.wage+' sp a month + '+S9.kit+' gp kit</span><button class="buy" data-sol="'+x.type+'"'+(ADNDPurse.toGP(purse(CUR))<S9.wage/10+S9.kit?' disabled title="Not enough coin"':'')+'>Hire</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">No soldiers in the village want work this month.</div>');
-  const R=RET.recruit,next=R.last!=null?R.last+R9.MONTH:null,can=next==null||now>=next;
+  const R=RET.recruit;
   h+='<div class="cat">HENCHMEN — '+nh+' OF '+mx+' FOR YOUR CHARISMA</div>';
-  if(R.applicants.length)h+=R.applicants.map((a,k)=>{const she=a.ch.sex==='female';return '<div class="row"><span class="nm"><b>'+ESC(a.ch.characterName)+'</b>, '+(she?'a woman':'a man')+(a.ch.race!=='human'?' ('+ESC(a.ch.race)+')':'')+'. Says '+(she?'she':'he')+' is a '+ESC(a.seen.said.toLowerCase())+'.<br><span '+SMALL+'>'+ESC(cap(a.seen.look))+'; '+ESC(a.seen.exp)+'.</span></span><button class="buy" data-offer="'+k+'"'+(nh>=mx?' disabled title="Your Charisma allows no more henchmen"':'')+'>Make an offer</button></div>';}).join('');
-  if(R.pending&&R.pending.length)h+='<div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">Word is out. Anyone interested will come asking over the next few days — be in Hommlet when they do.</span><button class="btn" id="rc-wait">Wait a day</button></div>';
-  if(can)h+='<div style="font-size:13px;color:var(--tx3);margin:4px 0">Spread the word, once a month (2.2.3). Each way after the first takes 5% off the total. Applicants turn up over 2d4 days.</div>'+
-    [['crier','Hire a public crier',10],['notices','Post notices',50],['agents','Use agents',300]].map(([k,l,c])=>'<label class="row" style="cursor:pointer"><span class="nm"><input type="checkbox" data-rc="'+k+'" style="accent-color:#e2b45c"> '+l+'</span><span class="pr">'+c+' gp</span></label>').join('')+
-    '<div class="row"><span class="nm">Stand rounds at the inn <span '+SMALL+'>(1d4% for each 10 gp, up to 50 gp)</span></span><input type="number" id="rc-rounds" min="0" max="50" step="10" value="0" style="width:70px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px;font:inherit"></div>'+
-    '<div style="display:flex;justify-content:flex-end;margin:4px 0"><button class="buy" id="rc-go">Spread the word</button></div>';
-  else h+='<div class="empty" style="padding:4px 0">You last went looking on '+ESC(dateText(fromAbs(R.last)))+'. You can try again on '+ESC(dateText(fromAbs(next)))+'.</div>';
+  if(town&&R.applicants.length)h+=R.applicants.map((a,k)=>{const she=a.ch.sex==='female';return '<div class="row"><span class="nm"><b>'+ESC(a.ch.characterName)+'</b>, '+(she?'a woman':'a man')+(a.ch.race!=='human'?' ('+ESC(a.ch.race)+')':'')+'. Says '+(she?'she':'he')+' is a '+ESC(a.seen.said.toLowerCase())+'.<br><span '+SMALL+'>'+ESC(cap(a.seen.look))+'; '+ESC(a.seen.exp)+'.</span></span><button class="buy" data-offer="'+k+'"'+(nh>=mx?' disabled title="Your Charisma allows no more henchmen"':'')+'>Make an offer</button></div>';}).join('');
+  if(R.pending&&R.pending.length)h+='<div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">Word is out. Anyone interested will come asking over the next few days — be in '+ESC(SCENES[SC].name)+' when they do.</span><button class="btn" id="rc-wait">Wait a day</button></div>';
+  // Each way of spreading the word can be tried once a month (2.2.3), alone or together.
+  const ways=[['crier','Hire a public crier',10],['notices','Post notices',50],['agents','Use agents',300],['rounds','Stand rounds at the inn',0]];
+  const nextOf=k=>{const t=recruitLast(k);return t!=null?t+R9.MONTH:null;},free=k=>{const n=nextOf(k);return n==null||now>=n;};
+  if(town){
+    h+='<div style="font-size:13px;color:var(--tx3);margin:4px 0">Spread the word (2.2.3). Each way can be tried once a month; each way after the first takes 5% off the total. Applicants turn up over 2d4 days.</div>'+
+      ways.slice(0,3).map(([k,l,c])=>free(k)?'<label class="row" style="cursor:pointer"><span class="nm"><input type="checkbox" data-rc="'+k+'" style="accent-color:#e2b45c"> '+l+'</span><span class="pr">'+c+' gp</span></label>':'<div class="row"><span class="nm" style="color:var(--tx3)">'+l+' — again on '+ESC(dateText(fromAbs(nextOf(k))))+'</span></div>').join('')+
+      (free('rounds')?'<div class="row"><span class="nm">Stand rounds at the inn <span '+SMALL+'>(1d4% for each 10 gp, up to 50 gp)</span></span><input type="number" id="rc-rounds" min="0" max="50" step="10" value="0" style="width:70px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px;font:inherit"></div>':'<div class="row"><span class="nm" style="color:var(--tx3)">Stand rounds at the inn — again on '+ESC(dateText(fromAbs(nextOf('rounds'))))+'</span></div>')+
+      (ways.some(([k])=>free(k))?'<div style="display:flex;justify-content:flex-end;margin:4px 0"><button class="buy" id="rc-go">Spread the word</button></div>':'');
+  }else h+='<div class="empty" style="padding:4px 0">Looking for henchmen and hiring men-at-arms needs a village or larger.</div>';
   return h;
 }
 function offerBody(a){
@@ -2725,18 +2794,17 @@ function offerBody(a){
     '<div id="of-tot" style="font-size:13px;color:var(--tx3);margin:6px 0"></div>'+
     '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="of-back">Back</button><button class="buy" id="of-go">Make the offer</button></div>';
 }
-function bindHire(p){
-  const re=()=>openPlaceWin(p,'hire');
+function bindHire(re){
   win.querySelectorAll('[data-hire]').forEach(b=>b.onclick=()=>{hireStandard(b.dataset.hire);re();});
   win.querySelectorAll('[data-sol]').forEach(b=>b.onclick=()=>{hireSoldier(b.dataset.sol);re();});
   win.querySelectorAll('[data-offer]').forEach(b=>b.onclick=()=>{const a=RET.recruit.applicants[+b.dataset.offer];if(a){HIRE_VIEW={offer:a.id};re();}});
-  win.querySelectorAll('[data-mem]').forEach(b=>b.onclick=()=>memberWin(party()[+b.dataset.mem],p));
+  win.querySelectorAll('[data-mem]').forEach(b=>b.onclick=()=>memberWin(party()[+b.dataset.mem],re));
   win.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{const m=party()[+b.dataset.dis];if(!m)return;
     const ok=await GCCDialog.confirm('Dismiss '+ESC(m.name),ESC(m.name)+' leaves your service'+(+m.owedSp?' (you still owe '+(m.owedSp/10)+' gp, which you will not pay)':'')+'.',{okText:'Dismiss'});if(!ok)return;
     RET.members=party().filter(x=>x!==m);saveRet();nar(m.name+' takes their leave.');hud();draw();re();});
   if($('pay-owed'))$('pay-owed').onclick=()=>{party().forEach(m=>{const o=+m.owedSp||0;if(o>0){m.owedSp=0;payMember(m,o);}});saveRet();saveChar(CUR);hud();re();};
   if($('rc-wait'))$('rc-wait').onclick=()=>{const g=restDays(1);processArrivals();nar('You wait a day at the inn.'+(g?' (+'+g+' hp)':''));hud();re();};
-  if($('rc-go'))$('rc-go').onclick=()=>{const sel={};win.querySelectorAll('[data-rc]').forEach(c=>{if(c.checked)sel[c.dataset.rc]=1;});recruit(sel,+($('rc-rounds').value||0));hud();re();};
+  if($('rc-go'))$('rc-go').onclick=()=>{const sel={};win.querySelectorAll('[data-rc]').forEach(c=>{if(c.checked)sel[c.dataset.rc]=1;});recruit(sel,$('rc-rounds')?+($('rc-rounds').value||0):0);hud();re();};
   if($('of-gp')){const a=RET.recruit.applicants.find(x=>x.id===HIRE_VIEW.offer),kit=R9.kitFor(a.classes);
     const upd=()=>{const g=Math.max(0,Math.floor(+$('of-gp').value||0));$('of-tot').innerHTML='You pay <b>'+(g+kit.cost)+' gp</b> if they accept ('+g+' gp offer + '+kit.cost+' gp kit). Your purse: '+gpText(CUR)+' gp.';};
     $('of-gp').oninput=upd;upd();
@@ -2760,7 +2828,7 @@ function memberWin(m,back){
     (m.kind==='henchman'?'<div class="kv" style="margin-top:8px"><span>Wields</span><b><select id="mem-wield" style="font:inherit;background:var(--bg2,#1d1711);color:inherit;border:1px solid var(--brd);border-radius:3px;padding:2px 4px">'+
       hWeapons(m).map((w,i)=>{const W=hWeapon(m,i);return '<option value="'+i+'"'+(i===hWieldIdx(m)?' selected':'')+'>'+ESC(W.name+(W.ranged?' (missile)':''))+'</option>';}).join('')+'</select></b></div>':''):'';
   winShell(m.name,roleOf(m),body+orders,'<div class="win-f"><button class="btn" id="mem-back">Back</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',440);bindClose();
-  $('mem-back').onclick=()=>{if(back)openPlaceWin(back,'hire');else closeWin();};
+  $('mem-back').onclick=()=>{if(typeof back==='function')back();else closeWin();};
   win.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{setOrder(m,b.dataset.order);memberWin(m,back);});
   if($('mem-wield'))$('mem-wield').onchange=e=>{m.ch.wieldIdx=+e.target.value;saveRet();renderWield();line(allyName(m)+' now wields '+ESC(hWeapon(m).name.toLowerCase())+'.');memberWin(m,back);};
 }
@@ -2790,21 +2858,16 @@ function bindClose(){win.querySelectorAll('[data-close]').forEach(b=>b.onclick=c
 function openPlaceWin(p,tab){
   openPlace=p;
   if(p.kind==='inn'){
-    if(tab!=='hire')HIRE_VIEW=null;
-    const T=tab||'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['train','Training'+(canTrain()||party().some(m=>m.kind==='henchman'&&canTrain(m.ch))?' ●':'')],['rumours','Rumours'],['hire','Hire']].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+    const T=['room','food','rumours'].includes(tab)?tab:'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['rumours','Rumours']].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
     const unpriced=n=>'<div class="row"><span class="nm">'+n+'</span><span class="pr">[PRICE]</span><button class="buy" disabled title="The GM has not set this price yet">Take</button></div>';
     let body;
     if(T==='room')body=unpriced('Common room, one night')+unpriced('Private room, one night')+'<div class="row"><span class="nm">Stable and feed a horse</span><span class="pr">[PRICE]</span><button class="buy" disabled>No horse</button></div>';
     else if(T==='food')body=unpriced('Hot meal')+unpriced('Ale, a tankard')+unpriced('Wine, a cup');
-    else if(T==='train')body=trainBody();
-    else if(T==='rumours')body='<div class="empty" style="padding:8px 0">The innkeeper shrugs. “Quiet of late.” <br>(No rumours written yet.)</div>';
-    else body=hireBody();
+    else body='<div class="empty" style="padding:8px 0">The innkeeper shrugs. “Quiet of late.” <br>(No rumours written yet.)</div>';
+    body+='<div style="font-size:13px;color:var(--tx3);margin-top:10px">Hiring help and training: your Company window (K).</div>';
     const hurt=+(CUR.hpCurrent||CUR.hpMax||0)<+(CUR.hpMax||0);
-    winShell(p.name,p.greet,body,(T==='hire'?'':'<div class="note">'+(hurt?'You are hurt. Resting a full day heals by the OSRIC rest rule — use Rest (6).':'You are unhurt.')+'</div>')+pursFoot(),tabs,T==='hire'?520:null);
-    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();
-    win.querySelectorAll('[data-train]').forEach(b=>b.onclick=()=>{const r=trainingRows()[+b.dataset.train];if(r){trainOne(r);openPlaceWin(p,'train');}});
-    win.querySelectorAll('[data-htrain]').forEach(b=>b.onclick=()=>{const [id,k]=b.dataset.htrain.split(':'),m=party().find(x=>x.id===id),r=m&&trainingRows(m.ch)[+k];if(r){trainOne(r,m.ch);openPlaceWin(p,'train');}});
-    if(T==='hire')bindHire(p);return;
+    winShell(p.name,p.greet,body,'<div class="note">'+(hurt?'You are hurt. Resting a full day heals by the OSRIC rest rule — use Rest (6).':'You are unhurt.')+'</div>'+pursFoot(),tabs,null);
+    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();return;
   }
   if(p.kind==='shop'){
     const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/')[0].trim();
@@ -2812,10 +2875,11 @@ function openPlaceWin(p,tab){
     const cats={};L.items.forEach(it=>{(cats[it.category]=cats[it.category]||[]).push(it);});
     const nm={armor:'Armour',shield:'Shields',weapon:'Weapons',ranged:'Missile weapons',ammo:'Ammunition',supply:'Supplies'};
     const g=ADNDPurse.equivGP(purse(CUR));
-    const body=(p.id==='trader'?changerBody()+sellBody():'')+Object.keys(cats).map(k=>'<div class="cat">'+(nm[k]||cap(k)).toUpperCase()+'</div>'+cats[k].map(it=>'<div class="row"><span class="nm">'+ESC(it.name)+'</span><span class="pr">'+ESC(it.cost)+' gp</span><button class="buy" data-buy="'+ESC(k)+':'+ESC(it.id)+'"'+(+it.cost>g?' disabled title="Not enough coin"':'')+'>Buy</button></div>').join('')).join('')||'<div class="empty">Nothing for sale.</div>';
+    const body=(p.id==='trader'?changerBody()+sellBody():'')+(p.id==='trader'||p.id==='smith'?gearSellBody():'')+Object.keys(cats).map(k=>'<div class="cat">'+(nm[k]||cap(k)).toUpperCase()+'</div>'+cats[k].map(it=>'<div class="row"><span class="nm">'+ESC(it.name)+'</span><span class="pr">'+ESC(it.cost)+' gp</span><button class="buy" data-buy="'+ESC(k)+':'+ESC(it.id)+'"'+(+it.cost>g?' disabled title="Not enough coin"':'')+'>Buy</button></div>').join('')).join('')||'<div class="empty">Nothing for sale.</div>';
     winShell(p.name,p.greet,body,pursFoot(),'',440);bindClose();
     win.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{const [cat,id]=b.dataset.buy.split(':');const it=L.items.find(x=>x.category===cat&&x.id===id);if(it)buyItem(it,p);});
     win.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>{sellItem(+b.dataset.sell);openPlaceWin(p);});
+    win.querySelectorAll('[data-sellg]').forEach(b=>b.onclick=()=>{sellGear(b.dataset.sellg);openPlaceWin(p);});
     if($('chg-go'))$('chg-go').onclick=()=>{changeCoins($('chg-piles')&&$('chg-piles').checked);openPlaceWin(p);};
   }
 }
@@ -2840,6 +2904,7 @@ function buyItem(it,p){
 function openWin(kind){
   if(kind==='spells'){spellsWin();return;}
   if(kind==='party'){$('w-menu').classList.remove('on');ptyWin();return;}
+  if(kind==='company'){$('w-menu').classList.remove('on');companyWin();return;}
   $('w-menu').classList.remove('on');
   const c=CUR;
   if(kind==='char'){
