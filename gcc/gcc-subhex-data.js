@@ -1,4 +1,6 @@
-// gcc-subhex-data.js v2.14.0 — 2026-12-06
+// gcc-subhex-data.js v2.15.0 — 2026-12-06
+// v2.15.0: replaceAllFromBundle(b) — players load the GM's published subhex copy.
+// v2.14.0 — 2026-12-06
 // v2.14.0: cell, lake and region edits join the shared world-map undo / redo (GCCMapLayers.record).
 // v2.13.0 — 2026-08-11
 // v2.13.0: overlay regions join the cloud publish/pull pipeline.
@@ -1582,8 +1584,34 @@
     }
   }
 
+  // Players' copy (v2.15.0): replace every cell, lake and region with the GM's published bundle
+  // (gcc-map-layers.js loadSubhexBundle). Nothing is marked dirty; the undo snapshots resync.
+  function replaceAllFromBundle(b){
+    b = b || {};
+    OVERRIDES = b.overrides || {};
+    LAKES = b.lakes || {};
+    REGIONS = b.regions || {};
+    _dirty.clear(); _deleted.clear();
+    try { localStorage.setItem(LS_LAKES_KEY, JSON.stringify(LAKES)); } catch(e){ _reportStorageError(LS_LAKES_KEY, e); }
+    try { localStorage.setItem(LS_REGIONS_KEY, JSON.stringify(REGIONS)); } catch(e){ _reportStorageError(LS_REGIONS_KEY, e); }
+    _rebuildLakeIndexes();
+    _undoResync();
+    const STORE = window.GCCSubhexStore;
+    let done = Promise.resolve();
+    if (STORE && typeof STORE.clear === 'function' && typeof STORE.applyFromCloud === 'function'){
+      const all = OVERRIDES;
+      done = Promise.resolve(STORE.clear()).then(() => STORE.applyFromCloud(all))
+        .then(() => { if (typeof STORE.writeBootCache === 'function') STORE.writeBootCache(all); });
+    } else {
+      try { localStorage.setItem(LS_KEY, JSON.stringify(OVERRIDES)); } catch(e){ _reportStorageError(LS_KEY, e); }
+    }
+    try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
+    return done;
+  }
+
   _undoResync();
   window.GCCSubhexData = {
+    replaceAllFromBundle,
     WORLD_SEED, SCHEMA_VERSION, ANCHOR_COL, ANCHOR_ROW, HEX_R, SUB_R,
     FEATURE_KINDS,
     WATER_TERRAINS, LAKE_KINDS, LAKE_DEPTHS, LAKE_SCHEMA_VERSION,

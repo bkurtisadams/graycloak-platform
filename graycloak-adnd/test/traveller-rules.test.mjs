@@ -602,6 +602,23 @@ test('Traveller multiplayer rules', { skip: available ? false : `Firestore emula
     await assertFails(player.doc('mapDrafts/greyhawk').set({ keys: {}, updatedAt: 3 }));
   });
 
+  await t.test("subhex copy for players: readable when signed in, written by a GM", async () => {
+    await env.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc('gms/uid-gm').set({ name: 'GM' });
+      await context.firestore().doc('mapSubhex/meta').set({ version: 1, parts: 1 });
+      await context.firestore().doc('mapSubhex/v1-0').set({ s: '{}', i: 0, version: 1 });
+    });
+    const gm = env.authenticatedContext('uid-gm').firestore();
+    await assertSucceeds(player.doc('mapSubhex/meta').get());
+    await assertSucceeds(player.doc('mapSubhex/v1-0').get());
+    await assertFails(anonymous.doc('mapSubhex/meta').get());
+    await assertFails(player.doc('mapSubhex/meta').set({ version: 2, parts: 1 }));
+    await assertFails(player.doc('mapSubhex/v1-0').delete());
+    await assertSucceeds(gm.doc('mapSubhex/v2-0').set({ s: '{}', i: 0, version: 2 }));
+    await assertSucceeds(gm.doc('mapSubhex/meta').set({ version: 2, parts: 1 }));
+    await assertSucceeds(gm.doc('mapSubhex/v1-0').delete());
+  });
+
   await env.clearFirestore();
   await env.cleanup();
 });

@@ -1,5 +1,6 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v25 adds mapSubhex (the players' copy of the subhex layer: read by any signed-in player, written by a GM).
 // v24 adds mapLayers (the published world-map edits, read by any signed-in player, written by a GM) and
 //   mapDrafts (the GM's autosaved working copy, GM only).
 // v23 adds Gamma World (gw*): one shared world. Only the gwCommand function writes;
@@ -639,6 +640,12 @@ service cloud.firestore {
 
     match /mapDrafts/{draftId} {
       allow read, write: if isGM();
+    }
+
+    // The players' copy of the subhex layer (gcc-map-layers.js): meta plus a few large parts, written by a GM on publish.
+    match /mapSubhex/{docId} {
+      allow read: if isAuthed();
+      allow write: if isGM();
     }
 
     match /mapRegions/{slug} {

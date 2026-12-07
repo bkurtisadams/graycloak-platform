@@ -1,4 +1,6 @@
-// gcc-subhex-paths.js v2.6.0 — 2026-12-06
+// gcc-subhex-paths.js v2.7.0 — 2026-12-06
+// v2.7.0: replaceAllFromBundle(paths) — players load the GM's published subhex copy.
+// v2.6.0 — 2026-12-06
 // v2.6.0: path edits join the shared world-map undo / redo (GCCMapLayers.record).
 // v2.5.0 — 2026-08-13
 // v2.5.0: mid-path editing primitives. hexLine(a, b) — cube-lerp
@@ -1047,8 +1049,19 @@
   // gcc-subhex-changed listener handle subsequent rebuilds.
   _rebuildPathIndexes();
 
+  // Players' copy (v2.7.0): replace every path with the GM's published bundle. Nothing is marked dirty.
+  function replaceAllFromBundle(paths){
+    PATHS = paths && typeof paths === 'object' ? paths : {};
+    try { localStorage.setItem(LS_KEY, JSON.stringify(PATHS)); } catch(e){}
+    _rebuildPathIndexes();
+    _undoResync();
+    try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
+    return true;
+  }
+
   _undoResync();
   window.GCCSubhexPaths = {
+    replaceAllFromBundle,
     PATH_KINDS, RIVER_TIERS, SCHEMA_VERSION,
     pathDocId, parsePathDocId,
     listPaths, pathsInParent, getPath, findByKindName, createPath, renamePath, deletePath,

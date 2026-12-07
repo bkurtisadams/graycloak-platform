@@ -1,4 +1,7 @@
-// gcc-hex-edit.js v1.4.0 — 2026-12-06
+// gcc-hex-edit.js v1.4.1 — 2026-12-06
+// v1.4.1: status line shows the players' subhex copy; Publish sends it when it has never been sent.
+//
+// v1.4.0 — 2026-12-06
 // v1.4.0: the status line counts unpublished subhex changes and Publish sends them too; Undo covers subhex edits.
 //
 // v1.3.1 — 2026-12-06
@@ -3728,9 +3731,11 @@
       const d = { pending: 'Saving draft…', saved: 'Draft saved ' + t(st.savedAt), failed: 'Draft NOT saved — check your connection', none: 'No draft yet' }[st.draft] || '';
       const layers = st.unpublished.slice();
       if (st.subhexDirty) layers.push(`subhex (${st.subhexDirty})`);
+      else if (st.subhexNotSent) layers.push('subhex (not yet sent to players)');
       const un = layers.length ? 'Unpublished: ' + layers.join(', ') + (st.undoCount ? ` · ${st.undoCount} change${st.undoCount === 1 ? '' : 's'} this session` : '') : 'Nothing unpublished';
       line.innerHTML = d + ' · ' + un + '<br><span class="he-srv-sub">Last published ' + t(st.publishedAt)
-        + (st.subhexDirty ? ' · subhex edits stay in this browser until you publish' : '') + '</span>';
+        + (st.subhexDirty ? ' · subhex edits stay in this browser until you publish' : '')
+        + (st.subhexForPlayers && st.subhexForPlayers.counts ? ` · players' subhex copy: ${st.subhexForPlayers.counts.cells} cells, ${st.subhexForPlayers.counts.paths} paths` : '') + '</span>';
       pubBtn.disabled = !layers.length;
       disBtn.disabled = !st.unpublished.length;
       disBtn.title = st.subhexDirty ? 'Discards Hex Editor edits only — subhex edits are undone with Undo' : '';
@@ -3738,7 +3743,7 @@
     });
     pubBtn.onclick = async () => {
       const st = GCCMapLayers.getStatus();
-      const what = st.unpublished.slice(); if (st.subhexDirty) what.push(`${st.subhexDirty} subhex change${st.subhexDirty === 1 ? '' : 's'}`);
+      const what = st.unpublished.slice(); if (st.subhexDirty) what.push(`${st.subhexDirty} subhex change${st.subhexDirty === 1 ? '' : 's'}`); else if (st.subhexNotSent) what.push('the subhex layer');
       if (!confirm('Publish your edits (' + what.join(', ') + ') to every player\'s map?')) return;
       pubBtn.disabled = true;
       try { const r = await GCCMapLayers.publish(); showToast(r.ok ? 'Map edits published' + (r.subhex ? ' (with subhex)' : '') : r.reason); }

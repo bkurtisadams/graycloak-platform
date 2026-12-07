@@ -1,4 +1,9 @@
-// gcc-map-layers.js v0.3.0 — 2026-12-06
+// gcc-map-layers.js v0.4.0 — 2026-12-06
+// v0.4.0: players get the subhex layer. Publishing subhex changes also writes the GM's whole subhex layer to
+// mapSubhex/ as a few large documents (publishSubhexBundle); a signed-in player's browser reads mapSubhex/meta on load
+// and, when the version is new, loads the copy once (loadSubhexBundle). getStatus() adds subhexForPlayers / subhexNotSent.
+//
+// v0.3.0 — 2026-12-06
 // v0.3.0: the subhex layer joins in. record(op) takes undo/redo steps from other stores (gcc-subhex-data.js and
 // gcc-subhex-paths.js send cell, lake, region and path edits); a cloud pull clears the history. getStatus() reports
 // subhexDirty (unpublished subhex changes) and publish() also sends them through gcc-publish.js.
@@ -136,7 +141,9 @@
       changed: [...new Set([...status.changed].map(k => LABEL[k] || k))], unpublished: unpublishedLayers(),
       undoLabel: hist.undo.length ? hist.undo[hist.undo.length - 1].label : null,
       redoLabel: hist.redo.length ? hist.redo[hist.redo.length - 1].label : null,
-      undoCount: hist.undo.length, subhexDirty: subhexDirty.total, subhexDirtyBy: subhexDirty };
+      undoCount: hist.undo.length, subhexDirty: subhexDirty.total, subhexDirtyBy: subhexDirty,
+      subhexForPlayers: bundleMeta ? { version: bundleMeta.version, counts: bundleMeta.counts } : null,
+      subhexNotSent: !!(isGM && !bundleMeta && window.GCCSubhexData && GCCSubhexData.authoredCount && (GCCSubhexData.authoredCount() > 0 || (window.GCCSubhexPaths && GCCSubhexPaths.listPaths().length > 0))) };
   }
   function unpublishedLayers(){
     const out = new Set();
@@ -214,9 +221,13 @@
       try {
         subhex = await GCCPublish.publish();
         if (subhex && subhex.ok === false) return { ok: false, size, reason: 'Map layers published, but subhex changes were not: ' + (subhex.reason || 'unknown error') };
+        if (subhex && subhex.bundle && subhex.bundle.ok === false) return { ok: false, size, reason: 'Subhex changes published, but the players\' copy was not: ' + subhex.bundle.reason };
       } catch (e) { return { ok: false, size, reason: 'Map layers published, but subhex changes were not: ' + e.message }; }
       if (typeof GCCPublish.refreshBadge === 'function') { try { GCCPublish.refreshBadge(); } catch (e) {} }
       refreshSubhexDirty();
+    } else if (getStatus().subhexNotSent){
+      subhex = await publishSubhexBundle();
+      if (!subhex.ok) return { ok: false, size, reason: 'Map layers published, but the subhex copy for players was not: ' + subhex.reason };
     }
     return { ok: true, size, subhex };
   }
@@ -232,6 +243,56 @@
     ['GCCTerrain', 'GCCPaths', 'GCCLandmarks', 'GCCRegions'].forEach(n => { const s = window[n]; if (s && typeof s.reload === 'function') { try { s.reload(); } catch (e) { console.warn('[map-layers] reload', n, e); } } });
     if (typeof window.buildHexGrid === 'function') { try { window.buildHexGrid(); } catch (e) {} }
     window.dispatchEvent(new CustomEvent('gcc-map-layers-changed'));
+  }
+
+  // ── Subhex copy for players (v0.4.0) ──
+  // The per-document collections (subHexes, paths, lakes, mapRegions) can hold tens of thousands of documents, too many
+  // to read on every page load. So whenever subhex changes are published, the GM's whole subhex layer is also written
+  // as one JSON text split over a few documents: mapSubhex/v{version}-{i}, then mapSubhex/meta {version, parts, counts}
+  // last, then the previous version's parts are deleted. A signed-in player reads meta (one read); when its version
+  // differs from the one this browser holds, the parts are read once and replace the browser's subhex data.
+  const SUBHEX_COL = 'mapSubhex', SUBHEX_VER = 'gcc-subhex-bundle-version', CHUNK = 700000;
+  let bundleMeta = null;
+  const stripStamps = o => JSON.parse(JSON.stringify(o || {}, (k, v) => (k === '_dirtyAt' || k === '_publishedAt' || k === 'authoredAt' || k === 'source') ? undefined : v));
+  async function publishSubhexBundle(opts){
+    if (!isGM) return { ok: false, reason: 'Only a GM can publish.' };
+    const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths;
+    if (!SD || !SP || !SD.exportOverrides) return { ok: false, reason: 'Subhex data is not loaded on this page.' };
+    if (window.GCCSubhexStore && GCCSubhexStore.ready) { try { await GCCSubhexStore.ready(); } catch (e) {} }
+    const data = { v: 1, overrides: stripStamps(SD.exportOverrides()), paths: stripStamps(SP.exportPaths()),
+      lakes: stripStamps(SD.exportLakes()), regions: stripStamps(SD.exportRegions()) };
+    const counts = { cells: Object.keys(data.overrides).length, paths: Object.keys(data.paths).length,
+      lakes: Object.keys(data.lakes).length, regions: Object.keys(data.regions).length };
+    const d = await getDb(), col = d.collection(SUBHEX_COL);
+    let prev = null;
+    try { const s = await col.doc('meta').get(); prev = s.exists ? s.data() : null; } catch (e) {}
+    if (prev && prev.counts && !(opts && opts.force) && counts.cells < prev.counts.cells * 0.5)
+      return { ok: false, reason: `This browser has ${counts.cells} subhex cells but the players' copy has ${prev.counts.cells}. Use ⬇ pull first so publishing doesn't drop them.` };
+    const json = JSON.stringify(data), version = Date.now(), parts = Math.max(1, Math.ceil(json.length / CHUNK));
+    for (let i = 0; i < parts; i++) await col.doc(`v${version}-${i}`).set({ s: json.slice(i * CHUNK, (i + 1) * CHUNK), i, version });
+    const meta = { version, parts, counts, size: json.length, updatedAt: version, uid };
+    await col.doc('meta').set(meta);
+    if (prev && prev.version && prev.parts) for (let i = 0; i < prev.parts; i++) { try { await col.doc(`v${prev.version}-${i}`).delete(); } catch (e) {} }
+    bundleMeta = meta; lsSet(SUBHEX_VER, String(version)); emit();
+    return { ok: true, parts, size: json.length, counts };
+  }
+  async function loadSubhexBundle(d){
+    const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths;
+    if (!SD || !SP || !SD.replaceAllFromBundle || !SP.replaceAllFromBundle) return;
+    const col = d.collection(SUBHEX_COL);
+    const snap = await col.doc('meta').get();
+    if (!snap.exists) return;
+    const M = snap.data(); bundleMeta = M;
+    if (String(M.version) === lsGet(SUBHEX_VER)) return;
+    const docs = await Promise.all(Array.from({ length: M.parts }, (_, i) => col.doc(`v${M.version}-${i}`).get()));
+    if (docs.some(s => !s.exists)) { console.warn('[map-layers] subhex copy incomplete — the GM may be publishing; trying again next load'); return; }
+    const data = JSON.parse(docs.map(s => s.data().s).join(''));
+    if (window.GCCSubhexStore && GCCSubhexStore.ready) { try { await GCCSubhexStore.ready(); } catch (e) {} }
+    SP.replaceAllFromBundle(data.paths || {});
+    await SD.replaceAllFromBundle({ overrides: data.overrides, lakes: data.lakes, regions: data.regions });
+    lsSet(SUBHEX_VER, String(M.version));
+    console.log(`[map-layers] loaded the published subhex copy: ${M.counts ? M.counts.cells : '?'} cells, ${M.counts ? M.counts.paths : '?'} paths`);
+    try { if (typeof window.rebuildPathOverlay === 'function') window.rebuildPathOverlay(); } catch (e) {}
   }
 
   async function start(){
@@ -265,9 +326,11 @@
       } catch (e) { console.warn('[map-layers] draft not read', e); }
     }
     if (reload) reloadStores();
+    if (isGM) { try { const s = await d.collection(SUBHEX_COL).doc('meta').get(); bundleMeta = s.exists ? s.data() : null; } catch (e) {} }
+    else { try { await loadSubhexBundle(d); } catch (e) { console.warn('[map-layers] subhex copy not loaded', e); } }
     emit();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0)); else setTimeout(start, 0);
 
-  window.GCCMapLayers = { publish, discardDraft, saveDraft, getStatus, undo, redo, label, record, isApplying: () => applying, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
+  window.GCCMapLayers = { publish, publishSubhexBundle, discardDraft, saveDraft, getStatus, undo, redo, label, record, isApplying: () => applying, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
 })();

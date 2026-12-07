@@ -1,3 +1,6 @@
+// gcc-publish.js v0.6.0 — 2026-12-06
+// v0.6.0 — after a successful publish, also writes the players' copy of the whole subhex layer
+//          (GCCMapLayers.publishSubhexBundle in gcc-map-layers.js, collection mapSubhex/).
 // gcc-publish.js v0.5.1 — 2026-08-13
 // v0.5.1 — wireButton anchor fallback so the ⬆ button appears on
 //          pages without #gcc-btn-settings (greyhawk-map.html):
@@ -191,7 +194,14 @@
           (ids, ts) => window.GCCSubhexData.markRegionsPublished(ids, ts));
       }
 
-      return { ok: true, total, published, failed: failures.length, failures };
+      // v0.6.0: refresh the players' copy (gcc-map-layers.js) so their maps get these changes.
+      let bundle = null;
+      if (published > 0 && window.GCCMapLayers && typeof window.GCCMapLayers.publishSubhexBundle === 'function'){
+        try { bundle = await window.GCCMapLayers.publishSubhexBundle(); }
+        catch(e){ console.warn('[Publish] players\' copy failed:', e); bundle = { ok: false, reason: e.message }; }
+        if (bundle && !bundle.ok) console.warn('[Publish] players\' copy not written:', bundle.reason);
+      }
+      return { ok: true, total, published, failed: failures.length, failures, bundle };
     } finally {
       _publishing = false;
     }
@@ -498,4 +508,4 @@
   }
 
   window.GCCPublish = { publish, getDirtyCount, getDirtyCounts, refreshBadge, isGM: () => _isGM, renderDirtyEntry };
-})();
+})();
