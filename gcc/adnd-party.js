@@ -1,4 +1,5 @@
-// adnd-party.js v0.2.0 — 2026-12-07
+// adnd-party.js v0.2.1 — 2026-12-07
+// v0.2.1: campaignOf() finds a character's campaign from the campaign rosters (AD&D characters rarely carry _campaign).
 // v0.2.0: party log (journal + chat), ready / wait / last seen on cards, the leader's plan, follower rows, Greyhawk dates.
 // AD&D/OSRIC travelling parties (Firestore rules v28).
 //   campaigns/{c}/parties/{p}            leader, roster (join order), members {charId: uid}, at, clock {abs}, journey
@@ -148,6 +149,35 @@ const ADNDParty = (function(){
     const { d } = need();
     const s = await seatRef(d, campId, charId).get();
     return exists(s) ? (s.data().partyId || null) : null;
+  }
+
+  // Which campaign a character plays in: its own _campaign, the page's ?campaign=, then the campaign rosters —
+  // this browser's campaign list, then the shared campaign documents (those this player owns, then AD&D campaigns).
+  const onRoster = (camp, id) => Array.isArray(camp && camp.characters) && camp.characters.some(r => r && (String(r._id) === id || (r._ref && String(r._ref._id) === id)));
+  async function campaignOf(pc){
+    if (!pc) return null;
+    const id = String(pc._id);
+    if (pc._campaign) return pc._campaign;
+    try { const q = new URLSearchParams(location.search).get('campaign'); if (q) return q; } catch (e) {}
+    const memo = 'gcc-party-camp-' + id;
+    try { const m = localStorage.getItem(memo); if (m) return m; } catch (e) {}
+    const keep = c => { try { localStorage.setItem(memo, c); } catch (e) {} return c; };
+    let local = [];
+    try { local = (typeof GCC !== 'undefined' && GCC.load) ? (GCC.load((GCC.KEYS && GCC.KEYS.campaigns) || 'gcc-campaigns') || []) : (JSON.parse(localStorage.getItem('gcc-campaigns')) || []); } catch (e) {}
+    const hit = (Array.isArray(local) ? local : []).find(c => onRoster(c, id));
+    if (hit && hit.id) return keep(hit.id);
+    if (!(await ready())) return null;
+    const d = db(), uid = me();
+    if (!d || !uid) return null;
+    for (const q of [d.collection('campaigns').where('ownerUid', '==', uid), d.collection('campaigns').where('system', '==', 'add1e')]){
+      try {
+        const qs = await q.get();
+        let found = null;
+        qs.forEach(x => { if (!found && onRoster(x.data(), id)) found = x.id; });
+        if (found) return keep(found);
+      } catch (e) {}
+    }
+    return null;
   }
 
   // The campaign's owner or a platform GM: they may switch to the GM map tools.
@@ -327,7 +357,7 @@ const ADNDParty = (function(){
     useDb, me, ready, AWAY_MS,
     pace, milesPerDay, without, laterAbs, isLeader, travelling, isAway, followerRows,
     fromAbs, dayText, dateText, partOfDay,
-    seatOf, isCampaignGM, load, watch, watchLog, watchParties, invitesFor,
+    seatOf, campaignOf, isCampaignGM, load, watch, watchLog, watchParties, invitesFor,
     form, invite, decline, join, leave, passLead, setCard, setReady, touch, say, move,
   };
 })();

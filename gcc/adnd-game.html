@@ -247,9 +247,10 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-retinue.js?v=eda9f41d"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-road.js?v=3803f32b"></script>
-<script src="adnd-party.js?v=0d3f2a25"></script>
+<script src="adnd-party.js?v=59e7b2ff"></script>
 <script>
-// adnd-game.html v0.14.0 — 2026-12-07
+// adnd-game.html v0.14.1 — 2026-12-07
+// v0.14.1: the party card finds the character's campaign from the campaign rosters (adnd-party.js campaignOf).
 // v0.14.0: a character in a party (adnd-party.js) keeps its party card current — hit points, armour class, movement after
 //         encumbrance, and its henchmen and hirelings — for the party frames and the slowest-member pace on the world map.
 // v0.13.1: the leave button on a road encounter returns to the world map (it looked for a way out of the scene instead).
@@ -684,7 +685,6 @@ function drawMini(){
 
 // ── party card (world map party frames) ──
 const PCARD={camp:null,char:null,pid:null,sig:'',at:0,timer:null};
-function partyCamp(c){return c&&(c._campaign||(()=>{try{return localStorage.getItem('gcc-active-campaign');}catch(e){return null;}})());}
 function followerCard(m){
   let wage='';
   if(m.kind==='soldier'&&R9.SOLDIERS[m.type])wage=(R9.SOLDIERS[m.type].wage/10)+' gp a month';
@@ -704,9 +704,9 @@ function partyCardOf(c){
 }
 async function partyCardSync(force){
   const c=CUR;if(!c||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
-  const camp=partyCamp(c);if(!camp)return;
   try{
     if(!(await ADNDParty.ready()))return;
+    const camp=await ADNDParty.campaignOf(c);if(!camp)return;
     if(PCARD.char!==c._id||PCARD.camp!==camp){PCARD.char=c._id;PCARD.camp=camp;PCARD.pid=await ADNDParty.seatOf(camp,String(c._id));PCARD.sig='';}
     if(!PCARD.pid)return;
     const card=partyCardOf(c),sig=JSON.stringify(card);

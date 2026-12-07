@@ -1,4 +1,6 @@
-// adnd-party-hud.js v0.1.0 — 2026-12-07
+// adnd-party-hud.js v0.1.1 — 2026-12-07
+// v0.1.1: the campaign comes from the campaign rosters when the character does not name one; Form a party always shows
+//         for a signed-in player with an active character, and says why when it cannot.
 // The world map's party view (mockup board 8): game header, your unit frame, party frames, the leader's plan, the march,
 // where you are, the party journal and chat, and the travel bar; the party token with the leader's crown on the map.
 // Shown on greyhawk-map.html when the active character is in a party (gcc/adnd-party.js). The page hands over its map
@@ -548,7 +550,8 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
   }
 
   async function form(){
-    if (!pc || !campId) return;
+    if (!pc) return;
+    if (!campId){ H.toast("This character isn't on a campaign's roster. Add it on the campaign page, then try again."); H.badge(); return; }
     try {
       const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null');
       const clockAbs = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : (569 * 364 + 347) * 1440 + 17 * 60;
@@ -567,9 +570,10 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     pc = H.activePC();
     if (!pc || !P()){ stop(); show(false); return; }
     charId = String(pc._id);
-    campId = pc._campaign || new URLSearchParams(location.search).get('campaign') || (() => { try { return localStorage.getItem('gcc-active-campaign'); } catch (e) { return null; } })();
-    if (!campId || !uid()) return;
-    if (!(await P().ready())) return;
+    if (!uid()){ H.badge(); return; }
+    if (!(await P().ready())){ H.badge(); return; }
+    campId = await P().campaignOf(pc);
+    if (!campId){ H.badge(); return; }
     try {
       P().isCampaignGM(campId).then(v => { gm = !!v; }).catch(() => {});
       const pid = await P().seatOf(campId, charId);
@@ -596,7 +600,7 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     viewChanged(){ if (party && document.body.classList.contains('phud')){ scale(); drawToken(); } },
     inParty: () => !!partyId,
     isGM: () => gm,
-    canForm: () => !!(pc && campId && uid() && !partyId),
+    canForm: () => !!(pc && uid() && !partyId),
     shown: () => document.body.classList.contains('phud'),
   };
 })();
