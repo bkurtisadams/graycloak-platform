@@ -1,4 +1,7 @@
-// gcc-hex-edit.js v1.5.2 — 2026-12-07
+// gcc-hex-edit.js v1.6.0 — 2026-12-07
+// v1.6.0: nothing locked — the banner says where a river or road is drawn from subhex rivers/roads instead.
+//
+// v1.5.2 — 2026-12-07
 // v1.5.2: Delete is always offered; for a river or road partly held by subhex-edited hexes it deletes everything
 //         outside the held part. Reverse is only blocked when part of it is actually held.
 //
@@ -2549,17 +2552,17 @@
 
   // Returns the unique authored parents from a chain, sorted (col, row).
   // Empty array means no parent in the chain is subhex-authored.
-  function _authoredParentsInChain(chain){
+  function _authoredParentsInChain(chain, kind){
     if (!chain || !Array.isArray(chain)) return [];
     if (typeof GCCPaths === 'undefined') return [];
-    if (typeof GCCPaths.parentHasSubhexAuthoring !== 'function') return [];
+    if (typeof GCCPaths.parentHasSubhexKind !== 'function') return [];
     const seen = new Set();
     const out = [];
     for (const h of chain){
       const k = `${h.col}-${h.row}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      if (GCCPaths.parentHasSubhexAuthoring(h.col, h.row)){
+      if (GCCPaths.parentHasSubhexKind(h.col, h.row, kind || 'river')){
         out.push({ col: h.col, row: h.row });
       }
     }
@@ -2588,8 +2591,8 @@
       <div class="he-pf-banner-parents">${buttons}</div>
     `;
     return `
-      <div class="he-pf-banner-title">Partly set in the subhex view</div>
-      <div>This ${label} runs through ${parents.length} subhex-edited ${hexWord}. There the map and travel follow the subhex drawing, so change ${parents.length === 1 ? 'it' : 'them'} in the subhex view (grey points when tracing); everything else can be edited here.</div>
+      <div class="he-pf-banner-title">Drawn from the subhex view in ${parents.length} ${hexWord}</div>
+      <div>${parents.length === 1 ? 'That hex has' : 'Those hexes have'} subhex ${label === 'road' ? 'roads' : 'rivers'}, so there the map and travel use them instead of this line. You can still edit all of it here; to change what shows in ${parents.length === 1 ? 'that hex' : 'those hexes'}, edit the subhex ${label === 'road' ? 'roads' : 'rivers'}.</div>
       <div class="he-pf-banner-parents">${buttons}</div>
     `;
   }
@@ -2617,12 +2620,12 @@
   function _selectedRiverAuthoredParents(){
     if (!state.pfSelected || typeof GCCPaths === 'undefined') return [];
     const chain = GCCPaths.getRiverChain(state.pfSelected) || [];
-    return _authoredParentsInChain(chain);
+    return _authoredParentsInChain(chain, 'river');
   }
   function _selectedRoadAuthoredParents(){
     if (!state.pfRoadSelected || typeof GCCPaths === 'undefined') return [];
     const chain = GCCPaths.getRoadChain(state.pfRoadSelected) || [];
-    return _authoredParentsInChain(chain);
+    return _authoredParentsInChain(chain, 'road');
   }
 
   function refreshPfSelect(){
@@ -2846,11 +2849,7 @@
     // parent has subhex authoring is rejected with a clear message.
     // The data layer's saveRiver/saveRoad throw is the safety net; this
     // is the friendly first line so the GM doesn't waste clicks.
-    if (typeof GCCPaths !== 'undefined' && typeof GCCPaths.parentHasSubhexAuthoring === 'function'
-        && GCCPaths.parentHasSubhexAuthoring(hit.col, hit.row)){
-      pfSetStatus(`${hexIdStr(hit.col, hit.row)} is subhex-authored — edit subhex paths instead.`);
-      return;
-    }
+    // v1.6.0: no longer blocked — 30-mile lines are editable everywhere.
     const chain = state.pfTrace.chain;
     // First hex: any pick is fine.
     if (chain.length === 0){
@@ -2918,7 +2917,7 @@
   }
   function pfDel(kind, name){ if (kind === 'road') GCCPaths.deleteRoad(name); else GCCPaths.deleteRiver(name); }
   function pfRefresh(kind){ if (kind === 'road') refreshPfRoadSelect(); else refreshPfSelect(); refreshPfStats(); pfHighlight(); }
-  function pfLocked(h){ return typeof GCCPaths.parentHasSubhexAuthoring === 'function' && GCCPaths.parentHasSubhexAuthoring(h.col, h.row); }
+  function pfLocked(){ return false; }   // v1.6.0: nothing is locked
   function pfHexAt(ev){
     if (typeof screenToMap !== 'function' || typeof mapToHex !== 'function') return null;
     const m = screenToMap(ev.clientX, ev.clientY);
@@ -3170,10 +3169,10 @@
     }
     // Subhex-authored gate (Slice 5). If either side of the edge is in
     // a subhex-authored parent, abort with a clear message.
-    if (typeof GCCPaths !== 'undefined' && typeof GCCPaths.parentHasSubhexAuthoring === 'function'){
+    if (typeof GCCPaths !== 'undefined' && typeof GCCPaths.parentHasSubhexKind === 'function'){
       const a = hit.hexA, b = hit.hexB;
-      const aA = GCCPaths.parentHasSubhexAuthoring(a.col, a.row);
-      const bA = GCCPaths.parentHasSubhexAuthoring(b.col, b.row);
+      const aA = GCCPaths.parentHasSubhexKind(a.col, a.row, 'river');
+      const bA = GCCPaths.parentHasSubhexKind(b.col, b.row, 'river');
       if (aA || bA){
         const which = aA && bA ? `${hexIdStr(a.col,a.row)} and ${hexIdStr(b.col,b.row)}`
                     : aA       ? hexIdStr(a.col, a.row)

@@ -1,3 +1,7 @@
+// gcc-paths.js v0.14.0 — 2026-12-07
+// v0.14.0: each kind on its own, nothing locked. Rivers give way to subhex rivers, roads to subhex roads/trails
+// (parentHasSubhexKind / edgeIsSubhexKind); travel uses the same test. The 30-mile lines are editable everywhere.
+//
 // gcc-paths.js v0.13.1 — 2026-12-07
 // v0.13.1: the lock holds only edges between two subhex-edited hexes, so a 30-mile line can be cut back where it
 // leaves the subhex drawing (e.g. the Selintan's tail past its mouth).
@@ -194,6 +198,7 @@
   // a parent when EITHER paths or lakes are authored anywhere in it.
   // Defensive: returns false when the subhex modules haven't loaded
   // yet (script-load order puts gcc-paths.js before the subhex modules).
+  function _hexLabel(c, r){ return (typeof window !== 'undefined' && typeof window.hexIdStr === 'function') ? window.hexIdStr(c, r) : `${c},${r}`; }
   function _parentHasSubhexAuthoring(col, row){
     if (typeof window === 'undefined') return false;
     const SP = window.GCCSubhexPaths;
@@ -214,6 +219,20 @@
   }
   // Public alias for Slice 5's hex-edit gating.
   const parentHasSubhexAuthoring = _parentHasSubhexAuthoring;
+
+  // v0.14.0 — each kind on its own. A 30-mile hex hands its RIVERS to the subhex layer only when it has subhex
+  // rivers, and its ROADS only when it has subhex roads or trails. (Before, any subhex path or lake handed over
+  // everything, so a subhex river hid and locked the 30-mile roads.) Nothing is locked any more: the 30-mile lines
+  // stay editable everywhere; where the subhex layer has that kind, the map and travel simply use it instead.
+  function _parentHasSubhexKind(col, row, kind){
+    const SP = (typeof window !== 'undefined') ? window.GCCSubhexPaths : null;
+    if (!SP || typeof SP.pathsInParent !== 'function') return false;
+    const want = kind === 'road' ? (k => k === 'road' || k === 'trail') : (k => k === 'river');
+    return SP.pathsInParent(col, row).some(p => p && want(p.kind));
+  }
+  function _edgeIsSubhexKind(colA, rowA, colB, rowB, kind){
+    return _parentHasSubhexKind(colA, rowA, kind) || _parentHasSubhexKind(colB, rowB, kind);
+  }
 
   function neighborAcross(col, row, edge){
     const off = (col % 2 === 0) ? NEIGHBOR_OFFSETS.even : NEIGHBOR_OFFSETS.odd;
@@ -395,7 +414,7 @@
   // rivers carry `current: 1|2|3` but also `type` directly, so the
   // existing parent path already returns a compatible shape.
   function edgeRiverInfo(colA, rowA, colB, rowB){
-    if (_edgeIsSubhexCanonical(colA, rowA, colB, rowB)){
+    if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'river')){
       const view = _subhexEdgeView(colA, rowA, colB, rowB);
       if (!view || !view.hasRiver){
         return { blocks: false, river: null, crossing: null };
@@ -451,7 +470,7 @@
     // boundary, but doesn't carry segment-level direction yet. Mark
     // 'cross' so the voyage planner uses base speed without bonus.
     // TODO: when subhex paths grow upstream/downstream tags, lift this.
-    if (_edgeIsSubhexCanonical(colA, rowA, colB, rowB)){
+    if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'river')){
       const view = _subhexEdgeView(colA, rowA, colB, rowB);
       if (!view || !view.hasRiver) return null;
       const tier = view.tier || 'river';
@@ -589,7 +608,7 @@
   //   { source: 'parent', kind, name, notes }        — parent record
   //   null                                            — no crossing
   function edgeCrossingInfo(colA, rowA, colB, rowB){
-    if (_edgeIsSubhexCanonical(colA, rowA, colB, rowB)){
+    if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'river')){
       const view = _subhexEdgeView(colA, rowA, colB, rowB);
       if (view && view.crossing){
         const c = view.crossing;
@@ -620,7 +639,7 @@
   function edgeRoadBonus(colA, rowA, colB, rowB, terrain){
     const t = (typeof window !== 'undefined' && window.TERRAIN) ? window.TERRAIN[terrain] : null;
     const isHard = t && t.difficulty && t.difficulty !== 'normal';
-    if (_edgeIsSubhexCanonical(colA, rowA, colB, rowB)){
+    if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'road')){
       const view = _subhexEdgeView(colA, rowA, colB, rowB);
       if (!view || !view.hasRoad) return 1.0;
       // Subhex layer doesn't currently distinguish road vs trail at
@@ -812,7 +831,8 @@
     }
     return out.sort();
   }
-  function _lockState(){ return { river: _lockedEdgeList(namedRivers), road: _lockedEdgeList(namedRoads) }; }
+  // v0.14.0: nothing is locked — kept as a no-op so _commit/batch stay as they are.
+  function _lockState(){ return { river: [], road: [] }; }
   function _lockDiff(before, after){
     for (const kind of ['river', 'road']){
       const a = before[kind], b = after[kind];
@@ -861,6 +881,7 @@
   // Indexes of the chain hexes that cannot move (subhex-authored, or next to one along the chain).
   function lockedChainIndexes(chain){
     const out = new Set();
+    if (true) return out;   // v0.14.0: nothing is locked
     // A hex is held when it is subhex-edited and so is a chain neighbour (its held edge would move with it).
     (chain || []).forEach((h, i) => {
       if (!_parentHasSubhexAuthoring(h.col, h.row)) return;
@@ -940,9 +961,9 @@
     if (!CROSSING_KINDS.has(kind)) throw new Error(`bad crossing kind: ${kind}`);
     const k = _crossingKey(colA, rowA, colB, rowB);
     if (!k) throw new Error('hexes are not adjacent');
-    if (_parentHasSubhexAuthoring(colA, rowA) || _parentHasSubhexAuthoring(colB, rowB)){
+    if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'river')){
       throw new Error(
-        `parent (${colA},${rowA}) or (${colB},${rowB}) is subhex-authored — edit subhex paths instead`
+        `${_hexLabel(colA, rowA)} or ${_hexLabel(colB, rowB)} has subhex rivers — set this crossing in the subhex view`
       );
     }
     overrideCrossings[k] = { kind, name: (name || '').trim(), notes: (notes || '').trim() };
@@ -952,9 +973,9 @@
   function deleteCrossing(colA, rowA, colB, rowB){
     const k = _crossingKey(colA, rowA, colB, rowB);
     if (!k) return;
-    if (_parentHasSubhexAuthoring(colA, rowA) || _parentHasSubhexAuthoring(colB, rowB)){
+    if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'river')){
       throw new Error(
-        `parent (${colA},${rowA}) or (${colB},${rowB}) is subhex-authored — edit subhex paths instead`
+        `${_hexLabel(colA, rowA)} or ${_hexLabel(colB, rowB)} has subhex rivers — set this crossing in the subhex view`
       );
     }
     if (baseCrossingKeys.has(k)){
@@ -1161,6 +1182,7 @@
     saveRiver, deleteRiver, clearOverrides, exportOverrides,
     saveRoad, deleteRoad,
     saveCrossing, deleteCrossing, batch, lockedChainIndexes,
+    parentHasSubhexKind: _parentHasSubhexKind, edgeIsSubhexKind: _edgeIsSubhexKind,
     // Resolver
     edgeRiverInfo, edgeBlocks, edgeRiverCost, edgeRoadBonus,
     edgeRiverDirection, edgeRiverCurrentMph, currentMphFromTier,

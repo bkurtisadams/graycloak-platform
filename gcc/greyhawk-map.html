@@ -921,7 +921,7 @@
 <script src="gcc-terrain.js?v=c7be9e53"></script>
 <script src="gcc-world-roads.js?v=9547f23e"></script>
 <script src="gcc-world-rivers.js?v=c6f1a93f"></script>
-<script src="gcc-paths.js?v=d747378c"></script>
+<script src="gcc-paths.js?v=1b4f072e"></script>
 <script src="gcc-world-names.js?v=b3ab1eae"></script>
 <script src="gcc-world-map.js?v=9e70a378"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
@@ -934,7 +934,7 @@
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
 <script src="gcc-publish.js?v=f7392f1b"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=ee2329b9"></script>
+<script src="gcc-hex-edit.js?v=7300f545"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=65dd8a29"></script>
 <script src="gcc-voyage.js?v=72368540"></script>
@@ -3188,7 +3188,8 @@ function chaikin(pts){
 }
 function subhexDrawing(){
   const SP = window.GCCSubhexPaths, SD = window.GCCSubhexData;
-  const authored = (c, r) => !!(typeof GCCPaths !== 'undefined' && GCCPaths.parentHasSubhexAuthoring && GCCPaths.parentHasSubhexAuthoring(c, r));
+  // v1.11.0: each kind on its own — 30-mile rivers give way only to subhex rivers, roads only to subhex roads/trails.
+  const authored = (c, r, kind) => !!(typeof GCCPaths !== 'undefined' && GCCPaths.parentHasSubhexKind && GCCPaths.parentHasSubhexKind(c, r, kind === 'river' ? 'river' : 'road'));
   const out = { paths: [], lakes: [], authored };
   const byParent = new Map();   // 'col,row|kind' -> [{x,y}]
   if (SP && SD && typeof SP.listPaths === 'function'){
@@ -3237,13 +3238,13 @@ function subhexDrawing(){
     const runs = [];
     let cur = null;
     for (let i = 0; i < chain.length; i++){
-      const h = chain[i], locked = authored(h.col, h.row);
+      const h = chain[i], locked = authored(h.col, h.row, kind);
       if (locked){
         if (cur){ cur.end = joinPoint(h, chain[i - 1], kind); runs.push(cur); cur = null; }
         continue;
       }
       if (!cur){
-        cur = { hexes: [], start: (i > 0 && authored(chain[i - 1].col, chain[i - 1].row)) ? joinPoint(chain[i - 1], h, kind) : null, end: null };
+        cur = { hexes: [], start: (i > 0 && authored(chain[i - 1].col, chain[i - 1].row, kind)) ? joinPoint(chain[i - 1], h, kind) : null, end: null };
       }
       cur.hexes.push(h);
     }
@@ -3338,7 +3339,7 @@ function buildPathOverlay(){
       for (const run of sub.cut(chain, 'river', true)){
         addRiver(smoothPathD(meander(run.map(c => mapToStage(c.x, c.y)), 6.5)), w, name);
       }
-    } else if (!sub.authored(chain[0].col, chain[0].row)){
+    } else if (!sub.authored(chain[0].col, chain[0].row, 'river')){
       // Single-hex river — render as a small disc so it's visible.
       const c = hexCenter(chain[0].col, chain[0].row);
       const s = mapToStage(c.x, c.y);
@@ -5856,7 +5857,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.10.1';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.11.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
