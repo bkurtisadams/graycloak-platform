@@ -1,5 +1,8 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v29: a card may carry a short read-only sheet (abilities, alignment, armour, weapon, spells, load) for the
+//   leader's mini sheet; the leader's player records the days the party has rested (rested, never lower),
+//   which each member's page turns into healing for its own character.
 // v28 adds what the party frames show: a card may carry the player's name,
 //   ready / wait and when its page was last seen; the leader's player writes
 //   the party's plan (where he means to go, before setting off); and
@@ -238,7 +241,7 @@ service cloud.firestore {
     // Browser updates touch only these fields.
     function partyClientUpdateOnly() {
       return isAuthed()
-        && partyAffects(['leader', 'roster', 'members', 'at', 'clock', 'journey', 'plan', 'updatedAt'])
+        && partyAffects(['leader', 'roster', 'members', 'at', 'clock', 'journey', 'plan', 'rested', 'updatedAt'])
         && stampOk(request.resource.data, 'updatedAt');
     }
 
@@ -317,12 +320,14 @@ service cloud.firestore {
     // Only the leader's player moves the party: where it is, its date, the
     // journey under way and the plan.
     function validPartyMove() {
-      return partyAffects(['at', 'clock', 'journey', 'plan', 'updatedAt'])
+      return partyAffects(['at', 'clock', 'journey', 'plan', 'rested', 'updatedAt'])
         && isLeaderPlayer()
         && partyClockForward()
         && (!('at' in request.resource.data) || request.resource.data.at is map)
         && (request.resource.data.get('journey', null) == null || request.resource.data.journey is map)
-        && (request.resource.data.get('plan', null) == null || request.resource.data.plan is map);
+        && (request.resource.data.get('plan', null) == null || request.resource.data.plan is map)
+        && request.resource.data.get('rested', 0) is number
+        && request.resource.data.get('rested', 0) >= resource.data.get('rested', 0);
     }
 
     // The last PC's player disbands the party, freeing his seat in the batch.
@@ -344,8 +349,9 @@ service cloud.firestore {
     function validPartyCard(charId) {
       return request.resource.data.keys().hasOnly([
           'uid', 'name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'followers', 'status',
-          'player', 'ready', 'wait', 'seen', 'updatedAt'
+          'player', 'ready', 'wait', 'seen', 'sheet', 'updatedAt'
         ])
+        && (!('sheet' in request.resource.data) || request.resource.data.sheet is map)
         && request.resource.data.get('uid', '') is string
         && (!('followers' in request.resource.data)
             || (request.resource.data.followers is list && request.resource.data.followers.size() <= 40));

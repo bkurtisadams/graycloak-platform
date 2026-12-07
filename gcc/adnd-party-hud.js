@@ -1,4 +1,8 @@
-// adnd-party-hud.js v0.1.3 — 2026-12-07
+// adnd-party-hud.js v0.2.0 — 2026-12-07
+// v0.2.0 (mockup board 7): the leader's bar — Set off, Enter, Plan route, Pace, Make camp, Invite — driving the map's
+//         journey engine at the slowest member's rate and mirroring each step into the party; invitations and joining
+//         from the world-map badge; a member's read-only mini sheet with Pass the crown; Enter Hommlet, the Moathouse
+//         or the Abbey for every member; a day's camp heals each member's character (1 hp a day).
 // v0.1.3: GCCAuth is a top-level const, not a window property — the sign-in hook and the player's name now find it.
 // v0.1.2: every check redraws the world map's badge when it ends, and checks run one at a time (the latest wins).
 // v0.1.1: the campaign comes from the campaign rosters when the character does not name one; Form a party always shows
@@ -19,6 +23,7 @@ const GHPartyHUD = (function(){
   let H = null, pc = null, campId = null, charId = null, partyId = null;
   let party = null, cards = {}, log = [], others = [];
   let unsubs = [], beat = null, tab = 'journal', framesOpen = true, started = false, lastAbs = null, gm = false;
+  let invites = [], sheetFor = null, lastSent = '', pace = 'normal';
 
   const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
   const $ = id => document.getElementById(id);
@@ -117,6 +122,33 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
 .phud-big.gold { color:#1b140c; background:linear-gradient(180deg,#f0c873,#c8913a); border-color:#f6dca0; padding:0 18px; }
 .phud-big.on { background:#4a3720; border-color:#e2b45c; color:#f4ead2; }
 #phud-token text { font-family:Cinzel,serif; }
+body.phud #journey-dialog, body.phud #journey-log { z-index:130; }
+.phud-fr.pc { cursor:pointer; } .phud-fr.pc:hover { border-color:#8a6a3a; }
+.phud-fr.ready { background:#2e2418; border-color:#e2b45c; }
+#phud-sheet { position:fixed; z-index:118; left:318px; top:calc(var(--gcc-bar-h) + 66px); width:320px; background:rgba(20,15,10,.97); border:1px solid #e2b45c; border-radius:4px; box-shadow:0 10px 28px rgba(0,0,0,.6); flex-direction:column; display:none; font-family:Alegreya,serif; color:#eadfc6; }
+body.phud #phud-sheet.on { display:flex; }
+#phud-sheet .hd { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid #3a2d1c; }
+#phud-sheet .hd b { font-family:Cinzel,serif; font-size:15px; color:#f4ead2; } #phud-sheet .hd span { font-size:12px; color:#a8977a; }
+#phud-sheet .x { margin-left:auto; width:28px; height:28px; color:#eadfc6; background:#2a2117; border:1px solid #6b5230; border-radius:3px; cursor:pointer; }
+#phud-sheet .ab { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; padding:10px 12px; }
+#phud-sheet .ab div { display:flex; flex-direction:column; align-items:center; background:#211a12; border:1px solid #3a2d1c; border-radius:3px; padding:4px 0; }
+#phud-sheet .ab span { font-size:10px; color:#a8977a; letter-spacing:1px; } #phud-sheet .ab b { font-size:16px; color:#f4ead2; }
+#phud-sheet .kvs { padding:0 12px 8px; }
+#phud-sheet .ft { padding:8px 12px; border-top:1px solid #3a2d1c; display:flex; align-items:center; gap:8px; font-size:12px; color:#8f8066; }
+#phud-sheet .ft .phud-btn { margin-left:auto; white-space:nowrap; }
+#phud-sheet .ft .phud-btn + .phud-btn { margin-left:0; }
+#phud-bar select { height:34px; font-family:Alegreya,serif; font-size:13px; color:#eadfc6; background:#2a2117; border:1px solid #6b5230; border-radius:3px; }
+#phud-bar label { display:flex; flex-direction:column; gap:2px; font-size:11px; color:#a8977a; }
+.phud-big:disabled { opacity:.45; cursor:default; } .phud-big:disabled:hover { border-color:#6b5230; }
+#phud-dlg { position:fixed; inset:0; z-index:140; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; font-family:Alegreya,serif; color:#eadfc6; }
+#phud-dlg.on { display:flex; }
+#phud-dlg .box { width:420px; max-height:70vh; display:flex; flex-direction:column; background:#17120d; border:1px solid #e2b45c; border-radius:4px; box-shadow:0 12px 32px rgba(0,0,0,.7); }
+#phud-dlg .hd { display:flex; align-items:center; padding:12px 14px; border-bottom:1px solid #3a2d1c; font-family:Cinzel,serif; font-size:15px; color:#f4ead2; }
+#phud-dlg .hd button { margin-left:auto; }
+#phud-dlg .bd { padding:10px 14px; overflow:auto; display:flex; flex-direction:column; gap:6px; }
+#phud-dlg .row { display:flex; align-items:center; gap:8px; padding:6px 8px; background:rgba(20,15,10,.9); border:1px solid #4a3a24; border-radius:3px; }
+#phud-dlg .row .who { flex:1; display:flex; flex-direction:column; } #phud-dlg .row b { font-size:13px; color:#f4ead2; } #phud-dlg .row span { font-size:11px; color:#8f8066; }
+#phud-dlg .note { font-size:12px; color:#a8977a; }
 `;
     document.head.appendChild(s);
   }
@@ -137,10 +169,13 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     add(`<div id="phud-menu" role="menu">
       <button type="button" data-m="game">Back to the game</button>
       <button type="button" data-m="sheet">Character sheet</button>
+      <button type="button" data-m="leave">Leave the party</button>
       <button type="button" data-m="gm">GM map tools</button>
       <button type="button" data-m="corner">Campaign Corner</button></div>`);
     add(`<div id="phud-left"><button type="button" id="phud-unit" aria-label="Open your character sheet"></button><div id="phud-frames"></div></div>`);
     add(`<div id="phud-plan"></div>`);
+    add(`<div id="phud-sheet" role="dialog" aria-label="Character"></div>`);
+    add(`<div id="phud-dlg"><div class="box"><div class="hd"><span id="phud-dlg-t"></span><button type="button" class="phud-btn" data-dlg="close">Close</button></div><div class="bd" id="phud-dlg-b"></div></div></div>`);
     add(`<div id="phud-zoom"><button type="button" aria-label="Zoom in" data-z="in">+</button><button type="button" aria-label="Zoom out" data-z="out">−</button><button type="button" aria-label="Centre on the party" data-z="party">◎</button></div>`);
     add(`<div id="phud-scale"><div class="bar"></div></div>`);
     add(`<div id="phud-route"></div>`);
@@ -171,7 +206,22 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
       say(t, 'chat');
       if (tab !== 'chat') setTab('chat');
     });
-    $('phud-bar').addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (b) bar(b.dataset.b); });
+    $('phud-bar').addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (b && !b.disabled) bar(b.dataset.b, b.dataset.v); });
+    $('phud-bar').addEventListener('change', e => { if (e.target.id === 'phud-pace') pace = e.target.value; });
+    $('phud-frames').addEventListener('click', e => { const f = e.target.closest('[data-pc]'); if (f) openSheet(f.dataset.pc); });
+    $('phud-sheet').addEventListener('click', e => {
+      const b = e.target.closest('[data-s]'); if (!b) return;
+      if (b.dataset.s === 'close') closeSheet();
+      else if (b.dataset.s === 'crown') passCrown(sheetFor);
+      else if (b.dataset.s === 'full') key('c');
+    });
+    $('phud-dlg').addEventListener('click', e => {
+      if (e.target.id === 'phud-dlg' || e.target.closest('[data-dlg="close"]')){ $('phud-dlg').classList.remove('on'); return; }
+      const b = e.target.closest('[data-inv]'); if (b) sendInvite(b.dataset.inv, b);
+      const c = e.target.closest('[data-cancel]'); if (c) cancelInvite(c.dataset.cancel);
+    });
+    window.addEventListener('gh-journey', () => mirrorJourney());
+    window.addEventListener('gh-journey-plan', () => mirrorPlan());
     window.addEventListener('keydown', e => {
       if (!document.body.classList.contains('phud')) return;
       const t = e.target;
@@ -187,6 +237,7 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     m.style.top = (b.bottom + 6) + 'px';
     m.style.right = (window.innerWidth - b.right) + 'px';
     m.querySelector('[data-m="gm"]').style.display = gm ? '' : 'none';
+    m.querySelector('[data-m="leave"]').style.display = party ? '' : 'none';
     m.classList.toggle('on');
   }
 
@@ -195,6 +246,7 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     if (m === 'game') location.href = 'adnd-game.html?enter=1';
     else if (m === 'sheet') key('c');
     else if (m === 'corner') location.href = 'index.html';
+    else if (m === 'leave') bar('leave');
     else if (m === 'gm'){ try { localStorage.setItem(OFF_KEY, '1'); } catch (e) {} show(false); H.badge(); }
   }
 
@@ -289,9 +341,9 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     let h = `<div class="phud-sc">PARTY · ${bodies()}<span class="r">${CROWN} ${esc(amLeader() ? 'You lead' : leaderName() + ' leads')}</span></div>`;
     pcs.forEach(id => {
       const c = cards[id] || {}, lead = id === leaderId(), away = P().isAway(c);
-      const st = c.status === 'dead' ? '<span class="phud-away">● fallen</span>' : away ? '<span class="phud-away">● away</span>' : '<span class="phud-on">● online</span>';
-      const flag = c.ready ? ' · ready' : c.wait ? ' · asks to wait' : '';
-      h += `<div class="phud-fr">${port(c.name, null, 'sm', lead)}<span class="phud-col col"><span class="n"><b>${esc(c.name || 'Someone')}</b><span class="c">${esc(clsText(c.cls, c.level))}</span><span class="s">${st}</span></span>`
+      const st = c.status === 'dead' ? '<span class="phud-away">● fallen</span>' : c.ready ? '<span class="phud-on">● ready</span>' : away ? '<span class="phud-away">● away</span>' : '<span class="phud-on">● online</span>';
+      const flag = c.wait ? ' · asks to wait' : '';
+      h += `<div class="phud-fr pc${c.ready ? ' ready' : ''}" data-pc="${esc(id)}" title="Open ${esc(first(c.name) || 'their')} sheet">${port(c.name, null, 'sm', lead)}<span class="phud-col col"><span class="n"><b>${esc(c.name || 'Someone')}</b><span class="c">${esc(clsText(c.cls, c.level))}</span><span class="s">${st}</span></span>`
         + hpBar(c.hp, c.hpMax, true)
         + `<span class="sub">Player${c.player ? ' · ' + esc(c.player) : ''}${lead ? ' · leader' : ''}${esc(flag)}</span></span></div>`;
     });
@@ -300,9 +352,10 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
       h += `<div class="phud-fr"><span class="phud-port sm f">${esc(label)}</span><span class="phud-col col"><span class="n"><b>${esc(r.name)}</b><span class="c">${esc(r.type === 'henchman' ? r.role : r.roleLine)}</span><span class="s"></span></span>`
         + hpBar(r.hp, r.hpMax, true) + `<span class="sub">${esc(r.sub)}</span></span></div>`;
     });
-    if (!pcs.length && !P().followerRows(cards, roster).length) h += `<div class="phud-fr"><span class="sub">No one else yet. The leader invites other players' characters.</span></div>`;
+    if (!pcs.length && !P().followerRows(cards, roster).length) h += `<div class="phud-fr"><span class="sub">${amLeader() ? 'No one else yet. Invite other players\' characters from the bar below.' : 'No one else yet.'}</span></div>`;
     $('phud-frames').innerHTML = h;
   }
+
 
   function pacePlan(){
     const pace = P().pace(cards);
@@ -321,13 +374,14 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     const hexes = Number.isFinite(+pl.hexes) ? +pl.hexes : H.distance(a.col, a.row, to.col, to.row);
     const miles = Number.isFinite(+pl.miles) ? +pl.miles : hexes * 30;
     const pp = pacePlan();
-    const days = pp.per ? Math.ceil(miles / pp.per) : null;
+    const days = Number.isFinite(+pl.days) && +pl.days > 0 ? Math.ceil(+pl.days) : pp.per ? Math.ceil(miles / pp.per) : null;
     return { to, hexes, miles, days, name: pl.toName || H.hexName(to.col, to.row) };
   }
 
+
   function renderPlan(){
     const el = $('phud-plan'), pl = party && party.plan, r = routeInfo();
-    const on = !!(pl && r && !amLeader());
+    const on = !!(pl && r && !amLeader() && !(party && party.journey) && !sheetFor);
     el.classList.toggle('on', on);
     if (!on) return;
     const how = pl.byRoad ? 'along the road' : 'across country';
@@ -336,19 +390,21 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
       + `<div class="b">Mark yourself ready, or ask him to wait. The party moves when he says so.</div>`;
   }
 
+
   function kv(k, v){ return `<div class="phud-kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`; }
 
   function renderMarch(){
     const pp = pacePlan(), r = routeInfo(), j = party && party.journey;
-    let h = kv('Leader', amLeader() ? 'You' : leaderName());
-    h += kv('Heading for', j && j.toName ? j.toName : r ? r.name + ' · ' + r.miles + ' mi' + (party.plan.byRoad ? ' by road' : '') : '—');
+    let h = kv('Leader', amLeader() ? leaderName() + ' (you)' : leaderName());
+    h += kv('Heading for', j && j.toName ? j.toName + (Number.isFinite(+j.miles) ? ' · ' + j.miles + ' mi' : '') : r ? r.name + ' · ' + r.miles + ' mi' + (party.plan.byRoad ? ' by road' : '') : '—');
     h += kv('Pace', cap((party && party.plan && party.plan.pace) || 'normal') + (pp.pace ? ' · slowest is ' + pp.pace.move + '″' : ''));
     h += kv('Per day', pp.per ? (Math.round(pp.per * 10) / 10) + ' mi ' + (pp.road ? 'on the road' : 'in ' + String((pp.terr && pp.terr.label) || 'the wilds').toLowerCase()) : '—');
-    h += kv('Today', j ? 'Day ' + (j.day || 1) + (Number.isFinite(+j.milesToday) && pp.per ? ' · ' + Math.round(+j.milesToday) + ' of ' + Math.round(pp.per) + ' mi' : '') : 'Not under way');
+    h += kv('Today', j ? 'Day ' + (j.day || 1) + (j.pauseReason === 'encounter' ? ' · stopped: an encounter' : j.pauseReason ? ' · halted' : ' · on the road') + (Number.isFinite(+j.days) ? ' of about ' + Math.ceil(+j.days) : '') : 'Not under way');
     const fed = Object.values(cards).filter(c => Number.isFinite(+c.rations));
     if (fed.length){ const lo = fed.reduce((a, b) => (+b.rations < +a.rations ? b : a)); h += kv('Rations', 'Fewest: ' + first(lo.name) + ', ' + lo.rations + ' day' + (+lo.rations === 1 ? '' : 's')); }
     $('phud-march').innerHTML = h;
   }
+
 
   function renderWhere(){
     const a = atHex();
@@ -372,29 +428,173 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     if (stick) box.scrollTop = box.scrollHeight;
   }
 
+  function placeButtons(){
+    const a = atHex(); if (!a || (party && party.journey)) return '';
+    return H.places(a.col, a.row).map(p => `<button type="button" class="phud-big" data-b="enter" data-v="${esc(p.scene)}">Enter ${esc(p.name)}</button>`).join('');
+  }
+
   function renderBar(){
-    const me = myCard() || {};
+    const me = myCard() || {}, j = party.journey;
     let h;
     if (amLeader()){
       const rest = (party.roster || []).filter(id => id !== charId).map(id => cards[id] || {});
       const ready = rest.filter(c => c.ready).length, wait = rest.filter(c => c.wait).map(c => first(c.name));
-      h = `<div class="who">${CROWN} You lead — the party moves when you say so${rest.length ? ' · ' + ready + ' of ' + rest.length + ' ready' : ''}${wait.length ? ' · ' + esc(wait.join(', ')) + ' asks to wait' : ''}</div>`
-        + `<button type="button" class="phud-big" data-b="leave">Leave the party</button>`;
+      if (j){
+        h = `<div class="who">${CROWN} On the road to ${esc(j.toName || 'the destination')} · day ${esc(j.day || 1)}${j.pauseReason === 'encounter' ? ' · stopped by an encounter' : j.pauseReason ? ' · halted' : ''}</div>`
+          + `<button type="button" class="phud-big gold" data-b="log">Journey log</button>`
+          + `<button type="button" class="phud-big" data-b="halt">Halt here</button>`;
+      } else {
+        const r = routeInfo();
+        h = `<div class="who">${CROWN} You lead${rest.length ? ' · ' + ready + ' of ' + rest.length + ' ready' : ''}${wait.length ? ' · ' + esc(wait.join(', ')) + ' asks to wait' : ''}</div>`
+          + `<button type="button" class="phud-big gold" data-b="setoff"${r ? '' : ' disabled title="Plan a route first"'}>${r ? 'Set off for ' + esc(r.name) : 'Set off'}</button>`
+          + placeButtons()
+          + `<button type="button" class="phud-big" data-b="plan">Plan route</button>`
+          + `<label>Pace<select id="phud-pace"><option value="normal"${pace === 'normal' ? ' selected' : ''}>Normal</option><option value="forced" disabled title="Comes with your forced march rules">Forced march</option><option value="cautious" disabled title="Comes with your cautious pace rules">Cautious</option></select></label>`
+          + `<button type="button" class="phud-big" data-b="camp">Make camp</button>`
+          + `<button type="button" class="phud-big" data-b="invite">Invite</button>`;
+      }
+    } else if (j){
+      h = `<div class="who">${CROWN} ${esc(leaderName())} leads — on the road to ${esc(j.toName || 'the destination')}, day ${esc(j.day || 1)}${j.pauseReason === 'encounter' ? ' · stopped by an encounter' : ''}</div>`;
     } else {
       h = `<div class="who">${CROWN} ${esc(leaderName())} leads — the party moves when he says so</div>`
         + `<button type="button" class="phud-big ${me.ready ? 'on' : 'gold'}" data-b="ready">${me.ready ? 'Ready ✓' : "I'm ready"}</button>`
         + `<button type="button" class="phud-big${me.wait ? ' on' : ''}" data-b="wait">${me.wait ? 'Asked to wait' : 'Ask to wait'}</button>`
+        + placeButtons()
         + `<button type="button" class="phud-big" data-b="leave">Leave the party</button>`;
     }
     $('phud-bar').innerHTML = h;
   }
 
+
   function render(){
     if (!party || !pc) return;
     const a = abs();
     $('phud-date').textContent = a != null ? P().dateText(a) + ' · ' + P().partOfDay(a) : '';
-    renderUnit(); renderFrames(); headButtons(); renderPlan(); renderMarch(); renderWhere(); renderLog(); renderBar(); scale(); drawToken();
+    renderUnit(); renderFrames(); headButtons(); renderPlan(); renderSheet(); renderMarch(); renderWhere(); renderLog(); renderBar(); scale(); drawToken();
   }
+
+  // ── a member's read-only sheet (board 7) ──
+  function openSheet(id){ sheetFor = sheetFor === id ? null : id; renderSheet(); renderPlan(); }
+  function closeSheet(){ sheetFor = null; renderSheet(); renderPlan(); }
+  function renderSheet(){
+    const box = $('phud-sheet'); if (!box) return;
+    const c = sheetFor && cards[sheetFor];
+    if (!c || !(party.members || {})[sheetFor]){ sheetFor = null; box.classList.remove('on'); return; }
+    const sh = c.sheet || {}, mine = (party.members || {})[sheetFor] === uid();
+    const ab = ['str', 'int', 'wis', 'dex', 'con', 'cha'].map(k => `<div><span>${k.toUpperCase()}</span><b>${esc(sh[k] != null && sh[k] !== '' ? sh[k] : '—')}</b></div>`).join('');
+    let rows = kv('Hit points', (Number.isFinite(+c.hp) ? c.hp : '—') + ' of ' + (c.hpMax || '—'));
+    rows += kv('Armour class', (c.ac || '—') + (sh.armour ? ' · ' + sh.armour : ''));
+    if (sh.weapon) rows += kv('Weapon', sh.weapon);
+    if (sh.spells && sh.spells.length) rows += kv('Spells memorised', sh.spells.join(', '));
+    if (Number.isFinite(+sh.load) || Number.isFinite(+c.move)) rows += kv('Carrying', (Number.isFinite(+sh.load) ? Math.round(+sh.load) + ' lb' : '—') + (Number.isFinite(+c.move) ? ' · ' + c.move + '″ move' : ''));
+    if (Number.isFinite(+c.rations)) rows += kv('Rations', c.rations + ' day' + (+c.rations === 1 ? '' : 's'));
+    const who = [clsText(c.cls, c.level), c.race ? String(c.race).toLowerCase() : '', sh.align ? String(sh.align).toLowerCase() : '', mine ? 'your character' : (c.player ? c.player + "'s character" : '')].filter(Boolean).join(' · ');
+    const crown = amLeader() && sheetFor !== leaderId() ? `<button type="button" class="phud-btn" data-s="crown">Pass the crown</button>` : '';
+    box.innerHTML = `<div class="hd"><div style="display:flex;flex-direction:column"><b>${esc(c.name || 'Someone')}</b><span>${esc(who)}</span></div><button type="button" class="x" data-s="close" aria-label="Close sheet">×</button></div>`
+      + `<div class="ab">${ab}</div><div class="kvs">${rows}</div>`
+      + `<div class="ft">${mine ? 'Your character' : "Another player's character — read only"}${crown}${mine ? '<button type="button" class="phud-btn" data-s="full">Full sheet</button>' : ''}</div>`;
+    box.classList.add('on');
+  }
+
+  async function passCrown(id){
+    if (!amLeader() || !id || id === charId) return;
+    const c = cards[id] || {};
+    try {
+      await P().passLead(campId, partyId, id);
+      say(first(pc.characterName) + ' passed the crown to ' + first(c.name) + '.', 'note');
+      closeSheet();
+    } catch (err){ console.error(err); H.toast('The crown did not pass. Try again.'); }
+  }
+
+  // ── invitations (leader) ──
+  async function openInvite(){
+    const dlg = $('phud-dlg'); $('phud-dlg-t').textContent = 'Invite to the party';
+    $('phud-dlg-b').innerHTML = '<div class="note">Looking up the campaign roster…</div>';
+    dlg.classList.add('on');
+    try {
+      const [ros, open] = await Promise.all([P().roster(campId), P().invitations(campId, partyId)]);
+      const inParty = party.members || {}, pending = {}; open.forEach(i => { pending[i.charId] = i; });
+      const list = ros.filter(r => !inParty[r.charId]);
+      let h = '<div class="note">An invitation goes to the character\'s player. They join from their world map, standing where the party stands.</div>';
+      if (!list.length) h += '<div class="note">Everyone on the roster is already in the party.</div>';
+      list.forEach(r => {
+        const p = pending[r.charId];
+        h += `<div class="row"><span class="phud-port sm">${esc(String(r.name).charAt(0).toUpperCase())}</span><span class="who"><b>${esc(r.name)}</b><span>${esc(clsText(r.cls, r.level))}${r.player ? ' · ' + esc(r.player) : ''}</span></span>`
+          + (p ? `<span class="phud-tag">Invited</span><button type="button" class="phud-btn" data-cancel="${esc(r.charId)}">Withdraw</button>` : `<button type="button" class="phud-btn" data-inv="${esc(r.charId)}" data-uid="${esc(r.uid)}" data-name="${esc(r.name)}">Invite</button>`)
+          + `</div>`;
+      });
+      $('phud-dlg-b').innerHTML = h;
+    } catch (err){ console.error(err); $('phud-dlg-b').innerHTML = '<div class="note">Could not read the campaign roster.</div>'; }
+  }
+  async function sendInvite(id, btn){
+    btn.disabled = true;
+    try {
+      await P().invite(campId, partyId, id, btn.dataset.uid, (first(pc.characterName) || 'The') + "'s party");
+      say(first(pc.characterName) + ' invited ' + first(btn.dataset.name) + ' to join the party.', 'note');
+      openInvite();
+    } catch (err){ console.error(err); btn.disabled = false; H.toast('That invitation did not go through.'); }
+  }
+  async function cancelInvite(id){
+    try { await P().decline(campId, partyId, id); openInvite(); } catch (err){ console.error(err); }
+  }
+
+  // ── the leader's journey, mirrored into the party ──
+  function slowest(){ const p = P().pace(cards); return p ? p.move : null; }
+  function mirrorPlan(){
+    if (!amLeader() || !party || party.journey) return;
+    const j = H.journey(); if (!j || j.status !== 'planning' || j.impassable) return;
+    const a = atHex(); const t = /^(\d+),(\d+)$/.exec(j.to);
+    const plan = { to: j.to, toName: j.toName, hexes: j.hexes, miles: j.miles, days: j.days, pace,
+      byRoad: !!(a && t && H.onRoad(a.col, a.row) && H.onRoad(+t[1], +t[2])) };
+    const sig = 'plan:' + JSON.stringify(plan); if (sig === lastSent) return; lastSent = sig;
+    P().move(campId, partyId, { plan }).catch(err => console.error(err));
+  }
+  function mirrorJourney(){
+    if (!amLeader() || !party) return;
+    const j = H.journey(); if (!j || j.status === 'planning') return;
+    const here = H.partyHex(), at = { hex: here.col + ',' + here.row };
+    const clockAbs = Math.max(abs() || 0, Number.isFinite(j.abs) ? j.abs : 0);
+    const done = j.status === 'arrived' || j.status === 'aborted';
+    const journey = done ? null : { to: j.to, toName: j.toName, miles: j.miles, days: j.days, day: j.day, status: j.status, pauseReason: j.pauseReason || null };
+    const change = { at, clockAbs, journey };
+    if (done) change.plan = null;
+    const sig = JSON.stringify(change); if (sig === lastSent) return;
+    const wasMoving = !!party.journey;
+    lastSent = sig;
+    P().move(campId, partyId, change).then(() => {
+      if (done && wasMoving) say(j.status === 'arrived' ? 'The party arrived at ' + j.toName + '.' : 'The party halted at ' + H.hexName(here.col, here.row) + '.', 'note');
+    }).catch(err => console.error(err));
+  }
+
+  // ── a day in camp: the party's date moves on a day; each member's page heals its own character ──
+  function healFromRest(){
+    if (!party || !pc) return;
+    const key = 'gcc-party-rested-' + partyId + '-' + charId, got = Number(party.rested) || 0;
+    let had = null; try { had = localStorage.getItem(key); } catch (e) {}
+    try { localStorage.setItem(key, String(got)); } catch (e) {}
+    if (had == null) return;
+    const days = got - Number(had); if (!(days > 0)) return;
+    try {
+      const K = (typeof GCC !== 'undefined' && GCC.KEYS && GCC.KEYS.add1eChars) || 'gcc-add1e-chars';
+      const list = (typeof GCC !== 'undefined' && GCC.load) ? (GCC.load(K) || []) : (JSON.parse(localStorage.getItem(K)) || []);
+      const c = list.find(x => String(x._id) === charId);
+      if (c){
+        const mx = +(c.hpMax || 0), now = (c.hpCurrent !== '' && c.hpCurrent != null) ? +c.hpCurrent : mx;
+        if (now > -10 && now < mx){ c.hpCurrent = Math.min(mx, now + days); c._saved = Date.now(); if (typeof GCC !== 'undefined' && GCC.save) GCC.save(K, list); else localStorage.setItem(K, JSON.stringify(list)); Object.assign(pc, { hpCurrent: c.hpCurrent }); }
+      }
+      const rk = 'gcc-retinue-' + charId, ret = JSON.parse(localStorage.getItem(rk) || 'null');
+      if (ret && Array.isArray(ret.members)){
+        ret.members.forEach(m => {
+          if (m.kind === 'henchman' && m.ch){ const mx = +m.ch.hpMax || 0, h = (m.ch.hpCurrent !== '' && m.ch.hpCurrent != null) ? +m.ch.hpCurrent : mx; if (h > 0 && h < mx) m.ch.hpCurrent = Math.min(mx, h + days); }
+          else { const mx = +m.hpMax || 0, h = m.hp != null ? +m.hp : mx; if (h > 0 && h < mx) m.hp = Math.min(mx, h + days); }
+        });
+        localStorage.setItem(rk, JSON.stringify(ret));
+      }
+      refreshCard();
+      H.toast('A day in camp: ' + (first(pc.characterName) || 'you') + ' and company heal ' + days + ' hp.');
+    } catch (e){ console.error(e); }
+  }
+
 
   // ── on the map ──
   function scale(){
@@ -473,7 +673,7 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     return P().say(campId, partyId, charId, pc.characterName || '', text, kind, abs()).catch(err => { console.error(err); H.toast('Could not send that to the party.'); });
   }
 
-  async function bar(b){
+  async function bar(b, v){
     const me = myCard() || {}, nm = first(pc.characterName) || 'Someone';
     try {
       if (b === 'ready'){
@@ -484,8 +684,32 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
         const on = !me.wait;
         await P().setReady(campId, partyId, charId, false, on);
         if (on) say(nm + ' asks the party to wait.', 'note');
-      } else if (b === 'leave'){
-        const ok = window.GCCDialog ? await GCCDialog.confirm('Leave the party', 'Leave ' + esc(amLeader() ? 'your' : leaderName() + "'s") + ' party? ' + (amLeader() && (party.roster || []).length > 1 ? 'The crown passes to the player who joined earliest.' : '') , { okText: 'Leave', danger: true }) : window.confirm('Leave the party?');
+      } else if (b === 'enter'){
+        const pl = (H.places(atHex().col, atHex().row) || []).find(x => x.scene === v); if (!pl) return;
+        try {
+          localStorage.setItem('gcc-where-' + charId, pl.scene);
+          localStorage.removeItem('gcc-scenepos-' + pl.scene + '-' + charId);
+          localStorage.setItem('gcc-active-char', charId);
+        } catch (e) {}
+        await say(nm + ' went into ' + pl.name + '.', 'note');
+        location.href = 'adnd-game.html?enter=1';
+      } else if (b === 'plan'){
+        H.toast('Click the hex the party should travel to.');
+        H.pick((c, r) => { H.planJourney(c, r, abs(), slowest()); });
+      } else if (b === 'setoff'){
+        const r = routeInfo(); if (!r) return;
+        const ok = H.setOff(r.to.col, r.to.row, abs(), slowest());
+        if (!ok) return;
+        (party.roster || []).forEach(id => { const c = cards[id]; if (id !== charId && c && (c.ready || c.wait)) P().clearReady(campId, partyId, id).catch(() => {}); });
+        say('The party set off for ' + r.name + '.', 'note');
+      } else if (b === 'halt'){ H.halt(); }
+      else if (b === 'log'){ H.showLog(); }
+      else if (b === 'camp'){
+        await P().move(campId, partyId, { clockAbs: (abs() || 0) + 1440, rested: (Number(party.rested) || 0) + 1 });
+        say('The party made camp and rested a day.', 'note');
+      } else if (b === 'invite'){ openInvite(); }
+      else if (b === 'leave'){
+        const ok = window.GCCDialog ? await GCCDialog.confirm('Leave the party', 'Leave ' + esc(amLeader() ? 'your' : leaderName() + "'s") + ' party? ' + (amLeader() && (party.roster || []).length > 1 ? 'The crown passes to the player who joined earliest.' : ''), { okText: 'Leave', danger: true }) : window.confirm('Leave the party?');
         if (!ok) return;
         if ((party.roster || []).length > 1) await say(nm + ' left the party.', 'note');
         await P().leave(campId, partyId, charId);
@@ -498,16 +722,23 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     }
   }
 
+
   function playerName(){
     const u = typeof GCCAuth !== 'undefined' && GCCAuth.getUser ? GCCAuth.getUser() : null;
     return (u && (u.displayName || (u.email || '').split('@')[0])) || '';
   }
 
+  // What this page knows of its own character; the game page adds movement, weapon, load and followers.
+  function baseCard(){
+    const card = { name: pc.characterName || 'Unnamed', race: pc.race || '', cls: pc.characterClass || '', level: pc.level || '', hp: hpOf(pc), hpMax: +(pc.hpMax || 0), ac: pc.ac || '', player: playerName(), seen: Date.now(),
+      sheet: { str: pc.str || '', int: pc.int || '', wis: pc.wis || '', dex: pc.dex || '', con: pc.con || '', cha: pc.cha || '', align: pc.alignment || '', armour: pc.armorWorn || '',
+        spells: (pc.spells || []).filter(e => e && e.name && e.memorized && +e.qty > 0).map(e => e.name + (+e.qty > 1 ? ' \u00d7' + e.qty : '')) } };
+    if (pc.hpCurrent !== '' && pc.hpCurrent != null && +pc.hpCurrent <= -10) card.status = 'dead';
+    return card;
+  }
   function refreshCard(){
     if (!partyId || !pc) return;
-    const card = { name: pc.characterName || 'Unnamed', race: pc.race || '', cls: pc.characterClass || '', level: pc.level || '', hp: hpOf(pc), hpMax: +(pc.hpMax || 0), ac: pc.ac || '', player: playerName(), seen: Date.now() };
-    if (pc.hpCurrent !== '' && pc.hpCurrent != null && +pc.hpCurrent <= -10) card.status = 'dead';
-    P().setCard(campId, partyId, charId, card).catch(err => console.error(err));
+    P().setCard(campId, partyId, charId, baseCard()).catch(err => console.error(err));
   }
 
   // The party's place and date are the PC's own: follow them.
@@ -523,13 +754,14 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
         if (mine == null || t > mine) localStorage.setItem('gcc-clock-' + charId, JSON.stringify(P().fromAbs(t)));
       } catch (e) {}
     }
+    healFromRest();
   }
 
   // ── start ──
   function stop(){
     unsubs.forEach(u => { try { u(); } catch (e) {} });
     unsubs = []; clearInterval(beat); beat = null;
-    party = null; cards = {}; log = []; partyId = null;
+    party = null; cards = {}; log = []; partyId = null; sheetFor = null; lastSent = '';
   }
 
   function enter(pid){
@@ -558,7 +790,7 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
       const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null');
       const clockAbs = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : (569 * 364 + 347) * 1440 + 17 * 60;
       const here = H.partyHex();
-      const pid = await P().form(campId, charId, { at: { hex: here.col + ',' + here.row }, clockAbs, card: { name: pc.characterName || 'Unnamed', cls: pc.characterClass || '', level: pc.level || '', race: pc.race || '', hp: hpOf(pc), hpMax: +(pc.hpMax || 0), ac: pc.ac || '', player: playerName(), seen: Date.now() } });
+      const pid = await P().form(campId, charId, { at: { hex: here.col + ',' + here.row }, clockAbs, card: baseCard() });
       try { localStorage.removeItem(OFF_KEY); } catch (e) {}
       await P().say(campId, pid, charId, pc.characterName || '', 'The party formed. ' + (first(pc.characterName) || 'Someone') + ' leads.', 'note', clockAbs);
       enter(pid);
@@ -566,6 +798,30 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
       console.error(err);
       H.toast('Could not form a party. Is this character in the campaign?');
     }
+  }
+
+  function myClock(){
+    try { const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; }
+  }
+
+  // An invitation from the world-map badge: join where the party stands; the later date wins.
+  async function joinInvite(pid){
+    try {
+      const got = await P().load(campId, pid);
+      if (!got){ invites = invites.filter(i => i.partyId !== pid); H.badge(); H.toast('That party has disbanded.'); return; }
+      if (got.party.journey){ H.toast('That party is on the road. Join when it stops.'); return; }
+      const m = /^(\d+),(\d+)$/.exec(String(got.party.at && got.party.at.hex || '')), here = H.partyHex();
+      if (m && (+m[1] !== here.col || +m[2] !== here.row)){ H.toast('That party is at ' + H.hexName(+m[1], +m[2]) + '. Travel there to join it.'); return; }
+      const joined = await P().join(campId, pid, charId, { clockAbs: myClock(), card: baseCard() });
+      await P().say(campId, pid, charId, pc.characterName || '', (first(pc.characterName) || 'Someone') + ' joined the party.', 'note', joined && joined.clock ? joined.clock.abs : null);
+      invites = [];
+      try { localStorage.removeItem(OFF_KEY); } catch (e) {}
+      enter(pid);
+    } catch (err){ console.error(err); H.toast('Could not join that party.'); }
+  }
+  async function declineInvite(pid){
+    try { await P().decline(campId, pid, charId); } catch (err){ console.error(err); }
+    invites = invites.filter(i => i.partyId !== pid); H.badge();
   }
 
   let checking = null, again = false;
@@ -590,8 +846,8 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     try {
       P().isCampaignGM(campId).then(v => { gm = !!v; }).catch(() => {});
       const pid = await P().seatOf(campId, charId);
-      if (pid){ if (pid !== partyId) enter(pid); else if (!isOff()) show(true); }
-      else { stop(); show(false); }
+      if (pid){ invites = []; if (pid !== partyId) enter(pid); else if (!isOff()) show(true); }
+      else { stop(); show(false); invites = await P().invitesFor(campId, [charId]).catch(() => []); }
     } catch (err){ console.error(err); }
     H.badge();
   }
@@ -614,6 +870,9 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
     inParty: () => !!partyId,
     isGM: () => gm,
     canForm: () => !!(pc && uid() && !partyId),
+    invites: () => invites.slice(),
+    join: pid => joinInvite(pid),
+    decline: pid => declineInvite(pid),
     shown: () => document.body.classList.contains('phud'),
   };
 })();

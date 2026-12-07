@@ -2016,9 +2016,9 @@ function computeJourneyDuration(route, profile){
         reason = `${hexIdStr(hex.col, hex.row)} (${t?.label || terrain}) impassable for ${profile.mode === 'mounted' ? profile.mount : profile.burden}`;
         break;
       }
-      const bonus = (typeof GCCPaths !== 'undefined')
+      const bonus = partyRoadBonus((typeof GCCPaths !== 'undefined')
         ? GCCPaths.edgeRoadBonus(prev.col, prev.row, hex.col, hex.row, terrain)
-        : 1.0;
+        : 1.0, difficulty, profile);
       totalDays += HEX_MILES / (mpd * bonus);
     }
   }
@@ -2299,8 +2299,17 @@ function travelTime(terrain, dist, profile){
 // Resolve mi/day for a given terrain difficulty + travel profile.
 // Returns null if the profile can't traverse the terrain at all
 // (e.g., cart/wagon in very rugged).
+// A party on the march (adnd-party-hud.js) moves at its slowest member's rate, by the GM's travel ruling (Dec 2026):
+// movement × 0.20 / 0.15 / 0.10 miles a day for normal / rugged / very rugged ground, and a road or trail at the
+// normal rate. profile.partyMove carries that rate in inches; without it the burden table below applies.
+const PARTY_MILES_PER_INCH = { normal: 2, rugged: 1.5, very_rugged: 1 };
+function partyRoadBonus(bonus, difficulty, profile){
+  if (!(profile && profile.partyMove > 0 && profile.mode === 'foot') || !(bonus > 1)) return bonus;
+  return PARTY_MILES_PER_INCH.normal / (PARTY_MILES_PER_INCH[difficulty] || PARTY_MILES_PER_INCH.normal);
+}
 function travelMilesPerDay(difficulty, profile){
   if (difficulty == null) return null;
+  if (profile.partyMove > 0 && profile.mode === 'foot') return profile.partyMove * (PARTY_MILES_PER_INCH[difficulty] || PARTY_MILES_PER_INCH.normal);
   if (profile.mode === 'mounted'){
     const r = TRAVEL_RATES.mounted[profile.mount];
     return r ? r[difficulty] : null;
@@ -3434,6 +3443,7 @@ function onHexHover(mx,my){
   document.getElementById('coords').textContent = lm ? `${lm.name}  ·  ${base}` : base;
 }
 function onHexClick(col,row){
+  if (window.GHPick){ const f = window.GHPick; window.GHPick = null; f(col, row); return; }
   if(state.selectedCol!==null)
     document.getElementById(`hex-${state.selectedCol}-${state.selectedRow}`)?.classList.remove('selected');
   state.selectedCol=col; state.selectedRow=row;
@@ -4081,6 +4091,7 @@ function recomputeJourneyPlan(){
   j.impassable = dur.impassable;
   j.impassableReason = dur.reason;
   j.estChecks = projectedEncounterChecks(dur.days);
+  setTimeout(() => { try { window.dispatchEvent(new CustomEvent('gh-journey-plan')); } catch (e) {} }, 0);
   // Render preview rows.
   const orig = j.origin, dest = j.destination;
   const origLm = (typeof GCCLandmarks !== 'undefined') ? GCCLandmarks.getById(hexIdStr(orig.col, orig.row)) : null;
@@ -4233,9 +4244,9 @@ function buildJourneyTimeline(route, profile){
                        GCCPaths.riversAt(h.col, h.row).length > 0;
       const difficulty = (t && t.difficulty != null) ? t.difficulty : (hasRiver ? 'normal' : null);
       mpd = (difficulty != null) ? travelMilesPerDay(difficulty, profile) : null;
-      bonus = (typeof GCCPaths !== 'undefined')
+      bonus = partyRoadBonus((typeof GCCPaths !== 'undefined')
         ? GCCPaths.edgeRoadBonus(prev.col, prev.row, h.col, h.row, terrain)
-        : 1.0;
+        : 1.0, difficulty, profile);
     }
     if (mpd == null || mpd <= 0) return null;
     let dur = HEX_MILES / (mpd * bonus);
@@ -4271,7 +4282,10 @@ function saveActiveJourney(){
   if (!state.journey || state.journey.status === 'planning') return;
   try { localStorage.setItem('gh-journey-active', JSON.stringify(state.journey)); }
   catch (e) {}
+  journeyChanged();
 }
+// The party view mirrors the journey into the party's document (adnd-party-hud.js).
+function journeyChanged(){ try { window.dispatchEvent(new CustomEvent('gh-journey')); } catch (e) {} }
 function loadActiveJourney(){
   try {
     const raw = localStorage.getItem('gh-journey-active');
@@ -4298,6 +4312,7 @@ function clearActiveJourney(){
 }
 function archiveJourney(j){
   try { localStorage.setItem('gh-journey-last', JSON.stringify(j)); } catch (e) {}
+  setTimeout(journeyChanged, 0);
 }
 
 // Move the party as part of journey execution. Same effects as
@@ -4312,6 +4327,7 @@ function movePartyDuringJourney(col, row){
   savePartyPos(col, row);
   revealFogAtParty(col, row);
   updatePartyMarker();
+  journeyChanged();
 }
 
 function startJourneyExecution(){
@@ -5858,7 +5874,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.12.3';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.13.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -5887,10 +5903,13 @@ window.addEventListener('load',init);
       var hp=(pc.hpCurrent!=null&&pc.hpMax!=null)?(pc.hpCurrent+'/'+pc.hpMax+' hp'):null;
       var sub=[pc.race,((pc.characterClass||'')+(pc.level?' '+pc.level:'')).trim(),hp].filter(Boolean).join(' \u00b7 ');
       var H=window.GHPartyHUD;
-      var partyLink=H&&H.inParty()?'<span class="gab-switch gab-party" title="Back to the party view">Party view</span>':H&&H.canForm()?'<span class="gab-switch gab-form" title="Start a party with this character as its leader">Form a party</span>':'';
+      var inv=H&&!H.inParty()&&H.invites?H.invites():[];
+      var partyLink=H&&H.inParty()?'<span class="gab-switch gab-party" title="Back to the party view">Party view</span>':inv.length?'<span class="gab-switch gab-join" title="Join where that party stands">Join '+esc(inv[0].name||'the party')+'</span><span class="gab-switch gab-decline" title="Decline the invitation">Decline</span>':H&&H.canForm()?'<span class="gab-switch gab-form" title="Start a party with this character as its leader">Form a party</span>':'';
       el.innerHTML='<span class="gab-dot">\u25b6</span><span class="gab-name">'+esc(pc.characterName||'Adventurer')+'</span>'+(sub?'<span class="gab-sub">'+esc(sub)+'</span>':'')+'<span class="gab-switch gab-journey">\ud83e\udded Journey</span>'+partyLink+'<a class="gab-switch" href="play.html">Switch</a>';
       var pv=el.querySelector('.gab-party'); if(pv) pv.onclick=function(){ H.resume(); };
       var fp=el.querySelector('.gab-form'); if(fp) fp.onclick=function(){ fp.textContent='Forming\u2026'; H.form(); };
+      var jn=el.querySelector('.gab-join'); if(jn) jn.onclick=function(){ jn.textContent='Joining\u2026'; H.join(inv[0].partyId); };
+      var dc=el.querySelector('.gab-decline'); if(dc) dc.onclick=function(){ H.decline(inv[0].partyId); };
       var jl=el.querySelector('.gab-journey');
       if(jl) jl.onclick=function(){
         var sp=document.getElementById('side-panel');
@@ -5911,8 +5930,8 @@ window.addEventListener('load',init);
 })();
 </script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
-<script src="adnd-party.js?v=61998182"></script>
-<script src="adnd-party-hud.js?v=ac8c0231"></script>
+<script src="adnd-party.js?v=b7f394e0"></script>
+<script src="adnd-party-hud.js?v=bd68a3df"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
@@ -5940,6 +5959,68 @@ window.GHMapHost = {
   hexName: (c, r) => GHMapHost.landmark(c, r) || nearestAreaName(c, r) || hexIdStr(c, r),
   toast: msg => showToast(msg),
   badge: () => { if (window.GHBadge) window.GHBadge(); },
+  // Places a character can walk into from the world map (adnd-game.html scenes). The moathouse is a few miles from
+  // Hommlet, inside its hex; the abbey is about 60 miles east in the Gnarley, two hexes east (GM, Dec 2026).
+  places: (c, r) => {
+    const h = darleneToInternal('N4-96');
+    const list = [];
+    if (h && c === h.col && r === h.row) list.push({ scene: 'hommlet', name: 'Hommlet' }, { scene: 'moathouse', name: 'the Moathouse' });
+    if (h && c === h.col + 2 && r === h.row) list.push({ scene: 'abbey', name: 'the Abbey' });
+    return list;
+  },
+  pick: fn => { window.GHPick = fn; },
+  // The leader's journey runs on this page's journey engine; the party's slowest member sets the pace.
+  planJourney: (c, r, abs, move) => {
+    openJourneyPlanner(c, r);
+    GHMapHost._fit(abs, move);
+    return GHMapHost.journey();
+  },
+  _fit: (abs, move) => {
+    const j = state.journey; if (!j) return;
+    if (Number.isFinite(abs)){
+      const y = Math.floor(abs / (364 * 1440)); let d = Math.floor((abs - y * 364 * 1440) / 1440), mi = 0;
+      while (mi < GH_CALENDAR.months.length && d >= GH_CALENDAR.months[mi].days){ d -= GH_CALENDAR.months[mi].days; mi++; }
+      const min = abs % 1440, slot = min < 11 * 60 ? 'morning' : min < 14 * 60 ? 'noon' : min < 19 * 60 ? 'evening' : min < 23 * 60 ? 'night' : 'midnight';
+      jdSuppressRecompute = true;
+      document.getElementById('jd-month').value = String(Math.min(mi, GH_CALENDAR.months.length - 1));
+      document.getElementById('jd-day').value = String(d + 1);
+      document.getElementById('jd-year').value = String(y);
+      document.getElementById('jd-tod').value = slot;
+      jdSuppressRecompute = false;
+    }
+    if (move > 0 && j.profile && j.profile.mode === 'foot') j.profile.partyMove = move;
+    recomputeJourneyPlan(); refreshJourneyOverlay();
+  },
+  setOff: (c, r, abs, move) => {
+    const j = state.journey;
+    if (!(j && j.status === 'planning' && j.destination.col === c && j.destination.row === r)){
+      buildJourneyPlan(c, r); setJourneyPlanMode('straight');
+    }
+    GHMapHost._fit(abs, move);
+    if (!state.journey || state.journey.impassable){ showToast(state.journey ? state.journey.impassableReason || 'The way is impassable' : 'No route'); return false; }
+    startJourneyExecution();
+    return true;
+  },
+  halt: () => { if (state.journey && state.journey.status !== 'planning'){ abortJourney(); refreshJourneyOverlay(); } },
+  showLog: () => { if (state.journey) showJourneyLog(); },
+  // The journey as the party document keeps it.
+  journey: () => {
+    const j = state.journey; if (!j) return null;
+    const to = j.destination, hexes = Math.max(0, (j.route || []).length - 1);
+    const out = { status: j.status, to: to.col + ',' + to.row, toName: GHMapHost.hexName(to.col, to.row), hexes, miles: hexes * HEX_MILES,
+      days: Number.isFinite(j.estDays) ? Math.round(j.estDays * 10) / 10 : null, impassable: !!j.impassable };
+    if (j.status !== 'planning'){
+      out.day = (j.currentDay || 0) + 1;
+      out.pauseReason = j.pauseReason || null;
+      const dt = j.currentDate || j.startDate;
+      if (dt){
+        let doy = 0; for (let i = 0; i < dt.monthIdx; i++) doy += GH_CALENDAR.months[i].days;
+        const slotMin = { morning: 8 * 60, noon: 12 * 60, evening: 17 * 60, night: 21 * 60, midnight: 24 * 60 - 1, predawn: 28 * 60 }[j.currentTimeOfDay] || 8 * 60;
+        out.abs = (dt.year * 364 + doy + dt.day - 1) * 1440 + slotMin;
+      }
+    }
+    return out;
+  },
 };
 GHPartyHUD.init(GHMapHost);
 </script>

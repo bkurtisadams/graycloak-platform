@@ -247,9 +247,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-retinue.js?v=eda9f41d"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-road.js?v=3803f32b"></script>
-<script src="adnd-party.js?v=61998182"></script>
+<script src="adnd-party.js?v=b7f394e0"></script>
 <script>
-// adnd-game.html v0.14.1 — 2026-12-07
+// adnd-game.html v0.14.2 — 2026-12-07
+// v0.14.2: the party card carries a short sheet (abilities, alignment, armour, weapon, memorised spells, load) for the
+//         leader's mini sheet on the world map.
 // v0.14.1: the party card finds the character's campaign from the campaign rosters (adnd-party.js campaignOf).
 // v0.14.0: a character in a party (adnd-party.js) keeps its party card current — hit points, armour class, movement after
 //         encumbrance, and its henchmen and hirelings — for the party frames and the slowest-member pace on the world map.
@@ -700,6 +702,11 @@ function partyCardOf(c){
     followers:party().map(followerCard),player:(u&&(u.displayName||(u.email||'').split('@')[0]))||''};
   if(Number.isFinite(move))card.move=move;
   if(isDead(c))card.status='dead';
+  const sh={str:c.str||'',int:c.int||'',wis:c.wis||'',dex:c.dex||'',con:c.con||'',cha:c.cha||'',align:c.alignment||'',armour:c.armorWorn||'',
+    spells:memList(c).map(e=>e.name+(+e.qty>1?' \u00d7'+e.qty:''))};
+  try{const w=curWeapon();sh.weapon=w.name+(w.dmg?' \u00b7 '+w.dmg:'');}catch(e){}
+  try{sh.load=Math.round(loadInfo().w/10);}catch(e){}
+  card.sheet=sh;
   return card;
 }
 async function partyCardSync(force){

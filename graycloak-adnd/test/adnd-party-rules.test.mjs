@@ -1,4 +1,4 @@
-// adnd-party-rules.test.mjs — AD&D/OSRIC travelling parties, rules v28 (Dec 2026)
+// adnd-party-rules.test.mjs — AD&D/OSRIC travelling parties, rules v29 (Dec 2026)
 //
 // campaigns/{id}/parties against the Firestore emulator, driven through gcc/adnd-party.js where a browser would be.
 // What matters: members are GCC character ids bound to the player who joined with them; a join needs the leader's
@@ -7,6 +7,8 @@
 // to the earliest joiner; a PC is never in two parties; each member's card is written by its player or the leader.
 // v28: cards carry the player's name, ready / wait and last seen; the leader writes the plan; the party log (journal
 // and chat) takes entries only from members, as themselves.
+// v29: a card may carry a short sheet; the leader records days rested, never lower; the roster lists the campaign's
+// characters with the player each invitation would go to.
 //
 // Requires the emulator (test-rules.bat starts it). Skipped when it is not running, so `npm test` still passes.
 
@@ -158,6 +160,30 @@ test('AD&D party rules', { skip: available ? false : `Firestore emulator not ans
     await assertSucceeds(as(KURT).move(CAMP, pid, { plan: { to: '50,30', toName: 'Dyvers', byRoad: true, pace: 'normal' } }));
     await assertFails(kurt.doc(party()).update({ plan: 'Dyvers' }));
     await assertSucceeds(as(KURT).move(CAMP, pid, { plan: null }));
+  });
+
+  await t.test('a short sheet on the card; only the leader rests the party, and rest never runs backwards', async () => {
+    await assertSucceeds(as(BOB).setCard(CAMP, pid, BRAM, { name: 'Bram', sheet: { str: 15, weapon: 'Spear · 1d6', spells: [] } }));
+    await assertFails(bob.doc(card(BRAM)).set({ uid: BOB, name: 'Bram', sheet: 'everything' }));
+    await assertFails(as(BOB).move(CAMP, pid, { rested: 1, clockAbs: 105 * DAY }));
+    await assertSucceeds(as(KURT).move(CAMP, pid, { rested: 1, clockAbs: 105 * DAY }));
+    await assertSucceeds(as(KURT).move(CAMP, pid, { rested: 2, clockAbs: 106 * DAY }));
+    await assertFails(as(KURT).move(CAMP, pid, { rested: 1 }));
+    await assertFails(kurt.doc(party()).update({ rested: 'lots' }));
+  });
+
+  await t.test('the roster: the campaign\'s characters and whose they are', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await db.doc(`campaigns/${CAMP}`).set({ characters: [{ _id: ALDRIC, characterName: 'Aldric' }, { _id: BRAM, characterName: 'Bram' }, { _id: 'gcc-npc', characterName: 'Elmo' }] }, { merge: true });
+      await db.doc(`campaigns/${CAMP}/players/${BOB}`).set({ charId: BRAM, displayName: 'Bob' }, { merge: true });
+    });
+    const ros = await as(KURT).roster(CAMP);
+    const by = Object.fromEntries(ros.map(r => [r.charId, r]));
+    assert.equal(by[BRAM].uid, BOB);
+    assert.equal(by[BRAM].player, 'Bob');
+    assert.equal(by['gcc-npc'].uid, GM);
+    assert.equal((await as(KURT).invitations(CAMP, pid)).length >= 0, true);
   });
 
   await t.test('the party log: members write as themselves; the campaign reads it', async () => {

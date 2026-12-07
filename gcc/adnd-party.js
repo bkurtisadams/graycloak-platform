@@ -1,4 +1,5 @@
-// adnd-party.js v0.2.2 — 2026-12-07
+// adnd-party.js v0.3.0 — 2026-12-07
+// v0.3.0: the campaign roster for invitations, a party's open invitations, clearing ready flags (leader), days rested.
 // v0.2.2: ready() also polls for the Firestore SDK (another script may have started loading it) and gives up after 15 s.
 // v0.2.1: campaignOf() finds a character's campaign from the campaign rosters (AD&D characters rarely carry _campaign).
 // v0.2.0: party log (journal + chat), ready / wait / last seen on cards, the leader's plan, follower rows, Greyhawk dates.
@@ -184,6 +185,42 @@ const ADNDParty = (function(){
     return null;
   }
 
+  // The campaign's characters and whose they are: a player's assigned character (players/{uid}.charId), else the
+  // campaign owner's (rostered characters nobody was assigned).
+  async function roster(campId){
+    const { d } = need();
+    const [c, ps] = await Promise.all([d.collection('campaigns').doc(campId).get(), d.collection('campaigns').doc(campId).collection('players').get()]);
+    const camp = exists(c) ? c.data() : {};
+    const byChar = {};
+    ps.forEach(x => { const p = x.data() || {}; if (p.charId) byChar[String(p.charId)] = { uid: x.id, player: p.displayName || (p.email || '').split('@')[0] || '' }; });
+    const out = [], seen = new Set();
+    (camp.characters || []).forEach(r => {
+      const id = String(r._id || (r._ref && r._ref._id) || ''); if (!id || seen.has(id) || r.isTeam) return;
+      seen.add(id);
+      const who = byChar[id] || { uid: camp.ownerUid || null, player: 'GM' };
+      if (!who.uid) return;
+      out.push({ charId: id, name: r.characterName || r.name || (r._ref && r._ref.name) || 'Unnamed', cls: r.characterClass || r.class || '', level: r.level || '', uid: who.uid, player: who.player });
+    });
+    Object.keys(byChar).forEach(id => {
+      if (seen.has(id)) return;
+      ps.forEach(x => { if (String((x.data() || {}).charId) === id){ const p = x.data(); const sn = p.charSnapshot || {};
+        out.push({ charId: id, name: sn.characterName || sn.name || 'Unnamed', cls: sn.characterClass || '', level: sn.level || '', uid: x.id, player: byChar[id].player }); } });
+    });
+    return out;
+  }
+
+  async function invitations(campId, partyId){
+    const { d } = need();
+    const qs = await partyRef(d, campId, partyId).collection('invites').get();
+    const out = []; qs.forEach(x => out.push(Object.assign({ charId: x.id }, x.data()))); return out;
+  }
+
+  // The leader clears ready / wait when the party sets off.
+  async function clearReady(campId, partyId, charId){
+    const { d } = need();
+    await cardRef(d, campId, partyId, charId).update({ ready: false, wait: false });
+  }
+
   // The campaign's owner or a platform GM: they may switch to the GM map tools.
   async function isCampaignGM(campId){
     const { d, uid } = need();
@@ -226,7 +263,7 @@ const ADNDParty = (function(){
 
   // ── writes ──
   function cardData(card, uid){
-    const keep = ['name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'followers', 'status', 'player', 'ready', 'wait', 'seen'];
+    const keep = ['name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'followers', 'status', 'player', 'ready', 'wait', 'seen', 'sheet'];
     const out = { uid };
     keep.forEach(k => { if (card && card[k] !== undefined) out[k] = card[k]; });
     return out;
@@ -353,6 +390,7 @@ const ADNDParty = (function(){
     if (change.at !== undefined) next.at = change.at;
     if (change.journey !== undefined) next.journey = change.journey;
     if (change.plan !== undefined) next.plan = change.plan;
+    if (change.rested !== undefined) next.rested = Number(change.rested);
     if (change.clockAbs !== undefined) next.clock = { abs: Number(change.clockAbs) };
     if (Object.keys(next).length) await pRef.update(next);
   }
@@ -361,7 +399,7 @@ const ADNDParty = (function(){
     useDb, me, ready, AWAY_MS,
     pace, milesPerDay, without, laterAbs, isLeader, travelling, isAway, followerRows,
     fromAbs, dayText, dateText, partOfDay,
-    seatOf, campaignOf, isCampaignGM, load, watch, watchLog, watchParties, invitesFor,
+    seatOf, campaignOf, isCampaignGM, roster, invitations, clearReady, load, watch, watchLog, watchParties, invitesFor,
     form, invite, decline, join, leave, passLead, setCard, setReady, touch, say, move,
   };
 })();
