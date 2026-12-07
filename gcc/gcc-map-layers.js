@@ -1,4 +1,6 @@
-// gcc-map-layers.js v0.4.3 — 2026-12-06
+// gcc-map-layers.js v0.5.0 — 2026-12-06
+// v0.5.0: beginStep()/endStep() keep a slow drag stroke as one undo step.
+// v0.4.3 — 2026-12-06
 // v0.4.3: subhex changes that leave nothing dirty (a delete) still refresh the players' copy on Publish.
 // v0.4.2 — 2026-12-06
 // v0.4.2: find GCCAuth by name — it is a top-level const, not window.GCCAuth, so sign-in was never seen.
@@ -77,7 +79,7 @@
     if (!(k in group.before)) group.before[k] = prev;
     group.after[k] = lsGet(k);
     if (nextLabel) { group.label = nextLabel; nextLabel = null; }
-    clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 600);
+    clearTimeout(groupTimer); if (!held) groupTimer = setTimeout(closeGroup, 600);
   }
   function openGroup(){ if (!group) group = { before: {}, after: {}, label: null, ops: [], tooBig: false }; }
   // Other stores (the subhex layer) hand in their own steps: { kind, undo(), redo() }, grouped with any key writes.
@@ -87,7 +89,7 @@
     openGroup();
     if (group.ops.length < MAX_OPS) group.ops.push(op); else group.tooBig = true;
     if (nextLabel) { group.label = nextLabel; nextLabel = null; }
-    clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 600);
+    clearTimeout(groupTimer); if (!held) groupTimer = setTimeout(closeGroup, 600);
   }
   function closeGroup(){
     clearTimeout(groupTimer);
@@ -103,7 +105,11 @@
     hist.redo = [];
     emit();
   }
-  window.addEventListener('mouseup', () => { if (group) { clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 60); } }, true);
+  window.addEventListener('mouseup', () => { if (group && !held) { clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 60); } }, true);
+  // A drag stroke holds its step open however slowly it goes (beginStep on mouse down, endStep on mouse up).
+  let held = 0;
+  function beginStep(){ held++; clearTimeout(groupTimer); }
+  function endStep(){ held = Math.max(0, held - 1); if (!held) { clearTimeout(groupTimer); groupTimer = setTimeout(closeGroup, 60); } }
   function applyStep(step, side){
     applying = true;
     try {
@@ -368,5 +374,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0)); else setTimeout(start, 0);
 
-  window.GCCMapLayers = { publish, publishSubhexBundle, discardDraft, saveDraft, getStatus, undo, redo, label, record, isApplying: () => applying, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
+  window.GCCMapLayers = { publish, publishSubhexBundle, discardDraft, saveDraft, getStatus, undo, redo, label, record, beginStep, endStep, isApplying: () => applying, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
 })();

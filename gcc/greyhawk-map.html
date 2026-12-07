@@ -897,7 +897,7 @@
 </div>
 <div id="toast"></div>
 
-<script src="gcc-map-layers.js?v=187455bd"></script>
+<script src="gcc-map-layers.js?v=03dfb57a"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
 <script src="gcc-encounter-data.js?v=f849684f"></script>
 <script src="gcc-encounters.js?v=88742a1f"></script>
@@ -920,11 +920,12 @@
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
 <script src="gcc-publish.js?v=f7392f1b"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=12ffb18a"></script>
+<script src="gcc-hex-edit.js?v=b78f50cd"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=65dd8a29"></script>
 <script src="gcc-voyage.js?v=72368540"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
+<script src="gcc-subhex-edit.js?v=dd3f1f7c"></script>
 <script src="gcc-subhex-view.js?v=e696635c"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
@@ -2593,7 +2594,7 @@ function buildSubhexLayer(){
   const label = document.getElementById('mode-label');
   if (!want){
     if (layer) layer.remove();
-    subhexShown = false; document.body.classList.remove('subhex-on');
+    setSubhexShown(false);
     if (label && label.dataset.sub) { label.textContent = label.dataset.sub; delete label.dataset.sub; }
     return;
   }
@@ -2609,7 +2610,7 @@ function buildSubhexLayer(){
   next.style.pointerEvents = 'none';
   if (estimate > SUBHEX_MAX_CELLS){
     if (layer) layer.replaceWith(next); else insertSubhexLayer(svg, next);
-    subhexShown = false; document.body.classList.remove('subhex-on');
+    setSubhexShown(false);
     if (subhexMode === 'on') showToast('Zoom in further to see the subhex map');
     return;
   }
@@ -2642,8 +2643,15 @@ function buildSubhexLayer(){
   }
   next.appendChild(glyphG); next.appendChild(featG);
   if (layer) layer.replaceWith(next); else insertSubhexLayer(svg, next);
-  subhexShown = true; document.body.classList.add('subhex-on');
+  setSubhexShown(true);
+  if (window.GCCSubhexEdit) GCCSubhexEdit.viewChanged();
   if (label){ if (!label.dataset.sub) label.dataset.sub = label.textContent; label.textContent = 'SUBHEX · 3 MI/HEX'; }
+}
+// Tell the Map Editor (gcc-hex-edit.js / gcc-subhex-edit.js) when the map switches between 30-mile hexes and subhexes.
+function setSubhexShown(on){
+  const was = subhexShown;
+  subhexShown = on; document.body.classList.toggle('subhex-on', on);
+  if (was !== on) window.dispatchEvent(new CustomEvent('gcc-subhex-shown', { detail: { shown: on } }));
 }
 // Over the drawn world art, under the 30-mile hex grid (its dashed outlines and clicks), rivers, roads and labels.
 function insertSubhexLayer(svg, g){
@@ -4691,6 +4699,7 @@ function confirmMove(){
 // ── PAN / ZOOM ────────────────────────────────────────────────────────────────
 function applyTransform(){
   document.getElementById('map-stage').style.transform=`translate(${state.panX}px,${state.panY}px) scale(${state.zoom})`;
+  if (window.GCCSubhexEdit && subhexShown) GCCSubhexEdit.viewChanged();
   document.getElementById('zoom-display').textContent=Math.round(state.zoom*100)+'%';
   if (typeof scheduleSubhexLayer === 'function' && (subhexShown || subhexWanted())) scheduleSubhexLayer();
 }
@@ -5723,7 +5732,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.8.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.9.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

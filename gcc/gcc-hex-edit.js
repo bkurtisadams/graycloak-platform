@@ -1,4 +1,8 @@
-// gcc-hex-edit.js v1.4.3 — 2026-12-06
+// gcc-hex-edit.js v1.5.0 — 2026-12-06
+// v1.5.0: Map Editor — a scale line, and when the map shows subhexes the panel switches to gcc-subhex-edit.js
+//         (Paint, Paths, Lakes, Features, Regions). Same undo, status line and Publish.
+//
+// v1.4.3 — 2026-12-06
 // v1.4.3: status line shows subhex changes not yet sent to players.
 //
 // v1.4.2 — 2026-12-06
@@ -309,13 +313,14 @@
     p.id = 'hex-edit-panel';
     p.innerHTML = `
       <div class="he-hdr">
-        <span>🧰 Hex Editor</span>
+        <span>Map Editor</span>
         <span class="he-hist">
           <button class="he-hist-btn" id="he-undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
           <button class="he-hist-btn" id="he-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
           <button class="he-close" title="Exit (Esc)">✕</button>
         </span>
       </div>
+      <div class="he-scale" id="he-scale"></div>
       <div class="he-tabs">
         ${TABS.map(t => `<button class="he-tab" data-tab="${t.id}">${t.label}</button>`).join('')}
       </div>
@@ -323,6 +328,7 @@
       ${buildPaintPane()}
       ${buildOutlinePane()}
       ${buildPathsPane()}
+      <div class="he-sub" id="he-sub"></div>
       <div class="he-srv" id="he-srv">
         <div class="he-srv-line" id="he-srv-line">Checking the server…</div>
         <div class="he-srv-btns">
@@ -984,6 +990,59 @@
       #hex-edit-panel .he-hist-btn:hover:not(:disabled) { border-color:#e8b840; color:#fff3c8; }
       #hex-edit-panel .he-hist-btn:disabled { opacity:.4; cursor:default; }
       #hex-edit-panel .he-pf-actrow-6 { grid-template-columns:1fr 1fr 1fr; }
+      #hex-edit-panel .he-scale { flex-shrink:0; display:flex; align-items:center; gap:8px; padding:7px 10px; border-bottom:1px solid #5a3a0a;
+        font-family:'Crimson Text',serif; font-size:12.5px; color:#c8a96e; line-height:1.3; }
+      #hex-edit-panel .he-scale .chip { flex-shrink:0; border-radius:10px; padding:1px 9px; font-size:11.5px; background:#5a3d14; color:#fff0c8; }
+      #hex-edit-panel .he-scale .chip.sub { background:#2e4a5e; color:#e6f0f6; }
+      #hex-edit-panel.he-subhex .he-tabs, #hex-edit-panel.he-subhex .he-pane { display:none !important; }
+      #hex-edit-panel:not(.he-subhex) .he-sub { display:none; }
+      #hex-edit-panel .he-sub { flex:1; min-height:0; display:flex; flex-direction:column; }
+      #hex-edit-panel .hs-tabs { display:flex; border-bottom:1px solid #8b6e45; background:rgba(0,0,0,.25); flex-shrink:0; }
+      #hex-edit-panel .hs-tab { flex:1; padding:7px 2px; background:none; border:none; color:#8b6e45; font-family:'Cinzel',serif; font-size:10.5px;
+        letter-spacing:.04em; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }
+      #hex-edit-panel .hs-tab:hover { color:#c8a96e; }
+      #hex-edit-panel .hs-tab.on { color:#ffeebb; border-bottom-color:#c8941a; background:rgba(200,148,26,.12); }
+      #hex-edit-panel .hs-body { flex:1; min-height:0; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:9px; }
+      #hex-edit-panel .hs-lbl { font-family:'Cinzel',serif; font-size:10.5px; letter-spacing:.08em; color:#a8977a; text-transform:uppercase; }
+      #hex-edit-panel .hs-grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+      #hex-edit-panel .hs-grid3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+      #hex-edit-panel .hs-item { display:flex; align-items:center; gap:7px; padding:5px 7px; border-radius:3px; border:1px solid #3a2d1c;
+        background:#1d1610; color:#eadfc6; font-family:'Crimson Text',serif; font-size:13px; text-align:left; cursor:pointer; min-height:30px; }
+      #hex-edit-panel .hs-item:hover { border-color:#8b6e45; }
+      #hex-edit-panel .hs-item.on { border-color:#e2b45c; background:#2e2418; }
+      #hex-edit-panel .hs-item svg { flex-shrink:0; }
+      #hex-edit-panel .hs-chip { flex-shrink:0; width:18px; height:16px; clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%); }
+      #hex-edit-panel .hs-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+      #hex-edit-panel .hs-btn { font-family:'Crimson Text',serif; font-size:13px; color:#eadfc6; background:#2a2117; border:1px solid #6b5230;
+        border-radius:3px; padding:5px 8px; cursor:pointer; }
+      #hex-edit-panel .hs-btn:hover { border-color:#c8941a; }
+      #hex-edit-panel .hs-btn.on { background:#4a3720; border-color:#e2b45c; color:#fff3c8; }
+      #hex-edit-panel .hs-btn.hs-num { min-width:36px; }
+      #hex-edit-panel .hs-btn.hs-wide { width:100%; }
+      #hex-edit-panel .hs-btn.hs-danger { color:#f0a090; border-color:#8a3a2a; }
+      #hex-edit-panel .hs-note { font-size:12px; color:#9a8660; }
+      #hex-edit-panel .hs-hint { font-size:12px; color:#9a8660; line-height:1.4; }
+      #hex-edit-panel .hs-radio { display:flex; gap:7px; align-items:center; font-size:13px; color:#cdbf9f; }
+      #hex-edit-panel .hs-radio i { color:#a8977a; }
+      #hex-edit-panel .hs-list { display:flex; flex-direction:column; gap:4px; }
+      #hex-edit-panel .hs-li { display:flex; align-items:center; gap:9px; padding:7px 9px; border-radius:3px; border:1px solid #3a2d1c;
+        background:#1d1610; cursor:pointer; text-align:left; }
+      #hex-edit-panel .hs-li.on { border-color:#e2b45c; background:#2e2418; }
+      #hex-edit-panel .hs-li span { display:flex; flex-direction:column; min-width:0; }
+      #hex-edit-panel .hs-li b { font-family:'Crimson Text',serif; font-size:14px; color:#f4ead2; font-weight:600; }
+      #hex-edit-panel .hs-li i { font-style:normal; font-size:12px; color:#a8977a; }
+      #hex-edit-panel .hs-card { border:1px solid #6b5230; border-radius:4px; padding:9px 10px; background:#1d1610; display:flex; flex-direction:column; gap:8px; }
+      #hex-edit-panel .hs-card-title, .hs-cellcard .hs-card-title { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+      #hex-edit-panel .hs-card-title b, .hs-cellcard .hs-card-title b { font-family:'Cinzel',serif; font-size:14px; color:#f4ead2; }
+      #hex-edit-panel .hs-card-title span, .hs-cellcard .hs-card-title span { font-size:12px; color:#a8977a; }
+      #hex-edit-panel .hs-field, .hs-cellcard .hs-field { display:flex; flex-direction:column; gap:3px; font-size:12px; color:#a8977a; }
+      #hex-edit-panel .hs-field select, #hex-edit-panel .hs-field input, .hs-cellcard input, .hs-cellcard textarea {
+        font-family:'Crimson Text',serif; font-size:13px; color:#eadfc6; background:#0f0c09; border:1px solid #6b5230; border-radius:3px; padding:4px 6px; }
+      .hs-cellcard { position:absolute; z-index:60; width:260px; background:rgba(20,15,10,.97); border:1px solid #8a6a3a; border-radius:4px;
+        padding:9px 11px; display:flex; flex-direction:column; gap:6px; box-shadow:0 8px 24px rgba(0,0,0,.55); color:#eadfc6; }
+      .hs-cellcard [data-hs-x] { margin-left:auto; background:none; border:0; color:#eadfc6; font-size:16px; cursor:pointer; }
+      .hs-cellcard .hs-kv { display:flex; justify-content:space-between; gap:8px; font-family:'Crimson Text',serif; font-size:13px; }
+      .hs-cellcard .hs-kv span:first-child { color:#a8977a; } .hs-cellcard .hs-kv span:last-child { color:#f4ead2; text-align:right; }
       #hex-edit-panel .he-tabs {
         display:flex; border-bottom:1px solid #8b6e45; background:rgba(0,0,0,.25);
         flex-shrink:0;
@@ -1285,7 +1344,7 @@
       t.classList.toggle('active', t.dataset.tab === id));
     state.panelEl.querySelectorAll('.he-pane').forEach(p =>
       p.classList.toggle('active', p.id === `he-pane-${id}`));
-    ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.toggle('he-tab-' + t, t === id));
+    ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.toggle('he-tab-' + t, t === id && !(state.panelEl && state.panelEl.classList.contains('he-subhex'))));
     setTimeout(pfHighlight, 0);
     // Region overlay: paint when entering, restore terrain when leaving.
     if (id === 'outline' && prev !== 'outline'){
@@ -3766,6 +3825,32 @@
     };
     window.addEventListener('gcc-map-layers-changed', refreshAfterServer);
   }
+  // ── Scale: 30-mile tools or subhex tools (gcc-subhex-edit.js) ──
+  function subhexOnMap(){ return document.body.classList.contains('subhex-on'); }
+  function syncScale(){
+    const p = state.panelEl; if (!p) return;
+    const sub = state.active && subhexOnMap() && !!window.GCCSubhexEdit;
+    const el = p.querySelector('#he-scale');
+    if (el) el.innerHTML = sub
+      ? '<span class="chip sub">Subhex · 3 mi</span><span>Editing what you see. Zoom out for the 30-mile map.</span>'
+      : '<span class="chip">30-mile hexes</span><span>Zoom in past 250% (or ⬡ Subhex: On) to edit subhexes.</span>';
+    if (sub === p.classList.contains('he-subhex')){ if (sub) GCCSubhexEdit.setOn(true); return; }
+    p.classList.toggle('he-subhex', sub);
+    if (sub){
+      // leave the 30-mile tool cleanly: no trace, no region paint over the cells
+      try { pfCancelTrace(); pfDisarm(); } catch (e) {}
+      if (state.activeTab === 'outline'){ try { restoreTerrainOverlay(); clearTraceOverlay(); } catch (e) {} }
+      ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.remove('he-tab-' + t));
+      window.GCC_PATH_SELECTED = null;
+      if (!state.subMounted){ GCCSubhexEdit.mount(p.querySelector('#he-sub')); state.subMounted = true; }
+      GCCSubhexEdit.setOn(true);
+    } else {
+      if (window.GCCSubhexEdit) GCCSubhexEdit.setOn(false);
+      if (state.active) setActiveTab(state.activeTab);
+    }
+  }
+  window.addEventListener('gcc-subhex-shown', () => syncScale());
+
   function refreshAfterServer(){
     if (!state.panelEl) return;
     try { updatePaintStats(); refreshSelect(); refreshPfSelect(); refreshPfRoadSelect(); refreshPfStats(); if (typeof refreshRegionSelect === 'function') refreshRegionSelect(); } catch (e) {}
@@ -3807,10 +3892,13 @@
     document.addEventListener('keydown', onKey, true);
     const btn = document.getElementById('btn-hex-edit');
     if (btn) btn.classList.add('active');
+    syncScale();
     LOG('entered, activeTab=', state.activeTab);
   }
 
   function exit(){
+    if (window.GCCSubhexEdit) GCCSubhexEdit.setOn(false);
+    if (state.panelEl) state.panelEl.classList.remove('he-subhex');
     ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.remove('he-tab-' + t));
     window.GCC_PATH_SELECTED = null;
     document.querySelectorAll('#path-overlay .path-selected').forEach(el => el.classList.remove('path-selected'));
@@ -3900,5 +3988,5 @@
     document.addEventListener('DOMContentLoaded', wire);
   else wire();
 
-  window.GCCHexEdit = { enter, exit, toggle, setActiveTab };
+  window.GCCHexEdit = { enter, exit, toggle, setActiveTab, isActive: () => state.active, syncScale };
 })();

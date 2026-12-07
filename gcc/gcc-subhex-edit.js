@@ -1,0 +1,531 @@
+// gcc-subhex-edit.js v0.1.0 — 2026-12-06
+// The Map Editor's subhex tools (slice 2 of the zoom-in editor; mockup boards 9 and 10).
+// When the Hex Editor (gcc-hex-edit.js) is open and greyhawk-map.html is drawing the subhex map in place (zoomed in,
+// or ⬡ Subhex: On), the editor panel switches to these tabs — Paint, Paths, Lakes, Features, Regions — and map
+// clicks and drags edit 3-mile cells instead of 30-mile hexes. Everything writes through GCCSubhexData /
+// GCCSubhexPaths, so undo, the unpublished count and Publish (gcc-map-layers.js) cover it.
+//
+// Globals used from greyhawk-map.html: screenToMap, mapToStage, getHexTerrain, TERRAIN, hexIdStr, showToast.
+(function(){
+  'use strict';
+  const SD = () => window.GCCSubhexData, SP = () => window.GCCSubhexPaths, IC = () => window.GCCSubhexIcons;
+  const NS = 'http://www.w3.org/2000/svg';
+  const TERRAINS = ['plains', 'clear', 'forest', 'hardwood', 'conifer', 'jungle', 'hills', 'forest_hills', 'mountains',
+    'desert', 'barrens', 'swamp', 'water_fresh', 'water_inland_sea', 'water_coastal', 'water_shallow', 'water_deep'];
+  const FEATURE_GROUPS = [
+    ['Settlements', ['city', 'town', 'village', 'castle', 'tower']],
+    ['Sites', ['ruin', 'camp', 'cache', 'shrine', 'lair', 'grave', 'landmark']],
+    ['Crossings', ['bridge', 'ford', 'ferry', 'crossroads']],
+  ];
+  const BRUSH_RADIUS = { 1: 0, 3: 1, 7: 3 };
+  const KIND_COLOR = { river: '#2f5f86', road: '#7a4a22', trail: '#6e4520' };
+  const TIER_LABEL = { stream: 'stream', river: 'river', great_river: 'great river' };
+
+  const S = {
+    on: false, tab: 'paint', terrain: 'forest', brush: 3, withRegion: false, pick: false,
+    path: null, pathMode: null,            // pathMode: 'draw' | 'split' | 'join'
+    feature: null, featureName: '',
+    lake: null, lakeTool: 'add', region: null, regionTool: 'add',
+    stroke: null, drag: null, card: null, hover: null, flushT: null,
+  };
+
+  // ── geometry ──
+  function cellAtEvent(ev){
+    if (typeof screenToMap !== 'function' || !SD()) return null;
+    const m = screenToMap(ev.clientX, ev.clientY);
+    return m ? SD().svgToAxial(m.x, m.y) : null;
+  }
+  const same = (a, b) => a && b && a.Q === b.Q && a.R === b.R;
+  const key = c => c.Q + ',' + c.R;
+  function stagePt(Q, R){ const c = SD().subhexSvgCenter(Q, R); return mapToStage(c.x, c.y); }
+  function parentTerrainOf(Q, R){ const o = SD().ownerOf(Q, R); return o ? getHexTerrain(o.col, o.row) : null; }
+  function subAt(Q, R){ return SD().getSubhex(Q, R, parentTerrainOf(Q, R)); }
+  function parentLabel(Q, R){ const o = SD().ownerOf(Q, R); return o ? hexIdStr(o.col, o.row) : '?'; }
+  function brushCells(c){
+    const r = BRUSH_RADIUS[S.brush] || 0, out = [];
+    for (let dq = -r; dq <= r; dq++) for (let dr = Math.max(-r, -dq - r); dr <= Math.min(r, -dq + r); dr++) out.push({ Q: c.Q + dq, R: c.R + dr });
+    return out;
+  }
+  function viewBox(){
+    const w = document.getElementById('map-wrap');
+    const top = (document.getElementById('gcc-bar')?.offsetHeight || 0) + 46;
+    const a = screenToMap(0, top), b = screenToMap(w.clientWidth, top + w.clientHeight);
+    return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minY: Math.min(a.y, b.y), maxY: Math.max(a.y, b.y) };
+  }
+  function inView(cells, bb){
+    return (cells || []).some(c => { const p = SD().subhexSvgCenter(c.Q, c.R); return p.x >= bb.minX && p.x <= bb.maxX && p.y >= bb.minY && p.y <= bb.maxY; });
+  }
+  function label(t){ return (TERRAIN[t] && TERRAIN[t].label) || t; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+  function toast(m){ if (typeof showToast === 'function') showToast(m); }
+
+  // ── panel ──
+  let host = null;
+  function mount(container){ host = container; render(); }
+  function render(){
+    if (!host) return;
+    const tabs = ['paint', 'paths', 'lakes', 'features', 'regions'];
+    host.innerHTML = `
+      <div class="hs-tabs">${tabs.map(t => `<button type="button" class="hs-tab${t === S.tab ? ' on' : ''}" data-hs-tab="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+      <div class="hs-body">${({ paint: paintPane, paths: pathsPane, lakes: lakesPane, features: featuresPane, regions: regionsPane })[S.tab]()}</div>`;
+    host.querySelectorAll('[data-hs-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.hsTab; S.pathMode = null; S.pick = false; closeCard(); render(); drawOverlay(); });
+    wire();
+    drawOverlay();
+  }
+  function swatch(t){
+    const rgb = TERRAIN[t] && TERRAIN[t].rgb;
+    return `<span class="hs-chip" style="background:${rgb ? `rgb(${rgb})` : 'repeating-linear-gradient(45deg,#3a2d1c 0 4px,#241b12 4px 8px)'}"></span>`;
+  }
+  function paintPane(){
+    const reg = S.region && SD().getRegion(S.region);
+    return `
+      <div class="hs-lbl">Terrain</div>
+      <div class="hs-grid2">
+        ${TERRAINS.filter(t => TERRAIN[t]).map(t => `<button type="button" class="hs-item${S.terrain === t && !S.pick ? ' on' : ''}" data-hs-terrain="${t}">${swatch(t)}<span>${esc(label(t))}</span></button>`).join('')}
+        <button type="button" class="hs-item${S.terrain === null && !S.pick ? ' on' : ''}" data-hs-terrain="">${swatch(null)}<span>Clear · reset</span></button>
+      </div>
+      <div class="hs-row"><span class="hs-lbl">Brush</span>
+        ${[1, 3, 7].map(n => `<button type="button" class="hs-btn hs-num${S.brush === n ? ' on' : ''}" data-hs-brush="${n}">${n}</button>`).join('')}
+        <span class="hs-note">cells across</span>
+        <button type="button" class="hs-btn${S.pick ? ' on' : ''}" data-hs-pick title="Click a cell to see its details (P)">⌖ Pick</button></div>
+      <div class="hs-lbl">Also paint</div>
+      <label class="hs-radio"><input type="radio" name="hs-also" value="0" ${S.withRegion ? '' : 'checked'}> Terrain only</label>
+      <label class="hs-radio"><input type="radio" name="hs-also" value="1" ${S.withRegion ? 'checked' : ''} ${reg ? '' : 'disabled'}> Terrain + region <i>${reg ? '(' + esc(reg.name) + ')' : '(pick one in Regions)'}</i></label>
+      <div class="hs-hint">Click or drag to paint. Right-drag pans. ⌖ Pick (or P) shows a cell's details.</div>`;
+  }
+  function pathsInView(){
+    const bb = viewBox();
+    return SP().listPaths().filter(p => inView(p.cells, bb)).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }
+  function kindLabel(p){ return p.kind === 'river' ? (TIER_LABEL[p.tier] || 'river') : p.kind; }
+  function pathsPane(){
+    const list = pathsInView();
+    const sel = S.path && SP().getPath(S.path);
+    const mode = S.pathMode;
+    let card = '';
+    if (sel){
+      const a = sel.cells[0], z = sel.cells[sel.cells.length - 1];
+      card = `
+      <div class="hs-card">
+        <div class="hs-card-title"><b>${esc(sel.name)}</b><span>${sel.cells.length} cells${a ? ' · ' + esc(parentLabel(a.Q, a.R)) + ' to ' + esc(parentLabel(z.Q, z.R)) : ''}</span></div>
+        ${sel.kind === 'river' ? `<label class="hs-field">Size<select data-hs-tier>${['great_river', 'river', 'stream'].map(t => `<option value="${t}" ${sel.tier === t ? 'selected' : ''}>${TIER_LABEL[t][0].toUpperCase() + TIER_LABEL[t].slice(1)}</option>`).join('')}</select></label>` : ''}
+        <div class="hs-grid3">
+          <button type="button" class="hs-btn${mode === 'draw' ? ' on' : ''}" data-hs-pact="draw">Draw on</button>
+          <button type="button" class="hs-btn" data-hs-pact="rename">Rename</button>
+          <button type="button" class="hs-btn" data-hs-pact="reverse">Reverse</button>
+          <button type="button" class="hs-btn${mode === 'split' ? ' on' : ''}" data-hs-pact="split">Split</button>
+          <button type="button" class="hs-btn${mode === 'join' ? ' on' : ''}" data-hs-pact="join">Join</button>
+          <button type="button" class="hs-btn hs-danger" data-hs-pact="delete">Delete</button>
+        </div>
+        <div class="hs-hint">${mode === 'draw' ? 'Click cells to carry it on from its end (Esc to stop).'
+          : mode === 'split' ? 'Click the cell where it should be cut (Esc to cancel).'
+          : mode === 'join' ? 'Click a path whose end meets an end of this one (Esc to cancel).'
+          : 'Drag a gold point to move it — the line re-forms through the new cell. Drag from an end point to draw on. Ctrl+Z steps back.'}</div>
+      </div>`;
+    }
+    return `
+      <div class="hs-grid3">
+        <button type="button" class="hs-btn" data-hs-new="river">+ New river</button>
+        <button type="button" class="hs-btn" data-hs-new="road">+ New road</button>
+        <button type="button" class="hs-btn" data-hs-new="trail">+ New trail</button>
+      </div>
+      <div class="hs-lbl">In view · ${list.length}</div>
+      <div class="hs-list">${list.length ? list.map(p => `
+        <button type="button" class="hs-li${p.id === S.path ? ' on' : ''}" data-hs-path="${esc(p.id)}">
+          <svg width="22" height="10" aria-hidden="true"><path d="M1 7 Q7 1 11 5 T21 3" fill="none" stroke="${KIND_COLOR[p.kind] || '#2f5f86'}" stroke-width="3" ${p.kind === 'trail' ? 'stroke-dasharray="4 3"' : ''}></path></svg>
+          <span><b>${esc(p.name)}</b><i>${esc(kindLabel(p))} · ${p.cells.length} cells</i></span></button>`).join('')
+        : '<div class="hs-note">No subhex paths in view. Click a path on the map to pick it, or start a new one.</div>'}</div>
+      ${card}`;
+  }
+  function lakesInView(){
+    const bb = viewBox();
+    return SD().listLakes().filter(l => inView(SD().lakeMembers(l.id), bb));
+  }
+  function lakesPane(){
+    const list = lakesInView(), sel = S.lake && SD().getLake(S.lake);
+    return `
+      <button type="button" class="hs-btn hs-wide" data-hs-newlake>+ New lake</button>
+      <div class="hs-lbl">In view · ${list.length}</div>
+      <div class="hs-list">${list.length ? list.map(l => `<button type="button" class="hs-li${l.id === S.lake ? ' on' : ''}" data-hs-lake="${esc(l.id)}">${swatch('water_fresh')}<span><b>${esc(l.name)}</b><i>${esc(l.kind)} · ${esc(l.depth)} · ${SD().lakeMembers(l.id).length} cells</i></span></button>`).join('') : '<div class="hs-note">No lakes in view.</div>'}</div>
+      ${sel ? `<div class="hs-card"><div class="hs-card-title"><b>${esc(sel.name)}</b><span>${SD().lakeMembers(sel.id).length} cells</span></div>
+        <div class="hs-grid2">
+          <button type="button" class="hs-btn${S.lakeTool === 'add' ? ' on' : ''}" data-hs-laketool="add">Add cells</button>
+          <button type="button" class="hs-btn${S.lakeTool === 'remove' ? ' on' : ''}" data-hs-laketool="remove">Remove cells</button>
+          <label class="hs-field">Kind<select data-hs-lakekind>${['lake', 'sea'].map(k => `<option ${sel.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+          <label class="hs-field">Depth<select data-hs-lakedepth>${['shallow', 'deep'].map(k => `<option ${sel.depth === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+          <button type="button" class="hs-btn" data-hs-lakeact="rename">Rename</button>
+          <button type="button" class="hs-btn hs-danger" data-hs-lakeact="delete">Delete</button>
+        </div>
+        <div class="hs-hint">Brush ${S.brush}: click or drag. Adding a cell makes it fresh water if it is not water already.</div></div>` : ''}`;
+  }
+  function featuresPane(){
+    const icon = k => { if (!IC()) return ''; const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '20'); s.setAttribute('height', '20'); IC().appendFeature(s, k, 12, 12, 14); return s.outerHTML; };
+    return FEATURE_GROUPS.map(([g, kinds]) => `
+      <div class="hs-lbl">${g}</div>
+      <div class="hs-grid2">${kinds.map(k => `<button type="button" class="hs-item${S.feature === k ? ' on' : ''}" data-hs-feature="${k}">${icon(k)}<span>${k[0].toUpperCase() + k.slice(1)}</span></button>`).join('')}</div>`).join('') + `
+      <div class="hs-row"><button type="button" class="hs-btn${S.feature === 'erase' ? ' on' : ''}" data-hs-feature="erase">⌫ Remove feature</button></div>
+      <label class="hs-field">Name<input type="text" data-hs-fname value="${esc(S.featureName)}" placeholder="Optional — e.g. Old Mill"></label>
+      <div class="hs-hint">Pick a kind, then click a cell to place it. ⌖ Pick in Paint shows and edits what a cell holds.</div>`;
+  }
+  function regionsInView(){
+    const bb = viewBox();
+    return SD().listRegions().filter(r => inView(SD().regionMembers(r.id), bb));
+  }
+  function regionsPane(){
+    const list = regionsInView(), sel = S.region && SD().getRegion(S.region);
+    return `
+      <button type="button" class="hs-btn hs-wide" data-hs-newregion>+ New region (${esc(label(S.terrain || 'forest'))})</button>
+      <div class="hs-lbl">In view · ${list.length}</div>
+      <div class="hs-list">${list.length ? list.map(r => `<button type="button" class="hs-li${r.id === S.region ? ' on' : ''}" data-hs-region="${esc(r.id)}">${swatch(r.terrain)}<span><b>${esc(r.name)}</b><i>${esc(label(r.terrain))} · ${SD().regionMembers(r.id).length} cells</i></span></button>`).join('') : '<div class="hs-note">No regions in view.</div>'}</div>
+      ${sel ? `<div class="hs-card"><div class="hs-card-title"><b>${esc(sel.name)}</b><span>${esc(label(sel.terrain))} cells only</span></div>
+        <div class="hs-grid2">
+          <button type="button" class="hs-btn${S.regionTool === 'add' ? ' on' : ''}" data-hs-regiontool="add">Add cells</button>
+          <button type="button" class="hs-btn${S.regionTool === 'remove' ? ' on' : ''}" data-hs-regiontool="remove">Remove cells</button>
+          <button type="button" class="hs-btn" data-hs-regionact="rename">Rename</button>
+          <button type="button" class="hs-btn hs-danger" data-hs-regionact="delete">Delete</button>
+        </div>
+        <div class="hs-hint">Brush ${S.brush}: click or drag. Only ${esc(label(sel.terrain))} cells join this region. Paint › "Terrain + region" paints both at once.</div></div>` : ''}`;
+  }
+
+  function wire(){
+    const q = (sel, fn) => host.querySelectorAll(sel).forEach(fn);
+    q('[data-hs-terrain]', b => b.onclick = () => { S.terrain = b.dataset.hsTerrain || null; S.pick = false; closeCard(); render(); });
+    q('[data-hs-brush]', b => b.onclick = () => { S.brush = +b.dataset.hsBrush; render(); });
+    q('[data-hs-pick]', b => b.onclick = () => { S.pick = !S.pick; render(); });
+    q('input[name="hs-also"]', r => r.onchange = () => { S.withRegion = r.value === '1' && r.checked; });
+    q('[data-hs-path]', b => b.onclick = () => { S.path = b.dataset.hsPath; S.pathMode = null; render(); });
+    q('[data-hs-new]', b => b.onclick = () => newPath(b.dataset.hsNew));
+    q('[data-hs-pact]', b => b.onclick = () => pathAction(b.dataset.hsPact));
+    q('[data-hs-tier]', s => s.onchange = () => { SP().setPathTier(S.path, s.value); render(); });
+    q('[data-hs-newlake]', b => b.onclick = newLake);
+    q('[data-hs-lake]', b => b.onclick = () => { S.lake = b.dataset.hsLake; render(); });
+    q('[data-hs-laketool]', b => b.onclick = () => { S.lakeTool = b.dataset.hsLaketool; render(); });
+    q('[data-hs-lakekind]', s => s.onchange = () => { SD().updateLake(S.lake, { kind: s.value }); render(); });
+    q('[data-hs-lakedepth]', s => s.onchange = () => { SD().updateLake(S.lake, { depth: s.value }); render(); });
+    q('[data-hs-lakeact]', b => b.onclick = () => lakeAction(b.dataset.hsLakeact));
+    q('[data-hs-feature]', b => b.onclick = () => { S.feature = S.feature === b.dataset.hsFeature ? null : b.dataset.hsFeature; render(); });
+    q('[data-hs-fname]', i => i.oninput = () => { S.featureName = i.value; });
+    q('[data-hs-newregion]', b => b.onclick = newRegion);
+    q('[data-hs-region]', b => b.onclick = () => { S.region = b.dataset.hsRegion; render(); });
+    q('[data-hs-regiontool]', b => b.onclick = () => { S.regionTool = b.dataset.hsRegiontool; render(); });
+    q('[data-hs-regionact]', b => b.onclick = () => regionAction(b.dataset.hsRegionact));
+  }
+
+  // ── actions ──
+  function label2(t){ if (window.GCCMapLayers && GCCMapLayers.label) GCCMapLayers.label(t); }
+  function newPath(kind){
+    const name = (prompt(`Name for the new ${kind}:`) || '').trim();
+    if (!name) return;
+    const p = SP().createPath(kind, name);
+    if (!p){ toast(`There is already a ${kind} called ${name}`); return; }
+    S.path = p.id; S.pathMode = 'draw';
+    toast(`Click cells to draw ${name}`);
+    render();
+  }
+  function pathAction(a){
+    const p = SP().getPath(S.path); if (!p) return;
+    if (a === 'draw' || a === 'split' || a === 'join'){ S.pathMode = S.pathMode === a ? null : a; render(); return; }
+    if (a === 'rename'){ const n = (prompt('New name:', p.name) || '').trim(); if (n && n !== p.name){ SP().renamePath(p.id, n); render(); } return; }
+    if (a === 'reverse'){ label2(`Reverse ${p.name}`); SP().reverseCells(p.id); toast(`${p.name} now runs the other way`); render(); return; }
+    if (a === 'delete'){
+      if (!confirm(`Delete ${p.name}? Ctrl+Z brings it back; Publish removes it from players' maps.`)) return;
+      label2(`Delete ${p.name}`); SP().deletePath(p.id); S.path = null; S.pathMode = null; render();
+    }
+  }
+  function splitAt(c){
+    const p = SP().getPath(S.path);
+    const i = p.cells.findIndex(x => same(x, c));
+    if (i <= 0 || i >= p.cells.length - 1){ toast('Click a cell part way along it'); return; }
+    let n = `${p.name} 2`; for (let k = 3; SP().findByKindName(p.kind, n); k++) n = `${p.name} ${k}`;
+    n = (prompt(`Cut ${p.name} here. Both parts keep this cell.\n\nName for the part after it:`, n) || '').trim();
+    if (!n) return;
+    const tail = p.cells.slice(i);
+    label2(`Split ${p.name}`);
+    const q = SP().createPath(p.kind, n);
+    if (!q){ toast(`There is already a ${p.kind} called ${n}`); return; }
+    if (p.tier) SP().setPathTier(q.id, p.tier);
+    tail.forEach(x => SP().appendCell(q.id, x.Q, x.R));
+    SP().replaceSpan(p.id, i + 1, p.cells.length - 1, []);
+    S.pathMode = null; render();
+    toast(`Split ${p.name}: ${i + 1} and ${tail.length} cells`);
+  }
+  function joinAt(c){
+    const a = SP().getPath(S.path);
+    const other = SP().pathsAtCell(c.Q, c.R).map(id => SP().getPath(typeof id === 'string' ? id : id.id)).find(p => p && p.id !== a.id && p.kind === a.kind);
+    if (!other){ toast(`No other ${a.kind} at that cell`); return; }
+    const A0 = a.cells[0], A1 = a.cells[a.cells.length - 1], B0 = other.cells[0], B1 = other.cells[other.cells.length - 1];
+    const adj = (x, y) => SP().isNeighbor(x, y);
+    let cells = null;
+    if (same(A1, B0)) cells = a.cells.concat(other.cells.slice(1));
+    else if (adj(A1, B0)) cells = a.cells.concat(other.cells);
+    else if (same(B1, A0)) cells = other.cells.concat(a.cells.slice(1));
+    else if (adj(B1, A0)) cells = other.cells.concat(a.cells);
+    else if (a.kind !== 'river' && (same(A1, B1) || adj(A1, B1))) cells = a.cells.concat(other.cells.slice().reverse().slice(same(A1, B1) ? 1 : 0));
+    else if (a.kind !== 'river' && (same(A0, B0) || adj(A0, B0))) cells = other.cells.slice().reverse().concat(a.cells.slice(same(A0, B0) ? 1 : 0));
+    if (!cells){ toast(a.kind === 'river' ? `${other.name} doesn't start where ${a.name} ends (Reverse one first?)` : `${other.name} has no end next to an end of ${a.name}`); return; }
+    if (!confirm(`Join ${other.name} onto ${a.name}? ${other.name} becomes part of ${a.name}.`)) return;
+    label2(`Join ${other.name} onto ${a.name}`);
+    SP().replaceSpan(a.id, 0, a.cells.length - 1, cells.map(x => ({ Q: x.Q, R: x.R })));
+    SP().deletePath(other.id);
+    S.pathMode = null; render();
+  }
+  function extendTo(c){
+    const p = SP().getPath(S.path); if (!p) return;
+    if (!p.cells.length){ SP().appendCell(p.id, c.Q, c.R); return; }
+    const last = p.cells[p.cells.length - 1];
+    if (same(last, c)) return;
+    const line = SP().hexLine(last, c).slice(1);
+    line.forEach(x => SP().appendCell(p.id, x.Q, x.R));
+  }
+  function prependTo(c){
+    const p = SP().getPath(S.path); if (!p || !p.cells.length) return;
+    const first = p.cells[0]; if (same(first, c)) return;
+    SP().hexLine(first, c).slice(1).forEach(x => SP().prependCell(p.id, x.Q, x.R));
+  }
+  function newLake(){
+    const name = (prompt('Name for the new lake:') || '').trim(); if (!name) return;
+    const l = SD().createLake(name, 'lake', 'shallow');
+    if (!l){ toast('Could not create that lake'); return; }
+    S.lake = l.id; S.lakeTool = 'add'; render(); toast(`Paint cells into ${name}`);
+  }
+  function lakeAction(a){
+    const l = SD().getLake(S.lake); if (!l) return;
+    if (a === 'rename'){ const n = (prompt('New name:', l.name) || '').trim(); if (n){ SD().renameLake(l.id, n); render(); } }
+    if (a === 'delete' && confirm(`Delete ${l.name}? Its cells stay water. Ctrl+Z brings it back.`)){ SD().deleteLake(l.id); S.lake = null; render(); }
+  }
+  function newRegion(){
+    const t = S.terrain || 'forest';
+    const name = (prompt(`Name for the new ${label(t)} region:`) || '').trim(); if (!name) return;
+    const r = SD().createRegion(name, t);
+    if (!r){ toast('Could not create that region'); return; }
+    S.region = r.id; S.regionTool = 'add'; render(); toast(`Paint ${label(t)} cells into ${name}`);
+  }
+  function regionAction(a){
+    const r = SD().getRegion(S.region); if (!r) return;
+    if (a === 'rename'){ const n = (prompt('New name:', r.name) || '').trim(); if (n){ SD().renameRegion(r.id, n); render(); } }
+    if (a === 'delete' && confirm(`Delete ${r.name}? Its cells keep their terrain. Ctrl+Z brings it back.`)){ SD().deleteRegion(r.id); S.region = null; render(); }
+  }
+
+  // ── painting (cells) ──
+  function applyBrush(c){
+    const D = SD();
+    for (const x of brushCells(c)){
+      const pt = parentTerrainOf(x.Q, x.R);
+      if (S.tab === 'paint'){
+        const t = S.terrain;
+        const cur = D.peekOverride(x.Q, x.R);
+        if ((cur && cur.terrain || null) !== t) D.setSubhexOverride(x.Q, x.R, { terrain: t }, { deferSave: true });
+        if (t && S.withRegion && S.region){ const r = D.getRegion(S.region); if (r && r.terrain === t) D.setSubhexOverride(x.Q, x.R, { regionId: S.region }, { deferSave: true }); }
+      } else if (S.tab === 'lakes' && S.lake){
+        if (S.lakeTool === 'add'){
+          if (!D.WATER_TERRAINS.has(D.getSubhex(x.Q, x.R, pt).terrain)) D.setSubhexOverride(x.Q, x.R, { terrain: 'water_fresh' }, { deferSave: true });
+          D.setSubhexOverride(x.Q, x.R, { lakeId: S.lake }, { deferSave: true });
+        } else if ((D.peekOverride(x.Q, x.R) || {}).lakeId === S.lake) D.setSubhexOverride(x.Q, x.R, { lakeId: null }, { deferSave: true });
+      } else if (S.tab === 'regions' && S.region){
+        const r = D.getRegion(S.region);
+        if (S.regionTool === 'add'){ if (r && D.getSubhex(x.Q, x.R, pt).terrain === r.terrain) D.setSubhexOverride(x.Q, x.R, { regionId: S.region }, { deferSave: true }); }
+        else if ((D.peekOverride(x.Q, x.R) || {}).regionId === S.region) D.setSubhexOverride(x.Q, x.R, { regionId: null }, { deferSave: true });
+      }
+    }
+    if (!S.flushT) S.flushT = setTimeout(() => { S.flushT = null; SD().flushOverrides(); }, 120);
+  }
+  function placeFeature(c){
+    const D = SD();
+    if (S.feature === 'erase'){ D.setSubhexOverride(c.Q, c.R, { feature: null }); return; }
+    const f = { kind: S.feature }; if (S.featureName.trim()) f.name = S.featureName.trim();
+    D.setSubhexOverride(c.Q, c.R, { feature: f });
+  }
+
+  // ── cell card (⌖ Pick) ──
+  function closeCard(){ if (S.card){ S.card.remove(); S.card = null; } }
+  function showCard(c, ev){
+    closeCard();
+    const sub = subAt(c.Q, c.R), ov = SD().peekOverride(c.Q, c.R) || {};
+    const paths = SP().pathsAtCell(c.Q, c.R).map(id => SP().getPath(typeof id === 'string' ? id : id.id)).filter(Boolean).map(p => p.name);
+    const reg = sub.regionId && SD().getRegion(sub.regionId), lake = sub.lakeId && SD().getLake(sub.lakeId);
+    const rows = [['Terrain', label(sub.terrain) + (ov.terrain ? ' (set by you)' : sub.source === 'canonical' ? ' (scanned)' : ' (generated)')]];
+    if (paths.length) rows.push(['On', paths.join(' · ')]);
+    if (sub.feature && sub.feature.kind) rows.push(['Feature', sub.feature.kind + (sub.feature.name ? ' — ' + sub.feature.name : '')]);
+    if (reg) rows.push(['Region', reg.name]);
+    if (lake) rows.push(['Lake', lake.name]);
+    const d = document.createElement('div');
+    d.className = 'hs-cellcard';
+    d.innerHTML = `<div class="hs-card-title"><b>Cell Q${c.Q}, R${c.R}</b><span>in ${esc(parentLabel(c.Q, c.R))}</span><button type="button" aria-label="Close" data-hs-x>×</button></div>
+      ${rows.map(([k, v]) => `<div class="hs-kv"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}
+      <label class="hs-field">Name<input type="text" data-hs-cname value="${esc(ov.name || '')}"></label>
+      <label class="hs-field">GM notes<textarea rows="2" data-hs-cnotes>${esc(ov.notes || '')}</textarea></label>`;
+    const wrap = document.getElementById('map-wrap'), r = wrap.getBoundingClientRect();
+    d.style.left = Math.min(r.width - 280, ev.clientX - r.left + 16) + 'px';
+    d.style.top = Math.min(r.height - 260, Math.max(8, ev.clientY - r.top - 20)) + 'px';
+    wrap.appendChild(d); S.card = d;
+    d.querySelector('[data-hs-x]').onclick = closeCard;
+    d.querySelector('[data-hs-cname]').onchange = e => SD().setSubhexOverride(c.Q, c.R, { name: e.target.value });
+    d.querySelector('[data-hs-cnotes]').onchange = e => SD().setSubhexOverride(c.Q, c.R, { notes: e.target.value });
+    ['mousedown', 'click', 'wheel'].forEach(t => d.addEventListener(t, e => e.stopPropagation()));
+  }
+
+  // ── overlay: brush ring, selected path, drag ghost ──
+  function overlay(){
+    const svg = document.getElementById('hex-svg'); if (!svg) return null;
+    let g = document.getElementById('subhex-edit-overlay');
+    if (!g){ g = document.createElementNS(NS, 'g'); g.id = 'subhex-edit-overlay'; g.style.pointerEvents = 'none'; svg.appendChild(g); }
+    else if (g !== svg.lastElementChild) svg.appendChild(g);
+    return g;
+  }
+  function polyD(cells){ return cells.map((c, i) => { const p = stagePt(c.Q, c.R); return (i ? 'L' : 'M') + p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(''); }
+  function drawOverlay(){
+    const g = overlay(); if (!g) return;
+    g.innerHTML = '';
+    if (!S.on) return;
+    const R = SD().SUB_R;
+    if (S.tab === 'paths' && S.path){
+      const p = SP().getPath(S.path);
+      if (p && p.cells.length){
+        const cells = S.drag && S.drag.ghost ? S.drag.ghost : p.cells;
+        const path = document.createElementNS(NS, 'path');
+        path.setAttribute('d', polyD(cells)); path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#f0b429');
+        path.setAttribute('stroke-width', R * 0.9); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
+        path.setAttribute('opacity', '.55'); if (S.drag && S.drag.ghost) path.setAttribute('stroke-dasharray', `${R} ${R * 0.6}`);
+        g.appendChild(path);
+        p.cells.forEach((c, i) => {
+          const s = stagePt(c.Q, c.R), dot = document.createElementNS(NS, 'circle');
+          const end = i === 0 || i === p.cells.length - 1;
+          dot.setAttribute('cx', s.x); dot.setAttribute('cy', s.y); dot.setAttribute('r', R * (end ? 0.55 : 0.38));
+          dot.setAttribute('fill', end ? '#fff3c8' : '#f3cf86'); dot.setAttribute('stroke', '#5a4108'); dot.setAttribute('stroke-width', R * 0.12);
+          g.appendChild(dot);
+        });
+      }
+    }
+    if (S.hover && (S.tab === 'paint' && !S.pick || (S.tab === 'lakes' && S.lake) || (S.tab === 'regions' && S.region))){
+      let d = '';
+      for (const x of brushCells(S.hover)){
+        const s = stagePt(x.Q, x.R);
+        for (let i = 0; i < 6; i++){ const a = Math.PI / 3 * i; d += (i ? 'L' : 'M') + (s.x + R * Math.cos(a)).toFixed(1) + ',' + (s.y + R * Math.sin(a)).toFixed(1); }
+        d += 'Z';
+      }
+      const ring = document.createElementNS(NS, 'path');
+      ring.setAttribute('d', d); ring.setAttribute('fill', 'rgba(255,243,200,.18)'); ring.setAttribute('stroke', '#fff3c8'); ring.setAttribute('stroke-width', R * 0.15);
+      g.appendChild(ring);
+    }
+    if (S.tab === 'features' && S.hover && S.feature){
+      const s = stagePt(S.hover.Q, S.hover.R), c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', s.x); c.setAttribute('cy', s.y); c.setAttribute('r', R); c.setAttribute('fill', 'none'); c.setAttribute('stroke', '#fff3c8'); c.setAttribute('stroke-width', R * 0.15);
+      g.appendChild(c);
+    }
+  }
+
+  // ── map events (capture phase on #map-wrap, registered at load so they run before the 30-mile handlers) ──
+  function active(){ return S.on; }
+  function onDown(ev){
+    if (!S.on || ev.button !== 0 || ev.target.closest('.hs-cellcard')) return;
+    const c = cellAtEvent(ev); if (!c) return;
+    ev.stopImmediatePropagation(); ev.preventDefault();
+    S.drag = { start: c, last: key(c), moved: false };
+    if (S.tab === 'paint'){
+      if (S.pick){ showCard(c, ev); S.drag = null; return; }
+      beginStroke(); applyBrush(c);
+    } else if (S.tab === 'lakes' && S.lake){ beginStroke(); applyBrush(c); }
+    else if (S.tab === 'regions' && S.region){ beginStroke(); applyBrush(c); }
+    else if (S.tab === 'features' && S.feature){ placeFeature(c); S.drag = null; }
+    else if (S.tab === 'paths'){
+      const p = S.path && SP().getPath(S.path);
+      if (p && !S.pathMode){
+        const i = p.cells.findIndex(x => same(x, c));
+        if (i === p.cells.length - 1){ S.drag.mode = 'extend'; holdStep(); }
+        else if (i === 0 && p.cells.length > 1){ S.drag.mode = 'prepend'; holdStep(); }
+        else if (i > 0) S.drag.mode = 'move', S.drag.index = i;
+      }
+    }
+  }
+  function onMove(ev){
+    if (!S.on) return;
+    const c = cellAtEvent(ev);
+    if (c && (!S.hover || !same(S.hover, c))){ S.hover = c; if (!S.drag) drawOverlay(); }
+    const d = S.drag; if (!d || !c) return;
+    if (key(c) === d.last) return;
+    d.last = key(c); d.moved = true;
+    if (S.stroke){ applyBrush(c); drawOverlay(); return; }
+    if (d.mode === 'extend'){ extendTo(c); drawOverlay(); }
+    else if (d.mode === 'prepend'){ prependTo(c); drawOverlay(); }
+    else if (d.mode === 'move'){
+      const p = SP().getPath(S.path), i = d.index, cells = p.cells;
+      const before = cells.slice(0, i), after = cells.slice(i + 1);
+      let mid = before.length ? SP().hexLine(before[before.length - 1], c).slice(1) : [c];
+      if (after.length) mid = mid.concat(SP().hexLine(c, after[0]).slice(1, -1));
+      d.ghost = before.concat(mid, after); d.target = c;
+      drawOverlay();
+    }
+  }
+  function onUp(){
+    if (!S.on) return;
+    const d = S.drag; S.drag = null;
+    if (S.stroke){ S.stroke = null; clearTimeout(S.flushT); S.flushT = null; SD().flushOverrides(); }
+    if (S.held){ S.held = false; if (window.GCCMapLayers && GCCMapLayers.endStep) GCCMapLayers.endStep(); }
+    if (d && d.mode === 'move' && d.target){ label2('Move a point'); SP().moveCell(S.path, d.index, d.target.Q, d.target.R); }
+    if (d && S.tab === 'paths' && !d.moved) pathClick(d.start);
+    if (d && d.moved && S.tab === 'paths') setTimeout(render, 0);
+    drawOverlay();
+  }
+  function holdStep(){ if (!S.held && window.GCCMapLayers && GCCMapLayers.beginStep){ GCCMapLayers.beginStep(); S.held = true; } }
+  function beginStroke(){
+    S.stroke = true;
+    label2(S.tab === 'paint' ? (S.terrain ? `Paint ${label(S.terrain)}` : 'Reset cells')
+      : S.tab === 'lakes' ? `${S.lakeTool === 'add' ? 'Add to' : 'Remove from'} ${(SD().getLake(S.lake) || {}).name || 'lake'}`
+      : `${S.regionTool === 'add' ? 'Add to' : 'Remove from'} ${(SD().getRegion(S.region) || {}).name || 'region'}`);
+    holdStep();
+  }
+  function pathClick(c){
+    if (S.pathMode === 'draw' && S.path){ extendTo(c); render(); return; }
+    if (S.pathMode === 'split' && S.path){ splitAt(c); return; }
+    if (S.pathMode === 'join' && S.path){ joinAt(c); return; }
+    // pick the path at this cell, cycling through several
+    const ids = SP().pathsAtCell(c.Q, c.R).map(id => typeof id === 'string' ? id : id.id);
+    if (!ids.length){ if (S.path){ S.path = null; render(); } return; }
+    const at = ids.indexOf(S.path);
+    S.path = ids[(at + 1) % ids.length]; render();
+  }
+  function onClick(ev){ if (S.on && !ev.target.closest('.hs-cellcard')){ ev.stopImmediatePropagation(); ev.preventDefault(); } }
+  function onKey(ev){
+    if (!S.on) return;
+    const t = ev.target, tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (ev.key === 'Escape' && (S.pathMode || S.pick || S.card)){ S.pathMode = null; S.pick = false; closeCard(); render(); ev.stopImmediatePropagation(); ev.preventDefault(); }
+    else if ((ev.key === 'p' || ev.key === 'P') && !ev.ctrlKey && !ev.metaKey && S.tab === 'paint'){ S.pick = !S.pick; render(); }
+  }
+  function attach(){
+    const wrap = document.getElementById('map-wrap');
+    if (!wrap){ setTimeout(attach, 200); return; }
+    wrap.addEventListener('mousedown', onDown, true);
+    wrap.addEventListener('click', onClick, true);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    document.addEventListener('keydown', onKey, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach); else attach();
+
+  // Subhex data changed (undo, pull, another tool): refresh the list and overlay.
+  let refreshT = null;
+  window.addEventListener('gcc-subhex-changed', () => {
+    if (!S.on) return;
+    clearTimeout(refreshT);
+    refreshT = setTimeout(() => {
+      if (S.path && !SP().getPath(S.path)) S.path = null;
+      if (S.lake && !SD().getLake(S.lake)) S.lake = null;
+      if (S.region && !SD().getRegion(S.region)) S.region = null;
+      if (!S.drag && document.activeElement?.closest?.('#he-sub') == null) render(); else drawOverlay();
+    }, 200);
+  });
+
+  // Called by gcc-hex-edit.js when the editor opens/closes or the map switches scale.
+  function setOn(on){
+    if (S.on === !!on) return;
+    S.on = !!on;
+    if (!S.on){ closeCard(); S.drag = null; S.pathMode = null; S.hover = null; }
+    if (S.on) render(); else drawOverlay();
+  }
+  // Panning and zooming move the cells under the overlay: redraw it, and refresh the "in view" lists.
+  let viewT = null;
+  function viewChanged(){ if (!S.on) return; drawOverlay(); clearTimeout(viewT); viewT = setTimeout(() => { if (!S.drag && document.activeElement?.closest?.('#he-sub') == null) render(); }, 300); }
+
+  window.GCCSubhexEdit = { mount, setOn, active, viewChanged, render };
+})();
