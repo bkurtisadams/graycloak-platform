@@ -1,5 +1,17 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v26 adds AD&D/OSRIC travelling parties (Dec 2026):
+//   campaigns/{id}/parties/{partyId} — one or more PCs travelling together
+//     under a leader. A player forms one with his own PC, joins with his own
+//     PC (invited, standing in the same subhex, nobody travelling), leaves
+//     with his own PC, and only the leader passes the crown. When the leader
+//     leaves, the crown goes to the earliest joiner (roster order). Travel,
+//     position and activity fields belong to the trusted runtime.
+//   campaigns/{id}/parties/{partyId}/invites/{actorId} — the leader's
+//     invitation; deleted by the leader or the invited PC's owner.
+//   campaigns/{id}/partyMembers/{actorId} — one per PC in a party, so a PC
+//     is never in two parties at once. Written in the same batch as the join
+//     or leave it records.
 // v25 adds mapSubhex (the players' copy of the subhex layer: read by any signed-in player, written by a GM).
 // v24 adds mapLayers (the published world-map edits, read by any signed-in player, written by a GM) and
 //   mapDrafts (the GM's autosaved working copy, GM only).
@@ -141,6 +153,159 @@ service cloud.firestore {
         ]);
     }
 
+    // ── AD&D/OSRIC parties (v26) ───────────────────────────────
+    function partyPath(cid, pid) {
+      return /databases/$(database)/documents/campaigns/$(cid)/parties/$(pid);
+    }
+
+    function partySeatPath(cid, actorId) {
+      return /databases/$(database)/documents/campaigns/$(cid)/partyMembers/$(actorId);
+    }
+
+    function partyInvitePath(cid, pid, actorId) {
+      return /databases/$(database)/documents/campaigns/$(cid)/parties/$(pid)/invites/$(actorId);
+    }
+
+    function adndActor(actorId) {
+      return get(/databases/$(database)/documents/characters/$(actorId)).data;
+    }
+
+    // The campaign's owner, a GM, or a player on its roster.
+    function isPartyViewer(cid) {
+      return isAuthed()
+        && (isCampaignOwner(cid)
+            || isGM()
+            || exists(/databases/$(database)/documents/campaigns/$(cid)/players/$(request.auth.uid)));
+    }
+
+    // A PC the caller owns, in this campaign, placed in the world, and not
+    // reserved by a travel or rest activity.
+    function isOwnIdleActor(cid, actorId) {
+      return actorId is string
+        && exists(/databases/$(database)/documents/characters/$(actorId))
+        && adndActor(actorId).get('ownerUid', '') == request.auth.uid
+        && adndActor(actorId).get('campaignId', '') == cid
+        && adndActor(actorId).get('runtime', {}).get('activityId', null) == null
+        && adndActor(actorId).get('currentLocation', {}).get('subHexCoord', null) != null;
+    }
+
+    function sameSubhex(a, b) {
+      return adndActor(a).get('currentLocation', {}).get('subHexCoord', null)
+          == adndActor(b).get('currentLocation', {}).get('subHexCoord', null);
+    }
+
+    // The batch also creates this PC's seat, naming this party.
+    function claimsPartySeat(cid, actorId, pid) {
+      return !exists(partySeatPath(cid, actorId))
+        && existsAfter(partySeatPath(cid, actorId))
+        && getAfter(partySeatPath(cid, actorId)).data.get('partyId', '') == pid;
+    }
+
+    function stampOk(data, field) {
+      return !(field in data) || data[field] == request.time;
+    }
+
+    function validPartyCreate(cid, pid) {
+      return isAuthed()
+        && request.resource.data.keys().hasOnly([
+          'documentType', 'campaignId', 'leader', 'roster', 'members', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.documentType == 'party'
+        && request.resource.data.campaignId == cid
+        && request.resource.data.leader is string
+        && request.resource.data.roster is list
+        && request.resource.data.roster.size() == 1
+        && request.resource.data.roster[0] == request.resource.data.leader
+        && request.resource.data.members is map
+        && request.resource.data.members.size() == 1
+        && request.resource.data.members.get(request.resource.data.leader, '') == request.auth.uid
+        && stampOk(request.resource.data, 'createdAt')
+        && stampOk(request.resource.data, 'updatedAt')
+        && isOwnIdleActor(cid, request.resource.data.leader)
+        && claimsPartySeat(cid, request.resource.data.leader, pid);
+    }
+
+    // Browser updates touch only the roster, members, leader and updatedAt.
+    function partyClientUpdateOnly() {
+      return isAuthed()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['leader', 'roster', 'members', 'updatedAt'])
+        && stampOk(request.resource.data, 'updatedAt');
+    }
+
+    function partyIsIdle() {
+      return resource.data.get('activityId', null) == null;
+    }
+
+    // Join: the caller's own invited PC, standing where the leader stands, is
+    // appended to the roster; the leader is unchanged.
+    function validPartyJoin(cid, pid) {
+      return partyIsIdle()
+        && request.resource.data.roster.size() == resource.data.roster.size() + 1
+        && partyJoinOk(cid, pid, request.resource.data.roster[request.resource.data.roster.size() - 1]);
+    }
+
+    function partyJoinOk(cid, pid, joiner) {
+      return !(joiner in resource.data.members)
+        && request.resource.data.roster == resource.data.roster.concat([joiner])
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([joiner])
+        && request.resource.data.members.get(joiner, '') == request.auth.uid
+        && request.resource.data.leader == resource.data.leader
+        && isOwnIdleActor(cid, joiner)
+        && sameSubhex(joiner, resource.data.leader)
+        && exists(partyInvitePath(cid, pid, joiner))
+        && claimsPartySeat(cid, joiner, pid);
+    }
+
+    // Leave: the caller takes his own PC out. If that PC led, the crown goes
+    // to the earliest joiner still in the party (roster[0]). The last PC
+    // out disbands the party instead (delete).
+    function validPartyLeave(cid) {
+      return partyIsIdle()
+        && request.resource.data.roster.size() >= 1
+        && request.resource.data.roster.size() == resource.data.roster.size() - 1
+        && partyLeaver(cid, resource.data.roster.removeAll(request.resource.data.roster));
+    }
+
+    function partyLeaver(cid, gone) {
+      return gone.size() == 1 && partyLeaveOk(cid, gone[0]);
+    }
+
+    function partyLeaveOk(cid, actorId) {
+      return resource.data.members.get(actorId, '') == request.auth.uid
+        && request.resource.data.roster == resource.data.roster.removeAll([actorId])
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([actorId])
+        && !(actorId in request.resource.data.members)
+        && ((resource.data.leader == actorId
+               && request.resource.data.leader == request.resource.data.roster[0])
+            || (resource.data.leader != actorId
+               && request.resource.data.leader == resource.data.leader))
+        && !existsAfter(partySeatPath(cid, actorId));
+    }
+
+    // Only the leader's player passes the crown, to another PC in the party.
+    function validPartyHandOff() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leader', 'updatedAt'])
+        && resource.data.members.get(resource.data.leader, '') == request.auth.uid
+        && request.resource.data.leader in resource.data.members
+        && request.resource.data.leader != resource.data.leader;
+    }
+
+    // The last PC's player disbands the party, freeing his seat in the batch.
+    function validPartyDisband(cid) {
+      return isAuthed()
+        && partyIsIdle()
+        && resource.data.roster.size() == 1
+        && resource.data.members.get(resource.data.roster[0], '') == request.auth.uid
+        && !existsAfter(partySeatPath(cid, resource.data.roster[0]));
+    }
+
+    function isPartyLeaderPlayer(cid, pid) {
+      return exists(partyPath(cid, pid))
+        && get(partyPath(cid, pid)).data.members.get(get(partyPath(cid, pid)).data.leader, '')
+           == request.auth.uid;
+    }
+
     // ── User-private synced data ───────────────────────────────
     match /users/{userId}/data/{document=**} {
       allow read, write: if isAuthed() && request.auth.uid == userId;
@@ -184,6 +349,54 @@ service cloud.firestore {
         allow delete: if isAuthed()
           && get(/databases/$(database)/documents/campaigns/$(campaignId)).data.ownerUid
              == request.auth.uid;
+      }
+
+      // AD&D/OSRIC travelling parties (v26). See the helpers above.
+      match /parties/{partyId} {
+        allow read: if isPartyViewer(campaignId);
+        allow create: if validPartyCreate(campaignId, partyId);
+        allow update: if partyClientUpdateOnly()
+          && (validPartyJoin(campaignId, partyId)
+              || validPartyLeave(campaignId)
+              || validPartyHandOff());
+        allow delete: if isCampaignOwner(campaignId) || isGM()
+          || validPartyDisband(campaignId);
+
+        match /invites/{actorId} {
+          allow read: if isPartyViewer(campaignId);
+          allow create: if isAuthed()
+            && isPartyLeaderPlayer(campaignId, partyId)
+            && !(actorId in get(partyPath(campaignId, partyId)).data.members)
+            && exists(/databases/$(database)/documents/characters/$(actorId))
+            && adndActor(actorId).get('campaignId', '') == campaignId
+            && request.resource.data.keys().hasOnly(['by', 'at'])
+            && request.resource.data.by == request.auth.uid
+            && stampOk(request.resource.data, 'at');
+          allow update: if false;
+          allow delete: if isAuthed()
+            && (isCampaignOwner(campaignId) || isGM()
+                || isPartyLeaderPlayer(campaignId, partyId)
+                || (exists(/databases/$(database)/documents/characters/$(actorId))
+                    && adndActor(actorId).get('ownerUid', '') == request.auth.uid));
+        }
+      }
+
+      // One seat per PC in a party, so no PC is in two parties at once.
+      match /partyMembers/{actorId} {
+        allow read: if isPartyViewer(campaignId);
+        allow create: if isAuthed()
+          && request.resource.data.keys().hasOnly(['partyId', 'uid'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.partyId is string
+          && existsAfter(partyPath(campaignId, request.resource.data.partyId))
+          && getAfter(partyPath(campaignId, request.resource.data.partyId)).data
+               .get('members', {}).get(actorId, '') == request.auth.uid;
+        allow update: if false;
+        allow delete: if isCampaignOwner(campaignId) || isGM()
+          || (isAuthed()
+              && resource.data.uid == request.auth.uid
+              && (!existsAfter(partyPath(campaignId, resource.data.partyId))
+                  || !(actorId in getAfter(partyPath(campaignId, resource.data.partyId)).data.get('members', {}))));
       }
 
       // Table feed: dice rolls + chat messages.

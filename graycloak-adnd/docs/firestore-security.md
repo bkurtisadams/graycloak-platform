@@ -50,6 +50,28 @@ Trusted Admin writes may update them because server SDKs bypass Security Rules.
 
 Player-side character deletion is also disabled. Campaign owners and GMs retain delete authority for now.
 
+## Parties (rules v26)
+
+A party is one or more PCs travelling together, plus each PC's own henchmen and hirelings (which stay on their PC, not on the party). It lives at `campaigns/{campaignId}/parties/{partyId}`:
+
+- `documentType: 'party'`, `campaignId`
+- `leader` — the leading PC's actor id
+- `roster` — member actor ids in join order; `roster[0]` is the heir
+- `members` — actor id → owning player uid
+- `createdAt`, `updatedAt` — `request.time` when present
+
+Browser writes, each checked by the rules:
+
+- **Form** — your own PC (in this campaign, placed in the world, not travelling or resting) as the only member and leader.
+- **Invite** — the leader's player creates `parties/{partyId}/invites/{actorId}` for a PC of this campaign. The leader or the invited PC's owner deletes it.
+- **Join** — your own invited PC, in the leader's subhex, is appended to the roster. The party must not be travelling.
+- **Leave** — your own PC is taken out. If it led, `leader` must become the new `roster[0]` (the earliest joiner). The party must not be travelling. The last PC out deletes the party instead.
+- **Pass the crown** — only the leader's player sets `leader` to another member.
+
+Each form, join and leave carries `campaigns/{campaignId}/partyMembers/{actorId}` (`partyId`, `uid`) in the same batch, created on the way in and deleted on the way out, so a PC is never in two parties.
+
+Every other party field (`activityId`, position, travel state) is written only by the trusted runtime. The campaign owner and GMs may delete any party or seat. The campaign owner, GMs and players on the campaign roster read parties.
+
 ## Activities and events
 
 Top-level `activities/{id}` and `events/{id}` are denied to client SDKs for both reads and writes. They are currently internal authoritative-runtime collections. Player-safe views can be added later as purpose-built projections rather than exposing the raw event ledger.
