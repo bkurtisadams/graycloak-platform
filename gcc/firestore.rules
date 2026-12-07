@@ -1,5 +1,7 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v31: the campaign's GM (its owner, or a platform GM) may act for any party in the campaign — move it, pass its
+//   crown, change who is in it, update any member's card, invite, and write to its log for one of its members.
 // v30 adds campaign henchmen: campaigns/{id}/henchmen/{charId} — a henchman's full sheet, published by the
 //   campaign's GM with the PC it serves (of) and that PC's player (uid). The campaign reads it; the GM writes
 //   it; the master's player may write back only the sheet (and its revision), so play in the game reaches the
@@ -334,6 +336,20 @@ service cloud.firestore {
         && request.resource.data.get('rested', 0) >= resource.data.get('rested', 0);
     }
 
+    // The campaign's GM acts for any party: any browser-written field, as long as the leader is a member and the
+    // party keeps a date.
+    function validPartyGMEdit(cid) {
+      return (isCampaignOwner(cid) || isGM())
+        && request.resource.data.roster is list
+        && request.resource.data.roster.size() >= 1
+        && request.resource.data.members is map
+        && request.resource.data.leader in request.resource.data.members
+        && validPartyClock(request.resource.data.get('clock', null))
+        && (request.resource.data.get('journey', null) == null || request.resource.data.journey is map)
+        && (request.resource.data.get('plan', null) == null || request.resource.data.plan is map)
+        && request.resource.data.get('rested', 0) is number;
+    }
+
     // The last PC's player disbands the party, freeing his seat in the batch.
     function validPartyDisband(cid) {
       return isAuthed()
@@ -414,7 +430,8 @@ service cloud.firestore {
           && (validPartyJoin(campaignId, partyId)
               || validPartyLeave(campaignId)
               || validPartyHandOff()
-              || validPartyMove());
+              || validPartyMove()
+              || validPartyGMEdit(campaignId));
         allow delete: if isCampaignOwner(campaignId) || isGM()
           || validPartyDisband(campaignId);
 
@@ -423,7 +440,7 @@ service cloud.firestore {
           allow read: if isPartyViewer(campaignId);
           allow create: if isAuthed()
             && validCharId(charId)
-            && isPartyLeaderPlayer(campaignId, partyId)
+            && (isPartyLeaderPlayer(campaignId, partyId) || isCampaignOwner(campaignId) || isGM())
             && !(charId in get(partyPath(campaignId, partyId)).data.members)
             && request.resource.data.keys().hasOnly(['by', 'uid', 'name', 'at'])
             && request.resource.data.by == request.auth.uid
@@ -455,7 +472,8 @@ service cloud.firestore {
             && exists(partyPath(campaignId, partyId))
             && charId in get(partyPath(campaignId, partyId)).data.members
             && (get(partyPath(campaignId, partyId)).data.members.get(charId, '') == request.auth.uid
-                || isPartyLeaderPlayer(campaignId, partyId));
+                || isPartyLeaderPlayer(campaignId, partyId)
+                || isCampaignOwner(campaignId) || isGM());
           allow delete: if isAuthed()
             && (resource.data.uid == request.auth.uid
                 || isCampaignOwner(campaignId) || isGM()
@@ -475,8 +493,10 @@ service cloud.firestore {
             && request.resource.data.text.size() <= 500
             && request.resource.data.ts is number
             && exists(partyPath(campaignId, partyId))
-            && get(partyPath(campaignId, partyId)).data.members
-                 .get(request.resource.data.get('charId', ''), '') == request.auth.uid;
+            && (get(partyPath(campaignId, partyId)).data.members
+                  .get(request.resource.data.get('charId', ''), '') == request.auth.uid
+                || ((isCampaignOwner(campaignId) || isGM())
+                    && request.resource.data.get('charId', '') in get(partyPath(campaignId, partyId)).data.members));
           allow update: if false;
           allow delete: if isCampaignOwner(campaignId) || isGM();
         }

@@ -9,6 +9,7 @@
 // and chat) takes entries only from members, as themselves.
 // v29: a card may carry a short sheet; the leader records days rested, never lower; the roster lists the campaign's
 // characters with the player each invitation would go to.
+// v31: the campaign's GM acts for any party — moves it, passes its crown, updates cards, writes its log.
 // v30: campaign henchmen — the GM publishes a henchman's sheet; only the master's player writes it back, sheet only.
 //
 // Requires the emulator (test-rules.bat starts it). Skipped when it is not running, so `npm test` still passes.
@@ -226,6 +227,24 @@ test('AD&D party rules', { skip: available ? false : `Firestore emulator not ans
     await assertFails(bob.doc(first).update({ text: 'changed' }));
     await assertFails(bob.doc(first).delete());
     await assertSucceeds(gm.doc(first).delete());
+  });
+
+  await t.test('the campaign\'s GM acts for any party; other players still cannot', async () => {
+    const gmP = as(GM);
+    await assertSucceeds(gmP.move(CAMP, pid, { plan: { to: '60,30', toName: 'Dyvers' } }));
+    await assertSucceeds(gmP.move(CAMP, pid, { plan: null, at: { hex: '41,30' } }));
+    await assertSucceeds(gmP.passLead(CAMP, pid, BRAM));
+    await assertSucceeds(gmP.passLead(CAMP, pid, ALDRIC));
+    await assertSucceeds(gmP.setCard(CAMP, pid, BRAM, { name: 'Bram', hp: 6, hpMax: 9, move: 6 }));
+    assert.equal((await gmP.load(CAMP, pid)).cards[BRAM].uid, BOB);           // still Bob's card
+    await assertSucceeds(gmP.say(CAMP, pid, ALDRIC, 'Aldric', 'The GM speaks for Aldric.', 'note'));
+    await assertFails(gmP.say(CAMP, pid, CORA, 'Cora', 'Not a member', 'note'));
+    await assertFails(gm.doc(party()).update({ leader: 'nobody' }));          // the leader must be a member
+    await assertFails(as(CAROL).move(CAMP, pid, { plan: { to: '1,1' } }));
+    await env.withSecurityRulesDisabled(async (ctx) => {                      // tidy the log for the later count
+      const db = ctx.firestore(), qs = await db.collection(`${party()}/log`).get();
+      await Promise.all(qs.docs.map(x => x.ref.delete()));
+    });
   });
 
   await t.test('on a journey nobody joins or leaves; the crown can still pass', async () => {

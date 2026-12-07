@@ -1,4 +1,5 @@
-// adnd-party.js v0.3.0 — 2026-12-07
+// adnd-party.js v0.3.1 — 2026-12-07
+// v0.3.1: setCard keeps the player the card already names (a GM refreshing a member's card no longer claims it).
 // v0.3.0: the campaign roster for invitations, a party's open invitations, clearing ready flags (leader), days rested.
 // v0.2.2: ready() also polls for the Firestore SDK (another script may have started loading it) and gives up after 15 s.
 // v0.2.1: campaignOf() finds a character's campaign from the campaign rosters (AD&D characters rarely carry _campaign).
@@ -343,7 +344,10 @@ const ADNDParty = (function(){
 
   async function setCard(campId, partyId, charId, card, ownerUid){
     const { d, uid } = need();
-    await cardRef(d, campId, partyId, charId).set(cardData(card, ownerUid || uid), { merge: true });
+    const ref = cardRef(d, campId, partyId, charId);
+    let owner = ownerUid;
+    if (!owner){ const s = await ref.get(); owner = exists(s) && s.data().uid ? s.data().uid : uid; }
+    await ref.set(cardData(card, owner), { merge: true });
   }
 
   // Ready to go, or asking the party to wait (one clears the other).
