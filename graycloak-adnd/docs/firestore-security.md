@@ -50,27 +50,38 @@ Trusted Admin writes may update them because server SDKs bypass Security Rules.
 
 Player-side character deletion is also disabled. Campaign owners and GMs retain delete authority for now.
 
-## Parties (rules v26)
+## Parties (rules v27)
 
-A party is one or more PCs travelling together, plus each PC's own henchmen and hirelings (which stay on their PC, not on the party). It lives at `campaigns/{campaignId}/parties/{partyId}`:
+The GCC AD&D game keeps each PC in its player's own store, not as a world-bound `characters/` Actor, so a party names its PCs by GCC character id and binds each to the player who joined with it. The leader's browser drives travel (`gcc/adnd-party.js`); members' pages follow the party document.
+
+`campaigns/{campaignId}/parties/{partyId}`:
 
 - `documentType: 'party'`, `campaignId`
-- `leader` — the leading PC's actor id
-- `roster` — member actor ids in join order; `roster[0]` is the heir
-- `members` — actor id → owning player uid
-- `createdAt`, `updatedAt` — `request.time` when present
+- `leader` — the leading PC's character id
+- `roster` — member character ids in join order; `roster[0]` is the heir
+- `members` — character id → player uid
+- `at` — where the party is (map), written by the leader
+- `clock.abs` — the party's date in absolute minutes; only moves forward
+- `journey` — the journey under way (map), or absent/null when idle
 
 Browser writes, each checked by the rules:
 
-- **Form** — your own PC (in this campaign, placed in the world, not travelling or resting) as the only member and leader.
-- **Invite** — the leader's player creates `parties/{partyId}/invites/{actorId}` for a PC of this campaign. The leader or the invited PC's owner deletes it.
-- **Join** — your own invited PC, in the leader's subhex, is appended to the roster. The party must not be travelling.
-- **Leave** — your own PC is taken out. If it led, `leader` must become the new `roster[0]` (the earliest joiner). The party must not be travelling. The last PC out deletes the party instead.
+- **Form** — a player of the campaign, with his PC as the only member and leader, and a date.
+- **Invite** — the leader's player creates `invites/{charId}` naming the player (`uid`) who may bring that PC. That player, the leader or the GM deletes it.
+- **Join** — the invited player appends that PC. If its date is later, the party's date moves up to it (the later date wins). Nothing else changes.
+- **Leave** — a player takes his own PC out. If it led, `leader` must become the new `roster[0]` (the earliest joiner). The last PC out deletes the party.
 - **Pass the crown** — only the leader's player sets `leader` to another member.
+- **Move** — only the leader's player writes `at`, `clock` and `journey`.
 
-Each form, join and leave carries `campaigns/{campaignId}/partyMembers/{actorId}` (`partyId`, `uid`) in the same batch, created on the way in and deleted on the way out, so a PC is never in two parties.
+A party with a `journey` takes no joins or leaves; the crown can still pass.
 
-Every other party field (`activityId`, position, travel state) is written only by the trusted runtime. The campaign owner and GMs may delete any party or seat. The campaign owner, GMs and players on the campaign roster read parties.
+`parties/{partyId}/cards/{charId}` carries what the party frames and the slowest-member pace need (`uid`, `name`, `race`, `cls`, `level`, `hp`, `hpMax`, `ac`, `move`, `followers`, `status`). The PC's player writes it; the leader may update it (he runs away players' PCs); its `uid` never changes.
+
+Each form, join and leave carries `campaigns/{campaignId}/partyMembers/{charId}` (`partyId`, `uid`) in the same batch, so a PC is never in two parties.
+
+The campaign owner and GMs may delete any party, card or seat. The campaign owner, GMs and players on the campaign roster read parties, cards and invites.
+
+Trust: character ids cannot be checked against the private stores they come from, so the invitation (which names the player) is what binds a PC to its player. Cards are self-reported, as the rest of the GCC game is.
 
 ## Activities and events
 

@@ -1,30 +1,30 @@
-// adnd-party-rules.test.mjs — AD&D/OSRIC travelling parties, rules v26 (Dec 2026)
+// adnd-party-rules.test.mjs — AD&D/OSRIC travelling parties, rules v27 (Dec 2026)
 //
-// campaigns/{id}/parties/{partyId} against the Firestore emulator. What matters:
-// a player forms, joins and leaves only with his own PC; a join needs the
-// leader's invitation, the same subhex and nobody travelling; only the leader
-// passes the crown; a leader who leaves hands it to the earliest joiner; a PC
-// is never in two parties; travel, position and activity stay the runtime's.
+// campaigns/{id}/parties against the Firestore emulator, driven through gcc/adnd-party.js where a browser would be.
+// What matters: members are GCC character ids bound to the player who joined with them; a join needs the leader's
+// invitation naming that player; the later date wins on joining; only the leader passes the crown or moves the party;
+// the date never runs backwards; a party on a journey takes no joins or leaves; a leader who leaves hands the crown
+// to the earliest joiner; a PC is never in two parties; each member's card is written by its player or the leader.
 //
-// Requires the emulator (test-rules.bat starts it). Skipped when it is not
-// running, so `npm test` still passes.
+// Requires the emulator (test-rules.bat starts it). Skipped when it is not running, so `npm test` still passes.
 
 import test from 'node:test';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 
+const P = createRequire(import.meta.url)('../../gcc/adnd-party.js');
 const RULES = fs.readFileSync(fileURLToPath(new URL('../firestore.rules', import.meta.url)), 'utf8');
 const PROJECT_ID = 'graycloaks-campaign-corner';
 const HOST = '127.0.0.1';
 const PORT = 8080;
 
 const GM = 'uid-gm', KURT = 'uid-kurt', BOB = 'uid-bob', CAROL = 'uid-carol', OUTSIDER = 'uid-outsider';
-const CAMP = 'camp-gw', OTHER_CAMP = 'camp-other';
-const P = 'party-1';
-const party = `campaigns/${CAMP}/parties/${P}`;
-const seat = a => `campaigns/${CAMP}/partyMembers/${a}`;
-const invite = (a, pid = P) => `campaigns/${CAMP}/parties/${pid}/invites/${a}`;
+const CAMP = 'camp-gw';
+const ALDRIC = 'gcc-aldric', BRAM = 'gcc-bram', CORA = 'gcc-cora', DORN = 'gcc-dorn';
+const DAY = 1440;
 
 async function emulatorRunning() {
   try {
@@ -38,174 +38,167 @@ async function emulatorRunning() {
 }
 const available = await emulatorRunning();
 
-const pc = (ownerUid, at, extra = {}) => Object.assign({
-  documentType: 'actor', type: 'character', ownerUid, campaignId: CAMP,
-  currentLocation: { subHexCoord: at },
-  runtime: { lastResolvedTick: 100, availableAtTick: 100, activityId: null },
-}, extra);
-
-// The browser's batches: the party change and the PC's seat travel together.
-function form(db, pid, actorId, uid, extra = {}) {
-  const b = db.batch();
-  b.set(db.doc(`campaigns/${CAMP}/parties/${pid}`), Object.assign({
-    documentType: 'party', campaignId: CAMP, leader: actorId, roster: [actorId], members: { [actorId]: uid },
-  }, extra));
-  b.set(db.doc(seat(actorId)), { partyId: pid, uid });
-  return b.commit();
-}
-
-function join(db, before, actorId, uid, { withSeat = true } = {}) {
-  const b = db.batch();
-  b.update(db.doc(party), {
-    roster: before.roster.concat([actorId]),
-    members: Object.assign({}, before.members, { [actorId]: uid }),
-  });
-  if (withSeat) b.set(db.doc(seat(actorId)), { partyId: P, uid });
-  return b.commit();
-}
-
-function leave(db, before, actorId, leader, { freeSeat = true } = {}) {
-  const roster = before.roster.filter(a => a !== actorId);
-  const members = Object.assign({}, before.members);
-  delete members[actorId];
-  const b = db.batch();
-  b.update(db.doc(party), { roster, members, leader });
-  if (freeSeat) b.delete(db.doc(seat(actorId)));
-  return b.commit();
-}
-
 test('AD&D party rules', { skip: available ? false : `Firestore emulator not answering on ${HOST}:${PORT}` }, async (t) => {
   const env = await initializeTestEnvironment({ projectId: PROJECT_ID, firestore: { rules: RULES, host: HOST, port: PORT } });
   await env.clearFirestore();
-
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.doc(`campaigns/${CAMP}`).set({ ownerUid: GM, system: 'adnd' });
     for (const uid of [KURT, BOB, CAROL]) await db.doc(`campaigns/${CAMP}/players/${uid}`).set({ joinedAt: 1 });
-    await db.doc('characters/aldric').set(pc(KURT, [10, 20]));
-    await db.doc('characters/bram').set(pc(BOB, [10, 20]));
-    await db.doc('characters/cora').set(pc(CAROL, [10, 20]));
-    await db.doc('characters/dorn').set(pc(BOB, [40, 40]));                     // somewhere else
-    await db.doc('characters/ellis').set(pc(KURT, [10, 20], {                    // on the road
-      runtime: { lastResolvedTick: 100, availableAtTick: 400, activityId: 'act-ellis' },
-    }));
-    await db.doc('characters/tobin').set(pc(KURT, [10, 20], { campaignId: OTHER_CAMP }));
-    await db.doc('characters/unplaced').set(pc(KURT, null, { currentLocation: {} }));
   });
 
-  const as = uid => env.authenticatedContext(uid).firestore();
-  const kurt = as(KURT), bob = as(BOB), carol = as(CAROL), gm = as(GM), outsider = as(OUTSIDER);
+  const dbs = {};
+  const raw = uid => (dbs[uid] = dbs[uid] || env.authenticatedContext(uid).firestore());
+  const as = uid => { P.useDb(raw(uid), uid); return P; };
   const nobody = env.unauthenticatedContext().firestore();
+  const kurt = raw(KURT), bob = raw(BOB), carol = raw(CAROL), gm = raw(GM), outsider = raw(OUTSIDER);
+  let pid = null;
+  const party = () => `campaigns/${CAMP}/parties/${pid}`;
+  const seat = id => `campaigns/${CAMP}/partyMembers/${id}`;
+  const card = id => `${party()}/cards/${id}`;
+  const invite = id => `${party()}/invites/${id}`;
   const now = async () => {
-    let data;
-    await env.withSecurityRulesDisabled(async (ctx) => { data = (await ctx.firestore().doc(party).get()).data(); });
+    let data = null;
+    await env.withSecurityRulesDisabled(async (ctx) => { const s = await ctx.firestore().doc(party()).get(); data = s.exists ? s.data() : null; });
     return data;
   };
-  const serverSet = async (path, data) => env.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc(path).set(data, { merge: true }); });
+  const aldricCard = { name: 'Aldric', cls: 'fighter', level: 3, hp: 22, hpMax: 22, move: 9, followers: [{ name: 'Wat', kind: 'porter', move: 12, hp: 3 }] };
 
-  await t.test('forming a party: only with your own idle, placed PC in this campaign, seat and all', async () => {
-    await assertFails(form(kurt, 'p-x', 'bram', KURT));                       // Bob's PC
-    await assertFails(form(kurt, 'p-x', 'tobin', KURT));                      // another campaign
-    await assertFails(form(kurt, 'p-x', 'ellis', KURT));                      // travelling
-    await assertFails(form(kurt, 'p-x', 'unplaced', KURT));                   // not in the world
-    await assertFails(form(kurt, 'p-x', 'aldric', KURT, { activityId: 'fake' }));         // runtime field
-    await assertFails(form(kurt, 'p-x', 'aldric', KURT, { location: { subHexCoord: [1, 1] } }));
-    await assertFails(kurt.doc(`campaigns/${CAMP}/parties/p-x`).set({            // no seat in the batch
-      documentType: 'party', campaignId: CAMP, leader: 'aldric', roster: ['aldric'], members: { aldric: KURT },
-    }));
-    await assertFails(kurt.doc(seat('aldric')).set({ partyId: P, uid: KURT })); // a seat with no party
-    await assertSucceeds(form(kurt, P, 'aldric', KURT));
-    await assertFails(form(kurt, 'p-2', 'aldric', KURT));                     // already in a party
+  await t.test('forming a party: a campaign player, his PC as leader, a date, and the seat in the same batch', async () => {
+    P.useDb(outsider, OUTSIDER);
+    await assertFails(P.form(CAMP, 'gcc-stranger', { clockAbs: 100 * DAY }));
+    const bad = (extra) => kurt.doc(`campaigns/${CAMP}/parties/p-x`).set(Object.assign({
+      documentType: 'party', campaignId: CAMP, leader: ALDRIC, roster: [ALDRIC], members: { [ALDRIC]: KURT }, clock: { abs: 1 },
+    }, extra));
+    await assertFails(bad({}));                                                   // no seat in the batch
+    const b1 = kurt.batch();
+    b1.set(kurt.doc(`campaigns/${CAMP}/parties/p-x`), { documentType: 'party', campaignId: CAMP, leader: ALDRIC, roster: [ALDRIC], members: { [ALDRIC]: KURT } });
+    b1.set(kurt.doc(seat(ALDRIC)), { partyId: 'p-x', uid: KURT });
+    await assertFails(b1.commit());                                               // no date
+    const b2 = kurt.batch();
+    b2.set(kurt.doc(`campaigns/${CAMP}/parties/p-x`), { documentType: 'party', campaignId: CAMP, leader: ALDRIC, roster: [ALDRIC], members: { [ALDRIC]: KURT }, clock: { abs: 1 }, journey: { to: '1,1' } });
+    b2.set(kurt.doc(seat(ALDRIC)), { partyId: 'p-x', uid: KURT });
+    await assertFails(b2.commit());                                               // born travelling
+    await assertFails(kurt.doc(seat(ALDRIC)).set({ partyId: 'p-x', uid: KURT })); // a seat with no party
+    pid = await assertSucceeds(as(KURT).form(CAMP, ALDRIC, { at: { hex: '40,30' }, clockAbs: 100 * DAY, card: aldricCard }));
+    assert.ok(pid);
+    await assertFails(as(KURT).form(CAMP, ALDRIC, { clockAbs: 100 * DAY }));      // already in a party
+    assert.equal(await as(KURT).seatOf(CAMP, ALDRIC), pid);
   });
 
-  await t.test('the campaign can read parties; strangers cannot', async () => {
-    await assertSucceeds(bob.doc(party).get());
-    await assertSucceeds(gm.doc(party).get());
-    await assertSucceeds(bob.doc(seat('aldric')).get());
-    await assertFails(outsider.doc(party).get());
-    await assertFails(nobody.doc(party).get());
+  await t.test('the campaign reads parties and cards; strangers do not', async () => {
+    await assertSucceeds(bob.doc(party()).get());
+    await assertSucceeds(bob.doc(card(ALDRIC)).get());
+    await assertSucceeds(gm.doc(party()).get());
+    await assertFails(outsider.doc(party()).get());
+    await assertFails(outsider.doc(card(ALDRIC)).get());
+    await assertFails(nobody.doc(party()).get());
   });
 
-  await t.test('only the leader invites', async () => {
-    await assertFails(bob.doc(invite('bram')).set({ by: BOB }));
-    await assertFails(kurt.doc(invite('tobin')).set({ by: KURT }));           // another campaign's PC
-    await assertFails(kurt.doc(invite('aldric')).set({ by: KURT }));          // already a member
-    await assertSucceeds(kurt.doc(invite('bram')).set({ by: KURT }));
-    await assertSucceeds(kurt.doc(invite('dorn')).set({ by: KURT }));
+  await t.test('only the leader invites, and only a player of this campaign', async () => {
+    await assertFails(as(BOB).invite(CAMP, pid, BRAM, BOB, 'Bram'));
+    await assertFails(as(KURT).invite(CAMP, pid, 'gcc-x', OUTSIDER, 'X'));
+    await assertFails(as(KURT).invite(CAMP, pid, ALDRIC, KURT, 'Aldric'));        // already a member
+    await assertSucceeds(as(KURT).invite(CAMP, pid, BRAM, BOB, 'Bram'));
+    await assertSucceeds(as(KURT).invite(CAMP, pid, CORA, CAROL, 'Cora'));
+    await assertSucceeds(as(KURT).invite(CAMP, pid, DORN, BOB, 'Dorn'));
+    const mine = await as(BOB).invitesFor(CAMP, [BRAM, DORN]);
+    assert.deepEqual(mine.map(x => x.charId).sort(), [BRAM, DORN]);
   });
 
-  await t.test('joining: your own invited PC, in the same subhex, seat and all', async () => {
-    await assertFails(join(carol, await now(), 'cora', CAROL));                // not invited
-    await assertFails(join(carol, await now(), 'bram', CAROL));                // Bob's PC
-    await assertFails(join(bob, await now(), 'dorn', BOB));                    // invited, but elsewhere
-    await assertFails(join(bob, await now(), 'bram', BOB, { withSeat: false }));
+  await t.test('joining: the invited player with that PC; the later date wins', async () => {
+    await assertFails(as(CAROL).join(CAMP, pid, BRAM, { clockAbs: 100 * DAY }));  // the invitation names Bob
+    await assertFails(as(CAROL).join(CAMP, pid, 'gcc-uninvited', { clockAbs: 100 * DAY }));
     const before = await now();
-    await assertFails(bob.doc(party).update({                                  // pushed in at the front
-      roster: ['bram'].concat(before.roster), members: Object.assign({}, before.members, { bram: BOB }),
-    }));
-    await assertSucceeds(join(bob, await now(), 'bram', BOB));
-    await assertSucceeds(kurt.doc(invite('cora')).set({ by: KURT }));
-    await assertSucceeds(join(carol, await now(), 'cora', CAROL));
+    const rawJoin = (extra, withSeat = true) => {
+      const b = bob.batch();
+      b.update(bob.doc(party()), Object.assign({ roster: before.roster.concat([BRAM]), members: Object.assign({}, before.members, { [BRAM]: BOB }) }, extra));
+      if (withSeat) b.set(bob.doc(seat(BRAM)), { partyId: pid, uid: BOB });
+      return b.commit();
+    };
+    await assertFails(rawJoin({}, false));                                        // no seat
+    await assertFails(rawJoin({ at: { hex: '1,1' } }));                           // moves the party on the way in
+    await assertFails(rawJoin({ clock: { abs: 50 * DAY } }));                     // drags the date back
+    await assertFails(rawJoin({ leader: BRAM }));
+    await assertSucceeds(as(BOB).join(CAMP, pid, BRAM, { clockAbs: 103 * DAY, card: { name: 'Bram', move: 6 } }));
+    const after = await now();
+    assert.deepEqual(after.roster, [ALDRIC, BRAM]);
+    assert.equal(after.clock.abs, 103 * DAY);
+    await assertSucceeds(as(BOB).decline(CAMP, pid, DORN));
   });
 
-  await t.test('invitations: the invitee may decline, a stranger may not', async () => {
-    await assertFails(carol.doc(invite('dorn')).delete());
-    await assertSucceeds(bob.doc(invite('dorn')).delete());
+  await t.test('cards: each player his own; the leader any member\'s; nothing beyond the card', async () => {
+    await assertSucceeds(as(BOB).setCard(CAMP, pid, BRAM, { name: 'Bram', hp: 5, hpMax: 9, move: 6 }));
+    await assertFails(as(CAROL).setCard(CAMP, pid, BRAM, { name: 'Bram', hp: 0 }, BOB));
+    await assertSucceeds(as(KURT).setCard(CAMP, pid, BRAM, { name: 'Bram', hp: 4, hpMax: 9, move: 6 }, BOB));
+    await assertFails(as(KURT).setCard(CAMP, pid, BRAM, { name: 'Bram', hp: 4 }, KURT));  // changes whose card it is
+    await assertFails(bob.doc(card(BRAM)).set({ uid: BOB, name: 'Bram', sheet: { everything: true } }));
+    await assertFails(as(CAROL).setCard(CAMP, pid, CORA, { name: 'Cora' }));        // not a member yet
+    const { cards } = await as(KURT).load(CAMP, pid);
+    assert.deepEqual(P.pace(cards), { move: 6, who: ['Bram'] });
   });
 
-  await t.test('no browser moves the party or reorders it', async () => {
-    await assertFails(kurt.doc(party).update({ location: { subHexCoord: [11, 20] } }));
-    await assertFails(kurt.doc(party).update({ activityId: 'act-1' }));
-    await assertFails(bob.doc(party).update({ roster: ['bram', 'aldric', 'cora'] }));
+  await t.test('only the leader moves the party, and the date only runs forward', async () => {
+    await assertFails(as(BOB).move(CAMP, pid, { at: { hex: '41,30' } }));
+    await assertFails(as(KURT).move(CAMP, pid, { clockAbs: 90 * DAY }));
+    await assertSucceeds(as(KURT).move(CAMP, pid, { at: { hex: '41,30' }, clockAbs: 104 * DAY }));
+    await assertFails(kurt.doc(party()).update({ roster: [BRAM, ALDRIC] }));     // no reordering
+    await assertFails(kurt.doc(party()).update({ campaignId: 'elsewhere' }));
+  });
+
+  await t.test('on a journey nobody joins or leaves; the crown can still pass', async () => {
+    await assertSucceeds(as(KURT).move(CAMP, pid, { journey: { to: '44,31', day: 1 } }));
+    const before = await now();
+    const b = carol.batch();
+    b.update(carol.doc(party()), { roster: before.roster.concat([CORA]), members: Object.assign({}, before.members, { [CORA]: CAROL }) });
+    b.set(carol.doc(seat(CORA)), { partyId: pid, uid: CAROL });
+    await assertFails(b.commit());
+    const l = bob.batch();
+    l.update(bob.doc(party()), { roster: [ALDRIC], members: { [ALDRIC]: KURT } });
+    l.delete(bob.doc(seat(BRAM)));
+    await assertFails(l.commit());
+    await assertSucceeds(as(KURT).passLead(CAMP, pid, BRAM));
+    await assertSucceeds(as(BOB).move(CAMP, pid, { at: { hex: '44,31' }, journey: null, clockAbs: 106 * DAY }));
   });
 
   await t.test('only the leader passes the crown, and only to a member', async () => {
-    await assertFails(bob.doc(party).update({ leader: 'bram' }));
-    await assertFails(kurt.doc(party).update({ leader: 'dorn' }));
-    await assertSucceeds(kurt.doc(party).update({ leader: 'bram' }));
-    await assertFails(kurt.doc(party).update({ leader: 'aldric' }));          // no longer leads
+    await assertFails(as(KURT).passLead(CAMP, pid, ALDRIC));                    // Bram leads now
+    await assertFails(as(BOB).passLead(CAMP, pid, DORN));
+    await assertSucceeds(as(BOB).passLead(CAMP, pid, ALDRIC));
+    await assertSucceeds(as(KURT).passLead(CAMP, pid, BRAM));
   });
 
-  await t.test('nobody joins or leaves while the party travels', async () => {
-    await serverSet(party, { activityId: 'act-1' });
-    await assertFails(leave(carol, await now(), 'cora', 'bram'));
-    await assertSucceeds(bob.doc(party).update({ leader: 'aldric' }));        // the crown can still pass
-    await assertSucceeds(kurt.doc(party).update({ leader: 'bram' }));
-    await env.withSecurityRulesDisabled(async (ctx) => {
-      const db = ctx.firestore();
-      const data = (await db.doc(party).get()).data();
-      delete data.activityId;
-      await db.doc(party).set(data);
-    });
-  });
-
-  await t.test('leaving: only your own PC, seat freed in the same batch', async () => {
-    await assertFails(bob.doc(party).update({ roster: ['bram', 'cora'], members: { bram: BOB, cora: CAROL } })); // Kurt's PC
-    await assertFails(leave(carol, await now(), 'cora', 'bram', { freeSeat: false }));
-    await assertFails(leave(carol, await now(), 'cora', 'cora'));             // grabs the crown on the way out
-    await assertSucceeds(leave(carol, await now(), 'cora', 'bram'));
-  });
-
-  await t.test('a leader who leaves hands the crown to the earliest joiner', async () => {
-    // Roster is aldric, bram; bram leads. Cora rejoins (her invitation still
-    // stands) so there is a wrong heir to try.
-    await assertSucceeds(join(carol, await now(), 'cora', CAROL));
-    await assertFails(leave(bob, await now(), 'bram', 'cora'));               // not the earliest joiner
-    await assertSucceeds(leave(bob, await now(), 'bram', 'aldric'));
-    await assertSucceeds(leave(carol, await now(), 'cora', 'aldric'));
+  await t.test('leaving: only your own PC; a departing leader\'s crown goes to the earliest joiner', async () => {
+    await assertFails(bob.doc(party()).update({ roster: [BRAM], members: { [BRAM]: BOB }, leader: BRAM }));   // Kurt's PC
+    await assertSucceeds(as(CAROL).join(CAMP, pid, CORA, { clockAbs: 100 * DAY, card: { name: 'Cora', move: 12 } }));
+    assert.equal((await now()).clock.abs, 106 * DAY);                            // her earlier date doesn't pull it back
+    const before = await now();
+    const wrongHeir = bob.batch();
+    wrongHeir.update(bob.doc(party()), { roster: [ALDRIC, CORA], members: { [ALDRIC]: KURT, [CORA]: CAROL }, leader: CORA });
+    wrongHeir.delete(bob.doc(seat(BRAM)));
+    await assertFails(wrongHeir.commit());
+    const keepSeat = bob.batch();
+    keepSeat.update(bob.doc(party()), P.without(before, BRAM));
+    await assertFails(keepSeat.commit());
+    await assertSucceeds(as(BOB).leave(CAMP, pid, BRAM));
+    const after = await now();
+    assert.equal(after.leader, ALDRIC);
+    assert.deepEqual(after.roster, [ALDRIC, CORA]);
+    assert.equal(await as(BOB).seatOf(CAMP, BRAM), null);
   });
 
   await t.test('the last PC out disbands the party; the GM can clear any', async () => {
-    await assertFails(bob.doc(party).delete());
-    await assertFails(kurt.doc(party).delete());                               // seat still held
-    const b = kurt.batch();
-    b.delete(kurt.doc(party));
-    b.delete(kurt.doc(seat('aldric')));
-    await assertSucceeds(b.commit());
-    await assertSucceeds(form(carol, 'p-3', 'cora', CAROL));
-    await assertSucceeds(gm.doc(`campaigns/${CAMP}/parties/p-3`).delete());
-    await assertSucceeds(gm.doc(seat('cora')).delete());
+    await assertFails(kurt.doc(party()).delete());                               // Cora is still in it
+    await assertSucceeds(as(CAROL).leave(CAMP, pid, CORA));
+    await assertFails(kurt.doc(party()).delete());                               // his seat would stay behind
+    await assertSucceeds(as(KURT).leave(CAMP, pid, ALDRIC));
+    assert.equal(await now(), null);
+    assert.equal(await as(KURT).seatOf(CAMP, ALDRIC), null);
+    const p3 = await assertSucceeds(as(CAROL).form(CAMP, CORA, { clockAbs: 1 }));
+    await assertSucceeds(gm.doc(`campaigns/${CAMP}/parties/${p3}`).delete());
+    await assertSucceeds(gm.doc(seat(CORA)).delete());
   });
 
+  P.useDb(null, null);
   await env.cleanup();
 });
