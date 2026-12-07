@@ -116,6 +116,7 @@
   body:not(.wm-scan) .landmark-mark:not(.landmark-override) { fill:#2a2016; stroke:#f1e6c4; stroke-width:1.2; }
   body:not(.wm-scan) .path-river { stroke:#3a6478; opacity:1; }
   body:not(.wm-scan) .path-river-casing { stroke:#b4d0d6; opacity:.5; }
+  .subhex-lake { fill:#6f9fb2; stroke:#3a6378; stroke-width:.4; opacity:.95; pointer-events:none; }
   body:not(.wm-scan) .path-road  { stroke:#7a4a22; stroke-width:2.2; opacity:.9; }
   body:not(.wm-scan) .path-track { stroke:#6e4520; stroke-width:1.5; stroke-dasharray:5 3; opacity:.85; }
   /* Hex Editor on the drawn map: the Outline tab shows region colours on the hexes; the selected river or road is gold. */
@@ -916,7 +917,7 @@
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
 <script src="gcc-publish.js?v=ae27973a"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=c94fca48"></script>
+<script src="gcc-hex-edit.js?v=29440830"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=65dd8a29"></script>
 <script src="gcc-voyage.js?v=72368540"></script>
@@ -2538,6 +2539,12 @@ if (typeof GCCTerrain !== 'undefined'){
     GCCTerrain[fn] = function(){ const out = orig.apply(this, arguments); rebuildWorldArt(); return out; };
   }
 }
+// Subhex paths and lakes are drawn on the world map: redraw when they change (subhex editor, cloud pull, IDB load).
+let subhexRedrawTimer = null;
+window.addEventListener('gcc-subhex-changed', () => {
+  clearTimeout(subhexRedrawTimer);
+  subhexRedrawTimer = setTimeout(() => { try { rebuildPathOverlay(); } catch(e){} }, 120);
+});
 // Undo / redo, Publish and Discard draft reload the stores (gcc-map-layers.js): redraw what they feed.
 window.addEventListener('gcc-map-layers-changed', () => {
   rebuildWorldArt();
@@ -2938,6 +2945,106 @@ function riverPointsToShore(chain){
   if (b < chain.length - 1) pts.push(mid(pt(chain[b]), pt(chain[b + 1])));
   return pts.map(p => mapToStage(p.x, p.y));
 }
+// Subhex paths and lakes, in world-map units, plus cut(chain, kind): a 30-mile chain split into the runs it draws
+// outside subhex-edited hexes. Each run is a list of map points (hex centres; ends that meet water cut back to the
+// shore for rivers). A run that stops at a subhex-edited hex goes on to the nearest point of a subhex path of the
+// same kind inside it, if one lies within a hex of the shared edge, else to the middle of that edge.
+// Corner-cutting: takes the stair-steps out of a line drawn cell by cell, keeping both ends where they are.
+function chaikin(pts){
+  if (pts.length < 3) return pts;
+  const out = [pts[0]];
+  for (let i = 0; i < pts.length - 1; i++){
+    const p = pts[i], q = pts[i + 1];
+    out.push({ x: .75 * p.x + .25 * q.x, y: .75 * p.y + .25 * q.y }, { x: .25 * p.x + .75 * q.x, y: .25 * p.y + .75 * q.y });
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+function subhexDrawing(){
+  const SP = window.GCCSubhexPaths, SD = window.GCCSubhexData;
+  const authored = (c, r) => !!(typeof GCCPaths !== 'undefined' && GCCPaths.parentHasSubhexAuthoring && GCCPaths.parentHasSubhexAuthoring(c, r));
+  const out = { paths: [], lakes: [], authored };
+  const byParent = new Map();   // 'col,row|kind' -> [{x,y}]
+  if (SP && SD && typeof SP.listPaths === 'function'){
+    for (const p of SP.listPaths()){
+      const cells = (p.cells || []).filter(c => c && Number.isFinite(c.Q) && Number.isFinite(c.R));
+      if (cells.length < 2) continue;
+      const pts = cells.map(c => SD.subhexSvgCenter(c.Q, c.R));
+      out.paths.push({ kind: p.kind, tier: p.tier, name: p.name, pts: chaikin(chaikin(pts)).map(q => mapToStage(q.x, q.y)) });
+      cells.forEach((c, i) => {
+        const o = SD.ownerOf ? SD.ownerOf(c.Q, c.R) : null;
+        if (!o) return;
+        const k = `${o.col},${o.row}|${p.kind === 'trail' ? 'road' : p.kind}`;
+        if (!byParent.has(k)) byParent.set(k, []);
+        byParent.get(k).push(pts[i]);
+      });
+    }
+  }
+  if (SD && typeof SD.listLakes === 'function' && typeof SD.lakeMembers === 'function'){
+    const r = SD.SUB_R || 2;
+    for (const lake of SD.listLakes()){
+      const id = lake.id || lake.localId;
+      let d = '';
+      for (const c of SD.lakeMembers(id) || []){
+        const Q = c.Q != null ? c.Q : c.q, R = c.R != null ? c.R : c.r;
+        if (!Number.isFinite(Q) || !Number.isFinite(R)) continue;
+        const ctr = SD.subhexSvgCenter(Q, R);
+        for (let i = 0; i < 6; i++){
+          const a = Math.PI / 3 * i, s = mapToStage(ctr.x + r * 1.02 * Math.cos(a), ctr.y + r * 1.02 * Math.sin(a));
+          d += (i ? 'L' : 'M') + s.x.toFixed(1) + ',' + s.y.toFixed(1);
+        }
+        d += 'Z';
+      }
+      if (d) out.lakes.push({ d, name: lake.name });
+    }
+  }
+  const centre = h => { const c = hexCenter(h.col, h.row); return { x: c.x, y: c.y }; };
+  const joinPoint = (inside, outside, kind) => {
+    const a = centre(inside), b = centre(outside), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const cand = byParent.get(`${inside.col},${inside.row}|${kind === 'trail' ? 'road' : kind}`) || [];
+    let best = null, bd = (HEX_R * 1.1) ** 2;
+    for (const p of cand){ const d = (p.x - m.x) ** 2 + (p.y - m.y) ** 2; if (d < bd){ bd = d; best = p; } }
+    return best || m;
+  };
+  out.cut = (chain, kind, toShore) => {
+    const wet = h => String(getHexTerrain(h.col, h.row) || '').startsWith('water');
+    const runs = [];
+    let cur = null;
+    for (let i = 0; i < chain.length; i++){
+      const h = chain[i], locked = authored(h.col, h.row);
+      if (locked){
+        if (cur){ cur.end = joinPoint(h, chain[i - 1], kind); runs.push(cur); cur = null; }
+        continue;
+      }
+      if (!cur){
+        cur = { hexes: [], start: (i > 0 && authored(chain[i - 1].col, chain[i - 1].row)) ? joinPoint(chain[i - 1], h, kind) : null, end: null };
+      }
+      cur.hexes.push(h);
+    }
+    if (cur) runs.push(cur);
+    return runs.map(run => {
+      let hs = run.hexes, head = run.start, tail = run.end;
+      if (toShore){
+        // cut back any water hexes at a free end to the shoreline
+        const mid = (p, q) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+        let a = 0, b = hs.length - 1;
+        if (!head) while (a < b && wet(hs[a])) a++;
+        if (!tail) while (b > a && wet(hs[b])) b--;
+        const pts = hs.slice(a, b + 1).map(centre);
+        if (a > 0) pts.unshift(mid(centre(hs[a - 1]), centre(hs[a])));
+        if (b < hs.length - 1) pts.push(mid(centre(hs[b]), centre(hs[b + 1])));
+        if (head) pts.unshift(head);
+        if (tail) pts.push(tail);
+        return pts;
+      }
+      const pts = hs.map(centre);
+      if (head) pts.unshift(head);
+      if (tail) pts.push(tail);
+      return pts;
+    }).filter(pts => pts.length >= 2);
+  };
+  return out;
+}
 function buildPathOverlay(){
   const ns = 'http://www.w3.org/2000/svg';
   const g = document.createElementNS(ns, 'g');
@@ -2947,23 +3054,52 @@ function buildPathOverlay(){
   // Roads (Phase C). Render first so rivers paint over them where they
   // share hexes — rivers are the dominant linear feature on Greyhawk-
   // style maps. Crossings render last (above both).
+  // Subhex drawing wins where it exists (v1.6.0). In a 30-mile hex that has subhex paths or lakes, the subhex layer
+  // is what travel uses, so the map draws that instead of the 30-mile line: a river or road's 30-mile chain is cut
+  // where it touches such a hex and runs on to the nearest subhex path of its kind there (or to the hex edge), and
+  // every subhex path and lake is drawn from its own cells.
+  const sub = subhexDrawing();
+  const sel = window.GCC_PATH_SELECTED;
+  const addPath = (d, cls, w, name) => {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('class', cls + (sel && sel === name ? ' path-selected' : ''));
+    if (w) path.setAttribute('stroke-width', w);
+    if (name) path.dataset.name = name;
+    g.appendChild(path);
+  };
+  const addRiver = (d, w, name) => {
+    const casing = document.createElementNS(ns, 'path');
+    casing.setAttribute('d', d);
+    casing.setAttribute('class', 'path-river-casing');
+    casing.setAttribute('stroke-width', (w + 1.6).toFixed(1));
+    g.appendChild(casing);
+    addPath(d, 'path-river', w, name);
+  };
+  // Subhex lakes first, under everything else.
+  for (const lake of sub.lakes){
+    const poly = document.createElementNS(ns, 'path');
+    poly.setAttribute('d', lake.d);
+    poly.setAttribute('class', 'subhex-lake');
+    g.appendChild(poly);
+  }
+  // Roads (Phase C). Render first so rivers paint over them where they
+  // share hexes — rivers are the dominant linear feature on Greyhawk-
+  // style maps. Crossings render last (above both).
   if (typeof GCCPaths.allRoadNames === 'function'){
     for (const name of GCCPaths.allRoadNames()){
       const chain = GCCPaths.getRoadChain(name);
       if (!chain || chain.length < 2) continue;
       const info = GCCPaths.getRoadInfo(name);
       const cls  = info && info.kind === 'track' ? 'path-track' : 'path-road';
-      const pts = meander(chain.map(h => {
-        const c = hexCenter(h.col, h.row);
-        return mapToStage(c.x, c.y);
-      }), cls === 'path-road' ? 3.2 : 4);
-      const path = document.createElementNS(ns, 'path');
-      path.setAttribute('d', smoothPathD(pts));
-      path.setAttribute('class', cls);
-      path.dataset.name = name;
-      if (window.GCC_PATH_SELECTED === name) path.classList.add('path-selected');
-      g.appendChild(path);
+      for (const run of sub.cut(chain, cls === 'path-road' ? 'road' : 'trail')){
+        const pts = run.map(c => mapToStage(c.x, c.y));
+        addPath(smoothPathD(meander(pts, cls === 'path-road' ? 3.2 : 4)), cls, null, name);
+      }
     }
+  }
+  for (const p of sub.paths.filter(p => p.kind !== 'river')){
+    addPath(smoothPathD(p.pts), p.kind === 'trail' ? 'path-track' : 'path-road', null, p.name);
   }
   for (const name of GCCPaths.allRiverNames()){
     const chain = GCCPaths.getRiverChain(name);
@@ -2973,22 +3109,10 @@ function buildPathOverlay(){
             : info.type === 'river'       ? 2.4
             :                                1.5;
     if (chain.length >= 2){
-      const pts = meander(riverPointsToShore(chain), 6.5);
-      const d = smoothPathD(pts);
-      // Cartographic casing: a slightly wider dark stroke beneath the blue
-      // channel stroke gives the river definition against pale terrain.
-      const casing = document.createElementNS(ns, 'path');
-      casing.setAttribute('d', d);
-      casing.setAttribute('class', 'path-river-casing');
-      casing.setAttribute('stroke-width', (w + 1.6).toFixed(1));
-      g.appendChild(casing);
-      const path = document.createElementNS(ns, 'path');
-      path.setAttribute('d', d);
-      path.setAttribute('class', 'path-river' + (window.GCC_PATH_SELECTED === name ? ' path-selected' : ''));
-      path.setAttribute('stroke-width', w);
-      path.dataset.name = name;
-      g.appendChild(path);
-    } else {
+      for (const run of sub.cut(chain, 'river', true)){
+        addRiver(smoothPathD(meander(run.map(c => mapToStage(c.x, c.y)), 6.5)), w, name);
+      }
+    } else if (!sub.authored(chain[0].col, chain[0].row)){
       // Single-hex river — render as a small disc so it's visible.
       const c = hexCenter(chain[0].col, chain[0].row);
       const s = mapToStage(c.x, c.y);
@@ -2998,6 +3122,10 @@ function buildPathOverlay(){
       dot.setAttribute('class', 'path-river-dot');
       g.appendChild(dot);
     }
+  }
+  for (const p of sub.paths.filter(p => p.kind === 'river')){
+    const w = p.tier === 'great_river' ? 3.4 : p.tier === 'stream' ? 1.5 : 2.4;
+    addRiver(smoothPathD(p.pts), w, p.name);
   }
   // Crossings (Phase B). Each is rendered at the midpoint between the
   // two hex centers it sits on, rotated so its long axis is parallel
@@ -5486,7 +5614,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.5.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.6.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

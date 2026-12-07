@@ -1,4 +1,7 @@
-// gcc-hex-edit.js v1.3.0 — 2026-12-06
+// gcc-hex-edit.js v1.3.1 — 2026-12-06
+// v1.3.1: banner wording — the world map now draws subhex-edited hexes from the subhex view.
+//
+// v1.3.0 — 2026-12-06
 // v1.3.0: Undo / Redo for every edit (header buttons, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z; while tracing Ctrl+Z steps back
 // through the trace). Drag from a trace's end to draw on; drag any other point to reroute through a new hex; with a
 // river or road selected, dragging one of its points starts the reroute. Split, Join (and Reverse for rivers).
@@ -2502,7 +2505,7 @@
     `;
     return `
       <div class="he-pf-banner-title">Partly set in the subhex view</div>
-      <div>This ${label} runs through ${parents.length} subhex-edited ${hexWord}. Where it touches ${parents.length === 1 ? 'it' : 'them'} it stays as drawn there (grey points when tracing); everything else can be edited here.</div>
+      <div>This ${label} runs through ${parents.length} subhex-edited ${hexWord}. There the map and travel follow the subhex drawing, so change ${parents.length === 1 ? 'it' : 'them'} in the subhex view (grey points when tracing); everything else can be edited here.</div>
       <div class="he-pf-banner-parents">${buttons}</div>
     `;
   }
