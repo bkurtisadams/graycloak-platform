@@ -1,4 +1,7 @@
-// gcc-hex-edit.js v1.5.0 — 2026-12-06
+// gcc-hex-edit.js v1.5.1 — 2026-12-06
+// v1.5.1: fog brush bar style.
+//
+// v1.5.0 — 2026-12-06
 // v1.5.0: Map Editor — a scale line, and when the map shows subhexes the panel switches to gcc-subhex-edit.js
 //         (Paint, Paths, Lakes, Features, Regions). Same undo, status line and Publish.
 //
@@ -997,6 +1000,10 @@
       #hex-edit-panel.he-subhex .he-tabs, #hex-edit-panel.he-subhex .he-pane { display:none !important; }
       #hex-edit-panel:not(.he-subhex) .he-sub { display:none; }
       #hex-edit-panel .he-sub { flex:1; min-height:0; display:flex; flex-direction:column; }
+      #hex-edit-panel .hs-fogbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:7px 10px; background:#2b2416; border-bottom:1px solid #8b6e45;
+        font-size:12.5px; color:#d8c8a0; }
+      #hex-edit-panel .hs-fogbar b { font-family:'Cinzel',serif; font-size:12px; color:#fff0c8; }
+      #hex-edit-panel .hs-fogbar span { flex:1; min-width:150px; }
       #hex-edit-panel .hs-tabs { display:flex; border-bottom:1px solid #8b6e45; background:rgba(0,0,0,.25); flex-shrink:0; }
       #hex-edit-panel .hs-tab { flex:1; padding:7px 2px; background:none; border:none; color:#8b6e45; font-family:'Cinzel',serif; font-size:10.5px;
         letter-spacing:.04em; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }

@@ -1,3 +1,6 @@
+// gcc-subhex-edit.js v0.2.0 — 2026-12-06
+// v0.2.0: fog brush (from the GM menu) — reveal or hide subhex cells for players with the brush.
+//
 // gcc-subhex-edit.js v0.1.0 — 2026-12-06
 // The Map Editor's subhex tools (slice 2 of the zoom-in editor; mockup boards 9 and 10).
 // When the Hex Editor (gcc-hex-edit.js) is open and greyhawk-map.html is drawing the subhex map in place (zoomed in,
@@ -26,7 +29,7 @@
     path: null, pathMode: null,            // pathMode: 'draw' | 'split' | 'join'
     feature: null, featureName: '',
     lake: null, lakeTool: 'add', region: null, regionTool: 'add',
-    stroke: null, drag: null, card: null, hover: null, flushT: null,
+    stroke: null, drag: null, card: null, hover: null, flushT: null, fog: false, fogHide: false,
   };
 
   // ── geometry ──
@@ -67,6 +70,7 @@
     const tabs = ['paint', 'paths', 'lakes', 'features', 'regions'];
     host.innerHTML = `
       <div class="hs-tabs">${tabs.map(t => `<button type="button" class="hs-tab${t === S.tab ? ' on' : ''}" data-hs-tab="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+      ${S.fog ? `<div class="hs-fogbar"><b>Fog brush</b><span>Click or drag to reveal · Shift to hide${window.GCCFog && GCCFog.isPreview && !GCCFog.isPreview() ? ' · turn on “See the map as players do” in the GM menu to see the fog' : ''}</span><button type="button" class="hs-btn" data-hs-fogoff>Stop</button></div>` : ''}
       <div class="hs-body">${({ paint: paintPane, paths: pathsPane, lakes: lakesPane, features: featuresPane, regions: regionsPane })[S.tab]()}</div>`;
     host.querySelectorAll('[data-hs-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.hsTab; S.pathMode = null; S.pick = false; closeCard(); render(); drawOverlay(); });
     wire();
@@ -189,6 +193,7 @@
 
   function wire(){
     const q = (sel, fn) => host.querySelectorAll(sel).forEach(fn);
+    q('[data-hs-fogoff]', b => b.onclick = () => setFogBrush(false));
     q('[data-hs-terrain]', b => b.onclick = () => { S.terrain = b.dataset.hsTerrain || null; S.pick = false; closeCard(); render(); });
     q('[data-hs-brush]', b => b.onclick = () => { S.brush = +b.dataset.hsBrush; render(); });
     q('[data-hs-pick]', b => b.onclick = () => { S.pick = !S.pick; render(); });
@@ -309,6 +314,12 @@
   // ── painting (cells) ──
   function applyBrush(c){
     const D = SD();
+    if (S.fog){
+      const F = window.GCCFog; if (!F) return;
+      for (const x of brushCells(c)){ if (S.fogHide) F.hideSubhex(x.Q, x.R, { deferSave: true }); else F.revealSubhex(x.Q, x.R, { deferSave: true }); }
+      if (!S.flushT) S.flushT = setTimeout(() => { S.flushT = null; F.flush(); }, 150);
+      return;
+    }
     for (const x of brushCells(c)){
       const pt = parentTerrainOf(x.Q, x.R);
       if (S.tab === 'paint'){
@@ -396,7 +407,7 @@
         });
       }
     }
-    if (S.hover && (S.tab === 'paint' && !S.pick || (S.tab === 'lakes' && S.lake) || (S.tab === 'regions' && S.region))){
+    if (S.hover && (S.fog || S.tab === 'paint' && !S.pick || (S.tab === 'lakes' && S.lake) || (S.tab === 'regions' && S.region))){
       let d = '';
       for (const x of brushCells(S.hover)){
         const s = stagePt(x.Q, x.R);
@@ -421,6 +432,7 @@
     const c = cellAtEvent(ev); if (!c) return;
     ev.stopImmediatePropagation(); ev.preventDefault();
     S.drag = { start: c, last: key(c), moved: false };
+    if (S.fog){ S.fogHide = ev.shiftKey; S.stroke = true; applyBrush(c); return; }
     if (S.tab === 'paint'){
       if (S.pick){ showCard(c, ev); S.drag = null; return; }
       beginStroke(); applyBrush(c);
@@ -459,7 +471,7 @@
   function onUp(){
     if (!S.on) return;
     const d = S.drag; S.drag = null;
-    if (S.stroke){ S.stroke = null; clearTimeout(S.flushT); S.flushT = null; SD().flushOverrides(); }
+    if (S.stroke){ S.stroke = null; clearTimeout(S.flushT); S.flushT = null; if (S.fog){ if (window.GCCFog) GCCFog.flush(); } else SD().flushOverrides(); }
     if (S.held){ S.held = false; if (window.GCCMapLayers && GCCMapLayers.endStep) GCCMapLayers.endStep(); }
     if (d && d.mode === 'move' && d.target){ label2('Move a point'); SP().moveCell(S.path, d.index, d.target.Q, d.target.R); }
     if (d && S.tab === 'paths' && !d.moved) pathClick(d.start);
@@ -520,12 +532,16 @@
   function setOn(on){
     if (S.on === !!on) return;
     S.on = !!on;
-    if (!S.on){ closeCard(); S.drag = null; S.pathMode = null; S.hover = null; }
+    if (!S.on){ closeCard(); S.drag = null; S.pathMode = null; S.hover = null; S.fog = false; }
     if (S.on) render(); else drawOverlay();
   }
   // Panning and zooming move the cells under the overlay: redraw it, and refresh the "in view" lists.
   let viewT = null;
   function viewChanged(){ if (!S.on) return; drawOverlay(); clearTimeout(viewT); viewT = setTimeout(() => { if (!S.drag && document.activeElement?.closest?.('#he-sub') == null) render(); }, 300); }
 
-  window.GCCSubhexEdit = { mount, setOn, active, viewChanged, render };
+  // Fog brush (GM menu): reveal or hide subhex cells for players, with the current brush size.
+  function setFogBrush(on){ S.fog = !!on; S.pick = false; closeCard(); render(); toast(S.fog ? 'Fog brush on — click to reveal, Shift+click to hide' : 'Fog brush off'); }
+  function fogBrushOn(){ return S.fog; }
+
+  window.GCCSubhexEdit = { mount, setOn, active, viewChanged, render, setFogBrush, fogBrushOn };
 })();

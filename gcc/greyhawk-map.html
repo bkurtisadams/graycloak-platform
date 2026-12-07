@@ -42,6 +42,17 @@
   .tb-btn { background:none; border:1px solid var(--panel-border); color:var(--parchment-light); font-family:'Cinzel',serif; font-size:11px; letter-spacing:.04em; padding:4px 10px; cursor:pointer; border-radius:2px; transition:all .15s; white-space:nowrap; flex-shrink:0; }
   .tb-btn:hover { background:rgba(200,148,26,.15); border-color:var(--gold); color:var(--gold-light); }
   .tb-btn.active { background:rgba(200,148,26,.22); border-color:var(--gold); color:var(--gold-light); }
+  .tb-btn.tb-gm-only { display:none !important; }
+  #gm-menu { position:fixed; z-index:400; min-width:260px; background:#1a1208; border:1px solid var(--gold,#c8941a); border-radius:4px; padding:6px 0;
+    box-shadow:0 10px 28px rgba(0,0,0,.6); font-family:'Crimson Text',serif; }
+  #gm-menu[hidden] { display:none; }
+  #gm-menu .gm-h { font-family:'Cinzel',serif; font-size:10.5px; letter-spacing:.08em; color:#a8977a; padding:6px 14px 3px; text-transform:uppercase; }
+  #gm-menu button { display:flex; width:100%; align-items:center; gap:10px; background:none; border:0; color:#eadfc6; font-family:inherit; font-size:14px;
+    text-align:left; padding:7px 14px; cursor:pointer; }
+  #gm-menu button:hover { background:rgba(200,148,26,.15); color:#fff3c8; }
+  #gm-menu button .tick { width:14px; color:#e8b840; }
+  #gm-menu button small { margin-left:auto; color:#8f8066; font-size:12px; }
+  body.wm-grid:not(.wm-scan):not(.subhex-on) .hex-cell { stroke:rgba(40,24,6,.5); stroke-width:.9; }
   .tb-btn.cal-active { background:rgba(0,180,120,.18); border-color:#00cc88; color:#44ffbb; }
   #zoom-display { font-family:'Cinzel',serif; font-size:11px; color:#c8a96e; min-width:42px; text-align:center; flex-shrink:0; }
   #mode-label { font-family:'Cinzel',serif; font-size:10px; letter-spacing:.1em; color:var(--gold); padding:3px 9px; border:1px solid var(--gold); border-radius:2px; background:rgba(200,148,26,.08); white-space:nowrap; flex-shrink:0; }
@@ -583,12 +594,15 @@
   <button class="tb-btn" id="btn-coord-labels" data-hideable="true" data-label="Darlene coords" title="Show Darlene column/diagonal labels along map edges">⌨ Coords</button>
   <button class="tb-btn" id="btn-wm-names" data-hideable="true" data-label="Map names" title="Area names: all · lands only (no realms) · off">Aa Names</button>
   <button class="tb-btn" id="btn-subhex" data-hideable="true" data-label="Subhex map" title="Subhex map (3-mile cells): Auto — shown when zoomed in to 250% or more · On · Off">⬡ Subhex: Auto</button>
-  <button class="tb-btn" id="btn-wm-scan" data-hideable="true" data-label="Reference scan" title="GM reference: show the Darlene scan under the hexes in place of the drawn map (needed for Image and Coast tools)">🗺 Scan</button>
+  <button class="tb-btn" id="btn-wm-grid" data-hideable="true" data-label="30-mile grid" title="Show the 30-mile hex outlines on the world map">⬡ Grid</button>
   <div class="sep"></div>
-  <button class="tb-btn" id="btn-image-align" data-hideable="true" data-label="Image alignment" title="Drag/scale/rotate the Darlene map to match SVG hexes">🖼 Image</button>
-  <button class="tb-btn" id="btn-hex-edit" data-hideable="true" data-label="Hex Editor" title="Open the Hex Editor (Landmarks / Paint / Outline / Draw)">🧰 Hex</button>
-  <button class="tb-btn" id="btn-edges" data-hideable="true" data-label="Edges" title="Flag transitional parent hexes for fine-grained classifier scans (coast/forest/river/jungle)">🪡 Edges</button>
-  <button class="tb-btn" id="btn-coast-scan" data-hideable="true" data-label="Coast scanner" title="Scan the Darlene image for water in the selected parent hex and write subhex overrides">🌊 Coast</button>
+  <button class="tb-btn" id="btn-hex-edit" data-hideable="true" data-label="Map Editor" title="Open the Map Editor (30-mile hexes, or subhexes when zoomed in)">✎ Edit map</button>
+  <button class="tb-btn" id="btn-gm-menu" data-hideable="true" data-label="GM menu" title="GM tools: fog of war, reference scan, image alignment, edges, coast scanner" aria-haspopup="true" aria-expanded="false">GM ▾</button>
+  <!-- v1.10.0: these open from the GM menu; the buttons stay for their wiring but are not shown -->
+  <button class="tb-btn tb-gm-only" id="btn-wm-scan" title="GM reference: show the Darlene scan under the hexes in place of the drawn map (needed for Image and Coast tools)">🗺 Scan</button>
+  <button class="tb-btn tb-gm-only" id="btn-image-align" title="Drag/scale/rotate the Darlene map to match SVG hexes">🖼 Image</button>
+  <button class="tb-btn tb-gm-only" id="btn-edges" title="Flag transitional parent hexes for fine-grained classifier scans (coast/forest/river/jungle)">🪡 Edges</button>
+  <button class="tb-btn tb-gm-only" id="btn-coast-scan" title="Scan the Darlene image for water in the selected parent hex and write subhex overrides">🌊 Coast</button>
   <div class="spacer"></div>
   <div id="mode-label">OVERWORLD · 30 MI/HEX</div>
   <div class="sep"></div>
@@ -920,12 +934,12 @@
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
 <script src="gcc-publish.js?v=f7392f1b"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=b78f50cd"></script>
+<script src="gcc-hex-edit.js?v=c4a34728"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=65dd8a29"></script>
 <script src="gcc-voyage.js?v=72368540"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-subhex-edit.js?v=dd3f1f7c"></script>
+<script src="gcc-subhex-edit.js?v=cda27514"></script>
 <script src="gcc-subhex-view.js?v=e696635c"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
@@ -2627,11 +2641,13 @@ function buildSubhexLayer(){
     if (pt === undefined){ pt = getHexTerrain(owner.col, owner.row); terrCache.set(ok, pt); }
     const sub = SD.getSubhex(c.Q, c.R, pt);
     const t = sub.terrain;
-    const fill = (t && TERRAIN[t] && TERRAIN[t].rgb) ? `rgb(${TERRAIN[t].rgb})` : '#d8c890';
+    const fogged = !!(window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(c.Q, c.R));
+    const fill = fogged ? '#2b2620' : (t && TERRAIN[t] && TERRAIN[t].rgb) ? `rgb(${TERRAIN[t].rgb})` : '#d8c890';
     const ctr = SD.subhexSvgCenter(c.Q, c.R), st = mapToStage(ctr.x, ctr.y);
     let d = '';
     for (let i = 0; i < 6; i++){ const an = Math.PI / 3 * i; d += (i ? 'L' : 'M') + (st.x + R * 1.03 * Math.cos(an)).toFixed(1) + ',' + (st.y + R * 1.03 * Math.sin(an)).toFixed(1); }
     byFill.set(fill, (byFill.get(fill) || '') + d + 'Z');
+    if (fogged) continue;
     if (glyphs) window.GCCSubhexIcons.append(glyphG, t, st.x, st.y, R, c.Q, c.R);
     if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
   }
@@ -2659,6 +2675,72 @@ function insertSubhexLayer(svg, g){
   if (before && before.parentNode === svg) svg.insertBefore(g, before); else svg.appendChild(g);
 }
 window.addEventListener('gcc-subhex-changed', () => { if (subhexShown || subhexWanted()) scheduleSubhexLayer(); });
+window.addEventListener('gcc-fog-changed', () => { if (subhexShown) scheduleSubhexLayer(); });
+
+// v1.10.0: the subhex window is retired. Opening a hex's subhexes (side panel, right-click menu, Map Editor banner)
+// zooms the map onto that hex at subhex scale instead.
+function openSubhexAt(col, row){
+  if (subhexMode === 'off'){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
+  if (state.zoom < 4){ state.zoom = 4; }
+  centerOnHex(col, row); clampPan(); applyTransform();
+  scheduleSubhexLayer();
+}
+window.openSubhexAt = openSubhexAt;
+window.addEventListener('load', () => {
+  if (window.GCCSubhexView){ GCCSubhexView.open = (c, r) => openSubhexAt(c, r); GCCSubhexView.isOpen = () => false; }
+});
+
+// ── GM menu (v1.10.0): fog of war and the reference tools, out of the toolbar ──
+function gmMenuItems(){
+  const fogPreview = !!(window.GCCFog && GCCFog.isPreview && GCCFog.isPreview());
+  const fogBrush = !!(window.GCCSubhexEdit && GCCSubhexEdit.fogBrushOn && GCCSubhexEdit.fogBrushOn());
+  const on = id => document.getElementById(id)?.classList.contains('active');
+  return [
+    ['h', 'Fog of war'],
+    ['fog-preview', 'See the map as players do', fogPreview, 'subhexes'],
+    ['fog-brush', 'Fog brush — reveal / hide cells', fogBrush, 'zoomed in'],
+    ['h', 'Reference'],
+    ['btn-wm-scan', 'Darlene scan under the map', document.body.classList.contains('wm-scan')],
+    ['btn-image-align', 'Align the scan image', on('btn-image-align')],
+    ['h', 'Scanners'],
+    ['btn-edges', 'Edge flags', on('btn-edges')],
+    ['btn-coast-scan', 'Coast scanner', on('btn-coast-scan')],
+  ];
+}
+function openGmMenu(){
+  let m = document.getElementById('gm-menu');
+  if (!m){ m = document.createElement('div'); m.id = 'gm-menu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
+  m.innerHTML = gmMenuItems().map(([id, text, active, note]) => id === 'h' ? `<div class="gm-h">${text}</div>`
+    : `<button type="button" role="menuitemcheckbox" aria-checked="${!!active}" data-gm="${id}"><span class="tick">${active ? '✓' : ''}</span>${text}${note ? `<small>${note}</small>` : ''}</button>`).join('');
+  const b = document.getElementById('btn-gm-menu').getBoundingClientRect();
+  m.style.top = (b.bottom + 4) + 'px';
+  m.style.left = Math.max(8, Math.min(window.innerWidth - 280, b.left)) + 'px';
+  m.hidden = false;
+  document.getElementById('btn-gm-menu').setAttribute('aria-expanded', 'true');
+  m.querySelectorAll('[data-gm]').forEach(it => it.onclick = () => { closeGmMenu(); gmMenuAction(it.dataset.gm); });
+}
+function closeGmMenu(){
+  const m = document.getElementById('gm-menu'); if (m) m.hidden = true;
+  document.getElementById('btn-gm-menu')?.setAttribute('aria-expanded', 'false');
+}
+function gmMenuAction(id){
+  if (id === 'fog-preview'){
+    if (!window.GCCFog) return showToast('Fog of war is not loaded');
+    GCCFog.togglePreview();
+    showToast(GCCFog.isPreview() ? 'Showing the map as players see it (fogged subhexes darkened)' : 'Fog preview off');
+    scheduleSubhexLayer();
+    return;
+  }
+  if (id === 'fog-brush'){
+    if (!window.GCCSubhexEdit || !window.GCCHexEdit) return;
+    if (GCCSubhexEdit.fogBrushOn()){ GCCSubhexEdit.setFogBrush(false); return; }
+    if (!GCCHexEdit.isActive()) GCCHexEdit.enter();
+    if (!subhexShown) showToast('Zoom in to the subhex map to brush fog');
+    GCCSubhexEdit.setFogBrush(true);
+    return;
+  }
+  document.getElementById(id)?.click();
+}
 
 const WM_NAMES = ['all', 'lands', 'off'];
 function applyWorldMapView(){
@@ -4865,16 +4947,8 @@ function showHexContextMenu(x, y, col, row){
   menu.appendChild(head);
   const item = document.createElement('div');
   item.className = 'hex-ctx-item';
-  item.textContent = 'Open Subhex View';
-  if (!window.GCCSubhexView || typeof window.GCCSubhexView.open !== 'function'){
-    item.classList.add('disabled');
-    item.title = 'Subhex view not loaded';
-  } else {
-    item.addEventListener('click', () => {
-      closeHexContextMenu();
-      window.GCCSubhexView.open(col, row);
-    });
-  }
+  item.textContent = 'Zoom in to subhexes';
+  item.addEventListener('click', () => { closeHexContextMenu(); openSubhexAt(col, row); });
   menu.appendChild(item);
   document.body.appendChild(menu);
   // Clamp to viewport so a click near the edge doesn't push the menu off.
@@ -5074,6 +5148,22 @@ function wireEvents(){
     const on = document.body.classList.toggle('coords-shown');
     document.getElementById('btn-coord-labels').classList.toggle('active', on);
   });
+  document.getElementById('btn-gm-menu').addEventListener('click', e => {
+    e.stopPropagation();
+    const m = document.getElementById('gm-menu');
+    if (m && !m.hidden) closeGmMenu(); else openGmMenu();
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('#gm-menu') && !e.target.closest('#btn-gm-menu')) closeGmMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeGmMenu(); });
+  const gridOn = (() => { try { return localStorage.getItem('gh-wm-grid') === '1'; } catch(e){ return false; } })();
+  document.body.classList.toggle('wm-grid', gridOn);
+  document.getElementById('btn-wm-grid').classList.toggle('active', gridOn);
+  document.getElementById('btn-wm-grid').addEventListener('click', () => {
+    const on = !document.body.classList.contains('wm-grid');
+    document.body.classList.toggle('wm-grid', on);
+    document.getElementById('btn-wm-grid').classList.toggle('active', on);
+    try { localStorage.setItem('gh-wm-grid', on ? '1' : '0'); } catch(e){}
+  });
   document.getElementById('btn-subhex').addEventListener('click',()=>{
     subhexMode = SUBHEX_MODES[(SUBHEX_MODES.indexOf(subhexMode) + 1) % SUBHEX_MODES.length];
     try { localStorage.setItem('gh-subhex-mode', subhexMode); } catch(e){}
@@ -5173,8 +5263,7 @@ function wireEvents(){
       showToast('Click a hex first, then Explore Sub-Map');
       return;
     }
-    if (window.GCCSubhexView) window.GCCSubhexView.open(state.selectedCol, state.selectedRow);
-    else showToast('Subhex view module not loaded');
+    openSubhexAt(state.selectedCol, state.selectedRow);
   });
   // Move Here — opens the existing move-confirmation dialog with the
   // hex currently displayed in the side panel as the destination.
@@ -5732,7 +5821,7 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.9.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.10.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
