@@ -1,4 +1,6 @@
-// adnd-party-hud.js v0.2.1 — 2026-12-07
+// adnd-party-hud.js v0.2.2 — 2026-12-07
+// v0.2.2: the route label is a small tag beside the destination while planning, and goes away once the party sets off
+//         (it sat over the middle of the map on the road, repeating The March panel).
 // v0.2.1: planning and setting off start from the leader's own date when it is later than the party's (time spent in town).
 // v0.2.0 (mockup board 7): the leader's bar — Set off, Enter, Plan route, Pace, Make camp, Invite — driving the map's
 //         journey engine at the slowest member's rate and mirroring each step into the party; invitations and joining
@@ -103,7 +105,7 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
 #phud-scale .bar { position:relative; height:6px; border:1px solid #1b140c; }
 #phud-scale .bar i { position:absolute; top:0; height:6px; }
 #phud-scale .bar span { position:absolute; top:9px; transform:translateX(-50%); font-size:11px; color:#1b140c; white-space:nowrap; }
-#phud-route { position:fixed; z-index:105; transform:translate(-50%,-50%); background:rgba(20,15,10,.92); border:1px solid #e2b45c; border-radius:3px; padding:5px 10px; font-size:13px; color:#f4ead2; white-space:nowrap; pointer-events:none; }
+#phud-route { position:fixed; z-index:105; transform:translate(12px,-50%); background:rgba(20,15,10,.72); border:1px solid rgba(226,180,92,.6); border-radius:3px; padding:2px 7px; font-size:12px; color:#f4ead2; white-space:nowrap; pointer-events:none; }
 #phud-right { position:fixed; z-index:115; top:calc(var(--gcc-bar-h) + 52px); right:0; bottom:74px; width:340px; box-sizing:border-box; background:#17120d; border-left:1px solid #6b5230; flex-direction:column; min-height:0; }
 #phud-right .sec { padding:12px 16px; border-bottom:1px solid #3a2d1c; }
 #phud-right .sec .phud-sc { margin-bottom:6px; }
@@ -656,10 +658,14 @@ body.phud #phud-sheet.on { display:flex; }
       el('path', { d: `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`, stroke: '#1b140c', 'stroke-width': 5 * k, 'stroke-linecap': 'round', opacity: .55 }, g);
       el('path', { d: `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`, stroke: '#e2b45c', 'stroke-width': 2.5 * k, 'stroke-dasharray': `${8 * k} ${6 * k}`, 'stroke-linecap': 'round' }, g);
       el('circle', { cx: p1.x, cy: p1.y, r: 5 * k, fill: '#e2b45c', stroke: '#1b140c', 'stroke-width': 1.5 * k }, g);
-      const s = H.toScreen((p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
-      lab.style.left = s.x + 'px'; lab.style.top = s.y + 'px';
-      lab.textContent = `Route to ${r.name} · ${r.hexes} hex${r.hexes === 1 ? '' : 'es'} · ${r.miles} mi${r.days ? ' · about ' + r.days + ' day' + (r.days === 1 ? '' : 's') : ''}`;
-      lab.classList.add('on');
+      // A small tag beside the destination while the route is being planned; on the road The March panel says it all.
+      if (party && party.journey) lab.classList.remove('on');
+      else {
+        const s = H.toScreen(p1.x, p1.y);
+        lab.style.left = s.x + 'px'; lab.style.top = s.y + 'px';
+        lab.textContent = `${r.name} · ${r.miles} mi${r.days ? ' · about ' + r.days + ' day' + (r.days === 1 ? '' : 's') : ''}`;
+        lab.classList.add('on');
+      }
     } else lab.classList.remove('on');
     if (a){
       const p = H.stagePos(a.col, a.row);
