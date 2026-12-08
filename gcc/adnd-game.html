@@ -134,6 +134,8 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .chip.me{width:28px;height:28px;font-size:12px;border-color:var(--gold);background:#4a3720;color:var(--gold);box-shadow:0 0 8px rgba(226,180,92,.7)}
 .tgt{position:absolute;left:16px;top:16px;width:250px;background:rgba(20,15,10,.92);border:1px solid #b0503f;border-radius:4px;padding:10px 12px;display:none;flex-direction:column;gap:6px;z-index:4}
 .tgt.on{display:flex}
+.decl{position:absolute;left:50%;bottom:50px;transform:translateX(-50%);width:600px;max-width:calc(100% - 32px);background:rgba(20,15,10,.95);border:1px solid #8a6a3a;border-radius:4px;padding:10px 12px;display:none;flex-direction:column;gap:8px;z-index:5}
+.decl.on{display:flex}.decl .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.decl .who{width:100%;font-family:Cinzel,serif;font-weight:700;font-size:13px;color:#f4ead2}.decl .btn.cur{border-color:var(--gold);color:var(--gold)}
 .tgt .hpbar{height:10px}
 .feed .card .d{font-size:13px;color:var(--tx2)}
 .feed .card .d b{color:#f4ead2}
@@ -227,6 +229,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
       <div class="mm-cap"><span id="mm-cap">Hommlet · 3⅓ ft spaces</span></div>
       <div class="initbar" id="initbar"></div>
       <div class="tgt" id="tgt"></div>
+      <div class="decl" id="decl"></div>
       <div class="hint" id="hint">Click the ground to walk · click a building to visit · right-drag to look around</div>
       <div class="toast" id="toast"></div>
       <div class="win" id="win" style="left:40px;top:20px;width:420px"></div>
@@ -278,6 +281,13 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
+// adnd-game.html v0.23.0 — 2026-12-08
+// v0.23.0: declarations before the initiative roll (OSRIC 1.6.2; GM rulings Dec 2026): spells, parry and setting a weapon
+//         against a charge are declared each round, attack and move are not. A declared spell is lost if its caster is
+//         hurt before it goes off (1.6.2.11); no Dexterity bonus to armour class while casting; a casting time that runs
+//         past the round carries into the next one. Parry covers the whole round and needs a weapon in hand (1.6.2.9).
+//         A set weapon strikes a charger first for double damage (1.6.2.10). Hold initiative (1.6.2.4): wait until the
+//         foes have acted, by segment 6.
 // adnd-game.html v0.22.1 — 2026-12-07
 // v0.22.1: a companion knocked unconscious (0 to −9 hp) no longer walks behind you: they lie where they fell, and you
 //          can pick them up and carry them — their body (OSRIC height-and-weight rolls, by race) and gear go on your load
@@ -403,7 +413,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.13.1';
+window.GCC_VERSION='adnd-game v0.23.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1155,7 +1165,7 @@ document.addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
   if(k==='escape'){if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
-  if(CB){if(k===' '){e.preventDefault();const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
+  if(CB){if(k===' '){e.preventDefault();if(CB.phase==='declare'){if(!CB.aim)declDone();return;}const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
   if(k==='b'){openWin('spells');return;}
   if(k==='p'){openWin('party');return;}
@@ -1417,10 +1427,10 @@ function toggleWpick(force){
 document.addEventListener('click',e=>{const P=$('wpick');if(P&&P.classList.contains('on')&&!e.target.closest('#wpick,#wield,[data-cact="switch"]'))P.classList.remove('on');});
 function setWield(i){
   toggleWpick(false);
-  if(HT()){const m=HT().a;if(i===hWieldIdx(m))return;m.ch.wieldIdx=i;saveRet();line(allyName(m)+' switches to '+ESC(hWeapon(m).name.toLowerCase())+'.');renderWield();renderTarget();return;}
+  if(HT()){const m=HT().a;if(i===hWieldIdx(m))return;m.ch.wieldIdx=i;saveRet();line(allyName(m)+' switches to '+ESC(hWeapon(m).name.toLowerCase())+'.');renderWield();renderTarget();declWin();return;}
   if(i===wieldIdx())return;
   CUR.wieldIdx=i;saveChar(CUR);const w=curWeapon();renderWield();
-  if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+'.');renderTarget();}
+  if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+'.');renderTarget();declWin();}
   else{logl('You ready your '+ESC(w.name.toLowerCase())+'.');toast('Wielding: '+w.name);}
 }
 function ammoItem(type){const re=ammoRe(type);if(!re)return null;const L=(CUR.items||[]).filter(i=>re.test(i.name||'')&&+(i.qty||1)>0);return L.find(i=>/bullet/i.test(i.name))||L[0]||null;}
@@ -1575,17 +1585,95 @@ function nextSurpriseSeg(){
   const foesGo=()=>{if(foeCan)foesAct(CB.foes.filter(fighting),nextSurpriseSeg,true);else nextSurpriseSeg();};
   if(pcCan){CB.after=()=>alliesAct(true,foesGo);playerTurn(true);}else foesGo();
 }
+// ── declarations before the initiative roll (1.6.2; GM ruling, Dec 2026: spells, parry, set against a charge) ──
+function declOf(w){return CB&&CB.decl?CB.decl[fk(w)]||null:null;}
+function declK(w){const x=declOf(w);return x?x.k:null;}
+function barDecl(){const x=CB&&declOf(HT()?HT().a:ME0);return x?(x.k==='cast'&&(x.lost||x.begun)?'spent':x.k):null;}
+function casting(w){return !!(CB&&CB.pending&&CB.pending.some(p=>p.w===w&&!p.lost));}
+function armed(w){return !!w&&!w.ranged&&w.name!=='Fists'&&w.name!=='Open hand';}
+function parryOf(w){return w===ME0?(armed(curWeapon())?Math.max(0,strProf().hitAdjustment):0):(w.kind==='henchman'&&armed(hWeapon(w))?Math.max(0,aStat(w).hitAdj):0);}
+function aAC(a,st){const ac=(st||aStat(a)).ac,da=a.ch?+(a.ch.acDexAdj||0):0;return casting(a)&&da<0?ac-da:ac;}
+function declChoices(w){const sp=castOptions(w).filter(o=>!o.turn&&o.ok),n=parryOf(w),set=hasReach(w);return {sp,n,set,any:!!(sp.length||n||set)};}
+function declarers(){
+  if(!CB||!CB.foes.some(fighting))return [];const L=[];
+  if(curHp()>0&&!CB.pcOut&&!declOf(ME0))L.push(ME0);
+  CB.allies.forEach(a=>{if(allyFights(a)&&commanded(a)&&!declOf(a))L.push(a);});
+  return L.filter(w=>declChoices(w).any);
+}
+function declWin(){
+  const el=$('decl');if(!CB||CB.phase!=='declare'){el.classList.remove('on');return;}
+  CB.declL.forEach(w=>{const c=declChoices(w),x=declOf(w);if(x&&((x.k==='set'&&!c.set)||(x.k==='parry'&&!c.n)))delete CB.decl[fk(w)];});
+  const rows=CB.declL.map((w,i)=>{const c=declChoices(w),x=declOf(w),wp=(w===ME0?curWeapon():hWeapon(w)).name.toLowerCase();
+    const b=(k,lab,cur,tip)=>'<button class="btn'+(cur?' cur':'')+'" data-dw="'+i+'" data-dk="'+k+'"'+(tip?' title="'+ESC(tip)+'"':'')+'>'+lab+'</button>';
+    return '<div class="row"><div class="who">'+ESC(w===ME0?firstName():aFirst(w))+'</div>'+b('none','Fight or move',!x)+
+      (c.n?b('parry','Parry (−'+c.n+')',x&&x.k==='parry','No attack this round; foes subtract your Strength to-hit bonus from their melee rolls against you'):'')+
+      (c.set?b('set','Set '+ESC(wp),x&&x.k==='set','No attack unless charged; against a charge you strike first, for double damage'):'')+
+      c.sp.map((o,j)=>b('s'+j,'Cast '+ESC(o.label),x&&x.k==='cast'&&x.e===o.e&&(x.word||null)===(o.word||null),o.sub)).join('')+'</div>';}).join('');
+  el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--gold)">ROUND '+CB.round+' — DECLARE BEFORE INITIATIVE</div>'+rows+
+    '<div class="row"><span style="font-size:12px;color:var(--tx3)">A declared spell is lost if its caster is hurt before it goes off.</span><button class="buy" id="decl-go" style="margin-left:auto">Roll initiative · Space</button></div>';
+  el.querySelectorAll('[data-dw]').forEach(bt=>bt.onclick=()=>declPick(CB.declL[+bt.dataset.dw],bt.dataset.dk));
+  $('decl-go').onclick=declDone;el.classList.add('on');
+}
+function setDecl(w,x){if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();}
+function declPick(w,k){
+  if(!CB||CB.phase!=='declare')return;
+  if(k==='none'){setDecl(w,null);return;}
+  if(k==='parry'||k==='set'){setDecl(w,{k});return;}
+  const o=declChoices(w).sp[+k.slice(1)];if(!o)return;
+  $('decl').classList.remove('on');pickCast(w,o);
+}
+function declDone(){if(!CB||CB.phase!=='declare')return;CB.aim=null;rollInit();}
+function declHint(x){
+  if(!x)return 'Click a foe to attack · click a square to move · Space ends your turn';
+  if(x.k==='cast')return x.lost?'Your spell was lost · move, flee, or Space to end your turn':'Declared: '+x.I.name+' · press Cast (2) to begin · or hold initiative · Space lets the spell go uncast';
+  if(x.k==='parry')return 'You are parrying · move, flee, or Space to end your turn';
+  if(x.k==='set')return 'Your weapon is set against a charge · Space to stand fast';
+  return 'You finished your spell this round · you may move · Space ends your turn';
+}
+function declBlock(w){const x=declOf(w),you=w===ME0;if(!x)return null;
+  if(x.k==='cast')return (you?'You':aFirst(w))+' declared a spell this round: cast it, or let it go.';
+  if(x.k==='parry')return (you?'You are':aFirst(w)+' is')+' parrying this round — no attack.';
+  if(x.k==='set')return (you?'Your':aFirst(w)+'’s')+' weapon is set against a charge — it strikes only if charged.';
+  return casting(w)?(you?'You are':aFirst(w)+' is')+' still casting.':(you?'You':aFirst(w))+' finished a spell this round — move, but no attack.';}
+function moveBlocked(w){const x=declOf(w);return casting(w)||!!(x&&(x.k==='set'||(x.k==='cast'&&!x.lost)));}
+function castDeclared(w){
+  const x=declOf(w);if(!x||x.k!=='cast')return;
+  if(x.lost){toast('That spell was lost when '+(w===ME0?'you were':aFirst(w)+' was')+' struck.');return;}
+  if(x.begun){toast('That spell has been cast.');return;}
+  if(x.tgt!==w&&!(x.tgt&&x.tgt.gid!=null&&!fighting(x.tgt))&&!aimOk({w,I:x.I},x.tgt))return;
+  beginCast(w,x.e,x.tgt,x.word);
+}
+// hold initiative (1.6.2.4): wait until the foes have acted; you must act by segment 6
+function pcHold(){
+  if(!CB||CB.phase!=='pc')return;
+  if(CB.inSurprise||CB.held||(CB.init&&CB.init.mac)){toast(CB.held?'You have already held your initiative this round.':'You cannot hold initiative now.');return;}
+  if(CB.moved){toast('You have already moved this round.');return;}
+  const j=CB.order.findIndex((o,ix)=>ix>CB.oi&&o.foes&&o.seg<=6);
+  if(j<0){toast(CB.order.some((o,ix)=>ix>CB.oi&&o.foes)?'They act last, after segment 6 — you cannot hold that long.':'They have already acted — there is nothing to wait for.');return;}
+  const seg=CB.order[j].seg;CB.order.splice(j+1,0,{seg,pc:true,held:true});
+  logl('You hold your initiative until they have acted (segment '+seg+').');CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;go&&setTimeout(go,150);
+}
 function newRound(){
   if(!CB||endCheck())return;
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
-  CB.round++;CB.pending=[];CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
+  CB.round++;CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
   CB.moved=0;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
+  CB.decl={};CB.pending.forEach(p=>{CB.decl[fk(p.w)]={k:'casting',I:p.I};});
+  CB.declL=declarers();
+  if(CB.declL.length){CB.phase='declare';CB.seg=0;CB.init={pcSeg:'?',foeSeg:'?'};renderInit();barState();declWin();return;}
+  rollInit();
+}
+function rollInit(){
+  if(!CB)return;$('decl').classList.remove('on');
+  const dp=declOf(ME0);CB.parry=!!(dp&&dp.k==='parry');
+  [ME0].concat(CB.allies).forEach(w=>{const x=declOf(w);if(!x||x.k==='casting')return;if(x.k==='parry'&&w!==ME0)CB.aparry.add(w);
+    line(wTag(w)+(x.k==='cast'?' declares a spell: <b>'+ESC(x.I.name)+'</b>.':x.k==='parry'?' parries: foes are −'+parryOf(w)+' to hit in melee this round.':' sets the '+ESC((w===ME0?curWeapon():hWeapon(w)).name.toLowerCase())+' against a charge.'));});
   // initiative: d6 a side, the segment you act in (low is better). A missile weapon in hand moves you by your Dexterity.
   const a=d(6),b=d(6),w=curWeapon(),mi=w.ranged?(dexProf().missileAdjustment||0):0,pcSeg=Math.max(1,a-mi);
   CB.init={pc:a,foe:b,pcSeg,foeSeg:b};
-  CB.macStruck=false;CB.heroicDone=false;CB.mac2=false;CB.heroicOnly=false;const mac=macRound(),order=[];CB.init.mac=mac;
+  CB.macStruck=false;CB.heroicDone=false;CB.mac2=false;CB.heroicOnly=false;const mac=!dp&&macRound(),order=[];CB.init.mac=mac;
   if(mac){order.push({seg:1,pc:true,mac:1});order.push({seg:pcSeg,allies:true});order.push({seg:10,pc:true,mac:2});}
   else{order.push({seg:pcSeg,pc:true});if(pcSeg>1&&heroicReady())order.push({seg:1,pc:true,heroic:true});}
   const early=CB.foes.filter(f=>fighting(f)&&!f.M.actsLast),late=CB.foes.filter(f=>fighting(f)&&f.M.actsLast);
@@ -1598,21 +1686,23 @@ function newRound(){
 function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
-  const st=CB.order[i];if(!st.pc){resolvePending(st.seg);if(endCheck())return;}CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
+  const st=CB.order[i];resolvePending(st.pc?st.seg-1:st.seg);if(endCheck())return;CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
   if(st.allies){if(CB.pcOut){runOrder(i+1);return;}alliesAct(false,()=>runOrder(i+1));return;}
   if(st.pc&&st.mac===2){
     if(!CB.macStruck||CB.heroicDone||CB.pcOut||curHp()<=0){runOrder(i+1);return;}
     if(!CB.foes.some(f=>fighting(f)&&canReach(f,ME0)&&!CB.pcNoAtk.has(f))){sys('Segment 10: no foe in reach for your second attack.');runOrder(i+1);return;}
     CB.pcDone=false;CB.mac2=true;CB.after=()=>{if(CB)CB.mac2=false;runOrder(i+1);};playerTurn(false);sys('Segment 10: your second attack.');return;}
   if(st.pc&&st.heroic){if(CB.pcOut||CB.pcDone||!heroicReady()){runOrder(i+1);return;}CB.heroicOnly=true;CB.after=()=>runOrder(i+1);playerTurn(false);return;}
-  if(st.pc){CB.after=st.mac===1?()=>runOrder(i+1):()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);}
+  if(st.pc){CB.after=st.mac===1||st.held?()=>runOrder(i+1):()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);}
   else foesAct(st.foes,()=>runOrder(i+1),false);
 }
 function playerTurn(surprise){
   if(!CB)return;if(endCheck())return;
   if(CB.pcDone||CB.pcOut){const go=CB.after;CB.after=null;go&&setTimeout(go,CB.pcOut?150:0);return;}   // already struck (against a charge), or down
+  if(casting(ME0)){logl('You are still casting.');const go=CB.after;CB.after=null;go&&setTimeout(go,150);return;}
   CB.phase='pc';CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();
+  $('hint').textContent=declHint(declOf(ME0));
 }
 function afterPlayer(){
   if(!CB)return;CB.phase='foes';CB.pcDone=true;renderInit();barState();saveChar(CUR);saveFoes();hud();draw();
@@ -1666,9 +1756,12 @@ function foeAct(f,surprise){
     f.x=cc(route[k][0]);f.y=cc(route[k][1]);f.lastCharge=CB.round;f.foeTgt=t;
     line('<b class="foe">'+ESC(f.name)+'</b> charges'+who+'!');draw();
     if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
-      if(pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
+      const sd=declOf(ME0);
+      if(sd&&sd.k==='set'&&!sd.used&&!CB.pcOut&&curHp()>0&&hasReach(ME0)){sd.used=true;sys('Your '+ESC(curWeapon().name.toLowerCase())+' is set against the charge — you strike first, for double damage.');resolvePcAttack(f,curWeapon(),{free:true,set:true});if(!fighting(f))return;}
+      else if(!sd&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
       foeAttack(f,{charge:true});}
-    else foeHitAlly(f,t,{charge:true});
+    else{const sd=declOf(t);if(sd&&sd.k==='set'&&!sd.used&&allyUp(t)&&hasReach(t)){sd.used=true;sys(ESC(aFirst(t))+'’s '+ESC(hWeapon(t).name.toLowerCase())+' is set against the charge — '+ESC(aFirst(t))+' strikes first, for double damage.');allyStrike(t,f,{set:true});if(!fighting(f))return;}
+      foeHitAlly(f,t,{charge:true});}
     return;
   }
   const steps=uncrowd(route,Math.min(full,k>=0?k+1:route.length),probe);let moved=0;
@@ -1687,6 +1780,7 @@ function routeAway(f,surprise){
 function pcAC(opt){
   let ac=+(CUR.ac!=null&&CUR.ac!==''?CUR.ac:10);
   if(opt&&opt.rear)return +(CUR.acRear!=null&&CUR.acRear!==''?CUR.acRear:ac);
+  if(casting(ME0)){const da=+(CUR.acDexAdj||0);if(da<0)ac-=da;}
   if(opt&&opt.charging){const da=+(CUR.acDexAdj||0);ac=da<0?ac-da:ac+1;}       // a charger loses Dexterity to AC (or −1 AC)
   return ac;
 }
@@ -1717,7 +1811,7 @@ function foeShoot(f,t){
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
       line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
     else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
-  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,aStat(a).ac,'missile'))+far+pfeMod(a,f),r=d(20),h=aHp(a);
+  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,aAC(a),'missile'))+far+pfeMod(a,f),r=d(20),h=aHp(a);
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
     else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');return;}
   const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC(),'missile'))+far+pfeMod(ME0,f),r=d(20),h=curHp();
@@ -1736,7 +1830,8 @@ const pcProbe=c=>({x:cc(c[0]),y:cc(c[1]),pc:true});
 function moveBudget(){return CB.cap!=null?CB.cap:fullSq();}
 function combatMoveTo(tx,ty){
   if(!CB||CB.phase!=='pc'){toast('Wait for your turn.');return;}
-  if(engagedFoes().length){toast('You are in melee. Attack, Parry, or Flee (5) — foes beside you strike at +4 if you run.');return;}
+  if(moveBlocked(ME0)){toast(declBlock(ME0));return;}
+  if(engagedFoes().length){toast('You are in melee. Attack or Flee (6) — foes beside you strike at +4 if you run.');return;}
   const left=moveBudget()-CB.moved;if(left<=0){toast('You have used your movement.');return;}
   const p=findPath(ci(tok.x),ci(tok.y),ci(tx),ci(ty),false,occupiedByFoe);
   if(!p||!p.length){toast('You can’t get there from here.');return;}
@@ -1773,6 +1868,7 @@ function attackMode(f){
 function pcAttack(f,force){
   if(!CB||CB.phase!=='pc')return;f=f||CB.target;if(!f||!fighting(f)){toast('Pick a foe — click one on the map.');return;}
   if(CB.heroicOnly){toast('Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
+  if(declOf(ME0)){toast(declBlock(ME0));return;}
   const w=curWeapon();
   if(!w.ranged&&gap(f,ME0)<=2){const tr=crowdedBy(ME0);if(tr){toast(crowdText(tr));return;}}
   if(CB.mac2){if(w.ranged){toast('Your second attack is a melee attack.');return;}if(!canReach(f,ME0)||CB.pcNoAtk.has(f)){toast('Your second attack: pick a foe within reach.');return;}}
@@ -1819,7 +1915,7 @@ function maxHpOf(M){if(M.hp){const m=String(M.hp).match(/^(\d+)(?:d(\d+))?(?:\s*
   const h=M.hd||{};return Math.max(1,(+h.hitDice||0))*8+(h.modifier==='plus'?+h.bonus||0:h.modifier==='minus'?-(+h.bonus||0):0)-(+h.hitDice?0:4);}
 const heroicTarget=f=>maxHpOf(f.M)<8;
 function heroicTargets(){return CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)&&heroicTarget(f)&&!CB.pcNoAtk.has(f)).sort((a,b)=>dist(a,ME())-dist(b,ME()));}
-const heroicReady=()=>!!CB&&heroicLvl()&&!curWeapon().ranged&&!CB.moved&&!CB.heroicDone&&!CB.mac2&&heroicTargets().length>0;
+const heroicReady=()=>!!CB&&!declOf(ME0)&&heroicLvl()&&!curWeapon().ranged&&!CB.moved&&!CB.heroicDone&&!CB.mac2&&heroicTargets().length>0;
 function heroicAssault(){
   if(!CB||CB.phase!=='pc'||!heroicReady()){toast('No heroic assault now.');return;}
   const w=curWeapon(),T=heroicTargets().slice(0,pcLvl());CB.heroicDone=true;CB.macStruck=false;
@@ -1853,9 +1949,9 @@ function strikeOnce(f,w,o){const sp=strProf();
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
-      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,tot2=Math.max(1,base+sd+w.magic+mb);
+      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,tot2=Math.max(1,base*(o.set?2:1)+sd+w.magic+mb);
       f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}if(!slain&&f.asleep){f.asleep=false;sys('The '+ESC(f.name.toLowerCase())+' wakes.');}
-      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||mb)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
+      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||mb||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);return r;
 }
@@ -1887,10 +1983,11 @@ function awayCell(from,budget){
 }
 function pcFlee(){
   if(!CB||CB.phase!=='pc')return;
+  if(casting(ME0)){toast('You cannot move while casting.');return;}
   const budget=moveBudget()-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
   const eng=engagedFoes();
-  if(eng.length){sys('You turn and run — every foe within 10 ft strikes at +4'+(Math.max(0,strProf().hitAdjustment)?' (you parry as you go)':'')+'.');
-    CB.parry=Math.max(0,strProf().hitAdjustment)>0;eng.forEach(f=>{CB.acted.add(f);foeAttack(f,{flee:true});});if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
+  if(eng.length){sys('You turn and run — every foe within 10 ft strikes at +4'+(parryOf(ME0)?' (you parry as you go)':'')+'.');
+    CB.parry=CB.parry||parryOf(ME0)>0;eng.forEach(f=>{CB.acted.add(f);foeAttack(f,{flee:true});});if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
   const fx=ci(tok.x),fy=ci(tok.y);let best=null,bs=-1;
   for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||occupiedByFoe(cx,cy))continue;
     if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cc(cx)-f.x,cc(cy)-f.y)));if(sc<=bs)continue;
@@ -1971,7 +2068,7 @@ function restDays(n){
     if(s>=28&&hp<mx){gained+=mx-hp;hp=mx;}}
   addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);restAllies(n);return gained;
 }
-function endCombat(){if(!CB)return;settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');hud();draw();
+function endCombat(){if(!CB)return;settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
   if(SC==='road'&&window.ADNDRoad)setTimeout(()=>ADNDRoad.afterCombat(),300);}
 // ── combat display ──
 function renderInit(){
@@ -1983,7 +2080,7 @@ function renderInit(){
   else{const I=CB.init||{};head='Round '+CB.round;info='Segments: <b style="color:var(--gold)">you '+(I.mac?'1 & 10':I.pcSeg)+'</b> · '+ESC(CB.group.name)+' '+I.foeSeg;order=(I.mac?me+arr+fs+arr+me:I.pcSeg<=I.foeSeg?me+arr+fs:fs+arr+me);}
   $('initbar').innerHTML='<span class="cz" style="font-weight:700;font-size:14px;color:#f4ead2">'+head+'</span><span class="sep"></span>'+
     '<span style="font-size:13px;color:var(--tx2)">'+info+'</span><span class="sep"></span>'+
-    '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(HT()?ESC(aFirst(HT().a))+'’s turn':CB.pcOut?'Your company fights on':mine?'Your turn':CB.phase==='allies'?'Your company':'Their turn')+(CB.seg&&!CB.inSurprise?' · segment '+CB.seg:'')+'</span>';
+    '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(HT()?ESC(aFirst(HT().a))+'’s turn':CB.phase==='declare'?'Declarations':CB.pcOut?'Your company fights on':mine?'Your turn':CB.phase==='allies'?'Your company':'Their turn')+(CB.seg&&!CB.inSurprise?' · segment '+CB.seg:'')+'</span>';
   $('initbar').classList.add('on');
 }
 function renderHenchTarget(f,el){
@@ -2024,7 +2121,7 @@ function renderTarget(){
   el.classList.add('on');
 }
 let EXPLORE_BAR=null;
-const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['cast','Cast','M10 2l2 5.2 5.5.6-4.2 3.6 1.3 5.4L10 14l-4.6 2.8 1.3-5.4L2.5 7.8 8 7.2z'],['parry','Parry','M10 3 4 6v4c0 4 3 6 6 7 3-1 6-3 6-7V6z'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
+const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['cast','Cast','M10 2l2 5.2 5.5.6-4.2 3.6 1.3 5.4L10 14l-4.6 2.8 1.3-5.4L2.5 7.8 8 7.2z'],['hold','Hold initiative','M6 3h8M6 17h8M7 3c0 4 6 4 6 7s-6 3-6 7M13 3c0 4-6 4-6 7s6 3 6 7'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
 function swapBar(on){
   const bar=$('abar');
   if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
@@ -2039,23 +2136,23 @@ function swapBar(on){
 function barState(){
   const my=CB&&(CB.phase==='pc'||CB.phase==='hench');
   document.querySelectorAll('[data-cact]').forEach(b=>{const t={flee:HT()?'Fall back':'Flee',end:HT()?'Hold':'End turn'}[b.dataset.cact];if(t){const n=[...b.childNodes].reverse().find(x=>x.nodeType===3&&x.textContent.trim());if(n)n.textContent=n.textContent.replace(/(Fall back|Flee|End turn|Hold)/,t);}});
-  document.querySelectorAll('[data-cact]').forEach(b=>{b.disabled=!my&&b.dataset.cact!=='use'&&b.dataset.cact!=='switch';b.classList.toggle('lit',my&&b.dataset.cact==='attack'&&!!CB.target);b.classList.toggle('go',my&&b.dataset.cact==='attack'&&!!CB.target);});
+  document.querySelectorAll('[data-cact]').forEach(b=>{b.disabled=!my&&b.dataset.cact!=='use'&&b.dataset.cact!=='switch';b.classList.toggle('lit',my&&(b.dataset.cact==='attack'?!!CB.target&&!barDecl():b.dataset.cact==='cast'&&barDecl()==='cast'));b.classList.toggle('go',my&&b.dataset.cact==='attack'&&!!CB.target&&!barDecl());});
   if(CB)renderInit();
 }
 $('abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-cact]');if(!b||!CB)return;const a=b.dataset.cact;
   if(a==='use'){if(HT()){memberWin(HT().a);return;}openWin('inv');return;}
   if(a==='switch'){toggleWpick();return;}
-  if(a==='cast'){if(CB.phase==='pc'&&(CB.heroicOnly||CB.mac2)){toast(CB.mac2?'Segment 10: attack, or end your turn.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}toggleSpick();return;}
+  if(a==='cast'){if(CB.phase==='pc'&&(CB.heroicOnly||CB.mac2)){toast(CB.mac2?'Segment 10: attack, or end your turn.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}{const w=HT()?HT().a:ME0,dc=declOf(w);if(dc&&dc.k==='cast'&&(CB.phase==='pc'||CB.phase==='hench')){castDeclared(w);return;}}toggleSpick();return;}
   if(CB.aim)cancelAim();
   if(CB.phase==='hench'){
-    if(a==='attack')henchAttack(CB.target);else if(a==='parry')henchParry();else if(a==='flee')henchFallBack();
+    if(a==='attack')henchAttack(CB.target);else if(a==='hold')toast('Only your own character holds initiative for now.');else if(a==='flee')henchFallBack();
     else if(a==='end'){line(allyName(HT().a)+' holds.');henchEnd();}return;}
   if(CB.phase!=='pc'){toast('It is the foes’ turn — wait for yours.');return;}
   if(CB.heroicOnly&&a==='end'){pcWait();return;}
   if((CB.heroicOnly||CB.mac2)&&a!=='attack'&&a!=='end'){toast(CB.mac2?'Segment 10: attack, or end your turn.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
   if(a==='attack')pcAttack(CB.target);
-  else if(a==='parry'){const n=Math.max(0,strProf().hitAdjustment);if(!n){toast('Parrying uses your Strength to-hit bonus, and you have none.');return;}CB.parry=true;logl('You parry: foes are −'+n+' to hit you in melee this round.');afterPlayer();}
+  else if(a==='hold')pcHold();
   else if(a==='flee')pcFlee();
   else if(a==='end'){logl('You end your turn.');afterPlayer();}
 });
@@ -2253,7 +2350,7 @@ function foeHitAlly(f,a,o){
   o=o||{};
   f.M.attacks.forEach(at=>{
     if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0,pf=pfeMod(a,f);
-    const need=matrixNeed(monThac0(f.M),shieldAC(a,st.ac,'melee')),r=d(20),cr=cramped(f),tot=r+bonus-parry-pf-cr,h=aHp(a);
+    const need=matrixNeed(monThac0(f.M),shieldAC(a,aAC(a,st),'melee')),r=d(20),cr=cramped(f),tot=r+bonus-parry-pf-cr,h=aHp(a);
     const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need;
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(at.dmg));setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
@@ -2279,7 +2376,7 @@ function allyStrike(a,f,o){
   if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
   if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
   const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
-  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base+(o.ranged?0:st.dmgAdj)+(w.magic||0));f.hp-=n;const slain=f.hp<=0;
+  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set?2:1)+(o.ranged?0:st.dmgAdj)+(w.magic||0));f.hp-=n;const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}else if(f.asleep)f.asleep=false;
     line(allyName(a)+' '+(o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
@@ -2316,6 +2413,7 @@ function alliesAct(surprise,done){
 function commanded(a){return a.kind==='henchman'&&!a.routing&&!(RET&&RET.autoHench);}
 const HT=()=>CB&&CB.hturn;
 function henchTurn(a,surprise,done){
+  if(casting(a)){line(allyName(a)+' is still casting.');done();return;}
   CB.hturn={a,surprise,done,moved:0};CB.phase='hench';
   if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(f=>fighting(f)&&canSee(f.x,f.y)))||nearestFoe();
   follow=false;cam.x=a.x;cam.y=a.y;
@@ -2344,7 +2442,8 @@ function henchClick(x,y){
 }
 function henchMove(tx,ty){
   const h=HT(),a=h.a;
-  if(hEngaged(a).length){toast(aFirst(a)+' is in melee. Attack, Parry, or Fall back (5) — foes beside them strike at +4.');return;}
+  if(moveBlocked(a)){toast(declBlock(a));return;}
+  if(hEngaged(a).length){toast(aFirst(a)+' is in melee. Attack or Fall back (6) — foes beside them strike at +4.');return;}
   const left=hBudget()-h.moved;if(left<=0){toast(aFirst(a)+' has used their movement.');return;}
   const p=findPath(ci(a.x),ci(a.y),ci(tx),ci(ty),false,(x,y)=>bodyAt(x,y,[a],'party'));
   if(!p||!p.length){toast(aFirst(a)+' can’t get there from here.');return;}
@@ -2368,6 +2467,7 @@ function henchMode(a,f){
 }
 function henchAttack(f,force){
   const h=HT();if(!h||CB.phase!=='hench')return;const a=h.a;f=f||CB.target;if(!f||!fighting(f)){toast('Pick a foe — click one on the map.');return;}
+  if(declOf(a)){toast(declBlock(a));return;}
   const st=aStat(a);
   if(!st.ranged&&gap(a,f)<=2){const tr=crowdedBy(a);if(tr){toast(crowdText(tr));return;}}
   if(st.ranged){
@@ -2392,12 +2492,8 @@ function henchAttack(f,force){
     if(canReach(a,f)){CB.noAtk.add(fk(a)+'>'+fk(f));CB.noAtk.add(fk(f)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> ('+ft+' ft) — no blows between them this round.');}
     else line(allyName(a)+' moves '+ft+' ft toward it.');henchEnd();});
 }
-function henchParry(){
-  const a=HT().a,n=Math.max(0,aStat(a).hitAdj);if(!n){toast('Parrying uses '+aFirst(a)+'’s Strength to-hit bonus, and they have none.');return;}
-  CB.aparry=CB.aparry||new Set();CB.aparry.add(a);line(allyName(a)+' parries: foes are −'+n+' to hit them in melee this round.');henchEnd();
-}
 function henchFallBack(){
-  const h=HT(),a=h.a,left=hBudget()-h.moved;if(left<=0){toast(aFirst(a)+' has no movement left.');return;}
+  const h=HT(),a=h.a,left=hBudget()-h.moved;if(casting(a)){toast(aFirst(a)+' cannot move while casting.');return;}if(left<=0){toast(aFirst(a)+' has no movement left.');return;}
   const eng=hEngaged(a);if(eng.length){sys(ESC(aFirst(a))+' turns to fall back — every foe within 10 ft strikes at +4.');freeSwings(a);if(aHp(a)<=0){henchEnd();return;}}
   const anchor=CB.pcOut||curHp()<=0?null:ME0;let c=null;
   if(anchor){const p=findPath(ci(a.x),ci(a.y),ci(tok.x),ci(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));if(p&&p.length>1)c=p[Math.min(left,p.length-1)-1];}
@@ -3504,7 +3600,7 @@ function toggleSpick(force){
   const w=HT()?HT().a:ME0;if(!(CB.phase==='pc'||CB.phase==='hench')){toast('Wait for your turn.');return;}
   const L=castOptions(w);
   P.innerHTML='<div class="h">'+(w===ME0?'CAST':ESC(aFirst(w).toUpperCase())+' CASTS')+(wMoved(w)?' — MOVED, NO SPELL THIS ROUND':'')+'</div>'+
-    (L.length?L.map((o,i)=>'<button data-si="'+i+'"'+(o.ok&&!wMoved(w)?'':' disabled')+'>'+ESC(o.label)+'<span class="d">'+ESC(o.sub)+'</span></button>').join(''):'<div class="h" style="padding-top:4px">No spells memorized. Choose them in the Spells window (B) after a night’s rest.</div>');
+    (L.length?L.map((o,i)=>'<button data-si="'+i+'"'+(o.ok&&!wMoved(w)&&(o.turn?!declOf(w):CB.inSurprise)?'':' disabled')+'>'+ESC(o.label)+'<span class="d">'+ESC(!o.turn&&o.ok&&!CB.inSurprise?'declare before the initiative roll':o.sub)+'</span></button>').join(''):'<div class="h" style="padding-top:4px">No spells memorized. Choose them in the Spells window (B) after a night’s rest.</div>');
   P.querySelectorAll('[data-si]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();P.classList.remove('on');pickCast(w,L[+b.dataset.si]);});
   P.classList.add('on');
 }
@@ -3519,7 +3615,7 @@ function pickCast(w,o){
   if(a==='foe'&&CB.target&&fighting(CB.target)&&aimOk(CB.aim,CB.target,true))return beginCast(w,o.e,CB.target,o.word);
   toast(o.label+': pick a target.');
 }
-function cancelAim(){if(!CB||!CB.aim)return;CB.aim=null;$('hint').textContent=HT()?aFirst(HT().a)+'’s turn · click a foe to attack · click a square to move · Space holds':'Click a foe to attack · click a square to move · Space ends your turn';}
+function cancelAim(){if(!CB||!CB.aim)return;CB.aim=null;if(CB.phase==='declare')declWin();$('hint').textContent=HT()?aFirst(HT().a)+'’s turn · click a foe to attack · click a square to move · Space holds':'Click a foe to attack · click a square to move · Space ends your turn';}
 function aimOk(A,t,quiet){
   const w=A.w,I=A.I,R=rangeSq(I),say=m=>{if(!quiet)toast(m);return false;};
   if(I.range==='touch'){if(t!==w&&!canReach(w,t))return say('You must be within 10 ft to touch them.');return true;}
@@ -3537,15 +3633,16 @@ function aimClick(x,y){
 }
 function beginCast(w,e,tgt,word){
   if(!CB)return;CB.aim=null;cancelAim();const c=wChar(w),I=spellInfo(c,e);
+  if(CB.phase==='declare'){setDecl(w,{k:'cast',e,I,tgt,word});return;}
   if(wMoved(w)){toast('You cannot move and cast in the same round.');return;}
-  e.cast=(+e.cast||0)+1;wSave(w);
-  const seg=CB.inSurprise?CB.sseg:(CB.seg||1),P={w,e,I,tgt,word,done:Math.min(10,seg+I.ct-1),lost:false};
+  e.cast=(+e.cast||0)+1;wSave(w);{const dc=declOf(w);if(dc&&dc.k==='cast')dc.begun=true;}
+  const seg=CB.inSurprise?CB.sseg:(CB.seg||1),end=seg+I.ct-1,P={w,e,I,tgt,word,round:CB.round+Math.floor((end-1)/10),done:(end-1)%10+1,lost:false};
   if(CB.inSurprise||I.ct<=1){line(wTag(w)+' casts <b>'+ESC(I.name)+'</b>.');resolveSpell(P);}
-  else{CB.pending=CB.pending||[];CB.pending.push(P);line(wTag(w)+' begins casting <b>'+ESC(I.name)+'</b> — it goes off '+(I.ct>=10?'at the end of the round':'in segment '+P.done)+'.');}
+  else{CB.pending=CB.pending||[];CB.pending.push(P);line(wTag(w)+' begins casting <b>'+ESC(I.name)+'</b> — it goes off in segment '+P.done+(P.round>CB.round?' of '+(P.round===CB.round+1?'next round':'round '+P.round):'')+'.');}
   wEnd(w);
 }
-function resolvePending(upto){if(!CB||!CB.pending)return;const due=CB.pending.filter(p=>p.done<=upto);CB.pending=CB.pending.filter(p=>p.done>upto);due.forEach(p=>{if(!p.lost)resolveSpell(p);});}
-function disruptCast(w){if(!CB||!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost){p.lost=true;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}
+function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost)resolveSpell(p);});}
+function disruptCast(w){if(!CB)return;{const dc=declOf(w);if(dc&&dc.k==='cast'&&!dc.begun&&!dc.lost){dc.lost=true;dc.e.cast=(+dc.e.cast||0)+1;line(wTag(w)+' is struck before the casting — the <b>'+ESC(dc.I.name)+'</b> spell is lost.');}}if(!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost){p.lost=true;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}
 function resolveSpell(P){
   const w=P.w,I=P.I,k=nkey(I.name),L=I.L,t=P.tgt;
   if(w===ME0?(curHp()<=0||CB.pcOut):!allyUp(w)){line(wTag(w)+'’s <b>'+ESC(I.name)+'</b> spell is lost.');return;}
