@@ -1,4 +1,8 @@
-// gcc-hex-edit.js v1.7.0 — 2026-12-08
+// gcc-hex-edit.js v1.7.1 — 2026-12-08
+// v1.7.1: fix — closing and reopening the editor showed the panel as a plain block, so its tabs stopped scrolling and
+//         the foot of the panel (Publish, Discard) was cut off with no scrollbar. Reopening keeps the panel's layout,
+//         and the panel is pulled back inside the window whenever it is opened or the browser window changes size.
+// v1.7.0 — 2026-12-08
 // v1.7.0: Landmarks — Delete removes the chosen landmark from the map (Ctrl+Z brings it back; Publish removes it from
 //         players' maps). Deleted landmarks are listed at the foot of the picker; choosing one restores it.
 //
@@ -1838,6 +1842,22 @@
   }
 
   // ── Landmark actions ─────────────────────────────────────────────────────
+  // Keep the whole panel inside the window: its height is cut to the room below its top edge (the tabs scroll
+  // inside), and if that leaves too little it is moved up first.
+  function fitPanel(){
+    const p = state.panelEl;
+    if (!p || p.style.display === 'none') return;
+    const vh = window.innerHeight, need = Math.min(320, vh - 16);
+    let r = p.getBoundingClientRect();
+    if (vh - r.top - 8 < need){ p.style.top = Math.max(8, vh - 8 - need) + 'px'; p.style.bottom = 'auto'; r = p.getBoundingClientRect(); }
+    const room = Math.max(160, vh - r.top - 8);
+    p.style.maxHeight = room + 'px';
+    p.style.minHeight = Math.min(200, room) + 'px';
+  }
+  window.addEventListener('resize', () => { if (state.active){ if (state.heDrag) state.heDrag.restore(); fitPanel(); } });
+  window.addEventListener('mouseup', () => { if (state.active) setTimeout(fitPanel, 0); });
+  window.addEventListener('touchend', () => { if (state.active) setTimeout(fitPanel, 0); });
+
   function onDelete(){
     const name = state.selectedName;
     if (!name || state.newMode){ setStatus('Pick a landmark to delete first.', false); return; }
@@ -3939,11 +3959,12 @@
     document.body.classList.add('he-editing');
     if (!state.panelEl) buildPanel();
     else {
-      state.panelEl.style.display = 'block';
+      state.panelEl.style.display = 'flex';
       // Re-clamp position into viewport in case browser was resized while
       // the panel was hidden (restore() clamps via place()).
       if (state.heDrag) state.heDrag.restore();
     }
+    fitPanel();
     refreshSelect();
     const wrap = document.getElementById('map-wrap');
     if (wrap){
