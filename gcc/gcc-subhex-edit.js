@@ -1,3 +1,7 @@
+// gcc-subhex-edit.js v0.3.0 — 2026-12-08
+// v0.3.0: Paths — the 30-mile roads and trails in view are listed and can be clicked on the map; "Edit at 3 miles"
+//         turns one into a subhex path with points to drag (greyhawk-map.html GHRoads.takeOver).
+//
 // gcc-subhex-edit.js v0.2.0 — 2026-12-06
 // v0.2.0: fog brush (from the GM menu) — reveal or hide subhex cells for players with the brush.
 //
@@ -27,7 +31,7 @@
   const S = {
     on: false, tab: 'paint', terrain: 'forest', brush: 3, withRegion: false, pick: false,
     path: null, pathMode: null,            // pathMode: 'draw' | 'split' | 'join'
-    feature: null, featureName: '',
+    feature: null, featureName: '', world: null,
     lake: null, lakeTool: 'add', region: null, regionTool: 'add',
     stroke: null, drag: null, card: null, hover: null, flushT: null, fog: false, fogHide: false,
   };
@@ -127,6 +131,21 @@
           : 'Drag a gold point to move it — the line re-forms through the new cell. Drag from an end point to draw on. Ctrl+Z steps back.'}</div>
       </div>`;
     }
+    const GR = window.GHRoads, wlist = GR ? GR.inView(viewBox()) : [], winfo = S.world && GR ? GR.info(S.world) : null;
+    if (!sel && winfo){
+      card = `
+      <div class="hs-card">
+        <div class="hs-card-title"><b>${esc(winfo.name)}</b><span>30-mile ${winfo.kind} · ${winfo.hexes} hexes · drawn from the 30-mile map</span></div>
+        <button type="button" class="hs-btn hs-wide on" data-hs-takeover>Edit at 3 miles</button>
+        <div class="hs-hint">Makes this ${winfo.kind} a subhex path along the line you see, with gold points to drag around the terrain. Other roads and trails through the same hexes come with it. Ctrl+Z steps back.</div>
+      </div>`;
+    }
+    const worldList = wlist.length ? `
+      <div class="hs-lbl">From the 30-mile map · ${wlist.length}</div>
+      <div class="hs-list">${wlist.map(n => { const i = GR.info(n) || {}; return `
+        <button type="button" class="hs-li${n === S.world ? ' on' : ''}" data-hs-world="${esc(n)}">
+          <svg width="22" height="10" aria-hidden="true"><path d="M1 5 H21" fill="none" stroke="${KIND_COLOR[i.kind] || '#7a4a22'}" stroke-width="3" ${i.kind === 'trail' ? 'stroke-dasharray="4 3"' : ''}></path></svg>
+          <span><b>${esc(n)}</b><i>30-mile ${esc(i.kind || 'road')} · click to edit at 3 miles</i></span></button>`; }).join('')}</div>` : '';
     return `
       <div class="hs-grid3">
         <button type="button" class="hs-btn" data-hs-new="river">+ New river</button>
@@ -139,6 +158,7 @@
           <svg width="22" height="10" aria-hidden="true"><path d="M1 7 Q7 1 11 5 T21 3" fill="none" stroke="${KIND_COLOR[p.kind] || '#2f5f86'}" stroke-width="3" ${p.kind === 'trail' ? 'stroke-dasharray="4 3"' : ''}></path></svg>
           <span><b>${esc(p.name)}</b><i>${esc(kindLabel(p))} · ${p.cells.length} cells</i></span></button>`).join('')
         : '<div class="hs-note">No subhex paths in view. Click a path on the map to pick it, or start a new one.</div>'}</div>
+      ${worldList}
       ${card}`;
   }
   function lakesInView(){
@@ -198,8 +218,10 @@
     q('[data-hs-brush]', b => b.onclick = () => { S.brush = +b.dataset.hsBrush; render(); });
     q('[data-hs-pick]', b => b.onclick = () => { S.pick = !S.pick; render(); });
     q('input[name="hs-also"]', r => r.onchange = () => { S.withRegion = r.value === '1' && r.checked; });
-    q('[data-hs-path]', b => b.onclick = () => { S.path = b.dataset.hsPath; S.pathMode = null; render(); });
+    q('[data-hs-path]', b => b.onclick = () => { S.path = b.dataset.hsPath; S.pathMode = null; S.world = null; render(); });
     q('[data-hs-new]', b => b.onclick = () => newPath(b.dataset.hsNew));
+    q('[data-hs-world]', b => b.onclick = () => { S.world = S.world === b.dataset.hsWorld ? null : b.dataset.hsWorld; S.path = null; S.pathMode = null; render(); });
+    q('[data-hs-takeover]', b => b.onclick = takeOver);
     q('[data-hs-pact]', b => b.onclick = () => pathAction(b.dataset.hsPact));
     q('[data-hs-tier]', s => s.onchange = () => { SP().setPathTier(S.path, s.value); render(); });
     q('[data-hs-newlake]', b => b.onclick = newLake);
@@ -218,6 +240,18 @@
 
   // ── actions ──
   function label2(t){ if (window.GCCMapLayers && GCCMapLayers.label) GCCMapLayers.label(t); }
+  function takeOver(){
+    const name = S.world; if (!name || !window.GHRoads) return;
+    label2(`Edit ${name} at 3 miles`);
+    const L = window.GCCMapLayers;
+    if (L && L.beginStep) L.beginStep();
+    let id = null;
+    try { id = GHRoads.takeOver(name); } finally { if (L && L.endStep) L.endStep(); }
+    if (!id){ toast(`${name} is already drawn from subhex paths here`); S.world = null; render(); return; }
+    S.world = null; S.path = id; S.pathMode = null;
+    toast(`${name} can now be dragged — pull a gold point around the terrain`);
+    render();
+  }
   function newPath(kind){
     const name = (prompt(`Name for the new ${kind}:`) || '').trim();
     if (!name) return;
@@ -492,7 +526,13 @@
     if (S.pathMode === 'join' && S.path){ joinAt(c); return; }
     // pick the path at this cell, cycling through several
     const ids = SP().pathsAtCell(c.Q, c.R).map(id => typeof id === 'string' ? id : id.id);
-    if (!ids.length){ if (S.path){ S.path = null; render(); } return; }
+    if (!ids.length){
+      // not a subhex path: a road or trail drawn from the 30-mile map can be picked to take over
+      const w = window.GHRoads ? GHRoads.at(c) : null;
+      if (w || S.path || S.world){ S.world = w; S.path = null; render(); }
+      return;
+    }
+    S.world = null;
     const at = ids.indexOf(S.path);
     S.path = ids[(at + 1) % ids.length]; render();
   }

@@ -3562,6 +3562,151 @@ function chaikin(pts){
   out.push(pts[pts.length - 1]);
   return out;
 }
+// ── ROADS LAID OVER THE 3-MILE GROUND (v1.22.0) ──────────────────────────────
+// A 30-mile road or trail runs hex to hex; between two hexes it now takes the easiest way over the subhex terrain
+// (plains before hills before woods, mountains and swamp last) instead of a wandering straight line, staying inside
+// the two hexes and passing through the bridge or ford where its hex edge has one. Travel reads the drawn line, so
+// the party's road follows it. GHRoads.takeOver(name) turns a 30-mile road into subhex paths the Map Editor can drag.
+const ROUTE_W = { clear: 1, plains: 1, barrens: 1.4, desert: 1.6, hills: 1.7, forest: 2.2, hardwood: 2.2, conifer: 2.4, jungle: 3.2, forest_hills: 3.2, swamp: 7, mountains: 9 };
+const routeCache = new Map(), routeGround = new Map(), routeAnchors = new Map();
+let worldRoadAt = new Map();   // 'Q,R' -> road name, for the lines drawn from the 30-mile map
+window.addEventListener('gcc-subhex-changed', () => { routeCache.clear(); routeGround.clear(); routeAnchors.clear(); });
+window.addEventListener('gcc-map-layers-changed', () => { routeCache.clear(); routeGround.clear(); routeAnchors.clear(); });
+function routeGroundAt(Q, R){
+  const k = Q + ',' + R; let g = routeGround.get(k);
+  if (g === undefined){
+    const SD = window.GCCSubhexData, o = SD.ownerOf(Q, R);
+    if (!o) g = null;
+    else { const t = (SD.getSubhex(Q, R, getHexTerrain(o.col, o.row)) || {}).terrain; g = { w: String(t || '').startsWith('water') ? 40 : (ROUTE_W[t] || 2), hex: o.col + ',' + o.row }; }
+    routeGround.set(k, g);
+  }
+  return g;
+}
+function routeAnchor(col, row){
+  const k = col + ',' + row; let a = routeAnchors.get(k);
+  if (!a){ a = defaultPartySub(col, row); routeAnchors.set(k, a); }
+  return a;
+}
+// Least-effort line of neighbouring subhexes from a to b, kept inside the 30-mile hexes the two ends stand in.
+function routeCells(a, b){
+  const key = a.Q + ',' + a.R + '>' + b.Q + ',' + b.R, hit = routeCache.get(key);
+  if (hit) return hit;
+  const NB = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]], ga = routeGroundAt(a.Q, a.R), gb = routeGroundAt(b.Q, b.R);
+  const dist = (Q, R) => (Math.abs(Q - b.Q) + Math.abs(R - b.R) + Math.abs(Q + R - b.Q - b.R)) / 2;
+  let out = null;
+  if (ga && gb){
+    const best = new Map([[a.Q + ',' + a.R, 0]]), prev = new Map(), done = new Set(), open = [[dist(a.Q, a.R), 0, a.Q, a.R]];
+    while (open.length){
+      let mi = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[mi][0]) mi = i;
+      const [, g0, Q, R] = open.splice(mi, 1)[0], k = Q + ',' + R;
+      if (done.has(k)) continue; done.add(k);
+      if (Q === b.Q && R === b.R){ out = []; for (let c = k; c; c = prev.get(c)){ const [q, r] = c.split(',').map(Number); out.unshift({ Q: q, R: r }); } break; }
+      const w0 = routeGroundAt(Q, R).w;
+      for (const [dq, dr] of NB){
+        const nQ = Q + dq, nR = R + dr, nk = nQ + ',' + nR;
+        if (done.has(nk)) continue;
+        const gn = routeGroundAt(nQ, nR);
+        if (!gn || (gn.hex !== ga.hex && gn.hex !== gb.hex)) continue;
+        const g1 = g0 + (w0 + gn.w) / 2;
+        if (g1 < (best.has(nk) ? best.get(nk) : Infinity)){ best.set(nk, g1); prev.set(nk, k); open.push([g1 + dist(nQ, nR), g1, nQ, nR]); }
+      }
+    }
+  }
+  if (!out) out = window.GCCSubhexPaths && GCCSubhexPaths.hexLine ? GCCSubhexPaths.hexLine(a, b) : [a, b];
+  routeCache.set(key, out);
+  return out;
+}
+let routeCrossings = null;
+function routeCrossingCell(a, b){
+  if (!routeCrossings){
+    routeCrossings = new Map();
+    if (typeof GCCPaths !== 'undefined' && GCCPaths.allCrossings) for (const cr of GCCPaths.allCrossings()){
+      const k1 = cr.hexA.col + ',' + cr.hexA.row, k2 = cr.hexB.col + ',' + cr.hexB.row; routeCrossings.set(k1 + '|' + k2, cr); routeCrossings.set(k2 + '|' + k1, cr);
+    }
+    setTimeout(() => { routeCrossings = null; }, 0);
+  }
+  if (!routeCrossings.has(a.col + ',' + a.row + '|' + b.col + ',' + b.row)) return null;
+  const SD = window.GCCSubhexData, p = SD.parentSvgCenter(a.col, a.row), q = SD.parentSvgCenter(b.col, b.row);
+  return SD.svgToAxial((p.x + q.x) / 2, (p.y + q.y) / 2);
+}
+// The road's subhexes from one 30-mile hex to the next (their anchors: a pinned settlement's subhex, else the middle).
+function routeHexToHex(a, b){
+  const A = routeAnchor(a.col, a.row), B = routeAnchor(b.col, b.row), mid = routeCrossingCell(a, b);
+  if (!mid) return routeCells(A, B);
+  return routeCells(A, mid).concat(routeCells(mid, B).slice(1));
+}
+// A drawn run of a 30-mile road (points in map units: hex centres, or where it meets a subhex road) as subhexes.
+function routeRun(pts){
+  const SD = window.GCCSubhexData;
+  const at = p => {
+    const c = SD.svgToAxial(p.x, p.y), o = SD.ownerOf(c.Q, c.R);
+    if (!o) return { cell: c, hex: null };
+    const pc = SD.parentSvgCenter(o.col, o.row);
+    return Math.hypot(pc.x - p.x, pc.y - p.y) < .6 ? { cell: routeAnchor(o.col, o.row), hex: o } : { cell: c, hex: null };
+  };
+  const ends = pts.map(at); let cells = [ends[0].cell];
+  for (let i = 1; i < ends.length; i++){
+    const u = ends[i - 1], v = ends[i];
+    const seg = u.hex && v.hex ? routeHexToHex(u.hex, v.hex) : routeCells(u.cell, v.cell);
+    cells = cells.concat(seg.slice(1));
+  }
+  return cells;
+}
+window.GHRoads = {
+  // The 30-mile road or trail drawn through this subhex (or beside it), if any.
+  at(c){
+    const hit = worldRoadAt.get(c.Q + ',' + c.R); if (hit) return hit;
+    for (const [dq, dr] of [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]){ const n = worldRoadAt.get((c.Q + dq) + ',' + (c.R + dr)); if (n) return n; }
+    return null;
+  },
+  info(name){
+    const chain = GCCPaths.getRoadChain(name), i = GCCPaths.getRoadInfo(name) || {};
+    return chain ? { name, kind: i.kind === 'track' ? 'trail' : 'road', hexes: chain.length } : null;
+  },
+  // 30-mile roads still drawn from the 30-mile map inside the box (map units).
+  inView(bb){
+    const SD = window.GCCSubhexData, seen = new Set();
+    worldRoadAt.forEach((name, key) => { if (seen.has(name)) return; const [Q, R] = key.split(',').map(Number), p = SD.subhexSvgCenter(Q, R); if (p.x >= bb.minX && p.x <= bb.maxX && p.y >= bb.minY && p.y <= bb.maxY) seen.add(name); });
+    return [...seen].sort();
+  },
+  // Make a 30-mile road editable at 3 miles: it, and every other road or trail through the hexes it crosses, become
+  // subhex paths inside those hexes (a hex with subhex roads takes all its roads from them). Returns the new path's id.
+  takeOver(name){
+    const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths, main = GCCPaths.getRoadChain(name);
+    if (!SD || !SP || !main) return null;
+    const had = (c, r) => !!(GCCPaths.parentHasSubhexKind && GCCPaths.parentHasSubhexKind(c, r, 'road'));
+    const take = new Set(main.filter(h => !had(h.col, h.row)).map(h => h.col + ',' + h.row));
+    if (!take.size) return null;
+    const inHex = (cells, h) => cells.filter(c => { const o = SD.ownerOf(c.Q, c.R); return o && o.col === h.col && o.row === h.row; });
+    const jobs = [];
+    for (const nm of GCCPaths.allRoadNames()){
+      const chain = GCCPaths.getRoadChain(nm); if (!chain || chain.length < 2) continue;
+      const kind = (GCCPaths.getRoadInfo(nm) || {}).kind === 'track' ? 'trail' : 'road';
+      let i = 0;
+      while (i < chain.length){
+        if (!take.has(chain[i].col + ',' + chain[i].row)){ i++; continue; }
+        let j = i; while (j + 1 < chain.length && take.has(chain[j + 1].col + ',' + chain[j + 1].row)) j++;
+        let cells = [];
+        const add = seg => { for (const c of seg){ const l = cells[cells.length - 1]; if (!l || l.Q !== c.Q || l.R !== c.R) cells.push({ Q: c.Q, R: c.R }); } };
+        if (i > 0){ const seg = routeHexToHex(chain[i - 1], chain[i]); let k = seg.length - 1; while (k > 0 && inHex([seg[k - 1]], chain[i]).length) k--; add(seg.slice(k)); }
+        for (let k = i; k < j; k++) add(routeHexToHex(chain[k], chain[k + 1]));
+        if (j < chain.length - 1){ const seg = routeHexToHex(chain[j], chain[j + 1]); let k = 0; while (k < seg.length - 1 && inHex([seg[k + 1]], chain[j]).length) k++; add(seg.slice(0, k + 1)); }
+        if (cells.length >= 2) jobs.push({ name: nm, kind, cells, main: nm === name });
+        i = j + 1;
+      }
+    }
+    let mainId = null;
+    for (const job of jobs){
+      let p = null, n = 1;
+      while (!p && n < 9){ p = SP.createPath(job.kind, n === 1 ? job.name : `${job.name} (${n})`); n++; }
+      if (!p) continue;
+      SP.appendCell(p.id, job.cells[0].Q, job.cells[0].R);
+      SP.replaceSpan(p.id, 0, 0, job.cells);
+      if (job.main && !mainId) mainId = p.id;
+    }
+    return mainId;
+  },
+};
 function subhexDrawing(){
   const SP = window.GCCSubhexPaths, SD = window.GCCSubhexData;
   // v1.11.0: each kind on its own — 30-mile rivers give way only to subhex rivers, roads only to subhex roads/trails.
@@ -3690,16 +3835,29 @@ function buildPathOverlay(){
   // share hexes — rivers are the dominant linear feature on Greyhawk-
   // style maps. Crossings render last (above both).
   if (typeof GCCPaths.allRoadNames === 'function'){
+    const SDr = window.GCCSubhexData, laid = new Map();
     for (const name of GCCPaths.allRoadNames()){
       const chain = GCCPaths.getRoadChain(name);
       if (!chain || chain.length < 2) continue;
       const info = GCCPaths.getRoadInfo(name);
       const cls  = info && info.kind === 'track' ? 'path-track' : 'path-road';
       for (const run of sub.cut(chain, cls === 'path-road' ? 'road' : 'trail')){
-        const pts = run.map(c => mapToStage(c.x, c.y));
-        addPath(smoothPathD(meander(pts, cls === 'path-road' ? 3.2 : 4)), cls, null, name);
+        // v1.22.0: laid over the 3-mile ground (routeRun) rather than a wandering straight line.
+        let pts = null;
+        if (SDr && SDr.ownerOf){
+          try {
+            const cells = routeRun(run);
+            cells.forEach(c => { const k = c.Q + ',' + c.R; if (!laid.has(k)) laid.set(k, name); });
+            const line = cells.map(c => SDr.subhexSvgCenter(c.Q, c.R));
+            line[0] = run[0]; line[line.length - 1] = run[run.length - 1];
+            pts = chaikin(chaikin(line)).map(c => mapToStage(c.x, c.y));
+          } catch (e) { pts = null; }
+        }
+        if (!pts) pts = meander(run.map(c => mapToStage(c.x, c.y)), cls === 'path-road' ? 3.2 : 4);
+        addPath(smoothPathD(pts), cls, null, name);
       }
     }
+    worldRoadAt = laid;
   }
   for (const p of sub.paths.filter(p => p.kind !== 'river')){
     addPath(smoothPathD(p.pts), p.kind === 'trail' ? 'path-track' : 'path-road', null, p.name);
@@ -6417,6 +6575,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.22.0 (2026-12-08): 30-mile roads and trails are laid over the 3-mile ground — between two hexes a road takes the
+     easiest way across the subhex terrain (through the bridge or ford where there is one) instead of a wandering
+     straight line; GHRoads.takeOver(name) turns one into subhex paths for the Map Editor (gcc-subhex-edit.js v0.3.0). -->
 <!-- v1.21.0 (2026-12-08): travel on the subhex map — Travel here on the destination card sets the party marching subhex
      by subhex on the journey engine (clock, encounter checks, floats at rivers, the log, the party view's mirror);
      a day's march fills the daylight slots and the party camps at night. -->
@@ -6429,7 +6590,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.21.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.22.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
