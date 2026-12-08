@@ -127,12 +127,13 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .gcc-dlg-overlay{--bg:#0f0c09;--bg2:#2b2117;--bg-card:#1d1711;--bg-section:#221a12;--brd:#8a6a3a;--brd-lt:#4d3b24;--tx:#eadfc6;--tx2:#cdbf9f;--tx3:#a8977a;--accent:#d9a441;--accent-dim:#8a6a3a;--red:#b3392b;--green:#5a9a5a;--hover-bg:#2a2117;--fb:Alegreya,serif;--fd:Cinzel,serif;--fsc:'Alegreya SC',serif;--gcc-dlg-top:160px}
 .gcc-dlg-overlay .gcc-dlg-title{color:#f4ead2}
 .gcc-dlg-overlay .gcc-dlg-btn{font-size:13px;padding:6px 16px}
-.initbar{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:none;align-items:center;gap:10px;background:rgba(20,15,10,.92);border:1px solid #8a6a3a;border-radius:4px;padding:8px 14px;z-index:4;white-space:nowrap}
+.hudtop{position:absolute;left:16px;top:14px;right:192px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;z-index:4;pointer-events:none}
+.initbar{align-self:center;max-width:100%;box-sizing:border-box;display:none;flex-wrap:wrap;align-items:center;gap:6px 10px;background:rgba(20,15,10,.92);border:1px solid #8a6a3a;border-radius:4px;padding:8px 14px;white-space:nowrap;pointer-events:auto}
 .initbar.on{display:flex}
 .initbar .sep{width:1px;height:22px;background:var(--brd2)}
 .chip{width:24px;height:24px;border-radius:50%;border:2px solid #b0503f;background:#3d221b;color:#ffd9cf;font-family:Cinzel,serif;font-size:11px;display:flex;align-items:center;justify-content:center}
 .chip.me{width:28px;height:28px;font-size:12px;border-color:var(--gold);background:#4a3720;color:var(--gold);box-shadow:0 0 8px rgba(226,180,92,.7)}
-.tgt{position:absolute;left:16px;top:16px;width:250px;background:rgba(20,15,10,.92);border:1px solid #b0503f;border-radius:4px;padding:10px 12px;display:none;flex-direction:column;gap:6px;z-index:4}
+.tgt{width:250px;max-width:100%;box-sizing:border-box;background:rgba(20,15,10,.92);border:1px solid #b0503f;border-radius:4px;padding:10px 12px;display:none;flex-direction:column;gap:6px;pointer-events:auto}
 .tgt.on{display:flex}
 .decl{position:absolute;left:50%;bottom:50px;transform:translateX(-50%);width:600px;max-width:calc(100% - 32px);background:rgba(20,15,10,.95);border:1px solid #8a6a3a;border-radius:4px;padding:10px 12px;display:none;flex-direction:column;gap:8px;z-index:5}
 .decl.on{display:flex}.decl .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.decl .who{width:100%;font-family:Cinzel,serif;font-weight:700;font-size:13px;color:#f4ead2}.decl .btn.cur{border-color:var(--gold);color:var(--gold)}
@@ -227,8 +228,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
       <canvas id="cv"></canvas>
       <canvas id="minimap" width="160" height="160"></canvas>
       <div class="mm-cap"><span id="mm-cap">Hommlet · 3⅓ ft spaces</span></div>
-      <div class="initbar" id="initbar"></div>
-      <div class="tgt" id="tgt"></div>
+      <div class="hudtop"><div class="initbar" id="initbar"></div><div class="tgt" id="tgt"></div></div>
       <div class="decl" id="decl"></div>
       <div class="hint" id="hint">Click the ground to walk · click a building to visit · right-drag to look around</div>
       <div class="toast" id="toast"></div>
@@ -281,6 +281,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
+// adnd-game.html v0.25.1 — 2026-12-08
+// v0.25.1: the round bar and the target panel share one column at the top of the map, the panel under the bar, so they
+//         cannot cover each other in a narrow window; the bar wraps instead of running under the minimap.
 // adnd-game.html v0.25.0 — 2026-12-08
 // v0.25.0: morale by the whole of Table 1.6.8a for both sides (numbers, the other side's losses, casualties inflicted;
 //         two to one against is +20 alone — GM ruling Dec 2026). A foe's free attack on one who flees no longer costs it
@@ -423,7 +426,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.25.0';
+window.GCC_VERSION='adnd-game v0.25.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
