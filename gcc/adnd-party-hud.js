@@ -1,4 +1,6 @@
-// adnd-party-hud.js v0.3.0 — 2026-12-07
+// adnd-party-hud.js v0.3.1 — 2026-12-08
+// v0.3.1: the Map scale switch has three steps — World · 30 mi, Region, Local · 3 mi (fitted to a day's march).
+// v0.3.0 — 2026-12-07
 // v0.3.0: the subhex map (approved mockup, Dec 2026) — a Map scale switch in the header (World · 30 mi / Subhex · 3 mi),
 //         the party token stands on its own subhex when the map shows subhexes, and the map is told the party's
 //         move (slowest member) so it can outline how far the party gets by nightfall.
@@ -175,7 +177,7 @@ body.phud #phud-sheet.on { display:flex; }
     const add = html => { const d = document.createElement('div'); d.innerHTML = html.trim(); const el = d.firstChild; document.body.appendChild(el); return el; };
     add(`<div id="phud-head"><div class="t"><b>The Flanaess · World map</b><span id="phud-date"></span></div>
       <div class="scale"><span>MAP</span><div class="seg" role="group" aria-label="Map scale">
-        <button type="button" data-scale="world" aria-pressed="true">World · 30 mi</button><button type="button" data-scale="subhex" aria-pressed="false">Subhex · 3 mi</button></div></div>
+        <button type="button" data-scale="world" aria-pressed="true">World · 30 mi</button><button type="button" data-scale="region" aria-pressed="false" title="The painted 3-mile map, with the day's march outlined">Region</button><button type="button" data-scale="local" aria-pressed="false" title="Fitted to a day's march">Local · 3 mi</button></div></div>
       <div class="btns">
         <button type="button" class="phud-btn" data-k="c">Character <span class="k">C</span></button>
         <button type="button" class="phud-btn" data-k="i">Inventory <span class="k">I</span></button>

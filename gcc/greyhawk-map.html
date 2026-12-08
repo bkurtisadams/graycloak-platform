@@ -205,6 +205,20 @@
   #panel-body::-webkit-scrollbar-thumb { background:var(--panel-border); border-radius:2px; }
 
   /* LEGEND */
+  body.subhex-local .hex-cell { stroke:rgba(42,31,16,.3) !important; stroke-width:calc(1.1px * var(--iz, 1)) !important; }
+  body.subhex-local:not(.wm-scan) .landmark-label { font-size:calc(15px * var(--iz, 1)); stroke-width:calc(4px * var(--iz, 1)); translate:0 calc((11 * var(--iz, 1) - 4.5) * 1px); }
+  body.subhex-local:not(.wm-scan) .landmark-label.lk-village,
+  body.subhex-local:not(.wm-scan) .landmark-label.lk-castle { font-size:calc(13px * var(--iz, 1)); }
+  body.subhex-local .landmark-mark, body.subhex-local .landmark-port, body.subhex-local .landmark-water { transform-box:fill-box; transform-origin:center; scale:calc(2.4 * var(--iz, 1)); }
+  body.subhex-local:not(.wm-scan) .path-road { stroke-width:calc(2.6px * var(--iz, 1)); }
+  body.subhex-local:not(.wm-scan) .path-track { stroke-width:calc(2.4px * var(--iz, 1)); stroke-dasharray:calc(7.5px * var(--iz, 1)) calc(5px * var(--iz, 1)); }
+  body.subhex-local #world-names { opacity:.3; }
+  #reach-card { position:fixed; z-index:130; width:210px; box-sizing:border-box; padding:12px 14px; display:none; flex-direction:column; gap:6px; background:#241c12; border:1px solid #b3261e; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,.4); font-family:Inter,system-ui,sans-serif; color:#d6caa9; font-size:12px; line-height:1.4; }
+  #reach-card b { font-size:14px; font-weight:600; color:#f1e6c8; padding-right:18px; }
+  #reach-card button { height:36px; border:1px solid #6b5230; border-radius:4px; background:transparent; color:#f1e6c8; font:600 12px Inter,system-ui,sans-serif; cursor:pointer; margin-top:4px; }
+  #reach-card button:hover { border-color:#e0b454; }
+  #reach-card .rc-x { position:absolute; top:4px; right:4px; width:28px; height:28px; margin:0; border:0; font-size:16px; color:#d6caa9; }
+  body.phud #reach-card .rc-hex { display:none; }
   #reach-legend { position:fixed; left:176px; bottom:14px; z-index:60; flex-direction:column; gap:7px; padding:10px 14px; background:rgba(36,28,18,.92); border-radius:6px; font:500 12px Inter,system-ui,sans-serif; color:#f1e6c8; pointer-events:none; }
   body.phud #reach-legend { left:16px; bottom:170px; }
   #reach-legend > div { display:flex; align-items:center; gap:10px; }
@@ -622,6 +636,7 @@
   <div><span class="rl-night"></span>Reached by nightfall</div>
   <div><span class="rl-dot">···</span>Beyond today, still selectable</div>
 </div>
+<div id="reach-card" role="dialog" aria-label="Way to the chosen subhex"></div>
 <div id="map-wrap">
   <div id="map-stage">
     <img id="map-img" src="greyhawk-map.jpg" alt="World of Greyhawk">
@@ -2648,7 +2663,7 @@ window.addEventListener('gcc-map-layers-changed', () => {
 // cell in view, coloured by its terrain (procedural, canonical or authored), with terrain glyphs when few enough are
 // in view and features always. The 30-mile hexes show as dashed outlines over it. Paths and lakes are already drawn
 // by the path overlay. Rebuilt after pan and zoom settle and when subhex data changes.
-const SUBHEX_AUTO_ZOOM = 2.5, SUBHEX_MAX_CELLS = 26000;
+const SUBHEX_AUTO_ZOOM = 2.5, SUBHEX_MAX_CELLS = 26000, SUBHEX_MAX_ZOOM = 14;
 if (window.GCCSubhexData && GCCSubhexData.setParentTerrainLookup){
   GCCSubhexData.setParentTerrainLookup((c, r) => (c >= 0 && r >= 0 && c < GRID_COLS && r < GRID_ROWS) ? getHexTerrain(c, r) : null);
 }
@@ -2681,6 +2696,7 @@ function buildSubhexLayer(){
   let layer = document.getElementById('subhex-layer');
   const want = subhexWanted() && !document.body.classList.contains('wm-scan');
   const label = document.getElementById('mode-label');
+  setSubhexLocal(want && state.zoom >= REACH_DETAIL_ZOOM);
   if (!want){
     if (layer) layer.remove();
     setSubhexShown(false);
@@ -2741,6 +2757,89 @@ function buildSubhexLayer(){
   if (window.GCCSubhexEdit) GCCSubhexEdit.viewChanged();
   if (label){ if (!label.dataset.sub) label.dataset.sub = label.textContent; label.textContent = 'SUBHEX · 3 MI/HEX'; }
 }
+// v1.20.0: Local scale — zoomed in on the subhex map, the 30-mile grid, landmark marks and names, roads and area names
+// are held at a steady size on screen (CSS under body.subhex-local, --iz = 1 / zoom) instead of growing with the zoom.
+function setSubhexLocal(on){
+  document.body.classList.toggle('subhex-local', !!on);
+  if (on) document.body.style.setProperty('--iz', (1 / Math.max(.5, state.zoom)).toFixed(4));
+  else clearSubhexDest();
+}
+// The zoom that fits a day's march (the reach by nightfall, plus a margin) in the map window.
+function localFitZoom(){
+  const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData, w = document.getElementById('map-wrap');
+  if (!T || !p || !SD || !w) return 8;
+  const c0 = SD.subhexSvgCenter(p.Q, p.R);
+  let dx = 0, dy = 0;
+  T.reach(p, { move: partyMoveRate() }).forEach((_, key) => { const c = T.unkey(key), q = SD.subhexSvgCenter(c.Q, c.R); dx = Math.max(dx, Math.abs(q.x - c0.x)); dy = Math.max(dy, Math.abs(q.y - c0.y)); });
+  const pad = SD.SUB_R * 4;
+  return Math.max(6, Math.min(SUBHEX_MAX_ZOOM, w.clientWidth / 2 / (dx + pad), w.clientHeight / 2 / (dy + pad)));
+}
+// A chosen subhex on the Local scale: the way there drawn on the map, and a card with the miles, the arrival and the
+// encounter checks on the way (gcc-subhex-travel.js works them out).
+let subhexDest = null;
+function clearSubhexDest(){
+  subhexDest = null;
+  const g = document.getElementById('party-dest'); if (g) g.remove();
+  const card = document.getElementById('reach-card'); if (card) card.style.display = 'none';
+}
+function pickSubhexDest(ev){
+  const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
+  if (!T || !p || !SD) return false;
+  const m = screenToMap(ev.clientX, ev.clientY), c = SD.svgToAxial(m.x, m.y);
+  if (c.Q === p.Q && c.R === p.R){ clearSubhexDest(); return true; }
+  if (window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(c.Q, c.R)){ clearSubhexDest(); showToast('That ground is not known yet'); return true; }
+  const rt = T.route(p, c, { move: partyMoveRate(), maxNodes: 60000 });
+  if (!rt || rt.cells.length < 2){ clearSubhexDest(); showToast('No way there on foot'); return true; }
+  subhexDest = { Q: c.Q, R: c.R, rt };
+  drawSubhexDest();
+  return true;
+}
+function drawSubhexDest(){
+  const old = document.getElementById('party-dest'); if (old) old.remove();
+  const card = document.getElementById('reach-card');
+  if (!subhexDest || !document.body.classList.contains('subhex-local') || document.body.classList.contains('he-editing')){ if (card) card.style.display = 'none'; return; }
+  const T = subhexTravel(), SD = window.GCCSubhexData, svg = document.getElementById('hex-svg'), rt = subhexDest.rt;
+  const ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom), R = SD.SUB_R;
+  const pts = rt.cells.map(c => { const q = SD.subhexSvgCenter(c.Q, c.R); return mapToStage(q.x, q.y); });
+  const d = pts.map((q, i) => (i ? 'L' : 'M') + q.x.toFixed(2) + ' ' + q.y.toFixed(2)).join('');
+  const g = document.createElementNS(ns, 'g'); g.id = 'party-dest'; g.style.pointerEvents = 'none';
+  const mk = (attrs) => { const e = document.createElementNS(ns, 'path'); for (const a in attrs) e.setAttribute(a, attrs[a]); g.appendChild(e); };
+  mk({ d, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.9', 'stroke-width': (6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  mk({ d, fill: 'none', stroke: '#b3261e', 'stroke-width': (2.6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': `${(1 * k).toFixed(3)} ${(6 * k).toFixed(3)}` });
+  const e = pts[pts.length - 1];
+  mk({ d: subhexHexD(e.x, e.y, R), fill: '#b3261e', 'fill-opacity': '.16', stroke: '#b3261e', 'stroke-width': (2.4 * k).toFixed(3), 'stroke-linejoin': 'round' });
+  const after = document.getElementById('party-reach') || document.getElementById('subhex-layer');
+  if (after && after.nextSibling) svg.insertBefore(g, after.nextSibling); else svg.appendChild(g);
+  if (!card) return;
+  const plan = T.days(rt), nights = plan.arrive.day - 1;
+  const arrive = plan.arrive.day === 1 ? (plan.arrive.half === 'morning' ? 'by midday' : 'by nightfall') : `day ${plan.arrive.day}, ${plan.arrive.half}`;
+  const runs = [];
+  for (let i = 1; i < rt.cells.length; i++){ const c = rt.cells[i], key = c.road ? 'road' : c.t; if (runs.length && runs[runs.length - 1].key === key) runs[runs.length - 1].n++; else runs.push({ key, n: 1 }); }
+  const name = r => { if (r.key === 'road') return 'on the road'; const t = TERRAIN[r.key] || {}; return `of ${String(t.label || r.key).toLowerCase()}` + (t.difficulty && t.difficulty !== 'normal' ? ` (${String(t.difficulty).replace('_', ' ')})` : ''); };
+  const way = runs.slice(0, 3).map(r => `${r.n * T.SUB_MILES} mi ${name(r)}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
+  let checks = 0; plan.days.forEach(dd => dd.checks.forEach(ch => { if (ch.made) checks++; }));
+  const esc = t => String(t).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rt.miles} miles · ${arrive}</b><div>${esc(way)}</div>`
+    + `<div>${checks} encounter check${checks === 1 ? '' : 's'} on the way${nights ? `, ${nights} night${nights === 1 ? '' : 's'} camped` : ''}</div>`
+    + (rt.crossings.length ? `<div>${rt.crossings.length} river crossing${rt.crossings.length === 1 ? '' : 's'} with no ford or bridge: floats, half a day each</div>` : '')
+    + `<button type="button" class="rc-hex">30-mile hex details</button>`;
+  card.querySelector('.rc-x').onclick = () => clearSubhexDest();
+  card.querySelector('.rc-hex').onclick = () => { const o = SD.ownerOf(subhexDest.Q, subhexDest.R); clearSubhexDest(); if (o) onHexClick(o.col, o.row); };
+  card.style.display = 'flex';
+  placeSubhexCard();
+}
+function placeSubhexCard(){
+  const card = document.getElementById('reach-card');
+  if (!card || !subhexDest || card.style.display === 'none') return;
+  const SD = window.GCCSubhexData, q = SD.subhexSvgCenter(subhexDest.Q, subhexDest.R), st = mapToStage(q.x, q.y);
+  const w = document.getElementById('map-wrap').getBoundingClientRect();
+  const x = w.left + state.panX + st.x * state.zoom, y = w.top + state.panY + st.y * state.zoom, off = SD.SUB_R * state.zoom + 10;
+  const cw = card.offsetWidth || 210, ch = card.offsetHeight || 150;
+  let left = x + off; if (left + cw > w.right - 8) left = x - off - cw;
+  let top = Math.max(w.top + 8, Math.min(w.bottom - ch - 8, y - 20));
+  card.style.left = Math.max(w.left + 8, left).toFixed(0) + 'px'; card.style.top = top.toFixed(0) + 'px';
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && subhexDest) clearSubhexDest(); });
 // Tell the Map Editor (gcc-hex-edit.js / gcc-subhex-edit.js) when the map switches between 30-mile hexes and subhexes.
 function setSubhexShown(on){
   const was = subhexShown;
@@ -2891,7 +2990,7 @@ function drawPartyReach(){
   let g = document.getElementById('party-reach');
   const legend = document.getElementById('reach-legend');
   if (legend) legend.style.display = 'none';
-  if (!subhexShown || document.body.classList.contains('he-editing')){ if (g) g.remove(); return; }
+  if (!subhexShown || document.body.classList.contains('he-editing')){ if (g) g.remove(); drawSubhexDest(); return; }
   const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
   if (!T || !p) return;
   const D = T.reach(p, { move: partyMoveRate() });
@@ -2937,6 +3036,7 @@ function drawPartyReach(){
   const layer = document.getElementById('subhex-layer');
   if (g) g.replaceWith(next); else if (layer && layer.nextSibling) svg.insertBefore(next, layer.nextSibling); else svg.appendChild(next);
   if (legend && detail) legend.style.display = 'flex';
+  drawSubhexDest();
 }
 window.addEventListener('gcc-fog-changed', () => { if (subhexShown) scheduleSubhexLayer(); });
 
@@ -5146,6 +5246,7 @@ function confirmMove(){
 function applyTransform(){
   document.getElementById('map-stage').style.transform=`translate(${state.panX}px,${state.panY}px) scale(${state.zoom})`;
   if (window.GCCSubhexEdit && subhexShown) GCCSubhexEdit.viewChanged();
+  if (subhexDest) placeSubhexCard();
   document.getElementById('zoom-display').textContent=Math.round(state.zoom*100)+'%';
   if (typeof scheduleSubhexLayer === 'function' && (subhexShown || subhexWanted())) scheduleSubhexLayer();
   if (window.GHPartyHUD) GHPartyHUD.viewChanged();
@@ -5173,7 +5274,7 @@ function doZoom(factor,cx,cy){
     w.clientHeight / stageBounds.height
   );
   const floor = Math.min(0.15, fitZoom * 0.95);
-  const nz=Math.max(floor,Math.min(subhexMode === 'off' ? 5 : 10,state.zoom*factor));
+  const nz=Math.max(floor,Math.min(subhexMode === 'off' ? 5 : SUBHEX_MAX_ZOOM,state.zoom*factor));
   const r=nz/state.zoom;
   state.panX=cx-r*(cx-state.panX); state.panY=cy-r*(cy-state.panY);
   state.zoom=nz; clampPan(); applyTransform();
@@ -5452,6 +5553,9 @@ function wireEvents(){
   wrap.addEventListener('click',e=>{
     if(state.didDrag||state.imgAlignMode) return;
     if(document.body.classList.contains('he-editing')) return;
+    // v1.20.0: on the Local scale a click chooses a subhex and shows the way there.
+    if (document.body.classList.contains('subhex-local') && !window.GHPick && !state.moveMode
+        && !(state.journey && state.journey.status === 'planning') && pickSubhexDest(e)) return;
     const m=screenToMap(e.clientX,e.clientY);
     const hit=mapToHex(m.x,m.y);
     if(hit) onHexClick(hit.col,hit.row);
@@ -6194,13 +6298,16 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.20.0 (2026-12-08): Local scale — a zoom fitted to a day's march (GHMapHost.setScale('local')), with the 30-mile
+     grid, landmark marks and names and roads held at a steady size; a click on a subhex draws the way there and
+     shows a card with the miles, the arrival and the encounter checks. Zoom now goes to 1400%. -->
 <!-- v1.19.0 (2026-12-08): the party's day on the subhex map — ground past today's march faded, the subhex grid inside
      the reach only, a midday line and a nightfall line, a legend; the full grid only while the Map Editor is open. -->
 <!-- v1.18.0 (2026-12-08): the subhex map is painted as country — terrain in patches that merge into areas, symbols sized
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.19.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.20.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -6278,12 +6385,15 @@ window.GHMapHost = {
   partyHex: () => ({ col: state.partyCol, row: state.partyRow }),
   // On the subhex map the party token stands on its subhex; elsewhere on the 30-mile hex (v1.17.0).
   partyStage: (c, r) => { if (subhexShown && c === state.partyCol && r === state.partyRow){ const p = partySubStage(); if (p) return p; } return GHMapHost.stagePos(c, r); },
-  scale: () => subhexShown ? 'subhex' : 'world',
+  // v1.20.0: three scales — World (30-mile hexes), Region (the painted subhex map, the day's march as one line) and
+  // Local (fitted to a day's march: the grid in reach, midday and nightfall lines, a click shows the way to a subhex).
+  scale: () => !subhexShown ? 'world' : state.zoom >= REACH_DETAIL_ZOOM ? 'local' : 'region',
   setScale: (s) => {
-    if (s === 'subhex'){ if (subhexMode === 'off'){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
-      state.zoom = Math.max(state.zoom, 7); const p = partySubStage() || GHMapHost.stagePos(state.partyCol, state.partyRow);
-      const w = document.getElementById('map-wrap'); state.panX = w.clientWidth / 2 - p.x * state.zoom; state.panY = w.clientHeight / 2 - p.y * state.zoom; clampPan(); applyTransform(); }
-    else { state.zoom = Math.min(state.zoom, 1.6); focusParty(0); }
+    if (s === 'world'){ state.zoom = Math.min(state.zoom, 1.6); focusParty(0); scheduleSubhexLayer(); return; }
+    if (subhexMode === 'off'){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
+    state.zoom = s === 'region' ? 3 : localFitZoom();
+    const p = partySubStage() || GHMapHost.stagePos(state.partyCol, state.partyRow);
+    const w = document.getElementById('map-wrap'); state.panX = w.clientWidth / 2 - p.x * state.zoom; state.panY = w.clientHeight / 2 - p.y * state.zoom; clampPan(); applyTransform();
     scheduleSubhexLayer();
   },
   setMove: (m) => { const v = Number(m) || null; if (v === window.GH_PARTY_MOVE) return; window.GH_PARTY_MOVE = v; drawPartyReach(); },
