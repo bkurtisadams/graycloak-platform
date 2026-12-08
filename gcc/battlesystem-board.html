@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- battlesystem-board.html · v0.71.5 · MULTIPLAYER HARDENING. Player commands are always validated and applied with rules enforced (withStrictRules — the referee's advisory toggle never relaxes a player's intent) and a player's board never runs advisory (the lost v0.70.3). networkStateForSides no longer ships the deployment snapshot or the kill ledger to players/spectators and scrubs illusion caster references and viewer records that point at omitted units. Resume offers the DM save or the player feed when the two are at different revisions or the DM save is missing, instead of locking the board. Commands carry their phase stage: a stale one is refused, a backlog replays oldest-first, and each command is claimed in a transaction so two GM boards cannot both resolve it. Presence reads estimated server timestamps (no Offline flicker on the heartbeat) and prunes old sessions. [4.4] Table 5: a unit ending the Melee Phase in base contact with undead checks morale (one check; a level drainer keeps its [13.5] −2). -->
 <!-- battlesystem-board.html · v0.71.0 · SHARED PLAYERS: persistent presence, per-tab heartbeat, visible assignments and advisory phase readiness. -->
 <!-- battlesystem-board.html · v0.70.2 · HERO-VS-UNIT CONTACT REACH. RULING (Kurt, 2026-10-19): a 1:1 counter and an army unit are in base contact at ≤ ½″ (CONTACT_GLUE) — the [7.8] close-enough band applied as REACH rather than glue, since v0.61.6.5 keeps counters out of the seam settle. pairContactReach returns it for mixed pairs and meleeState's Hero/figure path reads inPairContact, so a Hero a quarter inch from a card fights it and a card charging a Hero engages. 1:1 vs 1:1 stays at the 0.75″ grid adjacency; unit vs unit stays base-to-base. Ammunition loadout log names the ammunition instead of its key. -->
 <!-- battlesystem-board.html · v0.70.1 · PLAYER EQUIP INTENTS + BATTLE DOC FORMAT. A player's Hero sheet now enables the Melee weapon, Fire with and Ammunition selects on a controlled 1:1; a change posts an 'equip' intent that the GM board applies through the ordinary setters (setMeleeWeaponInHand keeps its [8.2] Melee-Phase lock), so a Hero whose Fire with sits on a dagger can be switched to her bow from the player's side before an Initial Missile shot. The public battle doc carries format:'battlesystem-board' at the top level so the campaign page's Battles card opens the right board (it previously read only chainmail). -->
@@ -18,7 +19,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.71.4</title>
+<title>Battlesystem — Battlefield · v0.71.5</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -1121,6 +1122,7 @@
 <dialog id="resume-dialog" aria-labelledby="resume-heading">
   <h2 id="resume-heading">Restoring live battle</h2>
   <p id="resume-message" role="status">Loading the saved DM battlefield…</p>
+  <div id="resume-choices"></div>
   <button type="button" id="resume-retry" hidden>Retry restore</button>
 </dialog>
 <dialog id="privacy-dialog">
@@ -1174,7 +1176,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.71.4';
+const SIM_VERSION = '0.71.5';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -5185,6 +5187,12 @@ function finishSpecialCreatureMeleeEnd() {
       else runMoraleCheck(u,why,impossible);
     }
     const drainer=enemies.find(v=>creatureAbilities(v).levelDrain);
+    const undead=drainer?null:enemies.find(v=>{const ut=creatureAbilities(v).undeadType;return !!ut&&ut!=='none';});   // v0.71.5 [4.4] Table 5: one check for undead OR level-draining contact
+    if(undead){
+      const why=`in base contact with undead ${uName(undead)} at end of Melee [4.4] Table 5`;
+      if(advisory())advDue(u,'morale',why,esc(why));
+      else runMoraleCheck(u,why,undead);
+    }
     if(drainer){
       const why=`engaged with level-draining ${uName(drainer)} at end of Melee [13.5]`;
       if(advisory())advDue(u,'morale',why,`${esc(why)} · −2 morale`, -2);
@@ -12759,6 +12767,12 @@ const NET = (function () {
       s.individualCombatCadence = Object.fromEntries(Object.entries(s.individualCombatCadence).filter(([key]) => key.split('|').every(id => ids.has(String(id)))));
     }
     if(Array.isArray(s.meleeResolvedPairs))s.meleeResolvedPairs=s.meleeResolvedPairs.filter(key=>String(key).split('|').every(id=>ids.has(String(id))));
+    // v0.71.5: the Restart snapshot and the kill ledger are referee tools holding every unit; they never leave the GM authority copy.
+    s.deployment=null; s.campaign=normalizeCampaign();
+    if(Array.isArray(s.illusions))for(const x of s.illusions){
+      if(x.casterId!=null&&!ids.has(String(x.casterId))){x.casterId=null;x.casterPoint=null;x.casterHp=null;x.casterFigures=null;x.casterWounded=null;}
+      for(const k of ['attempts','viewers'])if(x[k]&&typeof x[k]==='object')x[k]=Object.fromEntries(Object.entries(x[k]).filter(([id])=>ids.has(String(id))));
+    }
     return s;
   }
   function payloadWithState(netState) {
@@ -12980,7 +12994,7 @@ const NET = (function () {
   const phaseKey = () => JSON.stringify([state.setup,state.round,state.phaseIdx,state.phaseStepId,state.moverSide]);
   function aggregatePresence(docs, now=Date.now()) {
     const next=new Map();
-    for(const d of docs){const x=d.data()||{}; const sessions=Object.values(x.sessions||{}); if(x.at)sessions.push(x);
+    for(const d of docs){const x=d.data({serverTimestamps:'estimate'})||{}; const sessions=Object.values(x.sessions||{}); if(x.at)sessions.push(x);
       const records=sessions.map(v=>({...v,at:v.at?.toMillis?.()||0})).filter(v=>v.at>0).sort((a,b)=>b.at-a.at);
       const live=records.filter(v=>!v.closed&&now-v.at<PRESENCE_STALE_MS), latest=live[0]||records[0]; if(!latest)continue;
       next.set(d.id,{uid:d.id,name:latest.name||d.id,role:live.some(v=>v.role==='gm')?'gm':live.some(v=>v.role==='player')?'player':latest.role||'player',at:latest.at,online:!!live.length,readyKeys:live.filter(v=>v.role==='player').map(v=>v.ready)});
@@ -13049,11 +13063,19 @@ const NET = (function () {
     try { await presenceRef().doc(user.uid).set({uid:user.uid,sessions:{[sessionId]:{name:me().name,role:presenceRole(),at:firebase.firestore.FieldValue.serverTimestamp(),build:SIM_VERSION,closed:false,ready:readyKey===phaseKey()?readyKey:''}}},{merge:true}); }
     catch (e) { presenceHealthy=false; renderSharedPlayers(); console.warn('[NET] presence beat failed:', e.message); }
   }
+  let presencePruned = false;
+  function prunePresence() {   // v0.71.5: drop this account's sessions from earlier page loads, once per load
+    if (presencePruned || !user) return; const mine = presenceDocs.find(d => d.id === user.uid); if (!mine) return;
+    presencePruned = true;
+    const sessions = (mine.data({serverTimestamps:'estimate'}) || {}).sessions || {}, drop = {};
+    for (const [id, v] of Object.entries(sessions)) if (id !== sessionId && /^s[a-z0-9]+$/.test(id) && Date.now() - (v?.at?.toMillis?.() || 0) > 10 * PRESENCE_STALE_MS) drop['sessions.' + id] = firebase.firestore.FieldValue.delete();
+    if (Object.keys(drop).length) presenceRef().doc(user.uid).update(drop).catch(() => {});
+  }
   function startPresence() {
     if (presenceTimer || !db || !user || !state.net.battleId) return;
     beatPresence(); presenceTimer=setInterval(beatPresence,PRESENCE_MS);
     addEventListener('pagehide',()=>{try{presenceRef().doc(user.uid).update({['sessions.'+sessionId+'.closed']:true}).catch(()=>{});}catch(e){}});
-    presenceUnsub=presenceRef().onSnapshot(qs=>{presenceHealthy=true;presenceDocs=qs.docs;presence=aggregatePresence(presenceDocs);renderPlayersPanel();renderSharedPlayers();},err=>{presenceHealthy=false;renderSharedPlayers();console.warn('[NET] presence feed error:',err);});
+    presenceUnsub=presenceRef().onSnapshot(qs=>{presenceHealthy=true;presenceDocs=qs.docs;prunePresence();presence=aggregatePresence(presenceDocs);renderPlayersPanel();renderSharedPlayers();},err=>{presenceHealthy=false;renderSharedPlayers();console.warn('[NET] presence feed error:',err);});
     setInterval(()=>{presence=aggregatePresence(presenceDocs);renderPlayersPanel();renderSharedPlayers();},5000);
     refreshRoster();
   }
@@ -13165,7 +13187,7 @@ const NET = (function () {
       chip('busy', '\u27f3 move sent');
       await cmdsRef().add({
         uid: user.uid, name: me().name, action: 'move',
-        unitId: u.id, to: { x: u.x, y: u.y }, facing:u.facing,
+        unitId: u.id, to: { x: u.x, y: u.y }, facing:u.facing, stage: phaseKey(),
         ts: firebase.firestore.FieldValue.serverTimestamp(), build: SIM_VERSION,
       });
       chip('live', '\u2713 sent \u2014 awaiting the GM', 'The GM\u2019s board resolves the move; the echo lands here');
@@ -13196,7 +13218,7 @@ const NET = (function () {
     try {
       await cmdsRef().add({uid:user.uid,name:me().name,action:'magic',unitId:u.id,
         targetId:target?.id??null,mode,point,sourceId:entry.sourceId,entryName:entry.name,
-        level:entry.level??null,round:state.round,ts:firebase.firestore.FieldValue.serverTimestamp(),build:SIM_VERSION});
+        level:entry.level??null,round:state.round,stage:phaseKey(),ts:firebase.firestore.FieldValue.serverTimestamp(),build:SIM_VERSION});
       chip('live','Magic sent · awaiting DM');return true;
     } catch(e){chip('err','Magic send failed',e.message);return false;}
   }
@@ -13234,7 +13256,7 @@ const NET = (function () {
       chip('busy', `\u27f3 ${ACTION_LABEL[kind]} sent`);
       await cmdsRef().add({
         uid: user.uid, name: me().name, action: kind,
-        unitId: a.id, targetId: needsTarget ? d.id : null, targetIds, figTarget: fig,
+        unitId: a.id, targetId: needsTarget ? d.id : null, targetIds, figTarget: fig, stage: phaseKey(),
         ts: firebase.firestore.FieldValue.serverTimestamp(), build: SIM_VERSION,
       });
       log('phase', `\u2192 ${esc(uName(a))} ${kind==='charge'?'declares a charge on':kind==='rally'?'attempts to rally':kind==='fire'?'fires at':'attacks'}${needsTarget?' '+esc(uName(d)):''}`, 'sent to the GM board \u2014 the result lands with the next publish');
@@ -13342,7 +13364,18 @@ const NET = (function () {
     return { ok: true, u, nx, ny };
   }
 
+  // v0.71.5 (the lost v0.70.3): the advisory toggle is the referee's override only.
+  function withStrictRules(fn) { const keep = state.enforce; state.enforce = true; try { return fn(); } finally { state.enforce = keep; } }
+  function staleCommand(c) { return typeof c?.stage === 'string' && c.action !== 'equip' && c.stage !== phaseKey(); }
   function applyCommand(c) {
+    if (!c) return;
+    if (staleCommand(c)) {
+      log('phase', 'Player command refused', `${esc((c.name || 'A player').slice(0, 60))} \u2014 the ${esc(String(c.action||'action'))} was sent in an earlier step (command dropped)`);
+      schedulePublish(); renderAll(); return;
+    }
+    return withStrictRules(() => applyCommandStrict(c));
+  }
+  function applyCommandStrict(c) {
     if (!c) return;
     if (c.action !== 'move') { if (ACTION_KINDS.includes(String(c.action))) applyAction(c); else if (c.action === 'equip') applyEquip(c); return; }   // v0.69.0 / v0.70.1
     const who = esc((c.name || 'A player').slice(0, 60));
@@ -13364,15 +13397,23 @@ const NET = (function () {
     schedulePublish();
   }
 
+  let cmdQueue = Promise.resolve();
+  const cmdMillis = d => { const t = d.data({serverTimestamps:'estimate'})?.ts; return t?.toMillis?.() || 0; };
+  function orderCommands(docs) { return docs.map((d, i) => ({ d, i, at: cmdMillis(d) })).sort((a, b) => (a.at - b.at) || (a.i - b.i)).map(x => x.d); }   // v0.71.5: a backlog replays oldest-first
+  async function claimCommand(ref) {   // v0.71.5: exactly one GM board resolves a command
+    try { return await db.runTransaction(async tx => { const snapDoc = await tx.get(ref); if (!snapDoc.exists) return false; tx.delete(ref); return true; }); }
+    catch (e) { console.warn('[NET] command claim failed; resolving it here:', e); ref.delete().catch(() => {}); return true; }
+  }
   function startCommandFeed() {
     if (resumeLocked || cmdUnsub || !db || !state.net.battleId || state.net.spectate || state.net.player) return;
     cmdUnsub = cmdsRef().onSnapshot(qs => {
-      qs.docChanges().forEach(ch => {
-        if (ch.type !== 'added') return;
-        try { applyCommand(ch.doc.data()); }
-        catch (e) { console.error('[NET] command failed:', e, ch.doc.data()); }
-        ch.doc.ref.delete().catch(e => console.warn('[NET] command cleanup failed:', e));
-      });
+      for (const doc of orderCommands(qs.docChanges().filter(ch => ch.type === 'added').map(ch => ch.doc))) {
+        cmdQueue = cmdQueue.then(() => claimCommand(doc.ref)).then(mine => {
+          if (!mine) return;
+          try { applyCommand(doc.data()); }
+          catch (e) { console.error('[NET] command failed:', e, doc.data()); }
+        }).catch(e => console.error('[NET] command queue error:', e));
+      }
     }, err => console.error('[NET] command feed error:', err));
     console.info('[NET] command feed open');
   }
@@ -13391,6 +13432,7 @@ const NET = (function () {
     }
     const previouslyOwned=state.net.player ? state.units.filter(w=>controlsUnit(w)&&w.figures>0).map(w=>w.id) : [];
     applySnap(data.state);
+    if (state.net.player || state.net.spectate) state.enforce = true;   // v0.71.5: advisory is the referee's board only
     hydrateUnits(state.units, data.simVersion);
     normalizeSetupCommandLinks(state.units);
     if(state.net.player){
@@ -13480,41 +13522,59 @@ const NET = (function () {
 
   // The parent document is a player-safe projection. Only the private DM copy
   // can restore hidden counters, referee information and the full deployment.
-  async function readSavedBattle() {
+  // v0.71.5: pure — which stored copy a resume reads. A matching DM save is used
+  // silently; otherwise the GM is offered whatever exists instead of a dead end.
+  function chooseSavedSource(info, authority) {
+    const version = /^(\d+)\.(\d+)\.(\d+)$/.exec(info?.simVersion || '');
+    const legacy = !!version && +version[1] === 0 &&
+      (+version[2] < 45 || (+version[2] === 45 && +version[3] < 7)) &&
+      !info.privacyTransport && !(info.transportVersion >= 2);
+    if (legacy) return { use: 'feed' };
+    const full = !!authority && authority.role === 'gm-authority' && typeof authority.snapshot === 'string';
+    if (full && Number.isSafeInteger(info.seq) && authority.seq === info.seq) return { use: 'authority' };
+    const choices = [];
+    if (full) choices.push({ key: 'authority', label: `Use the DM save (revision ${authority.seq ?? '?'})` });
+    if (typeof info?.snapshot === 'string') choices.push({ key: 'feed', label: `Use the player feed (revision ${info.seq ?? '?'}) \u2014 hidden units and referee notes are not in it` });
+    return { choices, why: full ? 'The DM save and the player feed are at different revisions.' : 'The full DM save is missing.' };
+  }
+  async function readSavedBattle(pick) {
     return db.runTransaction(async transaction => {
       const parent = await transaction.get(battleRef());
       if (!parent.exists) throw new Error('The battle was not found.');
       const info = parent.data();
-      const version = /^(\d+)\.(\d+)\.(\d+)$/.exec(info.simVersion || '');
-      const legacy = version && +version[1] === 0 &&
-        (+version[2] < 45 || (+version[2] === 45 && +version[3] < 7)) &&
-        !info.privacyTransport && !(info.transportVersion >= 2);
-      let source = info;
-      if (!legacy) {
-        const authority = await transaction.get(authorityRef());
-        if (!authority.exists) throw new Error('The full DM save is missing.');
-        source = authority.data();
-        if (source.role !== 'gm-authority' || !Number.isSafeInteger(info.seq) || source.seq !== info.seq)
-          throw new Error('The DM save and player feed are at different revisions.');
-      }
+      let authority = null;
+      try { const doc = await transaction.get(authorityRef()); authority = doc.exists ? doc.data() : null; }
+      catch (e) { if (pick !== 'feed') throw e; }
+      const chosen = chooseSavedSource(info, authority);
+      const use = chosen.use || (chosen.choices.some(c => c.key === pick) ? pick : null);
+      if (!use) { if (!chosen.choices.length) throw new Error(chosen.why); return { info, choices: chosen.choices, why: chosen.why }; }
+      const source = use === 'authority' ? authority : info;
       const data = JSON.parse(source.snapshot || 'null');
       if (data?.format !== 'battlesystem-board' || !Array.isArray(data.state?.units) ||
           typeof data.state.setup !== 'boolean' || !Number.isInteger(data.state.phaseIdx))
         throw new Error('The saved battlefield is incomplete.');
-      return {info, data, audience: source.viewUids || []};
+      const seq = Math.max(Number(info.seq) || 0, Number(authority?.seq) || 0);
+      return { info, data, seq, picked: chosen.use ? null : use, audience: (use === 'authority' ? source.viewUids : info.viewerUids) || [] };
     });
   }
 
-  async function resumeBattle(account) {
-    const dialog = $('#resume-dialog');
+  async function resumeBattle(account, pick) {
+    const dialog = $('#resume-dialog'), choicesBox = $('#resume-choices');
     dialog.oncancel = event => event.preventDefault();
-    $('#resume-retry').hidden = true;
+    $('#resume-retry').hidden = true; if (choicesBox) choicesBox.innerHTML = '';
     $('#resume-message').textContent = 'Loading the saved DM battlefield…';
     if (!dialog.open) dialog.showModal();
     chip('busy', '⟳ restoring battle');
     try {
-      const {info, data, audience} = await readSavedBattle();
+      const saved = await readSavedBattle(pick);
       if (user !== account) return false;
+      if (saved.choices) {
+        $('#resume-message').textContent = 'Restore paused. ' + saved.why + ' Choose which copy to restore; the next change publishes it to both.';
+        for (const c of saved.choices) { const b = document.createElement('button'); b.type = 'button'; b.textContent = c.label; b.onclick = async () => { if (await resumeBattle(account, c.key)) goLive(); }; choicesBox?.appendChild(b); }
+        chip('err', '⚠ restore paused', saved.why);
+        return false;
+      }
+      const {info, data, audience} = saved;
       applySnap(data.state);
       hydrateUnits(state.units, data.simVersion);
       normalizeSetupCommandLinks(state.units);
@@ -13524,14 +13584,16 @@ const NET = (function () {
       $('#log').innerHTML = typeof data.logHtml === 'string' ? data.logHtml : '';
       syncLogCount();
       state.net.name = info.name || state.net.name;
-      state.net.lastPublishedSeq = info.seq || 0;
+      state.net.lastPublishedSeq = saved.seq || 0;
       state.net.privateFeedsReady = info.privateFeedsReady === true;
       state.net.audienceUids = Array.isArray(audience) ? audience : [];
       setDockTab(state.setup ? 'muster' : 'selected');
+      if (saved.picked) log('phase', '↺ Battle restored from ' + (saved.picked === 'authority' ? 'the DM save' : 'the player feed'), saved.picked === 'feed' ? 'hidden units and referee notes were not in that copy' : 'the player feed catches up on the next publish');
       renderAll();
       scrollLogToBottom(true);
       dialog.close();
       resumeLocked = false;
+      if (saved.picked) schedulePublish();   // bring both copies back to one revision
       return true;
     } catch (error) {
       if (user !== account) return false;
@@ -13541,6 +13603,15 @@ const NET = (function () {
       chip('err', '⚠ restore paused', error.message);
       return false;
     }
+  }
+  function goLive() {
+    chip('live', state.net.battleId ? `✓ connected (seq ${state.net.lastPublishedSeq})` : '✓ ready — first action publishes',
+      state.net.battleId ? 'Publishing to the battle doc' : 'The first mutating action creates the battle doc');
+    const share = $('#btn-net-share'); if (share && state.net.battleId) share.hidden = false;
+    const pshare = $('#btn-net-share-player'); if (pshare && state.net.battleId) pshare.hidden = false;
+    // Reconnecting announces presence only. The next deliberate change publishes.
+    startCommandFeed();   // consume player move intents (no-op until battleId exists)
+    startPresence();      // v0.70.0 (no-op until battleId exists)
   }
 
   // ── Boot ────────────────────────────────────────────────────────────────
@@ -13598,13 +13669,7 @@ const NET = (function () {
       if (state.net.spectate || state.net.player) startSpectate();
       else {
         if (resumeLocked && !await resumeBattle(u)) return;
-        chip('live', state.net.battleId ? `✓ connected (seq ${state.net.lastPublishedSeq})` : '✓ ready — first action publishes',
-          state.net.battleId ? 'Publishing to the battle doc' : 'The first mutating action creates the battle doc');
-        const share = $('#btn-net-share'); if (share && state.net.battleId) share.hidden = false;
-        const pshare = $('#btn-net-share-player'); if (pshare && state.net.battleId) pshare.hidden = false;
-        // Reconnecting announces presence only. The next deliberate change publishes.
-        startCommandFeed();   // consume player move intents (no-op until battleId exists)
-        startPresence();      // v0.70.0 (no-op until battleId exists)
+        goLive();
       }
     });
   }
@@ -13621,7 +13686,7 @@ const NET = (function () {
       get pending() { return !!timer; },
       cancel() { if (timer) clearTimeout(timer); timer = null; dirty = false; },
       validateMove, validateAction, applyAction, audienceSidesForUid, networkStateForSides, visibleToAudience,
-      playersPanelModel, stageSummary, applyEquip, setPresence(map) { presence = map; }, setRoster(list) { rosterCache = list; rosterAt = Date.now(); },
+      playersPanelModel, stageSummary, applyEquip, applyCommand, orderCommands, chooseSavedSource, phaseKey, setPresence(map) { presence = map; }, setRoster(list) { rosterCache = list; rosterAt = Date.now(); },
     },
   };
 })();
@@ -15257,6 +15322,43 @@ window.addEventListener('mousedown', e => {   // assign menu closes on any outsi
     t('[NET/v0.70.1] applyEquip refuses an uncontrolled Hero', NET._test.applyEquip({uid:'other',name:'Tester',unitId:QA.id,slot:'missile',value:'dag-test'})===false && String(QA.missileWeaponId)==='bow-test');
     t('[NET/v0.70.1] applyEquip refuses an unknown slot', NET._test.applyEquip({uid:'uidP',name:'Tester',unitId:QA.id,slot:'hat',value:'x'})===false);
     state.units=units0; state.setup=su; if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
+  // v0.71.5 multiplayer hardening
+  (()=>{ const k=snap(), keepLog=$('#log')?.innerHTML||'', en=state.enforce;
+    const A=mkUnit('ORC','A',12,40,40), D=mkUnit('DWARF','B',12,40,40), H=mkUnit('ORC','B',12,10,10); A.controllerUid='uidP'; A.facing=180; D.facing=0;
+    setUnitCenter(D, centerPoint(A).x, centerPoint(A).y+unitRect(A).h/2+unitRect(D).h/2);
+    state.units=[A,D,H]; state.setup=false; state.round=1; state.phaseIdx=0; state.deployment=captureDeployment(); state.campaign=normalizeCampaign({kills:{x:{side:'A',name:'n',xp:5}}});
+    state.illusions=normalizeIllusions([{id:'i1',geometry:{shape:'circle',point:{x:20,y:20},radius:1},casterId:H.id,casterPoint:{x:10,y:10},viewers:{[H.id]:{unitId:H.id,firstRound:1},[A.id]:{unitId:A.id,firstRound:1}}}]);
+    setRefereeInvisibility(H,'ordinary');
+    const pub=JSON.parse(NET.publishPayload()).state, foe=JSON.parse(NET.publishPayloadForSides(['A'])).state, full=JSON.parse(NET.publishPayloadFull()).state;
+    t('[NET/v0.71.5] the deployment snapshot never leaves the GM authority copy', pub.deployment==null && foe.deployment==null && full.deployment?.units?.length===3);
+    t('[NET/v0.71.5] the kill ledger never leaves the GM authority copy', Object.keys(pub.campaign?.kills||{}).length===0 && Object.keys(full.campaign?.kills||{}).length===1);
+    t('[NET/v0.71.5] an illusion drops caster and viewer references to an omitted unit', !state.illusions.length || (foe.illusions[0].casterId===null && foe.illusions[0].casterPoint===null && !(String(H.id) in foe.illusions[0].viewers) && (String(A.id) in foe.illusions[0].viewers) && full.illusions[0].casterId===H.id));
+    state.enforce=false; const f0=D.figures, w0=D.wounded||0;
+    NET._test.applyCommand({action:'melee',unitId:A.id,uid:'uidP',name:'Tester',targetId:D.id});
+    t('[NET/v0.71.5] advisory never relaxes a player command: an Initiative-phase melee is refused', D.figures===f0 && (D.wounded||0)===w0 && /Player melee refused/.test($('#log')?.innerHTML||'') && state.enforce===false);
+    state.enforce=true; state.phaseIdx=PHASES.findIndex(x=>x.id==='melee');
+    NET._test.applyCommand({action:'melee',unitId:A.id,uid:'uidP',name:'Tester',targetId:D.id,stage:'[false,1,0,null,null]'});
+    t('[NET/v0.71.5] a command stamped with an earlier step is refused', /Player command refused/.test($('#log')?.innerHTML||'') && D.figures===f0 && (D.wounded||0)===w0);
+    t('[NET/v0.71.5] a command stamped with the live step passes the stage gate', (()=>{const n=($('#log')?.innerHTML.match(/Player command refused/g)||[]).length; const _r=Math.random; Math.random=()=>0.99; NET._test.applyCommand({action:'melee',unitId:A.id,uid:'uidP',name:'Tester',targetId:D.id,stage:NET._test.phaseKey()}); Math.random=_r; return ($('#log')?.innerHTML.match(/Player command refused/g)||[]).length===n && /Player melee ·/.test($('#log')?.innerHTML||'');})());
+    const mk=(id,ms)=>({id,data:()=>({ts:ms==null?null:{toMillis:()=>ms}})});
+    t('[NET/v0.71.5] a command backlog replays oldest-first', NET._test.orderCommands([mk('c',300),mk('a',100),mk('b',200)]).map(d=>d.id).join('')==='abc');
+    const C=NET._test.chooseSavedSource, info={simVersion:'0.71.5',transportVersion:2,privacyTransport:2,seq:7,snapshot:'{}'};
+    t('[NET/v0.71.5] resume reads a matching DM save silently', C(info,{role:'gm-authority',seq:7,snapshot:'{}'}).use==='authority');
+    t('[NET/v0.71.5] resume offers both copies when the revisions differ', (()=>{const r=C(info,{role:'gm-authority',seq:5,snapshot:'{}'});return !r.use&&r.choices.map(c=>c.key).join()==='authority,feed';})());
+    t('[NET/v0.71.5] resume offers the player feed when the DM save is missing', (()=>{const r=C(info,null);return !r.use&&r.choices.length===1&&r.choices[0].key==='feed';})());
+    t('[NET/v0.71.5] a pre-v0.45.7 battle still resumes from its parent doc', C({simVersion:'0.44.0',seq:3,snapshot:'{}'},null).use==='feed');
+    applySnap(k); state.enforce=en; if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
+  // v0.71.5 [4.4] Table 5 undead contact
+  (()=>{ const k=snap(), keepLog=$('#log')?.innerHTML||'';
+    const mkPair=(foe)=>{const A=mkUnit('MEN_HF','A',12,40,40), D=mkUnit(foe,'B',12,40,40); A.facing=180; D.facing=0; setUnitCenter(D, centerPoint(A).x, centerPoint(A).y+unitRect(A).h/2+unitRect(D).h/2); state.units=[A,D]; state.setup=false; state.round=1; state.enforce=false; state.phaseIdx=PHASES.findIndex(x=>x.id==='melee'); return A;};
+    const due=u=>(u.dueChecks||[]).filter(c=>c.kind==='morale'&&/Table 5/.test(c.why||''));
+    let A=mkPair('SKELETON'); finishSpecialCreatureMeleeEnd();
+    t('[4.4/v0.71.5] ending Melee in base contact with undead posts one Table 5 morale check', inContact(A,state.units[1]) && due(A).length===1);
+    A=mkPair('ORC'); finishSpecialCreatureMeleeEnd();
+    t('[4.4/v0.71.5] contact with the living posts no Table 5 check', due(A).length===0);
+    A=mkPair('GHOUL'); state.units[1].prof.creatureAbilities={...(state.units[1].prof.creatureAbilities||{}),levelDrain:true}; finishSpecialCreatureMeleeEnd();
+    t('[4.4/13.5/v0.71.5] a level-draining undead posts only its [13.5] check', due(A).length===0 && (A.dueChecks||[]).filter(c=>c.kind==='morale').length===1);
+    applySnap(k); if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
   // v0.70.2 hero-vs-unit contact reach
   (()=>{ const units0=state.units, su=state.setup, ph=state.phaseIdx, en=state.enforce;
     const H=mkUnit('PCNPC','A',1,10,10), G=mkUnit('GNOLL','B',12,10,10), H2=mkUnit('PCNPC','B',1,30,30), O=mkUnit('ORC','A',12,30,30);
