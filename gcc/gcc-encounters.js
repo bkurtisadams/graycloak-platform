@@ -1,4 +1,9 @@
-// gcc-encounters.js v2.1.0 — 2026-12-07
+// gcc-encounters.js v2.2.0 — 2026-12-07
+// v2.2.0: encounter checks follow OSRIC 3.0 GMG 2.4.1.3 (Wandering Monsters) instead of the DMG: two checks a day and a
+//         third at night, 1 in 12. GM rulings (Dec 2026) for what OSRIC leaves to the GM: the checks fall in the
+//         morning and afternoon (one in each half-day's march) and at night; patrolled country, and a party on a road,
+//         is 1 in 20; civilised (dense) country is 1 in 20 with no night check. Terrain no longer decides when.
+// v2.1.0 — 2026-12-07
 // v2.1.0: OSRIC 3.0 wilderness tables (GMG ch. 9, osric-wilderness.js) replace the DMG terrain tables; the World of
 //         Greyhawk regional tables still roll first. Stat blocks come from the OSRIC bestiary first (osricId on the
 //         result), the Monster Manual data only where OSRIC has none. Encounter checks (when, how often) stay DMG.
@@ -275,20 +280,26 @@
   function d(sides){ return 1 + Math.floor(Math.random() * sides); }
 
   // ── Encounter check (timing rule + frequency die) ─────────────────────────
+  // OSRIC 3.0 GMG 2.4.1.3: "two checks each day, with a 1 in 12 chance of an encounter, and a third check at night",
+  // adjusted down for patrolled and civilised terrain (GM rulings, Dec 2026). The six journey slots map onto them:
+  // morning and noon (the start of the afternoon's march) by day, night in camp.
+  const OSRIC_CHECK_SLOTS = { morning: 'day', noon: 'day', night: 'night' };
+  const OSRIC_FREQUENCY = {
+    uninhabited: { die: 12, successOn: 1, night: true },
+    patrolled:   { die: 20, successOn: 1, night: true },
+    dense:       { die: 20, successOn: 1, night: false },
+  };
   function checkOccurs(dmgTerrain, timeOfDay, population){
-    const D = window.GCCEncounterData;
-    if (!D) return { occurs: false, reason: 'Encounter data not loaded' };
-    const allowedTimes = D.DMG_OUTDOOR_TIMING_RULES[dmgTerrain] || [
-      'morning','noon','evening','night',
-    ];
-    if (!allowedTimes.includes(timeOfDay)){
+    const when = OSRIC_CHECK_SLOTS[timeOfDay];
+    const freq = OSRIC_FREQUENCY[population] || OSRIC_FREQUENCY.uninhabited;
+    if (!when || (when === 'night' && !freq.night)){
       return {
         occurs: false,
-        reason: `No encounters in ${dmgTerrain} during ${timeOfDay}`,
+        reason: when ? 'No night check in civilised country' : 'No check at this time of day',
         roll: null,
+        noCheck: true,
       };
     }
-    const freq = D.DMG_ENCOUNTER_FREQUENCY[population] || D.DMG_ENCOUNTER_FREQUENCY.uninhabited;
     const roll = d(freq.die);
     return {
       occurs: roll <= freq.successOn,
@@ -1111,5 +1122,7 @@
     rollDice,           // exposed for testing
     REGION_TABLE_KEY,   // exposed for inspection
     TERRAIN_TO_DMG,     // exposed for inspection
+    checkOccurs,        // exposed for testing
+    OSRIC_FREQUENCY,    // exposed for inspection
   };
 })();

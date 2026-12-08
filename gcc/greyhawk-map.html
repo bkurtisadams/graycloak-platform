@@ -917,7 +917,7 @@
 <script src="gcc-encounter-data.js?v=f849684f"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
-<script src="gcc-encounters.js?v=686e3d89"></script>
+<script src="gcc-encounters.js?v=d3a07697"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -4459,8 +4459,8 @@ function tickJourney(){
   }
   // Encounter check — flight + ship stubs return no-encounter pending
   // DMG aerial / Seafarer's Guide tables. Ground rolls go through
-  // GCCEncounters.check() so timing rules and frequency dice are
-  // respected per terrain.
+  // GCCEncounters.check(): OSRIC 3.0 GMG 2.4.1.3, two checks by day
+  // (morning, noon) and one at night, 1 in 12 (less where patrolled).
   let result;
   const slotKey = TIME_SLOTS[j.currentSlotIdx];
   if (j.profile.mode === 'flying'){
@@ -4499,6 +4499,10 @@ function tickJourney(){
   } else {
     const ctx = GCCEncounters.contextFor(entry.hex.col, entry.hex.row);
     ctx.timeOfDay = slotKey;
+    // A party on a road is in patrolled country (GM ruling, Dec 2026): OSRIC 2.4.1.3 lowers the chance there.
+    if (ctx.population === 'uninhabited' && typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(entry.hex.col, entry.hex.row).length){
+      ctx.population = 'patrolled'; ctx.popTierSource = 'road';
+    }
     result = GCCEncounters.check(ctx);
   }
   // Compact log entry (full result kept on encounters only — keeps
@@ -4511,7 +4515,7 @@ function tickJourney(){
     hex: entry.hex,
     terrain: entry.terrain,
     occurred: !!result.occurred,
-    rolled: !!(result.occurs?.occurs || result.occurred || result.airborne || (result.ctx && result.ctx.dmgTerrain != null && !result.naval)),
+    rolled: !result.noCheck && !!(result.occurs?.occurs || result.occurred || result.airborne || (result.ctx && result.ctx.dmgTerrain != null && !result.naval)),
     reason: result.reason || null,
     encounter: result.occurred ? result : null,
   };
