@@ -48,6 +48,23 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .ab-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .ab{background:#2a2117;border:1px solid var(--brd2);border-radius:3px;padding:6px 0;text-align:center}
 .ab .l{font-size:11px;color:var(--tx3);letter-spacing:1px}.ab .v{font-family:Cinzel,serif;font-size:18px;font-weight:700}
+.cw-box,.cw-ab{background:var(--panel2);border:1px solid var(--brd3);border-radius:3px;padding:6px 8px}.cw-ab{padding:5px 4px;text-align:center}
+.cw-l{font-family:'Alegreya SC',serif;font-size:11px;color:var(--tx3);letter-spacing:1px}.cw-v{font-size:17px;font-weight:700}.cw-s{font-size:11px;color:var(--tx3);line-height:1.25}
+.cw-g6,.cw-g4,.cw-g5{display:grid;gap:6px}.cw-g6{grid-template-columns:repeat(6,minmax(0,1fr))}.cw-g4{grid-template-columns:repeat(4,minmax(0,1fr))}.cw-g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.cw-bar{display:block;background:var(--chip);border-radius:3px;overflow:hidden}.cw-bar>*{display:block;height:100%}
+.cw-t{width:100%;border-collapse:collapse;font-size:13px}.cw-t th{font-weight:400;font-size:11px;color:var(--tx3);text-align:left;padding:3px 0}.cw-t td{border-top:1px solid var(--brd3)}
+.cw-row{display:grid;grid-template-columns:1fr 44px 52px 32px;align-items:center;font-size:14px;min-height:28px;border-bottom:1px solid var(--chip)}.cw-row .q{text-align:right;color:var(--tx3)}.cw-row .w,.cw-ch .w{text-align:right}
+.cw-row[draggable="true"],.cw-ch[draggable="true"]{cursor:grab}.cw-hd{font-size:11px;color:var(--tx3);min-height:0;padding:6px 0 3px;border-bottom:1px solid var(--brd3)}
+.cw-sec{display:flex;justify-content:space-between;font-family:'Alegreya SC',serif;font-size:12px;letter-spacing:1.5px;color:#c9774f;padding:8px 0 2px}.cw-sec span:last-child{font-family:Alegreya,serif;letter-spacing:0;color:var(--tx3)}
+.cw-dots{background:none;border:0;color:var(--tx3);font-size:16px;cursor:pointer;padding:0;height:26px}.cw-dots:hover{color:var(--gold)}
+.cw-cont{margin-top:8px;border:1px solid var(--brd2);border-radius:3px;background:#1c160f}.cw-cont.nested{margin:4px 0 4px}.cw-cont.over,.cw-loose.over{border-color:var(--gold);background:#2a2014}
+.cw-ch{display:grid;grid-template-columns:18px 1fr 120px 52px 32px;align-items:center;gap:4px;font-size:14px;min-height:32px;padding:0 6px;border-bottom:1px solid var(--brd3)}
+.cw-fold{background:none;border:0;color:var(--tx3);padding:0;cursor:pointer}.cw-fill{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx3)}
+.cw-in{padding:0 6px 0 28px}.cw-in .cw-row:last-child{border-bottom:0}.cw-empty{font-size:12px;color:var(--tx3);font-style:italic;padding:5px 0}
+.cw-loose{margin-top:6px;border:1px solid transparent;border-radius:3px}.cw-zone{border:1px dashed var(--brd2);font-size:12px;color:var(--tx3);text-align:center;padding:6px}
+.cw-menu{position:absolute;z-index:20;width:200px;background:var(--panel2);border:1px solid #8a6a3a;border-radius:4px;box-shadow:0 8px 20px rgba(0,0,0,.6);padding:4px 0;font-size:14px}
+.cw-menu button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--tx);font:inherit;padding:6px 12px;cursor:pointer}.cw-menu button:hover:not([disabled]){background:rgba(226,180,92,.12)}
+.cw-menu button[disabled]{color:var(--tx4);cursor:default}.cw-menu .danger{color:var(--foe);border-top:1px solid var(--brd3)}.cw-sub{padding:4px 12px 2px;font-size:12px;color:var(--tx3)}
 .kv{display:grid;grid-template-columns:1fr auto;gap:6px 14px;font-size:15px}.kv span{color:var(--tx3)}
 .hr{height:1px;background:var(--brd2)}
 .empty{color:var(--tx3);font-style:italic}
@@ -244,7 +261,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=1e5a9f39"></script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
-<script src="adnd-equipment.js?v=08f13348"></script>
+<script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script src="adnd-monsters.js?v=3e9996fc"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
@@ -255,7 +272,13 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
-// adnd-game.html v0.20.1 — 2026-12-07
+// adnd-game.html v0.21.0 — 2026-12-07
+// v0.21.0: one Character window with Sheet and Inventory tabs (C, I; GM-approved mockup). The sheet shows what each
+//          ability does, AC three ways, to-hit, move and why, a weapons table and the saves. The inventory lists
+//          quantity and weight for everything, the load against the OSRIC bands, and containers: drag a row (or use
+//          its ⋯ menu) to pack it; containers hold by weight only, one may sit inside another (no deeper), pouches
+//          hang on the belt (GM rulings). Weapons and worn armour bought before now get a weighed row of their own.
+//          Any gear can be dropped and picked up again.
 // v0.20.1: saddlebags and barding at the trader (barding only in a town); barding is the horse's load, not yours.
 // adnd-game.html v0.20.0 — 2026-12-07
 // v0.20.0: the smith and the trader sell OSRIC 3.0's equipment lists (PG Tables 1.4.2.3A–G) at OSRIC prices and
@@ -2599,10 +2622,19 @@ function takeAll(c,quiet){
 }
 function stowTreasure(i){
   if(!CUR.items)CUR.items=[];
+  if(i.rows){restoreRows(i.rows);return;}
   const wt=i.kind==='gem'?1:i.kind==='jewellery'?10:i.kind==='map'?1:10;
   const label=i.kind==='gem'?i.name+' ('+i.grade.toLowerCase()+' gem)':i.name;
   CUR.items.push({name:label,qty:1,weight:wt,location:'',notes:i.kind,value:i.value||0,treasure:i.kind,pendingXP:(i.kind==='gem'||i.kind==='jewellery')?1:0,_id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)});
 }
+// picking up gear you dropped: the rows come back as they were (what was packed stays packed)
+function restoreRows(rows){
+  const ids=new Set((CUR.items||[]).map(x=>x._id)),map={};
+  rows.forEach(r=>{if(r._id&&ids.has(r._id))map[r._id]=newGid();});
+  rows.forEach(r0=>{const r=Object.assign({},r0);if(map[r._id])r._id=map[r._id];if(r.in&&map[r.in])r.in=map[r.in];if(r===rows[0]||r0===rows[0])r.in=null;CUR.items.push(r);
+    if(r.notes==='weapon'||r.notes==='ranged'){if(!CUR.weapons)CUR.weapons=[];for(let n=0;n<(+r.qty||1);n++)CUR.weapons.push({name:r.name});}});
+}
+function lootW(it){return it.rows?it.rows.reduce((s,r)=>s+(parseFloat(r.weight)||0)*(parseInt(r.qty)||1),0):it.kind==='gem'||it.kind==='map'?1:10;}
 function bankPending(coins,items){
   const P=CUR.pendingCoins||{cp:0,sp:0,ep:0,gp:0,pp:0};Object.keys(coins||{}).forEach(k=>{P[k]=(P[k]||0)+coins[k];});CUR.pendingCoins=P;
 }
@@ -2627,7 +2659,7 @@ function lootWin(c){
   winShell(c.name,'Worth '+ADNDTreasure.gpValue(c).toLocaleString()+' gp in all',rows||'<div class="empty">Nothing left here.</div>',
     '<div class="note" id="loot-load"></div><div class="win-f"><button class="buy" id="loot-take">Take selected</button><button class="btn" id="loot-fit">Take what I can carry</button><button class="btn" style="margin-left:auto" data-close>Leave the rest</button></div>','',460);bindClose();
   const sel=()=>{let coinsW=0,itemsW=0;win.querySelectorAll('[data-coin]').forEach(i=>{coinsW+=Math.max(0,Math.min(+i.max,+i.value||0));});
-    win.querySelectorAll('[data-it]').forEach(b=>{if(b.checked){const it=c.items[+b.dataset.it];itemsW+=it.kind==='gem'||it.kind==='map'?1:10;}});return coinsW+itemsW;};
+    win.querySelectorAll('[data-it]').forEach(b=>{if(b.checked){const it=c.items[+b.dataset.it];itemsW+=lootW(it);}});return coinsW+itemsW;};
   const upd=()=>{const L2=loadInfo(sel());$('loot-load').innerHTML='Carrying '+Math.round(L.w/10)+' lb now → <b>'+Math.round(L2.w/10)+' lb</b> · '+LOAD_WORD[L2.cat]+(L2.cat!=='overloaded'?' · move '+L2.move+'"':'');};
   win.querySelectorAll('input').forEach(i=>i.oninput=i.onchange=upd);upd();
   $('loot-take').onclick=()=>{
@@ -2640,7 +2672,7 @@ function lootWin(c){
   };
   $('loot-fit').onclick=()=>{   // fill up to the most you can carry and still move ("maximum" band)
     const cap=loadInfo().th?loadInfo().th.maximum:1500;let room=cap-carriedCoins();
-    win.querySelectorAll('[data-it]').forEach(b=>{const it=c.items[+b.dataset.it],w=it.kind==='gem'||it.kind==='map'?1:10;b.checked=room>=w;if(b.checked)room-=w;});
+    win.querySelectorAll('[data-it]').forEach(b=>{const it=c.items[+b.dataset.it],w=lootW(it);b.checked=room>=w;if(b.checked)room-=w;});
     ['pp','gp','ep','sp','cp'].forEach(k=>{const i=win.querySelector('[data-coin="'+k+'"]');if(!i)return;const n=Math.max(0,Math.min(c.coins[k],room));i.value=n;room-=n;});upd();
   };
 }
@@ -2991,33 +3023,223 @@ function buyItem(it,p){
   logl('Bought '+ESC(it.name)+(it.sold?' ('+ESC(it.sold)+')':'')+' for '+ESC(price)+'.');
   hud();openPlaceWin(p,p._tab);
 }
+// ── Character window: Sheet and Inventory tabs (C and I; GM-approved mockup, Dec 2026) ──
+const CW_SM='style="font-size:12px;color:var(--tx3)"';
+let CW_TAB='sheet';
+function cwBox(label,big,sub,extra){return '<div class="cw-box"><div class="cw-l">'+label+'</div><div class="cw-v">'+big+'</div>'+(sub?'<div class="cw-s">'+sub+'</div>':'')+(extra||'')+'</div>';}
+function sgn0(n){return (n>0?'+':n<0?'−':'')+Math.abs(n);}
+function lbText(coins,zero){const w=Math.round((+coins||0))/10;if(!w)return zero||'—';const r=Math.round(w*10)/10;return String(r>=10?Math.round(r):r);}
+function charWin(tab){
+  if(tab)CW_TAB=tab;const c=CUR;if(!c)return;gearSetup(c);
+  const xp=xpTotal(c),nx=xpNext(c),pct=nx?Math.min(100,Math.round(xp/nx*100)):0;
+  const head='<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">'+portHtml(c)+'</div>'+
+    '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(c.characterName||'Character')+'</b><i style="display:block">'+ESC([cap(c.race),cap(c.characterClass),c.level].filter(Boolean).join(' ')+(c.alignment?' · '+c.alignment:''))+'</i>'+
+    (CW_TAB==='sheet'?'<div style="display:flex;align-items:center;gap:8px;margin-top:4px"><div class="cw-bar" style="flex:1;height:5px"><div style="width:'+pct+'%;background:var(--gold2)"></div></div><span '+CW_SM+'>XP '+xp.toLocaleString()+(nx?' / '+nx.toLocaleString():'')+'</span></div>':'')+
+    '</div><button class="win-x" aria-label="Close">✕</button></div>';
+  const tabs='<div class="win-tabs">'+[['sheet','Sheet'],['inv','Inventory']].map(([k,l])=>'<button data-cwtab="'+k+'"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const body=CW_TAB==='sheet'?sheetBody(c):invBody(c);
+  const foot=CW_TAB==='sheet'?'<div class="win-f"><a href="adnd.html?id='+encodeURIComponent(c._id)+'" style="font-size:13px">Full character record ↗</a><button class="btn" style="margin-left:auto" data-close>Close</button></div>'
+    :'<div class="win-f"><span style="font-size:13px;color:var(--tx2)">Purse <b style="color:var(--tx)">'+ESC(ADNDEquipment.priceText(ADNDPurse.toGP(purse(c))))+'</b></span><button class="btn" style="margin-left:auto" data-close>Close</button></div>';
+  win.style.width='520px';win.innerHTML=head+tabs+'<div class="win-b" style="padding:10px 14px">'+body+'</div>'+foot;win.classList.add('on');
+  win.querySelector('.win-x').onclick=closeWin;bindClose();
+  win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
+  if(CW_TAB==='inv')bindInv();
+}
+// ── Sheet tab ──
+function abilityLines(c){
+  const R=RULES,out={};
+  try{const s=R.getStrengthCombatProfile(+c.str||10,+c.strPct||0),a=[];if(s.hitAdjustment)a.push(sgn0(s.hitAdjustment)+' hit');if(s.damageAdjustment)a.push(sgn0(s.damageAdjustment)+' dmg');
+    out.STR=(a.join(' · ')||'no hit/dmg adj')+'<br>'+lbText(loadInfo().th.normal)+' lb free';}catch(e){out.STR='';}
+  try{const i=R.getIntelligenceDisplayProfile(+c.int||10);out.INT=i.additionalLanguages?'+'+i.additionalLanguages+' language'+(i.additionalLanguages>1?'s':''):'—';}catch(e){out.INT='';}
+  try{const w=R.getWisdomDisplayProfile(+c.wis||10);out.WIS=w.magicalAttackAdjustment?sgn0(w.magicalAttackAdjustment)+' vs magic':'—';}catch(e){out.WIS='';}
+  try{const d=R.getDexterityDisplayProfile(+c.dex||10),a=[];if(d.missileAdjustment)a.push(sgn0(d.missileAdjustment)+' missile');if(d.defenseAdjustment)a.push('AC '+sgn0(d.defenseAdjustment));if(d.reactionAdjustment)a.push(sgn0(d.reactionAdjustment)+' surprise');out.DEX=a.join(' · ')||'—';}catch(e){out.DEX='';}
+  try{const k=R.getConstitutionDisplayProfile(+c.con||10),f=/fighter|paladin|ranger/i.test(c.characterClass||''),hp=f?k.fighterHitPointAdjustment:k.hitPointAdjustment;out.CON=(hp?sgn0(hp)+' hp/die':'no hp adj')+'<br>shock '+k.systemShockChance+'%';}catch(e){out.CON='';}
+  try{const h=R.getCharismaDisplayProfile(+c.cha||10),a=[h.maximumHenchmen+' henchmen'];if(h.loyaltyAdjustment)a.push('loyalty '+sgn0(h.loyaltyAdjustment));out.CHA=a.join('<br>');}catch(e){out.CHA='';}
+  return out;
+}
+function sheetBody(c){
+  const ab=abilityLines(c);
+  const abil='<div class="cw-g6">'+[['STR',strText(c)],['INT',c.int],['WIS',c.wis],['DEX',c.dex],['CON',c.con],['CHA',c.cha]].map(([l,v])=>'<div class="cw-ab"><div class="cw-l">'+l+'</div><div class="cw-v">'+ESC(v||'—')+'</div><div class="cw-s">'+(ab[l]||'')+'</div></div>').join('')+'</div>';
+  const hp=+(c.hpCurrent!==''&&c.hpCurrent!=null?c.hpCurrent:c.hpMax)||0,mx=+c.hpMax||0;
+  const acF=c.ac!==''&&c.ac!=null?c.ac:10,acS=c.acShieldless!==''&&c.acShieldless!=null?c.acShieldless:acF,acR=c.acRear!==''&&c.acRear!=null?c.acRear:acS;
+  const sp=strProf(),dx=dexProf(),L=loadInfo(),th=classThac0();
+  const hitSub=[sp.hitAdjustment?sgn0(sp.hitAdjustment)+' Str in melee':'',dx.missileAdjustment?sgn0(dx.missileAdjustment)+' Dex missiles':''].filter(Boolean).join(' · ');
+  const mvSub=L.cat==='overloaded'?'too heavy to move':Math.round(L.w/10)+' lb · '+({normal:'full move',heavy:'¾ move',loaded:'½ move',maximum:'¼ move'}[L.cat]||'')+(L.capped?' · armour':'');
+  const combat='<div class="cw-g4">'+
+    cwBox('HIT POINTS',hp+' <span style="font-size:13px;color:var(--tx3);font-weight:400">/ '+mx+'</span>','','<div class="cw-bar" style="height:4px;margin-top:3px"><div style="width:'+(mx?Math.max(0,Math.min(100,hp/mx*100)):0)+'%;background:var(--hp)"></div></div>')+
+    cwBox('ARMOUR CLASS',ESC(acF),ESC(acS)+' shieldless · '+ESC(acR)+' rear')+
+    cwBox('TO HIT AC 0',th,hitSub)+
+    cwBox('MOVE',L.move+'″',mvSub)+'</div>';
+  const wi=wieldIdx(),wl=weaponList();
+  const wrows=wl.map((w,i)=>{const W=curWeapon(i),D=weaponDef(w)||{},d=s=>s.replace(/^1d/,'d');
+    const rng=W.ranged?rangeInc(W.range)+' ft, '+(W.rof<1?'1 per 2 rd':W.rof+'/rd'):'melee';
+    return '<tr><td style="padding:5px 0'+(i===wi?'':';padding-left:13px')+'">'+(i===wi?'<span style="color:var(--gold)">●</span> ':'')+ESC(w.name)+(W.ranged&&W.ammo?' <span '+CW_SM+'>· '+ammoCount(W.ammo)+' '+(AMMO_WORD[W.ammo]||'shots')+'</span>':'')+'</td><td>'+d(W.dmg)+' / '+d(W.dmgL)+'</td><td>'+(D.speedFactor!=null&&!W.ranged?D.speedFactor:'—')+'</td><td>'+(W.twoHand?2:1)+'</td><td style="text-align:right;color:var(--tx3)">'+rng+'</td></tr>';}).join('');
+  const weapons='<div class="cat" style="padding-top:2px">WEAPONS</div><table class="cw-t"><thead><tr><th>Weapon</th><th>Damage S-M / L</th><th>Speed</th><th>Hands</th><th style="text-align:right">Range</th></tr></thead><tbody>'+wrows+'</tbody></table>';
+  const sv=[['savePPD','Paralysis, poison, death'],['savePP','Petrify, polymorph'],['saveRSW','Rod, staff, wand'],['saveBW','Breath weapon'],['saveSpell','Spells']];
+  const saves='<div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]||'—')+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div>';
+  const pend=pendingValue(),ms=party().length;
+  const foot='<div style="display:flex;gap:14px;font-size:13px;color:var(--tx2);border-top:1px solid var(--brd3);padding-top:8px;flex-wrap:wrap"><span>Purse <b style="color:var(--tx)">'+ESC(ADNDEquipment.priceText(ADNDPurse.toGP(purse(c))))+'</b></span>'+
+    (pend?'<span>Treasure to bank <b style="color:var(--tx)">'+pend.toLocaleString()+' gp</b></span>':'')+'<span>Company <b style="color:var(--tx)">'+ms+'</b></span></div>';
+  return '<div style="display:flex;flex-direction:column;gap:10px">'+abil+combat+'<div>'+weapons+'</div><div>'+saves+'</div>'+foot+'</div>';
+}
+// ── Gear: where each thing is carried. A row's `in` names the container (its _id) it is packed in. ──
+// Containers hold by weight only (cubic feet aren't tracked); one level of nesting; pouches hang on the belt (GM rulings, Dec 2026).
+function gDef(r){return r&&r.name&&!r.treasure?ADNDEquipment.findByName(r.name):null;}
+function isCont(r){const d=gDef(r);return !!(d&&(d.capLb||d.accepts));}
+function rowW(r){return (parseFloat(r.weight)||0)*(parseInt(r.qty)||1);}            // coins
+function kids(c,id){return (c.items||[]).filter(x=>x.in===id);}
+function heldW(c,id){return kids(c,id).reduce((s,k)=>s+rowW(k)+(isCont(k)?heldW(c,k._id):0),0);}
+function isWorn(c,r){if(r.in)return false;if(r.notes==='armor'&&r.name===c.armorWorn)return true;if(r.notes==='shield'&&+(c.acShieldAdj||0))return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight)&&d.group!=='mounts');}
+function isWeaponRow(r){return r.notes==='weapon'||r.notes==='ranged'||!!ADNDEquipment.findWeapon&&!!ADNDEquipment.findByName(r.name,['WEAPONS','RANGED_WEAPONS']);}
+function isAmmoRow(r){return r.notes==='ammo'||!!ADNDEquipment.findByName(r.name,['AMMO']);}
+function newGid(){return 'g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+// every row gets an id; weapons and worn armour bought before v0.21 get a weighed row of their own
+function gearSetup(c){
+  if(!c.items)c.items=[];let ch=false;
+  c.items.forEach(r=>{if(r&&!r._id){r._id=newGid();ch=true;}});
+  const ids=new Set(c.items.map(r=>r._id));c.items.forEach(r=>{if(r.in&&!ids.has(r.in)){r.in=null;ch=true;}});
+  const have={};c.items.forEach(r=>{if(r.notes==='weapon'||r.notes==='ranged')have[r.name]=(have[r.name]||0)+(+r.qty||1);});
+  (c.weapons||[]).forEach(w=>{if(!w||!w.name)return;if(have[w.name]>0){have[w.name]--;return;}const d=ADNDEquipment.findWeapon(w.name);
+    c.items.push({name:w.name,qty:1,weight:d?Math.round(d.weight*100)/10:0,location:'',notes:d&&d.ranged?'ranged':'weapon',_id:newGid()});ch=true;});
+  if(c.armorWorn&&!c.items.some(r=>r.name===c.armorWorn)){const d=ADNDEquipment.findByName(c.armorWorn,['ARMOR']);c.items.push({name:c.armorWorn,qty:1,weight:d?d.weight*10:0,location:'',notes:'armor',_id:newGid()});ch=true;}
+  if(ch&&c===CUR)saveChar(c);
+}
+function gearGroups(c){
+  const G={worn:[],belt:[],conts:[],loose:[],coin:[],mount:[]};
+  (c.items||[]).forEach(r=>{if(!r||!r.name||r.in)return;
+    if(r.treasure)G.coin.push(r);else if(r._nocarry)G.mount.push(r);else if(isWorn(c,r))G.worn.push(r);
+    else if(isCont(r))(gDef(r).belt?G.belt:G.conts).push(r);else if(isWeaponRow(r)||isAmmoRow(r))G.belt.push(r);else G.loose.push(r);});
+  return G;
+}
+// may row r go into container t? returns '' or the reason it can't
+function canPack(c,r,t){
+  if(!t||t===r)return 'no';if(r.treasure||r._nocarry)return 'no';if(isWorn(c,r))return 'Take it off first.';
+  const wl=weaponList(),w=wl[wieldIdx()];if(isWeaponRow(r)&&w&&w.name===r.name&&(c.items||[]).filter(x=>x.name===r.name).reduce((s,x)=>s+(+x.qty||1),0)<=1)return 'You are wielding it.';
+  const td=gDef(t),rd=gDef(r);if(!td)return 'no';
+  if(isCont(r)){if(t.in)return 'One container inside another is as deep as it goes.';if(kids(c,r._id).some(isCont))return 'It has a container inside it.';if(t.in===r._id)return 'no';}
+  if(t.in&&isCont(r))return 'no';
+  if(td.accepts){if(!rd||!td.accepts.includes(rd.id))return 'It doesn’t go in a '+t.name.toLowerCase()+'.';
+    if(td.capQty){const n=kids(c,t._id).reduce((s,k)=>s+(+k.qty||1),0);if(n+(+r.qty||1)>td.capQty)return 'Only '+Math.max(0,td.capQty-n)+' more fit — split the stack first.';}return '';}
+  const add=rowW(r)+(isCont(r)?heldW(c,r._id):0);
+  const room=td.capLb*10-heldW(c,t._id);if(add>room+1e-6){const per=parseFloat(r.weight)||0,fit=per?Math.floor((room+1e-6)/per):0;return fit>0&&(+r.qty||1)>1?'Only '+fit+' fit — split the stack first.':'It won’t fit: '+lbText(Math.max(0,room))+' lb of room left.';}
+  if(t.in){const p=(c.items||[]).find(x=>x._id===t.in),pd=gDef(p);if(pd&&pd.capLb&&add>pd.capLb*10-heldW(c,p._id)+1e-6)return 'The '+p.name.toLowerCase()+' it is in is full.';}
+  return '';
+}
+function moveRow(c,r,dest){            // dest: a container row, or null for loose
+  const same=(c.items||[]).find(x=>x!==r&&x.in===(dest?dest._id:null)&&x.name===r.name&&!isCont(x)&&!isCont(r)&&!x.treasure&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0)&&!(dest==null&&isWorn(c,x)));
+  if(same){same.qty=(+same.qty||1)+(+r.qty||1);c.items=c.items.filter(x=>x!==r);}else r.in=dest?dest._id:null;
+  saveChar(c);
+}
+// ── Inventory tab ──
+function invRow(c,r,opt){
+  opt=opt||{};const d=gDef(r),nm=String(r.name).replace(/\s*\(1 day\)$/,''),days=/\(1 day\)$/.test(r.name);
+  const wl=weaponList(),wn=wl[wieldIdx()];
+  let note='';
+  if(r.notes==='armor'&&r.name===c.armorWorn&&d)note='AC '+d.ac+(d.moveCap?' · cap '+d.moveCap/10+'″':'');
+  else if(r.notes==='shield'&&isWorn(c,r))note='strapped on';
+  else if(r.treasure)note=(r.treasure==='gem'?'gem · ':'')+(+r.value||0).toLocaleString()+' gp'+(r.pendingXP?', XP when banked':'');
+  else if(days)note='days';
+  const wield=isWeaponRow(r)&&wn&&wn.name===r.name&&!r.in;
+  const lead=wield?'<span style="color:var(--gold)">●</span> ':'';
+  const pad=opt.indent&&!wield?'padding-left:13px':'';
+  const drag=!CB&&!r.treasure&&!r._nocarry&&!isWorn(c,r);
+  return '<div class="cw-row" data-gid="'+r._id+'"'+(drag?' draggable="true"':'')+'><span style="'+pad+'">'+lead+ESC(nm)+(wield?' <span '+CW_SM+'>wielding</span>':note?' <span '+CW_SM+'>'+ESC(note)+'</span>':'')+'</span><span class="q">'+(+r.qty||1)+'</span><span class="w">'+(r.treasure?'—':lbText(rowW(r)))+'</span>'+
+    '<button class="cw-dots" data-menu="'+r._id+'" aria-label="'+ESC(nm)+' actions">⋯</button></div>';
+}
+function contBox(c,r,nested){
+  const d=gDef(r),k=kids(c,r._id),open=!(c._fold||{})[r._id];
+  let fill='';if(d.capLb){const h=heldW(c,r._id)/10,p=Math.min(100,Math.round(h/d.capLb*100));fill='<span class="cw-fill"><span class="cw-bar" style="flex:1;height:5px"><span style="display:block;width:'+p+'%;background:var(--gold2)"></span></span>'+lbText(h*10,'0')+' / '+d.capLb+' lb</span>';}
+  else if(d.capQty){const n=k.reduce((s,x)=>s+(+x.qty||1),0);fill='<span class="cw-fill">'+n+' / '+d.capQty+'</span>';}
+  else fill='<span class="cw-fill">'+ESC(d.holds||'')+'</span>';
+  const tot=rowW(r)+heldW(c,r._id);
+  return '<div class="cw-cont'+(nested?' nested':'')+'" data-drop="'+r._id+'"><div class="cw-ch" data-gid="'+r._id+'"'+(CB?'':' draggable="true"')+'><button class="cw-fold" data-fold="'+r._id+'" aria-label="'+(open?'Fold':'Open')+' '+ESC(r.name)+'">'+(open?'▾':'▸')+'</button><b>'+ESC(r.name)+'</b>'+fill+'<span class="w">'+lbText(tot)+'</span><button class="cw-dots" data-menu="'+r._id+'" aria-label="'+ESC(r.name)+' actions">⋯</button></div>'+
+    (open?'<div class="cw-in">'+(k.length?k.map(x=>isCont(x)?contBox(c,x,true):invRow(c,x)).join(''):'<div class="cw-empty">Empty.</div>')+'</div>':'')+'</div>';
+}
+function invBody(c){
+  const L=loadInfo(),G=gearGroups(c),free=L.th?L.th.normal/10:35,tot=free+120,pos=Math.min(100,Math.max(0,L.w/10/tot*100));
+  const word={normal:'Unencumbered',heavy:'Heavy, ¾ move',loaded:'Loaded, ½ move',maximum:'At your limit, ¼ move',overloaded:'Overloaded — you cannot move'}[L.cat];
+  const capd=armourCap();
+  let h='<div style="padding:0 0 6px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px"><span><b>'+Math.round(L.w/10)+' lb</b> carried'+(porterCap()?' after porters':'')+' · <span style="color:var(--gold)">'+word+(L.cat!=='overloaded'?': '+L.move+'″':'')+'</span></span>'+(capd!=null?'<span '+CW_SM+'>armour allows up to '+capd+'″</span>':'')+'</div>'+
+    '<div style="position:relative;display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;height:10px"><div style="background:#4f6b3f;border-radius:2px 0 0 2px"></div><div style="background:#8a6a2a"></div><div style="background:#8a4a2a"></div><div style="background:#6e2f24;border-radius:0 2px 2px 0"></div><div style="position:absolute;left:'+pos+'%;top:-3px;width:2px;height:16px;background:#f4ead2"></div></div>'+
+    '<div style="display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;font-size:11px;color:var(--tx3);margin-top:3px"><span>full · to '+free+' lb</span><span>¾ · '+(free+40)+'</span><span>½ · '+(free+80)+'</span><span>¼ · '+(free+120)+'</span></div></div>';
+  h+='<div class="cw-row cw-hd"><span>Item</span><span class="q">Qty</span><span class="w">Lb</span><span></span></div>';
+  const sec=(t,rows,extra)=>'<div class="cw-sec"><span>'+t+'</span><span>'+lbText(rows.reduce((s,r)=>s+rowW(r)+(isCont(r)?heldW(c,r._id):0),0)+(extra||0))+' lb</span></div>';
+  if(G.worn.length)h+=sec('WORN',G.worn)+G.worn.map(r=>invRow(c,r)).join('');
+  const wn=(weaponList()[wieldIdx()]||{}).name,bw=G.belt.filter(r=>!isCont(r)).sort((a,b)=>(b.name===wn&&!isAmmoRow(b))-(a.name===wn&&!isAmmoRow(a))||isAmmoRow(a)-isAmmoRow(b)),bp=G.belt.filter(isCont);
+  if(G.belt.length)h+=sec('WEAPONS AND BELT',G.belt)+bw.map(r=>invRow(c,r,{indent:true})).join('')+bp.map(r=>contBox(c,r)).join('');
+  h+=G.conts.map(r=>contBox(c,r)).join('');
+  h+=(G.loose.length?sec('LOOSE',G.loose)+'<div class="cw-loose" data-drop="loose">'+G.loose.map(r=>invRow(c,r)).join('')+'</div>':'<div class="cw-loose cw-zone" data-drop="loose">Loose, in hand or at your feet. Drag an item onto a container to pack it.</div>');
+  const pu=purse(c),coinW=['pp','gp','ep','sp','cp'].reduce((s,k)=>s+pu[k],0);
+  const coinRows=[['pp','Platinum pieces'],['gp','Gold pieces'],['ep','Electrum pieces'],['sp','Silver pieces'],['cp','Copper pieces']].filter(([k])=>pu[k]).map(([k,l])=>'<div class="cw-row"><span>'+l+'</span><span class="q">'+pu[k].toLocaleString()+'</span><span class="w">'+lbText(pu[k])+'</span><button class="cw-dots" data-coinmenu="'+k+'" aria-label="'+l+' actions">⋯</button></div>').join('');
+  if(coinRows||G.coin.length)h+=sec('COIN AND TREASURE',G.coin,coinW)+coinRows+G.coin.map(r=>invRow(c,r)).join('');
+  if(G.mount.length)h+='<div class="cw-sec"><span>MOUNTS AND WAGONS</span><span>not carried</span></div>'+G.mount.map(r=>invRow(c,r)).join('');
+  const pend=pendingValue();if(pend)h+='<div class="note" style="margin:8px 0 0">Treasure worth '+pend.toLocaleString()+' gp counts as experience once you bring it to Hommlet.</div>';
+  return h;
+}
+function invMenu(btn,items){
+  const old=win.querySelector('.cw-menu');if(old)old.remove();
+  const m=document.createElement('div');m.className='cw-menu';
+  m.innerHTML=items.map((it,i)=>it.sub?'<div class="cw-sub">'+it.sub+'</div>':'<button data-mi="'+i+'"'+(it.danger?' class="danger"':'')+(it.off?' disabled title="'+ESC(it.off)+'"':'')+'>'+it.label+'</button>').join('');
+  win.appendChild(m);const wr=win.getBoundingClientRect(),br=btn.getBoundingClientRect();
+  let top=br.bottom-wr.top+2;m.style.left=Math.max(8,br.right-wr.left-200)+'px';m.style.top=top+'px';
+  if(br.bottom+m.offsetHeight>window.innerHeight-10)m.style.top=Math.max(8,br.top-wr.top-m.offsetHeight-2)+'px';
+  m.querySelectorAll('[data-mi]').forEach(b=>b.onclick=e=>{e.stopPropagation();m.remove();items[+b.dataset.mi].go();});
+  setTimeout(()=>document.addEventListener('click',function off(ev){if(!m.contains(ev.target)){m.remove();document.removeEventListener('click',off);}}),0);
+}
+function rowMenu(btn,r){
+  const c=CUR,its=[],d=gDef(r);
+  if(/torch|lantern/i.test(r.name))its.push({label:torchLit?'Put out your light':(/lantern/i.test(r.name)?'Light the lantern':'Light one'),go:()=>{toggleTorch();charWin('inv');}});
+  if(isWeaponRow(r)&&!r.in){const i=weaponList().findIndex(w=>w.name===r.name);if(i>=0&&i!==wieldIdx())its.push({label:'Wield',go:()=>{setWield(i);charWin('inv');}});}
+  if(CB){its.push({label:'Not in the middle of a fight',off:'Repack after the fight.',go:()=>{}});invMenu(btn,its);return;}
+  if(!r.treasure&&!r._nocarry&&!isWorn(c,r)){
+    const targets=(c.items||[]).filter(t=>t!==r&&isCont(t)&&t._id!==r.in&&!canPack(c,r,t));
+    its.push({sub:'Move to…'});
+    if(r.in)its.push({label:'&nbsp;&nbsp;Loose',go:()=>{moveRow(c,r,null);charWin('inv');}});
+    targets.forEach(t=>its.push({label:'&nbsp;&nbsp;'+ESC(t.name)+(t.in?' <span '+CW_SM+'>(in '+ESC(((c.items||[]).find(x=>x._id===t.in)||{}).name||'')+')</span>':''),go:()=>{moveRow(c,r,t);charWin('inv');}}));
+    if(!r.in&&!targets.length)its.push({sub:'&nbsp;&nbsp;nowhere it fits'});
+    if((+r.qty||1)>1)its.push({label:'Split stack…',go:async()=>{const v=await GCCDialog.prompt('Split '+r.name,{intro:'How many do you take out of the '+r.qty+'?',placeholder:'1',okText:'Split'});const n=Math.floor(+v||0);
+      if(n>0&&n<(+r.qty||1)){r.qty=(+r.qty)-n;c.items.push(Object.assign({},r,{qty:n,_id:newGid()}));saveChar(c);}charWin('inv');}});
+  }
+  if(!r._nocarry&&!(r.notes==='armor'&&r.name===c.armorWorn))its.push({label:'Drop here',danger:true,go:()=>{dropRow(r);charWin('inv');}});
+  if(!its.length)its.push({label:'Nothing to do with it here',off:'—',go:()=>{}});
+  invMenu(btn,its);
+}
+// dropping a row (with what is packed in it) leaves it in a pile where you stand; weapons leave the weapon list too
+function dropRow(r){
+  const c=CUR;if(r.treasure){dropHere({item:r});return;}
+  const rows=[r].concat(kids(c,r._id)).concat(...kids(c,r._id).filter(isCont).map(k=>kids(c,k._id)));
+  rows.forEach(x=>{if(isWeaponRow(x)&&(x.notes==='weapon'||x.notes==='ranged')){for(let n=0;n<(+x.qty||1);n++){const i=(c.weapons||[]).findIndex(w=>w.name===x.name);if(i>=0){const wi=wieldIdx();c.weapons.splice(i,1);if(i<wi)c.wieldIdx=wi-1;else if(i===wi)c.wieldIdx=0;}}}});
+  const set=new Set(rows);c.items=c.items.filter(x=>!set.has(x));
+  if(r.notes==='shield'&&+(c.acShieldAdj||0)){c.acShieldAdj=0;recalcAC(c);}
+  let pile=LOOT.find(x=>x.kind==='pile'&&(x.level||null)===(LV||null)&&Math.hypot(x.x-tok.x,x.y-tok.y)<1);
+  if(!pile){pile={id:'pile-'+Date.now().toString(36),level:LV||null,x:tok.x,y:tok.y,name:'Things you left',kind:'pile',coins:{cp:0,sp:0,ep:0,gp:0,pp:0},items:[]};LOOT.push(pile);}
+  pile.items.push({kind:'gear',name:r.name+((+r.qty||1)>1?' ×'+r.qty:''),value:0,rows:rows.map(x=>Object.assign({},x))});
+  logl('Left '+ESC(r.name)+' here.');saveLoot();saveChar(c);hud();draw();renderWield();
+}
+function bindInv(){
+  const c=CUR,byId=id=>(c.items||[]).find(x=>x._id===id);
+  win.querySelectorAll('[data-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=byId(b.dataset.menu);if(r)rowMenu(b,r);});
+  win.querySelectorAll('[data-coinmenu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.coinmenu;
+    invMenu(b,[CB?{label:'Not in the middle of a fight',off:'—',go:()=>{}}:{label:'Drop some…',danger:true,go:async()=>{const v=await GCCDialog.prompt('Drop coins',{intro:'How many '+k+' do you leave here? You have '+purse(CUR)[k].toLocaleString()+'.',placeholder:String(purse(CUR)[k]),okText:'Drop'});const n=Math.floor(+v||0);if(n>0)dropHere({coin:k,n});charWin('inv');}}]);});
+  win.querySelectorAll('[data-fold]').forEach(b=>b.onclick=e=>{e.stopPropagation();const F=c._fold||(c._fold={});F[b.dataset.fold]=!F[b.dataset.fold];charWin('inv');});
+  // drag a row onto a container (or the loose strip) to pack or unpack it
+  win.querySelectorAll('[draggable="true"]').forEach(el=>{el.ondragstart=e=>{e.stopPropagation();e.dataTransfer.setData('text/plain',el.dataset.gid);e.dataTransfer.effectAllowed='move';};});
+  win.querySelectorAll('[data-drop]').forEach(z=>{
+    z.ondragover=e=>{e.preventDefault();e.stopPropagation();z.classList.add('over');};
+    z.ondragleave=()=>z.classList.remove('over');
+    z.ondrop=e=>{e.preventDefault();e.stopPropagation();z.classList.remove('over');const r=byId(e.dataTransfer.getData('text/plain'));if(!r||CB)return;
+      if(z.dataset.drop==='loose'){if(r.in){moveRow(c,r,null);charWin('inv');}return;}
+      const t=byId(z.dataset.drop);if(!t||t===r||r.in===t._id)return;const why=canPack(c,r,t);if(why){toast(why==='no'?'That doesn’t go there.':why);return;}moveRow(c,r,t);charWin('inv');};
+  });
+}
 function openWin(kind){
   if(kind==='spells'){spellsWin();return;}
   if(kind==='party'){$('w-menu').classList.remove('on');ptyWin();return;}
   if(kind==='company'){$('w-menu').classList.remove('on');companyWin();return;}
   $('w-menu').classList.remove('on');
   const c=CUR;
-  if(kind==='char'){
-    const ab=[['STR',strText(c)],['INT',c.int],['WIS',c.wis],['DEX',c.dex],['CON',c.con],['CHA',c.cha]];
-    const sv=[['Paralyzation, poison','savePPD'],['Petrification, polymorph','savePP'],['Rod, staff, wand','saveRSW'],['Breath weapon','saveBW'],['Spells','saveSpell']];
-    winShell(c.characterName||'Character',clsLine(c)+(c.alignment?' · '+c.alignment:''),
-      '<div class="ab-grid" style="margin-bottom:12px">'+ab.map(([l,v])=>'<div class="ab"><div class="l">'+l+'</div><div class="v">'+ESC(v||'—')+'</div></div>').join('')+'</div>'+
-      '<div class="kv"><span>Hit points</span><b>'+ESC((c.hpCurrent!==''&&c.hpCurrent!=null?c.hpCurrent:c.hpMax)||'—')+' / '+ESC(c.hpMax||'—')+'</b><span>Armour class</span><b>'+ESC(c.ac||'—')+(c.armorWorn?' ('+ESC(c.armorWorn)+')':'')+'</b><span>Experience</span><b>'+xpTotal(c).toLocaleString()+(xpNext(c)?' / '+xpNext(c).toLocaleString():'')+'</b><span>Movement</span><b>'+ESC(c.moveBase||'12"')+'</b></div>'+
-      '<div class="cat" style="margin-top:8px">SAVING THROWS</div><div class="kv">'+sv.map(([l,f])=>'<span>'+l+'</span><b>'+ESC(c[f]||'—')+'</b>').join('')+'</div>',
-      '<div class="win-f"><a class="btn" href="adnd.html?id='+encodeURIComponent(c._id)+'">Open full character sheet</a><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',420);bindClose();return;
-  }
-  if(kind==='inv'){
-    const items=(c.items||[]).filter(i=>i&&i.name);
-    const L=loadInfo(),pu=purse(c),pend=pendingValue();
-    const coinRows=['pp','gp','ep','sp','cp'].filter(k=>pu[k]).map(k=>'<div class="row"><span class="nm">'+pu[k].toLocaleString()+' '+k+'</span><span class="pr" style="color:var(--tx3)">'+Math.round(pu[k]/10)+' lb</span>'+(CB?'':'<button class="btn" data-dropc="'+k+'">Drop…</button>')+'</div>').join('');
-    winShell('Inventory',items.length+' items carried · '+Math.round(L.w/10)+' lb'+(porterCap()?' after porters':'')+' · '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'"'+(L.capped?', your armour’s limit':'')+')':''),
-      (coinRows?'<div class="cat">COIN</div>'+coinRows:'')+'<div class="cat">PACK</div>'+(items.length?items.map((i,n)=>'<div class="row"><span class="nm">'+ESC(i.name)+(i.value?' <span style="color:var(--tx3);font-size:12px">'+(+i.value).toLocaleString()+' gp</span>':'')+'</span><span class="pr">'+(+i.qty>1&&!/\(\d+/.test(i.name)?'×'+ESC(i.qty):'')+'</span>'+(/torch|lantern/i.test(i.name)?'<button class="buy" data-torch>'+(torchLit?'Put out':'Light')+'</button>':'')+(i.treasure&&!CB?'<button class="btn" data-dropi="'+n+'">Drop</button>':'')+'</div>').join(''):'<div class="empty">Your pack is empty.</div>')+
-      (pend?'<div class="note" style="margin-top:8px">Treasure worth '+pend.toLocaleString()+' gp will count as experience once you bring it to Hommlet.</div>':''),pursFoot(),'',420);
-    bindClose();const t=win.querySelector('[data-torch]');if(t)t.onclick=()=>{toggleTorch();openWin('inv');};
-    win.querySelectorAll('[data-dropi]').forEach(b=>b.onclick=()=>{dropHere({item:items[+b.dataset.dropi]});openWin('inv');});
-    win.querySelectorAll('[data-dropc]').forEach(b=>b.onclick=async()=>{const k=b.dataset.dropc;const v=await GCCDialog.prompt('Drop coins',{intro:'How many '+k+' do you leave here? You have '+purse(CUR)[k].toLocaleString()+'.',placeholder:String(purse(CUR)[k]),okText:'Drop'});const n=Math.floor(+v||0);if(n>0)dropHere({coin:k,n});openWin('inv');});
-    return;
-  }
+  if(kind==='char'){charWin('sheet');return;}
+  if(kind==='inv'){charWin('inv');return;}
   if(kind==='map'){
     const sd=SCENES[SC],lvn=LV&&sd.levelNames?sd.levelNames[LV]:'',s=520/Math.max(S.cols,S.rows),MW=Math.round(S.cols*s),MH=Math.round(S.rows*s);
     winShell(sd.name+(lvn?' · '+lvn:''),REG?'Rooms you have entered · click one to walk there':'Click a place to walk there','<canvas id="bigmap" width="'+MW+'" height="'+MH+'" style="display:block;margin:0 auto;width:'+MW+'px;height:'+MH+'px;cursor:pointer;border:1px solid var(--brd2);background:#070605"></canvas>',pursFoot(),'',552);bindClose();
@@ -3067,7 +3289,7 @@ async function enterWorld(id){
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   if(outdoors(c)){location.href='greyhawk-map.html';return;}
-  CUR=c;show('world');loadRet();
+  CUR=c;gearSetup(CUR);show('world');loadRet();
   history.replaceState(null,'',location.pathname+'?enter=1');
   CB=null;const sc=whereOf(c),pos=posOf(c,sc);
   try{await loadScene(sc,pos&&pos.level);}catch(e){toast('Could not load the map.');console.error(e);return;}

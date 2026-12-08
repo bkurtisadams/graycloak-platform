@@ -565,7 +565,7 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
   <!-- ROW 1a: Encumbrance / Str Adj / Load vs Move -->
   <div class="enc-row1">
     <span class="enc-label">ENCUMBRANCE:</span>
-    <div class="enc-fc" style="flex:0 0 40px"><input class="fi" data-field="strAdj" style="text-align:center"><div class="lb">STR. ADJ.</div></div>
+    <div class="enc-fc" style="flex:0 0 40px"><input class="fi" data-field="strAdj" style="text-align:center"><div class="lb">STR. ENC. LB</div></div>
     <span class="enc-label" style="margin-left:4px">LOAD VS.<br>MOVE RATE:</span>
     <div class="enc-fc" style="flex:1 1 40px"><input class="fi" data-field="loadNormal" style="text-align:center;font-size:9px;width:100%" readonly><div class="lb">NORMAL = 1</div></div>
     <span class="load-sep">–</span>
@@ -755,9 +755,11 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="adnd-nwp.js?v=b36be9a4"></script>
 <script src="adnd-chargen.js?v=c8d3dfc4"></script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
-<script src="adnd-equipment.js?v=08f13348"></script>
+<script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script>
+// adnd.html sheet v1.3.0 — 2026-12-07: encumbrance follows OSRIC 3.0 — unencumbered up to the Strength figure of
+// Table 1.1.2a, then 40 lb bands to ¾, ½ and ¼ move (Table 1.5.3.3a); the box beside it shows that figure in lb.
 // adnd.html sheet v1.2.0 — 2026-12-07: the Equipment Shop lists OSRIC 3.0 goods (adnd-equipment.js v7) and shows prices
 // in gp, sp or cp as the book does; the general store is the trader.
 // adnd.html sheet v1.1.0 — 2026-12-05: ?new=1 opens a blank sheet; ROLL → Race & Class always starts a new
@@ -1727,10 +1729,10 @@ function calcWeight(){
   const lbs=(totalCn/10);
   const lbsStr=lbs%1===0?lbs.toFixed(0):lbs.toFixed(1);
   document.getElementById('total-weight-box').title=totalCn+' cn = '+lbsStr+' lbs';
-  // PHB Encumbrance thresholds in cn (350/700/1050/1500 cn = 35/70/105/150 lbs)
-  // strAdj is the Weight Allowance from PHB Str Table II (e.g. +350, -150)
-  const strAdj=+(CHAR.strAdj||0);
-  const thresholds=[350+strAdj, 700+strAdj, 1050+strAdj, 1500+strAdj];
+  // OSRIC 3.0: unencumbered up to the Strength figure (Table 1.1.2a), then 1-40 lb over ¾ move, 41-80 ½, 81-120 ¼,
+  // more cannot move (Table 1.5.3.3a). In coins, 10 to the pound.
+  const free=osricEncLb(+(CHAR.str||0),+(CHAR.strPct||0))*10;
+  const thresholds=[free, free+400, free+800, free+1200];
   // Movement rates: base move in 1e scale (12", 9", 6", 3")
   // ARS may store in feet (120=12"), normalize if ≥30
   let base=+(String(CHAR.moveBase||'12').replace(/[^0-9]/g,''))||12;
@@ -1749,9 +1751,10 @@ function calcWeight(){
   CHAR.loadLoaded=lL?lL.value:'';CHAR.loadMax=lM?lM.value:'';
   // Determine current bracket and effective move
   let bracket='Normal',effMove=rates[0];
-  if(totalCn>thresholds[2]){bracket='Encumbered';effMove=rates[3];}
-  else if(totalCn>thresholds[1]){bracket='Very Heavy';effMove=rates[2];}
-  else if(totalCn>thresholds[0]){bracket='Heavy';effMove=rates[1];}
+  if(totalCn>thresholds[3]){bracket='Overloaded';effMove=0;}
+  else if(totalCn>thresholds[2]){bracket='¼ move';effMove=rates[3];}
+  else if(totalCn>thresholds[1]){bracket='½ move';effMove=rates[2];}
+  else if(totalCn>thresholds[0]){bracket='¾ move';effMove=rates[1];}
   const moveAdj=document.querySelector('[data-field="moveAdj"]');
   if(moveAdj){moveAdj.value=effMove+'" ('+bracket+')';CHAR.moveAdj=moveAdj.value;}
 }
@@ -2390,6 +2393,13 @@ function calcProfSlots(){
   if(bestPenalty>-99)_setField('nonProfPenalty',bestPenalty);
 }
 
+// OSRIC 3.0 Table 1.1.2a, Encumbrance (lb). 18/00 is read as 19, as the combat bands do.
+function osricEncLb(str,pct){
+  if(!str)return 35;if(str<=3)return 0;if(str<=5)return 10;if(str<=7)return 20;if(str<=11)return 35;if(str<=13)return 45;if(str<=15)return 55;
+  if(str===16)return 70;if(str===17)return 85;
+  if(str===18){if(!pct)return 110;if(pct<=50)return 135;if(pct<=75)return 160;if(pct<=90)return 185;if(pct<=99)return 235;return 300;}
+  return 300;
+}
 function calcAbilitySubs(){
   // Strength
   const sv=+(CHAR.str||0),sp=CHAR.strPct||0;
@@ -2397,7 +2407,7 @@ function calcAbilitySubs(){
   _setField('strHitAdj',sL[0]);_setField('strDamAdj',sL[1]);_setField('strOpenDoors',sL[2]);_setField('strBendBars',sL[3]);_setField('strWtAllow',sL[4]);
   const bw=parseFloat(CHAR.weight)||0;
   _setField('strLift',_strLift(sv,sp,bw));
-  const wtA=sL[4]||0;const adjVal=wtA>0?'+'+wtA:wtA<0?String(wtA):'0';
+  const adjVal=String(osricEncLb(sv,+sp||0));     // OSRIC Table 1.1.2a Encumbrance (lb)
   CHAR.strAdj=adjVal;const saEl=document.querySelector('[data-field="strAdj"]');if(saEl)saEl.value=adjVal;
   // Intelligence
   const iv=+(CHAR.int||0);

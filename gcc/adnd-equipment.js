@@ -1,4 +1,7 @@
-// adnd-equipment.js v7.1.1 - 2026-12-07
+// adnd-equipment.js v7.2.0 - 2026-12-07
+// v7.2.0: containers carry what they hold for the inventory window: capLb (by weight only, as cubic feet are not
+//         tracked; GM ruling), belt (pouches hang on the belt), accepts (a quiver takes its ammunition, capQty of it;
+//         the satchel a spell book and parchment). Liquid holders and scrollcases hold no gear.
 // v7.1.1: small saddlebags weigh 7.5 lb (GM ruling) and are on sale.
 // v7.1.0: container weights from the DMG (backpack 2 lb, large belt pouch 1, small 0.5, large sack 2, small 0.5);
 //         barding with Unearthed Arcana weights and PHB prices (plate 500 gp — the PHB's "15 sp" is a misprint) and
@@ -124,22 +127,22 @@ const SUPPLIES = {
   wine:             G('food', 'Wine, pint', 0.5, 1),
   firewood:         G('food', 'Firewood (1 day)', 0.01, 3),
   // containers (A.1; OSRIC gives no container weights)
-  backpack:         G('containers', 'Backpack', 2, 2, { holds: '3 cu ft or 30 lb' }),
-  barrel:           G('containers', 'Barrel', 2, 0, { holds: '6 cu ft or 60 lb' }),
-  box:              G('containers', 'Box', 1, 0, { holds: '1 cu ft or 5 lb' }),
-  chest:            G('containers', 'Chest', 2, 0, { holds: '3 cu ft or 30 lb' }),
-  small_pouch:      G('containers', 'Small pouch or purse', 0.2, 0.5, { holds: '¼ cu ft or 2.5 lb' }),
-  large_pouch:      G('containers', 'Large pouch', 0.4, 1, { holds: '½ cu ft or 5 lb' }),
-  small_sack:       G('containers', 'Small sack', 0.1, 0.5, { holds: '1 cu ft or 10 lb' }),
-  large_sack:       G('containers', 'Large sack', 0.15, 2, { holds: '4 cu ft or 40 lb' }),
-  satchel:          G('containers', 'Satchel', 1, 0, { holds: 'a spell book and parchment' }),
+  backpack:         G('containers', 'Backpack', 2, 2, { holds: '3 cu ft or 30 lb', capLb: 30 }),
+  barrel:           G('containers', 'Barrel', 2, 0, { holds: '6 cu ft or 60 lb', capLb: 60 }),
+  box:              G('containers', 'Box', 1, 0, { holds: '1 cu ft or 5 lb', capLb: 5 }),
+  chest:            G('containers', 'Chest', 2, 0, { holds: '3 cu ft or 30 lb', capLb: 30 }),
+  small_pouch:      G('containers', 'Small pouch or purse', 0.2, 0.5, { holds: '¼ cu ft or 2.5 lb', capLb: 2.5, belt: true, aliases: ['Belt pouch, small', 'Small Belt Pouch'] }),
+  large_pouch:      G('containers', 'Large pouch', 0.4, 1, { holds: '½ cu ft or 5 lb', capLb: 5, belt: true, aliases: ['Belt pouch, large', 'Large Belt Pouch'] }),
+  small_sack:       G('containers', 'Small sack', 0.1, 0.5, { holds: '1 cu ft or 10 lb', capLb: 10 }),
+  large_sack:       G('containers', 'Large sack', 0.15, 2, { holds: '4 cu ft or 40 lb', capLb: 40 }),
+  satchel:          G('containers', 'Satchel', 1, 0, { holds: 'a spell book and parchment', accepts: ['spell_book', 'parchment', 'vellum'] }),
   waterskin:        G('containers', 'Waterskin', 1, 0, { holds: '3 pints' }),
   flask:            G('containers', 'Flask (leather)', 0.03, 0),
   wine_bottle:      G('containers', 'Bottle (wine)', 2, 1),
-  quiver_12:        G('containers', 'Quiver (12 arrows)', 1, 0),
-  quiver_24:        G('containers', 'Quiver (24 arrows)', 2.5, 0),
-  bolt_case_12:     G('containers', 'Quiver (12 bolts)', 1.2, 0),
-  bolt_case_24:     G('containers', 'Quiver (24 bolts)', 3, 0),
+  quiver_12:        G('containers', 'Quiver (12 arrows)', 1, 0, { accepts: ['arrow'], capQty: 12 }),
+  quiver_24:        G('containers', 'Quiver (24 arrows)', 2.5, 0, { accepts: ['arrow'], capQty: 24 }),
+  bolt_case_12:     G('containers', 'Quiver (12 bolts)', 1.2, 0, { accepts: ['light_bolt', 'heavy_bolt'], capQty: 12 }),
+  bolt_case_24:     G('containers', 'Quiver (24 bolts)', 3, 0, { accepts: ['light_bolt', 'heavy_bolt'], capQty: 24 }),
   scrollcase_bone:  G('containers', 'Scrollcase, bone', 4, 0.5),
   scrollcase_leather: G('containers', 'Scrollcase, leather', 1, 0.5),
   // adventuring gear
@@ -425,7 +428,7 @@ function isWeaponTwoHanded(weaponId, str) {
 }
 
 const ADNDEquipment = {
-  VERSION: '7.1.1',
+  VERSION: '7.2.0',
   ARMOR, SHIELDS, WEAPONS, RANGED_WEAPONS, AMMO, SUPPLIES, GEMS, JEWELRY, SHOP_TYPES, GROUP_NAMES, OLD_IDS,
   canUseItem, getItemDef, getItemCategory, findByName, findWeapon, isTwoHanded, priceText, weightText, armourMoveCap,
   calculateAC, dexAcBonus, getWeaponInfo, getRangedWeaponInfo,
