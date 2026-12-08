@@ -1,4 +1,7 @@
-// gcc-world-map.js v0.2.0 — 2026-12-06
+// gcc-world-map.js v0.3.0 — 2026-12-07
+// v0.3.0: buildSubhex(cells, R) draws the 3-mile subhex map in the same style as the world hexes (approved mockup,
+//         Dec 2026): the same terrain colours, with small trees, hill arcs, peaks, reeds and sand in each subhex.
+// v0.2.0 — 2026-12-06
 // v0.2.0: plains and clear land pale green (as on the Darlene map), barrens dusty olive; only deserts stay sand-coloured.
 // Draws the World of Greyhawk map from the hex data instead of the Darlene scan: terrain fills, water shaded by
 // distance from shore, coastlines traced along land/water hex edges, terrain symbols, and the area names in
@@ -209,5 +212,71 @@
     return g;
   }
 
-  window.GCCWorldMap = { init, build, buildNames };
+  // ── The subhex map in the world-map style ──
+  // cells: [{ x, y (stage), t (terrain key), Q, R, fog }]; R: the subhex radius in stage units. Returns one <g> with a
+  // path per colour and per symbol kind (cheap however many cells are in view).
+  const FOG = '#2b2620';
+  function subFill(t){
+    if (isWater(t)) return t === 'water_fresh' ? WATER_BANDS[0] : t === 'water_inland_sea' ? WATER_BANDS[2] : t === 'water_deep' ? WATER_BANDS[4] : WATER_BANDS[1];
+    return FILL[t] || (t === 'clear' ? FILL.clear : FILL.plains);
+  }
+  function buildSubhex(cells, R, opts){
+    const g = el('g', { class: 'subhex-art' });
+    const fills = {}, o = { trunk: [], canopy: [], jungle: [], conifer: [], hill: [], peak: [], shade: [], tuft: [], dot: [] };
+    const glyphs = !opts || opts.glyphs !== false, k = R / 2;
+    for (const c of cells){
+      const fill = c.fog ? FOG : subFill(c.t);
+      let d = '';
+      for (let i = 0; i < 6; i++){ const a = Math.PI / 3 * i; d += (i ? 'L' : 'M') + f(c.x + R * 1.02 * Math.cos(a)) + ' ' + f(c.y + R * 1.02 * Math.sin(a)); }
+      (fills[fill] = fills[fill] || []).push(d + 'Z');
+      if (c.fog || !glyphs || isWater(c.t)) continue;
+      const j = (n, s) => (hash(c.Q, c.R, n) - .5) * s * k;
+      const t = c.t;
+      if (t === 'hardwood' || t === 'forest' || t === 'jungle' || t === 'forest_hills'){
+        const two = t === 'forest_hills' ? [[.55, .35]] : [[-.6, -.45], [.65, .35]];
+        if (t === 'forest_hills') o.hill.push(`M${f(c.x - 1.05 * k)} ${f(c.y + .1 * k)}q${f(1.05 * k)} ${f(-1.25 * k)} ${f(2.1 * k)} 0`);
+        for (const [ox, oy] of two){
+          const x = c.x + ox * k + j(1 + ox, .5), y = c.y + oy * k + j(3 + oy, .5), r = .55 * k;
+          o.trunk.push(`M${f(x)} ${f(y + .95 * k)}V${f(y + .2 * k)}`);
+          (t === 'jungle' ? o.jungle : o.canopy).push(`M${f(x - r)} ${f(y - .2 * k)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0`);
+        }
+      } else if (t === 'conifer'){
+        for (const [ox, oy] of [[-.6, -.3], [.6, .25]]){
+          const x = c.x + ox * k + j(5 + ox, .4), y = c.y + oy * k + j(7 + oy, .4);
+          o.trunk.push(`M${f(x)} ${f(y + .9 * k)}V${f(y + .5 * k)}`);
+          o.conifer.push(`M${f(x)} ${f(y - .9 * k)}L${f(x + .6 * k)} ${f(y + .5 * k)}L${f(x - .6 * k)} ${f(y + .5 * k)}Z`);
+        }
+      } else if (t === 'hills'){
+        const x = c.x + j(2, .6), y = c.y + .35 * k;
+        o.hill.push(`M${f(x - 1.05 * k)} ${f(y)}q${f(1.05 * k)} ${f(-1.25 * k)} ${f(2.1 * k)} 0`);
+        if (hash(c.Q, c.R, 4) < .5) o.hill.push(`M${f(x - .2 * k)} ${f(y - .9 * k)}q${f(.7 * k)} ${f(-.85 * k)} ${f(1.4 * k)} 0`);
+      } else if (t === 'mountains'){
+        const x = c.x + j(6, .4), y = c.y + .2 * k, h = 1.6 * k, w = h * .6;
+        o.peak.push(`M${f(x - w)} ${f(y + h / 2)}L${f(x)} ${f(y - h / 2)}L${f(x + w)} ${f(y + h / 2)}Z`);
+        o.shade.push(`M${f(x)} ${f(y - h / 2)}L${f(x + w)} ${f(y + h / 2)}L${f(x + w * .15)} ${f(y + h / 2)}Z`);
+      } else if (t === 'swamp'){
+        const x = c.x + j(8, .6), y = c.y + .4 * k;
+        o.tuft.push(`M${f(x - .8 * k)} ${f(y)}h${f(1.6 * k)}M${f(x - .3 * k)} ${f(y)}l${f(-.4 * k)} ${f(-.8 * k)}M${f(x)} ${f(y)}v${f(-k)}M${f(x + .3 * k)} ${f(y)}l${f(.4 * k)} ${f(-.8 * k)}`);
+      } else if (t === 'desert' || t === 'barrens'){
+        for (let i = 0; i < (t === 'desert' ? 3 : 2); i++){
+          const x = c.x + (hash(c.Q, c.R, 10 + i) - .5) * 2.2 * k, y = c.y + (hash(c.Q, c.R, 20 + i) - .5) * 2.2 * k, r = .13 * k;
+          o.dot.push(`M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0`);
+        }
+      }
+    }
+    for (const fill in fills) el('path', { d: fills[fill].join(''), fill }, g);
+    const S = (n, a) => o[n].length && el('path', Object.assign({ d: o[n].join('') }, a), g);
+    S('dot',    { fill: '#a88f58' });
+    S('hill',   { fill: 'none', stroke: '#6a5328', 'stroke-width': f(.22 * k), 'stroke-linecap': 'round' });
+    S('tuft',   { fill: 'none', stroke: '#4f5f3c', 'stroke-width': f(.15 * k), 'stroke-linecap': 'round' });
+    S('peak',   { fill: '#b9a993', stroke: '#5a4a38', 'stroke-width': f(.15 * k), 'stroke-linejoin': 'round' });
+    S('shade',  { fill: '#7f6c58' });
+    S('trunk',  { fill: 'none', stroke: '#4a3a22', 'stroke-width': f(.2 * k) });
+    S('conifer',{ fill: '#4f6e3c', stroke: '#33492a', 'stroke-width': f(.12 * k), 'stroke-linejoin': 'round' });
+    S('canopy', { fill: '#5c7a3e', stroke: '#3f5a2a', 'stroke-width': f(.12 * k) });
+    S('jungle', { fill: '#4a6b34', stroke: '#2f4722', 'stroke-width': f(.12 * k) });
+    return g;
+  }
+
+  window.GCCWorldMap = { init, build, buildNames, buildSubhex, subFill };
 })();

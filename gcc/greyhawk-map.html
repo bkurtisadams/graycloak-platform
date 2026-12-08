@@ -127,7 +127,7 @@
   body:not(.wm-scan) .landmark-mark:not(.landmark-override) { fill:#2a2016; stroke:#f1e6c4; stroke-width:1.2; }
   body:not(.wm-scan) .path-river { stroke:#3a6478; opacity:1; }
   body:not(.wm-scan) .path-river-casing { stroke:#b4d0d6; opacity:.5; }
-  body.subhex-on .hex-cell { fill:transparent !important; stroke:rgba(40,24,6,.55) !important; stroke-width:.9 !important; stroke-dasharray:4 2.5; }
+  body.subhex-on .hex-cell { fill:transparent !important; stroke:rgba(42,31,16,.55) !important; stroke-width:.35 !important; }
   body.subhex-on .subhex-lake { opacity:.55; }
   .subhex-lake { fill:#6f9fb2; stroke:#3a6378; stroke-width:.4; opacity:.95; pointer-events:none; }
   body:not(.wm-scan) .path-road  { stroke:#7a4a22; stroke-width:2.2; opacity:.9; }
@@ -926,10 +926,11 @@
 <script src="gcc-world-rivers.js?v=c6f1a93f"></script>
 <script src="gcc-paths.js?v=1b4f072e"></script>
 <script src="gcc-world-names.js?v=b3ab1eae"></script>
-<script src="gcc-world-map.js?v=9e70a378"></script>
+<script src="gcc-world-map.js?v=60aafcef"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=2a0d81e5"></script>
 <script src="gcc-subhex-data.js?v=e5fdab26"></script>
+<script src="gcc-subhex-travel.js?v=93d2b077"></script>
 <script src="gcc-fog.js?v=177caee7"></script>
 <script src="gcc-lost.js?v=71656a2f"></script>
 <script src="gcc-subhex-icons.js?v=a8a47c2a"></script>
@@ -2676,10 +2677,11 @@ function buildSubhexLayer(){
     return;
   }
   const cells = SD.cellsInAxialBbox(bbox);
-  const R = SD.SUB_R, byFill = new Map(), terrCache = new Map();
-  const glyphs = cells.length <= SUBHEX_GLYPH_CELLS && window.GCCSubhexIcons;
-  const glyphG = document.createElementNS(ns, 'g'), featG = document.createElementNS(ns, 'g');
-  glyphG.setAttribute('class', 'subhex-glyphs');
+  const R = SD.SUB_R, terrCache = new Map();
+  const glyphs = cells.length <= SUBHEX_GLYPH_CELLS;
+  const featG = document.createElementNS(ns, 'g');
+  // v1.17.0: drawn like the world hexes (gcc-world-map.js buildSubhex) — the same colours and symbols at 3 miles.
+  const art = [];
   for (const c of cells){
     const owner = SD.ownerOf(c.Q, c.R);
     if (!owner) continue;
@@ -2687,26 +2689,24 @@ function buildSubhexLayer(){
     let pt = terrCache.get(ok);
     if (pt === undefined){ pt = getHexTerrain(owner.col, owner.row); terrCache.set(ok, pt); }
     const sub = SD.getSubhex(c.Q, c.R, pt);
-    const t = sub.terrain;
     const fogged = !!(window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(c.Q, c.R));
-    const fill = fogged ? '#2b2620' : (t && TERRAIN[t] && TERRAIN[t].rgb) ? `rgb(${TERRAIN[t].rgb})` : '#d8c890';
     const ctr = SD.subhexSvgCenter(c.Q, c.R), st = mapToStage(ctr.x, ctr.y);
-    let d = '';
-    for (let i = 0; i < 6; i++){ const an = Math.PI / 3 * i; d += (i ? 'L' : 'M') + (st.x + R * 1.03 * Math.cos(an)).toFixed(1) + ',' + (st.y + R * 1.03 * Math.sin(an)).toFixed(1); }
-    byFill.set(fill, (byFill.get(fill) || '') + d + 'Z');
+    art.push({ x: st.x, y: st.y, t: sub.terrain, Q: c.Q, R: c.R, fog: fogged });
     if (fogged) continue;
-    if (glyphs) window.GCCSubhexIcons.append(glyphG, t, st.x, st.y, R, c.Q, c.R);
     if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
   }
-  for (const [fill, d] of byFill){
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', d); path.setAttribute('fill', fill);
-    path.setAttribute('stroke', 'rgba(0,0,0,.12)'); path.setAttribute('stroke-width', '.15');
-    next.appendChild(path);
-  }
-  next.appendChild(glyphG); next.appendChild(featG);
+  next.appendChild(GCCWorldMap.buildSubhex(art, R, { glyphs }));
+  // The subhex grid, faint, then the reach by nightfall and the 30-mile hex IDs.
+  let grid = '';
+  for (const c of art){ for (let i = 0; i < 6; i++){ const an = Math.PI / 3 * i; grid += (i ? 'L' : 'M') + (c.x + R * Math.cos(an)).toFixed(2) + ' ' + (c.y + R * Math.sin(an)).toFixed(2); } grid += 'Z'; }
+  const gp = document.createElementNS(ns, 'path');
+  gp.setAttribute('d', grid); gp.setAttribute('fill', 'none'); gp.setAttribute('stroke', '#3b2e1a'); gp.setAttribute('stroke-opacity', '.16'); gp.setAttribute('stroke-width', '.08');
+  next.appendChild(gp);
+  next.appendChild(featG);
+  next.appendChild(subhexHexIds(bbox));
   if (layer) layer.replaceWith(next); else insertSubhexLayer(svg, next);
   setSubhexShown(true);
+  drawPartyReach();
   if (window.GCCSubhexEdit) GCCSubhexEdit.viewChanged();
   if (label){ if (!label.dataset.sub) label.dataset.sub = label.textContent; label.textContent = 'SUBHEX · 3 MI/HEX'; }
 }
@@ -2714,6 +2714,7 @@ function buildSubhexLayer(){
 function setSubhexShown(on){
   const was = subhexShown;
   subhexShown = on; document.body.classList.toggle('subhex-on', on);
+  updatePartyMarker(); drawPartyReach();
   if (was !== on) window.dispatchEvent(new CustomEvent('gcc-subhex-shown', { detail: { shown: on } }));
 }
 // Over the drawn world art, under the 30-mile hex grid (its dashed outlines and clicks), rivers, roads and labels.
@@ -2722,6 +2723,165 @@ function insertSubhexLayer(svg, g){
   if (before && before.parentNode === svg) svg.insertBefore(g, before); else svg.appendChild(g);
 }
 window.addEventListener('gcc-subhex-changed', () => { if (subhexShown || subhexWanted()) scheduleSubhexLayer(); });
+
+// The 30-mile hex IDs (Darlene), small, at the top of each hex in view on the subhex map.
+function subhexHexIds(bbox){
+  const ns = 'http://www.w3.org/2000/svg', g = document.createElementNS(ns, 'g');
+  g.setAttribute('class', 'subhex-hexids');
+  const size = Math.max(1.2, 11 / Math.max(.5, state.zoom));
+  for (let col = 0; col < GRID_COLS; col++){
+    const x0 = hexCenter(col, 0).x;
+    if (x0 < bbox.minX - 30 || x0 > bbox.maxX + 30) continue;
+    for (let row = 0; row < GRID_ROWS; row++){
+      const c = hexCenter(col, row);
+      if (c.y < bbox.minY - 30 || c.y > bbox.maxY + 30) continue;
+      const t = getHexTerrain(col, row);
+      if (!t || String(t).startsWith('water')) continue;
+      const st = mapToStage(c.x, c.y - cal.hexSize * .76);
+      const tx = document.createElementNS(ns, 'text');
+      tx.setAttribute('x', st.x.toFixed(1)); tx.setAttribute('y', st.y.toFixed(1));
+      tx.setAttribute('text-anchor', 'middle'); tx.setAttribute('dominant-baseline', 'central');
+      tx.setAttribute('font-family', 'Cinzel, serif'); tx.setAttribute('font-weight', '700'); tx.setAttribute('font-size', size.toFixed(2));
+      tx.setAttribute('letter-spacing', (size * .08).toFixed(2)); tx.setAttribute('fill', '#2a1f10'); tx.setAttribute('fill-opacity', '.55');
+      tx.textContent = hexIdStr(col, row);
+      g.appendChild(tx);
+    }
+  }
+  return g;
+}
+
+// ── SUBHEX TRAVEL (v1.17.0) ──────────────────────────────────────────────────
+// The party stands on a 3-mile subhex inside its 30-mile hex, and moves subhex by subhex (gcc-subhex-travel.js holds
+// the rules). Which subhexes a road, trail or river runs through comes from the lines the map draws (the path
+// overlay), so travel follows exactly what the player sees.
+let subLines = null;
+function subhexLines(){
+  if (subLines) return subLines;
+  const SD = window.GCCSubhexData, road = new Set(), river = new Set(), cross = new Set();
+  const ov = document.getElementById('path-overlay');
+  if (ov && SD){
+    ov.querySelectorAll('path.path-road, path.path-track, path.path-river').forEach(p => {
+      const set = p.classList.contains('path-river') ? river : road;
+      // The overlay's paths are M / L / C commands (smoothPathD): walk them in steps of about 0.7 map units.
+      const n = (p.getAttribute('d') || '').match(/[MLC]|-?[\d.]+/g) || [];
+      let i = 0, cx = 0, cy = 0, cmd = '';
+      const add = (x, y) => { const m = stageToMap(x, y), a = SD.svgToAxial(m.x, m.y); set.add(a.Q + ',' + a.R); };
+      while (i < n.length){
+        if (/[MLC]/.test(n[i])) cmd = n[i++];
+        if (cmd === 'M'){ cx = +n[i++]; cy = +n[i++]; add(cx, cy); }
+        else if (cmd === 'L'){ const x = +n[i++], y = +n[i++], st = Math.max(1, Math.ceil(Math.hypot(x - cx, y - cy) / .7)); for (let k = 1; k <= st; k++) add(cx + (x - cx) * k / st, cy + (y - cy) * k / st); cx = x; cy = y; }
+        else if (cmd === 'C'){
+          const x1 = +n[i++], y1 = +n[i++], x2 = +n[i++], y2 = +n[i++], x = +n[i++], y = +n[i++];
+          const st = Math.max(1, Math.ceil((Math.hypot(x1 - cx, y1 - cy) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x - x2, y - y2)) / .7));
+          for (let k = 1; k <= st; k++){ const t = k / st, u = 1 - t; add(u * u * u * cx + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x, u * u * u * cy + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y); }
+          cx = x; cy = y;
+        } else i++;
+      }
+    });
+  }
+  if (SD && typeof GCCPaths !== 'undefined' && GCCPaths.allCrossings){
+    for (const cr of GCCPaths.allCrossings()){
+      const ca = hexCenter(cr.hexA.col, cr.hexA.row), cb = hexCenter(cr.hexB.col, cr.hexB.row);
+      const a = SD.svgToAxial((ca.x + cb.x) / 2, (ca.y + cb.y) / 2);
+      cross.add(a.Q + ',' + a.R);
+      for (const [dq, dr] of GCCSubhexTravel.NB) cross.add((a.Q + dq) + ',' + (a.R + dr));
+    }
+  }
+  subLines = { road, river, cross };
+  return subLines;
+}
+function subhexTravelInvalidate(){ subLines = null; if (window.GCCSubhexTravel) GCCSubhexTravel.invalidate(); }
+window.addEventListener('gcc-subhex-changed', subhexTravelInvalidate);
+window.addEventListener('gcc-map-layers-changed', subhexTravelInvalidate);
+let subTravelReady = false;
+function subhexTravel(){
+  if (!window.GCCSubhexTravel || !window.GCCSubhexData) return null;
+  if (subTravelReady) return GCCSubhexTravel;
+  const SD = GCCSubhexData, tc = new Map();
+  GCCSubhexTravel.init({
+    terrainAt: (Q, R) => {
+      const o = SD.ownerOf(Q, R); if (!o) return null;
+      const k = o.col + ',' + o.row;
+      let pt = tc.get(k); if (pt === undefined){ pt = getHexTerrain(o.col, o.row); tc.set(k, pt); }
+      return SD.getSubhex(Q, R, pt).terrain;
+    },
+    difficulty: k => { const t = TERRAIN[k]; return t && t.difficulty ? t.difficulty : null; },
+    onRoad: (Q, R) => subhexLines().road.has(Q + ',' + R),
+    onRiver: (Q, R) => subhexLines().river.has(Q + ',' + R),
+    crossingAt: (Q, R) => {
+      if (subhexLines().cross.has(Q + ',' + R)) return 'crossing';
+      const ov = SD.peekOverride ? SD.peekOverride(Q, R) : null, k = ov && ov.feature && ov.feature.kind;
+      return k === 'bridge' || k === 'ford' || k === 'ferry' ? k : null;
+    },
+    ownerOf: (Q, R) => SD.ownerOf(Q, R),
+    patrolled: (col, row) => { try { return GCCEncounters.contextFor(col, row).population !== 'uninhabited'; } catch (e) { return false; } },
+  });
+  subTravelReady = true;
+  return GCCSubhexTravel;
+}
+// Which subhex the party stands on: kept per character; a hex it has not stood in starts at the landmark's pinned
+// subhex (Hommlet's village cell) or the hex's middle.
+function partySubKey(){ const id = activePcId(); return 'gh-party-sub' + (id ? '-' + id : ''); }
+function defaultPartySub(col, row){
+  const SD = window.GCCSubhexData; if (!SD) return null;
+  const pin = SD.findCellPinnedToLandmark && SD.findCellPinnedToLandmark(hexIdStr(col, row));
+  if (pin) return { Q: pin.Q, R: pin.R };
+  const c = SD.parentSvgCenter(col, row);
+  return SD.svgToAxial(c.x, c.y);
+}
+function partySub(){
+  const SD = window.GCCSubhexData; if (!SD) return null;
+  try {
+    const v = localStorage.getItem(partySubKey());
+    if (v){
+      const [Q, R] = v.split(',').map(Number), o = SD.ownerOf(Q, R);
+      if (o && o.col === state.partyCol && o.row === state.partyRow) return { Q, R };
+    }
+  } catch (e) {}
+  return defaultPartySub(state.partyCol, state.partyRow);
+}
+function setPartySub(Q, R){ try { localStorage.setItem(partySubKey(), Q + ',' + R); } catch (e) {} }
+function partySubStage(){
+  const SD = window.GCCSubhexData, p = partySub(); if (!SD || !p) return null;
+  const c = SD.subhexSvgCenter(p.Q, p.R);
+  return mapToStage(c.x, c.y);
+}
+// How far the party gets by nightfall from where it stands, outlined on the subhex map.
+function partyMoveRate(){
+  const m = Number(window.GH_PARTY_MOVE) || (state.journey && state.journey.profile && Number(state.journey.profile.partyMove)) || 12;
+  return m > 0 ? m : 12;
+}
+function drawPartyReach(){
+  const svg = document.getElementById('hex-svg'); if (!svg) return;
+  let g = document.getElementById('party-reach');
+  if (!subhexShown || document.body.classList.contains('he-editing')){ if (g) g.remove(); return; }
+  const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
+  if (!T || !p) return;
+  const D = T.reach(p, { move: partyMoveRate() });
+  const R = SD.SUB_R;
+  let d = '';
+  for (const e of T.reachEdges(D)){
+    const a = SD.subhexSvgCenter(e.Q, e.R), [dq, dr] = T.NB[e.dir], b = SD.subhexSvgCenter(e.Q + dq, e.R + dr);
+    const ang = Math.atan2(b.y - a.y, b.x - a.x), s = mapToStage(a.x, a.y);
+    const x1 = s.x + R * Math.cos(ang - Math.PI / 6), y1 = s.y + R * Math.sin(ang - Math.PI / 6);
+    const x2 = s.x + R * Math.cos(ang + Math.PI / 6), y2 = s.y + R * Math.sin(ang + Math.PI / 6);
+    d += `M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}`;
+  }
+  const ns = 'http://www.w3.org/2000/svg';
+  const next = document.createElementNS(ns, 'g');
+  next.id = 'party-reach'; next.style.pointerEvents = 'none';
+  const k = 1 / Math.max(.5, state.zoom);
+  const a1 = document.createElementNS(ns, 'path');
+  a1.setAttribute('d', d); a1.setAttribute('fill', 'none'); a1.setAttribute('stroke', '#fff4d6'); a1.setAttribute('stroke-opacity', '.9');
+  a1.setAttribute('stroke-width', (5 * k).toFixed(3)); a1.setAttribute('stroke-linecap', 'round');
+  const a2 = a1.cloneNode();
+  a2.setAttribute('stroke', '#8a5a12'); a2.setAttribute('stroke-opacity', '1'); a2.setAttribute('stroke-width', (2.4 * k).toFixed(3));
+  a2.setAttribute('stroke-dasharray', `${(6 * k).toFixed(3)} ${(4 * k).toFixed(3)}`);
+  const title = document.createElementNS(ns, 'title'); title.textContent = 'How far the party gets by nightfall';
+  next.append(title, a1, a2);
+  const layer = document.getElementById('subhex-layer');
+  if (g) g.replaceWith(next); else if (layer && layer.nextSibling) svg.insertBefore(next, layer.nextSibling); else svg.appendChild(next);
+}
 window.addEventListener('gcc-fog-changed', () => { if (subhexShown) scheduleSubhexLayer(); });
 
 // v1.10.0: the subhex window is retired. Opening a hex's subhexes (side panel, right-click menu, Map Editor banner)
@@ -3458,11 +3618,15 @@ function rebuildPathOverlay(){
   const next = buildPathOverlay();
   if (old && old.parentNode) old.parentNode.replaceChild(next, old);
   else svg.appendChild(next);
+  if (typeof subhexTravelInvalidate === 'function') subhexTravelInvalidate();
 }
 window.rebuildPathOverlay = rebuildPathOverlay;
+// (subhexLines() reads the overlay: a rebuilt overlay means new road, trail and river subhexes.)
 function updatePartyMarker(){
   const {x:mx,y:my}=hexCenterDisplay(state.partyCol,state.partyRow);
-  const {x,y}=mapToStage(mx,my);
+  let {x,y}=mapToStage(mx,my);
+  // On the subhex map the party stands on its own 3-mile subhex (v1.17.0).
+  if (typeof subhexShown !== 'undefined' && subhexShown){ const p = partySubStage(); if (p){ x = p.x; y = p.y; } }
   ['party-pulse','party-dot'].forEach(id=>{
     const el=document.getElementById(id);
     if(el){el.setAttribute('cx',x);el.setAttribute('cy',y);}
@@ -5969,7 +6133,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.16.0';</script>
+<!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
+     hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
+<script>window.GCC_VERSION = 'greyhawk-map v1.17.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -6026,7 +6192,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-party.js?v=b859b162"></script>
-<script src="adnd-party-hud.js?v=678247c6"></script>
+<script src="adnd-party-hud.js?v=0125d3a5"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
@@ -6045,6 +6211,17 @@ window.GHMapHost = {
     savePartyPos(c, r); revealFogAtParty(c, r); updatePartyMarker();
   },
   partyHex: () => ({ col: state.partyCol, row: state.partyRow }),
+  // On the subhex map the party token stands on its subhex; elsewhere on the 30-mile hex (v1.17.0).
+  partyStage: (c, r) => { if (subhexShown && c === state.partyCol && r === state.partyRow){ const p = partySubStage(); if (p) return p; } return GHMapHost.stagePos(c, r); },
+  scale: () => subhexShown ? 'subhex' : 'world',
+  setScale: (s) => {
+    if (s === 'subhex'){ if (subhexMode === 'off'){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
+      state.zoom = Math.max(state.zoom, 7); const p = partySubStage() || GHMapHost.stagePos(state.partyCol, state.partyRow);
+      const w = document.getElementById('map-wrap'); state.panX = w.clientWidth / 2 - p.x * state.zoom; state.panY = w.clientHeight / 2 - p.y * state.zoom; clampPan(); applyTransform(); }
+    else { state.zoom = Math.min(state.zoom, 1.6); focusParty(0); }
+    scheduleSubhexLayer();
+  },
+  setMove: (m) => { const v = Number(m) || null; if (v === window.GH_PARTY_MOVE) return; window.GH_PARTY_MOVE = v; drawPartyReach(); },
   distance: (c1, r1, c2, r2) => hexDistance(c1, r1, c2, r2),
   hexId: (c, r) => hexIdStr(c, r),
   terrain: (c, r) => { const k = getHexTerrain(c, r), t = TERRAIN[k] || {}; return { key: k, label: t.label || k, difficulty: String(t.difficulty || 'normal').replace('_', '-') }; },

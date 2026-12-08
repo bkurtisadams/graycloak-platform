@@ -1,4 +1,7 @@
-// adnd-party-hud.js v0.2.4 — 2026-12-07
+// adnd-party-hud.js v0.3.0 — 2026-12-07
+// v0.3.0: the subhex map (approved mockup, Dec 2026) — a Map scale switch in the header (World · 30 mi / Subhex · 3 mi),
+//         the party token stands on its own subhex when the map shows subhexes, and the map is told the party's
+//         move (slowest member) so it can outline how far the party gets by nightfall.
 // v0.2.4: entering a place records the character there (adnd-where.js).
 // v0.2.3: a party record left "on the road" with no journey running on the leader's page (the map ended it before the
 //         party loaded) is caught up from the map's last journey, else the bar offers Go on / Halt here, which now work.
@@ -59,6 +62,13 @@ body.phud #phud-plan.on, body.phud #phud-route.on { display:flex; }
 #phud-head .t b { font-family:Cinzel,serif; font-weight:700; font-size:16px; letter-spacing:1px; color:#f4ead2; }
 #phud-head .t span { font-size:13px; color:#b9a888; }
 #phud-head .btns { margin-left:auto; display:flex; gap:6px; }
+#phud-head .scale { display:flex; align-items:center; gap:8px; margin-left:auto; }
+#phud-head .scale + .btns { margin-left:12px; }
+#phud-head .scale span { font-family:'Alegreya SC',serif; letter-spacing:2px; font-size:12px; color:#a8977a; }
+#phud-head .seg { display:flex; border:1px solid #6b5230; border-radius:3px; overflow:hidden; }
+#phud-head .seg button { font-family:Alegreya,serif; font-size:13px; padding:5px 11px; border:0; background:#2a2117; color:#cdbf9f; cursor:pointer; }
+#phud-head .seg button + button { border-left:1px solid #6b5230; }
+#phud-head .seg button[aria-pressed="true"] { background:#3a2c18; color:#f4ead2; }
 .phud-btn { font-family:Alegreya,serif; font-size:13px; color:#eadfc6; background:#2a2117; border:1px solid #6b5230; border-radius:3px; padding:6px 10px; cursor:pointer; }
 .phud-btn:hover { border-color:#e2b45c; }
 .phud-btn.on { background:#4a3720; border-color:#e2b45c; }
@@ -164,6 +174,8 @@ body.phud #phud-sheet.on { display:flex; }
     if ($('phud-head')) return;
     const add = html => { const d = document.createElement('div'); d.innerHTML = html.trim(); const el = d.firstChild; document.body.appendChild(el); return el; };
     add(`<div id="phud-head"><div class="t"><b>The Flanaess · World map</b><span id="phud-date"></span></div>
+      <div class="scale"><span>MAP</span><div class="seg" role="group" aria-label="Map scale">
+        <button type="button" data-scale="world" aria-pressed="true">World · 30 mi</button><button type="button" data-scale="subhex" aria-pressed="false">Subhex · 3 mi</button></div></div>
       <div class="btns">
         <button type="button" class="phud-btn" data-k="c">Character <span class="k">C</span></button>
         <button type="button" class="phud-btn" data-k="i">Inventory <span class="k">I</span></button>
@@ -195,7 +207,8 @@ body.phud #phud-sheet.on { display:flex; }
       </div></div>`);
     add(`<div id="phud-bar"></div>`);
 
-    $('phud-head').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); });
+    $('phud-head').addEventListener('click', e => { const sc = e.target.closest('[data-scale]'); if (sc){ if (H.setScale) H.setScale(sc.dataset.scale); return; } const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); });
+    window.addEventListener('gcc-subhex-shown', () => { syncScale(); drawToken(); });
     $('phud-menu-btn').addEventListener('click', e => { e.stopPropagation(); toggleMenu(); });
     $('phud-menu').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) menu(b.dataset.m); });
     document.addEventListener('click', e => { if (!e.target.closest('#phud-menu') && !e.target.closest('#phud-menu-btn')) $('phud-menu').classList.remove('on'); });
@@ -649,8 +662,15 @@ body.phud #phud-sheet.on { display:flex; }
     lt.textContent = label;
   }
 
+  function syncScale(){
+    const s = H && H.scale ? H.scale() : 'world';
+    document.querySelectorAll('#phud-head [data-scale]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scale === s)));
+  }
   function drawToken(){
     if (!H) return;
+    if (H.setMove && cards) H.setMove(slowest());
+    syncScale();
+    const here = (c, r) => H.partyStage ? H.partyStage(c, r) : H.stagePos(c, r);
     const svg = H.svg(); if (!svg) return;
     let g = svg.querySelector('#phud-token');
     const on = document.body.classList.contains('phud') && party;
@@ -669,7 +689,7 @@ body.phud #phud-sheet.on { display:flex; }
     const a = atHex();
     const r = routeInfo(), lab = $('phud-route');
     if (a && r){
-      const p0 = H.stagePos(a.col, a.row), p1 = H.stagePos(r.to.col, r.to.row);
+      const p0 = here(a.col, a.row), p1 = H.stagePos(r.to.col, r.to.row);
       el('path', { d: `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`, stroke: '#1b140c', 'stroke-width': 5 * k, 'stroke-linecap': 'round', opacity: .55 }, g);
       el('path', { d: `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`, stroke: '#e2b45c', 'stroke-width': 2.5 * k, 'stroke-dasharray': `${8 * k} ${6 * k}`, 'stroke-linecap': 'round' }, g);
       el('circle', { cx: p1.x, cy: p1.y, r: 5 * k, fill: '#e2b45c', stroke: '#1b140c', 'stroke-width': 1.5 * k }, g);
@@ -683,7 +703,7 @@ body.phud #phud-sheet.on { display:flex; }
       }
     } else lab.classList.remove('on');
     if (a){
-      const p = H.stagePos(a.col, a.row);
+      const p = here(a.col, a.row);
       const mg = el('g', { transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) scale(${k})` }, g);
       stack(mg, bodies(), true, true, (amLeader() ? 'Your' : leaderName() + "'s") + ' party · ' + bodies());
     }
