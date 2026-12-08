@@ -1,4 +1,5 @@
-// adnd-equipment.js v7.1.0 - 2026-12-07
+// adnd-equipment.js v7.1.1 - 2026-12-07
+// v7.1.1: small saddlebags weigh 7.5 lb (GM ruling) and are on sale.
 // v7.1.0: container weights from the DMG (backpack 2 lb, large belt pouch 1, small 0.5, large sack 2, small 0.5);
 //         barding with Unearthed Arcana weights and PHB prices (plate 500 gp — the PHB's "15 sp" is a misprint) and
 //         large and small saddlebags (4 and 3 gp), all GM rulings Dec 2026. Barding's AC, move and which horses can
@@ -221,7 +222,7 @@ const SUPPLIES = {
   bridle:           G('mounts', 'Reins, bit and bridle', 2, 0, { wornWeight: 5 }),
   saddle:           G('mounts', 'Saddle and stirrups', 10, 0, { wornWeight: 20 }),
   saddlebags_large: G('mounts', 'Saddlebags, large', 4, 15, { source: 'DMG', aliases: ['Saddle Bags, large', 'Saddlebag'] }),
-  saddlebags_small: G('mounts', 'Saddlebags, small', 3, 0, { source: 'DMG', notSold: 'weight', aliases: ['Saddle Bags, small'] }),
+  saddlebags_small: G('mounts', 'Saddlebags, small', 3, 7.5, { source: 'DMG', aliases: ['Saddle Bags, small'] }),
   // barding (not in OSRIC): PHB prices, Unearthed Arcana weights; carried by the horse, so not in a rider's load
   barding_leather:  G('mounts', 'Barding, leather', 100, 160, { barding: true, town: true, source: 'PHB/UA' }),
   barding_chain:    G('mounts', 'Barding, chain', 250, 350, { barding: true, town: true, source: 'PHB/UA' }),
@@ -424,7 +425,7 @@ function isWeaponTwoHanded(weaponId, str) {
 }
 
 const ADNDEquipment = {
-  VERSION: '7.0.0',
+  VERSION: '7.1.1',
   ARMOR, SHIELDS, WEAPONS, RANGED_WEAPONS, AMMO, SUPPLIES, GEMS, JEWELRY, SHOP_TYPES, GROUP_NAMES, OLD_IDS,
   canUseItem, getItemDef, getItemCategory, findByName, findWeapon, isTwoHanded, priceText, weightText, armourMoveCap,
   calculateAC, dexAcBonus, getWeaponInfo, getRangedWeaponInfo,
