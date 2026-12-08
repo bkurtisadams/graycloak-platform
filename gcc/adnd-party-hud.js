@@ -1,4 +1,6 @@
-// adnd-party-hud.js v0.3.1 — 2026-12-08
+// adnd-party-hud.js v0.3.2 — 2026-12-08
+// v0.3.2: Travel here on the map's subhex card — the leader's page sets the party marching to a 3-mile subhex
+//         (travelSub); the party's record of the journey carries the subhex so Go on picks it up again.
 // v0.3.1: the Map scale switch has three steps — World · 30 mi, Region, Local · 3 mi (fitted to a day's march).
 // v0.3.0 — 2026-12-07
 // v0.3.0: the subhex map (approved mockup, Dec 2026) — a Map scale switch in the header (World · 30 mi / Subhex · 3 mi),
@@ -578,7 +580,7 @@ body.phud #phud-sheet.on { display:flex; }
     const here = H.partyHex(), at = { hex: here.col + ',' + here.row };
     const clockAbs = Math.max(abs() || 0, Number.isFinite(j.abs) ? j.abs : 0);
     const done = j.status === 'arrived' || j.status === 'aborted';
-    const journey = done ? null : { to: j.to, toName: j.toName, miles: j.miles, days: j.days, day: j.day, status: j.status, pauseReason: j.pauseReason || null };
+    const journey = done ? null : { to: j.to, toName: j.toName, miles: j.miles, days: j.days, day: j.day, status: j.status, pauseReason: j.pauseReason || null, sub: j.sub || null };
     const change = { at, clockAbs, journey };
     if (done) change.plan = null;
     const sig = JSON.stringify(change); if (sig === lastSent) return;
@@ -759,7 +761,9 @@ body.phud #phud-sheet.on { display:flex; }
       else if (b === 'goon'){
         // Pick the march up again from where the party stands, on the party's date.
         const m = /^(\d+),(\d+)$/.exec(String(party.journey.to || '')); if (!m) return;
-        const ok = H.setOff(+m[1], +m[2], Math.max(abs() || 0, myClock() || 0), slowest());
+        const sm = /^(-?\d+),(-?\d+)$/.exec(String(party.journey.sub || ''));
+        const ok = sm && H.setOffSub ? H.setOffSub(+sm[1], +sm[2], Math.max(abs() || 0, myClock() || 0), slowest())
+          : H.setOff(+m[1], +m[2], Math.max(abs() || 0, myClock() || 0), slowest());
         if (ok) say('The party went on toward ' + (party.journey.toName || 'its destination') + '.', 'note');
       }
       else if (b === 'log'){ H.showLog(); }
@@ -927,6 +931,18 @@ body.phud #phud-sheet.on { display:flex; }
     form,
     resume(){ try { localStorage.removeItem(OFF_KEY); } catch (e) {} if (party) show(true); H.badge(); },
     viewChanged(){ if (party && document.body.classList.contains('phud')){ scale(); drawToken(); } },
+    // The map's subhex card: only the leader moves the party.
+    travelSub(Q, R){
+      if (!party || !H || !H.setOffSub) return false;
+      if (!amLeader()){ H.toast('Only the party leader can set the party marching.'); return false; }
+      if (party.journey){ H.toast('The party is already on the road.'); return false; }
+      const ok = H.setOffSub(Q, R, Math.max(abs() || 0, myClock() || 0), slowest());
+      if (!ok) return false;
+      (party.roster || []).forEach(id => { const c = cards[id]; if (id !== charId && c && (c.ready || c.wait)) P().clearReady(campId, partyId, id).catch(() => {}); });
+      const j = H.journey();
+      say('The party set off for ' + (j && j.toName ? j.toName : 'a place nearby') + '.', 'note');
+      return true;
+    },
     inParty: () => !!partyId,
     isGM: () => gm,
     canForm: () => !!(pc && uid() && !partyId),

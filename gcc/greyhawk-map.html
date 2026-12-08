@@ -217,6 +217,8 @@
   #reach-card b { font-size:14px; font-weight:600; color:#f1e6c8; padding-right:18px; }
   #reach-card button { height:36px; border:1px solid #6b5230; border-radius:4px; background:transparent; color:#f1e6c8; font:600 12px Inter,system-ui,sans-serif; cursor:pointer; margin-top:4px; }
   #reach-card button:hover { border-color:#e0b454; }
+  #reach-card .rc-go { height:44px; border:0; background:#e0b454; color:#241c12; font-size:13px; }
+  #reach-card .rc-go:hover { background:#edc674; }
   #reach-card .rc-x { position:absolute; top:4px; right:4px; width:28px; height:28px; margin:0; border:0; font-size:16px; color:#d6caa9; }
   body.phud #reach-card .rc-hex { display:none; }
   #reach-legend { position:fixed; left:176px; bottom:14px; z-index:60; flex-direction:column; gap:7px; padding:10px 14px; background:rgba(36,28,18,.92); border-radius:6px; font:500 12px Inter,system-ui,sans-serif; color:#f1e6c8; pointer-events:none; }
@@ -2797,6 +2799,8 @@ function pickSubhexDest(ev){
 function drawSubhexDest(){
   const old = document.getElementById('party-dest'); if (old) old.remove();
   const card = document.getElementById('reach-card');
+  const live = state.journey && state.journey.sub && (state.journey.status === 'active' || state.journey.status === 'paused') ? state.journey.sub : null;
+  if (!subhexDest && live) subhexDest = { Q: live.to.Q, R: live.to.R, rt: { cells: live.cells }, travelling: true };
   if (!subhexDest || !document.body.classList.contains('subhex-local') || document.body.classList.contains('he-editing')){ if (card) card.style.display = 'none'; return; }
   const T = subhexTravel(), SD = window.GCCSubhexData, svg = document.getElementById('hex-svg'), rt = subhexDest.rt;
   const ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom), R = SD.SUB_R;
@@ -2811,6 +2815,7 @@ function drawSubhexDest(){
   const after = document.getElementById('party-reach') || document.getElementById('subhex-layer');
   if (after && after.nextSibling) svg.insertBefore(g, after.nextSibling); else svg.appendChild(g);
   if (!card) return;
+  if (subhexDest.travelling){ card.style.display = 'none'; return; }
   const plan = T.days(rt), nights = plan.arrive.day - 1;
   const arrive = plan.arrive.day === 1 ? (plan.arrive.half === 'morning' ? 'by midday' : 'by nightfall') : `day ${plan.arrive.day}, ${plan.arrive.half}`;
   const runs = [];
@@ -2822,8 +2827,15 @@ function drawSubhexDest(){
   card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rt.miles} miles · ${arrive}</b><div>${esc(way)}</div>`
     + `<div>${checks} encounter check${checks === 1 ? '' : 's'} on the way${nights ? `, ${nights} night${nights === 1 ? '' : 's'} camped` : ''}</div>`
     + (rt.crossings.length ? `<div>${rt.crossings.length} river crossing${rt.crossings.length === 1 ? '' : 's'} with no ford or bridge: floats, half a day each</div>` : '')
+    + `<button type="button" class="rc-go">Travel here</button>`
     + `<button type="button" class="rc-hex">30-mile hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
+  card.querySelector('.rc-go').onclick = () => {
+    const to = { Q: subhexDest.Q, R: subhexDest.R };
+    // In the party view the leader's page starts the march, so the party's date, pace and journal go with it.
+    if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.travelSub){ GHPartyHUD.travelSub(to.Q, to.R); return; }
+    startSubJourney(to.Q, to.R, {});
+  };
   card.querySelector('.rc-hex').onclick = () => { const o = SD.ownerOf(subhexDest.Q, subhexDest.R); clearSubhexDest(); if (o) onHexClick(o.col, o.row); };
   card.style.display = 'flex';
   placeSubhexCard();
@@ -3237,6 +3249,7 @@ function buildJourneyOverlay(){
   g.id = 'journey-route';
   g.style.pointerEvents = 'none';
   if (!state.journey || !state.journey.route || state.journey.route.length < 2) return g;
+  if (state.journey.sub) return g;   // a subhex journey draws its own way (drawSubhexDest)
   const pts = state.journey.route.map(h => {
     const { x: mx, y: my } = hexCenterDisplay(h.col, h.row);
     const { x, y } = mapToStage(mx, my);
@@ -3268,7 +3281,7 @@ function applyJourneyHexClasses(){
   document.querySelectorAll('.journey-hex,.journey-end').forEach(el => {
     el.classList.remove('journey-hex','journey-end');
   });
-  if (!state.journey || !state.journey.route) return;
+  if (!state.journey || !state.journey.route || state.journey.sub) return;
   const route = state.journey.route;
   for (let i = 0; i < route.length; i++){
     const h = route[i];
@@ -4693,10 +4706,96 @@ function movePartyDuringJourney(col, row){
   journeyChanged();
 }
 
+// ── SUBHEX JOURNEYS (v1.21.0) ────────────────────────────────────────────────
+// A march to a chosen 3-mile subhex runs on the same journey engine (clock, encounter checks, log, the party view's
+// mirror), with the way and its times from gcc-subhex-travel.js kept on j.sub. A day's march fills the three daylight
+// slots (morning, noon, evening); the party camps through the three night slots. Setting out at night waits for morning.
+function ghDateFromAbs(abs){
+  const y = Math.floor(abs / (364 * 1440)); let d = Math.floor((abs - y * 364 * 1440) / 1440), mi = 0;
+  while (mi < GH_CALENDAR.months.length - 1 && d >= GH_CALENDAR.months[mi].days){ d -= GH_CALENDAR.months[mi].days; mi++; }
+  const min = abs % 1440;
+  return { date: { monthIdx: mi, day: d + 1, year: y }, tod: min < 11 * 60 ? 'morning' : min < 14 * 60 ? 'noon' : min < 19 * 60 ? 'evening' : min < 23 * 60 ? 'night' : 'midnight' };
+}
+function subStartSlot(j){ const s = TIME_SLOTS.indexOf(j.startTimeOfDay || 'morning'); return s > 0 && s < 3 ? s : 0; }
+// March time (days of marching since setting out) → the engine's clock (day + slot / 6), and back.
+function subCal(j, t){
+  const m = t + subStartSlot(j) / 3;
+  if (m <= 1e-9) return 0;
+  const d = Math.ceil(m - 1e-9) - 1;
+  return d + (m - d) * 0.5;
+}
+function subMarchAt(j, offset){
+  const d = Math.floor(offset + 1e-9), f = Math.min(1, (offset - d) / 0.5);
+  return Math.max(0, d + f - subStartSlot(j) / 3);
+}
+function buildSubTimeline(j){
+  const SD = window.GCCSubhexData, cells = j.sub.cells, T = j.sub.T, tl = [];
+  let a = 0;
+  const own = i => SD.ownerOf(cells[i].Q, cells[i].R);
+  while (a < cells.length){
+    const o = own(a); let b = a;
+    while (b + 1 < cells.length){ const n = own(b + 1); if (n.col !== o.col || n.row !== o.row) break; b++; }
+    const startDay = subCal(j, T[a]), endDay = subCal(j, b + 1 < cells.length ? T[b + 1] : T[T.length - 1]);
+    tl.push({ hex: { col: o.col, row: o.row }, terrain: getHexTerrain(o.col, o.row), startDay, endDay, durDays: endDay - startDay });
+    a = b + 1;
+  }
+  return tl;
+}
+// Where the party stands at this point of a subhex journey; moves the token, the 30-mile position and the fog with it.
+function moveSubDuringJourney(j, offset){
+  const SD = window.GCCSubhexData, cells = j.sub.cells, T = j.sub.T, t = subMarchAt(j, offset);
+  let i = 0; while (i < cells.length - 1 && T[i + 1] <= t + 1e-9) i++;
+  const c = cells[i], o = SD.ownerOf(c.Q, c.R), was = Number.isFinite(j.sub.i) ? j.sub.i : 0;
+  if (o.col !== state.partyCol || o.row !== state.partyRow) movePartyDuringJourney(o.col, o.row);
+  if (i !== was || !Number.isFinite(j.sub.i)){
+    for (const x of (j.sub.crossings || [])) if (x.i > was && x.i <= i) j.log.push({ type: 'river-block', day: j.currentDay, date: { ...j.currentDate }, river: 'river', days: 0.5,
+      message: x.how === 'swim' ? `Swam the river at ${hexIdStr(o.col, o.row)}.` : `Built floats to cross the river at ${hexIdStr(o.col, o.row)} (half a day).` });
+    j.sub.i = i;
+    setPartySub(c.Q, c.R);
+    if (window.GCCFog && GCCFog.revealSubhexRadius) GCCFog.revealSubhexRadius(c.Q, c.R, 1);
+    updatePartyMarker(); drawPartyReach();
+    if (window.GHPartyHUD) GHPartyHUD.viewChanged();
+  }
+  return { hex: { col: o.col, row: o.row }, terrain: getHexTerrain(o.col, o.row), cell: c };
+}
+// Set off for subhex (Q, R). o: { abs } the party's clock in minutes, or { date, tod }; { move } the slowest member's rate.
+function startSubJourney(Q, R, o){
+  o = o || {};
+  if (state.journey && (state.journey.status === 'active' || state.journey.status === 'paused')){ showToast('The party is already on the road.'); return false; }
+  const T = subhexTravel(), SD = window.GCCSubhexData, p = partySub();
+  if (!T || !SD || !p) return false;
+  const move = o.move > 0 ? o.move : partyMoveRate();
+  const rt = T.route(p, { Q, R }, { move, maxNodes: 60000 });
+  if (!rt || rt.cells.length < 2){ showToast('No way there on foot'); return false; }
+  let date = o.date || { monthIdx: 15, day: 11, year: 569 }, tod = o.tod || state.timeOfDay || 'morning';
+  if (Number.isFinite(o.abs)){ const g = ghDateFromAbs(o.abs); date = g.date; tod = g.tod; }
+  const waited = TIME_SLOTS.indexOf(tod) >= 3;
+  if (waited){ date = ghDateAdd(date, 1); tod = 'morning'; }
+  const route = [];
+  for (const c of rt.cells){ const ow = SD.ownerOf(c.Q, c.R), l = route[route.length - 1]; if (!l || l.col !== ow.col || l.row !== ow.row) route.push({ col: ow.col, row: ow.row }); }
+  const od = SD.ownerOf(Q, R), dflt = defaultPartySub(od.col, od.row), last = rt.cells[rt.cells.length - 1];
+  const ov = SD.peekOverride ? SD.peekOverride(Q, R) : null, fname = ov && ov.feature && ov.feature.name;
+  const hname = GHMapHost.hexName(od.col, od.row), tl = TERRAIN[last.t] || {};
+  const toName = fname || (dflt && dflt.Q === Q && dflt.R === R ? hname : `the ${String(tl.label || last.t).toLowerCase()} near ${hname}`);
+  state.journey = {
+    status: 'planning', origin: { col: state.partyCol, row: state.partyRow }, destination: { col: od.col, row: od.row }, route,
+    profile: Object.assign({}, state.travelProfile || DEFAULT_TRAVEL_PROFILE, { mode: 'foot', partyMove: move }),
+    lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
+    planMode: 'straight', startDate: date, startTimeOfDay: tod, estDays: rt.days, estChecks: 0, impassable: false, impassableReason: null,
+    sub: { from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move,
+      cells: rt.cells.map(c => ({ Q: c.Q, R: c.R, t: c.t, road: !!c.road })), T: rt.T.slice(), crossings: rt.crossings.map(x => ({ i: x.i, how: x.how })) },
+  };
+  subhexDest = { Q, R, rt, travelling: true };
+  startJourneyExecution();
+  if (!state.journey || state.journey.status !== 'active'){ clearSubhexDest(); return false; }
+  if (waited) state.journey.log.push({ type: 'road-encounter', outcome: 'passed', day: 0, date: { ...date }, hex: { col: state.partyCol, row: state.partyRow }, message: 'The party waited for morning before setting out.' });
+  drawSubhexDest();
+  return true;
+}
 function startJourneyExecution(){
   const j = state.journey;
   if (!j) return;
-  const tl = buildJourneyTimeline(j.route, j.profile);
+  const tl = j.sub ? buildSubTimeline(j) : buildJourneyTimeline(j.route, j.profile);
   if (!tl){ showToast('Cannot begin: route is impassable'); return; }
   j.timeline = tl;
   j.status = 'active';
@@ -4735,7 +4834,9 @@ function tickJourney(){
     arriveJourney();
     return;
   }
-  const entry = hexAtTimelineOffset(tl, offset);
+  let entry = hexAtTimelineOffset(tl, offset);
+  const subAt = j.sub ? moveSubDuringJourney(j, offset) : null;
+  if (subAt) entry = subAt;
   // Move the party piece if hex changed since last tick. Before moving,
   // consult the path resolver: if this leg crosses an unbridged river,
   // pause the journey; if it crosses a bridge/ford/ferry, narrate it.
@@ -4825,7 +4926,7 @@ function tickJourney(){
     const ctx = GCCEncounters.contextFor(entry.hex.col, entry.hex.row);
     ctx.timeOfDay = slotKey;
     // A party on a road is in patrolled country (GM ruling, Dec 2026): OSRIC 2.4.1.3 lowers the chance there.
-    if (ctx.population === 'uninhabited' && typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(entry.hex.col, entry.hex.row).length){
+    if (ctx.population === 'uninhabited' && (subAt ? subAt.cell.road : typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(entry.hex.col, entry.hex.row).length)){
       ctx.population = 'patrolled'; ctx.popTierSource = 'road';
     }
     result = GCCEncounters.check(ctx);
@@ -4947,7 +5048,8 @@ function handOffToGame(result, entry, slotKey){
   const pc = window.GCC_ACTIVE_PC;
   if (!pc || !result || !result.monster || !result.mmStats) return false;
   const col = entry.hex.col, row = entry.hex.row;
-  const hasRoad = typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(col, row).length > 0;
+  const sj = state.journey && state.journey.sub, sc = sj && Number.isFinite(sj.i) ? sj.cells[sj.i] : null;
+  const hasRoad = sc ? !!sc.road : typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(col, row).length > 0;
   const area = nearestAreaName(col, row);
   const lm = typeof GCCLandmarks !== 'undefined' ? GCCLandmarks.getByHex(col, row) : null;
   const place = lm ? 'Near ' + lm.name : hasRoad ? 'The road' + (area ? ' · ' + area : '') : (area || 'The wilds');
@@ -4956,7 +5058,7 @@ function handOffToGame(result, entry, slotKey){
     stagedAt: Date.now(), monster: result.monster, osricId: result.osricId || null, number: result.numberRolled || null, numberSource: result.numberSource || null, numberFormula: result.numberFormula || null,
     mm: { name: mm.name, armorClass: mm.armorClass, hitDice: mm.hitDice, attacks: mm.attacks, damage: mm.damage, move: mm.move, size: mm.size,
           intelligence: mm.intelligence, lairProbability: mm.lairProbability, numberAppearing: mm.numberAppearing },
-    terrain: getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
+    terrain: sc ? sc.t : getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
     returnUrl: 'greyhawk-map.html',
   };
   try { localStorage.setItem('gcc-road-encounter', JSON.stringify(payload)); } catch (e) { return false; }
@@ -5009,6 +5111,13 @@ window.addEventListener('gcc-encounter-applied', function () {
 function turnBackJourney(){
   const j = state.journey; if (!j) return;
   const o = { ...j.origin }, dt = { ...(j.currentDate || j.startDate) }, tod = j.currentTimeOfDay || 'morning', pm = j.profile && j.profile.partyMove;
+  if (j.sub){
+    const from = j.sub.from, here = partySub();
+    abortJourney();
+    if (here && here.Q === from.Q && here.R === from.R){ showToast('You are back where you set out.'); return; }
+    if (startSubJourney(from.Q, from.R, { date: dt, tod, move: pm })) showToast('You turn back the way you came.');
+    return;
+  }
   abortJourney();
   if (o.col === state.partyCol && o.row === state.partyRow){ refreshJourneyOverlay(); showToast('You are back where you set out.'); return; }
   buildJourneyPlan(o.col, o.row); setJourneyPlanMode('straight');
@@ -5032,15 +5141,25 @@ function abortJourney(){
   archiveJourney(j);
   clearActiveJourney();
   renderJourneyLog();
+  if (j.sub){ clearSubhexDest(); drawPartyReach(); }
 }
 function arriveJourney(){
   const j = state.journey;
   if (!j) return;
+  if (j.sub){
+    const SD = window.GCCSubhexData, o = SD.ownerOf(j.sub.to.Q, j.sub.to.R);
+    if (o.col !== state.partyCol || o.row !== state.partyRow) movePartyDuringJourney(o.col, o.row);
+    j.sub.i = j.sub.cells.length - 1;
+    setPartySub(j.sub.to.Q, j.sub.to.R);
+    if (window.GCCFog && GCCFog.revealSubhexRadius) GCCFog.revealSubhexRadius(j.sub.to.Q, j.sub.to.R, 1);
+    updatePartyMarker();
+  }
   j.status = 'arrived';
   j.endedAt = { date: { ...j.currentDate }, hex: { col: state.partyCol, row: state.partyRow } };
   archiveJourney(j);
   clearActiveJourney();
   renderJourneyLog();
+  if (j.sub){ clearSubhexDest(); drawPartyReach(); if (window.GHPartyHUD) GHPartyHUD.viewChanged(); showToast('Arrived at ' + j.sub.toName + '.'); }
 }
 
 // ── JOURNEY LOG PANEL ────────────────────────────────────────────────────────
@@ -5555,7 +5674,7 @@ function wireEvents(){
     if(document.body.classList.contains('he-editing')) return;
     // v1.20.0: on the Local scale a click chooses a subhex and shows the way there.
     if (document.body.classList.contains('subhex-local') && !window.GHPick && !state.moveMode
-        && !(state.journey && state.journey.status === 'planning') && pickSubhexDest(e)) return;
+        && !(state.journey && ['planning', 'active', 'paused'].includes(state.journey.status)) && pickSubhexDest(e)) return;
     const m=screenToMap(e.clientX,e.clientY);
     const hit=mapToHex(m.x,m.y);
     if(hit) onHexClick(hit.col,hit.row);
@@ -6298,6 +6417,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.21.0 (2026-12-08): travel on the subhex map — Travel here on the destination card sets the party marching subhex
+     by subhex on the journey engine (clock, encounter checks, floats at rivers, the log, the party view's mirror);
+     a day's march fills the daylight slots and the party camps at night. -->
 <!-- v1.20.0 (2026-12-08): Local scale — a zoom fitted to a day's march (GHMapHost.setScale('local')), with the 30-mile
      grid, landmark marks and names and roads held at a steady size; a click on a subhex draws the way there and
      shows a card with the miles, the arrival and the encounter checks. Zoom now goes to 1400%. -->
@@ -6307,7 +6429,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.20.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.21.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -6448,6 +6570,8 @@ window.GHMapHost = {
     startJourneyExecution();
     return true;
   },
+  // v1.21.0: set off for a 3-mile subhex ("Q,R") on the party's clock at the slowest member's rate.
+  setOffSub: (Q, R, abs, move) => startSubJourney(Q, R, { abs, move }),
   halt: () => { if (state.journey && state.journey.status !== 'planning'){ abortJourney(); refreshJourneyOverlay(); } },
   showLog: () => { if (state.journey) showJourneyLog(); },
   // The journey as the party document keeps it.
@@ -6458,6 +6582,7 @@ window.GHMapHost = {
     const to = j.destination, hexes = Math.max(0, (j.route || []).length - 1);
     const out = { status: j.status, to: to.col + ',' + to.row, toName: GHMapHost.hexName(to.col, to.row), hexes, miles: hexes * HEX_MILES,
       days: Number.isFinite(j.estDays) ? Math.round(j.estDays * 10) / 10 : null, impassable: !!j.impassable };
+    if (j.sub){ out.miles = j.sub.miles; out.toName = j.sub.toName; out.sub = j.sub.to.Q + ',' + j.sub.to.R; }
     if (j.status !== 'planning'){
       out.day = (j.currentDay || 0) + 1;
       out.pauseReason = j.pauseReason || null;
