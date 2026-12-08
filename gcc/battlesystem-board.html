@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- battlesystem-board.html · v0.71.8 · [13.8] KILLED REGENERATORS RETURN. A regenerating army unit tallies each figure it loses (not to fire or acid) as lying on the field under a second Wound marker. At the end of the second Game Round after the kill the figure stands again carrying one Wound marker, unless enemy figures within 1″ hold it down (each enemy figure holds two). Two markers on one unit consolidate per [8.7]. Board limit: a unit killed to the last figure leaves the board and does not return. -->
 <!-- battlesystem-board.html · v0.71.7 · [13.4] PARALYSIS APPLIED. A paralyzing attack against an army unit now immobilizes figures instead of only logging a note: a paralysis-only attack paralyzes the figures its D4-column HD covers (a fraction is a whole figure); a damaging touch-paralysis or paralysis-poison attack kills whole figures as usual, never leaves a Wound marker, and any part-figure of damage paralyzes one figure. Each figure saves vs Paralyzation [14.3]; failures get the paralysis status (duration and immunities referee-managed). Applied with the casualties, so Melee stays simultaneous. 1:1 targets remain referee-managed. -->
 <!-- battlesystem-board.html · v0.71.6 · TABLE 4 CONTACT −3. RULING (Kurt, 2026-12-08): every morale check made while any figure of the unit is in base contact with a level drainer, or with a creature it cannot possibly harm, takes Table 4's −3 (one −3, not one per condition). The end-of-Melee drain check uses that −3; [13.5]'s printed −2 is read as a misprint, matching the [4.2] spectre example. -->
 <!-- battlesystem-board.html · v0.71.5 · MULTIPLAYER HARDENING. Player commands are always validated and applied with rules enforced (withStrictRules — the referee's advisory toggle never relaxes a player's intent) and a player's board never runs advisory (the lost v0.70.3). networkStateForSides no longer ships the deployment snapshot or the kill ledger to players/spectators and scrubs illusion caster references and viewer records that point at omitted units. Resume offers the DM save or the player feed when the two are at different revisions or the DM save is missing, instead of locking the board. Commands carry their phase stage: a stale one is refused, a backlog replays oldest-first, and each command is claimed in a transaction so two GM boards cannot both resolve it. Presence reads estimated server timestamps (no Offline flicker on the heartbeat) and prunes old sessions. [4.4] Table 5: a unit ending the Melee Phase in base contact with undead checks morale (one check; a level drainer keeps its [13.5] −2). -->
@@ -21,7 +22,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.71.7</title>
+<title>Battlesystem — Battlefield · v0.71.8</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -1178,7 +1179,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.71.7';
+const SIM_VERSION = '0.71.8';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -2563,6 +2564,7 @@ function applyMagicArmyOutcomes(u,removed,wounds,damageTag='normal'){
     if(u.wounded)u.regenNonRegenerableWound=damageTag==='fire'||damageTag==='acid';else u.regenNonRegenerableWound=false;
   }
   const netRemoved=Math.max(0,beforeFigures-u.figures),gapFill=applyOpenGapFill(u,beforeFigures,netRemoved);u._lostThisAttack=netRemoved+((u.wounded||0)>beforeWounded?0.01:0);
+  noteRegenDown(u,netRemoved,damageTag==='fire'||damageTag==='acid');
   return{removed:netRemoved,wounded:u.wounded||0,beforeWounded,gapFill};
 }
 function magicResolveDamage(caster,entry,geometry,target,targetMode,saveRes,opts={},rng=Math.random){ // [14.5]/[13.7]
@@ -5167,9 +5169,29 @@ function readCreatureAbilityEditor(pfx,u) {
     levelDrain:gv(`${pfx}-drain`)?.checked,levelDrainLevels:gv(`${pfx}-drain-levels`)?.value,illusion:gv(`${pfx}-illusion`)?.checked,breathWeapon:gv(`${pfx}-breath`)?.checked,
     regeneration:gv(`${pfx}-regen`)?.checked,regenerationHp:gv(`${pfx}-regen-hp`)?.value,mindless:gv(`${pfx}-mindless`)?.checked,undeadType:gv(`${pfx}-undead`)?.value});
 }
+function noteRegenDown(u, killed, fireOrAcid=false) {                 // v0.71.8 [13.8]: a killed regenerator lies on the field under a second Wound marker
+  if(!u||isIndividual(u)||!creatureAbilities(u).regeneration)return;
+  if(u.figures<=0){u.regenDown=[];return;}                            // the whole unit is gone — nothing left to stand beside (board limit)
+  if(killed>0&&!fireOrAcid){u.regenDown=Array.isArray(u.regenDown)?u.regenDown:[];for(let i=0;i<killed;i++)u.regenDown.push(state.round);}
+}
+function regenBlockingFigures(u) {                                    // enemy figures within 1\u2033 of the unit, where its fallen lie
+  return state.units.filter(v=>magicTacticalEnemy(u,v)&&v.figures>0&&rectGap(u,v)<=1+1e-6).reduce((n,v)=>n+(isIndividual(v)?1:presentedFrontage(v)),0);
+}
+function processRegenDownAtRoundEnd(u) {                              // two Game Rounds later one marker comes off and the figure stands; each enemy figure within 1\u2033 holds down two
+  const down=Array.isArray(u.regenDown)?u.regenDown:[];if(!down.length||u.figures<=0)return 0;
+  const due=down.filter(r=>state.round-r>=2).length;if(!due)return 0;
+  const blocked=Math.min(due,2*regenBlockingFigures(u)),up=due-blocked;
+  if(!up){log('phase',`${esc(uName(u))}: ${due} fallen regenerator${due===1?'':'s'} held down`,'an enemy figure within 1\u2033 prevents up to two from regenerating [13.8]');return 0;}
+  let left=up;u.regenDown=down.filter(r=>!(state.round-r>=2&&left-->0));
+  let back=0;for(let i=0;i<up;i++){u.figures+=1;back++;if((u.wounded||0)>=1){u.figures-=1;back--;u.wounded=0;}else u.wounded=1;}   // each returns still carrying one Wound marker; two markers consolidate [8.7]
+  u.regenNonRegenerableWound=false;u.regenIdleRounds=0;
+  log('phase',`\u271a ${esc(uName(u))}: ${up} fallen regenerator${up===1?'':'s'} rise${up===1?'s':''}`,`killed two Game Rounds ago \u00b7 each returns with one Wound marker${back<up?' \u00b7 two markers consolidate into one loss [8.7]':''}${blocked?` \u00b7 ${blocked} held down by enemies within 1\u2033`:''} \u00b7 now ${u.figures} figure${u.figures===1?'':'s'} [13.8]`);
+  return up;
+}
 function processRegenerationAtRoundEnd() {
   for(const u of state.units){
     const ca=creatureAbilities(u); if(!ca.regeneration||isIndividual(u)||u.figures<=0)continue;
+    if(processRegenDownAtRoundEnd(u))continue;                        // v0.71.8: a figure that just stood up does not also shed its marker this round
     const engaged=state.units.some(v=>magicTacticalEnemy(u,v)&&v.figures>0&&rectGap(u,v)<=1+1e-6);
     const combat=!!u.acted?.fired||!!u.acted?.fought||!!u.wasAttackedThisRound;
     if(combat||engaged){u.regenIdleRounds=0;continue;}
@@ -9092,6 +9114,7 @@ function applyCasualties(u, r, opts={}) {                            // [8.7] + 
   else if(r.wounds&&r._damageTags&&(r._damageTags.fire||r._damageTags.acid))u.regenNonRegenerableWound=true;   // [13.8]
   else if(r.wounds&&beforeWounded===0)u.regenNonRegenerableWound=false;
   const removed=Math.max(0,beforeFigures-u.figures), gapFill=applyOpenGapFill(u,beforeFigures,removed);
+  noteRegenDown(u,removed,!!(r._damageTags&&(r._damageTags.fire||r._damageTags.acid)));   // v0.71.8 [13.8]
   if (fe0 && u.figures>0 && removed>0) { const fe1=frontEdgeCenter(u); if (Math.hypot(fe1.x-fe0.x,fe1.y-fe0.y)>1e-6) { u.x+=fe0.x-fe1.x; u.y+=fe0.y-fe1.y; } }   // v0.61.4.3: a lost rear rank never pulls the front out of contact
   reseatAnchoredFigures();                                            // v0.61.4.1: enemy wings follow this unit's re-shaped card
   u._lostThisAttack = removed + (r.wounds && removed===0 ? 0.01 : 0);
@@ -15420,6 +15443,22 @@ window.addEventListener('mousedown', e => {   // assign menu closes on any outsi
     const base=BattlesystemCombat.processCasualties({hitDice:hd},hd*0.5), out=applyCreatureAttackEffects(G,D,{...base,totalAttackRoll:10,numberOfAttacks:1},{damageDice:'D6',numberOfDice:1,damageModifier:0},4,{melee:true});
     t('[13.4/v0.71.7] a damaging Ghoul melee result is marked as touch paralysis', out._paralysisMode==='touch' && paralysisOutcome(D,out).count===1);
     Math.random=_r; applySnap(k); if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
+  // v0.71.8 [13.8] killed regenerators return
+  (()=>{ const k=snap(), keepLog=$('#log')?.innerHTML||'';
+    const T=mkUnit('OGRE','A',6,40,40), E=mkUnit('MEN_HF','B',12,10,10); T.prof.creatureAbilities={...(T.prof.creatureAbilities||{}),regeneration:true}; state.units=[T,E]; state.setup=false; state.round=3; const hd=hdPerFig(T);
+    applyCasualties(T,{killed:2,wounds:0,totalDamage:hd*2});
+    t('[13.8/v0.71.8] killed regenerating figures are tallied as lying on the field', T.figures===4 && T.regenDown.length===2);
+    applyCasualties(T,{killed:1,wounds:0,totalDamage:hd,_damageTags:{fire:true}});
+    t('[13.8/v0.71.8] a figure killed by fire does not regenerate', T.figures===3 && T.regenDown.length===2);
+    state.round=4; processRegenerationAtRoundEnd();
+    t('[13.8/v0.71.8] nothing rises before two Game Rounds have passed', T.figures===3 && T.regenDown.length===2);
+    state.round=5; setUnitCenter(E, centerPoint(T).x, centerPoint(T).y+unitRect(T).h/2+unitRect(E).h/2+0.5); processRegenerationAtRoundEnd();
+    t('[13.8/v0.71.8] enemy figures within 1″ hold the fallen down', rectGap(T,E)<=1 && T.figures===3 && T.regenDown.length===2);
+    setUnitCenter(E, centerPoint(T).x+30, centerPoint(T).y); processRegenerationAtRoundEnd();
+    t('[13.8/8.7/v0.71.8] two fallen rise once clear: each carries a Wound marker and two markers consolidate', T.figures===4 && (T.wounded||0)===0 && T.regenDown.length===0);
+    const N=mkUnit('ORC','A',12,60,10); state.units.push(N); applyCasualties(N,{killed:1,wounds:0,totalDamage:hdPerFig(N)});
+    t('[13.8/v0.71.8] a unit that does not regenerate tallies nothing', !(N.regenDown||[]).length);
+    applySnap(k); if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
   // v0.70.2 hero-vs-unit contact reach
   (()=>{ const units0=state.units, su=state.setup, ph=state.phaseIdx, en=state.enforce;
     const H=mkUnit('PCNPC','A',1,10,10), G=mkUnit('GNOLL','B',12,10,10), H2=mkUnit('PCNPC','B',1,30,30), O=mkUnit('ORC','A',12,30,30);
