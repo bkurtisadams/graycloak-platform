@@ -1,9 +1,12 @@
-// adnd-dungeon.js v0.1.0 - 2026-12-07
+// adnd-dungeon.js v0.1.1 - 2026-12-08
+// v0.1.1: the floor is tiled in 3⅓ ft squares, three to a side of each 10' cell (OSRIC 1.6.11.2 advanced spacing) — the
+//         spaces figures stand on — with a faint line between them; it was tiled in 5 ft squares, two to a side.
 // Random OSRIC dungeons in the game (adnd-game.html). A level made by osric-dungeon.js (OSRIC 3.0 GMG 2.7 on the
 // gc-map-tools generator) becomes a game scene: its walls, doors and secret doors, a floor picture painted from the
 // pieces, a dark level for torches and infravision, stairs between levels (a deeper level is generated when you first
 // take stairs down to it), the monsters each room was stocked with, and each room's treasure as a pile to take.
-// The generator's 10' cell is two of the game's 5 ft squares, so sight, light and ranges work as in the other scenes.
+// The scene still measures in 5 ft map squares (two to a 10' cell), so sight, light and ranges work as in the other
+// scenes; what is drawn, and where figures stand, is the 3⅓ ft space.
 // GM rulings, Dec 2026 (confirmed readings of GMG 2.7): an even chance of trick or trap; a guard (D-10) and a hiding
 // place (D-11) half the time; gems and jewellery multiplied by the dungeon level; D-1 starting areas on the 10' grid.
 // Not yet here: traps and tricks do nothing in play, NPC parties are not placed, guards on treasure are only told.
@@ -88,7 +91,11 @@
     const path = (poly) => { c.beginPath(); poly.forEach(([x, y], i) => (i ? c.lineTo(x * PX, y * PX) : c.moveTo(x * PX, y * PX))); c.closePath(); };
     c.save(); c.beginPath(); L.floors.forEach((p) => { p.forEach(([x, y], i) => (i ? c.lineTo(x * PX, y * PX) : c.moveTo(x * PX, y * PX))); c.closePath(); }); c.clip();
     c.fillStyle = '#6d6353'; c.fillRect(0, 0, cv.width, cv.height);
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { c.fillStyle = 'rgba(' + (r() < .5 ? '0,0,0' : '255,245,220') + ',' + (.03 + r() * .05) + ')'; c.fillRect(x * PX, y * PX, PX, PX); }
+    const T = SQ * PX / 3, tc = Math.ceil(cv.width / T), tr = Math.ceil(cv.height / T);             // one 3⅓ ft space
+    for (let y = 0; y < tr; y++) for (let x = 0; x < tc; x++) { c.fillStyle = 'rgba(' + (r() < .5 ? '0,0,0' : '255,245,220') + ',' + (.03 + r() * .05) + ')'; c.fillRect(x * T, y * T, T, T); }
+    c.strokeStyle = 'rgba(20,15,10,.13)'; c.lineWidth = 1;
+    for (let x = 0; x <= tc; x++) { if (x % 3 === 0) continue; c.beginPath(); c.moveTo(x * T + .5, 0); c.lineTo(x * T + .5, cv.height); c.stroke(); }
+    for (let y = 0; y <= tr; y++) { if (y % 3 === 0) continue; c.beginPath(); c.moveTo(0, y * T + .5); c.lineTo(cv.width, y * T + .5); c.stroke(); }
     c.strokeStyle = 'rgba(20,15,10,.35)'; c.lineWidth = 1;                      // the 10' grid
     for (let x = 0; x <= cols; x += SQ) { c.beginPath(); c.moveTo(x * PX + .5, 0); c.lineTo(x * PX + .5, cv.height); c.stroke(); }
     for (let y = 0; y <= rows; y += SQ) { c.beginPath(); c.moveTo(0, y * PX + .5); c.lineTo(cv.width, y * PX + .5); c.stroke(); }
