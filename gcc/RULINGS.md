@@ -27,6 +27,9 @@ Status key: **RULING** — a choice between readings, or a rule the book does no
 - **[4.8] Monster commanders** — a humanoid/monster commander with no character class has a CR of ⅔ its movement rate (v0.61.2).
 - **[4.10] Command hierarchy audit** is advisory: Begin battle logs violations (two Army Commanders, bad links, brigade sizes) but does not block.
 
+- **[Table 4] Contact −3 — RULING 2026-12-08.** Every morale check made while any figure of the unit is in base-to-base contact with a level-draining creature, or with a creature it cannot possibly harm, takes Table 4's −3: one −3, not one per condition. The end-of-Melee drain check uses that −3; [13.5]'s printed "−2 penalty" is read as a misprint, matching the [4.2] spectre example. `runMoraleCheck`, v0.71.6.
+- **[4.4] Table 5 undead contact — not a ruling.** A unit ending the Melee Phase in base contact with any undead checks morale; undead and level-draining contact are one Table 5 line, so a draining undead causes one check. v0.71.5.
+
 ## §6 Rally
 
 - **[6.1] Rally gate is RAW** ("any enemy figure") — recorded here only so nobody re-litigates it. A wing figure standing on a unit's flank blocks its rally even where the cards do not touch. `figuresInBaseContact`, v0.61.4.7.

@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- battlesystem-board.html · v0.71.6 · TABLE 4 CONTACT −3. RULING (Kurt, 2026-12-08): every morale check made while any figure of the unit is in base contact with a level drainer, or with a creature it cannot possibly harm, takes Table 4's −3 (one −3, not one per condition). The end-of-Melee drain check uses that −3; [13.5]'s printed −2 is read as a misprint, matching the [4.2] spectre example. -->
 <!-- battlesystem-board.html · v0.71.5 · MULTIPLAYER HARDENING. Player commands are always validated and applied with rules enforced (withStrictRules — the referee's advisory toggle never relaxes a player's intent) and a player's board never runs advisory (the lost v0.70.3). networkStateForSides no longer ships the deployment snapshot or the kill ledger to players/spectators and scrubs illusion caster references and viewer records that point at omitted units. Resume offers the DM save or the player feed when the two are at different revisions or the DM save is missing, instead of locking the board. Commands carry their phase stage: a stale one is refused, a backlog replays oldest-first, and each command is claimed in a transaction so two GM boards cannot both resolve it. Presence reads estimated server timestamps (no Offline flicker on the heartbeat) and prunes old sessions. [4.4] Table 5: a unit ending the Melee Phase in base contact with undead checks morale (one check; a level drainer keeps its [13.5] −2). -->
 <!-- battlesystem-board.html · v0.71.0 · SHARED PLAYERS: persistent presence, per-tab heartbeat, visible assignments and advisory phase readiness. -->
 <!-- battlesystem-board.html · v0.70.2 · HERO-VS-UNIT CONTACT REACH. RULING (Kurt, 2026-10-19): a 1:1 counter and an army unit are in base contact at ≤ ½″ (CONTACT_GLUE) — the [7.8] close-enough band applied as REACH rather than glue, since v0.61.6.5 keeps counters out of the seam settle. pairContactReach returns it for mixed pairs and meleeState's Hero/figure path reads inPairContact, so a Hero a quarter inch from a card fights it and a card charging a Hero engages. 1:1 vs 1:1 stays at the 0.75″ grid adjacency; unit vs unit stays base-to-base. Ammunition loadout log names the ammunition instead of its key. -->
@@ -19,7 +20,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.71.5</title>
+<title>Battlesystem — Battlefield · v0.71.6</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -1176,7 +1177,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.71.5';
+const SIM_VERSION = '0.71.6';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -5195,8 +5196,8 @@ function finishSpecialCreatureMeleeEnd() {
     }
     if(drainer){
       const why=`engaged with level-draining ${uName(drainer)} at end of Melee [13.5]`;
-      if(advisory())advDue(u,'morale',why,`${esc(why)} · −2 morale`, -2);
-      else runMoraleCheck(u,why,drainer,0,-2);
+      if(advisory())advDue(u,'morale',why,`${esc(why)} · −3 morale [Table 4]`);
+      else runMoraleCheck(u,why,drainer);
     }
   }
 }
@@ -9100,6 +9101,9 @@ function runMoraleCheck(u, why, source=null, chainDepth=0, extraDelta=0) {      
       && state.units.some(v => v.side === u.side && v.id !== u.id && v.figures > 0
            && profileOf(v).unitType === 'regular' && !isCavalryOrChariot(profileOf(v)) && arcOf(u, v) === 'rear' && rectGap(u, v) <= 6),
   };
+  { const touching = state.units.filter(v => v.figures > 0 && magicTacticalEnemy(u, v) && inContact(u, v));   // v0.71.6 Table 4: one −3 for contact with a level drainer or a creature the unit cannot harm
+    if (touching.some(v => !unitCanPossiblyHarm(u, v))) situation.cannotHarmContact = true;
+    else if (touching.some(v => creatureAbilities(v).levelDrain)) situation.undeadContact = true; }
   const std = tribalStandardFor(u);                                  // v0.61.7.6 optional [MM]: +1 on morale checks within 6″
   if (std) extraDelta = (Number(extraDelta)||0) + 1;
   const bard = bardSingingFor(u);                                    // v0.65.0 [14.22]: one bard's song +1 within his CR
@@ -15359,6 +15363,17 @@ window.addEventListener('mousedown', e => {   // assign menu closes on any outsi
     A=mkPair('GHOUL'); state.units[1].prof.creatureAbilities={...(state.units[1].prof.creatureAbilities||{}),levelDrain:true}; finishSpecialCreatureMeleeEnd();
     t('[4.4/13.5/v0.71.5] a level-draining undead posts only its [13.5] check', due(A).length===0 && (A.dueChecks||[]).filter(c=>c.kind==='morale').length===1);
     applySnap(k); if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
+  // v0.71.6 Table 4 contact −3
+  (()=>{ const k=snap(), keepLog=$('#log')?.innerHTML||'', _r=Math.random; Math.random=()=>0;
+    const mkPair=()=>{const A=mkUnit('MEN_HF','A',12,40,40), D=mkUnit('GHOUL','B',12,40,40); A.facing=180; D.facing=0; setUnitCenter(D, centerPoint(A).x, centerPoint(A).y+unitRect(A).h/2+unitRect(D).h/2); state.units=[A,D]; state.setup=false; state.round=1; state.enforce=true; state.phaseIdx=PHASES.findIndex(x=>x.id==='melee'); return [A,D];};
+    let [A,D]=mkPair(); const plain=runMoraleCheck(A,'test').currentMorale;
+    D.prof.creatureAbilities={...(D.prof.creatureAbilities||{}),levelDrain:true};
+    t('[Table 4/v0.71.6] any morale check while touching a level drainer takes −3', runMoraleCheck(A,'test').currentMorale===plain-3);
+    const n0=($('#log')?.textContent||'').length; finishSpecialCreatureMeleeEnd();
+    t('[Table 4/13.5/v0.71.6] the end-of-Melee drain check is made at −3, not −2 or −5', new RegExp('level-draining.*need '+(plain-3)+',').test(($('#log')?.textContent||'').slice(n0)));
+    setUnitCenter(D, centerPoint(A).x+30, centerPoint(A).y);
+    t('[Table 4/v0.71.6] no penalty once contact is broken', runMoraleCheck(A,'test').currentMorale===plain);
+    Math.random=_r; applySnap(k); if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
   // v0.70.2 hero-vs-unit contact reach
   (()=>{ const units0=state.units, su=state.setup, ph=state.phaseIdx, en=state.enforce;
     const H=mkUnit('PCNPC','A',1,10,10), G=mkUnit('GNOLL','B',12,10,10), H2=mkUnit('PCNPC','B',1,30,30), O=mkUnit('ORC','A',12,30,30);
@@ -16803,7 +16818,7 @@ window.addEventListener('mousedown', e => {   // assign menu closes on any outsi
     A.prof.weapons=[{name:'longsword',sm:'1d8',at:1}]; t('[13.3] possible-harm audit rejects a roster with no required attack type', unitCanPossiblyHarm(A,D)===false);
     { const X=mkUnit('ORC','A',12,20,20), Y=mkUnit('MEN_HF','B',12,20,20); X.prof.weapons=[{name:'longsword',sm:'1d8',at:1}]; Y.prof.creatureAbilities={invulnerability:'magic',levelDrain:true};
       state.units=[X,Y]; state.enforce=false; finishSpecialCreatureMeleeEnd(); const due=(X.dueChecks||[]).filter(c=>c.kind==='morale');
-      t('[13.3/13.5] end-of-Melee queues separate invulnerability and level-drain morale checks at printed timing', due.length===2&&due.some(c=>c.extraDelta===-2)); state.enforce=true; }
+      t('[13.3/13.5] end-of-Melee queues separate invulnerability and level-drain morale checks at printed timing', due.length===2&&due.every(c=>!c.extraDelta)); state.enforce=true; }   // v0.71.6: the −3 comes from Table 4 inside the check, not a stored delta
     D.prof.creatureAbilities={}; A.prof.creatureAbilities={levelDrain:true}; state.units=[A,D];
     const drained=applyCreatureAttackEffects(A,D,base,w,2,{melee:true});
     t('[13.5] level-draining melee doubles BATTLESYSTEM damage', drained.totalDamage===base.totalDamage*2&&drained._levelDrainDoubled===true);
