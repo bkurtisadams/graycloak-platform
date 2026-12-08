@@ -278,6 +278,10 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
+// adnd-game.html v0.22.1 — 2026-12-07
+// v0.22.1: a companion knocked unconscious (0 to −9 hp) no longer walks behind you: they lie where they fell, and you
+//          can pick them up and carry them — their body (OSRIC height-and-weight rolls, by race) and gear go on your load
+//          — or set them down again (Inventory). They get up once their hit points are back above 0.
 // adnd-game.html v0.22.0 — 2026-12-07
 // v0.22.0: random OSRIC dungeons (adnd-dungeon.js, osric-dungeon.js): a generated level is a dark scene you walk,
 //          light and fight in — walls, doors, secret doors, stairs (deeper levels made when first reached), each room's
@@ -1133,7 +1137,8 @@ cv.addEventListener('click',e=>{
   if(CB){combatClick(x,y);return;}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
   {const n=npcAt(x,y);if(n){talkTo(n);return;}}
-  {const m=party().find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){memberWin(m);return;}}
+  {const fm=fallenHere().find(m=>Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(fm){fallenWin(fm);return;}}
+  {const m=party().filter(walks).find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){memberWin(m);return;}}
   {const c=lootAt(x,y);if(c){openLoot(c);return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
   const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
@@ -2116,9 +2121,54 @@ function torchbearer(){return party().find(m=>m.kind==='torchbearer'&&aHp(m)>0&&
 function lightSrc(){const t=torchbearer();return t?{x:t.x,y:t.y}:{x:tok.x,y:tok.y};}
 
 // ── where they stand: around you on arrival, then a few steps behind as you walk ──
+// ── Fallen companions (GM ruling, Dec 2026): a member at 0 to −9 hit points is unconscious. They stay where they fell,
+// and can be picked up and carried, which puts their body (OSRIC 3.0 PG height-and-weight rolls, by race) and what
+// they carry on the carrier's load; OSRIC encumbrance decides whether the carrier can still move. Healing them is the
+// other way back on their feet, once healing exists. Bleeding below 0 is not applied (no rule supplied yet).
+const BODY_LB={dwarf:[150,5,10],elf:[70,5,10],gnome:[45,4,10],'half-elf':[90,5,10],halfling:[45,4,10],'half-orc':[150,5,10],human:[140,6,10]};
+function bodyLb(m){
+  if(m.kind==='henchman'&&m.ch&&parseFloat(m.ch.weight)>0)return parseFloat(m.ch.weight);
+  if(m.bodyLb)return m.bodyLb;
+  const race=String((m.ch&&m.ch.race)||m.race||'human').toLowerCase().replace(/\s+/g,'-'),B=BODY_LB[race]||BODY_LB.human;
+  let w=B[0];for(let i=0;i<B[1];i++)w+=d(B[2]);
+  const v=d(6);if(v===1)w-=d(20);else if(v===6)w+=d(20);      // OSRIC: on a 1 subtract 1d20 lb, on a 6 add 1d20 lb
+  m.bodyLb=w;if(m.kind==='henchman'&&m.ch)m.ch.weight=w;saveRet();return w;
+}
+function gearLb(m){return m.kind==='henchman'&&m.ch?(m.ch.items||[]).reduce((s,i)=>s+(parseFloat(i.weight)||0)*(parseInt(i.qty)||1),0)/10:0;}
+const walks=m=>!(m.fallen||m.carried);
+function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+gearLb(m))*10,0);}   // coins
+// after a fight, and whenever we look: who is down stays down; who is up again gets back on their feet
+function fallenCheck(){
+  if(!RET)return;let ch=false;
+  party().forEach(m=>{
+    if(aHp(m)<=0&&!m.dead){if(!m.fallen&&!m.carried&&!(CB&&CB.allies.includes(m))){m.fallen={sc:SC,lv:LV||null};ch=true;}return;}
+    if(m.carried){m.carried=false;m.x=tok.x;m.y=tok.y;ch=true;nar(m.name+' comes round, and you set '+(m.sex==='female'?'her':'him')+' down.');}
+    else if(m.fallen){const here=m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null);m.fallen=null;ch=true;nar(m.name+(here?' comes round and gets up.':' comes round and makes '+(m.sex==='female'?'her':'his')+' own way back to you.'));if(!here){m.x=NaN;m.y=NaN;}}
+  });
+  if(ch){saveRet();placeParty();}
+}
+function fallenHere(){return party().filter(m=>m.fallen&&m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)&&okPos(m));}
+function fallenWin(m){
+  const lb=Math.round(bodyLb(m)+gearLb(m)),extra=lb*10,L=loadInfo(extra),she=m.sex==='female';
+  const far=Math.hypot(m.x-tok.x,m.y-tok.y)>1.6;
+  winShell(m.name,'Unconscious at '+aHp(m)+' hit points',
+    '<div style="line-height:1.5">'+ESC(m.name)+' lies where '+(she?'she':'he')+' fell. '+(she?'She':'He')+' weighs about '+lb+' lb'+(gearLb(m)?' with '+(she?'her':'his')+' gear':'')+'.</div>'+
+    '<div class="note" style="margin:10px 0 0">Carrying '+(she?'her':'him')+': '+Math.round(L.w/10)+' lb, '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'″)':'')+'.</div>',
+    '<div class="win-f"><button class="buy" id="fl-carry"'+(L.cat==='overloaded'?' disabled title="Too heavy for you to carry and still move"':'')+'>Pick '+(she?'her':'him')+' up</button><button class="btn" style="margin-left:auto" data-close>Leave '+(she?'her':'him')+'</button></div>','',400);bindClose();
+  $('fl-carry').onclick=()=>{
+    const go=()=>{if(loadInfo(extra).cat==='overloaded'){toast('Too heavy to carry.');return;}m.fallen=null;m.carried=true;saveRet();closeWin();
+      nar('You heave '+m.name+' over your shoulder.');logl('Carrying '+ESC(m.name)+' ('+lb+' lb).');hud();draw();};
+    if(far){closeWin();walkTo(m.x,m.y,go);}else go();};
+}
+function setDown(m){if(!m.carried)return;m.carried=false;m.fallen={sc:SC,lv:LV||null};m.x=tok.x;m.y=tok.y;
+  const taken=new Set([ci(tok.x)+','+ci(tok.y)]);const seen=reachable();let best=null,bd=1e9;
+  for(let cy=ci(tok.y)-3;cy<=ci(tok.y)+3;cy++)for(let cx=ci(tok.x)-3;cx<=ci(tok.x)+3;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||!seen[cy*NC+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
+  if(best){m.x=cc(best[0]);m.y=cc(best[1]);}
+  saveRet();nar('You lay '+m.name+' down.');hud();draw();}
 function placeParty(){
   if(!RET||!S)return;const seen=reachable(),N=NC,taken=new Set([ci(tok.x)+','+ci(tok.y)]);
-  party().forEach(m=>{defM(m);let best=null,bd=1e9;
+  fallenHere().forEach(m=>taken.add(ci(m.x)+','+ci(m.y)));
+  party().filter(walks).forEach(m=>{defM(m);let best=null,bd=1e9;
     for(let cy=ci(tok.y)-6;cy<=ci(tok.y)+6;cy++)for(let cx=ci(tok.x)-6;cx<=ci(tok.x)+6;cx++){
       if(cx<0||cy<0||cx>=N||cy>=NR||!seen[cy*N+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
     if(best){m.x=cc(best[0]);m.y=cc(best[1]);taken.add(best.join(','));}else{m.x=tok.x;m.y=tok.y;}});
@@ -2130,14 +2180,14 @@ let ORDER=[];
 const okPos=m=>Number.isFinite(m.x)&&Number.isFinite(m.y);
 function seedTrail(){
   lineRecheck();
-  if(RET&&RET.line){ORDER=party().filter(okPos);return;}   // ranks keep the company's order; the trail is the leader's own steps
-  ORDER=party().filter(okPos).sort((a,b)=>Math.hypot(a.x-tok.x,a.y-tok.y)-Math.hypot(b.x-tok.x,b.y-tok.y));
+  if(RET&&RET.line){ORDER=party().filter(walks).filter(okPos);return;}   // ranks keep the company's order; the trail is the leader's own steps
+  ORDER=party().filter(walks).filter(okPos).sort((a,b)=>Math.hypot(a.x-tok.x,a.y-tok.y)-Math.hypot(b.x-tok.x,b.y-tok.y));
   TRAIL=ORDER.map(m=>[ci(m.x),ci(m.y)]);
 }
 // put each member on a square of their own (after a walk, and when a fight starts mid-step)
 function snapParty(){
   if(!S)return;const taken=new Set([ci(tok.x)+','+ci(tok.y)]);FOES.forEach(f=>{if(alive(f))taken.add(ci(f.x)+','+ci(f.y));});
-  party().forEach(m=>{if(!okPos(m))return;let cx=ci(m.x),cy=ci(m.y);
+  party().filter(walks).forEach(m=>{if(!okPos(m))return;let cx=ci(m.x),cy=ci(m.y);
     if(taken.has(cx+','+cy)){let best=null,bd=1e9;for(let y=cy-5;y<=cy+5;y++)for(let x=cx-5;x<=cx+5;x++){if(x<0||y<0||x>=NC||y>=NR||taken.has(x+','+y))continue;
         const p=findPath(cx,cy,x,y);if(!p||p.length>6)continue;const dd=Math.hypot(x-cx,y-cy);if(dd<bd){bd=dd;best=[x,y];}}
       if(best){cx=best[0];cy=best[1];}}
@@ -2147,11 +2197,11 @@ function snapParty(){
 function trailStep(cell){TRAIL.unshift(cell);if(TRAIL.length>party().length+2)TRAIL.length=party().length+2;}
 // Battle line on the march (1.6.11.2): ranks of up to three abreast behind the leader, as many as the passage and their
 // weapons allow. A line whose weapons cannot fit in 10 ft is refused, with the reason (GM ruling, Dec 2026).
-function lineProblem(){const L=[ME0].concat(party().filter(m=>okPos(m)&&aHp(m)>0));for(let i=0;i+3<=L.length;i+=3){const r=L.slice(i,i+3);if(lineSum(r)>10+1e-6)return r;}return null;}
+function lineProblem(){const L=[ME0].concat(party().filter(m=>walks(m)&&okPos(m)&&aHp(m)>0));for(let i=0;i+3<=L.length;i+=3){const r=L.slice(i,i+3);if(lineSum(r)>10+1e-6)return r;}return null;}
 function setLine(on){
   if(on){const bad=lineProblem();if(bad){RET.line=false;saveRet();toast('No battle line: their weapons need more than 10 ft.');logl('Battle line refused — '+lineText(bad)+', and three abreast have 10 ft. Change a weapon.');hud();return;}}
   RET.line=!!on;saveRet();logl(on?'The company forms a battle line: three abreast where there is room.':'The company falls into single file.');
-  if(on){TRAIL=[];ORDER=party().filter(okPos);}else seedTrail();hud();draw();}
+  if(on){TRAIL=[];ORDER=party().filter(walks).filter(okPos);}else seedTrail();hud();draw();}
 function lineRecheck(){if(!RET||!RET.line||!CUR)return;const bad=lineProblem();if(!bad)return;
   RET.line=false;saveRet();logl('The battle line breaks up — '+lineText(bad)+', and three abreast have 10 ft.');toast('The battle line breaks up: weapons need more than 10 ft.');}
 function followLine(sp){
@@ -2166,13 +2216,13 @@ function followLine(sp){
     if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
 }
 function followStep(sp){
-  sp=Math.max(0,+sp||0);if(party().some(m=>!okPos(m)||!ORDER.includes(m)))placeParty();   // a newcomer, or a position lost
+  sp=Math.max(0,+sp||0);if(party().some(m=>walks(m)&&(!okPos(m)||!ORDER.includes(m))))placeParty();   // a newcomer, or a position lost
   if(RET&&RET.line){followLine(sp);return;}
   ORDER.forEach((m,k)=>{const t=TRAIL[k];if(!t)return;const gx=cc(t[0]),gy=cc(t[1]),dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
     if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
 }
 function drawParty(z){
-  party().forEach(m=>{if(!okPos(m))return;const [X,Y]=w2s(...drawPos(m)),r=Math.max(8,z*.3),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
+  party().forEach(m=>{if(!okPos(m)||m.carried)return;if(m.fallen&&!(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)))return;const [X,Y]=w2s(...drawPos(m)),r=Math.max(8,z*.3),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
     if(gone)return;ctx.save();
     ctx.globalAlpha=down?.6:1;ctx.fillStyle=down?'#2a2a24':m.kind==='henchman'?'#2e4a3a':'#34402a';ctx.strokeStyle=down?'#6a6a5a':m.kind==='henchman'?'#9fd0a8':'#b8c98a';ctx.lineWidth=2;
     if(m.routing)ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);
@@ -2184,7 +2234,7 @@ function drawParty(z){
 }
 function partyHud(){
   const ms=party();if(!ms.length)return '';
-  return ms.map(m=>{const hp=aHp(m),mx=aMax(m),st=hp<=0?'down':m.routing?'running':m.out?'gone':'';
+  return ms.map(m=>{const hp=aHp(m),mx=aMax(m),st=m.carried?'carried':m.fallen?(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)?'down':'left behind'):hp<=0?'down':m.routing?'running':m.out?'gone':'';
     return '<br><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+hp+'/'+mx+(st?' <span style="color:var(--foe);font-size:12px">'+st+'</span>':'');}).join('');
 }
 
@@ -2473,9 +2523,10 @@ function settleAfterFight(){
   const lost=party().filter(a=>a.dead||a.deserting);
   lost.forEach(a=>{logl(ESC(a.name)+(a.dead?' died.':' deserted you.'));});
   RET.members=party().filter(a=>!a.dead&&!a.deserting);saveRet();
+  party().forEach(a=>{if(aHp(a)<=0&&!a.carried&&!a.fallen)a.fallen={sc:SC,lv:LV||null};});saveRet();
   if(lost.length)nar(lost.map(a=>a.name+(a.dead?' is dead.':' has deserted you.')).join(' '));
 }
-function restAllies(days){party().forEach(a=>{const mx=aMax(a);let h=aHp(a);for(let i=0;i<days&&h<mx;i++)h++;setAHp(a,h);});saveRet();}
+function restAllies(days){party().forEach(a=>{const mx=aMax(a);let h=aHp(a);for(let i=0;i<days&&h<mx;i++)h++;setAHp(a,h);});saveRet();fallenCheck();}
 
 // ── XP and treasure shares, wages ──
 function shareTotal(){return 4+party().reduce((s,m)=>s+R9.shareOf(m),0);}
@@ -2618,7 +2669,7 @@ function ensureLoot(){
 }
 // ── weight and movement ──
 function carriedCoins(){
-  let w=0;(CUR.items||[]).forEach(i=>{if(i._nocarry)return;w+=(parseFloat(i.weight)||0)*(parseInt(i.qty)||1);});
+  let w=carriedW();(CUR.items||[]).forEach(i=>{if(i._nocarry)return;w+=(parseFloat(i.weight)||0)*(parseInt(i.qty)||1);});
   const p=purse(CUR);return w+p.cp+p.sp+p.ep+p.gp+p.pp;
 }
 function loadInfo(extra){
@@ -3188,6 +3239,7 @@ function invBody(c){
   const pu=purse(c),coinW=['pp','gp','ep','sp','cp'].reduce((s,k)=>s+pu[k],0);
   const coinRows=[['pp','Platinum pieces'],['gp','Gold pieces'],['ep','Electrum pieces'],['sp','Silver pieces'],['cp','Copper pieces']].filter(([k])=>pu[k]).map(([k,l])=>'<div class="cw-row"><span>'+l+'</span><span class="q">'+pu[k].toLocaleString()+'</span><span class="w">'+lbText(pu[k])+'</span><button class="cw-dots" data-coinmenu="'+k+'" aria-label="'+l+' actions">⋯</button></div>').join('');
   if(coinRows||G.coin.length)h+=sec('COIN AND TREASURE',G.coin,coinW)+coinRows+G.coin.map(r=>invRow(c,r)).join('');
+  const cb=party().filter(m=>m.carried);if(cb.length)h+='<div class="cw-sec"><span>CARRYING</span><span>'+lbText(carriedW())+' lb</span></div>'+cb.map(m=>'<div class="cw-row"><span>'+ESC(m.name)+' <span '+CW_SM+'>unconscious, '+aHp(m)+' hp</span></span><span class="q">1</span><span class="w">'+Math.round(bodyLb(m)+gearLb(m))+'</span><button class="cw-dots" data-setdown="'+ESC(m.id)+'" aria-label="Set '+ESC(m.name)+' down">⋯</button></div>').join('');
   if(G.mount.length)h+='<div class="cw-sec"><span>MOUNTS AND WAGONS</span><span>not carried</span></div>'+G.mount.map(r=>invRow(c,r)).join('');
   const pend=pendingValue();if(pend)h+='<div class="note" style="margin:8px 0 0">Treasure worth '+pend.toLocaleString()+' gp counts as experience once you bring it to Hommlet.</div>';
   return h;
@@ -3237,6 +3289,7 @@ function bindInv(){
   win.querySelectorAll('[data-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=byId(b.dataset.menu);if(r)rowMenu(b,r);});
   win.querySelectorAll('[data-coinmenu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.coinmenu;
     invMenu(b,[CB?{label:'Not in the middle of a fight',off:'—',go:()=>{}}:{label:'Drop some…',danger:true,go:async()=>{const v=await GCCDialog.prompt('Drop coins',{intro:'How many '+k+' do you leave here? You have '+purse(CUR)[k].toLocaleString()+'.',placeholder:String(purse(CUR)[k]),okText:'Drop'});const n=Math.floor(+v||0);if(n>0)dropHere({coin:k,n});charWin('inv');}}]);});
+  win.querySelectorAll('[data-setdown]').forEach(b=>b.onclick=e=>{e.stopPropagation();const m=party().find(x=>String(x.id)===b.dataset.setdown);if(m)invMenu(b,[{label:'Set '+(m.sex==='female'?'her':'him')+' down here',go:()=>{setDown(m);charWin('inv');}}]);});
   win.querySelectorAll('[data-fold]').forEach(b=>b.onclick=e=>{e.stopPropagation();const F=c._fold||(c._fold={});F[b.dataset.fold]=!F[b.dataset.fold];charWin('inv');});
   // drag a row onto a container (or the loose strip) to pack or unpack it
   win.querySelectorAll('[draggable="true"]').forEach(el=>{el.ondragstart=e=>{e.stopPropagation();e.dataTransfer.setData('text/plain',el.dataset.gid);e.dataTransfer.effectAllowed='move';};});
@@ -3305,7 +3358,7 @@ async function enterWorld(id){
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   if(outdoors(c)){location.href='greyhawk-map.html';return;}
-  CUR=c;gearSetup(CUR);show('world');loadRet();
+  CUR=c;gearSetup(CUR);show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
   history.replaceState(null,'',location.pathname+'?enter=1');
   CB=null;
   if(window.ADNDDungeon&&ADNDDungeon.cfgOf(c)){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);}}
