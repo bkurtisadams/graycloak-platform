@@ -205,6 +205,13 @@
   #panel-body::-webkit-scrollbar-thumb { background:var(--panel-border); border-radius:2px; }
 
   /* LEGEND */
+  #reach-legend { position:fixed; left:176px; bottom:14px; z-index:60; flex-direction:column; gap:7px; padding:10px 14px; background:rgba(36,28,18,.92); border-radius:6px; font:500 12px Inter,system-ui,sans-serif; color:#f1e6c8; pointer-events:none; }
+  body.phud #reach-legend { left:16px; bottom:170px; }
+  #reach-legend > div { display:flex; align-items:center; gap:10px; }
+  #reach-legend span { width:28px; flex:none; }
+  #reach-legend .rl-mid { border-top:2px dashed #e0b454; }
+  #reach-legend .rl-night { border-top:3px solid #e0b454; }
+  #reach-legend .rl-dot { text-align:center; letter-spacing:6px; line-height:6px; }
   #legend { position:fixed; bottom:14px; left:14px; background:var(--panel-bg); border:1px solid var(--panel-border); padding:9px 13px; z-index:50; border-radius:2px; }
   #legend h3 { font-family:'Cinzel',serif; font-size:9px; letter-spacing:.12em; color:var(--gold); margin-bottom:7px; text-transform:uppercase; }
   .legend-item { display:flex; align-items:center; gap:6px; margin-bottom:4px; font-size:11px; color:var(--parchment-light); }
@@ -610,6 +617,11 @@
   <button class="tb-btn" id="btn-panel-toggle">Party ▸</button>
 </div>
 
+<div id="reach-legend" style="display:none">
+  <div><span class="rl-mid"></span>Reached by midday</div>
+  <div><span class="rl-night"></span>Reached by nightfall</div>
+  <div><span class="rl-dot">···</span>Beyond today, still selectable</div>
+</div>
 <div id="map-wrap">
   <div id="map-stage">
     <img id="map-img" src="greyhawk-map.jpg" alt="World of Greyhawk">
@@ -2643,7 +2655,19 @@ if (window.GCCSubhexData && GCCSubhexData.setParentTerrainLookup){
 const SUBHEX_MODES = ['auto', 'on', 'off'];
 let subhexMode = (() => { try { return localStorage.getItem('gh-subhex-mode') || 'auto'; } catch(e){ return 'auto'; } })();
 if (!SUBHEX_MODES.includes(subhexMode)) subhexMode = 'auto';
-let subhexTimer = null, subhexShown = false;
+let subhexTimer = null, subhexShown = false, subhexArt = [];
+function subhexHexD(x, y, r){
+  let d = '';
+  for (let i = 0; i < 6; i++){ const an = Math.PI / 3 * i; d += (i ? 'L' : 'M') + (x + r * Math.cos(an)).toFixed(2) + ' ' + (y + r * Math.sin(an)).toFixed(2); }
+  return d + 'Z';
+}
+new MutationObserver(() => {
+  const on = document.body.classList.contains('he-editing');
+  if (on === subhexEditing) return;
+  subhexEditing = on;
+  if (subhexShown || subhexWanted()) scheduleSubhexLayer();
+}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+let subhexEditing = document.body.classList.contains('he-editing');
 function subhexWanted(){ return subhexMode === 'on' || (subhexMode === 'auto' && state.zoom >= SUBHEX_AUTO_ZOOM); }
 function syncSubhexButton(){
   const b = document.getElementById('btn-subhex');
@@ -2698,12 +2722,17 @@ function buildSubhexLayer(){
     if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
   }
   next.appendChild(GCCWorldMap.buildSubhex(art, R, { zoom: state.zoom }));
-  // The subhex grid, faint, then the reach by nightfall and the 30-mile hex IDs.
-  let grid = '';
-  for (const c of art){ for (let i = 0; i < 6; i++){ const an = Math.PI / 3 * i; grid += (i ? 'L' : 'M') + (c.x + R * Math.cos(an)).toFixed(2) + ' ' + (c.y + R * Math.sin(an)).toFixed(2); } grid += 'Z'; }
-  const gp = document.createElementNS(ns, 'path');
-  gp.setAttribute('d', grid); gp.setAttribute('fill', 'none'); gp.setAttribute('stroke', '#3b2e1a'); gp.setAttribute('stroke-opacity', '.16'); gp.setAttribute('stroke-width', '.08');
-  next.appendChild(gp);
+  subhexArt = art;
+  // v1.19.0: the full subhex grid only while the Map Editor is open; in play the grid is drawn inside the party's
+  // reach (drawPartyReach).
+  if (document.body.classList.contains('he-editing')){
+    let grid = '';
+    for (const c of art) grid += subhexHexD(c.x, c.y, R);
+    const gp = document.createElementNS(ns, 'path');
+    gp.setAttribute('d', grid); gp.setAttribute('fill', 'none'); gp.setAttribute('stroke', '#2a1f10'); gp.setAttribute('stroke-opacity', '.24');
+    gp.setAttribute('stroke-width', (.9 / Math.max(.5, state.zoom)).toFixed(3));
+    next.appendChild(gp);
+  }
   next.appendChild(featG);
   next.appendChild(subhexHexIds(bbox));
   if (layer) layer.replaceWith(next); else insertSubhexLayer(svg, next);
@@ -2853,36 +2882,61 @@ function partyMoveRate(){
   const m = Number(window.GH_PARTY_MOVE) || (state.journey && state.journey.profile && Number(state.journey.profile.partyMove)) || 12;
   return m > 0 ? m : 12;
 }
+// v1.19.0: the party's day on the subhex map. Zoomed in (REACH_DETAIL_ZOOM and up) the ground past today's march is
+// faded, the subhex grid is drawn inside the reach only, a dashed line marks how far the party gets by midday and a
+// solid one by nightfall; subhexes beyond carry a dot (they can still be chosen). Zoomed out, the nightfall line only.
+const REACH_DETAIL_ZOOM = 4.5;
 function drawPartyReach(){
   const svg = document.getElementById('hex-svg'); if (!svg) return;
   let g = document.getElementById('party-reach');
+  const legend = document.getElementById('reach-legend');
+  if (legend) legend.style.display = 'none';
   if (!subhexShown || document.body.classList.contains('he-editing')){ if (g) g.remove(); return; }
   const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
   if (!T || !p) return;
   const D = T.reach(p, { move: partyMoveRate() });
-  const R = SD.SUB_R;
-  let d = '';
-  for (const e of T.reachEdges(D)){
-    const a = SD.subhexSvgCenter(e.Q, e.R), [dq, dr] = T.NB[e.dir], b = SD.subhexSvgCenter(e.Q + dq, e.R + dr);
-    const ang = Math.atan2(b.y - a.y, b.x - a.x), s = mapToStage(a.x, a.y);
-    const x1 = s.x + R * Math.cos(ang - Math.PI / 6), y1 = s.y + R * Math.sin(ang - Math.PI / 6);
-    const x2 = s.x + R * Math.cos(ang + Math.PI / 6), y2 = s.y + R * Math.sin(ang + Math.PI / 6);
-    d += `M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}`;
+  const R = SD.SUB_R, ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom);
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(ns, tag); for (const a in attrs) e.setAttribute(a, attrs[a]); if (parent) parent.appendChild(e); return e; };
+  const edges = M => {
+    let d = '';
+    for (const e of T.reachEdges(M)){
+      const a = SD.subhexSvgCenter(e.Q, e.R), [dq, dr] = T.NB[e.dir], b = SD.subhexSvgCenter(e.Q + dq, e.R + dr);
+      const ang = Math.atan2(b.y - a.y, b.x - a.x), s = mapToStage(a.x, a.y);
+      d += `M${(s.x + R * Math.cos(ang - Math.PI / 6)).toFixed(2)} ${(s.y + R * Math.sin(ang - Math.PI / 6)).toFixed(2)}L${(s.x + R * Math.cos(ang + Math.PI / 6)).toFixed(2)} ${(s.y + R * Math.sin(ang + Math.PI / 6)).toFixed(2)}`;
+    }
+    return d;
+  };
+  const next = mk('g', { id: 'party-reach' }); next.style.pointerEvents = 'none';
+  const inView = subhexArt.filter(c => D.has(c.Q + ',' + c.R));
+  const detail = state.zoom >= REACH_DETAIL_ZOOM && inView.length > 0;
+  if (detail){
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, hole = '', grid = '', dots = '';
+    const dr = 1.1 * k;
+    for (const c of subhexArt){
+      if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x; if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y;
+      if (D.has(c.Q + ',' + c.R)){ hole += subhexHexD(c.x, c.y, R * 1.01); grid += subhexHexD(c.x, c.y, R); }
+      else if (!c.fog) dots += `M${(c.x - dr).toFixed(2)} ${c.y.toFixed(2)}a${dr.toFixed(3)} ${dr.toFixed(3)} 0 1 0 ${(2 * dr).toFixed(3)} 0a${dr.toFixed(3)} ${dr.toFixed(3)} 0 1 0 ${(-2 * dr).toFixed(3)} 0`;
+    }
+    const box = { x: (minX - 2 * R).toFixed(1), y: (minY - 2 * R).toFixed(1), width: (maxX - minX + 4 * R).toFixed(1), height: (maxY - minY + 4 * R).toFixed(1) };
+    const mask = mk('mask', Object.assign({ id: 'party-reach-mask', maskUnits: 'userSpaceOnUse' }, box), next);
+    mk('rect', Object.assign({ fill: '#fff' }, box), mask);
+    mk('path', { d: hole, fill: '#000' }, mask);
+    mk('rect', Object.assign({ fill: '#efe6cc', 'fill-opacity': '.4', mask: 'url(#party-reach-mask)' }, box), next);
+    mk('path', { d: grid, fill: 'none', stroke: '#2a1f10', 'stroke-opacity': '.26', 'stroke-width': (.9 * k).toFixed(3) }, next);
+    if (dots) mk('path', { d: dots, fill: '#2a1f10', 'fill-opacity': '.3' }, next);
+    const half = new Map(); D.forEach((v, key) => { if (v <= .5 + 1e-9) half.set(key, v); });
+    const md = edges(half);
+    mk('path', { d: md, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.85', 'stroke-width': (4 * k).toFixed(3), 'stroke-linecap': 'round' }, next);
+    mk('path', { d: md, fill: 'none', stroke: '#7a4a0c', 'stroke-width': (1.5 * k).toFixed(3), 'stroke-dasharray': `${(5 * k).toFixed(3)} ${(5 * k).toFixed(3)}` }, next);
   }
-  const ns = 'http://www.w3.org/2000/svg';
-  const next = document.createElementNS(ns, 'g');
-  next.id = 'party-reach'; next.style.pointerEvents = 'none';
-  const k = 1 / Math.max(.5, state.zoom);
-  const a1 = document.createElementNS(ns, 'path');
-  a1.setAttribute('d', d); a1.setAttribute('fill', 'none'); a1.setAttribute('stroke', '#fff4d6'); a1.setAttribute('stroke-opacity', '.9');
-  a1.setAttribute('stroke-width', (5 * k).toFixed(3)); a1.setAttribute('stroke-linecap', 'round');
-  const a2 = a1.cloneNode();
-  a2.setAttribute('stroke', '#8a5a12'); a2.setAttribute('stroke-opacity', '1'); a2.setAttribute('stroke-width', (2.4 * k).toFixed(3));
-  a2.setAttribute('stroke-dasharray', `${(6 * k).toFixed(3)} ${(4 * k).toFixed(3)}`);
+  const d = edges(D);
+  mk('path', { d, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.95', 'stroke-width': ((detail ? 5.5 : 4) * k).toFixed(3), 'stroke-linecap': 'round' }, next);
+  mk('path', { d, fill: 'none', stroke: '#7a4a0c', 'stroke-width': ((detail ? 2.2 : 1.6) * k).toFixed(3), 'stroke-linecap': 'round' }, next);
   const title = document.createElementNS(ns, 'title'); title.textContent = 'How far the party gets by nightfall';
-  next.append(title, a1, a2);
+  next.insertBefore(title, next.firstChild);
   const layer = document.getElementById('subhex-layer');
   if (g) g.replaceWith(next); else if (layer && layer.nextSibling) svg.insertBefore(next, layer.nextSibling); else svg.appendChild(next);
+  if (legend && detail) legend.style.display = 'flex';
 }
 window.addEventListener('gcc-fog-changed', () => { if (subhexShown) scheduleSubhexLayer(); });
 
@@ -3633,6 +3687,11 @@ function updatePartyMarker(){
     const el=document.getElementById(id);
     if(el){el.setAttribute('cx',x);el.setAttribute('cy',y);}
   });
+  // v1.19.0: on the subhex map the marker stays about the size of a subhex on screen, so it does not hide the reach.
+  const onSub = typeof subhexShown !== 'undefined' && subhexShown, kz = 1 / Math.max(.5, state.zoom);
+  const dotEl = document.getElementById('party-dot'), pulseEl = document.getElementById('party-pulse');
+  if (dotEl){ dotEl.setAttribute('r', onSub ? (8 * kz).toFixed(3) : '9'); dotEl.setAttribute('stroke-width', onSub ? (2.2 * kz).toFixed(3) : '1.5'); }
+  if (pulseEl){ pulseEl.setAttribute('r', onSub ? (15 * kz).toFixed(3) : '18'); pulseEl.style.animation = onSub ? 'none' : ''; }
   document.querySelectorAll('.party-hex').forEach(el=>el.classList.remove('party-hex'));
   document.getElementById(`hex-${state.partyCol}-${state.partyRow}`)?.classList.add('party-hex');
 }
@@ -6135,11 +6194,13 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.19.0 (2026-12-08): the party's day on the subhex map — ground past today's march faded, the subhex grid inside
+     the reach only, a midday line and a nightfall line, a legend; the full grid only while the Map Editor is open. -->
 <!-- v1.18.0 (2026-12-08): the subhex map is painted as country — terrain in patches that merge into areas, symbols sized
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.18.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.19.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
