@@ -281,6 +281,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
+// adnd-game.html v0.24.0 — 2026-12-08
+// v0.24.0: bleeding (OSRIC 1.6.6): a figure at 0 hit points or below loses 1 a round until its wounds are bound, and dies
+//         at −10; binding wounds is an action you order from within 10 ft (GM ruling, Dec 2026) — click the body on your
+//         turn or a henchman's, or after the fight; any other damage to an unconscious figure kills it. Your company
+//         heals by 1.6.6.1 like you (Constitution delay and bonus, four weeks restores all).
 // adnd-game.html v0.23.0 — 2026-12-08
 // v0.23.0: declarations before the initiative roll (OSRIC 1.6.2; GM rulings Dec 2026): spells, parry and setting a weapon
 //         against a charge are declared each round, attack and move are not. A declared spell is lost if its caster is
@@ -413,7 +418,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.23.0';
+window.GCC_VERSION='adnd-game v0.24.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -487,7 +492,7 @@ function portHtml(c){return c.portrait?'<img src="'+ESC(c.portrait)+'" alt="">':
 const MONTHS=[['Needfest',7],['Fireseek',28],['Readying',28],['Coldeven',28],['Growfest',7],['Planting',28],['Flocktime',28],['Wealsun',28],['Richfest',7],['Reaping',28],['Goodmonth',28],['Harvester',28],['Brewfest',7],['Patchwall',28],["Ready'reat",28],['Sunsebb',28]];
 const START={year:569,doy:(364-28)+11-1,min:17*60};
 function getClock(c){const k=lj(clockKey(c));return k&&k.year?k:{...START};}
-function addMinutes(c,m){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));const k=getClock(c);k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);return k;}
+function addMinutes(c,m){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));const k=getClock(c);k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);if(c===CUR)try{bleedOut(m);}catch(e){}return k;}
 function dateText(k){let d=k.doy;for(const [n,len] of MONTHS){if(d<len)return n+' '+(d+1)+', '+k.year+' CY';d-=len;}return '';}
 function partOfDay(min){const h=min/60;return h<5?'night':h<7?'dawn':h<12?'morning':h<17?'afternoon':h<19?'evening':h<21?'dusk':'night';}
 function timeText(k){const h=Math.floor(k.min/60),m=k.min%60;return partOfDay(k.min)+', '+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');}
@@ -1353,7 +1358,7 @@ function drawFoes(z){
 }
 // ── the character's numbers ──
 function curHp(){return (CUR.hpCurrent!==''&&CUR.hpCurrent!=null)?+CUR.hpCurrent:+(CUR.hpMax||0);}
-function setHp(v){if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}if(CB&&v<curHp())disruptCast(ME0);CUR.hpCurrent=v;saveChar(CUR);hud();}
+function setHp(v){if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}if(CB&&v<curHp())disruptCast(ME0);if(CB&&CB.pcOut&&v<curHp())v=Math.min(v,-10);CUR.hpCurrent=v;saveChar(CUR);hud();}
 function classThac0(){
   const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-'));
   const lv=String(CUR.level||1).split('/').map(x=>parseInt(x,10)||1);
@@ -1537,7 +1542,7 @@ function startCombat(g,pick){
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const reach=g.preset?200:24,foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=reach&&(g.preset||canCome(f)):inLOS(f.x,f.y)&&dist(f,ME())<=8));if(!foes.length)return;
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
-  CUR.restStreak=0;endPrepare();
+  CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
     allies:party().filter(a=>fitToFight(a)&&okPos(a)).map(defM),pchecks:0};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
@@ -1658,6 +1663,7 @@ function newRound(){
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
   CB.round++;CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
+  bleedRound();if(endCheck())return;
   CB.moved=0;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
   CB.decl={};CB.pending.forEach(p=>{CB.decl[fk(p.w)]={k:'casting',I:p.I};});
@@ -1849,6 +1855,7 @@ function combatClick(x,y){
   const f=foeAt(x,y);
   if(f){CB.target=f;renderTarget();draw();if(CB.phase==='pc'&&!CB.heroicOnly)pcAttack(f);else if(CB.phase!=='pc')toast('Target: '+f.name+'. Wait for your turn.');return;}
   if(foeAt(x,y,true))return;
+  {const dn=downAt(x,y);if(dn){if(CB.phase==='pc')bindWounds(ME0,dn);else toast('Wait for your turn.');return;}}
   if(CB.heroicOnly||CB.mac2){toast(CB.mac2?'Your second attack comes without moving.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
   walkTo(x,y);
 }
@@ -2038,6 +2045,7 @@ function pcDown(by){
   const carried=by==='company';endCombat();
   setTimeout(async()=>{
     const days=Math.max(0,1-h),pen=Math.max(0,-(conProf().hitPointAdjustment||0)),coma=d(6);
+    CUR.bound=true;party().forEach(m=>{if(aHp(m)<=0)m.bound=true;});
     addMinutes(CUR,(days+pen)*1440+coma*10);restSpells();setHp(Math.max(1,h+days));CUR.restStreak=0;restAllies(days+pen);
     const k=getClock(CUR);CUR.recoverUntil=absMin(k)+7*1440;saveChar(CUR);
     const who=carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
@@ -2178,7 +2186,7 @@ const nowAbs=()=>absMin(getClock(CUR));
 function party(){return RET?RET.members:[];}
 function aHp(m){return m.kind==='henchman'?+(m.ch.hpCurrent!==''&&m.ch.hpCurrent!=null?m.ch.hpCurrent:m.ch.hpMax):+(m.hp!=null?m.hp:m.hpMax);}
 function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
-function setAHp(m,v){if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
+function setAHp(m,v){if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(v<aHp(m)&&aHp(m)<=0)v=Math.min(v,-10);if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
 const aFirst=m=>String(m.name||'').split(' ')[0];
 function roleOf(m){
   if(m.kind==='henchman')return m.ch.characterClass+' '+m.ch.level;
@@ -2221,7 +2229,7 @@ function lightSrc(){const t=torchbearer();return t?{x:t.x,y:t.y}:{x:tok.x,y:tok.
 // ── Fallen companions (GM ruling, Dec 2026): a member at 0 to −9 hit points is unconscious. They stay where they fell,
 // and can be picked up and carried, which puts their body (OSRIC 3.0 PG height-and-weight rolls, by race) and what
 // they carry on the carrier's load; OSRIC encumbrance decides whether the carrier can still move. Healing them is the
-// other way back on their feet, once healing exists. Bleeding below 0 is not applied (no rule supplied yet).
+// other way back on their feet. They bleed 1 hit point a round until someone binds their wounds (1.6.6).
 const BODY_LB={dwarf:[150,5,10],elf:[70,5,10],gnome:[45,4,10],'half-elf':[90,5,10],halfling:[45,4,10],'half-orc':[150,5,10],human:[140,6,10]};
 function bodyLb(m){
   if(m.kind==='henchman'&&m.ch&&parseFloat(m.ch.weight)>0)return parseFloat(m.ch.weight);
@@ -2235,6 +2243,39 @@ function gearLb(m){return m.kind==='henchman'&&m.ch?(m.ch.items||[]).reduce((s,i
 const walks=m=>!(m.fallen||m.carried);
 function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+gearLb(m))*10,0);}   // coins
 // after a fight, and whenever we look: who is down stays down; who is up again gets back on their feet
+function bleeding(m){return aHp(m)<=0&&!m.dead&&!m.bound;}
+function bleedParty(k){const died=[];
+  party().forEach(m=>{if(!bleeding(m))return;const h=Math.max(-10,aHp(m)-k);if(m.kind==='henchman')m.ch.hpCurrent=h;else m.hp=h;if(h<=-10){m.dead=true;died.push(m);}});
+  return died;}
+function bleedRound(){
+  const L=invulnCo()?[]:party().filter(bleeding);
+  if(L.length){const died=bleedParty(1);L.forEach(m=>line(allyName(m)+(died.includes(m)?' <b class="foe">bleeds to death.</b>':' is bleeding: '+aHp(m)+' hit points.')));saveRet();}
+  if(CB.pcOut&&!CUR.bound&&!invuln()&&curHp()>-10){const h=curHp()-1;CUR.hpCurrent=h;saveChar(CUR);line('<b>'+ESC(firstName())+'</b>'+(h<=-10?' <b class="foe">bleeds to death.</b>':' is bleeding: '+h+' hit points.'));hud();}
+}
+function bleedOut(n){
+  if(!RET||CB||invulnCo()||!party().some(bleeding))return;
+  RET.bleedAcc=(+RET.bleedAcc||0)+n;const k=Math.floor(RET.bleedAcc);if(k<1)return;RET.bleedAcc-=k;
+  const died=bleedParty(k);
+  died.forEach(m=>{nar(m.name+' has bled to death.');logl(ESC(m.name)+' bled to death.');});
+  if(died.length)RET.members=party().filter(a=>!a.dead);
+  saveRet();if(died.length){try{hud();draw();}catch(e){}}
+}
+function downAt(x,y,not){
+  const hit=o=>Math.hypot(o.x-x,o.y-y)<=.7;
+  const a=party().find(m=>m!==not&&aHp(m)<=0&&!m.dead&&!m.carried&&okPos(m)&&!(m.fallen&&!(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)))&&hit(m));
+  return a||(CB&&CB.pcOut&&curHp()>-10&&hit(tok)?ME0:null);
+}
+function bindWounds(w,t){
+  const you=w===ME0;if(!CB||CB.phase!==(you?'pc':'hench'))return;
+  const tn=t===ME0?firstName():aFirst(t);
+  if(t===ME0?CUR.bound:t.bound){toast(tn+'’s wounds are already bound.');return;}
+  if(you&&(CB.heroicOnly||CB.mac2)){toast('Not in this segment.');return;}
+  if(moveBlocked(w)){toast(declBlock(w));return;}
+  if(gap(w,t)>2||!clearLine(w,t)){toast('Move within 10 ft of '+tn+' to bind the wounds.');return;}
+  if(t===ME0){CUR.bound=true;saveChar(CUR);}else{t.bound=true;saveRet();}
+  line(wTag(w)+' binds '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+'’s wounds — the bleeding stops.');
+  if(you)afterPlayer();else henchEnd();
+}
 function fallenCheck(){
   if(!RET)return;let ch=false;
   party().forEach(m=>{
@@ -2248,10 +2289,13 @@ function fallenHere(){return party().filter(m=>m.fallen&&m.fallen.sc===SC&&(m.fa
 function fallenWin(m){
   const lb=Math.round(bodyLb(m)+gearLb(m)),extra=lb*10,L=loadInfo(extra),she=m.sex==='female';
   const far=Math.hypot(m.x-tok.x,m.y-tok.y)>1.6;
-  winShell(m.name,'Unconscious at '+aHp(m)+' hit points',
+  winShell(m.name,'Unconscious at '+aHp(m)+' hit points'+(bleeding(m)?' — bleeding':''),
     '<div style="line-height:1.5">'+ESC(m.name)+' lies where '+(she?'she':'he')+' fell. '+(she?'She':'He')+' weighs about '+lb+' lb'+(gearLb(m)?' with '+(she?'her':'his')+' gear':'')+'.</div>'+
     '<div class="note" style="margin:10px 0 0">Carrying '+(she?'her':'him')+': '+Math.round(L.w/10)+' lb, '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'″)':'')+'.</div>',
-    '<div class="win-f"><button class="buy" id="fl-carry"'+(L.cat==='overloaded'?' disabled title="Too heavy for you to carry and still move"':'')+'>Pick '+(she?'her':'him')+' up</button><button class="btn" style="margin-left:auto" data-close>Leave '+(she?'her':'him')+'</button></div>','',400);bindClose();
+    '<div class="win-f">'+(bleeding(m)?'<button class="buy" id="fl-bind">Bind wounds</button>':'')+'<button class="buy" id="fl-carry"'+(L.cat==='overloaded'?' disabled title="Too heavy for you to carry and still move"':'')+'>Pick '+(she?'her':'him')+' up</button><button class="btn" style="margin-left:auto" data-close>Leave '+(she?'her':'him')+'</button></div>','',400);bindClose();
+  {const bb=$('fl-bind');if(bb)bb.onclick=()=>{
+    const go=()=>{if(m.dead)return;m.bound=true;saveRet();addMinutes(CUR,1);closeWin();nar('You bind '+m.name+'’s wounds. The bleeding stops.');hud();draw();};
+    if(far){closeWin();walkTo(m.x,m.y,go);}else go();};}
   $('fl-carry').onclick=()=>{
     const go=()=>{if(loadInfo(extra).cat==='overloaded'){toast('Too heavy to carry.');return;}m.fallen=null;m.carried=true;saveRet();closeWin();
       nar('You heave '+m.name+' over your shoulder.');logl('Carrying '+ESC(m.name)+' ('+lb+' lb).');hud();draw();};
@@ -2332,7 +2376,7 @@ function drawParty(z){
 function partyHud(){
   const ms=party();if(!ms.length)return '';
   return ms.map(m=>{const hp=aHp(m),mx=aMax(m),st=m.carried?'carried':m.fallen?(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)?'down':'left behind'):hp<=0?'down':m.routing?'running':m.out?'gone':'';
-    return '<br><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+hp+'/'+mx+(st?' <span style="color:var(--foe);font-size:12px">'+st+'</span>':'');}).join('');
+    return '<br><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+hp+'/'+mx+(st?' <span style="color:var(--foe);font-size:12px">'+st+(bleeding(m)?' · bleeding':'')+'</span>':'');}).join('');
 }
 
 // ── in a fight ──
@@ -2361,8 +2405,8 @@ function foeHitAlly(f,a,o){
   });saveRet();
 }
 function allyDown(a){
-  const h=aHp(a);if(h<=-10){a.dead=true;line(allyName(a)+' <b class="foe">is killed.</b>');}else line(allyName(a)+' <b class="foe">falls</b>, unconscious at '+h+' hit points.');
-  a.routing=false;partyMorale('loss');
+  const h=aHp(a);if(h<=-10){a.dead=true;line(allyName(a)+' <b class="foe">is killed.</b>');}else line(allyName(a)+' <b class="foe">falls</b>, unconscious at '+h+' hit points and bleeding. Bind the wounds from within 10 ft: click the body on your turn.');
+  a.routing=false;a.bound=false;partyMorale('loss');
 }
 // your company's blows
 function allyStrike(a,f,o){
@@ -2438,6 +2482,7 @@ function henchClick(x,y){
   const h=HT(),f=foeAt(x,y);
   if(f){CB.target=f;renderTarget();draw();if(CB.phase==='hench')henchAttack(f);return;}
   if(foeAt(x,y,true))return;
+  {const dn=downAt(x,y,h.a);if(dn){if(CB.phase==='hench')bindWounds(h.a,dn);return;}}
   if(CB.phase==='hench')henchMove(x,y);
 }
 function henchMove(tx,ty){
@@ -2605,7 +2650,7 @@ function partyMorale(reason){
 function pcFalls(){
   const h=curHp();
   if(h<=-10||!CB.allies.some(allyFights)){pcDown();return true;}
-  CB.pcOut=true;card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding. Your company fights on.</div>');
+  CB.pcOut=true;CUR.bound=false;if(CB.allies.some(a=>allyFights(a)&&commanded(a)))sys('A henchman within 10 ft can bind your wounds on his turn: click your body.');card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding. Your company fights on.</div>');
   nar('The world spins and goes dark…');CB.target=null;partyMorale('leader');renderInit();barState();return false;
 }
 function settleAfterFight(){
@@ -2621,8 +2666,13 @@ function settleAfterFight(){
   RET.members=party().filter(a=>!a.dead&&!a.deserting);saveRet();
   party().forEach(a=>{if(aHp(a)<=0&&!a.carried&&!a.fallen)a.fallen={sc:SC,lv:LV||null};});saveRet();
   if(lost.length)nar(lost.map(a=>a.name+(a.dead?' is dead.':' has deserted you.')).join(' '));
+  {const bl=party().filter(bleeding);if(bl.length&&curHp()>0)nar(bl.map(a=>a.name).join(' and ')+(bl.length>1?' are':' is')+' bleeding. Click the body and bind the wounds before it is too late.');}
 }
-function restAllies(days){party().forEach(a=>{const mx=aMax(a);let h=aHp(a);for(let i=0;i<days&&h<mx;i++)h++;setAHp(a,h);});saveRet();fallenCheck();}
+function restAllies(days){
+  party().forEach(a=>{const mx=aMax(a);let h=aHp(a);const cp=a.kind==='henchman'?conProf(a.ch):null,ca=cp?(/fighter|paladin|ranger/i.test(a.ch.characterClass||'')?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment):0,pen=Math.max(0,-(ca||0)),bonus=Math.max(0,ca||0);
+    for(let i=0;i<days;i++){a.restStreak=(+a.restStreak||0)+1;const n=a.restStreak;if(n>pen&&h<mx)h++;if(n===14&&bonus&&h<mx)h=Math.min(mx,h+bonus);if(n>=28&&h<mx)h=mx;}
+    if(a.kind==='henchman')a.ch.hpCurrent=h;else a.hp=h;});
+  saveRet();fallenCheck();}
 
 // ── XP and treasure shares, wages ──
 function shareTotal(){return 4+party().reduce((s,m)=>s+R9.shareOf(m),0);}
@@ -3671,7 +3721,7 @@ function resolveSpell(P){
     t.cmd=P.word||'halt';line(wTag(w)+' commands: “'+cap(t.cmd)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({halt:'stands stock still',fall:'drops to the ground',flee:'turns to run'}[t.cmd])+'.');
     if(t.cmd==='fall')t.prone=true;return;}
   if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);
-    if(t===ME0)setHp(now);else{setAHp(t,now);if(was<=0)t.ko=true;saveRet();}
+    if(t===ME0){if(was<=0)CUR.bound=true;setHp(now);}else{setAHp(t,now);if(was<=0){t.ko=true;t.bound=true;}saveRet();}
     line(wTag(w)+' lays on hands: <b class="hit">+'+(now-was)+'</b> hit points for '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' ('+was+' → '+now+')'+(was<=0?' — alive, but out of the fight.':'.'));hud();return;}
   if(k==='bless'){const T=partyTargets().filter(x=>dist(w,x)<=5.05&&!CB.foes.some(f=>fighting(f)&&canReach(f,x)));
     T.forEach(x=>addFx(x,'bless',6));line(T.length?'<b>Bless</b>: '+T.map(x=>x===ME0?'<b>'+ESC(firstName())+'</b>':allyName(x)).join(', ')+' — +1 to hit for 6 rounds.':'<b>Bless</b>: everyone near is already in melee — the blessing takes no hold.');return;}
