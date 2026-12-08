@@ -281,6 +281,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
+// adnd-game.html v0.25.0 — 2026-12-08
+// v0.25.0: morale by the whole of Table 1.6.8a for both sides (numbers, the other side's losses, casualties inflicted;
+//         two to one against is +20 alone — GM ruling Dec 2026). A foe's free attack on one who flees no longer costs it
+//         its own turn (1.6.2.3). Tied segments go by the weapons that met: the faster one strikes first, a foe's as
+//         well as yours or a companion's. Surprise is counted for each figure: a henchman's own Dexterity, not yours.
 // adnd-game.html v0.24.0 — 2026-12-08
 // v0.24.0: bleeding (OSRIC 1.6.6): a figure at 0 hit points or below loses 1 a round until its wounds are bound, and dies
 //         at −10; binding wounds is an action you order from within 10 ft (GM ruling, Dec 2026) — click the body on your
@@ -418,7 +423,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.24.0';
+window.GCC_VERSION='adnd-game v0.25.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1552,18 +1557,21 @@ function startCombat(g,pick){
   if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
-  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,foeBase=rf<=2?rf:0,pcS=Math.max(0,pcBase-dx);
+  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,foeBase=rf<=2?rf:0,pcS=pcBase?Math.max(0,pcBase-dx):0;
   if(warned&&rp<=sf)sys(famIs('brownie')?'Your brownie keeps you from being surprised.':'Your '+CUR.familiar.kind+' heard them coming: you are not surprised.');
-  CB.sur={pc:pcS,foe:foeBase};
+  CB.sur={pc:pcS,foe:foeBase,base:pcBase};
   sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
     (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':'')+'. ':'')+
     (foeBase?'They are surprised for '+foeBase+' segment'+(foeBase>1?'s':'')+'. ':'')+(!pcS&&!foeBase?'Neither side is surprised.':''));
   placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
   }
   CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;
-  const segs=Math.max(CB.sur.pc,CB.sur.foe);
-  if(segs&&CB.sur.pc!==CB.sur.foe){CB.inSurprise=true;CB.sseg=0;nextSurpriseSeg();}else newRound();
+  const sv=[CB.sur.pc].concat(CB.allies.map(surOf)),segs=Math.max(CB.sur.foe,...sv);CB.surMax=segs;
+  {const quick=CB.allies.filter(a=>surOf(a)<(CB.sur.base||0));if(quick.length)sys('Dexterity: '+quick.map(a=>ESC(aFirst(a))+' is surprised for '+surOf(a)).join(', ')+'.');}
+  if(segs&&(Math.min(...sv)<segs||CB.sur.foe<segs)){CB.inSurprise=true;CB.sseg=0;nextSurpriseSeg();}else newRound();
 }
+// each figure's own surprise: the side's roll, adjusted by a henchman's own Dexterity; no roll, no surprise
+function surOf(a){const b=CB.sur.base!=null?CB.sur.base:CB.sur.pc;if(!b)return 0;let dx=0;if(a.kind==='henchman')try{dx=RULES.getDexterityDisplayProfile(+a.ch.dex||10).reactionAdjustment||0;}catch(e){}return Math.max(0,b-dx);}
 function placeAtEncounterDistance(g,foes,close){
   // 1d4+4 × 10 ft (yards outdoors), or 1d3 × 10 if either side is surprised; walls and sight lines limit where they can stand.
   const roll=close?d(3):d(4)+4,unit=g.outdoors?3:1,want=roll*10*unit/5;
@@ -1582,13 +1590,13 @@ function nearestFoe(){let b=null,bd=1e9;CB.foes.forEach(f=>{if(!fighting(f)||!ca
 // surprise segments: whoever is not surprised in a segment may take one action, moving a tenth of a round's distance
 function nextSurpriseSeg(){
   if(!CB||endCheck())return;CB.sseg++;
-  const s=CB.sseg,pcCan=s>CB.sur.pc,foeCan=s>CB.sur.foe;
-  if(s>Math.max(CB.sur.pc,CB.sur.foe)){CB.inSurprise=false;newRound();return;}
+  const s=CB.sseg,pcCan=s>CB.sur.pc,foeCan=s>CB.sur.foe,alCan=CB.allies.some(a=>allyUp(a)&&s>surOf(a));
+  if(s>(CB.surMax!=null?CB.surMax:Math.max(CB.sur.pc,CB.sur.foe))){CB.inSurprise=false;newRound();return;}
   addMinutes(CUR,.1);CB.acted=new Set();CB.moved=0;CB.cap=null;CB.pcDone=false;CB.seg=s;
-  sys('Surprise segment '+s+': '+(pcCan&&foeCan?'both sides act.':pcCan?'you act; they are still caught flat-footed.':'they act; you are still caught flat-footed.'));
+  sys('Surprise segment '+s+': '+((pcCan||alCan)&&foeCan?'both sides act.':pcCan?'you act; they are still caught flat-footed.':alCan?'the quick ones of your company act; you are still caught flat-footed.':foeCan?'they act; you are still caught flat-footed.':'no one has recovered yet.'));
   renderInit();
   const foesGo=()=>{if(foeCan)foesAct(CB.foes.filter(fighting),nextSurpriseSeg,true);else nextSurpriseSeg();};
-  if(pcCan){CB.after=()=>alliesAct(true,foesGo);playerTurn(true);}else foesGo();
+  if(pcCan){CB.after=()=>alliesAct(true,foesGo);playerTurn(true);}else if(alCan)alliesAct(true,foesGo);else foesGo();
 }
 // ── declarations before the initiative roll (1.6.2; GM ruling, Dec 2026: spells, parry, set against a charge) ──
 function declOf(w){return CB&&CB.decl?CB.decl[fk(w)]||null:null;}
@@ -1699,7 +1707,8 @@ function runOrder(i){
     if(!CB.foes.some(f=>fighting(f)&&canReach(f,ME0)&&!CB.pcNoAtk.has(f))){sys('Segment 10: no foe in reach for your second attack.');runOrder(i+1);return;}
     CB.pcDone=false;CB.mac2=true;CB.after=()=>{if(CB)CB.mac2=false;runOrder(i+1);};playerTurn(false);sys('Segment 10: your second attack.');return;}
   if(st.pc&&st.heroic){if(CB.pcOut||CB.pcDone||!heroicReady()){runOrder(i+1);return;}CB.heroicOnly=true;CB.after=()=>runOrder(i+1);playerTurn(false);return;}
-  if(st.pc){CB.after=st.mac===1||st.held?()=>runOrder(i+1):()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);}
+  if(st.pc){const go=()=>{if(!CB)return;CB.after=st.mac===1||st.held?()=>runOrder(i+1):()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);},fast=st.mac||st.held?[]:fasterFoes(st.seg);
+    if(fast.length){sys('Same segment: '+(fast.length>1?'their weapons are faster than yours — they strike first.':'the '+ESC(fast[0].name.toLowerCase())+'’s weapon is faster than yours — it strikes first.'));foesAct(fast,go,false);}else go();}
   else foesAct(st.foes,()=>runOrder(i+1),false);
 }
 function playerTurn(surprise){
@@ -1718,11 +1727,22 @@ function endRound(){if(!CB)return;
   resolvePending(10);if(endCheck())return;
   if(CB.fleeing&&CB.foes.filter(fighting).every(f=>!canReach(f,ME0)&&(dist(f,ME())>fullSq2(f)*G||!inLOS(f.x,f.y)))){escaped();return;}
   setTimeout(newRound,350);}
+function meleeDefOf(o){
+  if(o===ME0||(o&&o.pc))return curWeapon().ranged?null:pcWeaponDef();
+  if(o&&o.kind){if(o.kind==='henchman')return hWeapon(o).ranged?null:weaponDef(hWeapons(o)[hWieldIdx(o)]);const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;return m?eqWeapon(m.id):null;}
+  return o&&o.M&&o.M.attacks?foeWeapon(o):null;
+}
+function sfOf(o){const D=meleeDefOf(o);return D&&D.speedFactor!=null?D.speedFactor:null;}
+// a tied segment: foes in reach of you whose weapons are faster than yours strike before you do (1.6.1.3)
+function fasterFoes(seg){
+  const st=CB.order.find(o=>o.foes&&o.seg===seg),psf=sfOf(ME0);if(!st||psf==null||CB.pcOut||curHp()<=0)return [];
+  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!f.asleep&&!f.cmd&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0);}).map(f=>{f.foeTgt=ME0;return f;});
+}
 function foesAct(list,done,surprise){
   // foes slain earlier in a tied segment still strike, unless your weapon is faster than theirs (speed factor, 1.6.1.3)
-  const seg=CB.seg,pw=pcWeaponDef(),psf=pw&&pw.speedFactor!=null?pw.speedFactor:null;
+  const seg=CB.seg;
   let L=list.filter(f=>{if(fighting(f))return true;if(f.diedRound!==CB.round||f.diedSeg!==seg||f.surrendered||f.fled)return false;
-    const fw=foeWeapon(f);if(fw&&psf!=null&&psf<fw.speedFactor){sys('Your '+ESC(curWeapon().name.toLowerCase())+' was faster: the '+ESC(f.name.toLowerCase())+'’s blow never lands.');return false;}return true;});
+    const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor){sys('The faster weapon struck first: the '+ESC(f.name.toLowerCase())+'’s blow never lands.');return false;}return true;});
   let i=0;
   const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){draw();done();return;}const f=L[i++];if(!CB.acted.has(f))foeAct(f,surprise);hud();draw();setTimeout(next,420);};
   next();
@@ -1957,13 +1977,21 @@ function strikeOnce(f,w,o){const sp=strProf();
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,tot2=Math.max(1,base*(o.set?2:1)+sd+w.magic+mb);
-      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}if(!slain&&f.asleep){f.asleep=false;sys('The '+ESC(f.name.toLowerCase())+' wakes.');}
+      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}if(!slain&&f.asleep){f.asleep=false;sys('The '+ESC(f.name.toLowerCase())+' wakes.');}
       html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||mb||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);return r;
 }
 function woundWord(f){const p=f.hp/f.hpMax;return p>=1?'unhurt':p>.5?'wounded':p>0?'badly wounded':'down';}
 // ── morale (1.6.8): at most two checks a battle; fail by up to 50 and they retreat, by 51 or more they surrender ──
+// Table 1.6.8a, all cumulative; two to one against is +20 alone (GM ruling, Dec 2026). own: 'foe' or 'party'.
+function moraleMods(own,lost,total){
+  const P=partyTargets().length,F=CB.foes.filter(active).length,foe=own==='foe',mine=foe?F:P,theirs=foe?P:F;
+  const pl=(curHp()<=0||CB.pcOut?1:0)+CB.allies.filter(a=>aHp(a)<=0||a.out||a.routing).length,fl=CB.foes.filter(f=>f.dead||f.fled||f.surrendered).length;
+  const el=foe?pl:fl,et=foe?1+CB.allies.length:CB.foes.length,frac=total?lost/total:0,ef=et?el/et:0,us=foe?'theirs':'yours',them=foe?'yours':'theirs',two=mine>0&&theirs>=2*mine;
+  return [[lost*5,lost+' of '+us+' down'],[frac>=.25?5:0,'25% casualties'],[frac>=.5?15:0,'50% casualties'],[two?20:theirs>mine?10:0,two?'outnumbered two to one':'outnumbered'],
+    [-5*el,el+' of '+them+' down'],[ef>=.25?-5:0,'25% casualties inflicted'],[ef>=.5?-15:0,'50% inflicted'],[mine>theirs?-10:0,'superior numbers']].filter(m=>m[0]);
+}
 function moraleCheck(gid){
   if(!CB)return;const g=grp(gid),mem=CB.foes.filter(f=>f.gid===gid);if(!g||!mem.length)return;const M=mem[0].M;
   if(M.morale==null)return;                                                        // mindless and fearless creatures never check
@@ -1972,7 +2000,7 @@ function moraleCheck(gid){
   if(!(n===0&&frac>=.25||n===1&&frac>=.5))return;
   CB.checks[gid]=n+1;
   const base=M.morale!=null?M.morale:50+5*Math.max(1,M.hd.hitDice);
-  const standing=mem.filter(active).length,mods=[[lost*5,lost+' of theirs down'],[frac>=.25?5:0,'25% casualties'],[frac>=.5?15:0,'50% casualties'],[standing>partyTargets().length?-10:0,'they outnumber you']].filter(m=>m[0]);
+  const mods=moraleMods('foe',lost,mem.length);
   const r=d(100),tot=r+mods.reduce((a,m)=>a+m[0],0),margin=tot-base;
   const mtxt=mods.map(m=>sgn(m[0])+' '+m[1]).join('');
   if(margin<=0){sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — they stand.'+(n+1===2?' They will fight to the death.':''));if(n+1===2)CB.checks[gid+'-fanatic']=1;return;}
@@ -1994,7 +2022,7 @@ function pcFlee(){
   const budget=moveBudget()-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
   const eng=engagedFoes();
   if(eng.length){sys('You turn and run — every foe within 10 ft strikes at +4'+(parryOf(ME0)?' (you parry as you go)':'')+'.');
-    CB.parry=CB.parry||parryOf(ME0)>0;eng.forEach(f=>{CB.acted.add(f);foeAttack(f,{flee:true});});if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
+    CB.parry=CB.parry||parryOf(ME0)>0;eng.forEach(f=>foeAttack(f,{flee:true}));if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
   const fx=ci(tok.x),fy=ci(tok.y);let best=null,bs=-1;
   for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||occupiedByFoe(cx,cy))continue;
     if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cc(cx)-f.x,cc(cy)-f.y)));if(sc<=bs)continue;
@@ -2421,7 +2449,7 @@ function allyStrike(a,f,o){
   if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
   const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set?2:1)+(o.ranged?0:st.dmgAdj)+(w.magic||0));f.hp-=n;const slain=f.hp<=0;
-    if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}else if(f.asleep)f.asleep=false;
+    if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}else if(f.asleep)f.asleep=false;
     line(allyName(a)+' '+(o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
   moraleCheck(f.gid);
@@ -2447,7 +2475,7 @@ function allyShoot(a,f){
 function alliesAct(surprise,done){
   if(!CB)return;const L=CB.allies.filter(allyUp);let i=0;
   const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){draw();done();return;}
-    const a=L[i++];if(!allyUp(a)){next();return;}
+    const a=L[i++];if(!allyUp(a)||(surprise&&CB.inSurprise&&CB.sseg<=surOf(a))){next();return;}
     if(commanded(a)&&CB.foes.some(fighting)){henchTurn(a,surprise,()=>{hud();draw();setTimeout(next,200);});return;}
     allyAct(a,surprise);hud();draw();setTimeout(next,320);};
   next();
@@ -2611,7 +2639,7 @@ function cellsAway(from,budget){
     const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;bs=sc;best=[cx,cy];}
   return best;
 }
-function freeSwings(a){CB.foes.filter(f=>fighting(f)&&!f.routing&&canReach(f,a)).forEach(f=>{if(aHp(a)>0){CB.acted.add(f);foeHitAlly(f,a,{flee:true});}});}
+function freeSwings(a){CB.foes.filter(f=>fighting(f)&&!f.routing&&canReach(f,a)).forEach(f=>{if(aHp(a)>0)foeHitAlly(f,a,{flee:true});});}
 function allyRun(a,surprise){
   freeSwings(a);if(aHp(a)<=0)return;
   const c=cellsAway(a,aBudget(a,surprise));if(c){a.x=cc(c[0]);a.y=cc(c[1]);}
@@ -2638,7 +2666,7 @@ function partyMorale(reason){
   const now=nowAbs();
   CB.allies.filter(a=>allyUp(a)&&!a.routing).forEach(a=>{
     const L=R9.loyalty(CUR,a,now).score;if(L>100){sys(ESC(aFirst(a))+' is fanatically loyal and stands firm.');return;}
-    const mods=[[lost*5,lost+' of yours down'],[frac>=.25?5:0,'25% down'],[frac>=.5?15:0,'50% down'],[reason==='leader'?25:0,'you have fallen']].filter(x=>x[0]);
+    const mods=moraleMods('party',lost,total).concat(curHp()<=0||CB.pcOut?[[25,'you have fallen']]:[]);
     const r=d(100),tot=r+mods.reduce((s,x)=>s+x[0],0),margin=tot-L,mt=mods.map(x=>sgn(x[0])+' '+x[1]).join('');
     if(margin<=0){sys('Morale, '+ESC(aFirst(a))+': d100 <b>'+r+'</b>'+mt+' = '+tot+' against loyalty '+L+' — holds.');return;}
     a.routing=true;if(margin>=51)a.deserting=true;

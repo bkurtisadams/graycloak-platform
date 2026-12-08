@@ -1,4 +1,5 @@
-// adnd-road.js v0.3.4 - 2026-12-07
+// adnd-road.js v0.3.5 - 2026-12-08
+// v0.3.5: the fight is told the side's surprise roll as well as yours after Dexterity, so each companion counts his own.
 // v0.3.4: statBlock(osricId) — the game's stat block for an OSRIC bestiary entry, for random dungeons (adnd-dungeon.js).
 // v0.3.3: on a road (patrolled country) a war band of 10+ dice is cut to a tenth of the dice (20d10 → 2d10).
 // v0.3.2: fights the OSRIC stat block the world map rolled (osricId from the ch. 9 tables), not a name search.
@@ -291,7 +292,7 @@
     const { P } = window.ROAD, g = ENC.groups[0];
     card('');
     g.aggro = 999;
-    g.preset = { sur: { pc: P.sur.pc, foe: P.sur.foe }, close: !!close };
+    g.preset = { sur: { pc: P.sur.pc, foe: P.sur.foe, base: P.sur.pcBase }, close: !!close };
     if (close) g.leash = 40;
     startCombat(g);
   }
