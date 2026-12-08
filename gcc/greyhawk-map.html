@@ -2636,7 +2636,10 @@ window.addEventListener('gcc-map-layers-changed', () => {
 // cell in view, coloured by its terrain (procedural, canonical or authored), with terrain glyphs when few enough are
 // in view and features always. The 30-mile hexes show as dashed outlines over it. Paths and lakes are already drawn
 // by the path overlay. Rebuilt after pan and zoom settle and when subhex data changes.
-const SUBHEX_AUTO_ZOOM = 2.5, SUBHEX_MAX_CELLS = 26000, SUBHEX_GLYPH_CELLS = 7000;
+const SUBHEX_AUTO_ZOOM = 2.5, SUBHEX_MAX_CELLS = 26000;
+if (window.GCCSubhexData && GCCSubhexData.setParentTerrainLookup){
+  GCCSubhexData.setParentTerrainLookup((c, r) => (c >= 0 && r >= 0 && c < GRID_COLS && r < GRID_ROWS) ? getHexTerrain(c, r) : null);
+}
 const SUBHEX_MODES = ['auto', 'on', 'off'];
 let subhexMode = (() => { try { return localStorage.getItem('gh-subhex-mode') || 'auto'; } catch(e){ return 'auto'; } })();
 if (!SUBHEX_MODES.includes(subhexMode)) subhexMode = 'auto';
@@ -2678,9 +2681,8 @@ function buildSubhexLayer(){
   }
   const cells = SD.cellsInAxialBbox(bbox);
   const R = SD.SUB_R, terrCache = new Map();
-  const glyphs = cells.length <= SUBHEX_GLYPH_CELLS;
   const featG = document.createElementNS(ns, 'g');
-  // v1.17.0: drawn like the world hexes (gcc-world-map.js buildSubhex) — the same colours and symbols at 3 miles.
+  // v1.18.0: painted as country (gcc-world-map.js buildSubhex v0.4.0) — areas of terrain, symbols sized by the zoom.
   const art = [];
   for (const c of cells){
     const owner = SD.ownerOf(c.Q, c.R);
@@ -2695,7 +2697,7 @@ function buildSubhexLayer(){
     if (fogged) continue;
     if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
   }
-  next.appendChild(GCCWorldMap.buildSubhex(art, R, { glyphs }));
+  next.appendChild(GCCWorldMap.buildSubhex(art, R, { zoom: state.zoom }));
   // The subhex grid, faint, then the reach by nightfall and the 30-mile hex IDs.
   let grid = '';
   for (const c of art){ for (let i = 0; i < 6; i++){ const an = Math.PI / 3 * i; grid += (i ? 'L' : 'M') + (c.x + R * Math.cos(an)).toFixed(2) + ' ' + (c.y + R * Math.sin(an)).toFixed(2); } grid += 'Z'; }
@@ -6133,9 +6135,11 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.18.0 (2026-12-08): the subhex map is painted as country — terrain in patches that merge into areas, symbols sized
+     by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.17.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.18.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

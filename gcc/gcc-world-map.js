@@ -1,4 +1,7 @@
-// gcc-world-map.js v0.3.0 — 2026-12-07
+// gcc-world-map.js v0.4.0 — 2026-12-08
+// v0.4.0: buildSubhex paints the subhex map as country (approved mockup, Dec 2026): same-coloured subhexes merge into
+//         areas with softened edges, and the symbols are scattered at a size set by the zoom, not by the subhex.
+// v0.3.0 — 2026-12-07
 // v0.3.0: buildSubhex(cells, R) draws the 3-mile subhex map in the same style as the world hexes (approved mockup,
 //         Dec 2026): the same terrain colours, with small trees, hill arcs, peaks, reeds and sand in each subhex.
 // v0.2.0 — 2026-12-06
@@ -40,7 +43,7 @@
     h = (h ^ (h >>> 13)) * 1274126177;
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
-  const f = n => n.toFixed(1);
+  const f = n => n.toFixed(1), f2 = n => n.toFixed(2);
 
   function terrainGrid(){
     const t = [];
@@ -220,61 +223,139 @@
     if (isWater(t)) return t === 'water_fresh' ? WATER_BANDS[0] : t === 'water_inland_sea' ? WATER_BANDS[2] : t === 'water_deep' ? WATER_BANDS[4] : WATER_BANDS[1];
     return FILL[t] || (t === 'clear' ? FILL.clear : FILL.plains);
   }
+  // v0.4.0: painted. Subhexes of one colour merge into one area with a softened edge; trees, hills, peaks, reeds and
+  // sand are scattered over the areas at a size set by the zoom (opts.zoom), not by the subhex, and thin out as the
+  // map zooms out. Fogged subhexes are drawn last as plain hexes.
+  const SUB_DIRS = [[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
+  const SUB_CORNER = [[2,0],[1,1],[-1,1],[-2,0],[-1,-1],[1,-1]];
+  const SUB_GROUP = { hardwood: 'wood', forest: 'wood', jungle: 'jungle', conifer: 'conifer', forest_hills: 'fhills',
+    hills: 'hills', mountains: 'mtn', swamp: 'swamp', desert: 'sand', barrens: 'sand', plains: 'grass' };
+  const SUB_ORDER = [FILL.clear, FILL.plains, FILL.barrens, FILL.desert, FILL.hills, FILL.mountains, FILL.forest_hills,
+    FILL.swamp, FILL.forest, FILL.conifer, FILL.jungle];
+  const SUB_WOOD = new Set([FILL.forest, FILL.conifer, FILL.jungle, FILL.forest_hills]);
   function buildSubhex(cells, R, opts){
     const g = el('g', { class: 'subhex-art' });
-    const fills = {}, o = { trunk: [], canopy: [], jungle: [], conifer: [], hill: [], peak: [], shade: [], tuft: [], dot: [] };
-    const glyphs = !opts || opts.glyphs !== false, k = R / 2;
+    if (!cells.length) return g;
+    const zoom = Math.max(.5, (opts && opts.zoom) || 4);
+    const zq = Math.pow(1.5, Math.round(Math.log(zoom) / Math.log(1.5)));
+    const u = 3.6 * Math.pow(zq, .4) / zq, px = 1 / zq;
+    const SQ3 = Math.sqrt(3), byKey = new Map();
+    for (const c of cells){ c.fillKey = c.fog ? FOG : subFill(c.t); byKey.set(c.Q + ',' + c.R, c); }
+    const corner = (c, i) => [c.x + R * SUB_CORNER[i][0] / 2, c.y + R * SUB_CORNER[i][1] * SQ3 / 2];
+    const raw = {}, edges = {};
     for (const c of cells){
-      const fill = c.fog ? FOG : subFill(c.t);
       let d = '';
-      for (let i = 0; i < 6; i++){ const a = Math.PI / 3 * i; d += (i ? 'L' : 'M') + f(c.x + R * 1.02 * Math.cos(a)) + ' ' + f(c.y + R * 1.02 * Math.sin(a)); }
-      (fills[fill] = fills[fill] || []).push(d + 'Z');
-      if (c.fog || !glyphs || isWater(c.t)) continue;
-      const j = (n, s) => (hash(c.Q, c.R, n) - .5) * s * k;
-      const t = c.t;
-      if (t === 'hardwood' || t === 'forest' || t === 'jungle' || t === 'forest_hills'){
-        const two = t === 'forest_hills' ? [[.55, .35]] : [[-.6, -.45], [.65, .35]];
-        if (t === 'forest_hills') o.hill.push(`M${f(c.x - 1.05 * k)} ${f(c.y + .1 * k)}q${f(1.05 * k)} ${f(-1.25 * k)} ${f(2.1 * k)} 0`);
-        for (const [ox, oy] of two){
-          const x = c.x + ox * k + j(1 + ox, .5), y = c.y + oy * k + j(3 + oy, .5), r = .55 * k;
-          o.trunk.push(`M${f(x)} ${f(y + .95 * k)}V${f(y + .2 * k)}`);
-          (t === 'jungle' ? o.jungle : o.canopy).push(`M${f(x - r)} ${f(y - .2 * k)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0`);
-        }
-      } else if (t === 'conifer'){
-        for (const [ox, oy] of [[-.6, -.3], [.6, .25]]){
-          const x = c.x + ox * k + j(5 + ox, .4), y = c.y + oy * k + j(7 + oy, .4);
-          o.trunk.push(`M${f(x)} ${f(y + .9 * k)}V${f(y + .5 * k)}`);
-          o.conifer.push(`M${f(x)} ${f(y - .9 * k)}L${f(x + .6 * k)} ${f(y + .5 * k)}L${f(x - .6 * k)} ${f(y + .5 * k)}Z`);
-        }
-      } else if (t === 'hills'){
-        const x = c.x + j(2, .6), y = c.y + .35 * k;
-        o.hill.push(`M${f(x - 1.05 * k)} ${f(y)}q${f(1.05 * k)} ${f(-1.25 * k)} ${f(2.1 * k)} 0`);
-        if (hash(c.Q, c.R, 4) < .5) o.hill.push(`M${f(x - .2 * k)} ${f(y - .9 * k)}q${f(.7 * k)} ${f(-.85 * k)} ${f(1.4 * k)} 0`);
-      } else if (t === 'mountains'){
-        const x = c.x + j(6, .4), y = c.y + .2 * k, h = 1.6 * k, w = h * .6;
-        o.peak.push(`M${f(x - w)} ${f(y + h / 2)}L${f(x)} ${f(y - h / 2)}L${f(x + w)} ${f(y + h / 2)}Z`);
-        o.shade.push(`M${f(x)} ${f(y - h / 2)}L${f(x + w)} ${f(y + h / 2)}L${f(x + w * .15)} ${f(y + h / 2)}Z`);
-      } else if (t === 'swamp'){
-        const x = c.x + j(8, .6), y = c.y + .4 * k;
-        o.tuft.push(`M${f(x - .8 * k)} ${f(y)}h${f(1.6 * k)}M${f(x - .3 * k)} ${f(y)}l${f(-.4 * k)} ${f(-.8 * k)}M${f(x)} ${f(y)}v${f(-k)}M${f(x + .3 * k)} ${f(y)}l${f(.4 * k)} ${f(-.8 * k)}`);
-      } else if (t === 'desert' || t === 'barrens'){
-        for (let i = 0; i < (t === 'desert' ? 3 : 2); i++){
-          const x = c.x + (hash(c.Q, c.R, 10 + i) - .5) * 2.2 * k, y = c.y + (hash(c.Q, c.R, 20 + i) - .5) * 2.2 * k, r = .13 * k;
-          o.dot.push(`M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0`);
-        }
+      for (let i = 0; i < 6; i++){ const a = Math.PI / 3 * i; d += (i ? 'L' : 'M') + f(c.x + R * 1.03 * Math.cos(a)) + ' ' + f(c.y + R * 1.03 * Math.sin(a)); }
+      (raw[c.fillKey] = raw[c.fillKey] || []).push(d + 'Z');
+      if (c.fog) continue;
+      for (let i = 0; i < 6; i++){
+        const n = byKey.get((c.Q + SUB_DIRS[i][0]) + ',' + (c.R + SUB_DIRS[i][1]));
+        if (n && n.fillKey === c.fillKey) continue;
+        const a = SUB_CORNER[i], b = SUB_CORNER[(i + 1) % 6], vx = 3 * c.Q, vy = 2 * c.R + c.Q;
+        (edges[c.fillKey] = edges[c.fillKey] || new Map()).set((vx + a[0]) + ',' + (vy + a[1]),
+          { p: corner(c, i), next: (vx + b[0]) + ',' + (vy + b[1]) });
       }
     }
-    for (const fill in fills) el('path', { d: fills[fill].join(''), fill }, g);
-    const S = (n, a) => o[n].length && el('path', Object.assign({ d: o[n].join('') }, a), g);
-    S('dot',    { fill: '#a88f58' });
-    S('hill',   { fill: 'none', stroke: '#6a5328', 'stroke-width': f(.22 * k), 'stroke-linecap': 'round' });
-    S('tuft',   { fill: 'none', stroke: '#4f5f3c', 'stroke-width': f(.15 * k), 'stroke-linecap': 'round' });
-    S('peak',   { fill: '#b9a993', stroke: '#5a4a38', 'stroke-width': f(.15 * k), 'stroke-linejoin': 'round' });
-    S('shade',  { fill: '#7f6c58' });
-    S('trunk',  { fill: 'none', stroke: '#4a3a22', 'stroke-width': f(.2 * k) });
-    S('conifer',{ fill: '#4f6e3c', stroke: '#33492a', 'stroke-width': f(.12 * k), 'stroke-linejoin': 'round' });
-    S('canopy', { fill: '#5c7a3e', stroke: '#3f5a2a', 'stroke-width': f(.12 * k) });
-    S('jungle', { fill: '#4a6b34', stroke: '#2f4722', 'stroke-width': f(.12 * k) });
+    for (const fill in raw) if (fill !== FOG) el('path', { d: raw[fill].join(''), fill }, g);
+    const smooth = E => {
+      let d = '';
+      const used = new Set();
+      for (const k0 of E.keys()){
+        if (used.has(k0)) continue;
+        const L = [];
+        for (let k = k0; E.has(k) && !used.has(k); k = E.get(k).next){ used.add(k); L.push(E.get(k).p); }
+        const n = L.length;
+        if (n < 3) continue;
+        d += 'M' + f((L[0][0] + L[1][0]) / 2) + ' ' + f((L[0][1] + L[1][1]) / 2);
+        for (let i = 1; i <= n; i++){
+          const v = L[i % n], w = L[(i + 1) % n];
+          d += 'Q' + f(v[0]) + ' ' + f(v[1]) + ' ' + f((v[0] + w[0]) / 2) + ' ' + f((v[1] + w[1]) / 2);
+        }
+        d += 'Z';
+      }
+      return d;
+    };
+    const fillsInOrder = SUB_ORDER.filter((c, i) => edges[c] && SUB_ORDER.indexOf(c) === i)
+      .concat(Object.keys(edges).filter(c => !SUB_ORDER.includes(c)));
+    for (const fill of fillsInOrder){
+      const wood = SUB_WOOD.has(fill), water = WATER_BANDS.includes(fill);
+      el('path', { d: smooth(edges[fill]), fill, stroke: water ? '#24404a' : wood ? '#3f5a2a' : '#5a4a2c',
+        'stroke-opacity': water ? .55 : wood ? .5 : .22, 'stroke-width': f2((water ? 1.5 : wood ? 1.3 : .9) * px), 'stroke-linejoin': 'round' }, g);
+    }
+    if (!opts || opts.glyphs !== false){
+      const c0 = cells[0];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const c of cells){ if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x; if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y; }
+      const groupAt = (x, y) => {
+        const dx = x - c0.x, dy = y - c0.y;
+        const qf = (2 / 3) * dx / R, rf = (-dx / 3 + SQ3 * dy / 3) / R, sf = -qf - rf;
+        let q = Math.round(qf), r = Math.round(rf);
+        const s = Math.round(sf), dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s - sf);
+        if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
+        const c = byKey.get((c0.Q + q) + ',' + (c0.R + r));
+        return c && !c.fog ? SUB_GROUP[c.t] : null;
+      };
+      const lv = Math.round(Math.log(zq) / Math.log(1.5));
+      const scatter = (groups, sp, seed, draw, prob) => {
+        const rs = sp * .82;
+        for (let iy = Math.floor(minY / rs) - 1; iy * rs < maxY + sp; iy++){
+          const row = [];
+          for (let ix = Math.floor(minX / sp) - 1; ix * sp < maxX + sp; ix++){
+            if (prob && hash(ix, iy, seed + 9 + lv * 101) > prob) continue;
+            const x = ix * sp + ((iy & 1) ? sp / 2 : 0) + (hash(ix, iy, seed + lv * 101) - .5) * sp * .62;
+            const y = iy * rs + (hash(ix, iy, seed + 1 + lv * 101) - .5) * sp * .5;
+            const grp = groupAt(x, y);
+            if (grp && groups.includes(grp)) row.push([x, y, hash(ix, iy, seed + 2 + lv * 101), grp]);
+          }
+          if (row.length) draw(row);
+        }
+      };
+      const P = (d, a) => { if (d.length) el('path', Object.assign({ d: d.join('') }, a), g); };
+      const circle = (x, y, r) => `M${f(x - r)} ${f(y)}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2 * r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2 * r)} 0`;
+      scatter(['grass'], u * 3.4, 11, row => P(row.map(([x, y]) =>
+        `M${f(x - u * .28)} ${f(y - u * .3)}L${f(x - u * .12)} ${f(y)}M${f(x)} ${f(y - u * .42)}V${f(y)}M${f(x + u * .28)} ${f(y - u * .3)}L${f(x + u * .12)} ${f(y)}`),
+        { fill: 'none', stroke: '#7c8a52', 'stroke-width': f2(u * .09), 'stroke-linecap': 'round', 'stroke-opacity': .8 }), .55);
+      scatter(['sand'], u * 1.9, 61, row => P(row.map(([x, y]) => circle(x, y, u * .11)), { fill: '#a88f58' }), .7);
+      scatter(['swamp'], u * 2.1, 21, row => P(row.map(([x, y]) =>
+        `M${f(x - u * .7)} ${f(y)}h${f2(u * 1.4)}M${f(x - u * .25)} ${f(y)}l${f2(-u * .3)} ${f2(-u * .6)}M${f(x)} ${f(y)}v${f2(-u * .8)}M${f(x + u * .25)} ${f(y)}l${f2(u * .3)} ${f2(-u * .6)}`),
+        { fill: 'none', stroke: '#46573a', 'stroke-width': f2(u * .11), 'stroke-linecap': 'round' }));
+      scatter(['hills', 'fhills'], u * 3.3, 31, row => P(row.map(([x, y, h]) => {
+        const w = u * (1.9 + h * .9);
+        return `M${f(x - w / 2)} ${f(y)}q${f2(w / 2)} ${f2(-w * .66)} ${f2(w)} 0`
+          + (h > .6 ? `M${f(x + w * .3)} ${f(y - w * .2)}q${f2(w * .28)} ${f2(-w * .34)} ${f2(w * .56)} 0` : '')
+          + `M${f(x + w * .12)} ${f(y - w * .2)}l${f2(w * .1)} ${f2(w * .14)}`;
+      }), { fill: 'none', stroke: '#6a5328', 'stroke-width': f2(u * .13), 'stroke-linecap': 'round' }));
+      scatter(['mtn'], u * 2.9, 41, row => {
+        const pk = [], sh = [];
+        for (const [x, y, h] of row){
+          const hh = u * (1.9 + h * .9), w = hh * .62;
+          pk.push(`M${f(x - w)} ${f(y + hh / 2)}L${f(x)} ${f(y - hh / 2)}L${f(x + w)} ${f(y + hh / 2)}Z`);
+          sh.push(`M${f(x)} ${f(y - hh / 2)}L${f(x + w)} ${f(y + hh / 2)}L${f(x + w * .12)} ${f(y + hh / 2)}L${f(x + w * .2)} ${f(y)}Z`);
+        }
+        P(pk, { fill: '#c4b59e', stroke: '#4f4032', 'stroke-width': f2(u * .12), 'stroke-linejoin': 'round' });
+        P(sh, { fill: '#7a6753' });
+      });
+      scatter(['wood', 'jungle', 'fhills', 'conifer'], u * (zq >= 6 ? 1.55 : 2.1), 51, row => {
+        const tr = [], c1 = [], c2 = [], jg = [], cf = [];
+        for (const [x, y, h, grp] of row){
+          if (grp === 'fhills' && h < .45) continue;
+          const r = u * (.52 + h * .22);
+          if (grp === 'conifer'){
+            tr.push(`M${f(x)} ${f(y + r * 1.5)}V${f(y + r * .8)}`);
+            cf.push(`M${f(x)} ${f(y - r * 1.4)}L${f(x + r * .95)} ${f(y + r * .9)}L${f(x - r * .95)} ${f(y + r * .9)}Z`);
+            continue;
+          }
+          tr.push(`M${f(x)} ${f(y + r * 1.75)}V${f(y + r * .6)}`);
+          (grp === 'jungle' ? jg : h > .5 ? c1 : c2).push(circle(x, y, r));
+        }
+        P(tr, { fill: 'none', stroke: '#4a3a22', 'stroke-width': f2(u * .17) });
+        P(c2, { fill: '#567539', stroke: '#34491f', 'stroke-width': f2(u * .09) });
+        P(c1, { fill: '#66873f', stroke: '#34491f', 'stroke-width': f2(u * .09) });
+        P(jg, { fill: '#4a6b34', stroke: '#2f4722', 'stroke-width': f2(u * .09) });
+        P(cf, { fill: '#4f6e3c', stroke: '#2c4023', 'stroke-width': f2(u * .09), 'stroke-linejoin': 'round' });
+      });
+    }
+    if (raw[FOG]) el('path', { d: raw[FOG].join(''), fill: FOG }, g);
     return g;
   }
 

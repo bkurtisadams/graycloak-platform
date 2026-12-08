@@ -1,4 +1,9 @@
-// gcc-subhex-data.js v2.15.0 — 2026-12-06
+// gcc-subhex-data.js v2.16.0 — 2026-12-08
+// v2.16.0: procedural terrain comes in patches. The same 75 / 25 odds and VARIATION tables, driven by smooth noise
+//          instead of a roll per subhex, so a copse or a ridge covers several subhexes. Using the
+//          30-mile terrain (GCCTerrain, or setParentTerrainLookup(fn)), land borders between 30-mile hexes wander instead of
+//          following the hex edge (never across a land / water border). Authored subhexes are untouched.
+// v2.15.0 — 2026-12-06
 // v2.15.0: replaceAllFromBundle(b) — players load the GM's published subhex copy.
 // v2.14.0 — 2026-12-06
 // v2.14.0: cell, lake and region edits join the shared world-map undo / redo (GCCMapLayers.record).
@@ -928,13 +933,57 @@
 
   // ── Procedural ─────────────────────────────────────────────────────────
 
+  // v2.16.0: patch terrain. PATCH_CUT is the 75th percentile of the patch noise (PARENT_BIAS), PATCH_CDF the
+  // quantiles of the pick noise in 32 steps; both measured over the whole map for WORLD_SEED.
+  const PATCH_CUT = 0.6169;
+  const PATCH_CDF = [0.0111,0.2047,0.2478,0.2784,0.3035,0.325,0.3451,0.3635,0.3808,0.3973,0.413,0.4283,0.4432,0.4578,0.472,0.4863,0.5006,
+    0.5149,0.5291,0.5434,0.558,0.5727,0.5877,0.6037,0.6202,0.6376,0.6562,0.6762,0.6977,0.7227,0.7534,0.7958,0.9791];
+  let _patchSeed = null, _parentTerrainAt = null;
+  function setParentTerrainLookup(fn){ _parentTerrainAt = typeof fn === 'function' ? fn : null; }
+  function _lat(ix, iy, k){
+    if (_patchSeed === null) _patchSeed = window.GCCRng.seedFor(WORLD_SEED, 'subhex-patch');
+    let h = Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul((k + _patchSeed) | 0, 83492791);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function _noise(x, y, wl, k){
+    x /= wl; y /= wl;
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = _lat(x0, y0, k), b = _lat(x0 + 1, y0, k), c = _lat(x0, y0 + 1, k), d = _lat(x0 + 1, y0 + 1, k);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  }
+  function _patchRank(v){
+    const n = PATCH_CDF.length - 1;
+    if (v <= PATCH_CDF[0]) return 0;
+    if (v >= PATCH_CDF[n]) return 0.999999;
+    let i = 1;
+    while (PATCH_CDF[i] < v) i++;
+    return Math.min(0.999999, (i - 1 + (v - PATCH_CDF[i - 1]) / (PATCH_CDF[i] - PATCH_CDF[i - 1])) / n);
+  }
   function proceduralTerrain(parentTerrain, Q, R){
     if (!parentTerrain) return null;
-    const seed = window.GCCRng.seedFor(WORLD_SEED, 'subhex-terrain', Q, R);
-    const rng = window.GCCRng.mulberry32(seed);
-    if (window.GCCRng.chance(rng, PARENT_BIAS)) return parentTerrain;
-    const table = VARIATION[parentTerrain] || { [parentTerrain]: 1 };
-    return window.GCCRng.pickWeighted(rng, table);
+    const x = 1.5 * SUB_R * Q, y = SQRT3 * SUB_R * (R + Q / 2);
+    let base = parentTerrain;
+    const lookup = _parentTerrainAt || (window.GCCTerrain && window.GCCTerrain.get);
+    if (lookup && !WATER_TERRAINS.has(parentTerrain)){
+      const wx = x + (_noise(x, y, 22, 5) - .5) * 34 + (_noise(x, y, 8, 7) - .5) * 10;
+      const wy = y + (_noise(x, y, 22, 6) - .5) * 34 + (_noise(x, y, 8, 8) - .5) * 10;
+      const w = axialRound((2 / 3) * wx / SUB_R, (-wx / 3 + SQRT3 * wy / 3) / SUB_R);
+      const own = ownerOf(Q, R), o = ownerOf(w.Q, w.R);
+      if (own && o && (o.col !== own.col || o.row !== own.row)){
+        const t = lookup(o.col, o.row);
+        if (t && VARIATION[t] && !WATER_TERRAINS.has(t)) base = t;
+      }
+    }
+    if (.65 * _noise(x, y, 13, 1) + .35 * _noise(x, y, 6, 2) <= PATCH_CUT) return base;
+    const table = VARIATION[base] || { [base]: 1 };
+    const keys = Object.keys(table);
+    let total = 0;
+    for (const k of keys) total += table[k];
+    let roll = _patchRank(.7 * _noise(x, y, 26, 3) + .3 * _noise(x, y, 10, 4)) * total;
+    for (const k of keys){ roll -= table[k]; if (roll < 0) return k; }
+    return keys[keys.length - 1];
   }
 
   function canonicalSubhex(Q, R){ return null; }   // Phase D stub.
@@ -1638,7 +1687,7 @@
     exportOverrides, importOverrides,
     exportRegions, importRegions,
     exportLakes, importLakes,
-    proceduralTerrain, canonicalSubhex,
+    proceduralTerrain, canonicalSubhex, setParentTerrainLookup,
     VARIATION,
   };
 })();
