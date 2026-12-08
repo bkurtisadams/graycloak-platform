@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- battlesystem-board.html · v0.71.7 · [13.4] PARALYSIS APPLIED. A paralyzing attack against an army unit now immobilizes figures instead of only logging a note: a paralysis-only attack paralyzes the figures its D4-column HD covers (a fraction is a whole figure); a damaging touch-paralysis or paralysis-poison attack kills whole figures as usual, never leaves a Wound marker, and any part-figure of damage paralyzes one figure. Each figure saves vs Paralyzation [14.3]; failures get the paralysis status (duration and immunities referee-managed). Applied with the casualties, so Melee stays simultaneous. 1:1 targets remain referee-managed. -->
 <!-- battlesystem-board.html · v0.71.6 · TABLE 4 CONTACT −3. RULING (Kurt, 2026-12-08): every morale check made while any figure of the unit is in base contact with a level drainer, or with a creature it cannot possibly harm, takes Table 4's −3 (one −3, not one per condition). The end-of-Melee drain check uses that −3; [13.5]'s printed −2 is read as a misprint, matching the [4.2] spectre example. -->
 <!-- battlesystem-board.html · v0.71.5 · MULTIPLAYER HARDENING. Player commands are always validated and applied with rules enforced (withStrictRules — the referee's advisory toggle never relaxes a player's intent) and a player's board never runs advisory (the lost v0.70.3). networkStateForSides no longer ships the deployment snapshot or the kill ledger to players/spectators and scrubs illusion caster references and viewer records that point at omitted units. Resume offers the DM save or the player feed when the two are at different revisions or the DM save is missing, instead of locking the board. Commands carry their phase stage: a stale one is refused, a backlog replays oldest-first, and each command is claimed in a transaction so two GM boards cannot both resolve it. Presence reads estimated server timestamps (no Offline flicker on the heartbeat) and prunes old sessions. [4.4] Table 5: a unit ending the Melee Phase in base contact with undead checks morale (one check; a level drainer keeps its [13.5] −2). -->
 <!-- battlesystem-board.html · v0.71.0 · SHARED PLAYERS: persistent presence, per-tab heartbeat, visible assignments and advisory phase readiness. -->
@@ -20,7 +21,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battlesystem — Battlefield · v0.71.6</title>
+<title>Battlesystem — Battlefield · v0.71.7</title>
 <style>
   :root {
     --bg:#ece0c4; --panel:#f5eedb; --field:#a8b094; --field-edge:#6d735a; --ink:#2c2316; --ink-soft:#6e6047; --rule:#b6a682;
@@ -1177,7 +1178,7 @@
 
 <script type="module">
 
-const SIM_VERSION = '0.71.6';
+const SIM_VERSION = '0.71.7';
 import {
   BattlesystemCombat, CombatResultsTable, BattlesystemMorale, BattlesystemMovement, BattlesystemCavalry,
   BattlesystemEffects, BattlesystemActions, BattlesystemItems, BattlesystemSpells, BattlesystemIndividualCombat, BattlesystemAttackRoutines, BattlesystemMagicDefenses, BattlesystemCreatureDefenses, BattlesystemMagicMovement, BattlesystemInnateActions, BattlesystemSecondaryEffects, BattlesystemAerial, EFFECT_MODES, CHARACTER_ACTION_KINDS,
@@ -2290,7 +2291,7 @@ function magicResolveDefenseUse(u,entry,opts={},duration=null){
   return{handled:true,resolved:false,due:false,referee:true,profile:p};
 }
 function magicResolveStatus(caster,entry,geometry,target,targetMode,saveRes,opts={}){const kind=String(opts.statusEffect||'none');if(!MAGIC_STATUS_LABELS[kind])return{resolved:false,applied:0,due:0,lines:[]};let affected=Array.isArray(opts.affectedOverride)?opts.affectedOverride:[];if(!affected.length&&geometry&&geometry.shape!=='point')affected=magicAffectedFigures(geometry);else if(!affected.length&&targetMode==='target'&&target)affected=[{unitId:target.id,name:uName(target),count:isIndividual(target)?1:target.figures,figureIndexes:Array.from({length:target.figures},(_,i)=>i)}];else if(!affected.length)return{resolved:false,applied:0,due:0,lines:[]};let baseDuration=Number(opts.durationRounds);baseDuration=Number.isFinite(baseDuration)&&baseDuration>0?Math.round(baseDuration):null;let applied=0,due=0;const lines=[],resolvedDurations=[];for(const hit of affected){const u=state.units.find(v=>v.id===hit.unitId);if(!u)continue;const group=saveRes?.groups?.find(g=>g.unitId===u.id);if(saveRes?.type!=='none'&&(!group||group.scopeDue)){due+=hit.count;lines.push(`${uName(u)}: effect DUE`);continue;}const idx=magicStatusFailedIndexes(u,hit,group,saveRes?.type||'none');if(idx.length){let duration=baseDuration;if(kind==='charm'&&duration==null&&(isIndividual(u)||(legacyCommanderMode(u)&&idx.includes(0)))){const cb=isIndividual(u)?(/Commander$/.test(CHARACTER_ROLES[u.char?.role]||'')?cbFromCha(u.char?.cha):0):cbFromCha(u.cmdr?.cha);duration=Math.max(1,rollDie(4,opts.rng||Math.random)+(cb||0));}addMagicStatus(u,kind,entry?.name||MAGIC_STATUS_LABELS[kind],caster,idx,duration,opts.notes,{controlRangeIn:opts.rangeIn??geometry?.rangeIn});if(duration!=null)resolvedDurations.push(duration);applied+=idx.length;lines.push(`${uName(u)}: ${idx.length} ${MAGIC_STATUS_LABELS[kind].toLowerCase()}`);if(kind==='invisibility'&&!isIndividual(u)&&idx.length<(u.figures||0)){due++;lines.push(`${uName(u)}: partial invisibility requires separate invisible-figure placement/skirmish handling — rectangular unit split DUE [14.8]`);}if(kind==='massCharm'&&!isIndividual(u)&&idx.length<(u.figures||0)){due++;lines.push(`${uName(u)}: ${idx.length}/${u.figures} figures Mass Charmed — split movement/combat and possible self-fighting DUE [14.6A]`);}if(kind==='charm'&&!isIndividual(u)&&!legacyCommanderMode(u)){due++;lines.push(`${uName(u)}: ordinary Charm automation applies to a Unit Commander/individual; figure-level mass-counter control remains referee DUE [14.6A]`);}}else lines.push(`${uName(u)}: no failed saves`);}const reportedDuration=resolvedDurations.length&&resolvedDurations.every(x=>x===resolvedDurations[0])?resolvedDurations[0]:baseDuration;return{resolved:true,applied,due,kind,duration:reportedDuration,durations:resolvedDurations,lines};}
-function magicStatusSummaryHtml(u){const sts=magicStatusesOf(u).filter(st=>!(st.kind==='invisibility'&&st.brokenRound!=null));const ctrl=magicCharmControlText(u);if(!sts.length&&!ctrl)return'';const rows=sts.map(st=>{const n=st.figureIndexes.filter(i=>i<(u.figures||0)).length,d=st.remainingDuration==null?' · duration referee-managed':` · ${st.remainingDuration}r left`,ctl=st.controllerSide?` · control ${armyName(st.controllerSide)}`:'',cr=st.kind==='massCharm'&&st.controlRangeIn!=null?` · command CR ${fmt(st.controlRangeIn)}″`:'',inv=st.kind==='invisibility'?`${st.detectedSides?.length?` · STILL INVISIBLE · detected by ${st.detectedSides.join('/')}`:' · INVISIBLE · undetected'}${st.specialVariant?` · ${st.specialVariant} variant`:''}`:'',def=st.kind==='defense'&&st.defenseKey==='mirror-image'?` · ${st.duplicates} duplicate${st.duplicates===1?'':'s'}`:'';return `<div class="magic-active-line">${MAGIC_STATUS_GLYPHS[st.kind]||'✦'} ${esc(st.kind==='defense'&&st.defenseKey==='mirror-image'?'MIRROR IMAGE':MAGIC_STATUS_LABELS[st.kind]||st.kind)} · ${n}/${u.figures} fig${n===1?'':'s'}${def}${d}${ctl}${cr}${inv}</div>`;});if(ctrl&&!rows.some(x=>x.includes(esc(ctrl))))rows.push(`<div class="magic-active-line"><b>${esc(ctrl)}</b></div>`);return `<div class="magic-active-list"><b>Magic status [14.6–14.12]</b>${rows.join('')}</div>`;}
+function magicStatusSummaryHtml(u){const sts=magicStatusesOf(u).filter(st=>!(st.kind==='invisibility'&&st.brokenRound!=null));const ctrl=magicCharmControlText(u);if(!sts.length&&!ctrl)return'';const rows=sts.map(st=>{const n=st.figureIndexes.filter(i=>i<(u.figures||0)).length,d=st.remainingDuration==null?' · duration referee-managed':` · ${st.remainingDuration}r left`,ctl=st.controllerSide?` · control ${armyName(st.controllerSide)}`:'',cr=st.kind==='massCharm'&&st.controlRangeIn!=null?` · command CR ${fmt(st.controlRangeIn)}″`:'',inv=st.kind==='invisibility'?`${st.detectedSides?.length?` · STILL INVISIBLE · detected by ${st.detectedSides.join('/')}`:' · INVISIBLE · undetected'}${st.specialVariant?` · ${st.specialVariant} variant`:''}`:'',def=st.kind==='defense'&&st.defenseKey==='mirror-image'?` · ${st.duplicates} duplicate${st.duplicates===1?'':'s'}`:'';return `<div class="magic-active-line">${MAGIC_STATUS_GLYPHS[st.kind]||'✦'} ${esc(st.kind==='defense'&&st.defenseKey==='mirror-image'?'MIRROR IMAGE':MAGIC_STATUS_LABELS[st.kind]||st.kind)} · ${n}/${u.figures} fig${n===1?'':'s'}${def}${d}${ctl}${cr}${inv}${st.kind==='paralysis'&&st.casterId==null&&!state.net.player&&!state.net.spectate?` <button type="button" data-status-end="${escAttr(st.id)}" data-status-unit="${u.id}" title="End this paralysis (it wore off, was cured, or the figures are immune) [13.4]">End</button>`:''}</div>`;});if(ctrl&&!rows.some(x=>x.includes(esc(ctrl))))rows.push(`<div class="magic-active-line"><b>${esc(ctrl)}</b></div>`);return `<div class="magic-active-list"><b>Magic status [14.6–14.12]</b>${rows.join('')}</div>`;}
 const MAGIC_AOE_TABLE17 = Object.freeze({1:.5,2:1,3:1,4:4/3,5:5/3,6:2});
 function magicTable17Scale(adndIn) {                                  // [14.2] Table 17: source AD&D game-scale inches -> battlefield inches
   const n=Number(adndIn); if(!Number.isFinite(n)||n<=0)return 0;
@@ -4653,14 +4654,16 @@ function applyCreatureAttackEffects(att,def,r,weapon,eligible,{melee=false,poiso
     }
     if(melee&&ca.levelDrain&&total>0){total*=2;notes.push('level draining ×2 melee damage [13.5]');r._levelDrainDoubled=true;}
     if(sc.damage)notes.push(`${sc.damage>=0?'+':''}${sc.damage} CRT damage column shift [13.1]`);
-    if(ca.poison==='paralysis')notes.push('paralysis poison triggered; affected-figure saves/duration are referee-managed [13.2/13.4]');
-    else if(ca.paralysis==='touch')notes.push('touch paralysis triggered by damaging contact; saves/duration are referee-managed [13.4]');
+    if(ca.poison==='paralysis'&&total>0)notes.push('paralysis poison: no Wound marker — a part-figure of damage paralyzes one figure (save PPD) [13.2/13.4]');
+    else if(ca.paralysis==='touch'&&melee&&total>0)notes.push('touch paralysis: no Wound marker — a part-figure of damage paralyzes one figure (save PPD) [13.4]');
     if(!suppressAttackerEffects)notes.push(...secondaryEffectMassNotes(att,{hit:total>0,damage:total,attackKind:melee?'melee':'missile',weapon:usedName,attackName:usedName,contact:!!melee}));
     notes.push(...secondaryEffectMassNotes(def,{hit:false,damage:0,receivedDamage:total,attackKind:melee?'melee':'missile',weapon:usedName,contact:!!melee}));
     const response=creatureDamageResponseForAttack(def,tags);if(response&&total>0){const adjusted=creatureDamageResponseValue(total,response);if(adjusted==null){total=0;notes.push(`${creatureDefenseTagLabel(response.tag)} damage response is Special/referee — damage DUE`);}else{notes.push(`${creatureDefenseTagLabel(response.tag)} damage ${creatureDamageResponseSymbol(response.response)}: ${fmt(total)}→${fmt(adjusted)}`);total=adjusted;}}
   }
   const out=specialRecalc(def,r,total); out._specialNotes=notes; out._damageTags=tags;out._weaponGate=weaponGate;
-  if(paralysisHD){out._paralysisHD=paralysisHD;out._paralysisFigures=Math.min(def.figures,Math.ceil(paralysisHD/Math.max(0.01,hdPerFig(def))));}
+  if(paralysisHD){out._paralysisHD=paralysisHD;out._paralysisFigures=Math.min(def.figures,Math.ceil(paralysisHD/Math.max(0.01,hdPerFig(def))));out._paralysisMode='only';}
+  else if(weaponGate.ok&&total>0&&(ca.poison==='paralysis'||(ca.paralysis==='touch'&&melee)))out._paralysisMode='touch';
+  if(out._paralysisMode)out._paralysisSource=uName(att);
   return out;
 }
 function isMindless(u){ return !!creatureAbilities(u).mindless; }
@@ -9053,8 +9056,31 @@ function applyMagicCreationCasualties(def,r,att){
   if(idx.length)addMagicStatus(def,'cataleptic',`${uName(att)} illusion`,att,idx,null,'illusion killing damage produces catalepsy rather than actual casualties [14.10]');
   const woundOnly={...r,killed:0},gapFill=applyCasualties(def,woundOnly);if(idx.length)log('melee',`☾ ${esc(uName(def))}: ${idx.length} figure${idx.length===1?'':'s'} CATALEPTIC`,`${esc(uName(att))} is an ordinary illusion-created troop; figure-killing damage does not kill [14.10]`);return{gapFill,cataleptic:idx.length};
 }
+function endAttackParalysis(unitId, statusId) {                      // v0.71.7: the referee ends a [13.4] attack paralysis by hand
+  if(state.net.player||state.net.spectate)return false;
+  const u=state.units.find(v=>String(v.id)===String(unitId)),st=u&&magicStatusesOf(u).find(x=>x.id===statusId&&x.kind==='paralysis'&&x.casterId==null);if(!st)return false;
+  pushUndo('end-paralysis');u.magicState.statuses=magicStatusesOf(u).filter(x=>x!==st);
+  log('phase',`${esc(uName(u))}: paralysis ended`,`${st.figureIndexes.filter(i=>i<(u.figures||0)).length} figure(s) freed by the referee [13.4]`);renderAll();return true;
+}
+document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-status-end]');if(b)endAttackParalysis(b.dataset.statusUnit,b.dataset.statusEnd);});
+function paralysisOutcome(u, r) {                                    // v0.71.7 [13.4]: how many figures this result paralyzes, and whether it may leave a Wound marker
+  if(!r||!r._paralysisMode||isIndividual(u))return{count:0,noWound:false};
+  if(r._paralysisMode==='only')return{count:Math.max(0,Math.round(Number(r._paralysisFigures)||0)),noWound:true};
+  const total=Math.max(0,Number(r.totalDamage)||0),part=total-(Math.max(0,Number(r.killed)||0)*hdPerFig(u));
+  return{count:(r.wounds||part>1e-9)?1:0,noWound:true};                // any part-figure of damage paralyzes an entire figure
+}
+function applyAttackParalysis(u, count, source='') {                  // v0.71.7 [13.4]: one PPD save per figure [14.3]; duration is the monster description's
+  if(count<=0||u.figures<=0||isIndividual(u))return 0;
+  const held=magicIncapacitatedIndexes(u),free=Array.from({length:u.figures},(_,i)=>i).filter(i=>!held.has(i)).slice(0,count);if(!free.length)return 0;
+  const need=magicSaveTarget(u,'ppd'),rolls=[],fail=[];
+  for(const i of free){if(need==null){fail.push(i);continue;}const d=Math.floor(Math.random()*20)+1;rolls.push(d);if(d<need)fail.push(i);}
+  if(fail.length)addMagicStatus(u,'paralysis',`Paralysis${source?` (${source})`:''}`,null,fail,null,'[13.4] duration and immunities per the monster description — referee-managed');
+  log('melee',`\u2620 ${esc(uName(u))}: ${fail.length} of ${free.length} figure${free.length===1?'':'s'} PARALYZED`,`${source?esc(source)+' \u00b7 ':''}${need==null?'no Paralyzation save recorded':`save PPD ${need}+ \u00b7 rolled ${rolls.join(', ')}`} \u00b7 duration and immunities (elves vs ghouls, etc.) are the referee\u2019s [13.4]/[14.3]`);
+  return fail.length;
+}
 function applyCasualties(u, r, opts={}) {                            // [8.7] + OPEN gap filling [7.3]; v0.61.3.3 opts.victims = designated figure slots
   r=magicApplyMirrorImageCombatResult(u,r,'BATTLESYSTEM casualty damage');
+  const para=paralysisOutcome(u,r); if(para.noWound&&r.wounds)r={...r,wounds:0};   // v0.71.7 [13.4]: paralyzation attacks never cause wounds
   const beforeFigures=u.figures, beforeWounded=u.wounded||0, fe0=(!isIndividual(u)&&u.figures>0)?frontEdgeCenter(u):null;   // v0.61.4.3: losses come off the rear — the front line stays where it stood
   removeFigureCasualties(u, r.killed, opts.victims||null);
   if (r.wounds) {
@@ -9069,6 +9095,7 @@ function applyCasualties(u, r, opts={}) {                            // [8.7] + 
   if (fe0 && u.figures>0 && removed>0) { const fe1=frontEdgeCenter(u); if (Math.hypot(fe1.x-fe0.x,fe1.y-fe0.y)>1e-6) { u.x+=fe0.x-fe1.x; u.y+=fe0.y-fe1.y; } }   // v0.61.4.3: a lost rear rank never pulls the front out of contact
   reseatAnchoredFigures();                                            // v0.61.4.1: enemy wings follow this unit's re-shaped card
   u._lostThisAttack = removed + (r.wounds && removed===0 ? 0.01 : 0);
+  if(para.count)applyAttackParalysis(u,para.count,r._paralysisSource||'');
   return gapFill;
 }
 function moraleTriggers(u, source=null) {                                         // [4.4] Table 5
@@ -15373,6 +15400,25 @@ window.addEventListener('mousedown', e => {   // assign menu closes on any outsi
     t('[Table 4/13.5/v0.71.6] the end-of-Melee drain check is made at −3, not −2 or −5', new RegExp('level-draining.*need '+(plain-3)+',').test(($('#log')?.textContent||'').slice(n0)));
     setUnitCenter(D, centerPoint(A).x+30, centerPoint(A).y);
     t('[Table 4/v0.71.6] no penalty once contact is broken', runMoraleCheck(A,'test').currentMorale===plain);
+    Math.random=_r; applySnap(k); if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
+  // v0.71.7 [13.4] paralysis applied
+  (()=>{ const k=snap(), keepLog=$('#log')?.innerHTML||'', _r=Math.random;
+    const D=mkUnit('MEN_HF','B',12,40,40), G=mkUnit('GHOUL','A',12,10,10); state.units=[D,G]; state.setup=false; const hd=hdPerFig(D), need=magicSaveTarget(D,'ppd');
+    Math.random=()=>0;                                                 // every save rolls 1 and fails
+    applyCasualties(D,{killed:1,wounds:1,totalDamage:hd*1.5,_paralysisMode:'touch',_paralysisSource:'Ghouls'});
+    t('[13.4/v0.71.7] touch paralysis kills whole figures, leaves no Wound marker, and paralyzes one figure for the part-figure', D.figures===11 && (D.wounded||0)===0 && magicStatusIndexes(D,['paralysis']).size===(need==null||need>1?1:0));
+    applyCasualties(D,{killed:0,wounds:0,totalDamage:0,_paralysisMode:'only',_paralysisFigures:3,_paralysisSource:'Ghouls'});
+    t('[13.4/v0.71.7] a paralysis-only attack paralyzes the figures its HD covers, skipping those already held', D.figures===11 && magicStatusIndexes(D,['paralysis']).size===4);
+    Math.random=()=>0.999;                                             // every save rolls 20 and passes
+    applyCasualties(D,{killed:0,wounds:0,totalDamage:0,_paralysisMode:'only',_paralysisFigures:2,_paralysisSource:'Ghouls'});
+    t('[13.4/14.3/v0.71.7] a figure that makes its Paralyzation save is not paralyzed', magicStatusIndexes(D,['paralysis']).size===4);
+    applyCasualties(D,{killed:1,wounds:0,totalDamage:hd});
+    { const st=magicStatusesOf(D).find(x=>x.kind==='paralysis'), n=magicStatusesOf(D).length;
+      t('[13.4/v0.71.7] the referee can end an attack paralysis from the unit sheet', /data-status-end/.test(magicStatusSummaryHtml(D)) && endAttackParalysis(D.id,st.id)===true && magicStatusesOf(D).length===n-1); state.undoStack.pop(); }
+    t('[13.4/v0.71.7] an ordinary attack paralyzes nothing', D.figures===10 && magicStatusIndexes(D,['paralysis']).size<=4);
+    G.facing=180; D.facing=0; setUnitCenter(D, centerPoint(G).x, centerPoint(G).y+unitRect(G).h/2+unitRect(D).h/2);
+    const base=BattlesystemCombat.processCasualties({hitDice:hd},hd*0.5), out=applyCreatureAttackEffects(G,D,{...base,totalAttackRoll:10,numberOfAttacks:1},{damageDice:'D6',numberOfDice:1,damageModifier:0},4,{melee:true});
+    t('[13.4/v0.71.7] a damaging Ghoul melee result is marked as touch paralysis', out._paralysisMode==='touch' && paralysisOutcome(D,out).count===1);
     Math.random=_r; applySnap(k); if($('#log'))$('#log').innerHTML=keepLog; syncLogCount(); })();
   // v0.70.2 hero-vs-unit contact reach
   (()=>{ const units0=state.units, su=state.setup, ph=state.phaseIdx, en=state.enforce;
