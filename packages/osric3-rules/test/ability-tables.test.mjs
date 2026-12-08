@@ -14,6 +14,7 @@ test('exceptional Strength combat bands are centralized', () => {
   assert.deepEqual(getStrengthCombatProfile(18), { hitAdjustment: 1, damageAdjustment: 2, exceptionalBand: 'none' });
   assert.deepEqual(getStrengthCombatProfile(18, 1), { hitAdjustment: 1, damageAdjustment: 3, exceptionalBand: '01-50' });
   assert.deepEqual(getStrengthCombatProfile(18, 100), { hitAdjustment: 3, damageAdjustment: 6, exceptionalBand: '00' });
+  assert.deepEqual(getStrengthCombatProfile(19), { hitAdjustment: 3, damageAdjustment: 6, exceptionalBand: 'none' });
 });
 
 test('Intelligence and Wisdom profiles expose safe audited fields', () => {

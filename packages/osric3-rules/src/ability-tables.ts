@@ -55,6 +55,8 @@ function score3To18(score: number): number {
 }
 
 export function getStrengthCombatProfile(score: number, exceptionalPercentile = 0): StrengthCombatProfile {
+  // OSRIC 3.0 Table 1.1.2a ends at 19: +3 to hit, +6 damage (the same as 18/00). Scores above 19 use that row.
+  if (Number.isFinite(score) && Math.floor(score) >= 19) return { hitAdjustment: 3, damageAdjustment: 6, exceptionalBand: 'none' };
   const value = score3To18(score);
   if (value < 4) return { hitAdjustment: -3, damageAdjustment: -1, exceptionalBand: 'none' };
   if (value < 6) return { hitAdjustment: -2, damageAdjustment: -1, exceptionalBand: 'none' };
