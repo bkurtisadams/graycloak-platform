@@ -267,11 +267,21 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=027eeaa5"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
-<script src="adnd-road.js?v=2f2f2dfd"></script>
+<script src="adnd-road.js?v=1ff50ef9"></script>
+<script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
+<script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
+<script src="osric-dungeon-data.js?v=28603f16"></script>
+<script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
+<script src="osric-dungeon.js?v=ad7c51a7"></script>
+<script src="adnd-dungeon.js?v=54bf0cfc"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
+// adnd-game.html v0.22.0 — 2026-12-07
+// v0.22.0: random OSRIC dungeons (adnd-dungeon.js, osric-dungeon.js): a generated level is a dark scene you walk,
+//          light and fight in — walls, doors, secret doors, stairs (deeper levels made when first reached), each room's
+//          monsters and treasure; searching a room finds hidden treasure. GM test entry from the road east of Hommlet.
 // adnd-game.html v0.21.0 — 2026-12-07
 // v0.21.0: one Character window with Sheet and Inventory tabs (C, I; GM-approved mockup). The sheet shows what each
 //          ability does, AC three ways, to-hit, move and why, a weapons table and the saves. The inventory lists
@@ -575,8 +585,8 @@ async function loadScene(sc,lv){
   const R=RAW[sc];SC=sc;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
   if(R.levels){
     const L=R.levels.find(x=>x.id===lv)||R.levels.find(x=>x.id===SCENES[sc].start.level)||R.levels[0];LV=L.id;
-    S={cols:R.cols,rows:R.rows,ftPerSquare:R.ftPerSquare,walls:L.walls,doors:L.doors,lights:L.lights,image:L.image,dark:L.dark,stairs:R.stairs.filter(t=>t.levels.includes(L.id))};
-    ROOM=null;ROOFS=null;PLACES=(sc==='abbey'?ABBEY_PLACES:MOATHOUSE_PLACES).filter(p=>!p.level||p.level===LV);
+    S={cols:R.cols,rows:R.rows,ftPerSquare:R.ftPerSquare,walls:L.walls,doors:L.doors,lights:L.lights,image:L.image,dark:L.dark,stairs:R.stairs.filter(t=>t.own?t.own===L.id:t.levels.includes(L.id))};
+    ROOM=null;ROOFS=null;PLACES=(SCENES[sc].places||(sc==='abbey'?ABBEY_PLACES:MOATHOUSE_PLACES)).filter(p=>!p.level||p.level===LV);
     if(R.rooms){S.rooms=R.rooms;ROOM=new Int16Array(S.cols*S.rows);let ri=0;R.rooms.rle.forEach(([v,n])=>{ROOM.fill(v,ri,ri+n);ri+=n;});
       if(R.rooms.groups){const ids=new Set(ROOM);ids.forEach(i=>{if(!i)return;const g=R.rooms.groups.find(a=>a.includes(i));GROUPS[i]=new Set(g||[i]);});}}
     if(R.roofs)ROOFS=await loadImg(R.roofs).catch(()=>null);
@@ -593,7 +603,7 @@ async function loadScene(sc,lv){
   IMG=await loadImg(S.image);
   $('mm-cap').textContent=SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:'')+' · 3⅓ ft spaces';
   buildRegions();EXPL=lj(explKey())||{};
-  await loadFoes();loadLoot();ensureLoot();
+  await loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
 }
 // Explored rooms: each dungeon level's rooms come from flood-filling its walls and doors; the maps show only rooms entered.
 let REG=null,EXPL={},explImg=null;
@@ -1057,6 +1067,7 @@ let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
 async function takeStairs(t){
+  if(t.dungeon&&window.ADNDDungeon){await ADNDDungeon.takeStairs(t);return;}
   const to=t.levels.find(l=>l!==LV),up=lvElev(to)>lvElev(LV);
   await loadScene(SC,to);buildSegs();stairHold=true;savePos();addMinutes(CUR,1);placeParty();
   nar(up?'You climb the stairs.':'You go down the stairs'+(S.dark?' into darkness.':'.'));logl('Stairs to the '+(SCENES[SC].levelNames[to]||to).toLowerCase()+'.');
@@ -1201,23 +1212,28 @@ function doSearch(){
   addMinutes(CUR,10);const elf=/elf/i.test(CUR.race||''),need=elf?2:1;let hit=null;
   S.doors.forEach(d=>{if(!hiddenDoor(d))return;const [mx,my]=doorMid(d);if(Math.hypot(mx-tok.x,my-tok.y)>2.6)return;const r=1+Math.floor(Math.random()*6);
     logl('Search for hidden doors: d6 <b>'+r+'</b>, need '+need+' or less.');if(r<=need){found[secretKey(d)]=1;sj(foundKey(),found);hit=d;}});
+  const tr=window.ADNDDungeon?ADNDDungeon.search():'';
   if(hit){nar('Your fingers find a seam in the stonework — a hidden door!');buildSegs();}
-  else nar('You search the area carefully for a turn. You find nothing out of the ordinary.');
+  if(tr)nar(tr);
+  if(!hit&&!tr)nar('You search the area carefully for a turn. You find nothing out of the ordinary.');
   logl('Searched: 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g);
 }
 function leaveTown(p){
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
   if(recovering()){recoveringWin();return;}
   if(SC==='moathouse'){travelTo('hommlet',{x:95.5,y:50.5},'You follow the overgrown track back west to Hommlet.');return;}
+  if(SC==='dungeon'){travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.');return;}
   if(SC==='abbey'){travelTo('hommlet',{x:95.5,y:50.5},'You leave the abbey and take the forest paths west, out of the Gnarley and back along the road to Hommlet.');return;}
   winShell('The road east','Where are you headed?',
     '<div class="row"><span class="nm"><b>The ruined moathouse</b><br><span style="font-size:13px;color:var(--tx3)">A rutted track east into the marsh. About an hour on foot. Folk say bandits use it now.</span></span><button class="buy" id="go-mh">Go</button></div>'+
     '<div class="row"><span class="nm"><b>The old abbey</b><br><span style="font-size:13px;color:var(--tx3)">About 60 miles east, in the Gnarley Forest — two or three days on foot, by road and then forest trails. Deserted since the bandits there were driven out, years ago.</span></span><button class="buy" id="go-ab">Go</button></div>'+
+    (isGM()&&window.ADNDDungeon?'<div class="row"><span class="nm"><b>A random dungeon</b> <span style="font-size:12px;color:var(--gm,#c9a0e8)">GM test</span><br><span style="font-size:13px;color:var(--tx3)">OSRIC GMG 2.7, seeded'+(ADNDDungeon.cfgOf(CUR)?' — yours is seed '+ESC(ADNDDungeon.cfgOf(CUR).seed):'')+'.</span><br><label style="font-size:13px;color:var(--tx3)">Seed <input id="dg-seed" value="'+ESC((ADNDDungeon.cfgOf(CUR)||{}).seed||Math.random().toString(36).slice(2,8))+'" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:2px 5px;font:inherit"></label> <label style="font-size:13px;color:var(--tx3)">Start <select id="dg-start" style="background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;font:inherit"><option value="random">D-1 roll</option><option value="1">Area I</option><option value="2">Area II</option><option value="3">Area III</option><option value="4">Area IV</option><option value="5">Area V</option><option value="6">Area VI</option><option value="room">D-2 room</option></select></label></span><button class="buy" id="go-dg">Go</button></div>':'')+
     '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">Travel the Flanaess hex by hex.</span></span><button class="buy" id="go-map">Open</button></div>',
     '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
   $('go-mh').onclick=()=>{closeWin();travelTo('moathouse',SCENES.moathouse.start,'You take the track east into the marsh. After an hour the moathouse rises out of the reeds, its walls black with moss.');};
   $('go-ab').onclick=()=>{closeWin();const n=Math.ceil(tripDays(SCENES.abbey.miles,SCENES.abbey.terrain,Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10))));
     travelTo('abbey',SCENES.abbey.start,'You take the road east and then forest paths deep into the Gnarley. On the '+(['first','second','third','fourth','fifth','sixth','seventh'][n-1]||n+'th')+' day the abbey’s grey walls show through the trees.');};
+  if($('go-dg'))$('go-dg').onclick=()=>{const s=($('dg-seed').value||'').trim()||'1';closeWin();ADNDDungeon.begin({seed:s,start:$('dg-start').value});};
   $('go-map').onclick=()=>{shortTermStayBehind();nar('You take the road east out of Hommlet.');if(typeof ADNDWhere!=='undefined')ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
 }
 // Hirelings taken on for a few days nearby won't go far: they stay in Hommlet and leave your service.
@@ -1240,7 +1256,7 @@ async function travelTo(sc,at,text){
   const mins=miles?Math.round(tripDays(miles,far.terrain,slow)*1440):Math.round(60*baseMove()/Math.max(1,slow));
   addMinutes(CUR,mins);if(mins>=1440)restSpells();savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' ('+(mins>=2880?(Math.round(mins/720)/2)+' days':mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(miles?(slow<12?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):''):mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
   if(sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
-  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
+  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
   resize();hud();
 }
 
@@ -2010,7 +2026,7 @@ function swapBar(on){
     bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
       '<span style="width:16px"></span><button class="wide" data-cact="end">End turn <span style="color:var(--tx3);font-family:Alegreya,serif">· Space</span></button>';
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
-  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
+  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':SC==='dungeon'?'Climb out':'Walk back to Hommlet';$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
     $('leave-btn').textContent=SC==='road'?'Continue the journey':SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
     $('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}
   renderWield();barState();
@@ -2580,7 +2596,7 @@ const lootKey=()=>'gcc-loot-'+SC+'-'+CUR._id;
 let LOOT=[];
 function loadLoot(){LOOT=lj(lootKey())||[];}
 function saveLoot(){sj(lootKey(),LOOT);}
-function lootHere(){return LOOT.filter(c=>(c.level||null)===(LV||null)&&!isEmptyLoot(c));}
+function lootHere(){return LOOT.filter(c=>(c.level||null)===(LV||null)&&!isEmptyLoot(c)&&!(c.hidden&&!c.found));}
 function isEmptyLoot(c){return ADNDTreasure.coinCount(c)===0&&!(c.items||[]).length;}
 function addLoot(id,x,y,name,kind,specs){
   if(LOOT.some(c=>c.id===id))return null;
@@ -3291,7 +3307,9 @@ async function enterWorld(id){
   if(outdoors(c)){location.href='greyhawk-map.html';return;}
   CUR=c;gearSetup(CUR);show('world');loadRet();
   history.replaceState(null,'',location.pathname+'?enter=1');
-  CB=null;const sc=whereOf(c),pos=posOf(c,sc);
+  CB=null;
+  if(window.ADNDDungeon&&ADNDDungeon.cfgOf(c)){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);}}
+  const sc=whereOf(c),pos=posOf(c,sc);
   try{await loadScene(sc,pos&&pos.level);}catch(e){toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
   if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}
@@ -3299,7 +3317,7 @@ async function enterWorld(id){
   follow=true;lastBldg=bldgAt(tok.x,tok.y);placeParty();
   const saved=lj('gcc-feed-'+c._id);FEED.local=saved&&saved.local||[];FEED.log=saved&&saved.log||[];FEED.party=[];
   const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
-  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
+  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
   resize();hud();renderFeed();
   PTY.char=null;ptyCheck();henchLoad();
 }
@@ -3892,7 +3910,7 @@ async function gmJump(sc,lv){
   if(!st.level||st.level===LV)at=[st.x,st.y];else{const t=S.stairs[0];if(t)at=[t.x+t.w/2,t.y+t.h/2];}
   if(!at)at=[S.cols/2,S.rows/2];tok.x=cc(ci(at[0]));tok.y=cc(ci(at[1]));stairHold=true;
   visCache=null;lightVis=[];lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();savePos();
-  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
+  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
   resize();hud();gmLog('teleported to '+ESC(SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:''))+'.');
 }
 

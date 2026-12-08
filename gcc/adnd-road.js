@@ -1,4 +1,5 @@
-// adnd-road.js v0.3.3 - 2026-12-07
+// adnd-road.js v0.3.4 - 2026-12-07
+// v0.3.4: statBlock(osricId) — the game's stat block for an OSRIC bestiary entry, for random dungeons (adnd-dungeon.js).
 // v0.3.3: on a road (patrolled country) a war band of 10+ dice is cut to a tenth of the dice (20d10 → 2d10).
 // v0.3.2: fights the OSRIC stat block the world map rolled (osricId from the ch. 9 tables), not a name search.
 // v0.3.1: time spent at the site is what this page adds to the clock, not the clock's difference (a party's later
@@ -407,5 +408,6 @@
     '#road-card .rc-n{font-size:12px;color:#8f8066;line-height:1.45}';
   document.head.appendChild(css);
 
-  window.ADNDRoad = { pending: load, begin, leave, afterCombat, fell, KEY, RES };
+  const statBlock = (osricId, r) => monsterFor({ osricId }, r || Math.random);
+  window.ADNDRoad = { pending: load, begin, leave, afterCombat, fell, statBlock, KEY, RES };
 })();
