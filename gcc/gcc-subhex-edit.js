@@ -1,3 +1,8 @@
+// gcc-subhex-edit.js v0.4.0 — 2026-12-08
+// v0.4.0: Paths — drag the line anywhere, not just on a point, and it bends: the further the pull, the longer the
+//         stretch of the path that swings out to meet it (before, one point moved and left a spike). Pressing on a
+//         cell beside the line grabs it too.
+//
 // gcc-subhex-edit.js v0.3.0 — 2026-12-08
 // v0.3.0: Paths — the 30-mile roads and trails in view are listed and can be clicked on the map; "Edit at 3 miles"
 //         turns one into a subhex path with points to drag (greyhawk-map.html GHRoads.takeOver).
@@ -47,6 +52,7 @@
   function stagePt(Q, R){ const c = SD().subhexSvgCenter(Q, R); return mapToStage(c.x, c.y); }
   function parentTerrainOf(Q, R){ const o = SD().ownerOf(Q, R); return o ? getHexTerrain(o.col, o.row) : null; }
   function subAt(Q, R){ return SD().getSubhex(Q, R, parentTerrainOf(Q, R)); }
+  function hexDist(a, b){ return (Math.abs(a.Q - b.Q) + Math.abs(a.R - b.R) + Math.abs(a.Q + a.R - b.Q - b.R)) / 2; }
   function parentLabel(Q, R){ const o = SD().ownerOf(Q, R); return o ? hexIdStr(o.col, o.row) : '?'; }
   function brushCells(c){
     const r = BRUSH_RADIUS[S.brush] || 0, out = [];
@@ -128,7 +134,7 @@
         <div class="hs-hint">${mode === 'draw' ? 'Click cells to carry it on from its end (Esc to stop).'
           : mode === 'split' ? 'Click the cell where it should be cut (Esc to cancel).'
           : mode === 'join' ? 'Click a path whose end meets an end of this one (Esc to cancel).'
-          : 'Drag a gold point to move it — the line re-forms through the new cell. Drag from an end point to draw on. Ctrl+Z steps back.'}</div>
+          : 'Drag the line anywhere to bend it — the further you pull, the wider the bend. Drag from an end point to draw on. Ctrl+Z steps back.'}</div>
       </div>`;
     }
     const GR = window.GHRoads, wlist = GR ? GR.inView(viewBox()) : [], winfo = S.world && GR ? GR.info(S.world) : null;
@@ -137,7 +143,7 @@
       <div class="hs-card">
         <div class="hs-card-title"><b>${esc(winfo.name)}</b><span>30-mile ${winfo.kind} · ${winfo.hexes} hexes · drawn from the 30-mile map</span></div>
         <button type="button" class="hs-btn hs-wide on" data-hs-takeover>Edit at 3 miles</button>
-        <div class="hs-hint">Makes this ${winfo.kind} a subhex path along the line you see, with gold points to drag around the terrain. Other roads and trails through the same hexes come with it. Ctrl+Z steps back.</div>
+        <div class="hs-hint">Makes this ${winfo.kind} a subhex path along the line you see, that you can drag around the terrain. ${winfo.kind === 'river' ? 'Other rivers through the same hexes come with it, and its bridges and fords are set on the subhexes where it crosses.' : 'Other roads and trails through the same hexes come with it.'} Ctrl+Z steps back.</div>
       </div>`;
     }
     const worldList = wlist.length ? `
@@ -249,7 +255,7 @@
     try { id = GHRoads.takeOver(name); } finally { if (L && L.endStep) L.endStep(); }
     if (!id){ toast(`${name} is already drawn from subhex paths here`); S.world = null; render(); return; }
     S.world = null; S.path = id; S.pathMode = null;
-    toast(`${name} can now be dragged — pull a gold point around the terrain`);
+    toast(`${name} can now be dragged — pull the line around the terrain`);
     render();
   }
   function newPath(kind){
@@ -476,7 +482,12 @@
     else if (S.tab === 'paths'){
       const p = S.path && SP().getPath(S.path);
       if (p && !S.pathMode){
-        const i = p.cells.findIndex(x => same(x, c));
+        let i = p.cells.findIndex(x => same(x, c));
+        if (i < 0){
+          // beside the line: grab the nearest point of it (not an end)
+          const near = p.cells.findIndex((x, n) => n > 0 && n < p.cells.length - 1 && hexDist(x, c) === 1);
+          if (near > 0){ S.drag.mode = 'move'; S.drag.index = near; }
+        }
         if (i === p.cells.length - 1){ S.drag.mode = 'extend'; holdStep(); }
         else if (i === 0 && p.cells.length > 1){ S.drag.mode = 'prepend'; holdStep(); }
         else if (i > 0) S.drag.mode = 'move', S.drag.index = i;
@@ -494,11 +505,13 @@
     if (d.mode === 'extend'){ extendTo(c); drawOverlay(); }
     else if (d.mode === 'prepend'){ prependTo(c); drawOverlay(); }
     else if (d.mode === 'move'){
+      // The pull bends a stretch of the path: it leaves the line `reach` points either side of the grabbed one and
+      // runs straight to the pointer and back, so a longer pull makes a wider bend.
       const p = SP().getPath(S.path), i = d.index, cells = p.cells;
-      const before = cells.slice(0, i), after = cells.slice(i + 1);
-      let mid = before.length ? SP().hexLine(before[before.length - 1], c).slice(1) : [c];
-      if (after.length) mid = mid.concat(SP().hexLine(c, after[0]).slice(1, -1));
-      d.ghost = before.concat(mid, after); d.target = c;
+      const reach = Math.max(1, Math.round(hexDist(cells[i], c) * 1.5));
+      const a = Math.max(0, i - reach), b = Math.min(cells.length - 1, i + reach);
+      const mid = SP().hexLine(cells[a], c).slice(1).concat(SP().hexLine(c, cells[b]).slice(1, -1));
+      d.ghost = cells.slice(0, a + 1).concat(mid, cells.slice(b)); d.target = c; d.span = [a + 1, b - 1]; d.mid = mid;
       drawOverlay();
     }
   }
@@ -507,7 +520,10 @@
     const d = S.drag; S.drag = null;
     if (S.stroke){ S.stroke = null; clearTimeout(S.flushT); S.flushT = null; if (S.fog){ if (window.GCCFog) GCCFog.flush(); } else SD().flushOverrides(); }
     if (S.held){ S.held = false; if (window.GCCMapLayers && GCCMapLayers.endStep) GCCMapLayers.endStep(); }
-    if (d && d.mode === 'move' && d.target){ label2('Move a point'); SP().moveCell(S.path, d.index, d.target.Q, d.target.R); }
+    if (d && d.mode === 'move' && d.target && d.mid){
+      label2('Bend the path');
+      if (!SP().replaceSpan(S.path, d.span[0], d.span[1], d.mid)) SP().moveCell(S.path, d.index, d.target.Q, d.target.R);
+    }
     if (d && S.tab === 'paths' && !d.moved) pathClick(d.start);
     if (d && d.moved && S.tab === 'paths') setTimeout(render, 0);
     drawOverlay();

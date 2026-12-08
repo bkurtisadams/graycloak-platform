@@ -1,4 +1,8 @@
-// gcc-subhex-paths.js v2.8.0 — 2026-12-06
+// gcc-subhex-paths.js v2.8.1 — 2026-12-08
+// v2.8.1: fix — subhexBoundaryInfo counted only 'road' (and the retired 'track') as a road over a 30-mile hex edge, so
+//         a subhex TRAIL gave 30-mile journeys no road speed. Trails count now, and the result says which it is
+//         (roadKind: 'road' | 'trail') so a trail keeps a trail's speed.
+// v2.8.0 — 2026-12-06
 // v2.8.0: deleting a published path leaves a tombstone; Publish deletes the cloud doc (getTombstones/clearTombstones).
 // v2.7.0 — 2026-12-06
 // v2.7.0: replaceAllFromBundle(paths) — players load the GM's published subhex copy.
@@ -833,7 +837,7 @@
     const NEIGHBORS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
     const ownedA = window.GCCSubhexData.ownedByParent(parentColA, parentRowA);
     const CROSSING_KINDS = new Set(['bridge','ford','ferry','crossroads']);
-    let hasRoad = false, hasRiver = false;
+    let hasRoad = false, hasRiver = false, roadKind = null;
     let representativeCell = null;
     let roadCell = null;
     // Track every cell on either side of the boundary that touches a
@@ -863,8 +867,9 @@
         for (const p of atC){
           if (!atN.some(p2 => p2.id === p.id)) continue;
           // p crosses the parent boundary at this cell pair.
-          if (p.kind === 'road' || p.kind === 'track'){
+          if (p.kind === 'road' || p.kind === 'trail' || p.kind === 'track'){
             hasRoad = true;
+            if (p.kind === 'road') roadKind = 'road'; else if (!roadKind) roadKind = 'trail';
             roadCell = c;
           } else if (p.kind === 'river' || p.kind === 'stream'){
             hasRiver = true;
@@ -900,7 +905,7 @@
     // computation for the no-data case.
     const cell = roadCell || representativeCell
       || boundaryCellBetweenParents(parentColA, parentRowA, parentColB, parentRowB);
-    return { hasData: true, boundaryCell: cell, hasRoad, hasRiver, crossing };
+    return { hasData: true, boundaryCell: cell, hasRoad, hasRiver, roadKind, crossing };
   }
 
   // Pick the subhex cell on parent A whose center is geometrically

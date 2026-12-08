@@ -1,3 +1,9 @@
+// gcc-paths.js v0.15.0 — 2026-12-08
+// v0.15.0: half-edited edges. Where only ONE of the two hexes has subhex roads (or rivers) and no subhex path of that
+// kind runs over their shared edge, the 30-mile line decides — it is still drawn up to that edge, and it is the only
+// record of what crosses it. (Before, such an edge read as no road / no river, so taking one road over at 3 miles
+// cost its neighbours their road speed.) An edge with BOTH hexes subhex-edited is still the subhex layer's alone.
+//
 // gcc-paths.js v0.14.0 — 2026-12-07
 // v0.14.0: each kind on its own, nothing locked. Rivers give way to subhex rivers, roads to subhex roads/trails
 // (parentHasSubhexKind / edgeIsSubhexKind); travel uses the same test. The 30-mile lines are editable everywhere.
@@ -233,6 +239,9 @@
   function _edgeIsSubhexKind(colA, rowA, colB, rowB, kind){
     return _parentHasSubhexKind(colA, rowA, kind) || _parentHasSubhexKind(colB, rowB, kind);
   }
+  function _edgeIsHalfSubhex(colA, rowA, colB, rowB, kind){
+    return _parentHasSubhexKind(colA, rowA, kind) !== _parentHasSubhexKind(colB, rowB, kind);
+  }
 
   function neighborAcross(col, row, edge){
     const off = (col % 2 === 0) ? NEIGHBOR_OFFSETS.even : NEIGHBOR_OFFSETS.odd;
@@ -387,6 +396,7 @@
     return {
       hasRiver: !!info.hasRiver,
       hasRoad:  !!info.hasRoad,
+      roadKind: info.roadKind || null,
       tier,
       riverName: name,
       crossing: info.crossing || null,
@@ -417,6 +427,7 @@
     if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'river')){
       const view = _subhexEdgeView(colA, rowA, colB, rowB);
       if (!view || !view.hasRiver){
+        if (_edgeIsHalfSubhex(colA, rowA, colB, rowB, 'river')) return _parentRiverInfo(colA, rowA, colB, rowB);
         return { blocks: false, river: null, crossing: null };
       }
       const tier = view.tier || 'river';
@@ -438,6 +449,9 @@
       return { blocks: !crossing, river, crossing };
     }
     // Parent-canonical path (no subhex authoring on either side).
+    return _parentRiverInfo(colA, rowA, colB, rowB);
+  }
+  function _parentRiverInfo(colA, rowA, colB, rowB){
     const river = _riverOnEdge(colA, rowA, colB, rowB);
     if (!river) return { blocks: false, river: null, crossing: null };
     const crossing = edgeFeaturesAt(colA, rowA, colB, rowB)
@@ -616,8 +630,8 @@
       }
       // Subhex-canonical but no crossing on this edge — do NOT fall
       // back to parent. Per design Q3: a parent with subhex authoring
-      // hides parent-layer data entirely.
-      return null;
+      // hides parent-layer data entirely. (v0.15.0: except a half-edited edge no subhex river runs over.)
+      if (!(_edgeIsHalfSubhex(colA, rowA, colB, rowB, 'river') && !(view && view.hasRiver))) return null;
     }
     const pc = crossingAt(colA, rowA, colB, rowB);
     if (pc){
@@ -641,11 +655,12 @@
     const isHard = t && t.difficulty && t.difficulty !== 'normal';
     if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'road')){
       const view = _subhexEdgeView(colA, rowA, colB, rowB);
-      if (!view || !view.hasRoad) return 1.0;
-      // Subhex layer doesn't currently distinguish road vs trail at
-      // this query point — pick conservative road bonus on easy
-      // terrain, track bonus on hard. Same as v0.5+ behavior.
-      return isHard ? 1.2 : 1.5;
+      if (view && view.hasRoad){
+        // A subhex trail keeps a trail's speed (v0.15.0); a road is a
+        // road on easy ground and no better than a track on hard.
+        return (view.roadKind === 'trail' || isHard) ? 1.2 : 1.5;
+      }
+      if (!_edgeIsHalfSubhex(colA, rowA, colB, rowB, 'road')) return 1.0;
     }
     // Parent-canonical.
     const road = _roadOnEdge(colA, rowA, colB, rowB);

@@ -3570,14 +3570,28 @@ function chaikin(pts){
 const ROUTE_W = { clear: 1, plains: 1, barrens: 1.4, desert: 1.6, hills: 1.7, forest: 2.2, hardwood: 2.2, conifer: 2.4, jungle: 3.2, forest_hills: 3.2, swamp: 7, mountains: 9 };
 const routeCache = new Map(), routeGround = new Map(), routeAnchors = new Map();
 let worldRoadAt = new Map();   // 'Q,R' -> road name, for the lines drawn from the 30-mile map
+let worldRiverAt = new Map();  // 'Q,R' -> river name, likewise
 window.addEventListener('gcc-subhex-changed', () => { routeCache.clear(); routeGround.clear(); routeAnchors.clear(); });
 window.addEventListener('gcc-map-layers-changed', () => { routeCache.clear(); routeGround.clear(); routeAnchors.clear(); });
+function routeSwell(x, y, wl, k){
+  const h = (ix, iy) => { let v = Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(k, 83492791); v = Math.imul(v ^ (v >>> 13), 1274126177); return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
+  x /= wl; y /= wl;
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = h(x0, y0), b = h(x0 + 1, y0), c = h(x0, y0 + 1), d = h(x0 + 1, y0 + 1);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
 function routeGroundAt(Q, R){
   const k = Q + ',' + R; let g = routeGround.get(k);
   if (g === undefined){
     const SD = window.GCCSubhexData, o = SD.ownerOf(Q, R);
     if (!o) g = null;
-    else { const t = (SD.getSubhex(Q, R, getHexTerrain(o.col, o.row)) || {}).terrain; g = { w: String(t || '').startsWith('water') ? 40 : (ROUTE_W[t] || 2), hex: o.col + ',' + o.row }; }
+    else {
+      // Open country is not perfectly even: a slow swell in the going makes a road curve a little, where the weights
+      // alone would draw a ruled line across a plain.
+      const t = (SD.getSubhex(Q, R, getHexTerrain(o.col, o.row)) || {}).terrain, wet = String(t || '').startsWith('water');
+      const x = 1.5 * Q, y = 1.7320508 * (R + Q / 2), n = routeSwell(x, y, 7, 11) * .7 + routeSwell(x, y, 3.4, 23) * .3;
+      g = { w: wet ? 40 : (ROUTE_W[t] || 2) * (.75 + .9 * n), hex: o.col + ',' + o.row };
+    }
     routeGround.set(k, g);
   }
   return g;
@@ -3635,6 +3649,23 @@ function routeHexToHex(a, b){
   if (!mid) return routeCells(A, B);
   return routeCells(A, mid).concat(routeCells(mid, B).slice(1));
 }
+// The subhexes under a drawn line (stage points), each next to the last. Rivers keep their own winding line
+// (meander); this is how one is read off for picking and for taking it over at 3 miles.
+function cellsAlong(pts){
+  const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths, out = [];
+  const push = c => {
+    const l = out[out.length - 1];
+    if (l && l.Q === c.Q && l.R === c.R) return;
+    if (l && SP && SP.hexLine && (Math.abs(l.Q - c.Q) + Math.abs(l.R - c.R) + Math.abs(l.Q + l.R - c.Q - c.R)) / 2 > 1) SP.hexLine(l, c).slice(1, -1).forEach(x => out.push({ Q: x.Q, R: x.R }));
+    out.push({ Q: c.Q, R: c.R });
+  };
+  for (let i = 0; i < pts.length; i++){
+    if (!i){ const m = stageToMap(pts[0].x, pts[0].y); push(SD.svgToAxial(m.x, m.y)); continue; }
+    const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / .7));
+    for (let k = 1; k <= n; k++){ const m = stageToMap(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n); push(SD.svgToAxial(m.x, m.y)); }
+  }
+  return out;
+}
 // A drawn run of a 30-mile road (points in map units: hex centres, or where it meets a subhex road) as subhexes.
 function routeRun(pts){
   const SD = window.GCCSubhexData;
@@ -3653,45 +3684,79 @@ function routeRun(pts){
   return cells;
 }
 window.GHRoads = {
-  // The 30-mile road or trail drawn through this subhex (or beside it), if any.
+  // The 30-mile road, trail or river drawn through this subhex (or beside it), if any.
   at(c){
-    const hit = worldRoadAt.get(c.Q + ',' + c.R); if (hit) return hit;
-    for (const [dq, dr] of [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]){ const n = worldRoadAt.get((c.Q + dq) + ',' + (c.R + dr)); if (n) return n; }
+    for (const m of [worldRoadAt, worldRiverAt]){
+      const hit = m.get(c.Q + ',' + c.R); if (hit) return hit;
+      for (const [dq, dr] of [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]){ const n = m.get((c.Q + dq) + ',' + (c.R + dr)); if (n) return n; }
+    }
     return null;
   },
   info(name){
-    const chain = GCCPaths.getRoadChain(name), i = GCCPaths.getRoadInfo(name) || {};
-    return chain ? { name, kind: i.kind === 'track' ? 'trail' : 'road', hexes: chain.length } : null;
+    const road = GCCPaths.getRoadChain(name);
+    if (road && road.length){ const i = GCCPaths.getRoadInfo(name) || {}; return { name, kind: i.kind === 'track' ? 'trail' : 'road', hexes: road.length }; }
+    const river = GCCPaths.getRiverChain(name);
+    if (river && river.length){ const i = GCCPaths.getRiverInfo(name) || {}; return { name, kind: 'river', tier: i.type || 'river', hexes: river.length }; }
+    return null;
   },
-  // 30-mile roads still drawn from the 30-mile map inside the box (map units).
+  // 30-mile roads and rivers still drawn from the 30-mile map inside the box (map units).
   inView(bb){
     const SD = window.GCCSubhexData, seen = new Set();
-    worldRoadAt.forEach((name, key) => { if (seen.has(name)) return; const [Q, R] = key.split(',').map(Number), p = SD.subhexSvgCenter(Q, R); if (p.x >= bb.minX && p.x <= bb.maxX && p.y >= bb.minY && p.y <= bb.maxY) seen.add(name); });
+    for (const m of [worldRoadAt, worldRiverAt]) m.forEach((name, key) => { if (seen.has(name)) return; const [Q, R] = key.split(',').map(Number), p = SD.subhexSvgCenter(Q, R); if (p.x >= bb.minX && p.x <= bb.maxX && p.y >= bb.minY && p.y <= bb.maxY) seen.add(name); });
     return [...seen].sort();
   },
-  // Make a 30-mile road editable at 3 miles: it, and every other road or trail through the hexes it crosses, become
-  // subhex paths inside those hexes (a hex with subhex roads takes all its roads from them). Returns the new path's id.
+  // Make a 30-mile road or river editable at 3 miles: it, and every other line of its kind through the hexes it
+  // crosses, become subhex paths inside those hexes (a hex with subhex roads takes all its roads from them; rivers
+  // likewise). A river's bridges, fords and ferries between two taken hexes are set on the subhex where it crosses.
+  // Returns the new path's id.
   takeOver(name){
-    const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths, main = GCCPaths.getRoadChain(name);
-    if (!SD || !SP || !main) return null;
-    const had = (c, r) => !!(GCCPaths.parentHasSubhexKind && GCCPaths.parentHasSubhexKind(c, r, 'road'));
+    const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths, what = GHRoads.info(name);
+    if (!SD || !SP || !what) return null;
+    const river = what.kind === 'river', kindKey = river ? 'river' : 'road';
+    const main = river ? GCCPaths.getRiverChain(name) : GCCPaths.getRoadChain(name);
+    const had = (c, r) => !!(GCCPaths.parentHasSubhexKind && GCCPaths.parentHasSubhexKind(c, r, kindKey));
     const take = new Set(main.filter(h => !had(h.col, h.row)).map(h => h.col + ',' + h.row));
     if (!take.size) return null;
-    const inHex = (cells, h) => cells.filter(c => { const o = SD.ownerOf(c.Q, c.R); return o && o.col === h.col && o.row === h.row; });
-    const jobs = [];
-    for (const nm of GCCPaths.allRoadNames()){
-      const chain = GCCPaths.getRoadChain(nm); if (!chain || chain.length < 2) continue;
-      const kind = (GCCPaths.getRoadInfo(nm) || {}).kind === 'track' ? 'trail' : 'road';
+    const owns = (c, h) => { const o = SD.ownerOf(c.Q, c.R); return !!o && o.col === h.col && o.row === h.row; };
+    const wet = c => { const o = SD.ownerOf(c.Q, c.R); return !!o && String((SD.getSubhex(c.Q, c.R, getHexTerrain(o.col, o.row)) || {}).terrain || '').startsWith('water'); };
+    const crossings = new Map();
+    if (river && GCCPaths.allCrossings) for (const cr of GCCPaths.allCrossings()) crossings.set(cr.hexA.col + ',' + cr.hexA.row + '|' + cr.hexB.col + ',' + cr.hexB.row, cr);
+    const jobs = [], marks = [];
+    for (const nm of (river ? GCCPaths.allRiverNames() : GCCPaths.allRoadNames())){
+      const chain = river ? GCCPaths.getRiverChain(nm) : GCCPaths.getRoadChain(nm); if (!chain || chain.length < 2) continue;
+      const kind = river ? 'river' : (GCCPaths.getRoadInfo(nm) || {}).kind === 'track' ? 'trail' : 'road';
+      const tier = river ? ((GCCPaths.getRiverInfo(nm) || {}).type || 'river') : null;
+      // a road's subhexes between two hexes are the laid line; a river's are read off its drawn, winding line
+      let wind = null;
+      if (river) wind = meander(chain.map(h => { const c = hexCenter(h.col, h.row); return mapToStage(c.x, c.y); }), 6.5);
+      const segOf = k => river ? cellsAlong(wind.slice(3 * k, 3 * k + 4)) : routeHexToHex(chain[k], chain[k + 1]);
       let i = 0;
       while (i < chain.length){
         if (!take.has(chain[i].col + ',' + chain[i].row)){ i++; continue; }
         let j = i; while (j + 1 < chain.length && take.has(chain[j + 1].col + ',' + chain[j + 1].row)) j++;
         let cells = [];
-        const add = seg => { for (const c of seg){ const l = cells[cells.length - 1]; if (!l || l.Q !== c.Q || l.R !== c.R) cells.push({ Q: c.Q, R: c.R }); } };
-        if (i > 0){ const seg = routeHexToHex(chain[i - 1], chain[i]); let k = seg.length - 1; while (k > 0 && inHex([seg[k - 1]], chain[i]).length) k--; add(seg.slice(k)); }
-        for (let k = i; k < j; k++) add(routeHexToHex(chain[k], chain[k + 1]));
-        if (j < chain.length - 1){ const seg = routeHexToHex(chain[j], chain[j + 1]); let k = 0; while (k < seg.length - 1 && inHex([seg[k + 1]], chain[j]).length) k++; add(seg.slice(0, k + 1)); }
-        if (cells.length >= 2) jobs.push({ name: nm, kind, cells, main: nm === name });
+        const add = seg => { for (const c of seg){ const l = cells[cells.length - 1]; if (l && l.Q === c.Q && l.R === c.R) continue; if (l && SP.hexLine && (Math.abs(l.Q - c.Q) + Math.abs(l.R - c.R) + Math.abs(l.Q + l.R - c.Q - c.R)) / 2 > 1) SP.hexLine(l, c).slice(1, -1).forEach(x => cells.push({ Q: x.Q, R: x.R })); cells.push({ Q: c.Q, R: c.R }); } };
+        if (i > 0){ const seg = segOf(i - 1); let k = seg.length - 1; while (k > 0 && owns(seg[k - 1], chain[i])) k--; add(seg.slice(k)); }
+        for (let k = i; k < j; k++){
+          const seg = segOf(k); add(seg);
+          const cr = crossings.get(chain[k].col + ',' + chain[k].row + '|' + chain[k + 1].col + ',' + chain[k + 1].row) || crossings.get(chain[k + 1].col + ',' + chain[k + 1].row + '|' + chain[k].col + ',' + chain[k].row);
+          if (cr){ const x = seg.findIndex((c, n) => n > 0 && owns(c, chain[k + 1]) && owns(seg[n - 1], chain[k])); if (x > 0) marks.push({ cell: seg[x - 1], cr }); }
+        }
+        if (j < chain.length - 1){ const seg = segOf(j); let k = 0; while (k < seg.length - 1 && owns(seg[k + 1], chain[j])) k++; add(seg.slice(0, k + 1)); }
+        if (river){
+          // a mouth or source that runs out into sea or lake stops at the first water subhex
+          if (i === 0) while (cells.length > 2 && wet(cells[0]) && wet(cells[1])) cells.shift();
+          if (j === chain.length - 1) while (cells.length > 2 && wet(cells[cells.length - 1]) && wet(cells[cells.length - 2])) cells.pop();
+        }
+        // take out the side-steps a sampled line leaves (a cell whose two neighbours on the path already touch)
+        for (let again = true; again;){
+          again = false;
+          for (let n = 1; n < cells.length - 1; n++){
+            const u = cells[n - 1], v = cells[n + 1], dd = (Math.abs(u.Q - v.Q) + Math.abs(u.R - v.R) + Math.abs(u.Q + u.R - v.Q - v.R)) / 2;
+            if (dd === 0){ cells.splice(n, 2); again = true; n--; } else if (dd === 1){ cells.splice(n, 1); again = true; n--; }
+          }
+        }
+        if (cells.length >= 2) jobs.push({ name: nm, kind, tier, cells, main: nm === name });
         i = j + 1;
       }
     }
@@ -3702,7 +3767,13 @@ window.GHRoads = {
       if (!p) continue;
       SP.appendCell(p.id, job.cells[0].Q, job.cells[0].R);
       SP.replaceSpan(p.id, 0, 0, job.cells);
+      if (job.tier && SP.setPathTier) SP.setPathTier(p.id, job.tier);
       if (job.main && !mainId) mainId = p.id;
+    }
+    for (const m of marks){
+      if (SD.getCellFeature && SD.getCellFeature(m.cell.Q, m.cell.R)) continue;
+      const f = { kind: m.cr.kind === 'footbridge' ? 'bridge' : m.cr.kind }; if (m.cr.name) f.name = m.cr.name;
+      SD.setSubhexOverride(m.cell.Q, m.cell.R, { feature: f });
     }
     return mainId;
   },
@@ -3862,6 +3933,7 @@ function buildPathOverlay(){
   for (const p of sub.paths.filter(p => p.kind !== 'river')){
     addPath(smoothPathD(p.pts), p.kind === 'trail' ? 'path-track' : 'path-road', null, p.name);
   }
+  const riversLaid = new Map();
   for (const name of GCCPaths.allRiverNames()){
     const chain = GCCPaths.getRiverChain(name);
     if (!chain || chain.length < 1) continue;
@@ -3871,7 +3943,10 @@ function buildPathOverlay(){
             :                                1.5;
     if (chain.length >= 2){
       for (const run of sub.cut(chain, 'river', true)){
-        addRiver(smoothPathD(meander(run.map(c => mapToStage(c.x, c.y)), 6.5)), w, name);
+        const pts = meander(run.map(c => mapToStage(c.x, c.y)), 6.5);
+        // v1.23.0: which subhexes the drawn river runs through, so the Map Editor can pick it at 3 miles.
+        if (window.GCCSubhexData && GCCSubhexData.svgToAxial){ try { cellsAlong(pts).forEach(c => { const k = c.Q + ',' + c.R; if (!riversLaid.has(k)) riversLaid.set(k, name); }); } catch (e) {} }
+        addRiver(smoothPathD(pts), w, name);
       }
     } else if (!sub.authored(chain[0].col, chain[0].row, 'river')){
       // Single-hex river — render as a small disc so it's visible.
@@ -3884,6 +3959,7 @@ function buildPathOverlay(){
       g.appendChild(dot);
     }
   }
+  worldRiverAt = riversLaid;
   for (const p of sub.paths.filter(p => p.kind === 'river')){
     const w = p.tier === 'great_river' ? 3.4 : p.tier === 'stream' ? 1.5 : 2.4;
     addRiver(smoothPathD(p.pts), w, p.name);
@@ -6575,6 +6651,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.23.0 (2026-12-08): GHRoads.takeOver also turns a 30-mile river into subhex paths along its drawn line, setting
+     its bridges, fords and ferries on the subhex where it crosses between two taken hexes; roads curve a little
+     over open country. -->
 <!-- v1.22.0 (2026-12-08): 30-mile roads and trails are laid over the 3-mile ground — between two hexes a road takes the
      easiest way across the subhex terrain (through the bridge or ford where there is one) instead of a wandering
      straight line; GHRoads.takeOver(name) turns one into subhex paths for the Map Editor (gcc-subhex-edit.js v0.3.0). -->
@@ -6590,7 +6669,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.22.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.23.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
