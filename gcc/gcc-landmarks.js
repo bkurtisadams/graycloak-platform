@@ -1,4 +1,9 @@
-// gcc-landmarks.js v0.7.3 — 2026-04-23
+// gcc-landmarks.js v0.8.0 — 2026-12-08
+// v0.8.0: removeLandmark(name) deletes a landmark. One that ships in this file (or is pending) is kept out by a
+//   { name, deleted: true } entry in the overrides, so the deletion saves, undoes and publishes like any other
+//   edit; one that only exists as an override is simply dropped. restoreLandmark(name) and deletedNames() bring
+//   deleted ones back. Placing a landmark of the same name again also restores it.
+// v0.7.3 — 2026-04-23
 // World of Greyhawk landmarks, keyed by Darlene hex ID.
 // Layered store: BASE file data + PENDING (no hex yet) + OVERRIDES (localStorage).
 //
@@ -256,11 +261,13 @@
     for (const e of Object.values(GH_LANDMARKS)) s.add(e.name);
     for (const p of GH_PENDING) s.add(p.name);
     for (const n of Object.keys(OVERRIDES)) s.add(n);
+    for (const n of Object.keys(OVERRIDES)) if (OVERRIDES[n] && OVERRIDES[n].deleted) s.delete(n);
     return [...s].sort();
   }
 
-  function getByName(name){
-    const ov = OVERRIDES[name];
+  function getByName(name, includeDeleted){
+    let ov = OVERRIDES[name];
+    if (ov && ov.deleted){ if (!includeDeleted) return null; ov = null; }
     const basePair = Object.entries(GH_LANDMARKS).find(([,v]) => v.name === name);
     const base = basePair ? { id: basePair[0], ...basePair[1] } : null;
     const pending = GH_PENDING.find(p => p.name === name) || null;
@@ -295,10 +302,10 @@
     const merged = {
       name: canonName,
       id: entry.id,
-      kind: entry.kind || (getByName(canonName) || {}).kind || 'feature',
+      kind: entry.kind || (getByName(canonName, true) || {}).kind || 'feature',
       _override: true,
     };
-    const existing = getByName(canonName) || {};
+    const existing = getByName(canonName, true) || {};
     if (entry.region || existing.region) merged.region = entry.region || existing.region;
     if (entry.notes  || existing.notes)  merged.notes  = entry.notes  || existing.notes;
     // desc: long-form landmark description surfaced in the info panel
@@ -442,6 +449,21 @@
     if (OVERRIDES[name]){ delete OVERRIDES[name]; saveOverrides(); return true; }
     return false;
   }
+  function removeLandmark(name){
+    const canon = canonicalizeName(name);
+    if (!getByName(canon)) return false;
+    const inFile = Object.values(GH_LANDMARKS).some(v => v.name === canon) || GH_PENDING.some(p => p.name === canon);
+    if (inFile) OVERRIDES[canon] = { name: canon, deleted: true };
+    else delete OVERRIDES[canon];
+    saveOverrides();
+    return true;
+  }
+  function restoreLandmark(name){
+    if (!OVERRIDES[name] || !OVERRIDES[name].deleted) return false;
+    delete OVERRIDES[name]; saveOverrides();
+    return true;
+  }
+  function deletedNames(){ return Object.keys(OVERRIDES).filter(n => OVERRIDES[n] && OVERRIDES[n].deleted).sort(); }
   function clearOverrides(){ OVERRIDES = {}; saveOverrides(); }
   function exportOverrides(){ return JSON.parse(JSON.stringify(OVERRIDES)); }
 
@@ -489,6 +511,7 @@
     hex: landmarkHex,
     setOverride,
     removeOverride,
+    removeLandmark, restoreLandmark, deletedNames,
     clearOverrides,
     exportOverrides,
     exportMergedSource,

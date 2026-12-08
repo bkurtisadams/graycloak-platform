@@ -1,4 +1,8 @@
-// gcc-hex-edit.js v1.6.0 — 2026-12-07
+// gcc-hex-edit.js v1.7.0 — 2026-12-08
+// v1.7.0: Landmarks — Delete removes the chosen landmark from the map (Ctrl+Z brings it back; Publish removes it from
+//         players' maps). Deleted landmarks are listed at the foot of the picker; choosing one restores it.
+//
+// v1.6.0 — 2026-12-07
 // v1.6.0: nothing locked — the banner says where a river or road is drawn from subhex rivers/roads instead.
 //
 // v1.5.2 — 2026-12-07
@@ -392,6 +396,7 @@
     // Landmarks tab wiring
     p.querySelector('#he-select').onchange  = onSelect;
     p.querySelector('#he-remove').onclick   = onRemove;
+    p.querySelector('#he-delete').onclick   = onDelete;
     p.querySelector('#he-export').onclick   = onExport;
     p.querySelector('#he-reset').onclick    = onReset;
     p.querySelector('#he-set-id').onclick   = onSetCanonicalId;
@@ -664,7 +669,8 @@
         <div class="he-status" id="he-status">Pick a landmark, then click a hex.</div>
 
         <div class="he-btns">
-          <button class="he-btn" id="he-remove">Clear Override</button>
+          <button class="he-btn he-danger" id="he-delete" title="Remove this landmark from the map. Ctrl+Z brings it back.">Delete</button>
+          <button class="he-btn" id="he-remove" title="Undo your changes to this landmark and put it back as it ships">Clear Override</button>
           <button class="he-btn" id="he-export">Export</button>
           <button class="he-btn he-danger" id="he-reset">Reset All</button>
         </div>
@@ -1393,6 +1399,7 @@
     const names = GCCLandmarks.allNames();
     const unplaced = new Set(GCCLandmarks.unplacedPending().map(p => p.name));
     const overridden = new Set(Object.keys(GCCLandmarks.exportOverrides()));
+    const deleted = GCCLandmarks.deletedNames ? GCCLandmarks.deletedNames() : [];
     const f = (filter || '').trim().toLowerCase();
     const visible = f ? names.filter(n => n.toLowerCase().includes(f)) : names;
     sel.innerHTML =
@@ -1403,7 +1410,9 @@
         else if (overridden.has(n)) tag = ' ●';
         return `<option value="${n}">${n}${tag}</option>`;
       }).join('') +
-      (f ? '' : '<option value="__new__">+ New landmark…</option>');
+      (f ? '' : '<option value="__new__">+ New landmark…</option>') +
+      (deleted.length ? '<optgroup label="Deleted — choose to restore">' + deleted.filter(n => !f || n.toLowerCase().includes(f))
+        .map(n => `<option value="__restore__${n}">${n}</option>`).join('') + '</optgroup>' : '');
     sel.value = state.selectedName || '';
   }
 
@@ -1424,6 +1433,18 @@
         if (el) el.value = (src && src[key] != null) ? src[key] : '';
       });
     };
+    if (typeof v === 'string' && v.indexOf('__restore__') === 0){
+      const name = v.slice(11);
+      if (window.GCCMapLayers && GCCMapLayers.label) GCCMapLayers.label(`Restore ${name}`);
+      GCCLandmarks.restoreLandmark(name);
+      showToast(`Restored ${name}`);
+      state.newMode = false;
+      state.selectedName = name;
+      refreshSelect();
+      redrawOverlay();
+      onSelect({ target: { value: name } });
+      return;
+    }
     if (v === '__new__'){
       state.newMode = true;
       state.selectedName = null;
@@ -1817,6 +1838,22 @@
   }
 
   // ── Landmark actions ─────────────────────────────────────────────────────
+  function onDelete(){
+    const name = state.selectedName;
+    if (!name || state.newMode){ setStatus('Pick a landmark to delete first.', false); return; }
+    const lm = GCCLandmarks.getByName(name);
+    if (!lm){ setStatus(`${name} is not on the map.`, false); return; }
+    if (!confirm(`Delete ${name}? Ctrl+Z brings it back; Publish removes it from players' maps.`)) return;
+    if (window.GCCMapLayers && GCCMapLayers.label) GCCMapLayers.label(`Delete ${name}`);
+    if (lm.id && window.GCCSubhexData && GCCSubhexData.unpinLandmark){ try { GCCSubhexData.unpinLandmark(lm.id); } catch(e){} }
+    GCCLandmarks.removeLandmark(name);
+    showToast(`Deleted ${name}`);
+    setStatus(`Deleted ${name}. It is listed under Deleted in the picker if you want it back.`, false);
+    state.selectedName = null;
+    refreshSelect();
+    redrawOverlay();
+  }
+
   function onRemove(){
     const name = state.selectedName;
     if (!name){ setStatus('Pick an overridden landmark first.', false); return; }
@@ -1842,7 +1879,7 @@
   }
 
   function onReset(){
-    if (!confirm('Clear all landmark overrides? File-data entries are not touched.')) return;
+    if (!confirm('Clear all landmark overrides? Deleted landmarks come back too. File-data entries are not touched.')) return;
     GCCLandmarks.clearOverrides();
     showToast('All overrides cleared');
     refreshSelect();
