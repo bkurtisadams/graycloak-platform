@@ -287,6 +287,8 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
+// v0.26.5: resting at the inn costs the dormitory's 1 sp a night (Rest a day, a week, until healed or fit); resting
+//         anywhere else is free. Waking at the inn after falling in a fight is still the innkeeper's care.
 // v0.26.4: the Welcome Wench charges the Village of Hommlet module's prices — beds (a paid bed sleeps you until first
 //         light), meals and drink; new characters start in 570 CY.
 // v0.26.3: spellbooks by OSRIC 3.0 1.3.5.2 / 1.3.6.2 — a magic-user's first book is two rolled spells and two chosen
@@ -451,7 +453,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.26.4';
+window.GCC_VERSION='adnd-game v0.26.5';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -3700,17 +3702,22 @@ function openWin(kind){
     const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment;
     const rows='<div class="kv"><span>Hit points</span><b>'+hp+' / '+mx+'</b><span>Days of rest so far</span><b>'+st+'</b>'+
       (rec?'<span>Recovering until</span><b>'+ESC(dateText(fromAbs(c.recoverUntil)))+'</b>':'')+'</div>';
-    winShell('Rest',pl&&pl.kind==='inn'?'A bed at the inn':'Resting where you are',
+    winShell('Rest',pl&&pl.kind==='inn'?'A bed at the inn · 1 sp a night (dormitory)':'Resting where you are',
       rows+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
       (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
     const done=(t,g)=>{torchLit=false;nar(t);logl(t+(g?' +'+g+' hp.':''));if(SC==='hommlet')processArrivals();closeWin();hud();draw();};
-    $('rest-night').onclick=()=>{const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);if(m>=480)restSpells();done('You sleep through the night and wake at first light.',0);};
-    $('rest-day').onclick=()=>{const g=restDays(1);done('You rest for a full day.',g);};
-    $('rest-week').onclick=()=>{const g=restDays(7);done('You rest for a week.',g);};
-    if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while((curHp()<mx||recovering())&&n<28){g+=restDays(1);n++;}done('You rest for '+n+' day'+(n===1?'':'s')+(recovering()?'.':' and are fit to travel.'),g);};
-    if($('rest-fit'))$('rest-fit').onclick=()=>{let g=0,n=0;while(recovering()&&n<8){g+=restDays(1);n++;}done('After '+n+' day'+(n===1?'':'s')+' of rest you are fit to travel again.',g);};
+    // a bed at the inn is the dormitory's 1 sp a night; resting anywhere else is free
+    const inn=!!(pl&&pl.kind==='inn');let spent=0;
+    const bed=()=>{if(!inn)return true;if(!ADNDPurse.canAffordGP(purse(c),.1))return false;setPurse(c,ADNDPurse.deductGP(purse(c),.1).purse);spent++;return true;};
+    const beds=n=>{if(!inn)return n;const can=Math.floor(ADNDPurse.toGP(purse(c))*10+1e-6);if(can<n){toast(n===1?'A bed is 1 sp a night — you cannot pay.':'A bed is 1 sp a night: '+n+' nights is '+n+' sp, more than you have.');return 0;}for(let i=0;i<n;i++)bed();return n;};
+    const paid=()=>spent?' ('+spent+' sp for the bed)':'';
+    $('rest-night').onclick=()=>{if(!beds(1))return;const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);if(m>=480)restSpells();done('You sleep through the night and wake at first light.'+paid(),0);};
+    $('rest-day').onclick=()=>{if(!beds(1))return;const g=restDays(1);done('You rest for a full day.'+paid(),g);};
+    $('rest-week').onclick=()=>{if(!beds(7))return;const g=restDays(7);done('You rest for a week.'+paid(),g);};
+    if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while((curHp()<mx||recovering())&&n<28&&bed()){g+=restDays(1);n++;}if(!n){toast('A bed is 1 sp a night — you cannot pay.');return;}done('You rest for '+n+' day'+(n===1?'':'s')+(recovering()||curHp()<mx?' — as long as your coin lasts.':' and are fit to travel.')+paid(),g);};
+    if($('rest-fit'))$('rest-fit').onclick=()=>{let g=0,n=0;while(recovering()&&n<8&&bed()){g+=restDays(1);n++;}if(!n){toast('A bed is 1 sp a night — you cannot pay.');return;}done('After '+n+' day'+(n===1?'':'s')+' of rest you are '+(recovering()?'out of coin for the bed.':'fit to travel again.')+paid(),g);};
   }
 }
 // drag windows
