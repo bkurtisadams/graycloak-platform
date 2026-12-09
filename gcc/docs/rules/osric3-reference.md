@@ -1784,6 +1784,8 @@ Spell descriptions are not summarised here; the game's spell data is in `engine/
 
 Readings that still need a ruling, and places the game differs from the text above:
 
+- XP tables: `adnd-class-data.js` holds the older 2,001-style thresholds (fighter 2,001, 4,001, 8,001, 18,001); OSRIC 3
+  has 2,000, 4,000, 8,000, 17,000. The game still levels on the old table.
 - Druid shields: OSRIC says wooden shields only, treated as small shields. The game lets druids take any shield
   because wooden is not modelled.
 - Monk "pole arm": the game allows the pole arm but not the halberd.
@@ -1795,3 +1797,7 @@ Readings that still need a ruling, and places the game differs from the text abo
 - Training cost and time to gain a level (1,500 gp × level, 1d3 weeks): compare with the game's training.
 - Natural healing in the game: compare with 1 hp a day and the four-week rule.
 - Resting one turn in six and after fights is not enforced.
+
+Rulings made since (also in the game): loose gear is two things in hand; coins and treasure need a pouch, sack or
+pack with room (ten coins to the pound against the container's weight limit); a weapon set against a charge stays
+set for the round.

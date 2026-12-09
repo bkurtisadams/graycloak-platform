@@ -1,4 +1,4 @@
-// adnd-create.js v0.1.2 — 2026-12-09 (class alignments from the OSRIC 3.0 Player Guide; thieves may be neutral good)
+// adnd-create.js v0.1.3 — 2026-12-09 (class alignments from the OSRIC 3.0 Player Guide; thieves may be neutral good; starting gear is packed)
 // Character creation as a screen of the game (adnd-game.html), built from the GM-approved mockup: five steps —
 // scores, race and class, details, outfit, review — with the character taking shape in a card on the right.
 // Rules: OSRIC 3.0 through adnd-chargen.js; the outfit is Hommlet's own smith and trader stock at their prices.
@@ -246,6 +246,7 @@
     setPurse(c, ADNDPurse.normalize({ gp: B.gold }));
     if (spent() > 0) setPurse(c, ADNDPurse.deductGP(ADNDPurse.normalize({ gp: B.gold }), spent()).purse);
     S.cart.forEach(it => grantItem(c, it));
+    if (typeof stowAll === 'function') { stowAll(c); c._stowed = 1; }
     recalcAC(c);
     const bk = S.book && bookFor(B.comps);
     if (bk) { c.spells = bk.rolled.concat(bk.forced ? [bk.forced] : [], bk.chosen).map(n => ({ name: n, level: 1, qty: 0, cast: 0, memorized: false, cls: bk.cls })); c._bookInit = true; c.canPrepare = true; }

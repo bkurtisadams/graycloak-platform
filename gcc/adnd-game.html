@@ -327,6 +327,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
+// adnd-game.html v0.29.0 — 2026-12-09
+// v0.29.0: gear bought or found goes into a container with room (arrows to a quiver, the rest to a pack); loose gear is
+//          what two hands hold — two things; coins and treasure need a pouch, sack or pack (GM rulings). Arms too full
+//          to leave town or walk a dungeon; loot is taken only as far as there is room. The arrow count no longer counts
+//          the quiver. A weapon set against a charge stays set for the round, and says so.
 // v0.28.0: story quests (adnd-quests.js): townsfolk with work show a mark, their window has a Work tab, the Journal has
 //         a Quests tab, the inn's rumours are the quests on offer; giant rats in the trader's barn (hommlet_encounters).
 // v0.27.0: character creation is a screen of the game (adnd-create.js; GM-approved mockup): scores, race and class,
@@ -498,7 +503,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.28.0';
+window.GCC_VERSION='adnd-game v0.29.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1179,6 +1184,7 @@ function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&door
 function walkTo(tx,ty,then){
   if(CB){combatMoveTo(tx,ty);return false;}
   if(loadInfo().cat==='overloaded'){toast('You are carrying too much to move. Drop something (Inventory, I).');return false;}
+  if(!inSettlement()&&SC!=='road'){const why=handsWhy(CUR);if(why){toast(why);return false;}}
   tx=Math.max(0,Math.min(NC-1,ci(tx)));ty=Math.max(0,Math.min(NR-1,ci(ty)));
   const sx=ci(tok.x),sy=ci(tok.y);
   let p=findPath(sx,sy,tx,ty);if(p===null)p=findPath(sx,sy,tx,ty,true);
@@ -1358,6 +1364,7 @@ function doSearch(){
 function leaveTown(p){
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
   if(recovering()){recoveringWin();return;}
+  if(inSettlement()){const why=handsWhy(CUR);if(why){toast(why);return;}}
   if(SC==='moathouse'){travelTo('hommlet',{x:95.5,y:50.5},'You follow the overgrown track back west to Hommlet.');return;}
   if(SC==='dungeon'){travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.');return;}
   if(SC==='abbey'){travelTo('hommlet',{x:95.5,y:50.5},'You leave the abbey and take the forest paths west, out of the Gnarley and back along the road to Hommlet.');return;}
@@ -1509,7 +1516,7 @@ function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef
   return {name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:dmgExpr(dm)||w.dmg||'1d6',dmgL:dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:D.rof||1,verb:D.verb||'attacks',magic:magicOf(w.name),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
 function ammoRe(type){return {arrow:/arrow/i,bolt:/bolt/i,heavy_bolt:/^(?!.*light).*bolt/i,light_bolt:/^(?!.*heavy).*bolt/i,sling_bullet:/bullet|stone/i}[type]||null;}
-function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
+function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
 const AMMO_WORD={arrow:'arrows',bolt:'bolts',heavy_bolt:'heavy bolts',light_bolt:'light bolts',sling_bullet:'sling bullets and stones'};
 function weaponLine(w){
   const dmg=w.dmg.replace(/^1d/,'d')+(w.dmgL!==w.dmg?'/'+w.dmgL.replace(/^1d/,'d'):'');
@@ -1549,13 +1556,14 @@ function toggleWpick(force){
 document.addEventListener('click',e=>{const P=$('wpick');if(P&&P.classList.contains('on')&&!e.target.closest('#wpick,#wield,[data-cact="switch"]'))P.classList.remove('on');});
 function setWield(i){
   toggleWpick(false);
+  const sw=HT()?HT().a:ME0;if(CB&&CB.phase!=='declare'&&declK(sw)==='set'){toast((sw===ME0?'Your ':aFirst(sw)+'’s ')+(sw===ME0?curWeapon():hWeapon(sw)).name.toLowerCase()+' is set against a charge until the round ends.');return;}
   if(HT()){const m=HT().a;if(i===hWieldIdx(m))return;m.ch.wieldIdx=i;saveRet();line(allyName(m)+' switches to '+ESC(hWeapon(m).name.toLowerCase())+'.');renderWield();renderTarget();declWin();return;}
   if(i===wieldIdx())return;
   CUR.wieldIdx=i;saveChar(CUR);const w=curWeapon();renderWield();
   if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+'.');renderTarget();declWin();}
   else{logl('You ready your '+ESC(w.name.toLowerCase())+'.');toast('Wielding: '+w.name);}
 }
-function ammoItem(type){const re=ammoRe(type);if(!re)return null;const L=(CUR.items||[]).filter(i=>re.test(i.name||'')&&+(i.qty||1)>0);return L.find(i=>/bullet/i.test(i.name))||L[0]||null;}
+function ammoItem(type){const re=ammoRe(type);if(!re)return null;const L=(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)&&+(i.qty||1)>0);return L.find(i=>/bullet/i.test(i.name))||L[0]||null;}
 function useAmmo(it){it.qty=(+(it.qty||1))-1;if(it.qty<=0)CUR.items=CUR.items.filter(x=>x!==it);}
 // Non-proficiency (OSRIC 3.0, each class's entry): a weapon the character is not proficient with attacks at the class's
 // penalty — the least severe for a multi-class. Characters with no proficiencies recorded are left alone.
@@ -1764,7 +1772,7 @@ function declHint(x){
   if(!x)return 'Click a foe to attack · click a square to move · Space ends your turn';
   if(x.k==='cast')return x.lost?'Your spell was lost · move, flee, or Space to end your turn':'Declared: '+x.I.name+' · press Cast (2) to begin · or hold initiative · Space lets the spell go uncast';
   if(x.k==='parry')return 'You are parrying · move, flee, or Space to end your turn';
-  if(x.k==='set')return 'Your weapon is set against a charge · Space to stand fast';
+  if(x.k==='set')return 'Your weapon is set against a charge for this round · Space to stand fast · you choose again next round';
   return 'You finished your spell this round · you may move · Space ends your turn';
 }
 function declBlock(w){const x=declOf(w),you=w===ME0;if(!x)return null;
@@ -3086,9 +3094,12 @@ function armourCap(){const E=window.ADNDEquipment;if(!E||!E.armourMoveCap||!CUR|
 const LOAD_WORD={normal:'Unencumbered',heavy:'Heavy',loaded:'Loaded',maximum:'At your limit',overloaded:'Overloaded — you cannot move'};
 // ── taking loot ──
 function takeAll(c,quiet){
-  const p=purse(CUR),got={};['cp','sp','ep','gp','pp'].forEach(k=>{if(c.coins[k]){p[k]+=c.coins[k];got[k]=c.coins[k];c.coins[k]=0;}});setPurse(CUR,p);
-  const items=c.items.splice(0);items.forEach(i=>stowTreasure(i));
-  bankPending(got,items);saveLoot();saveChar(CUR);if(!quiet)logl('Took everything from '+ESC(c.name)+'.');
+  gearSetup(CUR);const h0=handsInfo(CUR);let room=Math.max(0,h0.room-h0.coins),left=0;
+  const items=[];c.items.slice().forEach(i=>{const w=i.rows?0:lootW(i);if(w<=room){room-=w;items.push(i);c.items.splice(c.items.indexOf(i),1);}else left++;});
+  items.forEach(i=>stowTreasure(i));
+  const p=purse(CUR),got={};['pp','gp','ep','sp','cp'].forEach(k=>{const n=Math.min(c.coins[k]||0,Math.floor(room));if(n>0){p[k]+=n;got[k]=n;c.coins[k]-=n;room-=n;}left+=c.coins[k]||0;});setPurse(CUR,p);
+  bankPending(got,items);saveLoot();saveChar(CUR);
+  if(left)logl('Took what you have room for from '+ESC(c.name)+'. The rest stays: coins and treasure need a pouch, sack or pack with room.');else if(!quiet)logl('Took everything from '+ESC(c.name)+'.');
 }
 function stowTreasure(i){
   if(!CUR.items)CUR.items=[];
@@ -3516,16 +3527,44 @@ function grantItem(c,it){
   else if(cat==='shield'){c.acShieldAdj=-(it.acBonus||1);}
   if(cat==='armor'||cat==='shield'){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+(+(c.acMagAdj||0));}
   if(!c.items)c.items=[];
-  const ex=c.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo')&&!it.mount&&!it.vehicle&&!it.barding);
   const per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100;    // stored per unit, in coins (10 to the pound)
-  if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);
-  else{const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':it.barding?'barding':cat};
-    if(it.mount||it.vehicle||it.barding)row._nocarry=true;     // beasts and wagons carry themselves (their loads are not worked out yet)
-    c.items.push(row);}
+  const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':it.barding?'barding':cat,_id:newGid()};
+  if(it.mount||it.vehicle||it.barding)row._nocarry=true;     // beasts and wagons carry themselves (their loads are not worked out yet)
+  const stack=(cat==='supply'||cat==='ammo')&&!row._nocarry,t=stack?stowSpot(c,row):null,tid=t?t._id:null;
+  const ex=stack?c.items.find(x=>x.name===it.name&&(x.in||null)===tid&&!x.treasure&&!isCont(x)):null;
+  if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);else{if(tid)row.in=tid;c.items.push(row);}
 }
+// ── Hands and stowing (GM rulings, Dec 2026): loose gear is what two hands can hold — two things; coins and treasure
+//    need a pouch, sack or pack. New gear goes into a container that has room: arrows to a quiver, the rest to a pack. ──
+const HANDS=2;
+function stowable(c,r){if(!r||r.in||r.treasure||r._nocarry||isCont(r))return false;if(r.notes==='weapon'||r.notes==='ranged'||r.notes==='armor'||r.notes==='shield')return false;const d=gDef(r);return !(d&&(d.group==='clothing'||d.wornWeight||d.group==='mounts'));}
+function stowSpot(c,r){
+  if(!stowable(c,r))return null;const rd=gDef(r),add=rowW(r);
+  const L=(c.items||[]).filter(t=>t!==r&&isCont(t)),tops=L.filter(t=>!t.in);
+  const q=L.find(t=>{const d=gDef(t);return d.accepts&&rd&&d.accepts.includes(rd.id)&&(!d.capQty||kids(c,t._id).reduce((n,k)=>n+(+k.qty||1),0)+(+r.qty||1)<=d.capQty);});
+  if(q){if(!q._id)q._id=newGid();return q;}
+  if(isAmmoRow(r))return null;
+  const fits=t=>{const d=gDef(t);return d.capLb&&add<=d.capLb*10-heldW(c,t._id)+1e-6;};
+  const t=tops.filter(t=>!gDef(t).belt).sort((a,b)=>gDef(b).capLb-gDef(a).capLb).find(fits)||tops.filter(t=>gDef(t).belt).find(fits)||null;
+  if(t&&!t._id)t._id=newGid();return t;
+}
+function stowAll(c){let n=0;(c.items||[]).slice().forEach(r=>{if(!r._id)r._id=newGid();const t=stowSpot(c,r);if(t){moveRowQuiet(c,r,t);n++;}});return n;}
+function moveRowQuiet(c,r,dest){
+  const same=(c.items||[]).find(x=>x!==r&&x.in===dest._id&&x.name===r.name&&!isCont(x)&&!x.treasure&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0));
+  if(same){same.qty=(+same.qty||1)+(+r.qty||1);c.items=c.items.filter(x=>x!==r);}else r.in=dest._id;
+}
+function looseRows(c){return (c.items||[]).filter(r=>r&&r.name&&!r.in&&!r.treasure&&!r._nocarry&&!isCont(r)&&!isWeaponRow(r)&&!isAmmoRow(r)&&!looksWorn(c,r));}
+function looksWorn(c,r){if(r.notes==='armor'||r.notes==='shield')return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight));}
+function coinLoad(c){const p=purse(c);return p.cp+p.sp+p.ep+p.gp+p.pp+(c.items||[]).filter(r=>r.treasure&&!r.in).reduce((n,r)=>n+rowW(r),0);}
+function coinRoom(c){return (c.items||[]).filter(t=>!t.in&&isCont(t)&&gDef(t).capLb).reduce((n,t)=>n+Math.max(0,gDef(t).capLb*10-heldW(c,t._id)),0);}
+function handsInfo(c){const loose=looseRows(c).length,room=Math.floor(coinRoom(c)+1e-6),coins=Math.ceil(coinLoad(c)-1e-6),spill=Math.max(0,coins-room);return {loose,room,coins,spill,over:loose>HANDS||spill>0};}
+function handsWhy(c){const h=handsInfo(c);if(!h.over)return '';
+  return h.spill?'You have no pouch, sack or pack with room for '+h.spill.toLocaleString()+' of your coins and treasure. Buy one, or leave some behind (Inventory, I).':'Your hands are full: you are holding '+h.loose+' loose things and two is the most. Stow or drop some (Inventory, I).';}
 function buyItem(it,p){
   const pu=purse(CUR),cost=+(it.cost||0),price=ADNDEquipment.priceText(cost,it.plus);
   if(!ADNDPurse.canAffordGP(pu,cost)){toast('Not enough coin.');return;}
+  {const cat=it.category,per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100,probe={name:it.name,qty:it.qty||1,weight:per,notes:cat};
+   if((cat==='supply')&&!it.mount&&!it.vehicle&&!it.barding&&!isCont(probe)&&!looksWorn(CUR,probe)&&!isAmmoRow(probe)&&!stowSpot(CUR,probe)&&looseRows(CUR).length>=HANDS&&!looseRows(CUR).some(x=>x.name===it.name)){toast('Your hands are full and nothing you carry has room for it. Buy a sack or a pack first.');return;}}
   setPurse(CUR,ADNDPurse.deductGP(pu,cost).purse);
   grantItem(CUR,it);
   saveChar(CUR);
@@ -3612,6 +3651,7 @@ function gearSetup(c){
   (c.weapons||[]).forEach(w=>{if(!w||!w.name)return;if(have[w.name]>0){have[w.name]--;return;}const d=ADNDEquipment.findWeapon(w.name);
     c.items.push({name:w.name,qty:1,weight:d?Math.round(d.weight*100)/10:0,location:'',notes:d&&d.ranged?'ranged':'weapon',_id:newGid()});ch=true;});
   if(c.armorWorn&&!c.items.some(r=>r.name===c.armorWorn)){const d=ADNDEquipment.findByName(c.armorWorn,['ARMOR']);c.items.push({name:c.armorWorn,qty:1,weight:d?d.weight*10:0,location:'',notes:'armor',_id:newGid()});ch=true;}
+  if(!c._stowed){c._stowed=1;stowAll(c);ch=true;}
   if(ch&&c===CUR)saveChar(c);
 }
 function gearGroups(c){
@@ -3635,6 +3675,7 @@ function canPack(c,r,t){
   if(t.in){const p=(c.items||[]).find(x=>x._id===t.in),pd=gDef(p);if(pd&&pd.capLb&&add>pd.capLb*10-heldW(c,p._id)+1e-6)return 'The '+p.name.toLowerCase()+' it is in is full.';}
   return '';
 }
+function looseOk(c,r){if(isCont(r)||isWeaponRow(r)||isAmmoRow(r)||looksWorn(c,r))return true;const L=looseRows(c);return L.length<HANDS||L.some(x=>x.name===r.name&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0));}
 function moveRow(c,r,dest){            // dest: a container row, or null for loose
   const same=(c.items||[]).find(x=>x!==r&&x.in===(dest?dest._id:null)&&x.name===r.name&&!isCont(x)&&!isCont(r)&&!x.treasure&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0)&&!(dest==null&&isWorn(c,x)));
   if(same){same.qty=(+same.qty||1)+(+r.qty||1);c.items=c.items.filter(x=>x!==r);}else r.in=dest?dest._id:null;
@@ -3678,10 +3719,14 @@ function invBody(c){
   const wn=(weaponList()[wieldIdx()]||{}).name,bw=G.belt.filter(r=>!isCont(r)).sort((a,b)=>(b.name===wn&&!isAmmoRow(b))-(a.name===wn&&!isAmmoRow(a))||isAmmoRow(a)-isAmmoRow(b)),bp=G.belt.filter(isCont);
   if(G.belt.length)h+=sec('WEAPONS AND BELT',G.belt)+bw.map(r=>invRow(c,r,{indent:true})).join('')+bp.map(r=>contBox(c,r)).join('');
   h+=G.conts.map(r=>contBox(c,r)).join('');
-  h+=(G.loose.length?sec('LOOSE',G.loose)+'<div class="cw-loose" data-drop="loose">'+G.loose.map(r=>invRow(c,r)).join('')+'</div>':'<div class="cw-loose cw-zone" data-drop="loose">Loose, in hand or at your feet. Drag an item onto a container to pack it.</div>');
+  const H=handsInfo(c),red='style="color:#e08a6a"';
+  h+='<div class="cw-sec"><span>IN HAND <span '+(H.loose>HANDS?red:CW_SM)+'>'+H.loose+' of '+HANDS+'</span></span><span>'+lbText(G.loose.reduce((s,r)=>s+rowW(r),0))+' lb</span></div>'+
+    (G.loose.length?'<div class="cw-loose" data-drop="loose">'+G.loose.map(r=>invRow(c,r)).join('')+'</div>':'<div class="cw-loose cw-zone" data-drop="loose">Nothing in hand. Two loose things is the most you can hold; the rest goes in a pouch, sack or pack.</div>')+
+    (H.loose>HANDS?'<div class="note" '+red+'>Your hands are full. Stow or drop '+(H.loose-HANDS)+' of these before you leave town.</div>':'');
   const pu=purse(c),coinW=['pp','gp','ep','sp','cp'].reduce((s,k)=>s+pu[k],0);
   const coinRows=[['pp','Platinum pieces'],['gp','Gold pieces'],['ep','Electrum pieces'],['sp','Silver pieces'],['cp','Copper pieces']].filter(([k])=>pu[k]).map(([k,l])=>'<div class="cw-row"><span>'+l+'</span><span class="q">'+pu[k].toLocaleString()+'</span><span class="w">'+lbText(pu[k])+'</span><button class="cw-dots" data-coinmenu="'+k+'" aria-label="'+l+' actions">⋯</button></div>').join('');
-  if(coinRows||G.coin.length)h+=sec('COIN AND TREASURE',G.coin,coinW)+coinRows+G.coin.map(r=>invRow(c,r)).join('');
+  if(coinRows||G.coin.length)h+=sec('COIN AND TREASURE',G.coin,coinW)+coinRows+G.coin.map(r=>invRow(c,r)).join('')+
+    (H.spill?'<div class="note" '+red+'>No room for '+H.spill.toLocaleString()+' of these. Coins and treasure need a pouch, sack or pack: buy one, make room, or leave some behind.</div>':'<div class="cw-row" style="border:0"><span '+CW_SM+'>Kept in your pouches, sacks and pack · room for '+(H.room-H.coins).toLocaleString()+' more coins</span></div>');
   const cb=party().filter(m=>m.carried);if(cb.length)h+='<div class="cw-sec"><span>CARRYING</span><span>'+lbText(carriedW())+' lb</span></div>'+cb.map(m=>'<div class="cw-row"><span>'+ESC(m.name)+' <span '+CW_SM+'>unconscious, '+aHp(m)+' hp</span></span><span class="q">1</span><span class="w">'+Math.round(bodyLb(m)+gearLb(m))+'</span><button class="cw-dots" data-setdown="'+ESC(m.id)+'" aria-label="Set '+ESC(m.name)+' down">⋯</button></div>').join('');
   if(G.mount.length)h+='<div class="cw-sec"><span>MOUNTS AND WAGONS</span><span>not carried</span></div>'+G.mount.map(r=>invRow(c,r)).join('');
   const pend=pendingValue();if(pend)h+='<div class="note" style="margin:8px 0 0">Treasure worth '+pend.toLocaleString()+' gp counts as experience once you bring it to Hommlet.</div>';
@@ -3705,7 +3750,7 @@ function rowMenu(btn,r){
   if(!r.treasure&&!r._nocarry&&!isWorn(c,r)){
     const targets=(c.items||[]).filter(t=>t!==r&&isCont(t)&&t._id!==r.in&&!canPack(c,r,t));
     its.push({sub:'Move to…'});
-    if(r.in)its.push({label:'&nbsp;&nbsp;Loose',go:()=>{moveRow(c,r,null);charWin('inv');}});
+    if(r.in)its.push(looseOk(c,r)?{label:'&nbsp;&nbsp;In hand',go:()=>{moveRow(c,r,null);charWin('inv');}}:{label:'&nbsp;&nbsp;In hand',off:'Your hands are full: two loose things is the most.',go:()=>{}});
     targets.forEach(t=>its.push({label:'&nbsp;&nbsp;'+ESC(t.name)+(t.in?' <span '+CW_SM+'>(in '+ESC(((c.items||[]).find(x=>x._id===t.in)||{}).name||'')+')</span>':''),go:()=>{moveRow(c,r,t);charWin('inv');}}));
     if(!r.in&&!targets.length)its.push({sub:'&nbsp;&nbsp;nowhere it fits'});
     if((+r.qty||1)>1)its.push({label:'Split stack…',go:async()=>{const v=await GCCDialog.prompt('Split '+r.name,{intro:'How many do you take out of the '+r.qty+'?',placeholder:'1',okText:'Split'});const n=Math.floor(+v||0);
@@ -3740,7 +3785,7 @@ function bindInv(){
     z.ondragover=e=>{e.preventDefault();e.stopPropagation();z.classList.add('over');};
     z.ondragleave=()=>z.classList.remove('over');
     z.ondrop=e=>{e.preventDefault();e.stopPropagation();z.classList.remove('over');const r=byId(e.dataTransfer.getData('text/plain'));if(!r||CB)return;
-      if(z.dataset.drop==='loose'){if(r.in){moveRow(c,r,null);charWin('inv');}return;}
+      if(z.dataset.drop==='loose'){if(r.in){if(!looseOk(c,r)){toast('Your hands are full: two loose things is the most.');return;}moveRow(c,r,null);charWin('inv');}return;}
       const t=byId(z.dataset.drop);if(!t||t===r||r.in===t._id)return;const why=canPack(c,r,t);if(why){toast(why==='no'?'That doesn’t go there.':why);return;}moveRow(c,r,t);charWin('inv');};
   });
 }
