@@ -74,8 +74,7 @@ test('class options carry eligibility, reason, and level cap', () => {
   const options = Chargen.classOptions('half-orc', BASE);
   const byId = Object.fromEntries(options.map((o) => [o.classId, o]));
   assert.equal(byId.fighter.allowed, true);
-  assert.equal(byId.cleric.allowed, false);
-  assert.equal(byId.cleric.reason, 'npc-only');
+  assert.equal(byId.cleric.levelCap, 4);
   assert.ok(!('paladin' in byId));
 
   const human = Object.fromEntries(Chargen.classOptions('human', BASE).map((o) => [o.classId, o]));
@@ -86,10 +85,10 @@ test('class options carry eligibility, reason, and level cap', () => {
 });
 
 test('ineligible race/class combinations are rejected with a reason', () => {
-  assert.equal(build({ raceId: 'dwarf', classId: 'cleric' }).error,
-    'A dwarf cannot be a player-character cleric.');
-  assert.equal(build({ classId: 'ranger' }).error,
-    'ranger requires INT 13, you have 12.');
+  assert.equal(build({ raceId: 'dwarf', classId: 'paladin' }).error,
+    'A dwarf cannot be a paladin.');
+  assert.match(build({ classId: 'ranger' }).error,
+    /^ranger requires INT 13, you have 12 at age \d+ \(Youth\)\.$/);
 });
 
 test('a seeded build is reproducible and internally consistent', () => {

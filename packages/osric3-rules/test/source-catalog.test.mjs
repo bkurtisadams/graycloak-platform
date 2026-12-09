@@ -16,7 +16,7 @@ test('source catalog exposes stable module-level audit hooks', () => {
   });
   assert.ok(listRuleSourceRecords().length >= 10);
   assert.equal(getRuleSourceRecord('prime-requisite-xp').auditStatus, 'verified-osric3');
-  assert.equal(listRuleSourceRecords('verified-osric3').length, 6); // + saving-throws
+  assert.equal(listRuleSourceRecords('verified-osric3').length, 7); // + class-eligibility
   assert.equal(getRuleSourceRecord('attack-matrix').auditStatus, 'verified-osric3');
   assert.equal(getRuleSourceRecord('attack-matrix').ruleset, 'osric-3.0');
 });

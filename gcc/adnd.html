@@ -753,11 +753,15 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-nwp-data.js?v=007fe901"></script>
 <script src="adnd-nwp.js?v=b36be9a4"></script>
-<script src="adnd-chargen.js?v=c8d3dfc4"></script>
+<script src="adnd-chargen.js?v=c2096331"></script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script>
+// adnd.html sheet v1.4.0 — 2026-12-08: character creation follows OSRIC 3.0 PG ch. 1-3 (adnd-chargen.js v1.3.0) — the four
+// rolling modes; an ancestry whose minimums the scores miss is refused; age is rolled once per ancestry and class and
+// class minimums are checked after it; multi-class builds; Move Base is set. Thief skills use Tables 1.3.10.4b-d
+// (assassins two levels behind, monks without Pick Pockets or Read Languages) and work for multi-class thieves.
 // adnd.html sheet v1.3.1 — 2026-12-07: Strength 19 is +3 to hit, +6 damage (OSRIC Table 1.1.2a; was the PHB's +7).
 // adnd.html sheet v1.3.0 — 2026-12-07: encumbrance follows OSRIC 3.0 — unencumbered up to the Strength figure of
 // Table 1.1.2a, then 40 lb bands to ¾, ½ and ¼ move (Table 1.5.3.3a); the box beside it shows that figure in lb.
@@ -2466,64 +2470,67 @@ function calcWisSpellBonus(wis){
   }
 }
 
-// PHB Thief base skills by level [PP,OL,FRT,MS,HIS,HN,CW,RL]
+// OSRIC 3.0 Table 1.3.10.4b, thief skills by level [PP,OL,FRT,MS,HIS,HN,CW,RL]
 const _thiefBase=[
   null,
-  [30,25,20,15,10,10,85,0],
-  [35,29,25,21,15,10,86,0],
-  [40,33,30,27,20,15,87,0],
+  [30,25,20,15,10,10,85,1],
+  [35,29,25,20,15,10,86,5],
+  [40,33,30,27,20,15,87,15],
   [45,37,35,33,25,15,88,20],
-  [50,42,40,40,31,20,90,25],
-  [55,47,45,47,37,20,92,30],
-  [60,52,50,55,43,25,94,35],
-  [65,57,55,62,49,25,96,40],
-  [70,62,60,70,56,30,98,45],
-  [80,67,65,78,63,30,99,50],
-  [90,72,70,86,70,35,99.1,55],
-  [100,77,75,94,77,35,99.2,60],
-  [105,82,80,99,85,40,99.3,65],
-  [110,87,85,99,93,40,99.4,70],
-  [115,92,90,99,99,50,99.5,75],
-  [125,97,95,99,99,50,99.6,80],
-  [125,99,99,99,99,55,99.7,80]
+  [50,42,40,40,30,20,90,25],
+  [55,47,45,47,35,20,92,30],
+  [60,52,50,55,42,25,94,35],
+  [65,57,55,62,48,25,96,40],
+  [70,62,60,70,55,30,98,45],
+  [80,67,65,78,65,30,99,50],
+  [90,72,70,86,70,35,99,55],
+  [100,77,75,94,75,35,99,60],
+  [105,82,80,99,85,40,99,65],
+  [110,87,85,99,95,40,99,70],
+  [115,92,90,99,99,50,99,75],
+  [125,97,95,99,99,50,99,80],
+  [125,99,99,99,99,55,99,80]
 ];
-// PHB Dex Table II thief adjustments [PP,OL,FRT,MS,HIS] (9-18), DD&G 19-25
+// Table 1.3.10.4c, Dexterity adjustments [PP,OL,FRT,MS,HIS]
 const _thiefDex={
-  9:[-15,-10,-10,-20,-10],10:[-10,-5,-10,-15,-5],11:[-5,0,-5,-10,0],
+  9:[-15,-10,-15,-20,-10],10:[-10,-5,-10,-15,-5],11:[-5,0,-5,-10,0],
   12:[0,0,0,-5,0],13:[0,0,0,0,0],14:[0,0,0,0,0],
-  15:[0,0,0,0,0],16:[0,5,0,0,0],17:[5,10,0,5,5],18:[10,15,5,10,10],
-  19:[15,20,10,12,12],20:[20,25,15,15,15],21:[25,30,20,18,18],
-  22:[30,35,25,20,20],23:[35,40,30,23,23],24:[40,45,35,25,25],
-  25:[45,50,40,30,30]
+  15:[0,0,0,0,0],16:[0,5,0,0,0],17:[5,10,5,5,5],18:[10,15,10,10,10],
+  19:[15,20,15,15,15]
 };
-// PHB Racial adjustments [PP,OL,FRT,MS,HIS,HN,CW,RL]
+// Table 1.3.10.4d, ancestry adjustments [PP,OL,FRT,MS,HIS,HN,CW,RL]
 const _thiefRace={
-  'dwarf':[0,10,15,0,0,0,-10,-5],
-  'elf':[5,-5,0,5,10,5,0,0],
-  'gnome':[0,5,10,5,5,10,-15,0],
+  'dwarf':[0,15,15,-5,0,0,-10,-5],
+  'elf':[5,-5,5,5,10,5,-5,10],
+  'gnome':[0,10,0,0,0,5,-15,0],
   'half-elf':[10,0,0,0,5,0,0,0],
-  'halfling':[5,5,5,10,15,5,-15,-5],
-  'half-orc':[-5,5,5,0,0,5,5,-10]
+  'halfling':[5,0,0,15,15,5,-15,-5],
+  'half-orc':[-5,5,5,0,0,5,5,-10],
+  'human':[0,5,0,0,0,0,5,0]
 };
 const _thiefSkillKeys=['thiefPP','thiefOL','thiefFRT','thiefMS','thiefHIS','thiefHN','thiefCW','thiefRL'];
 
 function calcThiefSkills(){
-  const cls=(CHAR.characterClass||'').toLowerCase();
-  const isThief=cls.includes('thief')||cls.includes('assassin')||cls.includes('monk')||cls.includes('bard')||cls.includes('/');
-  if(!isThief)return;
-  const lvl=Math.max(1,Math.min(17,+(CHAR.level||0)));
-  if(!lvl)return;
+  const clsParts=(CHAR.characterClass||'').toLowerCase().split('/').map(s=>s.trim());
+  const lvlParts=String(CHAR.level||'').split('/').map(s=>s.trim());
+  const ci=clsParts.findIndex(c=>/thief|assassin|monk|bard/.test(c));
+  if(ci<0)return;
+  const cls=clsParts[ci];
+  let lvl=parseInt(lvlParts[ci]||lvlParts[0],10);
+  if(!lvl||lvl<1)return;
+  const isMonk=/monk/.test(cls);
+  if(/assassin/.test(cls))lvl=Math.max(1,lvl-2);   // Table 1.3.1.4b runs two levels behind the thief
+  lvl=Math.min(17,lvl);
   const base=_thiefBase[lvl]||_thiefBase[1];
   const dv=+(CHAR.dex||0);
-  const dexAdj=_thiefDex[Math.max(9,Math.min(25,dv))]||[0,0,0,0,0];
+  const dexAdj=_thiefDex[Math.max(9,Math.min(19,dv))]||[0,0,0,0,0];
   const raceKey=(CHAR.race||'').toLowerCase().trim().replace(/\s+/g,'-');
-  const raceAdj=_thiefRace[raceKey]||[0,0,0,0,0,0,0,0];
+  const raceAdj=isMonk?[0,0,0,0,0,0,0,0]:(_thiefRace[raceKey]||[0,0,0,0,0,0,0,0]);
   _thiefSkillKeys.forEach((k,i)=>{
+    if(isMonk&&(i===0||i===7)){_setField(k,'');delete _thiefBreakdown[k];return;}   // monks: no Pick Pockets, no Read Languages
     const b=base[i],r=raceAdj[i],d=i<5?dexAdj[i]:0;
-    let val=b+d+r;
-    if(i===5)val=Math.max(val,1);
-    const display=val%1!==0?val.toFixed(1)+'%':val+'%';
-    _setField(k,display);
+    const val=Math.max(1,b+d+r);
+    _setField(k,val+'%');
     _thiefBreakdown[k]={base:b,race:r,dex:d,total:val};
   });
 }
@@ -2537,7 +2544,7 @@ const _thiefSkillDesc={
   HIS:{name:'Hiding in Shadows',text:'Cannot be attempted under direct observation. Success makes the thief virtually invisible until he or she moves. Detect invisibility or true seeing will reveal a hidden thief.'},
   HN:{name:'Hearing Noise',text:'Listen intently through a portal. The thief and companions must be quiet. Requires 1 full minute (1 melee round). May be repeated. Sleeping creatures and undead make no discernible sound.'},
   CW:{name:'Climbing Walls',text:'Check made at the midpoint of the climb. Failure means the thief has slipped and fallen, taking falling damage. A third d10 may be required in some cases.'},
-  RL:{name:'Reading Languages',text:'One attempt per language. Failure means the language is not understood and cannot be retried until gaining a new level. Available from 4th level.'}
+  RL:{name:'Reading Languages',text:'One attempt per language. Failure means the language is not understood and cannot be retried until gaining a new level.'}
 };
 const _thiefFieldToSkill={thiefPP:'PP',thiefOL:'OL',thiefFRT:'FRT',thiefMS:'MS',thiefHIS:'HIS',thiefHN:'HN',thiefCW:'CW',thiefRL:'RL'};
 
@@ -2695,12 +2702,12 @@ document.addEventListener('change',e=>{
     <div class="cg-head"><span id="cg-title">Roll Ability Scores</span><button id="cg-x" class="cg-close" title="Close">&times;</button></div>
     <div id="cg-stats-stage">
       <div class="cg-method-row">
-        <label>Method</label>
+        <label>Mode</label>
         <select id="cg-method">
-          <option value="1">I - 4d6 drop lowest, arrange</option>
-          <option value="2">II - 3d6 x12, keep best 6, arrange</option>
-          <option value="3">III - best of six 3d6 per ability, in order</option>
-          <option value="4">IV - twelve characters, pick one</option>
+          <option value="hardest">Hardest - 3d6, in order</option>
+          <option value="difficult">Difficult - 3d6, arrange</option>
+          <option value="normal">Normal - 4d6 drop lowest, in order</option>
+          <option value="flexible" selected>Flexible - 4d6 drop lowest, arrange</option>
         </select>
         <button id="cg-roll" class="cg-btn">Roll</button>
       </div>
@@ -2743,7 +2750,7 @@ document.addEventListener('change',e=>{
   const buildMsg=document.getElementById('cg-build-msg');
   const titleEl=document.getElementById('cg-title');
   const WARRIORS=['fighter','paladin','ranger'];
-  let pool=[], assignMode=false, assignment={}, baseScores={};
+  let pool=[], assignMode=false, assignment={}, baseScores={}, ages={}, options={};
 
   const title=s=>String(s).replace(/(^|[-\s])([a-z])/g,(m,p,c)=>p+c.toUpperCase());
 
@@ -2758,7 +2765,7 @@ document.addEventListener('change',e=>{
     buildGo.style.display=roll?'none':'';
   }
   function open(){ showStage('roll'); overlay.style.display='flex'; }
-  function close(){ overlay.style.display='none'; resultEl.innerHTML=''; viabilityEl.textContent=''; viabilityEl.className='cg-viability'; applyBtn.disabled=true; continueBtn.disabled=true; pool=[]; assignment={}; baseScores={}; showStage('roll'); }
+  function close(){ overlay.style.display='none'; resultEl.innerHTML=''; viabilityEl.textContent=''; viabilityEl.className='cg-viability'; applyBtn.disabled=true; continueBtn.disabled=true; pool=[]; assignment={}; baseScores={}; ages={}; options={}; showStage('roll'); }
   document.getElementById('btn-roll-stats').addEventListener('click',open);
   document.getElementById('cg-x').addEventListener('click',close);
   document.getElementById('cg-cancel').addEventListener('click',close);
@@ -2766,29 +2773,54 @@ document.addEventListener('change',e=>{
 
   function gatherScores(){ const s={}; if(assignMode) ABILS.forEach(ab=>s[ab]=pool[assignment[ab]]); else ABILS.forEach((ab,i)=>s[ab]=pool[i]); return s; }
 
+  // One age per ancestry and class for this set of rolls, so choosing again cannot fish for a better one.
+  function ageFor(race, comps){ const k=race+'|'+comps.join('/'); if(!(k in ages)) ages[k]=ADNDChargen.rollStartingAge(race, comps); return ages[k]; }
+  function shortText(race){
+    const short=ADNDChargen.racialShortfalls(ADNDChargen.applyRacialAdj(baseScores, race), race);
+    return short.map(x=>x.ability.toUpperCase()+' '+x.required).join(', ');
+  }
+  function showChoice(){
+    const o=options[classSel.value];
+    buildMsg.className='cg-viability';
+    buildMsg.textContent=o?('Age '+o.age+' ('+ADNDChargen.AGE_CAT_NAMES[o.ageCat]+'): '+ABILS.map(ab=>ab.toUpperCase()+' '+o.finalStats[ab]).join('  ')):'';
+  }
   function refreshClasses(){
     const race=raceSel.value;
-    const adj=ADNDChargen.applyRacialAdj(baseScores, race);
-    const valid=ADNDChargen.getValidClasses(race, adj);
-    const multi=(ADNDChargen.getValidMulticlasses?ADNDChargen.getValidMulticlasses(race, adj):[])||[];
-    let html=valid.map(c=>'<option value="'+c+'">'+title(c)+'</option>').join('');
-    if(multi.length) html+='<optgroup label="Multi-class">'+multi.map(combo=>'<option value="mc:'+combo.join('/')+'">'+combo.map(title).join(' / ')+'</option>').join('')+'</optgroup>';
-    classSel.innerHTML=html;
-    const any=valid.length||multi.length;
-    buildMsg.className='cg-viability'+(any?'':' cg-warn');
-    buildMsg.textContent=any?'':('No class qualifies for these scores as '+title(race)+'.');
+    options={};
+    const need=shortText(race);
+    if(need){
+      classSel.innerHTML='';
+      buildMsg.className='cg-viability cg-warn';
+      buildMsg.textContent='These scores are too low for '+title(race)+' (needs '+need+' after adjustments).';
+      buildGo.disabled=true;
+      return;
+    }
+    const opt=(comps)=>{
+      const age=ageFor(race, comps), chk=ADNDChargen.checkBuild(race, comps, baseScores, age);
+      if(!chk.valid) return '';
+      const val=comps.length>1?'mc:'+comps.join('/'):comps[0];
+      options[val]={age:age, ageCat:chk.ageCat, finalStats:chk.finalStats};
+      return '<option value="'+val+'">'+comps.map(title).join(' / ')+'</option>';
+    };
+    const single=(ADNDChargen.RACE_CLASSES[race]||[]).map(c=>opt([c])).join('');
+    const multi=((ADNDChargen.MULTICLASS_COMBOS||{})[race]||[]).map(combo=>opt(combo)).join('');
+    classSel.innerHTML=single+(multi?'<optgroup label="Multi-class">'+multi+'</optgroup>':'');
+    const any=!!(single||multi);
     buildGo.disabled=!any;
+    if(any) showChoice();
+    else { buildMsg.className='cg-viability cg-warn'; buildMsg.textContent='No class qualifies for these scores as '+title(race)+'.'; }
   }
 
   continueBtn.addEventListener('click',()=>{
     baseScores=gatherScores();
-    raceSel.innerHTML=Object.keys(ADNDChargen.RACE_CLASSES).map(r=>'<option value="'+r+'">'+title(r)+'</option>').join('');
-    buildStatsEl.innerHTML='Base: '+ABILS.map(ab=>'<span class="cg-chip">'+ab.toUpperCase()+' '+baseScores[ab]+'</span>').join(' ');
+    raceSel.innerHTML=Object.keys(ADNDChargen.RACE_CLASSES).map(r=>{ const need=shortText(r); return '<option value="'+r+'"'+(need?' disabled':'')+'>'+title(r)+(need?' (needs '+need+')':'')+'</option>'; }).join('');
+    buildStatsEl.innerHTML='Rolled: '+ABILS.map(ab=>'<span class="cg-chip">'+ab.toUpperCase()+' '+baseScores[ab]+'</span>').join(' ');
     refreshClasses();
     showStage('build');
   });
   backBtn.addEventListener('click',()=>showStage('roll'));
   raceSel.addEventListener('change',refreshClasses);
+  classSel.addEventListener('change',showChoice);
 
   // Race & Class builds a NEW character. If the sheet already holds one, start a blank sheet first
   // so nothing (id, armour, items, XP) carries over from it.
@@ -2803,13 +2835,13 @@ document.addEventListener('change',e=>{
         {okText:'Make new character',cancelText:'Cancel'});
       overlay.style.display='flex';
       if(!ok)return;
-      blankSheet();
     }
+    blankSheet();
     const race=raceSel.value, sex=sexSel.value, val=classSel.value;
     const isMulti=val.indexOf('mc:')===0;
     const comps=isMulti?val.slice(3).split('/'):[val];
     const primary=comps[0];
-    const res=ADNDChargen.validateAndBuild(race, primary, baseScores, sex);
+    const res=ADNDChargen.validateAndBuild(race, comps, baseScores, sex, undefined, {age:ageFor(race, comps)});
     if(!res.valid){ buildMsg.className='cg-viability cg-warn'; buildMsg.textContent=res.error||'Invalid combination.'; return; }
     const fs=res.finalStats;
     const set=(f,v)=>{ if(typeof _setField==='function') _setField(f,v); };
@@ -2823,6 +2855,7 @@ document.addEventListener('change',e=>{
     set('level', comps.map(()=>'1').join('/'));
     set('age', res.age);
     set('sex', sex==='female'?'F':'M');
+    set('moveBase', ADNDChargen.baseMoveInches(race, comps)+'"');
     set('height', typeof ADNDChargen.formatHeight==='function'?ADNDChargen.formatHeight(res.height):res.height);
     set('weight', res.weight);
     set('hpMax', hp);
@@ -2847,13 +2880,6 @@ document.addEventListener('change',e=>{
     if(typeof autosave==='function') autosave();
     close();
   });
-
-  function showViability(scores){
-    const n=scores.filter(s=>s>=15).length;
-    const ok=ADNDChargen.isViable(scores);
-    viabilityEl.className='cg-viability '+(ok?'cg-ok':'cg-warn');
-    viabilityEl.textContent=ok?('Viable - '+n+' score'+(n===1?'':'s')+' of 15+'):('Not viable - PHB wants two 15+ (has '+n+'). Roll again.');
-  }
 
   function renderAssign(){
     let h='<div class="cg-pool">Rolled: '+pool.map(v=>'<span class="cg-chip">'+v+'</span>').join('')+'</div><div class="cg-assign-grid">';
@@ -2887,28 +2913,12 @@ document.addEventListener('change',e=>{
     applyBtn.disabled=false; continueBtn.disabled=false;
   }
 
-  function renderPickIV(sets){
-    let h='<div class="cg-iv-list">';
-    sets.forEach((set,i)=>{
-      const total=set.reduce((a,b)=>a+b,0);
-      h+='<div class="cg-iv-row"><span class="cg-iv-scores">'+set.join(' ')+'</span><span class="cg-iv-total">S'+total+'</span>'+
-         (ADNDChargen.isViable(set)?'<span class="cg-iv-ok">viable</span>':'<span class="cg-iv-no">-</span>')+
-         '<button class="cg-btn cg-iv-use" data-i="'+i+'">Use</button></div>';
-    });
-    resultEl.innerHTML=h+'</div>';
-    viabilityEl.className='cg-viability'; viabilityEl.textContent='Pick one of the twelve characters.';
-    applyBtn.disabled=true; continueBtn.disabled=true;
-    resultEl.querySelectorAll('.cg-iv-use').forEach(b=>b.addEventListener('click',()=>{
-      pool=sets[+b.dataset.i].slice(); assignMode=false; showViability(pool); renderFixed();
-    }));
-  }
-
   document.getElementById('cg-roll').addEventListener('click',()=>{
-    const m=methodSel.value;
-    if(m==='1'){ pool=ADNDChargen.rollMethodI()[0]; assignMode=true; showViability(pool); renderAssign(); }
-    else if(m==='2'){ pool=ADNDChargen.rollMethodII()[0]; assignMode=true; showViability(pool); renderAssign(); }
-    else if(m==='3'){ pool=ADNDChargen.rollMethodIII()[0]; assignMode=false; showViability(pool); renderFixed(); }
-    else { renderPickIV(ADNDChargen.rollMethodIV()); }
+    const r=ADNDChargen.rollAbilityMode(methodSel.value);
+    pool=r.scores; assignMode=r.arrange; ages={}; options={};
+    viabilityEl.className='cg-viability';
+    viabilityEl.textContent=assignMode?'Arrange the six rolls as you like.':'These rolls stay in the order shown.';
+    if(assignMode) renderAssign(); else renderFixed();
   });
 
   applyBtn.addEventListener('click',()=>{

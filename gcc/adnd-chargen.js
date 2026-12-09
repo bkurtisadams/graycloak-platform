@@ -1,4 +1,6 @@
-// adnd-chargen.js v1.2.1 - 2026-12-04 - height/weight ranges rolled as dice (5-60 = 5d12)
+// adnd-chargen.js v1.3.0 - 2026-12-08 - OSRIC 3.0 PG ch. 1-3: ancestry minimums refuse (never raise), classes and level
+//   limits by ancestry, class minimums checked after age, starting ages and age thresholds, the four rolling modes,
+//   multi-class builds (oldest class's age, hit points per class with fractions dropped), monk 2d4, Con 19 hit dice
 // AD&D 1e Character Generation Rules (PHB/DMG)
 // Ported from AMMOG chargen.js (C:\ammog_2) - browser global, no logic changes
 
@@ -104,28 +106,35 @@ const RACIAL_LIMITS = {
 
 // --- Class Minimum Ability Requirements (PHB ability tables) ---
 const CLASS_MINS = {
-  fighter:      { str: 9 },
-  paladin:      { str: 12, int: 9, wis: 13, con: 9, cha: 17 },
-  ranger:       { str: 13, int: 13, wis: 14, con: 14 },
-  cleric:       { wis: 9 },
-  druid:        { wis: 12, cha: 15 },
-  'magic-user': { int: 9 },
-  illusionist:  { int: 15, dex: 16 },
-  thief:        { dex: 9 },
-  assassin:     { str: 12, int: 11, dex: 12 },
-  monk:         { str: 15, wis: 15, dex: 15, con: 11 },
+  fighter:      { str: 9, dex: 6, con: 7, int: 3, wis: 6, cha: 6 },
+  paladin:      { str: 12, dex: 6, con: 9, int: 9, wis: 13, cha: 17 },
+  ranger:       { str: 13, dex: 6, con: 14, int: 13, wis: 14, cha: 6 },
+  cleric:       { str: 6, con: 6, int: 6, wis: 9, cha: 6 },
+  druid:        { str: 6, con: 6, int: 6, wis: 12, cha: 15 },
+  'magic-user': { dex: 6, con: 6, int: 9, wis: 6, cha: 6 },
+  illusionist:  { str: 6, dex: 16, int: 15, wis: 6, cha: 6 },
+  thief:        { str: 6, dex: 9, con: 6, int: 6, cha: 6 },
+  assassin:     { str: 12, dex: 12, con: 6, int: 11, wis: 6 },
+  monk:         { str: 10, wis: 10, dex: 15 },
 };
 
 // --- Race/Class Restrictions (PHB p13, Table I) ---
 const RACE_CLASSES = {
   human:    ['fighter','paladin','ranger','cleric','druid','magic-user','illusionist','thief','assassin','monk'],
-  dwarf:    ['fighter','thief','assassin'],
-  elf:      ['fighter','magic-user','thief','assassin'],
-  gnome:    ['fighter','illusionist','thief','assassin'],
+  dwarf:    ['cleric','fighter','thief','assassin'],
+  elf:      ['cleric','fighter','magic-user','thief','assassin'],
+  gnome:    ['cleric','fighter','illusionist','thief','assassin'],
   'half-elf':['cleric','druid','fighter','ranger','magic-user','thief','assassin'],
-  halfling: ['fighter','thief'],
+  halfling: ['druid','fighter','thief'],
   'half-orc':['cleric','fighter','thief','assassin'],
 };
+
+const BASE_MOVE = { human: 12, elf: 12, 'half-elf': 12, 'half-orc': 12, dwarf: 9, gnome: 9, halfling: 9 };
+function baseMoveInches(race, classes) {
+  const list = Array.isArray(classes) ? classes : [classes];
+  if (list.includes('monk')) return 15;
+  return BASE_MOVE[race] || 12;
+}
 
 // --- Weapon Proficiency (PHB p36) ---
 // initial: number of weapons proficient at 1st level
@@ -172,22 +181,21 @@ function getNonProfPenalty(charClass) {
 // { base, dice:[n,s] } => base + NdS
 const STARTING_AGE = {
   human: {
-    cleric: { base:18, dice:[1,4] }, druid: { base:18, dice:[1,4] },
-    fighter: { base:15, dice:[1,4] }, paladin: { base:17, dice:[1,4] },
-    ranger: { base:20, dice:[1,4] }, 'magic-user': { base:24, dice:[2,8] },
-    illusionist: { base:30, dice:[1,6] }, thief: { base:18, dice:[1,4] },
-    assassin: { base:20, dice:[1,4] }, monk: { base:21, dice:[1,4] },
+    cleric: { base:20, dice:[1,4] }, druid: { base:20, dice:[1,4] }, monk: { base:20, dice:[1,4] },
+    fighter: { base:15, dice:[1,4] }, paladin: { base:15, dice:[1,4] }, ranger: { base:15, dice:[1,4] },
+    'magic-user': { base:24, dice:[2,8] }, illusionist: { base:24, dice:[2,8] },
+    thief: { base:20, dice:[1,4] }, assassin: { base:20, dice:[1,4] },
   },
   dwarf: {
-    fighter: { base:40, dice:[5,4] }, thief: { base:75, dice:[3,6] },
-    assassin: { base:75, dice:[3,6] },
+    cleric: { base:250, dice:[2,20] }, fighter: { base:40, dice:[5,4] },
+    thief: { base:75, dice:[3,6] }, assassin: { base:75, dice:[3,6] },
   },
   elf: {
-    fighter: { base:130, dice:[5,6] }, 'magic-user': { base:150, dice:[5,6] },
-    thief: { base:100, dice:[5,6] }, assassin: { base:100, dice:[5,6] },
+    cleric: { base:500, dice:[10,10] }, fighter: { base:130, dice:[5,6] },
+    'magic-user': { base:150, dice:[5,6] }, thief: { base:100, dice:[5,6] }, assassin: { base:100, dice:[5,6] },
   },
   gnome: {
-    fighter: { base:60, dice:[5,4] }, illusionist: { base:100, dice:[2,12] },
+    cleric: { base:300, dice:[3,12] }, fighter: { base:60, dice:[5,4] }, illusionist: { base:100, dice:[2,12] },
     thief: { base:80, dice:[5,4] }, assassin: { base:80, dice:[5,4] },
   },
   'half-elf': {
@@ -197,7 +205,7 @@ const STARTING_AGE = {
     assassin: { base:22, dice:[3,8] },
   },
   halfling: {
-    fighter: { base:20, dice:[3,4] }, thief: { base:40, dice:[2,4] },
+    fighter: { base:20, dice:[3,4] }, druid: { base:40, dice:[3,4] }, thief: { base:40, dice:[2,4] },
   },
   'half-orc': {
     cleric: { base:20, dice:[1,4] }, fighter: { base:13, dice:[1,4] },
@@ -208,19 +216,19 @@ const STARTING_AGE = {
 // --- Age Categories (DMG p13) ---
 // [youngAdult_start, mature_start, middleAged_start, old_start, venerable_start, max_venerable]
 const AGE_BRACKETS = {
-  human:             [14,  21,   41,   61,   91,  120],
-  dwarf:             [35,  51,  151,  251,  351,  450],
+  human:             [14,  20,   40,   60,   90,  120],
+  dwarf:             [35,  50,  150,  250,  350,  450],
   'mountain dwarf':  [40,  61,  176,  276,  401,  525],
-  elf:               [100, 176, 551,  876, 1201, 1600], // high elf default
+  elf:               [100, 175, 550,  875, 1200, 1600],
   'high elf':        [100, 176, 551,  876, 1201, 1600],
   'aquatic elf':     [ 75, 151, 451,  701, 1001, 1200],
   drow:              [ 50, 101, 401,  601,  801, 1000],
   'gray elf':        [150, 251, 651, 1001, 1501, 2000],
   'wood elf':        [ 75, 151, 501,  801, 1101, 1350],
-  gnome:             [50,  91,  301,  451,  601,  750],
-  'half-elf':        [24,  41,  101,  176,  251,  325],
-  halfling:          [22,  34,   69,  102,  145,  199],
-  'half-orc':        [12,  16,   31,   46,   61,   80],
+  gnome:             [50,  90,  300,  450,  600,  750],
+  'half-elf':        [24,  40,  100,  175,  250,  325],
+  halfling:          [22,  33,   68,  101,  144,  199],
+  'half-orc':        [12,  16,   30,   45,   60,   80],
 };
 
 // Determine the interval scale for a race (for max age variable die)
@@ -299,30 +307,18 @@ function applyUnnaturalAging(char, years) {
   const race = char.race || 'human';
   const oldCat = getAgeCategory(race, oldAge);
   const newCat = getAgeCategory(race, newAge);
-
-  // Compute stat deltas from category change
-  const oldAdj = getAgeCumulativeAdj(oldCat);
-  const newAdj = getAgeCumulativeAdj(newCat);
-  const limits = RACIAL_LIMITS[race] || RACIAL_LIMITS.human;
-
   const statChanges = {};
-  if (newCat > oldCat) {
-    for (const k of ['str', 'int', 'wis', 'dex', 'con', 'cha']) {
-      const delta = newAdj[k] - oldAdj[k];
-      if (delta !== 0) {
-        const [mn, mx] = limits[k] || [3, 18];
-        const cap = (k === 'wis') ? Math.max(mx, 18) : mx;
-        const oldVal = char[k] || 10;
-        const newVal = Math.max(mn, Math.min(cap, oldVal + delta));
-        const actual = newVal - oldVal;
-        if (actual !== 0) {
-          statChanges[k] = actual;
-          char[k] = newVal;
-        }
+  for (let cat = oldCat + 1; cat <= newCat; cat++) {
+    const before = {};
+    for (const k of ABILITY_KEYS) before[k] = char[k] || 10;
+    const after = applyAgeStep(before, race, cat);
+    for (const k of ABILITY_KEYS) {
+      if (after[k] !== before[k]) {
+        statChanges[k] = (statChanges[k] || 0) + after[k] - before[k];
+        char[k] = after[k];
       }
     }
   }
-
   char.age = newAge;
   return { newAge, oldCat, newCat, statChanges };
 }
@@ -341,7 +337,8 @@ const AGE_ADJ = [
   // 4: Venerable
   { str: -1, int: 1, wis: 1, dex: -1, con: -1, cha: 0 },
 ];
-const AGE_CAT_NAMES = ['Young Adult', 'Mature', 'Middle Aged', 'Old', 'Venerable'];
+const AGE_CAT_NAMES = ['Youth', 'Adult', 'Grizzled', 'Elder', 'Ancient'];
+const ABILITY_KEYS = ['str', 'int', 'wis', 'dex', 'con', 'cha'];
 
 // --- Dice ---
 function roll(n, s) {
@@ -400,6 +397,19 @@ function rollMethodIV() {
   return sets;
 }
 
+const ABILITY_MODES = {
+  hardest:   { label: 'Hardest', dice: 3, arrange: false },
+  difficult: { label: 'Difficult', dice: 3, arrange: true },
+  normal:    { label: 'Normal', dice: 4, arrange: false },
+  flexible:  { label: 'Flexible', dice: 4, arrange: true },
+};
+function rollAbilityMode(mode) {
+  const m = ABILITY_MODES[mode] || ABILITY_MODES.flexible;
+  const scores = [];
+  for (let i = 0; i < 6; i++) scores.push(m.dice === 4 ? roll4d6drop() : roll3d6());
+  return { scores, arrange: m.arrange };
+}
+
 // Roll 3 sets of 6 unassigned scores (legacy, kept for compatibility)
 function rollThreeSets() {
   return [rollMethodI()[0], rollMethodI()[0], rollMethodI()[0]];
@@ -411,19 +421,29 @@ function isViable(scores) {
 }
 
 // --- Apply racial adjustments to assigned stats ---
+// Scores over the ancestral maximum are lowered to fit; scores under the minimum are left alone (see racialShortfalls).
 function applyRacialAdj(stats, race) {
   const adj = RACIAL_ADJ[race] || {};
   const result = { ...stats };
   for (const [k, v] of Object.entries(adj)) {
     result[k] = (result[k] || 0) + v;
   }
-  // Clamp to racial limits
   const limits = RACIAL_LIMITS[race] || RACIAL_LIMITS.human;
-  for (const k of ['str', 'int', 'wis', 'dex', 'con', 'cha']) {
-    const [mn, mx] = limits[k] || [3, 18];
-    result[k] = Math.max(mn, Math.min(mx, result[k]));
+  for (const k of ABILITY_KEYS) {
+    const mx = (limits[k] || [3, 18])[1];
+    result[k] = Math.min(mx, result[k]);
   }
   return result;
+}
+
+function racialShortfalls(adjStats, race) {
+  const limits = RACIAL_LIMITS[race] || RACIAL_LIMITS.human;
+  const out = [];
+  for (const k of ABILITY_KEYS) {
+    const mn = (limits[k] || [3, 18])[0];
+    if ((adjStats[k] || 0) < mn) out.push({ ability: k, required: mn, actual: adjStats[k] || 0 });
+  }
+  return out;
 }
 
 // --- Get age category index (0-4) ---
@@ -448,17 +468,24 @@ function getAgeCumulativeAdj(catIdx) {
 }
 
 // --- Apply age adjustments (after racial adj) ---
-function applyAgeAdj(stats, race, ageCat) {
-  const adj = getAgeCumulativeAdj(ageCat);
+// Each threshold is applied in turn; a change that would break an ancestral limit is ignored (Wisdom may pass its maximum).
+function applyAgeStep(stats, race, cat) {
   const limits = RACIAL_LIMITS[race] || RACIAL_LIMITS.human;
   const result = { ...stats };
-  for (const k of ['str', 'int', 'wis', 'dex', 'con', 'cha']) {
-    result[k] += adj[k];
+  for (const k of ABILITY_KEYS) {
+    const d = AGE_ADJ[cat][k];
+    if (!d) continue;
     const [mn, mx] = limits[k] || [3, 18];
-    // Wisdom can exceed 18 from age (DMG p13)
-    const cap = (k === 'wis') ? Math.max(mx, 18 + adj[k]) : mx;
-    result[k] = Math.max(mn, Math.min(cap, result[k]));
+    const next = result[k] + d;
+    if (next < mn) continue;
+    if (next > mx && k !== 'wis') continue;
+    result[k] = next;
   }
+  return result;
+}
+function applyAgeAdj(stats, race, ageCat) {
+  let result = { ...stats };
+  for (let cat = 0; cat <= ageCat; cat++) result = applyAgeStep(result, race, cat);
   return result;
 }
 
@@ -601,74 +628,94 @@ function rollSecondarySkills() {
   return [];
 }
 function rollStartingAge(race, charClass) {
-  const raceTable = STARTING_AGE[race];
-  if (!raceTable || !raceTable[charClass]) {
-    // Fallback: use human table or base race young adult age
+  const raceTable = STARTING_AGE[race] || {};
+  const list = Array.isArray(charClass) ? charClass : [charClass];
+  let entry = null, best = -1;
+  for (const cls of list) {
+    const e = raceTable[cls];
+    if (!e) continue;
+    const avg = e.base + e.dice[0] * (e.dice[1] + 1) / 2;
+    if (avg > best) { best = avg; entry = e; }
+  }
+  if (!entry) {
     const brackets = AGE_BRACKETS[race] || AGE_BRACKETS.human;
     return brackets[0] + roll(1, 4);
   }
-  const entry = raceTable[charClass];
   return entry.base + roll(entry.dice[0], entry.dice[1]);
+}
+
+function missingClassMins(classes, stats) {
+  for (const cls of classes) {
+    const mins = CLASS_MINS[cls] || {};
+    for (const [ability, minVal] of Object.entries(mins)) {
+      if ((stats[ability] || 0) < minVal) return { cls, ability, required: minVal, actual: stats[ability] || 0 };
+    }
+  }
+  return null;
+}
+
+function isListedMulticlass(race, classes) {
+  const want = classes.slice().sort().join('|');
+  return (MULTICLASS_COMBOS[race] || []).some(c => c.slice().sort().join('|') === want);
+}
+
+// Ancestry and class legality, before any age is known.
+function checkAncestry(race, charClass, baseStats) {
+  const classes = Array.isArray(charClass) ? charClass : [charClass];
+  const label = classes.join('/');
+  if (classes.length > 1) {
+    if (!isListedMulticlass(race, classes)) return { valid: false, error: `A ${race} cannot be a ${label}.` };
+  } else if (!(RACE_CLASSES[race] || RACE_CLASSES.human).includes(classes[0])) {
+    return { valid: false, error: `A ${race} cannot be a ${label}.` };
+  }
+  const racialStats = applyRacialAdj(baseStats, race);
+  for (const cls of classes) {
+    if (getRaceLevelCap(race, cls, racialStats) === 0) return { valid: false, error: `A ${race} cannot be a ${label}.` };
+  }
+  const short = racialShortfalls(racialStats, race)[0];
+  if (short) {
+    return { valid: false, error: `A ${race} needs ${short.ability.toUpperCase()} ${short.required}, you have ${short.actual}.` };
+  }
+  return { valid: true, classes, racialStats };
+}
+
+// Scores as they stand once ancestry and a given age are applied, and whether the class (or combination) can be played.
+function checkBuild(race, charClass, baseStats, age) {
+  const pre = checkAncestry(race, charClass, baseStats);
+  if (!pre.valid) return pre;
+  const { classes, racialStats } = pre;
+  const ageCat = getAgeCategory(race, age);
+  const finalStats = applyAgeAdj(racialStats, race, ageCat);
+  const miss = missingClassMins(classes, finalStats);
+  if (miss) {
+    return { valid: false, racialStats, finalStats, ageCat,
+      error: `${miss.cls} requires ${miss.ability.toUpperCase()} ${miss.required}, you have ${miss.actual} at age ${age} (${AGE_CAT_NAMES[ageCat]}).` };
+  }
+  return { valid: true, classes, racialStats, finalStats, ageCat };
 }
 
 // --- Get valid classes for a race + stats (after racial adj) ---
 function getValidClasses(race, adjStats) {
   const allowed = RACE_CLASSES[race] || RACE_CLASSES.human;
-  return allowed.filter(cls => {
-    // Negative level caps are NPC-only and must not appear in player-facing
-    // single-class choices. Listed multiclass combinations are handled by
-    // getValidMulticlasses(), which intentionally has different semantics.
-    if (!canPlayClass(race, cls, adjStats)) return false;
-    const mins = CLASS_MINS[cls] || {};
-    for (const [ability, minVal] of Object.entries(mins)) {
-      if ((adjStats[ability] || 0) < minVal) return false;
-    }
-    return true;
-  });
+  if (racialShortfalls(adjStats, race).length) return [];
+  return allowed.filter(cls => canPlayClass(race, cls, adjStats) && !missingClassMins([cls], adjStats));
 }
 
 // --- Validate a full character creation request ---
+// charClass is a class id, or an array of them for a listed multi-class combination. opts.age reuses an age already rolled.
 // Returns a complete generated profile or { valid:false, error }. Starting gold and HP are rolled separately.
-function validateAndBuild(race, charClass, baseStats, gender, preRolledSkills) {
-  // Check race/class allowed
-  const allowed = RACE_CLASSES[race] || RACE_CLASSES.human;
-  if (!allowed.includes(charClass)) {
-    return { valid: false, error: `A ${race} cannot be a ${charClass}.` };
-  }
-
-  // Apply racial adjustments
-  const racialStats = applyRacialAdj(baseStats, race);
-
-  // Negative level caps represent NPC-only classes. They may occur in a
-  // specifically listed multiclass combination, but not in this single-class
-  // builder.
-  if (!canPlayClass(race, charClass, racialStats)) {
-    return { valid: false, error: `A ${race} cannot be a player-character ${charClass}.` };
-  }
-
-  // Check class minimums against racial-adjusted stats
-  const mins = CLASS_MINS[charClass] || {};
-  for (const [ability, minVal] of Object.entries(mins)) {
-    if ((racialStats[ability] || 0) < minVal) {
-      return { valid: false, error: `${charClass} requires ${ability.toUpperCase()} ${minVal}, you have ${racialStats[ability]}.` };
-    }
-  }
-
-  // Roll age
-  const age = rollStartingAge(race, charClass);
-  const ageCat = getAgeCategory(race, age);
+function validateAndBuild(race, charClass, baseStats, gender, preRolledSkills, opts) {
+  const classes = Array.isArray(charClass) ? charClass : [charClass];
+  const pre = checkAncestry(race, classes, baseStats);
+  if (!pre.valid) return { valid: false, error: pre.error };
+  const age = (opts && opts.age != null) ? opts.age : rollStartingAge(race, classes);
+  const chk = checkBuild(race, classes, baseStats, age);
+  if (!chk.valid) return { valid: false, error: chk.error };
+  const { racialStats, finalStats, ageCat } = chk;
   const ageCatName = AGE_CAT_NAMES[ageCat];
 
-  // Apply age adjustments
-  const finalStats = applyAgeAdj(racialStats, race, ageCat);
-
-  // Roll height/weight
   const gdr = (gender === 'female') ? 'female' : 'male';
   const hw = rollHeightWeight(race, gdr);
-
-  // Apply human PC extra variance (DMG p11): humans can have wider range than NPC table
-  // Male: +0-20" height, +0-200# weight  Female: +0-12" height, +0-120# weight
-  // We implement this as an optional additional roll that occasionally pushes beyond the table
   let { height, weight } = hw;
   if (race === 'human') {
     const extraHRoll = Math.floor(Math.random() * 100) + 1;
@@ -677,12 +724,10 @@ function validateAndBuild(race, charClass, baseStats, gender, preRolledSkills) {
     if (extraWRoll >= 96) weight += (gdr === 'male') ? roll(10, 20) : roll(10, 12);
   }
 
-  // Roll or use pre-rolled secondary skills
   const secondarySkills = Array.isArray(preRolledSkills) ? preRolledSkills : rollSecondarySkills();
-
   const maxAge = rollMaxAge(race);
 
-  return { valid: true, finalStats, age, ageCat, ageCatName, racialStats, gender: gdr, height, weight, secondarySkills, maxAge };
+  return { valid: true, classes, finalStats, age, ageCat, ageCatName, racialStats, gender: gdr, height, weight, secondarySkills, maxAge };
 }
 
 // --- Starting Gold (PHB p35) ---
@@ -730,18 +775,25 @@ function conHpBonus(con) {
   return 5; // 19 (dwarves, halflings, half-orcs can reach 19 CON)
 }
 
-function rollHp(charClass, con) {
+const START_DICE = { ranger: 2, monk: 2 };
+function rollHitDie(sides, con) {
+  const r = roll(1, sides);
+  return (con >= 19 && r === 1) ? 2 : r;
+}
+function classConBonus(charClass, con) {
+  const bonus = conHpBonus(con);
+  return (!FIGHTER_TYPES.includes(charClass) && bonus > 2) ? 2 : bonus;
+}
+function rollClassHp(charClass, con) {
   const hd = CLASS_HD[charClass] || 8;
-  let bonus = conHpBonus(con);
-  // PHB: non-fighter types capped at +2 CON HP bonus
-  if (!FIGHTER_TYPES.includes(charClass) && bonus > 2) bonus = 2;
-  // Rangers get 2 hit dice at level 1 (PHB)
-  const numDice = (charClass === 'ranger') ? 2 : 1;
+  const bonus = classConBonus(charClass, con);
+  const numDice = START_DICE[charClass] || 1;
   let total = 0;
-  for (let i = 0; i < numDice; i++) {
-    total += roll(1, hd) + bonus;
-  }
-  return Math.max(1, total);
+  for (let i = 0; i < numDice; i++) total += rollHitDie(hd, con) + bonus;
+  return total;
+}
+function rollHp(charClass, con) {
+  return Math.max(1, rollClassHp(charClass, con));
 }
 
 // PHB: Class XP bonus for high primary ability scores (+10%)
@@ -790,7 +842,6 @@ const MULTICLASS_COMBOS = {
     ['cleric','magic-user'],
     ['fighter','magic-user'],
     ['fighter','thief'],
-    ['magic-user','thief'],
     ['cleric','fighter','magic-user'],
     ['fighter','magic-user','thief'],
   ],
@@ -806,13 +857,13 @@ const MULTICLASS_COMBOS = {
   ],
 };
 
-// --- Race/Class Level Caps (PHB Table II) ---
-// U = unlimited (null), no = not allowed (0), () = NPC only (negative)
+// --- Level limits by ancestry (OSRIC 3.0 PG 1.2.x.3) ---
+// null = unlimited, 0 = not allowed
 // Stat-dependent caps: function(stats) => maxLevel
 // Simple caps: integer
 const RACE_LEVEL_CAPS = {
   dwarf: {
-    cleric:       -8,   // NPC only, max 8
+    cleric:       8,
     druid:        0,
     fighter:      (s) => s.str >= 18 ? 9 : s.str === 17 ? 8 : 7,
     paladin:      0,
@@ -824,7 +875,7 @@ const RACE_LEVEL_CAPS = {
     monk:         0,
   },
   elf: {
-    cleric:       -7,   // NPC only
+    cleric:       7,
     druid:        0,
     fighter:      (s) => s.str >= 18 ? 7 : s.str === 17 ? 6 : 5,
     paladin:      0,
@@ -836,23 +887,23 @@ const RACE_LEVEL_CAPS = {
     monk:         0,
   },
   gnome: {
-    cleric:       -7,   // NPC only
+    cleric:       7,
     druid:        0,
     fighter:      (s) => s.str >= 18 ? 6 : 5,
     paladin:      0,
     ranger:       0,
     'magic-user': 0,
-    illusionist:  (s) => (s.int >= 17 && s.dex >= 17) ? 7 : s.int >= 17 || s.dex >= 17 ? 6 : 5,
+    illusionist:  (s) => (s.int + s.dex >= 35) ? 7 : (s.int >= 17 && s.dex >= 17) ? 6 : 5,
     thief:        null,
     assassin:     8,
     monk:         0,
   },
   'half-elf': {
     cleric:       5,
-    druid:        null,
+    druid:        14,
     fighter:      (s) => s.str >= 18 ? 8 : s.str === 17 ? 7 : 6,
     paladin:      0,
-    ranger:       8,
+    ranger:       (s) => s.str >= 18 ? 8 : s.str === 17 ? 7 : 6,
     'magic-user': (s) => s.int >= 18 ? 8 : s.int === 17 ? 7 : 6,
     illusionist:  0,
     thief:        null,
@@ -861,8 +912,8 @@ const RACE_LEVEL_CAPS = {
   },
   halfling: {
     cleric:       0,
-    druid:        4,
-    fighter:      (s) => s.str >= 18 ? 6 : s.str === 17 ? 5 : 4,
+    druid:        6,
+    fighter:      4,
     paladin:      0,
     ranger:       0,
     'magic-user': 0,
@@ -872,27 +923,25 @@ const RACE_LEVEL_CAPS = {
     monk:         0,
   },
   'half-orc': {
-    cleric:       -6,   // NPC only
+    cleric:       4,
     druid:        0,
     fighter:      10,
     paladin:      0,
     ranger:       0,
     'magic-user': 0,
     illusionist:  0,
-    thief:        (s) => s.dex >= 18 ? 8 : s.dex === 17 ? 7 : 6,
-    assassin:     8,
+    thief:        (s) => s.dex >= 17 ? 7 : 6,
+    assassin:     15,
     monk:         0,
   },
   human: {
-    // Humans: unlimited in all allowed classes via dual-class
-    fighter: null, paladin: null, ranger: null, cleric: null, druid: null,
-    'magic-user': null, illusionist: null, thief: null, assassin: null, monk: null,
+    fighter: null, paladin: null, ranger: null, cleric: null, druid: 14,
+    'magic-user': null, illusionist: null, thief: null, assassin: 15, monk: 17,
   },
 };
 
 // Returns the level cap for a race/class combo given current stats.
-// Returns: null = unlimited, 0 = not allowed as PC, negative = NPC-only (abs = cap),
-//          positive integer = max level
+// Returns: null = unlimited, 0 = not allowed, positive integer = max level
 function getRaceLevelCap(race, charClass, stats) {
   const raceCaps = RACE_LEVEL_CAPS[race];
   if (!raceCaps) return null; // unknown race = no restriction
@@ -902,14 +951,9 @@ function getRaceLevelCap(race, charClass, stats) {
   return cap; // null, 0, negative, or integer
 }
 
-// Returns true if race can play this class as a PC (single or multi).
-// NPC-only (negative cap) returns false for PC use but allows multiclass if in MULTICLASS_COMBOS.
 function canPlayClass(race, charClass, stats) {
   if (race === 'human') return RACE_CLASSES.human.includes(charClass);
   const cap = getRaceLevelCap(race, charClass, stats);
-  // Zero means forbidden and a negative cap means NPC-only.  Multiclass
-  // eligibility is handled separately by getValidMulticlasses(), where a
-  // listed combination may intentionally include an NPC-only single class.
   if (typeof cap === 'number' && cap <= 0) return false;
   return true;
 }
@@ -919,36 +963,21 @@ function canPlayClass(race, charClass, stats) {
 // Filters out combos where the character doesn't meet CLASS_MINS for any component class.
 function getValidMulticlasses(race, stats) {
   const combos = MULTICLASS_COMBOS[race] || [];
-  return combos.filter(combo => combo.every(cls => {
-    // Must meet class minimums
-    const mins = CLASS_MINS[cls] || {};
-    for (const [stat, min] of Object.entries(mins)) {
-      if ((stats[stat] || 0) < min) return false;
-    }
-    // Level cap must not be 0 (explicitly banned)
-    const cap = getRaceLevelCap(race, cls, stats);
-    return cap !== 0;
-  }));
+  if (racialShortfalls(stats, race).length) return [];
+  return combos.filter(combo => !missingClassMins(combo, stats) && combo.every(cls => getRaceLevelCap(race, cls, stats) !== 0));
 }
 
-// For a multiclass character, returns HP as average of rolled HD across all classes.
-// Pass classes array and con score. Returns integer HP.
+// Multi-class hit points (PG 1.3.11): each class rolls its own die with its own Constitution modifier, the result is
+// divided by the number of classes and fractions are dropped.
 function rollMulticlassHp(classes, con) {
-  const bonus = (() => {
-    const b = conHpBonus(con);
-    // Non-fighter-type cap of +2 applies unless ALL classes are fighter types
-    const anyNonFighter = classes.some(c => !FIGHTER_TYPES.includes(c));
-    return anyNonFighter ? Math.min(b, 2) : b;
-  })();
-  const total = classes.reduce((sum, cls) => {
-    const hd = CLASS_HD[cls] || 8;
-    return sum + roll(1, hd) + bonus;
-  }, 0);
-  return Math.max(1, Math.round(total / classes.length));
+  let total = 0;
+  for (const cls of classes) total += Math.floor(rollClassHp(cls, con) / classes.length);
+  return Math.max(1, total);
 }
 
 const ADNDChargen = {
   RACIAL_ADJ, RACIAL_LIMITS, CLASS_MINS, RACE_CLASSES, RACIAL_VISION, RACIAL_ABILITIES,
+  BASE_MOVE, baseMoveInches, ABILITY_MODES, rollAbilityMode, racialShortfalls, checkAncestry, checkBuild, missingClassMins,
   WEAPON_PROFICIENCY, getProficiencySlots, getNonProfPenalty,
   STARTING_AGE, AGE_BRACKETS, AGE_ADJ, AGE_CAT_NAMES, MAGICAL_AGING,
   CLASS_HD, FIGHTER_TYPES,

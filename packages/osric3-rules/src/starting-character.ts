@@ -1,5 +1,5 @@
-import { applyRacialAbilityAdjustments, RACIAL_ABILITY_LIMITS } from './abilities.js';
-import { getSingleClassEligibility } from './classes.js';
+import { applyRacialAbilityAdjustments, getAncestryShortfalls, RACIAL_ABILITY_LIMITS } from './abilities.js';
+import { getRaceLevelCap, getSingleClassEligibility, SINGLE_CLASS_OPTIONS } from './classes.js';
 import { rollDice, rollDie, rollPercentile, type RandomSource } from './dice.js';
 import {
   ABILITY_IDS,
@@ -17,7 +17,7 @@ export const STARTING_CHARACTER_RULE_SOURCE: RuleSource = Object.freeze({
   section: 'Starting age, age adjustments, height, weight, gold, hit points, and secondary skills',
   book: 'AD&D 1e Players Handbook / Dungeon Masters Guide',
   auditStatus: 'legacy-import',
-  note: 'Imported from gcc/adnd-chargen.js. Each table remains subject to OSRIC 3.0 verification.',
+  note: 'Starting ages, age thresholds and adjustments, starting gold and first-level hit points follow OSRIC 3.0 PG 1.1.4, 1.2.x and 1.3.x. Height, weight, maximum age and secondary skills are still the legacy tables.',
 });
 
 interface DiceExpression {
@@ -29,22 +29,21 @@ export const STARTING_AGE: Readonly<
   Record<RaceId, Readonly<Partial<Record<ClassId, DiceExpression>>>>
 > = Object.freeze({
   human: {
-    cleric: { base: 18, dice: [1, 4] }, druid: { base: 18, dice: [1, 4] },
-    fighter: { base: 15, dice: [1, 4] }, paladin: { base: 17, dice: [1, 4] },
-    ranger: { base: 20, dice: [1, 4] }, 'magic-user': { base: 24, dice: [2, 8] },
-    illusionist: { base: 30, dice: [1, 6] }, thief: { base: 18, dice: [1, 4] },
-    assassin: { base: 20, dice: [1, 4] }, monk: { base: 21, dice: [1, 4] },
+    cleric: { base: 20, dice: [1, 4] }, druid: { base: 20, dice: [1, 4] }, monk: { base: 20, dice: [1, 4] },
+    fighter: { base: 15, dice: [1, 4] }, paladin: { base: 15, dice: [1, 4] }, ranger: { base: 15, dice: [1, 4] },
+    'magic-user': { base: 24, dice: [2, 8] }, illusionist: { base: 24, dice: [2, 8] },
+    thief: { base: 20, dice: [1, 4] }, assassin: { base: 20, dice: [1, 4] },
   },
   dwarf: {
-    fighter: { base: 40, dice: [5, 4] }, thief: { base: 75, dice: [3, 6] },
-    assassin: { base: 75, dice: [3, 6] },
+    cleric: { base: 250, dice: [2, 20] }, fighter: { base: 40, dice: [5, 4] },
+    thief: { base: 75, dice: [3, 6] }, assassin: { base: 75, dice: [3, 6] },
   },
   elf: {
-    fighter: { base: 130, dice: [5, 6] }, 'magic-user': { base: 150, dice: [5, 6] },
-    thief: { base: 100, dice: [5, 6] }, assassin: { base: 100, dice: [5, 6] },
+    cleric: { base: 500, dice: [10, 10] }, fighter: { base: 130, dice: [5, 6] },
+    'magic-user': { base: 150, dice: [5, 6] }, thief: { base: 100, dice: [5, 6] }, assassin: { base: 100, dice: [5, 6] },
   },
   gnome: {
-    fighter: { base: 60, dice: [5, 4] }, illusionist: { base: 100, dice: [2, 12] },
+    cleric: { base: 300, dice: [3, 12] }, fighter: { base: 60, dice: [5, 4] }, illusionist: { base: 100, dice: [2, 12] },
     thief: { base: 80, dice: [5, 4] }, assassin: { base: 80, dice: [5, 4] },
   },
   'half-elf': {
@@ -54,7 +53,7 @@ export const STARTING_AGE: Readonly<
     assassin: { base: 22, dice: [3, 8] },
   },
   halfling: {
-    fighter: { base: 20, dice: [3, 4] }, thief: { base: 40, dice: [2, 4] },
+    fighter: { base: 20, dice: [3, 4] }, druid: { base: 40, dice: [3, 4] }, thief: { base: 40, dice: [2, 4] },
   },
   'half-orc': {
     cleric: { base: 20, dice: [1, 4] }, fighter: { base: 13, dice: [1, 4] },
@@ -74,27 +73,27 @@ export type AgeRaceId =
 export type AgeBrackets = readonly [number, number, number, number, number, number];
 
 export const AGE_BRACKETS: Readonly<Record<AgeRaceId, AgeBrackets>> = Object.freeze({
-  human: [14, 21, 41, 61, 91, 120],
-  dwarf: [35, 51, 151, 251, 351, 450],
+  human: [14, 20, 40, 60, 90, 120],
+  dwarf: [35, 50, 150, 250, 350, 450],
   'mountain dwarf': [40, 61, 176, 276, 401, 525],
-  elf: [100, 176, 551, 876, 1201, 1600],
+  elf: [100, 175, 550, 875, 1200, 1600],
   'high elf': [100, 176, 551, 876, 1201, 1600],
   'aquatic elf': [75, 151, 451, 701, 1001, 1200],
   drow: [50, 101, 401, 601, 801, 1000],
   'gray elf': [150, 251, 651, 1001, 1501, 2000],
   'wood elf': [75, 151, 501, 801, 1101, 1350],
-  gnome: [50, 91, 301, 451, 601, 750],
-  'half-elf': [24, 41, 101, 176, 251, 325],
-  halfling: [22, 34, 69, 102, 145, 199],
-  'half-orc': [12, 16, 31, 46, 61, 80],
+  gnome: [50, 90, 300, 450, 600, 750],
+  'half-elf': [24, 40, 100, 175, 250, 325],
+  halfling: [22, 33, 68, 101, 144, 199],
+  'half-orc': [12, 16, 30, 45, 60, 80],
 });
 
 export const AGE_CATEGORY_NAMES = [
-  'Young Adult',
-  'Mature',
-  'Middle Aged',
-  'Old',
-  'Venerable',
+  'Youth',
+  'Adult',
+  'Grizzled',
+  'Elder',
+  'Ancient',
 ] as const;
 
 export const AGE_ADJUSTMENTS: readonly Readonly<AbilityScores>[] = Object.freeze([
@@ -156,25 +155,28 @@ export function getCumulativeAgeAdjustments(category: AgeCategoryIndex): Ability
   return totals;
 }
 
+function applyAgeStep(scores: AbilityScores, raceId: RaceId, category: number): AbilityScores {
+  const result: AbilityScores = { ...scores };
+  const adjustment = AGE_ADJUSTMENTS[category]!;
+  for (const abilityId of ABILITY_IDS) {
+    const delta = adjustment[abilityId];
+    if (!delta) continue;
+    const [minimum, maximum] = RACIAL_ABILITY_LIMITS[raceId][abilityId];
+    const next = result[abilityId] + delta;
+    if (next < minimum) continue;
+    if (next > maximum && abilityId !== 'wis') continue;
+    result[abilityId] = next;
+  }
+  return result;
+}
+
 export function applyAgeAdjustments(
   scores: AbilityScores,
   raceId: RaceId,
   category: AgeCategoryIndex,
 ): AbilityScores {
-  const adjustments = getCumulativeAgeAdjustments(category);
-  const result: AbilityScores = { ...scores };
-
-  for (const abilityId of ABILITY_IDS) {
-    const [minimum, racialMaximum] = RACIAL_ABILITY_LIMITS[raceId][abilityId];
-    const maximum = abilityId === 'wis'
-      ? Math.max(racialMaximum, 18 + adjustments[abilityId])
-      : racialMaximum;
-    result[abilityId] = Math.max(
-      minimum,
-      Math.min(maximum, result[abilityId] + adjustments[abilityId]),
-    );
-  }
-
+  let result: AbilityScores = { ...scores };
+  for (let index = 0; index <= category; index += 1) result = applyAgeStep(result, raceId, index);
   return result;
 }
 
@@ -231,23 +233,17 @@ export function applyUnnaturalAging(subject: AgingSubject, years: number): Unnat
   const newAge = oldAge + years;
   const oldCategory = getAgeCategory(subject.race, oldAge);
   const newCategory = getAgeCategory(subject.race, newAge);
-  const oldAdjustments = getCumulativeAgeAdjustments(oldCategory);
-  const newAdjustments = getCumulativeAgeAdjustments(newCategory);
   const statChanges: Partial<Record<AbilityId, number>> = {};
 
-  if (newCategory > oldCategory) {
+  for (let category = oldCategory + 1; category <= newCategory; category += 1) {
+    const before: AbilityScores = {
+      str: subject.str, int: subject.int, wis: subject.wis, dex: subject.dex, con: subject.con, cha: subject.cha,
+    };
+    const after = applyAgeStep(before, subject.race, category);
     for (const abilityId of ABILITY_IDS) {
-      const delta = newAdjustments[abilityId] - oldAdjustments[abilityId];
-      if (delta === 0) continue;
-      const [minimum, racialMaximum] = RACIAL_ABILITY_LIMITS[subject.race][abilityId];
-      const maximum = abilityId === 'wis' ? Math.max(racialMaximum, 18) : racialMaximum;
-      const oldValue = subject[abilityId];
-      const newValue = Math.max(minimum, Math.min(maximum, oldValue + delta));
-      const actualChange = newValue - oldValue;
-      if (actualChange !== 0) {
-        subject[abilityId] = newValue;
-        statChanges[abilityId] = actualChange;
-      }
+      if (after[abilityId] === before[abilityId]) continue;
+      statChanges[abilityId] = (statChanges[abilityId] ?? 0) + after[abilityId] - before[abilityId];
+      subject[abilityId] = after[abilityId];
     }
   }
 
@@ -463,6 +459,11 @@ export function constitutionHitPointBonus(constitution: number): number {
   return 5;
 }
 
+export const FIRST_LEVEL_HIT_DICE: Readonly<Partial<Record<ClassId, number>>> = Object.freeze({
+  ranger: 2,
+  monk: 2,
+});
+
 export function rollStartingHitPoints(
   classId: ClassId,
   constitution: number,
@@ -470,10 +471,11 @@ export function rollStartingHitPoints(
 ): number {
   let bonus = constitutionHitPointBonus(constitution);
   if (!FIGHTER_CLASS_IDS.includes(classId) && bonus > 2) bonus = 2;
-  const numberOfDice = classId === 'ranger' ? 2 : 1;
+  const numberOfDice = FIRST_LEVEL_HIT_DICE[classId] ?? 1;
   let total = 0;
   for (let index = 0; index < numberOfDice; index += 1) {
-    total += rollDie(CLASS_HIT_DICE[classId], random) + bonus;
+    const die = rollDie(CLASS_HIT_DICE[classId], random);
+    total += (constitution >= 19 && die === 1 ? 2 : die) + bonus;
   }
   return Math.max(1, total);
 }
@@ -505,6 +507,7 @@ export interface StartingCharacterBuildRequest {
   baseScores: AbilityScores;
   genderId?: GenderId;
   preRolledSecondarySkills?: readonly string[];
+  age?: number;
   random?: RandomSource;
 }
 
@@ -529,27 +532,35 @@ export function buildStartingCharacter(
 ): StartingCharacterBuildResult {
   const { raceId, classId, baseScores, random } = request;
   const racialScores = applyRacialAbilityAdjustments(baseScores, raceId);
-  const eligibility = getSingleClassEligibility(raceId, classId, racialScores);
-
-  if (!eligibility.allowed) {
-    if (eligibility.reason === 'below-minimums') {
-      const first = Object.entries(eligibility.missingMinimums)[0] as
-        | [AbilityId, { required: number; actual: number }]
-        | undefined;
-      if (first) {
-        const [abilityId, values] = first;
-        return {
-          valid: false,
-          error: `${classId} requires ${abilityId.toUpperCase()} ${values.required}, you have ${values.actual}.`,
-        };
-      }
-    }
-    return { valid: false, error: `A ${raceId} cannot be a player-character ${classId}.` };
+  if (!SINGLE_CLASS_OPTIONS[raceId].includes(classId) || getRaceLevelCap(raceId, classId, racialScores) === 0) {
+    return { valid: false, error: `A ${raceId} cannot be a ${classId}.` };
   }
-
-  const age = rollStartingAge(raceId, classId, random);
+  const shortfall = getAncestryShortfalls(racialScores, raceId)[0];
+  if (shortfall) {
+    return {
+      valid: false,
+      error: `A ${raceId} needs ${shortfall.ability.toUpperCase()} ${shortfall.required}, you have ${shortfall.actual}.`,
+    };
+  }
+  const age = request.age ?? rollStartingAge(raceId, classId, random);
   const ageCategory = getAgeCategory(raceId, age);
   const finalScores = applyAgeAdjustments(racialScores, raceId, ageCategory);
+  const eligibility = getSingleClassEligibility(raceId, classId, finalScores);
+
+  if (!eligibility.allowed) {
+    if (eligibility.reason === 'forbidden' || Object.keys(eligibility.missingMinimums).length === 0) {
+      return { valid: false, error: `A ${raceId} cannot be a ${classId}.` };
+    }
+    const [abilityId, values] = Object.entries(eligibility.missingMinimums)[0] as [
+      AbilityId,
+      { required: number; actual: number },
+    ];
+    return {
+      valid: false,
+      error: `${classId} requires ${abilityId.toUpperCase()} ${values.required}, you have ${values.actual} at age ${age} (${AGE_CATEGORY_NAMES[ageCategory]}).`,
+    };
+  }
+
   const genderId = request.genderId === 'female' ? 'female' : 'male';
   let { height, weight } = rollHeightWeight(raceId, genderId, random);
 

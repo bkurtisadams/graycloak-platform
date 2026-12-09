@@ -17,12 +17,12 @@ export const ABILITY_GENERATION_RULE_SOURCE: RuleSource = Object.freeze({
 });
 
 export const RACIAL_ABILITY_RULE_SOURCE: RuleSource = Object.freeze({
-  ruleset: 'legacy-adnd-1e',
-  section: 'Racial ability adjustments and minimum/maximum scores',
-  book: "AD&D 1e Players Handbook",
-  page: 14,
-  auditStatus: 'legacy-import',
-  note: 'Imported from gcc/adnd-chargen.js. Current limits intentionally preserve the legacy use of male maximums for both genders.',
+  ruleset: 'osric-3.0',
+  section: 'Ancestral ability adjustments and required ability scores',
+  book: 'OSRIC 3.0 Player Guide, Table 1.2.0a and sections 1.2.1-1.2.7',
+  page: 19,
+  auditStatus: 'verified-osric3',
+  note: 'Scores above an ancestral maximum are lowered to fit; scores below a minimum are never raised.',
 });
 
 export const RACIAL_ABILITY_ADJUSTMENTS: Readonly<
@@ -67,6 +67,17 @@ export const RACIAL_ABILITY_LIMITS: Readonly<
 
 export type AbilityGenerationMethod = 'I' | 'II' | 'III' | 'IV';
 
+export type AbilityGenerationMode = 'hardest' | 'difficult' | 'normal' | 'flexible';
+
+export const ABILITY_GENERATION_MODES: Readonly<
+  Record<AbilityGenerationMode, Readonly<{ label: string; dice: 3 | 4; arrange: boolean }>>
+> = Object.freeze({
+  hardest: { label: 'Hardest', dice: 3, arrange: false },
+  difficult: { label: 'Difficult', dice: 3, arrange: true },
+  normal: { label: 'Normal', dice: 4, arrange: false },
+  flexible: { label: 'Flexible', dice: 4, arrange: true },
+});
+
 function asAbilityScoreArray(scores: readonly number[]): AbilityScoreArray {
   if (scores.length !== 6) {
     throw new RangeError(`An ability score set must contain exactly six values; received ${scores.length}.`);
@@ -109,6 +120,17 @@ export function rollAbilityMethodIV(random?: RandomSource): readonly AbilityScor
   );
 }
 
+export function rollAbilityMode(
+  mode: AbilityGenerationMode,
+  random?: RandomSource,
+): { scores: AbilityScoreArray; arrange: boolean } {
+  const entry = ABILITY_GENERATION_MODES[mode];
+  const scores = Array.from({ length: 6 }, () =>
+    entry.dice === 4 ? roll4d6DropLowest(random) : roll3d6(random),
+  );
+  return { scores: asAbilityScoreArray(scores), arrange: entry.arrange };
+}
+
 export function rollAbilitySets(
   method: AbilityGenerationMethod,
   random?: RandomSource,
@@ -146,12 +168,29 @@ export function applyRacialAbilityAdjustments(
   const adjustments = RACIAL_ABILITY_ADJUSTMENTS[raceId];
 
   for (const abilityId of ABILITY_IDS) {
-    result[abilityId] = clampAbilityScore(
-      raceId,
-      abilityId,
-      result[abilityId] + (adjustments[abilityId] ?? 0),
-    );
+    const maximum = RACIAL_ABILITY_LIMITS[raceId][abilityId][1];
+    result[abilityId] = Math.min(maximum, result[abilityId] + (adjustments[abilityId] ?? 0));
   }
 
+  return result;
+}
+
+export interface AncestryShortfall {
+  ability: AbilityId;
+  required: number;
+  actual: number;
+}
+
+export function getAncestryShortfalls(
+  adjustedScores: AbilityScores,
+  raceId: RaceId,
+): readonly AncestryShortfall[] {
+  const result: AncestryShortfall[] = [];
+  for (const abilityId of ABILITY_IDS) {
+    const minimum = RACIAL_ABILITY_LIMITS[raceId][abilityId][0];
+    if (adjustedScores[abilityId] < minimum) {
+      result.push({ ability: abilityId, required: minimum, actual: adjustedScores[abilityId] });
+    }
+  }
   return result;
 }

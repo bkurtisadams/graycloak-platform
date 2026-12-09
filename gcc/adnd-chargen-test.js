@@ -60,15 +60,76 @@ ok('high stats qualify for paladin', valid.includes('paladin'));
 const lowCha = CG.getValidClasses('human', { str:12, int:9, wis:13, dex:12, con:12, cha:9 });
 ok('low cha disqualifies paladin', !lowCha.includes('paladin'));
 
-// NPC-only single classes must not leak into player choices.
+// --- OSRIC 3.0: classes by ancestry (PG 1.2.x.3) ---
 const all18 = { str:18, int:18, wis:18, dex:18, con:18, cha:18 };
-ok('dwarf NPC-only cleric rejected as a player single class', CG.canPlayClass('dwarf', 'cleric', all18) === false);
-ok('gnome NPC-only cleric rejected as a player single class', CG.canPlayClass('gnome', 'cleric', all18) === false);
-ok('half-orc NPC-only cleric rejected as a player single class', CG.canPlayClass('half-orc', 'cleric', all18) === false);
-ok('listed half-orc cleric/fighter multiclass remains available', CG.getValidMulticlasses('half-orc', all18).some(c => c.join('|') === 'cleric|fighter'));
-ok('half-orc NPC-only cleric omitted from valid single classes', !CG.getValidClasses('half-orc', all18).includes('cleric'));
-const npcOnlyBuild = CG.validateAndBuild('half-orc', 'cleric', all18, 'male', []);
-ok('single-class builder rejects half-orc NPC-only cleric', npcOnlyBuild.valid === false);
+const fit = (race) => CG.applyRacialAdj(all18, race);
+ok('dwarf, elf, gnome clerics are playable', ['dwarf','elf','gnome'].every(r => CG.getValidClasses(r, fit(r)).includes('cleric')));
+ok('half-orc cleric is a valid single class', CG.getValidClasses('half-orc', fit('half-orc')).includes('cleric'));
+ok('halfling druid is a valid single class', CG.getValidClasses('halfling', fit('halfling')).includes('druid'));
+ok('half-orc cleric/fighter builds', CG.validateAndBuild('half-orc', ['cleric','fighter'], all18, 'male', []).valid === true);
+ok('half-orc cleric/assassin builds', CG.validateAndBuild('half-orc', ['cleric','assassin'], all18, 'male', []).valid === true);
+ok('half-elf magic-user/thief is not a listed combination', CG.validateAndBuild('half-elf', ['magic-user','thief'], all18, 'male', []).valid === false);
+ok('unlisted combination rejected', CG.validateAndBuild('elf', ['cleric','fighter'], all18, 'male', []).valid === false);
+ok('level limits: half-orc cleric 4, assassin 15', CG.getRaceLevelCap('half-orc','cleric',all18) === 4 && CG.getRaceLevelCap('half-orc','assassin',all18) === 15);
+ok('level limits: half-orc thief 7 at Dex 17, else 6', CG.getRaceLevelCap('half-orc','thief',{dex:17}) === 7 && CG.getRaceLevelCap('half-orc','thief',{dex:16}) === 6);
+ok('level limits: halfling fighter 4, druid 6', CG.getRaceLevelCap('halfling','fighter',all18) === 4 && CG.getRaceLevelCap('halfling','druid',all18) === 6);
+ok('level limits: gnome illusionist 7/6/5', CG.getRaceLevelCap('gnome','illusionist',{int:18,dex:17}) === 7 && CG.getRaceLevelCap('gnome','illusionist',{int:17,dex:17}) === 6 && CG.getRaceLevelCap('gnome','illusionist',{int:18,dex:16}) === 5);
+ok('level limits: half-elf ranger by Strength', CG.getRaceLevelCap('half-elf','ranger',{str:18}) === 8 && CG.getRaceLevelCap('half-elf','ranger',{str:16}) === 6);
+
+// --- ancestry minimums are never raised (PG ch. 2) ---
+const lowCon = { str:14, int:10, wis:10, dex:10, con:8, cha:10 };
+ok('dwarf Con is not raised to the minimum', CG.applyRacialAdj(lowCon, 'dwarf').con === 9);
+ok('Con 8 dwarf is refused', CG.validateAndBuild('dwarf', 'fighter', lowCon, 'male', []).valid === false);
+ok('no dwarf class offered under the minimum', CG.getValidClasses('dwarf', CG.applyRacialAdj(lowCon, 'dwarf')).length === 0);
+ok('scores over the maximum are lowered to fit', CG.applyRacialAdj(all18, 'half-orc').str === 18 && CG.applyRacialAdj(all18, 'half-orc').cha === 12);
+
+// --- class minimums (PG 1.3.x.1), checked after age ---
+ok('monk needs only Str 10, Wis 10, Dex 15', CG.getValidClasses('human', { str:10, int:3, wis:10, dex:15, con:3, cha:3 }).includes('monk'));
+ok('fighter needs Con 7', !CG.getValidClasses('human', { str:12, int:10, wis:10, dex:10, con:6, cha:10 }).includes('fighter'));
+const pal = { str:12, int:9, wis:13, dex:6, con:9, cha:17 };
+ok('Wis 13 paladin fails as a Youth', CG.validateAndBuild('human', 'paladin', pal, 'male', [], { age: 17 }).valid === false);
+ok('Wis 14 paladin passes as a Youth', CG.validateAndBuild('human', 'paladin', { ...pal, wis: 14 }, 'male', [], { age: 17 }).valid === true);
+ok('Con 13 ranger passes as a Youth (+1 Con)', CG.checkBuild('human', 'ranger', { str:13, int:13, wis:15, dex:6, con:13, cha:6 }, 17).valid === true);
+
+// --- ages (PG 1.2.x.2) ---
+ok('thresholds: human adult at 20', CG.getAgeCategory('human', 19) === 0 && CG.getAgeCategory('human', 20) === 1);
+ok('thresholds: dwarf adult at 50', CG.getAgeCategory('dwarf', 49) === 0 && CG.getAgeCategory('dwarf', 50) === 1);
+ok('thresholds: elf grizzled at 550, half-orc ancient at 60', CG.getAgeCategory('elf', 550) === 2 && CG.getAgeCategory('half-orc', 60) === 4);
+ok('category names', CG.AGE_CAT_NAMES.join() === 'Youth,Adult,Grizzled,Elder,Ancient');
+let agesOk = true;
+for (let i = 0; i < 300; i++) {
+  if (!inRange(CG.rollStartingAge('human', 'paladin'), 16, 19)) agesOk = false;
+  if (!inRange(CG.rollStartingAge('human', 'cleric'), 21, 24)) agesOk = false;
+  if (!inRange(CG.rollStartingAge('dwarf', 'cleric'), 252, 290)) agesOk = false;
+  if (!inRange(CG.rollStartingAge('halfling', 'druid'), 43, 52)) agesOk = false;
+  if (!inRange(CG.rollStartingAge('elf', ['fighter','magic-user']), 155, 180)) agesOk = false;
+  if (!inRange(CG.rollStartingAge('dwarf', ['fighter','thief']), 78, 93)) agesOk = false;
+}
+ok('starting ages, multi-class uses the oldest class', agesOk);
+const grizzled = CG.applyAgeAdj({ str:18, int:10, wis:18, dex:10, con:18, cha:10 }, 'human', 2);
+ok('an adjustment past a limit is ignored, not banked', grizzled.str === 17 && grizzled.con === 17);
+ok('Wisdom may pass the ancestral maximum with age', grizzled.wis === 19);
+
+// --- rolling modes (PG 1.1.1) ---
+ok('four modes', Object.keys(CG.ABILITY_MODES).join() === 'hardest,difficult,normal,flexible');
+ok('hardest and normal stay in order', CG.rollAbilityMode('hardest').arrange === false && CG.rollAbilityMode('normal').arrange === false);
+ok('difficult and flexible arrange', CG.rollAbilityMode('difficult').arrange === true && CG.rollAbilityMode('flexible').arrange === true);
+ok('a mode rolls six scores 3-18', CG.rollAbilityMode('hardest').scores.length === 6 && CG.rollAbilityMode('flexible').scores.every(v => inRange(v, 3, 18)));
+
+// --- movement ---
+ok('base move by ancestry', CG.baseMoveInches('dwarf', ['fighter']) === 9 && CG.baseMoveInches('elf', ['fighter']) === 12 && CG.baseMoveInches('human', ['monk']) === 15);
+
+// --- first-level hit points ---
+let hpOk = true;
+for (let i = 0; i < 2000; i++) {
+  if (!inRange(CG.rollHp('monk', 10), 2, 8)) hpOk = false;
+  if (!inRange(CG.rollHp('ranger', 17), 8, 22)) hpOk = false;
+  if (!inRange(CG.rollHp('thief', 19), 4, 8)) hpOk = false;
+  if (!inRange(CG.rollMulticlassHp(['fighter','thief'], 10), 1, 8)) hpOk = false;
+  if (!inRange(CG.rollMulticlassHp(['fighter','magic-user'], 17), 3, 9)) hpOk = false;
+  if (!inRange(CG.rollMulticlassHp(['cleric','ranger'], 10), 1, 12)) hpOk = false;
+}
+ok('hit points: monk 2d4, Con 19 turns a 1 into a 2, multi-class per class with fractions dropped', hpOk);
 
 // --- derived rolls ---
 const hp = CG.rollHp('fighter', 15);
