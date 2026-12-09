@@ -1,0 +1,10 @@
+{
+  "format": "gcc-encounters/1",
+  "scene": "hommlet",
+  "notes": "Positions are grid squares (x, y) on the Hommlet map. The rats are in the long thatched barn in the trader's yard, north of his shop (quest: Rats in the barn, adnd-quests.js).",
+  "groups": [
+    { "id": "barn-rats", "name": "Giant rats", "level": null, "aggro": 2, "leash": 5,
+      "intro": "Something squeals in the straw. Rats as big as terriers pour out from under the feed bins.",
+      "members": [ { "type": "rat-giant", "x": 39.5, "y": 11.5 }, { "type": "rat-giant", "x": 38.5, "y": 12.5 }, { "type": "rat-giant-bigger", "x": 39.5, "y": 12.5 } ] }
+  ]
+}

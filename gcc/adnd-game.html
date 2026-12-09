@@ -327,6 +327,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
+// v0.28.0: story quests (adnd-quests.js): townsfolk with work show a mark, their window has a Work tab, the Journal has
+//         a Quests tab, the inn's rumours are the quests on offer; giant rats in the trader's barn (hommlet_encounters).
 // v0.27.0: character creation is a screen of the game (adnd-create.js; GM-approved mockup): scores, race and class,
 //         details (alignment, weapon proficiencies, a caster's first spellbook), outfit from Hommlet's stock, review.
 //         A weapon the character is not proficient with attacks at the class's OSRIC penalty.
@@ -496,14 +498,14 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.27.0';
+window.GCC_VERSION='adnd-game v0.28.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
 // Each scene: its map file, the ground picture used behind the lobby, where a newcomer arrives,
 // and how many lobby pixels to draw per 5 ft square.
 const SCENES={
-  hommlet:{name:'Hommlet',file:'maps/hommlet_scene.json',ground:'maps/hommlet_ground.webp',start:{x:36.5,y:53.5},lobbyPx:16.5,
+  hommlet:{name:'Hommlet',file:'maps/hommlet_scene.json',ground:'maps/hommlet_ground.webp',encounters:'maps/hommlet_encounters.json',start:{x:36.5,y:53.5},lobbyPx:16.5,
     settlement:'village',henchPool:3},   // GM number: adventurers in or near Hommlet who might take service (GMG 2.2.3 Demographics)
   moathouse:{name:'The Moathouse',file:'maps/moathouse_scene.json',ground:'maps/moathouse_ground.webp',encounters:'maps/moathouse_encounters.json',
     start:{level:'1st-floor',x:20.5,y:40.5},lobbyPx:33,cols:52,rows:42,levelNames:{'1st-floor':'Ground floor',dungeon:'Cellar','2nd-floor':'Upper floor'}},
@@ -2310,7 +2312,8 @@ function restDays(n){
     if(s>=28&&hp<mx){gained+=mx-hp;hp=mx;}}
   addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);restAllies(n);return gained;
 }
-function endCombat(){if(!CB)return;try{localStorage.removeItem(fightKey());}catch(e){}settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
+function endCombat(){if(!CB)return;try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
+  if(window.ADNDQuests)ADNDQuests.tick();
   if(SC==='road'&&window.ADNDRoad)setTimeout(()=>ADNDRoad.afterCombat(),300);}
 // ── combat display ──
 function renderInit(){
@@ -3272,6 +3275,8 @@ function drawNpcs(z,inB){
     const q=npcPos(p);if(!canSee(q.x,q.y))return;const [X,Y]=w2s(q.x,q.y),r=Math.max(8,.42*z),here=inB!=null&&placeRoom(p)===inB;
     ctx.save();ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fillStyle='#3a2b1a';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#e2b45c';ctx.stroke();
     ctx.fillStyle='#f4ead2';ctx.font='700 '+Math.round(r*1.1)+'px Alegreya, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.npc[0],X,Y+1);
+    const qm=window.ADNDQuests?ADNDQuests.mark(p.id):'';
+    if(qm){ctx.beginPath();ctx.arc(X+r*.85,Y-r*.85,Math.max(7,r*.55),0,Math.PI*2);ctx.fillStyle='#e2b45c';ctx.fill();ctx.fillStyle='#1b140c';ctx.font='800 '+Math.round(Math.max(11,r*.9))+'px Alegreya, serif';ctx.fillText(qm,X+r*.85,Y-r*.85+1);ctx.font='700 '+Math.round(r*1.1)+'px Alegreya, serif';}
     if(here){ctx.font='600 12px Alegreya, serif';const t=p.npc,wd=ctx.measureText(t).width+10;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y+r+3,wd,16);ctx.fillStyle='#f0d9a0';ctx.fillText(t,X,Y+r+11);}
     ctx.restore();
   });
@@ -3430,33 +3435,39 @@ function pursFoot(extra){return '<div class="win-f">Your purse: <b>'+gpText(CUR)
 function bindClose(){win.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeWin);}
 function openPlaceWin(p,tab){
   openPlace=p;
+  const Q=window.ADNDQuests;if(Q){Q.talked(p.id);if(!tab&&Q.mark(p.id))tab='work';}
+  const work=Q&&Q.hasWork(p.id)?[['work','Work']]:[];
   if(p.kind==='inn'){
-    const T=['room','food','rumours'].includes(tab)?tab:'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['rumours','Rumours']].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
-    const row=(kind,k,it)=>'<div class="row"><span class="nm">'+ESC(it[0])+(it[3]?'<br><span style="font-size:12px;color:var(--tx3)">'+ESC(it[3])+'</span>':'')+'</span><span class="pr">'+ESC(it[1])+'</span><button class="buy" data-inn="'+kind+'|'+k+'"'+(ADNDPurse.canAffordGP(purse(CUR),it[2])?'':' disabled title="You cannot afford this"')+'>'+(kind==='room'?'Take':'Order')+'</button></div>';
+    const T=['room','food','rumours'].concat(work.length?['work']:[]).includes(tab)?tab:'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['rumours','Rumours']].concat(work).map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+    const row=(kind,k,it)=>'<div class="row"><span class="nm">'+ESC(it[0])+(it[3]?'<br><span style="font-size:12px;color:var(--tx3)">'+ESC(it[3])+'</span>':'')+'</span><span class="pr">'+ESC(it[1])+'</span><button class="buy" data-inn="'+kind+'|'+k+'"'+((ADNDPurse.canAffordGP(purse(CUR),it[2])||(kind==='room'&&k===1&&+CUR.innNights>0))?'':' disabled title="You cannot afford this"')+'>'+(kind==='room'?'Take':'Order')+'</button></div>';
     let body;
-    if(T==='room')body=INN.room.map((it,k)=>row('room',k,it)).join('')+'<div style="font-size:13px;color:var(--tx3);margin-top:8px">Taking a bed pays for the night: you sleep until first light.</div>';
+    if(T==='room')body=(+CUR.innNights>0?'<div class="note" style="margin-bottom:8px">The innkeeper owes you '+CUR.innNights+' night'+(+CUR.innNights===1?'':'s')+' in a private room. Take the private room and it costs nothing.</div>':'')+INN.room.map((it,k)=>row('room',k,it)).join('')+'<div style="font-size:13px;color:var(--tx3);margin-top:8px">Taking a bed pays for the night: you sleep until first light.</div>';
     else if(T==='food')body='<div class="cat">MEALS</div>'+INN.food.map((it,k)=>row('food',k,it)).join('')+'<div class="cat">DRINK</div>'+INN.drink.map((it,k)=>row('drink',k,it)).join('');
-    else body='<div class="empty" style="padding:8px 0">The innkeeper shrugs. “Quiet of late.” <br>(No rumours written yet.)</div>';
-    body+='<div style="font-size:13px;color:var(--tx3);margin-top:10px">Hiring help and training: your Company window (K).</div>';
+    else if(T==='work')body=Q.workBody(p);
+    else{const ru=Q?Q.rumours():[];body=ru.length?'<div style="font-size:13px;color:var(--tx3);margin-bottom:6px">The innkeeper leans on the bar and tells you what he has heard.</div>'+ru.map(t=>'<div class="row"><span class="nm">“'+ESC(t)+'”</span></div>').join(''):'<div class="empty" style="padding:8px 0">The innkeeper shrugs. “Quiet of late.”</div>';}
+    if(T!=='work')body+='<div style="font-size:13px;color:var(--tx3);margin-top:10px">Hiring help and training: your Company window (K).</div>';
     const hurt=+(CUR.hpCurrent||CUR.hpMax||0)<+(CUR.hpMax||0);
     winShell(p.name,p.greet,body,'<div class="note">'+(hurt?'You are hurt. Resting a full day heals by the OSRIC rest rule — use Rest (6).':'You are unhurt.')+'</div>'+pursFoot(),tabs,null);
     win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();
+    if(Q)Q.bindWork(win,()=>openPlaceWin(p,Q.hasWork(p.id)?'work':'room'));
     win.querySelectorAll('[data-inn]').forEach(b=>b.onclick=()=>{const [kind,k]=b.dataset.inn.split('|'),it=INN[kind][+k];
-      if(!it||!ADNDPurse.canAffordGP(purse(CUR),it[2]))return;
-      setPurse(CUR,ADNDPurse.deductGP(purse(CUR),it[2]).purse);saveChar(CUR);
+      const free=kind==='room'&&+k===1&&+CUR.innNights>0;
+      if(!it||(!free&&!ADNDPurse.canAffordGP(purse(CUR),it[2])))return;
+      if(free)CUR.innNights=+CUR.innNights-1;else setPurse(CUR,ADNDPurse.deductGP(purse(CUR),it[2]).purse);saveChar(CUR);
       if(kind!=='room'){const t=(kind==='food'?'You sit down to ':'You drink ')+it[4]+' ('+it[1]+').';nar(t);logl(ESC(t));hud();openPlaceWin(p,T);return;}
       const c=CUR,ck=getClock(c);let mn=(7*60-ck.min+1440)%1440;if(mn<60)mn+=1440;addMinutes(c,mn);if(mn>=480)restSpells();
-      const t='You take '+it[4]+' at the inn ('+it[1]+') and wake at first light.';torchLit=false;nar(t);logl(ESC(t));if(SC==='hommlet')processArrivals();closeWin();hud();draw();});
+      const t='You take '+it[4]+' at the inn ('+(free?'on the house':it[1])+') and wake at first light.';torchLit=false;nar(t);logl(ESC(t));if(SC==='hommlet')processArrivals();closeWin();hud();draw();});
     return;
   }
   if(p.kind==='shop'){
     const E=ADNDEquipment,stock=(SCENES[SC]&&/village|hamlet/.test(SCENES[SC].settlement||''))?'village':'town';
     const L=E.getShopListing(p.shop,null,{stock})||{items:[],elsewhere:[],found:[]};
-    const TABS=p.shop==='blacksmith'?SHOP_TABS.smith:SHOP_TABS.trader,T=TABS.some(t=>t[0]===tab)?tab:TABS[0][0];p._tab=T;
+    const TABS=(p.shop==='blacksmith'?SHOP_TABS.smith:SHOP_TABS.trader).concat(work),T=TABS.some(t=>t[0]===tab)?tab:TABS[0][0];p._tab=T;
     const tabs='<div class="win-tabs">'+TABS.map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
     const g=ADNDPurse.equivGP(purse(CUR)),mine=L.items.filter(it=>shopTab(it)===T);
     let body='';
-    if(T==='sell')body=(p.id==='trader'?changerBody()+sellBody():'')+gearSellBody()||'<div class="empty">You have nothing '+(p.id==='trader'?'the trader':'the smith')+' will buy.</div>';
+    if(T==='work')body=Q.workBody(p);
+    else if(T==='sell')body=(p.id==='trader'?changerBody()+sellBody():'')+gearSellBody()||'<div class="empty">You have nothing '+(p.id==='trader'?'the trader':'the smith')+' will buy.</div>';
     else{
       const sub={};mine.forEach(it=>{const k=shopSub(it);(sub[k]=sub[k]||[]).push(it);});
       body=Object.keys(sub).map(k=>(Object.keys(sub).length>1||k!==T?'<div class="cat">'+ESC(SHOP_SUB[k]||k).toUpperCase()+'</div>':'')+sub[k].map(it=>
@@ -3467,7 +3478,7 @@ function openPlaceWin(p,tab){
       if(fnd.length)body+='<div class="note" style="margin-top:4px">Not sold, you find your own: '+ESC(fnd.join(', ').toLowerCase())+'.</div>';
     }
     winShell(p.name,p.greet,body,pursFoot(),tabs,520);bindClose();
-    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));
+    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));if(Q)Q.bindWork(win,()=>openPlaceWin(p,Q.hasWork(p.id)?'work':null));
     win.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{const [cat,id]=b.dataset.buy.split(':');const it=L.items.find(x=>x.category===cat&&x.id===id);if(it)buyItem(it,p);});
     win.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>{sellItem(+b.dataset.sell);openPlaceWin(p,T);});
     win.querySelectorAll('[data-sellg]').forEach(b=>b.onclick=()=>{sellGear(b.dataset.sellg);openPlaceWin(p,T);});
@@ -3733,6 +3744,7 @@ function bindInv(){
       const t=byId(z.dataset.drop);if(!t||t===r||r.in===t._id)return;const why=canPack(c,r,t);if(why){toast(why==='no'?'That doesn’t go there.':why);return;}moveRow(c,r,t);charWin('inv');};
   });
 }
+let JW_TAB='quests';
 function openWin(kind){
   if(kind==='spells'){spellsWin();return;}
   if(kind==='party'){$('w-menu').classList.remove('on');ptyWin();return;}
@@ -3752,7 +3764,11 @@ function openWin(kind){
     b.fillStyle='#e2b45c';b.beginPath();b.arc(tok.x*s,tok.y*s,6,0,Math.PI*2);b.fill();
     bm.onclick=e=>{const r=bm.getBoundingClientRect(),x=(e.clientX-r.left)/s,y=(e.clientY-r.top)/s;const p=seen.find(q=>Math.hypot(q.x-x,q.y-y)<3);if(p){goToPlace(p);return;}if(!explored(x,y)){toast('You have not been there yet.');return;}walkTo(x,y);};return;
   }
-  if(kind==='journal'){winShell('Journal','Everything that has happened to '+(c.characterName||'you'),FEED.log.length?FEED.log.slice().reverse().join(''):'<div class="empty">Nothing recorded yet.</div>','','',420);return;}
+  if(kind==='journal'||kind==='quests'||kind==='journal-log'){const Q=window.ADNDQuests,qt=kind==='quests'||(JW_TAB==='quests'&&kind!=='journal-log');JW_TAB=qt&&Q?'quests':'log';
+    const tabs=Q?'<div class="win-tabs"><button data-jt="quests"'+(JW_TAB==='quests'?' class="on"':'')+'>Quests</button><button data-jt="log"'+(JW_TAB==='log'?' class="on"':'')+'>Log</button></div>':'';
+    winShell('Journal',JW_TAB==='quests'?'Work '+(c.characterName||'you')+' has taken on':'Everything that has happened to '+(c.characterName||'you'),JW_TAB==='quests'?Q.journalBody():FEED.log.length?FEED.log.slice().reverse().join(''):'<div class="empty">Nothing recorded yet.</div>','',tabs,420);
+    win.querySelectorAll('[data-jt]').forEach(b=>b.onclick=()=>{JW_TAB=b.dataset.jt;openWin(JW_TAB==='quests'?'quests':'journal-log');});
+    win.querySelectorAll('[data-qx]').forEach(b=>b.onclick=()=>{Q.abandon(b.dataset.qx);openWin('quests');});return;}
   if(kind==='rest'){
     const hp=curHp(),mx=+(c.hpMax||0),pl=placeAt(tok.x,tok.y),st=+c.restStreak||0,rec=recovering();
     const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment;
@@ -3810,7 +3826,7 @@ async function enterWorld(id){
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
   resize();hud();renderFeed();
   PTY.char=null;ptyCheck();henchLoad();
-  ensurePcBook(CUR);
+  ensurePcBook(CUR);if(window.ADNDQuests)ADNDQuests.tick();
   // a fight left by closing or reloading the page is still on
   {const fk=lj(fightKey()),g=fk&&fk.sc===sc&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
    if(g)setTimeout(()=>{if(!CB&&CUR===c&&curHp()>0){g._resume=true;startCombat(g);}},500);
@@ -4465,5 +4481,6 @@ window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{if($('lobby').classList.contains('on'))renderLobby();});
 </script>
 <script src="adnd-create.js"></script>
+<script src="adnd-quests.js"></script>
 </body>
 </html>
