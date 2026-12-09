@@ -221,14 +221,14 @@
   #reach-card .rc-go:hover { background:#edc674; }
   #reach-card .rc-x { position:absolute; top:4px; right:4px; width:28px; height:28px; margin:0; border:0; font-size:16px; color:#d6caa9; }
   body.phud #reach-card .rc-hex { display:none; }
-  #reach-legend { position:fixed; left:176px; bottom:14px; z-index:60; flex-direction:column; gap:7px; padding:10px 14px; background:rgba(36,28,18,.92); border-radius:6px; font:500 12px Inter,system-ui,sans-serif; color:#f1e6c8; pointer-events:none; }
+  #reach-legend { position:fixed; left:150px; bottom:52px; z-index:60; flex-direction:column; gap:7px; padding:10px 14px; background:rgba(36,28,18,.92); border-radius:6px; font:500 12px Inter,system-ui,sans-serif; color:#f1e6c8; pointer-events:none; }
   body.phud #reach-legend { left:16px; bottom:170px; }
   #reach-legend > div { display:flex; align-items:center; gap:10px; }
   #reach-legend span { width:28px; flex:none; }
   #reach-legend .rl-mid { border-top:2px dashed #e0b454; }
   #reach-legend .rl-night { border-top:3px solid #e0b454; }
   #reach-legend .rl-dot { text-align:center; letter-spacing:6px; line-height:6px; }
-  #legend { position:fixed; bottom:14px; left:14px; background:var(--panel-bg); border:1px solid var(--panel-border); padding:9px 13px; z-index:50; border-radius:2px; }
+  #legend { position:fixed; bottom:52px; left:12px; background:var(--panel-bg); border:1px solid var(--panel-border); padding:9px 13px; z-index:50; border-radius:2px; }
   #legend h3 { font-family:'Cinzel',serif; font-size:9px; letter-spacing:.12em; color:var(--gold); margin-bottom:7px; text-transform:uppercase; }
   .legend-item { display:flex; align-items:center; gap:6px; margin-bottom:4px; font-size:11px; color:var(--parchment-light); }
   .legend-swatch { width:12px; height:12px; border-radius:2px; border:1px solid rgba(255,255,255,.12); flex-shrink:0; }
@@ -237,7 +237,7 @@
   #coords { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:var(--panel-bg); border:1px solid var(--panel-border); padding:4px 13px; font-family:'Cinzel',serif; font-size:10px; color:#c8a96e; border-radius:2px; z-index:50; letter-spacing:.08em; pointer-events:none; white-space:nowrap; }
 
   /* OPACITY SLIDER */
-  #opacity-wrap { position:fixed; bottom:14px; right:14px; background:var(--panel-bg); border:1px solid var(--panel-border); padding:7px 12px; z-index:50; border-radius:2px; display:flex; align-items:center; gap:8px; font-family:'Cinzel',serif; font-size:10px; color:var(--gold); }
+  #opacity-wrap { position:fixed; bottom:30px; right:8px; background:var(--panel-bg); border:1px solid var(--panel-border); padding:7px 12px; z-index:50; border-radius:2px; display:flex; align-items:center; gap:8px; font-family:'Cinzel',serif; font-size:10px; color:var(--gold); }
   #opacity-slider { width:80px; accent-color:var(--gold); cursor:pointer; }
 
   /* MOVE DIALOG — draggable, non-modal (overlay dropped) */
@@ -636,7 +636,7 @@
 <div id="reach-legend" style="display:none">
   <div><span class="rl-mid"></span>Reached by midday</div>
   <div><span class="rl-night"></span>Reached by nightfall</div>
-  <div><span class="rl-dot">···</span>Beyond today, still selectable</div>
+  <div id="reach-legend-far"><span class="rl-dot">···</span>Beyond today, still selectable</div>
 </div>
 <div id="reach-card" role="dialog" aria-label="Way to the chosen subhex"></div>
 <div id="map-wrap">
@@ -3020,19 +3020,31 @@ function drawPartyReach(){
   const next = mk('g', { id: 'party-reach' }); next.style.pointerEvents = 'none';
   const inView = subhexArt.filter(c => D.has(c.Q + ',' + c.R));
   const detail = state.zoom >= REACH_DETAIL_ZOOM && inView.length > 0;
+  // v1.24.0: the ground beyond today's march fades back only once the reach fills a good part of the window (the
+  // Local scale). Zoomed in less than that, most of the screen is beyond the reach, and fading it all washed the map out.
+  let fade = false;
+  if (detail){
+    let a = Infinity, b = -Infinity, c2 = Infinity, d2 = -Infinity;
+    for (const c of inView){ if (c.x < a) a = c.x; if (c.x > b) b = c.x; if (c.y < c2) c2 = c.y; if (c.y > d2) d2 = c.y; }
+    const w = document.getElementById('map-wrap');
+    fade = Math.max(b - a, d2 - c2) * state.zoom >= .4 * Math.min(w.clientWidth, w.clientHeight);
+  }
+  const far = document.getElementById('reach-legend-far'); if (far) far.style.display = fade ? '' : 'none';
   if (detail){
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, hole = '', grid = '', dots = '';
     const dr = 1.1 * k;
     for (const c of subhexArt){
       if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x; if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y;
       if (D.has(c.Q + ',' + c.R)){ hole += subhexHexD(c.x, c.y, R * 1.01); grid += subhexHexD(c.x, c.y, R); }
-      else if (!c.fog) dots += `M${(c.x - dr).toFixed(2)} ${c.y.toFixed(2)}a${dr.toFixed(3)} ${dr.toFixed(3)} 0 1 0 ${(2 * dr).toFixed(3)} 0a${dr.toFixed(3)} ${dr.toFixed(3)} 0 1 0 ${(-2 * dr).toFixed(3)} 0`;
+      else if (fade && !c.fog) dots += `M${(c.x - dr).toFixed(2)} ${c.y.toFixed(2)}a${dr.toFixed(3)} ${dr.toFixed(3)} 0 1 0 ${(2 * dr).toFixed(3)} 0a${dr.toFixed(3)} ${dr.toFixed(3)} 0 1 0 ${(-2 * dr).toFixed(3)} 0`;
     }
-    const box = { x: (minX - 2 * R).toFixed(1), y: (minY - 2 * R).toFixed(1), width: (maxX - minX + 4 * R).toFixed(1), height: (maxY - minY + 4 * R).toFixed(1) };
-    const mask = mk('mask', Object.assign({ id: 'party-reach-mask', maskUnits: 'userSpaceOnUse' }, box), next);
-    mk('rect', Object.assign({ fill: '#fff' }, box), mask);
-    mk('path', { d: hole, fill: '#000' }, mask);
-    mk('rect', Object.assign({ fill: '#efe6cc', 'fill-opacity': '.4', mask: 'url(#party-reach-mask)' }, box), next);
+    if (fade){
+      const box = { x: (minX - 2 * R).toFixed(1), y: (minY - 2 * R).toFixed(1), width: (maxX - minX + 4 * R).toFixed(1), height: (maxY - minY + 4 * R).toFixed(1) };
+      const mask = mk('mask', Object.assign({ id: 'party-reach-mask', maskUnits: 'userSpaceOnUse' }, box), next);
+      mk('rect', Object.assign({ fill: '#fff' }, box), mask);
+      mk('path', { d: hole, fill: '#000' }, mask);
+      mk('rect', Object.assign({ fill: '#efe6cc', 'fill-opacity': '.4', mask: 'url(#party-reach-mask)' }, box), next);
+    }
     mk('path', { d: grid, fill: 'none', stroke: '#2a1f10', 'stroke-opacity': '.26', 'stroke-width': (.9 * k).toFixed(3) }, next);
     if (dots) mk('path', { d: dots, fill: '#2a1f10', 'fill-opacity': '.3' }, next);
     const half = new Map(); D.forEach((v, key) => { if (v <= .5 + 1e-9) half.set(key, v); });
@@ -6651,6 +6663,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.24.0 (2026-12-08): the fade beyond today's march waits until the reach fills a good part of the window (it washed
+     the whole map out from 450%); corner panels no longer overlap — terrain and reach legends sit above the
+     character badge, the Grid slider above the version stamp. -->
 <!-- v1.23.0 (2026-12-08): GHRoads.takeOver also turns a 30-mile river into subhex paths along its drawn line, setting
      its bridges, fords and ferries on the subhex where it crosses between two taken hexes; roads curve a little
      over open country. -->
@@ -6669,7 +6684,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.23.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.24.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
