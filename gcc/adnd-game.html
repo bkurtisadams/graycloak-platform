@@ -333,6 +333,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
+// adnd-game.html v0.30.2 — 2026-12-09
+// v0.30.2: coming back to the game replaces the last "You arrive in / You return to" line instead of adding another.
 // adnd-game.html v0.30.1 — 2026-12-09
 // v0.30.1: playtest fixes — falling inside Hommlet no longer counts as a two-hour journey back to Hommlet (villagers carry
 //          you to the inn); resting at the inn uses the innkeeper's free nights first; a beast that fails morale badly
@@ -520,7 +522,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.30.1';
+window.GCC_VERSION='adnd-game v0.30.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -3817,6 +3819,8 @@ async function enterWorld(id){
   tok.x=cc(ci(tok.x));tok.y=cc(ci(tok.y));
   follow=true;lastBldg=bldgAt(tok.x,tok.y);placeParty();
   const saved=lj('gcc-feed-'+c._id);FEED.local=saved&&saved.local||[];FEED.log=saved&&saved.log||[];FEED.party=[];
+  // coming back to the game replaces the last welcome line rather than stacking another under it
+  while(FEED.local.length&&/class="nar">You (arrive in|return to) /.test(FEED.local[FEED.local.length-1]))FEED.local.pop();
   const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
   resize();hud();renderFeed();
