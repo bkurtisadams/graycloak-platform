@@ -333,6 +333,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
+// adnd-game.html v0.32.1 — 2026-12-09
+// v0.32.1: infravision is drawn — a character with infravision (or a companion with it, or an owl or cat familiar)
+//          sees the ground within 60 ft in the dark, dim and red-tinged, where before only foes showed on a black map.
+//          A fixed light (a wall torch) spoils infravision only where its light falls, not through a wall.
 // adnd-game.html v0.32.0 — 2026-12-09
 // v0.32.0: traps (adnd-traps.js): walking into a trap's square sets it off; found traps are drawn and stepped around;
 //          a trap door shows only once found; a character dropped by a trap falls as in a fight (pcDown('trap')).
@@ -531,7 +535,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.32.0';
+window.GCC_VERSION='adnd-game v0.32.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -909,10 +913,12 @@ function draw(){
   spellLights().forEach(L=>lights.push({L,poly:visPoly(L.x,L.y,L.r+1)}));
   if(torchLit){const ls=lightSrc(),R=lightR();lights.push({L:{x:ls.x,y:ls.y,r:R},poly:visPoly(ls.x,ls.y,R+1),beam:bullseye()?beamPoly(ls,R):null});}
   lights.push({L:{x:tok.x,y:tok.y,r:1.6},poly:visCache});
+  const infra=infraViews();infra.forEach(v=>lights.push({L:{x:v.x,y:v.y,r:v.r*1.25},poly:v.poly}));
   lights.forEach(({L,poly,beam})=>{if(poly.length<3)return;dctx.save();polyPath(dctx,poly);dctx.clip();if(beam){polyPath(dctx,beam);dctx.clip();}const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=dctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.55,'rgba(0,0,0,.85)');g.addColorStop(1,'rgba(0,0,0,0)');dctx.fillStyle=g;dctx.fillRect(X-r,Y-r,r*2,r*2);dctx.restore();});
   dctx.globalCompositeOperation='source-over';
   if(visCache.length>2){dctx.save();dctx.beginPath();dctx.rect(0,0,W,H);visCache.forEach((p,i)=>{const [X,Y]=w2s(p[0],p[1]);i?dctx.lineTo(X,Y):dctx.moveTo(X,Y);});dctx.closePath();dctx.fillStyle='rgba(6,5,3,.55)';dctx.fill('evenodd');dctx.restore();}
   if(!seeAll())ctx.drawImage(dark,0,0);
+  if(!seeAll())infra.forEach(v=>{if(v.poly.length<3)return;ctx.save();polyPath(ctx,v.poly);ctx.clip();const [X,Y]=w2s(v.x,v.y),r=v.r*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(150,40,30,.16)');g.addColorStop(.8,'rgba(150,40,30,.2)');g.addColorStop(1,'rgba(150,40,30,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();});
   lightVis.forEach(({L,poly})=>{if(poly.length<3)return;ctx.save();polyPath(ctx,poly);ctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,170,80,.28)');g.addColorStop(1,'rgba(255,140,40,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();});
   if(torchLit){const ls=lightSrc(),[X,Y]=w2s(ls.x,ls.y),r=lightR()*z;ctx.save();if(bullseye()){polyPath(ctx,beamPoly(ls,lightR()));ctx.clip();}const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,180,90,.22)');g.addColorStop(1,'rgba(255,150,60,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();}
   // stairs you can see
@@ -1384,6 +1390,9 @@ function beamPoly(ls,R){const a=lightAim(),c=Math.cos(a),s=Math.sin(a),w=1;retur
 function inLightSource(x,y){
   if(inMyLight(x,y))return true;
   if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r))return true;
+  // A fixed light counts only where it actually falls: not through a wall (v0.32.1).
+  if(segCache&&!lightVis.length&&(S.lights||[]).length)lightVis=S.lights.map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
+  if(lightVis.length)return lightVis.some(({L,poly})=>Math.hypot(L.x-x,L.y-y)<=L.r&&poly.length>2&&pip(x,y,poly));
   return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
 }
 function toggleTorch(){
@@ -1502,6 +1511,15 @@ function allySees(x,y){
     if(poly.length>2&&pip(x,y,poly))return true;
   }
   return false;
+}
+// What infravision shows of the ground: the character's own (not inside any light, PG 1.5.4.2) and each companion's.
+function allyPoly(m){const k=SC+'|'+LV+'|'+m.x.toFixed(2)+','+m.y.toFixed(2);let poly=allyVis.get(k);if(!poly){if(allyVis.size>40)allyVis.clear();poly=visPoly(m.x,m.y,14);allyVis.set(k,poly);}return poly;}
+function infraViews(){
+  const out=[];if(!CUR||!visCache)return out;
+  if(!S.dark&&ambient(getClock(CUR).min)>=.45)return out;
+  const r=pcSightSq();if(r>0)out.push({x:V().x,y:V().y,r,poly:visCache});
+  allyInfra().forEach(m=>out.push({x:m.x,y:m.y,r:12,poly:allyPoly(m)}));
+  return out;
 }
 function noticedBy(){
   if(CB||!FOES.length)return null;const pcLit=litAt(tok.x,tok.y);
