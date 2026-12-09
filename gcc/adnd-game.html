@@ -333,6 +333,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
+// adnd-game.html v0.33.0 — 2026-12-09
+// v0.33.0: the moathouse and the abbey are reached over the map (GM, Dec 2026), each on its own 3-mile subhex — leaving
+//          Hommlet opens the world map, and leaving the moathouse or the abbey puts you on its subhex. Coming into
+//          Hommlet from the map banks treasure and brings in applicants as the walk back did; hirelings taken on for
+//          nearby work stay behind when you enter a far place (the abbey), not when you open the map.
 // adnd-game.html v0.32.1 — 2026-12-09
 // v0.32.1: infravision is drawn — a character with infravision (or a companion with it, or an owl or cat familiar)
 //          sees the ground within 60 ft in the dark, dim and red-tinged, where before only foes showed on a black map.
@@ -535,7 +540,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.32.1';
+window.GCC_VERSION='adnd-game v0.33.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -728,10 +733,10 @@ const HOMMLET_PLACES=[
   {id:'road',name:'Road out of Hommlet',label:'Road out of Hommlet →',x:97.5,y:50.4,kind:'exit'}
 ];
 const ABBEY_PLACES=[
-  {id:'road',name:'Road back to Hommlet',label:'Road to Hommlet ↓',x:14.5,y:37.6,kind:'exit',level:'abbey'}
+  {id:'road',name:'The way out',label:'Leave the abbey ↓',x:14.5,y:37.6,kind:'exit',level:'abbey'}
 ];
 const MOATHOUSE_PLACES=[
-  {id:'track',name:'Track back to Hommlet',label:'Track to Hommlet ↓',x:20.5,y:41.4,kind:'exit',level:'1st-floor'}
+  {id:'track',name:'The track out',label:'Leave the moathouse ↓',x:20.5,y:41.4,kind:'exit',level:'1st-floor'}
 ];
 PLACES=HOMMLET_PLACES;
 let ROOM=null;const GROUPS={};
@@ -1417,20 +1422,23 @@ function leaveTown(p){
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
   if(recovering()){recoveringWin();return;}
   if(inSettlement()){const why=handsWhy(CUR);if(why){toast(why);return;}}
-  if(SC==='moathouse'){travelTo('hommlet',{x:95.5,y:50.5},'You follow the overgrown track back west to Hommlet.');return;}
+  if(SC==='moathouse'){toWorldMap('moathouse','You leave the moathouse by the overgrown track.');return;}
   if(SC==='dungeon'){travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.');return;}
-  if(SC==='abbey'){travelTo('hommlet',{x:95.5,y:50.5},'You leave the abbey and take the forest paths west, out of the Gnarley and back along the road to Hommlet.');return;}
+  if(SC==='abbey'){toWorldMap('abbey','You leave the abbey for the forest paths.');return;}
+  if(!(isGM()&&window.ADNDDungeon)){toWorldMap(null,'You take the road out of Hommlet.');return;}
   winShell('The road east','Where are you headed?',
-    '<div class="row"><span class="nm"><b>The ruined moathouse</b><br><span style="font-size:13px;color:var(--tx3)">A rutted track east into the marsh. About an hour on foot. Folk say bandits use it now.</span></span><button class="buy" id="go-mh">Go</button></div>'+
-    '<div class="row"><span class="nm"><b>The old abbey</b><br><span style="font-size:13px;color:var(--tx3)">About 60 miles east, in the Gnarley Forest — two or three days on foot, by road and then forest trails. Deserted since the bandits there were driven out, years ago.</span></span><button class="buy" id="go-ab">Go</button></div>'+
     (isGM()&&window.ADNDDungeon?'<div class="row"><span class="nm"><b>A random dungeon</b> <span style="font-size:12px;color:var(--gm,#c9a0e8)">GM test</span><br><span style="font-size:13px;color:var(--tx3)">OSRIC GMG 2.7, seeded'+(ADNDDungeon.cfgOf(CUR)?' — yours is seed '+ESC(ADNDDungeon.cfgOf(CUR).seed):'')+'.</span><br><label style="font-size:13px;color:var(--tx3)">Seed <input id="dg-seed" value="'+ESC((ADNDDungeon.cfgOf(CUR)||{}).seed||Math.random().toString(36).slice(2,8))+'" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:2px 5px;font:inherit"></label> <label style="font-size:13px;color:var(--tx3)">Start <select id="dg-start" style="background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;font:inherit"><option value="random">D-1 roll</option><option value="1">Area I</option><option value="2">Area II</option><option value="3">Area III</option><option value="4">Area IV</option><option value="5">Area V</option><option value="6">Area VI</option><option value="room">D-2 room</option></select></label></span><button class="buy" id="go-dg">Go</button></div>':'')+
-    '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">Travel the Flanaess hex by hex.</span></span><button class="buy" id="go-map">Open</button></div>',
+    '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">The moathouse lies about two miles north-east; the old abbey some 60 miles east in the Gnarley.</span></span><button class="buy" id="go-map">Open</button></div>',
     '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
-  $('go-mh').onclick=()=>{closeWin();travelTo('moathouse',SCENES.moathouse.start,'You take the track east into the marsh. After an hour the moathouse rises out of the reeds, its walls black with moss.');};
-  $('go-ab').onclick=()=>{closeWin();const n=Math.ceil(tripDays(SCENES.abbey.miles,SCENES.abbey.terrain,Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10))));
-    travelTo('abbey',SCENES.abbey.start,'You take the road east and then forest paths deep into the Gnarley. On the '+(['first','second','third','fourth','fifth','sixth','seventh'][n-1]||n+'th')+' day the abbey’s grey walls show through the trees.');};
   if($('go-dg'))$('go-dg').onclick=()=>{const s=($('dg-seed').value||'').trim()||'1';closeWin();ADNDDungeon.begin({seed:s,start:$('dg-start').value});};
-  $('go-map').onclick=()=>{shortTermStayBehind();nar('You take the road east out of Hommlet.');if(typeof ADNDWhere!=='undefined')ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);setTimeout(()=>{location.href='greyhawk-map.html?hex='+MAP_HEX;},400);};
+  $('go-map').onclick=()=>{closeWin();toWorldMap(null,'You take the road out of Hommlet.');};
+}
+// Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
+function toWorldMap(site,text){
+  endPrepare();cancelAnimationFrame(walking);path=[];
+  if(SC==='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
+  nar(text);if(typeof ADNDWhere!=='undefined')ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);
+  setTimeout(()=>{location.href='greyhawk-map.html?'+(site?'site='+site:'hex='+MAP_HEX);},400);
 }
 // Hirelings taken on for a few days nearby won't go far: they stay in Hommlet and leave your service.
 function shortTermStayBehind(){
@@ -1452,7 +1460,7 @@ async function travelTo(sc,at,text,opt){
   const mins=opt&&opt.here?0:miles?Math.round(tripDays(miles,far.terrain,slow)*1440):Math.round(60*baseMove()/Math.max(1,slow));
   addMinutes(CUR,mins);if(mins>=1440)restSpells();savePos();nar(text);if(mins)logl('Travelled to '+SCENES[sc].name+' ('+(mins>=2880?(Math.round(mins/720)/2)+' days':mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(miles?(slow<12?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):''):mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
   if(sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
-  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
+  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':sc==='abbey'?'Leave the abbey':'Leave the moathouse';
   resize();hud();
 }
 
@@ -3866,8 +3874,10 @@ async function enterWorld(id){
   // coming back to the game replaces the last welcome line rather than stacking another under it
   while(FEED.local.length&&/class="nar">You (arrive in|return to) /.test(FEED.local[FEED.local.length-1]))FEED.local.pop();
   const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
-  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
+  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':sc==='abbey'?'Leave the abbey':'Leave the moathouse';
   resize();hud();renderFeed();
+  if(!pos&&SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
+  if(!pos&&sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
   PTY.char=null;ptyCheck();henchLoad();
   ensurePcBook(CUR);if(window.ADNDQuests)ADNDQuests.tick();
   // a fight left by closing or reloading the page is still on
