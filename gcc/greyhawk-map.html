@@ -43,18 +43,35 @@
   .tb-btn:hover { background:rgba(200,148,26,.15); border-color:var(--gold); color:var(--gold-light); }
   .tb-btn.active { background:rgba(200,148,26,.22); border-color:var(--gold); color:var(--gold-light); }
   .tb-btn.tb-gm-only { display:none !important; }
-  #gm-menu { position:fixed; z-index:400; min-width:260px; background:#1a1208; border:1px solid var(--gold,#c8941a); border-radius:4px; padding:6px 0;
+  .tb-menu { position:fixed; z-index:400; min-width:260px; background:#1a1208; border:1px solid var(--gold,#c8941a); border-radius:4px; padding:6px 0;
     box-shadow:0 10px 28px rgba(0,0,0,.6); font-family:'Crimson Text',serif; }
-  #gm-menu[hidden] { display:none; }
-  #gm-menu .gm-h { font-family:'Cinzel',serif; font-size:10.5px; letter-spacing:.08em; color:#a8977a; padding:6px 14px 3px; text-transform:uppercase; }
-  #gm-menu button { display:flex; width:100%; align-items:center; gap:10px; background:none; border:0; color:#eadfc6; font-family:inherit; font-size:14px;
+  .tb-menu[hidden] { display:none; }
+  .tb-menu .gm-h { font-family:'Cinzel',serif; font-size:10.5px; letter-spacing:.08em; color:#b8a888; padding:8px 14px 3px; text-transform:uppercase; }
+  .tb-menu button { display:flex; width:100%; align-items:center; gap:10px; background:none; border:0; color:#eadfc6; font-family:inherit; font-size:14px;
     text-align:left; padding:7px 14px; cursor:pointer; }
-  #gm-menu button:hover { background:rgba(200,148,26,.15); color:#fff3c8; }
-  #gm-menu button .tick { width:14px; color:#e8b840; }
-  #gm-menu button small { margin-left:auto; color:#8f8066; font-size:12px; }
+  .tb-menu button:hover { background:rgba(200,148,26,.15); color:#fff3c8; }
+  .tb-menu button .tick { width:14px; color:#e8b840; }
+  .tb-menu button small { margin-left:auto; padding-left:18px; color:#b8a888; font-size:12px; }
+  .tb-menu .tm-slider { display:flex; align-items:center; gap:10px; padding:6px 14px 10px; color:#eadfc6; font-size:13px; }
+  .tb-menu .tm-slider input { flex:1; accent-color:var(--gold,#c8941a); cursor:pointer; }
   body.wm-grid:not(.wm-scan):not(.subhex-on) .hex-cell { stroke:rgba(40,24,6,.5); stroke-width:.9; }
   .tb-btn.cal-active { background:rgba(0,180,120,.18); border-color:#00cc88; color:#44ffbb; }
-  #zoom-display { font-family:'Cinzel',serif; font-size:11px; color:#c8a96e; min-width:42px; text-align:center; flex-shrink:0; }
+  #zoom-display { font-family:'Cinzel',serif; font-size:11px; font-weight:600; color:var(--parchment-light,#eadfc6); width:52px; height:32px; text-align:center; flex-shrink:0; background:none; border:0; cursor:pointer; margin:0 -6px; }
+  #zoom-display:hover { color:var(--gold-light,#e8b840); }
+  /* v1.25.0: the bar as mocked up — 32px controls, a three-step map scale switch, View and GM menus */
+  #topbar .tb-btn { height:32px; box-sizing:border-box; padding:0 12px; font-weight:600; }
+  #topbar #btn-zoom-in, #topbar #btn-zoom-out { padding:0 10px; }
+  #topbar .tb-btn[aria-expanded="true"] { background:rgba(200,148,26,.22); border-color:var(--gold); color:var(--gold-light); }
+  #scale-switch { display:flex; border:1px solid var(--gold,#c8941a); border-radius:3px; overflow:hidden; flex-shrink:0; }
+  #scale-switch button { height:32px; box-sizing:border-box; padding:0 14px; border:0; background:none; color:var(--parchment-light,#eadfc6); font:600 11px 'Cinzel',serif; letter-spacing:.04em; white-space:nowrap; cursor:pointer; }
+  #scale-switch button + button { border-left:1px solid var(--gold,#c8941a); }
+  #scale-switch button:hover { background:rgba(200,148,26,.15); }
+  #scale-switch button[aria-pressed="true"] { background:#e0b454; color:#241c12; }
+  body:not(.gh-gm) #topbar .tb-gm { display:none !important; }
+  #mode-label[hidden] { display:none; }
+  #opacity-wrap { display:none !important; }
+  body.gh-legend-off #legend { display:none; }
+  body.gh-legend-off #reach-legend { left:12px; }
   #mode-label { font-family:'Cinzel',serif; font-size:10px; letter-spacing:.1em; color:var(--gold); padding:3px 9px; border:1px solid var(--gold); border-radius:2px; background:rgba(200,148,26,.08); white-space:nowrap; flex-shrink:0; }
 
   /* MAP */
@@ -603,32 +620,36 @@
 <div id="topbar">
   <h1>⚔ Greyhawk</h1>
   <div class="sep"></div>
-  <button class="tb-btn" id="btn-zoom-in">＋</button>
-  <button class="tb-btn" id="btn-zoom-out">－</button>
-  <button class="tb-btn" id="btn-reset">Reset</button>
-  <span id="zoom-display">50%</span>
+  <button class="tb-btn" id="btn-zoom-out" aria-label="Zoom out">－</button>
+  <button type="button" id="zoom-display" title="Click to reset the zoom">50%</button>
+  <button class="tb-btn" id="btn-zoom-in" aria-label="Zoom in">＋</button>
   <div class="sep"></div>
-  <button class="tb-btn" id="btn-voyage" data-pinned="true" data-label="Voyage Simulator" title="Open the Voyage Simulator (plan sea/river routes, simulate days at sea)">⚓ Voyage</button>
-  <button class="tb-btn" id="btn-finance" data-hideable="true" data-label="Campaign Finance" title="Open Campaign Finance (characters, ventures, assets, ledgers)">💰 Finance</button>
-  <button class="tb-btn" id="btn-trade" data-hideable="true" data-label="Merchant Trade" title="Open Merchant Trade (ship ventures, cargo, port markets)">📦 Trade</button>
+  <div id="scale-switch" role="group" aria-label="Map scale">
+    <button type="button" data-scale="world" aria-pressed="true" title="The 30-mile hex map">World · 30 mi</button>
+    <button type="button" data-scale="region" aria-pressed="false" title="The painted 3-mile map, with the day's march outlined">Region</button>
+    <button type="button" data-scale="local" aria-pressed="false" title="Fitted to a day's march">Local · 3 mi</button>
+  </div>
   <div class="sep"></div>
-  <button class="tb-btn" id="btn-move-mode" data-hideable="true" data-label="Move mode">☩ Move</button>
-  <button class="tb-btn" id="btn-hex-labels" data-hideable="true" data-label="Hex IDs">IDs</button>
-  <button class="tb-btn" id="btn-coord-labels" data-hideable="true" data-label="Darlene coords" title="Show Darlene column/diagonal labels along map edges">⌨ Coords</button>
-  <button class="tb-btn" id="btn-wm-names" data-hideable="true" data-label="Map names" title="Area names: all · lands only (no realms) · off">Aa Names</button>
-  <button class="tb-btn" id="btn-subhex" data-hideable="true" data-label="Subhex map" title="Subhex map (3-mile cells): Auto — shown when zoomed in to 250% or more · On · Off">⬡ Subhex: Auto</button>
-  <button class="tb-btn" id="btn-wm-grid" data-hideable="true" data-label="30-mile grid" title="Show the 30-mile hex outlines on the world map">⬡ Grid</button>
-  <div class="sep"></div>
-  <button class="tb-btn" id="btn-hex-edit" data-hideable="true" data-label="Map Editor" title="Open the Map Editor (30-mile hexes, or subhexes when zoomed in)">✎ Edit map</button>
-  <button class="tb-btn" id="btn-gm-menu" data-hideable="true" data-label="GM menu" title="GM tools: fog of war, reference scan, image alignment, edges, coast scanner" aria-haspopup="true" aria-expanded="false">GM ▾</button>
-  <!-- v1.10.0: these open from the GM menu; the buttons stay for their wiring but are not shown -->
+  <button class="tb-btn" id="btn-view-menu" data-label="View menu" title="What the map shows: hex IDs, coordinates, grid, terrain key, area names" aria-haspopup="true" aria-expanded="false">View ▾</button>
+  <button class="tb-btn tb-gm" id="btn-hex-edit" data-hideable="true" data-label="Map Editor" title="Open the Map Editor (30-mile hexes, or subhexes when zoomed in)">✎ Edit map</button>
+  <button class="tb-btn tb-gm" id="btn-gm-menu" data-hideable="true" data-label="GM menu" title="GM tools: voyage, finance, trade, move the party, fog of war, reference scan, scanners" aria-haspopup="true" aria-expanded="false">GM ▾</button>
+  <!-- v1.25.0: everything below opens from the View and GM menus (or a key); the buttons stay for their wiring but are not shown -->
+  <button class="tb-btn tb-gm-only" id="btn-reset">Reset</button>
+  <button class="tb-btn tb-gm-only" id="btn-voyage" data-label="Voyage Simulator">⚓ Voyage</button>
+  <button class="tb-btn tb-gm-only" id="btn-finance" data-label="Campaign Finance">💰 Finance</button>
+  <button class="tb-btn tb-gm-only" id="btn-trade" data-label="Merchant Trade">📦 Trade</button>
+  <button class="tb-btn tb-gm-only" id="btn-move-mode" data-label="Move mode">☩ Move</button>
+  <button class="tb-btn tb-gm-only" id="btn-hex-labels" data-label="Hex IDs">IDs</button>
+  <button class="tb-btn tb-gm-only" id="btn-coord-labels" data-label="Darlene coords">⌨ Coords</button>
+  <button class="tb-btn tb-gm-only" id="btn-wm-names" data-label="Map names">Aa Names</button>
+  <button class="tb-btn tb-gm-only" id="btn-subhex" data-label="Subhex map">⬡ Subhex: Auto</button>
+  <button class="tb-btn tb-gm-only" id="btn-wm-grid" data-label="30-mile grid">⬡ Grid</button>
   <button class="tb-btn tb-gm-only" id="btn-wm-scan" title="GM reference: show the Darlene scan under the hexes in place of the drawn map (needed for Image and Coast tools)">🗺 Scan</button>
   <button class="tb-btn tb-gm-only" id="btn-image-align" title="Drag/scale/rotate the Darlene map to match SVG hexes">🖼 Image</button>
   <button class="tb-btn tb-gm-only" id="btn-edges" title="Flag transitional parent hexes for fine-grained classifier scans (coast/forest/river/jungle)">🪡 Edges</button>
   <button class="tb-btn tb-gm-only" id="btn-coast-scan" title="Scan the Darlene image for water in the selected parent hex and write subhex overrides">🌊 Coast</button>
   <div class="spacer"></div>
-  <div id="mode-label">OVERWORLD · 30 MI/HEX</div>
-  <div class="sep"></div>
+  <div id="mode-label" hidden>OVERWORLD · 30 MI/HEX</div>
   <button class="tb-btn" id="btn-settings" title="Open Settings">⚙</button>
   <button class="tb-btn" id="btn-panel-toggle">Party ▸</button>
 </div>
@@ -2856,7 +2877,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && subhexDest
 function setSubhexShown(on){
   const was = subhexShown;
   subhexShown = on; document.body.classList.toggle('subhex-on', on);
-  updatePartyMarker(); drawPartyReach();
+  updatePartyMarker(); drawPartyReach(); syncScaleSwitch();
   if (was !== on) window.dispatchEvent(new CustomEvent('gcc-subhex-shown', { detail: { shown: on } }));
 }
 // Over the drawn world art, under the 30-mile hex grid (its dashed outlines and clicks), rivers, roads and labels.
@@ -3083,11 +3104,17 @@ function gmMenuItems(){
   const fogBrush = !!(window.GCCSubhexEdit && GCCSubhexEdit.fogBrushOn && GCCSubhexEdit.fogBrushOn());
   const on = id => document.getElementById(id)?.classList.contains('active');
   return [
+    ['h', 'Campaign tools'],
+    ['btn-voyage', 'Voyage Simulator', false, '', true],
+    ['btn-finance', 'Campaign Finance', false, '', true],
+    ['btn-trade', 'Merchant Trade', false, '', true],
+    ['h', 'Map'],
+    ['btn-move-mode', 'Move the party', !!state.moveMode, 'M'],
     ['h', 'Fog of war'],
     ['fog-preview', 'See the map as players do', fogPreview, 'subhexes'],
-    ['fog-brush', 'Fog brush — reveal / hide cells', fogBrush, 'zoomed in'],
+    ['fog-brush', 'Fog brush: reveal / hide cells', fogBrush, 'zoomed in'],
     ['h', 'Clean-up'],
-    ['remove-converted', 'Remove converted subhex rivers', false],
+    ['remove-converted', 'Remove converted subhex rivers', false, '', true],
     ['h', 'Reference'],
     ['btn-wm-scan', 'Darlene scan under the map', document.body.classList.contains('wm-scan')],
     ['btn-image-align', 'Align the scan image', on('btn-image-align')],
@@ -3096,17 +3123,98 @@ function gmMenuItems(){
     ['btn-coast-scan', 'Coast scanner', on('btn-coast-scan')],
   ];
 }
-function openGmMenu(){
-  let m = document.getElementById('gm-menu');
-  if (!m){ m = document.createElement('div'); m.id = 'gm-menu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
-  m.innerHTML = gmMenuItems().map(([id, text, active, note]) => id === 'h' ? `<div class="gm-h">${text}</div>`
-    : `<button type="button" role="menuitemcheckbox" aria-checked="${!!active}" data-gm="${id}"><span class="tick">${active ? '✓' : ''}</span>${text}${note ? `<small>${note}</small>` : ''}</button>`).join('');
-  const b = document.getElementById('btn-gm-menu').getBoundingClientRect();
+function barMenuHtml(items, attr){
+  return items.map(([id, text, active, note, plain]) => id === 'h' ? `<div class="gm-h">${text}</div>`
+    : plain ? `<button type="button" role="menuitem" ${attr}="${id}"><span class="tick"></span>${text}${note ? `<small>${note}</small>` : ''}</button>`
+    : `<button type="button" role="menuitemcheckbox" aria-checked="${!!active}" ${attr}="${id}"><span class="tick">${active ? '✓' : ''}</span>${text}${note ? `<small>${note}</small>` : ''}</button>`).join('');
+}
+function placeBarMenu(m, btnId){
+  const b = document.getElementById(btnId).getBoundingClientRect();
   m.style.top = (b.bottom + 4) + 'px';
-  m.style.left = Math.max(8, Math.min(window.innerWidth - 280, b.left)) + 'px';
+  m.style.left = Math.max(8, Math.min(window.innerWidth - 290, b.left)) + 'px';
   m.hidden = false;
-  document.getElementById('btn-gm-menu').setAttribute('aria-expanded', 'true');
+  document.getElementById(btnId).setAttribute('aria-expanded', 'true');
+}
+function openGmMenu(){
+  closeViewMenu();
+  let m = document.getElementById('gm-menu');
+  if (!m){ m = document.createElement('div'); m.id = 'gm-menu'; m.className = 'tb-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'GM tools'); document.body.appendChild(m); }
+  m.innerHTML = barMenuHtml(gmMenuItems(), 'data-gm');
+  placeBarMenu(m, 'btn-gm-menu');
   m.querySelectorAll('[data-gm]').forEach(it => it.onclick = () => { closeGmMenu(); gmMenuAction(it.dataset.gm); });
+}
+// v1.25.0: the View menu — what the map shows. It stays open while you tick things.
+function viewMenuItems(){
+  let names = 'all'; try { names = localStorage.getItem('gh-wm-names') || 'all'; } catch(e){}
+  return [
+    ['h', 'Show on the map'],
+    ['btn-hex-labels', 'Hex IDs', !!state.showLabels, 'L'],
+    ['btn-coord-labels', 'Edge coordinates', !!document.getElementById('btn-coord-labels')?.classList.contains('active'), 'Darlene'],
+    ['btn-wm-grid', '30-mile grid', document.body.classList.contains('wm-grid')],
+    ['legend', 'Terrain key', !document.body.classList.contains('gh-legend-off')],
+    ['subhex', 'Subhex map', subhexMode !== 'off', 'untick to stay on 30-mile hexes'],
+    ['h', 'Area names'],
+    ['names-all', 'All names', names === 'all'],
+    ['names-lands', 'Lands only', names === 'lands', 'no realms'],
+    ['names-off', 'Off', names === 'off'],
+  ];
+}
+function openViewMenu(){
+  closeGmMenu();
+  let m = document.getElementById('view-menu');
+  if (!m){ m = document.createElement('div'); m.id = 'view-menu'; m.className = 'tb-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'View'); document.body.appendChild(m); }
+  const op = window.GCCSettings ? Math.round(GCCSettings.get('display.gridOpacity') * 100) : 100;
+  m.innerHTML = barMenuHtml(viewMenuItems(), 'data-view')
+    + `<div class="gm-h">Grid strength</div><div class="tm-slider"><label for="view-grid-strength">Faint</label><input type="range" id="view-grid-strength" min="0" max="100" value="${op}"><span>Strong</span></div>`;
+  placeBarMenu(m, 'btn-view-menu');
+  m.querySelectorAll('[data-view]').forEach(it => it.onclick = e => { e.stopPropagation(); viewMenuAction(it.dataset.view); openViewMenu(); });
+  m.querySelector('#view-grid-strength').oninput = e => { if (window.GCCSettings) GCCSettings.set('display.gridOpacity', +e.target.value / 100); };
+}
+function closeViewMenu(){
+  const m = document.getElementById('view-menu'); if (m) m.hidden = true;
+  document.getElementById('btn-view-menu')?.setAttribute('aria-expanded', 'false');
+}
+function viewMenuAction(id){
+  if (id === 'legend'){
+    const off = !document.body.classList.contains('gh-legend-off');
+    document.body.classList.toggle('gh-legend-off', off);
+    try { localStorage.setItem('gh-legend-off', off ? '1' : '0'); } catch(e){}
+    return;
+  }
+  if (id === 'subhex'){
+    subhexMode = subhexMode === 'off' ? 'auto' : 'off';
+    try { localStorage.setItem('gh-subhex-mode', subhexMode); } catch(e){}
+    syncSubhexButton(); buildSubhexLayer();
+    showToast(subhexMode === 'off' ? 'Subhex map off: the map stays on 30-mile hexes' : 'Subhex map on: shown when zoomed in to 250% or more');
+    return;
+  }
+  if (id.indexOf('names-') === 0){
+    try { localStorage.setItem('gh-wm-names', id.slice(6)); } catch(e){}
+    applyWorldMapView();
+    return;
+  }
+  document.getElementById(id)?.click();
+}
+// The scale switch keeps the place you are looking at (the party view's own switch goes to the party).
+function setBarScale(sc){
+  if (sc !== 'world' && subhexMode === 'off'){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
+  const target = sc === 'world' ? Math.min(state.zoom, 1.6) : sc === 'region' ? 3 : Math.max(REACH_DETAIL_ZOOM, localFitZoom());
+  if (Math.abs(target - state.zoom) > 1e-6) doZoom(target / state.zoom);
+  buildSubhexLayer();
+}
+function syncScaleSwitch(){
+  const sw = document.getElementById('scale-switch'); if (!sw || !window.GHMapHost) return;
+  const sc = GHMapHost.scale();
+  sw.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scale === sc)));
+}
+// GM controls (Edit map, the GM menu, the M key) show for a platform GM. The answer is remembered, so a GM who is
+// offline or not yet signed in on this browser keeps them; a signed-in account that is not a GM does not get them.
+function syncGmBar(){
+  let gm = false; try { gm = localStorage.getItem('gh-is-gm') === '1'; } catch(e){}
+  const st = window.GCCMapLayers && GCCMapLayers.getStatus ? GCCMapLayers.getStatus() : null;
+  if (st && st.signedIn){ gm = !!st.isGM; try { localStorage.setItem('gh-is-gm', gm ? '1' : '0'); } catch(e){} }
+  document.body.classList.toggle('gh-gm', gm);
+  if (!gm) closeGmMenu();
 }
 function closeGmMenu(){
   const m = document.getElementById('gm-menu'); if (m) m.hidden = true;
@@ -5988,7 +6096,18 @@ function wireEvents(){
     if (m && !m.hidden) closeGmMenu(); else openGmMenu();
   });
   document.addEventListener('click', e => { if (!e.target.closest('#gm-menu') && !e.target.closest('#btn-gm-menu')) closeGmMenu(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeGmMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeGmMenu(); closeViewMenu(); } });
+  document.getElementById('btn-view-menu').addEventListener('click', e => {
+    e.stopPropagation();
+    const m = document.getElementById('view-menu');
+    if (m && !m.hidden) closeViewMenu(); else openViewMenu();
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('#view-menu') && !e.target.closest('#btn-view-menu')) closeViewMenu(); });
+  document.getElementById('zoom-display').addEventListener('click', () => document.getElementById('btn-reset').click());
+  document.querySelectorAll('#scale-switch button').forEach(b => b.addEventListener('click', () => setBarScale(b.dataset.scale)));
+  try { document.body.classList.toggle('gh-legend-off', localStorage.getItem('gh-legend-off') === '1'); } catch(e){}
+  if (window.GCCMapLayers && GCCMapLayers.onChange) GCCMapLayers.onChange(syncGmBar);
+  syncGmBar(); syncScaleSwitch();
   const gridOn = (() => { try { return localStorage.getItem('gh-wm-grid') === '1'; } catch(e){ return false; } })();
   document.body.classList.toggle('wm-grid', gridOn);
   document.getElementById('btn-wm-grid').classList.toggle('active', gridOn);
@@ -6526,7 +6645,7 @@ function wireEvents(){
       enterImgAlignMode(); e.preventDefault(); return;
     }
 
-    if(e.key==='m'||e.key==='M') document.getElementById('btn-move-mode').click();
+    if((e.key==='m'||e.key==='M') && document.body.classList.contains('gh-gm')) document.getElementById('btn-move-mode').click();
     if(e.key==='l'||e.key==='L') document.getElementById('btn-hex-labels').click();
     if(e.key==='h'||e.key==='H') focusParty(0.6);
     if(e.key==='='||e.key==='+') doZoom(1.2);
@@ -6663,6 +6782,10 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.25.0 (2026-12-08): the top bar as mocked up — zoom (click the % to reset), a World / Region / Local scale switch
+     in place of Subhex: Auto and the scale label, a View menu (hex IDs, edge coordinates, 30-mile grid, terrain
+     key, subhex map, area names, grid strength), Edit map and a GM menu (voyage, finance, trade, move the party
+     and the old GM tools) shown to GMs only. The corner Grid slider moved into View. -->
 <!-- v1.24.0 (2026-12-08): the fade beyond today's march waits until the reach fills a good part of the window (it washed
      the whole map out from 450%); corner panels no longer overlap — terrain and reach legends sit above the
      character badge, the Grid slider above the version stamp. -->
@@ -6684,7 +6807,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.24.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.25.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
