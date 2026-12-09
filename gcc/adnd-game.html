@@ -40,6 +40,8 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .lb-char b{font-family:Cinzel,serif;font-size:16px;display:block}
 .lb-char .s1{font-size:14px;color:var(--tx2);display:block}
 .lb-char .s2{font-size:13px;color:var(--tx3);display:block}
+.lb-out-h{margin-top:6px;font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--tx3)}
+.lb-char.lb-out{opacity:.85;border-style:dashed}
 .lb-new{margin-top:4px;font-size:15px;font-weight:700;color:var(--gold);background:transparent;border:1px dashed #8a6a3a;border-radius:4px;padding:14px;display:flex;align-items:center;justify-content:center;gap:8px}
 .lb-mid{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:34px}
 .lb-place{position:absolute;top:28px;left:50%;transform:translateX(-50%);font-family:'Alegreya SC',serif;font-size:13px;letter-spacing:2px;background:rgba(12,10,8,.72);border:1px solid var(--brd);border-radius:2px;padding:6px 14px;white-space:nowrap}
@@ -281,6 +283,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script>
+// adnd-game.html v0.26.2 — 2026-12-08
+// v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
+//         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // v0.26.1: fight distances are worked from the map's own feet per square (encounter distance, who joins a fight, spell
 //         ranges and areas, foe bow range, the feet shown in the target frame) instead of assuming 5 ft squares.
@@ -471,6 +476,32 @@ function roster(){
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
   return allChars().filter(c=>c&&!H[String(c._id)]&&(!c.ownerUid||!uid||c.ownerUid===uid)&&inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
 }
+// The player's saved characters that the lobby's campaign has not taken on yet.
+function campRecord(){
+  const cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null;if(!cp)return null;
+  let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KEYS.campaigns)||'gcc-campaigns'))||[];}catch(e){}
+  const camp=(Array.isArray(camps)?camps:[]).find(x=>x&&String(x.id)===String(cp));
+  return camp&&Array.isArray(camp.characters)?camp:null;
+}
+function outsiders(){
+  if(!campRecord())return [];
+  const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
+  return allChars().filter(c=>c&&c._id&&!H[String(c._id)]&&(!c.ownerUid||!uid||c.ownerUid===uid)&&!inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
+}
+let CAMP_GM=null,CAMP_GM_FOR=null;
+async function checkCampGM(){
+  const camp=campRecord();if(!camp||CAMP_GM_FOR===camp.id)return;
+  CAMP_GM_FOR=camp.id;CAMP_GM=false;
+  try{if(typeof ADNDParty!=='undefined'&&(await ADNDParty.ready())){CAMP_GM=!!(await ADNDParty.isCampaignGM(camp.id));if(CAMP_GM)renderLobby();}}catch(e){CAMP_GM_FOR=null;}
+}
+function addToCampaign(id){
+  const camp=campRecord(),c=allChars().find(x=>String(x._id)===String(id));
+  if(!camp||!c||!CAMP_GM||!GCC.updateCampaign)return;
+  if(camp.characters.some(r=>r&&String(r._id)===String(id)))return;
+  const characters=camp.characters.concat([{name:c.characterName||'Unnamed',storageKey:CHARS_KEY,_id:c._id,role:'pc'}]);
+  GCC.updateCampaign(camp.id,{characters,players:characters.length});
+  lbSel=c._id;toast((c.characterName||'The character')+' joins '+(camp.name||'the campaign')+'.');renderLobby();
+}
 function saveChar(c){
   c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
@@ -533,6 +564,15 @@ function renderLobby(){
     const wsc=whereOf(c),out=locOf(c),where=isDead(c)?'Dead':out&&out.kind==='world'?'Outdoors'+(out.hex?' · '+out.hex:''):posOf(c,wsc)?SCENES[wsc].name:'Not yet in the world';
     return '<button class="lb-char'+(String(c._id)===String(lbSel)?' on':'')+'" data-id="'+ESC(c._id)+'"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span><span class="s2"'+(hurt?' style="color:#c9774f"':'')+'>'+ESC(where)+(hurt?' · wounded '+ESC(c.hpCurrent)+'/'+ESC(c.hpMax)+' hp':'')+(k?' · '+ESC(dateText(k)):'')+'</span>'+(dupes[sig(c)]>1?'<span class="s2" style="color:#d9a441">Duplicate copy · saved '+ESC(savedOn(c))+'</span>':'')+'</span></button>';
   }).join(''):'<div class="empty">No characters yet. Create your first one below.</div>';
+  const out=outsiders(),camp=campRecord();
+  if(out.length){
+    checkCampGM();
+    $('lb-list').insertAdjacentHTML('beforeend','<div class="lb-out-h">Not in '+ESC((camp&&camp.name)||'this campaign')+'</div>'+out.map(c=>
+      '<div class="lb-char lb-out"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span>'+
+      (CAMP_GM?'':'<span class="s2">The GM adds characters to the campaign.</span>')+'</span>'+
+      (CAMP_GM?'<button class="btn" data-join="'+ESC(c._id)+'">Add to campaign</button>':'')+'</div>').join(''));
+    $('lb-list').querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>addToCampaign(b.dataset.join));
+  }
   $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{lbSel=b.dataset.id;renderLobby();});
   $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.ondblclick=()=>{const x=list.find(q=>String(q._id)===b.dataset.id);if(x&&!isDead(x))enterWorld(b.dataset.id);});
   const c=list.find(x=>String(x._id)===String(lbSel));

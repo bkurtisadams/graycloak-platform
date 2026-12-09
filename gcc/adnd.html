@@ -758,6 +758,8 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script>
+// adnd.html sheet v1.4.1 — 2026-12-08: the Race & Class step takes a name; a named build is saved at once and offers to
+// enter the world.
 // adnd.html sheet v1.4.0 — 2026-12-08: character creation follows OSRIC 3.0 PG ch. 1-3 (adnd-chargen.js v1.3.0) — the four
 // rolling modes; an ancestry whose minimums the scores miss is refused; age is rolled once per ancestry and class and
 // class minimums are checked after it; multi-class builds; Move Base is set. Thief skills use Tables 1.3.10.4b-d
@@ -2694,7 +2696,7 @@ document.addEventListener('change',e=>{
 .cg-foot{display:flex;justify-content:flex-end;gap:6px;padding:8px 12px;border-top:1px solid #2a2018}
 .cg-build-row{display:flex;align-items:center;gap:8px;padding:4px 12px}
 .cg-build-row label{font-size:10px;font-weight:700;width:42px}
-.cg-build-row select{flex:1;font-family:inherit;font-size:11px}
+.cg-build-row select,.cg-build-row input{flex:1;font-family:inherit;font-size:11px}
 .cg-build-stats{padding:8px 12px 4px;font-size:11px;line-height:1.8}
 </style>
 <div id="cg-roller" class="cg-overlay">
@@ -2716,6 +2718,7 @@ document.addEventListener('change',e=>{
     </div>
     <div id="cg-build-stage" style="display:none">
       <div class="cg-build-stats" id="cg-build-stats"></div>
+      <div class="cg-build-row"><label>Name</label><input id="cg-name" type="text" maxlength="60" placeholder="Name the character to save it"></div>
       <div class="cg-build-row"><label>Race</label><select id="cg-race"></select></div>
       <div class="cg-build-row"><label>Sex</label><select id="cg-sex"><option value="male">Male</option><option value="female">Female</option></select></div>
       <div class="cg-build-row"><label>Class</label><select id="cg-class"></select></div>
@@ -2746,6 +2749,7 @@ document.addEventListener('change',e=>{
   const raceSel=document.getElementById('cg-race');
   const sexSel=document.getElementById('cg-sex');
   const classSel=document.getElementById('cg-class');
+  const nameEl=document.getElementById('cg-name');
   const buildStatsEl=document.getElementById('cg-build-stats');
   const buildMsg=document.getElementById('cg-build-msg');
   const titleEl=document.getElementById('cg-title');
@@ -2765,7 +2769,7 @@ document.addEventListener('change',e=>{
     buildGo.style.display=roll?'none':'';
   }
   function open(){ showStage('roll'); overlay.style.display='flex'; }
-  function close(){ overlay.style.display='none'; resultEl.innerHTML=''; viabilityEl.textContent=''; viabilityEl.className='cg-viability'; applyBtn.disabled=true; continueBtn.disabled=true; pool=[]; assignment={}; baseScores={}; ages={}; options={}; showStage('roll'); }
+  function close(){ overlay.style.display='none'; resultEl.innerHTML=''; viabilityEl.textContent=''; viabilityEl.className='cg-viability'; applyBtn.disabled=true; continueBtn.disabled=true; pool=[]; assignment={}; baseScores={}; ages={}; options={}; nameEl.value=''; showStage('roll'); }
   document.getElementById('btn-roll-stats').addEventListener('click',open);
   document.getElementById('cg-x').addEventListener('click',close);
   document.getElementById('cg-cancel').addEventListener('click',close);
@@ -2837,7 +2841,7 @@ document.addEventListener('change',e=>{
       if(!ok)return;
     }
     blankSheet();
-    const race=raceSel.value, sex=sexSel.value, val=classSel.value;
+    const race=raceSel.value, sex=sexSel.value, val=classSel.value, charName=nameEl.value.trim();
     const isMulti=val.indexOf('mc:')===0;
     const comps=isMulti?val.slice(3).split('/'):[val];
     const primary=comps[0];
@@ -2845,6 +2849,7 @@ document.addEventListener('change',e=>{
     if(!res.valid){ buildMsg.className='cg-viability cg-warn'; buildMsg.textContent=res.error||'Invalid combination.'; return; }
     const fs=res.finalStats;
     const set=(f,v)=>{ if(typeof _setField==='function') _setField(f,v); };
+    if(charName) set('characterName', charName);
     ABILS.forEach(ab=>set(ab, fs[ab]));
     if(comps.some(c=>WARRIORS.indexOf(c)>=0) && fs.str===18){ const pct=ADNDChargen.rollPercentileStr('fighter',18); set('strPct', pct>0?pct:''); }
     else set('strPct','');
@@ -2879,6 +2884,7 @@ document.addEventListener('change',e=>{
     if(typeof calcAttacksPerRound==='function') calcAttacksPerRound();
     if(typeof autosave==='function') autosave();
     close();
+    if(charName&&typeof saveChar==='function') saveChar();
   });
 
   function renderAssign(){
