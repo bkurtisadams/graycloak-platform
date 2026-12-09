@@ -333,6 +333,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
+// adnd-game.html v0.31.0 — 2026-12-09
+// v0.31.0: item records (adnd-items.js): each carried thing is one row holding what it is, where it is and its own state;
+//          the weapon list, worn armour and shield are read from the rows. Light burns down: a torch 6 turns, a lantern
+//          4 hours a pint of oil (refilled from oil you carry); the lit light is saved and shown in the Gear tab.
 // adnd-game.html v0.30.2 — 2026-12-09
 // v0.30.2: coming back to the game replaces the last "You arrive in / You return to" line instead of adding another.
 // adnd-game.html v0.30.1 — 2026-12-09
@@ -522,7 +526,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.30.2';
+window.GCC_VERSION='adnd-game v0.31.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -582,6 +586,7 @@ function addToCampaign(id){
   lbSel=c._id;toast((c.characterName||'The character')+' joins '+(camp.name||'the campaign')+'.');renderLobby();
 }
 function saveChar(c){
+  if(c&&c._items&&window.deriveGear)deriveGear(c);
   c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
   if(i>=0)list[i]=c;else list.push(c);
@@ -621,7 +626,7 @@ function portHtml(c){return c.portrait?'<img src="'+ESC(c.portrait)+'" alt="">':
 const MONTHS=[['Needfest',7],['Fireseek',28],['Readying',28],['Coldeven',28],['Growfest',7],['Planting',28],['Flocktime',28],['Wealsun',28],['Richfest',7],['Reaping',28],['Goodmonth',28],['Harvester',28],['Brewfest',7],['Patchwall',28],["Ready'reat",28],['Sunsebb',28]];
 const START={year:570,doy:(364-28)+11-1,min:17*60};
 function getClock(c){const k=lj(clockKey(c));return k&&k.year?k:{...START};}
-function addMinutes(c,m){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));const k=getClock(c);k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);if(c===CUR)try{bleedOut(m);}catch(e){}return k;}
+function addMinutes(c,m){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));const k=getClock(c);k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);if(c===CUR)try{bleedOut(m);}catch(e){}if(c===CUR&&m>0&&window.burnLight)try{burnLight(Math.round(m));}catch(e){console.warn(e);}return k;}
 function dateText(k){let d=k.doy;for(const [n,len] of MONTHS){if(d<len)return n+' '+(d+1)+', '+k.year+' CY';d-=len;}return '';}
 function partOfDay(min){const h=min/60;return h<5?'night':h<7?'dawn':h<12?'morning':h<17?'afternoon':h<19?'evening':h<21?'dusk':'night';}
 function timeText(k){const h=Math.floor(k.min/60),m=k.min%60;return partOfDay(k.min)+', '+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');}
@@ -1420,7 +1425,7 @@ function shortTermStayBehind(){
 async function travelTo(sc,at,text,opt){
   if(SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
   endPrepare();
-  cancelAnimationFrame(walking);path=[];torchLit=false;const prev=SC;
+  cancelAnimationFrame(walking);path=[];lightOut(true);const prev=SC;
   if(prev==='hommlet'&&sc!=='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
   await loadScene(sc,at.level);buildSegs();
   tok.x=cc(ci(at.x));tok.y=cc(ci(at.y));lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();
@@ -1591,7 +1596,7 @@ function setWield(i){
   if(HT()){const m=HT().a;if(i===hWieldIdx(m))return;m.ch.wieldIdx=i;saveRet();line(allyName(m)+' switches to '+ESC(hWeapon(m).name.toLowerCase())+'.');renderWield();renderTarget();declWin();return;}
   if(i===wieldIdx())return;
   CUR.wieldIdx=i;saveChar(CUR);const w=curWeapon();
-  if(w.twoHand&&torchLit){torchLit=false;visCache=null;logl('You put out your '+lightName()+': the '+ESC(w.name.toLowerCase())+' takes both hands.');draw();}
+  if(w.twoHand&&torchLit){lightOut(true);visCache=null;logl('You put out your '+lightName()+': the '+ESC(w.name.toLowerCase())+' takes both hands.');draw();}
   renderWield();hud();
   if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+'.');renderTarget();declWin();}
   else{logl('You ready your '+ESC(w.name.toLowerCase())+'.');toast('Wielding: '+w.name);}
@@ -2342,7 +2347,7 @@ function recoveringWin(){
     '<div style="line-height:1.5">After falling unconscious you must rest a full week before anything strenuous (OSRIC 1.6.6). '+
     'You can travel again on <b>'+ESC(dateText(fromAbs(CUR.recoverUntil)))+'</b> — '+n+' more day'+(n===1?'':'s')+' of rest.</div>',
     '<div class="win-f"><button class="buy" id="rec-go">Rest until fit ('+n+' day'+(n===1?'':'s')+')</button><button class="btn" style="margin-left:auto" data-close>Stay in town</button></div>','',420);bindClose();
-  $('rec-go').onclick=()=>{let g=0,k=0;while(recovering()&&k<8){g+=restDays(1);k++;}torchLit=false;const t='After '+k+' day'+(k===1?'':'s')+' of rest you are fit to travel again.';nar(t);logl(t+(g?' +'+g+' hp.':''));closeWin();hud();draw();};
+  $('rec-go').onclick=()=>{let g=0,k=0;while(recovering()&&k<8){g+=restDays(1);k++;}lightOut(true);const t='After '+k+' day'+(k===1?'':'s')+' of rest you are fit to travel again.';nar(t);logl(t+(g?' +'+g+' hp.':''));closeWin();hud();draw();};
 }
 // ── natural healing (1.6.6.1): 1 hp a day of uninterrupted rest; a Constitution penalty delays it that many days;
 //    a Constitution bonus is added over the second week; four weeks of rest restores everyone ──
@@ -3507,7 +3512,7 @@ function openPlaceWin(p,tab){
       if(free)CUR.innNights=+CUR.innNights-1;else setPurse(CUR,ADNDPurse.deductGP(purse(CUR),it[2]).purse);saveChar(CUR);
       if(kind!=='room'){const t=(kind==='food'?'You sit down to ':'You drink ')+it[4]+' ('+it[1]+').';nar(t);logl(ESC(t));hud();openPlaceWin(p,T);return;}
       const c=CUR,ck=getClock(c);let mn=(7*60-ck.min+1440)%1440;if(mn<60)mn+=1440;addMinutes(c,mn);if(mn>=480)restSpells();
-      const t='You take '+it[4]+' at the inn ('+(free?'on the house':it[1])+') and wake at first light.';torchLit=false;nar(t);logl(ESC(t));if(SC==='hommlet')processArrivals();closeWin();hud();draw();});
+      const t='You take '+it[4]+' at the inn ('+(free?'on the house':it[1])+') and wake at first light.';lightOut(true);nar(t);logl(ESC(t));if(SC==='hommlet')processArrivals();closeWin();hud();draw();});
     return;
   }
   if(p.kind==='shop'){
@@ -3571,8 +3576,9 @@ function grantItem(c,it){
   const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':it.barding?'barding':cat,_id:newGid()};
   if(it.mount||it.vehicle||it.barding)row._nocarry=true;     // beasts and wagons carry themselves (their loads are not worked out yet)
   const stack=(cat==='supply'||cat==='ammo')&&!row._nocarry,t=stack?stowSpot(c,row):null,tid=t?t._id:null;
-  const ex=stack?c.items.find(x=>x.name===it.name&&(x.in||null)===tid&&!x.treasure&&!isCont(x)):null;
-  if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);else{if(tid)row.in=tid;c.items.push(row);}
+  const ex=stack?c.items.find(x=>x.name===it.name&&(x.in||null)===tid&&!x.treasure&&!isCont(x)&&!x.st):null;
+  if(window.rowRef)row.ref=rowRef(row);if(window.isLanternRow&&isLanternRow(row))row.st={fuel:0};
+  if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);else{if(tid)row.in=tid;c.items.push(row);if((cat==='armor'||cat==='shield')&&c._items&&window.wearRow)wearRow(c,row,true);}
 }
 // ── Hands and stowing (GM rulings, Dec 2026): loose gear is what two hands can hold — two things; coins and treasure
 //    need a pouch, sack or pack. New gear goes into a container that has room: arrows to a quiver, the rest to a pack. ──
@@ -3590,10 +3596,10 @@ function stowSpot(c,r){
 }
 function stowAll(c){let n=0;(c.items||[]).slice().forEach(r=>{if(!r._id)r._id=newGid();const t=stowSpot(c,r);if(t){moveRowQuiet(c,r,t);n++;}});return n;}
 function moveRowQuiet(c,r,dest){
-  const same=(c.items||[]).find(x=>x!==r&&x.in===dest._id&&x.name===r.name&&!isCont(x)&&!x.treasure&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0));
+  const same=(c.items||[]).find(x=>x!==r&&x.in===dest._id&&x.name===r.name&&!isCont(x)&&!x.treasure&&!x.st&&!r.st&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0));
   if(same){same.qty=(+same.qty||1)+(+r.qty||1);c.items=c.items.filter(x=>x!==r);}else r.in=dest._id;
 }
-function looseRows(c){return (c.items||[]).filter(r=>r&&r.name&&!r.in&&!r.treasure&&!r._nocarry&&!isCont(r)&&!isWeaponRow(r)&&!isAmmoRow(r)&&!looksWorn(c,r));}
+function looseRows(c){return (c.items||[]).filter(r=>r&&r.name&&!r.in&&!r.treasure&&!r._nocarry&&!(r.st&&r.st.lit)&&!isCont(r)&&!isWeaponRow(r)&&!isAmmoRow(r)&&!looksWorn(c,r));}
 function looksWorn(c,r){if(r.notes==='armor'||r.notes==='shield')return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight));}
 function coinLoad(c){const p=purse(c);return p.cp+p.sp+p.ep+p.gp+p.pp+(c.items||[]).filter(r=>r.treasure&&!r.in).reduce((n,r)=>n+rowW(r),0);}
 function coinRoom(c){return (c.items||[]).filter(t=>!t.in&&isCont(t)&&gDef(t).capLb).reduce((n,t)=>n+Math.max(0,gDef(t).capLb*10-heldW(c,t._id)),0);}
@@ -3625,7 +3631,7 @@ function isCont(r){const d=gDef(r);return !!(d&&(d.capLb||d.accepts));}
 function rowW(r){return (parseFloat(r.weight)||0)*(parseInt(r.qty)||1);}            // coins
 function kids(c,id){return (c.items||[]).filter(x=>x.in===id);}
 function heldW(c,id){return kids(c,id).reduce((s,k)=>s+rowW(k)+(isCont(k)?heldW(c,k._id):0),0);}
-function isWorn(c,r){if(r.in)return false;if(r.notes==='armor'&&r.name===c.armorWorn)return true;if(r.notes==='shield'&&+(c.acShieldAdj||0))return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight)&&d.group!=='mounts');}
+function isWorn(c,r){if(r.in)return false;if(c._items&&(r.notes==='armor'||r.notes==='shield'))return !!r.worn;if(r.notes==='armor'&&r.name===c.armorWorn)return true;if(r.notes==='shield'&&+(c.acShieldAdj||0))return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight)&&d.group!=='mounts');}
 function isWeaponRow(r){return r.notes==='weapon'||r.notes==='ranged'||!!ADNDEquipment.findWeapon&&!!ADNDEquipment.findByName(r.name,['WEAPONS','RANGED_WEAPONS']);}
 function isAmmoRow(r){return r.notes==='ammo'||!!ADNDEquipment.findByName(r.name,['AMMO']);}
 function newGid(){return 'g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
@@ -3639,6 +3645,7 @@ function gearSetup(c){
     c.items.push({name:w.name,qty:1,weight:d?Math.round(d.weight*100)/10:0,location:'',notes:d&&d.ranged?'ranged':'weapon',_id:newGid()});ch=true;});
   if(c.armorWorn&&!c.items.some(r=>r.name===c.armorWorn)){const d=ADNDEquipment.findByName(c.armorWorn,['ARMOR']);c.items.push({name:c.armorWorn,qty:1,weight:d?d.weight*10:0,location:'',notes:'armor',_id:newGid()});ch=true;}
   if(!c._stowed){c._stowed=1;stowAll(c);ch=true;}
+  if(window.itemsSetup&&itemsSetup(c))ch=true;if(window.deriveGear)deriveGear(c);
   if(ch&&c===CUR)saveChar(c);
 }
 function gearGroups(c){
@@ -3650,7 +3657,7 @@ function gearGroups(c){
 }
 // may row r go into container t? returns '' or the reason it can't
 function canPack(c,r,t){
-  if(!t||t===r)return 'no';if(r.treasure||r._nocarry)return 'no';if(isWorn(c,r))return 'Take it off first.';
+  if(!t||t===r)return 'no';if(r.treasure||r._nocarry)return 'no';if(r.st&&r.st.lit)return 'Put it out first.';if(isWorn(c,r))return 'Take it off first.';
   const wl=weaponList(),w=wl[wieldIdx()];if(isWeaponRow(r)&&w&&w.name===r.name&&(c.items||[]).filter(x=>x.name===r.name).reduce((s,x)=>s+(+x.qty||1),0)<=1)return 'You are wielding it.';
   const td=gDef(t),rd=gDef(r);if(!td)return 'no';
   if(isCont(r)){if(t.in)return 'One container inside another is as deep as it goes.';if(kids(c,r._id).some(isCont))return 'It has a container inside it.';if(t.in===r._id)return 'no';}
@@ -3664,7 +3671,7 @@ function canPack(c,r,t){
 }
 function looseOk(c,r){if(isCont(r)||isWeaponRow(r)||isAmmoRow(r)||looksWorn(c,r))return true;const L=looseRows(c);return L.length<HANDS||L.some(x=>x.name===r.name&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0));}
 function moveRow(c,r,dest){            // dest: a container row, or null for loose
-  const same=(c.items||[]).find(x=>x!==r&&x.in===(dest?dest._id:null)&&x.name===r.name&&!isCont(x)&&!isCont(r)&&!x.treasure&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0)&&!(dest==null&&isWorn(c,x)));
+  const same=(c.items||[]).find(x=>x!==r&&x.in===(dest?dest._id:null)&&x.name===r.name&&!isCont(x)&&!isCont(r)&&!x.treasure&&!x.st&&!r.st&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0)&&!(dest==null&&isWorn(c,x)));
   if(same){same.qty=(+same.qty||1)+(+r.qty||1);c.items=c.items.filter(x=>x!==r);}else r.in=dest?dest._id:null;
   saveChar(c);
 }
@@ -3677,6 +3684,7 @@ function invRow(c,r,opt){
   else if(r.notes==='shield'&&isWorn(c,r))note='strapped on';
   else if(r.treasure)note=(r.treasure==='gem'?'gem · ':'')+(+r.value||0).toLocaleString()+' gp'+(r.pendingXP?', XP when banked':'');
   else if(days)note='days';
+  else if(window.itemNote&&itemNote(r))note=itemNote(r);
   const wield=isWeaponRow(r)&&wn&&wn.name===r.name&&!r.in;
   const lead=wield?'<span style="color:var(--gold)">●</span> ':'';
   const pad=opt.indent&&!wield?'padding-left:13px':'';
@@ -3717,7 +3725,7 @@ function dropRow(r){
   const c=CUR;if(r.treasure){dropHere({item:r});return;}
   const rows=[r].concat(kids(c,r._id)).concat(...kids(c,r._id).filter(isCont).map(k=>kids(c,k._id)));
   rows.forEach(x=>{if(isWeaponRow(x)&&(x.notes==='weapon'||x.notes==='ranged')){for(let n=0;n<(+x.qty||1);n++){const i=(c.weapons||[]).findIndex(w=>w.name===x.name);if(i>=0){const wi=wieldIdx();c.weapons.splice(i,1);if(i<wi)c.wieldIdx=wi-1;else if(i===wi)c.wieldIdx=0;}}}});
-  const set=new Set(rows);c.items=c.items.filter(x=>!set.has(x));
+  const set=new Set(rows);if(rows.some(x=>x.st&&x.st.lit)){rows.forEach(x=>{if(x.st)x.st.lit=false;});torchLit=false;visCache=null;}c.items=c.items.filter(x=>!set.has(x));
   if(r.notes==='shield'&&+(c.acShieldAdj||0)){c.acShieldAdj=0;recalcAC(c);}
   let pile=LOOT.find(x=>x.kind==='pile'&&(x.level||null)===(LV||null)&&Math.hypot(x.x-tok.x,x.y-tok.y)<1);
   if(!pile){pile={id:'pile-'+Date.now().toString(36),level:LV||null,x:tok.x,y:tok.y,name:'Things you left',kind:'pile',coins:{cp:0,sp:0,ep:0,gp:0,pp:0},items:[]};LOOT.push(pile);}
@@ -3776,7 +3784,7 @@ function openWin(kind){
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
       (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
-    const done=(t,g)=>{torchLit=false;nar(t);logl(t+(g?' +'+g+' hp.':''));if(SC==='hommlet')processArrivals();closeWin();hud();draw();};
+    const done=(t,g)=>{lightOut(true);saveChar(c);nar(t);logl(t+(g?' +'+g+' hp.':''));if(SC==='hommlet')processArrivals();closeWin();hud();draw();};
     // a bed at the inn is the dormitory's 1 sp a night; resting anywhere else is free
     const inn=!!(pl&&pl.kind==='inn');let spent=0,owed=0;
     const bed=()=>{if(!inn)return true;if(+c.innNights>0){c.innNights=+c.innNights-1;owed++;return true;}if(!ADNDPurse.canAffordGP(purse(c),.1))return false;setPurse(c,ADNDPurse.deductGP(purse(c),.1).purse);spent++;return true;};
@@ -3808,7 +3816,7 @@ async function enterWorld(id){
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   if(outdoors(c)){location.href='greyhawk-map.html';return;}
-  CUR=c;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
+  CUR=c;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
   history.replaceState(null,'',location.pathname+'?enter=1');
   CB=null;
   if(window.ADNDDungeon&&ADNDDungeon.cfgOf(c)){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);}}
@@ -4347,7 +4355,7 @@ function gmGive(c,it,qty){
   else if(cat==='shield'){c.acShieldAdj=-(it.acBonus||1);recalcAC(c);}
   if(!c.items)c.items=[];const n=(it.qty||1)*qty,ex=c.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo'||cat==='custom'));
   const per=it.perWeight!=null?it.perWeight:Math.round((it.weight||0)*10/(it.qty||1)*100)/100;
-  if(ex)ex.qty=(+(ex.qty||1))+n;else c.items.push({name:it.name,qty:n,weight:per,location:'',notes:cat});
+  if(ex)ex.qty=(+(ex.qty||1))+n;else{const row={name:it.name,qty:n,weight:per,location:'',notes:cat,_id:newGid()};if(window.rowRef)row.ref=rowRef(row);c.items.push(row);if((cat==='armor'||cat==='shield')&&c._items&&window.wearRow)wearRow(c,row,true);}
 }
 function gmWin(tab){
   if(!isGM()||!CUR)return;$('w-menu').classList.remove('on');
@@ -4411,9 +4419,9 @@ function gmWin(tab){
   if(T==='gear'){
     W('gm-coins').onclick=()=>{const p={};win.querySelectorAll('[data-coin]').forEach(i=>p[i.dataset.coin]=Math.max(0,Math.floor(+i.value||0)));setPurse(c,ADNDPurse.normalize(p));gmSave(t);gmLog('set the purse of '+ESC(c.characterName)+'.');gmWin('gear');};
     win.querySelectorAll('[data-addgp]').forEach(b=>b.onclick=()=>{const p=purse(c);p.gp+=+b.dataset.addgp;setPurse(c,p);gmSave(t);gmLog('gave '+(+b.dataset.addgp).toLocaleString()+' gp to '+ESC(c.characterName)+'.');gmWin('gear');});
-    W('gm-noarmor').onclick=()=>{c.acBase=10;c.armorWorn='';recalcAC(c);gmSave(t);gmWin('gear');};
-    W('gm-noshield').onclick=()=>{c.acShieldAdj=0;recalcAC(c);gmSave(t);gmWin('gear');};
-    win.querySelectorAll('[data-delw]').forEach(b=>b.onclick=()=>{c.weapons.splice(+b.dataset.delw,1);if(t.m)c.wieldIdx=0;else if(+c.wieldIdx>=c.weapons.length)c.wieldIdx=0;gmSave(t);renderWield();gmWin('gear');});
+    W('gm-noarmor').onclick=()=>{(c.items||[]).forEach(r=>{if(r.notes==='armor')r.worn=false;});c.acBase=10;c.armorWorn='';recalcAC(c);gmSave(t);gmWin('gear');};
+    W('gm-noshield').onclick=()=>{(c.items||[]).forEach(r=>{if(r.notes==='shield')r.worn=false;});c.acShieldAdj=0;recalcAC(c);gmSave(t);gmWin('gear');};
+    win.querySelectorAll('[data-delw]').forEach(b=>b.onclick=()=>{const gone=c.weapons.splice(+b.dataset.delw,1)[0];if(c._items&&gone){const r=(c.items||[]).find(x=>x.name===gone.name&&(x.notes==='weapon'||x.notes==='ranged'));if(r){if(+(r.qty||1)>1)r.qty=+r.qty-1;else c.items=c.items.filter(x=>x!==r);}}if(t.m)c.wieldIdx=0;else if(+c.wieldIdx>=c.weapons.length)c.wieldIdx=0;gmSave(t);renderWield();gmWin('gear');});
     win.querySelectorAll('[data-deli]').forEach(b=>b.onclick=()=>{c.items.splice(+b.dataset.deli,1);gmSave(t);gmWin('gear');});
     win.querySelectorAll('[data-qty]').forEach(i=>i.onchange=()=>{const n=Math.max(0,Math.floor(+i.value||0)),k=+i.dataset.qty;if(n)c.items[k].qty=n;else c.items.splice(k,1);gmSave(t);gmWin('gear');});
     W('gm-give').onclick=()=>{const [cat,id]=W('gm-item').value.split(':'),it=gmCatalog().find(x=>x.category===cat&&x.id===id),q=Math.max(1,Math.floor(+W('gm-iq').value||1));if(!it)return;
@@ -4482,5 +4490,6 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-create.js"></script>
 <script src="adnd-quests.js"></script>
 <script src="adnd-charwin.js"></script>
+<script src="adnd-items.js"></script>
 </body>
 </html>

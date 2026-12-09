@@ -1,0 +1,148 @@
+// adnd-items.js v0.1.0 — 2026-12-09
+// Item records for the player character of adnd-game.html. Every thing carried is one row in c.items, and the row is
+// the record: what it is (ref, the catalogue id), how many, where it is (in, worn), and its own state (st: lit, fuel,
+// burn, cond). The weapon list, worn armour and shield on the character are read from these rows, not kept apart.
+// Light and fuel follow OSRIC 3.0 (PG 1.5.4): a torch burns 6 turns; a pint of oil keeps a lantern lit 4 hours.
+// Loaded after the game's script; its functions replace the game's lanternItem and toggleTorch.
+
+const ITEMS_V = 1;
+const TORCH_MIN = 60, OIL_MIN = 240;
+function isLanternRow(r) { return !!r && /lantern/i.test(r.name || '') && !r.treasure; }
+function isTorchRow(r) { return !!r && /^torch/i.test(r.name || '') && !r.treasure; }
+function isOilRow(r) { return !!r && /^oil \(lamp\)|^(flask of )?oil$/i.test(r.name || '') && +(r.qty || 1) > 0; }
+function litRow(c) { c = c || CUR; return (c && c.items || []).find(r => r.st && r.st.lit) || null; }
+function rowRef(r) { const d = gDef(r); return d ? d.id : null; }
+function sameStack(a, b) { return !a.st && !b.st && !a.worn && !b.worn; }
+
+// once per character: give every row its catalogue id and mark what is worn; lanterns made before this come full
+function itemsSetup(c) {
+  if (!c || !c.items) return false;
+  let ch = false;
+  c.items.forEach(r => { if (r && r.name && r.ref === undefined && !r.treasure) { r.ref = rowRef(r); ch = true; } });
+  if (c._items !== ITEMS_V) {
+    c.items.forEach(r => { if (isLanternRow(r) && !r.st) r.st = { fuel: OIL_MIN }; });
+    c._items = ITEMS_V; ch = true;
+  }
+  // the record page (adnd.html) and older code still set armorWorn and the shield on the character: follow them here
+  const armours = c.items.filter(r => r.notes === 'armor' && !r.in), worn = armours.find(r => r.worn);
+  if (c.armorWorn && (!worn || worn.name !== c.armorWorn)) { armours.forEach(r => { r.worn = false; }); const w = armours.find(r => r.name === c.armorWorn); if (w) w.worn = true; ch = true; }
+  else if (!c.armorWorn && worn) { worn.worn = false; ch = true; }
+  const shields = c.items.filter(r => r.notes === 'shield' && !r.in), ws = shields.find(r => r.worn);
+  if (+(c.acShieldAdj || 0) && !ws && shields[0]) { shields[0].worn = true; ch = true; }
+  else if (!+(c.acShieldAdj || 0) && ws) { ws.worn = false; ch = true; }
+  return ch;
+}
+
+// the weapon list, armour and shield, read from the rows; the wielded weapon stays wielded
+function deriveGear(c) {
+  if (!c || c._items !== ITEMS_V) return;
+  const old = c.weapons || [], wn = (old[Math.max(0, Math.min(old.length - 1, +c.wieldIdx || 0))] || {}).name;
+  const W = [];
+  (c.items || []).forEach(r => {
+    if (!(r.notes === 'weapon' || r.notes === 'ranged') || r.treasure) return;
+    const d = ADNDEquipment.findWeapon ? ADNDEquipment.findWeapon(r.name) : null;
+    for (let i = 0; i < (+r.qty || 1); i++) { const w = { name: r.name }; if (d && d.speedFactor != null) w.speed = String(d.speedFactor); if (d && d.damage) w.dmg = dmgExpr(d.damage); W.push(w); }
+  });
+  c.weapons = W;
+  const wi = W.findIndex(w => w.name === wn); c.wieldIdx = wi >= 0 ? wi : 0;
+  const ar = (c.items || []).find(r => r.notes === 'armor' && r.worn), sh = (c.items || []).find(r => r.notes === 'shield' && r.worn);
+  const ad = ar ? ADNDEquipment.findByName(ar.name, ['ARMOR']) : null, sd = sh ? ADNDEquipment.findByName(sh.name) : null;
+  const was = [c.armorWorn || '', +(c.acBase || 10), +(c.acShieldAdj || 0)];
+  c.armorWorn = ar ? ar.name : ''; c.acBase = ar ? (ad ? ad.ac : +(c.acBase || 10)) : 10; c.acShieldAdj = sh ? -((sd && sd.acBonus) || 1) : 0;
+  if (was[0] !== c.armorWorn || was[1] !== +c.acBase || was[2] !== +c.acShieldAdj) recalcAC(c);
+}
+function wearRow(c, r, on) {
+  if (!r) return;
+  if (on) (c.items || []).forEach(x => { if (x !== r && x.notes === r.notes && x.worn) x.worn = false; });
+  r.worn = !!on; if (on) r.in = null;
+}
+
+// ── light and fuel ──
+function lanternItem() {
+  if (!CUR) return null;
+  const L = litRow(CUR); if (L) return isLanternRow(L) ? L : null;
+  if (CUR.useTorch && (CUR.items || []).some(i => isTorchRow(i) && +(i.qty || 1) > 0)) return null;
+  return (CUR.items || []).find(i => isLanternRow(i) && +(i.qty || 1) > 0) || null;
+}
+function oilLeft(c) { return (c.items || []).filter(isOilRow).reduce((n, r) => n + (+r.qty || 1), 0); }
+function useOil(c) {
+  const o = (c.items || []).filter(isOilRow).sort((a, b) => (a.in ? 1 : 0) - (b.in ? 1 : 0))[0]; if (!o) return false;
+  if (+(o.qty || 1) > 1) o.qty = +o.qty - 1; else c.items = c.items.filter(x => x !== o);
+  return true;
+}
+function fuelText(m) { m = Math.max(0, Math.round(m)); const h = Math.floor(m / 60), n = m % 60; return h ? h + ' h' + (n ? ' ' + n + ' min' : '') : n + ' min'; }
+// the torch to light: one already burning down, else one taken from a stack
+function torchToLight(c) {
+  const part = (c.items || []).find(r => isTorchRow(r) && r.st && r.st.burn > 0 && !r.st.lit); if (part) return part;
+  const st = (c.items || []).filter(r => isTorchRow(r) && !r.st && +(r.qty || 1) > 0).sort((a, b) => (a.in ? 1 : 0) - (b.in ? 1 : 0))[0]; if (!st) return null;
+  if (+(st.qty || 1) > 1) { st.qty = +st.qty - 1; const one = Object.assign({}, st, { qty: 1, _id: newGid(), in: null }); c.items.push(one); return one; }
+  return st;
+}
+function lightOn(c, r) { r.in = null; r.st = Object.assign(r.st || {}, { lit: true }); torchLit = true; }
+// put the light out; a torch part-burned goes back in the pack if there is room
+function lightOut(quiet) {
+  const c = CUR; torchLit = false; if (!c) return null;
+  const r = litRow(c); if (!r) return null;
+  r.st.lit = false;
+  if (isTorchRow(r)) { const t = stowSpot(c, r); if (t) r.in = t._id; }
+  else { const t = stowSpot(c, Object.assign({}, r, { st: null })); if (t) r.in = t._id; }
+  if (!quiet) saveChar(c);
+  return r;
+}
+function toggleTorch() {
+  const c = CUR;
+  if (torchLit || litRow(c)) {
+    const keep = shieldUp(), r = lightOut(true), nm = r && isLanternRow(r) ? 'lantern' : 'torch';
+    saveChar(c); logl('You put out your ' + nm + (shieldRow() && !c.shieldSlung ? ' and take up your shield.' : '.')); visCache = null; hud(); draw(); return;
+  }
+  if (curWeapon().twoHand) { toast('Your ' + curWeapon().name.toLowerCase() + ' takes both hands. Ready a one-handed weapon before you light a ' + lightName() + '.'); return; }
+  const hadShield = shieldUp();
+  let r = null, note = '';
+  const lan = !c.useTorch ? (c.items || []).find(i => isLanternRow(i)) : null;
+  if (lan) {
+    lan.st = lan.st || { fuel: 0 };
+    if (!(lan.st.fuel > 0)) {
+      if (useOil(c)) { lan.st.fuel = OIL_MIN; note = ' You fill it with a pint of oil.'; }
+      else if ((c.items || []).some(isTorchRow)) note = ' Your lantern is dry, so you light a torch.';
+      else { toast('Your lantern is dry. A pint of lamp oil from the trader keeps it lit 4 hours.'); return; }
+    }
+    if (lan.st.fuel > 0) r = lan;
+  }
+  if (!r) {
+    r = torchToLight(c);
+    if (!r) { toast('You have no torch or lantern. The trader sells them.'); return; }
+    r.st = Object.assign(r.st || {}, { burn: r.st && r.st.burn > 0 ? r.st.burn : TORCH_MIN });
+  }
+  lightOn(c, r); saveChar(c);
+  const nm = isLanternRow(r) ? 'lantern' : 'torch', left = isLanternRow(r) ? r.st.fuel : r.st.burn;
+  logl('You light your ' + nm + (hadShield ? ' and sling your shield on your back.' : '.') + note + ' It will burn ' + fuelText(left) + '.');
+  visCache = null; hud(); draw();
+  const g = noticedBy(); if (g) startCombat(g);
+}
+// time passing burns the light down
+function burnLight(m) {
+  const c = CUR; if (!c || !(m > 0)) return;
+  const r = litRow(c); if (!r) { if (torchLit) torchLit = false; return; }
+  if (isLanternRow(r)) {
+    r.st.fuel = (+r.st.fuel || 0) - m;
+    if (r.st.fuel <= 0) {
+      if (useOil(c)) { r.st.fuel = OIL_MIN + r.st.fuel; logl('Your lantern gutters; you refill it with a pint of oil.'); }
+      else { r.st.fuel = 0; lightOut(true); nar('Your lantern burns dry and goes out.'); toast('Your lantern is out of oil.'); visCache = null; }
+    }
+  } else {
+    r.st.burn = (+r.st.burn || 0) - m;
+    if (r.st.burn <= 0) {
+      c.items = c.items.filter(x => x !== r); torchLit = false; visCache = null;
+      const more = (c.items || []).some(isTorchRow);
+      nar('Your torch burns out.'); toast(more ? 'Your torch burns out. Light another (5).' : 'Your torch burns out, and you have no more.');
+    }
+  }
+  saveChar(c); hud(); try { draw(); } catch (e) {}
+}
+// a word for the Gear tab: how much light is left
+function itemNote(r) {
+  if (isLanternRow(r)) { const f = r.st ? +r.st.fuel || 0 : 0; return (r.st && r.st.lit ? 'lit · ' : '') + (f > 0 ? fuelText(f) + ' of oil' : 'dry'); }
+  if (isTorchRow(r) && r.st && r.st.burn > 0) return (r.st.lit ? 'lit · ' : '') + fuelText(r.st.burn) + ' left';
+  if (r.cond === 'damaged') return 'damaged';
+  return '';
+}

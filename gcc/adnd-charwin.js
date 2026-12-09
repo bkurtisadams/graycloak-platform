@@ -1,4 +1,4 @@
-// adnd-charwin.js v0.1.0 — 2026-12-09
+// adnd-charwin.js v0.1.1 — 2026-12-09 (the lit light shows how long it has left)
 // The Character window of adnd-game.html, built from the GM-approved mockup "Character window with paper doll":
 // a Sheet tab (abilities, each weapon's own to-hit, OSRIC saving throws, class and ancestry, details) and a Gear tab
 // (the paper doll beside what is packed). Loaded after the game's script; replaces its charWin.
@@ -117,7 +117,7 @@ function dollInfo(c,plan){
   const o={};
   o.main=[ESC(w.name),d1(w.dmg)+' / '+d1(w.dmgL)+(w.ranged?' · '+(w.rof<1?'1 every 2 rounds':w.rof+' a round'):D.speedFactor!=null?' · speed '+D.speedFactor:''),'on'];
   const sh=shieldRow(c),acF=c.ac!==''&&c.ac!=null?+c.ac:10,acS=c.acShieldless!==''&&c.acShieldless!=null?+c.acShieldless:acF;
-  o.off=oh.k==='both'?[ESC(w.name),'takes both hands','']:oh.k==='light'?[ESC(oh.name)+', lit','light '+(lanternItem()?(bullseye()?'80 ft beam':'30 ft'):'40 ft'),'']:
+  o.off=oh.k==='both'?[ESC(w.name),'takes both hands','']:oh.k==='light'?[ESC(oh.name)+', lit','light '+(lanternItem()?(bullseye()?'80 ft beam':'30 ft'):'40 ft')+(window.litRow&&litRow(c)?' · '+itemNote(litRow(c)).replace(/^lit · /,''):''),'']:
     oh.k==='shield'?[ESC(sh.name),'AC '+Math.abs(+c.acShieldAdj||1)+' better'+(sh.weight?' · '+lbText(rowW(sh))+' lb':''),'']:['Nothing','hand free','empty'];
   const pouches=G.belt.filter(r=>isCont(r)&&gDef(r).belt),quiv=(c.items||[]).filter(r=>!r.in&&isCont(r)&&gDef(r).accepts&&gDef(r).capQty),bn=[];
   if(pouches.length)bn.push(pouches.length===1?lo(pouches[0].name).replace(/ or purse$/,''):pouches.length+' pouches');if(quiv.length)bn.push(quiv.length===1?'quiver':quiv.length+' quivers');

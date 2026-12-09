@@ -1,4 +1,4 @@
-// adnd-quests.js v0.1.0 — 2026-12-09
+// adnd-quests.js v0.1.1 — 2026-12-09
 // Story quests for the AD&D game (adnd-game.html), in the shape of the Gamma World quests (gamma-world/quests.js).
 //
 // A quest: { id, giver (a place id: wench, smith, trader, druid), title, offer (what the giver says), rumour (heard at
@@ -23,7 +23,7 @@
       rumour: 'The trader has been cursing about his barn. Something has been at the feed sacks, and it is not mice.',
       offer: '“Something has got into my barn, the long thatched one behind the shop. Big as terriers, and they bite. Clear them out and I will make it worth your while.”',
       steps: [{ kind: 'clear', scene: 'hommlet', group: 'barn-rats', text: 'Clear the giant rats out of the trader’s barn, the long building just north of his shop.', doneText: 'The barn is quiet. Return to the trader.' }],
-      reward: { gp: 5, xp: 25, choice: [['Lantern, hooded', 1, 'A hooded lantern'], ['Rope, hemp (50 ft)', 1, 'Fifty feet of rope'], ['Rations, standard (1 day)', 7, 'A week of rations']] },
+      reward: { gp: 5, xp: 25, choice: [['Lantern, hooded', 1, 'A hooded lantern and a pint of oil', [['Oil (lamp), pint', 1]]], ['Rope, hemp (50 ft)', 1, 'Fifty feet of rope'], ['Rations, standard (1 day)', 7, 'A week of rations']] },
       thanks: '“Good riddance. Here is your coin, and take something off the shelf.”',
     },
     'grove-word': {
@@ -105,7 +105,7 @@
     if (R.gp) { const p = purse(c); p.gp += R.gp; setPurse(c, p); got.push(R.gp + ' gp'); }
     const give = (nm, n, label) => { const it = stockItem(nm); if (!it) return; for (let i = 0; i < (n || 1); i++) grantItem(c, it); got.push((label || nm).toLowerCase()); };
     (R.items || []).forEach(r => give(r[0], r[1], r[2]));
-    if (R.choice && R.choice.length) { const r = R.choice[choice]; give(r[0], r[1], r[2]); }
+    if (R.choice && R.choice.length) { const r = R.choice[choice]; give(r[0], r[1], r[2]); (r[3] || []).forEach(x => { const it = stockItem(x[0]); if (it) for (let i = 0; i < (x[1] || 1); i++) grantItem(c, it); }); }
     if (R.innNights) { c.innNights = (+c.innNights || 0) + R.innNights; got.push(R.innNights + ' nights in a private room at the inn'); }
     if (R.heal) { const m = /^(\d+)d(\d+)$/.exec(R.heal), mx = +c.hpMax || 0, was = +(c.hpCurrent != null ? c.hpCurrent : mx); let h = 0; if (m) for (let i = 0; i < +m[1]; i++) h += 1 + Math.floor(Math.random() * +m[2]); c.hpCurrent = Math.min(mx, was + h); if (c.hpCurrent > was) got.push((c.hpCurrent - was) + ' hit points healed'); }
     delete lg(c).active[id]; lg(c).done[id] = day();
