@@ -2796,7 +2796,17 @@ function localFitZoom(){
 // v1.26.0: one click rule at every zoom. A click on the party opens the party card; a click anywhere else opens a
 // destination card — the way there subhex by subhex when it is near, the 30-mile journey planner when it is far.
 // Dragging from the party is a ruler: miles and arrival as you pull, red past today's march.
-const SUB_DEST_HEXES = 2;
+// v1.28.0: a party on foot walks the 3-mile ground however far it is going — a click at any scale lays the way subhex
+// by subhex. The 30-mile planner is left for ships, flying and places no walk reaches.
+const RULER_SUB_HEXES = 6, FAR_NODES = 600000;
+function footNodes(a, b){ const d = GCCSubhexTravel.dist(a, b); return Math.min(FAR_NODES, Math.round(20000 + 2.5 * d * d)); }
+function onFoot(){ return document.body.classList.contains('phud') || ((state.travelProfile || DEFAULT_TRAVEL_PROFILE).mode || 'foot') === 'foot'; }
+function subDestName(Q, R, t){
+  const SD = window.GCCSubhexData, o = SD.ownerOf(Q, R), dflt = defaultPartySub(o.col, o.row);
+  const ov = SD.peekOverride ? SD.peekOverride(Q, R) : null, fname = ov && ov.feature && ov.feature.name;
+  const hname = GHMapHost.hexName(o.col, o.row), tl = TERRAIN[t] || {};
+  return fname || (dflt && dflt.Q === Q && dflt.R === R ? hname : `the ${String(tl.label || t || 'country').toLowerCase()} near ${hname}`);
+}
 let subhexDest = null, hexDest = null, partyCardOn = false, ruler = null;
 function clearSubhexDest(){
   subhexDest = null; partyCardOn = false;
@@ -2846,19 +2856,25 @@ function openDestAt(cx, cy){
   const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
   const m = screenToMap(cx, cy), hit = mapToHex(m.x, m.y);
   if (onPartyDot({ clientX: cx, clientY: cy })) return openPartyCard();
+  const walk = (c, o) => {
+    if (!onFoot()) return false;
+    const rt = T.route(p, c, { move: partyMoveRate(), maxNodes: footNodes(p, c) });
+    if (!rt || rt.cells.length < 2) return false;
+    clearSubhexDest(); subhexDest = { Q: c.Q, R: c.R, rt }; drawSubhexDest(); return true;
+  };
   if (subhexShown && T && p && SD){
     const c = SD.svgToAxial(m.x, m.y), o = SD.ownerOf(c.Q, c.R);
     if (c.Q === p.Q && c.R === p.R) return openPartyCard();
     if (!o) return hit ? openHexDest(hit.col, hit.row) : false;
     if (subhexFogged(c.Q, c.R)){ clearSubhexDest(); showToast('That ground is not known yet'); return true; }
-    if (hexDistance(state.partyCol, state.partyRow, o.col, o.row) <= SUB_DEST_HEXES){
-      const rt = T.route(p, c, { move: partyMoveRate(), maxNodes: 60000 });
-      if (rt && rt.cells.length >= 2){ clearSubhexDest(); subhexDest = { Q: c.Q, R: c.R, rt }; drawSubhexDest(); return true; }
-    }
-    return openHexDest(o.col, o.row);
+    return walk(c, o) || openHexDest(o.col, o.row);
   }
   if (!hit) return false;
   if (hit.col === state.partyCol && hit.row === state.partyRow) return openPartyCard();
+  if (T && p && SD){
+    const c = defaultPartySub(hit.col, hit.row);
+    if (c && walk(c, hit)) return true;
+  }
   return openHexDest(hit.col, hit.row);
 }
 function enterPlaceFromMap(scene){
@@ -2870,6 +2886,7 @@ function enterPlaceFromMap(scene){
   } catch (e) {}
   location.href = TOWN_SCENES.href;
 }
+const cap1 = t => { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); };
 const rcEsc = t => String(t == null ? '' : t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 function renderPartyCard(card){
   const SD = window.GCCSubhexData, p = partySub(), col = state.partyCol, row = state.partyRow;
@@ -2943,7 +2960,7 @@ function drawSubhexDest(){
   const live = state.journey && state.journey.sub && (state.journey.status === 'active' || state.journey.status === 'paused') ? state.journey.sub : null;
   const sd = subhexDest || (live ? { Q: live.to.Q, R: live.to.R, rt: { cells: live.cells, T: live.T }, travelling: true } : null);
   const T = subhexTravel(), SD = window.GCCSubhexData, svg = document.getElementById('hex-svg');
-  if (sd && subhexShown && SD && svg){
+  if (sd && SD && svg){
     const rt = sd.rt, ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom), R = SD.SUB_R;
     const pts = rt.cells.map(c => { const q = SD.subhexSvgCenter(c.Q, c.R); return mapToStage(q.x, q.y); });
     const d = pts.map((q, i) => (i ? 'L' : 'M') + q.x.toFixed(2) + ' ' + q.y.toFixed(2)).join('');
@@ -2969,7 +2986,7 @@ function drawSubhexDest(){
   if (!card) return;
   if (partyCardOn){ renderPartyCard(card); card.style.display = 'flex'; placeSubhexCard(); return; }
   if (hexDest){ renderHexCard(card); card.style.display = 'flex'; placeSubhexCard(); return; }
-  if (!subhexDest || subhexDest.travelling || !subhexShown || !T || !SD){ card.style.display = 'none'; return; }
+  if (!subhexDest || subhexDest.travelling || !T || !SD){ card.style.display = 'none'; return; }
   card.classList.remove('rc-wide');
   const rt = subhexDest.rt, plan = T.days(rt), nights = plan.arrive.day - 1;
   const runs = [];
@@ -2977,7 +2994,7 @@ function drawSubhexDest(){
   const name = r => { if (r.key === 'road') return 'on the road'; const t = TERRAIN[r.key] || {}; return `of ${String(t.label || r.key).toLowerCase()}` + (t.difficulty && t.difficulty !== 'normal' ? ` (${String(t.difficulty).replace('_', ' ')})` : ''); };
   const way = runs.slice(0, 3).map(r => `${r.n * T.SUB_MILES} mi ${name(r)}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
   let checks = 0; plan.days.forEach(dd => dd.checks.forEach(ch => { if (ch.made) checks++; }));
-  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rt.miles} miles · ${arriveText(plan)}</b><div>${rcEsc(way)}</div>`
+  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q, subhexDest.R, rt.cells[rt.cells.length - 1].t)))}</b><div>${rt.miles} miles · ${arriveText(plan)}</div><div>${rcEsc(way)}</div>`
     + `<div>${checks} encounter check${checks === 1 ? '' : 's'} on the way${nights ? `, ${nights} night${nights === 1 ? '' : 's'} camped` : ''}</div>`
     + (rt.crossings.length ? `<div>${rt.crossings.length} river crossing${rt.crossings.length === 1 ? '' : 's'} with no ford or bridge: floats, half a day each</div>` : '')
     + `<button type="button" class="rc-go">Travel here</button>`
@@ -3048,7 +3065,7 @@ function rulerMeasure(cx, cy){
     else if (!o) res = { key, msg: 'Off the map' };
     else if (subhexFogged(c.Q, c.R)) res = { key, msg: 'Not known yet' };
     else {
-      const rt = hexDistance(state.partyCol, state.partyRow, o.col, o.row) <= SUB_DEST_HEXES ? T.route(p, c, { move: partyMoveRate(), maxNodes: 60000 }) : null;
+      const rt = hexDistance(state.partyCol, state.partyRow, o.col, o.row) <= RULER_SUB_HEXES ? T.route(p, c, { move: partyMoveRate(), maxNodes: 120000 }) : null;
       if (rt && rt.cells.length >= 2){
         const plan = T.days(rt);
         let cutAt = 0; while (cutAt < rt.T.length - 1 && rt.T[cutAt + 1] <= 1 + 1e-9) cutAt++;
@@ -5332,7 +5349,7 @@ function startSubJourney(Q, R, o){
   const T = subhexTravel(), SD = window.GCCSubhexData, p = partySub();
   if (!T || !SD || !p) return false;
   const move = o.move > 0 ? o.move : partyMoveRate();
-  const rt = T.route(p, { Q, R }, { move, maxNodes: 60000 });
+  const rt = T.route(p, { Q, R }, { move, maxNodes: footNodes(p, { Q, R }) });
   if (!rt || rt.cells.length < 2){ showToast('No way there on foot'); return false; }
   let date = o.date || { monthIdx: 15, day: 11, year: 569 }, tod = o.tod || state.timeOfDay || 'morning';
   if (Number.isFinite(o.abs)){ const g = ghDateFromAbs(o.abs); date = g.date; tod = g.tod; }
@@ -5340,10 +5357,7 @@ function startSubJourney(Q, R, o){
   if (waited){ date = ghDateAdd(date, 1); tod = 'morning'; }
   const route = [];
   for (const c of rt.cells){ const ow = SD.ownerOf(c.Q, c.R), l = route[route.length - 1]; if (!l || l.col !== ow.col || l.row !== ow.row) route.push({ col: ow.col, row: ow.row }); }
-  const od = SD.ownerOf(Q, R), dflt = defaultPartySub(od.col, od.row), last = rt.cells[rt.cells.length - 1];
-  const ov = SD.peekOverride ? SD.peekOverride(Q, R) : null, fname = ov && ov.feature && ov.feature.name;
-  const hname = GHMapHost.hexName(od.col, od.row), tl = TERRAIN[last.t] || {};
-  const toName = fname || (dflt && dflt.Q === Q && dflt.R === R ? hname : `the ${String(tl.label || last.t).toLowerCase()} near ${hname}`);
+  const od = SD.ownerOf(Q, R), toName = subDestName(Q, R, rt.cells[rt.cells.length - 1].t);
   state.journey = {
     status: 'planning', origin: { col: state.partyCol, row: state.partyRow }, destination: { col: od.col, row: od.row }, route,
     profile: Object.assign({}, state.travelProfile || DEFAULT_TRAVEL_PROFILE, { mode: 'foot', partyMove: move }),
@@ -7005,6 +7019,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.28.0 (2026-12-09): one way of travelling on foot — a click at any scale, however far, lays the way over the
+     3-mile ground and the party marches it subhex by subhex (the 30-mile planner stays for ships, flying and places
+     no walk reaches); the destination card names the place; the ruler measures the real way out to six hexes. -->
 <!-- v1.27.0 (2026-12-09): the 3-mile map is where a character plays — his map opens on the party at the scale he last
      used (Local the first time); the subhex he stands on is part of his saved place and of the party's record, so every
      member sees the party on the same subhex; encounter checks on a subhex march use the ground of the cell the party
@@ -7042,7 +7059,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.27.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.28.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
