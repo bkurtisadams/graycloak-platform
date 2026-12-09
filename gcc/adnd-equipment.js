@@ -1,3 +1,4 @@
+// adnd-equipment.js v7.3.0 - 2026-12-09 - canUseItem follows OSRIC 3.0 PG ch. 3 (each class's armour, shields and weapons)
 // adnd-equipment.js v7.2.0 - 2026-12-07
 // v7.2.0: containers carry what they hold for the inventory window: capLb (by weight only, as cubic feet are not
 //         tracked; GM ruling), belt (pouches hang on the belt), accepts (a quiver takes its ammunition, capQty of it;
@@ -280,9 +281,32 @@ const SHOP_TYPES = {
 };
 
 // --- Helpers ---
+// What each class may use: OSRIC 3.0 Player Guide ch. 3, each class's "Armour/Shield Allowed" and "Weapons Allowed".
+// w: weapon ids or 'any'; a: armour ids or 'any'; s: shields allowed. (A druid's shield is taken to be wooden.)
+const CLASS_USE = {
+  fighter:      { w: 'any', a: 'any', s: true },
+  paladin:      { w: 'any', a: 'any', s: true },
+  ranger:       { w: 'any', a: 'any', s: true },
+  assassin:     { w: 'any', a: ['leather', 'studded'], s: true },
+  cleric:       { w: ['club', 'heavy_flail', 'light_flail', 'heavy_warhammer', 'light_warhammer', 'heavy_mace', 'light_mace', 'staff'], a: 'any', s: true },
+  druid:        { w: ['club', 'dagger', 'dart', 'heavy_warhammer', 'light_warhammer', 'scimitar', 'sling', 'spear', 'staff'], a: ['leather'], s: true },
+  'magic-user': { w: ['dagger', 'dart', 'staff'], a: [], s: false },
+  illusionist:  { w: ['dagger', 'dart', 'staff'], a: [], s: false },
+  monk:         { w: ['club', 'heavy_crossbow', 'light_crossbow', 'dagger', 'hand_axe', 'javelin', 'pole_arm', 'spear', 'staff'], a: [], s: false },
+  thief:        { w: ['club', 'dagger', 'dart', 'sling', 'broad_sword', 'long_sword', 'scimitar', 'short_sword'], a: ['leather', 'padded', 'studded'], s: false },
+};
+function _useKind(item) {
+  const hit = (tbl, kind) => { for (const id in tbl) if (tbl[id] === item || (item.id === id && tbl[id].name === item.name) || (!item.id && tbl[id].name === item.name)) return { kind, id }; return null; };
+  return hit(WEAPONS, 'w') || hit(RANGED_WEAPONS, 'w') || hit(ARMOR, 'a') || hit(SHIELDS, 's');
+}
 function canUseItem(charClass, item) {
-  if (!item.classes) return true;
-  return item.classes.includes(charClass);
+  const R = CLASS_USE[charClass];
+  if (!R || !item) return !item || !item.classes || item.classes.includes(charClass);
+  const k = _useKind(item);
+  if (!k) return true;
+  if (k.kind === 's') return !!R.s;
+  const list = R[k.kind];
+  return list === 'any' || list.includes(k.id);
 }
 function getItemDef(itemId) {
   return WEAPONS[itemId] || RANGED_WEAPONS[itemId] || ARMOR[itemId] || SHIELDS[itemId] || AMMO[itemId] || SUPPLIES[itemId] || GEMS[itemId] || JEWELRY[itemId] || null;
@@ -428,9 +452,9 @@ function isWeaponTwoHanded(weaponId, str) {
 }
 
 const ADNDEquipment = {
-  VERSION: '7.2.0',
+  VERSION: '7.3.0',
   ARMOR, SHIELDS, WEAPONS, RANGED_WEAPONS, AMMO, SUPPLIES, GEMS, JEWELRY, SHOP_TYPES, GROUP_NAMES, OLD_IDS,
-  canUseItem, getItemDef, getItemCategory, findByName, findWeapon, isTwoHanded, priceText, weightText, armourMoveCap,
+  CLASS_USE, canUseItem, getItemDef, getItemCategory, findByName, findWeapon, isTwoHanded, priceText, weightText, armourMoveCap,
   calculateAC, dexAcBonus, getWeaponInfo, getRangedWeaponInfo,
   dexMissileBonus, getRangeModifier,
   getShopListing, calculateWeight, getAllWeapons,

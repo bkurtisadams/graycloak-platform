@@ -1,4 +1,4 @@
-// adnd-create.js v0.1.0 — 2026-12-09
+// adnd-create.js v0.1.1 — 2026-12-09 (class alignments from the OSRIC 3.0 Player Guide)
 // Character creation as a screen of the game (adnd-game.html), built from the GM-approved mockup: five steps —
 // scores, race and class, details, outfit, review — with the character taking shape in a card on the right.
 // Rules: OSRIC 3.0 through adnd-chargen.js; the outfit is Hommlet's own smith and trader stock at their prices.
@@ -12,19 +12,21 @@
   const RACES = ['human', 'dwarf', 'half-elf', 'half-orc', 'gnome', 'elf', 'halfling'];
   const MODES = [['flexible', 'Flexible: 4d6, drop lowest, arrange'], ['normal', 'Normal: 4d6, drop lowest, in order'], ['difficult', 'Difficult: 3d6, arrange'], ['hardest', 'Hardest: 3d6, in order']];
   const ALIGN = ['Lawful good', 'Lawful neutral', 'Lawful evil', 'Neutral good', 'Neutral', 'Neutral evil', 'Chaotic good', 'Chaotic neutral', 'Chaotic evil'];
-  // Alignments a class may hold. Only limits the GM has confirmed are enforced; a class not listed may take any.
-  const CLASS_ALIGN = { paladin: ['Lawful good'] };
+  // Alignments a class may hold (OSRIC 3.0 Player Guide ch. 3, each class's "Alignment:" line); a class not listed may take any.
+  const EVIL = ['Lawful evil', 'Neutral evil', 'Chaotic evil'];
+  const CLASS_ALIGN = { paladin: ['Lawful good'], ranger: ['Lawful good', 'Neutral good', 'Chaotic good'], druid: ['Neutral'], assassin: EVIL,
+    monk: ['Lawful good', 'Lawful neutral', 'Lawful evil'], thief: ['Lawful neutral', 'Neutral', 'Chaotic neutral'].concat(EVIL) };
   const CLASS_INFO = {
     fighter: ['The front line: best to-hit, most hit points, any weapon or armour.', 'd10', 'Any, and shields', 'Any', '5d4 × 10 gp'],
     paladin: ['A holy warrior: a fighter\'s arms with healing hands and protection from evil.', 'd10', 'Any, and shields', 'Any', '5d4 × 10 gp'],
     ranger: ['A hunter and scout: hard to surprise, deadly against giants and their kin.', 'd8, two at first level', 'Any, and shields', 'Any', '5d4 × 10 gp'],
     cleric: ['A priest in armour: heals, turns the undead and holds the line.', 'd8', 'Any, and shields', 'Club, flail, hammer, mace, staff', '3d6 × 10 gp'],
-    druid: ['A priest of the wild: nature\'s spells, and at home out of doors.', 'd8', 'Leather, wooden shield', 'A druid\'s few', '3d6 × 10 gp'],
+    druid: ['A priest of the wild: nature\'s spells, and at home out of doors.', 'd8', 'Leather, wooden shield', 'Club, dagger, dart, hammer, scimitar, sling, spear, staff', '3d6 × 10 gp'],
     'magic-user': ['A spell-caster: weak at first, with the widest magic of any class.', 'd4', 'None', 'Dagger, dart, staff', '2d4 × 10 gp'],
     illusionist: ['A caster of phantasms that work on senses and minds.', 'd4', 'None', 'Dagger, dart, staff', '2d4 × 10 gp'],
-    thief: ['Locks, traps, shadows and a blade in the back.', 'd6', 'Leather', 'A thief\'s light arms', '2d6 × 10 gp'],
-    assassin: ['A killer for hire with a thief\'s skills.', 'd6', 'Leather, and shields', 'Any', '2d6 × 10 gp'],
-    monk: ['An ascetic who fights with open hands and wears no armour.', 'd4, two at first level', 'None', 'A monk\'s few', '5d4 gp'],
+    thief: ['Locks, traps, shadows and a blade in the back.', 'd6', 'Leather, padded or studded; no shield', 'Club, dagger, dart, sling, most swords', '2d6 × 10 gp'],
+    assassin: ['A killer for hire with a thief\'s skills.', 'd6', 'Leather or studded, and shields', 'Any', '2d6 × 10 gp'],
+    monk: ['An ascetic who fights with open hands and wears no armour.', 'd4, two at first level', 'None', 'Club, crossbow, dagger, hand axe, javelin, pole arm, spear, staff', '5d4 gp'],
   };
   // name, or [name, how many]; bought in this order while the gold lasts
   const BASICS = ['Backpack', 'Flint and steel', ['Torch', 6], 'Waterskin', ['Rations, standard (1 day)', 3]];
