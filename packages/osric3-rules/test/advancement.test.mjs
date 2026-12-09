@@ -12,22 +12,22 @@ import {
 
 test('experience thresholds include table values and post-table increments', () => {
   assert.equal(getExperienceThreshold('fighter', 1), 0);
-  assert.equal(getExperienceThreshold('fighter', 9), 250001);
-  assert.equal(getExperienceThreshold('fighter', 12), 1000001);
-  assert.equal(getExperienceThreshold('cleric', 12), 900001);
+  assert.equal(getExperienceThreshold('fighter', 9), 250000);
+  assert.equal(getExperienceThreshold('fighter', 12), 1000000);
+  assert.equal(getExperienceThreshold('cleric', 12), 900000);
   assert.equal(getExperienceThreshold('druid', 15), null);
 });
 
 test('experience resolves to the highest attained level', () => {
   assert.equal(getLevelForExperience('fighter', 0), 1);
-  assert.equal(getLevelForExperience('fighter', 2000), 1);
-  assert.equal(getLevelForExperience('fighter', 2001), 2);
-  assert.equal(getLevelForExperience('fighter', 1000001), 12);
+  assert.equal(getLevelForExperience('fighter', 1999), 1);
+  assert.equal(getLevelForExperience('fighter', 2000), 2);
+  assert.equal(getLevelForExperience('fighter', 1000000), 12);
   assert.equal(getLevelForExperience('druid', 99999999), 14);
 });
 
 test('experience remaining reports zero for characters already over threshold', () => {
-  assert.equal(getExperienceToNextLevel('thief', 1, 100), 1151);
+  assert.equal(getExperienceToNextLevel('thief', 1, 100), 1150);
   assert.equal(getExperienceToNextLevel('thief', 1, 1300), 0);
   assert.equal(getExperienceToNextLevel('monk', 17, 9999999), null);
 });
@@ -51,8 +51,8 @@ test('advancement snapshot presents one stable browser-facing shape', () => {
     classId: 'magic-user',
     level: 5,
     title: 'Thaumaturgist',
-    experienceThreshold: 22501,
-    nextLevelThreshold: 40001,
+    experienceThreshold: 22000,
+    nextLevelThreshold: 40000,
     hitDice: { dice: 5, dieSize: 4, flatBonus: 0 },
   });
 });

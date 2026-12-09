@@ -1,4 +1,6 @@
-// adnd-purse.js v1.1.0 - 2026-12-05 (ported from AMMOG purse.js, browser global)
+// adnd-purse.js v1.2.0 - 2026-12-09 (ported from AMMOG purse.js, browser global)
+// v1.2.0: pays with the smallest coins that cover a price before breaking a larger coin (a 1 sp bed no longer turns
+//         your gold into silver); a price is no longer rounded up a copper by float error.
 // v1.1.0: OSRIC 3.0 coin rates (GM ruling, Dec 2026): 1 pp = 5 gp; 1 gp = 2 ep = 10 sp = 100 cp — every conversion
 //         goes through CP_VALUE; change is given in the fewest coins (gp, then sp, then cp), not all in copper.
 // Coins: cp, sp, ep, gp, pp
@@ -42,44 +44,34 @@ function toGP(purse) {
 
 // Can the purse afford a price denominated in GP?
 function canAffordGP(purse, gpPrice) {
-  return toCP(purse) >= Math.ceil(gpPrice * GP);
+  return toCP(purse) >= Math.ceil(gpPrice * GP - 1e-6);
 }
 
-// Deduct a GP-denominated price from purse. Pays with largest coins first.
-// Returns { success, purse, change } or { success: false }
+// Deduct a GP-denominated price from purse. Pays with the smallest coins that cover it, then breaks the smallest
+// coin it must; change comes back in the fewest coins below that coin. Returns { success, purse } or { success: false }
 function deductGP(purse, gpPrice) {
-  const costCP = Math.ceil(gpPrice * GP);
-  const totalCP = toCP(purse);
-  if (totalCP < costCP) return { success: false };
-
+  const costCP = Math.ceil(gpPrice * GP - 1e-6);
+  if (toCP(purse) < costCP) return { success: false };
   const p = clone(purse);
   let remaining = costCP;
-
-  // Pay from largest denomination down (spend big coins, get change)
-  for (let i = COIN_TYPES.length - 1; i >= 0; i--) {
-    const t = COIN_TYPES[i];
+  for (const t of COIN_TYPES) {
     if (remaining <= 0) break;
-    const val = CP_VALUE[t];
-    const coinsNeeded = Math.min(p[t], Math.ceil(remaining / val));
-    const paid = coinsNeeded * val;
-    p[t] -= coinsNeeded;
-    remaining -= paid;
+    const n = Math.min(p[t], Math.floor(remaining / CP_VALUE[t]));
+    p[t] -= n; remaining -= n * CP_VALUE[t];
   }
-
-  // If overpaid (remaining < 0), give change in the fewest common coins: gold, then silver, then copper
+  if (remaining > 0) {
+    // pay the rest by breaking the smallest coin worth at least what is left, else the smallest coins upward
+    let t = COIN_TYPES.find(k => p[k] > 0 && CP_VALUE[k] >= remaining);
+    if (t) { p[t] -= 1; remaining -= CP_VALUE[t]; }
+    else for (const k of COIN_TYPES) { while (remaining > 0 && p[k] > 0) { p[k] -= 1; remaining -= CP_VALUE[k]; } }
+  }
   if (remaining < 0) {
     let change = -remaining;
     for (const t of ['gp', 'sp', 'cp']) {
-      if (change <= 0) break;
-      const val = CP_VALUE[t];
-      const coins = Math.floor(change / val);
-      if (coins > 0) {
-        p[t] += coins;
-        change -= coins * val;
-      }
+      const n = Math.floor(change / CP_VALUE[t]);
+      if (n > 0) { p[t] += n; change -= n * CP_VALUE[t]; }
     }
   }
-
   return { success: true, purse: normalize(p) };
 }
 

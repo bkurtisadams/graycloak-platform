@@ -14,11 +14,11 @@ test('legacy class parsing normalizes current GCC display names', () => {
 });
 
 test('single-class awards update XP, level, and next threshold without mutating input', () => {
-  const original = { characterClass: 'Fighter', xpTotal: 1990, level: 1, xpNextLevel: 2001 };
+  const original = { characterClass: 'Fighter', xpTotal: 1990, level: 1, xpNextLevel: 2000 };
   const result = awardLegacyCharacterExperience(original, 20);
   assert.equal(result.applied, true);
   assert.deepEqual(result.character, {
-    characterClass: 'Fighter', xpTotal: 2010, level: 2, xpNextLevel: 4001,
+    characterClass: 'Fighter', xpTotal: 2010, level: 2, xpNextLevel: 4000,
   });
   assert.equal(original.xpTotal, 1990);
   assert.equal(result.components[0].gainedLevels, 1);
@@ -38,9 +38,9 @@ test('multiclass awards split into the three legacy XP slots independently', () 
   assert.equal(result.character.xpTotal2, 2523);
   assert.equal(result.character.xpTotal3, 1273);
   assert.equal(result.character.level, '2/2/2');
-  assert.equal(result.character.xpNextLevel, 4001);
-  assert.equal(result.character.xpNextLevel2, 5001);
-  assert.equal(result.character.xpNextLevel3, 2501);
+  assert.equal(result.character.xpNextLevel, 4000);
+  assert.equal(result.character.xpNextLevel2, 4800);
+  assert.equal(result.character.xpNextLevel3, 2500);
   assert.deepEqual(result.components.map((component) => component.awardedExperience), [33, 33, 33]);
 });
 

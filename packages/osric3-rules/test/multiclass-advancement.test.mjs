@@ -26,12 +26,12 @@ test('multiclass XP advancement is tracked independently by class', () => {
     {
       classId: 'fighter', previousExperience: 1990, awardedExperience: 20,
       experience: 2010, previousLevel: 1, level: 2, gainedLevels: 1,
-      nextLevelThreshold: 4001,
+      nextLevelThreshold: 4000,
     },
     {
       classId: 'thief', previousExperience: 1240, awardedExperience: 20,
       experience: 1260, previousLevel: 1, level: 2, gainedLevels: 1,
-      nextLevelThreshold: 2501,
+      nextLevelThreshold: 2500,
     },
   ]);
 });

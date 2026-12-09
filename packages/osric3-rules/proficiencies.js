@@ -1,27 +1,26 @@
 export const WEAPON_PROFICIENCY_RULE_SOURCE = Object.freeze({
-    ruleset: 'legacy-adnd-1e',
-    section: 'Weapon proficiency slots and nonproficiency penalties',
-    auditStatus: 'legacy-import',
-    note: 'Imported from gcc/adnd-chargen.js. Verify against the OSRIC 3.0 class and weapon proficiency rules.',
+    ruleset: 'osric-3.0',
+    section: 'Weapon proficiencies and non-proficiency penalty, each class entry (Player Guide ch. 3)',
+    auditStatus: 'verified-osric3',
+    note: 'From the OSRIC 3.0 Player Guide class entries (Dec 2026); matches gcc/adnd-chargen.js WEAPON_PROFICIENCY.',
 });
 export const WEAPON_PROFICIENCY_PROGRESSION = Object.freeze({
-    fighter: { initialSlots: 4, nonproficiencyPenalty: -2, levelsPerAdditionalSlot: 3 },
-    paladin: { initialSlots: 3, nonproficiencyPenalty: -2, levelsPerAdditionalSlot: 3 },
-    ranger: { initialSlots: 3, nonproficiencyPenalty: -2, levelsPerAdditionalSlot: 3 },
-    cleric: { initialSlots: 2, nonproficiencyPenalty: -3, levelsPerAdditionalSlot: 4 },
-    druid: { initialSlots: 2, nonproficiencyPenalty: -4, levelsPerAdditionalSlot: 5 },
-    'magic-user': { initialSlots: 1, nonproficiencyPenalty: -5, levelsPerAdditionalSlot: 6 },
-    illusionist: { initialSlots: 1, nonproficiencyPenalty: -5, levelsPerAdditionalSlot: 6 },
-    thief: { initialSlots: 2, nonproficiencyPenalty: -3, levelsPerAdditionalSlot: 4 },
-    assassin: { initialSlots: 3, nonproficiencyPenalty: -2, levelsPerAdditionalSlot: 4 },
-    monk: { initialSlots: 1, nonproficiencyPenalty: -3, levelsPerAdditionalSlot: 2 },
+    fighter: { initialSlots: 4, nonproficiencyPenalty: -2, additionalSlotLevels: [3, 5, 7, 9, 11, 13, 15, 17, 19] },
+    paladin: { initialSlots: 3, nonproficiencyPenalty: -2, additionalSlotLevels: [5, 8, 11, 14, 17] },
+    ranger: { initialSlots: 3, nonproficiencyPenalty: -2, additionalSlotLevels: [5, 8, 11, 14, 17] },
+    cleric: { initialSlots: 2, nonproficiencyPenalty: -3, additionalSlotLevels: [4, 7, 10, 13] },
+    druid: { initialSlots: 2, nonproficiencyPenalty: -4, additionalSlotLevels: [4, 7, 10, 13] },
+    'magic-user': { initialSlots: 1, nonproficiencyPenalty: -5, additionalSlotLevels: [6, 11, 16] },
+    illusionist: { initialSlots: 1, nonproficiencyPenalty: -5, additionalSlotLevels: [6, 11, 16] },
+    thief: { initialSlots: 2, nonproficiencyPenalty: -3, additionalSlotLevels: [6, 10, 14, 18] },
+    assassin: { initialSlots: 3, nonproficiencyPenalty: -3, additionalSlotLevels: [4, 8, 12] },
+    monk: { initialSlots: 1, nonproficiencyPenalty: -3, additionalSlotLevels: [3, 5, 7, 9, 11, 13] },
 });
 export function getWeaponProficiencySlots(classId, level) {
     if (!Number.isFinite(level))
         throw new RangeError('Level must be a finite number.');
     const progression = WEAPON_PROFICIENCY_PROGRESSION[classId];
-    return progression.initialSlots
-        + Math.floor(Math.max(0, Math.floor(level) - 1) / progression.levelsPerAdditionalSlot);
+    return progression.initialSlots + progression.additionalSlotLevels.filter((at) => at <= Math.floor(level)).length;
 }
 export function getNonproficiencyPenalty(classId) {
     return WEAPON_PROFICIENCY_PROGRESSION[classId].nonproficiencyPenalty;

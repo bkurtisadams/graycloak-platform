@@ -333,6 +333,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
+// adnd-game.html v0.30.1 — 2026-12-09
+// v0.30.1: playtest fixes — falling inside Hommlet no longer counts as a two-hour journey back to Hommlet (villagers carry
+//          you to the inn); resting at the inn uses the innkeeper's free nights first; a beast that fails morale badly
+//          cowers rather than throwing down arms; shop windows show the coins in your purse; experience already earned
+//          is checked against the current XP tables when you enter (levels the OSRIC tables now allow show as ready).
 // adnd-game.html v0.30.0 — 2026-12-09
 // v0.30.0: the Character window is rebuilt from the GM-approved mockup (adnd-charwin.js): a Gear tab with a paper doll —
 //          head, main hand, off hand, body, belt, slung, back, clothes — beside what is packed, coins shown in the
@@ -515,7 +520,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.30.0';
+window.GCC_VERSION='adnd-game v0.30.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1410,7 +1415,7 @@ function shortTermStayBehind(){
   RET.members=party().filter(m=>!stay.includes(m));saveRet();placeParty();
   nar(stay.map(m=>m.name).join(' and ')+(stay.length>1?' were':' was')+' hired for nearby work and won’t go so far. '+(stay.length>1?'They stay':(stay[0].sex==='female'?'She stays':'He stays'))+' behind in Hommlet.');
 }
-async function travelTo(sc,at,text){
+async function travelTo(sc,at,text,opt){
   if(SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
   endPrepare();
   cancelAnimationFrame(walking);path=[];torchLit=false;const prev=SC;
@@ -1421,8 +1426,8 @@ async function travelTo(sc,at,text){
   const slow=Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10));
   // a long road (the abbey, 60 miles through the Gnarley): OSRIC miles a day by terrain, camping on the way
   const far=SCENES[sc].miles?SCENES[sc]:SCENES[prev].miles?SCENES[prev]:null,miles=far?far.miles:0;
-  const mins=miles?Math.round(tripDays(miles,far.terrain,slow)*1440):Math.round(60*baseMove()/Math.max(1,slow));
-  addMinutes(CUR,mins);if(mins>=1440)restSpells();savePos();nar(text);logl('Travelled to '+SCENES[sc].name+' ('+(mins>=2880?(Math.round(mins/720)/2)+' days':mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(miles?(slow<12?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):''):mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
+  const mins=opt&&opt.here?0:miles?Math.round(tripDays(miles,far.terrain,slow)*1440):Math.round(60*baseMove()/Math.max(1,slow));
+  addMinutes(CUR,mins);if(mins>=1440)restSpells();savePos();nar(text);if(mins)logl('Travelled to '+SCENES[sc].name+' ('+(mins>=2880?(Math.round(mins/720)/2)+' days':mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(miles?(slow<12?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):''):mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
   if(sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
   resize();hud();
@@ -2233,6 +2238,8 @@ function moraleMods(own,lost,total){
   return [[lost*5,lost+' of '+us+' down'],[frac>=.25?5:0,'25% casualties'],[frac>=.5?15:0,'50% casualties'],[two?20:theirs>mine?10:0,two?'outnumbered two to one':'outnumbered'],
     [-5*el,el+' of '+them+' down'],[ef>=.25?-5:0,'25% casualties inflicted'],[ef>=.5?-15:0,'50% inflicted'],[mine>theirs?-10:0,'superior numbers']].filter(m=>m[0]);
 }
+// a creature that fights only with teeth, claws and the like cowers rather than throwing down arms
+function beastly(M){const A=(M&&M.attacks)||[];return !!A.length&&A.every(x=>/^(bite|claw|claws|sting|tail|kick|butt|gore|hug|touch|tentacle|tentacles|constrict|hoof|hooves|beak|talon|talons|tusk|tusks|horn|horns|trample|slam|rake|swallow|squeeze)/i.test(String(x.name||'')));}
 function moraleCheck(gid){
   if(!CB)return;const g=grp(gid),mem=CB.foes.filter(f=>f.gid===gid);if(!g||!mem.length)return;const M=mem[0].M;
   if(M.morale==null)return;                                                        // mindless and fearless creatures never check
@@ -2247,7 +2254,7 @@ function moraleCheck(gid){
   if(margin<=0){sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — they stand.'+(n+1===2?' They will fight to the death.':''));if(n+1===2)CB.checks[gid+'-fanatic']=1;return;}
   const surrender=margin>=51||mem.filter(active).every(f=>!awayCell(f,fullSq2(f)));
   mem.filter(active).forEach(f=>{if(surrender){f.surrendered=true;}else f.routing=true;});
-  sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender?'<b class="hit">The '+ESC(g.name.toLowerCase())+' throw down their arms and surrender.</b>':'<b class="hit">The '+ESC(g.name.toLowerCase())+' break and run!</b>'));
+  sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender?'<b class="hit">The '+ESC(g.name.toLowerCase())+(beastly(M)?' cower and will not fight on.':' throw down their arms and surrender.')+'</b>':'<b class="hit">The '+ESC(g.name.toLowerCase())+' break and run!</b>'));
 }
 function awayCell(from,budget){
   const N=NC;let best=null,bs=-1;const fx=ci(from.x),fy=ci(from.y);
@@ -2318,8 +2325,8 @@ function pcDown(by){
     CUR.bound=true;party().forEach(m=>{if(aHp(m)<=0)m.bound=true;});
     addMinutes(CUR,(days+pen)*1440+coma*10);restSpells();setHp(Math.max(1,h+days));CUR.restStreak=0;restAllies(days+pen);
     const k=getClock(CUR);CUR.recoverUntil=absMin(k)+7*1440;saveChar(CUR);
-    const who=carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
-    await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. '+who+'; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. You must rest a full week before anything strenuous.');
+    const inTown=SC==='hommlet',who=inTown?(party().length?'Villagers heard the fight and carried you and your company to the inn':'Villagers heard the fight and carried you to the inn'):carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
+    await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. '+who+'; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. You must rest a full week before anything strenuous.',{here:inTown});
     logl('Recovering: no travel or fighting until '+dateText(fromAbs(CUR.recoverUntil))+'.');
   },1400);
 }
@@ -3210,6 +3217,11 @@ function lvList(v,c){const L=String(v==null?'1':v).split('/').map(x=>parseInt(x,
 function trainedLevels(c){c=c||CUR;return lvList(c.levelTrained!=null&&c.levelTrained!==''?c.levelTrained:c.level,c);}
 function readyLevels(c){c=c||CUR;return lvList(c.levelReady!=null&&c.levelReady!==''?c.levelReady:c.level,c);}
 function canTrain(c){const t=trainedLevels(c),r=readyLevels(c);return r.some((l,i)=>l>t[i]);}
+// experience already earned counts against the current tables (they changed to OSRIC 3.0's in Dec 2026)
+function syncReady(c){c=c||CUR;if(!RULES||!RULES.getExperienceThreshold)return false;
+  const cl=clsList(c),xs=[c.xpTotal,c.xpTotal2,c.xpTotal3],r=readyLevels(c);let ch=false;
+  const nx=cl.map((k,i)=>{let l=r[i];try{const id=k==='magic_user'?'magic-user':k,x=+xs[i]||0;let t;while(l<40&&(t=RULES.getExperienceThreshold(id,l+1))!=null&&x>=t)l++;}catch(e){}if(l!==r[i])ch=true;return l;});
+  if(ch)c.levelReady=nx.join('/');return ch;}
 function trainingRows(c){c=c||CUR;
   const t=trainedLevels(c),r=readyLevels(c),cl=clsList(c);
   return cl.map((c,i)=>({cls:c,from:t[i],ready:r[i],cost:1500*t[i]})).filter(x=>x.ready>x.from);
@@ -3468,7 +3480,7 @@ function winShell(title,sub,body,foot,tabs,w){
   win.innerHTML='<div class="win-h"><div><b>'+ESC(title)+'</b>'+(sub?'<i>'+ESC(sub)+'</i>':'')+'</div><button class="win-x" aria-label="Close">✕</button></div>'+(tabs||'')+'<div class="win-b">'+body+'</div>'+(foot||'');
   win.classList.add('on');win.querySelector('.win-x').onclick=closeWin;
 }
-function pursFoot(extra){return '<div class="win-f">Your purse: <b>'+gpText(CUR)+' gp</b>'+(extra||'')+'<button class="btn" style="margin-left:auto" data-close>Leave</button></div>';}
+function pursFoot(extra){const pu=purse(CUR),t=[['pp','pp'],['gp','gp'],['ep','ep'],['sp','sp'],['cp','cp']].filter(([k])=>pu[k]).map(([k,l])=>pu[k].toLocaleString()+' '+l).join(' ')||'empty';return '<div class="win-f">Your purse: <b>'+t+'</b>'+(extra||'')+'<button class="btn" style="margin-left:auto" data-close>Leave</button></div>';}
 function bindClose(){win.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeWin);}
 function openPlaceWin(p,tab){
   openPlace=p;
@@ -3757,17 +3769,17 @@ function openWin(kind){
     const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment;
     const rows='<div class="kv"><span>Hit points</span><b>'+hp+' / '+mx+'</b><span>Days of rest so far</span><b>'+st+'</b>'+
       (rec?'<span>Recovering until</span><b>'+ESC(dateText(fromAbs(c.recoverUntil)))+'</b>':'')+'</div>';
-    winShell('Rest',pl&&pl.kind==='inn'?'A bed at the inn · 1 sp a night (dormitory)':'Resting where you are',
+    winShell('Rest',pl&&pl.kind==='inn'?(+c.innNights>0?'A bed at the inn · '+c.innNights+' free night'+(+c.innNights===1?'':'s')+' in a private room, then 1 sp a night':'A bed at the inn · 1 sp a night (dormitory)'):'Resting where you are',
       rows+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
       (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
     const done=(t,g)=>{torchLit=false;nar(t);logl(t+(g?' +'+g+' hp.':''));if(SC==='hommlet')processArrivals();closeWin();hud();draw();};
     // a bed at the inn is the dormitory's 1 sp a night; resting anywhere else is free
-    const inn=!!(pl&&pl.kind==='inn');let spent=0;
-    const bed=()=>{if(!inn)return true;if(!ADNDPurse.canAffordGP(purse(c),.1))return false;setPurse(c,ADNDPurse.deductGP(purse(c),.1).purse);spent++;return true;};
-    const beds=n=>{if(!inn)return n;const can=Math.floor(ADNDPurse.toGP(purse(c))*10+1e-6);if(can<n){toast(n===1?'A bed is 1 sp a night — you cannot pay.':'A bed is 1 sp a night: '+n+' nights is '+n+' sp, more than you have.');return 0;}for(let i=0;i<n;i++)bed();return n;};
-    const paid=()=>spent?' ('+spent+' sp for the bed)':'';
+    const inn=!!(pl&&pl.kind==='inn');let spent=0,owed=0;
+    const bed=()=>{if(!inn)return true;if(+c.innNights>0){c.innNights=+c.innNights-1;owed++;return true;}if(!ADNDPurse.canAffordGP(purse(c),.1))return false;setPurse(c,ADNDPurse.deductGP(purse(c),.1).purse);spent++;return true;};
+    const beds=n=>{if(!inn)return n;const can=Math.floor(ADNDPurse.toGP(purse(c))*10+1e-6)+(+c.innNights||0);if(can<n){toast(n===1?'A bed is 1 sp a night — you cannot pay.':'A bed is 1 sp a night: '+n+' nights is '+n+' sp, more than you have.');return 0;}for(let i=0;i<n;i++)bed();return n;};
+    const paid=()=>[owed?owed+' night'+(owed===1?'':'s')+' on the house':'',spent?spent+' sp for the bed':''].filter(Boolean).map((x,i,a)=>i?x:' ('+x).join(', ')+(owed||spent?')':'');
     $('rest-night').onclick=()=>{if(!beds(1))return;const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);if(m>=480)restSpells();done('You sleep through the night and wake at first light.'+paid(),0);};
     $('rest-day').onclick=()=>{if(!beds(1))return;const g=restDays(1);done('You rest for a full day.'+paid(),g);};
     $('rest-week').onclick=()=>{if(!beds(7))return;const g=restDays(7);done('You rest for a week.'+paid(),g);};
@@ -3794,7 +3806,7 @@ async function enterWorld(id){
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   if(outdoors(c)){location.href='greyhawk-map.html';return;}
-  CUR=c;gearSetup(CUR);show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
+  CUR=c;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
   history.replaceState(null,'',location.pathname+'?enter=1');
   CB=null;
   if(window.ADNDDungeon&&ADNDDungeon.cfgOf(c)){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);}}
