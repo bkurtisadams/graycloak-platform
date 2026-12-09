@@ -1,4 +1,5 @@
-// adnd-retinue.js v0.2.1 - 2026-12-07
+// adnd-retinue.js v0.3.0 - 2026-12-09
+// v0.3.0: quest helpers (farmhand, woodsman): lent for one quest, no wage, no share of treasure or experience.
 // v0.2.1: notes on what the offer does not yet model (magic items +15%, associates).
 // v0.2.0: alignment of hirelings and henchmen rolled on the DMG's NPC table (d10); hirelings' alignment counts in loyalty.
 // Hirelings and henchmen for the AD&D/OSRIC game (browser global ADNDRetinue).
@@ -42,6 +43,14 @@
     slinger: { name: 'Slinger', wage: 60, kit: 28, move: 90, ac: 6, kitText: 'studded leather, small shield, sling, 12 bullets, hand axe',
       melee: { name: 'Hand axe', dmg: '1d6', id: 'hand_axe' }, ranged: { name: 'Sling', dmg: '1d4+1', id: 'sling', ammo: 12 } },
   };
+  // Lent by a quest giver for one job (GM ruling, Dec 2026): no wage, no share of treasure or experience. Not for hire.
+  const HELPERS = {
+    farmhand: { name: 'Farmhand', wage: 0, kit: 0, move: 120, ac: 8, kitText: 'leather jerkin, club', helper: true,
+      melee: { name: 'Club', dmg: '1d6', id: 'club' } },
+    woodsman: { name: 'Woodsman', wage: 0, kit: 0, move: 120, ac: 8, kitText: 'leather, spear, sling, 12 stones', helper: true,
+      melee: { name: 'Spear', dmg: '1d6', id: 'spear' }, ranged: { name: 'Sling', dmg: '1d4', id: 'sling', ammo: 12 } },
+  };
+  Object.assign(SOLDIERS, HELPERS);
   // Who is looking for soldiering work in a village this month (GM setting; "some may be found in small villages").
   const VILLAGE_SOLDIERS = [['footman_light', () => d(4) - 1], ['footman_heavy', () => d(3) - 1], ['bowman_short', () => d(3) - 1],
     ['crossbowman', () => d(2) - 1], ['slinger', () => d(2) - 1], ['bowman_long', () => (d(6) === 1 ? 1 : 0)]];
@@ -136,7 +145,7 @@
   }
 
   // ── shares (GMG ch. 2 intro "Math Tip"): 4 per character, 2 per henchman, 1 per hireling; XP the same ──
-  function shareOf(m) { return m.kind === 'henchman' ? 2 : 1; }
+  function shareOf(m) { return m.quest ? 0 : m.kind === 'henchman' ? 2 : 1; }
 
   // ── 0-level hirelings ──
   function rollDice(expr) { const m = String(expr).match(/(\d+)d(\d+)([+-]\d+)?/); return m ? nd(+m[1], +m[2]) + (+m[3] || 0) : 1; }

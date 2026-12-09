@@ -1,4 +1,5 @@
-// adnd-quests.js v0.1.1 — 2026-12-09
+// adnd-quests.js v0.2.0 — 2026-12-09
+// v0.2.0: fighting quests offer a helper lent by the giver (farmhand, woodsman): for that quest only, no wage, no share.
 // Story quests for the AD&D game (adnd-game.html), in the shape of the Gamma World quests (gamma-world/quests.js).
 //
 // A quest: { id, giver (a place id: wench, smith, trader, druid), title, offer (what the giver says), rumour (heard at
@@ -25,6 +26,7 @@
       steps: [{ kind: 'clear', scene: 'hommlet', group: 'barn-rats', text: 'Clear the giant rats out of the trader’s barn, the long building just north of his shop.', doneText: 'The barn is quiet. Return to the trader.' }],
       reward: { gp: 5, xp: 25, choice: [['Lantern, hooded', 1, 'A hooded lantern and a pint of oil', [['Oil (lamp), pint', 1]]], ['Rope, hemp (50 ft)', 1, 'Fifty feet of rope'], ['Rations, standard (1 day)', 7, 'A week of rations']] },
       thanks: '“Good riddance. Here is your coin, and take something off the shelf.”',
+      helper: { type: 'farmhand', who: 'his farmhand', offer: 'The trader can spare his farmhand for the job: a strong pair of hands with a club and a leather jerkin.', leave: 'heads back to the farm' },
     },
     'grove-word': {
       id: 'grove-word', giver: 'wench', title: 'Word for the grove',
@@ -41,6 +43,7 @@
       steps: [{ kind: 'kill', n: 2, creature: 'Giant frog', text: 'Kill two giant frogs at the moathouse, a league along the overgrown track from the road.', doneText: 'Two giant frogs are dead. Return to the druid.' }],
       reward: { gp: 15, xp: 50, heal: '1d8' },
       thanks: '“The flocks will be easier for it. Sit. Let me see to those wounds.”',
+      helper: { type: 'woodsman', who: 'a woodsman of the grove', offer: 'The druid knows a woodsman who will go with you: spear, sling and leather, and he knows the marsh.', leave: 'goes back to the woods' },
     },
   };
   const GIVER_NAME = { wench: 'the innkeeper', smith: 'the smith', trader: 'the trader', druid: 'the druid' };
@@ -91,10 +94,22 @@
     const t = c.tally = c.tally || {}, kk = t.kills = t.kills || {};
     foes.forEach(f => { if (f && (f.dead || f.hp <= 0) && !f.fled && !f.surrendered && !f._tallied) { f._tallied = true; kk[f.name] = (kk[f.name] || 0) + 1; } });
   }
-  function accept(id) {
+  function accept(id, withHelper) {
     const c = CUR, q = QUESTS[id]; if (!c || !q || !open(c, q)) return;
     lg(c).active[id] = { step: 0, since: day(), tally: Object.assign({}, kills(c)), talked: {} };
-    saveChar(c); const t = 'Quest taken: ' + q.title + '. ' + q.steps[0].text; nar(t); logl(ESC(t)); tick();
+    saveChar(c); const t = 'Quest taken: ' + q.title + '. ' + q.steps[0].text; nar(t); logl(ESC(t));
+    if (withHelper) askHelper(id);
+    tick();
+  }
+  // a helper lent by the quest giver; comes for this quest only (no wage, no share)
+  const helperOf = id => (typeof party === 'function' ? party() : []).find(m => m.quest === id) || null;
+  function askHelper(id) {
+    const c = CUR, q = QUESTS[id], st = c && lg(c).active[id]; if (!q || !q.helper || !st || st.helped || typeof addQuestHelper !== 'function') return;
+    if (addQuestHelper(q.helper.type, id, q.helper.who)) { st.helped = true; saveChar(c); }
+  }
+  function helperLeaves(id) {
+    const q = QUESTS[id], m = helperOf(id); if (!m || typeof dropQuestHelper !== 'function') return;
+    dropQuestHelper(m, m.dead || (typeof aHp === 'function' && aHp(m) <= -10) ? null : (q && q.helper ? q.helper.leave : 'goes home'));
   }
   function stockItem(name) { for (const sh of ['general', 'blacksmith']) { const L = ADNDEquipment.getShopListing(sh, null, { stock: 'town' }) || { items: [] }, it = L.items.find(x => x.name === name); if (it) return it; } return null; }
   function handIn(id, choice) {
@@ -108,13 +123,13 @@
     if (R.choice && R.choice.length) { const r = R.choice[choice]; give(r[0], r[1], r[2]); (r[3] || []).forEach(x => { const it = stockItem(x[0]); if (it) for (let i = 0; i < (x[1] || 1); i++) grantItem(c, it); }); }
     if (R.innNights) { c.innNights = (+c.innNights || 0) + R.innNights; got.push(R.innNights + ' nights in a private room at the inn'); }
     if (R.heal) { const m = /^(\d+)d(\d+)$/.exec(R.heal), mx = +c.hpMax || 0, was = +(c.hpCurrent != null ? c.hpCurrent : mx); let h = 0; if (m) for (let i = 0; i < +m[1]; i++) h += 1 + Math.floor(Math.random() * +m[2]); c.hpCurrent = Math.min(mx, was + h); if (c.hpCurrent > was) got.push((c.hpCurrent - was) + ' hit points healed'); }
-    delete lg(c).active[id]; lg(c).done[id] = day();
+    delete lg(c).active[id]; lg(c).done[id] = day(); helperLeaves(id);
     saveChar(c);
     if (R.xp) { awardXP(R.xp); got.push(R.xp + ' experience'); }
     const t = 'Quest done: ' + q.title + '. ' + got.join(', ') + '.'; nar(q.thanks || 'Done.'); nar(t); logl(ESC(t)); hud(); if (typeof draw === 'function') draw();
     return true;
   }
-  function abandon(id) { const c = CUR; if (!c || !lg(c).active[id]) return; delete lg(c).active[id]; saveChar(c); logl('Gave up the quest: ' + ESC(QUESTS[id] ? QUESTS[id].title : id) + '.'); }
+  function abandon(id) { const c = CUR; if (!c || !lg(c).active[id]) return; delete lg(c).active[id]; helperLeaves(id); saveChar(c); logl('Gave up the quest: ' + ESC(QUESTS[id] ? QUESTS[id].title : id) + '.'); }
 
   // What a keeper has for this character: quests to take, quests to hand in. '!' or '?' over the token.
   function business(placeId) {
@@ -132,12 +147,20 @@
       h += '<div class="cat">' + ESC(q.title.toUpperCase()) + ' · DONE</div><div style="margin:4px 0 8px">' + ESC(q.thanks || '') + '</div>'
         + (R.choice && R.choice.length ? R.choice.map((r, i) => '<div class="row"><span class="nm">' + ESC(r[2] || r[0]) + '</span><button class="buy" data-qh="' + ESC(q.id) + '" data-qc="' + i + '">Take this</button></div>').join('')
           : '<div class="row"><span class="nm">' + ESC(rewardText(R)) + '</span><button class="buy" data-qh="' + ESC(q.id) + '">Collect</button></div>'); });
-    b.offers.forEach(q => { h += '<div class="cat">' + ESC(q.title.toUpperCase()) + '</div><div style="margin:4px 0 6px">' + ESC(q.offer) + '</div><div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">Reward: ' + ESC(rewardText(q.reward || {})) + '</span><button class="buy" data-qa="' + ESC(q.id) + '">Take the work</button></div>'; });
-    b.waiting.forEach(({ q, st }) => { h += '<div class="cat">' + ESC(q.title.toUpperCase()) + ' · UNDER WAY</div><div style="margin:4px 0 8px">' + ESC(stepLine(c, q, st)) + '</div>'; });
+    b.offers.forEach(q => { h += '<div class="cat">' + ESC(q.title.toUpperCase()) + '</div><div style="margin:4px 0 6px">' + ESC(q.offer) + '</div>'
+      + (q.helper ? '<div style="margin:0 0 6px;font-size:14px;color:var(--tx2)">' + ESC(q.helper.offer) + ' Lent for this job only; takes no share.</div>' : '')
+      + '<div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">Reward: ' + ESC(rewardText(q.reward || {})) + '</span>'
+      + (q.helper ? '<button class="buy" data-qa="' + ESC(q.id) + '" data-qw="1">Take it, with ' + ESC(q.helper.who) + '</button>' : '')
+      + '<button class="buy" data-qa="' + ESC(q.id) + '">Take ' + (q.helper ? 'it alone' : 'the work') + '</button></div>'; });
+    b.waiting.forEach(({ q, st }) => { const m = helperOf(q.id);
+      h += '<div class="cat">' + ESC(q.title.toUpperCase()) + ' · UNDER WAY</div><div style="margin:4px 0 8px">' + ESC(stepLine(c, q, st)) + '</div>'
+        + (m ? '<div style="margin:-4px 0 8px;font-size:14px;color:var(--tx3)">' + ESC(m.name) + ' is with you.</div>'
+          : q.helper && !st.helped ? '<div class="row"><span class="nm" style="font-size:14px;color:var(--tx2)">' + ESC(q.helper.offer) + '</span><button class="buy" data-qhelp="' + ESC(q.id) + '">Take the helper along</button></div>' : ''); });
     return h || '<div class="empty" style="padding:8px 0">“Nothing needs doing just now.”</div>';
   }
   function bindWork(root, redraw) {
-    root.querySelectorAll('[data-qa]').forEach(el => el.onclick = () => { accept(el.dataset.qa); redraw(); });
+    root.querySelectorAll('[data-qa]').forEach(el => el.onclick = () => { accept(el.dataset.qa, !!el.dataset.qw); redraw(); });
+    root.querySelectorAll('[data-qhelp]').forEach(el => el.onclick = () => { askHelper(el.dataset.qhelp); redraw(); });
     root.querySelectorAll('[data-qh]').forEach(el => el.onclick = () => { handIn(el.dataset.qh, el.dataset.qc != null ? +el.dataset.qc : null); redraw(); });
   }
   function rumours() { const c = CUR; return c ? Object.values(QUESTS).filter(q => q.rumour && open(c, q)).map(q => q.rumour) : []; }

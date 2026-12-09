@@ -333,6 +333,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
+// adnd-game.html v0.31.1 — 2026-12-09
+// v0.31.1: quest helpers — a giver can lend a helper for one quest (adnd-quests.js, adnd-retinue.js): he fights beside you,
+//          takes no wage and no share of experience or treasure, and goes home when the quest is handed in or given up.
 // adnd-game.html v0.31.0 — 2026-12-09
 // v0.31.0: item records (adnd-items.js): each carried thing is one row holding what it is, where it is and its own state;
 //          the weapon list, worn armour and shield are read from the rows. Light burns down: a torch 6 turns, a lantern
@@ -526,7 +529,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.31.0';
+window.GCC_VERSION='adnd-game v0.31.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -940,7 +943,7 @@ function drawMini(){
 const PCARD={camp:null,char:null,pid:null,sig:'',at:0,timer:null};
 function followerCard(m){
   let wage='';
-  if(m.kind==='soldier'&&R9.SOLDIERS[m.type])wage=(R9.SOLDIERS[m.type].wage/10)+' gp a month';
+  if(m.quest)wage='lent for a quest, unpaid';else if(m.kind==='soldier'&&R9.SOLDIERS[m.type])wage=(R9.SOLDIERS[m.type].wage/10)+' gp a month';
   else if(R9.STANDARD[m.kind])wage=(R9.STANDARD[m.kind].monthly/10)+' gp a month';
   let mv=120;try{mv=+aStat(m).move||120;}catch(e){}
   return {name:m.name||'',kind:m.kind,role:roleOf(m),move:mv/10,hp:aHp(m),hpMax:aMax(m),wage};
@@ -3022,7 +3025,7 @@ function homeComing(v){
 // soldiers want each month's wage in advance; a month unpaid and they leave
 function payDue(){
   const now=nowAbs();let left=[];
-  party().forEach(m=>{if(m.kind!=='soldier')return;const w=R9.SOLDIERS[m.type].wage;
+  party().forEach(m=>{if(m.kind!=='soldier'||m.quest)return;const w=R9.SOLDIERS[m.type].wage;
     while(m.paidUntil<=now){if(now>=m.paidUntil+R9.MONTH){left.push(m);break;}
       if(SC==='hommlet'&&ADNDPurse.canAffordGP(purse(CUR),w/10)){setPurse(CUR,ADNDPurse.deductGP(purse(CUR),w/10).purse);m.paidUntil+=R9.MONTH;logl('Paid '+ESC(m.name)+' a month’s wage ('+w+' sp).');}else break;}});
   if(left.length){RET.members=party().filter(m=>!left.includes(m));left.forEach(m=>nar(m.name+' has gone: a month without pay.'));}
@@ -3081,6 +3084,17 @@ function hireStandard(kind,term){
   nar(m.name+' agrees to come along as your '+R9.STANDARD[kind].name.toLowerCase()+' — 1 sp a day, or 3 sp a day and a quarter share in a dungeon, paid when you get back.');hud();draw();
 }
 function marketNow(){const mo=Math.floor(nowAbs()/R9.MONTH);if(RET.market.month!==mo){RET.market={month:mo,list:R9.villageSoldiers()};saveRet();}return RET.market.list;}
+// a quest giver's helper joins for one quest: no wage, no share (GM ruling, Dec 2026)
+function addQuestHelper(type,qid,who){
+  if(!RET)loadRet();if(!RET||!R9.SOLDIERS[type])return false;
+  const S9=R9.SOLDIERS[type],m=uniqueName(defM(R9.makeSoldier(type,nowAbs())));m.quest=qid;m.paidUntil=null;
+  RET.members.push(m);placeParty();saveRet();
+  nar(m.name+', '+who+', comes with you: '+S9.kitText+'. '+(m.sex==='female'?'She':'He')+' fights at your side for this job and wants nothing for it.');hud();draw();return true;
+}
+function dropQuestHelper(m,leave){
+  if(!RET)return;RET.members=RET.members.filter(x=>x!==m);saveRet();
+  if(leave&&!m.dead)nar(m.name+' '+leave+'.');hud();draw();
+}
 function hireSoldier(type){
   const S9=R9.SOLDIERS[type],L=marketNow(),e=L.find(x=>x.type===type);if(!e||e.n<=0){toast('No more of those this month.');return;}
   const cost=S9.wage/10+S9.kit;if(!ADNDPurse.canAffordGP(purse(CUR),cost)){toast('A month’s wage and their kit come to '+cost+' gp.');return;}
@@ -3374,7 +3388,7 @@ function hireBody(){
   let h='<div class="cat">YOUR COMPANY</div>';
   h+=ms.length?ms.map((m,k)=>{const L=R9.loyalty(CUR,m,now);
     return '<div class="row"><span class="nm"><b>'+ESC(m.name)+'</b> <span '+SMALL+'>'+ESC(roleOf(m))+' · '+aHp(m)+'/'+aMax(m)+' hp'+(m.recoverUntil&&now<m.recoverUntil?' · recovering':'')+'</span><br>'+
-      '<span '+SMALL+'>'+ESC(L.word.name)+' (loyalty '+L.score+')'+(+m.owedSp?' · <span class="foe">owed '+(m.owedSp/10)+' gp</span>':'')+(m.kind==='soldier'?' · paid until '+ESC(dateText(fromAbs(m.paidUntil))):'')+(m.kind==='henchman'&&canTrain(m.ch)?' · <span class="hit">ready to train</span>':'')+'</span></span>'+
+      '<span '+SMALL+'>'+ESC(L.word.name)+' (loyalty '+L.score+')'+(+m.owedSp?' · <span class="foe">owed '+(m.owedSp/10)+' gp</span>':'')+(m.quest?' · for this quest only':m.kind==='soldier'?' · paid until '+ESC(dateText(fromAbs(m.paidUntil))):'')+(m.kind==='henchman'&&canTrain(m.ch)?' · <span class="hit">ready to train</span>':'')+'</span></span>'+
       '<button class="btn" data-mem="'+k+'">Details</button><button class="btn" data-dis="'+k+'">Dismiss</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">You travel alone.</div>';
   const ow=owedGp();if(ow>0)h+='<div class="row"><span class="nm">You owe your company '+ow+' gp.</span><button class="buy" id="pay-owed">Pay what you owe</button></div>';
   if(town)h+='<div class="cat">TORCHBEARERS AND PORTERS</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">1 sp a day in the village (Table 2.2.1A). For a dungeon they want triple pay, 3 sp a day, and a quarter share of the treasure, settled when you get back to Hommlet. They go no deeper than the third level.</div>'+
