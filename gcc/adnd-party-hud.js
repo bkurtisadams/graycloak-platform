@@ -1,4 +1,5 @@
-// adnd-party-hud.js v0.3.3 — 2026-12-08
+// adnd-party-hud.js v0.4.0 — 2026-12-09
+// v0.4.0: the party's record carries the 3-mile subhex it stands on (at.sub), and members' maps follow it.
 // v0.3.3: the map's party card and destination cards — cardInfo (who is in the party, the date), act (the bar's
 //         actions from the card) and planTo (the leader plans a route to a clicked hex).
 // v0.3.2: Travel here on the map's subhex card — the leader's page sets the party marching to a 3-mile subhex
@@ -309,8 +310,9 @@ body.phud #phud-sheet.on { display:flex; }
   const atHex = () => {
     const h = party && party.at && party.at.hex;
     const m = /^(\d+),(\d+)$/.exec(String(h || ''));
-    return m ? { col: +m[1], row: +m[2] } : null;
+    return m ? { col: +m[1], row: +m[2], sub: party.at.sub || null } : null;
   };
+  const hereAt = () => { const here = H.partyHex(), at = { hex: here.col + ',' + here.row }, sub = H.partySubKey ? H.partySubKey() : null; if (sub) at.sub = sub; return at; };
   const alive = x => x && x.status !== 'dead' && !(Number.isFinite(+x.hp) && +x.hp <= 0 && x.hp !== '');
   function bodies(){
     let n = 0;
@@ -579,7 +581,7 @@ body.phud #phud-sheet.on { display:flex; }
   function mirrorJourney(jj){
     if (!amLeader() || !party) return;
     const j = jj || H.journey(); if (!j || j.status === 'planning') return;
-    const here = H.partyHex(), at = { hex: here.col + ',' + here.row };
+    const here = H.partyHex(), at = hereAt();
     const clockAbs = Math.max(abs() || 0, Number.isFinite(j.abs) ? j.abs : 0);
     const done = j.status === 'arrived' || j.status === 'aborted';
     const journey = done ? null : { to: j.to, toName: j.toName, miles: j.miles, days: j.days, day: j.day, status: j.status, pauseReason: j.pauseReason || null, sub: j.sub || null };
@@ -756,7 +758,7 @@ body.phud #phud-sheet.on { display:flex; }
           // Nothing running here to stop: end the party's record of the journey where the party stands.
           const here = H.partyHex();
           lastSent = '';
-          await P().move(campId, partyId, { at: { hex: here.col + ',' + here.row }, journey: null, plan: null });
+          await P().move(campId, partyId, { at: hereAt(), journey: null, plan: null });
           say('The party halted at ' + H.hexName(here.col, here.row) + '.', 'note');
         } else H.halt();
       }
@@ -809,7 +811,8 @@ body.phud #phud-sheet.on { display:flex; }
   // The party's place and date are the PC's own: follow them.
   function follow(){
     const a = atHex();
-    if (a) H.setParty(a.col, a.row);
+    const j = amLeader() && H.journey ? H.journey() : null, marching = !!(j && (j.status === 'active' || j.status === 'paused'));
+    if (a) H.setParty(a.col, a.row, marching ? null : a.sub);
     const t = abs();
     if (t != null && t !== lastAbs){
       lastAbs = t;
@@ -856,7 +859,7 @@ body.phud #phud-sheet.on { display:flex; }
       const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null');
       const clockAbs = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : (570 * 364 + 347) * 1440 + 17 * 60;
       const here = H.partyHex();
-      const pid = await P().form(campId, charId, { at: { hex: here.col + ',' + here.row }, clockAbs, card: baseCard() });
+      const pid = await P().form(campId, charId, { at: hereAt(), clockAbs, card: baseCard() });
       try { localStorage.removeItem(OFF_KEY); } catch (e) {}
       await P().say(campId, pid, charId, pc.characterName || '', 'The party formed. ' + (first(pc.characterName) || 'Someone') + ' leads.', 'note', clockAbs);
       enter(pid);

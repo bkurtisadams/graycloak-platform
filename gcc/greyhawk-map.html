@@ -2455,7 +2455,7 @@ function loadPartyPos(){
 function savePartyPos(col, row){
   // A character playing: the map position is his own (adnd-where.js), so another character never moves him.
   const id = activePcId();
-  if (id){ ADNDWhere.setWorld(id, col, row, hexIdStr(col, row)); return; }
+  if (id){ ADNDWhere.setWorld(id, col, row, hexIdStr(col, row), undefined, storedPartySub(col, row)); return; }
   try { localStorage.setItem('gh-party-pos', `${col},${row}`); }
   catch (e) {}
 }
@@ -2501,7 +2501,8 @@ function journeyKey(base){
 function revealFogAtParty(col, row){
   const Fog = window.GCCFog, SD = window.GCCSubhexData;
   if (!Fog || !SD || !SD.parentCenterAxial) return;
-  const c = SD.parentCenterAxial(col, row);
+  const here = col === state.partyCol && row === state.partyRow && typeof partySub === 'function' ? partySub() : null;
+  const c = here || SD.parentCenterAxial(col, row);
   if (!c) return;
   Fog.revealSubhexRadius(c.Q, c.R, 1);
 }
@@ -3093,9 +3094,19 @@ function rulerEnd(e){
   openDestAt(e.clientX, e.clientY);
 }
 // Tell the Map Editor (gcc-hex-edit.js / gcc-subhex-edit.js) when the map switches between 30-mile hexes and subhexes.
+// v1.27.0: a character's map opens where he is, at the scale he last used — Local (a day's march) the first time.
+let scaleRestored = false;
+function scaleKey(){ const id = activePcId(); return 'gh-scale' + (id ? '-' + id : ''); }
+function openAtPartyScale(){
+  let sc = null; try { sc = localStorage.getItem(scaleKey()); } catch (e) {}
+  if (!['world', 'region', 'local'].includes(sc)) sc = subhexMode === 'off' ? 'world' : 'local';
+  if (sc === 'world') focusParty(0.6); else GHMapHost.setScale(sc);
+  setTimeout(() => { scaleRestored = true; }, 400);
+}
 function setSubhexShown(on){
   const was = subhexShown;
   subhexShown = on; document.body.classList.toggle('subhex-on', on);
+  if (scaleRestored && window.GHMapHost && activePcId()){ try { localStorage.setItem(scaleKey(), GHMapHost.scale()); } catch (e) {} }
   updatePartyMarker(); drawPartyReach(); syncScaleSwitch();
   if (was !== on) window.dispatchEvent(new CustomEvent('gcc-subhex-shown', { detail: { shown: on } }));
 }
@@ -3211,22 +3222,38 @@ function defaultPartySub(col, row){
   const c = SD.parentSvgCenter(col, row);
   return SD.svgToAxial(c.x, c.y);
 }
+// v1.27.0: the subhex is part of the saved place (adnd-where.js), not only this page's note. Returns "Q,R" when the
+// stored subhex lies in hex (col, row), else null.
+function storedPartySub(col, row){
+  const SD = window.GCCSubhexData; if (!SD) return null;
+  const ok = v => {
+    const m = /^(-?\d+),(-?\d+)$/.exec(String(v || '')); if (!m) return null;
+    const o = SD.ownerOf(+m[1], +m[2]);
+    return o && o.col === col && o.row === row ? m[1] + ',' + m[2] : null;
+  };
+  let v = null;
+  try { v = ok(localStorage.getItem(partySubKey())); } catch (e) {}
+  if (!v){ const id = activePcId(), r = id && typeof ADNDWhere !== 'undefined' ? ADNDWhere.get(id) : null; if (r && r.kind === 'world') v = ok(r.sub); }
+  return v;
+}
 function partySub(){
   const SD = window.GCCSubhexData; if (!SD) return null;
-  try {
-    const v = localStorage.getItem(partySubKey());
-    if (v){
-      const [Q, R] = v.split(',').map(Number), o = SD.ownerOf(Q, R);
-      if (o && o.col === state.partyCol && o.row === state.partyRow) return { Q, R };
-    }
-  } catch (e) {}
+  const v = storedPartySub(state.partyCol, state.partyRow);
+  if (v){ const [Q, R] = v.split(',').map(Number); return { Q, R }; }
   return defaultPartySub(state.partyCol, state.partyRow);
 }
 function partyAway(){
   const p = partySub(), d = defaultPartySub(state.partyCol, state.partyRow);
   return !!(p && d && (p.Q !== d.Q || p.R !== d.R));
 }
-function setPartySub(Q, R){ try { localStorage.setItem(partySubKey(), Q + ',' + R); } catch (e) {} }
+function setPartySub(Q, R){
+  try { localStorage.setItem(partySubKey(), Q + ',' + R); } catch (e) {}
+  const id = activePcId(), SD = window.GCCSubhexData, o = SD && SD.ownerOf(Q, R);
+  if (id && o && typeof ADNDWhere !== 'undefined'){
+    const r = ADNDWhere.get(id);
+    if (r && r.kind === 'world') ADNDWhere.setWorld(id, o.col, o.row, hexIdStr(o.col, o.row), undefined, Q + ',' + R);
+  }
+}
 function partySubStage(){
   const SD = window.GCCSubhexData, p = partySub(); if (!SD || !p) return null;
   const c = SD.subhexSvgCenter(p.Q, p.R);
@@ -5463,7 +5490,8 @@ function tickJourney(){
   } else if (typeof GCCEncounters === 'undefined'){
     result = { occurred: false, reason: 'Encounter engine not loaded' };
   } else {
-    const ctx = GCCEncounters.contextFor(entry.hex.col, entry.hex.row);
+    // v1.27.0: on a subhex march the ground is the 3-mile cell the party stands on, not the 30-mile hex's.
+    const ctx = GCCEncounters.contextFor(entry.hex.col, entry.hex.row, subAt && subAt.cell ? subAt.cell.t : undefined);
     ctx.timeOfDay = slotKey;
     // A party on a road is in patrolled country (GM ruling, Dec 2026): OSRIC 2.4.1.3 lowers the chance there.
     if (ctx.population === 'uninhabited' && (subAt ? subAt.cell.road : typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(entry.hex.col, entry.hex.row).length)){
@@ -6952,7 +6980,7 @@ function init(){
     state.panX=(w.clientWidth-stageBounds.width*state.zoom)/2;
     state.panY=(w.clientHeight-stageBounds.height*state.zoom)/2;
     clampPan(); applyTransform();
-    setTimeout(()=>hasActivePC ? focusParty(0.6) : centerOnHex(state.partyCol,state.partyRow),120);
+    setTimeout(()=>{ if (hasActivePC) openAtPartyScale(); else { centerOnHex(state.partyCol,state.partyRow); scaleRestored = true; } },120);
     showToast('H=center party  M=move mode  L=labels');
     // Auto-open a tool panel if the URL hash asks for it
     // (dropdown link: greyhawk-map.html#voyage → opens Voyage Simulator)
@@ -6977,6 +7005,10 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.27.0 (2026-12-09): the 3-mile map is where a character plays — his map opens on the party at the scale he last
+     used (Local the first time); the subhex he stands on is part of his saved place and of the party's record, so every
+     member sees the party on the same subhex; encounter checks on a subhex march use the ground of the cell the party
+     is on; fog lifts around the party's own subhex; Centre on the party centres on its subhex. -->
 <!-- v1.26.1 (2026-12-09): places are entered only from their own subhex (the party card and the party bar offered
      Enter Hommlet from anywhere in the 30-mile hex); the party card says "Near Hommlet" when the party is off it. -->
 <!-- v1.26.0 (2026-12-08): the day's-march rings, the fade, the grid patch, the dots and the Reached-by legend are gone.
@@ -7010,7 +7042,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.26.1';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.27.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -7078,13 +7110,20 @@ window.GHMapHost = {
   zoomLevel: () => state.zoom,
   pxPerMile: () => rowStep() * state.zoom / 30,
   zoom: f => doZoom(f),
-  focus: () => focusParty(0.6),
+  focus: () => { if (subhexShown) centreOnParty(); else focusParty(0.6); },
   relayout: () => { clampPan(); applyTransform(); },
-  setParty: (c, r) => {
-    if (state.partyCol === c && state.partyRow === r) return;
+  // sub ("Q,R", optional): the 3-mile subhex the party stands on, when the party's record carries it.
+  setParty: (c, r, sub) => {
+    const SD = window.GCCSubhexData, m = /^(-?\d+),(-?\d+)$/.exec(String(sub || ''));
+    const o = m && SD ? SD.ownerOf(+m[1], +m[2]) : null, subOk = !!(o && o.col === c && o.row === r);
+    const sameHex = state.partyCol === c && state.partyRow === r;
+    if (sameHex && (!subOk || storedPartySub(c, r) === m[1] + ',' + m[2])) return;
     state.partyCol = c; state.partyRow = r;
+    if (subOk){ try { localStorage.setItem(partySubKey(), m[1] + ',' + m[2]); } catch (e) {} }
     savePartyPos(c, r); revealFogAtParty(c, r); updatePartyMarker();
+    if (subOk && subhexShown){ drawPartyReach(); if (window.GHPartyHUD) GHPartyHUD.viewChanged(); }
   },
+  partySubKey: () => { const p = partySub(); return p ? p.Q + ',' + p.R : null; },
   partyHex: () => ({ col: state.partyCol, row: state.partyRow }),
   // On the subhex map the party token stands on its subhex; elsewhere on the 30-mile hex (v1.17.0).
   partyStage: (c, r) => { if (subhexShown && c === state.partyCol && r === state.partyRow){ const p = partySubStage(); if (p) return p; } return GHMapHost.stagePos(c, r); },

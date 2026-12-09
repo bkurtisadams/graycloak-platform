@@ -1,4 +1,6 @@
-// gcc-encounters.js v2.2.0 — 2026-12-07
+// gcc-encounters.js v2.3.0 — 2026-12-09
+// v2.3.0: contextFor(col, row, terrain) — an optional terrain key (the 3-mile subhex the party is on) replaces the
+//         30-mile hex's terrain for the tables; region and population still come from the hex.
 // v2.2.0: encounter checks follow OSRIC 3.0 GMG 2.4.1.3 (Wandering Monsters) instead of the DMG: two checks a day and a
 //         third at night, 1 in 12. GM rulings (Dec 2026) for what OSRIC leaves to the GM: the checks fall in the
 //         morning and afternoon (one in each half-day's march) and at night; patrolled country, and a party on a road,
@@ -676,7 +678,7 @@
   }
 
   // ── Hex context resolver ──────────────────────────────────────────────────
-  function contextFor(col, row){
+  function contextFor(col, row, terrain){
     const ctx = {
       col, row,
       gccTerrain: null,
@@ -694,8 +696,10 @@
       timeOfDay: 'morning',
       climate: 'temperate',
     };
-    if (typeof window.GCCTerrain !== 'undefined'){
-      ctx.gccTerrain = window.GCCTerrain.get(col, row);
+    const sub = { clear: 'plains', forest: 'hardwood' }[terrain] || terrain;
+    if (!TERRAIN_TO_OSRIC[sub]) terrain = null; else terrain = sub;
+    if (terrain || typeof window.GCCTerrain !== 'undefined'){
+      ctx.gccTerrain = terrain || window.GCCTerrain.get(col, row);
       ctx.dmgTerrain = TERRAIN_TO_DMG[ctx.gccTerrain] ?? null;
       ctx.osricTerrain = TERRAIN_TO_OSRIC[ctx.gccTerrain] || null;
     }

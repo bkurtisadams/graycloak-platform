@@ -1,8 +1,9 @@
-// adnd-where.js v0.1.0 - 2026-12-07
+// adnd-where.js v0.2.0 - 2026-12-09
+// v0.2.0: a world record carries the 3-mile subhex the character stands on (sub: "Q,R"), when the map knows it.
 // Where an AD&D game character is: one record per campaign and character, read and written by the game
 // (adnd-game.html) and the world map (greyhawk-map.html), so Enter World and the map agree.
 //   gcc-loc-<campaign>-<charId>  { kind:'scene', scene, fx, fy, level, t }   in Hommlet, the moathouse, the abbey…
-//                                { kind:'world', col, row, hex, t }           outdoors on the world map
+//                                { kind:'world', col, row, hex, sub, t }         outdoors on the world map
 // The campaign comes from ?campaign= (remembered for later pages); with none known the record is filed under 'none'.
 // Older saves are carried over once: the game's gcc-where-/gcc-scenepos- keys, then a 'none' record.
 const ADNDWhere = (function () {
@@ -41,9 +42,11 @@ const ADNDWhere = (function () {
     if (id == null) return null;
     return write(cp === undefined ? camp() : cp, String(id), Object.assign({ kind: 'scene', scene }, pos ? { fx: pos.fx, fy: pos.fy, level: pos.level || 0 } : {}));
   }
-  function setWorld(id, col, row, hex, cp) {
+  function setWorld(id, col, row, hex, cp, sub) {
     if (id == null) return null;
-    return write(cp === undefined ? camp() : cp, String(id), { kind: 'world', col: col == null ? null : col, row: row == null ? null : row, hex: hex || null });
+    const r = { kind: 'world', col: col == null ? null : col, row: row == null ? null : row, hex: hex || null };
+    if (sub) r.sub = String(sub);
+    return write(cp === undefined ? camp() : cp, String(id), r);
   }
   return { camp, get, setScene, setWorld, key };
 })();
