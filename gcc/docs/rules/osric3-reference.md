@@ -1804,3 +1804,17 @@ Rulings made since (also in the game):
   limit). Coins fill pouches first, then sacks, then the pack.
 - A weapon set against a charge stays set for the round.
 - Experience tables are OSRIC 3.0's (`adnd-class-data.js`).
+- Traps (GMG 2.7.2 gives none of their effects; `adnd-traps.js`): trap level by dungeon level (1–2 nuisance, 3–5
+  hazardous, 6–9 dangerous, 10+ fatal). Every trap allows a saving throw, fatal ones too: a fatal falling block kills
+  only on a failed save vs petrification. Pits, trap doors, chutes, collapsing stairs and bridges: save vs
+  petrification to avoid, else a 10 ft fall (1d6); spiked +1d6; poisoned save vs poison or die; a locking lid is
+  forced by Strength (d20 ≤ Str, a turn a try). Ceiling block, falling door, rolling ball: 2d6, save vs petrification
+  for half (4d6 when dangerous). Blocks and portcullises that cut off the way: forced by Strength. Flame jets,
+  flammable gas (only with a flame), burning oil: 2d6, save vs breath for half. Lightning bolt 4d6, save vs spells for
+  half. Acid spray 2d6, save vs breath for half. Bolts, spears, blades, logs, pile-driver, caltrops, wires attack as a
+  1-HD monster (1d6, 2d6, 1d8, 2d6, 3d6, 1d4, 1d6); neck-high blade or wire double; poisoned ones save vs poison.
+  Gases save vs poison or lose 1d6 turns (sleep, fear, blinding, slowing; fog has no save). Elevator rooms, chutes
+  and teleporters move the character; flooding puts out a torch.
+- Finding traps (PG 1.7.1): a turn's search gives each character 2 in 6 for a pit or trap door; thieves and
+  assassins (assassin level − 2) roll Traps; dwarfs and gnomes find stonework traps on 50%. Found traps are stepped
+  around. Item saving throws (Table 1.6.4a) follow a failed save, or a fall (one per 10 ft).

@@ -1,4 +1,6 @@
-// adnd-items.js v0.1.0 — 2026-12-09
+// adnd-items.js v0.2.0 — 2026-12-09
+// v0.2.0: item saving throws (OSRIC 3.0 PG 1.6.4, Table 1.6.4a): each thing carried saves by what it is most like;
+//         what fails is destroyed, and what a lost container held is stowed elsewhere or left on the floor.
 // Item records for the player character of adnd-game.html. Every thing carried is one row in c.items, and the row is
 // the record: what it is (ref, the catalogue id), how many, where it is (in, worn), and its own state (st: lit, fuel,
 // burn, cond). The weapon list, worn armour and shield on the character are read from these rows, not kept apart.
@@ -146,3 +148,48 @@ function itemNote(r) {
   if (r.cond === 'damaged') return 'damaged';
   return '';
 }
+
+// ── item saving throws (PG 1.6.4): made only when the character fails a save, or for harm with no save (a fall,
+//    one roll for every 10 ft). Magic items +2; a +N item +N+1. ──
+const ISAVE = { crystal: [5, 5, 19, 20, 10, 5, 3, 15], leather: [10, 3, 4, 20, 1, 6, 4, 13], metal: [7, 1, 6, 20, 1, 2, 1, 11], paper: [16, 2, 11, 20, 1, 20, 18, 20],
+  pottery: [10, 3, 17, 20, 5, 6, 3, 5], cloth: [12, 1, 10, 20, 1, 15, 10, 14], stone: [3, 1, 17, 18, 1, 2, 1, 14], wood: [10, 1, 10, 20, 2, 7, 5, 10] };
+const ISAVE_COL = { acid: 0, cold: 1, crush: 2, disintegrate: 3, fall: 4, magicfire: 5, fire: 6, lightning: 7 };
+function itemMaterial(r) {
+  const n = String(r.name || '').toLowerCase();
+  if (r.treasure === 'gem') return 'stone';
+  if (/parchment|scroll(?!case)|spellbook|book|map\b|paper/.test(n)) return 'paper';
+  if (/vial|potion|bottle|glass|lens/.test(n)) return 'crystal';
+  if (/^oil|oil flask|\bjar\b|\burn\b|bone/.test(n)) return 'pottery';
+  if (/gem|quartz|turquoise|onyx|garnet|pearl|topaz|opal|chalk|sling stone|stone/.test(n)) return 'stone';
+  if (/leather|backpack|pouch|purse|satchel|waterskin|quiver|saddle|boots|belt/.test(n)) return 'leather';
+  if (/rope|sack|blanket|bedroll|canvas|cloak|robe|net\b|thread|cloth|tent|ration|soap|padded/.test(n)) return 'cloth';
+  if (/torch|club|staff|bow|arrow|bolt|javelin|spear|lance|pole|ladder|shield|\bbox\b|chest|barrel|firewood|wooden|instrument|dart/.test(n)) return 'wood';
+  return 'metal';
+}
+function itemSaveBonus(r) { const m = /\+(\d)/.exec(r.name || ''); if (m) return +m[1] + 1; return (r.treasure === 'magic' || /magic/i.test(r.name || '')) ? 2 : 0; }
+function itemSaveNeed(r, kind) { return ISAVE[itemMaterial(r)][ISAVE_COL[kind]] - itemSaveBonus(r); }
+// Roll for everything carried; times = how many rolls each thing makes (a fall: one per 10 ft). Returns the names lost.
+function itemSaves(c, kind, times) {
+  c = c || CUR; times = Math.max(1, times || 1);
+  const lost = [], gone = new Set(), wasLit = litRow(c);
+  (c.items || []).slice().forEach(r => {
+    if (!r || !r.name) return;
+    const need = itemSaveNeed(r, kind); if (need <= 1) return;
+    let bad = 0;
+    for (let u = 0; u < (+r.qty || 1); u++) for (let t = 0; t < times; t++) if (d(20) < need) { bad++; break; }
+    if (!bad) return;
+    lost.push(bad > 1 ? bad + ' × ' + r.name : r.name);
+    if (bad >= (+r.qty || 1)) gone.add(r); else r.qty = (+r.qty || 1) - bad;
+  });
+  if (!gone.size) { if (lost.length) saveChar(c); return lost; }
+  const spill = (c.items || []).filter(x => !gone.has(x) && x.in && [...gone].some(g => g._id === x.in));
+  c.items = c.items.filter(x => !gone.has(x));
+  if (wasLit && gone.has(wasLit)) { torchLit = false; visCache = null; }
+  spill.forEach(x => { x.in = null; const t = stowSpot(c, x); if (t) moveRowQuiet(c, x, t); });
+  spill.filter(x => c.items.includes(x) && !x.in && !isCont(x) && !looksWorn(c, x) && !isWeaponRow(x) && !isAmmoRow(x)).forEach(x => { if (x.treasure) dropHere({ item: x }); else dropRow(x); });
+  let over = coinLoad(c) - coinRoom(c);
+  if (over > 0) for (const k of ['cp', 'sp', 'ep', 'gp', 'pp']) { if (over <= 0) break; const n = Math.min(purse(c)[k], over); if (n) { dropHere({ coin: k, n }); over -= n; } }
+  saveChar(c); hud(); renderWield();
+  return lost;
+}
+function itemSaveText(lost, how) { return lost.length ? how + ': ' + lost.join(', ') + '.' : ''; }

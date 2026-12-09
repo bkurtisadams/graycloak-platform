@@ -333,7 +333,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
-// adnd-game.html v0.31.1 — 2026-12-09
+// adnd-game.html v0.32.0 — 2026-12-09
+// v0.32.0: traps (adnd-traps.js): walking into a trap's square sets it off; found traps are drawn and stepped around;
+//          a trap door shows only once found; a character dropped by a trap falls as in a fight (pcDown('trap')).
 // v0.31.1: quest helpers — a giver can lend a helper for one quest (adnd-quests.js, adnd-retinue.js): he fights beside you,
 //          takes no wage and no share of experience or treasure, and goes home when the quest is handed in or given up.
 // adnd-game.html v0.31.0 — 2026-12-09
@@ -529,7 +531,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.31.1';
+window.GCC_VERSION='adnd-game v0.32.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -914,12 +916,13 @@ function draw(){
   lightVis.forEach(({L,poly})=>{if(poly.length<3)return;ctx.save();polyPath(ctx,poly);ctx.clip();const [X,Y]=w2s(L.x,L.y),r=L.r*z;const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,170,80,.28)');g.addColorStop(1,'rgba(255,140,40,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();});
   if(torchLit){const ls=lightSrc(),[X,Y]=w2s(ls.x,ls.y),r=lightR()*z;ctx.save();if(bullseye()){polyPath(ctx,beamPoly(ls,lightR()));ctx.clip();}const g=ctx.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,'rgba(255,180,90,.22)');g.addColorStop(1,'rgba(255,150,60,0)');ctx.fillStyle=g;ctx.fillRect(X-r,Y-r,r*2,r*2);ctx.restore();}
   // stairs you can see
-  S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(!canSee(cx,cy))return;const other=t.levels.find(l=>l!==LV),up=lvElev(other)>lvElev(LV);
-    const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
+  S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(!canSee(cx,cy))return;if(t.drop&&!(window.ADNDTraps&&ADNDTraps.known(t)))return;const other=t.levels.find(l=>l!==LV),up=lvElev(other)>lvElev(LV);
+    const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=t.drop?'Trap door ↓':t.name==='Below a trap door'?'Chute overhead':(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
   // places
   drawNpcs(z,inB);
   PLACES.forEach(p=>{if(p.kind==='exit'||(inB!=null&&placeRoom(p)===inB))return;const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.name,wd=ctx.measureText(t).width+12;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#f4ead2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,X,Y);});
   PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
+  if(SC==='dungeon'&&window.ADNDTraps)ADNDTraps.drawTraps(ctx,z);
   drawLoot(z);drawFoes(z);drawParty(z);
   // path + token
   if(path.length){ctx.strokeStyle='rgba(226,180,92,.55)';ctx.lineWidth=2;ctx.setLineDash([3,5]);ctx.beginPath();const [a,b]=w2s(tok.x,tok.y);ctx.moveTo(a,b);path.forEach(p=>{const [X,Y]=w2s(cc(p[0]),cc(p[1]));ctx.lineTo(X,Y);});ctx.stroke();ctx.setLineDash([]);}
@@ -1224,6 +1227,7 @@ function walkTo(tx,ty,then){
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
     const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
     if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);cell=[nx,ny];checked=false;done++;
+      if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
       const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g);return;}famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
     followStep(sp);draw();walking=requestAnimationFrame(step);
@@ -2323,11 +2327,11 @@ function awardXP(n){      // new levels need training first (PG 1.5.6)
 // ── falling (1.6.6): unconscious at 0, dead at −10. GM ruling for a lone character: found and carried to the inn,
 //    healed by bed rest to 1 hp, a coma of 1–6 turns, then a week of rest before anything strenuous. ──
 function pcDown(by){
-  if(!CB)return;const h=curHp();saveFoes();if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
+  if(!CB&&by!=='trap')return;const h=curHp();saveFoes();if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
   if(h<=-10){if(RET){RET.members=[];saveRet();}card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');nar('Everything goes dark, and stays dark.');endCombat();
     setTimeout(async()=>{await GCCDialog.alert?GCCDialog.alert('Your character has died','The GM can restore them by setting their hit points on the character sheet.'):0;show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},900);return;}
   if(by!=='company'){const r=payOvercome();if(r.xp)sys('Experience for the foes you overcame before falling: <b>'+r.mine+'</b>.');
-    if(!CB.pcOut){card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');}
+    if(!CB||!CB.pcOut){card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');}
     else card('<div><b class="foe">Your company is beaten.</b></div>');}
   const carried=by==='company';endCombat();
   setTimeout(async()=>{
@@ -2335,7 +2339,7 @@ function pcDown(by){
     CUR.bound=true;party().forEach(m=>{if(aHp(m)<=0)m.bound=true;});
     addMinutes(CUR,(days+pen)*1440+coma*10);restSpells();setHp(Math.max(1,h+days));CUR.restStreak=0;restAllies(days+pen);
     const k=getClock(CUR);CUR.recoverUntil=absMin(k)+7*1440;saveChar(CUR);
-    const inTown=SC==='hommlet',who=inTown?(party().length?'Villagers heard the fight and carried you and your company to the inn':'Villagers heard the fight and carried you to the inn'):carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
+    const inTown=SC==='hommlet',who=inTown?(party().length?'Villagers heard the fight and carried you and your company to the inn':'Villagers heard the fight and carried you to the inn'):SC==='dungeon'&&by==='trap'?(party().length?'Your company carried you up out of the dungeon':'Another band of delvers found you and carried you out'):carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
     await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. '+who+'; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. You must rest a full week before anything strenuous.',{here:inTown});
     logl('Recovering: no travel or fighting until '+dateText(fromAbs(CUR.recoverUntil))+'.');
   },1400);
@@ -4505,5 +4509,6 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-quests.js"></script>
 <script src="adnd-charwin.js"></script>
 <script src="adnd-items.js"></script>
+<script src="adnd-traps.js"></script>
 </body>
 </html>

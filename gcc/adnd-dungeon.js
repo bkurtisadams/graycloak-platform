@@ -1,4 +1,6 @@
-// adnd-dungeon.js v0.1.1 - 2026-12-08
+// adnd-dungeon.js v0.2.0 - 2026-12-09
+// v0.2.0: traps work (adnd-traps.js): rooms' traps are set off, searched for and drawn; a passage trap door allows a
+//         save, and a fall down it does 1d6 and item saves; dropTo puts the character on another level or room.
 // v0.1.1: the floor is tiled in 3⅓ ft squares, three to a side of each 10' cell (OSRIC 1.6.11.2 advanced spacing) — the
 //         spaces figures stand on — with a faint line between them; it was tiled in 5 ft squares, two to a side.
 // Random OSRIC dungeons in the game (adnd-game.html). A level made by osric-dungeon.js (OSRIC 3.0 GMG 2.7 on the
@@ -9,7 +11,7 @@
 // scenes; what is drawn, and where figures stand, is the 3⅓ ft space.
 // GM rulings, Dec 2026 (confirmed readings of GMG 2.7): an even chance of trick or trap; a guard (D-10) and a hiding
 // place (D-11) half the time; gems and jewellery multiplied by the dungeon level; D-1 starting areas on the 10' grid.
-// Not yet here: traps and tricks do nothing in play, NPC parties are not placed, guards on treasure are only told.
+// Not yet here: tricks do nothing in play, NPC parties are not placed, guards on treasure are only told.
 // For now the dungeon belongs to the character who entered it (seed kept in localStorage); placing sites on world-map
 // hexes and one shared dungeon per campaign come next. Loaded before the game's own script; every function here runs
 // after the game has booted, so it can use the game's globals.
@@ -196,11 +198,12 @@
   function search() {
     if (SC !== 'dungeon') return '';
     const here = LOOT.filter((c) => c.hidden && !c.found && c.level === LV && c.room && pip(tok.x, tok.y, c.room));
-    if (!here.length) return '';
+    const tr = window.ADNDTraps ? ADNDTraps.search() : '';
+    if (!here.length) return tr;
     here.forEach((c) => { c.found = true; });
     saveLoot();
     return here.map((c) => 'Your search turns up hidden treasure' + (c.hideNote ? ' (' + c.hideNote.toLowerCase().replace(/\.$/, '') + ')' : '') + ': ' + c.name.toLowerCase() + '.' +
-      (c.guard ? ' It was guarded — ' + c.guard.toLowerCase().replace(/\.$/, '') + ' (guards are not in play yet).' : '')).join(' ');
+      (c.guard ? ' It was guarded — ' + c.guard.toLowerCase().replace(/\.$/, '') + ' (guards are not in play yet).' : '')).concat(tr ? [tr] : []).join(' ');
   }
 
   // ── the scene ──
@@ -225,7 +228,7 @@
     ENC = { scene: 'dungeon', groups };
   }
   async function build(cfg, upTo) {
-    ON = cfg; GEN = makeGen(cfg); FRAME = null; ARR = {}; LEVELS = {};
+    ON = cfg; GEN = makeGen(cfg); if (window.ADNDTraps) ADNDTraps.reset(); FRAME = null; ARR = {}; LEVELS = {};
     const ok = await genTo(Math.max(1, upTo || 1));
     register(); return ok;
   }
@@ -234,7 +237,7 @@
   async function begin(cfg) {
     const old = cfgOf(CUR), same = old && old.seed === cfg.seed;
     const C = same ? old : { seed: String(cfg.seed), start: cfg.start || 'random', maxLevel: 1 };
-    if (!same) ['gcc-foes-dungeon-', 'gcc-loot-dungeon-', 'gcc-met-dungeon-', 'gcc-explored-dungeon-'].forEach((k) => localStorage.removeItem(k + CUR._id));
+    if (!same) ['gcc-foes-dungeon-', 'gcc-loot-dungeon-', 'gcc-met-dungeon-', 'gcc-explored-dungeon-', 'gcc-traps-dungeon-'].forEach((k) => localStorage.removeItem(k + CUR._id));
     sj(CFG(CUR._id), C);
     toast('Building the dungeon…');
     await build(C, 1);
@@ -251,17 +254,36 @@
   async function takeStairs(t) {
     if (t.blocked) { nar(t.blocked); stairHold = true; return; }
     const to = t.to;
-    if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); register(); if (!ok || !LEVELS[to]) { nar('Rubble chokes the stairs a little way down.'); stairHold = true; return; } }
+    let td = '';
+    if (t.drop && window.ADNDTraps) { td = ADNDTraps.trapDoor(t); if (td === 'held') { stairHold = true; hud(); draw(); return; } }
+    if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); register(); if (!ok || !LEVELS[to]) { nar(t.drop ? 'The chute is choked with rubble a little way down. You climb back out.' : 'Rubble chokes the stairs a little way down.'); stairHold = true; return; } }
     const at = landing(t);
     if (!at || !onFloor(to, at.x, at.y)) { nar('The stairs end in fallen stone. There is no way through.'); stairHold = true; return; }
     const up = to < (+String(LV).slice(1));
     await loadScene('dungeon', 'L' + to); buildSegs();
     tok.x = cc(ci(at.x)); tok.y = cc(ci(at.y)); stairHold = true; follow = true; placeParty(); savePos(); addMinutes(CUR, 1);
     placeTreasure();
-    nar(t.drop ? 'The floor gives way under you — a trap door! You drop down a chute to level ' + to + '.' : up ? 'You climb up to level ' + to + '.' : 'You go down to level ' + to + ' of the dungeon.');
+    nar(td === 'known' ? 'You lower yourself into the trap door and slide down the chute to level ' + to + '.' : t.drop ? 'The floor gives way under you — a trap door! You drop down a chute to level ' + to + '.' : up ? 'You climb up to level ' + to + '.' : 'You go down to level ' + to + ' of the dungeon.');
     logl('Stairs to level ' + to + '.');
     if (!torchLit && !infraSq() && !allyInfra().length) toast('It is pitch dark down here. Light a ' + lightName() + ' (5).');
     hud(); draw();
+    if (td === 'fell') await ADNDTraps.landed();
   }
-  window.ADNDDungeon = { begin, restore, takeStairs, search, placeTreasure, cfgOf, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
+  // put the character on level `to` at the floor nearest (x, y) — a chute, an elevator room, a teleporter
+  async function dropTo(to, x, y, text) {
+    if (to > MAXLV) return false;
+    if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); register(); if (!ok || !LEVELS[to]) return false; }
+    let at = null;
+    for (let r = 0; r < 60 && !at; r += .5) for (let a = 0; a < 16 && !at; a++) { const px = x + Math.cos(a * Math.PI / 8) * r, py = y + Math.sin(a * Math.PI / 8) * r; if (onFloor(to, px, py)) at = { x: px, y: py }; }
+    if (!at) return false;
+    const was = +String(LV).slice(1);
+    if (was !== to) { await loadScene('dungeon', 'L' + to); buildSegs(); }
+    tok.x = cc(ci(at.x)); tok.y = cc(ci(at.y)); visCache = null; stairHold = true; follow = true; placeParty(); savePos(); addMinutes(CUR, 1);
+    placeTreasure();
+    if (text) nar(text);
+    if (was !== to) logl('Now on level ' + to + '.');
+    hud(); draw();
+    return true;
+  }
+  window.ADNDDungeon = { begin, restore, takeStairs, search, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
 })();
