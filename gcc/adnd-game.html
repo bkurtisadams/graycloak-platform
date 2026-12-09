@@ -287,6 +287,11 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
+// v0.26.4: the Welcome Wench charges the Village of Hommlet module's prices — beds (a paid bed sleeps you until first
+//         light), meals and drink; new characters start in 570 CY.
+// v0.26.3: spellbooks by OSRIC 3.0 1.3.5.2 / 1.3.6.2 — a magic-user's first book is two rolled spells and two chosen
+//         (Read Magic must be one), an illusionist's two rolled and one chosen; each level gained adds one free choice of
+//         any castable level; the Intelligence limit on spells per level applies. Choices are made in the Spells window.
 // v0.26.2: a first-level magic-user or illusionist enters the world with a first spellbook (Read Magic plus one attack,
 //         one defence and one utility spell; three first-level spells for an illusionist); a fight left by closing or
 //         reloading the page is still on when you come back (no fresh surprise roll, no walking away).
@@ -446,7 +451,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.26.2';
+window.GCC_VERSION='adnd-game v0.26.4';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -544,7 +549,7 @@ function portHtml(c){return c.portrait?'<img src="'+ESC(c.portrait)+'" alt="">':
 
 // ── Greyhawk calendar (per-character clock, minutes) ──
 const MONTHS=[['Needfest',7],['Fireseek',28],['Readying',28],['Coldeven',28],['Growfest',7],['Planting',28],['Flocktime',28],['Wealsun',28],['Richfest',7],['Reaping',28],['Goodmonth',28],['Harvester',28],['Brewfest',7],['Patchwall',28],["Ready'reat",28],['Sunsebb',28]];
-const START={year:569,doy:(364-28)+11-1,min:17*60};
+const START={year:570,doy:(364-28)+11-1,min:17*60};
 function getClock(c){const k=lj(clockKey(c));return k&&k.year?k:{...START};}
 function addMinutes(c,m){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));const k=getClock(c);k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);if(c===CUR)try{bleedOut(m);}catch(e){}return k;}
 function dateText(k){let d=k.doy;for(const [n,len] of MONTHS){if(d<len)return n+' '+(d+1)+', '+k.year+' CY';d-=len;}return '';}
@@ -3124,7 +3129,7 @@ function trainOne(row,c){
   if(mine>0)setPurse(CUR,ADNDPurse.deductGP(purse(CUR),mine).purse);
   const weeks=d(3);if(hench)restDays(weeks*7);else{addMinutes(CUR,weeks*7*1440);CUR.restStreak=0;restSpells();}
   const cl=clsList(c),t=trainedLevels(c),i=cl.indexOf(row.cls);t[i]=row.from+1;
-  c.levelTrained=t.join('/');c.level=c.levelTrained;
+  c.levelTrained=t.join('/');c.level=c.levelTrained;addBookPick(c,row.cls,1);
   // hit points: the class's die (or its flat gain past name level) plus Constitution, shared across a multi-class's classes
   let hd=null,adj=0,roll=0,flat=0;
   try{const p=RULES.HIT_DIE_PROGRESSION[row.cls],before=RULES.getHitDiceAtLevel(row.cls,row.from),after=RULES.getHitDiceAtLevel(row.cls,row.from+1);hd=p.dieSize;
@@ -3338,6 +3343,27 @@ function setOrder(m,k){
   const O=ORDERS.find(o=>o[0]===(k||''));logl(ESC(m.name)+': '+ESC(O?O[1].toLowerCase():'as they see fit')+'.');
 }
 
+// The Inn of the Welcome Wench: prices from the Village of Hommlet module (GM, Dec 2026). [name, price, gp, note, as told]
+const INN={
+  room:[['Dormitory pallet','1 sp',.1,'Warm and safe; hot tea and fresh loaves in the morning','a pallet in the dormitory'],
+    ['Private room','1 gp',1,'','a private room'],
+    ['Private room, larger','2 gp',2,'','a larger private room'],
+    ['Private room with table and chairs','2½ gp',2.5,'','a private room with table and chairs'],
+    ['Private suite','5 gp',5,'Sitting room and feather bed; breakfast furnished','the private suite']],
+  food:[['Breakfast, plain','5 cp',.05,'','a plain breakfast'],['Breakfast, elaborate','2 sp',.2,'','an elaborate breakfast'],
+    ['Dinner, plain','5 sp',.5,'','a plain dinner'],['Dinner, elaborate','1 ep',.5,'','an elaborate dinner'],['Dinner, 7 course','2 gp',2,'','a seven-course dinner'],
+    ['Supper, plain','3 sp',.3,'','a plain supper'],['Supper, elaborate','7 sp',.7,'','an elaborate supper']],
+  drink:[['Beer, small, pint','5 cp',.05,'','a pint of small beer'],['Beer, heavy, pint','1 sp',.1,'','a pint of heavy beer'],
+    ['Ale, pint','2 sp',.2,'','a pint of ale'],['Ale, special, pint','1 ep',.5,'','a pint of the special ale'],
+    ['Mead, pint','1 ep',.5,'','a pint of mead'],['Mead, special brew, pint','15 sp',1.5,'','a pint of the special-brew mead'],
+    ['Wine, table, pint','1 ep',.5,'','a pint of table wine'],['Wine, Keoish golden, pint','15 sp',1.5,'','a pint of Keoish golden'],
+    ['Wine, Urnst white, pint','1 gp',1,'','a pint of Urnst white'],['Wine, Celene ruby, pint','2 gp',2,'','a pint of Celene ruby'],
+    ['Wine, Sundish lilac, pint','5 ep',2.5,'','a pint of Sundish lilac'],['Wine, Furyondian emerald pale, pint','4 gp',4,'','a pint of Furyondian emerald pale'],
+    ['Wine, Velunan fireamber, pint','1 pp',5,'','a pint of Velunan fireamber'],
+    ['Brandy, local, gill','1 ep',.5,'','a gill of local brandy'],['Brandy, Keoish, gill','1 gp',1,'','a gill of Keoish brandy'],
+    ['Brandy, Urnst, aged special, gill','3 gp',3,'','a gill of aged Urnst brandy'],['Ulek Elixir liqueur, half gill','5 gp',5,'','a half gill of Ulek Elixir']]
+};
+
 // ── windows ──
 const win=$('win');
 function closeWin(){win.classList.remove('on');openPlace=null;}
@@ -3352,15 +3378,22 @@ function openPlaceWin(p,tab){
   openPlace=p;
   if(p.kind==='inn'){
     const T=['room','food','rumours'].includes(tab)?tab:'room',tabs='<div class="win-tabs">'+[['room','Room & board'],['food','Food & drink'],['rumours','Rumours']].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
-    const unpriced=n=>'<div class="row"><span class="nm">'+n+'</span><span class="pr">[PRICE]</span><button class="buy" disabled title="The GM has not set this price yet">Take</button></div>';
+    const row=(kind,k,it)=>'<div class="row"><span class="nm">'+ESC(it[0])+(it[3]?'<br><span style="font-size:12px;color:var(--tx3)">'+ESC(it[3])+'</span>':'')+'</span><span class="pr">'+ESC(it[1])+'</span><button class="buy" data-inn="'+kind+'|'+k+'"'+(ADNDPurse.canAffordGP(purse(CUR),it[2])?'':' disabled title="You cannot afford this"')+'>'+(kind==='room'?'Take':'Order')+'</button></div>';
     let body;
-    if(T==='room')body=unpriced('Common room, one night')+unpriced('Private room, one night')+'<div class="row"><span class="nm">Stable and feed a horse</span><span class="pr">[PRICE]</span><button class="buy" disabled>No horse</button></div>';
-    else if(T==='food')body=unpriced('Hot meal')+unpriced('Ale, a tankard')+unpriced('Wine, a cup');
+    if(T==='room')body=INN.room.map((it,k)=>row('room',k,it)).join('')+'<div style="font-size:13px;color:var(--tx3);margin-top:8px">Taking a bed pays for the night: you sleep until first light.</div>';
+    else if(T==='food')body='<div class="cat">MEALS</div>'+INN.food.map((it,k)=>row('food',k,it)).join('')+'<div class="cat">DRINK</div>'+INN.drink.map((it,k)=>row('drink',k,it)).join('');
     else body='<div class="empty" style="padding:8px 0">The innkeeper shrugs. “Quiet of late.” <br>(No rumours written yet.)</div>';
     body+='<div style="font-size:13px;color:var(--tx3);margin-top:10px">Hiring help and training: your Company window (K).</div>';
     const hurt=+(CUR.hpCurrent||CUR.hpMax||0)<+(CUR.hpMax||0);
     winShell(p.name,p.greet,body,'<div class="note">'+(hurt?'You are hurt. Resting a full day heals by the OSRIC rest rule — use Rest (6).':'You are unhurt.')+'</div>'+pursFoot(),tabs,null);
-    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();return;
+    win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();
+    win.querySelectorAll('[data-inn]').forEach(b=>b.onclick=()=>{const [kind,k]=b.dataset.inn.split('|'),it=INN[kind][+k];
+      if(!it||!ADNDPurse.canAffordGP(purse(CUR),it[2]))return;
+      setPurse(CUR,ADNDPurse.deductGP(purse(CUR),it[2]).purse);saveChar(CUR);
+      if(kind!=='room'){const t=(kind==='food'?'You sit down to ':'You drink ')+it[4]+' ('+it[1]+').';nar(t);logl(ESC(t));hud();openPlaceWin(p,T);return;}
+      const c=CUR,ck=getClock(c);let mn=(7*60-ck.min+1440)%1440;if(mn<60)mn+=1440;addMinutes(c,mn);if(mn>=480)restSpells();
+      const t='You take '+it[4]+' at the inn ('+it[1]+') and wake at first light.';torchLit=false;nar(t);logl(ESC(t));if(SC==='hommlet')processArrivals();closeWin();hud();draw();});
+    return;
   }
   if(p.kind==='shop'){
     const E=ADNDEquipment,stock=(SCENES[SC]&&/village|hamlet/.test(SCENES[SC].settlement||''))?'village':'town';
@@ -3782,22 +3815,39 @@ function knownSpells(c,cls,lv){
 function spellsRested(c){if(!c)return;(c.spells||[]).forEach(e=>{e.cast=0;});c.canPrepare=true;}
 function restSpells(){spellsRested(CUR);if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;party().forEach(m=>{if(m.kind==='henchman')spellsRested(m.ch);});saveChar(CUR);saveRet();}
 function endPrepare(){if(CUR)CUR.canPrepare=false;party().forEach(m=>{if(m.kind==='henchman')m.ch.canPrepare=false;});}
-// a first-level magic-user's or illusionist's first spellbook, as for a magic-user henchman
+// The first spellbook, OSRIC 3.0 1.3.5.2 / 1.3.6.2: a magic-user has four first-level spells — two rolled on the table of
+// thirty, two chosen, and Read Magic must be one of them; an illusionist has three — two rolled on the table of twelve,
+// one chosen. The choices are made in the Spells window. Each level gained adds one free choice of any castable level.
+const BOOK_MAX={'magic-user':i=>i>=19?22:i>=18?18:i>=17?14:i>=15?11:i>=13?9:i>=11?7:6,illusionist:i=>i>=19?22:i>=18?18:i>=17?14:11};
+const inBook=(c,cls,nm)=>(c.spells||[]).some(e=>e&&e.name&&spellCls(c,e)===cls&&nkey(e.name)===nkey(nm));
+function bookPicks(c,cls){return (c&&c._bookPick&&+c._bookPick[cls])||0;}
+function addBookPick(c,cls,n){if(!BOOK_CLS.has(cls)||!n)return;c._bookPick=c._bookPick||{};c._bookPick[cls]=bookPicks(c,cls)+n;}
+// spells a free choice may take: any level the class can cast now, not already in the book, within the Intelligence limit
+function bookChoices(c,x){
+  const max=BOOK_MAX[x.cls](+c.int||0),out=[];
+  x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;
+    const have=(c.spells||[]).filter(e=>e&&e.name&&+e.level===lv&&spellCls(c,e)===x.cls).length;
+    out.push({lv,full:have>=max,names:have>=max?[]:listNames(x.cls,lv).filter(nm=>!inBook(c,x.cls,nm))});});
+  return out;
+}
 function ensurePcBook(c){
   if(!c||c._bookInit||!SPB||!RULES)return;
   const cc=casterClasses(c);if(!c.spells)c.spells=[];
-  const pick=a=>a[Math.floor(Math.random()*a.length)],got=[];
+  const msg=[];
   cc.forEach(x=>{
-    if(!BOOK_CLS.has(x.cls)||x.lvl!==1||c.spells.some(e=>e&&e.name&&spellCls(c,e)===x.cls))return;
-    let names;
-    if(x.cls==='magic-user')names=['Read Magic',pick(['Magic Missile','Sleep','Burning Hands','Charm Person']),pick(['Shield','Protection From Evil']),pick(['Light','Detect Magic'])];
-    else{const pool=listNames('illusionist',1).slice();names=[];while(names.length<3&&pool.length)names.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);}
-    names.forEach(n=>{c.spells.push({name:n,level:1,qty:0,cast:0,memorized:false,cls:x.cls});got.push(n);});
+    if(!BOOK_CLS.has(x.cls)||x.lvl!==1||!clsList(c).includes(x.cls)||c.spells.some(e=>e&&e.name&&spellCls(c,e)===x.cls))return;
+    const pool=listNames(x.cls,1).slice(),got=[];
+    while(got.length<2&&pool.length)got.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
+    let picks=x.cls==='magic-user'?2:1,forced='';
+    if(x.cls==='magic-user'&&!got.some(n=>nkey(n)==='read magic')){forced='Read Magic';picks=1;}
+    got.concat(forced?[forced]:[]).forEach(n=>c.spells.push({name:n,level:1,qty:0,cast:0,memorized:false,cls:x.cls}));
+    addBookPick(c,x.cls,picks);
+    msg.push('Your spellbook holds '+got.join(' and ')+' (rolled)'+(forced?', and Read Magic, which every magic-user must have':'')+'. Choose '+(picks===1?'one more spell':picks+' more spells')+' in Spells (B).');
   });
   c._bookInit=true;
-  if(!got.length)return;
+  if(!msg.length)return;
   c.canPrepare=true;saveChar(c);
-  if(c===CUR&&FEED.local)nar('Your spellbook holds '+got.slice(0,-1).join(', ')+' and '+got[got.length-1]+'. Open Spells (B) to choose what to memorize.');
+  if(c===CUR&&FEED.local)msg.forEach(t=>nar(t));
 }
 // a henchman's first spellbook and memorized spells
 function ensureHenchSpells(m){
@@ -3974,6 +4024,10 @@ function spellsWin(wk){
   const who=hs.length?'<div class="row"><span class="nm">Caster</span><select id="sp-who" class="gm-in" style="width:220px"><option value="pc">'+ESC(CUR.characterName||'You')+' (you)</option>'+hs.map(x=>'<option value="'+ESC(x.id)+'"'+(String(x.id)===String(SPW)?' selected':'')+'>'+ESC(x.name)+' ('+ESC(roleOf(x))+')</option>').join('')+'</select></div>':'';
   const targets=[['pc',CUR.characterName||'You']].concat(party().filter(x=>okPos(x)).map(x=>[x.id,x.name]));
   let body=who;
+  if(!CB)cc.forEach(x=>{const k=bookPicks(c,x.cls);if(!k||!BOOK_CLS.has(x.cls))return;const ch=bookChoices(c,x);
+    body+='<div class="cat">SPELLBOOK · CHOOSE '+k+' MORE '+ESC(CLS_LABEL[x.cls].toUpperCase())+' SPELL'+(k===1?'':'S')+'</div><div style="font-size:13px;color:var(--tx3);margin:2px 0 4px">'+(x.lvl===1?'Your first spellbook: the rest were rolled.':'Learned while gaining a level: any spell of a level you can cast.')+' A choice cannot be undone.</div>';
+    ch.forEach(g=>{body+=(ch.length>1?'<div style="font-size:12px;color:var(--tx3);margin-top:4px">Level '+g.lv+(g.full?' — your Intelligence allows no more spells of this level':'')+'</div>':'')+
+      '<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px">'+g.names.map(nm=>{const im=!!IMPL[nkey(nm)];return '<button class="btn" style="font-size:12px;padding:3px 8px'+(im?'':';opacity:.65')+'" data-spk="'+ESC(x.cls+'|'+g.lv+'|'+nm)+'" title="'+(im?'Write into the spellbook':'Write into the spellbook — no effect in the game yet')+'">'+ESC(nm)+'</button>';}).join('')+'</div>';});});
   if(!cc.length)body+='<div class="empty">'+ESC(m?m.name:'You')+' cast'+(m?'s':'')+' no spells'+(turnLevelOf(c)?' — but can turn undead in a fight (Cast)':'')+'.</div>';
   cc.forEach(x=>x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;const used=memUsed(c,x.cls,lv);
     body+='<div class="cat">'+ESC(CLS_LABEL[x.cls].toUpperCase())+' · LEVEL '+lv+' · '+used+' of '+n+' memorized</div>';
@@ -3985,7 +4039,7 @@ function spellsWin(wk){
         (prep?'<button class="btn" data-spm="'+ESC(x.cls+'|'+lv+'|'+I.name)+'" data-d="-1">−</button>':'')+'</div>';});
     if(prep){const kn=knownSpells(c,x.cls,lv);
       body+='<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">'+(kn.length?kn.map(nm=>{const im=!!IMPL[nkey(nm)];return '<button class="btn" style="font-size:12px;padding:3px 8px'+(im?'':';opacity:.65')+'" data-spm="'+ESC(x.cls+'|'+lv+'|'+nm)+'" data-d="1"'+(used>=n?' disabled':'')+' title="'+(im?'Memorize':'Memorize — no effect in the game yet')+'">+ '+ESC(nm)+'</button>';}).join(''):
-        '<span class="empty">'+(BOOK_CLS.has(x.cls)?'No level '+lv+' spells in the spellbook. Add them on the character sheet.':'—')+'</span>')+'</div>';}
+        '<span class="empty">'+(BOOK_CLS.has(x.cls)?'No level '+lv+' spells in the spellbook yet.':'—')+'</span>')+'</div>';}
   }));
   const fx=fxText(w);if(fx.length)body+='<div class="cat">IN EFFECT</div><div style="font-size:14px">'+ESC(fx.join(' · '))+'</div>';
   const foot='<div class="win-f">'+(CB?'In a fight, cast from the action bar (Cast).':prep?'Rested: choose spells, then press Done (10 min per spell level).':'Rest 8 hours to regain spells and change them.')+
@@ -3993,6 +4047,9 @@ function spellsWin(wk){
   winShell('Spells',(m?m.name:CUR.characterName||'You')+(cc.length?' · '+cc.map(x=>CLS_LABEL[x.cls]+' caster level '+x.lvl).join(' · '):''),body,foot,'',480);bindClose();
   if($('sp-who'))$('sp-who').onchange=e=>spellsWin(e.target.value);
   win.querySelectorAll('[data-spm]').forEach(b=>b.onclick=()=>{const [cls,lv,nm]=b.dataset.spm.split('|');setMem(c,cls,+lv,nm,+b.dataset.d);wSave(w);spellsWin();});
+  win.querySelectorAll('[data-spk]').forEach(b=>b.onclick=()=>{const [cls,lv,nm]=b.dataset.spk.split('|');if(!bookPicks(c,cls)||inBook(c,cls,nm))return;
+    c.spells.push({name:nm,level:+lv,qty:0,cast:0,memorized:false,cls});c._bookPick[cls]=bookPicks(c,cls)-1;wSave(w);
+    logl((m?ESC(m.name)+' writes ':'You write ')+ESC(nm)+' into the spellbook.');spellsWin();});
   if($('sp-done'))$('sp-done').onclick=()=>{const mins=memList(c).reduce((s,e)=>s+(+e.level||1)*(+e.qty||0),0)*10;c.canPrepare=false;if(mins)addMinutes(CUR,mins);wSave(w);
     logl((m?ESC(m.name)+' memorizes':'You memorize')+' spells'+(mins?' ('+mins+' minutes)':'')+'.');hud();spellsWin();};
   win.querySelectorAll('[data-spc]').forEach(b=>b.onclick=()=>{const e=c.spells[+b.dataset.spc];if(!e||!left(e))return;const I=spellInfo(c,e),sel=win.querySelector('[data-spt="'+b.dataset.spc+'"]');
@@ -4294,7 +4351,7 @@ function gmWin(tab){
     if(W('gm-famtry'))W('gm-famtry').onclick=()=>{CUR.familiarTried=null;saveChar(CUR);gmLog('find familiar may be tried again.');gmWin('powers');};
     W('gm-healco').onclick=()=>{party().forEach(m=>{setAHp(m,aMax(m));m.recoverUntil=null;});saveRet();gmLog('healed your company.');hud();draw();};
     W('gm-givexp').onclick=()=>{const n=Math.max(1,Math.floor(+W('gm-xp').value||0));awardXP(n);gmLog('gave '+n.toLocaleString()+' experience.');hud();gmWin('powers');};
-    W('gm-train').onclick=()=>{CUR.levelTrained=readyLevels().join('/');CUR.level=CUR.levelTrained;saveChar(CUR);gmLog('trained you to level '+ESC(CUR.level)+'.');hud();gmWin('powers');};
+    W('gm-train').onclick=()=>{{const cl=clsList(CUR),o=trainedLevels(CUR),n=readyLevels();cl.forEach((k,i)=>addBookPick(CUR,k,Math.max(0,(+n[i]||0)-(+o[i]||0))));}CUR.levelTrained=readyLevels().join('/');CUR.level=CUR.levelTrained;saveChar(CUR);gmLog('trained you to level '+ESC(CUR.level)+'.');hud();gmWin('powers');};
     if(W('gm-win'))W('gm-win').onclick=()=>{closeWin();if(!CB)return;CB.foes.filter(fighting).forEach(f=>{f.hp=Math.min(f.hp,0);f.dead=true;f.routing=false;f.diedRound=CB.round;f.diedSeg=CB.seg;});gmLog('struck down every foe.');CB.hturn=null;endCheck();};
     if(W('gm-stop'))W('gm-stop').onclick=()=>{closeWin();if(!CB)return;CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});CB.hturn=null;gmLog('ended the fight.');endCombat();};
   }
