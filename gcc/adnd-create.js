@@ -1,4 +1,4 @@
-// adnd-create.js v0.1.1 — 2026-12-09 (class alignments from the OSRIC 3.0 Player Guide)
+// adnd-create.js v0.1.2 — 2026-12-09 (class alignments from the OSRIC 3.0 Player Guide; thieves may be neutral good)
 // Character creation as a screen of the game (adnd-game.html), built from the GM-approved mockup: five steps —
 // scores, race and class, details, outfit, review — with the character taking shape in a card on the right.
 // Rules: OSRIC 3.0 through adnd-chargen.js; the outfit is Hommlet's own smith and trader stock at their prices.
@@ -15,7 +15,7 @@
   // Alignments a class may hold (OSRIC 3.0 Player Guide ch. 3, each class's "Alignment:" line); a class not listed may take any.
   const EVIL = ['Lawful evil', 'Neutral evil', 'Chaotic evil'];
   const CLASS_ALIGN = { paladin: ['Lawful good'], ranger: ['Lawful good', 'Neutral good', 'Chaotic good'], druid: ['Neutral'], assassin: EVIL,
-    monk: ['Lawful good', 'Lawful neutral', 'Lawful evil'], thief: ['Lawful neutral', 'Neutral', 'Chaotic neutral'].concat(EVIL) };
+    monk: ['Lawful good', 'Lawful neutral', 'Lawful evil'], thief: ['Neutral good', 'Lawful neutral', 'Neutral', 'Chaotic neutral'].concat(EVIL) };
   const CLASS_INFO = {
     fighter: ['The front line: best to-hit, most hit points, any weapon or armour.', 'd10', 'Any, and shields', 'Any', '5d4 × 10 gp'],
     paladin: ['A holy warrior: a fighter\'s arms with healing hands and protection from evil.', 'd10', 'Any, and shields', 'Any', '5d4 × 10 gp'],

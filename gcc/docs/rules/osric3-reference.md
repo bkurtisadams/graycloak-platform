@@ -1784,8 +1784,6 @@ Spell descriptions are not summarised here; the game's spell data is in `engine/
 
 Readings that still need a ruling, and places the game differs from the text above:
 
-- Thief alignment: OSRIC says the alignment must include "neutral" or "evil", which allows neutral good. The
-  creation screen (`adnd-create.js`) currently allows only LN, N, CN and the evil alignments.
 - Druid shields: OSRIC says wooden shields only, treated as small shields. The game lets druids take any shield
   because wooden is not modelled.
 - Monk "pole arm": the game allows the pole arm but not the halberd.
