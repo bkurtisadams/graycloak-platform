@@ -1,3 +1,4 @@
+// adnd-chargen.js v1.4.0 - 2026-12-09 - weapon proficiencies by OSRIC 3.0 (slots, the levels that add one, penalties)
 // adnd-chargen.js v1.3.0 - 2026-12-08 - OSRIC 3.0 PG ch. 1-3: ancestry minimums refuse (never raise), classes and level
 //   limits by ancestry, class minimums checked after age, starting ages and age thresholds, the four rolling modes,
 //   multi-class builds (oldest class's age, hit points per class with fractions dropped), monk 2d4, Con 19 hit dice
@@ -136,21 +137,19 @@ function baseMoveInches(race, classes) {
   return BASE_MOVE[race] || 12;
 }
 
-// --- Weapon Proficiency (PHB p36) ---
-// initial: number of weapons proficient at 1st level
-// penalty: to-hit penalty for non-proficient weapons
-// rate: gain 1 additional proficiency every N levels above 1st
+// --- Weapon Proficiency (OSRIC 3.0 PG ch. 3, each class's own entry) ---
+// initial: weapons proficient at 1st level; penalty: to hit with any other weapon; at: the levels that add one more
 const WEAPON_PROFICIENCY = {
-  fighter:      { initial: 4, penalty: -2, rate: 3 },
-  paladin:      { initial: 3, penalty: -2, rate: 3 },
-  ranger:       { initial: 3, penalty: -2, rate: 3 },
-  cleric:       { initial: 2, penalty: -3, rate: 4 },
-  druid:        { initial: 2, penalty: -4, rate: 5 },
-  'magic-user': { initial: 1, penalty: -5, rate: 6 },
-  illusionist:  { initial: 1, penalty: -5, rate: 6 },
-  thief:        { initial: 2, penalty: -3, rate: 4 },
-  assassin:     { initial: 3, penalty: -2, rate: 4 },
-  monk:         { initial: 1, penalty: -3, rate: 2 },
+  fighter:      { initial: 4, penalty: -2, at: [3, 5, 7, 9, 11, 13, 15, 17, 19] },
+  paladin:      { initial: 3, penalty: -2, at: [5, 8, 11, 14, 17] },
+  ranger:       { initial: 3, penalty: -2, at: [5, 8, 11, 14, 17] },
+  cleric:       { initial: 2, penalty: -3, at: [4, 7, 10, 13] },
+  druid:        { initial: 2, penalty: -4, at: [4, 7, 10, 13] },
+  'magic-user': { initial: 1, penalty: -5, at: [6, 11, 16] },
+  illusionist:  { initial: 1, penalty: -5, at: [6, 11, 16] },
+  thief:        { initial: 2, penalty: -3, at: [6, 10, 14, 18] },
+  assassin:     { initial: 3, penalty: -3, at: [4, 8, 12] },
+  monk:         { initial: 1, penalty: -3, at: [3, 5, 7, 9, 11, 13] },
 };
 
 // PHB Table I — CHA NPC Reaction Adjustment (used for parley, henchmen, etc.)
@@ -167,8 +166,7 @@ function getChaReactionAdj(cha) {
 function getProficiencySlots(charClass, level) {
   const prof = WEAPON_PROFICIENCY[charClass];
   if (!prof) return 4; // fallback
-  // Initial + 1 per rate levels above 1st
-  return prof.initial + Math.floor(Math.max(0, level - 1) / prof.rate);
+  return prof.initial + prof.at.filter(l => l <= level).length;
 }
 
 // Non-proficiency penalty for a class

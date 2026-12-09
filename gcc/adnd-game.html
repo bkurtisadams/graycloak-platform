@@ -26,6 +26,31 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 .gold-btn:hover{filter:brightness(1.08)}
 .port{border-radius:50%;border:2px solid var(--gold);background:#4a3720;display:flex;align-items:center;justify-content:center;font-family:Cinzel,serif;color:var(--gold);flex-shrink:0;overflow:hidden}
 .port img{width:100%;height:100%;object-fit:cover}
+/* create */
+#create{background:var(--bg)}
+.cc-body{flex:1;min-height:0;display:flex;gap:16px;padding:16px 24px}
+.cc-pn{background:var(--panel);border:1px solid var(--brd);border-radius:4px}
+.cc-main{flex:1;min-width:0;padding:18px 20px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+.cc-side{width:330px;flex-shrink:0;padding:16px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.cc-foot{height:68px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 24px;background:#0c0a08;border-top:1px solid var(--brd)}
+.cc-foot>span{flex:1;font-size:13px;color:var(--tx3)}
+.cc-h{display:flex;align-items:baseline;gap:12px}.cc-h b{font-family:Cinzel,serif;font-size:22px}
+.cc-sc{font-family:'Alegreya SC',serif;letter-spacing:1.5px;font-size:12px;color:#c9774f}
+.cc-mu{color:var(--tx3);font-size:13px}
+.cc-ch{background:var(--chip);border:1px solid var(--brd2);border-radius:3px;color:var(--tx);text-align:left}
+.cc-ch.on{border-color:var(--gold);background:#3a2c19}
+.cc-ch.off{border-style:dashed;background:var(--panel)}
+.cc-ch.pick{box-shadow:0 0 0 2px var(--gold)}
+.cc-bt{font-size:14px;color:var(--tx);background:var(--chip);border:1px solid var(--brd);border-radius:3px;padding:10px 16px;min-height:44px}
+.cc-bt.on{border-color:var(--gold);background:#3a2c19}
+select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
+.cc-go{font-family:Cinzel,serif;font-weight:800;letter-spacing:2px;font-size:14px;color:#1b140c;background:var(--gold);border:1px solid #f6dca0;border-radius:4px;padding:10px 26px;min-height:44px}
+.cc-g{display:grid;gap:8px}
+.cc-opt{padding:9px 10px;display:flex;flex-direction:column;gap:2px;font-size:15px}.cc-opt b{font-weight:700}.cc-opt span{font-size:12px;color:var(--tx3)}
+.cc-slot{padding:10px 8px;text-align:center;display:flex;flex-direction:column;gap:4px;align-items:center}
+.cc-slot .v{font-family:Cinzel,serif;font-size:34px;font-weight:800;color:#f4ead2}.cc-slot .n{font-size:12px;color:var(--tx3);min-height:32px}
+.cc-kv{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--brd3);padding-top:7px}.cc-kv span:first-child{color:var(--tx3);font-size:13px}.cc-kv span:last-child{text-align:right}
+.cc-row{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--brd3);padding-bottom:6px}
 /* lobby */
 #lobby{background:#0f0c09}
 #lb-bg{position:absolute;inset:0;background-size:1650px 1650px;background-repeat:no-repeat;opacity:.95}
@@ -191,6 +216,20 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
   </div>
 </div>
 
+<!-- ═══ CREATE ═══ (GM-approved mockup, Dec 2026) -->
+<div class="screen" id="create">
+  <div class="topbar" style="height:60px;gap:24px;padding:0 24px">
+    <button class="btn" id="cc-lobby" style="background:transparent;border-color:transparent;color:var(--gold)">◂ Lobby</button>
+    <span class="cz" style="font-size:17px;font-weight:700;letter-spacing:2px">NEW CHARACTER</span>
+    <div id="cc-steps" style="display:flex;gap:6px;margin-left:auto"></div>
+  </div>
+  <div class="cc-body">
+    <div class="cc-pn cc-main" id="cc-main"></div>
+    <div class="cc-pn cc-side" id="cc-side"></div>
+  </div>
+  <div class="cc-foot"><span id="cc-hint"></span><button class="cc-bt" id="cc-back"></button><button class="cc-go" id="cc-next"></button></div>
+</div>
+
 <!-- ═══ WORLD ═══ -->
 <div class="screen" id="world">
   <div class="topbar">
@@ -265,6 +304,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=1e5a9f39"></script>
+<script src="adnd-chargen.js"></script>
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
@@ -287,6 +327,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
+// v0.27.0: character creation is a screen of the game (adnd-create.js; GM-approved mockup): scores, race and class,
+//         details (alignment, weapon proficiencies, a caster's first spellbook), outfit from Hommlet's stock, review.
+//         A weapon the character is not proficient with attacks at the class's OSRIC penalty.
 // v0.26.5: resting at the inn costs the dormitory's 1 sp a night (Rest a day, a week, until healed or fit); resting
 //         anywhere else is free. Waking at the inn after falling in a fight is still the innkeeper's care.
 // v0.26.4: the Welcome Wench charges the Village of Hommlet module's prices — beds (a paid bed sleeps you until first
@@ -453,7 +496,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.26.5';
+window.GCC_VERSION='adnd-game v0.27.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -623,7 +666,7 @@ async function deleteChar(c){
   try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));localStorage.removeItem('gcc-retinue-'+c._id);if(typeof ADNDWhere!=='undefined')localStorage.removeItem(ADNDWhere.key(ADNDWhere.camp(),c._id));}catch(e){}
   lbSel=null;renderLobby();
 }
-$('lb-new').onclick=()=>{location.href='adnd.html?new=1';};
+$('lb-new').onclick=()=>{if(window.ADNDCreate&&window.ADNDChargen)ADNDCreate.open();else location.href='adnd.html?new=1';};
 
 function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));}
 
@@ -1512,12 +1555,21 @@ function setWield(i){
 }
 function ammoItem(type){const re=ammoRe(type);if(!re)return null;const L=(CUR.items||[]).filter(i=>re.test(i.name||'')&&+(i.qty||1)>0);return L.find(i=>/bullet/i.test(i.name))||L[0]||null;}
 function useAmmo(it){it.qty=(+(it.qty||1))-1;if(it.qty<=0)CUR.items=CUR.items.filter(x=>x!==it);}
+// Non-proficiency (OSRIC 3.0, each class's entry): a weapon the character is not proficient with attacks at the class's
+// penalty — the least severe for a multi-class. Characters with no proficiencies recorded are left alone.
+function nonProf(c,w){
+  if(!c||!w||!w.name||!Array.isArray(c.proficiencies)||!c.proficiencies.length||!window.ADNDChargen||/^fists?$/i.test(w.name))return 0;
+  const k=x=>String(x||'').toLowerCase().trim();
+  if(c.proficiencies.some(p=>k(p)===k(w.name)))return 0;
+  return Math.max(...clsList(c).map(x=>ADNDChargen.getNonProfPenalty(x)));
+}
 function pcToHit(f,w){
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
   const parts=[];let mod=0;
   if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const rm=rangeMod(w.range,f,ME());if(rm){mod+=rm;parts.push([rm,'range']);}}
   else if(sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
   if(w.magic){mod+=w.magic;parts.push([w.magic,'magic']);}
+  {const np=nonProf(CUR,w);if(np){mod+=np;parts.push([np,'not proficient']);}}
   if(CUR&&fxOn(ME0,'bless')){mod+=1;parts.push([1,'bless']);}
   if(f.prone||(f.asleep&&w.ranged)){mod+=4;parts.push([4,f.asleep?'asleep':'on the ground']);}
   return {need:matrixNeed(classThac0(),foeAC(f)),mod,parts};
@@ -3445,22 +3497,26 @@ function shopLine(it){
   if(it.group==='mounts'&&it.wornWeight)return 'on the horse; '+it.wornWeight+' lb if you carry it';
   return [it.holds?'holds '+it.holds:'',it.burnTurns?'burns '+it.burnTurns+' turns':'',E.weightText(it)].filter(Boolean).join(' · ')||'weighs next to nothing';
 }
-function buyItem(it,p){
-  const pu=purse(CUR),cost=+(it.cost||0),price=ADNDEquipment.priceText(cost,it.plus);
-  if(!ADNDPurse.canAffordGP(pu,cost)){toast('Not enough coin.');return;}
-  setPurse(CUR,ADNDPurse.deductGP(pu,cost).purse);
+// put a bought thing on a character: weapon rows, armour and its armour class, the pack
+function grantItem(c,it){
   const cat=it.category;
-  if(cat==='weapon'||cat==='ranged'){if(!CUR.weapons)CUR.weapons=[];const w={name:it.name};if(it.speedFactor!=null)w.speed=String(it.speedFactor);if(it.damage)w.dmg=dmgExpr(it.damage);CUR.weapons.push(w);}
-  else if(cat==='armor'){CUR.acBase=it.ac;CUR.armorWorn=it.name;}
-  else if(cat==='shield'){CUR.acShieldAdj=-(it.acBonus||1);}
-  if(cat==='armor'||cat==='shield'){CUR.ac=(+(CUR.acBase||10))+(+(CUR.acDexAdj||0))+(+(CUR.acMagAdj||0))+(+(CUR.acShieldAdj||0));CUR.acShieldless=(+(CUR.acBase||10))+(+(CUR.acDexAdj||0))+(+(CUR.acMagAdj||0));CUR.acRear=(+(CUR.acBase||10))+(+(CUR.acMagAdj||0));}
-  if(!CUR.items)CUR.items=[];
-  const ex=CUR.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo')&&!it.mount&&!it.vehicle&&!it.barding);
+  if(cat==='weapon'||cat==='ranged'){if(!c.weapons)c.weapons=[];const w={name:it.name};if(it.speedFactor!=null)w.speed=String(it.speedFactor);if(it.damage)w.dmg=dmgExpr(it.damage);c.weapons.push(w);}
+  else if(cat==='armor'){c.acBase=it.ac;c.armorWorn=it.name;}
+  else if(cat==='shield'){c.acShieldAdj=-(it.acBonus||1);}
+  if(cat==='armor'||cat==='shield'){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+(+(c.acMagAdj||0));}
+  if(!c.items)c.items=[];
+  const ex=c.items.find(x=>x.name===it.name&&(cat==='supply'||cat==='ammo')&&!it.mount&&!it.vehicle&&!it.barding);
   const per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100;    // stored per unit, in coins (10 to the pound)
   if(ex)ex.qty=(+(ex.qty||1))+(it.qty||1);
   else{const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':it.barding?'barding':cat};
     if(it.mount||it.vehicle||it.barding)row._nocarry=true;     // beasts and wagons carry themselves (their loads are not worked out yet)
-    CUR.items.push(row);}
+    c.items.push(row);}
+}
+function buyItem(it,p){
+  const pu=purse(CUR),cost=+(it.cost||0),price=ADNDEquipment.priceText(cost,it.plus);
+  if(!ADNDPurse.canAffordGP(pu,cost)){toast('Not enough coin.');return;}
+  setPurse(CUR,ADNDPurse.deductGP(pu,cost).purse);
+  grantItem(CUR,it);
   saveChar(CUR);
   say('local','<div><b style="color:var(--npc)">'+ESC(p.npc||'Shopkeeper')+':</b> “'+ESC(it.name)+(it.sold?', '+ESC(it.sold):'')+' — '+ESC(price)+'. Good choice.”</div>');
   logl('Bought '+ESC(it.name)+(it.sold?' ('+ESC(it.sold)+')':'')+' for '+ESC(price)+'.');
@@ -4408,5 +4464,6 @@ async function gmJump(sc,lv){
 window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('on'))renderLobby();});
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{if($('lobby').classList.contains('on'))renderLobby();});
 </script>
+<script src="adnd-create.js"></script>
 </body>
 </html>
