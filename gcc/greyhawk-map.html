@@ -1047,7 +1047,14 @@ function gridSize(){ return { cols:GRID_COLS, rows:GRID_ROWS }; }
 
 // Fog of war config — Darlene main map is public, subhex grain is fogged.
 if (window.GCCFog){
-  window.GCCFog.init({ mapId:'greyhawk', parentFog:false, subhexFog:true });
+  // v1.29.0: what a character has explored is his own (per campaign and character); a GM with no character keeps 'greyhawk'.
+  let fogId = 'greyhawk';
+  try {
+    const pc = localStorage.getItem('gcc-active-char');
+    const cp = new URLSearchParams(location.search).get('campaign') || localStorage.getItem('gcc-adnd-camp');
+    if (pc) fogId = 'greyhawk-' + (cp || 'none') + '-' + pc;
+  } catch (e) {}
+  window.GCCFog.init({ mapId:fogId, parentFog:false, subhexFog:true });
 }
 
 // new
@@ -2742,6 +2749,8 @@ function buildSubhexLayer(){
   const cells = SD.cellsInAxialBbox(bbox);
   const R = SD.SUB_R, terrCache = new Map();
   const featG = document.createElementNS(ns, 'g');
+  // v1.29.0: unexplored ground shows what the 30-mile map shows — the hex's own terrain under a pale veil, no sites.
+  let veil = '';
   // v1.18.0: painted as country (gcc-world-map.js buildSubhex v0.4.0) — areas of terrain, symbols sized by the zoom.
   const art = [];
   for (const c of cells){
@@ -2753,11 +2762,12 @@ function buildSubhexLayer(){
     const sub = SD.getSubhex(c.Q, c.R, pt);
     const fogged = !!(window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(c.Q, c.R));
     const ctr = SD.subhexSvgCenter(c.Q, c.R), st = mapToStage(ctr.x, ctr.y);
-    art.push({ x: st.x, y: st.y, t: sub.terrain, Q: c.Q, R: c.R, fog: fogged });
-    if (fogged) continue;
+    art.push({ x: st.x, y: st.y, t: fogged ? pt : sub.terrain, Q: c.Q, R: c.R, fog: false, veiled: fogged });
+    if (fogged){ if (pt && !String(pt).startsWith('water')) veil += subhexHexD(st.x, st.y, R * 1.02); continue; }
     if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
   }
   next.appendChild(GCCWorldMap.buildSubhex(art, R, { zoom: state.zoom }));
+  if (veil){ const vp = document.createElementNS(ns, 'path'); vp.setAttribute('d', veil); vp.setAttribute('fill', '#efe6c6'); vp.setAttribute('fill-opacity', '.5'); next.appendChild(vp); }
   subhexArt = art;
   // v1.19.0: the full subhex grid only while the Map Editor is open; in play the grid is drawn inside the party's
   // reach (drawPartyReach).
@@ -2803,8 +2813,9 @@ function footNodes(a, b){ const d = GCCSubhexTravel.dist(a, b); return Math.min(
 function onFoot(){ return document.body.classList.contains('phud') || ((state.travelProfile || DEFAULT_TRAVEL_PROFILE).mode || 'foot') === 'foot'; }
 function subDestName(Q, R, t){
   const SD = window.GCCSubhexData, o = SD.ownerOf(Q, R), dflt = defaultPartySub(o.col, o.row);
-  const ov = SD.peekOverride ? SD.peekOverride(Q, R) : null, fname = ov && ov.feature && ov.feature.name;
   const hname = GHMapHost.hexName(o.col, o.row), tl = TERRAIN[t] || {};
+  if (subhexFogged(Q, R)) return dflt && dflt.Q === Q && dflt.R === R ? hname : `unexplored country near ${hname}`;
+  const ov = SD.peekOverride ? SD.peekOverride(Q, R) : null, fname = ov && ov.feature && ov.feature.name;
   return fname || (dflt && dflt.Q === Q && dflt.R === R ? hname : `the ${String(tl.label || t || 'country').toLowerCase()} near ${hname}`);
 }
 let subhexDest = null, hexDest = null, partyCardOn = false, ruler = null;
@@ -2866,7 +2877,6 @@ function openDestAt(cx, cy){
     const c = SD.svgToAxial(m.x, m.y), o = SD.ownerOf(c.Q, c.R);
     if (c.Q === p.Q && c.R === p.R) return openPartyCard();
     if (!o) return hit ? openHexDest(hit.col, hit.row) : false;
-    if (subhexFogged(c.Q, c.R)){ clearSubhexDest(); showToast('That ground is not known yet'); return true; }
     return walk(c, o) || openHexDest(o.col, o.row);
   }
   if (!hit) return false;
@@ -2992,7 +3002,8 @@ function drawSubhexDest(){
   const runs = [];
   for (let i = 1; i < rt.cells.length; i++){ const c = rt.cells[i], key = c.road ? 'road' : c.t; if (runs.length && runs[runs.length - 1].key === key) runs[runs.length - 1].n++; else runs.push({ key, n: 1 }); }
   const name = r => { if (r.key === 'road') return 'on the road'; const t = TERRAIN[r.key] || {}; return `of ${String(t.label || r.key).toLowerCase()}` + (t.difficulty && t.difficulty !== 'normal' ? ` (${String(t.difficulty).replace('_', ' ')})` : ''); };
-  const way = runs.slice(0, 3).map(r => `${r.n * T.SUB_MILES} mi ${name(r)}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
+  const unknown = rt.cells.some(c => subhexFogged(c.Q, c.R));
+  const way = unknown ? 'Part of the way is unexplored country.' : runs.slice(0, 3).map(r => `${r.n * T.SUB_MILES} mi ${name(r)}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
   let checks = 0; plan.days.forEach(dd => dd.checks.forEach(ch => { if (ch.made) checks++; }));
   card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q, subhexDest.R, rt.cells[rt.cells.length - 1].t)))}</b><div>${rt.miles} miles · ${arriveText(plan)}</div><div>${rcEsc(way)}</div>`
     + `<div>${checks} encounter check${checks === 1 ? '' : 's'} on the way${nights ? `, ${nights} night${nights === 1 ? '' : 's'} camped` : ''}</div>`
@@ -3063,7 +3074,6 @@ function rulerMeasure(cx, cy){
     const o = SD.ownerOf(c.Q, c.R);
     if (c.Q === p.Q && c.R === p.R) res = { key, self: true };
     else if (!o) res = { key, msg: 'Off the map' };
-    else if (subhexFogged(c.Q, c.R)) res = { key, msg: 'Not known yet' };
     else {
       const rt = hexDistance(state.partyCol, state.partyRow, o.col, o.row) <= RULER_SUB_HEXES ? T.route(p, c, { move: partyMoveRate(), maxNodes: 120000 }) : null;
       if (rt && rt.cells.length >= 2){
@@ -3444,6 +3454,7 @@ function syncGmBar(){
   const st = window.GCCMapLayers && GCCMapLayers.getStatus ? GCCMapLayers.getStatus() : null;
   if (st && st.signedIn){ gm = !!st.isGM; try { localStorage.setItem('gh-is-gm', gm ? '1' : '0'); } catch(e){} }
   document.body.classList.toggle('gh-gm', gm);
+  if (window.GCCFog && GCCFog.setPlayerView) GCCFog.setPlayerView(!gm);
   if (!gm) closeGmMenu();
 }
 function closeGmMenu(){
@@ -3454,7 +3465,7 @@ function gmMenuAction(id){
   if (id === 'fog-preview'){
     if (!window.GCCFog) return showToast('Fog of war is not loaded');
     GCCFog.togglePreview();
-    showToast(GCCFog.isPreview() ? 'Showing the map as players see it (fogged subhexes darkened)' : 'Fog preview off');
+    showToast(GCCFog.isPreview() ? 'Showing the map as players see it (unexplored ground veiled)' : 'Fog preview off');
     scheduleSubhexLayer();
     return;
   }
@@ -7019,6 +7030,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.29.0 (2026-12-09): fog of war for players — anyone who is not the GM sees unexplored 3-mile ground as the 30-mile
+     map shows it (the hex's terrain under a pale veil, no sites); the party lifts it a subhex around itself as it
+     goes; unexplored ground can be walked into; what is explored is kept per campaign and character (gcc-fog.js v0.4.0). -->
 <!-- v1.28.0 (2026-12-09): one way of travelling on foot — a click at any scale, however far, lays the way over the
      3-mile ground and the party marches it subhex by subhex (the 30-mile planner stays for ships, flying and places
      no walk reaches); the destination card names the place; the ruler measures the real way out to six hexes. -->
@@ -7059,7 +7073,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.28.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.29.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

@@ -1,4 +1,7 @@
-// gcc-fog.js v0.3.0 — 2026-05-03
+// gcc-fog.js v0.4.0 — 2026-12-09
+// v0.4.0: player view. setPlayerView(true) fogs unrevealed cells without the GM's preview switch — the page turns it
+// on for anyone who is not the GM. shouldFog* answer true when the preview or the player view is on.
+// v0.3.0 — 2026-05-03
 // v0.3.0: surface save errors. Previously the save() catch was empty
 // — quota errors silently dropped, in-memory revealed-Set state could
 // diverge from localStorage. Now logs to console.error and dispatches
@@ -147,14 +150,21 @@
 
   // shouldFog* — convenience for renderers. true iff the grain is fogged
   // by config AND the GM is in preview mode AND the cell is unrevealed.
+  let playerView = false;
+  function setPlayerView(on){
+    on = !!on; if (on === playerView) return;
+    playerView = on;
+    try { window.dispatchEvent(new CustomEvent('gcc-fog-changed')); } catch(e){}
+  }
+  function isPlayerView(){ return playerView; }
   function shouldFogSubhex(Q, R){
     if (!CONFIG.subhexFog) return false;
-    if (!previewMode) return false;
+    if (!previewMode && !playerView) return false;
     return !revealedSubhexes.has(subhexKey(Q, R));
   }
   function shouldFogParent(col, row){
     if (!CONFIG.parentFog) return false;
-    if (!previewMode) return false;
+    if (!previewMode && !playerView) return false;
     return !revealedParents.has(parentKey(col, row));
   }
 
@@ -403,7 +413,7 @@
   window.GCCFog = {
     SCHEMA_VERSION,
     init, setConfig, config,
-    isPreview, setPreview, togglePreview,
+    isPreview, setPreview, togglePreview, setPlayerView, isPlayerView,
     shouldFogSubhex, shouldFogParent,
     parentKey, subhexKey, parseParentKey, parseSubhexKey,
     isSubhexRevealed, revealSubhex, hideSubhex,
