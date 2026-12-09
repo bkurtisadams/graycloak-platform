@@ -1,4 +1,6 @@
-// adnd-party-hud.js v0.3.2 — 2026-12-08
+// adnd-party-hud.js v0.3.3 — 2026-12-08
+// v0.3.3: the map's party card and destination cards — cardInfo (who is in the party, the date), act (the bar's
+//         actions from the card) and planTo (the leader plans a route to a clicked hex).
 // v0.3.2: Travel here on the map's subhex card — the leader's page sets the party marching to a 3-mile subhex
 //         (travelSub); the party's record of the journey carries the subhex so Go on picks it up again.
 // v0.3.1: the Map scale switch has three steps — World · 30 mi, Region, Local · 3 mi (fitted to a day's march).
@@ -941,6 +943,25 @@ body.phud #phud-sheet.on { display:flex; }
       (party.roster || []).forEach(id => { const c = cards[id]; if (id !== charId && c && (c.ready || c.wait)) P().clearReady(campId, partyId, id).catch(() => {}); });
       const j = H.journey();
       say('The party set off for ' + (j && j.toName ? j.toName : 'a place nearby') + '.', 'note');
+      return true;
+    },
+    cardInfo(){
+      if (!party) return null;
+      const roster = party.roster || [], a = abs(), j = party.journey;
+      return {
+        title: (amLeader() ? 'Your' : leaderName() + "'s") + ' party', leader: amLeader(),
+        date: a != null ? P().dateText(a) + ' · ' + P().partOfDay(a) : '',
+        members: roster.map(id => { const c = cards[id] || {}; return { name: c.name || 'Someone', cls: clsText(c.cls, c.level), hp: c.hp, hpMax: c.hpMax, lead: id === leaderId() }; }),
+        followers: P().followerRows(cards, roster).map(r => ({ name: r.name, count: r.count, role: r.type === 'henchman' ? r.role : r.roleLine })),
+        journey: j ? { toName: j.toName, day: j.day } : null,
+      };
+    },
+    act(b, v){ return bar(b, v); },
+    planTo(c, r){
+      if (!party || !H) return false;
+      if (!amLeader()){ H.toast('Only the party leader plans the route.'); return false; }
+      if (party.journey){ H.toast('The party is already on the road.'); return false; }
+      H.planJourney(c, r, Math.max(abs() || 0, myClock() || 0), slowest());
       return true;
     },
     inParty: () => !!partyId,

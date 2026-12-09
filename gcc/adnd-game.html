@@ -287,6 +287,9 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
+// v0.26.2: a first-level magic-user or illusionist enters the world with a first spellbook (Read Magic plus one attack,
+//         one defence and one utility spell; three first-level spells for an illusionist); a fight left by closing or
+//         reloading the page is still on when you come back (no fresh surprise roll, no walking away).
 // v0.26.1: fight distances are worked from the map's own feet per square (encounter distance, who joins a fight, spell
 //         ranges and areas, foe bow range, the feet shown in the target frame) instead of assuming 5 ft squares.
 // adnd-game.html v0.26.0 — 2026-12-08
@@ -443,7 +446,7 @@ a{color:var(--gold);text-decoration:none}a:hover{color:#f3cf86}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.26.1';
+window.GCC_VERSION='adnd-game v0.26.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1598,20 +1601,23 @@ function tinyFull(f,t){if(!isTiny(f))return false;
   CB.tiny.n[k]=(CB.tiny.n[k]||0)+1;return false;}
 const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
 // ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
+const fightKey=()=>'gcc-fight-'+(CUR&&CUR._id);
 function startCombat(g,pick){
-  if(CB)return;if(SCOUT_PICK)scoutToggle();cancelAnimationFrame(walking);path=[];closeWin();snapParty();
+  if(CB)return;const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();cancelAnimationFrame(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
-  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?dist(f,ME())<=reach&&(g.preset||canCome(f)):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length)return;
+  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
+  if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id});
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
     allies:party().filter(a=>fitToFight(a)&&okPos(a)).map(defM),pchecks:0};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
-  const intro=again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
+  const intro=resume?'The fight is still on.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
   // a road encounter (adnd-road.js) has already rolled surprise and placed the foes at the encounter distance
-  if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
+  if(resume)CB.sur={pc:0,foe:0,base:0};
+  else if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
   const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,foeBase=rf<=2?rf:0,pcS=Math.max(0,pcBase-dx);
@@ -1622,7 +1628,7 @@ function startCombat(g,pick){
     (foeBase?'They are surprised for '+foeBase+' segment'+(foeBase>1?'s':'')+'. ':'')+(!pcS&&!foeBase?'Neither side is surprised.':''));
   placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
   }
-  CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;
+  CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;if(!resume)saveFoes();
   const sv=[CB.sur.pc].concat(CB.allies.map(surOf)),segs=Math.max(CB.sur.foe,...sv);CB.surMax=segs;
   {const quick=CB.allies.filter(a=>surOf(a)<(CB.sur.base||0));if(quick.length)sys('Dexterity: '+quick.map(a=>ESC(aFirst(a))+' is surprised for '+surOf(a)).join(', ')+'.');}
   if(segs&&(Math.min(...sv)<segs||CB.sur.foe<segs)){CB.inSurprise=true;CB.sseg=0;nextSurpriseSeg();}else newRound();
@@ -2245,7 +2251,7 @@ function restDays(n){
     if(s>=28&&hp<mx){gained+=mx-hp;hp=mx;}}
   addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);restAllies(n);return gained;
 }
-function endCombat(){if(!CB)return;settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
+function endCombat(){if(!CB)return;try{localStorage.removeItem(fightKey());}catch(e){}settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
   if(SC==='road'&&window.ADNDRoad)setTimeout(()=>ADNDRoad.afterCombat(),300);}
 // ── combat display ──
 function renderInit(){
@@ -3708,6 +3714,11 @@ async function enterWorld(id){
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
   resize();hud();renderFeed();
   PTY.char=null;ptyCheck();henchLoad();
+  ensurePcBook(CUR);
+  // a fight left by closing or reloading the page is still on
+  {const fk=lj(fightKey()),g=fk&&fk.sc===sc&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
+   if(g)setTimeout(()=>{if(!CB&&CUR===c&&curHp()>0){g._resume=true;startCombat(g);}},500);
+   else if(fk)try{localStorage.removeItem(fightKey());}catch(e){}}
 }
 
 // ═══ SPELLS (OSRIC 3.0 PG ch. 5 spell lists, ch. 6 casting in combat) ═══
@@ -3724,7 +3735,7 @@ async function enterWorld(id){
 // turned undead flee for 3d4 rounds and count as driven off if they get out of sight; a magic-user henchman's
 // spellbook is Read Magic plus one attack, one defence and one utility spell; memorizing costs 10 minutes a spell level.
 let SPB=null;
-import('./engine/src/spells.js').then(m=>{SPB=m.BattlesystemSpells;}).catch(e=>console.warn('spell catalog did not load',e));
+import('./engine/src/spells.js').then(m=>{SPB=m.BattlesystemSpells;if(CUR&&S)ensurePcBook(CUR);}).catch(e=>console.warn('spell catalog did not load',e));
 const TRAD={Cleric:'cleric',Druid:'druid','Magic-User':'magic-user',Illusionist:'illusionist'};
 const CLS_LABEL={cleric:'Cleric',druid:'Druid','magic-user':'Magic-user',illusionist:'Illusionist'};
 const BOOK_CLS=new Set(['magic-user','illusionist']);   // spells from a spellbook; clerics and druids pray for any on their list
@@ -3771,6 +3782,23 @@ function knownSpells(c,cls,lv){
 function spellsRested(c){if(!c)return;(c.spells||[]).forEach(e=>{e.cast=0;});c.canPrepare=true;}
 function restSpells(){spellsRested(CUR);if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;party().forEach(m=>{if(m.kind==='henchman')spellsRested(m.ch);});saveChar(CUR);saveRet();}
 function endPrepare(){if(CUR)CUR.canPrepare=false;party().forEach(m=>{if(m.kind==='henchman')m.ch.canPrepare=false;});}
+// a first-level magic-user's or illusionist's first spellbook, as for a magic-user henchman
+function ensurePcBook(c){
+  if(!c||c._bookInit||!SPB||!RULES)return;
+  const cc=casterClasses(c);if(!c.spells)c.spells=[];
+  const pick=a=>a[Math.floor(Math.random()*a.length)],got=[];
+  cc.forEach(x=>{
+    if(!BOOK_CLS.has(x.cls)||x.lvl!==1||c.spells.some(e=>e&&e.name&&spellCls(c,e)===x.cls))return;
+    let names;
+    if(x.cls==='magic-user')names=['Read Magic',pick(['Magic Missile','Sleep','Burning Hands','Charm Person']),pick(['Shield','Protection From Evil']),pick(['Light','Detect Magic'])];
+    else{const pool=listNames('illusionist',1).slice();names=[];while(names.length<3&&pool.length)names.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);}
+    names.forEach(n=>{c.spells.push({name:n,level:1,qty:0,cast:0,memorized:false,cls:x.cls});got.push(n);});
+  });
+  c._bookInit=true;
+  if(!got.length)return;
+  c.canPrepare=true;saveChar(c);
+  if(c===CUR&&FEED.local)nar('Your spellbook holds '+got.slice(0,-1).join(', ')+' and '+got[got.length-1]+'. Open Spells (B) to choose what to memorize.');
+}
 // a henchman's first spellbook and memorized spells
 function ensureHenchSpells(m){
   if(!m||m.kind!=='henchman'||m.ch._spellsInit||!SPB||!RULES)return;
@@ -3938,7 +3966,7 @@ function turnUndead(w){
 // ── the Spells window (B): what is memorized, preparing after rest, casting outside a fight ──
 let SPW='pc';
 function spellsWin(wk){
-  if(!CUR)return;$('w-menu').classList.remove('on');SPW=wk||SPW;
+  if(!CUR)return;ensurePcBook(CUR);$('w-menu').classList.remove('on');SPW=wk||SPW;
   const hs=party().filter(m=>m.kind==='henchman'),m=SPW==='pc'?null:hs.find(x=>String(x.id)===String(SPW));if(!m)SPW='pc';
   const w=m||ME0,c=m?m.ch:CUR;if(m)ensureHenchSpells(m);
   if(!SPB||!RULES){winShell('Spells','Loading the spell lists…','<div class="empty">One moment — the spell lists are still loading. Try again.</div>','<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',460);bindClose();return;}

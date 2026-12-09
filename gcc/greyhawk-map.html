@@ -71,7 +71,6 @@
   #mode-label[hidden] { display:none; }
   #opacity-wrap { display:none !important; }
   body.gh-legend-off #legend { display:none; }
-  body.gh-legend-off #reach-legend { left:12px; }
   #mode-label { font-family:'Cinzel',serif; font-size:10px; letter-spacing:.1em; color:var(--gold); padding:3px 9px; border:1px solid var(--gold); border-radius:2px; background:rgba(200,148,26,.08); white-space:nowrap; flex-shrink:0; }
 
   /* MAP */
@@ -237,14 +236,15 @@
   #reach-card .rc-go { height:44px; border:0; background:#e0b454; color:#241c12; font-size:13px; }
   #reach-card .rc-go:hover { background:#edc674; }
   #reach-card .rc-x { position:absolute; top:4px; right:4px; width:28px; height:28px; margin:0; border:0; font-size:16px; color:#d6caa9; }
-  body.phud #reach-card .rc-hex { display:none; }
-  #reach-legend { position:fixed; left:150px; bottom:52px; z-index:60; flex-direction:column; gap:7px; padding:10px 14px; background:rgba(36,28,18,.92); border-radius:6px; font:500 12px Inter,system-ui,sans-serif; color:#f1e6c8; pointer-events:none; }
-  body.phud #reach-legend { left:16px; bottom:170px; }
-  #reach-legend > div { display:flex; align-items:center; gap:10px; }
-  #reach-legend span { width:28px; flex:none; }
-  #reach-legend .rl-mid { border-top:2px dashed #e0b454; }
-  #reach-legend .rl-night { border-top:3px solid #e0b454; }
-  #reach-legend .rl-dot { text-align:center; letter-spacing:6px; line-height:6px; }
+  #reach-card .rc-hex { display:none; }
+  body.gh-gm:not(.phud) #reach-card .rc-hex { display:block; }
+  #reach-card.rc-wide { width:260px; }
+  #reach-card .rc-sub { font-size:11px; color:#a8977a; }
+  #reach-card .rc-mem { display:flex; gap:8px; align-items:baseline; padding:3px 0; border-top:1px solid rgba(107,82,48,.5); }
+  #reach-card .rc-mem span:first-child { flex:1; color:#f1e6c8; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #reach-card .rc-mem span { font-size:11px; white-space:nowrap; }
+  #ruler-tag { position:fixed; z-index:140; display:none; padding:5px 9px; border-radius:4px; background:#241c12; border:1px solid #6b5230; color:#f1e6c8; font:600 12px Inter,system-ui,sans-serif; white-space:nowrap; pointer-events:none; box-shadow:0 2px 6px rgba(0,0,0,.4); }
+  #ruler-tag.late { border-color:#b3261e; color:#ffb4a8; }
   #legend { position:fixed; bottom:52px; left:12px; background:var(--panel-bg); border:1px solid var(--panel-border); padding:9px 13px; z-index:50; border-radius:2px; }
   #legend h3 { font-family:'Cinzel',serif; font-size:9px; letter-spacing:.12em; color:var(--gold); margin-bottom:7px; text-transform:uppercase; }
   .legend-item { display:flex; align-items:center; gap:6px; margin-bottom:4px; font-size:11px; color:var(--parchment-light); }
@@ -654,12 +654,8 @@
   <button class="tb-btn" id="btn-panel-toggle">Party ▸</button>
 </div>
 
-<div id="reach-legend" style="display:none">
-  <div><span class="rl-mid"></span>Reached by midday</div>
-  <div><span class="rl-night"></span>Reached by nightfall</div>
-  <div id="reach-legend-far"><span class="rl-dot">···</span>Beyond today, still selectable</div>
-</div>
-<div id="reach-card" role="dialog" aria-label="Way to the chosen subhex"></div>
+<div id="reach-card" role="dialog" aria-label="Map card"></div>
+<div id="ruler-tag" role="status"></div>
 <div id="map-wrap">
   <div id="map-stage">
     <img id="map-img" src="greyhawk-map.jpg" alt="World of Greyhawk">
@@ -2785,7 +2781,6 @@ function buildSubhexLayer(){
 function setSubhexLocal(on){
   document.body.classList.toggle('subhex-local', !!on);
   if (on) document.body.style.setProperty('--iz', (1 / Math.max(.5, state.zoom)).toFixed(4));
-  else clearSubhexDest();
 }
 // The zoom that fits a day's march (the reach by nightfall, plus a margin) in the map window.
 function localFitZoom(){
@@ -2797,63 +2792,198 @@ function localFitZoom(){
   const pad = SD.SUB_R * 4;
   return Math.max(6, Math.min(SUBHEX_MAX_ZOOM, w.clientWidth / 2 / (dx + pad), w.clientHeight / 2 / (dy + pad)));
 }
-// A chosen subhex on the Local scale: the way there drawn on the map, and a card with the miles, the arrival and the
-// encounter checks on the way (gcc-subhex-travel.js works them out).
-let subhexDest = null;
+// v1.26.0: one click rule at every zoom. A click on the party opens the party card; a click anywhere else opens a
+// destination card — the way there subhex by subhex when it is near, the 30-mile journey planner when it is far.
+// Dragging from the party is a ruler: miles and arrival as you pull, red past today's march.
+const SUB_DEST_HEXES = 2;
+let subhexDest = null, hexDest = null, partyCardOn = false, ruler = null;
 function clearSubhexDest(){
-  subhexDest = null;
+  subhexDest = null; partyCardOn = false;
+  if (hexDest){ document.getElementById(`hex-${hexDest.col}-${hexDest.row}`)?.classList.remove('selected'); hexDest = null; }
   const g = document.getElementById('party-dest'); if (g) g.remove();
   const card = document.getElementById('reach-card'); if (card) card.style.display = 'none';
 }
-function pickSubhexDest(ev){
-  const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
-  if (!T || !p || !SD) return false;
-  const m = screenToMap(ev.clientX, ev.clientY), c = SD.svgToAxial(m.x, m.y);
-  if (c.Q === p.Q && c.R === p.R){ clearSubhexDest(); return true; }
-  if (window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(c.Q, c.R)){ clearSubhexDest(); showToast('That ground is not known yet'); return true; }
-  const rt = T.route(p, c, { move: partyMoveRate(), maxNodes: 60000 });
-  if (!rt || rt.cells.length < 2){ clearSubhexDest(); showToast('No way there on foot'); return true; }
-  subhexDest = { Q: c.Q, R: c.R, rt };
+function mapPlayFree(){ return !window.GHPick && !state.moveMode && !state.imgAlignMode && !document.body.classList.contains('he-editing'); }
+function journeyBusy(){ return !!(state.journey && ['planning', 'active', 'paused'].includes(state.journey.status)); }
+function partyStagePos(){
+  if (subhexShown){ const p = partySubStage(); if (p) return p; }
+  const m = hexCenterDisplay(state.partyCol, state.partyRow);
+  return mapToStage(m.x, m.y);
+}
+function stageToScreen(s){
+  const w = document.getElementById('map-wrap').getBoundingClientRect();
+  return { x: w.left + state.panX + s.x * state.zoom, y: w.top + state.panY + s.y * state.zoom };
+}
+function onPartyDot(ev){
+  const s = stageToScreen(partyStagePos());
+  return Math.hypot(ev.clientX - s.x, ev.clientY - s.y) <= Math.max(18, (subhexShown ? 8 : 9 * state.zoom) + 6);
+}
+function centreOnParty(){
+  const s = partyStagePos(), w = document.getElementById('map-wrap');
+  state.panX = w.clientWidth / 2 - s.x * state.zoom; state.panY = w.clientHeight / 2 - s.y * state.zoom;
+  clampPan(); applyTransform();
+}
+function subhexFogged(Q, R){ return !!(window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(Q, R)); }
+// Straight-line days to a 30-mile hex at the party's rate (null when the straight way is blocked).
+function hexDaysTo(col, row){
+  const prof = Object.assign({}, state.travelProfile || DEFAULT_TRAVEL_PROFILE);
+  if (prof.mode === 'foot') prof.partyMove = partyMoveRate();
+  try { const tl = buildJourneyTimeline(hexLine(state.partyCol, state.partyRow, col, row), prof); return tl && tl.length ? tl[tl.length - 1].endDay : null; } catch (e) { return null; }
+}
+function arriveText(plan){ return plan.arrive.day === 1 ? (plan.arrive.half === 'morning' ? 'by midday' : 'by nightfall') : `day ${plan.arrive.day}, ${plan.arrive.half}`; }
+function daysText(d){ const n = Math.max(1, Math.ceil(d - 1e-6)); return `about ${n} day${n === 1 ? '' : 's'}`; }
+function openPartyCard(){ clearSubhexDest(); partyCardOn = true; drawSubhexDest(); return true; }
+function openHexDest(col, row){
+  if (col === state.partyCol && row === state.partyRow){ clearSubhexDest(); showToast('No way there on foot'); return true; }
+  clearSubhexDest();
+  hexDest = { col, row };
+  document.getElementById(`hex-${col}-${row}`)?.classList.add('selected');
   drawSubhexDest();
   return true;
+}
+function openDestAt(cx, cy){
+  const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
+  const m = screenToMap(cx, cy), hit = mapToHex(m.x, m.y);
+  if (onPartyDot({ clientX: cx, clientY: cy })) return openPartyCard();
+  if (subhexShown && T && p && SD){
+    const c = SD.svgToAxial(m.x, m.y), o = SD.ownerOf(c.Q, c.R);
+    if (c.Q === p.Q && c.R === p.R) return openPartyCard();
+    if (!o) return hit ? openHexDest(hit.col, hit.row) : false;
+    if (subhexFogged(c.Q, c.R)){ clearSubhexDest(); showToast('That ground is not known yet'); return true; }
+    if (hexDistance(state.partyCol, state.partyRow, o.col, o.row) <= SUB_DEST_HEXES){
+      const rt = T.route(p, c, { move: partyMoveRate(), maxNodes: 60000 });
+      if (rt && rt.cells.length >= 2){ clearSubhexDest(); subhexDest = { Q: c.Q, R: c.R, rt }; drawSubhexDest(); return true; }
+    }
+    return openHexDest(o.col, o.row);
+  }
+  if (!hit) return false;
+  if (hit.col === state.partyCol && hit.row === state.partyRow) return openPartyCard();
+  return openHexDest(hit.col, hit.row);
+}
+function enterPlaceFromMap(scene){
+  const id = activePcId(); if (!id) return showToast('Choose a character first');
+  try {
+    localStorage.setItem('gcc-where-' + id, scene);
+    if (typeof ADNDWhere !== 'undefined') ADNDWhere.setScene(id, scene, null);
+    localStorage.removeItem('gcc-scenepos-' + scene + '-' + id);
+  } catch (e) {}
+  location.href = TOWN_SCENES.href;
+}
+const rcEsc = t => String(t == null ? '' : t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+function renderPartyCard(card){
+  const SD = window.GCCSubhexData, p = partySub(), col = state.partyCol, row = state.partyRow;
+  const phud = document.body.classList.contains('phud');
+  const info = phud && window.GHPartyHUD && GHPartyHUD.cardInfo ? GHPartyHUD.cardInfo() : null;
+  const pc = GHMapHost.activePC();
+  const title = info ? info.title : (pc && pc.characterName) || 'The party';
+  let place = GHMapHost.hexName(col, row), ground = (TERRAIN[getHexTerrain(col, row)] || {}).label || '';
+  if (p && SD){
+    const sh = SD.getSubhex(p.Q, p.R, getHexTerrain(col, row));
+    ground = (TERRAIN[sh.terrain] || {}).label || ground;
+    if (sh.feature && sh.feature.name) place = sh.feature.name; else if (partyAway()) place = 'Near ' + place;
+  }
+  const j = state.journey && (state.journey.status === 'active' || state.journey.status === 'paused') ? state.journey : null;
+  const pj = info && info.journey;
+  const when = info && info.date ? info.date : j && j.currentDate ? ghDateLabel(j.currentDate) + ' · ' + timeOfDayLabel(j.currentTimeOfDay) : '';
+  const status = j ? `On the road to ${j.sub ? j.sub.toName : GHMapHost.hexName(j.destination.col, j.destination.row)} · day ${(j.currentDay || 0) + 1}${j.status === 'paused' ? ' · halted' : ''}`
+    : pj ? `On the road to ${pj.toName || 'the destination'} · day ${pj.day || 1}` : 'Not under way';
+  const leads = !info || info.leader;
+  let h = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(title)}</b>`
+    + `<div>${rcEsc(place)}${ground ? ' · ' + rcEsc(String(ground).toLowerCase()) : ''}</div>`
+    + (when ? `<div>${rcEsc(when)}</div>` : '') + `<div class="rc-sub">${rcEsc(status)}</div>`;
+  if (info){
+    h += '<div>';
+    info.members.forEach(mb => { h += `<div class="rc-mem"><span>${rcEsc(mb.name)}${mb.lead ? ' ♛' : ''}</span><span>${rcEsc(mb.cls)}</span><span>${Number.isFinite(+mb.hp) && mb.hp !== '' ? rcEsc(mb.hp) : '—'}/${rcEsc(mb.hpMax || '—')} hp</span></div>`; });
+    info.followers.forEach(f => { h += `<div class="rc-mem"><span>${rcEsc(f.count > 1 ? f.count + ' × ' + f.name : f.name)}</span><span>${rcEsc(f.role || '')}</span></div>`; });
+    h += '</div>';
+  }
+  if (j || pj){
+    if (j) h += `<button type="button" data-rc="log">Journey log</button>`;
+    if (leads) h += `<button type="button" data-rc="halt">Halt here</button>`;
+  } else {
+    if (phud || activePcId()) GHMapHost.places(col, row).forEach(pl => { h += `<button type="button" class="rc-go" data-rc="enter" data-v="${rcEsc(pl.scene)}">Enter ${rcEsc(pl.name)}</button>`; });
+    if (info && info.leader) h += `<button type="button" data-rc="camp">Make camp</button>`;
+  }
+  h += `<button type="button" data-rc="centre">Centre on party</button><button type="button" class="rc-hex" data-rc="hex">Hex details</button>`;
+  card.classList.toggle('rc-wide', !!info);
+  card.innerHTML = h;
+  card.querySelector('.rc-x').onclick = () => clearSubhexDest();
+  card.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => {
+    const a = b.dataset.rc, v = b.dataset.v;
+    if (a === 'centre'){ centreOnParty(); return; }
+    if (a === 'hex'){ clearSubhexDest(); onHexClick(col, row); return; }
+    if (a === 'log'){ clearSubhexDest(); showJourneyLog(); return; }
+    clearSubhexDest();
+    if (info && window.GHPartyHUD && GHPartyHUD.act){ GHPartyHUD.act(a, v); return; }
+    if (a === 'halt'){ abortJourney(); refreshJourneyOverlay(); }
+    else if (a === 'enter') enterPlaceFromMap(v);
+  });
+}
+function renderHexCard(card){
+  card.classList.remove('rc-wide');
+  const { col, row } = hexDest, hexes = hexDistance(state.partyCol, state.partyRow, col, row), d = hexDaysTo(col, row);
+  const t = TERRAIN[getHexTerrain(col, row)] || {}, region = getRegion(col, row);
+  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(GHMapHost.hexName(col, row))}</b>`
+    + `<div>${hexes * HEX_MILES} miles · ${d ? daysText(d) : 'no straight way on foot'}</div>`
+    + `<div class="rc-sub">${rcEsc(t.label || '')}${region && region !== 'Unknown Reaches' ? ' · ' + rcEsc(region) : ''}</div>`
+    + `<button type="button" class="rc-go">Plan the journey</button><button type="button" class="rc-hex">Hex details</button>`;
+  card.querySelector('.rc-x').onclick = () => clearSubhexDest();
+  card.querySelector('.rc-go').onclick = () => {
+    clearSubhexDest();
+    if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.planTo){ GHPartyHUD.planTo(col, row); return; }
+    openJourneyPlanner(col, row);
+  };
+  card.querySelector('.rc-hex').onclick = () => { clearSubhexDest(); onHexClick(col, row); };
 }
 function drawSubhexDest(){
   const old = document.getElementById('party-dest'); if (old) old.remove();
   const card = document.getElementById('reach-card');
+  if (document.body.classList.contains('he-editing')){ if (card) card.style.display = 'none'; return; }
   const live = state.journey && state.journey.sub && (state.journey.status === 'active' || state.journey.status === 'paused') ? state.journey.sub : null;
-  if (!subhexDest && live) subhexDest = { Q: live.to.Q, R: live.to.R, rt: { cells: live.cells }, travelling: true };
-  if (!subhexDest || !document.body.classList.contains('subhex-local') || document.body.classList.contains('he-editing')){ if (card) card.style.display = 'none'; return; }
-  const T = subhexTravel(), SD = window.GCCSubhexData, svg = document.getElementById('hex-svg'), rt = subhexDest.rt;
-  const ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom), R = SD.SUB_R;
-  const pts = rt.cells.map(c => { const q = SD.subhexSvgCenter(c.Q, c.R); return mapToStage(q.x, q.y); });
-  const d = pts.map((q, i) => (i ? 'L' : 'M') + q.x.toFixed(2) + ' ' + q.y.toFixed(2)).join('');
-  const g = document.createElementNS(ns, 'g'); g.id = 'party-dest'; g.style.pointerEvents = 'none';
-  const mk = (attrs) => { const e = document.createElementNS(ns, 'path'); for (const a in attrs) e.setAttribute(a, attrs[a]); g.appendChild(e); };
-  mk({ d, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.9', 'stroke-width': (6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-  mk({ d, fill: 'none', stroke: '#b3261e', 'stroke-width': (2.6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': `${(1 * k).toFixed(3)} ${(6 * k).toFixed(3)}` });
-  const e = pts[pts.length - 1];
-  mk({ d: subhexHexD(e.x, e.y, R), fill: '#b3261e', 'fill-opacity': '.16', stroke: '#b3261e', 'stroke-width': (2.4 * k).toFixed(3), 'stroke-linejoin': 'round' });
-  const after = document.getElementById('party-reach') || document.getElementById('subhex-layer');
-  if (after && after.nextSibling) svg.insertBefore(g, after.nextSibling); else svg.appendChild(g);
+  const sd = subhexDest || (live ? { Q: live.to.Q, R: live.to.R, rt: { cells: live.cells, T: live.T }, travelling: true } : null);
+  const T = subhexTravel(), SD = window.GCCSubhexData, svg = document.getElementById('hex-svg');
+  if (sd && subhexShown && SD && svg){
+    const rt = sd.rt, ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom), R = SD.SUB_R;
+    const pts = rt.cells.map(c => { const q = SD.subhexSvgCenter(c.Q, c.R); return mapToStage(q.x, q.y); });
+    const d = pts.map((q, i) => (i ? 'L' : 'M') + q.x.toFixed(2) + ' ' + q.y.toFixed(2)).join('');
+    const g = document.createElementNS(ns, 'g'); g.id = 'party-dest'; g.style.pointerEvents = 'none';
+    const mk = (attrs) => { const e = document.createElementNS(ns, 'path'); for (const a in attrs) e.setAttribute(a, attrs[a]); g.appendChild(e); };
+    mk({ d, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.9', 'stroke-width': (6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    mk({ d, fill: 'none', stroke: '#b3261e', 'stroke-width': (2.6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': `${(1 * k).toFixed(3)} ${(6 * k).toFixed(3)}` });
+    const e = pts[pts.length - 1];
+    mk({ d: subhexHexD(e.x, e.y, R), fill: '#b3261e', 'fill-opacity': '.16', stroke: '#b3261e', 'stroke-width': (2.4 * k).toFixed(3), 'stroke-linejoin': 'round' });
+    // A camp mark where each night falls on the way.
+    if (rt.T && rt.T.length === pts.length){
+      const end = rt.T[rt.T.length - 1];
+      for (let n = 1; n < end - 1e-9; n++){
+        let i = 0; while (i < rt.T.length - 1 && rt.T[i + 1] <= n + 1e-9) i++;
+        if (i < 1 || i >= pts.length - 1) continue;
+        const q = pts[i], a = 5 * k;
+        mk({ d: `M${(q.x - a).toFixed(2)} ${(q.y + a * .8).toFixed(2)}L${q.x.toFixed(2)} ${(q.y - a).toFixed(2)}L${(q.x + a).toFixed(2)} ${(q.y + a * .8).toFixed(2)}Z`, fill: '#241c12', stroke: '#fff7df', 'stroke-width': (1.5 * k).toFixed(3), 'stroke-linejoin': 'round' });
+      }
+    }
+    const after = document.getElementById('party-reach') || document.getElementById('subhex-layer');
+    if (after && after.nextSibling) svg.insertBefore(g, after.nextSibling); else svg.appendChild(g);
+  }
   if (!card) return;
-  if (subhexDest.travelling){ card.style.display = 'none'; return; }
-  const plan = T.days(rt), nights = plan.arrive.day - 1;
-  const arrive = plan.arrive.day === 1 ? (plan.arrive.half === 'morning' ? 'by midday' : 'by nightfall') : `day ${plan.arrive.day}, ${plan.arrive.half}`;
+  if (partyCardOn){ renderPartyCard(card); card.style.display = 'flex'; placeSubhexCard(); return; }
+  if (hexDest){ renderHexCard(card); card.style.display = 'flex'; placeSubhexCard(); return; }
+  if (!subhexDest || subhexDest.travelling || !subhexShown || !T || !SD){ card.style.display = 'none'; return; }
+  card.classList.remove('rc-wide');
+  const rt = subhexDest.rt, plan = T.days(rt), nights = plan.arrive.day - 1;
   const runs = [];
   for (let i = 1; i < rt.cells.length; i++){ const c = rt.cells[i], key = c.road ? 'road' : c.t; if (runs.length && runs[runs.length - 1].key === key) runs[runs.length - 1].n++; else runs.push({ key, n: 1 }); }
   const name = r => { if (r.key === 'road') return 'on the road'; const t = TERRAIN[r.key] || {}; return `of ${String(t.label || r.key).toLowerCase()}` + (t.difficulty && t.difficulty !== 'normal' ? ` (${String(t.difficulty).replace('_', ' ')})` : ''); };
   const way = runs.slice(0, 3).map(r => `${r.n * T.SUB_MILES} mi ${name(r)}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
   let checks = 0; plan.days.forEach(dd => dd.checks.forEach(ch => { if (ch.made) checks++; }));
-  const esc = t => String(t).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
-  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rt.miles} miles · ${arrive}</b><div>${esc(way)}</div>`
+  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rt.miles} miles · ${arriveText(plan)}</b><div>${rcEsc(way)}</div>`
     + `<div>${checks} encounter check${checks === 1 ? '' : 's'} on the way${nights ? `, ${nights} night${nights === 1 ? '' : 's'} camped` : ''}</div>`
     + (rt.crossings.length ? `<div>${rt.crossings.length} river crossing${rt.crossings.length === 1 ? '' : 's'} with no ford or bridge: floats, half a day each</div>` : '')
     + `<button type="button" class="rc-go">Travel here</button>`
-    + `<button type="button" class="rc-hex">30-mile hex details</button>`;
+    + `<button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   card.querySelector('.rc-go').onclick = () => {
     const to = { Q: subhexDest.Q, R: subhexDest.R };
-    // In the party view the leader's page starts the march, so the party's date, pace and journal go with it.
     if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.travelSub){ GHPartyHUD.travelSub(to.Q, to.R); return; }
     startSubJourney(to.Q, to.R, {});
   };
@@ -2863,16 +2993,105 @@ function drawSubhexDest(){
 }
 function placeSubhexCard(){
   const card = document.getElementById('reach-card');
-  if (!card || !subhexDest || card.style.display === 'none') return;
-  const SD = window.GCCSubhexData, q = SD.subhexSvgCenter(subhexDest.Q, subhexDest.R), st = mapToStage(q.x, q.y);
+  if (!card || card.style.display === 'none' || card.style.display === '') return;
+  const SD = window.GCCSubhexData;
+  let st, rad;
+  if (partyCardOn){ st = partyStagePos(); rad = 16; }
+  else if (hexDest){ const m = hexCenterDisplay(hexDest.col, hexDest.row); st = mapToStage(m.x, m.y); rad = Math.max(14, rowStep() * state.zoom * .5); }
+  else if (subhexDest && SD){ const q = SD.subhexSvgCenter(subhexDest.Q, subhexDest.R); st = mapToStage(q.x, q.y); rad = SD.SUB_R * state.zoom; }
+  else return;
   const w = document.getElementById('map-wrap').getBoundingClientRect();
-  const x = w.left + state.panX + st.x * state.zoom, y = w.top + state.panY + st.y * state.zoom, off = SD.SUB_R * state.zoom + 10;
+  const x = w.left + state.panX + st.x * state.zoom, y = w.top + state.panY + st.y * state.zoom, off = rad + 10;
   const cw = card.offsetWidth || 210, ch = card.offsetHeight || 150;
-  let left = x + off; if (left + cw > w.right - 8) left = x - off - cw;
-  let top = Math.max(w.top + 8, Math.min(w.bottom - ch - 8, y - 20));
-  card.style.left = Math.max(w.left + 8, left).toFixed(0) + 'px'; card.style.top = top.toFixed(0) + 'px';
+  // A destination's card sits on the side away from the party, clear of the way there.
+  const away = !partyCardOn && x < stageToScreen(partyStagePos()).x;
+  let left = away ? x - off - cw : x + off;
+  if (left + cw > w.right - 8) left = x - off - cw; else if (left < w.left + 8) left = x + off;
+  const top = Math.max(w.top + 8, Math.min(w.bottom - ch - 8, y - 20));
+  card.style.left = Math.max(w.left + 8, Math.min(w.right - cw - 8, left)).toFixed(0) + 'px'; card.style.top = top.toFixed(0) + 'px';
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && subhexDest) clearSubhexDest(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && (subhexDest || hexDest || partyCardOn)) clearSubhexDest(); });
+// The subhex under the pointer, lightly outlined.
+function subhexHover(e){
+  let h = document.getElementById('subhex-hover');
+  const SD = window.GCCSubhexData, layer = document.getElementById('subhex-layer');
+  if (!e || !subhexShown || !SD || !layer || document.body.classList.contains('he-editing')){ if (h) h.remove(); return; }
+  const m = screenToMap(e.clientX, e.clientY), c = SD.svgToAxial(m.x, m.y);
+  if (!SD.ownerOf(c.Q, c.R)){ if (h) h.remove(); return; }
+  const q = SD.subhexSvgCenter(c.Q, c.R), s = mapToStage(q.x, q.y), k = 1 / Math.max(.5, state.zoom), ns = 'http://www.w3.org/2000/svg';
+  if (!h){
+    h = document.createElementNS(ns, 'g'); h.id = 'subhex-hover'; h.style.pointerEvents = 'none';
+    [['#fff7df', '.75'], ['#2a1f10', '.7']].forEach(([stroke, op]) => { const pth = document.createElementNS(ns, 'path'); pth.setAttribute('fill', 'none'); pth.setAttribute('stroke', stroke); pth.setAttribute('stroke-opacity', op); pth.setAttribute('stroke-linejoin', 'round'); h.appendChild(pth); });
+  }
+  if (h.previousSibling !== layer) layer.after(h);
+  const d = subhexHexD(s.x, s.y, SD.SUB_R);
+  h.children[0].setAttribute('d', d); h.children[0].setAttribute('stroke-width', (3 * k).toFixed(3));
+  h.children[1].setAttribute('d', d); h.children[1].setAttribute('stroke-width', (1.2 * k).toFixed(3));
+}
+// The ruler: drag from the party.
+function rulerStart(e){ clearSubhexDest(); ruler = { x: e.clientX, y: e.clientY, moved: false, key: null, res: null, cache: new Map() }; }
+function rulerMeasure(cx, cy){
+  const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
+  const m = screenToMap(cx, cy), hit = mapToHex(m.x, m.y);
+  const hexRes = (col, row) => {
+    if (col === state.partyCol && row === state.partyRow) return { key: 'h' + col + ',' + row, msg: 'No way on foot' };
+    const d = hexDaysTo(col, row), hexes = hexDistance(state.partyCol, state.partyRow, col, row), c = hexCenterDisplay(col, row);
+    return { key: 'h' + col + ',' + row, line: [partyStagePos(), mapToStage(c.x, c.y)], cut: d && d <= 1 ? 2 : 1, late: !d || d > 1, text: `${hexes * HEX_MILES} mi · ${d ? daysText(d) : 'no straight way on foot'}` };
+  };
+  if (subhexShown && T && p && SD){
+    const c = SD.svgToAxial(m.x, m.y), key = 's' + c.Q + ',' + c.R;
+    if (ruler.cache.has(key)) return ruler.cache.get(key);
+    let res;
+    const o = SD.ownerOf(c.Q, c.R);
+    if (c.Q === p.Q && c.R === p.R) res = { key, self: true };
+    else if (!o) res = { key, msg: 'Off the map' };
+    else if (subhexFogged(c.Q, c.R)) res = { key, msg: 'Not known yet' };
+    else {
+      const rt = hexDistance(state.partyCol, state.partyRow, o.col, o.row) <= SUB_DEST_HEXES ? T.route(p, c, { move: partyMoveRate(), maxNodes: 60000 }) : null;
+      if (rt && rt.cells.length >= 2){
+        const plan = T.days(rt);
+        let cutAt = 0; while (cutAt < rt.T.length - 1 && rt.T[cutAt + 1] <= 1 + 1e-9) cutAt++;
+        res = { key, line: rt.cells.map(cc => { const q = SD.subhexSvgCenter(cc.Q, cc.R); return mapToStage(q.x, q.y); }), cut: cutAt + 1, late: plan.arrive.day > 1, text: `${rt.miles} mi · ${arriveText(plan)}`, hex: true };
+      } else { res = hexRes(o.col, o.row); res.key = key; }
+    }
+    ruler.cache.set(key, res);
+    return res;
+  }
+  return hit ? hexRes(hit.col, hit.row) : { key: 'none', msg: 'Off the map' };
+}
+function rulerMove(e){
+  if (!ruler.moved){
+    if (Math.hypot(e.clientX - ruler.x, e.clientY - ruler.y) < 5) return;
+    ruler.moved = true; state.didDrag = true; subhexHover(null);
+  }
+  const tag = document.getElementById('ruler-tag');
+  const res = rulerMeasure(e.clientX, e.clientY);
+  tag.style.left = (e.clientX + 16) + 'px'; tag.style.top = (e.clientY + 18) + 'px';
+  if (res.key === ruler.key) return;
+  ruler.key = res.key; ruler.res = res;
+  const svg = document.getElementById('hex-svg'), old = document.getElementById('party-ruler'); if (old) old.remove();
+  if (res.self){ tag.style.display = 'none'; return; }
+  tag.textContent = res.msg || res.text; tag.classList.toggle('late', !!(res.msg || res.late)); tag.style.display = 'block';
+  if (!res.line) return;
+  const ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom), g = document.createElementNS(ns, 'g');
+  g.id = 'party-ruler'; g.style.pointerEvents = 'none';
+  const D = pts => pts.map((q, i) => (i ? 'L' : 'M') + q.x.toFixed(2) + ' ' + q.y.toFixed(2)).join('');
+  const mk = (attrs) => { const el = document.createElementNS(ns, 'path'); for (const a in attrs) el.setAttribute(a, attrs[a]); g.appendChild(el); };
+  const today = res.line.slice(0, res.cut), beyond = res.line.slice(Math.max(0, res.cut - 1));
+  mk({ d: D(res.line), fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.9', 'stroke-width': (6.5 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  if (today.length > 1) mk({ d: D(today), fill: 'none', stroke: '#241c12', 'stroke-width': (2.8 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  if (beyond.length > 1) mk({ d: D(beyond), fill: 'none', stroke: '#b3261e', 'stroke-width': (2.8 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  const end = res.line[res.line.length - 1];
+  if (res.hex) mk({ d: subhexHexD(end.x, end.y, window.GCCSubhexData.SUB_R), fill: 'none', stroke: res.late ? '#b3261e' : '#241c12', 'stroke-width': (2.2 * k).toFixed(3), 'stroke-linejoin': 'round' });
+  svg.appendChild(g);
+}
+function rulerEnd(e){
+  const r = ruler; ruler = null;
+  const g = document.getElementById('party-ruler'); if (g) g.remove();
+  const tag = document.getElementById('ruler-tag'); if (tag) tag.style.display = 'none';
+  if (!r.moved || !r.res || r.res.self || r.res.msg) return;
+  openDestAt(e.clientX, e.clientY);
+}
 // Tell the Map Editor (gcc-hex-edit.js / gcc-subhex-edit.js) when the map switches between 30-mile hexes and subhexes.
 function setSubhexShown(on){
   const was = subhexShown;
@@ -3003,6 +3222,10 @@ function partySub(){
   } catch (e) {}
   return defaultPartySub(state.partyCol, state.partyRow);
 }
+function partyAway(){
+  const p = partySub(), d = defaultPartySub(state.partyCol, state.partyRow);
+  return !!(p && d && (p.Q !== d.Q || p.R !== d.R));
+}
 function setPartySub(Q, R){ try { localStorage.setItem(partySubKey(), Q + ',' + R); } catch (e) {} }
 function partySubStage(){
   const SD = window.GCCSubhexData, p = partySub(); if (!SD || !p) return null;
@@ -3014,73 +3237,30 @@ function partyMoveRate(){
   const m = Number(window.GH_PARTY_MOVE) || (state.journey && state.journey.profile && Number(state.journey.profile.partyMove)) || 12;
   return m > 0 ? m : 12;
 }
-// v1.19.0: the party's day on the subhex map. Zoomed in (REACH_DETAIL_ZOOM and up) the ground past today's march is
-// faded, the subhex grid is drawn inside the reach only, a dashed line marks how far the party gets by midday and a
-// solid one by nightfall; subhexes beyond carry a dot (they can still be chosen). Zoomed out, the nightfall line only.
+// v1.26.0: the day's-march rings are gone from play. A GM can tick View › Today's reach for one line showing how far
+// the party gets by nightfall; players never see it.
 const REACH_DETAIL_ZOOM = 4.5;
+function reachLineOn(){ try { return localStorage.getItem('gh-reach-line') === '1'; } catch (e) { return false; } }
 function drawPartyReach(){
   const svg = document.getElementById('hex-svg'); if (!svg) return;
-  let g = document.getElementById('party-reach');
-  const legend = document.getElementById('reach-legend');
-  if (legend) legend.style.display = 'none';
-  if (!subhexShown || document.body.classList.contains('he-editing')){ if (g) g.remove(); drawSubhexDest(); return; }
+  const g = document.getElementById('party-reach');
   const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
-  if (!T || !p) return;
+  if (!subhexShown || !T || !p || !SD || !reachLineOn() || !document.body.classList.contains('gh-gm') || document.body.classList.contains('he-editing')){
+    if (g) g.remove(); drawSubhexDest(); return;
+  }
   const D = T.reach(p, { move: partyMoveRate() });
   const R = SD.SUB_R, ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom);
-  const mk = (tag, attrs, parent) => { const e = document.createElementNS(ns, tag); for (const a in attrs) e.setAttribute(a, attrs[a]); if (parent) parent.appendChild(e); return e; };
-  const edges = M => {
-    let d = '';
-    for (const e of T.reachEdges(M)){
-      const a = SD.subhexSvgCenter(e.Q, e.R), [dq, dr] = T.NB[e.dir], b = SD.subhexSvgCenter(e.Q + dq, e.R + dr);
-      const ang = Math.atan2(b.y - a.y, b.x - a.x), s = mapToStage(a.x, a.y);
-      d += `M${(s.x + R * Math.cos(ang - Math.PI / 6)).toFixed(2)} ${(s.y + R * Math.sin(ang - Math.PI / 6)).toFixed(2)}L${(s.x + R * Math.cos(ang + Math.PI / 6)).toFixed(2)} ${(s.y + R * Math.sin(ang + Math.PI / 6)).toFixed(2)}`;
-    }
-    return d;
-  };
-  const next = mk('g', { id: 'party-reach' }); next.style.pointerEvents = 'none';
-  const inView = subhexArt.filter(c => D.has(c.Q + ',' + c.R));
-  const detail = state.zoom >= REACH_DETAIL_ZOOM && inView.length > 0;
-  // v1.24.0: the ground beyond today's march fades back only once the reach fills a good part of the window (the
-  // Local scale). Zoomed in less than that, most of the screen is beyond the reach, and fading it all washed the map out.
-  let fade = false;
-  if (detail){
-    let a = Infinity, b = -Infinity, c2 = Infinity, d2 = -Infinity;
-    for (const c of inView){ if (c.x < a) a = c.x; if (c.x > b) b = c.x; if (c.y < c2) c2 = c.y; if (c.y > d2) d2 = c.y; }
-    const w = document.getElementById('map-wrap');
-    fade = Math.max(b - a, d2 - c2) * state.zoom >= .4 * Math.min(w.clientWidth, w.clientHeight);
+  let d = '';
+  for (const e of T.reachEdges(D)){
+    const a = SD.subhexSvgCenter(e.Q, e.R), [dq, dr] = T.NB[e.dir], b = SD.subhexSvgCenter(e.Q + dq, e.R + dr);
+    const ang = Math.atan2(b.y - a.y, b.x - a.x), s = mapToStage(a.x, a.y);
+    d += `M${(s.x + R * Math.cos(ang - Math.PI / 6)).toFixed(2)} ${(s.y + R * Math.sin(ang - Math.PI / 6)).toFixed(2)}L${(s.x + R * Math.cos(ang + Math.PI / 6)).toFixed(2)} ${(s.y + R * Math.sin(ang + Math.PI / 6)).toFixed(2)}`;
   }
-  const far = document.getElementById('reach-legend-far'); if (far) far.style.display = fade ? '' : 'none';
-  if (detail){
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, hole = '', grid = '', dots = '';
-    const dr = 1.1 * k;
-    for (const c of subhexArt){
-      if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x; if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y;
-      if (D.has(c.Q + ',' + c.R)){ hole += subhexHexD(c.x, c.y, R * 1.01); grid += subhexHexD(c.x, c.y, R); }
-      else if (fade && !c.fog) dots += `M${(c.x - dr).toFixed(2)} ${c.y.toFixed(2)}a${dr.toFixed(3)} ${dr.toFixed(3)} 0 1 0 ${(2 * dr).toFixed(3)} 0a${dr.toFixed(3)} ${dr.toFixed(3)} 0 1 0 ${(-2 * dr).toFixed(3)} 0`;
-    }
-    if (fade){
-      const box = { x: (minX - 2 * R).toFixed(1), y: (minY - 2 * R).toFixed(1), width: (maxX - minX + 4 * R).toFixed(1), height: (maxY - minY + 4 * R).toFixed(1) };
-      const mask = mk('mask', Object.assign({ id: 'party-reach-mask', maskUnits: 'userSpaceOnUse' }, box), next);
-      mk('rect', Object.assign({ fill: '#fff' }, box), mask);
-      mk('path', { d: hole, fill: '#000' }, mask);
-      mk('rect', Object.assign({ fill: '#efe6cc', 'fill-opacity': '.4', mask: 'url(#party-reach-mask)' }, box), next);
-    }
-    mk('path', { d: grid, fill: 'none', stroke: '#2a1f10', 'stroke-opacity': '.26', 'stroke-width': (.9 * k).toFixed(3) }, next);
-    if (dots) mk('path', { d: dots, fill: '#2a1f10', 'fill-opacity': '.3' }, next);
-    const half = new Map(); D.forEach((v, key) => { if (v <= .5 + 1e-9) half.set(key, v); });
-    const md = edges(half);
-    mk('path', { d: md, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.85', 'stroke-width': (4 * k).toFixed(3), 'stroke-linecap': 'round' }, next);
-    mk('path', { d: md, fill: 'none', stroke: '#7a4a0c', 'stroke-width': (1.5 * k).toFixed(3), 'stroke-dasharray': `${(5 * k).toFixed(3)} ${(5 * k).toFixed(3)}` }, next);
-  }
-  const d = edges(D);
-  mk('path', { d, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.95', 'stroke-width': ((detail ? 5.5 : 4) * k).toFixed(3), 'stroke-linecap': 'round' }, next);
-  mk('path', { d, fill: 'none', stroke: '#7a4a0c', 'stroke-width': ((detail ? 2.2 : 1.6) * k).toFixed(3), 'stroke-linecap': 'round' }, next);
-  const title = document.createElementNS(ns, 'title'); title.textContent = 'How far the party gets by nightfall';
-  next.insertBefore(title, next.firstChild);
+  const next = document.createElementNS(ns, 'g'); next.id = 'party-reach'; next.style.pointerEvents = 'none';
+  const title = document.createElementNS(ns, 'title'); title.textContent = 'How far the party gets by nightfall (GM)'; next.appendChild(title);
+  [['#fff7df', '.95', 4], ['#7a4a0c', '1', 1.6]].forEach(([stroke, op, w]) => { const e = document.createElementNS(ns, 'path'); e.setAttribute('d', d); e.setAttribute('fill', 'none'); e.setAttribute('stroke', stroke); e.setAttribute('stroke-opacity', op); e.setAttribute('stroke-width', (w * k).toFixed(3)); e.setAttribute('stroke-linecap', 'round'); next.appendChild(e); });
   const layer = document.getElementById('subhex-layer');
   if (g) g.replaceWith(next); else if (layer && layer.nextSibling) svg.insertBefore(next, layer.nextSibling); else svg.appendChild(next);
-  if (legend && detail) legend.style.display = 'flex';
   drawSubhexDest();
 }
 window.addEventListener('gcc-fog-changed', () => { if (subhexShown) scheduleSubhexLayer(); });
@@ -3153,6 +3333,7 @@ function viewMenuItems(){
     ['btn-wm-grid', '30-mile grid', document.body.classList.contains('wm-grid')],
     ['legend', 'Terrain key', !document.body.classList.contains('gh-legend-off')],
     ['subhex', 'Subhex map', subhexMode !== 'off', 'untick to stay on 30-mile hexes'],
+    ...(document.body.classList.contains('gh-gm') ? [['reach', "Today's reach", reachLineOn(), 'GM only · line at nightfall']] : []),
     ['h', 'Area names'],
     ['names-all', 'All names', names === 'all'],
     ['names-lands', 'Lands only', names === 'lands', 'no realms'],
@@ -3186,6 +3367,11 @@ function viewMenuAction(id){
     try { localStorage.setItem('gh-subhex-mode', subhexMode); } catch(e){}
     syncSubhexButton(); buildSubhexLayer();
     showToast(subhexMode === 'off' ? 'Subhex map off: the map stays on 30-mile hexes' : 'Subhex map on: shown when zoomed in to 250% or more');
+    return;
+  }
+  if (id === 'reach'){
+    try { localStorage.setItem('gh-reach-line', reachLineOn() ? '0' : '1'); } catch(e){}
+    drawPartyReach();
     return;
   }
   if (id.indexOf('names-') === 0){
@@ -5719,7 +5905,7 @@ function confirmMove(){
 function applyTransform(){
   document.getElementById('map-stage').style.transform=`translate(${state.panX}px,${state.panY}px) scale(${state.zoom})`;
   if (window.GCCSubhexEdit && subhexShown) GCCSubhexEdit.viewChanged();
-  if (subhexDest) placeSubhexCard();
+  placeSubhexCard();
   document.getElementById('zoom-display').textContent=Math.round(state.zoom*100)+'%';
   if (typeof scheduleSubhexLayer === 'function' && (subhexShown || subhexWanted())) scheduleSubhexLayer();
   if (window.GHPartyHUD) GHPartyHUD.viewChanged();
@@ -5974,6 +6160,7 @@ function wireEvents(){
       }
       return;
     }
+    if (mapPlayFree() && !journeyBusy() && onPartyDot(e)){ e.preventDefault(); state.didDrag = false; rulerStart(e); return; }
     state.dragging=true;
     state.didDrag=false;
     state.dragStartX=e.clientX; state.dragStartY=e.clientY;
@@ -5981,6 +6168,7 @@ function wireEvents(){
     wrap.classList.add('grabbing');
   });
   window.addEventListener('mousemove',e=>{
+    if (ruler){ rulerMove(e); return; }
     // Image-align drag
     if (state.imgDragging){
       const dx = (e.clientX - state.imgDragStart.x) / state.zoom;
@@ -6009,6 +6197,7 @@ function wireEvents(){
     clampPan(); applyTransform();
   });
   window.addEventListener('mouseup',e=>{
+    if (ruler){ rulerEnd(e); return; }
     if (state.imgDragging || state.imgRotDragging){
       state.imgDragging = false;
       state.imgRotDragging = false;
@@ -6026,9 +6215,13 @@ function wireEvents(){
   wrap.addEventListener('click',e=>{
     if(state.didDrag||state.imgAlignMode) return;
     if(document.body.classList.contains('he-editing')) return;
-    // v1.20.0: on the Local scale a click chooses a subhex and shows the way there.
-    if (document.body.classList.contains('subhex-local') && !window.GHPick && !state.moveMode
-        && !(state.journey && ['planning', 'active', 'paused'].includes(state.journey.status)) && pickSubhexDest(e)) return;
+    // v1.26.0: one rule at every zoom — the party opens the party card, anywhere else a destination card.
+    if (mapPlayFree() && !(state.journey && state.journey.status === 'planning')){
+      if (journeyBusy()){
+        if (onPartyDot(e)){ openPartyCard(); return; }
+        if (!document.body.classList.contains('gh-gm')) return;
+      } else if (openDestAt(e.clientX, e.clientY)) return;
+    }
     const m=screenToMap(e.clientX,e.clientY);
     const hit=mapToHex(m.x,m.y);
     if(hit) onHexClick(hit.col,hit.row);
@@ -6039,7 +6232,9 @@ function wireEvents(){
     if(state.dragging||state.imgAlignMode) return;
     const m=screenToMap(e.clientX,e.clientY);
     onHexHover(m.x,m.y);
+    if (!ruler) subhexHover(e);
   });
+  wrap.addEventListener('mouseleave',()=>subhexHover(null));
   wrap.addEventListener('wheel',e=>{
     e.preventDefault();
     // Image-align mode: wheel scales the image. Modifier keys change tier:
@@ -6782,6 +6977,14 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.26.1 (2026-12-09): places are entered only from their own subhex (the party card and the party bar offered
+     Enter Hommlet from anywhere in the 30-mile hex); the party card says "Near Hommlet" when the party is off it. -->
+<!-- v1.26.0 (2026-12-08): the day's-march rings, the fade, the grid patch, the dots and the Reached-by legend are gone.
+     One click rule at every zoom: the party opens a party card (who, where, when; Enter, Make camp, Centre on
+     party), anywhere else a destination card (the way subhex by subhex when near, with a camp mark for each night;
+     the journey planner when far). Hex Selected is a GM-only "Hex details" button on the cards. Drag from the
+     party for a ruler (miles and arrival, red past today's march). The subhex under the pointer is outlined.
+     View menu, GMs only: Today's reach (one line at nightfall, off by default). -->
 <!-- v1.25.0 (2026-12-08): the top bar as mocked up — zoom (click the % to reset), a World / Region / Local scale switch
      in place of Subhex: Auto and the scale label, a View menu (hex IDs, edge coordinates, 30-mile grid, terrain
      key, subhex map, area names, grid strength), Edit map and a GM menu (voyage, finance, trade, move the party
@@ -6807,7 +7010,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.25.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.26.1';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -6886,7 +7089,7 @@ window.GHMapHost = {
   // On the subhex map the party token stands on its subhex; elsewhere on the 30-mile hex (v1.17.0).
   partyStage: (c, r) => { if (subhexShown && c === state.partyCol && r === state.partyRow){ const p = partySubStage(); if (p) return p; } return GHMapHost.stagePos(c, r); },
   // v1.20.0: three scales — World (30-mile hexes), Region (the painted subhex map, the day's march as one line) and
-  // Local (fitted to a day's march: the grid in reach, midday and nightfall lines, a click shows the way to a subhex).
+  // Local (fitted to a day's march).
   scale: () => !subhexShown ? 'world' : state.zoom >= REACH_DETAIL_ZOOM ? 'local' : 'region',
   setScale: (s) => {
     if (s === 'world'){ state.zoom = Math.min(state.zoom, 1.6); focusParty(0); scheduleSubhexLayer(); return; }
@@ -6911,6 +7114,8 @@ window.GHMapHost = {
   places: (c, r) => {
     const h = darleneToInternal('N4-96');
     const list = [];
+    // Standing in the hex is not enough: the party has to be on the place's own subhex.
+    if (c === state.partyCol && r === state.partyRow && partyAway()) return list;
     if (h && c === h.col && r === h.row) list.push({ scene: 'hommlet', name: 'Hommlet' }, { scene: 'moathouse', name: 'the Moathouse' });
     if (h && c === h.col + 2 && r === h.row) list.push({ scene: 'abbey', name: 'the Abbey' });
     return list;

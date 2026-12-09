@@ -2718,7 +2718,7 @@ document.addEventListener('change',e=>{
     </div>
     <div id="cg-build-stage" style="display:none">
       <div class="cg-build-stats" id="cg-build-stats"></div>
-      <div class="cg-build-row"><label>Name</label><input id="cg-name" type="text" maxlength="60" placeholder="Name the character to save it"></div>
+      <div class="cg-build-row"><label>Name</label><input id="cg-name" type="text" maxlength="60" placeholder="Character name"></div>
       <div class="cg-build-row"><label>Race</label><select id="cg-race"></select></div>
       <div class="cg-build-row"><label>Sex</label><select id="cg-sex"><option value="male">Male</option><option value="female">Female</option></select></div>
       <div class="cg-build-row"><label>Class</label><select id="cg-class"></select></div>
@@ -2829,6 +2829,7 @@ document.addEventListener('change',e=>{
   // Race & Class builds a NEW character. If the sheet already holds one, start a blank sheet first
   // so nothing (id, armour, items, XP) carries over from it.
   buildGo.addEventListener('click',async()=>{
+    if(!nameEl.value.trim()){ buildMsg.className='cg-viability cg-warn'; buildMsg.textContent='Give the character a name first — it is saved under that name.'; nameEl.focus(); return; }
     const cur=(typeof CHAR!=='undefined'&&CHAR)||{};
     if(cur._id||cur.characterName){
       const saved=cur._id&&getAllChars().some(c=>c._id===cur._id);
