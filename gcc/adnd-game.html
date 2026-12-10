@@ -139,8 +139,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 .win-h b{font-family:Cinzel,serif;font-weight:800;font-size:18px;color:#f4ead2;display:block}
 .win-h i{font-size:14px;color:var(--tx2)}
 .win-x{background:transparent;border:0;color:#b9a888;font-size:18px;margin-left:auto}
-.win-tabs{display:flex;font-size:14px;border-bottom:1px solid var(--brd2)}
-.win-tabs button{padding:9px 12px;color:#b9a888;background:none;border:0;border-bottom:2px solid transparent}
+.win-tabs{display:flex;flex-wrap:wrap;font-size:14px;border-bottom:1px solid var(--brd2)}
+.win-tabs button{white-space:nowrap;padding:9px 12px;color:#b9a888;background:none;border:0;border-bottom:2px solid transparent}
 .win-tabs button.on{color:var(--gold);border-bottom-color:var(--gold);font-weight:700}
 .win-b{padding:10px 16px;overflow:auto;font-size:15px;flex:1;min-height:0}
 .row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--brd3)}
@@ -333,6 +333,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
+// adnd-game.html v0.33.1 — 2026-12-09
+// v0.33.1: a window's tabs wrap onto a second line when there are too many for its width (the trader's nine with Work).
 // adnd-game.html v0.33.0 — 2026-12-09
 // v0.33.0: the moathouse and the abbey are reached over the map (GM, Dec 2026), each on its own 3-mile subhex — leaving
 //          Hommlet opens the world map, and leaving the moathouse or the abbey puts you on its subhex. Coming into
@@ -540,7 +542,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.33.0';
+window.GCC_VERSION='adnd-game v0.33.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
