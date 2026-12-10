@@ -2938,6 +2938,14 @@ function renderPartyCard(card){
     info.followers.forEach(f => { h += `<div class="rc-mem"><span>${rcEsc(f.count > 1 ? f.count + ' × ' + f.name : f.name)}</span><span>${rcEsc(f.role || '')}</span></div>`; });
     h += '</div>';
   }
+  const goal = !j && !pj ? partyGoal() : null;
+  if (goal && leads){
+    const SDg = window.GCCSubhexData, Tg = subhexTravel(), left = p && Tg ? Tg.dist(p, goal) * 3 : null;
+    h += `<div class="rc-sub">Bound for ${rcEsc(goal.name)}${left ? ' · about ' + left + ' miles to go' : ''}</div>`
+      + `<button type="button" class="rc-go" data-rc="march">March on<span style="display:block;font-size:12px;font-weight:400">a half day's trek</span></button>`
+      + `<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" data-rc-keep${keepMarching() ? ' checked' : ''}> Keep marching until something happens</label>`
+      + `<button type="button" data-rc="nogoal">Give up this journey</button>`;
+  }
   if (j || pj){
     if (j) h += `<button type="button" data-rc="log">Journey log</button>`;
     if (leads) h += `<button type="button" data-rc="halt">Halt here</button>`;
@@ -2949,11 +2957,14 @@ function renderPartyCard(card){
   card.classList.toggle('rc-wide', !!info);
   card.innerHTML = h;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
+  { const kp = card.querySelector('[data-rc-keep]'); if (kp) kp.onchange = () => { try { localStorage.setItem('gh-keep-marching', kp.checked ? '1' : '0'); } catch (e) {} }; }
   card.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => {
     const a = b.dataset.rc, v = b.dataset.v;
     if (a === 'centre'){ centreOnParty(); return; }
     if (a === 'hex'){ clearSubhexDest(); onHexClick(col, row); return; }
     if (a === 'log'){ clearSubhexDest(); showJourneyLog(); return; }
+    if (a === 'march'){ clearSubhexDest(); marchOn(); return; }
+    if (a === 'nogoal'){ setPartyGoal(null); openPartyCard(); return; }
     clearSubhexDest();
     if (info && window.GHPartyHUD && GHPartyHUD.act){ GHPartyHUD.act(a, v); return; }
     if (a === 'halt'){ abortJourney(); refreshJourneyOverlay(); }
@@ -3021,7 +3032,8 @@ function drawSubhexDest(){
   card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q, subhexDest.R, rt.cells[rt.cells.length - 1].t)))}</b><div>${rt.miles} miles · ${arriveText(plan)}</div><div>${rcEsc(way)}</div>`
     + `<div>${checks} encounter check${checks === 1 ? '' : 's'} on the way${nights ? `, ${nights} night${nights === 1 ? '' : 's'} camped` : ''}</div>`
     + (rt.crossings.length ? `<div>${rt.crossings.length} river crossing${rt.crossings.length === 1 ? '' : 's'} with no ford or bridge: floats, half a day each</div>` : '')
-    + `<button type="button" class="rc-go">Travel here</button>`
+    + (rt.days > HALF_DAY + 1e-9 ? `<div class="rc-sub">Marched a half day's trek at a time: the party halts and you choose again.</div>` : '')
+    + `<button type="button" class="rc-go">${rt.days > HALF_DAY + 1e-9 ? 'Set out' : 'Travel here'}</button>`
     + `<button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   card.querySelector('.rc-go').onclick = () => {
@@ -3304,7 +3316,7 @@ function pushPcClock(j){
 const MARCH_DAY_MIN = 720;
 // One wandering-monster check for each half day's march and one at night (OSRIC GMG 2.4.1.3; GM ruling, Dec 2026):
 // a character who has been checked for this morning, afternoon or night is not checked again in it, however many
-// short walks he makes.
+// short walks he makes. On a march the half day is the leg's own: morning treks from 8, afternoon treks from 2.
 function encPeriodKey(){ const id = activePcId(); return 'gh-enc-periods' + (id ? '-' + id : ''); }
 function encPeriodOf(d, slot){ return d.year + '-' + d.monthIdx + '-' + d.day + '-' + (slot === 'morning' ? 'am' : slot === 'noon' || slot === 'evening' ? 'pm' : 'night'); }
 function encPeriodDone(k){ try { return (JSON.parse(localStorage.getItem(encPeriodKey()) || '[]') || []).includes(k); } catch (e) { return false; } }
@@ -5379,14 +5391,16 @@ function ghDateFromAbs(abs){
   return { date: { monthIdx: mi, day: d + 1, year: y }, tod: min < 11 * 60 ? 'morning' : min < 14 * 60 ? 'noon' : min < 19 * 60 ? 'evening' : min < 23 * 60 ? 'night' : 'midnight' };
 }
 function subStartSlot(j){ const s = TIME_SLOTS.indexOf(j.startTimeOfDay || 'morning'); return s > 0 && s < 3 ? s : 0; }
+function subOvernight(j){ return TIME_SLOTS.indexOf(j.startTimeOfDay || 'morning') >= 3; }
 // March time (days of marching since setting out) → the engine's clock (day + slot / 6), and back.
 function subCal(j, t){
   const m = t + subStartSlot(j) / 3;
   if (m <= 1e-9) return 0;
   const d = Math.ceil(m - 1e-9) - 1;
-  return d + (m - d) * 0.5;
+  return (subOvernight(j) ? 1 : 0) + d + (m - d) * 0.5;
 }
 function subMarchAt(j, offset){
+  if (subOvernight(j)){ if (offset < 1 - 1e-9) return 0; offset -= 1; }
   const d = Math.floor(offset + 1e-9), f = Math.min(1, (offset - d) / 0.5);
   return Math.max(0, d + f - subStartSlot(j) / 3);
 }
@@ -5421,19 +5435,51 @@ function moveSubDuringJourney(j, offset){
   return { hex: { col: o.col, row: o.row }, terrain: getHexTerrain(o.col, o.row), cell: c };
 }
 // Set off for subhex (Q, R). o: { abs } the party's clock in minutes, or { date, tod }; { move } the slowest member's rate.
+// v1.32.0: a march is made a half day's trek at a time (GM, Dec 2026). A way longer than that is cut at the last subhex
+// reached within the half day; the place the party is bound for is remembered (the goal) and the party card offers
+// March on when the leg is done.
+const HALF_DAY = 0.5;
+function goalKey(){ const id = activePcId(); return 'gh-goal' + (id ? '-' + id : ''); }
+function partyGoal(){ try { const g = JSON.parse(localStorage.getItem(goalKey()) || 'null'); return g && Number.isFinite(g.Q) && Number.isFinite(g.R) ? g : null; } catch (e) { return null; } }
+function setPartyGoal(g){ try { if (g) localStorage.setItem(goalKey(), JSON.stringify(g)); else localStorage.removeItem(goalKey()); } catch (e) {} }
+function keepMarching(){ try { return localStorage.getItem('gh-keep-marching') === '1'; } catch (e) { return false; } }
+function marchOn(){
+  const g = partyGoal(); if (!g) return false;
+  if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.travelSub) return GHPartyHUD.travelSub(g.Q, g.R);
+  return startSubJourney(g.Q, g.R, {});
+}
 function startSubJourney(Q, R, o){
   o = o || {};
   if (state.journey && (state.journey.status === 'active' || state.journey.status === 'paused')){ showToast('The party is already on the road.'); return false; }
   const T = subhexTravel(), SD = window.GCCSubhexData, p = partySub();
   if (!T || !SD || !p) return false;
   const move = o.move > 0 ? o.move : partyMoveRate();
-  const rt = T.route(p, { Q, R }, { move, maxNodes: footNodes(p, { Q, R }) });
+  let rt = T.route(p, { Q, R }, { move, maxNodes: footNodes(p, { Q, R }) });
   if (!rt || rt.cells.length < 2){ showToast('No way there on foot'); return false; }
+  // The marching day runs from 8 in the morning to 8 at night: two half-day treks of six hours (GM, Dec 2026).
   if (!Number.isFinite(o.abs) && !o.date && !document.body.classList.contains('phud')){ const a = pcClockAbs(); if (a != null) o.abs = a; }
   let date = o.date || { monthIdx: 15, day: 11, year: 569 }, tod = o.tod || state.timeOfDay || 'morning';
   if (Number.isFinite(o.abs)){ const g = ghDateFromAbs(o.abs); date = g.date; tod = g.tod; }
-  const waited = TIME_SLOTS.indexOf(tod) >= 3;
-  if (waited){ date = ghDateAdd(date, 1); tod = 'morning'; }
+  let min = Number.isFinite(o.abs) ? o.abs % 1440 : ({ morning: 480, noon: 720, evening: 1020 }[tod] || 1260);
+  const waited = min >= 1180, dawn = min < 480;
+  if (dawn) min = 480;
+  const budget = waited ? HALF_DAY : Math.min(HALF_DAY, (1200 - min) / 720);
+  const marchDate = waited ? ghDateAdd(date, 1) : date, half = waited || min < 840 ? 'am' : 'pm';
+  const startAbs = !Number.isFinite(o.abs) ? null : waited ? ghAbsOf(marchDate, 'morning') : o.abs - (o.abs % 1440) + min;
+  tod = waited ? 'night' : min < 660 ? 'morning' : 'noon';
+  let goal = null;
+  {
+    let i = 0; while (i < rt.T.length - 1 && rt.T[i + 1] <= budget + 1e-9) i++;
+    i = Math.max(1, i);
+    if (i < rt.cells.length - 1){
+      goal = { Q, R, name: subDestName(Q, R, rt.cells[rt.cells.length - 1].t), miles: rt.miles };
+      rt = T.timed(rt.cells.slice(0, i + 1), { move, pace: rt.pace, swim: rt.swim });
+      Q = rt.cells[i].Q; R = rt.cells[i].R;
+    }
+  }
+  setPartyGoal(goal);
+  // Set out after dark and the party camps where it stands: the night passes (with its encounter check) and the march
+  // begins at first light.
   const route = [];
   for (const c of rt.cells){ const ow = SD.ownerOf(c.Q, c.R), l = route[route.length - 1]; if (!l || l.col !== ow.col || l.row !== ow.row) route.push({ col: ow.col, row: ow.row }); }
   const od = SD.ownerOf(Q, R), toName = subDestName(Q, R, rt.cells[rt.cells.length - 1].t);
@@ -5442,13 +5488,13 @@ function startSubJourney(Q, R, o){
     profile: Object.assign({}, state.travelProfile || DEFAULT_TRAVEL_PROFILE, { mode: 'foot', partyMove: move }),
     lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
     planMode: 'straight', startDate: date, startTimeOfDay: tod, estDays: rt.days, estChecks: 0, impassable: false, impassableReason: null,
-    sub: { from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, startAbs: waited ? ghAbsOf(date, 'morning') : Number.isFinite(o.abs) ? o.abs : null,
+    sub: { from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, periodKey: marchDate.year + '-' + marchDate.monthIdx + '-' + marchDate.day + '-' + half,
       cells: rt.cells.map(c => ({ Q: c.Q, R: c.R, t: c.t, road: !!c.road })), T: rt.T.slice(), crossings: rt.crossings.map(x => ({ i: x.i, how: x.how })) },
   };
   subhexDest = { Q, R, rt, travelling: true };
   startJourneyExecution();
   if (!state.journey || state.journey.status !== 'active'){ clearSubhexDest(); return false; }
-  if (waited) state.journey.log.push({ type: 'road-encounter', outcome: 'passed', day: 0, date: { ...date }, hex: { col: state.partyCol, row: state.partyRow }, message: 'The party waited for morning before setting out.' });
+  if (waited) state.journey.log.push({ type: 'road-encounter', outcome: 'passed', day: 0, date: { ...date }, hex: { col: state.partyCol, row: state.partyRow }, message: 'The party camped for the night and set out at first light.' });
   drawSubhexDest();
   return true;
 }
@@ -5586,7 +5632,7 @@ function tickJourney(){
     // v1.27.0: on a subhex march the ground is the 3-mile cell the party stands on, not the 30-mile hex's.
     const ctx = GCCEncounters.contextFor(entry.hex.col, entry.hex.row, subAt && subAt.cell ? subAt.cell.t : undefined);
     // v1.31.0: the afternoon's check is made in the evening stretch when the march began too late for the midday one.
-    const checkSlot = ['morning', 'noon', 'evening', 'night'].includes(slotKey), period = encPeriodOf(j.currentDate, slotKey);
+    const checkSlot = ['morning', 'noon', 'evening', 'night'].includes(slotKey), period = j.sub && j.sub.periodKey && slotKey !== 'night' ? j.sub.periodKey : encPeriodOf(j.currentDate, slotKey);
     ctx.timeOfDay = slotKey === 'evening' ? 'noon' : slotKey;
     // A party on a road is in patrolled country (GM ruling, Dec 2026): OSRIC 2.4.1.3 lowers the chance there.
     if (ctx.population === 'uninhabited' && (subAt ? subAt.cell.road : typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(entry.hex.col, entry.hex.row).length)){
@@ -5823,7 +5869,11 @@ function arriveJourney(){
   archiveJourney(j);
   clearActiveJourney();
   renderJourneyLog();
-  if (j.sub){ clearSubhexDest(); drawPartyReach(); if (window.GHPartyHUD) GHPartyHUD.viewChanged(); showToast('Arrived at ' + j.sub.toName + '.'); }
+  if (j.sub){ clearSubhexDest(); drawPartyReach(); if (window.GHPartyHUD) GHPartyHUD.viewChanged(); showToast((j.sub.goal ? 'Halted at ' : 'Arrived at ') + j.sub.toName + '.'); }
+  if (j.sub && j.sub.goal){
+    if (keepMarching()){ let n = 0; const go = () => { if (state.journey && state.journey.status !== 'arrived' && state.journey.status !== 'aborted') return; if (!marchOn() && ++n < 3) setTimeout(go, 1500); }; setTimeout(go, 900); }
+    else setTimeout(() => { if (mapPlayFree()) openPartyCard(); }, 300);
+  }
 }
 
 // ── JOURNEY LOG PANEL ────────────────────────────────────────────────────────
@@ -7112,6 +7162,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.32.0 (2026-12-09): off the rail — a march is made a half day's trek at a time: the party halts, the party card
+     shows where it is bound and offers March on, with a Keep marching tick for long roads; a march begun after dark
+     camps for the night (its encounter check is rolled) and sets out at first light; a leg takes its own time. -->
 <!-- v1.31.0 (2026-12-09): a half day's trek is six hours (GM ruling), so a short walk takes miles ÷ rate × 12 hours;
      one encounter check for each half day's march and one at night, however many short walks are made in it. -->
 <!-- v1.30.0 (2026-12-09): places on their own subhexes — the moathouse a subhex north-east of Hommlet and the abbey two
@@ -7161,7 +7214,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.31.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.32.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -7319,9 +7372,9 @@ window.GHMapHost = {
     const out = { status: j.status, to: to.col + ',' + to.row, toName: GHMapHost.hexName(to.col, to.row), hexes, miles: hexes * HEX_MILES,
       days: Number.isFinite(j.estDays) ? Math.round(j.estDays * 10) / 10 : null, impassable: !!j.impassable };
     if (j.sub){ out.miles = j.sub.miles; out.toName = j.sub.toName; out.sub = j.sub.to.Q + ',' + j.sub.to.R; }
-    // A short walk (done inside the first stretch of the day) takes its own time instead of a whole four-hour stretch
-    // of the engine's clock: a half day's trek is six hours (GM ruling, Dec 2026), so a day's march is twelve.
-    const shortWalk = j.sub && j.status === 'arrived' && Number.isFinite(j.sub.startAbs) && j.sub.T[j.sub.T.length - 1] <= 1 / 3 + 1e-9;
+    // A leg of up to a half day's trek takes its own time on the clock: a half day's trek is six hours (GM ruling,
+    // Dec 2026), so a day's march is twelve.
+    const shortWalk = j.sub && j.status === 'arrived' && Number.isFinite(j.sub.startAbs) && j.sub.T[j.sub.T.length - 1] <= HALF_DAY + 1e-9;
     if (j.status !== 'planning'){
       out.day = (j.currentDay || 0) + 1;
       out.pauseReason = j.pauseReason || null;
