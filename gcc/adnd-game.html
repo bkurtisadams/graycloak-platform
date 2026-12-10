@@ -127,6 +127,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 .selrow .sb{font:inherit;font-size:14px;color:var(--tx);background:rgba(20,15,10,.94);border:1px solid #8a6a3a;border-radius:3px;padding:0 12px;min-height:44px;cursor:pointer}.selrow .sb:hover,.selrow .sb.on{border-color:var(--gold);color:var(--gold)}
 .selmenu{position:absolute;right:0;bottom:54px;min-width:260px;background:#1d1711;border:1px solid #8a6a3a;border-radius:4px;box-shadow:0 8px 30px rgba(0,0,0,.6);padding:6px;display:flex;flex-direction:column;gap:2px}
 .selmenu button{font:inherit;font-size:14px;text-align:left;background:transparent;border:1px solid transparent;border-radius:3px;color:var(--tx);padding:7px 8px;min-height:36px;cursor:pointer}.selmenu button:hover:not(:disabled){border-color:var(--gold)}.selmenu button:disabled{color:var(--tx3);cursor:default}.selmenu small{color:var(--tx3)}
+.fgrid{display:grid;grid-template-columns:16px repeat(3,minmax(0,1fr));gap:4px;align-items:center;margin-bottom:4px}.fgrid>span{font-family:Cinzel,serif;font-size:12px;color:var(--tx3)}
+.fcell{height:46px;box-sizing:border-box;border:1px dashed var(--brd2);border-radius:4px}.fcell.over{border-color:var(--gold);background:rgba(226,180,92,.10)}
+.fmem{font:inherit;width:100%;height:46px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:#1d1711;border:1px solid var(--brd);border-radius:4px;color:var(--tx);cursor:grab;padding:0}
+.fmem.on{border-color:var(--gold);background:var(--chip)}.fmem i{width:20px;height:20px;border-radius:50%;border:2px solid #7fc4c0;background:#3a2c1a;display:flex;align-items:center;justify-content:center;font-family:Cinzel,serif;font-style:normal;font-size:11px;color:#7fc4c0}.fmem.me i{border-color:var(--gold);color:var(--gold)}.fmem b{font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hsel{cursor:pointer;border-radius:3px;padding:0 3px}.hsel:hover{background:rgba(226,180,92,.08)}.hsel.on{outline:1px solid var(--gold);background:rgba(226,180,92,.12)}.htag{font-size:11px;color:var(--foe);border:1px solid var(--foe);border-radius:8px;padding:0 6px}
 .hint{position:absolute;left:16px;bottom:16px;font-size:13px;color:#d8caa9;background:rgba(0,0,0,.6);padding:5px 10px;border-radius:2px;pointer-events:none}
 .side{width:340px;flex-shrink:0;background:var(--panel);border-left:1px solid var(--brd);display:flex;flex-direction:column;min-height:0}
@@ -353,6 +357,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.43.0: marching order and orders for followers (mockup "Marching order and orders for followers"; GM rulings, Dec
+//          2026): the company walks in a formation three spaces wide (a 10 ft square is nine spaces) that you set by
+//          dragging in the side panel, yourself included, and that turns with the way you walk; a porter or torchbearer
+//          will not walk in front. A selected follower goes where you click and stays (a henchman placed, a hireling
+//          holding, a porter waiting) until told to follow; Guard names whom to stay beside. No morale roll for an order:
+//          one who holds leaves his square only when ordered, or when a Table 1.6.8A check breaks him. Those left
+//          behind stay on their level and rejoin when you leave the site.
 // v0.42.0: a fight shows who and when (mockup boards 5-7): a 1-10 segment rail across the top with each side's segment,
 //          held and second attacks, and a mark where a pending spell goes off; a tracker in the side panel listing both
 //          sides with Acting / Done / Casting / Holding and why a spell was lost; within your side's segment you take
@@ -604,7 +615,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.42.0';
+window.GCC_VERSION='adnd-game v0.43.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1275,7 +1286,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 
 // ── HUD ──
 function hud(){
-  partyCardSoon();if(CB)selBar();
+  partyCardSoon();staySync();if(CB)selBar();
   const c=CUR,k=getClock(c),hp=(c.hpCurrent!==''&&c.hpCurrent!=null)?+c.hpCurrent:+(c.hpMax||0),mx=+(c.hpMax||0)||1;
   $('w-port').innerHTML=portHtml(c);$('w-name').textContent=c.characterName||'Unnamed';
   $('w-cls').textContent=cap(c.characterClass)+(c.level?' '+c.level:'');
@@ -1286,8 +1297,9 @@ function hud(){
   const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();famBtn();
   if(CB){trackerHud();renderTarget();return;}
-  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span data-selid="pc" class="hsel'+(SELID==='pc'&&party().length?' on':'')+'"><span style="color:var(--gold)">●</span> You</span>'+(TGTID==='pc'?' <span class="htag">target</span>':'')+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud()+'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC 1.6.11.2: three abreast in 10 ft, if their weapons leave room. Otherwise the company follows in single file."><input type="checkbox" id="bline"'+(RET&&RET.line?' checked':'')+' style="vertical-align:-2px"> March in a battle line</label>':'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
+  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span data-selid="pc" class="hsel'+(SELID==='pc'&&party().length?' on':'')+'"><span style="color:var(--gold)">●</span> You</span>'+(TGTID==='pc'?' <span class="htag">target</span>':'')+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?formHtml():'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
   {const b=$('bline');if(b)b.onchange=()=>setLine(b.checked);}
+  formBind();
   $('here').querySelectorAll('[data-selid]').forEach(el=>{el.onclick=()=>setSel(el.dataset.selid);el.ondblclick=()=>sheetFor(el.dataset.selid);el.oncontextmenu=e=>{e.preventDefault();setTgt(TGTID===el.dataset.selid?null:el.dataset.selid);};});
   selBar();
 }
@@ -1406,14 +1418,17 @@ cv.addEventListener('click',e=>{
   if(SCOUT_PICK&&!CB){scoutSend(x,y);return;}
   if(CB){combatClick(x,y);return;}
   if(TGT_PICK){const w=whoAt(x,y);if(w)setTgt(idOfW(w));else{TGT_PICK=false;selBar();toast('No one of yours is there.');}return;}
+  if(GUARD_PICK){const w=whoAt(x,y),m=whoById(GUARD_PICK);if(w&&m&&w!==m){guardOrder(m,idOfW(w));return;}}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
   {const n=npcAt(x,y);if(n){talkTo(n);return;}}
   {const fm=fallenHere().find(m=>Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(fm){fallenWin(fm);return;}}
-  {const m=party().filter(walks).find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){setSel(String(m.id));return;}}
+  {const m=whoAt(x,y);if(m&&m!==ME0){setSel(String(m.id));return;}}
   if(party().length&&Math.hypot(tok.x-x,tok.y-y)<=Math.max(.5,14/(PX*cam.z))){setSel('pc');return;}
   {const c=lootAt(x,y);if(c){openLoot(c);return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
   const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
+  if(GUARD_PICK){GUARD_PICK=null;selBar();toast('Guard: click one of your own.');return;}
+  if(SELID!=='pc'){const m=whoById(SELID);if(m&&m!==ME0&&okPos(m)&&aHp(m)>0&&!m.carried){sendTo(m,x,y);return;}}
   const b=bldgAt(x,y),pl=b!=null?placeAt(x,y):null;
   if(pl&&bldgAt(tok.x,tok.y)!==b){goToPlace(pl);return;}
   walkTo(x,y);
@@ -1425,7 +1440,7 @@ function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is loc
 document.addEventListener('keydown',e=>{
   if(!$('world').classList.contains('on')||e.target.tagName==='INPUT')return;
   const k=e.key.toLowerCase();
-  if(k==='escape'){if(TGT_PICK){TGT_PICK=false;selBar();return;}if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
+  if(k==='escape'){if(GUARD_PICK){GUARD_PICK=null;selBar();return;}if(TGT_PICK){TGT_PICK=false;selBar();return;}if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
   if(CB){if(k===' '){e.preventDefault();if(CB.phase==='declare'){if(!CB.aim)declDone();return;}const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
@@ -1896,7 +1911,7 @@ function startCombat(g,pick){
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
-    allies:party().filter(a=>fitToFight(a)&&okPos(a)&&questFight(a,foes,g)).map(defM),pchecks:0};
+    allies:party().filter(a=>fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
   const intro=resume?'The fight is still on.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
@@ -2665,6 +2680,7 @@ const retKey=c=>'gcc-retinue-'+c._id;
 let RET=null,TRAIL=[];
 function loadRet(){
   RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};RET.mounts=RET.mounts||[];mountsFromGear();HOLD_REF.clear();
+  RET.line=false;
   RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
   holdSweep();
 }
@@ -2711,7 +2727,7 @@ function aAmmo(a){if(a.kind!=='henchman')return +a.ammo||0;const st=aStat(a),re=
 function spendAmmo(a){if(a.kind!=='henchman'){a.ammo--;return;}const st=aStat(a),re=st.ranged&&AMMO_RE[st.ranged.ammo];if(!re)return;
   const it=(a.ch.items||[]).find(i=>re.test(i.name||'')&&+(i.qty||1)>0);if(!it)return;it.qty=(+(it.qty||1))-1;if(it.qty<=0)a.ch.items=a.ch.items.filter(x=>x!==it);}
 function porterCap(){return party().filter(m=>m.kind==='porter'&&aHp(m)>0).reduce((n,m)=>n+Math.max(0,R9.STANDARD.porter.carry-holdW(String(m.id))),0);}
-function torchbearer(){return party().find(m=>m.kind==='torchbearer'&&aHp(m)>0&&okPos(m))||null;}
+function torchbearer(){return party().find(m=>m.kind==='torchbearer'&&aHp(m)>0&&okPos(m)&&!(m.stay&&!canSee(m.x,m.y)))||null;}
 function lightSrc(){const t=torchbearer();return t?{x:t.x,y:t.y}:{x:tok.x,y:tok.y};}
 
 // ── where they stand: around you on arrival, then a few steps behind as you walk ──
@@ -2729,7 +2745,7 @@ function bodyLb(m){
   m.bodyLb=w;if(m.kind==='henchman'&&m.ch)m.ch.weight=w;saveRet();return w;
 }
 function gearLb(m){return m.kind==='henchman'&&m.ch?(m.ch.items||[]).reduce((s,i)=>s+(parseFloat(i.weight)||0)*(parseInt(i.qty)||1),0)/10:0;}
-const walks=m=>!(m.fallen||m.carried);
+const walks=m=>!(m.fallen||m.carried||m.stay);
 const packLb=m=>gearLb(m)+holdW(String(m.id))/10;
 function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+packLb(m))*10,0);}   // coins
 // after a fight, and whenever we look: who is down stays down; who is up again gets back on their feet
@@ -2803,7 +2819,7 @@ function placeParty(){
     for(let cy=ci(tok.y)-6;cy<=ci(tok.y)+6;cy++)for(let cx=ci(tok.x)-6;cx<=ci(tok.x)+6;cx++){
       if(cx<0||cy<0||cx>=N||cy>=NR||!seen[cy*N+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
     if(best){m.x=cc(best[0]);m.y=cc(best[1]);taken.add(best.join(','));}else{m.x=tok.x;m.y=tok.y;}});
-  if(RET.line)TRAIL=[];seedTrail();
+  if(RET.line)TRAIL=[];seedTrail();FORM_C=null;followForm(99);
 }
 // Following in a line: the nearest member steps into the square you just left, the next into the square the first
 // left, and so on. Re-seeded from where everyone stands after each walk, so nobody waits for a long trail to form.
@@ -2825,7 +2841,7 @@ function snapParty(){
     m.x=cc(cx);m.y=cc(cy);taken.add(cx+','+cy);});
   if(!CB)seedTrail();
 }
-function trailStep(cell){TRAIL.unshift(cell);if(TRAIL.length>party().length+2)TRAIL.length=party().length+2;}
+function trailStep(cell){if(RET){const h=[Math.sign(ci(tok.x)-cell[0]),Math.sign(ci(tok.y)-cell[1])];if(h[0]||h[1])RET.head=h;}TRAIL.unshift(cell);if(TRAIL.length>party().length+2)TRAIL.length=party().length+2;}
 // Battle line on the march (1.6.11.2): ranks of up to three abreast behind the leader, as many as the passage and their
 // weapons allow. A line whose weapons cannot fit in 10 ft is refused, with the reason (GM ruling, Dec 2026).
 function lineProblem(){const L=[ME0].concat(party().filter(m=>walks(m)&&okPos(m)&&aHp(m)>0));for(let i=0;i+3<=L.length;i+=3){const r=L.slice(i,i+3);if(lineSum(r)>10+1e-6)return r;}return null;}
@@ -2848,7 +2864,7 @@ function followLine(sp){
 }
 function followStep(sp){
   sp=Math.max(0,+sp||0);if(party().some(m=>walks(m)&&(!okPos(m)||!ORDER.includes(m))))placeParty();   // a newcomer, or a position lost
-  if(RET&&RET.line){followLine(sp);return;}
+  if(RET){followForm(sp);return;}
   ORDER.forEach((m,k)=>{const t=TRAIL[k];if(!t)return;const gx=cc(t[0]),gy=cc(t[1]),dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);
     if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
 }
@@ -3069,6 +3085,9 @@ function allyAct(a,surprise){
   if(reach.length){const ok=reach.filter(f=>!CB.noAtk.has(fk(a)+'>'+fk(f)));
     if(!ok.length){line(allyName(a)+' squares up to the foe that just closed — no blow this round.');return;}
     const t=ok.includes(CB.target)?CB.target:ok.slice().sort((x,y)=>x.hp-y.hp)[0];allyStrike(a,t);return;}
+  if(a.stay){    // told to stay: strikes what comes into reach (above), shoots if he can, and does not leave his square
+    if(!st.noncombatant&&st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&!shotBlocked(a,f)&&inRange(st.ranged.range,a,f)&&intoMelee(f).length===1);if(vis.length)allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));}
+    return;}
   if(st.noncombatant||a.order==='hold'){keepBack(a,surprise);return;}
   if(a.order==='shoot'){
     if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&!shotBlocked(a,f)&&inRange(st.ranged.range,a,f)&&intoMelee(f).length===1);
@@ -3078,10 +3097,11 @@ function allyAct(a,surprise){
     return;
   }
   if(a.order==='guard'){
-    const near=foes.filter(f=>canReach(f,ME0));
+    const GW=a.guard&&a.guard!=='pc'?whoById(a.guard):null,GT=GW&&GW!==a&&allyUp(GW)?GW:ME0,gName=GT===ME0?firstName():aFirst(GT);
+    const near=foes.filter(f=>canReach(f,GT));
     if(!near.length){
       if(st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&!shotBlocked(a,f)&&inRange(st.ranged.range,a,f)&&intoMelee(f).length===1);if(vis.length){allyShoot(a,nearestOf(a,vis));return;}}
-      if(dist(a,ME0)>sq5(3)&&!CB.pcOut){approach(a,ME0,aBudget(a,surprise));}
+      if(dist(a,GT)>sq5(3)&&!(GT===ME0&&CB.pcOut)){approach(a,GT,aBudget(a,surprise));}
       return;
     }
     const t=nearestOf(a,near),full=aBudget(a,surprise);
@@ -3089,8 +3109,8 @@ function allyAct(a,surprise){
     const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;route.push(c);}
     const probe=c=>allyAt(a,c),k=route.findIndex(c=>canReach(probe(c),t));
     const steps=uncrowd(route,Math.min(full,k>=0?k+1:route.length),probe);if(!steps)return;a.x=cc(route[steps-1][0]);a.y=cc(route[steps-1][1]);
-    if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' steps in to guard '+ESC(firstName())+' from the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
-    else line(allyName(a)+' moves to guard '+ESC(firstName())+'.');
+    if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' steps in to guard '+ESC(gName)+' from the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
+    else line(allyName(a)+' moves to guard '+ESC(gName)+'.');
     return;
   }
   // archers shoot at foes nobody on your side is fighting; otherwise they draw a hand weapon and close in
@@ -3148,7 +3168,7 @@ function partyMorale(reason){
     const mods=moraleMods('party',lost,total).concat(curHp()<=0||CB.pcOut?[[25,'you have fallen']]:[]);
     const r=d(100),tot=r+mods.reduce((s,x)=>s+x[0],0),margin=tot-L,mt=mods.map(x=>sgn(x[0])+' '+x[1]).join('');
     if(margin<=0){sys('Morale, '+ESC(aFirst(a))+': d100 <b>'+r+'</b>'+mt+' = '+tot+' against loyalty '+L+' — holds.');return;}
-    a.routing=true;if(margin>=51)a.deserting=true;
+    a.routing=true;delete a.stay;if(margin>=51)a.deserting=true;
     sys('Morale, '+ESC(aFirst(a))+': d100 <b>'+r+'</b>'+mt+' = '+tot+' against loyalty '+L+' — <b class="foe">'+(a.deserting?(a.kind==='torchbearer'?'throws down the torch and flees for good':'flees for good'):'breaks and runs')+'!</b>');
   });
   saveRet();
@@ -4767,6 +4787,135 @@ function drawFightMarks(z){
   const [X,Y]=w2s(...drawPos(w)),r=(w===ME0?Math.max(10,z*.33):Math.max(8,z*.3))+5;ctx.save();ctx.strokeStyle='#8fb8e8';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.stroke();ctx.restore();
 }
 function castSay(m){logl(m);CAST_MSG=String(m).replace(/<[^>]+>/g,'');}
+// ── marching order: a formation three spaces wide, front rank first; and followers told to stay ──
+let FORM_C=null,GUARD_PICK=null;
+const isNonCom=m=>m.kind==='porter'||m.kind==='torchbearer';
+const stayHere=m=>!!m.stay&&m.stay.sc===SC&&(m.stay.lv||null)===(LV||null);
+function formOf(){
+  const F=RET.form||(RET.form={});if(!F.pc)F.pc=[0,1];
+  const ids=new Set(party().map(m=>String(m.id)));Object.keys(F).forEach(k=>{if(k!=='pc'&&!ids.has(k))delete F[k];});
+  const used=()=>new Set(Object.values(F).map(v=>v.join()));
+  party().slice().sort((a,b)=>(a.kind==='torchbearer'?0:1)-(b.kind==='torchbearer'?0:1)).forEach(m=>{if(F[m.id])return;const u=used();let r=m.kind==='porter'?2:1,put=null;
+    for(;!put&&r<40;r++)for(const f of [1,0,2])if(!u.has(r+','+f)){put=[r,f];break;}
+    F[m.id]=put||[9,1];FORM_C=null;});
+  return F;
+}
+// why this arrangement will not do, or ''
+function formBad(F){
+  const who=k=>k==='pc'?ME0:whoById(k),keys=Object.keys(F);
+  for(const k of keys){const m=who(k);if(!m||m===ME0||!isNonCom(m))continue;
+    if(!keys.some(o=>{const x=who(o);return x&&(x===ME0||!isNonCom(x))&&F[o][0]<F[k][0];}))return aFirst(m)+' will not walk in front: put a fighter or yourself ahead.';}
+  return '';
+}
+function formMove(id,r,f){
+  const F=formOf(),old=F[id];if(!old||(old[0]===r&&old[1]===f))return;
+  const at=Object.keys(F).find(k=>F[k][0]===r&&F[k][1]===f),keep=JSON.stringify(F);
+  if(at)F[at]=old.slice();F[id]=[r,f];
+  const bad=formBad(F);if(bad){RET.form=JSON.parse(keep);toast(bad);return;}
+  // three abreast only if their weapons leave room in 10 ft (1.6.11.2): the one moved goes back a rank
+  const rank=q=>Object.keys(F).filter(k=>F[k][0]===q).map(k=>k==='pc'?ME0:whoById(k)).filter(x=>x&&(x===ME0||(walks(x)&&aHp(x)>0)));
+  if(rank(r).length===3&&lineSum(rank(r))>10+1e-6){const u=new Set(Object.values(F).map(v=>v.join()));let put=null;
+    for(let q=r+1;!put&&q<40;q++)for(const g of [f,1,0,2])if(!u.has(q+','+g)){put=[q,g];break;}
+    F[id]=put;toast('Three abreast need more than 10 ft with those weapons: '+(id==='pc'?'you go':aFirst(whoById(id))+' goes')+' back a rank.');}
+  FORM_C=null;saveRet();followForm(99);snapParty();hud();draw();
+}
+// where each walker belongs, from your place and the way you last walked
+function formTargets(){
+  const F=formOf(),H=RET.head&&(RET.head[0]||RET.head[1])?RET.head:[0,-1],P=F.pc,px=ci(tok.x),py=ci(tok.y);
+  const L=party().filter(m=>walks(m)&&okPos(m)&&aHp(m)>0),key=px+','+py+'|'+H.join()+'|'+JSON.stringify(F)+'|'+L.map(m=>m.id).join()+'|'+SC+'|'+(LV||'');
+  if(FORM_C&&FORM_C.key===key)return FORM_C.want;
+  const seen=reachable(),N=NC,taken=new Set([px+','+py]),want=new Map();
+  party().forEach(m=>{if(!walks(m)&&okPos(m)&&!m.carried)taken.add(ci(m.x)+','+ci(m.y));});FOES.forEach(f=>{if(alive(f))taken.add(ci(f.x)+','+ci(f.y));});
+  L.slice().sort((a,b)=>F[a.id][0]-F[b.id][0]||F[a.id][1]-F[b.id][1]).forEach(m=>{const g=F[m.id],dr=g[0]-P[0],df=g[1]-P[1],wx=px-H[0]*dr-H[1]*df,wy=py-H[1]*dr+H[0]*df;let best=null,bd=1e9;
+    for(let r=0;r<=5&&!best;r++)for(let y=wy-r;y<=wy+r;y++)for(let x=wx-r;x<=wx+r;x++){if(Math.max(Math.abs(x-wx),Math.abs(y-wy))!==r||x<0||y<0||x>=N||y>=NR||!seen[y*N+x]||taken.has(x+','+y))continue;
+      const dd=Math.hypot(x-wx,y-wy)+Math.hypot(x-px,y-py)*.01;if(dd<bd){bd=dd;best=[x,y];}}
+    if(best){want.set(m,best);taken.add(best.join());}});
+  FORM_C={key,want};return want;
+}
+function followForm(sp){
+  if(!RET||!S||CB)return;const want=formTargets();
+  want.forEach((c,m)=>{const gx=cc(c[0]),gy=cc(c[1]),dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy);if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
+}
+// those told to stay: on another level they wait unseen; when you leave the site they come after you
+function staySync(){
+  if(!RET||!S)return;let ch=false;
+  party().forEach(m=>{const st=m.stay;if(!st)return;
+    if(st.sc!==SC){delete m.stay;m.x=NaN;m.y=NaN;ch=true;logl(ESC(m.name)+' comes after you.');return;}
+    const here=(st.lv||null)===(LV||null);
+    if(!here&&okPos(m)){st.x=m.x;st.y=m.y;m.x=NaN;m.y=NaN;ch=true;}
+    else if(here&&!okPos(m)&&Number.isFinite(st.x)){m.x=st.x;m.y=st.y;ch=true;}});
+  if(ch){FORM_C=null;saveRet();}
+}
+function stayText(m){
+  if(m===ME0)return '';const st=m.stay,she=m.sex==='female';
+  if(st)return st.k==='hold'?'Holding here':st.k==='wait'?'Waiting here':'Placed, staying';
+  if(m.order==='guard'){const g=m.guard&&m.guard!=='pc'?whoById(m.guard):null;return 'Guarding '+(g?aFirst(g):firstName());}
+  return 'In line';
+}
+function stayKind(m){return m.kind==='henchman'?'placed':isNonCom(m)?'wait':'hold';}
+function stayOrder(m){
+  if(CB){toast('Not in the middle of a fight.');return;}
+  m.stay={k:stayKind(m),sc:SC,lv:LV||null};m.x=cc(ci(m.x));m.y=cc(ci(m.y));FORM_C=null;saveRet();
+  logl(ESC(m.name)+(m.stay.k==='wait'?' waits here.':m.stay.k==='hold'?' holds here.':' stays here.'));followForm(99);snapParty();hud();draw();
+}
+function followOrder(m){
+  if(!m.stay)return;delete m.stay;FORM_C=null;saveRet();logl(ESC(m.name)+' comes back into line.');followForm(99);snapParty();hud();draw();
+}
+function guardOrder(m,id){
+  GUARD_PICK=null;m.guard=id;if(m.stay)delete m.stay;setOrder(m,'guard');FORM_C=null;saveRet();
+  const g=whoById(id);logl(ESC(m.name)+' guards '+ESC(g===ME0?firstName():aFirst(g))+'.');followForm(99);snapParty();hud();draw();
+}
+function leadOrder(m){
+  if(isNonCom(m)){toast(aFirst(m)+' will not walk in front.');return;}
+  const F=formOf();if(m.stay)delete m.stay;Object.keys(F).forEach(k=>{F[k]=[F[k][0]+1,F[k][1]];});F[m.id]=[0,1];
+  const min=Math.min(...Object.values(F).map(v=>v[0]));Object.keys(F).forEach(k=>{F[k][0]-=min;});
+  FORM_C=null;saveRet();logl(ESC(m.name)+' leads the way.');followForm(99);snapParty();hud();draw();
+}
+// walk a follower to a square and leave him there
+function sendTo(m,x,y){
+  if(CB)return;const tx=ci(x),ty=ci(y);
+  if(!standable(tx,ty)||(tx===ci(tok.x)&&ty===ci(tok.y))||party().some(o=>o!==m&&okPos(o)&&ci(o.x)===tx&&ci(o.y)===ty)){toast('No room to stand there.');return;}
+  const p=findPath(ci(m.x),ci(m.y),tx,ty);if(!p||!p.length){if(!(ci(m.x)===tx&&ci(m.y)===ty)){toast(aFirst(m)+' cannot get there.');return;}}
+  m.stay={k:stayKind(m),sc:SC,lv:LV||null};FORM_C=null;const cells=(p||[]).slice();let last=performance.now();
+  const step=now=>{if(!cells.length||CB){m.x=cc(ci(m.x));m.y=cc(ci(m.y));saveRet();logl(ESC(m.name)+(m.stay&&m.stay.k==='wait'?' waits there.':m.stay&&m.stay.k==='hold'?' holds there.':' stays there.'));hud();draw();return;}
+    const gx=cc(cells[0][0]),gy=cc(cells[0][1]),dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
+    if(dd<=sp){m.x=gx;m.y=gy;cells.shift();}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}draw();requestAnimationFrame(step);};
+  hud();requestAnimationFrame(step);
+}
+function ordersMenu(row,m){
+  const old=row.querySelector('.selmenu');if(old){old.remove();return;}
+  const menu=document.createElement('div');menu.className='selmenu',its=[];
+  const stayL=isNonCom(m)?'Wait here':m.kind==='henchman'?'Stay here':'Hold here';
+  its.push(['Follow','in the marching order',!m.stay&&m.order!=='guard',()=>{if(m.order==='guard')setOrder(m,'');followOrder(m);hud();}]);
+  its.push([stayL,'stay on this square',!!m.stay,()=>stayOrder(m)]);
+  if(!isNonCom(m)){its.push(['Guard someone…','click who to stay beside',m.order==='guard'&&!m.stay,()=>{GUARD_PICK=String(m.id);selBar();}]);its.push(['Lead the way','go to the front rank',false,()=>leadOrder(m)]);}
+  menu.innerHTML='<small style="padding:4px 8px;font-family:\'Alegreya SC\',serif;letter-spacing:1.5px">Orders for '+ESC(aFirst(m))+'</small>'+its.map((t,i)=>'<button data-o="'+i+'"'+(t[2]?' style="border-color:var(--gold);background:var(--chip)"':'')+'>'+t[0]+' <small>'+t[1]+'</small></button>').join('')+'<small style="padding:4px 8px">Or click the ground to send '+(m.sex==='female'?'her':'him')+' there.</small>';
+  row.appendChild(menu);menu.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{menu.remove();its[+b.dataset.o][3]();});
+  setTimeout(()=>document.addEventListener('click',function off(ev){if(!menu.contains(ev.target)){menu.remove();document.removeEventListener('click',off);}}),0);
+}
+function formHtml(){
+  const F=formOf(),cell={},out=party().filter(m=>!walks(m)&&!m.dead);
+  Object.keys(F).forEach(k=>{const m=k==='pc'?ME0:whoById(k);if(m&&(m===ME0||walks(m)))cell[F[k].join()]=[k,m];});
+  const maxR=Math.max(2,...Object.keys(cell).map(c=>+c.split(',')[0]+1));
+  let h='<br><span class="sc" style="font-size:12px;color:var(--tx3)">MARCHING ORDER · DRAG TO PLACE</span><div style="text-align:center;font-size:11px;color:var(--tx3);padding:2px 0 3px">▲ front</div>';
+  for(let r=0;r<=maxR;r++){h+='<div class="fgrid"><span>'+(r+1)+'</span>';
+    for(let f=0;f<3;f++){const c=cell[r+','+f];h+='<div class="fcell" data-cell="'+r+','+f+'"'+(c?' style="border:0"':'')+'>'+(c?'<button type="button" class="fmem'+(c[0]==='pc'?' me':'')+(SELID===c[0]?' on':'')+'" draggable="true" data-fid="'+ESC(c[0])+'" data-selid="'+ESC(c[0])+'" title="'+ESC(c[1]===ME0?'You':c[1].name+' · '+roleOf(c[1]).toLowerCase()+' · '+aHp(c[1])+'/'+aMax(c[1])+' hp')+'"><i aria-hidden="true">'+ESC((c[1]===ME0?firstName():c[1].name).charAt(0))+'</i><b>'+ESC(c[1]===ME0?firstName():aFirst(c[1]))+(TGTID===c[0]?' ◎':'')+'</b></button>':'')+'</div>';}
+    h+='</div>';}
+  h+='<div style="text-align:center;font-size:11px;color:var(--tx3)">rear · each rank is 10 ft wide, three spaces</div>';
+  if(out.length)h+='<span class="sc" style="font-size:12px;color:#7fc4c0">OUT OF LINE</span>'+out.map(m=>{const st=m.carried?'carried':m.fallen?(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)?'down':'left behind'):m.stay?(stayHere(m)?stayText(m).toLowerCase():'left on another level'):'';
+    return '<br><span data-selid="'+ESC(m.id)+'" class="hsel'+(SELID===String(m.id)?' on':'')+'"><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+aHp(m)+'/'+aMax(m)+' <span style="color:'+(m.stay?'#7fc4c0':'var(--foe)')+';font-size:12px">'+st+'</span></span>'+(TGTID===String(m.id)?' <span class="htag">target</span>':'');}).join('');
+  return h;
+}
+function formBind(){
+  const H=$('here');
+  H.querySelectorAll('[data-fid]').forEach(el=>{el.ondragstart=e=>{e.dataTransfer.setData('text/plain',el.dataset.fid);e.dataTransfer.effectAllowed='move';};});
+  H.querySelectorAll('[data-cell]').forEach(z=>{z.ondragover=e=>{e.preventDefault();z.classList.add('over');};z.ondragleave=()=>z.classList.remove('over');
+    z.ondrop=e=>{e.preventDefault();z.classList.remove('over');if(CB)return;const id=e.dataTransfer.getData('text/plain'),[r,f]=z.dataset.cell.split(',').map(Number);if(id)formMove(id,r,f);};});
+}
+function drawStays(z){
+  party().forEach(m=>{if(!m.stay||!stayHere(m)||!okPos(m)||m.carried)return;const [X,Y]=w2s(cc(ci(m.x)),cc(ci(m.y))),h=G*z/2;
+    ctx.save();ctx.strokeStyle='#7fc4c0';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.strokeRect(X-h,Y-h,h*2,h*2);ctx.restore();});
+}
 // ── who acts, and on whom (outside a fight) ──
 let SELID='pc',TGTID=null,TGT_PICK=false,HOVER=null;
 function whoById(id){return id==='pc'?ME0:party().find(m=>String(m.id)===String(id))||null;}
@@ -4797,10 +4946,11 @@ function selBar(){
   const row=$('selrow');if(!row)return;if(!CUR||!S){row.innerHTML='';return;}if(CB){fightBar(row);return;}
   if(!whoById(SELID))SELID='pc';if(TGTID&&!whoById(TGTID))TGTID=null;
   const w=selW(),t=tgtW(),pc=w===ME0,hpOf=o=>o===ME0?curHp()+' / '+(CUR.hpMax||'—'):aHp(o)+' / '+aMax(o);
-  row.innerHTML='<button type="button" class="selchip" id="sel-chip" title="Open the sheet"><span class="l">'+(TGT_PICK?'Choose a target for '+ESC(nameOfW(w)):'Selected')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(t?'Target: '+ESC(nameOfW(t))+' · '+hpOf(t)+' hp':'No target')+'</span></button>'+
-    (isCaster(w)?'<button type="button" class="sb" id="sel-cast">Cast</button>':'')+'<button type="button" class="sb'+(TGT_PICK?' on':'')+'" id="sel-tgt" title="Mark a target: press this and click someone, right-click them, or press T over them">Target · T</button><button type="button" class="sb" id="sel-sheet">Sheet</button>';
+  row.innerHTML='<button type="button" class="selchip" id="sel-chip" title="Open the sheet"><span class="l">'+(GUARD_PICK?'Choose whom '+ESC(nameOfW(w))+' guards':TGT_PICK?'Choose a target for '+ESC(nameOfW(w)):'Selected')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(pc?'':ESC(stayText(w))+' · ')+(t?'Target: '+ESC(nameOfW(t))+' · '+hpOf(t)+' hp':'No target')+'</span></button>'+
+    (!pc?'<button type="button" class="sb" id="sel-ord">Orders ▾</button>':'')+(isCaster(w)?'<button type="button" class="sb" id="sel-cast">Cast</button>':'')+'<button type="button" class="sb'+(TGT_PICK?' on':'')+'" id="sel-tgt" title="Mark a target: press this and click someone, right-click them, or press T over them">Target · T</button><button type="button" class="sb" id="sel-sheet">Sheet</button>';
   $('sel-chip').onclick=$('sel-sheet').onclick=()=>sheetFor(SELID);
   $('sel-tgt').onclick=()=>{TGT_PICK=!TGT_PICK;selBar();};
+  {const ob=$('sel-ord');if(ob)ob.onclick=e=>{e.stopPropagation();ordersMenu(row,w);};}
   const cb=$('sel-cast');if(cb)cb.onclick=e=>{e.stopPropagation();
     const L=oocSpells(w),why=canCastOoc(w),m=document.createElement('div');m.className='selmenu';
     m.innerHTML=why?'<button disabled>'+ESC(why)+'</button>':L.length?L.map((x,i)=>{const ally=x.I.impl.aim==='ally';return '<button data-i="'+i+'"'+(ally&&!t?' disabled':'')+'>'+ESC(x.I.name)+(ally?(t?' on '+ESC(nameOfW(t)):' <small>mark a target first</small>'):'')+' <small>· '+left(x.e)+' ready</small></button>';}).join(''):'<button disabled>Nothing ready that can be cast here</button>';
@@ -4812,7 +4962,7 @@ function selBar(){
   const ab=$('abar');if(ab){const wd=$('wield');if(wd)wd.style.visibility=pc?'':'hidden';ab.querySelectorAll('.slot').forEach(b=>{b.style.visibility=pc?'':'hidden';});}
 }
 function drawMarks(z){
-  if(CB){drawFightMarks(z);return;}if(!party().length)return;
+  drawStays(z);if(CB){drawFightMarks(z);return;}if(!party().length)return;
   const at=o=>{const [X,Y]=w2s(...drawPos(o));return [X,Y,o===ME0?Math.max(10,z*.33):Math.max(8,z*.3)];};
   const s=selW();if(s===ME0||(okPos(s)&&!s.carried)){const [X,Y,r]=at(s);ctx.save();ctx.shadowColor='rgba(226,180,92,.9)';ctx.shadowBlur=12;ctx.strokeStyle='#e2b45c';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X,Y,r+5,0,Math.PI*2);ctx.stroke();ctx.restore();}
   const t=tgtW();if(t&&(t===ME0||okPos(t))){const [X,Y,r]=at(t),d=r+8,k=Math.max(5,r*.55);ctx.save();ctx.strokeStyle='#e8826a';ctx.lineWidth=3;ctx.beginPath();
