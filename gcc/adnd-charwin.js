@@ -1,4 +1,5 @@
-// adnd-charwin.js v0.3.0 — 2026-12-10 (the company strip: porters, henchmen and mounts carry things; a follower's own page; from the mockup "Company inventories and the map's company panel")
+// adnd-charwin.js v0.4.0 — 2026-12-10 (one window for anyone: the company strip on every tab, a follower's Sheet, and a Spells tab that casts on the marked target; mockup "Character window for anyone in the company", boards 1, 3 and 4)
+// v0.3.0 — 2026-12-10 (the company strip: porters, henchmen and mounts carry things; a follower's own page; from the mockup "Company inventories and the map's company panel")
 // v0.2.1 — 2026-12-10 (the Carried pill opens Equipped / Carried / Not carried; rows and containers drag onto bands or back onto you)
 // v0.2.0 — 2026-12-10 (Gear tab in the ARS pattern: carried, magic and known columns, container bands, tick boxes, item window; no paper doll)
 // The Character window of adnd-game.html: a Sheet tab (abilities, each weapon's own to-hit, OSRIC saving throws, class and
@@ -26,20 +27,77 @@ function charWin(tab){
   if(tab)CW_TAB=tab;const c=CUR;if(!c)return;gearSetup(c);
   const xp=xpTotal(c),nx=xpNext(c),pct=nx?Math.min(100,Math.round(xp/nx*100)):0;
   let bonus=false;try{const k=clsList(c);bonus=k.length===1&&ADNDChargen.classXPBonus(k[0],{str:+c.str,int:+c.int,wis:+c.wis,dex:+c.dex,con:+c.con,cha:+c.cha},100)>0;}catch(e){}
-  const xpBox=CW_TAB==='sheet'?'<div style="width:220px;flex-shrink:0"><div class="cw-bar" style="height:5px"><div style="width:'+pct+'%;background:var(--gold2)"></div></div><div style="font-size:12px;color:var(--tx3);text-align:right;margin-top:3px">XP '+xp.toLocaleString()+(nx?' of '+nx.toLocaleString():'')+(bonus?' · 10% bonus':'')+'</div></div>':'';
-  const WHO=CW_TAB==='inv'&&GEAR.who?holderById(GEAR.who):null;if(!WHO)GEAR.who='';
+  const xpBox=CW_TAB==='sheet'&&!GEAR.who?'<div style="width:220px;flex-shrink:0"><div class="cw-bar" style="height:5px"><div style="width:'+pct+'%;background:var(--gold2)"></div></div><div style="font-size:12px;color:var(--tx3);text-align:right;margin-top:3px">XP '+xp.toLocaleString()+(nx?' of '+nx.toLocaleString():'')+(bonus?' · 10% bonus':'')+'</div></div>':'';
+  const WHO=GEAR.who?holderById(GEAR.who):null;if(!WHO)GEAR.who='';
+  const SW=WHO?(WHO.mount?null:WHO.m):ME0,spOk=!!SW&&(isCaster(SW)||!!(wChar(SW)&&turnLevelOf(wChar(SW))));if(CW_TAB==='spells'&&!spOk)CW_TAB='sheet';
   const head='<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">'+(WHO?ESC(WHO.first.charAt(0).toUpperCase()):portHtml(c))+'</div>'+
-    '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(WHO?WHO.name:c.characterName||'Character')+'</b><i style="display:block">'+ESC(WHO?(WHO.mount?WHO.role:roleOf(WHO.m))+' · '+(WHO.cap?'carrying for ':'with ')+String(c.characterName||'you').split(' ')[0]:[cap(c.race),String(c.characterClass||'').toLowerCase(),c.level].filter(Boolean).join(' ')+(c.alignment?' · '+c.alignment:''))+'</i></div>'+xpBox+
+    '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(WHO?WHO.name:c.characterName||'Character')+'</b><i style="display:block">'+ESC(WHO?(WHO.mount?WHO.role:(WHO.m.kind==='henchman'?cap(String(WHO.m.race||''))+' '+roleOf(WHO.m).toLowerCase():roleOf(WHO.m)))+' · '+(!WHO.mount&&WHO.m.kind==='henchman'?'henchman of ':'with ')+String(c.characterName||'you').split(' ')[0]:[cap(c.race),String(c.characterClass||'').toLowerCase(),c.level].filter(Boolean).join(' ')+(c.alignment?' · '+c.alignment:''))+'</i></div>'+xpBox+
     '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">✕</button></div>';
-  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear']].map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear']].concat(spOk?[['spells','Spells']]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
   const keep=win.querySelector('.cw-pack'),top=keep?keep.scrollTop:0;
-  win.style.width=CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
-  win.innerHTML=head+tabs+(CW_TAB==='sheet'?'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
+  win.style.width=CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
+  win.innerHTML=head+tabs+(CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
   if(CW_TAB==='inv'){gearBind();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
+  else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
 }
 
+// ── anyone's Sheet: a follower or a mount ──
+function whoSheet(c,H){
+  const m=H.m,tile=(l,v)=>'<div class="gr-tile"><span>'+l+'</span><b>'+v+'</b></div>',kv=rows=>'<div class="kv">'+rows.filter(Boolean).map(r=>'<span>'+r[0]+'</span><b>'+r[1]+'</b>').join('')+'</div>',w=holdW(H.id);
+  let tiles,body;
+  if(H.mount){const B=mountBeast(m.type);
+    tiles=tile('Hit points',m.hp+' / '+m.hpMax)+tile('Armour class',B?B.ac:'—')+tile('Move',B?(B.move/10)+'″':'—')+tile('Load',lbText(w,'0')+' of '+Math.round(H.easy/10)+' lb')+tile('At most',Math.round(H.cap/10)+' lb');
+    body=kv([['Kind',ESC(H.role)],['Line',ESC(mountLine(m))],['Carrying',lbText(w,'0')+' lb for you']])+'<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None.</div>';}
+  else{const L=R9.loyalty(c,m,nowAbs()),st=aStat(m),h=m.ch,she=m.sex==='female';
+    tiles=tile('Hit points',aHp(m)+' / '+aMax(m))+tile('Armour class',st.ac)+tile('Move',Math.round(st.move/10)+'″')+tile('Loyalty',L.score+' · '+ESC(L.word.name))+tile('Pay',m.kind==='henchman'?'A half share':m.kind==='soldier'?(m.quest?'Nothing':R9.wageOf(m)+' sp a month'):R9.STANDARD[m.kind].daily+' sp a day');
+    body=(h?'<div class="ab-grid" style="margin-bottom:10px">'+[['STR',strText(h)],['INT',h.int],['WIS',h.wis],['DEX',h.dex],['CON',h.con],['CHA',h.cha]].map(([l,v])=>'<div class="ab"><div class="l">'+l+'</div><div class="v">'+ESC(v||'—')+'</div></div>').join('')+'</div>':'')+
+      kv([['Fights with',ESC(st.melee.name)+' '+ESC(st.melee.dmg)+(st.ranged?' · '+ESC(st.ranged.name)+' '+ESC(st.ranged.dmg)+' ('+aAmmo(m)+' shots left)':'')+(st.noncombatant?' · will not fight unless cornered':'')],
+        ['Alignment',ESC(h?h.alignment||'—':R9.ALIGN_NAME[m.align]||m.align||'—')],h?['Experience',xpTotal(h).toLocaleString()]:['Fights won',+m.battles||0],
+        ['Carrying',H.cap?lbText(w,'0')+' of '+Math.round(H.cap/10)+' lb for you':(she?'Her':'His')+' own gear only'],['In your service since',ESC(dateText(fromAbs(m.hiredAbs)))]])+
+      '<div class="cat" style="margin-top:10px">LOYALTY — '+ESC(L.word.name.toUpperCase())+' ('+L.score+')</div><div style="font-size:14px;color:var(--tx2)">'+L.parts.map(p=>ESC(p[0])+' '+(p[1]>0&&p[0]!=='Base'?'+':'')+p[1]).join(' · ')+'. Checked as morale in a fight.</div>'+
+      (isCaster(m)||(h&&turnLevelOf(h))?'':'<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None. '+ESC(H.first)+' has no Spells tab.</div>');}
+  return '<div style="margin:8px 16px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">'+tiles+'</div><div class="win-b" style="padding:12px 16px">'+body+'</div>'+
+    '<div class="win-f">'+(H.mount?'':'<button class="btn" id="who-more" style="min-height:44px;padding:8px 16px">Orders and pay</button>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>';
+}
+function whoBind(H){const b=$('who-more');if(b)b.onclick=()=>memberWin(H.m,()=>charWin('sheet'));}
+// ── Spells: what this one has ready, and what can be done with it here ──
+function spellsTab(c,w){
+  const ch=wChar(w),nm=nameOfW(w),tag=(t,col)=>'<span style="font-size:12px;color:'+col+';border:1px solid '+col+';border-radius:10px;padding:1px 8px;white-space:nowrap">'+t+'</span>';
+  const row=(name,ready,note,right,dim)=>'<div style="display:flex;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--brd3)'+(dim?';opacity:.6':'')+'"><div style="flex:1;min-width:0"><b style="font-size:16px">'+name+'</b> <span style="font-size:13px;color:var(--tx3)">'+ready+'</span>'+(note?'<div style="font-size:13px;color:var(--tx2)">'+note+'</div>':'')+'</div>'+right+'</div>';
+  const cat=t=>'<div class="gr-sc" style="padding:14px 0 4px">'+t+'</div>',foot=x=>'<div class="win-f" style="font-size:14px;color:var(--tx3)"><span>'+x+'</span><span style="margin-left:auto;display:flex;gap:8px">'+(ch.canPrepare!==false&&!CB&&isCaster(w)?'<button class="btn" id="sp-choose" style="min-height:44px;padding:8px 16px">Choose spells</button>':'')+'<button class="btn" style="min-height:44px;padding:8px 16px" data-close>Close</button></span></div>';
+  if(!SPB||!RULES)return '<div class="win-b" style="padding:12px 16px"><div class="empty">One moment — the spell lists are still loading. Try again.</div></div>'+foot('');
+  try{if(w===ME0)ensurePcBook(CUR);else ensureHenchSpells(w);}catch(e){}
+  const why=canCastOoc(w),t=tgtW(),folk=[['pc',CUR.characterName||'You',curHp(),+CUR.hpMax||0]].concat(party().filter(x=>okPos(x)&&!x.dead).map(x=>[String(x.id),x.name,aHp(x),aMax(x)]));
+  let b='';
+  if(CB)b+='<div class="note" style="margin:8px 0 0">In a fight a spell is declared before initiative and cast on its caster’s turn, from the fight’s own controls.</div>';
+  else if(why)b+='<div class="note" style="margin:8px 0 0">'+ESC(why)+' No spells can be cast.</div>';
+  casterClasses(ch).forEach(x=>x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;
+    b+=cat(ESC(CLS_LABEL[x.cls])+' · level '+lv+' · '+memUsed(ch,x.cls,lv)+' of '+n+' memorized');
+    const mem=memList(ch).filter(e=>+e.level===lv&&spellCls(ch,e)===x.cls);
+    if(!mem.length)b+='<div style="font-size:14px;color:var(--tx3);padding:4px 0">Nothing memorized.'+(ch.canPrepare!==false?' Choose spells.':' A night’s rest lets '+ESC(nm)+' choose.')+'</div>';
+    mem.forEach(e=>{const I=spellInfo(ch,e),k=ch.spells.indexOf(e),rd=left(e)+' of '+e.qty+' ready';
+      if(left(e)<=0){b+=row(ESC(I.name),rd,'',tag('spent','var(--tx3)'),true);return;}
+      if(!I.impl){b+=row(ESC(I.name),rd,'',tag('not in the game yet','#e8826a'),true);return;}
+      if(!I.impl.ooc||CB){b+=row(ESC(I.name),rd,'',tag(CB?'declare it before initiative':'only in a fight','var(--gold)'));return;}
+      const ally=I.impl.aim==='ally',sel=ally?'<label style="font-size:13px;color:var(--tx3)">on <select class="gr-in" data-spon="'+k+'" aria-label="Whom">'+(t?'':'<option value="">choose…</option>')+folk.map(f=>'<option value="'+ESC(f[0])+'"'+(TGTID===f[0]?' selected':'')+'>'+ESC(f[1].split(' ')[0])+' · '+f[2]+' / '+f[3]+'</option>').join('')+'</select></label>':'';
+      b+=row(ESC(I.name),rd,ally?(t?'On '+ESC(nameOfW(t))+', the marked target. ':'')+'Takes a minute.':'Takes a minute.',why?tag(ESC(why.replace(/\.$/,'')),'var(--tx3)'):sel+'<button type="button" class="buy" data-spgo="'+k+'" style="min-height:36px;padding:6px 16px">Cast</button>');});}));
+  if(!casterClasses(ch).length)b+='<div style="font-size:14px;color:var(--tx3);padding:10px 0 0">'+ESC(nm)+' memorizes no spells.</div>';
+  const tl=turnLevelOf(ch),ll=layLevel(ch);
+  if(tl||ll){b+=cat('Abilities');
+    if(tl)b+=row('Turn undead','as a level '+tl+' cleric','Once against each group of undead.',tag('only in a fight','var(--gold)'));
+    if(ll)b+=row('Lay on hands',(2*ll)+' hit points, once a day','',ch.layDay===layDay()?tag('used today','var(--tx3)'):'<button type="button" class="btn" id="sp-tend" style="min-height:36px">Tend the wounded</button>',ch.layDay===layDay());}
+  return '<div class="win-b" style="padding:4px 16px 12px">'+b+'</div>'+foot('A night’s rest brings spells back.');
+}
+function spellsBind(w){
+  const ch=wChar(w),re=()=>charWin('spells');
+  win.querySelectorAll('[data-spon]').forEach(s=>s.onchange=()=>{if(s.value)setTgt(s.value);});
+  win.querySelectorAll('[data-spgo]').forEach(b=>b.onclick=()=>{const k=+b.dataset.spgo,e=ch.spells[k];if(!e)return;const I=spellInfo(ch,e),s=win.querySelector('[data-spon="'+k+'"]'),t=s&&s.value?whoById(s.value):null;
+    if(s&&!t){toast('Choose whom it is cast on.');return;}castFrom(w,{e,I},t);hud();re();});
+  const c=$('sp-choose');if(c)c.onclick=()=>spellsWin(w===ME0?'pc':w.id);
+  const t=$('sp-tend');if(t)t.onclick=()=>tendWin();
+}
 // ── Sheet ──
 function sheetAbil(c){
   const R=RULES,o={};

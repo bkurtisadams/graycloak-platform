@@ -112,6 +112,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 #minimap{position:absolute;right:16px;top:16px;width:160px;height:160px;border-radius:50%;border:3px solid var(--brd);box-shadow:0 4px 14px rgba(0,0,0,.6);cursor:pointer}
 .mm-cap{position:absolute;right:16px;top:184px;width:166px;text-align:center;font-size:12px;color:#d8caa9}
 .mm-cap span{background:rgba(0,0,0,.6);padding:2px 8px;border-radius:2px}
+.selrow{position:absolute;right:16px;bottom:14px;display:flex;align-items:stretch;gap:6px;z-index:4}
+.selchip{font:inherit;text-align:left;display:flex;flex-direction:column;justify-content:center;border:1px solid var(--gold);border-radius:4px;background:rgba(20,15,10,.94);padding:4px 12px;min-width:210px;color:var(--tx);cursor:pointer}
+.selchip .l{font-family:'Alegreya SC',serif;font-size:11px;letter-spacing:1.5px;color:var(--gold)}.selchip b{font-size:15px}.selchip .s{font-size:12px;color:var(--tx2)}
+.selrow .sb{font:inherit;font-size:14px;color:var(--tx);background:rgba(20,15,10,.94);border:1px solid #8a6a3a;border-radius:3px;padding:0 12px;min-height:44px;cursor:pointer}.selrow .sb:hover,.selrow .sb.on{border-color:var(--gold);color:var(--gold)}
+.selmenu{position:absolute;right:0;bottom:54px;min-width:260px;background:#1d1711;border:1px solid #8a6a3a;border-radius:4px;box-shadow:0 8px 30px rgba(0,0,0,.6);padding:6px;display:flex;flex-direction:column;gap:2px}
+.selmenu button{font:inherit;font-size:14px;text-align:left;background:transparent;border:1px solid transparent;border-radius:3px;color:var(--tx);padding:7px 8px;min-height:36px;cursor:pointer}.selmenu button:hover:not(:disabled){border-color:var(--gold)}.selmenu button:disabled{color:var(--tx3);cursor:default}.selmenu small{color:var(--tx3)}
+.hsel{cursor:pointer;border-radius:3px;padding:0 3px}.hsel:hover{background:rgba(226,180,92,.08)}.hsel.on{outline:1px solid var(--gold);background:rgba(226,180,92,.12)}.htag{font-size:11px;color:var(--foe);border:1px solid var(--foe);border-radius:8px;padding:0 6px}
 .hint{position:absolute;left:16px;bottom:16px;font-size:13px;color:#d8caa9;background:rgba(0,0,0,.6);padding:5px 10px;border-radius:2px;pointer-events:none}
 .side{width:340px;flex-shrink:0;background:var(--panel);border-left:1px solid var(--brd);display:flex;flex-direction:column;min-height:0}
 .here{padding:10px 14px;border-bottom:1px solid var(--brd3);font-size:13px;color:#b9a888;line-height:1.5}
@@ -279,6 +286,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
       <div class="hudtop"><div class="initbar" id="initbar"></div><div class="tgt" id="tgt"></div></div>
       <div class="decl" id="decl"></div>
       <div class="hint" id="hint">Click the ground to walk · click a building to visit · right-drag to look around</div>
+      <div class="selrow" id="selrow"></div>
       <div class="toast" id="toast"></div>
       <div class="win" id="win" style="left:40px;top:20px;width:420px"></div>
     </div>
@@ -336,6 +344,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.41.0: select who acts and mark a target, outside a fight (mockup "Character window for anyone in the company",
+//          board 4): a click on one of your own selects it (gold ring), a double-click opens its sheet; a right-click,
+//          T over a token, or Target then a click marks the target (red corners). The strip at the foot of the map
+//          names who is selected and the target and has Cast, Target and Sheet; Cast uses castOoc on the target.
 // v0.40.2: one way to cast outside a fight (castOoc), used by the Spells window and by Tend the wounded: the caster must be
 //          conscious, the spell ready and usable here; it is spent, takes effect and takes a minute, whichever window asked.
 // v0.40.1: a save records what you carry (c._load) for the world map's company panel (adnd-company-panel.js).
@@ -577,7 +589,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.40.2';
+window.GCC_VERSION='adnd-game v0.41.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1001,6 +1013,7 @@ function draw(){
   ctx.shadowColor='rgba(226,180,92,.7)';ctx.shadowBlur=14;ctx.fillStyle='#4a3720';ctx.beginPath();ctx.arc(TX,TY,tr,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
   ctx.lineWidth=3;ctx.strokeStyle='#e2b45c';ctx.stroke();ctx.fillStyle='#e2b45c';ctx.font='700 '+Math.round(tr)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((CUR.characterName||'?').charAt(0).toUpperCase(),TX,TY+1);
   if(famWithYou())drawFamiliar(TX,TY,tr);drawScout(z);
+  drawMarks(z);
   ctx.font='600 11px Alegreya, serif';const nm=(CUR.characterName||'').split(' ')[0],nw=ctx.measureText(nm).width+12;ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(TX-nw/2,TY+tr+4,nw,16);ctx.fillStyle='#f4ead2';ctx.fillText(nm,TX,TY+tr+12);
   ctx.save();ctx.textBaseline='alphabetic';drawScale(z);ctx.restore();
   drawMini();
@@ -1247,7 +1260,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 
 // ── HUD ──
 function hud(){
-  partyCardSoon();
+  partyCardSoon();if(CB)selBar();
   const c=CUR,k=getClock(c),hp=(c.hpCurrent!==''&&c.hpCurrent!=null)?+c.hpCurrent:+(c.hpMax||0),mx=+(c.hpMax||0)||1;
   $('w-port').innerHTML=portHtml(c);$('w-name').textContent=c.characterName||'Unnamed';
   $('w-cls').textContent=cap(c.characterClass)+(c.level?' '+c.level:'');
@@ -1260,8 +1273,10 @@ function hud(){
   if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+(CB.pcOut?' <span style="color:var(--foe);font-size:12px">down</span>':'')+famLine()+partyHud()+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>'+
     (party().some(m=>m.kind==='henchman')?'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Let the game run my henchmen</label>':'');
     {const b=$('autoh');if(b)b.onchange=()=>setAutoHench(b.checked);}renderTarget();return;}
-  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span style="color:var(--gold)">●</span> You'+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud()+'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC 1.6.11.2: three abreast in 10 ft, if their weapons leave room. Otherwise the company follows in single file."><input type="checkbox" id="bline"'+(RET&&RET.line?' checked':'')+' style="vertical-align:-2px"> March in a battle line</label>':'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
+  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span data-selid="pc" class="hsel'+(SELID==='pc'&&party().length?' on':'')+'"><span style="color:var(--gold)">●</span> You</span>'+(TGTID==='pc'?' <span class="htag">target</span>':'')+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud()+'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC 1.6.11.2: three abreast in 10 ft, if their weapons leave room. Otherwise the company follows in single file."><input type="checkbox" id="bline"'+(RET&&RET.line?' checked':'')+' style="vertical-align:-2px"> March in a battle line</label>':'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
   {const b=$('bline');if(b)b.onchange=()=>setLine(b.checked);}
+  $('here').querySelectorAll('[data-selid]').forEach(el=>{el.onclick=()=>setSel(el.dataset.selid);el.ondblclick=()=>sheetFor(el.dataset.selid);el.oncontextmenu=e=>{e.preventDefault();setTgt(TGTID===el.dataset.selid?null:el.dataset.selid);};});
+  selBar();
 }
 
 // ── feed ──
@@ -1366,19 +1381,23 @@ function goToPlace(p){
 // ── input ──
 let drag=null;
 $('vp').addEventListener('contextmenu',e=>e.preventDefault());
-cv.addEventListener('mousedown',e=>{if(e.button===2){drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y};follow=false;}});
-window.addEventListener('mousemove',e=>{if(!drag)return;const z=PX*cam.z;cam.x=drag.cx-(e.clientX-drag.x)/z;cam.y=drag.cy-(e.clientY-drag.y)/z;draw();});
-window.addEventListener('mouseup',()=>{drag=null;});
+cv.addEventListener('mousedown',e=>{if(e.button===2){drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,f:follow};follow=false;}});
+cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();HOVER=s2w(e.clientX-r.left,e.clientY-r.top);});
+window.addEventListener('mousemove',e=>{if(!drag)return;if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)drag.moved=true;else return;const z=PX*cam.z;cam.x=drag.cx-(e.clientX-drag.x)/z;cam.y=drag.cy-(e.clientY-drag.y)/z;draw();});
+window.addEventListener('mouseup',e=>{const d=drag;drag=null;if(!d||d.moved||e.button!==2||!S||CB)return;follow=d.f;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));});
+cv.addEventListener('dblclick',e=>{if(!S||CB)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w){setSel(idOfW(w));sheetFor(idOfW(w));}});
 cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(SC==='road'?.22:.45,Math.min(1.8,cam.z*(e.deltaY<0?1.12:1/1.12)));draw();},{passive:false});
 cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
   if(gmTeleport&&!CB){gmTeleportTo(x,y);return;}
   if(SCOUT_PICK&&!CB){scoutSend(x,y);return;}
   if(CB){combatClick(x,y);return;}
+  if(TGT_PICK){const w=whoAt(x,y);if(w)setTgt(idOfW(w));else{TGT_PICK=false;selBar();toast('No one of yours is there.');}return;}
   {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
   {const n=npcAt(x,y);if(n){talkTo(n);return;}}
   {const fm=fallenHere().find(m=>Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(fm){fallenWin(fm);return;}}
-  {const m=party().filter(walks).find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){memberWin(m);return;}}
+  {const m=party().filter(walks).find(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(m){setSel(String(m.id));return;}}
+  if(party().length&&Math.hypot(tok.x-x,tok.y-y)<=Math.max(.5,14/(PX*cam.z))){setSel('pc');return;}
   {const c=lootAt(x,y);if(c){openLoot(c);return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
   const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
@@ -1393,10 +1412,11 @@ function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is loc
 document.addEventListener('keydown',e=>{
   if(!$('world').classList.contains('on')||e.target.tagName==='INPUT')return;
   const k=e.key.toLowerCase();
-  if(k==='escape'){if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
+  if(k==='escape'){if(TGT_PICK){TGT_PICK=false;selBar();return;}if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
   if(CB){if(k===' '){e.preventDefault();if(CB.phase==='declare'){if(!CB.aim)declDone();return;}const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
+  if(k==='t'&&!CB){const w=HOVER?whoAt(HOVER[0],HOVER[1]):null;if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));else{TGT_PICK=!TGT_PICK;selBar();}return;}
   if(k==='b'){openWin('spells');return;}
   if(k==='p'){openWin('party');return;}
   if(k==='k'){openWin('company');return;}
@@ -2576,7 +2596,7 @@ function renderTarget(){
 let EXPLORE_BAR=null;
 const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['cast','Cast','M10 2l2 5.2 5.5.6-4.2 3.6 1.3 5.4L10 14l-4.6 2.8 1.3-5.4L2.5 7.8 8 7.2z'],['hold','Hold initiative','M6 3h8M6 17h8M7 3c0 4 6 4 6 7s-6 3-6 7M13 3c0 4-6 4-6 7s6 3 6 7'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
 function swapBar(on){
-  const bar=$('abar');
+  const bar=$('abar');bar.querySelectorAll('.slot,.wield').forEach(b=>{b.style.visibility='';});
   if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
     bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
       '<span style="width:16px"></span><button class="wide" data-cact="end">End turn <span style="color:var(--tx3);font-family:Alegreya,serif">· Space</span></button>';
@@ -2823,7 +2843,7 @@ function drawParty(z){
 function partyHud(){
   const ms=party();if(!ms.length)return '';
   return ms.map(m=>{const hp=aHp(m),mx=aMax(m),st=m.carried?'carried':m.fallen?(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)?'down':'left behind'):hp<=0?'down':m.routing?'running':m.out?'gone':'';
-    return '<br><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+hp+'/'+mx+(st?' <span style="color:var(--foe);font-size:12px">'+st+(bleeding(m)?' · bleeding':'')+'</span>':'');}).join('');
+    return '<br><span data-selid="'+ESC(m.id)+'" class="hsel'+(!CB&&SELID===String(m.id)?' on':'')+'"><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+hp+'/'+mx+'</span>'+(!CB&&TGTID===String(m.id)?' <span class="htag">target</span>':'')+(st?' <span style="color:var(--foe);font-size:12px">'+st+(bleeding(m)?' · bleeding':'')+'</span>':'');}).join('');
 }
 
 // ── in a fight ──
@@ -4050,8 +4070,7 @@ function openWin(kind){
   if(kind==='company'){$('w-menu').classList.remove('on');companyWin();return;}
   $('w-menu').classList.remove('on');
   const c=CUR;
-  if(kind==='char'){charWin('sheet');return;}
-  if(kind==='inv'){charWin('inv');return;}
+  if(kind==='char'||kind==='inv'){if(typeof GEAR!=='undefined')GEAR.who=whoById(SELID)&&SELID!=='pc'?SELID:'';charWin(kind==='char'?'sheet':'inv');return;}
   if(kind==='map'){
     const sd=SCENES[SC],lvn=LV&&sd.levelNames?sd.levelNames[LV]:'',s=520/Math.max(S.cols,S.rows),MW=Math.round(S.cols*s),MH=Math.round(S.rows*s);
     winShell(sd.name+(lvn?' · '+lvn:''),REG?'Rooms you have entered · click one to walk there':'Click a place to walk there','<canvas id="bigmap" width="'+MW+'" height="'+MH+'" style="display:block;margin:0 auto;width:'+MW+'px;height:'+MH+'px;cursor:pointer;border:1px solid var(--brd2);background:#070605"></canvas>',pursFoot(),'',552);bindClose();
@@ -4646,6 +4665,59 @@ function tendWin(){
       logl((x.k.w===ME0?'You lay':ESC(x.k.name)+' lays')+' hands on '+(f.w===x.k.w?(x.k.w===ME0?'yourself':'himself'):ESC(f.name))+': +'+(now-was)+' hit points ('+was+' → '+now+').');addMinutes(CUR,1);}
     hud();tendWin();});
 }
+let CAST_MSG='';
+function castSay(m){logl(m);CAST_MSG=String(m).replace(/<[^>]+>/g,'');}
+// ── who acts, and on whom (outside a fight) ──
+let SELID='pc',TGTID=null,TGT_PICK=false,HOVER=null;
+function whoById(id){return id==='pc'?ME0:party().find(m=>String(m.id)===String(id))||null;}
+function selW(){return whoById(SELID)||ME0;}
+function tgtW(){return TGTID?whoById(TGTID):null;}
+const idOfW=w=>w===ME0?'pc':String(w.id);
+const nameOfW=w=>w===ME0?firstName():aFirst(w);
+function whoAt(x,y){
+  const R=Math.max(.5,14/(PX*cam.z)),m=party().find(m=>okPos(m)&&!m.carried&&!(m.fallen&&!(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)))&&Math.hypot(m.x-x,m.y-y)<=R);
+  return m||(Math.hypot(tok.x-x,tok.y-y)<=R?ME0:null);
+}
+function setSel(id){SELID=whoById(id)?String(id):'pc';TGT_PICK=false;hud();draw();}
+function setTgt(id){TGTID=id&&whoById(id)?String(id):null;TGT_PICK=false;hud();draw();if(win.classList.contains('on')&&typeof CW_TAB!=='undefined'&&CW_TAB==='spells'&&win.querySelector('[data-cwtab]'))charWin();}
+function sheetFor(id){const w=whoById(id);if(!w)return;if(typeof GEAR!=='undefined')GEAR.who=w===ME0?'':String(id);charWin('sheet');}
+function isCaster(w){const c=wChar(w);if(!c)return false;try{return casterClasses(c).length>0;}catch(e){return false;}}
+// the spells this one has ready that can be cast outside a fight
+function oocSpells(w){
+  const c=wChar(w);if(!c||!SPB||!RULES)return [];try{if(w===ME0)ensurePcBook(CUR);else ensureHenchSpells(w);}catch(e){}
+  return memList(c).map(e=>({e,I:spellInfo(c,e)})).filter(x=>x.I.impl&&x.I.impl.ooc&&left(x.e)>0);
+}
+// cast from the bar or a sheet: the same checks and the same result
+function castFrom(w,x,t){
+  const ally=x.I.impl.aim==='ally';if(ally&&!t)t=tgtW();
+  if(ally&&!t){toast('Mark a target first: right-click someone, press T over them, or press Target.');return false;}
+  const why=castOoc(w,x.e,x.I,ally?t:w);toast(why||CAST_MSG);return !why;
+}
+function selBar(){
+  const row=$('selrow');if(!row)return;if(CB||!CUR||!S){row.innerHTML='';return;}
+  if(!whoById(SELID))SELID='pc';if(TGTID&&!whoById(TGTID))TGTID=null;
+  const w=selW(),t=tgtW(),pc=w===ME0,hpOf=o=>o===ME0?curHp()+' / '+(CUR.hpMax||'—'):aHp(o)+' / '+aMax(o);
+  row.innerHTML='<button type="button" class="selchip" id="sel-chip" title="Open the sheet"><span class="l">'+(TGT_PICK?'Choose a target for '+ESC(nameOfW(w)):'Selected')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(t?'Target: '+ESC(nameOfW(t))+' · '+hpOf(t)+' hp':'No target')+'</span></button>'+
+    (isCaster(w)?'<button type="button" class="sb" id="sel-cast">Cast</button>':'')+'<button type="button" class="sb'+(TGT_PICK?' on':'')+'" id="sel-tgt" title="Mark a target: press this and click someone, right-click them, or press T over them">Target · T</button><button type="button" class="sb" id="sel-sheet">Sheet</button>';
+  $('sel-chip').onclick=$('sel-sheet').onclick=()=>sheetFor(SELID);
+  $('sel-tgt').onclick=()=>{TGT_PICK=!TGT_PICK;selBar();};
+  const cb=$('sel-cast');if(cb)cb.onclick=e=>{e.stopPropagation();
+    const L=oocSpells(w),why=canCastOoc(w),m=document.createElement('div');m.className='selmenu';
+    m.innerHTML=why?'<button disabled>'+ESC(why)+'</button>':L.length?L.map((x,i)=>{const ally=x.I.impl.aim==='ally';return '<button data-i="'+i+'"'+(ally&&!t?' disabled':'')+'>'+ESC(x.I.name)+(ally?(t?' on '+ESC(nameOfW(t)):' <small>mark a target first</small>'):'')+' <small>· '+left(x.e)+' ready</small></button>';}).join(''):'<button disabled>Nothing ready that can be cast here</button>';
+    m.innerHTML+='<button data-sp="1"><small>All spells…</small></button>';
+    row.appendChild(m);m.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{castFrom(w,L[+b.dataset.i]);selBar();});
+    m.querySelector('[data-sp]').onclick=()=>{if(typeof GEAR!=='undefined')GEAR.who=pc?'':SELID;charWin('spells');};
+    setTimeout(()=>document.addEventListener('click',function off(ev){if(!m.contains(ev.target)){m.remove();document.removeEventListener('click',off);}}),0);};
+  // the main bar is your own character's
+  const ab=$('abar');if(ab){const wd=$('wield');if(wd)wd.style.visibility=pc?'':'hidden';ab.querySelectorAll('.slot').forEach(b=>{b.style.visibility=pc?'':'hidden';});}
+}
+function drawMarks(z){
+  if(CB||!party().length)return;
+  const at=o=>{const [X,Y]=w2s(...drawPos(o));return [X,Y,o===ME0?Math.max(10,z*.33):Math.max(8,z*.3)];};
+  const s=selW();if(s===ME0||(okPos(s)&&!s.carried)){const [X,Y,r]=at(s);ctx.save();ctx.shadowColor='rgba(226,180,92,.9)';ctx.shadowBlur=12;ctx.strokeStyle='#e2b45c';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X,Y,r+5,0,Math.PI*2);ctx.stroke();ctx.restore();}
+  const t=tgtW();if(t&&(t===ME0||okPos(t))){const [X,Y,r]=at(t),d=r+8,k=Math.max(5,r*.55);ctx.save();ctx.strokeStyle='#e8826a';ctx.lineWidth=3;ctx.beginPath();
+    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a,b])=>{ctx.moveTo(X+a*d,Y+b*(d-k));ctx.lineTo(X+a*d,Y+b*d);ctx.lineTo(X+a*(d-k),Y+b*d);});ctx.stroke();ctx.restore();}
+}
 // One way to cast outside a fight, whichever window asks: '' when the spell was cast, or why it was not.
 function canCastOoc(w){
   if(CB)return 'Not in the middle of a fight.';
@@ -4665,10 +4737,10 @@ function castOoc(w,e,I,t){
 function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
   if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);if(t===ME0)setHp(now);else{setAHp(t,now);if(now>0&&was<=0)t.recoverUntil=t.recoverUntil||null;saveRet();}
-    logl(nm+' cast cure light wounds on '+(t===ME0?'yourself':ESC(aFirst(t)))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
-  else if(k==='protection from evil'){addFx(t,'pfe',I.dur);logl(nm+' cast protection from evil on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
-  else if(k==='shield'){addFx(w,'shield',I.dur);logl(nm+' cast shield ('+I.dur+' minutes).');}
-  else if(k==='light'){addFx(w,'light',I.dur);visCache=null;logl(nm+' cast light ('+I.dur+' minutes).');}
+    castSay(nm+' cast cure light wounds on '+(t===w?(w===ME0?'yourself':w.sex==='female'?'herself':'himself'):t===ME0?'you':ESC(aFirst(t)))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
+  else if(k==='protection from evil'){addFx(t,'pfe',I.dur);castSay(nm+' cast protection from evil on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
+  else if(k==='shield'){addFx(w,'shield',I.dur);castSay(nm+' cast shield ('+I.dur+' minutes).');}
+  else if(k==='light'){addFx(w,'light',I.dur);visCache=null;castSay(nm+' cast light ('+I.dur+' minutes).');}
   else if(k==='find familiar')findFamiliar(I);
   hud();draw();
 }
