@@ -1,4 +1,5 @@
-// adnd-charwin.js v0.4.1 — 2026-12-10 (the Spells tab in a fight: the declared spell is cast from it on its caster's turn; the rest read "not declared this round")
+// adnd-charwin.js v0.4.2 — 2026-12-10 (a declared spell may have no target yet: it is chosen when cast)
+// v0.4.1 — 2026-12-10 (the Spells tab in a fight: the declared spell is cast from it on its caster's turn; the rest read "not declared this round")
 // v0.4.0 — 2026-12-10 (one window for anyone: the company strip on every tab, a follower's Sheet, and a Spells tab that casts on the marked target; mockup "Character window for anyone in the company", boards 1, 3 and 4)
 // v0.3.0 — 2026-12-10 (the company strip: porters, henchmen and mounts carry things; a follower's own page; from the mockup "Company inventories and the map's company panel")
 // v0.2.1 — 2026-12-10 (the Carried pill opens Equipped / Carried / Not carried; rows and containers drag onto bands or back onto you)
@@ -84,9 +85,9 @@ function spellsTab(c,w){
       if(!I.impl){b+=row(ESC(I.name),rd,'',tag('not in the game yet','#e8826a'),true);return;}
       if(CB){const mine=dc&&dc.k==='cast'&&dc.e===e;
         if(!mine){b+=row(ESC(I.name),rd,'',tag(CB.phase==='declare'?'declare it below':'not declared this round','var(--tx3)'));return;}
-        const pend=(CB.pending||[]).find(p=>p.w===w&&p.e===e&&!p.lost),ok=dc.tgt===w||aimOk({w,I:dc.I},dc.tgt,true);
-        b+=row(ESC(I.name),rd,dc.lost?'Lost: struck before it went off.':pend?'Being cast'+ESC(tnm(pend.tgt))+'. Goes off '+(pend.round>CB.round?'in round '+pend.round+', segment '+pend.done:'on segment '+pend.done)+'.':dc.begun?'Cast this round.':'Declared'+ESC(tnm(dc.tgt))+'.',
-          dc.lost?tag('lost','var(--foe)'):dc.begun?tag(pend?'casting':'cast','#c7b3ee'):tag(ok?'in reach':'out of reach',ok?'var(--good)':'var(--foe)')+(due?'<button type="button" class="buy" id="sp-decl" style="min-height:36px;padding:6px 16px">Cast'+ESC(tnm(dc.tgt))+'</button>':tag('wait for '+(w===ME0?'your':w.sex==='female'?'her':'his')+' turn','var(--tx3)')));return;}
+        const pend=(CB.pending||[]).find(p=>p.w===w&&p.e===e&&!p.lost),open=!dc.tgt||(dc.tgt.gid!=null&&!fighting(dc.tgt)),ok=open||dc.tgt===w||aimOk({w,I:dc.I},dc.tgt,true);
+        b+=row(ESC(I.name),rd,dc.lost?'Lost: struck before it went off.':pend?'Being cast'+ESC(tnm(pend.tgt))+'. Goes off '+(pend.round>CB.round?'in round '+pend.round+', segment '+pend.done:'on segment '+pend.done)+'.':dc.begun?'Cast this round.':open?'Declared. Its target is chosen when it is cast.':'Declared'+ESC(tnm(dc.tgt))+'.',
+          dc.lost?tag('lost','var(--foe)'):dc.begun?tag(pend?'casting':'cast','#c7b3ee'):tag(open?'target to choose':ok?'in reach':'out of reach',ok?'var(--good)':'var(--foe)')+(due?'<button type="button" class="buy" id="sp-decl" style="min-height:36px;padding:6px 16px">Cast'+(open?'':ESC(tnm(dc.tgt)))+'</button>':tag('wait for '+(w===ME0?'your':w.sex==='female'?'her':'his')+' turn','var(--tx3)')));return;}
       if(!I.impl.ooc){b+=row(ESC(I.name),rd,'',tag('only in a fight','var(--gold)'));return;}
       const ally=I.impl.aim==='ally',sel=ally?'<label style="font-size:13px;color:var(--tx3)">on <select class="gr-in" data-spon="'+k+'" aria-label="Whom">'+(t?'':'<option value="">choose…</option>')+folk.map(f=>'<option value="'+ESC(f[0])+'"'+(TGTID===f[0]?' selected':'')+'>'+ESC(f[1].split(' ')[0])+' · '+f[2]+' / '+f[3]+'</option>').join('')+'</select></label>':'';
       b+=row(ESC(I.name),rd,ally?(t?'On '+ESC(nameOfW(t))+', the marked target. ':'')+'Takes a minute.':'Takes a minute.',why?tag(ESC(why.replace(/\.$/,'')),'var(--tx3)'):sel+'<button type="button" class="buy" data-spgo="'+k+'" style="min-height:36px;padding:6px 16px">Cast</button>');});}));
