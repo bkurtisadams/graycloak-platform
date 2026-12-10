@@ -361,6 +361,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.45.0: monsters commit to a plan before the roll (OSRIC 1.6.1.2; mockup "Monsters commit their plans before initiative"):
+//          as a round opens, before you declare, the game settles for each foe a melee attack, a charge, to close, a missile
+//          attack, flight or no action, with its target, and holds the foe to it after the roll. A plan is hidden (a lock in
+//          the tracker) until its owner acts, when the log says what it did: as it meant to; against the nearest it can
+//          reach when its target is gone; or, when the action cannot be done, a move up or standing fast with no attack.
+//          Followers who act by themselves commit the same way and their plans show in the declare window. GM powers: See
+//          monster plans (purple in the tracker; no editing). Surprise segments are fought as before, without plans.
 // v0.44.1: a tied segment is fought out (OSRIC 1.6.1.3): the fight does not end in victory while a foe slain in a segment
 //          it shares with you still has its blow to strike, so the last foe standing answers as any other does and both
 //          sides can fall together; the faster-weapon exception still stops the slower blow. A spell that goes off in a
@@ -629,7 +636,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.44.1';
+window.GCC_VERSION='adnd-game v0.45.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2070,9 +2077,9 @@ function declWin(){
     else tg='<span>'+({move:'click where to on the turn',parry:'no attack; foes are −'+parryOf(w)+' to hit in melee',set:'strikes first, for double damage, if charged',flee:'each foe in reach strikes at +4',none:'an explicit declaration'}[x.k]||'')+'</span>';
     return '<div class="dcl-row"><b>'+ESC(nm)+'</b>'+kinds+det+'<span style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx3);white-space:normal">'+tg+'</span><button type="button" class="dcl-r" data-dr="'+i+'"'+(last[fk(w)]?'':' disabled')+'>Repeat last</button></div>';}).join('');
   const own=CB.allies.filter(a=>allyUp(a)&&!commanded(a));
-  el.innerHTML='<div style="display:flex;align-items:center;gap:10px"><span class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--gold)">ROUND '+CB.round+' — DECLARE BEFORE INITIATIVE</span><button type="button" class="dcl-r" id="decl-rep" style="margin-left:auto"'+(Object.keys(last).length?'':' disabled')+'>Repeat last round for all</button></div>'+rows+
-    (own.length?'<div style="display:grid;grid-template-columns:96px 1fr;gap:2px 8px;padding:6px 0;border-bottom:1px solid var(--brd3);font-size:14px;color:var(--tx3)">'+own.map(a=>'<b style="color:var(--tx2);font-weight:600">'+ESC(aFirst(a))+'</b><span>acts by '+(a.sex==='female'?'herself':'himself')+' · '+(a.routing?'running':a.stay?ESC(stayText(a).toLowerCase()):ESC(((ORDERS.find(o=>o[0]===(a.order||''))||ORDERS[0])[1]).toLowerCase().replace('as they see fit','as '+(a.sex==='female'?'she':'he')+' sees fit').replace('guard me','guarding '+(a.guard&&a.guard!=='pc'&&whoById(a.guard)?aFirst(whoById(a.guard)):firstName()))))+'</span>').join('')+'</div>':'')+
-    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Once the dice are rolled a declaration cannot be changed unless it has become impossible. A declared spell is lost if its caster is hurt before it goes off.</span><button class="buy" id="decl-go" style="margin-left:auto;white-space:nowrap">Roll initiative · Space</button></div>';
+  el.innerHTML='<div style="display:flex;align-items:center;gap:10px"><span class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--gold)">ROUND '+CB.round+' — DECLARE BEFORE INITIATIVE</span><button type="button" class="dcl-r" id="decl-rep" style="margin-left:auto"'+(Object.keys(last).length?'':' disabled')+'>Repeat last round for all</button></div>'+foePlansBanner()+rows+
+    own.map(a=>'<div class="dcl-row" style="grid-template-columns:96px 170px 1fr"><b style="color:var(--tx2);font-weight:600">'+ESC(aFirst(a))+'</b><span style="font-size:14px;color:var(--tx2)">acts by '+(a.sex==='female'?'herself':'himself')+'</span><span style="font-size:13px;color:var(--tx2);white-space:normal">Plan: '+(allyPlanText(a)||'none')+'. <span style="color:var(--tx3)">Fixed at the roll, like yours.</span></span></div>').join('')+
+    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Once the dice are rolled no plan changes, yours or theirs, unless it has become impossible. Then the closest action is taken. A declared spell is lost if its caster is hurt before it goes off.</span><button class="buy" id="decl-go" style="margin-left:auto;white-space:nowrap">Roll initiative · Space</button></div>';
   const W=i=>CB.declL[+i];
   el.querySelectorAll('[data-dk]').forEach(b=>b.onchange=()=>declPick(W(b.dataset.dk),b.value));
   el.querySelectorAll('[data-dw]').forEach(b=>b.onchange=()=>{const w=W(b.dataset.dw);if(w===ME0)setWield(+b.value);else{w.ch.wieldIdx=+b.value;saveRet();renderWield();}declWin();});
@@ -2083,6 +2090,11 @@ function declWin(){
   el.querySelectorAll('[data-dr]').forEach(b=>b.onclick=()=>{const w=W(b.dataset.dr);if(!declApply(w,last[fk(w)]))toast('Last round’s action cannot be declared now.');declWin();hud();});
   {const r=$('decl-rep');if(r)r.onclick=()=>{CB.declL.forEach(w=>declApply(w,last[fk(w)]));declWin();hud();};}
   $('decl-go').onclick=declDone;el.classList.add('on');
+}
+const NUM_W=['No','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve'];
+function foePlansBanner(){
+  const n=CB.foes.filter(f=>fighting(f)&&planned(f)).length;if(!n)return '';
+  return '<div style="display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--brd2);border-radius:3px;padding:9px 12px;margin:6px 0"><span style="color:var(--foe)">'+LOCK_SVG+'</span><span style="font-size:14px;line-height:1.35;white-space:normal"><b>'+(n>1?'The '+ESC(String(CB.group.name).toLowerCase())+' have settled what they will do.':'Your foe has settled what it will do.')+'</b> <span style="color:var(--tx2)">'+(NUM_W[n]||n)+' plan'+(n>1?'s':'')+', made before yours and fixed at the roll as yours are.</span></span></div>';
 }
 // what the declaration lets its maker do to this foe: {} to go on, {no} with the reason, {force} with the way of it
 function attackGate(w,f,force){
@@ -2172,6 +2184,7 @@ function newRound(){
   CB.moved=0;CB.threw=false;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
   CB.decl={};CB.pending.forEach(p=>{CB.decl[fk(p.w)]={k:'casting',I:p.I};});
+  planFoes();planAllies();
   CB.declL=declarers();CB.declL.forEach(w=>declDefault(w));
   if(CB.declL.length){CB.phase='declare';CB.seg=0;CB.init={pcSeg:'?',foeSeg:'?'};renderInit();barState();declWin();return;}
   rollInit();
@@ -2302,7 +2315,7 @@ function sfOf(o){const D=meleeDefOf(o);return D&&D.speedFactor!=null?D.speedFact
 // a tied segment: foes in reach of you whose weapons are faster than yours strike before you do (1.6.1.3)
 function fasterFoes(seg){
   const st=CB.order.find(o=>o.foes&&o.seg===seg),psf=sfOf(ME0);if(!st||psf==null||CB.pcOut||curHp()<=0)return [];
-  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!f.asleep&&!f.cmd&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0);}).map(f=>{f.foeTgt=ME0;return f;});
+  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!f.asleep&&!f.cmd&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0)&&(!planned(f)||(planned(f).k==='attack'&&planned(f).tgt===ME0));}).map(f=>{f.foeTgt=ME0;return f;});
 }
 // foes slain in a segment they share with your side whose blows are still to come this segment (1.6.1.3)
 function owedStrikes(){
@@ -2310,6 +2323,7 @@ function owedStrikes(){
   return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||f.asleep||f.cmd||f.routing||CB.acted.has(f))return false;
     if(!CB.order.some((o,ix)=>ix>=CB.oi&&o.foes&&o.seg===f.diedSeg&&o.foes.includes(f)))return false;
     const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor)return false;
+    {const P=planned(f);if(P&&P.k!=='attack'&&P.k!=='charge')return false;}
     return partyTargets().some(t=>canReach(f,t));});
 }
 function foesAct(list,done,surprise){
@@ -2318,8 +2332,107 @@ function foesAct(list,done,surprise){
   let L=list.filter(f=>{if(fighting(f))return true;if(f.diedRound!==CB.round||f.diedSeg!==seg||f.surrendered||f.fled)return false;
     const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor){sys('The faster weapon struck first: the '+ESC(f.name.toLowerCase())+'’s blow never lands.');return false;}return true;});
   let i=0;
-  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){draw();done();return;}const f=L[i++];if(!CB.acted.has(f))foeAct(f,surprise);hud();draw();setTimeout(next,420);};
+  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){CB.foeNow=null;hud();draw();done();return;}const f=L[i++];if(!CB.acted.has(f)){CB.foeNow=f;foeAct(f,surprise);}hud();draw();setTimeout(next,420);};
   next();
+}
+// ── monsters commit to a plan before the roll (1.6.1.2): settled as the round opens, before you declare, and hidden until
+// its owner acts. After the roll the plan stands: against the nearest it can reach when its target is gone, and when the
+// action cannot be done at all, a move up or standing fast with no attack. ──
+const LOCK_SVG='<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="vertical-align:-1px"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+// a foe's plan rides on the foe; a follower's is kept with the fight (his record is saved whole and must stay plain)
+const planned=o=>!CB||!o?null:o.gid!=null?(o.plan&&o.planRound===CB.round?o.plan:null):(CB.aplan&&CB.aplan.get(o))||null;
+let PLAN_NOTE='';
+function planNote(){const t=PLAN_NOTE;PLAN_NOTE='';return t;}
+const soft=t=>'<span style="color:var(--tx2)">'+t+'</span>';
+const tgtName=t=>t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t);
+const tgtPlain=t=>t===ME0?firstName():aFirst(t);
+const chargeReady=f=>(CB.round-(f.lastCharge??-99))>=10;
+function foeShots(f,T){return f.M.ranged?T.filter(t=>(t===ME0?inLOS(f.x,f.y):clearLine(f,t))&&foeInRange(f,t)&&!shotBlocked(f,t)):[];}
+// the way to a target: the squares to walk, how far a move goes, and the first of them from which it can be reached (k)
+function foeRoute(f,t,surprise){
+  const g=grp(f.gid),full=surprise?segCap(fullSq2(f)):fullSq2(f),occ=(x,y)=>!isTiny(f)&&bodyAt(x,y,[f],'foe');
+  const p=findPath(ci(f.x),ci(f.y),ci(t.x),ci(t.y),false,occ);if(!p||!p.length)return null;
+  const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;if(g&&g.leash&&Math.hypot(cc(c[0])-f.hx,cc(c[1])-f.hy)>g.leash)break;route.push(c);}
+  const probe=c=>({x:cc(c[0]),y:cc(c[1]),M:f.M,_self:f});
+  return {route,full,probe,k:route.findIndex(c=>canReach(probe(c),t))};
+}
+function foePlan(f){
+  if(f.asleep)return {k:'none'};
+  if(f.cmd)return {k:f.cmd==='flee'?'flee':'none'};
+  if(f.routing)return {k:'flee'};
+  const T=partyTargets();if(!T.length)return {k:'none'};
+  const inR=T.filter(t=>canReach(f,t));
+  if(f.constricting&&f.M.constrict&&inR.includes(f.constrictOn||ME0))return {k:'attack',tgt:f.constrictOn||ME0};
+  if(inR.length){const others=inR.filter(x=>x!==ME0);return {k:'attack',tgt:inR.includes(f.foeTgt)?f.foeTgt:inR.includes(ME0)&&(!others.length||Math.random()<.5)?ME0:others[Math.floor(Math.random()*others.length)]};}
+  const vis=foeShots(f,T);if(vis.length)return {k:'missile',tgt:nearestOf(f,vis)};
+  const t=nearestOf(f,T),R=foeRoute(f,t,false);
+  return {k:R&&chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2?'charge':'close',tgt:t};
+}
+function planFoes(){if(!CB)return;CB.foeNow=null;CB.foes.forEach(f=>{f.did=null;if(fighting(f)){f.plan=foePlan(f);f.planRound=CB.round;}else f.plan=null;});}
+const PLAN_W={attack:'melee attack',charge:'charge',close:'close',missile:'missile attack',flee:'flee',none:'no action'};
+function planGM(f){const P=planned(f);return P?PLAN_W[P.k]+(P.tgt?' → '+ESC(tgtPlain(P.tgt)):''):'';}
+const seePlans=()=>isGM()&&!!gmFlags().plans;
+// a charge that arrives in reach: the defender's set or longer weapon strikes first
+function foeChargeTo(f,t,c,note){
+  f.x=cc(c[0]);f.y=cc(c[1]);f.lastCharge=CB.round;f.foeTgt=t;
+  line('<b class="foe">'+ESC(f.name)+'</b> charges'+(note!=null?' '+tgtName(t)+note:t===ME0?'':' at '+allyName(t))+'!');draw();
+  if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
+    const sd=declOf(ME0);
+    if(sd&&sd.k==='set'&&!sd.used&&!CB.pcOut&&curHp()>0&&hasReach(ME0)){sd.used=true;sys('Your '+ESC(curWeapon().name.toLowerCase())+' is set against the charge — you strike first, for double damage.');resolvePcAttack(f,curWeapon(),{free:true,set:true});if(!fighting(f))return;}
+    else if(!sd&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
+    foeAttack(f,{charge:true});}
+  else{const sd=declOf(t);if(sd&&sd.k==='set'&&!sd.used&&allyUp(t)&&hasReach(t)){sd.used=true;sys(ESC(aFirst(t))+'’s '+ESC(hWeapon(t).name.toLowerCase())+' is set against the charge — '+ESC(aFirst(t))+' strikes first, for double damage.');allyStrike(t,f,{set:true});if(!fighting(f))return;}
+    foeHitAlly(f,t,{charge:true});}
+}
+// up to a full move toward a target, ending as it comes within reach: no blow either way this round. pre: the words that
+// come first when a plan could not be kept; meant: the plan was to close
+function foeCloseOn(f,t,R,pre,meant){
+  const steps=uncrowd(R.route,Math.min(R.full,R.k>=0?R.k+1:R.route.length),R.probe);let moved=0;
+  for(let i=0;i<steps;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);moved++;}
+  const near=canReach(f,t),as=meant?', '+soft('as it meant to')+',':'';
+  const txt=near?(t===ME0?'closes in'+as+' — it cannot attack until next round, and neither can you strike it this round.':'closes with '+allyName(t)+as+' — no blows between them this round.'):'moves in'+(meant?' on '+tgtName(t)+', '+soft('as it meant to'):'')+'.';
+  if(pre){if(canSee(f.x,f.y)||near)line(pre+soft(moved?'It moves up as far as it can, and makes no attack.':'It stands where it is, and makes no attack.'));}
+  else if(moved&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> '+txt);
+  if(near){f.foeTgt=t;if(t===ME0)CB.pcNoAtk.add(f);else{CB.noAtk.add(fk(f)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(f));}}
+  return {moved,near};
+}
+// the plan carried out
+function foeDo(f,P,T,inR){
+  const nm='<b class="foe">'+ESC(f.name)+'</b>',up=t=>!!t&&T.includes(t),tgt=P.tgt,asMeant=', '+soft('as it meant to');
+  const meantTo={attack:'to attack',charge:'to charge',close:'to close with',missile:'to shoot at'}[P.k];
+  const lost=t=>nm+' meant '+meantTo+' '+tgtName(t)+', who '+(up(t)?(P.k==='missile'?'is out of its sight':'is out of its reach'):t===ME0||aHp(t)<=0?'has fallen':'is gone from the fight')+'. ';
+  const strike=(t,note,o)=>{f.foeTgt=t;if(tinyFull(f,t))return false;
+    if(t===ME0){if(CB.noAtkOnPc.has(f)){line(nm+' gives ground as you close — no blow this round.');return false;}PLAN_NOTE=note||'';foeAttack(f,o);PLAN_NOTE='';return true;}
+    if(CB.noAtk.has(fk(f)+'>'+fk(t))){line(nm+' and '+allyName(t)+' size each other up — no blow this round.');return false;}
+    PLAN_NOTE=note||'';foeHitAlly(f,t,o);PLAN_NOTE='';return true;};
+  const moveUp=(t,pre)=>{const R=foeRoute(f,t,false);if(!R){if(canSee(f.x,f.y))line(pre+soft('It finds no way through, and makes no attack.'));f.did='found no way through';return;}
+    const r=foeCloseOn(f,t,R,pre,false);f.did='meant '+tgtPlain(tgt)+', '+(r.moved?'moved up':'stood fast');};
+  if(P.k==='attack'){
+    if(up(tgt)&&inR.includes(tgt)){f.did=strike(tgt,asMeant)?'attacked '+tgtPlain(tgt):'no blow';return;}
+    if(inR.length){const t=nearestOf(f,inR);line(lost(tgt)+soft('It turns on the nearest in reach.'));f.did='meant '+tgtPlain(tgt)+', '+(strike(t)?'attacked ':'faced ')+tgtPlain(t);return;}
+    if(f.dead)return;
+    moveUp(up(tgt)?tgt:nearestOf(f,T),lost(tgt));return;}
+  if(P.k==='charge'){
+    const same=up(tgt),t=same?tgt:inR.length?nearestOf(f,inR):nearestOf(f,T);
+    if(inR.includes(t)){line(same?nm+' meant to charge '+tgtName(t)+', who has closed with it. '+soft('It attacks where it stands.'):lost(tgt)+soft('It turns on the nearest in reach.'));
+      f.did=(same?'':'meant '+tgtPlain(tgt)+', ')+(strike(t)?'attacked ':'faced ')+tgtPlain(t);return;}
+    if(f.dead)return;
+    const R=foeRoute(f,t,false);
+    if(R&&chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2){if(!same)line(lost(tgt)+soft('It charges the nearest it can reach.'));
+      f.did=(same?'':'meant '+tgtPlain(tgt)+', ')+'charged '+tgtPlain(t);PLAN_NOTE='';foeChargeTo(f,t,R.route[R.k],same?asMeant:'');return;}
+    moveUp(t,same?nm+' meant to charge '+tgtName(t)+', who is out of its reach. ':lost(tgt));return;}
+  if(f.dead)return;
+  if(P.k==='close'){
+    const same=up(tgt),t=same?tgt:nearestOf(f,T);
+    if(inR.length){line((same?nm+' meant to close with '+tgtName(tgt)+'. ':lost(tgt))+soft('A foe is already upon it: it stands its ground, and makes no attack.'));f.foeTgt=nearestOf(f,inR);f.did='stood its ground';return;}
+    const R=foeRoute(f,t,false);if(!R){if(canSee(f.x,f.y))line((same?nm+' meant to close with '+tgtName(tgt)+'. ':lost(tgt))+soft('It finds no way through.'));f.did='found no way through';return;}
+    const r=foeCloseOn(f,t,R,same?'':lost(tgt),same);f.did=(same?'':'meant '+tgtPlain(tgt)+', ')+(r.near?'closed with '+tgtPlain(t):r.moved?'moved up':'stood fast');return;}
+  if(P.k==='missile'){
+    const vis=foeShots(f,T);
+    if(up(tgt)&&vis.includes(tgt)){PLAN_NOTE=asMeant;foeShoot(f,tgt);PLAN_NOTE='';f.did='shot at '+tgtPlain(tgt);return;}
+    if(vis.length){const t=nearestOf(f,vis);line(lost(tgt)+soft('It shoots at the nearest it can see.'));foeShoot(f,t);f.did='meant '+tgtPlain(tgt)+', shot at '+tgtPlain(t);return;}
+    if(canSee(f.x,f.y))line(lost(tgt)+soft('It holds its shot.'));f.did='held its shot';return;}
+  if(canSee(f.x,f.y))line(nm+' '+(P.k==='flee'?'gathers itself':'is only now roused')+' — no action this round.');f.did='no action';
 }
 function foeAct(f,surprise){
   CB.acted.add(f);
@@ -2332,8 +2445,10 @@ function foeAct(f,surprise){
     if(inR.includes(v)){const n=ADNDMonsters.rollDice(f.M.constrict);
       if(v===ME0){const h=curHp();setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes <b>'+ESC(firstName())+'</b> in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');}
       else{const h=aHp(v);setAHp(v,h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes '+allyName(v)+' in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');if(aHp(v)<=0)allyDown(v);saveRet();}
-      return;}
+      f.did='crushed '+tgtPlain(v);return;}
     f.constricting=false;}
+  {const P=surprise?null:planned(f);if(P){foeDo(f,P,T,inR);PLAN_NOTE='';return;}}
+  // no plan (a surprise segment, or a fight picked up after a reload): it decides as it acts
   if(inR.length){
     const others=inR.filter(x=>x!==ME0);
     const t=inR.includes(f.foeTgt)?f.foeTgt:inR.includes(ME0)&&(!others.length||Math.random()<.5)?ME0:others[Math.floor(Math.random()*others.length)];f.foeTgt=t;
@@ -2342,33 +2457,11 @@ function foeAct(f,surprise){
     if(CB.noAtk.has(fk(f)+'>'+fk(t))){line('<b class="foe">'+ESC(f.name)+'</b> and '+allyName(t)+' size each other up — no blow this round.');return;}
     foeHitAlly(f,t);return;}
   if(f.dead)return;
-  if(f.M.ranged){const vis=T.filter(t=>(t===ME0?inLOS(f.x,f.y):clearLine(f,t))&&foeInRange(f,t)&&!shotBlocked(f,t));if(vis.length){foeShoot(f,nearestOf(f,vis));return;}}
+  {const vis=foeShots(f,T);if(vis.length){foeShoot(f,nearestOf(f,vis));return;}}
   // charge (twice its move, +2, once a turn) or close in (full move, no attack this round)
-  const t=nearestOf(f,T);
-  const g=grp(f.gid),full=surprise?segCap(fullSq2(f)):fullSq2(f),canCharge=(CB.round-(f.lastCharge??-99))>=10;
-  const occ=(x,y)=>!isTiny(f)&&bodyAt(x,y,[f],'foe');
-  const p=findPath(ci(f.x),ci(f.y),ci(t.x),ci(t.y),false,occ);if(!p||!p.length)return;
-  const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;if(g&&g.leash&&Math.hypot(cc(c[0])-f.hx,cc(c[1])-f.hy)>g.leash)break;route.push(c);}
-  const probe=c=>({x:cc(c[0]),y:cc(c[1]),M:f.M,_self:f});
-  let k=route.findIndex(c=>canReach(probe(c),t));
-  const who=t===ME0?'':' at '+allyName(t);
-  if(canCharge&&k>=0&&k+1<=full*2){            // a charge if it can arrive in reach this round
-    f.x=cc(route[k][0]);f.y=cc(route[k][1]);f.lastCharge=CB.round;f.foeTgt=t;
-    line('<b class="foe">'+ESC(f.name)+'</b> charges'+who+'!');draw();
-    if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
-      const sd=declOf(ME0);
-      if(sd&&sd.k==='set'&&!sd.used&&!CB.pcOut&&curHp()>0&&hasReach(ME0)){sd.used=true;sys('Your '+ESC(curWeapon().name.toLowerCase())+' is set against the charge — you strike first, for double damage.');resolvePcAttack(f,curWeapon(),{free:true,set:true});if(!fighting(f))return;}
-      else if(!sd&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
-      foeAttack(f,{charge:true});}
-    else{const sd=declOf(t);if(sd&&sd.k==='set'&&!sd.used&&allyUp(t)&&hasReach(t)){sd.used=true;sys(ESC(aFirst(t))+'’s '+ESC(hWeapon(t).name.toLowerCase())+' is set against the charge — '+ESC(aFirst(t))+' strikes first, for double damage.');allyStrike(t,f,{set:true});if(!fighting(f))return;}
-      foeHitAlly(f,t,{charge:true});}
-    return;
-  }
-  const steps=uncrowd(route,Math.min(full,k>=0?k+1:route.length),probe);let moved=0;
-  for(let i=0;i<steps;i++){f.x=cc(route[i][0]);f.y=cc(route[i][1]);moved++;}
-  const near=canReach(f,t);
-  if(moved&&canSee(f.x,f.y))line('<b class="foe">'+ESC(f.name)+'</b> '+(near?(t===ME0?'closes in — it cannot attack until next round, and neither can you strike it this round.':'closes with '+allyName(t)+' — no blows between them this round.'):'moves in.'));
-  if(near){f.foeTgt=t;if(t===ME0)CB.pcNoAtk.add(f);else{CB.noAtk.add(fk(f)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(f));}}
+  const t=nearestOf(f,T),R=foeRoute(f,t,surprise);if(!R)return;
+  if(chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2){foeChargeTo(f,t,R.route[R.k]);return;}            // a charge if it can arrive in reach this round
+  foeCloseOn(f,t,R);
 }
 function engagedWithAnyone(f){return partyTargets().some(t=>canReach(f,t));}
 function routeAway(f,surprise){
@@ -2396,10 +2489,10 @@ function foeAttack(f,o){
     const cr=cramped(f),need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry-pf-cr,h=curHp();
     const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));setHp(h-n);
-      line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
+      line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
       if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20),fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+(fb?' + 2 familiar':'')+', needs '+sv+'.');if(sr+pf+fb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
-    }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>: miss. <span class="sys">'+roll+'</span>');
+    }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>'+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });
 }
 function foeShoot(f,t){
@@ -2417,11 +2510,11 @@ function foeShot(f,t){
       line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
     else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
   if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,aAC(a),'missile'))+far+pfeMod(a,f),r=d(20),h=aHp(a);
-    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
-    else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');return;}
+    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
+    else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');return;}
   const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC(),'missile'))+far+pfeMod(ME0,f),r=d(20),h=curHp();
-  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>: hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');}
-  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':'')+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');
+  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');}
+  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':' at <b>'+ESC(firstName())+'</b>'+planNote())+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');
 }
 // ── your actions ──
 function animateTo(p,then){
@@ -3035,11 +3128,11 @@ function foeHitAlly(f,a,o){
     const need=matrixNeed(monThac0(f.M),shieldAC(a,aAC(a,st),'melee')),r=d(20),cr=cramped(f),tot=r+bonus-parry-pf-cr,h=aHp(a);
     const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need;
     if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(at.dmg));setAHp(a,h-n);
-      aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
+      aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
       if(at.poison==='death'){const sr=d(20);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
       if(aHp(a)<=0)allyDown(a);
-    }else aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites at':'attacks')+' '+allyName(a)+': miss. <span class="sys">'+roll+'</span>');
+    }else aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites at':'attacks')+' '+allyName(a)+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });saveRet();
 }
 function allyDown(a){
@@ -3215,6 +3308,7 @@ function allyAct(a,surprise){
   if(a.routing){allyRun(a,surprise);return;}
   const reach=foes.filter(f=>canReach(a,f));
   if(CB.fleeing){allyFallBack(a,surprise,reach);return;}
+  {const P=surprise?null:planned(a);if(P&&P.k!=='order'&&P.k!=='run'){allyDo(a,P,st,foes,reach,surprise);return;}}
   if(reach.length){const ok=reach.filter(f=>!CB.noAtk.has(fk(a)+'>'+fk(f)));
     if(!ok.length){line(allyName(a)+' squares up to the foe that just closed — no blow this round.');return;}
     const t=ok.includes(CB.target)?CB.target:ok.slice().sort((x,y)=>x.hp-y.hp)[0];allyStrike(a,t);return;}
@@ -3249,14 +3343,60 @@ function allyAct(a,surprise){
   // archers shoot at foes nobody on your side is fighting; otherwise they draw a hand weapon and close in
   if(a.order!=='melee'&&st.ranged&&aAmmo(a)>0){const vis=foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&!shotBlocked(a,f)&&inRange(st.ranged.range,a,f)&&intoMelee(f).length===1);
     if(vis.length){allyShoot(a,vis.includes(CB.target)?CB.target:nearestOf(a,vis));return;}}
-  // close in: a full move, ending as it comes within 10 ft (no blow either way this round)
-  const t=nearestOf(a,foes),full=aBudget(a,surprise);
+  allyCloseIn(a,nearestOf(a,foes),surprise);
+}
+// close in: a full move, ending as it comes within 10 ft (no blow either way this round)
+function allyCloseIn(a,t,surprise){
+  const full=aBudget(a,surprise);
   const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){if(!approach(a,t,full))stuck(a);return;}
   const route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;route.push(c);}
   const probe=c=>allyAt(a,c);const k=route.findIndex(c=>canReach(probe(c),t));
   const steps=uncrowd(route,Math.min(full,k>=0?k+1:route.length),probe);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=cc(route[steps-1][0]);a.y=cc(route[steps-1][1]);
   if(canReach(a,t)){CB.noAtk.add(fk(a)+'>'+fk(t));CB.noAtk.add(fk(t)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(t.name.toLowerCase())+'</b>.');}
   else line(allyName(a)+' moves up.');
+}
+// ── a follower who acts by himself commits to a plan before the roll, as you do (1.6.1.2). An order that is a stance —
+// guard, hold back, stand and shoot, stay — is its own plan; otherwise he settles on a melee attack, a shot or closing. ──
+function allyShots(a,st,foes){return foes.filter(f=>canSee(f.x,f.y)&&clearLine(a,f)&&!shotBlocked(a,f)&&inRange(st.ranged.range,a,f)&&intoMelee(f).length===1);}
+function allyPlan(a){
+  if(a.routing)return {k:'run'};
+  const st=aStat(a),foes=CB.foes.filter(fighting);
+  if(!foes.length||a.stay||st.noncombatant||a.order==='hold'||a.order==='shoot'||a.order==='guard')return {k:'order'};
+  const reach=foes.filter(f=>canReach(a,f));
+  if(reach.length)return {k:'attack',tgt:reach.includes(CB.target)?CB.target:reach.slice().sort((x,y)=>x.hp-y.hp)[0]};
+  if(a.order!=='melee'&&st.ranged&&aAmmo(a)>0){const vis=allyShots(a,st,foes);if(vis.length)return {k:'missile',tgt:vis.includes(CB.target)?CB.target:nearestOf(a,vis)};}
+  return {k:'close',tgt:nearestOf(a,foes)};
+}
+function planAllies(){if(!CB)return;CB.aplan=new Map();CB.allies.forEach(a=>{if(allyUp(a)&&!commanded(a))CB.aplan.set(a,allyPlan(a));});}
+function allyPlanText(a){
+  const P=planned(a),him=a.sex==='female'?'her':'him',fo=t=>'the '+ESC(String(t.name).toLowerCase());
+  if(!P)return '';
+  if(P.k==='run')return 'running';
+  if(P.k==='attack')return 'a melee attack, '+fo(P.tgt);
+  if(P.k==='missile')return 'to shoot at '+fo(P.tgt);
+  if(P.k==='close')return 'to close with '+fo(P.tgt);
+  if(a.stay)return ESC(stayText(a).toLowerCase());
+  if(aStat(a).noncombatant)return 'keep out of the fight';
+  if(a.order==='guard'){const GW=a.guard&&a.guard!=='pc'?whoById(a.guard):null,g=GW&&GW!==a?aFirst(GW):firstName();return 'guard '+ESC(g)+', strike whoever closes with '+(GW&&GW!==a&&GW.sex==='female'?'her':GW&&GW!==a?'him':/^f/i.test(CUR.sex||CUR.gender||'')?'her':'him');}
+  if(a.order==='hold')return 'keep out of the fight unless attacked';
+  if(a.order==='shoot')return 'stand and shoot, never into a melee';
+  return 'fight as '+(a.sex==='female'?'she':'he')+' sees fit';
+}
+function allyDo(a,P,st,foes,reach,surprise){
+  const fo=t=>'the <b class="foe">'+ESC(String(t.name).toLowerCase())+'</b>',him=a.sex==='female'?'her':'him',ok=reach.filter(f=>!CB.noAtk.has(fk(a)+'>'+fk(f)));
+  const lost=(w,t)=>allyName(a)+' meant '+w+' '+fo(t)+', '+(fighting(t)?'now out of reach':'now down')+'. ';
+  if(P.k==='attack'){
+    if(fighting(P.tgt)&&ok.includes(P.tgt)){allyStrike(a,P.tgt);return;}
+    if(ok.length){line(lost('to attack',P.tgt)+soft('The nearest in reach will do.'));allyStrike(a,nearestOf(a,ok));return;}
+    if(reach.length){line(allyName(a)+' squares up to the foe that just closed — no blow this round.');return;}
+    line(lost('to attack',P.tgt)+soft('No blow this round.'));allyCloseIn(a,fighting(P.tgt)?P.tgt:nearestOf(a,foes),surprise);return;}
+  if(P.k==='missile'){
+    const vis=st.ranged&&aAmmo(a)>0?allyShots(a,st,foes):[];
+    if(fighting(P.tgt)&&vis.includes(P.tgt)){allyShoot(a,P.tgt);return;}
+    if(vis.length){line(allyName(a)+' meant to shoot at '+fo(P.tgt)+' and has no shot at it. '+soft('The nearest clear mark will do.'));allyShoot(a,nearestOf(a,vis));return;}
+    line(allyName(a)+' meant to shoot at '+fo(P.tgt)+' and has no clear shot. '+soft('No shot this round.'));return;}
+  if(reach.length){line(allyName(a)+' meant to close, and a foe is already upon '+him+' — no blow this round.');return;}
+  allyCloseIn(a,fighting(P.tgt)?P.tgt:nearestOf(a,foes),surprise);
 }
 // no way through to the foe: move up as far as the press of bodies allows, and say so once a fight
 function approach(a,t,budget){const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y));if(!p)return false;
@@ -4887,6 +5027,7 @@ function trkInfo(w){
     if(!allyUp(w))st=[aHp(w)<=0?'Down':'Gone','var(--foe)'];else if(w.routing)st=['Running','var(--foe)'];else if(dec)st=['',''];
     else if(HT()&&HT().a===w)st=['● Acting','var(--gold)'];else if(pend)st=['Casting','#c7b3ee'];else if(CB.went&&CB.went.has(w))st=['✓ Done','var(--good)'];
     else if(!commanded(w))st=['acts by '+(w.sex==='female'?'herself':'himself'),'var(--tx3)'];
+    if(allyUp(w)&&!commanded(w)&&!pend&&allyPlanText(w))sub+=' · '+allyPlanText(w);
   }
   return {sub,st};
 }
@@ -4896,9 +5037,13 @@ function trackerHud(){
   const cl=w=>(act===w?' act':'')+(LOOKID===idOfW(w)&&act!==w?' look':'');
   let h='<div class="trk-h" style="color:#7fc4c0;padding-top:0">Your side'+(rolled?' · acts on segment '+(I.mac?'1 and 10':I.pcSeg)+(I.pcSeg<I.foeSeg?' · first':''):'')+'</div>'+row('pc',firstName().charAt(0),firstName(),trkInfo(ME0),'#e2b45c',cl(ME0))+
     CB.allies.filter(a=>!a.out||aHp(a)<=0).map(a=>row(String(a.id),a.name.charAt(0),aFirst(a),trkInfo(a),'#7fc4c0',cl(a)+(allyUp(a)?'':' dim'))).join('');
-  h+='<div class="trk-h" style="color:var(--foe)">Their side'+(rolled?' · acts on segment '+I.foeSeg+(CB.phase==='foes'&&CB.seg===I.foeSeg?' · acting now':''):'')+'</div>'+
-    foes.slice(0,8).map(f=>{const up=fighting(f);return '<div class="trk'+(up?'':' dim')+'" style="cursor:default"><i aria-hidden="true" style="border-color:var(--foe);color:var(--foe)">'+ESC(String(f.name).charAt(0))+'</i><span><b>'+ESC(f.name)+'</b><small>'+(f.dead?'dead':f.surrendered?'yielded':woundWord(f))+'</small></span><span class="st" style="color:'+(up?'var(--tx3)':'var(--foe)')+'">'+(up?'':'Down')+'</span></div>';}).join('')+
-    (foes.length>8?'<div style="font-size:12px;color:var(--tx3);padding:4px 6px">and '+(foes.length-8)+' more</div>':'');
+  const gmP=seePlans(),anyPlan=foes.some(f=>fighting(f)&&planned(f));
+  h+='<div class="trk-h" style="color:var(--foe)">Their side'+(rolled?' · acts on segment '+I.foeSeg+(CB.phase==='foes'&&CB.seg===I.foeSeg?' · acting now':''):anyPlan&&!CB.inSurprise?(gmP?' · <span style="color:#c9a0e8">GM: plans shown</span>':' · plans made, not shown'):'')+'</div>'+
+    foes.slice(0,8).map(f=>{const up=fighting(f),P=planned(f),done=CB.acted.has(f)&&!dec,now=up&&CB.foeNow===f&&CB.phase==='foes'&&!dec;
+      const st=!up?['Down','var(--foe)']:now?['● Acting','var(--gold)']:done?['✓ Done','var(--good)']:P&&!CB.inSurprise?[LOCK_SVG+' Plan made','var(--tx3)']:['','var(--tx3)'];
+      return '<div class="trk'+(up?'':' dim')+(now?' act':'')+'" style="cursor:default"><i aria-hidden="true" style="border-color:var(--foe);color:var(--foe)">'+ESC(String(f.name).charAt(0))+'</i><span><b>'+ESC(f.name)+'</b><small>'+(f.dead?'dead':f.surrendered?'yielded':woundWord(f))+(done&&f.did?' · '+ESC(f.did):'')+(gmP&&P&&up&&!done?' · <span style="color:#c9a0e8">'+planGM(f)+'</span>':'')+'</small></span><span class="st" style="color:'+st[1]+'">'+st[0]+'</span></div>';}).join('')+
+    (foes.length>8?'<div style="font-size:12px;color:var(--tx3);padding:4px 6px">and '+(foes.length-8)+' more</div>':'')+
+    (dec&&anyPlan&&!gmP?'<div style="font-size:12px;color:var(--tx3);padding:6px 6px 0;line-height:1.35;white-space:normal">A foe’s plan is settled before you declare and is shown only when it acts.</div>':'');
   if(party().some(m=>m.kind==='henchman'))h+='<label style="display:block;margin-top:8px;font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Let the game run my henchmen</label>';
   h+=famLine();
   $('here').innerHTML=h;{const b=$('autoh');if(b)b.onchange=()=>setAutoHench(b.checked);}
@@ -5193,7 +5338,7 @@ function gmWin(tab){
     foot='<div class="win-f">Changes save at once.<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }else if(T==='powers'){
     const F=gmFlags(),tog=(k,l,d)=>'<label class="row" style="cursor:pointer"><input type="checkbox" data-flag="'+k+'"'+(F[k]?' checked':'')+'><span class="nm"><b>'+l+'</b><br><span style="font-size:13px;color:var(--tx3)">'+d+'</span></span></label>';
-    body=tog('invuln','Invulnerable','Blows, arrows and poison never lower your hit points.')+tog('invulnCo','Company invulnerable','The same for your henchmen and hirelings.')+tog('seeAll','See everything','No darkness; every monster on the level is shown.')+
+    body=tog('invuln','Invulnerable','Blows, arrows and poison never lower your hit points.')+tog('invulnCo','Company invulnerable','The same for your henchmen and hirelings.')+tog('seeAll','See everything','No darkness; every monster on the level is shown.')+tog('plans','See monster plans','In a fight each foe’s plan for the round shows in purple in the tracker from the moment it is made. Plans cannot be edited.')+
       '<div class="cat">HEALING</div><div class="row"><span class="nm">Heal fully: hit points to maximum, coma and recovery cleared</span><button class="buy" id="gm-heal">Heal me</button><button class="buy" id="gm-healco">Heal company</button></div>'+
       '<div class="cat">FAMILIAR</div><div class="row"><span class="nm">'+(CUR.familiar?'Your '+ESC(CUR.familiar.kind)+' ('+CUR.familiar.hp+' hp)':'No familiar')+(CUR.familiarTried!=null?' · last called '+ESC(dateText(fromAbs(CUR.familiarTried))):'')+'</span>'+(CUR.familiar?'<button class="btn" id="gm-famdie">It is killed</button><button class="btn" id="gm-famgo">Dismiss (no penalty)</button>':'')+(CUR.familiarTried!=null?'<button class="btn" id="gm-famtry">Allow another try</button>':'')+'</div>'+
       '<div class="cat">EXPERIENCE</div><div class="row"><span class="nm">Give experience (counts toward training, as earned)</span><input id="gm-xp" class="gm-in" type="number" min="1" value="1000" style="width:90px"><button class="buy" id="gm-givexp">Give</button></div>'+
@@ -5240,7 +5385,7 @@ function gmWin(tab){
       gmGive(c,{name:n,category:'custom',perWeight:Math.max(0,+W('gm-cw').value||0)},q);gmSave(t);gmLog('gave '+ESC(n)+(q>1?' ×'+q:'')+' to '+ESC(c.characterName)+'.');gmWin('gear');};
   }
   if(T==='powers'){
-    win.querySelectorAll('[data-flag]').forEach(i=>i.onchange=()=>{setGmFlag(i.dataset.flag,i.checked);gmLog({invuln:'invulnerable',invulnCo:'company invulnerable',seeAll:'see everything'}[i.dataset.flag]+' '+(i.checked?'on':'off')+'.');visCache=null;draw();});
+    win.querySelectorAll('[data-flag]').forEach(i=>i.onchange=()=>{setGmFlag(i.dataset.flag,i.checked);gmLog({invuln:'invulnerable',invulnCo:'company invulnerable',seeAll:'see everything',plans:'see monster plans'}[i.dataset.flag]+' '+(i.checked?'on':'off')+'.');visCache=null;draw();if(CB)hud();});
     W('gm-heal').onclick=()=>{gmHeal();gmWin('powers');};
     if(W('gm-famdie'))W('gm-famdie').onclick=()=>{familiarDies();gmLog('your familiar was killed.');gmWin('powers');};
     if(W('gm-famgo'))W('gm-famgo').onclick=()=>{scoutRecall(true);const F=CUR.familiar;if(!F)return;if(!F.away){CUR.hpMax=Math.max(1,(+CUR.hpMax||0)-F.hp);CUR.hpCurrent=Math.min(curHp()-F.hp,CUR.hpMax);}CUR.familiar=null;saveChar(CUR);gmLog('dismissed your '+F.kind+' (no penalty).');hud();draw();gmWin('powers');};
