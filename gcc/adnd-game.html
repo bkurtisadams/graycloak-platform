@@ -336,6 +336,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.40.1: a save records what you carry (c._load) for the world map's company panel (adnd-company-panel.js).
 // v0.40.0: the company carries things (GM, Dec 2026; mockup "Company inventories and the map's company panel"): a row
 //          handed to a porter, a henchman or a mount stays in your list as away.hold = that one's id, and is off your
 //          load and on theirs. A porter takes 50 lb, a henchman what his Strength lets him move with, a mount its
@@ -574,7 +575,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.40.0';
+window.GCC_VERSION='adnd-game v0.40.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -635,6 +636,7 @@ function addToCampaign(id){
 }
 function saveChar(c){
   if(c&&c._items&&window.deriveGear)deriveGear(c);
+  if(c===CUR&&RET){try{c._load=Math.round(loadInfo().w);}catch(e){}}   // what you carry, for the world map's company panel
   c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
   if(i>=0)list[i]=c;else list.push(c);

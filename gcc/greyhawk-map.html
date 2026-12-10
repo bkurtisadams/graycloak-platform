@@ -7227,6 +7227,8 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.34.0 (2026-12-10): the company panel (adnd-company-panel.js): you, your henchmen, hirelings and mounts with hit
+     points and load; a click opens that one's Sheet and Gear. -->
 <!-- v1.33.0 (2026-12-10): a camp is checked for encounters as a march is (OSRIC GMG 2.4.1.3): Make camp rolls the
      night's check and the two by day, an encounter there is staged with the party in camp, and a road encounter
      carries the coming days' checks so a rest taken in the game is checked too. -->
@@ -7282,7 +7284,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.33.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.34.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -7340,6 +7342,9 @@ window.addEventListener('load',init);
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-party.js?v=b859b162"></script>
 <script src="adnd-party-hud.js?v=0125d3a5"></script>
+<script src="adnd-equipment.js?v=860bf9ad"></script>
+<script src="adnd-retinue.js?v=46ba293f"></script>
+<script src="adnd-company-panel.js?v=450a1979"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
