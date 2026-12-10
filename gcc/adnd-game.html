@@ -336,6 +336,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.40.2: one way to cast outside a fight (castOoc), used by the Spells window and by Tend the wounded: the caster must be
+//          conscious, the spell ready and usable here; it is spent, takes effect and takes a minute, whichever window asked.
 // v0.40.1: a save records what you carry (c._load) for the world map's company panel (adnd-company-panel.js).
 // v0.40.0: the company carries things (GM, Dec 2026; mockup "Company inventories and the map's company panel"): a row
 //          handed to a porter, a henchman or a mount stays in your list as away.hold = that one's id, and is off your
@@ -575,7 +577,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.40.1';
+window.GCC_VERSION='adnd-game v0.40.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -4408,6 +4410,7 @@ function spellsWin(wk){
   const who=hs.length?'<div class="row"><span class="nm">Caster</span><select id="sp-who" class="gm-in" style="width:220px"><option value="pc">'+ESC(CUR.characterName||'You')+' (you)</option>'+hs.map(x=>'<option value="'+ESC(x.id)+'"'+(String(x.id)===String(SPW)?' selected':'')+'>'+ESC(x.name)+' ('+ESC(roleOf(x))+')</option>').join('')+'</select></div>':'';
   const targets=[['pc',CUR.characterName||'You']].concat(party().filter(x=>okPos(x)).map(x=>[x.id,x.name]));
   let body=who;
+  {const y=CB?'':canCastOoc(w);if(y&&cc.length)body+='<div class="note" style="margin:6px 0">'+ESC(y)+' No spells can be cast.</div>';}
   if(!CB)cc.forEach(x=>{const k=bookPicks(c,x.cls);if(!k||!BOOK_CLS.has(x.cls))return;const ch=bookChoices(c,x);
     body+='<div class="cat">SPELLBOOK · CHOOSE '+k+' MORE '+ESC(CLS_LABEL[x.cls].toUpperCase())+' SPELL'+(k===1?'':'S')+'</div><div style="font-size:13px;color:var(--tx3);margin:2px 0 4px">'+(x.lvl===1?'Your first spellbook: the rest were rolled.':'Learned while gaining a level: any spell of a level you can cast.')+' A choice cannot be undone.</div>';
     ch.forEach(g=>{body+=(ch.length>1?'<div style="font-size:12px;color:var(--tx3);margin-top:4px">Level '+g.lv+(g.full?' — your Intelligence allows no more spells of this level':'')+'</div>':'')+
@@ -4416,7 +4419,7 @@ function spellsWin(wk){
   cc.forEach(x=>x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;const used=memUsed(c,x.cls,lv);
     body+='<div class="cat">'+ESC(CLS_LABEL[x.cls].toUpperCase())+' · LEVEL '+lv+' · '+used+' of '+n+' memorized</div>';
     const mem=memList(c).filter(e=>+e.level===lv&&spellCls(c,e)===x.cls);
-    mem.forEach(e=>{const I=spellInfo(c,e),ok=I.impl&&I.impl.ooc&&left(e)>0&&!CB;
+    mem.forEach(e=>{const I=spellInfo(c,e),ok=I.impl&&I.impl.ooc&&left(e)>0&&!canCastOoc(w);
       body+='<div class="row"><span class="nm"><b>'+ESC(I.name)+'</b> <span style="font-size:13px;color:var(--tx3)">'+left(e)+' of '+e.qty+' ready'+(I.impl?'':' · not in the game yet')+'</span></span>'+
         (ok&&I.impl.aim==='ally'?'<select class="gm-in" data-spt="'+ESC(c.spells.indexOf(e))+'">'+targets.map(([v,l])=>'<option value="'+ESC(v)+'">'+ESC(l)+'</option>').join('')+'</select>':'')+
         (ok?'<button class="buy" data-spc="'+c.spells.indexOf(e)+'">Cast</button>':'')+
@@ -4438,8 +4441,7 @@ function spellsWin(wk){
     logl((m?ESC(m.name)+' memorizes':'You memorize')+' spells'+(mins?' ('+mins+' minutes)':'')+'.');hud();spellsWin();};
   win.querySelectorAll('[data-spc]').forEach(b=>b.onclick=()=>{const e=c.spells[+b.dataset.spc];if(!e||!left(e))return;const I=spellInfo(c,e),sel=win.querySelector('[data-spt="'+b.dataset.spc+'"]');
     let t=w;if(sel){t=sel.value==='pc'?ME0:party().find(x=>String(x.id)===sel.value)||w;}
-    if(nkey(I.name)==='find familiar'){const why=famCheck(w);if(why){toast(why);return;}}
-    e.cast=(+e.cast||0)+1;wSave(w);castOutside(w,I,t);spellsWin();});
+    const why=castOoc(w,e,I,t);if(why){toast(why);return;}spellsWin();});
 }
 // ── find familiar (OSRIC 3.0 PG, arcane level 1): cast over a stocked fire with 100 gp of incense and powders, 2d12 hours;
 //    once a year; the caster-level table decides what answers. A familiar within 120 ft adds its hit points to yours; if it is
@@ -4639,10 +4641,26 @@ function tendWin(){
   winShell('Tend the wounded',hurt.length?hurt.length+' hurt':'All well',body,'<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Done</button></div>','',480);bindClose();
   win.querySelectorAll('[data-tsp]').forEach(b=>b.onclick=()=>spellsWin(b.dataset.tsp));
   win.querySelectorAll('[data-tc]').forEach(b=>b.onclick=()=>{const x=src[+b.dataset.tc],s=win.querySelector('[data-tt="'+b.dataset.tc+'"]'),f=hurt.find(h=>h.id===(s&&s.value));if(!x||!f)return;
-    if(x.kind==='spell'){if(!left(x.e))return;x.e.cast=(+x.e.cast||0)+1;wSave(x.k.w);castOutside(x.k.w,x.I,f.w);}
+    if(x.kind==='spell'){const why=castOoc(x.k.w,x.e,x.I,f.w);if(why){toast(why);return;}}
     else{const n=2*layLevel(x.k.c),was=f.hp,now=Math.min(f.mx,was+n);x.k.c.layDay=layDay();wSave(x.k.w);if(f.w===ME0)setHp(now);else{setAHp(f.w,now);saveRet();}
-      logl((x.k.w===ME0?'You lay':ESC(x.k.name)+' lays')+' hands on '+(f.w===x.k.w?(x.k.w===ME0?'yourself':'himself'):ESC(f.name))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
-    addMinutes(CUR,1);hud();tendWin();});
+      logl((x.k.w===ME0?'You lay':ESC(x.k.name)+' lays')+' hands on '+(f.w===x.k.w?(x.k.w===ME0?'yourself':'himself'):ESC(f.name))+': +'+(now-was)+' hit points ('+was+' → '+now+').');addMinutes(CUR,1);}
+    hud();tendWin();});
+}
+// One way to cast outside a fight, whichever window asks: '' when the spell was cast, or why it was not.
+function canCastOoc(w){
+  if(CB)return 'Not in the middle of a fight.';
+  if(w===ME0)return curHp()>0?'':'You are unconscious.';
+  return w.dead?w.name+' is dead.':aHp(w)<=0?w.name+' is unconscious.':'';
+}
+function castOoc(w,e,I,t){
+  const why=canCastOoc(w);if(why)return why;
+  if(!e||!left(e))return 'That spell is spent.';
+  if(!I||!I.impl||!I.impl.ooc)return 'That spell has no use here yet.';
+  const fam=nkey(I.name)==='find familiar';
+  if(fam){const y=famCheck(w);if(y)return y;}
+  e.cast=(+e.cast||0)+1;wSave(w);castOutside(w,I,t||w);
+  if(!fam)addMinutes(CUR,1);       // find familiar keeps its own hours
+  hud();return '';
 }
 function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
