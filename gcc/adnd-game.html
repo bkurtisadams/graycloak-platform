@@ -361,6 +361,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.44.1: a tied segment is fought out (OSRIC 1.6.1.3): the fight does not end in victory while a foe slain in a segment
+//          it shares with you still has its blow to strike, so the last foe standing answers as any other does and both
+//          sides can fall together; the faster-weapon exception still stops the slower blow. A spell that goes off in a
+//          foe's own segment counts as landing in that segment.
 // v0.44.0: full declarations (OSRIC 1.6.1.2; GM rulings, Dec 2026; mockup "Full declarations before initiative"): each
 //          character you command declares before the roll: melee attack, charge, close, missile attack, move, parry, set
 //          against a charge, flee, cast a named spell, another action (turn undead, bind wounds, a door, a light) or no
@@ -625,7 +629,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.44.0';
+window.GCC_VERSION='adnd-game v0.44.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2218,7 +2222,7 @@ function afterPlayer(){
   if(endCheck())return;const go=CB.after;CB.after=null;go&&setTimeout(go,250);
 }
 function endRound(){if(!CB)return;
-  resolvePending(10);if(endCheck())return;
+  CB.oi=CB.order.length;resolvePending(10);if(endCheck())return;
   if(CB.fleeing&&CB.foes.filter(fighting).every(f=>!canReach(f,ME0)&&(dist(f,ME())>fullSq2(f)*G||!inLOS(f.x,f.y)))){escaped();return;}
   setTimeout(newRound,350);}
 // ── missiles (1.6.2.6) ──
@@ -2299,6 +2303,14 @@ function sfOf(o){const D=meleeDefOf(o);return D&&D.speedFactor!=null?D.speedFact
 function fasterFoes(seg){
   const st=CB.order.find(o=>o.foes&&o.seg===seg),psf=sfOf(ME0);if(!st||psf==null||CB.pcOut||curHp()<=0)return [];
   return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!f.asleep&&!f.cmd&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0);}).map(f=>{f.foeTgt=ME0;return f;});
+}
+// foes slain in a segment they share with your side whose blows are still to come this segment (1.6.1.3)
+function owedStrikes(){
+  if(!CB||CB.inSurprise||!CB.order||CB.oi==null)return [];
+  return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||f.asleep||f.cmd||f.routing||CB.acted.has(f))return false;
+    if(!CB.order.some((o,ix)=>ix>=CB.oi&&o.foes&&o.seg===f.diedSeg&&o.foes.includes(f)))return false;
+    const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor)return false;
+    return partyTargets().some(t=>canReach(f,t));});
 }
 function foesAct(list,done,surprise){
   // foes slain earlier in a tied segment still strike, unless your weapon is faster than theirs (speed factor, 1.6.1.3)
@@ -2622,6 +2634,7 @@ function endCheck(){
   if(!CB)return true;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return true;}
   if(CB.pcOut&&curHp()<=-10){pcDown();return true;}
   if(CB.foes.some(fighting)){if(CB.pcOut&&!CB.allies.some(allyFights)){pcDown();return true;}return false;}   // routed foes are still on the field until they get away
+  if(owedStrikes().length)return false;                                                                    // a tied segment is fought out first
   // XP for every foe overcome — slain, surrendered or driven off (PG 1.5.6), shared with your company (4/2/1)
   const r=payOvercome(),nd=CB.foes.filter(f=>f.dead).length,nf=CB.foes.filter(f=>f.fled).length,ns=CB.foes.filter(f=>f.surrendered).length;
   card('<div><b class="hit">Victory</b> — '+[nd?nd+' slain':'',ns?ns+' surrendered':'',nf?nf+' driven off':''].filter(Boolean).join(', ')+'.</div><div class="d">Experience: <b>'+r.xp+'</b>'+(r.T?' · your four shares of '+r.T+': <b>'+r.mine+'</b>':'')+(r.res&&r.res.split&&r.res.split.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>'+(r.notes||[]).map(t=>'<div class="d hit">'+ESC(t)+'</div>').join(''));
@@ -3086,7 +3099,7 @@ function henchThrow(f){
 // a member's turn, on your side's segment
 function alliesAct(surprise,done){
   if(!CB)return;const L=CB.allies.filter(allyUp);let i=0;
-  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){draw();done();return;}
+  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length||!CB.foes.some(fighting)){draw();done();return;}
     const a=L[i++];if(!allyUp(a)||(CB.went&&CB.went.has(a))||(surprise&&CB.inSurprise&&CB.sseg<=surOf(a))){next();return;}
     if(commanded(a)&&CB.foes.some(fighting)){henchTurn(a,surprise,()=>{hud();draw();setTimeout(next,200);});return;}
     allyAct(a,surprise);if(CB&&CB.went)CB.went.add(a);hud();draw();setTimeout(next,320);};
@@ -4527,7 +4540,7 @@ function beginCast(w,e,tgt,word){
   else{CB.pending=CB.pending||[];CB.pending.push(P);line(wTag(w)+' begins casting <b>'+ESC(I.name)+'</b> — it goes off in segment '+P.done+(P.round>CB.round?' of '+(P.round===CB.round+1?'next round':'round '+P.round):'')+'.');}
   wEnd(w);
 }
-function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost)resolveSpell(p);});}
+function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost){if(p.round===CB.round)CB.seg=p.done;resolveSpell(p);}});}
 function disruptCast(w){if(!CB)return;{const dc=declOf(w);if(dc&&dc.k==='cast'&&!dc.begun&&!dc.lost){dc.lost=true;dc.lostBy=CB.striker||'';dc.lostSeg=CB.seg||0;dc.e.cast=(+dc.e.cast||0)+1;line(wTag(w)+' is struck before the casting — the <b>'+ESC(dc.I.name)+'</b> spell is lost.');}}if(!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost){p.lost=true;p.lostBy=CB.striker||'';p.lostSeg=CB.seg||0;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}
 function resolveSpell(P){
   const w=P.w,I=P.I,k=nkey(I.name),L=I.L,t=P.tgt;
@@ -5235,7 +5248,7 @@ function gmWin(tab){
     W('gm-healco').onclick=()=>{party().forEach(m=>{setAHp(m,aMax(m));m.recoverUntil=null;});saveRet();gmLog('healed your company.');hud();draw();};
     W('gm-givexp').onclick=()=>{const n=Math.max(1,Math.floor(+W('gm-xp').value||0));awardXP(n);gmLog('gave '+n.toLocaleString()+' experience.');hud();gmWin('powers');};
     W('gm-train').onclick=()=>{{const cl=clsList(CUR),o=trainedLevels(CUR),n=readyLevels();cl.forEach((k,i)=>addBookPick(CUR,k,Math.max(0,(+n[i]||0)-(+o[i]||0))));}CUR.levelTrained=readyLevels().join('/');CUR.level=CUR.levelTrained;saveChar(CUR);gmLog('trained you to level '+ESC(CUR.level)+'.');hud();gmWin('powers');};
-    if(W('gm-win'))W('gm-win').onclick=()=>{closeWin();if(!CB)return;CB.foes.filter(fighting).forEach(f=>{f.hp=Math.min(f.hp,0);f.dead=true;f.routing=false;f.diedRound=CB.round;f.diedSeg=CB.seg;});gmLog('struck down every foe.');CB.hturn=null;endCheck();};
+    if(W('gm-win'))W('gm-win').onclick=()=>{closeWin();if(!CB)return;CB.foes.filter(fighting).forEach(f=>{f.hp=Math.min(f.hp,0);f.dead=true;f.routing=false;f.diedRound=CB.round;f.diedSeg=-1;});gmLog('struck down every foe.');CB.hturn=null;endCheck();};
     if(W('gm-stop'))W('gm-stop').onclick=()=>{closeWin();if(!CB)return;CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});CB.hturn=null;gmLog('ended the fight.');endCombat();};
   }
   if(T==='world'){
