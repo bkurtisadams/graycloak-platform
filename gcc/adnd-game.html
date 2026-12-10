@@ -336,6 +336,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.40.0: the company carries things (GM, Dec 2026; mockup "Company inventories and the map's company panel"): a row
+//          handed to a porter, a henchman or a mount stays in your list as away.hold = that one's id, and is off your
+//          load and on theirs. A porter takes 50 lb, a henchman what his Strength lets him move with, a mount its
+//          greatest load; soldiers and torchbearers carry only their own gear. A porter's spare room still takes coin
+//          off your load. One who runs keeps what he carries; one who dies leaves it on his body; one you dismiss
+//          hands it back. Handing over needs you together and not in a fight; mounts wait outside below ground.
 // v0.39.2: Gear — the Carried pill opens Equipped / Carried / Not carried; a row or a whole container drags onto any band or
 // back onto you; menus stay inside the window (adnd-charwin.js v0.2.1).
 // v0.39.1: a rest in a road scene is a camp in the wilds: it gets the camp's encounter checks (adnd-road.js campCheck).
@@ -568,7 +574,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.39.2';
+window.GCC_VERSION='adnd-game v0.40.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2611,10 +2617,11 @@ const R9=window.ADNDRetinue;
 const retKey=c=>'gcc-retinue-'+c._id;
 let RET=null,TRAIL=[];
 function loadRet(){
-  RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};RET.mounts=RET.mounts||[];mountsFromGear();
+  RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};RET.mounts=RET.mounts||[];mountsFromGear();HOLD_REF.clear();
   RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
+  holdSweep();
 }
-function saveRet(){if(CUR&&RET)sj(retKey(CUR),RET);henchSoon();}
+function saveRet(){if(CUR&&RET){holdSweep();sj(retKey(CUR),RET);}henchSoon();}
 function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
 function defM(m){if(!Object.getOwnPropertyDescriptor(m,'M'))Object.defineProperty(m,'M',{value:{size:'M'},enumerable:false,configurable:true});return m;}
 const nowAbs=()=>absMin(getClock(CUR));
@@ -2656,7 +2663,7 @@ function aAmmo(a){if(a.kind!=='henchman')return +a.ammo||0;const st=aStat(a),re=
   return re?(a.ch.items||[]).filter(i=>re.test(i.name||'')).reduce((s,i)=>s+(+(i.qty||0)),0):(st.ranged?99:0);}
 function spendAmmo(a){if(a.kind!=='henchman'){a.ammo--;return;}const st=aStat(a),re=st.ranged&&AMMO_RE[st.ranged.ammo];if(!re)return;
   const it=(a.ch.items||[]).find(i=>re.test(i.name||'')&&+(i.qty||1)>0);if(!it)return;it.qty=(+(it.qty||1))-1;if(it.qty<=0)a.ch.items=a.ch.items.filter(x=>x!==it);}
-function porterCap(){return party().filter(m=>m.kind==='porter'&&aHp(m)>0).length*R9.STANDARD.porter.carry;}
+function porterCap(){return party().filter(m=>m.kind==='porter'&&aHp(m)>0).reduce((n,m)=>n+Math.max(0,R9.STANDARD.porter.carry-holdW(String(m.id))),0);}
 function torchbearer(){return party().find(m=>m.kind==='torchbearer'&&aHp(m)>0&&okPos(m))||null;}
 function lightSrc(){const t=torchbearer();return t?{x:t.x,y:t.y}:{x:tok.x,y:tok.y};}
 
@@ -2676,7 +2683,8 @@ function bodyLb(m){
 }
 function gearLb(m){return m.kind==='henchman'&&m.ch?(m.ch.items||[]).reduce((s,i)=>s+(parseFloat(i.weight)||0)*(parseInt(i.qty)||1),0)/10:0;}
 const walks=m=>!(m.fallen||m.carried);
-function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+gearLb(m))*10,0);}   // coins
+const packLb=m=>gearLb(m)+holdW(String(m.id))/10;
+function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+packLb(m))*10,0);}   // coins
 // after a fight, and whenever we look: who is down stays down; who is up again gets back on their feet
 function bleeding(m){return aHp(m)<=0&&!m.dead&&!m.bound;}
 function bleedParty(k){const died=[];
@@ -2722,10 +2730,10 @@ function fallenCheck(){
 }
 function fallenHere(){return party().filter(m=>m.fallen&&m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)&&okPos(m));}
 function fallenWin(m){
-  const lb=Math.round(bodyLb(m)+gearLb(m)),extra=lb*10,L=loadInfo(extra),she=m.sex==='female';
+  const lb=Math.round(bodyLb(m)+packLb(m)),extra=lb*10,L=loadInfo(extra),she=m.sex==='female';
   const far=Math.hypot(m.x-tok.x,m.y-tok.y)>1.6;
   winShell(m.name,'Unconscious at '+aHp(m)+' hit points'+(bleeding(m)?' — bleeding':''),
-    '<div style="line-height:1.5">'+ESC(m.name)+' lies where '+(she?'she':'he')+' fell. '+(she?'She':'He')+' weighs about '+lb+' lb'+(gearLb(m)?' with '+(she?'her':'his')+' gear':'')+'.</div>'+
+    '<div style="line-height:1.5">'+ESC(m.name)+' lies where '+(she?'she':'he')+' fell. '+(she?'She':'He')+' weighs about '+lb+' lb'+(packLb(m)?' with '+(she?'her':'his')+' gear':'')+'.</div>'+
     '<div class="note" style="margin:10px 0 0">Carrying '+(she?'her':'him')+': '+Math.round(L.w/10)+' lb, '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'″)':'')+'.</div>',
     '<div class="win-f">'+(bleeding(m)?'<button class="buy" id="fl-bind">Bind wounds</button>':'')+'<button class="buy" id="fl-carry"'+(L.cat==='overloaded'?' disabled title="Too heavy for you to carry and still move"':'')+'>Pick '+(she?'her':'him')+' up</button><button class="btn" style="margin-left:auto" data-close>Leave '+(she?'her':'him')+'</button></div>','',400);bindClose();
   {const bb=$('fl-bind');if(bb)bb.onclick=()=>{
@@ -3771,7 +3779,7 @@ function moveRowQuiet(c,r,dest){
 }
 function looseRows(c){return (c.items||[]).filter(r=>r&&r.name&&!r.in&&!r.away&&!r.treasure&&!r._nocarry&&!(r.st&&r.st.lit)&&!isCont(r)&&!isWeaponRow(r)&&!isAmmoRow(r)&&!looksWorn(c,r));}
 function looksWorn(c,r){if(r.notes==='armor'||r.notes==='shield')return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight));}
-function coinLoad(c){const p=purse(c);return p.cp+p.sp+p.ep+p.gp+p.pp+(c.items||[]).filter(r=>r.treasure&&!r.in).reduce((n,r)=>n+rowW(r),0);}
+function coinLoad(c){const p=purse(c);return p.cp+p.sp+p.ep+p.gp+p.pp+(c.items||[]).filter(r=>r.treasure&&!r.in&&!r.away).reduce((n,r)=>n+rowW(r),0);}
 function coinRoom(c){return (c.items||[]).filter(t=>!t.in&&!t.away&&isCont(t)&&capOf(t)).reduce((n,t)=>n+Math.max(0,capOf(t)*10-heldW(c,t._id)),0);}
 function handsInfo(c){const loose=looseRows(c).length,room=Math.floor(coinRoom(c)+1e-6),coins=Math.ceil(coinLoad(c)-1e-6),spill=Math.max(0,coins-room);return {loose,room,coins,spill,over:loose>HANDS||spill>0};}
 function handsWhy(c){const h=handsInfo(c);if(!h.over)return '';
@@ -3808,6 +3816,90 @@ function awayOf(c,r){for(let x=r,n=0;x&&n<8;n++){if(x.away)return x.away;x=x.in?
 // weighs nothing on the character: left behind, or inside a magic container
 function offLoad(c,r){if(awayOf(c,r))return true;for(let x=r.in?rowById(c,r.in):null,n=0;x&&n<8;n++){if(isMagicCont(x))return true;x=x.in?rowById(c,x.in):null;}return false;}
 function innName(){return (SC==='hommlet'?'Inn of the Welcome Wench, ':'The inn, ')+((SCENES[SC]||{}).name||'');}
+// ── what the company carries for you ──
+const HOLD_REF=new Map();
+const holdOf=(c,r)=>{const a=awayOf(c,r);return a&&a.hold?a.hold:null;};
+function holdRows(id){return ((CUR&&CUR.items)||[]).filter(r=>r.away&&r.away.hold===id);}
+function fullW(c,r){return isMagicCont(r)?(+r.fixW||0)*10:rowW(r)+(isCont(r)?heldW(c,r._id):0);}
+function holdW(id){const c=CUR;return holdRows(id).reduce((s,r)=>s+fullW(c,r),0);}
+function holderList(){
+  const L=[];
+  party().forEach(m=>{if(m.dead)return;let cap=0;
+    if(m.kind==='porter')cap=R9.STANDARD.porter.carry;
+    else if(m.kind==='henchman'){let th=null;try{th=RULES.evaluateEncumbrance(0,+m.ch.str||10,+m.ch.strPct||0).thresholds;}catch(e){}cap=Math.max(0,(th?th.maximum:1550)-Math.round(gearLb(m)*10));}
+    L.push({id:String(m.id),m,mount:false,name:m.name,first:aFirst(m),cap,easy:cap,
+      role:m.kind==='henchman'?'Henchman':m.kind==='soldier'?R9.SOLDIERS[m.type].name:R9.STANDARD[m.kind].name});});
+  ((RET&&RET.mounts)||[]).forEach(m=>{const D=mountDef(m.type)||{};L.push({id:String(m.id),m,mount:true,name:m.name,first:m.name,cap:(D.maxLoad||0)*10,easy:(D.carry||0)*10,role:D.name||'Mount'});});
+  return L;
+}
+function holderById(id){return holderList().find(h=>h.id===String(id))||null;}
+// '' when things can pass between you, or why they cannot
+function holderHere(H){
+  if(CB)return 'Not in the middle of a fight.';
+  if(H.mount){const D=mountDef(H.m.type)||{},st=(SCENES[SC]||{}).start||{};
+    return inSettlement()||SC==='road'||!LV||LV===st.level||D.below?'':H.name+' is waiting outside.';}
+  const f=H.m.fallen;if(f&&!(f.sc===SC&&(f.lv||null)===(LV||null)))return H.name+' is not here.';
+  return '';
+}
+function giveTo(rows,id){
+  const c=CUR,H=holderById(id),no=[];let n=0;if(!H)return 0;
+  const why=!H.cap?H.first+' carries only '+(H.m.sex==='female'?'her':'his')+' own gear.':holderHere(H);
+  if(why){toast(why);return 0;}
+  let free=H.cap-holdW(H.id);const done=[],nmOf=r=>typeof gShown==='function'?gShown(r):r.name;
+  rows.forEach(r=>{
+    if(!(c.items||[]).includes(r)||(r.away&&r.away.hold===H.id))return;const nm=nmOf(r),a=awayOf(c,r);
+    if(a&&!a.hold){no.push(nm+' (it is not with you)');return;}
+    if(a){const F=holderById(a.hold),w2=F?holderHere(F):'';if(w2){no.push(nm+' ('+w2.replace(/\.$/,'')+')');return;}}
+    else if(r._nocarry||isWorn(c,r)||(r.st&&r.st.lit)||(typeof gState==='function'&&gState(c,r)[0]==='e')){no.push(nm+' (put it by first)');return;}
+    const w=fullW(c,r);
+    if(w>free+1e-6){no.push(nm+' ('+H.first+' has '+lbText(Math.max(0,free),'0')+' lb to spare)');return;}
+    r.in=null;r.away={hold:H.id,name:H.name,sc:null};free-=w;n++;done.push(nm);});
+  if(n){if(window.deriveGear)deriveGear(c);saveChar(c);logl((H.mount?'Loaded on ':'Handed to ')+ESC(H.name)+': '+done.map(ESC).join(', ')+'.');hud();renderWield();}
+  if(no.length)toast((n?n+' handed over. ':'')+'Not moved: '+no.join('; ')+'.');
+  return n;
+}
+// back onto you, into whatever has room
+function takeBack(rows,quiet){
+  const c=CUR,no=[],done=[];
+  rows.forEach(r=>{
+    if(!(c.items||[]).includes(r))return;const id=holdOf(c,r);if(!id)return;const H=holderById(id),why=H?holderHere(H):'',nm=typeof gShown==='function'?gShown(r):r.name;
+    if(why){no.push(nm+' ('+why.replace(/\.$/,'')+')');return;}
+    if(r.away)delete r.away;else r.in=null;
+    const t=stowSpot(c,r);if(t)moveRowQuiet(c,r,t);done.push(nm);});
+  if(done.length){if(window.deriveGear)deriveGear(c);gearSetup(c);saveChar(c);if(!quiet)logl('Took back: '+done.map(ESC).join(', ')+'.');hud();renderWield();}
+  if(no.length&&!quiet)toast('Not moved: '+no.join('; ')+'.');
+  return done.length;
+}
+// whoever has left the company: the dead leave their load on the body, one who ran keeps it, anyone else hands it back
+function holdSweep(){
+  if(!CUR||!RET||!Array.isArray(CUR.items))return;
+  const live=new Map();party().forEach(m=>live.set(String(m.id),m));(RET.mounts||[]).forEach(m=>live.set(String(m.id),m));
+  const lost={};CUR.items.forEach(r=>{if(r.away&&r.away.hold&&!live.has(r.away.hold))(lost[r.away.hold]=lost[r.away.hold]||[]).push(r);});
+  const ids=Object.keys(lost);
+  ids.forEach(id=>{
+    const c=CUR,o=HOLD_REF.get(id),rows=lost[id],nm=o?o.name:rows[0].away.name,names=rows.map(r=>ESC(typeof gShown==='function'?gShown(r):r.name)).join(', ');
+    const under=r=>{const k=kids(c,r._id);return k.concat(...k.map(under));};
+    const dead=o&&(o.dead||(o.type?+o.hp<=0:aHp(o)<=-10)),ran=o&&!dead&&(o.deserting||o.routing);
+    if(dead){
+      const f=o.fallen,here=!f||(f.sc===SC&&(f.lv||null)===(LV||null));
+      if(!here){rows.forEach(r=>{r.away={sc:f.sc,name:nm+'’s body'};});logl(ESC(nm)+' is dead. What '+(o.sex==='female'?'she':'he')+' carried lies with the body: '+names+'.');return;}
+      const x=okPos(o)?o.x:tok.x,y=okPos(o)?o.y:tok.y;
+      const pile={id:'body-'+id,level:LV||null,x,y,name:nm+'’s body',kind:'pile',coins:{cp:0,sp:0,ep:0,gp:0,pp:0},items:[]};
+      rows.forEach(r=>{const all=[r].concat(under(r));
+        if(r.treasure)pile.items.push({kind:r.treasure,name:r.treasure==='gem'?r.name.replace(/ \(.*\)$/,''):r.name,grade:r.treasure==='gem'?(r.name.match(/\((.*) gem\)/)||[,''])[1]:'',value:+r.value||0});
+        else pile.items.push({kind:'gear',name:r.name+((+r.qty||1)>1?' ×'+r.qty:''),value:0,rows:all.map(x=>{const n=Object.assign({},x);delete n.away;return n;})});
+        const set=new Set(all);c.items=c.items.filter(x=>!set.has(x));});
+      LOOT.push(pile);saveLoot();logl(ESC(nm)+' is dead. What '+(o.sex==='female'?'she':'he')+' carried is on the body: '+names+'.');
+    }else if(ran){
+      const set=new Set();rows.forEach(r=>{set.add(r);under(r).forEach(x=>set.add(x));});c.items=c.items.filter(x=>!set.has(x));
+      logl(ESC(nm)+' is gone, and with '+(o.sex==='female'?'her':'him')+': '+names+'.');nar(nm+' took what '+(o.sex==='female'?'she':'he')+' was carrying.');
+    }else{
+      rows.forEach(r=>{delete r.away;const t=stowSpot(c,r);if(t)moveRowQuiet(c,r,t);});
+      logl(ESC(nm)+' hands back: '+names+'.');
+    }});
+  HOLD_REF.clear();live.forEach((m,id)=>HOLD_REF.set(id,m));
+  if(ids.length){if(window.deriveGear)deriveGear(CUR);saveChar(CUR);try{hud();draw();}catch(e){}}
+}
 function leaveAtInn(rows,elsewhere){const c=CUR,nm=elsewhere?'Kept elsewhere':innName();rows.forEach(r=>{r.away={sc:elsewhere?'':SC,name:nm};r.in=null;});if(window.deriveGear)deriveGear(c);saveChar(c);logl((elsewhere?'GM: no longer carried: ':'Left with the innkeeper: ')+rows.map(r=>ESC(typeof gShown==='function'?gShown(r):r.name)).join(', ')+'.');hud();renderWield();}
 function rowW(r){return (parseFloat(r.weight)||0)*(parseInt(r.qty)||1);}            // coins
 function kids(c,id){return (c.items||[]).filter(x=>x.in===id);}
@@ -3894,6 +3986,8 @@ function rowMenu(btn,r){
     its.push({label:'Cancel',go:()=>{}});};
   if(window.itemWin)its.push({label:gm?'Edit':'Open',go:()=>itemWin(r)});
   const aw=awayOf(c,r);
+  if(aw&&aw.hold){const H=holderById(aw.hold),why=H?holderHere(H):'';if(!why)its.push({label:'Take it back',go:()=>{takeBack([r]);charWin('inv');}});else its.push({sub:ESC(why)});
+    holderList().filter(h=>h.cap&&h.id!==aw.hold&&!holderHere(h)&&!why).forEach(h=>its.push({label:(h.mount?'Load on ':'Give to ')+ESC(h.first),go:()=>{giveTo([r],h.id);charWin('inv');}}));tail();invMenu(btn,its);return;}
   if(aw){if(r.away&&(r.away.sc===SC||gm)&&!CB)its.push({label:'Take it back',go:()=>{delete r.away;if(window.deriveGear)deriveGear(c);saveChar(c);hud();renderWield();charWin('inv');}});else its.push({sub:r.away?'Left at the '+ESC(aw.name)+'. Go there to take it back.':'Inside something you left behind.'});tail();invMenu(btn,its);return;}
   if(/torch|lantern/i.test(r.name)&&!r.in)its.push({label:torchLit?'Put out your light':(/lantern/i.test(r.name)?'Light the lantern':'Light one'),go:()=>{if(!torchLit){c.useTorch=!/lantern/i.test(r.name);saveChar(c);}toggleTorch();charWin('inv');}});
   if(r.notes==='shield'&&isWorn(c,r)&&!CB&&offHand().k!=='both'){const up=offHand().k==='shield';its.push({label:up?'Sling it on your back':'Strap it on',go:()=>{if(!up&&torchLit)toggleTorch();c.shieldSlung=up;saveChar(c);hud();renderWield();charWin('inv');}});}
