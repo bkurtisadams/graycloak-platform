@@ -263,7 +263,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
     </div>
     <div class="menu" id="w-menu">
       <button data-menu="lobby">Return to character select</button>
-      <button data-menu="sheet">Open full character sheet</button>
+      <button data-menu="tend">Tend the wounded</button>
+<button data-menu="sheet">Open full character sheet</button>
       <button data-menu="keys">Keys and controls</button>
       <button data-menu="gm" id="gm-menu">GM tools (G)</button>
       <a href="index.html">Leave to the Campaign Corner</a>
@@ -333,6 +334,15 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
+// adnd-game.html v0.36.0 — 2026-12-09
+// v0.36.0: a henchman's spells are yours to choose from the day he joins (the game's first pick can be changed at
+//          once, and a cleric's now leans on cure light wounds); Tend the wounded points to any caster who can choose.
+// adnd-game.html v0.35.1 — 2026-12-09
+// v0.35.1: after a fight the leave button keeps its place's own wording (it read Walk back to Hommlet everywhere).
+// adnd-game.html v0.35.0 — 2026-12-09
+// v0.35.0: Tend the wounded (the menu, and the card after a road fight): one window listing who is hurt and every
+//          healing the company has ready — cure light wounds from you or a henchman, a paladin's laying on of hands
+//          (OSRIC: 2 hp a level, once a day, back at dawn) — each cast on whom you choose, a minute apiece.
 // adnd-game.html v0.34.0 — 2026-12-09
 // v0.34.0: mounts are creatures of your company, not things you carry (GM, Dec 2026): a mount bought from the trader
 //          joins the company with hit points and the OSRIC bestiary's armour class, move and attacks; the Company
@@ -547,7 +557,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.34.0';
+window.GCC_VERSION='adnd-game v0.36.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2513,7 +2523,7 @@ function swapBar(on){
     bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
       '<span style="width:16px"></span><button class="wide" data-cact="end">End turn <span style="color:var(--tx3);font-family:Alegreya,serif">· Space</span></button>';
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
-  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':SC==='dungeon'?'Climb out':'Walk back to Hommlet';$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
+  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':SC==='dungeon'?'Climb out':SC==='road'?'Leave this place':SC==='abbey'?'Leave the abbey':'Leave the moathouse';$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
     $('leave-btn').textContent=SC==='road'?'Continue the journey':SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
     $('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}
   renderWield();barState();
@@ -3855,6 +3865,7 @@ function bindInv(){
 let JW_TAB='quests';
 function openWin(kind){
   if(kind==='spells'){spellsWin();return;}
+  if(kind==='tend'){tendWin();return;}
   if(kind==='party'){$('w-menu').classList.remove('on');ptyWin();return;}
   if(kind==='company'){$('w-menu').classList.remove('on');companyWin();return;}
   $('w-menu').classList.remove('on');
@@ -3910,7 +3921,8 @@ $('gm-btn').onclick=()=>gmWin();
 $('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)return;$('w-menu').classList.remove('on');
   if(b.dataset.menu==='gm'){if(!isGM()){if(GCCDialog.confirm&&!(await GCCDialog.confirm('Turn on GM mode?','GM tools let you edit characters, heal, resurrect, teleport and more. This turns them on in this browser; open the page with ?gm=0 to turn them off.')))return;try{localStorage.setItem(GM_KEY,'1');}catch(e){}$('gm-btn').style.display='';}gmWin();return;}
   if(b.dataset.menu==='lobby'){if(CB){toast('Not in the middle of a fight.');return;}show('lobby');history.replaceState(null,'',location.pathname);renderLobby();}
-  else if(b.dataset.menu==='sheet')location.href='adnd.html?id='+encodeURIComponent(CUR._id);
+  else if(b.dataset.menu==='tend'){$('w-menu').classList.remove('on');tendWin();return;}
+  if(b.dataset.menu==='sheet')location.href='adnd.html?id='+encodeURIComponent(CUR._id);
   else if(b.dataset.menu==='keys')winShell('Keys and controls','',
     '<div class="kv"><span>Walk</span><b>Left-click the ground</b><span>Visit a building</span><b>Click it</b><span>Look around</span><b>Right-drag · wheel to zoom</b><span>Back to your character</span><b>H</b><span>Character · Inventory · Map · Journal</span><b>C · I · M · J</b><span>Actions</span><b>1 – 7</b><span>Open or close a door</span><b>Click it, or 4 when beside it</b><span>Chat</span><b>Enter</b><span>Close a window</span><b>Esc</b></div>','','',420);};
 
@@ -3969,7 +3981,7 @@ const IMPL={
   'command':{aim:'foe',word:true},'light':{aim:'self',ooc:true},'magic missile':{aim:'foe'},'sleep':{aim:'point'},
   'shield':{aim:'self',ooc:true},'burning hands':{aim:'foe'},'charm person':{aim:'foe'},'find familiar':{aim:'self',ooc:true,ritual:true}
 };
-const HENCH_PREFS={cleric:['Cure Light Wounds','Bless','Protection From Evil','Command','Light'],
+const HENCH_PREFS={cleric:['Cure Light Wounds','Cure Light Wounds','Bless','Cure Light Wounds','Command','Protection From Evil','Light'],
   'magic-user':['Sleep','Magic Missile','Shield','Burning Hands','Charm Person','Protection From Evil','Light'],druid:[],illusionist:[]};
 function casterClasses(c){
   if(!c||!RULES||!RULES.getSpellSlots)return [];
@@ -4055,7 +4067,7 @@ function ensureHenchSpells(m){
       const pool=prefs.length?prefs:knownSpells(c,x.cls,lv).filter(k=>nkey(k)!=='read magic');if(!pool.length)return;
       for(let s=0;s<n;s++)setMem(c,x.cls,lv,pool[s%pool.length],+1);});
   });
-  c._spellsInit=true;c.canPrepare=false;saveRet();
+  c._spellsInit=true;c.canPrepare=true;saveRet();     // the player may change the first choice at once (v0.36.0)
 }
 function setMem(c,cls,lv,name,d){
   if(!c.spells)c.spells=[];let e=c.spells.find(x=>x&&nkey(x.name)===nkey(name)&&+x.level===lv&&spellCls(c,x)===cls);
@@ -4423,6 +4435,34 @@ function famListen(){if(!famWithYou()||!FAM_HEAR.has(CUR.familiar.kind)||CB)retu
     if(Math.hypot(f.x-tok.x,f.y-tok.y)>6||canSee(f.x,f.y))continue;famHeard.add(f.gid);
     nar('Your '+F.kind+'’s '+(F.kind==='weasel'?'nose and ears':'ears')+' catch '+(f.M.person?'voices':'something moving')+' close by, beyond a wall or door — '+compass(f.x,f.y)+'.');return;}}
 function famLine(){const F=CUR&&CUR.familiar;return F?'<br><span style="color:#c9a0e8">●</span> '+cap(F.kind)+' <span style="color:var(--tx4);font-size:12px">familiar</span> '+F.hp+'/'+F.hpMax:'';}
+// ── Tend the wounded: every healing the company has ready, in one place (outside a fight) ──
+function layDay(){return Math.floor((nowAbs()-6*60)/1440);}
+function layLevel(c){const cl=clsList(c),lv=lvList(c.level,c),i=cl.indexOf('paladin');return i<0?0:(lv[i]||lv[0]||1);}
+function tendWin(){
+  if(!CUR)return;if(CB){toast('Not in the middle of a fight.');return;}
+  const SM='style="font-size:13px;color:var(--tx3)"',hs=party().filter(m=>m.kind==='henchman'&&!m.dead&&aHp(m)>0);
+  hs.forEach(m=>{try{ensureHenchSpells(m);}catch(e){}});
+  const folk=[{w:ME0,id:'pc',name:CUR.characterName||'You',hp:curHp(),mx:+CUR.hpMax||0}].concat(party().filter(m=>!m.dead).map(m=>({w:m,id:String(m.id),name:m.name,hp:aHp(m),mx:aMax(m)})));
+  const hurt=folk.filter(f=>f.hp<f.mx);
+  const casters=(curHp()>0?[{w:ME0,c:CUR,name:CUR.characterName||'You'}]:[]).concat(hs.map(m=>({w:m,c:m.ch,name:m.name})));
+  const src=[];
+  casters.forEach(k=>{
+    memList(k.c).forEach(e=>{const I=spellInfo(k.c,e);if(nkey(I.name)==='cure light wounds'&&left(e)>0)src.push({k,kind:'spell',e,I,label:'Cure light wounds',note:left(e)+' ready · 1d8'});});
+    const L=layLevel(k.c);if(L&&k.c.layDay!==layDay())src.push({k,kind:'lay',label:'Lay on hands',note:(2*L)+' hit points · once a day'});});
+  const sel=i=>'<select class="gm-in" data-tt="'+i+'" aria-label="Whom to heal">'+hurt.map(f=>'<option value="'+ESC(f.id)+'">'+ESC(f.name)+' ('+f.hp+'/'+f.mx+')</option>').join('')+'</select>';
+  let body='<div class="cat">WOUNDED</div>'+(hurt.length?hurt.map(f=>'<div class="row"><span class="nm"><b>'+ESC(f.name)+'</b>'+(f.hp<=0?' <span '+SM+'>unconscious</span>':'')+'</span><span class="pr">'+f.hp+' / '+f.mx+' hp</span></div>').join(''):'<div class="empty">No one is hurt.</div>');
+  body+='<div class="cat">HEALING YOU HAVE READY</div>'+(src.length?src.map((x,i)=>'<div class="row"><span class="nm"><b>'+ESC(x.label)+'</b> <span '+SM+'>'+ESC(x.k.name)+' · '+ESC(x.note)+'</span></span>'+(hurt.length?sel(i)+'<button class="buy" data-tc="'+i+'">'+(x.kind==='lay'?'Lay on hands':'Cast')+'</button>':'')+'</div>').join(''):'<div class="empty">No healing spells are memorized and no one can lay on hands.</div>');
+  const prep=casters.filter(k=>k.c.canPrepare!==false&&casterClasses(k.c).length);
+  if(prep.length)body+='<div class="cat">SPELLS TO CHOOSE</div>'+prep.map(k=>'<div class="row"><span class="nm"><b>'+ESC(k.name)+'</b> <span '+SM+'>is rested and can choose spells</span></span><button class="buy" data-tsp="'+(k.w===ME0?'pc':ESC(k.w.id))+'">Choose spells</button></div>').join('');
+  body+='<div '+SM+' style="font-size:13px;color:var(--tx3);margin-top:10px">Each takes a minute. A night’s rest heals 1 hit point and brings spells back. Healing potions and the stronger cure spells are not in the game yet.</div>';
+  winShell('Tend the wounded',hurt.length?hurt.length+' hurt':'All well',body,'<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Done</button></div>','',480);bindClose();
+  win.querySelectorAll('[data-tsp]').forEach(b=>b.onclick=()=>spellsWin(b.dataset.tsp));
+  win.querySelectorAll('[data-tc]').forEach(b=>b.onclick=()=>{const x=src[+b.dataset.tc],s=win.querySelector('[data-tt="'+b.dataset.tc+'"]'),f=hurt.find(h=>h.id===(s&&s.value));if(!x||!f)return;
+    if(x.kind==='spell'){if(!left(x.e))return;x.e.cast=(+x.e.cast||0)+1;wSave(x.k.w);castOutside(x.k.w,x.I,f.w);}
+    else{const n=2*layLevel(x.k.c),was=f.hp,now=Math.min(f.mx,was+n);x.k.c.layDay=layDay();wSave(x.k.w);if(f.w===ME0)setHp(now);else{setAHp(f.w,now);saveRet();}
+      logl((x.k.w===ME0?'You lay':ESC(x.k.name)+' lays')+' hands on '+(f.w===x.k.w?(x.k.w===ME0?'yourself':'himself'):ESC(f.name))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
+    addMinutes(CUR,1);hud();tendWin();});
+}
 function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
   if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);if(t===ME0)setHp(now);else{setAHp(t,now);if(now>0&&was<=0)t.recoverUntil=t.recoverUntil||null;saveRet();}

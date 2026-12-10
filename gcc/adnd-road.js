@@ -1,4 +1,7 @@
-// adnd-road.js v0.3.5 - 2026-12-08
+// adnd-road.js v0.4.0 - 2026-12-09
+// v0.4.0: after a meeting the place stays yours (GM, Dec 2026): no card of choices over the scene — search, tend the
+//         wounded, cast, rest or walk about as you like, and press Leave this place when you are ready; only then are
+//         you asked whether to go on, stop here or turn back.
 // v0.3.5: the fight is told the side's surprise roll as well as yours after Dexterity, so each companion counts his own.
 // v0.3.4: statBlock(osricId) — the game's stat block for an OSRIC bestiary entry, for random dungeons (adnd-dungeon.js).
 // v0.3.3: on a road (patrolled country) a war band of 10+ dice is cut to a tenth of the dice (20d10 → 2d10).
@@ -222,7 +225,7 @@
     // Time spent here counts only what this page adds to the clock (fight rounds, searching, camp) — not a jump to the
     // party's later date, which would push the journey on by days.
     window.ROAD = { P, M, map, spend(m) { if (!(m > 0)) return; P.spent = (+P.spent || 0) + m; store(P); } };
-    if (P.done) { nar(P.doneText || 'The way is clear.'); endCard(P.done); return true; }
+    if (P.done) { nar(P.doneText || 'The way is clear.'); free(P.done); return true; }
     if (FOES.length && FOES.every(f => !fighting(f))) { finish('won'); return true; }
     meet();
     return true;
@@ -354,29 +357,32 @@
     const { P } = window.ROAD;
     P.done = outcome; P.doneText = outcome === 'won' ? 'The fight is over.' : outcome === 'parleyed' ? 'You parted peacefully.' : 'You got away.';
     store(P);
-    nar(outcome === 'won' ? 'Search the fallen if you wish, make camp, or go on.' : 'Make camp, or go on when you are ready.');
-    endCard(outcome);
+    nar(outcome === 'won' ? 'The fight is over. The place is yours: search the fallen, tend the wounded, rest. Leave when you are ready.' : 'Do what you need to here, and leave when you are ready.');
+    free(outcome);
   }
-  function endCard(outcome) {
-    card('<div class="rc-h"><span class="sc">' + (outcome === 'won' ? 'THE FIGHT IS OVER' : outcome === 'parleyed' ? 'YOU PART IN PEACE' : 'YOU GOT AWAY') + '</span></div>' +
-      '<div class="rc-row"><button type="button" class="rc-b rc-gold" data-rc="go">Continue the journey<small>back to the world map</small></button>' +
-      '<button type="button" class="rc-b" data-rc="camp">Make camp here<small>rest: heal, and spells back after a night</small></button>' +
-      (outcome === 'won' ? '<button type="button" class="rc-b" data-rc="stay">Search first<small>click fallen foes ringed in gold</small></button>' : '') + '</div>' +
-      '<div class="rc-row"><button type="button" class="rc-b" data-rc="stop">Stop the journey here<small>plan a new route later</small></button>' +
-      '<button type="button" class="rc-b" data-rc="back">Turn back<small>head back to where you set out</small></button></div>');
+  // The scene stays as it is; the player does as he likes and leaves by the button.
+  function free(outcome) {
+    card('');
+    $('hint').textContent = (outcome === 'won' ? 'Click a fallen foe ringed in gold to search · ' : '') + 'Tend the wounded and spells: the menu and B · Rest: 6 · Leave this place when you are ready';
+    $('leave-btn').textContent = 'Leave this place';
+  }
+  function leaveCard(outcome) {
+    card('<div class="rc-h"><span class="sc">LEAVING</span></div>' +
+      '<div class="rc-row"><button type="button" class="rc-b rc-gold" data-rc="go">Go on with the journey<small>back to the map, marching on</small></button>' +
+      '<button type="button" class="rc-b" data-rc="stop">Stop here<small>back to the map, standing at this spot</small></button></div>' +
+      '<div class="rc-row"><button type="button" class="rc-b" data-rc="back">Turn back<small>head back to where you set out</small></button>' +
+      '<button type="button" class="rc-b" data-rc="stay">Not yet<small>stay here a while longer</small></button></div>');
     $('road-card').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => {
       const k = b.dataset.rc;
-      if (k === 'go') leave(null, 'go');
-      else if (k === 'stop') leave(null, 'stop');
-      else if (k === 'back') leave(null, 'back');
-      else if (k === 'camp') { if (CB) { toast('Not in the middle of a fight.'); return; } openWin('rest'); }
-      else card('');
+      if (k === 'go' || k === 'stop' || k === 'back') leave(null, k);
+      else free(outcome);
     });
   }
   function leave(outcome, after) {
     const P = load() || (window.ROAD && window.ROAD.P);
     if (CB) { toast('Not in the middle of a fight.'); return; }
     if (P && !P.done && FOES.some(fighting)) { toast('Fight, flee or slip away first.'); return; }
+    if (!outcome && !after && P && P.done) { leaveCard(P.done); return; }
     const out = outcome || (P && P.done) || 'won';
     const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
     try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
