@@ -5754,26 +5754,80 @@ function nearestAreaName(col, row){
   }
   return best;
 }
-function handOffToGame(result, entry, slotKey){
-  const pc = window.GCC_ACTIVE_PC;
-  if (!pc || !result || !result.monster || !result.mmStats) return false;
-  const col = entry.hex.col, row = entry.hex.row;
-  const sj = state.journey && state.journey.sub, sc = sj && Number.isFinite(sj.i) ? sj.cells[sj.i] : null;
+// Where the party stands, for an encounter roll made off the march: the 3-mile cell under it when there is one.
+function partyGround(){
+  const col = state.partyCol, row = state.partyRow, SD = window.GCCSubhexData, p = typeof partySub === 'function' ? partySub() : null;
+  let cell = null;
+  if (p && SD && SD.getSubhex){ try { cell = { Q: p.Q, R: p.R, t: SD.getSubhex(p.Q, p.R, getHexTerrain(col, row)).terrain, road: subhexLines().road.has(p.Q + ',' + p.R) }; } catch (e) {} }
+  return { col, row, cell };
+}
+function encounterContextAt(g, slot){
+  const ctx = GCCEncounters.contextFor(g.col, g.row, g.cell ? g.cell.t : undefined);
+  ctx.timeOfDay = slot;
+  if (ctx.population === 'uninhabited' && (g.cell ? g.cell.road : typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(g.col, g.row).length)){ ctx.population = 'patrolled'; ctx.popTierSource = 'road'; }
+  return ctx;
+}
+// OSRIC 3.0 GMG 2.4.1.3 for a party that is not marching (GM, 10 Dec 2026): a camp gets the same checks as a march —
+// the night's, and the two by day if it sits out the day. The moments: 09:00, 15:00 and 23:00.
+const CAMP_MOMENTS = [[540, 'morning', 'am'], [900, 'noon', 'pm'], [1380, 'night', 'night']];
+// A camp on the map (the party bar's Make camp): roll each check that falls between two clock times and has not been
+// made for its half day. Returns the first encounter the game can stage, with its time, or null.
+function campChecks(absFrom, absTo){
+  if (typeof GCCEncounters === 'undefined' || !Number.isFinite(absFrom) || !(absTo > absFrom)) return null;
+  const g = partyGround();
+  for (let day = Math.floor(absFrom / 1440); day * 1440 <= absTo; day++) for (const [min, slot, half] of CAMP_MOMENTS){
+    const t = day * 1440 + min; if (t <= absFrom || t > absTo) continue;
+    const d = ghDateFromAbs(t).date, key = d.year + '-' + d.monthIdx + '-' + d.day + '-' + half;
+    if (encPeriodDone(key)) continue;
+    encPeriodMark(key);
+    const r = GCCEncounters.check(encounterContextAt(g, slot));
+    if (r && r.occurred && r.monster && r.mmStats) return { abs: t, slot, result: r, ground: g };
+  }
+  return null;
+}
+// For a camp made where a road encounter was (the game's Rest window, which has no tables of its own): the checks for
+// the coming days rolled ahead, by day and by night, each either nothing or an encounter ready to stage.
+function campRolls(g, days){
+  const one = slot => { const r = GCCEncounters.check(encounterContextAt(g, slot)); return r && r.occurred && r.monster && r.mmStats ? roadPayload(r, g.col, g.row, g.cell, slot) : null; };
+  const out = { day: [], night: [], di: 0, ni: 0, skip: [] };
+  for (let i = 0; i < days * 2; i++) out.day.push(one('morning'));
+  for (let i = 0; i < days; i++) out.night.push(one('night'));
+  return out;
+}
+function roadPayload(result, col, row, sc, slotKey){
   const hasRoad = sc ? !!sc.road : typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(col, row).length > 0;
   const area = nearestAreaName(col, row);
   const lm = typeof GCCLandmarks !== 'undefined' ? GCCLandmarks.getByHex(col, row) : null;
   const place = lm ? 'Near ' + lm.name : hasRoad ? 'The road' + (area ? ' · ' + area : '') : (area || 'The wilds');
   const mm = result.mmStats || {};
-  const payload = {
+  return {
     stagedAt: Date.now(), monster: result.monster, osricId: result.osricId || null, number: result.numberRolled || null, numberSource: result.numberSource || null, numberFormula: result.numberFormula || null,
     mm: { name: mm.name, armorClass: mm.armorClass, hitDice: mm.hitDice, attacks: mm.attacks, damage: mm.damage, move: mm.move, size: mm.size,
           intelligence: mm.intelligence, lairProbability: mm.lairProbability, numberAppearing: mm.numberAppearing },
     terrain: sc ? sc.t : getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
     returnUrl: 'greyhawk-map.html',
   };
+}
+// Send the player to the game for an encounter. The payload carries the camp's coming checks (campRolls) and which of
+// today's have been made, so a rest taken there is checked as a camp anywhere is.
+function stageRoadEncounter(result, col, row, sc, slotKey, inCamp){
+  const payload = roadPayload(result, col, row, sc, slotKey);
+  try {
+    const abs = pcClockAbs(), d = Number.isFinite(abs) ? ghDateFromAbs(abs).date : null;
+    payload.camp = campRolls({ col, row, cell: sc }, 30);
+    if (d) payload.camp.skip = ['am', 'pm', 'night'].filter(h => encPeriodDone(d.year + '-' + d.monthIdx + '-' + d.day + '-' + h));
+    if (inCamp) payload.inCamp = true;
+  } catch (e) {}
   try { localStorage.setItem('gcc-road-encounter', JSON.stringify(payload)); } catch (e) { return false; }
   location.href = 'adnd-game.html?enter=1&road=1';
   return true;
+}
+function handOffToGame(result, entry, slotKey){
+  const pc = window.GCC_ACTIVE_PC;
+  if (!pc || !result || !result.monster || !result.mmStats) return false;
+  const col = entry.hex.col, row = entry.hex.row;
+  const sj = state.journey && state.journey.sub, sc = sj && Number.isFinite(sj.i) ? sj.cells[sj.i] : null;
+  return stageRoadEncounter(result, col, row, sc, slotKey, false);
 }
 // Back from a road encounter: carry on, or end the journey if the character fell (they wake at the inn in Hommlet).
 window.addEventListener('load', function(){
@@ -5782,8 +5836,19 @@ window.addEventListener('load', function(){
     try { r = JSON.parse(localStorage.getItem('gcc-road-result') || 'null'); } catch (e) {}
     if (!r) return;
     localStorage.removeItem('gcc-road-result');
-    const j = state.journey;
-    if (!j || j.status !== 'paused' || j.pauseReason !== 'encounter') return;
+    const j0 = state.journey, onWay = !!(j0 && j0.status === 'paused' && j0.pauseReason === 'encounter');
+    // A rest taken there made the camp's checks for those half days (adnd-road.js): do not roll them again on the march.
+    if (r.camped){ const a = pcClockAbs(); if (Number.isFinite(a)){ const d = ghDateFromAbs(a).date, m = a % 1440; CAMP_MOMENTS.forEach(([min, , half]) => { if (m >= min) encPeriodMark(d.year + '-' + d.monthIdx + '-' + d.day + '-' + half); }); } }
+    // An encounter that came to a camp, with no journey under way: only a fall moves the party.
+    if (!onWay){
+      if (r.outcome === 'fell'){
+        state.partyCol = DEFAULT_PARTY_COL; state.partyRow = DEFAULT_PARTY_ROW; savePartyPos(state.partyCol, state.partyRow);
+        { const id = activePcId(); if (id) ADNDWhere.setScene(id, 'hommlet', null); }
+        updatePartyMarker(); showToast('You fell, and woke at the inn in Hommlet.');
+      }
+      return;
+    }
+    const j = j0;
     const said = { won: 'The fight is over. The journey goes on.', parleyed: 'You parted in peace. The journey goes on.', evaded: 'You got away. The journey goes on.', fell: 'You fell, and woke at the inn in Hommlet. The journey is over.' }[r.outcome] || 'The journey goes on.';
     j.log.push({ day: j.currentDay, date: { ...j.currentDate }, type: 'road-encounter', outcome: r.outcome, hex: { col: state.partyCol, row: state.partyRow } });
     if (r.outcome === 'fell'){
@@ -7162,6 +7227,9 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
+<!-- v1.33.0 (2026-12-10): a camp is checked for encounters as a march is (OSRIC GMG 2.4.1.3): Make camp rolls the
+     night's check and the two by day, an encounter there is staged with the party in camp, and a road encounter
+     carries the coming days' checks so a rest taken in the game is checked too. -->
 <!-- v1.32.0 (2026-12-09): off the rail — a march is made a half day's trek at a time: the party halts, the party card
      shows where it is bound and offers March on, with a Keep marching tick for long roads; a march begun after dark
      camps for the night (its encounter check is rolled) and sets out at first light; a leg takes its own time. -->
@@ -7214,7 +7282,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.32.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.33.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -7363,6 +7431,9 @@ window.GHMapHost = {
   setOffSub: (Q, R, abs, move) => startSubJourney(Q, R, { abs, move }),
   halt: () => { if (state.journey && state.journey.status !== 'planning'){ abortJourney(); refreshJourneyOverlay(); } },
   showLog: () => { if (state.journey) showJourneyLog(); },
+  // A camp's encounter checks between two clock times (OSRIC GMG 2.4.1.3); stageCamp sends the player to the one found.
+  campChecks: (absFrom, absTo) => campChecks(absFrom, absTo),
+  stageCamp: hit => !!(hit && window.GCC_ACTIVE_PC && stageRoadEncounter(hit.result, hit.ground.col, hit.ground.row, hit.ground.cell, hit.slot, true)),
   // The journey as the party document keeps it.
   // The journey this page last ended (arrived or halted), for a party record that missed the ending.
   lastJourney: () => { try { const j = JSON.parse(localStorage.getItem(journeyKey('gh-journey-last')) || 'null'); return j && j.destination ? GHMapHost.journey(j) : null; } catch (e) { return null; } },

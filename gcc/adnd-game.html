@@ -336,6 +336,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.39.1: a rest in a road scene is a camp in the wilds: it gets the camp's encounter checks (adnd-road.js campCheck).
 // v0.39.0: Gear tab in the ARS pattern (adnd-charwin.js): any item can be a container (cap) and a magic one weighs the same
 // however full (fixW); things can be left at the inn (away); leaving town with loose gear offers choices instead of a refusal.
 // v0.38.0: men-at-arms bring their own arms and cost a month's wage to hire; a soldier's pay can be raised to good or very good
@@ -565,7 +566,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.39.0';
+window.GCC_VERSION='adnd-game v0.39.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -3980,11 +3981,13 @@ function openWin(kind){
     const bed=()=>{if(!inn)return true;if(+c.innNights>0){c.innNights=+c.innNights-1;owed++;return true;}if(!ADNDPurse.canAffordGP(purse(c),.1))return false;setPurse(c,ADNDPurse.deductGP(purse(c),.1).purse);spent++;return true;};
     const beds=n=>{if(!inn)return n;const can=Math.floor(ADNDPurse.toGP(purse(c))*10+1e-6)+(+c.innNights||0);if(can<n){toast(n===1?'A bed is 1 sp a night — you cannot pay.':'A bed is 1 sp a night: '+n+' nights is '+n+' sp, more than you have.');return 0;}for(let i=0;i<n;i++)bed();return n;};
     const paid=()=>[owed?owed+' night'+(owed===1?'':'s')+' on the house':'',spent?spent+' sp for the bed':''].filter(Boolean).map((x,i,a)=>i?x:' ('+x).join(', ')+(owed||spent?')':'');
-    $('rest-night').onclick=()=>{if(!beds(1))return;const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;addMinutes(c,m);if(m>=480)restSpells();done('You sleep through the night and wake at first light.'+paid(),0);};
-    $('rest-day').onclick=()=>{if(!beds(1))return;const g=restDays(1);done('You rest for a full day.'+paid(),g);};
-    $('rest-week').onclick=()=>{if(!beds(7))return;const g=restDays(7);done('You rest for a week.'+paid(),g);};
-    if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while((curHp()<mx||recovering())&&n<28&&bed()){g+=restDays(1);n++;}if(!n){toast('A bed is 1 sp a night — you cannot pay.');return;}done('You rest for '+n+' day'+(n===1?'':'s')+(recovering()||curHp()<mx?' — as long as your coin lasts.':' and are fit to travel.')+paid(),g);};
-    if($('rest-fit'))$('rest-fit').onclick=()=>{let g=0,n=0;while(recovering()&&n<8&&bed()){g+=restDays(1);n++;}if(!n){toast('A bed is 1 sp a night — you cannot pay.');return;}done('After '+n+' day'+(n===1?'':'s')+' of rest you are '+(recovering()?'out of coin for the bed.':'fit to travel again.')+paid(),g);};
+    // camped in the wilds (a road scene): the camp's encounter checks fall on the rest; one that hits ends it
+    const wild=m=>SC==='road'&&!!window.ADNDRoad&&!!ADNDRoad.campCheck&&ADNDRoad.campCheck(m);
+    $('rest-night').onclick=()=>{if(!beds(1))return;const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;if(wild(m))return;addMinutes(c,m);if(m>=480)restSpells();done('You sleep through the night and wake at first light.'+paid(),0);};
+    $('rest-day').onclick=()=>{if(!beds(1))return;if(wild(1440))return;const g=restDays(1);done('You rest for a full day.'+paid(),g);};
+    $('rest-week').onclick=()=>{if(!beds(7))return;let g=0;for(let i=0;i<7;i++){if(wild(1440))return;g+=restDays(1);}done('You rest for a week.'+paid(),g);};
+    if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while((curHp()<mx||recovering())&&n<28&&bed()){if(wild(1440))return;g+=restDays(1);n++;}if(!n){toast('A bed is 1 sp a night — you cannot pay.');return;}done('You rest for '+n+' day'+(n===1?'':'s')+(recovering()||curHp()<mx?' — as long as your coin lasts.':' and are fit to travel.')+paid(),g);};
+    if($('rest-fit'))$('rest-fit').onclick=()=>{let g=0,n=0;while(recovering()&&n<8&&bed()){if(wild(1440))return;g+=restDays(1);n++;}if(!n){toast('A bed is 1 sp a night — you cannot pay.');return;}done('After '+n+' day'+(n===1?'':'s')+' of rest you are '+(recovering()?'out of coin for the bed.':'fit to travel again.')+paid(),g);};
   }
 }
 // drag windows

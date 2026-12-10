@@ -1,4 +1,5 @@
-// adnd-party-hud.js v0.4.0 — 2026-12-09
+// adnd-party-hud.js v0.4.1 — 2026-12-10
+// v0.4.1: Make camp rolls the camp's encounter checks (OSRIC GMG 2.4.1.3); an encounter stops the rest at its hour.
 // v0.4.0: the party's record carries the 3-mile subhex it stands on (at.sub), and members' maps follow it.
 // v0.3.3: the map's party card and destination cards — cardInfo (who is in the party, the date), act (the bar's
 //         actions from the card) and planTo (the leader plans a route to a clicked hex).
@@ -772,8 +773,16 @@ body.phud #phud-sheet.on { display:flex; }
       }
       else if (b === 'log'){ H.showLog(); }
       else if (b === 'camp'){
-        await P().move(campId, partyId, { clockAbs: (abs() || 0) + 1440, rested: (Number(party.rested) || 0) + 1 });
-        say('The party made camp and rested a day.', 'note');
+        const a0 = Math.max(abs() || 0, myClock() || 0), hit = H.campChecks ? H.campChecks(a0, a0 + 1440) : null;
+        if (hit){
+          await P().move(campId, partyId, { clockAbs: hit.abs });
+          await say('The party made camp, and the camp was disturbed' + (hit.slot === 'night' ? ' in the night.' : '.'), 'note');
+          try { const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } localStorage.setItem('gcc-clock-' + charId, JSON.stringify(k)); } } catch (e) {}
+          if (H.stageCamp && H.stageCamp(hit)) return;
+        } else {
+          await P().move(campId, partyId, { clockAbs: a0 + 1440, rested: (Number(party.rested) || 0) + 1 });
+          say('The party made camp and rested a day.', 'note');
+        }
       } else if (b === 'invite'){ openInvite(); }
       else if (b === 'leave'){
         const ok = window.GCCDialog ? await GCCDialog.confirm('Leave the party', 'Leave ' + esc(amLeader() ? 'your' : leaderName() + "'s") + ' party? ' + (amLeader() && (party.roster || []).length > 1 ? 'The crown passes to the player who joined earliest.' : ''), { okText: 'Leave', danger: true }) : window.confirm('Leave the party?');

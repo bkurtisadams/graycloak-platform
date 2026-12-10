@@ -1,4 +1,7 @@
-// adnd-road.js v0.4.0 - 2026-12-09
+// adnd-road.js v0.5.0 - 2026-12-10
+// v0.5.0: a rest taken here is a camp in the wilds and gets a camp's encounter checks (OSRIC GMG 2.4.1.3: two by day,
+//         one at night), from the rolls the map sent along (P.camp); an encounter ends the rest at its hour and is
+//         staged in place of this one, with the party in camp.
 // v0.4.0: after a meeting the place stays yours (GM, Dec 2026): no card of choices over the scene — search, tend the
 //         wounded, cast, rest or walk about as you like, and press Leave this place when you are ready; only then are
 //         you asked whether to go on, stop here or turn back.
@@ -271,12 +274,12 @@
     const sub = cap(map.T.label) + ' · ' + partOfDay(getClock(CUR).min) + ' · ' + lt[0];
     if (P.sur.pc && !P.sur.foe) {
       sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. You are surprised for ' + P.sur.pcBase + ' segment' + (P.sur.pcBase > 1 ? 's' : '') + '.');
-      nar('Ambush! ' + cap(who) + ' burst out at you, about ' + yd + ' yards off.');
+      nar((P.inCamp ? 'Your camp is surprised! ' : 'Ambush! ') + cap(who) + ' burst out at you, about ' + yd + ' yards off.');
       card(''); fight(); return;
     }
     const unseen = P.sur.foe && !P.sur.pc;
     const ev = evadeChance(), pc = pursueChance();
-    const lede = unseen ? cap(who) + ', about ' + yd + ' yards off. They have not noticed you.' : cap(who) + ' ahead, about ' + yd + ' yards off. They have seen you.';
+    const lede = (P.inCamp ? 'Something comes on your camp. ' : '') + (unseen ? cap(who) + ', about ' + yd + ' yards off. They have not noticed you.' : cap(who) + (P.inCamp ? '' : ' ahead') + ', about ' + yd + ' yards off. They have seen you.');
     nar(lede);
     sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. ' + (unseen ? 'They are surprised for ' + P.sur.foe + ' segment' + (P.sur.foe > 1 ? 's' : '') + '.' : P.sur.foe && P.sur.pc ? 'Both sides are surprised.' : 'Neither side is surprised.') +
       ' Number from ' + ESC(P.numberFrom || 'the table') + '.' + ' Distance ' + (P.dist.close ? '1d3' : '1d4+4') + ' → ' + P.dist.roll + ' × 10 yd.' + (P.lair ? ' They are at their lair.' : M.lairChance ? ' They are away from their lair.' : ''));
@@ -385,9 +388,35 @@
     if (!outcome && !after && P && P.done) { leaveCard(P.done); return; }
     const out = outcome || (P && P.done) || 'won';
     const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
-    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, camped: !!(P && P.camped), stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
     saveChar(CUR);
     location.href = (P && P.returnUrl) || 'greyhawk-map.html';
+  }
+  // A rest of m minutes here: make the camp checks that fall in it (09:00, 15:00, 23:00). True when one brought an
+  // encounter — the clock stops at its hour and the new meeting takes this one's place.
+  const MOMENTS = [[540, 'am', 'day'], [900, 'pm', 'day'], [1380, 'night', 'night']];
+  function campCheck(m) {
+    const P = window.ROAD && window.ROAD.P, C = P && P.camp;
+    if (!P || !C || SC !== 'road' || !(m > 0)) return false;
+    const now = absMin(getClock(CUR)), end = now + m, day0 = Math.floor((P.startAbs != null ? P.startAbs : now) / 1440);
+    P.camped = true;
+    for (let day = Math.floor(now / 1440); day * 1440 <= end; day++) for (const [min, half, kind] of MOMENTS) {
+      const t = day * 1440 + min; if (t <= now || t > end) continue;
+      if (day === day0 && (C.skip || []).includes(half)) continue;
+      const hit = kind === 'day' ? C.day[C.di++] : C.night[C.ni++];
+      if (!hit) continue;
+      store(P); disturb(P, hit, t, now); return true;
+    }
+    store(P); return false;
+  }
+  function disturb(P, hit, t, now) {
+    addMinutes(CUR, t - now);
+    const next = Object.assign({}, hit, { stagedAt: Date.now(), returnUrl: P.returnUrl, inCamp: true, camped: true, spent: Math.max(0, Math.round(+P.spent || 0)),
+      camp: { day: P.camp.day, night: P.camp.night, di: P.camp.di, ni: P.camp.ni, skip: [] } });
+    try { localStorage.setItem(KEY, JSON.stringify(next)); ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + CUR._id)); } catch (e) {}
+    saveChar(CUR); closeWin();
+    nar('Your rest is broken: something is coming on the camp.');
+    setTimeout(() => { location.href = location.pathname + '?enter=1&road=1'; }, 900);
   }
   // the fight's end, falling, and getting away are the game's own; these notice them in a road scene
   function afterCombat() {
@@ -416,5 +445,5 @@
   document.head.appendChild(css);
 
   const statBlock = (osricId, r) => monsterFor({ osricId }, r || Math.random);
-  window.ADNDRoad = { pending: load, begin, leave, afterCombat, fell, statBlock, KEY, RES };
+  window.ADNDRoad = { pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, KEY, RES };
 })();
