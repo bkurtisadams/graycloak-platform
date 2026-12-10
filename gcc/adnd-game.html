@@ -336,6 +336,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.39.2: Gear — the Carried pill opens Equipped / Carried / Not carried; a row or a whole container drags onto any band or
+// back onto you; menus stay inside the window (adnd-charwin.js v0.2.1).
 // v0.39.1: a rest in a road scene is a camp in the wilds: it gets the camp's encounter checks (adnd-road.js campCheck).
 // v0.39.0: Gear tab in the ARS pattern (adnd-charwin.js): any item can be a container (cap) and a magic one weighs the same
 // however full (fixW); things can be left at the inn (away); leaving town with loose gear offers choices instead of a refusal.
@@ -566,7 +568,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.39.1';
+window.GCC_VERSION='adnd-game v0.39.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -3806,7 +3808,7 @@ function awayOf(c,r){for(let x=r,n=0;x&&n<8;n++){if(x.away)return x.away;x=x.in?
 // weighs nothing on the character: left behind, or inside a magic container
 function offLoad(c,r){if(awayOf(c,r))return true;for(let x=r.in?rowById(c,r.in):null,n=0;x&&n<8;n++){if(isMagicCont(x))return true;x=x.in?rowById(c,x.in):null;}return false;}
 function innName(){return (SC==='hommlet'?'Inn of the Welcome Wench, ':'The inn, ')+((SCENES[SC]||{}).name||'');}
-function leaveAtInn(rows){const c=CUR,nm=innName();rows.forEach(r=>{r.away={sc:SC,name:nm};r.in=null;});if(window.deriveGear)deriveGear(c);saveChar(c);logl('Left with the innkeeper: '+rows.map(r=>ESC(typeof gShown==='function'?gShown(r):r.name)).join(', ')+'.');hud();renderWield();}
+function leaveAtInn(rows,elsewhere){const c=CUR,nm=elsewhere?'Kept elsewhere':innName();rows.forEach(r=>{r.away={sc:elsewhere?'':SC,name:nm};r.in=null;});if(window.deriveGear)deriveGear(c);saveChar(c);logl((elsewhere?'GM: no longer carried: ':'Left with the innkeeper: ')+rows.map(r=>ESC(typeof gShown==='function'?gShown(r):r.name)).join(', ')+'.');hud();renderWield();}
 function rowW(r){return (parseFloat(r.weight)||0)*(parseInt(r.qty)||1);}            // coins
 function kids(c,id){return (c.items||[]).filter(x=>x.in===id);}
 function heldW(c,id){return kids(c,id).reduce((s,k)=>s+rowW(k)+(isCont(k)?heldW(c,k._id):0),0);}
@@ -3881,7 +3883,8 @@ function invMenu(btn,items){
   m.innerHTML=items.map((it,i)=>it.sub?'<div class="cw-sub">'+it.sub+'</div>':'<button data-mi="'+i+'"'+(it.danger?' class="danger"':'')+(it.off?' disabled title="'+ESC(it.off)+'"':'')+'>'+it.label+'</button>').join('');
   win.appendChild(m);const wr=win.getBoundingClientRect(),br=btn.getBoundingClientRect();
   let top=br.bottom-wr.top+2;m.style.left=Math.max(8,br.right-wr.left-200)+'px';m.style.top=top+'px';
-  if(br.bottom+m.offsetHeight>window.innerHeight-10)m.style.top=Math.max(8,br.top-wr.top-m.offsetHeight-2)+'px';
+  m.style.maxHeight=Math.max(120,wr.height-16)+'px';m.style.overflowY='auto';
+  if(br.bottom+m.offsetHeight>Math.min(window.innerHeight-10,wr.bottom-8))m.style.top=Math.max(8,Math.min(br.top-wr.top-m.offsetHeight-2,wr.height-m.offsetHeight-8))+'px';
   m.querySelectorAll('[data-mi]').forEach(b=>b.onclick=e=>{e.stopPropagation();m.remove();items[+b.dataset.mi].go();});
   setTimeout(()=>document.addEventListener('click',function off(ev){if(!m.contains(ev.target)){m.remove();document.removeEventListener('click',off);}}),0);
 }
@@ -3891,7 +3894,7 @@ function rowMenu(btn,r){
     its.push({label:'Cancel',go:()=>{}});};
   if(window.itemWin)its.push({label:gm?'Edit':'Open',go:()=>itemWin(r)});
   const aw=awayOf(c,r);
-  if(aw){if(r.away&&r.away.sc===SC&&!CB)its.push({label:'Take it back',go:()=>{delete r.away;if(window.deriveGear)deriveGear(c);saveChar(c);hud();renderWield();charWin('inv');}});else its.push({sub:r.away?'Left at the '+ESC(aw.name)+'. Go there to take it back.':'Inside something you left behind.'});tail();invMenu(btn,its);return;}
+  if(aw){if(r.away&&(r.away.sc===SC||gm)&&!CB)its.push({label:'Take it back',go:()=>{delete r.away;if(window.deriveGear)deriveGear(c);saveChar(c);hud();renderWield();charWin('inv');}});else its.push({sub:r.away?'Left at the '+ESC(aw.name)+'. Go there to take it back.':'Inside something you left behind.'});tail();invMenu(btn,its);return;}
   if(/torch|lantern/i.test(r.name)&&!r.in)its.push({label:torchLit?'Put out your light':(/lantern/i.test(r.name)?'Light the lantern':'Light one'),go:()=>{if(!torchLit){c.useTorch=!/lantern/i.test(r.name);saveChar(c);}toggleTorch();charWin('inv');}});
   if(r.notes==='shield'&&isWorn(c,r)&&!CB&&offHand().k!=='both'){const up=offHand().k==='shield';its.push({label:up?'Sling it on your back':'Strap it on',go:()=>{if(!up&&torchLit)toggleTorch();c.shieldSlung=up;saveChar(c);hud();renderWield();charWin('inv');}});}
   if(isWeaponRow(r)&&!r.in){const i=weaponList().findIndex(w=>w.name===r.name);if(i>=0&&i!==wieldIdx())its.push({label:'Wield',go:()=>{setWield(i);charWin('inv');}});}
@@ -3906,7 +3909,9 @@ function rowMenu(btn,r){
       if(n>0&&n<(+r.qty||1)){r.qty=(+r.qty)-n;c.items.push(Object.assign({},r,{qty:n,_id:newGid()}));saveChar(c);}charWin('inv');}});
   }
   const wl0=weaponList(),w0=wl0[wieldIdx()],held=isWeaponRow(r)&&!r.in&&w0&&w0.name===r.name;
-  if(inSettlement()&&!r.treasure&&!r._nocarry&&!isWorn(c,r)&&!(r.st&&r.st.lit)&&!held)its.push({label:'Leave at the inn',go:()=>{leaveAtInn([r]);charWin('inv');}});
+  if(!r.treasure&&!r._nocarry&&!isWorn(c,r)&&!(r.st&&r.st.lit)&&!held){
+    if(inSettlement())its.push({label:'Not carried: leave at the inn',go:()=>{leaveAtInn([r]);charWin('inv');}});
+    else if(gm)its.push({label:'Not carried <span '+CW_SM+'>GM</span>',go:()=>{leaveAtInn([r],true);charWin('inv');}});}
   if(!r._nocarry&&!(r.notes==='armor'&&r.name===c.armorWorn))its.push({label:'Drop here',danger:true,go:()=>{dropRow(r);charWin('inv');}});
   tail();invMenu(btn,its);
 }
