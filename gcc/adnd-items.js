@@ -1,4 +1,5 @@
-// adnd-items.js v0.2.0 — 2026-12-09
+// adnd-items.js v0.2.1 — 2026-12-10
+// v0.2.1: a weapon left behind (away) is not in the weapon list.
 // v0.2.0: item saving throws (OSRIC 3.0 PG 1.6.4, Table 1.6.4a): each thing carried saves by what it is most like;
 //         what fails is destroyed, and what a lost container held is stowed elsewhere or left on the floor.
 // Item records for the player character of adnd-game.html. Every thing carried is one row in c.items, and the row is
@@ -41,7 +42,7 @@ function deriveGear(c) {
   const old = c.weapons || [], wn = (old[Math.max(0, Math.min(old.length - 1, +c.wieldIdx || 0))] || {}).name;
   const W = [];
   (c.items || []).forEach(r => {
-    if (!(r.notes === 'weapon' || r.notes === 'ranged') || r.treasure) return;
+    if (!(r.notes === 'weapon' || r.notes === 'ranged') || r.treasure || (typeof awayOf === 'function' && awayOf(c, r))) return;
     const d = ADNDEquipment.findWeapon ? ADNDEquipment.findWeapon(r.name) : null;
     for (let i = 0; i < (+r.qty || 1); i++) { const w = { name: r.name }; if (d && d.speedFactor != null) w.speed = String(d.speedFactor); if (d && d.damage) w.dmg = dmgExpr(d.damage); W.push(w); }
   });

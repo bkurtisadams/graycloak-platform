@@ -336,6 +336,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.39.0: Gear tab in the ARS pattern (adnd-charwin.js): any item can be a container (cap) and a magic one weighs the same
+// however full (fixW); things can be left at the inn (away); leaving town with loose gear offers choices instead of a refusal.
 // v0.38.0: men-at-arms bring their own arms and cost a month's wage to hire; a soldier's pay can be raised to good or very good
 // (Details), which counts in his loyalty.
 // v0.37.0: the game menu has Show grid (10 ft squares, with the 3⅓ ft spaces when zoomed in), and the map carries a scale bar.
@@ -563,7 +565,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.38.0';
+window.GCC_VERSION='adnd-game v0.39.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1467,7 +1469,7 @@ function doSearch(){
 function leaveTown(p){
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
   if(recovering()){recoveringWin();return;}
-  if(inSettlement()){const why=handsWhy(CUR);if(why){toast(why);return;}}
+  if(inSettlement()){const why=handsWhy(CUR);if(why){if(window.leaveGearWin)leaveGearWin(p);else toast(why);return;}}
   if(SC==='moathouse'){toWorldMap('moathouse','You leave the moathouse by the overgrown track.');return;}
   if(SC==='dungeon'){travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.');return;}
   if(SC==='abbey'){toWorldMap('abbey','You leave the abbey for the forest paths.');return;}
@@ -3274,8 +3276,10 @@ function ensureLoot(){
 }
 // ── weight and movement ──
 function carriedCoins(){
-  let w=carriedW();(CUR.items||[]).forEach(i=>{if(i._nocarry)return;w+=(parseFloat(i.weight)||0)*(parseInt(i.qty)||1);});
-  const p=purse(CUR);return w+p.cp+p.sp+p.ep+p.gp+p.pp;
+  const c=CUR;let w=carriedW();(c.items||[]).forEach(i=>{if(i._nocarry||offLoad(c,i))return;w+=isMagicCont(i)?(+i.fixW||0)*10:(parseFloat(i.weight)||0)*(parseInt(i.qty)||1);});
+  const p=purse(c);w+=p.cp+p.sp+p.ep+p.gp+p.pp;
+  if(typeof coinPlan==='function'&&(c.items||[]).some(isMagicCont)){const pl=coinPlan(c);(c.items||[]).forEach(t=>{if(isMagicCont(t)&&pl[t._id])w-=pl[t._id].coins+pl[t._id].tr;});}
+  return Math.max(0,w);
 }
 function loadInfo(extra){
   const w=Math.max(0,carriedCoins()+(extra||0)-porterCap());let cat='normal',mult=1,th=null;   // porters take up to 50 lb each
@@ -3746,15 +3750,15 @@ function grantItem(c,it){
 // ── Hands and stowing (GM rulings, Dec 2026): loose gear is what two hands can hold — two things; coins and treasure
 //    need a pouch, sack or pack. New gear goes into a container that has room: arrows to a quiver, the rest to a pack. ──
 const HANDS=0;
-function stowable(c,r){if(!r||r.in||r.treasure||r._nocarry||isCont(r))return false;if(r.notes==='weapon'||r.notes==='ranged'||r.notes==='armor'||r.notes==='shield')return false;const d=gDef(r);return !(d&&(d.group==='clothing'||d.wornWeight||d.group==='mounts'));}
+function stowable(c,r){if(!r||r.in||r.away||r.treasure||r._nocarry||isCont(r))return false;if(r.notes==='weapon'||r.notes==='ranged'||r.notes==='armor'||r.notes==='shield')return false;const d=gDef(r);return !(d&&(d.group==='clothing'||d.wornWeight||d.group==='mounts'));}
 function stowSpot(c,r){
   if(!stowable(c,r))return null;const rd=gDef(r),add=rowW(r);
-  const L=(c.items||[]).filter(t=>t!==r&&isCont(t)),tops=L.filter(t=>!t.in);
-  const q=L.find(t=>{const d=gDef(t);return d.accepts&&rd&&d.accepts.includes(rd.id)&&(!d.capQty||kids(c,t._id).reduce((n,k)=>n+(+k.qty||1),0)+(+r.qty||1)<=d.capQty);});
+  const L=(c.items||[]).filter(t=>t!==r&&isCont(t)&&!awayOf(c,t)),tops=L.filter(t=>!t.in);
+  const q=L.find(t=>{const d=cDef(t);return d.accepts&&rd&&d.accepts.includes(rd.id)&&(!d.capQty||kids(c,t._id).reduce((n,k)=>n+(+k.qty||1),0)+(+r.qty||1)<=d.capQty);});
   if(q){if(!q._id)q._id=newGid();return q;}
   if(isAmmoRow(r))return null;
-  const fits=t=>{const d=gDef(t);return d.capLb&&add<=d.capLb*10-heldW(c,t._id)+1e-6;};
-  const t=tops.filter(t=>!gDef(t).belt).sort((a,b)=>gDef(b).capLb-gDef(a).capLb).find(fits)||tops.filter(t=>gDef(t).belt).find(fits)||null;
+  const fits=t=>capOf(t)&&add<=capOf(t)*10-heldW(c,t._id)+1e-6;
+  const t=tops.filter(isMagicCont).sort((a,b)=>capOf(b)-capOf(a)).find(fits)||tops.filter(t=>!cDef(t).belt).sort((a,b)=>capOf(b)-capOf(a)).find(fits)||tops.filter(t=>cDef(t).belt).find(fits)||null;
   if(t&&!t._id)t._id=newGid();return t;
 }
 function stowAll(c){let n=0;(c.items||[]).slice().forEach(r=>{if(!r._id)r._id=newGid();const t=stowSpot(c,r);if(t){moveRowQuiet(c,r,t);n++;}});return n;}
@@ -3762,10 +3766,10 @@ function moveRowQuiet(c,r,dest){
   const same=(c.items||[]).find(x=>x!==r&&x.in===dest._id&&x.name===r.name&&!isCont(x)&&!x.treasure&&!x.st&&!r.st&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0));
   if(same){same.qty=(+same.qty||1)+(+r.qty||1);c.items=c.items.filter(x=>x!==r);}else r.in=dest._id;
 }
-function looseRows(c){return (c.items||[]).filter(r=>r&&r.name&&!r.in&&!r.treasure&&!r._nocarry&&!(r.st&&r.st.lit)&&!isCont(r)&&!isWeaponRow(r)&&!isAmmoRow(r)&&!looksWorn(c,r));}
+function looseRows(c){return (c.items||[]).filter(r=>r&&r.name&&!r.in&&!r.away&&!r.treasure&&!r._nocarry&&!(r.st&&r.st.lit)&&!isCont(r)&&!isWeaponRow(r)&&!isAmmoRow(r)&&!looksWorn(c,r));}
 function looksWorn(c,r){if(r.notes==='armor'||r.notes==='shield')return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight));}
 function coinLoad(c){const p=purse(c);return p.cp+p.sp+p.ep+p.gp+p.pp+(c.items||[]).filter(r=>r.treasure&&!r.in).reduce((n,r)=>n+rowW(r),0);}
-function coinRoom(c){return (c.items||[]).filter(t=>!t.in&&isCont(t)&&gDef(t).capLb).reduce((n,t)=>n+Math.max(0,gDef(t).capLb*10-heldW(c,t._id)),0);}
+function coinRoom(c){return (c.items||[]).filter(t=>!t.in&&!t.away&&isCont(t)&&capOf(t)).reduce((n,t)=>n+Math.max(0,capOf(t)*10-heldW(c,t._id)),0);}
 function handsInfo(c){const loose=looseRows(c).length,room=Math.floor(coinRoom(c)+1e-6),coins=Math.ceil(coinLoad(c)-1e-6),spill=Math.max(0,coins-room);return {loose,room,coins,spill,over:loose>HANDS||spill>0};}
 function handsWhy(c){const h=handsInfo(c);if(!h.over)return '';
   return h.spill?'You have no pouch, sack or pack with room for '+h.spill.toLocaleString()+' of your coins and treasure. Buy one, or leave some behind (Gear, I).':'You have nowhere to carry '+h.loose+' of your things. Pack or drop them (Gear, I).';}
@@ -3790,7 +3794,18 @@ function lbText(coins,zero){const w=Math.round((+coins||0))/10;if(!w)return zero
 // ── Gear: where each thing is carried. A row's `in` names the container (its _id) it is packed in. ──
 // Containers hold by weight only (cubic feet aren't tracked); one level of nesting; pouches hang on the belt (GM rulings, Dec 2026).
 function gDef(r){return r&&r.name&&!r.treasure?ADNDEquipment.findByName(r.name):null;}
-function isCont(r){const d=gDef(r);return !!(d&&(d.capLb||d.accepts));}
+function cDef(r){return gDef(r)||{};}
+function isCont(r){if(!r||r.treasure)return false;const d=gDef(r);return !!(+r.cap>0||(d&&(d.capLb||d.accepts)));}
+// an item's own record can make it a container (cap, lb) and a magic one (fixW, lb: what it weighs however full)
+function capOf(r){return +r.cap>0?+r.cap:(cDef(r).capLb||0);}
+function isMagicCont(r){return !!r&&+r.cap>0&&r.fixW!=null&&r.fixW!==''&&!r.treasure;}
+function rowById(c,id){return (c.items||[]).find(x=>x._id===id)||null;}
+// left somewhere (away), itself or whatever it is packed in
+function awayOf(c,r){for(let x=r,n=0;x&&n<8;n++){if(x.away)return x.away;x=x.in?rowById(c,x.in):null;}return null;}
+// weighs nothing on the character: left behind, or inside a magic container
+function offLoad(c,r){if(awayOf(c,r))return true;for(let x=r.in?rowById(c,r.in):null,n=0;x&&n<8;n++){if(isMagicCont(x))return true;x=x.in?rowById(c,x.in):null;}return false;}
+function innName(){return (SC==='hommlet'?'Inn of the Welcome Wench, ':'The inn, ')+((SCENES[SC]||{}).name||'');}
+function leaveAtInn(rows){const c=CUR,nm=innName();rows.forEach(r=>{r.away={sc:SC,name:nm};r.in=null;});if(window.deriveGear)deriveGear(c);saveChar(c);logl('Left with the innkeeper: '+rows.map(r=>ESC(typeof gShown==='function'?gShown(r):r.name)).join(', ')+'.');hud();renderWield();}
 function rowW(r){return (parseFloat(r.weight)||0)*(parseInt(r.qty)||1);}            // coins
 function kids(c,id){return (c.items||[]).filter(x=>x.in===id);}
 function heldW(c,id){return kids(c,id).reduce((s,k)=>s+rowW(k)+(isCont(k)?heldW(c,k._id):0),0);}
@@ -3802,6 +3817,7 @@ function newGid(){return 'g'+Date.now().toString(36)+Math.random().toString(36).
 function gearSetup(c){
   if(!c.items)c.items=[];let ch=false;
   c.items.forEach(r=>{if(r&&!r._id){r._id=newGid();ch=true;}});
+  c.items.forEach(r=>{if(r&&!r.no){c._no=Math.max(1000,+c._no||1000)+1;r.no=c._no;ch=true;}});
   const ids=new Set(c.items.map(r=>r._id));c.items.forEach(r=>{if(r.in&&!ids.has(r.in)){r.in=null;ch=true;}});
   const have={};c.items.forEach(r=>{if(r.notes==='weapon'||r.notes==='ranged')have[r.name]=(have[r.name]||0)+(+r.qty||1);});
   (c.weapons||[]).forEach(w=>{if(!w||!w.name)return;if(have[w.name]>0){have[w.name]--;return;}const d=ADNDEquipment.findWeapon(w.name);
@@ -3814,22 +3830,25 @@ function gearSetup(c){
 function gearGroups(c){
   const G={worn:[],belt:[],conts:[],loose:[],coin:[],mount:[]};
   (c.items||[]).forEach(r=>{if(!r||!r.name||r.in)return;
+    if(r.away){(G.away=G.away||[]).push(r);return;}
     if(r.treasure)G.coin.push(r);else if(r._nocarry)G.mount.push(r);else if(isWorn(c,r))G.worn.push(r);
-    else if(isCont(r))(gDef(r).belt?G.belt:G.conts).push(r);else if(isWeaponRow(r)||isAmmoRow(r))G.belt.push(r);else G.loose.push(r);});
+    else if(isCont(r))(cDef(r).belt?G.belt:G.conts).push(r);else if(isWeaponRow(r)||isAmmoRow(r))G.belt.push(r);else G.loose.push(r);});
   return G;
 }
 // may row r go into container t? returns '' or the reason it can't
 function canPack(c,r,t){
-  if(!t||t===r)return 'no';if(r.treasure||r._nocarry)return 'no';if(r.st&&r.st.lit)return 'Put it out first.';if(isWorn(c,r))return 'Take it off first.';
+  if(!t||t===r)return 'no';if(r.treasure||r._nocarry||awayOf(c,r)||awayOf(c,t))return 'no';if(r.st&&r.st.lit)return 'Put it out first.';if(isWorn(c,r))return 'Take it off first.';
   const wl=weaponList(),w=wl[wieldIdx()];if(isWeaponRow(r)&&w&&w.name===r.name&&(c.items||[]).filter(x=>x.name===r.name).reduce((s,x)=>s+(+x.qty||1),0)<=1)return 'You are wielding it.';
-  const td=gDef(t),rd=gDef(r);if(!td)return 'no';
-  if(isCont(r)){if(t.in)return 'One container inside another is as deep as it goes.';if(kids(c,r._id).some(isCont))return 'It has a container inside it.';if(t.in===r._id)return 'no';}
-  if(t.in&&isCont(r))return 'no';
+  const td=cDef(t),rd=gDef(r);if(!isCont(t))return 'no';
+  if(isCont(r)){for(let x=t,n=0;x&&n<8;n++){if(x===r)return 'no';x=x.in?rowById(c,x.in):null;}
+    const tp=t.in?rowById(c,t.in):null,deep=kids(c,r._id).some(isCont);      // a magic container allows one level more
+    if(t.in&&!(tp&&isMagicCont(tp)&&!tp.in))return 'One container inside another is as deep as it goes.';
+    if(deep&&(t.in||!isMagicCont(t)))return 'It has a container inside it.';}
   if(td.accepts){if(!rd||!td.accepts.includes(rd.id))return 'It doesn’t go in a '+t.name.toLowerCase()+'.';
     if(td.capQty){const n=kids(c,t._id).reduce((s,k)=>s+(+k.qty||1),0);if(n+(+r.qty||1)>td.capQty)return 'Only '+Math.max(0,td.capQty-n)+' more fit — split the stack first.';}return '';}
   const add=rowW(r)+(isCont(r)?heldW(c,r._id):0);
-  const room=td.capLb*10-heldW(c,t._id);if(add>room+1e-6){const per=parseFloat(r.weight)||0,fit=per?Math.floor((room+1e-6)/per):0;return fit>0&&(+r.qty||1)>1?'Only '+fit+' fit — split the stack first.':'It won’t fit: '+lbText(Math.max(0,room))+' lb of room left.';}
-  if(t.in){const p=(c.items||[]).find(x=>x._id===t.in),pd=gDef(p);if(pd&&pd.capLb&&add>pd.capLb*10-heldW(c,p._id)+1e-6)return 'The '+p.name.toLowerCase()+' it is in is full.';}
+  const room=capOf(t)*10-heldW(c,t._id);if(add>room+1e-6){const per=parseFloat(r.weight)||0,fit=per?Math.floor((room+1e-6)/per):0;return fit>0&&(+r.qty||1)>1?'Only '+fit+' fit — split the stack first.':'It won’t fit: '+lbText(Math.max(0,room))+' lb of room left.';}
+  for(let p=t.in?rowById(c,t.in):null,n=0;p&&n<8;n++){if(capOf(p)&&add>capOf(p)*10-heldW(c,p._id)+1e-6)return 'The '+p.name.toLowerCase()+' it is in is full.';p=p.in?rowById(c,p.in):null;}
   return '';
 }
 function looseOk(c,r){if(isCont(r)||isWeaponRow(r)||isAmmoRow(r)||looksWorn(c,r))return true;const L=looseRows(c);return L.length<HANDS||L.some(x=>x.name===r.name&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0));}
@@ -3866,10 +3885,16 @@ function invMenu(btn,items){
   setTimeout(()=>document.addEventListener('click',function off(ev){if(!m.contains(ev.target)){m.remove();document.removeEventListener('click',off);}}),0);
 }
 function rowMenu(btn,r){
-  const c=CUR,its=[],d=gDef(r);
-  if(/torch|lantern/i.test(r.name))its.push({label:torchLit?'Put out your light':(/lantern/i.test(r.name)?'Light the lantern':'Light one'),go:()=>{toggleTorch();charWin('inv');}});
+  const c=CUR,its=[],d=gDef(r),gm=isGM(),tail=()=>{
+    if(gm&&!CB){its.push({label:'Duplicate <span '+CW_SM+'>GM</span>',go:()=>{gearDuplicate(r);charWin('inv');}});its.push({label:'Delete <span '+CW_SM+'>GM</span>',danger:true,go:async()=>{if(await GCCDialog.confirm('Delete '+ESC(r.label||r.name)+'?','It is removed from the game, not left on the ground.',{okText:'Delete'})){gearDelete([r]);charWin('inv');}}});}
+    its.push({label:'Cancel',go:()=>{}});};
+  if(window.itemWin)its.push({label:gm?'Edit':'Open',go:()=>itemWin(r)});
+  const aw=awayOf(c,r);
+  if(aw){if(r.away&&r.away.sc===SC&&!CB)its.push({label:'Take it back',go:()=>{delete r.away;if(window.deriveGear)deriveGear(c);saveChar(c);hud();renderWield();charWin('inv');}});else its.push({sub:r.away?'Left at the '+ESC(aw.name)+'. Go there to take it back.':'Inside something you left behind.'});tail();invMenu(btn,its);return;}
+  if(/torch|lantern/i.test(r.name)&&!r.in)its.push({label:torchLit?'Put out your light':(/lantern/i.test(r.name)?'Light the lantern':'Light one'),go:()=>{if(!torchLit){c.useTorch=!/lantern/i.test(r.name);saveChar(c);}toggleTorch();charWin('inv');}});
+  if(r.notes==='shield'&&isWorn(c,r)&&!CB&&offHand().k!=='both'){const up=offHand().k==='shield';its.push({label:up?'Sling it on your back':'Strap it on',go:()=>{if(!up&&torchLit)toggleTorch();c.shieldSlung=up;saveChar(c);hud();renderWield();charWin('inv');}});}
   if(isWeaponRow(r)&&!r.in){const i=weaponList().findIndex(w=>w.name===r.name);if(i>=0&&i!==wieldIdx())its.push({label:'Wield',go:()=>{setWield(i);charWin('inv');}});}
-  if(CB){its.push({label:'Not in the middle of a fight',off:'Repack after the fight.',go:()=>{}});invMenu(btn,its);return;}
+  if(CB){its.push({label:'Not in the middle of a fight',off:'Repack after the fight.',go:()=>{}});tail();invMenu(btn,its);return;}
   if(!r.treasure&&!r._nocarry&&!isWorn(c,r)){
     const targets=(c.items||[]).filter(t=>t!==r&&isCont(t)&&t._id!==r.in&&!canPack(c,r,t));
     its.push({sub:'Move to…'});
@@ -3879,9 +3904,10 @@ function rowMenu(btn,r){
     if((+r.qty||1)>1)its.push({label:'Split stack…',go:async()=>{const v=await GCCDialog.prompt('Split '+r.name,{intro:'How many do you take out of the '+r.qty+'?',placeholder:'1',okText:'Split'});const n=Math.floor(+v||0);
       if(n>0&&n<(+r.qty||1)){r.qty=(+r.qty)-n;c.items.push(Object.assign({},r,{qty:n,_id:newGid()}));saveChar(c);}charWin('inv');}});
   }
+  const wl0=weaponList(),w0=wl0[wieldIdx()],held=isWeaponRow(r)&&!r.in&&w0&&w0.name===r.name;
+  if(inSettlement()&&!r.treasure&&!r._nocarry&&!isWorn(c,r)&&!(r.st&&r.st.lit)&&!held)its.push({label:'Leave at the inn',go:()=>{leaveAtInn([r]);charWin('inv');}});
   if(!r._nocarry&&!(r.notes==='armor'&&r.name===c.armorWorn))its.push({label:'Drop here',danger:true,go:()=>{dropRow(r);charWin('inv');}});
-  if(!its.length)its.push({label:'Nothing to do with it here',off:'—',go:()=>{}});
-  invMenu(btn,its);
+  tail();invMenu(btn,its);
 }
 // dropping a row (with what is packed in it) leaves it in a pile where you stand; weapons leave the weapon list too
 function dropRow(r){
@@ -3893,7 +3919,7 @@ function dropRow(r){
   let pile=LOOT.find(x=>x.kind==='pile'&&(x.level||null)===(LV||null)&&Math.hypot(x.x-tok.x,x.y-tok.y)<1);
   if(!pile){pile={id:'pile-'+Date.now().toString(36),level:LV||null,x:tok.x,y:tok.y,name:'Things you left',kind:'pile',coins:{cp:0,sp:0,ep:0,gp:0,pp:0},items:[]};LOOT.push(pile);}
   pile.items.push({kind:'gear',name:r.name+((+r.qty||1)>1?' ×'+r.qty:''),value:0,rows:rows.map(x=>Object.assign({},x))});
-  logl('Left '+ESC(r.name)+' here.');saveLoot();saveChar(c);hud();draw();renderWield();
+  logl('Left '+ESC(typeof gShown==='function'?gShown(r):r.name)+' here.');saveLoot();saveChar(c);hud();draw();renderWield();
 }
 function bindInv(){
   const c=CUR,byId=id=>(c.items||[]).find(x=>x._id===id);

@@ -1,7 +1,7 @@
-// adnd-charwin.js v0.1.1 — 2026-12-09 (the lit light shows how long it has left)
-// The Character window of adnd-game.html, built from the GM-approved mockup "Character window with paper doll":
-// a Sheet tab (abilities, each weapon's own to-hit, OSRIC saving throws, class and ancestry, details) and a Gear tab
-// (the paper doll beside what is packed). Loaded after the game's script; replaces its charWin.
+// adnd-charwin.js v0.2.0 — 2026-12-10 (Gear tab in the ARS pattern: carried, magic and known columns, container bands, tick boxes, item window; no paper doll)
+// The Character window of adnd-game.html: a Sheet tab (abilities, each weapon's own to-hit, OSRIC saving throws, class and
+// ancestry, details) and a Gear tab built from the GM-approved mockup "Gear tab in the ARS pattern" (10 Dec 2026).
+// Loaded after the game's script; replaces its charWin.
 
 const CW_CLASS={
   fighter:['any armour, shield and weapon',[[2,'heroic assault'],[7,'three attacks every two rounds'],[8,'mighty blow'],[9,'a stronghold'],[13,'two attacks a round']]],
@@ -30,11 +30,11 @@ function charWin(tab){
     '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">✕</button></div>';
   const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear']].map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
   const keep=win.querySelector('.cw-pack'),top=keep?keep.scrollTop:0;
-  win.style.width='860px';
-  win.innerHTML=head+tabs+(CW_TAB==='sheet'?'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>':gearBody(c))+cwFoot(c);win.classList.add('on');
+  win.style.width=CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
+  win.innerHTML=head+tabs+(CW_TAB==='sheet'?'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c):gearBody(c)+'<div class="win-f" style="font-size:14px;color:var(--tx3)"><span>Click a name to open the item. Click the Carried pill to change it. Magic and Known are set by the GM.</span><button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
-  if(CW_TAB==='inv'){bindInv();bindDoll();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
+  if(CW_TAB==='inv'){gearBind();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
 }
 
 // ── Sheet ──
@@ -87,106 +87,245 @@ function sheetBody(c){
   return '<div style="display:flex;flex-direction:column;gap:9px">'+abil+combat+weapons+saves+two+'</div>';
 }
 
-// ── Gear: where the coins sit. Pouches first, then sacks, then the pack; treasure the other way round. ──
+// ── Gear: one list in the ARS pattern (GM-approved mockup, 10 Dec 2026) — columns for carried state, magic, known,
+// quantity and weight; containers as coloured bands; tick boxes for moving several things; an item window. ──
+const GEAR={tick:new Set(),find:'',sort:''};
+(function(){const s=document.createElement('style');s.textContent=
+'.gr-row{position:relative;display:grid;grid-template-columns:22px 1fr 112px 52px 60px 48px 56px 26px;align-items:center;gap:4px;min-height:30px;padding:0 10px;border-bottom:1px solid var(--brd3);font-size:15px}'+
+'.gr-row.tk{background:rgba(226,180,92,.10)}.gr-row[draggable="true"]{cursor:grab}.gr-row .q{text-align:right;color:var(--tx3)}.gr-row .w{text-align:right}.gr-row .m,.gr-row .k{text-align:center;font-size:13px}'+
+'.gr-hd{font-family:"Alegreya SC",serif;letter-spacing:1.5px;font-size:12px;color:var(--tx3);min-height:0;padding:10px 10px 5px;border-bottom:1px solid var(--brd2)}'+
+'.gr-nm{background:none;border:0;padding:0;text-align:left;color:var(--tx);font:inherit;cursor:pointer;min-width:0}.gr-nm:hover{color:var(--gold)}.gr-nm.mg{color:#c7b3ee}.gr-nm small{color:var(--tx3);font-size:13px}'+
+'.gr-pill{font:inherit;font-size:13px;border:1px solid;border-radius:10px;padding:1px 8px;justify-self:start;background:none;cursor:pointer;white-space:nowrap}'+
+'.gr-pill.e{color:var(--good);background:rgba(143,208,143,.12)}.gr-pill.c{color:var(--tx2)}.gr-pill.n{color:var(--tx3)}'+
+'.gr-t{width:16px;height:16px;accent-color:#e2b45c;margin:0}.gr-dots{background:none;border:0;color:var(--tx2);font-size:18px;line-height:1;padding:0;cursor:pointer}.gr-dots:hover{color:var(--gold)}'+
+'.gr-band{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:4px;padding:7px 10px;margin-top:10px;border-top:1px solid var(--bc);border-bottom:1px solid var(--bc);background:var(--bb)}.gr-band.over{outline:2px solid var(--gold)}.gr-band[draggable="true"]{cursor:grab}'+
+'.gr-k{font-family:"Alegreya SC",serif;letter-spacing:1.5px;font-size:12px;color:var(--bc)}.gr-bn{background:none;border:0;padding:0;font:inherit;font-size:16px;font-weight:700;color:#f4ead2;cursor:pointer}.gr-bn:hover{color:var(--gold)}'+
+'.gr-bar{height:5px;background:#0f0c09;border-radius:3px;width:260px;max-width:100%}.gr-bar i{display:block;height:5px;border-radius:3px;background:var(--bc)}'+
+'.gr-coin{flex:1;background:var(--chip);border:1px solid var(--brd2);border-radius:3px;padding:5px 0;text-align:center}.gr-coin.on{border-color:var(--gold2)}.gr-coin span{display:block;font-family:"Alegreya SC",serif;letter-spacing:1.5px;font-size:11px;color:var(--tx3)}.gr-coin b{font-size:17px}'+
+'.gr-sc{font-family:"Alegreya SC",serif;letter-spacing:1.5px;font-size:12px;color:#c9774f}.gr-in{font:inherit;font-size:14px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:5px 8px;min-height:32px;box-sizing:border-box}'+
+'.gr-tb{margin:8px 16px 0;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 10px;background:var(--chip);border:1px solid var(--gold2);border-radius:3px;font-size:15px}'+
+'.gr-gm{color:#d9c2f0;font-size:11px}.gr-f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--tx3)}.gr-f input,.gr-f textarea,.gr-f select{font:inherit;font-size:15px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:6px 8px;min-height:34px;box-sizing:border-box}.gr-f input:disabled,.gr-f select:disabled{opacity:.6}'+
+'.gr-ch{font:inherit;text-align:left;background:var(--chip);border:1px solid var(--brd);border-radius:3px;padding:10px 14px;color:var(--tx);display:flex;flex-direction:column;gap:2px;min-height:44px;cursor:pointer}.gr-ch b{font-size:16px}.gr-ch span{font-size:14px;color:var(--tx2)}.gr-ch.go{border-color:var(--gold)}.gr-ch.go b{color:var(--gold)}';
+document.head.appendChild(s);})();
+const GM_TAG=' <span class="gr-gm">GM</span>';
+const GC={magic:'--bc:#b79be0;--bb:rgba(122,90,154,.20)',cont:'--bc:#e2b45c;--bb:rgba(226,180,92,.10)',loose:'--bc:#e8826a;--bb:rgba(232,130,106,.12)',away:'--bc:#a8977a;--bb:rgba(168,151,122,.08)',carry:'--bc:#7fc4c0;--bb:rgba(127,196,192,.10)'};
+function gName(r){return String(r.label||r.name||'').replace(/\s*\(1 day\)$/,'').replace(/ or purse$/,'');}
+function gShown(r){return r.unid&&r.unidName&&!isGM()?r.unidName:gName(r);}
+function gTops(c){return (c.items||[]).filter(t=>!t.in&&!t.away&&isCont(t)&&capOf(t));}
+// coins and treasure are kept in the containers you carry: magic ones first, then pouches (coins) or the pack (treasure)
 function coinPlan(c){
-  const tops=(c.items||[]).filter(t=>!t.in&&isCont(t)&&gDef(t).capLb),rank=t=>gDef(t).belt?0:/pack/i.test(t.name)?2:1;
-  const free={},plan={};tops.forEach(t=>{free[t._id]=Math.max(0,gDef(t).capLb*10-heldW(c,t._id));plan[t._id]={coins:0,tr:0};});
-  let tr=(c.items||[]).filter(r=>r.treasure&&!r.in).reduce((n,r)=>n+rowW(r),0);
-  tops.slice().sort((a,b)=>rank(b)-rank(a)).forEach(t=>{const n=Math.min(tr,free[t._id]);plan[t._id].tr=n;free[t._id]-=n;tr-=n;});
+  const tops=gTops(c),rank=t=>isMagicCont(t)?-1:cDef(t).belt?0:/pack/i.test(t.name)?2:1;
+  const free={},plan={};tops.forEach(t=>{free[t._id]=Math.max(0,capOf(t)*10-heldW(c,t._id));plan[t._id]={coins:0,tr:0,rows:[]};});
+  const trs=(c.items||[]).filter(r=>r.treasure&&!r.in),byTr=tops.slice().sort((a,b)=>(isMagicCont(b)?1:0)-(isMagicCont(a)?1:0)||rank(b)-rank(a));
+  let tr=trs.reduce((n,r)=>n+rowW(r),0);const f2=Object.assign({},free);
+  byTr.forEach(t=>{const n=Math.min(tr,free[t._id]);plan[t._id].tr=n;free[t._id]-=n;tr-=n;});
+  plan._loose=[];trs.forEach(r=>{const w=rowW(r),t=byTr.find(t=>f2[t._id]+1e-6>=w)||byTr.filter(t=>plan[t._id].tr>0).sort((a,b)=>f2[b._id]-f2[a._id])[0];if(t&&(f2[t._id]>0||!w)){plan[t._id].rows.push(r);f2[t._id]-=w;}else plan._loose.push(r);});
   const p=purse(c);let coins=p.cp+p.sp+p.ep+p.gp+p.pp;
-  tops.slice().sort((a,b)=>rank(a)-rank(b)||gDef(b).capLb-gDef(a).capLb).forEach(t=>{const n=Math.min(coins,Math.floor(free[t._id]+1e-6));plan[t._id].coins=n;free[t._id]-=n;coins-=n;});
-  return plan;
+  tops.slice().sort((a,b)=>rank(a)-rank(b)||capOf(b)-capOf(a)).forEach(t=>{const n=Math.min(coins,Math.floor(free[t._id]+1e-6));plan[t._id].coins=n;free[t._id]-=n;coins-=n;});
+  plan._spill=coins;return plan;
 }
-function gearCont(c,r,plan,nested){
-  const d=gDef(r),k=kids(c,r._id),open=!(c._fold||{})[r._id],pl=plan[r._id]||{coins:0,tr:0},extra=pl.coins+pl.tr;
-  let fill='',pct=0;
-  if(d.capLb){const h=(heldW(c,r._id)+extra)/10;pct=Math.min(100,Math.round(h/d.capLb*100));fill=lbText(h*10,'0')+' / '+d.capLb+' lb';}
-  else if(d.capQty){const n=k.reduce((s,x)=>s+(+x.qty||1),0);pct=Math.min(100,Math.round(n/d.capQty*100));fill=n+' / '+d.capQty;}
+// [pill class, carried state, note]
+function gState(c,r){
+  if(awayOf(c,r))return ['n','Not carried',''];
+  const wl=weaponList(),wn=wl[wieldIdx()],oh=offHand(),d=gDef(r);
+  if(isWeaponRow(r)&&!r.in&&wn&&wn.name===r.name)return ['e','Equipped',oh.k==='both'?'both hands':'main hand'];
+  if(r.st&&r.st.lit)return ['e','Equipped','off hand · '+(window.itemNote?itemNote(r):'lit')];
+  if(r.notes==='shield'&&isWorn(c,r))return oh.k==='shield'?['e','Equipped','off hand']:['c','Carried','on the back'];
+  if(r.notes==='armor'&&isWorn(c,r))return ['e','Equipped',d?'AC '+d.ac+(d.moveCap?' · move to '+d.moveCap/10+'″':''):''];
+  if(isWorn(c,r))return ['e','Equipped','worn'];
+  if(r.treasure)return ['c','Carried',(r.treasure==='gem'?'gem · ':'')+(+r.value||0).toLocaleString()+' gp'+(r.pendingXP?', XP when banked':'')];
+  if(isWeaponRow(r)&&!r.in)return ['c','Carried','slung'];
+  return ['c','Carried',window.itemNote?itemNote(r)||'':''];
+}
+function gSort(rows){const s=GEAR.sort;if(!s)return rows;return rows.slice().sort((a,b)=>s==='name'?gName(a).localeCompare(gName(b)):rowW(b)-rowW(a));}
+function gHit(r){return !GEAR.find||gShown(r).toLowerCase().includes(GEAR.find.toLowerCase());}
+function gRow(c,r,ind){
+  if(!gHit(r))return '';
+  const st=gState(c,r),on=GEAR.tick.has(r._id),fixed=r.treasure||r._nocarry,drag=!CB&&!fixed&&!isWorn(c,r)&&!awayOf(c,r);
+  const note=[r.unid?'not yet identified':'',st[2]].filter(Boolean).join(' · '),nm=gShown(r);
+  return '<div class="gr-row'+(on?' tk':'')+'" data-gid="'+r._id+'"'+(drag?' draggable="true"':'')+' style="padding-left:'+(10+(ind||0))+'px">'+
+    (fixed?'<span></span>':'<input type="checkbox" class="gr-t" data-tick="'+r._id+'" aria-label="Select '+ESC(nm)+'"'+(on?' checked':'')+'>')+
+    '<button type="button" class="gr-nm'+(r.magic&&!r.unid?' mg':'')+'" data-item="'+r._id+'">'+ESC(nm)+(note?' <small>'+ESC(note)+'</small>':'')+'</button>'+
+    '<button type="button" class="gr-pill '+st[0]+'" data-menu="'+r._id+'" aria-label="'+ESC(nm)+': '+st[1]+', change">'+st[1]+' ▾</button>'+
+    '<span class="m">'+(r.magic&&(!r.unid||isGM())?'<span style="color:#b79be0" role="img" aria-label="Magic">✦</span>':r.unid?'<span style="color:var(--tx3)" role="img" aria-label="Not known">?</span>':'<span style="color:var(--brd)" role="img" aria-label="Not magic">–</span>')+'</span>'+
+    '<span class="k">'+(r.unid?'<span style="color:var(--foe)">No</span>':'<span style="color:var(--good)">Yes</span>')+'</span>'+
+    '<span class="q">'+(+r.qty||1).toLocaleString()+'</span><span class="w">'+lbText(rowW(r))+'</span>'+
+    '<button type="button" class="gr-dots" data-menu="'+r._id+'" aria-label="Menu for '+ESC(nm)+'">⋮</button></div>';
+}
+function gBandHtml(o){
+  return '<div class="gr-band" style="'+o.col+(o.ind?';padding-left:'+(10+o.ind)+'px':'')+'"'+(o.drop?' data-drop="'+o.drop+'"':'')+(o.gid?' data-gid="'+o.gid+'"'+(o.drag?' draggable="true"':''):'')+'>'+
+    (o.tickall?'<input type="checkbox" class="gr-t" data-tickall="'+o.tickall+'" aria-label="Select everything in '+ESC(o.name)+'"'+(o.allOn?' checked':'')+'>':'<span></span>')+
+    '<div style="display:flex;flex-direction:column;gap:3px;min-width:0"><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="gr-k">'+o.kind+'</span>'+
+    (o.gid?'<button type="button" class="gr-bn" data-item="'+o.gid+'">'+ESC(o.name)+'</button>':'<b style="font-size:16px;color:#f4ead2">'+ESC(o.name)+'</b>')+'<span style="font-size:13px;color:var(--tx2)">'+(o.note||'')+'</span></div>'+
+    (o.pct!=null?'<div class="gr-bar"><i style="width:'+o.pct+'%"></i></div>':'')+'</div>'+
+    '<div style="display:flex;align-items:center;gap:10px;font-size:14px"><span'+(o.over?' style="color:var(--foe)"':'')+'>'+o.fill+'</span>'+
+    (o.fold?'<button type="button" class="gr-dots" style="color:var(--bc);font-size:14px" data-fold="'+o.fold+'" aria-label="'+(o.open?'Fold':'Open')+' '+ESC(o.name)+'">'+(o.open?'▾':'▸')+'</button>':'')+
+    (o.gid?'<button type="button" class="gr-dots" data-menu="'+o.gid+'" aria-label="Menu for '+ESC(o.name)+'">⋮</button>':'')+'</div></div>';
+}
+function gCont(c,r,plan,ind){
+  ind=ind||0;const d=cDef(r),mg=isMagicCont(r),cap=capOf(r),k=kids(c,r._id),open=!(c._fold||{})[r._id]||!!GEAR.find,pl=plan[r._id]||{coins:0,tr:0,rows:[]},aw=awayOf(c,r);
+  let fill='',pct=null,over=false;
+  if(cap){const h=(heldW(c,r._id)+pl.coins+pl.tr)/10;pct=Math.min(100,Math.round(h/cap*100));over=h>cap+1e-6;fill=lbText(h*10,'0')+' of '+cap+' lb';}
+  else if(d.capQty){const n=k.reduce((s,x)=>s+(+x.qty||1),0);pct=Math.min(100,Math.round(n/d.capQty*100));fill=n+' of '+d.capQty;}
   else fill=ESC(d.holds||'');
-  const rows=k.map(x=>isCont(x)?gearCont(c,x,plan,true):invRow(c,x)).join('')+
-    (pl.coins?'<div class="cw-row"><span>Coins</span><span class="q">'+pl.coins.toLocaleString()+'</span><span class="w">'+lbText(pl.coins)+'</span><span></span></div>':'')+
-    (pl.tr?'<div class="cw-row"><span>Treasure</span><span class="q">—</span><span class="w">'+lbText(pl.tr)+'</span><span></span></div>':'');
-  return '<div class="cw-cont'+(nested?' nested':'')+'" style="margin-top:0" data-drop="'+r._id+'"><div class="cw-ch" style="grid-template-columns:18px 1fr 60px 78px 36px 28px" data-gid="'+r._id+'"'+(CB?'':' draggable="true"')+'><button class="cw-fold" data-fold="'+r._id+'" aria-label="'+(open?'Fold':'Open')+' '+ESC(r.name)+'">'+(open?'▾':'▸')+'</button><b>'+ESC(r.name.replace(/ or purse$/,'').replace(/ \(\d+ \w+\)$/,''))+'</b>'+
-    '<span class="cw-bar" style="height:5px"><span style="width:'+pct+'%;background:var(--gold2)"></span></span><span style="font-size:12px;color:var(--tx3)">'+fill+'</span><span class="w">'+lbText(rowW(r)+heldW(c,r._id)+extra)+'</span><button class="cw-dots" data-menu="'+r._id+'" aria-label="'+ESC(r.name)+' actions">⋯</button></div>'+
-    (open?'<div class="cw-in" style="padding:0 6px 0 8px">'+(rows||'<div class="cw-empty">Empty.</div>')+'</div>':'')+'</div>';
-}
-function dollSlot(key,label,name,sub,cls){return '<button type="button" class="cw-slot'+(cls?' '+cls:'')+'" data-slot="'+key+'"><span class="cw-sl">'+label+'</span><b>'+name+'</b><span class="cw-ss">'+(sub||'&nbsp;')+'</span></button>';}
-const CW_FIG='<svg aria-hidden="true" viewBox="0 0 120 250" style="width:100%;height:100%;display:block" fill="none" stroke="#6b5230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><circle cx="60" cy="24" r="15"/><path d="M38 52 Q60 42 82 52 L88 122 Q60 132 32 122 Z"/><path d="M38 54 L18 104 L24 132"/><path d="M82 54 L102 104 L96 132"/><path d="M40 124 L36 196 L32 240 L50 240 L58 150"/><path d="M80 124 L84 196 L88 240 L70 240 L62 150"/><path d="M30 86 L90 86" stroke-dasharray="3 5"/></svg>';
-function dollInfo(c,plan){
-  const G=gearGroups(c),w=curWeapon(),D=weaponDef(weaponList()[wieldIdx()])||{},oh=offHand(),lo=s=>String(s||'').toLowerCase(),d1=s=>String(s).replace(/^1d/,'d');
-  const o={};
-  o.main=[ESC(w.name),d1(w.dmg)+' / '+d1(w.dmgL)+(w.ranged?' · '+(w.rof<1?'1 every 2 rounds':w.rof+' a round'):D.speedFactor!=null?' · speed '+D.speedFactor:''),'on'];
-  const sh=shieldRow(c),acF=c.ac!==''&&c.ac!=null?+c.ac:10,acS=c.acShieldless!==''&&c.acShieldless!=null?+c.acShieldless:acF;
-  o.off=oh.k==='both'?[ESC(w.name),'takes both hands','']:oh.k==='light'?[ESC(oh.name)+', lit','light '+(lanternItem()?(bullseye()?'80 ft beam':'30 ft'):'40 ft')+(window.litRow&&litRow(c)?' · '+itemNote(litRow(c)).replace(/^lit · /,''):''),'']:
-    oh.k==='shield'?[ESC(sh.name),'AC '+Math.abs(+c.acShieldAdj||1)+' better'+(sh.weight?' · '+lbText(rowW(sh))+' lb':''),'']:['Nothing','hand free','empty'];
-  const pouches=G.belt.filter(r=>isCont(r)&&gDef(r).belt),quiv=(c.items||[]).filter(r=>!r.in&&isCont(r)&&gDef(r).accepts&&gDef(r).capQty),bn=[];
-  if(pouches.length)bn.push(pouches.length===1?lo(pouches[0].name).replace(/ or purse$/,''):pouches.length+' pouches');if(quiv.length)bn.push(quiv.length===1?'quiver':quiv.length+' quivers');
-  const ammo=(c.items||[]).filter(r=>isAmmoRow(r)&&!isCont(r)).reduce((n,r)=>n+(+r.qty||1),0),bc=pouches.reduce((n,r)=>n+((plan[r._id]||{}).coins||0),0),bs=[];
-  if(ammo)bs.push(ammo+' '+(/arrow/i.test(((c.items||[]).find(r=>isAmmoRow(r)&&!isCont(r))||{}).name||'')?'arrows':'shots'));if(bc)bs.push(bc.toLocaleString()+' coins');
-  o.belt=bn.length?[cap(bn.join(', ')),bs.join(' · '),'']:['Nothing',bs.join(' · ')||'no pouch or quiver','empty'];
-  const wl=weaponList(),sl=wl.map((x,i)=>i).filter(i=>i!==wieldIdx()),slw=sl.reduce((n,i)=>{const r=(c.items||[]).find(x=>x.name===wl[i].name&&isWeaponRow(x));return n+(r?parseFloat(r.weight)||0:0);},0);
-  o.slung=sl.length?[cap(sl.map(i=>lo(wl[i].name)).join(', ')),slw?lbText(slw)+' lb':'',''] :['Nothing','no other weapon','empty'];
-  o.head=c.armorWorn?['Helmet','comes with the armour','']:['Bare-headed','no helmet','empty'];
-  const pack=G.conts.find(r=>/pack/i.test(r.name))||G.conts.find(r=>gDef(r).capLb),onBack=sh&&oh.k!=='shield';
-  if(pack){const pd=gDef(pack),pl=plan[pack._id]||{coins:0,tr:0};o.back=[ESC(pack.name),lbText(heldW(c,pack._id)+pl.coins+pl.tr,'0')+' of '+pd.capLb+' lb'+(onBack?' · shield':''),''];}
-  else o.back=onBack?[ESC(sh.name),'slung, no armour class','']:['Nothing','no pack','empty'];
-  const cl=G.worn.filter(r=>r.notes!=='armor'&&r.notes!=='shield');
-  o.clothes=cl.length?[ESC(cl[0].name),cl.slice(1).map(r=>lo(r.name)).join(', '),'']:['Plain clothes','what you stand in',''];
-  const ar=(c.items||[]).find(r=>r.notes==='armor'&&r.name===c.armorWorn),ad=ar?gDef(ar):null;
-  o.body=c.armorWorn?[ESC(c.armorWorn),[ad?'AC '+ad.ac:'',ar?lbText(rowW(ar))+' lb':'',ad&&ad.moveCap?'move no faster than '+ad.moveCap/10+'″':''].filter(Boolean).join(' · '),'']:['No armour','AC 10','empty'];
-  o.ac=[acNow(),sh?(oh.k==='shield'?acS+' without the shield':acF+' with the shield up'):'',c.acRear!==''&&c.acRear!=null?c.acRear:acS];
-  return o;
+  const par=r.in?rowById(c,r.in):null,note=mg?'holds '+cap+' lb · weighs '+(+r.fixW||0)+' lb however full':par?'inside the '+ESC(gName(par)):d.belt?'on the belt':/pack/i.test(r.name)?'on the back':'';
+  const ids=k.filter(x=>!x.treasure).map(x=>x._id),allOn=ids.length>0&&ids.every(i=>GEAR.tick.has(i));
+  let h=gBandHtml({col:mg?GC.magic:GC.cont,ind,drop:aw?'':r._id,gid:r._id,drag:!CB&&!aw,tickall:aw?'':r._id,allOn,name:gName(r),kind:mg?'Magic container':'Container',note,pct,fill,over,fold:r._id,open});
+  if(!open)return h;
+  const rows=gSort(k.filter(x=>!isCont(x))).map(x=>gRow(c,x,ind+18)).join('')+gSort(pl.rows||[]).map(x=>gRow(c,x,ind+18)).join('')+
+    (pl.coins&&!GEAR.find?'<div class="gr-row" style="padding-left:'+(28+ind)+'px"><span></span><span>Coins</span><span></span><span></span><span></span><span class="q">'+pl.coins.toLocaleString()+'</span><span class="w">'+lbText(pl.coins)+'</span><span></span></div>':'')+
+    k.filter(isCont).map(x=>gCont(c,x,plan,ind+18)).join('');
+  return h+'<div data-drop="'+(aw?'':r._id)+'">'+(rows||(GEAR.find?'':'<div style="padding:7px 10px 6px '+(28+ind)+'px;font-size:14px;color:var(--tx3);border-bottom:1px solid var(--brd3)">Empty</div>'))+'</div>';
 }
 function gearBody(c){
-  const L=loadInfo(),G=gearGroups(c),plan=coinPlan(c),H=handsInfo(c),free=L.th?L.th.normal/10:35,tot=free+120,pos=Math.min(100,Math.max(0,L.w/10/tot*100)),capd=armourCap();
-  const word={normal:'Unencumbered',heavy:'Heavy, ¾ move',loaded:'Loaded, ½ move',maximum:'At your limit, ¼ move',overloaded:'Overloaded — you cannot move'}[L.cat],red='style="color:#e59a7c"';
-  const load='<div style="padding:10px 16px 6px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px"><span><b>'+Math.round(L.w/10)+' lb</b> carried'+(porterCap()?' after porters':'')+' · <span style="color:var(--gold)">'+word+(L.cat!=='overloaded'?': '+L.move+'″':'')+'</span></span>'+(capd!=null?'<span '+CW_SM+'>armour allows up to '+capd+'″</span>':'')+'</div>'+
-    '<div style="position:relative;display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;height:10px"><div style="background:#4f6b3f"></div><div style="background:#8a6a2a"></div><div style="background:#8a4a2a"></div><div style="background:#6e2f24"></div><div style="position:absolute;left:'+pos+'%;top:-3px;width:2px;height:16px;background:#f4ead2"></div></div>'+
-    '<div style="display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;font-size:11px;color:var(--tx3);margin-top:3px"><span>full · to '+free+' lb</span><span>¾ · '+(free+40)+'</span><span>½ · '+(free+80)+'</span><span>¼ · '+(free+120)+'</span></div></div>';
-  const o=dollInfo(c,plan),S=(k,l)=>dollSlot(k,l,o[k][0],o[k][1],o[k][2]);
-  const doll='<div style="width:372px;flex-shrink:0;display:flex;flex-direction:column;gap:8px"><div style="display:grid;grid-template-columns:118px 1fr 118px;gap:8px;align-items:start">'+
-    '<div style="display:flex;flex-direction:column;gap:8px">'+S('main','MAIN HAND')+S('belt','BELT')+S('slung','SLUNG')+'</div>'+
-    '<div style="display:flex;flex-direction:column;gap:8px">'+S('head','HEAD')+'<div style="height:196px;padding:0 6px">'+CW_FIG+'</div></div>'+
-    '<div style="display:flex;flex-direction:column;gap:8px">'+S('off','OFF HAND')+S('back','BACK')+S('clothes','CLOTHES')+'</div></div>'+S('body','BODY')+
-    '<div class="cw-box" style="padding:7px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span><span class="cw-sl">ARMOUR CLASS</span> <b style="font-size:17px">'+o.ac[0]+'</b></span><span '+CW_SM+'>'+[o.ac[1],o.ac[2]+' from behind'].filter(Boolean).join(' · ')+'</span></div>'+
-    '<span style="font-size:12px;color:var(--tx3)">Tap a place to change what is there. Each hand holds one thing; a two-handed weapon takes both.</span></div>';
-  const rank=r=>/pack/i.test(r.name)?0:gDef(r).accepts?1:gDef(r).belt?2:3;
-  const conts=(c.items||[]).filter(r=>!r.in&&isCont(r)).sort((a,b)=>rank(a)-rank(b)||(gDef(b).capLb||0)-(gDef(a).capLb||0));
-  const p=purse(c),coins=p.cp+p.sp+p.ep+p.gp+p.pp,names=[['pp','platinum'],['gp','gold'],['ep','electrum'],['sp','silver'],['cp','copper']].filter(([k])=>p[k]).map(([k,l])=>p[k].toLocaleString()+' '+l);
-  let pk='<div class="cw-row cw-hd" style="grid-template-columns:1fr 44px 52px 28px"><span>Packed and carried</span><span class="q">Qty</span><span class="w">Lb</span><span></span></div>';
-  if(G.loose.length)pk+='<div><div class="cw-sec" style="padding-top:0"><span '+red+'>NOWHERE TO CARRY</span><span>'+lbText(G.loose.reduce((s,r)=>s+rowW(r),0))+' lb</span></div><div class="cw-loose" style="margin-top:0" data-drop="loose">'+G.loose.map(r=>invRow(c,r)).join('')+'</div><div style="font-size:12px;color:#e59a7c;padding-top:3px">These need a pouch, sack or pack. Pack or drop them before you leave town.</div></div>';
-  pk+=conts.map(r=>gearCont(c,r,plan)).join('')||'<div class="cw-empty">You carry no pouch, sack or pack.</div>';
-  pk+='<div><div style="display:flex;justify-content:space-between;align-items:center;padding-top:2px"><span class="cw-sl" style="color:#d08a62;font-size:12px">COIN AND TREASURE</span><span '+CW_SM+'>'+(coins?coins.toLocaleString()+' coins · '+lbText(coins)+' lb · ':'')+(H.spill?'<span '+red+'>no room for '+H.spill.toLocaleString()+'</span>':'room for '+Math.max(0,H.room-H.coins).toLocaleString()+' more')+(coins&&!CB?' <button class="cw-dots" data-coins aria-label="Coin actions" style="vertical-align:middle">⋯</button>':'')+'</span></div>'+
-    '<div style="font-size:12px;color:var(--tx3)">'+(names.length?cap(names.join(', '))+'. ':'')+(H.spill?'<span '+red+'>Coins and treasure need a pouch, sack or pack: buy one, make room, or leave some behind.</span>':'Coins fill your pouches first, then sacks, then the pack.')+'</div>'+G.coin.map(r=>invRow(c,r)).join('')+'</div>';
-  const cb=party().filter(m=>m.carried);if(cb.length)pk+='<div><div class="cw-sec"><span>CARRYING</span><span>'+lbText(carriedW())+' lb</span></div>'+cb.map(m=>'<div class="cw-row"><span>'+ESC(m.name)+' <span '+CW_SM+'>unconscious, '+aHp(m)+' hp</span></span><span class="q">1</span><span class="w">'+Math.round(bodyLb(m)+gearLb(m))+'</span><button class="cw-dots" data-setdown="'+ESC(m.id)+'" aria-label="Set '+ESC(m.name)+' down">⋯</button></div>').join('')+'</div>';
-  if(G.mount.length)pk+='<div><div class="cw-sec"><span>MOUNTS AND WAGONS</span><span>not carried</span></div>'+G.mount.map(r=>invRow(c,r)).join('')+'</div>';
-  const pend=pendingValue();if(pend)pk+='<div class="note" style="margin:0">Treasure worth '+pend.toLocaleString()+' gp counts as experience once you bring it to Hommlet.</div>';
-  return load+'<div class="cw-pack" style="flex:1;min-height:0;display:flex;align-items:flex-start;gap:16px;padding:6px 16px 10px;overflow:auto">'+doll+'<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:7px">'+pk+'</div></div>';
+  const L=loadInfo(),G=gearGroups(c),plan=coinPlan(c),H=handsInfo(c),free=L.th?L.th.normal/10:35,tot=free+120,pos=Math.min(100,Math.max(0,L.w/10/tot*100)),capd=armourCap(),gm=isGM();
+  const word={normal:'Unencumbered',heavy:'Heavy, ¾ move',loaded:'Loaded, ½ move',maximum:'At your limit, ¼ move',overloaded:'Overloaded — you cannot move'}[L.cat];
+  const p=purse(c),coins=p.cp+p.sp+p.ep+p.gp+p.pp,tops=gTops(c),keep=tops.filter(t=>(plan[t._id]||{}).coins).map(t=>gName(t)),mgs=tops.filter(isMagicCont);
+  const coinBlock='<div style="padding:10px 16px 0;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:baseline;gap:8px"><span class="gr-sc">Coins</span><span style="font-size:13px;color:var(--tx3)">'+
+    (coins?lbText(coins)+' lb · '+(plan._spill?'<span style="color:var(--foe)">no pouch, sack or pack has room for '+plan._spill.toLocaleString()+' of them</span>':'kept in the '+ESC(keep.join(' and the '))):'none')+'</span>'+
+    (coins&&!CB?'<button type="button" class="gr-dots" data-coins aria-label="Coin actions" style="margin-left:auto">⋮</button>':'')+'</div>'+
+    '<div style="display:flex;gap:8px">'+[['pp','PP'],['gp','GP'],['ep','EP'],['sp','SP'],['cp','CP']].map(([k,l])=>'<div class="gr-coin'+(p[k]?' on':'')+'"><span>'+l+'</span><b>'+(p[k]||0).toLocaleString()+'</b></div>').join('')+'</div></div>';
+  const load='<div style="padding:10px 16px 6px"><div style="display:flex;justify-content:space-between;font-size:15px;margin-bottom:5px"><span><b>'+Math.round(L.w/10)+' lb</b> on '+ESC(String(c.characterName||'you').split(' ')[0])+(porterCap()?' after porters':'')+' · <span style="color:var(--good)">'+word+(L.cat!=='overloaded'?': '+L.move+'″':'')+'</span>'+
+    (mgs.length?' <span style="color:var(--tx3)">· the '+ESC(gName(mgs[0]))+' counts as its own '+(+mgs[0].fixW||0)+' lb however full</span>':'')+'</span>'+(capd!=null?'<span '+CW_SM+'>armour allows up to '+capd+'″</span>':'')+'</div>'+
+    '<div style="position:relative;display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;height:8px"><div style="background:#4f6b3f"></div><div style="background:#8a6a2a"></div><div style="background:#8a4a2a"></div><div style="background:#6e2f24"></div><div style="position:absolute;left:'+pos+'%;top:-3px;width:2px;height:14px;background:#f4ead2"></div></div>'+
+    '<div style="display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;font-size:12px;color:var(--tx3);margin-top:3px"><span>full · to '+free+' lb</span><span>¾ · '+(free+40)+'</span><span>½ · '+(free+80)+'</span><span>¼ · '+(free+120)+'</span></div></div>';
+  const bar='<div style="margin:4px 16px 0;display:flex;align-items:center;gap:8px"><label for="gr-find" class="gr-sc">Equipment</label><input id="gr-find" class="gr-in" placeholder="Find an item…" value="'+ESC(GEAR.find)+'" style="width:220px;margin-left:8px">'+
+    '<button type="button" class="btn" id="gr-sort">Sort'+(GEAR.sort?': '+(GEAR.sort==='name'?'name':'weight'):'')+' ▾</button><button type="button" class="btn" id="gr-foldall">Fold all</button>'+
+    (gm&&!CB?'<button type="button" class="btn" id="gr-add" style="margin-left:auto;border-color:#7a5a9a">+ Add item'+GM_TAG+'</button>':'')+'</div>';
+  const all=c.items||[],tk=all.filter(r=>GEAR.tick.has(r._id));GEAR.tick=new Set(tk.map(r=>r._id));
+  let tb='';
+  if(tk.length&&!CB){const conts=all.filter(t=>isCont(t)&&capOf(t)&&!awayOf(c,t)&&!GEAR.tick.has(t._id)).sort((a,b)=>(isMagicCont(b)?1:0)-(isMagicCont(a)?1:0));
+    tb='<div class="gr-tb"><b style="color:var(--gold)">'+tk.length+' ticked</b><span style="color:var(--tx2)">'+lbText(tk.reduce((s,r)=>s+rowW(r)+(isCont(r)?heldW(c,r._id):0),0),'0')+' lb</span>'+
+      '<label for="gr-to" style="margin-left:10px;color:var(--tx2)">Move to</label><select id="gr-to" class="gr-in">'+conts.map(t=>'<option value="'+t._id+'">'+ESC(gName(t))+' · '+lbText(Math.max(0,capOf(t)*10-heldW(c,t._id)-((plan[t._id]||{}).coins||0)-((plan[t._id]||{}).tr||0)),'0')+' lb free</option>').join('')+
+      (inSettlement()?'<option value="inn">Leave at the inn</option>':'')+'</select>'+
+      '<button type="button" class="btn" id="gr-move">Move</button><button type="button" class="btn" id="gr-drop">Drop here</button>'+(gm?'<button type="button" class="btn" id="gr-del" style="border-color:#7a5a9a">Delete'+GM_TAG+'</button>':'')+
+      '<button type="button" class="btn" id="gr-none">Untick all</button><span style="color:var(--tx3);font-size:13px">or drag a ticked row onto a band</span></div>';}
+  let pk='<div class="gr-row gr-hd"><span></span><span>Name</span><span>Carried</span><span style="text-align:center">Magic</span><span style="text-align:center">Known</span><span style="text-align:right">Qty</span><span style="text-align:right">Lb</span><span></span></div>';
+  const lit=G.loose.filter(r=>r.st&&r.st.lit),loose=G.loose.filter(r=>!(r.st&&r.st.lit)),person=G.worn.concat(lit,G.belt.filter(r=>!isCont(r))),ord=r=>gState(c,r)[0]==='e'?0:1;
+  pk+=gSort(person.slice().sort((a,b)=>ord(a)-ord(b))).map(r=>gRow(c,r,0)).join('');
+  const rank=t=>isMagicCont(t)?-1:/pack/i.test(t.name)?0:cDef(t).accepts?1:cDef(t).belt?2:3;
+  pk+=G.conts.concat(G.belt.filter(isCont)).sort((a,b)=>rank(a)-rank(b)||capOf(b)-capOf(a)).map(r=>gCont(c,r,plan,0)).join('');
+  const lr=loose.concat(plan._loose||[]);
+  if(lr.length||plan._spill){const ids=loose.map(r=>r._id),w=lr.reduce((s,r)=>s+rowW(r),0)+(plan._spill||0);
+    pk+=gBandHtml({col:GC.loose,drop:'loose',tickall:ids.length?'loose':'',allOn:ids.length>0&&ids.every(i=>GEAR.tick.has(i)),name:'Nowhere to carry',kind:'Loose',note:'these need a pouch, sack or pack before you leave town',fill:lbText(w,'0')+' lb'})+
+      '<div data-drop="loose">'+gSort(lr).map(r=>gRow(c,r,18)).join('')+(plan._spill?'<div class="gr-row" style="padding-left:28px"><span></span><span>Coins <small style="color:var(--foe);font-size:13px">no room for these</small></span><span></span><span></span><span></span><span class="q">'+plan._spill.toLocaleString()+'</span><span class="w">'+lbText(plan._spill)+'</span><span></span></div>':'')+'</div>';}
+  const cb=party().filter(m=>m.carried);
+  if(cb.length)pk+=gBandHtml({col:GC.carry,name:'Carrying',kind:'Company',note:'unconscious companions on your shoulders',fill:lbText(carriedW(),'0')+' lb'})+cb.map(m=>'<div class="gr-row" style="padding-left:28px"><span></span><span>'+ESC(m.name)+' <small style="color:var(--tx3);font-size:13px">unconscious, '+aHp(m)+' hp</small></span><span></span><span></span><span></span><span class="q">1</span><span class="w">'+Math.round(bodyLb(m)+gearLb(m))+'</span><button type="button" class="gr-dots" data-setdown="'+ESC(m.id)+'" aria-label="Set '+ESC(m.name)+' down">⋮</button></div>').join('');
+  if(G.mount.length)pk+=gBandHtml({col:GC.carry,name:'Mounts and wagons',kind:'Not on you',note:'left outside a dungeon or building',fill:G.mount.length+(G.mount.length===1?' thing':' things')})+G.mount.map(r=>gRow(c,r,18)).join('');
+  const places={};(G.away||[]).forEach(r=>{(places[r.away.name]=places[r.away.name]||[]).push(r);});
+  Object.keys(places).forEach(n=>{const rs=places[n];pk+=gBandHtml({col:GC.away,name:n,kind:'Not carried',note:'left with the innkeeper',fill:rs.length+(rs.length===1?' thing':' things')})+gSort(rs).map(r=>isCont(r)?gCont(c,r,plan,18):gRow(c,r,18)).join('');});
+  const pend=pendingValue();if(pend)pk+='<div class="note" style="margin:10px 0 0">Treasure worth '+pend.toLocaleString()+' gp counts as experience once you bring it to Hommlet.</div>';
+  return coinBlock+load+bar+tb+'<div class="cw-pack" style="flex:1;min-height:0;padding:4px 16px 12px;overflow:auto">'+pk+'</div>';
 }
-function bindDoll(){
-  const c=CUR,two=(a,b)=>a+'<span style="display:block;font-size:12px;color:var(--tx3)">'+b+'</span>',busy={label:'Not in the middle of a fight',off:'Change it after the fight.',go:()=>{}};
-  const acF=c.ac!==''&&c.ac!=null?+c.ac:10,acS=c.acShieldless!==''&&c.acShieldless!=null?+c.acShieldless:acF,sh=shieldRow(c),wl=weaponList(),wi=wieldIdx();
-  const wield=its=>{wl.forEach((w,i)=>{const W=curWeapon(i);its.push({label:two((i===wi?'<b style="color:var(--gold)">● '+ESC(w.name)+'</b>':ESC(w.name)),ESC(weaponLine(W))),go:()=>{if(i!==wi)setWield(i);charWin('inv');}});});
-    if(wl.length<2)its.push({sub:'You carry no other weapon.'});};
-  win.querySelectorAll('[data-slot]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.slot,its=[{sub:b.querySelector('.cw-sl').textContent}];
-    if(k==='main'||k==='slung')wield(its);
-    else if(k==='off'){const oh=offHand(),w=curWeapon(),lit=n=>torchLit&&((n==='lantern')===!!lanternItem());
-      if(oh.k==='both')its.push({sub:'The '+ESC(w.name.toLowerCase())+' needs both hands. Ready a one-handed weapon to free this hand.'});
-      else if(CB)its.push(busy);
-      else{
-        if(sh)its.push({label:two(oh.k==='shield'?'<b style="color:var(--gold)">● '+ESC(sh.name)+'</b>':ESC(sh.name),'strapped on · AC '+acF),go:()=>{if(torchLit)toggleTorch();c.shieldSlung=false;saveChar(c);hud();renderWield();charWin('inv');}});
-        const light=(kind,label,ft)=>its.push({label:two(lit(kind)?'<b style="color:var(--gold)">● '+label+'</b>':label,(sh?'shield goes on your back · AC '+acS+' · ':'')+'light '+ft),go:()=>{if(lit(kind)){charWin('inv');return;}if(torchLit)toggleTorch();c.useTorch=kind==='torch';saveChar(c);toggleTorch();charWin('inv');}});
-        if((c.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0))light('torch','Torch, lit','40 ft');
-        const ln=(c.items||[]).find(i=>/lantern/i.test(i.name||'')&&+(i.qty||1)>0);if(ln)light('lantern',ESC(ln.name)+', lit',/bullseye/i.test(ln.name)?'80 ft beam':'30 ft');
-        wl.forEach((x,i)=>{if(i===wi||x.name==='Fists')return;const small=/^(dagger|hand axe|axe, hand)$/i.test(x.name);its.push({label:two(ESC(x.name),small?'fighting with two weapons is not in the game yet':'no: the off hand takes only a dagger or hand axe'),off:'—',go:()=>{}});});
-        its.push({label:two(oh.k==='none'?'<b style="color:var(--gold)">● Nothing</b>':'Nothing','hand free'+(sh?' · shield on your back · AC '+acS:'')),go:()=>{if(torchLit)toggleTorch();c.shieldSlung=!!sh;saveChar(c);hud();renderWield();charWin('inv');}});
-      }}
-    else if(k==='body')its.push({sub:c.armorWorn?'Armour is put on and taken off at the smith’s or in camp, not here.':'You wear no armour. The smith sells it.'});
-    else if(k==='head')its.push({sub:c.armorWorn?'A helmet comes with any suit of armour.':'No helmet: one blow in six is aimed at your head, at AC 10.'});
-    else if(k==='belt')its.push({sub:'Pouches and quivers hang here. Their contents are listed on the right.'});
-    else if(k==='back')its.push({sub:'Your pack, and your shield when it is not on your arm. Contents are listed on the right.'});
-    else its.push({sub:'What you are dressed in.'});
-    invMenu(b,its);});
+function gearDuplicate(r){const c=CUR,n=JSON.parse(JSON.stringify(r));n._id=newGid();delete n.no;delete n.worn;if(n.st)n.st.lit=false;c.items.splice(c.items.indexOf(r)+1,0,n);gearSetup(c);saveChar(c);logl('GM: duplicated '+ESC(gName(r))+'.');}
+function gearDelete(rows){
+  const c=CUR,set=new Set(rows);
+  rows.forEach(r=>{kids(c,r._id).forEach(k=>{if(!set.has(k))k.in=r.in||null;});if(r.st&&r.st.lit){r.st.lit=false;torchLit=false;visCache=null;}});
+  c.items=c.items.filter(x=>!set.has(x));rows.forEach(r=>GEAR.tick.delete(r._id));
+  if(window.deriveGear)deriveGear(c);gearSetup(c);saveChar(c);logl('GM: deleted '+rows.map(r=>ESC(gName(r))).join(', ')+'.');hud();draw();renderWield();
+}
+// move several rows at once; says what would not go
+function gearMoveMany(rows,dest){
+  const c=CUR,no=[];let n=0;
+  if(dest==='inn'){const ok=rows.filter(r=>!isWorn(c,r)&&!(r.st&&r.st.lit)&&!r.treasure&&!r._nocarry&&!awayOf(c,r)&&gState(c,r)[0]!=='e');if(ok.length)leaveAtInn(ok);n=ok.length;rows.forEach(r=>{if(!ok.includes(r))no.push(gShown(r));});}
+  else rows.forEach(r=>{if(dest==='loose'){if(r.in&&looseOk(c,r)){moveRow(c,r,null);n++;}else if(r.in)no.push(gShown(r));return;}
+    if(r===dest||r.in===dest._id)return;const why=canPack(c,r,dest);if(why){no.push(gShown(r)+(why==='no'?'':' ('+why.replace(/\.$/,'')+')'));return;}moveRow(c,r,dest);n++;});
+  if(no.length)toast((n?n+' moved. ':'')+'Not moved: '+no.join('; ')+'.');
+  return n;
+}
+function gearBind(){
+  const c=CUR,byId=id=>rowById(c,id),re=()=>charWin('inv');
+  win.querySelectorAll('[data-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=byId(b.dataset.menu);if(r)rowMenu(b,r);});
+  win.querySelectorAll('[data-item]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=byId(b.dataset.item);if(r)itemWin(r);});
+  win.querySelectorAll('[data-setdown]').forEach(b=>b.onclick=e=>{e.stopPropagation();const m=party().find(x=>String(x.id)===b.dataset.setdown);if(m)invMenu(b,[{label:'Set '+(m.sex==='female'?'her':'him')+' down here',go:()=>{setDown(m);re();}}]);});
+  win.querySelectorAll('[data-fold]').forEach(b=>b.onclick=e=>{e.stopPropagation();const F=c._fold||(c._fold={});F[b.dataset.fold]=!F[b.dataset.fold];re();});
+  win.querySelectorAll('[data-tick]').forEach(b=>b.onchange=()=>{b.checked?GEAR.tick.add(b.dataset.tick):GEAR.tick.delete(b.dataset.tick);re();});
+  win.querySelectorAll('[data-tickall]').forEach(b=>b.onchange=()=>{const id=b.dataset.tickall,rs=id==='loose'?looseRows(c):kids(c,id).filter(x=>!x.treasure);rs.forEach(r=>b.checked?GEAR.tick.add(r._id):GEAR.tick.delete(r._id));re();});
+  const f=$('gr-find');if(f)f.oninput=()=>{GEAR.find=f.value;re();const g=$('gr-find');if(g){g.focus();g.setSelectionRange(g.value.length,g.value.length);}};
+  const on=(id,fn)=>{const b=$(id);if(b)b.onclick=e=>{e.stopPropagation();fn(b);};};
+  on('gr-sort',b=>invMenu(b,[['','As packed'],['name','By name'],['weight','By weight']].map(([k,l])=>({label:(GEAR.sort===k?'● ':'')+l,go:()=>{GEAR.sort=k;re();}}))));
+  on('gr-foldall',()=>{const cs=(c.items||[]).filter(isCont),F=c._fold||(c._fold={}),all=cs.every(t=>F[t._id]);cs.forEach(t=>{F[t._id]=!all;});re();});
+  on('gr-add',()=>{const r={name:'New item',qty:1,weight:0,location:'',notes:'',_id:newGid(),_new:true};itemWin(r);});
+  on('gr-none',()=>{GEAR.tick.clear();re();});
+  const picked=()=>(c.items||[]).filter(r=>GEAR.tick.has(r._id));
+  on('gr-move',()=>{const v=($('gr-to')||{}).value;if(!v)return;const n=gearMoveMany(picked(),v==='inn'?'inn':byId(v));if(n)GEAR.tick.clear();re();});
+  on('gr-drop',async()=>{const rs=picked().filter(r=>!r._nocarry&&!awayOf(c,r)&&!(r.notes==='armor'&&r.name===c.armorWorn));if(!rs.length)return;
+    if(!(await GCCDialog.confirm('Drop '+rs.length+(rs.length===1?' thing':' things')+' here?','They are left in a pile where you stand.',{okText:'Drop'})))return;rs.forEach(r=>{if((c.items||[]).includes(r))dropRow(r);});GEAR.tick.clear();re();});
+  on('gr-del',async()=>{const rs=picked();if(!rs.length)return;if(!(await GCCDialog.confirm('Delete '+rs.length+(rs.length===1?' item':' items')+'?','They are removed from the game, not left on the ground.',{okText:'Delete'})))return;gearDelete(rs);re();});
   const cbn=win.querySelector('[data-coins]');if(cbn)cbn.onclick=e=>{e.stopPropagation();const p=purse(CUR);
-    invMenu(cbn,[{sub:'Leave coins here'}].concat([['pp','Platinum'],['gp','Gold'],['ep','Electrum'],['sp','Silver'],['cp','Copper']].filter(([k])=>p[k]).map(([k,l])=>({label:l+'… <span '+CW_SM+'>'+p[k].toLocaleString()+'</span>',danger:false,go:async()=>{const v=await GCCDialog.prompt('Drop coins',{intro:'How many '+k+' do you leave here? You have '+p[k].toLocaleString()+'.',placeholder:String(p[k]),okText:'Drop'});const n=Math.floor(+v||0);if(n>0)dropHere({coin:k,n});charWin('inv');}}))));};
+    invMenu(cbn,[{sub:'Leave coins here'}].concat([['pp','Platinum'],['gp','Gold'],['ep','Electrum'],['sp','Silver'],['cp','Copper']].filter(([k])=>p[k]).map(([k,l])=>({label:l+'… <span '+CW_SM+'>'+p[k].toLocaleString()+'</span>',go:async()=>{const v=await GCCDialog.prompt('Drop coins',{intro:'How many '+k+' do you leave here? You have '+p[k].toLocaleString()+'.',placeholder:String(p[k]),okText:'Drop'});const n=Math.floor(+v||0);if(n>0)dropHere({coin:k,n});re();}}))));};
+  // drag a row, or every ticked row, onto a band
+  win.querySelectorAll('[draggable="true"]').forEach(el=>{el.ondragstart=e=>{e.stopPropagation();const id=el.dataset.gid,ids=GEAR.tick.has(id)?[...GEAR.tick]:[id];e.dataTransfer.setData('text/plain',ids.join(','));e.dataTransfer.effectAllowed='move';};});
+  win.querySelectorAll('[data-drop]').forEach(z=>{if(!z.dataset.drop)return;const band=z.classList.contains('gr-band')?z:z.previousElementSibling;
+    z.ondragover=e=>{e.preventDefault();e.stopPropagation();if(band)band.classList.add('over');};
+    z.ondragleave=()=>{if(band)band.classList.remove('over');};
+    z.ondrop=e=>{e.preventDefault();e.stopPropagation();if(band)band.classList.remove('over');if(CB)return;
+      const rs=e.dataTransfer.getData('text/plain').split(',').map(byId).filter(Boolean);if(!rs.length)return;
+      const n=gearMoveMany(rs,z.dataset.drop==='loose'?'loose':byId(z.dataset.drop));if(n&&rs.length>1)GEAR.tick.clear();re();};});
+}
+// ── the item window: every thing carried has a record that can be opened; the GM can change all of it ──
+const BAGS=[['Bag of holding I',15,250,2500],['Bag of holding II',25,500,5000],['Bag of holding III',35,1000,7400],['Bag of holding IV',60,1500,10000]];
+function itemWin(r){
+  const c=CUR,gm=isGM()&&!CB,hid=!!r.unid&&!isGM(),d=gDef(r),known=!!(d||isWeaponRow(r)),cont=isCont(r),catCont=!!(d&&(d.capLb||d.accepts)),mg=isMagicCont(r),aw=awayOf(c,r),par=r.in?rowById(c,r.in):null,st=r._new?['c','Carried','']:gState(c,r);
+  const dis=gm?'':' disabled',F=(id,label,val,w,g,extra)=>'<label class="gr-f" style="width:'+w+'px">'+'<span>'+label+(g?GM_TAG:'')+'</span><input id="'+id+'" value="'+ESC(val==null?'':String(val))+'"'+(g&&!gm?' disabled':'')+(extra||'')+'></label>';
+  const where=aw?'Left at the '+ESC(aw.name):par?'In the '+ESC(gName(par)):st[1]+(st[2]?' · '+ESC(st[2]):'');
+  const body='<div style="display:flex;flex-direction:column;gap:14px">'+
+    '<div style="display:flex;flex-wrap:wrap;gap:12px">'+F('iw-name','Name',hid?gShown(r):r.label||r.name,250,false,hid?' disabled':'')+F('iw-qty','Quantity',+r.qty||1,80,true,' type="number" min="1" step="1"')+F('iw-val','Value, gp',r.value!=null?r.value:'',110,true,' type="number" min="0"')+'</div>'+
+    (known&&gm?'<div style="font-size:13px;color:var(--tx3);margin-top:-8px">The rules know this as '+ESC(r.name)+'; the name above is only what it is called.</div>':'')+
+    '<label class="gr-f"><span>Notes</span><textarea id="iw-memo" rows="2">'+ESC(r.memo||'')+'</textarea></label>'+
+    (gm?'<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;font-size:15px">'+
+      '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-magic"'+(r.magic?' checked':'')+'>Magic'+GM_TAG+'</label>'+
+      '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-known"'+(r.unid?'':' checked')+'>Identified'+GM_TAG+'</label>'+
+      F('iw-unid','Shown to the player as, until identified',r.unidName||'',280,true)+'</div>':
+      '<div style="font-size:15px;color:var(--tx2)">'+(r.unid?'Not yet identified.':r.magic?'A magic item.':'Not magic.')+'</div>')+
+    '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Container</div>'+
+    '<label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" class="gr-t" id="iw-cont"'+(cont?' checked':'')+(gm&&!catCont?'':' disabled')+'>This item holds other things'+GM_TAG+'</label>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:12px">'+F('iw-cap','Holds up to, lb',cont?capOf(r)||'':'',120,true,' type="number" min="0"')+F('iw-fix','Weighs however full, lb',r.fixW!=null?r.fixW:'',150,true,' type="number" min="0"')+F('iw-wt',cont?'Empty weight, lb':'Weight each, lb',Math.round((parseFloat(r.weight)||0))/10,110,true,' type="number" min="0" step="0.1"')+'</div>'+
+    '<div style="font-size:13px;color:var(--tx2);line-height:1.4">A container with “weighs however full” set is magical: what is inside adds nothing to the load. Leave it blank for an ordinary sack or pack, whose contents weigh what they weigh. Sacks and packs may go inside a magic container with their contents.</div>'+
+    '<label class="gr-f"><span>Fill in from a standard item'+GM_TAG+'</span><select id="iw-std"'+dis+'><option value="">Custom</option>'+BAGS.map((b,i)=>'<option value="'+i+'">'+b[0]+' · weighs '+b[1]+' lb · holds '+b[2].toLocaleString()+' lb · '+b[3].toLocaleString()+' gp</option>').join('')+'</select></label>'+
+    '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Where it is and its state</div>'+
+    '<div class="kv"><span>Carried</span><b>'+where+'</b>'+(cont&&capOf(r)?'<span>Holding now</span><b>'+lbText(heldW(c,r._id)+((coinPlan(c)[r._id]||{}).coins||0)+((coinPlan(c)[r._id]||{}).tr||0),'0')+' of '+capOf(r)+' lb</b>':'')+
+      (window.itemNote&&itemNote(r)?'<span>State</span><b>'+ESC(itemNote(r))+'</b>':'')+'</div></div>';
+  const foot='<div class="win-f" style="gap:8px">'+(gm&&!r._new?'<button class="btn" id="iw-dup" style="border-color:#7a5a9a">Duplicate'+GM_TAG+'</button><button class="btn" id="iw-del" style="border-color:#7a5a9a;color:var(--foe)">Delete'+GM_TAG+'</button>':'')+
+    '<button class="btn" id="iw-cancel" style="margin-left:auto">Cancel</button><button class="buy" id="iw-save">Save</button></div>';
+  winShell(r._new?'New item':gShown(r),(r.no?'item no. '+r.no+' · ':'')+(mg&&!hid?'Magic container':cont?'Container':r.magic&&!hid?'Magic item':'Item'),body,foot,'',600);
+  const v=id=>$(id),num=id=>{const x=parseFloat(v(id).value);return isFinite(x)&&x>=0?x:null;},back=()=>charWin('inv');
+  v('iw-cancel').onclick=back;
+  if(gm)v('iw-std').onchange=()=>{const b=BAGS[+v('iw-std').value];if(!b||v('iw-std').value==='')return;v('iw-cont').checked=true;v('iw-cap').value=b[2];v('iw-fix').value=b[1];v('iw-wt').value=b[1];v('iw-val').value=b[3];v('iw-magic').checked=true;if(r._new||!known)v('iw-name').value=b[0];};
+  v('iw-save').onclick=()=>{
+    const nm=hid?(r.label||r.name):v('iw-name').value.trim();if(!nm){toast('It needs a name.');return;}
+    if(hid){}else if(known){if(nm===r.name)delete r.label;else r.label=nm;}else{r.name=nm;delete r.label;}
+    const memo=v('iw-memo').value.trim();if(memo)r.memo=memo;else delete r.memo;
+    if(gm){
+      r.qty=Math.max(1,Math.floor(num('iw-qty')||1));const val=num('iw-val');if(val!=null&&v('iw-val').value!=='')r.value=val;else if(!r.treasure)delete r.value;
+      const wt=num('iw-wt');if(wt!=null)r.weight=Math.round(wt*10);
+      if(v('iw-magic').checked)r.magic=true;else delete r.magic;if(v('iw-known').checked)delete r.unid;else r.unid=true;
+      const un=v('iw-unid').value.trim();if(un)r.unidName=un;else delete r.unidName;
+      const cap=num('iw-cap'),fix=num('iw-fix'),isC=v('iw-cont').checked;
+      if(isC&&cap>0&&(!catCont||cap!==cDef(r).capLb||v('iw-fix').value!==''))r.cap=cap;else delete r.cap;
+      if(isC&&+r.cap>0&&v('iw-fix').value!==''&&fix!=null)r.fixW=fix;else delete r.fixW;
+      if(isC&&!catCont&&!(cap>0)){toast('A container needs a figure for how much it holds.');return;}
+      if(!isC&&!catCont)kids(c,r._id).forEach(k=>{k.in=r.in||null;});
+      if(r._new){delete r._new;c.items.push(r);logl('GM: added '+ESC(nm)+'.');}
+    }
+    if(window.deriveGear)deriveGear(c);gearSetup(c);saveChar(c);hud();renderWield();back();
+  };
+  if(v('iw-dup'))v('iw-dup').onclick=()=>{gearDuplicate(r);back();};
+  if(v('iw-del'))v('iw-del').onclick=async()=>{if(await GCCDialog.confirm('Delete '+ESC(gName(r))+'?','It is removed from the game, not left on the ground.',{okText:'Delete'})){gearDelete([r]);back();}else itemWin(r);};
+}
+// ── leaving town with things you cannot carry: choices, not a refusal ──
+function leaveGearWin(p){
+  const c=CUR,H=handsInfo(c),L=looseRows(c),w=L.reduce((s,r)=>s+rowW(r),0),inn=inSettlement();
+  const what=L.length?'You have '+L.length+(L.length===1?' thing':' things')+' with nowhere to carry '+(L.length===1?'it':'them')+', '+lbText(w,'0')+' lb in all: '+ESC(L.slice(0,6).map(r=>gShown(r).toLowerCase()+((+r.qty||1)>1?' ×'+r.qty:'')).join(', '))+(L.length>6?' and more':'')+'.':'';
+  const coin=H.spill?'No pouch, sack or pack has room for '+H.spill.toLocaleString()+' of your coins and treasure.':'';
+  const ch=(id,t,sub,go)=>'<button type="button" class="gr-ch'+(go?' go':'')+'" id="'+id+'"><b>'+t+'</b><span>'+sub+'</span></button>';
+  const body='<div style="display:flex;flex-direction:column;gap:12px"><div style="font-size:16px;line-height:1.45">'+[what,coin].filter(Boolean).join(' ')+'</div>'+
+    (L.length?ch('lg-pack','Pack it for me','Stows each thing in a container with room, a magic one first.',true):'')+
+    (L.length&&inn?ch('lg-inn','Leave them at the inn','The innkeeper keeps them until you come back for them.'):'')+
+    ch('lg-gear','Open my gear','Sort it out yourself in the Gear tab.')+ch('lg-stay','Stay in '+ESC((SCENES[SC]||{}).name||'town'),'Do not leave yet.')+'</div>';
+  winShell('Before you take the road','',body,'','',560);
+  const after=()=>{closeWin();hud();if(handsWhy(c))leaveGearWin(p);else leaveTown(p);};
+  if($('lg-pack'))$('lg-pack').onclick=()=>{const n=stowAll(c);saveChar(c);if(!n)toast('Nothing more fits in what you carry.');else logl('Packed '+n+(n===1?' thing':' things')+' away.');if(!n&&handsWhy(c)){leaveGearWin(p);return;}after();};
+  if($('lg-inn'))$('lg-inn').onclick=()=>{leaveAtInn(looseRows(c));after();};
+  $('lg-gear').onclick=()=>charWin('inv');$('lg-stay').onclick=closeWin;
 }
