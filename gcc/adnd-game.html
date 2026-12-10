@@ -333,7 +333,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
-// adnd-game.html v0.33.1 — 2026-12-09
+// adnd-game.html v0.34.0 — 2026-12-09
+// v0.34.0: mounts are creatures of your company, not things you carry (GM, Dec 2026): a mount bought from the trader
+//          joins the company with hit points and the OSRIC bestiary's armour class, move and attacks; the Company
+//          window has a Mounts tab; mounts kept as gear rows are moved over; the GM can give a mount (a hippogriff
+//          carries as a heavy war horse). War horses and hippogriffs fight; the others do not and may panic (Monster
+//          Manual: 90%, war horses 10%). Riding, fighting from the saddle, panic and packs come in later steps.
 // v0.33.1: a window's tabs wrap onto a second line when there are too many for its width (the trader's nine with Work).
 // adnd-game.html v0.33.0 — 2026-12-09
 // v0.33.0: the moathouse and the abbey are reached over the map (GM, Dec 2026), each on its own 3-mile subhex — leaving
@@ -542,7 +547,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.33.1';
+window.GCC_VERSION='adnd-game v0.34.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -969,7 +974,7 @@ function partyCardOf(c){
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null;
   let move=null;try{move=moveRate();}catch(e){}
   const card={name:c.characterName||'Unnamed',race:c.race||'',cls:c.characterClass||'',level:c.level||'',hp,hpMax:+(c.hpMax||0),ac:c.ac||'',
-    followers:party().map(followerCard),player:(u&&(u.displayName||(u.email||'').split('@')[0]))||''};
+    followers:party().map(followerCard).concat((RET&&RET.mounts||[]).map(mountCard)),player:(u&&(u.displayName||(u.email||'').split('@')[0]))||''};
   if(Number.isFinite(move))card.move=move;
   if(isDead(c))card.status='dead';
   const sh={str:c.str||'',int:c.int||'',wis:c.wis||'',dex:c.dex||'',con:c.con||'',cha:c.cha||'',align:c.alignment||'',armour:c.armorWorn||'',
@@ -1443,6 +1448,55 @@ function toWorldMap(site,text){
   setTimeout(()=>{location.href='greyhawk-map.html?'+(site?'site='+site:'hex='+MAP_HEX);},400);
 }
 // Hirelings taken on for a few days nearby won't go far: they stay in Hommlet and leave your service.
+// ── Mounts: creatures of the company (GM rulings, Dec 2026) ──
+// Stats come from the OSRIC bestiary; loads from the OSRIC equipment list (lb unslowed / at most). A hippogriff carries
+// as a heavy war horse. War horses and hippogriffs fight and never check morale; other mounts do not fight.
+const MOUNT_BEAST={war_horse_heavy:'horse-heavy',war_horse_medium:'horse-medium',war_horse_light:'horse-light',draft_horse:'horse-draft',palfrey:'horse-light',rouncey:'horse-light',nag:'horse-wild',pony:'horse-pony',mule:'mule',ox:null,hippogriff:'hippogriff'};
+const MOUNT_WAR=new Set(['war_horse_heavy','war_horse_medium','war_horse_light','hippogriff']);
+function mountDef(type){
+  if(type==='hippogriff'){const h=(ADNDEquipment.SUPPLIES||{}).war_horse_heavy||{};return {id:'hippogriff',name:'Hippogriff',carry:h.carry||500,maxLoad:h.maxLoad||800};}
+  const it=(ADNDEquipment.SUPPLIES||{})[type];return it&&it.mount?Object.assign({id:type},it):null;
+}
+function mountBeast(type){const k=MOUNT_BEAST[type];return k&&window.ADNDBestiary?ADNDBestiary.get(k):null;}
+function mountHd(type){const B=mountBeast(type),h=B&&B.hd||{hitDice:3};return {n:Math.max(1,+h.hitDice||1),plus:h.modifier==='plus'?+h.bonus||0:0};}
+function newMount(type){
+  const D=mountDef(type);if(!D)return null;
+  const h=mountHd(type);let hp=h.plus;for(let i=0;i<h.n;i++)hp+=1+Math.floor(Math.random()*8);
+  return {id:'mt'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36),type,name:mountName(D.name),hp,hpMax:hp};
+}
+function mountName(n){const w=/^Horse, war, (\w+)/.exec(n),h=/^Horse, (\w+)/.exec(n),up=x=>x.charAt(0).toUpperCase()+x.slice(1);return w?up(w[1])+' war horse':h?up(h[1])+(h[1]==='draft'?' horse':''):n;}
+function addMount(type){const m=newMount(type);if(!m||!RET)return null;RET.mounts.push(m);saveRet();return m;}
+function mountPanic(type){return type==='hippogriff'?0:MOUNT_WAR.has(type)?10:90;}
+function mountLine(m){
+  const B=mountBeast(m.type),h=mountHd(m.type),war=MOUNT_WAR.has(m.type);
+  const at=B&&war?(B.attacks||[]).map(a=>a.name+' '+a.dmg).join(', '):'';
+  return [B?'AC '+B.ac:'',h.n+(h.plus?'+'+h.plus:'')+' HD',B?'move '+(B.move/10)+'″'+(B.fly?', flies '+(B.fly/10)+'″':''):'',at].filter(Boolean).join(' · ');
+}
+// Mounts that were kept as rows of gear (before v0.34.0) join the company.
+function mountsFromGear(){
+  if(!CUR||!RET||!Array.isArray(CUR.items))return;let moved=0;
+  CUR.items=CUR.items.filter(r=>{
+    let it=null;try{it=ADNDEquipment.findByName(r.name);}catch(e){}
+    const type=it&&it.mount?(it.id||Object.keys(ADNDEquipment.SUPPLIES||{}).find(k=>ADNDEquipment.SUPPLIES[k]===it||ADNDEquipment.SUPPLIES[k].name===it.name)):null;
+    if(!type||!mountDef(type))return true;
+    for(let i=0;i<Math.max(1,+r.qty||1);i++){const m=newMount(type);if(m){RET.mounts.push(m);moved++;}}
+    return false;});
+  if(moved){sj(retKey(CUR),RET);saveChar(CUR);}
+}
+function mountCard(m){const D=mountDef(m.type)||{};return {kind:'mount',name:m.name,role:D.name||'Mount',hp:m.hp,hpMax:m.hpMax};}
+function mountsBody(){
+  const SM='style="font-size:13px;color:var(--tx3)"',L=RET.mounts||[];
+  let h=L.length?'':'<div class="empty" style="padding:8px 0">You have no mounts. The trader sells horses, ponies and mules.</div>';
+  L.forEach((m,i)=>{const D=mountDef(m.type)||{},war=MOUNT_WAR.has(m.type),pn=mountPanic(m.type);
+    h+='<div class="row" style="align-items:flex-start"><span class="nm"><input data-mname="'+i+'" value="'+ESC(m.name)+'" aria-label="Name of this mount" style="font:inherit;font-weight:700;width:190px;background:var(--chip);color:var(--tx);border:1px solid var(--brd2);border-radius:3px;padding:3px 6px"> <span '+SM+'>'+ESC(D.name||'')+'</span>'+
+      '<br><span '+SM+'>'+ESC(mountLine(m))+'</span>'+
+      '<br><span '+SM+'>Carries '+(D.carry||0)+' lb unslowed, '+(D.maxLoad||0)+' lb at most, rider and gear counted.</span>'+
+      '<br><span '+SM+'>'+(war?'Fights at your order; never checks morale.':'Does not fight.')+(pn?' Panics '+pn+'% of the time at fire, sudden movement, loud noise or strange smells.':' Does not panic.')+'</span></span>'+
+      '<span class="pr">'+m.hp+' / '+m.hpMax+' hp</span><button class="buy" data-mloose="'+i+'">Turn loose</button></div>';});
+  if(isGM())h+='<div class="cat" style="color:var(--gm,#c9a0e8)">GM</div><div class="row"><span class="nm"><select id="gm-mount" aria-label="Kind of mount" style="font:inherit;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px">'+
+    Object.keys(MOUNT_BEAST).filter(k=>mountDef(k)).map(k=>'<option value="'+k+'">'+ESC(mountDef(k).name)+'</option>').join('')+'</select></span><button class="buy" id="gm-mount-go">Give this mount</button></div>';
+  return h+'<div '+SM+' style="font-size:13px;color:var(--tx3);margin-top:10px">Mounts wait outside when you go into a building or below ground. Riding, fighting from the saddle and loading a mount are still to come.</div>';
+}
 function shortTermStayBehind(){
   const stay=party().filter(m=>m.term==='short'&&aHp(m)>0);if(!stay.length)return;
   RET.members=party().filter(m=>!stay.includes(m));saveRet();placeParty();
@@ -2499,7 +2553,7 @@ const R9=window.ADNDRetinue;
 const retKey=c=>'gcc-retinue-'+c._id;
 let RET=null,TRAIL=[];
 function loadRet(){
-  RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};
+  RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};RET.mounts=RET.mounts||[];mountsFromGear();
   RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
 }
 function saveRet(){if(CUR&&RET)sj(retKey(CUR),RET);henchSoon();}
@@ -3354,13 +3408,16 @@ function inSettlement(){return !!(SCENES[SC]&&SCENES[SC].settlement);}
 function recruitLast(k){const R=RET.recruit;if(R.lastBy)return R.lastBy[k]!=null?R.lastBy[k]:null;return R.last!=null?R.last:null;}
 function companyWin(tab){
   if(!CUR||!RET)return;
-  const T=tab==='train'?'train':'hire',town=inSettlement(),ready=canTrain()||party().some(m=>m.kind==='henchman'&&canTrain(m.ch));
+  const T=tab==='train'?'train':tab==='mounts'?'mounts':'hire',town=inSettlement(),ready=canTrain()||party().some(m=>m.kind==='henchman'&&canTrain(m.ch));
   if(T!=='hire')HIRE_VIEW=null;
-  const tabs='<div class="win-tabs">'+[['hire','Hire'],['train','Training'+(ready?' ●':'')]].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
-  const body=T==='train'?(town?trainBody():'<div class="empty" style="padding:8px 0">Training needs a village or larger.</div>'):hireBody();
+  const tabs='<div class="win-tabs">'+[['hire','Hire'],['train','Training'+(ready?' ●':'')],['mounts','Mounts'+((RET.mounts||[]).length?' ('+RET.mounts.length+')':'')]].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const body=T==='mounts'?mountsBody():T==='train'?(town?trainBody():'<div class="empty" style="padding:8px 0">Training needs a village or larger.</div>'):hireBody();
   winShell('Your company',town?SCENES[SC].name:'Away from town',body,pursFoot(),tabs,520);bindClose();
   const re=()=>companyWin(T);
   win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>companyWin(b.dataset.tab));
+  win.querySelectorAll('[data-mname]').forEach(b=>b.onchange=()=>{const m=RET.mounts[+b.dataset.mname],v=b.value.trim();if(m&&v){m.name=v.slice(0,40);saveRet();}});
+  win.querySelectorAll('[data-mloose]').forEach(b=>b.onclick=()=>{const m=RET.mounts[+b.dataset.mloose];if(!m)return;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Really turn loose?';return;}RET.mounts.splice(+b.dataset.mloose,1);saveRet();logl('Turned '+ESC(m.name)+' loose.');re();});
+  {const g=win.querySelector('#gm-mount-go');if(g)g.onclick=()=>{const m=addMount(win.querySelector('#gm-mount').value);if(m){gmLog('gave a mount: '+ESC(m.name)+'.');re();}};}
   win.querySelectorAll('[data-train]').forEach(b=>b.onclick=()=>{const r=trainingRows()[+b.dataset.train];if(r){trainOne(r);re();}});
   win.querySelectorAll('[data-htrain]').forEach(b=>b.onclick=()=>{const [id,k]=b.dataset.htrain.split(':'),m=party().find(x=>x.id===id),r=m&&trainingRows(m.ch)[+k];if(r){trainOne(r,m.ch);re();}});
   if(T==='hire')bindHire(re);
@@ -3658,7 +3715,7 @@ function buyItem(it,p){
   {const cat=it.category,per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100,probe={name:it.name,qty:it.qty||1,weight:per,notes:cat};
    if((cat==='supply')&&!it.mount&&!it.vehicle&&!it.barding&&!isCont(probe)&&!looksWorn(CUR,probe)&&!isAmmoRow(probe)&&!stowSpot(CUR,probe)&&looseRows(CUR).length>=HANDS&&!looseRows(CUR).some(x=>x.name===it.name)){toast('Nothing you carry has room for it. Buy a sack or a pack first.');return;}}
   setPurse(CUR,ADNDPurse.deductGP(pu,cost).purse);
-  grantItem(CUR,it);
+  if(it.mount&&RET&&mountDef(it.id))addMount(it.id);else grantItem(CUR,it);
   saveChar(CUR);
   say('local','<div><b style="color:var(--npc)">'+ESC(p.npc||'Shopkeeper')+':</b> “'+ESC(it.name)+(it.sold?', '+ESC(it.sold):'')+' — '+ESC(price)+'. Good choice.”</div>');
   logl('Bought '+ESC(it.name)+(it.sold?' ('+ESC(it.sold)+')':'')+' for '+ESC(price)+'.');

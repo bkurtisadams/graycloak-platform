@@ -1,4 +1,5 @@
-// adnd-party.js v0.3.1 — 2026-12-07
+// adnd-party.js v0.3.2 — 2026-12-09
+// v0.3.2: a member's mounts are listed among his followers, one by one.
 // v0.3.1: setCard keeps the player the card already names (a GM refreshing a member's card no longer claims it).
 // v0.3.0: the campaign roster for invitations, a party's open invitations, clearing ready flags (leader), days rested.
 // v0.2.2: ready() also polls for the Firestore SDK (another script may have started loading it) and gives up after 15 s.
@@ -132,6 +133,7 @@ const ADNDParty = (function(){
       const c = cards[id], owner = firstName(c.name), groups = {};
       (c.followers || []).forEach(f => {
         if (f.kind === 'henchman'){ rows.push({ type: 'henchman', owner: id, name: f.name, role: f.role || '', hp: f.hp, hpMax: f.hpMax, count: 1, sub: 'Henchman of ' + owner }); return; }
+        if (f.kind === 'mount'){ rows.push({ type: 'mount', owner: id, name: f.name, role: f.role || 'Mount', roleLine: f.role || 'Mount', hp: f.hp, hpMax: f.hpMax, count: 1, sub: owner + '\u2019s mount' }); return; }
         const k = f.role || f.kind || 'Hireling';
         const g = groups[k] || (groups[k] = { type: 'hireling', owner: id, role: k, names: [], hp: 0, hpMax: 0, count: 0, wage: f.wage || '' });
         g.names.push(f.name); g.count++;
