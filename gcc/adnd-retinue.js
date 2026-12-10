@@ -1,4 +1,5 @@
-// adnd-retinue.js v0.3.0 - 2026-12-09
+// adnd-retinue.js v0.4.0 - 2026-12-10
+// v0.4.0: a soldier can be paid above the standard wage (good ×1½, very good ×2), which counts in loyalty (2.2.4 pay modifiers).
 // v0.3.0: quest helpers (farmhand, woodsman): lent for one quest, no wage, no share of treasure or experience.
 // v0.2.1: notes on what the offer does not yet model (magic items +15%, associates).
 // v0.2.0: alignment of hirelings and henchmen rolled on the DMG's NPC table (d10); hirelings' alignment counts in loyalty.
@@ -103,6 +104,9 @@
   const TRAINING_NAME = { untrained: 'Untrained', semi: 'Semi-trained', untested: 'Trained, but untested', trained: 'Trained', veteran: 'Veteran', elite: 'Elite', leader: 'Leader' };
   const PAY_MOD = { unpaid: -20, late: -15, verypoor: -10, poor: -5, standard: 0, good: 5, verygood: 10 };
   const PAY_NAME = { unpaid: 'Unpaid', late: 'Late', standard: 'Standard', good: 'Good', verygood: 'Very good' };
+  // GM number: what "good" and "very good" pay cost, as multiples of the Table 2.2.2B wage
+  const PAY_RATE = { standard: 1, good: 1.5, verygood: 2 };
+  function wageOf(m) { const S = SOLDIERS[m.type]; return S ? Math.round(S.wage * (PAY_RATE[m.pay] || 1)) : 0; }
   function serviceMod(mins) {
     if (mins < MONTH) return [-5, '0–1 month']; const y = mins / YEAR;
     if (y < 1) return [0, 'under a year']; if (y < 2) return [5, '1–2 years']; if (y < 3) return [10, '2–3 years'];
@@ -141,7 +145,7 @@
   function payStatus(m, nowAbs) {
     if (m.paidUntil != null && nowAbs >= m.paidUntil + MONTH) return 'unpaid';
     if ((+m.owedSp || 0) > 0 || (m.paidUntil != null && nowAbs >= m.paidUntil)) return 'late';
-    return 'standard';
+    return m.kind === 'soldier' && (m.pay === 'good' || m.pay === 'verygood') ? m.pay : 'standard';
   }
 
   // ── shares (GMG ch. 2 intro "Math Tip"): 4 per character, 2 per henchman, 1 per hireling; XP the same ──
@@ -285,5 +289,5 @@
 
   window.ADNDRetinue = { STANDARD, SOLDIERS, METHODS, DAY, MONTH, YEAR, ALIGN_NAME, CLASS_LABEL,
     makeHireling, makeSoldier, villageSoldiers, rollApplicant, offerChance, recruitPercent, kitFor, makeHenchman,
-    loyalty, loyaltyWord, payStatus, shareOf, nameFor, alignCode, alignRelation, rollAlignment, rollDice, trainingOf };
+    loyalty, loyaltyWord, payStatus, PAY_RATE, PAY_NAME, wageOf, shareOf, nameFor, alignCode, alignRelation, rollAlignment, rollDice, trainingOf };
 })();

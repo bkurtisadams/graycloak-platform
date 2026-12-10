@@ -1,4 +1,4 @@
-// adnd-create.js v0.1.3 — 2026-12-09 (class alignments from the OSRIC 3.0 Player Guide; thieves may be neutral good; starting gear is packed)
+// adnd-create.js v0.1.4 — 2026-12-10 (the Charisma note shows the loyalty adjustment, and the scores step says what it is for)
 // Character creation as a screen of the game (adnd-game.html), built from the GM-approved mockup: five steps —
 // scores, race and class, details, outfit, review — with the character taking shape in a card on the right.
 // Rules: OSRIC 3.0 through adnd-chargen.js; the outfit is Hommlet's own smith and trader stock at their prices.
@@ -92,7 +92,7 @@
     if (a === 'wis') { const n = v >= 18 ? 4 : v >= 17 ? 3 : v >= 16 ? 2 : v >= 15 ? 1 : v <= 3 ? -3 : v === 4 ? -2 : v <= 7 ? -1 : 0; return n ? (n > 0 ? '+' : '') + n + ' on saves against mind magic' : 'no adjustment'; }
     if (a === 'dex') { const n = dexAC(v); return n ? 'armour class ' + (n < 0 ? Math.abs(n) + ' better' : n + ' worse') : 'no adjustment'; }
     if (a === 'con') { let n = 0; try { n = CG().conHpBonus(v) || 0; } catch (e) {} return n ? (n > 0 ? '+' : '') + n + ' hit point' + (Math.abs(n) === 1 ? '' : 's') + ' a die' : 'no adjustment'; }
-    const h = v >= 18 ? 15 : v === 17 ? 10 : v === 16 ? 8 : v === 15 ? 7 : v === 14 ? 6 : v >= 12 ? 5 : v >= 9 ? 4 : v >= 7 ? 3 : v >= 5 ? 2 : 1; return h + ' henchmen at most';
+    const h = v >= 18 ? 15 : v === 17 ? 10 : v === 16 ? 8 : v === 15 ? 7 : v === 14 ? 6 : v >= 12 ? 5 : v >= 9 ? 4 : v >= 7 ? 3 : v >= 5 ? 2 : 1; let la = 0; try { if (typeof RULES !== 'undefined' && RULES) la = RULES.getCharismaDisplayProfile(v).loyaltyAdjustment || 0; } catch (e) {} return h + ' henchmen at most, their loyalty ' + (la > 0 ? '+' : la < 0 ? '−' : '') + Math.abs(la);
   }
   // The first spellbook (OSRIC 3.0 1.3.5.2 / 1.3.6.2): two rolled, the rest chosen here.
   function bookFor(cs) {
@@ -133,7 +133,7 @@
         + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label for="cc-mode" class="cc-mu">Method</label><select id="cc-mode" class="cc-bt" style="min-width:300px">' + MODES.map(x => '<option value="' + x[0] + '"' + (x[0] === S.mode ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select><button type="button" class="cc-bt" id="cc-roll">Roll again</button><span class="cc-mu">Rolled: ' + S.pool.join(' · ') + '</span></div>'
         + '<div class="cc-g" style="grid-template-columns:repeat(6,minmax(0,1fr));gap:10px">' + AB.map(a => '<button type="button" class="cc-ch cc-slot on' + (S.pick === a ? ' pick' : '') + '" data-ab="' + a + '"' + (S.arrange ? ' draggable="true"' : '') + '><span class="cc-sc">' + AB_NAME[a] + '</span><span class="v">' + sc[a] + '</span><span class="n">' + esc(noteFor(a, sc[a], null)) + '</span></button>').join('') + '</div>'
         + '<span class="cc-sc" style="margin-top:4px">WHAT THESE SCORES OPEN</span><div class="cc-g" style="grid-template-columns:repeat(5,minmax(0,1fr))">' + CLASSES.map(c => { const n = needs(c, sc); return '<div class="cc-ch cc-opt ' + (n ? 'off' : 'on') + '"><b>' + title(c) + '</b><span>' + (n ? 'Needs ' + n : 'Open') + '</span></div>'; }).join('') + '</div>'
-        + '<span class="cc-mu">A closed class says which score keeps it closed, so you can see what a swap would buy. Race and age can still shift a score at the next step.</span>';
+        + '<span class="cc-mu">A closed class says which score keeps it closed, so you can see what a swap would buy. Race and age can still shift a score at the next step.<br>Charisma is added to the loyalty of every man you hire, and loyalty is what they roll against to stand or run in a fight. It matters most to a character who adventures without other players.</span>';
       hint = S.arrange ? 'Drag one ability onto another to swap their scores, or click one and then the other. Nothing is final until you continue.' : 'This method keeps the scores in the order rolled.';
     } else if (S.step === 1) {
       const racesH = RACES.map(r => { const need = shortfall(r), adj = CG().RACIAL_ADJ[r] || {}, at = Object.keys(adj).map(a => (adj[a] > 0 ? '+' : '−') + Math.abs(adj[a]) + ' ' + title(a)).join(', ') || 'No adjustments'; return opt(need ? 'off' : r === S.race ? 'on' : '', title(r), need ? 'Closed: needs ' + need : at, need ? 'disabled' : 'data-race="' + r + '"'); }).join('');
