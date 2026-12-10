@@ -1,4 +1,5 @@
-// adnd-charwin.js v0.4.0 — 2026-12-10 (one window for anyone: the company strip on every tab, a follower's Sheet, and a Spells tab that casts on the marked target; mockup "Character window for anyone in the company", boards 1, 3 and 4)
+// adnd-charwin.js v0.4.1 — 2026-12-10 (the Spells tab in a fight: the declared spell is cast from it on its caster's turn; the rest read "not declared this round")
+// v0.4.0 — 2026-12-10 (one window for anyone: the company strip on every tab, a follower's Sheet, and a Spells tab that casts on the marked target; mockup "Character window for anyone in the company", boards 1, 3 and 4)
 // v0.3.0 — 2026-12-10 (the company strip: porters, henchmen and mounts carry things; a follower's own page; from the mockup "Company inventories and the map's company panel")
 // v0.2.1 — 2026-12-10 (the Carried pill opens Equipped / Carried / Not carried; rows and containers drag onto bands or back onto you)
 // v0.2.0 — 2026-12-10 (Gear tab in the ARS pattern: carried, magic and known columns, container bands, tick boxes, item window; no paper doll)
@@ -71,7 +72,8 @@ function spellsTab(c,w){
   try{if(w===ME0)ensurePcBook(CUR);else ensureHenchSpells(w);}catch(e){}
   const why=canCastOoc(w),t=tgtW(),folk=[['pc',CUR.characterName||'You',curHp(),+CUR.hpMax||0]].concat(party().filter(x=>okPos(x)&&!x.dead).map(x=>[String(x.id),x.name,aHp(x),aMax(x)]));
   let b='';
-  if(CB)b+='<div class="note" style="margin:8px 0 0">In a fight a spell is declared before initiative and cast on its caster’s turn, from the fight’s own controls.</div>';
+  const dc=CB?declOf(w):null,due=CB&&actorNow()===w,tnm=x=>!x||x===w?'':' on '+(x===ME0?firstName():x.gid!=null?'the '+String(x.name).toLowerCase():aFirst(x));
+  if(CB)b+='<div class="note" style="margin:8px 0 0">'+(CB.phase==='declare'?'Declarations: choose in the panel at the foot of the map. A spell is named before the initiative roll.':dc&&dc.k==='cast'?ESC(nm)+' declared '+ESC(dc.I.name)+ESC(tnm(dc.tgt))+' before initiative. That is the one spell '+(w===ME0?'you':w.sex==='female'?'she':'he')+' can cast this round, and there is no moving and casting in one round.':ESC(nm)+' declared no spell this round, so none can be cast.')+'</div>';
   else if(why)b+='<div class="note" style="margin:8px 0 0">'+ESC(why)+' No spells can be cast.</div>';
   casterClasses(ch).forEach(x=>x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;
     b+=cat(ESC(CLS_LABEL[x.cls])+' · level '+lv+' · '+memUsed(ch,x.cls,lv)+' of '+n+' memorized');
@@ -80,7 +82,12 @@ function spellsTab(c,w){
     mem.forEach(e=>{const I=spellInfo(ch,e),k=ch.spells.indexOf(e),rd=left(e)+' of '+e.qty+' ready';
       if(left(e)<=0){b+=row(ESC(I.name),rd,'',tag('spent','var(--tx3)'),true);return;}
       if(!I.impl){b+=row(ESC(I.name),rd,'',tag('not in the game yet','#e8826a'),true);return;}
-      if(!I.impl.ooc||CB){b+=row(ESC(I.name),rd,'',tag(CB?'declare it before initiative':'only in a fight','var(--gold)'));return;}
+      if(CB){const mine=dc&&dc.k==='cast'&&dc.e===e;
+        if(!mine){b+=row(ESC(I.name),rd,'',tag(CB.phase==='declare'?'declare it below':'not declared this round','var(--tx3)'));return;}
+        const pend=(CB.pending||[]).find(p=>p.w===w&&p.e===e&&!p.lost),ok=dc.tgt===w||aimOk({w,I:dc.I},dc.tgt,true);
+        b+=row(ESC(I.name),rd,dc.lost?'Lost: struck before it went off.':pend?'Being cast'+ESC(tnm(pend.tgt))+'. Goes off '+(pend.round>CB.round?'in round '+pend.round+', segment '+pend.done:'on segment '+pend.done)+'.':dc.begun?'Cast this round.':'Declared'+ESC(tnm(dc.tgt))+'.',
+          dc.lost?tag('lost','var(--foe)'):dc.begun?tag(pend?'casting':'cast','#c7b3ee'):tag(ok?'in reach':'out of reach',ok?'var(--good)':'var(--foe)')+(due?'<button type="button" class="buy" id="sp-decl" style="min-height:36px;padding:6px 16px">Cast'+ESC(tnm(dc.tgt))+'</button>':tag('wait for '+(w===ME0?'your':w.sex==='female'?'her':'his')+' turn','var(--tx3)')));return;}
+      if(!I.impl.ooc){b+=row(ESC(I.name),rd,'',tag('only in a fight','var(--gold)'));return;}
       const ally=I.impl.aim==='ally',sel=ally?'<label style="font-size:13px;color:var(--tx3)">on <select class="gr-in" data-spon="'+k+'" aria-label="Whom">'+(t?'':'<option value="">choose…</option>')+folk.map(f=>'<option value="'+ESC(f[0])+'"'+(TGTID===f[0]?' selected':'')+'>'+ESC(f[1].split(' ')[0])+' · '+f[2]+' / '+f[3]+'</option>').join('')+'</select></label>':'';
       b+=row(ESC(I.name),rd,ally?(t?'On '+ESC(nameOfW(t))+', the marked target. ':'')+'Takes a minute.':'Takes a minute.',why?tag(ESC(why.replace(/\.$/,'')),'var(--tx3)'):sel+'<button type="button" class="buy" data-spgo="'+k+'" style="min-height:36px;padding:6px 16px">Cast</button>');});}));
   if(!casterClasses(ch).length)b+='<div style="font-size:14px;color:var(--tx3);padding:10px 0 0">'+ESC(nm)+' memorizes no spells.</div>';
@@ -96,6 +103,7 @@ function spellsBind(w){
   win.querySelectorAll('[data-spgo]').forEach(b=>b.onclick=()=>{const k=+b.dataset.spgo,e=ch.spells[k];if(!e)return;const I=spellInfo(ch,e),s=win.querySelector('[data-spon="'+k+'"]'),t=s&&s.value?whoById(s.value):null;
     if(s&&!t){toast('Choose whom it is cast on.');return;}castFrom(w,{e,I},t);hud();re();});
   const c=$('sp-choose');if(c)c.onclick=()=>spellsWin(w===ME0?'pc':w.id);
+  const dg=$('sp-decl');if(dg)dg.onclick=()=>{closeWin();castDeclared(w);};
   const t=$('sp-tend');if(t)t.onclick=()=>tendWin();
 }
 // ── Sheet ──

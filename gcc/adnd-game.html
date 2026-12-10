@@ -112,6 +112,15 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 #minimap{position:absolute;right:16px;top:16px;width:160px;height:160px;border-radius:50%;border:3px solid var(--brd);box-shadow:0 4px 14px rgba(0,0,0,.6);cursor:pointer}
 .mm-cap{position:absolute;right:16px;top:184px;width:166px;text-align:center;font-size:12px;color:#d8caa9}
 .mm-cap span{background:rgba(0,0,0,.6);padding:2px 8px;border-radius:2px}
+.rail{display:flex;align-items:flex-start;gap:14px}.rail .rt{display:flex;flex-direction:column;min-width:150px}.rail .rt b{font-family:Cinzel,serif;font-size:14px;letter-spacing:1px;color:#f4ead2}.rail .rt span{font-size:12px;color:var(--tx3);white-space:normal}
+.rail .rc{display:flex;flex-direction:column;align-items:center;gap:2px;width:58px}.rail .rn{width:34px;height:22px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-size:13px;border-radius:3px;border:1px solid var(--brd2);color:var(--tx3)}
+.rail .rn.on{border:2px solid #f4ead2;color:#f4ead2;font-weight:700;background:#3a2c1a}.rail .rm{display:flex;flex-direction:column;align-items:center;min-height:24px;font-size:11px;line-height:1.1;white-space:nowrap}
+.trk-h{font-family:'Alegreya SC',serif;letter-spacing:1.5px;font-size:12px;padding:8px 0 3px}
+.trk{font:inherit;display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;width:100%;box-sizing:border-box;text-align:left;background:transparent;border:1px solid transparent;border-bottom-color:var(--brd3);border-radius:3px;padding:4px 6px;min-height:42px;color:var(--tx);cursor:pointer}
+.trk.act{background:rgba(226,180,92,.12);border-color:var(--gold)}.trk.look{border:2px solid #8fb8e8}.trk.dim{opacity:.55}.trk i{width:26px;height:26px;border-radius:50%;border:2px solid #7fc4c0;background:#3a2c1a;display:flex;align-items:center;justify-content:center;font-family:Cinzel,serif;font-style:normal;font-size:13px;color:#7fc4c0}
+.trk b{font-size:14px}.trk small{display:block;font-size:12px;color:var(--tx2);white-space:normal}.trk .st{font-size:12px;white-space:nowrap}
+.selrow .go{font:inherit;font-size:15px;font-weight:700;color:#1b140c;background:var(--gold);border:1px solid #f6dca0;border-radius:3px;padding:0 14px;min-height:44px;cursor:pointer}.selrow .gs{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:12px}
+.selchip.look{border-color:#8fb8e8}.selchip.look .l{color:#8fb8e8}
 .selrow{position:absolute;right:16px;bottom:14px;display:flex;align-items:stretch;gap:6px;z-index:4}
 .selchip{font:inherit;text-align:left;display:flex;flex-direction:column;justify-content:center;border:1px solid var(--gold);border-radius:4px;background:rgba(20,15,10,.94);padding:4px 12px;min-width:210px;color:var(--tx);cursor:pointer}
 .selchip .l{font-family:'Alegreya SC',serif;font-size:11px;letter-spacing:1.5px;color:var(--gold)}.selchip b{font-size:15px}.selchip .s{font-size:12px;color:var(--tx2)}
@@ -344,6 +353,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.42.0: a fight shows who and when (mockup boards 5-7): a 1-10 segment rail across the top with each side's segment,
+//          held and second attacks, and a mark where a pending spell goes off; a tracker in the side panel listing both
+//          sides with Acting / Done / Casting / Holding and why a spell was lost; within your side's segment you take
+//          your own in any order by clicking a henchman's token or row before the one acting has done anything; any
+//          sheet opens during a fight (a blue ring marks who you are looking at); a declared spell is cast from the
+//          strip or the Spells tab on its caster's turn.
 // v0.41.0: select who acts and mark a target, outside a fight (mockup "Character window for anyone in the company",
 //          board 4): a click on one of your own selects it (gold ring), a double-click opens its sheet; a right-click,
 //          T over a token, or Target then a click marks the target (red corners). The strip at the foot of the map
@@ -589,7 +604,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.41.0';
+window.GCC_VERSION='adnd-game v0.42.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1270,9 +1285,7 @@ function hud(){
   $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':recovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(CUR.recoverUntil)))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
   const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();famBtn();
-  if(CB){$('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">PARTY</span><br><span style="color:var(--gold)">●</span> '+ESC((c.characterName||'You').split(' ')[0])+' '+hp+'/'+(c.hpMax||'—')+(CB.pcOut?' <span style="color:var(--foe);font-size:12px">down</span>':'')+famLine()+partyHud()+'<br><span style="font-size:12px;color:var(--tx4)">Foes: '+ESC(CB.foes.filter(f=>!f.dead&&!f.fled).length)+' standing</span>'+
-    (party().some(m=>m.kind==='henchman')?'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Let the game run my henchmen</label>':'');
-    {const b=$('autoh');if(b)b.onchange=()=>setAutoHench(b.checked);}renderTarget();return;}
+  if(CB){trackerHud();renderTarget();return;}
   $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span data-selid="pc" class="hsel'+(SELID==='pc'&&party().length?' on':'')+'"><span style="color:var(--gold)">●</span> You</span>'+(TGTID==='pc'?' <span class="htag">target</span>':'')+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?'<br><span class="sc" style="font-size:12px;color:var(--tx3)">YOUR COMPANY</span>'+partyHud()+'<br><label style="font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC 1.6.11.2: three abreast in 10 ft, if their weapons leave room. Otherwise the company follows in single file."><input type="checkbox" id="bline"'+(RET&&RET.line?' checked':'')+' style="vertical-align:-2px"> March in a battle line</label>':'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
   {const b=$('bline');if(b)b.onchange=()=>setLine(b.checked);}
   $('here').querySelectorAll('[data-selid]').forEach(el=>{el.onclick=()=>setSel(el.dataset.selid);el.ondblclick=()=>sheetFor(el.dataset.selid);el.oncontextmenu=e=>{e.preventDefault();setTgt(TGTID===el.dataset.selid?null:el.dataset.selid);};});
@@ -1385,7 +1398,7 @@ cv.addEventListener('mousedown',e=>{if(e.button===2){drag={x:e.clientX,y:e.clien
 cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();HOVER=s2w(e.clientX-r.left,e.clientY-r.top);});
 window.addEventListener('mousemove',e=>{if(!drag)return;if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)drag.moved=true;else return;const z=PX*cam.z;cam.x=drag.cx-(e.clientX-drag.x)/z;cam.y=drag.cy-(e.clientY-drag.y)/z;draw();});
 window.addEventListener('mouseup',e=>{const d=drag;drag=null;if(!d||d.moved||e.button!==2||!S||CB)return;follow=d.f;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));});
-cv.addEventListener('dblclick',e=>{if(!S||CB)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w){setSel(idOfW(w));sheetFor(idOfW(w));}});
+cv.addEventListener('dblclick',e=>{if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w){if(!CB)setSel(idOfW(w));sheetFor(idOfW(w));}});
 cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(SC==='road'?.22:.45,Math.min(1.8,cam.z*(e.deltaY<0?1.12:1/1.12)));draw();},{passive:false});
 cv.addEventListener('click',e=>{
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
@@ -1939,7 +1952,7 @@ function nextSurpriseSeg(){
   if(!CB||endCheck())return;CB.sseg++;
   const s=CB.sseg,pcCan=s>CB.sur.pc,foeCan=s>CB.sur.foe,alCan=CB.allies.some(a=>allyUp(a)&&s>surOf(a));
   if(s>(CB.surMax!=null?CB.surMax:Math.max(CB.sur.pc,CB.sur.foe))){CB.inSurprise=false;newRound();return;}
-  addMinutes(CUR,.1);CB.acted=new Set();CB.moved=0;CB.threw=false;CB.cap=null;CB.pcDone=false;CB.seg=s;
+  addMinutes(CUR,.1);CB.went=new Set();CB.acted=new Set();CB.moved=0;CB.threw=false;CB.cap=null;CB.pcDone=false;CB.seg=s;
   sys('Surprise segment '+s+': '+((pcCan||alCan)&&foeCan?'both sides act.':pcCan?'you act; they are still caught flat-footed.':alCan?'the quick ones of your company act; you are still caught flat-footed.':foeCan?'they act; you are still caught flat-footed.':'no one has recovered yet.'));
   renderInit();
   const foesGo=()=>{if(foeCan)foesAct(CB.foes.filter(fighting),nextSurpriseSeg,true);else nextSurpriseSeg();};
@@ -2020,7 +2033,7 @@ function newRound(){
   if(!CB||endCheck())return;
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
-  CB.round++;CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
+  CB.round++;LOOKID=null;CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
   bleedRound();if(endCheck())return;
   CB.moved=0;CB.threw=false;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
@@ -2050,7 +2063,7 @@ function rollInit(){
 function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
-  const st=CB.order[i];resolvePending(st.pc&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
+  const st=CB.order[i];resolvePending(st.pc&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.went=new Set();CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
   if(st.allies){if(CB.pcOut){runOrder(i+1);return;}alliesAct(false,()=>runOrder(i+1));return;}
   if(st.pc&&st.mac===2){
     if(!CB.macStruck||CB.heroicDone||CB.pcOut||curHp()<=0){runOrder(i+1);return;}
@@ -2065,7 +2078,7 @@ function playerTurn(surprise){
   if(!CB)return;if(endCheck())return;
   if(CB.pcDone||CB.pcOut){const go=CB.after;CB.after=null;go&&setTimeout(go,CB.pcOut?150:0);return;}   // already struck (against a charge), or down
   if(casting(ME0)){logl('You are still casting.');const go=CB.after;CB.after=null;go&&setTimeout(go,150);return;}
-  CB.phase='pc';CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
+  CB.phase='pc';LOOKID=null;CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();
   $('hint').textContent=declHint(declOf(ME0));
 }
@@ -2231,7 +2244,7 @@ function pcAC(opt){
 // 1.6.3.5 unhelmed: off until the shops sell helmets (every character would be bare-headed otherwise)
 function unhelmed(){return false;}
 function foeAttack(f,o){
-  o=o||{};
+  o=o||{};if(CB)CB.striker=f.name;
   f.M.attacks.forEach(a=>{
     if(!CB||curHp()<=0||f.fled)return;
     let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:o.rear}),'melee'),head=false;const pf=pfeMod(ME0,f);
@@ -2294,6 +2307,7 @@ function combatMoveTo(tx,ty){
 }
 function combatClick(x,y){
   if(CB.aim){aimClick(x,y);return;}
+  {const w=whoAt(x,y);if(w&&ownClick(w))return;}
   if(HT()){henchClick(x,y);return;}
   const f=foeAt(x,y);
   if(f){CB.target=f;renderTarget();draw();if(CB.phase==='pc'&&!CB.heroicOnly)pcAttack(f);else if(CB.phase!=='pc')toast('Target: '+f.name+'. Wait for your turn.');return;}
@@ -2541,16 +2555,25 @@ function endCombat(){if(!CB)return;try{localStorage.removeItem(fightKey());}catc
   if(window.ADNDQuests)ADNDQuests.tick();
   if(SC==='road'&&window.ADNDRoad)setTimeout(()=>ADNDRoad.afterCombat(),300);}
 // ── combat display ──
+function railMarks(){
+  const M={},add=(g,t,c)=>{if(g>=1&&g<=10)(M[g]=M[g]||[]).push([t,c]);},I=CB.init||{},you=firstName();
+  if(CB.phase==='declare'||!(+I.pcSeg>0))return M;
+  if(I.mac){add(1,you,'#e2b45c');add(10,you,'#e2b45c');if(CB.allies.some(allyUp))add(I.pcSeg,'your side','#7fc4c0');}else add(I.pcSeg,'your side','#7fc4c0');
+  (CB.order||[]).forEach(o=>{if(o.pc&&o.held)add(o.seg,you+' holds','#e2b45c');else if(o.pc&&o.heroic)add(1,you,'#e2b45c');else if(o.foes&&o.seg!==I.foeSeg)add(o.seg,'their slow','#e8826a');});
+  add(I.foeSeg,'their side','#e8826a');
+  (CB.pending||[]).forEach(p=>{if(!p.lost&&p.round===CB.round)add(p.done,'◆ '+String(p.I.name).split(' ')[0].toLowerCase(),'#c7b3ee');});
+  return M;
+}
 function renderInit(){
   if(!CB){$('initbar').classList.remove('on');return;}
-  const me='<span class="chip me">'+ESC((CUR.characterName||'?').charAt(0))+'</span>'+CB.allies.filter(allyUp).slice(0,5).map(a=>'<span class="chip" style="border-color:#9fd0a8;color:#d6e6c8;background:#25382a">'+ESC(a.name.charAt(0))+'</span>').join(''),fs=CB.foes.filter(fighting).slice(0,6).map(f=>'<span class="chip">'+ESC(f.name.charAt(0))+'</span>').join(''),arr='<span style="color:#6b5a3c;padding:0 2px">›</span>';
-  const mine=CB.phase==='pc'||CB.phase==='moving';
-  let head,info,order;
-  if(CB.inSurprise){head='Surprise · segment '+CB.sseg;info='You surprised '+CB.sur.pc+' · '+ESC(CB.group.name)+' '+CB.sur.foe;order=CB.sseg>CB.sur.pc?me+(CB.sseg>CB.sur.foe?arr+fs:''):fs;}
-  else{const I=CB.init||{};head='Round '+CB.round;info='Segments: <b style="color:var(--gold)">you '+(I.mac?'1 & 10':I.pcSeg)+'</b> · '+ESC(CB.group.name)+' '+I.foeSeg;order=(I.mac?me+arr+fs+arr+me:I.pcSeg<=I.foeSeg?me+arr+fs:fs+arr+me);}
-  $('initbar').innerHTML='<span class="cz" style="font-weight:700;font-size:14px;color:#f4ead2">'+head+'</span><span class="sep"></span>'+
-    '<span style="font-size:13px;color:var(--tx2)">'+info+'</span><span class="sep"></span>'+
-    '<span style="display:flex;gap:5px;align-items:center">'+order+'</span><span style="font-size:13px;color:#f4ead2;font-weight:700;margin-left:4px">'+(HT()?ESC(aFirst(HT().a))+'’s turn':CB.phase==='declare'?'Declarations':CB.pcOut?'Your company fights on':mine?'Your turn':CB.phase==='allies'?'Your company':'Their turn')+(CB.seg&&!CB.inSurprise?' · segment '+CB.seg:'')+'</span>';
+  const mine=CB.phase==='pc'||CB.phase==='moving',I=CB.init||{};
+  const turn=HT()?ESC(aFirst(HT().a))+'’s turn':CB.phase==='declare'?'Declarations':CB.pcOut?'Your company fights on':mine?'Your turn':CB.phase==='allies'?'Your company':'Their turn';
+  if(CB.inSurprise){
+    $('initbar').innerHTML='<div class="rail"><div class="rt"><b>Surprise · segment '+CB.sseg+'</b><span>You are surprised for '+CB.sur.pc+' · '+ESC(CB.group.name)+' for '+CB.sur.foe+'</span></div><span style="font-size:13px;color:#f4ead2;font-weight:700">'+turn+'</span></div>';
+    $('initbar').classList.add('on');return;}
+  const M=railMarks(),dec=CB.phase==='declare',cur=dec?0:+CB.seg||0;let cells='';
+  for(let g=1;g<=10;g++)cells+='<div class="rc"><div class="rn'+(g===cur?' on':'')+'">'+g+'</div><div class="rm">'+(M[g]||[]).map(m=>'<span style="color:'+m[1]+'">'+ESC(m[0])+'</span>').join('')+'</div></div>';
+  $('initbar').innerHTML='<div class="rail"><div class="rt"><b>Round '+CB.round+(dec?' · Declarations':'')+'</b><span>'+(dec?'not yet rolled':turn+(cur?' · segment '+cur:''))+'</span></div><div style="display:flex">'+cells+'</div></div>';
   $('initbar').classList.add('on');
 }
 function renderHenchTarget(f,el){
@@ -2610,7 +2633,7 @@ function barState(){
   const my=CB&&(CB.phase==='pc'||CB.phase==='hench');
   document.querySelectorAll('[data-cact]').forEach(b=>{const t={flee:HT()?'Fall back':'Flee',end:HT()?'Hold':'End turn'}[b.dataset.cact];if(t){const n=[...b.childNodes].reverse().find(x=>x.nodeType===3&&x.textContent.trim());if(n)n.textContent=n.textContent.replace(/(Fall back|Flee|End turn|Hold)/,t);}});
   document.querySelectorAll('[data-cact]').forEach(b=>{b.disabled=!my&&b.dataset.cact!=='use'&&b.dataset.cact!=='switch';b.classList.toggle('lit',my&&(b.dataset.cact==='attack'?!!CB.target&&!barDecl():b.dataset.cact==='cast'&&barDecl()==='cast'));b.classList.toggle('go',my&&b.dataset.cact==='attack'&&!!CB.target&&!barDecl());});
-  if(CB)renderInit();
+  if(CB){renderInit();trackerHud();}
 }
 $('abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-cact]');if(!b||!CB)return;const a=b.dataset.cact;
@@ -2929,9 +2952,9 @@ function henchThrow(f){
 function alliesAct(surprise,done){
   if(!CB)return;const L=CB.allies.filter(allyUp);let i=0;
   const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){draw();done();return;}
-    const a=L[i++];if(!allyUp(a)||(surprise&&CB.inSurprise&&CB.sseg<=surOf(a))){next();return;}
+    const a=L[i++];if(!allyUp(a)||(CB.went&&CB.went.has(a))||(surprise&&CB.inSurprise&&CB.sseg<=surOf(a))){next();return;}
     if(commanded(a)&&CB.foes.some(fighting)){henchTurn(a,surprise,()=>{hud();draw();setTimeout(next,200);});return;}
-    allyAct(a,surprise);hud();draw();setTimeout(next,320);};
+    allyAct(a,surprise);if(CB&&CB.went)CB.went.add(a);hud();draw();setTimeout(next,320);};
   next();
 }
 // ── henchmen under your command (GMG 2.2.3: the player runs henchmen; hirelings are the game's) ──
@@ -2940,14 +2963,14 @@ function commanded(a){return a.kind==='henchman'&&!a.routing&&!(RET&&RET.autoHen
 const HT=()=>CB&&CB.hturn;
 function henchTurn(a,surprise,done){
   if(casting(a)){line(allyName(a)+' is still casting.');done();return;}
-  CB.hturn={a,surprise,done,moved:0};CB.phase='hench';
+  CB.hturn={a,surprise,done,moved:0};CB.phase='hench';LOOKID=null;
   if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(f=>fighting(f)&&canSee(f.x,f.y)))||nearestFoe();
   follow=false;cam.x=a.x;cam.y=a.y;
   $('hint').textContent=aFirst(a)+'’s turn · click a foe to attack · click a square to move · Space holds';
   renderWield();renderInit();renderTarget();barState();draw();
 }
 function henchEnd(){
-  const h=HT();if(!h)return;CB.hturn=null;CB.phase='allies';toggleWpick(false);saveRet();
+  const h=HT();if(!h)return;CB.hturn=null;if(CB.went)CB.went.add(h.a);LOOKID=null;CB.phase='allies';toggleWpick(false);saveRet();
   $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';
   follow=true;renderWield();renderInit();renderTarget();barState();hud();draw();
   if(endCheck())return;h.done();
@@ -4364,7 +4387,7 @@ function beginCast(w,e,tgt,word){
   wEnd(w);
 }
 function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost)resolveSpell(p);});}
-function disruptCast(w){if(!CB)return;{const dc=declOf(w);if(dc&&dc.k==='cast'&&!dc.begun&&!dc.lost){dc.lost=true;dc.e.cast=(+dc.e.cast||0)+1;line(wTag(w)+' is struck before the casting — the <b>'+ESC(dc.I.name)+'</b> spell is lost.');}}if(!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost){p.lost=true;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}
+function disruptCast(w){if(!CB)return;{const dc=declOf(w);if(dc&&dc.k==='cast'&&!dc.begun&&!dc.lost){dc.lost=true;dc.lostBy=CB.striker||'';dc.lostSeg=CB.seg||0;dc.e.cast=(+dc.e.cast||0)+1;line(wTag(w)+' is struck before the casting — the <b>'+ESC(dc.I.name)+'</b> spell is lost.');}}if(!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost){p.lost=true;p.lostBy=CB.striker||'';p.lostSeg=CB.seg||0;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}
 function resolveSpell(P){
   const w=P.w,I=P.I,k=nkey(I.name),L=I.L,t=P.tgt;
   if(w===ME0?(curHp()<=0||CB.pcOut):!allyUp(w)){line(wTag(w)+'’s <b>'+ESC(I.name)+'</b> spell is lost.');return;}
@@ -4665,7 +4688,84 @@ function tendWin(){
       logl((x.k.w===ME0?'You lay':ESC(x.k.name)+' lays')+' hands on '+(f.w===x.k.w?(x.k.w===ME0?'yourself':'himself'):ESC(f.name))+': +'+(now-was)+' hit points ('+was+' → '+now+').');addMinutes(CUR,1);}
     hud();tendWin();});
 }
-let CAST_MSG='';
+let CAST_MSG='',LOOKID=null;
+// ── a fight: who is due, who is done, and taking your own in any order ──
+function actorNow(){return !CB?null:HT()?HT().a:CB.phase==='pc'||CB.phase==='moving'?ME0:null;}
+function noSwitch(a){
+  if(!CB||!a||a===ME0)return 'no';const n=aFirst(a);
+  if(HT()&&HT().a===a)return 'no';
+  if(!allyUp(a))return n+' is out of the fight.';if(a.routing)return n+' has broken and is running.';if(!commanded(a))return n+' acts by '+(a.sex==='female'?'herself':'himself')+'.';
+  if(CB.went&&CB.went.has(a))return n+' has acted this round.';if(casting(a))return n+' is still casting.';
+  if(CB.inSurprise&&CB.sseg<=surOf(a))return n+' is still surprised.';
+  if(CB.aim)return 'Finish choosing a target first.';
+  if(CB.phase==='pc')return CB.moved||CB.threw?'Finish your own turn first.':CB.heroicOnly||CB.mac2||CB.held||(CB.init&&CB.init.mac)?'This segment is yours alone.':'';
+  if(CB.phase==='hench')return HT().moved?'Finish '+aFirst(HT().a)+'’s turn first.':'';
+  return 'It is not your side’s turn.';
+}
+// take this henchman's turn now; whoever was due comes back afterwards
+function actAs(a){
+  const why=noSwitch(a);if(why){if(why!=='no'&&(CB.phase==='pc'||CB.phase==='hench'))toast(why);return false;}
+  if(CB.phase==='pc'){const sur=!!CB.inSurprise;henchTurn(a,sur,()=>{hud();draw();playerTurn(sur);});}
+  else{const p=HT();CB.hturn=null;henchTurn(a,p.surprise,()=>{hud();draw();henchTurn(p.a,p.surprise,p.done);});}
+  hud();return true;
+}
+function ownClick(w){
+  if(w===ME0){if(curHp()<=0||CB.pcOut)return false;if(CB.phase==='pc'||CB.phase==='moving'){if(LOOKID){LOOKID=null;hud();draw();}return false;}LOOKID='pc';hud();draw();return true;}
+  if(!allyUp(w))return false;
+  if(HT()&&HT().a===w){if(LOOKID){LOOKID=null;hud();draw();}return true;}
+  if(actAs(w))return true;
+  LOOKID=String(w.id);hud();draw();return true;
+}
+function trkInfo(w){
+  const you=w===ME0,dc=declOf(w),pend=(CB.pending||[]).find(p=>p.w===w&&!p.lost),gone=(CB.pending||[]).find(p=>p.w===w&&p.lost),hp=you?curHp():aHp(w),mx=you?(CUR.hpMax||'—'):aMax(w);
+  const tn=t=>!t||t===w?'':' on '+ESC(t===ME0?firstName():t.gid!=null?'the '+String(t.name).toLowerCase():aFirst(t)),by=x=>(x.lostBy?' by the '+ESC(String(x.lostBy).toLowerCase()):'')+(x.lostSeg?' on segment '+x.lostSeg:'');
+  let sub=hp+' / '+mx+' hp',st=['Waiting','var(--tx3)'];
+  if(pend)sub=ESC(pend.I.name)+tn(pend.tgt)+' · resolves '+(pend.round>CB.round?'R'+pend.round+' · segment '+pend.done:'on '+pend.done);
+  else if(gone)sub=ESC(gone.I.name)+' lost · struck'+by(gone);
+  else if(dc&&dc.k==='cast')sub=dc.lost?ESC(dc.I.name)+' lost · struck'+by(dc):dc.begun?sub+' · cast '+ESC(dc.I.name):'Declared: '+ESC(dc.I.name)+tn(dc.tgt);
+  else if(dc&&dc.k==='parry')sub+=' · parrying';else if(dc&&dc.k==='set')sub+=' · weapon set against a charge';
+  const dec=CB.phase==='declare';
+  if(you){
+    if(CB.pcOut||hp<=0)st=['Down','var(--foe)'];else if(dec)st=['',''];else if(CB.phase==='pc'||CB.phase==='moving')st=['● Acting','var(--gold)'];
+    else if(pend)st=['Casting','#c7b3ee'];else if((CB.order||[]).some((o,i)=>o.pc&&o.held&&i>CB.oi))st=['Holding','var(--gold)'];else if(CB.pcDone)st=['✓ Done','var(--good)'];
+  }else{
+    if(!allyUp(w))st=[aHp(w)<=0?'Down':'Gone','var(--foe)'];else if(w.routing)st=['Running','var(--foe)'];else if(dec)st=['',''];
+    else if(HT()&&HT().a===w)st=['● Acting','var(--gold)'];else if(pend)st=['Casting','#c7b3ee'];else if(CB.went&&CB.went.has(w))st=['✓ Done','var(--good)'];
+    else if(!commanded(w))st=['acts by '+(w.sex==='female'?'herself':'himself'),'var(--tx3)'];
+  }
+  return {sub,st};
+}
+function trackerHud(){
+  const I=CB.init||{},dec=CB.phase==='declare',rolled=+I.pcSeg>0&&!dec&&!CB.inSurprise,foes=CB.foes.filter(f=>!f.fled),act=actorNow();
+  const row=(id,l,name,info,col,cls)=>'<button type="button" class="trk'+cls+'" data-trk="'+ESC(id)+'"><i aria-hidden="true" style="border-color:'+col+';color:'+col+'">'+ESC(l)+'</i><span><b>'+ESC(name)+'</b><small>'+info.sub+'</small></span><span class="st" style="color:'+info.st[1]+'">'+info.st[0]+'</span></button>';
+  const cl=w=>(act===w?' act':'')+(LOOKID===idOfW(w)&&act!==w?' look':'');
+  let h='<div class="trk-h" style="color:#7fc4c0;padding-top:0">Your side'+(rolled?' · acts on segment '+(I.mac?'1 and 10':I.pcSeg)+(I.pcSeg<I.foeSeg?' · first':''):'')+'</div>'+row('pc',firstName().charAt(0),firstName(),trkInfo(ME0),'#e2b45c',cl(ME0))+
+    CB.allies.filter(a=>!a.out||aHp(a)<=0).map(a=>row(String(a.id),a.name.charAt(0),aFirst(a),trkInfo(a),'#7fc4c0',cl(a)+(allyUp(a)?'':' dim'))).join('');
+  h+='<div class="trk-h" style="color:var(--foe)">Their side'+(rolled?' · acts on segment '+I.foeSeg+(CB.phase==='foes'&&CB.seg===I.foeSeg?' · acting now':''):'')+'</div>'+
+    foes.slice(0,8).map(f=>{const up=fighting(f);return '<div class="trk'+(up?'':' dim')+'" style="cursor:default"><i aria-hidden="true" style="border-color:var(--foe);color:var(--foe)">'+ESC(String(f.name).charAt(0))+'</i><span><b>'+ESC(f.name)+'</b><small>'+(f.dead?'dead':f.surrendered?'yielded':woundWord(f))+'</small></span><span class="st" style="color:'+(up?'var(--tx3)':'var(--foe)')+'">'+(up?'':'Down')+'</span></div>';}).join('')+
+    (foes.length>8?'<div style="font-size:12px;color:var(--tx3);padding:4px 6px">and '+(foes.length-8)+' more</div>':'');
+  if(party().some(m=>m.kind==='henchman'))h+='<label style="display:block;margin-top:8px;font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Let the game run my henchmen</label>';
+  h+=famLine();
+  $('here').innerHTML=h;{const b=$('autoh');if(b)b.onchange=()=>setAutoHench(b.checked);}
+  $('here').querySelectorAll('[data-trk]').forEach(el=>{const w=whoById(el.dataset.trk);if(!w)return;el.onclick=()=>{if(!ownClick(w)&&w===ME0){LOOKID=null;hud();draw();}};el.ondblclick=()=>sheetFor(el.dataset.trk);});
+  selBar();
+}
+function fightBar(row){
+  const act=actorNow(),look=LOOKID?whoById(LOOKID):null,w=look&&look!==act?look:act,insp=!!w&&w!==act;
+  if(!w){row.innerHTML='<button type="button" class="selchip" id="sel-chip"><span class="l">'+(CB.phase==='declare'?'Declarations':'Waiting')+'</span><b>'+ESC(firstName())+'</b><span class="s">'+(CB.phase==='declare'?'Declare, then roll initiative':CB.phase==='foes'?'The other side is acting':'Your company is acting')+'</span></button><button type="button" class="sb" id="sel-sheet">Sheet</button>';
+    $('sel-chip').onclick=$('sel-sheet').onclick=()=>sheetFor('pc');return;}
+  const info=trkInfo(w),dc=declOf(w),ready=!insp&&dc&&dc.k==='cast'&&!dc.begun&&!dc.lost;
+  const tn=t=>!t||t===w?'':' on '+(t===ME0?firstName():t.gid!=null?'the '+String(t.name).toLowerCase():aFirst(t));
+  row.innerHTML='<button type="button" class="selchip'+(insp?' look':'')+'" id="sel-chip" title="Open the sheet"><span class="l">'+(insp?'Inspecting':'Acting')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(insp?(info.st[0]==='✓ Done'?'Turn complete':info.st[0].replace('● ','')||'Waiting')+' · ':'')+info.sub+'</span></button>'+
+    (ready?'<span class="gs"><button type="button" class="go" id="sel-go">Cast '+ESC(dc.I.name)+ESC(tn(dc.tgt))+'</button><span style="color:'+(dc.tgt===w||aimOk({w,I:dc.I},dc.tgt,true)?'var(--good)':'var(--foe)')+'">'+(dc.tgt===w?'On '+(w.sex==='female'?'herself':w===ME0?'yourself':'himself'):aimOk({w,I:dc.I},dc.tgt,true)?'In reach':'Out of reach')+' · '+left(dc.e)+' ready</span></span>':'')+
+    '<button type="button" class="sb" id="sel-sheet">Sheet</button>';
+  $('sel-chip').onclick=$('sel-sheet').onclick=()=>sheetFor(idOfW(w));
+  const g=$('sel-go');if(g)g.onclick=()=>castDeclared(w);
+}
+function drawFightMarks(z){
+  if(!CB||!LOOKID)return;const w=whoById(LOOKID);if(!w||w===actorNow()||!(w===ME0||okPos(w)))return;
+  const [X,Y]=w2s(...drawPos(w)),r=(w===ME0?Math.max(10,z*.33):Math.max(8,z*.3))+5;ctx.save();ctx.strokeStyle='#8fb8e8';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.stroke();ctx.restore();
+}
 function castSay(m){logl(m);CAST_MSG=String(m).replace(/<[^>]+>/g,'');}
 // ── who acts, and on whom (outside a fight) ──
 let SELID='pc',TGTID=null,TGT_PICK=false,HOVER=null;
@@ -4694,7 +4794,7 @@ function castFrom(w,x,t){
   const why=castOoc(w,x.e,x.I,ally?t:w);toast(why||CAST_MSG);return !why;
 }
 function selBar(){
-  const row=$('selrow');if(!row)return;if(CB||!CUR||!S){row.innerHTML='';return;}
+  const row=$('selrow');if(!row)return;if(!CUR||!S){row.innerHTML='';return;}if(CB){fightBar(row);return;}
   if(!whoById(SELID))SELID='pc';if(TGTID&&!whoById(TGTID))TGTID=null;
   const w=selW(),t=tgtW(),pc=w===ME0,hpOf=o=>o===ME0?curHp()+' / '+(CUR.hpMax||'—'):aHp(o)+' / '+aMax(o);
   row.innerHTML='<button type="button" class="selchip" id="sel-chip" title="Open the sheet"><span class="l">'+(TGT_PICK?'Choose a target for '+ESC(nameOfW(w)):'Selected')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(t?'Target: '+ESC(nameOfW(t))+' · '+hpOf(t)+' hp':'No target')+'</span></button>'+
@@ -4712,7 +4812,7 @@ function selBar(){
   const ab=$('abar');if(ab){const wd=$('wield');if(wd)wd.style.visibility=pc?'':'hidden';ab.querySelectorAll('.slot').forEach(b=>{b.style.visibility=pc?'':'hidden';});}
 }
 function drawMarks(z){
-  if(CB||!party().length)return;
+  if(CB){drawFightMarks(z);return;}if(!party().length)return;
   const at=o=>{const [X,Y]=w2s(...drawPos(o));return [X,Y,o===ME0?Math.max(10,z*.33):Math.max(8,z*.3)];};
   const s=selW();if(s===ME0||(okPos(s)&&!s.carried)){const [X,Y,r]=at(s);ctx.save();ctx.shadowColor='rgba(226,180,92,.9)';ctx.shadowBlur=12;ctx.strokeStyle='#e2b45c';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X,Y,r+5,0,Math.PI*2);ctx.stroke();ctx.restore();}
   const t=tgtW();if(t&&(t===ME0||okPos(t))){const [X,Y,r]=at(t),d=r+8,k=Math.max(5,r*.55);ctx.save();ctx.strokeStyle='#e8826a';ctx.lineWidth=3;ctx.beginPath();
