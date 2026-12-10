@@ -1,4 +1,5 @@
-// adnd-quests.js v0.2.0 — 2026-12-09
+// adnd-quests.js v0.2.1 — 2026-12-09
+// v0.2.1: a lent helper fights only in his own quest's fights, and one who runs goes back to the giver, who lends him again.
 // v0.2.0: fighting quests offer a helper lent by the giver (farmhand, woodsman): for that quest only, no wage, no share.
 // Story quests for the AD&D game (adnd-game.html), in the shape of the Gamma World quests (gamma-world/quests.js).
 //
@@ -107,6 +108,18 @@
     const c = CUR, q = QUESTS[id], st = c && lg(c).active[id]; if (!q || !q.helper || !st || st.helped || typeof addQuestHelper !== 'function') return;
     if (addQuestHelper(q.helper.type, id, q.helper.who)) { st.helped = true; saveChar(c); }
   }
+  // is this fight the job the helper was lent for?
+  function helperFights(m, foes, group) {
+    const c = CUR, q = m && QUESTS[m.quest], st = q && c && lg(c).active[m.quest], s = st && cur(q, st); if (!s) return false;
+    if (s.kind === 'clear') return SC === s.scene && !!group && group.id === s.group;
+    if (s.kind === 'kill') { const k = String(s.creature || '').toLowerCase(); return (foes || []).some(f => !k || String(f.name).toLowerCase() === k); }
+    return false;
+  }
+  // a helper who ran is back with the giver: the Work tab offers him again
+  function helperRan(id) {
+    const c = CUR, q = QUESTS[id], st = c && lg(c).active[id]; if (!q || !st) return null;
+    st.helped = false; saveChar(c); return GIVER_NAME[q.giver] || 'the one who sent him';
+  }
   function helperLeaves(id) {
     const q = QUESTS[id], m = helperOf(id); if (!m || typeof dropQuestHelper !== 'function') return;
     dropQuestHelper(m, m.dead || (typeof aHp === 'function' && aHp(m) <= -10) ? null : (q && q.helper ? q.helper.leave : 'goes home'));
@@ -171,5 +184,5 @@
     if (done.length) h += '<div class="cat">DONE</div>' + done.map(id => '<div style="font-size:14px;color:var(--tx3)">' + ESC(QUESTS[id] ? QUESTS[id].title : id) + '</div>').join('');
     return h;
   }
-  window.ADNDQuests = { QUESTS, tick, talked, fightEnd, accept, handIn, abandon, business, mark, hasWork, workBody, bindWork, rumours, journalBody, active: () => active(CUR) };
+  window.ADNDQuests = { QUESTS, tick, talked, fightEnd, accept, handIn, abandon, business, mark, hasWork, workBody, bindWork, rumours, journalBody, helperFights, helperRan, active: () => active(CUR) };
 })();

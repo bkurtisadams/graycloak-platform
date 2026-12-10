@@ -334,7 +334,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //         campaign's GM (owner or platform GM) gets an Add to campaign button on each.
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
-// adnd-game.html v0.36.0 — 2026-12-09
+// adnd-game.html v0.36.1 — 2026-12-09
+// v0.36.1: a foe whose home square is walled off stands on the nearest open one when a fight starts; a quest helper
+// fights only in his own quest and, if he runs, goes back to the giver; walking in a settlement is at the rate a round.
 // v0.36.0: a henchman's spells are yours to choose from the day he joins (the game's first pick can be changed at
 //          once, and a cleric's now leans on cure light wounds); Tend the wounded points to any caster who can choose.
 // adnd-game.html v0.35.1 — 2026-12-09
@@ -557,7 +559,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.36.0';
+window.GCC_VERSION='adnd-game v0.36.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1276,7 +1278,7 @@ async function takeStairs(t){
 }
 function finishWalk(squares,then){
   followStep(99);snapParty();
-  const ft=Math.round(squares*FT),mins=ft/(moveRate()*10)*10;
+  const ft=Math.round(squares*FT),mins=ft/(moveRate()*10)*(SCENES[SC]&&SCENES[SC].settlement&&!CB?1:10);
   savePos();if(squares>0&&+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
   if(squares){addMinutes(CUR,mins);logl('Walked '+ft+' ft ('+(Math.round(mins*10)/10)+' min).');}
@@ -1808,19 +1810,22 @@ function tinyFull(f,t){if(!isTiny(f))return false;
 const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)):[];
 // ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
 const fightKey=()=>'gcc-fight-'+(CUR&&CUR._id);
+const questFight=(a,foes,g)=>!a.quest||!window.ADNDQuests||!ADNDQuests.helperFights||ADNDQuests.helperFights(a,foes,g);
 function startCombat(g,pick){
   if(CB)return;const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();cancelAnimationFrame(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
+  if(!resume)unstickFoes(foes);
   if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id});
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
-    allies:party().filter(a=>fitToFight(a)&&okPos(a)).map(defM),pchecks:0};
+    allies:party().filter(a=>fitToFight(a)&&okPos(a)&&questFight(a,foes,g)).map(defM),pchecks:0};
   feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
   const intro=resume?'The fight is still on.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
+  if(!resume)party().filter(a=>a.quest&&fitToFight(a)&&okPos(a)&&!CB.allies.includes(a)).forEach(a=>sys(ESC(aFirst(a))+' stands back: this is not the job '+(a.sex==='female'?'she':'he')+' was lent for.'));
   // a road encounter (adnd-road.js) has already rolled surprise and placed the foes at the encounter distance
   if(resume)CB.sur={pc:0,foe:0,base:0};
   else if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
@@ -1841,12 +1846,23 @@ function startCombat(g,pick){
 }
 // each figure's own surprise: the side's roll, less a henchman's own Dexterity bonus; a penalty adds segments (1.6.1.1)
 function surOf(a){const b=CB.sur.base!=null?CB.sur.base:CB.sur.pc;let dx=0;if(a.kind==='henchman')try{dx=RULES.getDexterityDisplayProfile(+a.ch.dex||10).reactionAdjustment||0;}catch(e){}return Math.max(0,b-dx);}
+// a square a figure can step into from some side (not hard against a wall)
+function standable(cx,cy){for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=NC||ny>=NR)continue;if(!stepBlocked(nx,ny,cx,cy))return true;}return false;}
+// a foe whose home square is walled off moves to the nearest square a figure can reach
+function unstickFoes(foes){
+  const taken=(cx,cy,f)=>(cx===ci(tok.x)&&cy===ci(tok.y))||FOES.some(o=>o!==f&&alive(o)&&ci(o.x)===cx&&ci(o.y)===cy)||party().some(a=>a.x!=null&&ci(a.x)===cx&&ci(a.y)===cy);
+  foes.forEach(f=>{const [fx,fy]=cellOf(f);if(standable(fx,fy))return;const L=[];
+    for(let cy=fy-6;cy<=fy+6;cy++)for(let cx=fx-6;cx<=fx+6;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||!standable(cx,cy)||taken(cx,cy,f))continue;L.push([Math.hypot(cx-fx,cy-fy),cx,cy]);}
+    L.sort((a,b)=>a[0]-b[0]);const mate=foes.find(o=>o!==f&&standable(...cellOf(o))),to=mate?cellOf(mate):[ci(tok.x),ci(tok.y)];
+    const best=L.slice(0,24).find(c=>(c[1]===to[0]&&c[2]===to[1])||findPath(c[1],c[2],to[0],to[1]));
+    if(best){f.x=cc(best[1]);f.y=cc(best[2]);}});
+}
 function placeAtEncounterDistance(g,foes,close){
   // 1d4+4 × 10 ft (yards outdoors), or 1d3 × 10 if either side is surprised; walls and sight lines limit where they can stand.
   const roll=close?d(3):d(4)+4,unit=g.outdoors?3:1,want=roll*10*unit/ftSq();
   const taken=[];let moved=0;
   foes.forEach(f=>{const [fx,fy]=cellOf(f),R=Math.ceil((g.leash||12)/G);let best=null,bs=1e9;
-    for(let cy=fy-R;cy<=fy+R;cy++)for(let cx=fx-R;cx<=fx+R;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR)continue;
+    for(let cy=fy-R;cy<=fy+R;cy++)for(let cx=fx-R;cx<=fx+R;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||!standable(cx,cy))continue;
       if(g.leash&&Math.hypot(cc(cx)-f.hx,cc(cy)-f.hy)>g.leash)continue;if(taken.some(t=>t[0]===cx&&t[1]===cy)||(cx===ci(tok.x)&&cy===ci(tok.y))||CB.allies.some(a=>ci(a.x)===cx&&ci(a.y)===cy))continue;
       if(!inLOS(cc(cx),cc(cy)))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y),sc=Math.abs(dd-want)*4+Math.hypot(cx-fx,cy-fy)*.5;
       if(sc<bs){if(cx!==fx||cy!==fy){const p=findPath(fx,fy,cx,cy);if(!p||p.length>R*2)continue;}bs=sc;best=[cx,cy];}}
@@ -2258,7 +2274,7 @@ function pcAttack(f,force){
   }
   if(canReach(f,ME0)){if(CB.pcNoAtk.has(f)){toast('It closed with you this round — you can strike it next round.');return;}resolvePcAttack(f,w);afterPlayer();return;}
   const mode=force||attackMode(f);
-  if(mode==='none'){toast('You can’t reach it from here.');return;}
+  if(mode==='none'){const e=engagedFoes()[0];toast('You can’t reach it from here.'+(e&&e!==f?' The '+e.name.toLowerCase()+' beside you holds you in melee.':''));return;}
   const p=chargePlan(f);
   if(mode==='charge'){
     CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+ftOf(p.length)+' ft!');
@@ -3066,10 +3082,11 @@ function settleAfterFight(){
     a.out=false;a.routing=false;
   });
   const lost=party().filter(a=>a.dead||a.deserting);
-  lost.forEach(a=>{logl(ESC(a.name)+(a.dead?' died.':' deserted you.'));});
+  const ranTo=a=>!a.dead&&a.quest&&window.ADNDQuests&&ADNDQuests.helperRan?ADNDQuests.helperRan(a.quest):null;
+  lost.forEach(a=>{a._to=ranTo(a);logl(ESC(a.name)+(a.dead?' died.':a._to?' ran back to '+ESC(a._to)+'. Ask there and '+(a.sex==='female'?'she':'he')+' will come again.':' deserted you.'));});
   RET.members=party().filter(a=>!a.dead&&!a.deserting);saveRet();
   party().forEach(a=>{if(aHp(a)<=0&&!a.carried&&!a.fallen)a.fallen={sc:SC,lv:LV||null};});saveRet();
-  if(lost.length)nar(lost.map(a=>a.name+(a.dead?' is dead.':' has deserted you.')).join(' '));
+  if(lost.length)nar(lost.map(a=>a.name+(a.dead?' is dead.':a._to?' has run back to '+a._to+'.':' has deserted you.')).join(' '));
   {const bl=party().filter(bleeding);if(bl.length&&curHp()>0)nar(bl.map(a=>a.name).join(' and ')+(bl.length>1?' are':' is')+' bleeding. Click the body and bind the wounds before it is too late.');}
 }
 function restAllies(days){
