@@ -128,6 +128,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 .selmenu{position:absolute;right:0;bottom:54px;min-width:260px;background:#1d1711;border:1px solid #8a6a3a;border-radius:4px;box-shadow:0 8px 30px rgba(0,0,0,.6);padding:6px;display:flex;flex-direction:column;gap:2px}
 .selmenu button{font:inherit;font-size:14px;text-align:left;background:transparent;border:1px solid transparent;border-radius:3px;color:var(--tx);padding:7px 8px;min-height:36px;cursor:pointer}.selmenu button:hover:not(:disabled){border-color:var(--gold)}.selmenu button:disabled{color:var(--tx3);cursor:default}.selmenu small{color:var(--tx3)}
 .dcl-row{display:grid;grid-template-columns:96px 170px 200px 1fr auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--brd3)}.dcl-row b{font-size:15px}
+.dcl-alt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 0 6px 104px;border-bottom:1px solid var(--brd3);font-size:13px;color:var(--tx3)}.dcl-alt .dcl-in{width:auto;min-height:32px;font-size:13px;padding:3px 6px}
 .dcl-in{font:inherit;font-size:14px;background:#17120d;color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:5px 8px;min-height:36px;width:100%;box-sizing:border-box}
 .dcl-t{font:inherit;font-size:13px;border-radius:12px;padding:4px 10px;min-height:32px;background:transparent;cursor:pointer;white-space:nowrap}.dcl-t.on{color:var(--foe);border:1px solid var(--foe)}.dcl-t.off{color:var(--tx3);border:1px dashed var(--brd)}.dcl-t:disabled{cursor:default;opacity:.7}
 .dcl-r{font:inherit;font-size:13px;color:var(--tx2);background:#211a12;border:1px solid var(--brd2);border-radius:3px;padding:4px 10px;min-height:32px;cursor:pointer;white-space:nowrap}.dcl-r:disabled{opacity:.5;cursor:default}
@@ -361,6 +362,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.46.0: one contingency for each character you command (OSRIC 1.6.1.2): under his action in the declare window, "if
+//          this, then that" — wounded before acting, a foe in reach, no foe in reach, one of the company fallen, or the
+//          action cannot be done; then a melee attack, charge, close, missile attack, move, parry, flight, another action
+//          or none (never a spell or a set weapon). It is fixed at the roll with the action, repeats with Repeat last, and
+//          is tried once, when he comes to act: if it holds and can be done it takes the action's place.
 // v0.45.0: monsters commit to a plan before the roll (OSRIC 1.6.1.2; mockup "Monsters commit their plans before initiative"):
 //          as a round opens, before you declare, the game settles for each foe a melee attack, a charge, to close, a missile
 //          attack, flight or no action, with its target, and holds the foe to it after the roll. A plan is hidden (a lock in
@@ -636,7 +642,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.45.0';
+window.GCC_VERSION='adnd-game v0.46.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2014,6 +2020,33 @@ const DK_ATK=new Set(['attack','charge','close','missile']);
 const DWORD={attack:'a melee attack',charge:'a charge',close:'to close with a foe',missile:'a missile attack',move:'a move',flee:'to flee',other:'another action',none:'no action'};
 const DK_LIST=[['attack','Melee attack'],['charge','Charge'],['close','Close'],['missile','Missile attack'],['move','Move'],['parry','Parry'],['set','Set against a charge'],['flee','Flee'],['talk','Negotiate'],['cast','Cast a spell'],['other','Other action…'],['none','Take no action']];
 const OTHER_L={turn:'Turn undead',bind:'Bind wounds',door:'Open or close a door',light:'Light a torch or lantern'};
+// ── one contingency for each character (1.6.1.2): "if this, then that" in place of the declared action; fixed at the roll,
+// tried once when he comes to act ──
+const ALT_IF=[['hurt','I am wounded before I act'],['engaged','a foe is in reach when I act'],['clear','no foe is in reach when I act'],['fallen','one of us has fallen'],['stuck','my action cannot be done']];
+const ALT_IFW={hurt:'wounded before acting',engaged:'a foe in reach',clear:'no foe in reach',fallen:'one of the company fallen',stuck:'the action cannot be done'};
+const ALT_K=['attack','charge','close','missile','move','parry','flee','other','none'];
+const altWord=a=>a.k==='other'?OTHER_L[a.sub].toLowerCase():a.k==='parry'?'a parry':a.k==='flee'?'flight':a.k==='close'?'closing with a foe':DWORD[a.k];
+const altText=a=>'if '+ALT_IFW[a.if]+', '+altWord(a);
+function altMet(w,a){
+  if(a.if==='hurt'){const h0=CB.hp0&&CB.hp0.get(w);return h0!=null&&(w===ME0?curHp():aHp(w))<h0;}
+  if(a.if==='engaged')return wEngaged(w).length>0;
+  if(a.if==='clear')return !wEngaged(w).length;
+  if(a.if==='fallen')return !!CB.up0&&[...CB.up0].some(m=>m!==w&&(m===ME0?(curHp()<=0||!!CB.pcOut):!allyUp(m)));
+  return !!declStuck(w);
+}
+function altCheck(w){
+  const x=declOf(w);if(!x||!x.alt||x.altDone||x.k==='casting'||(x.k==='cast'&&(x.begun||x.lost)))return;
+  if(!altMet(w,x.alt))return;
+  x.altDone=true;const a=x.alt,you=w===ME0;
+  const no=a.k==='none'?'':a.k==='other'?(otherSubs(w).includes(a.sub)?'':'there is nothing of the kind to do here'):declNo(w,a.k);
+  if(no){line(wTag(w)+'’s contingency ('+ESC(altText(a))+') cannot be carried out — '+ESC(no)+'. The declared action stands.');return;}
+  const was=x.k==='cast'?'the '+ESC(x.I.name)+' spell':x.k==='other'?OTHER_L[x.sub].toLowerCase():x.k==='parry'?'the parry':x.k==='set'?'the set weapon':x.k==='flee'?'flight':DWORD[x.k];
+  if(x.k==='parry'){if(you)CB.parry=false;else CB.aparry.delete(w);}
+  const nx={k:a.k,via:a.if,altDone:true};if(a.k==='other')nx.sub=a.sub;if(DK_ATK.has(a.k)&&x.tgt&&x.tgt.gid!=null&&fighting(x.tgt))nx.tgt=x.tgt;
+  CB.decl[fk(w)]=nx;
+  if(a.k==='parry'){if(you)CB.parry=true;else CB.aparry.add(w);}
+  line(wTag(w)+'’s contingency comes into play — '+ALT_IFW[a.if]+': <b>'+ESC(altWord(a))+'</b> in place of '+was+'.'+(a.k==='parry'?' Foes are −'+parryOf(w)+' to hit in melee for the rest of the round.':''));
+}
 function wEngaged(w){return CB.foes.filter(f=>fighting(f)&&canReach(f,w));}
 function wBarred(w,f){return w===ME0?CB.pcNoAtk.has(f):CB.noAtk.has(fk(w)+'>'+fk(f));}
 function otherSubs(w){
@@ -2051,7 +2084,8 @@ function declDefault(w){
   const eng=wEngaged(w).length>0,rg=w===ME0?curWeapon().ranged:!!aStat(w).ranged;
   CB.decl[fk(w)]={k:rg&&!eng?'missile':eng?'attack':'charge'};
 }
-function declApply(w,L,quiet){
+function declApply(w,L,quiet){const ok=declApply0(w,L);if(ok&&L.alt&&declOf(w))declOf(w).alt=Object.assign({},L.alt);return ok;}
+function declApply0(w,L){
   if(!L||!L.k)return false;
   if(L.k==='cast'){const o=castOptions(w).find(o=>!o.turn&&o.ok&&o.I.name===L.spell&&(o.word||null)===(L.word||null));if(!o)return false;
     const t=L.tgt&&(L.tgt===ME0||L.tgt===w||(L.tgt.gid!=null?fighting(L.tgt):allyUp(L.tgt)))?L.tgt:null;CB.decl[fk(w)]={k:'cast',e:o.e,I:o.I,word:o.word,tgt:o.I.impl.aim==='self'?w:t};return true;}
@@ -2075,11 +2109,14 @@ function declWin(){
       tg=a==='self'?'<span>on '+(you?'yourself':w.sex==='female'?'herself':'himself')+'</span>':t?'<button type="button" class="dcl-t on" data-dt="'+i+'" title="Clear the target">'+ESC(tn)+' ✕</button><span>the spell is fixed at the roll; the target need not be</span>':'<button type="button" class="dcl-t off" data-dp="'+i+'">+ target</button><span>the spell is fixed at the roll; the target can wait</span>';}
     else if(x.k==='other'){const S2=otherSubs(w);det='<select class="dcl-in" data-do="'+i+'" aria-label="Other action for '+ESC(nm)+'">'+S2.map(k=>'<option value="'+k+'"'+(x.sub===k?' selected':'')+'>'+OTHER_L[k]+'</option>').join('')+'</select>';tg='<span>'+(x.sub==='bind'?'click the fallen one on the turn':x.sub==='door'?'click the door on the turn':'')+'</span>';}
     else tg='<span>'+({move:'click where to on the turn',parry:'no attack; foes are −'+parryOf(w)+' to hit in melee',set:'strikes first, for double damage, if charged',flee:'each foe in reach strikes at +4',none:'an explicit declaration'}[x.k]||'')+'</span>';
-    return '<div class="dcl-row"><b>'+ESC(nm)+'</b>'+kinds+det+'<span style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx3);white-space:normal">'+tg+'</span><button type="button" class="dcl-r" data-dr="'+i+'"'+(last[fk(w)]?'':' disabled')+'>Repeat last</button></div>';}).join('');
+    const al=x.alt,altRow='<div class="dcl-alt"><select class="dcl-in" data-ai="'+i+'" aria-label="Contingency for '+ESC(nm)+'"><option value="">No contingency</option>'+ALT_IF.map(([k,l])=>'<option value="'+k+'"'+(al&&al.if===k?' selected':'')+'>If '+l+'</option>').join('')+'</select>'+
+      (al?'<span>then</span><select class="dcl-in" data-ak="'+i+'" aria-label="Contingency action for '+ESC(nm)+'">'+DK_LIST.filter(([k])=>ALT_K.includes(k)).map(([k,l])=>'<option value="'+k+'"'+(al.k===k?' selected':'')+'>'+l.replace('…','')+'</option>').join('')+'</select>'+
+        (al.k==='other'?'<select class="dcl-in" data-ao="'+i+'" aria-label="Contingency other action for '+ESC(nm)+'">'+Object.keys(OTHER_L).map(k=>'<option value="'+k+'"'+(al.sub===k?' selected':'')+'>'+OTHER_L[k]+'</option>').join('')+'</select>':'')+'<span>in place of the action above · tried once, when '+(you?'you come':ESC(nm)+' comes')+' to act</span>':'<span>optional: a second action to take if things change</span>')+'</div>';
+    return '<div class="dcl-row" style="border-bottom:0;padding-bottom:3px"><b>'+ESC(nm)+'</b>'+kinds+det+'<span style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx3);white-space:normal">'+tg+'</span><button type="button" class="dcl-r" data-dr="'+i+'"'+(last[fk(w)]?'':' disabled')+'>Repeat last</button></div>'+altRow;}).join('');
   const own=CB.allies.filter(a=>allyUp(a)&&!commanded(a));
   el.innerHTML='<div style="display:flex;align-items:center;gap:10px"><span class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--gold)">ROUND '+CB.round+' — DECLARE BEFORE INITIATIVE</span><button type="button" class="dcl-r" id="decl-rep" style="margin-left:auto"'+(Object.keys(last).length?'':' disabled')+'>Repeat last round for all</button></div>'+foePlansBanner()+rows+
     own.map(a=>'<div class="dcl-row" style="grid-template-columns:96px 170px 1fr"><b style="color:var(--tx2);font-weight:600">'+ESC(aFirst(a))+'</b><span style="font-size:14px;color:var(--tx2)">acts by '+(a.sex==='female'?'herself':'himself')+'</span><span style="font-size:13px;color:var(--tx2);white-space:normal">Plan: '+(allyPlanText(a)||'none')+'. <span style="color:var(--tx3)">Fixed at the roll, like yours.</span></span></div>').join('')+
-    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Once the dice are rolled no plan changes, yours or theirs, unless it has become impossible. Then the closest action is taken. A declared spell is lost if its caster is hurt before it goes off.</span><button class="buy" id="decl-go" style="margin-left:auto;white-space:nowrap">Roll initiative · Space</button></div>';
+    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Once the dice are rolled no plan changes, yours or theirs, unless it has become impossible. Then the closest action is taken, or your contingency if you named one. A declared spell is lost if its caster is hurt before it goes off.</span><button class="buy" id="decl-go" style="margin-left:auto;white-space:nowrap">Roll initiative · Space</button></div>';
   const W=i=>CB.declL[+i];
   el.querySelectorAll('[data-dk]').forEach(b=>b.onchange=()=>declPick(W(b.dataset.dk),b.value));
   el.querySelectorAll('[data-dw]').forEach(b=>b.onchange=()=>{const w=W(b.dataset.dw);if(w===ME0)setWield(+b.value);else{w.ch.wieldIdx=+b.value;saveRet();renderWield();}declWin();});
@@ -2087,6 +2124,9 @@ function declWin(){
   el.querySelectorAll('[data-do]').forEach(b=>b.onchange=()=>setDecl(W(b.dataset.do),{k:'other',sub:b.value}));
   el.querySelectorAll('[data-dt]').forEach(b=>b.onclick=()=>{const w=W(b.dataset.dt),x=declOf(w);if(!x)return;if(x.tgt&&x.tgt!==w)x.tgt=null;else if(DK_ATK.has(x.k)&&mk)x.tgt=mk;declWin();hud();});
   el.querySelectorAll('[data-dp]').forEach(b=>b.onclick=()=>{const w=W(b.dataset.dp),x=declOf(w);if(!x||x.k!=='cast')return;el.classList.remove('on');pickCast(w,{e:x.e,I:x.I,word:x.word,label:x.I.name});});
+  el.querySelectorAll('[data-ai]').forEach(b=>b.onchange=()=>{const w=W(b.dataset.ai),x=declOf(w);if(!x)return;if(!b.value)delete x.alt;else x.alt=Object.assign({k:parryOf(w)||armed(w===ME0?curWeapon():hWeapon(w))?'parry':'none'},x.alt||{},{if:b.value});declWin();hud();});
+  el.querySelectorAll('[data-ak]').forEach(b=>b.onchange=()=>{const x=declOf(W(b.dataset.ak));if(!x||!x.alt)return;x.alt.k=b.value;if(b.value==='other')x.alt.sub=x.alt.sub||'bind';else delete x.alt.sub;declWin();hud();});
+  el.querySelectorAll('[data-ao]').forEach(b=>b.onchange=()=>{const x=declOf(W(b.dataset.ao));if(!x||!x.alt)return;x.alt.sub=b.value;declWin();hud();});
   el.querySelectorAll('[data-dr]').forEach(b=>b.onclick=()=>{const w=W(b.dataset.dr);if(!declApply(w,last[fk(w)]))toast('Last round’s action cannot be declared now.');declWin();hud();});
   {const r=$('decl-rep');if(r)r.onclick=()=>{CB.declL.forEach(w=>declApply(w,last[fk(w)]));declWin();hud();};}
   $('decl-go').onclick=declDone;el.classList.add('on');
@@ -2129,7 +2169,7 @@ function otherAct(w,pt){
     const was=!!doorState[d.id];toggleDoor(d);line(wTag(w)+(was===!!doorState[d.id]?' tries the door: it is locked.':doorState[d.id]?' shuts the door.':' opens the door.'));if(w===ME0)afterPlayer();else henchEnd();return true;}
   return false;
 }
-function setDecl(w,x){if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();}
+function setDecl(w,x){{const o=declOf(w);if(x&&o&&o.alt&&!x.alt)x.alt=o.alt;}if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();}
 function declPick(w,k){
   if(!CB||CB.phase!=='declare')return;
   if(k==='cast'){const o=castOptions(w).find(o=>!o.turn&&o.ok);if(!o)return;setDecl(w,{k:'cast',e:o.e,I:o.I,word:o.word,tgt:o.I.impl.aim==='self'?w:null});hud();return;}
@@ -2192,12 +2232,14 @@ function newRound(){
 function rollInit(){
   if(!CB)return;$('decl').classList.remove('on');
   const dp=declOf(ME0);CB.parry=!!(dp&&dp.k==='parry');CB.lastDecl=CB.lastDecl||{};
-  [ME0].concat(CB.allies).forEach(w=>{const x=declOf(w);if(!x||x.k==='casting')return;if(x.k==='parry'&&w!==ME0)CB.aparry.add(w);CB.lastDecl[fk(w)]={k:x.k,sub:x.sub||null,spell:x.I?x.I.name:null,word:x.word||null,tgt:x.tgt||null};
-    if(DWORD[x.k]){line(wTag(w)+' declares '+declText(w,x)+'.');return;}
-    line(wTag(w)+(x.k==='cast'?' declares a spell: <b>'+ESC(x.I.name)+'</b>.':x.k==='parry'?' parries: foes are −'+parryOf(w)+' to hit in melee this round.':' sets the '+ESC((w===ME0?curWeapon():hWeapon(w)).name.toLowerCase())+' against a charge.'));});
+  [ME0].concat(CB.allies).forEach(w=>{const x=declOf(w);if(!x||x.k==='casting')return;if(x.k==='parry'&&w!==ME0)CB.aparry.add(w);CB.lastDecl[fk(w)]={k:x.k,sub:x.sub||null,spell:x.I?x.I.name:null,word:x.word||null,tgt:x.tgt||null,alt:x.alt?Object.assign({},x.alt):null};
+    if(DWORD[x.k]){line(wTag(w)+' declares '+declText(w,x)+(x.alt?'; '+ESC(altText(x.alt)):'')+'.');return;}
+    line(wTag(w)+(x.k==='cast'?' declares a spell: <b>'+ESC(x.I.name)+'</b>.':x.k==='parry'?' parries: foes are −'+parryOf(w)+' to hit in melee this round.':' sets the '+ESC((w===ME0?curWeapon():hWeapon(w)).name.toLowerCase())+' against a charge.'));
+    if(x.alt)line(wTag(w)+'’s contingency: '+ESC(altText(x.alt))+'.');});
   // initiative: d6 a side, the segment you act in (low is better). A missile weapon in hand moves you by your Dexterity.
   const a=d(6),b=d(6),w=curWeapon(),mi=w.ranged?(dexProf().missileAdjustment||0):0,pcSeg=Math.max(1,a-mi);
   CB.init={pc:a,foe:b,pcSeg,foeSeg:b};
+  CB.hp0=new Map([[ME0,curHp()]].concat(CB.allies.map(m=>[m,aHp(m)])));CB.up0=new Set((curHp()>0&&!CB.pcOut?[ME0]:[]).concat(CB.allies.filter(allyUp)));
   CB.macStruck=false;CB.heroicDone=false;CB.mac2=false;CB.heroicOnly=false;const mac=(!dp||dp.k==='attack')&&macRound(),order=[];CB.init.mac=mac;
   if(mac){order.push({seg:1,pc:true,mac:1});order.push({seg:pcSeg,allies:true});order.push({seg:10,pc:true,mac:2});}
   else{order.push({seg:pcSeg,pc:true});if(pcSeg>1&&heroicReady())order.push({seg:1,pc:true,heroic:true});}
@@ -2226,6 +2268,7 @@ function playerTurn(surprise){
   if(!CB)return;if(endCheck())return;
   if(CB.pcDone||CB.pcOut){const go=CB.after;CB.after=null;go&&setTimeout(go,CB.pcOut?150:0);return;}   // already struck (against a charge), or down
   if(casting(ME0)){logl('You are still casting.');const go=CB.after;CB.after=null;go&&setTimeout(go,150);return;}
+  if(!surprise)altCheck(ME0);
   CB.phase='pc';LOOKID=null;CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();
   $('hint').textContent=declHint(declOf(ME0));
@@ -3204,6 +3247,7 @@ function commanded(a){return a.kind==='henchman'&&!a.routing&&!(RET&&RET.autoHen
 const HT=()=>CB&&CB.hturn;
 function henchTurn(a,surprise,done){
   if(casting(a)){line(allyName(a)+' is still casting.');done();return;}
+  if(!surprise)altCheck(a);
   CB.hturn={a,surprise,done,moved:0};CB.phase='hench';LOOKID=null;
   if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(f=>fighting(f)&&canSee(f.x,f.y)))||nearestFoe();
   follow=false;cam.x=a.x;cam.y=a.y;
@@ -5019,6 +5063,7 @@ function trkInfo(w){
   else if(dc&&dc.k==='cast')sub=dc.lost?ESC(dc.I.name)+' lost · struck'+by(dc):dc.begun?sub+' · cast '+ESC(dc.I.name):'Declared: '+ESC(dc.I.name)+tn(dc.tgt);
   else if(dc&&dc.k==='parry')sub+=' · parrying';else if(dc&&dc.k==='set')sub+=' · weapon set against a charge';
   else if(dc&&DWORD[dc.k]){const stuck=CB.phase!=='declare'&&actorNow()===w?declStuck(w):'';sub+=' · '+ESC(declText(w,dc))+(stuck?' · no longer possible':'');}
+  if(dc&&dc.alt&&!dc.altDone)sub+=' · '+ESC(altText(dc.alt));else if(dc&&dc.via)sub+=' · by contingency';
   const dec=CB.phase==='declare';
   if(you){
     if(CB.pcOut||hp<=0)st=['Down','var(--foe)'];else if(dec)st=['',''];else if(CB.phase==='pc'||CB.phase==='moving')st=['● Acting','var(--gold)'];
