@@ -265,6 +265,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
       <button data-menu="lobby">Return to character select</button>
       <button data-menu="tend">Tend the wounded</button>
 <button data-menu="sheet">Open full character sheet</button>
+      <button data-menu="grid" id="grid-menu">Show grid</button>
       <button data-menu="keys">Keys and controls</button>
       <button data-menu="gm" id="gm-menu">GM tools (G)</button>
       <a href="index.html">Leave to the Campaign Corner</a>
@@ -335,6 +336,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.37.0: the game menu has Show grid (10 ft squares, with the 3⅓ ft spaces when zoomed in), and the map carries a scale bar.
 // v0.36.1: a foe whose home square is walled off stands on the nearest open one when a fight starts; a quest helper
 // fights only in his own quest and, if he runs, goes back to the giver; walking in a settlement is at the rate a round.
 // v0.36.0: a henchman's spells are yours to choose from the day he joins (the game's first pick can be changed at
@@ -559,7 +561,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.36.1';
+window.GCC_VERSION='adnd-game v0.37.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -798,7 +800,7 @@ async function loadScene(sc,lv){
   Object.assign(doorState,lj(doorKey())||{});
   found=lj(foundKey())||{};
   IMG=await loadImg(S.image);
-  $('mm-cap').textContent=SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:'')+' · 3⅓ ft spaces';
+  mapCap();
   buildRegions();EXPL=lj(explKey())||{};
   await loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
 }
@@ -909,6 +911,27 @@ function visPoly(ox,oy,R){
 const cv=$('cv'),ctx=cv.getContext('2d'),dark=document.createElement('canvas'),dctx=dark.getContext('2d');
 function resize(){const r=$('vp').getBoundingClientRect();cv.width=dark.width=Math.max(1,r.width|0);cv.height=dark.height=Math.max(1,r.height|0);draw();}
 window.addEventListener('resize',resize);
+// the grid and the scale: one map unit is 5 ft, so a 10 ft square is two units and a standing space is G
+const GRID_KEY='adnd-grid';let gridOn=false;try{gridOn=localStorage.getItem(GRID_KEY)==='1';}catch(e){}
+function mapCap(){if(!SC||!SCENES[SC])return;$('mm-cap').textContent=SCENES[SC].name+(LV&&SCENES[SC].levelNames?' · '+SCENES[SC].levelNames[LV]:'')+' · 3⅓ ft spaces';$('grid-menu').textContent=gridOn?'Hide grid':'Show grid';}
+function setGrid(on){gridOn=!!on;try{localStorage.setItem(GRID_KEY,gridOn?'1':'0');}catch(e){}mapCap();draw();}
+function drawGrid(z){
+  const W=cv.width,H=cv.height,[x0,y0]=s2w(0,0),[x1,y1]=s2w(W,H),lines=(step,style,lw)=>{
+    ctx.strokeStyle=style;ctx.lineWidth=lw;ctx.beginPath();
+    for(let i=Math.max(0,Math.ceil(x0/step-1e-6));i*step<=Math.min(S.cols,x1)+1e-6;i++){const X=Math.round(w2s(i*step,0)[0])+.5;ctx.moveTo(X,Math.max(0,w2s(0,0)[1]));ctx.lineTo(X,Math.min(H,w2s(0,S.rows)[1]));}
+    for(let i=Math.max(0,Math.ceil(y0/step-1e-6));i*step<=Math.min(S.rows,y1)+1e-6;i++){const Y=Math.round(w2s(0,i*step)[1])+.5;ctx.moveTo(Math.max(0,w2s(0,0)[0]),Y);ctx.lineTo(Math.min(W,w2s(S.cols,0)[0]),Y);}
+    ctx.stroke();};
+  if(G*z>=9)lines(G,'rgba(255,255,255,.14)',1);
+  lines(2,'rgba(255,255,255,.32)',1);
+}
+function drawScale(z){
+  const H=cv.height,pxFt=z/5,ft=[5,10,20,30,60,90,120,240,480].find(f=>f*pxFt>=70)||960,w=ft*pxFt,x=14,y=H-54,t=ft+' ft · '+(ft%10?(ft/10).toFixed(1):ft/10)+'″'+(gridOn?' · grid 10 ft':'');
+  ctx.font='600 12px Alegreya, serif';const tw=ctx.measureText(t).width;
+  ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(x-6,y-20,Math.max(w,tw)+12,30);
+  ctx.strokeStyle='#e8dcc0';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,y-4);ctx.lineTo(x,y+2);ctx.lineTo(x+w,y+2);ctx.lineTo(x+w,y-4);
+  for(let f=10;f<ft&&ft<=120;f+=10){ctx.moveTo(x+f*pxFt,y+2);ctx.lineTo(x+f*pxFt,y-2);}ctx.stroke();
+  ctx.fillStyle='#e8dcc0';ctx.textAlign='left';ctx.fillText(t,x,y-7);
+}
 function w2s(x,y){const z=PX*cam.z;return [(x-cam.x)*z+cv.width/2,(y-cam.y)*z+cv.height/2];}
 function s2w(px,py){const z=PX*cam.z;return [(px-cv.width/2)/z+cam.x,(py-cv.height/2)/z+cam.y];}
 function polyPath(c,pts){c.beginPath();pts.forEach((p,i)=>{const [X,Y]=w2s(p[0],p[1]);i?c.lineTo(X,Y):c.moveTo(X,Y);});c.closePath();}
@@ -926,6 +949,7 @@ function draw(){
   S.doors.forEach(d=>{if(d.kind==='window'||hiddenDoor(d))return;const [a,b]=w2s(d.x1,d.y1),[c,e]=w2s(d.x2,d.y2);ctx.lineCap='round';
     if(doorState[d.id]){ctx.strokeStyle='#7a5228';ctx.lineWidth=Math.max(3,z*.18);ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke();ctx.strokeStyle='#c99a4e';ctx.lineWidth=1.5;ctx.stroke();}
     else{ctx.strokeStyle='rgba(201,154,78,.55)';ctx.setLineDash([4,4]);ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke();ctx.setLineDash([]);}});
+  if(gridOn)drawGrid(z);
   // lighting
   if(!visCache){visCache=visPoly(V().x,V().y,60);allyVis.clear();}
   if(!lightVis.length)lightVis=S.lights.map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
@@ -961,6 +985,7 @@ function draw(){
   ctx.lineWidth=3;ctx.strokeStyle='#e2b45c';ctx.stroke();ctx.fillStyle='#e2b45c';ctx.font='700 '+Math.round(tr)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText((CUR.characterName||'?').charAt(0).toUpperCase(),TX,TY+1);
   if(famWithYou())drawFamiliar(TX,TY,tr);drawScout(z);
   ctx.font='600 11px Alegreya, serif';const nm=(CUR.characterName||'').split(' ')[0],nw=ctx.measureText(nm).width+12;ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(TX-nw/2,TY+tr+4,nw,16);ctx.fillStyle='#f4ead2';ctx.fillText(nm,TX,TY+tr+12);
+  ctx.save();ctx.textBaseline='alphabetic';drawScale(z);ctx.restore();
   drawMini();
 }
 const mm=$('minimap'),mctx=mm.getContext('2d');
@@ -3938,6 +3963,7 @@ $('gm-btn').onclick=()=>gmWin();
 $('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)return;$('w-menu').classList.remove('on');
   if(b.dataset.menu==='gm'){if(!isGM()){if(GCCDialog.confirm&&!(await GCCDialog.confirm('Turn on GM mode?','GM tools let you edit characters, heal, resurrect, teleport and more. This turns them on in this browser; open the page with ?gm=0 to turn them off.')))return;try{localStorage.setItem(GM_KEY,'1');}catch(e){}$('gm-btn').style.display='';}gmWin();return;}
   if(b.dataset.menu==='lobby'){if(CB){toast('Not in the middle of a fight.');return;}show('lobby');history.replaceState(null,'',location.pathname);renderLobby();}
+  else if(b.dataset.menu==='grid'){setGrid(!gridOn);return;}
   else if(b.dataset.menu==='tend'){$('w-menu').classList.remove('on');tendWin();return;}
   if(b.dataset.menu==='sheet')location.href='adnd.html?id='+encodeURIComponent(CUR._id);
   else if(b.dataset.menu==='keys')winShell('Keys and controls','',
