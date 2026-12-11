@@ -362,6 +362,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.49.1: three things seen in played fights. A contingent parry by one with no Strength bonus says it takes nothing off
+//          the blows, in place of "−0 to hit". The tracker follows the declare window as a declaration is changed (it kept
+//          showing the first spell offered). The roll message says "N segments sooner" or "later" for one whose declared
+//          shot moves him, in place of a signed number that read as a Dexterity penalty.
 // v0.49.0: contingencies, second pass (GM ruling, Dec 2026: a declared spell is locked). A declared spell takes no
 //          contingency and none can replace it. A new condition, "I am charged", is tried the moment the charge arrives,
 //          before its blow, so a contingent parry meets that blow (a foe that merely closes does not set it off); it
@@ -669,7 +673,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.49.0';
+window.GCC_VERSION='adnd-game v0.49.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2135,7 +2139,7 @@ function altFire(w,x){
   const nx={k:a.k,via:a.if,altDone:true};if(a.k==='other')nx.sub=a.sub;if(DK_ATK.has(a.k)&&x.tgt&&x.tgt.gid!=null&&fighting(x.tgt))nx.tgt=x.tgt;
   CB.decl[fk(w)]=nx;
   if(a.k==='parry'){if(you)CB.parry=true;else CB.aparry.add(w);}
-  line(wTag(w)+'’s contingency comes into play — '+ALT_IFW[a.if]+': <b>'+ESC(altWord(a))+'</b> in place of '+was+'.'+(a.k==='parry'?' Foes are −'+parryOf(w)+' to hit in melee for the rest of the round.':''));
+  line(wTag(w)+'’s contingency comes into play — '+ALT_IFW[a.if]+': <b>'+ESC(altWord(a))+'</b> in place of '+was+'.'+(a.k==='parry'?(parryOf(w)?' Foes are −'+parryOf(w)+' to hit in melee for the rest of the round.':' With no Strength bonus to hit, the parry takes nothing off their blows (1.6.2.9).'):''));
 }
 function wEngaged(w){return CB.foes.filter(f=>fighting(f)&&canReach(f,w));}
 function wBarred(w,f){return w===ME0?CB.pcNoAtk.has(f):CB.noAtk.has(fk(w)+'>'+fk(f));}
@@ -2260,7 +2264,7 @@ function otherAct(w,pt){
     const was=!!doorState[d.id];toggleDoor(d);line(wTag(w)+(was===!!doorState[d.id]?' tries the door: it is locked.':doorState[d.id]?' shuts the door.':' opens the door.'));if(w===ME0)afterPlayer();else henchEnd();return true;}
   return false;
 }
-function setDecl(w,x){{const o=declOf(w);if(x&&o&&o.alt&&!x.alt&&x.k!=='cast')x.alt=o.alt;}if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();}
+function setDecl(w,x){{const o=declOf(w);if(x&&o&&o.alt&&!x.alt&&x.k!=='cast')x.alt=o.alt;}if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();try{trackerHud();}catch(e){}}
 function declPick(w,k){
   if(!CB||CB.phase!=='declare')return;
   if(k==='cast'){const o=castOptions(w).find(o=>!o.turn&&o.ok);if(!o)return;setDecl(w,{k:'cast',e:o.e,I:o.I,word:o.word,tgt:o.I.impl.aim==='self'?w:null});hud();return;}
@@ -2341,7 +2345,7 @@ function rollInit(){
   const early=CB.foes.filter(f=>fighting(f)&&!f.M.actsLast),late=CB.foes.filter(f=>fighting(f)&&f.M.actsLast);
   if(early.length)order.push({seg:b,foes:early});if(late.length)order.push({seg:10,foes:late});
   {const rank=o=>o.pc?0:o.allies?1:2;order.sort((x,y)=>x.seg-y.seg||rank(x)-rank(y));}CB.order=order;
-  const apart=[ME0].concat(CB.allies.filter(allyUp)).filter(w=>CB.segOf.get(w)!==a).map(w=>(w===ME0?'you loose':ESC(aFirst(w))+' looses')+' on segment <b>'+CB.segOf.get(w)+'</b> (Dexterity '+(missileAdjOf(w)>0?'−':'+')+Math.abs(missileAdjOf(w))+')');
+  const apart=[ME0].concat(CB.allies.filter(allyUp)).filter(w=>CB.segOf.get(w)!==a).map(w=>(w===ME0?'you loose':ESC(aFirst(w))+' looses')+' on segment <b>'+CB.segOf.get(w)+'</b> (Dexterity: '+Math.abs(CB.segOf.get(w)-a)+' segment'+(Math.abs(CB.segOf.get(w)-a)===1?'':'s')+(CB.segOf.get(w)<a?' sooner':' later')+')');
   sys('Round '+CB.round+' — initiative: your side <b>'+a+'</b>, '+ESC(CB.group.name)+' <b>'+b+'</b>. '+
     (mac?'Melee attack combination: you strike in segments 1 and 10.':a<b?'Your side acts first.':a>b?'They act first.':'Same segment — blows land together.')+(apart.length?' With a missile attack declared, '+apart.join('; ')+'.':'')+(late.length?' Zombies always act last.':'')+(order.some(o=>o.heroic)?' You may make a heroic assault in segment 1.':''));
   renderInit();hud();runOrder(0);

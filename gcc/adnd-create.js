@@ -1,4 +1,6 @@
-// adnd-create.js v0.1.6 — 2026-12-10
+// adnd-create.js v0.1.7 — 2026-12-10
+// v0.1.7: typing the name no longer swallows the next click (the field redrew the screen as it lost focus, so the first
+//         click after it — Male, an alignment, a proficiency — did nothing).
 // v0.1.6: a character records the campaign it was rolled for (_born), once; one rolled for a campaign enters it without
 //         waiting for the GM, any other character needs his approval.
 // v0.1.5: a new character whose player is a member of the campaign joins it and enters (the game's afterCreate).
@@ -212,7 +214,7 @@
     on('[data-ab]', 'drop', (el, e) => { e.preventDefault(); const a = e.dataTransfer.getData('text/plain'); if (AB.includes(a)) { swap(a, el.dataset.ab); S.pick = null; draw(); } });
     on('[data-race]', 'click', el => { S.race = el.dataset.race; if (S.cls && !check(S.race, comps(S.cls))) S.cls = null; S.book = null; S.cart = []; draw(); });
     on('[data-cls]', 'click', el => { if (S.cls !== el.dataset.cls) { S.cls = el.dataset.cls; S.profs = []; S.book = null; S.cart = []; S.align = ''; } draw(); });
-    if ($('cc-name')) { $('cc-name').oninput = e => { S.name = e.target.value; side(build()); drawKeepName(); }; $('cc-name').onchange = () => draw(); }
+    if ($('cc-name')) { $('cc-name').oninput = e => { S.name = e.target.value; side(build()); drawKeepName(); }; }
     on('[data-sex]', 'click', el => { S.sex = el.dataset.sex; draw(); });
     if ($('cc-align')) $('cc-align').onchange = e => { S.align = e.target.value; draw(); };
     on('[data-prof]', 'click', el => { const w = el.dataset.prof, i = S.profs.indexOf(w); if (i >= 0) S.profs.splice(i, 1); else if (S.profs.length < slots(B.comps)) S.profs.push(w); else toast('All ' + slots(B.comps) + ' proficiencies are chosen. Click one to give it up.'); draw(); });
