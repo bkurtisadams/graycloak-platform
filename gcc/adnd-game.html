@@ -362,6 +362,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.49.0: contingencies, second pass (GM ruling, Dec 2026: a declared spell is locked). A declared spell takes no
+//          contingency and none can replace it. A new condition, "I am charged", is tried the moment the charge arrives,
+//          before its blow, so a contingent parry meets that blow (a foe that merely closes does not set it off); it
+//          does nothing for one who has already acted or has a weapon set. When a plan cannot be carried out and a
+//          contingency was named, the undeclared "Parry instead" is no longer offered.
 // v0.48.3: who may bring a character into the campaign (GM ruling, Dec 2026): one rolled for this campaign by an invited
 //          player enters play at once; any other saved character needs the GM's approval — "Ask the GM to approve" sends
 //          the request, the lobby shows it waiting (or declined), and the GM approves it on the campaign page.
@@ -664,7 +669,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.48.3';
+window.GCC_VERSION='adnd-game v0.49.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2097,12 +2102,13 @@ const DK_LIST=[['attack','Melee attack'],['charge','Charge'],['close','Close'],[
 const OTHER_L={turn:'Turn undead',bind:'Bind wounds',door:'Open or close a door',light:'Light a torch or lantern'};
 // ── one contingency for each character (1.6.1.2): "if this, then that" in place of the declared action; fixed at the roll,
 // tried once when he comes to act ──
-const ALT_IF=[['hurt','I am wounded before I act'],['engaged','a foe is in reach when I act'],['clear','no foe is in reach when I act'],['fallen','one of us has fallen'],['stuck','my action cannot be done']];
-const ALT_IFW={hurt:'wounded before acting',engaged:'a foe in reach',clear:'no foe in reach',fallen:'one of the company fallen',stuck:'the action cannot be done'};
+const ALT_IF=[['charged','I am charged'],['hurt','I am wounded before I act'],['engaged','a foe is in reach when I act'],['clear','no foe is in reach when I act'],['fallen','one of us has fallen'],['stuck','my action cannot be done']];
+const ALT_IFW={charged:'charged',hurt:'wounded before acting',engaged:'a foe in reach',clear:'no foe in reach',fallen:'one of the company fallen',stuck:'the action cannot be done'};
 const ALT_K=['attack','charge','close','missile','move','parry','flee','other','none'];
 const altWord=a=>a.k==='other'?OTHER_L[a.sub].toLowerCase():a.k==='parry'?'a parry':a.k==='flee'?'flight':a.k==='close'?'closing with a foe':DWORD[a.k];
 const altText=a=>'if '+ALT_IFW[a.if]+', '+altWord(a);
 function altMet(w,a){
+  if(a.if==='charged')return false;                    // tried when the charge arrives (altEvent), not on the turn
   if(a.if==='hurt'){const h0=CB.hp0&&CB.hp0.get(w);return h0!=null&&(w===ME0?curHp():aHp(w))<h0;}
   if(a.if==='engaged')return wEngaged(w).length>0;
   if(a.if==='clear')return !wEngaged(w).length;
@@ -2110,8 +2116,17 @@ function altMet(w,a){
   return !!declStuck(w);
 }
 function altCheck(w){
-  const x=declOf(w);if(!x||!x.alt||x.altDone||x.k==='casting'||(x.k==='cast'&&(x.begun||x.lost)))return;
+  const x=declOf(w);if(!x||!x.alt||x.altDone||x.k==='casting'||x.k==='cast')return;     // a declared spell is locked: no contingency replaces it
   if(!altMet(w,x.alt))return;
+  altFire(w,x);
+}
+// something has just happened to him: a contingency that waits on it is tried at once, before the blow that follows
+function altEvent(w,ev){
+  if(!CB||CB.inSurprise)return;const x=declOf(w);if(!x||!x.alt||x.altDone||x.alt.if!==ev||x.k==='casting'||x.k==='cast'||x.k==='set')return;
+  if(w===ME0?(CB.pcDone||CB.pcOut||curHp()<=0):((CB.went&&CB.went.has(w))||!allyUp(w)))return;      // he has already acted: nothing is left to replace
+  altFire(w,x);
+}
+function altFire(w,x){
   x.altDone=true;const a=x.alt,you=w===ME0;
   const no=a.k==='none'?'':a.k==='other'?(otherSubs(w).includes(a.sub)?'':'there is nothing of the kind to do here'):declNo(w,a.k);
   if(no){line(wTag(w)+'’s contingency ('+ESC(altText(a))+') cannot be carried out — '+ESC(no)+'. The declared action stands.');return;}
@@ -2159,7 +2174,7 @@ function declDefault(w){
   const eng=wEngaged(w).length>0,rg=w===ME0?curWeapon().ranged:!!aStat(w).ranged;
   CB.decl[fk(w)]={k:rg&&!eng?'missile':eng?'attack':'charge'};
 }
-function declApply(w,L,quiet){const ok=declApply0(w,L);if(ok&&L.alt&&declOf(w))declOf(w).alt=Object.assign({},L.alt);return ok;}
+function declApply(w,L,quiet){const ok=declApply0(w,L);if(ok&&L.alt&&declOf(w)&&declOf(w).k!=='cast')declOf(w).alt=Object.assign({},L.alt);return ok;}
 function declApply0(w,L){
   if(!L||!L.k)return false;
   if(L.k==='cast'){const o=castOptions(w).find(o=>!o.turn&&o.ok&&o.I.name===L.spell&&(o.word||null)===(L.word||null));if(!o)return false;
@@ -2184,14 +2199,15 @@ function declWin(){
       tg=a==='self'?'<span>on '+(you?'yourself':w.sex==='female'?'herself':'himself')+'</span>':t?'<button type="button" class="dcl-t on" data-dt="'+i+'" title="Clear the target">'+ESC(tn)+' ✕</button><span>the spell is fixed at the roll; the target need not be</span>':'<button type="button" class="dcl-t off" data-dp="'+i+'">+ target</button><span>the spell is fixed at the roll; the target can wait</span>';}
     else if(x.k==='other'){const S2=otherSubs(w);det='<select class="dcl-in" data-do="'+i+'" aria-label="Other action for '+ESC(nm)+'">'+S2.map(k=>'<option value="'+k+'"'+(x.sub===k?' selected':'')+'>'+OTHER_L[k]+'</option>').join('')+'</select>';tg='<span>'+(x.sub==='bind'?'click the fallen one on the turn':x.sub==='door'?'click the door on the turn':'')+'</span>';}
     else tg='<span>'+({move:'click where to on the turn',parry:'no attack; foes are −'+parryOf(w)+' to hit in melee',set:'strikes first, for double damage, if charged',flee:'each foe in reach strikes at +4',none:'an explicit declaration'}[x.k]||'')+'</span>';
-    const al=x.alt,altRow='<div class="dcl-alt"><select class="dcl-in" data-ai="'+i+'" aria-label="Contingency for '+ESC(nm)+'"><option value="">No contingency</option>'+ALT_IF.map(([k,l])=>'<option value="'+k+'"'+(al&&al.if===k?' selected':'')+'>If '+l+'</option>').join('')+'</select>'+
+    if(x.k==='cast'&&x.alt)delete x.alt;
+    const al=x.alt,altRow=x.k==='cast'?'<div class="dcl-alt"><span>A declared spell is locked: it takes no contingency, and is cast or lost.</span></div>':'<div class="dcl-alt"><select class="dcl-in" data-ai="'+i+'" aria-label="Contingency for '+ESC(nm)+'"><option value="">No contingency</option>'+ALT_IF.map(([k,l])=>'<option value="'+k+'"'+(al&&al.if===k?' selected':'')+'>If '+l+'</option>').join('')+'</select>'+
       (al?'<span>then</span><select class="dcl-in" data-ak="'+i+'" aria-label="Contingency action for '+ESC(nm)+'">'+DK_LIST.filter(([k])=>ALT_K.includes(k)).map(([k,l])=>'<option value="'+k+'"'+(al.k===k?' selected':'')+'>'+l.replace('…','')+'</option>').join('')+'</select>'+
         (al.k==='other'?'<select class="dcl-in" data-ao="'+i+'" aria-label="Contingency other action for '+ESC(nm)+'">'+Object.keys(OTHER_L).map(k=>'<option value="'+k+'"'+(al.sub===k?' selected':'')+'>'+OTHER_L[k]+'</option>').join('')+'</select>':'')+'<span>in place of the action above · tried once, when '+(you?'you come':ESC(nm)+' comes')+' to act</span>':'<span>optional: a second action to take if things change</span>')+'</div>';
     return '<div class="dcl-row" style="border-bottom:0;padding-bottom:3px"><b>'+ESC(nm)+'</b>'+kinds+det+'<span style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx3);white-space:normal">'+tg+'</span><button type="button" class="dcl-r" data-dr="'+i+'"'+(last[fk(w)]?'':' disabled')+'>Repeat last</button></div>'+altRow;}).join('');
   const own=CB.allies.filter(a=>allyUp(a)&&!commanded(a));
   el.innerHTML='<div style="display:flex;align-items:center;gap:10px"><span class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--gold)">ROUND '+CB.round+' — DECLARE BEFORE INITIATIVE</span><button type="button" class="dcl-r" id="decl-rep" style="margin-left:auto"'+(Object.keys(last).length?'':' disabled')+'>Repeat last round for all</button></div>'+foePlansBanner()+rows+
     own.map(a=>'<div class="dcl-row" style="grid-template-columns:96px 170px 1fr"><b style="color:var(--tx2);font-weight:600">'+ESC(aFirst(a))+'</b><span style="font-size:14px;color:var(--tx2)">acts by '+(a.sex==='female'?'herself':'himself')+'</span><span style="font-size:13px;color:var(--tx2);white-space:normal">Plan: '+(allyPlanText(a)||'none')+'. <span style="color:var(--tx3)">Fixed at the roll, like yours.</span></span></div>').join('')+
-    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Once the dice are rolled no plan changes, yours or theirs, unless it has become impossible. Then the closest action is taken, or your contingency if you named one. A declared spell is lost if its caster is hurt before it goes off.</span><button class="buy" id="decl-go" style="margin-left:auto;white-space:nowrap">Roll initiative · Space</button></div>';
+    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Once the dice are rolled no plan changes, yours or theirs, unless it has become impossible. Then the closest action is taken, or your contingency if you named one. A declared spell is locked, and lost if its caster is hurt before it goes off.</span><button class="buy" id="decl-go" style="margin-left:auto;white-space:nowrap">Roll initiative · Space</button></div>';
   const W=i=>CB.declL[+i];
   el.querySelectorAll('[data-dk]').forEach(b=>b.onchange=()=>declPick(W(b.dataset.dk),b.value));
   el.querySelectorAll('[data-dw]').forEach(b=>b.onchange=()=>{const w=W(b.dataset.dw);if(w===ME0)setWield(+b.value);else{w.ch.wieldIdx=+b.value;saveRet();renderWield();}declWin();});
@@ -2244,7 +2260,7 @@ function otherAct(w,pt){
     const was=!!doorState[d.id];toggleDoor(d);line(wTag(w)+(was===!!doorState[d.id]?' tries the door: it is locked.':doorState[d.id]?' shuts the door.':' opens the door.'));if(w===ME0)afterPlayer();else henchEnd();return true;}
   return false;
 }
-function setDecl(w,x){{const o=declOf(w);if(x&&o&&o.alt&&!x.alt)x.alt=o.alt;}if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();}
+function setDecl(w,x){{const o=declOf(w);if(x&&o&&o.alt&&!x.alt&&x.k!=='cast')x.alt=o.alt;}if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();}
 function declPick(w,k){
   if(!CB||CB.phase!=='declare')return;
   if(k==='cast'){const o=castOptions(w).find(o=>!o.turn&&o.ok);if(!o)return;setDecl(w,{k:'cast',e:o.e,I:o.I,word:o.word,tgt:o.I.impl.aim==='self'?w:null});hud();return;}
@@ -2503,6 +2519,7 @@ const seePlans=()=>isGM()&&!!gmFlags().plans;
 function foeChargeTo(f,t,c,note){
   f.x=cc(c[0]);f.y=cc(c[1]);f.lastCharge=CB.round;f.foeTgt=t;
   line('<b class="foe">'+ESC(f.name)+'</b> charges'+(note!=null?' '+tgtName(t)+note:t===ME0?'':' at '+allyName(t))+'!');draw();
+  altEvent(t,'charged');
   if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
     const sd=declOf(ME0);
     if(sd&&sd.k==='set'&&!sd.used&&!CB.pcOut&&curHp()>0&&hasReach(ME0)){sd.used=true;sys('Your '+ESC(curWeapon().name.toLowerCase())+' is set against the charge — you strike first, for double damage.');resolvePcAttack(f,curWeapon(),{free:true,set:true});if(!fighting(f))return;}
@@ -5201,7 +5218,7 @@ function fightBar(row){
   let go='',fn=null;const btn=(label,under,col)=>'<span class="gs"><button type="button" class="go" id="sel-go">'+label+'</button>'+(under?'<span style="color:'+(col||'var(--tx2)')+'">'+under+'</span>':'')+'</span>';
   if(ready){const a=dc.I.impl.aim,need=a!=='self'&&(!dc.tgt||(dc.tgt.gid!=null&&!fighting(dc.tgt))),ok=need||dc.tgt===w||aimOk({w,I:dc.I},dc.tgt,true);
     go=btn('Cast '+ESC(dc.I.name)+(need?'':ESC(tn(dc.tgt))),(need?'Choose its target':dc.tgt===w?'On '+(you?'yourself':w.sex==='female'?'herself':'himself'):ok?'In reach':'Out of reach')+' · '+left(dc.e)+' ready',ok?'var(--good)':'var(--foe)');fn=()=>castDeclared(w);}
-  else if(!insp&&dc&&stuck){if(armed(you?curWeapon():hWeapon(w))){go=btn('Parry instead',ESC(stuck.charAt(0).toUpperCase()+stuck.slice(1)),'var(--foe)');fn=()=>parryInstead(w);}else go='<span class="gs"><span style="color:var(--foe)">'+ESC(stuck.charAt(0).toUpperCase()+stuck.slice(1))+'</span></span>';}
+  else if(!insp&&dc&&stuck){if(armed(you?curWeapon():hWeapon(w))&&!dc.alt&&!dc.via){go=btn('Parry instead',ESC(stuck.charAt(0).toUpperCase()+stuck.slice(1)),'var(--foe)');fn=()=>parryInstead(w);}else go='<span class="gs"><span style="color:var(--foe)">'+ESC(stuck.charAt(0).toUpperCase()+stuck.slice(1))+(dc.alt&&!dc.altDone?' · your contingency does not apply':'')+'</span></span>';}
   else if(!insp&&dc&&DK_ATK.has(dc.k)&&tgt){const verb={attack:'Attack',charge:'Charge',close:'Close with',missile:'Shoot'}[dc.k],wn=(you?curWeapon():hWeapon(w)).name;
     go=btn(verb+' the '+ESC(String(tgt.name).toLowerCase()),ESC(wn));fn=()=>{CB.target=tgt;if(you)pcAttack(tgt);else henchAttack(tgt);};}
   else if(!insp&&dc&&dc.k==='other'&&(dc.sub==='turn'||dc.sub==='light')){go=btn(OTHER_L[dc.sub]);fn=()=>otherAct(w);}
