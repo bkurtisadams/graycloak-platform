@@ -1,4 +1,5 @@
-// adnd-road.js v0.5.0 - 2026-12-10
+// adnd-road.js v0.5.1 - 2026-12-11
+// v0.5.1: a Dexterity penalty to surprise only lengthens surprise your side already has (GM ruling, OSRIC 1.6.1.1).
 // v0.5.0: a rest taken here is a camp in the wilds and gets a camp's encounter checks (OSRIC GMG 2.4.1.3: two by day,
 //         one at night), from the rolls the map sent along (P.camp); an encounter ends the rest at its hour and is
 //         staged in place of this one, with the party in camp.
@@ -200,7 +201,7 @@
       if (P.lair && !fromTable) { const inLair = M.noEnc.match(/\((\d+d\d+)[^)]*in lair\)/); if (inLair) P.number = dice(inLair[1], Math.random) || P.number; }
       const sf = 2, rp = d(6), rf = d(6), dx = dexProf().reactionAdjustment || 0;
       const pcBase = rp <= sf ? rp : 0, foeBase = rf <= 2 ? rf : 0;
-      P.sur = { pc: Math.max(0, pcBase - dx), foe: foeBase, rp, rf, pcBase };
+      P.sur = { pc: pcBase ? Math.max(0, pcBase - dx) : 0, foe: foeBase, rp, rf, pcBase };
       const close = !!(pcBase || foeBase), roll = close ? d(3) : d(4) + 4;
       P.dist = { roll, close, yd: roll * 10, squares: roll * 10 * 3 / 5 };
       P.started = true;

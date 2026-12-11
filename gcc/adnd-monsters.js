@@ -1,4 +1,5 @@
-// adnd-monsters.js v0.6.0 - 2026-12-06
+// adnd-monsters.js v0.6.1 - 2026-12-11
+// v0.6.1: int on giant frogs and zombies (Non- (0)), for their saving throws (GMG Table 2.1.3b).
 // v0.6.0: register() for stat blocks made at run time (road encounters from adnd-bestiary.js).
 // v0.5.0: orc, giant spider, grey ooze for the abbey (from 1e figures, to check against the GMG).
 // v0.4.0: spell tags — align, person, undead (see TAGS).
@@ -64,9 +65,9 @@
   // (protection from evil works against the evil ones); person marks a man-sized or smaller humanoid that charm person
   // and hold person can touch; undead names the turning row in the rules kernel (undead also ignore sleep and charm).
   const TAGS = {
-    'frog-giant-1': { align: 'N' }, 'frog-giant-2': { align: 'N' }, 'frog-giant-3': { align: 'N' },
+    'frog-giant-1': { align: 'N', int: 'Non- (0)' }, 'frog-giant-2': { align: 'N', int: 'Non- (0)' }, 'frog-giant-3': { align: 'N', int: 'Non- (0)' },
     'bandit-footman': { align: 'NE', person: true }, 'bandit-archer': { align: 'NE', person: true },
-    'ogre': { align: 'CE' }, 'zombie': { align: 'N', undead: 'zombie' },
+    'ogre': { align: 'CE' }, 'zombie': { align: 'N', undead: 'zombie', int: 'Non- (0)' },
     'rat-giant': { align: 'NE' }, 'rat-giant-bigger': { align: 'NE' },
     'snake-giant-boa': { align: 'N' }, 'snake-giant-adder': { align: 'N' },
     'orc': { align: 'LE', person: true }, 'spider-giant': { align: 'CE' }, 'ooze-grey': { align: 'N' },

@@ -341,11 +341,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-class-data.js?v=78b979a4"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
-<script src="adnd-monsters.js?v=3e9996fc"></script>
+<script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=1dbf434f"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
-<script src="adnd-road.js?v=1ff50ef9"></script>
+<script src="adnd-road.js?v=ddb61967"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -362,6 +362,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.50.0: fixes from the OSRIC 3.0 combat audit and the GM's rulings on it. A thrown weapon gets the Strength bonus to hit
+//          (PG Table 1.1.2a). Turning: one attempt against a group whatever it does, and no XP for undead it destroys
+//          (1.6.5). Shield: AC 2 vs hurled, 3 vs propelled, 4 vs all else, a Dexterity bonus still counting, nothing vs
+//          the rear. Int 0 monsters save on GMG Table 2.1.3b. GM rulings: a Dexterity penalty only lengthens surprise a
+//          side already has; a longer weapon meeting a charge strikes first for double damage, as that figure's attack
+//          (henchmen and hirelings too); a multiclass fighter's extras go by his fighter level; a morale failure of up to
+//          50 runs, but a group that is cornered or that every foe on his feet outpaces surrenders instead.
 // v0.49.1: three things seen in played fights. A contingent parry by one with no Strength bonus says it takes nothing off
 //          the blows, in place of "−0 to hit". The tracker follows the declare window as a declaration is changed (it kept
 //          showing the first spell offered). The roll message says "N segments sooner" or "later" for one whose declared
@@ -673,7 +680,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.49.1';
+window.GCC_VERSION='adnd-game v0.50.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1917,7 +1924,7 @@ function pcToHit(f,w){
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
   const parts=[];let mod=0;
   if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const rm=rangeMod(w.range,f,ME());if(rm){mod+=rm;parts.push([rm,'range']);}}
-  else if(sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
+  if((!w.ranged||w.hurl)&&sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
   if(w.magic){mod+=w.magic;parts.push([w.magic,'magic']);}
   {const np=nonProf(CUR,w);if(np){mod+=np;parts.push([np,'not proficient']);}}
   if(CUR&&fxOn(ME0,'bless')){mod+=1;parts.push([1,'bless']);}
@@ -2032,11 +2039,11 @@ function startCombat(g,pick){
   else if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
-  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,foeBase=rf<=2?rf:0,pcS=Math.max(0,pcBase-dx);
+  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,foeBase=rf<=2?rf:0,pcS=pcBase?Math.max(0,pcBase-dx):0;   // a Dexterity penalty only lengthens surprise the side already has (GM ruling)
   if(warned&&rp<=sf)sys(famIs('brownie')?'Your brownie keeps you from being surprised.':'Your '+CUR.familiar.kind+' heard them coming: you are not surprised.');
   CB.sur={pc:pcS,foe:foeBase,base:pcBase};
   sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
-    (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':'')+'. ':'')+
+    (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':dx<0?', '+(-dx)+' more for your Dexterity':'')+'. ':'')+
     (foeBase?'They are surprised for '+foeBase+' segment'+(foeBase>1?'s':'')+'. ':'')+(!pcS&&!foeBase?'Neither side is surprised.':''));
   placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
   }
@@ -2045,8 +2052,9 @@ function startCombat(g,pick){
   {const quick=CB.allies.filter(a=>surOf(a)<(CB.sur.base||0));if(quick.length)sys('Dexterity: '+quick.map(a=>ESC(aFirst(a))+' is surprised for '+surOf(a)).join(', ')+'.');}
   if(segs&&(Math.min(...sv)<segs||CB.sur.foe<segs)){CB.inSurprise=true;CB.sseg=0;nextSurpriseSeg();}else newRound();
 }
-// each figure's own surprise: the side's roll, less a henchman's own Dexterity bonus; a penalty adds segments (1.6.1.1)
-function surOf(a){const b=CB.sur.base!=null?CB.sur.base:CB.sur.pc;let dx=0;if(a.kind==='henchman')try{dx=RULES.getDexterityDisplayProfile(+a.ch.dex||10).reactionAdjustment||0;}catch(e){}return Math.max(0,b-dx);}
+// each figure's own surprise: the side's roll, less a henchman's own Dexterity bonus; a penalty adds segments (1.6.1.1),
+// only to a side already surprised (GM ruling)
+function surOf(a){const b=CB.sur.base!=null?CB.sur.base:CB.sur.pc;if(!b)return 0;let dx=0;if(a.kind==='henchman')try{dx=RULES.getDexterityDisplayProfile(+a.ch.dex||10).reactionAdjustment||0;}catch(e){}return Math.max(0,b-dx);}
 // a square a figure can step into from some side (not hard against a wall)
 function standable(cx,cy){for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=NC||ny>=NR)continue;if(!stepBlocked(nx,ny,cx,cy))return true;}return false;}
 // a foe whose home square is walled off moves to the nearest square a figure can reach
@@ -2433,7 +2441,7 @@ function shotAt(f,w,o){
   if(t.gid!=null){const r=strikeOnce(t,w,o);if(t.gid!==f.gid)moraleCheck(t.gid);return r;}
   if(!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
-  const mod=dx+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),need=matrixNeed(classThac0(),shieldAC(t,aAC(t),'missile')),r=d(20),h=aHp(t);
+  const mod=dx+(w.hurl?sp.hitAdjustment||0:0)+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),need=matrixNeed(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
   if(r+mod>=need){const n=Math.max(1,ADNDMonsters.rollDice(w.dmg)+(w.hurl?sp.damageAdjustment:0)+w.magic);setAHp(t,h-n);
     line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' hits '+allyName(t)+': <b>'+n+'</b> damage. ('+h+' → '+aHp(t)+') <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+need+'</span>');if(aHp(t)<=0)allyDown(t);}
   else line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' flies past '+allyName(t)+'. <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+need+'</span>');
@@ -2527,9 +2535,12 @@ function foeChargeTo(f,t,c,note){
   if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
     const sd=declOf(ME0);
     if(sd&&sd.k==='set'&&!sd.used&&!CB.pcOut&&curHp()>0&&hasReach(ME0)){sd.used=true;sys('Your '+ESC(curWeapon().name.toLowerCase())+' is set against the charge — you strike first, for double damage.');resolvePcAttack(f,curWeapon(),{free:true,set:true});if(!fighting(f))return;}
-    else if((!sd||sd.k==='attack')&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
+    else if((!sd||sd.k==='attack')&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first, for double damage if it hits. That is your attack this round.');resolvePcAttack(f,curWeapon(),{free:true,dbl:true});CB.pcDone=true;if(!fighting(f))return;}
     foeAttack(f,{charge:true});}
   else{const sd=declOf(t);if(sd&&sd.k==='set'&&!sd.used&&allyUp(t)&&hasReach(t)){sd.used=true;sys(ESC(aFirst(t))+'’s '+ESC(hWeapon(t).name.toLowerCase())+' is set against the charge — '+ESC(aFirst(t))+' strikes first, for double damage.');allyStrike(t,f,{set:true});if(!fighting(f))return;}
+    else if((!sd||sd.k==='attack')&&allyUp(t)&&!(CB.went&&CB.went.has(t))&&!(CB.inSurprise&&CB.sseg<=surOf(t))&&((meleeDefOf(t)||{}).length||0)>((foeWeapon(f)||{}).length||0)){
+      sys(ESC(aFirst(t))+'’s weapon is longer — '+ESC(aFirst(t))+' strikes first, for double damage if it hits, and that is '+ESC(aFirst(t))+'’s attack this round.');
+      allyStrike(t,f,{dbl:true});if(CB.went)CB.went.add(t);if(!fighting(f))return;}
     foeHitAlly(f,t,{charge:true});}
 }
 // up to a full move toward a target, ending as it comes within reach: no blow either way this round. pre: the words that
@@ -2632,7 +2643,7 @@ function foeAttack(f,o){
   o=o||{};if(CB)CB.striker=f.name;
   f.M.attacks.forEach(a=>{
     if(!CB||curHp()<=0||f.fled)return;
-    let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:o.rear}),'melee'),head=false;const pf=pfeMod(ME0,f);
+    let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:o.rear}),'melee',{rear:o.rear,noDex:o.pcCharging}),head=false;const pf=pfeMod(ME0,f);
     if(unhelmed()&&ac<10&&d(6)===1){head=true;ac=10;}                          // 1.6.3.5: no helmet, 1 in 6 lands on the head
     const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0);
     const cr=cramped(f),need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry-pf-cr,h=curHp();
@@ -2651,17 +2662,17 @@ function foeShoot(f,t){
 }
 function foeShot(f,t){
   // 1.6.2.6: firing into a melee hits a random one of all those fighting there
-  const R=f.M.ranged,E=R.weapon?eqWeapon(R.weapon):null;
+  const R=f.M.ranged,E=R.weapon?eqWeapon(R.weapon):null,kind=E&&!E.ammoType&&(E.thrown||E.hurled)?'hurled':'missile';
   const pool=meleeGroup(t).filter(x=>x!==f),pick=pool[Math.floor(Math.random()*pool.length)],mates=pool.filter(x=>x!==t);
   const far=(E&&E.inc?-rangeMod(E.inc,f,t):(dist(f,t)>sq5(7)?2:0))+cramped(f);
   if(pick.gid!=null){const need=matrixNeed(monThac0(f.M),pick.M.ac)+far,r=d(20);
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
       line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
     else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
-  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,aAC(a),'missile'))+far+pfeMod(a,f),r=d(20),h=aHp(a);
+  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,aAC(a),kind))+far+pfeMod(a,f),r=d(20),h=aHp(a);
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
     else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');return;}
-  const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC(),'missile'))+far+pfeMod(ME0,f),r=d(20),h=curHp();
+  const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC(),kind))+far+pfeMod(ME0,f),r=d(20),h=curHp();
   if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');}
   else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':' at <b>'+ESC(firstName())+'</b>'+planNote())+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');
 }
@@ -2760,10 +2771,13 @@ function pcAttack(f,force){
 // you need is below zero, that much is added to the damage. Monks: open-hand damage and attacks by Table 1.3.7.4A.
 const pcClass=()=>String(CUR.characterClass||'').toLowerCase();
 const pcLvl=()=>parseInt(CUR.level,10)||1;
-function macRate(){const c=pcClass(),L=pcLvl();if(/fighter|paladin/.test(c))return L>=13?2:L>=7?1.5:1;if(/ranger/.test(c))return L>=15?2:L>=8?1.5:1;return 1;}
+// a multiclass fighter's extras go by his fighter level, not the first class's (GM ruling)
+const FTR=/fighter|paladin|ranger/;
+function fLvl(re){const cl=clsList(CUR),lv=lvList(CUR.level,CUR),i=cl.findIndex(k=>re.test(k));return i<0?pcLvl():lv[i];}
+function macRate(){const c=pcClass();if(/fighter|paladin/.test(c)){const L=fLvl(/fighter|paladin/);return L>=13?2:L>=7?1.5:1;}if(/ranger/.test(c)){const L=fLvl(/ranger/);return L>=15?2:L>=8?1.5:1;}return 1;}
 const macRound=()=>{const r=macRate(),w=curWeapon();return !w.ranged&&(r===2||(r===1.5&&CB.round%2===1));};
-const heroicLvl=()=>/fighter|paladin|ranger/.test(pcClass())&&pcLvl()>=2;
-const mightyOK=()=>/fighter|paladin|ranger/.test(pcClass())&&pcLvl()>=8;
+const heroicLvl=()=>FTR.test(pcClass())&&fLvl(FTR)>=2;
+const mightyOK=()=>FTR.test(pcClass())&&fLvl(FTR)>=8;
 function maxHpOf(M){if(M.hp){const m=String(M.hp).match(/^(\d+)(?:d(\d+))?(?:\s*([+-])\s*(\d+))?$/);if(m)return (m[2]?+m[1]*+m[2]:+m[1])+(m[3]?(m[3]==='+'?1:-1)*+m[4]:0);}
   const h=M.hd||{};return Math.max(1,(+h.hitDice||0))*8+(h.modifier==='plus'?+h.bonus||0:h.modifier==='minus'?-(+h.bonus||0):0)-(+h.hitDice?0:4);}
 const heroicTarget=f=>maxHpOf(f.M)<8;
@@ -2771,8 +2785,8 @@ function heroicTargets(){return CB.foes.filter(f=>fighting(f)&&canReach(f,ME0)&&
 const heroicReady=()=>!!CB&&(!declOf(ME0)||declK(ME0)==='attack'||declK(ME0)==='charge')&&heroicLvl()&&!curWeapon().ranged&&!CB.moved&&!CB.heroicDone&&!CB.mac2&&heroicTargets().length>0;
 function heroicAssault(){
   if(!CB||CB.phase!=='pc'||!heroicReady()){toast('No heroic assault now.');return;}
-  const w=curWeapon(),T=heroicTargets().slice(0,pcLvl());CB.heroicDone=true;CB.macStruck=false;
-  sys('Heroic assault, segment 1: up to '+pcLvl()+' attacks, one each on foes in reach that have under 8 hit points.');
+  const w=curWeapon(),T=heroicTargets().slice(0,fLvl(FTR));CB.heroicDone=true;CB.macStruck=false;
+  sys('Heroic assault, segment 1: up to '+fLvl(FTR)+' attacks, one each on foes in reach that have under 8 hit points.');
   T.forEach(f=>{if(fighting(f))resolvePcAttack(f,w,{one:true});});
   CB.heroicOnly=false;afterPlayer();
 }
@@ -2806,9 +2820,9 @@ function strikeOnce(f,w,o){const sp=strProf();
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.hurl?'throws at':w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
-      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,tot2=Math.max(1,base*(o.set?2:1)+sd+w.magic+mb);
+      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,tot2=Math.max(1,base*(o.set||o.dbl?2:1)+sd+w.magic+mb);
       f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}if(!slain&&f.asleep){f.asleep=false;sys('The '+ESC(f.name.toLowerCase())+' wakes.');}
-      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||mb||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
+      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':o.dbl?' × 2 longer weapon':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||mb||o.set||o.dbl)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);return r;
 }
@@ -2836,9 +2850,12 @@ function moraleCheck(gid){
   const r=d(100),tot=r+mods.reduce((a,m)=>a+m[0],0),margin=tot-base;
   const mtxt=mods.map(m=>sgn(m[0])+' '+m[1]).join('');
   if(margin<=0){sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — they stand.'+(n+1===2?' They will fight to the death.':''));if(n+1===2)CB.checks[gid+'-fanatic']=1;return;}
-  const surrender=margin>=51||mem.filter(active).every(f=>!awayCell(f,fullSq2(f)));
+  // 1.6.8: fail by up to 50 and they run (GM ruling for 26–50), by 51+ they surrender; a group that is cornered, or that
+  // knows every foe on its feet is faster than it, surrenders rather than run
+  const up=mem.filter(active),slow=Math.min(...up.map(f=>f.M.move||60)),them=(curHp()>0&&!CB.pcOut?[moveRate()*10]:[]).concat(CB.allies.filter(allyUp).map(a=>aStat(a).move||0));
+  const outrun=them.length&&them.every(m=>m>slow),surrender=margin>=51||outrun||up.every(f=>!awayCell(f,fullSq2(f)));
   mem.filter(active).forEach(f=>{if(surrender){f.surrendered=true;}else f.routing=true;});
-  sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender?'<b class="hit">The '+ESC(g.name.toLowerCase())+(beastly(M)?' cower and will not fight on.':' throw down their arms and surrender.')+'</b>':'<b class="hit">The '+ESC(g.name.toLowerCase())+' break and run!</b>'));
+  sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender&&margin<51?(outrun?'They cannot outrun you. ':'They have nowhere to run. '):'')+(surrender?'<b class="hit">The '+ESC(g.name.toLowerCase())+(beastly(M)?' cower and will not fight on.':' throw down their arms and surrender.')+'</b>':'<b class="hit">The '+ESC(g.name.toLowerCase())+' break and run!</b>'));
 }
 function awayCell(from,budget){
   const N=NC;let best=null,bs=-1;const fx=ci(from.x),fy=ci(from.y);
@@ -2889,7 +2906,7 @@ function endCheck(){
 // Pay XP once for each foe overcome in this fight that hasn't been paid for yet.
 function payOvercome(){
   let xp=0;if(!CB)return{xp,mine:0,res:null};
-  CB.foes.forEach(f=>{if(f.xpPaid||!(f.dead||f.surrendered||f.fled))return;f.xpPaid=true;xp+=ADNDMonsters.xpFor(f.type,f.hpMax);});
+  CB.foes.forEach(f=>{if(f.xpPaid||!(f.dead||f.surrendered||f.fled))return;f.xpPaid=true;if(!f.turnDestroyed)xp+=ADNDMonsters.xpFor(f.type,f.hpMax);});   // 1.6.5: no XP for undead destroyed by turning
   saveFoes();if(xp<=0)return{xp,mine:0,res:null};return Object.assign({xp},shareXP(xp));
 }
 function awardXP(n){      // new levels need training first (PG 1.5.6)
@@ -3306,14 +3323,14 @@ function allyStrike(a,f,o){
     const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}else f.asleep=false;
     line(allyName(a)+' strikes the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it wakes.'));moraleCheck(f.gid);return;}
   const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
-  else if(st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
+  if((!o.ranged||o.hurl)&&st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
   if(o.charge){mod+=2;mods.push([2,'charge']);}
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
   if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
   if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
   const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
-  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0));f.hp-=n;const slain=f.hp<=0;
+  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set||o.dbl?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0));f.hp-=n;const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}else if(f.asleep)f.asleep=false;
     line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
@@ -3324,7 +3341,7 @@ function intoMelee(f){return meleeGroup(f);}
 function allyShot(a,f,W,hurl){
   const st=aStat(a),pool=meleeGroup(f).filter(x=>x!==a),pk=pool.length>1?pool[Math.floor(Math.random()*pool.length)]:f;
   if(pk.gid!=null){allyStrike(a,pk,{ranged:true,w:W,hurl});return;}
-  const need=matrixNeed(st.thac0,pk===ME0?pcAC():aAC(pk)),r=d(20);
+  const need=matrixNeed(st.thac0,shieldAC(pk,pk===ME0?pcAC():aAC(pk),hurl?'hurled':'missile')),r=d(20)+(st.missAdj||0)+(hurl?st.hitAdj||0:0);
   if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(W.dmg)+(hurl?st.dmgAdj:0));
     if(pk===ME0){const h=curHp();setHp(h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits <b>'+ESC(firstName())+'</b>: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');}
     else{const h=aHp(pk);setAHp(pk,h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits '+allyName(pk)+': <b>'+n+'</b> damage.');if(aHp(pk)<=0)allyDown(pk);}}
@@ -4758,14 +4775,19 @@ function fxHolder(t){return t===ME0?CUR:t.kind==='henchman'?t.ch:t;}
 function fxOn(t,k){const h=fxHolder(t);if(!h||!h.fx)return null;const n=nowAbs();return h.fx.find(e=>e.k===k&&e.until>n)||null;}
 function addFx(t,k,mins){const h=fxHolder(t),n=nowAbs();h.fx=(h.fx||[]).filter(e=>e.k!==k&&e.until>n);h.fx.push({k,until:n+Math.max(1,mins)});if(t===ME0)saveChar(CUR);else saveRet();}
 const evil=f=>/E$/.test(String(f.M.align||''));
-function shieldAC(t,ac,kind){return fxOn(t,'shield')?Math.min(ac,kind==='missile'?3:4):ac;}
+// shield (MU 1): AC 2 vs hurled weapons, 3 vs propelled missiles, 4 vs all else, a Dexterity bonus still counting; nothing vs attacks from behind
+function shieldAC(t,ac,kind,o){o=o||{};if(o.rear||!fxOn(t,'shield'))return ac;const h=fxHolder(t),dx=o.noDex||casting(t)?0:Math.min(0,+(h&&h.acDexAdj||0));return Math.min(ac,(kind==='hurled'?2:kind==='missile'?3:4)+dx);}
 function pfeMod(t,f){return f&&fxOn(t,'pfe')&&evil(f)?2:0;}
 function spellLights(){const L=[];if(!CUR)return L;if(fxOn(ME0,'light'))L.push({x:tok.x,y:tok.y,r:4});party().forEach(m=>{if(okPos(m)&&fxOn(m,'light'))L.push({x:m.x,y:m.y,r:4});});return L;}
 function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=>e.until>n).map(e=>({bless:'blessed',pfe:'protected from evil',shield:'shielded',light:'light'}[e.k]||e.k)+' '+Math.ceil(e.until-n)+(e.until-n>=2?' min':' min'));}
 
 // ── monsters and spells ──
 function monHD(M){const h=M.hd||{};let n=+h.hitDice||0;if(n<=0)return .5;if(h.modifier==='plus')n+=Math.min(4,+h.bonus||0)/8;else if(h.modifier==='minus')n-=.1;return n;}
-function monSave(f){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier==='plus'?1:0));const cr=cramped(f);try{return RULES.getSavingThrows('fighter',lv)[4]+cr;}catch(e){return 17+cr;}}
+// GMG Table 2.1.3b: a monster of Int 0 saves vs spells on its own column
+const INT0_SPELL=[[0,19],[2,17],[4,17],[6,16],[8,16],[10,14],[12,14],[14,13],[16,13],[18,11]];
+function monSave(f){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier==='plus'?1:0));const cr=cramped(f);
+  if(/\(0\)/.test(String(f.M.int||''))){const row=INT0_SPELL.find(r=>lv<=r[0]);return (row?row[1]:11)+cr;}
+  try{return RULES.getSavingThrows('fighter',lv)[4]+cr;}catch(e){return 17+cr;}}
 function slay(f,how){f.hp=Math.min(f.hp,0);f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;line(how);moraleCheck(f.gid);}
 
 // ── who casts ──
@@ -4780,8 +4802,8 @@ function turnLevelOf(c){const cl=clsList(c),lv=lvList(c.level,c);let b=0;cl.forE
 function castOptions(w){
   const c=wChar(w),out=[];if(!c)return out;if(w!==ME0)ensureHenchSpells(w);
   const tl=turnLevelOf(c),und=CB.foes.filter(f=>fighting(f)&&f.M.undead&&!f.turned&&canSee(f.x,f.y));
-  if(tl>0){const fail=und.length&&und.every(f=>CB.turnFail&&CB.turnFail.has(fk(w)+'|'+f.M.undead));
-    out.push({turn:true,label:'Turn undead',sub:und.length?(fail?'you failed against these':'no casting time'):'no undead in sight',ok:!!und.length&&!fail});}
+  if(tl>0){const fail=und.length&&und.every(f=>CB.turnFail&&CB.turnFail.has(fk(w)+'|'+f.gid));
+    out.push({turn:true,label:'Turn undead',sub:und.length?(fail?'already tried against these':'no casting time'):'no undead in sight',ok:!!und.length&&!fail});}
   memList(c).forEach(e=>{const I=spellInfo(c,e),n=left(e);
     const base={e,I,label:I.name,sub:(n+' of '+e.qty+' left')+' · '+(I.ct>=10?Math.round(I.ct/10)+' round':I.ct+' seg')+(I.range==='touch'?' · touch':I.range?' · '+Math.round(I.range*ftPerInch())+' ft':'')};
     if(!I.impl){out.push({...base,ok:false,sub:'not in the game yet'});return;}
@@ -4877,18 +4899,19 @@ function resolveSpell(P){
   if(k==='shield'){addFx(w,'shield',I.dur);line('<b>Shield</b> on '+wTag(w)+' for '+I.dur+' rounds: AC 4 in melee, AC 3 against arrows and bolts.');return;}
   if(k==='light'){addFx(w,'light',I.dur);visCache=null;line('<b>Light</b> glows from '+wTag(w)+'’s gear for '+I.dur+' minutes.');return;}
 }
-// ── turning undead (PG: the cleric's table; the kernel holds the matrix) ──
+// ── turning undead (PG: the cleric's table; the kernel holds the matrix). 1.6.5: one attempt against a group, whatever it does ──
 function turnUndead(w){
   const c=wChar(w),tl=turnLevelOf(c);CB.turnFail=CB.turnFail||new Set();
-  const und=CB.foes.filter(f=>fighting(f)&&f.M.undead&&!f.turned&&canSee(f.x,f.y)&&!CB.turnFail.has(fk(w)+'|'+f.M.undead));
+  const und=CB.foes.filter(f=>fighting(f)&&f.M.undead&&!f.turned&&canSee(f.x,f.y)&&!CB.turnFail.has(fk(w)+'|'+f.gid));
   if(!und.length){toast('No undead you can turn.');return;}
   const types=[...new Set(und.map(f=>f.M.undead))];line(wTag(w)+' raises a holy symbol against the undead!');
+  und.forEach(f=>CB.turnFail.add(fk(w)+'|'+f.gid));
   types.forEach(ty=>{let res=null;try{res=RULES.getTurnUndeadResult(tl,ty);}catch(e){}
-    if(!res||res.result==='none'){line('The '+ESC(ty)+'s are beyond '+ESC(w===ME0?firstName():aFirst(w))+'’s power to turn.');CB.turnFail.add(fk(w)+'|'+ty);return;}
-    if(res.result==='roll'){const r=d(20);sys('Turn undead: d20 <b>'+r+'</b>, needs '+res.needed+'.');if(r<res.needed){line('The '+ESC(ty)+'s are not turned.');CB.turnFail.add(fk(w)+'|'+ty);return;}}
+    if(!res||res.result==='none'){line('The '+ESC(ty)+'s are beyond '+ESC(w===ME0?firstName():aFirst(w))+'’s power to turn.');return;}
+    if(res.result==='roll'){const r=d(20);sys('Turn undead: d20 <b>'+r+'</b>, needs '+res.needed+'.');if(r<res.needed){line('The '+ESC(ty)+'s are not turned.');return;}}
     const n=ADNDMonsters.rollDice(res.affected),pool=und.filter(f=>f.M.undead===ty).sort((a,b)=>dist(w,a)-dist(w,b)).slice(0,n);
     sys('Affected: '+res.affected+' → '+n+'.');
-    pool.forEach(f=>{if(res.result==='destroyed'){f.hp=0;f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">crumbles to dust</b>.');}
+    pool.forEach(f=>{if(res.result==='destroyed'){f.hp=0;f.dead=true;f.turnDestroyed=true;f.diedRound=CB.round;f.diedSeg=CB.seg;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">crumbles to dust</b>.');}
       else{f.turned=true;f.routing=true;f.turnedTo=CB.round+ADNDMonsters.rollDice(RULES.TURNED_DURATION_ROUNDS_DICE||'3d4');line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">is turned</b> and flees.');}});
   });
   wEnd(w);
