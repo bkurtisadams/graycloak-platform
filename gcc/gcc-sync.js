@@ -1,4 +1,15 @@
-// gcc-sync.js v2.5.0 — 2026-07-14
+// gcc-sync.js v2.6.0 — 2026-12-10
+// v2.6.0: One account's saved data no longer merges into another's in a shared
+//         browser. The browser remembers which account last synced here
+//         (gcc-sync-last-uid). When a different account signs in, the synced
+//         keys and list tombstones are set aside under gcc-acct-<uid>::<key>,
+//         the incoming account's own set-aside data (if any) is put back, and
+//         the page reloads before anything is reconciled — so the sign-in merge
+//         only ever sees the signing-in account's data. Nothing is deleted
+//         (portraits live only locally). Unchanged: the first sign-in on a
+//         browser that has never synced still adopts what is there, and
+//         signing out leaves the last account's data in place until someone
+//         else signs in.
 // v2.5.0: Entity-list delete tombstones — mp-char-list / mp-veh-list /
 //         faserip / add1e deletions are recorded in a per-list ledger
 //         (gcc-deleted-<listKey>, synced in the list meta doc as `deleted`)
@@ -349,6 +360,65 @@ const GCCSync = (function() {
   const SYNC_FORMAT_VERSION = 4; // v1=raw, v2=JSON strings, v3=per-entity, v4=portrait stripping
 
   // Check if a parsed value is effectively empty (not worth uploading/keeping)
+  // ══════════════════════════════════════
+  // ── One account's local data at a time (v2.6.0) ──
+  // ══════════════════════════════════════
+  const ACCT_LAST = 'gcc-sync-last-uid';
+  const ACCT_PREFIX = 'gcc-acct-';
+  const UPLOADED_PREFIX = 'gcc-sync-uploaded-';
+  function acctKeys() { return ALL_SYNC_KEYS.concat(LIST_KEYS.map(k => LIST_TOMB_PREFIX + k)); }
+  function stashKey(owner, key) { return ACCT_PREFIX + owner + '::' + key; }
+  function moveKey(from, to) {
+    const v = localStorage.getItem(from);
+    if (v === null) return;
+    try { localStorage.setItem(to, v); localStorage.removeItem(from); return; } catch (e) {}
+    localStorage.removeItem(from);                       // no room for two copies: free the space, then write the one
+    try { localStorage.setItem(to, v); }
+    catch (e) { try { localStorage.setItem(from, v); } catch (e2) {} throw e; }
+  }
+  function hasMarker(uid) { return localStorage.getItem(UPLOADED_PREFIX + uid) !== null; }
+  function otherMarkers(uid) {
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(UPLOADED_PREFIX) === 0 && k.slice(UPLOADED_PREFIX.length) !== uid) out.push(k.slice(UPLOADED_PREFIX.length));
+    }
+    return out;
+  }
+  function hasStash(owner) { return acctKeys().some(k => localStorage.getItem(stashKey(owner, k)) !== null); }
+  function localHasData() {
+    return acctKeys().some(k => {
+      const v = localStorage.getItem(k);
+      if (v === null) return false;
+      try { return !isEmpty(JSON.parse(v)); } catch (e) { return true; }
+    });
+  }
+  // Makes the local synced data the signing-in account's own. Returns true when
+  // data was moved (the page must reload before anything is merged).
+  function switchAccount(uid) {
+    const last = localStorage.getItem(ACCT_LAST);
+    if (last === uid) {
+      // a switch that was cut short earlier may have left some of this account's keys set aside: put them back
+      if (hasStash(uid)) acctKeys().forEach(k => { if (localStorage.getItem(k) === null) moveKey(stashKey(uid, k), k); });
+      return false;
+    }
+    let owner = last;
+    if (!last) {
+      // No record yet of who synced here. What is here is taken as this account's own when it has synced in this
+      // browser before, when nothing is here, or when no account ever has (a guest's work, adopted as before).
+      if (hasMarker(uid) || !localHasData()) { localStorage.setItem(ACCT_LAST, uid); return false; }
+      const others = otherMarkers(uid);
+      if (!others.length) { localStorage.setItem(ACCT_LAST, uid); return false; }
+      owner = others.length === 1 ? others[0] : 'shared';
+    }
+    const keys = acctKeys();
+    keys.forEach(k => moveKey(k, stashKey(owner, k)));
+    const src = hasStash(uid) ? uid : (hasStash('shared') && hasMarker(uid) ? 'shared' : null);
+    if (src) keys.forEach(k => moveKey(stashKey(src, k), k));
+    localStorage.setItem(ACCT_LAST, uid);
+    return true;
+  }
+
   function isEmpty(val) {
     if (val === null || val === undefined) return true;
     if (Array.isArray(val) && val.length === 0) return true;
@@ -911,6 +981,21 @@ const GCCSync = (function() {
 
   async function onAuthChange(user) {
     if (user) {
+      let moved = false;
+      try { moved = switchAccount(user.uid); }
+      catch (e) {
+        // Could not separate the accounts' data: do not merge, stay offline rather than mix them.
+        console.warn('[GCCSync] could not switch local data to this account; sync is off for this page', e);
+        _uid = null; _ready = false;
+        window.dispatchEvent(new CustomEvent('gcc-sync-offline'));
+        return;
+      }
+      if (moved) {
+        console.log('[GCCSync] a different account signed in: local data switched, reloading');
+        let again = false;
+        try { again = sessionStorage.getItem('gcc-acct-reloaded') === user.uid; sessionStorage.setItem('gcc-acct-reloaded', user.uid); } catch (e) {}
+        if (!again) { try { location.reload(); return; } catch (e) {} }
+      }
       _uid = user.uid;
       await initFirestore();
       patchGCC();
@@ -1002,6 +1087,7 @@ const GCCSync = (function() {
     notifySync,
     recordListDeletes,
     SYNC_KEYS: ALL_SYNC_KEYS,
+    _switchAccount: switchAccount,
   };
 
 })();
