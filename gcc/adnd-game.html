@@ -362,6 +362,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.46.1: three fixes. A declared Bind wounds can be carried out, and its maker may first walk to the fallen one (a
+//          declared door likewise). A longer weapon strikes first against a charge when you declared a melee attack, and
+//          that is the round's attack (1.6.2.1). A foe slain in a tied segment still looses the shot it planned (1.6.1.3).
 // v0.46.0: one contingency for each character you command (OSRIC 1.6.1.2): under his action in the declare window, "if
 //          this, then that" — wounded before acting, a foe in reach, no foe in reach, one of the company fallen, or the
 //          action cannot be done; then a melee attack, charge, close, missile attack, move, parry, flight, another action
@@ -642,7 +645,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.46.0';
+window.GCC_VERSION='adnd-game v0.46.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2191,7 +2194,7 @@ function declBlock(w){const x=declOf(w),you=w===ME0;if(!x)return null;
   if(x.k==='set')return (you?'Your':aFirst(w)+'’s')+' weapon is set against a charge — it strikes only if charged.';
   if(DWORD[x.k])return (you?'You':aFirst(w))+' declared '+DWORD[x.k]+' this round'+(x.k==='none'?': end the turn.':x.k==='move'?': click a square.':'.');
   return casting(w)?(you?'You are':aFirst(w)+' is')+' still casting.':(you?'You':aFirst(w))+' finished a spell this round — move, but no attack.';}
-function moveBlocked(w){const x=declOf(w);return casting(w)||!!(x&&(x.k==='set'||(x.k==='cast'&&!x.lost)||(DWORD[x.k]&&x.k!=='move')));}
+function moveBlocked(w){const x=declOf(w);return casting(w)||!!(x&&(x.k==='set'||(x.k==='cast'&&!x.lost)||(DWORD[x.k]&&x.k!=='move'&&!(x.k==='other'&&(x.sub==='bind'||x.sub==='door')))));}
 function castDeclared(w){
   const x=declOf(w);if(!x||x.k!=='cast')return;
   if(x.lost){toast('That spell was lost when '+(w===ME0?'you were':aFirst(w)+' was')+' struck.');return;}
@@ -2366,7 +2369,7 @@ function owedStrikes(){
   return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||f.asleep||f.cmd||f.routing||CB.acted.has(f))return false;
     if(!CB.order.some((o,ix)=>ix>=CB.oi&&o.foes&&o.seg===f.diedSeg&&o.foes.includes(f)))return false;
     const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor)return false;
-    {const P=planned(f);if(P&&P.k!=='attack'&&P.k!=='charge')return false;}
+    {const P=planned(f);if(P&&P.k==='missile')return foeShots(f,partyTargets()).length>0;if(P&&P.k!=='attack'&&P.k!=='charge')return false;}
     return partyTargets().some(t=>canReach(f,t));});
 }
 function foesAct(list,done,surprise){
@@ -2422,7 +2425,7 @@ function foeChargeTo(f,t,c,note){
   if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
     const sd=declOf(ME0);
     if(sd&&sd.k==='set'&&!sd.used&&!CB.pcOut&&curHp()>0&&hasReach(ME0)){sd.used=true;sys('Your '+ESC(curWeapon().name.toLowerCase())+' is set against the charge — you strike first, for double damage.');resolvePcAttack(f,curWeapon(),{free:true,set:true});if(!fighting(f))return;}
-    else if(!sd&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
+    else if((!sd||sd.k==='attack')&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
     foeAttack(f,{charge:true});}
   else{const sd=declOf(t);if(sd&&sd.k==='set'&&!sd.used&&allyUp(t)&&hasReach(t)){sd.used=true;sys(ESC(aFirst(t))+'’s '+ESC(hWeapon(t).name.toLowerCase())+' is set against the charge — '+ESC(aFirst(t))+' strikes first, for double damage.');allyStrike(t,f,{set:true});if(!fighting(f))return;}
     foeHitAlly(f,t,{charge:true});}
@@ -2464,17 +2467,18 @@ function foeDo(f,P,T,inR){
     if(R&&chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2){if(!same)line(lost(tgt)+soft('It charges the nearest it can reach.'));
       f.did=(same?'':'meant '+tgtPlain(tgt)+', ')+'charged '+tgtPlain(t);PLAN_NOTE='';foeChargeTo(f,t,R.route[R.k],same?asMeant:'');return;}
     moveUp(t,same?nm+' meant to charge '+tgtName(t)+', who is out of its reach. ':lost(tgt));return;}
+  if(P.k==='missile'){
+    const vis=foeShots(f,T);
+    if(up(tgt)&&vis.includes(tgt)){PLAN_NOTE=asMeant;foeShoot(f,tgt);PLAN_NOTE='';f.did='shot at '+tgtPlain(tgt);return;}
+    if(vis.length){const t=nearestOf(f,vis);line(lost(tgt)+soft('It shoots at the nearest it can see.'));foeShoot(f,t);f.did='meant '+tgtPlain(tgt)+', shot at '+tgtPlain(t);return;}
+    if(f.dead)return;
+    if(canSee(f.x,f.y))line(lost(tgt)+soft('It holds its shot.'));f.did='held its shot';return;}
   if(f.dead)return;
   if(P.k==='close'){
     const same=up(tgt),t=same?tgt:nearestOf(f,T);
     if(inR.length){line((same?nm+' meant to close with '+tgtName(tgt)+'. ':lost(tgt))+soft('A foe is already upon it: it stands its ground, and makes no attack.'));f.foeTgt=nearestOf(f,inR);f.did='stood its ground';return;}
     const R=foeRoute(f,t,false);if(!R){if(canSee(f.x,f.y))line((same?nm+' meant to close with '+tgtName(tgt)+'. ':lost(tgt))+soft('It finds no way through.'));f.did='found no way through';return;}
     const r=foeCloseOn(f,t,R,same?'':lost(tgt),same);f.did=(same?'':'meant '+tgtPlain(tgt)+', ')+(r.near?'closed with '+tgtPlain(t):r.moved?'moved up':'stood fast');return;}
-  if(P.k==='missile'){
-    const vis=foeShots(f,T);
-    if(up(tgt)&&vis.includes(tgt)){PLAN_NOTE=asMeant;foeShoot(f,tgt);PLAN_NOTE='';f.did='shot at '+tgtPlain(tgt);return;}
-    if(vis.length){const t=nearestOf(f,vis);line(lost(tgt)+soft('It shoots at the nearest it can see.'));foeShoot(f,t);f.did='meant '+tgtPlain(tgt)+', shot at '+tgtPlain(t);return;}
-    if(canSee(f.x,f.y))line(lost(tgt)+soft('It holds its shot.'));f.did='held its shot';return;}
   if(canSee(f.x,f.y))line(nm+' '+(P.k==='flee'?'gathers itself':'is only now roused')+' — no action this round.');f.did='no action';
 }
 function foeAct(f,surprise){
@@ -3044,7 +3048,7 @@ function bindWounds(w,t){
   const tn=t===ME0?firstName():aFirst(t);
   if(t===ME0?CUR.bound:t.bound){toast(tn+'’s wounds are already bound.');return;}
   if(you&&(CB.heroicOnly||CB.mac2)){toast('Not in this segment.');return;}
-  if(moveBlocked(w)){toast(declBlock(w));return;}
+  if(casting(w)){toast((you?'You are':aFirst(w)+' is')+' still casting.');return;}
   if(gap(w,t)>2||!clearLine(w,t)){toast('Move within 10 ft of '+tn+' to bind the wounds.');return;}
   if(t===ME0){CUR.bound=true;saveChar(CUR);}else{t.bound=true;saveRet();}
   line(wTag(w)+' binds '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+'’s wounds — the bleeding stops.');
