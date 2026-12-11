@@ -1,4 +1,5 @@
-// adnd-create.js v0.1.4 — 2026-12-10 (the Charisma note shows the loyalty adjustment, and the scores step says what it is for)
+// adnd-create.js v0.1.5 — 2026-12-10
+// v0.1.5: a new character whose player is a member of the campaign joins it and enters (the game's afterCreate).
 // Character creation as a screen of the game (adnd-game.html), built from the GM-approved mockup: five steps —
 // scores, race and class, details, outfit, review — with the character taking shape in a card on the right.
 // Rules: OSRIC 3.0 through adnd-chargen.js; the outfit is Hommlet's own smith and trader stock at their prices.
@@ -254,6 +255,7 @@
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
     S = null;
     if (roster().some(x => String(x._id) === String(c._id))) { enterWorld(c._id); return; }
+    if (typeof afterCreate === 'function') { afterCreate(c); return; }
     show('lobby'); renderLobby(); toast(c.characterName + ' is saved. The campaign\'s GM adds new characters to the campaign.');
   }
   function open() {

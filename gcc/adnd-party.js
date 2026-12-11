@@ -1,4 +1,6 @@
-// adnd-party.js v0.3.2 — 2026-12-09
+// adnd-party.js v0.4.0 — 2026-12-10
+// v0.4.0: myPlayer() reads the signed-in player's own place in a campaign (member or not, the character joined with);
+//         joinWith() joins the campaign with a character, as the campaign page's Join with character does.
 // v0.3.2: a member's mounts are listed among his followers, one by one.
 // v0.3.1: setCard keeps the player the card already names (a GM refreshing a member's card no longer claims it).
 // v0.3.0: the campaign roster for invitations, a party's open invitations, clearing ready flags (leader), days rested.
@@ -225,6 +227,18 @@ const ADNDParty = (function(){
   }
 
   // The campaign's owner or a platform GM: they may switch to the GM map tools.
+  // the signed-in player's own record in a campaign: whether he is a member, and the character he joined with
+  async function myPlayer(campId){
+    const { d, uid } = need();
+    const x = await d.collection('campaigns').doc(campId).collection('players').doc(uid).get();
+    if (!exists(x)) return { member: false, charId: null };
+    const p = x.data() || {};
+    return { member: true, charId: p.charId != null && p.charId !== '' ? String(p.charId) : null };
+  }
+  async function joinWith(campId, charId, listKey){
+    const { d, uid } = need();
+    await d.collection('campaigns').doc(campId).collection('players').doc(uid).set({ charId, listKey, charUpdated: new Date().toISOString() }, { merge: true });
+  }
   async function isCampaignGM(campId){
     const { d, uid } = need();
     const [c, g] = await Promise.all([d.collection('campaigns').doc(campId).get(), d.collection('gms').doc(uid).get()]);
@@ -405,7 +419,7 @@ const ADNDParty = (function(){
     useDb, me, ready, AWAY_MS,
     pace, milesPerDay, without, laterAbs, isLeader, travelling, isAway, followerRows,
     fromAbs, dayText, dateText, partOfDay,
-    seatOf, campaignOf, isCampaignGM, roster, invitations, clearReady, load, watch, watchLog, watchParties, invitesFor,
+    seatOf, campaignOf, isCampaignGM, myPlayer, joinWith, roster, invitations, clearReady, load, watch, watchLog, watchParties, invitesFor,
     form, invite, decline, join, leave, passLead, setCard, setReady, touch, say, move,
   };
 })();

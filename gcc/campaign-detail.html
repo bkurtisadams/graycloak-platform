@@ -681,7 +681,7 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="gcc-sync.js?v=1e5a9f39"></script>
 <script src="gcc-storage.js?v=e0bcb37c"></script>
 <script src="gcc-invite.js?v=41832d9b"></script>
-<script src="adnd-party.js?v=b859b162"></script>
+<script src="adnd-party.js?v=8f00e2b0"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="gcc-table-feed.js?v=ab655d68"></script>
 <script>
@@ -3003,6 +3003,7 @@ async function loadPlayCard(){
     document.getElementById('play-join')?.addEventListener('click',()=>openCharPickerModal(camp.system,charTool?charTool.charList:''));
     return;
   }
+  try{localStorage.setItem('gcc-joined-'+campId+'-'+user.uid,String(me.charId));localStorage.setItem('gcc-party-camp-'+me.charId,campId);}catch(e){}   // the game's lobby reads this: the character named here is the one that enters
   const r=resolveChar(ch,camp.system,me.listKey);
   const cap=s=>s?String(s).charAt(0).toUpperCase()+String(s).slice(1):'';
   const hp=ch.hpMax?`HP ${ch.hpCurrent!=null&&ch.hpCurrent!==''?ch.hpCurrent:ch.hpMax}/${ch.hpMax}`:'';
