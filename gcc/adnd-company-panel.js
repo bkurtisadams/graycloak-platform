@@ -1,4 +1,5 @@
-// adnd-company-panel.js v0.1.0 — 2026-12-10
+// adnd-company-panel.js v0.1.1 — 2026-12-10
+// v0.1.1: a porter's load follows his Strength once he has ability scores (adnd-retinue.js v0.5.0).
 // The world map's company panel (mockup "Company inventories and the map's company panel", board 3): you, your
 // henchmen, hirelings and mounts, each with hit points and load; a click opens that one's card with Sheet and Gear tabs.
 // Read-only: things change hands in the Gear tab of a place (adnd-charwin.js). Reads the active character and
@@ -43,7 +44,7 @@
     L.push({ id: 'pc', kind: 'pc', name: c.characterName || 'You', role: 'you · ' + [String(c.characterClass || '').toLowerCase(), c.level].filter(Boolean).join(' '), hp, max: +c.hpMax || 0, cap: 0, m: c });
     (ret.members || []).forEach(m => {
       if (m.dead) return; const hch = m.kind === 'henchman' && m.ch; let cap = 0;
-      if (m.kind === 'porter') cap = (r9 && r9.STANDARD.porter.carry) || 500;
+      if (m.kind === 'porter') { cap = (r9 && r9.STANDARD.porter.carry) || 500; if (m.abil) { try { cap = K().evaluateEncumbrance(0, +m.abil.str || 10, 0).thresholds.normal; } catch (e) {} } }
       else if (hch) { let th = null; try { th = K().evaluateEncumbrance(0, +m.ch.str || 10, +m.ch.strPct || 0).thresholds; } catch (e) {}
         const own = (m.ch.items || []).reduce((s, i) => s + rowW(i), 0); cap = Math.max(0, (th ? th.maximum : 1550) - Math.round(own)); }
       const role = hch ? 'henchman' : m.kind === 'soldier' ? ((r9 && r9.SOLDIERS[m.type] || {}).name || 'Soldier').toLowerCase() : m.kind;

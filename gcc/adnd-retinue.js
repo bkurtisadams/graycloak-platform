@@ -1,4 +1,7 @@
-// adnd-retinue.js v0.4.0 - 2026-12-10
+// adnd-retinue.js v0.5.0 - 2026-12-10
+// v0.5.0: hirelings have ability scores (GM rulings, Dec 2026): straight 3d6, then the DMG's adjustments for non-player
+//         characters (p. 100) on top of the usual racial ones — labourer Strength +1 to +3, mercenary Strength +1,
+//         Constitution +3 and at least 4 hit points — held within the race's normal limits. Constitution moves hit points.
 // v0.4.0: a soldier can be paid above the standard wage (good ×1½, very good ×2), which counts in loyalty (2.2.4 pay modifiers).
 // v0.3.0: quest helpers (farmhand, woodsman): lent for one quest, no wage, no share of treasure or experience.
 // v0.2.1: notes on what the offer does not yet model (magic items +15%, associates).
@@ -25,7 +28,7 @@
       blurb: 'Carries your light so your hands are free.' },
     porter: { name: 'Porter', daily: 1, monthly: 20, hp: '1d4', training: 'untrained', ac: 10, move: 120,
       weapon: { name: 'Club', dmg: '1d6', id: 'club' }, noncombatant: true, carry: 500,
-      blurb: 'A labourer who carries up to 50 lb for you.' },
+      blurb: 'A labourer who carries for you: about 45 lb, more or less by his Strength.' },
   };
 
   // ── Table 2.2.2B: men-at-arms who fight on foot (wage sp a month, kit gp, move ft, AC, damage) ──
@@ -153,12 +156,37 @@
 
   // ── 0-level hirelings ──
   function rollDice(expr) { const m = String(expr).match(/(\d+)d(\d+)([+-]\d+)?/); return m ? nd(+m[1], +m[2]) + (+m[3] || 0) : 1; }
-  function makeHireling(kind, nowAbs) {
+  // ── ability scores for hirelings: straight 3d6; the DMG's NPC adjustments by race and occupation in addition to the
+  // usual racial ones; in spite of all additions normal ability limits cannot be exceeded ──
+  const NPC_RACE = { dwarf: { str: 1, con: 1, cha: -1 }, elf: { int: 1, dex: 1 }, gnome: { wis: 1, con: 1, cha: -1 }, halfling: { dex: 1, con: 1 } };
+  function occupationOf(m) { return m.kind === 'soldier' && !(SOLDIERS[m.type] || {}).helper ? 'mercenary' : 'laborer'; }
+  function rollAbilities(m) {
+    let sc = roll3d6x6(); const race = m.race || 'human', C = window.ADNDChargen;
+    if (race !== 'human' && C && C.applyRacialAdj) { try { sc = C.applyRacialAdj(sc, race); } catch (e) {} }
+    const add = (o) => { for (const k in o) sc[k] = (sc[k] || 0) + o[k]; };
+    add(NPC_RACE[race] || {});
+    if (occupationOf(m) === 'mercenary') add({ str: 1, con: 3 }); else add({ str: d(3) });
+    const lim = (C && C.RACIAL_LIMITS && (C.RACIAL_LIMITS[race] || C.RACIAL_LIMITS.human)) || {};
+    for (const k of ['str', 'int', 'wis', 'dex', 'con', 'cha']) { const r = lim[k] || [3, 18]; sc[k] = Math.max(r[0], Math.min(r[1], sc[k])); }
+    return sc;
+  }
+  // a hireling gets his scores once; Constitution moves his hit points, and a mercenary has at least 4
+  function giveAbilities(m) {
+    if (!m || m.ch || m.abil || !R()) return false;
+    m.abil = rollAbilities(m);
+    let adj = 0; try { adj = +R().getConstitutionDisplayProfile(m.abil.con).hitPointAdjustment || 0; } catch (e) {}
+    const was = +m.hpMax || 1; let mx = Math.max(1, was + adj); if (occupationOf(m) === 'mercenary') mx = Math.max(4, mx);
+    if (mx !== was) { if (m.hp != null && +m.hp > 0) m.hp = Math.max(1, +m.hp + (mx - was)); m.hpMax = mx; }
+    return true;
+  }
+  function makeHireling(kind, nowAbs) { const m = makeHireling0(kind, nowAbs); giveAbilities(m); return m; }
+  function makeSoldier(type, nowAbs) { const m = makeSoldier0(type, nowAbs); giveAbilities(m); return m; }
+  function makeHireling0(kind, nowAbs) {
     const S = STANDARD[kind]; const sex = d(6) === 1 ? 'female' : 'male';
     return { id: uid(), kind, name: nameFor('human', sex), sex, race: 'human', hpMax: Math.max(1, rollDice(S.hp)), hp: null, ac: S.ac, move: S.move,
       melee: S.weapon, align: rollAlignment([]), hiredAbs: nowAbs, battles: 0, xp: 0 };
   }
-  function makeSoldier(type, nowAbs) {
+  function makeSoldier0(type, nowAbs) {
     const S = SOLDIERS[type]; const sex = d(10) === 1 ? 'female' : 'male';
     return { id: uid(), kind: 'soldier', type, name: nameFor('human', sex), sex, race: 'human', hpMax: d(6), hp: null, ac: S.ac, move: S.move,
       melee: S.melee, ranged: S.ranged || null, ammo: S.ranged ? S.ranged.ammo : 0, align: rollAlignment([]), hiredAbs: nowAbs, paidUntil: nowAbs + MONTH, battles: 0, xp: 0 };
@@ -289,5 +317,5 @@
 
   window.ADNDRetinue = { STANDARD, SOLDIERS, METHODS, DAY, MONTH, YEAR, ALIGN_NAME, CLASS_LABEL,
     makeHireling, makeSoldier, villageSoldiers, rollApplicant, offerChance, recruitPercent, kitFor, makeHenchman,
-    loyalty, loyaltyWord, payStatus, PAY_RATE, PAY_NAME, wageOf, shareOf, nameFor, alignCode, alignRelation, rollAlignment, rollDice, trainingOf };
+    loyalty, loyaltyWord, payStatus, PAY_RATE, PAY_NAME, wageOf, shareOf, nameFor, giveAbilities, rollAbilities, occupationOf, alignCode, alignRelation, rollAlignment, rollDice, trainingOf };
 })();
