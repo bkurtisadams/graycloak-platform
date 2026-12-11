@@ -1,4 +1,5 @@
-// adnd-retinue.js v0.5.0 - 2026-12-10
+// adnd-retinue.js v0.5.1 - 2026-12-11
+// v0.5.1: a henchman's rear AC keeps a Dexterity penalty; only the shield and a Dexterity bonus are lost from behind (PG 1.6.3.3).
 // v0.5.0: hirelings have ability scores (GM rulings, Dec 2026): straight 3d6, then the DMG's adjustments for non-player
 //         characters (p. 100) on top of the usual racial ones — labourer Strength +1 to +3, mercenary Strength +1,
 //         Constitution +3 and at least 4 hit points — held within the race's normal limits. Constitution moves hit points.
@@ -303,7 +304,7 @@
       else ch.items.push({ name: p.name, qty: 1, weight: (p.e && p.e.weight || 0) * 10 });
     });
     let da = 0; try { da = R() ? R().getDexterityDisplayProfile(+ch.dex || 10).defenseAdjustment || 0 : 0; } catch (e) {}
-    ch.acBase = acBase; ch.acShieldAdj = sh; ch.acDexAdj = da; ch.ac = acBase + sh + da; ch.acRear = acBase;
+    ch.acBase = acBase; ch.acShieldAdj = sh; ch.acDexAdj = da; ch.ac = acBase + sh + da; ch.acRear = acBase + Math.max(0, da);
     return ch;
   }
   function makeHenchman(app, nowAbs) {

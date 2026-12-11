@@ -1944,7 +1944,7 @@ function mapARS(ars){
   c.acShieldAdj=shieldAdj||'';
   c.ac=bestBaseAC+dexACAdj+magAdj+shieldAdj;
   c.acShieldless=bestBaseAC+dexACAdj+magAdj;
-  c.acRear=bestBaseAC+magAdj; // rear ignores dex and shield
+  c.acRear=bestBaseAC+Math.max(0,dexACAdj)+magAdj; // rear ignores the shield and a Dexterity bonus (a penalty stays)
   // # Attacks — determined by PHB table in calcAttacksPerRound() at populateAll
   const moveAb=items.find(i=>i.type==='ability'&&i.name.startsWith('Base Movement'));
   let rawMove=moveAb?(moveAb.name.match(/\d+/)||[''])[0]:(at.movement&&at.movement.value?at.movement.value:'');
@@ -2302,7 +2302,7 @@ function calcAC(){
   const shld=+(CHAR.acShieldAdj||0);
   _setField('ac',base+dex+mag+shld);
   _setField('acShieldless',base+dex+mag);
-  _setField('acRear',base+mag);
+  _setField('acRear',base+Math.max(0,dex)+mag);
 }
 
 function calcAttacksPerRound(){
