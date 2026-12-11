@@ -18,10 +18,10 @@ test('legacy class data can opt into the kernel without changing its default fun
   if (!globalThis.GraycloakOSRIC3) await import('../../../gcc/vendor/osric3-rules/browser-global.js');
   const legacy = require('../../../gcc/adnd-class-data.js');
   assert.deepEqual(legacy.getSpellSlots('cleric', 1, 18), {
-    type: 'Cleric', levels: [3, 2, 1, 1, 0, 0, 0],
+    type: 'Cleric', levels: [3, 0, 0, 0, 0, 0, 0],
   });
   assert.deepEqual(legacy.getKernelSpellSlots('cleric', 1, 18), {
-    type: 'Cleric', levels: [3, 2, 1, 1, 0, 0, 0],
+    type: 'Cleric', levels: [3, 0, 0, 0, 0, 0, 0],
   });
   assert.deepEqual(legacy.getKernelSpellSlots('cleric', 1, 18, 'eligible-levels-only'), {
     type: 'Cleric', levels: [3, 0, 0, 0, 0, 0, 0],

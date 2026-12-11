@@ -1,4 +1,6 @@
-// adnd-road.js v0.5.1 - 2026-12-11
+// adnd-road.js v0.5.2 - 2026-12-11
+// v0.5.2: OSRIC monsters carry the spell tags the hand-built ones have (align, person, undead, mindless) plus construct and
+//         elemental, so charm person, sleep, protection from evil, command and turning undead treat them by the book.
 // v0.5.1: a Dexterity penalty to surprise only lengthens surprise your side already has (GM ruling, OSRIC 1.6.1.1).
 // v0.5.0: a rest taken here is a camp in the wilds and gets a camp's encounter checks (OSRIC GMG 2.4.1.3: two by day,
 //         one at night), from the rolls the map sent along (P.camp); an encounter ends the rest at its hour and is
@@ -74,7 +76,41 @@
         size: /large/i.test(mm.size || '') ? 'L' : /small/i.test(mm.size || '') ? 'S' : 'M', infravision: false, loot: null,
         lairChance: parseInt(mm.lairProbability, 10) || 0, int: mm.intelligence || '', noEnc: mm.numberAppearing || '', source: 'mm' };
     }
+    if (e) Object.assign(M, spellTags(id, e));
     return M;
+  }
+  // ── spell tags for an OSRIC bestiary entry (same fields as adnd-monsters.js TAGS) ──
+  // align: the stat block's alignment as a code (LG … CE, N); a tendency in brackets is left out ("Neutral (chaotic evil)"
+  // is N), and "Any evil" counts as evil. person: a character ancestry or a small or medium biped like one (PG charm person,
+  // p. 202). undead: the turning row from the GMG's "Turned as Undead" line (poltergeist as wandering, type 1; crypt things
+  // and skeleton warriors are not turned). mindless: oozes, slimes, jellies and moulds. construct and elemental: immune to
+  // command (PG p. 128), as undead are.
+  const PERSON = new Set(['bandit-brigand-archer', 'bandit-brigand-footman', 'bandit-brigand-light-cavalry', 'bandit-brigand-medium-cavalry',
+    'berserker', 'buccaneer-pirate', 'caveman', 'dwarf', 'elf', 'gnome', 'goblin', 'halfling', 'hobgoblin', 'kobold', 'lizard-man',
+    'merchant-archers', 'merchant-footmen', 'merchant-medium-cavalry', 'merchant-merchants-and-drovers', 'mounted-nomads', 'mystic-nomad',
+    'orc', 'pilgrim', 'tribal-warriors', 'troglodyte', 'gnoll-kin-flind', 'grimlock', 'locathah', 'merman', 'triton',
+    'sahuagin-baron', 'sahuagin-guard', 'sahuagin-hatchling', 'sahuagin-king', 'sahuagin-normal', 'sahuagin-priestess', 'sahuagin-prince',
+    'sahuagin-warchief', 'brownie', 'dryad', 'nixie', 'pixie', 'sprite', 'leprechaun', 'satyr-faun']);
+  const UNDEAD = { 'skeleton': 'skeleton', 'poltergeist': 'skeleton', 'zombie-zombie': 'zombie', 'ghoul': 'ghoul', 'shadow': 'shadow',
+    'wight': 'wight', 'ghast': 'ghast', 'zombie-monster-zombie': 'ghast', 'wraith': 'wraith', 'coffer-corpse': 'wraith', 'mummy': 'mummy',
+    'spectre': 'spectre', 'zombie-juju': 'spectre', 'vampire': 'vampire', 'ghost': 'ghost', 'lich': 'lich', 'banshee-groaning-spirit': 'fiend' };
+  const MINDLESS = new Set(['gelatinous-cube', 'grey-ooze', 'mould-brown', 'mould-yellow', 'slime-green', 'stunjelly', 'yellowmusk-vine', 'yellowmusk-vine-zombie']);
+  function alignCode(t) {
+    const s = String(t || '').replace(/\([^)]*\)/g, ' ').toLowerCase();
+    if (/\bany evil\b/.test(s)) return 'E';
+    const m = s.match(/\b(lawful|chaotic|neutral)\s+(good|evil|neutral)\b/);
+    if (m) { const c = m[1][0].toUpperCase() + m[2][0].toUpperCase(); return c === 'NN' ? 'N' : c; }
+    return /^\s*neutral\b/.test(s) ? 'N' : '';
+  }
+  function spellTags(id, e) {
+    const t = {}, a = alignCode(e.align);
+    if (a) t.align = a;
+    if (PERSON.has(id)) t.person = true;
+    if (UNDEAD[id]) t.undead = UNDEAD[id];
+    if (MINDLESS.has(id)) t.mindless = true;
+    if (/^golem-/.test(id)) t.construct = true;
+    if (/^elemental-/.test(id)) t.elemental = true;
+    return t;
   }
   function shortName(n) {
     let s = String(n).replace(/\s*\(.*$/, '');

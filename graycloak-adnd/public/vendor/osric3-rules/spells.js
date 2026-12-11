@@ -2,7 +2,7 @@ export const SPELL_PROGRESSION_RULE_SOURCE = Object.freeze({
     ruleset: 'legacy-adnd-1e',
     section: 'Class spell progression and Wisdom bonus spells',
     auditStatus: 'legacy-import',
-    note: 'Imported from gcc/adnd-class-data.js. OSRIC 3.0 verification is still required.',
+    note: 'Magic-user, illusionist and ranger tables, the Wisdom bonus (only at levels the caster can cast, none past Wisdom 18) and paladin Wisdom rule checked against the OSRIC 3.0 Player Guide (pp. 34, 37, 47, 50, 58, 62-63). Levels past 20 use the level-20 row.',
 });
 export const CLERIC_SPELLS = Object.freeze([
     [
@@ -453,7 +453,7 @@ export const MAGIC_USER_SPELLS = Object.freeze([
     ],
     [
         4,
-        2,
+        3,
         2,
         0,
         0,
@@ -486,7 +486,7 @@ export const MAGIC_USER_SPELLS = Object.freeze([
     ],
     [
         4,
-        3,
+        4,
         3,
         2,
         1,
@@ -518,11 +518,11 @@ export const MAGIC_USER_SPELLS = Object.freeze([
         0
     ],
     [
+        5,
         4,
         4,
-        4,
-        4,
-        4,
+        3,
+        3,
         1,
         0,
         0,
@@ -531,9 +531,9 @@ export const MAGIC_USER_SPELLS = Object.freeze([
     [
         5,
         5,
-        5,
         4,
-        4,
+        3,
+        3,
         2,
         0,
         0,
@@ -554,10 +554,10 @@ export const MAGIC_USER_SPELLS = Object.freeze([
         5,
         5,
         5,
-        5,
-        5,
+        4,
+        4,
+        3,
         2,
-        1,
         0,
         0
     ],
@@ -565,8 +565,8 @@ export const MAGIC_USER_SPELLS = Object.freeze([
         5,
         5,
         5,
-        5,
-        5,
+        4,
+        4,
         3,
         2,
         1,
@@ -578,7 +578,7 @@ export const MAGIC_USER_SPELLS = Object.freeze([
         5,
         5,
         5,
-        3,
+        4,
         3,
         2,
         0
@@ -589,7 +589,7 @@ export const MAGIC_USER_SPELLS = Object.freeze([
         5,
         5,
         5,
-        3,
+        4,
         3,
         2,
         1
@@ -600,8 +600,8 @@ export const MAGIC_USER_SPELLS = Object.freeze([
         5,
         5,
         5,
-        3,
-        3,
+        5,
+        4,
         3,
         1
     ],
@@ -611,109 +611,10 @@ export const MAGIC_USER_SPELLS = Object.freeze([
         5,
         5,
         5,
+        5,
         4,
         3,
-        3,
         2
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        4,
-        4,
-        4,
-        2
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        4,
-        4,
-        3
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        3
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        4
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5
-    ],
-    [
-        6,
-        6,
-        6,
-        6,
-        5,
-        5,
-        5,
-        5,
-        5
-    ],
-    [
-        6,
-        6,
-        6,
-        6,
-        6,
-        6,
-        6,
-        5,
-        5
-    ],
-    [
-        6,
-        6,
-        6,
-        6,
-        6,
-        6,
-        6,
-        6,
-        6
-    ],
-    [
-        7,
-        7,
-        7,
-        7,
-        7,
-        6,
-        6,
-        6,
-        6
     ]
 ]);
 export const ILLUSIONIST_SPELLS = Object.freeze([
@@ -755,15 +656,6 @@ export const ILLUSIONIST_SPELLS = Object.freeze([
     ],
     [
         4,
-        2,
-        1,
-        0,
-        0,
-        0,
-        0
-    ],
-    [
-        4,
         3,
         1,
         0,
@@ -785,6 +677,15 @@ export const ILLUSIONIST_SPELLS = Object.freeze([
         3,
         2,
         1,
+        0,
+        0,
+        0
+    ],
+    [
+        4,
+        3,
+        2,
+        2,
         0,
         0,
         0
@@ -794,7 +695,7 @@ export const ILLUSIONIST_SPELLS = Object.freeze([
         3,
         3,
         2,
-        1,
+        0,
         0,
         0
     ],
@@ -846,9 +747,9 @@ export const ILLUSIONIST_SPELLS = Object.freeze([
     [
         5,
         5,
-        5,
         4,
-        3,
+        4,
+        2,
         2,
         2
     ],
@@ -856,14 +757,32 @@ export const ILLUSIONIST_SPELLS = Object.freeze([
         5,
         5,
         5,
+        4,
+        3,
+        2,
+        2
+    ],
+    [
+        6,
         5,
+        5,
+        4,
+        3,
+        3,
+        2
+    ],
+    [
+        6,
+        6,
+        5,
+        4,
         4,
         3,
         2
     ],
     [
-        5,
-        5,
+        6,
+        6,
         5,
         5,
         5,
@@ -871,85 +790,13 @@ export const ILLUSIONIST_SPELLS = Object.freeze([
         2
     ],
     [
-        5,
-        5,
-        5,
-        5,
-        5,
-        3,
-        3
-    ],
-    [
-        5,
-        5,
-        5,
+        6,
+        6,
+        6,
         5,
         5,
         4,
-        3
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        4,
-        3
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        4,
-        3
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        4
-    ],
-    [
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5
-    ],
-    [
-        6,
-        6,
-        6,
-        6,
-        6,
-        5,
-        5
-    ],
-    [
-        6,
-        6,
-        6,
-        6,
-        6,
-        6,
-        6
-    ],
-    [
-        7,
-        7,
-        7,
-        7,
-        7,
-        6,
-        6
+        2
     ]
 ]);
 export const PALADIN_SPELLS = Object.freeze({
@@ -1096,8 +943,8 @@ export const RANGER_SPELLS = Object.freeze({
     "14": {
         "druid": [
             2,
-            1,
-            1
+            2,
+            0
         ],
         "mu": [
             2,
@@ -1134,6 +981,39 @@ export const RANGER_SPELLS = Object.freeze({
         ],
         "mu": [
             2,
+            2
+        ]
+    },
+    "18": {
+        "druid": [
+            3,
+            2,
+            2
+        ],
+        "mu": [
+            2,
+            2
+        ]
+    },
+    "19": {
+        "druid": [
+            3,
+            2,
+            2
+        ],
+        "mu": [
+            3,
+            2
+        ]
+    },
+    "20": {
+        "druid": [
+            3,
+            3,
+            2
+        ],
+        "mu": [
+            3,
             2
         ]
     }
@@ -1176,46 +1056,46 @@ export const WISDOM_BONUS_SPELLS = Object.freeze({
         1
     ],
     "19": [
-        3,
+        2,
         2,
         1,
         1
     ],
     "20": [
-        3,
-        3,
+        2,
+        2,
         1,
         1
     ],
     "21": [
-        3,
-        3,
         2,
-        2
+        2,
+        1,
+        1
     ],
     "22": [
-        3,
-        3,
-        3,
-        2
+        2,
+        2,
+        1,
+        1
     ],
     "23": [
-        3,
-        3,
-        3,
-        3
+        2,
+        2,
+        1,
+        1
     ],
     "24": [
-        3,
-        3,
-        3,
-        3
+        2,
+        2,
+        1,
+        1
     ],
     "25": [
-        3,
-        3,
-        3,
-        3
+        2,
+        2,
+        1,
+        1
     ]
 });
 function normalizeLevel(level) {
@@ -1236,13 +1116,14 @@ export function getWisdomBonusSpells(wisdom) {
     return copyRow(table[score] ?? [0, 0, 0, 0]);
 }
 export function applyWisdomBonusSpells(baseLevels, wisdom, mode = 'eligible-levels-only') {
+    // Both modes now follow the OSRIC 3.0 PG: bonus slots only at spell levels the caster can cast.
+    // 'legacy-parity' is kept so callers that name it still work; the legacy class data uses the same rule.
+    void mode;
     if (!Number.isFinite(wisdom) || wisdom < 13)
         return copyRow(baseLevels);
     const bonus = getWisdomBonusSpells(wisdom);
     return baseLevels.map((base, index) => {
         const amount = bonus[index] ?? 0;
-        if (mode === 'legacy-parity')
-            return base > 0 || amount > 0 ? base + amount : 0;
         return base > 0 ? base + amount : 0;
     });
 }
@@ -1267,7 +1148,7 @@ export function getBaseSpellSlots(classId, level) {
         case 'ranger': {
             if (normalizedLevel < 8)
                 return null;
-            const key = Math.min(normalizedLevel, 17);
+            const key = Math.min(normalizedLevel, 20);
             const row = RANGER_SPELLS[key];
             return row ? { type: 'Ranger', druid: copyRow(row.druid), mu: copyRow(row.mu) } : null;
         }
@@ -1279,7 +1160,8 @@ export function getSpellSlots(classId, level, wisdom = 0, wisdomBonusMode = 'eli
     const base = getBaseSpellSlots(classId, level);
     if (!base || base.type === 'Ranger')
         return base;
-    if (classId !== 'cleric' && classId !== 'druid' && classId !== 'paladin')
+    // OSRIC 3.0 PG pp. 58 and 62: only clerics and druids get bonus spell slots for Wisdom.
+    if (classId !== 'cleric' && classId !== 'druid')
         return base;
     return {
         ...base,
