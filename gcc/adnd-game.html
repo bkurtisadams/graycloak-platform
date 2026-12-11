@@ -362,6 +362,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.47.0: each combatant's own segment (OSRIC 1.6.1.3). The side's d6 is everyone's segment; one who declared a missile
+//          attack with a missile weapon in hand moves by his own Dexterity missile adjustment, and nobody else moves with
+//          him — you, each henchman, and a follower who planned a shot alike. Companions are scheduled on their own
+//          segments, not behind you; a henchman can be taken out of turn only once his segment has come. The tracker and
+//          the rail show who acts apart from the side.
 // v0.46.1: three fixes. A declared Bind wounds can be carried out, and its maker may first walk to the fallen one (a
 //          declared door likewise). A longer weapon strikes first against a charge when you declared a melee attack, and
 //          that is the round's attack (1.6.2.1). A foe slain in a tied segment still looses the shot it planned (1.6.1.3).
@@ -645,7 +650,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.46.1';
+window.GCC_VERSION='adnd-game v0.47.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2239,31 +2244,40 @@ function rollInit(){
     if(DWORD[x.k]){line(wTag(w)+' declares '+declText(w,x)+(x.alt?'; '+ESC(altText(x.alt)):'')+'.');return;}
     line(wTag(w)+(x.k==='cast'?' declares a spell: <b>'+ESC(x.I.name)+'</b>.':x.k==='parry'?' parries: foes are −'+parryOf(w)+' to hit in melee this round.':' sets the '+ESC((w===ME0?curWeapon():hWeapon(w)).name.toLowerCase())+' against a charge.'));
     if(x.alt)line(wTag(w)+'’s contingency: '+ESC(altText(x.alt))+'.');});
-  // initiative: d6 a side, the segment you act in (low is better). A missile weapon in hand moves you by your Dexterity.
-  const a=d(6),b=d(6),w=curWeapon(),mi=w.ranged?(dexProf().missileAdjustment||0):0,pcSeg=Math.max(1,a-mi);
-  CB.init={pc:a,foe:b,pcSeg,foeSeg:b};
+  // initiative: d6 a side, the segment the side acts in (low is better). One who declared a missile attack with a missile
+  // weapon in hand moves by his own Dexterity missile adjustment, and only he (1.6.1.3).
+  const a=d(6),b=d(6);CB.went=new Set();
+  const segFor=w=>{const x=w===ME0||commanded(w)?declOf(w):planned(w);if(!x||x.k!=='missile'||!missileInHand(w))return a;return Math.min(10,Math.max(1,a-missileAdjOf(w)));};
+  const pcSeg=segFor(ME0);CB.segOf=new Map([[ME0,pcSeg]]);
+  CB.init={pc:a,foe:b,pcSeg,foeSeg:b,side:a};
   CB.hp0=new Map([[ME0,curHp()]].concat(CB.allies.map(m=>[m,aHp(m)])));CB.up0=new Set((curHp()>0&&!CB.pcOut?[ME0]:[]).concat(CB.allies.filter(allyUp)));
   CB.macStruck=false;CB.heroicDone=false;CB.mac2=false;CB.heroicOnly=false;const mac=(!dp||dp.k==='attack')&&macRound(),order=[];CB.init.mac=mac;
-  if(mac){order.push({seg:1,pc:true,mac:1});order.push({seg:pcSeg,allies:true});order.push({seg:10,pc:true,mac:2});}
+  if(mac){order.push({seg:1,pc:true,mac:1});order.push({seg:10,pc:true,mac:2});}
   else{order.push({seg:pcSeg,pc:true});if(pcSeg>1&&heroicReady())order.push({seg:1,pc:true,heroic:true});}
+  {const G=new Map();CB.allies.forEach(m=>{const g=segFor(m);CB.segOf.set(m,g);if(!G.has(g))G.set(g,[]);G.get(g).push(m);});G.forEach((list,seg)=>order.push({seg,allies:true,list}));}
   const early=CB.foes.filter(f=>fighting(f)&&!f.M.actsLast),late=CB.foes.filter(f=>fighting(f)&&f.M.actsLast);
   if(early.length)order.push({seg:b,foes:early});if(late.length)order.push({seg:10,foes:late});
-  order.sort((x,y)=>x.seg-y.seg||((x.pc||x.allies)?-1:1)||(x.pc?-1:1));CB.order=order;
-  sys('Round '+CB.round+' — initiative: you <b>'+a+'</b>'+(mi?' (bow in hand, Dexterity '+(mi>0?'−':'+')+Math.abs(mi)+' → segment '+pcSeg+')':'')+', '+ESC(CB.group.name)+' <b>'+b+'</b>. '+
-    (mac?'Melee attack combination: you strike in segments 1 and 10.':pcSeg<b?'You act first.':pcSeg>b?'They act first.':'Same segment — blows land together.')+(late.length?' Zombies always act last.':'')+(order.some(o=>o.heroic)?' You may make a heroic assault in segment 1.':''));
+  {const rank=o=>o.pc?0:o.allies?1:2;order.sort((x,y)=>x.seg-y.seg||rank(x)-rank(y));}CB.order=order;
+  const apart=[ME0].concat(CB.allies.filter(allyUp)).filter(w=>CB.segOf.get(w)!==a).map(w=>(w===ME0?'you loose':ESC(aFirst(w))+' looses')+' on segment <b>'+CB.segOf.get(w)+'</b> (Dexterity '+(missileAdjOf(w)>0?'−':'+')+Math.abs(missileAdjOf(w))+')');
+  sys('Round '+CB.round+' — initiative: your side <b>'+a+'</b>, '+ESC(CB.group.name)+' <b>'+b+'</b>. '+
+    (mac?'Melee attack combination: you strike in segments 1 and 10.':a<b?'Your side acts first.':a>b?'They act first.':'Same segment — blows land together.')+(apart.length?' With a missile attack declared, '+apart.join('; ')+'.':'')+(late.length?' Zombies always act last.':'')+(order.some(o=>o.heroic)?' You may make a heroic assault in segment 1.':''));
   renderInit();hud();runOrder(0);
 }
+// a missile weapon in hand (a bow, or something made to be thrown), and the Dexterity that moves its user's segment
+function missileInHand(w){if(w===ME0){const c=curWeapon();return !!(c.ranged||c.hurledOnly||c.thrown);}return !!(aStat(w).ranged||(w.kind==='henchman'&&hWeapon(w).thrown));}
+function missileAdjOf(w){if(w===ME0)return +dexProf().missileAdjustment||0;try{return w.ch&&RULES?+RULES.getDexterityDisplayProfile(+w.ch.dex||10).missileAdjustment||0:0;}catch(e){return 0;}}
+const segOfW=w=>CB&&CB.segOf&&CB.segOf.has(w)?CB.segOf.get(w):(CB&&CB.init?CB.init.side:null);
 function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
-  const st=CB.order[i];resolvePending(st.pc&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.went=new Set();CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
-  if(st.allies){if(CB.pcOut){runOrder(i+1);return;}alliesAct(false,()=>runOrder(i+1));return;}
+  const st=CB.order[i];resolvePending((st.pc||st.allies)&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
+  if(st.allies){alliesAct(false,()=>runOrder(i+1),st.list);return;}
   if(st.pc&&st.mac===2){
     if(!CB.macStruck||CB.heroicDone||CB.pcOut||curHp()<=0){runOrder(i+1);return;}
     if(!CB.foes.some(f=>fighting(f)&&canReach(f,ME0)&&!CB.pcNoAtk.has(f))){sys('Segment 10: no foe in reach for your second attack.');runOrder(i+1);return;}
     CB.pcDone=false;CB.mac2=true;CB.after=()=>{if(CB)CB.mac2=false;runOrder(i+1);};playerTurn(false);sys('Segment 10: your second attack.');return;}
   if(st.pc&&st.heroic){if(CB.pcOut||CB.pcDone||!heroicReady()){runOrder(i+1);return;}CB.heroicOnly=true;CB.after=()=>runOrder(i+1);playerTurn(false);return;}
-  if(st.pc){const go=()=>{if(!CB)return;CB.after=st.mac===1||st.held?()=>runOrder(i+1):()=>alliesAct(false,()=>runOrder(i+1));playerTurn(false);},fast=st.mac||st.held?[]:fasterFoes(st.seg);
+  if(st.pc){const go=()=>{if(!CB)return;CB.after=()=>runOrder(i+1);playerTurn(false);},fast=st.mac||st.held?[]:fasterFoes(st.seg);
     if(fast.length){sys('Same segment: '+(fast.length>1?'their weapons are faster than yours — they strike first.':'the '+ESC(fast[0].name.toLowerCase())+'’s weapon is faster than yours — it strikes first.'));foesAct(fast,go,false);}else go();}
   else foesAct(st.foes,()=>runOrder(i+1),false);
 }
@@ -2844,7 +2858,10 @@ function endCombat(){if(!CB)return;try{localStorage.removeItem(fightKey());}catc
 function railMarks(){
   const M={},add=(g,t,c)=>{if(g>=1&&g<=10)(M[g]=M[g]||[]).push([t,c]);},I=CB.init||{},you=firstName();
   if(CB.phase==='declare'||!(+I.pcSeg>0))return M;
-  if(I.mac){add(1,you,'#e2b45c');add(10,you,'#e2b45c');if(CB.allies.some(allyUp))add(I.pcSeg,'your side','#7fc4c0');}else add(I.pcSeg,'your side','#7fc4c0');
+  {const up=CB.allies.filter(allyUp),onSide=w=>segOfW(w)===I.side;
+   if(I.mac){add(1,you,'#e2b45c');add(10,you,'#e2b45c');}else if(!onSide(ME0))add(I.pcSeg,you,'#e2b45c');
+   if((!I.mac&&onSide(ME0))||up.some(onSide))add(I.side,'your side','#7fc4c0');
+   up.filter(w=>!onSide(w)).forEach(w=>add(segOfW(w),aFirst(w),'#7fc4c0'));}
   (CB.order||[]).forEach(o=>{if(o.pc&&o.held)add(o.seg,you+' holds','#e2b45c');else if(o.pc&&o.heroic)add(1,you,'#e2b45c');else if(o.foes&&o.seg!==I.foeSeg)add(o.seg,'their slow','#e8826a');});
   add(I.foeSeg,'their side','#e8826a');
   (CB.pending||[]).forEach(p=>{if(!p.lost&&p.round===CB.round)add(p.done,'◆ '+String(p.I.name).split(' ')[0].toLowerCase(),'#c7b3ee');});
@@ -3237,8 +3254,8 @@ function henchThrow(f){
   saveRet();henchEnd();
 }
 // a member's turn, on your side's segment
-function alliesAct(surprise,done){
-  if(!CB)return;const L=CB.allies.filter(allyUp);let i=0;
+function alliesAct(surprise,done,list){
+  if(!CB)return;const L=(list||CB.allies).filter(allyUp);let i=0;
   const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length||!CB.foes.some(fighting)){draw();done();return;}
     const a=L[i++];if(!allyUp(a)||(CB.went&&CB.went.has(a))||(surprise&&CB.inSurprise&&CB.sseg<=surOf(a))){next();return;}
     if(commanded(a)&&CB.foes.some(fighting)){henchTurn(a,surprise,()=>{hud();draw();setTimeout(next,200);});return;}
@@ -5038,6 +5055,7 @@ function noSwitch(a){
   if(HT()&&HT().a===a)return 'no';
   if(!allyUp(a))return n+' is out of the fight.';if(a.routing)return n+' has broken and is running.';if(!commanded(a))return n+' acts by '+(a.sex==='female'?'herself':'himself')+'.';
   if(CB.went&&CB.went.has(a))return n+' has acted this round.';if(casting(a))return n+' is still casting.';
+  if(!CB.inSurprise&&segOfW(a)!=null&&+CB.seg>0&&segOfW(a)>CB.seg)return n+' acts on segment '+segOfW(a)+'.';
   if(CB.inSurprise&&CB.sseg<=surOf(a))return n+' is still surprised.';
   if(CB.aim)return 'Finish choosing a target first.';
   if(CB.phase==='pc')return CB.moved||CB.threw?'Finish your own turn first.':CB.heroicOnly||CB.mac2||CB.held||(CB.init&&CB.init.mac)?'This segment is yours alone.':'';
@@ -5067,6 +5085,7 @@ function trkInfo(w){
   else if(dc&&dc.k==='cast')sub=dc.lost?ESC(dc.I.name)+' lost · struck'+by(dc):dc.begun?sub+' · cast '+ESC(dc.I.name):'Declared: '+ESC(dc.I.name)+tn(dc.tgt);
   else if(dc&&dc.k==='parry')sub+=' · parrying';else if(dc&&dc.k==='set')sub+=' · weapon set against a charge';
   else if(dc&&DWORD[dc.k]){const stuck=CB.phase!=='declare'&&actorNow()===w?declStuck(w):'';sub+=' · '+ESC(declText(w,dc))+(stuck?' · no longer possible':'');}
+  if(CB.phase!=='declare'&&!CB.inSurprise&&CB.init&&+CB.init.side>0){if(you&&CB.init.mac)sub+=' · segments 1 and 10';else if(segOfW(w)!==CB.init.side)sub+=' · acts on segment '+segOfW(w);}
   if(dc&&dc.alt&&!dc.altDone)sub+=' · '+ESC(altText(dc.alt));else if(dc&&dc.via)sub+=' · by contingency';
   const dec=CB.phase==='declare';
   if(you){
@@ -5084,7 +5103,7 @@ function trackerHud(){
   const I=CB.init||{},dec=CB.phase==='declare',rolled=+I.pcSeg>0&&!dec&&!CB.inSurprise,foes=CB.foes.filter(f=>!f.fled),act=actorNow();
   const row=(id,l,name,info,col,cls)=>'<button type="button" class="trk'+cls+'" data-trk="'+ESC(id)+'"><i aria-hidden="true" style="border-color:'+col+';color:'+col+'">'+ESC(l)+'</i><span><b>'+ESC(name)+'</b><small>'+info.sub+'</small></span><span class="st" style="color:'+info.st[1]+'">'+info.st[0]+'</span></button>';
   const cl=w=>(act===w?' act':'')+(LOOKID===idOfW(w)&&act!==w?' look':'');
-  let h='<div class="trk-h" style="color:#7fc4c0;padding-top:0">Your side'+(rolled?' · acts on segment '+(I.mac?'1 and 10':I.pcSeg)+(I.pcSeg<I.foeSeg?' · first':''):'')+'</div>'+row('pc',firstName().charAt(0),firstName(),trkInfo(ME0),'#e2b45c',cl(ME0))+
+  let h='<div class="trk-h" style="color:#7fc4c0;padding-top:0">Your side'+(rolled?' · acts on segment '+I.side+(I.side<I.foeSeg?' · first':''):'')+'</div>'+row('pc',firstName().charAt(0),firstName(),trkInfo(ME0),'#e2b45c',cl(ME0))+
     CB.allies.filter(a=>!a.out||aHp(a)<=0).map(a=>row(String(a.id),a.name.charAt(0),aFirst(a),trkInfo(a),'#7fc4c0',cl(a)+(allyUp(a)?'':' dim'))).join('');
   const gmP=seePlans(),anyPlan=foes.some(f=>fighting(f)&&planned(f));
   h+='<div class="trk-h" style="color:var(--foe)">Their side'+(rolled?' · acts on segment '+I.foeSeg+(CB.phase==='foes'&&CB.seg===I.foeSeg?' · acting now':''):anyPlan&&!CB.inSurprise?(gmP?' · <span style="color:#c9a0e8">GM: plans shown</span>':' · plans made, not shown'):'')+'</div>'+
