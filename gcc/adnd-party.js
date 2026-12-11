@@ -1,4 +1,6 @@
-// adnd-party.js v0.4.0 — 2026-12-10
+// adnd-party.js v0.4.1 — 2026-12-10
+// v0.4.1: myPlayer() also reports a character waiting for the GM's approval and one the GM declined; requestJoin() asks,
+//         withdrawJoin() takes the request back.
 // v0.4.0: myPlayer() reads the signed-in player's own place in a campaign (member or not, the character joined with);
 //         joinWith() joins the campaign with a character, as the campaign page's Join with character does.
 // v0.3.2: a member's mounts are listed among his followers, one by one.
@@ -233,11 +235,22 @@ const ADNDParty = (function(){
     const x = await d.collection('campaigns').doc(campId).collection('players').doc(uid).get();
     if (!exists(x)) return { member: false, charId: null };
     const p = x.data() || {};
-    return { member: true, charId: p.charId != null && p.charId !== '' ? String(p.charId) : null };
+    return { member: true, charId: p.charId != null && p.charId !== '' ? String(p.charId) : null,
+      pending: p.pending && p.pending.charId != null ? String(p.pending.charId) : null, declined: p.declined && p.declined.charId != null ? String(p.declined.charId) : null };
   }
   async function joinWith(campId, charId, listKey){
     const { d, uid } = need();
     await d.collection('campaigns').doc(campId).collection('players').doc(uid).set({ charId, listKey, charUpdated: new Date().toISOString() }, { merge: true });
+  }
+  // ask the GM to approve a character that was not rolled for this campaign; nothing changes until he does
+  async function requestJoin(campId, charId, listKey, info){
+    const { d, uid } = need();
+    const F = firebase.firestore.FieldValue;
+    await d.collection('campaigns').doc(campId).collection('players').doc(uid).set({ pending: { charId, listKey: listKey || '', name: (info && info.name) || '', sub: (info && info.sub) || '', at: new Date().toISOString() }, declined: F.delete() }, { merge: true });
+  }
+  async function withdrawJoin(campId){
+    const { d, uid } = need();
+    await d.collection('campaigns').doc(campId).collection('players').doc(uid).set({ pending: firebase.firestore.FieldValue.delete() }, { merge: true });
   }
   async function isCampaignGM(campId){
     const { d, uid } = need();
@@ -419,7 +432,7 @@ const ADNDParty = (function(){
     useDb, me, ready, AWAY_MS,
     pace, milesPerDay, without, laterAbs, isLeader, travelling, isAway, followerRows,
     fromAbs, dayText, dateText, partOfDay,
-    seatOf, campaignOf, isCampaignGM, myPlayer, joinWith, roster, invitations, clearReady, load, watch, watchLog, watchParties, invitesFor,
+    seatOf, campaignOf, isCampaignGM, myPlayer, joinWith, requestJoin, withdrawJoin, roster, invitations, clearReady, load, watch, watchLog, watchParties, invitesFor,
     form, invite, decline, join, leave, passLead, setCard, setReady, touch, say, move,
   };
 })();

@@ -1,4 +1,6 @@
-// gcc-invite.js v1.1.0 — 2026-10-05
+// gcc-invite.js v1.2.0 — 2026-12-10
+// v1.2.0: a player can ask to join with a character that needs the GM's approval (players/{uid}.pending); the GM
+//         approves (it becomes the player's character) or declines (players/{uid}.declined); the player can withdraw.
 // v1.1.0: share gameCalendar, calendarToday and calendarEvents with players
 // Campaign invite system for Graycloak's Campaign Corner
 // Requires: gcc-data.js, gcc-auth.js, gcc-sync.js (for Firestore access)
@@ -521,6 +523,67 @@ const GCCInvite = (function() {
     }
   }
 
+  // Player asks to join with a character the GM must approve. The request waits on the player's own record; the
+  // character he is playing now, if any, stays as it is until the GM approves.
+  async function requestCharacter(campaignId, charId, listKey, info) {
+    const db = getDb();
+    const uid = getUid();
+    if (!db || !uid) return { ok: false, reason: 'Not signed in' };
+    try {
+      const pending = { charId, listKey: listKey || '', name: (info && info.name) || '', sub: (info && info.sub) || '', at: new Date().toISOString() };
+      await db.collection('campaigns').doc(campaignId).collection('players').doc(uid)
+        .set({ pending, declined: firebase.firestore.FieldValue.delete() }, { merge: true });
+      return { ok: true };
+    } catch(e) {
+      console.warn('[GCCInvite] requestCharacter failed:', e);
+      return { ok: false, reason: e.message };
+    }
+  }
+  async function withdrawRequest(campaignId) {
+    const db = getDb();
+    const uid = getUid();
+    if (!db || !uid) return { ok: false, reason: 'Not signed in' };
+    try {
+      await db.collection('campaigns').doc(campaignId).collection('players').doc(uid)
+        .set({ pending: firebase.firestore.FieldValue.delete() }, { merge: true });
+      return { ok: true };
+    } catch(e) { return { ok: false, reason: e.message }; }
+  }
+  // GM: the waiting character becomes the player's character in this campaign.
+  async function approveCharacter(campaignId, playerUid) {
+    const db = getDb();
+    if (!db || !getUid()) return { ok: false, reason: 'Not signed in' };
+    try {
+      const ref = db.collection('campaigns').doc(campaignId).collection('players').doc(playerUid);
+      const snap = await ref.get();
+      const p = snap.exists ? (snap.data() || {}) : {};
+      if (!p.pending || p.pending.charId == null) return { ok: false, reason: 'Nothing is waiting for approval' };
+      const D = firebase.firestore.FieldValue.delete();
+      await ref.set({ charId: p.pending.charId, listKey: p.pending.listKey || '', charUpdated: new Date().toISOString(),
+        approvedAt: new Date().toISOString(), pending: D, declined: D, gmAssigned: D, charSnapshot: D }, { merge: true });
+      return { ok: true };
+    } catch(e) {
+      console.warn('[GCCInvite] approveCharacter failed:', e);
+      return { ok: false, reason: e.message };
+    }
+  }
+  async function declineCharacter(campaignId, playerUid) {
+    const db = getDb();
+    if (!db || !getUid()) return { ok: false, reason: 'Not signed in' };
+    try {
+      const ref = db.collection('campaigns').doc(campaignId).collection('players').doc(playerUid);
+      const snap = await ref.get();
+      const p = snap.exists ? (snap.data() || {}) : {};
+      if (!p.pending) return { ok: true };
+      await ref.set({ pending: firebase.firestore.FieldValue.delete(),
+        declined: { charId: p.pending.charId, name: p.pending.name || '', at: new Date().toISOString() } }, { merge: true });
+      return { ok: true };
+    } catch(e) {
+      console.warn('[GCCInvite] declineCharacter failed:', e);
+      return { ok: false, reason: e.message };
+    }
+  }
+
   // Player removes their character from this campaign
   async function unassignCharacter(campaignId) {
     const db = getDb();
@@ -699,6 +762,10 @@ const GCCInvite = (function() {
     buildInviteUrl,
     getInviteCodeFromUrl,
     assignCharacter,
+    requestCharacter,
+    withdrawRequest,
+    approveCharacter,
+    declineCharacter,
     unassignCharacter,
     gmAssignCharacter,
     gmUnassignCharacter,

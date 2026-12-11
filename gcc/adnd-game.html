@@ -354,7 +354,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-dungeon.js?v=54bf0cfc"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-where.js?v=6bef25ec"></script>
-<script src="adnd-party.js?v=8f00e2b0"></script>
+<script src="adnd-party.js?v=11e5935e"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
@@ -362,6 +362,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.48.3: who may bring a character into the campaign (GM ruling, Dec 2026): one rolled for this campaign by an invited
+//          player enters play at once; any other saved character needs the GM's approval — "Ask the GM to approve" sends
+//          the request, the lobby shows it waiting (or declined), and the GM approves it on the campaign page.
 // v0.48.2: a campaign character that carries no owner (the GM's roster of older PCs) is shown in the lobby only to the
 //          campaign's GM and to the player whose campaign record names it; nobody else who happens to hold a copy is
 //          offered it. Going back into the world after a reload waits for the sign-in before deciding.
@@ -661,7 +664,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.48.2';
+window.GCC_VERSION='adnd-game v0.48.3';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -757,7 +760,9 @@ function inCampaign(c){
 }
 // The character this player joined the campaign with on the campaign page (campaigns/<id>/players/<uid>), remembered in
 // this browser so the lobby has it at once and checked against the server when the lobby opens.
-let CAMP_MEMBER=null,JOIN_FOR=null;
+let CAMP_MEMBER=null,JOIN_FOR=null,CAMP_PENDING=null,CAMP_DECLINED=null;
+// rolled for this campaign by this player: enters play without waiting for the GM
+function bornHere(c){const cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null,u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null;return !!(c&&cp&&u&&u.uid&&c._born&&c._born.camp===cp&&c.ownerUid===u.uid);}
 function joinKey(){const cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null,u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null;return cp&&u&&u.uid?'gcc-joined-'+cp+'-'+u.uid:null;}
 function joinedId(){const k=joinKey();if(!k)return null;try{return localStorage.getItem(k)||null;}catch(e){return null;}}
 function setJoined(id){const k=joinKey();if(!k)return;try{if(id){localStorage.setItem(k,String(id));localStorage.setItem('gcc-party-camp-'+id,ADNDWhere.camp());}else localStorage.removeItem(k);}catch(e){}}
@@ -765,13 +770,17 @@ async function checkJoined(){
   const k=joinKey();if(!k||JOIN_FOR===k||typeof ADNDParty==='undefined'||!ADNDParty.myPlayer)return;
   JOIN_FOR=k;
   try{if(!(await ADNDParty.ready())){JOIN_FOR=null;return;}
-    const r=await ADNDParty.myPlayer(ADNDWhere.camp()),was=joinedId(),wasM=CAMP_MEMBER;CAMP_MEMBER=!!r.member;
+    const r=await ADNDParty.myPlayer(ADNDWhere.camp()),was=joinedId(),wasM=CAMP_MEMBER,wasP=CAMP_PENDING,wasD=CAMP_DECLINED;CAMP_MEMBER=!!r.member;CAMP_PENDING=r.pending||null;CAMP_DECLINED=r.declined||null;
     if((r.charId||null)!==was)setJoined(r.charId);
-    if((r.charId||null)!==was||wasM!==CAMP_MEMBER){if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}}
+    if((r.charId||null)!==was||wasM!==CAMP_MEMBER||wasP!==CAMP_PENDING||wasD!==CAMP_DECLINED){if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}}
   }catch(e){JOIN_FOR=null;}
 }
 async function joinAs(id,enter){
   const c=allChars().find(x=>String(x._id)===String(id)),camp=campRecord(),cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null;if(!c||!cp||typeof ADNDParty==='undefined'||!ADNDParty.joinWith)return false;
+  if(!bornHere(c)){     // not rolled for this campaign: the GM decides
+    try{await ADNDParty.requestJoin(cp,c._id,CHARS_KEY,{name:c.characterName||'Unnamed',sub:clsLine(c)});}catch(e){toast('Could not send the request: '+(e&&e.message||'not allowed')+'.');return false;}
+    CAMP_PENDING=String(c._id);CAMP_DECLINED=null;toast((c.characterName||'The character')+' is waiting for the GM’s approval.');renderLobby();return false;
+  }
   const cur=joinedId(),other=cur&&cur!==String(id)?allChars().find(x=>String(x._id)===cur):null;
   if(other&&GCCDialog.confirm&&!(await GCCDialog.confirm('Play '+(c.characterName||'this character')+' instead?','You are in '+((camp&&camp.name)||'the campaign')+' as '+(other.characterName||'another character')+'. A player has one character in a campaign at a time; '+(other.characterName||'the other')+' stays saved.')))return false;
   try{await ADNDParty.joinWith(cp,c._id,CHARS_KEY);}catch(e){toast('Could not join the campaign: '+(e&&e.message||'not allowed')+'.');return false;}
@@ -783,7 +792,7 @@ async function joinAs(id,enter){
 async function afterCreate(c){
   show('lobby');renderLobby();
   let r=null;try{if(typeof ADNDParty!=='undefined'&&ADNDParty.myPlayer&&campRecord()&&(await ADNDParty.ready()))r=await ADNDParty.myPlayer(ADNDWhere.camp());}catch(e){}
-  if(r){CAMP_MEMBER=!!r.member;if((r.charId||null)!==joinedId())setJoined(r.charId);}
+  if(r){CAMP_MEMBER=!!r.member;CAMP_PENDING=r.pending||null;CAMP_DECLINED=r.declined||null;if((r.charId||null)!==joinedId())setJoined(r.charId);}
   if(r&&r.member&&!r.charId){if(await joinAs(c._id,true))return;}
   renderLobby();
   toast(c.characterName+' is saved. '+(r&&r.member?'Choose “Play this one instead” to bring '+(c.sex==='F'?'her':'him')+' into the campaign.':CAMP_GM?'Add to campaign puts the character on the roster.':'The campaign’s GM adds new characters to the campaign.'));
@@ -834,7 +843,8 @@ function renderLobby(){
     $('lb-list').insertAdjacentHTML('beforeend','<div class="lb-out-h">Not in '+ESC((camp&&camp.name)||'this campaign')+'</div>'+out.map(c=>
       '<div class="lb-char lb-out"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span>'+
       (CAMP_GM||CAMP_MEMBER?'':'<span class="s2">The GM adds characters to the campaign.</span>')+'</span>'+
-      (CAMP_GM?'<button class="btn" data-join="'+ESC(c._id)+'">Add to campaign</button>':CAMP_MEMBER?'<button class="btn" data-joinas="'+ESC(c._id)+'">'+(joinedId()?'Play this one instead':'Join with this character')+'</button>':'')+'</div>').join(''));
+      (CAMP_GM?'<button class="btn" data-join="'+ESC(c._id)+'">Add to campaign</button>':CAMP_MEMBER?(CAMP_PENDING===String(c._id)?'<span class="s2" style="color:var(--gold)">Waiting for the GM’s approval</span><button class="btn" data-unask="1">Withdraw</button>':(CAMP_DECLINED===String(c._id)?'<span class="s2" style="color:#c9774f">The GM declined this character</span>':'')+'<button class="btn" data-joinas="'+ESC(c._id)+'">'+(!bornHere(c)?'Ask the GM to approve':joinedId()?'Play this one instead':'Join with this character')+'</button>'):'')+'</div>').join(''));
+    $('lb-list').querySelectorAll('[data-unask]').forEach(b=>b.onclick=async()=>{try{await ADNDParty.withdrawJoin(ADNDWhere.camp());CAMP_PENDING=null;}catch(e){toast('Could not withdraw the request.');}renderLobby();});
     $('lb-list').querySelectorAll('[data-joinas]').forEach(b=>b.onclick=()=>joinAs(b.dataset.joinas,false));
     $('lb-list').querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>addToCampaign(b.dataset.join));
   }

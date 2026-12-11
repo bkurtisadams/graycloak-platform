@@ -680,8 +680,8 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=ff1bd44e"></script>
 <script src="gcc-storage.js?v=e0bcb37c"></script>
-<script src="gcc-invite.js?v=41832d9b"></script>
-<script src="adnd-party.js?v=8f00e2b0"></script>
+<script src="gcc-invite.js?v=c217f21c"></script>
+<script src="adnd-party.js?v=11e5935e"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="gcc-table-feed.js?v=ab655d68"></script>
 <script>
@@ -1647,11 +1647,18 @@ async function loadPlayerRoster(){
         assignBtn=' <button class="invite-btn" data-gm-assign="'+ESC(p.uid)+'" style="font-size:9px">Assign Character</button>';
       }
     }
+    if(p.pending&&p.pending.charId!=null){
+      charInfo+='<div class="player-email" style="color:var(--accent)">Asks to join with: '+ESC(p.pending.name||'a character')+(p.pending.sub?' · '+ESC(p.pending.sub):'')+'</div>';
+      if(isGM)assignBtn=' <button class="invite-btn" data-approve-uid="'+ESC(p.uid)+'" style="font-size:9px">Approve</button> <button class="invite-btn danger" data-decline-uid="'+ESC(p.uid)+'" style="font-size:9px">Decline</button>'+assignBtn;
+    }
     html+='<li class="player-item"><div class="player-info"><div class="player-avatar">'+ESC(initials)+'</div><div><div class="player-name">'+ESC(p.displayName||'Unknown')+'<span class="player-role">'+roleLabel+'</span></div><div class="player-email">'+ESC(p.email||'')+'</div>'+charInfo+'</div></div><div style="display:flex;gap:4px;align-items:center">'+assignBtn+removeBtn+'</div></li>';
   }
   html+='</ul>';roster.innerHTML=html;
   // Wire remove buttons
   roster.querySelectorAll('[data-remove-uid]').forEach(btn=>{btn.addEventListener('click',async()=>{const okP=await GCCDialog.confirm('Remove player','Remove this player?',{okText:'Remove',danger:true});if(!okP)return;await GCCInvite.removePlayer(campId,btn.dataset.removeUid);loadPlayerRoster();loadPlayerChars()})});
+  // Wire approve / decline (a character waiting for the GM)
+  roster.querySelectorAll('[data-approve-uid]').forEach(btn=>{btn.addEventListener('click',async()=>{const r=await GCCInvite.approveCharacter(campId,btn.dataset.approveUid);if(!r.ok)alert('Failed: '+(r.reason||'unknown error'));loadPlayerRoster();loadPlayerChars()})});
+  roster.querySelectorAll('[data-decline-uid]').forEach(btn=>{btn.addEventListener('click',async()=>{const okD=await GCCDialog.confirm('Decline character','Decline this character? The player is told, and may ask again with another.',{okText:'Decline',danger:true});if(!okD)return;const r=await GCCInvite.declineCharacter(campId,btn.dataset.declineUid);if(!r.ok)alert('Failed: '+(r.reason||'unknown error'));loadPlayerRoster()})});
   // Wire GM assign buttons
   roster.querySelectorAll('[data-gm-assign]').forEach(btn=>{btn.addEventListener('click',()=>openGMAssignModal(btn.dataset.gmAssign))});
   // Wire GM unassign buttons
@@ -1741,6 +1748,13 @@ async function loadMyCharSlot(){
     // Not assigned — show picker button
     slot.innerHTML=`<div class="entity-empty">You haven't assigned a character to this campaign yet.</div><button class="btn-add" id="btn-pick-char" style="margin-top:8px">Join with Character</button>`;
     document.getElementById('btn-pick-char')?.addEventListener('click',()=>openCharPickerModal(sys,listKey));
+  }
+  // a character waiting for the GM's approval, or one he declined
+  if(me.pending&&me.pending.charId!=null){
+    slot.insertAdjacentHTML('beforeend','<div class="entity-empty" style="margin-top:8px;color:var(--accent)">“'+ESC(me.pending.name||'A character')+'” is waiting for the GM’s approval. <button class="invite-btn" id="btn-withdraw-req" style="margin-left:6px">Withdraw</button></div>');
+    document.getElementById('btn-withdraw-req')?.addEventListener('click',async()=>{await GCCInvite.withdrawRequest(campId);loadMyCharSlot();loadPlayerRoster();if(typeof loadPlayCard==='function')loadPlayCard();});
+  }else if(me.declined&&me.declined.charId!=null){
+    slot.insertAdjacentHTML('beforeend','<div class="entity-empty" style="margin-top:8px">The GM declined “'+ESC(me.declined.name||'that character')+'”.</div>');
   }
 }
 
@@ -1974,8 +1988,19 @@ async function openCharPickerModal(sys,listKey){
   if(idx===null||idx===undefined)return;
   const picked=list[idx];
   if(!picked||!picked._id)return;
+  // AD&D (GM ruling, Dec 2026): a character rolled for this campaign by its player enters play at once; any other needs the GM's approval.
+  const me_=GCCAuth?.getUser();
+  if(sys==='add1e'&&!(picked._born&&picked._born.camp===campId&&me_&&picked.ownerUid===me_.uid)){
+    const nm=picked.characterName||picked.name||'Unnamed';
+    const okA=await GCCDialog.confirm('Ask the GM to approve','“'+nm+'” was not rolled for this campaign, so the GM decides whether it may join. Send the request?',{okText:'Send request'});
+    if(!okA)return;
+    const q=await GCCInvite.requestCharacter(campId,picked._id,listKey,{name:nm,sub:picked.characterClass?picked.characterClass+(picked.level?' '+picked.level:''):''});
+    if(q.ok){loadMyCharSlot();loadPlayerRoster();if(typeof loadPlayCard==='function')loadPlayCard();}
+    else{alert('Failed: '+(q.reason||'unknown error'))}
+    return;
+  }
   const r=await GCCInvite.assignCharacter(campId,picked._id,listKey);
-  if(r.ok){loadMyCharSlot();loadPlayerRoster()}
+  if(r.ok){loadMyCharSlot();loadPlayerRoster();if(typeof loadPlayCard==='function')loadPlayCard();}
   else{alert('Failed: '+(r.reason||'unknown error'))}
 }
 
@@ -2999,7 +3024,8 @@ async function loadPlayCard(){
   try{const players=await GCCInvite.getPlayers(campId);me=players.find(p=>p.uid===user.uid);
     if(me&&me.charId)ch=await GCCInvite.getPlayerCharacterWithFallback(campId,user.uid,me.listKey,me.charId);}catch(e){console.warn('[GCC] play card:',e)}
   if(!ch){
-    el.innerHTML=`<div class="play-none"><div class="entity-empty">You haven't joined this campaign with a character yet.</div><div class="play-btns"><button class="tbtn primary" id="play-join">Join with character</button>${charTool?`<a class="tbtn" href="${ESC(charTool.href)}">Roll a new one</a>`:''}</div></div>`;
+    const waitMsg=me&&me.pending&&me.pending.charId!=null?'“'+ESC(me.pending.name||'Your character')+'” is waiting for the GM’s approval.':me&&me.declined&&me.declined.charId!=null?'The GM declined “'+ESC(me.declined.name||'that character')+'”. Join with another, or roll a new one.':'You haven\'t joined this campaign with a character yet.';
+    el.innerHTML=`<div class="play-none"><div class="entity-empty">${waitMsg}</div><div class="play-btns"><button class="tbtn primary" id="play-join">Join with character</button>${charTool?`<a class="tbtn" href="${ESC(charTool.href)}">Roll a new one</a>`:''}</div></div>`;
     document.getElementById('play-join')?.addEventListener('click',()=>openCharPickerModal(camp.system,charTool?charTool.charList:''));
     return;
   }

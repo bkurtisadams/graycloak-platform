@@ -1,4 +1,6 @@
-// adnd-create.js v0.1.5 — 2026-12-10
+// adnd-create.js v0.1.6 — 2026-12-10
+// v0.1.6: a character records the campaign it was rolled for (_born), once; one rolled for a campaign enters it without
+//         waiting for the GM, any other character needs his approval.
 // v0.1.5: a new character whose player is a member of the campaign joins it and enters (the game's afterCreate).
 // Character creation as a screen of the game (adnd-game.html), built from the GM-approved mockup: five steps —
 // scores, race and class, details, outfit, review — with the character taking shape in a card on the right.
@@ -244,6 +246,7 @@
     if (hw && hw.valid) { c.height = CG().formatHeight ? CG().formatHeight(hw.height) : hw.height; c.weight = hw.weight; }
     ['savePPD', 'savePP', 'saveRSW', 'saveBW', 'saveSpell'].forEach((f, i) => { if (sv[i] !== '—') c[f] = sv[i]; });
     try { const u = typeof GCCAuth !== 'undefined' && GCCAuth.getUser && GCCAuth.getUser(); if (u && u.uid) c.ownerUid = u.uid; } catch (e) {}
+    try { const cp = typeof ADNDWhere !== 'undefined' ? ADNDWhere.camp() : null; if (cp) c._born = { camp: cp, at: Date.now() }; } catch (e) {}
     setPurse(c, ADNDPurse.normalize({ gp: B.gold }));
     if (spent() > 0) setPurse(c, ADNDPurse.deductGP(ADNDPurse.normalize({ gp: B.gold }), spent()).purse);
     S.cart.forEach(it => grantItem(c, it));
