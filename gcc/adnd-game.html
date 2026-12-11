@@ -362,6 +362,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.48.2: a campaign character that carries no owner (the GM's roster of older PCs) is shown in the lobby only to the
+//          campaign's GM and to the player whose campaign record names it; nobody else who happens to hold a copy is
+//          offered it. Going back into the world after a reload waits for the sign-in before deciding.
 // v0.48.1: the lobby knows the character a player joined the campaign with on the campaign page (the players' record,
 //          not only the GM's roster), so Continue adventure enters as the character named there. A member of the
 //          campaign can join it from the lobby with a saved character ("Join with this character", or "Play this one
@@ -658,7 +661,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.48.1';
+window.GCC_VERSION='adnd-game v0.48.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -689,7 +692,17 @@ function henchIds(){let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KE
   return typeof ADNDHenchmen!=='undefined'?ADNDHenchmen.henchmenIn(camps):{};}
 function roster(){
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
-  return allChars().filter(c=>c&&!H[String(c._id)]&&(!c.ownerUid||!uid||c.ownerUid===uid)&&inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
+  return allChars().filter(c=>c&&!H[String(c._id)]&&mayShow(c,uid)&&inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
+}
+// Whose character it is. One that names its owner is its owner's. One that names none and stands on the GM's roster of
+// this campaign is shown only to the campaign's GM and to the player whose campaign record names it.
+function onGmRoster(c){const camp=campRecord();if(!camp)return false;const id=String(c._id);return camp.characters.some(r=>r&&(String(r._id)===id||(r._ref&&String(r._ref._id)===id)));}
+function campGmKey(){const cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null,u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null;return cp&&u&&u.uid?'gcc-campgm-'+cp+'-'+u.uid:null;}
+function campGm(){if(CAMP_GM===true)return true;if(CAMP_GM===false)return false;const k=campGmKey();try{return !!k&&localStorage.getItem(k)==='1';}catch(e){return false;}}
+function mayShow(c,uid){
+  if(c.ownerUid)return !uid||c.ownerUid===uid;
+  if(!onGmRoster(c))return true;
+  return campGm()||joinedId()===String(c._id);
 }
 // The player's saved characters that the lobby's campaign has not taken on yet.
 function campRecord(){
@@ -701,13 +714,15 @@ function campRecord(){
 function outsiders(){
   if(!campRecord())return [];
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
-  return allChars().filter(c=>c&&c._id&&!H[String(c._id)]&&(!c.ownerUid||!uid||c.ownerUid===uid)&&!inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
+  return allChars().filter(c=>c&&c._id&&!H[String(c._id)]&&mayShow(c,uid)&&!inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
 }
 let CAMP_GM=null,CAMP_GM_FOR=null;
 async function checkCampGM(){
   const camp=campRecord();if(!camp||CAMP_GM_FOR===camp.id)return;
-  CAMP_GM_FOR=camp.id;CAMP_GM=false;
-  try{if(typeof ADNDParty!=='undefined'&&(await ADNDParty.ready())){CAMP_GM=!!(await ADNDParty.isCampaignGM(camp.id));if(CAMP_GM)renderLobby();}}catch(e){CAMP_GM_FOR=null;}
+  CAMP_GM_FOR=camp.id;
+  try{if(typeof ADNDParty!=='undefined'&&(await ADNDParty.ready())){const was=campGm();CAMP_GM=!!(await ADNDParty.isCampaignGM(camp.id));
+    {const k=campGmKey();try{if(k){if(CAMP_GM)localStorage.setItem(k,'1');else localStorage.removeItem(k);}}catch(e){}}
+    if(CAMP_GM!==was&&$('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}}else CAMP_GM_FOR=null;}catch(e){CAMP_GM_FOR=null;}
 }
 function addToCampaign(id){
   const camp=campRecord(),c=allChars().find(x=>String(x._id)===String(id));
@@ -752,7 +767,7 @@ async function checkJoined(){
   try{if(!(await ADNDParty.ready())){JOIN_FOR=null;return;}
     const r=await ADNDParty.myPlayer(ADNDWhere.camp()),was=joinedId(),wasM=CAMP_MEMBER;CAMP_MEMBER=!!r.member;
     if((r.charId||null)!==was)setJoined(r.charId);
-    if((r.charId||null)!==was||wasM!==CAMP_MEMBER){if($('lobby').classList.contains('on'))renderLobby();}
+    if((r.charId||null)!==was||wasM!==CAMP_MEMBER){if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}}
   }catch(e){JOIN_FOR=null;}
 }
 async function joinAs(id,enter){
@@ -814,8 +829,8 @@ function renderLobby(){
     return '<button class="lb-char'+(String(c._id)===String(lbSel)?' on':'')+'" data-id="'+ESC(c._id)+'"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span><span class="s2"'+(hurt?' style="color:#c9774f"':'')+'>'+ESC(where)+(hurt?' · wounded '+ESC(c.hpCurrent)+'/'+ESC(c.hpMax)+' hp':'')+(k?' · '+ESC(dateText(k)):'')+'</span>'+(dupes[sig(c)]>1?'<span class="s2" style="color:#d9a441">Duplicate copy · saved '+ESC(savedOn(c))+'</span>':'')+'</span></button>';
   }).join(''):'<div class="empty">No characters yet. Create your first one below.</div>';
   const out=outsiders(),camp=campRecord();
+  if(camp){checkCampGM();checkJoined();}
   if(out.length){
-    checkCampGM();checkJoined();
     $('lb-list').insertAdjacentHTML('beforeend','<div class="lb-out-h">Not in '+ESC((camp&&camp.name)||'this campaign')+'</div>'+out.map(c=>
       '<div class="lb-char lb-out"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span>'+
       (CAMP_GM||CAMP_MEMBER?'':'<span class="s2">The GM adds characters to the campaign.</span>')+'</span>'+
@@ -5545,6 +5560,13 @@ async function gmJump(sc,lv){
   resize();hud();gmLog('teleported to '+ESC(SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:''))+'.');
 }
 
+// going back into the world after a reload: who may enter is known only once the sign-in (and the GM check) is in
+let BOOT_ENTER=null;
+function bootEnter(){
+  if(!BOOT_ENTER||!$('lobby').classList.contains('on'))return false;
+  if(!roster().some(c=>String(c._id)===String(BOOT_ENTER)))return false;
+  const a=BOOT_ENTER;BOOT_ENTER=null;enterWorld(a);return true;
+}
 // boot
 (function boot(){
   const q=new URLSearchParams(location.search);
@@ -5552,12 +5574,12 @@ async function gmJump(sc,lv){
   $('gm-btn').style.display=isGM()?'':'none';
   const act=localStorage.getItem(ACTIVE_KEY);
   if(q.get('road')&&act&&window.ADNDRoad&&ADNDRoad.pending()){ADNDRoad.begin(act).then(ok=>{if(!ok)enterWorld(act);});return;}
-  if(q.get('enter')&&act&&roster().some(c=>String(c._id)===String(act))){enterWorld(act);return;}
+  if(q.get('enter')&&act){if(roster().some(c=>String(c._id)===String(act))){enterWorld(act);return;}BOOT_ENTER=act;}
   show('lobby');renderLobby();
 })();
-window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('on'))renderLobby();});
+window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 try{checkJoined();}catch(e){}
-if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;checkJoined();if($('lobby').classList.contains('on'))renderLobby();});
+if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
 <script src="adnd-create.js"></script>
 <script src="adnd-quests.js"></script>
