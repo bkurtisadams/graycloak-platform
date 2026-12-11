@@ -343,7 +343,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
-<script src="adnd-retinue.js?v=1dbf434f"></script>
+<script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-road.js?v=ddb61967"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
@@ -362,6 +362,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.51.0: three combat gaps from the OSRIC 3.0 audit. Rear attacks (1.6.3.3): a figure in melee faces the foe it last
+//          struck at, or else the first to come at it; a blow from directly behind is +2 and takes away the shield and a
+//          Dexterity bonus (shield spell included), for both sides, melee and missiles. Foes set spears and the like against
+//          a charge (1.6.2.10) when one of you could charge them and they cannot charge first; a set or longer weapon
+//          meeting your charge or a henchman's strikes first for double damage (GM ruling). A lone creature checks morale
+//          at half and at three quarters of its hit points gone (1.6.8 leaves the timing to the GM).
 // v0.50.0: fixes from the OSRIC 3.0 combat audit and the GM's rulings on it. A thrown weapon gets the Strength bonus to hit
 //          (PG Table 1.1.2a). Turning: one attempt against a group whatever it does, and no XP for undead it destroys
 //          (1.6.5). Shield: AC 2 vs hurled, 3 vs propelled, 4 vs all else, a Dexterity bonus still counting, nothing vs
@@ -680,7 +686,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.50.0';
+window.GCC_VERSION='adnd-game v0.51.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2520,11 +2526,28 @@ function foePlan(f){
   if(f.constricting&&f.M.constrict&&inR.includes(f.constrictOn||ME0))return {k:'attack',tgt:f.constrictOn||ME0};
   if(inR.length){const others=inR.filter(x=>x!==ME0);return {k:'attack',tgt:inR.includes(f.foeTgt)?f.foeTgt:inR.includes(ME0)&&(!others.length||Math.random()<.5)?ME0:others[Math.floor(Math.random()*others.length)]};}
   const vis=foeShots(f,T);if(vis.length)return {k:'missile',tgt:nearestOf(f,vis)};
-  const t=nearestOf(f,T),R=foeRoute(f,t,false);
-  return {k:R&&chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2?'charge':'close',tgt:t};
+  const t=nearestOf(f,T),R=foeRoute(f,t,false),ch=R&&chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2;
+  const ls=CB.sets&&CB.sets.get(f);if(!ch&&hasReach(f)&&!(ls&&ls.round===CB.round-1&&!ls.used)&&chargeThreat(f))return {k:'set'};
+  return {k:ch?'charge':'close',tgt:t};
 }
-function planFoes(){if(!CB)return;CB.foeNow=null;CB.foes.forEach(f=>{f.did=null;if(fighting(f)){f.plan=foePlan(f);f.planRound=CB.round;}else f.plan=null;});}
-const PLAN_W={attack:'melee attack',charge:'charge',close:'close',missile:'missile attack',flee:'flee',none:'no action'};
+// 1.6.2.10: a foe with a spear or the like sets it when one of you could charge it this round and it cannot charge first;
+// a set that met no charge is not kept up a second round running — it moves up instead
+function chargeThreat(f){return partyTargets().some(t=>{if(canReach(f,t)||canReach(t,f))return false;
+  if(t===ME0){if(CB.round-CB.lastCharge<10||curWeapon().ranged||curWeapon().hurledOnly)return false;const p=chargePlan(f);return !!p&&p.length<=fullSq()*2;}
+  if(!commanded(t)||(CB.round-(t.lastCharge??-99))<10||aStat(t).ranged)return false;const p=henchPlan(t,f);return !!p&&p.length<=aBudget(t)*2;});}
+// a foe meeting a charge: a set weapon strikes first for double damage (1.6.2.10), and so does a longer one (1.6.2.1, GM
+// ruling); either is its attack this round. A set weapon strikes even when its owner has had its turn.
+function foeMeetsCharge(f,t){
+  if(!CB||!fighting(f)||f.routing||f.asleep||f.prone||(CB.inSurprise&&CB.sseg<=CB.sur.foe))return false;
+  const sx=CB.sets&&CB.sets.get(f),fw=foeWeapon(f),tw=t===ME0?pcWeaponDef():meleeDefOf(t),set=!!sx&&sx.round===CB.round&&!sx.used&&hasReach(f),longer=!set&&!!fw&&(fw.length||0)>((tw&&tw.length)||0)&&!CB.acted.has(f);
+  if(!set&&!longer)return false;
+  if(set)sx.used=true;CB.acted.add(f);
+  sys('The '+ESC(f.name.toLowerCase())+'’s '+ESC(fw.name.toLowerCase())+(set?' is set against the charge':' is longer')+' — it strikes first, for double damage if it hits.');
+  if(t===ME0)foeAttack(f,{pcCharging:true,set,dbl:longer});else foeHitAlly(f,t,{aCharging:true,set,dbl:longer});
+  return true;
+}
+function planFoes(){if(!CB)return;CB.foeNow=null;CB.foes.forEach(f=>{f.did=null;if(fighting(f)){f.plan=foePlan(f);f.planRound=CB.round;if(f.plan.k==='set')(CB.sets=CB.sets||new Map()).set(f,{round:CB.round,used:false});}else f.plan=null;});}
+const PLAN_W={attack:'melee attack',charge:'charge',close:'close',missile:'missile attack',set:'set against a charge',flee:'flee',none:'no action'};
 function planGM(f){const P=planned(f);return P?PLAN_W[P.k]+(P.tgt?' → '+ESC(tgtPlain(P.tgt)):''):'';}
 const seePlans=()=>isGM()&&!!gmFlags().plans;
 // a charge that arrives in reach: the defender's set or longer weapon strikes first
@@ -2587,6 +2610,7 @@ function foeDo(f,P,T,inR){
     if(f.dead)return;
     if(canSee(f.x,f.y))line(lost(tgt)+soft('It holds its shot.'));f.did='held its shot';return;}
   if(f.dead)return;
+  if(P.k==='set'){const used=!!(CB.sets&&CB.sets.get(f)||{}).used;if(!used&&canSee(f.x,f.y))line(nm+' stands with its '+ESC((foeWeapon(f)||{name:'weapon'}).name.toLowerCase())+' set against a charge'+asMeant+' — no one charges, and it makes no attack.');f.did=used?'met a charge':'stood set';return;}
   if(P.k==='close'){
     const same=up(tgt),t=same?tgt:nearestOf(f,T);
     if(inR.length){line((same?nm+' meant to close with '+tgtName(tgt)+'. ':lost(tgt))+soft('A foe is already upon it: it stands its ground, and makes no attack.'));f.foeTgt=nearestOf(f,inR);f.did='stood its ground';return;}
@@ -2630,9 +2654,20 @@ function routeAway(f,surprise){
   const dest=awayCell(f,surprise?segCap(fullSq2(f)):fullSq2(f));if(dest){f.x=cc(dest[0]);f.y=cc(dest[1]);}
   if(!inLOS(f.x,f.y)||dist(f,ME())>sq5(12)){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');
 }
+// ── rear attacks (1.6.3.3): a figure in melee faces the foe it last struck at, or else the first to come at it. A blow
+// from directly behind (the far side from that foe, within 22½°) is +2 to hit, and the shield and a Dexterity bonus count
+// for nothing (a Dexterity penalty still does). Monsters' listed AC has no shield to take away. ──
+function faceOf(o){if(!CB||!o)return null;const t=o.gid!=null?o.foeTgt:CB.face&&CB.face.get(o);if(!t)return null;
+  const up=t===ME0?curHp()>0&&!CB.pcOut:t.gid!=null?fighting(t):allyUp(t);return up&&(canReach(o,t)||canReach(t,o))?t:null;}
+function faceTo(o,t,soft){if(!CB||!o||!t||(soft&&faceOf(o)))return;if(o.gid!=null)o.foeTgt=t;else(CB.face=CB.face||new Map()).set(o,t);}
+function behind(a,d){const t=faceOf(d);if(!t||t===a||t===a._self)return false;
+  const fx=t.x-d.x,fy=t.y-d.y,ax=a.x-d.x,ay=a.y-d.y,n=Math.hypot(fx,fy)*Math.hypot(ax,ay);return n>0&&(fx*ax+fy*ay)/n<=-0.9239;}
+function rearAC(c,front){const v=c.acRear!=null&&c.acRear!==''?+c.acRear:c.acBase!=null&&c.acBase!==''?(+c.acBase)+Math.max(0,+(c.acDexAdj||0))+(+(c.acMagAdj||0)):front;return Math.max(front,v);}
+function aRearAC(a,st){const ac=(st||aStat(a)).ac;if(a.kind==='henchman')return rearAC(a.ch,ac);
+  const S=a.kind==='soldier'?R9.SOLDIERS[a.type]:R9.STANDARD[a.kind];return ac+(S&&/shield/i.test(S.kitText||'')?1:0);}
 function pcAC(opt){
   let ac=acNow();
-  if(opt&&opt.rear)return +(CUR.acRear!=null&&CUR.acRear!==''?CUR.acRear:ac);
+  if(opt&&opt.rear)return rearAC(CUR,ac);
   if(casting(ME0)){const da=+(CUR.acDexAdj||0);if(da<0)ac-=da;}
   if(opt&&opt.charging){const da=+(CUR.acDexAdj||0);ac=da<0?ac-da:ac+1;}       // a charger loses Dexterity to AC (or −1 AC)
   return ac;
@@ -2641,15 +2676,16 @@ function pcAC(opt){
 function unhelmed(){return false;}
 function foeAttack(f,o){
   o=o||{};if(CB)CB.striker=f.name;
-  f.M.attacks.forEach(a=>{
+  const rr=!!CB&&(o.rear||!o.flee&&behind(f,ME0)),x2=o.set||o.dbl?2:1;if(CB){faceTo(f,ME0);faceTo(ME0,f,true);}
+  (x2>1?f.M.attacks.slice(0,1):f.M.attacks).forEach(a=>{
     if(!CB||curHp()<=0||f.fled)return;
-    let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:o.rear}),'melee',{rear:o.rear,noDex:o.pcCharging}),head=false;const pf=pfeMod(ME0,f);
+    let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:rr}),'melee',{rear:rr,noDex:o.pcCharging}),head=false;const pf=pfeMod(ME0,f);
     if(unhelmed()&&ac<10&&d(6)===1){head=true;ac=10;}                          // 1.6.3.5: no helmet, 1 in 6 lands on the head
-    const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0);
+    const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0)+(rr?2:0);
     const cr=cramped(f),need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry-pf-cr,h=curHp();
-    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
-    if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));setHp(h-n);
-      line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
+    const roll='d20 '+r+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
+    if(tot>=need){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2);setHp(h-n);
+      line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
       if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20),fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+(fb?' + 2 familiar':'')+', needs '+sv+'.');if(sr+pf+fb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>'+planNote()+': miss. <span class="sys">'+roll+'</span>');
@@ -2669,12 +2705,13 @@ function foeShot(f,t){
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
       line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
     else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
-  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,aAC(a),kind))+far+pfeMod(a,f),r=d(20),h=aHp(a);
-    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
-    else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');return;}
-  const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC(),kind))+far+pfeMod(ME0,f),r=d(20),h=curHp();
-  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+'</span>');}
-  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':' at <b>'+ESC(firstName())+'</b>'+planNote())+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');
+  const rr=behind(f,pick),bk=rr?' (from behind)':'';
+  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,rr?aRearAC(a):aAC(a),kind,{rear:rr}))+far+pfeMod(a,f)-(rr?2:0),r=d(20),h=aHp(a);
+    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+bk+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
+    else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': miss. <span class="sys">d20 '+r+', needs '+need+bk+'</span>');return;}
+  const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC({rear:rr}),kind,{rear:rr}))+far+pfeMod(ME0,f)-(rr?2:0),r=d(20),h=curHp();
+  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+bk+'</span>');}
+  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':' at <b>'+ESC(firstName())+'</b>'+planNote())+': miss. <span class="sys">d20 '+r+', needs '+need+bk+'</span>');
 }
 // ── your actions ──
 function animateTo(p,then){
@@ -2752,8 +2789,7 @@ function pcAttack(f,force){
   if(mode==='charge'){
     CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+ftOf(p.length)+' ft!');
     animateTo(p,()=>{if(!CB)return;
-      const fw=foeWeapon(f),pl=pcWeaponDef()?pcWeaponDef().length||0:0;
-      if(fw&&(fw.length||0)>pl&&!CB.acted.has(f)&&!(CB.inSurprise&&CB.sseg<=CB.sur.foe)){sys('The '+ESC(f.name.toLowerCase())+'’s weapon is longer — it strikes first.');CB.acted.add(f);foeAttack(f,{pcCharging:true});if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
+      if(foeMeetsCharge(f,ME0)&&curHp()<=0){if(!pcFalls())afterPlayer();return;}
       resolvePcAttack(f,w,{charge:true});afterPlayer();});
     return;
   }
@@ -2816,6 +2852,7 @@ function strikeOnce(f,w,o){const sp=strProf();
       card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the sleeping <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it wakes')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
     const th=pcToHit(f,w);if(o.charge){th.mod+=2;th.parts.push([2,'charge']);}if(o.flee){th.mod+=4;th.parts.push([4,'fleeing foe']);}
+    if(!o.flee&&behind(ME0,f)){th.mod+=2;th.parts.push([2,'from behind']);}if(!w.ranged){faceTo(ME0,f);faceTo(f,ME0,true);}
     const r=d(20),tot=r+th.mod,hit=tot>=th.need,modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.hurl?'throws at':w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
@@ -2843,19 +2880,23 @@ function moraleCheck(gid){
   if(M.morale==null)return;                                                        // mindless and fearless creatures never check
   const lost=mem.filter(f=>f.dead||f.fled||f.surrendered).length,frac=lost/mem.length,n=CB.checks[gid]||0;
   if(!mem.some(active)||n>=2||CB.checks[gid+'-fanatic'])return;
-  if(!(n===0&&frac>=.25||n===1&&frac>=.5))return;
+  // a lone creature has no fellows to lose: it checks when half its hit points are gone, and again at three quarters
+  const lone=mem.length===1,hurt=lone&&mem[0].hpMax>0?1-Math.max(0,mem[0].hp)/mem[0].hpMax:0;
+  if(!(n===0&&(frac>=.25||hurt>=.5)||n===1&&(frac>=.5||hurt>=.75)))return;
   CB.checks[gid]=n+1;
   const base=M.morale!=null?M.morale:50+5*Math.max(1,M.hd.hitDice);
   const mods=moraleMods('foe',lost,mem.length);
   const r=d(100),tot=r+mods.reduce((a,m)=>a+m[0],0),margin=tot-base;
   const mtxt=mods.map(m=>sgn(m[0])+' '+m[1]).join('');
-  if(margin<=0){sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — they stand.'+(n+1===2?' They will fight to the death.':''));if(n+1===2)CB.checks[gid+'-fanatic']=1;return;}
+  const lw=lone?'Morale (alone, '+(hurt>=.75?'three quarters':'half')+' of its hit points gone)':'Morale';
+  if(margin<=0){sys(lw+': d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — '+(lone?'it stands.':'they stand.')+(n+1===2?(lone?' It':' They')+' will fight to the death.':''));if(n+1===2)CB.checks[gid+'-fanatic']=1;return;}
   // 1.6.8: fail by up to 50 and they run (GM ruling for 26–50), by 51+ they surrender; a group that is cornered, or that
   // knows every foe on its feet is faster than it, surrenders rather than run
   const up=mem.filter(active),slow=Math.min(...up.map(f=>f.M.move||60)),them=(curHp()>0&&!CB.pcOut?[moveRate()*10]:[]).concat(CB.allies.filter(allyUp).map(a=>aStat(a).move||0));
   const outrun=them.length&&them.every(m=>m>slow),surrender=margin>=51||outrun||up.every(f=>!awayCell(f,fullSq2(f)));
   mem.filter(active).forEach(f=>{if(surrender){f.surrendered=true;}else f.routing=true;});
-  sys('Morale: d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender&&margin<51?(outrun?'They cannot outrun you. ':'They have nowhere to run. '):'')+(surrender?'<b class="hit">The '+ESC(g.name.toLowerCase())+(beastly(M)?' cower and will not fight on.':' throw down their arms and surrender.')+'</b>':'<b class="hit">The '+ESC(g.name.toLowerCase())+' break and run!</b>'));
+  const who='The '+ESC((lone?mem[0].name:g.name).toLowerCase());
+  sys(lw+': d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender&&margin<51?(lone?'It ':'They ')+(outrun?'cannot outrun you. ':(lone?'has':'have')+' nowhere to run. '):'')+(surrender?'<b class="hit">'+who+(beastly(M)?(lone?' cowers':' cower')+' and will not fight on.':lone?' throws down its arms and surrenders.':' throw down their arms and surrender.')+'</b>':'<b class="hit">'+who+(lone?' breaks and runs!':' break and run!')+'</b>'));
 }
 function awayCell(from,budget){
   const N=NC;let best=null,bs=-1;const fx=ci(from.x),fy=ci(from.y);
@@ -3298,12 +3339,14 @@ function aSay(t){line(t);}
 // a foe's blows against one of your company
 function foeHitAlly(f,a,o){
   o=o||{};
-  f.M.attacks.forEach(at=>{
-    if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0,pf=pfeMod(a,f);
-    const need=matrixNeed(monThac0(f.M),shieldAC(a,aAC(a,st),'melee')),r=d(20),cr=cramped(f),tot=r+bonus-parry-pf-cr,h=aHp(a);
-    const roll='d20 '+r+(bonus?' + '+bonus+(o.charge?' charge':' fleeing'):'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need;
-    if(tot>=need){const n=Math.max(1,ADNDMonsters.rollDice(at.dmg));setAHp(a,h-n);
-      aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
+  const rr=!!CB&&!o.flee&&behind(f,a),x2=o.set||o.dbl?2:1;if(CB){faceTo(f,a);faceTo(a,f,true);}
+  (x2>1?f.M.attacks.slice(0,1):f.M.attacks).forEach(at=>{
+    if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0)+(rr?2:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0,pf=pfeMod(a,f);
+    let ac=rr?aRearAC(a,st):aAC(a,st);if(o.aCharging&&!rr){const da=a.ch?+(a.ch.acDexAdj||0):0;ac=da<0?ac-da:ac+1;}   // a charger loses Dexterity to AC (or −1 AC)
+    const need=matrixNeed(monThac0(f.M),shieldAC(a,ac,'melee',{rear:rr,noDex:o.aCharging})),r=d(20),cr=cramped(f),tot=r+bonus-parry-pf-cr,h=aHp(a);
+    const roll='d20 '+r+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need;
+    if(tot>=need){const b=ADNDMonsters.rollDice(at.dmg),n=Math.max(1,b*x2);setAHp(a,h-n);
+      aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
       if(at.poison==='death'){const sr=d(20);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
       if(aHp(a)<=0)allyDown(a);
@@ -3327,6 +3370,7 @@ function allyStrike(a,f,o){
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
   if(o.charge){mod+=2;mods.push([2,'charge']);}
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
+  if(!o.flee&&behind(a,f)){mod+=2;mods.push([2,'from behind']);}if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
   if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
   if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
   const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
@@ -3454,7 +3498,7 @@ function henchAttack(f,force){
   const p=henchPlan(a,f);
   if(mode==='charge'){
     a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges '+ftOf(p.length)+' ft!');
-    animateAlly(a,p,()=>{if(!CB||HT()!==h)return;if(fighting(f)&&canReach(a,f))allyStrike(a,f,{charge:true});henchEnd();});return;
+    animateAlly(a,p,()=>{if(!CB||HT()!==h)return;if(fighting(f)&&canReach(a,f)){foeMeetsCharge(f,a);if(allyUp(a)&&fighting(f))allyStrike(a,f,{charge:true});}henchEnd();});return;
   }
   const go=p.slice(0,hBudget()-h.moved),ft=ftOf(go.length);h.moved+=go.length;CB.phase='hmoving';barState();
   animateAlly(a,go,()=>{if(!CB||HT()!==h)return;
@@ -4264,7 +4308,7 @@ function grantItem(c,it){
   if(cat==='weapon'||cat==='ranged'){if(!c.weapons)c.weapons=[];const w={name:it.name};if(it.speedFactor!=null)w.speed=String(it.speedFactor);if(it.damage)w.dmg=dmgExpr(it.damage);c.weapons.push(w);}
   else if(cat==='armor'){c.acBase=it.ac;c.armorWorn=it.name;}
   else if(cat==='shield'){c.acShieldAdj=-(it.acBonus||1);}
-  if(cat==='armor'||cat==='shield'){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+(+(c.acMagAdj||0));}
+  if(cat==='armor'||cat==='shield'){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+Math.max(0,+(c.acDexAdj||0))+(+(c.acMagAdj||0));}
   if(!c.items)c.items=[];
   const per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100;    // stored per unit, in coins (10 to the pound)
   const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':it.barding?'barding':cat,_id:newGid()};
@@ -5485,7 +5529,7 @@ function gmLog(t){logl('<b style="color:#c9a0e8">GM:</b> '+t);}
 // the character being edited: you, or one of your henchmen
 function gmTarget(){if(GM_WHO==='pc')return {c:CUR,m:null};const m=party().find(x=>String(x.id)===String(GM_WHO));return m&&m.kind==='henchman'?{c:m.ch,m}:{c:CUR,m:null};}
 function gmSave(t){if(t.m)saveRet();else saveChar(CUR);hud();draw();}
-function recalcAC(c){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+(+(c.acMagAdj||0));}
+function recalcAC(c){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+Math.max(0,+(c.acDexAdj||0))+(+(c.acMagAdj||0));}
 const GM_CAT=[['WEAPONS','weapon','Weapons'],['RANGED_WEAPONS','ranged','Missile weapons'],['AMMO','ammo','Ammunition'],['ARMOR','armor','Armour'],['SHIELDS','shield','Shields'],['SUPPLIES','supply','Supplies']];
 function gmCatalog(){const E=window.ADNDEquipment||{},out=[];GM_CAT.forEach(([k,cat,lab])=>Object.entries(E[k]||{}).forEach(([id,it])=>out.push({...it,id,category:cat,group:lab})));return out;}
 function gmGive(c,it,qty){
