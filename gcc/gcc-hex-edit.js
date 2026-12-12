@@ -1,4 +1,5 @@
-// gcc-hex-edit.js v1.8.0 — 2026-12-12
+// gcc-hex-edit.js v1.8.1 — 2026-12-12
+// v1.8.1: the docked panel can be dragged by its header again (and folded with ⇥); it starts docked each time.
 // v1.8.0: Map Editor — at subhex scale the panel docks to the right edge (fold it away with ⇥), footer on two lines.
 // v1.7.1: fix — closing and reopening the editor showed the panel as a plain block, so its tabs stopped scrolling and
 //         the foot of the panel (Publish, Discard) was cut off with no scrollbar. Reopening keeps the panel's layout,
@@ -1073,11 +1074,10 @@
       .hs-cellcard .hs-kv span:first-child { color:#a8977a; } .hs-cellcard .hs-kv span:last-child { color:#f4ead2; text-align:right; }
       /* Subhex editing: the panel docks to the right edge, full height, instead of floating. */
       #hex-edit-panel .he-collapse { display:none; background:none; border:none; color:#c8a96e; font-size:14px; cursor:pointer; padding:0 4px; }
-      #hex-edit-panel.he-subhex { top:92px !important; right:0 !important; left:auto !important; bottom:30px !important; width:300px; height:auto !important;
-        max-height:none !important; min-height:0 !important; border-radius:0; border-width:0 0 0 1px; resize:none; }
-      #hex-edit-panel.he-subhex .he-hdr { cursor:default; }
+      #hex-edit-panel.he-subhex { top:92px; right:0; left:auto; bottom:30px; width:300px; height:auto;
+        max-height:none; min-height:0; border-radius:0; border-width:0 0 0 1px; resize:none; }
       #hex-edit-panel.he-subhex .he-collapse { display:inline-block; }
-      #hex-edit-panel.he-subhex.he-collapsed { bottom:auto !important; }
+      #hex-edit-panel.he-subhex.he-collapsed { bottom:auto; height:auto; }
       #hex-edit-panel.he-subhex.he-collapsed > :not(.he-hdr) { display:none !important; }
       #hex-edit-panel.he-subhex .he-scale { display:none; }
       #hex-edit-panel.he-subhex .he-srv { flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:6px 10px; }
@@ -1886,7 +1886,7 @@
   // inside), and if that leaves too little it is moved up first.
   function fitPanel(){
     const p = state.panelEl;
-    if (!p || p.style.display === 'none') return;
+    if (!p || p.style.display === 'none' || p.classList.contains('he-subhex')) return;
     const vh = window.innerHeight, need = Math.min(320, vh - 16);
     let r = p.getBoundingClientRect();
     if (vh - r.top - 8 < need){ p.style.top = Math.max(8, vh - 8 - need) + 'px'; p.style.bottom = 'auto'; r = p.getBoundingClientRect(); }
@@ -1894,7 +1894,7 @@
     p.style.maxHeight = room + 'px';
     p.style.minHeight = Math.min(200, room) + 'px';
   }
-  window.addEventListener('resize', () => { if (state.active){ if (state.heDrag) state.heDrag.restore(); fitPanel(); } });
+  window.addEventListener('resize', () => { if (state.active){ if (state.heDrag && !(state.panelEl && state.panelEl.classList.contains('he-subhex'))) state.heDrag.restore(); fitPanel(); } });
   window.addEventListener('mouseup', () => { if (state.active) setTimeout(fitPanel, 0); });
   window.addEventListener('touchend', () => { if (state.active) setTimeout(fitPanel, 0); });
 
@@ -3973,11 +3973,14 @@
       try { pfCancelTrace(); pfDisarm(); } catch (e) {}
       if (state.activeTab === 'outline'){ try { restoreTerrainOverlay(); clearTraceOverlay(); } catch (e) {} }
       ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.remove('he-tab-' + t));
+      p.style.left = p.style.top = p.style.right = p.style.bottom = p.style.maxHeight = p.style.minHeight = '';
       window.GCC_PATH_SELECTED = null;
       if (!state.subMounted){ GCCSubhexEdit.mount(p.querySelector('#he-sub')); state.subMounted = true; }
       GCCSubhexEdit.setOn(true);
     } else {
       if (window.GCCSubhexEdit) GCCSubhexEdit.setOn(false);
+      p.style.bottom = ''; p.style.height = '';
+      if (state.heDrag) state.heDrag.restore();
       if (state.active) setActiveTab(state.activeTab);
     }
   }
