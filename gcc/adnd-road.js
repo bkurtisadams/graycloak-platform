@@ -1,4 +1,5 @@
-// adnd-road.js v0.5.2 - 2026-12-11
+// adnd-road.js v0.5.3 - 2026-12-11
+// v0.5.3: brigands, pirates and juju zombies (neutral with an evil tendency in brackets) count as evil (GM ruling).
 // v0.5.2: OSRIC monsters carry the spell tags the hand-built ones have (align, person, undead, mindless) plus construct and
 //         elemental, so charm person, sleep, protection from evil, command and turning undead treat them by the book.
 // v0.5.1: a Dexterity penalty to surprise only lengthens surprise your side already has (GM ruling, OSRIC 1.6.1.1).
@@ -95,7 +96,12 @@
     'wight': 'wight', 'ghast': 'ghast', 'zombie-monster-zombie': 'ghast', 'wraith': 'wraith', 'coffer-corpse': 'wraith', 'mummy': 'mummy',
     'spectre': 'spectre', 'zombie-juju': 'spectre', 'vampire': 'vampire', 'ghost': 'ghost', 'lich': 'lich', 'banshee-groaning-spirit': 'fiend' };
   const MINDLESS = new Set(['gelatinous-cube', 'grey-ooze', 'mould-brown', 'mould-yellow', 'slime-green', 'stunjelly', 'yellowmusk-vine', 'yellowmusk-vine-zombie']);
+  // A neutral entry with an evil tendency in brackets, as "Neutral (chaotic
+  // evil)" for brigands and pirates or "Neutral (evil)" for juju zombies,
+  // counts as evil (GM's ruling).
   function alignCode(t) {
+    const tend = String(t || '').toLowerCase().match(/^\s*neutral\s*\(\s*(?:(lawful|chaotic|neutral)\s+)?evil\s*\)/);
+    if (tend) return (tend[1] ? tend[1][0].toUpperCase() : 'N') + 'E';
     const s = String(t || '').replace(/\([^)]*\)/g, ' ').toLowerCase();
     if (/\bany evil\b/.test(s)) return 'E';
     const m = s.match(/\b(lawful|chaotic|neutral)\s+(good|evil|neutral)\b/);
