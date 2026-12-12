@@ -1,4 +1,5 @@
-// gcc-subhex-travel.js v0.3.0 — 2026-12-12 (routeVia: a route through chosen stops; crossings: where roads meet rivers)
+// gcc-subhex-travel.js v0.3.1 — 2026-12-12 (a road on the near bank alone is no bridge; a swim takes its 10 minutes)
+// v0.3.0: routeVia: a route through chosen stops; crossings: where roads meet rivers
 // Travel on the 3-mile subhex map (approved mockup, Dec 2026): what a subhex costs to cross, the quickest way between
 // two subhexes, how far a party gets by nightfall, and a route laid out day by day with its camps and encounter checks.
 //
@@ -26,6 +27,7 @@ const GCCSubhexTravel = (function(){
   const RATE = { normal: 0.20, rugged: 0.15, very_rugged: 0.10 };
   const FLOATS_DAYS = 0.5;               // World of Greyhawk II: building floats takes about half a day
   const SWIM_MINUTES = 10;               // GM ruling: a swim across takes about 10 minutes
+  const MARCH_MINUTES = 720;             // a day's march: two half-day treks of six hours
   const NB = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
   let H = null;
 
@@ -60,7 +62,7 @@ const GCCSubhexTravel = (function(){
   }
   // Is stepping from a onto b a river crossing with nothing to cross by?
   function crossing(a, b){
-    if (!b.river || a.river || b.road || a.road) return null;
+    if (!b.river || a.river || b.road) return null;
     if (b.cross || a.cross) return null;
     return true;
   }
@@ -68,7 +70,7 @@ const GCCSubhexTravel = (function(){
   function stepDays(a, b, o){
     const base = (cellDays(a, o) + cellDays(b, o)) / 2;
     if (!isFinite(base)) return Infinity;
-    return base + (crossing(a, b) && !o.swim ? FLOATS_DAYS : 0);
+    return base + (crossing(a, b) ? (o.swim ? SWIM_MINUTES / MARCH_MINUTES : FLOATS_DAYS) : 0);
   }
   const minDays = o => SUB_MILES / (o.move * 10 * RATE.normal * (o.pace || 1));
 

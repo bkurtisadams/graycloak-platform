@@ -1378,7 +1378,7 @@ function shipMilesPerDay(vessel, waterType, propulsion){
 //   landmark onWater     → 'port'   (sentinel; resolved to a real water type
 //                                    by the caller via prev-hex inference)
 //   terrain 'swamp'      → 'marsh'  (terrain fallback when no region match)
-//   terrain 'water'      → 'sea'    (terrain fallback for unmarked open water)
+//   terrain water_fresh / water_inland_sea → 'lake'; any other water terrain → 'sea' (terrain fallback)
 //   anything else        → null     (party tried to sail across land)
 // Multiple river types on one hex resolve to the largest (great_river > river > stream).
 function waterTypeAtHex(col, row){
@@ -1426,7 +1426,8 @@ function waterTypeAtHex(col, row){
   // open water as sea so smaller craft are gated out of it).
   const terrain = getHexTerrain(col, row);
   if (terrain === 'swamp') return 'marsh';
-  if (terrain === 'water') return 'sea';
+  if (terrain === 'water_fresh' || terrain === 'water_inland_sea') return 'lake';
+  if (String(terrain).startsWith('water')) return 'sea';
   return null;
 }
 // Current modifier for a river-edge crossing. Adds C×8 mi/day going
@@ -2664,7 +2665,7 @@ if (typeof GCCTerrain !== 'undefined'){
   for (const fn of ['set', 'clear', 'clearAll']){
     const orig = GCCTerrain[fn];
     if (typeof orig !== 'function') continue;
-    GCCTerrain[fn] = function(){ const out = orig.apply(this, arguments); rebuildWorldArt(); return out; };
+    GCCTerrain[fn] = function(){ const out = orig.apply(this, arguments); rebuildWorldArt(); subhexTravelInvalidate(); return out; };
   }
 }
 // Ctrl+Z / Ctrl+Y outside the Hex Editor (e.g. while the subhex window is open): the shared world-map undo history.
@@ -3279,14 +3280,15 @@ function subhexLines(){
   subLines = { road, river, cross };
   return subLines;
 }
-function subhexTravelInvalidate(){ subLines = null; if (window.GCCSubhexTravel) GCCSubhexTravel.invalidate(); }
+const subParentTerrain = new Map();
+function subhexTravelInvalidate(){ subLines = null; subParentTerrain.clear(); if (window.GCCSubhexTravel) GCCSubhexTravel.invalidate(); }
 window.addEventListener('gcc-subhex-changed', subhexTravelInvalidate);
 window.addEventListener('gcc-map-layers-changed', subhexTravelInvalidate);
 let subTravelReady = false;
 function subhexTravel(){
   if (!window.GCCSubhexTravel || !window.GCCSubhexData) return null;
   if (subTravelReady) return GCCSubhexTravel;
-  const SD = GCCSubhexData, tc = new Map();
+  const SD = GCCSubhexData, tc = subParentTerrain;
   GCCSubhexTravel.init({
     terrainAt: (Q, R) => {
       const o = SD.ownerOf(Q, R); if (!o) return null;
@@ -3321,7 +3323,8 @@ function defaultPartySub(col, row){
 // ── SITES (v1.30.0) ──────────────────────────────────────────────────────────
 // Places a character walks into (adnd-game.html scenes), each on its own 3-mile subhex (GM, Dec 2026): Hommlet on its
 // landmark's subhex, the moathouse on the next subhex north-east (about two miles), the abbey in the hex two east.
-// A feature the GM names on the subhex map ("Moathouse", "Abbey") moves the site to that subhex.
+// A feature the GM names on the subhex map ("Moathouse", "Abbey") moves the site to that subhex, when it lies within two
+// 30-mile hexes of the site's own hex (the nearest one wins); a like-named feature elsewhere on the map is another place.
 const GH_SITES = ADNDLocations.onWorldMap();   // adnd-locations.js
 const siteCells = new Map();
 window.addEventListener('gcc-subhex-changed', () => siteCells.clear());
@@ -3329,7 +3332,14 @@ function siteCell(st){
   if (siteCells.has(st.scene)) return siteCells.get(st.scene);
   const SD = window.GCCSubhexData, h = darleneToInternal(st.hex); if (!SD || !h) return null;
   let out = null;
-  if (st.match && SD.allAuthored){ const a = SD.allAuthored().find(o => o.feature && st.match.test(o.feature.name || '')); if (a) out = { Q: a.Q, R: a.R }; }
+  if (st.match && SD.allAuthored){
+    const hc = hexCenter(h.col + (st.hexOff || 0), h.row), lim = colStep() * 2.5; let bd = Infinity;
+    for (const o of SD.allAuthored()){
+      if (!o.feature || !st.match.test(o.feature.name || '')) continue;
+      const c = SD.subhexSvgCenter(o.Q, o.R), d = Math.hypot(c.x - hc.x, c.y - hc.y);
+      if (d <= lim && d < bd){ bd = d; out = { Q: o.Q, R: o.R }; }
+    }
+  }
   if (!out){
     const base = defaultPartySub(h.col + (st.hexOff || 0), h.row);
     if (base && st.dir === 'ne'){
@@ -4702,9 +4712,10 @@ function updateSidePanel(col,row,terrain,region,dist){
     const isWater = String(terrain).startsWith('water');
     const mode = state.travelProfile?.mode;
     const canEnterWater = (mode === 'flying' || mode === 'ship');
+    const aground = mode === 'ship' && waterTypeAtHex(col, row) == null;
     // Move Here: hides on party's own hex (no-op move), water without
-    // a water-capable mode, and during an active journey.
-    if (!jActive && !isPartyHex && (!isWater || canEnterWater)){
+    // a water-capable mode, dry land for a ship, and during an active journey.
+    if (!jActive && !isPartyHex && !aground && (!isWater || canEnterWater)){
       moveBtn.style.display = '';
       moveBtn.dataset.col = String(col);
       moveBtn.dataset.row = String(row);
@@ -5415,6 +5426,12 @@ function buildJourneyTimeline(route, profile){
   }
   return tl;
 }
+function journeyElapsed(j){
+  const at = j.currentDay + j.currentSlotIdx / 6;
+  if (j.sub) return at;
+  const s = TIME_SLOTS.indexOf(j.startTimeOfDay || 'morning');
+  return at - (s > 0 ? s : 0) / 6;
+}
 function hexAtTimelineOffset(tl, offset){
   for (const e of tl){
     if (offset >= e.startDay && offset < e.endDay) return e;
@@ -5633,7 +5650,7 @@ function tickJourney(){
   const j = state.journey;
   if (!j || j.status !== 'active') return;
   const tl = j.timeline;
-  const offset = j.currentDay + j.currentSlotIdx / 6;
+  const offset = journeyElapsed(j);
   // Arrived?
   if (offset >= tl[tl.length - 1].endDay){
     arriveJourney();
@@ -5804,7 +5821,7 @@ function advanceJourneySlot(){
     if (typeof window.GCWeather !== 'undefined' && typeof window.GCWeather.getForDay === 'function'){
       try {
         const tl = j.timeline;
-        const offset = j.currentDay;
+        const offset = journeyElapsed(j);
         const entry = hexAtTimelineOffset(tl, offset);
         const w = window.GCWeather.getForDay({
           date: j.currentDate,
@@ -6027,6 +6044,9 @@ function arriveJourney(){
     setPartySub(j.sub.to.Q, j.sub.to.R);
     if (window.GCCFog && GCCFog.revealSubhexRadius) GCCFog.revealSubhexRadius(j.sub.to.Q, j.sub.to.R, 1);
     updatePartyMarker();
+  } else if (j.timeline && j.timeline.length){
+    const h = j.timeline[j.timeline.length - 1].hex;
+    if (h.col !== state.partyCol || h.row !== state.partyRow) movePartyDuringJourney(h.col, h.row);
   }
   j.status = 'arrived';
   j.endedAt = { date: { ...j.currentDate }, hex: { col: state.partyCol, row: state.partyRow } };
@@ -6211,7 +6231,8 @@ function confirmMove(){
   const terrain=getHexTerrain(col,row);
   const mode=state.travelProfile?.mode;
   const canEnterWater = (mode === 'flying' || mode === 'ship');
-  if(!canEnterWater && terrain==='water'){showToast('Cannot enter water hex without a vessel.');closeMoveDialog();return;}
+  if(!canEnterWater && String(terrain).startsWith('water')){showToast('Cannot enter water hex without a vessel.');closeMoveDialog();return;}
+  if(mode === 'ship' && waterTypeAtHex(col,row) == null){showToast('A ship cannot be moved onto dry land.');closeMoveDialog();return;}
   const oldKey=`${state.partyCol}-${state.partyRow}`;
   if(!state.hexData[oldKey]) state.hexData[oldKey]={};
   state.hexData[oldKey].explored=true;
@@ -7384,7 +7405,11 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.37.1';</script>
+<!-- v1.37.2 (2026-12-12): a 30-mile journey's clock runs from its departure (a noon, evening or night start no longer skips
+     ahead or arrives without moving) and arrival puts the party on the destination; a 30-mile terrain edit reaches 3-mile
+     routing at once; painted water (fresh, inland sea, coastal, shallow, deep) sails and Move Here keeps a ship off dry
+     land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
+<script>window.GCC_VERSION = 'greyhawk-map v1.37.2';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

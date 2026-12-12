@@ -40,4 +40,15 @@ t('crossings: groups, kinds and the middle cell', () => {
   assert.strictEqual(xs.find(x => x.cells.length === 2).kind, 'crossing');
   assert.strictEqual(T.crossings(new Set(['0,0']), new Set(['5,5']), cross, () => null).length, 0);
 });
+// A river along Q = 1: stepping onto it from the west bank.
+const bank = roads => { T.init({ terrainAt: () => 'plain', difficulty: () => 'normal', onRoad: (Q, R) => roads.has(Q + ',' + R), onRiver: Q => Q === 1, crossingAt: () => null,
+  ownerOf: () => ({ col: 0, row: 0 }) }); return o => T.stepDays(T.cell(0, 0), T.cell(1, 0), Object.assign({ move: 12 }, o)); };
+t('a road on the near bank alone is no bridge', () => {
+  assert.strictEqual(bank(new Set())({}), 0.625);
+  assert.strictEqual(bank(new Set(['0,0']))({}), 0.625);
+  assert.strictEqual(bank(new Set(['0,0', '1,0']))({}), 0.125);
+});
+t('a swim takes its 10 minutes', () => {
+  assert.ok(Math.abs(bank(new Set())({ swim: true }) - (0.125 + 10 / 720)) < 1e-12);
+});
 console.log(n + ' travel tests passed');
