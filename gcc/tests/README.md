@@ -7,7 +7,7 @@ Each scenario opens the real game in a headless browser, sets up a fight and che
 One-time setup (Command Prompt):
 
     pip install playwright
-    playwright install chromium
+    python -m playwright install chromium
 
 Run from the repo root:
 
