@@ -1,4 +1,4 @@
-// adnd-class-data.js v1.3.0 - 2026-12-09 (XP tables from the OSRIC 3.0 Player Guide)
+// adnd-class-data.js v1.3.1 - 2026-12-11 (v1.3.1: magic-user, illusionist and ranger spell tables and the Wisdom bonus from the OSRIC 3.0 Player Guide; v1.3.0: XP tables)
 // PHB class tables: XP, level titles, HD, spell slots, attacks/round, class abilities, saving throws, languages, alignment
 // Ported from AMMOG class-data.js (C:\ammog_2) - browser global, no logic changes
 
@@ -109,66 +109,53 @@ const DRUID_SPELLS = [
 ];
 
 const MU_SPELLS = [
+  // OSRIC 3.0 PG p. 50 (levels past 20 use the level-20 row)
   // 1  2  3  4  5  6  7  8  9
   [1, 0, 0, 0, 0, 0, 0, 0, 0], // L1
   [2, 0, 0, 0, 0, 0, 0, 0, 0], // L2
   [2, 1, 0, 0, 0, 0, 0, 0, 0], // L3
   [3, 2, 0, 0, 0, 0, 0, 0, 0], // L4
   [4, 2, 1, 0, 0, 0, 0, 0, 0], // L5
-  [4, 2, 2, 0, 0, 0, 0, 0, 0], // L6
+  [4, 3, 2, 0, 0, 0, 0, 0, 0], // L6
   [4, 3, 2, 1, 0, 0, 0, 0, 0], // L7
   [4, 3, 3, 2, 0, 0, 0, 0, 0], // L8
-  [4, 3, 3, 2, 1, 0, 0, 0, 0], // L9
+  [4, 4, 3, 2, 1, 0, 0, 0, 0], // L9
   [4, 4, 3, 2, 2, 0, 0, 0, 0], // L10
   [4, 4, 4, 3, 3, 0, 0, 0, 0], // L11
-  [4, 4, 4, 4, 4, 1, 0, 0, 0], // L12
-  [5, 5, 5, 4, 4, 2, 0, 0, 0], // L13
+  [5, 4, 4, 3, 3, 1, 0, 0, 0], // L12
+  [5, 5, 4, 3, 3, 2, 0, 0, 0], // L13
   [5, 5, 5, 4, 4, 2, 1, 0, 0], // L14
-  [5, 5, 5, 5, 5, 2, 1, 0, 0], // L15
-  [5, 5, 5, 5, 5, 3, 2, 1, 0], // L16
-  [5, 5, 5, 5, 5, 3, 3, 2, 0], // L17
-  [5, 5, 5, 5, 5, 3, 3, 2, 1], // L18
-  [5, 5, 5, 5, 5, 3, 3, 3, 1], // L19
-  [5, 5, 5, 5, 5, 4, 3, 3, 2], // L20
-  [5, 5, 5, 5, 5, 4, 4, 4, 2], // L21
-  [5, 5, 5, 5, 5, 5, 4, 4, 3], // L22
-  [5, 5, 5, 5, 5, 5, 5, 5, 3], // L23
-  [5, 5, 5, 5, 5, 5, 5, 5, 4], // L24
-  [5, 5, 5, 5, 5, 5, 5, 5, 5], // L25
-  [6, 6, 6, 6, 5, 5, 5, 5, 5], // L26
-  [6, 6, 6, 6, 6, 6, 6, 5, 5], // L27
-  [6, 6, 6, 6, 6, 6, 6, 6, 6], // L28
-  [7, 7, 7, 7, 7, 6, 6, 6, 6], // L29
+  [5, 5, 5, 4, 4, 3, 2, 0, 0], // L15
+  [5, 5, 5, 4, 4, 3, 2, 1, 0], // L16
+  [5, 5, 5, 5, 5, 4, 3, 2, 0], // L17
+  [5, 5, 5, 5, 5, 4, 3, 2, 1], // L18
+  [5, 5, 5, 5, 5, 5, 4, 3, 1], // L19
+  [5, 5, 5, 5, 5, 5, 4, 3, 2], // L20
 ];
 
 const ILLUSIONIST_SPELLS = [
+  // OSRIC 3.0 PG p. 47 (levels past 20 use the level-20 row)
   // 1  2  3  4  5  6  7
   [1, 0, 0, 0, 0, 0, 0], // L1
   [2, 0, 0, 0, 0, 0, 0], // L2
   [2, 1, 0, 0, 0, 0, 0], // L3
   [3, 2, 0, 0, 0, 0, 0], // L4
-  [4, 2, 1, 0, 0, 0, 0], // L5
-  [4, 3, 1, 0, 0, 0, 0], // L6
-  [4, 3, 2, 0, 0, 0, 0], // L7
-  [4, 3, 2, 1, 0, 0, 0], // L8
-  [5, 3, 3, 2, 1, 0, 0], // L9
+  [4, 3, 1, 0, 0, 0, 0], // L5
+  [4, 3, 2, 0, 0, 0, 0], // L6
+  [4, 3, 2, 1, 0, 0, 0], // L7
+  [4, 3, 2, 2, 0, 0, 0], // L8
+  [5, 3, 3, 2, 0, 0, 0], // L9
   [5, 4, 3, 2, 1, 0, 0], // L10
   [5, 4, 3, 3, 2, 0, 0], // L11
   [5, 5, 4, 3, 2, 1, 0], // L12
   [5, 5, 4, 3, 2, 2, 0], // L13
   [5, 5, 4, 3, 2, 2, 1], // L14
-  [5, 5, 5, 4, 3, 2, 2], // L15
-  [5, 5, 5, 5, 4, 3, 2], // L16
-  [5, 5, 5, 5, 5, 3, 2], // L17
-  [5, 5, 5, 5, 5, 3, 3], // L18
-  [5, 5, 5, 5, 5, 4, 3], // L19
-  [5, 5, 5, 5, 5, 4, 3], // L20
-  [5, 5, 5, 5, 5, 4, 3], // L21
-  [5, 5, 5, 5, 5, 5, 4], // L22
-  [5, 5, 5, 5, 5, 5, 5], // L23
-  [6, 6, 6, 6, 6, 5, 5], // L24
-  [6, 6, 6, 6, 6, 6, 6], // L25
-  [7, 7, 7, 7, 7, 6, 6], // L26
+  [5, 5, 4, 4, 2, 2, 2], // L15
+  [5, 5, 5, 4, 3, 2, 2], // L16
+  [6, 5, 5, 4, 3, 3, 2], // L17
+  [6, 6, 5, 4, 4, 3, 2], // L18
+  [6, 6, 5, 5, 5, 3, 2], // L19
+  [6, 6, 6, 5, 5, 4, 2], // L20
 ];
 
 // Paladin clerical spells (starting at paladin level 9)
@@ -190,17 +177,20 @@ const PALADIN_SPELLS = {
 
 // Ranger spells (druidic starting at ranger level 8, MU starting at level 9)
 const RANGER_SPELLS = {
-  // ranger_level: { druid: [1st, 2nd, 3rd], mu: [1st, 2nd] }
-  8:  { druid: [1, 0, 0], mu: [0, 0] },
-  9:  { druid: [1, 0, 0], mu: [1, 0] },
-  10: { druid: [2, 0, 0], mu: [1, 0] },
-  11: { druid: [2, 0, 0], mu: [2, 0] },
-  12: { druid: [2, 1, 0], mu: [2, 0] },
-  13: { druid: [2, 1, 0], mu: [2, 1] },
-  14: { druid: [2, 1, 1], mu: [2, 1] },
-  15: { druid: [2, 2, 0], mu: [2, 2] },
-  16: { druid: [2, 2, 1], mu: [2, 2] },
-  17: { druid: [2, 2, 2], mu: [2, 2] },
+  // OSRIC 3.0 PG p. 63. ranger_level: { druid: [1st, 2nd, 3rd], mu: [1st, 2nd] }
+  8:   { druid: [1, 0, 0], mu: [0, 0] },
+  9:   { druid: [1, 0, 0], mu: [1, 0] },
+  10:  { druid: [2, 0, 0], mu: [1, 0] },
+  11:  { druid: [2, 0, 0], mu: [2, 0] },
+  12:  { druid: [2, 1, 0], mu: [2, 0] },
+  13:  { druid: [2, 1, 0], mu: [2, 1] },
+  14:  { druid: [2, 2, 0], mu: [2, 1] },
+  15:  { druid: [2, 2, 0], mu: [2, 2] },
+  16:  { druid: [2, 2, 1], mu: [2, 2] },
+  17:  { druid: [2, 2, 2], mu: [2, 2] },
+  18:  { druid: [3, 2, 2], mu: [2, 2] },
+  19:  { druid: [3, 2, 2], mu: [3, 2] },
+  20:  { druid: [3, 3, 2], mu: [3, 2] },
 };
 
 // Bard druidic spells are in the bard table below
@@ -530,7 +520,8 @@ function getLevelTitle(charClass, level) {
 }
 
 // === GET SPELL SLOTS ===
-// PHB WIS bonus spells for clerics/druids/paladins/rangers (p.11)
+// OSRIC 3.0 PG pp. 34 and 37: Wisdom bonus spells for clerics and druids only (not paladins or rangers),
+// cumulative up to Wisdom 18 (19 and up give no more), and only at spell levels the caster can already cast.
 // [bonusL1, bonusL2, bonusL3, bonusL4]
 const WIS_SPELL_BONUS = {
   13: [1,0,0,0],
@@ -539,13 +530,13 @@ const WIS_SPELL_BONUS = {
   16: [2,2,0,0],
   17: [2,2,1,0],
   18: [2,2,1,1],
-  19: [3,2,1,1],
-  20: [3,3,1,1],
-  21: [3,3,2,2],
-  22: [3,3,3,2],
-  23: [3,3,3,3],
-  24: [3,3,3,3],
-  25: [3,3,3,3],
+  19: [2,2,1,1],
+  20: [2,2,1,1],
+  21: [2,2,1,1],
+  22: [2,2,1,1],
+  23: [2,2,1,1],
+  24: [2,2,1,1],
+  25: [2,2,1,1],
 };
 
 function getWisBonus(wis) {
@@ -556,7 +547,7 @@ function getWisBonus(wis) {
 function applyWisBonus(levels, wis) {
   if (!wis || wis < 13) return levels;
   const bonus = getWisBonus(wis);
-  return levels.map((n, i) => n > 0 || bonus[i] > 0 ? n + (bonus[i] || 0) : 0);
+  return levels.map((n, i) => n > 0 ? n + (bonus[i] || 0) : 0);
 }
 
 function getSpellSlots(charClass, level, wis) {
@@ -578,10 +569,10 @@ function getSpellSlots(charClass, level, wis) {
   }
   if (charClass === 'paladin' && level >= 9) {
     const entry = PALADIN_SPELLS[Math.min(level, 20)] || PALADIN_SPELLS[20];
-    return { type: 'Cleric', levels: applyWisBonus(entry, wis) };
+    return { type: 'Cleric', levels: entry.slice() };
   }
   if (charClass === 'ranger' && level >= 8) {
-    const entry = RANGER_SPELLS[Math.min(level, 17)] || RANGER_SPELLS[17];
+    const entry = RANGER_SPELLS[Math.min(level, 20)] || RANGER_SPELLS[20];
     return { type: 'Ranger', druid: entry.druid, mu: entry.mu };
   }
   if (charClass === 'bard') {

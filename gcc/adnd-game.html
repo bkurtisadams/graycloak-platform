@@ -338,14 +338,14 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=ff1bd44e"></script>
 <script src="adnd-chargen.js"></script>
-<script src="adnd-class-data.js?v=78b979a4"></script>
+<script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-purse.js?v=2019b2dd"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
-<script src="adnd-road.js?v=ddb61967"></script>
+<script src="adnd-road.js?v=7d252c54"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -362,6 +362,15 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.52.0: fixes from the OSRIC 3.0 spell audit and the GM's rulings on it. Slot tables for magic-users, illusionists and
+//          rangers from the PG, Wisdom bonus spells for clerics and druids only and none past Wisdom 18 (rules kernel).
+//          Ranger casting level 1 at 8th, +1 every two levels, 6 at most (arcane the same); paladin casting level 8 at most.
+//          A round spell goes off in the same segment of the next round, a turn spell 9 rounds later (1.8.1.5); a spell can
+//          be begun in a surprise segment and goes off later (1.6.1.1). Sleep rolls each hit-die group on its own, weakest
+//          first; a blow no longer wakes a magical sleeper (GM ruling: a full round of shaking does). Command: the PG's six
+//          words (approach, die, dive, flee, grovel, halt; halt only stops movement), a save only for High Intelligence or
+//          6+ HD, golems and elementals immune; the target must hear the word but need not know the language (GM ruling).
+//          Memorising: after 4 hours of quiet rest, 15 minutes a spell level (GM ruling).
 // v0.51.0: three combat gaps from the OSRIC 3.0 audit. Rear attacks (1.6.3.3): a figure in melee faces the foe it last
 //          struck at, or else the first to come at it; a blow from directly behind is +2 and takes away the shield and a
 //          Dexterity bonus (shield spell included), for both sides, melee and missiles. Foes set spears and the like against
@@ -686,7 +695,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.51.0';
+window.GCC_VERSION='adnd-game v0.52.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2094,6 +2103,7 @@ function nextSurpriseSeg(){
   if(s>(CB.surMax!=null?CB.surMax:Math.max(CB.sur.pc,CB.sur.foe))){CB.inSurprise=false;newRound();return;}
   addMinutes(CUR,.1);CB.went=new Set();CB.acted=new Set();CB.moved=0;CB.threw=false;CB.cap=null;CB.pcDone=false;CB.seg=s;
   sys('Surprise segment '+s+': '+((pcCan||alCan)&&foeCan?'both sides act.':pcCan?'you act; they are still caught flat-footed.':alCan?'the quick ones of your company act; you are still caught flat-footed.':foeCan?'they act; you are still caught flat-footed.':'no one has recovered yet.'));
+  resolvePending(s);if(endCheck())return;
   renderInit();
   const foesGo=()=>{if(foeCan)foesAct(CB.foes.filter(fighting),nextSurpriseSeg,true);else nextSurpriseSeg();};
   if(pcCan){CB.after=()=>alliesAct(true,foesGo);playerTurn(true);}else if(alCan)alliesAct(true,foesGo);else foesGo();
@@ -2476,12 +2486,12 @@ function sfOf(o){const D=meleeDefOf(o);return D&&D.speedFactor!=null?D.speedFact
 // a tied segment: foes in reach of you whose weapons are faster than yours strike before you do (1.6.1.3)
 function fasterFoes(seg){
   const st=CB.order.find(o=>o.foes&&o.seg===seg),psf=sfOf(ME0);if(!st||psf==null||CB.pcOut||curHp()<=0)return [];
-  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!f.asleep&&!f.cmd&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0)&&(!planned(f)||(planned(f).k==='attack'&&planned(f).tgt===ME0));}).map(f=>{f.foeTgt=ME0;return f;});
+  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!f.asleep&&!f.cmd&&!f.prone&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0)&&(!planned(f)||(planned(f).k==='attack'&&planned(f).tgt===ME0));}).map(f=>{f.foeTgt=ME0;return f;});
 }
 // foes slain in a segment they share with your side whose blows are still to come this segment (1.6.1.3)
 function owedStrikes(){
   if(!CB||CB.inSurprise||!CB.order||CB.oi==null)return [];
-  return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||f.asleep||f.cmd||f.routing||CB.acted.has(f))return false;
+  return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||f.asleep||f.cmd||f.prone||f.routing||CB.acted.has(f))return false;
     if(!CB.order.some((o,ix)=>ix>=CB.oi&&o.foes&&o.seg===f.diedSeg&&o.foes.includes(f)))return false;
     const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor)return false;
     {const P=planned(f);if(P&&P.k==='missile')return foeShots(f,partyTargets()).length>0;if(P&&P.k!=='attack'&&P.k!=='charge')return false;}
@@ -2519,7 +2529,10 @@ function foeRoute(f,t,surprise){
 }
 function foePlan(f){
   if(f.asleep)return {k:'none'};
-  if(f.cmd)return {k:f.cmd==='flee'?'flee':'none'};
+  if(f.cmd){if(f.cmd==='flee')return {k:'flee'};if(f.cmd==='approach'&&f.cmdBy&&partyTargets().includes(f.cmdBy)&&gap(f,f.cmdBy)>sq5(1))return {k:'approach',tgt:f.cmdBy};
+    if(f.cmd==='halt'){const inR=partyTargets().filter(t=>canReach(f,t));return inR.length?{k:'attack',tgt:inR.includes(f.foeTgt)?f.foeTgt:inR[0]}:{k:'none'};}
+    if(f.cmd!=='approach')return {k:'none'};}
+  if(f.prone)return {k:'rise'};
   if(f.routing)return {k:'flee'};
   const T=partyTargets();if(!T.length)return {k:'none'};
   const inR=T.filter(t=>canReach(f,t));
@@ -2547,7 +2560,7 @@ function foeMeetsCharge(f,t){
   return true;
 }
 function planFoes(){if(!CB)return;CB.foeNow=null;CB.foes.forEach(f=>{f.did=null;if(fighting(f)){f.plan=foePlan(f);f.planRound=CB.round;if(f.plan.k==='set')(CB.sets=CB.sets||new Map()).set(f,{round:CB.round,used:false});}else f.plan=null;});}
-const PLAN_W={attack:'melee attack',charge:'charge',close:'close',missile:'missile attack',set:'set against a charge',flee:'flee',none:'no action'};
+const PLAN_W={attack:'melee attack',charge:'charge',close:'close',missile:'missile attack',set:'set against a charge',flee:'flee',none:'no action',approach:'approach (commanded)',rise:'get up'};
 function planGM(f){const P=planned(f);return P?PLAN_W[P.k]+(P.tgt?' → '+ESC(tgtPlain(P.tgt)):''):'';}
 const seePlans=()=>isGM()&&!!gmFlags().plans;
 // a charge that arrives in reach: the defender's set or longer weapon strikes first
@@ -2621,7 +2634,13 @@ function foeDo(f,P,T,inR){
 function foeAct(f,surprise){
   CB.acted.add(f);
   if(f.asleep)return;
-  if(f.cmd){const c=f.cmd;f.cmd=null;if(c==='flee'){routeAway(f,surprise);return;}f.prone=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> '+(c==='fall'?'gets back to its feet':'stands rooted')+' — no attack this round.');return;}
+  let halted=false;
+  if(f.cmd){const c=f.cmd,by=f.cmdBy,nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';f.cmd=null;f.cmdBy=null;
+    if(c==='flee'){routeAway(f,surprise);return;}
+    if(c==='approach'){if(cmdApproach(f,by,surprise))return;}
+    else if(c==='halt')halted=true;
+    else{f.prone=true;line(nm+' '+(c==='die'?'lies still as death':c==='grovel'?'grovels on the ground':'lies where it fell')+' — no action this round.');return;}}
+  if(f.prone&&!f.dead){f.prone=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> gets back to its feet.');return;}   // 1.6.10.11: rising is its action
   if(f.routing){if(!f.dead)routeAway(f,surprise);return;}       // a foe slain in a tied segment still strikes, but does not run
   const T=partyTargets();if(!T.length)return;
   const inR=T.filter(t=>canReach(f,t));
@@ -2631,7 +2650,8 @@ function foeAct(f,surprise){
       else{const h=aHp(v);setAHp(v,h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes '+allyName(v)+' in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');if(aHp(v)<=0)allyDown(v);saveRet();}
       f.did='crushed '+tgtPlain(v);return;}
     f.constricting=false;}
-  {const P=surprise?null:planned(f);if(P){foeDo(f,P,T,inR);PLAN_NOTE='';return;}}
+  if(halted&&!inR.length){line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> stands where the command stopped it — it cannot move this round.');return;}
+  {const P=surprise||halted?null:planned(f);if(P){foeDo(f,P,T,inR);PLAN_NOTE='';return;}}
   // no plan (a surprise segment, or a fight picked up after a reload): it decides as it acts
   if(inR.length){
     const others=inR.filter(x=>x!==ME0);
@@ -2646,6 +2666,15 @@ function foeAct(f,surprise){
   const t=nearestOf(f,T),R=foeRoute(f,t,surprise);if(!R)return;
   if(chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2){foeChargeTo(f,t,R.route[R.k]);return;}            // a charge if it can arrive in reach this round
   foeCloseOn(f,t,R);
+}
+// command "Approach" (PG p. 128): the target moves up to its full movement straight at the caster and makes no attack; the
+// spell ends once it is within 5 ft. Already that close, or the caster gone: no effect, and it acts as it would have.
+function cmdApproach(f,by,surprise){
+  if(!by||!partyTargets().includes(by)||gap(f,by)<=sq5(1))return false;
+  const R=foeRoute(f,by,surprise),nm='<b class="foe">'+ESC(f.name)+'</b>';
+  if(!R||!R.route.length){line(nm+' is drawn toward '+tgtName(by)+' but finds no way — no action this round.');return true;}
+  let moved=0;for(let i=0;i<Math.min(R.full,R.route.length);i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);moved++;if(gap(f,by)<=sq5(1))break;}
+  line(nm+' comes toward '+tgtName(by)+' as commanded'+(gap(f,by)<=sq5(1)?', right up to them':'')+' — no attack this round.');draw();return true;
 }
 function engagedWithAnyone(f){return partyTargets().some(t=>canReach(f,t));}
 function routeAway(f,surprise){
@@ -2848,8 +2877,8 @@ function strikeOnce(f,w,o){const sp=strProf();
     if(f.asleep&&!w.ranged){
       if(!threatNear(ME0,f)){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
       const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+sp.damageAdjustment+w.magic);f.hp-=dm;tot+=dm;}
-      const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}else f.asleep=false;
-      card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the sleeping <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it wakes')+'</div>');return null;}
+      const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
+      card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the sleeping <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
     const th=pcToHit(f,w);if(o.charge){th.mod+=2;th.parts.push([2,'charge']);}if(o.flee){th.mod+=4;th.parts.push([4,'fleeing foe']);}
     if(!o.flee&&behind(ME0,f)){th.mod+=2;th.parts.push([2,'from behind']);}if(!w.ranged){faceTo(ME0,f);faceTo(f,ME0,true);}
@@ -2858,7 +2887,7 @@ function strikeOnce(f,w,o){const sp=strProf();
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,tot2=Math.max(1,base*(o.set||o.dbl?2:1)+sd+w.magic+mb);
-      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}if(!slain&&f.asleep){f.asleep=false;sys('The '+ESC(f.name.toLowerCase())+' wakes.');}
+      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
       html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':o.dbl?' × 2 longer weapon':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||mb||o.set||o.dbl)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);return r;
@@ -3363,8 +3392,8 @@ function allyStrike(a,f,o){
   if(f.asleep&&!o.ranged){
     if(!threatNear(a,f)){slay(f,allyName(a)+' slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
     const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+st.dmgAdj+(w.magic||0));f.hp-=dm;tot+=dm;}
-    const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}else f.asleep=false;
-    line(allyName(a)+' strikes the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it wakes.'));moraleCheck(f.gid);return;}
+    const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
+    line(allyName(a)+' strikes the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
   const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
   if((!o.ranged||o.hurl)&&st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
@@ -3375,7 +3404,7 @@ function allyStrike(a,f,o){
   if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
   const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set||o.dbl?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0));f.hp-=n;const slain=f.hp<=0;
-    if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}else if(f.asleep)f.asleep=false;
+    if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
     line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
   moraleCheck(f.gid);
@@ -4249,7 +4278,7 @@ function openPlaceWin(p,tab){
       if(!it||(!free&&!ADNDPurse.canAffordGP(purse(CUR),it[2])))return;
       if(free)CUR.innNights=+CUR.innNights-1;else setPurse(CUR,ADNDPurse.deductGP(purse(CUR),it[2]).purse);saveChar(CUR);
       if(kind!=='room'){const t=(kind==='food'?'You sit down to ':'You drink ')+it[4]+' ('+it[1]+').';nar(t);logl(ESC(t));hud();openPlaceWin(p,T);return;}
-      const c=CUR,ck=getClock(c);let mn=(7*60-ck.min+1440)%1440;if(mn<60)mn+=1440;addMinutes(c,mn);if(mn>=480)restSpells();
+      const c=CUR,ck=getClock(c);let mn=(7*60-ck.min+1440)%1440;if(mn<60)mn+=1440;addMinutes(c,mn);if(mn>=REST_MIN)restSpells();
       const t='You take '+it[4]+' at the inn ('+(free?'on the house':it[1])+') and wake at first light.';lightOut(true);nar(t);logl(ESC(t));if(SC==='hommlet')processArrivals();closeWin();hud();draw();});
     return;
   }
@@ -4641,7 +4670,7 @@ function openWin(kind){
     const paid=()=>[owed?owed+' night'+(owed===1?'':'s')+' on the house':'',spent?spent+' sp for the bed':''].filter(Boolean).map((x,i,a)=>i?x:' ('+x).join(', ')+(owed||spent?')':'');
     // camped in the wilds (a road scene): the camp's encounter checks fall on the rest; one that hits ends it
     const wild=m=>SC==='road'&&!!window.ADNDRoad&&!!ADNDRoad.campCheck&&ADNDRoad.campCheck(m);
-    $('rest-night').onclick=()=>{if(!beds(1))return;const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;if(wild(m))return;addMinutes(c,m);if(m>=480)restSpells();done('You sleep through the night and wake at first light.'+paid(),0);};
+    $('rest-night').onclick=()=>{if(!beds(1))return;const k=getClock(c);let m=(7*60-k.min+1440)%1440;if(m<60)m+=1440;if(wild(m))return;addMinutes(c,m);if(m>=REST_MIN)restSpells();done('You sleep through the night and wake at first light.'+paid(),0);};
     $('rest-day').onclick=()=>{if(!beds(1))return;if(wild(1440))return;const g=restDays(1);done('You rest for a full day.'+paid(),g);};
     $('rest-week').onclick=()=>{if(!beds(7))return;let g=0;for(let i=0;i<7;i++){if(wild(1440))return;g+=restDays(1);}done('You rest for a week.'+paid(),g);};
     if($('rest-full'))$('rest-full').onclick=()=>{let g=0,n=0;while((curHp()<mx||recovering())&&n<28&&bed()){if(wild(1440))return;g+=restDays(1);n++;}if(!n){toast('A bed is 1 sp a night — you cannot pay.');return;}done('You rest for '+n+' day'+(n===1?'':'s')+(recovering()||curHp()<mx?' — as long as your coin lasts.':' and are fit to travel.')+paid(),g);};
@@ -4699,15 +4728,18 @@ async function enterWorld(id){
 // Spell facts (range, casting time, duration) come from the shared spell catalog (engine/src/spells.js), per class.
 // The sheet's spell entries are used as they are: {name, level, qty memorized, cast, memorized, cls}.
 // Casting in a fight: a spell starts on your side's segment and goes off its casting time later (1 segment = at once,
-// 1 round = at the end of the round). A caster who takes damage before it goes off loses the spell. You cannot move
-// and cast in the same round. Spells come back after 8 hours of rest; changing which spells are memorized is allowed
-// after that rest until the next fight or journey, at 10 minutes per spell level memorized.
+// n segments = n − 1 segments later, 1 round = the same segment of the next round; PG 1.8.1.5). A spell can be begun in a
+// surprise segment and goes off later (1.6.1.1). A caster who takes damage before it goes off loses the spell. You cannot move
+// and cast in the same round. After 4 hours of quiet rest the spells cast are memorised again at 15 minutes a spell level
+// (PG 1.8.1.2); changing which spells are memorized is allowed after that rest until the next fight or journey, at 15
+// minutes for each spell level newly memorized.
 // Spells the game knows how to run (first level): cure light wounds, bless, protection from evil, command, light,
 // magic missile, sleep, shield, burning hands, charm person. Others can be memorized but have no effect yet.
 // GM points to rule on (Dec 2026): sleep affects foes only (not your own side); a charmed foe leaves the fight as
-// overcome (full XP); command's word is one of halt, fall or flee; bless gives +1 to hit (no morale bonus yet);
+// overcome (full XP); command's word is one of the PG's six (approach, die, dive, flee, grovel, halt), and the target
+// must hear it but need not know the language; a blow does not wake a magical sleeper (a full round of shaking does); bless gives +1 to hit (no morale bonus yet);
 // turned undead flee for 3d4 rounds and count as driven off if they get out of sight; a magic-user henchman's
-// spellbook is Read Magic plus one attack, one defence and one utility spell; memorizing costs 10 minutes a spell level.
+// spellbook is Read Magic plus one attack, one defence and one utility spell.
 let SPB=null;
 import('./engine/src/spells.js').then(m=>{SPB=m.BattlesystemSpells;if(CUR&&S)ensurePcBook(CUR);}).catch(e=>console.warn('spell catalog did not load',e));
 const TRAD={Cleric:'cleric',Druid:'druid','Magic-User':'magic-user',Illusionist:'illusionist'};
@@ -4719,14 +4751,22 @@ const IMPL={
   'command':{aim:'foe',word:true},'light':{aim:'self',ooc:true},'magic missile':{aim:'foe'},'sleep':{aim:'point'},
   'shield':{aim:'self',ooc:true},'burning hands':{aim:'foe'},'charm person':{aim:'foe'},'find familiar':{aim:'self',ooc:true,ritual:true}
 };
+// command (PG p. 128): the six listed words. die, dive (no water in the game, so it falls prone) and grovel put the target
+// down at once; its next action is lost, and it rises as the action after that (1.6.10.11).
+const CMD_WORDS=['Approach','Die','Dive','Flee','Grovel','Halt'],CMD_PRONE=new Set(['die','dive','grovel']);
+function cmdSaveWhy(M){const s=String(M.int||'').trim(),n=parseFloat(s);
+  if(Number.isFinite(n)?n>=13:/^(high|exceptional|genius|supra|godlike)/i.test(s))return 'High Intelligence or better';
+  return monHD(M)>=6?'6 HD or more':'';}
 const HENCH_PREFS={cleric:['Cure Light Wounds','Cure Light Wounds','Bless','Cure Light Wounds','Command','Protection From Evil','Light'],
   'magic-user':['Sleep','Magic Missile','Shield','Burning Hands','Charm Person','Protection From Evil','Light'],druid:[],illusionist:[]};
 function casterClasses(c){
   if(!c||!RULES||!RULES.getSpellSlots)return [];
   const cl=clsList(c),lv=lvList(c.levelTrained!=null&&c.levelTrained!==''?c.levelTrained:c.level,c),out=[];
   cl.forEach((k,i)=>{let s=null;try{s=RULES.getSpellSlots(k,lv[i],+c.wis||0);}catch(e){}if(!s)return;
-    if(s.type==='Ranger'){out.push({cls:'druid',lvl:Math.max(1,lv[i]-7),slots:s.druid.slice()});out.push({cls:'magic-user',lvl:Math.max(1,lv[i]-8),slots:s.mu.slice()});return;}
-    const t=TRAD[s.type];if(t)out.push({cls:t,lvl:(k==='paladin'?Math.max(1,lv[i]-8):lv[i])+famLevelBonus(c),slots:s.levels.slice()});});
+    // OSRIC 3.0 PG p. 62: a ranger casts as a 1st-level druid at 8th, one level more for every two ranger levels, 6th at most;
+    // arcane casting level is always the same as the druid one. PG p. 58: a paladin casts as a 1st-level cleric at 9th, up to 8th.
+    if(s.type==='Ranger'){const rl=Math.max(1,Math.min(6,1+Math.floor((lv[i]-8)/2)));out.push({cls:'druid',lvl:rl,slots:s.druid.slice()});out.push({cls:'magic-user',lvl:rl,slots:s.mu.slice()});return;}
+    const t=TRAD[s.type];if(t)out.push({cls:t,lvl:(k==='paladin'?Math.max(1,Math.min(8,lv[i]-8)):lv[i])+famLevelBonus(c),slots:s.levels.slice()});});
   return out.filter(x=>x.slots.some(n=>n>0));
 }
 function listNames(cls,lv){return SPB?SPB.spellNames(cls,lv):[];}
@@ -4737,7 +4777,7 @@ function spellCls(c,e){
 function spellInfo(c,e){
   const cls=spellCls(c,e),cc=casterClasses(c).find(x=>x.cls===cls),L=cc?cc.lvl:1,lv=+e.level||1;
   const meta=SPB?SPB.spellMetadataForKeys([cls],lv,e.name):null,impl=IMPL[nkey(meta?meta.name:e.name)]||null;
-  const ctT=String(meta&&meta.castingTime||'1 segment'),ctN=parseFloat(ctT)||1,ct=/round/i.test(ctT)?Math.round(ctN*10):Math.round(ctN);
+  const ctT=String(meta&&meta.castingTime||'1 segment'),ctN=parseFloat(ctT)||1,ct=/turn/i.test(ctT)?Math.round(ctN*100):/round/i.test(ctT)?Math.round(ctN*10):Math.round(ctN);
   const rT=String(meta&&meta.range||'0');let range;
   if(/touch/i.test(rT))range='touch';else{const m=rT.match(/(\d+(?:\.\d+)?)[^\d+]*(?:\+\s*(\d+(?:\.\d+)?)[^\d]*\/\s*level)?/);range=m?(+m[1]+(m[2]?+m[2]*L:0)):0;}
   let dur=0;const dT=String(meta&&meta.duration||'');const re=/(\d+)\s*(?:melee\s+)?(round|turn)s?(\s*\/\s*level)?/gi;let mm;
@@ -4753,8 +4793,14 @@ function knownSpells(c,cls,lv){
   if(!BOOK_CLS.has(cls))return listNames(cls,lv);
   return (c.spells||[]).filter(e=>e&&e.name&&+e.level===lv&&spellCls(c,e)===cls).map(e=>e.name).filter((n,i,a)=>a.findIndex(x=>nkey(x)===nkey(n))===i);
 }
-function spellsRested(c){if(!c)return;(c.spells||[]).forEach(e=>{e.cast=0;});c.canPrepare=true;}
-function restSpells(){spellsRested(CUR);if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;party().forEach(m=>{if(m.kind==='henchman')spellsRested(m.ch);});saveChar(CUR);saveRet();}
+// Memorising (PG 1.8.1.2, GM ruling Dec 2026): after at least four hours of quiet, uninterrupted rest a caster may memorise,
+// one spell level every fifteen minutes. The spells cast since the last memorising are studied again at once (the party
+// waits for the slowest caster); spells added in the Spells window are charged when Done is pressed.
+const MEM_MIN=15,REST_MIN=240;
+function memSnap(c){const o={};memList(c).forEach(e=>{const k=spellCls(c,e)+'|'+e.level+'|'+nkey(e.name);o[k]=(o[k]||0)+(+e.qty||0);});return o;}
+function spellsRested(c){if(!c)return 0;let m=0;(c.spells||[]).forEach(e=>{const n=Math.min(+e.cast||0,+e.qty||0);if(n>0&&e.memorized)m+=n*(+e.level||1)*MEM_MIN;e.cast=0;});c.canPrepare=true;c._memBase=memSnap(c);return m;}
+function restSpells(){let mx=spellsRested(CUR);if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;party().forEach(m=>{if(m.kind==='henchman')mx=Math.max(mx,spellsRested(m.ch));});
+  if(mx){addMinutes(CUR,mx);logl('Memorising again the spells cast since the last rest: '+mx+' minutes (15 a spell level).');}saveChar(CUR);saveRet();}
 function endPrepare(){if(CUR)CUR.canPrepare=false;party().forEach(m=>{if(m.kind==='henchman')m.ch.canPrepare=false;});}
 // The first spellbook, OSRIC 3.0 1.3.5.2 / 1.3.6.2: a magic-user has four first-level spells — two rolled on the table of
 // thirty, two chosen, and Read Magic must be one of them; an illusionist has three — two rolled on the table of twelve,
@@ -4849,12 +4895,11 @@ function castOptions(w){
   if(tl>0){const fail=und.length&&und.every(f=>CB.turnFail&&CB.turnFail.has(fk(w)+'|'+f.gid));
     out.push({turn:true,label:'Turn undead',sub:und.length?(fail?'already tried against these':'no casting time'):'no undead in sight',ok:!!und.length&&!fail});}
   memList(c).forEach(e=>{const I=spellInfo(c,e),n=left(e);
-    const base={e,I,label:I.name,sub:(n+' of '+e.qty+' left')+' · '+(I.ct>=10?Math.round(I.ct/10)+' round':I.ct+' seg')+(I.range==='touch'?' · touch':I.range?' · '+Math.round(I.range*ftPerInch())+' ft':'')};
+    const base={e,I,label:I.name,sub:(n+' of '+e.qty+' left')+' · '+(I.ct>=100?Math.round(I.ct/100)+' turn':I.ct>=10?Math.round(I.ct/10)+' round':I.ct+' seg')+(I.range==='touch'?' · touch':I.range?' · '+Math.round(I.range*ftPerInch())+' ft':'')};
     if(!I.impl){out.push({...base,ok:false,sub:'not in the game yet'});return;}
     if(I.impl.ritual){out.push({...base,ok:false,sub:'only outside a fight'});return;}
     if(!n){out.push({...base,ok:false,sub:'cast — rest to regain'});return;}
-    if(CB.inSurprise&&I.ct>1){out.push({...base,ok:false,sub:'too slow for a surprise segment'});return;}
-    if(I.impl.word)['Halt','Fall','Flee'].forEach(wd=>out.push({...base,word:wd.toLowerCase(),label:I.name+': “'+wd+'”',ok:true}));
+    if(I.impl.word)CMD_WORDS.forEach(wd=>out.push({...base,word:wd.toLowerCase(),label:I.name+': “'+wd+'”',ok:true}));
     else out.push({...base,ok:true});});
   return out;
 }
@@ -4900,25 +4945,39 @@ function beginCast(w,e,tgt,word){
   if(CB.phase==='declare'){setDecl(w,{k:'cast',e,I,tgt,word});return;}
   if(wMoved(w)){toast('You cannot move and cast in the same round.');return;}
   e.cast=(+e.cast||0)+1;wSave(w);{const dc=declOf(w);if(dc&&dc.k==='cast')dc.begun=true;}
-  const seg=CB.inSurprise?CB.sseg:(CB.seg||1),end=seg+I.ct-1,P={w,e,I,tgt,word,round:CB.round+Math.floor((end-1)/10),done:(end-1)%10+1,lost:false};
-  if(CB.inSurprise||I.ct<=1){line(wTag(w)+' casts <b>'+ESC(I.name)+'</b>.');resolveSpell(P);}
-  else{CB.pending=CB.pending||[];CB.pending.push(P);line(wTag(w)+' begins casting <b>'+ESC(I.name)+'</b> — it goes off in segment '+P.done+(P.round>CB.round?' of '+(P.round===CB.round+1?'next round':'round '+P.round):'')+'.');}
+  const seg=CB.inSurprise?CB.sseg:(CB.seg||1),at=castEnd(seg,I.ct),P={w,e,I,tgt,word,round:at.round,done:at.done,lost:false};
+  if(I.ct<=1){line(wTag(w)+' casts <b>'+ESC(I.name)+'</b>.');resolveSpell(P);}
+  else{CB.pending=CB.pending||[];CB.pending.push(P);line(wTag(w)+' begins casting <b>'+ESC(I.name)+'</b> — it goes off in '+(P.round===0?'surprise segment '+P.done:'segment '+P.done+(P.round>CB.round?' of '+(P.round===CB.round+1?'next round':'round '+P.round):''))+'.');}
   wEnd(w);
 }
-function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost){if(p.round===CB.round)CB.seg=p.done;resolveSpell(p);}});}
+// When a spell begun in a given segment goes off (1.8.1.5, p. 126): a segment spell in segment + casting time − 1; an n-round spell
+// n rounds later in the same segment; an n-turn spell 10n − 1 rounds later in the same segment. Begun in a surprise segment
+// (1.6.1.1: a spell can be begun there), a segment spell can go off in a later surprise segment (round 0 here) or runs on into
+// round 1 and after; a round or turn spell counts its rounds from the surprise as if it were round 0.
+function castEnd(seg,ct){
+  if(ct>=10){const n=ct>=100?Math.round(ct/100)*10-1:Math.round(ct/10);return {round:CB.round+n,done:seg};}
+  const end=seg+ct-1;
+  if(CB.inSurprise){const sm=CB.surMax||0;if(end<=sm)return {round:0,done:end};const o=end-sm;return {round:1+Math.floor((o-1)/10),done:(o-1)%10+1};}
+  return {round:CB.round+Math.floor((end-1)/10),done:(end-1)%10+1};
+}
+function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost){if(p.round===CB.round)CB.seg=p.done;resolveSpell(p);
+  // a spell that goes off in a surprise segment takes the caster's action for that segment
+  if(CB&&CB.inSurprise){if(p.w===ME0)CB.pcDone=true;else if(CB.went)CB.went.add(p.w);}}});}
 function disruptCast(w){if(!CB)return;{const dc=declOf(w);if(dc&&dc.k==='cast'&&!dc.begun&&!dc.lost){dc.lost=true;dc.lostBy=CB.striker||'';dc.lostSeg=CB.seg||0;dc.e.cast=(+dc.e.cast||0)+1;line(wTag(w)+' is struck before the casting — the <b>'+ESC(dc.I.name)+'</b> spell is lost.');}}if(!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost){p.lost=true;p.lostBy=CB.striker||'';p.lostSeg=CB.seg||0;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}
 function resolveSpell(P){
   const w=P.w,I=P.I,k=nkey(I.name),L=I.L,t=P.tgt;
   if(w===ME0?(curHp()<=0||CB.pcOut):!allyUp(w)){line(wTag(w)+'’s <b>'+ESC(I.name)+'</b> spell is lost.');return;}
-  const dmgFoe=(f,n,how)=>{f.hp-=n;if(f.hp<=0){f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}else if(f.asleep){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes up.');}
+  const dmgFoe=(f,n,how)=>{f.hp-=n;if(f.hp<=0){f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
     line(how+': <b>'+n+'</b> damage to the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>'+(f.dead?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.'));};
   if(k==='magic missile'){let f=t;if(!fighting(f)){f=nearestOf(w,CB.foes.filter(x=>fighting(x)&&canSee(x.x,x.y)&&dist(w,x)<=(rangeSq(I)||99)));if(!f){line('The missiles find no target.');return;}}
     const n=Math.max(1,Math.ceil(L/2)),rolls=Array.from({length:n},()=>d(4)+1);dmgFoe(f,rolls.reduce((a,b)=>a+b,0),wTag(w)+'’s magic missile'+(n>1?'s ('+rolls.join(' + ')+')':' ('+rolls[0]+')')+' strike'+(n>1?'':'s')+' unerringly');moraleCheck(f.gid);return;}
   if(k==='sleep'){
     const cand=CB.foes.filter(f=>fighting(f)&&!f.asleep&&!f.M.undead&&!f.M.mindless&&Math.hypot(f.x-t.x,f.y-t.y)<=sq5(3.05)).map(f=>({f,hd:monHD(f.M)})).filter(o=>SPB.sleepBand(o.hd)).sort((a,b)=>a.hd-b.hd);
     if(!cand.length){line('<b>Sleep</b> settles over the area, but nothing there falls asleep.');return;}
-    const cap=SPB.sleepCreatureCapacity(cand[0].hd),hit=cand.slice(0,cap.count);
-    sys('Sleep: '+cap.band.label+' — '+(cap.rolls.length?'rolled '+cap.rolls.join('+')+' → ':'')+cap.count+' creature'+(cap.count===1?'':'s')+'.');
+    // PG p. 208: each hit-die category is rolled for separately; within a category the weakest are affected first
+    const hit=[],bands=[];cand.forEach(o=>{const b=SPB.sleepBand(o.hd).key;let g=bands.find(x=>x.key===b);if(!g)bands.push(g={key:b,L:[]});g.L.push(o);});
+    bands.forEach(g=>{const cap=SPB.sleepCreatureCapacity(g.L[0].hd);hit.push(...g.L.slice(0,cap.count));
+      sys('Sleep: '+cap.band.label+' — '+(cap.rolls.length?'rolled '+cap.rolls.join('+')+' → ':'')+cap.count+' creature'+(cap.count===1?'':'s')+'.');});
     hit.forEach(o=>{o.f.asleep=true;o.f.sleepTo=CB.round+5*L;o.f.routing=false;});
     line(hit.length?hit.map(o=>'the <b class="foe">'+ESC(o.f.name.toLowerCase())+'</b>').join(', ')+' '+(hit.length>1?'drop':'drops')+' into a magical sleep.':'<b>Sleep</b> touches nothing that it can overcome.');return;}
   if(k==='burning hands'){const dx=t.x-w.x,dy=t.y-w.y,ang=Math.atan2(dy,dx);
@@ -4930,10 +4989,13 @@ function resolveSpell(P){
     if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> shakes off the charm.');return;}
     t.surrendered=true;t.charmed=true;t.routing=false;t.asleep=false;line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> lowers its weapon and looks on '+ESC(firstName())+' as a friend — <b class="hit">charmed</b>.');moraleCheck(t.gid);return;}
   if(k==='command'){if(!fighting(t)){line('The word falls on no one.');return;}
-    if(monHD(t.M)>=6){const need=monSave(t),r=d(20);sys('Save vs spells (6 HD or more): d20 <b>'+r+'</b>, needs '+need+'.');if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> ignores the command.');return;}}
-    if(t.M.undead||t.M.mindless){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> cannot heed a command.');return;}
-    t.cmd=P.word||'halt';line(wTag(w)+' commands: “'+cap(t.cmd)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({halt:'stands stock still',fall:'drops to the ground',flee:'turns to run'}[t.cmd])+'.');
-    if(t.cmd==='fall')t.prone=true;return;}
+    // PG p. 128: golems, constructs, elementals and undead are immune; the target must hear the word but need not know the
+    // language (GM ruling, Dec 2026); it saves only with High Intelligence or better, or 6 or more hit dice
+    if(t.M.undead||t.M.mindless||t.M.construct||t.M.elemental){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> cannot heed a command.');return;}
+    const why=cmdSaveWhy(t.M);
+    if(why){const need=monSave(t),r=d(20);sys('Save vs spells ('+why+'): d20 <b>'+r+'</b>, needs '+need+'.');if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> ignores the command.');return;}}
+    t.cmd=P.word||'halt';t.cmdBy=w;line(wTag(w)+' commands: “'+cap(t.cmd)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({approach:'turns toward '+(w===ME0?'you':aFirst(w)),die:'drops to the ground as if dead',dive:'throws itself to the ground',flee:'turns to run',grovel:'falls on its face and grovels',halt:'stops where it stands'}[t.cmd]||'hears it')+'.');
+    if(CMD_PRONE.has(t.cmd))t.prone=true;return;}
   if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);
     if(t===ME0){if(was<=0)CUR.bound=true;setHp(now);}else{setAHp(t,now);if(was<=0){t.ko=true;t.bound=true;}saveRet();}
     line(wTag(w)+' lays on hands: <b class="hit">+'+(now-was)+'</b> hit points for '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' ('+was+' → '+now+')'+(was<=0?' — alive, but out of the fight.':'.'));hud();return;}
@@ -4991,7 +5053,7 @@ function spellsWin(wk){
         '<span class="empty">'+(BOOK_CLS.has(x.cls)?'No level '+lv+' spells in the spellbook yet.':'—')+'</span>')+'</div>';}
   }));
   const fx=fxText(w);if(fx.length)body+='<div class="cat">IN EFFECT</div><div style="font-size:14px">'+ESC(fx.join(' · '))+'</div>';
-  const foot='<div class="win-f">'+(CB?'In a fight, cast from the action bar (Cast).':prep?'Rested: choose spells, then press Done (10 min per spell level).':'Rest 8 hours to regain spells and change them.')+
+  const foot='<div class="win-f">'+(CB?'In a fight, cast from the action bar (Cast).':prep?'Rested: choose spells, then press Done (15 min for each spell level newly memorised).':'Rest 4 hours to regain spells and change them.')+
     (prep&&cc.length?'<button class="buy" id="sp-done" style="margin-left:auto">Done</button>':'')+'<button class="btn" style="'+(prep&&cc.length?'':'margin-left:auto')+'" data-close>Close</button></div>';
   winShell('Spells',(m?m.name:CUR.characterName||'You')+(cc.length?' · '+cc.map(x=>CLS_LABEL[x.cls]+' caster level '+x.lvl).join(' · '):''),body,foot,'',480);bindClose();
   if($('sp-who'))$('sp-who').onchange=e=>spellsWin(e.target.value);
@@ -4999,7 +5061,8 @@ function spellsWin(wk){
   win.querySelectorAll('[data-spk]').forEach(b=>b.onclick=()=>{const [cls,lv,nm]=b.dataset.spk.split('|');if(!bookPicks(c,cls)||inBook(c,cls,nm))return;
     c.spells.push({name:nm,level:+lv,qty:0,cast:0,memorized:false,cls});c._bookPick[cls]=bookPicks(c,cls)-1;wSave(w);
     logl((m?ESC(m.name)+' writes ':'You write ')+ESC(nm)+' into the spellbook.');spellsWin();});
-  if($('sp-done'))$('sp-done').onclick=()=>{const mins=memList(c).reduce((s,e)=>s+(+e.level||1)*(+e.qty||0),0)*10;c.canPrepare=false;if(mins)addMinutes(CUR,mins);wSave(w);
+  if($('sp-done'))$('sp-done').onclick=()=>{const was=c._memBase||{},now=memSnap(c);let mins=0;Object.keys(now).forEach(k=>{mins+=Math.max(0,now[k]-(was[k]||0))*(+k.split('|')[1]||1)*MEM_MIN;});
+    c._memBase=now;c.canPrepare=false;if(mins)addMinutes(CUR,mins);wSave(w);
     logl((m?ESC(m.name)+' memorizes':'You memorize')+' spells'+(mins?' ('+mins+' minutes)':'')+'.');hud();spellsWin();};
   win.querySelectorAll('[data-spc]').forEach(b=>b.onclick=()=>{const e=c.spells[+b.dataset.spc];if(!e||!left(e))return;const I=spellInfo(c,e),sel=win.querySelector('[data-spt="'+b.dataset.spc+'"]');
     let t=w;if(sel){t=sel.value==='pc'?ME0:party().find(x=>String(x.id)===sel.value)||w;}
