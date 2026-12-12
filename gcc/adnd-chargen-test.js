@@ -137,6 +137,19 @@ ok('fighter L1 HP in d10+conBonus range', inRange(hp, 1, 13));
 const gold = CG.rollStartingGold('fighter');
 ok('starting gold is a positive number', typeof gold === 'number' && gold > 0);
 
+// --- weapon specialisation (PG 1.3.13) ---
+{
+  const W = n => ({ name: n }), M = (n, x) => Object.assign({ name: n, ranged: true }, x || {});
+  ok('specialisation: fighters, paladins and rangers only, a multi-class fighter included',
+    CG.canSpecialise('fighter') && CG.canSpecialise(['paladin']) && CG.canSpecialise('ranger') && CG.canSpecialise(['fighter', 'thief']) && !CG.canSpecialise('cleric') && !CG.canSpecialise(['magic-user', 'thief']));
+  ok('specialisation costs two proficiencies for a melee weapon or a crossbow, three for other missiles',
+    CG.specialisationCost(W('Long Sword')) === 2 && CG.specialisationCost(M('Light Crossbow')) === 2 && CG.specialisationCost(M('Heavy Crossbow')) === 2 &&
+    CG.specialisationCost(M('Long Bow')) === 3 && CG.specialisationCost(M('Sling')) === 3 && CG.specialisationCost({ name: 'Dart', hurled: true }) === 3 && CG.specialisationCost(W('Spear')) === 2);
+  ok('double specialisation: a third proficiency, melee weapons other than pole arms and two-handed swords',
+    CG.specialisationCost(W('Long Sword'), true) === 3 && CG.canDoubleSpecialise(W('Dagger')) && !CG.canDoubleSpecialise(W('Pole Arm')) && !CG.canDoubleSpecialise(W('Halberd')) &&
+    !CG.canDoubleSpecialise(W('Two-Handed Sword')) && !CG.canDoubleSpecialise(M('Long Bow')) && CG.specialisationCost(M('Long Bow'), true) === 3 && CG.specialisationCost(W('Pole Arm'), true) === 2);
+}
+
 // --- multiclass ---
 const mc = CG.getValidMulticlasses('elf', strong);
 ok('elf multiclass options returned', Array.isArray(mc));

@@ -1,4 +1,8 @@
-// adnd-create.js v0.1.7 — 2026-12-10
+// adnd-create.js v0.2.0 — 2026-12-11
+// v0.2.0: weapon specialisation (OSRIC 3.0 PG 1.3.13, optional rule) on the Details step, for a fighter, paladin or ranger:
+//         one weapon he is proficient with, for two proficiencies in all (three for a bow, sling or dart); double
+//         specialisation for one more, melee weapons other than pole arms and two-handed swords. Saved as specWeapon
+//         and specDouble.
 // v0.1.7: typing the name no longer swallows the next click (the field redrew the screen as it lost focus, so the first
 //         click after it — Male, an alignment, a proficiency — did nothing).
 // v0.1.6: a character records the campaign it was rolled for (_born), once; one rolled for a campaign enters it without
@@ -49,10 +53,10 @@
   const k = x => String(x || '').toLowerCase().trim();
   let S = null;
 
-  function fresh() { return { step: 0, mode: 'flexible', pool: [], place: {}, pick: null, race: 'human', cls: null, sex: 'female', name: '', align: '', profs: [], cart: [], tab: 'weapon', book: null, rolls: {}, ages: {} }; }
+  function fresh() { return { step: 0, mode: 'flexible', pool: [], place: {}, pick: null, race: 'human', cls: null, sex: 'female', name: '', align: '', profs: [], spec: '', specDbl: false, cart: [], tab: 'weapon', book: null, rolls: {}, ages: {} }; }
   function roll() {
     const r = CG().rollAbilityMode(S.mode);
-    S.pool = r.scores; S.arrange = r.arrange; S.place = {}; AB.forEach((a, i) => S.place[a] = i); S.pick = null; S.rolls = {}; S.ages = {}; S.cls = null; S.book = null; S.profs = []; S.cart = [];
+    S.pool = r.scores; S.arrange = r.arrange; S.place = {}; AB.forEach((a, i) => S.place[a] = i); S.pick = null; S.rolls = {}; S.ages = {}; S.cls = null; S.book = null; S.profs = []; S.spec = ''; S.specDbl = false; S.cart = [];
   }
   const base = () => { const o = {}; AB.forEach(a => o[a] = S.pool[S.place[a]]); return o; };
   const comps = v => !v ? [] : v.indexOf('mc:') === 0 ? v.slice(3).split('/') : [v];
@@ -73,6 +77,11 @@
     return Object.assign({ comps: cs, key }, c, S.rolls[key]);
   }
   const slots = cs => Math.max.apply(null, cs.map(x => CG().getProficiencySlots(x, 1)));
+  // proficiencies spent: one for each weapon, and what specialising costs beyond the weapon's own
+  const wdef = n => E().findWeapon(n);
+  const specCost = dbl => S.spec ? CG().specialisationCost(wdef(S.spec), dbl == null ? S.specDbl : dbl) : 0;
+  const used = () => S.profs.length + Math.max(0, specCost() - 1);
+  const profNames = () => S.profs.map(p => p === S.spec ? p + (S.specDbl ? ' (doubly specialised)' : ' (specialised)') : p);
   const penalty = cs => Math.max.apply(null, cs.map(x => CG().getNonProfPenalty(x)));
   const canUse = (cs, it) => cs.some(x => E().canUseItem(x, it));
   function weaponsFor(cs) {
@@ -122,7 +131,7 @@
     const sub = B ? title(S.race) + ' ' + B.comps.map(title).join(' / ').toLowerCase() : S.pool.length ? 'Scores placed: 6 of 6' : 'Roll to begin';
     let facts;
     if (S.step < 2 || !B) facts = [['Race', S.step > 0 ? title(S.race) : 'not chosen'], ['Class', B && S.step > 0 ? B.comps.map(title).join(' / ') + ' 1' : 'not chosen'], ['Age', B && S.step > 0 ? B.age + ' · ' + String(CG().AGE_CAT_NAMES[B.ageCat] || '').toLowerCase() : '—'], ['Hit points', B && S.step > 0 ? String(B.hp) : 'rolled at step 2'], ['Gold', B && S.step > 0 ? B.gold + ' gp' : 'rolled at step 2']];
-    else if (S.step === 2) facts = [['Race', title(S.race)], ['Class', B.comps.map(title).join(' / ') + ' 1'], ['Hit points', String(B.hp)], ['Gold', B.gold + ' gp'], ['Proficient with', S.profs.length ? S.profs.join(', ') : 'nothing yet']];
+    else if (S.step === 2) facts = [['Race', title(S.race)], ['Class', B.comps.map(title).join(' / ') + ' 1'], ['Hit points', String(B.hp)], ['Gold', B.gold + ' gp'], ['Proficient with', S.profs.length ? profNames().join(', ') : 'nothing yet']];
     else facts = [['Armour class', String(wornAC(B))], ['Wielding', weapon1()], ['Load', loadLb() + ' lb'], ['Hit points', String(B.hp)], ['Gold left', coins(B.gold - spent())]];
     $('cc-side').innerHTML = '<span class="cc-sc">YOUR CHARACTER SO FAR</span><div style="display:flex;gap:12px;align-items:center"><div class="port" style="width:52px;height:52px;font-size:22px">' + esc(nm ? nm[0].toUpperCase() : '?') + '</div><div><div class="cz" style="font-size:17px;font-weight:700">' + esc(nm || 'Unnamed') + '</div><div class="cc-mu">' + esc(sub) + '</div></div></div>'
       + (st ? '<div class="ab-grid">' + AB.map(a => '<div class="ab"><div class="l">' + a.toUpperCase() + '</div><div class="v">' + st[a] + (a === 'str' && B && B.pct ? '<span style="font-size:11px">/' + (B.pct === 100 ? '00' : String(B.pct).padStart(2, '0')) + '</span>' : '') + '</div></div>').join('') + '</div>' : '')
@@ -155,6 +164,16 @@
     } else if (S.step === 2) {
       const al = aligns(B.comps); if (!al.includes(S.align)) S.align = al.length === 1 ? al[0] : '';
       const n = slots(B.comps), W = weaponsFor(B.comps); S.profs = S.profs.filter(p => W.includes(p)).slice(0, n);
+      const canSp = CG().canSpecialise(B.comps);
+      if (!canSp || !S.profs.includes(S.spec)) { S.spec = ''; S.specDbl = false; }
+      if (S.specDbl && !CG().canDoubleSpecialise(wdef(S.spec))) S.specDbl = false;
+      if (used() > n) { S.spec = ''; S.specDbl = false; }
+      const chip = 'style="padding:8px 12px;min-height:44px;font-size:14px"';
+      let specH = '';
+      if (canSp) { const D = S.spec ? wdef(S.spec) : null, dblOK = D && CG().canDoubleSpecialise(D);
+        specH = '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><span class="cc-sc">WEAPON SPECIALISATION · OPTIONAL</span><span class="cc-mu">One weapon you are proficient with: +1 to hit, +2 damage and more attacks. Only at creation.</span></div><div style="display:flex;flex-wrap:wrap;gap:6px">'
+          + (S.profs.length ? S.profs.map(w => { const c = CG().specialisationCost(wdef(w), false); return '<button type="button" class="cc-ch ' + (w === S.spec ? 'on' : '') + '" ' + chip + ' data-spec="' + esc(w) + '">' + esc(w) + ' <span class="cc-mu">· ' + c + ' proficiencies in all</span></button>'; }).join('') : '<span class="cc-mu">Choose a proficiency first.</span>')
+          + (dblOK ? '<button type="button" class="cc-ch ' + (S.specDbl ? 'on' : '') + '" ' + chip + ' data-specdbl="1">Double specialisation <span class="cc-mu">· +3 to hit, +3 damage, one more proficiency</span></button>' : '') + '</div>'; }
       const bk = bookFor(B.comps);
       let spell = '';
       if (bk) { const have = bk.rolled.concat(bk.forced ? [bk.forced] : [], bk.chosen), left = bk.picks - bk.chosen.length;
@@ -164,16 +183,16 @@
         + '<div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap"><div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:240px"><label for="cc-name" class="cc-sc">NAME</label><input id="cc-name" maxlength="60" value="' + esc(S.name) + '" class="cc-bt" style="font-size:17px;text-align:left"></div>'
         + '<div style="display:flex;flex-direction:column;gap:4px"><span class="cc-sc">SEX</span><div style="display:flex;gap:6px"><button type="button" class="cc-bt' + (S.sex === 'female' ? ' on' : '') + '" data-sex="female">Female</button><button type="button" class="cc-bt' + (S.sex === 'male' ? ' on' : '') + '" data-sex="male">Male</button></div></div>'
         + '<div style="display:flex;flex-direction:column;gap:4px"><label for="cc-align" class="cc-sc">ALIGNMENT</label><select id="cc-align" class="cc-bt" style="min-width:190px">' + (al.length > 1 ? '<option value="">Choose…</option>' : '') + al.map(a => '<option' + (a === S.align ? ' selected' : '') + '>' + a + '</option>').join('') + '</select></div></div>'
-        + '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><span class="cc-sc">WEAPON PROFICIENCIES · ' + S.profs.length + ' OF ' + n + ' CHOSEN</span><span class="cc-mu">Weapons ' + (B.comps.length > 1 ? 'your classes' : 'a ' + title(B.comps[0]).toLowerCase()) + ' may use. Gold ring = chosen.</span></div>'
-        + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + W.map(w => '<button type="button" class="cc-ch ' + (S.profs.includes(w) ? 'on' : '') + '" style="padding:8px 12px;min-height:44px;font-size:14px" data-prof="' + esc(w) + '">' + esc(w) + '</button>').join('') + '</div>' + spell;
-      const pl = n - S.profs.length, sl = bk ? bk.picks - bk.chosen.length : 0;
+        + '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><span class="cc-sc">WEAPON PROFICIENCIES · ' + used() + ' OF ' + n + ' USED</span><span class="cc-mu">Weapons ' + (B.comps.length > 1 ? 'your classes' : 'a ' + title(B.comps[0]).toLowerCase()) + ' may use. Gold ring = chosen.</span></div>'
+        + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + W.map(w => '<button type="button" class="cc-ch ' + (S.profs.includes(w) ? 'on' : '') + '" style="padding:8px 12px;min-height:44px;font-size:14px" data-prof="' + esc(w) + '">' + esc(w) + '</button>').join('') + '</div>' + specH + spell;
+      const pl = n - used(), sl = bk ? bk.picks - bk.chosen.length : 0;
       ok = !!S.name.trim() && !!S.align && !pl && !sl;
       hint = !S.name.trim() ? 'Give the character a name.' : !S.align ? 'Choose an alignment.' : pl ? pl + ' proficienc' + (pl === 1 ? 'y' : 'ies') + ' left to choose. Without proficiency a ' + title(B.comps[0]).toLowerCase() + ' attacks at ' + String(penalty(B.comps)).replace('-', '−') + '.' : sl ? sl + ' spell' + (sl === 1 ? '' : 's') + ' left to choose for the spellbook.' : 'Any other weapon is used at ' + String(penalty(B.comps)).replace('-', '−') + ' to hit.';
     } else if (S.step === 3) {
       const left = B.gold - spent(), pen = String(penalty(B.comps)).replace('-', '−');
       const prof = it => (it.category === 'weapon' || it.category === 'ranged') && S.profs.some(p => k(p) === k(it.name)) ? 0 : 1;
       const rows = stock().filter(it => tabOf(it) === S.tab).sort((a, b) => prof(a) - prof(b)).map(it => { const i = stock().indexOf(it), isW = it.category === 'weapon' || it.category === 'ranged', use = canUse(B.comps, it);
-        const tag = !use ? 'not for your class' : isW ? (S.profs.some(p => k(p) === k(it.name)) ? 'proficient' : pen + ', not proficient') : '';
+        const tag = !use ? 'not for your class' : isW ? (k(S.spec) === k(it.name) ? 'specialised' : S.profs.some(p => k(p) === k(it.name)) ? 'proficient' : pen + ', not proficient') : '';
         return '<div class="cc-row"><div style="flex:1;min-width:0"><div><b>' + esc(it.name) + '</b>' + (it.sold ? ' <span class="cc-mu">' + esc(it.sold) + '</span>' : '') + (tag ? ' <span class="cc-mu">' + tag + '</span>' : '') + '</div><div class="cc-mu" style="font-size:12px">' + esc(shopLine(it)) + '</div></div><span style="width:70px;text-align:right">' + esc(E().priceText(+it.cost || 0, it.plus)) + '</span><button type="button" class="cc-bt" style="padding:6px 14px" data-add="' + i + '"' + (use && (+it.cost || 0) <= left + 1e-9 ? '' : ' disabled') + '>Add</button></div>'; }).join('');
       h = head('Outfit', 'Spend your starting gold before you set out.', '<button type="button" class="cc-bt" style="margin-left:auto" id="cc-kit">Standard ' + title(B.comps[0]).toLowerCase() + ' kit</button><button type="button" class="cc-bt" id="cc-clear">Clear</button>')
         + '<div style="display:flex;gap:16px;flex:1;min-height:0"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;min-height:0"><div style="display:flex;gap:6px;flex-wrap:wrap">' + TABS.map(t => '<button type="button" class="cc-ch ' + (t[0] === S.tab ? 'on' : '') + '" style="padding:8px 14px;min-height:44px" data-tab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div><div style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:6px">' + rows + '</div></div>'
@@ -185,7 +204,7 @@
       const armour = S.cart.filter(it => it.category === 'armor' || it.category === 'shield').map(it => it.name).join(', ') || 'None';
       const cards = [['WHO', 2, [['Name', S.name.trim()], ['Race and sex', title(S.race) + ', ' + S.sex], ['Age', String(B.age)], ['Alignment', S.align]]],
         ['CLASS', 1, [['Class', B.comps.map(title).join(' / ') + ' 1'], ['Hit points', String(B.hp)], ['Saves', sv.join(' · ')], ['Starting gold', B.gold + ' gp']]],
-        ['FIGHTING', 3, [['Wielding', weapon1()], ['Strength', noteFor('str', st.str, B)], ['Proficient', S.profs.join(', ') || '—'], ['Other weapons', String(penalty(B.comps)).replace('-', '−') + ' to hit']]],
+        ['FIGHTING', 3, [['Wielding', weapon1()], ['Strength', noteFor('str', st.str, B)], ['Proficient', profNames().join(', ') || '—'], ['Other weapons', String(penalty(B.comps)).replace('-', '−') + ' to hit']]],
         ['ARMOUR AND LOAD', 3, [['Armour class', String(wornAC(B))], ['Wearing', armour], ['Load', loadLb() + ' lb'], ['Base move', CG().baseMoveInches(S.race, B.comps) + '″']]],
         ['PACK', 3, [['Carrying', packN.length ? packN.join(', ') : 'nothing'], ['Purse', coins(B.gold - spent())]]],
         [S.book ? 'SPELLBOOK AND LANGUAGES' : 'LANGUAGES', 2, (S.book && bookFor(B.comps) ? [['Spellbook', S.book.rolled.concat(S.book.forced ? [S.book.forced] : [], S.book.chosen).join(', ')]] : []).concat([['Languages', lang || 'Common']])]];
@@ -217,7 +236,12 @@
     if ($('cc-name')) { $('cc-name').oninput = e => { S.name = e.target.value; side(build()); drawKeepName(); }; }
     on('[data-sex]', 'click', el => { S.sex = el.dataset.sex; draw(); });
     if ($('cc-align')) $('cc-align').onchange = e => { S.align = e.target.value; draw(); };
-    on('[data-prof]', 'click', el => { const w = el.dataset.prof, i = S.profs.indexOf(w); if (i >= 0) S.profs.splice(i, 1); else if (S.profs.length < slots(B.comps)) S.profs.push(w); else toast('All ' + slots(B.comps) + ' proficiencies are chosen. Click one to give it up.'); draw(); });
+    on('[data-prof]', 'click', el => { const w = el.dataset.prof, i = S.profs.indexOf(w); if (i >= 0) { S.profs.splice(i, 1); if (w === S.spec) { S.spec = ''; S.specDbl = false; } } else if (used() < slots(B.comps)) S.profs.push(w); else toast('All ' + slots(B.comps) + ' proficiencies are used. Click one to give it up.'); draw(); });
+    on('[data-spec]', 'click', el => { const w = el.dataset.spec, n = slots(B.comps);
+      if (w === S.spec) { S.spec = ''; S.specDbl = false; }
+      else { const c = CG().specialisationCost(wdef(w), false); if (S.profs.length + c - 1 > n) toast('Specialising in the ' + w.toLowerCase() + ' takes ' + c + ' of your ' + n + ' proficiencies. Give one up first.'); else { S.spec = w; S.specDbl = false; } }
+      draw(); });
+    on('[data-specdbl]', 'click', () => { if (S.specDbl) S.specDbl = false; else if (S.profs.length + specCost(true) - 1 > slots(B.comps)) toast('Double specialisation takes one more proficiency. Give one up first.'); else S.specDbl = true; draw(); });
     on('[data-spell]', 'click', el => { const bk = S.book, nm = el.dataset.spell, i = bk.chosen.indexOf(nm); if (i >= 0) bk.chosen.splice(i, 1); else if (bk.chosen.length < bk.picks) bk.chosen.push(nm); else toast('The spellbook is full. Click a chosen spell to give it up.'); draw(); });
     on('[data-tab]', 'click', el => { S.tab = el.dataset.tab; draw(); });
     on('[data-add]', 'click', el => { const it = stock()[+el.dataset.add]; if (!it) return; if (it.category === 'armor') S.cart = S.cart.filter(x => x.category !== 'armor'); if (it.category === 'shield') S.cart = S.cart.filter(x => x.category !== 'shield'); S.cart.push(it); if (spent() > B.gold + 1e-9) { S.cart.pop(); toast('Not enough gold.'); } draw(); });
@@ -228,14 +252,16 @@
       S.cart = [];
       const list = KITS[KIT_OF[B.comps[0]] || 'warrior'].slice(), find = nm => stock().find(x => k(x.name) === k(nm)) || stock().find(x => k(x.name).indexOf(k(nm)) === 0);
       const w0 = find(list[0]), okW = it => it && canUse(B.comps, it) && S.profs.some(p => k(p) === k(it.name));
-      if (!okW(w0)) { const alt = S.profs.map(find).find(it => okW(it) && it.category === 'weapon') || S.profs.map(find).find(okW); if (alt) list[0] = alt.name; }
+      const sw = S.spec && find(S.spec);
+      if (sw && sw.category === 'weapon' && canUse(B.comps, sw)) list[0] = sw.name;
+      else if (!okW(w0)) { const alt = S.profs.map(find).find(it => okW(it) && it.category === 'weapon') || S.profs.map(find).find(okW); if (alt) list[0] = alt.name; }
       list.forEach(e => { const nm = Array.isArray(e) ? e[0] : e, n = Array.isArray(e) ? e[1] : 1, it = find(nm); if (!it || !canUse(B.comps, it)) return;
         for (let i = 0; i < n; i++) if (spent() + (+it.cost || 0) <= B.gold + 1e-9) S.cart.push(it); });
       draw();
     };
   }
   // typing a name redraws the footer and side card only, so the field keeps its caret
-  function drawKeepName() { const B = build(), n = slots(B.comps) - S.profs.length, bk = S.book, sl = bk ? bk.picks - bk.chosen.length : 0; $('cc-next').disabled = !(S.name.trim() && S.align && !n && !sl); if (!S.name.trim()) $('cc-hint').textContent = 'Give the character a name.'; else if ($('cc-hint').textContent === 'Give the character a name.') $('cc-hint').textContent = ''; }
+  function drawKeepName() { const B = build(), n = slots(B.comps) - used(), bk = S.book, sl = bk ? bk.picks - bk.chosen.length : 0; $('cc-next').disabled = !(S.name.trim() && S.align && !n && !sl); if (!S.name.trim()) $('cc-hint').textContent = 'Give the character a name.'; else if ($('cc-hint').textContent === 'Give the character a name.') $('cc-hint').textContent = ''; }
 
   function finish() {
     const B = build(); if (!B) return;
@@ -245,6 +271,7 @@
       age: B.age, sex: S.sex === 'female' ? 'F' : 'M', alignment: S.align, moveBase: CG().baseMoveInches(S.race, B.comps) + '"', hpMax: B.hp, hpCurrent: B.hp, strPct: B.pct > 0 ? B.pct : '',
       proficiencies: S.profs.slice(), profNumber: slots(B.comps), nonProfPenalty: penalty(B.comps), languages: langs(B), acBase: 10, acDexAdj: dexAC(st.dex), items: [], weapons: [] };
     AB.forEach(a => c[a] = st[a]);
+    if (S.spec && CG().canSpecialise(B.comps)) { c.specWeapon = S.spec; if (S.specDbl) c.specDouble = true; }
     if (hw && hw.valid) { c.height = CG().formatHeight ? CG().formatHeight(hw.height) : hw.height; c.weight = hw.weight; }
     ['savePPD', 'savePP', 'saveRSW', 'saveBW', 'saveSpell'].forEach((f, i) => { if (sv[i] !== '—') c[f] = sv[i]; });
     try { const u = typeof GCCAuth !== 'undefined' && GCCAuth.getUser && GCCAuth.getUser(); if (u && u.uid) c.ownerUid = u.uid; } catch (e) {}

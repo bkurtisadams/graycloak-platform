@@ -1,3 +1,4 @@
+// adnd-charwin.js v0.4.3 — 2026-12-11 (weapon specialisation on the Sheet: the specialised weapon's to-hit, damage and rate of fire, and a line naming it)
 // adnd-charwin.js v0.4.2 — 2026-12-10 (a declared spell may have no target yet: it is chosen when cast)
 // v0.4.1 — 2026-12-10 (the Spells tab in a fight: the declared spell is cast from it on its caster's turn; the rest read "not declared this round")
 // v0.4.0 — 2026-12-10 (one window for anyone: the company strip on every tab, a follower's Sheet, and a Spells tab that casts on the marked target; mockup "Character window for anyone in the company", boards 1, 3 and 4)
@@ -134,13 +135,15 @@ function sheetBody(c){
     cwBox('MOVE',L.move+'″',mvSub)+'</div>';
   const wi=wieldIdx(),wl=weaponList(),td='style="border-top:1px solid var(--brd3)"';
   const plus=(d,n)=>d.replace(/^1d/,'d')+(n?sgn0(n).replace('−','−'):'');
-  const wrows=wl.map((w,i)=>{const W=curWeapon(i),D=weaponDef(w)||{},np=nonProf(c,w);
-    const mod=(W.ranged?dxm:sp.hitAdjustment)+(W.magic||0)+np,dm=(W.ranged&&!W.hurledOnly?0:sp.damageAdjustment)+(W.magic||0);
-    const rng=W.ranged?rangeInc(W.range)+' ft, '+(W.rof<1?'1 every 2 rounds':W.rof+' a round'):'melee'+(W.thrown&&W.thrown.inc?', or thrown '+W.thrown.inc+' ft':'');
-    return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">'+(i===wi?'<span style="color:var(--gold)">●</span> ':'')+ESC(w.name)+(W.ranged&&W.ammo?' <span '+CW_SM+'>· '+ammoCount(W.ammo)+' '+(AMMO_WORD[W.ammo]||'shots')+'</span>':'')+(np?' <span style="color:#e59a7c;font-size:12px">not proficient '+sgn0(np)+'</span>':'')+'</td><td '+td+'><b>'+(th-mod)+'</b></td><td '+td+'>'+plus(W.dmg,dm)+' / '+plus(W.dmgL,dm)+'</td><td '+td+'>'+(D.speedFactor!=null&&!W.ranged?D.speedFactor:'—')+'</td><td '+td+'>'+(W.twoHand?2:1)+'</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">'+rng+'</td></tr>';}).join('');
+  const wrows=wl.map((w,i)=>{const W=curWeapon(i),D=weaponDef(w)||{},np=nonProf(c,w),sx=specOf(c,w);
+    const mod=(W.ranged?dxm:sp.hitAdjustment)+(W.magic||0)+np+SPEC_HIT[sx],dm=(W.ranged&&!W.hurledOnly?0:sp.damageAdjustment)+(W.magic||0)+SPEC_DMG[sx];
+    const rng=W.ranged?rangeInc(W.range)+' ft, '+specRofText(c,D):'melee'+(W.thrown&&W.thrown.inc?', or thrown '+W.thrown.inc+' ft':'');
+    return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">'+(i===wi?'<span style="color:var(--gold)">●</span> ':'')+ESC(w.name)+(W.ranged&&W.ammo?' <span '+CW_SM+'>· '+ammoCount(W.ammo)+' '+(AMMO_WORD[W.ammo]||'shots')+'</span>':'')+(sx?' <span style="color:var(--gold);font-size:12px">'+(sx>1?'doubly ':'')+'specialised</span>':'')+(np?' <span style="color:#e59a7c;font-size:12px">not proficient '+sgn0(np)+'</span>':'')+'</td><td '+td+'><b>'+(th-mod)+'</b></td><td '+td+'>'+plus(W.dmg,dm)+' / '+plus(W.dmgL,dm)+'</td><td '+td+'>'+(D.speedFactor!=null&&!W.ranged?D.speedFactor:'—')+'</td><td '+td+'>'+(W.twoHand?2:1)+'</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">'+rng+'</td></tr>';}).join('');
   let profLine='';
   if(Array.isArray(c.proficiencies)&&c.proficiencies.length){let nxt='';try{const P=ADNDChargen.WEAPON_PROFICIENCY[clsList(c)[0]],lv=parseInt(c.level,10)||1,a=(P&&P.at||[]).find(x=>x>lv);if(a)nxt=' Next proficiency at '+cwOrd(a)+' level.';}catch(e){}
     profLine='<div style="font-size:12px;color:var(--tx3);padding-top:4px">Proficient with '+ESC(c.proficiencies.map(x=>String(x).toLowerCase()).join(', '))+'.'+nxt+'</div>';}
+  if(c.specWeapon&&specLvl(c)){const D=weaponDef({name:c.specWeapon})||{},dbl=c.specDouble&&specDoubleOK(c.specWeapon),ms=D.ranged||D.hurled;
+    profLine+='<div style="font-size:12px;color:var(--tx3);padding-top:4px">'+(dbl?'Doubly specialised':'Specialised')+' in the '+ESC(String(c.specWeapon).toLowerCase())+': '+(dbl?'+3 to hit, +3 damage':'+1 to hit, +2 damage')+(ms?(D.ranged&&/arrow|bolt/.test(D.ammoType||'')?', '+specRofText(c,D):''):', '+specRateText(c))+'.</div>';}
   const weapons='<div><div class="cat" style="padding-top:2px">WEAPONS</div><table class="cw-t" style="font-size:14px"><thead><tr><th>Weapon</th><th>To hit AC 0</th><th>Damage S-M / L</th><th>Speed</th><th>Hands</th><th style="text-align:right">Range</th></tr></thead><tbody>'+wrows+'</tbody></table>'+profLine+'</div>';
   const sv=[['saveRSW','Aimed magic items'],['saveBW','Breath weapons'],['savePPD','Death, paralysis, poison'],['savePP','Petrifaction, polymorph'],['saveSpell','Spells and the rest']];
   const saves='<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]||'—')+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div></div>';

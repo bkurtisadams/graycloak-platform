@@ -1,3 +1,4 @@
+// adnd-chargen.js v1.5.0 - 2026-12-11 - weapon specialisation (PG 1.3.13): who may specialise, what it costs, double specialisation
 // adnd-chargen.js v1.4.0 - 2026-12-09 - weapon proficiencies by OSRIC 3.0 (slots, the levels that add one, penalties)
 // adnd-chargen.js v1.3.0 - 2026-12-08 - OSRIC 3.0 PG ch. 1-3: ancestry minimums refuse (never raise), classes and level
 //   limits by ancestry, class minimums checked after age, starting ages and age thresholds, the four rolling modes,
@@ -167,6 +168,24 @@ function getProficiencySlots(charClass, level) {
   const prof = WEAPON_PROFICIENCY[charClass];
   if (!prof) return 4; // fallback
   return prof.initial + prof.at.filter(l => l <= level).length;
+}
+
+// Weapon specialisation (OSRIC 3.0 PG 1.3.13, optional rule): fighters, paladins and rangers, at character creation only.
+// A weapon is given as its equipment entry. Cost in proficiencies, the weapon's own included: two for a melee weapon or a
+// crossbow, three for any other missile weapon; double specialisation takes one more and is for melee weapons other than
+// pole arms and two-handed swords.
+const SPECIALIST_CLASSES = ['fighter', 'paladin', 'ranger'];
+function canSpecialise(classes) {
+  return (Array.isArray(classes) ? classes : [classes]).some(c => SPECIALIST_CLASSES.includes(c));
+}
+function isMissileWeapon(def) { return !!(def && (def.ranged || def.hurled)); }
+function canDoubleSpecialise(def) {
+  return !!def && !isMissileWeapon(def) && !/pole arm|halberd|two-handed sword/i.test(def.name || '');
+}
+function specialisationCost(def, double) {
+  if (!def) return 0;
+  const base = isMissileWeapon(def) && !/crossbow/i.test(def.name || '') ? 3 : 2;
+  return base + (double && canDoubleSpecialise(def) ? 1 : 0);
 }
 
 // Non-proficiency penalty for a class
@@ -977,6 +996,7 @@ const ADNDChargen = {
   RACIAL_ADJ, RACIAL_LIMITS, CLASS_MINS, RACE_CLASSES, RACIAL_VISION, RACIAL_ABILITIES,
   BASE_MOVE, baseMoveInches, ABILITY_MODES, rollAbilityMode, racialShortfalls, checkAncestry, checkBuild, missingClassMins,
   WEAPON_PROFICIENCY, getProficiencySlots, getNonProfPenalty,
+  SPECIALIST_CLASSES, canSpecialise, canDoubleSpecialise, specialisationCost,
   STARTING_AGE, AGE_BRACKETS, AGE_ADJ, AGE_CAT_NAMES, MAGICAL_AGING,
   CLASS_HD, FIGHTER_TYPES,
   roll, roll4d6drop, rollThreeSets,
