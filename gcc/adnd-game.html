@@ -345,7 +345,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
-<script src="adnd-road.js?v=7d252c54"></script>
+<script src="adnd-road.js?v=e201f0ed"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -362,6 +362,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.52.1: golems and elementals are beyond sleep, being over 4+4 HD (GM ruling); a golem has no Hit Dice in the bestiary
+//          and was being treated as under 1 HD.
 // v0.52.0: fixes from the OSRIC 3.0 spell audit and the GM's rulings on it. Slot tables for magic-users, illusionists and
 //          rangers from the PG, Wisdom bonus spells for clerics and druids only and none past Wisdom 18 (rules kernel).
 //          Ranger casting level 1 at 8th, +1 every two levels, 6 at most (arcane the same); paladin casting level 8 at most.
@@ -695,7 +697,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.52.0';
+window.GCC_VERSION='adnd-game v0.52.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -4972,7 +4974,7 @@ function resolveSpell(P){
   if(k==='magic missile'){let f=t;if(!fighting(f)){f=nearestOf(w,CB.foes.filter(x=>fighting(x)&&canSee(x.x,x.y)&&dist(w,x)<=(rangeSq(I)||99)));if(!f){line('The missiles find no target.');return;}}
     const n=Math.max(1,Math.ceil(L/2)),rolls=Array.from({length:n},()=>d(4)+1);dmgFoe(f,rolls.reduce((a,b)=>a+b,0),wTag(w)+'’s magic missile'+(n>1?'s ('+rolls.join(' + ')+')':' ('+rolls[0]+')')+' strike'+(n>1?'':'s')+' unerringly');moraleCheck(f.gid);return;}
   if(k==='sleep'){
-    const cand=CB.foes.filter(f=>fighting(f)&&!f.asleep&&!f.M.undead&&!f.M.mindless&&Math.hypot(f.x-t.x,f.y-t.y)<=sq5(3.05)).map(f=>({f,hd:monHD(f.M)})).filter(o=>SPB.sleepBand(o.hd)).sort((a,b)=>a.hd-b.hd);
+    const cand=CB.foes.filter(f=>fighting(f)&&!f.asleep&&!f.M.undead&&!f.M.mindless&&!f.M.construct&&!f.M.elemental&&Math.hypot(f.x-t.x,f.y-t.y)<=sq5(3.05)).map(f=>({f,hd:monHD(f.M)})).filter(o=>SPB.sleepBand(o.hd)).sort((a,b)=>a.hd-b.hd);
     if(!cand.length){line('<b>Sleep</b> settles over the area, but nothing there falls asleep.');return;}
     // PG p. 208: each hit-die category is rolled for separately; within a category the weakest are affected first
     const hit=[],bands=[];cand.forEach(o=>{const b=SPB.sleepBand(o.hd).key;let g=bands.find(x=>x.key===b);if(!g)bands.push(g={key:b,L:[]});g.L.push(o);});
