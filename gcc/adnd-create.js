@@ -1,4 +1,7 @@
-// adnd-create.js v0.2.0 — 2026-12-11
+// adnd-create.js v0.3.0 — 2026-12-11
+// v0.3.0: the proficiency slots are drawn as a tray (GM-approved sketch): each weapon fills one slot and a specialised
+//         one is drawn as wide as the slots it fills; under it a row for each chosen weapon sets Proficient,
+//         Specialised or Double and says what that gives the character now. The separate specialisation chips are gone.
 // v0.2.0: weapon specialisation (OSRIC 3.0 PG 1.3.13, optional rule) on the Details step, for a fighter, paladin or ranger:
 //         one weapon he is proficient with, for two proficiencies in all (three for a bow, sling or dart); double
 //         specialisation for one more, melee weapons other than pole arms and two-handed swords. Saved as specWeapon
@@ -168,12 +171,21 @@
       if (!canSp || !S.profs.includes(S.spec)) { S.spec = ''; S.specDbl = false; }
       if (S.specDbl && !CG().canDoubleSpecialise(wdef(S.spec))) S.specDbl = false;
       if (used() > n) { S.spec = ''; S.specDbl = false; }
-      const chip = 'style="padding:8px 12px;min-height:44px;font-size:14px"';
-      let specH = '';
-      if (canSp) { const D = S.spec ? wdef(S.spec) : null, dblOK = D && CG().canDoubleSpecialise(D);
-        specH = '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><span class="cc-sc">WEAPON SPECIALISATION · OPTIONAL</span><span class="cc-mu">One weapon you are proficient with: +1 to hit, +2 damage and more attacks. Only at creation.</span></div><div style="display:flex;flex-wrap:wrap;gap:6px">'
-          + (S.profs.length ? S.profs.map(w => { const c = CG().specialisationCost(wdef(w), false); return '<button type="button" class="cc-ch ' + (w === S.spec ? 'on' : '') + '" ' + chip + ' data-spec="' + esc(w) + '">' + esc(w) + ' <span class="cc-mu">· ' + c + ' proficiencies in all</span></button>'; }).join('') : '<span class="cc-mu">Choose a proficiency first.</span>')
-          + (dblOK ? '<button type="button" class="cc-ch ' + (S.specDbl ? 'on' : '') + '" ' + chip + ' data-specdbl="1">Double specialisation <span class="cc-mu">· +3 to hit, +3 damage, one more proficiency</span></button>' : '') + '</div>'; }
+      const cost = (w, lvl) => lvl ? CG().specialisationCost(wdef(w), lvl > 1) : 1, lvlOf = w => w === S.spec ? (S.specDbl ? 2 : 1) : 0, free = n - used();
+      const tray = '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:6px"><span class="cc-sc">YOUR ' + n + ' PROFICIENCY SLOT' + (n === 1 ? '' : 'S') + '</span><span class="cc-mu">' + (free ? free + ' free' : 'All filled') + '</span></div>'
+        + '<div class="cc-g" style="grid-template-columns:repeat(' + n + ',minmax(0,1fr))">'
+        + S.profs.map(w => { const l = lvlOf(w), c = cost(w, l); return '<div class="cc-ch' + (l ? ' on' : '') + '" style="grid-column:span ' + c + ';padding:9px 12px;min-height:56px"><div style="font-weight:600' + (l ? ';color:var(--gold)' : '') + '">' + (l ? '★ ' : '') + esc(w) + (l ? ', ' + (l > 1 ? 'doubly ' : '') + 'specialised' : '') + '</div><div class="cc-mu" style="font-size:12px">' + (l ? 'Fills ' + c + ' slots' : '1 slot') + '</div></div>'; }).join('')
+        + Array.from({ length: Math.max(0, free) }, () => '<div class="cc-ch off" style="padding:9px 12px;min-height:56px"><div class="cc-mu">Empty</div><div class="cc-mu" style="font-size:12px">Choose a weapon above</div></div>').join('') + '</div>'
+        + (canSp ? '<span class="cc-mu">Specialising in a weapon can only be done now, at creation.</span>' : '');
+      const gives = (w, l) => { const D = wdef(w) || {}; if (!l) return 'No penalty to hit';
+        const more = D.ranged ? (D.ammoType === 'arrow' ? ', more shots a round from 7th level' : /bolt/.test(D.ammoType || '') ? ', faster shooting from 7th level' : '') : D.hurled ? '' : ', 3 attacks every 2 rounds';
+        return (l > 1 ? '+3 to hit, +3 damage' : '+1 to hit, +2 damage') + more; };
+      const seg = 'style="padding:8px 14px;min-height:40px;font-size:14px;text-align:center', lvlName = ['Proficient', 'Specialised', 'Double'];
+      const rowsH = canSp && S.profs.length ? '<span class="cc-sc" style="margin-top:4px">YOUR WEAPONS</span><div class="cc-ch" style="padding:0 14px;background:var(--panel)">'
+        + S.profs.map((w, i) => { const l = lvlOf(w), top = CG().canDoubleSpecialise(wdef(w)) ? 2 : 1;
+          return '<div style="display:flex;align-items:center;gap:12px;padding:10px 0' + (i ? ';border-top:1px solid var(--brd3)' : '') + '"><div style="flex:1;min-width:0"><div style="font-weight:600">' + esc(w) + '</div><div class="cc-mu" style="font-size:12px">' + esc(gives(w, l)) + '</div></div><div style="display:flex;gap:4px">'
+            + [0, 1, 2].filter(x => x <= top).map(x => { const can = S.profs.length + cost(w, x) - 1 <= n; return '<button type="button" class="cc-ch' + (x === l ? ' on' : '') + '" ' + seg + (x !== l && !can ? ';color:var(--tx3)' : '') + '" data-lvl="' + x + '" data-w="' + esc(w) + '">' + lvlName[x] + '</button>'; }).join('') + '</div></div>'; }).join('') + '</div>' : '';
+      const specH = tray + rowsH;
       const bk = bookFor(B.comps);
       let spell = '';
       if (bk) { const have = bk.rolled.concat(bk.forced ? [bk.forced] : [], bk.chosen), left = bk.picks - bk.chosen.length;
@@ -183,7 +195,7 @@
         + '<div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap"><div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:240px"><label for="cc-name" class="cc-sc">NAME</label><input id="cc-name" maxlength="60" value="' + esc(S.name) + '" class="cc-bt" style="font-size:17px;text-align:left"></div>'
         + '<div style="display:flex;flex-direction:column;gap:4px"><span class="cc-sc">SEX</span><div style="display:flex;gap:6px"><button type="button" class="cc-bt' + (S.sex === 'female' ? ' on' : '') + '" data-sex="female">Female</button><button type="button" class="cc-bt' + (S.sex === 'male' ? ' on' : '') + '" data-sex="male">Male</button></div></div>'
         + '<div style="display:flex;flex-direction:column;gap:4px"><label for="cc-align" class="cc-sc">ALIGNMENT</label><select id="cc-align" class="cc-bt" style="min-width:190px">' + (al.length > 1 ? '<option value="">Choose…</option>' : '') + al.map(a => '<option' + (a === S.align ? ' selected' : '') + '>' + a + '</option>').join('') + '</select></div></div>'
-        + '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><span class="cc-sc">WEAPON PROFICIENCIES · ' + used() + ' OF ' + n + ' USED</span><span class="cc-mu">Weapons ' + (B.comps.length > 1 ? 'your classes' : 'a ' + title(B.comps[0]).toLowerCase()) + ' may use. Gold ring = chosen.</span></div>'
+        + '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><span class="cc-sc">WEAPON PROFICIENCIES</span><span class="cc-mu">Weapons ' + (B.comps.length > 1 ? 'your classes' : 'a ' + title(B.comps[0]).toLowerCase()) + ' may use. Gold ring = chosen.</span></div>'
         + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + W.map(w => '<button type="button" class="cc-ch ' + (S.profs.includes(w) ? 'on' : '') + '" style="padding:8px 12px;min-height:44px;font-size:14px" data-prof="' + esc(w) + '">' + esc(w) + '</button>').join('') + '</div>' + specH + spell;
       const pl = n - used(), sl = bk ? bk.picks - bk.chosen.length : 0;
       ok = !!S.name.trim() && !!S.align && !pl && !sl;
@@ -236,12 +248,12 @@
     if ($('cc-name')) { $('cc-name').oninput = e => { S.name = e.target.value; side(build()); drawKeepName(); }; }
     on('[data-sex]', 'click', el => { S.sex = el.dataset.sex; draw(); });
     if ($('cc-align')) $('cc-align').onchange = e => { S.align = e.target.value; draw(); };
-    on('[data-prof]', 'click', el => { const w = el.dataset.prof, i = S.profs.indexOf(w); if (i >= 0) { S.profs.splice(i, 1); if (w === S.spec) { S.spec = ''; S.specDbl = false; } } else if (used() < slots(B.comps)) S.profs.push(w); else toast('All ' + slots(B.comps) + ' proficiencies are used. Click one to give it up.'); draw(); });
-    on('[data-spec]', 'click', el => { const w = el.dataset.spec, n = slots(B.comps);
-      if (w === S.spec) { S.spec = ''; S.specDbl = false; }
-      else { const c = CG().specialisationCost(wdef(w), false); if (S.profs.length + c - 1 > n) toast('Specialising in the ' + w.toLowerCase() + ' takes ' + c + ' of your ' + n + ' proficiencies. Give one up first.'); else { S.spec = w; S.specDbl = false; } }
+    on('[data-prof]', 'click', el => { const w = el.dataset.prof, i = S.profs.indexOf(w); if (i >= 0) { S.profs.splice(i, 1); if (w === S.spec) { S.spec = ''; S.specDbl = false; } } else if (used() < slots(B.comps)) S.profs.push(w); else toast('All ' + slots(B.comps) + ' slots are filled. Click a chosen weapon to give it up.'); draw(); });
+    on('[data-lvl]', 'click', el => { const w = el.dataset.w, l = +el.dataset.lvl, n = slots(B.comps), c = l ? CG().specialisationCost(wdef(w), l > 1) : 1;
+      if (!l) { if (w === S.spec) { S.spec = ''; S.specDbl = false; } }
+      else if (S.profs.length + c - 1 > n) toast((l > 1 ? 'Double specialisation' : 'Specialising') + ' in the ' + w.toLowerCase() + ' fills ' + c + ' slots. Give up a weapon first.');
+      else { S.spec = w; S.specDbl = l > 1; }
       draw(); });
-    on('[data-specdbl]', 'click', () => { if (S.specDbl) S.specDbl = false; else if (S.profs.length + specCost(true) - 1 > slots(B.comps)) toast('Double specialisation takes one more proficiency. Give one up first.'); else S.specDbl = true; draw(); });
     on('[data-spell]', 'click', el => { const bk = S.book, nm = el.dataset.spell, i = bk.chosen.indexOf(nm); if (i >= 0) bk.chosen.splice(i, 1); else if (bk.chosen.length < bk.picks) bk.chosen.push(nm); else toast('The spellbook is full. Click a chosen spell to give it up.'); draw(); });
     on('[data-tab]', 'click', el => { S.tab = el.dataset.tab; draw(); });
     on('[data-add]', 'click', el => { const it = stock()[+el.dataset.add]; if (!it) return; if (it.category === 'armor') S.cart = S.cart.filter(x => x.category !== 'armor'); if (it.category === 'shield') S.cart = S.cart.filter(x => x.category !== 'shield'); S.cart.push(it); if (spent() > B.gold + 1e-9) { S.cart.pop(); toast('Not enough gold.'); } draw(); });
