@@ -270,3 +270,34 @@ async def world_map_shows_the_same_sites(p):
     r = await pg.evaluate("()=>GH_SITES.map(s=>{const c=siteCell(s);return [s.scene,s.name,c&&c.Q,c&&c.R]})")
     assert r == [['hommlet', 'Hommlet', -160, 70], ['moathouse', 'the Moathouse', -159, 69], ['abbey', 'the Abbey', -140, 60]], r
     await b.close(); return errs
+
+
+@scenario
+async def shift_click_routes_through_a_stop(p):
+    """Click picks a destination; Shift-click goes on through it; Backspace takes the stop back; the stop is kept for Set out."""
+    b, pg, errs = await open_game(p)
+    await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
+    await pg.wait_for_timeout(5000)
+    await pg.evaluate("()=>{GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    where = """(a)=>{const SD=GCCSubhexData,p=partySub(),q=SD.subhexSvgCenter(p.Q+a[0],p.R+a[1]),s=stageToScreen(mapToStage(q.x,q.y));return [s.x,s.y];}"""
+    state = "()=>subhexDest?{to:[subhexDest.Q,subhexDest.R],via:(subhexDest.via||[]).map(w=>[w.Q,w.R]),cells:subhexDest.rt.cells.map(c=>[c.Q,c.R])}:null"
+
+    async def click(d, shift):
+        x, y = await pg.evaluate(where, d)
+        if shift: await pg.keyboard.down('Shift')
+        await pg.mouse.click(x, y)
+        if shift: await pg.keyboard.up('Shift')
+        await pg.wait_for_timeout(400)
+    await click([3, 0], False)
+    one = await pg.evaluate(state)
+    assert one['via'] == [], one
+    await click([3, 3], True)
+    two = await pg.evaluate(state)
+    assert two['via'] == [one['to']] and one['to'] in two['cells'] and len(two['cells']) > len(one['cells']), two
+    await pg.keyboard.press('Backspace'); await pg.wait_for_timeout(300)
+    assert (await pg.evaluate(state))['to'] == one['to']
+    await click([3, 3], True)
+    await pg.click('.rc-go'); await pg.wait_for_timeout(1500)
+    goal = await pg.evaluate("()=>partyGoal()")
+    assert goal and [goal['Q'], goal['R']] == two['to'] and goal['via'] == [], goal
+    await b.close(); return errs

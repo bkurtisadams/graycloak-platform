@@ -957,40 +957,40 @@
 </div>
 <div id="toast"></div>
 
-<script src="adnd-locations.js?v=bf0c90ca"></script>
-<script src="adnd-where.js?v=ad6d9850"></script>
+<script src="adnd-locations.js"></script>
+<script src="adnd-where.js?v=6bef25ec"></script>
 <script src="gcc-map-layers.js?v=7d3cd270"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
 <script src="gcc-encounter-data.js?v=f849684f"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
-<script src="gcc-encounters.js?v=d5128e14"></script>
+<script src="gcc-encounters.js?v=d3a07697"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
-<script src="gcc-landmarks.js?v=02e4ccf1"></script>
+<script src="gcc-landmarks.js?v=82053b24"></script>
 <script src="gcc-terrain.js?v=c7be9e53"></script>
 <script src="gcc-world-roads.js?v=9547f23e"></script>
 <script src="gcc-world-rivers.js?v=c6f1a93f"></script>
-<script src="gcc-paths.js?v=f2c5590e"></script>
+<script src="gcc-paths.js?v=1b4f072e"></script>
 <script src="gcc-world-names.js?v=b3ab1eae"></script>
-<script src="gcc-world-map.js?v=2947d981"></script>
+<script src="gcc-world-map.js?v=60aafcef"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=2a0d81e5"></script>
-<script src="gcc-subhex-data.js?v=4f1394ee"></script>
+<script src="gcc-subhex-data.js?v=e5fdab26"></script>
 <script src="gcc-subhex-travel.js?v=93d2b077"></script>
-<script src="gcc-fog.js?v=9bc647a4"></script>
+<script src="gcc-fog.js?v=177caee7"></script>
 <script src="gcc-lost.js?v=71656a2f"></script>
 <script src="gcc-subhex-icons.js?v=a8a47c2a"></script>
-<script src="gcc-subhex-paths.js?v=9e7871ea"></script>
+<script src="gcc-subhex-paths.js?v=17fedcda"></script>
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
 <script src="gcc-publish.js?v=5f4b183d"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=85bc9824"></script>
+<script src="gcc-hex-edit.js?v=7300f545"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=65dd8a29"></script>
 <script src="gcc-voyage.js?v=72368540"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-subhex-edit.js?v=03d497b7"></script>
+<script src="gcc-subhex-edit.js?v=cda27514"></script>
 <script src="gcc-subhex-view.js?v=e696635c"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
@@ -2833,6 +2833,9 @@ function subDestName(Q, R, t){
   return fname || (dflt && dflt.Q === Q && dflt.R === R ? hname : `the ${String(tl.label || t || 'country').toLowerCase()} near ${hname}`);
 }
 let subhexDest = null, hexDest = null, partyCardOn = false, ruler = null;
+// v1.839.0: a route can run through stops the player picks (Shift-click). routeIntent carries them from the card to startSubJourney.
+let routeIntent = null;
+function legNodes(a, b){ return footNodes(a, b); }
 function clearSubhexDest(){
   subhexDest = null; partyCardOn = false;
   if (hexDest){ document.getElementById(`hex-${hexDest.col}-${hexDest.row}`)?.classList.remove('selected'); hexDest = null; }
@@ -2877,15 +2880,18 @@ function openHexDest(col, row){
   drawSubhexDest();
   return true;
 }
-function openDestAt(cx, cy){
+function openDestAt(cx, cy, more){
   const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
   const m = screenToMap(cx, cy), hit = mapToHex(m.x, m.y);
   if (onPartyDot({ clientX: cx, clientY: cy })) return openPartyCard();
+  // Shift-click with a destination showing: the way goes on through that destination to this hex.
+  const extend = more && subhexDest && !subhexDest.travelling && subhexDest.rt && onFoot() ? subhexDest : null;
   const walk = (c, o) => {
     if (!onFoot()) return false;
-    const rt = T.route(p, c, { move: partyMoveRate(), maxNodes: footNodes(p, c) });
-    if (!rt || rt.cells.length < 2) return false;
-    clearSubhexDest(); subhexDest = { Q: c.Q, R: c.R, rt }; drawSubhexDest(); return true;
+    const via = extend ? (extend.via || []).concat([{ Q: extend.Q, R: extend.R }]) : [];
+    const rt = via.length ? T.routeVia(p, via, c, { move: partyMoveRate(), maxNodesFor: legNodes }) : T.route(p, c, { move: partyMoveRate(), maxNodes: footNodes(p, c) });
+    if (!rt || rt.cells.length < 2){ if (extend) showToast('No way there on foot'); return !!extend; }
+    clearSubhexDest(); subhexDest = { Q: c.Q, R: c.R, rt, via }; drawSubhexDest(); return true;
   };
   if (subhexShown && T && p && SD){
     const c = SD.svgToAxial(m.x, m.y), o = SD.ownerOf(c.Q, c.R);
@@ -3003,6 +3009,8 @@ function drawSubhexDest(){
     const mk = (attrs) => { const e = document.createElementNS(ns, 'path'); for (const a in attrs) e.setAttribute(a, attrs[a]); g.appendChild(e); };
     mk({ d, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.9', 'stroke-width': (6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
     mk({ d, fill: 'none', stroke: '#b3261e', 'stroke-width': (2.6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': `${(1 * k).toFixed(3)} ${(6 * k).toFixed(3)}` });
+    (sd.via || []).forEach((w, n) => { const q = SD.subhexSvgCenter(w.Q, w.R), m = mapToStage(q.x, q.y);
+      mk({ d: subhexHexD(m.x, m.y, R * .7), fill: '#fff7df', 'fill-opacity': '.85', stroke: '#b3261e', 'stroke-width': (2 * k).toFixed(3), 'stroke-linejoin': 'round' }); });
     const e = pts[pts.length - 1];
     mk({ d: subhexHexD(e.x, e.y, R), fill: '#b3261e', 'fill-opacity': '.16', stroke: '#b3261e', 'stroke-width': (2.4 * k).toFixed(3), 'stroke-linejoin': 'round' });
     // A camp mark where each night falls on the way.
@@ -3034,13 +3042,19 @@ function drawSubhexDest(){
     + `<div>${checks} encounter check${checks === 1 ? '' : 's'} on the way${nights ? `, ${nights} night${nights === 1 ? '' : 's'} camped` : ''}</div>`
     + (rt.crossings.length ? `<div>${rt.crossings.length} river crossing${rt.crossings.length === 1 ? '' : 's'} with no ford or bridge: floats, half a day each</div>` : '')
     + (rt.days > HALF_DAY + 1e-9 ? `<div class="rc-sub">Marched a half day's trek at a time: the party halts and you choose again.</div>` : '')
+    + `<div class="rc-sub">${(subhexDest.via || []).length ? `Through ${subhexDest.via.length} stop${subhexDest.via.length === 1 ? '' : 's'}. ` : ''}Shift-click another hex to route through this one.</div>`
+    + ((subhexDest.via || []).length ? `<button type="button" class="rc-back">Back one stop</button>` : '')
     + `<button type="button" class="rc-go">${rt.days > HALF_DAY + 1e-9 ? 'Set out' : 'Travel here'}</button>`
     + `<button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
+  { const bk = card.querySelector('.rc-back'); if (bk) bk.onclick = () => undoStop(); }
   card.querySelector('.rc-go').onclick = () => {
     const to = { Q: subhexDest.Q, R: subhexDest.R };
-    if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.travelSub){ GHPartyHUD.travelSub(to.Q, to.R); return; }
-    startSubJourney(to.Q, to.R, {});
+    routeIntent = { Q: to.Q, R: to.R, via: (subhexDest.via || []).slice() };
+    try {
+      if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.travelSub){ GHPartyHUD.travelSub(to.Q, to.R); return; }
+      startSubJourney(to.Q, to.R, {});
+    } finally { routeIntent = null; }
   };
   card.querySelector('.rc-hex').onclick = () => { const o = SD.ownerOf(subhexDest.Q, subhexDest.R); clearSubhexDest(); if (o) onHexClick(o.col, o.row); };
   card.style.display = 'flex';
@@ -3065,7 +3079,19 @@ function placeSubhexCard(){
   const top = Math.max(w.top + 8, Math.min(w.bottom - ch - 8, y - 20));
   card.style.left = Math.max(w.left + 8, Math.min(w.right - cw - 8, left)).toFixed(0) + 'px'; card.style.top = top.toFixed(0) + 'px';
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && (subhexDest || hexDest || partyCardOn)) clearSubhexDest(); });
+// Back one stop: the last stop becomes the destination again.
+function undoStop(){
+  const sd = subhexDest, T = subhexTravel(), p = partySub();
+  if (!sd || sd.travelling || !(sd.via && sd.via.length) || !T || !p) return false;
+  const via = sd.via.slice(), last = via.pop();
+  const rt = via.length ? T.routeVia(p, via, last, { move: partyMoveRate(), maxNodesFor: legNodes }) : T.route(p, last, { move: partyMoveRate(), maxNodes: footNodes(p, last) });
+  if (!rt || rt.cells.length < 2) return false;
+  clearSubhexDest(); subhexDest = { Q: last.Q, R: last.R, rt, via }; drawSubhexDest(); return true;
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && (subhexDest || hexDest || partyCardOn)) clearSubhexDest();
+  else if (e.key === 'Backspace' && subhexDest && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && undoStop()) e.preventDefault();
+});
 // The subhex under the pointer, lightly outlined.
 function subhexHover(e){
   let h = document.getElementById('subhex-hover');
@@ -5451,7 +5477,10 @@ function startSubJourney(Q, R, o){
   const T = subhexTravel(), SD = window.GCCSubhexData, p = partySub();
   if (!T || !SD || !p) return false;
   const move = o.move > 0 ? o.move : partyMoveRate();
-  let rt = T.route(p, { Q, R }, { move, maxNodes: footNodes(p, { Q, R }) });
+  // Stops the player picked: from the card just now, else the ones a journey in progress still has to reach.
+  const gl = partyGoal(), same = w => w && w.Q === Q && w.R === R;
+  const via = (o.via || (same(routeIntent) ? routeIntent.via : same(gl) ? gl.via : null) || []).filter(w => !(w.Q === p.Q && w.R === p.R));
+  let rt = via.length ? T.routeVia(p, via, { Q, R }, { move, maxNodesFor: legNodes }) : T.route(p, { Q, R }, { move, maxNodes: footNodes(p, { Q, R }) });
   if (!rt || rt.cells.length < 2){ showToast('No way there on foot'); return false; }
   // The marching day runs from 8 in the morning to 8 at night: two half-day treks of six hours (GM, Dec 2026).
   if (!Number.isFinite(o.abs) && !o.date && !document.body.classList.contains('phud')){ const a = pcClockAbs(); if (a != null) o.abs = a; }
@@ -5469,8 +5498,9 @@ function startSubJourney(Q, R, o){
     let i = 0; while (i < rt.T.length - 1 && rt.T[i + 1] <= budget + 1e-9) i++;
     i = Math.max(1, i);
     if (i < rt.cells.length - 1){
-      goal = { Q, R, name: subDestName(Q, R, rt.cells[rt.cells.length - 1].t), miles: rt.miles };
-      rt = T.timed(rt.cells.slice(0, i + 1), { move, pace: rt.pace, swim: rt.swim });
+      const today = rt.cells.slice(0, i + 1);
+      goal = { Q, R, name: subDestName(Q, R, rt.cells[rt.cells.length - 1].t), miles: rt.miles, via: via.filter(w => !today.some(c => c.Q === w.Q && c.R === w.R)) };
+      rt = T.timed(today, { move, pace: rt.pace, swim: rt.swim });
       Q = rt.cells[i].Q; R = rt.cells[i].R;
     }
   }
@@ -6456,7 +6486,7 @@ function wireEvents(){
       if (journeyBusy()){
         if (onPartyDot(e)){ openPartyCard(); return; }
         if (!document.body.classList.contains('gh-gm')) return;
-      } else if (openDestAt(e.clientX, e.clientY)) return;
+      } else if (openDestAt(e.clientX, e.clientY, e.shiftKey)) return;
     }
     const m=screenToMap(e.clientX,e.clientY);
     const hit=mapToHex(m.x,m.y);
@@ -7224,7 +7254,8 @@ window.addEventListener('load',init);
 <script src="gcc-auth.js?v=dc620d93"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
-<!-- v1.34.0 (2026-12-10): the company panel (adnd-company-panel.js): you, your henchmen, hirelings and mounts with hit
+<!-- v1.35.0 (2026-12-12): route stops. Click picks a destination; Shift-click goes on through it to the next hex (the quickest way between each pair of stops); Backspace or Back one stop takes the last one back; the stops are kept for the half-day treks (gcc-subhex-travel.js routeVia). Playable sites come from adnd-locations.js.
+     v1.34.0 (2026-12-10): the company panel (adnd-company-panel.js): you, your henchmen, hirelings and mounts with hit
      points and load; a click opens that one's Sheet and Gear. -->
 <!-- v1.33.0 (2026-12-10): a camp is checked for encounters as a march is (OSRIC GMG 2.4.1.3): Make camp rolls the
      night's check and the two by day, an encounter there is staged with the party in camp, and a road encounter
@@ -7281,7 +7312,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.34.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.35.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -7337,11 +7368,11 @@ window.addEventListener('load',init);
 })();
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-party.js?v=79d6a918"></script>
-<script src="adnd-party-hud.js?v=86df606c"></script>
-<script src="adnd-equipment.js?v=5aae3870"></script>
+<script src="adnd-party.js?v=11e5935e"></script>
+<script src="adnd-party-hud.js?v=0125d3a5"></script>
+<script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
-<script src="adnd-company-panel.js?v=3fd015a0"></script>
+<script src="adnd-company-panel.js?v=476773de"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {

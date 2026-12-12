@@ -27,7 +27,7 @@ async def main(only):
 
 def node_tests():
     bad = 0
-    for name in ('adnd-chargen-test.js', 'adnd-companions-test.js', 'adnd-locations-test.js'):
+    for name in ('adnd-chargen-test.js', 'adnd-companions-test.js', 'adnd-locations-test.js', 'gcc-subhex-travel-test.js'):
         path = os.path.join(GCC, name)
         if not os.path.isfile(path):
             continue

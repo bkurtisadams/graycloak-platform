@@ -1,4 +1,4 @@
-// gcc-subhex-travel.js v0.1.0 — 2026-12-07
+// gcc-subhex-travel.js v0.2.0 — 2026-12-12 (routeVia: a route through chosen stops)
 // Travel on the 3-mile subhex map (approved mockup, Dec 2026): what a subhex costs to cross, the quickest way between
 // two subhexes, how far a party gets by nightfall, and a route laid out day by day with its camps and encounter checks.
 //
@@ -109,6 +109,21 @@ const GCCSubhexTravel = (function(){
     for (let k = gk; k; k = prev.get(k)) cells.unshift(cell(...Object.values(unkey(k))));
     return timed(cells, o);
   }
+  // The way from `from` to `to` through the subhexes in `via`, in order: the quickest way between each pair of stops.
+  // o.maxNodesFor(a, b), if given, sets how far each leg may search.
+  function routeVia(from, via, to, o){
+    o = Object.assign({ move: 12, pace: 1, swim: false }, o);
+    const stops = [from].concat(via || [], [to]);
+    let cells = null;
+    for (let i = 1; i < stops.length; i++){
+      const a = stops[i - 1], b = stops[i];
+      if (a.Q === b.Q && a.R === b.R) continue;
+      const leg = route(a, b, Object.assign({}, o, { maxNodes: o.maxNodesFor ? o.maxNodesFor(a, b) : o.maxNodes || 250000 }));
+      if (!leg) return null;
+      cells = cells ? cells.concat(leg.cells.slice(1)) : leg.cells;
+    }
+    return cells ? timed(cells, o) : null;
+  }
   // Times along a chain of neighbouring subhexes: T[i] = days from setting out to reaching cells[i].
   function timed(cells, o){
     const T = [0], crossings = [];
@@ -197,7 +212,7 @@ const GCCSubhexTravel = (function(){
     return perHour * SWIM_MINUTES / 60;
   }
 
-  return { init, invalidate, cell, milesPerDay, stepDays, route, timed, reach, reachEdges, at, days, exhaustionChance, drownChance,
+  return { init, invalidate, cell, milesPerDay, stepDays, route, routeVia, timed, reach, reachEdges, at, days, exhaustionChance, drownChance,
     key, unkey, dist, NB, SUB_MILES, RATE, FLOATS_DAYS, SWIM_MINUTES };
 })();
 if (typeof window !== 'undefined') window.GCCSubhexTravel = GCCSubhexTravel;
