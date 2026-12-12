@@ -28,4 +28,16 @@ t('a stop where the party stands, or on the goal, changes nothing', () => {
 t('no stops is the quickest route', () => {
   assert.strictEqual(T.routeVia(A, [], B, { move: 12 }).miles, T.route(A, B, { move: 12 }).miles);
 });
+t('crossings: groups, kinds and the middle cell', () => {
+  const road = new Set(['0,0', '1,0', '2,0', '3,0', '4,0', '9,9']), river = new Set(['2,0', '3,0', '2,1', '9,9', '20,20']), cross = new Set();
+  let xs = T.crossings(road, river, cross, () => null);
+  assert.strictEqual(xs.length, 2);
+  const a = xs.find(x => x.cells.length === 2), b = xs.find(x => x.cells.length === 1);
+  assert.strictEqual(a.kind, 'unknown'); assert.strictEqual(b.kind, 'unknown');
+  xs = T.crossings(road, river, cross, (Q, R) => Q === 3 && R === 0 ? 'ford' : null);
+  assert.strictEqual(xs.find(x => x.cells.length === 2).kind, 'ford');
+  xs = T.crossings(road, river, new Set(['2,0']), () => null);
+  assert.strictEqual(xs.find(x => x.cells.length === 2).kind, 'crossing');
+  assert.strictEqual(T.crossings(new Set(['0,0']), new Set(['5,5']), cross, () => null).length, 0);
+});
 console.log(n + ' travel tests passed');

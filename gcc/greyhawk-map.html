@@ -3396,8 +3396,61 @@ function partyMoveRate(){
 // the party gets by nightfall; players never see it.
 const REACH_DETAIL_ZOOM = 4.5;
 function reachLineOn(){ try { return localStorage.getItem('gh-reach-line') === '1'; } catch (e) { return false; } }
+// Where roads and trails meet rivers on the 3-mile map: a bridge, ford or ferry glyph, or a faint "?" where nothing
+// is known to cross. Players see them inside their fog-of-war radius; the GM sees them all.
+function subhexCrossings(){
+  const L = subhexLines();
+  if (!L.crossings){
+    const T = subhexTravel(), SD = window.GCCSubhexData;
+    L.crossings = T && T.crossings ? T.crossings(L.road, L.river, L.cross, (Q, R) => { const ov = SD.peekOverride ? SD.peekOverride(Q, R) : null; return ov && ov.feature ? ov.feature.kind : null; }) : [];
+  }
+  return L.crossings;
+}
+function crossingGlyph(kind, r){
+  const ns = 'http://www.w3.org/2000/svg', g = document.createElementNS(ns, 'g');
+  const add = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); g.appendChild(e); return e; };
+  const ink = '#3a2410', pale = '#f3e6c4';
+  if (kind === 'ford'){
+    [-1, 0, 1].forEach(i => { add('circle', { cx: i * r * .55, cy: 0, r: r * .17, fill: pale, stroke: ink, 'stroke-width': r * .06 }); });
+  } else if (kind === 'ferry'){
+    add('path', { d: `M${-r * .6} 0L${r * .6} 0L${r * .38} ${r * .4}L${-r * .38} ${r * .4}Z`, fill: pale, stroke: ink, 'stroke-width': r * .08, 'stroke-linejoin': 'round' });
+    add('path', { d: `M0 0L0 ${-r * .7}L${r * .38} ${-r * .15}Z`, fill: pale, stroke: ink, 'stroke-width': r * .07, 'stroke-linejoin': 'round' });
+  } else if (kind === 'unknown'){
+    add('circle', { cx: 0, cy: 0, r: r * .5, fill: 'rgba(243,230,196,.35)', stroke: ink, 'stroke-opacity': .55, 'stroke-width': r * .06, 'stroke-dasharray': `${r * .16} ${r * .16}` });
+    const t = add('text', { x: 0, y: r * .22, 'text-anchor': 'middle', 'font-size': r * .7, 'font-family': 'Crimson Text,serif', 'font-style': 'italic', fill: ink, 'fill-opacity': .75 });
+    t.textContent = '?';
+  } else {
+    add('rect', { x: -r * .62, y: -r * .22, width: r * 1.24, height: r * .44, rx: r * .1, fill: pale, stroke: ink, 'stroke-width': r * .08 });
+    [-.3, 0, .3].forEach(i => add('path', { d: `M${r * i} ${-r * .22}L${r * i} ${r * .22}`, stroke: ink, 'stroke-width': r * .05 }));
+  }
+  return g;
+}
+function drawCrossings(){
+  const svg = document.getElementById('hex-svg'); if (!svg) return;
+  const old = document.getElementById('crossing-layer');
+  const SD = window.GCCSubhexData, T = subhexTravel();
+  if (!subhexShown || !SD || !T || document.body.classList.contains('wm-scan')){ if (old) old.remove(); return; }
+  const gm = document.body.classList.contains('gh-gm'), ns = 'http://www.w3.org/2000/svg';
+  const g = document.createElementNS(ns, 'g'); g.id = 'crossing-layer'; g.style.pointerEvents = 'none';
+  const r = SD.SUB_R * .55;
+  for (const x of subhexCrossings()){
+    if (!gm && subhexFogged(x.at.Q, x.at.R)) continue;
+    const c = SD.subhexSvgCenter(x.at.Q, x.at.R), s = mapToStage(c.x, c.y), gl = crossingGlyph(x.kind, r);
+    gl.setAttribute('transform', `translate(${s.x.toFixed(2)} ${s.y.toFixed(2)})`);
+    const ti = document.createElementNS(ns, 'title');
+    ti.textContent = x.kind === 'unknown' ? (gm ? 'Road meets river: no bridge, ford or ferry set' : 'A crossing, if there is one, is not known') : x.kind === 'crossing' ? 'Bridge' : x.kind[0].toUpperCase() + x.kind.slice(1);
+    gl.appendChild(ti);
+    g.appendChild(gl);
+  }
+  const marker = document.getElementById('party-marker');
+  if (old) old.replaceWith(g); else if (marker) svg.insertBefore(g, marker); else svg.appendChild(g);
+}
+window.drawCrossings = drawCrossings;
+window.addEventListener('gcc-subhex-changed', () => drawCrossings());
+window.addEventListener('gcc-map-layers-changed', () => drawCrossings());
 function drawPartyReach(){
   const svg = document.getElementById('hex-svg'); if (!svg) return;
+  drawCrossings();
   const g = document.getElementById('party-reach');
   const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
   if (!subhexShown || !T || !p || !SD || !reachLineOn() || !document.body.classList.contains('gh-gm') || document.body.classList.contains('he-editing')){
@@ -7312,7 +7365,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.35.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.36.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

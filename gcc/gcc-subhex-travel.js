@@ -1,4 +1,4 @@
-// gcc-subhex-travel.js v0.2.0 — 2026-12-12 (routeVia: a route through chosen stops)
+// gcc-subhex-travel.js v0.3.0 — 2026-12-12 (routeVia: a route through chosen stops; crossings: where roads meet rivers)
 // Travel on the 3-mile subhex map (approved mockup, Dec 2026): what a subhex costs to cross, the quickest way between
 // two subhexes, how far a party gets by nightfall, and a route laid out day by day with its camps and encounter checks.
 //
@@ -124,6 +124,28 @@ const GCCSubhexTravel = (function(){
     }
     return cells ? timed(cells, o) : null;
   }
+  // Where roads and trails meet rivers: groups of neighbouring subhexes that a road and a river both run through.
+  // road, river, cross: Sets of 'Q,R'; kindAt(Q, R) gives a feature kind on that subhex or null. Each group is
+  // { kind, cells, at }: kind is bridge, footbridge, ford or ferry when a subhex of the group carries one, 'crossing'
+  // when the 30-mile map has a crossing there, else 'unknown'; at is the group's middle subhex.
+  const CROSSING_KINDS = ['bridge', 'footbridge', 'ford', 'ferry'];
+  function crossings(road, river, cross, kindAt){
+    const shared = new Set([...road].filter(k => river.has(k))), seen = new Set(), out = [];
+    for (const k0 of shared){
+      if (seen.has(k0)) continue;
+      const cells = [], stack = [k0]; seen.add(k0);
+      while (stack.length){
+        const c = unkey(stack.pop()); cells.push(c);
+        for (const [dq, dr] of NB){ const nk = key(c.Q + dq, c.R + dr); if (shared.has(nk) && !seen.has(nk)){ seen.add(nk); stack.push(nk); } }
+      }
+      const kinds = cells.map(c => kindAt ? kindAt(c.Q, c.R) : null);
+      const kind = kinds.find(x => CROSSING_KINDS.includes(x)) || (cells.some(c => cross.has(key(c.Q, c.R))) ? 'crossing' : 'unknown');
+      const mq = cells.reduce((a, c) => a + c.Q, 0) / cells.length, mr = cells.reduce((a, c) => a + c.R, 0) / cells.length;
+      const at = cells.slice().sort((a, b) => (Math.abs(a.Q - mq) + Math.abs(a.R - mr)) - (Math.abs(b.Q - mq) + Math.abs(b.R - mr)))[0];
+      out.push({ kind, cells, at });
+    }
+    return out;
+  }
   // Times along a chain of neighbouring subhexes: T[i] = days from setting out to reaching cells[i].
   function timed(cells, o){
     const T = [0], crossings = [];
@@ -212,7 +234,7 @@ const GCCSubhexTravel = (function(){
     return perHour * SWIM_MINUTES / 60;
   }
 
-  return { init, invalidate, cell, milesPerDay, stepDays, route, routeVia, timed, reach, reachEdges, at, days, exhaustionChance, drownChance,
+  return { init, invalidate, cell, milesPerDay, stepDays, route, routeVia, crossings, timed, reach, reachEdges, at, days, exhaustionChance, drownChance,
     key, unkey, dist, NB, SUB_MILES, RATE, FLOATS_DAYS, SWIM_MINUTES };
 })();
 if (typeof window !== 'undefined') window.GCCSubhexTravel = GCCSubhexTravel;

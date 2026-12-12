@@ -1,4 +1,5 @@
-// gcc-hex-edit.js v1.7.1 — 2026-12-08
+// gcc-hex-edit.js v1.8.0 — 2026-12-12
+// v1.8.0: Map Editor — at subhex scale the panel docks to the right edge (fold it away with ⇥), footer on two lines.
 // v1.7.1: fix — closing and reopening the editor showed the panel as a plain block, so its tabs stopped scrolling and
 //         the foot of the panel (Publish, Discard) was cut off with no scrollbar. Reopening keeps the panel's layout,
 //         and the panel is pulled back inside the window whenever it is opened or the browser window changes size.
@@ -335,6 +336,7 @@
         <span class="he-hist">
           <button class="he-hist-btn" id="he-undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
           <button class="he-hist-btn" id="he-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
+          <button class="he-collapse" title="Fold the panel away to see the whole map">⇥</button>
           <button class="he-close" title="Exit (Esc)">✕</button>
         </span>
       </div>
@@ -387,6 +389,7 @@
         if (resizeFrame) return;
         resizeFrame = requestAnimationFrame(() => {
           resizeFrame = null;
+          if (p.classList.contains('he-subhex')) return;
           try { localStorage.setItem('gh-hex-edit-h', String(p.offsetHeight)); } catch(e){}
         });
       });
@@ -394,6 +397,7 @@
     }
 
     p.querySelector('.he-close').onclick = exit;
+    p.querySelector('.he-collapse').onclick = () => p.classList.toggle('he-collapsed');
     p.querySelectorAll('.he-tab').forEach(t =>
       t.onclick = () => setActiveTab(t.dataset.tab));
 
@@ -1067,6 +1071,42 @@
       .hs-cellcard [data-hs-x] { margin-left:auto; background:none; border:0; color:#eadfc6; font-size:16px; cursor:pointer; }
       .hs-cellcard .hs-kv { display:flex; justify-content:space-between; gap:8px; font-family:'Crimson Text',serif; font-size:13px; }
       .hs-cellcard .hs-kv span:first-child { color:#a8977a; } .hs-cellcard .hs-kv span:last-child { color:#f4ead2; text-align:right; }
+      /* Subhex editing: the panel docks to the right edge, full height, instead of floating. */
+      #hex-edit-panel .he-collapse { display:none; background:none; border:none; color:#c8a96e; font-size:14px; cursor:pointer; padding:0 4px; }
+      #hex-edit-panel.he-subhex { top:92px !important; right:0 !important; left:auto !important; bottom:30px !important; width:300px; height:auto !important;
+        max-height:none !important; min-height:0 !important; border-radius:0; border-width:0 0 0 1px; resize:none; }
+      #hex-edit-panel.he-subhex .he-hdr { cursor:default; }
+      #hex-edit-panel.he-subhex .he-collapse { display:inline-block; }
+      #hex-edit-panel.he-subhex.he-collapsed { bottom:auto !important; }
+      #hex-edit-panel.he-subhex.he-collapsed > :not(.he-hdr) { display:none !important; }
+      #hex-edit-panel.he-subhex .he-scale { display:none; }
+      #hex-edit-panel.he-subhex .he-srv { flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:6px 10px; }
+      #hex-edit-panel.he-subhex .he-srv-line { flex:1 1 100%; font-size:12px; }
+      #hex-edit-panel.he-subhex .he-srv-sub, #hex-edit-panel.he-subhex .he-srv-line br { display:none; }
+      #hex-edit-panel.he-subhex .he-srv-btns { flex:1 1 100%; align-items:center; gap:10px; }
+      #hex-edit-panel.he-subhex .he-srv-btns #he-srv-discard { flex:0 0 auto; background:none; border:0; color:#a8977a; text-decoration:underline; font-size:12px; padding:0; }
+      #hex-edit-panel.he-subhex .he-srv-btns #he-srv-discard:hover { color:#e8b840; }
+      #hex-edit-panel .hs-tab { display:flex; flex-direction:column; align-items:center; gap:1px; padding:5px 0 4px; font-size:10px; letter-spacing:.02em; min-width:0; }
+      #hex-edit-panel .hs-ti { font-size:15px; line-height:1; }
+      #hex-edit-panel .hs-pin { position:sticky; top:-10px; z-index:2; margin:-10px -10px 0; border-radius:0; border-width:0 0 1px; box-shadow:0 4px 10px rgba(0,0,0,.45); padding:9px 10px; }
+      #hex-edit-panel .hs-acts { display:flex; flex-wrap:wrap; gap:4px; }
+      #hex-edit-panel .hs-acts .hs-btn { padding:3px 6px; font-size:12px; }
+      #hex-edit-panel .hs-notice { display:flex; flex-direction:column; gap:6px; padding:7px 8px; border:1px solid #8a6a2a; border-left:3px solid #e2b45c; border-radius:3px;
+        background:rgba(226,180,92,.09); font-size:12.5px; color:#e8d8a8; line-height:1.35; }
+      #hex-edit-panel .hs-notice i { font-style:normal; color:#a8977a; }
+      #hex-edit-panel .hs-bar { display:flex; align-items:center; gap:6px; }
+      #hex-edit-panel .hs-chips { display:flex; gap:3px; flex:1; }
+      #hex-edit-panel .hs-fchip { flex:1; padding:3px 0; border:1px solid #3a2d1c; border-radius:11px; background:#1d1610; color:#a8977a; font-family:'Crimson Text',serif; font-size:12.5px; cursor:pointer; }
+      #hex-edit-panel .hs-fchip.on { border-color:#e2b45c; color:#fff3c8; background:#2e2418; }
+      #hex-edit-panel .hs-plus { padding:1px 9px; font-size:17px; line-height:1.2; }
+      #hex-edit-panel .hs-tight { gap:2px; }
+      #hex-edit-panel .hs-li.hs-one { padding:4px 8px; gap:8px; }
+      #hex-edit-panel .hs-li.hs-one b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13.5px; }
+      #hex-edit-panel .hs-li.hs-one i { flex-shrink:0; }
+      #hex-edit-panel .hs-world summary { cursor:pointer; font-family:'Cinzel',serif; font-size:10.5px; letter-spacing:.08em; color:#a8977a; text-transform:uppercase; padding:4px 0; }
+      #hex-edit-panel .hs-world .hs-list { margin-top:4px; }
+      #hs-modebar { position:fixed; left:calc(50% - 150px); transform:translateX(-50%); bottom:104px; z-index:1900; max-width:60vw; padding:5px 14px; border-radius:14px;
+        background:rgba(20,14,6,.92); border:1px solid #8b6e45; color:#f4e4b8; font-family:'Crimson Text',serif; font-size:13.5px; pointer-events:none; text-align:center; }
       #hex-edit-panel .he-tabs {
         display:flex; border-bottom:1px solid #8b6e45; background:rgba(0,0,0,.25);
         flex-shrink:0;

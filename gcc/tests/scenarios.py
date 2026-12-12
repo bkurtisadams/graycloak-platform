@@ -301,3 +301,33 @@ async def shift_click_routes_through_a_stop(p):
     goal = await pg.evaluate("()=>partyGoal()")
     assert goal and [goal['Q'], goal['R']] == two['to'] and goal['via'] == [], goal
     await b.close(); return errs
+
+
+@scenario
+async def crossings_show_on_the_3_mile_map_and_the_editor_fixes_them(p):
+    """A road or trail meeting a river shows a faint '?' until it has a bridge, ford or ferry; players only see it inside the revealed area."""
+    b, pg, errs = await open_game(p)
+    await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
+    await pg.wait_for_timeout(5000)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=w.clientWidth/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
+    await pg.wait_for_timeout(1000)
+    shown = await pg.evaluate("()=>{drawCrossings();return document.querySelectorAll('#crossing-layer > g').length}")
+    assert shown == await pg.evaluate("()=>subhexCrossings().length") and shown > 0, shown
+    await pg.evaluate("()=>{document.body.classList.remove('gh-gm');GCCFog.shouldFogSubhex=()=>true;drawCrossings()}")
+    assert await pg.evaluate("()=>document.querySelectorAll('#crossing-layer > g').length") == 0
+    await pg.evaluate("()=>{GCCFog.shouldFogSubhex=()=>false;drawCrossings()}")
+    assert await pg.evaluate("()=>document.querySelectorAll('#crossing-layer > g').length") > 0
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm')}")
+    await pg.click('text=Edit map'); await pg.wait_for_timeout(1500)
+    assert 'he-subhex' in await pg.evaluate("()=>document.getElementById('hex-edit-panel').className")
+    await pg.click('[data-hs-tab=paths]'); await pg.wait_for_timeout(500)
+    await pg.evaluate("()=>{document.querySelector('.hs-world').open=true}")
+    await pg.click('[data-hs-world]'); await pg.wait_for_timeout(300)
+    await pg.click('[data-hs-takeover]'); await pg.wait_for_timeout(1200)
+    assert await pg.query_selector('.hs-notice'), 'no crossing notice on the path'
+    open0 = await pg.evaluate("()=>subhexCrossings().filter(x=>x.kind==='unknown').length")
+    await pg.click('[data-hs-xfix=ford]'); await pg.wait_for_timeout(1200)
+    after = await pg.evaluate("()=>[subhexCrossings().filter(x=>x.kind==='unknown').length, subhexCrossings().filter(x=>x.kind==='ford').length]")
+    assert after == [open0 - 1, 1], (open0, after)
+    await b.close(); return errs

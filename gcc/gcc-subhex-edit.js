@@ -1,3 +1,5 @@
+// gcc-subhex-edit.js v0.5.0 — 2026-12-12
+// v0.5.0: docked panel layout: icon tabs, pinned path inspector, one-line path list with kind filters, crossing notice with a Fix, hints in a strip over the map.
 // gcc-subhex-edit.js v0.4.0 — 2026-12-08
 // v0.4.0: Paths — drag the line anywhere, not just on a point, and it bends: the further the pull, the longer the
 //         stretch of the path that swings out to meet it (before, one point moved and left a spike). Pressing on a
@@ -29,6 +31,7 @@
     ['Sites', ['ruin', 'camp', 'cache', 'shrine', 'lair', 'grave', 'landmark']],
     ['Crossings', ['bridge', 'ford', 'ferry', 'crossroads']],
   ];
+  const TAB_ICON = { paint: '▦', paths: '〰', lakes: '◒', features: '⚑', regions: '⬡' };
   const BRUSH_RADIUS = { 1: 0, 3: 1, 7: 3 };
   const KIND_COLOR = { river: '#2f5f86', road: '#7a4a22', trail: '#6e4520' };
   const TIER_LABEL = { stream: 'stream', river: 'river', great_river: 'great river' };
@@ -39,6 +42,7 @@
     feature: null, featureName: '', world: null,
     lake: null, lakeTool: 'add', region: null, regionTool: 'add',
     stroke: null, drag: null, card: null, hover: null, flushT: null, fog: false, fogHide: false,
+    pf: 'all', newOpen: false, xi: 0,
   };
 
   // ── geometry ──
@@ -79,11 +83,12 @@
     if (!host) return;
     const tabs = ['paint', 'paths', 'lakes', 'features', 'regions'];
     host.innerHTML = `
-      <div class="hs-tabs">${tabs.map(t => `<button type="button" class="hs-tab${t === S.tab ? ' on' : ''}" data-hs-tab="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+      <div class="hs-tabs">${tabs.map(t => `<button type="button" class="hs-tab${t === S.tab ? ' on' : ''}" data-hs-tab="${t}"><span class="hs-ti">${TAB_ICON[t]}</span><span>${t[0].toUpperCase() + t.slice(1)}</span></button>`).join('')}</div>
       ${S.fog ? `<div class="hs-fogbar"><b>Fog brush</b><span>Click or drag to reveal · Shift to hide${window.GCCFog && GCCFog.isPreview && !GCCFog.isPreview() ? ' · turn on “See the map as players do” in the GM menu to see the fog' : ''}</span><button type="button" class="hs-btn" data-hs-fogoff>Stop</button></div>` : ''}
       <div class="hs-body">${({ paint: paintPane, paths: pathsPane, lakes: lakesPane, features: featuresPane, regions: regionsPane })[S.tab]()}</div>`;
     host.querySelectorAll('[data-hs-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.hsTab; S.pathMode = null; S.pick = false; closeCard(); render(); drawOverlay(); });
     wire();
+    modeStrip();
     drawOverlay();
   }
   function swatch(t){
@@ -112,18 +117,47 @@
     return SP().listPaths().filter(p => inView(p.cells, bb)).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   }
   function kindLabel(p){ return p.kind === 'river' ? (TIER_LABEL[p.tier] || 'river') : p.kind; }
+  function pathHint(sel){
+    const mode = S.pathMode;
+    return mode === 'draw' ? 'Click cells to carry the path on from its end · Esc to stop'
+      : mode === 'split' ? 'Click the cell where it should be cut · Esc to cancel'
+      : mode === 'join' ? 'Click a path whose end meets an end of this one · Esc to cancel'
+      : sel ? 'Drag the line to bend it · drag from an end point to draw on · Ctrl+Z steps back' : '';
+  }
+  // Where a road or trail meets a river with no bridge, ford or ferry set: those on the selected path.
+  function openCrossings(sel){
+    if (!sel || typeof subhexCrossings !== 'function') return [];
+    const mine = new Set(sel.cells.map(key));
+    try { return subhexCrossings().filter(x => x.kind === 'unknown' && x.cells.some(c => mine.has(key(c)))); } catch (e) { return []; }
+  }
+  function centerOnCell(c){
+    const w = document.getElementById('map-wrap'), p = SD().subhexSvgCenter(c.Q, c.R), st = mapToStage(p.x, p.y);
+    state.panX = (w.clientWidth - 300) / 2 - st.x * state.zoom; state.panY = (w.clientHeight / 2) - st.y * state.zoom;
+    if (typeof clampPan === 'function') clampPan();
+    applyTransform();
+  }
+  function fixCrossing(kind){
+    const sel = S.path && SP().getPath(S.path), xs = openCrossings(sel); if (!xs.length) return;
+    const x = xs[S.xi % xs.length];
+    const free = [x.at].concat(x.cells).find(c => !(subAt(c.Q, c.R).feature && subAt(c.Q, c.R).feature.kind));
+    if (!free){ toast('Every subhex there already has a feature'); return; }
+    SD().setSubhexOverride(free.Q, free.R, { feature: { kind } });
+    toast('Added a ' + kind + ' at Q' + free.Q + ', R' + free.R);
+    render();
+  }
   function pathsPane(){
-    const list = pathsInView();
+    const all = pathsInView(), list = all.filter(p => S.pf === 'all' || p.kind === S.pf);
     const sel = S.path && SP().getPath(S.path);
     const mode = S.pathMode;
     let card = '';
     if (sel){
-      const a = sel.cells[0], z = sel.cells[sel.cells.length - 1];
+      const a = sel.cells[0], z = sel.cells[sel.cells.length - 1], xs = openCrossings(sel), xi = xs.length ? S.xi % xs.length : 0;
+      const what = sel.kind === 'river' ? 'A road or trail crosses it' : 'It crosses a river';
       card = `
-      <div class="hs-card">
-        <div class="hs-card-title"><b>${esc(sel.name)}</b><span>${sel.cells.length} cells${a ? ' · ' + esc(parentLabel(a.Q, a.R)) + ' to ' + esc(parentLabel(z.Q, z.R)) : ''}</span></div>
+      <div class="hs-card hs-pin">
+        <div class="hs-card-title"><b>${esc(sel.name)}</b><span>${esc(kindLabel(sel))} · ${sel.cells.length} cells${a ? ' · ' + esc(parentLabel(a.Q, a.R)) + ' to ' + esc(parentLabel(z.Q, z.R)) : ''}</span></div>
         ${sel.kind === 'river' ? `<label class="hs-field">Size<select data-hs-tier>${['great_river', 'river', 'stream'].map(t => `<option value="${t}" ${sel.tier === t ? 'selected' : ''}>${TIER_LABEL[t][0].toUpperCase() + TIER_LABEL[t].slice(1)}</option>`).join('')}</select></label>` : ''}
-        <div class="hs-grid3">
+        <div class="hs-acts">
           <button type="button" class="hs-btn${mode === 'draw' ? ' on' : ''}" data-hs-pact="draw">Draw on</button>
           <button type="button" class="hs-btn" data-hs-pact="rename">Rename</button>
           <button type="button" class="hs-btn" data-hs-pact="reverse">Reverse</button>
@@ -131,41 +165,51 @@
           <button type="button" class="hs-btn${mode === 'join' ? ' on' : ''}" data-hs-pact="join">Join</button>
           <button type="button" class="hs-btn hs-danger" data-hs-pact="delete">Delete</button>
         </div>
-        <div class="hs-hint">${mode === 'draw' ? 'Click cells to carry it on from its end (Esc to stop).'
-          : mode === 'split' ? 'Click the cell where it should be cut (Esc to cancel).'
-          : mode === 'join' ? 'Click a path whose end meets an end of this one (Esc to cancel).'
-          : 'Drag the line anywhere to bend it — the further you pull, the wider the bend. Drag from an end point to draw on. Ctrl+Z steps back.'}</div>
+        ${xs.length ? `<div class="hs-notice">
+          <div>${what} in ${xs.length === 1 ? 'one place' : xs.length + ' places'} with no bridge or ford: parties need floats (half a day).${xs.length > 1 ? ` <i>Crossing ${xi + 1} of ${xs.length}.</i>` : ''}</div>
+          <div class="hs-acts"><button type="button" class="hs-btn" data-hs-xshow>${xs.length > 1 ? 'Show next' : 'Show'}</button>
+            ${['bridge', 'ford', 'ferry'].map(k => `<button type="button" class="hs-btn" data-hs-xfix="${k}">+ ${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div>
+        </div>` : ''}
       </div>`;
     }
     const GR = window.GHRoads, wlist = GR ? GR.inView(viewBox()) : [], winfo = S.world && GR ? GR.info(S.world) : null;
     if (!sel && winfo){
       card = `
-      <div class="hs-card">
-        <div class="hs-card-title"><b>${esc(winfo.name)}</b><span>30-mile ${winfo.kind} · ${winfo.hexes} hexes · drawn from the 30-mile map</span></div>
+      <div class="hs-card hs-pin">
+        <div class="hs-card-title"><b>${esc(winfo.name)}</b><span>30-mile ${winfo.kind} · ${winfo.hexes} hexes</span></div>
         <button type="button" class="hs-btn hs-wide on" data-hs-takeover>Edit at 3 miles</button>
-        <div class="hs-hint">Makes this ${winfo.kind} a subhex path along the line you see, that you can drag around the terrain. ${winfo.kind === 'river' ? 'Other rivers through the same hexes come with it, and its bridges and fords are set on the subhexes where it crosses.' : 'Other roads and trails through the same hexes come with it.'} Ctrl+Z steps back.</div>
+        <div class="hs-hint">Makes this ${winfo.kind} a subhex path along the line you see, that you can drag around the terrain. ${winfo.kind === 'river' ? 'Other rivers through the same hexes come with it, and its bridges and fords are set on the subhexes where they were.' : ''}</div>
       </div>`;
     }
     const worldList = wlist.length ? `
-      <div class="hs-lbl">From the 30-mile map · ${wlist.length}</div>
+      <details class="hs-world"${S.world ? ' open' : ''}><summary>From the 30-mile map · ${wlist.length}</summary>
       <div class="hs-list">${wlist.map(n => { const i = GR.info(n) || {}; return `
         <button type="button" class="hs-li${n === S.world ? ' on' : ''}" data-hs-world="${esc(n)}">
           <svg width="22" height="10" aria-hidden="true"><path d="M1 5 H21" fill="none" stroke="${KIND_COLOR[i.kind] || '#7a4a22'}" stroke-width="3" ${i.kind === 'trail' ? 'stroke-dasharray="4 3"' : ''}></path></svg>
-          <span><b>${esc(n)}</b><i>30-mile ${esc(i.kind || 'road')} · click to edit at 3 miles</i></span></button>`; }).join('')}</div>` : '';
+          <span><b>${esc(n)}</b><i>${esc(i.kind || 'road')}</i></span></button>`; }).join('')}</div></details>` : '';
+    const chips = [['all', 'All'], ['river', 'Rivers'], ['road', 'Roads'], ['trail', 'Trails']];
     return `
-      <div class="hs-grid3">
-        <button type="button" class="hs-btn" data-hs-new="river">+ New river</button>
-        <button type="button" class="hs-btn" data-hs-new="road">+ New road</button>
-        <button type="button" class="hs-btn" data-hs-new="trail">+ New trail</button>
+      ${card}
+      <div class="hs-bar">
+        <div class="hs-chips">${chips.map(([k, l]) => `<button type="button" class="hs-fchip${S.pf === k ? ' on' : ''}" data-hs-filter="${k}">${l}</button>`).join('')}</div>
+        <button type="button" class="hs-btn hs-plus${S.newOpen ? ' on' : ''}" data-hs-newtoggle title="Start a new river, road or trail">+</button>
       </div>
-      <div class="hs-lbl">In view · ${list.length}</div>
-      <div class="hs-list">${list.length ? list.map(p => `
-        <button type="button" class="hs-li${p.id === S.path ? ' on' : ''}" data-hs-path="${esc(p.id)}">
+      ${S.newOpen ? `<div class="hs-acts"><button type="button" class="hs-btn" data-hs-new="river">New river</button><button type="button" class="hs-btn" data-hs-new="road">New road</button><button type="button" class="hs-btn" data-hs-new="trail">New trail</button></div>` : ''}
+      <div class="hs-list hs-tight">${list.length ? list.map(p => `
+        <button type="button" class="hs-li hs-one${p.id === S.path ? ' on' : ''}" data-hs-path="${esc(p.id)}">
           <svg width="22" height="10" aria-hidden="true"><path d="M1 7 Q7 1 11 5 T21 3" fill="none" stroke="${KIND_COLOR[p.kind] || '#2f5f86'}" stroke-width="3" ${p.kind === 'trail' ? 'stroke-dasharray="4 3"' : ''}></path></svg>
-          <span><b>${esc(p.name)}</b><i>${esc(kindLabel(p))} · ${p.cells.length} cells</i></span></button>`).join('')
-        : '<div class="hs-note">No subhex paths in view. Click a path on the map to pick it, or start a new one.</div>'}</div>
-      ${worldList}
-      ${card}`;
+          <b>${esc(p.name)}</b><i>${esc(kindLabel(p))}</i></button>`).join('')
+        : `<div class="hs-note">${all.length ? 'None of that kind in view.' : 'No subhex paths in view. Click a path on the map to pick it, or start a new one with +.'}</div>`}</div>
+      ${worldList}`;
+  }
+  // The hint for what the mouse does now sits in a strip along the foot of the map, out of the panel.
+  function modeStrip(){
+    let el = document.getElementById('hs-modebar');
+    const sel = S.tab === 'paths' && S.path && SP().getPath(S.path);
+    const text = S.on && S.tab === 'paths' ? pathHint(sel) : '';
+    if (!text){ if (el) el.remove(); return; }
+    if (!el){ el = document.createElement('div'); el.id = 'hs-modebar'; document.body.appendChild(el); }
+    el.textContent = text;
   }
   function lakesInView(){
     const bb = viewBox();
@@ -226,6 +270,10 @@
     q('input[name="hs-also"]', r => r.onchange = () => { S.withRegion = r.value === '1' && r.checked; });
     q('[data-hs-path]', b => b.onclick = () => { S.path = b.dataset.hsPath; S.pathMode = null; S.world = null; render(); });
     q('[data-hs-new]', b => b.onclick = () => newPath(b.dataset.hsNew));
+    q('[data-hs-filter]', b => b.onclick = () => { S.pf = b.dataset.hsFilter; render(); });
+    q('[data-hs-newtoggle]', b => b.onclick = () => { S.newOpen = !S.newOpen; render(); });
+    q('[data-hs-xshow]', b => b.onclick = () => { const sel = S.path && SP().getPath(S.path), xs = openCrossings(sel); if (!xs.length) return; const i = S.xi % xs.length; centerOnCell(xs[i].at); S.xi = i + 1; render(); });
+    q('[data-hs-xfix]', b => b.onclick = () => fixCrossing(b.dataset.hsXfix));
     q('[data-hs-world]', b => b.onclick = () => { S.world = S.world === b.dataset.hsWorld ? null : b.dataset.hsWorld; S.path = null; S.pathMode = null; render(); });
     q('[data-hs-takeover]', b => b.onclick = takeOver);
     q('[data-hs-pact]', b => b.onclick = () => pathAction(b.dataset.hsPact));
@@ -588,7 +636,7 @@
   function setOn(on){
     if (S.on === !!on) return;
     S.on = !!on;
-    if (!S.on){ closeCard(); S.drag = null; S.pathMode = null; S.hover = null; S.fog = false; }
+    if (!S.on){ closeCard(); S.drag = null; S.pathMode = null; S.hover = null; S.fog = false; modeStrip(); }
     if (S.on) render(); else drawOverlay();
   }
   // Panning and zooming move the cells under the overlay: redraw it, and refresh the "in view" lists.
