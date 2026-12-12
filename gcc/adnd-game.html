@@ -362,6 +362,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.54.1: a shift in melee allows the attack only if it is no more than 10 ft in the round (GM ruling); a longer one, still
+//          within 10 ft of every foe being fought, is the round's action.
 // v0.54.0: melee range and moving by hand (OSRIC 3.0 1.6.2, 1.6.10.5; GM, Dec 2026). T over a foe, or a right-click, marks it
 //          as the target without attacking; Attack then goes at it. Your own attack asks whether you can reach the foe
 //          (it asked whether the foe could reach you): a reach weapon strikes past a friend, nothing strikes past a foe.
@@ -716,7 +718,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.54.0';
+window.GCC_VERSION='adnd-game v0.54.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1189,7 +1191,8 @@ function draw(){
   drawLoot(z);drawFoes(z);drawParty(z);
   if(TDRAG&&TDRAG.moved&&TDRAG.cur){const w=TDRAG.w,[a,b]=w2s(w.x,w.y),[c,e]=w2s(TDRAG.cur[0],TDRAG.cur[1]),n=Math.max(Math.abs(ci(TDRAG.cur[0])-ci(w.x)),Math.abs(ci(TDRAG.cur[1])-ci(w.y))),lim=dragLimit(w),over=lim!=null&&n>lim,col=over?'#e8826a':'#e2b45c';
     ctx.save();ctx.strokeStyle=col;ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.arc(c,e,Math.max(8,z*.3),0,Math.PI*2);ctx.stroke();
-    const tx=ftOf(n)+' ft'+(over?' · '+ftOf(Math.max(0,lim))+' ft left to move':''),wd=(ctx.font='600 12px Alegreya, serif',ctx.measureText(tx).width+12);ctx.fillStyle='rgba(0,0,0,.75)';ctx.fillRect(c+12,e-22,wd,18);ctx.fillStyle=col;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(tx,c+18,e-13);ctx.restore();}
+    const far=CB&&!over&&(w===ME0?engagedFoes().length&&CB.moved+n>SHIFT:HT()&&hEngaged(w).length&&HT().moved+n>SHIFT);
+    const tx=ftOf(n)+' ft'+(over?' · '+ftOf(Math.max(0,lim))+' ft left to move':far?' · over 10 ft: no attack':''),wd=(ctx.font='600 12px Alegreya, serif',ctx.measureText(tx).width+12);ctx.fillStyle='rgba(0,0,0,.75)';ctx.fillRect(c+12,e-22,wd,18);ctx.fillStyle=col;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(tx,c+18,e-13);ctx.restore();}
   // path + token
   if(path.length){ctx.strokeStyle='rgba(226,180,92,.55)';ctx.lineWidth=2;ctx.setLineDash([3,5]);ctx.beginPath();const [a,b]=w2s(tok.x,tok.y);ctx.moveTo(a,b);path.forEach(p=>{const [X,Y]=w2s(cc(p[0]),cc(p[1]));ctx.lineTo(X,Y);});ctx.stroke();ctx.setLineDash([]);}
   const [TX,TY]=w2s(...drawPos(ME0)),tr=Math.max(10,z*.33);
@@ -2842,6 +2845,7 @@ function moveBudget(){return CB.cap!=null?CB.cap:fullSq();}
 // no blows between you this round, 1.6.2.2). In melee: a shift to any square that keeps you within 10 ft of every foe you are
 // fighting, after which you may still attack; leaving that range is flight (1.6.2.3). A declared melee attack, charge or
 // closing lets you move the token yourself.
+const SHIFT=3;                                                   // spaces: a shift of up to 10 ft still allows the attack (GM ruling, Dec 2026)
 const meleeDecl=w=>{const x=declOf(w);return !!x&&(x.k==='attack'||x.k==='charge'||x.k==='close');};
 function combatMoveTo(tx,ty){
   if(!CB||CB.phase!=='pc'){toast('Wait for your turn.');return;}
@@ -2858,6 +2862,7 @@ function combatMoveTo(tx,ty){
   const ft=ftOf(go.length);CB.moved+=go.length;CB.phase='moving';barState();
   animateTo(go,()=>{if(!CB)return;const eng=engagedFoes();
     if(eng0.length){const nw=eng.filter(f=>!eng0.includes(f));nw.forEach(f=>{CB.noAtkOnPc.add(f);CB.pcNoAtk.add(f);});
+      if(CB.moved>SHIFT){logl('You shift '+ft+' ft, staying in the melee — more than 10 ft this round, so no attack.');afterPlayer();return;}
       logl('You shift '+ft+' ft, staying in the melee.'+(nw.length?' That brings you within 10 ft of '+(nw.length>1?'more foes':'the '+ESC(nw[0].name.toLowerCase()))+': no blows between you this round.':''));CB.phase='pc';barState();renderTarget();draw();return;}
     if(eng.length){eng.forEach(f=>CB.noAtkOnPc.add(f));logl('You close in ('+ft+' ft). No attack this round — and they cannot strike you until next round.');afterPlayer();return;}
     logl('You move '+ft+' ft.');CB.phase='pc';barState();renderTarget();if(CB.moved>=moveBudget())afterPlayer();});
@@ -2884,7 +2889,7 @@ function attackMode(f){
   const w=curWeapon();if(w.ranged)return 'shoot';if(w.hurledOnly)return 'throw';
   if(canReach(ME0,f))return CB.pcNoAtk.has(f)?'blocked':'strike';
   const p=chargePlan(f);if(!p)return 'none';
-  if(engagedFoes().length)return CB.pcNoAtk.has(f)?'blocked':'shift';     // a step to a square with a clear strike, then the blow
+  if(engagedFoes().length)return CB.pcNoAtk.has(f)?'blocked':CB.moved+p.length<=SHIFT?'shift':'none';     // a step to a square with a clear strike, then the blow
   const chargeOk=CB.moved===0&&(CB.round-CB.lastCharge)>=10&&p.length<=moveBudget()*2;
   return chargeOk?'charge':'close';
 }
@@ -2909,7 +2914,7 @@ function pcAttack(f,force){
   }
   if(canReach(ME0,f)){if(CB.pcNoAtk.has(f)){toast('It closed with you this round — you can strike it next round.');return;}resolvePcAttack(f,w);afterPlayer();return;}
   const mode=force||attackMode(f);
-  if(mode==='none'){const e=engagedFoes()[0];toast('You can’t reach it from here.'+(e&&e!==f?' The '+e.name.toLowerCase()+' beside you holds you in melee.':''));return;}
+  if(mode==='none'){const e=engagedFoes()[0];if(e&&chargePlan(f)){toast('A clear blow at it is more than 10 ft of shifting away: move there by hand, with no attack this round.');return;}toast('You can’t reach it from here.'+(e&&e!==f?' The '+e.name.toLowerCase()+' beside you holds you in melee.':''));return;}
   if(mode==='blocked'){toast('It closed with you this round — you can strike it next round.');return;}
   const p=chargePlan(f);
   if(mode==='shift'){const eng0=engagedFoes();if(!p||p.length>moveBudget()-CB.moved){toast('You have no movement left to step round to it.');return;}
@@ -3598,6 +3603,7 @@ function henchMove(tx,ty){
   {const tr=crowdedBy(probe(go[go.length-1]));if(tr){toast(crowdText(tr));return;}}
   h.moved+=go.length;const ft=ftOf(go.length);CB.phase='hmoving';barState();
   animateAlly(a,go,()=>{if(!CB||HT()!==h)return;const eng=hEngaged(a),bar=f=>{CB.noAtk.add(fk(a)+'>'+fk(f));CB.noAtk.add(fk(f)+'>'+fk(a));};
+    if(eng0.length&&h.moved>SHIFT){eng.filter(f=>!eng0.includes(f)).forEach(bar);line(allyName(a)+' shifts '+ft+' ft, staying in the melee — more than 10 ft this round, so no attack.');henchEnd();return;}
     if(eng0.length){const nw=eng.filter(f=>!eng0.includes(f));nw.forEach(bar);line(allyName(a)+' shifts '+ft+' ft, staying in the melee.'+(nw.length?' No blows this round with the foe newly within 10 ft.':''));CB.phase='hench';barState();renderTarget();draw();return;}
     if(eng.length){eng.forEach(bar);line(allyName(a)+' closes in ('+ft+' ft) — no blows between them this round.');henchEnd();return;}
     line(allyName(a)+' moves '+ft+' ft.');CB.phase='hench';barState();renderTarget();if(h.moved>=hBudget())henchEnd();});
@@ -3608,7 +3614,7 @@ function henchMode(a,f){
   const h=HT(),st=aStat(a);if(st.ranged)return 'shoot';
   if(canReach(a,f))return CB.noAtk.has(fk(a)+'>'+fk(f))?'blocked':'strike';
   const p=henchPlan(a,f);if(!p)return 'none';
-  if(hEngaged(a).length)return CB.noAtk.has(fk(a)+'>'+fk(f))?'blocked':'shift';
+  if(hEngaged(a).length)return CB.noAtk.has(fk(a)+'>'+fk(f))?'blocked':h.moved+p.length<=SHIFT?'shift':'none';
   return h.moved===0&&(CB.round-(a.lastCharge??-99))>=10&&p.length<=hBudget()*2?'charge':'close';
 }
 function henchAttack(f,force){
@@ -3712,7 +3718,7 @@ function allyCloseIn(a,t,surprise){
   const order=[CB.target,t].concat(CB.foes.filter(fighting).sort((x,y)=>dist(a,x)-dist(a,y))).filter((f,i,L)=>f&&fighting(f)&&L.indexOf(f)===i);
   // already within 10 ft but with no clear blow: a step that stays in the melee, and then the blow
   {const eng0=hEngaged(a),bar=x=>{CB.noAtk.add(fk(a)+'>'+fk(x));CB.noAtk.add(fk(x)+'>'+fk(a));};
-    if(eng0.length)for(const f of order){if(CB.noAtk.has(fk(a)+'>'+fk(f)))continue;const p=henchPlan(a,f);if(!p||!p.length||p.length>full)continue;
+    if(eng0.length)for(const f of order){if(CB.noAtk.has(fk(a)+'>'+fk(f)))continue;const p=henchPlan(a,f);if(!p||!p.length||p.length>Math.min(full,SHIFT))continue;
       a.x=cc(p[p.length-1][0]);a.y=cc(p[p.length-1][1]);hEngaged(a).filter(x=>!eng0.includes(x)).forEach(bar);line(allyName(a)+' steps '+ftOf(p.length)+' ft to get a clear blow.');
       if(canReach(a,f)&&!CB.noAtk.has(fk(a)+'>'+fk(f)))allyStrike(a,f);return;}}
   let route=null,T=t;for(const f of order){const p=strikePath(ci(a.x),ci(a.y),probe,f,avoid);if(p&&p.length){route=p;T=f;break;}}
