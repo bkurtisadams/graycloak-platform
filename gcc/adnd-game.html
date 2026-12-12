@@ -362,6 +362,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.57.0: targets and five fixes from the Dec 2026 combat audit. A target named in a declaration is the target (GM): the
+//          attack goes at it while it stands and can be attacked, and marking a foe while declaring names it for your own
+//          plan. The targeted token wears corner brackets. Fleeing draws the +4 blow only from foes that can reach you
+//          (1.6.2.3). A thrown weapon goes with movement, for you and a commanded henchman (1.6.2.2, 1.6.2.6). No charge at
+//          the maximum load (1.6.2.1). A move never ends on an occupied square. Dropping a dragged token only moves it.
 // v0.56.0: experience is shown by class. A multi-class character's sheet, top bar, lobby card and training window added the
 //          classes' experience together and set it against the first class's next level; each class now has its own figure.
 //          The character window gains a Level tab: experience and next level by class, level limits, what is ready to
@@ -726,7 +731,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.56.0';
+window.GCC_VERSION='adnd-game v0.57.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1218,6 +1223,7 @@ function draw(){
   PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
   if(SC==='dungeon'&&window.ADNDTraps)ADNDTraps.drawTraps(ctx,z);
   drawLoot(z);drawFoes(z);drawParty(z);
+  if(!CB&&TGTID){const tw=tgtW();if(tw){const [a,b]=w2s(tw.x,tw.y);tgtBrackets(a,b,Math.max(12,z*.42),'#7fc4c0');}}
   if(TDRAG&&TDRAG.moved&&TDRAG.cur){const w=TDRAG.w,[a,b]=w2s(w.x,w.y),[c,e]=w2s(TDRAG.cur[0],TDRAG.cur[1]),n=Math.max(Math.abs(ci(TDRAG.cur[0])-ci(w.x)),Math.abs(ci(TDRAG.cur[1])-ci(w.y))),lim=dragLimit(w),over=lim!=null&&n>lim,col=over?'#e8826a':'#e2b45c';
     ctx.save();ctx.strokeStyle=col;ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.arc(c,e,Math.max(8,z*.3),0,Math.PI*2);ctx.stroke();
     const far=CB&&!over&&(w===ME0?engagedFoes().length&&CB.moved+n>SHIFT:HT()&&hEngaged(w).length&&HT().moved+n>SHIFT);
@@ -1600,11 +1606,16 @@ cv.addEventListener('mousedown',e=>{if(e.button===2){drag={x:e.clientX,y:e.clien
     if(w&&(CB?w===actorNow()&&(CB.phase==='pc'||CB.phase==='hench'):w===ME0||(aHp(w)>0&&!w.carried)))TDRAG={w,x:e.clientX,y:e.clientY,moved:false,cur:null};}});
 // Dragging a token: yours, or the companion whose turn you are playing. The ruler shows how far, red past what is left to move.
 let TDRAG=null,DRAG_CLICK=false;
+// the targeted token wears four corner brackets
+function tgtBrackets(X,Y,R,col){const L=Math.max(5,R*.5);ctx.save();ctx.lineCap='square';
+  [['rgba(0,0,0,.7)',5],[col,2.5]].forEach(([c,w])=>{ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();
+    [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([sx,sy])=>{const x=X+sx*R,y=Y+sy*R;ctx.moveTo(x-sx*L,y);ctx.lineTo(x,y);ctx.lineTo(x,y-sy*L);});ctx.stroke();});
+  ctx.restore();}
 function dragLimit(w){if(!CB)return null;return w===ME0?moveBudget()-CB.moved:HT()?hBudget()-HT().moved:null;}
 window.addEventListener('mousemove',e=>{if(!TDRAG)return;if(Math.abs(e.clientX-TDRAG.x)+Math.abs(e.clientY-TDRAG.y)>6)TDRAG.moved=true;if(!TDRAG.moved)return;const r=cv.getBoundingClientRect();TDRAG.cur=s2w(e.clientX-r.left,e.clientY-r.top);draw();});
 window.addEventListener('mouseup',e=>{const d=TDRAG;if(!d||e.button!==0)return;TDRAG=null;if(!d.moved||!d.cur){draw();return;}DRAG_CLICK=true;setTimeout(()=>{DRAG_CLICK=false;},0);
   const [x,y]=d.cur;draw();if(ci(x)===ci(d.w.x)&&ci(y)===ci(d.w.y))return;
-  if(CB){if(d.w===actorNow())combatClick(x,y);return;}
+  if(CB){if(d.w!==actorNow())return;if(foeAt(x,y)||whoAt(x,y)){toast('Drop on open ground to move. Click a foe to attack it.');return;}if(d.w===ME0)combatMoveTo(x,y);else henchMove(x,y);return;}
   if(d.w===ME0)walkTo(x,y);else sendTo(d.w,x,y);});
 cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();HOVER=s2w(e.clientX-r.left,e.clientY-r.top);});
 window.addEventListener('mousemove',e=>{if(!drag)return;if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)drag.moved=true;else return;const z=PX*cam.z;cam.x=drag.cx-(e.clientX-drag.x)/z;cam.y=drag.cy-(e.clientY-drag.y)/z;draw();});
@@ -1901,7 +1912,7 @@ function drawFoes(z){
     ctx.save();
     if(f.surrendered&&!f.dead){ctx.globalAlpha=.85;ctx.fillStyle='#3d3328';ctx.strokeStyle='#efe6c6';ctx.lineWidth=2;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#efe6c6';ctx.font='700 '+Math.round(Math.max(10,r*.8))+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(f.name.charAt(0),X,Y+1);ctx.restore();return;}
     if(f.dead||f.fled){if(f.fled){ctx.restore();return;}ctx.globalAlpha=.7;ctx.fillStyle='#231d19';ctx.strokeStyle='#5b4a40';ctx.lineWidth=2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#8a7a6e';ctx.font='700 '+Math.round(r)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('✕',X,Y+1);ctx.restore();return;}
-    if(tg){ctx.fillStyle='rgba(232,85,63,.35)';ctx.beginPath();ctx.arc(X,Y,r+5,0,Math.PI*2);ctx.fill();}
+    if(tg)tgtBrackets(X,Y,r+6,'#ffb347');
     ctx.fillStyle='#5a2a20';ctx.strokeStyle=tg?'#e8553f':'#b0503f';ctx.lineWidth=tg?3:2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
     ctx.fillStyle='#ffd9cf';ctx.font='700 '+Math.round(Math.max(10,r*.8))+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(f.name.charAt(0),X,Y+1);
     if(f.asleep||f.turned||f.prone){ctx.font='700 11px Alegreya, serif';const tx=f.asleep?'z z':f.turned?'turned':'down',tw=ctx.measureText(tx).width+8;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-tw/2,Y-r-16,tw,14);ctx.fillStyle=f.asleep?'#bcd0f0':'#efe6c6';ctx.fillText(tx,X,Y-r-9);}
@@ -2373,9 +2384,16 @@ function foePlansBanner(){
   return '<div style="display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--brd2);border-radius:3px;padding:9px 12px;margin:6px 0"><span style="color:var(--foe)">'+LOCK_SVG+'</span><span style="font-size:14px;line-height:1.35;white-space:normal"><b>'+(n>1?'The '+ESC(String(CB.group.name).toLowerCase())+' have settled what they will do.':'Your foe has settled what it will do.')+'</b> <span style="color:var(--tx2)">'+(NUM_W[n]||n)+' plan'+(n>1?'s':'')+', made before yours and fixed at the roll as yours are.</span></span></div>';
 }
 // what the declaration lets its maker do to this foe: {} to go on, {no} with the reason, {force} with the way of it
+// The target named in a declaration is the target (GM, Dec 2026) for as long as it stands and can be attacked from here;
+// if it falls, flees or cannot be got at, the declared action may go at another.
+function boundTgt(w){const x=declOf(w),t=x&&x.tgt;if(!t||!DK_ATK.has(x.k)||t.gid==null||!fighting(t))return null;const you=w===ME0;
+  const rg=x.k==='missile'||(you?(curWeapon().ranged||curWeapon().hurledOnly):!!aStat(w).ranged);
+  if(rg)return canSee(t.x,t.y)?t:null;
+  try{return (you?attackMode(t):HT()&&HT().a===w?henchMode(w,t):'strike')==='none'?null:t;}catch(e){return t;}}
 function attackGate(w,f,force){
   const x=declOf(w);if(!x)return {};const you=w===ME0,n=you?'You':aFirst(w);
   if(!DK_ATK.has(x.k))return {no:declBlock(w)};
+  {const b=boundTgt(w);if(b&&f!==b)return {no:n+' named the '+b.name.toLowerCase()+' as '+(you?'your':w.sex==='female'?'her':'his')+' target this round.'};}
   const rg=you?(curWeapon().ranged||curWeapon().hurledOnly):!!aStat(w).ranged,mode=rg?'shoot':you?attackMode(f):henchMode(w,f);
   if(x.k==='missile'){if(rg||force==='throw')return {};if(canThrowAt(w,f))return {force:'throw'};return {no:n+' declared a missile attack and '+(you?'have':'has')+' nothing to shoot or throw at it. Switch weapon.'};}
   if(force==='throw')return {no:n+' did not declare a missile attack.'};
@@ -2516,6 +2534,7 @@ function playerTurn(surprise){
   if(casting(ME0)){logl('You are still casting.');const go=CB.after;CB.after=null;go&&setTimeout(go,150);return;}
   if(!surprise)altCheck(ME0);
   CB.phase='pc';LOOKID=null;CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
+  {const b=boundTgt(ME0);if(b)CB.target=b;}
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();
   $('hint').textContent=declHint(declOf(ME0));
 }
@@ -2875,7 +2894,8 @@ function moveBudget(){return CB.cap!=null?CB.cap:fullSq();}
 // fighting, after which you may still attack; leaving that range is flight (1.6.2.3). A declared melee attack, charge or
 // closing lets you move the token yourself.
 const SHIFT=3;                                                   // spaces: a shift of up to 10 ft still allows the attack (GM ruling, Dec 2026)
-const meleeDecl=w=>{const x=declOf(w);return !!x&&(x.k==='attack'||x.k==='charge'||x.k==='close');};
+const meleeDecl=w=>{const x=declOf(w);if(!x)return false;if(x.k==='attack'||x.k==='charge'||x.k==='close')return true;
+  return x.k==='missile'&&!(w===ME0?curWeapon().ranged:!!aStat(w).ranged);};     // a hurled weapon goes with movement (1.6.2.6); a bow or crossbow does not
 function combatMoveTo(tx,ty){
   if(!CB||CB.phase!=='pc'){toast('Wait for your turn.');return;}
   if(moveBlocked(ME0)&&!meleeDecl(ME0)){toast(declBlock(ME0));return;}
@@ -2887,6 +2907,7 @@ function combatMoveTo(tx,ty){
     if(k===0){toast('That takes you out of the melee. Stay within 10 ft of the foes you are fighting, or Flee (6) — they strike at +4 if you run.');return;}
     if(k>0)go=go.slice(0,k);}
   else{const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&inMelee(f,pcProbe(c))));if(k>=0)go=go.slice(0,k+1);}       // stepping into 10 ft of a foe ends your move
+  while(go.length&&occupiedByFoe(go[go.length-1][0],go[go.length-1][1]))go.pop();if(!go.length){toast('Someone is standing there.');return;}
   {const tr=crowdedBy(pcProbe(go[go.length-1]));if(tr){toast(crowdText(tr));return;}}
   const ft=ftOf(go.length);CB.moved+=go.length;CB.phase='moving';barState();
   animateTo(go,()=>{if(!CB)return;const eng=engagedFoes();
@@ -2919,7 +2940,7 @@ function attackMode(f){
   if(canReach(ME0,f))return CB.pcNoAtk.has(f)?'blocked':'strike';
   const p=chargePlan(f);if(!p)return 'none';
   if(engagedFoes().length)return CB.pcNoAtk.has(f)?'blocked':CB.moved+p.length<=SHIFT?'shift':'none';     // a step to a square with a clear strike, then the blow
-  const chargeOk=CB.moved===0&&(CB.round-CB.lastCharge)>=10&&p.length<=moveBudget()*2;
+  const chargeOk=CB.moved===0&&(CB.round-CB.lastCharge)>=10&&p.length<=moveBudget()*2&&!/maximum|overloaded/.test(loadInfo().cat);   // none at the maximum load (1.6.2.1)
   return chargeOk?'charge':'close';
 }
 function pcAttack(f,force){
@@ -3077,8 +3098,9 @@ function pcFlee(){
   if(!CB||CB.phase!=='pc')return;
   if(casting(ME0)){toast('You cannot move while casting.');return;}
   const budget=moveBudget()-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
-  const eng=engagedFoes();
-  if(eng.length){sys('You turn and run — every foe within 10 ft strikes at +4'+(parryOf(ME0)?' (you parry as you go)':'')+'.');
+  const near=engagedFoes(),eng=near.filter(f=>canReach(f,ME0));       // screened by the front rank, a foe gets no blow (1.6.2.3)
+  if(near.length&&!eng.length)sys('You turn and run. No foe can reach you as you go.');
+  if(eng.length){sys('You turn and run — every foe that can reach you strikes at +4'+(parryOf(ME0)?' (you parry as you go)':'')+'.');
     CB.parry=CB.parry||parryOf(ME0)>0;eng.forEach(f=>foeAttack(f,{flee:true}));if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
   const fx=ci(tok.x),fy=ci(tok.y);let best=null,bs=-1;
   for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||occupiedByFoe(cx,cy))continue;
@@ -3573,7 +3595,10 @@ function henchThrow(f){
   {const b=shotBlocked(a,f);if(b){toast(blockedText(b));return;}}
   const n=Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(a.ch,w.name)),W={name:w.name,dmg:w.dmg,dmgL:w.dmgL,range:w.thrown.inc,magic:w.magic,spec:w.spec||0};
   for(let k=0;k<n&&CB&&fighting(f);k++){takeThrown(a.ch,w.name);allyShot(a,f,W,true);}
-  saveRet();henchEnd();
+  saveRet();if(!CB||HT()!==h)return;
+  if(h.moved||!CB.foes.some(fighting)){henchEnd();return;}
+  h.threw=true;CB.phase='hench';if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(fighting));renderTarget();barState();draw();
+  $('hint').textContent=aFirst(a)+' has thrown · click the ground to move or close in · Space ends the turn';
 }
 // a member's turn, on your side's segment
 function alliesAct(surprise,done,list){
@@ -3591,7 +3616,7 @@ const HT=()=>CB&&CB.hturn;
 function henchTurn(a,surprise,done){
   if(casting(a)){line(allyName(a)+' is still casting.');done();return;}
   if(!surprise)altCheck(a);
-  CB.hturn={a,surprise,done,moved:0};CB.phase='hench';LOOKID=null;
+  CB.hturn={a,surprise,done,moved:0};CB.phase='hench';LOOKID=null;{const b=boundTgt(a);if(b)CB.target=b;}
   if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(f=>fighting(f)&&canSee(f.x,f.y)))||nearestFoe();
   follow=false;cam.x=a.x;cam.y=a.y;
   $('hint').textContent=aFirst(a)+'’s turn · click a foe to attack · click a square to move · Space holds';
@@ -3629,6 +3654,7 @@ function henchMove(tx,ty){
     if(k===0){toast('That takes '+aFirst(a)+' out of the melee. Stay within 10 ft of the foes being fought, or Fall back (6) — they strike at +4.');return;}
     if(k>0)go=go.slice(0,k);}
   else{const k=go.findIndex(c=>CB.foes.some(f=>fighting(f)&&inMelee(f,probe(c))));if(k>=0)go=go.slice(0,k+1);}   // coming within 10 ft of a foe ends the move
+  while(go.length&&bodyAt(go[go.length-1][0],go[go.length-1][1],[a],'party'))go.pop();if(!go.length){toast('Someone is standing there.');return;}
   {const tr=crowdedBy(probe(go[go.length-1]));if(tr){toast(crowdText(tr));return;}}
   h.moved+=go.length;const ft=ftOf(go.length);CB.phase='hmoving';barState();
   animateAlly(a,go,()=>{if(!CB||HT()!==h)return;const eng=hEngaged(a),bar=f=>{CB.noAtk.add(fk(a)+'>'+fk(f));CB.noAtk.add(fk(f)+'>'+fk(a));};
@@ -3648,6 +3674,7 @@ function henchMode(a,f){
 }
 function henchAttack(f,force){
   const h=HT();if(!h||CB.phase!=='hench')return;const a=h.a;f=f||CB.target;if(!f||!fighting(f)){toast('Pick a foe — click one on the map.');return;}
+  if(h.threw){toast(aFirst(a)+' has thrown this round. Click the ground to move, or end the turn.');return;}
   {const g=attackGate(a,f,force);if(g.no){toast(g.no);return;}if(g.force)force=g.force;}
   if(force==='throw'){henchThrow(f);return;}
   const st=aStat(a);
@@ -5658,7 +5685,11 @@ function drawStays(z){
 }
 // ── who acts, and on whom (outside a fight) ──
 let SELID='pc',TGTID=null,TGT_PICK=false,HOVER=null;
-function markFoe(f){if(!CB||!f||!fighting(f))return;CB.target=f;renderTarget();draw();toast('Target: '+f.name+'. Attack (1) goes at it.');if(CB.phase==='declare')declWin();}
+function markFoe(f){if(!CB||!f||!fighting(f))return;
+  if(CB.phase==='pc'||CB.phase==='hench'){const w=actorNow(),b=w?boundTgt(w):null;if(b&&b!==f){CB.target=b;renderTarget();draw();toast((w===ME0?'You':aFirst(w))+' named the '+b.name.toLowerCase()+' as the target this round.');return;}}
+  CB.target=f;
+  if(CB.phase==='declare'){const x=declOf(ME0);if(x&&(DK_ATK.has(x.k)||(x.k==='cast'&&x.I&&x.I.impl&&x.I.impl.aim==='foe')))x.tgt=f;}   // marking a foe names it for your own plan
+  renderTarget();draw();toast('Target: '+f.name+'.'+(CB.phase==='declare'?'':' Attack (1) goes at it.'));if(CB.phase==='declare'){declWin();hud();}}
 function whoById(id){return id==='pc'?ME0:party().find(m=>String(m.id)===String(id))||null;}
 function selW(){return whoById(SELID)||ME0;}
 function tgtW(){return TGTID?whoById(TGTID):null;}
