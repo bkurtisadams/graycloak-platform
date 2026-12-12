@@ -226,6 +226,13 @@
   body.subhex-local:not(.wm-scan) .landmark-label.lk-village,
   body.subhex-local:not(.wm-scan) .landmark-label.lk-castle { font-size:calc(13px * var(--iz, 1)); }
   body.subhex-local .landmark-mark, body.subhex-local .landmark-port, body.subhex-local .landmark-water { transform-box:fill-box; transform-origin:center; scale:calc(2.4 * var(--iz, 1)); }
+  /* v1.37.1: at 3 miles a river is drawn to the ground it crosses (--sr = a subhex's radius): a great river about a third of a hex across, a river a sixth, a stream a tenth. */
+  body.subhex-local:not(.wm-scan) .path-river[data-tier="great_river"] { stroke-width:max(calc(var(--sr, 3) * .62), calc(3px * var(--iz, 1))); }
+  body.subhex-local:not(.wm-scan) .path-river[data-tier="river"] { stroke-width:max(calc(var(--sr, 3) * .34), calc(2.2px * var(--iz, 1))); }
+  body.subhex-local:not(.wm-scan) .path-river[data-tier="stream"] { stroke-width:max(calc(var(--sr, 3) * .14), calc(1.4px * var(--iz, 1))); }
+  body.subhex-local:not(.wm-scan) .path-river-casing[data-tier="great_river"] { stroke-width:max(calc(var(--sr, 3) * .62 + 2px * var(--iz, 1)), calc(5px * var(--iz, 1))); }
+  body.subhex-local:not(.wm-scan) .path-river-casing[data-tier="river"] { stroke-width:max(calc(var(--sr, 3) * .34 + 2px * var(--iz, 1)), calc(4px * var(--iz, 1))); }
+  body.subhex-local:not(.wm-scan) .path-river-casing[data-tier="stream"] { stroke-width:max(calc(var(--sr, 3) * .14 + 2px * var(--iz, 1)), calc(3px * var(--iz, 1))); }
   body.subhex-local:not(.wm-scan) .path-road { stroke-width:calc(2.6px * var(--iz, 1)); }
   body.subhex-local:not(.wm-scan) .path-track { stroke-width:calc(2.4px * var(--iz, 1)); stroke-dasharray:calc(7.5px * var(--iz, 1)) calc(5px * var(--iz, 1)); }
   body.subhex-local #world-names { opacity:.3; }
@@ -2813,6 +2820,8 @@ function buildSubhexLayer(){
 function setSubhexLocal(on){
   document.body.classList.toggle('subhex-local', !!on);
   if (on) document.body.style.setProperty('--iz', (1 / Math.max(.5, state.zoom)).toFixed(4));
+  const SD = window.GCCSubhexData;
+  if (on && SD && SD.SUB_R){ const a = mapToStage(0, 0), b = mapToStage(SD.SUB_R, 0); document.body.style.setProperty('--sr', Math.hypot(b.x - a.x, b.y - a.y).toFixed(4)); }
 }
 // The zoom that fits a day's march (the reach by nightfall, plus a margin) in the map window.
 function localFitZoom(){
@@ -4410,13 +4419,15 @@ function buildPathOverlay(){
     if (name) path.dataset.name = name;
     g.appendChild(path);
   };
-  const addRiver = (d, w, name) => {
+  const addRiver = (d, w, name, tier) => {
     const casing = document.createElementNS(ns, 'path');
     casing.setAttribute('d', d);
     casing.setAttribute('class', 'path-river-casing');
     casing.setAttribute('stroke-width', (w + 1.6).toFixed(1));
+    casing.dataset.tier = tier || 'river';
     g.appendChild(casing);
     addPath(d, 'path-river', w, name);
+    g.lastChild.dataset.tier = tier || 'river';
   };
   // Subhex lakes first, under everything else.
   for (const lake of sub.lakes){
@@ -4469,7 +4480,7 @@ function buildPathOverlay(){
         const pts = meander(run.map(c => mapToStage(c.x, c.y)), 6.5);
         // v1.23.0: which subhexes the drawn river runs through, so the Map Editor can pick it at 3 miles.
         if (window.GCCSubhexData && GCCSubhexData.svgToAxial){ try { cellsAlong(pts).forEach(c => { const k = c.Q + ',' + c.R; if (!riversLaid.has(k)) riversLaid.set(k, name); }); } catch (e) {} }
-        addRiver(smoothPathD(pts), w, name);
+        addRiver(smoothPathD(pts), w, name, info.type);
       }
     } else if (!sub.authored(chain[0].col, chain[0].row, 'river')){
       // Single-hex river — render as a small disc so it's visible.
@@ -4485,7 +4496,7 @@ function buildPathOverlay(){
   worldRiverAt = riversLaid;
   for (const p of sub.paths.filter(p => p.kind === 'river')){
     const w = p.tier === 'great_river' ? 3.4 : p.tier === 'stream' ? 1.5 : 2.4;
-    addRiver(smoothPathD(p.pts), w, p.name);
+    addRiver(smoothPathD(p.pts), w, p.name, p.tier);
   }
   // Crossings (Phase B). Each is rendered at the midpoint between the
   // two hex centers it sits on, rotated so its long axis is parallel
@@ -7373,7 +7384,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.37.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.37.1';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
