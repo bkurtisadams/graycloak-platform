@@ -45,11 +45,10 @@ Scenario tests for each rule live in `gcc/tests/scenarios.py`; a rule without a 
 | Melee needs the foe within **10 ft** and a clear strike. A longer weapon strikes past allies, never past an enemy. | 1.6.10.5 | ✓ |
 | A figure may **shift and still attack** if its total move is ≤ **10 ft** (3 squares). More ends the turn with no attack. | ruling | ✓ |
 | From farther than 10 ft a melee attack needs a **charge**; the charge roll and bonus show on the Attack button. | 1.6.2 | ✓ |
-| **Set against a charge:** a spear, javelin, lance (dismounted), pole arm or trident may be declared set (braced). A set weapon cannot attack unless an opponent charges; it then strikes before the charger, and doubles damage on a hit. A charge is any attack that moves and attacks, leaping included. | 1.6.2.10 | ○ |
-| A **longer weapon** that is not set, meeting a charge, also strikes first for double damage; this is its one attack for the round. | ruling (1.6.2.1) | ○ |
-| **Fleeing** draws a +4 blow only from foes that can reach the fleer; behind a friend, none. | 1.6.2 | ✓ |
-| **Throwing or shooting** is not melee; the figure may still move afterwards. | ruling | ✓ |
-| No charge at maximum or overloaded encumbrance. A move may not end on an occupied square. | ruling | ○ |
+| **Charge:** moves at twice the normal rate, ends within 10 ft, +2 to hit, once per 10 rounds; not at maximum encumbrance. | 1.6.2.1 | ✓ except the encumbrance and 10-round limits ○ |
+| **Longer weapon** meeting a charge strikes first (unless surprised or already acted); the charger loses its Dexterity bonus to AC against it (no bonus: −1 AC). No extra damage. That strike is the defender's attack for the round. | 1.6.2.1 | ✓ |
+| **Set against a charge:** a spear, javelin, lance (dismounted), pole arm or trident may be declared set. It cannot attack unless an opponent charges; it then strikes before the charger and **doubles damage** on a hit. A charge is any attack that moves and attacks, leaping included. | 1.6.2.10 | ✓ |
+| A move may not end on an occupied square. | ruling | ○ |
 | Weapon specialisation attack rates follow Table 1.3.13a; double specialisation is on; multi-class fighters specialise by fighter level. | 1.3.13 | ✓ |
 
 ## Decisions Kurt has made that this spec rests on
@@ -63,5 +62,6 @@ Scenario tests for each rule live in `gcc/tests/scenarios.py`; a rule without a 
 - Dual-classing (1.3.12): what counts as "that adventure" for forfeiting XP. Not built.
 - Henchman-side targeting, Act now and throwing have not been played in a browser; no scenario yet.
 - Right-click marking and the faint brackets for others' targets have no scenario yet.
-- Set against a charge: the rules say the weapon is set immediately, in segment 1; check the code does that, and whether a monster's leaping attack counts as a charge. Neither has a scenario.
+- Set against a charge: the rule sets the weapon immediately, in segment 1; check the code does that, and whether a monster's leaping attack counts as a charge.
+- Mounted lance charge (double damage rolled, no other modifier doubled): not built; waits on mounts.
 - Conditions (stunned, held, invisible): no shared module yet. Each effect is checked where it is used; build the shared module before spells.

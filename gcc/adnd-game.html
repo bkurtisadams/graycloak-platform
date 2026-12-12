@@ -363,6 +363,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.58.1: a longer weapon meeting a charge strikes first but no longer doubles damage (1.6.2.1); only a set weapon does (1.6.2.10).
 // v0.58.0: fight controls (GM-approved sketch, Dec 2026). A click on a foe marks it and never attacks; a click on a friend
 //          looks and never hands over control (Act now on the tracker row does). Each character keeps a target of his own,
 //          shown on his tracker row, with faint brackets for the others' targets; Esc clears a mark. Foes of one kind are
@@ -418,13 +419,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 //          struck at, or else the first to come at it; a blow from directly behind is +2 and takes away the shield and a
 //          Dexterity bonus (shield spell included), for both sides, melee and missiles. Foes set spears and the like against
 //          a charge (1.6.2.10) when one of you could charge them and they cannot charge first; a set or longer weapon
-//          meeting your charge or a henchman's strikes first for double damage (GM ruling). A lone creature checks morale
+//          meeting your charge or a henchman's strikes first (1.6.2.1), a set one for double damage (1.6.2.10). A lone creature checks morale
 //          at half and at three quarters of its hit points gone (1.6.8 leaves the timing to the GM).
 // v0.50.0: fixes from the OSRIC 3.0 combat audit and the GM's rulings on it. A thrown weapon gets the Strength bonus to hit
 //          (PG Table 1.1.2a). Turning: one attempt against a group whatever it does, and no XP for undead it destroys
 //          (1.6.5). Shield: AC 2 vs hurled, 3 vs propelled, 4 vs all else, a Dexterity bonus still counting, nothing vs
 //          the rear. Int 0 monsters save on GMG Table 2.1.3b. GM rulings: a Dexterity penalty only lengthens surprise a
-//          side already has; a longer weapon meeting a charge strikes first for double damage, as that figure's attack
+//          side already has; a longer weapon meeting a charge strikes first, as that figure's attack
 //          (henchmen and hirelings too); a multiclass fighter's extras go by his fighter level; a morale failure of up to
 //          50 runs, but a group that is cornered or that every foe on his feet outpaces surrenders instead.
 // v0.49.1: three things seen in played fights. A contingent parry by one with no Strength bonus says it takes nothing off
@@ -738,7 +739,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.58.0';
+window.GCC_VERSION='adnd-game v0.58.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2700,15 +2701,15 @@ function foePlan(f){
 function chargeThreat(f){return partyTargets().some(t=>{if(canReach(f,t)||canReach(t,f))return false;
   if(t===ME0){if(CB.round-CB.lastCharge<10||curWeapon().ranged||curWeapon().hurledOnly)return false;const p=chargePlan(f);return !!p&&p.length<=fullSq()*2;}
   if(!commanded(t)||(CB.round-(t.lastCharge??-99))<10||aStat(t).ranged)return false;const p=henchPlan(t,f);return !!p&&p.length<=aBudget(t)*2;});}
-// a foe meeting a charge: a set weapon strikes first for double damage (1.6.2.10), and so does a longer one (1.6.2.1, GM
-// ruling); either is its attack this round. A set weapon strikes even when its owner has had its turn.
+// a foe meeting a charge: a set weapon strikes first for double damage (1.6.2.10); a longer one strikes first (1.6.2.1)
+// without extra damage; either is its attack this round. A set weapon strikes even when its owner has had its turn.
 function foeMeetsCharge(f,t){
   if(!CB||!fighting(f)||f.routing||f.asleep||f.prone||(CB.inSurprise&&CB.sseg<=CB.sur.foe))return false;
   const sx=CB.sets&&CB.sets.get(f),fw=foeWeapon(f),tw=t===ME0?pcWeaponDef():meleeDefOf(t),set=!!sx&&sx.round===CB.round&&!sx.used&&hasReach(f),longer=!set&&!!fw&&(fw.length||0)>((tw&&tw.length)||0)&&!CB.acted.has(f);
   if(!set&&!longer)return false;
   if(set)sx.used=true;CB.acted.add(f);
-  sys('The '+ESC(f.name.toLowerCase())+'’s '+ESC(fw.name.toLowerCase())+(set?' is set against the charge':' is longer')+' — it strikes first, for double damage if it hits.');
-  if(t===ME0)foeAttack(f,{pcCharging:true,set,dbl:longer});else foeHitAlly(f,t,{aCharging:true,set,dbl:longer});
+  sys('The '+ESC(f.name.toLowerCase())+'’s '+ESC(fw.name.toLowerCase())+(set?' is set against the charge — it strikes first, for double damage if it hits.':' is longer — it strikes first.'));
+  if(t===ME0)foeAttack(f,{pcCharging:true,set});else foeHitAlly(f,t,{aCharging:true,set});
   return true;
 }
 function planFoes(){if(!CB)return;CB.foeNow=null;CB.foes.forEach(f=>{f.did=null;if(fighting(f)){f.plan=foePlan(f);f.planRound=CB.round;if(f.plan.k==='set')(CB.sets=CB.sets||new Map()).set(f,{round:CB.round,used:false});}else f.plan=null;});}
@@ -2723,12 +2724,12 @@ function foeChargeTo(f,t,c,note){
   if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
     const sd=declOf(ME0);
     if(sd&&sd.k==='set'&&!sd.used&&!CB.pcOut&&curHp()>0&&hasReach(ME0)){sd.used=true;sys('Your '+ESC(curWeapon().name.toLowerCase())+' is set against the charge — you strike first, for double damage.');resolvePcAttack(f,curWeapon(),{free:true,set:true});if(!fighting(f))return;}
-    else if((!sd||sd.k==='attack')&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first, for double damage if it hits. That is your attack this round.');resolvePcAttack(f,curWeapon(),{free:true,dbl:true});CB.pcDone=true;if(!fighting(f))return;}
+    else if((!sd||sd.k==='attack')&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first. That is your attack this round.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
     foeAttack(f,{charge:true});}
   else{const sd=declOf(t);if(sd&&sd.k==='set'&&!sd.used&&allyUp(t)&&hasReach(t)){sd.used=true;sys(ESC(aFirst(t))+'’s '+ESC(hWeapon(t).name.toLowerCase())+' is set against the charge — '+ESC(aFirst(t))+' strikes first, for double damage.');allyStrike(t,f,{set:true});if(!fighting(f))return;}
     else if((!sd||sd.k==='attack')&&allyUp(t)&&!(CB.went&&CB.went.has(t))&&!(CB.inSurprise&&CB.sseg<=surOf(t))&&((meleeDefOf(t)||{}).length||0)>((foeWeapon(f)||{}).length||0)){
-      sys(ESC(aFirst(t))+'’s weapon is longer — '+ESC(aFirst(t))+' strikes first, for double damage if it hits, and that is '+ESC(aFirst(t))+'’s attack this round.');
-      allyStrike(t,f,{dbl:true});if(CB.went)CB.went.add(t);if(!fighting(f))return;}
+      sys(ESC(aFirst(t))+'’s weapon is longer — '+ESC(aFirst(t))+' strikes first, and that is '+ESC(aFirst(t))+'’s attack this round.');
+      allyStrike(t,f,{});if(CB.went)CB.went.add(t);if(!fighting(f))return;}
     foeHitAlly(f,t,{charge:true});}
 }
 // up to a full move toward a target, ending as it comes within reach: no blow either way this round. pre: the words that
@@ -2857,7 +2858,7 @@ function pcAC(opt){
 function unhelmed(){return false;}
 function foeAttack(f,o){
   o=o||{};if(CB)CB.striker=f.name;
-  const rr=!!CB&&(o.rear||!o.flee&&behind(f,ME0)),x2=o.set||o.dbl?2:1;if(CB){faceTo(f,ME0);faceTo(ME0,f,true);}
+  const rr=!!CB&&(o.rear||!o.flee&&behind(f,ME0)),x2=o.set?2:1;if(CB){faceTo(f,ME0);faceTo(ME0,f,true);}
   (x2>1?f.M.attacks.slice(0,1):f.M.attacks).forEach(a=>{
     if(!CB||curHp()<=0||f.fled)return;
     let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:rr}),'melee',{rear:rr,noDex:o.pcCharging}),head=false;const pf=pfeMod(ME0,f);
@@ -3069,9 +3070,9 @@ function strikeOnce(f,w,o){const sp=strProf();
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.hurl?'throws at':w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
-      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],tot2=Math.max(1,base*(o.set||o.dbl?2:1)+sd+w.magic+sx+mb);
+      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],tot2=Math.max(1,base*(o.set?2:1)+sd+w.magic+sx+mb);
       f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
-      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':o.dbl?' × 2 longer weapon':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||sx||mb||o.set||o.dbl)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
+      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+((sd||w.magic||sx||mb||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);return r;
 }
@@ -3571,7 +3572,7 @@ function aSay(t){line(t);}
 // a foe's blows against one of your company
 function foeHitAlly(f,a,o){
   o=o||{};
-  const rr=!!CB&&!o.flee&&behind(f,a),x2=o.set||o.dbl?2:1;if(CB){faceTo(f,a);faceTo(a,f,true);}
+  const rr=!!CB&&!o.flee&&behind(f,a),x2=o.set?2:1;if(CB){faceTo(f,a);faceTo(a,f,true);}
   (x2>1?f.M.attacks.slice(0,1):f.M.attacks).forEach(at=>{
     if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0)+(rr?2:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0,pf=pfeMod(a,f);
     let ac=rr?aRearAC(a,st):aAC(a,st);if(o.aCharging&&!rr){const da=a.ch?+(a.ch.acDexAdj||0):0;ac=da<0?ac-da:ac+1;}   // a charger loses Dexterity to AC (or −1 AC)
@@ -3607,7 +3608,7 @@ function allyStrike(a,f,o){
   if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
   if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
   const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
-  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set||o.dbl?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=n;const slain=f.hp<=0;
+  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=n;const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
     line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');

@@ -214,3 +214,34 @@ async def weapon_specialisation_attack_rates(p):
         for r, n_ in want.items():
             assert cnt.get(r) == n_, (title, cnt, want)
     await b.close(); return errs
+
+
+CHARGE = "()=>{const c=cellOf(ME0);FEED.log=[];Math.random=()=>0.99;F0.hp=F0.hpMax=999;foeChargeTo(F0,ME0,[c[0]+1,c[1]]);}"
+DOUBLES = "()=>FEED.log.join(' ').includes('× 2')"
+
+
+@scenario
+async def set_weapon_strikes_first_for_double(p):
+    """A spear set against a charge strikes the charger first and doubles damage (1.6.2.10)."""
+    b, pg, errs = await fresh(p, SP)
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.evaluate("()=>{CB.decl[fk(ME0)]={k:'set'};}")
+    await pg.evaluate(CHARGE); await pg.wait_for_timeout(300)
+    log = await pg.evaluate(LOG)
+    assert any('set against the charge' in x for x in log), log
+    assert await pg.evaluate(DOUBLES), 'a set weapon that hit did not double damage'
+    await b.close(); return errs
+
+
+@scenario
+async def longer_weapon_strikes_first_without_double(p):
+    """A longer weapon strikes first against a charge, with no extra damage (1.6.2.1)."""
+    b, pg, errs = await fresh(p, SP)
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.evaluate("()=>{CB.decl[fk(ME0)]={k:'attack',tgt:F0};}")
+    await pg.evaluate(CHARGE); await pg.wait_for_timeout(300)
+    log = await pg.evaluate(LOG)
+    assert any('is longer' in x and 'strike first' in x for x in log), log
+    assert any('Damage' in x for x in log), 'the first strike never hit, so the test proves nothing'
+    assert not await pg.evaluate(DOUBLES), 'a longer weapon doubled damage'
+    await b.close(); return errs
