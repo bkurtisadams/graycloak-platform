@@ -1,4 +1,5 @@
-// gcc-subhex-edit.js v0.7.0 — 2026-12-12
+// gcc-subhex-edit.js v0.7.1 — 2026-12-12
+// v0.7.1: the cell card can be dragged by its title bar.
 // v0.7.0: Features — with no kind picked, a click on a cell opens its card to edit the feature's kind, name and notes (Pick shows the same); feature names are drawn on the map.
 // v0.6.0: roads and trails run into their settlements: Snap ends button, and ends within 4 cells snap when a 30-mile road is taken over, within 2 when an end is dragged.
 // v0.5.1: Paths — pressing on a path that is not selected picks it and the same drag bends it; a 30-mile road or trail is taken over when the drag starts.
@@ -490,6 +491,14 @@
     d.style.top = Math.min(r.height - (sub.feature && sub.feature.kind ? 470 : 260), Math.max(8, ev.clientY - r.top - 20)) + 'px';
     wrap.appendChild(d); S.card = d;
     d.querySelector('[data-hs-x]').onclick = closeCard;
+    d.querySelector('.hs-card-title').addEventListener('mousedown', e => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      e.preventDefault();
+      const x0 = e.clientX - d.offsetLeft, y0 = e.clientY - d.offsetTop;
+      const mv = m => { const w = wrap.getBoundingClientRect(); d.style.left = Math.max(0, Math.min(w.width - d.offsetWidth, m.clientX - x0)) + 'px'; d.style.top = Math.max(0, Math.min(w.height - 40, m.clientY - y0)) + 'px'; };
+      const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
+      window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+    });
     const setF = patch => { const cur = (SD().peekOverride(c.Q, c.R) || {}).feature || sub.feature; const f = Object.assign({}, cur, patch); for (const k of ['name', 'notes']) if (!f[k]) delete f[k]; label2('Edit feature'); SD().setSubhexOverride(c.Q, c.R, { feature: f }); };
     const fk = d.querySelector('[data-hs-fkind]'); if (fk){
       fk.onchange = e => setF({ kind: e.target.value });

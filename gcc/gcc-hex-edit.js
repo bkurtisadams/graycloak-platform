@@ -1,4 +1,5 @@
-// gcc-hex-edit.js v1.8.2 — 2026-12-12
+// gcc-hex-edit.js v1.8.3 — 2026-12-12
+// v1.8.3: clicks and presses on the 3-mile cell card are left to the card (its × and Remove feature did nothing); the card's title bar shows it can be dragged.
 // v1.8.2: cell card styles for the feature fields.
 // v1.8.1: the docked panel can be dragged by its header again (and folded with ⇥); it starts docked each time.
 // v1.8.0: Map Editor — at subhex scale the panel docks to the right edge (fold it away with ⇥), footer on two lines.
@@ -1070,6 +1071,7 @@
         font-family:'Crimson Text',serif; font-size:13px; color:#eadfc6; background:#0f0c09; border:1px solid #6b5230; border-radius:3px; padding:4px 6px; }
       .hs-cellcard { position:absolute; z-index:60; width:260px; background:rgba(20,15,10,.97); border:1px solid #8a6a3a; border-radius:4px;
         padding:9px 11px; display:flex; flex-direction:column; gap:6px; box-shadow:0 8px 24px rgba(0,0,0,.55); color:#eadfc6; }
+      .hs-cellcard .hs-card-title { cursor:move; user-select:none; }
       .hs-cellcard select { background:#1d1610; color:#f4ead2; border:1px solid #5a4630; border-radius:3px; padding:3px 6px; font-family:'Crimson Text',serif; font-size:13px; }
       .hs-cellcard .hs-lbl { font-family:'Cinzel',serif; font-size:10.5px; letter-spacing:.08em; color:#a8977a; text-transform:uppercase; margin-top:4px; }
       .hs-cellcard .hs-btn { padding:4px 10px; border:1px solid #6b5230; border-radius:3px; background:#241b12; color:#f4ead2; font-family:'Crimson Text',serif; font-size:13px; cursor:pointer; }
@@ -1785,7 +1787,7 @@
 
   // ── Map click routing ────────────────────────────────────────────────────
   function onMapClick(ev){
-    if (!state.active) return;
+    if (!state.active || ev.target.closest('.hs-cellcard')) return;
     LOG('click received at', ev.clientX, ev.clientY, 'tab=', state.activeTab);
     // Suppress map's bubble-phase click unconditionally while editor is
     // open — keeps side-panel/move-dialog from firing regardless of tab.
@@ -1995,7 +1997,7 @@
   }
 
   function onPaintMousedown(ev){
-    if (!state.active || state.activeTab !== 'paint') return;
+    if (!state.active || state.activeTab !== 'paint' || ev.target.closest('.hs-cellcard')) return;
     if (ev.button !== 0) return;
     ev.stopPropagation();
     ev.stopImmediatePropagation();
@@ -2439,7 +2441,7 @@
   }
 
   function onOutlineMousedown(ev){
-    if (!state.active || state.activeTab !== 'outline') return;
+    if (!state.active || state.activeTab !== 'outline' || ev.target.closest('.hs-cellcard')) return;
     if (state.rgMode === 'trace') return;          // trace uses click handler
     if (ev.button !== 0) return;
     if (state.rgMode === 'paint' && !state.rgSelected) return;
@@ -3062,7 +3064,7 @@
   // move it, and the line re-forms through the new hex. With a river or road selected and no trace open, dragging one
   // of its points opens the trace and reroutes in one go. A press without a drag is still a click.
   function onPathsMousedown(ev){
-    if (!state.active || state.activeTab !== 'draw' || ev.button !== 0) return;
+    if (!state.active || state.activeTab !== 'draw' || ev.button !== 0 || ev.target.closest('.hs-cellcard')) return;
     if (state.pfMode === 'crossing' || state.pfArmed || typeof GCCPaths === 'undefined') return;
     const hit = pfHexAt(ev); if (!hit) return;
     const t = state.pfTrace;
