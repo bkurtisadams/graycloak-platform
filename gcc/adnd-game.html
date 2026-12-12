@@ -362,6 +362,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.56.0: experience is shown by class. A multi-class character's sheet, top bar, lobby card and training window added the
+//          classes' experience together and set it against the first class's next level; each class now has its own figure.
+//          The character window gains a Level tab: experience and next level by class, level limits, what is ready to
+//          train, and a record of the hit points gained at each level (kept from now on in c.levelLog; the GM can edit it).
 // v0.55.0: coins and loose gear no longer need containers (GM, Dec 2026). Coins on the person are simply carried, at a tenth
 //          of a pound each, and nothing stops you leaving town, walking on, taking loot or buying for want of a pouch,
 //          sack or pack. A magic container holds coins of its own (the row's coins), moved in and out from the Gear tab;
@@ -722,7 +726,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.55.0';
+window.GCC_VERSION='adnd-game v0.56.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -859,6 +863,18 @@ function isDead(c){return c.hpCurrent!==''&&c.hpCurrent!=null&&+c.hpCurrent<=-10
 const clockKey=c=>'gcc-clock-'+c._id;
 function xpTotal(c){return (+(c.xpTotal||0))+(+(c.xpTotal2||0))+(+(c.xpTotal3||0));}
 function clsKey(c){return String(c.characterClass||'').toLowerCase().split('/')[0].trim().replace(/[\s-]+/g,'_');}
+// Experience is kept by class (xpTotal, xpTotal2, xpTotal3, in the order of the class line); each class has its own next level.
+const XP_F=['xpTotal','xpTotal2','xpTotal3'];
+const PRIME={fighter:'Strength',paladin:'Strength and Wisdom',ranger:'Strength, Intelligence and Wisdom',cleric:'Wisdom',druid:'Wisdom and Charisma','magic-user':'Intelligence',thief:'Dexterity'};
+function xpRows(c){const cl=clsList(c),t=trainedLevels(c),r=readyLevels(c),caps=levelCaps(c),st={};['str','int','wis','dex','con','cha'].forEach(a=>st[a]=+c[a]||0);
+  return cl.map((k,i)=>{const T=window.ADNDClassData&&ADNDClassData.XP_TABLE&&ADNDClassData.XP_TABLE[k.replace(/[\s-]+/g,'_')],lv=r[i]||1,xp=+(c[XP_F[i]]||0),capped=caps[i]!=null&&lv>=caps[i];
+    let bonus=false;try{bonus=ADNDChargen.classXPBonus(k,st,100)>0;}catch(e){}
+    const next=capped?0:(T&&T[lv]!=null?T[lv]:(cl.length===1?+c.xpNextLevel||0:0));
+    return {cls:k,name:cap(k.replace('-',' ')),trained:t[i]||1,ready:lv,xp,next,cap:caps[i],capped,bonus,prime:PRIME[k]||'',pct:next?Math.min(100,Math.round(xp/next*100)):capped?100:0};});}
+function xpLine(c){const R=xpRows(c);return R.map(r=>(R.length>1?r.name+' ':'')+r.xp.toLocaleString()+(r.next?' / '+r.next.toLocaleString():'')).join(' · ');}
+function xpPct(c){const R=xpRows(c).filter(r=>r.next);return R.length?Math.max(...R.map(r=>r.pct)):0;}
+// the record of levels gained and the hit points each brought
+function logLevel(c,label,roll,hp){if(!Array.isArray(c.levelLog))c.levelLog=[];let when='';try{when=dateText(getClock(CUR||c));}catch(e){}c.levelLog.push({label,roll,hp:+hp||0,when});}
 function xpNext(c){
   const T=window.ADNDClassData&&ADNDClassData.XP_TABLE&&ADNDClassData.XP_TABLE[clsKey(c)],lv=+(c.level||1);
   return T&&T[lv]!=null?T[lv]:+c.xpNextLevel||0;
@@ -941,7 +957,7 @@ function renderLobby(){
   $('lb-sheet').innerHTML='<div class="sc" style="font-size:14px;color:#b9a888">CHARACTER</div>'+
     '<div class="ab-grid">'+ab.map(([l,v])=>'<div class="ab"><div class="l">'+l+'</div><div class="v">'+ESC(v||'—')+'</div></div>').join('')+'</div>'+
     '<div class="kv"><span>Hit points</span><b>'+ESC((c.hpCurrent!==''&&c.hpCurrent!=null?c.hpCurrent:c.hpMax)||'—')+' / '+ESC(c.hpMax||'—')+'</b>'+
-    '<span>Armour class</span><b>'+ESC(c.ac||'—')+'</b><span>Experience</span><b>'+xpTotal(c).toLocaleString()+(xpNext(c)?' / '+xpNext(c).toLocaleString():'')+'</b>'+
+    '<span>Armour class</span><b>'+ESC(c.ac||'—')+'</b><span>Experience</span><b>'+ESC(xpLine(c))+'</b>'+
     '<span>Purse</span><b>'+gpText(c)+' gp</b></div><div class="hr"></div>'+
     '<div class="sc" style="font-size:13px;color:#b9a888">CARRYING</div><div style="font-size:14px;color:#d8caa9;line-height:1.55">'+(items.length?ESC(items.join(' · ')):'<span class="empty">Nothing yet.</span>')+'</div>'+
     '<div class="hr"></div><div style="display:flex;gap:8px"><a class="btn" href="adnd.html?id='+encodeURIComponent(c._id)+'">Full character sheet</a></div>';
@@ -1467,7 +1483,7 @@ function hud(){
   $('w-ac').textContent=c===CUR?acNow():c.ac||'—';$('w-gp').textContent=gpText(c);
   const pl=placeAt(tok.x,tok.y),SD=SCENES[SC];$('w-where').textContent=SD.name+(pl?' · '+pl.name:LV&&SD.levelNames?' · '+SD.levelNames[LV]:'');
   $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':recovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(CUR.recoverUntil)))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
-  const nx=xpNext(c);$('w-xp').style.width=(nx?Math.min(100,xpTotal(c)/nx*100):0)+'%';
+  $('w-xp').style.width=xpPct(c)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();famBtn();
   if(CB){trackerHud();renderTarget();return;}
   $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span data-selid="pc" class="hsel'+(SELID==='pc'&&party().length?' on':'')+'"><span style="color:var(--gold)">●</span> You</span>'+(TGTID==='pc'?' <span class="htag">target</span>':'')+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?formHtml():'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
@@ -4154,6 +4170,7 @@ function trainOne(row,c){
   // saving throws: the best of the character's classes at their trained levels
   if(window.ADNDClassData&&ADNDClassData.getSavingThrows){const best=[99,99,99,99,99];cl.forEach((c,k)=>{const sv=ADNDClassData.getSavingThrows(c,t[k])||[];sv.forEach((v,j)=>{if(v<best[j])best[j]=v;});});
     ['savePPD','savePP','saveRSW','saveBW','saveSpell'].forEach((f,j)=>{if(best[j]<99)c[f]=best[j];});}
+  logLevel(c,cap(row.cls.replace('-',' '))+' '+t[i],((hd?'d'+hd+' '+roll:'')+(flat?' + '+flat:'')+(adj?sgn(adj)+' Con':'')+(cl.length>1?', divided by '+cl.length:'')).trim(),gain);
   saveChar(CUR);if(hench)saveRet();
   let title='';try{title=RULES.getLevelTitle(row.cls,t[i]);}catch(e){}
   card('<div><b class="hit">'+(hench?ESC(c.characterName)+' trained':'Trained')+' to '+cap(row.cls.replace('-',' '))+' '+t[i]+'</b>'+(title?' — '+ESC(title):'')+'</div><div class="d">'+weeks+' week'+(weeks>1?'s':'')+' of training · '+row.cost.toLocaleString()+' gp'+(hench?' ('+Math.floor(Math.min(own,row.cost))+' from their purse, '+Math.ceil(mine)+' from yours)':'')+' · hit points '+(hd?'d'+hd+' '+roll:'')+(flat?' + '+flat:'')+(adj?sgn(adj)+' Con':'')+(cl.length>1?' ÷ '+cl.length:'')+' = <b>+'+gain+'</b> (max '+c.hpMax+')</div>');
@@ -4163,7 +4180,7 @@ function trainOne(row,c){
 function trainBody(){
   const rows=trainingRows(),hs=party().filter(m=>m.kind==='henchman'&&canTrain(m.ch));
   let h;
-  if(!rows.length){const nx=xpNext(CUR);h='<div class="empty" style="padding:8px 0">You have nothing new to learn yet.'+(nx?' Next level at '+nx.toLocaleString()+' XP (you have '+xpTotal(CUR).toLocaleString()+').':'')+'</div>';}
+  if(!rows.length){h='<div class="empty" style="padding:8px 0">You have nothing new to learn yet. Experience: '+ESC(xpLine(CUR))+'.</div>';}
   else h='<div style="font-size:13px;color:var(--tx3);margin-bottom:6px">Training takes 1d3 weeks and costs 1,500 gp × your current level (OSRIC 1.5.6).</div>'+
     rows.map((r,k)=>'<div class="row"><span class="nm">'+cap(r.cls.replace('-',' '))+' '+r.from+' → '+(r.from+1)+(r.ready>r.from+1?' <span style="color:var(--tx3);font-size:12px">(ready for '+r.ready+')</span>':'')+'</span><span class="pr">'+r.cost.toLocaleString()+' gp</span><button class="buy" data-train="'+k+'"'+(ADNDPurse.equivGP(purse(CUR))<r.cost?' disabled title="Not enough coin"':'')+'>Train</button></div>').join('');
   if(hs.length)h+='<div class="cat">YOUR HENCHMEN</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">They pay from their own purse; you make up the rest, and wait in Hommlet while they train.</div>'+

@@ -1,3 +1,4 @@
+// adnd-charwin.js v0.6.0 — 2026-12-12 (Level tab: experience and next level by class, level limits, training, and the record of hit points gained at each level, which the GM can edit; the Sheet's experience line is by class)
 // adnd-charwin.js v0.5.0 — 2026-12-11 (coins are simply carried: the coin strip shows what is on you, its weight and worth; a magic container has a coin line and a Move coins window; the "nowhere to carry" band is plain loose gear)
 // adnd-charwin.js v0.4.3 — 2026-12-11 (weapon specialisation on the Sheet: the specialised weapon's to-hit, damage and rate of fire, and a line naming it)
 // adnd-charwin.js v0.4.2 — 2026-12-10 (a declared spell may have no target yet: it is chosen when cast)
@@ -28,23 +29,61 @@ function cwKv(k,v){return '<div class="cw-kv"><span>'+k+'</span><span>'+v+'</spa
 function cwFoot(c){return '<div class="win-f"><span style="font-size:14px">Purse <b>'+ESC(ADNDEquipment.priceText(ADNDPurse.toGP(purse(c))))+'</b></span><button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>';}
 
 function charWin(tab){
-  if(tab)CW_TAB=tab;const c=CUR;if(!c)return;gearSetup(c);
-  const xp=xpTotal(c),nx=xpNext(c),pct=nx?Math.min(100,Math.round(xp/nx*100)):0;
+  if(tab)CW_TAB=tab;const c=CUR;if(!c)return;gearSetup(c);if(CW_TAB==='level')GEAR.who='';
+  const pct=xpPct(c);
   let bonus=false;try{const k=clsList(c);bonus=k.length===1&&ADNDChargen.classXPBonus(k[0],{str:+c.str,int:+c.int,wis:+c.wis,dex:+c.dex,con:+c.con,cha:+c.cha},100)>0;}catch(e){}
-  const xpBox=CW_TAB==='sheet'&&!GEAR.who?'<div style="width:220px;flex-shrink:0"><div class="cw-bar" style="height:5px"><div style="width:'+pct+'%;background:var(--gold2)"></div></div><div style="font-size:12px;color:var(--tx3);text-align:right;margin-top:3px">XP '+xp.toLocaleString()+(nx?' of '+nx.toLocaleString():'')+(bonus?' · 10% bonus':'')+'</div></div>':'';
+  const xpBox=CW_TAB==='sheet'&&!GEAR.who?'<div style="width:220px;flex-shrink:0"><div class="cw-bar" style="height:5px"><div style="width:'+pct+'%;background:var(--gold2)"></div></div><div style="font-size:12px;color:var(--tx3);text-align:right;margin-top:3px">XP '+ESC(xpLine(c))+(bonus?' · 10% bonus':'')+'</div></div>':'';
   const WHO=GEAR.who?holderById(GEAR.who):null;if(!WHO)GEAR.who='';
   const SW=WHO?(WHO.mount?null:WHO.m):ME0,spOk=!!SW&&(isCaster(SW)||!!(wChar(SW)&&turnLevelOf(wChar(SW))));if(CW_TAB==='spells'&&!spOk)CW_TAB='sheet';
   const head='<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">'+(WHO?ESC(WHO.first.charAt(0).toUpperCase()):portHtml(c))+'</div>'+
     '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(WHO?WHO.name:c.characterName||'Character')+'</b><i style="display:block">'+ESC(WHO?(WHO.mount?WHO.role:(WHO.m.kind==='henchman'?cap(String(WHO.m.race||''))+' '+roleOf(WHO.m).toLowerCase():roleOf(WHO.m)))+' · '+(!WHO.mount&&WHO.m.kind==='henchman'?'henchman of ':'with ')+String(c.characterName||'you').split(' ')[0]:[cap(c.race),String(c.characterClass||'').toLowerCase(),c.level].filter(Boolean).join(' ')+(c.alignment?' · '+c.alignment:''))+'</i></div>'+xpBox+
     '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">✕</button></div>';
-  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear']].concat(spOk?[['spells','Spells']]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear'],['level','Level']].concat(spOk?[['spells','Spells']]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
   const keep=win.querySelector('.cw-pack'),top=keep?keep.scrollTop:0;
   win.style.width=CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
-  win.innerHTML=head+tabs+(CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
+  win.innerHTML=head+tabs+(CW_TAB==='level'?'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'+cwFoot(c):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
   if(CW_TAB==='inv'){gearBind();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
-  else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
+  else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='level')levelBind(c);else if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
+}
+// ── Level tab: experience by class, and the record of levels gained and the hit points each brought ──
+function levelBody(c){
+  const R=xpRows(c),multi=R.length>1,gm=isGM(),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c),town=inSettlement();
+  const race=cap(String(c.race||'').toLowerCase().replace(/-/g,' '));
+  const cls=R.map((r,i)=>'<div style="padding:10px 0'+(i?';border-top:1px solid var(--brd3)':'')+'"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><b style="font-size:16px">'+ESC(r.name)+' '+r.trained+'</b>'+
+      '<span style="font-size:14px;color:'+(r.ready>r.trained?'var(--good)':'var(--tx2)')+'">'+r.xp.toLocaleString()+(r.next?' of '+r.next.toLocaleString():'')+(r.ready>r.trained?' · ready to train to level '+r.ready:'')+(r.bonus?' · +10% for '+ESC(r.prime):'')+'</span></div>'+
+      '<div class="cw-bar" style="height:6px;margin-top:6px"><div style="width:'+r.pct+'%;background:var(--gold2)"></div></div>'+
+      '<div style="font-size:12px;color:var(--tx3);margin-top:5px">'+(r.capped?'At the level limit for '+ESC(aAn(race))+' ('+r.cap+'): no more levels, though it still takes its share of experience.':r.cap!=null?'Level limit for '+ESC(aAn(race))+': '+r.cap+'.':'No level limit.')+'</div></div>').join('');
+  const train=ready?'<div style="display:flex;align-items:center;gap:10px;margin:8px 0 0">'+(town&&!CB?'<button type="button" class="buy" id="lv-train" style="min-height:40px;padding:6px 16px">Train…</button>':'')+'<span style="font-size:14px;color:var(--tx2)">'+(town?'Training takes 1d3 weeks and costs 1,500 gp × the current level.':'A new level is trained in a village or larger.')+'</span></div>':'';
+  const cell='padding:7px 10px;border-top:1px solid var(--brd3)',row=(a,b,h,w,x)=>'<tr><td style="'+cell+'">'+a+'</td><td style="'+cell+';color:var(--tx2)">'+b+'</td><td style="'+cell+';text-align:right">'+h+'</td><td style="'+cell+';color:var(--tx3)">'+w+'</td><td style="'+cell+';text-align:right;width:40px">'+(x||'')+'</td></tr>';
+  const hist='<table style="width:100%;border-collapse:collapse;font-size:15px"><tr style="font-size:12px;color:var(--tx3);text-align:left"><th style="padding:4px 10px;font-weight:400">Level</th><th style="padding:4px 10px;font-weight:400">Roll</th><th style="padding:4px 10px;font-weight:400;text-align:right">Hit points</th><th style="padding:4px 10px;font-weight:400">When</th><th></th></tr>'+
+    (rest?row(rest>0?'Before records began':'Not accounted for','—',(rest>0?'':'−')+Math.abs(rest),''):'')+
+    L.map((e,i)=>row(ESC(e.label||'—'),ESC(e.roll||'—'),(+e.hp||0),ESC(e.when||''),gm&&!CB?'<button type="button" class="gr-dots" data-lvedit="'+i+'" aria-label="Edit this line">⋮</button>':'')).join('')+
+    '<tr><td style="'+cell+'"><b>Maximum hit points</b></td><td style="'+cell+'"></td><td style="'+cell+';text-align:right"><b>'+mx+'</b></td><td style="'+cell+'"></td><td style="'+cell+'"></td></tr></table>';
+  return '<div class="gr-sc">Experience by class'+(multi?' <span style="font-size:13px;color:var(--tx3);text-transform:none;letter-spacing:0">· each award is divided evenly between the classes, fractions dropped</span>':'')+'</div>'+cls+train+
+    '<div style="display:flex;align-items:baseline;gap:10px;margin:16px 0 4px"><span class="gr-sc">Levels gained and hit points rolled</span>'+(gm&&!CB?'<button type="button" class="btn" id="lv-add" style="margin-left:auto;border-color:#7a5a9a;padding:3px 10px;font-size:13px">+ Add a line'+GM_TAG+'</button>':'')+'</div>'+hist+
+    (rest>0&&!L.length?'<div style="font-size:13px;color:var(--tx3);margin-top:6px">Levels trained from now on are written here.</div>':'');
+}
+function aAn(s){return (/^[aeiou]/i.test(s)?'an ':'a ')+s.toLowerCase();}
+function levelBind(c){
+  const t=win.querySelector('#lv-train');if(t)t.onclick=()=>companyWin('train');
+  const a=win.querySelector('#lv-add');if(a)a.onclick=()=>levelEditWin(c,-1);
+  win.querySelectorAll('[data-lvedit]').forEach(b=>b.onclick=()=>levelEditWin(c,+b.dataset.lvedit));
+}
+function levelEditWin(c,i){
+  if(!Array.isArray(c.levelLog))c.levelLog=[];const e=i>=0?c.levelLog[i]:{label:'',roll:'',hp:0,when:''};if(!e)return;
+  const F=(id,l,v,w)=>'<label class="gr-f"><span>'+l+'</span><input class="gr-in" id="'+id+'" value="'+ESC(v==null?'':v)+'" style="width:'+w+'px"></label>';
+  winShell(i>=0?'Edit a level':'Add a level',c.characterName||'',
+    '<div style="display:flex;flex-direction:column;gap:12px">'+F('lv-label','Level, as “Fighter 3”',e.label,300)+F('lv-roll','Roll, as “d10 7 +1 Con”',e.roll,300)+'<div style="display:flex;gap:14px">'+F('lv-hp','Hit points gained',e.hp,120)+F('lv-when','When',e.when,200)+'</div>'+
+    '<div style="font-size:13px;color:var(--tx3)">This is the record only. Maximum hit points are changed in the GM character editor.</div></div>',
+    '<div class="win-f">'+(i>=0?'<button class="btn" id="lv-del" style="border-color:var(--foe)">Delete</button>':'')+'<button class="buy" id="lv-ok" style="margin-left:auto">Save</button><button class="btn" id="lv-back">Cancel</button></div>',null,460);
+  const v=id=>win.querySelector('#'+id),back=()=>charWin('level');
+  v('lv-back').onclick=back;
+  v('lv-ok').onclick=()=>{const label=v('lv-label').value.trim();if(!label){toast('Give the level a name, as “Fighter 3”.');return;}
+    const hp=Math.round(+v('lv-hp').value);if(!Number.isFinite(hp)){toast('Hit points gained is a number.');return;}
+    Object.assign(e,{label,roll:v('lv-roll').value.trim(),hp,when:v('lv-when').value.trim()});if(i<0)c.levelLog.unshift(e);saveChar(c);logl('GM: level record '+(i<0?'added':'changed')+': '+ESC(label)+'.');back();};
+  if(v('lv-del'))v('lv-del').onclick=()=>{c.levelLog.splice(i,1);saveChar(c);logl('GM: level record line removed.');back();};
 }
 
 // ── anyone's Sheet: a follower or a mount ──
@@ -58,7 +97,7 @@ function whoSheet(c,H){
     tiles=tile('Hit points',aHp(m)+' / '+aMax(m))+tile('Armour class',st.ac)+tile('Move',Math.round(st.move/10)+'″')+tile('Loyalty',L.score+' · '+ESC(L.word.name))+tile('Pay',m.kind==='henchman'?'A half share':m.kind==='soldier'?(m.quest?'Nothing':R9.wageOf(m)+' sp a month'):R9.STANDARD[m.kind].daily+' sp a day');
     body=(h?'<div class="ab-grid" style="margin-bottom:10px">'+[['STR',strText(h)],['INT',h.int],['WIS',h.wis],['DEX',h.dex],['CON',h.con],['CHA',h.cha]].map(([l,v])=>'<div class="ab"><div class="l">'+l+'</div><div class="v">'+ESC(v||'—')+'</div></div>').join('')+'</div>':'')+
       kv([['Fights with',ESC(st.melee.name)+' '+ESC(st.melee.dmg)+(st.ranged?' · '+ESC(st.ranged.name)+' '+ESC(st.ranged.dmg)+' ('+aAmmo(m)+' shots left)':'')+(st.noncombatant?' · will not fight unless cornered':'')],
-        ['Alignment',ESC(h?h.alignment||'—':R9.ALIGN_NAME[m.align]||m.align||'—')],h?['Experience',xpTotal(h).toLocaleString()]:['Fights won',+m.battles||0],
+        ['Alignment',ESC(h?h.alignment||'—':R9.ALIGN_NAME[m.align]||m.align||'—')],h?['Experience',ESC(xpLine(h))]:['Fights won',+m.battles||0],
         ['Carrying',H.cap?lbText(w,'0')+' of '+Math.round(H.cap/10)+' lb for you':(she?'Her':'His')+' own gear only'],['In your service since',ESC(dateText(fromAbs(m.hiredAbs)))]])+
       '<div class="cat" style="margin-top:10px">LOYALTY — '+ESC(L.word.name.toUpperCase())+' ('+L.score+')</div><div style="font-size:14px;color:var(--tx2)">'+L.parts.map(p=>ESC(p[0])+' '+(p[1]>0&&p[0]!=='Base'?'+':'')+p[1]).join(' · ')+'. Checked as morale in a fight.</div>'+
       (isCaster(m)||(h&&turnLevelOf(h))?'':'<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None. '+ESC(H.first)+' has no Spells tab.</div>');}
