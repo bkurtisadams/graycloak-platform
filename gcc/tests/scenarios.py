@@ -387,3 +387,20 @@ async def snap_ends_runs_a_road_into_its_settlement(p):
     end = await pg.evaluate("()=>{const p=GCCSubhexPaths.listPaths().find(x=>x.name==='Snap test road');return p.cells[p.cells.length-1]}")
     assert (end['Q'], end['R']) == (site['Q'], site['R']), (end, site)
     await b.close(); return errs
+
+
+@scenario
+async def painted_terrain_shows_while_editing_even_under_player_preview(p):
+    """Painting hills on the 3-mile map changes what the GM sees, also when the player-preview fog is on."""
+    b, pg, errs = await open_game(p)
+    await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
+    await pg.wait_for_timeout(5000)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=(w.clientWidth-300)/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
+    await pg.wait_for_timeout(800)
+    await pg.evaluate("()=>{GCCFog.setPlayerView(false);GCCFog.setPlayerView=()=>{};GCCFog.setPreview(true);document.getElementById('btn-hex-edit').click()}"); await pg.wait_for_timeout(1500)
+    await pg.click('[data-hs-tab=paint]'); await pg.click('[data-hs-terrain=hills]'); await pg.wait_for_timeout(200)
+    await pg.mouse.move(450, 450); await pg.mouse.down(); await pg.mouse.move(480, 460, steps=5); await pg.mouse.up(); await pg.wait_for_timeout(1200)
+    seen = await pg.evaluate("""()=>{const o=GCCSubhexData.exportOverrides();const k=Object.keys(o).find(x=>o[x].terrain==='hills');if(!k)return 'nothing painted';const [,Q,R]=k.split('_').map(Number);const a=subhexArt.find(c=>c.Q===Q&&c.R===R);return a?a.t+(a.veiled?' veiled':''):'cell not drawn'}""")
+    assert seen == 'hills', seen
+    await b.close(); return errs

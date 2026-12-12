@@ -2749,6 +2749,8 @@ function buildSubhexLayer(){
   }
   const cells = SD.cellsInAxialBbox(bbox);
   const R = SD.SUB_R, terrCache = new Map();
+  // v1.36.1: with the Map Editor open the GM sees the ground as authored, whatever the player preview shows (the fog brush keeps its veil).
+  const editSeesAll = document.body.classList.contains('he-editing') && !(window.GCCSubhexEdit && GCCSubhexEdit.fogBrushOn && GCCSubhexEdit.fogBrushOn());
   const featG = document.createElementNS(ns, 'g');
   // v1.29.0: unexplored ground shows what the 30-mile map shows — the hex's own terrain under a pale veil, no sites.
   let veil = '';
@@ -2761,7 +2763,7 @@ function buildSubhexLayer(){
     let pt = terrCache.get(ok);
     if (pt === undefined){ pt = getHexTerrain(owner.col, owner.row); terrCache.set(ok, pt); }
     const sub = SD.getSubhex(c.Q, c.R, pt);
-    const fogged = !!(window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(c.Q, c.R));
+    const fogged = !editSeesAll && !!(window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(c.Q, c.R));
     const ctr = SD.subhexSvgCenter(c.Q, c.R), st = mapToStage(ctr.x, ctr.y);
     art.push({ x: st.x, y: st.y, t: fogged ? pt : sub.terrain, Q: c.Q, R: c.R, fog: false, veiled: fogged });
     if (fogged){ if (pt && !String(pt).startsWith('water')) veil += subhexHexD(st.x, st.y, R * 1.02); continue; }
@@ -7365,7 +7367,7 @@ window.addEventListener('load',init);
      by the zoom (gcc-world-map.js v0.4.0, gcc-subhex-data.js v2.16.0). -->
 <!-- v1.17.0 (2026-12-07): the subhex map is drawn like the world hexes (gcc-world-map.js buildSubhex) with the 30-mile
      hex IDs; the party stands on its own subhex; a dashed outline shows how far it gets by nightfall (gcc-subhex-travel.js). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.36.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.36.1';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

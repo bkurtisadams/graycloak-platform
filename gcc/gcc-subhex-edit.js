@@ -687,7 +687,7 @@
   function viewChanged(){ if (!S.on) return; drawOverlay(); clearTimeout(viewT); viewT = setTimeout(() => { if (!S.drag && document.activeElement?.closest?.('#he-sub') == null) render(); }, 300); }
 
   // Fog brush (GM menu): reveal or hide subhex cells for players, with the current brush size.
-  function setFogBrush(on){ S.fog = !!on; S.pick = false; closeCard(); render(); toast(S.fog ? 'Fog brush on — click to reveal, Shift+click to hide' : 'Fog brush off'); }
+  function setFogBrush(on){ S.fog = !!on; S.pick = false; closeCard(); render(); if (typeof scheduleSubhexLayer === 'function') scheduleSubhexLayer(); toast(S.fog ? 'Fog brush on — click to reveal, Shift+click to hide' : 'Fog brush off'); }
   function fogBrushOn(){ return S.fog; }
 
   window.GCCSubhexEdit = { mount, setOn, active, viewChanged, render, setFogBrush, fogBrushOn };
