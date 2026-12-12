@@ -404,3 +404,29 @@ async def painted_terrain_shows_while_editing_even_under_player_preview(p):
     seen = await pg.evaluate("""()=>{const o=GCCSubhexData.exportOverrides();const k=Object.keys(o).find(x=>o[x].terrain==='hills');if(!k)return 'nothing painted';const [,Q,R]=k.split('_').map(Number);const a=subhexArt.find(c=>c.Q===Q&&c.R===R);return a?a.t+(a.veiled?' veiled':''):'cell not drawn'}""")
     assert seen == 'hills', seen
     await b.close(); return errs
+
+
+@scenario
+async def a_feature_can_be_edited_and_its_name_shows_on_the_map(p):
+    """A placed town can be renamed, retyped and noted from its card, and a named feature is labelled on the 3-mile map."""
+    b, pg, errs = await open_game(p)
+    await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
+    await pg.wait_for_timeout(5000)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=(w.clientWidth-300)/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
+    await pg.wait_for_timeout(800)
+    await pg.evaluate("()=>{GCCFog.setPlayerView(false);GCCFog.setPlayerView=()=>{};document.getElementById('btn-hex-edit').click()}"); await pg.wait_for_timeout(1500)
+    await pg.click('[data-hs-tab=features]'); await pg.click('[data-hs-feature=town]'); await pg.wait_for_timeout(200)
+    await pg.mouse.click(420, 480); await pg.wait_for_timeout(800)
+    cell = await pg.evaluate("()=>{const o=GCCSubhexData.exportOverrides();const k=Object.keys(o).find(x=>o[x].feature&&o[x].feature.kind==='town');return k?k.split('_').slice(1).map(Number):null}")
+    assert cell, 'no town placed'
+    await pg.click('[data-hs-feature=town]'); await pg.wait_for_timeout(200)
+    await pg.mouse.click(420, 480); await pg.wait_for_timeout(500)
+    assert await pg.query_selector('[data-hs-fkind]'), 'no feature fields on the card'
+    await pg.select_option('[data-hs-fkind]', 'landmark')
+    await pg.fill('[data-hs-fnm]', 'Gnome Vale'); await pg.press('[data-hs-fnm]', 'Tab'); await pg.wait_for_timeout(1200)
+    f = await pg.evaluate("([q,r])=>GCCSubhexData.peekOverride(q,r).feature", cell)
+    assert f['kind'] == 'landmark' and f['name'] == 'Gnome Vale', f
+    shown = await pg.evaluate("()=>[...document.querySelectorAll('#subhex-layer text')].some(t=>t.textContent==='Gnome Vale')")
+    assert shown, 'the name is not drawn on the map'
+    await b.close(); return errs

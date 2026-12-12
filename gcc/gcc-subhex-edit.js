@@ -1,4 +1,5 @@
-// gcc-subhex-edit.js v0.6.0 — 2026-12-12
+// gcc-subhex-edit.js v0.7.0 — 2026-12-12
+// v0.7.0: Features — with no kind picked, a click on a cell opens its card to edit the feature's kind, name and notes (Pick shows the same); feature names are drawn on the map.
 // v0.6.0: roads and trails run into their settlements: Snap ends button, and ends within 4 cells snap when a 30-mile road is taken over, within 2 when an end is dragged.
 // v0.5.1: Paths — pressing on a path that is not selected picks it and the same drag bends it; a 30-mile road or trail is taken over when the drag starts.
 // v0.5.0: docked panel layout: icon tabs, pinned path inspector, one-line path list with kind filters, crossing notice with a Fix, hints in a strip over the map.
@@ -242,7 +243,7 @@
       <div class="hs-grid2">${kinds.map(k => `<button type="button" class="hs-item${S.feature === k ? ' on' : ''}" data-hs-feature="${k}">${icon(k)}<span>${k[0].toUpperCase() + k.slice(1)}</span></button>`).join('')}</div>`).join('') + `
       <div class="hs-row"><button type="button" class="hs-btn${S.feature === 'erase' ? ' on' : ''}" data-hs-feature="erase">⌫ Remove feature</button></div>
       <label class="hs-field">Name<input type="text" data-hs-fname value="${esc(S.featureName)}" placeholder="Optional — e.g. Old Mill"></label>
-      <div class="hs-hint">Pick a kind, then click a cell to place it. ⌖ Pick in Paint shows and edits what a cell holds.</div>`;
+      <div class="hs-hint">Pick a kind, then click a cell to place it. With no kind picked, click a cell that has a feature to edit its kind, name and notes.</div>`;
   }
   function regionsInView(){
     const bb = viewBox();
@@ -477,13 +478,25 @@
     d.className = 'hs-cellcard';
     d.innerHTML = `<div class="hs-card-title"><b>Cell Q${c.Q}, R${c.R}</b><span>in ${esc(parentLabel(c.Q, c.R))}</span><button type="button" aria-label="Close" data-hs-x>×</button></div>
       ${rows.map(([k, v]) => `<div class="hs-kv"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}
-      <label class="hs-field">Name<input type="text" data-hs-cname value="${esc(ov.name || '')}"></label>
+      ${sub.feature && sub.feature.kind ? `<div class="hs-lbl">Feature</div>
+      <label class="hs-field">Kind<select data-hs-fkind>${(SD().FEATURE_KINDS || []).map(k => `<option value="${k}" ${sub.feature.kind === k ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></label>
+      <label class="hs-field">Feature name<input type="text" data-hs-fnm value="${esc(sub.feature.name || '')}" placeholder="Shown on the map"></label>
+      <label class="hs-field">Feature notes<textarea rows="2" data-hs-fnotes>${esc(sub.feature.notes || '')}</textarea></label>
+      <button type="button" class="hs-btn hs-danger hs-wide" data-hs-fgone>Remove feature</button>` : ''}
+      <label class="hs-field">Cell name<input type="text" data-hs-cname value="${esc(ov.name || '')}"></label>
       <label class="hs-field">GM notes<textarea rows="2" data-hs-cnotes>${esc(ov.notes || '')}</textarea></label>`;
     const wrap = document.getElementById('map-wrap'), r = wrap.getBoundingClientRect();
     d.style.left = Math.min(r.width - 280, ev.clientX - r.left + 16) + 'px';
-    d.style.top = Math.min(r.height - 260, Math.max(8, ev.clientY - r.top - 20)) + 'px';
+    d.style.top = Math.min(r.height - (sub.feature && sub.feature.kind ? 470 : 260), Math.max(8, ev.clientY - r.top - 20)) + 'px';
     wrap.appendChild(d); S.card = d;
     d.querySelector('[data-hs-x]').onclick = closeCard;
+    const setF = patch => { const cur = (SD().peekOverride(c.Q, c.R) || {}).feature || sub.feature; const f = Object.assign({}, cur, patch); for (const k of ['name', 'notes']) if (!f[k]) delete f[k]; label2('Edit feature'); SD().setSubhexOverride(c.Q, c.R, { feature: f }); };
+    const fk = d.querySelector('[data-hs-fkind]'); if (fk){
+      fk.onchange = e => setF({ kind: e.target.value });
+      d.querySelector('[data-hs-fnm]').onchange = e => setF({ name: e.target.value.trim() });
+      d.querySelector('[data-hs-fnotes]').onchange = e => setF({ notes: e.target.value.trim() });
+      d.querySelector('[data-hs-fgone]').onclick = () => { label2('Remove feature'); SD().setSubhexOverride(c.Q, c.R, { feature: null }); closeCard(); };
+    }
     d.querySelector('[data-hs-cname]').onchange = e => SD().setSubhexOverride(c.Q, c.R, { name: e.target.value });
     d.querySelector('[data-hs-cnotes]').onchange = e => SD().setSubhexOverride(c.Q, c.R, { notes: e.target.value });
     ['mousedown', 'click', 'wheel'].forEach(t => d.addEventListener(t, e => e.stopPropagation()));
@@ -552,7 +565,7 @@
       beginStroke(); applyBrush(c);
     } else if (S.tab === 'lakes' && S.lake){ beginStroke(); applyBrush(c); }
     else if (S.tab === 'regions' && S.region){ beginStroke(); applyBrush(c); }
-    else if (S.tab === 'features' && S.feature){ placeFeature(c); S.drag = null; }
+    else if (S.tab === 'features'){ if (S.feature) placeFeature(c); else showCard(c, ev); S.drag = null; }
     else if (S.tab === 'paths'){
       // Pressing on a path that is not the selected one picks it, so one press-and-drag bends it; a road or trail that
       // is still drawn from the 30-mile map is taken over the moment the drag starts.
