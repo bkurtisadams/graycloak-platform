@@ -1,4 +1,6 @@
-// adnd-dungeon.js v0.2.0 - 2026-12-09
+// adnd-dungeon.js v0.2.1 - 2026-12-11
+// v0.2.1: a round stair (starting area V's spiral) is painted as a round stair with treads about a newel; it was a
+//         striped square as wide as the stair, covering the floor around it.
 // v0.2.0: traps work (adnd-traps.js): rooms' traps are set off, searched for and drawn; a passage trap door allows a
 //         save, and a fall down it does 1d6 and item saves; dropTo puts the character on another level or room.
 // v0.1.1: the floor is tiled in 3⅓ ft squares, three to a side of each 10' cell (OSRIC 1.6.11.2 advanced spacing) — the
@@ -104,7 +106,12 @@
     c.restore();
     L.pools.forEach((p) => { path(p); c.fillStyle = '#2f4a55'; c.fill(); c.strokeStyle = '#22363e'; c.lineWidth = 3; c.stroke(); });
     L.stairsP.forEach((b) => { const x = mx(b.gx) * PX, y = my(b.gy) * PX, w = b.gw * SQ * PX, h = b.gh * SQ * PX, down = /down/i.test(b.p.label || '');
-      c.fillStyle = down ? '#3e372d' : '#857a66'; c.fillRect(x, y, w, h); c.strokeStyle = 'rgba(15,12,8,.8)'; c.lineWidth = 2;
+      c.fillStyle = down ? '#3e372d' : '#857a66'; c.strokeStyle = 'rgba(15,12,8,.8)'; c.lineWidth = 2;
+      if (b.p.item.shape === 'circle') { const cx = x + w / 2, cy = y + h / 2, R = Math.min(w, h) / 2 - 2, n = R * .18;
+        c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.fill(); c.stroke();
+        for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; c.beginPath(); c.moveTo(cx + Math.cos(a) * n, cy + Math.sin(a) * n); c.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); c.stroke(); }
+        c.fillStyle = '#2a251e'; c.beginPath(); c.arc(cx, cy, n, 0, Math.PI * 2); c.fill(); c.stroke(); return; }
+      c.fillRect(x, y, w, h);
       for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(x + w * i / 6, y + 3); c.lineTo(x + w * i / 6, y + h - 3); c.stroke(); } });
     c.strokeStyle = '#0b0907'; c.lineCap = 'round'; c.lineWidth = Math.max(5, PX * .3);
     L.wallSegs.forEach((s) => { if (s.type === 'door') return; c.beginPath(); c.moveTo(mx(s.x1) * PX, my(s.y1) * PX); c.lineTo(mx(s.x2) * PX, my(s.y2) * PX); c.stroke(); });

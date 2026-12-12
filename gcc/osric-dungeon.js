@@ -1,4 +1,6 @@
-// osric-dungeon.js v0.2.0 - 2026-12-07
+// osric-dungeon.js v0.2.1 - 2026-12-11
+// v0.2.1: a stair drawn inside a room (starting areas V and VI) has no walls of its own; the spiral stair of area V was
+//         ringed by a closed round wall, shutting in whoever came down it.
 // OSRIC 3.0 random dungeons (GMG 2.7) on the gc-map-tools generator's geometry (vendor/gc-map-tools/dungeon-generator.js,
 // run outside Foundry). The generator lays out passages, rooms, doors and stairs on OSRIC's tables (osric-dungeon-data.js);
 // this layer stocks each room the OSRIC way and keeps it on the room as data the game can use:
@@ -171,6 +173,8 @@
       const caps = super._capsOf(b), j = b.p.item.joins; if (!j) return caps;
       return caps.concat(j.map((s) => ({ x1: b.gx + s[0], y1: b.gy + s[1], x2: b.gx + s[2], y2: b.gy + s[3] })));
     }
+    // A stair drawn inside a room (starting areas V and VI) stands on that room's floor and has no walls of its own.
+    _deriveWalls(boxes) { return super._deriveWalls(boxes.filter((b) => !b.p.item.inside)); }
     // When only making a map, a wandering monster result is rolled again (D-18 row 20).
     async _rollWanderingMonster() { this._addLog('  (Making a map — the wandering monster result is ignored and the check rolled again.)', 'dg-log-detail'); }
 
