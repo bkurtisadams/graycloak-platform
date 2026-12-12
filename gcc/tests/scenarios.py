@@ -1,0 +1,216 @@
+import re
+from lib import *
+
+REG = []
+def scenario(f):
+    REG.append(f)
+    return f
+
+SP = dict(FIGHTER, tag='sp', profs=['Spear', 'Long Sword'], weapons=['Spear', 'Long Sword'])
+SW = dict(FIGHTER, tag='sw', profs=['Long Sword'], weapons=['Long Sword'])
+SD = dict(FIGHTER, tag='sd', profs=['Long Sword', 'Dagger'], weapons=['Long Sword', 'Dagger'])
+AL_SWORD = "()=>{AL.melee={id:'long_sword',name:'Long sword',dmg:'1d8'};}"
+
+def attacked(log, who):
+    return [x for x in log if re.search(who + r' attacks', x)]
+
+
+@scenario
+async def spear_strikes_past_a_friend(p):
+    """A spear strikes past an ally standing between wielder and foe (1.6.10.5)."""
+    b, pg, errs = await fresh(p, SP)
+    await scene(pg, {'pc': 2, 'w': 0, 'ally': 1, 'stay': True})
+    r = await pg.evaluate("()=>({mode:attackMode(F0),reach:canReach(ME0,F0)})")
+    assert r['mode'] == 'strike' and r['reach'], r
+    await pg.evaluate("()=>{FEED.log=[];pcAttack(F0)}")
+    await pg.wait_for_timeout(400)
+    assert attacked(await pg.evaluate(LOG), 'Grunk'), 'no attack was made'
+    await b.close(); return errs
+
+
+@scenario
+async def sword_behind_a_friend_steps_round(p):
+    """A short weapon behind an ally steps to a clear square (within 10 ft) and strikes."""
+    b, pg, errs = await fresh(p, SP)
+    await scene(pg, {'pc': 2, 'w': 1, 'ally': 1, 'stay': True})
+    r = await pg.evaluate("()=>({mode:attackMode(F0),reach:canReach(ME0,F0)})")
+    assert r['mode'] == 'shift' and not r['reach'], r
+    await pg.evaluate("()=>{FEED.log=[];pcAttack(F0)}")
+    await pg.wait_for_timeout(1500)
+    r = await pg.evaluate("()=>({reach:canReach(ME0,F0),moved:CB.moved})")
+    assert r['reach'], r
+    assert attacked(await pg.evaluate(LOG), 'Grunk'), 'no attack after the step'
+    await b.close(); return errs
+
+
+@scenario
+async def self_run_companion_steps_round(p):
+    """A companion with a short weapon behind the PC steps round to reach the foe."""
+    b, pg, errs = await fresh(p, SP)
+    await scene(pg, {'pc': 1, 'w': 1, 'ally': 2})
+    await pg.evaluate(AL_SWORD)
+    await pg.evaluate("()=>{FEED.log=[];pcAttack(F0)}")
+    await pg.wait_for_timeout(2500)
+    assert await pg.evaluate("()=>canReach(AL,F0)"), 'companion never got to the foe'
+    await b.close(); return errs
+
+
+@scenario
+async def hover_t_marks_and_never_attacks(p):
+    """Hover + T marks a foe; no blow, no turn change."""
+    b, pg, errs = await fresh(p, SP)
+    await scene(pg, {'pc': 1, 'w': 1})
+    r = await pg.evaluate("""()=>{F1.x=stepX(0);F1.y=F0.y+3*(2/3);draw();const hp0=F1.hp;HOVER=[F1.x,F1.y];
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'t'}));return {marked:CB.target===F1,hpSame:F1.hp===hp0,phase:CB.phase};}""")
+    assert r == {'marked': True, 'hpSame': True, 'phase': 'pc'}, r
+    await b.close(); return errs
+
+
+@scenario
+async def click_foe_marks_only(p):
+    """A click on a foe marks it; Esc clears; key 1 then attacks the mark."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 1, 'w': 0, 'ally': 1, 'ay': 2, 'stay': True})
+    await pg.evaluate("()=>{F1.x=stepX(1);F1.y=F0.y-2*(2/3);FEED.log=[];CB.target=null;CB.tg={};barState();draw();}")
+    names = await pg.evaluate("()=>CB.foes.map(f=>f.name)")
+    assert any(re.search(r'#1$', n) for n in names) and any(re.search(r'#2$', n) for n in names), names
+    x, y = await screen_pos(pg, "F1"); hp = await pg.evaluate("()=>F1.hp")
+    await pg.mouse.click(x, y); await pg.wait_for_timeout(300)
+    r = await pg.evaluate("(hp)=>({marked:CB.target===F1,hpSame:F1.hp===hp,phase:CB.phase})", hp)
+    assert r == {'marked': True, 'hpSame': True, 'phase': 'pc'}, r
+    x, y = await screen_pos(pg, "AL"); await pg.mouse.click(x, y); await pg.wait_for_timeout(300)
+    r = await pg.evaluate("()=>({phase:CB.phase,actor:actorNow()===ME0})")
+    assert r == {'phase': 'pc', 'actor': True}, r
+    await pg.keyboard.press('Escape'); await pg.wait_for_timeout(200)
+    assert await pg.evaluate("()=>CB.target===null"), 'Esc did not clear the mark'
+    x, y = await screen_pos(pg, "F0"); await pg.mouse.click(x, y); await pg.wait_for_timeout(200)
+    await pg.keyboard.press('1'); await pg.wait_for_timeout(600)
+    assert attacked(await pg.evaluate(LOG), 'Grunk'), 'key 1 did not attack the mark'
+    await b.close(); return errs
+
+
+@scenario
+async def named_target_binds_the_attack(p):
+    """A declared target is THE target: another foe is never struck instead."""
+    b, pg, errs = await fresh(p, SD)
+    await scene(pg, {'pc': 1, 'w': 0})
+    r = await pg.evaluate("""()=>{F1.x=stepX(1);F1.y=F0.y+2*(2/3);CB.decl[fk(ME0)]={k:'attack',tgt:F0};const o={bound:boundTgt(ME0)===F0};
+      const hp=F1.hp;pcAttack(F1);o.f1Untouched=F1.hp===hp;markFoe(F1);o.markKept=CB.target===F0;return o;}""")
+    assert r == {'bound': True, 'f1Untouched': True, 'markKept': True}, r
+    await b.close(); return errs
+
+
+@scenario
+async def dropping_a_token_on_a_foe_does_not_attack(p):
+    b, pg, errs = await fresh(p, SD)
+    await scene(pg, {'pc': 1, 'w': 0})
+    await pg.evaluate("()=>{F1.x=stepX(1);F1.y=F0.y+2*(2/3);CB.decl[fk(ME0)]={k:'attack',tgt:F0};}")
+    a = await screen_pos(pg, "{x:tok.x,y:tok.y}"); t = await screen_pos(pg, "F0")
+    hp, cell = await pg.evaluate("()=>[F0.hp,String(cellOf(ME0))]")
+    await pg.mouse.move(*a); await pg.mouse.down(); await pg.mouse.move(t[0] - 3, t[1] - 3); await pg.mouse.move(*t); await pg.mouse.up()
+    await pg.wait_for_timeout(500)
+    r = await pg.evaluate("(o)=>({hpSame:F0.hp===o[0],cellSame:String(cellOf(ME0))===o[1],phase:CB.phase})", [hp, cell])
+    assert r == {'hpSame': True, 'cellSame': True, 'phase': 'pc'}, r
+    await b.close(); return errs
+
+
+@scenario
+async def drag_moves_the_token_one_square(p):
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 1, 'w': 0})
+    a = await screen_pos(pg, "{x:tok.x,y:tok.y}"); t = await screen_pos(pg, "{x:tok.x,y:tok.y+(2/3)}")
+    before = await pg.evaluate("()=>String(cellOf(ME0))")
+    await pg.mouse.move(*a); await pg.mouse.down(); await pg.mouse.move((a[0] + t[0]) / 2, (a[1] + t[1]) / 2 + 4); await pg.mouse.move(*t)
+    await pg.mouse.up(); await pg.wait_for_timeout(900)
+    assert await pg.evaluate("(b)=>String(cellOf(ME0))!==b", before), 'token did not move'
+    await b.close(); return errs
+
+
+@scenario
+async def shift_up_to_10ft_then_attack(p):
+    """Shift 10 ft (three squares) and still attack; shifting further ends the turn (1.6.2)."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate("()=>{tok.y=F0.y+3*(2/3);}")
+    await pg.evaluate("()=>{FEED.log=[];combatMoveTo(tok.x,tok.y-3*(2/3))}"); await pg.wait_for_timeout(1000)
+    await pg.evaluate("()=>pcAttack(F0)"); await pg.wait_for_timeout(500)
+    assert attacked(await pg.evaluate(LOG), 'Grunk'), 'attack after a 10 ft shift was refused'
+    await b.close()
+    b, pg, errs2 = await fresh(p, SW)
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate("()=>{tok.y=F0.y+3*(2/3);FEED.log=[];combatMoveTo(tok.x,tok.y-2*(2/3))}"); await pg.wait_for_timeout(900)
+    await pg.evaluate("()=>combatMoveTo(tok.x,tok.y-2*(2/3))"); await pg.wait_for_timeout(1200)
+    assert not attacked(await pg.evaluate(LOG), 'Grunk'), 'moving over 10 ft still allowed an attack'
+    await b.close(); return errs + errs2
+
+
+@scenario
+async def fleeing_behind_a_friend_draws_no_blow(p):
+    """Only foes that can reach you get the +4 blow when you flee."""
+    b, pg, errs = await fresh(p, SD)
+    await scene(pg, {'pc': 2, 'w': 0, 'ally': 1, 'stay': True})
+    await pg.evaluate(AL_SWORD)
+    await pg.evaluate("()=>{CB.decl[fk(ME0)]={k:'flee'};FEED.log=[];}")
+    r = await pg.evaluate("()=>({melee:inMelee(F0,ME0),reach:canReach(F0,ME0)})")
+    assert r['reach'] is False, r
+    await pg.evaluate("()=>pcFlee()"); await pg.wait_for_timeout(900)
+    log = await pg.evaluate(LOG)
+    assert not [x for x in log if re.search(r'strikes|bites at', x)], log
+    await b.close(); return errs
+
+
+@scenario
+async def throw_then_move(p):
+    """Hurling a missile weapon is not melee; the thrower may still move."""
+    b, pg, errs = await fresh(p, SD)
+    await scene(pg, {'pc': 6, 'w': 1})
+    await pg.evaluate("()=>{CB.decl[fk(ME0)]={k:'missile'};FEED.log=[];pcAttack(F0);}"); await pg.wait_for_timeout(500)
+    await pg.evaluate("()=>combatMoveTo(tok.x-2*(2/3),tok.y)"); await pg.wait_for_timeout(900)
+    assert await pg.evaluate("()=>CB.threw && CB.moved>0"), 'could not move after a throw'
+    await b.close(); return errs
+
+
+@scenario
+async def charge_and_close_in_controls(p):
+    """Mark a distant foe: the button names the charge and its roll, Close in moves without attacking."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 5, 'w': 0})
+    await pg.evaluate("()=>{FEED.log=[];markFoe(F0);}")
+    bar = await pg.evaluate(BAR)
+    assert bar['atk'] and 'Charge' in bar['atk'] and 'needs' in bar['atk'] and bar['close'], bar
+    a = await screen_pos(pg, "{x:tok.x,y:tok.y}"); t = await screen_pos(pg, "{x:F0.x+1*(2/3),y:F0.y+1*(2/3)}")
+    await pg.mouse.move(*a); await pg.mouse.down(); await pg.mouse.move((a[0] + t[0]) / 2, a[1] + 3); await pg.mouse.move(*t); await pg.wait_for_timeout(200)
+    lab = await pg.evaluate("()=>TDRAG&&TDRAG.plan&&TDRAG.plan.label")
+    assert lab and 'ft' in lab, lab
+    await pg.mouse.move(*a); await pg.mouse.up(); await pg.wait_for_timeout(300)
+    assert await pg.evaluate("()=>CB.moved")==0 and await pg.evaluate("()=>CB.phase")=='pc', 'cancelled drag moved the token'
+    await pg.click('[data-cact="close"]'); await pg.wait_for_timeout(1500)
+    assert await pg.evaluate("()=>CB.moved>0"), 'Close in did not move'
+    assert not attacked(await pg.evaluate(LOG), 'Grunk'), 'Close in attacked'
+    await b.close(); return errs
+
+
+SPEC_CASES = [
+ ('L1 sword spec, sword (3/2)', {'lvl': 1, 'spec': 'Long Sword'}, 0, {1: 2, 2: 1, 3: 2}),
+ ('L7 sword spec (2/1)', {'lvl': 7, 'spec': 'Long Sword'}, 0, {1: 2, 2: 2}),
+ ('L13 sword spec, dagger in hand (2/1, no bonus)', {'lvl': 13, 'spec': 'Long Sword'}, 2, {1: 2, 2: 2}),
+]
+
+@scenario
+async def weapon_specialisation_attack_rates(p):
+    """Attacks per round follow Table 1.3.13a."""
+    b, pg, errs = await open_game(p)
+    base = {'cls': 'Fighter', 'lvl': 1, 'profs': ['Long Sword', 'Long Bow', 'Dagger', 'Light Crossbow', 'Heavy Crossbow'],
+            'spec': '', 'weapons': ['Long Sword', 'Long Bow', 'Dagger']}
+    for n, (title, o, w, want) in enumerate(SPEC_CASES):
+        cid = await pg.evaluate(MK, dict(base, tag='s%d' % n, name='S%d' % n, **o))
+        await pg.evaluate("(id)=>enterWorld(id)", cid); await pg.wait_for_timeout(1500)
+        out = await fight(pg, max(want), w)
+        cnt = {}; rd = 0
+        for x in out:
+            m = re.search(r'Round (\d+) —', x)
+            if m: rd = int(m.group(1)); cnt[rd] = 0
+            if re.search(r'(attacks|shoots at) Giant frog', x): cnt[rd] = cnt.get(rd, 0) + 1
+        for r, n_ in want.items():
+            assert cnt.get(r) == n_, (title, cnt, want)
+    await b.close(); return errs
