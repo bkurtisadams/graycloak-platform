@@ -331,3 +331,38 @@ async def crossings_show_on_the_3_mile_map_and_the_editor_fixes_them(p):
     after = await pg.evaluate("()=>[subhexCrossings().filter(x=>x.kind==='unknown').length, subhexCrossings().filter(x=>x.kind==='ford').length]")
     assert after == [open0 - 1, 1], (open0, after)
     await b.close(); return errs
+
+
+@scenario
+async def dragging_an_unselected_road_takes_it_over_and_bends_it(p):
+    """One press-and-drag on a road drawn from the 30-mile map takes it over and bends it; dragging an unselected subhex path picks it and bends it."""
+    b, pg, errs = await open_game(p)
+    await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
+    await pg.wait_for_timeout(5000)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=(w.clientWidth-300)/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
+    await pg.wait_for_timeout(800)
+    await pg.click('text=Edit map'); await pg.wait_for_timeout(1500)
+    await pg.click('[data-hs-tab=paths]'); await pg.wait_for_timeout(400)
+    spot = """()=>{for(const el of document.querySelectorAll('#path-overlay path.path-track, #path-overlay path.path-road')){const L=el.getTotalLength(),m=el.getScreenCTM();
+      for(let f=0;f<1;f+=.01){const q=el.getPointAtLength(L*f),pt=new DOMPoint(q.x,q.y).matrixTransform(m);if(pt.x>80&&pt.x<900&&pt.y>220&&pt.y<700)return [pt.x,pt.y];}}return null}"""
+    pt = await pg.evaluate(spot); assert pt, 'no road on screen'
+    assert await pg.evaluate("()=>GCCSubhexPaths.listPaths().length") == 0
+    async def drag(x, y):
+        await pg.mouse.move(x, y); await pg.mouse.down()
+        await pg.mouse.move(x + 15, y + 8, steps=3); await pg.mouse.move(x + 50, y + 110, steps=8); await pg.mouse.up(); await pg.wait_for_timeout(600)
+    await drag(*pt)
+    n1 = await pg.evaluate("()=>GCCSubhexPaths.listPaths().length"); assert n1 >= 1, 'the road was not taken over'
+    assert await pg.query_selector('.hs-pin'), 'the taken-over path is not selected'
+    pid = await pg.evaluate("()=>GCCSubhexPaths.listPaths()[0].id")
+    n0 = await pg.evaluate("(id)=>GCCSubhexPaths.getPath(id).cells.length", pid)
+    # an unselected subhex path: click empty ground to deselect, then press and drag on it again
+    await pg.keyboard.press('Escape')
+    await pg.evaluate("()=>{document.querySelector('[data-hs-tab=lakes]').click();document.querySelector('[data-hs-tab=paths]').click()}")
+    await pg.wait_for_timeout(300)
+    pt = await pg.evaluate(spot)
+    if pt:
+        await drag(*pt)
+        n1b = await pg.evaluate("(id)=>GCCSubhexPaths.getPath(id).cells.length", pid)
+        assert n1b != n0 or await pg.query_selector('.hs-pin'), 'drag on an unselected subhex path did nothing'
+    await b.close(); return errs

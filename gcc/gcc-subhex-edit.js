@@ -1,4 +1,5 @@
-// gcc-subhex-edit.js v0.5.0 — 2026-12-12
+// gcc-subhex-edit.js v0.5.1 — 2026-12-12
+// v0.5.1: Paths — pressing on a path that is not selected picks it and the same drag bends it; a 30-mile road or trail is taken over when the drag starts.
 // v0.5.0: docked panel layout: icon tabs, pinned path inspector, one-line path list with kind filters, crossing notice with a Fix, hints in a strip over the map.
 // gcc-subhex-edit.js v0.4.0 — 2026-12-08
 // v0.4.0: Paths — drag the line anywhere, not just on a point, and it bends: the further the pull, the longer the
@@ -528,6 +529,15 @@
     else if (S.tab === 'regions' && S.region){ beginStroke(); applyBrush(c); }
     else if (S.tab === 'features' && S.feature){ placeFeature(c); S.drag = null; }
     else if (S.tab === 'paths'){
+      // Pressing on a path that is not the selected one picks it, so one press-and-drag bends it; a road or trail that
+      // is still drawn from the 30-mile map is taken over the moment the drag starts.
+      if (!S.pathMode){
+        const here = SP().pathsAtCell(c.Q, c.R).map(id => typeof id === 'string' ? id : id.id);
+        const mine = S.path && SP().getPath(S.path);
+        const onMine = mine && mine.cells.some(x => hexDist(x, c) <= 1);
+        if (here.length && !here.includes(S.path) && !onMine){ S.path = here[0]; S.world = null; S.drag.pre = true; }
+        else if (!here.length && !onMine && window.GHRoads){ const w = GHRoads.at(c); if (w){ S.world = w; S.path = null; S.drag.takeover = w; S.drag.pre = true; } }
+      }
       const p = S.path && SP().getPath(S.path);
       if (p && !S.pathMode){
         let i = p.cells.findIndex(x => same(x, c));
@@ -549,6 +559,13 @@
     const d = S.drag; if (!d || !c) return;
     if (key(c) === d.last) return;
     d.last = key(c); d.moved = true;
+    if (d.takeover){
+      takeOver(); d.takeover = null;
+      const p = S.path && SP().getPath(S.path), i = p ? p.cells.findIndex(x => same(x, d.start)) : -1;
+      if (!p || i < 0){ S.drag = null; return; }
+      if (i === 0 || i === p.cells.length - 1){ S.drag = null; return; }
+      d.mode = 'move'; d.index = i;
+    }
     if (S.stroke){ applyBrush(c); drawOverlay(); return; }
     if (d.mode === 'extend'){ extendTo(c); drawOverlay(); }
     else if (d.mode === 'prepend'){ prependTo(c); drawOverlay(); }
@@ -572,7 +589,7 @@
       label2('Bend the path');
       if (!SP().replaceSpan(S.path, d.span[0], d.span[1], d.mid)) SP().moveCell(S.path, d.index, d.target.Q, d.target.R);
     }
-    if (d && S.tab === 'paths' && !d.moved) pathClick(d.start);
+    if (d && S.tab === 'paths' && !d.moved){ if (d.pre){ if (d.takeover) pathClick(d.start); else render(); } else pathClick(d.start); }
     if (d && d.moved && S.tab === 'paths') setTimeout(render, 0);
     drawOverlay();
   }
