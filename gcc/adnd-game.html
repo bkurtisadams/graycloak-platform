@@ -346,6 +346,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
+<script src="adnd-locations.js"></script>
 <script src="adnd-road.js?v=e201f0ed"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
@@ -363,6 +364,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.59.0: SCENES comes from the location registry (adnd-locations.js), the same list the world map reads; nothing else changed.
 // v0.58.1: a longer weapon meeting a charge strikes first but no longer doubles damage (1.6.2.1); only a set weapon does (1.6.2.10).
 // v0.58.0: fight controls (GM-approved sketch, Dec 2026). A click on a foe marks it and never attacks; a click on a friend
 //          looks and never hands over control (Act now on the tracker row does). Each character keeps a target of his own,
@@ -739,21 +741,14 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.58.1';
+window.GCC_VERSION='adnd-game v0.59.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
 // Each scene: its map file, the ground picture used behind the lobby, where a newcomer arrives,
 // and how many lobby pixels to draw per 5 ft square.
-const SCENES={
-  hommlet:{name:'Hommlet',file:'maps/hommlet_scene.json',ground:'maps/hommlet_ground.webp',encounters:'maps/hommlet_encounters.json',start:{x:36.5,y:53.5},lobbyPx:16.5,
-    settlement:'village',henchPool:3},   // GM number: adventurers in or near Hommlet who might take service (GMG 2.2.3 Demographics)
-  moathouse:{name:'The Moathouse',file:'maps/moathouse_scene.json',ground:'maps/moathouse_ground.webp',encounters:'maps/moathouse_encounters.json',
-    start:{level:'1st-floor',x:20.5,y:40.5},lobbyPx:33,cols:52,rows:42,levelNames:{'1st-floor':'Ground floor',dungeon:'Cellar','2nd-floor':'Upper floor'}},
-  // the abbey in the Gnarley Forest, about 60 miles east of Hommlet (GM, Dec 2026): the Greyhawk Wars campaign's first dungeon
-  abbey:{name:'The Abbey',file:'maps/abbey_scene.json',ground:'maps/abbey_ground.webp',encounters:'maps/abbey_encounters.json',
-    start:{level:'abbey',x:14.5,y:36.5},lobbyPx:33,cols:28,rows:38,miles:60,terrain:'normal'}   // road, then forest trails: a road or trail moves at the normal rate (DMG; GM ruling, Dec 2026)
-};
+const SCENES=ADNDLocations.scenes();   // the places a character can walk into: adnd-locations.js
+
 // OSRIC outdoor movement, as in graycloak-adnd's travel code: miles a day = movement in feet × 0.20 normal, 0.15 rugged, 0.10 very rugged
 const TERRAIN_MILES_PER_FT={normal:.20,rugged:.15,'very-rugged':.10};
 function tripDays(miles,terrain,slowInches){return miles/(Math.max(1,slowInches)*10*(TERRAIN_MILES_PER_FT[terrain]||.20));}

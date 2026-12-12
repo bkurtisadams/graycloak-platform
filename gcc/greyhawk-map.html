@@ -957,6 +957,7 @@
 </div>
 <div id="toast"></div>
 
+<script src="adnd-locations.js"></script>
 <script src="adnd-where.js?v=6bef25ec"></script>
 <script src="gcc-map-layers.js?v=7d3cd270"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
@@ -3278,11 +3279,7 @@ function defaultPartySub(col, row){
 // Places a character walks into (adnd-game.html scenes), each on its own 3-mile subhex (GM, Dec 2026): Hommlet on its
 // landmark's subhex, the moathouse on the next subhex north-east (about two miles), the abbey in the hex two east.
 // A feature the GM names on the subhex map ("Moathouse", "Abbey") moves the site to that subhex.
-const GH_SITES = [
-  { scene: 'hommlet', name: 'Hommlet', hex: 'N4-96' },
-  { scene: 'moathouse', name: 'the Moathouse', label: 'Moathouse', hex: 'N4-96', dir: 'ne', kind: 'ruin', match: /moathouse/i },
-  { scene: 'abbey', name: 'the Abbey', label: 'Old abbey', hex: 'N4-96', hexOff: 2, kind: 'ruin', match: /abbey/i },
-];
+const GH_SITES = ADNDLocations.onWorldMap();   // adnd-locations.js
 const siteCells = new Map();
 window.addEventListener('gcc-subhex-changed', () => siteCells.clear());
 function siteCell(st){

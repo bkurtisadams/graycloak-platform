@@ -1,6 +1,6 @@
 # Location registry — scope of the first slice
 
-Status: scoping, 12 Dec 2026. Nothing built. Goal: adding a playable location is one entry, not edits to two or three files.
+Status: built 12 Dec 2026 (v1.838.00): `gcc/adnd-locations.js`, read by adnd-game.html and greyhawk-map.html. Goal: adding a playable location is one entry, not edits to two or three files.
 
 ## What exists today
 
@@ -37,12 +37,14 @@ ADNDLocations.get(id)   ADNDLocations.all()   ADNDLocations.children(id)   ADNDL
 
 GM editor, saving GM-made locations, campaign-state versus original-design split, moving locations such as the Surprise, the content lists (`MOATHOUSE_PLACES` etc.), the 3-mile and 30-mile map code.
 
-## Decisions needed
+## Decisions (Kurt, 12 Dec 2026)
 
-1. Where do GM-made locations live later: per campaign, or global to the platform?
-2. Keep ids as they are (`hommlet`, `moathouse`, `abbey`)? Saved characters and positions use them.
-3. Is `parent` worth recording now, or add it when the first thing reads it?
+1. A location a GM adds belongs to its campaign: `campaign` on the entry; built-ins have none and show everywhere. `all(camp)`, `onWorldMap(camp)` and `scenes(camp)` filter by it. Saving GM-made entries is a later slice.
+2. Ids stay as saved: `hommlet`, `moathouse`, `abbey`.
+3. `parent` is recorded now: greyhawk → hommlet-region (hommlet, moathouse), greyhawk → gnarley-forest (abbey). `path(id)` and `children(id)` read it. The two regions are containers with no map data.
+
+Run-time scenes (road, dungeon) still add themselves to `SCENES` directly; they are transient scenes, not places in the world.
 
 ## Test plan
 
-Scenarios in `gcc/tests`: each of the three scenes loads and the character arrives at the start square; the world map lists the same three sites on the same subhexes before and after.
+`adnd-locations-test.js` (shape, order, parents, campaign filtering); scenarios `every_scene_loads_from_the_registry` and `world_map_shows_the_same_sites` in `gcc/tests`.

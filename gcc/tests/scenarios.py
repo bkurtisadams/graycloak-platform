@@ -174,8 +174,9 @@ async def throw_then_move(p):
 async def charge_and_close_in_controls(p):
     """Mark a distant foe: the button names the charge and its roll, Close in moves without attacking."""
     b, pg, errs = await fresh(p, SW)
-    await scene(pg, {'pc': 5, 'w': 0})
-    await pg.evaluate("()=>{FEED.log=[];markFoe(F0);}")
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.wait_for_timeout(2000)   # let any step the foe is taking finish
+    await pg.evaluate("()=>{F0.x=16.5;F0.y=31.5;tok.x=F0.x+6*(2/3);tok.y=F0.y;visCache=null;draw();FEED.log=[];markFoe(F0);}")   # the foe may have moved at the start of the fight
     bar = await pg.evaluate(BAR)
     assert bar['atk'] and 'Charge' in bar['atk'] and 'needs' in bar['atk'] and bar['close'], bar
     a = await screen_pos(pg, "{x:tok.x,y:tok.y}"); t = await screen_pos(pg, "{x:F0.x+1*(2/3),y:F0.y+1*(2/3)}")
@@ -184,8 +185,9 @@ async def charge_and_close_in_controls(p):
     assert lab and 'ft' in lab, lab
     await pg.mouse.move(*a); await pg.mouse.up(); await pg.wait_for_timeout(300)
     assert await pg.evaluate("()=>CB.moved")==0 and await pg.evaluate("()=>CB.phase")=='pc', 'cancelled drag moved the token'
+    before = await pg.evaluate("()=>String(cellOf(ME0))")
     await pg.click('[data-cact="close"]'); await pg.wait_for_timeout(1500)
-    assert await pg.evaluate("()=>CB.moved>0"), 'Close in did not move'
+    assert await pg.evaluate("(b)=>String(cellOf(ME0))!==b", before), 'Close in did not move'
     assert not attacked(await pg.evaluate(LOG), 'Grunk'), 'Close in attacked'
     await b.close(); return errs
 
@@ -244,4 +246,27 @@ async def longer_weapon_strikes_first_without_double(p):
     assert any('is longer' in x and 'strike first' in x for x in log), log
     assert any('Damage' in x for x in log), 'the first strike never hit, so the test proves nothing'
     assert not await pg.evaluate(DOUBLES), 'a longer weapon doubled damage'
+    await b.close(); return errs
+
+
+@scenario
+async def every_scene_loads_from_the_registry(p):
+    """Hommlet, the moathouse and the abbey load, with their levels and places."""
+    b, pg, errs = await fresh(p, SW)
+    assert await pg.evaluate("()=>Object.keys(SCENES)") == ['hommlet', 'moathouse', 'abbey']
+    want = {'hommlet': None, 'moathouse': '1st-floor', 'abbey': 'abbey'}
+    for sc, lv in want.items():
+        r = await pg.evaluate("async(s)=>{await loadScene(s);return {SC,LV,places:PLACES.length,name:SCENES[s].name}}", sc)
+        assert r['SC'] == sc and r['LV'] == lv and r['places'] > 0, r
+    await b.close(); return errs
+
+
+@scenario
+async def world_map_shows_the_same_sites(p):
+    """The world map's playable sites sit on the same subhexes as before the registry."""
+    b, pg, errs = await open_game(p)
+    await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
+    await pg.wait_for_timeout(4000)
+    r = await pg.evaluate("()=>GH_SITES.map(s=>{const c=siteCell(s);return [s.scene,s.name,c&&c.Q,c&&c.R]})")
+    assert r == [['hommlet', 'Hommlet', -160, 70], ['moathouse', 'the Moathouse', -159, 69], ['abbey', 'the Abbey', -140, 60]], r
     await b.close(); return errs
