@@ -1,4 +1,5 @@
-// adnd-items.js v0.2.1 — 2026-12-10
+// adnd-items.js v0.2.2 — 2026-12-11
+// v0.2.2: coins need no container, so none are dropped when one is lost; the coins in a destroyed magic bag fall to the person.
 // v0.2.1: a weapon left behind (away) is not in the weapon list.
 // v0.2.0: item saving throws (OSRIC 3.0 PG 1.6.4, Table 1.6.4a): each thing carried saves by what it is most like;
 //         what fails is destroyed, and what a lost container held is stowed elsewhere or left on the floor.
@@ -184,11 +185,12 @@ function itemSaves(c, kind, times) {
   });
   if (!gone.size) { if (lost.length) saveChar(c); return lost; }
   const spill = (c.items || []).filter(x => !gone.has(x) && x.in && [...gone].some(g => g._id === x.in));
+  gone.forEach(g => { if (g.coins) { const p = onPerson(c); COIN_K.forEach(k => { c['wealth' + k.toUpperCase()] = p[k] + Math.max(0, Math.floor(+g.coins[k] || 0)); }); } });
   c.items = c.items.filter(x => !gone.has(x));
   if (wasLit && gone.has(wasLit)) { torchLit = false; visCache = null; }
   spill.forEach(x => { x.in = null; const t = stowSpot(c, x); if (t) moveRowQuiet(c, x, t); });
   spill.filter(x => c.items.includes(x) && !x.in && !isCont(x) && !looksWorn(c, x) && !isWeaponRow(x) && !isAmmoRow(x)).forEach(x => { if (x.treasure) dropHere({ item: x }); else dropRow(x); });
-  let over = coinLoad(c) - coinRoom(c);
+  let over = 0;
   if (over > 0) for (const k of ['cp', 'sp', 'ep', 'gp', 'pp']) { if (over <= 0) break; const n = Math.min(purse(c)[k], over); if (n) { dropHere({ coin: k, n }); over -= n; } }
   saveChar(c); hud(); renderWield();
   return lost;

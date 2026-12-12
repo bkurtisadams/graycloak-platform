@@ -362,6 +362,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.55.0: coins and loose gear no longer need containers (GM, Dec 2026). Coins on the person are simply carried, at a tenth
+//          of a pound each, and nothing stops you leaving town, walking on, taking loot or buying for want of a pouch,
+//          sack or pack. A magic container holds coins of its own (the row's coins), moved in and out from the Gear tab;
+//          they weigh nothing while inside. The purse is all of them: spending takes from the person first, then the bags.
 // v0.54.1: a shift in melee allows the attack only if it is no more than 10 ft in the round (GM ruling); a longer one, still
 //          within 10 ft of every foe being fought, is the round's action.
 // v0.54.0: melee range and moving by hand (OSRIC 3.0 1.6.2, 1.6.10.5; GM, Dec 2026). T over a foe, or a right-click, marks it
@@ -718,7 +722,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.54.1';
+window.GCC_VERSION='adnd-game v0.55.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -859,8 +863,17 @@ function xpNext(c){
   const T=window.ADNDClassData&&ADNDClassData.XP_TABLE&&ADNDClassData.XP_TABLE[clsKey(c)],lv=+(c.level||1);
   return T&&T[lv]!=null?T[lv]:+c.xpNextLevel||0;
 }
-function purse(c){return ADNDPurse.normalize({cp:+(c.wealthCP||0),sp:+(c.wealthSP||0),ep:+(c.wealthEP||0),gp:+(c.wealthGP||0),pp:+(c.wealthPP||0)});}
-function setPurse(c,p){c.wealthCP=p.cp;c.wealthSP=p.sp;c.wealthEP=p.ep;c.wealthGP=p.gp;c.wealthPP=p.pp;}
+// Coins (GM, Dec 2026): those on the person are simply carried — no pouch or sack is asked for — and weigh a tenth of a
+// pound each. A magic container the character has with him may hold coins of its own (row.coins), which weigh nothing in
+// it. The purse is all of them together; what is spent or lost comes from the person first, then from the bags.
+const COIN_K=['pp','gp','ep','sp','cp'];
+function onPerson(c){return ADNDPurse.normalize({cp:+(c.wealthCP||0),sp:+(c.wealthSP||0),ep:+(c.wealthEP||0),gp:+(c.wealthGP||0),pp:+(c.wealthPP||0)});}
+function coinBags(c){return (c.items||[]).filter(r=>r&&r.coins&&isMagicCont(r)&&!awayOf(c,r));}
+function bagCount(r){return r&&r.coins?COIN_K.reduce((n,k)=>n+Math.max(0,Math.floor(+r.coins[k]||0)),0):0;}
+function purse(c){const p=onPerson(c);coinBags(c).forEach(r=>COIN_K.forEach(k=>{p[k]+=Math.max(0,Math.floor(+r.coins[k]||0));}));return p;}
+function setPurse(c,p){const bags=coinBags(c);COIN_K.forEach(k=>{const f='wealth'+k.toUpperCase(),inB=bags.reduce((n,r)=>n+Math.max(0,Math.floor(+r.coins[k]||0)),0),v=Math.max(0,Math.floor(+p[k]||0));
+  if(v>=inB){c[f]=v-inB;return;}
+  c[f]=0;let cut=inB-v;bags.forEach(r=>{const n=Math.min(cut,Math.max(0,Math.floor(+r.coins[k]||0)));r.coins[k]=Math.max(0,Math.floor(+r.coins[k]||0))-n;cut-=n;});});}
 function gpText(c){const g=ADNDPurse.equivGP(purse(c));return (Math.round(g*100)/100).toString();}
 function strText(c){return c.str?(String(c.str)+(+c.str===18&&c.strPct?'/'+String(c.strPct).padStart(2,'0'):'')):'—';}
 function clsLine(c){return [cap(c.race),cap(c.characterClass)].filter(Boolean).join(' ')+(c.level?' · Level '+c.level:'');}
@@ -4001,8 +4014,8 @@ function ensureLoot(){
 // ── weight and movement ──
 function carriedCoins(){
   const c=CUR;let w=carriedW();(c.items||[]).forEach(i=>{if(i._nocarry||offLoad(c,i))return;w+=isMagicCont(i)?(+i.fixW||0)*10:(parseFloat(i.weight)||0)*(parseInt(i.qty)||1);});
-  const p=purse(c);w+=p.cp+p.sp+p.ep+p.gp+p.pp;
-  if(typeof coinPlan==='function'&&(c.items||[]).some(isMagicCont)){const pl=coinPlan(c);(c.items||[]).forEach(t=>{if(isMagicCont(t)&&pl[t._id])w-=pl[t._id].coins+pl[t._id].tr;});}
+  const p=onPerson(c);w+=p.cp+p.sp+p.ep+p.gp+p.pp;
+  if(typeof coinPlan==='function'&&(c.items||[]).some(isMagicCont)){const pl=coinPlan(c);(c.items||[]).forEach(t=>{if(isMagicCont(t)&&pl[t._id])w-=pl[t._id].tr;});}
   return Math.max(0,w);
 }
 function loadInfo(extra){
@@ -4498,16 +4511,15 @@ function moveRowQuiet(c,r,dest){
 }
 function looseRows(c){return (c.items||[]).filter(r=>r&&r.name&&!r.in&&!r.away&&!r.treasure&&!r._nocarry&&!(r.st&&r.st.lit)&&!isCont(r)&&!isWeaponRow(r)&&!isAmmoRow(r)&&!looksWorn(c,r));}
 function looksWorn(c,r){if(r.notes==='armor'||r.notes==='shield')return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight));}
-function coinLoad(c){const p=purse(c);return p.cp+p.sp+p.ep+p.gp+p.pp+(c.items||[]).filter(r=>r.treasure&&!r.in&&!r.away).reduce((n,r)=>n+rowW(r),0);}
-function coinRoom(c){return (c.items||[]).filter(t=>!t.in&&!t.away&&isCont(t)&&capOf(t)).reduce((n,t)=>n+Math.max(0,capOf(t)*10-heldW(c,t._id)),0);}
-function handsInfo(c){const loose=looseRows(c).length,room=Math.floor(coinRoom(c)+1e-6),coins=Math.ceil(coinLoad(c)-1e-6),spill=Math.max(0,coins-room);return {loose,room,coins,spill,over:loose>HANDS||spill>0};}
+function coinLoad(c){const p=onPerson(c);return p.cp+p.sp+p.ep+p.gp+p.pp+(c.items||[]).filter(r=>r.treasure&&!r.in&&!r.away).reduce((n,r)=>n+rowW(r),0);}
+function coinRoom(c){return 1e9;}   // coins and treasure are simply carried (GM, Dec 2026)
+// Loose things and coins are carried as they are: nothing is refused for want of a container (GM, Dec 2026).
+function handsInfo(c){const loose=looseRows(c).length,coins=Math.ceil(coinLoad(c)-1e-6);return {loose,room:1e9+coins,coins,spill:0,over:false};}
 function handsWhy(c){const h=handsInfo(c);if(!h.over)return '';
   return h.spill?'You have no pouch, sack or pack with room for '+h.spill.toLocaleString()+' of your coins and treasure. Buy one, or leave some behind (Gear, I).':'You have nowhere to carry '+h.loose+' of your things. Pack or drop them (Gear, I).';}
 function buyItem(it,p){
   const pu=purse(CUR),cost=+(it.cost||0),price=ADNDEquipment.priceText(cost,it.plus);
   if(!ADNDPurse.canAffordGP(pu,cost)){toast('Not enough coin.');return;}
-  {const cat=it.category,per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100,probe={name:it.name,qty:it.qty||1,weight:per,notes:cat};
-   if((cat==='supply')&&!it.mount&&!it.vehicle&&!it.barding&&!isCont(probe)&&!looksWorn(CUR,probe)&&!isAmmoRow(probe)&&!stowSpot(CUR,probe)&&looseRows(CUR).length>=HANDS&&!looseRows(CUR).some(x=>x.name===it.name)){toast('Nothing you carry has room for it. Buy a sack or a pack first.');return;}}
   setPurse(CUR,ADNDPurse.deductGP(pu,cost).purse);
   if(it.mount&&RET&&mountDef(it.id))addMount(it.id);else grantItem(CUR,it);
   saveChar(CUR);
