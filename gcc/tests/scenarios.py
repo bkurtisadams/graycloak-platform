@@ -366,3 +366,24 @@ async def dragging_an_unselected_road_takes_it_over_and_bends_it(p):
         n1b = await pg.evaluate("(id)=>GCCSubhexPaths.getPath(id).cells.length", pid)
         assert n1b != n0 or await pg.query_selector('.hs-pin'), 'drag on an unselected subhex path did nothing'
     await b.close(); return errs
+
+
+@scenario
+async def snap_ends_runs_a_road_into_its_settlement(p):
+    """A road that stops short of a town, village or city is carried on into that settlement's subhex by Snap ends."""
+    b, pg, errs = await open_game(p)
+    await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
+    await pg.wait_for_timeout(5000)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    site = await pg.evaluate("""()=>{const x=subhexCrossings()[0].at;GCCSubhexData.setSubhexOverride(x.Q+20,x.R,{feature:{kind:'town',name:'Testville'}});const s=GCCSubhexData.settlementCells();return s.length?s[0]:null}""")
+    assert site, 'no settlement pinned on a subhex'
+    await pg.evaluate("""(s)=>{const p=GCCSubhexPaths.createPath('road','Snap test road');for(let i=9;i>=4;i--)GCCSubhexPaths.appendCell(p.id,s.Q-i,s.R);
+      const c=GCCSubhexData.subhexSvgCenter(s.Q,s.R),t=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=(w.clientWidth-300)/2-t.x*state.zoom;state.panY=w.clientHeight/2-t.y*state.zoom;applyTransform();}""", site)
+    await pg.wait_for_timeout(800)
+    await pg.evaluate("()=>document.getElementById('btn-hex-edit').click()"); await pg.wait_for_timeout(1500)
+    await pg.click('[data-hs-tab=paths]'); await pg.wait_for_timeout(400)
+    await pg.click('[data-hs-path]'); await pg.wait_for_timeout(300)
+    await pg.click('[data-hs-pact=snap]'); await pg.wait_for_timeout(600)
+    end = await pg.evaluate("()=>{const p=GCCSubhexPaths.listPaths().find(x=>x.name==='Snap test road');return p.cells[p.cells.length-1]}")
+    assert (end['Q'], end['R']) == (site['Q'], site['R']), (end, site)
+    await b.close(); return errs

@@ -1161,6 +1161,15 @@
     if (!f.kind) f.kind = 'landmark';
     return setSubhexOverride(Q, R, { feature: f });
   }
+  // Every subhex that carries a city, town or village: [{ Q, R, kind, name }].
+  function settlementCells(){
+    const out = [];
+    for (const id in OVERRIDES){
+      const f = OVERRIDES[id].feature; if (!f || !['city', 'town', 'village'].includes(f.kind)) continue;
+      const c = parseSubhexId(id); if (c) out.push({ Q: c.Q, R: c.R, kind: f.kind, name: f.name || '' });
+    }
+    return out;
+  }
   function unpinLandmark(landmarkId){
     const existing = findCellPinnedToLandmark(landmarkId);
     if (!existing) return false;
@@ -1674,7 +1683,7 @@
     getSubhex, setSubhexOverride, clearSubhex, clearAll,
     peekOverride, flushOverrides,
     setSubhexFeature, clearSubhexFeature, getCellFeature,
-    findCellPinnedToLandmark, pinLandmarkToCell, unpinLandmark,
+    findCellPinnedToLandmark, pinLandmarkToCell, unpinLandmark, settlementCells,
     listRegions, regionsInParent, getRegion, createRegion, renameRegion, deleteRegion,
     assignCellToRegion, unassignCellFromRegion, regionMembers, gcRegionIfEmpty,
     listLakes, lakesInParent, getLake, createLake, renameLake, updateLake, deleteLake,

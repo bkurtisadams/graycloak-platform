@@ -1,4 +1,5 @@
-// gcc-subhex-edit.js v0.5.1 — 2026-12-12
+// gcc-subhex-edit.js v0.6.0 — 2026-12-12
+// v0.6.0: roads and trails run into their settlements: Snap ends button, and ends within 4 cells snap when a 30-mile road is taken over, within 2 when an end is dragged.
 // v0.5.1: Paths — pressing on a path that is not selected picks it and the same drag bends it; a 30-mile road or trail is taken over when the drag starts.
 // v0.5.0: docked panel layout: icon tabs, pinned path inspector, one-line path list with kind filters, crossing notice with a Fix, hints in a strip over the map.
 // gcc-subhex-edit.js v0.4.0 — 2026-12-08
@@ -162,6 +163,7 @@
           <button type="button" class="hs-btn${mode === 'draw' ? ' on' : ''}" data-hs-pact="draw">Draw on</button>
           <button type="button" class="hs-btn" data-hs-pact="rename">Rename</button>
           <button type="button" class="hs-btn" data-hs-pact="reverse">Reverse</button>
+          ${sel.kind !== 'river' ? '<button type="button" class="hs-btn" data-hs-pact="snap" title="Run each end on into the town, village or city it serves">Snap ends</button>' : ''}
           <button type="button" class="hs-btn${mode === 'split' ? ' on' : ''}" data-hs-pact="split">Split</button>
           <button type="button" class="hs-btn${mode === 'join' ? ' on' : ''}" data-hs-pact="join">Join</button>
           <button type="button" class="hs-btn hs-danger" data-hs-pact="delete">Delete</button>
@@ -304,7 +306,8 @@
     try { id = GHRoads.takeOver(name); } finally { if (L && L.endStep) L.endStep(); }
     if (!id){ toast(`${name} is already drawn from subhex paths here`); S.world = null; render(); return; }
     S.world = null; S.path = id; S.pathMode = null;
-    toast(`${name} can now be dragged — pull the line around the terrain`);
+    const reached = snapEnds(id, 4);
+    toast(`${name} can now be dragged — pull the line around the terrain${reached.length ? '; it runs into ' + reached.join(' and ') : ''}`);
     render();
   }
   function newPath(kind){
@@ -316,11 +319,33 @@
     toast(`Click cells to draw ${name}`);
     render();
   }
+  // A road or trail ends in the settlement it serves: an end within `reach` cells of a city, town or village runs on
+  // into that settlement's subhex. Returns the names reached.
+  function snapEnds(id, reach){
+    const p = SP().getPath(id); if (!p || p.kind === 'river' || p.cells.length < 2 || !SD().settlementCells) return [];
+    const sites = SD().settlementCells(), hit = [];
+    const nearest = c => sites.filter(x => { const d = hexDist(x, c); return d > 0 && d <= reach; }).sort((a, b) => hexDist(a, c) - hexDist(b, c))[0];
+    const first = p.cells[0], last = p.cells[p.cells.length - 1];
+    const onSite = c => sites.some(x => same(x, c));
+    const tail = !onSite(last) && nearest(last), head = !onSite(first) && nearest(first);
+    const prev = S.path; S.path = id;
+    if (tail){ extendTo(tail); hit.push(tail.name || 'a settlement'); }
+    if (head){ prependTo(head); hit.push(head.name || 'a settlement'); }
+    S.path = prev;
+    return hit;
+  }
   function pathAction(a){
     const p = SP().getPath(S.path); if (!p) return;
     if (a === 'draw' || a === 'split' || a === 'join'){ S.pathMode = S.pathMode === a ? null : a; render(); return; }
     if (a === 'rename'){ const n = (prompt('New name:', p.name) || '').trim(); if (n && n !== p.name){ SP().renamePath(p.id, n); render(); } return; }
     if (a === 'reverse'){ label2(`Reverse ${p.name}`); SP().reverseCells(p.id); toast(`${p.name} now runs the other way`); render(); return; }
+    if (a === 'snap'){
+      label2(`Run ${p.name} into its settlements`);
+      const L = window.GCCMapLayers; if (L && L.beginStep) L.beginStep();
+      let hit = []; try { hit = snapEnds(p.id, 12); } finally { if (L && L.endStep) L.endStep(); }
+      toast(hit.length ? `${p.name} now runs into ${hit.join(' and ')}` : 'Both ends are already at a settlement, or none is within 12 cells');
+      render(); return;
+    }
     if (a === 'delete'){
       if (!confirm(`Delete ${p.name}? Ctrl+Z brings it back; Publish removes it from players' maps.`)) return;
       label2(`Delete ${p.name}`); SP().deletePath(p.id); S.path = null; S.pathMode = null; render();
@@ -584,6 +609,7 @@
     if (!S.on) return;
     const d = S.drag; S.drag = null;
     if (S.stroke){ S.stroke = null; clearTimeout(S.flushT); S.flushT = null; if (S.fog){ if (window.GCCFog) GCCFog.flush(); } else SD().flushOverrides(); }
+    if (d && d.moved && (d.mode === 'extend' || d.mode === 'prepend') && S.path) snapEnds(S.path, 2);
     if (S.held){ S.held = false; if (window.GCCMapLayers && GCCMapLayers.endStep) GCCMapLayers.endStep(); }
     if (d && d.mode === 'move' && d.target && d.mid){
       label2('Bend the path');
