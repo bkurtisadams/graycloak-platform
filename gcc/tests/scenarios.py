@@ -465,9 +465,9 @@ def caster(tag, cls, lvl):
 
 LEARN = """(L)=>{CUR.spells=L.map(x=>({name:x[0],level:x[1],qty:3,cast:0,memorized:true,cls:x[2]}));saveChar(CUR);
   return memList(CUR).map(e=>{const I=spellInfo(CUR,e);return I.name+'|'+I.ct+'|'+(!!I.impl)+'|'+I.cls;});}"""
-PERSONS = "()=>{CB.foes.forEach((f,i)=>{f.M=Object.assign({},f.M,{person:true,undead:false,size:'M'});f.hp=f.hpMax=99;f.asleep=false;f.how=null;f.stuck=null;f.blindTo=null;f.x=F0.x+(i%3)*(2/3);f.y=F0.y+Math.floor(i/3)*(2/3);});CB.zones=[];return CB.foes.length;}"
+PERSONS = "()=>{CB.foes.forEach((f,i)=>{f.M=Object.assign({},f.M,{person:true,undead:false,size:'M'});f.hp=f.hpMax=99;f.fx=null;f.x=F0.x+(i%3)*(2/3);f.y=F0.y+Math.floor(i/3)*(2/3);});CB.zones=[];return CB.foes.length;}"
 CAST = "([i,word,pt])=>{const e=memList(CUR)[i];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:pt?{x:F0.x,y:F0.y}:F0,word:word});return FEED.log.join(' | ').replace(/<[^>]+>/g,'');}"
-STATE = "()=>CB.foes.map(f=>({asleep:!!f.asleep,how:f.how||'',stuck:f.stuck?f.stuck.k:'',blind:blindMod(f),tag:foeTag(f),plan:(typeof foePlan==='function'?'':'' )}))"
+STATE = "()=>CB.foes.map(f=>({asleep:!!helpless(f),how:helpless(f)?helpless(f).k:'',stuck:stuck(f)?stuck(f).k:'',blind:blindMod(f),tag:foeTag(f),plan:(typeof foePlan==='function'?'':'' )}))"
 
 
 @scenario
@@ -487,7 +487,7 @@ async def hold_person_holds_the_number_chosen(p):
     held = [s for s in st if s['how'] == 'held']
     assert len(held) == min(2, n) and all(s['asleep'] and s['tag'] == 'held' for s in held), (log, st)
     assert 'held for 9 rounds' in log, log
-    r = await pg.evaluate("()=>{const f=CB.foes.find(f=>f.how==='held');CB.acted.delete(f);FEED.log=[];foeAct(f);const quiet=FEED.log.length;const to=f.sleepTo;CB.round=to+1;CB.foes.forEach(x=>{if(x.asleep&&CB.round>x.sleepTo){x.asleep=false;x.how=null;}});return {quiet,dur:to,free:!f.asleep};}")
+    r = await pg.evaluate("()=>{const f=CB.foes.find(f=>fRec(f,'held'));CB.acted.delete(f);FEED.log=[];foeAct(f);const quiet=FEED.log.length;const to=fRec(f,'held').to;CB.round=to+1;foeFxTick();return {quiet,dur:to,free:!helpless(f)};}")
     assert r['quiet'] == 0 and r['free'], r
     await pg.evaluate(PERSONS)
     await pg.evaluate("()=>{window.monSave=()=>-99;}")
@@ -511,7 +511,7 @@ async def colour_spray_goes_by_hit_dice(p):
     r = await pg.evaluate("""()=>{const fs=CB.foes.slice(0,3),hd=[1,5,8];fs.forEach((f,i)=>{f.M=Object.assign({},f.M,{hd:{hitDice:hd[i]}});f.x=F0.x;f.y=F0.y+i*(2/3);});
       CB.foes.slice(3).forEach(f=>{f.x=F0.x-40;});tok.x=F0.x+2;tok.y=F0.y+(2/3);window.monSave=()=>99;const R=Math.random;Math.random=()=>0.99;
       const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:fs[1]});Math.random=R;
-      return {st:fs.map(f=>({how:f.how||'',asleep:!!f.asleep,stuck:f.stuck?f.stuck.k:'',blind:blindMod(f),cr:cramped(f)})),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
+      return {st:fs.map(f=>({how:helpless(f)?helpless(f).k:'',asleep:!!helpless(f),stuck:stuck(f)?stuck(f).k:'',blind:blindMod(f),cr:cramped(f)})),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
     st = r['st']
     assert st[0]['how'] == 'out' and st[0]['asleep'], r
     assert st[1]['blind'] == 4 and st[1]['cr'] >= 4 and not st[1]['asleep'], r
@@ -536,7 +536,7 @@ async def entangle_and_stinking_cloud_stop_foes_acting(p):
     log = await pg.evaluate(CAST, [0, None, True])
     st = await pg.evaluate(STATE)
     assert 'held fast by the plants' in log and all(s['stuck'] == 'entangled' for s in st[:3]), (log, st)
-    r = await pg.evaluate("()=>{const f=CB.foes[0];CB.acted.delete(f);FEED.log=[];foeAct(f);const quiet=FEED.log.length,last=f.stuck.round;CB.round=last+1;return {quiet,free:!stuck(f),rounds:last};}")
+    r = await pg.evaluate("()=>{const f=CB.foes[0];CB.acted.delete(f);FEED.log=[];foeAct(f);const quiet=FEED.log.length,last=stuck(f).to;CB.round=last+1;return {quiet,free:!stuck(f),rounds:last};}")
     assert r['quiet'] == 0 and r['free'], r
     await pg.evaluate("()=>{CB.round=1;}")
     await pg.evaluate(PERSONS)
@@ -544,9 +544,9 @@ async def entangle_and_stinking_cloud_stop_foes_acting(p):
     log = await pg.evaluate(CAST, [0, None, True])
     st = await pg.evaluate(STATE)
     assert 'stinking cloud' in log and 'retching' in log and any(s['stuck'] == 'retching' for s in st), (log, st)
-    r = await pg.evaluate("()=>({zones:CB.zones.length,to:CB.zones[0].to,round:CB.round,hit:(()=>{const f=CB.foes.find(f=>f.stuck&&f.stuck.k==='retching');return f.stuck.hit;})()})")
+    r = await pg.evaluate("()=>({zones:CB.zones.length,to:CB.zones[0].to,round:CB.round,hit:(()=>{const f=CB.foes.find(f=>fRec(f,'retching'));return fRec(f,'retching').hit;})()})")
     assert r['zones'] == 1 and r['hit'] == 4, r
-    await pg.evaluate("()=>{window.monSave=()=>-99;CB.foes.forEach(f=>f.stuck=null);cloudRound(CB.zones[0]);}")
+    await pg.evaluate("()=>{window.monSave=()=>-99;CB.foes.forEach(f=>fDrop(f,e=>STUCK[e.k]));cloudRound(CB.zones[0]);}")
     st = await pg.evaluate(STATE)
     assert any(s['stuck'] == 'choking' for s in st), st
     await b.close(); return errs
@@ -577,7 +577,7 @@ async def a_declared_hold_person_goes_off_in_its_segment(p):
             await pg.evaluate("()=>afterPlayer()")
         await pg.wait_for_timeout(150)
     assert 'begins casting Hold Person' in log and 'held for 9 rounds' in log, log
-    assert await pg.evaluate("()=>CB.foes.filter(f=>f.how==='held').length") == 3
+    assert await pg.evaluate("()=>CB.foes.filter(f=>fRec(f,'held')).length") == 3
     await b.close(); return errs
 
 
@@ -594,9 +594,9 @@ async def web_goes_by_size_and_the_edge(p):
     assert 'not in the open' in sub.split(' || ')[0] and sub.split(' || ')[1].startswith('true') and '25 ft' in sub, sub
     r = await pg.evaluate("""()=>{const fs=CB.foes.slice(0,3),sz=['S','M','L'];fs.forEach((f,i)=>{f.M=Object.assign({},f.M,{size:sz[i]});f.x=F0.x;f.y=F0.y;});CB.foes.slice(3).forEach(f=>{f.x=F0.x-40;});
       window.monSave=()=>99;CB.acted=new Set();const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:{x:F0.x,y:F0.y}});
-      const fail=fs.map(f=>f.stuck?{k:f.stuck.k,left:f.stuck.round-CB.round+1,fail:f.stuck.fail}:null);
-      fs.forEach(f=>f.stuck=null);fs[1].x=F0.x+sq5(1.6);window.monSave=()=>-99;resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:{x:F0.x,y:F0.y}});
-      return {fail,pass:fs.map(f=>f.stuck?{k:f.stuck.k,left:f.stuck.round-CB.round+1,fail:f.stuck.fail}:null),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
+      const sk=f=>{const x=stuck(f);return x?{k:x.k,left:x.to-CB.round+1,fail:x.fail}:null;},fail=fs.map(sk);
+      fs.forEach(f=>fDrop(f,e=>STUCK[e.k]));fs[1].x=F0.x+sq5(1.6);window.monSave=()=>-99;resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:{x:F0.x,y:F0.y}});
+      return {fail,pass:fs.map(sk),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
     f, pz = r['fail'], r['pass']
     assert f[0]['k'] == 'webbed' and f[0]['left'] == 100 and f[0]['fail'], r      # Small: trapped for the web's 10 turns
     assert f[1]['left'] == 100 and f[2]['left'] == 10, r                            # Medium 10 ft at 1 ft a turn; Large 10 ft at 10 ft a turn
@@ -617,10 +617,10 @@ async def hypnotism_stands_foes_aside_until_struck(p):
     await scene(pg, {'pc': 3, 'w': 0})
     n = await pg.evaluate(PERSONS)
     r = await pg.evaluate("""()=>{window.monSave=()=>99;CB.acted=new Set();const R=Math.random;Math.random=()=>0.99;const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:F0});Math.random=R;
-      const hyp=CB.foes.filter(f=>f.stuck&&f.stuck.k==='hypnotised'),f=hyp[0],left=f.stuck.round-CB.round+1;CB.acted.delete(f);const n0=FEED.log.length;foeAct(f);const quiet=FEED.log.length===n0;
+      const hyp=CB.foes.filter(f=>fRec(f,'hypnotised')),f=hyp[0],left=fRec(f,'hypnotised').to-CB.round+1;CB.acted.delete(f);const n0=FEED.log.length;foeAct(f);const quiet=FEED.log.length===n0;
       f.hp-=1;return {n:hyp.length,left,quiet,broken:!stuck(f),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
     assert r['n'] == min(6, n) and r['left'] == 4 and r['quiet'] and r['broken'] and 'no quarrel' in r['log'], r
-    r = await pg.evaluate("()=>{CB.foes.forEach(f=>{f.stuck=null;f.M=Object.assign({},f.M,{person:false});});const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:F0});return FEED.log.join(' ').replace(/<[^>]+>/g,'');}")
+    r = await pg.evaluate("()=>{CB.foes.forEach(f=>{fDrop(f,e=>STUCK[e.k]);f.M=Object.assign({},f.M,{person:false});});const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:F0});return FEED.log.join(' ').replace(/<[^>]+>/g,'');}")
     assert 'takes no hold' in r, r
     await b.close(); return errs
 
@@ -641,9 +641,9 @@ async def fireball_burns_everyone_in_the_blast(p):
     sub = await pg.evaluate("()=>castOptions(ME0).filter(o=>!o.turn).map(o=>o.label+' '+o.sub).join(';')")
     assert '150 ft' in sub, sub
     await pg.evaluate(FIXED)
-    r = await pg.evaluate("""()=>{sj(gmKey(),{seeAll:true});CB.group.outdoors=false;CUR.hpMax=200;CUR.hpCurrent=200;CUR.saveSpell=20;CUR.dex=10;window.monSave=()=>99;CB.foes[1].stuck={k:'webbed',round:99,hit:0,fail:true,from:1};
+    r = await pg.evaluate("""()=>{sj(gmKey(),{seeAll:true});CB.group.outdoors=false;CUR.hpMax=200;CUR.hpCurrent=200;CUR.saveSpell=20;CUR.dex=10;window.monSave=()=>99;fAdd(CB.foes[1],'webbed',{to:99,hit:0,fail:true,from:1});
       const e=memList(CUR)[0],I=spellInfo(CUR,e);FEED.log=[];resolveSpell({w:ME0,I,tgt:{x:F0.x,y:F0.y}});
-      const a={foe:99-F0.hp,pc:200-curHp(),web:!CB.foes[1].stuck,log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};
+      const a={foe:99-F0.hp,pc:200-curHp(),web:!fRec(CB.foes[1],'webbed'),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};
       CB.foes.forEach(f=>{f.hp=99;f.dead=false;});window.monSave=()=>-99;CUR.hpCurrent=200;CUR.saveSpell=2;CUR.fx=[];resolveSpell({w:ME0,I,tgt:{x:F0.x,y:F0.y}});
       a.foeSaved=99-F0.hp;a.pcSaved=200-curHp();
       CUR.hpCurrent=200;CUR.saveSpell=20;addFx(ME0,'rfire',30);resolveSpell({w:ME0,I,tgt:{x:F0.x,y:F0.y}});a.pcResist=200-curHp();return a;}""")
@@ -716,4 +716,22 @@ async def spells_tab_is_a_table_and_casts_on_the_target(p):
       const j=document.getElementById('sp-q');j.value='';j.oninput();const f=document.getElementById('sp-fn');f.checked=true;f.onchange();const names=[...win.querySelectorAll('[data-spcard]')].map(x=>x.innerText);
       const g=document.getElementById('sp-fn');g.checked=false;g.onchange();win.querySelector('[data-spfold]').click();return {a,names,folded:win.querySelectorAll('[data-spcard]').length};}""")
     assert r['a'] == 1 and r['names'] == ['Cure Light Wounds', 'Light'] and r['folded'] == 3, r
+    await b.close(); return errs
+
+
+@scenario
+async def foe_conditions_are_effect_records(p):
+    """A spell's hold on a foe is an effect record with its source and time left, listed on the TARGET card."""
+    b, pg, errs = await fresh(p, caster('fr', 'Cleric', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    await pg.evaluate(LEARN, [['Hold Person', 2, 'cleric']])
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    await pg.evaluate("()=>{window.monSave=()=>99;}")
+    await pg.evaluate(CAST, [0, '1', False])
+    r = await pg.evaluate("""()=>{const rec=fRec(F0,'held');CB.target=F0;renderTarget();const back=JSON.parse(JSON.stringify(F0.fx));
+      return {rec:!!rec,src:rec&&rec.src,card:document.getElementById('tgt').innerText,tag:foeTag(F0),back:back[0].k};}""")
+    assert r['rec'] and r['src'] == 'hold person (Maud)' and r['tag'] == 'held' and r['back'] == 'held', r
+    assert 'Held' in r['card'] and 'hold person (Maud)' in r['card'] and 'until the end of round 10' in r['card'], r
+    await pg.screenshot(path='/tmp/foe-fx.png')
     await b.close(); return errs
