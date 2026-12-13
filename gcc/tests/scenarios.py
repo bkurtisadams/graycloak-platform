@@ -430,3 +430,31 @@ async def a_feature_can_be_edited_and_its_name_shows_on_the_map(p):
     shown = await pg.evaluate("()=>[...document.querySelectorAll('#subhex-layer text')].some(t=>t.textContent==='Gnome Vale')")
     assert shown, 'the name is not drawn on the map'
     await b.close(); return errs
+
+
+CLERIC = {'tag': 'cl', 'name': 'Maud', 'cls': 'Cleric', 'lvl': 9, 'profs': ['Mace'], 'spec': '', 'weapons': ['Mace']}
+MEM = """()=>{CUR.spells=[{name:'Cure Serious Wounds',level:4,qty:2,cast:0,memorized:true,cls:'cleric'},{name:'Cure Critical Wounds',level:5,qty:2,cast:0,memorized:true,cls:'cleric'}];
+  CUR.hpCurrent=100;saveChar(CUR);return memList(CUR).map(e=>{const I=spellInfo(CUR,e);return {name:I.name,ct:I.ct,impl:!!I.impl,lv:I.lv};});}"""
+
+
+@scenario
+async def cure_serious_and_critical_heal(p):
+    """Cure serious wounds heals 2d8+1 and cure critical wounds 3d8+3, in a fight and outside one (PG pp. 142, 149)."""
+    b, pg, errs = await fresh(p, CLERIC)
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(MEM)
+    assert [(i['name'], i['ct'], i['impl'], i['lv']) for i in info] == [('Cure Serious Wounds', 7, True, 4), ('Cure Critical Wounds', 8, True, 5)], info
+    for idx, lo, hi in ((0, 3, 17), (1, 6, 27)):
+        for _ in range(12):
+            r = await pg.evaluate("(i)=>{CUR.hpCurrent=100;const e=memList(CUR)[i];e.cast=0;const why=castOoc(ME0,e,spellInfo(CUR,e),ME0);return {why:why||'',hp:curHp(),cast:e.cast};}", idx)
+            assert not r['why'] and r['cast'] == 1 and lo <= r['hp'] - 100 <= hi, r
+    r = await pg.evaluate("()=>{CUR.hpCurrent=199;const e=memList(CUR)[1];e.cast=0;castOoc(ME0,e,spellInfo(CUR,e),ME0);return curHp();}")
+    assert r == 200, r
+    tend = await pg.evaluate("()=>{CUR.hpCurrent=100;memList(CUR).forEach(e=>e.cast=0);tendWin();return document.getElementById('win').innerText;}")
+    assert 'Cure serious wounds' in tend and '2d8+1' in tend and 'Cure critical wounds' in tend and '3d8+3' in tend, tend[:400]
+    await pg.evaluate("()=>{const c=document.querySelector('#win [data-close]');if(c)c.click();}")
+    await scene(pg, {'pc': 3, 'w': 0})
+    for idx, lo, hi in ((0, 3, 17), (1, 6, 27)):
+        r = await pg.evaluate("(i)=>{sj(gmKey(),{seeAll:true});CUR.hpCurrent=100;const e=memList(CUR)[i];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:ME0});return {hp:curHp(),log:FEED.log.join(' ').replace(/<[^>]+>/g,'')};}", idx)
+        assert lo <= r['hp'] - 100 <= hi and 'hit points' in r['log'], r
+    await b.close(); return errs

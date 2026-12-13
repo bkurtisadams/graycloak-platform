@@ -364,6 +364,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.60.0: cure serious wounds (2d8+1, cleric 4th, 7 segments) and cure critical wounds (3d8+3, cleric 5th, 8 segments) work —
+//          in a fight, from the sheet or the strip outside one, and in Tend the wounded (OSRIC 3.0 PG pp. 142, 149).
 // v0.59.0: SCENES comes from the location registry (adnd-locations.js), the same list the world map reads; nothing else changed.
 // v0.58.1: a longer weapon meeting a charge strikes first but no longer doubles damage (1.6.2.1); only a set weapon does (1.6.2.10).
 // v0.58.0: fight controls (GM-approved sketch, Dec 2026). A click on a foe marks it and never attacks; a click on a friend
@@ -741,7 +743,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.59.0';
+window.GCC_VERSION='adnd-game v0.60.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -4950,8 +4952,9 @@ async function enterWorld(id){
 // and cast in the same round. After 4 hours of quiet rest the spells cast are memorised again at 15 minutes a spell level
 // (PG 1.8.1.2); changing which spells are memorized is allowed after that rest until the next fight or journey, at 15
 // minutes for each spell level newly memorized.
-// Spells the game knows how to run (first level): cure light wounds, bless, protection from evil, command, light,
-// magic missile, sleep, shield, burning hands, charm person. Others can be memorized but have no effect yet.
+// Spells the game knows how to run: cure light wounds, bless, protection from evil, command, light, magic missile, sleep,
+// shield, burning hands, charm person (first level); cure serious wounds (cleric 4th), cure critical wounds (cleric 5th).
+// Others can be memorized but have no effect yet.
 // GM points to rule on (Dec 2026): sleep affects foes only (not your own side); a charmed foe leaves the fight as
 // overcome (full XP); command's word is one of the PG's six (approach, die, dive, flee, grovel, halt), and the target
 // must hear it but need not know the language; a blow does not wake a magical sleeper (a full round of shaking does); bless gives +1 to hit (no morale bonus yet);
@@ -4963,7 +4966,12 @@ const TRAD={Cleric:'cleric',Druid:'druid','Magic-User':'magic-user',Illusionist:
 const CLS_LABEL={cleric:'Cleric',druid:'Druid','magic-user':'Magic-user',illusionist:'Illusionist'};
 const BOOK_CLS=new Set(['magic-user','illusionist']);   // spells from a spellbook; clerics and druids pray for any on their list
 const nkey=s=>String(s||'').toLowerCase().replace(/[’']/g,"'").replace(/\s+/g,' ').trim();
+// The cure wounds line (PG pp. 128, 142, 149): d8s and a bonus, up to the normal maximum.
+const CURES={'cure light wounds':[1,0],'cure serious wounds':[2,1],'cure critical wounds':[3,3]};
+function cureRoll(k){const c=CURES[k];let n=c[1];for(let i=0;i<c[0];i++)n+=d(8);return n;}
+function cureDice(k){const c=CURES[k];return c[0]+'d8'+(c[1]?'+'+c[1]:'');}
 const IMPL={
+  'cure serious wounds':{aim:'ally',ooc:true},'cure critical wounds':{aim:'ally',ooc:true},
   'cure light wounds':{aim:'ally',ooc:true},'bless':{aim:'self'},'protection from evil':{aim:'ally',ooc:true},
   'command':{aim:'foe',word:true},'light':{aim:'self',ooc:true},'magic missile':{aim:'foe'},'sleep':{aim:'point'},
   'shield':{aim:'self',ooc:true},'burning hands':{aim:'foe'},'charm person':{aim:'foe'},'find familiar':{aim:'self',ooc:true,ritual:true}
@@ -5213,9 +5221,9 @@ function resolveSpell(P){
     if(why){const need=monSave(t),r=d(20);sys('Save vs spells ('+why+'): d20 <b>'+r+'</b>, needs '+need+'.');if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> ignores the command.');return;}}
     t.cmd=P.word||'halt';t.cmdBy=w;line(wTag(w)+' commands: “'+cap(t.cmd)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({approach:'turns toward '+(w===ME0?'you':aFirst(w)),die:'drops to the ground as if dead',dive:'throws itself to the ground',flee:'turns to run',grovel:'falls on its face and grovels',halt:'stops where it stands'}[t.cmd]||'hears it')+'.');
     if(CMD_PRONE.has(t.cmd))t.prone=true;return;}
-  if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);
+  if(CURES[k]){const n=cureRoll(k),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);
     if(t===ME0){if(was<=0)CUR.bound=true;setHp(now);}else{setAHp(t,now);if(was<=0){t.ko=true;t.bound=true;}saveRet();}
-    line(wTag(w)+' lays on hands: <b class="hit">+'+(now-was)+'</b> hit points for '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' ('+was+' → '+now+')'+(was<=0?' — alive, but out of the fight.':'.'));hud();return;}
+    line(wTag(w)+(k==='cure light wounds'?' lays on hands':' casts <b>'+ESC(I.name.toLowerCase())+'</b>')+': <b class="hit">+'+(now-was)+'</b> hit points for '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' ('+was+' → '+now+')'+(was<=0?' — alive, but out of the fight.':'.'));hud();return;}
   if(k==='bless'){const T=partyTargets().filter(x=>dist(w,x)<=sq5(5.05)&&!CB.foes.some(f=>fighting(f)&&canReach(f,x)));
     T.forEach(x=>addFx(x,'bless',6));line(T.length?'<b>Bless</b>: '+T.map(x=>x===ME0?'<b>'+ESC(firstName())+'</b>':allyName(x)).join(', ')+' — +1 to hit for 6 rounds.':'<b>Bless</b>: everyone near is already in melee — the blessing takes no hold.');return;}
   if(k==='protection from evil'){addFx(t,'pfe',I.dur);line('<b>Protection from evil</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: evil foes −2 to hit, +2 to saves.');return;}
@@ -5472,14 +5480,14 @@ function tendWin(){
   const casters=(curHp()>0?[{w:ME0,c:CUR,name:CUR.characterName||'You'}]:[]).concat(hs.map(m=>({w:m,c:m.ch,name:m.name})));
   const src=[];
   casters.forEach(k=>{
-    memList(k.c).forEach(e=>{const I=spellInfo(k.c,e);if(nkey(I.name)==='cure light wounds'&&left(e)>0)src.push({k,kind:'spell',e,I,label:'Cure light wounds',note:left(e)+' ready · 1d8'});});
+    memList(k.c).forEach(e=>{const I=spellInfo(k.c,e);const ck=nkey(I.name);if(CURES[ck]&&left(e)>0)src.push({k,kind:'spell',e,I,label:ck.charAt(0).toUpperCase()+ck.slice(1),note:left(e)+' ready · '+cureDice(ck)});});
     const L=layLevel(k.c);if(L&&k.c.layDay!==layDay())src.push({k,kind:'lay',label:'Lay on hands',note:(2*L)+' hit points · once a day'});});
   const sel=i=>'<select class="gm-in" data-tt="'+i+'" aria-label="Whom to heal">'+hurt.map(f=>'<option value="'+ESC(f.id)+'">'+ESC(f.name)+' ('+f.hp+'/'+f.mx+')</option>').join('')+'</select>';
   let body='<div class="cat">WOUNDED</div>'+(hurt.length?hurt.map(f=>'<div class="row"><span class="nm"><b>'+ESC(f.name)+'</b>'+(f.hp<=0?' <span '+SM+'>unconscious</span>':'')+'</span><span class="pr">'+f.hp+' / '+f.mx+' hp</span></div>').join(''):'<div class="empty">No one is hurt.</div>');
   body+='<div class="cat">HEALING YOU HAVE READY</div>'+(src.length?src.map((x,i)=>'<div class="row"><span class="nm"><b>'+ESC(x.label)+'</b> <span '+SM+'>'+ESC(x.k.name)+' · '+ESC(x.note)+'</span></span>'+(hurt.length?sel(i)+'<button class="buy" data-tc="'+i+'">'+(x.kind==='lay'?'Lay on hands':'Cast')+'</button>':'')+'</div>').join(''):'<div class="empty">No healing spells are memorized and no one can lay on hands.</div>');
   const prep=casters.filter(k=>k.c.canPrepare!==false&&casterClasses(k.c).length);
   if(prep.length)body+='<div class="cat">SPELLS TO CHOOSE</div>'+prep.map(k=>'<div class="row"><span class="nm"><b>'+ESC(k.name)+'</b> <span '+SM+'>is rested and can choose spells</span></span><button class="buy" data-tsp="'+(k.w===ME0?'pc':ESC(k.w.id))+'">Choose spells</button></div>').join('');
-  body+='<div '+SM+' style="font-size:13px;color:var(--tx3);margin-top:10px">Each takes a minute. A night’s rest heals 1 hit point and brings spells back. Healing potions and the stronger cure spells are not in the game yet.</div>';
+  body+='<div '+SM+' style="font-size:13px;color:var(--tx3);margin-top:10px">Each takes a minute. A night’s rest heals 1 hit point and brings spells back. Healing potions are not in the game yet.</div>';
   winShell('Tend the wounded',hurt.length?hurt.length+' hurt':'All well',body,'<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Done</button></div>','',480);bindClose();
   win.querySelectorAll('[data-tsp]').forEach(b=>b.onclick=()=>spellsWin(b.dataset.tsp));
   win.querySelectorAll('[data-tc]').forEach(b=>b.onclick=()=>{const x=src[+b.dataset.tc],s=win.querySelector('[data-tt="'+b.dataset.tc+'"]'),f=hurt.find(h=>h.id===(s&&s.value));if(!x||!f)return;
@@ -5798,8 +5806,8 @@ function castOoc(w,e,I,t){
 }
 function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
-  if(k==='cure light wounds'){const n=d(8),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);if(t===ME0)setHp(now);else{setAHp(t,now);if(now>0&&was<=0)t.recoverUntil=t.recoverUntil||null;saveRet();}
-    castSay(nm+' cast cure light wounds on '+(t===w?(w===ME0?'yourself':w.sex==='female'?'herself':'himself'):t===ME0?'you':ESC(aFirst(t)))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
+  if(CURES[k]){const n=cureRoll(k),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);if(t===ME0)setHp(now);else{setAHp(t,now);if(now>0&&was<=0)t.recoverUntil=t.recoverUntil||null;saveRet();}
+    castSay(nm+' cast '+k+' on '+(t===w?(w===ME0?'yourself':w.sex==='female'?'herself':'himself'):t===ME0?'you':ESC(aFirst(t)))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
   else if(k==='protection from evil'){addFx(t,'pfe',I.dur);castSay(nm+' cast protection from evil on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
   else if(k==='shield'){addFx(w,'shield',I.dur);castSay(nm+' cast shield ('+I.dur+' minutes).');}
   else if(k==='light'){addFx(w,'light',I.dur);visCache=null;castSay(nm+' cast light ('+I.dur+' minutes).');}
