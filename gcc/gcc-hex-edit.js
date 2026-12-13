@@ -1,4 +1,6 @@
-// gcc-hex-edit.js v1.8.4 — 2026-12-12
+// gcc-hex-edit.js v1.8.5 — 2026-12-12
+// v1.8.5: opening the editor puts back landmarks deleted at 30 miles that the 3-mile map still has as a named feature
+//   (gcc-subhex-edit.js v0.8.0); placing a landmark with no 3-mile pin pins it to the subhex clicked when that subhex has no feature.
 // v1.8.4: moving a landmark to another hex moves its 3-mile pin to the subhex clicked (the old one stayed behind); a New landmark
 //   with the name of one in the file (or a deleted one) keeps that landmark's details where the form is left blank.
 // v1.8.3: clicks and presses on the 3-mile cell card are left to the card (its × and Remove feature did nothing); the card's title bar shows it can be dragged.
@@ -1868,7 +1870,12 @@
     const hadPin = !!(was && was.id && was.id !== id && SD && SD.findCellPinnedToLandmark && SD.findCellPinnedToLandmark(was.id));
     if (hadPin){ try { SD.unpinLandmark(was.id); } catch(e){} }
     const ok = GCCLandmarks.setOverride(payload);
-    if (ok && hadPin && SD.svgToAxial && SD.pinLandmarkToCell){ try { const a = SD.svgToAxial(m.x, m.y); SD.pinLandmarkToCell(a.Q, a.R, id); } catch(e){} }
+    if (ok && SD && SD.svgToAxial && SD.pinLandmarkToCell){
+      try {
+        const a = SD.svgToAxial(m.x, m.y), cur = SD.peekOverride ? SD.peekOverride(a.Q, a.R) : null;
+        if (hadPin || (!SD.findCellPinnedToLandmark(id) && !(cur && cur.feature && cur.feature.kind))) SD.pinLandmarkToCell(a.Q, a.R, id);
+      } catch(e){}
+    }
     LOG('setOverride →', { name, id, kind, ok, pixel: { mx: m.x, my: m.y } });
     showToast(`${name} → ${id}`);
     setStatus(`Placed: ${name} at ${id}. Pick next.`, false);
@@ -4043,6 +4050,7 @@
     const btn = document.getElementById('btn-hex-edit');
     if (btn) btn.classList.add('active');
     syncScale();
+    try { if (window.GCCSubhexEdit && GCCSubhexEdit.reconcileLandmarks && GCCSubhexEdit.reconcileLandmarks().length){ refreshSelect(); redrawOverlay(); } } catch(e){ console.warn('[hex-edit] landmark reconcile failed', e); }
     LOG('entered, activeTab=', state.activeTab);
   }
 

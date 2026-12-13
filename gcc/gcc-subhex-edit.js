@@ -1,4 +1,7 @@
-// gcc-subhex-edit.js v0.7.1 — 2026-12-12
+// gcc-subhex-edit.js v0.8.0 — 2026-12-12
+// v0.8.0: a 3-mile feature named after a 30-mile landmark is that landmark — placing or naming one moves the landmark to the
+//   feature's hex (bringing it back if it was deleted) and pins it there. Opening the Map Editor does the same for landmarks
+//   already deleted at 30 miles that have a like-named feature.
 // v0.7.1: the cell card can be dragged by its title bar.
 // v0.7.0: Features — with no kind picked, a click on a cell opens its card to edit the feature's kind, name and notes (Pick shows the same); feature names are drawn on the map.
 // v0.6.0: roads and trails run into their settlements: Snap ends button, and ends within 4 cells snap when a 30-mile road is taken over, within 2 when an end is dragged.
@@ -456,11 +459,48 @@
     }
     if (!S.flushT) S.flushT = setTimeout(() => { S.flushT = null; SD().flushOverrides(); }, 120);
   }
+  let lmSync = false;
+  function landmarkFollows(Q, R){
+    const D = SD(), L = (typeof GCCLandmarks !== 'undefined') ? GCCLandmarks : null;
+    if (lmSync || !L || !L.deletedNames || typeof hexIdStr !== 'function') return null;
+    const f = (D.peekOverride(Q, R) || {}).feature; if (!f || !f.kind || !f.name) return null;
+    const want = f.name.trim().toLowerCase(), gone = L.deletedNames();
+    const name = L.allNames().concat(gone).find(n => n.toLowerCase() === want); if (!name) return null;
+    const o = D.ownerOf(Q, R); if (!o) return null;
+    const id = hexIdStr(o.col, o.row), c = D.subhexSvgCenter(Q, R), was = gone.includes(name) ? null : L.getByName(name);
+    const sym = was && was.symbolPixel;
+    if (was && was.id === id && f.landmarkId === id && sym && Math.abs(sym.mx - c.x) < .5 && Math.abs(sym.my - c.y) < .5) return null;
+    const there = L.getById(id);
+    if (there && there.name !== name){ toast(`${there.name} is already in ${id}: ${name} is not moved on the 30-mile map`); return null; }
+    lmSync = true;
+    try {
+      if (!was) L.restoreLandmark(name);
+      const base = L.getByName(name) || {}, pin = base.id && base.id !== id && D.findCellPinnedToLandmark(base.id);
+      if (pin && !(pin.Q === Q && pin.R === R)) D.unpinLandmark(base.id);
+      L.setOverride({ name, id, kind: base.kind, symbolPixel: { mx: c.x, my: c.y } });
+      D.pinLandmarkToCell(Q, R, id, { kind: f.kind, name: f.name });
+    } finally { lmSync = false; }
+    if (typeof rebuildLandmarkOverlay === 'function') rebuildLandmarkOverlay();
+    return name;
+  }
+  function reconcileLandmarks(){
+    const L = (typeof GCCLandmarks !== 'undefined') ? GCCLandmarks : null, D = SD();
+    if (!L || !L.deletedNames || !D || !D.allAuthored) return [];
+    const out = [];
+    for (const o of D.allAuthored()){
+      const n = o.feature && o.feature.name ? o.feature.name.trim().toLowerCase() : '';
+      if (!n || !L.deletedNames().some(x => x.toLowerCase() === n)) continue;
+      const got = landmarkFollows(o.Q, o.R); if (got) out.push(got);
+    }
+    if (out.length){ if (D.flushOverrides) D.flushOverrides(); toast(`Back on the 30-mile map, where the 3-mile map has ${out.length === 1 ? 'it' : 'them'}: ${out.join(', ')}`); }
+    return out;
+  }
   function placeFeature(c){
     const D = SD();
     if (S.feature === 'erase'){ D.setSubhexOverride(c.Q, c.R, { feature: null }); return; }
     const f = { kind: S.feature }; if (S.featureName.trim()) f.name = S.featureName.trim();
     D.setSubhexOverride(c.Q, c.R, { feature: f });
+    const lm = landmarkFollows(c.Q, c.R); if (lm) toast(`${lm} is here on the 30-mile map too`);
   }
 
   // ── cell card (⌖ Pick) ──
@@ -499,7 +539,7 @@
       const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
       window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
     });
-    const setF = patch => { const cur = (SD().peekOverride(c.Q, c.R) || {}).feature || sub.feature; const f = Object.assign({}, cur, patch); for (const k of ['name', 'notes']) if (!f[k]) delete f[k]; label2('Edit feature'); SD().setSubhexOverride(c.Q, c.R, { feature: f }); };
+    const setF = patch => { const cur = (SD().peekOverride(c.Q, c.R) || {}).feature || sub.feature; const f = Object.assign({}, cur, patch); for (const k of ['name', 'notes']) if (!f[k]) delete f[k]; label2('Edit feature'); SD().setSubhexOverride(c.Q, c.R, { feature: f }); const lm = landmarkFollows(c.Q, c.R); if (lm) toast(`${lm} is here on the 30-mile map too`); };
     const fk = d.querySelector('[data-hs-fkind]'); if (fk){
       fk.onchange = e => setF({ kind: e.target.value });
       d.querySelector('[data-hs-fnm]').onchange = e => setF({ name: e.target.value.trim() });
@@ -712,5 +752,5 @@
   function setFogBrush(on){ S.fog = !!on; S.pick = false; closeCard(); render(); if (typeof scheduleSubhexLayer === 'function') scheduleSubhexLayer(); toast(S.fog ? 'Fog brush on — click to reveal, Shift+click to hide' : 'Fog brush off'); }
   function fogBrushOn(){ return S.fog; }
 
-  window.GCCSubhexEdit = { mount, setOn, active, viewChanged, render, setFogBrush, fogBrushOn };
+  window.GCCSubhexEdit = { mount, setOn, active, viewChanged, render, setFogBrush, fogBrushOn, reconcileLandmarks };
 })();
