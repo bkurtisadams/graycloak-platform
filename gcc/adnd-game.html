@@ -364,6 +364,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.68.2: declarations end when initiative is rolled. While the other side acted first, the game still counted as declaring,
+//          so marking a foe named it as your declared target (and your blow at the one you meant was then refused) and Space
+//          re-rolled initiative. A weapon's magic also comes from a named sword's base bonus (frost brand +3, flame tongue +1,
+//          holy avenger +5 and the rest), and "frost brand sword, long" is read as a long sword (adnd-equipment.js v7.3.1).
 // v0.68.1: the armour named on the character from the record page is tagged as armour, so the game no longer resets its AC
 //          to 10 on loading; bracers of armour and rings of protection worn count (adnd-items.js v0.3.0), henchmen's too, and
 //          the ring's bonus goes on every saving throw your side rolls.
@@ -795,7 +799,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.68.1';
+window.GCC_VERSION='adnd-game v0.68.2';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1997,7 +2001,9 @@ function classThac0(){
 function monThac0(M){try{if(RULES)return RULES.getMonsterLinearThac0({hitDice:M.hd.hitDice,modifier:M.hd.modifier});}catch(e){}return M.hd.hitDice<1?21:19;}
 function matrixNeed(lin,ac){try{if(RULES)return RULES.resolveAttackTarget({linearThac0:lin,armorClass:ac}).matrixTarget;}catch(e){}const v=lin-ac;return v<20?v:v<26?20:v-5;}
 function strProf(){try{if(RULES){const v=strEff(ME0,CUR.str,CUR.strPct,FTR.test(pcClass()));return RULES.getStrengthCombatProfile(v[0],v[1]);}}catch(e){}return {hitAdjustment:0,damageAdjustment:0};}
-function magicOf(name){const m=String(name||'').match(/\+(\d)/);return m?+m[1]:0;}
+// a weapon's magic: the "+n" in its name, or the base bonus of a named sword (its bonus against some foes is not counted)
+const NAMED_MAGIC=[[/frost\s*brand/i,3],[/flame\s*tongue/i,1],[/holy\s*avenger/i,5],[/defender/i,4],[/sun\s*blade/i,2],[/vorpal/i,3],[/sharpness/i,3],[/nine\s*lives\s*stealer/i,2],[/life\s*steal/i,2],[/luck\s*blade/i,1],[/dancing/i,1],[/wounding/i,1]];
+function magicOf(name){const m=String(name||'').match(/\+(\d)/);if(m)return +m[1];const k=NAMED_MAGIC.find(([re])=>re.test(String(name||'')));return k?k[1]:0;}
 function weaponList(){const w=(CUR.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
 function weaponDef(w){
   const E=window.ADNDEquipment||{};if(!w||!w.name||!E.findWeapon)return null;
@@ -2554,7 +2560,7 @@ function newRound(){
   rollInit();
 }
 function rollInit(){
-  if(!CB)return;$('decl').classList.remove('on');
+  if(!CB)return;$('decl').classList.remove('on');CB.phase='foes';   // declarations are over: a click while the other side acts first is not a declaration
   const dp=declOf(ME0);CB.parry=!!(dp&&dp.k==='parry');CB.lastDecl=CB.lastDecl||{};
   [ME0].concat(CB.allies).forEach(w=>{const x=declOf(w);if(!x||x.k==='casting')return;if(x.k==='parry'&&w!==ME0)CB.aparry.add(w);CB.lastDecl[fk(w)]={k:x.k,sub:x.sub||null,spell:x.I?x.I.name:null,word:x.word||null,tgt:x.tgt||null,alt:x.alt?Object.assign({},x.alt):null};
     if(DWORD[x.k]){line(wTag(w)+' declares '+declText(w,x)+(x.alt?'; '+ESC(altText(x.alt)):'')+'.');return;}

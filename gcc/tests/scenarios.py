@@ -891,3 +891,18 @@ async def bracers_and_ring_of_protection(p):
       return {magicArmour:a.ac,shield:[s.ac,s.acShieldless],off:off.ac};}""")
     assert r['magicArmour'] == 0 and r['shield'] == [2, -3] and r['off'] == 3, r
     await b.close(); return errs
+
+
+@scenario
+async def declarations_end_when_initiative_is_rolled(p):
+    """Marking a foe while the other side acts first does not name it as your declared target (or re-roll initiative)."""
+    b, pg, errs = await fresh(p, FIGHTER)
+    await scene(pg, {'pc': 3, 'w': 0})
+    r = await pg.evaluate("""()=>{afterPlayer();return new Promise(res=>{const t0=Date.now(),go=()=>{if(!CB||Date.now()-t0>8000)return res({to:true});
+        if(CB.phase!=='declare'){setTimeout(go,50);return;}
+        const x=declOf(ME0);CB.decl[fk(ME0)]={k:'attack'};const R0=CB.round;declDone();const ph=CB.phase;markFoe(F1);
+        res({ph,tgt:(declOf(ME0)||{}).tgt?declOf(ME0).tgt.name:null,round:CB.round===R0});};go();});}""")
+    assert r.get('ph') != 'declare' and r.get('tgt') is None and r.get('round'), r
+    w = await pg.evaluate("()=>{CUR.weapons=[{name:'frost brand sword, long'}];CUR.wieldIdx=0;const w=curWeapon();return [w.dmg,w.magic];}")
+    assert w == ['1d8', 3], w
+    await b.close(); return errs

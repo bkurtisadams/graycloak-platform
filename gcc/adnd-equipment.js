@@ -1,3 +1,4 @@
+// adnd-equipment.js v7.3.1 - 2026-12-13 - a sheet name with its noun first ("frost brand sword, long") finds the long sword
 // adnd-equipment.js v7.3.0 - 2026-12-09 - canUseItem follows OSRIC 3.0 PG ch. 3 (each class's armour, shields and weapons)
 // adnd-equipment.js v7.2.0 - 2026-12-07
 // v7.2.0: containers carry what they hold for the inventory window: capLb (by weight only, as cubic feet are not
@@ -332,8 +333,9 @@ function findByName(name, tables) {
   const list = [];
   for (const [t, cat] of CATS) if (!tables || tables.includes(t)) for (const [id, it] of Object.entries(TABLES[t])) list.push({ id, cat, it });
   const names = (x) => [x.it.name, x.it.osric].concat(x.it.aliases || []).filter(Boolean);
+  const n2 = n.replace(/^(.*?)(\S+),\s*(\S+)$/, '$1$3 $2');     // "frost brand sword, long" reads as "frost brand long sword"
   const hit = list.find((x) => names(x).some((m) => m.toLowerCase() === full)) || list.find((x) => names(x).some((m) => norm(m) === n))
-    || list.find((x) => [x.it.name].concat(x.it.aliases || []).some((m) => n.includes(norm(m)) && norm(m).length > 3));
+    || list.find((x) => [x.it.name].concat(x.it.aliases || []).some((m) => (n.includes(norm(m)) || n2.includes(norm(m))) && norm(m).length > 3));
   return hit ? Object.assign({ id: hit.id, category: hit.cat }, hit.it) : null;
 }
 function findWeapon(name) { return findByName(name, ['WEAPONS', 'RANGED_WEAPONS']); }
