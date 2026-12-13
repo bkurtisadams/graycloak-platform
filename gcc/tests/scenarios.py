@@ -623,3 +623,53 @@ async def hypnotism_stands_foes_aside_until_struck(p):
     r = await pg.evaluate("()=>{CB.foes.forEach(f=>{f.stuck=null;f.M=Object.assign({},f.M,{person:false});});const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:F0});return FEED.log.join(' ').replace(/<[^>]+>/g,'');}")
     assert 'takes no hold' in r, r
     await b.close(); return errs
+
+
+FIXED = "()=>{window.__R=Math.random;Math.random=()=>0.5;}"
+UNFIX = "()=>{Math.random=window.__R;}"
+
+
+@scenario
+async def fireball_burns_everyone_in_the_blast(p):
+    """Fireball: 1d6 a level, save for half, fills its volume, catches the caster's own side; resist fire halves it again; burns a web."""
+    b, pg, errs = await fresh(p, caster('fb', 'Magic-User', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Fireball', 3, 'magic-user'], ['Resist Fire', 2, 'cleric']])
+    assert info == ['Fireball|3|true|magic-user', 'Resist Fire|10|true|cleric'], info
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    sub = await pg.evaluate("()=>castOptions(ME0).filter(o=>!o.turn).map(o=>o.label+' '+o.sub).join(';')")
+    assert '150 ft' in sub, sub
+    await pg.evaluate(FIXED)
+    r = await pg.evaluate("""()=>{sj(gmKey(),{seeAll:true});CB.group.outdoors=false;CUR.hpMax=200;CUR.hpCurrent=200;CUR.saveSpell=20;CUR.dex=10;window.monSave=()=>99;CB.foes[1].stuck={k:'webbed',round:99,hit:0,fail:true,from:1};
+      const e=memList(CUR)[0],I=spellInfo(CUR,e);FEED.log=[];resolveSpell({w:ME0,I,tgt:{x:F0.x,y:F0.y}});
+      const a={foe:99-F0.hp,pc:200-curHp(),web:!CB.foes[1].stuck,log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};
+      CB.foes.forEach(f=>{f.hp=99;f.dead=false;});window.monSave=()=>-99;CUR.hpCurrent=200;CUR.saveSpell=2;CUR.fx=[];resolveSpell({w:ME0,I,tgt:{x:F0.x,y:F0.y}});
+      a.foeSaved=99-F0.hp;a.pcSaved=200-curHp();
+      CUR.hpCurrent=200;CUR.saveSpell=20;addFx(ME0,'rfire',30);resolveSpell({w:ME0,I,tgt:{x:F0.x,y:F0.y}});a.pcResist=200-curHp();return a;}""")
+    await pg.evaluate(UNFIX)
+    assert r['foe'] == 20 and r['foeSaved'] == 10, r
+    assert r['pc'] == 20 and r['pcSaved'] == 10 and r['pcResist'] == 10, r
+    assert r['web'] and 'catches fire' in r['log'] and 'sq ft' in r['log'], r
+    await b.close(); return errs
+
+
+@scenario
+async def lightning_bolt_runs_away_from_the_caster(p):
+    """Lightning bolt strikes those in its line from the point of origin, away from the caster, and no one beside it."""
+    b, pg, errs = await fresh(p, caster('lb', 'Magic-User', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Lightning Bolt', 3, 'magic-user']])
+    assert info == ['Lightning Bolt|3|true|magic-user'], info
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    labels = await pg.evaluate("()=>castOptions(ME0).filter(o=>!o.turn).map(o=>o.label+' / '+o.sub)")
+    assert len(labels) == 2 and '5 ft × 80 ft' in labels[0] and '10 ft × 40 ft' in labels[1] and '90 ft' in labels[0], labels
+    await pg.evaluate(FIXED)
+    r = await pg.evaluate("""()=>{sj(gmKey(),{seeAll:true});const fs=CB.foes;fs.forEach(f=>{f.x=F0.x-60;f.hp=99;});segCache=null;
+      tok.x=F0.x+3;tok.y=F0.y;fs[0].x=F0.x;fs[0].y=F0.y;fs[1].x=F0.x-2;fs[1].y=F0.y;fs[2].x=F0.x-1;fs[2].y=F0.y+3;window.monSave=()=>99;CUR.hpCurrent=200;
+      const e=memList(CUR)[0],I=spellInfo(CUR,e);FEED.log=[];resolveSpell({w:ME0,I,tgt:{x:F0.x,y:F0.y},word:'bolt'});
+      return {inLine:[99-fs[0].hp,99-fs[1].hp],beside:99-fs[2].hp,pc:200-curHp(),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
+    await pg.evaluate(UNFIX)
+    assert r['inLine'] == [20, 20] and r['beside'] == 0 and r['pc'] == 0, r
+    await b.close(); return errs

@@ -364,6 +364,14 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.63.0: fireball and lightning bolt (magic-user 3rd, PG pp. 216, 218) and resist fire (cleric 2nd, pp. 134-135). Fireball is
+//          1d6 a level, save for half, and fills its whole volume: under a roof the blast spreads from the bead through open
+//          floor until about 3,350 sq ft is filled (33 ten-foot squares under a 10 ft ceiling), so it runs down corridors; in
+//          the open it is a 20 ft radius. Lightning bolt is 5 ft × 80 ft or 10 ft × 40 ft from its point of origin, straight
+//          away from the caster, and rebounds from a wall for the length it has left. Both catch everyone in the way, your
+//          own side included: save vs spells with the Dexterity agility modifier (1.1.3), and a character who fails puts his
+//          gear to item saving throws (1.6.4). Resist fire: +3 on saves against fire and fire damage halved again. Fire
+//          touching a web burns it away for 2d4 to everything caught in it (p. 214).
 // v0.62.0: web (magic-user 2nd, PG pp. 213-214) and hypnotism (illusionist 1st, p. 184). Web fills sixteen 5 ft squares where
 //          there are walls to anchor it (not in the open); every foe in it saves at −2 and none can act until it is out —
 //          a saver within 5 ft of the edge jumps free. GM ruling (13 Dec 2026): monsters have no Strength, so size stands
@@ -756,7 +764,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.62.0';
+window.GCC_VERSION='adnd-game v0.63.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2877,7 +2885,7 @@ function foeAttack(f,o){
     if(unhelmed()&&ac<10&&d(6)===1){head=true;ac=10;}                          // 1.6.3.5: no helmet, 1 in 6 lands on the head
     const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0)+(rr?2:0);
     const cr=cramped(f),need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry-pf-cr,h=curHp();
-    const roll='d20 '+r+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
+    const roll='d20 '+r+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − '+cr+(blindMod(f)?' blinded':' cramped'):'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
     if(tot>=need){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2);setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
@@ -4969,7 +4977,7 @@ async function enterWorld(id){
 // (PG 1.8.1.2); changing which spells are memorized is allowed after that rest until the next fight or journey, at 15
 // minutes for each spell level newly memorized.
 // Spells the game knows how to run: cure light wounds, bless, protection from evil, command, light, magic missile, sleep,
-// shield, burning hands, charm person, colour spray, entangle, hypnotism (first level); hold person, stinking cloud, web; cure serious
+// shield, burning hands, charm person, colour spray, entangle, hypnotism (first level); hold person, stinking cloud, web, resist fire; fireball, lightning bolt; cure serious
 // wounds (cleric 4th), cure critical wounds (cleric 5th).
 // Others can be memorized but have no effect yet.
 // GM points to rule on (Dec 2026): sleep affects foes only (not your own side); a charmed foe leaves the fight as
@@ -4991,6 +4999,7 @@ const IMPL={
   'hold person':{aim:'foe',count:true,ft:I=>I.cls==='cleric'?60:120},'color spray':{aim:'foe',cone:true},
   'entangle':{aim:'point',ft:()=>80,outdoors:true},'stinking cloud':{aim:'point',ft:()=>30},
   'web':{aim:'point',ft:I=>5*I.L,indoors:true},'hypnotism':{aim:'foe',ft:()=>30},
+  'fireball':{aim:'point',ft:I=>100+10*I.L},'lightning bolt':{aim:'point',ft:I=>40+10*I.L,forms:[['bolt','5 ft × 80 ft'],['fork','10 ft × 40 ft']]},'resist fire':{aim:'ally',ooc:true,ct:10},
   'cure serious wounds':{aim:'ally',ooc:true},'cure critical wounds':{aim:'ally',ooc:true},
   'cure light wounds':{aim:'ally',ooc:true},'bless':{aim:'self'},'protection from evil':{aim:'ally',ooc:true},
   'command':{aim:'foe',word:true},'light':{aim:'self',ooc:true},'magic missile':{aim:'foe'},'sleep':{aim:'point'},
@@ -5027,7 +5036,7 @@ function spellInfo(c,e){
   if(/touch/i.test(rT))range='touch';else{const m=rT.match(/(\d+(?:\.\d+)?)[^\d+]*(?:\+\s*(\d+(?:\.\d+)?)[^\d]*\/\s*level)?/);range=m?(+m[1]+(m[2]?+m[2]*L:0)):0;}
   let dur=0;const dT=String(meta&&meta.duration||'');const re=/(\d+)\s*(?:melee\s+)?(round|turn)s?(\s*\/\s*level)?/gi;let mm;
   while((mm=re.exec(dT)))dur+=(+mm[1])*(/turn/i.test(mm[2])?10:1)*(mm[3]?L:1);
-  return {cls,L,lv,name:meta?meta.name:e.name,meta,impl,ct:Math.max(1,ct),range,dur};
+  return {cls,L,lv,name:meta?meta.name:e.name,meta,impl,ct:impl&&impl.ct?impl.ct:Math.max(1,ct),range,dur};
 }
 const ftPerInch=()=>CB&&CB.group&&CB.group.outdoors?30:10;
 function rangeFt(I){return I.impl&&I.impl.ft?I.impl.ft(I):Math.round(I.range*ftPerInch());}
@@ -5118,7 +5127,7 @@ const evil=f=>/E$/.test(String(f.M.align||''));
 function shieldAC(t,ac,kind,o){o=o||{};if(o.rear||!fxOn(t,'shield'))return ac;const h=fxHolder(t),dx=o.noDex||casting(t)?0:Math.min(0,+(h&&h.acDexAdj||0));return Math.min(ac,(kind==='hurled'?2:kind==='missile'?3:4)+dx);}
 function pfeMod(t,f){return f&&fxOn(t,'pfe')&&evil(f)?2:0;}
 function spellLights(){const L=[];if(!CUR)return L;if(fxOn(ME0,'light'))L.push({x:tok.x,y:tok.y,r:4});party().forEach(m=>{if(okPos(m)&&fxOn(m,'light'))L.push({x:m.x,y:m.y,r:4});});return L;}
-function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=>e.until>n).map(e=>({bless:'blessed',pfe:'protected from evil',shield:'shielded',light:'light'}[e.k]||e.k)+' '+Math.ceil(e.until-n)+(e.until-n>=2?' min':' min'));}
+function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=>e.until>n).map(e=>({bless:'blessed',pfe:'protected from evil',shield:'shielded',light:'light',rfire:'resisting fire'}[e.k]||e.k)+' '+Math.ceil(e.until-n)+(e.until-n>=2?' min':' min'));}
 
 // ── monsters and spells ──
 function monHD(M){const h=M.hd||{};let n=+h.hitDice||0;if(n<=0)return .5;if(h.modifier==='plus')n+=Math.min(4,+h.bonus||0)/8;else if(h.modifier==='minus')n-=.1;return n;}
@@ -5150,6 +5159,35 @@ function cloudRound(z,first){
     if(foeSave(f,0,'the vapours')){z.clear=z.clear||new Set();z.clear.add(f);f.stuck={k:'choking',round:CB.round+late,hit:0};line(nm+' staggers clear of the cloud — it can do nothing else this round.');}
     else{const n=d(4)+1;f.stuck={k:'retching',round:CB.round+n-1+late,hit:4};f.routing=false;line(nm+' falls retching and gagging — <b class="hit">helpless to act for '+n+' rounds</b>.');}});
 }
+// A blast that catches your own side (fireball's backblast, PG p. 216; a lightning bolt, p. 218): save vs spells for half, with
+// Dexterity's agility modifier (1.1.3); resist fire adds +3 and halves fire again (p. 134); a character who fails the save puts
+// everything he carries to an item saving throw (1.6.4).
+const agil=dx=>{dx=+dx||10;return dx<=3?-4:dx<=6?dx-7:dx<=14?0:dx>=18?4:dx-14;};
+function blastParty(t,dmg,kind,how){
+  const me=t===ME0,c=me?CUR:t.ch||null,rf=kind==='fire'&&!!fxOn(t,'rfire'),need=me?(+CUR.saveSpell||15):(c?+(c.saveSpell||16):16),ag=agil(c?c.dex:10),r=d(20),ok=r+ag+(rf?3:0)>=need;
+  let n=ok?Math.floor(dmg/2):dmg;if(rf)n=Math.floor(n/2);
+  sys((me?'You save':ESC(aFirst(t))+' saves')+' vs spells: d20 <b>'+r+'</b>'+(ag?(ag>0?' + '+ag:' − '+(-ag))+' Dexterity':'')+(rf?' + 3 resist fire':'')+', needs '+need+'.');
+  const was=me?curHp():aHp(t);if(me)setHp(was-n);else setAHp(t,was-n);const now=me?curHp():aHp(t);
+  line(how+' catches '+(me?'<b>'+ESC(firstName())+'</b>':allyName(t))+': <b class="foe">'+(was-now)+'</b> damage'+(ok?', saved for half':'')+(rf?', resisting fire':'')+'. ('+was+' → '+now+')');
+  if(!ok&&me&&typeof itemSaves==='function'){const lost=itemSaves(CUR,kind==='fire'?'magicfire':'lightning',1);if(lost.length)line(itemSaveText(lost,kind==='fire'?'Burned up in the blast':'Destroyed by the bolt'));}
+  if(!me){if(aHp(t)<=0)allyDown(t);saveRet();}
+}
+function partyHere(){const L=[];if(CUR&&curHp()>-10)L.push(ME0);(CB.allies||[]).forEach(a=>{if(okPos(a)&&!a.dead&&aHp(a)>-10)L.push(a);});return L;}
+// fireball's volume (PG p. 216): about 33,500 cu ft — under a roof, some 3,350 sq ft of floor filled outward from the bead
+function fireCells(t){
+  if(!segCache||(CB.group&&CB.group.outdoors))return null;
+  const want=Math.round(3350/(FT*FT)),key=(x,y)=>x*10000+y,sx=ci(t.x),sy=ci(t.y),seen=new Map([[key(sx,sy),0]]),open=[[sx,sy,0]],got=new Set();
+  while(open.length&&got.size<want){let bi=0;for(let i=1;i<open.length;i++)if(open[i][2]<open[bi][2])bi=i;const [x,y,dd]=open.splice(bi,1)[0];got.add(key(x,y));
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){if(!dx&&!dy)continue;const nx=x+dx,ny=y+dy,k=key(nx,ny),nd=dd+(dx&&dy?1.414:1);
+      if(nx<0||ny<0||(seen.has(k)&&seen.get(k)<=nd))continue;if(stepBlocked(x,y,nx,ny,false,true))continue;seen.set(k,nd);const o=open.find(q=>q[0]===nx&&q[1]===ny);if(o)o[2]=nd;else if(!got.has(k))open.push([nx,ny,nd]);}}
+  return {has:o=>got.has(key(ci(o.x),ci(o.y))),size:got.size};
+}
+// fire flashes through a web and burns it away: 2d4 to everything caught in it (PG p. 214)
+function burnWeb(){
+  const T=CB.foes.filter(f=>fighting(f)&&f.stuck&&f.stuck.k==='webbed');if(!T.length)return;line('The web <b class="hit">catches fire</b> and flashes away.');
+  T.forEach(f=>{f.stuck=null;const n=d(4)+d(4);f.hp-=n;if(f.hp<=0){f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
+    line('The burning web: <b>'+n+'</b> damage to the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>'+(f.dead?' — <b class="hit">it falls</b>.':'.'));});
+}
 function slay(f,how){f.hp=Math.min(f.hp,0);f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;line(how);moraleCheck(f.gid);}
 
 // ── who casts ──
@@ -5174,6 +5212,7 @@ function castOptions(w){
     if(I.impl.outdoors&&!(CB&&CB.group&&CB.group.outdoors)){out.push({...base,ok:false,sub:'needs growing plants — outdoors only'});return;}
     if(I.impl.indoors&&CB&&CB.group&&CB.group.outdoors){out.push({...base,ok:false,sub:'needs walls to anchor it — not in the open'});return;}
     if(I.impl.count)holdMods(I).forEach((m,i)=>out.push({...base,word:String(i+1),label:I.name+': '+(i+1)+' creature'+(i?'s':'')+' (save '+(m>0?'+'+m:m<0?'−'+(-m):'even')+')',ok:true}));
+    else if(I.impl.forms)I.impl.forms.forEach(fm=>out.push({...base,word:fm[0],label:I.name+': '+fm[1],ok:true}));
     else if(I.impl.word)CMD_WORDS.forEach(wd=>out.push({...base,word:wd.toLowerCase(),label:I.name+': “'+wd+'”',ok:true}));
     else out.push({...base,ok:true});});
   return out;
@@ -5311,12 +5350,37 @@ function resolveSpell(P){
       if(foeSave(f,0)){line(nm+' is not taken in.');return;}
       f.stuck={k:'hypnotised',round:CB.round+L+(CB.acted&&CB.acted.has(f)?1:0),hit:0,hp:f.hp};f.routing=false;line(nm+' lowers its guard and <b class="hit">stands aside</b> for '+(L+1)+' rounds — a blow will end it.');});
     return;}
+  if(k==='fireball'){
+    const area=fireCells(t),inB=o=>area?area.has(o):Math.hypot(o.x-t.x,o.y-t.y)<=sq5(4.05),dice=Array.from({length:L},()=>d(6)),dmg=dice.reduce((a,b)=>a+b,0);
+    line(wTag(w)+'’s bead of fire bursts with a low roar — <b>'+L+'d6 = '+dmg+'</b>'+(area?', the flames filling '+Math.round(area.size*FT*FT/100)*100+' sq ft':', 20 ft in radius')+'.');
+    const F=CB.foes.filter(f=>fighting(f)&&inB(f)),webbed=F.some(f=>f.stuck&&f.stuck.k==='webbed'),own=partyHere().filter(inB);
+    F.forEach(f=>{const ok=foeSave(f,0);dmgFoe(f,ok?Math.floor(dmg/2):dmg,'The fireball'+(ok?' (saved for half)':''));});
+    own.forEach(x=>blastParty(x,dmg,'fire','The fireball'));
+    if(webbed)burnWeb();
+    if(!F.length&&!own.length)line('Nothing is caught in the blast.');
+    [...new Set(F.map(f=>f.gid))].forEach(g=>moraleCheck(g));hud();return;}
+  if(k==='lightning bolt'){
+    // from the point of origin straight away from the caster; a wall turns it back for the length it has left
+    const fork=P.word==='fork',len=sq5(fork?8:16),wid=sq5(fork?2:1)/2+.3,m=Math.hypot(t.x-w.x,t.y-w.y);
+    if(m<.3){line('The bolt has no direction to run — the spell is wasted.');return;}
+    let dx=(t.x-w.x)/m,dy=(t.y-w.y)/m,x=t.x,y=t.y,left=len,turned=false;const st=G/3,legs=[[[x,y]]];
+    while(left>0){const nx=x+dx*st,ny=y+dy*st;
+      if(segCache&&(ci(nx)!==ci(x)||ci(ny)!==ci(y))&&stepBlocked(ci(x),ci(y),ci(nx),ci(ny),false,true)){if(turned)break;turned=true;dx=-dx;dy=-dy;legs.push([[x,y]]);continue;}
+      x=nx;y=ny;left-=st;legs[legs.length-1].push([x,y]);}
+    const hitsOf=o=>legs.filter(Lg=>Lg.some(q=>Math.hypot(o.x-q[0],o.y-q[1])<=wid)).length,dice=Array.from({length:L},()=>d(6)),dmg=dice.reduce((a,b)=>a+b,0);
+    line(wTag(w)+'’s <b>lightning bolt</b> cracks out, '+(fork?'10 ft wide and 40 ft long':'5 ft wide and 80 ft long')+' — <b>'+L+'d6 = '+dmg+'</b>'+(turned?'; it strikes the wall and <b>rebounds</b>':'')+'.');
+    const F=CB.foes.filter(f=>fighting(f)&&hitsOf(f)),own=partyHere().filter(o=>o!==w&&hitsOf(o)).concat(turned&&legs[1].some(q=>Math.hypot(w.x-q[0],w.y-q[1])<=wid)?[w]:[]);
+    F.forEach(f=>{for(let i=0;i<hitsOf(f)&&!f.dead;i++){const ok=foeSave(f,0);dmgFoe(f,ok?Math.floor(dmg/2):dmg,'The bolt'+(i?' rebounding':'')+(ok?' (saved for half)':''));}});
+    own.forEach(o=>{const n=o===w?1:hitsOf(o);for(let i=0;i<n;i++)blastParty(o,dmg,'lightning','The bolt'+(o===w||i?' rebounding':''));});
+    if(!F.length&&!own.length)line('The bolt strikes nothing.');
+    [...new Set(F.map(f=>f.gid))].forEach(g=>moraleCheck(g));hud();return;}
+  if(k==='resist fire'){addFx(t,'rfire',I.dur);line('<b>Resist fire</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: +3 on saves against fire, fire damage halved.');return;}
   if(k==='stinking cloud'){
     const z={k:'stink',x:t.x,y:t.y,r:sq5(4.05),to:CB.round+L-1};CB.zones=CB.zones||[];CB.zones.push(z);
     line('A <b>stinking cloud</b> billows out, 20 ft in radius, for '+L+' round'+(L===1?'':'s')+'.');cloudRound(z,true);return;}
   if(k==='burning hands'){const dx=t.x-w.x,dy=t.y-w.y,ang=Math.atan2(dy,dx);
     const hit=CB.foes.filter(f=>fighting(f)&&gap(w,f)<=1&&(f===t||Math.abs(((Math.atan2(f.y-w.y,f.x-w.x)-ang+Math.PI*3)%(Math.PI*2))-Math.PI)<=Math.PI/3));
-    if(!hit.length){line('The flames lick at empty air.');return;}hit.forEach(f=>dmgFoe(f,L,wTag(w)+'’s burning hands'));hit.forEach(f=>moraleCheck(f.gid));return;}
+    if(!hit.length){line('The flames lick at empty air.');return;}const webbed=hit.some(f=>f.stuck&&f.stuck.k==='webbed');hit.forEach(f=>dmgFoe(f,L,wTag(w)+'’s burning hands'));if(webbed)burnWeb();hit.forEach(f=>moraleCheck(f.gid));return;}
   if(k==='charm person'){if(!fighting(t)){line('The spell finds no one.');return;}
     if(!t.M.person||t.M.undead){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> is not a person — the charm has no hold on it.');return;}
     const need=monSave(t),r=d(20);sys('Save vs spells: d20 <b>'+r+'</b>, needs '+need+'.');
@@ -5919,6 +5983,7 @@ function castOutside(w,I,t){
     castSay(nm+' cast '+k+' on '+(t===w?(w===ME0?'yourself':w.sex==='female'?'herself':'himself'):t===ME0?'you':ESC(aFirst(t)))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
   else if(k==='protection from evil'){addFx(t,'pfe',I.dur);castSay(nm+' cast protection from evil on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
   else if(k==='shield'){addFx(w,'shield',I.dur);castSay(nm+' cast shield ('+I.dur+' minutes).');}
+  else if(k==='resist fire'){addFx(t,'rfire',I.dur);castSay(nm+' cast resist fire on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
   else if(k==='light'){addFx(w,'light',I.dur);visCache=null;castSay(nm+' cast light ('+I.dur+' minutes).');}
   else if(k==='find familiar')findFamiliar(I);
   hud();draw();
