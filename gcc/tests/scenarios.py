@@ -807,3 +807,61 @@ async def strength_raises_the_score_out_of_a_fight(p):
     assert r['cases'] == ['18/0', '18/100', '18/100', '17/0'], r
     await pg.evaluate("()=>{CUR.fx=[];}")
     await b.close(); return errs
+
+
+@scenario
+async def invisibility_and_mirror_image_guard_the_caster(p):
+    """Invisibility (pp. 186, 210; 1.6.10.8): foes −4, +4 saves, ends on attacking. Mirror image (p. 212): blows go to images."""
+    b, pg, errs = await fresh(p, caster('iv', 'Magic-User', 4))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Invisibility', 2, 'magic-user'], ['Mirror Image', 2, 'magic-user']])
+    assert all(x.endswith('|true|magic-user') for x in info), info
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    r = await pg.evaluate("""()=>{const I0=spellInfo(CUR,memList(CUR)[0]);FEED.log=[];resolveSpell({w:ME0,I:I0,tgt:ME0});const on=!!fxOn(ME0,'invis');
+      CUR.hpCurrent=CUR.hpMax=500;F0.x=tok.x+sq5(1);F0.y=tok.y;F0.M=Object.assign({},F0.M,{attacks:[{name:'strike',dmg:'1d2'}]});FEED.log=[];foeAttack(F0);const lg=FEED.log.join(' ').replace(/<[^>]+>/g,'');
+      const row=effectsOf(ME0).find(e=>e.name==='Invisibility');resolvePcAttack(F0,curWeapon());const off=!fxOn(ME0,'invis');
+      return {on,lg,dur:row&&row.dur,off};}""")
+    assert r['on'] and '− 4 invisible' in r['lg'] and r['dur'] == 'until broken' and r['off'], r
+    m = await pg.evaluate("""()=>{const I1=spellInfo(CUR,memList(CUR)[1]);resolveSpell({w:ME0,I:I1,tgt:ME0});const e=fxOn(ME0,'mirror');e.n=2;
+      const keep=Math.random;Math.random=()=>0;FEED.log=[];const hp=curHp();window.monThac0=()=>-20;foeAttack(F0);Math.random=keep;
+      return {n:fxOn(ME0,'mirror')?fxOn(ME0,'mirror').n:0,hp0:hp,hp1:curHp(),lg:FEED.log.join(' ').replace(/<[^>]+>/g,'')};}""")
+    assert m['n'] == 1 and m['hp0'] == m['hp1'] and 'images — it breaks' in m['lg'], m
+    await b.close(); return errs
+
+
+@scenario
+async def faerie_fire_and_dispel_magic(p):
+    """Faerie fire (p. 162): +2 to hit lit foes. Dispel magic (p. 215): own spells end, others on d100 by level."""
+    b, pg, errs = await fresh(p, caster('dm', 'Magic-User', 7))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Dispel Magic', 3, 'magic-user'], ['Hold Person', 3, 'magic-user']])
+    assert all(x.endswith('|true|magic-user') for x in info), info
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    r = await pg.evaluate("""()=>{fAdd(F0,'lit',{to:CB.round+4,src:'faerie fire (Test)',lvl:3});const th=pcToHit(F0,curWeapon());
+      CB.target=F0;renderTarget();const card=document.getElementById('tgt').innerText;
+      fAdd(F0,'held',{to:CB.round+9,src:'hold person (Maud)',lvl:7});addFx(ME0,'haste',20,'Otto',{lvl:20});
+      const keep=Math.random;Math.random=()=>0.99;FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,memList(CUR)[0]),tgt:{x:F0.x,y:F0.y}});Math.random=keep;
+      return {parts:th.parts.map(x=>x[1]),card,held:!!fRec(F0,'held'),lit:!!fRec(F0,'lit'),haste:!!fxOn(ME0,'haste'),ch:[dispelChance(7,3),dispelChance(7,20),dispelChance(5,5)],
+        lg:FEED.log.join(' ').replace(/<[^>]+>/g,'')};}""")
+    assert 'faerie fire' in r['parts'] and 'Faerie fire' in r['card'], r
+    assert not r['held'] and r['lit'] and r['ch'] == [70, 24, 50], r
+    assert '(your own) ends' in r['lg'] and 'holds' in r['lg'], r
+    await b.close(); return errs
+
+
+@scenario
+async def faerie_fire_cast_by_a_druid(p):
+    """Faerie fire outlines a Medium foe a level (two Small), not a Large one; the Spells tab shows its OSRIC row."""
+    b, pg, errs = await fresh(p, caster('fd', 'Druid', 2))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Faerie Fire', 1, 'druid']])
+    assert info[0].endswith('|true|druid'), info
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    r = await pg.evaluate("""()=>{FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,memList(CUR)[0]),tgt:F0});const n=CB.foes.filter(f=>fRec(f,'lit')).length;
+      CB.foes.forEach(f=>fDrop(f,'lit'));F0.M=Object.assign({},F0.M,{size:'L'});FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,memList(CUR)[0]),tgt:F0});
+      const big=!fRec(F0,'lit'),ref=spellRef(spellInfo(CUR,memList(CUR)[0]));return {n,big,pg:ref.pg,lg:FEED.log.join(' ').replace(/<[^>]+>/g,'')};}""")
+    assert r['n'] == min(2, await pg.evaluate("()=>CB.foes.length")) and r['big'] and r['pg'] == 162, r
+    await b.close(); return errs
