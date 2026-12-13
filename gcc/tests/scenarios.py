@@ -579,3 +579,47 @@ async def a_declared_hold_person_goes_off_in_its_segment(p):
     assert 'begins casting Hold Person' in log and 'held for 9 rounds' in log, log
     assert await pg.evaluate("()=>CB.foes.filter(f=>f.how==='held').length") == 3
     await b.close(); return errs
+
+
+@scenario
+async def web_goes_by_size_and_the_edge(p):
+    """Web: indoors only; savers near the edge leap clear; the rest are caught by size (Small trapped, Medium 1 ft, Large 10 ft a turn)."""
+    b, pg, errs = await fresh(p, caster('wc', 'Magic-User', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Web', 2, 'magic-user']])
+    assert info == ['Web|2|true|magic-user'], info
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.evaluate(PERSONS)
+    sub = await pg.evaluate("()=>{CB.group.outdoors=true;const a=castOptions(ME0).filter(o=>!o.turn).map(o=>o.ok+' '+o.sub).join(';');CB.group.outdoors=false;return a+' || '+castOptions(ME0).filter(o=>!o.turn).map(o=>o.ok+' '+o.sub).join(';');}")
+    assert 'not in the open' in sub.split(' || ')[0] and sub.split(' || ')[1].startswith('true') and '25 ft' in sub, sub
+    r = await pg.evaluate("""()=>{const fs=CB.foes.slice(0,3),sz=['S','M','L'];fs.forEach((f,i)=>{f.M=Object.assign({},f.M,{size:sz[i]});f.x=F0.x;f.y=F0.y;});CB.foes.slice(3).forEach(f=>{f.x=F0.x-40;});
+      window.monSave=()=>99;CB.acted=new Set();const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:{x:F0.x,y:F0.y}});
+      const fail=fs.map(f=>f.stuck?{k:f.stuck.k,left:f.stuck.round-CB.round+1,fail:f.stuck.fail}:null);
+      fs.forEach(f=>f.stuck=null);fs[1].x=F0.x+sq5(1.6);window.monSave=()=>-99;resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:{x:F0.x,y:F0.y}});
+      return {fail,pass:fs.map(f=>f.stuck?{k:f.stuck.k,left:f.stuck.round-CB.round+1,fail:f.stuck.fail}:null),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
+    f, pz = r['fail'], r['pass']
+    assert f[0]['k'] == 'webbed' and f[0]['left'] == 100 and f[0]['fail'], r      # Small: trapped for the web's 10 turns
+    assert f[1]['left'] == 100 and f[2]['left'] == 10, r                            # Medium 10 ft at 1 ft a turn; Large 10 ft at 10 ft a turn
+    assert pz[1] is None and 'leaps clear' in r['log'], r                           # a saver within 5 ft of the edge
+    assert pz[0]['left'] == 100 and not pz[0]['fail'] and pz[2]['left'] == 5, r     # savers at twice the speed
+    q = await pg.evaluate("()=>{const f=CB.foes[0];CB.acted.delete(f);FEED.log=[];foeAct(f);return FEED.log.length;}")
+    assert q == 0, q
+    await b.close(); return errs
+
+
+@scenario
+async def hypnotism_stands_foes_aside_until_struck(p):
+    """Hypnotism: up to 1d6 speaking creatures that fail the save stand aside for 1 round + 1 per level; a blow ends it."""
+    b, pg, errs = await fresh(p, caster('yc', 'Illusionist', 3))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Hypnotism', 1, 'illusionist']])
+    assert info == ['Hypnotism|1|true|illusionist'], info
+    await scene(pg, {'pc': 3, 'w': 0})
+    n = await pg.evaluate(PERSONS)
+    r = await pg.evaluate("""()=>{window.monSave=()=>99;CB.acted=new Set();const R=Math.random;Math.random=()=>0.99;const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:F0});Math.random=R;
+      const hyp=CB.foes.filter(f=>f.stuck&&f.stuck.k==='hypnotised'),f=hyp[0],left=f.stuck.round-CB.round+1;CB.acted.delete(f);const n0=FEED.log.length;foeAct(f);const quiet=FEED.log.length===n0;
+      f.hp-=1;return {n:hyp.length,left,quiet,broken:!stuck(f),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
+    assert r['n'] == min(6, n) and r['left'] == 4 and r['quiet'] and r['broken'] and 'no quarrel' in r['log'], r
+    r = await pg.evaluate("()=>{CB.foes.forEach(f=>{f.stuck=null;f.M=Object.assign({},f.M,{person:false});});const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:F0});return FEED.log.join(' ').replace(/<[^>]+>/g,'');}")
+    assert 'takes no hold' in r, r
+    await b.close(); return errs

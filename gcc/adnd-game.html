@@ -364,6 +364,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.62.0: web (magic-user 2nd, PG pp. 213-214) and hypnotism (illusionist 1st, p. 184). Web fills sixteen 5 ft squares where
+//          there are walls to anchor it (not in the open); every foe in it saves at −2 and none can act until it is out —
+//          a saver within 5 ft of the edge jumps free. GM ruling (13 Dec 2026): monsters have no Strength, so size stands
+//          in — Small under 13 (trapped), Medium 13-17 (1 ft a turn), Large 18+ (10 ft a turn); savers move at twice that.
+//          Hypnotism (GM ruling, 13 Dec 2026): one fixed suggestion, "you have no quarrel with us" — up to 1d6 creatures that
+//          understand speech and fail the save stand aside for a round plus one per level; a blow breaks it.
 // v0.61.0: four control spells work in a fight (OSRIC 3.0 PG): hold person (cleric 2nd, p. 133; magic-user 3rd, p. 217 — one to
 //          three or four persons, the save easier the more are chosen; held creatures are helpless, 1.6.10.10), colour spray
 //          (illusionist 1st, p. 183 — 1d6 creatures in the cone, weakest first: unconscious, blinded or stunned by hit dice),
@@ -750,7 +756,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.61.0';
+window.GCC_VERSION='adnd-game v0.62.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2495,7 +2501,7 @@ function newRound(){
   if(!CB||endCheck())return;
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
-  CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}(CB.zones||[]).forEach(z=>cloudRound(z));CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){const hw=f.how;f.asleep=false;f.how=null;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> '+(hw==='held'?'can move again.':hw==='out'?'comes round.':'wakes.'));}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
+  CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}(CB.zones||[]).forEach(z=>cloudRound(z));webRound();CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){const hw=f.how;f.asleep=false;f.how=null;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> '+(hw==='held'?'can move again.':hw==='out'?'comes round.':'wakes.'));}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
   bleedRound();if(endCheck())return;
   CB.moved=0;CB.threw=false;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
@@ -4963,7 +4969,7 @@ async function enterWorld(id){
 // (PG 1.8.1.2); changing which spells are memorized is allowed after that rest until the next fight or journey, at 15
 // minutes for each spell level newly memorized.
 // Spells the game knows how to run: cure light wounds, bless, protection from evil, command, light, magic missile, sleep,
-// shield, burning hands, charm person, colour spray, entangle (first level); hold person, stinking cloud; cure serious
+// shield, burning hands, charm person, colour spray, entangle, hypnotism (first level); hold person, stinking cloud, web; cure serious
 // wounds (cleric 4th), cure critical wounds (cleric 5th).
 // Others can be memorized but have no effect yet.
 // GM points to rule on (Dec 2026): sleep affects foes only (not your own side); a charmed foe leaves the fight as
@@ -4984,6 +4990,7 @@ function cureDice(k){const c=CURES[k];return c[0]+'d8'+(c[1]?'+'+c[1]:'');}
 const IMPL={
   'hold person':{aim:'foe',count:true,ft:I=>I.cls==='cleric'?60:120},'color spray':{aim:'foe',cone:true},
   'entangle':{aim:'point',ft:()=>80,outdoors:true},'stinking cloud':{aim:'point',ft:()=>30},
+  'web':{aim:'point',ft:I=>5*I.L,indoors:true},'hypnotism':{aim:'foe',ft:()=>30},
   'cure serious wounds':{aim:'ally',ooc:true},'cure critical wounds':{aim:'ally',ooc:true},
   'cure light wounds':{aim:'ally',ooc:true},'bless':{aim:'self'},'protection from evil':{aim:'ally',ooc:true},
   'command':{aim:'foe',word:true},'light':{aim:'self',ooc:true},'magic missile':{aim:'foe'},'sleep':{aim:'point'},
@@ -5126,7 +5133,10 @@ function monSave(f){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier
 // entangled, retching. f.blindTo is the last round of blindness (1.6.10.1: −4 to hit, −4 on saves, AC 4 worse).
 function helplessWord(f){return f.how==='held'?'held':f.how==='out'?'unconscious':'sleeping';}
 function absSeg(){return CB.round*10+(CB.inSurprise?0:(CB.seg||1));}
-function stuck(f){const s=f&&f.stuck;if(!s||!CB)return null;if(s.seg!=null?absSeg()>s.seg:CB.round>s.round){f.stuck=null;return null;}return s;}
+function stuck(f){const s=f&&f.stuck;if(!s||!CB)return null;if((s.seg!=null?absSeg()>s.seg:CB.round>s.round)||(s.hp!=null&&f.hp<s.hp)){f.stuck=null;return null;}return s;}
+// web (PG p. 214): a creature that failed its save has a cumulative 5% chance a turn of suffocating until it is out
+function webRound(){CB.foes.forEach(f=>{const s=fighting(f)&&stuck(f);if(!s||s.k!=='webbed'||!s.fail)return;const t=(CB.round-s.from)/10;if(t<1||t!==Math.floor(t))return;
+  const r=d(100);sys('Suffocating in the web: d100 '+r+', '+(5*t)+'% or less.');if(r<=5*t)slay(f,'The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">suffocates in the web</b>.');});}
 function blindMod(f){return f&&CB&&f.blindTo!=null&&CB.round<=f.blindTo?4:0;}
 function foeTag(f){const s=stuck(f);return f.asleep?(f.how==='held'?'held':f.how==='out'?'out':'z z'):f.turned?'turned':f.prone?'down':s?s.k:blindMod(f)?'blind':'';}
 function foeSave(f,mod,what){const need=monSave(f),r=d(20);sys(cap(f.name.toLowerCase())+' saves vs '+(what||'spells')+': d20 <b>'+r+'</b>'+(mod?(mod>0?' + '+mod:' − '+(-mod)):'')+', needs '+need+'.');return r+(mod||0)>=need;}
@@ -5162,6 +5172,7 @@ function castOptions(w){
     if(I.impl.ritual){out.push({...base,ok:false,sub:'only outside a fight'});return;}
     if(!n){out.push({...base,ok:false,sub:'cast — rest to regain'});return;}
     if(I.impl.outdoors&&!(CB&&CB.group&&CB.group.outdoors)){out.push({...base,ok:false,sub:'needs growing plants — outdoors only'});return;}
+    if(I.impl.indoors&&CB&&CB.group&&CB.group.outdoors){out.push({...base,ok:false,sub:'needs walls to anchor it — not in the open'});return;}
     if(I.impl.count)holdMods(I).forEach((m,i)=>out.push({...base,word:String(i+1),label:I.name+': '+(i+1)+' creature'+(i?'s':'')+' (save '+(m>0?'+'+m:m<0?'−'+(-m):'even')+')',ok:true}));
     else if(I.impl.word)CMD_WORDS.forEach(wd=>out.push({...base,word:wd.toLowerCase(),label:I.name+': “'+wd+'”',ok:true}));
     else out.push({...base,ok:true});});
@@ -5278,6 +5289,27 @@ function resolveSpell(P){
     T.forEach(f=>{const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if(foeSave(f,0)){line(nm+' tears loose of the grasping plants.');return;}
       f.stuck={k:'entangled',round:CB.round+9+(CB.acted&&CB.acted.has(f)?1:0),hit:0};f.routing=false;line(nm+' is <b class="hit">held fast by the plants</b> for a turn.');});
+    return;}
+  if(k==='web'){
+    // sixteen 5 ft squares, taken as a 20 ft square about the point; feet through the web a turn by size (GM ruling)
+    const half=sq5(2),ftT={T:0,S:0,M:1,L:10},T=CB.foes.filter(f=>fighting(f)&&!f.asleep&&Math.abs(f.x-t.x)<=half&&Math.abs(f.y-t.y)<=half),last=CB.round+20*L-1;
+    if(!T.length){line('Sticky strands fill the space, but nothing is caught in them.');return;}
+    T.forEach(f=>{const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>',edge=Math.max(0,(half-Math.max(Math.abs(f.x-t.x),Math.abs(f.y-t.y)))*ftSq()),pass=foeSave(f,-2),sz=f.M.size||'M';
+      if(pass&&edge<=5){line(nm+' leaps clear of the web.');return;}
+      const sp=pass?Math.max(1,2*(ftT[sz]||0)):(ftT[sz]||0),need=sp?Math.ceil(Math.max(edge,1)/sp*10):Infinity,late=CB.acted&&CB.acted.has(f)?1:0;
+      f.stuck={k:'webbed',round:Math.min(last,CB.round+need-1+late),hit:0,fail:!pass,from:CB.round};f.routing=false;
+      line(nm+(sp?' is caught, and must fight '+Math.round(Math.max(edge,1))+' ft through the strands at '+sp+' ft a turn':' is <b class="hit">trapped fast</b> in the web')+' — it can do nothing else'+(need<=20*L?' for '+(need+late)+' round'+(need+late===1?'':'s'):' while the web lasts')+'.');});
+    return;}
+  if(k==='hypnotism'){
+    if(!fighting(t)){line('The spell finds no one.');return;}
+    const R=rangeSq(I)+.5,ok=f=>fighting(f)&&!f.asleep&&!stuck(f)&&f.M.person&&!f.M.undead&&!f.M.mindless&&dist(w,f)<=R,n=d(6),T=[];
+    if(ok(t))T.push(t);CB.foes.filter(f=>f!==t&&ok(f)).sort((a,b)=>dist(a,t)-dist(b,t)).forEach(f=>{if(T.length<n)T.push(f);});
+    sys('Hypnotism: up to '+n+' creature'+(n===1?'':'s')+'.');
+    if(!T.length){line('No one there can follow the words — <b>hypnotism</b> takes no hold.');return;}
+    line(wTag(w)+' speaks softly: “You have no quarrel with us.”');
+    T.forEach(f=>{const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
+      if(foeSave(f,0)){line(nm+' is not taken in.');return;}
+      f.stuck={k:'hypnotised',round:CB.round+L+(CB.acted&&CB.acted.has(f)?1:0),hit:0,hp:f.hp};f.routing=false;line(nm+' lowers its guard and <b class="hit">stands aside</b> for '+(L+1)+' rounds — a blow will end it.');});
     return;}
   if(k==='stinking cloud'){
     const z={k:'stink',x:t.x,y:t.y,r:sq5(4.05),to:CB.round+L-1};CB.zones=CB.zones||[];CB.zones.push(z);
