@@ -735,3 +735,75 @@ async def foe_conditions_are_effect_records(p):
     assert 'Held' in r['card'] and 'hold person (Maud)' in r['card'] and 'until the end of round 10' in r['card'], r
     await pg.screenshot(path='/tmp/foe-fx.png')
     await b.close(); return errs
+
+
+HASTE_CASES = [
+ ('L1 fighter hasted (2/1)', {'lvl': 1, 'spec': ''}, {1: 2, 2: 2}),
+ ('L1 sword spec hasted (3/1)', {'lvl': 1, 'spec': 'Long Sword'}, {1: 3, 2: 3}),
+]
+
+@scenario
+async def haste_doubles_blows_and_movement(p):
+    """Haste (PG p. 216): twice the attacks and movement; a 1/1 fighter strikes on initiative and in segment 10."""
+    b, pg, errs = await open_game(p)
+    base = {'cls': 'Fighter', 'profs': ['Long Sword', 'Long Bow', 'Dagger'], 'weapons': ['Long Sword', 'Long Bow', 'Dagger']}
+    for n, (title, o, want) in enumerate(HASTE_CASES):
+        cid = await pg.evaluate(MK, dict(base, tag='h%d' % n, name='H%d' % n, **o))
+        await pg.evaluate("(id)=>enterWorld(id)", cid); await pg.wait_for_timeout(1500)
+        await pg.evaluate("()=>addFx(ME0,'haste',500,'test')")
+        out = await fight(pg, max(want), 0)
+        cnt = {}; rd = 0
+        for x in out:
+            m = re.search(r'Round (\d+) —', x)
+            if m: rd = int(m.group(1)); cnt[rd] = 0
+            if re.search(r'attacks Giant frog', x): cnt[rd] = cnt.get(rd, 0) + 1
+        for r, n_ in want.items():
+            assert cnt.get(r) == n_, (title, cnt, want, out[:12])
+    await scene(pg, {'pc': 3, 'w': 0})
+    mv = await pg.evaluate("()=>{addFx(ME0,'haste',50,'test');const a=fullSq();CUR.fx=[];const b=fullSq();return [a,b];}")
+    assert mv[0] == 2 * mv[1], mv
+    await b.close(); return errs
+
+
+@scenario
+async def slow_and_prayer_in_a_fight(p):
+    """Slow (p. 220): half move, a blow every other round, cumulative. Prayer (p. 141): +1 for your side in it, −1 for foes."""
+    b, pg, errs = await fresh(p, caster('sl', 'Magic-User', 6))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Slow', 3, 'magic-user'], ['Haste', 3, 'magic-user']])
+    assert info[0].startswith('Slow|') and info[0].endswith('|true|magic-user'), info
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    r = await pg.evaluate("""()=>{const mv0=fullSq2(F0);const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:F0});
+      const rec=fRec(F0,'slowed'),log=FEED.log.join(' ').replace(/<[^>]+>/g,''),r0=CB.round,off=[];for(let i=0;i<4;i++){CB.round=r0+i;off.push(slowOff(F0));}CB.round=r0;
+      const mv1=fullSq2(F0);resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:F0});const n2=fRec(F0,'slowed').n,mv2=fullSq2(F0);
+      CB.target=F0;renderTarget();return {mv0,mv1,mv2,n2,off,log,card:document.getElementById('tgt').innerText,cnt:CB.foes.filter(f=>fRec(f,'slowed')).length};}""")
+    assert r['mv1'] == r['mv0'] // 2 and r['mv2'] == r['mv0'] // 4 and r['n2'] == 2, r
+    assert r['off'] == [True, False, True, False], r
+    assert 'Slowed' in r['card'] and 'slow (Maud)' in r['card'], r
+    assert r['cnt'] == min(6, await pg.evaluate("()=>CB.foes.length")) or r['cnt'] >= 1, r
+    h = await pg.evaluate("""()=>{CUR.age='30';const e=memList(CUR)[1];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:ME0});
+      return {on:!!fxOn(ME0,'haste'),age:CUR.age,log:FEED.log.join(' ').replace(/<[^>]+>/g,'')};}""")
+    assert h['on'] and h['age'] == 32 and 'Haste' in h['log'], h
+    p2 = await pg.evaluate("""()=>{CB.zones=[{k:'prayer',x:tok.x,y:tok.y,r:sq5(12),to:CB.round+3,src:'prayer (Test)'}];
+      F0.x=tok.x+sq5(2);F0.y=tok.y;const th=pcToHit(F0,curWeapon());const near=prayMod(F0);F0.x=tok.x+sq5(20);const far=prayMod(F0);
+      const fx=effectsOf(ME0).find(e=>e.name==='Prayer');cloudRound(CB.zones[0]);return {me:prayMod(ME0),near,far,parts:th.parts.map(x=>x[1]),fx:!!fx};}""")
+    assert p2['me'] == 1 and p2['near'] == -1 and p2['far'] == 0 and 'prayer' in p2['parts'] and p2['fx'], p2
+    await b.close(); return errs
+
+
+@scenario
+async def strength_raises_the_score_out_of_a_fight(p):
+    """Strength (p. 213): a turn to cast, +1d6 (+1 for fighters); only fighters go past 18, as 18/00."""
+    b, pg, errs = await fresh(p, caster('st', 'Magic-User', 3))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Strength', 2, 'magic-user']])
+    assert info[0].startswith('Strength|') and info[0].endswith('|true|magic-user'), info
+    r = await pg.evaluate("""()=>{CUR.str=12;CUR.strPct=0;const before=strProf();const e=memList(CUR)[0],I=spellInfo(CUR,e),t0=nowAbs();
+      const why=castOoc(ME0,e,I,ME0),rec=fxOn(ME0,'str'),mins=nowAbs()-t0;
+      const cases=[[16,0,false,4],[16,0,true,3],[18,50,true,1],[15,0,true,2]].map(([s,p,ftr,n])=>{CUR.fx=[{k:'str',n,until:nowAbs()+99,src:'t'}];return strEff(ME0,s,p,ftr).join('/');});
+      return {why,n:rec&&rec.n,mins,cases,row:effectsOf(ME0).filter(x=>x.name==='Strength').map(x=>x.does)};}""")
+    assert r['why'] == '' and 1 <= r['n'] <= 6 and r['mins'] >= 10, r
+    assert r['cases'] == ['18/0', '18/100', '18/100', '17/0'], r
+    await pg.evaluate("()=>{CUR.fx=[];}")
+    await b.close(); return errs
