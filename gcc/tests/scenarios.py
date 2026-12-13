@@ -673,3 +673,22 @@ async def lightning_bolt_runs_away_from_the_caster(p):
     await pg.evaluate(UNFIX)
     assert r['inLine'] == [20, 20] and r['beside'] == 0 and r['pc'] == 0, r
     await b.close(); return errs
+
+
+@scenario
+async def effects_tab_lists_and_the_gm_edits(p):
+    """The Effects tab lists spells, light and load in groups; fxOn ignores a switched-off effect; only the GM gets the controls."""
+    b, pg, errs = await fresh(p, caster('fx', 'Cleric', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    txt = await pg.evaluate("()=>{localStorage.removeItem(GM_KEY);addFx(ME0,'bless',6,'Throvalsa');addFx(ME0,'rfire',40,'Maud');charWin('fx');return {t:win.innerText,btn:win.querySelectorAll('[data-fx=toggle]').length,n:effectsCount(ME0)};}")
+    assert 'Effects 2' in txt['t'] and 'Bless' in txt['t'] and '+1 to hit' in txt['t'] and 'Throvalsa' in txt['t'] and 'Resist fire' in txt['t'], txt
+    assert 'Temporary' in txt['t'] and 'Inactive (0)' in txt['t'] and 'Suppressed (0)' in txt['t'] and txt['btn'] == 0 and txt['n'] == 2, txt
+    r = await pg.evaluate("""()=>{localStorage.setItem(GM_KEY,'1');charWin('fx');const n0=win.querySelectorAll('[data-fx=toggle]').length;
+      win.querySelector('[data-fx=toggle][data-id="fx:bless"]').click();const off=!fxOn(ME0,'bless'),t1=win.innerText;
+      win.querySelector('[data-fx=fold][data-id=off]').click();const t2=win.innerText;
+      win.querySelector('[data-fx=del][data-id="fx:rfire"]').click();const gone=!fxOn(ME0,'rfire');
+      win.querySelector('[data-fx=add]').click();document.getElementById('fx-new').value='shield';document.getElementById('fx-newmin').value='15';win.querySelector('[data-fx=addgo]').click();
+      const sh=fxOn(ME0,'shield');return {n0,off,inact:/Inactive \\(1\\)/.test(t1),shown:/Bless/.test(t2),gone,shield:!!sh&&sh.src==='the GM',count:effectsCount(ME0)};}""")
+    assert r == {'n0': 2, 'off': True, 'inact': True, 'shown': True, 'gone': True, 'shield': True, 'count': 1}, r
+    await pg.screenshot(path='/home/claude/work/fx-tab.png')
+    await b.close(); return errs

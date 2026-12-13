@@ -1,3 +1,4 @@
+// adnd-charwin.js v0.7.0 — 2026-12-13 (Effects tab, from the GM-approved mockup of 13 Dec 2026 in the ARS pattern: Temporary, Passive, Inactive and Suppressed groups; a row is name and what it does, source, duration, and for the GM a switch, edit and remove; the company strip counts effects in force)
 // adnd-charwin.js v0.6.0 — 2026-12-12 (Level tab: experience and next level by class, level limits, training, and the record of hit points gained at each level, which the GM can edit; the Sheet's experience line is by class)
 // adnd-charwin.js v0.5.0 — 2026-12-11 (coins are simply carried: the coin strip shows what is on you, its weight and worth; a magic container has a coin line and a Move coins window; the "nowhere to carry" band is plain loose gear)
 // adnd-charwin.js v0.4.3 — 2026-12-11 (weapon specialisation on the Sheet: the specialised weapon's to-hit, damage and rate of fire, and a line naming it)
@@ -34,18 +35,51 @@ function charWin(tab){
   let bonus=false;try{const k=clsList(c);bonus=k.length===1&&ADNDChargen.classXPBonus(k[0],{str:+c.str,int:+c.int,wis:+c.wis,dex:+c.dex,con:+c.con,cha:+c.cha},100)>0;}catch(e){}
   const xpBox=CW_TAB==='sheet'&&!GEAR.who?'<div style="width:220px;flex-shrink:0"><div class="cw-bar" style="height:5px"><div style="width:'+pct+'%;background:var(--gold2)"></div></div><div style="font-size:12px;color:var(--tx3);text-align:right;margin-top:3px">XP '+ESC(xpLine(c))+(bonus?' · 10% bonus':'')+'</div></div>':'';
   const WHO=GEAR.who?holderById(GEAR.who):null;if(!WHO)GEAR.who='';
-  const SW=WHO?(WHO.mount?null:WHO.m):ME0,spOk=!!SW&&(isCaster(SW)||!!(wChar(SW)&&turnLevelOf(wChar(SW))));if(CW_TAB==='spells'&&!spOk)CW_TAB='sheet';
+  const SW=WHO?(WHO.mount?null:WHO.m):ME0,spOk=!!SW&&(isCaster(SW)||!!(wChar(SW)&&turnLevelOf(wChar(SW))));if(CW_TAB==='spells'&&!spOk)CW_TAB='sheet';if(CW_TAB==='fx'&&!SW)CW_TAB='sheet';const fxN=SW?effectsCount(SW):0;
   const head='<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">'+(WHO?ESC(WHO.first.charAt(0).toUpperCase()):portHtml(c))+'</div>'+
     '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(WHO?WHO.name:c.characterName||'Character')+'</b><i style="display:block">'+ESC(WHO?(WHO.mount?WHO.role:(WHO.m.kind==='henchman'?cap(String(WHO.m.race||''))+' '+roleOf(WHO.m).toLowerCase():roleOf(WHO.m)))+' · '+(!WHO.mount&&WHO.m.kind==='henchman'?'henchman of ':'with ')+String(c.characterName||'you').split(' ')[0]:[cap(c.race),String(c.characterClass||'').toLowerCase(),c.level].filter(Boolean).join(' ')+(c.alignment?' · '+c.alignment:''))+'</i></div>'+xpBox+
     '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">✕</button></div>';
-  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear'],['level','Level']].concat(spOk?[['spells','Spells']]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear'],['level','Level']].concat(spOk?[['spells','Spells']]:[]).concat(SW?[['fx','Effects'+(fxN?' '+fxN:'')]]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
   const keep=win.querySelector('.cw-pack'),top=keep?keep.scrollTop:0;
   win.style.width=CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
-  win.innerHTML=head+tabs+(CW_TAB==='level'?'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'+cwFoot(c):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
+  win.innerHTML=head+tabs+(CW_TAB==='fx'?gStrip(c)+'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'+cwFoot(c):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
   if(CW_TAB==='inv'){gearBind();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
-  else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='level')levelBind(c);else if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
+  else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='level')levelBind(c);else if(CW_TAB==='fx')fxBind(SW);else if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
+}
+// ── Effects tab: what is acting on this character, in the ARS groups ──
+const FX_UI={open:{temp:true,passive:true,off:false,supp:true},edit:'',add:false};
+function fxBody(w){
+  const R=effectsOf(w),gm=isGM(),who=w===ME0?String(CUR.characterName||'You').split(' ')[0]:aFirst(w);
+  const G=[['temp','Temporary',true],['passive','Passive',false],['off','Inactive',false],['supp','Suppressed',false]];
+  const btn=(a,id,ch,tip)=>'<button type="button" data-fx="'+a+'" data-id="'+ESC(id)+'" title="'+tip+'" aria-label="'+tip+'" style="min-width:34px;min-height:34px;background:none;border:1px solid var(--brd3);border-radius:6px;color:var(--tx1);font-size:16px;cursor:pointer">'+ch+'</button>';
+  const row=e=>{const ed=FX_UI.edit===e.id&&e.rec&&gm;
+    return '<div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:start;padding:8px 6px;border-top:1px solid var(--brd3)">'+
+      '<div><span aria-hidden="true" style="color:'+(e.on===false?'var(--tx3)':'var(--gold2)')+'">'+(e.on===false?'○':'●')+'</span> <b style="font-size:16px">'+ESC(e.name)+'</b>'+(e.does?'<div style="font-size:14px;color:var(--tx2);padding-left:18px">'+ESC(e.does)+'</div>':'')+'</div>'+
+      '<div style="font-size:15px;color:var(--tx2)">'+ESC(e.src)+'</div>'+
+      '<div style="font-size:15px">'+(ed?'<input type="number" id="fx-min" min="1" value="'+e.mins+'" style="width:64px;min-height:34px"> min <button type="button" class="buy" data-fx="save" data-id="'+ESC(e.id)+'" style="min-height:34px;padding:2px 10px">Save</button>':ESC(e.dur))+'</div>'+
+      '<div style="display:flex;gap:6px;justify-content:flex-end">'+(gm&&e.rec?btn('toggle',e.id,e.on?'◉':'○',e.on?'Switch off':'Switch on')+btn('edit',e.id,'✎','Change the time left')+btn('del',e.id,'🗑','Remove'):'')+'</div></div>';};
+  const add=FX_UI.add&&gm?'<div style="display:flex;gap:8px;align-items:center;padding:8px 6px;border-top:1px solid var(--brd3)"><select id="fx-new" style="min-height:36px">'+Object.keys(FX_DEF).map(k=>'<option value="'+k+'">'+ESC(FX_DEF[k][0])+'</option>').join('')+'</select><input type="number" id="fx-newmin" min="1" value="10" style="width:70px;min-height:36px"> min <button type="button" class="buy" data-fx="addgo" data-id="" style="min-height:36px;padding:4px 14px">Add</button></div>':'';
+  const body=G.map(([k,label,first])=>{const L=R.filter(e=>e.grp===k),open=FX_UI.open[k];
+    return '<div style="margin-bottom:8px"><div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:center;padding:6px;background:var(--bg3,rgba(255,255,255,.04));border-radius:6px">'+
+      '<button type="button" data-fx="fold" data-id="'+k+'" style="background:none;border:0;color:var(--tx1);font:inherit;font-weight:700;text-align:left;cursor:pointer;min-height:34px">'+(open?'▼':'▶')+' '+label+(open&&L.length?'':' ('+L.length+')')+'</button>'+
+      '<span style="font-size:13px;color:var(--tx3)">Source</span><span style="font-size:13px;color:var(--tx3)">'+(k==='temp'?'Duration':'')+'</span>'+
+      '<span style="text-align:right">'+(first&&gm?'<button type="button" class="buy" data-fx="add" data-id="" style="min-height:34px;padding:2px 12px">+ Add</button>':'')+'</span></div>'+
+      (open?(k==='temp'?add:'')+L.map(row).join(''):'')+'</div>';}).join('');
+  return body+(R.length?'':'<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on '+ESC(who)+'.</div>')+(gm?'':'');
+}
+function fxBind(w){
+  win.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>{const a=b.dataset.fx,id=b.dataset.id,k=id.indexOf('fx:')===0?id.slice(3):'';
+    if(a==='fold')FX_UI.open[id]=!FX_UI.open[id];
+    else if(!isGM())return;
+    else if(a==='toggle')fxToggle(w,k);
+    else if(a==='del')fxDrop(w,k);
+    else if(a==='edit')FX_UI.edit=FX_UI.edit===id?'':id;
+    else if(a==='save'){fxSetMins(w,k,($('fx-min')||{}).value);FX_UI.edit='';}
+    else if(a==='add')FX_UI.add=!FX_UI.add;
+    else if(a==='addgo'){addFx(w,$('fx-new').value,Math.max(1,+$('fx-newmin').value||10),'the GM');FX_UI.add=false;hud();draw();}
+    charWin();});
 }
 // ── Level tab: experience by class, and the record of levels gained and the hit points each brought ──
 function levelBody(c){
@@ -320,7 +354,7 @@ function gCont(c,r,plan,ind){
 }
 function gFace(H,on,c){
   const here=H?holderHere(H):'',sub=!H?'you · '+Math.round(loadInfo().w/10)+' lb':H.cap?H.role.toLowerCase()+' · '+lbText(holdW(H.id),'0')+' of '+Math.round((H.mount?H.easy:H.cap)/10)+' lb':H.role.toLowerCase()+' · own gear';
-  return '<button type="button" class="gr-face'+(on?' on':'')+(H?'':' me')+'" data-who="'+(H?ESC(H.id):'')+'"'+(H&&H.cap&&!here?' data-drop="h:'+ESC(H.id)+'" data-face="1"':!H?' data-drop="loose" data-face="1"':'')+(here&&!CB?' style="opacity:.6" title="'+ESC(here)+'"':'')+'><i aria-hidden="true">'+ESC((H?H.first:String(c.characterName||'Y')).charAt(0).toUpperCase())+'</i><span><b>'+ESC(H?H.first:String(c.characterName||'You').split(' ')[0])+'</b><small>'+ESC(sub)+'</small></span></button>';
+  return '<button type="button" class="gr-face'+(on?' on':'')+(H?'':' me')+'" data-who="'+(H?ESC(H.id):'')+'"'+(H&&H.cap&&!here?' data-drop="h:'+ESC(H.id)+'" data-face="1"':!H?' data-drop="loose" data-face="1"':'')+(here&&!CB?' style="opacity:.6" title="'+ESC(here)+'"':'')+'><i aria-hidden="true">'+ESC((H?H.first:String(c.characterName||'Y')).charAt(0).toUpperCase())+'</i><span><b>'+ESC(H?H.first:String(c.characterName||'You').split(' ')[0])+((n=>n?' <span title="effects in force" style="color:var(--gold2)">◆'+n+'</span>':'')(H?(H.mount?0:effectsCount(H.m)):effectsCount(ME0)))+'</b><small>'+ESC(sub)+'</small></span></button>';
 }
 function gStrip(c){const L=holderList();return L.length?'<div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px 0">'+gFace(null,!GEAR.who,c)+L.map(H=>gFace(H,GEAR.who===H.id,c)).join('')+'</div>':'';}
 function gHolderNote(H){
