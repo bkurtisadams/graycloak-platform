@@ -692,3 +692,28 @@ async def effects_tab_lists_and_the_gm_edits(p):
     assert r == {'n0': 2, 'off': True, 'inact': True, 'shown': True, 'gone': True, 'shield': True, 'count': 1}, r
     await pg.screenshot(path='/home/claude/work/fx-tab.png')
     await b.close(); return errs
+
+
+@scenario
+async def spells_tab_is_a_table_and_casts_on_the_target(p):
+    """The Spells tab lists one row a spell with OSRIC figures; an ally spell needs a targeted token; the name opens the card."""
+    b, pg, errs = await fresh(p, caster('st', 'Cleric', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    await pg.evaluate("""()=>{CUR.spells=[['Cure Light Wounds',1,3],['Light',1,1],['Hold Person',2,1],['Slow Poison',2,1],['Augury',2,2]].map(x=>({name:x[0],level:x[1],qty:x[2],cast:x[0]==='Augury'?2:0,memorized:true,cls:'cleric'}));
+      CUR.hpMax=40;CUR.hpCurrent=20;saveChar(CUR);setTgt(null);charWin('spells');}""")
+    r = await pg.evaluate("""()=>{const T=win.innerText,go=[...win.querySelectorAll('[data-spgo]')];
+      return {T,cure:go[0].disabled,n:go.length,pick:win.querySelectorAll('[data-spon]').length,rows:win.querySelectorAll('[data-spcard]').length};}""")
+    T = r['T']
+    assert 'Target: none — target a token first' in T and r['cure'] and r['pick'] == 0 and r['rows'] == 5, r
+    assert 'TIME' in T and 'RANGE' in T and 'TARGET' in T and 'SAVE' in T and 'READY' in T and 'Cleric 1st · 4 of' in T, T
+    assert '5 seg' in T and '60 ft' in T and '1–3 persons' in T and 'negates' in T and '3 / 3' in T and 'spent' in T and 'fight' in T, T
+    r = await pg.evaluate("""()=>{setTgt('pc');charWin('spells');const top=document.getElementById('sp-tgt').innerText,go=win.querySelector('[data-spgo]'),was=curHp();const dis=go.disabled;go.click();
+      const T=win.innerText;win.querySelector('[data-spcard="2"]').click();const card=document.getElementById('sp-card').innerText;return {top,dis,healed:curHp()-was,T,card};}""")
+    assert 'Maud' in r['top'] and '20 / 40' in r['top'] and not r['dis'] and 1 <= r['healed'] <= 8 and '2 / 3' in r['T'], r
+    assert 'Hold Person' in r['card'] and '5 segments' in r['card'] and '4 rounds + 1/level' in r['card'] and 'Player Guide p. 133' in r['card'], r['card']
+    await pg.screenshot(path='/home/claude/work/spells-tab.png')
+    r = await pg.evaluate("""()=>{document.getElementById('sp-card-x').click();const i=document.getElementById('sp-q');i.value='hold';i.oninput();const a=win.querySelectorAll('[data-spcard]').length;
+      const j=document.getElementById('sp-q');j.value='';j.oninput();const f=document.getElementById('sp-fn');f.checked=true;f.onchange();const names=[...win.querySelectorAll('[data-spcard]')].map(x=>x.innerText);
+      const g=document.getElementById('sp-fn');g.checked=false;g.onchange();win.querySelector('[data-spfold]').click();return {a,names,folded:win.querySelectorAll('[data-spcard]').length};}""")
+    assert r['a'] == 1 and r['names'] == ['Cure Light Wounds', 'Light'] and r['folded'] == 3, r
+    await b.close(); return errs

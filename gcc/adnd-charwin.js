@@ -1,3 +1,4 @@
+// adnd-charwin.js v0.8.0 — 2026-12-13 (Spells tab as a table, from the GM-approved mockup of 13 Dec 2026: search, Ready only and Castable now, the target named once; a band a class and level with TIME / RANGE / TARGET / SAVE / READY; one row a spell; the name opens the spell card; no picker — a spell goes to the targeted token)
 // adnd-charwin.js v0.7.0 — 2026-12-13 (Effects tab, from the GM-approved mockup of 13 Dec 2026 in the ARS pattern: Temporary, Passive, Inactive and Suppressed groups; a row is name and what it does, source, duration, and for the GM a switch, edit and remove; the company strip counts effects in force)
 // adnd-charwin.js v0.6.0 — 2026-12-12 (Level tab: experience and next level by class, level limits, training, and the record of hit points gained at each level, which the GM can edit; the Sheet's experience line is by class)
 // adnd-charwin.js v0.5.0 — 2026-12-11 (coins are simply carried: the coin strip shows what is on you, its weight and worth; a magic container has a coin line and a Move coins window; the "nowhere to carry" band is plain loose gear)
@@ -49,14 +50,14 @@ function charWin(tab){
   else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='level')levelBind(c);else if(CW_TAB==='fx')fxBind(SW);else if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
 }
 // ── Effects tab: what is acting on this character, in the ARS groups ──
-const FX_UI={open:{temp:true,passive:true,off:false,supp:true},edit:'',add:false};
+const FX_UI={open:{temp:true,passive:true,off:false,supp:true},edit:'',add:false,card:''};
 function fxBody(w){
   const R=effectsOf(w),gm=isGM(),who=w===ME0?String(CUR.characterName||'You').split(' ')[0]:aFirst(w);
   const G=[['temp','Temporary',true],['passive','Passive',false],['off','Inactive',false],['supp','Suppressed',false]];
   const btn=(a,id,ch,tip)=>'<button type="button" data-fx="'+a+'" data-id="'+ESC(id)+'" title="'+tip+'" aria-label="'+tip+'" style="min-width:34px;min-height:34px;background:none;border:1px solid var(--brd3);border-radius:6px;color:var(--tx1);font-size:16px;cursor:pointer">'+ch+'</button>';
   const row=e=>{const ed=FX_UI.edit===e.id&&e.rec&&gm;
     return '<div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:start;padding:8px 6px;border-top:1px solid var(--brd3)">'+
-      '<div><span aria-hidden="true" style="color:'+(e.on===false?'var(--tx3)':'var(--gold2)')+'">'+(e.on===false?'○':'●')+'</span> <b style="font-size:16px">'+ESC(e.name)+'</b>'+(e.does?'<div style="font-size:14px;color:var(--tx2);padding-left:18px">'+ESC(e.does)+'</div>':'')+'</div>'+
+      '<div><span aria-hidden="true" style="color:'+(e.on===false?'var(--tx3)':'var(--gold2)')+'">'+(e.on===false?'○':'●')+'</span> '+(e.k&&FX_SPELL[e.k]&&spellRefByKey('',FX_SPELL[e.k])?'<button type="button" data-fx="card" data-id="'+ESC(e.id)+'" title="Open the spell card" style="background:none;border:0;padding:0;color:var(--tx1);font:inherit;font-size:16px;font-weight:700;cursor:pointer">'+ESC(e.name)+'</button>':'<b style="font-size:16px">'+ESC(e.name)+'</b>')+(e.does?'<div style="font-size:14px;color:var(--tx2);padding-left:18px">'+ESC(e.does)+'</div>':'')+'</div>'+
       '<div style="font-size:15px;color:var(--tx2)">'+ESC(e.src)+'</div>'+
       '<div style="font-size:15px">'+(ed?'<input type="number" id="fx-min" min="1" value="'+e.mins+'" style="width:64px;min-height:34px"> min <button type="button" class="buy" data-fx="save" data-id="'+ESC(e.id)+'" style="min-height:34px;padding:2px 10px">Save</button>':ESC(e.dur))+'</div>'+
       '<div style="display:flex;gap:6px;justify-content:flex-end">'+(gm&&e.rec?btn('toggle',e.id,e.on?'◉':'○',e.on?'Switch off':'Switch on')+btn('edit',e.id,'✎','Change the time left')+btn('del',e.id,'🗑','Remove'):'')+'</div></div>';};
@@ -67,11 +68,13 @@ function fxBody(w){
       '<span style="font-size:13px;color:var(--tx3)">Source</span><span style="font-size:13px;color:var(--tx3)">'+(k==='temp'?'Duration':'')+'</span>'+
       '<span style="text-align:right">'+(first&&gm?'<button type="button" class="buy" data-fx="add" data-id="" style="min-height:34px;padding:2px 12px">+ Add</button>':'')+'</span></div>'+
       (open?(k==='temp'?add:'')+L.map(row).join(''):'')+'</div>';}).join('');
-  return body+(R.length?'':'<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on '+ESC(who)+'.</div>')+(gm?'':'');
+  let card='';if(FX_UI.card&&FX_SPELL[FX_UI.card]){const k=FX_SPELL[FX_UI.card],R2=spellRefByKey('',k);if(R2)card=spellCard({name:k.replace(/(^|\s)\S/g,x=>x.toUpperCase()),cls:'',lv:0,meta:null},R2);}
+  return body+(R.length?'':'<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on '+ESC(who)+'.</div>')+card;
 }
 function fxBind(w){
   win.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>{const a=b.dataset.fx,id=b.dataset.id,k=id.indexOf('fx:')===0?id.slice(3):'';
     if(a==='fold')FX_UI.open[id]=!FX_UI.open[id];
+    else if(a==='card')FX_UI.card=FX_UI.card===k?'':k;
     else if(!isGM())return;
     else if(a==='toggle')fxToggle(w,k);
     else if(a==='del')fxDrop(w,k);
@@ -80,6 +83,7 @@ function fxBind(w){
     else if(a==='add')FX_UI.add=!FX_UI.add;
     else if(a==='addgo'){addFx(w,$('fx-new').value,Math.max(1,+$('fx-newmin').value||10),'the GM');FX_UI.add=false;hud();draw();}
     charWin();});
+  {const x=$('sp-card-x');if(x)x.onclick=()=>{FX_UI.card='';charWin();};const body=win.querySelector('.win-b');if(body)body.style.position='relative';}
 }
 // ── Level tab: experience by class, and the record of levels gained and the hit points each brought ──
 function levelBody(c){
@@ -140,6 +144,16 @@ function whoSheet(c,H){
 }
 function whoBind(H){const b=$('who-more');if(b)b.onclick=()=>memberWin(H.m,()=>charWin('sheet'));}
 // ── Spells: what this one has ready, and what can be done with it here ──
+const SP_UI={q:'',ready:false,now:false,shut:{},card:null};
+// the spell card (opened from a name on the Spells tab or the Effects tab)
+function spellCard(I,R){
+  R=R||spellRef(I);const sch=I.meta&&I.meta.school?' · '+I.meta.school:'',ln=(a,v)=>'<div style="display:grid;grid-template-columns:110px 1fr;gap:8px;font-size:15px;padding:2px 0"><span style="color:var(--tx3)">'+a+'</span><span>'+ESC(v)+'</span></div>';
+  return '<div id="sp-card" role="dialog" aria-label="'+ESC(I.name)+'" style="position:absolute;right:18px;top:118px;width:340px;max-width:calc(100% - 36px);z-index:5;background:var(--bg2,#241c14);border:1px solid var(--gold2);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.6);padding:14px 16px">'+
+    '<div style="display:flex;align-items:start;gap:8px"><div style="flex:1"><b style="font-size:18px">'+ESC(I.name)+'</b><div style="font-size:13px;color:var(--tx3)">'+ESC((CLS_LABEL[I.cls]||'')+(I.lv?' '+['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'][I.lv]+' level':'')+sch)+'</div></div><button type="button" id="sp-card-x" aria-label="Close the card" style="min-width:36px;min-height:36px;background:none;border:0;color:var(--tx2);font-size:18px;cursor:pointer">✕</button></div>'+
+    '<div style="margin:10px 0">'+ln('Casting time',R.t==='Fast'?'Fast (1 segment)':R.t.replace(' seg',' segments'))+ln('Range',R.r)+ln('Target',R.tg)+ln('Components',R.c)+ln('Duration',R.d)+ln('Saving throw',R.sv)+'</div>'+
+    (R.does?'<div style="font-size:15px;line-height:1.4">'+ESC(R.does)+'</div>':'<div style="font-size:14px;color:var(--tx3)">Not in the game yet: it can be memorized but does nothing.</div>')+
+    '<div style="font-size:12px;color:var(--tx3);margin-top:10px">'+(R.osric?'OSRIC 3.0 Player Guide p. '+R.pg:'Figures from the spell catalogue, not yet checked against OSRIC 3.0')+'</div></div>';
+}
 function spellsTab(c,w){
   const ch=wChar(w),nm=nameOfW(w),tag=(t,col)=>'<span style="font-size:12px;color:'+col+';border:1px solid '+col+';border-radius:10px;padding:1px 8px;white-space:nowrap">'+t+'</span>';
   const row=(name,ready,note,right,dim)=>'<div style="display:flex;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--brd3)'+(dim?';opacity:.6':'')+'"><div style="flex:1;min-width:0"><b style="font-size:16px">'+name+'</b> <span style="font-size:13px;color:var(--tx3)">'+ready+'</span>'+(note?'<div style="font-size:13px;color:var(--tx2)">'+note+'</div>':'')+'</div>'+right+'</div>';
@@ -151,21 +165,44 @@ function spellsTab(c,w){
   const dc=CB?declOf(w):null,due=CB&&actorNow()===w,tnm=x=>!x||x===w?'':' on '+(x===ME0?firstName():x.gid!=null?'the '+String(x.name).toLowerCase():aFirst(x));
   if(CB)b+='<div class="note" style="margin:8px 0 0">'+(CB.phase==='declare'?'Declarations: choose in the panel at the foot of the map. A spell is named before the initiative roll.':dc&&dc.k==='cast'?ESC(nm)+' declared '+ESC(dc.I.name)+ESC(tnm(dc.tgt))+' before initiative. That is the one spell '+(w===ME0?'you':w.sex==='female'?'she':'he')+' can cast this round, and there is no moving and casting in one round.':ESC(nm)+' declared no spell this round, so none can be cast.')+'</div>';
   else if(why)b+='<div class="note" style="margin:8px 0 0">'+ESC(why)+' No spells can be cast.</div>';
+  // the table (mockup of 13 Dec 2026): a band a class and level, one row a spell
+  const GRID='display:grid;grid-template-columns:minmax(0,1fr) 78px 124px 150px 70px 54px 92px;gap:8px;align-items:center',ORD=['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'];
+  const q=SP_UI.q.trim().toLowerCase(),word=(x,tip,col)=>'<span title="'+ESC(tip)+'" style="font-size:13px;color:'+(col||'var(--tx3)')+'">'+x+'</span>';
+  const reach=!t||inTouch(w,t);
+  b+='<div style="display:flex;align-items:center;gap:14px;margin:10px 0 6px"><input type="search" id="sp-q" placeholder="Search spells…" value="'+ESC(SP_UI.q)+'" aria-label="Search spells" style="flex:1;min-width:0;min-height:38px;padding:4px 10px">'+
+    '<label style="font-size:14px;white-space:nowrap"><input type="checkbox" id="sp-fr"'+(SP_UI.ready?' checked':'')+'> Ready only</label><label style="font-size:14px;white-space:nowrap"><input type="checkbox" id="sp-fn"'+(SP_UI.now?' checked':'')+'> Castable now</label>'+
+    (CB?'':'<span id="sp-tgt" style="font-size:14px;white-space:nowrap;color:'+(t&&reach?'var(--tx1)':'var(--tx3)')+'">Target: '+(t?'<b>'+ESC(nameOfW(t).split(' ')[0])+'</b> '+(t===ME0?curHp()+' / '+(+CUR.hpMax||0):aHp(t)+' / '+aMax(t))+(reach?'':' — out of reach'):'none — target a token first')+'</span>')+'</div>';
+  let shown=0;
   casterClasses(ch).forEach(x=>x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;
-    b+=cat(ESC(CLS_LABEL[x.cls])+' · level '+lv+' · '+memUsed(ch,x.cls,lv)+' of '+n+' memorized');
-    const mem=memList(ch).filter(e=>+e.level===lv&&spellCls(ch,e)===x.cls);
-    if(!mem.length)b+='<div style="font-size:14px;color:var(--tx3);padding:4px 0">Nothing memorized.'+(ch.canPrepare!==false?' Choose spells.':' A night’s rest lets '+ESC(nm)+' choose.')+'</div>';
-    mem.forEach(e=>{const I=spellInfo(ch,e),k=ch.spells.indexOf(e),rd=left(e)+' of '+e.qty+' ready';
-      if(left(e)<=0){b+=row(ESC(I.name),rd,'',tag('spent','var(--tx3)'),true);return;}
-      if(!I.impl){b+=row(ESC(I.name),rd,'',tag('not in the game yet','#e8826a'),true);return;}
-      if(CB){const mine=dc&&dc.k==='cast'&&dc.e===e;
-        if(!mine){b+=row(ESC(I.name),rd,'',tag(CB.phase==='declare'?'declare it below':'not declared this round','var(--tx3)'));return;}
-        const pend=(CB.pending||[]).find(p=>p.w===w&&p.e===e&&!p.lost),open=!dc.tgt||(dc.tgt.gid!=null&&!fighting(dc.tgt)),ok=open||dc.tgt===w||aimOk({w,I:dc.I},dc.tgt,true);
-        b+=row(ESC(I.name),rd,dc.lost?'Lost: struck before it went off.':pend?'Being cast'+ESC(tnm(pend.tgt))+'. Goes off '+(pend.round>CB.round?'in round '+pend.round+', segment '+pend.done:'on segment '+pend.done)+'.':dc.begun?'Cast this round.':open?'Declared. Its target is chosen when it is cast.':'Declared'+ESC(tnm(dc.tgt))+'.',
-          dc.lost?tag('lost','var(--foe)'):dc.begun?tag(pend?'casting':'cast','#c7b3ee'):tag(open?'target to choose':ok?'in reach':'out of reach',ok?'var(--good)':'var(--foe)')+(due?'<button type="button" class="buy" id="sp-decl" style="min-height:36px;padding:6px 16px">Cast'+(open?'':ESC(tnm(dc.tgt)))+'</button>':tag('wait for '+(w===ME0?'your':w.sex==='female'?'her':'his')+' turn','var(--tx3)')));return;}
-      if(!I.impl.ooc){b+=row(ESC(I.name),rd,'',tag('only in a fight','var(--gold)'));return;}
-      const ally=I.impl.aim==='ally',sel=ally?'<label style="font-size:13px;color:var(--tx3)">on <select class="gr-in" data-spon="'+k+'" aria-label="Whom">'+(t?'':'<option value="">choose…</option>')+folk.map(f=>'<option value="'+ESC(f[0])+'"'+(TGTID===f[0]?' selected':'')+'>'+ESC(f[1].split(' ')[0])+' · '+f[2]+' / '+f[3]+'</option>').join('')+'</select></label>':'';
-      b+=row(ESC(I.name),rd,ally?(t?'On '+ESC(nameOfW(t))+', the marked target. ':'')+'Takes a minute.':'Takes a minute.',why?tag(ESC(why.replace(/\.$/,'')),'var(--tx3)'):sel+'<button type="button" class="buy" data-spgo="'+k+'" style="min-height:36px;padding:6px 16px">Cast</button>');});}));
+    const key=x.cls+lv,open=SP_UI.shut[key]!==true,mem=memList(ch).filter(e=>+e.level===lv&&spellCls(ch,e)===x.cls);
+    let rows='';
+    mem.forEach(e=>{const I=spellInfo(ch,e),k=ch.spells.indexOf(e),R=spellRef(I),nl=left(e);
+      let act='',can=false;
+      if(nl<=0)act=word('spent','Cast already; a night’s rest brings it back');
+      else if(!I.impl)act=word('—','Not in the game yet: it can be memorized but does nothing');
+      else if(CB){const mine=dc&&dc.k==='cast'&&dc.e===e;
+        if(!mine)act=word(CB.phase==='declare'?'declare':'—',CB.phase==='declare'?'Declare it in the panel at the foot of the map':'Not declared this round');
+        else{const pend=(CB.pending||[]).find(p=>p.w===w&&p.e===e&&!p.lost);
+          if(dc.lost)act=word('lost','Struck before it went off','var(--foe)');
+          else if(dc.begun)act=word(pend?'casting':'cast',pend?'Goes off '+(pend.round>CB.round?'in round '+pend.round+', segment '+pend.done:'on segment '+pend.done):'Cast this round','#c7b3ee');
+          else if(due){can=true;act='<button type="button" class="buy" id="sp-decl" style="min-height:34px;padding:4px 14px">Cast</button>';}
+          else act=word('wait','Declared'+tnm(dc.tgt)+'; cast on '+(w===ME0?'your':w.sex==='female'?'her':'his')+' turn','var(--good)');}}
+      else if(!I.impl.ooc)act=word('fight','Only in a fight','var(--gold)');
+      else{const ally=I.impl.aim==='ally',no=why?why.replace(/\.$/,''):ally&&!t?'Target a token first':ally&&!reach?nameOfW(t)+' is out of reach':'';
+        can=!no;act='<button type="button" class="buy" data-spgo="'+k+'"'+(no?' disabled title="'+ESC(no)+'" style="min-height:34px;padding:4px 14px;opacity:.45;cursor:not-allowed"':' style="min-height:34px;padding:4px 14px"')+'>Cast</button>';}
+      if((q&&I.name.toLowerCase().indexOf(q)<0)||(SP_UI.ready&&nl<=0)||(SP_UI.now&&!can))return;
+      shown++;
+      rows+='<div style="'+GRID+';min-height:42px;padding:0 6px;border-top:1px solid var(--brd3)'+(nl<=0?';opacity:.55':'')+'">'+
+        '<button type="button" data-spcard="'+k+'" title="Open the spell card" style="background:none;border:0;padding:0;color:var(--tx1);font:inherit;font-size:16px;font-weight:700;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+ESC(I.name)+'</button>'+
+        [R.t,R.r,R.tg,R.sv].map(v=>'<span style="font-size:14px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="'+ESC(v)+'">'+ESC(v)+'</span>').join('')+
+        '<span style="font-size:14px">'+nl+' / '+e.qty+'</span><span style="text-align:right">'+act+'</span></div>';});
+    if((q||SP_UI.ready||SP_UI.now)&&!rows)return;
+    b+='<div style="margin-top:8px"><div style="'+GRID+';padding:6px;background:var(--bg3,rgba(255,255,255,.04));border-radius:6px">'+
+      '<button type="button" data-spfold="'+key+'" style="background:none;border:0;color:var(--tx1);font:inherit;font-weight:700;text-align:left;cursor:pointer;min-height:32px;white-space:nowrap">'+(open?'▼':'▶')+' '+ESC(CLS_LABEL[x.cls])+' '+ORD[lv]+' · '+memUsed(ch,x.cls,lv)+' of '+n+'</button>'+
+      (open?['TIME','RANGE','TARGET','SAVE','READY',''].map(h=>'<span style="font-size:12px;color:var(--tx3);letter-spacing:.04em">'+h+'</span>').join(''):'')+'</div>'+
+      (open?(rows||'<div style="font-size:14px;color:var(--tx3);padding:8px 6px">Nothing memorized.'+(ch.canPrepare!==false?' Choose spells.':' A night’s rest lets '+ESC(nm)+' choose.')+'</div>'):'')+'</div>';}));
+  if((q||SP_UI.ready||SP_UI.now)&&!shown&&casterClasses(ch).length)b+='<div style="font-size:14px;color:var(--tx3);padding:10px 6px">No spell matches.</div>';
+  if(SP_UI.card!=null){const e=ch.spells[SP_UI.card];if(e)b+=spellCard(spellInfo(ch,e));}
   if(!casterClasses(ch).length)b+='<div style="font-size:14px;color:var(--tx3);padding:10px 0 0">'+ESC(nm)+' memorizes no spells.</div>';
   const tl=turnLevelOf(ch),ll=layLevel(ch);
   if(tl||ll){b+=cat('Abilities');
@@ -175,9 +212,12 @@ function spellsTab(c,w){
 }
 function spellsBind(w){
   const ch=wChar(w),re=()=>charWin('spells');
-  win.querySelectorAll('[data-spon]').forEach(s=>s.onchange=()=>{if(s.value)setTgt(s.value);});
-  win.querySelectorAll('[data-spgo]').forEach(b=>b.onclick=()=>{const k=+b.dataset.spgo,e=ch.spells[k];if(!e)return;const I=spellInfo(ch,e),s=win.querySelector('[data-spon="'+k+'"]'),t=s&&s.value?whoById(s.value):null;
-    if(s&&!t){toast('Choose whom it is cast on.');return;}castFrom(w,{e,I},t);hud();re();});
+  win.querySelectorAll('[data-spgo]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const k=+b.dataset.spgo,e=ch.spells[k];if(!e)return;castFrom(w,{e,I:spellInfo(ch,e)});hud();re();});
+  win.querySelectorAll('[data-spfold]').forEach(b=>b.onclick=()=>{SP_UI.shut[b.dataset.spfold]=SP_UI.shut[b.dataset.spfold]!==true;re();});
+  win.querySelectorAll('[data-spcard]').forEach(b=>b.onclick=()=>{const k=+b.dataset.spcard;SP_UI.card=SP_UI.card===k?null:k;re();});
+  {const x=$('sp-card-x');if(x)x.onclick=()=>{SP_UI.card=null;re();};const body=win.querySelector('.win-b');if(body)body.style.position='relative';}
+  {const i=$('sp-q');if(i)i.oninput=()=>{SP_UI.q=i.value;re();const j=$('sp-q');if(j){j.focus();try{j.setSelectionRange(j.value.length,j.value.length);}catch(e){}}};
+    const a=$('sp-fr');if(a)a.onchange=()=>{SP_UI.ready=a.checked;re();};const n=$('sp-fn');if(n)n.onchange=()=>{SP_UI.now=n.checked;re();};}
   const c=$('sp-choose');if(c)c.onclick=()=>spellsWin(w===ME0?'pc':w.id);
   const dg=$('sp-decl');if(dg)dg.onclick=()=>{closeWin();castDeclared(w);};
   const t=$('sp-tend');if(t)t.onclick=()=>tendWin();

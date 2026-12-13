@@ -364,6 +364,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.65.0: the Spells tab is a table (adnd-charwin.js v0.8.0): one row a spell with its casting time, range, target, saving
+//          throw and how many are ready, under a band for each class and level; a click on the name opens the spell's card.
+//          SPELL_REF holds the OSRIC 3.0 Player Guide figures for every spell the game runs, with its page; other spells
+//          show the catalogue's figures until they are built. GM ruling (13 Dec 2026): a spell cast on someone goes to the
+//          targeted token — there is no picker — and with nothing targeted it cannot be cast; a touch needs the target
+//          within 10 ft.
 // v0.64.0: effects are records — what it is, what it does, who it came from, how long is left — listed on the Character
 //          window's new Effects tab (adnd-charwin.js v0.7.0) for you and every follower: spells in force, conditions
 //          (unconscious, bleeding, wounds bound), a lit torch or lantern, and the load carried. The GM can switch an effect
@@ -768,7 +774,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.64.0';
+window.GCC_VERSION='adnd-game v0.65.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -5961,9 +5967,54 @@ function oocSpells(w){
   return memList(c).map(e=>({e,I:spellInfo(c,e)})).filter(x=>x.I.impl&&x.I.impl.ooc&&left(x.e)>0);
 }
 // cast from the bar or a sheet: the same checks and the same result
+// ── the spell table: OSRIC 3.0 Player Guide figures for the spells the game runs — [time, range, target, save, duration,
+// components, what it does here, page]. Keyed by class and name, '*' where every class's entry is alike. ──
+const SPELL_REF={
+  'cleric|cure light wounds':['5 seg','Touch','1 creature','none','instantaneous','V, S','Heals 1d8 hit points, up to the normal maximum.',128],
+  '*|cure serious wounds':['7 seg','Touch','1 creature','none','instantaneous','V, S','Heals 2d8+1 hit points, up to the normal maximum.',142],
+  '*|cure critical wounds':['8 seg','Touch','1 creature','none','instantaneous','V, S','Heals 3d8+3 hit points, up to the normal maximum.',149],
+  'druid|cure serious wounds':['6 seg','Touch','1 creature','none','instantaneous','V, S, M','Heals 2d8+1 hit points, up to the normal maximum.',170],
+  'druid|cure critical wounds':['8 seg','Touch','1 creature','none','instantaneous','V, S, M','Heals 3d8+3 hit points, up to the normal maximum.',176],
+  '*|bless':['1 round','60 ft','50 ft cube','none','6 rounds','V, S, M','+1 to hit for your side, those not already in melee.',126],
+  'cleric|protection from evil':['4 seg','Touch','1 creature','none','3 rounds/level','V, S, M','Evil foes are −2 to hit; +2 on saves against them.',129],
+  'magic-user|protection from evil':['Fast','Touch','1 creature','none','2 rounds/level','V, S, M','Evil foes are −2 to hit; +2 on saves against them.',205],
+  '*|command':['Fast','10 ft','1 creature','special','1 round','V','One word, obeyed for a round.',127],
+  'cleric|light':['4 seg','60 ft','20 ft radius','special','6 turns + 1/level','V, S','Light glows from the caster’s gear.',129],
+  'illusionist|light':['Fast','60 ft','20 ft radius','none','1 turn/level','V, S','Light glows from the caster’s gear.',184],
+  'magic-user|light':['Fast','60 ft','20 ft radius','none','1 turn/level','V, S','Light glows from the caster’s gear.',204],
+  '*|resist fire':['1 round','Touch','1 creature','none','1 turn/level','V, S, M','+3 on saves against fire; fire damage is halved again after the save.',134],
+  'cleric|hold person':['5 seg','60 ft','1–3 persons','negates','4 rounds + 1/level','V, S, M','Holds man-sized or smaller persons rigid and helpless. Choose 1, 2 or 3: saves are at −2, even or +2. Not undead.',133],
+  'magic-user|hold person':['3 seg','120 ft','up to 4 persons','negates','2 rounds/level','V','Holds man-sized or smaller persons rigid and helpless. Choose 1 to 4: saves are at −3, −1, even, even. Not undead.',217],
+  '*|entangle':['3 seg','80 ft','20 ft radius','lessens','1 turn','V, S, M','Outdoors only. A failed save holds a creature fast in the plants: no move, attack or spell.',161],
+  '*|color spray':['Fast','Caster','cone, 10 ft/level','special','1 segment','V, S, M','Up to 1d6 creatures, fewest hit dice first: unconscious, blinded or stunned by hit dice against your level.',183],
+  '*|hypnotism':['Fast','30 ft','1d6 creatures','negates','1 round + 1/level','V, S','“You have no quarrel with us.” Speaking creatures that fail stand aside; a blow ends it.',184],
+  '*|burning hands':['Fast','Caster','5 ft fan, 120°','none','instantaneous','V, S','1 point of fire damage a level to those right beside the caster. Sets a web alight.',201],
+  '*|charm person':['Fast','120 ft','1 person','negates','special','V, S','A person who fails the save takes your side.',201],
+  '*|find familiar':['2d12 hours','—','1 mile/level','special','special','V, S, M','Calls a familiar; one at a time.',203],
+  '*|magic missile':['Fast','60 ft + 10/level','1 or more creatures','none','instantaneous','V, S','Missiles of force that never miss.',204],
+  '*|shield':['Fast','Caster','the caster','none','5 rounds/level','V, S','AC 4 in melee, AC 3 against arrows and bolts.',206],
+  '*|sleep':['Fast','30 ft + 10/level','15 ft radius','none','5 rounds/level','V, S, M','Puts the weakest foes in the area to sleep; sleepers are helpless.',207],
+  '*|stinking cloud':['2 seg','30 ft','20 ft radius','special','1 round/level','V, S, M','A failed save is 1d4+1 rounds retching, unable to act; the cloud stays and foes in it save again each round.',213],
+  '*|web':['2 seg','5 ft/level','16 five-ft squares','special','2 turns/level','V, S, M','Indoors only. Saves at −2; a saver near the edge leaps clear, the rest are caught by size. Burns.',213],
+  '*|fireball':['3 seg','100 ft + 10/level','20 ft radius sphere','half','instantaneous','V, S, M','1d6 fire damage a level. Fills its volume and catches your own side.',216],
+  '*|lightning bolt':['3 seg','40 ft + 10/level','5×80 ft or 10×40 ft','half','instantaneous','V, S, M','1d6 damage a level along the line away from you; rebounds from a wall. Catches your own side.',218]
+};
+const FX_SPELL={bless:'bless',pfe:'protection from evil',shield:'shield',light:'light',rfire:'resist fire'};
+function spellRefByKey(cls,k){const r=SPELL_REF[cls+'|'+k]||SPELL_REF['*|'+k]||(Object.keys(SPELL_REF).filter(x=>x.split('|')[1]===k).map(x=>SPELL_REF[x])[0]);
+  return r?{t:r[0],r:r[1],tg:r[2],sv:r[3],d:r[4],c:r[5],does:r[6],pg:r[7],osric:true}:null;}
+// the row and card figures for any memorized spell: OSRIC's where the game runs it, the catalogue's otherwise
+function spellRef(I){
+  const o=I&&I.impl?spellRefByKey(I.cls,nkey(I.name)):null;if(o)return o;
+  const m=(I&&I.meta)||{},ft=s=>String(s||'—').replace(/(\d+(?:\.\d+)?)\s*[”“"″]/g,(x,n)=>Math.round(n*10)+' ft').replace(/ segments?/,' seg');
+  return {t:ft(m.castingTime),r:String(m.range)==='0'?'Caster':ft(m.range),tg:ft(m.area),sv:String(m.savingThrow||'—').toLowerCase(),d:ft(m.duration),c:m.components||'—',does:'',pg:0,osric:false};
+}
+// a touch outside a fight: the one touched is within 10 ft of the caster
+function posOfW(o){return o===ME0?[tok.x,tok.y]:drawPos(o);}
+function inTouch(w,t){if(!w||!t||w===t)return true;try{const a=posOfW(w),b=posOfW(t);return Math.hypot(a[0]-b[0],a[1]-b[1])<=sq5(2.3);}catch(e){return true;}}
 function castFrom(w,x,t){
   const ally=x.I.impl.aim==='ally';if(ally&&!t)t=tgtW();
   if(ally&&!t){toast('Mark a target first: right-click someone, press T over them, or press Target.');return false;}
+  if(ally&&!inTouch(w,t)){toast(nameOfW(t)+' is out of reach — a touch needs '+(t===ME0?'you':t.sex==='female'?'her':'him')+' within 10 ft.');return false;}
   const why=castOoc(w,x.e,x.I,ally?t:w);toast(why||CAST_MSG);return !why;
 }
 function selBar(){
