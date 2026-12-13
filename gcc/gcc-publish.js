@@ -1,3 +1,5 @@
+// gcc-publish.js v0.6.3 — 2026-12-12
+// v0.6.3: lakes deleted since they were published come out of the cloud too (gcc-subhex-data.js v2.16.1 tombstones).
 // gcc-publish.js v0.6.2 — 2026-12-07
 // v0.6.2 — waits for the Firestore SDK when another script has already added its tag (the GM check failed with "firebase.firestore is not a function").
 // gcc-publish.js v0.6.1 — 2026-12-06
@@ -157,7 +159,8 @@
       }
 
       const pathTombs = (window.GCCSubhexPaths && window.GCCSubhexPaths.getTombstones) ? window.GCCSubhexPaths.getTombstones() : [];
-      const total = dirtySubhex.length + dirtyLakes.length + dirtyPaths.length + dirtyRegions.length + pathTombs.length;
+      const lakeTombs = (window.GCCSubhexData && window.GCCSubhexData.getLakeTombstones) ? window.GCCSubhexData.getLakeTombstones() : [];
+      const total = dirtySubhex.length + dirtyLakes.length + dirtyPaths.length + dirtyRegions.length + pathTombs.length + lakeTombs.length;
       if (total === 0) return { ok: true, total: 0, published: 0, failed: 0, failures: [] };
 
       let published = 0;
@@ -219,6 +222,18 @@
         } catch(e){
           console.warn('[Publish] path deletes failed:', e);
           pathTombs.forEach(id => failures.push({ id, error: e.message || String(e) }));
+        }
+      }
+      if (lakeTombs.length){
+        try {
+          const batch = _db.batch();
+          lakeTombs.forEach(id => batch.delete(_db.collection(COL_LAKES).doc(id)));
+          await batch.commit();
+          window.GCCSubhexData.clearLakeTombstones(lakeTombs);
+          published += lakeTombs.length;
+        } catch(e){
+          console.warn('[Publish] lake deletes failed:', e);
+          lakeTombs.forEach(id => failures.push({ id, error: e.message || String(e) }));
         }
       }
 

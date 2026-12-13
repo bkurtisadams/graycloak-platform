@@ -1,4 +1,8 @@
-// gcc-subhex-data.js v2.16.0 — 2026-12-08
+// gcc-subhex-data.js v2.16.1 — 2026-12-12
+// v2.16.1: a deleted lake stays deleted. Its cells are saved without the lake (they came back with it on the next load), and the
+//          deletion leaves a tombstone so Publish removes lakes/{id} from the cloud and a pull does not bring it back
+//          (getLakeTombstones / clearLakeTombstones, counted in getDirtyLakeCount).
+// v2.16.0 — 2026-12-08
 // v2.16.0: procedural terrain comes in patches. The same 75 / 25 odds and VARIATION tables, driven by smooth noise
 //          instead of a roll per subhex, so a copse or a ridge covers several subhexes. Using the
 //          30-mile terrain (GCCTerrain, or setParentTerrainLookup(fn)), land borders between 30-mile hexes wander instead of
@@ -741,7 +745,13 @@
     }
     return out;
   }
-  function getDirtyLakeCount(){ return getDirtyLakes().length; }
+  function getDirtyLakeCount(){ return getDirtyLakes().length + getLakeTombstones().length; }
+  const LS_LAKE_TOMBS = 'gcc-subhex-lakes-tombstones';
+  let _lakeTombs = new Set();
+  try { _lakeTombs = new Set(JSON.parse(localStorage.getItem(LS_LAKE_TOMBS) || '[]')); } catch(e){ _lakeTombs = new Set(); }
+  function _saveLakeTombs(){ try { localStorage.setItem(LS_LAKE_TOMBS, JSON.stringify([..._lakeTombs])); } catch(e){} }
+  function getLakeTombstones(){ return [..._lakeTombs].filter(id => !LAKES[lakeDocId(id)]); }
+  function clearLakeTombstones(ids){ (ids || []).forEach(id => _lakeTombs.delete(id)); _saveLakeTombs(); _emitLakeDirtyChange(); }
   function markLakesPublished(ids, ts){
     if (!Array.isArray(ids) || ids.length === 0) return;
     for (const id of ids){
@@ -829,6 +839,7 @@
     // Translate at the boundary so callers can pass cloud-keyed docs
     // directly. Matches the markLakesPublished(ids, ts) convention.
     for (const id of ids){
+      if (_lakeTombs.has(id) && !LAKES[lakeDocId(id)]) continue;
       LAKES[lakeDocId(id)] = docs[id];
     }
     try { localStorage.setItem(LS_LAKES_KEY, JSON.stringify(LAKES)); }
@@ -1448,6 +1459,7 @@
     const docId = lakeDocId(localId);
     if (!LAKES[docId]) return false;
     delete LAKES[docId];
+    _lakeTombs.add(localId); _saveLakeTombs();
     saveLakes();
     // Detach lakeId from any cells that pointed at this lake.
     let dirty = false;
@@ -1457,6 +1469,9 @@
       delete ov.lakeId;
       if (!ov.terrain && !ov.name && !ov.notes && !ov.feature && !ov.regionId){
         delete OVERRIDES[cellId];
+        _dirty.delete(cellId); _deleted.add(cellId);
+      } else {
+        _deleted.delete(cellId); _dirty.add(cellId);
       }
       dirty = true;
     }
@@ -1686,7 +1701,7 @@
     findCellPinnedToLandmark, pinLandmarkToCell, unpinLandmark, settlementCells,
     listRegions, regionsInParent, getRegion, createRegion, renameRegion, deleteRegion,
     assignCellToRegion, unassignCellFromRegion, regionMembers, gcRegionIfEmpty,
-    listLakes, lakesInParent, getLake, createLake, renameLake, updateLake, deleteLake,
+    listLakes, lakesInParent, getLake, createLake, renameLake, updateLake, deleteLake, getLakeTombstones, clearLakeTombstones,
     setCellLake, unsetCellLake, lakeMembers, gcLakeIfEmpty, parentHasLakeAuthoring,
     getDirtyLakes, getDirtyLakeCount, markLakesPublished,
     getDirtyRegions, getDirtyRegionCount, markRegionsPublished,
