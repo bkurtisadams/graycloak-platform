@@ -458,3 +458,124 @@ async def cure_serious_and_critical_heal(p):
         r = await pg.evaluate("(i)=>{sj(gmKey(),{seeAll:true});CUR.hpCurrent=100;const e=memList(CUR)[i];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:ME0});return {hp:curHp(),log:FEED.log.join(' ').replace(/<[^>]+>/g,'')};}", idx)
         assert lo <= r['hp'] - 100 <= hi and 'hit points' in r['log'], r
     await b.close(); return errs
+
+
+def caster(tag, cls, lvl):
+    return {'tag': tag, 'name': 'Maud', 'cls': cls, 'lvl': lvl, 'profs': ['Dagger'], 'spec': '', 'weapons': ['Dagger']}
+
+LEARN = """(L)=>{CUR.spells=L.map(x=>({name:x[0],level:x[1],qty:3,cast:0,memorized:true,cls:x[2]}));saveChar(CUR);
+  return memList(CUR).map(e=>{const I=spellInfo(CUR,e);return I.name+'|'+I.ct+'|'+(!!I.impl)+'|'+I.cls;});}"""
+PERSONS = "()=>{CB.foes.forEach((f,i)=>{f.M=Object.assign({},f.M,{person:true,undead:false,size:'M'});f.hp=f.hpMax=99;f.asleep=false;f.how=null;f.stuck=null;f.blindTo=null;f.x=F0.x+(i%3)*(2/3);f.y=F0.y+Math.floor(i/3)*(2/3);});CB.zones=[];return CB.foes.length;}"
+CAST = "([i,word,pt])=>{const e=memList(CUR)[i];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:pt?{x:F0.x,y:F0.y}:F0,word:word});return FEED.log.join(' | ').replace(/<[^>]+>/g,'');}"
+STATE = "()=>CB.foes.map(f=>({asleep:!!f.asleep,how:f.how||'',stuck:f.stuck?f.stuck.k:'',blind:blindMod(f),tag:foeTag(f),plan:(typeof foePlan==='function'?'':'' )}))"
+
+
+@scenario
+async def hold_person_holds_the_number_chosen(p):
+    """Hold person: one to three (cleric) or four (magic-user) persons, save modifier by the number, held foes helpless."""
+    b, pg, errs = await fresh(p, caster('hc', 'Cleric', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Hold Person', 2, 'cleric']])
+    assert info == ['Hold Person|5|true|cleric'], info
+    await scene(pg, {'pc': 6, 'w': 0})
+    n = await pg.evaluate(PERSONS)
+    labels = await pg.evaluate("()=>castOptions(ME0).filter(o=>!o.turn).map(o=>o.label+' / '+o.sub)")
+    assert len(labels) == 3 and 'save −2' in labels[0] and 'save even' in labels[1] and 'save +2' in labels[2] and '60 ft' in labels[0], labels
+    await pg.evaluate("()=>{window.monSave=()=>99;}")
+    log = await pg.evaluate(CAST, [0, '2', False])
+    st = await pg.evaluate(STATE)
+    held = [s for s in st if s['how'] == 'held']
+    assert len(held) == min(2, n) and all(s['asleep'] and s['tag'] == 'held' for s in held), (log, st)
+    assert 'held for 9 rounds' in log, log
+    r = await pg.evaluate("()=>{const f=CB.foes.find(f=>f.how==='held');CB.acted.delete(f);FEED.log=[];foeAct(f);const quiet=FEED.log.length;const to=f.sleepTo;CB.round=to+1;CB.foes.forEach(x=>{if(x.asleep&&CB.round>x.sleepTo){x.asleep=false;x.how=null;}});return {quiet,dur:to,free:!f.asleep};}")
+    assert r['quiet'] == 0 and r['free'], r
+    await pg.evaluate(PERSONS)
+    await pg.evaluate("()=>{window.monSave=()=>-99;}")
+    log = await pg.evaluate(CAST, [0, '3', False])
+    assert 'shakes off' in log and not any(s['asleep'] for s in await pg.evaluate(STATE)), log
+    await pg.evaluate("()=>{window.monSave=()=>99;F0.M=Object.assign({},F0.M,{person:false});}")
+    log = await pg.evaluate(CAST, [0, '1', False])
+    assert 'not a person' in log, log
+    await b.close(); return errs
+
+
+@scenario
+async def colour_spray_goes_by_hit_dice(p):
+    """Colour spray: unconscious at or under the caster's level, blinded 1-2 over, stunned 3 or more over; blinded foes are -4."""
+    b, pg, errs = await fresh(p, caster('ic', 'Illusionist', 3))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Color Spray', 1, 'illusionist']])
+    assert info == ['Color Spray|1|true|illusionist'], info
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    r = await pg.evaluate("""()=>{const fs=CB.foes.slice(0,3),hd=[1,5,8];fs.forEach((f,i)=>{f.M=Object.assign({},f.M,{hd:{hitDice:hd[i]}});f.x=F0.x;f.y=F0.y+i*(2/3);});
+      CB.foes.slice(3).forEach(f=>{f.x=F0.x-40;});tok.x=F0.x+2;tok.y=F0.y+(2/3);window.monSave=()=>99;const R=Math.random;Math.random=()=>0.99;
+      const e=memList(CUR)[0];FEED.log=[];resolveSpell({w:ME0,I:spellInfo(CUR,e),tgt:fs[1]});Math.random=R;
+      return {st:fs.map(f=>({how:f.how||'',asleep:!!f.asleep,stuck:f.stuck?f.stuck.k:'',blind:blindMod(f),cr:cramped(f)})),log:FEED.log.join(' | ').replace(/<[^>]+>/g,'')};}""")
+    st = r['st']
+    assert st[0]['how'] == 'out' and st[0]['asleep'], r
+    assert st[1]['blind'] == 4 and st[1]['cr'] >= 4 and not st[1]['asleep'], r
+    assert st[2]['stuck'] == 'stunned', r
+    await b.close(); return errs
+
+
+@scenario
+async def entangle_and_stinking_cloud_stop_foes_acting(p):
+    """Entangle works only outdoors and holds failed savers for a turn; stinking cloud lays failed savers out for 1d4+1 rounds."""
+    b, pg, errs = await fresh(p, caster('dc', 'Druid', 3))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    info = await pg.evaluate(LEARN, [['Entangle', 1, 'druid']])
+    assert info == ['Entangle|3|true|druid'], info
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.evaluate(PERSONS)
+    sub = await pg.evaluate("()=>{CB.group.outdoors=false;return castOptions(ME0).filter(o=>!o.turn).map(o=>o.ok+' '+o.sub).join(';');}")
+    assert 'false' in sub and 'outdoors only' in sub, sub
+    sub = await pg.evaluate("()=>{CB.group.outdoors=true;return castOptions(ME0).filter(o=>!o.turn).map(o=>o.ok+' '+o.sub).join(';');}")
+    assert sub.startswith('true') and '80 ft' in sub, sub
+    await pg.evaluate("()=>{window.monSave=()=>99;}")
+    log = await pg.evaluate(CAST, [0, None, True])
+    st = await pg.evaluate(STATE)
+    assert 'held fast by the plants' in log and all(s['stuck'] == 'entangled' for s in st[:3]), (log, st)
+    r = await pg.evaluate("()=>{const f=CB.foes[0];CB.acted.delete(f);FEED.log=[];foeAct(f);const quiet=FEED.log.length,last=f.stuck.round;CB.round=last+1;return {quiet,free:!stuck(f),rounds:last};}")
+    assert r['quiet'] == 0 and r['free'], r
+    await pg.evaluate("()=>{CB.round=1;}")
+    await pg.evaluate(PERSONS)
+    await pg.evaluate(LEARN, [['Stinking Cloud', 2, 'magic-user']])
+    log = await pg.evaluate(CAST, [0, None, True])
+    st = await pg.evaluate(STATE)
+    assert 'stinking cloud' in log and 'retching' in log and any(s['stuck'] == 'retching' for s in st), (log, st)
+    r = await pg.evaluate("()=>({zones:CB.zones.length,to:CB.zones[0].to,round:CB.round,hit:(()=>{const f=CB.foes.find(f=>f.stuck&&f.stuck.k==='retching');return f.stuck.hit;})()})")
+    assert r['zones'] == 1 and r['hit'] == 4, r
+    await pg.evaluate("()=>{window.monSave=()=>-99;CB.foes.forEach(f=>f.stuck=null);cloudRound(CB.zones[0]);}")
+    st = await pg.evaluate(STATE)
+    assert any(s['stuck'] == 'choking' for s in st), st
+    await b.close(); return errs
+
+
+@scenario
+async def a_declared_hold_person_goes_off_in_its_segment(p):
+    """Declared before initiative with its number chosen, hold person is cast on the player's turn and resolves on its segment."""
+    b, pg, errs = await fresh(p, caster('hd', 'Cleric', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    await pg.evaluate(LEARN, [['Hold Person', 2, 'cleric']])
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.evaluate(PERSONS)
+    await pg.evaluate("()=>{window.monSave=()=>99;FEED.log=[];afterPlayer();}")
+    for _ in range(80):
+        if await pg.evaluate("()=>CB&&CB.phase==='declare'&&CB.round>=2"):
+            break
+        await pg.wait_for_timeout(150)
+    ok = await pg.evaluate("()=>{CB.foes.forEach((f,i)=>{f.x=F0.x+(i%3)*(2/3);f.y=F0.y+Math.floor(i/3)*(2/3);});tok.x=F0.x+4;tok.y=F0.y;const o=castOptions(ME0).find(o=>o.word==='3');if(!o)return 'no option';setDecl(ME0,{k:'cast',e:o.e,I:o.I,word:o.word,tgt:F0});window.__d=CB.round;declDone();return 'ok';}")
+    assert ok == 'ok', ok
+    assert await to_pc(pg), 'never reached the player turn'
+    await pg.evaluate("()=>{castDeclared(ME0);}")
+    for _ in range(100):
+        log = ' | '.join(await pg.evaluate(LOG))
+        if 'held' in log or 'shakes off' in log or 'spell is lost' in log:
+            break
+        if await pg.evaluate("()=>CB&&CB.phase==='pc'"):
+            await pg.evaluate("()=>afterPlayer()")
+        await pg.wait_for_timeout(150)
+    assert 'begins casting Hold Person' in log and 'held for 9 rounds' in log, log
+    assert await pg.evaluate("()=>CB.foes.filter(f=>f.how==='held').length") == 3
+    await b.close(); return errs

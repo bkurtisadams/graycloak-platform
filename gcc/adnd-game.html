@@ -364,6 +364,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.61.0: four control spells work in a fight (OSRIC 3.0 PG): hold person (cleric 2nd, p. 133; magic-user 3rd, p. 217 — one to
+//          three or four persons, the save easier the more are chosen; held creatures are helpless, 1.6.10.10), colour spray
+//          (illusionist 1st, p. 183 — 1d6 creatures in the cone, weakest first: unconscious, blinded or stunned by hit dice),
+//          entangle (druid 1st, p. 161 — outdoors, 20 ft radius, a failed save holds a creature fast for a turn) and stinking
+//          cloud (magic-user 2nd, p. 213 — 20 ft radius for a round a level; a failed save is 1d4+1 rounds retching).
+//          New foe conditions: held and unconscious share the sleeper's rules; stunned, entangled and retching foes cannot
+//          act; blinded foes are −4 to hit and on saves and 4 worse in armour class (1.6.10.1). Area spells touch foes only.
 // v0.60.0: cure serious wounds (2d8+1, cleric 4th, 7 segments) and cure critical wounds (3d8+3, cleric 5th, 8 segments) work —
 //          in a fight, from the sheet or the strip outside one, and in Tend the wounded (OSRIC 3.0 PG pp. 142, 149).
 // v0.59.0: SCENES comes from the location registry (adnd-locations.js), the same list the world map reads; nothing else changed.
@@ -743,7 +750,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.60.0';
+window.GCC_VERSION='adnd-game v0.61.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1928,7 +1935,7 @@ function drawFoes(z){
     if(tg)tgtBrackets(X,Y,r+6,'#ffb347');else if(CB&&fighting(f)&&[ME0].concat(CB.allies).some(w=>(w===ME0||allyUp(w))&&tgOf(w)===f))tgtBrackets(X,Y,r+6,'rgba(255,179,71,.5)',true);
     ctx.fillStyle='#5a2a20';ctx.strokeStyle=tg?'#e8553f':'#b0503f';ctx.lineWidth=tg?3:2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
     ctx.fillStyle='#ffd9cf';ctx.font='700 '+Math.round(Math.max(10,r*.8))+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(f.no?String(f.no):f.name.charAt(0),X,Y+1);
-    if(f.asleep||f.turned||f.prone){ctx.font='700 11px Alegreya, serif';const tx=f.asleep?'z z':f.turned?'turned':'down',tw=ctx.measureText(tx).width+8;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-tw/2,Y-r-16,tw,14);ctx.fillStyle=f.asleep?'#bcd0f0':'#efe6c6';ctx.fillText(tx,X,Y-r-9);}
+    if(foeTag(f)){ctx.font='700 11px Alegreya, serif';const tx=foeTag(f),tw=ctx.measureText(tx).width+8;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-tw/2,Y-r-16,tw,14);ctx.fillStyle=f.asleep?'#bcd0f0':'#efe6c6';ctx.fillText(tx,X,Y-r-9);}
     if(f.hp<f.hpMax){const w=r*2;ctx.fillStyle='#3a1612';ctx.fillRect(X-r,Y+r+3,w,4);ctx.fillStyle='#c9473a';ctx.fillRect(X-r,Y+r+3,w*Math.max(0,f.hp/f.hpMax),4);}
     ctx.restore();});
 }
@@ -2057,7 +2064,8 @@ function pcToHit(f,w){
   if(w.spec){mod+=SPEC_HIT[w.spec];parts.push([SPEC_HIT[w.spec],w.spec>1?'doubly specialised':'specialised']);}
   {const np=nonProf(CUR,w);if(np){mod+=np;parts.push([np,'not proficient']);}}
   if(CUR&&fxOn(ME0,'bless')){mod+=1;parts.push([1,'bless']);}
-  if(f.prone||(f.asleep&&w.ranged)){mod+=4;parts.push([4,f.asleep?'asleep':'on the ground']);}
+  if(f.prone||(f.asleep&&w.ranged)){mod+=4;parts.push([4,f.asleep?helplessWord(f):'on the ground']);}
+  else{const s=stuck(f);if(s&&s.hit){mod+=s.hit;parts.push([s.hit,s.k]);}}
   return {need:matrixNeed(classThac0(),foeAC(f)),mod,parts};
 }
 const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
@@ -2160,7 +2168,8 @@ function crowdedBy(o){
 const crowdText=r=>'No room to fight: '+r.map(o=>whoText(o)+' '+spaceOf(o)+' ft').join(' + ')+' = '+lineSum(r)+' ft, and three abreast have 10. Step out of the line or change weapon.';
 // A Large creature needs 10 ft to fight (1.6.11.1); in anything narrower it is cramped: −2 to hit, −2 on saving throws and
 // armour class 2 worse — half the penalties of blindness (GM ruling, Dec 2026).
-function cramped(f){if(!f||!f.M||f.M.size!=='L'||!segCache)return 0;const [x,y]=cellOf(f);
+function cramped(f){return crampedL(f)+blindMod(f);}
+function crampedL(f){if(!f||!f.M||f.M.size!=='L'||!segCache)return 0;const [x,y]=cellOf(f);
   const run=(dx,dy)=>{let n=1;for(const s of [1,-1])for(let i=1;i<=2;i++){if(stepBlocked(x+dx*s*(i-1),y+dy*s*(i-1),x+dx*s*i,y+dy*s*i))break;n++;}return n;};
   return Math.min(run(1,0),run(0,1))<3?2:0;}
 const foeAC=f=>f.M.ac+cramped(f);
@@ -2486,7 +2495,7 @@ function newRound(){
   if(!CB||endCheck())return;
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
-  CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){f.asleep=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> wakes.');}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
+  CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}(CB.zones||[]).forEach(z=>cloudRound(z));CB.foes.forEach(f=>{if(f.asleep&&CB.round>f.sleepTo){const hw=f.how;f.asleep=false;f.how=null;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> '+(hw==='held'?'can move again.':hw==='out'?'comes round.':'wakes.'));}if(f.turned&&CB.round>f.turnedTo){f.turned=false;if(fighting(f)){f.routing=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is no longer turned.');}}});
   bleedRound();if(endCheck())return;
   CB.moved=0;CB.threw=false;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
@@ -2581,7 +2590,7 @@ function shotBlocked(a,b){
 const blockedText=b=>whoText(b)+' is in the way — a missile only passes over someone smaller.';
 function foeInRange(f,t){const R=f.M.ranged,E=R.weapon?eqWeapon(R.weapon):null;return E&&E.inc?inRange(E.inc,f,t):dist(f,t)<=sq5(R.squares);}
 function maxDice(ex){const m=String(ex).match(/^(\d+)(?:d(\d+))?(?:\s*([+-])\s*(\d+))?$/);return m?(m[2]?+m[1]*+m[2]:+m[1])+(m[3]?(m[3]==='-'?-1:1)*+m[4]:0):1;}
-const threatNear=(att,f)=>CB.foes.some(o=>o!==f&&fighting(o)&&!o.asleep&&gap(o,att)<=2);
+const threatNear=(att,f)=>CB.foes.some(o=>o!==f&&fighting(o)&&!o.asleep&&!stuck(o)&&gap(o,att)<=2);
 // hurled weapons leave the hand; those thrown are gathered up after a fight you win
 function throwCount(c,name){return (c.weapons||[]).filter(x=>x&&x.name===name).length;}
 function takeThrown(c,name){
@@ -2636,12 +2645,12 @@ function sfOf(o){const D=meleeDefOf(o);return D&&D.speedFactor!=null?D.speedFact
 // a tied segment: foes in reach of you whose weapons are faster than yours strike before you do (1.6.1.3)
 function fasterFoes(seg){
   const st=CB.order.find(o=>o.foes&&o.seg===seg),psf=sfOf(ME0);if(!st||psf==null||CB.pcOut||curHp()<=0)return [];
-  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!f.asleep&&!f.cmd&&!f.prone&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0)&&(!planned(f)||(planned(f).k==='attack'&&planned(f).tgt===ME0));}).map(f=>{f.foeTgt=ME0;return f;});
+  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!f.asleep&&!stuck(f)&&!f.cmd&&!f.prone&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0)&&(!planned(f)||(planned(f).k==='attack'&&planned(f).tgt===ME0));}).map(f=>{f.foeTgt=ME0;return f;});
 }
 // foes slain in a segment they share with your side whose blows are still to come this segment (1.6.1.3)
 function owedStrikes(){
   if(!CB||CB.inSurprise||!CB.order||CB.oi==null)return [];
-  return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||f.asleep||f.cmd||f.prone||f.routing||CB.acted.has(f))return false;
+  return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||f.asleep||f.stuck||f.cmd||f.prone||f.routing||CB.acted.has(f))return false;
     if(!CB.order.some((o,ix)=>ix>=CB.oi&&o.foes&&o.seg===f.diedSeg&&o.foes.includes(f)))return false;
     const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor)return false;
     {const P=planned(f);if(P&&P.k==='missile')return foeShots(f,partyTargets()).length>0;if(P&&P.k!=='attack'&&P.k!=='charge')return false;}
@@ -2678,7 +2687,7 @@ function foeRoute(f,t,surprise){
   return {route,full,probe,k:route.findIndex(c=>canReach(probe(c),t))};
 }
 function foePlan(f){
-  if(f.asleep)return {k:'none'};
+  if(f.asleep||stuck(f))return {k:'none'};
   if(f.cmd){if(f.cmd==='flee')return {k:'flee'};if(f.cmd==='approach'&&f.cmdBy&&partyTargets().includes(f.cmdBy)&&gap(f,f.cmdBy)>sq5(1))return {k:'approach',tgt:f.cmdBy};
     if(f.cmd==='halt'){const inR=partyTargets().filter(t=>canReach(f,t));return inR.length?{k:'attack',tgt:inR.includes(f.foeTgt)?f.foeTgt:inR[0]}:{k:'none'};}
     if(f.cmd!=='approach')return {k:'none'};}
@@ -2701,7 +2710,7 @@ function chargeThreat(f){return partyTargets().some(t=>{if(canReach(f,t)||canRea
 // a foe meeting a charge: a set weapon strikes first for double damage (1.6.2.10); a longer one strikes first (1.6.2.1)
 // without extra damage; either is its attack this round. A set weapon strikes even when its owner has had its turn.
 function foeMeetsCharge(f,t){
-  if(!CB||!fighting(f)||f.routing||f.asleep||f.prone||(CB.inSurprise&&CB.sseg<=CB.sur.foe))return false;
+  if(!CB||!fighting(f)||f.routing||f.asleep||stuck(f)||f.prone||(CB.inSurprise&&CB.sseg<=CB.sur.foe))return false;
   const sx=CB.sets&&CB.sets.get(f),fw=foeWeapon(f),tw=t===ME0?pcWeaponDef():meleeDefOf(t),set=!!sx&&sx.round===CB.round&&!sx.used&&hasReach(f),longer=!set&&!!fw&&(fw.length||0)>((tw&&tw.length)||0)&&!CB.acted.has(f);
   if(!set&&!longer)return false;
   if(set)sx.used=true;CB.acted.add(f);
@@ -2783,7 +2792,7 @@ function foeDo(f,P,T,inR){
 }
 function foeAct(f,surprise){
   CB.acted.add(f);
-  if(f.asleep)return;
+  if(f.asleep||stuck(f))return;
   let halted=false;
   if(f.cmd){const c=f.cmd,by=f.cmdBy,nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';f.cmd=null;f.cmdBy=null;
     if(c==='flee'){routeAway(f,surprise);return;}
@@ -3056,10 +3065,10 @@ function resolvePcAttack(f,w,o){
 // one attack roll; returns the d20, or null when nothing was rolled
 function strikeOnce(f,w,o){const sp=strProf();
     if(f.asleep&&!w.ranged){
-      if(!threatNear(ME0,f)){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
+      if(!threatNear(ME0,f)){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
       const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+sp.damageAdjustment+w.magic+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
       const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
-      card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the sleeping <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
+      card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
     const th=pcToHit(f,w);if(o.charge){th.mod+=2;th.parts.push([2,'charge']);}if(o.flee){th.mod+=4;th.parts.push([4,'fleeing foe']);}
     if(!o.flee&&behind(ME0,f)){th.mod+=2;th.parts.push([2,'from behind']);}if(!w.ranged){faceTo(ME0,f);faceTo(f,ME0,true);}
@@ -3591,10 +3600,10 @@ function allyDown(a){
 function allyStrike(a,f,o){
   o=o||{};const st=aStat(a),w=o.w||(o.ranged?st.ranged:st.melee);
   if(f.asleep&&!o.ranged){
-    if(!threatNear(a,f)){slay(f,allyName(a)+' slays the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
+    if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
     const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+st.dmgAdj+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
     const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
-    line(allyName(a)+' strikes the sleeping <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
+    line(allyName(a)+' strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
   const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
   if((!o.ranged||o.hurl)&&st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
@@ -3603,7 +3612,8 @@ function allyStrike(a,f,o){
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
   if(!o.flee&&behind(a,f)){mod+=2;mods.push([2,'from behind']);}if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
   if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
-  if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?'asleep':'on the ground']);}
+  if(f.prone||(f.asleep&&o.ranged)){mod+=4;mods.push([4,f.asleep?helplessWord(f):'on the ground']);}
+  else{const s=stuck(f);if(s&&s.hit){mod+=s.hit;mods.push([s.hit,s.k]);}}
   const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=n;const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
@@ -4953,7 +4963,8 @@ async function enterWorld(id){
 // (PG 1.8.1.2); changing which spells are memorized is allowed after that rest until the next fight or journey, at 15
 // minutes for each spell level newly memorized.
 // Spells the game knows how to run: cure light wounds, bless, protection from evil, command, light, magic missile, sleep,
-// shield, burning hands, charm person (first level); cure serious wounds (cleric 4th), cure critical wounds (cleric 5th).
+// shield, burning hands, charm person, colour spray, entangle (first level); hold person, stinking cloud; cure serious
+// wounds (cleric 4th), cure critical wounds (cleric 5th).
 // Others can be memorized but have no effect yet.
 // GM points to rule on (Dec 2026): sleep affects foes only (not your own side); a charmed foe leaves the fight as
 // overcome (full XP); command's word is one of the PG's six (approach, die, dive, flee, grovel, halt), and the target
@@ -4971,6 +4982,8 @@ const CURES={'cure light wounds':[1,0],'cure serious wounds':[2,1],'cure critica
 function cureRoll(k){const c=CURES[k];let n=c[1];for(let i=0;i<c[0];i++)n+=d(8);return n;}
 function cureDice(k){const c=CURES[k];return c[0]+'d8'+(c[1]?'+'+c[1]:'');}
 const IMPL={
+  'hold person':{aim:'foe',count:true,ft:I=>I.cls==='cleric'?60:120},'color spray':{aim:'foe',cone:true},
+  'entangle':{aim:'point',ft:()=>80,outdoors:true},'stinking cloud':{aim:'point',ft:()=>30},
   'cure serious wounds':{aim:'ally',ooc:true},'cure critical wounds':{aim:'ally',ooc:true},
   'cure light wounds':{aim:'ally',ooc:true},'bless':{aim:'self'},'protection from evil':{aim:'ally',ooc:true},
   'command':{aim:'foe',word:true},'light':{aim:'self',ooc:true},'magic missile':{aim:'foe'},'sleep':{aim:'point'},
@@ -5010,7 +5023,11 @@ function spellInfo(c,e){
   return {cls,L,lv,name:meta?meta.name:e.name,meta,impl,ct:Math.max(1,ct),range,dur};
 }
 const ftPerInch=()=>CB&&CB.group&&CB.group.outdoors?30:10;
-function rangeSq(I){return I.range==='touch'?null:I.range*ftPerInch()/ftSq();}
+function rangeFt(I){return I.impl&&I.impl.ft?I.impl.ft(I):Math.round(I.range*ftPerInch());}
+function rangeSq(I){return I.range==='touch'?null:rangeFt(I)/ftSq();}
+const HOLD_MOD={cleric:[-2,0,2],'magic-user':[-3,-1,0,0]};
+function holdMods(I){return HOLD_MOD[I.cls]||HOLD_MOD['magic-user'];}
+function sprayLen(I){return sq5(2*I.L+.05);}
 const left=e=>Math.max(0,(+e.qty||0)-(+e.cast||0));
 function memList(c){return (c.spells||[]).filter(e=>e&&e.name&&e.memorized&&+e.qty>0);}
 function memUsed(c,cls,lv){return memList(c).filter(e=>+e.level===lv&&spellCls(c,e)===cls).reduce((s,e)=>s+(+e.qty||0),0);}
@@ -5103,6 +5120,26 @@ const INT0_SPELL=[[0,19],[2,17],[4,17],[6,16],[8,16],[10,14],[12,14],[14,13],[16
 function monSave(f){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier==='plus'?1:0));const cr=cramped(f);
   if(/\(0\)/.test(String(f.M.int||''))){const row=INT0_SPELL.find(r=>lv<=r[0]);return (row?row[1]:11)+cr;}
   try{return RULES.getSavingThrows('fighter',lv)[4]+cr;}catch(e){return 17+cr;}}
+// Spell-laid conditions on a foe (1.6.10). f.asleep means helpless: magical sleep, held (hold person) and unconscious (colour
+// spray) share it — no action, and slain outright by a hand weapon when no other enemy is near (1.6.10.10, .12, .16); f.how
+// names which. f.stuck means it cannot move or act but must be attacked normally: stunned (+4 to be hit, 1.6.10.15),
+// entangled, retching. f.blindTo is the last round of blindness (1.6.10.1: −4 to hit, −4 on saves, AC 4 worse).
+function helplessWord(f){return f.how==='held'?'held':f.how==='out'?'unconscious':'sleeping';}
+function absSeg(){return CB.round*10+(CB.inSurprise?0:(CB.seg||1));}
+function stuck(f){const s=f&&f.stuck;if(!s||!CB)return null;if(s.seg!=null?absSeg()>s.seg:CB.round>s.round){f.stuck=null;return null;}return s;}
+function blindMod(f){return f&&CB&&f.blindTo!=null&&CB.round<=f.blindTo?4:0;}
+function foeTag(f){const s=stuck(f);return f.asleep?(f.how==='held'?'held':f.how==='out'?'out':'z z'):f.turned?'turned':f.prone?'down':s?s.k:blindMod(f)?'blind':'';}
+function foeSave(f,mod,what){const need=monSave(f),r=d(20);sys(cap(f.name.toLowerCase())+' saves vs '+(what||'spells')+': d20 <b>'+r+'</b>'+(mod?(mod>0?' + '+mod:' − '+(-mod)):'')+', needs '+need+'.');return r+(mod||0)>=need;}
+function holdable(f){return !!(f&&f.M&&f.M.person&&!f.M.undead&&f.M.size!=='L');}
+// stinking cloud (PG p. 213): every foe in the cloud that is not already retching saves; a failure is 1d4+1 rounds unable to act,
+// a success spends the round getting clear of the vapours.
+function cloudRound(z,first){
+  if(!CB||CB.round>z.to)return;
+  CB.foes.forEach(f=>{if(!fighting(f)||f.asleep||stuck(f)||(z.clear&&z.clear.has(f))||Math.hypot(f.x-z.x,f.y-z.y)>z.r)return;
+    const late=CB.acted&&CB.acted.has(f)?1:0,nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
+    if(foeSave(f,0,'the vapours')){z.clear=z.clear||new Set();z.clear.add(f);f.stuck={k:'choking',round:CB.round+late,hit:0};line(nm+' staggers clear of the cloud — it can do nothing else this round.');}
+    else{const n=d(4)+1;f.stuck={k:'retching',round:CB.round+n-1+late,hit:4};f.routing=false;line(nm+' falls retching and gagging — <b class="hit">helpless to act for '+n+' rounds</b>.');}});
+}
 function slay(f,how){f.hp=Math.min(f.hp,0);f.dead=true;f.asleep=false;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;line(how);moraleCheck(f.gid);}
 
 // ── who casts ──
@@ -5120,11 +5157,13 @@ function castOptions(w){
   if(tl>0){const fail=und.length&&und.every(f=>CB.turnFail&&CB.turnFail.has(fk(w)+'|'+f.gid));
     out.push({turn:true,label:'Turn undead',sub:und.length?(fail?'already tried against these':'no casting time'):'no undead in sight',ok:!!und.length&&!fail});}
   memList(c).forEach(e=>{const I=spellInfo(c,e),n=left(e);
-    const base={e,I,label:I.name,sub:(n+' of '+e.qty+' left')+' · '+(I.ct>=100?Math.round(I.ct/100)+' turn':I.ct>=10?Math.round(I.ct/10)+' round':I.ct+' seg')+(I.range==='touch'?' · touch':I.range?' · '+Math.round(I.range*ftPerInch())+' ft':'')};
+    const base={e,I,label:I.name,sub:(n+' of '+e.qty+' left')+' · '+(I.ct>=100?Math.round(I.ct/100)+' turn':I.ct>=10?Math.round(I.ct/10)+' round':I.ct+' seg')+(I.range==='touch'?' · touch':I.impl&&I.impl.cone?' · '+(10*I.L)+' ft cone':(I.range||(I.impl&&I.impl.ft))?' · '+rangeFt(I)+' ft':'')};
     if(!I.impl){out.push({...base,ok:false,sub:'not in the game yet'});return;}
     if(I.impl.ritual){out.push({...base,ok:false,sub:'only outside a fight'});return;}
     if(!n){out.push({...base,ok:false,sub:'cast — rest to regain'});return;}
-    if(I.impl.word)CMD_WORDS.forEach(wd=>out.push({...base,word:wd.toLowerCase(),label:I.name+': “'+wd+'”',ok:true}));
+    if(I.impl.outdoors&&!(CB&&CB.group&&CB.group.outdoors)){out.push({...base,ok:false,sub:'needs growing plants — outdoors only'});return;}
+    if(I.impl.count)holdMods(I).forEach((m,i)=>out.push({...base,word:String(i+1),label:I.name+': '+(i+1)+' creature'+(i?'s':'')+' (save '+(m>0?'+'+m:m<0?'−'+(-m):'even')+')',ok:true}));
+    else if(I.impl.word)CMD_WORDS.forEach(wd=>out.push({...base,word:wd.toLowerCase(),label:I.name+': “'+wd+'”',ok:true}));
     else out.push({...base,ok:true});});
   return out;
 }
@@ -5154,7 +5193,8 @@ function aimOk(A,t,quiet){
   const w=A.w,I=A.I,R=rangeSq(I),say=m=>{if(!quiet)toast(m);return false;};
   if(I.range==='touch'){if(t!==w&&!canReach(w,t))return say('You must be within 10 ft to touch them.');return true;}
   if(nkey(I.name)==='burning hands'){if(gap(w,t)>1)return say('Burning hands reaches only the foes right beside the caster.');return true;}
-  if(R!=null&&dist(w,t)>R+.5)return say('Out of range ('+Math.round(I.range*ftPerInch())+' ft).');
+  if(I.impl&&I.impl.cone){if(dist(w,t)>sprayLen(I)+.5)return say('The spray reaches '+(10*I.L)+' ft.');return true;}
+  if(R!=null&&dist(w,t)>R+.5)return say('Out of range ('+rangeFt(I)+' ft).');
   if(!canSee(t.x,t.y)||(w!==ME0&&!clearLine(w,t)))return say('No clear line to there.');
   return true;
 }
@@ -5205,6 +5245,43 @@ function resolveSpell(P){
       sys('Sleep: '+cap.band.label+' — '+(cap.rolls.length?'rolled '+cap.rolls.join('+')+' → ':'')+cap.count+' creature'+(cap.count===1?'':'s')+'.');});
     hit.forEach(o=>{o.f.asleep=true;o.f.sleepTo=CB.round+5*L;o.f.routing=false;});
     line(hit.length?hit.map(o=>'the <b class="foe">'+ESC(o.f.name.toLowerCase())+'</b>').join(', ')+' '+(hit.length>1?'drop':'drops')+' into a magical sleep.':'<b>Sleep</b> touches nothing that it can overcome.');return;}
+  if(k==='hold person'){
+    // PG pp. 133, 217: bipedal persons of Medium size or smaller; the save is harder the fewer are chosen
+    const n=Math.max(1,+P.word||1),mod=holdMods(I)[n-1]||0,R=rangeSq(I)+.5,ok=f=>fighting(f)&&!f.asleep&&holdable(f)&&dist(w,f)<=R&&canSee(f.x,f.y);
+    if(fighting(t)&&!holdable(t)){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> is not a person of man size or less — the spell has no hold on it.');return;}
+    const T=[];if(ok(t))T.push(t);CB.foes.filter(f=>f!==t&&ok(f)).sort((a,b)=>dist(a,t)-dist(b,t)).forEach(f=>{if(T.length<n)T.push(f);});
+    if(!T.length){line('<b>Hold person</b> finds no one it can hold.');return;}
+    const dur=I.cls==='cleric'?4+L:2*L;
+    T.forEach(f=>{const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
+      if(foeSave(f,mod)){line(nm+' shakes off the hold.');return;}
+      f.asleep=true;f.how='held';f.sleepTo=CB.round+dur;f.routing=false;f.cmd=null;line(nm+' stiffens and stands rigid — <b class="hit">held</b> for '+dur+' rounds.');});
+    T.forEach(f=>moraleCheck(f.gid));return;}
+  if(k==='color spray'){
+    // PG p. 183: a 45° cone, 10 ft long per level; no more than 1d6 creatures, the fewest hit dice first; those above the
+    // caster's level (and any of 6 hit dice or more) save; the effect goes by hit dice against the caster's level
+    const ang=Math.atan2(t.y-w.y,t.x-w.x),len=sprayLen(I)+.5,half=Math.PI/8;
+    const inCone=f=>{const dd=dist(w,f);if(dd>len)return false;if(dd<=1)return true;return Math.abs(((Math.atan2(f.y-w.y,f.x-w.x)-ang+Math.PI*3)%(Math.PI*2))-Math.PI)<=half;};
+    const cand=CB.foes.filter(f=>fighting(f)&&!f.asleep&&(f===t||inCone(f))).map(f=>({f,hd:monHD(f.M)})).sort((a,b)=>a.hd-b.hd),cap6=d(6),hit=cand.slice(0,cap6);
+    sys('Colour spray: up to '+cap6+' creature'+(cap6===1?'':'s')+' — '+cand.length+' in the cone.');
+    if(!hit.length){line('The colours wash over empty air.');return;}
+    hit.forEach(o=>{const f=o.f,nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
+      if((o.hd>L||o.hd>=6)&&foeSave(f,0)){line(nm+' blinks the colours away.');return;}
+      if(o.hd<=L){const n=d(4)+d(4);f.asleep=true;f.how='out';f.sleepTo=CB.round+n-1+(CB.acted&&CB.acted.has(f)?1:0);f.routing=false;f.cmd=null;line(nm+' drops <b class="hit">unconscious</b> for '+n+' rounds.');}
+      else if(o.hd<=L+2){const n=d(4);f.blindTo=CB.round+n-1+(CB.acted&&CB.acted.has(f)?1:0);line(nm+' is <b class="hit">blinded</b> for '+n+' round'+(n===1?'':'s')+'.');}
+      else{const n=d(4)+d(4);f.stuck={k:'stunned',seg:absSeg()+n,hit:4};line(nm+' is <b class="hit">stunned</b> for '+n+' segments.');}});
+    hit.forEach(o=>moraleCheck(o.f.gid));return;}
+  if(k==='entangle'){
+    // PG p. 161: plants in a 20 ft radius; a failed save holds a creature fast for the turn — no move, attack or spell,
+    // though it is not helpless; a passed save leaves it slowed (movement is not halved in the game yet)
+    const T=CB.foes.filter(f=>fighting(f)&&!f.asleep&&Math.hypot(f.x-t.x,f.y-t.y)<=sq5(4.05));
+    if(!T.length){line('The plants writhe and lash, but catch nothing.');return;}
+    T.forEach(f=>{const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
+      if(foeSave(f,0)){line(nm+' tears loose of the grasping plants.');return;}
+      f.stuck={k:'entangled',round:CB.round+9+(CB.acted&&CB.acted.has(f)?1:0),hit:0};f.routing=false;line(nm+' is <b class="hit">held fast by the plants</b> for a turn.');});
+    return;}
+  if(k==='stinking cloud'){
+    const z={k:'stink',x:t.x,y:t.y,r:sq5(4.05),to:CB.round+L-1};CB.zones=CB.zones||[];CB.zones.push(z);
+    line('A <b>stinking cloud</b> billows out, 20 ft in radius, for '+L+' round'+(L===1?'':'s')+'.');cloudRound(z,true);return;}
   if(k==='burning hands'){const dx=t.x-w.x,dy=t.y-w.y,ang=Math.atan2(dy,dx);
     const hit=CB.foes.filter(f=>fighting(f)&&gap(w,f)<=1&&(f===t||Math.abs(((Math.atan2(f.y-w.y,f.x-w.x)-ang+Math.PI*3)%(Math.PI*2))-Math.PI)<=Math.PI/3));
     if(!hit.length){line('The flames lick at empty air.');return;}hit.forEach(f=>dmgFoe(f,L,wTag(w)+'’s burning hands'));hit.forEach(f=>moraleCheck(f.gid));return;}
