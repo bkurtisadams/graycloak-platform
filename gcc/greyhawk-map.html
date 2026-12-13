@@ -110,7 +110,7 @@
   body.coords-shown .coord-letter, body.coords-shown .coord-number { display:block; }
   #btn-coord-labels.active { background:rgba(200,148,26,.28); color:#ffeebb; border-color:#c8941a; }
   .landmark-mark  { filter: drop-shadow(0 0 2px rgba(0,0,0,.5)); }
-  .landmark-override { filter: drop-shadow(0 0 3px rgba(68,255,187,.7)); }
+  body.he-editing .landmark-mark.landmark-override { fill:#44ffbb; stroke:#aaffdd; filter: drop-shadow(0 0 3px rgba(68,255,187,.7)); }
   .landmark-label { font-family:'Cinzel',serif; font-size:4.5px; font-weight:600;
                     fill:#2a1a08; stroke:#f4e4b8; stroke-width:0.3;
                     paint-order:stroke; text-anchor:middle;
@@ -140,7 +140,7 @@
     fill:#1c140b; stroke:#efe6c6; stroke-width:2.4; stroke-linejoin:round; letter-spacing:.02em; }
   body:not(.wm-scan) .landmark-label.lk-village,
   body:not(.wm-scan) .landmark-label.lk-castle { font-size:8px; font-weight:400; }
-  body:not(.wm-scan) .landmark-mark:not(.landmark-override) { fill:#2a2016; stroke:#f1e6c4; stroke-width:1.2; }
+  body:not(.wm-scan) .landmark-mark { fill:#2a2016; stroke:#f1e6c4; stroke-width:1.2; }
   body:not(.wm-scan) .path-river { stroke:#3a6478; opacity:1; }
   body:not(.wm-scan) .path-river-casing { stroke:#b4d0d6; opacity:.5; }
   body.subhex-on .hex-cell { fill:transparent !important; stroke:rgba(42,31,16,.55) !important; stroke-width:.35 !important; }
@@ -3951,8 +3951,6 @@ function buildLandmarkOverlay(){
     const {x, y} = mapToStage(markMx, markMy);
 
     const style = KIND_STYLE[lm.kind] || KIND_STYLE.feature;
-    const overrideFill   = '#44ffbb';
-    const overrideStroke = '#aaffdd';
     let mark;
     switch(style.shape){
       case 'circle':
@@ -3984,8 +3982,8 @@ function buildLandmarkOverlay(){
         break;
       }
     }
-    if(style.fill && style.shape !== 'x') mark.setAttribute('fill',  lm._override ? overrideFill : style.fill);
-    if(style.stroke) mark.setAttribute('stroke', lm._override ? overrideStroke : style.stroke);
+    if(style.fill && style.shape !== 'x') mark.setAttribute('fill',  style.fill);
+    if(style.stroke) mark.setAttribute('stroke', style.stroke);
     if(style.sw)     mark.setAttribute('stroke-width', style.sw);
     mark.setAttribute('class', lm._override ? 'landmark-mark landmark-override' : 'landmark-mark');
     mark.dataset.id = id;
@@ -7409,7 +7407,9 @@ window.addEventListener('load',init);
      ahead or arrives without moving) and arrival puts the party on the destination; a 30-mile terrain edit reaches 3-mile
      routing at once; painted water (fresh, inland sea, coastal, shallow, deep) sails and Move Here keeps a ship off dry
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.37.2';</script>
+<!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
+     marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
+<script>window.GCC_VERSION = 'greyhawk-map v1.37.3';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

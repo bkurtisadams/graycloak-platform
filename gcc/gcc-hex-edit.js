@@ -1,4 +1,6 @@
-// gcc-hex-edit.js v1.8.3 — 2026-12-12
+// gcc-hex-edit.js v1.8.4 — 2026-12-12
+// v1.8.4: moving a landmark to another hex moves its 3-mile pin to the subhex clicked (the old one stayed behind); a New landmark
+//   with the name of one in the file (or a deleted one) keeps that landmark's details where the form is left blank.
 // v1.8.3: clicks and presses on the 3-mile cell card are left to the card (its × and Remove feature did nothing); the card's title bar shows it can be dragged.
 // v1.8.2: cell card styles for the feature fields.
 // v1.8.1: the docked panel can be dragged by its header again (and folded with ⇥); it starts docked each time.
@@ -1822,17 +1824,17 @@
       if (!name){ setStatus('Enter a name first.', false); return; }
       kind = state.newFields.kind || 'city';
       region = state.newFields.region || '';
-      desc = state.newFields.desc || '';
-      onWater = !!state.newFields.onWater;
-      isPort = false;  // reserved: voyage sim owns this later
+      desc = state.newFields.desc || undefined;
+      onWater = state.newFields.onWater ? true : undefined;
+      isPort = undefined;  // reserved: voyage sim owns this later
       lgg = {
-        rulerName:  state.newFields.rulerName  || '',
-        rulerTitle: state.newFields.rulerTitle || '',
+        rulerName:  state.newFields.rulerName  || undefined,
+        rulerTitle: state.newFields.rulerTitle || undefined,
         pop:        state.newFields.pop        || undefined,
         popTotal:   state.newFields.popTotal   || undefined,
-        demihumans: state.newFields.demihumans || '',
-        humanoids:  state.newFields.humanoids  || '',
-        resources:  state.newFields.resources  || '',
+        demihumans: state.newFields.demihumans || undefined,
+        humanoids:  state.newFields.humanoids  || undefined,
+        resources:  state.newFields.resources  || undefined,
       };
     } else if (state.selectedName){
       name = state.selectedName;
@@ -1862,7 +1864,11 @@
     const id = hexIdStr(hit.col, hit.row);
     const payload = Object.assign({ name, id, kind, region, notes, desc, onWater, isPort }, lgg);
     payload.symbolPixel = { mx: m.x, my: m.y };
+    const SD = window.GCCSubhexData, was = GCCLandmarks.getByName(name);
+    const hadPin = !!(was && was.id && was.id !== id && SD && SD.findCellPinnedToLandmark && SD.findCellPinnedToLandmark(was.id));
+    if (hadPin){ try { SD.unpinLandmark(was.id); } catch(e){} }
     const ok = GCCLandmarks.setOverride(payload);
+    if (ok && hadPin && SD.svgToAxial && SD.pinLandmarkToCell){ try { const a = SD.svgToAxial(m.x, m.y); SD.pinLandmarkToCell(a.Q, a.R, id); } catch(e){} }
     LOG('setOverride →', { name, id, kind, ok, pixel: { mx: m.x, my: m.y } });
     showToast(`${name} → ${id}`);
     setStatus(`Placed: ${name} at ${id}. Pick next.`, false);
