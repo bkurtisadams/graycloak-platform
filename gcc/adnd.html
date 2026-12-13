@@ -758,6 +758,8 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="adnd-equipment.js?v=5aae3870"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script>
+// adnd.html sheet v1.4.2 — 2026-12-13: ARS import AC — bracers of armour (by name, any item type) give AC 10 − bonus with
+//   no other armour (not with a shield in hand); only the strongest ring of protection counts, and none over magic armour.
 // adnd.html sheet v1.4.1 — 2026-12-08: the Race & Class step takes a name; a named build is saved at once and offers to
 // enter the world.
 // adnd.html sheet v1.4.0 — 2026-12-08: character creation follows OSRIC 3.0 PG ch. 1-3 (adnd-chargen.js v1.3.0) — the four
@@ -1916,35 +1918,33 @@ function mapARS(ars){
   c.saveSpell=sv.spell?sv.spell.value:'';
   // HP, AC, Movement
   c.hpMax=at.hp?at.hp.max:'';c.hpCurrent=at.hp?at.hp.value:'';
-  // AC — compute from equipped armor items
-  const armorItems=items.filter(i=>i.type==='armor'&&(i.system||{}).location&&(i.system||{}).location.state==='equipped');
-  let bestBaseAC=10,magAdj=0,shieldAdj=0;
-  const armorNames=[];
-  armorItems.forEach(ai=>{
-    const prot=(ai.system||{}).protection||{};
-    if(prot.type==='ring'){
-      // Ring of protection: modifier is AC bonus
-      magAdj-=(prot.modifier||0);
-    }else if(prot.type==='shield'){
-      shieldAdj-=(prot.ac||0)+(prot.modifier||0);
-    }else{
-      // Armor/bracers: ac field is the base AC it provides
-      const ac=prot.ac||10;
-      if(ac<bestBaseAC){bestBaseAC=ac;armorNames.length=0;armorNames.push(ai.name);}
-      else if(ac===bestBaseAC)armorNames.push(ai.name);
-      // Armor modifier (enchanted armor)
-      if(prot.modifier)magAdj-=prot.modifier;
-    }
+  // AC — from what is equipped. Bracers of armour (any item type, by name): AC 10 − bonus with no other armour, and no shield in
+  // hand. A ring of protection: only the strongest counts, and not over magic armour (OSRIC 3.0 GM Guide).
+  const eqItems=items.filter(i=>(i.system||{}).location&&(i.system||{}).location.state==='equipped');
+  let bestBaseAC=10,magAdj=0,shieldAdj=0,ringB=0,bracersB=0,magicArmour=false;
+  const armorNames=[],plusN=n=>{const m=String(n||'').match(/\+\s*(\d+)/);return m?+m[1]:0;};
+  eqItems.forEach(ai=>{
+    const n=String(ai.name||''),prot=(ai.system||{}).protection||{};
+    if(/bracers?\s+of\s+(armou?r|defen[cs]e)/i.test(n)){const m=n.match(/\bAC\s*(-?\d+)/i);bracersB=Math.max(bracersB,plusN(n)||(m?10-(+m[1]):0)||Math.abs(+prot.modifier||0)||(prot.ac&&prot.ac<10?10-prot.ac:0));return;}
+    if(/ring\s+of\s+protection/i.test(n)||(ai.type==='armor'&&prot.type==='ring')){ringB=Math.max(ringB,plusN(n)||Math.abs(+prot.modifier||0));return;}
+    if(ai.type!=='armor')return;
+    if(prot.type==='shield'){shieldAdj-=(prot.ac||0)+(prot.modifier||0);return;}
+    const ac=prot.ac||10;
+    if(ac<bestBaseAC){bestBaseAC=ac;armorNames.length=0;armorNames.push(ai.name);}
+    else if(ac===bestBaseAC)armorNames.push(ai.name);
+    if(prot.modifier){magAdj-=prot.modifier;magicArmour=true;}
   });
-  c.acBase=bestBaseAC;
+  if(!magicArmour)magAdj-=ringB;
+  const brBase=!armorNames.length&&bracersB?10-bracersB:bestBaseAC;
+  c.acBase=brBase;
   c.armorWorn=armorNames.join(', ')||'';
   const dexACAdj=+(dL[2]||0); // dex defense adj (negative is better)
   c.acDexAdj=dexACAdj||'';
   c.acMagAdj=magAdj||'';
   c.acShieldAdj=shieldAdj||'';
-  c.ac=bestBaseAC+dexACAdj+magAdj+shieldAdj;
-  c.acShieldless=bestBaseAC+dexACAdj+magAdj;
-  c.acRear=bestBaseAC+Math.max(0,dexACAdj)+magAdj; // rear ignores the shield and a Dexterity bonus (a penalty stays)
+  c.ac=(shieldAdj?bestBaseAC:brBase)+dexACAdj+magAdj+shieldAdj;
+  c.acShieldless=brBase+dexACAdj+magAdj;
+  c.acRear=brBase+Math.max(0,dexACAdj)+magAdj; // rear ignores the shield and a Dexterity bonus (a penalty stays)
   // # Attacks — determined by PHB table in calcAttacksPerRound() at populateAll
   const moveAb=items.find(i=>i.type==='ability'&&i.name.startsWith('Base Movement'));
   let rawMove=moveAb?(moveAb.name.match(/\d+/)||[''])[0]:(at.movement&&at.movement.value?at.movement.value:'');

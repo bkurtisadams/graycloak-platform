@@ -364,6 +364,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.68.1: the armour named on the character from the record page is tagged as armour, so the game no longer resets its AC
+//          to 10 on loading; bracers of armour and rings of protection worn count (adnd-items.js v0.3.0), henchmen's too, and
+//          the ring's bonus goes on every saving throw your side rolls.
 // v0.68.0: spell slice 4b. Invisibility (pp. 186, 210; 1.6.10.8): foes −4 to hit the invisible one, never from behind, +4 on
 //          its saves; ends when it attacks or casts a damaging spell. Mirror image (pp. 187, 212): 1d4 images (illusionist
 //          1d4+1); each foe blow or shot goes at random to the caster or an image, and a hit breaks an image. Faerie fire
@@ -792,7 +795,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.68.0';
+window.GCC_VERSION='adnd-game v0.68.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2922,7 +2925,7 @@ function foeAttack(f,o){
     if(tot>=need){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2+pm);setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
-      if(a.poison==='death'){const sv=+CUR.savePPD||16,sr=d(20)+iv+prayMod(ME0),fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+(fb?' + 2 familiar':'')+', needs '+sv+'.');if(sr+pf+fb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(a.poison==='death'){const sv=+CUR.savePPD||16,rg=window.ringSave?ringSave(CUR):0,sr=d(20)+iv+prayMod(ME0)+rg,fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+(fb?' + 2 familiar':'')+(rg?' (ring +'+rg+')':'')+', needs '+sv+'.');if(sr+pf+fb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>'+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });
 }
@@ -3440,6 +3443,7 @@ function aStat(m){
     try{const v=strEff(m,c.str,c.strPct,(m.classes||[]).some(k=>FTR.test(k)));sp=RULES.getStrengthCombatProfile(v[0],v[1]);}catch(e){}
     try{mi=+ADNDEquipment.dexMissileBonus(+c.dex||10)||0;}catch(e){}
     const L=hWeapons(m),cur=hWeapon(m),me=cur.ranged?(L.map((x,i)=>hWeapon(m,i)).find(x=>!x.ranged)||{name:'Fists',dmg:'1d2',dmgL:'1d2',magic:0}):cur;
+    if(window.protAC&&c.items&&c.items.some(isProtRow))protAC(c);
     return {thac0:th,ac:+(c.ac||10),move:120,melee:{name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,spec:me.spec||0},
       ranged:cur.ranged?{name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic,spec:cur.spec||0}:null,
       hitAdj:sp.hitAdjustment||0,dmgAdj:sp.damageAdjustment||0,missAdj:mi,save:+(c.savePPD||14),noncombatant:false};}
@@ -3647,7 +3651,7 @@ function foeHitAlly(f,a,o){
     if(tot>=need){const b=ADNDMonsters.rollDice(at.dmg),n=Math.max(1,b*x2+pm);setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
-      if(at.poison==='death'){const sr=d(20)+iv+prayMod(a);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(at.poison==='death'){const sr=d(20)+iv+prayMod(a)+(a.ch&&window.ringSave?ringSave(a.ch):0);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
       if(aHp(a)<=0)allyDown(a);
     }else aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites at':'attacks')+' '+allyName(a)+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });saveRet();
@@ -4787,7 +4791,7 @@ function leaveAtInn(rows,elsewhere){const c=CUR,nm=elsewhere?'Kept elsewhere':in
 function rowW(r){return (parseFloat(r.weight)||0)*(parseInt(r.qty)||1);}            // coins
 function kids(c,id){return (c.items||[]).filter(x=>x.in===id);}
 function heldW(c,id){return kids(c,id).reduce((s,k)=>s+rowW(k)+(isCont(k)?heldW(c,k._id):0),0);}
-function isWorn(c,r){if(r.in)return false;if(c._items&&(r.notes==='armor'||r.notes==='shield'))return !!r.worn;if(r.notes==='armor'&&r.name===c.armorWorn)return true;if(r.notes==='shield'&&+(c.acShieldAdj||0))return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight)&&d.group!=='mounts');}
+function isWorn(c,r){if(r.in)return false;if(window.isProtRow&&isProtRow(r))return protWorn(c,r);if(c._items&&(r.notes==='armor'||r.notes==='shield'))return !!r.worn;if(r.notes==='armor'&&r.name===c.armorWorn)return true;if(r.notes==='shield'&&+(c.acShieldAdj||0))return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight)&&d.group!=='mounts');}
 function isWeaponRow(r){return r.notes==='weapon'||r.notes==='ranged'||!!ADNDEquipment.findWeapon&&!!ADNDEquipment.findByName(r.name,['WEAPONS','RANGED_WEAPONS']);}
 function isAmmoRow(r){return r.notes==='ammo'||!!ADNDEquipment.findByName(r.name,['AMMO']);}
 function newGid(){return 'g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
@@ -4800,6 +4804,8 @@ function gearSetup(c){
   const have={};c.items.forEach(r=>{if(r.notes==='weapon'||r.notes==='ranged')have[r.name]=(have[r.name]||0)+(+r.qty||1);});
   (c.weapons||[]).forEach(w=>{if(!w||!w.name)return;if(have[w.name]>0){have[w.name]--;return;}const d=ADNDEquipment.findWeapon(w.name);
     c.items.push({name:w.name,qty:1,weight:d?Math.round(d.weight*100)/10:0,location:'',notes:d&&d.ranged?'ranged':'weapon',_id:newGid()});ch=true;});
+  if(c.armorWorn){const r=c.items.find(x=>x.name===c.armorWorn&&!x.in);if(r&&window.isProtRow&&isProtRow(r)){c.armorWorn='';if(r.worn==null)r.worn=true;ch=true;}
+    else if(r&&r.notes!=='armor'){if(r.notes==='magical')r.magic=true;r.notes='armor';ch=true;}}
   if(c.armorWorn&&!c.items.some(r=>r.name===c.armorWorn)){const d=ADNDEquipment.findByName(c.armorWorn,['ARMOR']);c.items.push({name:c.armorWorn,qty:1,weight:d?d.weight*10:0,location:'',notes:'armor',_id:newGid()});ch=true;}
   if(!c._stowed){c._stowed=1;stowAll(c);ch=true;}
   if(window.itemsSetup&&itemsSetup(c))ch=true;if(window.deriveGear)deriveGear(c);
@@ -5323,9 +5329,9 @@ function cloudRound(z,first){
 // everything he carries to an item saving throw (1.6.4).
 const agil=dx=>{dx=+dx||10;return dx<=3?-4:dx<=6?dx-7:dx<=14?0:dx>=18?4:dx-14;};
 function blastParty(t,dmg,kind,how){
-  const me=t===ME0,c=me?CUR:t.ch||null,rf=kind==='fire'&&!!fxOn(t,'rfire'),need=me?(+CUR.saveSpell||15):(c?+(c.saveSpell||16):16),ag=agil(c?c.dex:10),pm=prayMod(t),iv=invisMod(t),r=d(20),ok=r+ag+(rf?3:0)+pm+iv>=need;
+  const me=t===ME0,c=me?CUR:t.ch||null,rf=kind==='fire'&&!!fxOn(t,'rfire'),need=me?(+CUR.saveSpell||15):(c?+(c.saveSpell||16):16),ag=agil(c?c.dex:10),pm=prayMod(t),iv=invisMod(t),rg=c&&window.ringSave?ringSave(c):0,r=d(20),ok=r+ag+(rf?3:0)+pm+iv+rg>=need;
   let n=ok?Math.floor(dmg/2):dmg;if(rf)n=Math.floor(n/2);
-  sys((me?'You save':ESC(aFirst(t))+' saves')+' vs spells: d20 <b>'+r+'</b>'+(ag?(ag>0?' + '+ag:' − '+(-ag))+' Dexterity':'')+(rf?' + 3 resist fire':'')+(pm?' + 1 prayer':'')+(iv?' + 4 invisible':'')+', needs '+need+'.');
+  sys((me?'You save':ESC(aFirst(t))+' saves')+' vs spells: d20 <b>'+r+'</b>'+(ag?(ag>0?' + '+ag:' − '+(-ag))+' Dexterity':'')+(rf?' + 3 resist fire':'')+(pm?' + 1 prayer':'')+(iv?' + 4 invisible':'')+(rg?' + '+rg+' ring':'')+', needs '+need+'.');
   const was=me?curHp():aHp(t);if(me)setHp(was-n);else setAHp(t,was-n);const now=me?curHp():aHp(t);
   line(how+' catches '+(me?'<b>'+ESC(firstName())+'</b>':allyName(t))+': <b class="foe">'+(was-now)+'</b> damage'+(ok?', saved for half':'')+(rf?', resisting fire':'')+'. ('+was+' → '+now+')');
   if(!ok&&me&&typeof itemSaves==='function'){const lost=itemSaves(CUR,kind==='fire'?'magicfire':'lightning',1);if(lost.length)line(itemSaveText(lost,kind==='fire'?'Burned up in the blast':'Destroyed by the bolt'));}

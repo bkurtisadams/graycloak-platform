@@ -1,3 +1,4 @@
+// adnd-charwin.js v0.8.1 — 2026-12-13 (a ring of protection or bracers of armour can be put on and taken off in the Gear tab; the saves note the ring's bonus)
 // adnd-charwin.js v0.8.0 — 2026-12-13 (Spells tab as a table, from the GM-approved mockup of 13 Dec 2026: search, Ready only and Castable now, the target named once; a band a class and level with TIME / RANGE / TARGET / SAVE / READY; one row a spell; the name opens the spell card; no picker — a spell goes to the targeted token)
 // adnd-charwin.js v0.7.0 — 2026-12-13 (Effects tab, from the GM-approved mockup of 13 Dec 2026 in the ARS pattern: Temporary, Passive, Inactive and Suppressed groups; a row is name and what it does, source, duration, and for the GM a switch, edit and remove; the company strip counts effects in force)
 // adnd-charwin.js v0.6.0 — 2026-12-12 (Level tab: experience and next level by class, level limits, training, and the record of hit points gained at each level, which the GM can edit; the Sheet's experience line is by class)
@@ -260,7 +261,7 @@ function sheetBody(c){
     profLine+='<div style="font-size:12px;color:var(--tx3);padding-top:4px">'+(dbl?'Doubly specialised':'Specialised')+' in the '+ESC(String(c.specWeapon).toLowerCase())+': '+(dbl?'+3 to hit, +3 damage':'+1 to hit, +2 damage')+(ms?(D.ranged&&/arrow|bolt/.test(D.ammoType||'')?', '+specRofText(c,D):''):', '+specRateText(c))+'.</div>';}
   const weapons='<div><div class="cat" style="padding-top:2px">WEAPONS</div><table class="cw-t" style="font-size:14px"><thead><tr><th>Weapon</th><th>To hit AC 0</th><th>Damage S-M / L</th><th>Speed</th><th>Hands</th><th style="text-align:right">Range</th></tr></thead><tbody>'+wrows+'</tbody></table>'+profLine+'</div>';
   const sv=[['saveRSW','Aimed magic items'],['saveBW','Breath weapons'],['savePPD','Death, paralysis, poison'],['savePP','Petrifaction, polymorph'],['saveSpell','Spells and the rest']];
-  const saves='<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]||'—')+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div></div>';
+  const saves='<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]||'—')+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div>'+(window.ringSave&&ringSave(c)?'<div style="font-size:12px;color:var(--tx3);padding-top:4px">+'+ringSave(c)+' on every save from the ring of protection, added to the roll.</div>':'')+'</div>';
   const lv=parseInt(c.level,10)||1,cls=clsList(c);let ca='';
   cls.forEach(k=>{const I=CW_CLASS[k];if(!I)return;ca+=cwKv(cap(k),I[0]);const now=I[1].filter(x=>x[0]<=lv&&x[0]>1||x[0]===1).slice(-1)[0];
     if(now&&now[0]===1)ca+=cwKv('Now',now[1]);else if(now)ca+=cwKv('Since '+cwOrd(now[0])+' level',now[1]);
@@ -335,10 +336,12 @@ function gStateMenu(btn,r){
   else if(awayOf(c,r))its.push({label:dot('e')+'Equipped',off:'Take it back first.',go:()=>{}});
   else if(isWeaponRow(r)&&!r.in&&wi>=0)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>wield it</span>',go:()=>{setWield(wi);re();}});
   else if(shield)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>strap it on</span>',off:offHand().k==='both'?'Your weapon needs both hands.':'',go:()=>{if(torchLit)toggleTorch();c.shieldSlung=false;saveChar(c);hud();renderWield();re();}});
+  else if(window.isProtRow&&isProtRow(r)&&!r.in)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>put it on</span>',go:()=>{r.worn=true;deriveGear(c);saveChar(c);hud();re();}});
   else if(light&&!r.in)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>light it</span>',go:()=>{c.useTorch=!/lantern/i.test(r.name);saveChar(c);if(!torchLit)toggleTorch();re();}});
   else its.push({label:dot('e')+'Equipped',off:r.in?'Take it out of what it is packed in first.':r.notes==='armor'?'Armour is put on at the smith’s or in camp.':'Nothing to do with it but carry it.',go:()=>{}});
   // Carried
   if(st==='c')its.push({label:dot('c')+'Carried',go:()=>{}});
+  else if(window.isProtRow&&isProtRow(r))its.push({label:dot('c')+'Carried <span '+CW_SM+'>take it off</span>',go:()=>{r.worn=false;deriveGear(c);saveChar(c);hud();re();}});
   else if(st==='n'&&holdOf(c,r)){const H=holderById(holdOf(c,r));its.push({label:dot('c')+'Carried <span '+CW_SM+'>take it back</span>',off:H?holderHere(H):'',go:()=>{takeBack([r]);re();}});}
   else if(st==='n')its.push({label:dot('c')+'Carried <span '+CW_SM+'>take it back</span>',off:r.away&&(r.away.sc===SC||gm)?'':r.away?'It is at the '+r.away.name+'. Go there for it.':'It is inside something you left behind.',go:()=>{delete r.away;if(window.deriveGear)deriveGear(c);saveChar(c);hud();renderWield();re();}});
   else if(shield)its.push({label:dot('c')+'Carried <span '+CW_SM+'>on your back</span>',go:()=>{c.shieldSlung=true;saveChar(c);hud();renderWield();re();}});

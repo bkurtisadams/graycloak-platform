@@ -1,4 +1,8 @@
-// adnd-items.js v0.2.2 — 2026-12-11
+// adnd-items.js v0.3.0 — 2026-12-13
+// v0.3.0: magic protection worn (OSRIC 3.0 GM Guide). Bracers of armour make the wearer's AC 10 − their bonus, but only with no
+//         other armour and no shield in use. A ring of protection improves AC unless magic armour is worn, and saves always
+//         (+4 and +5 rings: +3 saves); only the strongest ring worn works. The armour row named on the character from the
+//         record page is tagged as armour, so its AC is no longer reset to 10, and bracers named there are worn as bracers.
 // v0.2.2: coins need no container, so none are dropped when one is lost; the coins in a destroyed magic bag fall to the person.
 // v0.2.1: a weapon left behind (away) is not in the weapon list.
 // v0.2.0: item saving throws (OSRIC 3.0 PG 1.6.4, Table 1.6.4a): each thing carried saves by what it is most like;
@@ -38,6 +42,33 @@ function itemsSetup(c) {
 }
 
 // the weapon list, armour and shield, read from the rows; the wielded weapon stays wielded
+// ── magic protection: rings of protection and bracers of armour, read from their names (+N, or bracers "AC 4")
+const BRACERS_RE = /bracers?\s+of\s+(armou?r|defen[cs]e)/i, RING_PROT_RE = /ring\s+of\s+protection/i;
+function plusOf(n) { const m = String(n || '').match(/\+\s*(\d+)/); return m ? +m[1] : 0; }
+function isProtRow(r) { return !!r && !r.treasure && (BRACERS_RE.test(r.name || '') || RING_PROT_RE.test(r.name || '')); }
+function bracersBonus(n) { const p = plusOf(n); if (p) return p; const m = String(n || '').match(/\bAC\s*(-?\d+)/i); return m ? Math.max(0, 10 - (+m[1])) : 0; }
+// a ring or bracers is worn when put on in the Gear tab, or came from the record page as equipped
+function protWorn(c, r) { return isProtRow(r) && !r.in && !(typeof awayOf === 'function' && awayOf(c, r)) && (r.worn === true || (r.worn == null && String(r.location || '').toLowerCase() === 'equipped')); }
+function protectionOf(c) {
+  const o = { bracers: 0, ring: 0, ringSave: 0 };
+  ((c && c.items) || []).forEach(r => {
+    if (!protWorn(c, r)) return;
+    if (BRACERS_RE.test(r.name)) o.bracers = Math.max(o.bracers, bracersBonus(r.name));
+    else { const b = plusOf(r.name); if (b > o.ring) { o.ring = b; o.ringSave = Math.min(3, b); } }
+  });
+  return o;
+}
+function ringSave(c) { return protectionOf(c).ringSave; }
+// AC with magic protection: bracers only with no armour (and, for the shielded AC, no shield); the ring not over magic armour
+function protAC(c) {
+  const P = protectionOf(c), ar = ((c && c.items) || []).find(r => r.notes === 'armor' && r.worn), ap = ar ? plusOf(ar.name) : 0;
+  if (!P.bracers && !P.ring && !ap) return false;
+  const base = +(c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
+  const mag = -(ap + (magicArm ? 0 : P.ring)), bb = !ar && P.bracers ? Math.min(base, 10 - P.bracers) : base;
+  c.acMagAdj = mag || ''; c.acShieldless = bb + dex + mag; c.ac = sh ? base + dex + mag + sh : c.acShieldless; c.acRear = bb + Math.max(0, dex) + mag;
+  return true;
+}
+
 function deriveGear(c) {
   if (!c || c._items !== ITEMS_V) return;
   const old = c.weapons || [], wn = (old[Math.max(0, Math.min(old.length - 1, +c.wieldIdx || 0))] || {}).name;
@@ -53,7 +84,7 @@ function deriveGear(c) {
   const ad = ar ? ADNDEquipment.findByName(ar.name, ['ARMOR']) : null, sd = sh ? ADNDEquipment.findByName(sh.name) : null;
   const was = [c.armorWorn || '', +(c.acBase || 10), +(c.acShieldAdj || 0)];
   c.armorWorn = ar ? ar.name : ''; c.acBase = ar ? (ad ? ad.ac : +(c.acBase || 10)) : 10; c.acShieldAdj = sh ? -((sd && sd.acBonus) || 1) : 0;
-  if (was[0] !== c.armorWorn || was[1] !== +c.acBase || was[2] !== +c.acShieldAdj) recalcAC(c);
+  if (!protAC(c) && (was[0] !== c.armorWorn || was[1] !== +c.acBase || was[2] !== +c.acShieldAdj)) recalcAC(c);
 }
 function wearRow(c, r, on) {
   if (!r) return;

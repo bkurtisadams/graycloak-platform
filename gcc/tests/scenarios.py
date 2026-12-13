@@ -865,3 +865,29 @@ async def faerie_fire_cast_by_a_druid(p):
       const big=!fRec(F0,'lit'),ref=spellRef(spellInfo(CUR,memList(CUR)[0]));return {n,big,pg:ref.pg,lg:FEED.log.join(' ').replace(/<[^>]+>/g,'')};}""")
     assert r['n'] == min(2, await pg.evaluate("()=>CB.foes.length")) and r['big'] and r['pg'] == 162, r
     await b.close(); return errs
+
+
+BRACERS_PC = """(o)=>{const c={_id:'add_test_br'+o.tag,_system:'add1e',characterName:'Bria',race:'human',characterClass:'Magic-User',level:'9',alignment:'Neutral',moveBase:'12"',hpMax:30,hpCurrent:30,
+ str:10,int:17,wis:10,dex:18,con:10,cha:10,acBase:4,acDexAdj:-4,acMagAdj:-3,ac:-3,acShieldless:-3,armorWorn:o.armour,proficiencies:['Dagger'],
+ items:[{name:o.armour,location:'equipped',qty:1,weight:10,notes:'magical'},{name:'Ring of Protection +3',location:'equipped',qty:1,weight:0,notes:'magical'},{name:'Ring of Protection +1',location:'equipped',qty:1,weight:0,notes:'magical'}],
+ weapons:[{name:'Dagger'}],savePPD:10,saveSpell:8,wealthGP:100};saveChar(c);return c._id;}"""
+
+@scenario
+async def bracers_and_ring_of_protection(p):
+    """Bracers of armour +6 (AC 4), a +3 ring and Dex 18 make AC −3; only the strongest ring counts; not over magic armour."""
+    b, pg, errs = await open_game(p)
+    out = []
+    for tag, arm in (('a', 'Bracers of Armour +6'), ('b', 'Bracers of Defense AC 4')):
+        cid = await pg.evaluate(BRACERS_PC, {'tag': tag, 'armour': arm})
+        await pg.evaluate("(id)=>enterWorld(id)", cid); await pg.wait_for_timeout(1500)
+        out.append(await pg.evaluate("()=>({ac:acNow(),sl:+CUR.acShieldless,rear:+CUR.acRear,base:+CUR.acBase,arm:CUR.armorWorn,save:ringSave(CUR),worn:CUR.items.filter(r=>isWorn(CUR,r)).map(r=>r.name)})"))
+    for r in out:
+        assert r['ac'] == -3 and r['sl'] == -3 and r['rear'] == 1 and r['save'] == 3 and r['arm'] == '', out
+    r = await pg.evaluate("""()=>{const mk=(items,extra)=>Object.assign({acBase:10,acDexAdj:-4,acShieldAdj:0,items},extra||{});
+      const ring={name:'Ring of Protection +3',worn:true};
+      const a=mk([{name:'Chain mail +1',notes:'armor',worn:true},ring],{acBase:5});protAC(a);
+      const s=mk([{name:'Bracers of Armour +6',worn:true},ring],{acShieldAdj:-1});protAC(s);
+      const off=mk([{name:'Bracers of Armour +6',worn:false},ring]);protAC(off);
+      return {magicArmour:a.ac,shield:[s.ac,s.acShieldless],off:off.ac};}""")
+    assert r['magicArmour'] == 0 and r['shield'] == [2, -3] and r['off'] == 3, r
+    await b.close(); return errs
