@@ -18,7 +18,7 @@ import { renderTokenMenu } from './token-menu.js';
 import { applyArtwork } from './assets.js';
 import { mountCanvasControls } from './canvas-controller.js';
 import { gridStep, isMovementKey } from './grid-adapter.js';
-import { PACE_LABELS, requestedPace, showMovePreview, clearMovePreview } from './movement-controller.js';
+import { PACE_LABELS, showMovePreview, clearMovePreview } from './movement-controller.js';
 import { keyLabel, loadCombatKeys, slotForEvent, loadBarLayout, assignSlot } from './combat-keys.js';
 
 const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew', peaceful: 'Parted in peace', subdued: 'Subdued' };
@@ -74,7 +74,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     // the target stays through their turns; in the laboratory (both sides played) it is cleared while its own side acts
     // and comes back when the other side acts again, while it still stands.
     let chosenTarget = null;
-    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; selection.select(state.sequence.activeId); if (!campaign && target()?.side === acting()?.side) targetId=null;
+    function focusActive() { if (!sequenced() || !state.sequence.activeId || state.status !== 'active') return; const now = acting(); selection.select(campaign && (now?.side !== 'left' || !mine(now)) && alive(player()) ? 'player' : state.sequence.activeId); if (!campaign && target()?.side === acting()?.side) targetId=null;
         const kept = state.actors.find(a => a.id === chosenTarget);
         if (!targetId && acting()?.side === 'left' && alive(kept) && kept.side !== 'left') targetId = chosenTarget; }
     function centerActive() { if (!sequenced()) return; const a=acting(), vp=$('viewport'), board=$('board'); if (!a || !vp?.scrollTo || !board?.offsetWidth) return; vp.scrollTo(Math.max(0,(board.offsetLeft||0)+(a.x+.5)*board.offsetWidth/state.width-vp.clientWidth/2), Math.max(0,(board.offsetTop||0)+(a.y+.5)*board.offsetHeight/state.height-vp.clientHeight/2)); }
@@ -115,7 +115,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         state = next;
     }
     function start(options = setup) {
-        canvas.cancel(); movePace='normal'; exploring=false;labScene=null;labEntry=null;
+        canvas.cancel(); movePace='normal'; trail=[]; stepTag=null; exploring=false;labScene=null;labEntry=null;
         cancelAI(); paused=false;
         setup = options;
         rng = !campaign && setup.seed !== undefined && setup.seed !== null && setup.seed !== "" ? seededRandom(setup.seed + ":combat") : Math.random;
@@ -217,7 +217,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function commanded(before, oldActive, oldRound) {
         if (!alive(target())) targetId = null;
         if (auto && !alive(state.actors.find(a => a.id === auto.targetId))) auto = null;
-        if (state.round !== oldRound || state.sequence?.activeId !== oldActive) { movePace='normal'; canvas.cancel(); }
+        if (state.round !== oldRound || state.sequence?.activeId !== oldActive) { movePace='normal'; trail=[]; stepTag=null; canvas.cancel(); }
         if (sequenced() && (state.sequence.activeId !== oldActive || state.round !== oldRound)) { focusActive(); centerActive(); }
         return state.revision !== before;
     }
@@ -260,35 +260,65 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         }catch(err){render();guidance(err.message);return false;}
         render();return true;
     }
-    function moveTo(x, y, pace = movePace) {
+    // Movement (v0.6.85): the pace is read from the distance. A drag may run into extra movement (Trot, Charge, Maximum),
+    // shown yellow; movement keys stop at the pace already in use unless Shift is held.
+    const PACES = ['normal', 'trot', 'charge', 'maximum'];
+    const usedPace = () => gw.effectivePace(state, 'normal');
+    function paceFor(x, y, cap = 'maximum') {
+        const from = PACES.indexOf(usedPace()), to = PACES.indexOf(cap);
+        for (let i = from; i <= to; i++) { const path = gw.interactivePath(state, x, y, PACES[i]); if (path?.length) return { pace: PACES[i], path }; }
+        return null;
+    }
+    const COST = ' · no ranged or beam attacks this turn';
+    const paceNote = pace => pace === 'normal' ? 'Normal' : `${PACE_LABELS[pace]}${COST}`;
+    let trail = [], stepTag = null;
+    // Each square of a route is a normal move or extra movement, by the distance run this turn when it is reached.
+    function bandsOf(a, path) { const normal = gw.movementLimit(a, 'normal'); let d = state.turn?.moved ?? 0, prev = a; return path.map(p => { d += gw.pathDistance(prev, [p]); prev = p; return d <= normal + 1e-9 ? 'normal' : 'extra'; }); }
+    function moveTo(x, y, cap = 'maximum') {
         if (waiting || !state || state.status !== 'active' || !selected()) return false;
         if (staged&&exploring)return exploreTo(x,y);
         if (staged) {try { state=moveStagedActor(state,selection.id,x,y); render();return true; } catch(err) { guidance(err.message);return false; }}
         if (!canControl()) { guidance('Select the acting combatant to move.'); return false; }
-        if (!gw.interactivePath(state,x,y,pace)?.length) {guidance('Destination unreachable or movement already finished.');return false;}
-        return after(command({ type: 'move', x, y, pace }), ok => !ok ? false : after(swing(), () => { render(); return true; }));
+        const pick = paceFor(x, y, cap);
+        if (!pick) {
+            const further = cap !== 'maximum' && paceFor(x, y, 'maximum');
+            const msg = further ? `${PACE_LABELS[usedPace()]} move used. Hold Shift with the movement keys to ${further.pace === 'trot' ? 'trot' : 'move faster'} on (${paceNote(further.pace).replace(/^\w+ · /, '')}).` : state.turn?.action && !state.turn?.moved ? 'Movement already finished.' : 'Too far, or blocked.';
+            stepTag = { text: further ? `${PACE_LABELS[usedPace()]} move used · Shift to go on` : 'Too far or blocked', at: Date.now() };
+            render(); guidance(msg); return false;
+        }
+        const who = acting()?.id, bands = bandsOf(acting(), pick.path);
+        return after(command({ type: 'move', x, y, pace: pick.pace }), ok => {
+            if (!ok) return false;
+            trail.push(...pick.path.map((p, i) => ({ ...p, band: bands[i], who })));
+            const p = acting(), left = +Math.max(0, gw.movementLimit(p, usedPace()) - (state.turn?.moved ?? 0)).toFixed(1);
+            stepTag = { text: `${+(state.turn?.moved ?? 0).toFixed(1)} m · ${left} m left at ${PACE_LABELS[usedPace()]}`, at: Date.now() };
+            return after(swing(), () => { render(); return true; });
+        });
     }
-    function step(key, pace) {
+    function step(key, extra = false) {
         const a=selected(); if (!a || (!staged && !canControl())) return false;
         const to=gridStep('square',a,key); if(!to)return false;
         // Never path around an adjacent obstruction when the player requested a single diagonal step.
         if(exploring&&explorationRoute(to.x,to.y)?.length!==1){guidance('That step is blocked.');return false;}
         if(!staged && Math.abs(to.x-a.x) && Math.abs(to.y-a.y)) {
-            const path=gw.interactivePath(state,to.x,to.y,pace);
-            if(path?.length!==1){guidance('That diagonal step is blocked.');return false;}
+            const path=paceFor(to.x,to.y,'maximum')?.path;
+            if(path && path.length!==1){guidance('That diagonal step is blocked.');return false;}
         }
-        return moveTo(to.x,to.y,pace);
+        return moveTo(to.x,to.y,staged || extra ? 'maximum' : usedPace());
     }
-    function previewMove(id,point,event) {
+    function previewMove(id,point) {
         const board=$('board'), a=selected();
         if(!point || !a || a.id!==id){clearMovePreview(board);return;}
-        const pace=requestedPace(event,movePace);
-        let path=null, label='Destination unreachable';
+        let path=null, label='Destination unreachable', band='ok';
         if(staged&&exploring){path=explorationRoute(point.x,point.y);label=path?`${gw.pathDistance(a,path).toFixed(1)} m · exploration`:'Only the survivor can explore a clear route';}
         else if(staged) {try {moveStagedActor(state,id,point.x,point.y);path=[point];label='Place token (no time passes)';}catch(err){label=err.message;}}
-        else if(canControl()) {path=gw.interactivePath(state,point.x,point.y,pace);if(path) label=`${gw.pathDistance(a,path).toFixed(1)} m · ${PACE_LABELS[pace]}`;}
+        else if(canControl()) {
+            const pick=paceFor(point.x,point.y);
+            if(pick){path=pick.path;band=bandsOf(a,path);const total=(state.turn?.moved??0)+gw.pathDistance(a,path);label=`${+total.toFixed(1)} m · ${paceNote(pick.pace)}`;}
+            else {band='invalid';label=`Too far or blocked · ${+gw.movementLimit(a,'maximum').toFixed(0)} m is the most this turn`;}
+        }
         else label='Only the acting combatant can move';
-        showMovePreview(board,point,path,label,a);guidance(label);
+        showMovePreview(board,point,path,label,a,path?band:'invalid');guidance(label);
     }
     const foeOf = id => { const a = state?.actors.find(a => a.id === id), me = sequenced() ? acting() : player(); return campaign && !staged && alive(a) && !!me && a.side !== me.side && (!campaign || a.side === 'right'); };
     const AIM_KEY = () => campaign ? `graycloak.gw.aim.${characterId}` : null;
@@ -323,7 +353,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         } catch { return null; }
     }
     function drawBoard(ended) {
-        const fog = fogCells(), reachable = !ended&&!staged&&canControl()?gw.interactiveReachable(state,movePace):new Set(), cells=[];
+        const fog = fogCells(), mover = !ended&&!staged&&canControl(), near = mover?gw.interactiveReachable(state,usedPace()):new Set(), far = mover?gw.interactiveReachable(state,'maximum'):new Set(), cells=[];
+        const steps = new Map(trail.filter(t => t.who === acting()?.id).map(t => [`${t.x},${t.y}`, t.band]));
         const cover = new Map((state.cover ?? []).map(c => [`${c.x},${c.y}`, c.kind])), labels = new Map((state.field?.labels ?? []).map(l => [`${l.x},${l.y}`, l.name]));
         const feature = gw.GROUND_FEATURES[state.field?.ground] ?? gw.GROUND_FEATURES.open, interior = state.field?.ground === 'interior';
         for (let y = 0; y < state.height; y++)
@@ -331,10 +362,11 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                 const k = `${x},${y}`, a = state.actors.find(a => !a.fled && a.x === x && a.y === y && a.hp > 0) ?? state.actors.find(a => !a.fled && a.x === x && a.y === y);
                 const wall = gw.blockedCell(state, x, y), kind = cover.get(k), label = labels.get(k);
                 const hidden = fog && !a && !fog.has(k);
-                const cell = make('button', '', ['cell', hidden ? 'unexplored' : '', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', reachable.has(k) ? 'reachable' : '', a ? 'actor' : '', a && a.id === selection.id ? 'selected' : '', a?.id === targetId && a ? 'targeted-unit' : '', a?.id === 'player' ? 'pc' : '', sequenced() && !ended && a?.id === state.sequence.activeId ? 'active-unit' : ''].filter(Boolean).join(' '));
+                const cell = make('button', '', ['cell', hidden ? 'unexplored' : '', wall ? 'wall' : '', kind ? `cover cover-${kind}` : '', label ? 'site' : '', steps.has(k) && !(a && a.id === acting()?.id) ? `trail trail-${steps.get(k)}` : '', a ? 'actor' : '', a && a.id === selection.id ? 'selected' : '', a?.id === targetId && a ? 'targeted-unit' : '', a?.id === 'player' ? 'pc' : '', sequenced() && !ended && a?.id === state.sequence.activeId ? 'active-unit' : ''].filter(Boolean).join(' '));
                 cell.type = 'button';
                 cell.dataset.x = x;
                 cell.dataset.y = y;
+                if (near.has(k)) cell.dataset.reach = 'normal'; else if (far.has(k)) cell.dataset.reach = 'extra';
                 const what = wall ? (interior ? 'Wall' : feature.blocker) : kind ? `${interior ? gw.COVER[kind].label[0].toUpperCase() + gw.COVER[kind].label.slice(1) : feature[kind]} (${gw.COVER[kind].label}: ${gw.COVER[kind].effect})` : label ?? '';
                 if (what) { cell.title = what; cell.dataset.what = what; }
                 cell.setAttribute('aria-label', a ? `${a.name}, ${a.side === 'left' ? a.hp + ' HP' : injury(a)}, column ${x + 1}, row ${y + 1}${kind ? `, in ${gw.COVER[kind].label}` : ''}` : `${what ? what + ', ' : ''}column ${x + 1}, row ${y + 1}`);
@@ -353,6 +385,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                 }
                 cells.push(cell);
             }
+        // The last step's tally floats over the moving token for a moment (CSS fades it).
+        if (stepTag && Date.now() - stepTag.at < 2500) { const c = cells.find(c => c.dataset.actor === acting()?.id); if (c) c.append(make('span', stepTag.text, 'move-tag')); }
         $('board').replaceChildren(...cells);
     }
     function drawFoe() {
@@ -500,16 +534,15 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         box.append(make('small', 'Right-click any special slot to change it.'));
         return box;
     }
+    // The pace is set by how far the survivor goes (v0.6.85); the bar shows which one is in use and how far each reaches.
     function paceGroup(p) {
-        const g = group('PACE'), row = make('div', null, 'cb-pace'), current = gw.effectivePace(state, movePace);
-        row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Movement pace');
-        const fixed = !canControl() || !!state.turn?.action || p?.species === 'robot' && p.robotKph != null;
+        const g = group('PACE'), row = make('div', null, 'cb-pace'), current = usedPace();
+        row.setAttribute('role', 'status'); row.setAttribute('aria-label', `Pace in use: ${PACE_LABELS[current]}`);
+        row.title = 'Set by how far you move: drag your token (green is a normal move, yellow is extra movement) or use the movement keys; hold Shift to go past your normal move.';
         for (const [value, text] of Object.entries(PACE_LABELS)) {
-            const b = flat(null);
+            const b = make('span', null, `cb-pace__step${value === current ? ' on' : ''}${PACES.indexOf(value) < PACES.indexOf(current) ? ' past' : ''}`);
             b.append(make('span', value === 'maximum' ? 'Max' : text), make('small', `${+gw.movementLimit(p, value).toFixed(0)} m`));
-            b.dataset.pace = value; b.setAttribute('aria-pressed', String(value === current)); b.disabled = fixed;
-            b.title = p?.species === 'robot' && p.robotKph != null ? `Robot rated ${p.robotKph} kph; fixed speed allowance` : `${text} pace`;
-            b.onclick = () => { unfocus(); movePace = value; render(); };
+            b.dataset.pace = value;
             row.append(b);
         }
         g.append(row);
@@ -628,11 +661,17 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         renderTracker($('combatTracker'),state,{staged,targetId,selectedId:selection.id,inspect:id=>{if(Date.now()-trackerInspectedAt>450){lastTrackerClick=null;onInspect?.(id);}},canInspect,canTarget,hover:trackerHover,context:contextUnit,
             select:id=>{select(id);render();},place:id=>{const now=Date.now(),twice=lastTrackerClick?.id===id&&now-lastTrackerClick.time<450;lastTrackerClick=twice?null:{id,time:now};if(selection.id!==id)chooseUnit(id);else closeMenu();if(twice&&canInspect(id)){trackerInspectedAt=now;onInspect(id);}},pass,canPass:canControl()});
     }
+    // Moved so far against the pace limits: green to the normal move, yellow beyond, with a tick at each pace.
     function movedMeter(p, turn, left) {
-        const span = make('span', null, 'cb-moved'), meter = make('i'), fill = make('b'), total = (turn.moved ?? 0) + left;
-        fill.style.width = `${total ? Math.round(100 * (turn.moved ?? 0) / total) : 100}%`;
-        meter.append(fill);
-        span.append(make('em', PACE_LABELS[gw.effectivePace(state, movePace)]), meter, make('em', `${+(turn.moved ?? 0).toFixed(1)} m moved · ${left} m left`));
+        const span = make('span', null, 'cb-moved'), meter = make('i'), max = gw.movementLimit(p, 'maximum') || 1, moved = turn.moved ?? 0, normal = gw.movementLimit(p, 'normal');
+        const pct = v => `${Math.min(100, 100 * v / max)}%`, zone = make('u'), green = make('b', null, 'normal'), yellow = make('b', null, 'extra');
+        zone.style.width = pct(normal);
+        green.style.width = pct(Math.min(moved, normal));
+        yellow.style.left = pct(normal); yellow.style.width = pct(Math.max(0, moved - normal));
+        meter.append(zone, green, yellow);
+        for (const pace of ['normal', 'trot', 'charge']) { const tick = make('s'); tick.style.left = `${Math.min(100, 100 * gw.movementLimit(p, pace) / max)}%`; tick.title = `${PACE_LABELS[pace]}: ${+gw.movementLimit(p, pace).toFixed(0)} m`; meter.append(tick); }
+        meter.title = `Green: normal move (${+normal.toFixed(0)} m). Yellow: extra movement, up to ${+max.toFixed(0)} m; no ranged or beam attacks after it.`;
+        span.append(make('em', PACE_LABELS[usedPace()]), meter, make('em', `${+moved.toFixed(1)} m moved · ${left} m left`));
         return span;
     }
     function meetingChip(meeting) {
@@ -679,7 +718,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             !ended && gw.coverOf(state, p) ? make('span', `In ${gw.coverOf(state, p).label}: AC +${gw.coverOf(state, p).ac} from a distance, ${gw.coverOf(state, p).hit} to hit`, 'cover-note') : null,
             pill,
             ...(meeting && !ended ? meetingChip(meeting) : []),
-            make('span', ended ? 'Enter: leave' : meeting ? 'Keys 1–4 choose' : sequenced() ? (marked && !turn.action ? `Space: ${swingReady ? 'attack, then end turn' : 'end turn (attack follows in range)'} · Esc: stop` : 'Space: End Turn') : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
+            make('span', ended ? 'Enter: leave' : meeting ? 'Keys 1–4 choose' : campaign && sequenced() && !canControl() ? 'Waiting: keys 1–0 plan your next turn' : sequenced() ? (marked && !turn.action ? `Space: ${swingReady ? 'attack, then end turn' : 'end turn (out of reach: no attack yet)'} · Esc: stop` : 'Space: End Turn') : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
             campaign && !ended ? leaveButton() : null,
         ].filter(Boolean));
         showResult(ended);
@@ -689,7 +728,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             : ended ? `Encounter ${state.status}. ${state.pendingRulings.join('; ')}`
             : p.dying && !turn.action ? 'Dying stroke: select your attacker and attack at close range, or press Space.'
             : tired.blocked ? `Fatigue: after ${p.fightRounds} rounds of fighting you are too tired to attack with the ${gw.getWeapon(p.equipment.weaponId).name}. Press Space without moving to rest (${tired.restNeeded} round${tired.restNeeded === 1 ? '' : 's'}), or Withdraw.`
-            : !t ? 'Click an opponent (or hover and press T) to target it. ' + 'Drag a token or use movement keys. Shift trots; Ctrl charges. Space passes the round.'
+            : !t ? 'Click an opponent (or hover and press T) to target it. ' + 'Drag your token (green: normal move, yellow: extra movement) or use the movement keys; Shift goes past the normal move. Space passes the round.'
             : auto ? (error ? `${error}. Move into range and the attack follows.` : 'Auto-attack is on: Space or a step in range swings again. Escape stops it.')
             : error ? `${error}. Move into range or choose another action.` : 'Press 1 to attack. After that the attack repeats each round you pass with Space.');
         while (printed < state.log.length) { const card = state.cards?.find(c => c.at === printed && c.end > c.at); if (card) { addCard(card); printed = card.end; } else addEvent(state.log[printed++]); }
@@ -708,10 +747,10 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             if(foeOf(id)){closeMenu();if(id!==targetId){select(id);render();}}
             else if(selection.id!==id)chooseUnit(id);else closeMenu();
             if(twice)doubleToken(e);
-        } else {lastTokenClick=null;chooseUnit(null);}
+        } else {lastTokenClick=null;if(campaign)closeMenu();else chooseUnit(null);}
     }
-    const canvas=mountCanvasControls($('viewport'),{board:$('board'),actorAt:cell=>cell?.dataset.actor,select:id=>{if(selection.id!==id&&!foeOf(id))chooseUnit(id);},preview:previewMove,commit:(id,p,e)=>{if(selection.id===id)moveTo(p.x,p.y,requestedPace(e,movePace));},clear:()=>clearMovePreview($('board')),onContext:contextUnit});
-    function blankCanvas(e) {if(!e.target.closest?.('.cell') && e.target===$('viewport'))chooseUnit(null);}
+    const canvas=mountCanvasControls($('viewport'),{board:$('board'),actorAt:cell=>cell?.dataset.actor,select:id=>{if(selection.id!==id&&!foeOf(id))chooseUnit(id);},preview:previewMove,commit:(id,p)=>{if(selection.id===id)moveTo(p.x,p.y);},clear:()=>clearMovePreview($('board')),onContext:contextUnit});
+    function blankCanvas(e) {if(!campaign&&!e.target.closest?.('.cell') && e.target===$('viewport'))chooseUnit(null);}
     function key(e) {
         if (!state) return false;
         const k = e.key.toLowerCase(), focus = e.target?.closest?.('button,a');
@@ -719,9 +758,9 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (onInspect && k === 'k') { const a=selected(); if(a && (openStats() || a.side==='left')) {onInspect(a.id);return done();} return done(); }
         if (k === 'escape' && canvas.cancel()) return done();
         if (k === 'escape' && $('tokenMenu') && !$('tokenMenu').hidden) { closeMenu(); return done(); }
-        if (staged) { if (k === 't' || k === 'tab' && !focus) { cycleTarget(k === 't'); return done(); } if (k === 'escape') { chooseUnit(null); return done(); } if(isMovementKey(e)){step(e,requestedPace(e,movePace));return done();} return false; }
+        if (staged) { if (k === 't' || k === 'tab' && !focus) { cycleTarget(k === 't'); return done(); } if (k === 'escape') { chooseUnit(null); return done(); } if(isMovementKey(e)){step(e,true);return done();} return false; }
         if (state.status !== 'active') { if (k === 'enter' && !focus) { leave(); return done(); } return false; }
-        if (isMovementKey(e)) { step(e,requestedPace(e,movePace)); return done(); }
+        if (isMovementKey(e)) { step(e,!!e.shiftKey); return done(); }
         const slotKey = slotForEvent(e);
         if (slotKey) { const b = barButtons().find(b => b.dataset.key === slotKey); if (b && !b.disabled && b.getAttribute?.('aria-disabled') !== 'true') b.onclick(); return done(); }
         if (k === ' ') { if (focus && !focus.closest?.('#board')) return false; pass(); return done(); }

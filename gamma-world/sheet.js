@@ -163,7 +163,7 @@ export function mountSheet(ctx) {
         const combat = h('div', '', head('Combat'),
             line('Armour class', live.armorClass, cover ? `${acSource(c) ? acSource(c) + ' · ' : ''}${Math.max(1, live.armorClass - cover.ac)} against distant attackers, in ${cover.label}` : acSource(c)),
             line('To hit', signed(hit), hitWhy), line('Damage', damageText(damage), `Larger: ${damageText(largeDamage)} · PS ${signed(ps)}${damage.extra ? ` · mutations +${damage.extra}d6` : ''}${damage.perDie ? ` · +${damage.perDie} per die` : ''}`),
-            line('Movement', `${move} m a round`, 'Shift trots, Ctrl charges'),
+            line('Movement', `${move} m a round`, 'In a fight: drag your token, or Shift with the movement keys to go past a normal move'),
             line('In hand', weapon.name, `Weapon class ${weapon.wc} · ${diceText(weapon.small)}, ${diceText(weapon.large)} against larger${weapon.range ? ` · ${weapon.range} m` : ''}`));
         const resist = h('div', '', head('Resistance'), line('Mental', fx.mentalResistance), line('Poison', fx.poisonResistance), line('Radiation', fx.radiationResistance));
         const chips = [], chip = (t, bad = false) => chips.push(h('span', `sh-chip${bad ? ' bad' : ''}`, t));

@@ -994,7 +994,7 @@ function openHalf(s, rng, sequence = false) { weaken(s); for (const a of s.actor
         s.meeting.talked = true;
         settleMeeting(s, reactionRoll(s, 0, rng), false);
         if (s.status !== 'active') { s.turn.action = 'parley'; return; }
-        if (s.meeting.open) s.order = { ...s.order, first: 'left' };
+        if (s.meeting.open) { if (s.order.first === 'right') note(s, `${them(s).who} had the first strike but ${them(s).many ? 'hold' : 'holds'} back: you have the first move.`); s.order = { ...s.order, first: 'left' }; }
     }
     if (sequence) { openSequence(s); if (!s.turn) finishHalf(s,rng,true); return; }
     if (s.meeting?.open) return;

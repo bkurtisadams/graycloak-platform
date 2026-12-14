@@ -71,12 +71,12 @@ test('combat scene draws on the shared board with no End Turn button; Space pass
         assert.equal(scene.getState().seconds, start.seconds + 10);
         assert.equal(t.readCampaign().characters[t.id].encounter.seconds, start.seconds + 10);
         assert.ok(changes > 0);
-        const me = scene.position(), spot = t.make('board').children.find(c => c.className.includes('reachable') && !c.dataset.actor);
+        const me = scene.position(), spot = t.make('board').children.find(c => c.dataset.reach === 'normal' && !c.dataset.actor);
         if (spot) {
             const x=+spot.dataset.x,y=+spot.dataset.y;
             t.make('board').dispatchEvent({type:'click',target:spot});
             assert.deepEqual(scene.position(),me);
-            assert.equal(scene.selectedId(),null);
+            assert.equal(scene.selectedId(),'player','a click on open ground neither moves nor deselects the survivor');
             drag(t.make,'player',x,y);
             assert.deepEqual(scene.position(),{x,y});
         }
@@ -445,7 +445,7 @@ test('sequenced lab activates every tracker row, moves active enemy, preserves i
                 click(cell(other));assert.equal(scene.selectedId(),other);
                 const before=structuredClone(scene.getState());scene.pass();scene.key(press('w'));assert.deepEqual(scene.getState(),before);
                 click(cell(id));
-                const pos=s.actors.find(a=>a.id===id), free=t.make('board').children.find(c=>c.className.includes('reachable') && !c.dataset.actor);
+                const pos=s.actors.find(a=>a.id===id), free=t.make('board').children.find(c=>c.dataset.reach && !c.dataset.actor);
                 if(free) {const x=+free.dataset.x,y=+free.dataset.y;drag(t.make,id,x,y);const moved=scene.getState().actors.find(a=>a.id===id);assert.deepEqual([moved.x,moved.y],[x,y]);assert.ok(moved.x!==pos.x||moved.y!==pos.y);}
             }
             assert.equal(scene.getState().seconds,0);end();
@@ -626,4 +626,31 @@ test('campaign turn order: clicking a foe targets it and keeps the survivor sele
         assert.ok(swings()>0);
         scene.dispose();
     } finally {globalThis.setTimeout=priorSet;globalThis.clearTimeout=priorClear;t.restore();}
+});
+
+test('movement keys stop at the normal move; Shift goes on into extra movement, shown yellow, with footprints and a tally', async () => {
+    const t = await fight('long-sword', { creature: 'podog', count: 1, definition: { ...gw.CREATURES.podog, meeting: null } });
+    try {
+        const scene = t.mountCombat({ root: t.root, characterId: t.id });
+        const s0 = scene.getState(), me = s0.actors[0], normal = gw.movementLimit(me, 'normal');
+        const free = k => { const p = scene.position(), to = { a: [-1, 0], d: [1, 0], w: [0, -1], s: [0, 1] }[k]; const x = p.x + to[0], y = p.y + to[1]; return x >= 0 && y >= 0 && x < s0.width && y < s0.height && !gw.blockedCell(scene.getState(), x, y) && !scene.getState().actors.some(a => a.hp > 0 && a.x === x && a.y === y); };
+        let steps = 0, guard = 0;
+        while (scene.getState().turn.moved + 3 <= normal + 1e-9 && guard++ < 40) { const k = ['a', 'w', 's', 'd'].find(free); if (!k) break; scene.key(press(k)); steps++; }
+        const moved = scene.getState().turn.moved;
+        assert.ok(moved > 0 && moved <= normal + 1e-9);
+        const k = ['a', 'w', 's', 'd'].find(free), before = scene.position();
+        scene.key(press(k));
+        assert.deepEqual(scene.position(), before, 'a plain key does not step past the normal move');
+        assert.match(t.make('guidance').textContent, /Normal move used\. Hold Shift/);
+        scene.key({ key: k, shiftKey: true, preventDefault() {} });
+        assert.notDeepEqual(scene.position(), before, 'Shift steps on');
+        assert.equal(gw.effectivePace(scene.getState(), 'normal'), 'trot');
+        const k2 = ['a', 'w', 's', 'd'].find(free); if (k2) scene.key({ key: k2, shiftKey: true, preventDefault() {} });
+        const board = t.make('board').children;
+        assert.ok(board.some(c => c.className.includes('trail-normal')) && board.some(c => c.className.includes('trail-extra')), 'footprints, green then yellow');
+        assert.ok(board.find(c => c.dataset.actor === 'player').children.some(c => c.className === 'move-tag'));
+        assert.match(t.make('turnChip').textContent, /Charge/);
+        assert.ok(walk(t.make('combatBar')).next && [...walk(t.make('combatBar'))].some(c => c.dataset.pace === 'charge' && c.className.includes(' on')));
+        scene.dispose();
+    } finally { t.restore(); }
 });

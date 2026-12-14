@@ -55,12 +55,13 @@
 #combatBar .cb-end--main:not(:disabled) { border-color: #d9c182; background: #4a4226; color: #f3e7c2; }
 #combatBar kbd { font-family: var(--gw-mono); font-size: 10px; font-weight: 500; padding: 1px 5px; border: 1px solid var(--gw-line); border-radius: var(--gw-r-sm); background: var(--gw-inset); color: var(--gw-text); }
 
-#combatBar .cb-pace { display: flex; height: 64px; border: 1px solid var(--gw-line); border-radius: var(--gw-r-md); overflow: hidden; }
-#combatBar .cb-pace .cb-flat { width: 44px; height: 100%; padding: 0; flex-direction: column; gap: 2px; border: 0; border-radius: 0; }
-#combatBar .cb-pace .cb-flat + .cb-flat { border-left: 1px solid var(--gw-line-soft); }
-#combatBar .cb-pace small { font-size: 9.5px; font-weight: 500; color: var(--gw-muted); }
-#combatBar .cb-pace .cb-flat[aria-pressed="true"] { background: var(--gw-gold-bg); color: var(--gw-gold-hi); }
-#combatBar .cb-pace .cb-flat[aria-pressed="true"] small { color: var(--gw-gold); }
+#combatBar .cb-pace { display: flex; height: 64px; border: 1px solid var(--gw-line-soft); border-radius: var(--gw-r-md); overflow: hidden; cursor: help; }
+#combatBar .cb-pace__step { width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--gw-dim); background: #1a241b; }
+#combatBar .cb-pace__step + .cb-pace__step { border-left: 1px solid var(--gw-line-faint); }
+#combatBar .cb-pace__step small { font-size: 9.5px; font-weight: 500; }
+#combatBar .cb-pace__step.past { color: var(--gw-muted); }
+#combatBar .cb-pace__step.on { background: var(--gw-gold-bg); color: var(--gw-gold-hi); }
+#combatBar .cb-pace__step[data-pace="normal"].on { background: #23401f; color: var(--gw-ok-hi); }
 
 #combatBar .cb-menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 3; display: flex; flex-direction: column; gap: 3px; min-width: 190px; max-height: min(440px, 60vh); overflow-y: auto; padding: 8px; border-radius: var(--gw-r-lg); border: 1px solid var(--gw-line); background: var(--gw-hud-solid); box-shadow: var(--gw-shadow-win); }
 #combatBar .cb-menu strong { font-size: 11px; letter-spacing: var(--gw-caps); color: var(--gw-gold-title); text-transform: uppercase; padding: 0 2px 3px; }
@@ -83,8 +84,11 @@
 /* The round strip above the bar. */
 #turnChip .cb-moved { display: inline-flex; align-items: center; gap: 8px; color: var(--gw-muted); }
 #turnChip .cb-moved em { font-style: normal; }
-#turnChip .cb-moved i { display: block; width: 110px; height: 8px; border-radius: var(--gw-r-pill); background: var(--gw-track); border: 1px solid var(--gw-line-soft); overflow: hidden; }
-#turnChip .cb-moved b { display: block; height: 100%; background: var(--gw-gold); }
+#turnChip .cb-moved i { position: relative; display: block; width: 150px; height: 10px; border-radius: var(--gw-r-pill); background: #3a3418; border: 1px solid var(--gw-line-soft); overflow: hidden; }
+#turnChip .cb-moved u { position: absolute; left: 0; top: 0; bottom: 0; background: #1f3a1c; text-decoration: none; }
+#turnChip .cb-moved b { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--gw-ok); }
+#turnChip .cb-moved b.extra { background: var(--gw-warn); }
+#turnChip .cb-moved s { position: absolute; top: 0; bottom: 0; width: 1px; background: #eee6cc88; text-decoration: none; }
 #turnChip .cb-reaction { padding: 1px 8px; border-radius: var(--gw-r-pill); border: 1px solid var(--gw-warn); color: var(--gw-warn) !important; }
 #turnChip { width: max-content; flex-wrap: nowrap; max-width: calc(100% - 40px); align-items: center; }
 #turnChip .cb-leave { min-height: 0; min-width: 0; width: auto; line-height: 1; font: inherit; font-size: 11.5px; font-weight: 600; height: 24px; padding: 0 10px; border-radius: var(--gw-r-md); border: 1px solid var(--gw-line); background: transparent; color: var(--gw-muted); cursor: pointer; }
@@ -98,3 +102,22 @@
 /* The map tools and the scale stay clear of the taller bar. */
 .play-page .stage:has(#combatBar.cb:not([hidden])) .map-tools,
 .play-page .stage:has(#combatBar.cb:not([hidden])) .scale-bar { bottom: 118px; }
+
+/* Movement (v0.6.85): no always-on highlight; while a token is dragged the board shades the normal move green and
+   extra movement yellow, and a ruler runs along the route. */
+#board.combat.dragging .cell[data-reach="normal"]:not(.actor) { background-color: #7f9e5f !important; }
+#board.combat.dragging .cell[data-reach="extra"]:not(.actor) { background-color: #9a9152 !important; }
+#board.combat .cell.drag-extra { box-shadow: inset 0 0 0 3px var(--gw-warn) !important; }
+#board.combat .cell.drag-extra .drag-cost { border-color: var(--gw-warn); }
+#board .drag-ruler { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; overflow: visible; background: none !important; border: 0 !important; box-shadow: none !important; }
+#board .drag-ruler polyline { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 2 7; }
+#board .drag-ruler polyline.normal { stroke: #b6ec8e; }
+#board .drag-ruler polyline.extra { stroke: #f2cf5c; }
+#board.combat .cell.drag-extra-path { box-shadow: inset 0 0 0 2px #f2cf5c !important; background-color: #a39a57 !important; }
+#board .drag-ruler polyline.ok { stroke: #e7e3cf; }
+/* Footprints left this turn, and the tally over the token after a step. */
+#board.combat .cell.trail::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22%; height: 22%; transform: translate(-50%, -50%); border-radius: 50%; background: #b6ec8e; box-shadow: 0 0 0 2px #10180f99; }
+#board.combat .cell.trail-extra::after { background: #f2cf5c; }
+#board.combat .cell.trail { position: relative; }
+#board .move-tag { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); z-index: 6; padding: 3px 8px; border-radius: var(--gw-r-sm); border: 1px solid var(--gw-line); background: #18241ef2; color: var(--gw-text); font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none; animation: move-tag 2.5s ease-in forwards; }
+@keyframes move-tag { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
