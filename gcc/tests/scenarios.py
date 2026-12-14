@@ -249,7 +249,7 @@ async def longer_weapon_strikes_first_without_double(p):
     await b.close(); return errs
 
 
-TIMED = "(d)=>{F0.x=tok.x-d*(2/3);F0.y=tok.y;F0.dead=false;F0.hp=99;const g=grp(F0.gid);if(g)g.leash=0;F0.M=Object.assign({},F0.M,{move:120});const R=foeRoute(F0,ME0,false);CB.seg=1;CB.oi=0;CB.order=[{seg:1,foes:[F0]},{seg:6,pc:true}];F0.lastCharge=-99;FEED.log=[];foeChargeTimed(F0,ME0,R,'');return {n:R.k+1,full:R.full,arr:F0.charging?F0.charging.seg:0,reach:canReach(F0,ME0),order:CB.order.map(o=>o.seg+(o.arrive?'a':o.pc?'p':'f'))};}"
+TIMED = "(d)=>{CB.advSeg=1;F0.x=tok.x-d*(2/3);F0.y=tok.y;F0.dead=false;F0.hp=99;const g=grp(F0.gid);if(g)g.leash=0;F0.M=Object.assign({},F0.M,{move:120});const R=foeRoute(F0,ME0,false);CB.seg=1;CB.oi=0;CB.order=[{seg:1,foes:[F0]},{seg:6,pc:true}];F0.lastCharge=-99;FEED.log=[];foeChargeTimed(F0,ME0,R,'');return {n:R.k+1,full:R.full,arr:F0.charging?F0.charging.seg:0,reach:canReach(F0,ME0),order:CB.order.map(o=>o.seg+(o.arrive?'a':o.pc?'p':'f'))};}"
 
 
 @scenario
@@ -316,6 +316,52 @@ async def a_charger_slain_as_it_arrives_still_strikes(p):
 
 
 @scenario
+async def a_charger_running_into_a_henchman_is_stopped(p):
+    """Moving into the reach of an enemy other than the one charged ends the move (1.6.10): the charge is spent."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0, 'ally': 1, 'stay': True})
+    r = await pg.evaluate(TIMED.replace('move:120', 'move:60').replace("foeChargeTimed(F0,ME0,R,'')", "AL.x=tok.x-7*(2/3);AL.y=tok.y+(2/3);foeChargeTimed(F0,ME0,R,'')"), 14)
+    await pg.evaluate("()=>{CB.oi=0;for(let s=2;s<=10;s++)advanceChargers(s);}")
+    r2 = await pg.evaluate("()=>({log:FEED.log.join(' ').replace(/<[^>]+>/g,''),reachPc:canReach(F0,ME0),charging:!!F0.charging,gone:CB.order.some(o=>o.arrive===F0&&o.gone)||!CB.order.some(o=>o.arrive===F0),noAtk:CB.noAtk.has(fk(F0)+'>'+fk(AL))})")
+    assert 'stopped short' in r2['log'] and not r2['reachPc'] and not r2['charging'] and r2['gone'] and r2['noAtk'], (r, r2)
+    await b.close(); return errs
+
+
+@scenario
+async def opposing_charges_meet_in_the_segment_they_close(p):
+    """You and a foe charge each other: you meet where the gap closes, and its blow moves up to that segment."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.evaluate("""()=>{CB.advSeg=1;F0.x=tok.x-20*(2/3);F0.y=tok.y;F0.hp=F0.hpMax=999;F0.fx=null;F0.M=Object.assign({},F0.M,{move:60});const g=grp(F0.gid);if(g)g.leash=0;
+      CB.foes.forEach(f=>{if(f!==F0){f.dead=true;f.diedRound=-9;}});CB.seg=1;CB.oi=0;CB.order=[{seg:1,pc:true},{seg:1,foes:[F0]},{seg:9,foes:[]}];
+      CB.moved=0;CB.lastCharge=-99;CB.after=null;CB.phase='pc';FEED.log=[];pcAttack(F0);}""")
+    await pg.wait_for_timeout(1500)
+    r = await pg.evaluate("""()=>{CB.oi=1;CB.seg=1;F0.lastCharge=-99;const R=foeRoute(F0,ME0,false);foeChargeTimed(F0,ME0,R,'');
+      const before=CB.order.map(o=>o.seg+(o.pcArrive?'p':o.arrive?'a':''));CB.oi=1;
+      let k=2;for(;k<=10;k++){advanceChargers(k);if((F0.charging&&F0.charging.contact)||(CB.pcCharge&&CB.pcCharge.contact))break;}
+      const moved=contactsDue(2);return {before,k,moved,after:CB.order.map(o=>o.seg+(o.pcArrive?'p':o.arrive?'a':'')),reach:canReach(F0,ME0),
+        fc:F0.charging&&F0.charging.contact,pc:CB.pcCharge&&CB.pcCharge.contact};}""")
+    assert r['reach'] and r['fc'] == r['k'] and r['pc'] == r['k'], r
+    arr = [x for x in r['after'] if x.endswith('a') or x.endswith('p')]
+    assert all(int(x[:-1]) == r['k'] for x in arr) and len(arr) == 2, r
+    await b.close(); return errs
+
+
+@scenario
+async def a_fleeing_foe_is_where_its_run_has_got_to(p):
+    """A routed foe runs from segment 1 at a tenth of its move a segment; a shot in between finds it part way."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 12, 'w': 0})
+    r = await pg.evaluate("""()=>{CB.advSeg=2;CB.seg=2;CB.oi=0;CB.order=[{seg:2,foes:[F0]}];F0.hp=F0.hpMax=999;F0.fx=null;F0.routing=true;const g=grp(F0.gid);if(g)g.leash=0;
+      const x0=[F0.x,F0.y];routeAway(F0,false);const c=F0.fleeing;if(!c)return {none:true};const m2=c.moved;advanceChargers(6);const m6=c.moved;
+      return {m2,m6,per:c.per,n:c.n,fled:!!F0.fled,moved:Math.hypot(F0.x-x0[0],F0.y-x0[1])>0};}""")
+    assert not r.get('none') and r['m2'] == min(r['n'] - 1, int(2 * r['per'])) and r['m6'] >= r['m2'] and not r['fled'], r
+    await pg.evaluate("()=>endFlights()")
+    assert await pg.evaluate("()=>!F0.fleeing"), 'the flight never ended'
+    await b.close(); return errs
+
+
+@scenario
 async def your_charge_lands_when_you_arrive(p):
     """Your own charge from afar is still closing at your segment and strikes in the segment you arrive."""
     b, pg, errs = await fresh(p, SW)
@@ -352,6 +398,124 @@ async def henchman_charge_lands_when_he_arrives(p):
     await pg.wait_for_timeout(2500)
     assert await pg.evaluate("()=>canReach(AL,F0)&&window.__arr===1"), 'never arrived'
     assert any('charges and hits' in x or 'misses' in x or 'Al ' in x for x in await pg.evaluate(LOG)), await pg.evaluate(LOG)
+    await b.close(); return errs
+
+
+HENCH = """(o)=>{const H={kind:'henchman',id:'hz',name:'Hal',classes:['fighter'],ch:{characterName:'Hal',characterClass:'Fighter',level:String(o.lvl),
+    hpCurrent:90,hpMax:90,ac:3,str:17,dex:12,int:10,wis:10,con:14,cha:10,weapons:[{name:'Long Sword'}],items:[]},x:F0.x+2*(2/3),y:F0.y};
+  defM(H);CB.allies.push(H);window.HN=H;RET.autoHench=true;tok.x=F0.x+12;tok.y=F0.y;
+  CB.foes.forEach((f,i)=>{f.hp=f.hpMax=o.hp||999;f.dead=false;f.fx=null;f.M=Object.assign({},f.M,o.M||{});if(i>=(o.n||1)){f.dead=true;f.diedRound=-9;}else{f.x=F0.x;f.y=F0.y+i*(2/3);}});
+  CB.foes.filter(f=>!f.dead).forEach(f=>{f.plan={k:'attack',tgt:H};f.planRound=CB.round;});
+  return {reach:CB.foes.filter(f=>!f.dead).map(f=>canReach(H,f)),rate:aMacRate(H),segs:aSegs(H)};}"""
+
+async def run_round(pg, until_round):
+    for _ in range(150):
+        st = await pg.evaluate("()=>CB?{ph:CB.phase,rd:CB.round}:null")
+        if not st or st['rd'] > until_round:
+            return
+        if st['ph'] == 'declare':
+            await pg.evaluate("()=>declDone()")
+        elif st['ph'] == 'pc':
+            await pg.evaluate("()=>afterPlayer()")
+        await pg.wait_for_timeout(120)
+
+
+@scenario
+async def henchman_gets_the_melee_attack_combination(p):
+    """A 13th-level fighter henchman strikes in segments 1 and 10, as the PC would (1.3.4.3)."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate(HENCH, {'lvl': 13})
+    assert r['rate'] == 2 and r['segs'] == [1, 10] and r['reach'][0], r
+    await pg.evaluate("()=>{FEED.log=[];afterPlayer();}")
+    await run_round(pg, 1)
+    await run_round(pg, 2)
+    log = await pg.evaluate(LOG)
+    assert any('Hal ’s next attack' in x or "Hal's next attack" in x or 'next attack' in x for x in log), log
+    order = await pg.evaluate("()=>CB?CB.order.filter(o=>o.list&&o.list.includes(HN)).map(o=>o.seg+':'+(o.mac||0)):[]")
+    assert order in ([], ['1:1', '10:2']), order
+    await b.close(); return errs
+
+
+@scenario
+async def henchman_makes_a_heroic_assault(p):
+    """A fighter henchman facing two or more weak foes in reach makes a heroic assault in segment 1, one blow each."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate(HENCH, {'lvl': 3, 'n': 2, 'hp': 999, 'M': {'hp': '1d6'}})
+    assert all(r['reach']), r
+    await pg.evaluate("()=>{FEED.log=[];afterPlayer();}")
+    await run_round(pg, 2)
+    log = await pg.evaluate(LOG)
+    i = next((k for k, x in enumerate(log) if 'heroic assault' in x), -1)
+    assert i >= 0, log
+    assert len([x for x in log[i + 1:i + 3] if 'Hal' in x]) == 2, log[i:i + 4]
+    await b.close(); return errs
+
+
+@scenario
+async def henchman_mighty_blow_adds_the_margin(p):
+    """An 8th-level fighter henchman adds to damage what the roll needed falls below zero (1.3.4.3)."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.evaluate(HENCH, {'lvl': 17})
+    r = await pg.evaluate("()=>{F0.ac=10;F0.M=Object.assign({},F0.M,{ac:10});window.__R=Math.random;Math.random=()=>0.5;FEED.log=[];allyStrike(HN,F0,{noHaste:true});Math.random=window.__R;return FEED.log.join(' ').replace(/<[^>]+>/g,'');}")
+    need = await pg.evaluate("()=>matrixNeed(aStat(HN).thac0,foeAC(F0))")
+    if need < 0:
+        assert 'mighty blow' in r, (need, r)
+    else:
+        assert 'mighty blow' not in r, (need, r)
+    await pg.evaluate(HENCH.replace("level:String(o.lvl)", "level:'7'"), {'lvl': 7})
+    r2 = await pg.evaluate("()=>{FEED.log=[];allyStrike(HN,F0,{noHaste:true});return FEED.log.join(' ');}")
+    assert 'mighty blow' not in r2, r2
+    await b.close(); return errs
+
+
+@scenario
+async def a_faster_foe_weapon_beats_a_henchman_in_a_tie(p):
+    """Tied segment: a foe's dagger (lower speed factor) strikes a two-handed swordsman before he strikes (1.6.1.3)."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 8, 'w': 0, 'ally': 1, 'stay': True})
+    r = await pg.evaluate("""()=>{AL.melee={id:'two_h_sword',name:'Two-handed sword',dmg:'1d10'};
+      F0.M=Object.assign({},F0.M,{attacks:[{name:'dagger',weapon:'dagger',damage:'1d4'}]});F0.hp=F0.hpMax=999;F0.fx=null;
+      CB.foes.forEach(f=>{if(f!==F0){f.dead=true;f.diedRound=-9;}});F0.plan={k:'attack',tgt:AL};F0.planRound=CB.round;
+      CB.acted=new Set();CB.went=new Set();CB.order=[{seg:3,allies:true,list:[AL]},{seg:3,foes:[F0]}];CB.after=null;FEED.log=[];endCheck=()=>false;
+      const fast=fasterFoesFor(3,[AL]).length;runOrder(0);return {fast,reach:canReach(F0,AL),sf:[sfOf(AL),foeWeapon(F0).speedFactor]};}""")
+    assert r['fast'] == 1 and r['reach'], r
+    await pg.wait_for_timeout(2000)
+    log = await pg.evaluate(LOG)
+    i = next((k for k, x in enumerate(log) if 'faster' in x), -1)
+    j = next((k for k, x in enumerate(log) if re.search(r'Al (hits|attacks)', x)), -1)
+    f = next((k for k, x in enumerate(log) if 'frog' in x.lower() and k > i), -1)
+    assert i >= 0 and f > i and (j < 0 or j > f), log
+    await b.close(); return errs
+
+
+@scenario
+async def a_fallen_leader_shakes_every_band_he_leads(p):
+    """A chieftain leading his own band and another: when he falls both check morale at once, each +25 (1.6.8)."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate("""()=>{const g1=CB.group,g2={id:'band2',name:'Second band',members:[]};ENC.groups.push(g2);
+      const fs=CB.foes.filter(f=>f.gid===g1.id);fs.forEach(f=>{f.M=Object.assign({},f.M,{morale:60});f.hp=f.hpMax=99;f.dead=false;f.fx=null;});
+      const L=fs[0];L.leads=[g1.id,'band2'];fs.slice(2).forEach(f=>{f.gid='band2';});
+      const mods0=moraleMods('foe',0,1,'band2').map(m=>m[1]);
+      window.__R=Math.random;Math.random=()=>0.0;FEED.log=[];L.hp=0;L.dead=true;L.diedRound=CB.round;L.diedSeg=CB.seg;moraleCheck(g1.id);Math.random=window.__R;
+      const log=FEED.log.map(x=>x.replace(/<[^>]+>/g,''));
+      return {mods0,leaderMod:moraleMods('foe',0,1,'band2').some(m=>m[0]===25),checks:[CB.checks[g1.id]||0,CB.checks.band2||0],
+        both:log.filter(x=>x.includes('leader down')).length,log};}""")
+    assert 'their leader down' not in r['mods0'] and r['leaderMod'], r
+    assert r['checks'] == [1, 1] and r['both'] >= 2, r
+    await b.close(); return errs
+
+
+@scenario
+async def leaders_are_known_by_name_or_mark(p):
+    """A member marked leader, or named chief, captain, sergeant and the like, leads its band; leads: [] adds more bands."""
+    b, pg, errs = await fresh(p, SW)
+    r = await pg.evaluate("""()=>[leadsOf({id:'a'},{type:'orc'},{name:'Orc'}),leadsOf({id:'a'},{type:'orc',leader:true},{name:'Orc'}),
+      leadsOf({id:'a'},{type:'orc-chieftain'},{name:'Orc (chieftain)'}),leadsOf({id:'a'},{type:'gnoll',leads:['b','c']},{name:'Gnoll'})]""")
+    assert r == [None, ['a'], ['a'], ['a', 'b', 'c']], r
     await b.close(); return errs
 
 
@@ -733,6 +897,53 @@ async def hypnotism_stands_foes_aside_until_struck(p):
 
 FIXED = "()=>{window.__R=Math.random;Math.random=()=>0.5;}"
 UNFIX = "()=>{Math.random=window.__R;}"
+
+
+@scenario
+async def damage_in_the_spells_own_segment_does_not_spoil_it(p):
+    """GM ruling 14 Dec 2026: damage before a spell's segment loses it; damage in that segment does not, and the spell
+    still goes off even if the caster is killed then."""
+    b, pg, errs = await fresh(p, caster('tie', 'Magic-User', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    await pg.evaluate(LEARN, [['Fireball', 3, 'magic-user']])
+    await scene(pg, {'pc': 3, 'w': 0})
+    await pg.evaluate(PERSONS)
+    await pg.evaluate(FIXED)
+    r = await pg.evaluate("""()=>{const e=memList(CUR)[0],I=spellInfo(CUR,e),mk=d=>({w:ME0,e,I,tgt:{x:F0.x,y:F0.y},round:CB.round,done:d,lost:false});
+      CB.inSurprise=false;CB.seg=4;const later=mk(5),now=mk(4);CB.pending=[later,now];disruptCast(ME0);
+      const a={laterLost:later.lost,nowLost:now.lost};
+      CUR.hpCurrent=-10;CB.pcDownAt={r:CB.round,s:4};window.monSave=()=>99;F0.hp=99;FEED.log=[];resolvePending(4);a.burned=99-F0.hp;
+      CB.pcDownAt={r:CB.round,s:3};F0.hp=99;CB.pending=[mk(4)];resolvePending(4);a.downBefore=99-F0.hp;CUR.hpCurrent=CUR.hpMax;CB.pcDownAt=null;
+      setDecl(ME0,{k:'cast',e,I:Object.assign({},I,{ct:1}),tgt:F0});CB.segOf=new Map([[ME0,4]]);disruptCast(ME0);a.oneSegLost=!!declOf(ME0).lost;
+      CB.segOf=new Map([[ME0,5]]);disruptCast(ME0);a.oneSegLaterLost=!!declOf(ME0).lost;return a;}""")
+    await pg.evaluate(UNFIX)
+    assert r['laterLost'] and not r['nowLost'], r
+    assert r['burned'] == 20 and r['downBefore'] == 0, r
+    assert not r['oneSegLost'] and r['oneSegLaterLost'], r
+    await b.close(); return errs
+
+
+@scenario
+async def a_foe_slain_by_a_spell_in_its_segment_still_strikes(p):
+    """GM ruling 14 Dec 2026: a spell going off in the attacker's segment and killing it leaves its blow to land."""
+    b, pg, errs = await fresh(p, caster('tie2', 'Magic-User', 5))
+    await pg.wait_for_function("()=>!!SPB", timeout=15000)
+    await pg.evaluate(LEARN, [['Fireball', 3, 'magic-user']])
+    await scene(pg, {'pc': 2, 'w': 0})
+    await pg.evaluate(FIXED)
+    r = await pg.evaluate("""()=>{const e=memList(CUR)[0],I=spellInfo(CUR,e);CB.foes.forEach(f=>{if(f!==F0){f.dead=true;f.diedRound=-1;}});
+      CUR.hpMax=CUR.hpCurrent=200;CUR.saveSpell=20;window.monSave=()=>99;F0.hp=1;F0.fx=null;F0.plan={k:'attack',tgt:ME0};F0.planRound=CB.round;
+      return {reach:canReach(F0,ME0)};}""")
+    assert r['reach'], r
+    await pg.evaluate("""()=>{const e=memList(CUR)[0],I=spellInfo(CUR,e);CB.acted=new Set();CB.pending=[{w:ME0,e,I,tgt:{x:F0.x,y:F0.y},round:CB.round,done:4,lost:false}];
+      CB.order=[{seg:4,foes:[F0]}];CB.after=null;FEED.log=[];endCheck=()=>false;runOrder(0);}""")
+    await pg.wait_for_timeout(1500)
+    log = await pg.evaluate(LOG)
+    await pg.evaluate(UNFIX)
+    i = next((k for k, x in enumerate(log) if 'Fireball' in x or 'fireball' in x), -1)
+    assert i >= 0 and await pg.evaluate("()=>F0.dead&&F0.diedSeg===4"), log
+    assert any(re.search(r'bites|claws|attacks|hits|miss', x) for x in log[i + 1:]), log
+    await b.close(); return errs
 
 
 @scenario

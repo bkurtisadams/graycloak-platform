@@ -1797,6 +1797,21 @@ Readings that still need a ruling, and places the game differs from the text abo
 - Resting one turn in six and after fights is not enforced.
 
 Rulings made since (also in the game):
+- Spells and blows in the same segment (GM ruling, 14 Dec 2026): damage taken before the segment a spell goes off
+  loses it; damage taken in that very segment does not. The spell and the blow both resolve, even if the caster, the
+  attacker or both are killed in that segment. Tests: `damage_in_the_spells_own_segment_does_not_spoil_it`,
+  `a_foe_slain_by_a_spell_in_its_segment_still_strikes`, `a_charger_slain_as_it_arrives_still_strikes`.
+- Timed movement (1.6.1.3, Dec 2026): charges run a tenth of the doubled move a segment from segment 1 and strike in the
+  segment they reach striking range (or the side's own segment, if later); a figure still closing stands where it has
+  got to when anything else lands. Other movement stays immediate unless timing matters.
+- Moving into the reach of an enemy other than the one charged ends a charge there (1.6.10): the two have closed, and no
+  blows pass between them that round. Two figures charging each other meet in the segment the gap closes. A flight runs
+  a tenth of the move a segment from segment 1; whether the runner got away is judged at the end of the round.
+- Henchmen have the same fighter extras as the player character. Without a prompt, a henchman's later combination strikes
+  go at the foe he last struck, and he takes a heroic assault when it is plainly better (two or more eligible foes in
+  reach, or one, alone in reach, when his side acts after segment 1).
+- Monster leaders (1.6.8, +25 leader down): a leader may command several groups; when he is killed, flees, surrenders or
+  is helpless, each group he leads makes a morale check at once (it counts as one of the group's two checks).
 - The two hands: the main hand holds the wielded weapon; the off hand holds a shield or a lit torch or lantern; a
   two-handed weapon takes both. A shield not on the arm hangs on the back and gives no armour class.
 - Nothing is carried loose: gear is worn, slung, on the belt or in a container.
