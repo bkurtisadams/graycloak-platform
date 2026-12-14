@@ -364,6 +364,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.69.0: charges take time (1.6.1.3): movement runs from segment 1 at a tenth of the round's per segment, so a charging
+//          foe strikes in its side's segment only if it has covered the ground by then; otherwise it comes on and strikes
+//          in the segment it arrives, and a spell that lands first is not spoiled. A foe held, put to sleep, slain or
+//          commanded before it arrives loses the charge. The segment rail shows when it arrives. Surprise unchanged.
 // v0.68.2: declarations end when initiative is rolled. While the other side acted first, the game still counted as declaring,
 //          so marking a foe named it as your declared target (and your blow at the one you meant was then refused) and Space
 //          re-rolled initiative. A weapon's magic also comes from a named sword's base bonus (frost brand +3, flame tongue +1,
@@ -799,7 +803,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.68.2';
+window.GCC_VERSION='adnd-game v0.69.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2538,7 +2542,7 @@ function pcHold(){
   if(!CB||CB.phase!=='pc')return;
   if(CB.inSurprise||(CB.init&&CB.init.mac)){toast('You cannot hold initiative now.');return;}
   if(CB.moved||CB.threw){toast('You have already '+(CB.threw?'thrown':'moved')+' this round.');return;}
-  const cur=CB.seg,segs=CB.order.filter((o,ix)=>ix>CB.oi&&(o.foes||o.allies)&&o.seg<=6).map(o=>o.seg)
+  const cur=CB.seg,segs=CB.order.filter((o,ix)=>ix>CB.oi&&(o.foes||o.allies||o.arrive)&&o.seg<=6).map(o=>o.seg)
     .concat((CB.pending||[]).filter(p=>!p.lost&&p.w!==ME0&&p.round===CB.round&&p.done>=cur&&p.done<=6).map(p=>p.done));
   if(!segs.length){toast(CB.order.some((o,ix)=>ix>CB.oi&&o.foes)?'They act after segment 6 — you cannot hold that long.':'Nothing is left to wait for by segment 6.');return;}
   const seg=Math.min(...segs);let j=CB.oi;CB.order.forEach((o,ix)=>{if(ix>CB.oi&&o.seg<=seg)j=ix;});
@@ -2593,6 +2597,7 @@ function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
   const st=CB.order[i];resolvePending((st.pc||st.allies)&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
+  if(st.arrive){const f=st.arrive;CB.foeNow=f;foeArrive(f);hud();draw();setTimeout(()=>{if(!CB)return;CB.foeNow=null;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},420);return;}
   if(st.allies){alliesAct(false,()=>runOrder(i+1),st.list);return;}
   if(st.pc&&st.mac===2){
     const nth=['','first','second','third','fourth','fifth','sixth'][st.nth]||'next';
@@ -2777,6 +2782,30 @@ const PLAN_W={attack:'melee attack',charge:'charge',close:'close',missile:'missi
 function planGM(f){const P=planned(f);return P?PLAN_W[P.k]+(P.tgt?' → '+ESC(tgtPlain(P.tgt)):''):'';}
 const seePlans=()=>isGM()&&!!gmFlags().plans;
 // a charge that arrives in reach: the defender's set or longer weapon strikes first
+// 1.6.1.3: movement runs from segment 1 at a tenth of the round's per segment. A charger strikes in its side's segment
+// only if it has covered the ground by then; otherwise it comes on and strikes in the segment it arrives
+function foeChargeTimed(f,t,R,note){
+  const n=R.k+1,per=R.full*2/10,arrive=Math.ceil(n/per-1e-9);
+  if(CB.inSurprise||!CB.order||CB.oi==null||arrive<=CB.seg){foeChargeTo(f,t,R.route[R.k],note);return;}
+  const go=uncrowd(R.route,Math.min(n-1,Math.floor(CB.seg*per)),R.probe);
+  for(let i=0;i<go;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);}
+  f.lastCharge=CB.round;f.foeTgt=t;f.charging={seg:arrive,t,note:note||'',budget:R.full*2-go};
+  line('<b class="foe">'+ESC(f.name)+'</b> charges '+tgtName(t)+(note||'')+' — still closing, it reaches '+(t===ME0?'you':'them')+' in segment <b>'+arrive+'</b>.');
+  let j=CB.order.length;for(let ix=CB.oi+1;ix<CB.order.length;ix++)if(CB.order[ix].seg>arrive){j=ix;break;}
+  CB.order.splice(j,0,{seg:arrive,arrive:f});draw();
+}
+function foeArrive(f){
+  const c=f.charging;f.charging=null;if(!c)return;
+  const nm='<b class="foe">'+ESC(f.name)+'</b>';
+  if(!fighting(f)||helpless(f)||stuck(f)||f.prone||f.routing||f.cmd){if(alive(f)&&canSee(f.x,f.y))line(nm+'’s charge is broken before it lands.');return;}
+  const T=partyTargets();if(!T.length)return;
+  const t=T.includes(c.t)?c.t:nearestOf(f,T),note=t===c.t?c.note:'';
+  if(canReach(f,t)){foeChargeTo(f,t,[ci(f.x),ci(f.y)],note);return;}
+  const R=foeRoute(f,t,false);
+  if(R&&R.k>=0&&R.k+1<=c.budget){foeChargeTo(f,t,R.route[R.k],note);return;}
+  if(R){const go=uncrowd(R.route,Math.min(c.budget,R.route.length),R.probe);for(let i=0;i<go;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);}}
+  line(nm+' comes on but cannot reach '+tgtName(t)+' — the charge is spent.');draw();
+}
 function foeChargeTo(f,t,c,note){
   f.x=cc(c[0]);f.y=cc(c[1]);f.lastCharge=CB.round;f.foeTgt=t;
   line('<b class="foe">'+ESC(f.name)+'</b> charges'+(note!=null?' '+tgtName(t)+note:t===ME0?'':' at '+allyName(t))+'!');draw();
@@ -2827,7 +2856,7 @@ function foeDo(f,P,T,inR){
     if(f.dead)return;
     const R=foeRoute(f,t,false);
     if(R&&chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2){if(!same)line(lost(tgt)+soft('It charges the nearest it can reach.'));
-      f.did=(same?'':'meant '+tgtPlain(tgt)+', ')+'charged '+tgtPlain(t);PLAN_NOTE='';foeChargeTo(f,t,R.route[R.k],same?asMeant:'');return;}
+      f.did=(same?'':'meant '+tgtPlain(tgt)+', ')+'charged '+tgtPlain(t);PLAN_NOTE='';foeChargeTimed(f,t,R,same?asMeant:'');return;}
     moveUp(t,same?nm+' meant to charge '+tgtName(t)+', who is out of its reach. ':lost(tgt));return;}
   if(P.k==='missile'){
     const vis=foeShots(f,T);
@@ -2877,7 +2906,7 @@ function foeAct(f,surprise){
   {const vis=foeShots(f,T);if(vis.length){foeShoot(f,nearestOf(f,vis));return;}}
   // charge (twice its move, +2, once a turn) or close in (full move, no attack this round)
   const t=nearestOf(f,T),R=foeRoute(f,t,surprise);if(!R)return;
-  if(chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2){foeChargeTo(f,t,R.route[R.k]);return;}            // a charge if it can arrive in reach this round
+  if(chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2){if(surprise)foeChargeTo(f,t,R.route[R.k]);else foeChargeTimed(f,t,R);return;}   // a charge if it can arrive in reach this round
   foeCloseOn(f,t,R);
 }
 // command "Approach" (PG p. 128): the target moves up to its full movement straight at the caster and makes no attack; the
@@ -3295,7 +3324,7 @@ function railMarks(){
    if(I.mac){(I.segs||[1,10]).forEach(g=>add(g,you,'#e2b45c'));}else if(!onSide(ME0))add(I.pcSeg,you,'#e2b45c');
    if((!I.mac&&onSide(ME0))||up.some(onSide))add(I.side,'your side','#7fc4c0');
    up.filter(w=>!onSide(w)).forEach(w=>add(segOfW(w),aFirst(w),'#7fc4c0'));}
-  (CB.order||[]).forEach(o=>{if(o.pc&&o.held)add(o.seg,you+' holds','#e2b45c');else if(o.pc&&o.heroic)add(1,you,'#e2b45c');else if(o.foes&&o.seg!==I.foeSeg)add(o.seg,'their slow','#e8826a');});
+  (CB.order||[]).forEach(o=>{if(o.pc&&o.held)add(o.seg,you+' holds','#e2b45c');else if(o.pc&&o.heroic)add(1,you,'#e2b45c');else if(o.foes&&o.seg!==I.foeSeg)add(o.seg,'their slow','#e8826a');else if(o.arrive)add(o.seg,String(o.arrive.name).toLowerCase()+' arrives','#e8826a');});
   add(I.foeSeg,'their side','#e8826a');
   (CB.pending||[]).forEach(p=>{if(!p.lost&&p.round===CB.round)add(p.done,'◆ '+String(p.I.name).split(' ')[0].toLowerCase(),'#c7b3ee');});
   return M;

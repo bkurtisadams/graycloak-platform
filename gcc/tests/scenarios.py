@@ -249,6 +249,46 @@ async def longer_weapon_strikes_first_without_double(p):
     await b.close(); return errs
 
 
+TIMED = "(d)=>{F0.x=tok.x-d*(2/3);F0.y=tok.y;F0.dead=false;F0.hp=99;const g=grp(F0.gid);if(g)g.leash=0;F0.M=Object.assign({},F0.M,{move:120});const R=foeRoute(F0,ME0,false);CB.seg=1;CB.oi=0;CB.order=[{seg:1,foes:[F0]},{seg:6,pc:true}];F0.lastCharge=-99;FEED.log=[];foeChargeTimed(F0,ME0,R,'');return {n:R.k+1,full:R.full,arr:F0.charging?F0.charging.seg:0,reach:canReach(F0,ME0),order:CB.order.map(o=>o.seg+(o.arrive?'a':o.pc?'p':'f'))};}"
+
+
+@scenario
+async def distant_charge_lands_when_it_arrives(p):
+    """A charger moves a tenth of its doubled move a segment and strikes in the segment it arrives (1.6.1.3)."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 14, 'w': 0})
+    r = await pg.evaluate(TIMED, 14)
+    assert r['arr'] > 1 and not r['reach'], r
+    assert r['order'] == ['1f', str(min(r['arr'], 6)) + ('a' if r['arr'] < 6 else 'p'), str(max(r['arr'], 6)) + ('p' if r['arr'] < 6 else 'a')], r
+    assert any('still closing' in x for x in await pg.evaluate(LOG)), 'no closing line'
+    await pg.evaluate("()=>{CB.seg=F0.charging.seg;foeArrive(F0);}")
+    assert await pg.evaluate("()=>canReach(F0,ME0)"), 'the charger never arrived'
+    await b.close(); return errs
+
+
+@scenario
+async def near_charge_strikes_at_once(p):
+    """A charger already within a segment's reach strikes in its own segment."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate(TIMED, 6)
+    assert r['arr'] == 0 and r['reach'] and r['order'] == ['1f', '6p'], r
+    await b.close(); return errs
+
+
+@scenario
+async def held_charger_loses_the_charge(p):
+    """A charger stopped before it arrives (here commanded to halt) never strikes."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 14, 'w': 0})
+    r = await pg.evaluate(TIMED, 14)
+    assert r['arr'] > 1, r
+    await pg.evaluate("()=>{F0.cmd='halt';CB.seg=F0.charging.seg;foeArrive(F0);}")
+    assert not await pg.evaluate("()=>canReach(F0,ME0)"), 'a halted charger still arrived'
+    assert any('charge is broken' in x for x in await pg.evaluate(LOG)), 'no broken-charge line'
+    await b.close(); return errs
+
+
 @scenario
 async def every_scene_loads_from_the_registry(p):
     """Hommlet, the moathouse and the abbey load, with their levels and places."""
