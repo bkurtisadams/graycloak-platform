@@ -19,6 +19,7 @@ import { applyArtwork } from './assets.js';
 import { mountCanvasControls } from './canvas-controller.js';
 import { gridStep, isMovementKey } from './grid-adapter.js';
 import { PACE_LABELS, requestedPace, showMovePreview, clearMovePreview } from './movement-controller.js';
+import { keyLabel, loadCombatKeys, slotForEvent, loadBarLayout, assignSlot } from './combat-keys.js';
 
 const RESULT = { victory: 'Victory', defeat: 'Defeat', withdrawn: 'You withdrew', peaceful: 'Parted in peace', subdued: 'Subdued' };
 const ICON = { attack: 'attack', throw: 'throw', bind: 'bleed', flee: 'flee', parley: 'talk', gift: 'gift' };
@@ -375,59 +376,197 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             ? [t.natural ? (t.natural[0] ? `Attack ${t.natural[0]}d${t.natural[1]}` : 'Touch attack') : weapon, t.poison ? `${t.poison.paralytic ? 'paralytic ' : ''}poison ${t.poison.intensity}` : '', t.radiate ? `radiation ${t.radiate.intensity}, ${t.radiate.range} m` : ''].filter(Boolean).join(', ')
             : seen.length ? `Seen: ${seen.join(', ')}` : 'Nothing seen of its attacks yet';
     }
-    function drawBar(states, ended, tired) {
-        const meeting = gw.meetingOptions(state), broke = meeting && campaign && (entry.domars ?? 100) < GIFT;
-        const slots = ended || campaign && aiTurn() ? [] : gw.combatBar(states, { preferred: preferences(), meeting: !!meeting });
-        const buttons = slots.map(s => {
-            const weapon = WEAPON.includes(s.id) && !meeting, settable = weapon && !!s.action && alive(target()) && !(sequenced() && state.turn?.action);
-            const b = make('button', s.id === 'attack' && !meeting && tired.blocked && !state.turn?.action && !acting().natural ? 'Too tired' : s.label);
-            b.type = 'button';
-            b.dataset.icon = ICON[s.id] ?? (s.id.startsWith('antidote') ? 'poison' : 'power');
-            if (s.key) b.dataset.key = s.key;
-            b.dataset.action = s.id;
-            const blocked = s.id === 'gift' && broke ? `A gift costs ${GIFT} domars` : '';
-            b.disabled = !canControl() || !!blocked || !s.enabled && !settable;
-            b.title = blocked || (s.enabled ? s.action.label : `${s.action?.label ?? s.label}: ${s.reason}`);
-            if (auto?.id === s.id) { b.setAttribute('aria-pressed', 'true'); b.title += ' · auto-attack on'; }
-            if (!s.enabled) b.className = 'dim';
-            b.onclick = () => { unfocus(); invoke(s.id); };
+    // The combat bar (v0.6.84, approved mockup 13 Dec 2026): the weapon and auto-attack, core actions on 1-6, special
+    // actions (mutations and the like) on 7-0 and a second row, the pace, and End turn. Slots are placed by the player
+    // (combat-keys.js: right-click a special slot) and their keys can be changed under Controls. While another acts, the
+    // bar plans the survivor's next turn instead.
+    const owner = characterId ?? 'practice';
+    const MEET_NOTE = { attack: 'starts the fight', parley: 'reaction roll', gift: `${GIFT} domars`, flee: 'leave slowly' };
+    const walk = function* (n) { for (const c of n?.children ?? []) { yield c; yield* walk(c); } };
+    const barButtons = () => [...walk($('combatBar'))].filter(b => b.dataset?.key || b.dataset?.action);
+    let planned = null, moreOpen = false, menuSlot = null;
+    const planning = () => campaign && !staged && state?.status === 'active' && !gw.meetingOptions(state) && sequenced() && !canControl() && alive(player());
+    // The survivor's actions as they will be on its own turn: read from a copy of the fight that gives it the turn.
+    function ownActions() {
+        const me = player();
+        if (!me) return [];
+        try { return gw.combatActions({ ...state, sequence: { ...state.sequence, activeId: me.id }, turn: { moved: 0, action: null } }, targetId); } catch { return []; }
+    }
+    function plan(s) {
+        if (WEAPON.includes(s.id) && alive(target()) && target().side !== player()?.side) { auto = { id: s.id, targetId, unit: player().id }; planned = null; }
+        else planned = { id: s.id, label: s.label, targetId };
+        render(); guidance(`Your next turn: ${planned ? planned.label : `${s.label} at ${target().name}`}. Esc clears it.`);
+    }
+    // The plan is carried out when the survivor's turn comes: a weapon attack as auto-attack, anything else at once.
+    function carryOutPlan() {
+        if (!planned || planning() || !canControl() || acting()?.id !== player()?.id || state.turn?.action || state.status !== 'active') return;
+        const p = planned; planned = null;
+        if (p.targetId && alive(state.actors.find(a => a.id === p.targetId))) targetId = p.targetId;
+        Promise.resolve().then(() => invoke(p.id));
+    }
+    const group = (label, cls = '') => { const g = make('div', null, `cb-group ${cls}`.trim()); g.append(make('span', label, 'cb-label')); return g; };
+    function flat(text, cls = '') { const b = make('button', text, `cb-flat ${cls}`.trim()); b.type = 'button'; return b; }
+    function weaponBox(p) {
+        const g = group('WEAPON', 'cb-weapon'), w = p?.equipment?.weaponId ? gw.getWeapon(p.equipment.weaponId) : null, card = make('div', null, 'cb-card'), text = make('span', null, 'cb-card__text');
+        const dice = d => `${d[0]}d${d[1]}${d[2] ? `+${d[2]}` : ''}`;
+        card.dataset.icon = 'attack';
+        text.append(make('strong', p?.natural ? 'Natural attack' : w?.name ?? 'No weapon'), make('small', p?.natural ? (p.natural[0] ? `${p.natural[0]}d${p.natural[1]}` : 'touch') : w ? `${dice(w.small)} · ${w.range ? `range ${w.range} m` : 'melee'}` : 'nothing in hand'));
+        card.append(text);
+        const on = !!auto && (!auto.unit || auto.unit === p?.id), t = flat(`Auto-attack: ${on ? 'on' : 'off'}`, 'cb-auto'), foe = alive(target()) && target().side !== p?.side;
+        t.setAttribute('aria-pressed', String(on));
+        t.disabled = !on && (!foe || !canControl());
+        t.title = on ? 'Stop repeating the attack (Esc)' : foe ? `Attack ${target().name} each turn: Space swings when it is in reach` : 'Target a foe first';
+        t.onclick = () => { unfocus(); auto = on ? null : { id: 'attack', targetId, unit: p.id }; render(); };
+        g.append(card, t);
+        return g;
+    }
+    function planBox() {
+        const g = group('YOUR NEXT TURN', 'cb-weapon cb-plan'), card = make('div', null, 'cb-card'), text = make('span', null, 'cb-card__text'), at = state.actors.find(a => a.id === auto?.targetId);
+        const mine = auto && auto.unit === player()?.id && alive(at);
+        text.append(make('strong', planned ? planned.label : mine ? `Attack ${at.name}` : 'Nothing chosen'), make('small', planned ? 'when your turn starts' : mine ? 'auto-attack' : 'press a key or click a slot'));
+        card.append(text);
+        const clear = flat('Clear', 'cb-auto');
+        clear.disabled = !planned && !mine;
+        clear.title = 'Clear the plan (Esc)';
+        clear.onclick = () => { unfocus(); planned = null; if (mine) auto = null; render(); };
+        g.append(card, clear);
+        return g;
+    }
+    function slotButton(s, keys, { plan: planMode = false, note = '', tired = null, broke = false, unit = null } = {}) {
+        const b = make('button', null, `cb-slot${note ? ' cb-slot--wide' : ''}`);
+        b.type = 'button';
+        if (s.key) { b.dataset.key = s.key; const k = keyLabel(keys[s.key]); if (k) b.append(make('span', k, 'cb-key')); }
+        const special = !!s.key && !/^[1-6]$/.test(s.key);
+        if (special) b.oncontextmenu = e => { e.preventDefault?.(); openSlotMenu(s.key); };
+        if (!s.id) {
+            b.classList.add('cb-slot--empty'); b.append(make('span', 'Empty', 'cb-name'));
+            b.title = 'Empty slot: click or right-click to choose what goes here.';
+            b.onclick = () => { unfocus(); openSlotMenu(s.key); };
             return b;
-        });
+        }
+        b.dataset.action = s.id;
+        b.dataset.icon = ICON[s.id] ?? (s.id.startsWith('antidote') ? 'poison' : 'power');
+        let off = false;
+        const tooTired = s.id === 'attack' && !gw.meetingOptions(state) && tired?.blocked && !state.turn?.action && !acting().natural;
+        b.append(make('span', tooTired ? 'Too tired' : s.label, 'cb-name'));
+        if (note) b.append(make('span', note, 'cb-note'));
+        const badge = !s.enabled && s.action ? (/recover|once in 24 hours|once a day/i.test(s.reason) ? 'Used' : /is on until/i.test(s.reason) ? 'On' : '') : '';
+        if (badge) b.append(make('span', badge, 'cb-badge'));
+        if (planMode) {
+            off = !s.action;
+            b.classList.add('cb-slot--plan');
+            b.title = s.action ? `Plan for your next turn: ${s.label}` : s.reason;
+            b.onclick = () => { unfocus(); plan(s); };
+        } else {
+            const weapon = WEAPON.includes(s.id) && !gw.meetingOptions(state), settable = weapon && !!s.action && alive(target()) && !(sequenced() && state.turn?.action);
+            const blocked = s.id === 'gift' && broke ? `A gift costs ${GIFT} domars` : '';
+            off = !canControl() || !!blocked || !s.enabled && !settable;
+            b.title = blocked || (s.enabled ? s.action.label : `${s.action?.label ?? s.label}: ${s.reason}`);
+            if (!s.enabled) { b.classList.add('dim'); b.dataset.reason = s.reason; }
+            b.onclick = () => { unfocus(); invoke(s.id); };
+        }
+        if (auto?.id === s.id && (!auto.unit || auto.unit === unit)) { b.setAttribute('aria-pressed', 'true'); b.title += ' · auto-attack on'; b.append(make('span', 'AUTO', 'cb-tag')); }
+        if (special) b.title += ' · right-click to change this slot';
+        // Unusable slots are marked, not disabled: a disabled button would swallow the right-click that changes it.
+        if (off) b.setAttribute('aria-disabled', 'true');
+        const go = b.onclick;
+        b.onclick = () => { if (!off) go(); };
+        return b;
+    }
+    function openSlotMenu(slot) { menuSlot = menuSlot === slot ? null : slot; moreOpen = false; render(); }
+    function slotMenu(l) {
+        const box = make('div', null, 'cb-menu'), title = make('strong', `Slot ${keyLabel(loadCombatKeys()[menuSlot]) || menuSlot}`);
+        box.setAttribute('role', 'menu');
+        box.append(title);
+        const choose = v => { assignSlot(owner, menuSlot, v); menuSlot = null; render(); };
+        for (const p of l.powers ?? []) { const b = flat(p.label); b.setAttribute('role', 'menuitem'); if (l.special.find(s => s.key === menuSlot)?.id === p.id) b.setAttribute('aria-pressed', 'true'); b.onclick = () => choose(p.id); box.append(b); }
+        const empty = flat('Keep empty'), autoFill = flat('Fill automatically'), cancel = flat('Cancel');
+        empty.onclick = () => choose(null); autoFill.onclick = () => choose(undefined); cancel.onclick = () => { menuSlot = null; render(); };
+        box.append(make('hr'), empty, autoFill, cancel);
+        return box;
+    }
+    function moreMenu(l, keys, opts) {
+        const box = make('div', null, 'cb-menu');
+        box.setAttribute('role', 'menu');
+        box.append(make('strong', 'Not on the bar'));
+        const free = l.special.find(s => s.row === 2 && !s.id)?.key;
+        for (const s of l.more) {
+            const row = make('div', null, 'cb-menu__row'), b = slotButton(s, keys, opts), pin = flat('Put on bar');
+            b.className = `cb-flat${b.getAttribute('aria-disabled') === 'true' ? ' dim' : ''}`; b.replaceChildren(make('span', s.label));
+            pin.disabled = !free; pin.title = free ? `Keep it on the second row (${keyLabel(keys[free]) || 'no key'})` : 'The second row is full';
+            pin.onclick = () => { assignSlot(owner, free, s.id); moreOpen = false; render(); };
+            row.append(b, pin); box.append(row);
+        }
+        box.append(make('small', 'Right-click any special slot to change it.'));
+        return box;
+    }
+    function paceGroup(p) {
+        const g = group('PACE'), row = make('div', null, 'cb-pace'), current = gw.effectivePace(state, movePace);
+        row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Movement pace');
+        const fixed = !canControl() || !!state.turn?.action || p?.species === 'robot' && p.robotKph != null;
+        for (const [value, text] of Object.entries(PACE_LABELS)) {
+            const b = flat(null);
+            b.append(make('span', value === 'maximum' ? 'Max' : text), make('small', `${+gw.movementLimit(p, value).toFixed(0)} m`));
+            b.dataset.pace = value; b.setAttribute('aria-pressed', String(value === current)); b.disabled = fixed;
+            b.title = p?.species === 'robot' && p.robotKph != null ? `Robot rated ${p.robotKph} kph; fixed speed allowance` : `${text} pace`;
+            b.onclick = () => { unfocus(); movePace = value; render(); };
+            row.append(b);
+        }
+        g.append(row);
+        return g;
+    }
+    function drawBar(states, ended, tired) {
+        const meeting = gw.meetingOptions(state), broke = meeting && campaign && (entry.domars ?? 100) < GIFT, bar = $('combatBar'), keys = loadCombatKeys(), parts = [];
+        bar.className = 'action-bar combat-controls cb';
+        if (ended) {
+            if (campaign) { const b = flat(state.status === 'defeat' ? 'Leave the field' : 'Return', 'cb-end'); b.dataset.action = 'leave'; b.title = 'Return to exploration (Enter)'; b.onclick = leave; parts.push(b); }
+            bar.replaceChildren(...parts);
+            if (!campaign) appendLabControls(bar, ended);
+            return;
+        }
+        if (meeting) {
+            const l = gw.combatLayout(states, { meeting: true }), g = group('MEET THEM'), row = make('div', null, 'cb-row');
+            for (const s of l.core) row.append(slotButton({ ...s, label: s.id === 'parley' ? 'Talk' : s.id === 'gift' ? 'Gift' : s.id === 'flee' ? 'Back away' : s.label }, keys, { note: MEET_NOTE[s.id] ?? '', broke }));
+            g.append(row);
+            bar.replaceChildren(g);
+            if (!campaign) appendLabControls(bar);
+            return;
+        }
+        const planMode = planning(), unit = planMode ? player()?.id : acting()?.id, opts = { plan: planMode, tired, broke, unit };
+        const l = gw.combatLayout(planMode ? ownActions() : states, { preferred: preferences(), layout: loadBarLayout(owner).slots });
+        if (campaign) parts.push(planMode ? planBox() : weaponBox(acting()));
+        const core = group('ACTIONS'), coreRow = make('div', null, 'cb-row');
+        for (const s of l.core) coreRow.append(slotButton(s, keys, opts));
+        core.append(coreRow); parts.push(core);
+        if (l.powers?.length) {
+            const sp = group('SPECIAL', 'cb-special'), second = l.special.filter(s => s.row === 2);
+            const shown = second.filter(s => s.id || s.key === menuSlot);
+            if (shown.length) { const r2 = make('div', null, 'cb-row cb-row--second'); for (const s of shown) r2.append(slotButton(s, keys, opts)); sp.append(r2); }
+            const r1 = make('div', null, 'cb-row');
+            for (const s of l.special.filter(s => s.row === 1)) r1.append(slotButton(s, keys, opts));
+            if (l.more.length) { const m = flat(`+${l.more.length} more`, 'cb-more'); m.setAttribute('aria-expanded', String(moreOpen)); m.title = 'Actions not on the bar'; m.onclick = () => { unfocus(); moreOpen = !moreOpen; menuSlot = null; render(); }; const head = make('div', null, 'cb-head'), [label, ...rest] = [...sp.children]; head.append(label, m); sp.replaceChildren(head, ...rest); }
+            sp.append(r1);
+            if (menuSlot) sp.append(slotMenu(l)); else if (moreOpen && l.more.length) sp.append(moreMenu(l, keys, opts));
+            parts.push(make('span', null, 'cb-divider'), sp);
+        }
+        if (!planMode) parts.push(paceGroup(acting()));
         // On another player's turn: who is acting, and after their 30 seconds (at once if they are away) a Skip.
-        const other = !ended && othersTurn();
+        const other = othersTurn();
         if (other) {
             const left = Math.max(0, Math.ceil(30 - (Date.now() - waitStart) / 1000)), away = !!state.party.away?.[other.memberId];
-            const b = make('button', away ? `Play for ${other.name}` : left > 0 ? `Skip in ${left} s` : `Skip ${other.name}'s turn`);
-            b.type = 'button'; b.dataset.action = 'skip'; b.dataset.icon = 'end'; b.disabled = !away && left > 0 || waiting;
+            const b = flat(away ? `Play for ${other.name}` : left > 0 ? `Skip in ${left} s` : `Skip ${other.name}'s turn`, 'cb-end');
+            b.dataset.action = 'skip'; b.disabled = !away && left > 0 || waiting;
             b.title = away ? `${other.name}'s player is away: their character attacks their target or holds.` : `${other.name}'s player has 30 seconds; then their character attacks their target or holds.`;
             b.onclick = () => { unfocus(); after(command({ type: 'skip' }), () => render()); };
-            buttons.push(b);
+            parts.push(b);
         }
-        if (sequenced() && !ended && !meeting && !(campaign && aiTurn())) { const a=states.find(s=>s.id==='rest'), b=make('button','Rest / wait'); b.type='button'; b.dataset.action='rest'; b.dataset.icon='rest'; b.disabled=!canControl()||!a?.enabled; b.title=a?.reason||'Rest this combatant'; b.onclick=()=>invoke('rest'); buttons.push(b); }
-        if (campaign) {
-            const b = make('button', ended ? 'Return' : 'Leave');
-            b.type = 'button';
-            b.dataset.icon = 'back';
-            b.dataset.action = 'leave';
-            b.title = ended ? 'Return to exploration (Enter)' : 'Leave the fight paused and return to the map';
-            b.onclick = leave;
-            buttons.push(b);
-        }
-        const bar = $('combatBar');
-        bar.className = `action-bar combat-controls${buttons.length > 8 ? ' compact' : ''}`;
-        bar.replaceChildren(...buttons);
-        if (!ended && !meeting) appendMovementControls(bar);
-        if (!campaign) appendLabControls(bar, ended);
-        else if (sequenced() && !ended) appendSequenceControls(bar);
-    }
-    function appendMovementControls(bar) {
-        const label=make('label','Movement pace','movement-pace'), picker=make('select');
-        picker.setAttribute('aria-label','Movement pace');
-        for(const [value,text] of Object.entries(PACE_LABELS)){const o=make('option',text);o.value=value;picker.append(o);}
-        picker.value=gw.effectivePace(state,movePace);picker.disabled=!canControl()||!!state.turn?.action||acting()?.species==='robot'&&acting().robotKph!=null;
-        if((acting()?.side==='left'||openStats())&&acting()?.species==='robot'&&acting().robotKph!=null)label.title=`Robot rated ${acting().robotKph} kph; fixed speed allowance`;
-        picker.onchange=()=>{movePace=picker.value;render();};
-        label.append(picker);bar.append(label);
+        if (sequenced() && !(campaign && aiTurn()) && !planMode) { const a = states.find(s => s.id === 'rest'), b = flat('Rest / wait', 'cb-small'); b.dataset.action = 'rest'; b.disabled = !canControl() || !a?.enabled; b.title = a?.reason || 'Rest this combatant'; b.onclick = () => invoke('rest'); parts.push(b); }
+        bar.replaceChildren(...parts);
+        if (!campaign) appendLabControls(bar);
+        else if (sequenced()) appendSequenceControls(bar);
+        // The small turn controls (rest, pause, take over, acting unit) stand in one column beside End turn.
+        const has = (c, k) => ` ${c.className ?? ''} `.includes(` ${k} `), small = [...bar.children].filter(c => has(c, 'cb-small') || has(c, 'lab-pass') && c.dataset?.action !== 'endTurn');
+        if (small.length) { const stack = make('div', null, 'cb-stack'); for (const c of small) { c.remove?.(); c.classList?.add?.('cb-flat', 'cb-small'); } stack.append(...small); const end = [...bar.children].find(c => c.dataset?.action === 'endTurn'); if (end && bar.insertBefore) bar.insertBefore(stack, end); else bar.append(stack); }
     }
     function startExploring() {
         if(!staged||exploring||campaign)return;
@@ -464,7 +603,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (!staged && !ended) appendSequenceControls(bar);
     }
     function appendSequenceControls(bar) {
-        const b=make('button',sequenced()?'End Turn':'Pass round','lab-pass'); b.type='button'; b.dataset.action='endTurn'; b.dataset.icon='end'; b.disabled=!canControl() || !!gw.meetingOptions(state); b.onclick=pass; bar.append(b);
+        const b=make('button',sequenced()?'End turn':'Pass round','lab-pass cb-flat cb-end cb-end--main'); b.type='button'; b.dataset.action='endTurn'; b.append(make('kbd','Space')); b.disabled=!canControl() || !!gw.meetingOptions(state); b.onclick=pass; bar.append(b);
         if (sequenced() && mode() !== 'manual') {
             const pause=make('button',paused?'Resume AI':'Pause AI','lab-pass'); pause.type='button'; pause.dataset.action='pauseAI'; pause.dataset.icon=paused?'resume':'stop'; pause.onclick=()=>{paused=!paused;render();}; bar.append(pause);
             if(aiTurn() && paused) { const step=make('button',state.turn?.action?'Next actor':'AI action','lab-pass'); step.type='button'; step.dataset.action='aiStep'; step.dataset.icon='end'; step.onclick=aiStep; bar.append(step); }
@@ -489,6 +628,18 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         renderTracker($('combatTracker'),state,{staged,targetId,selectedId:selection.id,inspect:id=>{if(Date.now()-trackerInspectedAt>450){lastTrackerClick=null;onInspect?.(id);}},canInspect,canTarget,hover:trackerHover,context:contextUnit,
             select:id=>{select(id);render();},place:id=>{const now=Date.now(),twice=lastTrackerClick?.id===id&&now-lastTrackerClick.time<450;lastTrackerClick=twice?null:{id,time:now};if(selection.id!==id)chooseUnit(id);else closeMenu();if(twice&&canInspect(id)){trackerInspectedAt=now;onInspect(id);}},pass,canPass:canControl()});
     }
+    function movedMeter(p, turn, left) {
+        const span = make('span', null, 'cb-moved'), meter = make('i'), fill = make('b'), total = (turn.moved ?? 0) + left;
+        fill.style.width = `${total ? Math.round(100 * (turn.moved ?? 0) / total) : 100}%`;
+        meter.append(fill);
+        span.append(make('em', PACE_LABELS[gw.effectivePace(state, movePace)]), meter, make('em', `${+(turn.moved ?? 0).toFixed(1)} m moved · ${left} m left`));
+        return span;
+    }
+    function meetingChip(meeting) {
+        const foes = state.actors.filter(a => a.side === 'right' && alive(a)), name = foes[0]?.name.replace(/ \d+$/, '') ?? 'Someone';
+        return [make('span', `${foes.length} ${name}${foes.length === 1 ? '' : 's'}`), make('span', meeting.result ? `Reaction: ${meeting.result.label}` : 'No blows yet', 'cb-reaction')];
+    }
+    function leaveButton() { const b = make('button', 'Leave fight', 'cb-leave'); b.type = 'button'; b.dataset.action = 'leave'; b.title = 'Leave the fight paused and return to the map'; b.onclick = () => { unfocus(); leave(); }; return b; }
     function render() {
         if (!state) return;
         closeMenu();
@@ -522,12 +673,14 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             pill.append(make('b', 'Auto-attack'), make('i', `${auto.id === 'throw' ? `Throw ${weaponName.toLowerCase()}` : auto.id === 'laser' ? 'Laser pistol' : weaponName} → ${marked.name}`), stop);
         }
         chip.replaceChildren(...[
-            make('span', ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : sequenced() ? `Round ${state.round} · ${p.name} · ${aiTurn()?'AI turn':turn.action?'Action chosen':'Acting'}${state.order.first==='simultaneous'?' · Simultaneous':''}` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`),
-            ended || !showActingStats ? null : make('span', `${PACE_LABELS[gw.effectivePace(state,movePace)]} · ${+(turn.moved??0).toFixed(1)} m moved · ${left} m left`),
+            make('span', ended ? `${RESULT[state.status] ?? state.status} · ${state.seconds} seconds` : meeting ? 'Meeting' : sequenced() ? `Round ${state.round} · ${p.name} · ${aiTurn()?'AI turn':turn.action?'Action chosen':'Acting'}${state.order.first==='simultaneous'?' · Simultaneous':''}` : `Round ${state.round} · ${state.order.first === 'left' ? 'You act first' : state.order.first === 'right' ? 'Creatures acted first' : 'Simultaneous'}`),
+            ended || meeting || !showActingStats ? null : movedMeter(p, turn, left),
             !ended && showActingStats && tired.factor ? make('span', `Fatigue −${tired.factor}: ${tired.blocked ? 'too tired to attack' : `weapon class ${tired.wc} → ${tired.wc - tired.factor}`}`) : null,
             !ended && gw.coverOf(state, p) ? make('span', `In ${gw.coverOf(state, p).label}: AC +${gw.coverOf(state, p).ac} from a distance, ${gw.coverOf(state, p).hit} to hit`, 'cover-note') : null,
             pill,
-            make('span', ended ? 'Enter: leave' : sequenced() ? (marked && !turn.action ? `Space: ${swingReady ? 'attack, then end turn' : 'end turn (attack follows in range)'} · Esc: stop` : 'Space: End Turn') : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
+            ...(meeting && !ended ? meetingChip(meeting) : []),
+            make('span', ended ? 'Enter: leave' : meeting ? 'Keys 1–4 choose' : sequenced() ? (marked && !turn.action ? `Space: ${swingReady ? 'attack, then end turn' : 'end turn (attack follows in range)'} · Esc: stop` : 'Space: End Turn') : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
+            campaign && !ended ? leaveButton() : null,
         ].filter(Boolean));
         showResult(ended);
         const error = states.find(a => a.id === 'attack')?.reason ?? '';
@@ -541,6 +694,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             : error ? `${error}. Move into range or choose another action.` : 'Press 1 to attack. After that the attack repeats each round you pass with Space.');
         while (printed < state.log.length) { const card = state.cards?.find(c => c.at === printed && c.end > c.at); if (card) { addCard(card); printed = card.end; } else addEvent(state.log[printed++]); }
         keepAim(); if (!mounting) onChange?.(state, selection.id, targetId);
+        carryOutPlan();
         scheduleAI();
     }
     function onClick(e) {
@@ -568,9 +722,10 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         if (staged) { if (k === 't' || k === 'tab' && !focus) { cycleTarget(k === 't'); return done(); } if (k === 'escape') { chooseUnit(null); return done(); } if(isMovementKey(e)){step(e,requestedPace(e,movePace));return done();} return false; }
         if (state.status !== 'active') { if (k === 'enter' && !focus) { leave(); return done(); } return false; }
         if (isMovementKey(e)) { step(e,requestedPace(e,movePace)); return done(); }
-        if (/^[0-9]$/.test(k)) { const b = [...$('combatBar').children].find(b => b.dataset.key === k); if (b && !b.disabled) b.onclick(); return done(); }
+        const slotKey = slotForEvent(e);
+        if (slotKey) { const b = barButtons().find(b => b.dataset.key === slotKey); if (b && !b.disabled && b.getAttribute?.('aria-disabled') !== 'true') b.onclick(); return done(); }
         if (k === ' ') { if (focus && !focus.closest?.('#board')) return false; pass(); return done(); }
-        if (k === 'escape') { if (auto) auto=null; else selection.select(null); render(); return done(); }
+        if (k === 'escape') { if (menuSlot || moreOpen) { menuSlot = null; moreOpen = false; } else if (planned) planned = null; else if (auto) auto=null; else selection.select(null); render(); return done(); }
         if (k === 't' || k === 'tab' && !focus) {
             cycleTarget(k === 't');
             return done();

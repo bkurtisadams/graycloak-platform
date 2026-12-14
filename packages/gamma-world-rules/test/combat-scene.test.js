@@ -45,7 +45,8 @@ function drag(make,id,x,y, modifiers={}) {
     const old=document.elementFromPoint;document.elementFromPoint=()=>board.children.find(c=>+c.dataset.x===x&&+c.dataset.y===y);
     try {vp.dispatchEvent(event('pointerdown',+from.dataset.x,+from.dataset.y,from));vp.dispatchEvent(event('pointermove',x,y,document.elementFromPoint()));vp.dispatchEvent(event('pointerup',x,y,document.elementFromPoint()));} finally {document.elementFromPoint=old;}
 }
-const slot = (make, action) => make('combatBar').children.find(b => b.dataset.action === action);
+const walk = function* (n) { for (const c of n?.children ?? []) { yield c; yield* walk(c); } };
+const slot = (make, action) => [...walk(make('combatBar')), ...walk(make('turnChip'))].find(b => b.dataset.action === action);
 
 test('combat scene draws on the shared board with no End Turn button; Space passes the round', async () => {
     const t = await fight('long-sword', { creature: 'podog', count: 1 });
@@ -58,7 +59,7 @@ test('combat scene draws on the shared board with no End Turn button; Space pass
         assert.equal(scene.getState().actors[1].creatureKey, 'podog');
         assert.ok(t.readCampaign().characters[t.id].encounter);
         assert.equal(t.readCampaign().characters[t.id].pendingEncounter, null);
-        assert.ok(!t.make('combatBar').children.some(b => /end turn/i.test(b.textContent)));
+        assert.ok(![...walk(t.make('combatBar'))].some(b => b.dataset.action === 'endTurn'));
         assert.ok(slot(t.make, 'leave'));
         assert.equal(slot(t.make, 'leave').dataset.key, undefined, 'Leave takes no number, so it cannot move one');
         if (gw.meetingOptions(scene.getState())) slot(t.make, 'attack').onclick();
@@ -133,7 +134,7 @@ test('combat bar: every action keeps its key; a slot that cannot be used stays i
     const meet = gw.combatBar(gw.combatActions(gw.beginInteractive(gw.createEncounter(ch, { creature: 'badder', count: 1, meeting: true, surprisePossible: false }), { rng: () => .5 })), { meeting: true });
     assert.equal(keys(meet).startsWith('1:attack'), true);
     const powers = gw.combatBar([...gw.combatActions(s, s.actors[1].id), ...['mental-1', 'physical-7', 'plant-8', 'plant-14', 'mental-9'].map(id => ({ id, label: id, visible: true, enabled: id !== 'physical-7', reason: id === 'physical-7' ? 'Power recovering' : '' }))], { preferred: ['plant-8'] });
-    assert.equal(keys(powers.slice(6)), '7:plant-8 8:mental-1 9:physical-7 0:plant-14 :mental-9 :knockout', 'the knock-out blow and the rouse / tie-up choices come after the powers');
+    assert.equal(keys(powers.slice(6)), '7:plant-8 8:mental-1 9:physical-7 0:plant-14 :mental-9 :knockout', 'the knock-out blow and the rouse / tie-up choices come after the powers; past 0 they wait under More');
     assert.deepEqual([powers[8].enabled, powers[8].reason], [false, 'Power recovering']);
 });
 
@@ -509,10 +510,10 @@ test('lab attack button uses the active creature, not the survivor, and waits fo
         const free=t.make('board').children.find(c=>!c.dataset.actor&&!c.className.includes('wall')&&Math.abs(+c.dataset.x-player.x)+Math.abs(+c.dataset.y-player.y)===1);
         assert.ok(free);drag(t.make,'npc-1',+free.dataset.x,+free.dataset.y);scene.beginStaged();
         assert.equal(scene.getState().sequence.activeId,'npc-1');assert.equal(scene.selectedId(),'npc-1');
-        scene.targetUnit('player');assert.equal(scene.targetId(),'player');assert.equal(slot(t.make,'attack').disabled,false);
+        scene.targetUnit('player');assert.equal(scene.targetId(),'player');assert.notEqual(slot(t.make,'attack').getAttribute('aria-disabled'),'true');
         slot(t.make,'attack').onclick();
         assert.equal(scene.getState().turn.action,'natural');assert.equal(scene.getState().sequence.activeId,'npc-1');assert.equal(scene.getState().seconds,0);
-        assert.match(t.make('turnChip').textContent,/Action chosen/);assert.equal(slot(t.make,'attack').disabled,true);
+        assert.match(t.make('turnChip').textContent,/Action chosen/);assert.equal(slot(t.make,'attack').getAttribute('aria-disabled'),'true');
         slot(t.make,'endTurn').onclick();assert.equal(scene.getState().sequence.activeId,'player');assert.equal(scene.selectedId(),'player');
         scene.dispose();
     } finally {t.restore();}

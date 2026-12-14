@@ -3,6 +3,7 @@ import { quest, findItem, mapItem, artifactItems, consume, countOf } from './ite
 import { specialEncounter, allianceEncounter } from '../packages/gamma-world-rules/content/specials.js';
 import { ALLIANCES } from '../packages/gamma-world-rules/content/alliances.js';
 import { allianceDailyCheck } from '../packages/gamma-world-rules/content/territory.js';
+import { keyLabel, loadCombatKeys } from './combat-keys.js';
 import {sightCells,rememberSight,discoveryState,isRevealed,senseHints,discoveryJournal,knownCells as knownExplorationCells,hazardStep,radiationAt} from './discovery.js';
 import { createGameFeed, classify } from './game-log.js';
 import { assignFixedSlots } from './action-slots.js';
@@ -1169,8 +1170,8 @@ catch (e) {
 } }
 // The character sheet: one movable window, four tabs. C, P and I open it at a tab; the same key closes it. It never stops travel.
 function barSlot(id) {
-    const b = combat ? [...$('combatBar').children].find(x => x.dataset.action === id) : [...$('worldPowers').children].find(x => x.dataset.action === id);
-    return b ? { key: b.dataset.key ?? '', enabled: !b.disabled, reason: b.disabled ? b.title : '', click: () => b.click() } : null;
+    const b = combat ? $('combatBar').querySelector(`[data-action="${id}"]`) : [...$('worldPowers').children].find(x => x.dataset.action === id);
+    return b ? { key: combat && b.dataset.key ? keyLabel(loadCombatKeys()[b.dataset.key]) : b.dataset.key ?? '', enabled: !b.disabled && b.getAttribute('aria-disabled') !== 'true', reason: b.disabled || b.getAttribute('aria-disabled') === 'true' ? b.title : '', click: () => b.click() } : null;
 }
 $('sheetBtn').onclick = () => sheet.toggle('sheet');
 $('mutBtn').onclick = () => sheet.toggle('mutations');

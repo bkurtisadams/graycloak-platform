@@ -58,6 +58,7 @@ function removeCharacter(st, idx, id) {
     st.remove(keys.character(id));
     st.remove(FEED_PREFIX + id);
     st.remove(`graycloak.gw.aim.${id}`);
+    st.remove(`graycloak.gw.bar.${id}`);
     idx.characters = idx.characters.filter(x => x !== id);
 }
 export function readCampaign(storage = localStorage) {

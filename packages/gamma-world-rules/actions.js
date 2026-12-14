@@ -64,15 +64,31 @@ export function powerSlots(actions, preferred = []) { const powers = actions.fil
 // The combat bar: every action keeps its key for the whole fight. A slot that cannot be used stays in place, greyed, with the reason.
 const BAR = [['1', 'attack', 'Attack'], ['2', 'throw', 'Throw'], ['3', 'bind', 'Bind'], ['4', 'antidote', 'Antidote'], ['5', 'parley', 'Parley'], ['6', 'flee', 'Withdraw']];
 const MEETING_BAR = [['1', 'attack', 'Attack'], ['2', 'parley', 'Talk'], ['3', 'gift', 'Gift'], ['4', 'flee', 'Back away']];
-const POWER_KEYS = ['7', '8', '9', '0'];
+export const SPECIAL_SLOTS = Object.freeze(['7', '8', '9', '0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's0']);
 const IDLE = { attack: 'No weapon in hand', throw: 'Nothing in hand to throw', bind: 'No bleeding wound to bind', antidote: 'Not poisoned, or no antidote carried', parley: 'No parley is possible now' };
-export function combatBar(actions, { preferred = [], meeting = false } = {}) {
+export function combatBar(actions, options = {}) {
+    const l = combatLayout(actions, options);
+    return [...l.core, ...l.special.filter(s => s.id), ...l.more];
+}
+// The bar in its parts: core actions on 1-6; the special slots (7-0 and the second row) holding mutations and other
+// actions, placed by the player's layout ({ slot: actionId, or null for a slot kept empty }) or filled in order; and
+// what did not fit (`more`, without a key).
+export function combatLayout(actions, { preferred = [], meeting = false, layout = null } = {}) {
     const by = id => actions.find(a => a.id === id);
     const slot = (key, id, label, a) => ({ key, id: a?.id ?? id, label, action: a?.visible ? a : null, enabled: !!a?.visible && a.enabled, reason: a?.visible ? a.reason : IDLE[id] ?? 'Not available' });
     if (meeting)
-        return MEETING_BAR.map(([key, id, label]) => slot(key, id, label, by(id))).filter(s => s.action);
+        return { core: MEETING_BAR.map(([key, id, label]) => slot(key, id, label, by(id))).filter(s => s.action), special: [], more: [] };
     const doses = actions.filter(a => a.id.startsWith('antidote-') && a.visible), dose = doses.find(a => a.enabled) ?? doses[0];
     const core = BAR.map(([key, id, label]) => id === 'antidote' ? slot(key, id, dose ? dose.label.replace(/ \(.*$/, '') : label, dose) : slot(key, id, label, by(id)));
-    const powers = powerSlots(actions, preferred).filter(a => !a.id.startsWith('antidote-')).map((a, i) => slot(POWER_KEYS[i] ?? '', a.id, a.label, a));
-    return [...core, ...powers];
+    const powers = powerSlots(actions, preferred).filter(a => !a.id.startsWith('antidote-')), placed = new Map(), used = new Set();
+    for (const key of SPECIAL_SLOTS) {
+        const want = layout?.[key];
+        if (want === null) placed.set(key, null);
+        else if (want && !used.has(want) && powers.some(a => a.id === want)) { placed.set(key, want); used.add(want); }
+    }
+    const rest = powers.filter(a => !used.has(a.id));
+    // Only the first row fills itself; the second row holds what the player put there.
+    for (const key of SPECIAL_SLOTS.filter(k => !k.startsWith('s'))) if (!placed.has(key) && rest.length) placed.set(key, rest.shift().id);
+    const special = SPECIAL_SLOTS.map(key => { const a = powers.find(p => p.id === placed.get(key)); return a ? { ...slot(key, a.id, a.label, a), row: key.startsWith('s') ? 2 : 1 } : { key, id: null, label: '', action: null, enabled: false, reason: 'Empty slot', row: key.startsWith('s') ? 2 : 1 }; });
+    return { core, special, more: rest.map(a => slot('', a.id, a.label, a)), powers: powers.map(a => ({ id: a.id, label: a.label })) };
 }

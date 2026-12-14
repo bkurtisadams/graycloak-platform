@@ -1,0 +1,100 @@
+/* The combat bar (v0.6.84, approved mockup 13 Dec 2026). Loaded after game-ui.css; #combatBar outranks the generic
+   .action-bar button rules. */
+#combatBar.cb { display: flex; align-items: flex-end; justify-content: center; gap: 8px; padding: 8px 10px 10px; border-radius: var(--gw-r-xl); background: var(--gw-hud); border: 1px solid var(--gw-line-mid); flex-wrap: wrap; width: max-content; max-width: calc(100% - 40px); overflow: visible; }
+#combatBar .cb-group { position: relative; display: flex; flex-direction: column; gap: 4px; }
+#combatBar .cb-label { font-size: 10px; letter-spacing: var(--gw-caps); color: var(--gw-muted); line-height: 1; }
+#combatBar .cb-special > .cb-label { color: var(--gw-mutation); }
+#combatBar .cb-row { display: flex; gap: 4px; }
+#combatBar .cb-divider { width: 1px; align-self: stretch; background: var(--gw-line-soft); }
+#combatBar button::after { content: none; }
+#combatBar .cb-flat::before { content: none; }
+
+#combatBar .cb-slot { position: relative; width: 60px; min-width: 60px; height: 64px; min-height: 64px; padding: 11px 2px 3px; border-radius: var(--gw-r-md); border: 1px solid var(--gw-line); background: #2c3a2d; color: var(--gw-text); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; line-height: 1.1; overflow: visible; opacity: 1; }
+#combatBar .cb-slot::before { width: 22px; height: 22px; flex: none; color: #e2d4a5; }
+#combatBar .cb-special .cb-slot:not(.cb-slot--empty) { border-color: #2f6b5e; background: #1c332e; }
+#combatBar .cb-special .cb-slot::before { color: var(--gw-mutation); }
+#combatBar .cb-slot--wide { width: 96px; min-width: 96px; padding-top: 8px; gap: 2px; }
+#combatBar .cb-slot--wide .cb-name { font-size: 12px; }
+#combatBar .cb-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
+#combatBar .cb-note { font-size: 10px; font-weight: 500; color: var(--gw-muted); }
+#combatBar .cb-key { position: absolute; left: 5px; top: 3px; font-size: 10px; font-weight: 600; color: var(--gw-muted); }
+#combatBar .cb-tag { position: absolute; right: 3px; top: 3px; padding: 0 3px; border-radius: 3px; background: var(--gw-gold); color: #2a2210; font-size: 8.5px; font-weight: 700; }
+#combatBar .cb-badge { position: absolute; right: 3px; top: 3px; padding: 0 4px; border-radius: var(--gw-r-pill); border: 1px solid #2f6b5e; background: var(--gw-track); color: var(--gw-mutation); font-size: 8.5px; font-weight: 600; }
+#combatBar .cb-slot:hover:not([aria-disabled="true"]) { border-color: var(--gw-gold); }
+#combatBar .cb-slot[aria-disabled="true"] { cursor: default; }
+#combatBar .cb-slot[aria-pressed="true"] { border: 2px solid var(--gw-gold); background: var(--gw-gold-bg); color: var(--gw-gold-hi); box-shadow: 0 0 0 2px #e6c16833; }
+#combatBar .cb-slot[aria-pressed="true"]::before { color: var(--gw-gold-hi); }
+#combatBar .cb-slot.dim { border-style: dashed; border-color: var(--gw-line-soft); background: #1a241b; color: var(--gw-dim); opacity: 1; }
+#combatBar .cb-slot.dim::before { color: var(--gw-dim); }
+#combatBar .cb-slot[aria-disabled="true"]:not(.dim) { opacity: .55; }
+#combatBar .cb-slot--empty { border-style: dashed; border-color: var(--gw-line-soft); background: transparent; color: var(--gw-dim); }
+#combatBar .cb-slot--empty::before { content: none; }
+#combatBar .cb-slot--plan:not([aria-disabled="true"]) { border-style: solid; }
+#combatBar .cb-row--second .cb-slot { height: 48px; min-height: 48px; padding-top: 12px; }
+#combatBar .cb-row--second .cb-slot::before { width: 16px; height: 16px; }
+/* The reason a slot cannot be used, on hover. */
+#combatBar .cb-slot[data-reason]:hover::after { content: attr(data-reason); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: 180px; padding: 6px 8px; border-radius: var(--gw-r-md); border: 1px solid var(--gw-line); background: var(--gw-tip-bg); color: var(--gw-text); font-size: 11px; font-weight: 500; line-height: 1.35; white-space: normal; text-align: left; box-shadow: var(--gw-shadow-hud); z-index: 2; pointer-events: none; }
+
+#combatBar .cb-weapon { width: 132px; }
+#combatBar .cb-card { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--gw-r-md); border: 1px solid var(--gw-line); background: var(--gw-raised); }
+#combatBar .cb-card::before { width: 20px; height: 20px; flex: none; color: #e2d4a5; }
+#combatBar .cb-plan .cb-card { border-color: var(--gw-gold); background: #2a2614; }
+#combatBar .cb-plan .cb-card::before { content: none; }
+#combatBar .cb-card__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+#combatBar .cb-card__text strong { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#combatBar .cb-plan .cb-card__text strong { color: var(--gw-gold-hi); }
+#combatBar .cb-card__text small { font-size: 10.5px; color: var(--gw-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+#combatBar .cb-flat { width: auto; min-width: 0; height: auto; min-height: 0; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: var(--gw-r-md); border: 1px solid var(--gw-line); background: var(--gw-raised); color: var(--gw-text); font-size: 11.5px; font-weight: 600; line-height: 1.15; opacity: 1; overflow: visible; }
+#combatBar .cb-flat:disabled { opacity: .5; }
+#combatBar .cb-auto { height: 20px; border-radius: var(--gw-r-pill); font-size: 10.5px; }
+#combatBar .cb-auto[aria-pressed="true"] { border-color: var(--gw-gold); background: var(--gw-gold-bg); color: var(--gw-gold-hi); }
+#combatBar .cb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 10px; }
+#combatBar .cb-more { height: 18px; margin-top: -4px; padding: 0 7px; border-radius: var(--gw-r-pill); border-style: dashed; color: var(--gw-mutation); font-size: 10px; }
+#combatBar .cb-end { height: 64px; min-width: 76px; flex-direction: column; gap: 5px; white-space: normal; text-align: center; }
+#combatBar .cb-end--main:not(:disabled) { border-color: #d9c182; background: #4a4226; color: #f3e7c2; }
+#combatBar kbd { font-family: var(--gw-mono); font-size: 10px; font-weight: 500; padding: 1px 5px; border: 1px solid var(--gw-line); border-radius: var(--gw-r-sm); background: var(--gw-inset); color: var(--gw-text); }
+
+#combatBar .cb-pace { display: flex; height: 64px; border: 1px solid var(--gw-line); border-radius: var(--gw-r-md); overflow: hidden; }
+#combatBar .cb-pace .cb-flat { width: 44px; height: 100%; padding: 0; flex-direction: column; gap: 2px; border: 0; border-radius: 0; }
+#combatBar .cb-pace .cb-flat + .cb-flat { border-left: 1px solid var(--gw-line-soft); }
+#combatBar .cb-pace small { font-size: 9.5px; font-weight: 500; color: var(--gw-muted); }
+#combatBar .cb-pace .cb-flat[aria-pressed="true"] { background: var(--gw-gold-bg); color: var(--gw-gold-hi); }
+#combatBar .cb-pace .cb-flat[aria-pressed="true"] small { color: var(--gw-gold); }
+
+#combatBar .cb-menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 3; display: flex; flex-direction: column; gap: 3px; min-width: 190px; max-height: min(440px, 60vh); overflow-y: auto; padding: 8px; border-radius: var(--gw-r-lg); border: 1px solid var(--gw-line); background: var(--gw-hud-solid); box-shadow: var(--gw-shadow-win); }
+#combatBar .cb-menu strong { font-size: 11px; letter-spacing: var(--gw-caps); color: var(--gw-gold-title); text-transform: uppercase; padding: 0 2px 3px; }
+#combatBar .cb-menu small { font-size: 10.5px; color: var(--gw-muted); padding-top: 3px; }
+#combatBar .cb-menu hr { width: 100%; border: 0; border-top: 1px solid var(--gw-line-soft); margin: 3px 0; }
+#combatBar .cb-menu .cb-flat { justify-content: flex-start; height: 30px; width: 100%; margin: 0; text-align: left; }
+#combatBar.cb:has(.cb-menu) { z-index: 12; }
+#combatBar .cb-menu .cb-flat[aria-pressed="true"] { border-color: var(--gw-gold); color: var(--gw-gold-hi); }
+
+#combatBar .cb-stack { display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; }
+#combatBar .cb-small { height: 30px; min-width: 84px; padding: 0 8px; font-size: 11px; white-space: nowrap; }
+#combatBar .cb-stack .cb-small:only-child { height: 64px; }
+#combatBar .cb-menu__row { display: flex; gap: 4px; }
+#combatBar .cb-menu__row .cb-flat:first-child { flex: 1; min-height: 30px; height: auto; padding: 4px 8px; }
+#combatBar .cb-menu__row .cb-flat + .cb-flat { width: auto; flex: none; }
+
+/* The lab's extra controls sit in the same bar. */
+#combatBar .lab-weapon { align-self: center; }
+
+/* The round strip above the bar. */
+#turnChip .cb-moved { display: inline-flex; align-items: center; gap: 8px; color: var(--gw-muted); }
+#turnChip .cb-moved em { font-style: normal; }
+#turnChip .cb-moved i { display: block; width: 110px; height: 8px; border-radius: var(--gw-r-pill); background: var(--gw-track); border: 1px solid var(--gw-line-soft); overflow: hidden; }
+#turnChip .cb-moved b { display: block; height: 100%; background: var(--gw-gold); }
+#turnChip .cb-reaction { padding: 1px 8px; border-radius: var(--gw-r-pill); border: 1px solid var(--gw-warn); color: var(--gw-warn) !important; }
+#turnChip { width: max-content; flex-wrap: nowrap; max-width: calc(100% - 40px); align-items: center; }
+#turnChip .cb-leave { min-height: 0; min-width: 0; width: auto; line-height: 1; font: inherit; font-size: 11.5px; font-weight: 600; height: 24px; padding: 0 10px; border-radius: var(--gw-r-md); border: 1px solid var(--gw-line); background: transparent; color: var(--gw-muted); cursor: pointer; }
+#turnChip .cb-leave:hover { border-color: var(--gw-gold); color: var(--gw-gold-hi); }
+
+/* Controls window: the combat keys. */
+.movement-settings { max-height: calc(100vh - 40px); overflow-y: auto; }
+.movement-settings .combat-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; }
+.movement-settings .combat-keys input { width: 100%; text-align: center; cursor: pointer; }
+
+/* The map tools and the scale stay clear of the taller bar. */
+.play-page .stage:has(#combatBar.cb:not([hidden])) .map-tools,
+.play-page .stage:has(#combatBar.cb:not([hidden])) .scale-bar { bottom: 118px; }
