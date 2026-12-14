@@ -290,6 +290,46 @@ async def held_charger_loses_the_charge(p):
 
 
 @scenario
+async def your_charge_lands_when_you_arrive(p):
+    """Your own charge from afar is still closing at your segment and strikes in the segment you arrive."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate("""()=>{F0.x=tok.x-14*(2/3);F0.y=tok.y;F0.hp=F0.hpMax=999;const g=grp(F0.gid);if(g)g.leash=0;
+      CB.seg=1;CB.oi=0;CB.order=[{seg:1,pc:true},{seg:7,foes:[F0]}];CB.moved=0;CB.lastCharge=-99;CB.after=null;CB.phase='pc';FEED.log=[];
+      const m=attackMode(F0);pcAttack(F0);return {m,c:!!CB.pcCharge,order:CB.order.map(o=>o.seg+(o.pcArrive?'a':o.pc?'p':'f'))};}""")
+    assert r['m'] == 'charge' and r['c'], r
+    assert len(r['order']) == 3 and r['order'][1].endswith('a') and int(r['order'][1][:-1]) > 1, r
+    await pg.wait_for_timeout(1500)
+    assert not await pg.evaluate("()=>canReach(ME0,F0)"), 'you reached the foe at your own segment'
+    await pg.evaluate("()=>{CB.oi=1;FEED.log=[];pcArrive(()=>{window.__arr=1;});}")
+    await pg.wait_for_timeout(2500)
+    assert await pg.evaluate("()=>canReach(ME0,F0)&&window.__arr===1"), 'never arrived'
+    assert any('charges' in x for x in await pg.evaluate(LOG)), await pg.evaluate(LOG)
+    await b.close(); return errs
+
+
+@scenario
+async def henchman_charge_lands_when_he_arrives(p):
+    """A henchman's charge from afar is still closing at his segment and strikes in the segment he arrives."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 30, 'w': 0, 'ally': 6})
+    await pg.evaluate(AL_SWORD)
+    r = await pg.evaluate("""()=>{F0.x=AL.x-14*(2/3);F0.y=AL.y;F0.hp=F0.hpMax=999;const g=grp(F0.gid);if(g)g.leash=0;AL.stay=false;
+      CB.seg=1;CB.oi=0;CB.order=[{seg:1,allies:true,list:[AL]},{seg:7,foes:[F0]}];AL.lastCharge=-99;FEED.log=[];
+      CB.hturn={a:AL,surprise:false,done:()=>{window.__hd=1;},moved:0};CB.phase='hench';
+      const m=henchMode(AL,F0);henchAttack(F0);return {m,c:!!(CB.aCharge&&CB.aCharge.get(AL)),order:CB.order.map(o=>o.seg+(o.aArrive?'a':o.allies?'h':'f'))};}""")
+    assert r['m'] == 'charge' and r['c'], r
+    assert len(r['order']) == 3 and r['order'][1].endswith('a'), r
+    await pg.wait_for_timeout(1500)
+    assert await pg.evaluate("()=>window.__hd===1&&!canReach(AL,F0)"), 'reached the foe at his own segment'
+    await pg.evaluate("()=>{CB.oi=1;FEED.log=[];allyArrive(AL,()=>{window.__arr=1;});}")
+    await pg.wait_for_timeout(2500)
+    assert await pg.evaluate("()=>canReach(AL,F0)&&window.__arr===1"), 'never arrived'
+    assert any('charges and hits' in x or 'misses' in x or 'Al ' in x for x in await pg.evaluate(LOG)), await pg.evaluate(LOG)
+    await b.close(); return errs
+
+
+@scenario
 async def every_scene_loads_from_the_registry(p):
     """Hommlet, the moathouse and the abbey load, with their levels and places."""
     b, pg, errs = await fresh(p, SW)
