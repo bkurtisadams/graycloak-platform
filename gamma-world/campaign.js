@@ -1,6 +1,6 @@
 // Local campaign persistence, split into records ready for a server (save-store.js). No server authority yet.
 import { startOf, FIRST_SCENE, addMinutes, hasScene, getScene } from './scenes.js';
-import { keys, store, splitEntry, joinEntry, ownerOf, LEGACY_KEY } from './save-store.js';
+import { keys, store, splitEntry, joinEntry, ownerOf, LEGACY_KEY, FEED_PREFIX } from './save-store.js';
 import { withItemIds, readiedArtifactIndex } from './items.js';
 import { thresholdsCrossed, rollExperienceBonus, radiationMutation, artifactModifier, itemQty, helplessOf } from '../packages/gamma-world-rules/index.js';
 // Saves are kept as separate records (save-store.js, schema 2): character, fight, facility instances and the shared
@@ -56,6 +56,8 @@ function removeCharacter(st, idx, id) {
     delete idx.instances[owner];
     st.remove(keys.fight(owner));
     st.remove(keys.character(id));
+    st.remove(FEED_PREFIX + id);
+    st.remove(`graycloak.gw.aim.${id}`);
     idx.characters = idx.characters.filter(x => x !== id);
 }
 export function readCampaign(storage = localStorage) {

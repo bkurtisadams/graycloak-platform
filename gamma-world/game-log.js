@@ -21,7 +21,7 @@ function feedOf() {
 function toBottom() { const feed = feedOf(); if (feed && follow) feed.scrollTop = feed.scrollHeight; keep(); }
 // The feed is kept per character in this browser (v0.6.71), so a reload does not wipe it: the last 150 lines, as
 // drawn (text was set as text, so the saved markup holds no markup of its own). Choices are never kept.
-const FEED_KEY = id => `graycloak.gw.feed.${id}`;
+const FEED_KEY = id => `graycloak.gw.feed.${id}`, FEED_CHARS = 200000;
 let keepTimer = null;
 function keep() {
     if (keepTimer || typeof setTimeout !== 'function') return;
@@ -29,7 +29,15 @@ function keep() {
         keepTimer = null;
         const id = currentEntry()?.id, feed = $('messages');
         if (!id || !feed) return;
-        try { localStorage.setItem(FEED_KEY(id), JSON.stringify([...feed.children].filter(n => !n.classList.contains('choices')).slice(-150).map(n => n.outerHTML))); } catch { /* storage full or unavailable */ }
+        const lines = [];
+        let size = 0;
+        for (const n of [...feed.children].reverse()) {
+            if (n.classList.contains('choices')) continue;
+            size += n.outerHTML.length;
+            if (lines.length >= 150 || size > FEED_CHARS) break;
+            lines.unshift(n.outerHTML);
+        }
+        try { localStorage.setItem(FEED_KEY(id), JSON.stringify(lines)); } catch { try { localStorage.removeItem(FEED_KEY(id)); } catch { /* storage unavailable */ } }
     }, 400);
 }
 // Puts back a character's saved feed; returns how many lines came back.

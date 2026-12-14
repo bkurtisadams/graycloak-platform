@@ -19,12 +19,29 @@ export const keys = {
     character: id => `${PREFIX}.character.${id}`, fight: owner => `${PREFIX}.fight.${owner}`, instance: (owner, scene) => `${PREFIX}.instance.${owner}.${scene}`,
 };
 export const ownerOf = entry => entry.partyId ?? entry.id;
+const full = e => isQuota(e) ? Error('Browser storage for this site is full, so this was not saved. Delete characters you no longer play.') : e;
 
+export const FEED_PREFIX = 'graycloak.gw.feed.';
+const isQuota = e => e?.name === 'QuotaExceededError' || e?.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e?.code === 22 || e?.code === 1014;
+// When the browser's storage is full: drop what play can do without (saved chat feeds, the local chat, and the
+// schema-1 save kept as a backup once schema 2 exists). The open feed is written again from the screen.
+export function freeSpace(storage) {
+    if (typeof storage.length !== 'number' || typeof storage.key !== 'function' || typeof storage.removeItem !== 'function') return false;
+    const all = [];
+    for (let i = 0; i < storage.length; i++) all.push(storage.key(i));
+    const spare = all.filter(k => k && (k.startsWith(FEED_PREFIX) || k === 'graycloak.gw.chat.local' || (k === LEGACY_KEY && all.includes(keys.index))));
+    for (const k of spare) storage.removeItem(k);
+    return spare.length > 0;
+}
 // Storage: anything with getItem/setItem (localStorage, or a Map in tests). An empty string is a removed record.
 export function store(storage) {
     return {
         get(key) { const raw = storage.getItem(key); if (!raw) return null; return JSON.parse(raw); },
-        put(key, value) { storage.setItem(key, JSON.stringify(value)); },
+        put(key, value) {
+            const raw = JSON.stringify(value);
+            try { storage.setItem(key, raw); return; } catch (e) { if (!isQuota(e) || !freeSpace(storage)) throw full(e); }
+            try { storage.setItem(key, raw); } catch (e) { throw full(e); }
+        },
         remove(key) { if (storage.removeItem) storage.removeItem(key); else storage.setItem(key, ''); },
     };
 }
