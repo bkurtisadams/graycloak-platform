@@ -364,6 +364,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.70.1: a charge still closing stands where it has got to by each segment (a tenth of its doubled move a segment), so
+//          a spell or a shot landing before it arrives finds it there; a charger slain in the very segment it arrives still
+//          lands its blow, as in any tied segment (1.6.1.3).
 // v0.70.0: your charges and your henchmen's take time the same way (1.6.1.3): still closing at your segment, the blow
 //          lands in the segment you arrive, and a foe gone or out of reach by then spends the charge. The rail shows it.
 // v0.69.0: charges take time (1.6.1.3): movement runs from segment 1 at a tenth of the round's per segment, so a charging
@@ -805,7 +808,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.70.0';
+window.GCC_VERSION='adnd-game v0.70.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2598,7 +2601,7 @@ const segOfW=w=>CB&&CB.segOf&&CB.segOf.has(w)?CB.segOf.get(w):(CB&&CB.init?CB.in
 function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
-  const st=CB.order[i];resolvePending((st.pc||st.allies)&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);
+  const st=CB.order[i];resolvePending((st.pc||st.allies)&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);advanceChargers(st.seg);
   if(st.pcArrive){pcArrive(()=>runOrder(i+1));return;}
   if(st.aArrive){allyArrive(st.aArrive,()=>{hud();draw();setTimeout(()=>runOrder(i+1),320);});return;}
   if(st.arrive){const f=st.arrive;CB.foeNow=f;foeArrive(f);hud();draw();setTimeout(()=>{if(!CB)return;CB.foeNow=null;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},420);return;}
@@ -2789,6 +2792,17 @@ const seePlans=()=>isGM()&&!!gmFlags().plans;
 // segment a charge of n spaces arrives in, for a round's move of full spaces (charging at double), and where to put its step
 const chargeArrives=(n,full)=>Math.ceil(n/(full*2/10)-1e-9);
 function chargeStep(o){let j=CB.order.length;for(let ix=CB.oi+1;ix<CB.order.length;ix++)if(CB.order[ix].seg>o.seg){j=ix;break;}CB.order.splice(j,0,o);}
+// a charge still closing stands where a tenth of its doubled move a segment has brought it, so a spell or a shot that
+// lands in between finds it there
+function chargeAdvance(c,seg,put){const want=Math.min(c.n-1,Math.floor(seg*c.per));if(want<=c.moved)return;
+  const k=uncrowd(c.route,want,c.probe);if(k<=c.moved)return;put(c.route[k-1]);c.moved=k;}
+function advanceChargers(seg){
+  if(!CB||CB.inSurprise)return;let any=false;
+  CB.foes.forEach(f=>{const c=f.charging;if(c&&alive(f)&&!helpless(f)&&!stuck(f)&&!f.prone)chargeAdvance(c,seg,x=>{f.x=cc(x[0]);f.y=cc(x[1]);any=true;});});
+  {const c=CB.pcCharge;if(c&&!CB.pcOut&&curHp()>0)chargeAdvance(c,seg,x=>{tok.x=cc(x[0]);tok.y=cc(x[1]);visCache=null;any=true;});}
+  if(CB.aCharge)CB.aCharge.forEach((c,a)=>{if(allyUp(a))chargeAdvance(c,seg,x=>{a.x=cc(x[0]);a.y=cc(x[1]);any=true;});});
+  if(any){if(CB.pcCharge)savePos();draw();}
+}
 const timedCharge=()=>!!CB&&!CB.inSurprise&&!!CB.order&&CB.oi!=null;
 // 1.6.1.3: movement runs from segment 1 at a tenth of the round's per segment. A charger strikes in its side's segment
 // only if it has covered the ground by then; otherwise it comes on and strikes in the segment it arrives
@@ -2797,20 +2811,27 @@ function foeChargeTimed(f,t,R,note){
   if(!timedCharge()||arrive<=CB.seg){foeChargeTo(f,t,R.route[R.k],note);return;}
   const go=uncrowd(R.route,Math.min(n-1,Math.floor(CB.seg*per)),R.probe);
   for(let i=0;i<go;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);}
-  f.lastCharge=CB.round;f.foeTgt=t;f.charging={seg:arrive,t,note:note||'',budget:R.full*2-go};
+  f.lastCharge=CB.round;f.foeTgt=t;f.charging={seg:arrive,t,note:note||'',route:R.route,n,per,moved:go,total:R.full*2,probe:R.probe};
   line('<b class="foe">'+ESC(f.name)+'</b> charges '+tgtName(t)+(note||'')+' — still closing, it reaches '+(t===ME0?'you':'them')+' in segment <b>'+arrive+'</b>.');
   chargeStep({seg:arrive,arrive:f});draw();
 }
 function foeArrive(f){
   const c=f.charging;f.charging=null;if(!c)return;
-  const nm='<b class="foe">'+ESC(f.name)+'</b>';
+  const nm='<b class="foe">'+ESC(f.name)+'</b>',left=c.total-c.moved;
+  // slain in this very segment (a spell landing as it arrives): the blow still lands, as in any tied segment (1.6.1.3)
+  if(f.dead&&f.diedRound===CB.round&&f.diedSeg===CB.seg&&!f.surrendered&&!f.fled&&!helpless(f)){
+    const t=c.t,P=partyTargets();if(!P.includes(t))return;
+    const R=canReach(f,t)?null:foeRoute(f,t,false);if(R&&!(R.k>=0&&R.k+1<=left))return;
+    if(R){f.x=cc(R.route[R.k][0]);f.y=cc(R.route[R.k][1]);}
+    line(nm+' is slain as it arrives — but its charge lands in the same segment.');draw();
+    if(t===ME0)foeAttack(f,{charge:true});else foeHitAlly(f,t,{charge:true});return;}
   if(!fighting(f)||helpless(f)||stuck(f)||f.prone||f.routing||f.cmd){if(alive(f)&&canSee(f.x,f.y))line(nm+'’s charge is broken before it lands.');return;}
   const T=partyTargets();if(!T.length)return;
   const t=T.includes(c.t)?c.t:nearestOf(f,T),note=t===c.t?c.note:'';
   if(canReach(f,t)){foeChargeTo(f,t,[ci(f.x),ci(f.y)],note);return;}
   const R=foeRoute(f,t,false);
-  if(R&&R.k>=0&&R.k+1<=c.budget){foeChargeTo(f,t,R.route[R.k],note);return;}
-  if(R){const go=uncrowd(R.route,Math.min(c.budget,R.route.length),R.probe);for(let i=0;i<go;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);}}
+  if(R&&R.k>=0&&R.k+1<=left){foeChargeTo(f,t,R.route[R.k],note);return;}
+  if(R){const go=uncrowd(R.route,Math.min(left,R.route.length),R.probe);for(let i=0;i<go;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);}}
   line(nm+' comes on but cannot reach '+tgtName(t)+' — the charge is spent.');draw();
 }
 function foeChargeTo(f,t,c,note){
@@ -3102,7 +3123,7 @@ function pcAttack(f,force){
   if(mode==='charge'){
     {const full=moveBudget(),arrive=chargeArrives(p.length,full);
      if(timedCharge()&&arrive>CB.seg){const go=p.slice(0,Math.min(p.length-1,Math.floor(CB.seg*full*2/10)));
-       CB.lastCharge=CB.round;CB.moved=p.length;CB.pcCharge={f,w,budget:full*2-go.length};CB.phase='moving';barState();
+       CB.lastCharge=CB.round;CB.moved=p.length;CB.pcCharge={f,w,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pcProbe};CB.phase='moving';barState();
        logl('You charge the '+f.name.toLowerCase()+' — still closing, you reach it in segment '+arrive+'.');chargeStep({seg:arrive,pcArrive:true});
        animateTo(go,()=>{if(CB)afterPlayer();});return;}}
     CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+ftOf(p.length)+' ft!');
@@ -3125,7 +3146,7 @@ function pcArrive(done){
   const hit=()=>{if(!CB)return;if(foeMeetsCharge(f,ME0)&&curHp()<=0){if(!pcFalls())end();return;}if(fighting(f))resolvePcAttack(f,c.w,{charge:true});end();};
   if(canReach(ME0,f)){hit();return;}
   const p=chargePlan(f);
-  if(!p||p.length>c.budget){const go=p?p.slice(0,c.budget):[];logl('You cannot reach the '+f.name.toLowerCase()+' — your charge is spent.');animateTo(go,end);return;}
+  if(!p||p.length>c.total-c.moved){const go=p?p.slice(0,c.total-c.moved):[];logl('You cannot reach the '+f.name.toLowerCase()+' — your charge is spent.');animateTo(go,end);return;}
   logl('You reach the '+f.name.toLowerCase()+'!');animateTo(p,hit);
 }
 function allyArrive(a,done){
@@ -3135,7 +3156,7 @@ function allyArrive(a,done){
   if(!fighting(f)){line(allyName(a)+'’s foe is out of the fight before the charge lands — it is spent.');done();return;}
   if(canReach(a,f)){hit();return;}
   const p=henchPlan(a,f);
-  if(!p||p.length>c.budget){if(p)animateAlly(a,p.slice(0,c.budget),()=>{});line(allyName(a)+' cannot reach the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> — the charge is spent.');done();return;}
+  if(!p||p.length>c.total-c.moved){if(p)animateAlly(a,p.slice(0,c.total-c.moved),()=>{});line(allyName(a)+' cannot reach the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> — the charge is spent.');done();return;}
   animateAlly(a,p,hit);
 }
 // ── extra attacks (OSRIC 3.0 PG 1.3.4.3 fighter, 1.3.8.3 paladin, 1.3.9.3 ranger, Table 1.3.7.4A monk) ──
@@ -3882,7 +3903,7 @@ function henchAttack(f,force){
   if(mode==='charge'){
     {const full=hBudget(),arrive=chargeArrives(p.length,full);
      if(!h.surprise&&timedCharge()&&arrive>CB.seg){const go=p.slice(0,Math.min(p.length-1,Math.floor(CB.seg*full*2/10)));
-       a.lastCharge=CB.round;h.moved=p.length;(CB.aCharge=CB.aCharge||new Map()).set(a,{f,budget:full*2-go.length});CB.phase='hmoving';barState();
+       a.lastCharge=CB.round;h.moved=p.length;(CB.aCharge=CB.aCharge||new Map()).set(a,{f,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:c=>allyAt(a,c)});CB.phase='hmoving';barState();
        line(allyName(a)+' charges the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> — still closing, '+ESC(aFirst(a))+' reaches it in segment <b>'+arrive+'</b>.');chargeStep({seg:arrive,aArrive:a});
        animateAlly(a,go,()=>{if(CB&&HT()===h)henchEnd();});return;}}
     a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges '+ftOf(p.length)+' ft!');
@@ -5514,7 +5535,7 @@ function castEnd(seg,ct){
   if(CB.inSurprise){const sm=CB.surMax||0;if(end<=sm)return {round:0,done:end};const o=end-sm;return {round:1+Math.floor((o-1)/10),done:(o-1)%10+1};}
   return {round:CB.round+Math.floor((end-1)/10),done:(end-1)%10+1};
 }
-function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost){if(p.round===CB.round)CB.seg=p.done;resolveSpell(p);
+function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost){if(p.round===CB.round){CB.seg=p.done;advanceChargers(p.done);}resolveSpell(p);
   // a spell that goes off in a surprise segment takes the caster's action for that segment
   if(CB&&CB.inSurprise){if(p.w===ME0)CB.pcDone=true;else if(CB.went)CB.went.add(p.w);}}});}
 function disruptCast(w){if(!CB)return;{const dc=declOf(w);if(dc&&dc.k==='cast'&&!dc.begun&&!dc.lost){dc.lost=true;dc.lostBy=CB.striker||'';dc.lostSeg=CB.seg||0;dc.e.cast=(+dc.e.cast||0)+1;line(wTag(w)+' is struck before the casting — the <b>'+ESC(dc.I.name)+'</b> spell is lost.');}}if(!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost){p.lost=true;p.lostBy=CB.striker||'';p.lostSeg=CB.seg||0;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}

@@ -290,6 +290,32 @@ async def held_charger_loses_the_charge(p):
 
 
 @scenario
+async def a_closing_charger_stands_where_it_has_got_to(p):
+    """Between its start and its arrival a charger moves on a tenth of its doubled move each segment (1.6.1.3)."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate(TIMED.replace('move:120', 'move:60'), 14)
+    assert r['arr'] >= 3, r
+    r2 = await pg.evaluate("""(a)=>{const d0=dist(F0,ME0);advanceChargers(a-1);return {d0,d1:dist(F0,ME0),reach:canReach(F0,ME0),moved:F0.charging.moved,want:Math.floor((a-1)*F0.charging.per)};}""", r['arr'])
+    assert r2['d1'] < r2['d0'] and not r2['reach'] and r2['moved'] == r2['want'], r2
+    await b.close(); return errs
+
+
+@scenario
+async def a_charger_slain_as_it_arrives_still_strikes(p):
+    """A charger killed in the very segment it arrives (a spell landing then) still lands its blow (1.6.1.3)."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate(TIMED, 14)
+    assert r['arr'] > 1, r
+    await pg.evaluate("()=>{const a=F0.charging.seg;CB.seg=a;F0.hp=0;F0.dead=true;F0.diedRound=CB.round;F0.diedSeg=a;Math.random=()=>0.99;FEED.log=[];foeArrive(F0);}")
+    log = await pg.evaluate(LOG)
+    assert any('charge lands in the same segment' in x for x in log), log
+    assert len(log) > 1, 'no blow after the arrival line'
+    await b.close(); return errs
+
+
+@scenario
 async def your_charge_lands_when_you_arrive(p):
     """Your own charge from afar is still closing at your segment and strikes in the segment you arrive."""
     b, pg, errs = await fresh(p, SW)
