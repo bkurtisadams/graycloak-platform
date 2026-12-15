@@ -1,3 +1,4 @@
+// adnd-charwin.js v0.8.2 — 2026-12-14 (the Level tab keeps whoever you were looking at: the company strip is on it, a henchman's own experience, limits and hit point record show, read-only; others have no levels to show)
 // adnd-charwin.js v0.8.1 — 2026-12-13 (a ring of protection or bracers of armour can be put on and taken off in the Gear tab; the saves note the ring's bonus)
 // adnd-charwin.js v0.8.0 — 2026-12-13 (Spells tab as a table, from the GM-approved mockup of 13 Dec 2026: search, Ready only and Castable now, the target named once; a band a class and level with TIME / RANGE / TARGET / SAVE / READY; one row a spell; the name opens the spell card; no picker — a spell goes to the targeted token)
 // adnd-charwin.js v0.7.0 — 2026-12-13 (Effects tab, from the GM-approved mockup of 13 Dec 2026 in the ARS pattern: Temporary, Passive, Inactive and Suppressed groups; a row is name and what it does, source, duration, and for the GM a switch, edit and remove; the company strip counts effects in force)
@@ -32,7 +33,7 @@ function cwKv(k,v){return '<div class="cw-kv"><span>'+k+'</span><span>'+v+'</spa
 function cwFoot(c){return '<div class="win-f"><span style="font-size:14px">Purse <b>'+ESC(ADNDEquipment.priceText(ADNDPurse.toGP(purse(c))))+'</b></span><button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>';}
 
 function charWin(tab){
-  if(tab)CW_TAB=tab;const c=CUR;if(!c)return;gearSetup(c);if(CW_TAB==='level')GEAR.who='';
+  if(tab)CW_TAB=tab;const c=CUR;if(!c)return;gearSetup(c);
   const pct=xpPct(c);
   let bonus=false;try{const k=clsList(c);bonus=k.length===1&&ADNDChargen.classXPBonus(k[0],{str:+c.str,int:+c.int,wis:+c.wis,dex:+c.dex,con:+c.con,cha:+c.cha},100)>0;}catch(e){}
   const xpBox=CW_TAB==='sheet'&&!GEAR.who?'<div style="width:220px;flex-shrink:0"><div class="cw-bar" style="height:5px"><div style="width:'+pct+'%;background:var(--gold2)"></div></div><div style="font-size:12px;color:var(--tx3);text-align:right;margin-top:3px">XP '+ESC(xpLine(c))+(bonus?' · 10% bonus':'')+'</div></div>':'';
@@ -44,11 +45,11 @@ function charWin(tab){
   const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear'],['level','Level']].concat(spOk?[['spells','Spells']]:[]).concat(SW?[['fx','Effects'+(fxN?' '+fxN:'')]]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
   const keep=win.querySelector('.cw-pack'),top=keep?keep.scrollTop:0;
   win.style.width=CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
-  win.innerHTML=head+tabs+(CW_TAB==='fx'?gStrip(c)+'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'+cwFoot(c):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
+  win.innerHTML=head+tabs+(CW_TAB==='fx'?gStrip(c)+'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?gStrip(c)+(WHO?(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch?'<div class="win-b" style="padding:10px 16px">'+levelBody(WHO.m.ch,true)+'</div>':'<div class="win-b" style="padding:16px"><div class="cw-empty">'+ESC(WHO.first)+' has no class levels to show.</div></div>'):'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'+cwFoot(c)):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
   if(CW_TAB==='inv'){gearBind();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
-  else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='level')levelBind(c);else if(CW_TAB==='fx')fxBind(SW);else if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
+  else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='level'){if(!WHO)levelBind(c);else{const t=win.querySelector('#lv-train');if(t)t.onclick=()=>companyWin('train');}}else if(CW_TAB==='fx')fxBind(SW);else if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
 }
 // ── Effects tab: what is acting on this character, in the ARS groups ──
 const FX_UI={open:{temp:true,passive:true,off:false,supp:true},edit:'',add:false,card:''};
@@ -87,8 +88,8 @@ function fxBind(w){
   {const x=$('sp-card-x');if(x)x.onclick=()=>{FX_UI.card='';charWin();};const body=win.querySelector('.win-b');if(body)body.style.position='relative';}
 }
 // ── Level tab: experience by class, and the record of levels gained and the hit points each brought ──
-function levelBody(c){
-  const R=xpRows(c),multi=R.length>1,gm=isGM(),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c),town=inSettlement();
+function levelBody(c,ro){     // ro: a henchman's record, shown without the GM's edit buttons (they write to your own record)
+  const R=xpRows(c),multi=R.length>1,gm=isGM()&&!ro,L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c),town=inSettlement();
   const race=cap(String(c.race||'').toLowerCase().replace(/-/g,' '));
   const cls=R.map((r,i)=>'<div style="padding:10px 0'+(i?';border-top:1px solid var(--brd3)':'')+'"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><b style="font-size:16px">'+ESC(r.name)+' '+r.trained+'</b>'+
       '<span style="font-size:14px;color:'+(r.ready>r.trained?'var(--good)':'var(--tx2)')+'">'+r.xp.toLocaleString()+(r.next?' of '+r.next.toLocaleString():'')+(r.ready>r.trained?' · ready to train to level '+r.ready:'')+(r.bonus?' · +10% for '+ESC(r.prime):'')+'</span></div>'+

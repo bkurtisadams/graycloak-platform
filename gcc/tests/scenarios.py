@@ -637,6 +637,21 @@ async def leaders_are_known_by_name_or_mark(p):
 
 
 @scenario
+async def the_level_tab_keeps_the_one_you_were_looking_at(p):
+    """Opening Level while looking at a henchman shows his levels (read-only), not yours; a hireling has none."""
+    b, pg, errs = await fresh(p, SW)
+    r = await pg.evaluate("""()=>{const H={kind:'henchman',id:'hz',name:'Hal Brand',classes:['fighter'],ch:{characterName:'Hal Brand',characterClass:'Fighter',level:'4',
+        hpCurrent:30,hpMax:30,ac:4,str:15,dex:11,int:10,wis:10,con:12,cha:9,weapons:[{name:'Long Sword'}],items:[],xpFighter:9000,levelLog:[]}};defM(H);RET.members.push(H);
+      const S={kind:'soldier',type:Object.keys(R9.SOLDIERS)[0],id:'sz',name:'Sam',hp:6,hpMax:6};defM(S);RET.members.push(S);
+      charWin('inv');GEAR.who='hz';charWin('level');const a={who:GEAR.who,txt:win.innerText,edit:!!win.querySelector('#lv-add,[data-lvedit]')};
+      GEAR.who='sz';charWin('level');a.sam=win.innerText;GEAR.who='';charWin('level');a.me=win.innerText;closeWin();return a;}""")
+    assert r['who'] == 'hz' and 'Hal Brand' in r['txt'] and 'Experience by class' in r['txt'] and not r['edit'], r
+    assert 'no class levels' in r['sam'], r['sam'][:300]
+    assert 'Experience by class' in r['me'], r['me'][:300]
+    await b.close(); return errs
+
+
+@scenario
 async def every_scene_loads_from_the_registry(p):
     """Hommlet, the moathouse and the abbey load, with their levels and places."""
     b, pg, errs = await fresh(p, SW)
