@@ -1804,14 +1804,33 @@ Rulings made since (also in the game):
 - Timed movement (1.6.1.3, Dec 2026): charges run a tenth of the doubled move a segment from segment 1 and strike in the
   segment they reach striking range (or the side's own segment, if later); a figure still closing stands where it has
   got to when anything else lands. Other movement stays immediate unless timing matters.
-- Moving into the reach of an enemy other than the one charged ends a charge there (1.6.10): the two have closed, and no
-  blows pass between them that round. Two figures charging each other meet in the segment the gap closes. A flight runs
-  a tenth of the move a segment from segment 1; whether the runner got away is judged at the end of the round.
-- Henchmen have the same fighter extras as the player character. Without a prompt, a henchman's later combination strikes
-  go at the foe he last struck, and he takes a heroic assault when it is plainly better (two or more eligible foes in
-  reach, or one, alone in reach, when his side acts after segment 1).
-- Monster leaders (1.6.8, +25 leader down): a leader may command several groups; when he is killed, flees, surrenders or
-  is helpless, each group he leads makes a morale check at once (it counts as one of the group's two checks).
+- Henchmen have the same fighter extras as the player character; a henchman's later combination strikes go, without a
+  prompt, at the foe he last struck.
+- Heroic assault for henchmen (GM ruling, 14 Dec 2026): a henchman the game runs takes it when it is plainly better (two
+  or more eligible foes in reach, or one, alone in reach, when his side acts after segment 1). A henchman the player
+  commands makes one only when it is declared for him before initiative; with no eligible foe in reach then, he attacks
+  as usual. A foe is eligible by the most hit points its hit dice allow (under 8), not its rolled or remaining hit
+  points. Taken, the heroic assault replaces all his other attacks that round, the melee attack combination included.
+  Tests: `henchman_makes_a_heroic_assault`, `a_commanded_henchman_heroic_assault_only_when_ordered`,
+  `heroic_assault_replaces_the_attack_combination`.
+- Interception (GM ruling, 14 Dec 2026): moving into the reach of an enemy other than the one charged ends a charge
+  there (1.6.10), and the charger may attack that enemy under the normal charge rules — weapon length, a weapon set
+  against the charge, the charge's +2 and its once-a-turn limit. The interceptor is the defender; he gets no extra blow
+  for having stepped in. Tests: `a_charger_running_into_a_henchman_is_stopped`,
+  `an_interceptor_with_a_set_spear_meets_the_charge`.
+- Two figures charging each other meet in the segment the gap closes (`opposing_charges_meet_in_the_segment_they_close`).
+- Leaders and morale (1.6.8; GM ruling, 14 Dec 2026): a monster leader may command several groups. Leader-down checks —
+  a monster leader killed, fled, surrendered or helpless, or the player character fallen for the company — count against
+  the two-check limit for monsters and the party's followers alike. Triggers that come at once (a leader and others
+  falling to one blow or blast) make one check with every modifier that applies. A group that passed its second check
+  makes no further checks that battle. Tests: `a_fallen_leader_shakes_every_band_he_leads`,
+  `leader_and_losses_at_once_make_one_check`, `the_company_leader_check_counts_in_the_two`.
+- Flight (GM ruling, 14 Dec 2026): a flight runs a tenth of the move a segment from segment 1 whenever timing matters —
+  monsters and the game's own followers, the player character, and a henchman the player commands falling back. The
+  player picks the destination once (a click on the ground, or the Flee button for the game's choice); the parting
+  blows of foes in reach land first, then the run is worked out segment by segment with no further prompts. Whether a
+  runner got away is judged at the end of the round. Tests: `a_fleeing_foe_is_where_its_run_has_got_to`,
+  `your_flight_is_timed_after_the_parting_blows`, `a_commanded_henchman_falls_back_in_time`.
 - The two hands: the main hand holds the wielded weapon; the off hand holds a shield or a lit torch or lantern; a
   two-handed weapon takes both. A shield not on the arm hangs on the back and gives no armour class.
 - Nothing is carried loose: gear is worn, slung, on the belt or in a container.

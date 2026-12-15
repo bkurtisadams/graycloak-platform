@@ -364,6 +364,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // adnd-game.html v0.26.1 — 2026-12-08
 // adnd-game.html v0.29.0 — 2026-12-09
 // adnd-game.html v0.36.1 — 2026-12-09
+// v0.72.0: GM rulings (14 Dec 2026). Heroic assault: henchmen the game runs take it as before; one you command only when you
+//          declare it (a new declaration, Heroic assault); taken, it replaces the melee attack combination too. An
+//          intercepted charger charges the one it ran into, who defends as usual (weapon length, a set weapon). Leader-down
+//          checks count in the two for monsters and your company; triggers that come at once make one check. Your flight
+//          and a commanded henchman's fall-back go to a square you click (or the game's choice), the parting blows first,
+//          then a tenth of the move a segment. Fix: a hireling's set weapon meeting a charge no longer stops the fight.
 // v0.71.0: combat pass (GM direction, 14 Dec 2026). Ruling: damage before the segment a spell goes off loses it; damage in
 //          that segment does not, and the spell and the blow both resolve even if either or both combatants die then
 //          (also a caster struck down in that segment). Henchmen get the fighter's extras: the melee attack combination
@@ -819,7 +825,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.71.0';
+window.GCC_VERSION='adnd-game v0.72.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -2357,8 +2363,8 @@ function declarers(){
 }
 // ── what can be declared (1.6.1.2, 1.6.2) ──
 const DK_ATK=new Set(['attack','charge','close','missile']);
-const DWORD={attack:'a melee attack',charge:'a charge',close:'to close with a foe',missile:'a missile attack',move:'a move',flee:'to flee',other:'another action',none:'no action'};
-const DK_LIST=[['attack','Melee attack'],['charge','Charge'],['close','Close'],['missile','Missile attack'],['move','Move'],['parry','Parry'],['set','Set against a charge'],['flee','Flee'],['talk','Negotiate'],['cast','Cast a spell'],['other','Other action…'],['none','Take no action']];
+const DWORD={attack:'a melee attack',heroic:'a heroic assault',charge:'a charge',close:'to close with a foe',missile:'a missile attack',move:'a move',flee:'to flee',other:'another action',none:'no action'};
+const DK_LIST=[['attack','Melee attack'],['heroic','Heroic assault'],['charge','Charge'],['close','Close'],['missile','Missile attack'],['move','Move'],['parry','Parry'],['set','Set against a charge'],['flee','Flee'],['talk','Negotiate'],['cast','Cast a spell'],['other','Other action…'],['none','Take no action']];
 const OTHER_L={turn:'Turn undead',bind:'Bind wounds',door:'Open or close a door',light:'Light a torch or lantern'};
 // ── one contingency for each character (1.6.1.2): "if this, then that" in place of the declared action; fixed at the roll,
 // tried once when he comes to act ──
@@ -2409,6 +2415,7 @@ function otherSubs(w){
 // why a kind cannot be declared now, or ''
 function declNo(w,k){
   const eng=wEngaged(w).length>0,st=w===ME0?null:aStat(w),rg=w===ME0?(curWeapon().ranged||curWeapon().hurledOnly||!!curWeapon().thrown||weaponList().some((x,i)=>{const d=weaponDef(x)||{};return d.ranged;})):!!(st.ranged||hWeapon(w).thrown||hWeapons(w).some((x,i)=>hWeapon(w,i).ranged));
+  if(k==='heroic')return w===ME0?'yours is offered on your turn':!aHeroicLvl(w)?'a fighter of 2nd level or more only':hWeapon(w).ranged?'needs a melee weapon in hand':'';
   if(k==='charge')return eng?'already in melee':'';
   if(k==='close')return eng?'already in melee':'';
   if(k==='missile')return rg?'':'no missile weapon';
@@ -2605,10 +2612,12 @@ function rollInit(){
   if(mac)segs.forEach((g,j)=>order.push({seg:g,pc:true,mac:j?2:1,nth:j+1,haste:hst&&!j}));
   else{order.push({seg:pcSeg,pc:true});if(pcSeg>1&&heroicReady())order.push({seg:1,pc:true,heroic:true});}
   {const G=new Map();CB.macA=new Set();CB.allies.forEach(m=>{const g=segFor(m);CB.segOf.set(m,g);
-    const x=commanded(m)?declOf(m):planned(m),meleeOk=!x||x.k==='attack';
+    const cmd=commanded(m),x=cmd?declOf(m):planned(m),meleeOk=!x||x.k==='attack',canH=aHeroicLvl(m)&&!hWeapon(m).ranged&&allyUp(m);
+    // heroic assault (GM ruling, 14 Dec 2026): a henchman the game runs takes it when it is plainly better; one you command
+    // only when you declared it. Taken, it replaces every other attack he has that round, the combination's included.
+    if(canH&&(cmd?x&&x.k==='heroic':meleeOk))order.push({seg:1,allies:true,list:[m],heroic:true});
     if(meleeOk&&allyUp(m)){const sg=aSegs(m);
-      if(sg){CB.macA.add(m);sg.forEach((q,j)=>order.push({seg:q,allies:true,list:[m],mac:j?2:1}));return;}
-      if(aHeroicLvl(m)&&!hWeapon(m).ranged)order.push({seg:1,allies:true,list:[m],heroic:true});}
+      if(sg){CB.macA.add(m);sg.forEach((q,j)=>order.push({seg:q,allies:true,list:[m],mac:j?2:1}));return;}}
     if(!G.has(g))G.set(g,[]);G.get(g).push(m);});G.forEach((list,seg)=>order.push({seg,allies:true,list}));}
   const early=CB.foes.filter(f=>fighting(f)&&!f.M.actsLast),late=CB.foes.filter(f=>fighting(f)&&f.M.actsLast);
   if(early.length)order.push({seg:b,foes:early});if(late.length)order.push({seg:10,foes:late});
@@ -2838,7 +2847,7 @@ const partyFoes=()=>CB.foes.filter(x=>fighting(x)&&!x.routing&&!helpless(x));
 function chargeAdvance(c,seg,put,who){
   if(c.contact||c.stopped)return;const want=Math.min(c.n-1,Math.floor(seg*c.per));if(want<=c.moved)return;
   const E=c.enemies?c.enemies():null,j=interceptIdx(c.route,c.moved,want,c.probe,E,c.t);
-  if(j>=0){put(c.route[j]);c.moved=j+1;c.stopped=true;interceptHit(who,blockerAt(c.probe(c.route[j]),E,c.t));return;}
+  if(j>=0){put(c.route[j]);c.moved=j+1;c.stopped=true;const B=blockerAt(c.probe(c.route[j]),E,c.t);interceptHit(who,B);if(B){c.t=B;if(c.f)c.f=B;c.note='';c.contact=seg;}return;}
   const k=uncrowd(c.route,want,c.probe);if(k>c.moved){put(c.route[k-1]);c.moved=k;}
 }
 function contactCheck(c,who,seg){if(c&&!c.contact&&!c.stopped&&c.t&&canReach(who,c.t)&&(c.t===ME0?curHp()>0&&!CB.pcOut:c.t.gid!=null?fighting(c.t):allyUp(c.t)))c.contact=seg;}
@@ -2849,22 +2858,19 @@ function advanceChargers(seg){
     {const c=CB.pcCharge;if(c&&!CB.pcOut&&curHp()>0)chargeAdvance(c,k,x=>{tok.x=cc(x[0]);tok.y=cc(x[1]);visCache=null;any=true;},ME0);}
     if(CB.aCharge)CB.aCharge.forEach((c,a)=>{if(allyUp(a))chargeAdvance(c,k,x=>{a.x=cc(x[0]);a.y=cc(x[1]);any=true;},a);});
     CB.allies.forEach(a=>{const c=a.fleeing;if(c&&aHp(a)>0)chargeAdvance(c,k,x=>{a.x=cc(x[0]);a.y=cc(x[1]);any=true;},a);});
+    {const c=CB.pcFlee;if(c&&curHp()>0&&!CB.pcOut)chargeAdvance(c,k,x=>{tok.x=cc(x[0]);tok.y=cc(x[1]);visCache=null;any=true;},ME0);}
     CB.foes.forEach(f=>{if(fighting(f))contactCheck(f.charging,f,k);});contactCheck(CB.pcCharge,ME0,k);if(CB.aCharge)CB.aCharge.forEach((c,a)=>contactCheck(c,a,k));
   }
   CB.advSeg=Math.max(CB.advSeg||0,seg);
-  if(any){if(CB.pcCharge)savePos();draw();}
+  if(any){if(CB.pcCharge||CB.pcFlee)savePos();draw();}
 }
 // stopped short by an enemy it ran into: the charge is spent and the two have closed — no blows between them this round
+// GM ruling (14 Dec 2026): the charge goes home on the one it ran into, under the charge rules (weapon length, a set weapon,
+// +2, the turn's wait before another), and he is the defender; nothing extra for having stepped in
 function interceptHit(who,E){
   if(!E)return;const nm=who===ME0?'You':who.gid!=null?'The <b class="foe">'+ESC(who.name.toLowerCase())+'</b>':allyName(who),en=E===ME0?'<b>'+ESC(firstName())+'</b>':E.gid!=null?'the <b class="foe">'+ESC(E.name.toLowerCase())+'</b>':allyName(E);
-  if(who.gid!=null){if(E===ME0){CB.noAtkOnPc.add(who);CB.pcNoAtk.add(who);}else{CB.noAtk.add(fk(who)+'>'+fk(E));CB.noAtk.add(fk(E)+'>'+fk(who));}}
-  else if(who===ME0){CB.noAtkOnPc.add(E);CB.pcNoAtk.add(E);}else{CB.noAtk.add(fk(who)+'>'+fk(E));CB.noAtk.add(fk(E)+'>'+fk(who));}
-  line(nm+(who===ME0?' run':' runs')+' into the reach of '+en+' and '+(who===ME0?'are':'is')+' stopped short — the charge is spent, and no blows pass between them this round.');
-  dropArrival(who);
+  line(nm+(who===ME0?' run':' runs')+' into the reach of '+en+', who '+(E===ME0?'meet':'meets')+' the charge.');
 }
-function arrivalIdx(who){return CB.order.findIndex((o,ix)=>ix>CB.oi&&(o.arrive===who||(who===ME0&&o.pcArrive)||o.aArrive===who));}
-function dropArrival(who){if(who.gid!=null)who.charging=null;else if(who===ME0)CB.pcCharge=null;else if(CB.aCharge)CB.aCharge.delete(who);
-  const j=arrivalIdx(who);if(j>=0)CB.order[j].gone=true;}
 // a charger in reach of its foe before its step: the step moves up to the segment they met, ahead of the step at hand
 function contactsDue(i){
   const L=[];CB.foes.forEach(f=>{if(f.charging&&f.charging.contact&&!f.charging.moved2)L.push([f,f.charging]);});
@@ -2885,7 +2891,8 @@ function endFlights(){
   if(!CB)return;advanceChargers(10);
   CB.foes.forEach(f=>{if(!f.fleeing)return;f.fleeing=null;if(f.dead||f.fled)return;
     if(!inLOS(f.x,f.y)||dist(f,ME())>sq5(12)){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}});
-  CB.allies.forEach(a=>{if(!a.fleeing)return;a.fleeing=null;if(aHp(a)<=0||a.out)return;
+  CB.pcFlee=null;
+  CB.allies.forEach(a=>{if(!a.fleeing)return;const bk=a.fleeing.back;a.fleeing=null;if(bk||aHp(a)<=0||a.out)return;
     if(!CB.foes.filter(fighting).some(f=>dist(f,a)<=sq5(12)&&clearLine(f,a))){a.out=true;line(allyName(a)+' runs off out of sight.');}});
 }
 const timedCharge=()=>!!CB&&!CB.inSurprise&&!!CB.order&&CB.oi!=null;
@@ -2895,7 +2902,8 @@ function foeChargeTimed(f,t,R,note){
   const n=R.k+1,per=R.full*2/10,arrive=chargeArrives(n,R.full);
   const skip=partyTargets().filter(e=>inMelee(e,f)),ens=()=>partyTargets().filter(e=>!skip.includes(e)),near=!timedCharge()||arrive<=CB.seg;
   {const j=interceptIdx(R.route,0,near?R.k:Math.min(n-1,Math.floor(CB.seg*per)),R.probe,ens(),t);
-   if(j>=0){f.x=cc(R.route[j][0]);f.y=cc(R.route[j][1]);f.lastCharge=CB.round;line('<b class="foe">'+ESC(f.name)+'</b> charges '+tgtName(t)+(note||'')+'!');interceptHit(f,blockerAt(R.probe(R.route[j]),ens(),t));draw();return;}}
+   if(j>=0){const E=blockerAt(R.probe(R.route[j]),ens(),t);f.x=cc(R.route[j][0]);f.y=cc(R.route[j][1]);f.lastCharge=CB.round;line('<b class="foe">'+ESC(f.name)+'</b> charges '+tgtName(t)+(note||'')+'!');interceptHit(f,E);
+     f.charging={seg:CB.seg,t:E,note:'',route:R.route,n:R.k+1,per,moved:j+1,total:R.full*2,probe:R.probe};draw();foeArrive(f);return;}}
   if(near){foeChargeTo(f,t,R.route[R.k],note);return;}
   const go=uncrowd(R.route,Math.min(n-1,Math.floor(CB.seg*per)),R.probe);
   for(let i=0;i<go;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);}
@@ -2931,7 +2939,7 @@ function foeChargeTo(f,t,c,note){
     if(sd&&sd.k==='set'&&!sd.used&&!CB.pcOut&&curHp()>0&&hasReach(ME0)){sd.used=true;sys('Your '+ESC(curWeapon().name.toLowerCase())+' is set against the charge — you strike first, for double damage.');resolvePcAttack(f,curWeapon(),{free:true,set:true});if(!fighting(f))return;}
     else if((!sd||sd.k==='attack')&&pl>fl&&!CB.pcDone&&!CB.pcOut&&!(CB.inSurprise&&CB.sseg<=CB.sur.pc)){sys('Your '+ESC(curWeapon().name.toLowerCase())+' is longer — you strike first. That is your attack this round.');resolvePcAttack(f,curWeapon(),{free:true});CB.pcDone=true;if(!fighting(f))return;}
     foeAttack(f,{charge:true});}
-  else{const sd=declOf(t);if(sd&&sd.k==='set'&&!sd.used&&allyUp(t)&&hasReach(t)){sd.used=true;sys(ESC(aFirst(t))+'’s '+ESC(hWeapon(t).name.toLowerCase())+' is set against the charge — '+ESC(aFirst(t))+' strikes first, for double damage.');allyStrike(t,f,{set:true});if(!fighting(f))return;}
+  else{const sd=declOf(t);if(sd&&sd.k==='set'&&!sd.used&&allyUp(t)&&hasReach(t)){sd.used=true;sys(ESC(aFirst(t))+'’s '+ESC(String((aStat(t).melee||{name:'weapon'}).name).toLowerCase())+' is set against the charge — '+ESC(aFirst(t))+' strikes first, for double damage.');allyStrike(t,f,{set:true});if(!fighting(f))return;}
     else if((!sd||sd.k==='attack')&&allyUp(t)&&!(CB.went&&CB.went.has(t))&&!(CB.inSurprise&&CB.sseg<=surOf(t))&&((meleeDefOf(t)||{}).length||0)>((foeWeapon(f)||{}).length||0)){
       sys(ESC(aFirst(t))+'’s weapon is longer — '+ESC(aFirst(t))+' strikes first, and that is '+ESC(aFirst(t))+'’s attack this round.');
       allyStrike(t,f,{});if(CB.went)CB.went.add(t);if(!fighting(f))return;}
@@ -3165,6 +3173,7 @@ function combatClick(x,y){
   if(foeAt(x,y,true))return;
   {const dn=downAt(x,y);if(dn){if(CB.phase==='pc')bindWounds(ME0,dn);else toast('Wait for your turn.');return;}}
   if(CB.heroicOnly||CB.mac2){toast(CB.mac2?'This attack comes without moving.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
+  if(CB.phase==='pc'&&declK(ME0)==='flee'&&engagedFoes().length){pcFlee([ci(x),ci(y)]);return;}
   walkTo(x,y);
 }
 function chargePlan(f){
@@ -3214,7 +3223,7 @@ function pcAttack(f,force){
     {const full=moveBudget(),arrive=chargeArrives(p.length,full),skip=CB.foes.filter(x=>inMelee(x,ME0)),ens=()=>partyFoes().filter(e=>!skip.includes(e));
      const near=!timedCharge()||arrive<=CB.seg,j=interceptIdx(p,0,near?p.length-1:Math.min(p.length-1,Math.floor(CB.seg*full*2/10)),pcProbe,ens(),f);
      if(j>=0){const go=p.slice(0,j+1),E=blockerAt(pcProbe(p[j]),ens(),f);CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge the '+f.name.toLowerCase()+'!');
-       animateTo(go,()=>{if(!CB)return;interceptHit(ME0,E);afterPlayer();});return;}
+       animateTo(go,()=>{if(!CB)return;interceptHit(ME0,E);CB.pcCharge={f:E,t:E,w,moved:go.length,total:full*2};pcArrive(()=>{if(CB)afterPlayer();});});return;}
      if(!near){const go=p.slice(0,Math.min(p.length-1,Math.floor(CB.seg*full*2/10)));
        CB.lastCharge=CB.round;CB.moved=p.length;CB.pcCharge={f,t:f,w,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pcProbe,enemies:ens};CB.phase='moving';barState();
        logl('You charge the '+f.name.toLowerCase()+' — still closing, you reach it in segment '+arrive+'.');chargeStep({seg:arrive,pcArrive:true});
@@ -3247,7 +3256,9 @@ function pcArrive(done){
 function allyHeroic(a){
   if(!CB||!allyUp(a)||casting(a)||(CB.went&&CB.went.has(a)))return;
   const inR=CB.foes.filter(f=>fighting(f)&&canReach(a,f)&&!CB.noAtk.has(fk(a)+'>'+fk(f))),T=inR.filter(heroicTarget).sort((x,y)=>dist(a,x)-dist(a,y));
-  if(!(T.length>=2||(T.length===1&&inR.length===1&&segOfW(a)>1)))return;
+  if(commanded(a)){const x=declOf(a);if(!x||x.k!=='heroic')return;
+    if(!T.length){CB.decl[fk(a)]={k:'attack',tgt:x.tgt||null,via:'heroic'};sys(ESC(aFirst(a))+' has no foe in reach under 8 hit points for a heroic assault — '+(a.sex==='female'?'she':'he')+' attacks as usual on '+(a.sex==='female'?'her':'his')+' turn.');return;}}
+  else if(!(T.length>=2||(T.length===1&&inR.length===1&&segOfW(a)>1)))return;
   const n=aFtrLvl(a);sys(ESC(aFirst(a))+' makes a heroic assault in segment 1: up to '+n+' attack'+(n===1?'':'s')+', one each on foes in reach under 8 hit points.');
   T.slice(0,n).forEach(f=>{if(CB&&fighting(f)&&allyUp(a))allyStrike(a,f,{noHaste:true});});
   a.heroicRound=CB.round;if(CB.went)CB.went.add(a);saveRet();
@@ -3255,7 +3266,7 @@ function allyHeroic(a){
 // the melee attack combination's later strikes (segments 5 and 10): only after a melee strike this round, at the foe last struck if it
 // is still in reach, else the nearest in reach — no choice is asked for
 function allyMac2(a){
-  if(!CB||!allyUp(a)||a.struckRound!==CB.round||hWeapon(a).ranged||casting(a))return;
+  if(!CB||!allyUp(a)||a.struckRound!==CB.round||a.heroicRound===CB.round||hWeapon(a).ranged||casting(a))return;
   const ok=f=>fighting(f)&&canReach(a,f)&&!CB.noAtk.has(fk(a)+'>'+fk(f)),inR=CB.foes.filter(ok);if(!inR.length)return;
   const t=ok(a.lastStruck)?a.lastStruck:nearestOf(a,inR);sys('Segment '+CB.seg+': '+ESC(aFirst(a))+'’s next attack.');allyStrike(a,t,{noHaste:true});saveRet();
 }
@@ -3366,7 +3377,11 @@ function moraleMods(own,lost,total,gid){
 }
 // a creature that fights only with teeth, claws and the like cowers rather than throwing down arms
 function beastly(M){const A=(M&&M.attacks)||[];return !!A.length&&A.every(x=>/^(bite|claw|claws|sting|tail|kick|butt|gore|hug|touch|tentacle|tentacles|constrict|hoof|hooves|beak|talon|talons|tusk|tusks|horn|horns|trample|slam|rake|swallow|squeeze)/i.test(String(x.name||'')));}
-function moraleCheck(gid){
+// GM ruling (14 Dec 2026): what happens at once (a leader falling with others in the same blow or blast) makes one check
+// with every modifier that applies, not one check per trigger. A check is asked for here and made once the event is over.
+function moraleCheck(gid){if(!CB)return;(CB.mq=CB.mq||new Set()).add(gid);if(!CB.mqOn){CB.mqOn=true;queueMicrotask(moraleFlush);}}
+function moraleFlush(){if(!CB){return;}CB.mqOn=false;const q=[...(CB.mq||[])];CB.mq=new Set();q.forEach(g=>g==='party'?partyMoraleNow():moraleCheckNow(g));}
+function moraleCheckNow(gid){
   if(!CB)return;const g=grp(gid),mem=CB.foes.filter(f=>f.gid===gid);if(!g||!mem.length)return;const M=mem[0].M;
   // a leader just fallen: every group he leads checks at once (one of its two checks)
   mem.forEach(L=>{if(L.leads&&leaderDown(L)&&!L.leaderNoted){L.leaderNoted=true;L.leads.filter(x=>x!==gid).forEach(x=>moraleCheck(x));}});
@@ -3400,22 +3415,28 @@ function awayCell(from,budget){
     bs=sc;best=[cx,cy];}
   return bs>dist(from,ME())+.5?best:null;
 }
-function pcFlee(){
+// flight (1.6.2.3; GM ruling, 14 Dec 2026): the destination is chosen once — a click on the ground, or the Flee button for the
+// farthest from the foes — the blows of every foe in reach land first, then the run is timed from segment 1 at a tenth of
+// the move a segment, so anything that lands before the round ends finds you part way
+function pcFlee(dest){
   {const x=declOf(ME0);if(x&&x.k!=='flee'){toast(declBlock(ME0)||'You did not declare flight this round.');return;}}
   if(!CB||CB.phase!=='pc')return;
   if(casting(ME0)){toast('You cannot move while casting.');return;}
   const budget=moveBudget()-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
+  const fx=ci(tok.x),fy=ci(tok.y);let best=null,bs=-1;
+  if(dest){const p=findPath(fx,fy,dest[0],dest[1],false,occupiedByFoe);if(!p||!p.length){toast('You cannot get there.');return;}best=p.slice(0,budget);}
+  else for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||occupiedByFoe(cx,cy))continue;
+    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cc(cx)-f.x,cc(cy)-f.y)));if(sc<=bs)continue;
+    const p=findPath(fx,fy,cx,cy,false,occupiedByFoe);if(p&&p.length<=budget){bs=sc;best=p;}}
+  if(!best||!best.length){toast('There is nowhere to go.');return;}
   const near=engagedFoes(),eng=near.filter(f=>canReach(f,ME0));       // screened by the front rank, a foe gets no blow (1.6.2.3)
   if(near.length&&!eng.length)sys('You turn and run. No foe can reach you as you go.');
   if(eng.length){sys('You turn and run — every foe that can reach you strikes at +4'+(parryOf(ME0)?' (you parry as you go)':'')+'.');
     CB.parry=CB.parry||parryOf(ME0)>0;eng.forEach(f=>foeAttack(f,{flee:true}));if(curHp()<=0){if(!pcFalls())afterPlayer();return;}}
-  const fx=ci(tok.x),fy=ci(tok.y);let best=null,bs=-1;
-  for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||occupiedByFoe(cx,cy))continue;
-    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cc(cx)-f.x,cc(cy)-f.y)));if(sc<=bs)continue;
-    const p=findPath(fx,fy,cx,cy,false,occupiedByFoe);if(p&&p.length<=budget){bs=sc;best=p;}}
-  if(!best||!best.length){toast('There is nowhere to go.');afterPlayer();return;}
   CB.moved+=best.length;CB.fleeing=true;CB.phase='moving';barState();
   logl('You flee '+ftOf(best.length)+' ft.');
+  if(timedCharge()){const per=moveBudget()/10,go=Math.min(best.length,Math.floor(CB.seg*per));
+    if(go<best.length){CB.pcFlee={route:best,n:best.length+1,per,moved:go,probe:pcProbe};animateTo(best.slice(0,go),()=>{if(CB)afterPlayer();});return;}}
   animateTo(best,()=>{if(CB)afterPlayer();});
 }
 function escaped(){
@@ -3977,6 +3998,7 @@ function henchClick(x,y){
   const h=HT(),f=foeAt(x,y);
   if(f){markFoe(f);return;}
   if(foeAt(x,y,true))return;
+  if(CB.phase==='hench'&&declK(h.a)==='flee'&&hEngaged(h.a).length){henchFallBack([ci(x),ci(y)]);return;}
   {const dn=downAt(x,y,h.a);if(dn){if(CB.phase==='hench')bindWounds(h.a,dn);return;}}
   if(CB.phase==='hench')henchMove(x,y);
 }
@@ -4030,7 +4052,7 @@ function henchAttack(f,force){
     {const full=hBudget(),arrive=chargeArrives(p.length,full),skip=CB.foes.filter(x=>inMelee(x,a)),ens=()=>partyFoes().filter(e=>!skip.includes(e)),pr=c=>allyAt(a,c);
      const near=h.surprise||!timedCharge()||arrive<=CB.seg,j=h.surprise?-1:interceptIdx(p,0,near?p.length-1:Math.min(p.length-1,Math.floor(CB.seg*full*2/10)),pr,ens(),f);
      if(j>=0){const go=p.slice(0,j+1),E=blockerAt(pr(p[j]),ens(),f);a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>!');
-       animateAlly(a,go,()=>{if(!CB||HT()!==h)return;interceptHit(a,E);henchEnd();});return;}
+       animateAlly(a,go,()=>{if(!CB||HT()!==h)return;interceptHit(a,E);(CB.aCharge=CB.aCharge||new Map()).set(a,{f:E,t:E,moved:go.length,total:full*2});allyArrive(a,()=>{if(CB&&HT()===h)henchEnd();});});return;}
      if(!near){const go=p.slice(0,Math.min(p.length-1,Math.floor(CB.seg*full*2/10)));
        a.lastCharge=CB.round;h.moved=p.length;(CB.aCharge=CB.aCharge||new Map()).set(a,{f,t:f,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pr,enemies:ens});CB.phase='hmoving';barState();
        line(allyName(a)+' charges the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> — still closing, '+ESC(aFirst(a))+' reaches it in segment <b>'+arrive+'</b>.');chargeStep({seg:arrive,aArrive:a});
@@ -4043,16 +4065,21 @@ function henchAttack(f,force){
     if(canReach(a,f)){CB.noAtk.add(fk(a)+'>'+fk(f));CB.noAtk.add(fk(f)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> ('+ft+' ft) — no blows between them this round.');}
     else line(allyName(a)+' moves '+ft+' ft toward it.');henchEnd();});
 }
-function henchFallBack(){
+function henchFallBack(dest){
   {const x=declOf(HT().a);if(x&&x.k!=='flee'){toast(declBlock(HT().a)||aFirst(HT().a)+' did not declare flight this round.');return;}}
   const h=HT(),a=h.a,left=hBudget()-h.moved;if(casting(a)){toast(aFirst(a)+' cannot move while casting.');return;}if(left<=0){toast(aFirst(a)+' has no movement left.');return;}
+  const occ=(x,y)=>bodyAt(x,y,[a],'party');let p=null;
+  if(dest){p=findPath(ci(a.x),ci(a.y),dest[0],dest[1],false,occ);if(!p||!p.length){toast(aFirst(a)+' cannot get there.');return;}p=p.slice(0,left);}
+  else{const anchor=CB.pcOut||curHp()<=0?null:ME0;let c=null;
+    if(anchor){const q=findPath(ci(a.x),ci(a.y),ci(tok.x),ci(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));if(q&&q.length>1)c=q[Math.min(left,q.length-1)-1];}
+    if(!c||CB.foes.some(f=>fighting(f)&&canReach(f,allyAt(a,c))))c=cellsAway(a,left);
+    if(!c){toast('There is nowhere for '+aFirst(a)+' to go.');henchEnd();return;}
+    p=findPath(ci(a.x),ci(a.y),c[0],c[1],false,occ)||[c];}
   const eng=hEngaged(a);if(eng.length){sys(ESC(aFirst(a))+' turns to fall back — every foe within 10 ft strikes at +4.');freeSwings(a);if(aHp(a)<=0){henchEnd();return;}}
-  const anchor=CB.pcOut||curHp()<=0?null:ME0;let c=null;
-  if(anchor){const p=findPath(ci(a.x),ci(a.y),ci(tok.x),ci(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));if(p&&p.length>1)c=p[Math.min(left,p.length-1)-1];}
-  if(!c||CB.foes.some(f=>fighting(f)&&canReach(f,allyAt(a,c))))c=cellsAway(a,left);
-  if(!c){toast('There is nowhere for '+aFirst(a)+' to go.');henchEnd();return;}
-  const p=findPath(ci(a.x),ci(a.y),c[0],c[1],false,(x,y)=>bodyAt(x,y,[a],'party'))||[c];h.moved+=p.length;CB.phase='hmoving';barState();
-  line(allyName(a)+' falls back '+ftOf(p.length)+' ft.');animateAlly(a,p,()=>{if(CB&&HT()===h)henchEnd();});
+  h.moved+=p.length;CB.phase='hmoving';barState();line(allyName(a)+' falls back '+ftOf(p.length)+' ft.');
+  if(!h.surprise&&timedCharge()){const per=hBudget()/10,go=Math.min(p.length,Math.floor(CB.seg*per));
+    if(go<p.length){a.fleeing={route:p,n:p.length+1,per,moved:go,probe:c=>allyAt(a,c),back:true};animateAlly(a,p.slice(0,go),()=>{if(CB&&HT()===h)henchEnd();});return;}}
+  animateAlly(a,p,()=>{if(CB&&HT()===h)henchEnd();});
 }
 function setAutoHench(on){
   if(!RET)return;RET.autoHench=!!on;saveRet();
@@ -4197,11 +4224,13 @@ function keepBack(a,surprise){
 }
 // morale for your side (1.6.8 with the 2.2.4 modifiers): each member checks against their loyalty score.
 // Checks come at a quarter and at half of your side down, and when you fall (GM ruling, Dec 2026: +25 for losing the leader).
-function partyMorale(reason){
+function partyMorale(reason){moraleCheck('party');}
+function partyMoraleNow(){
   if(!CB||!CB.allies.length)return;
   const total=1+CB.allies.length,lost=(curHp()<=0||CB.pcOut?1:0)+CB.allies.filter(a=>aHp(a)<=0||a.out).length,frac=lost/total,n=CB.pchecks||0;
-  if(reason==='leader'){if(CB.leaderChecked)return;CB.leaderChecked=1;}
-  else{if(n>=2||!(n===0&&frac>=.25||n===1&&frac>=.5))return;CB.pchecks=n+1;}
+  // the leader down counts as one of the company's two checks, like any other (GM ruling, 14 Dec 2026)
+  const ldr=(curHp()<=0||CB.pcOut)&&!CB.leaderChecked,cas=n===0&&frac>=.25||n===1&&frac>=.5;
+  if(n>=2||!(ldr||cas))return;CB.pchecks=n+1;if(ldr)CB.leaderChecked=1;
   const now=nowAbs();
   CB.allies.filter(a=>allyUp(a)&&!a.routing).forEach(a=>{
     const L=R9.loyalty(CUR,a,now).score;if(L>100){sys(ESC(aFirst(a))+' is fanatically loyal and stands firm.');return;}

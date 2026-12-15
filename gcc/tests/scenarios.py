@@ -155,7 +155,7 @@ async def fleeing_behind_a_friend_draws_no_blow(p):
     assert r['reach'] is False, r
     await pg.evaluate("()=>pcFlee()"); await pg.wait_for_timeout(900)
     log = await pg.evaluate(LOG)
-    assert not [x for x in log if re.search(r'strikes|bites at', x)], log
+    assert not [x for x in log if re.search(r'(strikes|bites at|bites) (you|Grunk)', x)], log
     await b.close(); return errs
 
 
@@ -317,13 +317,28 @@ async def a_charger_slain_as_it_arrives_still_strikes(p):
 
 @scenario
 async def a_charger_running_into_a_henchman_is_stopped(p):
-    """Moving into the reach of an enemy other than the one charged ends the move (1.6.10): the charge is spent."""
+    """GM ruling 14 Dec 2026: a charger running into another enemy's reach is stopped there and charges him instead."""
     b, pg, errs = await fresh(p, SW)
     await scene(pg, {'pc': 6, 'w': 0, 'ally': 1, 'stay': True})
     r = await pg.evaluate(TIMED.replace('move:120', 'move:60').replace("foeChargeTimed(F0,ME0,R,'')", "AL.x=tok.x-7*(2/3);AL.y=tok.y+(2/3);foeChargeTimed(F0,ME0,R,'')"), 14)
-    await pg.evaluate("()=>{CB.oi=0;for(let s=2;s<=10;s++)advanceChargers(s);}")
-    r2 = await pg.evaluate("()=>({log:FEED.log.join(' ').replace(/<[^>]+>/g,''),reachPc:canReach(F0,ME0),charging:!!F0.charging,gone:CB.order.some(o=>o.arrive===F0&&o.gone)||!CB.order.some(o=>o.arrive===F0),noAtk:CB.noAtk.has(fk(F0)+'>'+fk(AL))})")
-    assert 'stopped short' in r2['log'] and not r2['reachPc'] and not r2['charging'] and r2['gone'] and r2['noAtk'], (r, r2)
+    r2 = await pg.evaluate("""()=>{CB.oi=0;let k=2;for(;k<=10;k++){advanceChargers(k);if(F0.charging&&F0.charging.contact)break;}
+      const c=F0.charging;const out={k,t:c&&c.t===AL,contact:c&&c.contact,reachPc:canReach(F0,ME0)};
+      CB.seg=k;FEED.log=[];Math.random=()=>0.99;foeArrive(F0);out.log=FEED.log.join(' | ').replace(/<[^>]+>/g,'');out.noAtk=CB.noAtk.has(fk(F0)+'>'+fk(AL));return out;}""")
+    assert r2['t'] and r2['contact'] == r2['k'] and not r2['reachPc'], (r, r2)
+    assert 'charges Al' in r2['log'] and 'free' not in r2['log'] and not r2['noAtk'], r2
+    await b.close(); return errs
+
+
+@scenario
+async def an_interceptor_with_a_set_spear_meets_the_charge(p):
+    """GM ruling 14 Dec 2026: the interceptor is the defender, so a spear he set against a charge strikes first for double."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0, 'ally': 1, 'stay': True})
+    await pg.evaluate("()=>{AL.melee={id:'spear',name:'Spear',dmg:'1d6'};CB.decl=CB.decl||{};CB.decl[fk(AL)]={k:'set'};}")
+    r = await pg.evaluate(TIMED.replace('move:120', 'move:60').replace("foeChargeTimed(F0,ME0,R,'')", "AL.x=tok.x-7*(2/3);AL.y=tok.y+(2/3);foeChargeTimed(F0,ME0,R,'')"), 14)
+    log = await pg.evaluate("""()=>{CB.oi=0;for(let k=2;k<=10;k++){advanceChargers(k);if(F0.charging&&F0.charging.contact){CB.seg=k;break;}}
+      FEED.log=[];Math.random=()=>0.99;foeArrive(F0);return FEED.log.join(' | ').replace(/<[^>]+>/g,'');}""")
+    assert 'set against the charge' in log and 'double' in log, (r, log)
     await b.close(); return errs
 
 
@@ -408,15 +423,19 @@ HENCH = """(o)=>{const H={kind:'henchman',id:'hz',name:'Hal',classes:['fighter']
   CB.foes.filter(f=>!f.dead).forEach(f=>{f.plan={k:'attack',tgt:H};f.planRound=CB.round;});
   return {reach:CB.foes.filter(f=>!f.dead).map(f=>canReach(H,f)),rate:aMacRate(H),segs:aSegs(H)};}"""
 
-async def run_round(pg, until_round):
+async def run_round(pg, until_round, on_declare=None):
     for _ in range(150):
         st = await pg.evaluate("()=>CB?{ph:CB.phase,rd:CB.round}:null")
         if not st or st['rd'] > until_round:
             return
         if st['ph'] == 'declare':
+            if on_declare:
+                await pg.evaluate(on_declare)
             await pg.evaluate("()=>declDone()")
         elif st['ph'] == 'pc':
             await pg.evaluate("()=>afterPlayer()")
+        elif st['ph'] == 'hench':
+            await pg.evaluate("()=>henchEnd()")
         await pg.wait_for_timeout(120)
 
 
@@ -432,7 +451,7 @@ async def henchman_gets_the_melee_attack_combination(p):
     await run_round(pg, 2)
     log = await pg.evaluate(LOG)
     assert any('Hal ’s next attack' in x or "Hal's next attack" in x or 'next attack' in x for x in log), log
-    order = await pg.evaluate("()=>CB?CB.order.filter(o=>o.list&&o.list.includes(HN)).map(o=>o.seg+':'+(o.mac||0)):[]")
+    order = await pg.evaluate("()=>CB?CB.order.filter(o=>o.list&&o.list.includes(HN)&&!o.heroic).map(o=>o.seg+':'+(o.mac||0)):[]")
     assert order in ([], ['1:1', '10:2']), order
     await b.close(); return errs
 
@@ -450,6 +469,104 @@ async def henchman_makes_a_heroic_assault(p):
     i = next((k for k, x in enumerate(log) if 'heroic assault' in x), -1)
     assert i >= 0, log
     assert len([x for x in log[i + 1:i + 3] if 'Hal' in x]) == 2, log[i:i + 4]
+    await b.close(); return errs
+
+
+@scenario
+async def a_commanded_henchman_heroic_assault_only_when_ordered(p):
+    """GM ruling 14 Dec 2026: a henchman you command makes a heroic assault only when you declare it."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    await pg.evaluate(HENCH, {'lvl': 3, 'n': 2, 'hp': 999, 'M': {'hp': '1d6'}})
+    await pg.evaluate("()=>{RET.autoHench=false;FEED.log=[];afterPlayer();}")
+    await run_round(pg, 2)
+    log = await pg.evaluate(LOG)
+    assert not any('heroic assault' in x for x in log), log
+    await pg.evaluate("()=>{FEED.log=[];}")
+    await run_round(pg, 3, "()=>{CB.decl[fk(HN)]={k:'heroic'};}")
+    log = await pg.evaluate(LOG)
+    i = next((k for k, x in enumerate(log) if 'heroic assault' in x), -1)
+    assert i >= 0 and len([x for x in log[i + 1:i + 3] if 'Hal' in x]) == 2, log
+    await b.close(); return errs
+
+
+@scenario
+async def heroic_assault_replaces_the_attack_combination(p):
+    """GM ruling 14 Dec 2026: taken, a heroic assault is all the henchman's attacks that round — no segment 10 strike."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate(HENCH, {'lvl': 13, 'n': 2, 'hp': 999, 'M': {'hp': '1d6'}})
+    assert r['segs'] == [1, 10], r
+    await pg.evaluate("()=>{FEED.log=[];afterPlayer();}")
+    await run_round(pg, 2)
+    log = await pg.evaluate(LOG)
+    assert any('heroic assault' in x for x in log), log
+    assert not any('next attack' in x for x in log), log
+    r = await pg.evaluate("""()=>[{hd:{hitDice:1,modifier:'plus',bonus:1}},{hd:{hitDice:1}},{hd:{hitDice:1,modifier:'minus',bonus:1}},{hd:{hitDice:0}}].map(M=>heroicTarget({M}))""")
+    assert r == [False, False, True, True], r
+    await b.close(); return errs
+
+
+@scenario
+async def leader_and_losses_at_once_make_one_check(p):
+    """GM ruling 14 Dec 2026: a leader falling with others in one event is one check with every modifier, counted in the two."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0})
+    r = await pg.evaluate("""async()=>{const g=CB.group,fs=CB.foes.filter(f=>f.gid===g.id);fs.forEach(f=>{f.M=Object.assign({},f.M,{morale:95});f.hp=f.hpMax=99;f.dead=false;f.fx=null;});
+      CB.checks={};const L=fs[0];L.leads=[g.id];const kill=f=>{f.hp=0;f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;};
+      window.__R=Math.random;Math.random=()=>0.0;FEED.log=[];kill(L);moraleCheck(g.id);kill(fs[1]);moraleCheck(g.id);await new Promise(r=>setTimeout(r,0));
+      const lines=FEED.log.map(x=>x.replace(/<[^>]+>/g,'')).filter(x=>x.startsWith('Morale'));const n1=CB.checks[g.id];
+      CB.checks[g.id]=2;delete CB.checks[g.id+'-ldr'];FEED.log=[];moraleCheck(g.id);await new Promise(r=>setTimeout(r,0));Math.random=window.__R;
+      return {lines,n1,after:FEED.log.length,size:fs.length};}""")
+    assert len(r['lines']) == 1 and 'leader down' in r['lines'][0] and r['n1'] == 1, r
+    assert r['after'] == 0, r
+    await b.close(); return errs
+
+
+@scenario
+async def the_company_leader_check_counts_in_the_two(p):
+    """GM ruling 14 Dec 2026: your fall is one of the company's two checks, combined with losses in the same moment."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 6, 'w': 0, 'ally': 2})
+    r = await pg.evaluate("""async()=>{const B={kind:'soldier',type:Object.keys(R9.SOLDIERS)[0],id:'zb',name:'Bo',hp:60,hpMax:60,ac:5,move:90,x:AL.x,y:AL.y+1};defM(B);CB.allies.push(B);
+      CB.pchecks=0;CB.leaderChecked=0;FEED.log=[];CUR.hpCurrent=-1;AL.hp=-1;partyMorale('leader');partyMorale('loss');await new Promise(r=>setTimeout(r,0));
+      const a={n1:CB.pchecks,lines:FEED.log.filter(x=>/Morale/.test(x)).length};
+      CB.pchecks=2;CB.leaderChecked=0;FEED.log=[];partyMorale('leader');await new Promise(r=>setTimeout(r,0));a.after=FEED.log.filter(x=>/Morale/.test(x)).length;
+      CUR.hpCurrent=CUR.hpMax;return a;}""")
+    assert r['n1'] == 1 and r['lines'] == 1 and r['after'] == 0, r
+    await b.close(); return errs
+
+
+@scenario
+async def your_flight_is_timed_after_the_parting_blows(p):
+    """GM ruling 14 Dec 2026: the parting blows land first, then your run goes a tenth of your move a segment."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 1, 'w': 0})
+    r = await pg.evaluate("""()=>{CB.foes.forEach(f=>{if(f!==F0){f.dead=true;f.diedRound=-9;}});F0.hp=F0.hpMax=999;CB.decl=CB.decl||{};CB.decl[fk(ME0)]={k:'flee'};
+      CB.seg=2;CB.advSeg=2;CB.oi=0;CB.order=[{seg:2,pc:true}];CB.phase='pc';CB.moved=0;CB.after=null;FEED.log=[];
+      const x0=[tok.x,tok.y],dest=[ci(tok.x)+12,ci(tok.y)];pcFlee(dest);const c=CB.pcFlee;
+      return {eng:engagedFoes().length,c:!!c,m2:c&&c.moved,per:c&&c.per,n:c&&c.n,log:FEED.log.map(x=>x.replace(/<[^>]+>/g,''))};}""")
+    assert r['c'] and r['m2'] == min(r['n'] - 1, int(2 * r['per'])), r
+    assert any('turn and run' in x for x in r['log']), r
+    await pg.wait_for_timeout(1200)
+    r2 = await pg.evaluate("()=>{const m=CB.pcFlee.moved;advanceChargers(6);const m6=CB.pcFlee.moved;endFlights();return {m,m6,gone:!CB.pcFlee};}")
+    assert r2['m6'] > r2['m'] and r2['gone'], r2
+    await b.close(); return errs
+
+
+@scenario
+async def a_commanded_henchman_falls_back_in_time(p):
+    """GM ruling 14 Dec 2026: a fall-back to a chosen square runs a tenth of the move a segment, and is not a rout."""
+    b, pg, errs = await fresh(p, SW)
+    await scene(pg, {'pc': 8, 'w': 0})
+    await pg.evaluate(HENCH, {'lvl': 3})
+    r = await pg.evaluate("""()=>{RET.autoHench=false;CB.decl=CB.decl||{};CB.decl[fk(HN)]={k:'flee'};CB.seg=3;CB.advSeg=3;CB.oi=0;CB.order=[{seg:3,allies:true,list:[HN]}];
+      CB.hturn={a:HN,surprise:false,done:()=>{},moved:0};CB.phase='hench';FEED.log=[];henchFallBack([ci(HN.x)+12,ci(HN.y)]);const c=HN.fleeing;
+      return {c:!!c&&c.back,m:c&&c.moved,per:c&&c.per,log:FEED.log.map(x=>x.replace(/<[^>]+>/g,''))};}""")
+    assert r['c'] and r['m'] == int(3 * r['per']), r
+    await pg.wait_for_timeout(1200)
+    r2 = await pg.evaluate("()=>{advanceChargers(10);endFlights();return {out:!!HN.out,gone:!HN.fleeing};}")
+    assert r2['gone'] and not r2['out'], r2
     await b.close(); return errs
 
 
@@ -496,11 +613,11 @@ async def a_fallen_leader_shakes_every_band_he_leads(p):
     """A chieftain leading his own band and another: when he falls both check morale at once, each +25 (1.6.8)."""
     b, pg, errs = await fresh(p, SW)
     await scene(pg, {'pc': 6, 'w': 0})
-    r = await pg.evaluate("""()=>{const g1=CB.group,g2={id:'band2',name:'Second band',members:[]};ENC.groups.push(g2);
+    r = await pg.evaluate("""async()=>{const g1=CB.group,g2={id:'band2',name:'Second band',members:[]};ENC.groups.push(g2);
       const fs=CB.foes.filter(f=>f.gid===g1.id);fs.forEach(f=>{f.M=Object.assign({},f.M,{morale:60});f.hp=f.hpMax=99;f.dead=false;f.fx=null;});
       const L=fs[0];L.leads=[g1.id,'band2'];fs.slice(2).forEach(f=>{f.gid='band2';});
       const mods0=moraleMods('foe',0,1,'band2').map(m=>m[1]);
-      window.__R=Math.random;Math.random=()=>0.0;FEED.log=[];L.hp=0;L.dead=true;L.diedRound=CB.round;L.diedSeg=CB.seg;moraleCheck(g1.id);Math.random=window.__R;
+      window.__R=Math.random;Math.random=()=>0.0;FEED.log=[];L.hp=0;L.dead=true;L.diedRound=CB.round;L.diedSeg=CB.seg;moraleCheck(g1.id);await new Promise(r=>setTimeout(r,0));Math.random=window.__R;
       const log=FEED.log.map(x=>x.replace(/<[^>]+>/g,''));
       return {mods0,leaderMod:moraleMods('foe',0,1,'band2').some(m=>m[0]===25),checks:[CB.checks[g1.id]||0,CB.checks.band2||0],
         both:log.filter(x=>x.includes('leader down')).length,log};}""")
