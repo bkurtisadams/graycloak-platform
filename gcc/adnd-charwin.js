@@ -1,3 +1,4 @@
+// v0.9.1 Compact Details tab
 // v0.9.0 · Advancement previews and GM corrections for PCs and henchmen
 // adnd-charwin.js v0.8.1 — 2026-12-13 (a ring of protection or bracers of armour can be put on and taken off in the Gear tab; the saves note the ring's bonus)
 // adnd-charwin.js v0.8.0 — 2026-12-13 (Spells tab as a table, from the GM-approved mockup of 13 Dec 2026: search, Ready only and Castable now, the target named once; a band a class and level with TIME / RANGE / TARGET / SAVE / READY; one row a spell; the name opens the spell card; no picker — a spell goes to the targeted token)
@@ -40,12 +41,12 @@ function charWin(tab){
   const WHO=GEAR.who?holderById(GEAR.who):null;if(!WHO)GEAR.who='';
   const SW=WHO?(WHO.mount?null:WHO.m):ME0,spOk=!!SW&&(isCaster(SW)||!!(wChar(SW)&&turnLevelOf(wChar(SW))));if(CW_TAB==='spells'&&!spOk)CW_TAB='sheet';if(CW_TAB==='fx'&&!SW)CW_TAB='sheet';const fxN=SW?effectsCount(SW):0;
   const head='<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">'+(WHO?ESC(WHO.first.charAt(0).toUpperCase()):portHtml(c))+'</div>'+
-    '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(WHO?WHO.name:c.characterName||'Character')+'</b><i style="display:block">'+ESC(WHO?(WHO.mount?WHO.role:(WHO.m.kind==='henchman'?cap(String(WHO.m.race||''))+' '+roleOf(WHO.m).toLowerCase():roleOf(WHO.m)))+' · '+(!WHO.mount&&WHO.m.kind==='henchman'?'henchman of ':'with ')+String(c.characterName||'you').split(' ')[0]:[cap(c.race),String(c.characterClass||'').toLowerCase(),c.level].filter(Boolean).join(' ')+(c.alignment?' · '+c.alignment:''))+'</i></div>'+xpBox+
+    '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(WHO?WHO.name:c.characterName||'Character')+'</b><i style="display:block">'+ESC(WHO?(WHO.mount?WHO.role:(WHO.m.kind==='henchman'?cap(String(WHO.m.race||''))+' '+roleOf(WHO.m).toLowerCase():roleOf(WHO.m)))+' · '+(!WHO.mount&&WHO.m.kind==='henchman'?'henchman of ':'with ')+String(c.characterName||'you').split(' ')[0]:(CW_TAB==='level'?cap(c.race||''):[cap(c.race),String(c.characterClass||'').toLowerCase(),c.level].filter(Boolean).join(' '))+(c.alignment?' · '+c.alignment:''))+'</i></div>'+xpBox+
     '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">✕</button></div>';
-  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear'],['level','Level']].concat(spOk?[['spells','Spells']]:[]).concat(SW?[['fx','Effects'+(fxN?' '+fxN:'')]]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear'],['level','Details']].concat(spOk?[['spells','Spells']]:[]).concat(SW?[['fx','Effects'+(fxN?' '+fxN:'')]]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
   const keep=win.querySelector('.cw-pack'),top=keep?keep.scrollTop:0;
-  win.style.width=CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
-  win.innerHTML=head+tabs+(CW_TAB==='fx'?gStrip(c)+'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?gStrip(c)+(WHO?(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch?'<div class="win-b" style="padding:10px 16px">'+levelBody(WHO.m.ch)+'</div>':'<div class="win-b" style="padding:16px"><div class="cw-empty">'+ESC(WHO.first)+' has no class levels to show.</div></div>'):'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'+cwFoot(c)):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
+  win.style.width=CW_TAB==='level'?'min(670px, 95%)':CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
+  win.innerHTML=head+tabs+(CW_TAB==='fx'?gStrip(c)+'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?gStrip(c)+(WHO?(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch?'<div class="win-b" style="padding:10px 16px">'+levelBody(WHO.m.ch)+'</div>':'<div class="win-b" style="padding:16px"><div class="cw-empty">'+ESC(WHO.first)+' has no class levels to show.</div></div>'):'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
   if(CW_TAB==='inv'){gearBind();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
@@ -130,33 +131,38 @@ function levelFeatures(c,k,n){
   return [now.join(' · ')||CW_CLASS[k]?.[0]||'—',next.join(' · ')||'No new listed ability'];
 }
 function levelBody(c){
-  const R=xpRows(c),multi=R.length>1,gm=levelGM(c),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c),town=inSettlement();
+  const R=xpRows(c),gm=levelGM(c),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c),town=inSettlement();
   const cls=R.map(r=>{
     const n=r.trained,k=r.cls.replace('_','-'),limit=r.cap!=null&&n>=r.cap;
     const [now,next]=levelFeatures(c,k,n);
     const low=RULES?.getExperienceThreshold?.(k,n)??0;
     const goal=RULES?.getExperienceThreshold?.(k,n+1)??r.next;
     const pct=limit||r.ready>n?100:goal>low?Math.min(100,Math.max(0,100*(r.xp-low)/(goal-low))):0;
-    const state=limit?'Level limit reached':r.ready>n?'Ready to train':goal?(goal-r.xp).toLocaleString()+' XP needed':'No further threshold';
-    return `<section style="border:1px solid var(--brd3);padding:12px 15px;margin-top:10px;background:#ffffff04;border-radius:6px;font-size:14px;line-height:1.5">
-      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b style="font-size:18px;color:var(--gold2)">${ESC(r.name)} ${n}</b>
-      <b>${r.xp.toLocaleString()}${goal&&!limit?' / '+goal.toLocaleString():''} XP</b></div>
-      <div class="cw-bar" style="height:7px;margin:6px 0"><div style="width:${pct}%;background:var(--${r.ready>n?'good':'gold2'})"></div></div>
-      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;color:var(--tx2)"><span>${state}</span><span>${r.bonus?'+10% for '+ESC(r.prime)+' · ':''}${ESC(cap(c.race||''))} · ${r.cap?'Level limit '+r.cap:'No racial limit'}</span></div>
-      <div style="display:grid;grid-template-columns:95px 1fr;gap:5px;margin-top:10px"><b>Current</b><span>${ESC(now)}</span>
-      ${limit||!goal?'':`<b>Level ${n+1}</b><span>${ESC(next)}</span><b>Training</b><span>${(1500*n).toLocaleString()} gp · 1d3 weeks · Village or larger</span>`}</div></section>`;
+    const name=ESC(cap(k.replace('-', '‑')));
+    const training=limit?(n>r.cap?'Above limit':'At limit'):r.ready>n?'Ready':goal?(1500*n).toLocaleString()+' gp':'—';
+    return `<details class="adv-class">
+      <summary class="adv-grid"><strong>${name}</strong><span>${n}</span>
+      <span class="adv-xp">${r.xp.toLocaleString()}${goal&&!limit?' / '+goal.toLocaleString():''}
+      <span class="adv-line"><i style="width:${pct}%"></i></span></span>
+      <span title="${ESC(r.prime||'')}">${r.bonus?'+10%':'—'}</span>
+      <span>${r.cap??'None'}</span><span class="${r.ready>n?'adv-ready':''}">${training}</span></summary>
+      <div class="adv-info"><b>Current</b><span>${ESC(now)}</span>
+      ${limit||!goal?'':`<b>Level ${n+1}</b><span>${ESC(next)}</span>
+      <b>Training</b><span>${r.ready>n?(1500*n).toLocaleString()+' gp':Math.max(0,goal-r.xp).toLocaleString()+' XP needed'} · 1d3 weeks · Village or larger</span>`}</div></details>`;
   }).join('');
-  const train=ready?'<div style="margin-top:10px">'+(CB?'Training unavailable during combat.':!town?'Return to a settlement to train.':'<button class="buy" id="lv-train">Train…</button>')+'</div>':'';
-  const cell='padding:7px 10px;border-top:1px solid var(--brd3)',row=(a,b,h,w,x)=>'<tr><td style="'+cell+'">'+a+'</td><td style="'+cell+';color:var(--tx2)">'+b+'</td><td style="'+cell+';text-align:right">'+h+'</td><td style="'+cell+';color:var(--tx3)">'+w+'</td><td style="'+cell+';text-align:right;width:40px">'+(x||'')+'</td></tr>';
-  const hist='<table style="width:100%;border-collapse:collapse;font-size:15px"><tr style="font-size:12px;color:var(--tx3);text-align:left"><th style="padding:4px 10px;font-weight:400">Level</th><th style="padding:4px 10px;font-weight:400">Roll</th><th style="padding:4px 10px;font-weight:400;text-align:right">Hit points</th><th style="padding:4px 10px;font-weight:400">When</th><th></th></tr>'+
-    (rest?row(rest>0?'Before records began':'Not accounted for','—',(rest>0?'':'−')+Math.abs(rest),''):'')+
-    L.map((e,i)=>row(ESC(e.label||'—'),ESC(e.roll||'—'),(+e.hp||0),ESC(e.when||''),gm&&!CB?'<button type="button" class="btn" data-lvedit="'+i+'" aria-label="Edit this line">Edit</button>':'')).join('')+
-    '<tr><td style="'+cell+'"><b>Maximum hit points</b></td><td style="'+cell+'"></td><td style="'+cell+';text-align:right"><b>'+mx+'</b></td><td style="'+cell+'"></td><td style="'+cell+'"></td></tr></table>';
-  return (gm?'<button class="btn" style="float:right;border-color:#9875bc" id="lv-edit">Edit XP &amp; HP'+GM_TAG+'</button>':'')+'<div class="gr-sc">Experience by class'+(multi?' <span style="font-size:13px;color:var(--tx3);text-transform:none;letter-spacing:0">· split XP</span>':'')+'</div>'+cls+train+
-    '<div style="display:flex;align-items:baseline;gap:10px;margin:16px 0 4px"><span class="gr-sc">Levels gained and hit points rolled</span>'+(gm&&!CB?'<button type="button" class="btn" id="lv-add" style="margin-left:auto;border-color:#7a5a9a;padding:3px 10px;font-size:13px">+ Add a line'+GM_TAG+'</button>':'')+'</div>'+hist+
-    (rest>0&&!L.length?'<div style="font-size:13px;color:var(--tx3);margin-top:6px">Levels trained from now on are written here.</div>':'');
+  const train=ready?'<div class="adv-note">'+(CB?'Training unavailable during combat.':!town?'Return to a settlement to train.':'<button class="buy" id="lv-train">Train…</button>')+'</div>':'';
+  const rows=L.map((e,i)=>`<tr><td>${ESC(e.label||'—')}</td><td>${ESC(e.roll||'—')}</td><td>${+e.hp||0}</td><td>${ESC(e.when||'')}</td>
+    ${gm?`<td><button data-lvedit="${i}" aria-label="Edit ${ESC(e.label||'record')}">Edit</button></td>`:''}</tr>`).join('');
+  return `<div class="adv">
+    <div class="adv-band">Experience by class${gm?'<button id="lv-edit">Edit XP &amp; HP · GM</button>':''}</div>
+    <div class="adv-scroll"><div class="adv-grid adv-labels"><span>Class</span><span>Level</span><span>Earned / Next</span><span>Bonus</span><span>Limit</span><span>Training</span></div>${cls}</div>${train}
+    <details class="adv-log" ${L.length&&L.length<=3?'open':''}>
+      <summary class="adv-band">Hit points by level <span>${c.hpCurrent==null||c.hpCurrent===''?mx:+c.hpCurrent} / ${mx} HP</span></summary>
+      ${L.length?`<table><thead><tr><th>Level</th><th>Roll</th><th>HP</th><th>When</th>${gm?'<th></th>':''}</tr></thead><tbody>${rows}</tbody></table>`:''}
+      ${rest||!L.length?`<div class="adv-note">${rest<0?'Recorded gains exceed maximum HP by '+(-rest)+'.':rest+' HP earned before records began.'}</div>`:''}
+      ${gm?'<button id="lv-add">+ Add record</button>':''}
+    </details></div>`;
 }
-function aAn(s){return (/^[aeiou]/i.test(s)?'an ':'a ')+s.toLowerCase();}
 function levelBind(c){
   const t=win.querySelector('#lv-train');if(t)t.onclick=()=>companyWin('train');
   if(!levelGM(c))return;
@@ -216,6 +222,7 @@ function levelEditWin(c,i){
     if(!Number.isSafeInteger(hpMax)||hpMax<1||!Number.isSafeInteger(hpCurrent)||hpCurrent>hpMax)return error('Maximum HP must be positive and at least current HP. Use whole numbers.');
     Object.assign(c,changes);
     levelSave(c,totals?'XP and HP corrected':del?'Level record deleted':'Level record saved');
+    if(!totals&&win.querySelector('.adv-log'))win.querySelector('.adv-log').open=true;
   }
   el('ok').onclick=()=>commit(false);
   if(el('del'))el('del').onclick=async()=>{
