@@ -632,7 +632,14 @@
   body.img-aligning #hex-cells path { stroke:#ff44aa !important; stroke-width:0.4 !important; opacity:1 !important; }
   #btn-image-align.active { background:rgba(68,204,255,.25); color:#88ddff; border-color:#44ccff; }
 </style>
-</head>
+<style>
+#geo-review{background:#201d19;color:#f5ebd4;border:1px solid #977948;border-radius:8px;width:min(420px,82vw);max-height:78dvh;padding:20px;font:14px/1.5 system-ui}
+#geo-review h2{font:22px Georgia;color:#edca7c;margin:0}
+#geo-review details{padding:9px;background:#12110e;max-height:30vh;overflow:auto}
+#geo-review button{background:#e7bf6a;color:#221909;border:0;border-radius:4px;padding:9px;margin:4px;cursor:pointer}
+#geo-review button:disabled{opacity:.4}#geo-review footer{text-align:right}#geo-review footer button{color:inherit;background:transparent}
+#geo-review::backdrop{background:#100b0666}
+</style></head>
 <body data-no-version-badge>
 
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
@@ -987,7 +994,8 @@
 
 <script src="adnd-locations.js"></script>
 <script src="adnd-where.js?v=1875"></script>
-<script src="gcc-map-layers.js?v=1881"></script>
+<script src="gcc-geography.js?v=1882"></script>
+<script src="gcc-map-layers.js?v=1882"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
 <script src="gcc-encounter-data.js?v=f849684f"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
@@ -999,21 +1007,21 @@
 <script src="gcc-terrain.js?v=c7be9e53"></script>
 <script src="gcc-world-roads.js?v=9547f23e"></script>
 <script src="gcc-world-rivers.js?v=c6f1a93f"></script>
-<script src="gcc-paths.js?v=1b4f072e"></script>
+<script src="gcc-paths.js?v=1882"></script>
 <script src="gcc-world-names.js?v=b3ab1eae"></script>
 <script src="gcc-world-map.js?v=187600"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=2a0d81e5"></script>
-<script src="gcc-subhex-data.js?v=e5fdab26"></script>
+<script src="gcc-subhex-data.js?v=1882"></script>
 <script src="gcc-subhex-travel.js?v=1879"></script>
 <script src="gcc-fog.js?v=177caee7"></script>
 <script src="gcc-lost.js?v=71656a2f"></script>
 <script src="gcc-subhex-icons.js?v=a8a47c2a"></script>
-<script src="gcc-subhex-paths.js?v=1881"></script>
-<script src="gcc-paths-migrate.js?v=3319c2f8"></script>
-<script src="gcc-publish.js?v=1881"></script>
+<script src="gcc-subhex-paths.js?v=1882"></script>
+<script src="gcc-paths-migrate.js?v=1882"></script>
+<script src="gcc-publish.js?v=1882"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=1881"></script>
+<script src="gcc-hex-edit.js?v=1882"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=1880"></script>
 <script src="gcc-wilderness-travel.js?v=1880"></script>
@@ -3367,6 +3375,7 @@ function setSubhexShown(on){
   subhexShown = on; document.body.classList.toggle('subhex-on', on);
   if (scaleRestored && window.GHMapHost && activePcId()){ try { localStorage.setItem(scaleKey(), GHMapHost.scale()); } catch (e) {} }
   updatePartyMarker(); drawPartyReach(); syncScaleSwitch();
+  if(was!==on && GCCGeography.active) rebuildPathOverlay();
   if (was !== on) window.dispatchEvent(new CustomEvent('gcc-subhex-shown', { detail: { shown: on } }));
 }
 // Over the drawn world art, under the 30-mile hex grid (its dashed outlines and clicks), rivers, roads and labels.
@@ -3408,6 +3417,7 @@ function subhexHexIds(bbox){
 let subLines = null;
 function subhexLines(){
   if (subLines) return subLines;
+  if(GCCGeography.active) return subLines=GCCGeography.lines(GCCSubhexPaths.listPaths());
   const SD = window.GCCSubhexData, road = new Set(), river = new Set(), cross = new Set();
   const ov = document.getElementById('path-overlay');
   if (ov && SD){
@@ -3689,12 +3699,12 @@ function gmMenuItems(){
     ['btn-finance', 'Campaign Finance', false, '', true],
     ['btn-trade', 'Merchant Trade', false, '', true],
     ['h', 'Map'],
+    ['geo-review', 'Unified geography', false, 'preview / backup', true],
     ['btn-move-mode', 'Move the party', !!state.moveMode, 'M'],
     ['h', 'Fog of war'],
     ['fog-preview', 'See the map as players do', fogPreview, 'subhexes'],
     ['fog-brush', 'Fog brush: reveal / hide cells', fogBrush, 'zoomed in'],
-    ['h', 'Clean-up'],
-    ['remove-converted', 'Remove converted subhex rivers', false, '', true],
+    ...(GCCGeography.active?[]:[['h','Clean-up'],['remove-converted','Remove converted subhex rivers',false,'',true]]),
     ['h', 'Reference'],
     ['btn-wm-scan', 'Darlene scan under the map', document.body.classList.contains('wm-scan')],
     ['btn-image-align', 'Align the scan image', on('btn-image-align')],
@@ -3808,6 +3818,7 @@ function closeGmMenu(){
   document.getElementById('btn-gm-menu')?.setAttribute('aria-expanded', 'false');
 }
 function gmMenuAction(id){
+  if(id==='geo-review') return GCCGeography.open();
   if (id === 'fog-preview'){
     if (!window.GCCFog) return showToast('Fog of war is not loaded');
     GCCFog.togglePreview();
@@ -3845,6 +3856,7 @@ function convertedSubhexPaths(){
   });
 }
 function removeConvertedSubhexPaths(){
+  if(GCCGeography.active) return;
   const list = convertedSubhexPaths();
   if (!list.length) return showToast('No converted subhex rivers found — nothing to remove');
   const names = list.map(p => p.name).sort((a, b) => a.localeCompare(b));
@@ -4401,6 +4413,7 @@ function roadParents(cells){
 }
 window.GHRoads = {
   links(p){
+    if(GCCGeography.active) return [];
     if(!p || !['road','trail'].includes(p.kind)) return [];
     if(p.worldLinks) return p.worldLinks.filter(l=>GCCPaths.getRoadChain(l.name));
     // Older conversions have no provenance. Only suggest a same-name
@@ -4482,6 +4495,7 @@ window.GHRoads = {
   // likewise). A river's bridges, fords and ferries between two taken hexes are set on the subhex where it crosses.
   // Returns the new path's id.
   takeOver(name){
+    if(GCCGeography.active) return null;
     const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths, what = GHRoads.info(name);
     if (!SD || !SP || !what) return null;
     const river = what.kind === 'river', kindKey = river ? 'river' : 'road';
@@ -4561,10 +4575,12 @@ function subhexDrawing(){
     for (const p of SP.listPaths()){
       const cells = (p.cells || []).filter(c => c && Number.isFinite(c.Q) && Number.isFinite(c.R));
       if (cells.length < 2) continue;
-      const pts = cells.map(c => SD.subhexSvgCenter(c.Q, c.R));
+      const visible=GCCGeography.active && !subhexShown ? GCCGeography.overview(cells) : cells;
+      const pts = visible.map(c => SD.subhexSvgCenter(c.Q, c.R));
       // Join at vertices the final curve actually passes through.
       const line = chaikin(chaikin(pts));
       out.paths.push({ kind: p.kind, tier: p.tier, name: p.name, pts: line.map(q => mapToStage(q.x, q.y)) });
+      if(GCCGeography.active) continue;
       line.forEach(point => {
         const c = SD.svgToAxial(point.x, point.y);
         const o = SD.ownerOf ? SD.ownerOf(c.Q, c.R) : null;
@@ -4767,6 +4783,15 @@ function buildPathOverlay(){
   // two hex centers it sits on, rotated so its long axis is parallel
   // to the river flow at that edge. Local coords inside the rotated
   // group: +x = downstream-ish, +y = perpendicular to flow.
+  if(GCCGeography.active && !subhexShown){
+    for(const c of GCCSubhexData.allAuthored()){
+      if(!['bridge','footbridge','ford','ferry'].includes(c.feature?.kind)) continue;
+      const at=GCCSubhexData.subhexSvgCenter(c.Q,c.R),pos=mapToStage(at.x,at.y);
+      const icon=crossingGlyph(c.feature.kind,4);
+      icon.setAttribute('transform','translate('+pos.x+' '+pos.y+')');
+      g.appendChild(icon);
+    }
+  }
   if (typeof GCCPaths.allCrossings === 'function'){
     for (const cr of GCCPaths.allCrossings()){
       const ca = hexCenter(cr.hexA.col, cr.hexA.row);

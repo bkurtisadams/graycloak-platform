@@ -284,7 +284,7 @@
     'castle', 'ruin', 'tower', 'village',
     'camp', 'cache', 'shrine', 'lair',
     'grave', 'landmark',
-    'bridge', 'ford', 'crossroads', 'ferry',
+    'bridge', 'footbridge', 'ford', 'crossroads', 'ferry',
   ];
   const FEATURE_KINDS_SET = new Set(FEATURE_KINDS);
 
@@ -1684,7 +1684,7 @@
 
   _undoResync();
   window.GCCSubhexData = {
-    replaceAllFromBundle,
+    ready:_hydrateFromIdb, replaceAllFromBundle,
     WORLD_SEED, SCHEMA_VERSION, ANCHOR_COL, ANCHOR_ROW, HEX_R, SUB_R,
     FEATURE_KINDS,
     WATER_TERRAINS, LAKE_KINDS, LAKE_DEPTHS, LAKE_SCHEMA_VERSION,

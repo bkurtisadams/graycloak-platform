@@ -257,6 +257,7 @@
   }
   async function publishLayers(){
     if (!isGM) return { ok: false, reason: 'Only a GM can publish map edits.' };
+    if(window.GCCGeography?.active && !geographyReady) return {ok:false,reason:'Reload the published geography before saving.'};
     clearTimeout(draftTimer);
     const d = await getDb(), now = Math.max(Date.now(),(pub.version||0)+1);
     const server = await d.collection('mapLayers').doc(MAP).get();
@@ -324,7 +325,7 @@
   // last, then the previous version's parts are deleted. A signed-in player reads meta (one read); when its version
   // differs from the one this browser holds, the parts are read once and replace the browser's subhex data.
   const GM_PATH_VER='gcc-map-gm-path-version', SUBHEX_COL = 'mapSubhex', SUBHEX_VER = 'gcc-subhex-bundle-version', CHUNK = 700000;
-  let bundleMeta = null;
+  let bundleMeta = null, geographyReady=false;
   const stripStamps = o => JSON.parse(JSON.stringify(o || {}, (k, v) => (k === '_dirtyAt' || k === '_fromBundle' || k === '_publishedAt' || k === 'authoredAt' || k === 'source') ? undefined : v));
   async function publishSubhexBundle(opts){
     if (!isGM) return { ok: false, reason: 'Only a GM can publish.' };
@@ -332,7 +333,7 @@
     if (!SD || !SP || !SD.exportOverrides) return { ok: false, reason: 'Subhex data is not loaded on this page.' };
     if (window.GCCSubhexStore && GCCSubhexStore.ready) { try { await GCCSubhexStore.ready(); } catch (e) {} }
     if (SP.getDirtyCount()) return {ok:false,reason:'Unpublished path changes remain. Publish again before updating the player copy.'};
-    const data = { v: 1, overrides: stripStamps(SD.exportOverrides()), paths: stripStamps(SP.exportPaths()),
+    const data = { v: 1, unified: !!window.GCCGeography?.active, overrides: stripStamps(SD.exportOverrides()), paths: stripStamps(SP.exportPaths()),
       lakes: stripStamps(SD.exportLakes()), regions: stripStamps(SD.exportRegions()) };
     const counts = { cells: Object.keys(data.overrides).length, paths: Object.keys(data.paths).length,
       lakes: Object.keys(data.lakes).length, regions: Object.keys(data.regions).length };
@@ -340,14 +341,16 @@
     let prev = null;
     const snapshot=await col.doc('meta').get();
     prev=snapshot.exists?snapshot.data():null;
+    if(prev?.unified && !data.unified) return {ok:false,reason:'Reload the unified map before publishing.'};
     if (prev && prev.version!==bundleMeta?.version)
       return {ok:false,reason:'The player map changed. Reload before publishing again.'};
     if (prev && prev.counts && !(opts && opts.force) && counts.cells < prev.counts.cells * 0.5)
       return { ok: false, reason: `This browser has ${counts.cells} subhex cells but the players' copy has ${prev.counts.cells}. Use ⬇ pull first so publishing doesn't drop them.` };
     const json = JSON.stringify(data), version = Math.max(Date.now(),(prev?.version||0)+1), parts = Math.max(1, Math.ceil(json.length / CHUNK));
     for (let i = 0; i < parts; i++) await col.doc(`v${version}-${i}`).set({ s: json.slice(i * CHUNK, (i + 1) * CHUNK), i, version });
-    const meta = { version, parts, counts, size: json.length, updatedAt: version, uid };
+    const meta = { version, unified:data.unified, parts, counts, size: json.length, updatedAt: version, uid };
     await col.doc('meta').set(meta);
+    if(data.unified) GCCGeography.published();
     if (prev && prev.version && prev.parts) for (let i = 0; i < prev.parts; i++) { try { await col.doc(`v${prev.version}-${i}`).delete(); } catch (e) {} }
     bundleMeta = meta; lsSet(GM_PATH_VER,String(version)); lsSet(SUBHEX_VER, String(version)); lsRemove(SUBHEX_STALE); emit();
     return { ok: true, parts, size: json.length, counts };
@@ -359,23 +362,40 @@
     const snap = await col.doc('meta').get();
     if (!snap.exists) return;
     const M = snap.data(); bundleMeta = M;
-    if (String(M.version) === lsGet(SUBHEX_VER) || (gm && String(M.version)===lsGet(GM_PATH_VER))) return;
+    if (String(M.version) === lsGet(SUBHEX_VER) || (gm && String(M.version)===lsGet(GM_PATH_VER))){
+      if(M.unified && !window.GCCGeography?.active) window.GCCGeography?.activate();
+      return;
+    }
     const docs = await Promise.all(Array.from({ length: M.parts }, (_, i) => col.doc(`v${M.version}-${i}`).get()));
     if (docs.some(s => !s.exists)) {
       bundleMeta=null;
       throw new Error('Incomplete player map. Reload before publishing.');
     }
     const data = JSON.parse(docs.map(s => s.data().s).join(''));
+    await SD.ready?.();
     if(gm){
+      // A fresh GM must also receive the 3-mile crossing features.
+      // Preserve occupied and pending cells in existing GM workspaces.
+      if(data.unified){
+        const updates={};
+        for(const [key,value] of Object.entries(data.overrides||{})){
+          const at=SD.parseSubhexId(key);
+          if(!at || SD.peekOverride(at.Q,at.R)) continue;
+          if(['bridge','footbridge','ford','ferry'].includes(value.feature?.kind)) updates[key]=value;
+        }
+        if(Object.keys(updates).length) await SD.applyOverridesFromCloud(updates);
+      }
       // Keep the editor's unpublished paths and pending removals, but reconcile
       // clean paths deleted on a different computer. Other GM layers use Pull.
       SP.reconcilePublishedPaths(data.paths || {},M.version);
+      if(data.unified) window.GCCGeography?.activate();
       lsSet(GM_PATH_VER,String(M.version));
       return;
     }
     if (window.GCCSubhexStore && GCCSubhexStore.ready) { try { await GCCSubhexStore.ready(); } catch (e) {} }
     SP.replaceAllFromBundle(data.paths || {});
     await SD.replaceAllFromBundle({ overrides: data.overrides, lakes: data.lakes, regions: data.regions });
+    if(data.unified) window.GCCGeography?.activate();
     lsSet(SUBHEX_VER, String(M.version));
     console.log(`[map-layers] loaded the published subhex copy: ${M.counts ? M.counts.cells : '?'} cells, ${M.counts ? M.counts.paths : '?'} paths`);
     try { if (typeof window.rebuildPathOverlay === 'function') window.rebuildPathOverlay(); } catch (e) {}
@@ -414,12 +434,13 @@
     });
   }
   async function connect(d){
-    let reload = false;
+    geographyReady=false;
+    let reload = false, complete=true;
     try {
       const snap = await d.collection('mapLayers').doc(MAP).get();
       const P = snap.exists ? snap.data() : null;
       if (P && P.version !== pub.version) { pub = { version: P.version, updatedAt: P.updatedAt, keys: P.keys || {} }; lsSet(CACHE, JSON.stringify(pub)); status.publishedAt = P.updatedAt; reload = true; }
-    } catch (e) { console.warn('[map-layers] published copy not read', e); }
+    } catch (e) { complete=false; console.warn('[map-layers] published copy not read', e); }
     try { isGM = (await d.collection('gms').doc(uid).get()).exists; } catch (e) { isGM = false; }
     if (isGM) {
       try {
@@ -431,13 +452,13 @@
           lsSet(STAMP, String(D.updatedAt)); status.at = D.updatedAt; status.draft = 'saved'; reload = true;
         } else if (status.changed.size) saveDraft();
         else { status.draft = D ? 'saved' : 'none'; status.at = D ? D.updatedAt : null; }
-      } catch (e) { console.warn('[map-layers] draft not read', e); }
+      } catch (e) { complete=false; console.warn('[map-layers] draft not read', e); }
     }
     if (reload) reloadStores();
-    try { await loadSubhexBundle(d,isGM); } catch (e) { console.warn('[map-layers] subhex copy not loaded', e); }
+    try { await loadSubhexBundle(d,isGM); geographyReady=complete; } catch (e) { console.warn('[map-layers] subhex copy not loaded', e); }
     emit();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0)); else setTimeout(start, 0);
 
-  window.GCCMapLayers = { publish, publishSubhexBundle, discardDraft, saveDraft, getStatus, undo, redo, label, record, beginStep, endStep, isApplying: () => applying, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
+  window.GCCMapLayers = { geographyReady:()=>geographyReady, clearMigrationHistory:clearHistory, publish, publishSubhexBundle, discardDraft, saveDraft, getStatus, undo, redo, label, record, beginStep, endStep, isApplying: () => applying, closeStep: closeGroup, onChange: fn => { listeners.push(fn); fn(getStatus()); }, WATCHED };
 })();

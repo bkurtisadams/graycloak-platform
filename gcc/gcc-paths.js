@@ -316,7 +316,11 @@
   }
 
   // ── Accessors ──────────────────────────────────────────────────────────
-  function segmentsAt(col, row){ return hexSegments[keyOf(col, row)] || []; }
+  function segmentsAt(col,row){
+    if(window.GCCGeography?.active) return (window.GCCSubhexPaths?.pathsInParent(col,row)||[]).map(p=>({
+      id:p.id,name:p.name,kind:p.kind==='trail'?'track':p.kind,type:p.tier,current:p.current
+    }));
+    return hexSegments[keyOf(col, row)] || []; }
   function riversAt(col, row){   return segmentsAt(col, row).filter(s => s.kind === 'river'); }
   function roadsAt(col, row){    return segmentsAt(col, row).filter(s => s.kind === 'road' || s.kind === 'track'); }
   function edgeFeaturesAt(colA, rowA, colB, rowB){
@@ -370,6 +374,25 @@
     const SP = window.GCCSubhexPaths;
     if (typeof SP.subhexBoundaryInfo !== 'function') return null;
     const info = SP.subhexBoundaryInfo(colA, rowA, colB, rowB);
+    if(window.GCCGeography?.active){
+      const paths=SP.pathsCrossingParentEdge(colA,rowA,colB,rowB);
+      const river=paths.find(p=>p.kind==='river');
+      const road=paths.find(p=>p.kind==='road')||paths.find(p=>p.kind==='trail');
+      let direction='cross';
+      if(river){
+        let prev=null;
+        for(const c of river.cells){
+          const o=GCCSubhexData.ownerOf(c.Q,c.R);
+          if(prev && o){
+            if(prev.col===colA && prev.row===rowA && o.col===colB && o.row===rowB){direction='with';break}
+            if(prev.col===colB && prev.row===rowB && o.col===colA && o.row===rowA){direction='against';break}
+          }
+          prev=o;
+        }
+      }
+      return {direction,hasRiver:!!river,hasRoad:!!road,roadKind:road?.kind,tier:river?.tier,
+        riverName:river?.name,current:river?.current,crossing:info?.crossing,boundaryCell:info?.boundaryCell};
+    }
     if (!info) return null;
     // subhexBoundaryInfo gives hasRoad / hasRiver / crossing but not
     // the river's tier / name. Walk the cells it found and pull from
@@ -439,7 +462,7 @@
         // current is parent-layer-specific (1/2/3); subhex paths don't
         // carry it. Map tier back to a sensible default for callers
         // that read it: stream=1, river=2, great_river=3.
-        current: tier === 'stream' ? 1 : (tier === 'great_river' ? 3 : 2),
+        current: view.current ?? (tier === 'stream' ? 1 : (tier === 'great_river' ? 3 : 2)),
         source: 'subhex',
       };
       const crossing = view.crossing
@@ -490,9 +513,9 @@
       const tier = view.tier || 'river';
       return {
         tier,
-        current: tier === 'stream' ? 1 : (tier === 'great_river' ? 3 : 2),
+        current: view.current ?? (tier === 'stream' ? 1 : (tier === 'great_river' ? 3 : 2)),
         riverName: view.riverName || '',
-        direction: 'cross',
+        direction: view.direction || 'cross',
         source: 'subhex',
       };
     }
@@ -872,6 +895,7 @@
   let _batchDepth = 0;
   // Apply a change to the override stores, then check the lock. On a breach roll back and throw; otherwise persist.
   function _commit(mutate){
+    if(window.GCCGeography?.active) throw Error('Use the 3-mile path editor.');
     if (_batchDepth){ mutate(); return; }
     const before = _lockState(), snap = _snapOverrides();
     try { mutate(); } catch (e){ _restoreOverrides(snap); throw e; }
@@ -935,6 +959,7 @@
     });
   }
   function clearOverrides(){
+    if(window.GCCGeography?.active) throw Error('Legacy path overrides are archived.');
     overrideRivers = {};
     deletedBaseRivers = new Set();
     overrideCrossings = {};
@@ -973,6 +998,7 @@
     return { col, row, edge };
   }
   function saveCrossing(colA, rowA, colB, rowB, kind, name, notes){
+    if(window.GCCGeography?.active) throw Error('Edit crossings at 3 miles.');
     if (!CROSSING_KINDS.has(kind)) throw new Error(`bad crossing kind: ${kind}`);
     const k = _crossingKey(colA, rowA, colB, rowB);
     if (!k) throw new Error('hexes are not adjacent');
@@ -986,6 +1012,7 @@
     rebuild();
   }
   function deleteCrossing(colA, rowA, colB, rowB){
+    if(window.GCCGeography?.active) throw Error('Edit crossings at 3 miles.');
     const k = _crossingKey(colA, rowA, colB, rowB);
     if (!k) return;
     if (_edgeIsSubhexKind(colA, rowA, colB, rowB, 'river')){
@@ -1115,6 +1142,10 @@
     _clearAll();
     baseRiverNames.length = 0;
     baseRoadNames.length = 0;
+    if(window.GCCGeography?.active){
+      window.rebuildPathOverlay?.();
+      return;
+    }
     loadBaseData();
     for (const name of deletedBaseRivers){
       _wipeRiver(name);

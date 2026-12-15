@@ -1943,3 +1943,124 @@ async def linked_editor_delete(p):
     finally:
         await b.close()
     return errs
+
+@scenario
+async def unified_geography(p):
+    """Use the actual two publishers with an in-memory Firestore substitute across page reloads."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.route('**/gcc-auth.js*',lambda route:route.fulfill(content_type='text/javascript',body="""
+          window.GCCAuth={getUser:()=>({uid:sessionStorage.role||'gm'}),onAuthChange:f=>f({uid:sessionStorage.role||'gm'})};
+          const doc=k=>({key:k,get:async()=>({exists:k==='gms/gm'||!!sessionStorage[k],data:()=>JSON.parse(sessionStorage[k])}),
+            set:async v=>sessionStorage[k]=JSON.stringify(v),delete:async()=>sessionStorage.removeItem(k)});
+          const mockDB={collection:c=>({doc:id=>doc(c+'/'+id)}),batch(){
+            const ops=[];return {set:(ref,v)=>ops.push(()=>ref.set(v)),delete:ref=>ops.push(()=>ref.delete()),
+              commit:async()=>{if(window.rejectBatch)throw Error('test rejection');for(const op of ops)await op()}};
+          }};
+          window.firebase={apps:[{}],firestore:()=>mockDB};
+        """))
+        async def load():
+            await pg.goto('http://game.local/greyhawk-map.html',wait_until='domcontentloaded')
+            await pg.wait_for_function("GCCMapLayers.getStatus().isGM && GCCPublish.isGM()",timeout=12000)
+        await load()
+        await pg.wait_for_function('GCCMapLayers.geographyReady()')
+        await pg.evaluate("gmMenuAction('geo-review')")
+        assert await pg.is_disabled('#geo-review button:has-text("Convert locally")')
+        async with pg.expect_download() as dl:
+            await pg.click('#geo-review button:has-text("Download backup")')
+        import json
+        backup=json.loads((await (await dl.value).path()).read_text())
+        assert len(backup['roads'])==252 and len(backup['rivers'])==44
+        assert await pg.is_enabled('#geo-review button:has-text("Convert locally")')
+        await pg.click('#geo-review footer button')
+        data=await pg.evaluate("""async()=>{
+          const G=GCCGeography,D=GCCSubhexData,S=GCCSubhexPaths;
+          GHMapHost.setParty(54,49,'-160,70');
+          const before=S.exportPaths();
+          const plan=G.preview();
+          window.plan6=plan;
+          const audit=Object.values(plan.paths);
+          return [plan.errors,plan.report.length,audit.length,plan.report.filter(r=>r.covered).length,
+                  plan.roads,plan.rivers,JSON.stringify(before)===JSON.stringify(S.exportPaths()),
+                  audit.every(p=>p.cells.every((c,i)=>!i||S.isNeighbor(c,p.cells[i-1])))];
+        }""")
+        print('Preview',data)
+        assert data[0]==[] and data[6:] == [True,True]
+        result=await pg.evaluate("""async()=>{
+          const G=GCCGeography,S=GCCSubhexPaths,P=GCCPaths;
+          await G.apply(plan6);
+          const glyphs=document.querySelectorAll('#path-overlay .path-road,#path-overlay .path-track,#path-overlay .path-river').length;
+          if(glyphs!==296)throw Error('Missing world lines: '+glyphs);
+          const river=S.listPaths().find(p=>p.kind==='river' && p.cells.length>20);
+          const D=GCCSubhexData;
+          let prev=null;
+          for(const c of river.cells){
+            const o=D.ownerOf(c.Q,c.R);
+            if(prev&&o&&(o.col!==prev.col||o.row!==prev.row)){
+              const forward=P.edgeRiverDirection(prev.col,prev.row,o.col,o.row);
+              const reverse=P.edgeRiverDirection(o.col,o.row,prev.col,prev.row);
+              if(forward?.direction!=='with' || reverse?.direction!=='against')throw Error('River direction lost');
+              break;
+            }
+            prev=o;
+          }
+          const a=G.active && !P.allRoadNames().length && !P.allRiverNames().length;
+          const rt=walkingRoute({Q:-160,R:70},{Q:-156,R:60},[],12,true);
+          const n=S.listPaths().length;
+          const line=subhexLines();
+          const path=S.listPaths().find(p=>p.name.includes('Hommlet'));
+          const at=path.cells.find(c=>S.pathsAtCell(c.Q,c.R).length===1);
+          S.deletePath(path.id);
+          const gone=!subhexLines().road.has(at.Q+','+at.R);
+          await G.rollback();
+          return [a,n,rt?.miles,gone,!G.active,P.allRoadNames().length,S.listPaths().length];
+        }""")
+        print('Apply',result)
+        assert result[0] and result[1]==data[2] and result[3:]==[True,True,252,0],result
+        result=await pg.evaluate("""async()=>{
+          const S=GCCSubhexPaths,P=GCCPaths,G=GCCGeography;
+          const a=P.allRiverNames().map(n=>P.getRiverChain(n)).find(c=>c.length>8);
+          P.saveCrossing(a[3].col,a[3].row,a[4].col,a[4].row,'ford','Pilgrim ford','West bank');
+          const p=S.createPath('road','Hand drawn');
+          S.appendCell(p.id,-160,70);S.appendCell(p.id,-159,69);
+          const original=JSON.stringify(p);
+          const plan=G.preview();
+          if(plan.errors.length)return plan.errors;
+          await G.apply(plan);
+          const unchanged=original===JSON.stringify(S.getPath(p.id));
+          const mark=plan.marks[0];
+          sessionStorage.crossing=JSON.stringify(mark);
+          const f=GCCSubhexData.getCellFeature(mark.Q,mark.R);
+          const published=await GCCMapLayers.publish();
+          if(!published.ok)return [published.reason];
+          const test=S.listPaths().find(x=>x.originName&&x.kind!=='river');
+          sessionStorage.deleted=test.id;
+          S.deletePath(test.id);
+          const again=await GCCMapLayers.publish();
+          sessionStorage.count=S.listPaths().length;
+          return [unchanged,f.kind,f.name,again.ok,!sessionStorage['paths/'+test.id],JSON.parse(sessionStorage['mapSubhex/meta']).unified];
+        }""")
+        print('Publish',result)
+        assert result==[True,'ford','Pilgrim ford',True,True,True],result
+        await load()
+        await pg.wait_for_function('GCCMapLayers.geographyReady()',timeout=20000)
+        assert await pg.evaluate("GCCGeography.active && !GCCPaths.allRoadNames().length && !GCCSubhexPaths.getPath(sessionStorage.deleted)")
+        await pg.evaluate("""()=>{
+          document.body.classList.add('gh-gm');
+          setBarScale('world'); GCCHexEdit.enter(); GCCHexEdit.chooseTool('paths');
+        }""")
+        await pg.wait_for_selector('[data-hs-tab=paths][aria-pressed=true]',timeout=15000)
+        assert await pg.evaluate("subhexShown && !GHRoads.inView({minX:-1e5,minY:-1e5,maxX:1e5,maxY:1e5}).length")
+        await pg.evaluate("()=>{localStorage.clear();sessionStorage.role='player'}")
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_function("GCCGeography.active && localStorage.getItem('gcc-subhex-bundle-version')",timeout=40000)
+        assert await pg.evaluate("""()=>{
+          const c=JSON.parse(sessionStorage.crossing);
+          return GCCSubhexPaths.listPaths().length===+sessionStorage.count &&
+            !GCCSubhexPaths.getPath(sessionStorage.deleted) && !GCCPaths.allRoadNames().length &&
+            GCCSubhexData.getCellFeature(c.Q,c.R)?.name==='Pilgrim ford' &&
+            !!GCCSubhexPaths.findByKindName('road','Hand drawn');
+        }""")
+    finally:
+        await b.close()
+    return errs

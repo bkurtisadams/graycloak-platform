@@ -163,6 +163,7 @@
       const total = dirtySubhex.length + dirtyLakes.length + dirtyPaths.length + dirtyRegions.length + pathTombs.length + lakeTombs.length;
       if (total === 0) return { ok: true, total: 0, published: 0, failed: 0, failures: [] };
 
+      window.GCCGeography?.publishing();
       let published = 0;
       const failures = [];
       const publishedTs = Date.now();

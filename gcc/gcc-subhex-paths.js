@@ -270,6 +270,7 @@
       .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64) || 'path';
   }
   function genLocalId(name){
+    if(window.GCCGeography?.active) return GCCGeography.newId();
     const base = slugify(name);
     let id = base, n = 2;
     while (PATHS[pathDocId(id)]) id = `${base}-${n++}`;
@@ -847,7 +848,7 @@
     // parent B shares a path with it. Same for rivers.
     const NEIGHBORS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
     const ownedA = window.GCCSubhexData.ownedByParent(parentColA, parentRowA);
-    const CROSSING_KINDS = new Set(['bridge','ford','ferry','crossroads']);
+    const CROSSING_KINDS = new Set(['bridge','footbridge','ford','ferry','crossroads']);
     let hasRoad = false, hasRiver = false, roadKind = null;
     let representativeCell = null;
     let roadCell = null;

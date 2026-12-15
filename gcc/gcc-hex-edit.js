@@ -288,7 +288,7 @@
     const p=state.panelEl, local=p.classList.contains('he-subhex');
     const def=tools.find(t=>t[0]===id);
     if (!def) return;
-    if (!local && !def[2]){
+    if (!local && (!def[2] || (id==='paths' && window.GCCGeography?.active))){
       setBarScale('local');
       if (!p.classList.contains('he-subhex')){ showToast('Zoom in to use this tool.'); return; }
       return chooseTool(id);
@@ -4143,7 +4143,7 @@
       if (window.GCCSubhexEdit) GCCSubhexEdit.setOn(false);
     }
     const def=tools.find(t=>t[0]===tool);
-    chooseTool(sub || def[2] ? tool : 'inspect');
+    chooseTool(!sub && tool==='paths' && window.GCCGeography?.active?'inspect':sub || def[2] ? tool : 'inspect');
   }
   window.addEventListener('gcc-subhex-shown', () => syncScale());
 
