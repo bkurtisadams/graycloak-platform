@@ -109,6 +109,7 @@
   .coord-number  { font-size:13px; font-style:italic; }
   body.coords-shown .coord-letter, body.coords-shown .coord-number { display:block; }
   #btn-coord-labels.active { background:rgba(200,148,26,.28); color:#ffeebb; border-color:#c8941a; }
+  body.subhex-on:not(.wm-scan) .local-replacement { display:none; }
   .landmark-mark  { filter: drop-shadow(0 0 2px rgba(0,0,0,.5)); }
   body.he-editing .landmark-mark.landmark-override { fill:#44ffbb; stroke:#aaffdd; filter: drop-shadow(0 0 3px rgba(68,255,187,.7)); }
   .landmark-label { font-family:'Cinzel',serif; font-size:4.5px; font-weight:600;
@@ -144,7 +145,7 @@
   body:not(.wm-scan) .path-river { stroke:#3a6478; opacity:1; }
   body:not(.wm-scan) .path-river-casing { stroke:#b4d0d6; opacity:.5; }
   body.subhex-on .hex-cell { fill:transparent !important; stroke:rgba(42,31,16,.55) !important; stroke-width:.35 !important; }
-  body.subhex-on .subhex-lake { opacity:.55; }
+  body.subhex-on .subhex-lake { display:none; } /* Local water is already painted from the cells, including fog. */
   .subhex-lake { fill:#6f9fb2; stroke:#3a6378; stroke-width:.4; opacity:.95; pointer-events:none; }
   body:not(.wm-scan) .path-road  { stroke:#7a4a22; stroke-width:2.2; opacity:.9; }
   body:not(.wm-scan) .path-track { stroke:#6e4520; stroke-width:1.5; stroke-dasharray:5 3; opacity:.85; }
@@ -980,11 +981,11 @@
 <script src="gcc-world-rivers.js?v=c6f1a93f"></script>
 <script src="gcc-paths.js?v=1b4f072e"></script>
 <script src="gcc-world-names.js?v=b3ab1eae"></script>
-<script src="gcc-world-map.js?v=60aafcef"></script>
+<script src="gcc-world-map.js?v=187600"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=2a0d81e5"></script>
 <script src="gcc-subhex-data.js?v=e5fdab26"></script>
-<script src="gcc-subhex-travel.js?v=93d2b077"></script>
+<script src="gcc-subhex-travel.js?v=187600"></script>
 <script src="gcc-fog.js?v=177caee7"></script>
 <script src="gcc-lost.js?v=71656a2f"></script>
 <script src="gcc-subhex-icons.js?v=a8a47c2a"></script>
@@ -2656,7 +2657,7 @@ if (typeof GCCTerrain !== 'undefined'){
   for (const fn of ['set', 'clear', 'clearAll']){
     const orig = GCCTerrain[fn];
     if (typeof orig !== 'function') continue;
-    GCCTerrain[fn] = function(){ const out = orig.apply(this, arguments); rebuildWorldArt(); subhexTravelInvalidate(); return out; };
+    GCCTerrain[fn] = function(){ const out = orig.apply(this, arguments); rebuildWorldArt(); refreshGeography(); return out; };
   }
 }
 // Ctrl+Z / Ctrl+Y outside the Hex Editor (e.g. while the subhex window is open): the shared world-map undo history.
@@ -2675,15 +2676,18 @@ document.addEventListener('keydown', e => {
 });
 // Subhex paths and lakes are drawn on the world map: redraw when they change (subhex editor, cloud pull, IDB load).
 let subhexRedrawTimer = null;
-window.addEventListener('gcc-subhex-changed', () => {
+function refreshGeography(){
+  routeCache.clear(); routeGround.clear(); routeAnchors.clear(); siteCells.clear();
+  subhexTravelInvalidate();
+  if (subhexShown || subhexWanted()) scheduleSubhexLayer();
   clearTimeout(subhexRedrawTimer);
-  subhexRedrawTimer = setTimeout(() => { try { rebuildPathOverlay(); } catch(e){} }, 120);
-});
+  subhexRedrawTimer = setTimeout(() => { rebuildLandmarkOverlay(); rebuildPathOverlay(); }, 120);
+}
+window.addEventListener('gcc-subhex-changed', refreshGeography);
 // Undo / redo, Publish and Discard draft reload the stores (gcc-map-layers.js): redraw what they feed.
 window.addEventListener('gcc-map-layers-changed', () => {
   rebuildWorldArt();
-  try { rebuildLandmarkOverlay(); } catch(e){}
-  try { rebuildPathOverlay(); } catch(e){}
+  refreshGeography();
 });
 // ── SUBHEX MAP IN PLACE (v1.8.0) ─────────────────────────────────────────────
 // Zoomed in (250% and up, or always with the toggle On), the world map draws the subhex layer itself: every 3-mile
@@ -2716,13 +2720,24 @@ function syncSubhexButton(){
   if (b){ b.textContent = '⬡ Subhex: ' + ({ auto: 'Auto', on: 'On', off: 'Off' })[subhexMode]; b.classList.toggle('active', subhexMode === 'on'); }
 }
 function scheduleSubhexLayer(){ clearTimeout(subhexTimer); subhexTimer = setTimeout(buildSubhexLayer, 140); }
-function subhexLabel(g, x, y, R, text){
-  const ns = 'http://www.w3.org/2000/svg', fs = Math.max(R * .42, 12 / Math.max(.5, state.zoom)), tx = document.createElementNS(ns, 'text');
+function subhexLabel(g, x, y, R, text, occupied){
+  const ns = 'http://www.w3.org/2000/svg', fs = Math.min(17/state.zoom, Math.max(R*.42,12/state.zoom)), tx = document.createElementNS(ns, 'text');
   tx.setAttribute('x', x.toFixed(2)); tx.setAttribute('y', (y - R * .82).toFixed(2)); tx.setAttribute('text-anchor', 'middle');
   tx.setAttribute('font-family', 'Alegreya, serif'); tx.setAttribute('font-weight', '700'); tx.setAttribute('font-size', fs.toFixed(2));
   tx.setAttribute('fill', '#241c12'); tx.setAttribute('stroke', '#fff7df'); tx.setAttribute('stroke-width', (fs * .28).toFixed(2)); tx.setAttribute('paint-order', 'stroke'); tx.setAttribute('stroke-linejoin', 'round');
   tx.textContent = text;
-  g.appendChild(tx);
+  const ctx = subhexLabel.ctx ||= document.createElement('canvas').getContext('2d');
+  ctx.font = '700 16px Alegreya, serif';
+  const half = (ctx.measureText(text).width/32 + .32)*fs;
+  for (const dy of [-1,1,-2,2]){
+    const cy = y + Math.sign(dy)*(R*.72 + fs*(Math.abs(dy)*1.4-.7));
+    const box = [x-half,cy-fs*.69,x+half,cy+fs*.69];
+    if (occupied.some(([l,t,r,b])=>l<box[2] && r>box[0] && t<box[3] && b>box[1])) continue;
+    occupied.push(box);
+    tx.setAttribute('y',(cy+fs*.32).toFixed(2));
+    g.appendChild(tx);
+    break;
+  }
 }
 function buildSubhexLayer(){
   const svg = document.getElementById('hex-svg');
@@ -2739,8 +2754,8 @@ function buildSubhexLayer(){
     return;
   }
   const w = document.getElementById('map-wrap');
-  const top = (document.getElementById('gcc-bar')?.offsetHeight || 0) + 46;
-  const a = screenToMap(0, top), b = screenToMap(w.clientWidth, top + w.clientHeight);
+  const a = stageToMap(-state.panX/state.zoom,-state.panY/state.zoom);
+  const b = stageToMap((w.clientWidth-state.panX)/state.zoom,(w.clientHeight-state.panY)/state.zoom);
   const pad = SD.SUB_R * 2;
   const bbox = { minX: Math.min(a.x, b.x) - pad, maxX: Math.max(a.x, b.x) + pad, minY: Math.min(a.y, b.y) - pad, maxY: Math.max(a.y, b.y) + pad };
   const estimate = ((bbox.maxX - bbox.minX) * (bbox.maxY - bbox.minY)) / (2.6 * SD.SUB_R * SD.SUB_R);
@@ -2758,7 +2773,8 @@ function buildSubhexLayer(){
   const R = SD.SUB_R, terrCache = new Map();
   // v1.36.1: with the Map Editor open the GM sees the ground as authored, whatever the player preview shows (the fog brush keeps its veil).
   const editSeesAll = document.body.classList.contains('he-editing') && !(window.GCCSubhexEdit && GCCSubhexEdit.fogBrushOn && GCCSubhexEdit.fogBrushOn());
-  const featG = document.createElementNS(ns, 'g');
+  const featG = document.createElementNS(ns, 'g'), names = [], occupied = [];
+  const reserve = (x,y) => occupied.push([x-R*.58,y-R*.58,x+R*.58,y+R*.58]);
   const siteKeys = new Set(); for (const st of GH_SITES){ const k = st.kind && siteCell(st); if (k) siteKeys.add(k.Q + ',' + k.R); }
   // v1.29.0: unexplored ground shows what the 30-mile map shows — the hex's own terrain under a pale veil, no sites.
   let veil = '';
@@ -2775,9 +2791,10 @@ function buildSubhexLayer(){
     const ctr = SD.subhexSvgCenter(c.Q, c.R), st = mapToStage(ctr.x, ctr.y);
     art.push({ x: st.x, y: st.y, t: fogged ? pt : sub.terrain, Q: c.Q, R: c.R, fog: false, veiled: fogged });
     if (fogged){ if (pt && !String(pt).startsWith('water')) veil += subhexHexD(st.x, st.y, R * 1.02); continue; }
+    if (sub.feature?.kind) reserve(st.x,st.y);
     if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
     const fname = sub.feature && sub.feature.kind ? (sub.feature.name || sub.name || '') : '';
-    if (fname && !siteKeys.has(c.Q + ',' + c.R)) subhexLabel(featG, st.x, st.y, R, fname);
+    if (fname && !siteKeys.has(c.Q + ',' + c.R)) names.push([st.x,st.y,fname]);
   }
   next.appendChild(GCCWorldMap.buildSubhex(art, R, { zoom: state.zoom }));
   if (veil){ const vp = document.createElementNS(ns, 'path'); vp.setAttribute('d', veil); vp.setAttribute('fill', '#efe6c6'); vp.setAttribute('fill-opacity', '.5'); next.appendChild(vp); }
@@ -2793,17 +2810,18 @@ function buildSubhexLayer(){
     next.appendChild(gp);
   }
   for (const st of GH_SITES){
-    const k = st.kind && siteCell(st); if (!k || subhexFogged(k.Q, k.R)) continue;
+    const k = st.kind && siteCell(st); if (!k || (!editSeesAll && subhexFogged(k.Q, k.R))) continue;
     const ctr = SD.subhexSvgCenter(k.Q, k.R); if (ctr.x < bbox.minX || ctr.x > bbox.maxX || ctr.y < bbox.minY || ctr.y > bbox.maxY) continue;
     const sp = mapToStage(ctr.x, ctr.y), ov = SD.peekOverride ? SD.peekOverride(k.Q, k.R) : null;
     if (!(ov && ov.feature && ov.feature.kind) && window.GCCSubhexIcons) GCCSubhexIcons.appendFeature(featG, st.kind, sp.x, sp.y, R);
-    subhexLabel(featG, sp.x, sp.y, R, st.label || st.name);
+    reserve(sp.x,sp.y);
+    names.unshift([sp.x,sp.y,ov?.feature?.name || st.label || st.name]);
   }
+  for (const [x,y,name] of names) subhexLabel(featG,x,y,R,name,occupied);
   next.appendChild(featG);
   next.appendChild(subhexHexIds(bbox));
   if (layer) layer.replaceWith(next); else insertSubhexLayer(svg, next);
   setSubhexShown(true);
-  drawPartyReach();
   if (window.GCCSubhexEdit) GCCSubhexEdit.viewChanged();
   if (label){ if (!label.dataset.sub) label.dataset.sub = label.textContent; label.textContent = 'SUBHEX · 3 MI/HEX'; }
 }
@@ -3219,7 +3237,7 @@ function scaleKey(){ const id = activePcId(); return 'gh-scale' + (id ? '-' + id
 function openAtPartyScale(){
   let sc = null; try { sc = localStorage.getItem(scaleKey()); } catch (e) {}
   if (!['world', 'region', 'local'].includes(sc)) sc = subhexMode === 'off' ? 'world' : 'local';
-  if (sc === 'world') focusParty(0.6); else GHMapHost.setScale(sc);
+  if (sc === 'world') focusParty(0.6); else GHMapHost.setScale(sc, true);
   setTimeout(() => { scaleRestored = true; }, 400);
 }
 function setSubhexShown(on){
@@ -3234,7 +3252,6 @@ function insertSubhexLayer(svg, g){
   const before = document.getElementById('hex-cells');
   if (before && before.parentNode === svg) svg.insertBefore(g, before); else svg.appendChild(g);
 }
-window.addEventListener('gcc-subhex-changed', () => { if (subhexShown || subhexWanted()) scheduleSubhexLayer(); });
 
 // The 30-mile hex IDs (Darlene), small, at the top of each hex in view on the subhex map.
 function subhexHexIds(bbox){
@@ -3304,8 +3321,6 @@ function subhexLines(){
 }
 const subParentTerrain = new Map();
 function subhexTravelInvalidate(){ subLines = null; subParentTerrain.clear(); if (window.GCCSubhexTravel) GCCSubhexTravel.invalidate(); }
-window.addEventListener('gcc-subhex-changed', subhexTravelInvalidate);
-window.addEventListener('gcc-map-layers-changed', subhexTravelInvalidate);
 let subTravelReady = false;
 function subhexTravel(){
   if (!window.GCCSubhexTravel || !window.GCCSubhexData) return null;
@@ -3322,9 +3337,9 @@ function subhexTravel(){
     onRoad: (Q, R) => subhexLines().road.has(Q + ',' + R),
     onRiver: (Q, R) => subhexLines().river.has(Q + ',' + R),
     crossingAt: (Q, R) => {
-      if (subhexLines().cross.has(Q + ',' + R)) return 'crossing';
       const ov = SD.peekOverride ? SD.peekOverride(Q, R) : null, k = ov && ov.feature && ov.feature.kind;
-      return k === 'bridge' || k === 'ford' || k === 'ferry' ? k : null;
+      return ['bridge','footbridge','ford','ferry'].includes(k) ? k :
+        subhexLines().cross.has(Q + ',' + R) ? 'crossing' : null;
     },
     ownerOf: (Q, R) => SD.ownerOf(Q, R),
     patrolled: (col, row) => { try { return GCCEncounters.contextFor(col, row).population !== 'uninhabited'; } catch (e) { return false; } },
@@ -3349,7 +3364,6 @@ function defaultPartySub(col, row){
 // 30-mile hexes of the site's own hex (the nearest one wins); a like-named feature elsewhere on the map is another place.
 const GH_SITES = ADNDLocations.onWorldMap();   // adnd-locations.js
 const siteCells = new Map();
-window.addEventListener('gcc-subhex-changed', () => siteCells.clear());
 function siteCell(st){
   if (siteCells.has(st.scene)) return siteCells.get(st.scene);
   const SD = window.GCCSubhexData, h = darleneToInternal(st.hex); if (!SD || !h) return null;
@@ -3503,7 +3517,6 @@ function drawCrossings(){
   if (old) old.replaceWith(g); else if (marker) svg.insertBefore(g, marker); else svg.appendChild(g);
 }
 window.drawCrossings = drawCrossings;
-window.addEventListener('gcc-subhex-changed', () => drawCrossings());
 window.addEventListener('gcc-map-layers-changed', () => drawCrossings());
 function drawPartyReach(){
   const svg = document.getElementById('hex-svg'); if (!svg) return;
@@ -3648,7 +3661,7 @@ function viewMenuAction(id){
 }
 // The scale switch keeps the place you are looking at (the party view's own switch goes to the party).
 function setBarScale(sc){
-  if (sc !== 'world' && subhexMode === 'off'){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
+  if ((sc === 'world' && subhexMode === 'on') || (sc !== 'world' && subhexMode === 'off')){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
   const target = sc === 'world' ? Math.min(state.zoom, 1.6) : sc === 'region' ? 3 : Math.max(REACH_DETAIL_ZOOM, localFitZoom());
   if (Math.abs(target - state.zoom) > 1e-6) doZoom(target / state.zoom);
   buildSubhexLayer();
@@ -3967,6 +3980,10 @@ function buildLandmarkOverlay(){
     feature:  { shape:'diamond',  s:4.5, fill:'#4a7fa0',   stroke:'#8bc5e0', sw:0.6 },
     landmark: { shape:'diamond',  s:4.0, fill:'#8b5aa0',   stroke:'#c090e0', sw:0.6 },
   };
+  const pins = new Map();
+  for (const cell of window.GCCSubhexData?.allAuthored?.() || []){
+    if (cell.feature?.landmarkId && cell.feature.kind) pins.set(cell.feature.landmarkId,cell);
+  }
   for(const [id, lm] of GCCLandmarks.all()){
     const hit = GCCLandmarks.hex(id);
     if(!hit) continue;
@@ -3976,8 +3993,10 @@ function buildLandmarkOverlay(){
     const hexC = hexCenterDisplay(hit.col, hit.row);
     const sym = lm.symbolPixel;
     const haveSym = lm._override && sym && typeof sym.mx === 'number';
-    const markMx = haveSym ? sym.mx : hexC.x;
-    const markMy = haveSym ? sym.my : hexC.y;
+    const pin = pins.get(id);
+    const pinned = pin && GCCSubhexData.subhexSvgCenter(pin.Q,pin.R);
+    const markMx = haveSym ? sym.mx : pinned?.x ?? hexC.x;
+    const markMy = haveSym ? sym.my : pinned?.y ?? hexC.y;
     const {x, y} = mapToStage(markMx, markMy);
 
     const style = KIND_STYLE[lm.kind] || KIND_STYLE.feature;
@@ -4016,6 +4035,7 @@ function buildLandmarkOverlay(){
     if(style.stroke) mark.setAttribute('stroke', style.stroke);
     if(style.sw)     mark.setAttribute('stroke-width', style.sw);
     mark.setAttribute('class', lm._override ? 'landmark-mark landmark-override' : 'landmark-mark');
+    if (pin) mark.classList.add('local-replacement');
     mark.dataset.id = id;
     g.appendChild(mark);
     const label = document.createElementNS(ns,'text');
@@ -4024,6 +4044,7 @@ function buildLandmarkOverlay(){
     label.setAttribute('text-anchor','middle');
     label.setAttribute('dominant-baseline','hanging');
     label.setAttribute('class','landmark-label lk-' + (lm.kind || 'feature'));
+    if (pin && (pin.feature.name || pin.name)) label.classList.add('local-replacement');
     label.textContent = lm.name;
     g.appendChild(label);
 
@@ -4141,8 +4162,6 @@ const ROUTE_W = { clear: 1, plains: 1, barrens: 1.4, desert: 1.6, hills: 1.7, fo
 const routeCache = new Map(), routeGround = new Map(), routeAnchors = new Map();
 let worldRoadAt = new Map();   // 'Q,R' -> road name, for the lines drawn from the 30-mile map
 let worldRiverAt = new Map();  // 'Q,R' -> river name, likewise
-window.addEventListener('gcc-subhex-changed', () => { routeCache.clear(); routeGround.clear(); routeAnchors.clear(); });
-window.addEventListener('gcc-map-layers-changed', () => { routeCache.clear(); routeGround.clear(); routeAnchors.clear(); });
 function routeSwell(x, y, wl, k){
   const h = (ix, iy) => { let v = Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(k, 83492791); v = Math.imul(v ^ (v >>> 13), 1274126177); return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
   x /= wl; y /= wl;
@@ -4351,7 +4370,7 @@ window.GHRoads = {
 function subhexDrawing(){
   const SP = window.GCCSubhexPaths, SD = window.GCCSubhexData;
   // v1.11.0: each kind on its own — 30-mile rivers give way only to subhex rivers, roads only to subhex roads/trails.
-  const authored = (c, r, kind) => !!(typeof GCCPaths !== 'undefined' && GCCPaths.parentHasSubhexKind && GCCPaths.parentHasSubhexKind(c, r, kind === 'river' ? 'river' : 'road'));
+  const authored = (c, r, kind) => byParent.has(c + ',' + r + '|' + (kind === 'river' ? 'river' : 'road'));
   const out = { paths: [], lakes: [], authored };
   const byParent = new Map();   // 'col,row|kind' -> [{x,y}]
   if (SP && SD && typeof SP.listPaths === 'function'){
@@ -4359,13 +4378,16 @@ function subhexDrawing(){
       const cells = (p.cells || []).filter(c => c && Number.isFinite(c.Q) && Number.isFinite(c.R));
       if (cells.length < 2) continue;
       const pts = cells.map(c => SD.subhexSvgCenter(c.Q, c.R));
-      out.paths.push({ kind: p.kind, tier: p.tier, name: p.name, pts: chaikin(chaikin(pts)).map(q => mapToStage(q.x, q.y)) });
-      cells.forEach((c, i) => {
+      // Join at vertices the final curve actually passes through.
+      const line = chaikin(chaikin(pts));
+      out.paths.push({ kind: p.kind, tier: p.tier, name: p.name, pts: line.map(q => mapToStage(q.x, q.y)) });
+      line.forEach(point => {
+        const c = SD.svgToAxial(point.x, point.y);
         const o = SD.ownerOf ? SD.ownerOf(c.Q, c.R) : null;
         if (!o) return;
         const k = `${o.col},${o.row}|${p.kind === 'trail' ? 'road' : p.kind}`;
         if (!byParent.has(k)) byParent.set(k, []);
-        byParent.get(k).push(pts[i]);
+        byParent.get(k).push({point,name:p.name});
       });
     }
   }
@@ -4388,25 +4410,26 @@ function subhexDrawing(){
     }
   }
   const centre = h => { const c = hexCenter(h.col, h.row); return { x: c.x, y: c.y }; };
-  const joinPoint = (inside, outside, kind) => {
+  const joinPoint = (inside, outside, kind, name) => {
     const a = centre(inside), b = centre(outside), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const cand = byParent.get(`${inside.col},${inside.row}|${kind === 'trail' ? 'road' : kind}`) || [];
-    let best = null, bd = (HEX_R * 1.1) ** 2;
-    for (const p of cand){ const d = (p.x - m.x) ** 2 + (p.y - m.y) ** 2; if (d < bd){ bd = d; best = p; } }
+    let best = null, bd = Infinity;
+    const same = name && cand.filter(c => c.name === name);
+    for (const {point:p} of same?.length ? same : cand){ const d = (p.x - m.x) ** 2 + (p.y - m.y) ** 2; if (d < bd){ bd = d; best = p; } }
     return best || m;
   };
-  out.cut = (chain, kind, toShore) => {
+  out.cut = (chain, kind, toShore, name) => {
     const wet = h => String(getHexTerrain(h.col, h.row) || '').startsWith('water');
     const runs = [];
     let cur = null;
     for (let i = 0; i < chain.length; i++){
       const h = chain[i], locked = authored(h.col, h.row, kind);
       if (locked){
-        if (cur){ cur.end = joinPoint(h, chain[i - 1], kind); runs.push(cur); cur = null; }
+        if (cur){ cur.end = joinPoint(h, chain[i - 1], kind, name); runs.push(cur); cur = null; }
         continue;
       }
       if (!cur){
-        cur = { hexes: [], start: (i > 0 && authored(chain[i - 1].col, chain[i - 1].row, kind)) ? joinPoint(chain[i - 1], h, kind) : null, end: null };
+        cur = { hexes: [], start: (i > 0 && authored(chain[i - 1].col, chain[i - 1].row, kind)) ? joinPoint(chain[i - 1], h, kind, name) : null, end: null };
       }
       cur.hexes.push(h);
     }
@@ -4415,7 +4438,22 @@ function subhexDrawing(){
       let hs = run.hexes, head = run.start, tail = run.end;
       if (toShore){
         // cut back any water hexes at a free end to the shoreline
-        const mid = (p, q) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+        // Find the local shore nearest the world edge, including authored land or lake cells.
+        const mid = (p,q) => {
+          const at = t => ({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});
+          if (!SD) return at(.5);
+          const water = t => {
+            const v = at(t), c = SD.svgToAxial(v.x,v.y), o = SD.ownerOf(c.Q,c.R);
+            return o && SD.WATER_TERRAINS.has(SD.getSubhex(c.Q,c.R,getHexTerrain(o.col,o.row)).terrain);
+          };
+          let lo=0, hi=1;
+          if (water(lo)===water(hi)) return at(.5);
+          for (let j=0;j<9;j++){
+            const t=(lo+hi)/2;
+            if (water(t)===water(lo)) lo=t; else hi=t;
+          }
+          return at((lo+hi)/2);
+        };
         let a = 0, b = hs.length - 1;
         if (!head) while (a < b && wet(hs[a])) a++;
         if (!tail) while (b > a && wet(hs[b])) b--;
@@ -4484,7 +4522,7 @@ function buildPathOverlay(){
       if (!chain || chain.length < 2) continue;
       const info = GCCPaths.getRoadInfo(name);
       const cls  = info && info.kind === 'track' ? 'path-track' : 'path-road';
-      for (const run of sub.cut(chain, cls === 'path-road' ? 'road' : 'trail')){
+      for (const run of sub.cut(chain, cls === 'path-road' ? 'road' : 'trail', false, name)){
         // v1.22.0: laid over the 3-mile ground (routeRun) rather than a wandering straight line.
         let pts = null;
         if (SDr && SDr.ownerOf){
@@ -4492,7 +4530,12 @@ function buildPathOverlay(){
             const cells = routeRun(run);
             cells.forEach(c => { const k = c.Q + ',' + c.R; if (!laid.has(k)) laid.set(k, name); });
             const line = cells.map(c => SDr.subhexSvgCenter(c.Q, c.R));
-            line[0] = run[0]; line[line.length - 1] = run[run.length - 1];
+            // Preserve exact joins but keep a pinned settlement as the road anchor.
+            for (const i of [0,line.length-1]){
+              const end = i ? run.at(-1) : run[0], cell = cells[i], owner = SDr.ownerOf(cell.Q,cell.R);
+              const center = owner && SDr.parentSvgCenter(owner.col,owner.row);
+              if (!center || Math.hypot(center.x-end.x,center.y-end.y) >= .6) line[i] = end;
+            }
             pts = chaikin(chaikin(line)).map(c => mapToStage(c.x, c.y));
           } catch (e) { pts = null; }
         }
@@ -4514,7 +4557,7 @@ function buildPathOverlay(){
             : info.type === 'river'       ? 2.4
             :                                1.5;
     if (chain.length >= 2){
-      for (const run of sub.cut(chain, 'river', true)){
+      for (const run of sub.cut(chain, 'river', true, name)){
         const pts = meander(run.map(c => mapToStage(c.x, c.y)), 6.5);
         // v1.23.0: which subhexes the drawn river runs through, so the Map Editor can pick it at 3 miles.
         if (window.GCCSubhexData && GCCSubhexData.svgToAxial){ try { cellsAlong(pts).forEach(c => { const k = c.Q + ',' + c.R; if (!riversLaid.has(k)) riversLaid.set(k, name); }); } catch (e) {} }
@@ -4593,7 +4636,8 @@ function rebuildPathOverlay(){
   const next = buildPathOverlay();
   if (old && old.parentNode) old.parentNode.replaceChild(next, old);
   else svg.appendChild(next);
-  if (typeof subhexTravelInvalidate === 'function') subhexTravelInvalidate();
+  subhexTravelInvalidate();
+  if (subhexShown) drawPartyReach();
 }
 window.rebuildPathOverlay = rebuildPathOverlay;
 // (subhexLines() reads the overlay: a rebuilt overlay means new road, trail and river subhexes.)
@@ -7528,7 +7572,8 @@ window.GHMapHost = {
   // v1.20.0: three scales — World (30-mile hexes), Region (the painted subhex map, the day's march as one line) and
   // Local (fitted to a day's march).
   scale: () => !subhexShown ? 'world' : state.zoom >= REACH_DETAIL_ZOOM ? 'local' : 'region',
-  setScale: (s) => {
+  setScale: (s, centerParty = false) => {
+    if (!centerParty) return setBarScale(s);
     if (s === 'world'){ state.zoom = Math.min(state.zoom, 1.6); focusParty(0); scheduleSubhexLayer(); return; }
     if (subhexMode === 'off'){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
     state.zoom = s === 'region' ? 3 : localFitZoom();

@@ -680,7 +680,7 @@ async def shift_click_routes_through_a_stop(p):
     b, pg, errs = await open_game(p)
     await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
     await pg.wait_for_timeout(5000)
-    await pg.evaluate("()=>{GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("()=>{GHMapHost.setScale('local',true)}"); await pg.wait_for_timeout(2500)
     where = """(a)=>{const SD=GCCSubhexData,p=partySub(),q=SD.subhexSvgCenter(p.Q+a[0],p.R+a[1]),s=stageToScreen(mapToStage(q.x,q.y));return [s.x,s.y];}"""
     state = "()=>subhexDest?{to:[subhexDest.Q,subhexDest.R],via:(subhexDest.via||[]).map(w=>[w.Q,w.R]),cells:subhexDest.rt.cells.map(c=>[c.Q,c.R])}:null"
 
@@ -711,7 +711,7 @@ async def crossings_show_on_the_3_mile_map_and_the_editor_fixes_them(p):
     b, pg, errs = await open_game(p)
     await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
     await pg.wait_for_timeout(5000)
-    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local',true)}"); await pg.wait_for_timeout(2500)
     await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=w.clientWidth/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
     await pg.wait_for_timeout(1000)
     shown = await pg.evaluate("()=>{drawCrossings();return document.querySelectorAll('#crossing-layer > g').length}")
@@ -741,7 +741,7 @@ async def dragging_an_unselected_road_takes_it_over_and_bends_it(p):
     b, pg, errs = await open_game(p)
     await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
     await pg.wait_for_timeout(5000)
-    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local',true)}"); await pg.wait_for_timeout(2500)
     await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=(w.clientWidth-300)/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
     await pg.wait_for_timeout(800)
     await pg.click('text=Edit map'); await pg.wait_for_timeout(1500)
@@ -776,7 +776,7 @@ async def snap_ends_runs_a_road_into_its_settlement(p):
     b, pg, errs = await open_game(p)
     await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
     await pg.wait_for_timeout(5000)
-    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local',true)}"); await pg.wait_for_timeout(2500)
     site = await pg.evaluate("""()=>{const x=subhexCrossings()[0].at;GCCSubhexData.setSubhexOverride(x.Q+20,x.R,{feature:{kind:'town',name:'Testville'}});const s=GCCSubhexData.settlementCells();return s.length?s[0]:null}""")
     assert site, 'no settlement pinned on a subhex'
     await pg.evaluate("""(s)=>{const p=GCCSubhexPaths.createPath('road','Snap test road');for(let i=9;i>=4;i--)GCCSubhexPaths.appendCell(p.id,s.Q-i,s.R);
@@ -797,7 +797,7 @@ async def painted_terrain_shows_while_editing_even_under_player_preview(p):
     b, pg, errs = await open_game(p)
     await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
     await pg.wait_for_timeout(5000)
-    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local',true)}"); await pg.wait_for_timeout(2500)
     await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=(w.clientWidth-300)/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
     await pg.wait_for_timeout(800)
     await pg.evaluate("()=>{GCCFog.setPlayerView(false);GCCFog.setPlayerView=()=>{};GCCFog.setPreview(true);document.getElementById('btn-hex-edit').click()}"); await pg.wait_for_timeout(1500)
@@ -814,7 +814,7 @@ async def a_feature_can_be_edited_and_its_name_shows_on_the_map(p):
     b, pg, errs = await open_game(p)
     await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
     await pg.wait_for_timeout(5000)
-    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local')}"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local',true)}"); await pg.wait_for_timeout(2500)
     await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=(w.clientWidth-300)/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
     await pg.wait_for_timeout(800)
     await pg.evaluate("()=>{GCCFog.setPlayerView(false);GCCFog.setPlayerView=()=>{};document.getElementById('btn-hex-edit').click()}"); await pg.wait_for_timeout(1500)
@@ -1470,6 +1470,47 @@ async def travel_identity_and_clock(p):
           return [...mid,partySub(),pcClockAbs()-start,forecast-start];
         }''')
         assert crossing==[{'Q':-159,'R':69},360,{'Q':-160,'R':70},450,450], crossing
+    finally:
+        await b.close()
+    return errs
+
+@scenario
+async def map_scale_and_geography(p):
+    """Scale changes keep the camera, authored terrain, path joins and crossing pins."""
+    b, pg, errs = await open_game(p)
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html', wait_until='domcontentloaded')
+        await pg.wait_for_timeout(4500)
+        r = await pg.evaluate("""()=>{
+          const SD=GCCSubhexData,T=GCCSubhexTravel, w=document.getElementById('map-wrap');
+          const center=()=>stageToMap((w.clientWidth/2-state.panX)/state.zoom,(w.clientHeight/2-state.panY)/state.zoom);
+          openSubhexAt(55,49);
+          const a=center();
+          subhexMode='on'; GHMapHost.setScale('world');
+          const world=!subhexShown;
+          GHMapHost.setScale('region'); GHMapHost.setScale('local');
+          const b=center();
+          const keys=new Set(['1,0','2,0','3,0']);
+          const pin=T.crossings(keys,keys,new Set(),q=>q===3?'bridge':null)[0].at;
+          const g=GCCWorldMap.buildSubhex(['water_fresh','water_deep','forest'].map((t,Q)=>({
+             Q,R:0,t,x:3*Q,y:Math.sqrt(3)*Q})),2,{glyphs:false});
+          const shore=g.querySelector('.subhex-shore').getAttribute('d');
+          const before=GCCSubhexPaths.listPaths;
+          let joined;
+          try {
+            GCCSubhexPaths.listPaths=()=>['road','river'].map(kind=>({kind,cells:[{Q:-161,R:70},{Q:-160,R:70},{Q:-160,R:71}]}));
+            const sub=subhexDrawing();
+            joined=sub.paths.every(p=>{
+              const end=sub.cut([{col:55,row:49},{col:54,row:49}],p.kind)[0].at(-1), v=mapToStage(end.x,end.y);
+              return p.pts.some(pt=>Math.hypot(pt.x-v.x,pt.y-v.y)<.001);
+            }) && sub.paths.length===2;
+          } finally { GCCSubhexPaths.listPaths=before; }
+          SD.setSubhexOverride(-160,70,{terrain:'hills'});
+          buildSubhexLayer();
+          return [world,subhexShown,Math.hypot(a.x-b.x,a.y-b.y)<.001,pin.Q,(shore.match(/Q/g)||[]).length,joined,
+             SD.getSubhex(-160,70,'forest').terrain,routeGroundAt(-160,70).w<10];
+        }""")
+        assert r == [True,True,True,3,10,True,'hills',True], r
     finally:
         await b.close()
     return errs

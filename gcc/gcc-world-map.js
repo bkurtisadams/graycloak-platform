@@ -242,7 +242,7 @@
     const SQ3 = Math.sqrt(3), byKey = new Map();
     for (const c of cells){ c.fillKey = c.fog ? FOG : subFill(c.t); byKey.set(c.Q + ',' + c.R, c); }
     const corner = (c, i) => [c.x + R * SUB_CORNER[i][0] / 2, c.y + R * SUB_CORNER[i][1] * SQ3 / 2];
-    const raw = {}, edges = {};
+    const raw = {}, edges = {}, shore = new Map();
     for (const c of cells){
       let d = '';
       for (let i = 0; i < 6; i++){ const a = Math.PI / 3 * i; d += (i ? 'L' : 'M') + f(c.x + R * 1.03 * Math.cos(a)) + ' ' + f(c.y + R * 1.03 * Math.sin(a)); }
@@ -252,8 +252,11 @@
         const n = byKey.get((c.Q + SUB_DIRS[i][0]) + ',' + (c.R + SUB_DIRS[i][1]));
         if (n && n.fillKey === c.fillKey) continue;
         const a = SUB_CORNER[i], b = SUB_CORNER[(i + 1) % 6], vx = 3 * c.Q, vy = 2 * c.R + c.Q;
-        (edges[c.fillKey] = edges[c.fillKey] || new Map()).set((vx + a[0]) + ',' + (vy + a[1]),
-          { p: corner(c, i), next: (vx + b[0]) + ',' + (vy + b[1]) });
+        const start = (vx + a[0]) + ',' + (vy + a[1]);
+        const edge = { p: corner(c, i), next: (vx + b[0]) + ',' + (vy + b[1]) };
+        (edges[c.fillKey] ||= new Map()).set(start, edge);
+        // Trace water as one body. Depth and lake colour changes are not coasts.
+        if (WATER_BANDS.includes(c.fillKey) && (!n || !WATER_BANDS.includes(n.fillKey))) shore.set(start, edge);
       }
     }
     for (const fill in raw) if (fill !== FOG) el('path', { d: raw[fill].join(''), fill }, g);
@@ -279,9 +282,14 @@
       .concat(Object.keys(edges).filter(c => !SUB_ORDER.includes(c)));
     for (const fill of fillsInOrder){
       const wood = SUB_WOOD.has(fill), water = WATER_BANDS.includes(fill);
-      el('path', { d: smooth(edges[fill]), fill, stroke: water ? '#24404a' : wood ? '#3f5a2a' : '#5a4a2c',
-        'stroke-opacity': water ? .55 : wood ? .5 : .22, 'stroke-width': f2((water ? 1.5 : wood ? 1.3 : .9) * px), 'stroke-linejoin': 'round' }, g);
+      // Soften land transitions without changing the terrain used for travel.
+      const d = smooth(edges[fill]);
+      if (!water) el('path', { d, fill: 'none', stroke: fill, 'stroke-width': f2(Math.min(.55*R,4*px)), 'stroke-opacity': .32 }, g);
+      el('path', { d, fill, stroke: water ? 'none' : wood ? '#3f5a2a' : '#5a4a2c',
+        'stroke-opacity': wood ? .32 : .12, 'stroke-width': f2((wood ? 1 : .7)*px), 'stroke-linejoin': 'round' }, g);
     }
+    if (shore.size) el('path', { class: 'subhex-shore', d: smooth(shore), fill: 'none',
+      stroke: '#24404a', 'stroke-opacity': .65, 'stroke-width': f2(1.5*px), 'stroke-linejoin': 'round' }, g);
     if (!opts || opts.glyphs !== false){
       const c0 = cells[0];
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;

@@ -129,7 +129,7 @@ const GCCSubhexTravel = (function(){
   // Where roads and trails meet rivers: groups of neighbouring subhexes that a road and a river both run through.
   // road, river, cross: Sets of 'Q,R'; kindAt(Q, R) gives a feature kind on that subhex or null. Each group is
   // { kind, cells, at }: kind is bridge, footbridge, ford or ferry when a subhex of the group carries one, 'crossing'
-  // when the 30-mile map has a crossing there, else 'unknown'; at is the group's middle subhex.
+  // when the 30-mile map has a crossing there, else 'unknown'; at is the authored crossing or the group midpoint.
   const CROSSING_KINDS = ['bridge', 'footbridge', 'ford', 'ferry'];
   function crossings(road, river, cross, kindAt){
     const shared = new Set([...road].filter(k => river.has(k))), seen = new Set(), out = [];
@@ -143,7 +143,7 @@ const GCCSubhexTravel = (function(){
       const kinds = cells.map(c => kindAt ? kindAt(c.Q, c.R) : null);
       const kind = kinds.find(x => CROSSING_KINDS.includes(x)) || (cells.some(c => cross.has(key(c.Q, c.R))) ? 'crossing' : 'unknown');
       const mq = cells.reduce((a, c) => a + c.Q, 0) / cells.length, mr = cells.reduce((a, c) => a + c.R, 0) / cells.length;
-      const at = cells.slice().sort((a, b) => (Math.abs(a.Q - mq) + Math.abs(a.R - mr)) - (Math.abs(b.Q - mq) + Math.abs(b.R - mr)))[0];
+      const at = cells[kinds.indexOf(kind)] || cells.find(c => cross?.has(key(c.Q,c.R))) || cells.slice().sort((a, b) => (Math.abs(a.Q - mq) + Math.abs(a.R - mr)) - (Math.abs(b.Q - mq) + Math.abs(b.R - mr)))[0];
       out.push({ kind, cells, at });
     }
     return out;
