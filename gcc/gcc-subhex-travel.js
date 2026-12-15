@@ -85,6 +85,16 @@ const GCCSubhexTravel = (function(){
     o = Object.assign({ move: 12, pace: 1, swim: false, maxNodes: 250000 }, o);
     const start = cell(from.Q, from.R), goal = cell(to.Q, to.R);
     if (!isFinite(cellDays(goal, o))) return null;
+    // Prefer an uninterrupted road, even where a bend costs extra steps.
+    // A destination off the network needs an approach on foot. Penalize those
+    // steps only in the search, never in the clock or encounter calculation.
+    if (o.preferRoads && start.road && goal.road){
+      const connected = search(start, goal, o, true);
+      if (connected) return connected;
+    }
+    return search(start, goal, o, false);
+  }
+  function search(start, goal, o, roadOnly){
     const h = c => dist(c, goal) * minDays(o);
     const g = new Map([[key(start.Q, start.R), 0]]), prev = new Map(), done = new Set();
     const open = new Heap(); open.push(key(start.Q, start.R), h(start));
@@ -98,10 +108,11 @@ const GCCSubhexTravel = (function(){
       if (++n > o.maxNodes) return null;
       for (const [dq, dr] of NB){
         const nb = cell(c.Q + dq, c.R + dr), nk = key(nb.Q, nb.R);
-        if (done.has(nk)) continue;
+        if (done.has(nk) || (roadOnly && !nb.road)) continue;
         const w = stepDays(c, nb, o);
         if (!isFinite(w)) continue;
-        const ng = g.get(k) + w;
+        const penalty = o.preferRoads && !nb.road ? 2 * minDays(o) : 0;
+        const ng = g.get(k) + w + penalty;
         if (ng < (g.has(nk) ? g.get(nk) : Infinity)){ g.set(nk, ng); prev.set(nk, k); open.push(nk, ng + h(nb)); }
       }
     }

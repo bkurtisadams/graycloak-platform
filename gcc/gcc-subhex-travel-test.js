@@ -51,4 +51,22 @@ t('a road on the near bank alone is no bridge', () => {
 t('a swim takes its 10 minutes', () => {
   assert.ok(Math.abs(bank(new Set())({ swim: true }) - (0.125 + 10 / 720)) < 1e-12);
 });
+const bend = new Set(['0,0','0,1','0,2','1,2','2,2','3,2','4,1','4,0']);
+const target = {Q:4,R:0};
+T.init({terrainAt:()=> 'plain',difficulty:()=> 'normal',onRoad:(q,r)=>bend.has(q+','+r),onRiver:()=>false});
+t('follow a winding road without charging the search preference as time',()=>{
+  const fast=T.route(A,target,{}), r=T.route(A,target,{preferRoads:true});
+  assert.ok(r.cells.every(c=>c.road) && r.miles>fast.miles);
+  assert.strictEqual(r.days,r.miles/24);
+});
+t('road preference still reaches a place past the end of a road',()=>{
+  const r=T.route(A,{Q:5,R:0},{preferRoads:true});
+  assert.strictEqual(r.cells.at(-1).Q,5);
+  assert.strictEqual(r.days,r.miles/24);
+});
+t('disconnected roads fall back to walking',()=>{
+  bend.delete('2,2'); T.invalidate();
+  const r=T.route(A,target,{preferRoads:true});
+  assert.ok(r && r.cells.some(c=>!c.road));
+});
 console.log(n + ' travel tests passed');

@@ -700,6 +700,7 @@ async def shift_click_routes_through_a_stop(p):
     assert (await pg.evaluate(state))['to'] == one['to']
     await click([3, 3], True)
     await pg.evaluate("()=>{ GCCEncounters.check=()=>({occurred:false}); }")
+    await pg.uncheck('[data-continuous]')
     await pg.click('.rc-go'); await pg.wait_for_function("state.journey?.status==='arrived'",timeout=15000)
     goal = await pg.evaluate("()=>partyGoal()")
     assert goal and [goal['Q'], goal['R']] == two['to'] and goal['via'] == [], goal
@@ -1465,7 +1466,7 @@ async def travel_identity_and_clock(p):
           subhexTravel=()=>({...T,route:()=>fixture});
           const start=pcClockAbs(),forecast=marchPlan(fixture).arrival;
           const finish=()=>{for(let i=0;i<10&&state.journey.status==='active';i++)tickJourney()};
-          startSubJourney(-160,70,{move:12});finish();
+          startSubJourney(-160,70,{move:12,continuous:false});finish();
           const mid=[partySub(),pcClockAbs()-start];
           marchOn();finish();
           return [...mid,partySub(),pcClockAbs()-start,forecast-start];
@@ -1638,6 +1639,94 @@ async def shared_map_editor(p):
         await pg.wait_for_selector('[data-hs-newlake]')
         await pg.click('.he-close')
         assert not await pg.is_visible('#he-tools')
+    finally:
+        await b.close()
+    return errs
+
+@scenario
+async def continuous_road_trip(p):
+    """Select a winding road destination once. Camp, reload and finish at the previewed time."""
+    b, pg, errs = await open_game(p)
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=walker',wait_until='domcontentloaded')
+        await pg.wait_for_timeout(4500)
+        pt=await pg.evaluate("""()=>{
+          GHMapHost.setParty(54,49,'-160,70');
+          localStorage.setItem(ADNDWhere.clockKey('walker'),JSON.stringify({year:570,doy:30,min:480}));
+          GHMapHost.setScale('local',true);
+          const p=GCCSubhexData.subhexSvgCenter(-156,60);
+          const st=mapToStage(p.x,p.y), w=document.getElementById('map-wrap');
+          state.panX=w.clientWidth/2-st.x*state.zoom;state.panY=w.clientHeight/2-st.y*state.zoom;
+          applyTransform();buildSubhexLayer();
+          scheduleTick=()=>{};GCCEncounters.check=()=>({occurred:false});
+          return stageToScreen(st);
+        }""")
+        await pg.mouse.click(pt['x'],pt['y'])
+        await pg.wait_for_selector('[data-follow-roads]')
+        assert await pg.is_checked('[data-follow-roads]') and await pg.is_checked('[data-continuous]')
+        plan=await pg.evaluate("""()=>{const r=subhexDest.rt,plan=marchPlan(r);
+          return [r.miles,r.cells.filter(c=>!c.road).length,plan.arrival,plan.camps.length]}""")
+        assert plan[1]==0 and plan[3]>0, plan
+        await pg.uncheck('[data-follow-roads]')
+        fast=await pg.evaluate('subhexDest.rt.miles')
+        assert fast < plan[0], (fast,plan)
+        await pg.check('[data-follow-roads]')
+        await pg.click('#reach-card .rc-go')
+        mid=await pg.evaluate("""()=>{
+          for(let i=0;i<4;i++) tickJourney();
+          return [state.journey.status,GHMapHost.journey().sub,partySub(),state.journey.sub.i,partyGoal()];
+        }""")
+        assert mid[0]=='active' and mid[1]=='-156,60' and mid[3]>0 and mid[4] is None,mid
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_function("state.journey?.status==='paused'")
+        result=await pg.evaluate("""()=>{
+          scheduleTick=()=>{}; GCCEncounters.check=()=>({occurred:false});
+          continueJourney();
+          for(let i=0;i<100 && state.journey.status==='active';i++) tickJourney();
+          return [state.journey.status,partySub(),pcClockAbs(),loadActiveJourney(),partyGoal(),state.journey.log.filter(e=>e.slot==='night').length];
+        }""")
+        assert result==['arrived',{'Q':-156,'R':60},plan[2],None,None,plan[3]],(result,plan)
+        print('Road vs fastest miles',plan[0],fast,'camps',plan[3])
+    finally:
+        await b.close()
+    return errs
+
+@scenario
+async def party_road_plan(p):
+    """Party picker retains the exact destination, road bends, and controls when setting off."""
+    b, pg, errs = await open_game(p)
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=leader',wait_until='domcontentloaded')
+        await pg.wait_for_timeout(4300)
+        point=await pg.evaluate("""()=>{
+          GHMapHost.setParty(54,49,'-160,70');
+          GHMapHost.setScale('region',true);
+          GHMapHost.pick((col,row,e)=>GHMapHost.planWalk(e,plan=>window.shared=plan));
+          const q=GCCSubhexData.subhexSvgCenter(-156,60);
+          return stageToScreen(mapToStage(q.x,q.y));
+        }""")
+        await pg.mouse.click(point['x'],point['y'])
+        await pg.wait_for_function('window.shared?.walk')
+        assert await pg.evaluate('shared.byRoad && shared.walk.Q===-156 && shared.walk.R===60')
+        await pg.uncheck('[data-follow-roads]')
+        assert not await pg.evaluate('shared.byRoad')
+        await pg.check('[data-follow-roads]')
+        result=await pg.evaluate("""()=>{
+          const w=shared.walk, start=(570*364+30)*1440+480;
+          clearSubhexDest();
+          scheduleTick=()=>{};
+          let n=0;
+          GCCEncounters.check=()=>({occurred:++n===2,reason:'test'});
+          handOffToGame=()=>true;
+          const started=GHMapHost.setOffSub(w.Q,w.R,start,12,w);
+          const j=state.journey, same=shared.line===j.sub.cells.map(c=>c.Q+','+c.R).join(' ');
+          tickJourney();tickJourney();
+          const paused=j.status==='paused' && j.pauseReason==='encounter';
+          continueJourney();
+          for (let i=0;i<30 && j.status==='active';i++) tickJourney();
+          return [started,same,paused,j.status,partySub(),n];
+        }""")
+        assert result==[True,True,True,'arrived',{'Q':-156,'R':60},5],result
     finally:
         await b.close()
     return errs

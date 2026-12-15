@@ -699,10 +699,13 @@ body.phud #phud-sheet.on { display:flex; }
     });
     const a = atHex();
     const r = routeInfo(), lab = $('phud-route');
-    if (a && r){
-      const p0 = here(a.col, a.row), p1 = H.stagePos(r.to.col, r.to.row);
-      el('path', { d: `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`, stroke: '#1b140c', 'stroke-width': 5 * k, 'stroke-linecap': 'round', opacity: .55 }, g);
-      el('path', { d: `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`, stroke: '#e2b45c', 'stroke-width': 2.5 * k, 'stroke-dasharray': `${8 * k} ${6 * k}`, 'stroke-linecap': 'round' }, g);
+    if (a && r && !party.journey && !H.previewingWalk?.()){
+      const p0 = here(a.col, a.row);
+      const points=party.plan?.line?.split(' ').map(pair=>H.walkPoint(...pair.split(',').map(Number)));
+      const p1=points?.at(-1) || H.stagePos(r.to.col,r.to.row);
+      const d=points?.length ? points.map((pt,i)=>(i?'L':'M')+pt.x+' '+pt.y).join(' ') : `M${p0.x} ${p0.y} L${p1.x} ${p1.y}`;
+      el('path', { d, stroke: '#1b140c', 'stroke-width': 5 * k, 'stroke-linecap': 'round', opacity: .55 }, g);
+      el('path', { d, stroke: '#e2b45c', 'stroke-width': 2.5 * k, 'stroke-dasharray': `${8 * k} ${6 * k}`, 'stroke-linecap': 'round' }, g);
       el('circle', { cx: p1.x, cy: p1.y, r: 5 * k, fill: '#e2b45c', stroke: '#1b140c', 'stroke-width': 1.5 * k }, g);
       // A small tag beside the destination while the route is being planned; on the road The March panel says it all.
       if (party && party.journey) lab.classList.remove('on');
@@ -749,10 +752,18 @@ body.phud #phud-sheet.on { display:flex; }
         location.href = ADNDWhere.link('adnd-game.html?enter=1',charId);
       } else if (b === 'plan'){
         H.toast('Click the hex the party should travel to.');
-        H.pick((c, r) => { H.planJourney(c, r, Math.max(abs() || 0, myClock() || 0), slowest()); });
+        H.pick((c,r,event)=>{
+          if (!amLeader() || !party || party.journey) return;
+          if (H.planWalk?.(event,plan=>{
+            if (!amLeader() || !party || party.journey) return;
+            P().move(campId,partyId,{plan:{...plan,pace}}).catch(()=>H.toast('Could not share the route.'));
+          })) return;
+          H.planJourney(c,r,Math.max(abs()||0,myClock()||0),slowest());
+        });
       } else if (b === 'setoff'){
         const r = routeInfo(); if (!r) return;
-        const ok = H.setOff(r.to.col, r.to.row, Math.max(abs() || 0, myClock() || 0), slowest());
+        const walk=party.plan?.walk, start=Math.max(abs()||0,myClock()||0);
+        const ok=walk ? H.setOffSub(walk.Q,walk.R,start,slowest(),walk) : H.setOff(r.to.col,r.to.row,start,slowest());
         if (!ok) return;
         (party.roster || []).forEach(id => { const c = cards[id]; if (id !== charId && c && (c.ready || c.wait)) P().clearReady(campId, partyId, id).catch(() => {}); });
         say('The party set off for ' + r.name + '.', 'note');
@@ -823,7 +834,8 @@ body.phud #phud-sheet.on { display:flex; }
   function follow(){
     const a = atHex();
     const j = amLeader() && H.journey ? H.journey() : null, marching = !!(j && (j.status === 'active' || j.status === 'paused'));
-    if (a) H.setParty(a.col, a.row, marching ? null : a.sub);
+    // A delayed snapshot must not move the leader back to the previous hex.
+    if (a && !marching) H.setParty(a.col, a.row, a.sub);
     const t = abs();
     if (t != null && t !== lastAbs){
       lastAbs = t;
