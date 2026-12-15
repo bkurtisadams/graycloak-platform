@@ -1534,8 +1534,11 @@ async def trek_controls(p):
         }""")
         assert await pg.inner_text('#reach-card .rc-go')=='Begin Journey'
         assert '3 mi' in await pg.inner_text('#reach-card .rc-facts')
-        await pg.click('#reach-card .rc-go')
-        await pg.click('#trek-action')
+        # Pause before the first 900ms tick even on a busy test host.
+        await pg.evaluate("""()=>{
+          document.querySelector('#reach-card .rc-go').click();
+          document.querySelector('#trek-action').click();
+        }""")
         assert await pg.inner_text('#trek-action')=='Resume'
         assert not await pg.is_visible('#journey-log')
         await pg.wait_for_timeout(1100)
@@ -1727,6 +1730,78 @@ async def party_road_plan(p):
           return [started,same,paused,j.status,partySub(),n];
         }""")
         assert result==[True,True,True,'arrived',{'Q':-156,'R':60},5],result
+    finally:
+        await b.close()
+    return errs
+
+@scenario
+async def field_book(p):
+    """Camp once per night, find a clue, and keep the discoveries local to this PC."""
+    b,pg,errs=await open_game(p)
+    try:
+        url='http://game.local/greyhawk-map.html?campaign=A&pc=wild'
+        await pg.goto(url,wait_until='domcontentloaded')
+        await pg.wait_for_timeout(4200)
+        await pg.evaluate("""()=>{
+          const owner=GCCSubhexData.ownerOf(-156,60);
+          GHMapHost.setParty(owner.col,owner.row,'-156,60');
+          document.body.classList.add('gh-gm');
+          openPartyCard();
+        }""")
+        await pg.click('[data-rc=wild]',timeout=5000)
+        await pg.check('#gh-field [name=track]')
+        await pg.check('#gh-field [name=navigation]')
+        for k,v in dict(food='3',water='2',watch0='Val',site='Lost abbey').items():
+            await pg.fill('#gh-field [name='+k+']',v)
+        await pg.click('#gh-field .pair:last-child button:last-child')
+        r=await pg.evaluate("""()=>{
+          clearSubhexDest(); GHMapHost.setParty(54,49,'-160,70');
+          scheduleTick=()=>{}; GCCEncounters.check=()=>({occurred:false});
+          const start=(570*364+30)*1440+480;
+          startSubJourney(-156,60,{abs:start,move:12});
+          const j=state.journey;
+          for(let n=0;n<25&&j.status==='active';n++) tickJourney();
+          GHWild.camp(j.startDate);
+          const d=j.startDate;
+          return [j.status,GHWild.markers().some(x=>x.at==='-156,60' && x.label==='Discovered Lost abbey'),
+                  j.log.some(x=>x.message?.includes('Val')),GHWild.weather(d).summary===GHWild.weather(d).summary];
+        }""")
+        assert r==['arrived',True,True,True],r
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.evaluate("GHWild.open()")
+        assert await pg.input_value('#gh-field [name=food]')=='2'
+        assert await pg.input_value('#gh-field [name=water]')=='1'
+        assert 'Lost abbey' in await pg.inner_text('#gh-field section')
+        await pg.click('#gh-field [data-pin]:has-text("Lost abbey")')
+        assert await pg.evaluate("!document.querySelector('#gh-field[open]') && partySub().Q===-156")
+        await pg.goto(url+'2',wait_until='domcontentloaded')
+        assert await pg.evaluate('GHWild.markers().length')==0
+    finally:
+        await b.close()
+    return errs
+
+@scenario
+async def lost_bearings(p):
+    """A failed day check pauses off road. Regroup keeps the route and does not roll twice."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=navigator',wait_until='domcontentloaded')
+        await pg.wait_for_timeout(4000)
+        result=await pg.evaluate("""()=>{
+          GHMapHost.setParty(54,49,'-160,70');
+          localStorage.setItem(ADNDWhere.scoped('gh-field-book'),JSON.stringify({navigation:true}));
+          scheduleTick=()=>{}; GCCEncounters.check=()=>({occurred:false});
+          let rolls=0;
+          GCCLost.checkAndRoll=()=>{rolls++;return {rolled:true,lost:rolls===1,roll:rolls===1?1:10}};
+          startSubJourney(-156,60,{abs:(570*364+30)*1440+480,move:12,preferRoads:false});
+          const j=state.journey;
+          tickJourney();
+          const pause=[j.status,j.pauseReason,document.querySelector('#trek-action').textContent];
+          document.querySelector('#trek-action').click();
+          for(let i=0;i<20&&j.status==='active';i++)tickJourney();
+          return [pause,j.status,partySub(),rolls,j.log.filter(x=>x.message?.startsWith('Navigation')).map(x=>x.day)];
+        }""")
+        assert result==[['paused','bearings','Regroup'],'arrived',{'Q':-156,'R':60},2,[0,1]],result
     finally:
         await b.close()
     return errs

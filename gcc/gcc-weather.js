@@ -66,6 +66,7 @@
   // Lake is treated as an inland sea: wetter and windier than land, but less
   // extreme than blue-water ocean. Tropical phenomena are gated separately.
   const WATER_MODS = {
+    land: { label: "Inland", precip: 0, temp: 0, wind: 0, tropical: false, hurricane: false },
     river:     { label: 'River',      precip: 0,  temp: 0, wind: 0,  tropical: false, hurricane: false },
     lake:      { label: 'Inland Sea', precip: 10, temp: 0, wind: 5,  tropical: false, hurricane: false },
     coastal:   { label: 'Sea Coast',  precip: 5,  temp: 0, wind: 5,  tropical: false, hurricane: false },
@@ -98,11 +99,12 @@
     { lo: 96, hi:100, key: 'waterspout', name: 'Waterspout / Tornado', duration: '1d20',      unit: 'turns',   wind: '1d10', waterspout: true },
   ];
 
-  function rollDie(sides){ return Math.floor(Math.random() * sides) + 1; }
+  let random = () => Math.random();
+  function rollDie(sides){ return Math.floor(random() * sides) + 1; }
   function rollDice(count, sides){ let t = 0; for (let i = 0; i < count; i++) t += rollDie(sides); return t; }
   function rollPercentile(){ return rollDie(100); }
   function clamp(n, min, max){ return Math.max(min, Math.min(max, n)); }
-  function pick(arr){ return arr[Math.floor(Math.random() * arr.length)]; }
+  function pick(arr){ return arr[Math.floor(random() * arr.length)]; }
 
   function rollExpr(expression){
     if (expression == null) return 0;
@@ -361,7 +363,15 @@
     return null;
   }
 
+  // A campaign date can supply a repeatable stream without touching global dice.
   function generateDailyWeather(ctx){
+    const previous = random;
+    try {
+      if (typeof ctx?.rng === 'function') random = ctx.rng;
+      return buildDailyWeather(ctx);
+    } finally { random = previous; }
+  }
+  function buildDailyWeather(ctx){
     ctx = ctx || {};
     const monthName = normalizeMonth(ctx.monthName || ctx.month);
     const base = BASELINE[monthName] || BASELINE.Needfest;

@@ -1015,7 +1015,21 @@
 <script src="gcc-pull.js?v=05a71df8"></script>
 <script src="gcc-hex-edit.js?v=1878"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
-<script src="gcc-weather.js?v=65dd8a29"></script>
+<script src="gcc-weather.js?v=1880"></script>
+<script src="gcc-wilderness-travel.js?v=1880"></script>
+<style>
+#gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
+#gh-field::backdrop{background:#100b0666}
+#gh-field strong,#gh-field h4{font:600 18px Georgia,serif;color:#eac477}
+#gh-field h4{margin:14px 0 6px;border-top:1px solid #524333;padding-top:9px;font-size:16px}
+#gh-field small{display:block;color:#cbbea8;margin:5px 0 8px}
+#gh-field label,#gh-field .pair{display:flex;align-items:center;gap:8px;margin:4px 0}
+#gh-field input:not([type=checkbox]),#gh-field button{flex:1;min-width:0;max-width:100%;padding:6px;background:#151310;color:inherit;border:1px solid #725939;border-radius:4px;font:inherit}
+#gh-field .pair button:last-child{background:#eac477;color:#211b12}
+#gh-field section button{display:block;width:100%;text-align:left;cursor:pointer}
+#gh-field section{max-height:135px;overflow:auto}
+#gh-field .pair:last-child{position:sticky;bottom:0;background:#201d19;padding:5px 0}
+</style>
 <script src="gcc-voyage.js?v=72368540"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
 <script src="gcc-subhex-edit.js?v=1878"></script>
@@ -1519,7 +1533,7 @@ window.state = state;
 // is idempotent — established games re-reveal already-known cells (no
 // save, no event); fresh installs get a 7-cell halo around the City of
 // Greyhawk default position so the very first map open isn't a black void.
-revealFogAtParty(state.partyCol, state.partyRow);
+queueMicrotask(() => revealFogAtParty(state.partyCol, state.partyRow));
 
 // ── IMAGE TRANSFORM ───────────────────────────────────────────────────────────
 // The Darlene scan is aligned to the canonical SVG hex grid by transforming
@@ -2532,7 +2546,9 @@ function revealFogAtParty(col, row){
   const here = col === state.partyCol && row === state.partyRow && typeof partySub === 'function' ? partySub() : null;
   const c = here || SD.parentCenterAxial(col, row);
   if (!c) return;
-  Fog.revealSubhexRadius(c.Q, c.R, 1);
+  const j=state.journey;
+  const date=j?.sub && j.currentDate || (pcClockAbs()!=null && ghDateFromAbs(pcClockAbs()).date);
+  Fog.revealSubhexRadius(c.Q, c.R, date ? GHWild.weather(date).radius : 1);
 }
 
 // Time-of-day persistence. Drives encounter timing rule (DMG p.47) —
@@ -2837,6 +2853,18 @@ function buildSubhexLayer(){
     reserve(sp.x,sp.y);
     names.unshift([sp.x,sp.y,ov?.feature?.name || st.label || st.name]);
   }
+  for (const mark of GHWild.markers()){
+    const [Q,R0]=mark.at.split(',').map(Number);
+    if (subhexFogged(Q,R0)) continue;
+    const xy=SD.subhexSvgCenter(Q,R0);
+    if (xy.x<bbox.minX || xy.x>bbox.maxX || xy.y<bbox.minY || xy.y>bbox.maxY) continue;
+    const sp=mapToStage(xy.x,xy.y);
+    const dot=document.createElementNS(ns,'circle');
+    dot.setAttribute('cx',sp.x+R*.49); dot.setAttribute('cy',sp.y-R*.43);
+    dot.setAttribute('r',R*.16); dot.setAttribute('fill','#ffc459'); dot.setAttribute('stroke','#36230d');
+    const title=document.createElementNS(ns,'title'); title.textContent=mark.label;
+    dot.appendChild(title); featG.appendChild(dot);
+  }
   for (const [x,y,name] of names) subhexLabel(featG,x,y,R,name,occupied);
   next.appendChild(featG);
   next.appendChild(subhexHexIds(bbox));
@@ -3081,6 +3109,7 @@ function renderPartyCard(card){
     if (phud || activePcId()) GHMapHost.places(col, row).forEach(pl => { h += `<button type="button" class="${goal ? '' : 'rc-go'}" data-rc="enter" data-v="${rcEsc(pl.scene)}">Enter ${rcEsc(pl.name)}</button>`; });
     if (info && info.leader && !goal) h += `<button type="button" data-rc="camp">Rest a full day</button>`;
   }
+  h += '<button type="button" data-rc="wild">Wilderness &amp; field book</button>';
   h += `<button type="button" data-rc="centre">Centre on party</button><button type="button" class="rc-hex" data-rc="hex">Hex details</button>`;
   card.classList.toggle('rc-wide', !!info);
   card.innerHTML = h;
@@ -3088,6 +3117,7 @@ function renderPartyCard(card){
   { const kp = card.querySelector('[data-rc-keep]'); if (kp) kp.onchange = () => { saveTravelPref('gh-continuous',kp.checked); }; }
   card.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => {
     const a = b.dataset.rc, v = b.dataset.v;
+    if (a === 'wild'){ GHWild.open(); return; }
     if (a === 'centre'){ centreOnParty(); return; }
     if (a === 'hex'){ clearSubhexDest(); onHexClick(col, row); return; }
     if (a === 'log'){ clearSubhexDest(); showJourneyLog(); return; }
@@ -3176,6 +3206,7 @@ function drawSubhexDest(){
     <div class="rc-facts"><span>${rt.miles} mi</span><span>${spanText(plan.arrival-plan.departure)}</span><span>${plan.eta}</span></div>
     <div>${rcEsc(way)}</div>
     <label><input type="checkbox" data-follow-roads ${preferRoads?'checked':''}> Follow roads${unknown?'':' · '+roadMiles+' of '+rt.miles+' mi'}</label>`
+    + GHWild.preview(plan)
     + (more ? `<label><input type="checkbox" data-continuous ${continuous?'checked':''}> Continue to destination</label>` : '')
     + (nights ? `<div>${plan.camps[0]===0?'Camp before departure · ':''}${nights} night${nights===1?'':'s'} in camp</div>` : '')
     + (more && !continuous ? `<div>First halt · ${plan.halt} · ${plan.i ? plan.i*T.SUB_MILES+' mi' : 'crossing in progress'}</div>` : '')
@@ -5732,11 +5763,12 @@ function moveSubDuringJourney(j, offset, finish=false){
   if (i !== was || !Number.isFinite(j.sub.i)){
     for (const x of (j.sub.crossings || [])) if (x.i > was && x.i <= i) j.log.push({ type: 'river-block', day: j.currentDay, date: { ...j.currentDate }, river: 'river', days: 0.5,
       message: x.how === 'swim' ? `Swam the river at ${hexIdStr(o.col, o.row)}.` : `Built floats to cross the river at ${hexIdStr(o.col, o.row)} (half a day).` });
+    GHWild.visit(j,was,i);
     j.sub.i = i;
     setPartySub(c.Q, c.R);
     if (window.GCCFog?.revealSubhexRadius){
       let changed=0;
-      for (let k=was;k<=i;k++) changed+=GCCFog.revealSubhexRadius(cells[k].Q,cells[k].R,1,{deferSave:true});
+      for (let k=was;k<=i;k++) changed+=GCCFog.revealSubhexRadius(cells[k].Q,cells[k].R,j.sky?.radius??1,{deferSave:true});
       if (changed) GCCFog.flush();
     }
     updatePartyMarker(); drawPartyReach();
@@ -5844,6 +5876,10 @@ function startJourneyExecution(){
   j.currentTimeOfDay = TIME_SLOTS[j.currentSlotIdx];
   j.pendingEncounter = null;
   j.pauseReason = null;
+  if(j.sub){
+    j.sky=GHWild.weather(j.currentDate);
+    j.log.push({day:0,type:'weather',date:{...j.currentDate},weather:j.sky});
+  }
   // Day 0 mount-rest event for living-mount flights — subsequent
   // days emit at the day-rollover in advanceJourneySlot.
   emitMountRestEvent(j);
@@ -5865,7 +5901,7 @@ function renderTrek(){
   if (!moving) return;
   const sub=j.sub, paused=j.status==='paused', encounter=j.pauseReason==='encounter';
   const camp=sub.times ? j.currentSlotIdx>=3 : subOvernight(j) && !j.currentDay;
-  const status=encounter?'Encounter':paused?'Paused':camp?'In camp':'On foot';
+  const status=j.pauseReason==='bearings'?'Lost bearings':encounter?'Encounter':paused?'Paused':camp?'In camp':'On foot';
   const name=sub.goal?.name || sub.toName;
   const miles=(sub.i||0)*GCCSubhexTravel.SUB_MILES;
   bar.querySelector('strong').textContent=status+' · '+name;
@@ -5877,7 +5913,7 @@ function renderTrek(){
   const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0'):'';
   bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
   const action=document.getElementById('trek-action');
-  action.textContent=encounter?'Review':paused?'Resume':'Pause';
+  action.textContent=j.pauseReason==='bearings'?'Regroup':encounter?'Review':paused?'Resume':'Pause';
   action.hidden=document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader;
   action.onclick=()=>{
     if (state.journey!==j || (document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader)) return;
@@ -5901,6 +5937,7 @@ function tickJourney(){
   if (!j || j.status !== 'active') return;
   const tl = j.timeline;
   const offset = journeyElapsed(j);
+  if(j.sub && GHWild.navigate(j)){ saveActiveJourney(); renderJourneyLog(); return; }
   // Arrived?
   if (offset >= tl[tl.length - 1].endDay){
     arriveJourney();
@@ -5961,6 +5998,7 @@ function tickJourney(){
   // (morning, noon) and one at night, 1 in 12 (less where patrolled).
   let result;
   const slotKey = TIME_SLOTS[j.currentSlotIdx];
+  if(j.sub && slotKey==='night') GHWild.camp(j.currentDate,j);
   if (j.profile.mode === 'flying'){
     // DMG p.49 airborne random encounters: "use the appropriate
     // OUTDOOR RANDOM MONSTER ENCOUNTERS table. Check at every
@@ -6030,6 +6068,7 @@ function tickJourney(){
     window.GHPartyHUD?.recordTravel?.(travelCheckText(slotLog));
   }
   if (result.occurred){
+    if(subAt) GHWild.site(subAt.cell,j.currentDate,result.monster?.name || (typeof result.monster==='string' && result.monster) || 'Encounter',j);
     j.status = 'paused';
     j.pauseReason = 'encounter';
     j.pendingEncounter = result;
@@ -6075,7 +6114,10 @@ function advanceJourneySlot(){
     j.currentDay++;
     j.currentDate = ghDateAdd(j.currentDate, 1);
     j.currentTimeOfDay = TIME_SLOTS[0];
-    if (typeof window.GCWeather !== 'undefined' && typeof window.GCWeather.getForDay === 'function'){
+    if(j.sub){
+      j.sky=GHWild.weather(j.currentDate);
+      j.log.push({day:j.currentDay,type:'weather',date:{...j.currentDate},weather:j.sky});
+    } else if (typeof window.GCWeather !== 'undefined' && typeof window.GCWeather.getForDay === 'function'){
       try {
         const tl = j.timeline;
         const offset = journeyElapsed(j);
@@ -6151,10 +6193,14 @@ function campChecks(absFrom, absTo){
   for (let day = Math.floor(absFrom / 1440); day * 1440 <= absTo; day++) for (const [min, slot, half] of CAMP_MOMENTS){
     const t = day * 1440 + min; if (t <= absFrom || t > absTo) continue;
     const d = ghDateFromAbs(t).date, key = d.year + '-' + d.monthIdx + '-' + d.day + '-' + half;
+    if(slot==='night') GHWild.camp(d);
     if (encPeriodDone(key)) continue;
     encPeriodMark(key);
     const r = GCCEncounters.check(encounterContextAt(g, slot));
-    if (r && r.occurred && r.monster && r.mmStats) return { abs: t, slot, result: r, ground: g };
+    if (r && r.occurred && r.monster && r.mmStats){
+      GHWild.site(g.cell,d,r.monster.name || String(r.monster));
+      return { abs: t, slot, result: r, ground: g };
+    }
   }
   return null;
 }
