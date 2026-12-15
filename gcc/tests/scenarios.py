@@ -1564,3 +1564,80 @@ async def trek_controls(p):
     finally:
         await b.close()
     return errs
+
+@scenario
+async def shared_map_editor(p):
+    """Inspect safely, switch scale and brush, edit a label and undo it without leaving the inspector."""
+    b, pg, errs = await open_game(p)
+    pg.set_default_timeout(10000)
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html',wait_until='domcontentloaded')
+        await pg.wait_for_timeout(4200)
+        await pg.evaluate("""()=>{
+          document.body.classList.add('gh-gm');
+          GHMapHost.setScale('world',true);
+          document.getElementById('btn-hex-edit').click();
+        }""")
+        await pg.wait_for_function("document.querySelector('[data-he-scale=world]').ariaPressed==='true'")
+        assert await pg.is_visible('[data-hs-tab=inspect][aria-pressed=true]')
+        before=await pg.evaluate('GCCSubhexData.authoredCount()')
+        await pg.mouse.click(510,400)
+        assert 'Terrain' in await pg.inner_text('#he-pane-inspect')
+        await pg.click('[data-hs-tab=paint]')
+        await pg.click('[data-terrain=hills].he-swatch')
+        await pg.click('[data-he-scale=local]')
+        await pg.wait_for_selector('[data-hs-terrain=hills].on')
+        await pg.click('[data-hs-tab=inspect]')
+        await pg.mouse.click(510,400)
+        await pg.wait_for_selector('[data-hs-cname]')
+        assert await pg.evaluate('GCCSubhexData.authoredCount()')==before
+        await pg.click('[data-hs-tab=labels]')
+        await pg.mouse.click(510,400)
+        original=await pg.input_value('[data-hs-cname]')
+        await pg.fill('[data-hs-cname]','Fox Meadow')
+        await pg.press('[data-hs-cname]','Tab')
+        await pg.wait_for_function("document.querySelector('#subhex-layer').textContent.includes('Fox Meadow')")
+        await pg.click('#he-undo')
+        assert await pg.input_value('[data-hs-cname]')==original
+        await pg.click('#he-redo')
+        assert await pg.input_value('[data-hs-cname]')=='Fox Meadow'
+        await pg.click('[data-hs-x]')
+        await pg.click('[data-hs-label]:has-text("Fox Meadow")')
+        await pg.click('[data-hs-tab=fog]')
+        assert await pg.evaluate('GCCSubhexEdit.fogBrushOn()')
+        await pg.click('[data-hs-tab=regions]')
+        assert not await pg.evaluate('GCCSubhexEdit.fogBrushOn()')
+        await pg.click('[data-he-scale=world]')
+        await pg.wait_for_selector('#he-pane-outline.active')
+        await pg.click('[data-hs-tab=paths]')
+        await pg.click('[data-pfmode=road]')
+        await pg.click('[data-pfmode=river]')
+        await pg.click('#he-pf-new')
+        await pg.fill('#he-pf-form-name','Alder Brook')
+        await pg.click('#he-pf-form-begin')
+        await pg.mouse.click(515,390)
+        await pg.wait_for_selector('#he-pf-save:enabled')
+        await pg.click('[data-he-scale=local]')
+        await pg.wait_for_selector('#hex-edit-panel.he-subhex')
+        await pg.click('[data-he-scale=world]')
+        await pg.wait_for_selector('#he-pf-save:enabled')
+        assert 'Alder Brook' in await pg.inner_text('#he-pf-tracehdr')
+        await pg.click('#he-pf-cancel')
+        panel=pg.locator('#hex-edit-panel')
+        rect=await panel.bounding_box()
+        await pg.mouse.move(rect['x']+35,rect['y']+14)
+        await pg.mouse.down()
+        await pg.mouse.move(rect['x']-65,rect['y']+34,steps=4)
+        await pg.mouse.up()
+        assert (await panel.bounding_box())['x'] < rect['x']-75
+        await pg.click('[data-hs-tab=features]')
+        await pg.wait_for_selector('#he-pane-landmarks.active')
+        await pg.click('.he-collapse')
+        assert not await pg.is_visible('#he-scale')
+        await pg.click('[data-hs-tab=lakes]')
+        await pg.wait_for_selector('[data-hs-newlake]')
+        await pg.click('.he-close')
+        assert not await pg.is_visible('#he-tools')
+    finally:
+        await b.close()
+    return errs

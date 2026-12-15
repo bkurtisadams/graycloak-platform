@@ -1013,12 +1013,12 @@
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
 <script src="gcc-publish.js?v=5f4b183d"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=7300f545"></script>
+<script src="gcc-hex-edit.js?v=1878"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=65dd8a29"></script>
 <script src="gcc-voyage.js?v=72368540"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-subhex-edit.js?v=cda27514"></script>
+<script src="gcc-subhex-edit.js?v=1878"></script>
 <script src="gcc-subhex-view.js?v=e696635c"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
@@ -2813,7 +2813,7 @@ function buildSubhexLayer(){
     if (fogged){ if (pt && !String(pt).startsWith('water')) veil += subhexHexD(st.x, st.y, R * 1.02); continue; }
     if (sub.feature?.kind) reserve(st.x,st.y);
     if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
-    const fname = sub.feature && sub.feature.kind ? (sub.feature.name || sub.name || '') : '';
+    const fname = sub.feature?.name || sub.name || '';
     if (fname && !siteKeys.has(c.Q + ',' + c.R)) names.push([st.x,st.y,fname]);
   }
   next.appendChild(GCCWorldMap.buildSubhex(art, R, { zoom: state.zoom }));
@@ -3748,7 +3748,6 @@ function gmMenuAction(id){
     if (!window.GCCSubhexEdit || !window.GCCHexEdit) return;
     if (GCCSubhexEdit.fogBrushOn()){ GCCSubhexEdit.setFogBrush(false); return; }
     if (!GCCHexEdit.isActive()) GCCHexEdit.enter();
-    if (!subhexShown) showToast('Zoom in to the subhex map to brush fog');
     GCCSubhexEdit.setFogBrush(true);
     return;
   }

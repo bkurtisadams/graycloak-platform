@@ -38,7 +38,6 @@
     ['Sites', ['ruin', 'camp', 'cache', 'shrine', 'lair', 'grave', 'landmark']],
     ['Crossings', ['bridge', 'ford', 'ferry', 'crossroads']],
   ];
-  const TAB_ICON = { paint: '▦', paths: '〰', lakes: '◒', features: '⚑', regions: '⬡' };
   const BRUSH_RADIUS = { 1: 0, 3: 1, 7: 3 };
   const KIND_COLOR = { river: '#2f5f86', road: '#7a4a22', trail: '#6e4520' };
   const TIER_LABEL = { stream: 'stream', river: 'river', great_river: 'great river' };
@@ -86,14 +85,41 @@
   // ── panel ──
   let host = null;
   function mount(container){ host = container; render(); }
+  function useTerrain(t){
+    if (t!=='__erase' && !TERRAINS.includes(t)) return false;
+    S.terrain=t==='__erase'?null:t;
+    return true;
+  }
+  function selectTool(tab){
+    if (S.drag || S.stroke || S.held) onUp();
+    const fog=S.fog;
+    S.tab=tab; S.fog=tab==='fog'; S.pick=false; S.pathMode=null; S.hover=null;
+    if (tab==='features') S.feature=null;
+    closeCard(); render();
+    if (fog!==S.fog && typeof scheduleSubhexLayer==='function') scheduleSubhexLayer();
+  }
+  function inspectPane(){
+    return `<div class="hs-welcome"><b>Inspect a cell</b>
+      <p>Click a 3-mile cell to see its terrain, routes and sites. Edit its label or add notes here.</p>
+      <p>Right-drag to pan. Scroll to zoom.</p></div>`;
+  }
+  function labelsPane(){
+    const bb=viewBox();
+    const named=SD().allAuthored().filter(c=>(c.name || c.feature?.name || c.notes) && inView([c],bb));
+    const name=c=>c.feature?.name || c.name || 'Cell notes';
+    named.sort((a,b)=>name(a).localeCompare(name(b)));
+    return `<div class="hs-hint">Click a cell to add a map label or notes. A named site takes priority over its cell label.</div>
+      <div class="hs-lbl">In view · ${named.length}</div>
+      <div class="hs-list">${named.map(c=>`<button type="button" class="hs-li" data-hs-label="${c.Q},${c.R}">${esc(name(c))}<small>Q${c.Q}, R${c.R}</small></button>`).join('')}</div>`;
+  }
+  function fogPane(){
+    return `<div class="hs-lbl">Brush size</div><div class="hs-acts">${[1,3,7].map(n=>`<button type="button" class="hs-btn${S.brush===n?' on':''}" data-hs-brush="${n}">${n}</button>`).join('')}</div>`;
+  }
   function render(){
     if (!host) return;
-    const tabs = ['paint', 'paths', 'lakes', 'features', 'regions'];
     host.innerHTML = `
-      <div class="hs-tabs">${tabs.map(t => `<button type="button" class="hs-tab${t === S.tab ? ' on' : ''}" data-hs-tab="${t}"><span class="hs-ti">${TAB_ICON[t]}</span><span>${t[0].toUpperCase() + t.slice(1)}</span></button>`).join('')}</div>
       ${S.fog ? `<div class="hs-fogbar"><b>Fog brush</b><span>Click or drag to reveal · Shift to hide${window.GCCFog && GCCFog.isPreview && !GCCFog.isPreview() ? ' · turn on “See the map as players do” in the GM menu to see the fog' : ''}</span><button type="button" class="hs-btn" data-hs-fogoff>Stop</button></div>` : ''}
-      <div class="hs-body">${({ paint: paintPane, paths: pathsPane, lakes: lakesPane, features: featuresPane, regions: regionsPane })[S.tab]()}</div>`;
-    host.querySelectorAll('[data-hs-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.hsTab; S.pathMode = null; S.pick = false; closeCard(); render(); drawOverlay(); });
+      <div class="hs-body">${({ inspect: inspectPane, labels: labelsPane, fog:fogPane, paint: paintPane, paths: pathsPane, lakes: lakesPane, features: featuresPane, regions: regionsPane })[S.tab]()}</div>`;
     wire();
     modeStrip();
     drawOverlay();
@@ -271,6 +297,10 @@
 
   function wire(){
     const q = (sel, fn) => host.querySelectorAll(sel).forEach(fn);
+    q('[data-hs-label]', b=>b.onclick=()=>{
+      const [Q,R]=b.dataset.hsLabel.split(',').map(Number);
+      centerOnCell({Q,R}); showCard({Q,R});
+    });
     q('[data-hs-fogoff]', b => b.onclick = () => setFogBrush(false));
     q('[data-hs-terrain]', b => b.onclick = () => { S.terrain = b.dataset.hsTerrain || null; S.pick = false; closeCard(); render(); });
     q('[data-hs-brush]', b => b.onclick = () => { S.brush = +b.dataset.hsBrush; render(); });
@@ -504,8 +534,11 @@
   }
 
   // ── cell card (⌖ Pick) ──
-  function closeCard(){ if (S.card){ S.card.remove(); S.card = null; } }
-  function showCard(c, ev){
+  function closeCard(){
+    if (S.card){ S.card.remove(); S.card=null; S.selected=null; drawOverlay(); }
+  }
+  function refreshCard(){ if (S.selected) showCard(S.selected); }
+  function showCard(c){
     closeCard();
     const sub = subAt(c.Q, c.R), ov = SD().peekOverride(c.Q, c.R) || {};
     const paths = SP().pathsAtCell(c.Q, c.R).map(id => SP().getPath(typeof id === 'string' ? id : id.id)).filter(Boolean).map(p => p.name);
@@ -524,21 +557,16 @@
       <label class="hs-field">Feature name<input type="text" data-hs-fnm value="${esc(sub.feature.name || '')}" placeholder="Shown on the map"></label>
       <label class="hs-field">Feature notes<textarea rows="2" data-hs-fnotes>${esc(sub.feature.notes || '')}</textarea></label>
       <button type="button" class="hs-btn hs-danger hs-wide" data-hs-fgone>Remove feature</button>` : ''}
-      <label class="hs-field">Cell name<input type="text" data-hs-cname value="${esc(ov.name || '')}"></label>
+      <label class="hs-field">Map label<input type="text" placeholder="Shown on empty cells" data-hs-cname value="${esc(ov.name || '')}"></label>
       <label class="hs-field">GM notes<textarea rows="2" data-hs-cnotes>${esc(ov.notes || '')}</textarea></label>`;
-    const wrap = document.getElementById('map-wrap'), r = wrap.getBoundingClientRect();
-    d.style.left = Math.min(r.width - 280, ev.clientX - r.left + 16) + 'px';
-    d.style.top = Math.min(r.height - (sub.feature && sub.feature.kind ? 470 : 260), Math.max(8, ev.clientY - r.top - 20)) + 'px';
-    wrap.appendChild(d); S.card = d;
-    d.querySelector('[data-hs-x]').onclick = closeCard;
-    d.querySelector('.hs-card-title').addEventListener('mousedown', e => {
-      if (e.button !== 0 || e.target.closest('button')) return;
-      e.preventDefault();
-      const x0 = e.clientX - d.offsetLeft, y0 = e.clientY - d.offsetTop;
-      const mv = m => { const w = wrap.getBoundingClientRect(); d.style.left = Math.max(0, Math.min(w.width - d.offsetWidth, m.clientX - x0)) + 'px'; d.style.top = Math.max(0, Math.min(w.height - 40, m.clientY - y0)) + 'px'; };
-      const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
-      window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
-    });
+    const detail=document.getElementById('he-detail');
+    detail.appendChild(d); S.card=d; S.selected=c;
+    detail.parentElement.classList.remove('he-collapsed');
+    detail.parentElement.querySelector('.he-collapse').textContent='▴';
+    detail.scrollTop=0;
+    d.querySelector('[data-hs-x]').onclick=()=>{ closeCard(); render(); };
+    if (S.tab==='labels') d.querySelector('[data-hs-cname]').focus({preventScroll:true});
+    drawOverlay();
     const setF = patch => { const cur = (SD().peekOverride(c.Q, c.R) || {}).feature || sub.feature; const f = Object.assign({}, cur, patch); for (const k of ['name', 'notes']) if (!f[k]) delete f[k]; label2('Edit feature'); SD().setSubhexOverride(c.Q, c.R, { feature: f }); const lm = landmarkFollows(c.Q, c.R); if (lm) toast(`${lm} is here on the 30-mile map too`); };
     const fk = d.querySelector('[data-hs-fkind]'); if (fk){
       fk.onchange = e => setF({ kind: e.target.value });
@@ -546,8 +574,8 @@
       d.querySelector('[data-hs-fnotes]').onchange = e => setF({ notes: e.target.value.trim() });
       d.querySelector('[data-hs-fgone]').onclick = () => { label2('Remove feature'); SD().setSubhexOverride(c.Q, c.R, { feature: null }); closeCard(); };
     }
-    d.querySelector('[data-hs-cname]').onchange = e => SD().setSubhexOverride(c.Q, c.R, { name: e.target.value });
-    d.querySelector('[data-hs-cnotes]').onchange = e => SD().setSubhexOverride(c.Q, c.R, { notes: e.target.value });
+    d.querySelector('[data-hs-cname]').onchange = e => { label2('Edit map label'); SD().setSubhexOverride(c.Q,c.R,{name:e.target.value.trim()}); };
+    d.querySelector('[data-hs-cnotes]').onchange = e => { label2('Edit cell notes'); SD().setSubhexOverride(c.Q,c.R,{notes:e.target.value}); };
     ['mousedown', 'click', 'wheel'].forEach(t => d.addEventListener(t, e => e.stopPropagation()));
   }
 
@@ -565,6 +593,12 @@
     g.innerHTML = '';
     if (!S.on) return;
     const R = SD().SUB_R;
+    if (S.selected){
+      const m=stagePt(S.selected.Q,S.selected.R), ring=document.createElementNS(NS,'path');
+      ring.setAttribute('d',subhexHexD(m.x,m.y,R));
+      ring.setAttribute('fill','#e8b84033'); ring.setAttribute('stroke','#ffda7b');
+      ring.setAttribute('stroke-width','2'); ring.setAttribute('vector-effect','non-scaling-stroke'); g.appendChild(ring);
+    }
     if (S.tab === 'paths' && S.path){
       const p = SP().getPath(S.path);
       if (p && p.cells.length){
@@ -607,6 +641,10 @@
     if (!S.on || ev.button !== 0 || ev.target.closest('.hs-cellcard')) return;
     const c = cellAtEvent(ev); if (!c) return;
     ev.stopImmediatePropagation(); ev.preventDefault();
+    if (S.tab==='inspect' || S.tab==='labels'){
+      if (SD().ownerOf(c.Q,c.R)) showCard(c);
+      return;
+    }
     S.drag = { start: c, last: key(c), moved: false };
     if (S.fog){ S.fogHide = ev.shiftKey; S.stroke = true; applyBrush(c); return; }
     if (S.tab === 'paint'){
@@ -720,6 +758,7 @@
     wrap.addEventListener('click', onClick, true);
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+    window.addEventListener('blur', onUp);
     document.addEventListener('keydown', onKey, true);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach); else attach();
@@ -740,6 +779,7 @@
   // Called by gcc-hex-edit.js when the editor opens/closes or the map switches scale.
   function setOn(on){
     if (S.on === !!on) return;
+    if (!on && (S.drag || S.stroke || S.held)) onUp();
     S.on = !!on;
     if (!S.on){ closeCard(); S.drag = null; S.pathMode = null; S.hover = null; S.fog = false; modeStrip(); }
     if (S.on) render(); else drawOverlay();
@@ -749,8 +789,8 @@
   function viewChanged(){ if (!S.on) return; drawOverlay(); clearTimeout(viewT); viewT = setTimeout(() => { if (!S.drag && document.activeElement?.closest?.('#he-sub') == null) render(); }, 300); }
 
   // Fog brush (GM menu): reveal or hide subhex cells for players, with the current brush size.
-  function setFogBrush(on){ S.fog = !!on; S.pick = false; closeCard(); render(); if (typeof scheduleSubhexLayer === 'function') scheduleSubhexLayer(); toast(S.fog ? 'Fog brush on — click to reveal, Shift+click to hide' : 'Fog brush off'); }
+  function setFogBrush(on){ window.GCCHexEdit.chooseTool(on?'fog':'inspect'); }
   function fogBrushOn(){ return S.fog; }
 
-  window.GCCSubhexEdit = { mount, setOn, active, viewChanged, render, setFogBrush, fogBrushOn, reconcileLandmarks };
+  window.GCCSubhexEdit = { useTerrain, terrain:()=>S.terrain || '__erase', mount, setOn, selectTool, refreshCard, active, viewChanged, render, setFogBrush, fogBrushOn, reconcileLandmarks };
 })();

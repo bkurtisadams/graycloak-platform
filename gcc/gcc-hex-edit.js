@@ -260,12 +260,100 @@
     }
     return out;
   }
-  const TABS = [
-    { id:'landmarks', label:'Landmarks' },
-    { id:'paint',     label:'Paint' },
-    { id:'outline',   label:'Outline' },
-    { id:'draw',      label:'Paths' },
+  // One toolbar drives both existing editors. A null world tool is local only.
+  const tools = [
+    ['inspect','Inspect','inspect','M5 3l14 10-7 1-4 6z'],
+    ['paint','Terrain','paint','M4 17L17 4l3 3-13 13H4z M13 8l3 3 M3 21h17'],
+    ['paths','Paths','draw','M5 19C-3 6 27 18 19 5 M5 16a3 3 0 1 0 .01 0 M19 2a3 3 0 1 0 .01 0'],
+    ['features','Sites','landmarks','M4 21V5h4v4h3V5h3v4h3V5h3v16H4 M10 21v-6h4v6'],
+    ['regions','Regions','outline','M3 8l6-5 6 4 6-3v13l-6 4-6-4-6 3z M9 3v14 M15 7v14'],
+    ['lakes','Lakes',null,'M3 9Q7 5 12 9T21 9 M3 14Q7 10 12 14T21 14 M3 19Q7 15 12 19T21 19'],
+    ['labels','Labels',null,'M5 7V4h14v3 M12 4v16 M8 20h8'],
+    ['fog','Fog',null,'M3 11h18 M5 15h14 M8 19h8 M6 8a6 6 0 0 1 12 0']
   ];
+  let tool='inspect', rail, selectedHex, pendingTrace;
+  function buildRail(){
+    rail=document.createElement('nav');
+    rail.id='he-tools';
+    rail.setAttribute('aria-label','Map tools');
+    rail.innerHTML=tools.map(([id,name,world,path])=>
+      `<button type="button" data-hs-tab="${id}" title="${name}${world?'':' · 3-mile map'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>${name}</button>`).join('');
+    document.body.appendChild(rail);
+    rail.onclick=e=>{
+      const b=e.target.closest('button');
+      if (b) chooseTool(b.dataset.hsTab);
+    };
+  }
+  function chooseTool(id){
+    const p=state.panelEl, local=p.classList.contains('he-subhex');
+    const def=tools.find(t=>t[0]===id);
+    if (!def) return;
+    if (!local && !def[2]){
+      setBarScale('local');
+      if (!p.classList.contains('he-subhex')){ showToast('Zoom in to use this tool.'); return; }
+      return chooseTool(id);
+    }
+    finishStroke();
+    tool=id;
+    p.classList.remove('he-collapsed');
+    p.querySelector('.he-collapse').textContent='▴';
+    if (local) GCCSubhexEdit.selectTool(id);
+    else setActiveTab(def[2]);
+    if (!local && id==='paths' && pendingTrace){
+      const trace=pendingTrace;
+      pendingTrace=null;
+      onPfModeClick(trace.entityKind);
+      pfStartTrace(trace);
+    }
+    if (id!=='inspect') clearSelection();
+    refreshTools();
+    fitPanel();
+  }
+  function refreshTools(){
+    const p=state.panelEl, local=p.classList.contains('he-subhex');
+    for (const b of rail.children){
+      const id=b.dataset.hsTab;
+      b.setAttribute('aria-pressed',String(id===tool));
+      b.classList.toggle('local-only',!local && !tools.find(t=>t[0]===id)[2]);
+    }
+    p.querySelector('.he-tool-title').textContent=tools.find(t=>t[0]===tool)[1];
+    p.querySelectorAll('[data-he-scale]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.heScale==='local')===local)));
+  }
+  function clearSelection(){
+    selectedHex=null;
+    document.querySelector('.he-picked')?.classList.remove('he-picked');
+    const view=state.panelEl?.querySelector('#he-pane-inspect');
+    if (view) view.innerHTML='<b>Inspect a hex</b><p>Click the map for terrain, region, landmarks and routes.</p><p>Right-drag to pan. Scroll to zoom.</p>';
+  }
+  function inspectHex(hit){
+    clearSelection();
+    if (!hit) return;
+    selectedHex=hit;
+    const {col,row}=hit, view=state.panelEl.querySelector('#he-pane-inspect');
+    document.getElementById('hex-'+col+'-'+row)?.classList.add('he-picked');
+    const terrain=getHexTerrain(col,row), lm=GCCLandmarks.getByHex(col,row);
+    view.replaceChildren();
+    const title=document.createElement('b');
+    title.textContent=hexIdStr(col,row)+(lm?' · '+lm.name:''); view.appendChild(title);
+    const rows=[['Terrain',TERRAIN[terrain]?.label || terrain],['Region',getRegion(col,row)],
+      ['Roads',window.GCCPaths?.roadsAt?.(col,row)],['Rivers',window.GCCPaths?.riversAt?.(col,row)]];
+    for (const [label,value] of rows){
+      const line=document.createElement('div'), k=document.createElement('span');
+      k.textContent=label;
+      line.append(k,(Array.isArray(value)?[...new Set(value.map(v=>v.name||v))].join(', '):value)||'—');
+      view.appendChild(line);
+    }
+    const zoom=document.createElement('button');
+    zoom.className='he-btn'; zoom.textContent='Inspect at 3 miles';
+    zoom.onclick=()=>{ centerOnHex(col,row); setBarScale('local'); };
+    view.appendChild(zoom);
+    if (lm){
+      const edit=document.createElement('button');
+      edit.className='he-btn'; edit.textContent='Edit landmark';
+      edit.onclick=()=>{ chooseTool('features'); refreshSelect(); const el=state.panelEl.querySelector('#he-select'); el.value=lm.name; onSelect({target:el}); };
+      view.appendChild(edit);
+    }
+  }
 
   // ── Paint overlay opacity ─────────────────────────────────────────────────
   // Persisted 0..1; applied to :root as --hex-paint-alpha so all painted
@@ -289,7 +377,7 @@
 
   const state = {
     active: false,
-    activeTab: 'landmarks',
+    activeTab: 'inspect',
     selectedName: null,
     newMode: false,
     newFields: {
@@ -339,7 +427,7 @@
     p.id = 'hex-edit-panel';
     p.innerHTML = `
       <div class="he-hdr">
-        <span>Map Editor</span>
+        <span class="he-tool-title">Inspect</span>
         <span class="he-hist">
           <button class="he-hist-btn" id="he-undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
           <button class="he-hist-btn" id="he-redo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
@@ -347,10 +435,12 @@
           <button class="he-close" title="Exit (Esc)">✕</button>
         </span>
       </div>
-      <div class="he-scale" id="he-scale"></div>
-      <div class="he-tabs">
-        ${TABS.map(t => `<button class="he-tab" data-tab="${t.id}">${t.label}</button>`).join('')}
+      <div class="he-scale" id="he-scale">
+        <button type="button" data-he-scale="world">World · 30 mi</button>
+        <button type="button" data-he-scale="local">Local · 3 mi</button>
       </div>
+      <div class="he-pane" id="he-pane-inspect"></div>
+      <div id="he-detail"></div>
       ${buildLandmarksPane()}
       ${buildPaintPane()}
       ${buildOutlinePane()}
@@ -366,6 +456,9 @@
     `;
     document.body.appendChild(p);
     state.panelEl = p;
+    buildRail();
+    clearSelection();
+    p.querySelectorAll('[data-he-scale]').forEach(b=>b.onclick=()=>setBarScale(b.dataset.heScale));
     wireServerBar(p);
 
     // Make the panel draggable by its header. makeDraggable is defined as a
@@ -396,7 +489,7 @@
         if (resizeFrame) return;
         resizeFrame = requestAnimationFrame(() => {
           resizeFrame = null;
-          if (p.classList.contains('he-subhex')) return;
+          if (!state.active || p.classList.contains('he-collapsed') || !p.offsetHeight) return;
           try { localStorage.setItem('gh-hex-edit-h', String(p.offsetHeight)); } catch(e){}
         });
       });
@@ -404,9 +497,11 @@
     }
 
     p.querySelector('.he-close').onclick = exit;
-    p.querySelector('.he-collapse').onclick = () => p.classList.toggle('he-collapsed');
-    p.querySelectorAll('.he-tab').forEach(t =>
-      t.onclick = () => setActiveTab(t.dataset.tab));
+    p.querySelector('.he-collapse').onclick = () => {
+      const folded=p.classList.toggle('he-collapsed');
+      p.querySelector('.he-collapse').textContent=folded?'▾':'▴';
+      if (!folded) fitPanel();
+    };
 
     // Landmarks tab wiring
     p.querySelector('#he-select').onchange  = onSelect;
@@ -1025,18 +1120,13 @@
         font-family:'Crimson Text',serif; font-size:12.5px; color:#c8a96e; line-height:1.3; }
       #hex-edit-panel .he-scale .chip { flex-shrink:0; border-radius:10px; padding:1px 9px; font-size:11.5px; background:#5a3d14; color:#fff0c8; }
       #hex-edit-panel .he-scale .chip.sub { background:#2e4a5e; color:#e6f0f6; }
-      #hex-edit-panel.he-subhex .he-tabs, #hex-edit-panel.he-subhex .he-pane { display:none !important; }
+      #hex-edit-panel.he-subhex .he-pane { display:none !important; }
       #hex-edit-panel:not(.he-subhex) .he-sub { display:none; }
       #hex-edit-panel .he-sub { flex:1; min-height:0; display:flex; flex-direction:column; }
       #hex-edit-panel .hs-fogbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:7px 10px; background:#2b2416; border-bottom:1px solid #8b6e45;
         font-size:12.5px; color:#d8c8a0; }
       #hex-edit-panel .hs-fogbar b { font-family:'Cinzel',serif; font-size:12px; color:#fff0c8; }
       #hex-edit-panel .hs-fogbar span { flex:1; min-width:150px; }
-      #hex-edit-panel .hs-tabs { display:flex; border-bottom:1px solid #8b6e45; background:rgba(0,0,0,.25); flex-shrink:0; }
-      #hex-edit-panel .hs-tab { flex:1; padding:7px 2px; background:none; border:none; color:#8b6e45; font-family:'Cinzel',serif; font-size:10.5px;
-        letter-spacing:.04em; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }
-      #hex-edit-panel .hs-tab:hover { color:#c8a96e; }
-      #hex-edit-panel .hs-tab.on { color:#ffeebb; border-bottom-color:#c8941a; background:rgba(200,148,26,.12); }
       #hex-edit-panel .hs-body { flex:1; min-height:0; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:9px; }
       #hex-edit-panel .hs-lbl { font-family:'Cinzel',serif; font-size:10.5px; letter-spacing:.08em; color:#a8977a; text-transform:uppercase; }
       #hex-edit-panel .hs-grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
@@ -1086,20 +1176,14 @@
       .hs-cellcard .hs-kv span:first-child { color:#a8977a; } .hs-cellcard .hs-kv span:last-child { color:#f4ead2; text-align:right; }
       /* Subhex editing: the panel docks to the right edge, full height, instead of floating. */
       #hex-edit-panel .he-collapse { display:none; background:none; border:none; color:#c8a96e; font-size:14px; cursor:pointer; padding:0 4px; }
-      #hex-edit-panel.he-subhex { top:92px; right:0; left:auto; bottom:30px; width:300px; height:auto;
-        max-height:none; min-height:0; border-radius:0; border-width:0 0 0 1px; resize:none; }
-      #hex-edit-panel.he-subhex .he-collapse { display:inline-block; }
       #hex-edit-panel.he-subhex.he-collapsed { bottom:auto; height:auto; }
       #hex-edit-panel.he-subhex.he-collapsed > :not(.he-hdr) { display:none !important; }
-      #hex-edit-panel.he-subhex .he-scale { display:none; }
       #hex-edit-panel.he-subhex .he-srv { flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:6px 10px; }
       #hex-edit-panel.he-subhex .he-srv-line { flex:1 1 100%; font-size:12px; }
       #hex-edit-panel.he-subhex .he-srv-sub, #hex-edit-panel.he-subhex .he-srv-line br { display:none; }
       #hex-edit-panel.he-subhex .he-srv-btns { flex:1 1 100%; align-items:center; gap:10px; }
       #hex-edit-panel.he-subhex .he-srv-btns #he-srv-discard { flex:0 0 auto; background:none; border:0; color:#a8977a; text-decoration:underline; font-size:12px; padding:0; }
       #hex-edit-panel.he-subhex .he-srv-btns #he-srv-discard:hover { color:#e8b840; }
-      #hex-edit-panel .hs-tab { display:flex; flex-direction:column; align-items:center; gap:1px; padding:5px 0 4px; font-size:10px; letter-spacing:.02em; min-width:0; }
-      #hex-edit-panel .hs-ti { font-size:15px; line-height:1; }
       #hex-edit-panel .hs-pin { position:sticky; top:-10px; z-index:2; margin:-10px -10px 0; border-radius:0; border-width:0 0 1px; box-shadow:0 4px 10px rgba(0,0,0,.45); padding:9px 10px; }
       #hex-edit-panel .hs-acts { display:flex; flex-wrap:wrap; gap:4px; }
       #hex-edit-panel .hs-acts .hs-btn { padding:3px 6px; font-size:12px; }
@@ -1119,19 +1203,6 @@
       #hex-edit-panel .hs-world .hs-list { margin-top:4px; }
       #hs-modebar { position:fixed; left:calc(50% - 150px); transform:translateX(-50%); bottom:104px; z-index:1900; max-width:60vw; padding:5px 14px; border-radius:14px;
         background:rgba(20,14,6,.92); border:1px solid #8b6e45; color:#f4e4b8; font-family:'Crimson Text',serif; font-size:13.5px; pointer-events:none; text-align:center; }
-      #hex-edit-panel .he-tabs {
-        display:flex; border-bottom:1px solid #8b6e45; background:rgba(0,0,0,.25);
-        flex-shrink:0;
-      }
-      #hex-edit-panel .he-tab {
-        flex:1; padding:7px 4px; background:none; border:none; color:#8b6e45;
-        font-family:'Cinzel',serif; font-size:10.5px; letter-spacing:.05em; cursor:pointer;
-        border-bottom:2px solid transparent; margin-bottom:-1px; transition:all .12s;
-      }
-      #hex-edit-panel .he-tab:hover { color:#c8a96e; background:rgba(200,148,26,.06); }
-      #hex-edit-panel .he-tab.active {
-        color:#ffeebb; border-bottom-color:#c8941a; background:rgba(200,148,26,.12);
-      }
       /* Active pane takes remaining vertical space and scrolls its own
          content. min-height:0 is the flex-child incantation that lets the
          pane actually shrink + scroll instead of ballooning past its parent. */
@@ -1404,6 +1475,46 @@
       }
       #hex-edit-panel .he-pf-toggle:hover { color:#e8b840; }
       #hex-edit-panel .he-pf-toggle input { cursor:pointer; }
+      #he-tools { display:none; }
+      body.he-editing #he-tools {
+        display:flex; flex-direction:column; position:fixed; top:calc(var(--gcc-bar-h) + 56px); left:10px;
+        z-index:1999; padding:4px; gap:2px; background:#201910f7; border:1px solid #99713b;
+        border-radius:8px; box-shadow:0 4px 16px #0005; max-height:calc(100dvh - var(--gcc-bar-h) - 82px); overflow:auto;
+      }
+      #he-tools button { display:grid; place-items:center; gap:3px; width:60px; min-height:48px; font:600 11px system-ui;
+        cursor:pointer; border:1px solid transparent; color:#e7dbc2; border-radius:4px; background:none; position:relative; }
+      #he-tools button:hover,#hex-edit-panel .he-scale button:hover { border-color:#d0a969; }
+      #he-tools button.local-only:after { content:'3'; position:absolute; right:4px; top:2px; font-size:10px; color:#e0b25f; }
+      #he-tools svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+      #hex-edit-panel, #hex-edit-panel.he-subhex {
+        top:calc(var(--gcc-bar-h) + 56px); right:10px; bottom:auto; width:min(308px,calc(100vw - 98px)); height:min(540px,calc(100dvh - var(--gcc-bar-h) - 75px));
+        max-height:calc(100dvh - var(--gcc-bar-h) - 74px); border:1px solid #99713b; border-radius:8px; resize:vertical;
+        box-sizing:border-box; background:#1d170ff7; box-shadow:0 5px 20px #0005;
+      }
+      #hex-edit-panel .he-hdr { padding:8px; gap:3px; flex-wrap:wrap; font:600 14px system-ui; }
+      #hex-edit-panel .he-hist-btn { font:12px system-ui; padding:4px; }
+      #hex-edit-panel .he-collapse { display:inline-block; }
+      #hex-edit-panel.he-collapsed, #hex-edit-panel.he-subhex.he-collapsed { height:auto !important; min-height:0 !important; resize:none; }
+      #hex-edit-panel.he-collapsed > :not(.he-hdr) { display:none !important; }
+      #hex-edit-panel .he-scale, #hex-edit-panel.he-subhex .he-scale { display:flex; gap:3px; padding:7px; }
+      #hex-edit-panel .he-scale button { flex:1; border-radius:4px; padding:6px; background:#342a1c; border:1px solid #59442a; color:#e4d6b9; font:600 12px system-ui; cursor:pointer; }
+      #he-tools button[aria-pressed=true], #hex-edit-panel .he-scale button[aria-pressed=true] { color:#211809; background:#e2b861; }
+      #hex-edit-panel #he-pane-inspect, #hex-edit-panel .hs-welcome { font:14px/1.5 system-ui; padding:14px; color:#e3d5b6; }
+      #he-pane-inspect b,#hex-edit-panel .hs-welcome b { color:#f1ca80; }
+      #he-pane-inspect div { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid #58452c; text-align:right; }
+      #he-pane-inspect div span { color:#bca681; }
+      #he-pane-inspect button { margin-top:10px; width:100%; }
+      body.he-editing #hex-svg .he-picked { stroke:#ffe190 !important; stroke-width:2px !important; fill:#dfb054 !important; fill-opacity:.3 !important; }
+      #he-detail:empty { display:none; }
+      #hex-edit-panel #he-detail:not(:empty) { overflow:auto; min-height:0; flex:1; }
+      #hex-edit-panel #he-detail:not(:empty) ~ .he-sub { display:none; }
+      #he-detail .hs-cellcard { position:static; width:auto; max-height:none; border:0; background:none; padding:12px; }
+      #he-detail .hs-card-title { cursor:default; }
+      #he-detail .hs-kv { border-bottom:1px solid #56452f; padding:6px 0; }
+      #he-detail textarea,#he-detail input,#he-detail select { box-sizing:border-box; width:100%; }
+      #hex-edit-panel .hs-body > * { flex-shrink:0; }
+      #hex-edit-panel .he-pane, #hex-edit-panel .hs-body, #he-detail { scrollbar-width:thin; scrollbar-color:#846838 #21190f; }
+      @media(max-height:555px){ #he-tools button { min-height:34px; } #he-tools svg { height:14px; } }
       body.he-pathing #map-wrap { cursor:crosshair !important; }
       body.he-editing #map-wrap { cursor:crosshair !important; }
       body.he-painting #map-wrap { cursor:cell !important; }
@@ -1416,8 +1527,6 @@
     const prev = state.activeTab;
     state.activeTab = id;
     if (!state.panelEl) return;
-    state.panelEl.querySelectorAll('.he-tab').forEach(t =>
-      t.classList.toggle('active', t.dataset.tab === id));
     state.panelEl.querySelectorAll('.he-pane').forEach(p =>
       p.classList.toggle('active', p.id === `he-pane-${id}`));
     ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.toggle('he-tab-' + t, t === id && !(state.panelEl && state.panelEl.classList.contains('he-subhex'))));
@@ -1425,6 +1534,7 @@
     // Region overlay: paint when entering, restore terrain when leaving.
     if (id === 'outline' && prev !== 'outline'){
       redrawAllRegionOverlay();
+      if (state.rgTrace.length) drawTraceOverlay();
     } else if (prev === 'outline' && id !== 'outline'){
       restoreTerrainOverlay();
       clearTraceOverlay();
@@ -1435,6 +1545,8 @@
       refreshPfStats();
       document.body.classList.add('he-pathing');
     } else if (prev === 'draw' && id !== 'draw'){
+      // Keep unfinished world lines in memory when switching tools or zooming.
+      if (state.pfTrace) pendingTrace=state.pfTrace;
       pfCancelTrace();
       pfCancelCrossing();
       setPfFormVisible(false);
@@ -1800,7 +1912,10 @@
     ev.stopImmediatePropagation();
     ev.preventDefault();
 
-    if (state.activeTab === 'landmarks'){
+    if (state.activeTab === 'inspect'){
+      const m=screenToMap(ev.clientX,ev.clientY);
+      inspectHex(mapToHex(m.x,m.y));
+    } else if (state.activeTab === 'landmarks'){
       onLandmarksClick(ev);
     } else if (state.activeTab === 'outline'){
       onOutlineClick(ev);
@@ -1907,7 +2022,7 @@
   // inside), and if that leaves too little it is moved up first.
   function fitPanel(){
     const p = state.panelEl;
-    if (!p || p.style.display === 'none' || p.classList.contains('he-subhex')) return;
+    if (!p || p.style.display === 'none' || p.classList.contains('he-collapsed')) return;
     const vh = window.innerHeight, need = Math.min(320, vh - 16);
     let r = p.getBoundingClientRect();
     if (vh - r.top - 8 < need){ p.style.top = Math.max(8, vh - 8 - need) + 'px'; p.style.bottom = 'auto'; r = p.getBoundingClientRect(); }
@@ -1915,7 +2030,7 @@
     p.style.maxHeight = room + 'px';
     p.style.minHeight = Math.min(200, room) + 'px';
   }
-  window.addEventListener('resize', () => { if (state.active){ if (state.heDrag && !(state.panelEl && state.panelEl.classList.contains('he-subhex'))) state.heDrag.restore(); fitPanel(); } });
+  window.addEventListener('resize', () => { if (state.active){ if (state.heDrag) state.heDrag.restore(); fitPanel(); } });
   window.addEventListener('mouseup', () => { if (state.active) setTimeout(fitPanel, 0); });
   window.addEventListener('touchend', () => { if (state.active) setTimeout(fitPanel, 0); });
 
@@ -2009,12 +2124,18 @@
     updatePaintStats();
   }
 
+  function finishStroke(){
+    onPaintMouseup(); onOutlineMouseup(); onPathsMouseup();
+  }
+  window.addEventListener('blur',finishStroke);
+
   function onPaintMousedown(ev){
     if (!state.active || state.activeTab !== 'paint' || ev.target.closest('.hs-cellcard')) return;
     if (ev.button !== 0) return;
     ev.stopPropagation();
     ev.stopImmediatePropagation();
     ev.preventDefault();
+    window.GCCMapLayers?.beginStep?.();
     state.paintDragging = true;
     state.lastPaintKey = null;
     document.body.classList.add('he-painting');
@@ -2029,6 +2150,7 @@
   function onPaintMouseup(ev){
     if (!state.paintDragging) return;
     state.paintDragging = false;
+    window.GCCMapLayers?.endStep?.();
     state.lastPaintKey = null;
     document.body.classList.remove('he-painting');
   }
@@ -2461,6 +2583,7 @@
     ev.stopPropagation();
     ev.stopImmediatePropagation();
     ev.preventDefault();
+    window.GCCMapLayers?.beginStep?.();
     state.rgDragging = true;
     state.rgLastKey = null;
     document.body.classList.add('he-painting');
@@ -2473,6 +2596,7 @@
   function onOutlineMouseup(){
     if (!state.rgDragging) return;
     state.rgDragging = false;
+    window.GCCMapLayers?.endStep?.();
     state.rgLastKey = null;
     document.body.classList.remove('he-painting');
     refreshRegionSelect();
@@ -3017,6 +3141,8 @@
     const label = which === 'redo' ? GCCMapLayers.redo() : GCCMapLayers.undo();
     showToast(label ? `${which === 'redo' ? 'Redid' : 'Undid'}: ${label}` : `Nothing to ${which}`);
     refreshAfterServer();
+    if (selectedHex) inspectHex(selectedHex);
+    if (window.GCCSubhexEdit?.active()) GCCSubhexEdit.refreshCard();
     if (state.activeTab === 'paint'){ try { document.querySelectorAll('.hex-cell').forEach(el => { const m = /^hex-(\d+)-(\d+)$/.exec(el.id); if (m) applyPaintToCell(+m[1], +m[2]); }); } catch (e) {} }
     if (state.activeTab === 'outline'){ try { redrawAllRegionOverlay(); } catch (e) {} }
     pfHighlight();
@@ -3983,27 +4109,33 @@
   function syncScale(){
     const p = state.panelEl; if (!p) return;
     const sub = state.active && subhexOnMap() && !!window.GCCSubhexEdit;
-    const el = p.querySelector('#he-scale');
-    if (el) el.innerHTML = sub
-      ? '<span class="chip sub">Subhex · 3 mi</span><span>Editing what you see. Zoom out for the 30-mile map.</span>'
-      : '<span class="chip">30-mile hexes</span><span>Zoom in past 250% (or ⬡ Subhex: On) to edit subhexes.</span>';
-    if (sub === p.classList.contains('he-subhex')){ if (sub) GCCSubhexEdit.setOn(true); return; }
+    if (!state.active || sub === p.classList.contains('he-subhex')) return;
+    clearSelection();
+    finishStroke();
+    if (tool==='paint'){
+      if (sub){
+        if (!GCCSubhexEdit.useTerrain(state.paintTerrain)) tool='inspect';
+      } else {
+        const t=GCCSubhexEdit.terrain();
+        if ([...p.querySelectorAll('.he-swatch')].some(b=>b.dataset.terrain===t)) setPaintTerrain(t);
+        else tool='inspect';
+      }
+      if (tool==='inspect') showToast('That terrain is unavailable at this scale. Select a new brush.');
+    }
     p.classList.toggle('he-subhex', sub);
     if (sub){
       // leave the 30-mile tool cleanly: no trace, no region paint over the cells
-      try { pfCancelTrace(); pfDisarm(); } catch (e) {}
-      if (state.activeTab === 'outline'){ try { restoreTerrainOverlay(); clearTraceOverlay(); } catch (e) {} }
+      pfDisarm();
       ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.remove('he-tab-' + t));
-      p.style.left = p.style.top = p.style.right = p.style.bottom = p.style.maxHeight = p.style.minHeight = '';
+      setActiveTab('inspect');
       window.GCC_PATH_SELECTED = null;
       if (!state.subMounted){ GCCSubhexEdit.mount(p.querySelector('#he-sub')); state.subMounted = true; }
       GCCSubhexEdit.setOn(true);
     } else {
       if (window.GCCSubhexEdit) GCCSubhexEdit.setOn(false);
-      p.style.bottom = ''; p.style.height = '';
-      if (state.heDrag) state.heDrag.restore();
-      if (state.active) setActiveTab(state.activeTab);
     }
+    const def=tools.find(t=>t[0]===tool);
+    chooseTool(sub || def[2] ? tool : 'inspect');
   }
   window.addEventListener('gcc-subhex-shown', () => syncScale());
 
@@ -4049,12 +4181,17 @@
     document.addEventListener('keydown', onKey, true);
     const btn = document.getElementById('btn-hex-edit');
     if (btn) btn.classList.add('active');
+    tool='inspect';
     syncScale();
+    chooseTool('inspect');
     try { if (window.GCCSubhexEdit && GCCSubhexEdit.reconcileLandmarks && GCCSubhexEdit.reconcileLandmarks().length){ refreshSelect(); redrawOverlay(); } } catch(e){ console.warn('[hex-edit] landmark reconcile failed', e); }
     LOG('entered, activeTab=', state.activeTab);
   }
 
   function exit(){
+    pendingTrace=null;
+    finishStroke();
+    clearSelection();
     if (window.GCCSubhexEdit) GCCSubhexEdit.setOn(false);
     if (state.panelEl) state.panelEl.classList.remove('he-subhex');
     ['landmarks', 'paint', 'outline', 'draw'].forEach(t => document.body.classList.remove('he-tab-' + t));
@@ -4146,5 +4283,8 @@
     document.addEventListener('DOMContentLoaded', wire);
   else wire();
 
-  window.GCCHexEdit = { enter, exit, toggle, setActiveTab, isActive: () => state.active, syncScale };
+  window.GCCHexEdit = { enter, exit, toggle, setActiveTab(id){
+    const def=tools.find(t=>t[2]===id);
+    if (state.active && def) chooseTool(def[0]);
+  }, isActive: () => state.active, syncScale, chooseTool };
 })();
