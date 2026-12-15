@@ -1385,3 +1385,34 @@ async def advancement_gm_corrections(p):
     finally:
         await b.close()
     return errs
+
+@scenario
+async def tracker_detaches_and_follows_combat(p):
+    """Pop out during declarations, advance a round and dock without changing turns."""
+    b, pg, errs = await fresh(p, SW)
+    try:
+        await pg.evaluate(SETUP, dict(pc=2,w=0))
+        await pg.wait_for_selector('#decl-go',timeout=5000)
+        assert 'Commit Actions' in await pg.inner_text('#decl-go')
+        assert not await pg.is_visible('[data-cact=end]')
+        await pg.click('#ct-switch')
+        head = await pg.locator('#ct-round').bounding_box()
+        await pg.mouse.move(head['x']+10, head['y']+10)
+        await pg.mouse.down()
+        await pg.mouse.move(head['x']+75, head['y']+42,steps=5)
+        await pg.mouse.up()
+        assert (await pg.locator('#ct-round').bounding_box())['x']>head['x']+40
+        await pg.click('#decl-go')
+        await pg.wait_for_selector('[data-cact=end]:enabled',timeout=8000)
+        assert await pg.locator('#here.popped .act[data-trk=pc]').count()==1
+        assert await pg.locator('#ct-body .act').count()==1
+        await pg.click('[data-cact=end]')
+        await pg.wait_for_selector('#decl-go',timeout=8000)
+        assert await pg.evaluate("()=>CB.round===2 && !$('here').querySelector('.act')")
+        await pg.click('#ct-switch')
+        assert not await pg.locator('#here.popped').count()
+        await pg.evaluate("()=>endCombat()")
+        assert not await pg.locator('#ct-body').count()
+    finally:
+        await b.close()
+    return errs
