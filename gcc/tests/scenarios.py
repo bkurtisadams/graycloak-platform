@@ -1355,3 +1355,33 @@ async def declarations_end_when_initiative_is_rolled(p):
     w = await pg.evaluate("()=>{CUR.weapons=[{name:'frost brand sword, long'}];CUR.wieldIdx=0;const w=curWeapon();return [w.dmg,w.magic];}")
     assert w == ['1d8', 3], w
     await b.close(); return errs
+
+@scenario
+async def advancement_gm_corrections(p):
+    """Editing XP preserves trained levels. HP corrections follow the selected actor."""
+    b, pg, errs = await fresh(p, dict(SW, name='Val', cls='Magic-User/Thief', lvl='8/8'))
+    try:
+        await pg.evaluate("""()=>{
+          Object.assign(CUR,{race:'elf',int:18,dex:18,xpTotal:96000,xpTotal2:82000,hpCurrent:29,hpMax:39});
+          hud();charWin('level');
+        }""")
+        assert not await pg.locator('#lv-edit').count()
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('level')}")
+        for xp, ready in [(140000,'9/8'),(96000,'8/8')]:
+            await pg.click('#lv-edit')
+            await pg.fill('#lv-xp0',str(xp))
+            await pg.click('#lv-ok')
+            assert await pg.evaluate("()=>[CUR.levelReady,CUR.level,CUR.xpTotal2]")==[ready,'8/8',82000]
+        await pg.evaluate("""()=>{
+          const H={kind:'henchman',id:'hz',name:'Hal',classes:['fighter'],ch:{characterName:'Hal',characterClass:'Fighter',
+            level:'4',hpMax:30,hpCurrent:21,xpTotal:9000,items:[],weapons:[],levelLog:[{label:'Fighter 4',hp:5}]}};
+          defM(H);RET.members.push(H);GEAR.who='hz';charWin('level');
+        }""")
+        await pg.click('[data-lvedit]')
+        await pg.fill('#lv-hp','7')
+        await pg.click('#lv-ok')
+        assert await pg.evaluate("""()=>{loadRet();const h=RET.members.find(m=>m.id==='hz').ch;
+          return [GEAR.who,h.hpCurrent,h.hpMax,h.levelLog[0].hp,CUR.hpMax,roster().find(c=>c._id===CUR._id).xpTotal]}""")==['hz',23,32,7,39,96000]
+    finally:
+        await b.close()
+    return errs
