@@ -189,12 +189,12 @@
   // ── Dirty tracking for cloud publish ─────────────────────────────────
   // Mirrors the gcc-subhex-store v0.3.0 pattern: writers stamp _dirtyAt,
   // markPublished() clears it and sets _publishedAt after a successful
-  // cloud write. Local deletes do NOT propagate to cloud — matches
-  // subhex-store behavior. Tombstone tracking is a follow-up.
+  // cloud write. A deleted published path stays pending until its delete succeeds.
   function _markDirty(localId){
     if (!localId) return;
     const doc = PATHS[pathDocId(localId)];
     if (!doc) return;
+    if (!doc._dirtyAt && !doc._publishedAt) doc._fromBundle = true;
     doc._dirtyAt = Date.now();
   }
   function _markAllDirty(){
@@ -223,9 +223,12 @@
     for (const id of ids){
       const v = PATHS[pathDocId(id)];
       if (!v) continue;
+      if(v._dirtyAt>ts) continue;
+      _tombs.delete(id);
       delete v._dirtyAt;
       v._publishedAt = ts;
     }
+    _saveTombs();
     try { localStorage.setItem(LS_KEY, JSON.stringify(PATHS)); } catch(e){}
     _emitDirtyChange();
   }
@@ -245,9 +248,9 @@
     // Translate at the boundary so callers can pass cloud-keyed docs
     // directly. Matches the markPublished(ids, ts) convention.
     for (const id of ids){
-      PATHS[pathDocId(id)] = docs[id];
+      if (!_tombs.has(id) || PATHS[pathDocId(id)]) PATHS[pathDocId(id)] = docs[id];
     }
-    try { localStorage.setItem(LS_KEY, JSON.stringify(PATHS)); } catch(e){}
+    localStorage.setItem(LS_KEY, JSON.stringify(PATHS));
     _rebuildPathIndexes();
     _undoResync();
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
@@ -362,7 +365,7 @@
       authoredAt: Date.now(),
     };
     PATHS[pathDocId(localId)] = doc;
-    _markDirty(localId);
+    doc._dirtyAt=Date.now();
     save();
     return doc;
   }
@@ -377,12 +380,20 @@
     return true;
   }
 
+  function setWorldLinks(id,links){
+    const p=getPath(id); if(!p) return;
+    p.worldLinks=links; _markDirty(id); save();
+  }
   function deletePath(localId){
     const docId = pathDocId(localId);
     if (!PATHS[docId]) return false;
     // v2.8.0: a path that reached the cloud leaves a tombstone, so the next Publish deletes paths/{localId} there too
     // (otherwise a later ⬇ pull would bring it back).
-    if (PATHS[docId]._publishedAt) { _tombs.add(localId); _saveTombs(); }
+    // Legacy and player bundles omit _publishedAt. An unstamped clean
+    // path may still have a cloud document. A new unsent path does not.
+    if (PATHS[docId]._publishedAt || !PATHS[docId]._dirtyAt || PATHS[docId]._fromBundle) {
+      _tombs.add(localId); _saveTombs();
+    }
     delete PATHS[docId];
     save();
     return true;
@@ -960,6 +971,8 @@
       const next = {};
       for (const oldId of Object.keys(PATHS)){
         const oldDoc = PATHS[oldId];
+        // A restored current-format cache may lack the separate migration flag.
+        if (oldDoc?.id && oldId === pathDocId(oldDoc.id)){ next[oldId]=oldDoc; continue; }
         const m = /^(.+)__(.+)$/.exec(oldId);
         if (!m){ dropped++; continue; }
         const parentId = m[1];
@@ -1065,9 +1078,19 @@
   _rebuildPathIndexes();
 
   // Players' copy (v2.7.0): replace every path with the GM's published bundle. Nothing is marked dirty.
+  function reconcilePublishedPaths(paths,version){
+    const next={};
+    for(const [key,p] of Object.entries(paths)){
+      if(!_tombs.has(parsePathDocId(key))) next[key]={...p,_fromBundle:true};
+    }
+    for(const [key,p] of Object.entries(PATHS)){
+      if(p._dirtyAt || p._publishedAt>version || (!p._publishedAt && !p._fromBundle && !next[key] && !localStorage.getItem('gcc-subhex-bundle-version'))) next[key]=p;
+    }
+    replaceAllFromBundle(next);
+  }
   function replaceAllFromBundle(paths){
     PATHS = paths && typeof paths === 'object' ? paths : {};
-    try { localStorage.setItem(LS_KEY, JSON.stringify(PATHS)); } catch(e){}
+    localStorage.setItem(LS_KEY, JSON.stringify(PATHS));
     _rebuildPathIndexes();
     _undoResync();
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
@@ -1076,10 +1099,10 @@
 
   _undoResync();
   window.GCCSubhexPaths = {
-    replaceAllFromBundle, getTombstones, clearTombstones,
+    replaceAllFromBundle, reconcilePublishedPaths, getTombstones, clearTombstones,
     PATH_KINDS, RIVER_TIERS, SCHEMA_VERSION,
     pathDocId, parsePathDocId,
-    listPaths, pathsInParent, getPath, findByKindName, createPath, renamePath, deletePath,
+    listPaths, setWorldLinks, pathsInParent, getPath, findByKindName, createPath, renamePath, deletePath,
     appendCell, popCell, truncateBefore, prependCell, truncateAfter, pathsAtCell, isNeighbor,
     hexLine, replaceSpan, moveCell, deleteCellAt,
     setPathTier, setPathHeadwaters, setPathMouth, reverseCells,

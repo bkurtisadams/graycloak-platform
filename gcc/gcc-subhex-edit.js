@@ -382,8 +382,12 @@
       render(); return;
     }
     if (a === 'delete'){
-      if (!confirm(`Delete ${p.name}? Ctrl+Z brings it back; Publish removes it from players' maps.`)) return;
-      label2(`Delete ${p.name}`); SP().deletePath(p.id); S.path = null; S.pathMode = null; render();
+      const links=window.GHRoads?.links?.(p)||[];
+      const extra=links.length ? '\nAlso remove the underlying 30-mile stretch of '+[...new Set(links.map(l=>l.name))].join(', ')+'.' : '';
+      if (!confirm(`Delete ${p.name}?${extra}\nCtrl+Z brings it back. Publish removes it from players’ maps.`)) return;
+      if(links.length) GHRoads.removeDetail(p,links);
+      else { label2(`Delete ${p.name}`); SP().deletePath(p.id); }
+      S.path = null; S.pathMode = null; render();
     }
   }
   function splitAt(c){
@@ -397,6 +401,13 @@
     label2(`Split ${p.name}`);
     const q = SP().createPath(p.kind, n);
     if (!q){ toast(`There is already a ${p.kind} called ${n}`); return; }
+    const links=window.GHRoads?.links?.(p)||[];
+    if(links.length){
+      const headHexes=roadParents(p.cells.slice(0,i+1)), tailHexes=roadParents(tail);
+      const part=keep=>links.map(l=>({...l,hexes:l.hexes.filter(keep)})).filter(l=>l.hexes.length);
+      SP().setWorldLinks(p.id,part(k=>headHexes.has(k)||!tailHexes.has(k)));
+      SP().setWorldLinks(q.id,part(k=>tailHexes.has(k)));
+    }
     if (p.tier) SP().setPathTier(q.id, p.tier);
     tail.forEach(x => SP().appendCell(q.id, x.Q, x.R));
     SP().replaceSpan(p.id, i + 1, p.cells.length - 1, []);
@@ -419,6 +430,8 @@
     if (!cells){ toast(a.kind === 'river' ? `${other.name} doesn't start where ${a.name} ends (Reverse one first?)` : `${other.name} has no end next to an end of ${a.name}`); return; }
     if (!confirm(`Join ${other.name} onto ${a.name}? ${other.name} becomes part of ${a.name}.`)) return;
     label2(`Join ${other.name} onto ${a.name}`);
+    if(window.GHRoads?.links && a.kind!=='river')
+      SP().setWorldLinks(a.id,[...GHRoads.links(a),...GHRoads.links(other)]);
     SP().replaceSpan(a.id, 0, a.cells.length - 1, cells.map(x => ({ Q: x.Q, R: x.R })));
     SP().deletePath(other.id);
     S.pathMode = null; render();

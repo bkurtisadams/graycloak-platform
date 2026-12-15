@@ -176,7 +176,7 @@
           const batch = _db.batch();
           for (const [id, entry] of chunk){
             const out = Object.assign({}, entry);
-            delete out._dirtyAt;
+            delete out._dirtyAt; delete out._fromBundle;
             out._publishedAt = publishedTs;
             out.schemaVersion = out.schemaVersion || 1;
             batch.set(_db.collection(collection).doc(id), out);
@@ -212,16 +212,17 @@
           (ids, ts) => window.GCCSubhexData.markRegionsPublished(ids, ts));
       }
       // v0.6.1: paths deleted since they were published come out of the cloud too.
-      if (pathTombs.length){
+      for(let start=0;start<pathTombs.length;start+=BATCH_SIZE){
+        const ids=pathTombs.slice(start,start+BATCH_SIZE);
         try {
           const batch = _db.batch();
-          pathTombs.forEach(id => batch.delete(_db.collection(COL_PATHS).doc(id)));
+          ids.forEach(id => batch.delete(_db.collection(COL_PATHS).doc(id)));
           await batch.commit();
-          window.GCCSubhexPaths.clearTombstones(pathTombs);
-          published += pathTombs.length;
+          window.GCCSubhexPaths.clearTombstones(ids);
+          published += ids.length;
         } catch(e){
           console.warn('[Publish] path deletes failed:', e);
-          pathTombs.forEach(id => failures.push({ id, error: e.message || String(e) }));
+          ids.forEach(id => failures.push({ id, error: e.message || String(e) }));
         }
       }
       if (lakeTombs.length){
@@ -238,12 +239,15 @@
       }
 
       // v0.6.0: refresh the players' copy (gcc-map-layers.js) so their maps get these changes.
+      if(failures.length) return {ok:false,total,published,failed:failures.length,failures,
+        reason:failures.length+' writes failed. Retry Publish. '+failures[0].error};
       let bundle = null;
       if (published > 0 && window.GCCMapLayers && typeof window.GCCMapLayers.publishSubhexBundle === 'function'){
         try { bundle = await window.GCCMapLayers.publishSubhexBundle(); }
         catch(e){ console.warn('[Publish] players\' copy failed:', e); bundle = { ok: false, reason: e.message }; }
         if (bundle && !bundle.ok) console.warn('[Publish] players\' copy not written:', bundle.reason);
       }
+      if(bundle && !bundle.ok) return {ok:false,total,published,failures,bundle,reason:bundle.reason};
       return { ok: true, total, published, failed: failures.length, failures, bundle };
     } finally {
       _publishing = false;
@@ -469,6 +473,16 @@
 
   async function onPublishClick(){
     if (_publishing) return;
+    const world=window.GCCMapLayers?.getStatus()?.unpublished || [];
+    if(world.includes('roads')){
+      if(!confirm('Publish both map scales, including '+world.join(', ')+' and all pending subhex edits?')) return;
+      try {
+        const result=await GCCMapLayers.publish();
+        showToast(result.ok?'Both map scales published':result.reason);
+      } catch(e){ showToast('Publish failed. '+e.message); }
+      await refreshBadge();
+      return;
+    }
     const dirtyCounts = await getDirtyCounts();
     const total = dirtyCounts.total;
     if (total === 0){ showToast('No changes to publish'); return; }

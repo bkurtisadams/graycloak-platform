@@ -249,10 +249,20 @@
       status.draft = 'saved'; status.at = now; emit();
     } catch (e) { console.warn('[map-layers] draft save failed', e); status.draft = 'failed'; emit(); }
   }
+  let publishing=false;
   async function publish(){
+    if(publishing) return {ok:false,reason:'A publish is already in progress.'};
+    publishing=true;
+    try { return await publishLayers(); } finally { publishing=false; }
+  }
+  async function publishLayers(){
     if (!isGM) return { ok: false, reason: 'Only a GM can publish map edits.' };
     clearTimeout(draftTimer);
-    const d = await getDb(), now = Date.now();
+    const d = await getDb(), now = Math.max(Date.now(),(pub.version||0)+1);
+    const server = await d.collection('mapLayers').doc(MAP).get();
+    if(server.exists && server.data().version !== pub.version)
+      return {ok:false,reason:'The published map changed. Reload and review your edits before publishing.'};
+    const before=localSnapshot();
     // publish the merged view (what this GM sees), so earlier published edits are kept
     const keys = {};
     WATCHED.forEach(k => { const v = merged(k); if (v != null) keys[k] = v; });
@@ -262,15 +272,22 @@
     pub = { version: now, updatedAt: now, keys };
     lsSet(CACHE, JSON.stringify(pub));
     // the working copy is now the published copy: clear local edits so later edits show as unpublished again
-    WATCHED.forEach(k => { lsRemove(k); lsRemove(RM(k)); });
-    clearHistory();
+    const edited = JSON.stringify(before)!==JSON.stringify(localSnapshot());
+    if(!edited) WATCHED.forEach(k => { lsRemove(k); lsRemove(RM(k)); });
+    if(edited){
+      await saveDraft();
+      return {ok:false,reason:'The map changed during publishing. Review the remaining edits and publish again.'};
+    }
     await d.collection('mapDrafts').doc(MAP).set({ keys: {}, updatedAt: now, uid });
     lsSet(STAMP, String(now));
     status.changed.clear(); status.draft = 'saved'; status.at = now; status.publishedAt = now;
     reloadStores(); emit();
     // Subhex cells, paths, lakes and regions go to their own collections (subHexes, paths, lakes, mapRegions).
     let subhex = null;
-    if (window.GCCPublish && typeof GCCPublish.publish === 'function' && subhexDirty.total > 0){
+    // The badge is debounced. It is never authoritative for a publish.
+    const pending = window.GCCPublish ? await GCCPublish.getDirtyCounts() : subhexDirty;
+    if (pending.total && !window.GCCPublish) return {ok:false,reason:'Subhex publisher unavailable.'};
+    if (pending.total > 0){
       try {
         subhex = await GCCPublish.publish();
         if (subhex && subhex.ok === false) return { ok: false, size, reason: 'Map layers published, but subhex changes were not: ' + (subhex.reason || 'unknown error') };
@@ -282,6 +299,8 @@
       subhex = await publishSubhexBundle();
       if (!subhex.ok) return { ok: false, size, reason: 'Map layers published, but the subhex copy for players was not: ' + subhex.reason };
     }
+    clearHistory();
+    refreshSubhexDirty();
     return { ok: true, size, subhex };
   }
   async function discardDraft(){
@@ -304,42 +323,56 @@
   // as one JSON text split over a few documents: mapSubhex/v{version}-{i}, then mapSubhex/meta {version, parts, counts}
   // last, then the previous version's parts are deleted. A signed-in player reads meta (one read); when its version
   // differs from the one this browser holds, the parts are read once and replace the browser's subhex data.
-  const SUBHEX_COL = 'mapSubhex', SUBHEX_VER = 'gcc-subhex-bundle-version', CHUNK = 700000;
+  const GM_PATH_VER='gcc-map-gm-path-version', SUBHEX_COL = 'mapSubhex', SUBHEX_VER = 'gcc-subhex-bundle-version', CHUNK = 700000;
   let bundleMeta = null;
-  const stripStamps = o => JSON.parse(JSON.stringify(o || {}, (k, v) => (k === '_dirtyAt' || k === '_publishedAt' || k === 'authoredAt' || k === 'source') ? undefined : v));
+  const stripStamps = o => JSON.parse(JSON.stringify(o || {}, (k, v) => (k === '_dirtyAt' || k === '_fromBundle' || k === '_publishedAt' || k === 'authoredAt' || k === 'source') ? undefined : v));
   async function publishSubhexBundle(opts){
     if (!isGM) return { ok: false, reason: 'Only a GM can publish.' };
     const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths;
     if (!SD || !SP || !SD.exportOverrides) return { ok: false, reason: 'Subhex data is not loaded on this page.' };
     if (window.GCCSubhexStore && GCCSubhexStore.ready) { try { await GCCSubhexStore.ready(); } catch (e) {} }
+    if (SP.getDirtyCount()) return {ok:false,reason:'Unpublished path changes remain. Publish again before updating the player copy.'};
     const data = { v: 1, overrides: stripStamps(SD.exportOverrides()), paths: stripStamps(SP.exportPaths()),
       lakes: stripStamps(SD.exportLakes()), regions: stripStamps(SD.exportRegions()) };
     const counts = { cells: Object.keys(data.overrides).length, paths: Object.keys(data.paths).length,
       lakes: Object.keys(data.lakes).length, regions: Object.keys(data.regions).length };
     const d = await getDb(), col = d.collection(SUBHEX_COL);
     let prev = null;
-    try { const s = await col.doc('meta').get(); prev = s.exists ? s.data() : null; } catch (e) {}
+    const snapshot=await col.doc('meta').get();
+    prev=snapshot.exists?snapshot.data():null;
+    if (prev && prev.version!==bundleMeta?.version)
+      return {ok:false,reason:'The player map changed. Reload before publishing again.'};
     if (prev && prev.counts && !(opts && opts.force) && counts.cells < prev.counts.cells * 0.5)
       return { ok: false, reason: `This browser has ${counts.cells} subhex cells but the players' copy has ${prev.counts.cells}. Use ⬇ pull first so publishing doesn't drop them.` };
-    const json = JSON.stringify(data), version = Date.now(), parts = Math.max(1, Math.ceil(json.length / CHUNK));
+    const json = JSON.stringify(data), version = Math.max(Date.now(),(prev?.version||0)+1), parts = Math.max(1, Math.ceil(json.length / CHUNK));
     for (let i = 0; i < parts; i++) await col.doc(`v${version}-${i}`).set({ s: json.slice(i * CHUNK, (i + 1) * CHUNK), i, version });
     const meta = { version, parts, counts, size: json.length, updatedAt: version, uid };
     await col.doc('meta').set(meta);
     if (prev && prev.version && prev.parts) for (let i = 0; i < prev.parts; i++) { try { await col.doc(`v${prev.version}-${i}`).delete(); } catch (e) {} }
-    bundleMeta = meta; lsSet(SUBHEX_VER, String(version)); lsRemove(SUBHEX_STALE); emit();
+    bundleMeta = meta; lsSet(GM_PATH_VER,String(version)); lsSet(SUBHEX_VER, String(version)); lsRemove(SUBHEX_STALE); emit();
     return { ok: true, parts, size: json.length, counts };
   }
-  async function loadSubhexBundle(d){
+  async function loadSubhexBundle(d,gm=false){
     const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths;
     if (!SD || !SP || !SD.replaceAllFromBundle || !SP.replaceAllFromBundle) return;
     const col = d.collection(SUBHEX_COL);
     const snap = await col.doc('meta').get();
     if (!snap.exists) return;
     const M = snap.data(); bundleMeta = M;
-    if (String(M.version) === lsGet(SUBHEX_VER)) return;
+    if (String(M.version) === lsGet(SUBHEX_VER) || (gm && String(M.version)===lsGet(GM_PATH_VER))) return;
     const docs = await Promise.all(Array.from({ length: M.parts }, (_, i) => col.doc(`v${M.version}-${i}`).get()));
-    if (docs.some(s => !s.exists)) { console.warn('[map-layers] subhex copy incomplete — the GM may be publishing; trying again next load'); return; }
+    if (docs.some(s => !s.exists)) {
+      bundleMeta=null;
+      throw new Error('Incomplete player map. Reload before publishing.');
+    }
     const data = JSON.parse(docs.map(s => s.data().s).join(''));
+    if(gm){
+      // Keep the editor's unpublished paths and pending removals, but reconcile
+      // clean paths deleted on a different computer. Other GM layers use Pull.
+      SP.reconcilePublishedPaths(data.paths || {},M.version);
+      lsSet(GM_PATH_VER,String(M.version));
+      return;
+    }
     if (window.GCCSubhexStore && GCCSubhexStore.ready) { try { await GCCSubhexStore.ready(); } catch (e) {} }
     SP.replaceAllFromBundle(data.paths || {});
     await SD.replaceAllFromBundle({ overrides: data.overrides, lakes: data.lakes, regions: data.regions });
@@ -392,7 +425,7 @@
       try {
         const snap = await d.collection('mapDrafts').doc(MAP).get();
         const D = snap.exists ? snap.data() : null, mine = +(lsGet(STAMP) || 0);
-        if (D && D.updatedAt > mine) {
+        if (D && D.updatedAt > mine && !status.changed.size) {
           WATCHED.forEach(k => [k, RM(k)].forEach(x => { if (D.keys && D.keys[x] != null) lsSet(x, D.keys[x]); else lsRemove(x); }));
           clearHistory();
           lsSet(STAMP, String(D.updatedAt)); status.at = D.updatedAt; status.draft = 'saved'; reload = true;
@@ -401,8 +434,7 @@
       } catch (e) { console.warn('[map-layers] draft not read', e); }
     }
     if (reload) reloadStores();
-    if (isGM) { try { const s = await d.collection(SUBHEX_COL).doc('meta').get(); bundleMeta = s.exists ? s.data() : null; } catch (e) {} }
-    else { try { await loadSubhexBundle(d); } catch (e) { console.warn('[map-layers] subhex copy not loaded', e); } }
+    try { await loadSubhexBundle(d,isGM); } catch (e) { console.warn('[map-layers] subhex copy not loaded', e); }
     emit();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0)); else setTimeout(start, 0);

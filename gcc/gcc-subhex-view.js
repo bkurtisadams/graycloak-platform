@@ -3581,11 +3581,14 @@
     if (!state.armed || state.armed.type !== 'path') return;
     const path = window.GCCSubhexPaths.getPath(state.armed.value);
     if (!path) return;
+    const links=window.GHRoads?.links?.(path)||[];
+    const extra=links.length?' Also remove the underlying 30-mile stretch of '+links.map(l=>l.name).join(', ')+'.':'';
     const ok = (typeof confirm === 'function')
-      ? confirm(`Delete path "${path.name}" (${path.kind})? Ctrl+Z brings it back; Publish removes it from players' maps.`)
+      ? confirm(`Delete path "${path.name}" (${path.kind})?${extra} Ctrl+Z brings it back; Publish removes it from players' maps.`)
       : true;
     if (!ok) return;
-    window.GCCSubhexPaths.deletePath(state.armed.value);
+    if(links.length) GHRoads.removeDetail(path,links);
+    else window.GCCSubhexPaths.deletePath(state.armed.value);
     state.armed = null;
     state.markerHighlight = null;
     rebuildPathArmedPicker();

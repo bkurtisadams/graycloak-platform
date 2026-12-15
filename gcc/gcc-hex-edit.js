@@ -3290,8 +3290,16 @@
     const chain = pfChain(kind, name), info = pfInfo(kind, name);
     const held = GCCPaths.lockedChainIndexes(chain);
     if (!held.size){
-      if (!confirm(`Delete ${kind} "${name}"? Ctrl+Z brings it back.`)) return false;
-      try { pfLabel(`Delete ${name}`); pfDel(kind, name); } catch (e){ showToast(e.message); return false; }
+      const details=kind==='road' && window.GHRoads?.details ? GHRoads.details(name) : [];
+      const extra=details.length?'\nIncludes these linked 3-mile paths in full: '+details.map(p=>p.name).join(', ')+'.':'';
+      if (!confirm(`Delete ${kind} "${name}"?${extra}\nCtrl+Z brings it back.`)) return false;
+      const L=window.GCCMapLayers;
+      L?.closeStep(); L?.beginStep();
+      try {
+        pfLabel(`Delete ${name}`); pfDel(kind, name);
+        for(const p of details) GCCSubhexPaths.deletePath(p.id);
+      } catch (e){ showToast(e.message); return false; }
+      finally { L?.endStep(); L?.closeStep(); }
       return true;
     }
     const idx = [...held].sort((a, b) => a - b), lo = idx[0], hi = idx[idx.length - 1];

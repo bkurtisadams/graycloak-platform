@@ -1805,3 +1805,141 @@ async def lost_bearings(p):
     finally:
         await b.close()
     return errs
+
+@scenario
+async def road_publication(p):
+    """Use the actual two publishers with an in-memory Firestore substitute across page reloads."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.route('**/gcc-auth.js*',lambda route:route.fulfill(content_type='text/javascript',body="""
+          window.GCCAuth={getUser:()=>({uid:sessionStorage.role||'gm'}),onAuthChange:f=>f({uid:sessionStorage.role||'gm'})};
+          const doc=k=>({key:k,get:async()=>({exists:k==='gms/gm'||!!sessionStorage[k],data:()=>JSON.parse(sessionStorage[k])}),
+            set:async v=>sessionStorage[k]=JSON.stringify(v),delete:async()=>sessionStorage.removeItem(k)});
+          const mockDB={collection:c=>({doc:id=>doc(c+'/'+id)}),batch(){
+            const ops=[];return {set:(ref,v)=>ops.push(()=>ref.set(v)),delete:ref=>ops.push(()=>ref.delete()),
+              commit:async()=>{if(window.rejectBatch)throw Error('test rejection');for(const op of ops)await op()}};
+          }};
+          window.firebase={apps:[{}],firestore:()=>mockDB};
+        """))
+        async def load():
+            await pg.goto('http://game.local/greyhawk-map.html',wait_until='domcontentloaded')
+            await pg.wait_for_function("GCCMapLayers.getStatus().isGM && GCCPublish.isGM()",timeout=12000)
+        await load()
+        r=await pg.evaluate("""async()=>{
+          const P=GCCPaths,S=GCCSubhexPaths,M=GCCMapLayers;
+          const name=P.allRoadNames().find(n=>P.getRoadChain(n).length>=3);
+          sessionStorage.base=name;
+          P.saveRoad('Test track','track',P.getRoadChain(name));
+          const p=S.createPath('trail','Test trail');
+          S.appendCell(p.id,-160,70);S.appendCell(p.id,-159,69);
+          sessionStorage.slug=p.id;
+          const a=await M.publish();
+          return [a.ok,!!sessionStorage['paths/'+p.id],!!P.getRoadChain('Test track')];
+        }""")
+        assert r==[True,True,True],r
+        await load()
+        r=await pg.evaluate("""async()=>{
+          const P=GCCPaths,S=GCCSubhexPaths;
+          P.deleteRoad(sessionStorage.base);P.deleteRoad('Test track');
+          S.deletePath(sessionStorage.slug);
+          const a=await GCCMapLayers.publish();
+          return [a.ok,!!sessionStorage['paths/'+sessionStorage.slug],!!P.getRoadChain('Test track'),!!P.getRoadChain(sessionStorage.base)];
+        }""")
+        assert r==[True,False,False,False],r
+        await load()
+        assert await pg.evaluate("""()=>!GCCPaths.getRoadChain(sessionStorage.base)&&!GCCPaths.getRoadChain('Test track')&&!GCCSubhexPaths.getPath(sessionStorage.slug)""")
+        r=await pg.evaluate("""async()=>{
+          const P=GCCPaths,S=GCCSubhexPaths,M=GCCMapLayers;
+          const name=P.allRoadNames().find(n=>P.getRoadChain(n).length>=3);
+          sessionStorage.linked=name;
+          const id=GHRoads.takeOver(name);
+          if(!id)throw Error('Takeover failed');
+          S.renamePath(id,'Renamed link');
+          const a=await M.publish();
+          const path=S.getPath(id);
+          GHRoads.removeDetail(path,GHRoads.links(path));
+          const gone=!P.getRoadChain(name)&&!S.getPath(id);
+          M.undo();
+          const back=!!P.getRoadChain(name)&&!!S.getPath(id);
+          M.redo();
+          window.rejectBatch=true;
+          const fail=await M.publish();
+          const pending=S.getTombstones().includes(id);
+          S.applyPathsFromCloud({[id]:path});
+          const blocked=!S.getPath(id);
+          window.rejectBatch=false;
+          const retry=await M.publish();
+          const meta=JSON.parse(sessionStorage['mapSubhex/meta']);
+          const data=JSON.parse(JSON.parse(sessionStorage['mapSubhex/v'+meta.version+'-0']).s);
+          return [a.ok,gone,back,!fail.ok,pending,blocked,retry.ok,!P.getRoadChain(name),
+            !sessionStorage['paths/'+id],!data.paths['path_'+id]];
+        }""")
+        assert r==[True]*10,r
+        await load()
+        assert await pg.evaluate("!GCCPaths.getRoadChain(sessionStorage.linked)&&!GCCSubhexPaths.findByKindName('road','Renamed link')")
+        # Simulate a second GM machine holding a stale clean path plus an unsent local draft.
+        await pg.evaluate("""()=>{
+          localStorage.clear();
+          localStorage.setItem('gcc-subhex-paths',JSON.stringify({
+            path_stale:{id:'stale',kind:'trail',name:'Old',cells:[],_publishedAt:1},
+            path_draft:{id:'draft',kind:'road',name:'Draft',cells:[],_dirtyAt:1}
+          }));
+        }""")
+        await load()
+        await pg.wait_for_function("localStorage.getItem('gcc-map-gm-path-version')",timeout=12000)
+        assert await pg.evaluate("!GCCSubhexPaths.getPath('stale') && !!GCCSubhexPaths.getPath('draft')")
+        await pg.evaluate("()=>{localStorage.clear();sessionStorage.role='player'}")
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_function("localStorage.getItem('gcc-subhex-bundle-version')",timeout=12000)
+        assert await pg.evaluate("""()=>!GCCPaths.getRoadChain(sessionStorage.base)&&!GCCPaths.getRoadChain('Test track')
+          &&!GCCPaths.getRoadChain(sessionStorage.linked)&&!GCCSubhexPaths.getPath(sessionStorage.slug)
+          &&!GCCSubhexPaths.listPaths().some(p=>p.name==='Renamed link')""")
+    finally:
+        await b.close()
+    return errs
+
+@scenario
+async def linked_editor_delete(p):
+    """Deleting from either editor removes the same linked track and trail, with a single Undo."""
+    b,pg,errs=await open_game(p)
+    pg.set_default_timeout(12000)
+    pg.on('dialog',lambda dialog:dialog.accept())
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html',wait_until='domcontentloaded')
+        await pg.wait_for_timeout(4200)
+        slug=await pg.evaluate("""()=>{
+          document.body.classList.add('gh-gm');
+          GHMapHost.setParty(54,49,'-160,70');
+          const P=GCCPaths, n='Hommlet–Nulb trail';
+          if(!n)throw Error('No road at Hommlet');
+          P.saveRoad('Linked track','track',P.getRoadChain(n));
+          const id=GHRoads.takeOver('Linked track');
+          GCCMapLayers.closeStep();
+          GHMapHost.setScale('world',true);GCCHexEdit.enter();
+          return id;
+        }""")
+        assert slug
+        await pg.click('[data-hs-tab=paths]')
+        await pg.click('[data-pfmode=road]')
+        await pg.select_option('#he-pf-road-select','Linked track')
+        await pg.click('#he-pf-road-delete')
+        counts="""id=>[!!GCCPaths.getRoadChain('Linked track'),!!GCCSubhexPaths.getPath(id)]"""
+        assert await pg.evaluate(counts,slug)==[False,False]
+        await pg.evaluate('GCCMapLayers.undo()')
+        assert await pg.evaluate(counts,slug)==[True,True]
+        await pg.click('[data-he-scale=local]')
+        await pg.evaluate("""id=>{
+          GHMapHost.setScale('local',true);
+          const c=GCCSubhexPaths.getPath(id).cells[0], q=GCCSubhexData.subhexSvgCenter(c.Q,c.R);
+          const sp=mapToStage(q.x,q.y),w=document.getElementById('map-wrap');
+          state.panX=w.clientWidth/2-sp.x*state.zoom;state.panY=w.clientHeight/2-sp.y*state.zoom;
+          applyTransform();buildSubhexLayer();GCCHexEdit.syncScale();
+        }""",slug)
+        await pg.wait_for_selector('[data-he-scale=local][aria-pressed=true]')
+        await pg.click('[data-hs-tab=paths]')
+        await pg.click('[data-hs-path="'+slug+'"]')
+        await pg.click('[data-hs-pact=delete]')
+        assert await pg.evaluate(counts,slug)==[False,False]
+    finally:
+        await b.close()
+    return errs

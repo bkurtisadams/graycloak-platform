@@ -987,7 +987,7 @@
 
 <script src="adnd-locations.js"></script>
 <script src="adnd-where.js?v=1875"></script>
-<script src="gcc-map-layers.js?v=7d3cd270"></script>
+<script src="gcc-map-layers.js?v=1881"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
 <script src="gcc-encounter-data.js?v=f849684f"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
@@ -1009,11 +1009,11 @@
 <script src="gcc-fog.js?v=177caee7"></script>
 <script src="gcc-lost.js?v=71656a2f"></script>
 <script src="gcc-subhex-icons.js?v=a8a47c2a"></script>
-<script src="gcc-subhex-paths.js?v=17fedcda"></script>
+<script src="gcc-subhex-paths.js?v=1881"></script>
 <script src="gcc-paths-migrate.js?v=3319c2f8"></script>
-<script src="gcc-publish.js?v=5f4b183d"></script>
+<script src="gcc-publish.js?v=1881"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=1878"></script>
+<script src="gcc-hex-edit.js?v=1881"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=1880"></script>
 <script src="gcc-wilderness-travel.js?v=1880"></script>
@@ -1032,8 +1032,8 @@
 </style>
 <script src="gcc-voyage.js?v=72368540"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-subhex-edit.js?v=1878"></script>
-<script src="gcc-subhex-view.js?v=e696635c"></script>
+<script src="gcc-subhex-edit.js?v=1881"></script>
+<script src="gcc-subhex-view.js?v=1881"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
 <script src="gcc-edge-flags.js?v=1ad72b5f"></script>
@@ -4393,7 +4393,69 @@ function routeRun(pts){
   }
   return cells;
 }
+// A taken-over road has two representations. Track the original parent
+// hexes, even if the GM bends or renames the detailed line later.
+const roadHexKey=h=>h.col+','+h.row;
+function roadParents(cells){
+  return new Set(cells.map(c=>GCCSubhexData.ownerOf(c.Q,c.R)).filter(Boolean).map(roadHexKey));
+}
 window.GHRoads = {
+  links(p){
+    if(!p || !['road','trail'].includes(p.kind)) return [];
+    if(p.worldLinks) return p.worldLinks.filter(l=>GCCPaths.getRoadChain(l.name));
+    // Older conversions have no provenance. Only suggest a same-name
+    // line of the same type, with actual parent-hex overlap.
+    const chain=GCCPaths.getRoadChain(p.name);
+    if(!chain || GHRoads.info(p.name)?.kind!==p.kind) return [];
+    const owners=roadParents(p.cells);
+    const hexes=chain.map(roadHexKey).filter(k=>owners.has(k));
+    return hexes.length ? [{name:p.name,hexes}] : [];
+  },
+  details(name){
+    return GCCSubhexPaths.listPaths().filter(p=>GHRoads.links(p).some(l=>l.name===name));
+  },
+  // Remove only the taken-over stretch. Leave unrelated roads and the
+  // remaining runs of a longer parent chain in the world road store.
+  removeDetail(p,links){
+    const SP=GCCSubhexPaths, P=GCCPaths, L=GCCMapLayers;
+    L.closeStep(); L.beginStep(); L.label('Delete '+p.name);
+    try{
+      const cuts=new Map();
+      for(const l of links){
+        if(!cuts.has(l.name)) cuts.set(l.name,new Set());
+        l.hexes.forEach(k=>cuts.get(l.name).add(k));
+      }
+      for(const [name,cut] of cuts){
+        const chain=P.getRoadChain(name), kind=P.getRoadInfo(name)?.kind;
+        if(!chain?.some(h=>cut.has(roadHexKey(h)))) continue;
+        const runs=[]; let run=[];
+        for(const h of chain){
+          if(cut.has(roadHexKey(h))){ if(run.length>1) runs.push(run); run=[]; }
+          else run.push(h);
+        }
+        if(run.length>1) runs.push(run);
+        const rest=GHRoads.details(name).filter(x=>x.id!==p.id).map(x=>[x,GHRoads.links(x)]);
+        const labels=[];
+        P.batch(()=>{
+          P.deleteRoad(name);
+          for(const r of runs){
+            let n=name,i=2;
+            if(labels.length) do { n=name+' (part '+(i++)+')'; } while(P.getRoadChain(n)||labels.includes(n));
+            P.saveRoad(n,kind,r); labels.push(n);
+          }
+        });
+        for(const [x,old] of rest){
+          const next=old.filter(l=>l.name!==name);
+          for(const l of old.filter(l=>l.name===name)) runs.forEach((r,i)=>{
+            const hexes=r.map(roadHexKey).filter(k=>l.hexes.includes(k));
+            if(hexes.length) next.push({name:labels[i],hexes});
+          });
+          SP.setWorldLinks(x.id,next);
+        }
+      }
+      SP.deletePath(p.id);
+    } finally { L.endStep(); L.closeStep(); }
+  },
   // The 30-mile road, trail or river drawn through this subhex (or beside it), if any.
   at(c){
     for (const m of [worldRoadAt, worldRiverAt]){
@@ -4466,7 +4528,7 @@ window.GHRoads = {
             if (dd === 0){ cells.splice(n, 2); again = true; n--; } else if (dd === 1){ cells.splice(n, 1); again = true; n--; }
           }
         }
-        if (cells.length >= 2) jobs.push({ name: nm, kind, tier, cells, main: nm === name });
+        if (cells.length >= 2) jobs.push({ name: nm, kind, tier, cells, main: nm === name, hexes: chain.slice(i,j+1).map(roadHexKey) });
         i = j + 1;
       }
     }
@@ -4475,6 +4537,7 @@ window.GHRoads = {
       let p = null, n = 1;
       while (!p && n < 9){ p = SP.createPath(job.kind, n === 1 ? job.name : `${job.name} (${n})`); n++; }
       if (!p) continue;
+      if(!river) p.worldLinks=[{name:job.name,hexes:job.hexes}];
       SP.appendCell(p.id, job.cells[0].Q, job.cells[0].R);
       SP.replaceSpan(p.id, 0, 0, job.cells);
       if (job.tier && SP.setPathTier) SP.setPathTier(p.id, job.tier);
