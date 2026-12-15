@@ -678,7 +678,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const foes = state.actors.filter(a => a.side === 'right' && alive(a)), name = foes[0]?.name.replace(/ \d+$/, '') ?? 'Someone';
         return [make('span', `${foes.length} ${name}${foes.length === 1 ? '' : 's'}`), make('span', meeting.result ? `Reaction: ${meeting.result.label}` : 'No blows yet', 'cb-reaction')];
     }
-    function leaveButton() { const b = make('button', 'Leave fight', 'cb-leave'); b.type = 'button'; b.dataset.action = 'leave'; b.title = 'Leave the fight paused and return to the map'; b.onclick = () => { unfocus(); leave(); }; return b; }
+    function leaveButton() { const b = make('button', 'Pause fight', 'cb-leave'); b.type = 'button'; b.dataset.action = 'leave'; b.title = 'Pause the fight and look at the map. Nothing moves until you resume it. To end the fight, use Withdraw (6)'; b.onclick = () => { unfocus(); leave(); }; return b; }
     function render() {
         if (!state) return;
         closeMenu();

@@ -364,7 +364,7 @@ catch (e) {
     say(e.message + ' — open Character Select to continue.');
 } render(); }
 function opened() {
-    say((entry.encounter || entry.pendingEncounter) ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Click a place or a square to plan a route, then Go (or press Enter). Step with W A S D or the arrow keys (Q E Z C for diagonals; on hexes Q W E / Z S C). Click a creature to target it; right-click it for more.');
+    say(entry.encounter ? 'The fight is paused. Press Resume (2) to fight on, or resume and Withdraw (6) to leave it.' : entry.pendingEncounter ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Click a place or a square to plan a route, then Go (or press Enter). Step with W A S D or the arrow keys (Q E Z C for diagonals; on hexes Q W E / Z S C). Click a creature to target it; right-click it for more.');
 }
 // Once the connection is up: signed in as the character's player, the server opens it and play goes on; otherwise it
 // waits for a sign-in (play here would not be kept).
@@ -727,7 +727,7 @@ function endCombat(last) {
     load(id);
     if (keep) { zoomWorld(keep.zoom); vp.scrollLeft = keep.left; vp.scrollTop = keep.top; drawView(); }
     showTab('chat');
-    log('Returned to exploration.');
+    log(last?.status === 'active' ? 'Fight paused. Resume (2) to fight on, or resume and Withdraw (6) to leave it.' : 'Returned to exploration.');
 }
 async function beginCombat() {
     if (serverOnly || opening || combat || !entry || !c || c.hp <= 0 && !entry.encounter)

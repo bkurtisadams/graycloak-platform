@@ -100,7 +100,7 @@ export function availableActions(a) { const out = [{ id: 'weapon', label: a.equi
     out.push({ id: 'mental-24', label: 'Mental Blast' }); if (a.effects.totalHealing)
     out.push({ id: 'heal', label: 'Total Healing' }); for (const id of poweredIds)
     if (a.mutations.includes(id))
-        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.species !== 'robot') for (const [id, label] of Object.entries(MIND_POWERS)) if (a.mutations?.includes(POWER_OF[id] ?? id)) out.push({ id, label }); if (a.controlledBy) out.push({ id: 'release', label: 'Release control' }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw (sandbox)' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
+        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.species !== 'robot') for (const [id, label] of Object.entries(MIND_POWERS)) if (a.mutations?.includes(POWER_OF[id] ?? id)) out.push({ id, label }); if (a.controlledBy) out.push({ id: 'release', label: 'Release control' }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
 // A character who has not taken the day's rest suffers "a double fatigue loss during combat" (ROUTE MOVEMENT).
 function weaponFatigue(a) { return fatigueFactor({ weaponId: a.equipment?.weaponId, armorAC: getArmor(a.equipment?.armorId ?? 'none').ac, rounds: a.fightRounds + 1, rest: a.rest, PS: a.attributes.PS, synthetic: a.species === 'robot' }) * (a.exhausted ? 2 : 1); }
 // The one fatigue reading for every display: the factor the attack matrix uses, and what it means for the weapon in hand.
@@ -782,7 +782,7 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
     note(s, `${a.name} makes a dying stroke.`);
 } if (p.action === 'flee') {
     a.fled = true;
-    note(s, `${a.name} withdraws from the sandbox.`);
+    note(s, `${a.name} withdraws from the fight.`);
     return;
 } if (p.action === 'rest') {
     if (a.equipment?.weaponId && weaponFatigue(a) > 0)
