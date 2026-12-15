@@ -965,7 +965,7 @@
 <div id="toast"></div>
 
 <script src="adnd-locations.js"></script>
-<script src="adnd-where.js?v=6bef25ec"></script>
+<script src="adnd-where.js?v=1875"></script>
 <script src="gcc-map-layers.js?v=7d3cd270"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
 <script src="gcc-encounter-data.js?v=f849684f"></script>
@@ -1058,8 +1058,8 @@ if (window.GCCFog){
   // v1.29.0: what a character has explored is his own (per campaign and character); a GM with no character keeps 'greyhawk'.
   let fogId = 'greyhawk';
   try {
-    const pc = localStorage.getItem('gcc-active-char');
-    const cp = new URLSearchParams(location.search).get('campaign') || localStorage.getItem('gcc-adnd-camp');
+    const pc = ADNDWhere.pc;
+    const cp = ADNDWhere.camp();
     if (pc) fogId = 'greyhawk-' + (cp || 'none') + '-' + pc;
   } catch (e) {}
   window.GCCFog.init({ mapId:fogId, parentFog:false, subhexFog:true });
@@ -2455,6 +2455,7 @@ function saveLostPrefs(p){
 const DEFAULT_PARTY_COL = 54;  // Hommlet hex (Darlene N4-96), the campaign's home base
 const DEFAULT_PARTY_ROW = 49;
 function loadPartyPos(){
+  if(activePcId())return {col:54,row:49};
   const FALLBACK = { col: 54, row: 49 };
   try {
     const raw = localStorage.getItem('gh-party-pos');
@@ -2468,16 +2469,16 @@ function loadPartyPos(){
     return { ...FALLBACK };
   }
 }
-function savePartyPos(col, row){
+function savePartyPos(col, row, explicitSub){
   // A character playing: the map position is his own (adnd-where.js), so another character never moves him.
   const id = activePcId();
-  if (id){ ADNDWhere.setWorld(id, col, row, hexIdStr(col, row), undefined, storedPartySub(col, row)); return; }
+  if (id){ ADNDWhere.setWorld(id, col, row, hexIdStr(col, row), undefined, explicitSub || storedPartySub(col, row)); return; }
   try { localStorage.setItem('gh-party-pos', `${col},${row}`); }
   catch (e) {}
 }
 function activePcId(){
   if (typeof ADNDWhere === 'undefined') return null;
-  try { return localStorage.getItem('gcc-active-char') || null; } catch (e) { return null; }
+  try { return ADNDWhere.pc || null; } catch (e) { return null; }
 }
 // The hex a game scene sits in (a character inside one shows there on the map).
 function sceneHex(scene){
@@ -2495,18 +2496,8 @@ function pcMapPos(){
   const p = sceneHex(r.scene); return p ? { col: p.col, row: p.row, kind: 'scene' } : null;
 }
 // The journey keys: the playing character's own (per campaign), else the GM's page-wide ones.
-function journeyKey(base){
-  const id = activePcId(); if (!id) return base;
-  const k = base + ':' + (ADNDWhere.camp() || 'none') + ':' + id;
-  try {
-    // An older page-wide journey goes to the first character who opens the map, once.
-    if (localStorage.getItem(k) == null && localStorage.getItem(base) != null && !localStorage.getItem('gh-journey-migrated')){
-      localStorage.setItem(k, localStorage.getItem(base)); localStorage.removeItem(base);
-      if (base === 'gh-journey-active') localStorage.setItem('gh-journey-migrated', '1');
-    }
-  } catch (e) {}
-  return k;
-}
+// Unowned GM journeys must never be assigned to the next player to open a map.
+function journeyKey(base){ return ADNDWhere.scoped(base); }
 
 // Fog of war auto-reveal. Called on every party-position change and once
 // at boot. Reveals the new parent's center subhex + immediate axial
@@ -2887,7 +2878,39 @@ function hexDaysTo(col, row){
   if (prof.mode === 'foot') prof.partyMove = partyMoveRate();
   try { const tl = buildJourneyTimeline(hexLine(state.partyCol, state.partyRow, col, row), prof); return tl && tl.length ? tl[tl.length - 1].endDay : null; } catch (e) { return null; }
 }
-function arriveText(plan){ return plan.arrive.day === 1 ? (plan.arrive.half === 'morning' ? 'by midday' : 'by nightfall') : `day ${plan.arrive.day}, ${plan.arrive.half}`; }
+// One schedule for the card, ruler and execution. Each stop is a complete
+// cell, except that long steps can consume a trek while still on the bank.
+function marchPlan(rt,o={},credit=null){
+  const abs=Number.isFinite(o.abs)?o.abs:o.date?null:
+    (document.body.classList.contains('phud')?window.GHPartyHUD?.departureAbs():pcClockAbs());
+  const date=Number.isFinite(abs)?ghDateFromAbs(abs).date:o.date||{monthIdx:15,day:11,year:569};
+  let clock=Number.isFinite(abs)?abs:ghAbsOf(date,o.tod||state.timeOfDay||'morning');
+  const initial=Math.floor(clock/1440);
+  let i=0,first=null,paid=0;
+  const edge=idx=>[rt.cells[idx].Q,rt.cells[idx].R,rt.cells[idx+1].Q,rt.cells[idx+1].R,rt.move,rt.T[idx+1]-rt.T[idx]].join(',');
+  if(credit?.edge===edge(0)&&credit.days>0&&credit.days<rt.T[1])paid=credit.days;
+  const camps=[];
+  while(i<rt.cells.length-1){
+    let min=clock%1440;
+    const cost=rt.T[i+1]-rt.T[i]-paid;
+    const firstMinutes=Math.max(1,Math.round(cost*MARCH_DAY_MIN));
+    if(min>=1180 || min+Math.min(360,firstMinutes)>1200){
+      camps.push(i);clock+=1440-min+480;
+    }else if(min<480)clock+=480-min;
+    min=clock%1440;
+    const start=i,used=paid,budget=Math.min(360,1200-min);
+    const duration=j=>Math.max(1,Math.round((rt.T[j]-rt.T[start]-used)*MARCH_DAY_MIN));
+    while(i+1<rt.cells.length&&duration(i+1)<=budget)i++;
+    const minutes=i===start?budget:duration(i);
+    paid=i===start?paid+minutes/MARCH_DAY_MIN:0;
+    if(!first)first={i,startAbs:clock,endAbs:clock+minutes,used,credit:paid?{edge:edge(i),days:paid}:null};
+    clock+=minutes;
+  }
+  const stamp=a=>[Math.floor(a/1440)>initial?'Day '+(Math.floor(a/1440)-initial+1):'Today',
+    String(Math.floor(a%1440/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0')].join(' ');
+  return {...first,date,camps,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
+}
+
 function daysText(d){ const n = Math.max(1, Math.ceil(d - 1e-6)); return `about ${n} day${n === 1 ? '' : 's'}`; }
 function openPartyCard(){ clearSubhexDest(); partyCardOn = true; drawSubhexDest(); return true; }
 function openHexDest(col, row){
@@ -3019,6 +3042,7 @@ function drawSubhexDest(){
   const live = state.journey && state.journey.sub && (state.journey.status === 'active' || state.journey.status === 'paused') ? state.journey.sub : null;
   const sd = subhexDest || (live ? { Q: live.to.Q, R: live.to.R, rt: { cells: live.cells, T: live.T }, travelling: true } : null);
   const T = subhexTravel(), SD = window.GCCSubhexData, svg = document.getElementById('hex-svg');
+  const preview=sd&&!sd.travelling?marchPlan(sd.rt):null;
   if (sd && SD && svg){
     const rt = sd.rt, ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom), R = SD.SUB_R;
     const pts = rt.cells.map(c => { const q = SD.subhexSvgCenter(c.Q, c.R); return mapToStage(q.x, q.y); });
@@ -3033,9 +3057,7 @@ function drawSubhexDest(){
     mk({ d: subhexHexD(e.x, e.y, R), fill: '#b3261e', 'fill-opacity': '.16', stroke: '#b3261e', 'stroke-width': (2.4 * k).toFixed(3), 'stroke-linejoin': 'round' });
     // A camp mark where each night falls on the way.
     if (rt.T && rt.T.length === pts.length){
-      const end = rt.T[rt.T.length - 1];
-      for (let n = 1; n < end - 1e-9; n++){
-        let i = 0; while (i < rt.T.length - 1 && rt.T[i + 1] <= n + 1e-9) i++;
+      for (const i of preview?.camps||[]){
         if (i < 1 || i >= pts.length - 1) continue;
         const q = pts[i], a = 5 * k;
         mk({ d: `M${(q.x - a).toFixed(2)} ${(q.y + a * .8).toFixed(2)}L${q.x.toFixed(2)} ${(q.y - a).toFixed(2)}L${(q.x + a).toFixed(2)} ${(q.y + a * .8).toFixed(2)}Z`, fill: '#241c12', stroke: '#fff7df', 'stroke-width': (1.5 * k).toFixed(3), 'stroke-linejoin': 'round' });
@@ -3049,20 +3071,21 @@ function drawSubhexDest(){
   if (hexDest){ renderHexCard(card); card.style.display = 'flex'; placeSubhexCard(); return; }
   if (!subhexDest || subhexDest.travelling || !T || !SD){ card.style.display = 'none'; return; }
   card.classList.remove('rc-wide');
-  const rt = subhexDest.rt, plan = T.days(rt), nights = plan.arrive.day - 1;
+  const rt = subhexDest.rt, plan = preview, nights = plan.camps.length;
   const runs = [];
   for (let i = 1; i < rt.cells.length; i++){ const c = rt.cells[i], key = c.road ? 'road' : c.t; if (runs.length && runs[runs.length - 1].key === key) runs[runs.length - 1].n++; else runs.push({ key, n: 1 }); }
   const name = r => { if (r.key === 'road') return 'on the road'; const t = TERRAIN[r.key] || {}; return `of ${String(t.label || r.key).toLowerCase()}` + (t.difficulty && t.difficulty !== 'normal' ? ` (${String(t.difficulty).replace('_', ' ')})` : ''); };
   const unknown = rt.cells.some(c => subhexFogged(c.Q, c.R));
   const way = unknown ? 'Part of the way is unexplored country.' : runs.slice(0, 3).map(r => `${r.n * T.SUB_MILES} mi ${name(r)}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
-  let checks = 0; plan.days.forEach(dd => dd.checks.forEach(ch => { if (ch.made) checks++; }));
-  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q, subhexDest.R, rt.cells[rt.cells.length - 1].t)))}</b><div>${rt.miles} miles · ${arriveText(plan)}</div><div>${rcEsc(way)}</div>`
-    + `<div>${checks} encounter check${checks === 1 ? '' : 's'} on the way${nights ? `, ${nights} night${nights === 1 ? '' : 's'} camped` : ''}</div>`
+  const more = plan.i < rt.cells.length-1;
+  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q, subhexDest.R, rt.cells[rt.cells.length - 1].t)))}</b><div>${rt.miles} miles · ETA ${plan.eta}</div><div>${rcEsc(way)}</div>`
+    + (nights ? `<div>${nights} night${nights===1?'':'s'} in camp</div>` : '')
+    + (more ? `<div>Next halt · ${plan.halt} · ${plan.i ? plan.i*T.SUB_MILES+' miles' : 'partway through the first step'}</div>` : '')
     + (rt.crossings.length ? `<div>${rt.crossings.length} river crossing${rt.crossings.length === 1 ? '' : 's'} with no ford or bridge: floats, half a day each</div>` : '')
-    + (rt.days > HALF_DAY + 1e-9 ? `<div class="rc-sub">Marched a half day's trek at a time: the party halts and you choose again.</div>` : '')
+    + (more ? `<div class="rc-sub">Marched a half day's trek at a time: the party halts and you choose again.</div>` : '')
     + `<div class="rc-sub">${(subhexDest.via || []).length ? `Through ${subhexDest.via.length} stop${subhexDest.via.length === 1 ? '' : 's'}. ` : ''}Shift-click another hex to route through this one.</div>`
     + ((subhexDest.via || []).length ? `<button type="button" class="rc-back">Back one stop</button>` : '')
-    + `<button type="button" class="rc-go">${rt.days > HALF_DAY + 1e-9 ? 'Set out' : 'Travel here'}</button>`
+    + `<button type="button" class="rc-go">${more ? 'Set out' : 'Travel here'}</button>`
     + `<button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   { const bk = card.querySelector('.rc-back'); if (bk) bk.onclick = () => undoStop(); }
@@ -3147,9 +3170,8 @@ function rulerMeasure(cx, cy){
     else {
       const rt = hexDistance(state.partyCol, state.partyRow, o.col, o.row) <= RULER_SUB_HEXES ? T.route(p, c, { move: partyMoveRate(), maxNodes: 120000 }) : null;
       if (rt && rt.cells.length >= 2){
-        const plan = T.days(rt);
-        let cutAt = 0; while (cutAt < rt.T.length - 1 && rt.T[cutAt + 1] <= 1 + 1e-9) cutAt++;
-        res = { key, line: rt.cells.map(cc => { const q = SD.subhexSvgCenter(cc.Q, cc.R); return mapToStage(q.x, q.y); }), cut: cutAt + 1, late: plan.arrive.day > 1, text: `${rt.miles} mi · ${arriveText(plan)}`, hex: true };
+        const plan = marchPlan(rt), cutAt = plan.i;
+        res = { key, line: rt.cells.map(cc => { const q = SD.subhexSvgCenter(cc.Q, cc.R); return mapToStage(q.x, q.y); }), cut: cutAt + 1, late: plan.camps.length>0, text: `${rt.miles} mi · ETA ${plan.eta}`, hex: true };
       } else { res = hexRes(o.col, o.row); res.key = key; }
     }
     ruler.cache.set(key, res);
@@ -3312,7 +3334,7 @@ function subhexTravel(){
 }
 // Which subhex the party stands on: kept per character; a hex it has not stood in starts at the landmark's pinned
 // subhex (Hommlet's village cell) or the hex's middle.
-function partySubKey(){ const id = activePcId(); return 'gh-party-sub' + (id ? '-' + id : ''); }
+function partySubKey(){ return ADNDWhere.scoped('gh-party-sub'); }
 function defaultPartySub(col, row){
   const SD = window.GCCSubhexData; if (!SD) return null;
   const pin = SD.findCellPinnedToLandmark && SD.findCellPinnedToLandmark(hexIdStr(col, row));
@@ -3354,20 +3376,20 @@ function siteCell(st){
   return out;
 }
 function siteAtCell(Q, R){ return GH_SITES.find(st => { const c = siteCell(st); return c && c.Q === Q && c.R === R; }) || null; }
-function partySiteKey(){ const id = activePcId(); return 'gh-party-site' + (id ? '-' + id : ''); }
+function partySiteKey(){ return ADNDWhere.scoped('gh-party-site'); }
 // A character's own clock (the game's gcc-clock-<id>), in minutes; a march by a character in no party moves it on.
-function pcClockAbs(){ const id = activePcId(); if (!id) return null; try { const k = JSON.parse(localStorage.getItem('gcc-clock-' + id) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; } }
+function pcClockAbs(){ const id = activePcId(); if (!id) return null; try { const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(id)) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; } }
 function pushPcClock(j){
   const id = activePcId(); if (!id || document.body.classList.contains('phud') || !window.GHMapHost) return;
   const out = GHMapHost.journey(j), mine = pcClockAbs(); if (!out || !Number.isFinite(out.abs) || (mine != null && out.abs <= mine)) return;
   const y = Math.floor(out.abs / (364 * 1440)), m = out.abs - y * 364 * 1440, doy = Math.floor(m / 1440);
-  try { localStorage.setItem('gcc-clock-' + id, JSON.stringify({ year: y, doy, min: m - doy * 1440 })); } catch (e) {}
+  try { localStorage.setItem(ADNDWhere.clockKey(id), JSON.stringify({ year: y, doy, min: m - doy * 1440 })); } catch (e) {}
 }
 const MARCH_DAY_MIN = 720;
 // One wandering-monster check for each half day's march and one at night (OSRIC GMG 2.4.1.3; GM ruling, Dec 2026):
 // a character who has been checked for this morning, afternoon or night is not checked again in it, however many
 // short walks he makes. On a march the half day is the leg's own: morning treks from 8, afternoon treks from 2.
-function encPeriodKey(){ const id = activePcId(); return 'gh-enc-periods' + (id ? '-' + id : ''); }
+function encPeriodKey(){ return ADNDWhere.scoped('gh-enc-periods'); }
 function encPeriodOf(d, slot){ return d.year + '-' + d.monthIdx + '-' + d.day + '-' + (slot === 'morning' ? 'am' : slot === 'noon' || slot === 'evening' ? 'pm' : 'night'); }
 function encPeriodDone(k){ try { return (JSON.parse(localStorage.getItem(encPeriodKey()) || '[]') || []).includes(k); } catch (e) { return false; } }
 function encPeriodMark(k){ try { const a = (JSON.parse(localStorage.getItem(encPeriodKey()) || '[]') || []).filter(x => x !== k); a.push(k); localStorage.setItem(encPeriodKey(), JSON.stringify(a.slice(-8))); } catch (e) {} }
@@ -3384,12 +3406,20 @@ function storedPartySub(col, row){
     const o = SD.ownerOf(+m[1], +m[2]);
     return o && o.col === col && o.row === row ? m[1] + ',' + m[2] : null;
   };
-  let v = null;
-  try { const st = GH_SITES.find(x => x.scene === localStorage.getItem(partySiteKey())), k = st && siteCell(st); if (k) v = ok(k.Q + ',' + k.R); } catch (e) {}
-  if (v) return v;
-  try { v = ok(localStorage.getItem(partySubKey())); } catch (e) {}
-  if (!v){ const id = activePcId(), r = id && typeof ADNDWhere !== 'undefined' ? ADNDWhere.get(id) : null; if (r && r.kind === 'world') v = ok(r.sub); }
-  return v;
+  const id=activePcId(), r=id && ADNDWhere.get(id);
+  if(r){
+    if(r.kind==='world') return ok(r.sub);
+    const site=GH_SITES.find(x=>x.scene===r.scene), cell=site&&siteCell(site);
+    return cell ? ok(cell.Q+','+cell.R) : null;
+  }
+  try {
+    const site=GH_SITES.find(x=>x.scene===localStorage.getItem(partySiteKey()));
+    const cell=site&&siteCell(site);
+    const v=(cell&&ok(cell.Q+','+cell.R))||ok(localStorage.getItem(partySubKey()))||
+      (id&&!ADNDWhere.camp()&&ok(localStorage.getItem('gh-party-sub-'+id)));
+    if(id&&v) ADNDWhere.setWorld(id,col,row,hexIdStr(col,row),undefined,v);
+    return v;
+  }catch(_){ return null; }
 }
 function partySub(){
   const SD = window.GCCSubhexData; if (!SD) return null;
@@ -5504,12 +5534,23 @@ function subStartSlot(j){ const s = TIME_SLOTS.indexOf(j.startTimeOfDay || 'morn
 function subOvernight(j){ return TIME_SLOTS.indexOf(j.startTimeOfDay || 'morning') >= 3; }
 // March time (days of marching since setting out) → the engine's clock (day + slot / 6), and back.
 function subCal(j, t){
+  if(Number.isFinite(j.sub.endAbs)){
+    const at=t===null?j.sub.endAbs:j.sub.startAbs+Math.round(t*720);
+    const min=at%1440, day=subOvernight(j)?1:0;
+    // Invert the three daylight slots at 08:00, 12:00, 17:00, ending at 20:00.
+    const marks=[480,720,1020,1200], s=min<720?0:min<1020?1:2;
+    return day+(s+(min-marks[s])/(marks[s+1]-marks[s]))/6;
+  }
   const m = t + subStartSlot(j) / 3;
   if (m <= 1e-9) return 0;
   const d = Math.ceil(m - 1e-9) - 1;
   return (subOvernight(j) ? 1 : 0) + d + (m - d) * 0.5;
 }
 function subMarchAt(j, offset){
+  if(Number.isFinite(j.sub.endAbs)){
+    const slot=Math.round((offset-(subOvernight(j)?1:0))*6);
+    return Math.max(0,([480,720,1020,1200][slot]||0)-j.sub.startAbs%1440)/720;
+  }
   if (subOvernight(j)){ if (offset < 1 - 1e-9) return 0; offset -= 1; }
   const d = Math.floor(offset + 1e-9), f = Math.min(1, (offset - d) / 0.5);
   return Math.max(0, d + f - subStartSlot(j) / 3);
@@ -5521,7 +5562,7 @@ function buildSubTimeline(j){
   while (a < cells.length){
     const o = own(a); let b = a;
     while (b + 1 < cells.length){ const n = own(b + 1); if (n.col !== o.col || n.row !== o.row) break; b++; }
-    const startDay = subCal(j, T[a]), endDay = subCal(j, b + 1 < cells.length ? T[b + 1] : T[T.length - 1]);
+    const startDay = subCal(j, T[a]), endDay = subCal(j, b + 1 < cells.length ? T[b + 1] : Number.isFinite(j.sub.endAbs)?null:T[T.length - 1]);
     tl.push({ hex: { col: o.col, row: o.row }, terrain: getHexTerrain(o.col, o.row), startDay, endDay, durDays: endDay - startDay });
     a = b + 1;
   }
@@ -5549,7 +5590,7 @@ function moveSubDuringJourney(j, offset){
 // reached within the half day; the place the party is bound for is remembered (the goal) and the party card offers
 // March on when the leg is done.
 const HALF_DAY = 0.5;
-function goalKey(){ const id = activePcId(); return 'gh-goal' + (id ? '-' + id : ''); }
+function goalKey(){ return ADNDWhere.scoped('gh-goal'); }
 function partyGoal(){ try { const g = JSON.parse(localStorage.getItem(goalKey()) || 'null'); return g && Number.isFinite(g.Q) && Number.isFinite(g.R) ? g : null; } catch (e) { return null; } }
 function setPartyGoal(g){ try { if (g) localStorage.setItem(goalKey(), JSON.stringify(g)); else localStorage.removeItem(goalKey()); } catch (e) {} }
 function keepMarching(){ try { return localStorage.getItem('gh-keep-marching') === '1'; } catch (e) { return false; } }
@@ -5569,31 +5610,16 @@ function startSubJourney(Q, R, o){
   const via = (o.via || (same(routeIntent) ? routeIntent.via : same(gl) ? gl.via : null) || []).filter(w => !(w.Q === p.Q && w.R === p.R));
   let rt = via.length ? T.routeVia(p, via, { Q, R }, { move, maxNodesFor: legNodes }) : T.route(p, { Q, R }, { move, maxNodes: footNodes(p, { Q, R }) });
   if (!rt || rt.cells.length < 2){ showToast('No way there on foot'); return false; }
-  // The marching day runs from 8 in the morning to 8 at night: two half-day treks of six hours (GM, Dec 2026).
-  if (!Number.isFinite(o.abs) && !o.date && !document.body.classList.contains('phud')){ const a = pcClockAbs(); if (a != null) o.abs = a; }
-  let date = o.date || { monthIdx: 15, day: 11, year: 569 }, tod = o.tod || state.timeOfDay || 'morning';
-  if (Number.isFinite(o.abs)){ const g = ghDateFromAbs(o.abs); date = g.date; tod = g.tod; }
-  let min = Number.isFinite(o.abs) ? o.abs % 1440 : ({ morning: 480, noon: 720, evening: 1020 }[tod] || 1260);
-  const waited = min >= 1180, dawn = min < 480;
-  if (dawn) min = 480;
-  const budget = waited ? HALF_DAY : Math.min(HALF_DAY, (1200 - min) / 720);
-  const marchDate = waited ? ghDateAdd(date, 1) : date, half = waited || min < 840 ? 'am' : 'pm';
-  const startAbs = !Number.isFinite(o.abs) ? null : waited ? ghAbsOf(marchDate, 'morning') : o.abs - (o.abs % 1440) + min;
-  tod = waited ? 'night' : min < 660 ? 'morning' : 'noon';
-  let goal = null;
-  {
-    let i = 0; while (i < rt.T.length - 1 && rt.T[i + 1] <= budget + 1e-9) i++;
-    i = Math.max(1, i);
-    if (i < rt.cells.length - 1){
-      const today = rt.cells.slice(0, i + 1);
-      goal = { Q, R, name: subDestName(Q, R, rt.cells[rt.cells.length - 1].t), miles: rt.miles, via: via.filter(w => !today.some(c => c.Q === w.Q && c.R === w.R)) };
-      rt = T.timed(today, { move, pace: rt.pace, swim: rt.swim });
-      Q = rt.cells[i].Q; R = rt.cells[i].R;
-    }
-  }
-  setPartyGoal(goal);
-  // Set out after dark and the party camps where it stands: the night passes (with its encounter check) and the march
-  // begins at first light.
+  const plan=marchPlan(rt,o,!routeIntent&&same(gl)?gl.credit:null);
+  const {date,startAbs,endAbs,i}=plan, marchDate=ghDateFromAbs(startAbs).date;
+  const waited=ghAbsOf(marchDate,'morning')>ghAbsOf(date,'morning'), min=startAbs%1440;
+  const half=min<840?'am':'pm', tod=waited?'night':min<720?'morning':min<1020?'noon':'evening';
+  const today=rt.cells.slice(0,i+1);
+  const goal=i<rt.cells.length-1 ? {Q,R,name:subDestName(Q,R,rt.cells.at(-1).t),miles:rt.miles,
+    via:via.filter(w=>!today.some(c=>c.Q===w.Q&&c.R===w.R)),credit:plan.credit} : null;
+  rt={...rt,cells:today,T:rt.T.slice(0,i+1).map((v,j)=>j?v-plan.used:0),
+    crossings:rt.crossings.filter(x=>x.i<=i),days:(endAbs-startAbs)/720,miles:i*T.SUB_MILES};
+  Q=today[i].Q; R=today[i].R;
   const route = [];
   for (const c of rt.cells){ const ow = SD.ownerOf(c.Q, c.R), l = route[route.length - 1]; if (!l || l.col !== ow.col || l.row !== ow.row) route.push({ col: ow.col, row: ow.row }); }
   const od = SD.ownerOf(Q, R), toName = subDestName(Q, R, rt.cells[rt.cells.length - 1].t);
@@ -5602,7 +5628,7 @@ function startSubJourney(Q, R, o){
     profile: Object.assign({}, state.travelProfile || DEFAULT_TRAVEL_PROFILE, { mode: 'foot', partyMove: move }),
     lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
     planMode: 'straight', startDate: date, startTimeOfDay: tod, estDays: rt.days, estChecks: 0, impassable: false, impassableReason: null,
-    sub: { from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, periodKey: marchDate.year + '-' + marchDate.monthIdx + '-' + marchDate.day + '-' + half,
+    sub: { from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, periodKey: marchDate.year + '-' + marchDate.monthIdx + '-' + marchDate.day + '-' + half,
       cells: rt.cells.map(c => ({ Q: c.Q, R: c.R, t: c.t, road: !!c.road })), T: rt.T.slice(), crossings: rt.crossings.map(x => ({ i: x.i, how: x.how })) },
   };
   subhexDest = { Q, R, rt, travelling: true };
@@ -5919,7 +5945,7 @@ function roadPayload(result, col, row, sc, slotKey){
     mm: { name: mm.name, armorClass: mm.armorClass, hitDice: mm.hitDice, attacks: mm.attacks, damage: mm.damage, move: mm.move, size: mm.size,
           intelligence: mm.intelligence, lairProbability: mm.lairProbability, numberAppearing: mm.numberAppearing },
     terrain: sc ? sc.t : getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
-    returnUrl: 'greyhawk-map.html',
+    returnUrl: ADNDWhere.link('greyhawk-map.html'),
   };
 }
 // Send the player to the game for an encounter. The payload carries the camp's coming checks (campRolls) and which of
@@ -5932,8 +5958,8 @@ function stageRoadEncounter(result, col, row, sc, slotKey, inCamp){
     if (d) payload.camp.skip = ['am', 'pm', 'night'].filter(h => encPeriodDone(d.year + '-' + d.monthIdx + '-' + d.day + '-' + h));
     if (inCamp) payload.inCamp = true;
   } catch (e) {}
-  try { localStorage.setItem('gcc-road-encounter', JSON.stringify(payload)); } catch (e) { return false; }
-  location.href = 'adnd-game.html?enter=1&road=1';
+  try { localStorage.setItem(ADNDWhere.scoped('gcc-road-encounter'), JSON.stringify(payload)); } catch (e) { return false; }
+  location.href = ADNDWhere.link('adnd-game.html?enter=1&road=1');
   return true;
 }
 function handOffToGame(result, entry, slotKey){
@@ -5947,9 +5973,9 @@ function handOffToGame(result, entry, slotKey){
 window.addEventListener('load', function(){
   setTimeout(function(){
     let r = null;
-    try { r = JSON.parse(localStorage.getItem('gcc-road-result') || 'null'); } catch (e) {}
+    try { r = JSON.parse(localStorage.getItem(ADNDWhere.scoped('gcc-road-result')) || 'null'); } catch (e) {}
     if (!r) return;
-    localStorage.removeItem('gcc-road-result');
+    localStorage.removeItem(ADNDWhere.scoped('gcc-road-result'));
     const j0 = state.journey, onWay = !!(j0 && j0.status === 'paused' && j0.pauseReason === 'encounter');
     // A rest taken there made the camp's checks for those half days (adnd-road.js): do not roll them again on the march.
     if (r.camped){ const a = pcClockAbs(); if (Number.isFinite(a)){ const d = ghDateFromAbs(a).date, m = a % 1440; CAMP_MOMENTS.forEach(([min, , half]) => { if (m >= min) encPeriodMark(d.year + '-' + d.monthIdx + '-' + d.day + '-' + half); }); } }
@@ -6046,6 +6072,7 @@ function arriveJourney(){
     const h = j.timeline[j.timeline.length - 1].hex;
     if (h.col !== state.partyCol || h.row !== state.partyRow) movePartyDuringJourney(h.col, h.row);
   }
+  if(j.sub && Number.isFinite(j.sub.endAbs))setPartyGoal(j.sub.goal);
   j.status = 'arrived';
   j.endedAt = { date: { ...j.currentDate }, hex: { col: state.partyCol, row: state.partyRow } };
   archiveJourney(j);
@@ -6295,7 +6322,7 @@ function doZoom(factor,cx,cy){
   state.panX=cx-r*(cx-state.panX); state.panY=cy-r*(cy-state.panY);
   state.zoom=nz; clampPan(); applyTransform();
 }
-const TOWN_SCENES = { hex: 'N4-96', href: 'adnd-game.html?enter=1' };
+const TOWN_SCENES = { hex: 'N4-96', href: ADNDWhere.link('adnd-game.html?enter=1') };
 function focusParty(minZoom){
   if(state.zoom<minZoom){state.zoom=minZoom;clampPan();applyTransform();}
   centerOnHex(state.partyCol,state.partyRow);
@@ -7268,6 +7295,7 @@ function init(){
     // GM has to click Continue to resume — guards against duplicate
     // rolls on accidental reloads.
     // The playing character's own place on the map (adnd-where.js); opening the map never moves him.
+    history.replaceState(history.state,'',ADNDWhere.link(location.href));
     const pcPos = pcMapPos();
     if (pcPos){
       state.partyCol = pcPos.col; state.partyRow = pcPos.row;
@@ -7282,14 +7310,14 @@ function init(){
     }
     // Leaving a place in the game (adnd-game.html toWorldMap): the character stands on that place's own subhex.
     const siteQ = new URLSearchParams(location.search).get('site'), siteSt = siteQ && GH_SITES.find(x => x.scene === siteQ);
-    if (siteSt && !state.journey){
+    if (siteSt && !state.journey && !(pcPos?.kind === "world" && ADNDWhere.get(activePcId())?.sub)){
       const k = siteCell(siteSt), o = k && window.GCCSubhexData ? GCCSubhexData.ownerOf(k.Q, k.R) : null;
       if (o){
         state.partyCol = o.col; state.partyRow = o.row;
         try { localStorage.setItem(partySiteKey(), siteSt.scene); } catch (e) {}
-        savePartyPos(o.col, o.row); revealFogAtParty(o.col, o.row); updatePartyMarker();
+        savePartyPos(o.col, o.row, k.Q + ',' + k.R); revealFogAtParty(o.col, o.row); updatePartyMarker();
       }
-      history.replaceState(null, '', location.pathname + location.hash);
+      history.replaceState(null, '', ADNDWhere.link(location.pathname + location.hash));
     }
     const enterHex = new URLSearchParams(location.search).get('hex');
     if (enterHex){
@@ -7303,10 +7331,10 @@ function init(){
           if (!document.getElementById('side-panel').classList.contains('open')) document.getElementById('btn-panel-toggle')?.click();
         }, 250);
       }
-      history.replaceState(null, '', location.pathname + location.hash);
+      history.replaceState(null, '', ADNDWhere.link(location.pathname + location.hash));
     }
     let hasActivePC = false;
-    try { hasActivePC = !!localStorage.getItem('gcc-active-char'); } catch (e) {}
+    try { hasActivePC = !!ADNDWhere.pc; } catch (e) {}
     const w=document.getElementById('map-wrap');
     // Start at whichever is smaller: the default 0.5, or a zoom that fits the
     // full padded stage in the viewport. On smaller windows this ensures the
@@ -7423,7 +7451,7 @@ window.addEventListener('load',init);
 (function(){
   function esc(s){var d=document.createElement('div');d.textContent=(s==null?'':s);return d.innerHTML;}
   function readActive(){
-    var id=null; try{ id=localStorage.getItem('gcc-active-char'); }catch(e){}
+    var id=null; try{ id=ADNDWhere.pc; }catch(e){}
     var all=[];
     try{ all=(window.GCC&&GCC.load)?(GCC.load(GCC.KEYS.add1eChars)||[]):(JSON.parse(localStorage.getItem('gcc-add1e-chars'))||[]); }catch(e){}
     var pc=id?all.filter(function(c){return c._id===id;})[0]:null;
@@ -7466,10 +7494,10 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=11e5935e"></script>
-<script src="adnd-party-hud.js?v=0125d3a5"></script>
+<script src="adnd-party-hud.js?v=1875"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
-<script src="adnd-company-panel.js?v=476773de"></script>
+<script src="adnd-company-panel.js?v=1875"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
@@ -7490,7 +7518,7 @@ window.GHMapHost = {
     if (sameHex && (!subOk || storedPartySub(c, r) === m[1] + ',' + m[2])) return;
     state.partyCol = c; state.partyRow = r;
     if (subOk){ try { localStorage.removeItem(partySiteKey()); localStorage.setItem(partySubKey(), m[1] + ',' + m[2]); } catch (e) {} }
-    savePartyPos(c, r); revealFogAtParty(c, r); updatePartyMarker();
+    savePartyPos(c, r, subOk ? sub : null); revealFogAtParty(c, r); updatePartyMarker();
     if (subOk && subhexShown){ drawPartyReach(); if (window.GHPartyHUD) GHPartyHUD.viewChanged(); }
   },
   partySubKey: () => { const p = partySub(); return p ? p.Q + ',' + p.R : null; },
@@ -7585,7 +7613,11 @@ window.GHMapHost = {
         const slotMin = { morning: 8 * 60, noon: 12 * 60, evening: 17 * 60, night: 21 * 60, midnight: 24 * 60 - 1, predawn: 28 * 60 }[j.currentTimeOfDay] || 8 * 60;
         out.abs = (dt.year * 364 + doy + dt.day - 1) * 1440 + slotMin;
       }
-      if (shortWalk) out.abs = j.sub.startAbs + Math.max(1, Math.round(j.sub.T[j.sub.T.length - 1] * MARCH_DAY_MIN));
+      if (Number.isFinite(j.sub?.endAbs)) {
+        if (j.status==='arrived') out.abs=j.sub.endAbs;
+        else if (Number.isFinite(out.abs)) out.abs=Math.min(out.abs,j.sub.endAbs);
+      }
+      else if (shortWalk) out.abs = j.sub.startAbs + Math.max(1, Math.round(j.sub.T[j.sub.T.length - 1] * MARCH_DAY_MIN));
     }
     return out;
   },

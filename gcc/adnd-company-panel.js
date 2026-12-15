@@ -14,7 +14,7 @@
   let sel = null, tab = 'sheet', sig = '';
 
   function pc() {
-    let id = null; try { id = localStorage.getItem('gcc-active-char'); } catch (e) {}
+    let id = null; try { id = ADNDWhere.pc; } catch (e) {}
     if (!id) return null; let all = [];
     try { all = (window.GCC && GCC.load) ? (GCC.load(GCC.KEYS.add1eChars) || []) : (lj('gcc-add1e-chars') || []); } catch (e) {}
     return all.find(c => c._id === id) || null;
@@ -35,7 +35,7 @@
     return S[type] && S[type].mount ? S[type] : null;
   }
   const beast = type => { const k = MOUNT_BEAST[type]; return k && window.ADNDBestiary ? ADNDBestiary.get(k) : null; };
-  function nowAbs(c) { const k = lj('gcc-clock-' + c._id); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : 0; }
+  function nowAbs(c) { const k = lj(typeof ADNDWhere==='undefined'?'gcc-clock-'+c._id:ADNDWhere.clockKey(c._id)); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : 0; }
 
   // everyone with you: {id, kind, name, role, hp, max, cap, easy, m}
   function company(c) {

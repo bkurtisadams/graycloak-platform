@@ -11,13 +11,38 @@ const ADNDWhere = (function () {
   const CAMP_KEY = 'gcc-adnd-camp';
   const key = (cp, id) => 'gcc-loc-' + (cp || 'none') + '-' + id;
   const read = k => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && v.kind ? v : null; } catch (e) { return null; } };
-  function camp() {
+  function initialCampaign() {
     let c = null;
     try {
       c = new URLSearchParams(location.search).get('campaign');
-      if (c) localStorage.setItem(CAMP_KEY, c); else c = localStorage.getItem(CAMP_KEY);
+      if (c) localStorage.setItem(CAMP_KEY, c); else if(c===null)c = localStorage.getItem(CAMP_KEY);
     } catch (e) {}
     return c || null;
+  }
+  // Pin this navigation. Another tab may select a different campaign or PC.
+  const campaign = initialCampaign();
+  const camp = () => campaign;
+  const query = new URLSearchParams(location.search);
+  let pc = query.get('pc');
+  if (!query.has('pc')) try { pc = localStorage.getItem('gcc-active-char'); } catch (_) {}
+  function link(path, id=pc){
+    const url = new URL(path, location.href);
+    url.searchParams.set('pc', id || '');
+    url.searchParams.set('campaign', campaign || '');
+    return url.pathname + url.search + url.hash;
+  }
+  function scoped(base,id=pc){
+    return id ? base + ':' + (campaign || 'none') + ':' + id : base;
+  }
+  function clockKey(id){
+    const old='gcc-clock-'+id, k=campaign ? scoped('gcc-clock',id) : old;
+    if(k!==old)try{
+      const v=localStorage.getItem(old);
+      if(v && !localStorage.getItem(k) && !localStorage.getItem(old+'-migrated')){
+        localStorage.setItem(k,v);localStorage.setItem(old+'-migrated',campaign);
+      }
+    }catch(_){}
+    return k;
   }
   function write(cp, id, r) {
     r.t = Date.now();
@@ -48,5 +73,5 @@ const ADNDWhere = (function () {
     if (sub) r.sub = String(sub);
     return write(cp === undefined ? camp() : cp, String(id), r);
   }
-  return { camp, get, setScene, setWorld, key };
+  return { pc, link, scoped, clockKey, camp, get, setScene, setWorld, key };
 })();

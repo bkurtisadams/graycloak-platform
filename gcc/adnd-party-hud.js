@@ -270,7 +270,7 @@ body.phud #phud-sheet.on { display:flex; }
 
   function menu(m){
     $('phud-menu').classList.remove('on');
-    if (m === 'game') location.href = 'adnd-game.html?enter=1';
+    if (m === 'game') location.href = ADNDWhere.link('adnd-game.html?enter=1',charId);
     else if (m === 'sheet') key('c');
     else if (m === 'corner') location.href = 'index.html';
     else if (m === 'leave') bar('leave');
@@ -744,7 +744,7 @@ body.phud #phud-sheet.on { display:flex; }
           localStorage.setItem('gcc-active-char', charId);
         } catch (e) {}
         await say(nm + ' went into ' + pl.name + '.', 'note');
-        location.href = 'adnd-game.html?enter=1';
+        location.href = ADNDWhere.link('adnd-game.html?enter=1',charId);
       } else if (b === 'plan'){
         H.toast('Click the hex the party should travel to.');
         H.pick((c, r) => { H.planJourney(c, r, Math.max(abs() || 0, myClock() || 0), slowest()); });
@@ -777,7 +777,7 @@ body.phud #phud-sheet.on { display:flex; }
         if (hit){
           await P().move(campId, partyId, { clockAbs: hit.abs });
           await say('The party made camp, and the camp was disturbed' + (hit.slot === 'night' ? ' in the night.' : '.'), 'note');
-          try { const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } localStorage.setItem('gcc-clock-' + charId, JSON.stringify(k)); } } catch (e) {}
+          try { const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } localStorage.setItem(ADNDWhere.clockKey(charId), JSON.stringify(k)); } } catch (e) {}
           if (H.stageCamp && H.stageCamp(hit)) return;
         } else {
           await P().move(campId, partyId, { clockAbs: a0 + 1440, rested: (Number(party.rested) || 0) + 1 });
@@ -826,9 +826,9 @@ body.phud #phud-sheet.on { display:flex; }
     if (t != null && t !== lastAbs){
       lastAbs = t;
       try {
-        const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null');
+        const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null');
         const mine = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null;
-        if (mine == null || t > mine) localStorage.setItem('gcc-clock-' + charId, JSON.stringify(P().fromAbs(t)));
+        if (mine == null || t > mine) localStorage.setItem(ADNDWhere.clockKey(charId), JSON.stringify(P().fromAbs(t)));
       } catch (e) {}
     }
     healFromRest();
@@ -865,7 +865,7 @@ body.phud #phud-sheet.on { display:flex; }
     if (!pc) return;
     if (!campId){ H.toast("This character isn't on a campaign's roster. Add it on the campaign page, then try again."); H.badge(); return; }
     try {
-      const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null');
+      const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null');
       const clockAbs = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : (570 * 364 + 347) * 1440 + 17 * 60;
       const here = H.partyHex();
       const pid = await P().form(campId, charId, { at: hereAt(), clockAbs, card: baseCard() });
@@ -879,7 +879,7 @@ body.phud #phud-sheet.on { display:flex; }
   }
 
   function myClock(){
-    try { const k = JSON.parse(localStorage.getItem('gcc-clock-' + charId) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; }
+    try { const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; }
   }
 
   // An invitation from the world-map badge: join where the party stands; the later date wins.
@@ -919,7 +919,7 @@ body.phud #phud-sheet.on { display:flex; }
     charId = String(pc._id);
     if (!uid()){ H.badge(); return; }
     if (!(await P().ready())){ H.badge(); return; }
-    campId = await P().campaignOf(pc);
+    campId = ADNDWhere.camp() || await P().campaignOf(pc);
     if (!campId){ H.badge(); return; }
     try {
       P().isCampaignGM(campId).then(v => { gm = !!v; }).catch(() => {});
@@ -946,6 +946,7 @@ body.phud #phud-sheet.on { display:flex; }
     resume(){ try { localStorage.removeItem(OFF_KEY); } catch (e) {} if (party) show(true); H.badge(); },
     viewChanged(){ if (party && document.body.classList.contains('phud')){ scale(); drawToken(); } },
     // The map's subhex card: only the leader moves the party.
+    departureAbs(){ return party ? Math.max(abs() || 0, myClock() || 0) : null; },
     travelSub(Q, R){
       if (!party || !H || !H.setOffSub) return false;
       if (!amLeader()){ H.toast('Only the party leader can set the party marching.'); return false; }

@@ -1416,3 +1416,60 @@ async def tracker_detaches_and_follows_combat(p):
     finally:
         await b.close()
     return errs
+
+@scenario
+async def travel_identity_and_clock(p):
+    """An old same-hex cache and another tab cannot redirect a saved march."""
+    b, pg, errs = await open_game(p)
+    try:
+        await pg.evaluate("""()=>{
+          localStorage.setItem('gcc-active-char','one');
+          ADNDWhere.setWorld('one',54,49,'N4-96','A','-160,70');
+          localStorage.setItem('gh-party-sub-one','-159,69');
+          localStorage.setItem('gh-party-site-one','moathouse');
+          localStorage.setItem('gh-journey-active',JSON.stringify({status:'active'}));
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A',wait_until='domcontentloaded')
+        await pg.wait_for_function("location.search.includes('pc=one')&&window.GHMapHost")
+        await pg.evaluate("""()=>{window.otherMap=window.open('about:blank');otherMap.localStorage.setItem('gcc-active-char','two');
+          otherMap.localStorage.setItem('gcc-adnd-camp','B');otherMap.close()}""")
+        result=await pg.evaluate("""()=>{
+          localStorage.setItem(partySubKey(),'-159,69');
+          savePartyPos(54,49);
+          const saved=ADNDWhere.get('one','A');
+          GHMapHost.setParty(54,49,'-159,69');
+          const moved=partySub();
+          GHMapHost.setParty(54,49,'-160,70');
+          const start=(570*364+30)*1440+1170;
+          localStorage.setItem(ADNDWhere.clockKey('one'),JSON.stringify({year:570,doy:30,min:1170}));
+          const rt=subhexTravel().route(partySub(),{Q:-159,R:69},{move:12}),plan=marchPlan(rt);
+          scheduleTick=()=>{};
+          const ok=startSubJourney(-159,69,{move:12});
+          return [saved.sub,moved,ADNDWhere.get('two','B'),activePcId(),ADNDWhere.camp(),ok,plan.arrival,plan.camps.length,state.journey.sub.endAbs, start];
+        }""")
+        assert result[:6]==['-160,70',{'Q':-159,'R':69},None,'one','A',True], result
+        assert result[7]==1 and result[6]==result[8]>result[9]+720, result
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_function("state.journey?.status==='paused'")
+        actual=await pg.evaluate("""()=>{
+          scheduleTick=()=>{}; GCCEncounters.check=()=>({occurred:false});
+          continueJourney();
+          for(let i=0;i<10&&state.journey.status==='active';i++)tickJourney();
+          return [activePcId(),ADNDWhere.camp(),state.journey.status,partySub(),pcClockAbs(),loadActiveJourney()];
+        }""")
+        assert actual==['one','A','arrived',{'Q':-159,'R':69},result[6],None], actual
+        crossing=await pg.evaluate('''()=>{
+          const T=subhexTravel(),r=T.route(partySub(),{Q:-160,R:70},{move:12});
+          const fixture={...r,T:[0,.625],days:.625,cells:[r.cells[0],r.cells.at(-1)],crossings:[{i:1,how:'floats'}]};
+          subhexTravel=()=>({...T,route:()=>fixture});
+          const start=pcClockAbs(),forecast=marchPlan(fixture).arrival;
+          const finish=()=>{for(let i=0;i<10&&state.journey.status==='active';i++)tickJourney()};
+          startSubJourney(-160,70,{move:12});finish();
+          const mid=[partySub(),pcClockAbs()-start];
+          marchOn();finish();
+          return [...mid,partySub(),pcClockAbs()-start,forecast-start];
+        }''')
+        assert crossing==[{'Q':-159,'R':69},360,{'Q':-160,'R':70},450,450], crossing
+    finally:
+        await b.close()
+    return errs

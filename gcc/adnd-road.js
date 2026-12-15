@@ -30,7 +30,8 @@
 // here runs after the game has booted, so it can use the game's globals.
 (function () {
   'use strict';
-  const KEY = 'gcc-road-encounter', RES = 'gcc-road-result';
+  const travelKey = base => new URLSearchParams(location.search).has('pc') ? ADNDWhere.scoped(base) : base;
+  const KEY = travelKey('gcc-road-encounter'), RES = travelKey('gcc-road-result');
   const COLS = 100, ROWS = 70, SQ = 16;
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
   const store = p => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} };
@@ -223,7 +224,7 @@
     if (!P || !c) { localStorage.removeItem(KEY); return false; }
     CUR = c; show('world'); loadRet();
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
-    history.replaceState(null, '', location.pathname + '?enter=1&road=1');
+    history.replaceState(null, '', location.href);
     CB = null;
     const r = rng(P.stagedAt % 2147483647);
     const ph = r(); if (P.phase == null) P.phase = ph * 6;
