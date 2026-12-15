@@ -298,6 +298,7 @@ body.phud #phud-sheet.on { display:flex; }
     document.body.classList.toggle('phud', !!on);
     if (was !== !!on){ try { H.relayout(); } catch (e) {} }
     if (on) render();
+    H?.refreshTrek?.();
     drawToken();
   }
 
@@ -458,7 +459,7 @@ body.phud #phud-sheet.on { display:flex; }
 
   function placeButtons(){
     const a = atHex(); if (!a || (party && party.journey)) return '';
-    return H.places(a.col, a.row).map(p => `<button type="button" class="phud-big" data-b="enter" data-v="${esc(p.scene)}">Enter ${esc(p.name)}</button>`).join('');
+    return H.places(a.col, a.row).map(p => `<button type="button" class="phud-big${amLeader() && !routeInfo() ? ' gold' : ''}" data-b="enter" data-v="${esc(p.scene)}">Enter ${esc(p.name)}</button>`).join('');
   }
 
   function renderBar(){
@@ -476,11 +477,11 @@ body.phud #phud-sheet.on { display:flex; }
       } else {
         const r = routeInfo();
         h = `<div class="who">${CROWN} You lead${rest.length ? ' · ' + ready + ' of ' + rest.length + ' ready' : ''}${wait.length ? ' · ' + esc(wait.join(', ')) + ' asks to wait' : ''}</div>`
-          + `<button type="button" class="phud-big gold" data-b="setoff"${r ? '' : ' disabled title="Plan a route first"'}>${r ? 'Set off for ' + esc(r.name) : 'Set off'}</button>`
+          + `<button type="button" class="phud-big${r ? ' gold' : ''}" data-b="setoff"${r ? '' : ' disabled title="Plan a route first"'}>${r ? 'Set off for ' + esc(r.name) : 'Set off'}</button>`
           + placeButtons()
           + `<button type="button" class="phud-big" data-b="plan">Plan route</button>`
           + `<label>Pace<select id="phud-pace"><option value="normal"${pace === 'normal' ? ' selected' : ''}>Normal</option><option value="forced" disabled title="Comes with your forced march rules">Forced march</option><option value="cautious" disabled title="Comes with your cautious pace rules">Cautious</option></select></label>`
-          + `<button type="button" class="phud-big" data-b="camp">Make camp</button>`
+          + `<button type="button" class="phud-big" data-b="camp">Rest a full day</button>`
           + `<button type="button" class="phud-big" data-b="invite">Invite</button>`;
       }
     } else if (j){
@@ -493,6 +494,7 @@ body.phud #phud-sheet.on { display:flex; }
         + `<button type="button" class="phud-big" data-b="leave">Leave the party</button>`;
     }
     $('phud-bar').innerHTML = h;
+    H?.refreshTrek?.();
   }
 
 
@@ -848,13 +850,17 @@ body.phud #phud-sheet.on { display:flex; }
     let fresh = true;
     unsubs.push(P().watch(campId, pid, s => {
       if (s.gone){ stop(); show(false); H.badge(); H.toast('Your party has disbanded.'); return; }
+      const previousJourney = party?.journey;
       party = s.party; cards = s.cards || {};
       if (party && !(party.members || {})[charId]){ stop(); show(false); H.badge(); return; }
       if (!party) return;
       follow();
       reconcile();
       if (fresh){ fresh = false; refreshCard(); if (!isOff()) show(true); }
-      else if (document.body.classList.contains('phud')) render();
+      else if (document.body.classList.contains('phud')){
+        render();
+        if (previousJourney && !party.journey) H.refreshPartyCard?.();
+      }
     }));
     unsubs.push(P().watchLog(campId, pid, rows => { log = rows; renderLog(); }));
     unsubs.push(P().watchParties(campId, list => { others = list; drawToken(); }));
@@ -946,6 +952,7 @@ body.phud #phud-sheet.on { display:flex; }
     resume(){ try { localStorage.removeItem(OFF_KEY); } catch (e) {} if (party) show(true); H.badge(); },
     viewChanged(){ if (party && document.body.classList.contains('phud')){ scale(); drawToken(); } },
     // The map's subhex card: only the leader moves the party.
+    recordTravel(text){ if (party && amLeader()) say(text,'note'); },
     departureAbs(){ return party ? Math.max(abs() || 0, myClock() || 0) : null; },
     travelSub(Q, R){
       if (!party || !H || !H.setOffSub) return false;

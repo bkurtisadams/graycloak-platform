@@ -237,7 +237,22 @@
   body.subhex-local:not(.wm-scan) .path-road { stroke-width:calc(2.6px * var(--iz, 1)); }
   body.subhex-local:not(.wm-scan) .path-track { stroke-width:calc(2.4px * var(--iz, 1)); stroke-dasharray:calc(7.5px * var(--iz, 1)) calc(5px * var(--iz, 1)); }
   body.subhex-local #world-names { opacity:.3; }
-  #reach-card { position:fixed; z-index:130; width:210px; box-sizing:border-box; padding:12px 14px; display:none; flex-direction:column; gap:6px; background:#241c12; border:1px solid #b3261e; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,.4); font-family:Inter,system-ui,sans-serif; color:#d6caa9; font-size:12px; line-height:1.4; }
+  body.walking #coords, body.phud #phud-bar [data-b="setoff"]:disabled,
+  body.phud:has(#reach-card[style*="display: flex"] .rc-go) #phud-bar :is([data-b="enter"],[data-b="setoff"],[data-b="camp"]) { display:none; }
+  body.walking #toast { bottom:170px; }
+  #trek:not([hidden]) { position:fixed; bottom:26px; left:50%; transform:translateX(-50%); z-index:125; display:flex; align-items:center; gap:12px; width:min(420px,calc(100vw - 24px)); padding:11px 14px; box-sizing:border-box; color:#fff2cc; background:#241c12f7; border:1px solid #a88349; box-shadow:0 4px 18px #0005; border-radius:7px; font:13px/1.45 system-ui,sans-serif; }
+  body.phud #trek:not([hidden]) { bottom:84px; }
+  body.he-editing #trek:not([hidden]), body.walking #phud-bar [data-b="log"],body.walking #phud-bar [data-b="halt"] { display:none; }
+  #trek div { flex:1; min-width:0; }
+  #trek strong,#trek small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #trek small { color:#d6caa9; font-size:12px; }
+  #trek progress { display:block; width:100%; height:6px; accent-color:#dfb45e; margin:4px 0; }
+  #trek button { background:transparent; border:1px solid #95733e; padding:9px 12px; border-radius:4px; color:inherit; cursor:pointer; font:600 13px system-ui; }
+  #trek button:first-of-type { background:#dfb45e; color:#241c12; }
+  #reach-card .rc-facts { display:flex; gap:8px; justify-content:space-between; color:#f3cb7a; font-weight:600; border-block:1px solid #675034; padding:6px 0; }
+  #reach-card .rc-warn { color:#ffc28b; }
+  #reach-card button:disabled { opacity:.6; cursor:default; }
+  #reach-card { position:fixed; z-index:130; width:min(264px,calc(100vw - 16px)); max-height:calc(100dvh - 165px); overflow:auto; box-sizing:border-box; padding:12px 14px; display:none; flex-direction:column; gap:6px; background:#241c12; border:1px solid #b3261e; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,.4); font-family:Inter,system-ui,sans-serif; color:#d6caa9; font-size:12px; line-height:1.4; }
   #reach-card b { font-size:14px; font-weight:600; color:#f1e6c8; padding-right:18px; }
   #reach-card button { height:36px; border:1px solid #6b5230; border-radius:4px; background:transparent; color:#f1e6c8; font:600 12px Inter,system-ui,sans-serif; cursor:pointer; margin-top:4px; }
   #reach-card button:hover { border-color:#e0b454; }
@@ -508,6 +523,7 @@
     z-index:60; box-shadow:0 8px 32px rgba(0,0,0,.7); opacity:0;
     pointer-events:none; transition:opacity .18s ease;
     display:flex; flex-direction:column; overflow:hidden; }
+  #journey-log:not(.open) { visibility:hidden; }
   #journey-log.open { opacity:1; pointer-events:all; }
   #jl-header { padding:9px 30px 6px 11px; border-bottom:1px solid rgba(90,168,192,.4);
     position:relative; cursor:grab; user-select:none; flex:0 0 auto; }
@@ -662,6 +678,10 @@
   <button class="tb-btn" id="btn-panel-toggle">Party ▸</button>
 </div>
 
+<section id="trek" aria-label="Journey progress" hidden>
+  <div aria-live="polite"><strong></strong><progress aria-label="Trek distance"></progress><small></small></div>
+  <button type="button" id="trek-action">Pause</button><button type="button" id="trek-log">Log</button>
+</section>
 <div id="reach-card" role="dialog" aria-label="Map card"></div>
 <div id="ruler-tag" role="status"></div>
 <div id="map-wrap">
@@ -2861,7 +2881,7 @@ function subDestName(Q, R, t){
 }
 let subhexDest = null, hexDest = null, partyCardOn = false, ruler = null;
 // v1.839.0: a route can run through stops the player picks (Shift-click). routeIntent carries them from the card to startSubJourney.
-let routeIntent = null;
+let routeIntent = null, remainingRoute = null;
 function legNodes(a, b){ return footNodes(a, b); }
 function clearSubhexDest(){
   subhexDest = null; partyCardOn = false;
@@ -2898,12 +2918,16 @@ function hexDaysTo(col, row){
 }
 // One schedule for the card, ruler and execution. Each stop is a complete
 // cell, except that long steps can consume a trek while still on the bank.
+function spanText(minutes){
+  const m = Math.max(0,Math.round(minutes));
+  return [m>=60 ? Math.floor(m/60)+'h' : '', m%60 ? m%60+'m' : ''].filter(Boolean).join(' ') || '0m';
+}
 function marchPlan(rt,o={},credit=null){
   const abs=Number.isFinite(o.abs)?o.abs:o.date?null:
     (document.body.classList.contains('phud')?window.GHPartyHUD?.departureAbs():pcClockAbs());
   const date=Number.isFinite(abs)?ghDateFromAbs(abs).date:o.date||{monthIdx:15,day:11,year:569};
   let clock=Number.isFinite(abs)?abs:ghAbsOf(date,o.tod||state.timeOfDay||'morning');
-  const initial=Math.floor(clock/1440);
+  const departure=clock, initial=Math.floor(clock/1440);
   let i=0,first=null,paid=0;
   const edge=idx=>[rt.cells[idx].Q,rt.cells[idx].R,rt.cells[idx+1].Q,rt.cells[idx+1].R,rt.move,rt.T[idx+1]-rt.T[idx]].join(',');
   if(credit?.edge===edge(0)&&credit.days>0&&credit.days<rt.T[1])paid=credit.days;
@@ -2926,7 +2950,7 @@ function marchPlan(rt,o={},credit=null){
   }
   const stamp=a=>[Math.floor(a/1440)>initial?'Day '+(Math.floor(a/1440)-initial+1):'Today',
     String(Math.floor(a%1440/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0')].join(' ');
-  return {...first,date,camps,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
+  return {...first,date,camps,departure,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
 }
 
 function daysText(d){ const n = Math.max(1, Math.ceil(d - 1e-6)); return `about ${n} day${n === 1 ? '' : 's'}`; }
@@ -2949,7 +2973,20 @@ function openDestAt(cx, cy, more){
     if (!onFoot()) return false;
     const via = extend ? (extend.via || []).concat([{ Q: extend.Q, R: extend.R }]) : [];
     const rt = via.length ? T.routeVia(p, via, c, { move: partyMoveRate(), maxNodesFor: legNodes }) : T.route(p, c, { move: partyMoveRate(), maxNodes: footNodes(p, c) });
-    if (!rt || rt.cells.length < 2){ if (extend) showToast('No way there on foot'); return !!extend; }
+    if (!rt || rt.cells.length < 2){
+      const cell = T.cell(c.Q,c.R);
+      if (!extend) clearSubhexDest();
+      const blocked = cell && !T.milesPerDay(cell,partyMoveRate(),1);
+      showToast(blocked && !subhexFogged(c.Q,c.R) ? 'Impassable on foot. Choose another hex or change travel mode.' : 'No walking route found. Try a nearer stop.');
+      if (blocked && !subhexFogged(c.Q,c.R)){
+        const q=SD.subhexSvgCenter(c.Q,c.R), v=mapToStage(q.x,q.y), pt=stageToScreen(v);
+        const mark=document.createElement('div');
+        mark.textContent='×';
+        mark.style.cssText='position:fixed;pointer-events:none;z-index:132;color:white;background:#9d2920;border:2px solid white;border-radius:50%;font:bold 22px/26px system-ui;text-align:center;width:26px;transform:translate(-50%,-50%);left:'+pt.x+'px;top:'+pt.y+'px';
+        document.body.appendChild(mark); setTimeout(()=>mark.remove(),1500);
+      }
+      return true;
+    }
     clearSubhexDest(); subhexDest = { Q: c.Q, R: c.R, rt, via }; drawSubhexDest(); return true;
   };
   if (subhexShown && T && p && SD){
@@ -3005,19 +3042,20 @@ function renderPartyCard(card){
     h += '</div>';
   }
   const goal = !j && !pj ? partyGoal() : null;
+  if (j || (state.journey?.sub && state.journey.status==='arrived')) h += '<button type="button" data-rc="log">Journey log</button>';
   if (goal && leads){
-    const SDg = window.GCCSubhexData, Tg = subhexTravel(), left = p && Tg ? Tg.dist(p, goal) * 3 : null;
-    h += `<div class="rc-sub">Bound for ${rcEsc(goal.name)}${left ? ' · about ' + left + ' miles to go' : ''}</div>`
-      + `<button type="button" class="rc-go" data-rc="march">March on<span style="display:block;font-size:12px;font-weight:400">a half day's trek</span></button>`
+    const next = remainingTrek(goal);
+    const left=next?.miles, camp=next?.overnight;
+    h += `<div class="rc-sub">Bound for ${rcEsc(goal.name)}${left ? ' · ' + left + ' mi left · '+next.eta : ''}</div>`
+      + `<button type="button" class="rc-go" data-rc="march">${camp?'Make Camp':'March On'}<span style="display:block;font-size:12px;font-weight:400">${camp?'Continue at 08:00':'Next trek · '+(next?.halt || 'up to 6h')}</span></button>`
       + `<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" data-rc-keep${keepMarching() ? ' checked' : ''}> Keep marching until something happens</label>`
       + `<button type="button" data-rc="nogoal">Give up this journey</button>`;
   }
   if (j || pj){
-    if (j) h += `<button type="button" data-rc="log">Journey log</button>`;
     if (leads) h += `<button type="button" data-rc="halt">Halt here</button>`;
   } else {
-    if (phud || activePcId()) GHMapHost.places(col, row).forEach(pl => { h += `<button type="button" class="rc-go" data-rc="enter" data-v="${rcEsc(pl.scene)}">Enter ${rcEsc(pl.name)}</button>`; });
-    if (info && info.leader) h += `<button type="button" data-rc="camp">Make camp</button>`;
+    if (phud || activePcId()) GHMapHost.places(col, row).forEach(pl => { h += `<button type="button" class="${goal ? '' : 'rc-go'}" data-rc="enter" data-v="${rcEsc(pl.scene)}">Enter ${rcEsc(pl.name)}</button>`; });
+    if (info && info.leader && !goal) h += `<button type="button" data-rc="camp">Rest a full day</button>`;
   }
   h += `<button type="button" data-rc="centre">Centre on party</button><button type="button" class="rc-hex" data-rc="hex">Hex details</button>`;
   card.classList.toggle('rc-wide', !!info);
@@ -3058,7 +3096,7 @@ function drawSubhexDest(){
   const card = document.getElementById('reach-card');
   if (document.body.classList.contains('he-editing')){ if (card) card.style.display = 'none'; return; }
   const live = state.journey && state.journey.sub && (state.journey.status === 'active' || state.journey.status === 'paused') ? state.journey.sub : null;
-  const sd = subhexDest || (live ? { Q: live.to.Q, R: live.to.R, rt: { cells: live.cells, T: live.T }, travelling: true } : null);
+  const sd = subhexDest || (live ? { Q: live.to.Q, R: live.to.R, rt: { cells: live.cells, T: live.T, crossings:live.crossings }, travelling: true } : null);
   const T = subhexTravel(), SD = window.GCCSubhexData, svg = document.getElementById('hex-svg');
   const preview=sd&&!sd.travelling?marchPlan(sd.rt):null;
   if (sd && SD && svg){
@@ -3069,6 +3107,15 @@ function drawSubhexDest(){
     const mk = (attrs) => { const e = document.createElementNS(ns, 'path'); for (const a in attrs) e.setAttribute(a, attrs[a]); g.appendChild(e); };
     mk({ d, fill: 'none', stroke: '#fff7df', 'stroke-opacity': '.9', 'stroke-width': (6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
     mk({ d, fill: 'none', stroke: '#b3261e', 'stroke-width': (2.6 * k).toFixed(3), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': `${(1 * k).toFixed(3)} ${(6 * k).toFixed(3)}` });
+    if (live && live.i>0){
+      const travelled=pts.slice(0,live.i+1).map((q,i)=>(i?'L':'M')+q.x+' '+q.y).join('');
+      mk({d:travelled,fill:'none',stroke:'#24604b','stroke-width':3*k,'stroke-linecap':'round'});
+    }
+    for (const x of rt.crossings || []){
+      const q=pts[x.i], c=rt.cells[x.i];
+      if (!q || subhexFogged(c.Q,c.R)) continue;
+      mk({d:subhexHexD(q.x,q.y,6*k),fill:'#ffb952',stroke:'#683914','stroke-width':1.5*k});
+    }
     (sd.via || []).forEach((w, n) => { const q = SD.subhexSvgCenter(w.Q, w.R), m = mapToStage(q.x, q.y);
       mk({ d: subhexHexD(m.x, m.y, R * .7), fill: '#fff7df', 'fill-opacity': '.85', stroke: '#b3261e', 'stroke-width': (2 * k).toFixed(3), 'stroke-linejoin': 'round' }); });
     const e = pts[pts.length - 1];
@@ -3076,8 +3123,8 @@ function drawSubhexDest(){
     // A camp mark where each night falls on the way.
     if (rt.T && rt.T.length === pts.length){
       for (const i of preview?.camps||[]){
-        if (i < 1 || i >= pts.length - 1) continue;
-        const q = pts[i], a = 5 * k;
+        if (i < 0 || i >= pts.length - 1) continue;
+        const q = {x:pts[i].x,y:pts[i].y-13*k}, a = 6 * k;
         mk({ d: `M${(q.x - a).toFixed(2)} ${(q.y + a * .8).toFixed(2)}L${q.x.toFixed(2)} ${(q.y - a).toFixed(2)}L${(q.x + a).toFixed(2)} ${(q.y + a * .8).toFixed(2)}Z`, fill: '#241c12', stroke: '#fff7df', 'stroke-width': (1.5 * k).toFixed(3), 'stroke-linejoin': 'round' });
       }
     }
@@ -3096,15 +3143,18 @@ function drawSubhexDest(){
   const unknown = rt.cells.some(c => subhexFogged(c.Q, c.R));
   const way = unknown ? 'Part of the way is unexplored country.' : runs.slice(0, 3).map(r => `${r.n * T.SUB_MILES} mi ${name(r)}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
   const more = plan.i < rt.cells.length-1;
-  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q, subhexDest.R, rt.cells[rt.cells.length - 1].t)))}</b><div>${rt.miles} miles · ETA ${plan.eta}</div><div>${rcEsc(way)}</div>`
-    + (nights ? `<div>${nights} night${nights===1?'':'s'} in camp</div>` : '')
-    + (more ? `<div>Next halt · ${plan.halt} · ${plan.i ? plan.i*T.SUB_MILES+' miles' : 'partway through the first step'}</div>` : '')
-    + (rt.crossings.length ? `<div>${rt.crossings.length} river crossing${rt.crossings.length === 1 ? '' : 's'} with no ford or bridge: floats, half a day each</div>` : '')
-    + (more ? `<div class="rc-sub">Marched a half day's trek at a time: the party halts and you choose again.</div>` : '')
-    + `<div class="rc-sub">${(subhexDest.via || []).length ? `Through ${subhexDest.via.length} stop${subhexDest.via.length === 1 ? '' : 's'}. ` : ''}Shift-click another hex to route through this one.</div>`
-    + ((subhexDest.via || []).length ? `<button type="button" class="rc-back">Back one stop</button>` : '')
-    + `<button type="button" class="rc-go">${more ? 'Set out' : 'Travel here'}</button>`
-    + `<button type="button" class="rc-hex">Hex details</button>`;
+  const stops = subhexDest.via?.length || 0;
+  const canLead = !document.body.classList.contains('phud') || window.GHPartyHUD?.cardInfo()?.leader;
+  const risks = rt.crossings.filter(x=>!subhexFogged(rt.cells[x.i].Q,rt.cells[x.i].R));
+  card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q,subhexDest.R,rt.cells.at(-1).t)))}</b>
+    <div class="rc-facts"><span>${rt.miles} mi</span><span>${spanText(plan.arrival-plan.departure)}</span><span>${plan.eta}</span></div>
+    <div>${rcEsc(way)}</div>`
+    + (nights ? `<div>${plan.camps[0]===0?'Camp before departure · ':''}${nights} night${nights===1?'':'s'} in camp</div>` : '')
+    + (more ? `<div>First halt · ${plan.halt} · ${plan.i ? plan.i*T.SUB_MILES+' mi' : 'crossing in progress'}</div>` : '')
+    + (risks.length ? `<div class="rc-warn">◆ ${risks.length} unbridged crossing${risks.length===1?'':'s'} · ${risks.every(x=>x.how==='floats')?'6h each for floats':'swimming required'}</div>` : '')
+    + `<div class="rc-sub">${stops ? stops+' stop'+(stops===1?'':'s')+' · ' : ''}Shift-click to add a stop.</div>`
+    + (stops ? '<button type="button" class="rc-back">Back one stop</button>' : '')
+    + `<button type="button" class="rc-go" ${canLead?'':'disabled'}>${canLead?'Begin Journey':'Waiting for party leader'}</button><button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   { const bk = card.querySelector('.rc-back'); if (bk) bk.onclick = () => undoStop(); }
   card.querySelector('.rc-go').onclick = () => {
@@ -3130,12 +3180,13 @@ function placeSubhexCard(){
   else return;
   const w = document.getElementById('map-wrap').getBoundingClientRect();
   const x = w.left + state.panX + st.x * state.zoom, y = w.top + state.panY + st.y * state.zoom, off = rad + 10;
-  const cw = card.offsetWidth || 210, ch = card.offsetHeight || 150;
+  const cw = card.offsetWidth || 264, ch = card.offsetHeight || 150;
+  const bottom = Math.min(w.bottom,document.body.classList.contains('phud') ? innerHeight-74 : innerHeight);
   // A destination's card sits on the side away from the party, clear of the way there.
   const away = !partyCardOn && x < stageToScreen(partyStagePos()).x;
   let left = away ? x - off - cw : x + off;
   if (left + cw > w.right - 8) left = x - off - cw; else if (left < w.left + 8) left = x + off;
-  const top = Math.max(w.top + 8, Math.min(w.bottom - ch - 8, y - 20));
+  const top = Math.max(w.top + 8, Math.min(bottom - ch - 8, y - 20));
   card.style.left = Math.max(w.left + 8, Math.min(w.right - cw - 8, left)).toFixed(0) + 'px'; card.style.top = top.toFixed(0) + 'px';
 }
 // Back one stop: the last stop becomes the destination again.
@@ -3320,7 +3371,7 @@ function subhexLines(){
   return subLines;
 }
 const subParentTerrain = new Map();
-function subhexTravelInvalidate(){ subLines = null; subParentTerrain.clear(); if (window.GCCSubhexTravel) GCCSubhexTravel.invalidate(); }
+function subhexTravelInvalidate(){ remainingRoute=null; subLines = null; subParentTerrain.clear(); if (window.GCCSubhexTravel) GCCSubhexTravel.invalidate(); }
 let subTravelReady = false;
 function subhexTravel(){
   if (!window.GCCSubhexTravel || !window.GCCSubhexData) return null;
@@ -5638,6 +5689,21 @@ function goalKey(){ return ADNDWhere.scoped('gh-goal'); }
 function partyGoal(){ try { const g = JSON.parse(localStorage.getItem(goalKey()) || 'null'); return g && Number.isFinite(g.Q) && Number.isFinite(g.R) ? g : null; } catch (e) { return null; } }
 function setPartyGoal(g){ try { if (g) localStorage.setItem(goalKey(), JSON.stringify(g)); else localStorage.removeItem(goalKey()); } catch (e) {} }
 function keepMarching(){ try { return localStorage.getItem('gh-keep-marching') === '1'; } catch (e) { return false; } }
+function remainingTrek(g){
+  const p=partySub(), T=subhexTravel();
+  if (!p || !T) return null;
+  const move=partyMoveRate();
+  // Panning repaints the card. Reuse geometry, but forecast from the current clock.
+  const key=JSON.stringify([p.Q,p.R,g.Q,g.R,g.via,move]);
+  if (remainingRoute?.key!==key){
+    const rt=g.via?.length ? T.routeVia(p,g.via,g,{move,maxNodesFor:legNodes}) : T.route(p,g,{move,maxNodes:footNodes(p,g)});
+    remainingRoute={key,rt};
+  }
+  const {rt}=remainingRoute;
+  if (!rt || rt.cells.length<2) return null;
+  const plan=marchPlan(rt,{},g.credit);
+  return {miles:rt.miles,eta:plan.eta,halt:plan.halt,overnight:plan.camps[0]===0};
+}
 function marchOn(){
   const g = partyGoal(); if (!g) return false;
   if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.travelSub) return GHPartyHUD.travelSub(g.Q, g.R);
@@ -5706,13 +5772,48 @@ function startJourneyExecution(){
   // closeJourneyPlanner() set state.journey = null; restore.
   state.journey = j;
   refreshJourneyOverlay();
-  showJourneyLog();
+  if (j.sub) document.getElementById('journey-log').classList.remove('open');
+  else showJourneyLog();
   saveActiveJourney();
   scheduleTick();
 }
+let journeyTimer;
+function renderTrek(){
+  const j=state.journey, bar=document.getElementById('trek');
+  const moving=!!j?.sub && ['active','paused'].includes(j.status);
+  document.body.classList.toggle('walking',moving);
+  bar.hidden=!moving;
+  if (!moving) return;
+  const sub=j.sub, paused=j.status==='paused', encounter=j.pauseReason==='encounter';
+  const camp=subOvernight(j) && !j.currentDay;
+  const status=encounter?'Encounter':paused?'Paused':camp?'In camp':'On foot';
+  const name=sub.goal?.name || sub.toName;
+  const miles=(sub.i||0)*GCCSubhexTravel.SUB_MILES;
+  bar.querySelector('strong').textContent=status+' · '+name;
+  const meter=bar.querySelector('progress');
+  meter.max=sub.miles||1; meter.value=miles;
+  const end=sub.endAbs%1440;
+  const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+(camp?'tomorrow ':'')+String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0'):'';
+  bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
+  const action=document.getElementById('trek-action');
+  action.textContent=encounter?'Review':paused?'Resume':'Pause';
+  action.hidden=document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader;
+  action.onclick=()=>{
+    if (state.journey!==j || (document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader)) return;
+    if (j.pauseReason==='encounter') return showJourneyLog();
+    if (j.status==='paused') return continueJourney();
+    if (j.status!=='active') return;
+    clearTimeout(journeyTimer);
+    j.status='paused'; j.pauseReason='manual'; saveActiveJourney(); renderJourneyLog();
+  };
+  document.getElementById('trek-log').onclick=showJourneyLog;
+}
+window.addEventListener('gh-journey',renderTrek);
 function scheduleTick(){
   if (!state.journey || state.journey.status !== 'active') return;
-  setTimeout(tickJourney, JOURNEY_TICK_MS);
+  clearTimeout(journeyTimer);
+  const j=state.journey;
+  journeyTimer=setTimeout(()=>{ if (j===state.journey) tickJourney(); },j.sub ? 900 : JOURNEY_TICK_MS);
 }
 function tickJourney(){
   const j = state.journey;
@@ -5827,6 +5928,8 @@ function tickJourney(){
   }
   // Compact log entry (full result kept on encounters only — keeps
   // localStorage payload reasonable for long journeys).
+  // Clear checks expose the die directly. Encounters nest it under occurs.
+  const roll = typeof result.occurs==='object' ? result.occurs : result;
   const slotLog = {
     day: j.currentDay,
     date: { ...j.currentDate },
@@ -5835,11 +5938,15 @@ function tickJourney(){
     hex: entry.hex,
     terrain: entry.terrain,
     occurred: !!result.occurred,
+    check: Number.isFinite(roll?.roll) && roll.die ? { die:roll.die, roll:roll.roll, target:roll.successOn } : null,
     rolled: !result.noCheck && !!(result.occurs?.occurs || result.occurred || result.airborne || (result.ctx && result.ctx.dmgTerrain != null && !result.naval)),
     reason: result.reason || null,
     encounter: result.occurred ? result : null,
   };
   j.log.push(slotLog);
+  if (j.sub && slotLog.check && document.body.classList.contains('phud')){
+    window.GHPartyHUD?.recordTravel?.(travelCheckText(slotLog));
+  }
   if (result.occurred){
     j.status = 'paused';
     j.pauseReason = 'encounter';
@@ -5872,7 +5979,7 @@ function tickJourney(){
   advanceJourneySlot();
   saveActiveJourney();
   // Re-render only when day boundary crossed (reduces churn on long trips).
-  if (j.currentSlotIdx === 0) renderJourneyLog();
+  if (j.currentSlotIdx === 0 || document.getElementById('journey-log').classList.contains('open')) renderJourneyLog();
   scheduleTick();
 }
 // Advance currentSlotIdx (and currentDay/currentDate when the slot
@@ -6100,7 +6207,7 @@ function abortJourney(){
   archiveJourney(j);
   clearActiveJourney();
   renderJourneyLog();
-  if (j.sub){ clearSubhexDest(); drawPartyReach(); }
+  if (j.sub){ setPartyGoal(null); clearSubhexDest(); drawPartyReach(); }
 }
 function arriveJourney(){
   const j = state.journey;
@@ -6123,9 +6230,10 @@ function arriveJourney(){
   clearActiveJourney();
   renderJourneyLog();
   if (j.sub){ clearSubhexDest(); drawPartyReach(); if (window.GHPartyHUD) GHPartyHUD.viewChanged(); showToast((j.sub.goal ? 'Halted at ' : 'Arrived at ') + j.sub.toName + '.'); }
+  if (j.sub && !j.sub.goal && activePcId() && !document.body.classList.contains('phud') && GHMapHost.places(state.partyCol,state.partyRow).length && mapPlayFree()) openPartyCard();
   if (j.sub && j.sub.goal){
-    if (keepMarching()){ let n = 0; const go = () => { if (state.journey && state.journey.status !== 'arrived' && state.journey.status !== 'aborted') return; if (!marchOn() && ++n < 3) setTimeout(go, 1500); }; setTimeout(go, 900); }
-    else setTimeout(() => { if (mapPlayFree()) openPartyCard(); }, 300);
+    if (keepMarching()){ let n = 0; const go = () => { if (state.journey!==j || !partyGoal() || !keepMarching()) return; if (!marchOn() && ++n < 3) setTimeout(go, 1500); }; setTimeout(go, 900); }
+    else setTimeout(() => { if (state.journey===j && !subhexDest && mapPlayFree()) openPartyCard(); }, 300);
   }
 }
 
@@ -6155,6 +6263,10 @@ function closeJourneyLog(){
                : hexDistance(state.partyCol, state.partyRow, c, r);
     updateSidePanel(c, r, getHexTerrain(c, r), getRegion(c, r), dist);
   }
+}
+function travelCheckText(slot){
+  const c=slot.check;
+  return timeOfDayLabel(slot.slot)+' · d'+c.die+' → '+c.roll+' · encounter on '+c.target+' · '+(slot.occurred?'Encounter':'Clear');
 }
 function renderJourneyLog(){
   const j = state.journey;
@@ -6204,7 +6316,8 @@ function renderJourneyLog(){
   for (const entry of j.log){
     const k = entry.day;
     if (!dayBuckets[k]) dayBuckets[k] = { day: k, date: entry.date, slots: [], events: [] };
-    if (entry.type === 'weather') dayBuckets[k].events.push({ kind: 'weather', data: entry.weather });
+    if (entry.type === 'road-encounter') dayBuckets[k].events.push({kind:'note',data:entry});
+    else if (entry.type === 'weather') dayBuckets[k].events.push({ kind: 'weather', data: entry.weather });
     else if (entry.type === 'crossing')    dayBuckets[k].events.push({ kind: 'crossing',    data: entry });
     else if (entry.type === 'river-block') dayBuckets[k].events.push({ kind: 'river-block', data: entry });
     else if (entry.type === 'mount-rest')  dayBuckets[k].events.push({ kind: 'mount-rest',  data: entry });
@@ -6228,6 +6341,12 @@ function renderJourneyLog(){
     sum.textContent = `${terrains.join(' / ')} · ${checks} check${checks === 1 ? '' : 's'}, ${encs} encounter${encs === 1 ? '' : 's'}`;
     div.appendChild(sum);
     for (const slot of bucket.slots){
+      if (slot.check){
+        const row=document.createElement('div');
+        row.className='jl-day-summary';
+        row.textContent=travelCheckText(slot);
+        div.appendChild(row);
+      }
       if (!slot.occurred) continue;
       const enc = document.createElement('div');
       enc.className = 'jl-encounter';
@@ -6238,7 +6357,11 @@ function renderJourneyLog(){
       div.appendChild(enc);
     }
     for (const ev of bucket.events){
-      if (ev.kind === 'weather'){
+      if (ev.kind === 'note'){
+        const note=document.createElement('div');
+        note.className='jl-day-summary'; note.textContent=ev.data.message;
+        div.appendChild(note);
+      } else if (ev.kind === 'weather'){
         const w = document.createElement('div');
         w.className = 'jl-day-summary';
         w.style.color = '#a0c8e0';
@@ -7350,7 +7473,8 @@ function init(){
     if (restored){
       state.journey = restored;
       refreshJourneyOverlay();
-      showJourneyLog();
+      if (restored.sub){ drawSubhexDest(); renderTrek(); }
+      else showJourneyLog();
     }
     // Leaving a place in the game (adnd-game.html toWorldMap): the character stands on that place's own subhex.
     const siteQ = new URLSearchParams(location.search).get('site'), siteSt = siteQ && GH_SITES.find(x => x.scene === siteQ);
@@ -7538,7 +7662,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=11e5935e"></script>
-<script src="adnd-party-hud.js?v=1875"></script>
+<script src="adnd-party-hud.js?v=1877"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-company-panel.js?v=1875"></script>
@@ -7633,6 +7757,8 @@ window.GHMapHost = {
   // v1.21.0: set off for a 3-mile subhex ("Q,R") on the party's clock at the slowest member's rate.
   setOffSub: (Q, R, abs, move) => startSubJourney(Q, R, { abs, move }),
   halt: () => { if (state.journey && state.journey.status !== 'planning'){ abortJourney(); refreshJourneyOverlay(); } },
+  refreshTrek: renderTrek,
+  refreshPartyCard: () => { if (partyCardOn) drawSubhexDest(); },
   showLog: () => { if (state.journey) showJourneyLog(); },
   // A camp's encounter checks between two clock times (OSRIC GMG 2.4.1.3); stageCamp sends the player to the one found.
   campChecks: (absFrom, absTo) => campChecks(absFrom, absTo),

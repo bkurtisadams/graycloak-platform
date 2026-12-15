@@ -699,7 +699,8 @@ async def shift_click_routes_through_a_stop(p):
     await pg.keyboard.press('Backspace'); await pg.wait_for_timeout(300)
     assert (await pg.evaluate(state))['to'] == one['to']
     await click([3, 3], True)
-    await pg.click('.rc-go'); await pg.wait_for_timeout(1500)
+    await pg.evaluate("()=>{ GCCEncounters.check=()=>({occurred:false}); }")
+    await pg.click('.rc-go'); await pg.wait_for_function("state.journey?.status==='arrived'",timeout=15000)
     goal = await pg.evaluate("()=>partyGoal()")
     assert goal and [goal['Q'], goal['R']] == two['to'] and goal['via'] == [], goal
     await b.close(); return errs
@@ -1511,6 +1512,55 @@ async def map_scale_and_geography(p):
              SD.getSubhex(-160,70,'forest').terrain,routeGroundAt(-160,70).w<10];
         }""")
         assert r == [True,True,True,3,10,True,'hills',True], r
+    finally:
+        await b.close()
+    return errs
+
+@scenario
+async def trek_controls(p):
+    """Pause a real walk, reload, continue once and inspect the clear check and site action."""
+    b, pg, errs = await open_game(p)
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=one',wait_until='domcontentloaded')
+        await pg.wait_for_function('window.GHMapHost && window.GCCEncounters')
+        await pg.wait_for_timeout(3500)
+        await pg.evaluate("""()=>{
+          GHMapHost.setParty(54,49,'-160,70');
+          localStorage.setItem(ADNDWhere.clockKey('one'),JSON.stringify({year:570,doy:30,min:480}));
+          GHMapHost.setScale('local',true);
+          const q=GCCSubhexData.subhexSvgCenter(-159,69),s=stageToScreen(mapToStage(q.x,q.y));
+          openDestAt(s.x,s.y,false);
+        }""")
+        assert await pg.inner_text('#reach-card .rc-go')=='Begin Journey'
+        assert '3 mi' in await pg.inner_text('#reach-card .rc-facts')
+        await pg.click('#reach-card .rc-go')
+        await pg.click('#trek-action')
+        assert await pg.inner_text('#trek-action')=='Resume'
+        assert not await pg.is_visible('#journey-log')
+        await pg.wait_for_timeout(1100)
+        assert await pg.evaluate('state.journey.status')=='paused'
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_selector('#trek-action')
+        await pg.evaluate("""()=>{window.checks=0;GCCEncounters.check=()=>{checks++;return {occurred:false,roll:8,die:12,successOn:1,ctx:{dmgTerrain:'plain'}}}}""")
+        assert await pg.inner_text('#trek-action')=='Resume'
+        await pg.click('#trek-action')
+        await pg.wait_for_function("state.journey?.status==='arrived'",timeout=15000)
+        assert await pg.evaluate('checks')==1
+        assert await pg.is_visible('[data-rc=enter]')
+        await pg.click('[data-rc=log]')
+        assert 'd12 → 8' in await pg.inner_text('#jl-body')
+        await pg.click('#jl-close')
+        await pg.evaluate('''()=>{
+          localStorage.setItem(ADNDWhere.clockKey('one'),JSON.stringify({year:570,doy:30,min:1200}));
+          setPartyGoal({Q:-160,R:70,name:'Hommlet'});
+          openPartyCard();
+        }''')
+        assert 'Make Camp' in await pg.inner_text('[data-rc=march]')
+        await pg.click('[data-rc=march]')
+        assert 'In camp' in await pg.inner_text('#trek')
+        await pg.wait_for_function("state.journey?.status==='arrived'",timeout=15000)
+        assert await pg.evaluate('partySub()')=={'Q':-160,'R':70}
+        assert await pg.evaluate('pcClockAbs()%1440')==570
     finally:
         await b.close()
     return errs
