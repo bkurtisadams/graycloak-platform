@@ -2246,6 +2246,11 @@ async def linked_site_round_trip(p):
           return stageToScreen(s);
         }""")
         await pg.mouse.click(point['x'],point['y'])
+        await pg.click('.hs-cellcard summary:has-text("Discoveries")')
+        await pg.fill('[data-disc=name]','Tracks by the ford')
+        await pg.select_option('[data-disc=mode]','search')
+        await pg.click('[data-disc=save]')
+        assert await pg.evaluate("GHDiscoveries.all().some(x=>x.name==='Tracks by the ford' && x.mode==='search')")
         for key,value in [('description','A mill <by> the ford'),('services','Stables'),('population','812')]:
             field='[data-site="'+key+'"]'
             await pg.fill(field,value)
@@ -2504,6 +2509,139 @@ async def hommlet_drag(p):
         await pg.evaluate("()=>{savePos();toWorldMap(null,'Leave')}")
         await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
         await pg.wait_for_function("window.GHMapHost && GHMapHost.partySubKey()==='-171,67'")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def discovery_book(p):
+    """Author, grant clues, search, relocate, and check PC isolation."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-158,68')")
+        url='http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f'
+        await pg.goto(url,wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        await pg.evaluate("""()=>{
+          document.body.classList.add('gh-gm');
+          const d=GCCSubhexData;
+          d.setSubhexOverride(-158,68,{terrain:'plains',discoveries:[
+            {id:'pub',mode:'always',name:'Bridge',text:'Crossing'},
+            {id:'arr',mode:'arrival',name:'Cairn',text:'Old stones'},
+            {id:'hid',mode:'search',name:'Sunken vault',text:'Found <key>',scene:'hommlet'},
+            {id:'clue',mode:'clue',name:'Watchtower',hint:'Above the ford',text:'Secret door'},
+            {id:'gm',mode:'gm',name:'Keep',text:'Hidden'}
+          ]});
+          localStorage.setItem(ADNDWhere.clockKey(activePcId()),JSON.stringify({year:569,doy:80,min:610}));
+          GHKnowledge.observe([partySub()]);
+          openPartyCard();
+        }""")
+        text=await pg.inner_text('#reach-card')
+        assert 'Cairn' in text and 'Sunken vault' not in text and 'Keep' not in text,text
+        await pg.evaluate("""()=>{
+          document.body.classList.add('gh-gm');GHKnowledge.open();
+          document.getElementById('mk-find').value='clue';document.getElementById('mk-rumor').click();
+          document.getElementById('mk-find').value='gm';document.getElementById('mk-show').click();
+          GHKnowledge.close();GHWild.open();
+        }""")
+        await pg.select_option('#gh-field [data-status]','Rumored')
+        text=await pg.inner_text('#gh-field section')
+        assert 'Above the ford' in text and 'Secret door' not in text,text
+        await pg.evaluate("""()=>{
+          document.querySelector('#gh-field').close();
+          GHKnowledge.observe([partySub()]);
+          window.beforeSearch=pcClockAbs();window.rnd=Math.random;Math.random=()=>0;
+          openPartyCard();
+        }""")
+        await pg.click('[data-rc=search]')
+        assert await pg.evaluate("()=>{Math.random=rnd;return pcClockAbs()-beforeSearch===60 && siteAtCell(-158,68)?.scene==='hommlet'}")
+        await pg.click('[data-rc=wild]')
+        await pg.fill('[data-journal]','vault')
+        assert 'Explored' in await pg.inner_text('#gh-field section')
+        await pg.evaluate("""()=>{
+          document.querySelector('#gh-field').close();
+          const host=document.createElement('div');document.body.append(host);
+          GHDiscoveries.editor(host,{Q:-157,R:68},()=>{});
+          host.querySelector('[data-disc=move]').value='hid';
+          host.querySelector('[data-disc=relocate]').click();
+          GHWild.open();
+        }""")
+        assert await pg.evaluate("!siteAtCell(-158,68) && siteAtCell(-157,68)?.scene==='hommlet'")
+        await pg.fill('[data-journal]','vault')
+        assert '-157,68' in await pg.inner_text('#gh-field section')
+        await pg.click('#gh-field article button:has-text("Plan route")')
+        assert await pg.evaluate("subhexDest?.Q===-157 && subhexDest.R===68")
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        assert await pg.evaluate("GHKnowledge.finds().hid.rank===4 && GHDiscoveries.all().some(x=>x.id==='hid' && x.Q===-157)")
+        await pg.goto(url+'2',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        assert await pg.evaluate("!GHKnowledge.finds().hid && !siteAtCell(-157,68)")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def search_interrupt(p):
+    """A scheduled encounter stops the search, and a ranger can find a clue on a later attempt."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Mavis',cls='Ranger'))
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        r=await pg.evaluate("""async()=>{
+          const c=partySub();
+          GCCSubhexData.setSubhexOverride(c.Q,c.R,{terrain:'forest',discoveries:[{id:'den',mode:'search',name:'Den',text:'Tracks'}]});
+          localStorage.setItem(ADNDWhere.clockKey(activePcId()),JSON.stringify({year:569,doy:80,min:510}));
+          const start=pcClockAbs();
+          let staged=false;
+          GCCEncounters.check=()=>({occurred:true,monster:{name:'Bears'},mmStats:{}});
+          GHMapHost.stageCamp=()=>{staged=true;return true};
+          await GHDiscoveries.search();
+          const result=[staged,pcClockAbs()-start,!!GHKnowledge.finds().den];
+          Math.random=()=>0.4;
+          await GHDiscoveries.search();
+          return result.concat([pcClockAbs()-start,GHKnowledge.finds().den?.rank]);
+        }""")
+        assert r==[True,30,False,150,4],r
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def move_discovered_feature(p):
+    """Use Inspect to move a visited settlement and its journal entry."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,FIGHTER)
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        await pg.wait_for_timeout(3000)
+        pt=await pg.evaluate("""()=>{
+          document.body.classList.add('gh-gm');
+          GCCFog.setPlayerView(false);
+          const d=GCCSubhexData;
+          d.setSubhexFeature(-158,68,{kind:'village',name:'Fox Hollow',siteId:'fox',sceneId:'hommlet'});
+          GHKnowledge.observe([partySub()]);
+          GHMapHost.setScale('local',true);
+          GCCHexEdit.enter();GCCHexEdit.chooseTool('inspect');
+          const q=d.subhexSvgCenter(-157,68);
+          const s=mapToStage(q.x,q.y),r=document.getElementById('map-wrap').getBoundingClientRect();
+          state.panX=510-s.x*state.zoom;state.panY=400-r.top-state.zoom*s.y;applyTransform();
+          return stageToScreen(s);
+        }""")
+        await pg.mouse.click(pt['x'],pt['y'])
+        await pg.click('summary:has-text("Move a map feature here")')
+        await pg.select_option('[aria-label="Existing feature"]','-158,68')
+        await pg.click('button:has-text("Move feature")')
+        assert await pg.evaluate("!siteAtCell(-158,68) && siteAtCell(-157,68)?.scene==='hommlet'")
+        await pg.evaluate("()=>{GCCHexEdit.exit();GHWild.open()}")
+        await pg.fill('[data-journal]','fox hollow')
+        rows=await pg.inner_text('#gh-field section')
+        assert 'Visited' in rows and '-157,68' in rows and '-158,68' not in rows,rows
         return errs
     finally:
         await b.close()

@@ -100,7 +100,7 @@
   }
   function inspectPane(){
     return `<div class="hs-welcome"><b>Inspect a cell</b>
-      <p>Click a 3-mile cell to see its terrain, routes and sites. Edit its label or add notes here.</p>
+      <p>Click a 3-mile cell to see its terrain, routes and sites. Edit its label, add notes or expand Discoveries to place a clue or hidden entrance.</p>
       <p>Right-drag to pan. Scroll to zoom.</p></div>`;
   }
   function labelsPane(){
@@ -549,7 +549,7 @@
   function placeFeature(c){
     const D = SD();
     if (S.feature === 'erase'){ D.setSubhexOverride(c.Q, c.R, { feature: null }); return; }
-    const f = { kind: S.feature }; if (S.featureName.trim()) f.name = S.featureName.trim();
+    const f = { kind: S.feature, siteId:GHDiscoveries.newId() }; if (S.featureName.trim()) f.name = S.featureName.trim();
     D.setSubhexOverride(c.Q, c.R, { feature: f });
     const lm = landmarkFollows(c.Q, c.R); if (lm) toast(`${lm} is here on the 30-mile map too`);
   }
@@ -603,7 +603,38 @@
     d.querySelector('[data-hs-x]').onclick=()=>{ closeCard(); render(); };
     if (S.tab==='labels') d.querySelector('[data-hs-cname]').focus({preventScroll:true});
     drawOverlay();
-    const setF = patch => { const cur = (SD().peekOverride(c.Q, c.R) || {}).feature || sub.feature; const f = Object.assign({}, cur, patch); for (const k of ['name', 'notes']) if (!f[k]) delete f[k]; label2('Edit feature'); SD().setSubhexOverride(c.Q, c.R, { feature: f }); const lm = landmarkFollows(c.Q, c.R); if (lm) toast(`${lm} is here on the 30-mile map too`); };
+    window.GHDiscoveries?.editor(d,c,()=>showCard(c));
+    if(!sub.feature && !source){
+      const more=document.createElement('details');
+      more.innerHTML='<summary class="hs-lbl">Move a map feature here</summary><select aria-label="Existing feature"></select><button type="button" class="hs-btn">Move feature</button>';
+      const select=more.querySelector('select');
+      more.ontoggle=()=>{
+        if(!more.open)return;
+        select.replaceChildren(new Option('Choose a feature…',''));
+        for(const o of SD().allAuthored().filter(o=>o.feature?.name).sort((a,b)=>a.feature.name.localeCompare(b.feature.name)))
+          select.add(new Option(o.feature.name+' · '+o.Q+','+o.R,o.Q+','+o.R));
+      };
+      more.querySelector('button').onclick=()=>{
+        if(!select.value)return;
+        const [Q,R]=select.value.split(',').map(Number), D=SD(), old=D.peekOverride(Q,R);
+        if(!old?.feature || D.getCellFeature(c.Q,c.R))return;
+        const f={...old.feature}, site=nativeSite(Q,R);
+        if(f.sceneId && (D.peekOverride(c.Q,c.R)?.discoveries||[]).some(x=>x.scene))return toast('Destination already has an entrance.');
+        const other=GCCLandmarks.getById(parentLabel(c.Q,c.R));
+        if(f.landmarkId && other && other.name!==f.name)return toast('That world hex already has a landmark.');
+        if(site)f.siteId='scene-'+site.scene;
+        else f.siteId ||= GHDiscoveries.newId();
+        if(site)f.sceneId ||= site.scene;
+        delete f.landmarkId;
+        label2('Move map feature');
+        D.setSubhexOverride(Q,R,{feature:null,...(old.name===f.name?{name:''}:{})});
+        D.setSubhexFeature(c.Q,c.R,f);
+        landmarkFollows(c.Q,c.R);
+        showCard(c);
+      };
+      d.append(more);
+    }
+    const setF = patch => { const cur = (SD().peekOverride(c.Q, c.R) || {}).feature || sub.feature; const f = Object.assign({siteId:GHDiscoveries.newId()}, cur, patch); for (const k of ['name', 'notes']) if (!f[k]) delete f[k]; label2('Edit feature'); SD().setSubhexOverride(c.Q, c.R, { feature: f }); const lm = landmarkFollows(c.Q, c.R); if (lm) toast(`${lm} is here on the 30-mile map too`); };
     d.querySelector('[data-add-site]')?.addEventListener('click',()=>{
       const kind=source.kind || landmark?.kind;
       label2('Add site details');

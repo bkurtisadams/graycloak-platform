@@ -39,7 +39,10 @@ window.GHWild = (() => {
       if(landmark && k>0){
         const label=landmark.name || landmark.label;
         note(j,'Reached '+label+' · '+at);
-        b.sites=[{at,label,date:ghDateLabel(j.currentDate)},...(b.sites||[])].slice(0,150);
+        // Managed locations follow their persistent ID in the knowledge book.
+        const ov=GCCSubhexData.peekOverride(c.Q,c.R);
+        if(!nativeSite(c.Q,c.R) && !ov?.feature?.siteId && !ov?.discoveries?.some(x=>x.scene===landmark.scene))
+          b.sites=[{at,label,date:ghDateLabel(j.currentDate)},...(b.sites||[])].slice(0,150);
       }
       if(hidden[at] && b.visited[at]?.found!==hidden[at]){
         const label='Discovered '+hidden[at];
@@ -103,7 +106,8 @@ window.GHWild = (() => {
     dialog.id='gh-field';
     const check=(name,label)=>'<label><input type="checkbox" name="'+name+'" '+(b[name]?'checked':'')+'> '+label+'</label>';
     const field=(name,val,type='text')=>'<input aria-label="'+name+'" name="'+name+'" type="'+type+'" '+(type==='number'?'min="0" max="9999" required':'maxlength="70"')+' value="'+rcEsc(String(val??''))+'">';
-    dialog.innerHTML='<form><strong>Wilderness · '+rcEsc(ghDateLabel(d))+'</strong><p>'+rcEsc(weather(d).summary)+'</p>'+
+    dialog.innerHTML='<form><strong>Field Book</strong><small>Choose a name to center the map · '+Object.keys(b.visited||{}).length+' hexes visited</small>'+
+      '<div class="pair"><input data-journal type="search" aria-label="Search field book" placeholder="Search places and clues"><select data-status aria-label="Filter entries"><option value="">All entries</option><option>Rumored</option><option>Discovered</option><option>Visited</option><option>Explored</option></select></div><section></section><h4>Wilderness · '+rcEsc(ghDateLabel(d))+'</h4><p>'+rcEsc(weather(d).summary)+'</p>'+
       check('navigation','Check bearings in unfamiliar country')+
       '<small>One check per day off road. A failure pauses travel until you regroup.</small>'+
       '<h4>Camp supplies</h4>'+check('track','Track party supplies locally')+
@@ -112,23 +116,11 @@ window.GHWild = (() => {
       '<h4>Watch order</h4>'+[0,1,2].map(i=>'<label>'+(i+1)+' '+field('watch'+i,b.watches?.[i])+'</label>').join('')+
       '<small>'+rcEsc(b.lastCamp||'Optional names for the camp log.')+'</small>'+
       (gm&&at?'<h4>Hidden site at '+at+'</h4>'+field('site',read(secrets())[at])+'<small>Local campaign only. Discovered on entry. Clear to remove.</small>':'')+
-      '<h4>Field book · '+Object.keys(b.visited||{}).length+' hexes visited</h4>'+
-      '<section>'+(b.sites||[]).map((s,i)=>'<button type="button" data-pin="'+i+'">'+rcEsc(s.label)+'<small>'+rcEsc(s.date+' · '+s.at)+'</small></button>').join('')+'</section>'+
       '<div class="pair"><button type="button">Cancel</button><button>Save</button></div></form>';
     document.body.append(dialog);
     dialog.onclose=()=>dialog.remove();
     dialog.querySelector('.pair:last-child button').onclick=()=>dialog.close();
-    dialog.querySelectorAll('[data-pin]').forEach(btn=>btn.onclick=()=>{
-      const [Q,R]=b.sites[Number(btn.dataset.pin)].at.split(',').map(Number);
-      const c=GCCSubhexData.subhexSvgCenter(Q,R), point=mapToStage(c.x,c.y);
-      const wrap=document.getElementById('map-wrap');
-      dialog.close(); clearSubhexDest();
-      GHMapHost.setScale('local',true);
-      state.panX=wrap.clientWidth/2-point.x*state.zoom;
-      state.panY=wrap.clientHeight/2-point.y*state.zoom;
-      clampPan(); applyTransform(); scheduleSubhexLayer();
-      showToast(btn.firstChild.textContent);
-    });
+    GHDiscoveries.journal(dialog,b);
     dialog.querySelector('form').onsubmit=e=>{
       e.preventDefault();
       const f=new FormData(e.target), book=read();

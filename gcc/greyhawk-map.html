@@ -1043,7 +1043,7 @@
 <script src="gcc-world-map.js?v=187600"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=2a0d81e5"></script>
-<script src="gcc-subhex-data.js?v=1888"></script>
+<script src="gcc-subhex-data.js?v=1890"></script>
 <script src="gcc-subhex-travel.js?v=1879"></script>
 <script src="gcc-fog.js?v=1889"></script>
 <script src="gcc-lost.js?v=71656a2f"></script>
@@ -1055,7 +1055,7 @@
 <script src="gcc-hex-edit.js?v=1885"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=1880"></script>
-<script src="gcc-wilderness-travel.js?v=1880"></script>
+<script src="gcc-wilderness-travel.js?v=1890"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -1066,12 +1066,16 @@
 #gh-field input:not([type=checkbox]),#gh-field button{flex:1;min-width:0;max-width:100%;padding:6px;background:#151310;color:inherit;border:1px solid #725939;border-radius:4px;font:inherit}
 #gh-field .pair button:last-child{background:#eac477;color:#211b12}
 #gh-field section button{display:block;width:100%;text-align:left;cursor:pointer}
-#gh-field section{max-height:135px;overflow:auto}
+#gh-field section{max-height:32dvh;overflow:auto}
+#gh-field article{padding:7px 0;border-bottom:1px solid #524333;overflow-wrap:anywhere}
+#gh-field article div{padding:6px;color:#decfb1}
+#gh-field article button+button,#gh-field article div+button{color:#eac477;text-align:center}
+#gh-field select{background:#151310;color:inherit;padding:7px;border:1px solid #725939}
 #gh-field .pair:last-child{position:sticky;bottom:0;background:#201d19;padding:5px 0}
 </style>
 <script src="gcc-voyage.js?v=72368540"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-subhex-edit.js?v=1888"></script>
+<script src="gcc-subhex-edit.js?v=1890"></script>
 <script src="gcc-subhex-view.js?v=1888"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
@@ -2924,9 +2928,9 @@ function buildSubhexLayer(){
     reserve(sp.x,sp.y);
     names.unshift([sp.x,sp.y,ov?.feature?.name || st.label || st.name,k.Q,k.R]);
   }
-  for (const mark of GHWild.markers()){
+  for (const mark of [...GHWild.markers(),...(window.GHDiscoveries?.markers()||[])]){
     const [Q,R0]=mark.at.split(',').map(Number);
-    if (subhexFogged(Q,R0)) continue;
+    if (!mark.known && subhexFogged(Q,R0)) continue;
     const xy=SD.subhexSvgCenter(Q,R0);
     if (xy.x<bbox.minX || xy.x>bbox.maxX || xy.y<bbox.minY || xy.y>bbox.maxY) continue;
     const sp=mapToStage(xy.x,xy.y);
@@ -2935,6 +2939,7 @@ function buildSubhexLayer(){
     dot.setAttribute('r',R*.16); dot.setAttribute('fill','#ffc459'); dot.setAttribute('stroke','#36230d');
     const title=document.createElementNS(ns,'title'); title.textContent=mark.label;
     dot.appendChild(title); featG.appendChild(dot);
+    if(mark.known && !mark.sceneOnly) names.push([sp.x,sp.y,mark.label,Q,R0]);
   }
   for (const [x,y,name,q,r] of names) {
     const key = siteAtCell(q,r) ? q+','+r : null;
@@ -3079,7 +3084,12 @@ function marchPlan(rt,o={},credit=null){
 }
 
 function daysText(d){ const n = Math.max(1, Math.ceil(d - 1e-6)); return `about ${n} day${n === 1 ? '' : 's'}`; }
-function openPartyCard(){ clearSubhexDest(); partyCardOn = true; drawSubhexDest(); return true; }
+function openPartyCard(){
+  clearSubhexDest();
+  const p=partySub();
+  if(p && !journeyBusy() && !window.GHPartyHUD?.cardInfo()?.journey) window.GHDiscoveries?.arrive([p]);
+  partyCardOn = true; drawSubhexDest(); return true;
+}
 function openHexDest(col, row){
   if (col === state.partyCol && row === state.partyRow){ clearSubhexDest(); showToast('No way there on foot'); return true; }
   clearSubhexDest();
@@ -3211,6 +3221,10 @@ function renderPartyCard(card){
     entryPlaces().forEach(pl => { h += `<button type="button" class="${goal ? '' : 'rc-go'}" data-rc="enter" data-v="${rcEsc(pl.scene)}">Enter ${rcEsc(pl.name)}</button>`; });
     if (info && info.leader && !goal) h += `<button type="button" data-rc="camp">Rest a full day</button>`;
   }
+  if(p && activePcId() && !j && !pj && !journeyBusy()){
+    h += GHDiscoveries.here(p);
+    if(leads) h += '<button type="button" data-rc="search">Search Area · '+GHDiscoveries.minutes()+' min</button>';
+  }
   h += '<button type="button" data-rc="wild">Wilderness &amp; field book</button>';
   h += `<button type="button" data-rc="centre">Centre on party</button><button type="button" class="rc-hex" data-rc="hex">Hex details</button>`;
   card.classList.toggle('rc-wide', !!info);
@@ -3226,6 +3240,7 @@ function renderPartyCard(card){
   { const kp = card.querySelector('[data-rc-keep]'); if (kp) kp.onchange = () => { saveTravelPref('gh-continuous',kp.checked); }; }
   card.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => {
     const a = b.dataset.rc, v = b.dataset.v;
+    if (a === 'search') return GHDiscoveries.search();
     if (a === 'wild'){ GHWild.open(); return; }
     if (a === 'centre'){ centreOnParty(); return; }
     if (a === 'hex'){ clearSubhexDest(); onHexClick(col, row); return; }
@@ -3675,7 +3690,9 @@ function settlementEntrance(st,SD){
 function siteCell(st){
   if (siteCells.has(st.scene)) return siteCells.get(st.scene);
   const SD = window.GCCSubhexData, h = darleneToInternal(st.hex); if (!SD || !h) return null;
-  let out = ADNDLocations.get(st.scene)?.kind === 'settlement' ? settlementEntrance(st,SD) : null;
+  const moved=SD.allAuthored().find(o=>o.feature?.siteId==='scene-'+st.scene);
+  let out = moved ? {Q:moved.Q,R:moved.R} :
+    ADNDLocations.get(st.scene)?.kind === 'settlement' ? settlementEntrance(st,SD) : null;
   if (!out && st.match && SD.allAuthored){
     const hc = hexCenter(h.col + (st.hexOff || 0), h.row), lim = colStep() * 2.5; let bd = Infinity;
     for (const o of SD.allAuthored()){
@@ -3706,7 +3723,7 @@ function siteAtCell(Q,R){
   if(loc?.scene && (!loc.campaign || String(loc.campaign)===String(ADNDWhere.camp()))){
     return {scene:loc.id,name:f.name || loc.name};
   }
-  return nativeSite(Q,R);
+  return nativeSite(Q,R) || window.GHDiscoveries?.entrance(Q,R);
 }
 // Only explicitly public fields belong on player cards.
 function siteFacts(c){
@@ -8189,7 +8206,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=11e5935e"></script>
-<script src="adnd-party-hud.js?v=1888"></script>
+<script src="adnd-party-hud.js?v=1890"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-company-panel.js?v=1875"></script>
@@ -8342,6 +8359,7 @@ window.GHMapHost = {
 };
 GHPartyHUD.init(GHMapHost);
 </script>
-<script src="gcc-knowledge.js?v=1889"></script>
+<script src="gcc-discoveries.js?v=1890"></script>
+<script src="gcc-knowledge.js?v=1890"></script>
 </body>
 </html>

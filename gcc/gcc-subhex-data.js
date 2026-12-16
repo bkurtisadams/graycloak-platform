@@ -1034,7 +1034,7 @@
     if (typeof f === 'string') f = { kind: f };
     if (!f.kind || !FEATURE_KINDS_SET.has(f.kind)) return null;
     const out = { kind: f.kind };
-    for(const [k,max] of Object.entries({sceneId:100,description:600,services:240,population:32})){
+    for(const [k,max] of Object.entries({siteId:100,sceneId:100,description:600,services:240,population:32})){
       const value=String(f[k] ?? '').trim().slice(0,max);
       if(value) out[k]=value;
     }
@@ -1072,6 +1072,10 @@
     if ('name'    in fields) next.name    = fields.name || '';
     if ('notes'   in fields) next.notes   = fields.notes || '';
     if ('feature' in fields) next.feature = normalizeFeature(fields.feature);
+    if ('discoveries' in fields){
+      if (fields.discoveries?.length) next.discoveries=fields.discoveries;
+      else delete next.discoveries;
+    }
     if ('regionId' in fields) next.regionId = fields.regionId || null;
     if ('lakeId'   in fields) next.lakeId   = fields.lakeId   || null;
     // v2.7.0: per-override provenance. Caller supplies 'source' to
@@ -1103,7 +1107,7 @@
 
     next.schemaVersion = SCHEMA_VERSION;
     next.authoredAt = Date.now();
-    const empty = !next.terrain && !next.name && !next.notes && !next.feature
+    const empty = !next.terrain && !next.name && !next.notes && !next.discoveries && !next.feature
                   && !next.regionId && !next.lakeId;
     if (empty){
       delete OVERRIDES[id];
@@ -1305,7 +1309,7 @@
       const ov = OVERRIDES[cellId];
       if (ov.regionId !== localId) continue;
       delete ov.regionId;
-      if (!ov.terrain && !ov.name && !ov.notes && !ov.feature) delete OVERRIDES[cellId];
+      if (!ov.terrain && !ov.name && !ov.notes && !ov.discoveries && !ov.feature) delete OVERRIDES[cellId];
       dirty = true;
     }
     if (dirty) save();
@@ -1471,7 +1475,7 @@
       const ov = OVERRIDES[cellId];
       if (ov.lakeId !== localId) continue;
       delete ov.lakeId;
-      if (!ov.terrain && !ov.name && !ov.notes && !ov.feature && !ov.regionId){
+      if (!ov.terrain && !ov.name && !ov.notes && !ov.discoveries && !ov.feature && !ov.regionId){
         delete OVERRIDES[cellId];
         _dirty.delete(cellId); _deleted.add(cellId);
       } else {

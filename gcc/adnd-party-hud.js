@@ -968,6 +968,10 @@ body.phud #phud-sheet.on { display:flex; }
     viewChanged(){ if (party && document.body.classList.contains('phud')){ scale(); drawToken(); } },
     // The map's subhex card: only the leader moves the party.
     recordTravel(text){ if (party && amLeader()) say(text,'note'); },
+    async searchUntil(end){
+      if(!party || !amLeader() || party.journey || end<=Math.max(abs()||0,myClock()||0)) throw Error('Only the stationary party leader can search.');
+      await P().move(campId,partyId,{clockAbs:end});
+    },
     departureAbs(){ return party ? Math.max(abs() || 0, myClock() || 0) : null; },
     travelSub(Q, R){
       if (!party || !H || !H.setOffSub) return false;

@@ -5,7 +5,7 @@ window.GHKnowledge=(()=>{
   const profiles={custom:['Custom',0],foreign:['Foreign traveler',0],local:['Local resident',1],regional:['Regional traveler',3],veteran:['Veteran adventurer',8]};
   const levels=['Unknown','Charted','Explored','Surveyed'];
   const key=c=>c.Q+','+c.R;
-  const blank=()=>({cells:{},regions:{},profile:'custom',center:null,rev:0});
+  const blank=()=>({finds:{},cells:{},regions:{},profile:'custom',center:null,rev:0});
   const records=new Map(), field=new Map();
   let view=null,active=null, panel=null, brush='',auth=null;
   const db=new Promise(resolve=>{
@@ -64,7 +64,11 @@ window.GHKnowledge=(()=>{
   }
   // Cell tuple: level, first sight, first visit, observed names. Legacy dates stay unknown.
   function apply(data,op){
-    if(op.type==='reset'){
+    if(op.type==='find'){
+      data.finds ||= {};
+      const old=data.finds[op.id] || {};
+      data.finds[op.id]={...old,...op.value,rank:Math.max(old.rank||0,op.value.rank)};
+    }else if(op.type==='reset'){
       const rev=data.rev;
       Object.assign(data,blank(),{rev});
     }else if(op.type==='profile'){
@@ -188,6 +192,7 @@ window.GHKnowledge=(()=>{
   }
   function observe(list,date){
     if(!active)return;
+    GHDiscoveries.arrive(list,date);
     const cells={}, stamp=date?ghDateLabel(date):'';
     for(const c of list){
       const k=key(c), old=active.data.cells[k];
@@ -281,6 +286,7 @@ window.GHKnowledge=(()=>{
         <label>Center hex<input id="mk-center" maxlength="10"></label>
         <small>Local includes the home hex in detail. Regional and veteran chart surrounding ground. Foreign starts with the world chart. Visits and individual edits are kept. Custom uses manual edits.</small>
         <button id="mk-apply">Apply profile</button></details>
+        <details><summary>Discoveries</summary><select id="mk-find" aria-label="Discovery"></select><button id="mk-rumor">Give rumor or clue</button><button id="mk-show">Reveal discovery</button></details>
         <details><summary>Reveal a region</summary>
         <select id="mk-region" aria-label="Region"></select><button id="mk-reveal">Reveal region</button>
         <small>Reveals detailed terrain and sites. Individually concealed cells stay hidden.</small></details>
@@ -318,6 +324,14 @@ window.GHKnowledge=(()=>{
         edit(view,{type:'region',name,level:2});
         el('hint').textContent='Revealed '+el('region').selectedOptions[0].text+'.';
       }
+    };
+    for(const x of GHDiscoveries.all()) el('find').add(new Option(x.name+' · '+key(x),x.id));
+    for(const [action,rank] of [['rumor',1],['show',2]]) el(action).onclick=()=>{
+      const x=GHDiscoveries.all().find(x=>x.id===el('find').value);
+      if(!view || !x)return;
+      edit(view,{type:'find',id:x.id,value:{rank}});
+      el('hint').textContent=(rank===1?'Rumor given · ':'Revealed · ')+x.name;
+      redraw();
     };
     el('reset').onclick=()=>{
       if(confirm('Erase visits, discovery dates, profile and reveals for '+el('who').selectedOptions[0].text+' in this campaign?')){
@@ -365,6 +379,13 @@ window.GHKnowledge=(()=>{
   window.addEventListener('gcc-sync-ready',signIn);
   window.addEventListener('gcc-map-undo',()=>parentCache.clear());
   signIn();
-  return {open,close,level,observe,fogSaved,facts,get preview(){return !!view;},
+  return {finds:()=> (view||active)?.data.finds || {},
+    found(id,value){
+      if(!active || view)return;
+      const old=active.data.finds?.[id];
+      if(!old || old.rank<value.rank || (value.date && old.date!==value.date))
+        edit(active,{type:'find',id,value});
+    },
+    open,close,level,observe,fogSaved,facts,get preview(){return !!view;},
     get ready(){return active?.loaded.then(()=>true) || Promise.resolve(true);}};
 })();
