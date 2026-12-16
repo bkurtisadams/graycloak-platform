@@ -3797,6 +3797,7 @@
       const flib  = flibEl  ? flibEl.value.trim()  : '';
       const fnotes = fnotesEl ? fnotesEl.value.trim() : '';
       window.GCCSubhexData.setSubhexFeature(state.selectedQ, state.selectedR, {
+        ...window.GCCSubhexData.getCellFeature(state.selectedQ,state.selectedR),
         kind,
         name: fname || undefined,
         libraryId: flib || undefined,

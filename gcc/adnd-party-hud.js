@@ -747,7 +747,7 @@ body.phud #phud-sheet.on { display:flex; }
         const pl = (H.places(atHex().col, atHex().row) || []).find(x => x.scene === v); if (!pl) return;
         try {
           localStorage.setItem('gcc-where-' + charId, pl.scene);
-          if (typeof ADNDWhere !== 'undefined') ADNDWhere.setScene(charId, pl.scene, null);
+          if (typeof ADNDWhere !== 'undefined') ADNDWhere.setScene(charId, pl.scene, null, undefined, pl.entrance);
           localStorage.removeItem('gcc-scenepos-' + pl.scene + '-' + charId);
           localStorage.setItem('gcc-active-char', charId);
         } catch (e) {}

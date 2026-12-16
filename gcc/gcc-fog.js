@@ -85,6 +85,7 @@
   }
 
   function save(){
+    window.GHKnowledge?.fogSaved(revealedSubhexes);
     try {
       const payload = {
         schemaVersion: SCHEMA_VERSION,
@@ -159,7 +160,8 @@
   function isPlayerView(){ return playerView; }
   function shouldFogSubhex(Q, R){
     if (!CONFIG.subhexFog) return false;
-    if (!previewMode && !playerView) return false;
+    if (!previewMode && !playerView && !window.GHKnowledge?.preview) return false;
+    if(window.GHKnowledge)return GHKnowledge.level(Q,R)<2;
     return !revealedSubhexes.has(subhexKey(Q, R));
   }
   function shouldFogParent(col, row){
@@ -412,6 +414,7 @@
 
   window.GCCFog = {
     SCHEMA_VERSION,
+    replaceKnown(keys){revealedSubhexes=new Set(keys);},
     init, setConfig, config,
     isPreview, setPreview, togglePreview, setPlayerView, isPlayerView,
     shouldFogSubhex, shouldFogParent,

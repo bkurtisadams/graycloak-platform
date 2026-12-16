@@ -410,6 +410,18 @@ service cloud.firestore {
         && (resource.data.ownerUid == request.auth.uid
             || !('ownerUid' in resource.data));
 
+      // Per-account, per-character wilderness journals. No write access to geography.
+      match /mapKnowledge/{uid}/books/{charId} {
+        function canSeeBook() {
+          return isAuthed() && (request.auth.uid == uid || isGM() || isCampaignOwner(campaignId));
+        }
+        allow get: if canSeeBook();
+        allow create, update: if canSeeBook() && validCharId(charId)
+          && request.resource.data.keys().hasOnly(['book','version'])
+          && request.resource.data.version == 1 && request.resource.data.book is string
+          && request.resource.data.book.size() <= 990000;
+      }
+
       // Player roster: owner can manage all, players can add/read themselves.
       match /players/{playerId} {
         allow read: if isAuthed();

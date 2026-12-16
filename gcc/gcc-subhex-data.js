@@ -1034,6 +1034,10 @@
     if (typeof f === 'string') f = { kind: f };
     if (!f.kind || !FEATURE_KINDS_SET.has(f.kind)) return null;
     const out = { kind: f.kind };
+    for(const [k,max] of Object.entries({sceneId:100,description:600,services:240,population:32})){
+      const value=String(f[k] ?? '').trim().slice(0,max);
+      if(value) out[k]=value;
+    }
     if (f.name && String(f.name).trim()) out.name = String(f.name).trim();
     if (f.libraryId && String(f.libraryId).trim()) out.libraryId = String(f.libraryId).trim();
     if (f.notes && String(f.notes).trim()) out.notes = String(f.notes).trim();
@@ -1199,7 +1203,7 @@
         const expectedKind = FEATURE_KINDS_SET.has(lm.kind) ? lm.kind : 'landmark';
         isPureLandmark = oldF.kind === expectedKind
                       && (oldF.name || '') === (lm.name || '')
-                      && !oldF.notes && !oldF.libraryId;
+                      && !oldF.notes && !oldF.libraryId && !oldF.sceneId && !oldF.description && !oldF.services && !oldF.population;
       }
     }
     if (isPureLandmark){

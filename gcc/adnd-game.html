@@ -402,7 +402,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
-<script src="adnd-where.js?v=1875"></script>
+<script src="adnd-where.js?v=1888"></script>
 <script src="adnd-road.js?v=1875"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
@@ -890,7 +890,7 @@ const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='g
 const MAP_HEX='N4-96';
 // Each scene: its map file, the ground picture used behind the lobby, where a newcomer arrives,
 // and how many lobby pixels to draw per 5 ft square.
-const SCENES=ADNDLocations.scenes();   // the places a character can walk into: adnd-locations.js
+const SCENES=ADNDLocations.scenes(ADNDWhere.camp());   // the places a character can walk into: adnd-locations.js
 
 // OSRIC outdoor movement, as in graycloak-adnd's travel code: miles a day = movement in feet × 0.20 normal, 0.15 rugged, 0.10 very rugged
 const TERRAIN_MILES_PER_FT={normal:.20,rugged:.15,'very-rugged':.10};
@@ -1915,7 +1915,11 @@ function leaveTown(p){
 function toWorldMap(site,text){
   endPrepare();cancelAnimationFrame(walking);path=[];
   if(SC==='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
-  nar(text);if(typeof ADNDWhere!=='undefined')ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);
+  nar(text);
+  const loc=ADNDWhere.get(CUR._id);
+  const origin=loc?.scene===(site||'hommlet') && loc.entrance;
+  if(origin) ADNDWhere.setWorld(CUR._id,origin.col,origin.row,origin.hex,undefined,origin.sub);
+  else ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);
   setTimeout(()=>{location.href=ADNDWhere.link('greyhawk-map.html?site='+(site||'hommlet'),CUR._id);},400);
 }
 // Hirelings taken on for a few days nearby won't go far: they stay in Hommlet and leave your service.

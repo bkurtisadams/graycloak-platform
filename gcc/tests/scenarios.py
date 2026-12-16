@@ -1532,7 +1532,7 @@ async def trek_controls(p):
           const q=GCCSubhexData.subhexSvgCenter(-159,69),s=stageToScreen(mapToStage(q.x,q.y));
           openDestAt(s.x,s.y,false);
         }""")
-        assert await pg.inner_text('#reach-card .rc-go')=='Begin Journey'
+        assert await pg.inner_text('#reach-card .rc-go')=='Travel Here'
         assert '3 mi' in await pg.inner_text('#reach-card .rc-facts')
         # Pause before the first 900ms tick even on a busy test host.
         await pg.evaluate("""()=>{
@@ -2031,6 +2031,7 @@ async def unified_geography(p):
           const mark=plan.marks[0];
           sessionStorage.crossing=JSON.stringify(mark);
           const f=GCCSubhexData.getCellFeature(mark.Q,mark.R);
+          GCCSubhexData.setSubhexFeature(-158,68,{kind:"village",name:"Fox Hollow",description:"Mill",services:"Inn",population:"812",sceneId:"hommlet"});
           const published=await GCCMapLayers.publish();
           if(!published.ok)return [published.reason];
           const test=S.listPaths().find(x=>x.originName&&x.kind!=='river');
@@ -2071,6 +2072,7 @@ async def unified_geography(p):
           return GCCSubhexPaths.listPaths().length===+sessionStorage.count &&
             !GCCSubhexPaths.getPath(sessionStorage.deleted) && !GCCPaths.allRoadNames().length &&
             GCCSubhexData.getCellFeature(c.Q,c.R)?.name==='Pilgrim ford' &&
+            siteAtCell(-158,68)?.scene==="hommlet" && GCCSubhexData.getCellFeature(-158,68)?.services==="Inn" &&
             !!GCCSubhexPaths.findByKindName('road','Hand drawn');
         }""")
     finally:
@@ -2218,6 +2220,140 @@ async def map_shared_party_tag(p):
         await pg.click('#party-enter')
         await pg.wait_for_url('**/adnd-game.html?enter=1&pc=guest&campaign=A',wait_until='domcontentloaded')
         assert await pg.evaluate("ADNDWhere.get('guest').scene==='hommlet'")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def linked_site_round_trip(p):
+    """A second entrance to an existing interior keeps the character's own outdoor cell."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,FIGHTER)
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-160,70')")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.wait_for_timeout(3500)
+        point=await pg.evaluate("""()=>{
+          document.body.classList.add('gh-gm');
+          GCCFog.setPlayerView(false);
+          const d=GCCSubhexData;
+          d.setSubhexFeature(-158,68,{kind:'village',name:'Fox Hollow',notes:'Private clue'});
+          GHMapHost.setScale('local',true);
+          GCCHexEdit.enter();GCCHexEdit.chooseTool('inspect');
+          const q=d.subhexSvgCenter(-158,68);
+          const s=mapToStage(q.x,q.y),r=document.getElementById('map-wrap').getBoundingClientRect();
+          state.panX=510-s.x*state.zoom;state.panY=400-r.top-s.y*state.zoom;applyTransform();
+          return stageToScreen(s);
+        }""")
+        await pg.mouse.click(point['x'],point['y'])
+        for key,value in [('description','A mill <by> the ford'),('services','Stables'),('population','812')]:
+            field='[data-site="'+key+'"]'
+            await pg.fill(field,value)
+            await pg.press(field,'Tab')
+        await pg.select_option('[data-site=sceneId]','hommlet')
+        await pg.evaluate("""()=>{
+          GCCHexEdit.exit();
+          GCCFog.setPlayerView(true);GCCFog.hideSubhex(-158,68);
+          setBarScale('world');
+          openPartyCard();
+        }""")
+        assert 'Fox Hollow' not in await pg.inner_text('#reach-card')
+        await pg.evaluate('()=>{GCCFog.revealSubhex(-158,68);openPartyCard()}')
+        await pg.click('.site-links button:has-text("Fox Hollow")')
+        facts=await pg.inner_text('#reach-card .site-facts')
+        assert all(t in facts for t in ['Stables','812','A mill <by> the ford','Enterable site']),facts
+        assert 'Private clue' not in await pg.inner_text('#reach-card')
+        assert await pg.inner_text('#reach-card .rc-go')=='Travel Here'
+        assert await pg.evaluate("subhexDest.Q===-158 && subhexDest.R===68 && subhexDest.rt.cells.at(-1).Q===-158")
+        await pg.evaluate("""()=>{
+          clearSubhexDest();
+          GHMapHost.setParty(54,49,'-158,68');focusParty(1);
+        }""")
+        await pg.wait_for_function("document.querySelector('#party-enter').textContent==='Enter Fox Hollow'")
+        await pg.click('#party-enter')
+        await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.wait_for_function("typeof CUR!=='undefined' && CUR && SC==='hommlet'")
+        await pg.evaluate("()=>{savePos();toWorldMap(null,'Leave')}")
+        await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
+        await pg.wait_for_function("window.GHMapHost && GHMapHost.partySubKey()==='-158,68'")
+        assert await pg.evaluate("ADNDWhere.get('add_test_f').sub==='-158,68' && !ADNDWhere.get('another')")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def map_knowledge(p):
+    """Use the GM panel with two PCs, a legacy fog file and an in-memory Firestore."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate("""()=>{
+          localStorage.setItem('gcc-fog-greyhawk-A-one', JSON.stringify({subhexes:['-100,10']}));
+          localStorage.setItem('gcc-add1e-chars',JSON.stringify([{_id:'one',characterName:'Val',_system:'add1e'}]));
+          ADNDWhere.setWorld('one',54,49,'N4-96','A','-160,70');
+        }""")
+        url='http://game.local/greyhawk-map.html?pc=one&campaign=A'
+        await pg.goto(url,wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        assert await pg.evaluate("GHKnowledge.level(-100,10)===2")
+        await pg.evaluate("""()=>{
+          const store=window.books={},make=path=>({path,collection:n=>make(path+'/'+n),doc:n=>make(path+'/'+n),
+            onSnapshot:fn=>{fn({exists:false});return ()=>{}}});
+          const db={collection:n=>make(n),runTransaction:async fn=>fn({
+            get:async ref=>({exists:!!store[ref.path],data:()=>store[ref.path]}),
+            set:(ref,data)=>store[ref.path]=data
+          })};
+          window.firebase={firestore:()=>db};
+          Object.assign(ADNDParty,{me:()=> 'gm',ready:async()=>true,roster:async()=>[{charId:'two',uid:'user',name:'Mavis'}]});
+          dispatchEvent(new Event('gcc-sync-ready'));
+          localStorage.setItem("gh-is-gm","1");
+          document.body.classList.add('gh-gm');
+          GCCRegions.addRegion({name:'Test vale'});
+          GCCRegions.setHexes('Test vale',['N4-96']);
+          setBarScale('local');centreOnParty();
+          gmMenuAction('map-knowledge');
+        }""")
+        await pg.select_option('#mk-who','two')
+        await pg.wait_for_selector('#mk-changes:not([disabled])')
+        assert await pg.evaluate("GHKnowledge.level(-100,10)===0")
+        await pg.click("#mk-panel details:first-of-type summary")
+        await pg.select_option('#mk-profile','regional')
+        await pg.fill('#mk-center','N4-96')
+        await pg.click('#mk-apply')
+        assert await pg.evaluate('GHKnowledge.level(-160,70)===1')
+        pt=await pg.evaluate("stageToScreen(partyStagePos())")
+        for mode in [2,0,3]:
+            await pg.select_option('#mk-pick',str(mode))
+            await pg.mouse.click(pt['x'],pt['y'])
+            assert await pg.evaluate('GHKnowledge.level(-160,70)')==mode
+        await pg.wait_for_function("Object.keys(books).some(k=>k.endsWith('/user/books/two') && JSON.parse(books[k].book).cells['-160,70']?.[0]===3)")
+        await pg.wait_for_selector('#mk-known-paths',state='attached')
+        await pg.click("#mk-panel details:last-of-type summary")
+        region=await pg.evaluate("getRegion(54,49)")
+        await pg.select_option('#mk-region',region)
+        pg.once('dialog',lambda d:d.accept())
+        await pg.click('#mk-reveal')
+        assert await pg.evaluate("GHKnowledge.level(-158,68)===2")
+        pg.once('dialog',lambda d:d.dismiss())
+        await pg.click('#mk-reset')
+        assert await pg.evaluate("GHKnowledge.level(-160,70)===3")
+        pg.once('dialog',lambda d:d.accept())
+        await pg.click('#mk-reset')
+        assert await pg.evaluate("GHKnowledge.level(-160,70)===0 && GHKnowledge.level(-158,68)===0")
+        await pg.wait_for_function("Object.keys(books).some(k=>k.endsWith('/user/books/two') && !Object.keys(JSON.parse(books[k].book).cells).length)")
+        await pg.click('#mk-close')
+        assert await pg.evaluate("activePcId()==='one' && GHKnowledge.level(-160,70)===2 && GHMapHost.partySubKey()==='-160,70'")
+        await pg.evaluate("""()=>{
+          GHKnowledge.observe([{Q:-156,R:60}],{year:570,monthIdx:1,day:3});
+          GHKnowledge.observe([{Q:-156,R:60}],{year:570,monthIdx:1,day:4});
+        }""")
+        await pg.wait_for_function("Object.keys(books).some(k=>k.endsWith('/gm/books/one') && JSON.parse(books[k].book).cells['-156,60']?.[2])")
+        await pg.evaluate("localStorage.removeItem('gh-is-gm')")
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        assert await pg.evaluate("GHKnowledge.facts({Q:-156,R:60}).includes(' 3, 570 CY')")
+        await pg.goto(url.replace('campaign=A','campaign=B'),wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        assert await pg.evaluate("GHKnowledge.level(-156,60)===0 && GHKnowledge.level(-100,10)===0")
         return errs
     finally:
         await b.close()

@@ -63,9 +63,12 @@ const ADNDWhere = (function () {
     return null;
   }
   function read2(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
-  function setScene(id, scene, pos, cp) {
+  function setScene(id, scene, pos, cp, entrance) {
     if (id == null) return null;
-    return write(cp === undefined ? camp() : cp, String(id), Object.assign({ kind: 'scene', scene }, pos ? { fx: pos.fx, fy: pos.fy, level: pos.level || 0 } : {}));
+    const campaignId=cp === undefined ? camp() : cp;
+    const last=read(key(campaignId,id));
+    const origin=entrance || (last?.kind==='scene' && last.scene===scene && last.entrance);
+    return write(campaignId, String(id), Object.assign({ kind: 'scene', scene }, origin ? {entrance:origin} : {}, pos ? { fx: pos.fx, fy: pos.fy, level: pos.level || 0 } : {}));
   }
   function setWorld(id, col, row, hex, cp, sub) {
     if (id == null) return null;

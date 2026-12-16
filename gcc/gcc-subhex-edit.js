@@ -562,6 +562,11 @@
   function showCard(c){
     closeCard();
     const sub = subAt(c.Q, c.R), ov = SD().peekOverride(c.Q, c.R) || {};
+    const owner=SD().ownerOf(c.Q,c.R);
+    const anchor=owner && typeof defaultPartySub==='function' && defaultPartySub(owner.col,owner.row);
+    const landmark=anchor && same(anchor,c) && window.GCCLandmarks?.getByHex(owner.col,owner.row);
+    const original=typeof nativeSite==='function' && nativeSite(c.Q,c.R);
+    const source=original || landmark;
     const paths = SP().pathsAtCell(c.Q, c.R).map(id => SP().getPath(typeof id === 'string' ? id : id.id)).filter(Boolean).map(p => p.name);
     const reg = sub.regionId && SD().getRegion(sub.regionId), lake = sub.lakeId && SD().getLake(sub.lakeId);
     const rows = [['Terrain', label(sub.terrain) + (ov.terrain ? ' (set by you)' : sub.source === 'canonical' ? ' (scanned)' : ' (generated)')]];
@@ -577,7 +582,17 @@
       <label class="hs-field">Kind<select data-hs-fkind>${(SD().FEATURE_KINDS || []).map(k => `<option value="${k}" ${sub.feature.kind === k ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></label>
       <label class="hs-field">Feature name<input type="text" data-hs-fnm value="${esc(sub.feature.name || '')}" placeholder="Shown on the map"></label>
       <label class="hs-field">Feature notes<textarea rows="2" data-hs-fnotes>${esc(sub.feature.notes || '')}</textarea></label>
+      <div class="hs-lbl">Public site details</div>
+      <label class="hs-field">Description<textarea rows="3" maxlength="600" data-site="description">${esc(sub.feature.description)}</textarea></label>
+      <label class="hs-field">Population<input maxlength="32" data-site="population" value="${esc(sub.feature.population)}"></label>
+      <label class="hs-field">Services<input maxlength="240" data-site="services" placeholder="Inn, stables, temple" value="${esc(sub.feature.services)}"></label>
+      <label class="hs-field">Game scene<select data-site="sceneId">
+        <option value="">${typeof nativeSite==='function' && nativeSite(c.Q,c.R) ? 'Use original entrance' : 'Map only'}</option>
+        ${Object.entries(window.ADNDLocations?.scenes(typeof ADNDWhere==='undefined'?null:ADNDWhere.camp()) || {}).map(([id,s])=>`<option value="${esc(id)}" ${id===sub.feature.sceneId?'selected':''}>${esc(s.name)}</option>`).join('')}
+      </select></label>
+      <div class="hs-note">Links to the existing scene. Leaving returns you here.</div>
       <button type="button" class="hs-btn hs-danger hs-wide" data-hs-fgone>Remove feature</button>` : ''}
+      ${!sub.feature && source ? `<button type="button" class="hs-btn hs-wide" data-add-site>Add details for ${esc(source.name)}</button>` : ''}
       <label class="hs-field">Map label<input type="text" placeholder="Shown on empty cells" data-hs-cname value="${esc(ov.name || '')}"></label>
       <label class="hs-field">GM notes<textarea rows="2" data-hs-cnotes>${esc(ov.notes || '')}</textarea></label>`;
     const detail=document.getElementById('he-detail');
@@ -589,6 +604,13 @@
     if (S.tab==='labels') d.querySelector('[data-hs-cname]').focus({preventScroll:true});
     drawOverlay();
     const setF = patch => { const cur = (SD().peekOverride(c.Q, c.R) || {}).feature || sub.feature; const f = Object.assign({}, cur, patch); for (const k of ['name', 'notes']) if (!f[k]) delete f[k]; label2('Edit feature'); SD().setSubhexOverride(c.Q, c.R, { feature: f }); const lm = landmarkFollows(c.Q, c.R); if (lm) toast(`${lm} is here on the 30-mile map too`); };
+    d.querySelector('[data-add-site]')?.addEventListener('click',()=>{
+      const kind=source.kind || landmark?.kind;
+      label2('Add site details');
+      SD().setSubhexFeature(c.Q,c.R,{kind:SD().FEATURE_KINDS.includes(kind)?kind:'landmark',name:source.name});
+      showCard(c);
+    });
+    d.querySelectorAll('[data-site]').forEach(el=>el.onchange=()=>setF({[el.dataset.site]:el.value.trim()}));
     const fk = d.querySelector('[data-hs-fkind]'); if (fk){
       fk.onchange = e => setF({ kind: e.target.value });
       d.querySelector('[data-hs-fnm]').onchange = e => setF({ name: e.target.value.trim() });
