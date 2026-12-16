@@ -2064,3 +2064,81 @@ async def unified_geography(p):
     finally:
         await b.close()
     return errs
+
+@scenario
+async def geography_quota(p):
+    """Reproduce v1.883 quota failure, then test conversion, reload, undo, and publish."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.route('**/gcc-auth.js*',lambda route:route.fulfill(content_type='text/javascript',body="""
+          window.GCCAuth={getUser:()=>({uid:sessionStorage.role||'gm'}),onAuthChange:f=>f({uid:sessionStorage.role||'gm'})};
+          const doc=k=>({key:k,get:async()=>({exists:k==='gms/gm'||!!sessionStorage[k],data:()=>JSON.parse(sessionStorage[k])}),
+            set:async v=>sessionStorage[k]=JSON.stringify(v),delete:async()=>sessionStorage.removeItem(k)});
+          const mockDB={collection:c=>({doc:id=>doc(c+'/'+id)}),batch(){
+            const ops=[];return {set:(ref,v)=>ops.push(()=>ref.set(v)),delete:ref=>ops.push(()=>ref.delete()),
+              commit:async()=>{if(window.rejectBatch)throw Error('test rejection');for(const op of ops)await op()}};
+          }};
+          window.firebase={apps:[{}],firestore:()=>mockDB};
+        """))
+        async def load():
+            await pg.goto('http://game.local/greyhawk-map.html',wait_until='domcontentloaded')
+            await pg.wait_for_function("GCCMapLayers.getStatus().isGM && GCCPublish.isGM()",timeout=12000)
+        await load()
+        await pg.wait_for_function('GCCMapLayers.geographyReady()')
+        pg.on('dialog',lambda dialog:dialog.accept())
+        full=await pg.evaluate("""()=>{
+          const S=GCCSubhexPaths,p=S.createPath('trail','Keep this path');
+          p.notes='a'.repeat(65000); S.appendCell(p.id,-160,70);S.appendCell(p.id,-159,69);
+          sessionStorage.original=JSON.stringify(S.exportPaths());
+          let size=0;
+          for(let step=1024*1024;step>=1024;step/=2){
+            for(;;){try{localStorage.setItem('quota-test','x'.repeat(size+step));size+=step}catch(e){break}}
+          }
+          localStorage.setItem('quota-test','x'.repeat(size-4096));
+          try{localStorage.setItem('gcc-geography-before',sessionStorage.original);return false}
+          catch(e){return e.name==='QuotaExceededError'}
+        }""")
+        assert full
+        await pg.evaluate("gmMenuAction('geo-review')")
+        await pg.click('#geo-review button:has-text("Download backup")')
+        await pg.click('#geo-review button:has-text("Convert locally")')
+        await pg.wait_for_function("GCCGeography.active && !document.querySelector('#geo-review')",timeout=30000)
+        await pg.evaluate("GCCGeography.flush()")
+        await load()
+        await pg.wait_for_function("GCCMapLayers.geographyReady()")
+        assert await pg.evaluate("GCCGeography.active && GCCSubhexPaths.listPaths().length>250")
+        await pg.evaluate("GCCGeography.rollback()")
+        assert await pg.evaluate("!GCCGeography.active && sessionStorage.original===JSON.stringify(GCCSubhexPaths.exportPaths())")
+        r=await pg.evaluate("""async()=>{
+          const G=GCCGeography,S=GCCSubhexPaths;
+          await G.apply(G.preview());
+          const old=S.findByKindName('trail','Keep this path');
+          S.renamePath(old.id,'Retained');
+          await G.flush();
+          const res=await GCCMapLayers.publish();
+          return [res.ok,res.reason||'',localStorage.getItem('quota-test').length>1000000];
+        }""")
+        assert r==[True,'',True],r
+        await load()
+        await pg.wait_for_function("GCCMapLayers.geographyReady()")
+        assert await pg.evaluate("GCCSubhexPaths.findByKindName('trail','Retained').notes.length===65000")
+        # Emulate the previous version's local-only converted map in a clean database.
+        await pg.evaluate("""()=>{
+          localStorage.removeItem('quota-test');
+          localStorage.setItem('gcc-subhex-paths',JSON.stringify(GCCSubhexPaths.exportPaths()));
+          localStorage.setItem('gcc-geography-mode','1');
+        }""")
+        await pg.goto('http://game.local/tests/empty.html')
+        await pg.evaluate("""()=>new Promise((resolve,reject)=>{
+          const req=indexedDB.deleteDatabase('gcc-geography');
+          req.onsuccess=()=>resolve(true);req.onerror=()=>reject(req.error);
+        })""")
+        await load()
+        await pg.wait_for_function('GCCMapLayers.geographyReady()')
+        await pg.evaluate("localStorage.removeItem('gcc-subhex-paths')")
+        await load()
+        await pg.wait_for_function('GCCMapLayers.geographyReady()')
+        assert await pg.evaluate("GCCGeography.active && GCCSubhexPaths.findByKindName('trail','Retained').notes.length===65000")
+    finally:
+        await b.close()
+    return errs

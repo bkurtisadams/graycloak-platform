@@ -152,8 +152,11 @@
     if (raw) PATHS = JSON.parse(raw) || {};
   } catch(e){ PATHS = {}; }
 
+  function persistPaths(){
+    if(!window.GCCGeography?.persist(PATHS,[..._tombs])) localStorage.setItem(LS_KEY,JSON.stringify(PATHS));
+  }
   function save(){
-    try { localStorage.setItem(LS_KEY, JSON.stringify(PATHS)); } catch(e){}
+    persistPaths();
     _rebuildPathIndexes();
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed')); } catch(e){}
     _emitDirtyChange();
@@ -229,7 +232,7 @@
       v._publishedAt = ts;
     }
     _saveTombs();
-    try { localStorage.setItem(LS_KEY, JSON.stringify(PATHS)); } catch(e){}
+    if(!window.GCCGeography?.active) persistPaths();
     _emitDirtyChange();
   }
 
@@ -250,7 +253,7 @@
     for (const id of ids){
       if (!_tombs.has(id) || PATHS[pathDocId(id)]) PATHS[pathDocId(id)] = docs[id];
     }
-    localStorage.setItem(LS_KEY, JSON.stringify(PATHS));
+    persistPaths();
     _rebuildPathIndexes();
     _undoResync();
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
@@ -393,7 +396,8 @@
     // Legacy and player bundles omit _publishedAt. An unstamped clean
     // path may still have a cloud document. A new unsent path does not.
     if (PATHS[docId]._publishedAt || !PATHS[docId]._dirtyAt || PATHS[docId]._fromBundle) {
-      _tombs.add(localId); _saveTombs();
+      _tombs.add(localId);
+      if(!window.GCCGeography?.active) _saveTombs();
     }
     delete PATHS[docId];
     save();
@@ -401,7 +405,7 @@
   }
   const TOMB_KEY = 'gcc-subhex-paths-tombstones';
   const _tombs = new Set((() => { try { return JSON.parse(localStorage.getItem(TOMB_KEY) || '[]'); } catch (e) { return []; } })());
-  function _saveTombs(){ try { localStorage.setItem(TOMB_KEY, JSON.stringify([..._tombs])); } catch (e) {} _emitDirtyChange(); }
+  function _saveTombs(){ if(window.GCCGeography?.active){ persistPaths(); _emitDirtyChange(); return; } try { localStorage.setItem(TOMB_KEY, JSON.stringify([..._tombs])); } catch (e) {} _emitDirtyChange(); }
   function getTombstones(){ return [..._tombs].filter(id => !PATHS[pathDocId(id)]); }
   function clearTombstones(ids){ (ids || []).forEach(id => _tombs.delete(id)); _saveTombs(); }
 
@@ -1087,11 +1091,15 @@
     for(const [key,p] of Object.entries(PATHS)){
       if(p._dirtyAt || p._publishedAt>version || (!p._publishedAt && !p._fromBundle && !next[key] && !localStorage.getItem('gcc-subhex-bundle-version'))) next[key]=p;
     }
-    replaceAllFromBundle(next);
+    return replaceAllFromBundle(next);
   }
   function replaceAllFromBundle(paths){
+    if(!window.GCCGeography?.persist(paths,[..._tombs])) localStorage.setItem(LS_KEY,JSON.stringify(paths));
+    return install(paths);
+  }
+  function install(paths,tombs){
+    if(tombs){_tombs.clear();for(const id of tombs)_tombs.add(id)}
     PATHS = paths && typeof paths === 'object' ? paths : {};
-    localStorage.setItem(LS_KEY, JSON.stringify(PATHS));
     _rebuildPathIndexes();
     _undoResync();
     try { window.dispatchEvent(new CustomEvent('gcc-subhex-changed', { detail: { reason: 'cloud-pull' } })); } catch(_){}
@@ -1100,7 +1108,7 @@
 
   _undoResync();
   window.GCCSubhexPaths = {
-    replaceAllFromBundle, reconcilePublishedPaths, getTombstones, clearTombstones,
+    install, replaceAllFromBundle, reconcilePublishedPaths, getTombstones, clearTombstones,
     PATH_KINDS, RIVER_TIERS, SCHEMA_VERSION,
     pathDocId, parsePathDocId,
     listPaths, setWorldLinks, pathsInParent, getPath, findByKindName, createPath, renamePath, deletePath,
@@ -1114,4 +1122,7 @@
     getDirty, getDirtyCount, markPublished,
     applyPathsFromCloud,
   };
+  const api=window.GCCSubhexPaths;
+  api.ready=window.GCCGeography?.restore(api) || Promise.resolve();
+  api.ready.catch(e=>console.error('Cannot restore local map',e));
 })();

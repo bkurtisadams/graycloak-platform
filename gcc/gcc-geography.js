@@ -3,6 +3,74 @@
 window.GCCGeography=(()=>{
   const MODE='gcc-geography-mode', STAGE='gcc-geography-stage', BACK='gcc-geography-before';
   let active=localStorage.getItem(MODE)==='1';
+  // Keep the snapshot and working copy in separate IndexedDB records.
+  // A transaction completes only after the browser commits every record.
+  let dbPromise, stage=localStorage.getItem(STAGE), pending=Promise.resolve(), storageError=null;
+  function database(){
+    if(!dbPromise) dbPromise=new Promise((resolve,reject)=>{
+      const req=indexedDB.open('gcc-geography',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore('map');
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error);
+    });
+    return dbPromise;
+  }
+  async function access(keys,changes){
+    const db=await database();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('map',changes?'readwrite':'readonly'), store=tx.objectStore('map');
+      const result={};
+      tx.oncomplete=()=>resolve(result);
+      tx.onabort=()=>reject(tx.error||Error('Map storage transaction aborted.'));
+      try{
+        for(const k of keys){
+          const req=store.get(k);
+          req.onsuccess=()=>{result[k]=req.result};
+        }
+        for(const [k,v] of Object.entries(changes||{})){
+          if(v===null) store.delete(k); else store.put(v,k);
+        }
+      }catch(e){tx.abort();reject(e)}
+    });
+  }
+  function write(records){
+    const next=pending.then(()=>access([],records));
+    pending=next.then(()=>{storageError=null},e=>{
+      storageError=e;
+      console.error('Map save failed',e);
+      window.dispatchEvent(new CustomEvent('gcc-storage-error',{detail:{key:'gcc-geography',error:e.name,message:e.message}}));
+    });
+    return next;
+  }
+  async function flush(){
+    await pending;
+    if(storageError) throw storageError;
+  }
+  function persist(paths,tombs){
+    if(!active) return false;
+    write({paths:JSON.stringify(paths),tombs});
+    return true;
+  }
+  async function restore(S){
+    const saved=await access(['paths','stage','tombs']);
+    if(!saved.paths){
+      // Upgrade an already-converted v1.883 workspace without touching
+      // its originals until IndexedDB has committed the complete copy.
+      if(active){
+        await write({paths:JSON.stringify(S.exportPaths()),tombs:S.getTombstones(),
+          backup:localStorage.getItem(BACK),stage});
+      }
+      return;
+    }
+    stage=saved.stage||null;
+    active=true;
+    S.install(JSON.parse(saved.paths),saved.tombs||[]);
+    window.GCCPaths?.rebuild();
+  }
+  // Cache flags are optional. The durable data is committed first.
+  function hint(key,value){
+    try{localStorage.setItem(key,value)}catch(e){if(e.name!=='QuotaExceededError')throw e}
+  }
   function newId(){
     return 'geo-'+Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('');
   }
@@ -11,7 +79,7 @@ window.GCCGeography=(()=>{
   const crossing=k=>['bridge','footbridge','ferry','ford'].includes(k);
   function activate(){
     if(window.GCCHexEdit?.isActive()) GCCHexEdit.exit();
-    localStorage.setItem(MODE,'1');
+    hint(MODE,'1');
     active=true;
     window.GCCPaths?.rebuild();
   }
@@ -118,7 +186,7 @@ window.GCCGeography=(()=>{
   }
   async function apply(plan){
     requireGM();
-    if(active||plan.errors.length) throw Error('Resolve the preview warnings first.');
+    if(active||stage||plan.errors.length) throw Error('Resolve the preview warnings first.');
     await GCCSubhexData.ready();
     await window.GCCSubhexStore?.flush();
     if(JSON.stringify(plan.before)!==JSON.stringify(snapshot())) throw Error('Map changed. Preview again.');
@@ -126,11 +194,11 @@ window.GCCGeography=(()=>{
     // Reserve recovery space before the first write. Keep original paths and
     // only the cell overrides touched by the conversion. Never reset terrain.
     const marks=plan.marks.filter(m=>!m.existing);
-    const recovery={paths:plan.before.paths,cells:marks.map(({Q,R})=>({Q,R,raw:D.peekOverride(Q,R)||null}))};
-    localStorage.setItem(BACK,JSON.stringify(recovery));
-    localStorage.setItem(STAGE,'local');
+    const recovery={paths:plan.before.paths,tombs:plan.before.tombs,cells:marks.map(({Q,R})=>({Q,R,raw:D.peekOverride(Q,R)||null}))};
+    await write({backup:JSON.stringify(recovery),paths:JSON.stringify(plan.paths),stage:'local',tombs:plan.before.tombs});
+    stage='local';
     try{
-      S.replaceAllFromBundle(plan.paths);
+      S.install(plan.paths,plan.before.tombs);
       activate();
       for(const m of marks) D.setSubhexOverride(m.Q,m.R,{feature:m.feature},{deferSave:true});
       if(marks.length) await D.flushOverrides();
@@ -140,21 +208,32 @@ window.GCCGeography=(()=>{
   }
   async function rollback(){
     requireGM();
-    if(localStorage.getItem(STAGE)!=='local') throw Error('Only unpublished conversions can be reversed here.');
-    const b=JSON.parse(localStorage.getItem(BACK));
+    if(stage!=='local') throw Error('Only unpublished conversions can be reversed here.');
+    await flush();
+    const b=JSON.parse((await access(['backup'])).backup||localStorage.getItem(BACK));
     if(!b) throw Error('Local backup unavailable.');
-    GCCSubhexPaths.replaceAllFromBundle(b.paths);
+    // The original localStorage paths are left intact until publication.
+    const legacy=localStorage.getItem('gcc-subhex-paths')||'{}';
+    if(legacy!==JSON.stringify(b.paths))localStorage.setItem('gcc-subhex-paths',JSON.stringify(b.paths));
     for(const c of b.cells) GCCSubhexData.restoreOverride(c.Q,c.R,c.raw);
     if(b.cells.length) await GCCSubhexData.flushOverrides();
-    active=false; localStorage.removeItem(MODE); localStorage.removeItem(STAGE);localStorage.removeItem(BACK);
+    await write({backup:null,paths:null,stage:null,tombs:null});
+    stage=null; active=false;
+    GCCSubhexPaths.install(b.paths,b.tombs||JSON.parse(localStorage.getItem('gcc-subhex-paths-tombstones')||'[]'));
+    localStorage.removeItem(MODE); localStorage.removeItem(STAGE);localStorage.removeItem(BACK);
     GCCPaths.rebuild();GCCMapLayers.clearMigrationHistory();
     window.dispatchEvent(new CustomEvent('gcc-subhex-changed'));
   }
-  function publishing(){
-    if(localStorage.getItem(STAGE)==='local') localStorage.setItem(STAGE,'sending');
+  async function publishing(){
+    await flush();
+    if(stage==='local'){await write({stage:'sending'});stage='sending'}
   }
-  function published(){
+  async function published(){
+    await flush();
+    await write({backup:null,stage:null});
+    stage=null;
     localStorage.removeItem(STAGE);localStorage.removeItem(BACK);
+    localStorage.removeItem('gcc-subhex-paths');
   }
   function download(data,name){
     const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
@@ -169,14 +248,14 @@ window.GCCGeography=(()=>{
     const body=box.querySelector('section'),status=box.querySelector('p');
     function button(label,action){
       const b=document.createElement('button');b.textContent=label;body.append(b);
-      b.onclick=async()=>{try{b.disabled=true;await action()}catch(e){status.textContent=e.message}finally{b.disabled=false}};
+      b.onclick=async()=>{try{b.disabled=true;await action()}catch(e){status.textContent=e.name==="QuotaExceededError"?"Browser storage is full. Keep your backup and leave site data intact.":e.message}finally{b.disabled=false}};
       return b;
     }
     try{
       requireGM();
       await GCCSubhexData.ready(); await window.GCCSubhexStore?.flush();
-      if(active || localStorage.getItem(STAGE)){
-        const pending=localStorage.getItem(STAGE);
+      if(active || stage){
+        const pending=stage;
         status.textContent=pending?'Local conversion · Open Edit map and Publish when ready.':'Unified geography is active. Edit paths at 3 miles.';
         if(pending==='local') button('Undo local conversion',async()=>{
           if(confirm('Restore pre-conversion paths and crossing cells? Later path edits will be lost.')){await rollback();box.close()}
@@ -207,7 +286,7 @@ window.GCCGeography=(()=>{
         await apply(plan);box.close();showToast('Converted locally. Review before publishing.');
       });
       convert.disabled=true;
-    }catch(e){status.textContent=e.message}
+    }catch(e){status.textContent=e.name==="QuotaExceededError"?"Browser storage is full. Keep your backup and leave site data intact.":e.message}
   }
-  return {newId,get active(){return active},activate,preview,apply,rollback,lines,overview,open,publishing,published};
+  return {restore,persist,flush,newId,get active(){return active},activate,preview,apply,rollback,lines,overview,open,publishing,published};
 })();

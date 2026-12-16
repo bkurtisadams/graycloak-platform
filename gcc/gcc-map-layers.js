@@ -182,7 +182,7 @@
   window.addEventListener('gcc-subhex-changed', e => {
     const r = e.detail && e.detail.reason;
     if (r === 'cloud-pull' || r === 'idb-hydrate' || lsGet(SUBHEX_STALE) === '1') return;
-    lsSet(SUBHEX_STALE, '1'); emit();
+    try {lsSet(SUBHEX_STALE, '1')}catch(e){if(e.name!=='QuotaExceededError')throw e} emit();
   });
   window.addEventListener('gcc-subhex-dirty-changed', refreshSubhexDirty);
   window.addEventListener('gcc-subhex-changed', refreshSubhexDirty);
@@ -332,6 +332,7 @@
     const SD = window.GCCSubhexData, SP = window.GCCSubhexPaths;
     if (!SD || !SP || !SD.exportOverrides) return { ok: false, reason: 'Subhex data is not loaded on this page.' };
     if (window.GCCSubhexStore && GCCSubhexStore.ready) { try { await GCCSubhexStore.ready(); } catch (e) {} }
+    await window.GCCGeography?.flush();
     if (SP.getDirtyCount()) return {ok:false,reason:'Unpublished path changes remain. Publish again before updating the player copy.'};
     const data = { v: 1, unified: !!window.GCCGeography?.active, overrides: stripStamps(SD.exportOverrides()), paths: stripStamps(SP.exportPaths()),
       lakes: stripStamps(SD.exportLakes()), regions: stripStamps(SD.exportRegions()) };
@@ -350,7 +351,7 @@
     for (let i = 0; i < parts; i++) await col.doc(`v${version}-${i}`).set({ s: json.slice(i * CHUNK, (i + 1) * CHUNK), i, version });
     const meta = { version, unified:data.unified, parts, counts, size: json.length, updatedAt: version, uid };
     await col.doc('meta').set(meta);
-    if(data.unified) GCCGeography.published();
+    if(data.unified) await GCCGeography.published();
     if (prev && prev.version && prev.parts) for (let i = 0; i < prev.parts; i++) { try { await col.doc(`v${prev.version}-${i}`).delete(); } catch (e) {} }
     bundleMeta = meta; lsSet(GM_PATH_VER,String(version)); lsSet(SUBHEX_VER, String(version)); lsRemove(SUBHEX_STALE); emit();
     return { ok: true, parts, size: json.length, counts };
@@ -373,6 +374,7 @@
     }
     const data = JSON.parse(docs.map(s => s.data().s).join(''));
     await SD.ready?.();
+    if(data.unified) window.GCCGeography?.activate();
     if(gm){
       // A fresh GM must also receive the 3-mile crossing features.
       // Preserve occupied and pending cells in existing GM workspaces.
@@ -388,14 +390,14 @@
       // Keep the editor's unpublished paths and pending removals, but reconcile
       // clean paths deleted on a different computer. Other GM layers use Pull.
       SP.reconcilePublishedPaths(data.paths || {},M.version);
-      if(data.unified) window.GCCGeography?.activate();
+      await window.GCCGeography?.flush();
       lsSet(GM_PATH_VER,String(M.version));
       return;
     }
     if (window.GCCSubhexStore && GCCSubhexStore.ready) { try { await GCCSubhexStore.ready(); } catch (e) {} }
     SP.replaceAllFromBundle(data.paths || {});
     await SD.replaceAllFromBundle({ overrides: data.overrides, lakes: data.lakes, regions: data.regions });
-    if(data.unified) window.GCCGeography?.activate();
+    await window.GCCGeography?.flush();
     lsSet(SUBHEX_VER, String(M.version));
     console.log(`[map-layers] loaded the published subhex copy: ${M.counts ? M.counts.cells : '?'} cells, ${M.counts ? M.counts.paths : '?'} paths`);
     try { if (typeof window.rebuildPathOverlay === 'function') window.rebuildPathOverlay(); } catch (e) {}
@@ -434,6 +436,7 @@
     });
   }
   async function connect(d){
+    await window.GCCSubhexPaths?.ready;
     geographyReady=false;
     let reload = false, complete=true;
     try {
