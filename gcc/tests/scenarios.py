@@ -2417,3 +2417,42 @@ async def hommlet_village_card(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def hommlet_road_junction(p):
+    """An unnamed village at the junction in Maxwell's screenshot, beside a separate ruin."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        await pg.evaluate("""()=>{
+          const D=GCCSubhexData,S=GCCSubhexPaths;
+          D.setSubhexFeature(-158,68,{kind:'village'});
+          D.setSubhexFeature(-157,67,{kind:'ruin',name:'Moathouse'});
+          for(const [name,q,r] of [['Narwell to Hommlet',-157,68],['Hommlet to Verbobonc',-158,69],['Hommlet to Enstad',-159,68]]){
+            const road=S.createPath('road',name);
+            S.appendCell(road.id,q,r); S.appendCell(road.id,-158,68);
+            if(name==='Narwell to Hommlet' && siteAtCell(-158,68)) throw Error('One road cannot identify a village');
+          }
+          GCCFog.revealSubhex(-157,67);
+          GHMapHost.setScale('local',true); centreOnParty();
+        }""")
+        await pg.wait_for_function('subhexShown')
+        await pg.click('#party-name')
+        card=await pg.inner_text('#reach-card')
+        assert 'Enter Hommlet' in card and 'Moathouse' not in card,card
+        await pg.click('#reach-card details summary')
+        assert '3-mile cell -158,68' in await pg.inner_text('#reach-card details')
+        assert 'Scene hommlet' in await pg.inner_text('#reach-card details')
+        assert await pg.evaluate("siteAtCell(-157,67)?.scene==='moathouse' && !siteAtCell(-160,70)")
+        await pg.click('#reach-card [data-rc=enter]')
+        await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.wait_for_function("CUR?.characterName==='Maxwell' && SC==='hommlet'")
+        await pg.evaluate("()=>{savePos();toWorldMap(null,'Leave')}")
+        await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
+        await pg.wait_for_function("window.GHMapHost && GHMapHost.partySubKey()==='-158,68'")
+        return errs
+    finally:
+        await b.close()

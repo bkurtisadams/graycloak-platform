@@ -2755,7 +2755,11 @@ function refreshGeography(){
   subhexTravelInvalidate();
   if (subhexShown || subhexWanted()) scheduleSubhexLayer();
   clearTimeout(subhexRedrawTimer);
-  subhexRedrawTimer = setTimeout(() => { rebuildLandmarkOverlay(); rebuildPathOverlay(); }, 120);
+  subhexRedrawTimer = setTimeout(() => {
+    rebuildLandmarkOverlay(); rebuildPathOverlay();
+    refreshPartyTag();
+    if (partyCardOn) drawSubhexDest();
+  }, 120);
 }
 window.addEventListener('gcc-subhex-changed', refreshGeography);
 // Undo / redo, Publish and Discard draft reload the stores (gcc-map-layers.js): redraw what they feed.
@@ -3206,6 +3210,13 @@ function renderPartyCard(card){
   h += '<button type="button" data-rc="wild">Wilderness &amp; field book</button>';
   h += `<button type="button" data-rc="centre">Centre on party</button><button type="button" class="rc-hex" data-rc="hex">Hex details</button>`;
   card.classList.toggle('rc-wide', !!info);
+  if (p && !j && !pj){
+    const feature = SD.getCellFeature(p.Q,p.R);
+    const site = siteAtCell(p.Q,p.R);
+    const details = [hexIdStr(col,row), '3-mile cell '+p.Q+','+p.R,
+      feature?.kind, feature?.name, feature?.landmarkId, site ? 'Scene '+site.scene : 'No scene linked'];
+    h += '<details class="rc-sub"><summary>Map location</summary><div style="user-select:text">'+rcEsc(details.filter(Boolean).join(' · '))+'</div></details>';
+  }
   card.innerHTML = h;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   { const kp = card.querySelector('[data-rc-keep]'); if (kp) kp.onchange = () => { saveTravelPref('gh-continuous',kp.checked); }; }
@@ -3591,23 +3602,44 @@ function settlementEntrance(st,SD){
   const lm = window.GCCLandmarks?.getByName(st.name);
   const id = lm?.id || st.hex;
   const pin = SD.findCellPinnedToLandmark(id);
-  if (pin) return pin;
   const h = darleneToInternal(id);
   if (!h) return null;
   const centre = SD.parentSvgCenter(h.col,h.row);
   const sym = lm?.symbolPixel;
   const anchor = Number.isFinite(sym?.mx) && Number.isFinite(sym?.my)
     ? SD.svgToAxial(sym.mx,sym.my) : SD.svgToAxial(centre.x,centre.y);
+  const name = st.name.trim().toLowerCase();
+  const junctions = [];
   let nearest = null, best = Infinity;
   for (const o of SD.allAuthored()){
     const f = o.feature;
     if (f?.sceneId && f.sceneId !== st.scene) continue;
-    if (f?.kind && !['village','town','city'].includes(f.kind)) continue;
-    if ((f?.name || o.name || '').trim().toLowerCase() !== st.name.toLowerCase()) continue;
     const d = GCCSubhexTravel.dist(anchor,o);
-    if (d <= 10 && d < best){ nearest = {Q:o.Q,R:o.R}; best = d; }
+    if (d > 10) continue;
+    const label = (f?.name || o.name || '').trim().toLowerCase();
+    if (label === name && (!f?.kind || ['village','town','city','landmark'].includes(f.kind))){
+      if (d < best){ nearest = {Q:o.Q,R:o.R}; best = d; }
+      continue;
+    }
+    // Legacy unnamed villages: require independent roads naming the same
+    // destination. A single passing road, an empty cell or a ruin cannot qualify.
+    if (label || f?.kind !== 'village' || f.sceneId || f.landmarkId) continue;
+    const destinations = new Set();
+    for (const path of window.GCCSubhexPaths?.pathsAtCell(o.Q,o.R) || []){
+      if (path.kind !== 'road' && path.kind !== 'trail') continue;
+      const ends = String(path.name || '').toLowerCase().trim().replace(/\s+(road|trail)$/, '').split(/\s+to\s+|\s*[–—]\s*/);
+      if (ends.length === 2 && ends.includes(name)){
+        const other = ends.find(x=>x && x!==name);
+        if (other) destinations.add(other);
+      }
+    }
+    if (destinations.size >= 2) junctions.push({Q:o.Q,R:o.R});
   }
-  return nearest || anchor;
+  // A pin is authoritative unless it points at a different named feature.
+  const pinned = pin && SD.getCellFeature(pin.Q,pin.R);
+  if (pin && (!pinned?.sceneId || pinned.sceneId===st.scene) &&
+      (!pinned?.name || pinned.name.trim().toLowerCase()===name)) return pin;
+  return nearest || (junctions.length===1 ? junctions[0] : anchor);
 }
 function siteCell(st){
   if (siteCells.has(st.scene)) return siteCells.get(st.scene);
@@ -3674,7 +3706,7 @@ function planSite(c){
 }
 // One overview hex can contain several distinct entrances.
 function nearbySites(card,c){
-  if(!c || journeyBusy() || !onFoot()) return;
+  if(!c || subhexShown || subhexWanted() || journeyBusy() || !onFoot()) return;
   const D=GCCSubhexData, owner=D.ownerOf(c.Q,c.R);
   if(!owner) return;
   const cells=[defaultPartySub(owner.col,owner.row),...GH_SITES.map(siteCell),
@@ -3684,7 +3716,6 @@ function nearbySites(card,c){
   box.className='site-links';
   for(const k of cells){
     if(!k || seen.has(k.Q+','+k.R)) continue;
-    if(subhexShown && !siteAtCell(k.Q,k.R)) continue;
     const o=D.ownerOf(k.Q,k.R);
     if(o?.col!==owner.col || o.row!==owner.row || !siteFacts(k)) continue;
     seen.add(k.Q+','+k.R);
@@ -3693,7 +3724,7 @@ function nearbySites(card,c){
     b.onclick=()=>planSite(k);
     box.append(b);
   }
-  if(box.children.length){ box.prepend('Also in this hex');card.append(box); }
+  if(box.children.length){ box.prepend('Travel within this 30-mile hex');card.append(box); }
 }
 function partySiteKey(){ return ADNDWhere.scoped('gh-party-site'); }
 // A character's own clock (the game's gcc-clock-<id>), in minutes; a march by a character in no party moves it on.
