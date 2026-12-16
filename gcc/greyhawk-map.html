@@ -112,6 +112,7 @@
   body.subhex-on:not(.wm-scan) .local-replacement { display:none; }
   .landmark-mark  { filter: drop-shadow(0 0 2px rgba(0,0,0,.5)); }
   body.he-editing .landmark-mark.landmark-override { fill:#44ffbb; stroke:#aaffdd; filter: drop-shadow(0 0 3px rgba(68,255,187,.7)); }
+  body:not(.he-editing):not(.mk-preview):not(.img-aligning) #hex-svg [data-map-place] { pointer-events:bounding-box; cursor:pointer; }
   .landmark-label { font-family:'Cinzel',serif; font-size:4.5px; font-weight:600;
                     fill:#2a1a08; stroke:#f4e4b8; stroke-width:0.3;
                     paint-order:stroke; text-anchor:middle;
@@ -2793,7 +2794,7 @@ function syncSubhexButton(){
   if (b){ b.textContent = '⬡ Subhex: ' + ({ auto: 'Auto', on: 'On', off: 'Off' })[subhexMode]; b.classList.toggle('active', subhexMode === 'on'); }
 }
 function scheduleSubhexLayer(){ clearTimeout(subhexTimer); subhexTimer = setTimeout(buildSubhexLayer, 140); }
-function subhexLabel(g, x, y, R, text, occupied){
+function subhexLabel(g, x, y, R, text, occupied,key){
   const ns = 'http://www.w3.org/2000/svg', fs = Math.min(17/state.zoom, Math.max(R*.42,12/state.zoom)), tx = document.createElementNS(ns, 'text');
   tx.setAttribute('x', x.toFixed(2)); tx.setAttribute('y', (y - R * .82).toFixed(2)); tx.setAttribute('text-anchor', 'middle');
   tx.setAttribute('font-family', 'Alegreya, serif'); tx.setAttribute('font-weight', '700'); tx.setAttribute('font-size', fs.toFixed(2));
@@ -2808,6 +2809,7 @@ function subhexLabel(g, x, y, R, text, occupied){
     if (occupied.some(([l,t,r,b])=>l<box[2] && r>box[0] && t<box[3] && b>box[1])) continue;
     occupied.push(box);
     tx.setAttribute('y',(cy+fs*.32).toFixed(2));
+    if (key) tx.dataset.mapPlace = key;
     g.appendChild(tx);
     break;
   }
@@ -2875,7 +2877,7 @@ function buildSubhexLayer(){
     if (sub.feature?.kind) reserve(st.x,st.y);
     if (sub.feature && sub.feature.kind && window.GCCSubhexIcons) window.GCCSubhexIcons.appendFeature(featG, sub.feature.kind, st.x, st.y, R);
     const fname = sub.feature?.name || sub.name || '';
-    if (fname && !siteKeys.has(c.Q + ',' + c.R)) names.push([st.x,st.y,fname]);
+    if (fname && !siteKeys.has(c.Q + ',' + c.R)) names.push([st.x,st.y,fname,c.Q,c.R]);
   }
   next.appendChild(GCCWorldMap.buildSubhex(art, R, { zoom: state.zoom }));
   if (veil){ const vp = document.createElementNS(ns, 'path'); vp.setAttribute('d', veil); vp.setAttribute('fill', '#efe6c6'); vp.setAttribute('fill-opacity', '.5'); next.appendChild(vp); }
@@ -2913,7 +2915,7 @@ function buildSubhexLayer(){
     const sp = mapToStage(ctr.x, ctr.y), ov = SD.peekOverride ? SD.peekOverride(k.Q, k.R) : null;
     if (!(ov && ov.feature && ov.feature.kind) && window.GCCSubhexIcons) GCCSubhexIcons.appendFeature(featG, st.kind, sp.x, sp.y, R);
     reserve(sp.x,sp.y);
-    names.unshift([sp.x,sp.y,ov?.feature?.name || st.label || st.name]);
+    names.unshift([sp.x,sp.y,ov?.feature?.name || st.label || st.name,k.Q,k.R]);
   }
   for (const mark of GHWild.markers()){
     const [Q,R0]=mark.at.split(',').map(Number);
@@ -2927,7 +2929,19 @@ function buildSubhexLayer(){
     const title=document.createElementNS(ns,'title'); title.textContent=mark.label;
     dot.appendChild(title); featG.appendChild(dot);
   }
-  for (const [x,y,name] of names) subhexLabel(featG,x,y,R,name,occupied);
+  for (const [x,y,name,q,r] of names) {
+    const key = siteAtCell(q,r) ? q+','+r : null;
+    if (key) {
+      const target = document.createElementNS('http://www.w3.org/2000/svg','circle');
+      target.setAttribute('cx',x);
+      target.setAttribute('cy',y);
+      target.setAttribute('r',R*.55);
+      target.setAttribute('fill','transparent');
+      target.dataset.mapPlace = key;
+      featG.appendChild(target);
+    }
+    subhexLabel(featG,x,y,R,name,occupied,key);
+  }
   next.appendChild(featG);
   next.appendChild(subhexHexIds(bbox));
   if (layer) layer.replaceWith(next); else insertSubhexLayer(svg, next);
@@ -3074,6 +3088,22 @@ function shareWalk(sd){
     miles:rt.miles, days:forecast.camps.length+1, byRoad:rt.cells.every(c=>c.road),
     walk:{Q,R,via,preferRoads,continuous},
     line:rt.cells.map(c=>c.Q+','+c.R).join(' ')});
+}
+// A drawn name can extend across several cells and sit beneath the hex grid.
+function activateMapPlace(e){
+  if (e.shiftKey || journeyBusy() || state.journey?.status === 'planning' || window.GHKnowledge?.preview) return false;
+  const key = document.elementsFromPoint(e.clientX,e.clientY).find(el=>el.dataset?.mapPlace)?.dataset.mapPlace;
+  if (!key) return false;
+  const [Q,R] = key.split(',').map(Number);
+  const c = {Q,R};
+  if (!activePcId()) return false;
+  const site = siteAtCell(Q,R);
+  if (!site) return false;
+  const p = partySub();
+  if (p && p.Q===c.Q && p.R===c.R) enterHere(site.scene);
+  else if (onFoot()) openDestAt(e.clientX,e.clientY,false,c);
+  else showToast('Switch to travel on foot to approach '+site.name+'.');
+  return true;
 }
 function openDestAt(cx, cy, more, exact){
   const T = subhexTravel(), p = partySub(), SD = window.GCCSubhexData;
@@ -4301,6 +4331,12 @@ function buildLandmarkOverlay(){
     label.setAttribute('class','landmark-label lk-' + (lm.kind || 'feature'));
     if (pin && (pin.feature.name || pin.name)) label.classList.add('local-replacement');
     label.textContent = lm.name;
+    // Use the pin or the same parent centre as defaultPartySub, never the offset text position.
+    if (window.GCCSubhexData) {
+      const centre = GCCSubhexData.parentSvgCenter(hit.col,hit.row);
+      const cell = pin || GCCSubhexData.svgToAxial(centre.x,centre.y);
+      if (siteAtCell(cell.Q,cell.R)) mark.dataset.mapPlace = label.dataset.mapPlace = cell.Q+','+cell.R;
+    }
     g.appendChild(label);
 
     // Water/port overlay: composes with any kind marker. isPort (narrow
@@ -7167,7 +7203,7 @@ function wireEvents(){
       if (journeyBusy()){
         if (onPartyDot(e)){ openPartyCard(); return; }
         if (!document.body.classList.contains('gh-gm')) return;
-      } else if (openDestAt(e.clientX, e.clientY, e.shiftKey)) return;
+      } else if (activateMapPlace(e) || openDestAt(e.clientX, e.clientY, e.shiftKey)) return;
     }
     const m=screenToMap(e.clientX,e.clientY);
     const hit=mapToHex(m.x,m.y);
@@ -7733,9 +7769,13 @@ function wireEvents(){
         && e.changedTouches.length === 1){
       if (!document.body.classList.contains('he-editing')){
         const t = e.changedTouches[0];
-        const m = screenToMap(t.clientX, t.clientY);
-        const hit = mapToHex(m.x, m.y);
-        if (hit) onHexClick(hit.col, hit.row,t);
+        if (mapPlayFree() && activateMapPlace(t)){
+          if (e.cancelable) e.preventDefault();
+        } else {
+          const m = screenToMap(t.clientX, t.clientY);
+          const hit = mapToHex(m.x, m.y);
+          if (hit) onHexClick(hit.col,hit.row,t);
+        }
       }
     }
     if (e.touches.length === 0){
@@ -7749,7 +7789,7 @@ function wireEvents(){
       tState.pStartX = state.panX; tState.pStartY = state.panY;
       tState.didMove = true;  // suppress tap
     }
-  }, {passive:true});
+  }, {passive:false});
 
   wrap.addEventListener('touchcancel', ()=>{
     if (tState.longPressTimer){ clearTimeout(tState.longPressTimer); tState.longPressTimer = null; }

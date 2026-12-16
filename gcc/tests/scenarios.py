@@ -2357,3 +2357,30 @@ async def map_knowledge(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def click_hommlet(p):
+    """Click the drawn name itself, including when the party is in the same world hex."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        for scale in ['world','local']:
+            await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-160,70')")
+            await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+            await pg.evaluate('GHKnowledge.ready')
+            await pg.evaluate('(s)=>{GHMapHost.setScale(s,true);centreOnParty()}',scale)
+            await pg.wait_for_timeout(800)
+            label=pg.locator('svg text:visible',has_text=re.compile('^Hommlet$')).first
+            box=await label.bounding_box()
+            x,y=box['x']+box['width']/2,box['y']+box['height']/2
+            if scale == 'world':
+                await pg.evaluate("GHMapHost.setParty(54,49,'-159,69')")
+                await pg.mouse.click(x,y)
+                assert await pg.evaluate("subhexDest?.Q===-160 && subhexDest.R===70 && partySub().Q===-159"), 'Expected a route, not immediate entry'
+                await pg.evaluate("()=>{clearSubhexDest();GHMapHost.setParty(54,49,'-160,70')}")
+            await pg.mouse.click(x,y)
+            await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded',timeout=5500)
+            await pg.wait_for_function("CUR?.characterName==='Maxwell' && SC==='hommlet'")
+        return errs
+    finally:
+        await b.close()
