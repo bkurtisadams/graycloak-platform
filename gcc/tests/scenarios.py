@@ -2050,6 +2050,18 @@ async def unified_geography(p):
           setBarScale('world'); GCCHexEdit.enter(); GCCHexEdit.chooseTool('paths');
         }""")
         await pg.wait_for_selector('[data-hs-tab=paths][aria-pressed=true]',timeout=15000)
+        await pg.wait_for_selector('#he-pane-unified.active')
+        await pg.select_option('#he-pane-unified select','river')
+        await pg.fill('#he-pane-unified input','Selintan')
+        row=pg.locator('#he-pane-unified [data-route]').first
+        ident=await row.get_attribute('data-route')
+        await row.click()
+        assert await pg.text_content('#he-sub .hs-card-title b')=='Selintan'
+        assert await pg.evaluate('GCCSubhexEdit.selectedPath()')==ident
+        await pg.click('[data-he-scale=world]')
+        await pg.wait_for_selector('#he-pane-unified.active')
+        assert await pg.input_value('#he-pane-unified input')=='Selintan'
+        await pg.click('#he-pane-unified [aria-current=true]')
         assert await pg.evaluate("subhexShown && !GHRoads.inView({minX:-1e5,minY:-1e5,maxX:1e5,maxY:1e5}).length")
         await pg.evaluate("()=>{localStorage.clear();sessionStorage.role='player'}")
         await pg.reload(wait_until='domcontentloaded')

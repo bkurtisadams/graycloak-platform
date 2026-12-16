@@ -284,11 +284,72 @@
       if (b) chooseTool(b.dataset.hsTab);
     };
   }
+  // Overview picks a canonical path. All mutations stay in the detailed editor.
+  let pathQuery='', pathKind='';
+  function worldPaths(){
+    const pane=state.panelEl.querySelector('#he-pane-unified');
+    pane.innerHTML=`<div class="up-actions">
+      <button data-create="road">+ Road</button><button data-create="trail">+ Trail</button><button data-create="river">+ River</button></div>
+      <p>Click a line or choose a path to edit at 3 miles. Changes appear at both scales.</p>
+      <div class="up-actions"><input type="search" placeholder="Find a path…" aria-label="Find a path">
+      <select aria-label="Path type"><option value="">All types</option><option value="road">Roads</option><option value="trail">Trails</option><option value="river">Rivers</option></select></div>
+      <p role="status"></p><div class="up-list"></div>`;
+    const search=pane.querySelector('input'), kind=pane.querySelector('select'), list=pane.querySelector('.up-list');
+    search.value=pathQuery;
+    kind.value=pathKind;
+    function refresh(){
+      pathQuery=search.value;
+      pathKind=kind.value;
+      const q=pathQuery.trim().toLowerCase();
+      const paths=GCCSubhexPaths.listPaths().filter(p=>(!pathKind || p.kind===pathKind) &&
+        (p.name||"").toLowerCase().includes(q));
+      pane.querySelector('[role=status]').textContent=paths.length ? paths.length+' matching · world map' : 'No matches. Try another name or type.';
+      list.replaceChildren();
+      for(const p of paths){
+        const row=document.createElement('button'), info=document.createElement('small');
+        row.textContent=p.name;
+        row.dataset.route=p.id;
+        row.setAttribute('aria-current',String(GCCSubhexEdit.selectedPath()===p.id));
+        info.textContent=p.kind+' · '+p.cells.length+' cells';
+        row.append(info);
+        row.onclick=()=>detailPath(p,p.cells[Math.floor(p.cells.length/2)]);
+        list.append(row);
+      }
+    }
+    search.oninput=kind.onchange=refresh;
+    pane.querySelectorAll('[data-create]').forEach(b=>b.onclick=()=>detailPath(null,null,b.dataset.create));
+    refresh();
+  }
+  function detailPath(p,cell,kind){
+    setBarScale('local');
+    if(!state.panelEl.classList.contains('he-subhex')) return showToast('Zoom in to edit this path.');
+    GCCSubhexEdit.focusPath(p?.id,cell,kind);
+  }
+  function pickWorldPath(ev){
+    const m=screenToMap(ev.clientX,ev.clientY), edge=screenToMap(ev.clientX+10,ev.clientY);
+    let best=(edge.x-m.x)**2+(edge.y-m.y)**2, hit, cell;
+    for(const p of GCCSubhexPaths.listPaths()){
+      if(pathKind && p.kind!==pathKind) continue;
+      let a,prev;
+      for(const c of p.cells){
+        const b=GCCSubhexData.subhexSvgCenter(c.Q,c.R);
+        if(a){
+          const dx=b.x-a.x,dy=b.y-a.y;
+          const t=Math.max(0,Math.min(1,((m.x-a.x)*dx+(m.y-a.y)*dy)/(dx*dx+dy*dy||1)));
+          const d=(m.x-a.x-t*dx)**2+(m.y-a.y-t*dy)**2;
+          if(d<best){ best=d; hit=p; cell=t<.5?prev:c; }
+        }
+        a=b; prev=c;
+      }
+    }
+    if(hit) detailPath(hit,cell);
+    else showToast('No nearby path. Check the type filter or click closer to a line.');
+  }
   function chooseTool(id){
     const p=state.panelEl, local=p.classList.contains('he-subhex');
     const def=tools.find(t=>t[0]===id);
     if (!def) return;
-    if (!local && (!def[2] || (id==='paths' && window.GCCGeography?.active))){
+    if (!local && !def[2]){
       setBarScale('local');
       if (!p.classList.contains('he-subhex')){ showToast('Zoom in to use this tool.'); return; }
       return chooseTool(id);
@@ -298,8 +359,11 @@
     p.classList.remove('he-collapsed');
     p.querySelector('.he-collapse').textContent='▴';
     if (local) GCCSubhexEdit.selectTool(id);
-    else setActiveTab(def[2]);
-    if (!local && id==='paths' && pendingTrace){
+    else if(id==='paths' && window.GCCGeography?.active){
+      setActiveTab('unified');
+      worldPaths();
+    } else setActiveTab(def[2]);
+    if (!local && id==='paths' && !window.GCCGeography?.active && pendingTrace){
       const trace=pendingTrace;
       pendingTrace=null;
       onPfModeClick(trace.entityKind);
@@ -439,6 +503,7 @@
         <button type="button" data-he-scale="world">World · 30 mi</button>
         <button type="button" data-he-scale="local">Local · 3 mi</button>
       </div>
+      <div class="he-pane" id="he-pane-unified"></div>
       <div class="he-pane" id="he-pane-inspect"></div>
       <div id="he-detail"></div>
       ${buildLandmarksPane()}
@@ -1499,6 +1564,14 @@
       #hex-edit-panel .he-scale, #hex-edit-panel.he-subhex .he-scale { display:flex; gap:3px; padding:7px; }
       #hex-edit-panel .he-scale button { flex:1; border-radius:4px; padding:6px; background:#342a1c; border:1px solid #59442a; color:#e4d6b9; font:600 12px system-ui; cursor:pointer; }
       #he-tools button[aria-pressed=true], #hex-edit-panel .he-scale button[aria-pressed=true] { color:#211809; background:#e2b861; }
+      #he-pane-unified { font:13px/1.4 system-ui; color:#e3d5b6; }
+      #he-pane-unified .up-actions {display:flex; gap:4px}
+      #he-pane-unified :is(button,input,select) {font:inherit; color:inherit; background:#30261b; border:1px solid #705837; border-radius:4px; padding:6px; min-width:0}
+      #he-pane-unified :is(button,input) {flex:1; cursor:pointer}
+      #he-pane-unified input {cursor:text}
+      #he-pane-unified .up-list button {display:flex; width:100%; align-items:center; justify-content:space-between; gap:6px; text-align:left; overflow-wrap:anywhere; border-width:0 0 1px; border-radius:0}
+      #he-pane-unified small {white-space:nowrap; color:#dbbc86}
+      #he-pane-unified button:is(:hover,[aria-current=true]) {background:#594226; color:white}
       #hex-edit-panel #he-pane-inspect, #hex-edit-panel .hs-welcome { font:14px/1.5 system-ui; padding:14px; color:#e3d5b6; }
       #he-pane-inspect b,#hex-edit-panel .hs-welcome b { color:#f1ca80; }
       #he-pane-inspect div { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid #58452c; text-align:right; }
@@ -1912,6 +1985,7 @@
     ev.stopImmediatePropagation();
     ev.preventDefault();
 
+    if (state.activeTab === 'unified') return pickWorldPath(ev);
     if (state.activeTab === 'inspect'){
       const m=screenToMap(ev.clientX,ev.clientY);
       inspectHex(mapToHex(m.x,m.y));
@@ -4143,11 +4217,12 @@
       if (window.GCCSubhexEdit) GCCSubhexEdit.setOn(false);
     }
     const def=tools.find(t=>t[0]===tool);
-    chooseTool(!sub && tool==='paths' && window.GCCGeography?.active?'inspect':sub || def[2] ? tool : 'inspect');
+    chooseTool(sub || def[2] ? tool : 'inspect');
   }
   window.addEventListener('gcc-subhex-shown', () => syncScale());
 
   function refreshAfterServer(){
+    if(state.activeTab==="unified" && state.panelEl) worldPaths();
     if (!state.panelEl) return;
     try { updatePaintStats(); refreshSelect(); refreshPfSelect(); refreshPfRoadSelect(); refreshPfStats(); if (typeof refreshRegionSelect === 'function') refreshRegionSelect(); } catch (e) {}
   }

@@ -345,12 +345,20 @@
     toast(`${name} can now be dragged — pull the line around the terrain${reached.length ? '; it runs into ' + reached.join(' and ') : ''}`);
     render();
   }
+  function focusPath(id,cell,kind){
+    if(kind) return newPath(kind);
+    if(!SP().getPath(id)) return toast('Path no longer available');
+    S.path=id; S.world=null; S.pathMode=null; S.newOpen=false; S.xi=0; S.pf='all';
+    if(cell) centerOnCell(cell);
+    render();
+    host.scrollTop=0;
+  }
   function newPath(kind){
     const name = (prompt(`Name for the new ${kind}:`) || '').trim();
     if (!name) return;
     const p = SP().createPath(kind, name);
     if (!p){ toast(`There is already a ${kind} called ${name}`); return; }
-    S.path = p.id; S.pathMode = 'draw';
+    S.path = p.id; S.pathMode = 'draw'; S.world=null; S.newOpen=false; S.pf='all';
     toast(`Click cells to draw ${name}`);
     render();
   }
@@ -805,5 +813,5 @@
   function setFogBrush(on){ window.GCCHexEdit.chooseTool(on?'fog':'inspect'); }
   function fogBrushOn(){ return S.fog; }
 
-  window.GCCSubhexEdit = { useTerrain, terrain:()=>S.terrain || '__erase', mount, setOn, selectTool, refreshCard, active, viewChanged, render, setFogBrush, fogBrushOn, reconcileLandmarks };
+  window.GCCSubhexEdit = { focusPath, selectedPath:()=>S.path, useTerrain, terrain:()=>S.terrain || '__erase', mount, setOn, selectTool, refreshCard, active, viewChanged, render, setFogBrush, fogBrushOn, reconcileLandmarks };
 })();
