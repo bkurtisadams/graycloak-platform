@@ -2384,3 +2384,36 @@ async def click_hommlet(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def hommlet_village_card(p):
+    """Legacy villages can have a cell name and an unnamed village feature."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        assert await pg.evaluate("""()=>{
+          const c=GCCSubhexData.subhexSvgCenter(-158,68);
+          GCCLandmarks.setOverride({id:'N4-96',name:'Hommlet',kind:'village',symbolPixel:{mx:c.x,my:c.y}});
+          rebuildLandmarkOverlay();
+          return entryPlaces()[0]?.scene==='hommlet';
+        }"""), 'Moved landmark must move its entrance'
+        await pg.evaluate("""()=>{
+          const c=GCCSubhexData.subhexSvgCenter(-160,70);
+          GCCLandmarks.setOverride({id:'N4-96',name:'Hommlet',kind:'village',symbolPixel:{mx:c.x,my:c.y}});
+          GCCSubhexData.setSubhexOverride(-158,68,{name:'Hommlet',terrain:'plains',feature:{kind:'village'}});
+          GHMapHost.setScale('local',true);centreOnParty();
+        }""")
+        await pg.click('#party-name')
+        card=await pg.inner_text('#reach-card')
+        assert 'Enter Hommlet' in card,card
+        assert not await pg.evaluate("siteAtCell(-160,70)?.scene==='hommlet'")
+        await pg.click('#reach-card [data-rc=enter]')
+        await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.wait_for_function("CUR?.characterName==='Maxwell' && SC==='hommlet'")
+        assert await pg.evaluate("ADNDWhere.get('add_test_f').entrance.sub==='-158,68'")
+        return errs
+    finally:
+        await b.close()

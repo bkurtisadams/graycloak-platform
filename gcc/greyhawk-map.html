@@ -3169,7 +3169,7 @@ function renderPartyCard(card){
   if (p && SD){
     const sh = SD.getSubhex(p.Q, p.R, getHexTerrain(col, row));
     ground = (TERRAIN[sh.terrain] || {}).label || ground;
-    if (sh.feature && sh.feature.name) place = sh.feature.name; else if (partyAway()) place = 'Near ' + place;
+    place = siteAtCell(p.Q,p.R)?.name || sh.feature?.name || sh.name || (partyAway() ? 'Near ' + place : place);
   }
   const j = state.journey && (state.journey.status === 'active' || state.journey.status === 'paused') ? state.journey : null;
   const pj = info && info.journey;
@@ -3585,11 +3585,35 @@ function defaultPartySub(col, row){
 // 30-mile hexes of the site's own hex (the nearest one wins); a like-named feature elsewhere on the map is another place.
 const GH_SITES = ADNDLocations.onWorldMap(ADNDWhere.camp());   // adnd-locations.js
 const siteCells = new Map();
+// Older maps stored the village name on the cell, independently of its icon.
+// Resolve a single entrance, never every village in the parent hex.
+function settlementEntrance(st,SD){
+  const lm = window.GCCLandmarks?.getByName(st.name);
+  const id = lm?.id || st.hex;
+  const pin = SD.findCellPinnedToLandmark(id);
+  if (pin) return pin;
+  const h = darleneToInternal(id);
+  if (!h) return null;
+  const centre = SD.parentSvgCenter(h.col,h.row);
+  const sym = lm?.symbolPixel;
+  const anchor = Number.isFinite(sym?.mx) && Number.isFinite(sym?.my)
+    ? SD.svgToAxial(sym.mx,sym.my) : SD.svgToAxial(centre.x,centre.y);
+  let nearest = null, best = Infinity;
+  for (const o of SD.allAuthored()){
+    const f = o.feature;
+    if (f?.sceneId && f.sceneId !== st.scene) continue;
+    if (f?.kind && !['village','town','city'].includes(f.kind)) continue;
+    if ((f?.name || o.name || '').trim().toLowerCase() !== st.name.toLowerCase()) continue;
+    const d = GCCSubhexTravel.dist(anchor,o);
+    if (d <= 10 && d < best){ nearest = {Q:o.Q,R:o.R}; best = d; }
+  }
+  return nearest || anchor;
+}
 function siteCell(st){
   if (siteCells.has(st.scene)) return siteCells.get(st.scene);
   const SD = window.GCCSubhexData, h = darleneToInternal(st.hex); if (!SD || !h) return null;
-  let out = null;
-  if (st.match && SD.allAuthored){
+  let out = ADNDLocations.get(st.scene)?.kind === 'settlement' ? settlementEntrance(st,SD) : null;
+  if (!out && st.match && SD.allAuthored){
     const hc = hexCenter(h.col + (st.hexOff || 0), h.row), lim = colStep() * 2.5; let bd = Infinity;
     for (const o of SD.allAuthored()){
       if (!o.feature || !st.match.test(o.feature.name || '')) continue;
@@ -3650,7 +3674,7 @@ function planSite(c){
 }
 // One overview hex can contain several distinct entrances.
 function nearbySites(card,c){
-  if(!c || subhexShown || journeyBusy() || !onFoot()) return;
+  if(!c || journeyBusy() || !onFoot()) return;
   const D=GCCSubhexData, owner=D.ownerOf(c.Q,c.R);
   if(!owner) return;
   const cells=[defaultPartySub(owner.col,owner.row),...GH_SITES.map(siteCell),
@@ -3660,6 +3684,7 @@ function nearbySites(card,c){
   box.className='site-links';
   for(const k of cells){
     if(!k || seen.has(k.Q+','+k.R)) continue;
+    if(subhexShown && !siteAtCell(k.Q,k.R)) continue;
     const o=D.ownerOf(k.Q,k.R);
     if(o?.col!==owner.col || o.row!==owner.row || !siteFacts(k)) continue;
     seen.add(k.Q+','+k.R);
@@ -4280,8 +4305,11 @@ function buildLandmarkOverlay(){
     const haveSym = lm._override && sym && typeof sym.mx === 'number';
     const pin = pins.get(id);
     const pinned = pin && GCCSubhexData.subhexSvgCenter(pin.Q,pin.R);
-    const markMx = haveSym ? sym.mx : pinned?.x ?? hexC.x;
-    const markMy = haveSym ? sym.my : pinned?.y ?? hexC.y;
+    const settlement = GH_SITES.find(st=>st.name===lm.name && ADNDLocations.get(st.scene)?.kind==='settlement');
+    const entrance = settlement && siteCell(settlement);
+    const village = entrance && GCCSubhexData.subhexSvgCenter(entrance.Q,entrance.R);
+    const markMx = village ? village.x : haveSym ? sym.mx : pinned?.x ?? hexC.x;
+    const markMy = village ? village.y : haveSym ? sym.my : pinned?.y ?? hexC.y;
     const {x, y} = mapToStage(markMx, markMy);
 
     const style = KIND_STYLE[lm.kind] || KIND_STYLE.feature;
@@ -4320,7 +4348,8 @@ function buildLandmarkOverlay(){
     if(style.stroke) mark.setAttribute('stroke', style.stroke);
     if(style.sw)     mark.setAttribute('stroke-width', style.sw);
     mark.setAttribute('class', lm._override ? 'landmark-mark landmark-override' : 'landmark-mark');
-    if (pin) mark.classList.add('local-replacement');
+    const local = entrance ? GCCSubhexData.peekOverride(entrance.Q,entrance.R) : pin;
+    if (local?.feature?.kind) mark.classList.add('local-replacement');
     mark.dataset.id = id;
     g.appendChild(mark);
     const label = document.createElementNS(ns,'text');
@@ -4329,12 +4358,12 @@ function buildLandmarkOverlay(){
     label.setAttribute('text-anchor','middle');
     label.setAttribute('dominant-baseline','hanging');
     label.setAttribute('class','landmark-label lk-' + (lm.kind || 'feature'));
-    if (pin && (pin.feature.name || pin.name)) label.classList.add('local-replacement');
+    if (local?.feature?.name || local?.name) label.classList.add('local-replacement');
     label.textContent = lm.name;
     // Use the pin or the same parent centre as defaultPartySub, never the offset text position.
     if (window.GCCSubhexData) {
       const centre = GCCSubhexData.parentSvgCenter(hit.col,hit.row);
-      const cell = pin || GCCSubhexData.svgToAxial(centre.x,centre.y);
+      const cell = entrance || pin || GCCSubhexData.svgToAxial(centre.x,centre.y);
       if (siteAtCell(cell.Q,cell.R)) mark.dataset.mapPlace = label.dataset.mapPlace = cell.Q+','+cell.R;
     }
     g.appendChild(label);
@@ -4368,6 +4397,7 @@ function rebuildGrid(){ buildHexGrid(); }
 // vs 130ms for buildHexGrid. Use when only overlay data changed (placing/
 // removing landmarks), not when hex positions changed (calibration).
 function rebuildLandmarkOverlay(){
+  siteCells.clear();
   const svg = document.getElementById('hex-svg');
   if (!svg) return;
   const old = document.getElementById('landmark-overlay');
