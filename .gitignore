@@ -23,3 +23,6 @@ service-account-key.json
 
 # Graycloak Traveller vendors the rules package at test/serve/deploy time.
 traveller/vendor/
+
+# Gamma World scripted playthrough output (gamma-world/tools/playthrough.mjs).
+gamma-world/tools/playthrough-out/

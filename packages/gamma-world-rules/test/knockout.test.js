@@ -93,3 +93,33 @@ test('an unconscious companion can be roused by the one beside them; paralysis c
     gw.addCondition(held, gw.helplessCondition('unconscious and paralysed', s.seconds + 3600));
     assert.equal(gw.combatActions(rod, null).find(a => a.id === 'rouse'), undefined, 'a paralysis rod victim cannot be roused');
 });
+
+// Playthrough of 15 Dec 2026: the annex robotoid's paralysis rod left a straggler unconscious and paralysed. It could
+// not be tied up or taken prisoner, so the stragglers quest could never be finished.
+test('a foe unconscious and paralysed (a paralysis rod) can be tied up, and is taken prisoner when the fight is won; it cannot be roused', async () => {
+    const { addCondition, helplessCondition } = await import('../conditions.js');
+    let s = fight(fighter('Captor'), { count: 2 });
+    const [b, c] = s.actors.filter(a => a.side === 'right'), p = s.actors[0];
+    addCondition(b, helplessCondition('unconscious and paralysed', s.seconds + 4 * 3600));
+    Object.assign(c, { x: p.x - 5, y: p.y });
+    const tie = gw.combatActions(s, null).find(a => a.id === 'tieUp');
+    assert.equal(tie?.label, 'Tie up Badder 1');
+    const tied = cmd(s, tie.command);
+    assert.equal(tied.actors.find(a => a.id === b.id).captive, true);
+    s.actors.find(a => a.id === c.id).hp = 0;
+    s = gw.interactiveCommand(s, { type: 'end', expectedRevision: s.revision }, { rng: () => .5 });
+    assert.equal(s.status, 'victory');
+    assert.equal(s.actors.find(a => a.id === b.id).captive, true);
+    b.side = 'left';
+    assert.equal(gw.combatActions({ ...fight(fighter('Rouser')), actors: [p, { ...b, captive: false, side: 'left', x: p.x + 1, y: p.y }] }, null).find(a => a.id === 'rouse'), undefined);
+});
+
+test('a fight can open with a scene foe who lies helpless (it was subdued in an earlier fight)', async () => {
+    const { addCondition, helplessCondition } = await import('../conditions.js');
+    const ch = fighter('Returner');
+    const foes = [0, 1].map(i => gw.createSceneEnemy('badder', `scene-badder-${i + 1}`, 5 + i, 5, { rng: () => .5, index: i }));
+    addCondition(foes[1], helplessCondition('unconscious and paralysed', 3600));
+    const s = gw.createEncounter(ch, { creature: 'badder', count: 2, meeting: false, surprisePossible: false, field: { width: 12, height: 12, blocked: [], player: { x: 2, y: 5 }, sceneActors: foes } });
+    assert.equal(s.actors.filter(a => a.side === 'right').length, 2);
+    assert.ok(gw.helplessOf(s.actors.find(a => a.id === 'scene-badder-2')));
+});

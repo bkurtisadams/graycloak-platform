@@ -29,10 +29,11 @@ export function combatActions(s, targetId) {
     for (const a of list.filter(a => !['weapon', 'advance', 'rest', 'bind', 'flee', 'rouse', 'tieUp', ...(p.natural ? ['natural'] : [])].includes(a.id)))
         if (a.id !== 'knockout') result.push(check(a.id, a.label, a.id));
     // Rouse a companion or tie up a foe: shown only when someone unconscious lies beside the fighter, who is the one meant.
-    const beside = t => t.id !== p.id && t.hp > 0 && !t.captive && Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) <= 1 && helplessOf(t)?.why === 'unconscious';
+    // A paralysis rod's victim (unconscious and paralysed) can be tied up but not roused.
+    const beside = (t, mine) => t.id !== p.id && t.hp > 0 && !t.captive && Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) <= 1 && (mine ? helplessOf(t)?.why === 'unconscious' : /^unconscious/.test(helplessOf(t)?.why ?? ''));
     for (const [id, label, mine] of [['rouse', 'Rouse', true], ['tieUp', 'Tie up', false]]) {
         if (!list.some(a => a.id === id)) continue;
-        const who = s.actors.find(t => beside(t) && (t.side === p.side) === mine);
+        const who = s.actors.find(t => beside(t, mine) && (t.side === p.side) === mine);
         if (!who) continue;
         let reason = ''; try { interactivePlan(s, id, who.id); } catch (e) { reason = e.message; }
         result.push(status(id, `${label} ${who.name}`, true, reason, { command: { type: 'attack', action: id, targetId: who.id } }));
