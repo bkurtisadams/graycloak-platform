@@ -277,6 +277,9 @@
   .site-facts p {margin:4px 0;white-space:pre-line}
   .site-links {display:grid;gap:4px}
   #reach-card { position:fixed; z-index:130; width:min(264px,calc(100vw - 16px)); max-height:calc(100dvh - 165px); overflow:auto; box-sizing:border-box; padding:12px 14px; display:none; flex-direction:column; gap:6px; background:#241c12; border:1px solid #b3261e; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,.4); font-family:Inter,system-ui,sans-serif; color:#d6caa9; font-size:12px; line-height:1.4; }
+  #reach-card > b:first-of-type { cursor:grab; touch-action:none; user-select:none; }
+  #reach-card > b:first-of-type::before { content:'⠿'; color:#b6a581; margin-right:7px; }
+  #reach-card > b:first-of-type:active { cursor:grabbing; }
   #reach-card b { font-size:14px; font-weight:600; color:#f1e6c8; padding-right:18px; }
   #reach-card button { height:36px; border:1px solid #6b5230; border-radius:4px; background:transparent; color:#f1e6c8; font:600 12px Inter,system-ui,sans-serif; cursor:pointer; margin-top:4px; }
   #reach-card button:hover { border-color:#e0b454; }
@@ -3003,6 +3006,7 @@ function walkingRoute(p,to,via,move,preferRoads){
     T.route(p,to,{...opts,maxNodes:footNodes(p,to)});
 }
 function clearSubhexDest(){
+  cardPosition = null;
   subhexDest = null; partyCardOn = false;
   if (hexDest){ document.getElementById(`hex-${hexDest.col}-${hexDest.row}`)?.classList.remove('selected'); hexDest = null; }
   const g = document.getElementById('party-dest'); if (g) g.remove();
@@ -3348,6 +3352,26 @@ function drawSubhexDest(){
   card.style.display = 'flex';
   placeSubhexCard();
 }
+// The contents are replaced on redraw, so capture the pointer on the persistent dialog.
+let cardPosition = null;
+(function enableCardDrag(card){
+  let drag = null;
+  card.addEventListener('pointerdown',e=>{
+    if (!e.isPrimary || e.button!==0 || !e.target.matches('#reach-card > b:first-of-type')) return;
+    const rect = card.getBoundingClientRect();
+    drag = {id:e.pointerId, dx:e.clientX-rect.left, dy:e.clientY-rect.top};
+    card.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  card.addEventListener('pointermove',e=>{
+    if (drag?.id!==e.pointerId) return;
+    cardPosition = {x:e.clientX-drag.dx,y:e.clientY-drag.dy};
+    placeSubhexCard();
+  });
+  card.addEventListener('lostpointercapture',()=>{ drag=null; });
+  new ResizeObserver(placeSubhexCard).observe(card);
+  window.addEventListener('resize',placeSubhexCard);
+})(document.getElementById('reach-card'));
 function placeSubhexCard(){
   const card = document.getElementById('reach-card');
   if (!card || card.style.display === 'none' || card.style.display === '') return;
@@ -3361,6 +3385,11 @@ function placeSubhexCard(){
   const x = w.left + state.panX + st.x * state.zoom, y = w.top + state.panY + st.y * state.zoom, off = rad + 10;
   const cw = card.offsetWidth || 264, ch = card.offsetHeight || 150;
   const bottom = Math.min(w.bottom,document.body.classList.contains('phud') ? innerHeight-74 : innerHeight);
+  if (cardPosition){
+    card.style.left = Math.max(w.left+8,Math.min(w.right-cw-8,cardPosition.x))+'px';
+    card.style.top = Math.max(w.top+8,Math.min(bottom-ch-8,cardPosition.y))+'px';
+    return;
+  }
   // A destination's card sits on the side away from the party, clear of the way there.
   const away = !partyCardOn && x < stageToScreen(partyStagePos()).x;
   let left = away ? x - off - cw : x + off;
@@ -3615,7 +3644,9 @@ function settlementEntrance(st,SD){
     const f = o.feature;
     if (f?.sceneId && f.sceneId !== st.scene) continue;
     const d = GCCSubhexTravel.dist(anchor,o);
-    if (d > 10) continue;
+    // Include the entire adjacent world hex, even its far side (e.g. O4-96).
+    const owner = SD.ownerOf(o.Q,o.R);
+    if (!owner || hexDistance(h.col,h.row,owner.col,owner.row)>1) continue;
     const label = (f?.name || o.name || '').trim().toLowerCase();
     if (label === name && (!f?.kind || ['village','town','city','landmark'].includes(f.kind))){
       if (d < best){ nearest = {Q:o.Q,R:o.R}; best = d; }

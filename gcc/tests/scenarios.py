@@ -2456,3 +2456,54 @@ async def hommlet_road_junction(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def hommlet_drag(p):
+    """Maxwell in O4-96 at the junction in Maxwell's screenshot, beside a separate ruin."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',53,48,'O4-96','A','-171,67')")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        await pg.evaluate("""()=>{
+          const D=GCCSubhexData,S=GCCSubhexPaths;
+          D.setSubhexOverride(-171,67,{name:'Hommlet',feature:{kind:'village'}});
+          D.setSubhexFeature(-170,66,{kind:'ruin',name:'Moathouse'});
+          for(const [name,q,r] of [['Narwell to Hommlet',-170,67],['Hommlet to Verbobonc',-171,68],['Hommlet to Enstad',-172,67]]){
+            const road=S.createPath('road',name);
+            S.appendCell(road.id,q,r); S.appendCell(road.id,-171,67);
+
+          }
+          GCCFog.revealSubhex(-170,66);
+          GHMapHost.setScale('local',true); centreOnParty();
+        }""")
+        await pg.wait_for_function('subhexShown')
+        await pg.click('#party-name')
+        card=await pg.inner_text('#reach-card')
+        assert 'Enter Hommlet' in card and 'Moathouse' not in card,card
+        dialog=pg.locator('#reach-card')
+        start=await dialog.bounding_box()
+        pan=await pg.evaluate('[state.panX,state.panY]')
+        await pg.locator('#reach-card > b').hover()
+        await pg.mouse.down()
+        await pg.mouse.move(start['x']-130,start['y']-80,steps=8)
+        await pg.mouse.up()
+        moved=await dialog.bounding_box()
+        assert moved['x']<start['x']-90 and moved['y']<start['y']-30,(start,moved)
+        assert pan==await pg.evaluate('[state.panX,state.panY]')
+        await pg.evaluate('placeSubhexCard()')
+        assert (await dialog.bounding_box())['x']==moved['x']
+        await pg.click('#reach-card details summary')
+        assert '3-mile cell -171,67' in await pg.inner_text('#reach-card details')
+        assert 'Scene hommlet' in await pg.inner_text('#reach-card details')
+        assert await pg.evaluate("siteAtCell(-170,66)?.scene==='moathouse' && !siteAtCell(-160,70)")
+        await pg.click('#reach-card [data-rc=enter]')
+        await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.wait_for_function("CUR?.characterName==='Maxwell' && SC==='hommlet'")
+        await pg.evaluate("()=>{savePos();toWorldMap(null,'Leave')}")
+        await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
+        await pg.wait_for_function("window.GHMapHost && GHMapHost.partySubKey()==='-171,67'")
+        return errs
+    finally:
+        await b.close()
