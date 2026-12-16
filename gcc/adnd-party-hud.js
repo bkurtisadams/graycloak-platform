@@ -296,6 +296,7 @@ body.phud #phud-sheet.on { display:flex; }
   function show(on){
     const was = document.body.classList.contains('phud');
     document.body.classList.toggle('phud', !!on);
+    H?.refreshPartyTag?.();
     if (was !== !!on){ try { H.relayout(); } catch (e) {} }
     if (on) render();
     H?.refreshTrek?.();
@@ -669,6 +670,7 @@ body.phud #phud-sheet.on { display:flex; }
     const t = el('text', { x: 0, y: big ? 5.5 : 4.5, 'text-anchor': 'middle', 'font-weight': 700, 'font-size': big ? 15 : 13, fill: big ? '#e2b45c' : '#f4ead2' }, g);
     t.textContent = String(n);
     if (crown) el('path', { d: 'M-10.4 -21.7 l4 6 l6.4 -8 l6.4 8 l4 -6 l-2 11 h-16.8 z', fill: '#e2b45c', stroke: '#1b140c', 'stroke-width': 1.2 }, g);
+    if(!label) return;
     const lt = el('text', { x: big ? 22.6 : 20, y: 4.3, 'font-family': 'Alegreya, serif', 'font-size': big ? 13 : 12, 'font-weight': 700, fill: '#1c140b', stroke: '#efe6c6', 'stroke-width': big ? 3.5 : 3, 'stroke-linejoin': 'round', style: 'paint-order:stroke' }, g);
     lt.textContent = label;
   }
@@ -685,6 +687,7 @@ body.phud #phud-sheet.on { display:flex; }
     const svg = H.svg(); if (!svg) return;
     let g = svg.querySelector('#phud-token');
     const on = document.body.classList.contains('phud') && party;
+    H.refreshPartyTag?.();
     if (!on){ if (g) g.remove(); const r = $('phud-route'); if (r) r.classList.remove('on'); return; }
     if (!g){ g = el('g', { id: 'phud-token', 'pointer-events': 'none' }); }
     svg.appendChild(g);
@@ -719,7 +722,7 @@ body.phud #phud-sheet.on { display:flex; }
     if (a){
       const p = here(a.col, a.row);
       const mg = el('g', { transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) scale(${k})` }, g);
-      stack(mg, bodies(), true, true, (amLeader() ? 'Your' : leaderName() + "'s") + ' party · ' + bodies());
+      stack(mg, bodies(), true, true, H.refreshPartyTag ? null : (amLeader() ? 'Your' : leaderName() + "'s") + ' party · ' + bodies());
     }
   }
 
@@ -976,6 +979,12 @@ body.phud #phud-sheet.on { display:flex; }
       const j = H.journey();
       say('The party set off for ' + (j && j.toName ? j.toName : 'a place nearby') + '.', 'note');
       return true;
+    },
+    markerInfo(){
+      if(!party) return null;
+      const a=atHex(), here=H.partyHex();
+      return {name:party.name || leaderName()+"’s party",
+        canEnter:!!a && !party.journey && a.col===here.col && a.row===here.row && (!a.sub || a.sub===H.partySubKey())};
     },
     cardInfo(){
       if (!party) return null;

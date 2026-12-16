@@ -153,6 +153,12 @@
   body.he-tab-outline .hex-cell:not(:hover) { fill:rgba(var(--hex-paint-rgb, 0, 0, 0), var(--hex-paint-alpha, 0)) !important; }
   #path-overlay .path-selected { stroke:#f0b429 !important; opacity:1 !important; filter:drop-shadow(0 0 3px rgba(240,180,41,.9)); }
   #btn-wm-scan.active { background:rgba(68,204,255,.22); color:#aee8ff; border-color:#44ccff; }
+  #party-tag {position:fixed;z-index:69;max-width:min(220px,65vw);border-radius:6px;overflow:hidden;box-shadow:0 2px 6px #0007;border:1px solid #d1ab66;background:#231b14}
+  #party-tag button:not([hidden]) {display:block;width:100%;border:0;padding:4px 10px;font:600 13px/1.25 system-ui;color:#fff0d0;background:transparent;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;cursor:pointer}
+  #party-tag #party-enter {background:#ecc16b;color:#251a0a;padding:7px 12px}
+  #party-tag button:hover {filter:brightness(1.13);text-decoration:underline}
+  #party-tag button:focus-visible {outline:2px solid white;outline-offset:-3px}
+  body.he-editing #party-tag,body.img-aligning #party-tag {display:none}
   .party-pulse { animation:pulse 2.2s ease-in-out infinite; }
   @keyframes pulse { 0%,100%{opacity:.5;r:7}50%{opacity:.12;r:12} }
 
@@ -691,6 +697,10 @@
 </section>
 <div id="reach-card" role="dialog" aria-label="Map card"></div>
 <div id="ruler-tag" role="status"></div>
+<div id="party-tag" hidden>
+  <button type="button" id="party-name"></button>
+  <button type="button" id="party-enter" hidden></button>
+</div>
 <div id="map-wrap">
   <div id="map-stage">
     <img id="map-img" src="greyhawk-map.jpg" alt="World of Greyhawk">
@@ -3114,7 +3124,7 @@ function renderPartyCard(card){
   if (j || pj){
     if (leads) h += `<button type="button" data-rc="halt">Halt here</button>`;
   } else {
-    if (phud || activePcId()) GHMapHost.places(col, row).forEach(pl => { h += `<button type="button" class="${goal ? '' : 'rc-go'}" data-rc="enter" data-v="${rcEsc(pl.scene)}">Enter ${rcEsc(pl.name)}</button>`; });
+    entryPlaces().forEach(pl => { h += `<button type="button" class="${goal ? '' : 'rc-go'}" data-rc="enter" data-v="${rcEsc(pl.scene)}">Enter ${rcEsc(pl.name)}</button>`; });
     if (info && info.leader && !goal) h += `<button type="button" data-rc="camp">Rest a full day</button>`;
   }
   h += '<button type="button" data-rc="wild">Wilderness &amp; field book</button>';
@@ -3132,9 +3142,10 @@ function renderPartyCard(card){
     if (a === 'march'){ clearSubhexDest(); marchOn(); return; }
     if (a === 'nogoal'){ setPartyGoal(null); openPartyCard(); return; }
     clearSubhexDest();
+    if (a === 'enter') return enterHere(v);
     if (info && window.GHPartyHUD && GHPartyHUD.act){ GHPartyHUD.act(a, v); return; }
     if (a === 'halt'){ abortJourney(); refreshJourneyOverlay(); }
-    else if (a === 'enter') enterPlaceFromMap(v);
+
   });
 }
 function renderHexCard(card){
@@ -4011,6 +4022,7 @@ function applyJourneyHexClasses(){
 // Replace the existing route overlay without rebuilding the whole grid.
 // Cheap; called whenever the journey route changes (start/cancel/edit).
 function refreshJourneyOverlay(){
+  refreshPartyTag();
   const svg = document.getElementById('hex-svg');
   if (!svg) return;
   const old = document.getElementById('journey-route');
@@ -4850,7 +4862,52 @@ function rebuildPathOverlay(){
 }
 window.rebuildPathOverlay = rebuildPathOverlay;
 // (subhexLines() reads the overlay: a rebuilt overlay means new road, trail and river subhexes.)
+let partyTagFrame;
+function refreshPartyTag(){
+  if(partyTagFrame) return;
+  partyTagFrame=requestAnimationFrame(()=>{
+    partyTagFrame=0;
+    if(!window.GHMapHost) return;
+    const tag=document.getElementById('party-tag'), wrap=document.getElementById('map-wrap');
+    const party=document.body.classList.contains('phud') && window.GHPartyHUD?.markerInfo?.();
+    const pos=stageToScreen(partyStagePos()), rect=wrap.getBoundingClientRect();
+    tag.hidden=pos.x<rect.left || pos.x>rect.right || pos.y<rect.top || pos.y>rect.bottom;
+    if(tag.hidden) return;
+    const name=party?.name || GHMapHost.activePC()?.characterName || 'Party';
+    const label=tag.querySelector('#party-name');
+    if(label.textContent!==name){ label.textContent=name; label.title=name+' · Party details'; }
+    const place=entryPlaces()[0], button=tag.querySelector('#party-enter');
+    button.hidden=!place;
+    if(place && button.dataset.scene!==place.scene){
+      button.dataset.scene=place.scene;
+      button.textContent='Enter '+place.name;
+    }
+    const gap=party?30:subhexShown?15:Math.max(12,9*state.zoom+6);
+    const above=pos.y-gap-tag.offsetHeight;
+    tag.style.top=(above<rect.top+3?pos.y+gap:above)+'px';
+    tag.style.left=Math.max(rect.left+3,Math.min(pos.x-tag.offsetWidth/2,rect.right-tag.offsetWidth-3))+'px';
+  });
+}
+function entryPlaces(){
+  if(!activePcId() || journeyBusy() || !window.GHMapHost) return [];
+  if(document.body.classList.contains('phud') && !window.GHPartyHUD?.markerInfo?.()?.canEnter) return [];
+  return GHMapHost.places(state.partyCol,state.partyRow);
+}
+function enterHere(scene){
+  if(!entryPlaces().some(p=>p.scene===scene)){
+    refreshPartyTag();
+    return showToast('Stop at the site to enter.');
+  }
+  if(document.body.classList.contains('phud')) return GHPartyHUD.act('enter',scene);
+  enterPlaceFromMap(scene);
+}
+document.getElementById('party-name').onclick=()=>openPartyCard();
+document.getElementById('party-enter').onclick=e=>enterHere(e.currentTarget.dataset.scene);
+window.addEventListener('resize',refreshPartyTag);
+window.addEventListener('gcc-subhex-changed',refreshPartyTag);
+
 function updatePartyMarker(){
+  refreshPartyTag();
   const {x:mx,y:my}=hexCenterDisplay(state.partyCol,state.partyRow);
   let {x,y}=mapToStage(mx,my);
   // On the subhex map the party stands on its own 3-mile subhex (v1.17.0).
@@ -4979,7 +5036,7 @@ function updateSidePanel(col,row,terrain,region,dist){
   const planBtn = document.getElementById('p-btn-plan-journey');
   const townBtn = document.getElementById('p-btn-enter-town');
   if (townBtn){
-    const atTown = col === state.partyCol && row === state.partyRow && hexIdStr(col, row) === TOWN_SCENES.hex;
+    const atTown = col === state.partyCol && row === state.partyRow && entryPlaces().some(p=>p.scene==='hommlet');
     townBtn.style.display = atTown ? '' : 'none';
   }
   // Active journey (executing or paused) blocks Move Here and
@@ -5750,6 +5807,7 @@ function loadActiveJourney(){
   } catch (e) { return null; }
 }
 function clearActiveJourney(){
+  refreshPartyTag();
   try { localStorage.removeItem(journeyKey('gh-journey-active')); } catch (e) {}
 }
 function archiveJourney(j){
@@ -6665,6 +6723,7 @@ function confirmMove(){
 
 // ── PAN / ZOOM ────────────────────────────────────────────────────────────────
 function applyTransform(){
+  refreshPartyTag();
   document.getElementById('map-stage').style.transform=`translate(${state.panX}px,${state.panY}px) scale(${state.zoom})`;
   if (window.GCCSubhexEdit && subhexShown) GCCSubhexEdit.viewChanged();
   placeSubhexCard();
@@ -7166,8 +7225,7 @@ function wireEvents(){
   // selected parent hex. Window is modeless and draggable; main map
   // stays fully interactive at 30mi while it's open. See gcc-subhex-view.js.
   document.getElementById('p-btn-enter-town').addEventListener('click', () => {
-    const id = activePcId(); if (id) ADNDWhere.setScene(id, 'hommlet', null);
-    location.href = TOWN_SCENES.href;
+    enterHere('hommlet');
   });
   document.getElementById('p-btn-explore').addEventListener('click', () => {
     if (state.selectedCol === null || state.selectedRow === null){
@@ -7864,7 +7922,7 @@ window.addEventListener('load',init);
     }
     el.style.display='flex';
   }
-  function go(){ badge(readActive()); }
+  function go(){ badge(readActive()); refreshPartyTag(); }
   window.GHBadge=go;
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',go); else go();
   window.addEventListener('gcc-sync-ready',go);
@@ -7873,13 +7931,14 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=11e5935e"></script>
-<script src="adnd-party-hud.js?v=1879"></script>
+<script src="adnd-party-hud.js?v=1886"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-company-panel.js?v=1875"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
+  refreshPartyTag,
   activePC: () => window.GCC_ACTIVE_PC || null,
   svg: () => document.getElementById('hex-svg'),
   stagePos: (c, r) => { const m = hexCenterDisplay(c, r); return mapToStage(m.x, m.y); },

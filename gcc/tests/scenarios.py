@@ -2154,3 +2154,70 @@ async def geography_quota(p):
     finally:
         await b.close()
     return errs
+
+@scenario
+async def map_party_arrival(p):
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate("""()=>{
+          localStorage.setItem('gcc-add1e-chars',JSON.stringify([{_id:'walker',characterName:'Sinja',_system:'add1e'}]));
+          ADNDWhere.setWorld('walker',54,49,'N4-96','A');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=walker',wait_until='domcontentloaded')
+        await pg.evaluate("()=>{setBarScale('world');focusParty(1)}")
+        await pg.wait_for_selector('#party-name')
+        assert await pg.text_content('#party-name')=='Sinja'
+        assert await pg.inner_text('#party-enter')=='Enter Hommlet'
+        await pg.evaluate("""()=>{
+          setBarScale('local');
+          const m=siteCell(GH_SITES.find(s=>s.scene==='moathouse'));
+          GHMapHost.setParty(54,49,m.Q+','+m.R);focusParty(1);
+        }""")
+        await pg.wait_for_selector('#party-enter[data-scene=moathouse]')
+        await pg.evaluate("""()=>{
+          const c=siteCell(GH_SITES.find(s=>s.scene==='hommlet'));
+          GHMapHost.setParty(54,49,c.Q+','+c.R);focusParty(1);
+        }""")
+        await pg.wait_for_selector('#party-enter[data-scene=hommlet]')
+        await pg.click('#party-enter')
+        await pg.wait_for_url('**/adnd-game.html?enter=1&pc=walker&campaign=A',wait_until='domcontentloaded')
+        assert await pg.evaluate("ADNDWhere.get('walker').scene==='hommlet'")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def map_shared_party_tag(p):
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate("""()=>{
+          localStorage.setItem('gcc-add1e-chars',JSON.stringify([{_id:'guest',characterName:'Nikki',_system:'add1e'}]));
+          ADNDWhere.setWorld('guest',54,49,'N4-96','A');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=guest',wait_until='domcontentloaded')
+        await pg.evaluate("""()=>{
+          focusParty(1);
+          Object.assign(ADNDParty,{
+            me:()=> 'user',ready:async()=>true,isCampaignGM:async()=>false,seatOf:async()=> 'team',
+            watchLog:()=>()=>{},watchParties:()=>()=>{},setCard:async()=>{},say:async()=>{},
+            watch:(campaign,id,send)=>{
+              window.sendParty=journey=>send({party:{leader:'leader',roster:['leader','guest'],
+                members:{leader:'host',guest:'user'},at:{hex:'54,49',sub:GHMapHost.partySubKey()},journey},
+                cards:{leader:{name:'Sinja'},guest:{name:'Nikki'}}});
+              sendParty(null);
+              return ()=>{};
+            }
+          });
+          dispatchEvent(new Event('gcc-sync-ready'));
+        }""")
+        await pg.wait_for_selector('body.phud #party-enter')
+        assert await pg.inner_text('#party-name')=='Sinja’s party'
+        await pg.evaluate("sendParty({day:1,toName:'Nulb'})")
+        await pg.wait_for_selector('#party-enter',state='hidden')
+        await pg.evaluate('sendParty(null)')
+        await pg.click('#party-enter')
+        await pg.wait_for_url('**/adnd-game.html?enter=1&pc=guest&campaign=A',wait_until='domcontentloaded')
+        assert await pg.evaluate("ADNDWhere.get('guest').scene==='hommlet'")
+        return errs
+    finally:
+        await b.close()
