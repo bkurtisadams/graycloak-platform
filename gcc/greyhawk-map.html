@@ -1021,6 +1021,7 @@
 <div id="toast"></div>
 
 <script src="adnd-locations.js"></script>
+<script src="gcc-time.js?v=1902"></script>
 <script src="adnd-where.js?v=1900"></script>
 <script src="adnd-riding.js?v=1899"></script>
 <script src="gcc-geography.js?v=1884"></script>
@@ -1054,8 +1055,10 @@
 <script src="gcc-hex-edit.js?v=1885"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=1880"></script>
-<script src="gcc-camp.js?v=1901"></script>
-<script src="gcc-wilderness-travel.js?v=1901"></script>
+<script src="gcc-weather-tables.js?v=1902"></script>
+<script src="gcc-land-weather.js?v=1902"></script>
+<script src="gcc-camp.js?v=1902"></script>
+<script src="gcc-wilderness-travel.js?v=1902"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -3080,7 +3083,7 @@ function marchPlan(rt,o={},credit=null){
     clock+=minutes;
   }
   const stamp=a=>[Math.floor(a/1440)>initial?'Day '+(Math.floor(a/1440)-initial+1):'Today',
-    String(Math.floor(a%1440/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0')].join(' ');
+    GHTime.format(a)].join(' ');
   return {...first,date,camps,times,departure,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
 }
 
@@ -3210,7 +3213,7 @@ function renderPartyCard(card){
     const next = remainingTrek(goal);
     const left=next?.miles, camp=next?.overnight;
     h += `<div class="rc-sub">Bound for ${rcEsc(goal.name)}${left ? ' · ' + left + ' mi left · '+next.eta : ''}</div>`
-      + `<button type="button" class="rc-go" data-rc="march">${camp?'Make Camp':'March On'}<span style="display:block;font-size:12px;font-weight:400">${camp?'Continue at 08:00':'Next trek · '+(next?.halt || 'up to 6h')}</span></button>`
+      + `<button type="button" class="rc-go" data-rc="march">${camp?'Make Camp':'March On'}<span style="display:block;font-size:12px;font-weight:400">${camp?'Continue at 8:00 AM':'Next trek · '+(next?.halt || 'up to 6h')}</span></button>`
       + `<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" data-rc-keep${keepMarching() ? ' checked' : ''}> Keep marching until something happens</label>`
       + `<button type="button" data-rc="nogoal">Give up this journey</button>`;
   }
@@ -6299,8 +6302,8 @@ function startJourneyExecution(){
   j.currentTimeOfDay = TIME_SLOTS[j.currentSlotIdx];
   j.pendingEncounter = null;
   j.pauseReason = null;
-  if(j.sub){
-    j.sky=GHWild.weather(j.currentDate);
+  {
+    j.sky=GHWild.weather(j.currentDate,j.sub?.departure??ghAbsOf(j.currentDate,j.currentTimeOfDay));
     j.log.push({day:0,type:'weather',date:{...j.currentDate},weather:j.sky});
   }
   // Day 0 mount-rest event for living-mount flights — subsequent
@@ -6388,7 +6391,7 @@ function renderTrek(){
   const end=sub.endAbs%1440;
   const daysLeft=(sub.times||sub.arrivals) ? Math.floor(sub.endAbs/1440)-Math.floor(sub.departure/1440)-j.currentDay : Number(camp);
   const when=daysLeft>1?'in '+daysLeft+' days ':daysLeft===1?'tomorrow ':'';
-  const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0'):'';
+  const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+GHTime.format(end):'';
   bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
   if(encounter && j.handoffError)bar.querySelector('small').textContent=j.handoffError;
   }else{
@@ -6648,7 +6651,7 @@ function tickJourney(){
 }
 // Advance currentSlotIdx (and currentDay/currentDate when the slot
 // wraps). Also the place where the weather hook fires — once per day,
-// at the dawn boundary. Stub: no-op if window.GCWeather isn't loaded.
+// at the dawn boundary for either travel scale.
 function advanceJourneySlot(){
   const j = state.journey;
   j.currentSlotIdx++;
@@ -6657,22 +6660,8 @@ function advanceJourneySlot(){
     j.currentDay++;
     j.currentDate = ghDateAdd(j.currentDate, 1);
     j.currentTimeOfDay = TIME_SLOTS[0];
-    if(j.sub){
-      j.sky=GHWild.weather(j.currentDate);
-      j.log.push({day:j.currentDay,type:'weather',date:{...j.currentDate},weather:j.sky});
-    } else if (typeof window.GCWeather !== 'undefined' && typeof window.GCWeather.getForDay === 'function'){
-      try {
-        const tl = j.timeline;
-        const offset = journeyElapsed(j);
-        const entry = hexAtTimelineOffset(tl, offset);
-        const w = window.GCWeather.getForDay({
-          date: j.currentDate,
-          col: entry?.hex.col, row: entry?.hex.row,
-          terrain: entry?.terrain,
-        });
-        if (w) j.log.push({ day: j.currentDay, type: 'weather', date: { ...j.currentDate }, weather: w });
-      } catch (e) {}
-    }
+    j.sky=GHWild.weather(j.currentDate,480);
+    j.log.push({day:j.currentDay,type:'weather',date:{...j.currentDate},weather:j.sky});
     // Mount-rest narrative for living-mount flights — fires on the
     // same day-boundary trigger as weather. Items (carpet, broom,
     // wings) skip via isFlyingMount === false.
@@ -8534,7 +8523,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=1899"></script>
-<script src="adnd-sheet-runtime.js?v=1901"></script>
+<script src="adnd-sheet-runtime.js?v=1902"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=1901"></script>

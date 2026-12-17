@@ -3079,6 +3079,9 @@ async def sidebar_travel_bar(p):
           renderTravelPrompt();
         }""")
         await pg.locator('#trek-action').filter(has_text='Make Camp').click()
+        assert '5:00 PM' in await pg.inner_text('[data-camp]')
+        assert '8:00 PM – 12:00 AM' in await pg.inner_text('[data-camp]')
+        assert '8:00 AM' in await pg.inner_text('[data-forecast]')
         await pg.click('[data-camp] button:last-child')
         assert await pg.evaluate("pcClockAbs()===checked[1] && checked[1]-checked[0]===900")
         await pg.click('[data-page=journal]',button='right')
@@ -3276,5 +3279,24 @@ async def camp_on_route(p):
           return [j.status,c.canPrepare,c.spells[0].cast,j.log.filter(x=>x.message?.includes('spells restored')).length];
         }""")
         assert result==['arrived',True,0,1],result
+        return errs
+    finally:await b.close()
+
+@scenario
+async def wilderness_weather_clock(p):
+    """Scene, field book and travel times use AM/PM. Weather survives a reload."""
+    b,pg,errs=await open_game(p)
+    try:
+        assert await pg.evaluate("timeText({min:720}).endsWith('12:00 PM') && timeText({min:0}).endsWith('12:00 AM')")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=weather',wait_until='domcontentloaded')
+        await pg.evaluate("""()=>{
+          localStorage.setItem(ADNDWhere.clockKey('weather'),JSON.stringify({year:570,doy:30,min:1035}));
+          GHWild.open();
+        }""")
+        summary=await pg.inner_text('#gh-field p')
+        assert summary.startswith('5:15 PM · ') and 'mph' in summary,summary
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.evaluate('GHWild.open()')
+        assert await pg.inner_text('#gh-field p')==summary
         return errs
     finally:await b.close()

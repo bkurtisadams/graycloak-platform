@@ -12,12 +12,14 @@ window.GHWild = (() => {
   }
   const id = c => c.Q+','+c.R;
   const dayKey = d => [d.year,d.monthIdx,d.day].join('-');
-  function weather(d){
-    let seed=17;
-    for(const ch of (ADNDWhere.camp()||'none')+dayKey(d)) seed=Math.imul(31,seed)+ch.charCodeAt(0);
-    const w=GCCWeather.generateDailyWeather({month:d.monthIdx,waterType:'land',rng:_lostMulberry32(seed)});
-    const poor=/fog|blizzard|heavy|storm|dust|sleet/i.test(w.sky+' '+w.precipitation.type)||w.wind.speed>=40;
-    return {radius:poor?0:1,summary:w.sky+' · '+w.precipitation.type+' · '+w.temperature.low+'–'+w.temperature.high+'°F · '+w.wind.speed+' mph · '+(poor?'Limited visibility':'3 mi visibility')};
+  function weather(d,at){
+    const j=state.journey;
+    const clock=at??(j?.sub&&['active','paused'].includes(j.status)?j.cursor??j.sub.departure:null)
+      ??window.GHPartyHUD?.departureAbs?.()??pcClockAbs()??ghAbsOf(d,state.timeOfDay);
+    const p=partySub(),base=getHexTerrain(state.partyCol,state.partyRow);
+    const terrain=p&&window.GCCSubhexData?.getSubhex(p.Q,p.R,base)?.terrain||base;
+    const w=GHLandWeather.getForDay({date:d,campaign:ADNDWhere.camp(),terrain,minute:clock});
+    return {radius:w.radius,summary:GHTime.format(clock)+' · '+w.summary};
   }
   function note(j,message){
     if(!j) return;
@@ -96,7 +98,7 @@ window.GHWild = (() => {
   function preview(plan){
     const b=read(), n=plan.camps.length;
     const warning=b.track && Math.min(b.food,b.water)<n;
-    return '<div class="rc-sub">'+rcEsc(weather(ghDateFromAbs(plan.departure).date).summary)+'</div>'+
+    return '<div class="rc-sub">'+rcEsc(weather(ghDateFromAbs(plan.departure).date,plan.departure).summary)+'</div>'+
       (b.track?'<div class="'+(warning?'rc-warn':'rc-sub')+'">'+(warning?'Short supplies · ':'')+n+' needed each · '+b.food+' food / '+b.water+' water</div>':'');
   }
   function open(){

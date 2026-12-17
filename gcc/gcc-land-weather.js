@@ -1,0 +1,161 @@
+// Dragon #68 wilderness weather. Sea voyages retain their seafaring engine.
+// Each date has its own random stream. A previously started storm takes priority.
+globalThis.GHLandWeather = (() => {
+  const {months,terrain,events,chill}=GHWeatherTables;
+  const standard=Object.keys(events).filter(k=>events[k].diceRange?.[0]<100)
+    .sort((a,b)=>events[a].diceRange[0]-events[b].diceRange[0]);
+  const directions=['N','NE','E','SE','S','SW','W','NW'];
+  const DAY=1440;
+  const cache=new Map();
+  function roller(key){
+    let s=2166136261;
+    for(const c of key)s=Math.imul(s^c.charCodeAt(0),16777619);
+    return sides=>{
+      s=(s+0x6d2b79f5)|0;
+      let x=Math.imul(s^(s>>>15),s|1);
+      x^=x+Math.imul(x^(x>>>7),x|61);
+      return 1+Math.floor(((x^(x>>>14))>>>0)*sides/4294967296);
+    };
+  }
+  function dice(expr,roll){
+    const s=String(expr).replace(/\s/g,'').replace(/^½d|^1\/2d/,'0.5*d');
+    if(/^\d+(\.\d+)?$/.test(s))return +s;
+    const m=s.match(/^(?:([\d.]+)\*)?(\d*)d(\d+)([+-]\d+)?(?:\/(\d+))?$/);
+    if(!m)return null;
+    let n=0;
+    for(let i=0;i<Number(m[2]||1);i++)n+=roll(+m[3]);
+    return (n*Number(m[1]||1)+Number(m[4]||0))/Number(m[5]||1);
+  }
+  function terrainKey(t){
+    if(Object.hasOwn(terrain,t))return t;
+    if(/mountain|peak/.test(t))return 'mountains';
+    if(/hill/.test(t))return 'hills';
+    if(/wood|forest/.test(t))return 'forest';
+    if(/marsh|swamp/.test(t))return 'swamp';
+    if(/water|sea|ocean/.test(t))return 'sea-cold';
+    return 'plains';
+  }
+  function temperature(month,ctx,roll){
+    const mod=terrain[ctx.terrain].tempMod;
+    const base=month.baseTemp-2*(ctx.latitude-40)-3*ctx.elevation/1000;
+    return {high:Math.round(base+(mod.day??mod)+dice(month.highMod,roll)),
+      low:Math.round(base+(mod.night??mod)-dice(month.lowMod,roll))};
+  }
+  function windMod(ctx,roll){
+    const mod=terrain[ctx.terrain].windMod;
+    if(mod==='altitude')return Math.round(ctx.elevation/1000*5);
+    if(mod==='variable')return roll(2)===1?-5:5;
+    return mod;
+  }
+  function windChill(temp,speed){
+    if(temp>35||speed<5)return temp;
+    const key=Math.max(-20,Math.min(35,Math.round(temp/5)*5));
+    return Math.min(temp,chill[Math.min(60,Math.round(speed/5)*5)][key]);
+  }
+  function allowed(type,high,t){
+    const {min,max}=events[type].temperature||{};
+    return high>=(min??-Infinity)&&high<=(max??Infinity)&&!events[type].exclude?.includes(t);
+  }
+  function pick(high,t,roll){
+    for(let i=0;i<100;i++){
+      const r=roll(100);
+      if(r===100){
+        const special=roll(100);
+        return terrain[t].specials.find(e=>special>=e.range[0]&&special<=e.range[1])?.type;
+      }
+      const k=standard.find(key=>events[key].diceRange[1]>=r);
+      if(allowed(k,high,t))return k;
+    }
+    return null;
+  }
+  function next(type,high,t,roll){
+    const i=standard.indexOf(type);
+    if(i<0||roll(100)>events[type].chanceContinuing)return null;
+    const d=roll(10),step=d===1?-1:d===10?1:0;
+    if(step)for(let k=i+step;standard[k];k+=step)
+      if(allowed(standard[k],high,t))return standard[k];
+    return type;
+  }
+  function duration(p,roll){
+    const [expr,unit]=p.duration.split(' ');
+    const n=dice(expr,roll);
+    return n===null?null:Math.round(n*({minutes:1,days:DAY,turns:10}[unit||p.durationUnit]||60));
+  }
+  function dateNumber({year,monthIdx,day}){
+    if(!Number.isInteger(year)||!Number.isInteger(monthIdx)||!months[monthIdx]||
+      !Number.isInteger(day)||day<1||day>months[monthIdx].days)throw RangeError('Invalid Greyhawk date');
+    return year*364+months.slice(0,monthIdx).reduce((a,m)=>a+m.days,0)+day-1;
+  }
+  function generate(day,ctx,roll){
+    let index=((day%364)+364)%364;
+    let mi=0;
+    while(index>=months[mi].days)index-=months[mi++].days;
+    const m=months[mi];
+    const t=ctx.terrain,mods=terrain[t],temp=temperature(m,ctx,roll);
+    const skyRoll=roll(100),sky=skyRoll<=m.skyChances.clear?'Clear':skyRoll<=m.skyChances.partlyCloudy?'Partly cloudy':'Cloudy';
+    let type=roll(100)<=m.precipChance+mods.precipMod?pick(temp.high,t,roll):null;
+    // Keep the module's 70% prevailing chance and the article's seasonal quadrants.
+    const dir=roll(100)<=70?({Spring:2,Summer:2,Autumn:0,Winter:0}[m.season]+roll(2)-1):roll(8)-1;
+    const delta=windMod(ctx,roll);
+    const wind={speed:Math.max(0,roll(20)-1+delta),direction:directions[dir]};
+    const intervals=[];
+    let start=day*DAY+(roll(6)-1)*240;
+    while(type&&start<(day+31)*DAY){
+      const e=events[type],p=e.precipitation;
+      const minutes=duration(p,roll);
+      // Non-timed special events are reported in their four-hour observation block.
+      const end=Math.min(start+(minutes??240),(day+31)*DAY);
+      const speed=p.windSpeed==='Calm'?0:Math.max(0,(dice(p.windSpeed,roll)??wind.speed));
+      const amount=p.amount==='3 * duration'?3*minutes/60:dice(p.amount,roll);
+      intervals.push({type,start,end,minutes,speed,direction:wind.direction,amount,
+        vision:p.vision,movement:p.movement,tracking:p.tracking,gettingLost:p.gettingLost,
+        rainbow:!!e.chanceRainbow&&roll(100)<=e.chanceRainbow});
+      type=next(type,temp.high,t,roll);
+      start=end;
+    }
+    return {temp,sky,wind,intervals};
+  }
+  function getForDay({date,campaign='',region='',terrain:t='plains',latitude=40,elevation=0,minute=720}){
+    const day=dateNumber(date);
+    if(![latitude,elevation,minute].every(Number.isFinite))throw RangeError('Invalid weather inputs');
+    const ctx={latitude,elevation,terrain:terrainKey(t)};
+    const seed=JSON.stringify(['land-1',campaign,region,ctx]);
+    function daily(d){
+      const key=seed+':'+d;
+      if(!cache.has(key)){
+        if(cache.size>=2048)cache.delete(cache.keys().next().value);
+        cache.set(key,generate(d,ctx,roller(key)));
+      }
+      return cache.get(key);
+    }
+    const today=daily(day),at=day*DAY+((minute%DAY)+DAY)%DAY;
+    // Walk back through potentially overlapping events, then accept them in order.
+    // No stored cursor, so visiting dates out of order cannot change the result.
+    const candidates=[];
+    let earliest=day*DAY;
+    for(let d=day;d*DAY>=earliest-31*DAY;d--){
+      const rows=daily(d).intervals;
+      if(rows.length&&rows.at(-1).end>earliest){
+        candidates.push(rows);
+        earliest=Math.min(earliest,rows[0].start);
+      }
+    }
+    let until=-Infinity;
+    const intervals=[];
+    for(const rows of candidates.reverse()){
+      if(rows[0].start<until)continue;
+      until=rows.at(-1).end;
+      for(const row of rows)if(row.end>day*DAY)intervals.push({...row});
+    }
+    const active=intervals.find(r=>r.start<=at&&at<r.end);
+    const wind=active?{speed:active.speed,direction:active.direction}:{...today.wind};
+    const poor=!!(active&&active.vision!=='Normal')||wind.speed>=40;
+    const names={'fog-heavy':'Heavy fog','fog-light':'Light fog','rainstorm-light':'Light rain','rainstorm-heavy':'Heavy rain'};
+    const label=active?(names[active.type]||active.type.replaceAll('-',' ')):today.sky;
+    const days=active?Math.floor(active.end/DAY)-day:0;
+    const ending=active?.minutes?' until '+(days===0?'':days===1?'tomorrow ':'day +'+days+' ')+GHTime.format(active.end):'';
+    return {temperature:{...today.temp},sky:today.sky,wind,intervals,active:active||null,radius:poor?0:1,
+      summary:label+ending+' · '+today.temp.low+'–'+today.temp.high+'°F · '+wind.direction+' '+wind.speed+' mph · '+(poor?'Limited visibility':'3 mi visibility')};
+  }
+  return {getForDay,windChill,dateNumber,temperature,windMod,pick,next,duration,dice};
+})();

@@ -1,8 +1,8 @@
 // Camp intervals are [start,end). Watches repeat at local campaign time.
 window.GHCamp=(()=>{
-  const periods=['20:00 – 00:00','00:00 – 04:00','04:00 – 08:00'];
+  const periods=[1200,0,240].map(m=>GHTime.format(m)+' – '+GHTime.format(m+240));
   const slot=t=>Math.floor(((t+240)%1440)/240);
-  const time=t=>String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+  const time=GHTime.format;
   const runtime=()=>GCCSheetRuntime(null,null,{});
   function company(){
     const id=activePcId(),key=GCC.KEYS.add1eChars,list=GCC.load(key)||[];
@@ -105,7 +105,7 @@ window.GHCamp=(()=>{
     const {people}=company(),ids=order(people,from),book=GHWild.read();
     const d=document.createElement('dialog');d.id='gh-field';d.dataset.camp='1';
     d.innerHTML='<form><strong>Make camp</strong><small>From '+time(from)+' · '+(shared?'Party rest · 24 hours':'Wilderness checks continue')+'</small>'+
-      (shared?'':'<label>Break camp <select name="until"><option value="dawn">Next 08:00</option><option value="480">In 8 hours</option><option value="720">In 12 hours</option></select></label>')+
+      (shared?'':'<label>Break camp <select name="until"><option value="dawn">Next 8:00 AM</option><option value="480">In 8 hours</option><option value="720">In 12 hours</option></select></label>')+
       '<h4>Night watches</h4>'+periods.map((label,i)=>'<label>'+label+'<select data-watch="'+i+'"><option value="">Unguarded</option></select></label>').join('')+
       '<small>Saved for future nights on the road. Each player manages their own company.</small>'+
       people.filter(p=>mustSleep(p.who,from)).map(p=>'<small>'+rcEsc(p.name)+' must sleep after three sleepless nights.</small>').join('')+
