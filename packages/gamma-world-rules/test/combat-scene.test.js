@@ -60,8 +60,7 @@ test('combat scene draws on the shared board with no End Turn button; Space pass
         assert.ok(t.readCampaign().characters[t.id].encounter);
         assert.equal(t.readCampaign().characters[t.id].pendingEncounter, null);
         assert.ok(![...walk(t.make('combatBar'))].some(b => b.dataset.action === 'endTurn'));
-        assert.ok(slot(t.make, 'leave'));
-        assert.equal(slot(t.make, 'leave').dataset.key, undefined, 'Leave takes no number, so it cannot move one');
+        assert.equal(slot(t.make, 'leave'), undefined, 'a fight in progress has no Pause or Leave button (16 Dec 2026): Withdraw is the way out');
         if (gw.meetingOptions(scene.getState())) slot(t.make, 'attack').onclick();
         const start = scene.getState();
         assert.equal(scene.key(press('a')), true);
@@ -80,8 +79,7 @@ test('combat scene draws on the shared board with no End Turn button; Space pass
             drag(t.make,'player',x,y);
             assert.deepEqual(scene.position(),{x,y});
         }
-        slot(t.make, 'leave').onclick();
-        assert.equal(exits, 1);
+        assert.equal(exits, 0);
         scene.dispose();
         assert.equal(t.make('board').events.click.length, 0);
         assert.ok(!t.make('board').className.includes('combat'));

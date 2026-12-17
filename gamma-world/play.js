@@ -13,7 +13,7 @@ import { STOCK, purse, owned, characterFor, buy, sell, equip, rest, repair, awar
 import { manifestRadiation, readCampaign, selectRecord, updateEntry, applyProgress } from './campaign.js';
 import { SCENES, sceneOf, getScene, hasScene, registerScene, siteAt, scenePath, stepToward, sitePosition, startOf, ancestry, exitTo, clockOf, addMinutes, describeDistance, describeTime, FIRST_SCENE } from './scenes.js';
 import { loadRegion } from './world.js';
-import { mountCombat, fatigueTrack } from './combat-scene.js';
+import { mountCombat, fatigueTrack, stunTrack } from './combat-scene.js';
 import { fightField } from './fight-rules.js';
 import * as travel from './travel-rules.js';
 import { runAction } from './actions.js';
@@ -139,7 +139,7 @@ function drawLocalTokens() {
 function drawLocalTarget() {
     const a=localActor(worldTarget);if(!a||!living(a)){worldTarget=null;$('foeFrame').hidden=true;return false;}
     $('foeFrame').hidden=false;$('targetFrame').hidden=true;$('foePortrait').disabled=!knownStats();$('foePortrait').textContent=a.name[0];applyArtwork($('foePortrait'),'portraits',a.creatureKey??a.id);
-    $('foeName').textContent=a.name;$('foeAc').textContent=knownStats()?`AC ${a.armorClass}`:'';
+    $('foeName').textContent=a.name;$('foeAc').textContent=knownStats()?`AC ${a.armorClass}`:'';$('foeFrame').dataset.disposition=localDisposition(entry,homeScene(),a);
     const bands=Math.ceil(4*a.hp/a.maxHp);[...$('foeBands').children].forEach((b,i)=>b.className=i<bands?'on':'');
     $('foeState').textContent=`${Math.round(Math.hypot(entry.position.x-a.x,entry.position.y-a.y)*homeScene().cellMeters)} m · ${a.hp===a.maxHp?'Uninjured':'Wounded'}`;
     $('foeAttack').textContent=`${localDisposition(entry,homeScene(),a)} · Right-click to initiate an encounter`;return true;
@@ -364,7 +364,7 @@ catch (e) {
     say(e.message + ' — open Character Select to continue.');
 } render(); }
 function opened() {
-    say(entry.encounter ? 'The fight is paused. Press Resume (2) to fight on, or resume and Withdraw (6) to leave it.' : entry.pendingEncounter ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Click a place or a square to plan a route, then Go (or press Enter). Step with W A S D or the arrow keys (Q E Z C for diagonals; on hexes Q W E / Z S C). Click a creature to target it; right-click it for more.');
+    say(entry.encounter ? 'A fight is waiting where you left it. Press Resume (2) to go on; Withdraw (6) in the fight leaves it.' : entry.pendingEncounter ? 'An encounter is in progress. Resume it before exploring.' : c.hp <= 0 ? 'This character is dead. Choose another survivor from Character Select.' : 'Click a place or a square to plan a route, then Go (or press Enter). Step with W A S D or the arrow keys (Q E Z C for diagonals; on hexes Q W E / Z S C). Click a creature to target it; right-click it for more.');
 }
 // Once the connection is up: signed in as the character's player, the server opens it and play goes on; otherwise it
 // waits for a sign-in (play here would not be kept).
@@ -727,7 +727,7 @@ function endCombat(last) {
     load(id);
     if (keep) { zoomWorld(keep.zoom); vp.scrollLeft = keep.left; vp.scrollTop = keep.top; drawView(); }
     showTab('chat');
-    log(last?.status === 'active' ? 'Fight paused. Resume (2) to fight on, or resume and Withdraw (6) to leave it.' : 'Returned to exploration.');
+    if (last?.status !== 'active') log('Returned to exploration.');
 }
 async function beginCombat() {
     if (serverOnly || opening || combat || !entry || !c || c.hp <= 0 && !entry.encounter)
@@ -1295,7 +1295,7 @@ function drawFrames() {
     $('pcHp').className = 'hp-track ' + hpClass(hp, max);
     $('pcHpText').textContent = c ? `${hp} / ${max} HP` : '';
     $('stats').textContent = c ? `${(me?.experience ?? c.experience).toLocaleString('en-US')} XP · ${TYPE[c.species] ?? c.species}` : '';
-    $('pcFatigue').replaceChildren(...[me && c ? fatigueTrack(me) : null].filter(Boolean));
+    $('pcFatigue').replaceChildren(...[me && c ? fatigueTrack(me) : null, me && c ? stunTrack(me) : null].filter(Boolean));
     const due = (entry?.radiation ?? []).filter(r => !r.done), marks = [];
     // Timed effects on the survivor in a fight (conditions, v0.6.75): poison, Will Force, helpless.
     for (const k of me ? gw.conditionsOf(me) : []) marks.push(cond(gw.conditionIcon(k), gw.conditionText(k, fight), k.kind === 'willForce' ? 'good' : 'bad'));
@@ -1321,7 +1321,7 @@ function drawFrames() {
         bar.style.width = `${100 * Math.max(0, now) / ch.maxHp}%`;
         track.append(bar);
         const tire = a && a.hp > 0 && !a.fled ? fatigueTrack(a, { text: false }) : null;
-        body.append(line, track, ...(tire ? [tire] : []), el('small', `${Math.max(0, now)} / ${ch.maxHp} · ${a?.fled ? 'Fled' : m.role === 'follower' ? 'Follower' : 'Hireling'} · ${m.stock || m.species}${m.wage ? ` · ${m.wage} domars a week` : ''}`));
+        body.append(line, track, ...[tire, a && stunTrack(a, { text: false })].filter(Boolean), el('small', `${Math.max(0, now)} / ${ch.maxHp}${a?.stun && a.hp > 0 ? ` · Stun ${a.stun}/${Math.ceil(a.maxHp / 2)}` : ''} · ${a?.fled ? 'Fled' : m.role === 'follower' ? 'Follower' : 'Hireling'} · ${m.stock || m.species}${m.wage ? ` · ${m.wage} domars a week` : ''}`));
         box.append(port, body);
         return box;
     }));

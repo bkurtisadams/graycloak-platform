@@ -38,6 +38,17 @@ export function fatigueTrack(a, { text = true } = {}) {
     if (text) { const s = document.createElement('span'); s.textContent = label; track.append(s); }
     return track;
 }
+// Stunning damage bar for a unit frame (slug throwers): it fills toward half the fighter's hit points, where they fall unconscious.
+export function stunTrack(a, { text = true } = {}) {
+    if (!a?.stun || a.hp <= 0) return null;
+    const limit = Math.ceil(a.maxHp / 2), track = document.createElement('div'), bar = document.createElement('div'), label = `Stun ${a.stun} / ${limit}`;
+    track.className = `fatigue-track stun-track${a.stun >= limit ? ' spent' : a.stun >= limit * .6 ? ' tired' : ''}`;
+    track.title = `Stunning damage ${a.stun} of ${limit}. At ${limit} (half of ${a.maxHp} hit points) ${a.name || 'the survivor'} falls unconscious for 1–6 minutes and wakes with it gone. It is kept apart from hit points.`;
+    bar.style.width = `${Math.min(100, Math.round(100 * a.stun / limit))}%`;
+    track.append(bar);
+    if (text) { const s = document.createElement('span'); s.textContent = label; track.append(s); }
+    return track;
+}
 const GROUNDS = ['open', 'forest', 'ruins', 'rough', 'marsh', 'interior'];
 const SEEN = { natural: 'natural attack', radiate: 'radiation', poison: 'poison', laser: 'laser fire' };
 
@@ -376,7 +387,7 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
                     cell.dataset.actor = a.id;
                     cell.append(make('span', (a.name || 'P')[0].toUpperCase() + (a.side === 'right' ? a.name.match(/\d+$/)?.[0] ?? '' : ''), `token ${a.side === 'right' ? 'npc' : a.ally ? 'ally' : ''} ${a.hp <= 0 || a.fled ? 'dead' : a.captive || gw.helplessOf(a) ? 'dead helpless' : ''}${auto?.targetId === a.id ? ' marked' : ''}`));
                     applyArtwork(cell.children[0], 'tokens', a.creatureKey ?? a.companionId ?? a.id);
-                    if (a.side === 'right') cell.append(make('small', `${a.name} · ${injury(a)}`, 'token-caption'));
+                    if (a.side === 'right') cell.append(make('small', `${a.name} · ${injury(a)}`, `token-caption ${a.standby ? 'standby' : 'hostile'}`));
                     // Timed effects (conditions, v0.6.75): small marks on the token, with the time left in the tooltip.
                     const marks = a.hp > 0 ? gw.conditionsOf(a) : [];
                     if (marks.length) { const box = make('span', null, 'token-conds'); for (const c of marks) { const i = make('i', null, `ico-${gw.conditionIcon(c)}${c.kind === 'willForce' ? ' good' : ''}`); i.title = gw.conditionText(c, state); box.append(i); } cell.append(box); }
@@ -392,11 +403,11 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     function drawFoe() {
         const t = target(), frame = $('foeFrame'), p = (!campaign && selected()) || acting();
         frame.hidden = false;
-        if (!t) { $('foePortrait').disabled=true; $('foePortrait').textContent='?'; applyArtwork($('foePortrait'),'portraits',''); $('foeName').textContent='No target selected'; $('foeAc').textContent=''; $('foeState').textContent='Click an opponent (or hover + T) to target'; $('foeAttack').textContent=''; for(const b of $('foeBands').children)b.className=''; return; }
+        if (!t) { $('foePortrait').disabled=true; $('foePortrait').textContent='?'; applyArtwork($('foePortrait'),'portraits',''); $('foeName').textContent='No target selected'; delete $('foeFrame').dataset.disposition; $('foeAc').textContent=''; $('foeState').textContent='Click an opponent (or hover + T) to target'; $('foeAttack').textContent=''; for(const b of $('foeBands').children)b.className=''; return; }
         const mood = state.meeting?.result?.label;
         $('foePortrait').textContent = t.name[0].toUpperCase();
         applyArtwork($('foePortrait'), 'portraits', t.creatureKey ?? t.id);
-        $('foeName').textContent = t.name;
+        $('foeName').textContent = t.name; $('foeFrame').dataset.disposition = t.standby ? 'neutral' : t.side === 'right' ? 'hostile' : 'friendly';
         const open = !!openStats() || (!campaign && t.side === 'left'), weapon = t.equipment?.weaponId ? gw.getWeapon(t.equipment.weaponId).name : '';
         $('foeAc').textContent = open ? `AC ${t.armorClass}` : '';
         // Creatures are reported by condition, not by number: four bands from uninjured down to near death.
@@ -678,7 +689,6 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const foes = state.actors.filter(a => a.side === 'right' && alive(a)), name = foes[0]?.name.replace(/ \d+$/, '') ?? 'Someone';
         return [make('span', `${foes.length} ${name}${foes.length === 1 ? '' : 's'}`), make('span', meeting.result ? `Reaction: ${meeting.result.label}` : 'No blows yet', 'cb-reaction')];
     }
-    function leaveButton() { const b = make('button', 'Pause fight', 'cb-leave'); b.type = 'button'; b.dataset.action = 'leave'; b.title = 'Pause the fight and look at the map. Nothing moves until you resume it. To end the fight, use Withdraw (6)'; b.onclick = () => { unfocus(); leave(); }; return b; }
     function render() {
         if (!state) return;
         closeMenu();
@@ -719,7 +729,6 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             pill,
             ...(meeting && !ended ? meetingChip(meeting) : []),
             make('span', ended ? 'Enter: leave' : meeting ? 'Keys 1–4 choose' : campaign && sequenced() && !canControl() ? 'Waiting: keys 1–0 plan your next turn' : sequenced() ? (marked && !turn.action ? `Space: ${swingReady ? 'attack, then end turn' : 'end turn (out of reach: no attack yet)'} · Esc: stop` : 'Space: End Turn') : marked ? `Space: ${swingReady ? 'attack again' : tired.blocked ? 'rest' : 'pass (attack follows in range)'} · Esc: stop` : 'Space: pass the round'),
-            campaign && !ended ? leaveButton() : null,
         ].filter(Boolean));
         showResult(ended);
         const error = states.find(a => a.id === 'attack')?.reason ?? '';

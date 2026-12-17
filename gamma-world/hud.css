@@ -227,6 +227,9 @@
 .unit-frame .fatigue-track.spent > div{background:#c9614f;}
 .unit-frame .fatigue-track span{position:absolute;inset:0;text-align:center;font-size:9.5px;font-weight:700;line-height:12px;color:#f6f1dc;text-shadow:0 0 2px #000,0 1px 2px #000;white-space:nowrap;}
 .unit-frame.member .fatigue-track{height:5px;}
+.unit-frame .fatigue-track.stun-track > div,.sheet-window .fatigue-track.stun-track > div{background:#8f78c4;}
+.unit-frame .fatigue-track.stun-track.tired > div,.sheet-window .fatigue-track.stun-track.tired > div{background:#b98ad6;}
+.unit-frame .fatigue-track.stun-track.spent > div,.sheet-window .fatigue-track.stun-track.spent > div{background:#c9614f;}
 /* v0.6.27: battlefields. Ground tints the field; blockers read as what they are; cover squares carry a mark that survives the reachable tint. */
 #board.combat.g-forest .cell:not(.wall):not(.reachable){background:#56704a;}
 #board.combat.g-ruins .cell:not(.wall):not(.reachable){background:#7a7461;}
@@ -477,6 +480,16 @@
 #board.living-map:not(.has-image) .cell:not(.wall):not(.reachable):not(.site):not(.cover) {background-color:#6a7564;}
 
 /* Local exploration: distinct dispositions, persistent objects and door state. */
+/* Hostile: red token and a red nameplate that stays up; neutral and friendly nameplates take their colour on hover. */
+#board.living-map .cell.local-hostile .token {background:#7a3229;border-color:#e58f7b;color:#fff0ea;}
+#board.living-map .cell.local-hostile .token-caption {display:block;background:#6d2a22;color:#ffe3da;border:1px solid #e58f7b;z-index:2;}
+#board.living-map .cell.local-neutral .token-caption {background:#274851;color:#edf9fb;}
+#board.living-map .cell.local-friendly .token-caption,#board.living-map .cell.local-companion .token-caption {background:#2c4a31;color:#f1f7e9;}
+:is(#foeFrame,#targetFrame)[data-disposition="hostile"] #foeName,:is(#foeFrame,#targetFrame)[data-disposition="wary"] #foeName {color:#f2a391;}
+:is(#foeFrame,#targetFrame)[data-disposition="neutral"] #foeName {color:#a9dbe0;}
+:is(#foeFrame,#targetFrame)[data-disposition="friendly"] #foeName {color:#b5d9ab;}
+.token-caption.hostile {background:#6d2a22;color:#ffe3da;border:1px solid #e58f7b;}
+.token-caption.standby {background:#274851;color:#edf9fb;border:1px solid #9bd0d5;}
 #board.living-map .cell.local-neutral .token {background:#416a75;border-color:#9bd0d5;color:#edf9fb;}
 #board.living-map .cell.local-friendly .token,#board.living-map .cell.local-companion .token {background:#476c4b;border-color:#a6c99d;color:#f1f7e9;}
 #board.living-map .cell.local-object {position:relative;}

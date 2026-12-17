@@ -1,6 +1,6 @@
 import { applyArtwork } from './assets.js';
 import * as gw from '../packages/gamma-world-rules/index.js';
-import { fatigueTrack } from './combat-scene.js';
+import { fatigueTrack, stunTrack } from './combat-scene.js';
 
 // Keep the card mounted so deselection never shifts surrounding HUD elements.
 export function renderEmptySelected($) {
@@ -35,7 +35,7 @@ export function renderSelectedUnit(state, {selectedId, open}) {
     $('worldHpFill').style.width = `${visible ? 100 * Math.max(0, me.hp) / me.maxHp : 0}%`;
     $('pcHp').className = 'hp-track ' + (!visible || me.hp / me.maxHp > .6 ? '' : me.hp / me.maxHp > .3 ? 'warn' : 'low');
     $('pcHpText').textContent = visible ? `${Math.max(0,me.hp)} / ${me.maxHp} HP` : me.hp<=0?'Down':me.hp===me.maxHp?'Uninjured':'Wounded';
-    $('pcFatigue').replaceChildren(...[visible && fatigueTrack(me)].filter(Boolean));
+    $('pcFatigue').replaceChildren(...[visible && fatigueTrack(me), visible && stunTrack(me)].filter(Boolean));
     $('stats').textContent = visible ? `DX ${me.attributes.DX}` : '';
     $('pcConds').replaceChildren(...[...(visible ? gw.conditionsOf(me).map(c => cond(gw.conditionIcon(c), gw.conditionText(c, state), c.kind === 'willForce' ? 'good' : 'bad')) : []), visible && me.bleeding && cond('bleed', 'Bleeding: bind the wound')].filter(Boolean));
     }
@@ -54,7 +54,7 @@ export function renderCombatFrames(state, {selectedId, targetId, onSelect, open}
         bar.style.width = `${100 * Math.max(0, a.hp) / a.maxHp}%`;
         track.append(bar);
         const tire = a.hp > 0 && !a.fled ? fatigueTrack(a, { text: false }) : null;
-        body.append(line, track, ...(tire ? [tire] : []), el('small', `${Math.max(0, a.hp)} / ${a.maxHp}${a.fled ? ' · Fled' : ''}`));
+        body.append(line, track, ...[tire, stunTrack(a, { text: false })].filter(Boolean), el('small', `${Math.max(0, a.hp)} / ${a.maxHp}${a.stun && a.hp > 0 ? ` · Stun ${a.stun}/${Math.ceil(a.maxHp / 2)}` : ''}${a.fled ? ' · Fled' : ''}`));
         box.append(el('div', a.name[0], 'portrait'), body); box.onclick=()=>onSelect(a.id);
         return box;
     }));

@@ -1,6 +1,6 @@
-// Gamma World scripted playthrough (v0.6.86). Plays the game's basic loop in a real browser, the way a player would:
+// Gamma World scripted playthrough (v0.6.88). Plays the game's basic loop in a real browser, the way a player would:
 // create a survivor, trade and look for companions at the trading post, walk to the Dogs' camp and take Prince's
-// "Stragglers in the Annex", walk to the Ancient annex and fight (pause, resume, withdraw, fight again), clear it,
+// "Stragglers in the Annex", walk to the Ancient annex and fight (reload mid-fight, resume, withdraw, fight again), clear it,
 // and hand the quest in. Your own characters are never touched: it runs in a fresh browser profile.
 //
 //   node gamma-world\tools\playthrough.mjs              run it (from C:\graycloak-platform)
@@ -296,7 +296,7 @@ const steps = [
         check('Interact at Complex entrance leads into the annex', await enterHere() === 'ancient-annex');
         await snap('annex');
     }],
-    ['Fight, pause, resume and withdraw', async () => {
+    ['Fight, reload, resume and withdraw', async () => {
         const r = await walkKeys(ANNEX.hall);
         check('the stragglers stop the survivor on the way to the central hall', r === 'combat', r);
         if (r !== 'combat') return;
@@ -305,21 +305,21 @@ const steps = [
         await page.keyboard.press('t'); await page.keyboard.press('1'); await page.keyboard.press('Space'); await pause(600);
         await snap('fight');
         const before = await game();
-        await $('.cb-leave').first().click(); await pause(600);
-        check('Pause fight leaves the combat screen', !await inCombat());
-        check('the log says the fight is paused', await feedHas(/Fight paused/));
-        check('the guidance says how to go on', /paused/i.test(await $('#guidance').innerText()), (await $('#guidance').innerText()).slice(0, 120));
+        check('the round strip has no Pause or Leave fight button', await $('.cb-leave').count() === 0);
+        // A fight is saved as it goes: reload the page in the middle of it, as a player who closed the tab would.
+        await page.reload(); await pause(2500);
         const g1 = await game();
-        check('the paused fight is kept', g1.encounter?.status === 'active' && g1.encounter.round === before.encounter?.round, JSON.stringify(g1.encounter));
-        for (const k of ['d', 'a', 'w', 's']) await page.keyboard.press(k);
-        await pause(300);
-        const g2 = await game();
-        check('the survivor cannot walk away from a paused fight', JSON.stringify(g2.position) === JSON.stringify(g1.position));
-        check('Resume is offered', await enabled('#resume'));
-        await snap('paused');
-        await $('#resume').click();
-        check('Resume goes back into the fight', await waitForCombatScreen());
-        check('in the same round', (await game()).encounter?.round === g1.encounter?.round);
+        check('the fight is kept across a reload', g1.encounter?.status === 'active' && g1.encounter.round >= before.encounter?.round, `round ${before.encounter?.round} → ${g1.encounter?.round}`);
+        if (!await inCombat()) {
+            check('the notice says a fight is waiting', /fight is waiting/i.test(await $('#guidance').innerText()), (await $('#guidance').innerText()).slice(0, 120));
+            for (const k of ['d', 'a', 'w', 's']) await page.keyboard.press(k);
+            await pause(300);
+            check('the survivor cannot walk away from it', JSON.stringify((await game()).position) === JSON.stringify(g1.position));
+            check('Resume is offered', await enabled('#resume'));
+            await snap('waiting');
+            await $('#resume').click();
+        } else note('After the reload the fight opened by itself');
+        check('the fight is on screen again', await waitForCombatScreen());
         let res = null;
         // Withdraw on the survivor's own turn; the foes (and any companions) act in between.
         for (const until = Date.now() + 60000; !res && Date.now() < until;) {
@@ -334,6 +334,9 @@ const steps = [
         check('Return to exploration leaves the combat screen', await leaveResult());
         const g3 = await game();
         check('the encounter is over', !g3.encounter && !g3.pending);
+        const plates = await page.$$eval('#board .cell.local-hostile .token-caption', ns => ns.map(n => ({ text: n.textContent, shown: getComputedStyle(n).display !== 'none', bg: getComputedStyle(n).backgroundColor })));
+        check('hostile creatures in sight carry a red nameplate', plates.length > 0 && plates.every(p => p.shown && p.bg === 'rgb(109, 42, 34)'), JSON.stringify(plates).slice(0, 200));
+        await snap('hostile-nameplates');
         for (const k of ['a', 'a']) { await page.keyboard.press(k); await pause(300); }
         const g4 = await game();
         check('the survivor can move again', JSON.stringify(g4.position) !== JSON.stringify(g3.position) || !!g4.encounter || g4.pending, `${JSON.stringify(g3.position)} → ${JSON.stringify(g4.position)}`);

@@ -2,7 +2,7 @@
 // stops travel; it only reads the game, except for the few buttons that act (equip, use, dismiss), which go through the
 // play screen. In a fight every number is the survivor's own as it stands in the fight. The opponent is never shown here.
 import * as gw from '../packages/gamma-world-rules/index.js';
-import { fatigueTrack } from './combat-scene.js';
+import { fatigueTrack, stunTrack } from './combat-scene.js';
 import { applyArtwork } from './assets.js';
 import { normalList } from './items.js';
 
@@ -144,7 +144,7 @@ export function mountSheet(ctx) {
         if (!tire) { const fill = h('div'); fill.style.width = weary.exhausted && !me ? '100%' : '0'; tire = h('div', `fatigue-track${weary.exhausted ? ' tired' : ''}`, fill, h('span', '', me ? 'Fatigue · does not tire' : weary.exhausted ? 'No rest: combat fatigue doubled' : 'Fatigue · fresh')); tire.title = 'Fatigue builds each round of fighting; a round spent resting takes one off.'; }
         const kind = `${TYPE[c.species] ?? c.species}${c.animalStock ? `, ${c.animalStock} stock` : ''}${c.weightKg ? ` · ${c.weightKg} kg` : ''}`;
         ident.replaceChildren(h('div', 'sh-portrait', (c.name || '?')[0].toUpperCase()), h('div', 'sh-name', h('strong', '', c.name || 'Survivor'), h('span', '', kind)),
-            h('div', 'sh-bars', hpBar(hp, me?.maxHp ?? c.maxHp), tire), h('div', 'sh-purse', h('small', '', 'Purse'), h('strong', '', `${ctx.purse()} domars`)));
+            h('div', 'sh-bars', ...[hpBar(hp, me?.maxHp ?? c.maxHp), tire, me && stunTrack(me)].filter(Boolean)), h('div', 'sh-purse', h('small', '', 'Purse'), h('strong', '', `${ctx.purse()} domars`)));
         ident.querySelector('.sh-portrait').title = 'Portrait slot';
         applyArtwork(ident.querySelector('.sh-portrait'), 'portraits', entry.id, c.species);
     }
