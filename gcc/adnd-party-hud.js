@@ -630,6 +630,7 @@ body.phud #phud-sheet.on { display:flex; }
         });
         localStorage.setItem(rk, JSON.stringify(ret));
       }
+      if(Number.isFinite(abs()))GHCamp.finish(abs()-1440,abs());
       refreshCard();
       H.toast('A day in camp: ' + (first(pc.characterName) || 'you') + ' and company heal ' + days + ' hp.');
     } catch (e){ console.error(e); }
@@ -781,11 +782,14 @@ body.phud #phud-sheet.on { display:flex; }
       }
       else if (b === 'log'){ H.showLog(); }
       else if (b === 'camp'){
+        if(!amLeader()||party.journey)return;
+        if(v!=='confirmed')return GHCamp.open();
         const a0 = Math.max(abs() || 0, myClock() || 0), hit = H.campChecks ? H.campChecks(a0, a0 + 1440) : null;
         if (hit){
           await P().move(campId, partyId, { clockAbs: hit.abs, checks:checks() });
           await say('The party made camp, and the camp was disturbed' + (hit.slot === 'night' ? ' in the night.' : '.'), 'note');
           try { const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } localStorage.setItem(ADNDWhere.clockKey(charId), JSON.stringify(k)); } } catch (e) {}
+          hit.result.watch=GHCamp.interrupt(hit.abs);
           if (H.stageCamp && H.stageCamp(hit)) return;
         } else {
           await P().move(campId, partyId, { clockAbs: a0 + 1440, checks:checks(), rested: (Number(party.rested) || 0) + 1 });

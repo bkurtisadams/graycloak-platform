@@ -114,7 +114,8 @@ window.GHWild = (() => {
       '<div class="pair"><label>Food '+field('food',b.food??0,'number')+'</label><label>Water '+field('water',b.water??0,'number')+'</label></div>'+
       '<small>One of each feeds the whole party for one night. Shortages warn only. Separate from inventory.</small>'+
       '<h4>Watch order</h4>'+[0,1,2].map(i=>'<label>'+(i+1)+' '+field('watch'+i,b.watches?.[i])+'</label>').join('')+
-      '<small>'+rcEsc(b.lastCamp||'Optional names for the camp log.')+'</small>'+
+      '<small>'+rcEsc(b.lastCamp||'Choose guards in Make Camp or enter their exact names.')+'</small>'+
+      (b.campReport?'<small>'+rcEsc(b.campReport)+'</small>':'')+
       (gm&&at?'<h4>Hidden site at '+at+'</h4>'+field('site',read(secrets())[at])+'<small>Local campaign only. Discovered on entry. Clear to remove.</small>':'')+
       '<div class="pair"><button type="button">Cancel</button><button>Save</button></div></form>';
     document.body.append(dialog);
@@ -124,6 +125,7 @@ window.GHWild = (() => {
     dialog.querySelector('form').onsubmit=e=>{
       e.preventDefault();
       const f=new FormData(e.target), book=read();
+      if((book.watches||[]).some((n,i)=>n!==f.get('watch'+i).trim()))delete book.watchIds;
       Object.assign(book,{navigation:f.has('navigation'),track:f.has('track'),food:Number(f.get('food')),water:Number(f.get('water')),watches:[0,1,2].map(i=>f.get('watch'+i).trim())});
       if(gm&&at){
         const sites=read(secrets()), name=f.get('site').trim();
@@ -134,5 +136,5 @@ window.GHWild = (() => {
     };
     dialog.showModal();
   }
-  return {markers:()=>read().sites||[],open,preview,weather,visit,site,navigate,camp};
+  return {read,save,markers:()=>read().sites||[],open,preview,weather,visit,site,navigate,camp};
 })();

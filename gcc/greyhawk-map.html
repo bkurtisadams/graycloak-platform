@@ -1054,7 +1054,8 @@
 <script src="gcc-hex-edit.js?v=1885"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=1880"></script>
-<script src="gcc-wilderness-travel.js?v=1890"></script>
+<script src="gcc-camp.js?v=1901"></script>
+<script src="gcc-wilderness-travel.js?v=1901"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -1062,7 +1063,7 @@
 #gh-field h4{margin:14px 0 6px;border-top:1px solid #524333;padding-top:9px;font-size:16px}
 #gh-field small{display:block;color:#cbbea8;margin:5px 0 8px}
 #gh-field label,#gh-field .pair{display:flex;align-items:center;gap:8px;margin:4px 0}
-#gh-field input:not([type=checkbox]),#gh-field button{flex:1;min-width:0;max-width:100%;padding:6px;background:#151310;color:inherit;border:1px solid #725939;border-radius:4px;font:inherit}
+#gh-field select,#gh-field input:not([type=checkbox]),#gh-field button{flex:1;min-width:0;max-width:100%;padding:6px;background:#151310;color:inherit;border:1px solid #725939;border-radius:4px;font:inherit}
 #gh-field .pair button:last-child{background:#eac477;color:#211b12}
 #gh-field section button{display:block;width:100%;text-align:left;cursor:pointer}
 #gh-field section{max-height:32dvh;overflow:auto}
@@ -3217,6 +3218,7 @@ function renderPartyCard(card){
     if (leads) h += `<button type="button" data-rc="halt">Halt here</button>`;
   } else {
     entryPlaces().forEach(pl => { h += `<button type="button" class="${goal ? '' : 'rc-go'}" data-rc="enter" data-v="${rcEsc(pl.scene)}">Enter ${rcEsc(pl.name)}</button>`; });
+    if (!info && activePcId()&&!journeyBusy()&&(!goal||!remainingTrek(goal)?.overnight)) h+='<button type="button" data-rc="camp">Make Camp</button>';
     if (info && info.leader && !goal) h += `<button type="button" data-rc="camp">Rest a full day</button>`;
   }
   if(p && activePcId() && !j && !pj && !journeyBusy()){
@@ -3244,6 +3246,7 @@ function renderPartyCard(card){
     if (a === 'centre'){ centreOnParty(); return; }
     if (a === 'hex'){ clearSubhexDest(); onHexClick(col, row); return; }
     if (a === 'log'){ clearSubhexDest(); showJourneyLog(); return; }
+    if(a==='camp')return campHere();
     if (a === 'march'){ clearSubhexDest(); marchOn(); return; }
     if (a === 'nogoal'){ setPartyGoal(null); openPartyCard(); return; }
     clearSubhexDest();
@@ -6216,6 +6219,7 @@ function remainingTrek(g){
 }
 function marchOn(){
   const g = partyGoal(); if (!g) return false;
+  if(remainingTrek(g)?.overnight){campHere();return true;}
   if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.travelSub) return GHPartyHUD.travelSub(g.Q, g.R);
   return startSubJourney(g.Q, g.R, {});
 }
@@ -6343,31 +6347,16 @@ function travelPrompt(){
   if(team&&!team.leader)return {title,detail:mode+' · Waiting for leader',label:'Party',go:openPartyCard};
   return {title,detail:mode+' · Select a destination',label:'Make Camp',go:campHere};
 }
-function campHere(){
-  if(journeyBusy()||window.GHPartyHUD?.inParty()){
-    if(!journeyBusy()&&window.GHPartyHUD?.cardInfo()?.leader&&confirm('Make camp and rest a full day?'))GHPartyHUD.act('camp');
-    return;
-  }
-  const from=pcClockAbs();
-  if(!Number.isFinite(from))return showToast('Set a travel date before camping.');
-  const until=(Math.floor((from-480)/1440)+1)*1440+480;
-  if(!confirm('Camp until 08:00 ('+spanText(until-from)+')? Wilderness checks still apply.'))return;
-  const hit=campChecks(from,until),end=hit?.abs??until;
-  const key=ADNDWhere.clockKey(activePcId()),day=Math.floor(end/1440);
-  try{
-    const clock=JSON.parse(localStorage.getItem(key)||'{}');
-    localStorage.setItem(key,JSON.stringify({...clock,year:Math.floor(day/364),doy:day%364,min:end%1440}));
-  }catch{showToast('Could not save camp time. Check browser storage.');return}
-  if(hit)return GHMapHost.stageCamp(hit);
-  showToast('Camp complete · '+ghDateLabel(ghDateFromAbs(end).date)+' · 08:00');
-  refreshPartyTag();
-}
+function campHere(){GHCamp.open()}
 function renderTravelPrompt(){
   const bar=document.getElementById('trek'),action=document.getElementById('trek-action');
   if(!bar||['active','paused'].includes(state.journey?.status))return;
   const p=travelPrompt();
   // The open party card owns entry, including sites with several doors.
-  bar.hidden=!p||!!(p.entry&&partyCardOn&&document.querySelector('#reach-card [data-rc=enter]'));
+  bar.hidden=!p||!!(partyCardOn&&(
+    (p.entry&&document.querySelector('#reach-card [data-rc=enter]'))||
+    (p.label==='Make Camp'&&document.querySelector('#reach-card :is([data-rc=camp],[data-rc=march])'))
+  ));
   action.dataset.scene=p?.entry||'';
   if(!p)return;
   bar.querySelector('strong').textContent=p.title;
@@ -6462,10 +6451,17 @@ function tickWalk(j){
     if(!result.occurred)continue;
     GHWild.site(entry.cell,d,result.monster?.name||result.monster||'Encounter',j);
     if(!result.mmStats){showToast('You pass '+(result.monster?.name||result.monster||'travellers')+'.');continue;}
+    if(camp){
+      j.brokenDawn=Math.floor((ev.abs+960)/1440)*1440+480;
+      result.watch=GHCamp.interrupt(ev.abs,j);
+    }
     j.status='paused';j.pauseReason='encounter';j.pendingEncounter=result;
     pushPcClock(j);
     return openJourneyEncounter(j);
   }
+  const dawn=Math.floor((end-480)/1440)*1440+480;
+  if(start<dawn&&dawn<=end&&j.brokenDawn!==dawn&&s.departure<=dawn-240)
+    GHCamp.finish(Math.max(s.departure,dawn-720),dawn,j);
   j.cursor=Math.max(start,end);
   if(end>=s.endAbs)return arriveJourney();
   moveSubDuringJourney(j,journeyElapsed(j),false,end);
@@ -6795,6 +6791,7 @@ function roadPayload(result,col,row,sc,slotKey){
 }
 function stageRoadEncounter(result,col,row,sc,slotKey,inCamp,atAbs){
   const payload=roadPayload(result,col,row,sc,slotKey);
+  if(result.watch!==undefined){payload.watch=result.watch;payload.inCamp=true}
   if(inCamp)payload.inCamp=true;
   else payload.rootId=payload.encounterId;
   const ctx=encounterContextAt({col,row,cell:sc},slotKey);
@@ -7697,7 +7694,7 @@ function wireEvents(){
     const r = GCCEncounters.check(ctx);
     GCCEncounterPanel.show(r);
   });
-  document.getElementById('p-btn-rest').addEventListener('click',()=>showToast('Camp — CTT Phase 3'));
+  document.getElementById('p-btn-rest').addEventListener('click',campHere);
   document.getElementById('p-btn-build').addEventListener('click',()=>showToast('Stronghold — Phase 4'));
 
   // Landmark info panel — opens from the Party Position side panel's
@@ -8373,7 +8370,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=1894"></script>
-<script src="adnd-party-hud.js?v=1900"></script>
+<script src="adnd-party-hud.js?v=1901"></script>
 <script src="adnd-equipment.js?v=1895"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-company-panel.js?v=1895"></script>
@@ -8537,9 +8534,9 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=1899"></script>
-<script src="adnd-sheet-runtime.js?v=1899"></script>
+<script src="adnd-sheet-runtime.js?v=1901"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
-<script src="adnd-travel-panel.js?v=1900"></script>
+<script src="adnd-travel-panel.js?v=1901"></script>
 </body>
 </html>

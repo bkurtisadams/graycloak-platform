@@ -30,7 +30,7 @@ function toast(t){host.toast(t)} function logl(t){host.log(t)} function closeWin
 function canCastOoc(){return 'Cast from the active scene sheet.'}
 function declWin(){} function renderTarget(){} function startCombat(){} function castDeclared(){castFrom()}
 function castFrom(){toast('Use the active character in the scene to cast.')}
-const api={roster,lj,sj,ESC,clsLine,retKey,isEmptyLoot,
+const api={spellsRested,REST_MIN,roster,lj,sj,ESC,clsLine,retKey,isEmptyLoot,
  open(c,ret,member,pile,tab){
    CUR=c;SC='travel';LV=null;tok.x=tok.y=0;loadLoot();
    if(ret)RET=ret;else loadRet();

@@ -3079,6 +3079,7 @@ async def sidebar_travel_bar(p):
           renderTravelPrompt();
         }""")
         await pg.locator('#trek-action').filter(has_text='Make Camp').click()
+        await pg.click('[data-camp] button:last-child')
         assert await pg.evaluate("pcClockAbs()===checked[1] && checked[1]-checked[0]===900")
         await pg.click('[data-page=journal]',button='right')
         await pg.evaluate("""()=>{
@@ -3193,5 +3194,87 @@ async def henchman_spells_sheet(p):
         await pg.locator('[data-spcard]').first.wait_for()
         assert await pg.locator('[data-spcard]').count()==1
         assert await pg.locator('[data-spgo]:enabled').count()==0
+        return errs
+    finally:await b.close()
+
+@scenario
+async def camp_watches(p):
+    """Cancel, broken sleep, different watch loads and parallel study."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("""()=>{
+          const c=allChars()[0];
+          c.spells=[{name:'Hold Person',cls:'cleric',level:2,qty:2,cast:2,memorized:true}];
+          c.canPrepare=false;saveChar(c);
+          const ch={...c,_id:'nikki',characterName:'Nikki'};
+          localStorage.setItem('gcc-retinue-'+c._id,JSON.stringify({members:[{id:'hen',kind:'henchman',ch}]}));
+          ADNDWhere.setWorld(c._id,54,49,'N4-96','A','-158,68');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.evaluate("""()=>{
+          window.restStart=(570*364+30)*1440+1200;
+          localStorage.setItem(ADNDWhere.clockKey(),JSON.stringify({year:570,doy:30,min:1200}));
+          window.castCounts=()=>[GCC.load(GCC.KEYS.add1eChars)[0].spells[0].cast,JSON.parse(localStorage.getItem('gcc-retinue-add_test_f')).members[0].ch.spells[0].cast];
+          GCCEncounters.check=()=>({occurred:false});
+          campHere();
+        }""")
+        await pg.click('[data-camp] button:first-child')
+        assert await pg.evaluate('pcClockAbs()===restStart')
+        await pg.evaluate('campHere()')
+        await pg.select_option('[data-watch="0"]','pc')
+        await pg.select_option('[data-watch="1"]','pc')
+        await pg.select_option('[data-watch="2"]','hen')
+        assert 'No recovery' in await pg.inner_text('[data-forecast]')
+        await pg.click('[data-camp] button:last-child')
+        assert await pg.evaluate('castCounts()')==[2,0]
+        assert await pg.evaluate("pcClockAbs()===restStart+720 && GHCamp.watcher(restStart+180)==='Maxwell'")
+        await pg.evaluate("""()=>{
+          campChecks=(from,to)=>({abs:from+900,result:{}});
+          GHMapHost.stageCamp=hit=>window.campHit=hit;
+          campHere()
+        }""")
+        await pg.click('[data-camp] button:last-child')
+        assert await pg.evaluate("pcClockAbs()===restStart+1620 && campHit.result.watch==='Maxwell'")
+        assert await pg.evaluate('castCounts()')==[2,0]
+        assert await pg.evaluate("""()=>{
+          const book=GHWild.read();
+          book.watchIds=['pc','pc','pc'];GHWild.save(book);
+          for(let i=1;i<=3;i++){
+            const at=restStart+i*1440;
+            GHCamp.finish(at,at+720);
+          }
+          const at=restStart+4*1440;
+          if(GHCamp.watcher(at))return false;
+          GHCamp.finish(at,at+720);
+          return castCounts()[0]===0 && GHCamp.watcher(at+1440)==='Maxwell';
+        }""")
+        return errs
+    finally:await b.close()
+
+@scenario
+async def camp_on_route(p):
+    """An automatic overnight stop restores a spent spell without losing the route."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("""()=>{
+          const c=allChars()[0];c.spells=[{name:'Bless',cls:'cleric',level:1,qty:1,cast:1,memorized:true}];
+          c.canPrepare=false;saveChar(c);
+          ADNDWhere.setWorld(c._id,54,49,'N4-96','A','-160,70');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        result=await pg.evaluate("""()=>{
+          scheduleTick=()=>{};GCCEncounters.check=()=>({occurred:false});
+          const start=(570*364+30)*1440+1200;
+          GHMapHost.setParty(54,49,'-160,70');
+          startSubJourney(-156,60,{abs:start,move:12,continuous:true});
+          const j=state.journey;
+          for(let n=0;n<30&&j.status==='active';n++)tickJourney();
+          const c=GCC.load(GCC.KEYS.add1eChars)[0];
+          return [j.status,c.canPrepare,c.spells[0].cast,j.log.filter(x=>x.message?.includes('spells restored')).length];
+        }""")
+        assert result==['arrived',True,0,1],result
         return errs
     finally:await b.close()

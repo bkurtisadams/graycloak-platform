@@ -321,7 +321,16 @@
       });
     }
   }
-  window.GCCSidebar={select,handoff,resume};
+  function campUpdate(changes){
+    const s=sessions.get(active());
+    if(s)for(const r of changes){
+      const c=r.who==='pc'?s.c:s.ret?.members?.find(m=>String(m.id)===r.who)?.ch;
+      if(c)Object.assign(c,{spells:r.c.spells,canPrepare:true,_memBase:r.c._memBase,_saved:r.c._saved});
+    }
+    for(const [key,f] of frames)if(key.startsWith(active()+'/')&&!key.endsWith('/@ground'))f.refresh?.();
+    render();
+  }
+  window.GCCSidebar={select,handoff,resume,campUpdate};
   if(map){
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
     else resume();

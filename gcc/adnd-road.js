@@ -325,6 +325,7 @@
   function meet() {
     const { P, M, map } = window.ROAD, n = FOES.filter(fighting).length, who = n + ' ' + plural(M.name, n);
     const yd = P.dist.yd, lt = light();
+    if(P.watch!==undefined)nar(P.watch?ESC(P.watch)+' is on watch when the camp is disturbed.':'The camp is unguarded.');
     const headTxt = (map.roadY ? 'Encounter on the road' : 'Encounter in the wilds');
     const sub = cap(map.T.label) + ' · ' + partOfDay(getClock(CUR).min) + ' · ' + lt[0];
     if (P.sur.pc && !P.sur.foe) {

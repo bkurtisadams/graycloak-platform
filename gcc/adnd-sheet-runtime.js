@@ -2988,6 +2988,7 @@ function knownSpells(c, cls, lv) {
   return (c.spells || []).filter((e) => e && e.name && +e.level === lv && spellCls(c, e) === cls).map((e) => e.name).filter((n, i, a) => a.findIndex((x) => nkey(x) === nkey(n)) === i);
 }
 var MEM_MIN = 15;
+var REST_MIN = 240;
 function memSnap(c) {
   const o = {};
   memList(c).forEach((e) => {
@@ -5410,6 +5411,8 @@ function castFrom() {
   toast("Use the active character in the scene to cast.");
 }
 var api = {
+  spellsRested,
+  REST_MIN,
   roster,
   lj,
   sj,
