@@ -413,7 +413,7 @@ function gTops(c){return (c.items||[]).filter(t=>!t.in&&!t.away&&isCont(t)&&capO
 // treasure is kept in the containers you carry, magic ones first; coins are on the person, or in a magic container by choice
 function coinPlan(c){
   const tops=gTops(c),rank=t=>isMagicCont(t)?-1:cDef(t).belt?0:/pack/i.test(t.name)?2:1;
-  const free={},plan={};tops.forEach(t=>{const bc=isMagicCont(t)?bagCount(t):0;free[t._id]=Math.max(0,capOf(t)*10-heldW(c,t._id)-bc);plan[t._id]={coins:bc,tr:0,rows:[]};});
+  const free={},plan={};tops.forEach(t=>{const bc=bagCount(t);free[t._id]=Math.max(0,capOf(t)*10-heldW(c,t._id)-bc);plan[t._id]={coins:bc,tr:0,rows:[]};});
   const trs=(c.items||[]).filter(r=>r.treasure&&!r.in&&!r.away),byTr=tops.slice().sort((a,b)=>(isMagicCont(b)?1:0)-(isMagicCont(a)?1:0)||rank(b)-rank(a));
   let tr=trs.reduce((n,r)=>n+rowW(r),0);const f2=Object.assign({},free);
   byTr.forEach(t=>{const n=Math.min(tr,free[t._id]);plan[t._id].tr=n;free[t._id]-=n;tr-=n;});
@@ -488,7 +488,7 @@ function gBandHtml(o){
     (o.gid?'<button type="button" class="gr-dots" data-menu="'+o.gid+'" aria-label="Menu for '+ESC(o.name)+'">⋮</button>':'')+'</div></div>';
 }
 function gCont(c,r,plan,ind){
-  ind=ind||0;const d=cDef(r),mg=isMagicCont(r),cap=capOf(r),k=kids(c,r._id),open=!(c._fold||{})[r._id]||!!GEAR.find,pl=plan[r._id]||{coins:0,tr:0,rows:[]},aw=awayOf(c,r);
+  ind=ind||0;const d=cDef(r),mg=isMagicCont(r),cap=capOf(r),k=kids(c,r._id),open=!(c._fold||{})[r._id]||!!GEAR.find,pl=plan[r._id]||{coins:bagCount(r),tr:0,rows:[]},aw=awayOf(c,r);
   let fill='',pct=null,over=false;
   if(cap){const h=(heldW(c,r._id)+pl.coins+pl.tr)/10;pct=Math.min(100,Math.round(h/cap*100));over=h>cap+1e-6;fill=lbText(h*10,'0')+' of '+cap+' lb';}
   else if(d.capQty){const n=k.reduce((s,x)=>s+(+x.qty||1),0);pct=Math.min(100,Math.round(n/d.capQty*100));fill=n+' of '+d.capQty;}
@@ -498,7 +498,7 @@ function gCont(c,r,plan,ind){
   let h=gBandHtml({col:mg?GC.magic:GC.cont,ind,drop:aw?'':r._id,gid:r._id,drag:!CB&&(!aw||!!aw.hold),tickall:aw&&!aw.hold?'':r._id,allOn,name:gName(r),kind:mg?'Magic container':'Container',note,pct,fill,over,fold:r._id,open});
   if(!open)return h;
   const rows=gSort(k.filter(x=>!isCont(x))).map(x=>gRow(c,x,ind+18)).join('')+gSort(pl.rows||[]).map(x=>gRow(c,x,ind+18)).join('')+
-    (mg&&!GEAR.find?'<div style="display:flex;align-items:center;gap:10px;padding:5px 10px 5px '+(28+ind)+'px;font-size:14px;border-bottom:1px solid var(--brd3)"><span>Coins inside: '+(pl.coins?COIN_K.filter(x=>+(r.coins&&r.coins[x])).map(x=>(+r.coins[x]).toLocaleString()+' '+x).join(', ')+' <small style="color:var(--tx3);font-size:13px">· '+lbText(pl.coins)+' lb of its room, no weight on you</small>':'<span style="color:var(--tx3)">none</span>')+'</span>'+(!CB&&!aw?'<button type="button" class="btn" style="margin-left:auto;padding:3px 10px;font-size:13px" data-bagcoins="'+ESC(r._id)+'">Move coins</button>':'')+'</div>':'')+
+    (cap&&!GEAR.find&&(mg||bagCount(r))?'<div style="display:flex;align-items:center;gap:10px;padding:5px 10px 5px '+(28+ind)+'px;font-size:14px;border-bottom:1px solid var(--brd3)"><span>Coins inside: '+(pl.coins?COIN_K.filter(x=>+(r.coins&&r.coins[x])).map(x=>(+r.coins[x]).toLocaleString()+' '+x).join(', ')+' <small style="color:var(--tx3);font-size:13px">· '+lbText(pl.coins)+' lb of its room'+(mg?', no weight on you':'')+'</small>':'<span style="color:var(--tx3)">none</span>')+'</span>'+(!CB&&coinAccessible(r)?'<button type="button" class="btn" style="margin-left:auto;padding:3px 10px;font-size:13px" data-bagcoins="'+ESC(r._id)+'">Move coins</button>':'')+'</div>':'')+
     k.filter(isCont).map(x=>gCont(c,x,plan,ind+18)).join('');
   return h+'<div data-drop="'+(aw?'':r._id)+'">'+(rows||(GEAR.find?'':'<div style="padding:7px 10px 6px '+(28+ind)+'px;font-size:14px;color:var(--tx3);border-bottom:1px solid var(--brd3)">Empty</div>'))+'</div>';
 }
@@ -563,11 +563,11 @@ function holderBody(c,H){
 function gearBody(c){
   const L=loadInfo(),G=gearGroups(c),plan=coinPlan(c),H=handsInfo(c),free=L.th?L.th.normal/10:35,tot=free+120,pos=Math.min(100,Math.max(0,L.w/10/tot*100)),capd=armourCap(),gm=isGM();
   const word={normal:'Unencumbered',heavy:'Heavy, ¾ move',loaded:'Loaded, ½ move',maximum:'At your limit, ¼ move',overloaded:'Overloaded — you cannot move'}[L.cat];
-  const p=onPerson(c),coins=p.cp+p.sp+p.ep+p.gp+p.pp,tops=gTops(c),mgs=tops.filter(isMagicCont),inBags=mgs.reduce((n,t)=>n+bagCount(t),0),worth=Math.round(ADNDPurse.equivGP(p)*100)/100;
+  const p=onPerson(c),coins=p.cp+p.sp+p.ep+p.gp+p.pp,tops=gTops(c),mgs=tops.filter(isMagicCont),inBags=coinBags(c).reduce((n,t)=>n+bagCount(t),0),worth=Math.round(ADNDPurse.equivGP(p)*100)/100;
   const coinBlock='<div style="padding:10px 16px 0;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:baseline;gap:8px"><span class="gr-sc">Coins</span><span style="font-size:13px;color:var(--tx3)">'+
-    (coins?'on you · '+lbText(coins)+' lb · worth '+worth.toLocaleString()+' gp':'none on you')+(inBags?' · '+inBags.toLocaleString()+' more in '+(mgs.filter(bagCount).length>1?'your magic containers':'the '+ESC(gName(mgs.find(bagCount)))):'')+'</span>'+
+    (coins?'on you · '+lbText(coins)+' lb · worth '+worth.toLocaleString()+' gp':'none on you')+(inBags?' · '+inBags.toLocaleString()+' more in '+(coinBags(c).length>1?'your containers':'the '+ESC(gName(coinBags(c)[0]))):'')+'</span>'+
     (coins&&!CB?'<button type="button" class="gr-dots" data-coins aria-label="Coin actions" style="margin-left:auto">⋮</button>':'')+'</div>'+
-    '<div style="display:flex;gap:8px">'+[['pp','PP'],['gp','GP'],['ep','EP'],['sp','SP'],['cp','CP']].map(([k,l])=>'<div class="gr-coin'+(p[k]?' on':'')+'"><span>'+l+'</span><b>'+(p[k]||0).toLocaleString()+'</b></div>').join('')+'</div></div>';
+    '<div style="display:flex;gap:8px">'+[['pp','PP'],['gp','GP'],['ep','EP'],['sp','SP'],['cp','CP']].map(([k,l])=>'<button type="button" style="cursor:pointer;color:inherit;font:inherit" data-denom="'+k+'" class="gr-coin'+(p[k]?' on':'')+'"><span>'+l+'</span><b>'+(p[k]||0).toLocaleString()+'</b></button>').join('')+'</div></div>';
   const load='<div style="padding:10px 16px 6px"><div style="display:flex;justify-content:space-between;font-size:15px;margin-bottom:5px"><span><b>'+Math.round(L.w/10)+' lb</b> on '+ESC(String(c.characterName||'you').split(' ')[0])+(porterCap()?' after porters':'')+' · <span style="color:var(--good)">'+word+(L.cat!=='overloaded'?': '+L.move+'″':'')+'</span>'+
     (mgs.length?' <span style="color:var(--tx3)">· the '+ESC(gName(mgs[0]))+' counts as its own '+(+mgs[0].fixW||0)+' lb however full</span>':'')+'</span>'+(capd!=null?'<span '+CW_SM+'>armour allows up to '+capd+'″</span>':'')+'</div>'+
     '<div style="position:relative;display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;height:8px"><div style="background:#4f6b3f"></div><div style="background:#8a6a2a"></div><div style="background:#8a4a2a"></div><div style="background:#6e2f24"></div><div style="position:absolute;left:'+pos+'%;top:-3px;width:2px;height:14px;background:#f4ead2"></div></div>'+
@@ -641,6 +641,7 @@ function gearBind(){
     if(!(await GCCDialog.confirm('Drop '+rs.length+(rs.length===1?' thing':' things')+' here?','They are left in a pile where you stand.',{okText:'Drop'})))return;rs.forEach(r=>{if((c.items||[]).includes(r))dropRow(r);});GEAR.tick.clear();re();});
   on('gr-del',async()=>{const rs=picked();if(!rs.length)return;if(!(await GCCDialog.confirm('Delete '+rs.length+(rs.length===1?' item':' items')+'?','They are removed from the game, not left on the ground.',{okText:'Delete'})))return;gearDelete(rs);re();});
   win.querySelectorAll('[data-bagcoins]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=rowById(CUR,b.dataset.bagcoins);if(r)coinMoveWin(r);});
+  win.querySelectorAll('[data-denom]').forEach(b=>b.onclick=e=>{e.stopPropagation();denomMenu(b,b.dataset.denom);});
   const cbn=win.querySelector('[data-coins]');if(cbn)cbn.onclick=e=>{e.stopPropagation();const p=purse(CUR);
     invMenu(cbn,[{sub:'Leave coins here'}].concat([['pp','Platinum'],['gp','Gold'],['ep','Electrum'],['sp','Silver'],['cp','Copper']].filter(([k])=>p[k]).map(([k,l])=>({label:l+'… <span '+CW_SM+'>'+p[k].toLocaleString()+'</span>',go:async()=>{const v=await GCCDialog.prompt('Drop coins',{intro:'How many '+k+' do you leave here? You have '+p[k].toLocaleString()+'.',placeholder:String(p[k]),okText:'Drop'});const n=Math.floor(+v||0);if(n>0)dropHere({coin:k,n});re();}}))));};
   // drag a row, or every ticked row, onto a band
@@ -703,10 +704,64 @@ function itemWin(r){
   if(v('iw-del'))v('iw-del').onclick=async()=>{if(await GCCDialog.confirm('Delete '+ESC(gName(r))+'?','It is removed from the game, not left on the ground.',{okText:'Delete'})){gearDelete([r]);back();}else itemWin(r);};
 }
 // ── coins in and out of a magic container: they weigh nothing in it, and take up its room at ten to the pound ──
+function coinAccessible(r){
+  if(!r||!capOf(r)||cDef(r).accepts)return false;
+  const seen=new Set();
+  for(let t=r;t;t=t.in&&rowById(CUR,t.in)){
+    if(t._nocarry||seen.has(t))return false;
+    seen.add(t);
+    if(t.away){
+      const h=holderById(t.away.hold);
+      return !!(h&&!holderHere(h));
+    }
+  }
+  return true;
+}
+function coinLimit(r){
+  const plan=coinPlan(CUR),seen=new Set();
+  let free=Infinity;
+  for(let t=r;t&&!seen.has(t);t=t.in&&rowById(CUR,t.in)){
+    seen.add(t);
+    if(capOf(t))free=Math.min(free,capOf(t)*10-heldW(CUR,t._id)-bagCount(t)-(plan[t._id]?.tr||0));
+    if(isMagicCont(t))break;
+    if(t.away){
+      const h=holderById(t.away.hold);
+      free=Math.min(free,h?h.cap-holdW(h.id):0);
+    }
+  }
+  return Math.max(0,bagCount(r)+Math.floor(free+1e-6));
+}
+function denomMenu(btn,k){
+  if(CB)return toast('Finish the fight first.');
+  const c=CUR,n=onPerson(c)[k],options=[{sub:n.toLocaleString()+' '+k.toUpperCase()+' on you'}];
+  async function transfer(r){
+    const free=r?coinLimit(r)-bagCount(r):n,max=Math.min(n,free);
+    const v=await GCCDialog.prompt(r?'Put coins in '+ESC(gName(r)):'Drop coins',{intro:'How many '+k.toUpperCase()+'? Maximum '+max+'.',placeholder:String(max),okText:r?'Store':'Drop'});
+    if(v==null)return;
+    const amount=Number(v);
+    if(c!==CUR||CB||!Number.isSafeInteger(amount)||amount<1||amount>Math.min(max,onPerson(c)[k]))return toast('Choose a whole number from 1 to '+max+'.');
+    if(!r)dropHere({coin:k,n:amount});
+    else{
+      if(!c.items.includes(r)||!coinAccessible(r)||amount+bagCount(r)>coinLimit(r))return toast('Check the container and its remaining room.');
+      const f='wealth'+k.toUpperCase();c[f]=onPerson(c)[k]-amount;
+      r.coins=r.coins||{};r.coins[k]=(+r.coins[k]||0)+amount;saveChar(c);hud();
+    }
+    charWin('inv');
+  }
+  for(const r of c.items.filter(coinAccessible)){
+    const h=holderById(holdOf(c,r)),free=Math.max(0,coinLimit(r)-bagCount(r));
+    const label=ESC(gName(r)+(r.in?' · '+(rowById(c,r.in)?.name||'packed'):'')+(h?' · '+h.name:''));
+    if(n)options.push({label:'Store in '+label+' · '+free+' free',off:free?'':'Full',go:()=>transfer(r)});
+    if(r.coins?.[k])options.push({label:'Withdraw from '+label+' · '+r.coins[k],go:()=>coinMoveWin(r)});
+  }
+  if(n&&(!window.travelSheetMode||String(CUR._id)===ADNDWhere.pc))options.push({label:'Drop '+k.toUpperCase()+'…',danger:true,go:()=>transfer(null)});
+  if(options.length===1)options.push({sub:'No accessible coins'});
+  invMenu(btn,options);
+}
 function coinMoveWin(r){
-  const c=CUR,here=onPerson(c),room=Math.max(0,Math.floor(capOf(r)*10-heldW(c,r._id)+1e-6));
+  const c=CUR,here=onPerson(c),room=coinLimit(r);
   const NAME={pp:'Platinum',gp:'Gold',ep:'Electrum',sp:'Silver',cp:'Copper'},cur=k=>Math.max(0,Math.floor(+(r.coins&&r.coins[k])||0)),tot=k=>here[k]+cur(k);
-  const body='<div style="font-size:14px;color:var(--tx2);margin-bottom:8px">Coins in the '+ESC(gName(r))+' weigh nothing on you. It has room for '+room.toLocaleString()+' coins ('+lbText(room,'0')+' lb) beside what else is in it.</div>'+
+  const body='<div style="font-size:14px;color:var(--tx2);margin-bottom:8px">Coins in the '+ESC(gName(r))+(isMagicCont(r)?' weigh nothing on you.':' count toward its load.')+' It has room for '+room.toLocaleString()+' coins ('+lbText(room,'0')+' lb) beside what else is in it.</div>'+
     '<div style="display:grid;grid-template-columns:1fr 90px 110px 90px;gap:6px 10px;align-items:center;font-size:15px"><span class="gr-sc">Coin</span><span class="gr-sc" style="text-align:right">On you</span><span class="gr-sc">In the bag</span><span></span>'+
     COIN_K.filter(k=>tot(k)).map(k=>'<span>'+NAME[k]+'</span><span style="text-align:right" data-cmhere="'+k+'">'+here[k].toLocaleString()+'</span><input class="gr-in" type="number" min="0" max="'+tot(k)+'" step="1" value="'+cur(k)+'" data-cm="'+k+'" aria-label="'+NAME[k]+' in the bag" style="width:100px"><span style="display:flex;gap:4px"><button type="button" class="btn" style="padding:3px 8px;font-size:13px" data-cmall="'+k+'">All</button><button type="button" class="btn" style="padding:3px 8px;font-size:13px" data-cmnone="'+k+'">None</button></span>').join('')+'</div>'+
     (COIN_K.some(k=>tot(k))?'':'<div class="empty" style="padding:8px 0">You have no coins.</div>')+

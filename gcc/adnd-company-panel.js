@@ -24,7 +24,7 @@
   const isMagic = r => !!r && +r.cap > 0 && r.fixW != null && r.fixW !== '' && !r.treasure;
   const kids = (c, id) => (c.items || []).filter(x => x.in === id);
   const under = (c,id) => !id ? 0 : kids(c,id).filter(k=>!k.away&&!k._nocarry).reduce((s,k)=>s+fullW(c,k),0);
-  const fullW = (c, r) => isMagic(r) ? (+r.fixW || 0) * 10 : rowW(r) + under(c, r._id);
+  const fullW = (c, r) => isMagic(r) ? (+r.fixW || 0) * 10 : rowW(r) + Object.values(r.coins||{}).reduce((a,b)=>a+Number(b),0) + under(c, r._id);
   const held = (c, id) => (c.items || []).filter(r => r.away && r.away.hold === id);
   const holdW = (c, id) => held(c, id).reduce((s, r) => s + fullW(c, r), 0);
   const lb = coins => { const w = Math.round(+coins || 0) / 10; return w >= 10 ? String(Math.round(w)) : String(Math.round(w * 10) / 10); };
@@ -92,7 +92,10 @@
     if (!box) { box = document.createElement('div'); box.id = 'co-box';
       box.addEventListener('click', e => {
         if (e.target.closest('.co-h')) { try { localStorage.setItem(OPEN_KEY, localStorage.getItem(OPEN_KEY) === '0' ? '1' : '0'); } catch (x) {} sig = ''; render(); return; }
-        const r = e.target.closest('.co-row'); if (r) { sel = sel === r.dataset.id ? null : r.dataset.id; tab = 'sheet'; sig = ''; render(); }
+        const r = e.target.closest('.co-row'); if (r) {
+          const id=r.dataset.id;
+          if(window.GHTravel?.openActor(pc()._id,id==='pc'?'':id))return;
+          sel = sel === r.dataset.id ? null : r.dataset.id; tab = 'sheet'; sig = ''; render(); }
       }); }
     const want = hud && left ? left : document.body; if (box.parentNode !== want) want.appendChild(box);
     box.classList.toggle('solo', want === document.body);
@@ -145,7 +148,7 @@
     H.box.innerHTML = '<button type="button" class="co-h" aria-expanded="' + open + '">Your company<span>' + (open ? '▾' : '▸ ' + L.length) + '</span></button>' + (open ?
       '<div id="co-list">' + L.map(o => '<button type="button" class="co-row' + (o.kind === 'pc' ? ' me' : '') + (sel === o.id ? ' on' : '') + '" data-id="' + esc(o.id) + '" aria-label="Open ' + esc(o.name) + '"><span class="co-face" aria-hidden="true">' + esc(first(o.name).charAt(0).toUpperCase()) + '</span>' +
         '<span><span class="co-n"><b>' + esc(o.kind === 'mount' ? o.name : first(o.name)) + '</b><span>' + esc(o.role) + '</span></span><span class="co-s"><i><u style="width:' + Math.max(0, Math.min(100, Math.round(o.hp / Math.max(1, o.max) * 100))) + '%"></u></i><span>' + o.hp + ' / ' + o.max + (loadText(c, o) ? ' · ' + esc(loadText(c, o)) : '') + '</span></span></span></button>').join('') + '</div>' +
-      '<div id="co-foot">Click anyone to open their sheet and gear. Things change hands in the Gear tab once you are in a place.</div>' : '');
+      '<div id="co-foot">Click a name to open the sheet and manage gear.</div>' : '');
     const o = sel ? L.find(x => x.id === sel) : null;
     if (!o) { sel = null; H.card.classList.remove('on'); return; }
     H.card.classList.add('on');

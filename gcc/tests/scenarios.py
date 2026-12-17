@@ -2820,3 +2820,80 @@ async def sheet_saddlebags(p):
         assert weights==[20,1120],weights
         return errs
     finally: await b.close()
+
+@scenario
+async def travel_actors(p):
+    """Open PCs and followers without changing traveller. Ride and stow coins."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate(MK,dict(FIGHTER,name='Val',tag='v'))
+        await pg.evaluate("""()=>{
+          const c=allChars().find(x=>x.characterName==='Maxwell');
+          c.weight='130 lb';c._load=100;c.wealthGP=100;
+          c.items.push({_id:'pouch',name:'Large pouch',weight:10,qty:1},
+                       {_id:'saddle',name:'Saddlebags, small',qty:1,weight:75,away:{hold:'pony'}});
+          saveChar(c);
+          const ch={...c,_id:'nikki',characterName:'Nikki'};
+          localStorage.setItem('gcc-retinue-'+c._id,JSON.stringify({members:[{id:'hen',kind:'henchman',name:'Nikki',ch,hp:50,hpMax:50}],mounts:[{id:'pony',type:'palfrey',name:'Star',hp:18,hpMax:18}]}));
+          ADNDWhere.setWorld(c._id,54,49,'N4-96','A','-158,68');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        f=pg.frame_locator('#travel-panel')
+        await f.locator('[data-ride]').count()
+        await f.locator('[data-page=mounts]').click()
+        await f.locator('[data-ride=pony]').click()
+        assert await pg.evaluate('partyMoveRate()')==24
+        await f.locator('[data-page=actors]').click()
+        assert await pg.evaluate("""()=>{
+          const p=partySub(),to={Q:-156,R:60};
+          const t=m=>marchPlan(walkingRoute(p,to,[],m,true),{abs:480}).arrival;
+          const riding=t(partyMoveRate());GHTravel.choose('');
+          return riding<t(partyMoveRate());
+        }""")
+        for selector,name in [('[data-owner=add_test_v]','Val'),('[data-member=hen]','Nikki'),('[data-owner=add_test_f][data-member=""]','Maxwell')]:
+            await f.locator(selector).click()
+            assert name in await f.locator('#win.on .win-h').inner_text()
+            if name!='Maxwell': await f.locator('.win-x').click()
+        await f.locator('[data-cwtab=inv]').click()
+        await f.locator('[data-denom=gp]').click()
+        await f.locator('.cw-menu button').filter(has_text='Large pouch').click()
+        await f.locator('.gcc-dlg-overlay textarea').fill('35')
+        await f.locator('.gcc-dlg-btn').filter(has_text='Store').click()
+        await f.locator('[data-bagcoins=pouch]').wait_for()
+        frame=await (await pg.query_selector('#travel-panel')).content_frame()
+        assert await frame.evaluate("[purse(CUR).gp,onPerson(CUR).gp,bagCount(rowById(CUR,'pouch'))]")==[100,65,35]
+        await f.locator('[data-denom=gp]').click()
+        await f.locator('.cw-menu button').filter(has_text='Saddlebags').click()
+        await f.locator('.gcc-dlg-overlay textarea').fill('20')
+        await f.locator('.gcc-dlg-btn').filter(has_text='Store').click()
+        assert await frame.evaluate("[purse(CUR).gp,onPerson(CUR).gp,holdW('pony')]")==[80,45,95]
+        await f.locator('[data-denom=gp]').click()
+        await f.locator('.cw-menu button').filter(has_text='Drop GP').click()
+        await f.locator('.gcc-dlg-overlay textarea').fill('12')
+        await f.locator('.gcc-dlg-btn').filter(has_text='Drop').click()
+        assert await frame.evaluate("purse(CUR).gp")==68
+        await f.locator('.win-x').click()
+        await f.locator('[data-pile]').click()
+        await f.locator('#loot-take').click()
+        funds=await frame.evaluate("""()=>{const c=roster().find(c=>c._id==="add_test_f");return [purse(c).gp,bagCount(rowById(c,"saddle")),c.pendingCoins?.gp||0];}""")
+        assert funds==[80,20,0],funds
+        await f.locator('[data-page=chat]').click()
+        await f.locator('#travel-dock input').fill('Near Hommlet')
+        await f.locator('#travel-dock input').press('Enter')
+        await f.locator('.msg').filter(has_text='Near Hommlet').wait_for()
+        assert await pg.evaluate("ADNDWhere.pc")=='add_test_f'
+        await pg.evaluate("""()=>{
+          GHMapHost.setScale('world',true);
+          scheduleTick=()=>{};
+          startSubJourney(-156,60,{abs:(570*364+30)*1440+480,move:12});
+        }""")
+        pg.set_default_timeout(60000)
+        await f.locator('[data-page=actors]').click()
+        await f.locator('[data-member=hen]').click()
+        assert await pg.evaluate('state.journey.pauseReason')=='sheet'
+        await f.locator('.win-x').click()
+        await pg.wait_for_function("state.journey.status==='active'")
+        assert await pg.evaluate('ADNDWhere.pc')=='add_test_f'
+        return errs
+    finally: await b.close()

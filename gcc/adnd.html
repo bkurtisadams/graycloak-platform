@@ -1718,6 +1718,7 @@ function calcWeight(){
   const isEffectivelyNoCarry=idx=>offPerson(items,idx);
   items.forEach((it,i)=>{
     if(isEffectivelyNoCarry(i))return;
+    if(it.coins && it.fixW==null)itemCn+=Object.values(it.coins).reduce((a,b)=>a+Number(b),0);
     itemCn+=((parseFloat(it.weight)||0))*(parseInt(it.qty)||1);
   });
   // Coin weight: each coin = 1 cn

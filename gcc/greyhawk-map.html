@@ -3344,6 +3344,7 @@ function drawSubhexDest(){
     + `<button type="button" class="rc-go" ${canLead?'':'disabled'}>${canLead?(facts?'Travel Here':'Begin Journey'):'Waiting for party leader'}</button><button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   nearbySites(card,subhexDest);
+  if(canLead)window.GHTravel?.controls(card);
   const rules=card.querySelector('[data-dmg-clock]');
   if(rules)rules.onchange=()=>localStorage.setItem(clockConfig().key+'-rules',rules.checked?'dmg':'osric');
   card.querySelector('[data-follow-roads]').onchange=e=>{
@@ -3849,6 +3850,8 @@ function partySubStage(){
 }
 // How far the party gets by nightfall from where it stands, outlined on the subhex map.
 function partyMoveRate(){
+  const ride=window.GHTravel?.current();
+  if(ride?.move)return window.GHPartyHUD?.ridePace?.(ride.move)||ride.move;
   const solo=!window.GHPartyHUD?.inParty?.() && window.GCC_ACTIVE_PC?._footPace;
   const m = Number(window.GH_PARTY_MOVE) || (solo>0?solo:null) || (state.journey && state.journey.profile && Number(state.journey.profile.partyMove)) || 12;
   return m > 0 ? m : 12;
@@ -6234,7 +6237,9 @@ function startSubJourney(Q, R, o){
   if (state.journey && (state.journey.status === 'active' || state.journey.status === 'paused')){ showToast('The party is already on the road.'); return false; }
   const T = subhexTravel(), SD = window.GCCSubhexData, p = partySub();
   if (!T || !SD || !p) return false;
-  if(!o.move&&!window.GHPartyHUD?.inParty?.()&&window.GCC_ACTIVE_PC?._footPace===0){
+  const ride=window.GHTravel?.current();
+  if(ride&&!ride.move){showToast('Your mount is overloaded. Choose another mount or travel on foot.');return false;}
+  if(!ride&&!o.move&&!window.GHPartyHUD?.inParty?.()&&window.GCC_ACTIVE_PC?._footPace===0){
     showToast('Overloaded. Move gear to a mount or lighten your pack first.');return false;
   }
   const move = o.move > 0 ? o.move : partyMoveRate();
@@ -6273,7 +6278,7 @@ function startSubJourney(Q, R, o){
     profile: Object.assign({}, state.travelProfile || DEFAULT_TRAVEL_PROFILE, { mode: 'foot', partyMove: move }),
     lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
     planMode: 'straight', startDate: date, startTimeOfDay: tod, estDays: rt.days, estChecks: 0, impassable: false, impassableReason: null,
-    sub: { from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, preferRoads,
+    sub: { riding:ride?.name||null, from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, preferRoads,
       departure:plan.departure, ...(full ? {times:plan.times,camps:plan.camps,via} : {arrivals:plan.times.slice(0,i+1)}),
       periodKey: full ? null : marchDate.year + '-' + marchDate.monthIdx + '-' + marchDate.day + '-' + half,
       cells: rt.cells.map(c => ({ Q: c.Q, R: c.R, t: c.t, road: !!c.road })), T: rt.T.slice(), crossings: rt.crossings.map(x => ({ i: x.i, how: x.how })) },
@@ -6328,7 +6333,7 @@ function renderTrek(){
   if (!moving) return;
   const sub=j.sub, paused=j.status==='paused', encounter=j.pauseReason==='encounter';
   const camp=sub.times ? j.currentSlotIdx>=3 : subOvernight(j) && !j.currentDay;
-  const status=j.pauseReason==='bearings'?'Lost bearings':encounter?'Encounter':paused?'Paused':camp?'In camp':'On foot';
+  const status=j.pauseReason==='bearings'?'Lost bearings':encounter?'Encounter':paused?'Paused':camp?'In camp':sub.riding?'Riding '+sub.riding:'On foot';
   const name=sub.goal?.name || sub.toName;
   const miles=(sub.i||0)*GCCSubhexTravel.SUB_MILES;
   bar.querySelector('strong').textContent=status+' · '+name;
@@ -8307,10 +8312,10 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=1894"></script>
-<script src="adnd-party-hud.js?v=1894"></script>
-<script src="adnd-equipment.js?v=860bf9ad"></script>
+<script src="adnd-party-hud.js?v=1895"></script>
+<script src="adnd-equipment.js?v=1895"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
-<script src="adnd-company-panel.js?v=1894"></script>
+<script src="adnd-company-panel.js?v=1895"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
@@ -8463,5 +8468,6 @@ GHPartyHUD.init(GHMapHost);
 </script>
 <script src="gcc-discoveries.js?v=1894"></script>
 <script src="gcc-knowledge.js?v=1890"></script>
+<script src="gcc-travel-tools.js?v=1895"></script>
 </body>
 </html>

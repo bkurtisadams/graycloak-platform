@@ -226,8 +226,8 @@ const SUPPLIES = {
   pony:             G('mounts', 'Pony', 12, 0, { mount: true, carry: 200, maxLoad: 300 }),
   bridle:           G('mounts', 'Reins, bit and bridle', 2, 0, { wornWeight: 5 }),
   saddle:           G('mounts', 'Saddle and stirrups', 10, 0, { wornWeight: 20 }),
-  saddlebags_large: G('mounts', 'Saddlebags, large', 4, 15, { source: 'DMG', aliases: ['Saddle Bags, large', 'Saddlebag'] }),
-  saddlebags_small: G('mounts', 'Saddlebags, small', 3, 7.5, { source: 'DMG', aliases: ['Saddle Bags, small'] }),
+  saddlebags_large: G('mounts', 'Saddlebags, large', 4, 15, { capLb: 30, source: 'DMG', aliases: ['Saddle Bags, large', 'Saddlebag'] }),
+  saddlebags_small: G('mounts', 'Saddlebags, small', 3, 7.5, { capLb: 15, source: 'DMG', aliases: ['Saddle Bags, small'] }),
   // barding (not in OSRIC): PHB prices, Unearthed Arcana weights; carried by the horse, so not in a rider's load
   barding_leather:  G('mounts', 'Barding, leather', 100, 160, { barding: true, town: true, source: 'PHB/UA' }),
   barding_chain:    G('mounts', 'Barding, chain', 250, 350, { barding: true, town: true, source: 'PHB/UA' }),
