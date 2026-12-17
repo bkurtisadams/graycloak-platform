@@ -1056,9 +1056,10 @@
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=1880"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
-<script src="gcc-land-weather.js?v=1902"></script>
+<script src="gcc-land-weather.js?v=1903"></script>
 <script src="gcc-camp.js?v=1902"></script>
-<script src="gcc-wilderness-travel.js?v=1902"></script>
+<script src="gcc-climate.js?v=1903"></script>
+<script src="gcc-wilderness-travel.js?v=1903"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -2594,8 +2595,9 @@ function revealFogAtParty(col, row){
   const c = here || SD.parentCenterAxial(col, row);
   if (!c) return;
   const j=state.journey;
-  const date=j?.sub && j.currentDate || (pcClockAbs()!=null && ghDateFromAbs(pcClockAbs()).date);
-  Fog.revealSubhexRadius(c.Q, c.R, date ? GHWild.weather(date).radius : 1);
+  const clock=j&&['active','paused'].includes(j.status)?j.cursor??j.sub?.departure??ghAbsOf(j.currentDate,j.currentTimeOfDay):pcClockAbs();
+  const date=Number.isFinite(clock)?ghDateFromAbs(clock).date:null;
+  Fog.revealSubhexRadius(c.Q, c.R, date ? GHWild.weather(date,clock,c).radius : 1);
   window.GHKnowledge?.observe([c],date || null);
 }
 
@@ -6099,10 +6101,14 @@ function movePartyDuringJourney(col, row, sub){
   document.getElementById(`hex-${state.partyCol}-${state.partyRow}`)?.classList.add('explored');
   state.partyCol = col; state.partyRow = row;
   savePartyPos(col, row, sub ? sub.Q+','+sub.R : undefined);
-  revealFogAtParty(col, row);
+  if(!sub)revealFogAtParty(col, row);
   updatePartyMarker();
   // Publish only after the precise cell and its parent agree.
-  if (!sub) journeyChanged();
+  if (!sub){
+    const j=state.journey;
+    if(j?.currentDate&&j.status==='active')GHWild.observe(j,ghAbsOf(j.currentDate,j.currentTimeOfDay));
+    journeyChanged();
+  }
 }
 
 // ── SUBHEX JOURNEYS (v1.21.0) ────────────────────────────────────────────────
@@ -6177,7 +6183,7 @@ function moveSubDuringJourney(j, offset, finish=false, at=null){
     const now=at??walkClock(j), times=j.sub.times||j.sub.arrivals;
     while (i+1<cells.length && times[i+1]<=now) i++;
   } else while (i+1<cells.length && T[i+1]<=t+1e-9) i++;
-  const c = cells[i], o = SD.ownerOf(c.Q, c.R), was = Number.isFinite(j.sub.i) ? j.sub.i : 0;
+  const c = cells[i], o = SD.ownerOf(c.Q, c.R), initial=!Number.isFinite(j.sub.i), was=initial?0:j.sub.i;
   if (o.col !== state.partyCol || o.row !== state.partyRow) movePartyDuringJourney(o.col, o.row, c);
   if (i !== was || !Number.isFinite(j.sub.i)){
     for (const x of (j.sub.crossings || [])) if (x.i > was && x.i <= i) j.log.push({ type: 'river-block', day: j.currentDay, date: { ...j.currentDate }, river: 'river', days: 0.5,
@@ -6185,12 +6191,17 @@ function moveSubDuringJourney(j, offset, finish=false, at=null){
     GHWild.visit(j,was,i);
     j.sub.i = i;
     setPartySub(c.Q, c.R);
-    if (window.GCCFog?.revealSubhexRadius){
-      let changed=0;
-      for (let k=was;k<=i;k++) changed+=GCCFog.revealSubhexRadius(cells[k].Q,cells[k].R,j.sky?.radius??1,{deferSave:true});
-      if (changed) GCCFog.flush();
-      window.GHKnowledge?.observe(cells.slice(was,i+1),j.currentDate);
+    // A step can cross a region or midnight. Never revisit the previous cell
+    // using yesterday's clock or pre-reveal the destination at departure.
+    let changed=0;
+    for(let k=initial?was:was+1;k<=i;k++){
+      const clock=(j.sub.times||j.sub.arrivals)?.[k]??at??ghAbsOf(j.currentDate,j.currentTimeOfDay);
+      const sky=GHWild.observe(j,clock,cells[k]);
+      if(window.GCCFog?.revealSubhexRadius)
+        changed+=GCCFog.revealSubhexRadius(cells[k].Q,cells[k].R,sky.radius,{deferSave:true});
     }
+    if(changed)GCCFog.flush();
+    window.GHKnowledge?.observe(cells.slice(was,i+1),j.currentDate);
     updatePartyMarker(); drawPartyReach();
     if (window.GHPartyHUD) GHPartyHUD.viewChanged();
   }
@@ -6302,10 +6313,7 @@ function startJourneyExecution(){
   j.currentTimeOfDay = TIME_SLOTS[j.currentSlotIdx];
   j.pendingEncounter = null;
   j.pauseReason = null;
-  {
-    j.sky=GHWild.weather(j.currentDate,j.sub?.departure??ghAbsOf(j.currentDate,j.currentTimeOfDay));
-    j.log.push({day:0,type:'weather',date:{...j.currentDate},weather:j.sky});
-  }
+  GHWild.observe(j,j.sub?.departure??ghAbsOf(j.currentDate,j.currentTimeOfDay));
   // Day 0 mount-rest event for living-mount flights — subsequent
   // days emit at the day-rollover in advanceJourneySlot.
   emitMountRestEvent(j);
@@ -6660,8 +6668,7 @@ function advanceJourneySlot(){
     j.currentDay++;
     j.currentDate = ghDateAdd(j.currentDate, 1);
     j.currentTimeOfDay = TIME_SLOTS[0];
-    j.sky=GHWild.weather(j.currentDate,480);
-    j.log.push({day:j.currentDay,type:'weather',date:{...j.currentDate},weather:j.sky});
+    GHWild.observe(j,ghAbsOf(j.currentDate,'morning'));
     // Mount-rest narrative for living-mount flights — fires on the
     // same day-boundary trigger as weather. Items (carpet, broom,
     // wings) skip via isFlyingMount === false.

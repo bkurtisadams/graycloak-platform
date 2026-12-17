@@ -65,3 +65,43 @@ test('364-day calendar, independent campaigns and stable results after cache evi
   assert.deepEqual(w.getForDay(arg),first);
   assert.throws(()=>w.getForDay({...arg,date:{year:570,monthIdx:0,day:8}}),RangeError);
 });
+
+global.window=global;
+require('../gcc-world-names.js');
+require('../gcc-climate.js');
+test('horizontal map parallels, landmarks and relief',()=>{
+  const c=GHClimate;
+  for(const col of [0,54,144]){
+    assert.equal(c.latitude(col,45),35);
+    assert.equal(c.latitude(col,33),40);
+  }
+  const village=c.resolve({col:54,row:49,site:'Hommlet',terrain:'plains'});
+  assert.deepEqual([village.region,village.latitude,village.elevation,village.terrain],['Kron Hills',33,250,'hills']);
+  assert.equal(c.resolve({col:54,row:49,site:'Hommlet',elevation:425}).elevation,425);
+  assert.equal(c.resolve({col:15,row:14,terrain:'hills'}).elevation,3000);
+  assert.equal(c.resolve({col:68,row:39,terrain:'water_inland_sea'}).region,'Nyr Dyv');
+  assert.equal(c.resolve({col:10,row:85,terrain:'desert'}).terrain,'dust');
+  assert.equal(c.resolve({col:52,row:91,terrain:'jungle'}).region,'Amedio Jungle');
+  for(let col=0;col<146;col++)for(let row=0;row<97;row++){
+    const a=c.resolve({col,row,terrain:'plains'});
+    assert.ok(a.region&&Number.isFinite(a.latitude)&&Number.isFinite(a.elevation));
+  }
+});
+test('regional sky, wind and storm timing survive local terrain changes',()=>{
+  let storms=0,other=0;
+  for(let day=1;day<=28;day++){
+    const args={date:{year:570,monthIdx:13,day},region:'Kron Hills',campaign:'A',latitude:33};
+    const low=w.getForDay({...args,terrain:'plains',elevation:0});
+    const high=w.getForDay({...args,terrain:'hills',elevation:2000});
+    const far=w.getForDay({...args,region:'Cairn Hills'});
+    assert.equal(low.sky,high.sky);
+    assert.equal(low.temperature.high-high.temperature.high,6);
+    assert.equal(low.temperature.low-high.temperature.low,6);
+    if(!low.active&&!high.active)assert.equal(low.wind.direction,high.wind.direction);
+    const start=w.dateNumber(args.date)*1440;
+    const a=low.intervals.find(r=>r.start>=start),b=high.intervals.find(r=>r.start>=start);
+    if(a&&b&&low.intervals[0]===a&&high.intervals[0]===b){assert.equal(a.start,b.start);storms++;}
+    if(low.sky!==far.sky)other++;
+  }
+  assert.ok(storms&&other);
+});

@@ -3300,3 +3300,45 @@ async def wilderness_weather_clock(p):
         assert await pg.inner_text('#gh-field p')==summary
         return errs
     finally:await b.close()
+
+@scenario
+async def regional_climate(p):
+    """Two travellers, both scales, region changes, history and preview isolation."""
+    b,pg,errs=await open_game(p)
+    try:
+        url='http://game.local/greyhawk-map.html?campaign=A&pc='
+        async def visit(pc):
+            await pg.goto(url+pc,wait_until='domcontentloaded')
+            return await pg.evaluate("""()=>{
+              localStorage.setItem(ADNDWhere.clockKey(ADNDWhere.pc),JSON.stringify({year:570,doy:30,min:1035}));
+              const c=siteCell(GH_SITES.find(s=>s.scene==='hommlet')),o=GCCSubhexData.ownerOf(c.Q,c.R);
+              GHMapHost.setParty(o.col,o.row,c.Q+','+c.R);
+              const d=ghDateFromAbs(pcClockAbs()).date;
+              setBarScale('world');
+              const a=GHWild.weather(d);
+              setBarScale('local');
+              const b=GHWild.weather(d);
+              GHWild.open();
+              return [a,b];
+            }""")
+        a,b1=await visit('maxwell')
+        assert a==b1 and a['region']=='Kron Hills' and a['elevation']==250,a
+        assert '250 ft' in await pg.inner_text('[data-climate]')
+        await pg.evaluate("""()=>{
+          document.querySelector('#gh-field').close();
+          const d=ghDateFromAbs(pcClockAbs()).date;
+          const key=ADNDWhere.scoped('gh-weather-observed'),before=localStorage.getItem(key);
+          GHWild.weather(ghDateAdd(d,2),pcClockAbs()+2880);
+          if(localStorage.getItem(key)!==before)throw Error('Preview saved a sighting');
+          GHMapHost.setParty(10,85);
+        }""")
+        await pg.wait_for_selector('#gh-field',state='detached')
+        await pg.evaluate('GHWild.open()')
+        assert 'Sea of Dust' in await pg.inner_text('#gh-field p')
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.evaluate('GHWild.open()')
+        assert 'Kron Hills' in await pg.text_content('[data-weather-history]')
+        other,_=await visit('nikki')
+        assert a==other and not await pg.locator('[data-weather-history]').count()
+        return errs
+    finally:await b.close()

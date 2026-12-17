@@ -86,7 +86,7 @@ globalThis.GHLandWeather = (() => {
       !Number.isInteger(day)||day<1||day>months[monthIdx].days)throw RangeError('Invalid Greyhawk date');
     return year*364+months.slice(0,monthIdx).reduce((a,m)=>a+m.days,0)+day-1;
   }
-  function generate(day,ctx,roll){
+  function generate(day,ctx,roll,windRoll=roll,timing=roll){
     let index=((day%364)+364)%364;
     let mi=0;
     while(index>=months[mi].days)index-=months[mi++].days;
@@ -95,11 +95,12 @@ globalThis.GHLandWeather = (() => {
     const skyRoll=roll(100),sky=skyRoll<=m.skyChances.clear?'Clear':skyRoll<=m.skyChances.partlyCloudy?'Partly cloudy':'Cloudy';
     let type=roll(100)<=m.precipChance+mods.precipMod?pick(temp.high,t,roll):null;
     // Keep the module's 70% prevailing chance and the article's seasonal quadrants.
-    const dir=roll(100)<=70?({Spring:2,Summer:2,Autumn:0,Winter:0}[m.season]+roll(2)-1):roll(8)-1;
-    const delta=windMod(ctx,roll);
-    const wind={speed:Math.max(0,roll(20)-1+delta),direction:directions[dir]};
+    const dir=windRoll(100)<=70?({Spring:2,Summer:2,Autumn:0,Winter:0}[m.season]+windRoll(2)-1):windRoll(8)-1;
+    const baseWind=windRoll(20)-1;
+    const delta=windMod(ctx,windRoll);
+    const wind={speed:Math.max(0,baseWind+delta),direction:directions[dir]};
     const intervals=[];
-    let start=day*DAY+(roll(6)-1)*240;
+    let start=day*DAY+(timing(6)-1)*240;
     while(type&&start<(day+31)*DAY){
       const e=events[type],p=e.precipitation;
       const minutes=duration(p,roll);
@@ -119,12 +120,15 @@ globalThis.GHLandWeather = (() => {
     const day=dateNumber(date);
     if(![latitude,elevation,minute].every(Number.isFinite))throw RangeError('Invalid weather inputs');
     const ctx={latitude,elevation,terrain:terrainKey(t)};
-    const seed=JSON.stringify(['land-1',campaign,region,ctx]);
+    // Cache each local forecast separately. Only the region determines the
+    // weather rolls, so crossing a hill does not reroll the sky or prevailing wind.
+    const seed=JSON.stringify(['regional-1',campaign,region]);
+    const local=JSON.stringify(ctx);
     function daily(d){
-      const key=seed+':'+d;
+      const stream=seed+':'+d,key=stream+local;
       if(!cache.has(key)){
         if(cache.size>=2048)cache.delete(cache.keys().next().value);
-        cache.set(key,generate(d,ctx,roller(key)));
+        cache.set(key,generate(d,ctx,roller(stream),roller(stream+':wind'),roller(stream+':time')));
       }
       return cache.get(key);
     }

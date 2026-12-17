@@ -12,14 +12,40 @@ window.GHWild = (() => {
   }
   const id = c => c.Q+','+c.R;
   const dayKey = d => [d.year,d.monthIdx,d.day].join('-');
-  function weather(d,at){
+  function currentClock(){
     const j=state.journey;
-    const clock=at??(j?.sub&&['active','paused'].includes(j.status)?j.cursor??j.sub.departure:null)
-      ??window.GHPartyHUD?.departureAbs?.()??pcClockAbs()??ghAbsOf(d,state.timeOfDay);
-    const p=partySub(),base=getHexTerrain(state.partyCol,state.partyRow);
-    const terrain=p&&window.GCCSubhexData?.getSubhex(p.Q,p.R,base)?.terrain||base;
-    const w=GHLandWeather.getForDay({date:d,campaign:ADNDWhere.camp(),terrain,minute:clock});
-    return {radius:w.radius,summary:GHTime.format(clock)+' · '+w.summary};
+    if(j&&['active','paused'].includes(j.status)){
+      if(j.sub)return j.cursor??j.sub.departure;
+      if(j.currentDate)return ghAbsOf(j.currentDate,j.currentTimeOfDay);
+    }
+    return window.GHPartyHUD?.departureAbs?.()??pcClockAbs();
+  }
+  function weather(d,at,cell=partySub()){
+    const clock=at??currentClock()??ghAbsOf(d,state.timeOfDay);
+    const climate=GHClimate.at(cell);
+    const w=GHLandWeather.getForDay({...climate,date:d,campaign:ADNDWhere.camp(),minute:clock});
+    return {...climate,radius:w.radius,summary:GHTime.format(clock)+' · '+climate.region+' · '+w.summary};
+  }
+  // Only actual observations go into the traveller's notebook, never previews.
+  // Other clients can regenerate any forecast without access to this history.
+  const historyKey=()=>ADNDWhere.scoped('gh-weather-observed',ADNDWhere.pc||'gm');
+  function remember(d,w){
+    const k=historyKey(),rows=read(k).rows||[];
+    const text=ghDateLabel(d)+' · '+w.summary;
+    if(rows[0]!==text){
+      rows.unshift(text);
+      try{localStorage.setItem(k,JSON.stringify({rows:rows.slice(0,28)}))}catch{}
+    }
+    return rows.slice(1,8);
+  }
+  function observe(j,clock,cell){
+    const d=ghDateFromAbs(clock).date,w=weather(d,clock,cell);
+    if(!j.sky||w.region!==j.sky.region||j.skyDate!==dayKey(d)){
+      j.log.push({day:j.currentDay,type:'weather',date:d,weather:w});
+      remember(d,w);
+    }
+    j.sky=w;j.skyDate=dayKey(d);
+    return w;
   }
   function note(j,message){
     if(!j) return;
@@ -103,13 +129,16 @@ window.GHWild = (() => {
   }
   function open(){
     const b=read(), p=partySub(), at=p?id(p):'', gm=document.body.classList.contains('gh-gm');
-    const d=state.journey?.currentDate || ghDateFromAbs(window.GHPartyHUD?.departureAbs?.()??pcClockAbs()??ghAbsOf({year:569,monthIdx:15,day:11},'morning')).date;
+    const clock=currentClock()??ghAbsOf({year:569,monthIdx:15,day:11},'morning');
+    const d=ghDateFromAbs(clock).date, w=weather(d,clock,p),history=remember(d,w);
+    const climate=w.latitude+'° N · '+(w.estimated?'~':'')+w.elevation.toLocaleString('en-US')+' ft · '+w.terrain.replaceAll('-',' ');
     const dialog=document.createElement('dialog');
     dialog.id='gh-field';
     const check=(name,label)=>'<label><input type="checkbox" name="'+name+'" '+(b[name]?'checked':'')+'> '+label+'</label>';
     const field=(name,val,type='text')=>'<input aria-label="'+name+'" name="'+name+'" type="'+type+'" '+(type==='number'?'min="0" max="9999" required':'maxlength="70"')+' value="'+rcEsc(String(val??''))+'">';
     dialog.innerHTML='<form><strong>Field Book</strong><small>Choose a name to center the map · '+Object.keys(b.visited||{}).length+' hexes visited</small>'+
-      '<div class="pair"><input data-journal type="search" aria-label="Search field book" placeholder="Search places and clues"><select data-status aria-label="Filter entries"><option value="">All entries</option><option>Rumored</option><option>Discovered</option><option>Visited</option><option>Explored</option></select></div><section></section><h4>Wilderness · '+rcEsc(ghDateLabel(d))+'</h4><p>'+rcEsc(weather(d).summary)+'</p>'+
+      '<div class="pair"><input data-journal type="search" aria-label="Search field book" placeholder="Search places and clues"><select data-status aria-label="Filter entries"><option value="">All entries</option><option>Rumored</option><option>Discovered</option><option>Visited</option><option>Explored</option></select></div><section></section><h4>Wilderness · '+rcEsc(ghDateLabel(d))+'</h4><p>'+rcEsc(w.summary)+'</p><small data-climate>'+rcEsc(climate)+'</small>'+
+      (history.length?'<details data-weather-history><summary>Recent weather</summary>'+history.map(row=>'<small>'+rcEsc(row)+'</small>').join('')+'</details>':'')+
       check('navigation','Check bearings in unfamiliar country')+
       '<small>One check per day off road. A failure pauses travel until you regroup.</small>'+
       '<h4>Camp supplies</h4>'+check('track','Track party supplies locally')+
@@ -138,5 +167,5 @@ window.GHWild = (() => {
     };
     dialog.showModal();
   }
-  return {read,save,markers:()=>read().sites||[],open,preview,weather,visit,site,navigate,camp};
+  return {read,save,observe,markers:()=>read().sites||[],open,preview,weather,visit,site,navigate,camp};
 })();
