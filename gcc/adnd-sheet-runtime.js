@@ -3717,6 +3717,7 @@ function charWin(tab) {
   win.classList.add("on");
   win.querySelector(".win-x").onclick = closeWin;
   bindClose();
+  if (win.querySelector("[data-move-box]")) bindRide(c);
   win.querySelectorAll("[data-cwtab]").forEach((b) => b.onclick = () => charWin(b.dataset.cwtab));
   if (CW_TAB === "inv") {
     gearBind();
@@ -4267,6 +4268,42 @@ function sheetAbil(c) {
   }
   return o;
 }
+function rideBox(c, L, sub) {
+  const choices = ADNDRiding.mounts({ ...c, _load: L.w }, RET);
+  if (!choices.length) return cwBox("MOVE", L.move + "\u2033", sub);
+  const ride = choices.find((m) => m.id === ADNDRiding.read(c._id));
+  const label = ride ? ESC(ride.name) + " \xB7 " + (ride.move ? ride.move + "\u2033" : "Overloaded") : "On foot";
+  return '<button type="button" data-move-box aria-expanded="false" title="Choose wilderness travel mount" style="background:transparent;color:inherit;font:inherit;padding:0;border:0;cursor:pointer;min-width:0">' + cwBox("MOVE \u25BE", L.move + "\u2033", sub, '<div style="color:var(--gold);font-size:14px;overflow-wrap:anywhere">' + label + "</div>") + "</button>";
+}
+function bindRide(c) {
+  const btn = win.querySelector("[data-move-box]"), panel = win.querySelector("[data-ride-panel]");
+  btn.onclick = () => {
+    panel.hidden = !panel.hidden;
+    btn.setAttribute("aria-expanded", String(!panel.hidden));
+    if (panel.hidden) return;
+    const L = loadInfo(), choices = ADNDRiding.mounts({ ...c, _load: L.w }, RET);
+    const selected = ADNDRiding.read(c._id), map = window.GHTravel;
+    const locked = CB ? "Finish combat before changing mounts." : map && String(c._id) !== ADNDWhere.pc ? "Open the map as this character to change mounts." : "";
+    const option = (id, name, detail, disabled) => '<button type="button" class="btn" style="width:100%;text-align:left;margin-top:4px;white-space:normal" data-travel-choice="' + ESC(id) + '" aria-pressed="' + (selected === id) + '" ' + (disabled || locked ? "disabled" : "") + ">" + (selected === id ? "\u2713 " : "") + ESC(name) + '<small style="display:block">' + ESC(detail) + "</small></button>";
+    panel.innerHTML = "<b>Wilderness travel</b> \xB7 " + (locked || "Ground speed only. Combat uses your foot speed.") + option("", "On foot \xB7 " + L.move + "\u2033", Math.ceil(L.w / 10) + " lb carried", false) + choices.map((m) => option(
+      m.id,
+      m.name + " \xB7 " + (m.move ? m.move + "\u2033" : "Overloaded") + " \xB7 " + Math.ceil(m.total) + " / " + m.limit + " lb",
+      "Rider " + m.rider + (m.estimated ? " (estimated)" : "") + " + gear " + Math.ceil(m.gear) + " + cargo " + Math.ceil(m.cargo) + " lb",
+      !m.move
+    )).join("");
+    panel.querySelectorAll("[data-travel-choice]").forEach((b) => b.onclick = () => {
+      const id = b.dataset.travelChoice;
+      if (CB || locked) return;
+      if (map) {
+        if (!map.choose(id)) return;
+      } else if (!ADNDRiding.write(c._id, id)) {
+        toast("Could not save travel mount.");
+        return;
+      }
+      charWin("sheet");
+    });
+  };
+}
 function sheetBody(c) {
   const ab = sheetAbil(c);
   const abil = '<div class="cw-g6">' + [["STR", strText(c)], ["INT", c.int], ["WIS", c.wis], ["DEX", c.dex], ["CON", c.con], ["CHA", c.cha]].map(([l, v]) => '<div class="cw-ab"><div class="cw-l">' + l + '</div><div class="cw-v">' + ESC(v || "\u2014") + '</div><div class="cw-s">' + (ab[l] || "") + "</div></div>").join("") + "</div>";
@@ -4275,7 +4312,7 @@ function sheetBody(c) {
   const L = loadInfo(), th = classThac0(), sp = strProf(), dxm = window.ADNDEquipment && ADNDEquipment.dexMissileBonus ? +ADNDEquipment.dexMissileBonus(+c.dex || 10) || 0 : 0;
   const hd = (window.ADNDClassData && ADNDClassData.HD_INFO || {})[clsKey(c)], capd = armourCap();
   const mvSub = L.cat === "overloaded" ? "too heavy to move" : Math.round(L.w / 10) + " lb \xB7 " + (L.capped ? "armour holds you to " + capd + "\u2033" : { normal: "full move", heavy: "\xBE move", loaded: "\xBD move", maximum: "\xBC move" }[L.cat] || "");
-  const combat = '<div class="cw-g4">' + cwBox("HIT POINTS", hp + ' <span style="font-size:13px;color:var(--tx3);font-weight:400">of ' + mx + "</span>", hd ? "d" + hd.hdType + " a level" : "") + cwBox("ARMOUR CLASS", ESC(acNow()), ESC(acS) + " shieldless \xB7 " + ESC(acR) + " rear") + cwBox("TO HIT AC 0", th, "before weapon and ability") + cwBox("MOVE", L.move + "\u2033", mvSub) + "</div>";
+  const combat = '<div class="cw-g4">' + cwBox("HIT POINTS", hp + ' <span style="font-size:13px;color:var(--tx3);font-weight:400">of ' + mx + "</span>", hd ? "d" + hd.hdType + " a level" : "") + cwBox("ARMOUR CLASS", ESC(acNow()), ESC(acS) + " shieldless \xB7 " + ESC(acR) + " rear") + cwBox("TO HIT AC 0", th, "before weapon and ability") + rideBox(c, L, mvSub) + '</div><div data-ride-panel hidden style="padding:8px;font-size:14px"></div>';
   const wi = wieldIdx(), wl = weaponList(), td = 'style="border-top:1px solid var(--brd3)"';
   const plus = (d2, n) => d2.replace(/^1d/, "d") + (n ? sgn0(n).replace("\u2212", "\u2212") : "");
   const wrows = wl.map((w, i) => {

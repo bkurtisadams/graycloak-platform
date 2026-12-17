@@ -48,6 +48,7 @@ function charWin(tab){
   if(!win.classList.contains('actor-frame'))win.style.width=CW_TAB==='level'?'min(670px, 95%)':CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
   win.innerHTML=head+tabs+(CW_TAB==='fx'?gStrip(c)+'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?gStrip(c)+(WHO?(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch?'<div class="win-b" style="padding:10px 16px">'+levelBody(WHO.m.ch)+'</div>':'<div class="win-b" style="padding:16px"><div class="cw-empty">'+ESC(WHO.first)+' has no class levels to show.</div></div>'):'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Click a face to see that one’s gear. Handing over needs you together and not in a fight.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
+  if(win.querySelector('[data-move-box]'))bindRide(c);
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
   if(CW_TAB==='inv'){gearBind();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
   else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='level'){if(!WHO)levelBind(c);else if(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch)levelBind(WHO.m.ch);}else if(CW_TAB==='fx')fxBind(SW);else if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
@@ -459,6 +460,36 @@ function sheetAbil(c){
   try{const h=R.getCharismaDisplayProfile(+c.cha||10);o.CHA=h.maximumHenchmen+' henchmen'+(h.loyaltyAdjustment?'<br>loyalty '+sgn0(h.loyaltyAdjustment):'');}catch(e){o.CHA='';}
   return o;
 }
+function rideBox(c,L,sub){
+  const choices=ADNDRiding.mounts({...c,_load:L.w},RET);
+  if(!choices.length)return cwBox('MOVE',L.move+'″',sub);
+  const ride=choices.find(m=>m.id===ADNDRiding.read(c._id));
+  const label=ride?ESC(ride.name)+' · '+(ride.move?ride.move+'″':'Overloaded'):'On foot';
+  return '<button type="button" data-move-box aria-expanded="false" title="Choose wilderness travel mount" style="background:transparent;color:inherit;font:inherit;padding:0;border:0;cursor:pointer;min-width:0">'+
+    cwBox('MOVE ▾',L.move+'″',sub,'<div style="color:var(--gold);font-size:14px;overflow-wrap:anywhere">'+label+'</div>')+'</button>';
+}
+function bindRide(c){
+  const btn=win.querySelector('[data-move-box]'),panel=win.querySelector('[data-ride-panel]');
+  btn.onclick=()=>{
+    panel.hidden=!panel.hidden;
+    btn.setAttribute('aria-expanded',String(!panel.hidden));
+    if(panel.hidden)return;
+    const L=loadInfo(),choices=ADNDRiding.mounts({...c,_load:L.w},RET);
+    const selected=ADNDRiding.read(c._id),map=window.GHTravel;
+    const locked=CB?'Finish combat before changing mounts.':map&&String(c._id)!==ADNDWhere.pc?'Open the map as this character to change mounts.':'';
+    const option=(id,name,detail,disabled)=>'<button type="button" class="btn" style="width:100%;text-align:left;margin-top:4px;white-space:normal" data-travel-choice="'+ESC(id)+'" aria-pressed="'+(selected===id)+'" '+(disabled||locked?'disabled':'')+'>'+(selected===id?'✓ ':'')+ESC(name)+'<small style="display:block">'+ESC(detail)+'</small></button>';
+    panel.innerHTML='<b>Wilderness travel</b> · '+(locked||'Ground speed only. Combat uses your foot speed.')+
+      option('','On foot · '+L.move+'″',Math.ceil(L.w/10)+' lb carried',false)+choices.map(m=>option(m.id,m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+Math.ceil(m.total)+' / '+m.limit+' lb',
+      'Rider '+m.rider+(m.estimated?' (estimated)':'')+' + gear '+Math.ceil(m.gear)+' + cargo '+Math.ceil(m.cargo)+' lb',!m.move)).join('');
+    panel.querySelectorAll('[data-travel-choice]').forEach(b=>b.onclick=()=>{
+      const id=b.dataset.travelChoice;
+      if(CB||locked)return;
+      if(map){if(!map.choose(id))return;}
+      else if(!ADNDRiding.write(c._id,id)){toast('Could not save travel mount.');return;}
+      charWin('sheet');
+    });
+  };
+}
 function sheetBody(c){
   const ab=sheetAbil(c);
   const abil='<div class="cw-g6">'+[['STR',strText(c)],['INT',c.int],['WIS',c.wis],['DEX',c.dex],['CON',c.con],['CHA',c.cha]].map(([l,v])=>'<div class="cw-ab"><div class="cw-l">'+l+'</div><div class="cw-v">'+ESC(v||'—')+'</div><div class="cw-s">'+(ab[l]||'')+'</div></div>').join('')+'</div>';
@@ -471,7 +502,7 @@ function sheetBody(c){
     cwBox('HIT POINTS',hp+' <span style="font-size:13px;color:var(--tx3);font-weight:400">of '+mx+'</span>',hd?'d'+hd.hdType+' a level':'')+
     cwBox('ARMOUR CLASS',ESC(acNow()),ESC(acS)+' shieldless · '+ESC(acR)+' rear')+
     cwBox('TO HIT AC 0',th,'before weapon and ability')+
-    cwBox('MOVE',L.move+'″',mvSub)+'</div>';
+    rideBox(c,L,mvSub)+'</div><div data-ride-panel hidden style="padding:8px;font-size:14px"></div>';
   const wi=wieldIdx(),wl=weaponList(),td='style="border-top:1px solid var(--brd3)"';
   const plus=(d,n)=>d.replace(/^1d/,'d')+(n?sgn0(n).replace('−','−'):'');
   const wrows=wl.map((w,i)=>{const W=curWeapon(i),D=weaponDef(w)||{},np=nonProf(c,w),sx=specOf(c,w);

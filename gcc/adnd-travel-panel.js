@@ -158,6 +158,11 @@
     },true);
   }
   const sessions=new Map(),{frames}=ActorWindows;
+  if(map)window.addEventListener('gcc-ride',()=>{
+    const frame=frames.get(active()+'/');
+    if(frame?.el.shadowRoot.querySelector('[data-move-box]'))frame.refresh();
+    render();
+  });
   function open(id,member='',pile=false,tab){
     const pc=who().find(x=>String(x._id)===id);
     if(!pc)return;
@@ -171,7 +176,11 @@
         const live=!map&&id===active();
         const session=live?{c:CUR,ret:RET}:sessions.get(id)||{c:pc};
         const api=GCCSheetRuntime(root,w,{
-          groundKey,close,canDrop:id=>map&&String(id)===active(),changed:()=>{if(live)hud();render()},
+          groundKey,close,canDrop:id=>map&&String(id)===active(),changed:()=>{
+            if(live)hud();
+            if(map&&id===active())host.refreshLoad();
+            render();
+          },
           log(t){if(map){const f=feed();f.log=[...(f.log||[]),t].slice(-200);sj('gcc-feed-'+active(),f)}else logl(t)},
           toast:t=>map?showToast(t):toast(t)
         });

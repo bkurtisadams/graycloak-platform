@@ -1,45 +1,36 @@
 // The map owns movement. The shared sidebar owns sheets.
 (function(){
-  const key=()=>ADNDWhere.scoped('gcc-ride');
-  const beasts={war_horse_heavy:'horse-heavy',war_horse_medium:'horse-medium',war_horse_light:'horse-light',draft_horse:'horse-draft',palfrey:'horse-light',rouncey:'horse-light',nag:'horse-wild',pony:'horse-pony',mule:'mule',hippogriff:'hippogriff'};
-  function mounts(){
-    const pc=window.GCC_ACTIVE_PC;
-    if(!pc)return [];
-    const ret=JSON.parse(localStorage.getItem('gcc-retinue-'+pc._id)||'{}');
-    const items=pc.items||[];
-    function weight(r,seen=new Set()){
-      if(seen.has(r))return 0;
-      seen.add(r);
-      if(+r.cap>0&&r.fixW!=null&&r.fixW!=='')return +r.fixW;
-      return ((+r.weight||0)*(+r.qty||1)+Object.values(r.coins||{}).reduce((a,b)=>a+Number(b),0))/10+
-        (r._id?items.filter(x=>x.in===r._id&&!x.away&&!x._nocarry).reduce((a,x)=>a+weight(x,seen),0):0);
-    }
-    const rider=parseFloat(pc.weight)||150;
-    const gear=pc._load!=null?pc._load/10:items.filter(r=>!r.in&&!r.away&&!r._nocarry).reduce((a,r)=>a+weight(r),0)+
-      ['CP','SP','EP','GP','PP'].reduce((a,k)=>a+(+pc['wealth'+k]||0),0)/10;
-    return (ret.mounts||[]).filter(m=>beasts[m.type]&&!m.dead&&+m.hp>0).map(m=>{
-      const d=ADNDEquipment.SUPPLIES[m.type==='hippogriff'?'war_horse_heavy':m.type];
-      const cargo=items.filter(r=>r.away?.hold===String(m.id)).reduce((a,r)=>a+weight(r),0);
-      const total=rider+gear+cargo,base=Number(ADNDBestiary.get(beasts[m.type])?.move)/10;
-      const move=total>d.maxLoad?0:Math.floor(base*(total>d.carry ? .5 : 1));
-      return {id:String(m.id),name:m.name||d.name,move,total,limit:d.maxLoad,rider,gear,cargo,estimated:!parseFloat(pc.weight)};
-    });
-  }
+  const mounts=()=>ADNDRiding.mounts(window.GCC_ACTIVE_PC);
   function current(){
-    const id=localStorage.getItem(key());
+    const id=ADNDRiding.read(ADNDWhere.pc);
     return id?mounts().find(m=>m.id===id):null;
   }
+  function refreshLoad(){
+    const pace=()=>current()?.move??window.GCC_ACTIVE_PC?._footPace;
+    const old=pace();
+    GHBadge();
+    if(old!==pace()&&onFoot()&&!journeyBusy())refreshPace();
+  }
   function choose(id){
+    GHBadge();
     if(['active','paused'].includes(state.journey?.status)){showToast('Finish or stop the journey before changing mounts.');return false;}
     if(id&&!mounts().some(m=>m.id===id&&m.move>0))return false;
-    localStorage.setItem(key(),id);
-    window.GHPartyHUD?.publishRide(current()?.move);
+    if(!ADNDRiding.write(ADNDWhere.pc,id)){showToast('Could not save travel mount.');return false;}
+    if(!onFoot()){
+      state.travelProfile={...state.travelProfile,mode:'foot'};
+      saveTravelProfile(state.travelProfile);
+    }
+    window.dispatchEvent(new Event('gcc-ride'));
+    refreshPace();
+    return true;
+  }
+  function refreshPace(){
+    window.GHPartyHUD?.publishRide(current()?.move||window.GCC_ACTIVE_PC?._footPace);
     if(subhexDest?.rt&&!subhexDest.travelling){
       const sd=subhexDest,rt=walkingRoute(partySub(),sd,sd.via,partyMoveRate(),sd.preferRoads);
       if(rt){sd.rt=rt;drawSubhexDest();shareWalk(sd);}else clearSubhexDest();
     }
     drawPartyReach();
-    return true;
   }
   function controls(holder){
     const choices=mounts();
@@ -75,10 +66,10 @@
       GHBadge();
       if(paused===state.journey&&paused?.pauseReason==='sheet')continueJourney();
       paused=null;
-      if(subhexDest?.rt&&!subhexDest.travelling)choose(current()?.id||'');
+      if(onFoot()&&subhexDest?.rt&&!subhexDest.travelling)choose(current()?.id||'');
     }
   }
-  window.GHTravel={mounts,current,choose,controls,sheet,
+  window.GHTravel={refreshLoad,mounts,current,choose,controls,sheet,
     openActor(id,member='',tab='sheet'){return !!window.openTravelActor?.(id,member,tab);},
     here(){const p=partySub();return p?p.Q+','+p.R:state.partyCol+':'+state.partyRow;},
     chat:()=>window.GHPartyHUD?.travelChat?.(),log:()=>showJourneyLog()};

@@ -2830,6 +2830,49 @@ async def sheet_saddlebags(p):
     finally: await b.close()
 
 @scenario
+async def riding_sheet(p):
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.goto("http://game.local/adnd-game.html?campaign=A",wait_until="domcontentloaded")
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("enterWorld('add_test_f')")
+        foot=await pg.evaluate("""()=>{
+          CUR.weight='130 lb';addMount('palfrey');RET.mounts[0].name='Star';
+          saveRet();saveChar(CUR);charWin('sheet');return moveRate()
+        }""")
+        await pg.click('[data-move-box]')
+        await pg.click('[data-travel-choice]:not([data-travel-choice=""])')
+        assert 'Star' in await pg.inner_text('[data-move-box]')
+        assert await pg.evaluate('moveRate()')==foot
+        assert await pg.evaluate('''()=>{
+          const ride=w=>ADNDRiding.mounts({weight:130,_load:0,items:[
+            {_id:'bag',away:{hold:RET.mounts[0].id},weight:10},{in:'bag',weight:w}]},RET)[0];
+          return ride(1690).move===24&&ride(1700).move===12&&ride(2200).move===0;
+        }''')
+        await pg.evaluate("CUR.weight='400 lb';charWin('sheet')")
+        await pg.click('[data-move-box]')
+        assert await pg.is_disabled('[data-travel-choice]:not([data-travel-choice=""])')
+        await pg.evaluate("CUR.weight='130 lb'")
+        await pg.evaluate("""()=>{ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')}""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.click('[data-page=actors]')
+        await pg.click('[data-owner=add_test_f][data-member=""]')
+        assert 'Star' in await pg.inner_text('[data-move-box]')
+        assert await pg.evaluate('partyMoveRate()')==24
+        await pg.click('[data-move-box]')
+        await pg.click('[data-travel-choice=""]')
+        assert await pg.evaluate('partyMoveRate()')==foot
+        await pg.click('[data-ride]:not([data-ride=""])')
+        assert 'Star' in await pg.inner_text('[data-move-box]')
+        await pg.click('[data-move-box]')
+        await pg.click('[data-travel-choice=""]')
+        await pg.click('[data-move-box]')
+        await pg.click('[data-travel-choice]:not([data-travel-choice=""])')
+        assert await pg.evaluate('partyMoveRate()')==24
+        return errs
+    finally:await b.close()
+
+@scenario
 async def travel_actors(p):
     """Open PCs and followers without changing traveller. Ride and stow coins."""
     b,pg,errs=await open_game(p)
@@ -2908,6 +2951,9 @@ async def travel_actors(p):
         assert await pg.evaluate('state.journey.pauseReason')=='sheet'
         await pg.locator('[data-owner=add_test_f][data-member=""]').click()
         assert await pg.locator('[data-actor-window]').count()==2
+        await pg.click('[data-move-box]')
+        await pg.click('[data-travel-choice=pony]')
+        assert not await pg.evaluate('!!GHTravel.current()')
         await pg.locator('[data-actor-window="add_test_f/"] .win-x').click()
         assert await pg.evaluate('state.journey.pauseReason')=='sheet'
         await f.locator('.win-x').click()
