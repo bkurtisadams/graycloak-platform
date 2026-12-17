@@ -46,7 +46,8 @@ export function renderCombatFrames(state, {selectedId, targetId, onSelect, open}
     const el = (tag,text="",cls="") => {const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
     const target=state.actors.find(a=>a.id===targetId);
     $('foePortrait').disabled = !target || (target.side==='right' && !open);
-    const allies = state.actors.filter(a => a.ally);
+    // Companions, and in a party's fight the other players' characters.
+    const allies = state.actors.filter(a => a.id !== 'player' && (a.ally || a.pc || state.party && a.side === 'left' && a.memberId));
     $('partyLabel').hidden = !allies.length;
     $('partyFrames').replaceChildren(...allies.map(a => {
         const box = el('div', '', `frame unit-frame member${a.hp <= 0 || a.fled ? ' down' : ''}${state.status==='active'&&state.sequence?.activeId===a.id?' acting':''}`), body = el('div', '', 'body'), line = el('div', '', 'line'), track = el('div', '', 'hp-track'), bar = el('div');

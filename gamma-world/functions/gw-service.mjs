@@ -384,7 +384,9 @@ export function createGammaService({ store, game, now = () => Date.now(), random
         const actor = pf.activeActor(state), owner = pf.memberOf(state, actor);
         const before = { id: state.sequence?.activeId, round: state.round };
         try {
-            if (cmd.type === 'skip') {
+            // A player marked away (three missed turns) says they are back: their character is theirs to play again.
+            if (cmd.type === 'back') { party().missed[r.id] = 0; party().away[r.id] = false; }
+            else if (cmd.type === 'skip') {
                 if (!actor || actor.side !== 'left' || owner === r.id) return refuse('failed-precondition', 'There is no one to skip.');
                 const left = pf.TURN_SECONDS * 1000 - (now() - (party().at ?? 0));
                 if (!party().away[owner] && left > 0) return refuse('failed-precondition', `${actor.name} has ${Math.ceil(left / 1000)} seconds left.`);
@@ -407,7 +409,7 @@ export function createGammaService({ store, game, now = () => Date.now(), random
         const entries = { [r.id]: entryOf(r) };
         for (const id of kept.party.members) if (others[id]) entries[id] = entryOf(others[id]);
         let out;
-        try { out = game.partyFight.partyResults(entries, state, kept, r.id, cmd.type === 'skip' ? 0 : game.fightCost?.(cmd) ?? 0, random); }
+        try { out = game.partyFight.partyResults(entries, state, kept, r.id, cmd.type === 'skip' || cmd.type === 'back' ? 0 : game.fightCost?.(cmd) ?? 0, random); }
         catch (err) { return refuse('failed-precondition', err.message, { records: records(r) }); }
         for (const [id, e] of Object.entries(out)) if (id !== r.id) putCharacter(tx, others[id], e);
         return { ok: true, status: state.status, state: clean(state), records: writeEntry(tx, uid, r, game.withItemIds(out[r.id])) };

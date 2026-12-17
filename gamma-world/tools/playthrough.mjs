@@ -11,69 +11,25 @@
 // pnpm install once in C:\graycloak-platform) and Chrome or Edge. Results go to gamma-world\tools\playthrough-out\:
 // report.md, a screenshot per step and one for each failure.
 
-import http from 'node:http';
-import { createRequire } from 'node:module';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { here, arg, flag, loadChromium, launch, serve, seedPage, report } from './harness.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
 const out = path.join(here, 'playthrough-out');
-const arg = name => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? null : process.argv[i + 1] ?? ''; };
 const seed = Number(arg('seed') ?? 1981) >>> 0;
-const headed = process.argv.includes('--headed');
 const MAX_ROUNDS = 60;
 
-async function loadChromium() {
-    try { return (await import('playwright-core')).chromium; } catch {}
-    for (const from of ['traveller/package.json', 'package.json']) {
-        try { const req = createRequire(path.join(root, from)); return (await import(pathToFileURL(req.resolve('playwright-core')).href)).chromium; } catch {}
-    }
-    try { return (await import('playwright')).chromium; } catch {}
-    return null;
-}
-async function launch(chromium) {
-    const fails = [];
-    for (const o of [{ channel: 'chrome' }, { channel: 'msedge' }, {}]) {
-        try { return await chromium.launch({ headless: !headed, ...o }); } catch (e) { fails.push(`${o.channel ?? 'playwright chromium'}: ${String(e.message).split('\n')[0]}`); }
-    }
-    throw Error(`No browser could be started:\n  ${fails.join('\n  ')}`);
-}
-
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-    '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.geojson': 'application/json' };
-function serve() {
-    const server = http.createServer(async (req, res) => {
-        const p = path.normalize(path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
-        if (!p.startsWith(root)) { res.writeHead(403).end(); return; }
-        try { const body = await readFile(p.endsWith(path.sep) ? path.join(p, 'index.html') : p); res.writeHead(200, { 'content-type': TYPES[path.extname(p).toLowerCase()] ?? 'application/octet-stream' }).end(body); }
-        catch { res.writeHead(404).end(); }
-    });
-    return new Promise(ok => server.listen(0, '127.0.0.1', () => ok(server)));
-}
-
-// ── The report ──
-const results = [], problems = [];
-let shot = 0, current = '';
-const check = (what, ok, detail = '') => { results.push({ step: current, what, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}${detail ? ` — ${detail}` : ''}`); return !!ok; };
-const note = (what, detail = '') => { results.push({ step: current, what, ok: null, detail }); console.log(`NOTE  ${what}${detail ? ` — ${detail}` : ''}`); };
-
 const chromium = await loadChromium();
-if (!chromium) { console.error('playwright-core is not installed. In C:\\graycloak-platform run: pnpm install'); process.exit(2); }
-await rm(out, { recursive: true, force: true });
-await mkdir(out, { recursive: true });
+const rep = await report(`Gamma World playthrough · seed ${seed}`, out);
+const { check, note } = rep;
 const server = await serve();
 const base = `http://127.0.0.1:${server.address().port}/gamma-world/`;
-const browser = await launch(chromium);
+const browser = await launch(chromium, flag('headed'));
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
-page.on('pageerror', e => problems.push(`page error: ${e.message}`));
-page.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|net::|Failed to load resource/.test(m.text())) problems.push(`console: ${m.text()}`); });
-page.on('response', r => { if (r.status() === 404 && !/favicon/.test(r.url())) problems.push(`404: ${r.url().replace(base, '')}`); });
-// The game's dice come from Math.random: seed it so a run can be repeated.
-await page.addInitScript(s => { let a = s; Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }, seed);
+rep.watch(page, base);
+await seedPage(page, seed);
+const snap = name => rep.snap(page, name);
 
 // ── Reading and driving the play screen ──
 const $ = (sel, o) => page.locator(sel, o);
@@ -97,7 +53,6 @@ const game = () => page.evaluate(async () => {
 const waitFeed = async (re, ms = 5000) => { for (const until = Date.now() + ms; Date.now() < until; await pause(150)) if (await feedHas(re)) return true; return false; };
 const inCombat = () => page.evaluate(() => document.body.classList.contains('in-combat'));
 const hpText = async () => (await $('#pcHpText').innerText()).trim();
-async function snap(name) { const f = `${String(++shot).padStart(2, '0')}-${name}.png`; await page.screenshot({ path: path.join(out, f) }); return f; }
 
 // Walk to a site on the current map: select it, then Go. Returns 'arrived', 'combat' or 'stopped'.
 async function walkToSite(name, limitMs = 120000) {
@@ -238,9 +193,10 @@ const steps = [
         const offered = (await choiceList()).find(c => /Ask about work/.test(c));
         await choose(/^Trade$/);
         check('the trade window opens', await visible('#utilityPanel'));
-        for (const item of ['Long sword', 'Cured hide']) { await $('#utilityPanel .item-row', { hasText: item }).first().locator('button', { hasText: 'Buy' }).click(); await pause(300); }
+        // Travel supplies hold the rope that tying up a prisoner needs (16 Dec 2026).
+        for (const item of ['Long sword', 'Cured hide', 'Travel supplies']) { await $('#utilityPanel .item-row', { hasText: item }).first().locator('button', { hasText: 'Buy' }).click(); await pause(300); }
         const after = (await game()).domars;
-        check('buying takes domars from the purse', after === before - 150, `${before} → ${after}`);
+        check('buying takes domars from the purse', after === before - 155, `${before} → ${after}`);
         await $('#utilityPanel button', { hasText: 'Close' }).first().click();
         await page.keyboard.press('i'); await pause(300);
         await page.getByRole('button', { name: 'Edit Long sword' }).click(); await page.getByRole('button', { name: /Equip the long sword/i }).click(); await pause(200);
@@ -392,20 +348,12 @@ const steps = [
 
 let stopped = false;
 for (const [name, run] of steps) {
-    current = name;
-    console.log(`\n== ${name}`);
-    if (stopped) { results.push({ step: name, what: 'not run (an earlier step failed)', ok: null, detail: '' }); continue; }
+    rep.step(name);
+    if (stopped) { note('not run (an earlier step failed)'); continue; }
     try { await run(); }
-    catch (e) { const f = await snap('failed').catch(() => ''); check(`${name} could not finish`, false, `${String(e.message).split('\n')[0]}${f ? ` (screenshot ${f})` : ''}`); stopped = true; }
+    catch (e) { const f = await snap('failed'); check(`${name} could not finish`, false, `${String(e.message).split('\n')[0]}${f ? ` (screenshot ${f})` : ''}`); stopped = true; }
 }
 
 await browser.close();
 server.close();
-const failed = results.filter(r => r.ok === false).length, passed = results.filter(r => r.ok).length;
-const md = [`# Gamma World playthrough · seed ${seed}`, '', `${new Date().toISOString()} · ${passed} passed, ${failed} failed`, ''];
-let last = '';
-for (const r of results) { if (r.step !== last) { md.push('', `## ${r.step}`); last = r.step; } md.push(`- ${r.ok === null ? 'NOTE' : r.ok ? 'PASS' : '**FAIL**'} ${r.what}${r.detail ? ` — ${r.detail}` : ''}`); }
-md.push('', '## Browser errors', ...(problems.length ? [...new Set(problems)].map(p => `- ${p}`) : ['- none']));
-await writeFile(path.join(out, 'report.md'), md.join('\n') + '\n');
-console.log(`\n${passed} passed, ${failed} failed, ${new Set(problems).size} browser error(s). Report: ${path.join(out, 'report.md')}`);
-process.exit(failed || problems.length ? 1 : 0);
+process.exit(await rep.finish());

@@ -93,7 +93,8 @@ export function playServerTurns(state, command) {
     for (let i = 0; i < 200 && state.status === 'active'; i++) {
         const a = activeActor(state);
         if (!a) break;
-        if (a.side !== 'left') { state = command(state, { type: state.turn?.action ? 'end' : 'ai' }); continue; }
+        // The foes, and a fighter on the party's side who is no player's (a guard who stepped in), play themselves.
+        if (a.side !== 'left' || !memberOf(state, a)) { state = command(state, { type: state.turn?.action ? 'end' : 'ai' }); continue; }
         if (!state.party.away[memberOf(state, a)]) break;
         const was = a.id;
         if (!state.turn?.action) state = command(state, autoCommand(state, a));

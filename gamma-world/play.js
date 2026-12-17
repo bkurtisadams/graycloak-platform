@@ -743,6 +743,16 @@ async function beginCombat() {
             const r = await online.sync.fightBegin(id);
             entry = readCampaign().characters[id] ?? entry;
             if (!r.ok && !entry.encounter) throw Error(`The fight could not begin on the server: ${r.error}`);
+            // Over the moment it began (they left, or wanted no fight): the server keeps no fight, so none is opened
+            // here. Opening one anyway made a fight of this browser's own that the server then refused (found by
+            // the two-player test, 16 Dec 2026).
+            if (r.ok && !entry.encounter) {
+                const said = { victory: 'They are beaten before a blow is struck.', peaceful: 'They want no fight, and go their way.', withdrawn: 'You back away.', defeat: 'You are overcome.', subdued: 'You are subdued.' }[r.state?.status ?? r.status] ?? 'The encounter is over.';
+                for (const line of (r.state?.log ?? []).slice(-4)) log(line);
+                c = characterFor(entry); drawn = null; render();
+                say(said); post('system', said);
+                return;
+            }
         }
         closeWindow();
         showTab('chat');

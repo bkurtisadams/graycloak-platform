@@ -26,3 +26,6 @@ traveller/vendor/
 
 # Gamma World scripted playthrough output (gamma-world/tools/playthrough.mjs).
 gamma-world/tools/playthrough-out/
+
+# Gamma World two-player test output (gamma-world/tools/two-players.mjs).
+gamma-world/tools/two-players-out/

@@ -55,10 +55,13 @@ export function fightStep(entry, c, rng = Math.random) {
     return { entry: fightResult(entry, next, state, fightCost(c), rng), state: next };
 }
 
+// Rope to tie a prisoner with: a rope, or travel supplies (rope, lantern, etc.), in the survivor's or a companion's pack.
+export const hasRope = entry => [entry?.inventory, ...(entry?.party ?? []).map(m => m.inventory)].some(list => (list ?? []).some(i => ['rope', 'supplies'].includes(i?.id) && (i.qty ?? 1) > 0));
 // The survivor as they go into a fight: the character with antidotes, rest and a readied artifact (combat-scene.js).
 export function fighterOf(entry) {
     const ch = characterFor(entry);
     ch.antidotes = antidoteDoses(entry);
+    ch.rope = hasRope(entry);
     ch.exhausted = gw.restState(entry.awake ?? 0).exhausted;
     ch.artifact = readiedArtifact(entry)?.artifact;
     if (ch.hp <= 0 && !entry.encounter) throw Error('Character is dead');

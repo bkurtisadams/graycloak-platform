@@ -584,3 +584,32 @@ test('a missed turn: skipped after 30 seconds, the character attacks its player\
     const pid = store.docs.get(paths.character('ash')).data.partyId;
     assert.equal(store.docs.get(paths.fight(pid)).data.encounter?.party?.missed?.[slow] ?? 1, 1);
 });
+
+// From the two-player test of 16 Dec 2026.
+test('a player marked away says they are back: the character is theirs to play again', async () => {
+    let t = 1_000_000;
+    const store = memoryStore(), service = createGammaService({ store, game, now: () => t });
+    const call = (uid, data) => service.command(uid, data);
+    await partyAtClearing(call);
+    await call('u2', { op: 'act', id: 'bo', name: 'interact' });
+    await call('u2', { op: 'begin', id: 'bo' });
+    const pid = store.docs.get(paths.character('ash')).data.partyId, doc = store.docs.get(paths.fight(pid));
+    if (!doc.data.encounter || doc.data.encounter.status !== 'active') return; // over at once: nothing to come back to
+    doc.data.encounter.party.away.ash = true; doc.data.encounter.party.missed.ash = 3;
+    const view = (await call('u1', { op: 'fight', id: 'ash', command: { type: 'watch' } })).state;
+    const back = await call('u1', { op: 'fight', id: 'ash', command: { type: 'back', expectedRevision: view.revision } });
+    assert.equal(back.ok, true, back.error);
+    const now = store.docs.get(paths.fight(pid)).data.encounter;
+    if (!now) return; // the server played the fight out while Ash was away
+    assert.equal(now.party.away.ash, false);
+    assert.equal(now.party.missed.ash, 0);
+});
+
+test('a fighter on the party\'s side who is no player\'s (a guard who stepped in) is played by the server', async () => {
+    const { playServerTurns } = await import('../../party-fight.js');
+    const state = { status: 'active', sequence: { activeId: 'guard' }, turn: {}, party: { begin: 'ash', away: {} }, actors: [{ id: 'player', side: 'left', memberId: 'ash' }, { id: 'guard', side: 'left', ally: true }] };
+    const sent = [];
+    const out = playServerTurns(state, (s, c) => { sent.push(c.type); return { ...s, sequence: { activeId: 'player' } }; });
+    assert.deepEqual(sent, ['ai'], 'the guard\'s turn is not left waiting for a player');
+    assert.equal(out.sequence.activeId, 'player', 'and the server stops at a present player\'s turn');
+});

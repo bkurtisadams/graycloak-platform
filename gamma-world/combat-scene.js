@@ -193,8 +193,12 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         const before = state.revision, oldActive=state.sequence?.activeId, oldRound=state.round;
         waiting = true; $('combatBar')?.classList?.add('waiting');
         try {
-            const r = await server.fight(characterId, { ...c, expectedRevision: state.revision, ...(inParty() && targetId ? { hint: targetId } : {}) });
+            const send = () => server.fight(characterId, { ...c, expectedRevision: state.revision, ...(inParty() && targetId ? { hint: targetId } : {}) });
+            let r = await send();
             entry = readCampaign().characters[characterId] ?? entry;
+            // In a party's fight another player can touch the fight's record without changing the fight itself (saying
+            // they are back from being away): the refusal has brought the record up to date, so the command is sent again.
+            if (!r.ok && r.code === 'stale' && inParty() && entry.encounter && (entry.encounter.revision ?? 0) === (state.revision ?? 0)) { r = await send(); entry = readCampaign().characters[characterId] ?? entry; }
             // The fight as the server left it (when it is over, the saved fight is gone and only this tells the result).
             if (r.ok) state = r.state ?? entry.encounter ?? state;
             else { if (r.code === 'stale' && entry.encounter) state = entry.encounter; guidance(r.error); render(); return false; }
@@ -206,7 +210,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
     let waitStart = Date.now(), watching = false;
     async function watchParty() {
         const server = sending();
-        if (!server || !state || !inParty() || waiting || watching || state.status !== 'active' || canControl()) return;
+        // On the player's own turn too: another player may have skipped it after its 30 seconds.
+        if (!server || !state || !inParty() || waiting || watching || state.status !== 'active') return;
         watching = true;
         try {
             const before = state.revision, oldActive = state.sequence?.activeId, oldRound = state.round;
@@ -568,6 +573,13 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             if (!campaign) appendLabControls(bar, ended);
             return;
         }
+        // In a party the meeting is decided by the player who met them; the others are told so.
+        if (meeting && othersTurn()) {
+            const g = group('MEETING');
+            g.append(make('span', `${othersTurn().name} is deciding how to meet them: talk, attack or back away.`, 'cb-waiting'));
+            bar.replaceChildren(g);
+            return;
+        }
         if (meeting) {
             const l = gw.combatLayout(states, { meeting: true }), g = group('MEET THEM'), row = make('div', null, 'cb-row');
             for (const s of l.core) row.append(slotButton({ ...s, label: s.id === 'parley' ? 'Talk' : s.id === 'gift' ? 'Gift' : s.id === 'flee' ? 'Back away' : s.label }, keys, { note: MEET_NOTE[s.id] ?? '', broke }));
@@ -594,6 +606,14 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
             parts.push(make('span', null, 'cb-divider'), sp);
         }
         if (!planMode) parts.push(paceGroup(acting()));
+        // Marked away after three missed turns: the server plays this player's character until they say they are back.
+        if (inParty() && state.party.away?.[characterId]) {
+            const b = flat('I\'m back', 'cb-end');
+            b.dataset.action = 'back'; b.disabled = waiting;
+            b.title = 'You missed three turns in a row, so your character is being played for you: it attacks your last target or holds. Press this to play it yourself again.';
+            b.onclick = () => { unfocus(); after(command({ type: 'back' }), () => render()); };
+            parts.push(make('span', 'Away: your character is being played for you.', 'cb-waiting'), b);
+        }
         // On another player's turn: who is acting, and after their 30 seconds (at once if they are away) a Skip.
         const other = othersTurn();
         if (other) {

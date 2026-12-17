@@ -488,6 +488,7 @@
 :is(#foeFrame,#targetFrame)[data-disposition="hostile"] #foeName,:is(#foeFrame,#targetFrame)[data-disposition="wary"] #foeName {color:#f2a391;}
 :is(#foeFrame,#targetFrame)[data-disposition="neutral"] #foeName {color:#a9dbe0;}
 :is(#foeFrame,#targetFrame)[data-disposition="friendly"] #foeName {color:#b5d9ab;}
+.cb-waiting {align-self:center;padding:0 10px;color:#e6d9a8;font-size:13px;font-weight:600;}
 .token-caption.hostile {background:#6d2a22;color:#ffe3da;border:1px solid #e58f7b;}
 .token-caption.standby {background:#274851;color:#edf9fb;border:1px solid #9bd0d5;}
 #board.living-map .cell.local-neutral .token {background:#416a75;border-color:#9bd0d5;color:#edf9fb;}

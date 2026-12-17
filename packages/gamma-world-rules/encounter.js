@@ -160,6 +160,8 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
     const t = s.actors.find(t => t.id === p.targetId), rouse = p.action === 'rouse';
     if (!t || t.hp <= 0 || t.captive || !(rouse ? helplessOf(t)?.why === 'unconscious' : /^unconscious/.test(helplessOf(t)?.why ?? '')) || (t.side === a.side) !== rouse)
         throw Error(rouse ? 'Only an unconscious companion can be roused' : 'Only an unconscious opponent can be tied up');
+    if (!rouse && !sideHasRope(s, a.side))
+        throw Error('No rope to tie them up with');
     if (!adjacent({ ...a, ...to }, t))
         throw Error('Move next to them first');
 } if (p.action === 'heal')
@@ -555,7 +557,11 @@ export function spanText(minutes) { const h = Math.floor(minutes / 60), m = minu
 // A paralysis rod needs bare skin: armour or a force field keeps it off (ordinary clothing is ignored; ruling).
 export const rodBlocked = t => (t.equipment?.armorId ?? 'none') !== 'none' || !!t.forceField || !!conditionOf(t, 'forceField');
 // The fight won, the unconscious foes are tied up at leisure: prisoners, worth their experience as if defeated.
-function takePrisoners(s) { releaseAll(s); for (const a of s.actors) if (a.side === 'right' && a.hp > 0 && !a.fled && !a.captive && /^unconscious/.test(helplessOf(a)?.why ?? '')) { a.captive = true; note(s, `${a.name} is tied up: a prisoner.`); } }
+// Rope (Kurt, 16 Dec 2026): an unconscious enemy can be tied up if the party has rope. A fighter carries rope: true or
+// false (fight-rules.js: rope or travel supplies in the survivor's or a companion's pack); a side where no one says
+// either way (the lab, creatures) is not held to it.
+export function sideHasRope(s, side) { const mine = s.actors.filter(a => a.side === side && a.hp > 0 && !a.fled); return mine.some(a => a.rope === true) || !mine.some(a => a.rope === false); }
+function takePrisoners(s) { releaseAll(s); const rope = sideHasRope(s, 'left'); for (const a of s.actors) if (a.side === 'right' && a.hp > 0 && !a.fled && !a.captive && /^unconscious/.test(helplessOf(a)?.why ?? '')) { if (rope) { a.captive = true; note(s, `${a.name} is tied up: a prisoner.`); } else note(s, `${a.name} lies unconscious. With no rope, it is left where it fell.`); } }
 function wake(s) {
     for (const a of s.actors) { const c = conditionOf(a, 'helpless'); if (c && a.hp > 0 && conditionEnded(c, s)) { note(s, `${a.name} ${c.data.why === 'unconscious' ? 'comes round' : 'can move again'}.`); removeCondition(a, 'helpless'); a.stun = 0; } }
 }
@@ -826,6 +832,7 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
     const t = s.actors.find(x => x.id === p.targetId);
     if (!t || t.hp <= 0 || t.captive || !adjacent(a, t) || !(p.action === 'rouse' ? helplessOf(t)?.why === 'unconscious' : /^unconscious/.test(helplessOf(t)?.why ?? ''))) { note(s, `${a.name}: no one to ${p.action === 'rouse' ? 'rouse' : 'tie up'} there.`); return; }
     if (p.action === 'rouse') { removeCondition(t, 'helpless'); t.stun = 0; note(s, `${a.name} rouses ${t.name} with water, a slap and a shake. ${t.name} comes round.`); }
+    else if (!sideHasRope(s, a.side)) note(s, `${a.name} has no rope to tie ${t.name} up with.`);
     else { t.captive = true; note(s, `${a.name} ties up ${t.name}: a prisoner.`); }
     return;
 } const t = s.actors.find(x => x.id === p.targetId); if (t && t.side !== a.side) guardsStepIn(s, a); try {

@@ -123,3 +123,33 @@ test('a fight can open with a scene foe who lies helpless (it was subdued in an 
     assert.equal(s.actors.filter(a => a.side === 'right').length, 2);
     assert.ok(gw.helplessOf(s.actors.find(a => a.id === 'scene-badder-2')));
 });
+
+// Ruling, 16 Dec 2026: "if the PCs have rope then sure they could tie up an unconscious enemy."
+test('tying up needs rope: without it the action is refused and the unconscious foe is left where it fell', async () => {
+    const { addCondition, helplessCondition } = await import('../conditions.js');
+    const make = rope => { const s = fight(fighter('Captor'), { count: 2 }); const [b, c] = s.actors.filter(a => a.side === 'right'), p = s.actors[0]; p.rope = rope; addCondition(b, helplessCondition('unconscious', s.seconds + 600)); Object.assign(c, { x: p.x - 5, y: p.y }); return { s, b, c }; };
+    const none = make(false);
+    assert.equal(none.s.actors[0].rope, false, 'the fighter carries the flag into the fight');
+    const tie = gw.combatActions(none.s, null).find(a => a.id === 'tieUp');
+    assert.equal(tie.enabled, false); assert.match(tie.reason, /No rope/);
+    assert.throws(() => cmd(none.s, tie.command), /No rope/);
+    none.c.hp = 0;
+    const won = gw.interactiveCommand(none.s, { type: 'end', expectedRevision: none.s.revision }, { rng: () => .5 });
+    assert.equal(won.status, 'victory');
+    assert.ok(!won.actors.find(a => a.id === none.b.id).captive);
+    assert.match(won.log.join(' '), /Badder 1 lies unconscious\. With no rope/);
+    const some = make(true), ok = gw.combatActions(some.s, null).find(a => a.id === 'tieUp');
+    assert.equal(ok.enabled, true);
+    assert.equal(cmd(some.s, ok.command).actors.find(a => a.id === some.b.id).captive, true);
+    // A companion's rope will do.
+    const lent = make(false); lent.s.actors.push({ ...structuredClone(lent.s.actors[0]), id: 'pal', ally: true, rope: true, x: 0, y: 0 });
+    assert.equal(gw.combatActions(lent.s, null).find(a => a.id === 'tieUp').enabled, true);
+});
+
+test('rope is a rope or travel supplies in the survivor\'s or a companion\'s pack', async () => {
+    const { hasRope } = await import('../../../gamma-world/fight-rules.js');
+    assert.equal(hasRope({ inventory: [] }), false);
+    assert.equal(hasRope({ inventory: [{ id: 'rope', qty: 1 }] }), true);
+    assert.equal(hasRope({ inventory: [{ id: 'supplies', name: 'Travel supplies', qty: 2 }] }), true);
+    assert.equal(hasRope({ inventory: [{ id: 'dried-rations' }], party: [{ inventory: [{ id: 'rope' }] }] }), true);
+});
