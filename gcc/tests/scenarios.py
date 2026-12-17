@@ -2667,13 +2667,12 @@ async def encounter_roundtrip(p):
           GHMapHost.setParty(54,49,'-158,68');
           scheduleTick=()=>{};
           startSubJourney(-156,60,{abs:(570*364+30)*1440+480,move:12});
-          Object.assign(state.journey,{status:'paused',pauseReason:'encounter',pendingEncounter:pair[0]});
           saveActiveJourney();
           window.firstHit=pair[0];
           localStorage.setItem('more10',JSON.stringify(roadPayload(pair[1],54,49,testCell,'night')));
           return pair;
         }""")
-        await pg.evaluate("stageRoadEncounter(firstHit,54,49,testCell,'morning',false)")
+        await pg.evaluate("""()=>{const check=GCCEncounters.check;GCCEncounters.check=()=>{GCCEncounters.check=check;return firstHit};tickJourney()}""")
         await pg.wait_for_url('**/adnd-game.html?enter=1&road=1*')
         for i,hit in enumerate([first,first,second]):
             if i==1: await pg.reload(wait_until='domcontentloaded')
@@ -2733,5 +2732,43 @@ async def road_missing_record(p):
         assert await pg.is_visible('#road-map')
         assert 'No saved encounter' in await pg.inner_text('#road-message')
         assert await pg.get_attribute('#road-map','href')=='/greyhawk-map.html?pc=add_test_f&campaign=A'
+        return errs
+    finally: await b.close()
+
+@scenario
+async def trek_encounter_retry(p):
+    """An interrupted handoff can be retried after reload without rerolling."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        eid=await pg.evaluate("""()=>{
+          GHMapHost.setParty(54,49,'-158,68');
+          scheduleTick=()=>{};
+          startSubJourney(-156,60,{abs:(570*364+30)*1440+480,move:12});
+          const write=Storage.prototype.setItem;
+          Storage.prototype.setItem=function(k,v){
+            if(k.startsWith('gcc-road-encounter')) throw new DOMException('Full','QuotaExceededError');
+            return write.call(this,k,v);
+          };
+          window.GCC_ACTIVE_PC=null;
+          OSRICWilderness.roll=()=>({name:'Orc',kind:'creature',statId:'orc'});
+          const check=GCCEncounters.check;
+          GCCEncounters.check=(ctx,opts)=>{
+            GCCEncounters.check=check;
+            return check({...ctx,tableSource:'osric',osricTerrain:'forest'}, {...opts,force:true});
+          };
+          tickJourney();
+          return state.journey.pendingEncounter.encounterId;
+        }""")
+        assert eid and 'Cannot save' in await pg.inner_text('#trek small')
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_selector('#trek-action:visible')
+        assert await pg.inner_text('#trek-action')=='Enter encounter'
+        await pg.click('#trek-action')
+        await pg.wait_for_url('**/adnd-game.html?enter=1&road=1*')
+        await pg.wait_for_function("id=>window.ROAD?.P?.encounterId===id",arg=eid)
         return errs
     finally: await b.close()

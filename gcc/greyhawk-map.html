@@ -6049,9 +6049,11 @@ function hexAtTimelineOffset(tl, offset){
 
 function saveActiveJourney(){
   if (!state.journey || state.journey.status === 'planning') return;
+  let saved=true;
   try { localStorage.setItem(journeyKey('gh-journey-active'), JSON.stringify(state.journey)); }
-  catch (e) {}
+  catch (e) { saved=false; }
   journeyChanged();
+  return saved;
 }
 // The party view mirrors the journey into the party's document (adnd-party-hud.js).
 function journeyChanged(){ try { window.dispatchEvent(new CustomEvent('gh-journey')); } catch (e) {} }
@@ -6330,11 +6332,11 @@ function renderTrek(){
   const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0'):'';
   bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
   const action=document.getElementById('trek-action');
-  action.textContent=j.pauseReason==='bearings'?'Regroup':encounter?'Review':paused?'Resume':'Pause';
+  action.textContent=j.pauseReason==='bearings'?'Regroup':encounter?(activePcId()?(j.pendingEncounter?.mmStats?'Enter encounter':'Continue'):'Review'):paused?'Resume':'Pause';
   action.hidden=document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader;
   action.onclick=()=>{
     if (state.journey!==j || (document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader)) return;
-    if (j.pauseReason==='encounter') return showJourneyLog();
+    if (j.pauseReason==='encounter' && !activePcId()) return showJourneyLog();
     if (j.status==='paused') return continueJourney();
     if (j.status!=='active') return;
     clearTimeout(journeyTimer);
@@ -6414,7 +6416,7 @@ function tickJourney(){
   // GCCEncounters.check(): OSRIC 3.0 GMG 2.4.1.3, two checks by day
   // (morning, noon) and one at night, 1 in 12 (less where patrolled).
   let result;
-  const tactical={play:!!window.GCC_ACTIVE_PC,onRoad:subAt ? !!subAt.cell.road : !!window.GCCPaths?.roadsAt(entry.hex.col,entry.hex.row).length};
+  const tactical={play:!!activePcId(),onRoad:subAt ? !!subAt.cell.road : !!window.GCCPaths?.roadsAt(entry.hex.col,entry.hex.row).length};
   const slotKey = TIME_SLOTS[j.currentSlotIdx];
   if(j.sub && slotKey==='night') GHWild.camp(j.currentDate,j);
   if (j.profile.mode === 'flying'){
@@ -6490,14 +6492,14 @@ function tickJourney(){
     j.status = 'paused';
     j.pauseReason = 'encounter';
     j.pendingEncounter = result;
+    if(activePcId() && result.mmStats) return openJourneyEncounter(j);
     saveActiveJourney();
     renderJourneyLog();
-    if (handOffToGame(result, entry, slotKey)) return;
     if (result.encounterId) return; // Storage failure: leave this exact encounter pending.
     // A character is playing but the game can't stage this one (the bestiary has no stat block for it yet): the GM
     // panel is not for players and sits behind the party view, which left the journey stopped with no way on. Note
     // it in the log and go on.
-    if (window.GCC_ACTIVE_PC){
+    if (activePcId()){
       // OSRIC ch. 9 places (a hamlet, a castle) are passed on the way; its NPC types (Joiners, Survivors…) need the NPC
       // party tables, not in the game yet.
       const o = result.osric || (result.kind && {kind:result.kind}), what = result.monster && result.monster !== '?' ? String(result.monster).toLowerCase() : 'travellers';
@@ -6557,18 +6559,36 @@ function advanceJourneySlot(){
     j.currentTimeOfDay = TIME_SLOTS[j.currentSlotIdx];
   }
 }
-function continueJourney(){
-  const pending=state.journey?.pendingEncounter;
-  if(pending?.encounterId && state.journey.pauseReason==='encounter'){
-    const prior=JSON.parse(localStorage.getItem(ADNDWhere.scoped('gcc-road-encounter'))||'null');
-    if((prior?.rootId||prior?.encounterId)===pending.encounterId){
+// Both the automatic handoff and a restored journey use the original encounter.
+function openJourneyEncounter(j){
+  const pending=j.pendingEncounter;
+  const fail=message=>{
+    const label=document.querySelector('#trek small');
+    if(label){ label.textContent=message; label.title=message; }
+    showToast(message);
+  };
+  try {
+    if(!saveActiveJourney())return fail('Cannot save journey. Free browser space and retry.');
+    const key=ADNDWhere.scoped('gcc-road-encounter');
+    let prior;
+    try { prior=JSON.parse(localStorage.getItem(key)); } catch(e) { /* rebuild from journey */ }
+    if(pending.encounterId && (prior?.rootId||prior?.encounterId)===pending.encounterId){
       location.href=ADNDWhere.link('adnd-game.html?enter=1&road=1');
-    }else{
-      const last=state.journey.log.slice().reverse().find(l=>l.encounter?.encounterId===pending.encounterId);
-      if(last)handOffToGame(pending,last,last.slot);
+      return;
     }
-    return;
+    const last=j.log.slice().reverse().find(l=>l.encounter && l.encounter.encounterId===pending.encounterId);
+    const entry=last?.hex ? last : {hex:{col:state.partyCol,row:state.partyRow}};
+    if(!handOffToGame(pending,entry,last?.slot||TIME_SLOTS[j.currentSlotIdx]))
+      fail('Cannot save encounter. Free browser space and retry.');
+  } catch(e){
+    console.error('Could not open journey encounter',e);
+    fail('Encounter could not open. Retry from the travel bar.');
   }
+}
+function continueJourney(){
+  const waiting=state.journey;
+  if(waiting?.pauseReason==='encounter' && waiting.pendingEncounter?.mmStats && activePcId())
+    return openJourneyEncounter(waiting);
   const j = state.journey;
   if (!j || j.status !== 'paused') return;
   // River-crossing pause: Continue acknowledges the block and aborts.
@@ -6681,7 +6701,7 @@ function stageRoadEncounter(result, col, row, sc, slotKey, inCamp){
   return true;
 }
 function handOffToGame(result, entry, slotKey){
-  const pc = window.GCC_ACTIVE_PC;
+  const pc = activePcId();
   if (!pc || !result || !result.monster || !result.mmStats) return false;
   const col = entry.hex.col, row = entry.hex.row;
   const sj = state.journey && state.journey.sub, sc = sj && Number.isFinite(sj.i) ? sj.cells[sj.i] : null;
@@ -6700,7 +6720,7 @@ window.addEventListener('load', function(){
       showToast('Ignored a result from another encounter.');
       return;
     }
-    if(expected)j0.pendingEncounter=null;
+    if(onWay)j0.pendingEncounter=null;
     // A rest taken there made the camp's checks for those half days (adnd-road.js): do not roll them again on the march.
     if (r.camped){ const a = pcClockAbs(); if (Number.isFinite(a)){ const d = ghDateFromAbs(a).date, m = a % 1440; CAMP_MOMENTS.forEach(([min, , half]) => { if (m >= min) encPeriodMark(d.year + '-' + d.monthIdx + '-' + d.day + '-' + half); }); } }
     // An encounter that came to a camp, with no journey under way: only a fall moves the party.
@@ -6974,7 +6994,7 @@ function renderJourneyLog(){
   if (j.status === 'active' || j.status === 'paused'){
     cont.style.display = '';
     cont.disabled = (j.status === 'active');
-    cont.textContent = j.status === 'paused' ? '▶ Continue' : '◉ Traveling…';
+    cont.textContent = j.pauseReason==='encounter' && activePcId() && j.pendingEncounter?.mmStats ? 'Enter encounter' : j.status === 'paused' ? '▶ Continue' : '◉ Traveling…';
     ab.style.display = '';
     ab.disabled = false;
     ab.textContent = '✕ Abort';
@@ -8195,7 +8215,7 @@ window.addEventListener('load',init);
     var id=null; try{ id=ADNDWhere.pc; }catch(e){}
     var all=[];
     try{ all=(window.GCC&&GCC.load)?(GCC.load(GCC.KEYS.add1eChars)||[]):(JSON.parse(localStorage.getItem('gcc-add1e-chars'))||[]); }catch(e){}
-    var pc=id?all.filter(function(c){return c._id===id;})[0]:null;
+    var pc=id?all.filter(function(c){return String(c._id)===String(id);})[0]:null;
     window.GCC_ACTIVE_PC=pc||null;
     window.GCC_ACTIVE_PARTY=pc?[pc]:[];
     return pc||null;
