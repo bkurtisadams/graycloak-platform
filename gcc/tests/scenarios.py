@@ -2839,7 +2839,7 @@ async def travel_actors(p):
           ADNDWhere.setWorld(c._id,54,49,'N4-96','A','-158,68');
         }""")
         await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
-        f=pg.frame_locator('#travel-panel')
+        f=pg
         await f.locator('[data-ride]').count()
         await f.locator('[data-page=mounts]').click()
         await f.locator('[data-ride=pony]').click()
@@ -2861,22 +2861,28 @@ async def travel_actors(p):
         await f.locator('.gcc-dlg-overlay textarea').fill('35')
         await f.locator('.gcc-dlg-btn').filter(has_text='Store').click()
         await f.locator('[data-bagcoins=pouch]').wait_for()
-        frame=await (await pg.query_selector('#travel-panel')).content_frame()
-        assert await frame.evaluate("[purse(CUR).gp,onPerson(CUR).gp,bagCount(rowById(CUR,'pouch'))]")==[100,65,35]
+        await pg.evaluate("""()=>{
+          window.readFunds=(saddle=false)=>{
+            const c=GCC.load(GCC.KEYS.add1eChars).find(x=>x._id==='add_test_f');
+            const coins=id=>c.items.find(r=>r._id===id)?.coins?.gp||0;
+            return [c.wealthGP+coins('pouch'),c.wealthGP,saddle?coins('saddle'):coins('pouch'),c.pendingCoins?.gp||0];
+          }
+        }""")
+        assert await pg.evaluate("readFunds().slice(0,3)")==[100,65,35]
         await f.locator('[data-denom=gp]').click()
         await f.locator('.cw-menu button').filter(has_text='Saddlebags').click()
         await f.locator('.gcc-dlg-overlay textarea').fill('20')
         await f.locator('.gcc-dlg-btn').filter(has_text='Store').click()
-        assert await frame.evaluate("[purse(CUR).gp,onPerson(CUR).gp,holdW('pony')]")==[80,45,95]
+        assert await pg.evaluate("readFunds(true).slice(0,3)")==[80,45,20]
         await f.locator('[data-denom=gp]').click()
         await f.locator('.cw-menu button').filter(has_text='Drop GP').click()
         await f.locator('.gcc-dlg-overlay textarea').fill('12')
         await f.locator('.gcc-dlg-btn').filter(has_text='Drop').click()
-        assert await frame.evaluate("purse(CUR).gp")==68
+        assert await pg.evaluate("readFunds()[0]")==68
         await f.locator('.win-x').click()
         await f.locator('[data-pile]').click()
         await f.locator('#loot-take').click()
-        funds=await frame.evaluate("""()=>{const c=roster().find(c=>c._id==="add_test_f");return [purse(c).gp,bagCount(rowById(c,"saddle")),c.pendingCoins?.gp||0];}""")
+        funds=await pg.evaluate("readFunds(true).filter((v,i)=>i!==1)")
         assert funds==[80,20,0],funds
         await f.locator('[data-page=chat]').click()
         await f.locator('#travel-dock input').fill('Near Hommlet')
@@ -2892,8 +2898,56 @@ async def travel_actors(p):
         await f.locator('[data-page=actors]').click()
         await f.locator('[data-member=hen]').click()
         assert await pg.evaluate('state.journey.pauseReason')=='sheet'
+        await pg.locator('[data-owner=add_test_f][data-member=""]').click()
+        assert await pg.locator('[data-actor-window]').count()==2
+        await pg.locator('[data-actor-window="add_test_f/"] .win-x').click()
+        assert await pg.evaluate('state.journey.pauseReason')=='sheet'
         await f.locator('.win-x').click()
         await pg.wait_for_function("state.journey.status==='active'")
         assert await pg.evaluate('ADNDWhere.pc')=='add_test_f'
+        return errs
+    finally: await b.close()
+
+@scenario
+async def shared_windows(p):
+    """Scene portrait, independent actor, drag, minimize and restore layout."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate(MK,dict(FIGHTER,name='Val',tag='v'))
+        await pg.evaluate("enterWorld('add_test_f')")
+        await pg.click('#w-port')
+        await pg.locator('#win.actor-frame').wait_for()
+        await pg.click('[data-page=actors]')
+        await pg.click('[data-owner=add_test_v]')
+        val=pg.locator('[data-actor-window="add_test_v/"]')
+        assert 'Val' in await val.locator('.win-h').inner_text()
+        assert await pg.evaluate('CUR.characterName')=='Maxwell'
+        await val.locator('[data-cwtab=level]').click()
+        pos=await val.bounding_box()
+        x,y=pos['x']+90,pos['y']+20
+        await pg.mouse.move(x,y)
+        await pg.mouse.down()
+        await pg.mouse.move(x+70,y+12,steps=6)
+        await pg.mouse.up()
+        moved=await val.bounding_box()
+        assert moved['x']>pos['x']+60,(pos,moved)
+        await pg.mouse.move(moved['x']+moved['width']-5,moved['y']+moved['height']-5)
+        await pg.mouse.down()
+        await pg.mouse.move(moved['x']+moved['width']-85,moved['y']+moved['height']-50,steps=5)
+        await pg.mouse.up()
+        resized=await val.bounding_box()
+        assert resized['width']<moved['width']-50,(moved,resized)
+        await val.locator('.actor-min').click()
+        assert await val.is_hidden()
+        await pg.click('#actor-tray button:visible')
+        assert await val.is_visible()
+        await val.locator('.win-x').click()
+        await pg.click('[data-owner=add_test_v]')
+        assert abs((await val.bounding_box())['x']-moved['x'])<2
+        assert abs((await val.bounding_box())['width']-resized['width'])<2
+        await pg.keyboard.press('Escape')
+        assert await val.count()==0
+        assert await pg.locator('#win.on').is_visible()
         return errs
     finally: await b.close()

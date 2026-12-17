@@ -1,4 +1,4 @@
-// The map owns movement. The game frame owns the roster, gear and sheets.
+// The map owns movement. The shared sidebar owns sheets.
 (function(){
   const key=()=>ADNDWhere.scoped('gcc-ride');
   const beasts={war_horse_heavy:'horse-heavy',war_horse_medium:'horse-medium',war_horse_light:'horse-light',draft_horse:'horse-draft',palfrey:'horse-light',rouncey:'horse-light',nag:'horse-wild',pony:'horse-pony',mule:'mule',hippogriff:'hippogriff'};
@@ -60,15 +60,14 @@
   style.textContent=`
     #travel-panel{position:fixed;z-index:116;right:8px;top:calc(var(--gcc-bar-h,0px) + 58px);width:min(314px,94vw);height:min(540px,calc(100dvh - var(--gcc-bar-h,0px) - 162px));border:1px solid #846538;box-shadow:0 5px 20px #0006;border-radius:8px;background:#211a13}
     #travel-panel.mini{height:42px}
-    #travel-panel.sheet{z-index:1000;inset:0;width:100%;height:100%;background:#100a0444;border:none}
-    body.phud #travel-panel:not(.sheet){right:0;width:min(340px,95vw)}
-    body:has(#travel-panel:not(.mini)) #phud-logbox,body:has(#travel-panel:not(.mini)) #co-box.solo{display:none!important}
-    body:has(#travel-panel:not(.mini)) #co-card.solo{display:none!important}
-    body.he-editing #travel-panel:not(.sheet),body.img-aligning #travel-panel:not(.sheet){display:none}
+    body.phud #travel-panel{right:0;width:min(340px,95vw)}
+    body:has(#travel-panel:not(.mini)) #phud-logbox,body:has(#travel-panel) #co-box.solo{display:none!important}
+    body:has(#travel-panel) #co-card.solo{display:none!important}
+    body.he-editing #travel-panel,body.img-aligning #travel-panel{display:none}
   `;
   let frame,paused=null;
   function sheet(on){
-    frame.classList.toggle('sheet',on);
+
     if(on&&state.journey?.status==='active'){
       paused=state.journey;clearTimeout(journeyTimer);paused.status='paused';paused.pauseReason='sheet';saveActiveJourney();
     }
@@ -80,19 +79,19 @@
     }
   }
   window.GHTravel={mounts,current,choose,controls,sheet,
-    openActor(id,member='',tab='sheet'){return !!frame?.contentWindow?.openTravelActor?.(id,member,tab);},
+    openActor(id,member='',tab='sheet'){return !!window.openTravelActor?.(id,member,tab);},
     here(){const p=partySub();return p?p.Q+','+p.R:state.partyCol+':'+state.partyRow;},
     chat:()=>window.GHPartyHUD?.travelChat?.(),log:()=>showJourneyLog()};
   if(!activePcId())return;
   document.head.append(style);
-  frame=document.createElement('iframe');frame.id='travel-panel';frame.title='Travel chat and character sheets';
+  frame=document.createElement('aside');frame.id='travel-panel';frame.title='Travel chat and character sheets';
   if(innerWidth<1100)frame.className='mini';
-  frame.src=ADNDWhere.link('adnd-game.html?travelSheet=1');
+
   document.body.append(frame);
   function position(){
     const party=document.body.classList.contains('phud');
     const right=document.getElementById('phud-right');
-    if(!party||!right||frame.classList.contains('sheet')){
+    if(!party||!right){
       frame.style.top='';frame.style.height='';return;
     }
     const sections=right.querySelectorAll('.sec');

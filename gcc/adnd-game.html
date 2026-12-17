@@ -5325,7 +5325,7 @@ function openWin(kind){
   }
 }
 // drag windows
-win.addEventListener('mousedown',e=>{const h=e.target.closest('.win-h');if(!h||e.target.closest('button'))return;const r=win.getBoundingClientRect(),pr=$('vp').getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;
+win.addEventListener('mousedown',e=>{if(win.classList.contains('actor-frame'))return;const h=e.target.closest('.win-h');if(!h||e.target.closest('button'))return;const r=win.getBoundingClientRect(),pr=$('vp').getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;
   const mv=ev=>{win.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';win.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px';};const up=()=>{window.removeEventListener('mousemove',mv);window.removeEventListener('mouseup',up);};
   window.addEventListener('mousemove',mv);window.addEventListener('mouseup',up);});
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openWin(b.dataset.open));
@@ -6847,9 +6847,6 @@ function bootEnter(){
   try{if(q.get('gm')==='1')localStorage.setItem(GM_KEY,'1');else if(q.get('gm')==='0')localStorage.removeItem(GM_KEY);}catch(e){}
   $('gm-btn').style.display=isGM()?'':'none';
   const act=ADNDWhere.pc;
-  if(q.has('travelSheet') && window.parent!==window && window.frameElement?.id==='travel-panel'){
-    window.travelSheetMode=true;return;
-  }
   if(q.get('road')&&act){
     BOOT_ENTER=act;BOOT_ROAD=true;
     roadStatus('Waiting for your character to sync before opening the encounter…');
@@ -6865,9 +6862,11 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=1895"></script>
+<script src="adnd-charwin.js?v=1896"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-travel-panel.js?v=1895"></script>
+<script src="adnd-sheet-runtime.js?v=1896"></script>
+<script src="adnd-windows.js?v=1896"></script>
+<script src="adnd-travel-panel.js?v=1896"></script>
 </body>
 </html>

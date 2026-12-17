@@ -1,0 +1,100 @@
+// One floating surface per actor. The scene retains its own live sheet and combat callbacks.
+window.ActorWindows=(()=>{
+  const frames=new Map();
+  let top=1200;
+  const tray=document.createElement('div');
+  tray.id='actor-tray';document.body.append(tray);
+  const style=document.createElement('style');
+  style.textContent=`
+    #actor-tray{position:fixed;bottom:76px;left:8px;display:flex;gap:4px;flex-wrap:wrap;max-width:90vw;z-index:2100}
+    #actor-tray button,.actor-min{cursor:pointer;background:#312418;border:1px solid #89683a;color:#f8dd9c;padding:6px 12px;border-radius:5px;font:14px system-ui}
+    .actor-frame{position:fixed!important;left:var(--ax)!important;top:var(--ay)!important;transform:none!important;box-sizing:border-box;resize:both;overflow:hidden;min-width:min(360px,96vw);min-height:min(210px,92dvh);max-height:96dvh!important;max-width:98vw!important;box-shadow:0 10px 36px #0009}
+    .actor-frame[hidden]{display:none!important}
+    .actor-frame .win-h{touch-action:none}
+  `;document.head.append(style);
+  let paused=false;
+  function notify(){
+    const visible=[...frames.values()].some(f=>!f.el.hidden);
+    if(visible===paused)return;
+    paused=visible;
+    window.GHTravel?.sheet(visible);
+  }
+  function manage(key,el,w,close,refresh){
+    const storage=ADNDWhere.scoped('gcc-window-'+(key==='live'?CUR._id+'/':key));
+    let pos={};
+    try{pos=JSON.parse(localStorage.getItem(storage))||{}}catch{}
+    const offset=frames.size%6*29;
+    let x=pos.x??Math.max(8,(innerWidth-1080)/2+offset),y=pos.y??(48+offset);
+    el.classList.add('actor-frame');
+    el.style.width=(pos.width||Math.min(850,innerWidth-24))+'px';
+    el.style.height=(pos.height||Math.min(660,innerHeight-78))+'px';
+    const chip=document.createElement('button');chip.hidden=true;tray.append(chip);
+    function fit(){
+      if(el.hidden)return;
+      x=Math.max(0,Math.min(x,innerWidth-el.offsetWidth));
+      y=Math.max(0,Math.min(y,innerHeight-el.offsetHeight));
+      el.style.setProperty('--ax',x+'px');el.style.setProperty('--ay',y+'px');
+    }
+    function save(){
+      if(el.hidden||!el.offsetWidth)return;
+      try{localStorage.setItem(storage,JSON.stringify({x,y,width:el.offsetWidth,height:el.offsetHeight}))}catch{}
+    }
+    function front(){el.style.zIndex=++top}
+    function restore(){el.hidden=false;chip.hidden=true;front();fit();notify();refresh?.()}
+    chip.onclick=restore;
+    function decorate(){
+      const header=w.querySelector('.win-h');
+      if(!header||header.querySelector('.actor-min')||key.endsWith('/@ground'))return;
+      chip.textContent=header.querySelector('b')?.textContent||'Sheet';
+      const min=document.createElement('button');min.className='actor-min';min.title='Minimize';min.textContent='−';
+      min.onclick=()=>{save();el.hidden=true;chip.hidden=false;notify()};
+      header.insertBefore(min,header.querySelector('.win-x'));
+    }
+    function down(e){
+      front();
+      if(e.button!==0||!e.composedPath().some(n=>n.classList?.contains('win-h'))||e.composedPath().some(n=>n.tagName==='BUTTON'))return;
+      e.preventDefault();
+      const dx=e.clientX-x,dy=e.clientY-y;
+      el.setPointerCapture(e.pointerId);
+      el.onpointermove=ev=>{x=ev.clientX-dx;y=ev.clientY-dy;fit()};
+      el.onlostpointercapture=()=>{el.onpointermove=null;save()};
+    }
+    const ro=new ResizeObserver(()=>{fit();save()});
+    const mo=new MutationObserver(decorate);
+    function dispose(){
+      save();mo.disconnect();ro.disconnect();chip.remove();frames.delete(key);
+      el.removeEventListener('pointerdown',down,true);el.classList.remove('actor-frame');
+      el.hidden=false;el.style.height=el.style.zIndex='';notify();
+    }
+    frames.set(key,{el,restore,dispose,close,refresh});
+    el.addEventListener('pointerdown',down,true);mo.observe(w,{childList:true});ro.observe(el);
+    decorate();front();fit();notify();
+  }
+  function open(key,init){
+    if(frames.has(key)){frames.get(key).restore();return}
+    const el=document.createElement('section'),root=el.attachShadow({mode:'open'});
+    el.dataset.actorWindow=key;
+    root.innerHTML='<style></style><div id="win" class="win"></div>';
+    root.querySelector('style').textContent=GCCSheetStyle+`
+      :host{display:block;color:var(--tx);font:15px/1.35 system-ui}
+      #win{position:relative!important;inset:auto!important;width:100%!important;height:100%!important;max-height:none!important;max-width:none!important;overflow:auto;transform:none!important}
+      .win-h{touch-action:none}.win-tabs{overflow-x:auto;flex-shrink:0}
+      .actor-min{font-size:22px;color:var(--gold);cursor:pointer;background:none;border:none;padding:6px 10px}
+    `;
+    // Keep typing in a sheet out of the map and scene hotkeys.
+    for(const type of ['keydown','keyup','keypress'])root.addEventListener(type,e=>e.stopPropagation());
+    document.body.append(el);
+    const w=root.getElementById('win');
+    function close(){frames.get(key)?.dispose();el.remove()}
+    try{
+      const api=init(root,w,close);
+      manage(key,el,w,close,api.refresh);
+    }catch(e){close();throw e}
+  }
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||document.querySelector('.gcc-dlg-overlay.open'))return;
+    const f=[...frames.values()].filter(f=>!f.el.hidden).sort((a,b)=>b.el.style.zIndex-a.el.style.zIndex)[0];
+    if(f){e.stopImmediatePropagation();f.close()}
+  },true);
+  return {manage,frames,open};
+})();
