@@ -1156,13 +1156,13 @@ async def spells_tab_is_a_table_and_casts_on_the_target(p):
       return {T,cure:go[0].disabled,n:go.length,pick:win.querySelectorAll('[data-spon]').length,rows:win.querySelectorAll('[data-spcard]').length};}""")
     T = r['T']
     assert 'Target: none — target a token first' in T and r['cure'] and r['pick'] == 0 and r['rows'] == 5, r
-    assert 'TIME' in T and 'RANGE' in T and 'TARGET' in T and 'SAVE' in T and 'READY' in T and 'Cleric 1st · 4 of' in T, T
-    assert '5 seg' in T and '60 ft' in T and '1–3 persons' in T and 'negates' in T and '3 / 3' in T and 'spent' in T and 'fight' in T, T
+    assert T.count('TIME')==1 and 'RANGE' in T and 'SAVE' in T and 'USES' in T and '4 of 4 remaining' in T, T
+    assert '5 seg' in T and '60 ft' in T and 'negates' in T and await pg.locator('.sp-pips').first.locator('.ready').count()==3 and 'Spent' in T and 'Combat' in T, T
     r = await pg.evaluate("""()=>{setTgt('pc');charWin('spells');const top=document.getElementById('sp-tgt').innerText,go=win.querySelector('[data-spgo]'),was=curHp();const dis=go.disabled;go.click();
       const T=win.innerText;win.querySelector('[data-spcard="2"]').click();const card=document.getElementById('sp-card').innerText;return {top,dis,healed:curHp()-was,T,card};}""")
-    assert 'Maud' in r['top'] and '20 / 40' in r['top'] and not r['dis'] and 1 <= r['healed'] <= 8 and '2 / 3' in r['T'], r
-    assert 'Hold Person' in r['card'] and '5 segments' in r['card'] and '4 rounds + 1/level' in r['card'] and 'Player Guide p. 133' in r['card'], r['card']
-    await pg.screenshot(path='/home/claude/work/spells-tab.png')
+    assert 'Maud' in r['top'] and '20 / 40' in r['top'] and not r['dis'] and 1 <= r['healed'] <= 8 and await pg.locator('.sp-pips').first.locator('.ready').count()==2, r
+    assert '1–3 persons' in r['card'] and 'Hold Person' in r['card'] and '4 rounds + 1/level' in r['card'] and 'Player Guide p. 133' in r['card'], r['card']
+    assert await pg.evaluate("document.querySelector('#sp-card').previousElementSibling.querySelector('[data-spcard]').textContent==='Hold Person'")
     r = await pg.evaluate("""()=>{document.getElementById('sp-card-x').click();const i=document.getElementById('sp-q');i.value='hold';i.oninput();const a=win.querySelectorAll('[data-spcard]').length;
       const j=document.getElementById('sp-q');j.value='';j.oninput();const f=document.getElementById('sp-fn');f.checked=true;f.onchange();const names=[...win.querySelectorAll('[data-spcard]')].map(x=>x.innerText);
       const g=document.getElementById('sp-fn');g.checked=false;g.onchange();win.querySelector('[data-spfold]').click();return {a,names,folded:win.querySelectorAll('[data-spcard]').length};}""")
@@ -3026,3 +3026,104 @@ async def sidebar_travel_bar(p):
         assert await pg.evaluate("state.journey.status==='paused'")
         return errs
     finally: await b.close()
+
+@scenario
+async def prepare_in_sheet(p):
+    b,pg,errs=await fresh(p,caster('draft','Cleric',5))
+    try:
+        await pg.evaluate("""()=>{CUR.spells=[];spellsRested(CUR);window.clock0=absMin(getClock(CUR));openWin('spells')}""")
+        await pg.click('#sp-choose')
+        await pg.locator('[data-edit=Add]').first.click()
+        assert await pg.evaluate('!memList(CUR).length')
+        await pg.click('#sp-cancel')
+        assert await pg.evaluate('!memList(CUR).length&&absMin(getClock(CUR))===clock0')
+        await pg.click('#sp-choose')
+        await pg.click('[data-lv="1"]')
+        await pg.locator('[data-edit=Add]').first.click()
+        await pg.click('#sp-reset')
+        assert not await pg.locator('[data-edit=Remove]').count()
+        await pg.locator('[data-edit=Add]').first.click()
+        await pg.click('#sp-done')
+        assert await pg.evaluate('memList(CUR).length===1&&!CUR.canPrepare&&absMin(getClock(CUR))===clock0+30')
+        assert not await pg.locator('#sp-choose').count()
+        return errs
+    finally:await b.close()
+
+@scenario
+async def henchman_sheet_declaration(p):
+    b,pg,errs=await fresh(p,caster('allydecl','Cleric',5))
+    try:
+        await pg.evaluate(SETUP,dict(pc=6,w=0))
+        await pg.wait_for_selector('#decl-go')
+        await pg.evaluate(HENCH,dict(lvl=5))
+        await pg.evaluate("""()=>{RET.members.push(HN);RET.autoHench=false; HN.classes=['cleric'];
+          Object.assign(HN.ch,{characterClass:'Cleric',_spellsInit:true,spells:[{name:'Hold Person',cls:'cleric',level:2,memorized:true,qty:1,cast:0}]});
+          CB.target=F0;CB.declL.push(HN);declWin();spellsWin(HN.id)}""")
+        await pg.select_option('[data-variant]',index=1)
+        await pg.click('[data-declare]')
+        assert await pg.evaluate("declOf(HN).word==='2'&&declOf(HN).e===HN.ch.spells[0]&&declOf(ME0).k!=='cast'")
+        return errs
+    finally:await b.close()
+
+@scenario
+async def sheet_declaration(p):
+    b,pg,errs=await fresh(p,caster('dc','Cleric',5))
+    try:
+        await pg.evaluate(LEARN,[['Hold Person',2,'cleric']])
+        await pg.evaluate(SETUP,dict(pc=6,w=0))
+        await pg.wait_for_selector('#decl-go')
+        await pg.evaluate("()=>{CB.target=F0;charWin('spells')}")
+        await pg.select_option('[data-variant]',index=2)
+        await pg.click('[data-declare]')
+        assert await pg.evaluate("CB.phase==='declare'&&declOf(ME0).word==='3'&&declOf(ME0).e===CUR.spells[0]&&left(CUR.spells[0])===3")
+        return errs
+    finally:await b.close()
+
+@scenario
+async def spellbook_draft(p):
+    b,pg,errs=await fresh(p,caster('book','Magic-User',5))
+    try:
+        await pg.evaluate("""()=>{
+          CUR.spells=[{name:'Read Magic',cls:'magic-user',level:1,qty:0,memorized:false}];
+          CUR._bookPick={'magic-user':1};CUR._bookInit=true;CUR.canPrepare=true;openWin('spells');
+        }""")
+        await pg.click('#sp-choose')
+        assert await pg.locator('[data-edit=Add]').count()==1
+        await pg.click('#sp-book')
+        await pg.locator('[data-edit=Learn]').first.click()
+        assert await pg.evaluate("bookPicks(CUR,'magic-user')===1&&CUR.spells.length===1")
+        await pg.click('#sp-cancel')
+        await pg.click('#sp-choose')
+        await pg.click('#sp-book')
+        await pg.locator('[data-edit=Learn]').first.click()
+        assert await pg.locator('[data-edit=Add]').count()==2
+        await pg.locator('[data-edit=Add]').last.click()
+        await pg.click('#sp-done')
+        assert await pg.evaluate("!bookPicks(CUR,'magic-user')&&memList(CUR).length===1&&CUR.spells.length===2")
+        return errs
+    finally:await b.close()
+
+@scenario
+async def henchman_spells_sheet(p):
+    b,pg,errs=await fresh(p,caster('two','Cleric',5))
+    try:
+        await pg.evaluate("""()=>{
+          const ch={...CUR,_id:'nk',characterName:'Nikki',spells:[],_spellsInit:true,canPrepare:true};
+          const m={kind:'henchman',id:'nk',name:'Nikki',classes:['cleric'],ch,hp:30,hpMax:30};
+          defM(m);RET.members.push(m);saveRet();window.before=JSON.stringify(CUR.spells);
+          spellsWin('nk');
+        }""")
+        await pg.click('#sp-choose')
+        await pg.locator('[data-edit=Add]').first.click()
+        await pg.click('#sp-done')
+        assert await pg.evaluate("JSON.stringify(CUR.spells)===before&&memList(lj(retKey(CUR)).members.find(m=>m.id==='nk').ch).length===1")
+        await pg.evaluate("""()=>{closeWin();ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-160,70')}""")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_two&campaign=A',wait_until='domcontentloaded')
+        await pg.click('[data-page=actors]')
+        await pg.click('[data-member=nk]')
+        await pg.click('[data-cwtab=spells]')
+        await pg.locator('[data-spcard]').first.wait_for()
+        assert await pg.locator('[data-spcard]').count()==1
+        assert await pg.locator('[data-spgo]:enabled').count()==0
+        return errs
+    finally:await b.close()

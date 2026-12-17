@@ -6,7 +6,7 @@ const game=read('adnd-game.html'),sheet=read('adnd-charwin.js');
 const main=game.split('<script>\n// adnd-game.html')[1].split('</script>')[0];
 const css=game.match(/<style>([\s\S]*?)<\/style>/)[1].replaceAll(':root',':host');
 const declarations=new Map();
-const omit=new Set('$ win cv ctx dark dctx mm mctx draw hud savePos renderWield toast logl closeWin henchSoon toggleWpick say castFrom canCastOoc castDeclared startCombat declWin renderTarget'.split(' '));
+const omit=new Set('$ win cv ctx dark dctx mm mctx draw hud savePos renderWield toast logl closeWin henchSoon toggleWpick sheetDeclare sheetDeclarations say castFrom canCastOoc castDeclared startCombat declWin renderTarget'.split(' '));
 for(const code of ['//'+main,sheet,read('adnd-items.js')]){
   for(const n of acorn.parse(code,{ecmaVersion:'latest'}).body){
     if(n.type==='FunctionDeclaration')declarations.set(n.id.name,code.slice(n.start,n.end));
@@ -22,6 +22,7 @@ const source=[...declarations.values()].join('\n')
  .replaceAll('window.travelSheetMode','true').replaceAll('window.travelGroundKey','host.groundKey')
  .replace(/window\.(deriveGear|itemNote|isProtRow|ringSave|litRow|itemsSetup|burnLight|protAC|itemWin)\b/g,'$1');
 const api=`
+function sheetDeclarations(){return []} function sheetDeclare(){return false}
 function toggleWpick(){} function say(tab,t){host.log(t)}
 function draw(){} function savePos(){} function renderWield(){}
 function hud(){host.changed()} function henchSoon(){host.changed()}
@@ -35,8 +36,11 @@ const api={roster,lj,sj,ESC,clsLine,retKey,isEmptyLoot,
    if(ret)RET=ret;else loadRet();
    GEAR.who=member||'';
    RULES=window.GraycloakOSRIC3||RULES;
-   if(!RULES)import('./vendor/osric3-rules/browser-global.js').then(()=>RULES=window.GraycloakOSRIC3);
-   import('./engine/src/spells.js').then(m=>SPB=m.BattlesystemSpells);
+
+   Promise.all([import('./engine/src/spells.js'),import('./vendor/osric3-rules/browser-global.js')]).then(([m])=>{
+     SPB=m.BattlesystemSpells;RULES=window.GraycloakOSRIC3;
+     if(win.isConnected&&CW_TAB==='spells'&&win.querySelector('[data-cwtab]'))charWin('spells');
+   }).catch(()=>toast('Spell lists could not load.'));
    if(pile&&LOOT.some(x=>!isEmptyLoot(x)))lootWin(LOOT.find(x=>!isEmptyLoot(x)));
    else charWin(tab||'sheet');
    return RET;

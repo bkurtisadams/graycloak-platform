@@ -5955,49 +5955,25 @@ function turnUndead(w){
 }
 
 // ── the Spells window (B): what is memorized, preparing after rest, casting outside a fight ──
-let SPW='pc';
 function spellsWin(wk){
-  if(!CUR)return;ensurePcBook(CUR);$('w-menu').classList.remove('on');SPW=wk||SPW;
-  const hs=party().filter(m=>m.kind==='henchman'),m=SPW==='pc'?null:hs.find(x=>String(x.id)===String(SPW));if(!m)SPW='pc';
-  const w=m||ME0,c=m?m.ch:CUR;if(m)ensureHenchSpells(m);
-  if(!SPB||!RULES){winShell('Spells','Loading the spell lists…','<div class="empty">One moment — the spell lists are still loading. Try again.</div>','<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',460);bindClose();return;}
-  const cc=casterClasses(c),prep=c.canPrepare!==false&&!CB;
-  const who=hs.length?'<div class="row"><span class="nm">Caster</span><select id="sp-who" class="gm-in" style="width:220px"><option value="pc">'+ESC(CUR.characterName||'You')+' (you)</option>'+hs.map(x=>'<option value="'+ESC(x.id)+'"'+(String(x.id)===String(SPW)?' selected':'')+'>'+ESC(x.name)+' ('+ESC(roleOf(x))+')</option>').join('')+'</select></div>':'';
-  const targets=[['pc',CUR.characterName||'You']].concat(party().filter(x=>okPos(x)).map(x=>[x.id,x.name]));
-  let body=who;
-  {const y=CB?'':canCastOoc(w);if(y&&cc.length)body+='<div class="note" style="margin:6px 0">'+ESC(y)+' No spells can be cast.</div>';}
-  if(!CB)cc.forEach(x=>{const k=bookPicks(c,x.cls);if(!k||!BOOK_CLS.has(x.cls))return;const ch=bookChoices(c,x);
-    body+='<div class="cat">SPELLBOOK · CHOOSE '+k+' MORE '+ESC(CLS_LABEL[x.cls].toUpperCase())+' SPELL'+(k===1?'':'S')+'</div><div style="font-size:13px;color:var(--tx3);margin:2px 0 4px">'+(x.lvl===1?'Your first spellbook: the rest were rolled.':'Learned while gaining a level: any spell of a level you can cast.')+' A choice cannot be undone.</div>';
-    ch.forEach(g=>{body+=(ch.length>1?'<div style="font-size:12px;color:var(--tx3);margin-top:4px">Level '+g.lv+(g.full?' — your Intelligence allows no more spells of this level':'')+'</div>':'')+
-      '<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px">'+g.names.map(nm=>{const im=!!IMPL[nkey(nm)];return '<button class="btn" style="font-size:12px;padding:3px 8px'+(im?'':';opacity:.65')+'" data-spk="'+ESC(x.cls+'|'+g.lv+'|'+nm)+'" title="'+(im?'Write into the spellbook':'Write into the spellbook — no effect in the game yet')+'">'+ESC(nm)+'</button>';}).join('')+'</div>';});});
-  if(!cc.length)body+='<div class="empty">'+ESC(m?m.name:'You')+' cast'+(m?'s':'')+' no spells'+(turnLevelOf(c)?' — but can turn undead in a fight (Cast)':'')+'.</div>';
-  cc.forEach(x=>x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;const used=memUsed(c,x.cls,lv);
-    body+='<div class="cat">'+ESC(CLS_LABEL[x.cls].toUpperCase())+' · LEVEL '+lv+' · '+used+' of '+n+' memorized</div>';
-    const mem=memList(c).filter(e=>+e.level===lv&&spellCls(c,e)===x.cls);
-    mem.forEach(e=>{const I=spellInfo(c,e),ok=I.impl&&I.impl.ooc&&left(e)>0&&!canCastOoc(w);
-      body+='<div class="row"><span class="nm"><b>'+ESC(I.name)+'</b> <span style="font-size:13px;color:var(--tx3)">'+left(e)+' of '+e.qty+' ready'+(I.impl?'':' · not in the game yet')+'</span></span>'+
-        (ok&&I.impl.aim==='ally'?'<select class="gm-in" data-spt="'+ESC(c.spells.indexOf(e))+'">'+targets.map(([v,l])=>'<option value="'+ESC(v)+'">'+ESC(l)+'</option>').join('')+'</select>':'')+
-        (ok?'<button class="buy" data-spc="'+c.spells.indexOf(e)+'">Cast</button>':'')+
-        (prep?'<button class="btn" data-spm="'+ESC(x.cls+'|'+lv+'|'+I.name)+'" data-d="-1">−</button>':'')+'</div>';});
-    if(prep){const kn=knownSpells(c,x.cls,lv);
-      body+='<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">'+(kn.length?kn.map(nm=>{const im=!!IMPL[nkey(nm)];return '<button class="btn" style="font-size:12px;padding:3px 8px'+(im?'':';opacity:.65')+'" data-spm="'+ESC(x.cls+'|'+lv+'|'+nm)+'" data-d="1"'+(used>=n?' disabled':'')+' title="'+(im?'Memorize':'Memorize — no effect in the game yet')+'">+ '+ESC(nm)+'</button>';}).join(''):
-        '<span class="empty">'+(BOOK_CLS.has(x.cls)?'No level '+lv+' spells in the spellbook yet.':'—')+'</span>')+'</div>';}
-  }));
-  const fx=fxText(w);if(fx.length)body+='<div class="cat">IN EFFECT</div><div style="font-size:14px">'+ESC(fx.join(' · '))+'</div>';
-  const foot='<div class="win-f">'+(CB?'In a fight, cast from the action bar (Cast).':prep?'Rested: choose spells, then press Done (15 min for each spell level newly memorised).':'Rest 4 hours to regain spells and change them.')+
-    (prep&&cc.length?'<button class="buy" id="sp-done" style="margin-left:auto">Done</button>':'')+'<button class="btn" style="'+(prep&&cc.length?'':'margin-left:auto')+'" data-close>Close</button></div>';
-  winShell('Spells',(m?m.name:CUR.characterName||'You')+(cc.length?' · '+cc.map(x=>CLS_LABEL[x.cls]+' caster level '+x.lvl).join(' · '):''),body,foot,'',480);bindClose();
-  if($('sp-who'))$('sp-who').onchange=e=>spellsWin(e.target.value);
-  win.querySelectorAll('[data-spm]').forEach(b=>b.onclick=()=>{const [cls,lv,nm]=b.dataset.spm.split('|');setMem(c,cls,+lv,nm,+b.dataset.d);wSave(w);spellsWin();});
-  win.querySelectorAll('[data-spk]').forEach(b=>b.onclick=()=>{const [cls,lv,nm]=b.dataset.spk.split('|');if(!bookPicks(c,cls)||inBook(c,cls,nm))return;
-    c.spells.push({name:nm,level:+lv,qty:0,cast:0,memorized:false,cls});c._bookPick[cls]=bookPicks(c,cls)-1;wSave(w);
-    logl((m?ESC(m.name)+' writes ':'You write ')+ESC(nm)+' into the spellbook.');spellsWin();});
-  if($('sp-done'))$('sp-done').onclick=()=>{const was=c._memBase||{},now=memSnap(c);let mins=0;Object.keys(now).forEach(k=>{mins+=Math.max(0,now[k]-(was[k]||0))*(+k.split('|')[1]||1)*MEM_MIN;});
-    c._memBase=now;c.canPrepare=false;if(mins)addMinutes(CUR,mins);wSave(w);
-    logl((m?ESC(m.name)+' memorizes':'You memorize')+' spells'+(mins?' ('+mins+' minutes)':'')+'.');hud();spellsWin();};
-  win.querySelectorAll('[data-spc]').forEach(b=>b.onclick=()=>{const e=c.spells[+b.dataset.spc];if(!e||!left(e))return;const I=spellInfo(c,e),sel=win.querySelector('[data-spt="'+b.dataset.spc+'"]');
-    let t=w;if(sel){t=sel.value==='pc'?ME0:party().find(x=>String(x.id)===sel.value)||w;}
-    const why=castOoc(w,e,I,t);if(why){toast(why);return;}spellsWin();});
+  if(!CUR)return;
+  $('w-menu').classList.remove('on');
+  const preferred=whoById(wk||SELID);
+  const caster=preferred&&isCaster(preferred)?preferred:[ME0,...party()].find(w=>isCaster(w));
+  if(!caster)return toast('No spellcaster in the company.');
+  GEAR.who=caster===ME0?'':String(caster.id);
+  charWin('spells');
+}
+function sheetDeclarations(w){
+  return CB?.phase==='declare'&&CB.declL?.includes(w)?castOptions(w).filter(o=>!o.turn):[];
+}
+function sheetDeclare(w,e,variant){
+  const option=sheetDeclarations(w).filter(o=>o.e===e&&o.ok)[variant];
+  if(!option)return false;
+  const {I,word}=option;
+  const tgt=I.impl.aim==='self'?w:I.impl.aim==='foe'&&CB.target&&fighting(CB.target)&&aimOk({w,I},CB.target,true)?CB.target:null;
+  setDecl(w,{k:'cast',e,I,word,tgt});
+  hud();return true;
 }
 // ── find familiar (OSRIC 3.0 PG, arcane level 1): cast over a stocked fire with 100 gp of incense and powders, 2d12 hours;
 //    once a year; the caster-level table decides what answers. A familiar within 120 ft adds its hit points to yours; if it is
@@ -6862,10 +6838,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=1896"></script>
+<script src="adnd-charwin.js?v=18971"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=1896"></script>
+<script src="adnd-sheet-runtime.js?v=18971"></script>
 <script src="adnd-windows.js?v=1897"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=1897"></script>
