@@ -2704,3 +2704,34 @@ async def encounter_roundtrip(p):
         await pg.wait_for_function("state.journey?.log.some(l=>l.outcome==='evaded') && !state.journey.pendingEncounter",timeout=12000)
         return errs
     finally: await b.close()
+
+@scenario
+async def road_late_roster(p):
+    """The encounter arrives before campaign and character sync."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate("""localStorage.setItem('gcc-road-encounter:A:add_test_f',JSON.stringify({
+          monster:'Orc',osricId:'orc',number:1,numberSource:'table',stagedAt:123456,
+          terrain:'plains',place:'Road',encounterId:'late',surprise:{partyRoll:5,monsterRoll:5},
+          distance:{roll:6,yards:60,close:false}}))""")
+        await pg.goto('http://game.local/adnd-game.html?enter=1&road=1&campaign=A&pc=add_test_f')
+        before=await pg.evaluate("[document.querySelector('.screen.on')?.id,ADNDRoad.pending()?.encounterId]")
+        assert before==['lobby','late'],before
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("window.dispatchEvent(new Event('gcc-sync-ready'))")
+        await pg.wait_for_function("window.ROAD?.P?.encounterId==='late'",timeout=12000)
+        return errs
+    finally: await b.close()
+
+@scenario
+async def road_missing_record(p):
+    """A stale road URL gives the traveller a scoped way back."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.goto('http://game.local/adnd-game.html?enter=1&road=1&campaign=A&pc=add_test_f')
+        assert await pg.is_visible('#road-map')
+        assert 'No saved encounter' in await pg.inner_text('#road-message')
+        assert await pg.get_attribute('#road-map','href')=='/greyhawk-map.html?pc=add_test_f&campaign=A'
+        return errs
+    finally: await b.close()

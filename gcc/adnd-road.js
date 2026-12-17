@@ -221,7 +221,7 @@
 
   async function begin(id) {
     const P = load(), c = roster().find(x => String(x._id) === String(id));
-    if (!P || !c) { localStorage.removeItem(KEY); return false; }
+    if (!P || !c) return false; // Authentication or roster sync may still be pending.
     CUR = c; show('world'); loadRet();
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
     history.replaceState(null, '', location.href);
