@@ -2171,19 +2171,35 @@ async def map_party_arrival(p):
         await pg.evaluate("()=>{setBarScale('world');focusParty(1)}")
         await pg.wait_for_selector('#party-name')
         assert await pg.text_content('#party-name')=='Sinja'
-        assert await pg.inner_text('#party-enter')=='Enter Hommlet'
+        await pg.wait_for_selector('#trek-action[data-scene=hommlet]')
+        await pg.click('#party-name')
+        assert await pg.locator('button:visible',has_text='Enter Hommlet').count()==1
+        assert await pg.is_visible('[data-rc=enter]')
+        await pg.keyboard.press('Escape')
+        assert await pg.is_visible('#trek-action[data-scene=hommlet]')
         await pg.evaluate("""()=>{
           setBarScale('local');
           const m=siteCell(GH_SITES.find(s=>s.scene==='moathouse'));
           GHMapHost.setParty(54,49,m.Q+','+m.R);focusParty(1);
         }""")
-        await pg.wait_for_selector('#party-enter[data-scene=moathouse]')
+        await pg.wait_for_selector('#trek-action[data-scene=moathouse]')
         await pg.evaluate("""()=>{
           const c=siteCell(GH_SITES.find(s=>s.scene==='hommlet'));
           GHMapHost.setParty(54,49,c.Q+','+c.R);focusParty(1);
         }""")
-        await pg.wait_for_selector('#party-enter[data-scene=hommlet]')
-        await pg.click('#party-enter')
+        await pg.wait_for_selector('#trek-action[data-scene=hommlet]')
+        assert await pg.evaluate("""()=>{
+          const save=Storage.prototype.setItem;
+          Storage.prototype.setItem=function(k,v){
+            if(k==='gcc-loc-A-walker')throw new DOMException('Full','QuotaExceededError');
+            return save.call(this,k,v);
+          };
+          try{
+            document.querySelector('#trek-action').click();
+            return ADNDWhere.get('walker').kind==='world'&&!sessionStorage.getItem(ADNDWhere.scoped('gcc-sheet-transfer'));
+          }finally{Storage.prototype.setItem=save}
+        }""")
+        await pg.click('#trek-action[data-scene]:not([data-scene=""])')
         await pg.wait_for_url('**/adnd-game.html?enter=1&pc=walker&campaign=A',wait_until='domcontentloaded')
         assert await pg.evaluate("ADNDWhere.get('walker').scene==='hommlet'")
         return errs
@@ -2214,7 +2230,7 @@ async def map_shared_party_tag(p):
           });
           dispatchEvent(new Event('gcc-sync-ready'));
         }""")
-        await pg.wait_for_selector('body.phud #party-enter')
+        await pg.wait_for_selector('body.phud #trek-action[data-scene]:not([data-scene=""])')
         assert await pg.inner_text('#party-name')=='Sinja’s party'
         await pg.click('[data-page=actors]')
         await pg.locator('[data-group=others] summary').filter(has_text='Sinja').click()
@@ -2223,9 +2239,9 @@ async def map_shared_party_tag(p):
         assert not await pg.locator('[data-owner=leader]').count()
         await pg.click('[data-inspect=leader]')
         await pg.evaluate("sendParty({day:1,toName:'Nulb'})")
-        await pg.wait_for_selector('#party-enter',state='hidden')
+        await pg.wait_for_selector('#trek-action[data-scene]:not([data-scene=""])',state='hidden')
         await pg.evaluate('sendParty(null)')
-        await pg.click('#party-enter')
+        await pg.click('#trek-action[data-scene]:not([data-scene=""])')
         await pg.wait_for_url('**/adnd-game.html?enter=1&pc=guest&campaign=A',wait_until='domcontentloaded')
         assert await pg.evaluate("ADNDWhere.get('guest').scene==='hommlet'")
         return errs
@@ -2282,8 +2298,8 @@ async def linked_site_round_trip(p):
           clearSubhexDest();
           GHMapHost.setParty(54,49,'-158,68');focusParty(1);
         }""")
-        await pg.wait_for_function("document.querySelector('#party-enter').textContent==='Enter Fox Hollow'")
-        await pg.click('#party-enter')
+        await pg.wait_for_function("document.querySelector('#trek-action').textContent==='Enter Fox Hollow'")
+        await pg.click('#trek-action[data-scene]:not([data-scene=""])')
         await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
         await pg.wait_for_function("typeof CUR!=='undefined' && CUR && SC==='hommlet'")
         await pg.evaluate("()=>{savePos();toWorldMap(null,'Leave')}")
@@ -3032,11 +3048,17 @@ async def sidebar_trip(p):
         await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f&campaign=A',wait_until='domcontentloaded')
         await pg.locator('.actor-frame[data-pane=chat]').get_by_text('Meet at Hommlet',exact=False).first.wait_for()
         assert await pg.is_visible('#travel-dock [data-pane=journal]')
+        await pg.evaluate("openTravelActor('add_test_f','','inv')")
+        await pg.wait_for_selector('[data-cwtab=inv].on')
         await pg.locator('#trek-action').filter(has_text='Enter Hommlet').click()
         await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
         await pg.wait_for_function("CUR?.characterName==='Maxwell' && SC==='hommlet'")
         assert await pg.is_visible('#travel-dock [data-pane=journal]')
         assert await pg.is_visible('.actor-frame[data-pane=chat] #feed')
+        await pg.wait_for_selector('#win [data-cwtab=inv].on')
+        await pg.evaluate("toWorldMap(null,'Leave')")
+        await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
+        await pg.wait_for_selector('[data-actor-window="add_test_f/"] [data-cwtab=inv].on')
         return errs
     finally: await b.close()
 

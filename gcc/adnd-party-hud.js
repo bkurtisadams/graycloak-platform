@@ -460,11 +460,6 @@ body.phud #phud-sheet.on { display:flex; }
     if (stick) box.scrollTop = box.scrollHeight;
   }
 
-  function placeButtons(){
-    const a = atHex(); if (!a || (party && party.journey)) return '';
-    return H.places(a.col, a.row).map(p => `<button type="button" class="phud-big${amLeader() && !routeInfo() ? ' gold' : ''}" data-b="enter" data-v="${esc(p.scene)}">Enter ${esc(p.name)}</button>`).join('');
-  }
-
   function renderBar(){
     const me = myCard() || {}, j = party.journey;
     let h;
@@ -481,7 +476,6 @@ body.phud #phud-sheet.on { display:flex; }
         const r = routeInfo();
         h = `<div class="who">${CROWN} You lead${rest.length ? ' · ' + ready + ' of ' + rest.length + ' ready' : ''}${wait.length ? ' · ' + esc(wait.join(', ')) + ' asks to wait' : ''}</div>`
           + `<button type="button" class="phud-big${r ? ' gold' : ''}" data-b="setoff"${r ? '' : ' disabled title="Plan a route first"'}>${r ? 'Set off for ' + esc(r.name) : 'Set off'}</button>`
-          + placeButtons()
           + `<button type="button" class="phud-big" data-b="plan">Plan route</button>`
           + `<label>Pace<select id="phud-pace"><option value="normal"${pace === 'normal' ? ' selected' : ''}>Normal</option><option value="forced" disabled title="Comes with your forced march rules">Forced march</option><option value="cautious" disabled title="Comes with your cautious pace rules">Cautious</option></select></label>`
           + `<button type="button" class="phud-big" data-b="camp">Rest a full day</button>`
@@ -493,7 +487,6 @@ body.phud #phud-sheet.on { display:flex; }
       h = `<div class="who">${CROWN} ${esc(leaderName())} leads — the party moves when he says so</div>`
         + `<button type="button" class="phud-big ${me.ready ? 'on' : 'gold'}" data-b="ready">${me.ready ? 'Ready ✓' : "I'm ready"}</button>`
         + `<button type="button" class="phud-big${me.wait ? ' on' : ''}" data-b="wait">${me.wait ? 'Asked to wait' : 'Ask to wait'}</button>`
-        + placeButtons()
         + `<button type="button" class="phud-big" data-b="leave">Leave the party</button>`;
     }
     $('phud-bar').innerHTML = h;
@@ -749,13 +742,8 @@ body.phud #phud-sheet.on { display:flex; }
         if (on) say(nm + ' asks the party to wait.', 'note');
       } else if (b === 'enter'){
         const pl = (H.places(atHex().col, atHex().row) || []).find(x => x.scene === v); if (!pl) return;
-        try {
-          localStorage.setItem('gcc-where-' + charId, pl.scene);
-          if (typeof ADNDWhere !== 'undefined') ADNDWhere.setScene(charId, pl.scene, null, undefined, pl.entrance);
-          localStorage.removeItem('gcc-scenepos-' + pl.scene + '-' + charId);
-          localStorage.setItem('gcc-active-char', charId);
-        } catch (e) {}
-        await say(nm + ' went into ' + pl.name + '.', 'note');
+        if(!ADNDWhere.arrive(charId,pl.scene,pl.entrance))return H.toast('Could not save your location. You are still on the map.');
+        try{await say(nm + ' went into ' + pl.name + '.', 'note');}catch(e){console.warn(e)}
         location.href = ADNDWhere.link('adnd-game.html?enter=1',charId);
       } else if (b === 'plan'){
         H.toast('Click the hex the party should travel to.');

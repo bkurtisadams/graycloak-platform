@@ -76,5 +76,19 @@ const ADNDWhere = (function () {
     if (sub) r.sub = String(sub);
     return write(cp === undefined ? camp() : cp, String(id), r);
   }
-  return { pc, link, scoped, clockKey, camp, get, setScene, setWorld, key };
+  // Only hand off after the canonical location was actually persisted.
+  function saved(id,record){
+    return JSON.stringify(read(key(campaign,id)))===JSON.stringify(record);
+  }
+  function arrive(id,scene,entrance){
+    if(!id||!scene||!saved(id,setScene(id,scene,null,undefined,entrance)))return false;
+    try{
+      localStorage.removeItem('gcc-scenepos-'+scene+'-'+id);
+      localStorage.setItem('gcc-where-'+id,scene);
+      localStorage.setItem('gcc-active-char',id);
+    }catch{}
+    window.GCCSidebar?.handoff('scene');
+    return true;
+  }
+  return { arrive, saved, pc, link, scoped, clockKey, camp, get, setScene, setWorld, key };
 })();

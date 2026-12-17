@@ -169,7 +169,6 @@
   body.mk-preview :is(#party-tag,#party-marker,#phud-token,#party-reach,#party-dest,#reach-card,#btn-hex-edit){display:none!important}
   #party-tag {position:fixed;z-index:69;max-width:min(220px,65vw);border-radius:6px;overflow:hidden;box-shadow:0 2px 6px #0007;border:1px solid #d1ab66;background:#231b14}
   #party-tag button:not([hidden]) {display:block;width:100%;border:0;padding:4px 10px;font:600 13px/1.25 system-ui;color:#fff0d0;background:transparent;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;cursor:pointer}
-  #party-tag #party-enter {background:#ecc16b;color:#251a0a;padding:7px 12px}
   #party-tag button:hover {filter:brightness(1.13);text-decoration:underline}
   #party-tag button:focus-visible {outline:2px solid white;outline-offset:-3px}
   body.he-editing #party-tag,body.img-aligning #party-tag {display:none}
@@ -720,7 +719,6 @@
 <div id="ruler-tag" role="status"></div>
 <div id="party-tag" hidden>
   <button type="button" id="party-name"></button>
-  <button type="button" id="party-enter" hidden></button>
 </div>
 <div id="map-wrap">
   <div id="map-stage">
@@ -757,7 +755,6 @@
     </div>
     <div class="panel-row"><label>Hexes Explored</label><div class="value" id="p-explored">0</div></div>
     <hr class="panel-divider">
-    <button class="panel-btn primary" id="p-btn-enter-town" style="display:none">🏘 Enter Hommlet</button>
     <button class="panel-btn primary" id="p-btn-move-here" style="display:none">→ Move Here</button>
     <button class="panel-btn" id="p-btn-plan-journey" style="display:none">🧭 Plan Journey</button>
     <button class="panel-btn" id="p-btn-landmark-info" style="display:none">ℹ Landmark Info</button>
@@ -1024,7 +1021,7 @@
 <div id="toast"></div>
 
 <script src="adnd-locations.js"></script>
-<script src="adnd-where.js?v=1888"></script>
+<script src="adnd-where.js?v=1900"></script>
 <script src="adnd-riding.js?v=1899"></script>
 <script src="gcc-geography.js?v=1884"></script>
 <script src="gcc-map-layers.js?v=1884"></script>
@@ -3014,6 +3011,7 @@ function walkingRoute(p,to,via,move,preferRoads){
 }
 function clearSubhexDest(){
   cardPosition = null;
+  if(partyCardOn)queueMicrotask(renderTravelPrompt);
   subhexDest = null; partyCardOn = false;
   if (hexDest){ document.getElementById(`hex-${hexDest.col}-${hexDest.row}`)?.classList.remove('selected'); hexDest = null; }
   const g = document.getElementById('party-dest'); if (g) g.remove();
@@ -3090,7 +3088,7 @@ function openPartyCard(){
   clearSubhexDest();
   const p=partySub();
   if(p && !journeyBusy() && !window.GHPartyHUD?.cardInfo()?.journey) window.GHDiscoveries?.arrive([p]);
-  partyCardOn = true; drawSubhexDest(); return true;
+  partyCardOn = true; drawSubhexDest(); renderTravelPrompt(); return true;
 }
 function openHexDest(col, row){
   if (col === state.partyCol && row === state.partyRow){ clearSubhexDest(); showToast('No way there on foot'); return true; }
@@ -3170,11 +3168,7 @@ function openDestAt(cx, cy, more, exact){
 }
 function enterPlaceFromMap(scene,entrance){
   const id = activePcId(); if (!id) return showToast('Choose a character first');
-  try {
-    localStorage.setItem('gcc-where-' + id, scene);
-    if (typeof ADNDWhere !== 'undefined') ADNDWhere.setScene(id, scene, null, undefined, entrance);
-    localStorage.removeItem('gcc-scenepos-' + scene + '-' + id);
-  } catch (e) {}
+  if(!ADNDWhere.arrive(id,scene,entrance))return showToast('Could not save your location. You are still on the map.');
   location.href = TOWN_SCENES.href;
 }
 const cap1 = t => { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -5145,12 +5139,6 @@ function refreshPartyTag(){
     const name=party?.name || GHMapHost.activePC()?.characterName || 'Party';
     const label=tag.querySelector('#party-name');
     if(label.textContent!==name){ label.textContent=name; label.title=name+' · Party details'; }
-    const place=entryPlaces()[0], button=tag.querySelector('#party-enter');
-    button.hidden=!place;
-    if(place && (button.dataset.scene!==place.scene || button.textContent!=='Enter '+place.name)){
-      button.dataset.scene=place.scene;
-      button.textContent='Enter '+place.name;
-    }
     const gap=party?30:subhexShown?15:Math.max(12,9*state.zoom+6);
     const above=pos.y-gap-tag.offsetHeight;
     tag.style.top=(above<rect.top+3?pos.y+gap:above)+'px';
@@ -5172,7 +5160,6 @@ function enterHere(scene){
   enterPlaceFromMap(scene,place.entrance);
 }
 document.getElementById('party-name').onclick=()=>openPartyCard();
-document.getElementById('party-enter').onclick=e=>enterHere(e.currentTarget.dataset.scene);
 window.addEventListener('resize',refreshPartyTag);
 window.addEventListener('gcc-subhex-changed',refreshPartyTag);
 
@@ -5304,12 +5291,7 @@ function updateSidePanel(col,row,terrain,region,dist){
   // (that's a separate user action).
   const moveBtn = document.getElementById('p-btn-move-here');
   const planBtn = document.getElementById('p-btn-plan-journey');
-  const townBtn = document.getElementById('p-btn-enter-town');
-  if (townBtn){
-    const atTown = col === state.partyCol && row === state.partyRow && entryPlaces().find(p=>p.scene==='hommlet');
-    if(atTown) townBtn.textContent='Enter '+atTown.name;
-    townBtn.style.display = atTown ? '' : 'none';
-  }
+
   // Active journey (executing or paused) blocks Move Here and
   // repurposes Plan Journey as Resume Journey. Move Here would
   // teleport the party off the route mid-trip; Plan Journey would
@@ -5434,10 +5416,9 @@ function openLandmarkInfo(id){
     pane.innerHTML=siteFacts(target);
     const btn=document.createElement('button');
     const p=partySub(), here=p && p.Q===target.Q && p.R===target.R;
-    const place=here && entryPlaces()[0];
     btn.className='panel-btn primary';
-    btn.textContent=place?'Enter '+place.name:here?'Party details':'Travel Here';
-    btn.onclick=()=>{closeLandmarkInfo();if(place) enterHere(place.scene);else planSite(target);};
+    btn.textContent=here?'Party details':'Travel Here';
+    btn.onclick=()=>{closeLandmarkInfo();if(here)openPartyCard();else planSite(target);};
     pane.append(btn);
     body.prepend(pane);
   }
@@ -6356,7 +6337,7 @@ function travelPrompt(){
   const places=entryPlaces();
   if(places.length){
     const pl=places[0];
-    return {title:pl.name,detail:mode+' · At destination',label:places.length>1?'Choose entrance':'Enter '+pl.name,go:places.length>1?openPartyCard:()=>enterHere(pl.scene)};
+    return {entry:pl.scene,title:pl.name,detail:mode+' · At destination',label:places.length>1?'Choose entrance':'Enter '+pl.name,go:places.length>1?openPartyCard:()=>enterHere(pl.scene)};
   }
   const title=GHMapHost.hexName(state.partyCol,state.partyRow);
   if(team&&!team.leader)return {title,detail:mode+' · Waiting for leader',label:'Party',go:openPartyCard};
@@ -6385,7 +6366,9 @@ function renderTravelPrompt(){
   const bar=document.getElementById('trek'),action=document.getElementById('trek-action');
   if(!bar||['active','paused'].includes(state.journey?.status))return;
   const p=travelPrompt();
-  bar.hidden=!p;
+  // The open party card owns entry, including sites with several doors.
+  bar.hidden=!p||!!(p.entry&&partyCardOn&&document.querySelector('#reach-card [data-rc=enter]'));
+  action.dataset.scene=p?.entry||'';
   if(!p)return;
   bar.querySelector('strong').textContent=p.title;
   bar.querySelector('small').textContent=p.detail;
@@ -6397,6 +6380,7 @@ function renderTravelPrompt(){
 function renderTrek(){
   const j=state.journey, bar=document.getElementById('trek');
   const moving=['active','paused'].includes(j?.status);
+  if(moving)delete document.getElementById('trek-action').dataset.scene;
   document.body.classList.toggle('walking',moving);
   bar.hidden=!moving;
   if (!moving) return renderTravelPrompt();
@@ -7681,9 +7665,6 @@ function wireEvents(){
   // Explore Sub-Map → opens the subhex editor window for the currently
   // selected parent hex. Window is modeless and draggable; main map
   // stays fully interactive at 30mi while it's open. See gcc-subhex-view.js.
-  document.getElementById('p-btn-enter-town').addEventListener('click', () => {
-    enterHere('hommlet');
-  });
   document.getElementById('p-btn-explore').addEventListener('click', () => {
     if (state.selectedCol === null || state.selectedRow === null){
       showToast('Click a hex first, then Explore Sub-Map');
@@ -8392,7 +8373,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=1894"></script>
-<script src="adnd-party-hud.js?v=1897"></script>
+<script src="adnd-party-hud.js?v=1900"></script>
 <script src="adnd-equipment.js?v=1895"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-company-panel.js?v=1895"></script>
@@ -8557,8 +8538,8 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=1899"></script>
 <script src="adnd-sheet-runtime.js?v=1899"></script>
-<script src="adnd-windows.js?v=1897"></script>
+<script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
-<script src="adnd-travel-panel.js?v=1899"></script>
+<script src="adnd-travel-panel.js?v=1900"></script>
 </body>
 </html>

@@ -20,7 +20,7 @@ window.ActorWindows=(()=>{
     window.GHTravel?.sheet(visible);
   }
   function manage(key,el,w,close,refresh,passive=false){
-    const storage=ADNDWhere.scoped('gcc-window-'+(key==='live'?CUR._id+'/':key));
+    const storage=ADNDWhere.scoped('gcc-window-'+(key==='live'?CUR._id+'/':key),window.GHTravel?ADNDWhere.pc:CUR?._id);
     let pos={};
     try{pos=JSON.parse(localStorage.getItem(storage))||{}}catch{}
     const offset=frames.size%6*29;

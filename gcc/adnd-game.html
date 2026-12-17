@@ -407,7 +407,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
-<script src="adnd-where.js?v=1888"></script>
+<script src="adnd-where.js?v=1900"></script>
 <script src="adnd-riding.js?v=1899"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -1927,13 +1927,15 @@ function leaveTown(p){
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
 function toWorldMap(site,text){
   saveChar(CUR);
+  const loc=ADNDWhere.get(CUR._id);
+  const origin=loc?.scene===(site||'hommlet') && loc.entrance;
+  const next=origin?ADNDWhere.setWorld(CUR._id,origin.col,origin.row,origin.hex,undefined,origin.sub):
+    ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);
+  if(!ADNDWhere.saved(CUR._id,next))return toast('Could not save your location. You are still here.');
+  window.GCCSidebar?.handoff('world');
   endPrepare();cancelAnimationFrame(walking);path=[];
   if(SC==='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
   nar(text);
-  const loc=ADNDWhere.get(CUR._id);
-  const origin=loc?.scene===(site||'hommlet') && loc.entrance;
-  if(origin) ADNDWhere.setWorld(CUR._id,origin.col,origin.row,origin.hex,undefined,origin.sub);
-  else ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);
   setTimeout(()=>{location.href=ADNDWhere.link('greyhawk-map.html?site='+(site||'hommlet'),CUR._id);},400);
 }
 // Hirelings taken on for a few days nearby won't go far: they stay in Hommlet and leave your service.
@@ -5366,6 +5368,7 @@ async function enterWorld(id){
   if(!pos&&sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
   PTY.char=null;ptyCheck();henchLoad();
   ensurePcBook(CUR);if(window.ADNDQuests)ADNDQuests.tick();
+  window.GCCSidebar?.resume();
   // a fight left by closing or reloading the page is still on
   {const fk=lj(fightKey()),g=fk&&fk.sc===sc&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
    if(g)setTimeout(()=>{if(!CB&&CUR===c&&curHp()>0){g._resume=true;startCombat(g);}},500);
@@ -6843,8 +6846,8 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
 <script src="adnd-sheet-runtime.js?v=1899"></script>
-<script src="adnd-windows.js?v=1897"></script>
+<script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
-<script src="adnd-travel-panel.js?v=1899"></script>
+<script src="adnd-travel-panel.js?v=1900"></script>
 </body>
 </html>

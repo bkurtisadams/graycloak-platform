@@ -289,7 +289,43 @@
     }
     render();
   }
-  window.GCCSidebar={select};
+  // Transfer UI references only. Reopen from the destination's own roster.
+  const transferKey=()=>ADNDWhere.scoped('gcc-sheet-transfer',active());
+  function handoff(to){
+    const sheets=[];
+    for(const [key,f] of frames){
+      if(f.passive||key.endsWith('/@ground'))continue;
+      const tab=(f.el.shadowRoot||f.el).querySelector('[data-cwtab].on')?.dataset.cwtab;
+      if(!tab)continue;
+      const [id,member]=key==='live'?[active(),GEAR.who||'']:key.split('/');
+      sheets.push({id,member,tab,mini:f.el.hidden});
+    }
+    try{sessionStorage.setItem(transferKey(),JSON.stringify({to,at:Date.now(),sheets}))}catch{}
+  }
+  function resume(){
+    if(!active())return;
+    let data;
+    try{
+      const k=transferKey();
+      data=JSON.parse(sessionStorage.getItem(k));
+      sessionStorage.removeItem(k);
+    }catch{return}
+    if(data?.to!==(map?'world':'scene')||Date.now()-data.at>60000||!Array.isArray(data.sheets))return;
+    const ids=new Set(who().map(c=>String(c._id)));
+    for(const {id,member,tab,mini} of data.sheets){
+      if(!ids.has(id)||!['sheet','inv','level','spells','fx'].includes(tab))continue;
+      open(id,member,false,tab);
+      if(mini)queueMicrotask(()=>{
+        const el=frames.get(!map&&id===active()&&!member?'live':id+'/'+member)?.el;
+        (el?.shadowRoot||el)?.querySelector('.actor-min')?.click();
+      });
+    }
+  }
+  window.GCCSidebar={select,handoff,resume};
+  if(map){
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
+    else resume();
+  }
   window.openTravelActor=(id,member,tab)=>{
     if(!who().some(c=>String(c._id)===String(id)))return false;
     open(String(id),member,false,tab);return true;
