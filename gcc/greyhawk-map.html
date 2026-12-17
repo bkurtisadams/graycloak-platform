@@ -3200,7 +3200,9 @@ function renderPartyCard(card){
     + `<div>${rcEsc(place)}${ground ? ' · ' + rcEsc(String(ground).toLowerCase()) : ''}</div>`
     + siteFacts(p) + (window.GHKnowledge?.facts(p)||"")
     + (when ? `<div>${rcEsc(when)}</div>` : '') + `<div class="rc-sub">${rcEsc(status)}</div>`;
-  if (info){
+  if(info&&window.GCCSidebar){
+    h+='<button type="button" data-rc="actors">Party members &amp; equipment</button>';
+  }else if (info){
     h += '<div>';
     info.members.forEach(mb => { h += `<div class="rc-mem"><span>${rcEsc(mb.name)}${mb.lead ? ' ♛' : ''}</span><span>${rcEsc(mb.cls)}</span><span>${Number.isFinite(+mb.hp) && mb.hp !== '' ? rcEsc(mb.hp) : '—'}/${rcEsc(mb.hpMax || '—')} hp</span></div>`; });
     info.followers.forEach(f => { h += `<div class="rc-mem"><span>${rcEsc(f.count > 1 ? f.count + ' × ' + f.name : f.name)}</span><span>${rcEsc(f.role || '')}</span></div>`; });
@@ -3242,6 +3244,7 @@ function renderPartyCard(card){
   card.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => {
     const a = b.dataset.rc, v = b.dataset.v;
     if (a === 'search') return GHDiscoveries.search();
+    if (a === 'actors'){clearSubhexDest();GCCSidebar.select('actors');return;}
     if (a === 'wild'){ GHWild.open(); return; }
     if (a === 'centre'){ centreOnParty(); return; }
     if (a === 'hex'){ clearSubhexDest(); onHexClick(col, row); return; }
@@ -6325,12 +6328,79 @@ function startJourneyExecution(){
   scheduleTick();
 }
 let journeyTimer;
+// Idle and preview states share the journey strip. Clicks re-check the current
+// location and route, including the party leader and exact scene entrance.
+function travelPrompt(){
+  if(!activePcId()||!window.GHMapHost)return null;
+  const team=window.GHPartyHUD?.cardInfo(),ride=window.GHTravel?.current();
+  const mode=onFoot()?(ride?'Riding '+ride.name:'On foot'):travelProfileLabel(state.travelProfile||DEFAULT_TRAVEL_PROFILE);
+  const j=state.journey,sd=subhexDest;
+  if(j?.status==='planning'){
+    const out=GHMapHost.journey(j);
+    return {title:out.toName,detail:out.miles+' mi · '+out.days+' days · '+mode,label:'Begin Journey',locked:!!(team&&!team.leader)||document.getElementById('jd-begin').disabled,go:()=>document.getElementById('jd-begin').click()};
+  }
+  if(team?.journey)return {title:team.journey.toName,detail:'Party journey · '+mode,label:'Party',go:openPartyCard};
+  if(sd?.rt&&!sd.travelling){
+    const p=marchPlan(sd.rt),btn=document.querySelector('#reach-card .rc-go');
+    const title=subDestName(sd.Q,sd.R,sd.rt.cells.at(-1).t);
+    return {title,detail:sd.rt.miles+' mi · '+p.eta+' · '+mode,label:'Begin Journey',locked:!btn||btn.disabled||!!(team&&!team.leader),go:()=>btn.click()};
+  }
+  const goal=partyGoal();
+  if(goal&&(!team||team.leader)){
+    const next=remainingTrek(goal);
+    if(next)return {title:goal.name,detail:next.miles+' mi left · '+next.eta+' · '+mode,label:next.overnight?'Make Camp':'March On',go:()=>{clearSubhexDest();marchOn()}};
+  }
+  const places=entryPlaces();
+  if(places.length){
+    const pl=places[0];
+    return {title:pl.name,detail:mode+' · At destination',label:places.length>1?'Choose entrance':'Enter '+pl.name,go:places.length>1?openPartyCard:()=>enterHere(pl.scene)};
+  }
+  const title=GHMapHost.hexName(state.partyCol,state.partyRow);
+  if(team&&!team.leader)return {title,detail:mode+' · Waiting for leader',label:'Party',go:openPartyCard};
+  return {title,detail:mode+' · Select a destination',label:'Make Camp',go:campHere};
+}
+function campHere(){
+  if(journeyBusy()||window.GHPartyHUD?.inParty()){
+    if(!journeyBusy()&&window.GHPartyHUD?.cardInfo()?.leader&&confirm('Make camp and rest a full day?'))GHPartyHUD.act('camp');
+    return;
+  }
+  const from=pcClockAbs();
+  if(!Number.isFinite(from))return showToast('Set a travel date before camping.');
+  const until=(Math.floor((from-480)/1440)+1)*1440+480;
+  if(!confirm('Camp until 08:00 ('+spanText(until-from)+')? Wilderness checks still apply.'))return;
+  const hit=campChecks(from,until),end=hit?.abs??until;
+  const key=ADNDWhere.clockKey(activePcId()),day=Math.floor(end/1440);
+  try{
+    const clock=JSON.parse(localStorage.getItem(key)||'{}');
+    localStorage.setItem(key,JSON.stringify({...clock,year:Math.floor(day/364),doy:day%364,min:end%1440}));
+  }catch{showToast('Could not save camp time. Check browser storage.');return}
+  if(hit)return GHMapHost.stageCamp(hit);
+  showToast('Camp complete · '+ghDateLabel(ghDateFromAbs(end).date)+' · 08:00');
+  refreshPartyTag();
+}
+function renderTravelPrompt(){
+  const bar=document.getElementById('trek'),action=document.getElementById('trek-action');
+  if(!bar||['active','paused'].includes(state.journey?.status))return;
+  const p=travelPrompt();
+  bar.hidden=!p;
+  if(!p)return;
+  bar.querySelector('strong').textContent=p.title;
+  bar.querySelector('small').textContent=p.detail;
+  bar.querySelector('progress').hidden=true;
+  action.hidden=false;action.disabled=!!p.locked;action.textContent=p.label;
+  action.onclick=()=>{const now=travelPrompt();if(now&&!now.locked&&now.label===p.label&&now.title===p.title)now.go();renderTravelPrompt()};
+  document.getElementById('trek-log').onclick=()=>window.GCCSidebar?.select('journal');
+}
 function renderTrek(){
   const j=state.journey, bar=document.getElementById('trek');
-  const moving=!!j?.sub && ['active','paused'].includes(j.status);
+  const moving=['active','paused'].includes(j?.status);
   document.body.classList.toggle('walking',moving);
   bar.hidden=!moving;
-  if (!moving) return;
+  if (!moving) return renderTravelPrompt();
+  bar.querySelector('progress').hidden=false;
+  const action=document.getElementById('trek-action');
+  action.disabled=j.pauseReason==='sheet';
+  if(j.sub){
   const sub=j.sub, paused=j.status==='paused', encounter=j.pauseReason==='encounter';
   const camp=sub.times ? j.currentSlotIdx>=3 : subOvernight(j) && !j.currentDay;
   const status=j.pauseReason==='bearings'?'Lost bearings':encounter?'Encounter':paused?'Paused':camp?'In camp':sub.riding?'Riding '+sub.riding:'On foot';
@@ -6345,8 +6415,14 @@ function renderTrek(){
   const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0'):'';
   bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
   if(encounter && j.handoffError)bar.querySelector('small').textContent=j.handoffError;
-  const action=document.getElementById('trek-action');
-  action.textContent=j.pauseReason==='bearings'?'Regroup':encounter?(activePcId()?(j.pendingEncounter?.mmStats?'Enter encounter':'Continue'):'Review'):paused?'Resume':'Pause';
+  }else{
+    const out=GHMapHost.journey(j),meter=bar.querySelector('progress');
+    bar.querySelector('strong').textContent=out.toName+' · '+travelProfileLabel(j.profile);
+    meter.max=Math.max(1,out.days);meter.value=j.currentDay||0;
+    bar.querySelector('small').textContent=out.miles+' mi · Day '+out.day+' of '+Math.ceil(out.days);
+  }
+  const paused=j.status==='paused',encounter=j.pauseReason==='encounter';
+  action.textContent=j.pauseReason==='sheet'?'Sheet open':j.pauseReason==='bearings'?'Regroup':encounter?(activePcId()?(j.pendingEncounter?.mmStats?'Enter encounter':'Continue'):'Review'):paused?'Resume':'Pause';
   action.hidden=document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader;
   action.onclick=()=>{
     if (state.journey!==j || (document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader)) return;
@@ -6998,7 +7074,8 @@ function renderJourneyLog(){
       const e = slot.encounter || {};
       const monsterText = e.monster?.name || (typeof e.monster==='string' && e.monster) || e.label || e.summary || 'Encounter';
       const numText = (e.numberRolled || e.number) ? ' ×'+(e.numberRolled||e.number) : '';
-      const detail=e.encounterId ? ' · '+e.distance.yards+' yd · Surprise '+e.surprise.partyRoll+'/'+e.surprise.monsterRoll : '';
+      const detail=(e.distance?.yards!=null?' · '+e.distance.yards+' yd':'')+
+        (e.surprise?.partyRoll!=null && e.surprise?.monsterRoll!=null?' · Surprise '+e.surprise.partyRoll+'/'+e.surprise.monsterRoll:'');
       enc.textContent = `⚠ ${timeOfDayLabel(slot.slot)} · ${monsterText}${numText}${detail}`;
       div.appendChild(enc);
     }
@@ -8312,7 +8389,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=1894"></script>
-<script src="adnd-party-hud.js?v=1895"></script>
+<script src="adnd-party-hud.js?v=1897"></script>
 <script src="adnd-equipment.js?v=1895"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-company-panel.js?v=1895"></script>
@@ -8474,9 +8551,11 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
-<script src="gcc-travel-tools.js?v=1896"></script>
+<script src="adnd-quests.js?v=a39431f4"></script>
+<script src="gcc-travel-tools.js?v=1897"></script>
 <script src="adnd-sheet-runtime.js?v=1896"></script>
-<script src="adnd-windows.js?v=1896"></script>
-<script src="adnd-travel-panel.js?v=1896"></script>
+<script src="adnd-windows.js?v=1897"></script>
+<link rel="stylesheet" href="adnd-sidebar.css?v=1897">
+<script src="adnd-travel-panel.js?v=1897"></script>
 </body>
 </html>

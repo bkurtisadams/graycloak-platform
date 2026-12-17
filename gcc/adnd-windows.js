@@ -14,20 +14,20 @@ window.ActorWindows=(()=>{
   `;document.head.append(style);
   let paused=false;
   function notify(){
-    const visible=[...frames.values()].some(f=>!f.el.hidden);
+    const visible=[...frames.values()].some(f=>!f.passive&&!f.el.hidden);
     if(visible===paused)return;
     paused=visible;
     window.GHTravel?.sheet(visible);
   }
-  function manage(key,el,w,close,refresh){
+  function manage(key,el,w,close,refresh,passive=false){
     const storage=ADNDWhere.scoped('gcc-window-'+(key==='live'?CUR._id+'/':key));
     let pos={};
     try{pos=JSON.parse(localStorage.getItem(storage))||{}}catch{}
     const offset=frames.size%6*29;
     let x=pos.x??Math.max(8,(innerWidth-1080)/2+offset),y=pos.y??(48+offset);
     el.classList.add('actor-frame');
-    el.style.width=(pos.width||Math.min(850,innerWidth-24))+'px';
-    el.style.height=(pos.height||Math.min(660,innerHeight-78))+'px';
+    el.style.width=(pos.width||Math.min(passive?340:850,innerWidth-24))+'px';
+    el.style.height=(pos.height||Math.min(passive?480:660,innerHeight-78))+'px';
     const chip=document.createElement('button');chip.hidden=true;tray.append(chip);
     function fit(){
       if(el.hidden)return;
@@ -48,7 +48,7 @@ window.ActorWindows=(()=>{
       chip.textContent=header.querySelector('b')?.textContent||'Sheet';
       const min=document.createElement('button');min.className='actor-min';min.title='Minimize';min.textContent='−';
       min.onclick=()=>{save();el.hidden=true;chip.hidden=false;notify()};
-      header.insertBefore(min,header.querySelector('.win-x'));
+      header.insertBefore(min,header.querySelector('.win-x,[data-float]'));
     }
     function down(e){
       front();
@@ -66,7 +66,7 @@ window.ActorWindows=(()=>{
       el.removeEventListener('pointerdown',down,true);el.classList.remove('actor-frame');
       el.hidden=false;el.style.height=el.style.zIndex='';notify();
     }
-    frames.set(key,{el,restore,dispose,close,refresh});
+    frames.set(key,{el,passive,restore,dispose,close,refresh});
     el.addEventListener('pointerdown',down,true);mo.observe(w,{childList:true});ro.observe(el);
     decorate();front();fit();notify();
   }

@@ -280,6 +280,7 @@ body.phud #phud-sheet.on { display:flex; }
   function key(k){
     if ((k==='c'||k==='i') && window.GHTravel?.openActor(charId,'',k==='i'?'inv':'sheet'))return;
     if (k === 'c' || k === 'i') location.href = 'adnd.html?id=' + encodeURIComponent(charId);
+    else if (k === 'p' && window.GCCSidebar){window.GCCSidebar.select('actors');}
     else if (k === 'p'){ framesOpen = !framesOpen; $('phud-frames').style.display = framesOpen ? '' : 'none'; headButtons(); }
     else if (k === 'j'){ setTab('journal'); $('phud-say-in').focus(); }
   }
@@ -997,6 +998,11 @@ body.phud #phud-sheet.on { display:flex; }
       return {name:party.name || leaderName()+"’s party",
         canEnter:!!a && !party.journey && a.col===here.col && a.row===here.row && (!a.sub || a.sub===H.partySubKey())};
     },
+    companions(){return (party?.roster||[]).filter(id=>id!==charId).map(id=>{
+      const c=cards[id]||{};
+      return {id,name:c.name,level:c.level,cls:c.cls,hp:c.hp,hpMax:c.hpMax,ready:c.ready,wait:c.wait,lead:id===leaderId(),followers:c.followers,sheet:c.sheet};
+    });},
+    inspect(id){if(id!==charId&&party?.roster?.includes(id))openSheet(id);},
     travelChat(){return partyId&&party?{rows:log,send:async text=>{
       try{await P().say(campId,partyId,charId,pc.characterName||'',text,'chat',abs());return true;}
       catch(e){H.toast('Message not sent. Try again.');return false;}

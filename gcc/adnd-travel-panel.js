@@ -6,86 +6,145 @@
   const host=window.GHTravel||{chat:()=>null,here:()=>SC};
   const {roster,ESC,lj,sj,clsLine,retKey,isEmptyLoot}=GCCSheetRuntime(null,null,{});
   const active=()=>map?ADNDWhere.pc:String(CUR?._id||'');
-  const style=document.createElement('style');
-  style.textContent=`
-    #travel-panel{overflow:hidden}
-    .side:has(#travel-dock.browse)>:is(#tabs,#feed,.say){display:none}
-    .side #travel-dock.browse{flex:1;min-height:0}
-    .side #travel-dock:not(.browse) main,.side #fold,.side #travel-dock [data-page=log]{display:none}
-    #w-port{cursor:pointer}
-    #travel-dock{height:100%;background:#201911;color:#e9d9bd;display:flex;flex-direction:column;font:14px/1.4 system-ui}
-    .side #travel-dock{height:auto}
-    #travel-dock nav{display:flex;height:42px;flex:none;background:#120e0a;border-bottom:1px solid #695335}
-    #travel-dock button{background:none;color:inherit;border:none;cursor:pointer;font:inherit;padding:7px 10px}
-    #travel-dock button:hover{background:#48341c}
-    #travel-dock nav button{flex:auto;font-size:13px}
-    #travel-dock nav .on{color:#ffda8c;box-shadow:inset 0 -3px #dbaa51}
-    #travel-dock main{overflow:auto;flex:1;padding:9px;overflow-wrap:anywhere}
-    #travel-dock small{color:#c5af8d;display:block;font-size:12px}
-    #travel-dock .person{width:100%;text-align:left;display:flex;gap:10px;align-items:center;border-bottom:1px solid #463822}
-    #travel-dock .seal{width:34px;height:34px;line-height:34px;text-align:center;border-radius:50%;background:#4b3521;color:#e7be77;font: bold 19px/34px Georgia}
-    #travel-dock .seal img{width:34px;height:34px;border-radius:50%;object-fit:cover}
-    #travel-dock .sub{padding-left:32px}
-    #travel-dock section{margin:6px 0;color:#e9bd75;font-weight:bold}
-    #travel-dock form{display:flex;padding:8px;border-top:1px solid #56412d}
-    #travel-dock input{min-width:0;flex:1;background:#100d0a;border:1px solid #705231;color:#fff1db;padding:7px}
-    #travel-dock [hidden]{display:none}
-    #travel-dock .msg{margin:6px 0 10px}
-    #travel-dock .port{width:34px;height:34px}
-  `;
-  document.head.append(style);
   const panel=document.createElement('div');panel.id='travel-dock';
-  panel.innerHTML='<nav><button data-page="chat">Chat</button><button data-page="actors">Actors</button><button data-page="mounts">Mounts</button><button data-page="log">Log</button><button aria-label="Collapse sidebar" id="fold">−</button></nav><main></main><form hidden><input aria-label="Message" maxlength="500"><button>Send</button></form>';
-  if(map)dock.append(panel);else dock.insertBefore(panel,document.getElementById('tabs'));
-  const main=panel.querySelector('main'),form=panel.querySelector('form'),input=form.querySelector('input');
-  let page=map?'actors':'chat',previous='';
-  const mini=()=>dock.classList.contains('mini');
-  function feed(){return lj('gcc-feed-'+active())||{local:[],log:[]};}
-  function who(){return roster().sort((a,b)=>Number(String(b._id)===active())-Number(String(a._id)===active()));}
-  function person(id,name,sub,member='',portrait=''){
-    const face=portrait?'<img alt="" src="'+ESC(portrait).replaceAll('"','&quot;')+'">':ESC((name||'?')[0]);
-    return '<button class="person '+(member?'sub':'')+'" data-owner="'+ESC(id)+'" data-member="'+ESC(member)+'"><span class="seal">'+face+'</span><span><b>'+ESC(name||'Unnamed')+'</b><small>'+ESC(sub)+'</small></span></button>';
+  const names={chat:'Chat',combat:'Combat',actors:'Actors',journal:'Journal',settings:'Settings'};
+  const panes=new Map(),byId=id=>document.getElementById(id);
+  const key=()=>ADNDWhere.scoped('gcc-sidebar',active());
+  const prefs=()=>lj(key())||{};
+  const remember=change=>{if(active())sj(key(),{...prefs(),...change})};
+  const feed=()=>lj('gcc-feed-'+active())||{local:[],log:[]};
+  const who=()=>roster().sort((a,b)=>Number(String(b._id)===active())-Number(String(a._id)===active()));
+  const attr=x=>ESC(String(x??'')).replaceAll('"','&quot;');
+  panel.innerHTML='<nav></nav>';
+  const nav=panel.firstChild;
+  if(map)dock.append(panel);else dock.insertBefore(panel,byId('tabs'));
+  for(const [id,label] of Object.entries(names)){
+    nav.insertAdjacentHTML('beforeend','<button data-page="'+id+'" title="'+label+' · right-click to detach">'+label+'</button>');
+    const p=document.createElement('div');
+    p.className='gcc-pane';p.dataset.pane=id;p.hidden=true;
+    p.innerHTML='<header class="win-h"><b>'+label+'</b><button class="pane-action" data-float title="Detach '+label+'">Pop out</button></header><main></main>';
+    panes.set(id,p);panel.append(p);
   }
-  function render(force=false){
-    panel.querySelector('#fold').textContent=mini()?'+':'−';
-    panel.classList.toggle('browse',!map&&page!=='chat');
-    if(mini()||(!map&&(!CUR||page==='chat')))return;
-    const partyChat=host.chat();
-    let html='';
-    form.hidden=page!=='chat';
-    if(page==='actors'){
-      const pcs=who();
-      for(const c of pcs){
-        const ret=lj(retKey(c))||{};
-        html+=person(c._id,c.characterName,(String(c._id)===active()?(map?'Travelling · ':'Active · '):'')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
-        for(const m of ret.members||[])if(m.kind==='henchman'&&m.ch)html+=person(c._id,m.name||m.ch.characterName,'Henchman · '+clsLine(m.ch),String(m.id),m.ch.portrait);
-      }
-      if(!pcs.length)html='<small>Waiting for campaign characters…</small>';
-      const pile=map&&lj(groundKey(active()));
-      if(map&&pile?.some(p=>!isEmptyLoot(p)))html+='<button data-pile>Pick up things left here</button>';
-    }else if(page==='mounts'){
-      if(!map){
-        for(const m of RET?.mounts||[])html+=person(CUR._id,m.name,'Mount · Gear',String(m.id));
-        html+='<small>Choose a riding mount on the outdoor map.</small>';
-      }else{
-      const riding=host.current(),choices=host.mounts();
-      html='<section>Travel on the ground</section><button data-ride="">'+(!riding?'✓ ':'')+'On foot</button>';
-      for(const m of choices){
-        html+='<button class="person" data-ride="'+ESC(m.id)+'" '+(!m.move?'disabled':'')+'><span><b>'+((riding?.id===m.id)?'✓ ':'')+ESC(m.name)+'</b> · '+(m.move?m.move+'″':'Overloaded')+'<small>'+Math.ceil(m.total)+' / '+m.limit+' lb · rider '+m.rider+(m.estimated?' (estimated)':'')+', gear '+Math.ceil(m.gear)+', cargo '+Math.ceil(m.cargo)+'</small></span></button>';
-      }
-      html+='<small>'+(choices.length?'Select before departing. The slowest companion sets the party pace.':'No available riding mounts.')+'</small>';
-      }
-    }else{
-      const chat=page==='chat',rows=partyChat?.rows.filter(x=>x.kind===(chat?'chat':'note'))||[];
-      if(!chat)html='<button data-history>Journey log ↗</button>';
-      input.placeholder=partyChat?'Message your party':'Local note';
-      html+='<section>'+(chat?(partyChat?'Party chat':'Local notes'):'Activity')+'</section>';
-      if(!chat||!partyChat)html+=(feed()[chat?'local':'log']||[]).map(x=>'<div class="msg">'+x+'</div>').join('');
-      html+=rows.map(x=>'<div class="msg"><b>'+ESC(x.name||'')+'</b> '+ESC(x.text)+'</div>').join('');
+  if(map)nav.insertAdjacentHTML('beforeend','<button id="fold" aria-label="Collapse sidebar">−</button>');
+  const chat=panes.get('chat'),body=id=>panes.get(id).querySelector('main');
+  if(!map){
+    chat.querySelector('main').remove();
+    chat.append(byId('tabs'),byId('feed'),dock.querySelector('.say'));
+  }else{
+    chat.insertAdjacentHTML('beforeend','<form><input aria-label="Message" maxlength="500"><button>Send</button></form>');
+    const form=chat.querySelector('form'),input=form.querySelector('input');
+    form.onsubmit=async e=>{
+      e.preventDefault();const text=input.value.trim();if(!text)return;
+      const party=host.chat();
+      if(party){if(!await party.send(text))return}
+      else{const f=feed();f.local=[...(f.local||[]),'<b>You</b> '+ESC(text)].slice(-60);sj('gcc-feed-'+active(),f)}
+      input.value='';render();
+    };
+  }
+  const floating=id=>frames.get('sidebar-'+id);
+  let page='chat',owner='',selected='',combat=false;
+  function select(id){
+    if(!panes.has(id))return;
+    if(floating(id)){floating(id).restore();return}
+    page=id;remember({page});dock.classList.remove('mini');
+    for(const [k,p] of panes)if(!floating(k))p.hidden=k!==id;
+    for(const b of nav.querySelectorAll('[data-page]'))b.classList.toggle('on',b.dataset.page===id);
+    if(!map&&id==='combat'&&byId('ct-switch')&&byId('here').classList.contains('popped'))byId('ct-switch').click();
+    render();
+    if(!map&&id==='chat')byId('feed').scrollTop=byId('feed').scrollHeight;
+  }
+  function toggle(id){
+    const p=panes.get(id),b=p.querySelector('[data-float]');
+    if(!map&&id==='combat'&&byId('ct-switch')&&!floating(id)){
+      byId('ct-switch').click();return;
     }
-    if(!force&&previous===html)return;
-    previous=html;main.innerHTML=html;
-    if(page==='chat')main.scrollTop=main.scrollHeight;
+    if(floating(id)){
+      floating(id).dispose();p.removeAttribute('style');panel.append(p);
+      b.title='Detach '+names[id];b.textContent='Pop out';select(id);
+    }else{
+      if([...panes.keys()].filter(k=>!floating(k)).length===1)return;
+      document.body.append(p);p.hidden=false;b.title='Dock '+names[id];b.textContent='Dock';
+      ActorWindows.manage('sidebar-'+id,p,p,()=>toggle(id),null,true);
+      if(page===id)select([...panes.keys()].find(k=>!floating(k)));
+      render();
+    }
+    remember({floating:[...panes.keys()].filter(floating)});
+  }
+  function group(id,title,html){
+    return '<details data-group="'+id+'" '+(prefs().closed?.includes(id)?'':'open')+'><summary>'+title+'</summary>'+html+'</details>';
+  }
+  function person(id,name,sub,member='',portrait=''){
+    const face=portrait?'<img alt="" src="'+attr(portrait)+'">':ESC((name||'?')[0]);
+    return '<button class="person '+(member?'sub':'')+'" aria-pressed="'+(selected===id+'/'+member)+'" data-owner="'+attr(id)+'" data-member="'+attr(member)+'"><span class="seal">'+face+'</span><span><b>'+ESC(name||'Unnamed')+'</b><small>'+ESC(sub)+'</small></span></button>';
+  }
+  const cmd=(id,label)=>'<button class="tool" data-cmd="'+id+'">'+label+'</button>';
+  function actors(){
+    let own='',resources='';
+    const pcs=who();
+    for(const c of pcs){
+      const mine=String(c._id)===active(),ret=(!map&&mine?RET:lj(retKey(c)))||{};
+      own+=person(c._id,c.characterName,(mine?(map?'Travelling · ':'Active · '):'')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
+      for(const m of ret.members||[])own+=person(c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
+      for(const m of ret.mounts||[])resources+=person(c._id,m.name||m.type,c.characterName+' · Mount gear',String(m.id));
+    }
+    const others=map?window.GHPartyHUD?.companions?.()||[]:(PTY.party?.roster||[]).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
+    let rows='',shared='';
+    for(const c of others){
+      rows+='<details><summary>'+ESC(c.name||'Player')+(c.lead?' · Leader':'')+(c.wait?' · Waiting':c.ready?' · Ready':'')+'</summary><small>'+ESC([c.cls,c.level].filter(Boolean).join(' '))+' · '+ESC(c.hp??'—')+'/'+ESC(c.hpMax??'—')+' HP</small>';
+      const loadout=[c.sheet?.weapon,c.sheet?.armour].filter(Boolean);
+      if(loadout.length)shared+='<small>'+ESC(c.name)+' · '+ESC(loadout.join(' · '))+'</small>';
+      for(const f of c.followers||[])if(f.kind==='mount')shared+='<small>'+ESC(f.name)+' · '+ESC(c.name)+'</small>';
+      for(const f of c.followers||[])rows+='<small>'+ESC(f.name||f.role||'Follower')+'</small>';
+      rows+=map?'<button data-inspect="'+attr(c.id)+'">View party card</button></details>':cmd('party','Party details')+'</details>';
+    }
+    if(!map)rows+=cmd('party','Manage party')+cmd('company','Company');
+    else if(window.GHPartyHUD?.canForm?.())rows+=cmd("form","Form a party");
+    else if(window.GHPartyHUD?.cardInfo()?.leader)rows+=cmd('invite','Invite player');
+    if(map){
+      const ride=host.current(),choices=host.mounts();
+      if(choices.length){
+        resources+='<section>Travel</section><button data-ride="">'+(!ride?'✓ ':'')+'On foot</button>';
+        for(const m of choices)resources+='<button class="person" data-ride="'+attr(m.id)+'" '+(!m.move?'disabled':'')+'><span><b>'+(ride?.id===m.id?'✓ ':'')+ESC(m.name)+'</b> · '+(m.move?m.move+'″':'Overloaded')+'<small>'+Math.ceil(m.total)+' / '+m.limit+' lb · rider '+m.rider+(m.estimated?' (est.)':'')+', gear '+Math.ceil(m.gear)+', cargo '+Math.ceil(m.cargo)+'</small></span></button>';
+      }
+      if(lj(groundKey(active()))?.some(x=>!isEmptyLoot(x)))resources+='<button data-pile>Pick up things left here</button>';
+    }
+    if(shared)resources+='<section>Party equipment · read only</section>'+shared;
+    resources+=cmd('gear','Equipment & transfers');
+    return group('own','My characters',own||'<small>Waiting for campaign characters…</small>')+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
+  }
+  function journal(){
+    const c=map?who().find(c=>String(c._id)===active()):CUR;
+    const quests=Object.keys(c?.questLog?.active||{}).map(id=>'<div class="msg">'+ESC(window.ADNDQuests?.QUESTS[id]?.title||id)+'</div>').join('');
+    const tools=map?cmd('history','Journey log')+cmd('wild','Field book & discoveries'):cmd('quests','Quest details')+cmd('journal-log','Full log');
+    return tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
+  }
+  function settings(){
+    if(!map)return cmd('keys','Keys and controls')+cmd('grid',ESC(byId('grid-menu').textContent))+(isGM()?cmd('gm','GM tools'):'');
+    return ['gh-roads','gh-continuous'].map((k,i)=>'<label><input type="checkbox" data-pref="'+k+'" '+(travelPref(k)?'checked':'')+'>'+(i?'Keep marching until interrupted':'Prefer roads on new routes')+'</label>').join('')+cmd('profile','Travel profile')+cmd('wild','Watches and supplies')+(document.body.classList.contains('gh-gm')?cmd('preview','Preview map knowledge'):'')+(document.body.classList.contains('gh-gm')?cmd('gm','GM tools'):'');
+  }
+  const last=new Map();
+  function render(){
+    if(!active()||(!map&&!byId('world').classList.contains('on')))return;
+    if(map)byId('fold').textContent=dock.classList.contains('mini')?'+':'−';
+    for(const [id,p] of panes){
+      if(p.hidden||(!map&&id==='chat'))continue;
+      let html='';
+      if(id==='actors')html=actors();
+      if(id==='journal')html=journal();
+      if(id==='settings')html=settings();
+      if(id==='combat'){
+        const encounter=map&&state.journey?.pauseReason==='encounter';
+        html=encounter?cmd('encounter','Review encounter'):!map&&CB?'<section>Combat log</section>'+FEED.log.slice(-20).reverse().join(''):'<small>No active encounter.</small>';
+      }
+      if(id==='chat'){
+        const party=host.chat();
+        chat.querySelector('input').placeholder=party?'Message your party':'Local note';
+        html='<section>'+(party?'Party chat':'Local notes')+'</section>'+(party?party.rows.map(x=>'<div class="msg"><b>'+ESC(x.name||'')+'</b> '+ESC(x.text)+'</div>').join(''):(feed().local||[]).map(x=>'<div class="msg">'+x+'</div>').join(''))+group('activity','Rolls and events',(feed().log||[]).slice(-30).join(''));
+      }
+      if(html===last.get(id))continue;
+      last.set(id,html);const main=body(id),y=main.scrollTop;
+      main.innerHTML=html;main.scrollTop=id==='chat'?main.scrollHeight:y;
+    }
   }
   function groundKey(id){return ADNDWhere.scoped('gcc-travel-loot-'+host.here(),id);}
 
@@ -131,8 +190,10 @@
     const world=document.getElementById('world');
     new MutationObserver(()=>{
       if(!world.classList.contains('on')){
+        const layout=prefs();
         for(const f of frames.values())f.close();
-        page='chat';render(true);
+        remember(layout);
+        owner='';for(const pane of panes.values())pane.hidden=true;
       }
     }).observe(world,{attributes:true,attributeFilter:['class']});
     const portrait=document.getElementById('w-port');
@@ -145,29 +206,86 @@
       else if(!f)ActorWindows.manage('live',win,win,closeWin);
     }).observe(win,{childList:true,attributes:true,attributeFilter:['class']});
   }
-  panel.onclick=e=>{
-    const b=e.target.closest('button');if(!b)return;
-    if(b.id==='fold'){dock.classList.toggle('mini');render(true);return;}
-    if(b.dataset.page){
-      dock.classList.remove('mini');page=b.dataset.page;
-      panel.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));render(true);
-    }else if(b.dataset.owner)open(b.dataset.owner,b.dataset.member,false,page==='mounts'?'inv':'sheet');
-    else if(b.hasAttribute('data-pile'))open(active(),'',true);
-    else if(b.hasAttribute('data-ride')){host.choose(b.dataset.ride);render(true);}
-    else if(b.hasAttribute('data-history'))host.log();
+  function choose(b,tab){
+    selected=b.dataset.owner+'/'+b.dataset.member;remember({selected});
+    open(b.dataset.owner,b.dataset.member,false,tab|| (b.closest('[data-group=resources]')?'inv':'sheet'));render();
+  }
+  const menu=document.createElement('div');menu.id='gcc-actions';menu.hidden=true;document.body.append(menu);
+  for(const [id,p] of panes){
+    p.addEventListener('toggle',e=>{
+      const k=e.target.dataset.group;if(!k||!e.target.isConnected)return;
+      const closed=new Set(prefs().closed||[]);
+      if(e.target.open)closed.delete(k);else closed.add(k);
+      remember({closed:[...closed]});
+    },true);
+    p.addEventListener('contextmenu',e=>{
+      const b=e.target.closest('[data-owner]');if(!b)return;
+      e.preventDefault();
+      menu.innerHTML='<button data-tab="sheet">Open sheet</button><button data-tab="inv">Manage gear</button>'+(b.closest('[data-group=resources]')?'':'<button data-tab="level">Details</button>');
+      menu.hidden=false;menu.style.left=Math.min(innerWidth-menu.offsetWidth,e.clientX)+'px';menu.style.top=Math.min(innerHeight-menu.offsetHeight,e.clientY)+'px';
+      menu.onclick=ev=>{if(ev.target.dataset.tab)choose(b,ev.target.dataset.tab);menu.hidden=true};
+    });
+    p.addEventListener('change',e=>{
+      const k=e.target.dataset.pref;if(k&&map)saveTravelPref(k,e.target.checked);
+    });
+    p.addEventListener('click',e=>{
+      const b=e.target.closest('button');if(!b)return;
+      if(b.hasAttribute('data-float'))return toggle(id);
+      if(b.dataset.owner)return choose(b);
+      if(b.dataset.inspect)return GHPartyHUD.inspect(b.dataset.inspect);
+      if(b.hasAttribute('data-pile'))return open(active(),'',true);
+      if(b.hasAttribute('data-ride')){host.choose(b.dataset.ride);render();return}
+      const a=b.dataset.cmd;if(!a)return;
+      if(a==='gear')return open(active(),'',false,'inv');
+      if(!map){
+        if(a==='gm')return byId('gm-btn').click();
+        if(['keys','grid'].includes(a))return byId('w-menu').querySelector('[data-menu="'+a+'"]').click();
+        return openWin(a);
+      }
+      const actions={preview:()=>GHKnowledge.open(),form:()=>GHPartyHUD.form(),gm:()=>byId('btn-gm-menu').click(),profile:()=>openTravelDialog(),history:host.log,wild:()=>GHWild.open(),invite:()=>GHPartyHUD.act('invite'),encounter:()=>showJourneyLog()};
+      actions[a]?.();
+    });
+  }
+  document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.hidden=true},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')menu.hidden=true});
+  nav.onclick=e=>{
+    const id=e.target.dataset.page;
+    if(id)select(id);
+    if(e.target.id==='fold'){dock.classList.toggle('mini');render()}
   };
-  form.onsubmit=async e=>{
-    e.preventDefault();const text=input.value.trim();if(!text)return;
-    const chat=host.chat();
-    if(chat){if(!await chat.send(text))return;}
-    else{const f=feed();f.local=[...(f.local||[]),'<b>You</b> '+ESC(text)].slice(-60);sj('gcc-feed-'+active(),f);}
-    input.value='';render(true);
-  };
-  panel.querySelector('[data-page='+page+']').classList.add('on');
+  nav.oncontextmenu=e=>{if(e.target.dataset.page){e.preventDefault();toggle(e.target.dataset.page)}};
+  function sync(){
+    if(!active()||(!map&&!byId('world').classList.contains('on')))return;
+    if(owner!==active()){
+      owner=active();const saved=prefs(),mini=dock.classList.contains('mini');
+      selected=saved.selected||'';last.clear();
+      select(panes.has(saved.page)?saved.page:map?'actors':'chat');
+      for(const k of saved.floating||[])if(panes.has(k)&&!floating(k))toggle(k);
+      if(mini)dock.classList.add('mini');
+    }
+    if(!map&&combat!==!!CB){
+      combat=!!CB;
+      if(combat&&floating('combat')){
+        toggle('combat');select('chat');
+        if(byId('ct-switch')&&!byId('here').classList.contains('popped'))byId('ct-switch').click();
+      }
+    }
+    if(!map){
+      const floatingTracker=byId('here').classList.contains('popped');
+      const btn=panes.get('combat').querySelector('[data-float]');
+      if(!floating('combat')){
+        btn.textContent=floatingTracker?'Dock':'Pop out';
+        btn.title=floatingTracker?'Dock tracker':'Detach Combat';
+      }
+    }
+    render();
+  }
+  window.GCCSidebar={select};
   window.openTravelActor=(id,member,tab)=>{
     if(!who().some(c=>String(c._id)===String(id)))return false;
     open(String(id),member,false,tab);return true;
   };
 
-  render();setInterval(render,1300);
+  if(!map)new MutationObserver(sync).observe(byId('world'),{attributes:true,attributeFilter:['class']});
+  sync();setInterval(sync,1100);
 })();

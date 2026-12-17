@@ -104,4 +104,14 @@
   const march=document.getElementById('phud-march');
   if(march)new ResizeObserver(position).observe(march);
   window.addEventListener('resize',position);position();
+  let scheduled=false;
+  function update(){
+    if(scheduled)return;
+    scheduled=true;
+    requestAnimationFrame(()=>{scheduled=false;renderTravelPrompt()});
+  }
+  new MutationObserver(update).observe(document.getElementById('reach-card'),{childList:true,attributes:true,attributeFilter:['class']});
+  window.addEventListener('gh-journey',update);
+  update();
+  setInterval(update,1800);
 })();

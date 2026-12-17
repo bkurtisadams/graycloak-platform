@@ -1719,12 +1719,14 @@ async def party_road_plan(p):
           clearSubhexDest();
           scheduleTick=()=>{};
           let n=0;
-          GCCEncounters.check=()=>({occurred:++n===2,reason:'test'});
+          GCCEncounters.check=()=>++n===2?{occurred:true,monster:{name:'Orc'},mmStats:{hd:1},encounterId:'party-test'}:{occurred:false};
           handOffToGame=()=>true;
           const started=GHMapHost.setOffSub(w.Q,w.R,start,12,w);
           const j=state.journey, same=shared.line===j.sub.cells.map(c=>c.Q+','+c.R).join(' ');
-          tickJourney();tickJourney();
-          const paused=j.status==='paused' && j.pauseReason==='encounter';
+          for(let i=0;i<12&&j.status==='active'&&n<2;i++)tickJourney();
+          const paused=j.status==='paused' && j.pauseReason==='encounter' && j.pendingEncounter?.encounterId==='party-test';
+          // Simulate the applied result before resuming. A pending fight reopens on Continue.
+          j.pendingEncounter=null;
           continueJourney();
           for (let i=0;i<30 && j.status==='active';i++) tickJourney();
           return [started,same,paused,j.status,partySub(),n];
@@ -2214,6 +2216,12 @@ async def map_shared_party_tag(p):
         }""")
         await pg.wait_for_selector('body.phud #party-enter')
         assert await pg.inner_text('#party-name')=='Sinja’s party'
+        await pg.click('[data-page=actors]')
+        await pg.locator('[data-group=others] summary').filter(has_text='Sinja').click()
+        await pg.click('[data-inspect=leader]')
+        assert 'read only' in await pg.inner_text('#phud-sheet')
+        assert not await pg.locator('[data-owner=leader]').count()
+        await pg.click('[data-inspect=leader]')
         await pg.evaluate("sendParty({day:1,toName:'Nulb'})")
         await pg.wait_for_selector('#party-enter',state='hidden')
         await pg.evaluate('sendParty(null)')
@@ -2841,7 +2849,7 @@ async def travel_actors(p):
         await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
         f=pg
         await f.locator('[data-ride]').count()
-        await f.locator('[data-page=mounts]').click()
+        await f.locator('[data-page=actors]').click()
         await f.locator('[data-ride=pony]').click()
         assert await pg.evaluate('partyMoveRate()')==24
         await f.locator('[data-page=actors]').click()
@@ -2949,5 +2957,72 @@ async def shared_windows(p):
         await pg.keyboard.press('Escape')
         assert await val.count()==0
         assert await pg.locator('#win.on').is_visible()
+        return errs
+    finally: await b.close()
+
+@scenario
+async def sidebar_trip(p):
+    """Detached chat, equipment shortcut, restored journal and exact site entry."""
+    b,pg,errs=await open_game(p)
+    try:
+        pg.set_default_timeout(40000)
+        await pg.goto("http://game.local/adnd-game.html?campaign=A",wait_until="domcontentloaded")
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("enterWorld('add_test_f')")
+        await pg.click('[data-page=actors]')
+        await pg.locator('[data-owner=add_test_f]').first.click(button='right')
+        await pg.click('#gcc-actions [data-tab=inv]')
+        assert await pg.is_visible('#win [data-cwtab=inv].on')
+        await pg.click('#win .win-x')
+        for tab in ['settings','journal','combat','actors','chat']:
+            await pg.click('[data-page='+tab+']',button='right')
+            pane=pg.locator('.actor-frame[data-pane='+tab+']')
+            await pane.wait_for()
+            if tab!='chat':await pane.locator('[data-float]').click()
+        await pg.fill('#say','Meet at Hommlet')
+        await pg.press('#say','Enter')
+        await pg.click('[data-page=journal]')
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-160,70')")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.locator('.actor-frame[data-pane=chat]').get_by_text('Meet at Hommlet',exact=False).first.wait_for()
+        assert await pg.is_visible('#travel-dock [data-pane=journal]')
+        await pg.locator('#trek-action').filter(has_text='Enter Hommlet').click()
+        await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
+        await pg.wait_for_function("CUR?.characterName==='Maxwell' && SC==='hommlet'")
+        assert await pg.is_visible('#travel-dock [data-pane=journal]')
+        assert await pg.is_visible('.actor-frame[data-pane=chat] #feed')
+        return errs
+    finally: await b.close()
+
+@scenario
+async def sidebar_travel_bar(p):
+    """Solo camp and a route from the bottom bar, with Journal floating."""
+    b,pg,errs=await open_game(p)
+    try:
+        pg.set_default_timeout(45000)
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=one',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        await pg.evaluate("""()=>{
+          GHMapHost.setParty(54,49,'-158,68');
+          GHMapHost.setScale('local',true);
+          localStorage.setItem(ADNDWhere.clockKey('one'),JSON.stringify({year:570,doy:30,min:1020}));
+          window.confirm=()=>true;
+          campChecks=(a,b)=>{window.checked=[a,b];return null};
+          renderTravelPrompt();
+        }""")
+        await pg.locator('#trek-action').filter(has_text='Make Camp').click()
+        assert await pg.evaluate("pcClockAbs()===checked[1] && checked[1]-checked[0]===900")
+        await pg.click('[data-page=journal]',button='right')
+        await pg.evaluate("""()=>{
+          scheduleTick=()=>{};
+          const q=GCCSubhexData.subhexSvgCenter(-159,69),s=stageToScreen(mapToStage(q.x,q.y));
+          openDestAt(s.x,s.y,false);
+        }""")
+        await pg.locator('#trek-action').filter(has_text='Begin Journey').click()
+        assert await pg.evaluate("state.journey?.status==='active'")
+        await pg.click('.actor-frame[data-pane=journal] [data-float]')
+        assert await pg.evaluate("state.journey.status==='active'")
+        await pg.click('#trek-action')
+        assert await pg.evaluate("state.journey.status==='paused'")
         return errs
     finally: await b.close()
