@@ -1028,10 +1028,10 @@
 <script src="gcc-geography.js?v=1884"></script>
 <script src="gcc-map-layers.js?v=1884"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
-<script src="gcc-encounter-data.js?v=f849684f"></script>
+<script src="gcc-encounter-data.js?v=1891"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
-<script src="gcc-encounters.js?v=d3a07697"></script>
+<script src="gcc-encounters.js?v=1891"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -6414,6 +6414,7 @@ function tickJourney(){
   // GCCEncounters.check(): OSRIC 3.0 GMG 2.4.1.3, two checks by day
   // (morning, noon) and one at night, 1 in 12 (less where patrolled).
   let result;
+  const tactical={play:!!window.GCC_ACTIVE_PC,onRoad:subAt ? !!subAt.cell.road : !!window.GCCPaths?.roadsAt(entry.hex.col,entry.hex.row).length};
   const slotKey = TIME_SLOTS[j.currentSlotIdx];
   if(j.sub && slotKey==='night') GHWild.camp(j.currentDate,j);
   if (j.profile.mode === 'flying'){
@@ -6443,7 +6444,7 @@ function tickJourney(){
       // exceptional case. Phase 3 polish: add a "fly through the
       // night" toggle on the travel profile to flip this.
       const isDaylight = slotKey === 'morning' || slotKey === 'noon' || slotKey === 'evening';
-      result = GCCEncounters.check(ctx, { airborne: isDaylight });
+      result = GCCEncounters.check(ctx, { ...tactical, airborne: isDaylight });
     }
   } else if (j.profile.mode === 'ship'){
     result = { occurred: false, naval: true, reason: 'Naval — DMG/Seafarer encounter tables TODO' };
@@ -6461,7 +6462,7 @@ function tickJourney(){
     }
     if (!checkSlot) result = { occurred: false, noCheck: true, reason: 'No scheduled ground check' };
     else if (encPeriodDone(period)) result = { occurred: false, reason: 'Already checked this half day' };
-    else { result = GCCEncounters.check(ctx); if (checkSlot) encPeriodMark(period); }
+    else { result = GCCEncounters.check(ctx,tactical); if (checkSlot) encPeriodMark(period); }
   }
   // Compact log entry (full result kept on encounters only — keeps
   // localStorage payload reasonable for long journeys).
@@ -6492,13 +6493,14 @@ function tickJourney(){
     saveActiveJourney();
     renderJourneyLog();
     if (handOffToGame(result, entry, slotKey)) return;
+    if (result.encounterId) return; // Storage failure: leave this exact encounter pending.
     // A character is playing but the game can't stage this one (the bestiary has no stat block for it yet): the GM
     // panel is not for players and sits behind the party view, which left the journey stopped with no way on. Note
     // it in the log and go on.
     if (window.GCC_ACTIVE_PC){
       // OSRIC ch. 9 places (a hamlet, a castle) are passed on the way; its NPC types (Joiners, Survivors…) need the NPC
       // party tables, not in the game yet.
-      const o = result.osric, what = result.monster && result.monster !== '?' ? String(result.monster).toLowerCase() : 'travellers';
+      const o = result.osric || (result.kind && {kind:result.kind}), what = result.monster && result.monster !== '?' ? String(result.monster).toLowerCase() : 'travellers';
       const said = o && o.kind === 'place' ? 'You pass ' + (/^[aeiou]/.test(what) ? 'an ' : 'a ') + what.replace(/^(\w+), (\w+)$/, '$2 $1') + ' on the way.'
         : o && o.kind === 'npc' ? 'You meet another band of adventurers on the way (' + what + '). They go on their way.'
         : 'You meet ' + what + ' on the way. They pass by.';
@@ -6556,6 +6558,17 @@ function advanceJourneySlot(){
   }
 }
 function continueJourney(){
+  const pending=state.journey?.pendingEncounter;
+  if(pending?.encounterId && state.journey.pauseReason==='encounter'){
+    const prior=JSON.parse(localStorage.getItem(ADNDWhere.scoped('gcc-road-encounter'))||'null');
+    if((prior?.rootId||prior?.encounterId)===pending.encounterId){
+      location.href=ADNDWhere.link('adnd-game.html?enter=1&road=1');
+    }else{
+      const last=state.journey.log.slice().reverse().find(l=>l.encounter?.encounterId===pending.encounterId);
+      if(last)handOffToGame(pending,last,last.slot);
+    }
+    return;
+  }
   const j = state.journey;
   if (!j || j.status !== 'paused') return;
   // River-crossing pause: Continue acknowledges the block and aborts.
@@ -6613,7 +6626,7 @@ function campChecks(absFrom, absTo){
     if(slot==='night') GHWild.camp(d);
     if (encPeriodDone(key)) continue;
     encPeriodMark(key);
-    const r = GCCEncounters.check(encounterContextAt(g, slot));
+    const r = GCCEncounters.check(encounterContextAt(g, slot),{play:true,onRoad:!!g.cell?.road});
     if (r && r.occurred && r.monster && r.mmStats){
       GHWild.site(g.cell,d,r.monster.name || String(r.monster));
       return { abs: t, slot, result: r, ground: g };
@@ -6624,7 +6637,7 @@ function campChecks(absFrom, absTo){
 // For a camp made where a road encounter was (the game's Rest window, which has no tables of its own): the checks for
 // the coming days rolled ahead, by day and by night, each either nothing or an encounter ready to stage.
 function campRolls(g, days){
-  const one = slot => { const r = GCCEncounters.check(encounterContextAt(g, slot)); return r && r.occurred && r.monster && r.mmStats ? roadPayload(r, g.col, g.row, g.cell, slot) : null; };
+  const one = slot => { const r = GCCEncounters.check(encounterContextAt(g, slot),{play:true,onRoad:!!g.cell?.road}); return r && r.occurred && r.monster && r.mmStats ? roadPayload(r, g.col, g.row, g.cell, slot) : null; };
   const out = { day: [], night: [], di: 0, ni: 0, skip: [] };
   for (let i = 0; i < days * 2; i++) out.day.push(one('morning'));
   for (let i = 0; i < days; i++) out.night.push(one('night'));
@@ -6637,6 +6650,8 @@ function roadPayload(result, col, row, sc, slotKey){
   const place = lm ? 'Near ' + lm.name : hasRoad ? 'The road' + (area ? ' · ' + area : '') : (area || 'The wilds');
   const mm = result.mmStats || {};
   return {
+    encounterId:result.encounterId, countRule:result.countRule, lair:result.lair,
+    surprise:result.surprise, distance:result.distance, reaction:result.reaction,
     stagedAt: Date.now(), monster: result.monster, osricId: result.osricId || null, number: result.numberRolled || null, numberSource: result.numberSource || null, numberFormula: result.numberFormula || null,
     mm: { name: mm.name, armorClass: mm.armorClass, hitDice: mm.hitDice, attacks: mm.attacks, damage: mm.damage, move: mm.move, size: mm.size,
           intelligence: mm.intelligence, lairProbability: mm.lairProbability, numberAppearing: mm.numberAppearing },
@@ -6648,13 +6663,20 @@ function roadPayload(result, col, row, sc, slotKey){
 // today's have been made, so a rest taken there is checked as a camp anywhere is.
 function stageRoadEncounter(result, col, row, sc, slotKey, inCamp){
   const payload = roadPayload(result, col, row, sc, slotKey);
+  if(inCamp)payload.inCamp=true;
+  else payload.rootId=payload.encounterId;
   try {
     const abs = pcClockAbs(), d = Number.isFinite(abs) ? ghDateFromAbs(abs).date : null;
     payload.camp = campRolls({ col, row, cell: sc }, 30);
     if (d) payload.camp.skip = ['am', 'pm', 'night'].filter(h => encPeriodDone(d.year + '-' + d.monthIdx + '-' + d.day + '-' + h));
-    if (inCamp) payload.inCamp = true;
+
   } catch (e) {}
-  try { localStorage.setItem(ADNDWhere.scoped('gcc-road-encounter'), JSON.stringify(payload)); } catch (e) { return false; }
+  try {
+    localStorage.setItem(ADNDWhere.scoped('gcc-road-encounter'), JSON.stringify(payload));
+  } catch (e) {
+    showToast('Cannot save this encounter. Free browser storage and try again.');
+    return false;
+  }
   location.href = ADNDWhere.link('adnd-game.html?enter=1&road=1');
   return true;
 }
@@ -6673,6 +6695,12 @@ window.addEventListener('load', function(){
     if (!r) return;
     localStorage.removeItem(ADNDWhere.scoped('gcc-road-result'));
     const j0 = state.journey, onWay = !!(j0 && j0.status === 'paused' && j0.pauseReason === 'encounter');
+    const expected=onWay && j0.pendingEncounter?.encounterId;
+    if ((r.char && r.char!==activePcId()) || ((expected || r.rootId) && expected!==r.rootId)){
+      showToast('Ignored a result from another encounter.');
+      return;
+    }
+    if(expected)j0.pendingEncounter=null;
     // A rest taken there made the camp's checks for those half days (adnd-road.js): do not roll them again on the march.
     if (r.camped){ const a = pcClockAbs(); if (Number.isFinite(a)){ const d = ghDateFromAbs(a).date, m = a % 1440; CAMP_MOMENTS.forEach(([min, , half]) => { if (m >= min) encPeriodMark(d.year + '-' + d.monthIdx + '-' + d.day + '-' + half); }); } }
     // An encounter that came to a camp, with no journey under way: only a fall moves the party.
@@ -6891,9 +6919,10 @@ function renderJourneyLog(){
       const enc = document.createElement('div');
       enc.className = 'jl-encounter';
       const e = slot.encounter || {};
-      const monsterText = e.monster?.name || e.label || e.summary || 'Encounter';
-      const numText = e.number ? ` ×${e.number}` : '';
-      enc.textContent = `⚠ ${timeOfDayLabel(slot.slot)} · ${monsterText}${numText}`;
+      const monsterText = e.monster?.name || (typeof e.monster==='string' && e.monster) || e.label || e.summary || 'Encounter';
+      const numText = (e.numberRolled || e.number) ? ' ×'+(e.numberRolled||e.number) : '';
+      const detail=e.encounterId ? ' · '+e.distance.yards+' yd · Surprise '+e.surprise.partyRoll+'/'+e.surprise.monsterRoll : '';
+      enc.textContent = `⚠ ${timeOfDayLabel(slot.slot)} · ${monsterText}${numText}${detail}`;
       div.appendChild(enc);
     }
     for (const ev of bucket.events){

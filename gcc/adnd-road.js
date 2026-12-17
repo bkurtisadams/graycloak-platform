@@ -73,7 +73,7 @@
       const hdm = String(mm.hitDice || '1').match(/^(\d+)\s*([+-])?\s*(\d+)?/);
       const hd = hdm ? { hitDice: +hdm[1], modifier: hdm[2] ? (hdm[2] === '+' ? 'plus' : 'minus') : null, bonus: +(hdm[3] || 0) } : { hitDice: 1, modifier: null, bonus: 0 };
       const n = Math.max(1, parseInt(mm.attacks, 10) || 1), dmg = (String(mm.damage || '1d6').match(/\d+d\d+(?:[+-]\d+)?/) || ['1d6'])[0];
-      M = { name: shortName(mm.name || P.monster || 'Monster'), book: (mm.name || P.monster) + ' (Monster Manual — not in OSRIC)', ac: parseInt(mm.armorClass, 10) || 7, hd,
+      M = { name: shortName(mm.name || P.monster || 'Monster'), book: (mm.name || P.monster) + (e ? ' (OSRIC · simplified)' : ' (Monster Manual — not in OSRIC)'), ac: Number.isFinite(parseInt(mm.armorClass,10)) ? parseInt(mm.armorClass,10) : 7, hd,
         move: parseInt(mm.move, 10) || 90, attacks: Array.from({ length: n }, () => ({ name: 'attack', dmg })), xp: xpByTable(hd.hitDice), morale: null,
         size: /large/i.test(mm.size || '') ? 'L' : /small/i.test(mm.size || '') ? 'S' : 'M', infravision: false, loot: null,
         lairChance: parseInt(mm.lairProbability, 10) || 0, int: mm.intelligence || '', noEnc: mm.numberAppearing || '', source: 'mm' };
@@ -231,22 +231,32 @@
     const M = monsterFor(P, r);
     const map = buildMap(P, M, r);
     if (!P.started) {
-      // how many: the encounter table's own number when it gives one (the DMG outdoor tables do); otherwise OSRIC's
-      // "No. Encountered", which is meant for wilderness areas the GM hasn't given a table of their own (GMG 2.10.1)
-      const fromTable = P.numberSource === 'table' && P.number > 0;
-      const nm = (M.noEnc.match(/\d+d\d+(?:\s*[+-]\s*\d+)?|^\d+$/) || [])[0];
-      // On a road the country is patrolled (GM ruling, Dec 2026): a war band's No. Encountered (10 dice or more) is cut
-      // to a tenth of the dice — 20d10 gnolls become 2d10 — so the road meets a wandering group, not the whole tribe.
-      const road = !fromTable && P.hasRoad && nm ? patrolled(nm) : null;
-      P.number = Math.max(1, fromTable ? P.number : (road && dice(road, Math.random)) || (nm && dice(nm, Math.random)) || P.number || 1);
-      P.numberFrom = fromTable ? 'the encounter table (' + (P.numberFormula || P.number) + ')' : road ? 'No. Encountered (' + M.noEnc + '), patrolled road (' + road + ')' : nm ? 'No. Encountered (' + M.noEnc + ')' : 'the encounter table';
-      P.lair = M.lairChance > 0 && d(100) <= M.lairChance;
-      if (P.lair && !fromTable) { const inLair = M.noEnc.match(/\((\d+d\d+)[^)]*in lair\)/); if (inLair) P.number = dice(inLair[1], Math.random) || P.number; }
-      const sf = 2, rp = d(6), rf = d(6), dx = dexProf().reactionAdjustment || 0;
-      const pcBase = rp <= sf ? rp : 0, foeBase = rf <= 2 ? rf : 0;
-      P.sur = { pc: pcBase ? Math.max(0, pcBase - dx) : 0, foe: foeBase, rp, rf, pcBase };
-      const close = !!(pcBase || foeBase), roll = close ? d(3) : d(4) + 4;
-      P.dist = { roll, close, yd: roll * 10, squares: roll * 10 * 3 / 5 };
+      // Old saves without a map roll still need the original generation path.
+      if(P.encounterId && P.surprise && P.distance){
+        const {partyRoll:rp,monsterRoll:rf,partySurprised,monsterSurprised}=P.surprise;
+        const pcBase=partySurprised?rp:0, dx=dexProf().reactionAdjustment||0;
+        P.sur={pc:pcBase?Math.max(0,pcBase-dx):0,foe:monsterSurprised?rf:0,rp,rf,pcBase};
+        const {roll,close,yards}=P.distance;
+        P.dist={roll,close,yd:yards,squares:yards*3/5};
+        P.numberFrom=(P.countRule||'encounter')+' ('+(P.numberFormula||P.number)+')';
+      }else{
+        // how many: the encounter table's own number when it gives one (the DMG outdoor tables do); otherwise OSRIC's
+        // "No. Encountered", which is meant for wilderness areas the GM hasn't given a table of their own (GMG 2.10.1)
+        const fromTable = P.numberSource === 'table' && P.number > 0;
+        const nm = (M.noEnc.match(/\d+d\d+(?:\s*[+-]\s*\d+)?|^\d+$/) || [])[0];
+        // On a road the country is patrolled (GM ruling, Dec 2026): a war band's No. Encountered (10 dice or more) is cut
+        // to a tenth of the dice — 20d10 gnolls become 2d10 — so the road meets a wandering group, not the whole tribe.
+        const road = !fromTable && P.hasRoad && nm ? patrolled(nm) : null;
+        P.number = Math.max(1, fromTable ? P.number : (road && dice(road, Math.random)) || (nm && dice(nm, Math.random)) || P.number || 1);
+        P.numberFrom = fromTable ? 'the encounter table (' + (P.numberFormula || P.number) + ')' : road ? 'No. Encountered (' + M.noEnc + '), patrolled road (' + road + ')' : nm ? 'No. Encountered (' + M.noEnc + ')' : 'the encounter table';
+        P.lair = M.lairChance > 0 && d(100) <= M.lairChance;
+        if (P.lair && !fromTable) { const inLair = M.noEnc.match(/\((\d+d\d+)[^)]*in lair\)/); if (inLair) P.number = dice(inLair[1], Math.random) || P.number; }
+        const sf = 2, rp = d(6), rf = d(6), dx = dexProf().reactionAdjustment || 0;
+        const pcBase = rp <= sf ? rp : 0, foeBase = rf <= 2 ? rf : 0;
+        P.sur = { pc: pcBase ? Math.max(0, pcBase - dx) : 0, foe: foeBase, rp, rf, pcBase };
+        const close = !!(pcBase || foeBase), roll = close ? d(3) : d(4) + 4;
+        P.dist = { roll, close, yd: roll * 10, squares: roll * 10 * 3 / 5 };
+      }
       P.started = true;
       P.startAbs = absMin(getClock(c));
       ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + c._id));
@@ -432,7 +442,7 @@
     if (!outcome && !after && P && P.done) { leaveCard(P.done); return; }
     const out = outcome || (P && P.done) || 'won';
     const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
-    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, camped: !!(P && P.camped), stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, camped: !!(P && P.camped), rootId:P?.rootId, encounterId:P?.encounterId, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
     saveChar(CUR);
     location.href = (P && P.returnUrl) || 'greyhawk-map.html';
   }
@@ -455,12 +465,12 @@
   }
   function disturb(P, hit, t, now) {
     addMinutes(CUR, t - now);
-    const next = Object.assign({}, hit, { stagedAt: Date.now(), returnUrl: P.returnUrl, inCamp: true, camped: true, spent: Math.max(0, Math.round(+P.spent || 0)),
+    const next = Object.assign({}, hit, { rootId:P.rootId, stagedAt: hit.stagedAt || Date.now(), returnUrl: P.returnUrl, inCamp: true, camped: true, spent: Math.max(0, Math.round(+P.spent || 0)),
       camp: { day: P.camp.day, night: P.camp.night, di: P.camp.di, ni: P.camp.ni, skip: [] } });
     try { localStorage.setItem(KEY, JSON.stringify(next)); ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + CUR._id)); } catch (e) {}
     saveChar(CUR); closeWin();
     nar('Your rest is broken: something is coming on the camp.');
-    setTimeout(() => { location.href = location.pathname + '?enter=1&road=1'; }, 900);
+    setTimeout(() => { location.href = ADNDWhere.link(location.pathname + '?enter=1&road=1', CUR._id); }, 900);
   }
   // the fight's end, falling, and getting away are the game's own; these notice them in a road scene
   function afterCombat() {
@@ -473,7 +483,7 @@
   function fell() {
     const P = load();
     if (!P) return;
-    try { localStorage.setItem(RES, JSON.stringify({ outcome: 'fell', stagedAt: P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    try { localStorage.setItem(RES, JSON.stringify({ outcome: 'fell', rootId:P.rootId, encounterId:P.encounterId, stagedAt: P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
     card('');
   }
 

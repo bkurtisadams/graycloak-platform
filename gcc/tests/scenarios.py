@@ -2645,3 +2645,62 @@ async def move_discovered_feature(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def encounter_roundtrip(p):
+    """Map rolls survive scene entry and reload. A broken rest stays with the same traveller."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        first,second=await pg.evaluate("""()=>{
+          const old=OSRICWilderness.roll, rand=Math.random;
+          Math.random=()=>.75;
+          const pair=['lich','ghost'].map(statId=>{
+            OSRICWilderness.roll=()=>({name:ADNDBestiary.get(statId).name,kind:'creature',statId});
+            return GCCEncounters.check({gccTerrain:'hardwood',col:54,row:49,dmgTerrain:'forest',osricTerrain:'forest'},{force:true,play:true});
+          });
+          OSRICWilderness.roll=old;Math.random=rand;
+          window.testCell={Q:-158,R:68,t:'plains'};
+          GHMapHost.setParty(54,49,'-158,68');
+          scheduleTick=()=>{};
+          startSubJourney(-156,60,{abs:(570*364+30)*1440+480,move:12});
+          Object.assign(state.journey,{status:'paused',pauseReason:'encounter',pendingEncounter:pair[0]});
+          saveActiveJourney();
+          window.firstHit=pair[0];
+          localStorage.setItem('more10',JSON.stringify(roadPayload(pair[1],54,49,testCell,'night')));
+          return pair;
+        }""")
+        await pg.evaluate("stageRoadEncounter(firstHit,54,49,testCell,'morning',false)")
+        await pg.wait_for_url('**/adnd-game.html?enter=1&road=1*')
+        for i,hit in enumerate([first,first,second]):
+            if i==1: await pg.reload(wait_until='domcontentloaded')
+            if i==2:
+                assert await pg.evaluate("""()=>{
+                  const next=JSON.parse(localStorage.more10);
+                  ROAD.P.camp={day:[next],night:[next],di:0,ni:0,skip:[]};
+                  localStorage.setItem('gcc-active-char','other');
+                  localStorage.setItem('gcc-adnd-camp','B');
+                  return ADNDRoad.campCheck(1440);
+                }""")
+                await pg.wait_for_timeout(1500)
+            await pg.wait_for_function("id=>window.ROAD?.P?.started && ROAD.P.encounterId===id",arg=hit['encounterId'])
+            rec,ac,n=await pg.evaluate('[ROAD.P,ROAD.M.ac,FOES.length]')
+            assert 'pc=add_test_f' in pg.url and 'campaign=A' in pg.url,pg.url
+            assert rec['rootId']==first['encounterId']
+            assert ac==hit['mmStats']['armorClass'],ac
+            assert n==rec['number']==hit['numberRolled']
+            assert rec['sur']['rp']==hit['surprise']['partyRoll']
+            assert rec['dist']['yd']==hit['distance']['yards']
+            assert rec['reaction']==hit['reaction']
+        await pg.evaluate("""()=>{
+          ROAD.P.done='evaded';
+          localStorage.setItem(ADNDRoad.KEY,JSON.stringify(ROAD.P));
+          ADNDRoad.leave('evaded','go');
+        }""")
+        await pg.wait_for_url('**/greyhawk-map.html*')
+        await pg.wait_for_function("state.journey?.log.some(l=>l.outcome==='evaded') && !state.journey.pendingEncounter",timeout=12000)
+        return errs
+    finally: await b.close()

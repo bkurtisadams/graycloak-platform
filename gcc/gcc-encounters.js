@@ -316,7 +316,12 @@
   //    'creature' or 'encounter' field name) ────────────────────────────────
   function rollOnTable(table){
     if (!Array.isArray(table) || table.length === 0) return null;
-    const roll = d(100);
+    let roll = d(100);
+    // Sample one of the 99 assigned percentile values without an unbounded retry.
+    if (table.some(row=>row.reroll && row.min===roll)){
+      const other=d(99);
+      roll=other>=roll ? other+1 : other;
+    }
     for (const row of table){
       if (roll >= row.min && roll <= row.max){
         return {
@@ -355,6 +360,7 @@
     'spider':      'spider',
   };
   function resolveSubtable(result, dmgTerrain){
+    if (result.subtableUsed) return result;
     const D = window.GCCEncounterData;
     let key = result.subtable;
     if (!key && result.monster){
@@ -667,7 +673,8 @@
   // since some MM entries (dragons, etc.) put movement on variants.
   function canFly(mmStats){
     if (!mmStats) return false;
-    const re = /flying/i;
+    if (Number(mmStats.fly)>0) return true;
+    const re = /\bfly(?:ing)?\b/i;
     if (typeof mmStats.move === 'string' && re.test(mmStats.move)) return true;
     if (Array.isArray(mmStats.variants)){
       for (const v of mmStats.variants){
@@ -1008,8 +1015,9 @@
     // Stats: the OSRIC bestiary (adnd-bestiary.js) first, so what the world map shows and hands to the game is the
     // stat block the fight uses; the Monster Manual data only where OSRIC has no entry (regional-table oddities).
     // OSRIC NPC types and places (hamlets, castles) have no stat block.
-    const osricId = result.osric ? result.osric.statId : bestiaryId(result.monster);
-    const mmStats = osricId ? statsFromBestiary(osricId) : result.osric ? null : lookupMonster(result.monster);
+    const character = result.subtableUsed==='men' && /(^|, )Character$/.test(result.monster);
+    const osricId = character ? null : result.osric ? result.osric.statId : bestiaryId(result.monster);
+    const mmStats = character ? null : osricId ? statsFromBestiary(osricId) : result.osric ? null : lookupMonster(result.monster);
 
     // Airborne party: filter out non-flying creatures. The frequency
     // die already rolled and the table already produced a creature,
@@ -1028,38 +1036,34 @@
       };
     }
 
-    // Number-appearing resolution. Roll whatever the table or MM
-    // provides — both small formulas (1d4, 2d6) and large ones
-    // (50d6 for caravan totals). The panel always displays the
-    // formula alongside the rolled number, so the GM can see what
-    // the rolled number means and scale down if appropriate
-    // ("rolled 187 merchants — reads as the front of a caravan
-    // with 187 in the column behind"). Previous heuristic-based
-    // gating produced inconsistent display between similar
-    // creatures depending on whether their MM numberAppearing
-    // crossed an arbitrary cap; rolling everything is simpler
-    // and shifts the judgment call to the GM where it belongs.
-    let numberAppearing = result.number;
-    let numberRolled = null;
-    let numberSource = null;
-    if (numberAppearing){
-      numberRolled = rollDice(numberAppearing);
-      numberSource = 'table';
-    } else if (mmStats?.numberAppearing){
-      numberAppearing = mmStats.numberAppearing;
-      numberRolled = rollDice(numberAppearing);
-      numberSource = osricId ? 'osric' : 'mm';
+    // Player journeys own the tactical rolls. Standalone GM rolls retain DMG distance.
+    const play = !!(opts.play && mmStats);
+    const lair = play && d(100) <= (parseInt(mmStats.lairProbability,10)||0);
+    let numberAppearing = result.number || mmStats?.numberAppearing || null;
+    let numberSource = result.number ? 'table' : numberAppearing ? (osricId ? 'osric' : 'mm') : null;
+    let countRule = numberSource;
+    if (play && !result.number && numberAppearing){
+      const text=String(numberAppearing);
+      const base=text.match(/\d+d\d+(?:\s*[+-]\s*\d+)?|^\d+$/i)?.[0];
+      const atHome=lair && text.match(/\((\d+d\d+)[^)]*in lair\)/i)?.[1];
+      const patrol=opts.onRoad && base?.match(/^(\d+)d(\d+)(.*)$/i);
+      if(atHome){numberAppearing=atHome;countRule='lair';}
+      else if(patrol && +patrol[1]>=10){
+        numberAppearing=Math.round(+patrol[1]/10)+'d'+patrol[2]+patrol[3];countRule='patrolled road';
+      }else if(base && !/^\d+\s*-\s*\d+$/.test(text)) numberAppearing=base;
     }
-
-    // Roll surprise first so its segment value can reduce encounter
-    // distance per DMG p.48 ("subtracting the value of surprise […]
-    // from normal encounter distance").
+    const numberRolled=numberAppearing ? Math.max(1,rollDice(numberAppearing)) : play ? 1 : null;
     const surprise = rollSurprise();
-    const distance = rollDistance(ctx.dmgTerrain, surprise.netSegments);
+    const close=surprise.partySurprised || surprise.monsterSurprised;
+    const roll=play ? (close ? d(3) : d(4)+4) : null;
+    const distance=play ? {yards:roll*10,roll,close,formula:close?'1d3 × 10 yd':'(1d4+4) × 10 yd'} :
+      rollDistance(ctx.dmgTerrain,surprise.netSegments);
     return {
       ctx,
       occurred: true,
       occurs,
+      ...(play ? {encounterId:Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join(''), lair, countRule} : {}),
+      ...(character ? {kind:'npc'} : {}),
       airborne: !!opts.airborne,
       monster: result.monster,
       numberFormula: numberAppearing,
@@ -1102,7 +1106,7 @@
     const hd = e.hd ? e.hd.hitDice + (e.hd.modifier === 'plus' ? '+' + (e.hd.bonus || 1) : e.hd.modifier === 'minus' ? '-' + (e.hd.bonus || 1) : '') : (e.hdText || (e.hp ? e.hp + ' hp' : ''));
     const mv = [e.move ? e.move + ' ft' : null, e.fly ? 'Fly ' + e.fly + ' ft' : null, e.swim ? 'Swim ' + e.swim + ' ft' : null].filter(Boolean).join(', ');
     return {
-      name: e.name, source: 'osric', osricId: id, page: e.page,
+      name: e.name, fly: e.fly || 0, source: 'osric', osricId: id, page: e.page,
       armorClass: e.ac, hitDice: hd, attacks: (e.attacks || []).length || null,
       damage: (e.attacks || []).map(a => a.dmg).join('/') || e.atkText || null,
       move: mv || null, size: e.size, intelligence: e.int || null, alignment: e.align || null,

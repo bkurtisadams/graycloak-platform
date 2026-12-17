@@ -14909,6 +14909,7 @@ const DMG_SUBTABLES = {
       { min: 17, max: 18, type: "Blue" },
       { min: 19, max: 20, type: "Brass" },
       { min: 21, max: 22, type: "Bronze" },
+      { min: 23, max: 23, reroll: true }, // print gap
       { min: 24, max: 30, type: "Chimera" },
       { min: 31, max: 35, type: "Copper" },
       { min: 36, max: 40, type: "Gold" },
@@ -15148,6 +15149,7 @@ const DMG_SUBTABLES = {
       { min: 1, max: 5, type: "Bandit" },
       { min: 6, max: 7, type: "Berserker" },
       { min: 8, max: 10, type: "Brigand" },
+      { min: 11, max: 20, type: "Character" },
       { min: 21, max: 22, type: "Dervish" },
       { min: 23, max: 60, type: "Merchant" },
       { min: 61, max: 90, type: "Nomad" },
@@ -15158,6 +15160,7 @@ const DMG_SUBTABLES = {
       { min: 1, max: 10, type: "Bandit" },
       { min: 11, max: 12, type: "Berserker" },
       { min: 13, max: 15, type: "Brigand" },
+      { min: 16, max: 25, type: "Character" },
       { min: 26, max: 27, type: "Dervish" },
       { min: 28, max: 60, type: "Merchant" },
       { min: 61, max: 80, type: "Nomad" },
@@ -15167,6 +15170,7 @@ const DMG_SUBTABLES = {
     "forest": [
       { min: 1, max: 10, type: "Bandit" },
       { min: 11, max: 15, type: "Brigand" },
+      { min: 16, max: 25, type: "Character" },
       { min: 26, max: 40, type: "Merchant" },
       { min: 41, max: 45, type: "Pilgrim" },
       { min: 46, max: 100, type: "Tribesman" }
@@ -15175,6 +15179,7 @@ const DMG_SUBTABLES = {
       { min: 1, max: 10, type: "Bandit" },
       { min: 11, max: 12, type: "Berserker" },
       { min: 13, max: 15, type: "Brigand" },
+      { min: 16, max: 25, type: "Character" },
       { min: 26, max: 27, type: "Dervish" },
       { min: 28, max: 50, type: "Merchant" },
       { min: 51, max: 60, type: "Nomad" },
@@ -15184,6 +15189,7 @@ const DMG_SUBTABLES = {
     "desert": [
       { min: 1, max: 5, type: "Bandit" },
       { min: 6, max: 10, type: "Brigand" },
+      { min: 11, max: 20, type: "Character" },
       { min: 21, max: 50, type: "Dervish" },
       { min: 51, max: 75, type: "Merchant" },
       { min: 76, max: 95, type: "Nomad" },
@@ -15193,6 +15199,7 @@ const DMG_SUBTABLES = {
       { min: 1, max: 10, type: "Bandit" },
       { min: 11, max: 12, type: "Berserker" },
       { min: 13, max: 20, type: "Brigand" },
+      { min: 21, max: 30, type: "Character" },
       { min: 31, max: 40, type: "Dervish" },
       { min: 41, max: 65, type: "Merchant" },
       { min: 66, max: 80, type: "Nomad" },
@@ -15203,6 +15210,7 @@ const DMG_SUBTABLES = {
       { min: 1, max: 5, type: "Bandit" },
       { min: 6, max: 10, type: "Berserker" },
       { min: 11, max: 20, type: "Brigand" },
+      { min: 21, max: 30, type: "Character" },
       { min: 31, max: 35, type: "Dervish" },
       { min: 36, max: 50, type: "Merchant" },
       { min: 51, max: 65, type: "Pilgrim" },
@@ -15211,9 +15219,9 @@ const DMG_SUBTABLES = {
     "marsh": [
       { min: 1, max: 5, type: "Bandit" },
       { min: 6, max: 10, type: "Brigand" },
+      { min: 11, max: 20, type: "Character" },
       { min: 21, max: 35, type: "Merchant" },
-      { min: 36, max: 30, type: "Pilgrim" },
-      { min: 31, max: 100, type: "Tribesman" }
+      { min: 36, max: 100, type: "Tribesman" } // retain first match for 31–35
     ]
   },
 
@@ -15949,7 +15957,7 @@ const GREYHAWK_GEOGRAPHICAL_TABLES = {
       { min: 16, max: 18, encounter: "Humanoids" },
       { min: 19, max: 20, encounter: "Men, Bandits" },
       { min: 21, max: 45, encounter: "Men, Woodsmen" },
-      { min: 46, max: 0, encounter: "Use Standard Encounter Tables", useStandard: true }
+      { min: 46, max: 100, encounter: "Use Standard Encounter Tables", useStandard: true }
     ],
 
     "grandwood": [
@@ -15962,7 +15970,7 @@ const GREYHAWK_GEOGRAPHICAL_TABLES = {
       { min: 26, max: 30, encounter: "Men, Patrol, Light" },
       { min: 31, max: 45, encounter: "Men, Woodsmen" },
       { min: 46, max: 50, encounter: "Orc Soldiery" },
-      { min: 51, max: 0, encounter: "Use Standard Encounter Tables", useStandard: true }
+      { min: 51, max: 100, encounter: "Use Standard Encounter Tables", useStandard: true }
     ],
 
     "amedio_jungle_hepmonaland": [
@@ -16492,7 +16500,7 @@ const GREYHAWK_GEOGRAPHICAL_TABLES = {
       { min: 31, max: 40, encounter: "Quaggoths" },
       { min: 41, max: 45, encounter: "Toad, Ice" },
       { min: 46, max: 50, encounter: "Troll, Ice" },
-      { min: 51, max: 0, encounter: "Use Standard Encounter Tables", useStandard: true }
+      { min: 51, max: 100, encounter: "Use Standard Encounter Tables", useStandard: true }
     ],
 
     "lone_heath": [
