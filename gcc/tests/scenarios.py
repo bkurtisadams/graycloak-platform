@@ -2672,14 +2672,16 @@ async def encounter_roundtrip(p):
           localStorage.setItem('more10',JSON.stringify(roadPayload(pair[1],54,49,testCell,'night')));
           return pair;
         }""")
-        await pg.evaluate("""()=>{const check=GCCEncounters.check;GCCEncounters.check=()=>{GCCEncounters.check=check;return firstHit};tickJourney()}""")
+        await pg.evaluate("""()=>{const check=GCCEncounters.check;GCCEncounters.check=()=>{GCCEncounters.check=check;return firstHit};tickJourney();tickJourney()}""")
         await pg.wait_for_url('**/adnd-game.html?enter=1&road=1*')
         for i,hit in enumerate([first,first,second]):
             if i==1: await pg.reload(wait_until='domcontentloaded')
             if i==2:
                 assert await pg.evaluate("""()=>{
                   const next=JSON.parse(localStorage.more10);
-                  ROAD.P.camp={day:[next],night:[next],di:0,ni:0,skip:[]};
+                  if(ROAD.P.camp || !ROAD.P.clock)return false;
+                  GCCEncounters.check=()=>({...next,occurred:true,mmStats:next.mm,numberRolled:next.number});
+                  addMinutes(CUR,17);
                   localStorage.setItem('gcc-active-char','other');
                   localStorage.setItem('gcc-adnd-camp','B');
                   return ADNDRoad.campCheck(1440);
@@ -2694,6 +2696,9 @@ async def encounter_roundtrip(p):
             assert rec['sur']['rp']==hit['surprise']['partyRoll']
             assert rec['dist']['yd']==hit['distance']['yards']
             assert rec['reaction']==hit['reaction']
+            if i==2:
+                assert rec['spent']==360,rec['spent']
+                assert rec['atAbs']%1440==900
         await pg.evaluate("""()=>{
           ROAD.P.done='evaded';
           localStorage.setItem(ADNDRoad.KEY,JSON.stringify(ROAD.P));
@@ -2761,14 +2766,57 @@ async def trek_encounter_retry(p):
             return check({...ctx,tableSource:'osric',osricTerrain:'forest'}, {...opts,force:true});
           };
           tickJourney();
+          if(!state.journey.pendingEncounter)tickJourney();
           return state.journey.pendingEncounter.encounterId;
         }""")
-        assert eid and 'Cannot save' in await pg.inner_text('#trek small')
+        assert eid and 'Cannot save' in await pg.inner_text('#trek small'),(eid,await pg.inner_text('#trek small'))
         await pg.reload(wait_until='domcontentloaded')
         await pg.wait_for_selector('#trek-action:visible')
         assert await pg.inner_text('#trek-action')=='Enter encounter'
         await pg.click('#trek-action')
         await pg.wait_for_url('**/adnd-game.html?enter=1&road=1*')
         await pg.wait_for_function("id=>window.ROAD?.P?.encounterId===id",arg=eid)
+        return errs
+    finally: await b.close()
+
+@scenario
+async def mount_weight(p):
+    """Mounted saddlebags and their contents belong to the mount alone."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Maxwell'))
+        await pg.evaluate("enterWorld('add_test_f')")
+        loads=await pg.evaluate("""()=>{
+          const before=carriedCoins(),move=moveRate();
+          const bag={_id:'sb',name:'Saddlebags',cap:200,weight:40,away:{hold:'horse'}};
+          CUR.items.push(bag,{_id:'box',in:'sb',name:'Box',cap:150,weight:60},
+            {_id:'cargo',in:'box',name:'Cargo',qty:5,weight:200});
+          const test=[carriedCoins()-before,moveRate()-move,holdW('horse')];
+          delete bag.away;
+          return [...test,carriedCoins()-before,holdW('horse')];
+        }""")
+        assert loads==[0,0,1100,1100,0],loads
+        return errs
+    finally: await b.close()
+
+@scenario
+async def sheet_saddlebags(p):
+    """The standalone sheet excludes cargo regardless of item order."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.goto('http://game.local/adnd.html',wait_until='domcontentloaded')
+        weights=await pg.evaluate("""()=>{
+          CHAR={str:12,moveBase:'12',items:[
+            {_id:'box',name:'Box',in:'bag',weight:60},
+            {_id:'r',name:'Rations',in:'box',qty:5,weight:200},
+            {_id:'bag',name:'Saddlebags',weight:40,away:{hold:'pony'}},
+            {_id:'rope',name:'Rope',weight:20}
+          ]};
+          renderInventory();calcWeight();
+          const before=CHAR.totalWeight;
+          delete CHAR.items[2].away;
+          calcWeight();return [before,CHAR.totalWeight];
+        }""")
+        assert weights==[20,1120],weights
         return errs
     finally: await b.close()

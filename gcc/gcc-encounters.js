@@ -962,7 +962,14 @@
     if (opts.force){
       occurs = { occurs: true, reason: 'Forced encounter', forced: true };
     } else {
-      occurs = checkOccurs(ctx.dmgTerrain, ctx.timeOfDay, ctx.population);
+      if(opts.schedule==='dmg'){
+        const data=window.GCCEncounterData;
+        const windows=data.DMG_OUTDOOR_TIMING_RULES[ctx.dmgTerrain]||data.DMG_OUTDOOR_TIMING_RULES.plain;
+        if(!windows.includes(ctx.timeOfDay))return {ctx,occurred:false,noCheck:true,reason:'Outside terrain window'};
+        const {die,successOn}=data.DMG_ENCOUNTER_FREQUENCY[ctx.population]||data.DMG_ENCOUNTER_FREQUENCY.uninhabited;
+        const roll=d(die);
+        occurs={die,successOn,roll,occurs:roll<=successOn,reason:roll<=successOn?'Encounter!':'Clear'};
+      }else occurs = checkOccurs(ctx.dmgTerrain, ctx.timeOfDay, ctx.population);
       if (!occurs.occurs){
         return { ctx, occurred: false, ...occurs };
       }
@@ -980,7 +987,7 @@
     // Regional/geographic gave 'use standard', or there is no overlay table: the OSRIC 3.0 wilderness tables
     // (GMG ch. 9) for the hex's terrain. A 'Water' result where no water is near is re-rolled (ch. 9).
     if ((!result || result.useStandard) && ctx.osricTerrain && window.OSRICWilderness){
-      const o = window.OSRICWilderness.roll(ctx.osricTerrain, { noWater: !hexHasWater(ctx.col, ctx.row) });
+      const o = window.OSRICWilderness.roll(ctx.osricTerrain, { noWater: !(ctx.nearWater??hexHasWater(ctx.col, ctx.row)) });
       if (o){
         const fell = result && result.useStandard ? result : null;
         result = { roll: o.mainRoll, monster: o.name, number: null, osric: o };
@@ -1124,7 +1131,7 @@
 
   window.GCCEncounters = {
     check,
-    checkParty,
+    checkParty,hexHasWater,
     contextFor,
     lookupMonster,
     rollDice,           // exposed for testing

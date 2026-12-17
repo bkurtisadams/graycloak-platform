@@ -582,6 +582,8 @@ body.phud #phud-sheet.on { display:flex; }
     const sig = 'plan:' + JSON.stringify(plan); if (sig === lastSent) return; lastSent = sig;
     P().move(campId, partyId, { plan }).catch(err => console.error(err));
   }
+  function checksKey(){return ADNDWhere.scoped('gh-checks','party-'+partyId);}
+  function checks(){return GHClock.read(checksKey()).slice(-24);}
   function mirrorJourney(jj){
     if (!amLeader() || !party) return;
     const j = jj || H.journey(); if (!j || j.status === 'planning') return;
@@ -589,7 +591,7 @@ body.phud #phud-sheet.on { display:flex; }
     const clockAbs = Math.max(abs() || 0, Number.isFinite(j.abs) ? j.abs : 0);
     const done = j.status === 'arrived' || j.status === 'aborted';
     const journey = done ? null : { to: j.to, toName: j.toName, miles: j.miles, days: j.days, day: j.day, status: j.status, pauseReason: j.pauseReason || null, sub: j.sub || null };
-    const change = { at, clockAbs, journey };
+    const change = { at, clockAbs, journey, checks:checks() };
     if (done) change.plan = null;
     const sig = JSON.stringify(change); if (sig === lastSent) return;
     const wasMoving = !!party.journey;
@@ -791,12 +793,12 @@ body.phud #phud-sheet.on { display:flex; }
       else if (b === 'camp'){
         const a0 = Math.max(abs() || 0, myClock() || 0), hit = H.campChecks ? H.campChecks(a0, a0 + 1440) : null;
         if (hit){
-          await P().move(campId, partyId, { clockAbs: hit.abs });
+          await P().move(campId, partyId, { clockAbs: hit.abs, checks:checks() });
           await say('The party made camp, and the camp was disturbed' + (hit.slot === 'night' ? ' in the night.' : '.'), 'note');
           try { const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } localStorage.setItem(ADNDWhere.clockKey(charId), JSON.stringify(k)); } } catch (e) {}
           if (H.stageCamp && H.stageCamp(hit)) return;
         } else {
-          await P().move(campId, partyId, { clockAbs: a0 + 1440, rested: (Number(party.rested) || 0) + 1 });
+          await P().move(campId, partyId, { clockAbs: a0 + 1440, checks:checks(), rested: (Number(party.rested) || 0) + 1 });
           say('The party made camp and rested a day.', 'note');
         }
       } else if (b === 'invite'){ openInvite(); }
@@ -869,6 +871,7 @@ body.phud #phud-sheet.on { display:flex; }
       party = s.party; cards = s.cards || {};
       if (party && !(party.members || {})[charId]){ stop(); show(false); H.badge(); return; }
       if (!party) return;
+      try{GHClock.merge(checksKey(),party.clock?.checks);}catch(e){console.warn('Wilderness history unavailable',e);}
       follow();
       reconcile();
       if (fresh){ fresh = false; refreshCard(); if (!isOff()) show(true); }
@@ -970,7 +973,7 @@ body.phud #phud-sheet.on { display:flex; }
     recordTravel(text){ if (party && amLeader()) say(text,'note'); },
     async searchUntil(end){
       if(!party || !amLeader() || party.journey || end<=Math.max(abs()||0,myClock()||0)) throw Error('Only the stationary party leader can search.');
-      await P().move(campId,partyId,{clockAbs:end});
+      await P().move(campId,partyId,{clockAbs:end,checks:checks()});
     },
     departureAbs(){ return party ? Math.max(abs() || 0, myClock() || 0) : null; },
     travelSub(Q, R){
@@ -994,7 +997,7 @@ body.phud #phud-sheet.on { display:flex; }
       if (!party) return null;
       const roster = party.roster || [], a = abs(), j = party.journey;
       return {
-        title: (amLeader() ? 'Your' : leaderName() + "'s") + ' party', leader: amLeader(),
+        partyId, title: (amLeader() ? 'Your' : leaderName() + "'s") + ' party', leader: amLeader(),
         date: a != null ? P().dateText(a) + ' · ' + P().partOfDay(a) : '',
         members: roster.map(id => { const c = cards[id] || {}; return { name: c.name || 'Someone', cls: clsText(c.cls, c.level), hp: c.hp, hpMax: c.hpMax, lead: id === leaderId() }; }),
         followers: P().followerRows(cards, roster).map(r => ({ name: r.name, count: r.count, role: r.type === 'henchman' ? r.role : r.roleLine })),

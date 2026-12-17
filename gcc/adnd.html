@@ -1049,21 +1049,7 @@ function renderInventory(){
     return false;
   }
   // Check if an item is effectively not carried (itself or any ancestor)
-  function isNotCarried(idx){
-    if(arr[idx]._nocarry)return true;
-    const myDepth=+(arr[idx]._depth||0);
-    if(myDepth===0)return false;
-    let checkDepth=myDepth;
-    for(let j=idx-1;j>=0;j--){
-      const pd=+(arr[j]._depth||0);
-      if(pd<checkDepth){
-        if(arr[j]._nocarry)return true;
-        checkDepth=pd;
-        if(pd===0)return false;
-      }
-    }
-    return false;
-  }
+  const isNotCarried=idx=>offPerson(arr,idx);
   // Get the block of indices for a container (itself + all children)
   function getBlock(idx){
     const d=+(arr[idx]._depth||0);
@@ -1084,7 +1070,6 @@ function renderInventory(){
     tr.draggable=false;
     const indent=depth*12;
     const toggleBtn=isCont?'<span class="inv-toggle" data-idx="'+i+'">'+(row._collapsed?'▶':'▼')+'</span>':'';
-    const carriedCk=row._nocarry?'':'checked';
     let html='';
     html+='<td class="inv-grip" draggable="true" data-idx="'+i+'" title="Drag to move">⠿</td>';
     html+='<td><div style="display:flex;align-items:center;padding-left:'+indent+'px">'+toggleBtn+'<input value="'+(row.name||'')+'" data-idx="'+i+'" data-lf="name" style="flex:1;min-width:0'+(isCont?';font-weight:700':'')+'"></div></td>';
@@ -1092,7 +1077,7 @@ function renderInventory(){
     html+='<td><input value="'+(row.qty||'')+'" data-idx="'+i+'" data-lf="qty" style="text-align:center"></td>';
     html+='<td><input value="'+(row.weight||'')+'" data-idx="'+i+'" data-lf="weight" style="text-align:center"></td>';
     html+='<td><input value="'+(row.notes||'')+'" data-idx="'+i+'" data-lf="notes"></td>';
-    html+='<td style="text-align:center"><div class="inv-carry'+(row._nocarry?'':' checked')+'" data-carryidx="'+i+'" title="Carried on person">'+(row._nocarry?'':'✓')+'</div></td>';
+    html+='<td style="text-align:center"><div class="inv-carry'+(nocarry?'':' checked')+'" data-carryidx="'+i+'" title="Carried on person">'+(nocarry?'':'✓')+'</div></td>';
     html+='<td style="text-align:center"><button class="del-btn" data-idx="'+i+'">×</button></td>';
     tr.innerHTML=html;
     tb.appendChild(tr);
@@ -1106,6 +1091,9 @@ function renderInventory(){
   tb.querySelectorAll('[data-carryidx]').forEach(el=>{
     el.addEventListener('click',()=>{
       const idx=+el.dataset.carryidx;
+      if(arr[idx].away||(!arr[idx]._nocarry&&offPerson(arr,idx))){
+        MPDialog.alert('Carried gear','Move the item or its container back to your character in the Gear tab first.');return;
+      }
       arr[idx]._nocarry=!arr[idx]._nocarry;
       renderInventory();calcWeight();autosave();
     });
@@ -1706,25 +1694,28 @@ function _sbGetSpellPool(types){
   document.getElementById('btn-exchange').addEventListener('click',open);
 })();
 
+// Game items use explicit container IDs. Older sheets use adjacent indented rows.
+function offPerson(items,idx){
+  const seen=new Set();
+  while(idx>=0 && !seen.has(idx)){
+    seen.add(idx);
+    const r=items[idx];
+    if(r.away||r._nocarry)return true;
+    if(r.in!=null && r.in!==''){
+      idx=items.findIndex(x=>x._id!=null&&String(x._id)===String(r.in));
+    }else{
+      const depth=+r._depth||0;
+      if(!depth)break;
+      while(--idx>=0 && (+items[idx]._depth||0)>=depth){}
+    }
+  }
+  return false;
+}
 function calcWeight(){
   // 1e AD&D uses coins (cn) as weight unit: 10 cn = 1 lb
   // Item weights are stored in cn; skip not-carried items
   const items=CHAR.items||[];let itemCn=0;
-  function isEffectivelyNoCarry(idx){
-    if(items[idx]._nocarry)return true;
-    const myDepth=+(items[idx]._depth||0);
-    if(myDepth===0)return false;
-    let checkDepth=myDepth;
-    for(let j=idx-1;j>=0;j--){
-      const pd=+(items[j]._depth||0);
-      if(pd<checkDepth){
-        if(items[j]._nocarry)return true;
-        checkDepth=pd;
-        if(pd===0)return false;
-      }
-    }
-    return false;
-  }
+  const isEffectivelyNoCarry=idx=>offPerson(items,idx);
   items.forEach((it,i)=>{
     if(isEffectivelyNoCarry(i))return;
     itemCn+=((parseFloat(it.weight)||0))*(parseInt(it.qty)||1);

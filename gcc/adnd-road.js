@@ -258,6 +258,7 @@
         P.dist = { roll, close, yd: roll * 10, squares: roll * 10 * 3 / 5 };
       }
       P.started = true;
+      if(Number.isFinite(P.atAbs)&&P.atAbs>absMin(getClock(c)))sj(clockKey(c),fromAbs(P.atAbs));
       P.startAbs = absMin(getClock(c));
       ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + c._id));
       store(P);
@@ -442,7 +443,7 @@
     if (!outcome && !after && P && P.done) { leaveCard(P.done); return; }
     const out = outcome || (P && P.done) || 'won';
     const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
-    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, camped: !!(P && P.camped), rootId:P?.rootId, encounterId:P?.encounterId, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, clocked:!!P?.clock, camped: !!(P && P.camped), rootId:P?.rootId, encounterId:P?.encounterId, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
     saveChar(CUR);
     location.href = (P && P.returnUrl) || 'greyhawk-map.html';
   }
@@ -451,7 +452,19 @@
   const MOMENTS = [[540, 'am', 'day'], [900, 'pm', 'day'], [1380, 'night', 'night']];
   function campCheck(m) {
     const P = window.ROAD && window.ROAD.P, C = P && P.camp;
-    if (!P || !C || SC !== 'road' || !(m > 0)) return false;
+    if (!P || SC !== 'road' || !(m > 0)) return false;
+    if(P.clock && !C){
+      const now=absMin(getClock(CUR));
+      P.camped=true;
+      for(const ev of GHClock.between(now,now+m,P.clock.mode)){
+        const r=GHClock.check(P.clock,ev,P.clock.ctx,'rest');
+        if(!r?.occurred||!r.mmStats||!r.monster)continue;
+        const hit={...GHClock.payload(r),clock:P.clock,terrain:P.terrain,hex:P.hex,place:P.place,hasRoad:P.hasRoad,slot:ev.slot,atAbs:ev.abs};
+        disturb(P,hit,ev.abs,now);return true;
+      }
+      store(P);return false;
+    }
+    if(!C)return false; // Legacy pre-rolled saves only.
     const now = absMin(getClock(CUR)), end = now + m, day0 = Math.floor((P.startAbs != null ? P.startAbs : now) / 1440);
     P.camped = true;
     for (let day = Math.floor(now / 1440); day * 1440 <= end; day++) for (const [min, half, kind] of MOMENTS) {
@@ -466,7 +479,7 @@
   function disturb(P, hit, t, now) {
     addMinutes(CUR, t - now);
     const next = Object.assign({}, hit, { rootId:P.rootId, stagedAt: hit.stagedAt || Date.now(), returnUrl: P.returnUrl, inCamp: true, camped: true, spent: Math.max(0, Math.round(+P.spent || 0)),
-      camp: { day: P.camp.day, night: P.camp.night, di: P.camp.di, ni: P.camp.ni, skip: [] } });
+      camp: P.camp && { day: P.camp.day, night: P.camp.night, di: P.camp.di, ni: P.camp.ni, skip: [] } });
     try { localStorage.setItem(KEY, JSON.stringify(next)); ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + CUR._id)); } catch (e) {}
     saveChar(CUR); closeWin();
     nar('Your rest is broken: something is coming on the camp.');

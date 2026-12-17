@@ -23,7 +23,7 @@
   const rowW = r => (parseFloat(r.weight) || 0) * (parseInt(r.qty) || 1);
   const isMagic = r => !!r && +r.cap > 0 && r.fixW != null && r.fixW !== '' && !r.treasure;
   const kids = (c, id) => (c.items || []).filter(x => x.in === id);
-  const under = (c, id) => kids(c, id).reduce((s, k) => s + rowW(k) + under(c, k._id), 0);
+  const under = (c,id) => !id ? 0 : kids(c,id).filter(k=>!k.away&&!k._nocarry).reduce((s,k)=>s+fullW(c,k),0);
   const fullW = (c, r) => isMagic(r) ? (+r.fixW || 0) * 10 : rowW(r) + under(c, r._id);
   const held = (c, id) => (c.items || []).filter(r => r.away && r.away.hold === id);
   const holdW = (c, id) => held(c, id).reduce((s, r) => s + fullW(c, r), 0);
@@ -46,7 +46,7 @@
       if (m.dead) return; const hch = m.kind === 'henchman' && m.ch; let cap = 0;
       if (m.kind === 'porter') { cap = (r9 && r9.STANDARD.porter.carry) || 500; if (m.abil) { try { cap = K().evaluateEncumbrance(0, +m.abil.str || 10, 0).thresholds.normal; } catch (e) {} } }
       else if (hch) { let th = null; try { th = K().evaluateEncumbrance(0, +m.ch.str || 10, +m.ch.strPct || 0).thresholds; } catch (e) {}
-        const own = (m.ch.items || []).reduce((s, i) => s + rowW(i), 0); cap = Math.max(0, (th ? th.maximum : 1550) - Math.round(own)); }
+        const own = (m.ch.items || []).filter(i=>!i.in&&!i.away&&!i._nocarry).reduce((s,i)=>s+fullW(m.ch,i),0); cap = Math.max(0, (th ? th.maximum : 1550) - Math.round(own)); }
       const role = hch ? 'henchman' : m.kind === 'soldier' ? ((r9 && r9.SOLDIERS[m.type] || {}).name || 'Soldier').toLowerCase() : m.kind;
       L.push({ id: String(m.id), kind: 'member', name: m.name, role, cap, easy: cap, m,
         hp: hch ? +(m.ch.hpCurrent !== '' && m.ch.hpCurrent != null ? m.ch.hpCurrent : m.ch.hpMax) : +(m.hp != null ? m.hp : m.hpMax), max: hch ? +m.ch.hpMax : +m.hpMax });
@@ -126,8 +126,8 @@
   }
   function gearHtml(c, o) {
     const m = o.m, she = o.kind !== 'mount' && m.sex === 'female', none = t => '<div style="font-size:14px;color:#a8977a;padding:4px 0">' + t + '</div>';
-    if (o.kind === 'pc') { const top = (c.items || []).filter(r => r && r.name && !r.in), mine = top.filter(r => !r.away), co = company(c).filter(x => x.kind !== 'pc' && held(c, x.id).length), inn = top.filter(r => r.away && !r.away.hold);
-      return '<div class="sec">On you</div>' + (tree(c, mine) || none('Nothing.')) + co.map(x => '<div class="sec">With ' + esc(x.kind === 'mount' ? x.name : first(x.name)) + '</div>' + tree(c, held(c, x.id))).join('') + (inn.length ? '<div class="sec">Not carried</div>' + inn.map(r => item(r, r.away.name, 0)).join('') : ''); }
+    if (o.kind === 'pc') { const top = (c.items || []).filter(r => r && r.name && !r.in), mine = top.filter(r => !r.away&&!r._nocarry), co = company(c).filter(x => x.kind !== 'pc' && held(c, x.id).length), inn = top.filter(r => (r.away && !r.away.hold)||(!r.away&&r._nocarry));
+      return '<div class="sec">On you</div>' + (tree(c, mine) || none('Nothing.')) + co.map(x => '<div class="sec">With ' + esc(x.kind === 'mount' ? x.name : first(x.name)) + '</div>' + tree(c, held(c, x.id))).join('') + (inn.length ? '<div class="sec">Not carried</div>' + inn.map(r => item(r, r.away?.name, 0)).join('') : ''); }
     const rows = held(c, o.id); let own = '';
     if (o.kind === 'member') { if (m.kind === 'henchman' && m.ch) own = (m.ch.items || []).filter(i => i && i.name).map(i => item(i, '', 0)).join('');
       else { const r9 = R9(), S = r9 ? (m.kind === 'soldier' ? r9.SOLDIERS[m.type] : r9.STANDARD[m.kind]) || {} : {}, mel = m.melee || S.melee || S.weapon; own = [mel, S.ranged].filter(Boolean).map(w => item({ name: w.name, qty: 1 }, '', 0)).join(''); } }

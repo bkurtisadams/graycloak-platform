@@ -1031,7 +1031,8 @@
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
-<script src="gcc-encounters.js?v=1891"></script>
+<script src="gcc-encounters.js?v=1894"></script>
+<script src="gcc-wilderness-clock.js?v=1894"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -3332,6 +3333,7 @@ function drawSubhexDest(){
     ${facts}${window.GHKnowledge?.facts(subhexDest)||""}<div class="rc-facts"><span>${rt.miles} mi</span><span>${spanText(plan.arrival-plan.departure)}</span><span>${plan.eta}</span></div>
     <div>${rcEsc(way)}</div>
     <label><input type="checkbox" data-follow-roads ${preferRoads?'checked':''}> Follow roads${unknown?'':' · '+roadMiles+' of '+rt.miles+' mi'}</label>`
+    + (canLead && activePcId()? `<label><input type="checkbox" data-dmg-clock ${clockConfig().mode==='dmg'?'checked':''}> DMG terrain checks · otherwise OSRIC</label>`:'')
     + GHWild.preview(plan)
     + (more ? `<label><input type="checkbox" data-continuous ${continuous?'checked':''}> Continue to destination</label>` : '')
     + (nights ? `<div>${plan.camps[0]===0?'Camp before departure · ':''}${nights} night${nights===1?'':'s'} in camp</div>` : '')
@@ -3342,6 +3344,8 @@ function drawSubhexDest(){
     + `<button type="button" class="rc-go" ${canLead?'':'disabled'}>${canLead?(facts?'Travel Here':'Begin Journey'):'Waiting for party leader'}</button><button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   nearbySites(card,subhexDest);
+  const rules=card.querySelector('[data-dmg-clock]');
+  if(rules)rules.onchange=()=>localStorage.setItem(clockConfig().key+'-rules',rules.checked?'dmg':'osric');
   card.querySelector('[data-follow-roads]').onchange=e=>{
     const sd=subhexDest, prefer=e.target.checked;
     const rt=walkingRoute(partySub(),sd,sd.via,partyMoveRate(),prefer);
@@ -3845,7 +3849,8 @@ function partySubStage(){
 }
 // How far the party gets by nightfall from where it stands, outlined on the subhex map.
 function partyMoveRate(){
-  const m = Number(window.GH_PARTY_MOVE) || (state.journey && state.journey.profile && Number(state.journey.profile.partyMove)) || 12;
+  const solo=!window.GHPartyHUD?.inParty?.() && window.GCC_ACTIVE_PC?._footPace;
+  const m = Number(window.GH_PARTY_MOVE) || (solo>0?solo:null) || (state.journey && state.journey.profile && Number(state.journey.profile.partyMove)) || 12;
   return m > 0 ? m : 12;
 }
 // v1.26.0: the day's-march rings are gone from play. A GM can tick View › Today's reach for one line showing how far
@@ -6168,13 +6173,13 @@ function buildSubTimeline(j){
   return tl;
 }
 // Where the party stands at this point of a subhex journey; moves the token, the 30-mile position and the fog with it.
-function moveSubDuringJourney(j, offset, finish=false){
+function moveSubDuringJourney(j, offset, finish=false, at=null){
   const SD = window.GCCSubhexData, cells = j.sub.cells, T = j.sub.T, t = subMarchAt(j, offset);
   let i = j.sub.i || 0;
   if (finish) i=cells.length-1;
-  else if (j.sub.times){
-    const now=walkClock(j);
-    while (i+1<cells.length && j.sub.times[i+1]<=now) i++;
+  else if (j.sub.times || j.sub.arrivals){
+    const now=at??walkClock(j), times=j.sub.times||j.sub.arrivals;
+    while (i+1<cells.length && times[i+1]<=now) i++;
   } else while (i+1<cells.length && T[i+1]<=t+1e-9) i++;
   const c = cells[i], o = SD.ownerOf(c.Q, c.R), was = Number.isFinite(j.sub.i) ? j.sub.i : 0;
   if (o.col !== state.partyCol || o.row !== state.partyRow) movePartyDuringJourney(o.col, o.row, c);
@@ -6229,6 +6234,9 @@ function startSubJourney(Q, R, o){
   if (state.journey && (state.journey.status === 'active' || state.journey.status === 'paused')){ showToast('The party is already on the road.'); return false; }
   const T = subhexTravel(), SD = window.GCCSubhexData, p = partySub();
   if (!T || !SD || !p) return false;
+  if(!o.move&&!window.GHPartyHUD?.inParty?.()&&window.GCC_ACTIVE_PC?._footPace===0){
+    showToast('Overloaded. Move gear to a mount or lighten your pack first.');return false;
+  }
   const move = o.move > 0 ? o.move : partyMoveRate();
   // Stops the player picked: from the card just now, else the ones a journey in progress still has to reach.
   const gl = partyGoal(), same = w => w && w.Q === Q && w.R === R;
@@ -6266,7 +6274,7 @@ function startSubJourney(Q, R, o){
     lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
     planMode: 'straight', startDate: date, startTimeOfDay: tod, estDays: rt.days, estChecks: 0, impassable: false, impassableReason: null,
     sub: { from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, preferRoads,
-      ...(full ? {times:plan.times,departure:plan.departure,camps:plan.camps,via} : {}),
+      departure:plan.departure, ...(full ? {times:plan.times,camps:plan.camps,via} : {arrivals:plan.times.slice(0,i+1)}),
       periodKey: full ? null : marchDate.year + '-' + marchDate.monthIdx + '-' + marchDate.day + '-' + half,
       cells: rt.cells.map(c => ({ Q: c.Q, R: c.R, t: c.t, road: !!c.road })), T: rt.T.slice(), crossings: rt.crossings.map(x => ({ i: x.i, how: x.how })) },
   };
@@ -6327,10 +6335,11 @@ function renderTrek(){
   const meter=bar.querySelector('progress');
   meter.max=sub.miles||1; meter.value=miles;
   const end=sub.endAbs%1440;
-  const daysLeft=sub.times ? Math.floor(sub.endAbs/1440)-Math.floor(sub.departure/1440)-j.currentDay : Number(camp);
+  const daysLeft=(sub.times||sub.arrivals) ? Math.floor(sub.endAbs/1440)-Math.floor(sub.departure/1440)-j.currentDay : Number(camp);
   const when=daysLeft>1?'in '+daysLeft+' days ':daysLeft===1?'tomorrow ':'';
   const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0'):'';
   bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
+  if(encounter && j.handoffError)bar.querySelector('small').textContent=j.handoffError;
   const action=document.getElementById('trek-action');
   action.textContent=j.pauseReason==='bearings'?'Regroup':encounter?(activePcId()?(j.pendingEncounter?.mmStats?'Enter encounter':'Continue'):'Review'):paused?'Resume':'Pause';
   action.hidden=document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader;
@@ -6351,12 +6360,61 @@ function scheduleTick(){
   const j=state.journey;
   journeyTimer=setTimeout(()=>{ if (j===state.journey) tickJourney(); },j.sub ? 900 : JOURNEY_TICK_MS);
 }
+function clockConfig(){
+  const party=window.GHPartyHUD?.cardInfo()?.partyId;
+  const key=ADNDWhere.scoped('gh-checks',party?'party-'+party:activePcId());
+  return {key,mode:localStorage.getItem(key+'-rules')==='dmg'?'dmg':'osric'};
+}
+function groundCheck(config,event,g,activity){
+  const d=ghDateFromAbs(event.abs).date;
+  if(event.half && encPeriodDone(encPeriodOf(d,event.slot)))return null;
+  const ctx=encounterContextAt(g,event.slot);
+  ctx.onRoad=!!g.cell?.road;
+  return GHClock.check(config,event,ctx,activity);
+}
+// Stop on the cell occupied at each check, including checks before the last step.
+function tickWalk(j){
+  const s=j.sub, config=j.clockConfig ||= clockConfig();
+  const day=Math.floor(s.departure/1440)+j.currentDay;
+  const end=Math.min(s.endAbs,Math.max(s.departure,day*1440+WALK_MARKS[j.currentSlotIdx]));
+  const start=j.cursor??s.departure;
+  for(const ev of GHClock.between(start,end,config.mode)){
+    const entry=moveSubDuringJourney(j,journeyElapsed(j),false,ev.abs);
+    const d=ghDateFromAbs(ev.abs).date;
+    const camp=ev.abs%1440<480||ev.abs%1440>=1200;
+    if(ev.slot==='night')GHWild.camp(d,j);
+    const result=groundCheck(config,ev,{...entry.hex,cell:entry.cell},camp?'camp':'march');
+    j.cursor=ev.abs;
+    if(!result)continue;
+    const roll=typeof result.occurs==='object'?result.occurs:result;
+    const log={day:j.currentDay,date:d,slotIdx:j.currentSlotIdx,slot:ev.slot,abs:ev.abs,hex:entry.hex,terrain:entry.terrain,
+      occurred:!!result.occurred,rolled:true,check:roll.die?{die:roll.die,roll:roll.roll,target:roll.successOn}:null,encounter:result.occurred?result:null};
+    j.log.push(log);
+    if(log.check && document.body.classList.contains('phud'))window.GHPartyHUD?.recordTravel?.(travelCheckText(log));
+    if(!result.occurred)continue;
+    GHWild.site(entry.cell,d,result.monster?.name||result.monster||'Encounter',j);
+    if(!result.mmStats){showToast('You pass '+(result.monster?.name||result.monster||'travellers')+'.');continue;}
+    j.status='paused';j.pauseReason='encounter';j.pendingEncounter=result;
+    pushPcClock(j);
+    return openJourneyEncounter(j);
+  }
+  j.cursor=Math.max(start,end);
+  if(end>=s.endAbs)return arriveJourney();
+  moveSubDuringJourney(j,journeyElapsed(j),false,end);
+  advanceJourneySlot();saveActiveJourney();scheduleTick();
+}
 function tickJourney(){
   const j = state.journey;
   if (!j || j.status !== 'active') return;
   const tl = j.timeline;
   const offset = journeyElapsed(j);
   if(j.sub && GHWild.navigate(j)){ saveActiveJourney(); renderJourneyLog(); return; }
+  if(activePcId() && (j.sub?.times||j.sub?.arrivals)){
+    try{return tickWalk(j);}catch(e){
+      console.error('Wilderness clock',e);j.status='paused';j.pauseReason='clock';
+      renderTrek();showToast('Travel paused. Could not process the wilderness check.');return;
+    }
+  }
   // Arrived?
   if (offset >= tl[tl.length - 1].endDay){
     arriveJourney();
@@ -6562,7 +6620,9 @@ function advanceJourneySlot(){
 // Both the automatic handoff and a restored journey use the original encounter.
 function openJourneyEncounter(j){
   const pending=j.pendingEncounter;
+  delete j.handoffError;
   const fail=message=>{
+    j.handoffError=message;
     const label=document.querySelector('#trek small');
     if(label){ label.textContent=message; label.title=message; }
     showToast(message);
@@ -6597,7 +6657,7 @@ function continueJourney(){
   if (j.pauseReason === 'river-crossing'){ abortJourney(); return; }
   // Encounter (or reload) consumed this slot — advance past it before
   // resuming so the same slot doesn't re-roll.
-  if (j.pauseReason === 'encounter') advanceJourneySlot();
+  if (j.pauseReason === 'encounter' && j.cursor==null) advanceJourneySlot();
   j.pauseReason = null;
   j.pendingEncounter = null;
   j.status = 'active';
@@ -6628,6 +6688,10 @@ function partyGround(){
 }
 function encounterContextAt(g, slot){
   const ctx = GCCEncounters.contextFor(g.col, g.row, g.cell ? g.cell.t : undefined);
+  if(g.cell && ctx.settlement){
+    const town=defaultPartySub(g.col,g.row);
+    if(town && (town.Q!==g.cell.Q||town.R!==g.cell.R))ctx.settlement=null;
+  }
   ctx.timeOfDay = slot;
   if (ctx.population === 'uninhabited' && (g.cell ? g.cell.road : typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(g.col, g.row).length)){ ctx.population = 'patrolled'; ctx.popTierSource = 'road'; }
   return ctx;
@@ -6637,60 +6701,38 @@ function encounterContextAt(g, slot){
 const CAMP_MOMENTS = [[540, 'morning', 'am'], [900, 'noon', 'pm'], [1380, 'night', 'night']];
 // A camp on the map (the party bar's Make camp): roll each check that falls between two clock times and has not been
 // made for its half day. Returns the first encounter the game can stage, with its time, or null.
-function campChecks(absFrom, absTo){
-  if (typeof GCCEncounters === 'undefined' || !Number.isFinite(absFrom) || !(absTo > absFrom)) return null;
-  const g = partyGround();
-  for (let day = Math.floor(absFrom / 1440); day * 1440 <= absTo; day++) for (const [min, slot, half] of CAMP_MOMENTS){
-    const t = day * 1440 + min; if (t <= absFrom || t > absTo) continue;
-    const d = ghDateFromAbs(t).date, key = d.year + '-' + d.monthIdx + '-' + d.day + '-' + half;
-    if(slot==='night') GHWild.camp(d);
-    if (encPeriodDone(key)) continue;
-    encPeriodMark(key);
-    const r = GCCEncounters.check(encounterContextAt(g, slot),{play:true,onRoad:!!g.cell?.road});
-    if (r && r.occurred && r.monster && r.mmStats){
-      GHWild.site(g.cell,d,r.monster.name || String(r.monster));
-      return { abs: t, slot, result: r, ground: g };
+function campChecks(absFrom,absTo,activity='camp'){
+  const g=partyGround(),config=clockConfig();
+  for(const ev of GHClock.between(absFrom,absTo,config.mode)){
+    const d=ghDateFromAbs(ev.abs).date;
+    if(ev.slot==='night') GHWild.camp(d);
+    const r=groundCheck(config,ev,g,activity);
+    if(r?.occurred && r.monster && r.mmStats){
+      GHWild.site(g.cell,d,r.monster.name||String(r.monster));
+      return {abs:ev.abs,slot:ev.slot,result:r,ground:g};
     }
   }
   return null;
 }
-// For a camp made where a road encounter was (the game's Rest window, which has no tables of its own): the checks for
-// the coming days rolled ahead, by day and by night, each either nothing or an encounter ready to stage.
-function campRolls(g, days){
-  const one = slot => { const r = GCCEncounters.check(encounterContextAt(g, slot),{play:true,onRoad:!!g.cell?.road}); return r && r.occurred && r.monster && r.mmStats ? roadPayload(r, g.col, g.row, g.cell, slot) : null; };
-  const out = { day: [], night: [], di: 0, ni: 0, skip: [] };
-  for (let i = 0; i < days * 2; i++) out.day.push(one('morning'));
-  for (let i = 0; i < days; i++) out.night.push(one('night'));
-  return out;
-}
-function roadPayload(result, col, row, sc, slotKey){
+function roadPayload(result,col,row,sc,slotKey){
   const hasRoad = sc ? !!sc.road : typeof GCCPaths !== 'undefined' && GCCPaths.roadsAt(col, row).length > 0;
   const area = nearestAreaName(col, row);
   const lm = typeof GCCLandmarks !== 'undefined' ? GCCLandmarks.getByHex(col, row) : null;
   const place = lm ? 'Near ' + lm.name : hasRoad ? 'The road' + (area ? ' · ' + area : '') : (area || 'The wilds');
-  const mm = result.mmStats || {};
   return {
-    encounterId:result.encounterId, countRule:result.countRule, lair:result.lair,
-    surprise:result.surprise, distance:result.distance, reaction:result.reaction,
-    stagedAt: Date.now(), monster: result.monster, osricId: result.osricId || null, number: result.numberRolled || null, numberSource: result.numberSource || null, numberFormula: result.numberFormula || null,
-    mm: { name: mm.name, armorClass: mm.armorClass, hitDice: mm.hitDice, attacks: mm.attacks, damage: mm.damage, move: mm.move, size: mm.size,
-          intelligence: mm.intelligence, lairProbability: mm.lairProbability, numberAppearing: mm.numberAppearing },
+    ...GHClock.payload(result),
     terrain: sc ? sc.t : getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
     returnUrl: ADNDWhere.link('greyhawk-map.html'),
   };
 }
-// Send the player to the game for an encounter. The payload carries the camp's coming checks (campRolls) and which of
-// today's have been made, so a rest taken there is checked as a camp anywhere is.
-function stageRoadEncounter(result, col, row, sc, slotKey, inCamp){
-  const payload = roadPayload(result, col, row, sc, slotKey);
+function stageRoadEncounter(result,col,row,sc,slotKey,inCamp,atAbs){
+  const payload=roadPayload(result,col,row,sc,slotKey);
   if(inCamp)payload.inCamp=true;
   else payload.rootId=payload.encounterId;
-  try {
-    const abs = pcClockAbs(), d = Number.isFinite(abs) ? ghDateFromAbs(abs).date : null;
-    payload.camp = campRolls({ col, row, cell: sc }, 30);
-    if (d) payload.camp.skip = ['am', 'pm', 'night'].filter(h => encPeriodDone(d.year + '-' + d.monthIdx + '-' + d.day + '-' + h));
-
-  } catch (e) {}
+  const ctx=encounterContextAt({col,row,cell:sc},slotKey);
+  ctx.onRoad=payload.hasRoad;ctx.nearWater=GCCEncounters.hexHasWater(col,row);
+  payload.clock={...(!inCamp&&state.journey?.clockConfig||clockConfig()),ctx};
+  payload.atAbs=inCamp?(atAbs??pcClockAbs()):state.journey?.cursor;
   try {
     localStorage.setItem(ADNDWhere.scoped('gcc-road-encounter'), JSON.stringify(payload));
   } catch (e) {
@@ -6722,7 +6764,7 @@ window.addEventListener('load', function(){
     }
     if(onWay)j0.pendingEncounter=null;
     // A rest taken there made the camp's checks for those half days (adnd-road.js): do not roll them again on the march.
-    if (r.camped){ const a = pcClockAbs(); if (Number.isFinite(a)){ const d = ghDateFromAbs(a).date, m = a % 1440; CAMP_MOMENTS.forEach(([min, , half]) => { if (m >= min) encPeriodMark(d.year + '-' + d.monthIdx + '-' + d.day + '-' + half); }); } }
+    if (r.camped && !r.clocked){ const a = pcClockAbs(); if (Number.isFinite(a)){ const d = ghDateFromAbs(a).date, m = a % 1440; CAMP_MOMENTS.forEach(([min, , half]) => { if (m >= min) encPeriodMark(d.year + '-' + d.monthIdx + '-' + d.day + '-' + half); }); } }
     // An encounter that came to a camp, with no journey under way: only a fall moves the party.
     if (!onWay){
       if (r.outcome === 'fell'){
@@ -6744,10 +6786,20 @@ window.addEventListener('load', function(){
       showToast(said);
       return;
     }
-    // Time spent where the fight was (the fight, a camp) moves the journey's clock on, a time-of-day slot per 4 hours.
-    const slots = Math.floor((+r.minutes || 0) / 240);
-    for (let i = 0; i < slots; i++) advanceJourneySlot();
-    if (slots) saveActiveJourney();
+    // Resume at the exact minute. Keep the part of the current crossing already walked.
+    const spent=Math.max(0,Math.round(+r.minutes||0));
+    if(j.cursor!=null && spent){
+      GHClock.delay(j,spent);
+      const s=j.sub;
+      j.currentDay=Math.floor(j.cursor/1440)-Math.floor(s.departure/1440);
+      j.currentDate=ghDateFromAbs(j.cursor).date;
+      j.currentSlotIdx=WALK_MARKS.findIndex(m=>m>=j.cursor%1440);
+      j.currentTimeOfDay=TIME_SLOTS[j.currentSlotIdx];
+    }else if(j.cursor==null){
+      j.delayMinutes=(j.delayMinutes||0)+spent;
+      while(j.delayMinutes>=240){advanceJourneySlot();j.delayMinutes-=240;}
+    }
+    saveActiveJourney();
     if (r.after === 'stop'){ abortJourney(); refreshJourneyOverlay(); showToast('You stop the journey here. Plan a new route when you are ready.'); return; }
     if (r.after === 'back'){ turnBackJourney(); return; }
     showToast(said);
@@ -8254,11 +8306,11 @@ window.addEventListener('load',init);
 })();
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-party.js?v=11e5935e"></script>
-<script src="adnd-party-hud.js?v=1890"></script>
+<script src="adnd-party.js?v=1894"></script>
+<script src="adnd-party-hud.js?v=1894"></script>
 <script src="adnd-equipment.js?v=860bf9ad"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
-<script src="adnd-company-panel.js?v=1875"></script>
+<script src="adnd-company-panel.js?v=1894"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
@@ -8373,8 +8425,8 @@ window.GHMapHost = {
   refreshPartyCard: () => { if (partyCardOn) drawSubhexDest(); },
   showLog: () => { if (state.journey) showJourneyLog(); },
   // A camp's encounter checks between two clock times (OSRIC GMG 2.4.1.3); stageCamp sends the player to the one found.
-  campChecks: (absFrom, absTo) => campChecks(absFrom, absTo),
-  stageCamp: hit => !!(hit && window.GCC_ACTIVE_PC && stageRoadEncounter(hit.result, hit.ground.col, hit.ground.row, hit.ground.cell, hit.slot, true)),
+  campChecks: (absFrom, absTo, activity) => campChecks(absFrom, absTo,activity),
+  stageCamp: hit => !!(hit && activePcId() && stageRoadEncounter(hit.result, hit.ground.col, hit.ground.row, hit.ground.cell, hit.slot, true,hit.abs)),
   // The journey as the party document keeps it.
   // The journey this page last ended (arrived or halted), for a party record that missed the ending.
   lastJourney: () => { try { const j = JSON.parse(localStorage.getItem(journeyKey('gh-journey-last')) || 'null'); return j && j.destination ? GHMapHost.journey(j) : null; } catch (e) { return null; } },
@@ -8398,6 +8450,7 @@ window.GHMapHost = {
       }
       if (Number.isFinite(j.sub?.endAbs)) {
         if (j.status==='arrived') out.abs=j.sub.endAbs;
+        else if (Number.isFinite(j.cursor)) out.abs=j.cursor;
         else if (j.sub.times) out.abs=Math.min(walkClock(j),j.sub.endAbs);
         else if (Number.isFinite(out.abs)) out.abs=Math.min(out.abs,j.sub.endAbs);
       }
@@ -8408,7 +8461,7 @@ window.GHMapHost = {
 };
 GHPartyHUD.init(GHMapHost);
 </script>
-<script src="gcc-discoveries.js?v=1890"></script>
+<script src="gcc-discoveries.js?v=1894"></script>
 <script src="gcc-knowledge.js?v=1890"></script>
 </body>
 </html>

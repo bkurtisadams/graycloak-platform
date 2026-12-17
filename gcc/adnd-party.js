@@ -424,7 +424,8 @@ const ADNDParty = (function(){
     if (change.journey !== undefined) next.journey = change.journey;
     if (change.plan !== undefined) next.plan = change.plan;
     if (change.rested !== undefined) next.rested = Number(change.rested);
-    if (change.clockAbs !== undefined) next.clock = { abs: Number(change.clockAbs) };
+    if (change.clockAbs !== undefined) next['clock.abs'] = Number(change.clockAbs);
+    if (change.checks !== undefined) next['clock.checks'] = change.checks;
     if (Object.keys(next).length) await pRef.update(next);
   }
 

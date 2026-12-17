@@ -408,7 +408,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="adnd-where.js?v=1888"></script>
-<script src="adnd-road.js?v=189101"></script>
+<script src="gcc-encounter-data.js?v=1891"></script>
+<script src="osric-wilderness.js?v=5dd79452"></script>
+<script src="gcc-encounters.js?v=1894"></script>
+<script src="gcc-wilderness-clock.js?v=1894"></script>
+<script src="adnd-road.js?v=1894"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -416,7 +420,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-dungeon.js?v=0afab9dd"></script>
 <script src="adnd-dungeon.js?v=ae8e069a"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
-<script src="adnd-party.js?v=79d6a918"></script>
+<script src="adnd-party.js?v=1894"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
@@ -955,7 +959,7 @@ function addToCampaign(id){
 }
 function saveChar(c){
   if(c&&c._items&&window.deriveGear)deriveGear(c);
-  if(c===CUR&&RET){try{c._load=Math.round(loadInfo().w);}catch(e){}}   // what you carry, for the world map's company panel
+  if(c===CUR&&RET){try{c._load=Math.round(loadInfo().w);c._footPace=moveRate();}catch(e){}}   // what you carry, for the world map's company panel
   c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
   if(i>=0)list[i]=c;else list.push(c);
@@ -1918,6 +1922,7 @@ function leaveTown(p){
 }
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
 function toWorldMap(site,text){
+  saveChar(CUR);
   endPrepare();cancelAnimationFrame(walking);path=[];
   if(SC==='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
   nar(text);
@@ -3791,7 +3796,7 @@ function bodyLb(m){
   const v=d(6);if(v===1)w-=d(20);else if(v===6)w+=d(20);      // OSRIC: on a 1 subtract 1d20 lb, on a 6 add 1d20 lb
   m.bodyLb=w;if(m.kind==='henchman'&&m.ch)m.ch.weight=w;saveRet();return w;
 }
-function gearLb(m){return m.kind==='henchman'&&m.ch?(m.ch.items||[]).reduce((s,i)=>s+(parseFloat(i.weight)||0)*(parseInt(i.qty)||1),0)/10:0;}
+function gearLb(m){return m.kind==='henchman'&&m.ch?(m.ch.items||[]).reduce((s,i)=>s+(i._nocarry||offLoad(m.ch,i)?0:isMagicCont(i)?(+i.fixW||0)*10:rowW(i)),0)/10:0;}
 const walks=m=>!(m.fallen||m.carried||m.stay);
 const packLb=m=>gearLb(m)+holdW(String(m.id))/10;
 function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+packLb(m))*10,0);}   // coins
@@ -5028,7 +5033,7 @@ function rowById(c,id){return (c.items||[]).find(x=>x._id===id)||null;}
 // left somewhere (away), itself or whatever it is packed in
 function awayOf(c,r){for(let x=r,n=0;x&&n<8;n++){if(x.away)return x.away;x=x.in?rowById(c,x.in):null;}return null;}
 // weighs nothing on the character: left behind, or inside a magic container
-function offLoad(c,r){if(awayOf(c,r))return true;for(let x=r.in?rowById(c,r.in):null,n=0;x&&n<8;n++){if(isMagicCont(x))return true;x=x.in?rowById(c,x.in):null;}return false;}
+function offLoad(c,r){if(awayOf(c,r))return true;for(let x=r.in?rowById(c,r.in):null,n=0;x&&n<8;n++){if(x._nocarry||isMagicCont(x))return true;x=x.in?rowById(c,x.in):null;}return false;}
 function innName(){return (SC==='hommlet'?'Inn of the Welcome Wench, ':'The inn, ')+((SCENES[SC]||{}).name||'');}
 // ── what the company carries for you ──
 const HOLD_REF=new Map();
@@ -5117,7 +5122,7 @@ function holdSweep(){
 function leaveAtInn(rows,elsewhere){const c=CUR,nm=elsewhere?'Kept elsewhere':innName();rows.forEach(r=>{r.away={sc:elsewhere?'':SC,name:nm};r.in=null;});if(window.deriveGear)deriveGear(c);saveChar(c);logl((elsewhere?'GM: no longer carried: ':'Left with the innkeeper: ')+rows.map(r=>ESC(typeof gShown==='function'?gShown(r):r.name)).join(', ')+'.');hud();renderWield();}
 function rowW(r){return (parseFloat(r.weight)||0)*(parseInt(r.qty)||1);}            // coins
 function kids(c,id){return (c.items||[]).filter(x=>x.in===id);}
-function heldW(c,id){return kids(c,id).reduce((s,k)=>s+rowW(k)+(isCont(k)?heldW(c,k._id):0),0);}
+function heldW(c,id){return id?kids(c,id).filter(k=>!k.away&&!k._nocarry).reduce((s,k)=>s+fullW(c,k),0):0;}
 function isWorn(c,r){if(r.in)return false;if(window.isProtRow&&isProtRow(r))return protWorn(c,r);if(c._items&&(r.notes==='armor'||r.notes==='shield'))return !!r.worn;if(r.notes==='armor'&&r.name===c.armorWorn)return true;if(r.notes==='shield'&&+(c.acShieldAdj||0))return true;const d=gDef(r);return !!(d&&(d.group==='clothing'||d.wornWeight)&&d.group!=='mounts');}
 function isWeaponRow(r){return r.notes==='weapon'||r.notes==='ranged'||!!ADNDEquipment.findWeapon&&!!ADNDEquipment.findByName(r.name,['WEAPONS','RANGED_WEAPONS']);}
 function isAmmoRow(r){return r.notes==='ammo'||!!ADNDEquipment.findByName(r.name,['AMMO']);}

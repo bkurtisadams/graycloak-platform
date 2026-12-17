@@ -51,7 +51,7 @@ window.GHDiscoveries=(()=>{
     if(!c || (group && (!h.cardInfo()?.leader || h.cardInfo().journey)))return;
     busy=true;
     try{
-      const start=now(), end=start+minutes(), hit=campChecks(start,end), until=hit?.abs??end;
+      const start=now(), end=start+minutes(), hit=campChecks(start,end,'search'), until=hit?.abs??end;
       if(group)await h.searchUntil(until);
       const k=ADNDWhere.clockKey(activePcId()), prev=JSON.parse(localStorage.getItem(k)||'{}')||{};
       const day=Math.floor(until/1440);
