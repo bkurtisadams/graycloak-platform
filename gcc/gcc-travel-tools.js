@@ -43,7 +43,7 @@
     drawPartyReach();
   }
   function controls(holder){
-    const choices=mounts();
+    const pc=window.GCC_ACTIVE_PC;
     const title=holder.querySelector('b'),group=pace();
     if(!title||!group)return;
     const row=document.createElement('div');
@@ -52,19 +52,36 @@
     const names=[...new Set(group.who.filter(Boolean))].join(', ');
     row.textContent=group.move?'Party pace · '+group.move+'″'+(names&&(group.move<card().move||card().followers.some(f=>f.move===group.move))?' · Set by '+names:''):'Overloaded · '+names;
     title.after(row);
-    if(!choices.length)return;
-    const sel=document.createElement('select');
-    sel.setAttribute('aria-label','Travel mount');
-    sel.style.cssText='font:inherit;color:#f2ddb1;background:#211a12;border:1px solid #826739;width:100%;padding:6px';
-    sel.add(new Option('On foot',''));
-    for(const m of choices){
-      const opt=new Option(m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+(Math.round(m.total*10)/10)+'/'+m.limit+' lb',m.id);
-      if(m.taken)opt.text=m.name+' · Ridden by '+m.taken;
-      opt.disabled=!!m.taken||!m.move;sel.add(opt);
+    const riders=pc._travelRiders||[{name:pc.characterName,member:''}];
+    const ret=JSON.parse(localStorage.getItem('gcc-retinue-'+pc._id)||'{}');
+    const labels={};
+    for(const m of ret.mounts||[])labels[m.name]=(labels[m.name]||0)+1;
+    let anchor=row;
+    for(const {name,member,load} of riders){
+      const choices=ADNDRiding.mounts(pc,ret,member,load);
+      if(!choices.length)continue;
+      const label=document.createElement('label'),sel=document.createElement('select');
+      label.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;gap:6px;overflow-wrap:anywhere';
+      label.append(name||'Rider',sel);
+      sel.setAttribute('aria-label',member?'Travel mount for '+name:'Travel mount');
+      sel.dataset.riderId=member;
+      sel.style.cssText='font:inherit;color:#f2ddb1;background:#211a12;border:1px solid #826739;width:100%;padding:6px';
+      sel.add(new Option('On foot',''));
+      for(const m of choices){
+        const beast=ret.mounts.find(b=>String(b.id)===m.id);
+        const title=m.name+(labels[m.name]>1?' #'+(ret.mounts.indexOf(beast)+1):'');
+        const opt=new Option(title+' · '+(m.taken?'Ridden by '+m.taken:m.move?m.move+'″':'Overloaded'),m.id);
+        opt.title=ADNDRiding.owner(pc,ret,beast)+' · '+(Math.round(m.total*10)/10)+'/'+m.limit+' lb';
+        opt.disabled=!!m.taken||!m.move;sel.add(opt);
+      }
+      const selected=ADNDRiding.selected(pc,ret,member,load)?.id||'';
+      sel.value=selected;
+      sel.onchange=()=>{if(!choose(sel.value,member,load))sel.value=selected;};
+      anchor.after(label);anchor=label;
     }
-    sel.value=current()?.id||'';
-    sel.onchange=()=>{if(!choose(sel.value))sel.value=current()?.id||'';};
-    title.after(sel);
+    if(anchor===row&&riders.length>1){
+      const hint=document.createElement('small');hint.textContent='No available travel mounts. Check the Mounts tab on each sheet.';row.after(hint);
+    }
   }
   const style=document.createElement('style');
   style.textContent=`

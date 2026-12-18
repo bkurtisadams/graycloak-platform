@@ -4184,3 +4184,36 @@ async def spell_views(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def two_hippogriffs(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        pg.set_default_timeout(25000)
+        await pg.evaluate("""()=>{
+          const ch={...CUR,_id:'ous-sheet',characterName:'Ousseawin',moveBase:'9',weight:140,items:[],weapons:[]};
+          RET.members.push({id:'ous',kind:'henchman',name:'Ousseawin',classes:['fighter'],ch,hp:30,hpMax:30});
+          addMount('hippogriff');addMount('hippogriff');
+          Object.assign(RET.mounts[0],{id:'one'});
+          Object.assign(RET.mounts[1],{id:'two',ownerId:ch._id});
+          saveRet();saveChar(CUR);
+          ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.wait_for_function('()=>window.GCC_ACTIVE_PC?._travelRiders?.length===2')
+        await pg.evaluate("""()=>{
+          const dest={Q:-156,R:60},rt=walkingRoute(partySub(),dest,[],partyMoveRate(),true);
+          clearSubhexDest();subhexDest={...dest,rt,via:[],preferRoads:true,continuous:true};drawSubhexDest();
+        }""")
+        sel=pg.locator('#reach-card [data-rider-id=ous]')
+        assert await sel.input_value()=='two'
+        assert await pg.evaluate("partyMoveRate()===18&&GHTravel.current().id==='one'")
+        assert await sel.locator('[value=one]').evaluate('opt=>opt.disabled'),await sel.inner_html()
+        await sel.select_option('')
+        assert await pg.evaluate("partyMoveRate()===9&&subhexDest.rt.move===9")
+        await pg.evaluate('GHBadge()')
+        assert await pg.evaluate("partyMoveRate()===9")
+        await sel.select_option('two')
+        assert await pg.evaluate("partyMoveRate()===18&&subhexDest.rt.move===18")
+        return errs
+    finally:await b.close()

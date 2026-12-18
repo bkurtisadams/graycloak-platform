@@ -1025,7 +1025,7 @@
 <script src="adnd-where.js?v=1900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-riding.js?v=190707"></script>
+<script src="adnd-riding.js?v=190903"></script>
 <script src="gcc-geography.js?v=1884"></script>
 <script src="gcc-map-layers.js?v=1884"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
@@ -8376,7 +8376,7 @@ window.addEventListener('load',init);
     var pc=id?all.filter(function(c){return String(c._id)===String(id);})[0]:null;
     pc=ActorInventory.view(pc);
     if(pc&&window.GCCSheetRuntime&&window.GraycloakOSRIC3){
-      try{GCCSheetRuntime(null,null,{}).measure(pc)}catch(e){console.warn('Using saved movement',e)}
+      try{GCCSheetRuntime(null,null,{}).measure(pc,!journeyBusy()&&!localStorage.getItem('gcc-fight-'+pc._id))}catch(e){console.warn('Using saved movement',e)}
     }
     window.GCC_ACTIVE_PC=pc||null;
     window.GCC_ACTIVE_PARTY=pc?[pc]:[];
@@ -8582,8 +8582,8 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-henchmen.js?v=190703"></script>
 <script src="adnd-relationships.js?v=190708"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="gcc-travel-tools.js?v=190702"></script>
-<script src="adnd-sheet-runtime.js?v=190901"></script>
+<script src="gcc-travel-tools.js?v=190903"></script>
+<script src="adnd-sheet-runtime.js?v=190903"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=190900">
 <script src="adnd-compendium.js?v=190800"></script>

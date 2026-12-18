@@ -5800,7 +5800,7 @@ var api = {
     RULES = window.GraycloakOSRIC3 || RULES;
     return transferContext();
   },
-  measure(c) {
+  measure(c, travel = false) {
     CUR = c;
     RET = { members: [], mounts: [], ...lj(retKey(c)) };
     RULES = window.GraycloakOSRIC3 || RULES;
@@ -5808,6 +5808,14 @@ var api = {
     const l = loadInfo();
     c._load = l.w;
     c._footPace = l.move;
+    const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDRiding.available(m)).map((m) => ({
+      member: String(m.id),
+      name: m.name || m.ch.characterName,
+      load: loadInfo(holdW(String(m.id)), m.ch).w
+    }));
+    riders.unshift({ member: "", name: c.characterName, load: l.w });
+    if (travel) for (const r of riders) ADNDRiding.defaultRide(c, RET, r.member, r.load);
+    Object.defineProperty(c, "_travelRiders", { value: riders, configurable: true });
     Object.defineProperty(c, "_travelFollowers", { value: travelFollowers(), configurable: true });
   },
   open(c, ret, member, pile, tab) {

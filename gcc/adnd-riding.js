@@ -46,6 +46,20 @@ window.ADNDRiding=(()=>{
       return {id:String(m.id),name:m.name||d.name,move,total,limit:d.maxLoad,rider,gear,cargo,taken:taken.get(String(m.id)),estimated:!parseFloat(who.weight)};
     });
   }
+  // Missing choice is distinct from an explicit dismount (empty string).
+  function defaultRide(pc,ret,member,load){
+    if(localStorage.getItem(key(pc._id,member))!==null)return;
+    const rider=member?ret.members.find(h=>String(h.id)===member)?.ch:pc;
+    if(!rider||!available(rider))return;
+    const owned=(ret.mounts||[]).filter(m=>{
+      const owner=String(m.ownerId||pc._id);
+      const mine=member?owner===member||(owner!==String(pc._id)&&owner===String(rider._id)):owner===String(pc._id);
+      return mine&&beasts[m.type]&&!['draft_horse','mule'].includes(m.type)&&available(m);
+    });
+    if(owned.length!==1)return;
+    const choice=mounts(pc,ret,member,load).find(m=>m.id===String(owned[0].id));
+    if(choice&&!choice.taken&&choice.move>0)write(pc._id,choice.id,member);
+  }
   function selected(pc,ret,member='',load){
     const id=read(pc._id,member);
     return id?mounts(pc,ret,member,load).find(m=>m.id===id&&!m.taken):null;
@@ -58,5 +72,5 @@ window.ADNDRiding=(()=>{
     }
     return blocked.length?{move:0,who:blocked}:ADNDParty.pace(cards);
   }
-  return {owner,mounts,read,write,selected,available,pace};
+  return {defaultRide,owner,mounts,read,write,selected,available,pace};
 })();
