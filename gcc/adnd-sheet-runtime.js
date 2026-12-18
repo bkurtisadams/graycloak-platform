@@ -147,6 +147,7 @@ function saveChar(c) {
   else list.push(c);
   if (GCC.save) GCC.save(CHARS_KEY, list);
   else sj(CHARS_KEY, list);
+  if (c === CUR && win?.querySelector("[data-cwtab=inv].on,#iw-save")) window.dispatchEvent(new CustomEvent("gcc-gear-change", { detail: { id: String(c._id), source: win } }));
 }
 function inCampaign(c) {
   const cp = typeof ADNDWhere !== "undefined" ? ADNDWhere.camp() : null;
@@ -748,7 +749,7 @@ function ammoRe(type) {
 }
 function ammoCount(type) {
   const re = ammoRe(type);
-  return re ? (CUR.items || []).filter((i) => re.test(i.name || "") && !isCont(i)).reduce((a, i) => a + +(i.qty || 0), 0) : 0;
+  return re ? (CUR.items || []).filter((i) => re.test(i.name || "") && !isCont(i) && !awayOf(CUR, i)).reduce((a, i) => a + +(i.qty || 0), 0) : 0;
 }
 var AMMO_WORD = { arrow: "arrows", bolt: "bolts", heavy_bolt: "heavy bolts", light_bolt: "light bolts", sling_bullet: "sling bullets and stones" };
 function setWield(i) {
@@ -1693,7 +1694,7 @@ function lootWin(c) {
   };
   const upd = () => {
     const L2 = loadInfo(sel());
-    $("loot-load").innerHTML = "Carrying " + Math.round(L.w / 10) + " lb now \u2192 <b>" + Math.round(L2.w / 10) + " lb</b> \xB7 " + LOAD_WORD[L2.cat] + (L2.cat !== "overloaded" ? " \xB7 move " + L2.move + '"' : "");
+    $("loot-load").innerHTML = "Carrying " + lbText(L.w, "0") + " lb now \u2192 <b>" + lbText(L2.w, "0") + " lb</b> \xB7 " + LOAD_WORD[L2.cat] + (L2.cat !== "overloaded" ? " \xB7 move " + L2.move + '"' : "");
   };
   win.querySelectorAll("input").forEach((i) => i.oninput = i.onchange = upd);
   upd();
@@ -2264,14 +2265,14 @@ function sgn0(n) {
 function lbText(coins, zero) {
   const w = Math.round(+coins || 0) / 10;
   if (!w) return zero || "\u2014";
-  const r = Math.round(w * 10) / 10;
-  return String(r >= 10 ? Math.round(r) : r);
+  return String(w);
 }
 function gDef(r) {
   return r && r.name && !r.treasure ? ADNDEquipment.findByName(r.name) : null;
 }
 function cDef(r) {
-  return gDef(r) || {};
+  const d2 = gDef(r) || {};
+  return d2.accepts && Number.isSafeInteger(r.capQty) && r.capQty > 0 ? { ...d2, capQty: r.capQty } : d2;
 }
 function isCont(r) {
   if (!r || r.treasure) return false;
@@ -2311,7 +2312,7 @@ var holdOf = (c, r) => {
   return a && a.hold ? a.hold : null;
 };
 function holdRows(id) {
-  return (CUR && CUR.items || []).filter((r) => r.away && r.away.hold === id);
+  return (CUR && CUR.items || []).filter((r) => r.away && r.away.hold != null && String(r.away.hold) === String(id));
 }
 function fullW(c, r) {
   return isMagicCont(r) ? (+r.fixW || 0) * 10 : rowW(r) + (isCont(r) ? heldW(c, r._id) : 0);
@@ -2355,7 +2356,7 @@ function holderById(id) {
   return holderList().find((h) => h.id === String(id)) || null;
 }
 function holderHere(H) {
-  if (CB) return "Not in the middle of a fight.";
+  if (CB || window.GCCSidebar?.gearLocked?.()) return "Not in the middle of a fight.";
   if (H.mount) {
     const D = mountDef(H.m.type) || {}, st = (SCENES[SC] || {}).start || {};
     return inSettlement() || SC === "road" || !LV || LV === st.level || D.below ? "" : H.name + " is waiting outside.";
@@ -2373,10 +2374,18 @@ function giveTo(rows, id) {
     toast(why);
     return 0;
   }
+  const selected = new Set(rows);
+  rows = [...selected].filter((r) => {
+    for (let x = r, i = 0; x?.in && i < 8; i++) {
+      x = rowById(c, x.in);
+      if (selected.has(x)) return false;
+    }
+    return true;
+  });
   let free = H.cap - holdW(H.id);
   const done = [], nmOf = (r) => typeof gShown === "function" ? gShown(r) : r.name;
   rows.forEach((r) => {
-    if (!(c.items || []).includes(r) || r.away && r.away.hold === H.id) return;
+    if (!(c.items || []).includes(r) || r.away && String(r.away.hold) === H.id) return;
     const nm = nmOf(r), a = awayOf(c, r);
     if (a && !a.hold) {
       no.push(nm + " (it is not with you)");
@@ -2393,6 +2402,10 @@ function giveTo(rows, id) {
       return;
     }
     const w = fullW(c, r);
+    if (a && String(a.hold) === H.id) {
+      no.push(nm + " (already there)");
+      return;
+    }
     if (w > free + 1e-6) {
       no.push(nm + " (" + H.first + " has " + lbText(Math.max(0, free), "0") + " lb to spare)");
       return;
@@ -2448,7 +2461,7 @@ function holdSweep() {
   (RET.mounts || []).forEach((m) => live.set(String(m.id), m));
   const lost = {};
   CUR.items.forEach((r) => {
-    if (r.away && r.away.hold && !live.has(r.away.hold)) (lost[r.away.hold] = lost[r.away.hold] || []).push(r);
+    if (r.away && r.away.hold && !live.has(String(r.away.hold))) (lost[r.away.hold] = lost[r.away.hold] || []).push(r);
   });
   const ids = Object.keys(lost);
   ids.forEach((id) => {
@@ -2735,6 +2748,16 @@ function rowMenu(btn, r) {
   };
   if (itemWin) its2.push({ label: gm ? "Edit" : "Open", go: () => itemWin(r) });
   const aw = awayOf(c, r);
+  if (!aw && !CB && !r._nocarry) {
+    for (const h of holderList()) {
+      if (!h.cap) continue;
+      const why = holderHere(h);
+      its2.push({ label: (h.mount ? "Load on " : "Give to ") + ESC(h.name) + (why ? " \xB7 " + ESC(why) : ""), off: why, go: () => {
+        giveTo([r], h.id);
+        charWin("inv");
+      } });
+    }
+  }
   if (aw && aw.hold) {
     const H = holderById(aw.hold), why = H ? holderHere(H) : "";
     if (!why) its2.push({ label: "Take it back", go: () => {
@@ -2804,7 +2827,7 @@ function rowMenu(btn, r) {
       moveRow(c, r, null);
       charWin("inv");
     } });
-    targets.forEach((t) => its2.push({ label: "&nbsp;&nbsp;" + ESC(t.name) + (t.in ? " <span " + CW_SM + ">(in " + ESC(((c.items || []).find((x) => x._id === t.in) || {}).name || "") + ")</span>" : ""), go: () => {
+    targets.forEach((t) => its2.push({ label: "&nbsp;&nbsp;" + ESC(t.label || t.name) + (t.in ? " <span " + CW_SM + ">(in " + ESC(((c.items || []).find((x) => x._id === t.in) || {}).name || "") + ")</span>" : ""), go: () => {
       moveRow(c, r, t);
       charWin("inv");
     } }));
@@ -3725,7 +3748,7 @@ function charWin(tab) {
   const tabs = '<div class="win-tabs" style="padding:0 6px">' + [["sheet", "Sheet"], ["inv", "Gear"], ["level", "Details"]].concat(spOk ? [["spells", "Spells"]] : []).concat(SW ? [["fx", "Effects" + (fxN ? " " + fxN : "")]] : []).map(([k, l]) => '<button data-cwtab="' + k + '" style="min-height:44px;padding:11px 14px"' + (k === CW_TAB ? ' class="on"' : "") + ">" + l + "</button>").join("") + "</div>";
   const keep = win.querySelector(".cw-pack"), top = keep ? keep.scrollTop : 0;
   if (!win.classList.contains("actor-frame")) win.style.width = CW_TAB === "level" ? "min(670px, 95%)" : CW_TAB === "spells" || CW_TAB === "sheet" && WHO ? "860px" : CW_TAB === "inv" ? Math.min(1040, Math.max(640, (($("vp") || {}).clientWidth || window.innerWidth) - 56)) + "px" : "860px";
-  win.innerHTML = head + tabs + (CW_TAB === "fx" ? gStrip(c) + '<div class="win-b" style="padding:10px 16px">' + fxBody(SW) + "</div>" : CW_TAB === "level" ? gStrip(c) + (WHO ? !WHO.mount && WHO.m.kind === "henchman" && WHO.m.ch ? '<div class="win-b" style="padding:10px 16px">' + levelBody(WHO.m.ch) + "</div>" : '<div class="win-b" style="padding:16px"><div class="cw-empty">' + ESC(WHO.first) + " has no class levels to show.</div></div>" : '<div class="win-b" style="padding:10px 16px">' + levelBody(c) + "</div>") : CW_TAB === "spells" ? gStrip(c) + spellsTab(c, SW) : CW_TAB === "sheet" ? gStrip(c) + (WHO ? whoSheet(c, WHO) : '<div class="win-b" style="padding:10px 16px">' + sheetBody(c) + "</div>" + cwFoot(c)) : (WHO ? holderBody(c, WHO) : gearBody(c)) + '<div class="win-f" style="font-size:14px;color:var(--tx3)">' + (WHO ? (holdRows(WHO.id).length ? '<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>' : "") + (WHO.mount ? "" : '<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">' + ESC(WHO.first) + "\u2019s sheet</button>") : "<span>Click a face to see that one\u2019s gear. Handing over needs you together and not in a fight.</span>") + '<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');
+  win.innerHTML = head + tabs + (CW_TAB === "fx" ? gStrip(c) + '<div class="win-b" style="padding:10px 16px">' + fxBody(SW) + "</div>" : CW_TAB === "level" ? gStrip(c) + (WHO ? !WHO.mount && WHO.m.kind === "henchman" && WHO.m.ch ? '<div class="win-b" style="padding:10px 16px">' + levelBody(WHO.m.ch) + "</div>" : '<div class="win-b" style="padding:16px"><div class="cw-empty">' + ESC(WHO.first) + " has no class levels to show.</div></div>" : '<div class="win-b" style="padding:10px 16px">' + levelBody(c) + "</div>") : CW_TAB === "spells" ? gStrip(c) + spellsTab(c, SW) : CW_TAB === "sheet" ? gStrip(c) + (WHO ? whoSheet(c, WHO) : '<div class="win-b" style="padding:10px 16px">' + sheetBody(c) + "</div>" + cwFoot(c)) : (WHO ? holderBody(c, WHO) : gearBody(c)) + '<div class="win-f" style="font-size:14px;color:var(--tx3)">' + (WHO ? (holdRows(WHO.id).length ? '<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>' : "") + (WHO.mount ? "" : '<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">' + ESC(WHO.first) + "\u2019s sheet</button>") : "<span>Drag gear onto a portrait or use \u22EE to hand it over outside combat.</span>") + '<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');
   win.classList.add("on");
   win.querySelector(".win-x").onclick = closeWin;
   bindClose();
@@ -3963,7 +3986,7 @@ function whoSheet(c, H) {
   let tiles, body;
   if (H.mount) {
     const B = mountBeast(m.type);
-    tiles = tile("Hit points", m.hp + " / " + m.hpMax) + tile("Armour class", B ? B.ac : "\u2014") + tile("Move", B ? B.move / 10 + "\u2033" : "\u2014") + tile("Load", lbText(w, "0") + " of " + Math.round(H.easy / 10) + " lb") + tile("At most", Math.round(H.cap / 10) + " lb");
+    tiles = tile("Hit points", m.hp + " / " + m.hpMax) + tile("Armour class", B ? B.ac : "\u2014") + tile("Move", B ? B.move / 10 + "\u2033" : "\u2014") + tile("Load", lbText(w, "0") + " of " + lbText(H.easy, "0") + " lb") + tile("At most", lbText(H.cap, "0") + " lb");
     body = kv([["Kind", ESC(H.role)], ["Line", ESC(mountLine(m))], ["Carrying", lbText(w, "0") + " lb for you"]]) + '<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None.</div>';
   } else {
     const L = R9.loyalty(c, m, nowAbs()), st = aStat(m), h = m.ch, she = m.sex === "female";
@@ -3972,7 +3995,7 @@ function whoSheet(c, H) {
       ["Fights with", ESC(st.melee.name) + " " + ESC(st.melee.dmg) + (st.ranged ? " \xB7 " + ESC(st.ranged.name) + " " + ESC(st.ranged.dmg) + " (" + aAmmo(m) + " shots left)" : "") + (st.noncombatant ? " \xB7 will not fight unless cornered" : "")],
       ["Alignment", ESC(h ? h.alignment || "\u2014" : R9.ALIGN_NAME[m.align] || m.align || "\u2014")],
       h ? ["Experience", ESC(xpLine(h))] : ["Fights won", +m.battles || 0],
-      ["Carrying", H.cap ? lbText(w, "0") + " of " + Math.round(H.cap / 10) + " lb for you" : (she ? "Her" : "His") + " own gear only"],
+      ["Carrying", H.cap ? lbText(w, "0") + " of " + lbText(H.cap, "0") + " lb for you" : (she ? "Her" : "His") + " own gear only"],
       ["In your service since", ESC(dateText(fromAbs(m.hiredAbs)))]
     ]) + '<div class="cat" style="margin-top:10px">LOYALTY \u2014 ' + ESC(L.word.name.toUpperCase()) + " (" + L.score + ')</div><div style="font-size:14px;color:var(--tx2)">' + L.parts.map((p) => ESC(p[0]) + " " + (p[1] > 0 && p[0] !== "Base" ? "+" : "") + p[1]).join(" \xB7 ") + ". Checked as morale in a fight.</div>" + (isCaster(m) || h && turnLevelOf(h) ? "" : '<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None. ' + ESC(H.first) + " has no Spells tab.</div>");
   }
@@ -4301,10 +4324,10 @@ function bindRide(c) {
     const match = choices.find((m) => m.id === selected), personal = match ? match.move : L.move;
     const group = map && String(c._id) === ADNDWhere.pc && window.GHPartyHUD?.inParty?.() && personal ? window.GHPartyHUD.ridePace(personal) : null;
     const limiting = group && group < personal ? window.GHPartyHUD.travelLimit(personal)?.who?.filter(Boolean).join(", ") : "";
-    panel.innerHTML = movementDetails(c, L) + (group ? "<p>Party travel \xB7 " + group + "\u2033" + (group < personal ? " \xB7 limited by " + ESC(limiting || "a slower member") : "") + "</p>" : "") + "<b>Wilderness travel</b> \xB7 " + (locked || "Ground speed only. Combat uses your foot speed.") + option("", "On foot \xB7 " + L.move + "\u2033", L.w / 10 + " lb carried", false) + choices.map((m) => option(
+    panel.innerHTML = movementDetails(c, L) + (group ? "<p>Party travel \xB7 " + group + "\u2033" + (group < personal ? " \xB7 limited by " + ESC(limiting || "a slower member") : "") + "</p>" : "") + "<b>Wilderness travel</b> \xB7 " + (locked || "Ground speed only. Combat uses your foot speed.") + option("", "On foot \xB7 " + L.move + "\u2033", lbText(L.w, "0") + " lb carried", false) + choices.map((m) => option(
       m.id,
-      m.name + " \xB7 " + (m.move ? m.move + "\u2033" : "Overloaded") + " \xB7 " + Math.ceil(m.total) + " / " + m.limit + " lb",
-      "Rider " + m.rider + (m.estimated ? " (estimated)" : "") + " + gear " + Math.ceil(m.gear) + " + cargo " + Math.ceil(m.cargo) + " lb",
+      m.name + " \xB7 " + (m.move ? m.move + "\u2033" : "Overloaded") + " \xB7 " + Math.round(m.total * 10) / 10 + " / " + m.limit + " lb",
+      "Rider " + m.rider + (m.estimated ? " (estimated)" : "") + " + gear " + Math.round(m.gear * 10) / 10 + " + cargo " + Math.round(m.cargo * 10) / 10 + " lb",
       !m.move
     )).join("");
     panel.querySelectorAll("[data-travel-choice]").forEach((b) => b.onclick = () => {
@@ -4327,7 +4350,7 @@ function sheetBody(c) {
   const acS = c.acShieldless !== "" && c.acShieldless != null ? c.acShieldless : acNow(), acR = c.acRear !== "" && c.acRear != null ? c.acRear : acS;
   const L = loadInfo(), th = classThac0(), sp = strProf(), dxm = window.ADNDEquipment && ADNDEquipment.dexMissileBonus ? +ADNDEquipment.dexMissileBonus(+c.dex || 10) || 0 : 0;
   const hd = (window.ADNDClassData && ADNDClassData.HD_INFO || {})[clsKey(c)], capd = armourCap();
-  const mvSub = L.cat === "overloaded" ? "too heavy to move" : L.w / 10 + " lb \xB7 " + (L.capped ? "armour holds you to " + capd + "\u2033" : { normal: "full move", heavy: "\xBE move", loaded: "\xBD move", maximum: "\xBC move" }[L.cat] || "");
+  const mvSub = L.cat === "overloaded" ? "too heavy to move" : lbText(L.w, "0") + " lb \xB7 " + (L.capped ? "armour holds you to " + capd + "\u2033" : { normal: "full move", heavy: "\xBE move", loaded: "\xBD move", maximum: "\xBC move" }[L.cat] || "");
   const combat = '<div class="cw-g4">' + cwBox("HIT POINTS", hp + ' <span style="font-size:13px;color:var(--tx3);font-weight:400">of ' + mx + "</span>", hd ? "d" + hd.hdType + " a level" : "") + cwBox("ARMOUR CLASS", ESC(acNow()), ESC(acS) + " shieldless \xB7 " + ESC(acR) + " rear") + cwBox("TO HIT AC 0", th, "before weapon and ability") + rideBox(c, L, mvSub) + '</div><div data-ride-panel hidden style="padding:8px;font-size:14px"></div>';
   const wi = wieldIdx(), wl = weaponList(), td = 'style="border-top:1px solid var(--brd3)"';
   const plus = (d2, n) => d2.replace(/^1d/, "d") + (n ? sgn0(n).replace("\u2212", "\u2212") : "");
@@ -4542,7 +4565,7 @@ function gRow(c, r, ind) {
   if (!gHit(r)) return "";
   const st = gState(c, r), on = GEAR.tick.has(r._id), fixed = r._nocarry, drag = !CB && !fixed && !isWorn(c, r) && (!awayOf(c, r) || !!holdOf(c, r));
   const note = [r.unid ? "not yet identified" : "", st[2]].filter(Boolean).join(" \xB7 "), nm = gShown(r);
-  return '<div class="gr-row' + (on ? " tk" : "") + '" data-gid="' + r._id + '"' + (drag ? ' draggable="true"' : "") + ' style="padding-left:' + (10 + (ind || 0)) + 'px">' + (fixed ? "<span></span>" : '<input type="checkbox" class="gr-t" data-tick="' + r._id + '" aria-label="Select ' + ESC(nm) + '"' + (on ? " checked" : "") + ">") + '<button type="button" class="gr-nm' + (r.magic && !r.unid ? " mg" : "") + '" data-item="' + r._id + '">' + ESC(nm) + (note ? " <small>" + ESC(note) + "</small>" : "") + '</button><button type="button" class="gr-pill ' + st[0] + '" data-state="' + r._id + '" aria-label="' + ESC(nm) + ": " + st[1] + ', change">' + st[1] + ' \u25BE</button><span class="m">' + (r.magic && (!r.unid || isGM()) ? '<span style="color:#b79be0" role="img" aria-label="Magic">\u2726</span>' : r.unid ? '<span style="color:var(--tx3)" role="img" aria-label="Not known">?</span>' : '<span style="color:var(--brd)" role="img" aria-label="Not magic">\u2013</span>') + '</span><span class="k">' + (r.unid ? '<span style="color:var(--foe)">No</span>' : '<span style="color:var(--good)">Yes</span>') + '</span><span class="q">' + (+r.qty || 1).toLocaleString() + '</span><span class="w">' + (r.notes === "armor" ? (rowW(r) - (armourProfile(c).row === r ? armourProfile(c).discount : 0)) / 10 : lbText(rowW(r))) + '</span><button type="button" class="gr-dots" data-menu="' + r._id + '" aria-label="Menu for ' + ESC(nm) + '">\u22EE</button></div>';
+  return '<div class="gr-row' + (on ? " tk" : "") + '" data-gid="' + r._id + '"' + (drag ? ' draggable="true"' : "") + ' style="padding-left:' + (10 + (ind || 0)) + 'px">' + (fixed ? "<span></span>" : '<input type="checkbox" class="gr-t" data-tick="' + r._id + '" aria-label="Select ' + ESC(nm) + '"' + (on ? " checked" : "") + ">") + '<button type="button" class="gr-nm' + (r.magic && !r.unid ? " mg" : "") + '" data-item="' + r._id + '">' + ESC(nm) + (note ? " <small>" + ESC(note) + "</small>" : "") + '</button><button type="button" class="gr-pill ' + st[0] + '" data-state="' + r._id + '" aria-label="' + ESC(nm) + ": " + st[1] + ', change">' + st[1] + ' \u25BE</button><span class="m">' + (r.magic && (!r.unid || isGM()) ? '<span style="color:#b79be0" role="img" aria-label="Magic">\u2726</span>' : r.unid ? '<span style="color:var(--tx3)" role="img" aria-label="Not known">?</span>' : '<span style="color:var(--brd)" role="img" aria-label="Not magic">\u2013</span>') + '</span><span class="k">' + (r.unid ? '<span style="color:var(--foe)">No</span>' : '<span style="color:var(--good)">Yes</span>') + '</span><span class="q">' + (+r.qty || 1).toLocaleString() + '</span><span class="w">' + (r.notes === "armor" ? lbText(rowW(r) - (armourProfile(c).row === r ? armourProfile(c).discount : 0), "0") : lbText(rowW(r))) + '</span><button type="button" class="gr-dots" data-menu="' + r._id + '" aria-label="Menu for ' + ESC(nm) + '">\u22EE</button></div>';
 }
 function gBandHtml(o) {
   return '<div class="gr-band" style="' + o.col + (o.ind ? ";padding-left:" + (10 + o.ind) + "px" : "") + '"' + (o.drop ? ' data-drop="' + o.drop + '"' : "") + (o.gid ? ' data-gid="' + o.gid + '"' + (o.drag ? ' draggable="true"' : "") : "") + ">" + (o.tickall ? '<input type="checkbox" class="gr-t" data-tickall="' + o.tickall + '" aria-label="Select everything in ' + ESC(o.name) + '"' + (o.allOn ? " checked" : "") + ">" : "<span></span>") + '<div style="display:flex;flex-direction:column;gap:3px;min-width:0"><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="gr-k">' + o.kind + "</span>" + (o.gid ? '<button type="button" class="gr-bn" data-item="' + o.gid + '">' + ESC(o.name) + "</button>" : '<b style="font-size:16px;color:#f4ead2">' + ESC(o.name) + "</b>") + '<span style="font-size:13px;color:var(--tx2)">' + (o.note || "") + "</span></div>" + (o.pct != null ? '<div class="gr-bar"><i style="width:' + o.pct + '%"></i></div>' : "") + '</div><div style="display:flex;align-items:center;gap:10px;font-size:14px"><span' + (o.over ? ' style="color:var(--foe)"' : "") + ">" + o.fill + "</span>" + (o.fold ? '<button type="button" class="gr-dots" style="color:var(--bc);font-size:14px" data-fold="' + o.fold + '" aria-label="' + (o.open ? "Fold" : "Open") + " " + ESC(o.name) + '">' + (o.open ? "\u25BE" : "\u25B8") + "</button>" : "") + (o.gid ? '<button type="button" class="gr-dots" data-menu="' + o.gid + '" aria-label="Menu for ' + ESC(o.name) + '">\u22EE</button>' : "") + "</div></div>";
@@ -4551,7 +4574,7 @@ function gCont(c, r, plan, ind) {
   ind = ind || 0;
   const d2 = cDef(r), mg = isMagicCont(r), cap2 = capOf(r), k = kids(c, r._id), open = !(c._fold || {})[r._id] || !!GEAR.find, pl = plan[r._id] || { coins: bagCount(r), tr: 0, rows: [] }, aw = awayOf(c, r);
   let fill = "", pct = null, over = false;
-  if (cap2) {
+  if (cap2 && !d2.capQty) {
     const h2 = (heldW(c, r._id) + pl.coins + pl.tr) / 10;
     pct = Math.min(100, Math.round(h2 / cap2 * 100));
     over = h2 > cap2 + 1e-6;
@@ -4569,7 +4592,7 @@ function gCont(c, r, plan, ind) {
   return h + '<div data-drop="' + (aw ? "" : r._id) + '">' + (rows || (GEAR.find ? "" : '<div style="padding:7px 10px 6px ' + (28 + ind) + 'px;font-size:14px;color:var(--tx3);border-bottom:1px solid var(--brd3)">Empty</div>')) + "</div>";
 }
 function gFace(H, on, c) {
-  const here = H ? holderHere(H) : "", sub = !H ? "you \xB7 " + Math.round(loadInfo().w / 10) + " lb" : H.cap ? H.role.toLowerCase() + " \xB7 " + lbText(holdW(H.id), "0") + " of " + Math.round((H.mount ? H.easy : H.cap) / 10) + " lb" : H.role.toLowerCase() + " \xB7 own gear";
+  const here = H ? holderHere(H) : "", sub = !H ? "you \xB7 " + lbText(loadInfo().w, "0") + " lb" : H.cap ? H.role.toLowerCase() + " \xB7 " + lbText(holdW(H.id), "0") + " of " + lbText(H.mount ? H.easy : H.cap, "0") + " lb" : H.role.toLowerCase() + " \xB7 own gear";
   return '<button type="button" class="gr-face' + (on ? " on" : "") + (H ? "" : " me") + '" data-who="' + (H ? ESC(H.id) : "") + '"' + (H && H.cap && !here ? ' data-drop="h:' + ESC(H.id) + '" data-face="1"' : !H ? ' data-drop="loose" data-face="1"' : "") + (here && !CB ? ' style="opacity:.6" title="' + ESC(here) + '"' : "") + '><i aria-hidden="true">' + ESC((H ? H.first : String(c.characterName || "Y")).charAt(0).toUpperCase()) + "</i><span><b>" + ESC(H ? H.first : String(c.characterName || "You").split(" ")[0]) + ((n) => n ? ' <span title="effects in force" style="color:var(--gold2)">\u25C6' + n + "</span>" : "")(H ? H.mount ? 0 : effectsCount(H.m) : effectsCount(ME0)) + "</b><small>" + ESC(sub) + "</small></span></button>";
 }
 function gStrip(c) {
@@ -4579,7 +4602,7 @@ function gStrip(c) {
 function gHolderNote(H) {
   const here = holderHere(H), she = !H.mount && H.m.sex === "female";
   if (here && !CB) return ESC(here.replace(/\.$/, ""));
-  if (H.mount) return "easy load " + Math.round(H.easy / 10) + " lb \xB7 " + Math.round(H.cap / 10) + " lb at most \xB7 waits outside below ground";
+  if (H.mount) return "easy load " + lbText(H.easy, "0") + " lb \xB7 " + lbText(H.cap, "0") + " lb at most \xB7 waits outside below ground";
   if (!H.cap) return (she ? "her" : "his") + " own arms only";
   if (H.m.kind === "porter") {
     const sp = Math.max(0, H.cap - holdW(H.id));
@@ -4599,7 +4622,7 @@ function gHolderBand(c, H, plan, rowsToo) {
     kind: H.mount ? "Mount" : H.role,
     note: gHolderNote(H),
     pct: H.cap ? Math.min(100, Math.round(w / Math.max(1, lim) * 100)) : null,
-    fill: H.cap ? lbText(w, "0") + " of " + Math.round(lim / 10) + " lb" : "own gear",
+    fill: H.cap ? lbText(w, "0") + " of " + lbText(lim, "0") + " lb" : "own gear",
     over: H.cap && w > lim + 1e-6 && !H.mount,
     fold: rowsToo && rs.length ? key : "",
     open
@@ -4622,12 +4645,12 @@ function holderBody(c, H) {
   let tiles;
   if (H.mount) {
     const B = mountBeast(m.type);
-    tiles = tile("Hit points", m.hp + " / " + m.hpMax) + tile("Move", B ? B.move / 10 + "\u2033" + (B.fly ? " \xB7 flies " + B.fly / 10 + "\u2033" : "") : "\u2014") + tile("Load", lbText(w, "0") + " of " + Math.round(H.easy / 10) + " lb") + tile("At most", Math.round(H.cap / 10) + " lb") + tile("Armour class", B ? B.ac : "\u2014");
+    tiles = tile("Hit points", m.hp + " / " + m.hpMax) + tile("Move", B ? B.move / 10 + "\u2033" + (B.fly ? " \xB7 flies " + B.fly / 10 + "\u2033" : "") : "\u2014") + tile("Load", lbText(w, "0") + " of " + lbText(H.easy, "0") + " lb") + tile("At most", lbText(H.cap, "0") + " lb") + tile("Armour class", B ? B.ac : "\u2014");
   } else {
     const L = R9.loyalty(c, m, nowAbs()), st = aStat(m);
-    tiles = tile("Hit points", aHp(m) + " / " + aMax(m)) + tile("Move", Math.round(st.move / 10) + "\u2033") + tile("Load", H.cap ? lbText(w, "0") + " of " + Math.round(H.cap / 10) + " lb" : "Own gear only") + tile("Loyalty", L.score + " \xB7 " + ESC(L.word.name)) + tile("Pay", m.kind === "henchman" ? "A half share" : m.kind === "soldier" ? m.quest ? "Nothing" : R9.wageOf(m) + " sp a month" : R9.STANDARD[m.kind].daily + " sp a day");
+    tiles = tile("Hit points", aHp(m) + " / " + aMax(m)) + tile("Move", Math.round(st.move / 10) + "\u2033") + tile("Load", H.cap ? lbText(w, "0") + " of " + lbText(H.cap, "0") + " lb" : "Own gear only") + tile("Loyalty", L.score + " \xB7 " + ESC(L.word.name)) + tile("Pay", m.kind === "henchman" ? "A half share" : m.kind === "soldier" ? m.quest ? "Nothing" : R9.wageOf(m) + " sp a month" : R9.STANDARD[m.kind].daily + " sp a day");
   }
-  const warn = H.mount ? "A mount waits outside when you go into a building or below ground, and what it carries waits with it." + (w > H.easy ? " Loaded past " + Math.round(H.easy / 10) + " lb it goes at half speed." : "") : "If " + ESC(H.first) + " runs, what " + (she ? "she" : "he") + " carries goes with " + (she ? "her" : "him") + ". If " + (she ? "she" : "he") + " dies, it stays on the body to be searched.";
+  const warn = H.mount ? "A mount waits outside when you go into a building or below ground, and what it carries waits with it." + (w > H.easy ? " Loaded past " + lbText(H.easy, "0") + " lb it goes at half speed." : "") : "If " + ESC(H.first) + " runs, what " + (she ? "she" : "he") + " carries goes with " + (she ? "her" : "him") + ". If " + (she ? "she" : "he") + " dies, it stays on the body to be searched.";
   const ownRow = (n, q, lb) => '<div class="gr-row"><span></span><span>' + ESC(n) + ' <small style="color:var(--tx3);font-size:13px">' + (she ? "her" : H.mount ? "its" : "his") + ' own</small></span><span></span><span></span><span></span><span class="q">' + q + '</span><span class="w">' + lb + "</span><span></span></div>";
   let own = "";
   if (!H.mount) {
@@ -4639,7 +4662,7 @@ function holderBody(c, H) {
   }
   const rs = holdRows(H.id), can = H.cap && !here;
   let pk = G_HD + "<div" + (can ? ' data-drop="h:' + ESC(H.id) + '" data-top="1"' : "") + ' style="min-height:30px">' + gSort(rs).map((r) => isCont(r) ? gCont(c, r, plan, 0) : gRow(c, r, 0)).join("") + (rs.length ? "" : '<div style="padding:7px 10px;font-size:14px;color:var(--tx3);border-bottom:1px solid var(--brd3)">' + (H.cap ? "Carrying nothing of yours. Drag things here from your own gear, or tick them there and choose " + (H.mount ? "Load on " : "Give to ") + ESC(H.first) + "." : ESC(H.first) + " carries only " + (she ? "her" : "his") + " own gear.") + "</div>") + "</div>" + own;
-  pk += gBandHtml({ col: GC.cont, drop: "loose", name: String(c.characterName || "You").split(" ")[0], kind: "You", note: "drop here to take things back", fill: Math.round(loadInfo().w / 10) + " lb" });
+  pk += gBandHtml({ col: GC.cont, drop: "loose", name: String(c.characterName || "You").split(" ")[0], kind: "You", note: "drop here to take things back", fill: lbText(loadInfo().w, "0") + " lb" });
   holderList().filter((o) => o.id !== H.id && o.cap).forEach((o) => {
     pk += gHolderBand(c, o, plan, false);
   });
@@ -4647,15 +4670,15 @@ function holderBody(c, H) {
 }
 function movementDetails(c, L) {
   const a = armourProfile(c);
-  const armor = a.row ? "<div>" + ESC(gShown(a.row)) + " \xB7 " + a.raw / 10 + " lb" + (a.discount ? " \u2192 " + (a.raw - a.discount) / 10 + " lb worn" : a.adjusted ? " \xB7 half weight already recorded" : "") + (a.cap ? " \xB7 cap " + a.normal + "\u2033" + (a.cap !== a.normal ? " \u2192 " + a.cap + "\u2033" : "") : "") + "</div>" : "";
-  return '<div style="padding:6px 0;line-height:1.5"><b>On foot \xB7 ' + L.move + "\u2033</b> \xB7 base " + baseMove(c) + "\u2033 \xB7 after load " + L.mv + "\u2033<div>STR " + ESC(String(c.str || 10)) + " \xB7 " + L.w / 10 + " lb carried" + (L.th ? " \xB7 full pace through " + L.th.normal / 10 + " lb" : "") + "</div>" + armor + "</div>";
+  const armor = a.row ? "<div>" + ESC(gShown(a.row)) + " \xB7 " + lbText(a.raw, "0") + " lb" + (a.discount ? " \u2192 " + lbText(a.raw - a.discount, "0") + " lb worn" : a.adjusted ? " \xB7 half weight already recorded" : "") + (a.cap ? " \xB7 cap " + a.normal + "\u2033" + (a.cap !== a.normal ? " \u2192 " + a.cap + "\u2033" : "") : "") + "</div>" : "";
+  return '<div style="padding:6px 0;line-height:1.5"><b>On foot \xB7 ' + L.move + "\u2033</b> \xB7 base " + baseMove(c) + "\u2033 \xB7 after load " + L.mv + "\u2033<div>STR " + ESC(String(c.str || 10)) + " \xB7 " + lbText(L.w, "0") + " lb carried" + (L.th ? " \xB7 full pace through " + L.th.normal / 10 + " lb" : "") + "</div>" + armor + "</div>";
 }
 function gearBody(c) {
   const L = loadInfo(), G2 = gearGroups(c), plan = coinPlan(c), H = handsInfo(c), free = L.th ? L.th.normal / 10 : 35, tot = free + 120, pos = Math.min(100, Math.max(0, L.w / 10 / tot * 100)), capd = armourCap(), gm = isGM();
   const word = { normal: "Unencumbered", heavy: "Heavy, \xBE move", loaded: "Loaded, \xBD move", maximum: "At your limit, \xBC move", overloaded: "Overloaded \u2014 you cannot move" }[L.cat];
   const p = onPerson(c), coins = p.cp + p.sp + p.ep + p.gp + p.pp, tops = gTops(c), mgs = tops.filter(isMagicCont), inBags = coinBags(c).reduce((n, t) => n + bagCount(t), 0), worth = Math.round(ADNDPurse.equivGP(p) * 100) / 100;
   const coinBlock = '<div style="padding:10px 16px 0;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:baseline;gap:8px"><span class="gr-sc">Coins</span><span style="font-size:13px;color:var(--tx3)">' + (coins ? "on you \xB7 " + lbText(coins) + " lb \xB7 worth " + worth.toLocaleString() + " gp" : "none on you") + (inBags ? " \xB7 " + inBags.toLocaleString() + " more in " + (coinBags(c).length > 1 ? "your containers" : "the " + ESC(gName(coinBags(c)[0]))) : "") + "</span>" + (coins && !CB ? '<button type="button" class="gr-dots" data-coins aria-label="Coin actions" style="margin-left:auto">\u22EE</button>' : "") + '</div><div style="display:flex;gap:8px">' + [["pp", "PP"], ["gp", "GP"], ["ep", "EP"], ["sp", "SP"], ["cp", "CP"]].map(([k, l]) => '<button type="button" style="cursor:pointer;color:inherit;font:inherit" data-denom="' + k + '" class="gr-coin' + (p[k] ? " on" : "") + '"><span>' + l + "</span><b>" + (p[k] || 0).toLocaleString() + "</b></button>").join("") + "</div></div>";
-  const load = '<div style="padding:10px 16px 6px"><div style="display:flex;justify-content:space-between;font-size:15px;margin-bottom:5px"><span><b>' + L.w / 10 + " lb</b> on " + ESC(String(c.characterName || "you").split(" ")[0]) + (porterCap() ? " after porters" : "") + ' \xB7 <span style="color:var(--good)">' + word + (L.cat !== "overloaded" ? ": " + L.move + "\u2033" : "") + "</span>" + (mgs.length ? ' <span style="color:var(--tx3)">\xB7 the ' + ESC(gName(mgs[0])) + " counts as its own " + (+mgs[0].fixW || 0) + " lb however full</span>" : "") + "</span>" + (capd != null ? "<span " + CW_SM + ">armour allows up to " + capd + "\u2033</span>" : "") + '</div><div style="position:relative;display:grid;grid-template-columns:' + free + 'fr 40fr 40fr 40fr;gap:2px;height:8px"><div style="background:#4f6b3f"></div><div style="background:#8a6a2a"></div><div style="background:#8a4a2a"></div><div style="background:#6e2f24"></div><div style="position:absolute;left:' + pos + '%;top:-3px;width:2px;height:14px;background:#f4ead2"></div></div><div style="display:grid;grid-template-columns:' + free + 'fr 40fr 40fr 40fr;gap:2px;font-size:12px;color:var(--tx3);margin-top:3px"><span>full \xB7 to ' + free + " lb</span><span>\xBE \xB7 " + (free + 40) + "</span><span>\xBD \xB7 " + (free + 80) + "</span><span>\xBC \xB7 " + (free + 120) + "</span></div></div>";
+  const load = '<div style="padding:10px 16px 6px"><div style="display:flex;justify-content:space-between;font-size:15px;margin-bottom:5px"><span><b>' + lbText(L.w, "0") + " lb</b> on " + ESC(String(c.characterName || "you").split(" ")[0]) + (porterCap() ? " after porters" : "") + ' \xB7 <span style="color:var(--good)">' + word + (L.cat !== "overloaded" ? ": " + L.move + "\u2033" : "") + "</span>" + (mgs.length ? ' <span style="color:var(--tx3)">\xB7 the ' + ESC(gName(mgs[0])) + " counts as its own " + (+mgs[0].fixW || 0) + " lb however full</span>" : "") + "</span>" + (capd != null ? "<span " + CW_SM + ">armour allows up to " + capd + "\u2033</span>" : "") + '</div><div style="position:relative;display:grid;grid-template-columns:' + free + 'fr 40fr 40fr 40fr;gap:2px;height:8px"><div style="background:#4f6b3f"></div><div style="background:#8a6a2a"></div><div style="background:#8a4a2a"></div><div style="background:#6e2f24"></div><div style="position:absolute;left:' + pos + '%;top:-3px;width:2px;height:14px;background:#f4ead2"></div></div><div style="display:grid;grid-template-columns:' + free + 'fr 40fr 40fr 40fr;gap:2px;font-size:12px;color:var(--tx3);margin-top:3px"><span>full \xB7 to ' + free + " lb</span><span>\xBE \xB7 " + (free + 40) + "</span><span>\xBD \xB7 " + (free + 80) + "</span><span>\xBC \xB7 " + (free + 120) + "</span></div></div>";
   const bar = '<div style="margin:4px 16px 0;display:flex;align-items:center;gap:8px"><label for="gr-find" class="gr-sc">Equipment</label><input id="gr-find" class="gr-in" placeholder="Find an item\u2026" value="' + ESC(GEAR.find) + '" style="width:220px;margin-left:8px"><button type="button" class="btn" id="gr-sort">Sort' + (GEAR.sort ? ": " + (GEAR.sort === "name" ? "name" : "weight") : "") + ' \u25BE</button><button type="button" class="btn" id="gr-foldall">Fold all</button>' + (gm && !CB ? '<button type="button" class="btn" id="gr-add" style="margin-left:auto;border-color:#7a5a9a">+ Add item' + GM_TAG + "</button>" : "") + "</div>";
   const tb = gTickBar(c, plan, "");
   let pk = G_HD;
@@ -4931,7 +4954,7 @@ function gearBind() {
     el.ondragstart = (e) => {
       e.stopPropagation();
       const id = el.dataset.gid, ids = GEAR.tick.has(id) ? [...GEAR.tick] : [id];
-      e.dataTransfer.setData("text/plain", ids.join(","));
+      e.dataTransfer.setData("application/x-gcc-gear", JSON.stringify({ pc: String(c._id), ids }));
       e.dataTransfer.effectAllowed = "move";
     };
   });
@@ -4951,7 +4974,18 @@ function gearBind() {
       e.stopPropagation();
       if (band) band.classList.remove("over");
       if (CB) return;
-      const rs = e.dataTransfer.getData("text/plain").split(",").map(byId).filter(Boolean);
+      const data = e.dataTransfer.getData("application/x-gcc-gear");
+      if (!data) return;
+      let transfer;
+      try {
+        transfer = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (!Array.isArray(transfer?.ids)) return;
+      const { pc, ids } = transfer;
+      if (pc !== String(c._id)) return toast("Direct transfers between separate PCs are unavailable.");
+      const rs = ids.map(byId).filter(Boolean);
       if (!rs.length) return;
       const dv = z.dataset.drop, n = gearMoveMany(rs, dv === "loose" || dv.slice(0, 2) === "h:" ? dv : byId(dv));
       if (n && rs.length > 1) GEAR.tick.clear();
@@ -4964,7 +4998,7 @@ function itemWin(r) {
   const c = CUR, gm = isGM() && !CB, hid = !!r.unid && !isGM(), d2 = gDef(r), known = !!(d2 || isWeaponRow(r)), cont = isCont(r), catCont = !!(d2 && (d2.capLb || d2.accepts)), mg = isMagicCont(r), aw = awayOf(c, r), par = r.in ? rowById(c, r.in) : null, st = r._new ? ["c", "Carried", ""] : gState(c, r);
   const dis = gm ? "" : " disabled", F = (id, label, val, w, g, extra) => '<label class="gr-f" style="width:' + w + 'px"><span>' + label + (g ? GM_TAG : "") + '</span><input id="' + id + '" value="' + ESC(val == null ? "" : String(val)) + '"' + (g && !gm ? " disabled" : "") + (extra || "") + "></label>";
   const where = aw ? "Left at the " + ESC(aw.name) : par ? "In the " + ESC(gName(par)) : st[1] + (st[2] ? " \xB7 " + ESC(st[2]) : "");
-  const body = '<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;flex-wrap:wrap;gap:12px">' + F("iw-name", "Name", hid ? gShown(r) : r.label || r.name, 250, false, hid ? " disabled" : "") + F("iw-qty", "Quantity", +r.qty || 1, 80, true, ' type="number" min="1" step="1"') + F("iw-val", "Value, gp", r.value != null ? r.value : "", 110, true, ' type="number" min="0"') + "</div>" + (known && gm ? '<div style="font-size:13px;color:var(--tx3);margin-top:-8px">The rules know this as ' + ESC(r.name) + "; the name above is only what it is called.</div>" : "") + '<label class="gr-f"><span>Notes</span><textarea id="iw-memo" rows="2">' + ESC(r.memo || "") + "</textarea></label>" + (gm ? '<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;font-size:15px"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-magic"' + (r.magic ? " checked" : "") + ">Magic" + GM_TAG + '</label><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-known"' + (r.unid ? "" : " checked") + ">Identified" + GM_TAG + "</label>" + F("iw-unid", "Shown to the player as, until identified", r.unidName || "", 280, true) + "</div>" : '<div style="font-size:15px;color:var(--tx2)">' + (r.unid ? "Not yet identified." : r.magic ? "A magic item." : "Not magic.") + "</div>") + '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Container</div><label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" class="gr-t" id="iw-cont"' + (cont ? " checked" : "") + (gm && !catCont ? "" : " disabled") + ">This item holds other things" + GM_TAG + '</label><div style="display:flex;flex-wrap:wrap;gap:12px">' + F("iw-cap", "Holds up to, lb", cont ? capOf(r) || "" : "", 120, true, ' type="number" min="0"') + F("iw-fix", "Weighs however full, lb", r.fixW != null ? r.fixW : "", 150, true, ' type="number" min="0"') + F("iw-wt", cont ? "Empty weight, lb" : "Weight each, lb", Math.round(parseFloat(r.weight) || 0) / 10, 110, true, ' type="number" min="0" step="0.1"') + '</div><div style="font-size:13px;color:var(--tx2);line-height:1.4">A container with \u201Cweighs however full\u201D set is magical: what is inside adds nothing to the load. Leave it blank for an ordinary sack or pack, whose contents weigh what they weigh. Sacks and packs may go inside a magic container with their contents.</div><label class="gr-f"><span>Fill in from a standard item' + GM_TAG + '</span><select id="iw-std"' + dis + '><option value="">Custom</option>' + BAGS.map((b, i) => '<option value="' + i + '">' + b[0] + " \xB7 weighs " + b[1] + " lb \xB7 holds " + b[2].toLocaleString() + " lb \xB7 " + b[3].toLocaleString() + " gp</option>").join("") + '</select></label><div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Where it is and its state</div><div class="kv"><span>Carried</span><b>' + where + "</b>" + (cont && capOf(r) ? "<span>Holding now</span><b>" + lbText(heldW(c, r._id) + ((coinPlan(c)[r._id] || {}).coins || 0) + ((coinPlan(c)[r._id] || {}).tr || 0), "0") + " of " + capOf(r) + " lb</b>" : "") + (itemNote && itemNote(r) ? "<span>State</span><b>" + ESC(itemNote(r)) + "</b>" : "") + "</div></div>";
+  const body = '<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;flex-wrap:wrap;gap:12px">' + F("iw-name", "Name", hid ? gShown(r) : r.label || r.name, 250, false, hid ? " disabled" : "") + F("iw-qty", "Quantity", +r.qty || 1, 80, true, ' type="number" min="1" step="1"') + F("iw-val", "Value, gp", r.value != null ? r.value : "", 110, true, ' type="number" min="0"') + "</div>" + (known && gm ? '<div style="font-size:13px;color:var(--tx3);margin-top:-8px">The rules know this as ' + ESC(r.name) + "; the name above is only what it is called.</div>" : "") + '<label class="gr-f"><span>Notes</span><textarea id="iw-memo" rows="2">' + ESC(r.memo || "") + "</textarea></label>" + (gm ? '<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;font-size:15px"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-magic"' + (r.magic ? " checked" : "") + ">Magic" + GM_TAG + '</label><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-known"' + (r.unid ? "" : " checked") + ">Identified" + GM_TAG + "</label>" + F("iw-unid", "Shown to the player as, until identified", r.unidName || "", 280, true) + "</div>" : '<div style="font-size:15px;color:var(--tx2)">' + (r.unid ? "Not yet identified." : r.magic ? "A magic item." : "Not magic.") + "</div>") + '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Container</div><label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" class="gr-t" id="iw-cont"' + (cont ? " checked" : "") + (gm && !catCont ? "" : " disabled") + ">This item holds other things" + GM_TAG + '</label><div style="display:flex;flex-wrap:wrap;gap:12px">' + (d2?.capQty ? F("iw-ammo", d2.accepts.includes("arrow") ? "Arrow capacity" : "Bolt capacity", cDef(r).capQty, 150, true, ' type="number" min="1" step="1"') : "") + F("iw-cap", "Holds up to, lb", cont ? capOf(r) || "" : "", 120, true, ' type="number" min="0"') + F("iw-fix", "Weighs however full, lb", r.fixW != null ? r.fixW : "", 150, true, ' type="number" min="0"') + F("iw-wt", cont ? "Empty weight, lb" : "Weight each, lb", (parseFloat(r.weight) || 0) / 10, 110, true, ' type="number" min="0" step="0.1"') + '</div><div style="font-size:13px;color:var(--tx2);line-height:1.4">A container with \u201Cweighs however full\u201D set is magical: what is inside adds nothing to the load. Leave it blank for an ordinary sack or pack, whose contents weigh what they weigh. Sacks and packs may go inside a magic container with their contents.</div><label class="gr-f"><span>Fill in from a standard item' + GM_TAG + '</span><select id="iw-std"' + dis + '><option value="">Custom</option>' + BAGS.map((b, i) => '<option value="' + i + '">' + b[0] + " \xB7 weighs " + b[1] + " lb \xB7 holds " + b[2].toLocaleString() + " lb \xB7 " + b[3].toLocaleString() + " gp</option>").join("") + '</select></label><div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Where it is and its state</div><div class="kv"><span>Carried</span><b>' + where + "</b>" + (cont && capOf(r) ? "<span>Holding now</span><b>" + lbText(heldW(c, r._id) + ((coinPlan(c)[r._id] || {}).coins || 0) + ((coinPlan(c)[r._id] || {}).tr || 0), "0") + " of " + capOf(r) + " lb</b>" : "") + (itemNote && itemNote(r) ? "<span>State</span><b>" + ESC(itemNote(r)) + "</b>" : "") + "</div></div>";
   const foot = '<div class="win-f" style="gap:8px">' + (gm && !r._new ? '<button class="btn" id="iw-dup" style="border-color:#7a5a9a">Duplicate' + GM_TAG + '</button><button class="btn" id="iw-del" style="border-color:#7a5a9a;color:var(--foe)">Delete' + GM_TAG + "</button>" : "") + '<button class="btn" id="iw-cancel" style="margin-left:auto">Cancel</button><button class="buy" id="iw-save">Save</button></div>';
   winShell(r._new ? "New item" : gShown(r), (r.no ? "item no. " + r.no + " \xB7 " : "") + (mg && !hid ? "Magic container" : cont ? "Container" : r.magic && !hid ? "Magic item" : "Item"), body, foot, "", 600);
   const v = (id) => $(id), num = (id) => {
@@ -4972,6 +5006,10 @@ function itemWin(r) {
     return isFinite(x) && x >= 0 ? x : null;
   }, back = () => charWin("inv");
   v("iw-cancel").onclick = back;
+  if (d2?.capQty && !capOf(r)) {
+    v("iw-std").closest("label").previousElementSibling.hidden = true;
+    for (const id of ["iw-cap", "iw-fix", "iw-std"]) v(id).closest("label").style.display = "none";
+  }
   if (gm) v("iw-std").onchange = () => {
     const b = BAGS[+v("iw-std").value];
     if (!b || v("iw-std").value === "") return;
@@ -4984,6 +5022,10 @@ function itemWin(r) {
     if (r._new || !known) v("iw-name").value = b[0];
   };
   v("iw-save").onclick = () => {
+    if (gm && d2?.capQty) {
+      const count = num("iw-ammo"), loaded = kids(c, r._id).reduce((n, k) => n + (+k.qty || 1), 0);
+      if (!Number.isSafeInteger(count) || count < 1 || count < loaded) return toast("Capacity must be a whole number of at least " + Math.max(1, loaded) + ".");
+    }
     const nm = hid ? r.label || r.name : v("iw-name").value.trim();
     if (!nm) {
       toast("It needs a name.");
@@ -5001,12 +5043,13 @@ function itemWin(r) {
     if (memo) r.memo = memo;
     else delete r.memo;
     if (gm) {
+      if (d2?.capQty) r.capQty = num("iw-ammo");
       r.qty = Math.max(1, Math.floor(num("iw-qty") || 1));
       const val = num("iw-val");
       if (val != null && v("iw-val").value !== "") r.value = val;
       else if (!r.treasure) delete r.value;
       const wt = num("iw-wt");
-      if (wt != null) r.weight = Math.round(wt * 10);
+      if (wt != null && wt !== (parseFloat(r.weight) || 0) / 10) r.weight = Math.round(wt * 10);
       if (v("iw-magic").checked) r.magic = true;
       else delete r.magic;
       if (v("iw-known").checked) delete r.unid;

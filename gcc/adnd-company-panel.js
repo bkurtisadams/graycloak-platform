@@ -25,9 +25,9 @@
   const kids = (c, id) => (c.items || []).filter(x => x.in === id);
   const under = (c,id) => !id ? 0 : kids(c,id).filter(k=>!k.away&&!k._nocarry).reduce((s,k)=>s+fullW(c,k),0);
   const fullW = (c, r) => isMagic(r) ? (+r.fixW || 0) * 10 : rowW(r) + Object.values(r.coins||{}).reduce((a,b)=>a+Number(b),0) + under(c, r._id);
-  const held = (c, id) => (c.items || []).filter(r => r.away && r.away.hold === id);
+  const held = (c, id) => (c.items || []).filter(r => r.away && String(r.away.hold) === String(id));
   const holdW = (c, id) => held(c, id).reduce((s, r) => s + fullW(c, r), 0);
-  const lb = coins => { const w = Math.round(+coins || 0) / 10; return w >= 10 ? String(Math.round(w)) : String(Math.round(w * 10) / 10); };
+  const lb = coins => String(Math.round(+coins || 0) / 10);
   const shown = r => String((r.unid && r.unidName) ? r.unidName : (r.label || r.name || '')).replace(/\s*\(1 day\)$/, '');
   function mountDef(type) {
     const S = (EQ() && EQ().SUPPLIES) || {};
@@ -56,9 +56,9 @@
     return L;
   }
   function loadText(c, o) {
-    if (o.kind === 'pc') return c._load != null ? Math.round(c._load / 10) + ' lb' : '';
+    if (o.kind === 'pc') return c._load != null ? lb(c._load) + ' lb' : '';
     if (!o.cap) return 'own gear';
-    return lb(holdW(c, o.id)) + ' of ' + Math.round(o.easy / 10) + ' lb';
+    return lb(holdW(c, o.id)) + ' of ' + lb(o.easy) + ' lb';
   }
 
   function css() {
@@ -117,7 +117,7 @@
         ['Move', (mv ? mv[0] : 12) + '″'], ['Purse', Math.floor(gp).toLocaleString() + ' gp'], ['Load', loadText(c, o)]]); }
     if (o.kind === 'mount') { const B = beast(m.type), D = o.D || {};
       return kv([['Kind', esc(D.name || 'Mount')], ['Hit points', o.hp + ' / ' + o.max], ['Armour class', B ? B.ac : ''], ['Move', B ? (B.move / 10) + '″' + (B.fly ? ' · flies ' + (B.fly / 10) + '″' : '') : ''],
-        ['Load', loadText(c, o)], ['At most', Math.round(o.cap / 10) + ' lb · half speed past ' + Math.round(o.easy / 10)]]); }
+        ['Load', loadText(c, o)], ['At most', lb(o.cap) + ' lb · half speed past ' + lb(o.easy)]]); }
     let L = null; try { L = r9.loyalty(c, m, nowAbs(c)); } catch (e) {}
     if (m.kind === 'henchman' && m.ch) { const h = m.ch, w = (h.weapons || []).filter(x => x && x.name).map(x => x.name).join(', ');
       return kv([['Class', esc([h.race, String(h.characterClass || '').toLowerCase(), h.level].filter(Boolean).join(' '))], ['Alignment', esc(h.alignment || '')], ['Hit points', o.hp + ' / ' + o.max], ['Armour class', esc(h.ac != null ? h.ac : '') + (h.armorWorn ? ' (' + esc(h.armorWorn) + ')' : '')],

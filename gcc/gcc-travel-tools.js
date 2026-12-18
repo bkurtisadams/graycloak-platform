@@ -40,7 +40,7 @@
     sel.style.cssText='font:inherit;color:#f2ddb1;background:#211a12;border:1px solid #826739;width:100%;padding:6px';
     sel.add(new Option('On foot',''));
     for(const m of choices){
-      const opt=new Option(m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+Math.ceil(m.total)+'/'+m.limit+' lb',m.id);
+      const opt=new Option(m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+(Math.round(m.total*10)/10)+'/'+m.limit+' lb',m.id);
       opt.disabled=!m.move;sel.add(opt);
     }
     sel.value=current()?.id||'';

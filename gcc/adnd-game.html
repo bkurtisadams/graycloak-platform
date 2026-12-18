@@ -966,6 +966,7 @@ function saveChar(c){
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
   if(i>=0)list[i]=c;else list.push(c);
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
+  if(c===CUR&&win?.querySelector('[data-cwtab=inv].on,#iw-save'))window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(c._id),source:win}}));
 }
 const posKey=(c,sc)=>'gcc-scenepos-'+(sc||SC)+'-'+c._id;
 const whereKey=c=>'gcc-where-'+c._id;
@@ -1439,7 +1440,7 @@ function partyCardOf(c){
   const sh={str:c.str||'',int:c.int||'',wis:c.wis||'',dex:c.dex||'',con:c.con||'',cha:c.cha||'',align:c.alignment||'',armour:c.armorWorn||'',
     spells:memList(c).map(e=>e.name+(+e.qty>1?' \u00d7'+e.qty:''))};
   try{const w=curWeapon();sh.weapon=w.name+(w.dmg?' \u00b7 '+w.dmg:'');}catch(e){}
-  try{sh.load=Math.round(loadInfo().w/10);}catch(e){}
+  try{sh.load=Math.round(loadInfo().w)/10;}catch(e){}
   card.sheet=sh;
   return card;
 }
@@ -2148,7 +2149,7 @@ function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef
   return {name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:dmgExpr(dm)||w.dmg||'1d6',dmgL:dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',magic:magicOf(w.name),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
 function ammoRe(type){return {arrow:/arrow/i,bolt:/bolt/i,heavy_bolt:/^(?!.*light).*bolt/i,light_bolt:/^(?!.*heavy).*bolt/i,sling_bullet:/bullet|stone/i}[type]||null;}
-function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
+function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)&&!awayOf(CUR,i)).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
 const AMMO_WORD={arrow:'arrows',bolt:'bolts',heavy_bolt:'heavy bolts',light_bolt:'light bolts',sling_bullet:'sling bullets and stones'};
 function weaponLine(w){
   const dmg=w.dmg.replace(/^1d/,'d')+(w.dmgL!==w.dmg?'/'+w.dmgL.replace(/^1d/,'d'):'');
@@ -2197,7 +2198,7 @@ function setWield(i){
   if(CB){logl('You switch to your '+ESC(w.name.toLowerCase())+'.');renderTarget();declWin();}
   else{logl('You ready your '+ESC(w.name.toLowerCase())+'.');toast('Wielding: '+w.name);}
 }
-function ammoItem(type){const re=ammoRe(type);if(!re)return null;const L=(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)&&+(i.qty||1)>0);return L.find(i=>/bullet/i.test(i.name))||L[0]||null;}
+function ammoItem(type){const re=ammoRe(type);if(!re)return null;const L=(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)&&!awayOf(CUR,i)&&+(i.qty||1)>0);return L.find(i=>/bullet/i.test(i.name))||L[0]||null;}
 function useAmmo(it){it.qty=(+(it.qty||1))-1;if(it.qty<=0)CUR.items=CUR.items.filter(x=>x!==it);}
 // Non-proficiency (OSRIC 3.0, each class's entry): a weapon the character is not proficient with attacks at the class's
 // penalty — the least severe for a multi-class. Characters with no proficiencies recorded are left alone.
@@ -3862,7 +3863,7 @@ function fallenWin(m){
   const far=Math.hypot(m.x-tok.x,m.y-tok.y)>1.6;
   winShell(m.name,'Unconscious at '+aHp(m)+' hit points'+(bleeding(m)?' — bleeding':''),
     '<div style="line-height:1.5">'+ESC(m.name)+' lies where '+(she?'she':'he')+' fell. '+(she?'She':'He')+' weighs about '+lb+' lb'+(packLb(m)?' with '+(she?'her':'his')+' gear':'')+'.</div>'+
-    '<div class="note" style="margin:10px 0 0">Carrying '+(she?'her':'him')+': '+Math.round(L.w/10)+' lb, '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'″)':'')+'.</div>',
+    '<div class="note" style="margin:10px 0 0">Carrying '+(she?'her':'him')+': '+lbText(L.w,'0')+' lb, '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'″)':'')+'.</div>',
     '<div class="win-f">'+(bleeding(m)?'<button class="buy" id="fl-bind">Bind wounds</button>':'')+'<button class="buy" id="fl-carry"'+(L.cat==='overloaded'?' disabled title="Too heavy for you to carry and still move"':'')+'>Pick '+(she?'her':'him')+' up</button><button class="btn" style="margin-left:auto" data-close>Leave '+(she?'her':'him')+'</button></div>','',400);bindClose();
   {const bb=$('fl-bind');if(bb)bb.onclick=()=>{
     const go=()=>{if(m.dead)return;m.bound=true;saveRet();addMinutes(CUR,1);closeWin();nar('You bind '+m.name+'’s wounds. The bleeding stops.');hud();draw();};
@@ -4587,7 +4588,7 @@ function lootWin(c){
     '<div class="note" id="loot-load"></div><div class="win-f"><button class="buy" id="loot-take">Take selected</button><button class="btn" id="loot-fit">Take what I can carry</button><button class="btn" style="margin-left:auto" data-close>Leave the rest</button></div>','',460);bindClose();
   const sel=()=>{let coinsW=0,itemsW=0;win.querySelectorAll('[data-coin]').forEach(i=>{coinsW+=Math.max(0,Math.min(+i.max,+i.value||0));});
     win.querySelectorAll('[data-it]').forEach(b=>{if(b.checked){const it=c.items[+b.dataset.it];itemsW+=lootW(it);}});return coinsW+itemsW;};
-  const upd=()=>{const L2=loadInfo(sel());$('loot-load').innerHTML='Carrying '+Math.round(L.w/10)+' lb now → <b>'+Math.round(L2.w/10)+' lb</b> · '+LOAD_WORD[L2.cat]+(L2.cat!=='overloaded'?' · move '+L2.move+'"':'');};
+  const upd=()=>{const L2=loadInfo(sel());$('loot-load').innerHTML='Carrying '+lbText(L.w,'0')+' lb now → <b>'+lbText(L2.w,'0')+' lb</b> · '+LOAD_WORD[L2.cat]+(L2.cat!=='overloaded'?' · move '+L2.move+'"':'');};
   win.querySelectorAll('input').forEach(i=>i.oninput=i.onchange=upd);upd();
   $('loot-take').onclick=()=>{
     const p=purse(CUR),got={};win.querySelectorAll('[data-coin]').forEach(i=>{const k=i.dataset.coin,n=Math.max(0,Math.min(c.coins[k],Math.floor(+i.value||0)));if(n){p[k]+=n;c.coins[k]-=n;got[k]=n;}});setPurse(CUR,p);
@@ -5046,11 +5047,14 @@ const CW_SM='style="font-size:12px;color:var(--tx3)"';
 let CW_TAB='sheet';
 function cwBox(label,big,sub,extra){return '<div class="cw-box"><div class="cw-l">'+label+'</div><div class="cw-v">'+big+'</div>'+(sub?'<div class="cw-s">'+sub+'</div>':'')+(extra||'')+'</div>';}
 function sgn0(n){return (n>0?'+':n<0?'−':'')+Math.abs(n);}
-function lbText(coins,zero){const w=Math.round((+coins||0))/10;if(!w)return zero||'—';const r=Math.round(w*10)/10;return String(r>=10?Math.round(r):r);}
+function lbText(coins,zero){const w=Math.round((+coins||0))/10;if(!w)return zero||'—';return String(w);}
 // ── Gear: where each thing is carried. A row's `in` names the container (its _id) it is packed in. ──
 // Containers hold by weight only (cubic feet aren't tracked); one level of nesting; pouches hang on the belt (GM rulings, Dec 2026).
 function gDef(r){return r&&r.name&&!r.treasure?ADNDEquipment.findByName(r.name):null;}
-function cDef(r){return gDef(r)||{};}
+function cDef(r){
+  const d=gDef(r)||{};
+  return d.accepts&&Number.isSafeInteger(r.capQty)&&r.capQty>0?{...d,capQty:r.capQty}:d;
+}
 function isCont(r){if(!r||r.treasure)return false;const d=gDef(r);return !!(+r.cap>0||(d&&(d.capLb||d.accepts)));}
 // an item's own record can make it a container (cap, lb) and a magic one (fixW, lb: what it weighs however full)
 function capOf(r){return +r.cap>0?+r.cap:(cDef(r).capLb||0);}
@@ -5064,7 +5068,7 @@ function innName(){return (SC==='hommlet'?'Inn of the Welcome Wench, ':'The inn,
 // ── what the company carries for you ──
 const HOLD_REF=new Map();
 const holdOf=(c,r)=>{const a=awayOf(c,r);return a&&a.hold?a.hold:null;};
-function holdRows(id){return ((CUR&&CUR.items)||[]).filter(r=>r.away&&r.away.hold===id);}
+function holdRows(id){return ((CUR&&CUR.items)||[]).filter(r=>r.away&&r.away.hold!=null&&String(r.away.hold)===String(id));}
 function fullW(c,r){return isMagicCont(r)?(+r.fixW||0)*10:rowW(r)+(isCont(r)?heldW(c,r._id):0);}
 function holdW(id){const c=CUR;return holdRows(id).reduce((s,r)=>s+fullW(c,r),0);}
 function holderList(){
@@ -5080,7 +5084,7 @@ function holderList(){
 function holderById(id){return holderList().find(h=>h.id===String(id))||null;}
 // '' when things can pass between you, or why they cannot
 function holderHere(H){
-  if(CB)return 'Not in the middle of a fight.';
+  if(CB||window.GCCSidebar?.gearLocked?.())return 'Not in the middle of a fight.';
   if(H.mount){const D=mountDef(H.m.type)||{},st=(SCENES[SC]||{}).start||{};
     return inSettlement()||SC==='road'||!LV||LV===st.level||D.below?'':H.name+' is waiting outside.';}
   const f=H.m.fallen;if(f&&!(f.sc===SC&&(f.lv||null)===(LV||null)))return H.name+' is not here.';
@@ -5090,13 +5094,20 @@ function giveTo(rows,id){
   const c=CUR,H=holderById(id),no=[];let n=0;if(!H)return 0;
   const why=!H.cap?H.first+' carries only '+(H.m.sex==='female'?'her':'his')+' own gear.':holderHere(H);
   if(why){toast(why);return 0;}
+  // A selected pack travels with its contents. Never unpack its selected children a second time.
+  const selected=new Set(rows);
+  rows=[...selected].filter(r=>{
+    for(let x=r,i=0;x?.in&&i<8;i++){x=rowById(c,x.in);if(selected.has(x))return false;}
+    return true;
+  });
   let free=H.cap-holdW(H.id);const done=[],nmOf=r=>typeof gShown==='function'?gShown(r):r.name;
   rows.forEach(r=>{
-    if(!(c.items||[]).includes(r)||(r.away&&r.away.hold===H.id))return;const nm=nmOf(r),a=awayOf(c,r);
+    if(!(c.items||[]).includes(r)||(r.away&&String(r.away.hold)===H.id))return;const nm=nmOf(r),a=awayOf(c,r);
     if(a&&!a.hold){no.push(nm+' (it is not with you)');return;}
     if(a){const F=holderById(a.hold),w2=F?holderHere(F):'';if(w2){no.push(nm+' ('+w2.replace(/\.$/,'')+')');return;}}
     else if(r._nocarry||isWorn(c,r)||(r.st&&r.st.lit)||(typeof gState==='function'&&gState(c,r)[0]==='e')){no.push(nm+' (put it by first)');return;}
     const w=fullW(c,r);
+    if(a&&String(a.hold)===H.id){no.push(nm+' (already there)');return;}
     if(w>free+1e-6){no.push(nm+' ('+H.first+' has '+lbText(Math.max(0,free),'0')+' lb to spare)');return;}
     r.in=null;r.away={hold:H.id,name:H.name,sc:null};free-=w;n++;done.push(nm);});
   if(n){if(window.deriveGear)deriveGear(c);saveChar(c);logl((H.mount?'Loaded on ':'Handed to ')+ESC(H.name)+': '+done.map(ESC).join(', ')+'.');hud();renderWield();}
@@ -5119,7 +5130,7 @@ function takeBack(rows,quiet){
 function holdSweep(){
   if(!CUR||!RET||!Array.isArray(CUR.items))return;
   const live=new Map();party().forEach(m=>live.set(String(m.id),m));(RET.mounts||[]).forEach(m=>live.set(String(m.id),m));
-  const lost={};CUR.items.forEach(r=>{if(r.away&&r.away.hold&&!live.has(r.away.hold))(lost[r.away.hold]=lost[r.away.hold]||[]).push(r);});
+  const lost={};CUR.items.forEach(r=>{if(r.away&&r.away.hold&&!live.has(String(r.away.hold)))(lost[r.away.hold]=lost[r.away.hold]||[]).push(r);});
   const ids=Object.keys(lost);
   ids.forEach(id=>{
     const c=CUR,o=HOLD_REF.get(id),rows=lost[id],nm=o?o.name:rows[0].away.name,names=rows.map(r=>ESC(typeof gShown==='function'?gShown(r):r.name)).join(', ');
@@ -5243,6 +5254,13 @@ function rowMenu(btn,r){
     its.push({label:'Cancel',go:()=>{}});};
   if(window.itemWin)its.push({label:gm?'Edit':'Open',go:()=>itemWin(r)});
   const aw=awayOf(c,r);
+  if(!aw&&!CB&&!r._nocarry){
+    for(const h of holderList()){
+      if(!h.cap)continue;
+      const why=holderHere(h);
+      its.push({label:(h.mount?'Load on ':'Give to ')+ESC(h.name)+(why?' · '+ESC(why):''),off:why,go:()=>{giveTo([r],h.id);charWin('inv');}});
+    }
+  }
   if(aw&&aw.hold){const H=holderById(aw.hold),why=H?holderHere(H):'';if(!why)its.push({label:'Take it back',go:()=>{takeBack([r]);charWin('inv');}});else its.push({sub:ESC(why)});
     holderList().filter(h=>h.cap&&h.id!==aw.hold&&!holderHere(h)&&!why).forEach(h=>its.push({label:(h.mount?'Load on ':'Give to ')+ESC(h.first),go:()=>{giveTo([r],h.id);charWin('inv');}}));tail();invMenu(btn,its);return;}
   if(aw){if(r.away&&(r.away.sc===SC||gm)&&!CB)its.push({label:'Take it back',go:()=>{delete r.away;if(window.deriveGear)deriveGear(c);saveChar(c);hud();renderWield();charWin('inv');}});else its.push({sub:r.away?'Left at the '+ESC(aw.name)+'. Go there to take it back.':'Inside something you left behind.'});tail();invMenu(btn,its);return;}
@@ -5254,7 +5272,7 @@ function rowMenu(btn,r){
     const targets=(c.items||[]).filter(t=>t!==r&&isCont(t)&&t._id!==r.in&&!canPack(c,r,t));
     its.push({sub:'Move to…'});
     if(r.in&&looseOk(c,r))its.push({label:'&nbsp;&nbsp;'+'Remove from container',go:()=>{moveRow(c,r,null);charWin('inv');}});
-    targets.forEach(t=>its.push({label:'&nbsp;&nbsp;'+ESC(t.name)+(t.in?' <span '+CW_SM+'>(in '+ESC(((c.items||[]).find(x=>x._id===t.in)||{}).name||'')+')</span>':''),go:()=>{moveRow(c,r,t);charWin('inv');}}));
+    targets.forEach(t=>its.push({label:'&nbsp;&nbsp;'+ESC(t.label||t.name)+(t.in?' <span '+CW_SM+'>(in '+ESC(((c.items||[]).find(x=>x._id===t.in)||{}).name||'')+')</span>':''),go:()=>{moveRow(c,r,t);charWin('inv');}}));
     if(!r.in&&!targets.length)its.push({sub:'&nbsp;&nbsp;nowhere it fits'});
     if((+r.qty||1)>1)its.push({label:'Split stack…',go:async()=>{const v=await GCCDialog.prompt('Split '+r.name,{intro:'How many do you take out of the '+r.qty+'?',placeholder:'1',okText:'Split'});const n=Math.floor(+v||0);
       if(n>0&&n<(+r.qty||1)){r.qty=(+r.qty)-n;c.items.push(Object.assign({},r,{qty:n,_id:newGid()}));saveChar(c);}charWin('inv');}});
@@ -6861,13 +6879,13 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=190601"></script>
+<script src="adnd-charwin.js?v=190602"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=190601"></script>
+<script src="adnd-sheet-runtime.js?v=190602"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
-<script src="adnd-travel-panel.js?v=1901"></script>
+<script src="adnd-travel-panel.js?v=190602"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

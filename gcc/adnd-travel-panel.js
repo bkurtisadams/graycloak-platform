@@ -104,7 +104,7 @@
       const ride=host.current(),choices=host.mounts();
       if(choices.length){
         resources+='<section>Travel</section><button data-ride="">'+(!ride?'✓ ':'')+'On foot</button>';
-        for(const m of choices)resources+='<button class="person" data-ride="'+attr(m.id)+'" '+(!m.move?'disabled':'')+'><span><b>'+(ride?.id===m.id?'✓ ':'')+ESC(m.name)+'</b> · '+(m.move?m.move+'″':'Overloaded')+'<small>'+Math.ceil(m.total)+' / '+m.limit+' lb · rider '+m.rider+(m.estimated?' (est.)':'')+', gear '+Math.ceil(m.gear)+', cargo '+Math.ceil(m.cargo)+'</small></span></button>';
+        for(const m of choices)resources+='<button class="person" data-ride="'+attr(m.id)+'" '+(!m.move?'disabled':'')+'><span><b>'+(ride?.id===m.id?'✓ ':'')+ESC(m.name)+'</b> · '+(m.move?m.move+'″':'Overloaded')+'<small>'+(Math.round(m.total*10)/10)+' / '+m.limit+' lb · rider '+m.rider+(m.estimated?' (est.)':'')+', gear '+(Math.round(m.gear*10)/10)+', cargo '+(Math.round(m.cargo*10)/10)+'</small></span></button>';
       }
       if(lj(groundKey(active()))?.some(x=>!isEmptyLoot(x)))resources+='<button data-pile>Pick up things left here</button>';
     }
@@ -157,6 +157,14 @@
       open(id(),face.dataset.who,false,w.querySelector('[data-cwtab].on')?.dataset.cwtab);
     },true);
   }
+  // A company shares one inventory across multiple open sheets.
+  window.addEventListener('gcc-gear-change',({detail:{id,source}})=>{
+    for(const [key,frame] of frames){
+      if(key==='live'){
+        if(!map&&id===active()&&source!==win&&win.querySelector('[data-cwtab].on[data-cwtab="inv"]'))charWin('inv');
+      }else if(key.startsWith(id+'/')&&frame.el.shadowRoot?.querySelector('[data-cwtab="inv"].on')&&!frame.el.shadowRoot.contains(source))frame.refresh?.();
+    }
+  });
   const sessions=new Map(),{frames}=ActorWindows;
   if(map)window.addEventListener('gcc-ride',()=>{
     const frame=frames.get(active()+'/');
@@ -330,7 +338,7 @@
     for(const [key,f] of frames)if(key.startsWith(active()+'/')&&!key.endsWith('/@ground'))f.refresh?.();
     render();
   }
-  window.GCCSidebar={select,handoff,resume,campUpdate};
+  window.GCCSidebar={gearLocked:()=>!map&&!!CB,select,handoff,resume,campUpdate};
   if(map){
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
     else resume();

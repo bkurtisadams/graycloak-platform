@@ -3524,3 +3524,68 @@ async def unpack_kris_bag(p):
         assert not await pg.evaluate("allChars()[0].items.find(r=>r._id==='magicbag').in")
         return errs
     finally:await b.close()
+
+@scenario
+async def kris_cargo(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(6000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');addMount('hippogriff');
+          RET.members.push({kind:'henchman',id:'hz',name:'Hal',classes:['fighter'],ch:{characterName:'Hal',characterClass:'Fighter',level:'4',str:17,items:[],weapons:[]}});
+          saveRet();
+          CUR.items.push({_id:'q',name:'Quiver (12 arrows)',qty:1,weight:0},
+            {_id:'arr',in:'q',name:'Arrows',qty:12,weight:1},
+            {_id:'stone',name:'Stone',qty:1,weight:1404});
+          saveChar(CUR);charWin('inv');
+        }""")
+        await pg.click('[data-item=q]')
+        await pg.fill('#iw-name','Kris quiver')
+        await pg.fill('#iw-ammo','24')
+        await pg.click('#iw-save')
+        assert await pg.evaluate("""()=>{
+          const q=rowById(CUR,'q'),ar={name:'Arrows',qty:12};
+          return !canPack(CUR,ar,q)&&!!canPack(CUR,{...ar,qty:13},q)&&!!canPack(CUR,{name:'Stone'},q)
+        }""")
+        await pg.click('[data-menu=stone]')
+        await pg.get_by_text('Load on Hippogriff',exact=True).first.click()
+        assert '140.4' in await pg.inner_text('button[data-drop^="h:mt"]')
+        await pg.drag_and_drop('[data-gid=q]','[data-who=hz]')
+        assert await pg.evaluate("holdW('hz')===12 && ammoCount('arrow')===60")
+        await pg.evaluate("""()=>ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        pg.set_default_timeout(25000)
+        await pg.click('[data-page=actors]')
+        await pg.click('[data-owner=add_test_f][data-member=""]')
+        await pg.click('[data-cwtab=inv]')
+        await pg.click('button[data-who=hz]')
+        await pg.wait_for_selector('[data-menu=q]')
+        assert 'Kris quiver' in await pg.inner_text('[data-gid=q]')
+        assert '12 of 24' in await pg.inner_text('[data-gid=q]')
+        await pg.locator('[data-menu=q]').last.click()
+        await pg.locator('.cw-menu').get_by_text('Load on Hippogriff',exact=True).click()
+        await pg.locator('button[data-who^=mt]').last.click()
+        await pg.wait_for_selector('[data-menu=stone]')
+        assert '141.6' in await pg.locator('button[data-who^=mt]').last.inner_text()
+        return errs
+    finally: await b.close()
+
+@scenario
+async def cargo_guards(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Val',tag='v'))
+        checks=await pg.evaluate("""()=>{
+          addMount('hippogriff');saveRet();
+          const id=RET.mounts[0].id,pack={_id:'case',name:'Box',weight:50,cap:100},
+            gem={_id:'gem',name:'Quartz',weight:7,in:'case'},big={_id:'big',name:'Boulder',weight:8100};
+          CUR.items.push(pack,gem,big);saveChar(CUR);charWin('inv');
+          const target=win.querySelector('[data-who="'+id+'"]'),dt=new DataTransfer();
+          dt.setData('application/x-gcc-gear',JSON.stringify({pc:'add_test_v',ids:['case']}));
+          target.dispatchEvent(new DragEvent('drop',{dataTransfer:dt}));
+          return [!pack.away,giveTo([big],id),giveTo([gem,pack],id),holdW(id),gem.in,
+            takeBack([pack]),holdW(id),!pack.away,gem.in,lbText(1403.999999)];
+        }""")
+        assert checks==[True,0,1,57,'case',1,0,True,'case','140.4'],checks
+        return errs
+    finally: await b.close()

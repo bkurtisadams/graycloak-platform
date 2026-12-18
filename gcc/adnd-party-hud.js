@@ -514,7 +514,7 @@ body.phud #phud-sheet.on { display:flex; }
     rows += kv('Armour class', (c.ac || '—') + (sh.armour ? ' · ' + sh.armour : ''));
     if (sh.weapon) rows += kv('Weapon', sh.weapon);
     if (sh.spells && sh.spells.length) rows += kv('Spells memorised', sh.spells.join(', '));
-    if (Number.isFinite(+sh.load) || Number.isFinite(+c.move)) rows += kv('Carrying', (Number.isFinite(+sh.load) ? Math.round(+sh.load) + ' lb' : '—') + (Number.isFinite(+c.move) ? ' · ' + c.move + '″ move' : ''));
+    if (Number.isFinite(+sh.load) || Number.isFinite(+c.move)) rows += kv('Carrying', (Number.isFinite(+sh.load) ? (Math.round(+sh.load*10)/10) + ' lb' : '—') + (Number.isFinite(+c.move) ? ' · ' + c.move + '″ move' : ''));
     if (Number.isFinite(+c.rations)) rows += kv('Rations', c.rations + ' day' + (+c.rations === 1 ? '' : 's'));
     const who = [clsText(c.cls, c.level), c.race ? String(c.race).toLowerCase() : '', sh.align ? String(sh.align).toLowerCase() : '', mine ? 'your character' : (c.player ? c.player + "'s character" : '')].filter(Boolean).join(' · ');
     const crown = amLeader() && sheetFor !== leaderId() ? `<button type="button" class="phud-btn" data-s="crown">Pass the crown</button>` : '';
