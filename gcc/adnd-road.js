@@ -460,7 +460,7 @@
       for(const ev of GHClock.between(now,now+m,P.clock.mode)){
         const r=GHClock.check(P.clock,ev,P.clock.ctx,'rest');
         if(!r?.occurred||!r.mmStats||!r.monster)continue;
-        const hit={...GHClock.payload(r),clock:P.clock,terrain:P.terrain,hex:P.hex,place:P.place,hasRoad:P.hasRoad,slot:ev.slot,atAbs:ev.abs};
+        const hit={...GHClock.payload(r),clock:P.clock,climate:P.climate,terrain:P.terrain,hex:P.hex,place:P.place,hasRoad:P.hasRoad,slot:ev.slot,atAbs:ev.abs};
         disturb(P,hit,ev.abs,now);return true;
       }
       store(P);return false;

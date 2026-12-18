@@ -1057,10 +1057,10 @@
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=1880"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
-<script src="gcc-land-weather.js?v=1904"></script>
+<script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-camp.js?v=1902"></script>
 <script src="gcc-climate.js?v=1904"></script>
-<script src="gcc-wilderness-travel.js?v=1904"></script>
+<script src="gcc-wilderness-travel.js?v=1905"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -6415,6 +6415,10 @@ function renderTrek(){
   const when=daysLeft>1?'in '+daysLeft+' days ':daysLeft===1?'tomorrow ':'';
   const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+GHTime.format(end):'';
   bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
+  if(!paused && sub.spans){
+    const delay=Math.round(sub.spans.flat().reduce((n,x)=>n+(x?(x.end-x.start)*(1-x.rate):0),0));
+    if(delay)bar.querySelector('small').textContent+=' · Weather +'+spanText(delay);
+  }
   if(paused && j.pauseReason==='clock' && j.clockError)bar.querySelector('small').textContent=j.clockError;
   if(encounter && j.handoffError)bar.querySelector('small').textContent=j.handoffError;
   }else{
@@ -6816,7 +6820,7 @@ function roadPayload(result,col,row,sc,slotKey){
   const lm = typeof GCCLandmarks !== 'undefined' ? GCCLandmarks.getByHex(col, row) : null;
   const place = lm ? 'Near ' + lm.name : hasRoad ? 'The road' + (area ? ' · ' + area : '') : (area || 'The wilds');
   return {
-    ...GHClock.payload(result),
+    climate:GHClimate.at(sc),...GHClock.payload(result),
     terrain: sc ? sc.t : getHexTerrain(col, row), hasRoad, hex: { col, row, id: hexIdStr(col, row) }, slot: slotKey, place,
     returnUrl: ADNDWhere.link('greyhawk-map.html'),
   };
@@ -8346,7 +8350,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.38.1';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.39.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -8571,5 +8575,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=1901"></script>
+<link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
+<script src="gcc-weather-ui.js?v=1905"></script>
 </body>
 </html>

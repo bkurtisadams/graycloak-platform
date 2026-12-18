@@ -116,6 +116,15 @@ globalThis.GHLandWeather = (() => {
     }
     return {temp,sky,wind,intervals};
   }
+  function pace(rule,riding){
+    const parts=String(rule).split(',').map(x=>x.trim());
+    const rate=parts.length===1?parts[0]:parts.find(x=>x.startsWith(riding?'H:':'F:'))?.slice(2);
+    return ({'1/2':.5,'½':.5,'1/4':.25,'¼':.25,'3/4':.75,'¾':.75,'1/8':.125,None:0,Stopped:0,No:0})[rate]??1;
+  }
+  const overrideKey=(campaign,region)=>'gh-weather-gm:'+JSON.stringify([campaign||'',region]);
+  function override(campaign,region){
+    try{return JSON.parse(localStorage.getItem(overrideKey(campaign,region)))}catch{return null}
+  }
   function getForDay({date,campaign='',region='',terrain:t='plains',latitude=40,elevation=0,minute=720}){
     const day=dateNumber(date);
     if(![latitude,elevation,minute].every(Number.isFinite))throw RangeError('Invalid weather inputs');
@@ -151,6 +160,21 @@ globalThis.GHLandWeather = (() => {
       until=rows.at(-1).end;
       for(const row of rows)if(row.end>day*DAY)intervals.push({...row});
     }
+    const rule=override(campaign,region);
+    if(rule && rule.start<=at && at<rule.end){
+      const p=events[rule.type]?.precipitation;
+      const active={type:rule.type,start:rule.start,end:rule.end,movement:p?.movement||'Normal',
+        vision:p?.vision||'Normal',tracking:p?.tracking||'Normal'};
+      const wind={speed:rule.speed,direction:rule.direction};
+      return {active,wind,sky:p?'Overcast':rule.type,intervals,temperature:{...today.temp},fixed:rule.temp,
+        radius:active.vision!=='Normal'||wind.speed>=40?0:1,
+        summary:rule.type.replaceAll('-',' ')+' · '+rule.temp+'°F · '+wind.direction+' '+wind.speed+' mph'};
+    }
+    if(rule && at<rule.start){
+      for(const row of intervals)if(row.start<rule.start)row.end=Math.min(row.end,rule.start);
+      intervals.push({start:rule.start,end:rule.end,type:rule.type});
+      intervals.sort((a,b)=>a.start-b.start);
+    }
     const active=intervals.find(r=>r.start<=at&&at<r.end);
     const wind=active?{speed:active.speed,direction:active.direction}:{...today.wind};
     const poor=!!(active&&active.vision!=='Normal')||wind.speed>=40;
@@ -161,5 +185,5 @@ globalThis.GHLandWeather = (() => {
     return {temperature:{...today.temp},sky:today.sky,wind,intervals,active:active||null,radius:poor?0:1,
       summary:label+ending+' · '+today.temp.low+'–'+today.temp.high+'°F · '+wind.direction+' '+wind.speed+' mph · '+(poor?'Limited visibility':'3 mi visibility')};
   }
-  return {getForDay,windChill,dateNumber,temperature,windMod,pick,next,duration,dice};
+  return {pace,overrideKey,override,getForDay,windChill,dateNumber,temperature,windMod,pick,next,duration,dice};
 })();

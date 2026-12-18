@@ -105,3 +105,18 @@ test('regional sky, wind and storm timing survive local terrain changes',()=>{
   }
   assert.ok(storms&&other);
 });
+
+test('regional overrides expire at the requested minute and preserve the automatic weather',()=>{
+  const rule={type:'fog-heavy',temp:26,speed:6,direction:'NE',start:600,end:720};
+  const input={date:{year:0,day:1,monthIdx:0},region:'Kron Hills',campaign:'A',minute:720};
+  const normal=w.getForDay(input);
+  const original=global.localStorage;
+  try{
+    global.localStorage={getItem:k=>k===w.overrideKey('A','Kron Hills')?JSON.stringify(rule):null};
+    assert.equal(w.getForDay({...input,minute:600}).fixed,26);
+    assert.equal(w.getForDay({...input,minute:719}).active.movement,'1/4');
+    assert.equal(w.getForDay({...input,minute:719,campaign:'B'}).fixed,undefined);
+    assert.equal(w.getForDay({...input,minute:719,region:'Nyr Dyv'}).fixed,undefined);
+    assert.deepEqual(w.getForDay(input),normal);
+  }finally{global.localStorage=original}
+});

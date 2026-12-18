@@ -2715,6 +2715,7 @@ async def encounter_roundtrip(p):
                 await pg.wait_for_timeout(1500)
             await pg.wait_for_function("id=>window.ROAD?.P?.started && ROAD.P.encounterId===id",arg=hit['encounterId'])
             rec,ac,n=await pg.evaluate('[ROAD.P,ROAD.M.ac,FOES.length]')
+            await pg.wait_for_selector("#gh-sky",timeout=5000)
             assert 'pc=add_test_f' in pg.url and 'campaign=A' in pg.url,pg.url
             assert rec['rootId']==first['encounterId']
             assert ac==hit['mmStats']['armorClass'],ac
@@ -3419,5 +3420,44 @@ async def full_storage_march(p):
             GHMapHost.lastJourney()?.status,localStorage.getItem('filler').length===count];
         }""")
         assert data==['clock','arrived',1,1,{'3,4':{'name':'unsaved'}},'arrived','arrived',True],data
+        return errs
+    finally:await b.close()
+
+@scenario
+async def outdoor_weather_panel(p):
+    b,pg,errs=await open_game(p)
+    try:
+        pg.set_default_timeout(16000)
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=weather',wait_until='domcontentloaded')
+        await pg.evaluate("""()=>{
+          localStorage.setItem(ADNDWhere.clockKey('weather'),JSON.stringify({year:570,doy:30,min:1035}));
+          GHMapHost.setParty(54,49,'-171,67');
+          document.body.classList.remove('gh-gm');
+        }""")
+        await pg.wait_for_function("document.querySelector('#gh-sky').innerText.includes('5:15 PM')")
+        await pg.click('#gh-sky')
+        assert not await pg.locator('#gh-forecast form').count()
+        await pg.evaluate("document.body.classList.add('gh-gm')")
+        await pg.click('#gh-forecast article summary')
+        await pg.select_option('#gh-forecast select[name=kind]','fog-heavy')
+        await pg.fill('#gh-forecast input[name=temp]','31')
+        await pg.click('#gh-forecast button[type=submit]')
+        assert 'Heavy fog' in await pg.inner_text('#gh-sky')
+        assert '¼ speed' in await pg.inner_text('#gh-forecast')
+        assert await pg.evaluate("localStorage.getItem('gcc-feed-weather')?.includes('Heavy fog')")
+        await pg.click('#gh-forecast button[type=button]')
+        assert 'GM weather' not in await pg.inner_text('#gh-forecast')
+        return errs
+    finally:await b.close()
+
+@scenario
+async def outdoor_scene_weather(p):
+    b,pg,errs=await fresh(p,FIGHTER)
+    try:
+        await pg.wait_for_selector('#gh-sky',timeout=10000)
+        await pg.click('#gh-sky')
+        assert 'Kron Hills' in await pg.inner_text('#gh-forecast')
+        await pg.evaluate("loadScene('moathouse')")
+        await pg.wait_for_selector('#gh-sky',state='hidden',timeout=5000)
         return errs
     finally:await b.close()

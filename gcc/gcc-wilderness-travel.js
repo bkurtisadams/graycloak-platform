@@ -20,11 +20,7 @@ window.GHWild = (() => {
     }
     return window.GHPartyHUD?.departureAbs?.()??pcClockAbs();
   }
-  function pace(rule,riding){
-    const parts=String(rule).split(',').map(x=>x.trim());
-    const rate=parts.length===1?parts[0]:parts.find(x=>x.startsWith(riding?'H:':'F:'))?.slice(2);
-    return ({'1/2':.5,'½':.5,'1/4':.25,'¼':.25,'3/4':.75,'¾':.75,'1/8':.125,None:0,Stopped:0,No:0})[rate]??1;
-  }
+  const pace=GHLandWeather.pace;
   // Work is measured in fair-weather minutes. Split at actual weather changes.
   function walk(cell,start,limit,work,riding){
     const spans=[];
@@ -191,5 +187,5 @@ window.GHWild = (() => {
     };
     dialog.showModal();
   }
-  return {walk,pace,read,save,observe,markers:()=>read().sites||[],open,preview,weather,visit,site,navigate,camp};
+  return {currentClock,walk,pace,read,save,observe,markers:()=>read().sites||[],open,preview,weather,visit,site,navigate,camp};
 })();

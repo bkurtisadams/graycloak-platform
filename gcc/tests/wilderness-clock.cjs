@@ -44,6 +44,7 @@ store.set('party','{"rows":[]}');
 assert.deepEqual(GHClock.read('party'),[]);
 store.set('party','[null,{"abs":540}]');
 assert.deepEqual(GHClock.read('party'),[{abs:540}]);
+require('../gcc-weather-tables.js');require('../gcc-land-weather.js');
 require('../gcc-wilderness-travel.js');
 global.GHClimate={at:()=>({})};
 global.ADNDWhere={camp:()=>1};
