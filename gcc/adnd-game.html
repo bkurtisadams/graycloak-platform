@@ -409,6 +409,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
 <script src="adnd-where.js?v=1900"></script>
+<script src="adnd-transfers.js?v=190701"></script>
 <script src="adnd-inventories.js?v=190700"></script>
 <script src="adnd-riding.js?v=1899"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
@@ -5266,15 +5267,16 @@ function rowMenu(btn,r){
     its.push({label:'Cancel',go:()=>{}});};
   if(window.itemWin)its.push({label:gm?'Edit':'Open',go:()=>itemWin(r)});
   const aw=awayOf(c,r);
+  if(!CB&&!r._nocarry&&(!aw||aw.hold))its.push({label:'Transfer…',go:()=>GearTransfer.pick(win,[r._id])});
   if(!aw&&!CB&&!r._nocarry){
     for(const h of holderList()){
       if(!h.cap)continue;
       const why=holderHere(h);
-      its.push({label:(h.mount?'Load on ':'Give to ')+ESC(h.name)+(why?' · '+ESC(why):''),off:why,go:()=>{giveTo([r],h.id);charWin('inv');}});
+      its.push({label:(h.mount?'Load on ':'Give to ')+ESC(h.name)+(why?' · '+ESC(why):''),off:why,go:()=>{GearTransfer.send(win,[r],h.id);}});
     }
   }
-  if(aw&&aw.hold){const H=holderById(aw.hold),why=H?holderHere(H):'';if(!why)its.push({label:'Take it back',go:()=>{takeBack([r]);charWin('inv');}});else its.push({sub:ESC(why)});
-    holderList().filter(h=>h.cap&&h.id!==aw.hold&&!holderHere(h)&&!why).forEach(h=>its.push({label:(h.mount?'Load on ':'Give to ')+ESC(h.first),go:()=>{giveTo([r],h.id);charWin('inv');}}));tail();invMenu(btn,its);return;}
+  if(aw&&aw.hold){const H=holderById(aw.hold),why=H?holderHere(H):'';if(!why)its.push({label:'Take it back',go:()=>{GearTransfer.send(win,[r],'');}});else its.push({sub:ESC(why)});
+    holderList().filter(h=>h.cap&&h.id!==aw.hold&&!holderHere(h)&&!why).forEach(h=>its.push({label:(h.mount?'Load on ':'Give to ')+ESC(h.first),go:()=>{GearTransfer.send(win,[r],h.id);}}));tail();invMenu(btn,its);return;}
   if(aw){if(r.away&&(r.away.sc===SC||gm)&&!CB)its.push({label:'Take it back',go:()=>{delete r.away;if(window.deriveGear)deriveGear(c);saveChar(c);hud();renderWield();charWin('inv');}});else its.push({sub:r.away?'Left at the '+ESC(aw.name)+'. Go there to take it back.':'Inside something you left behind.'});tail();invMenu(btn,its);return;}
   if(/torch|lantern/i.test(r.name)&&!r.in)its.push({label:torchLit?'Put out your light':(/lantern/i.test(r.name)?'Light the lantern':'Light one'),go:()=>{if(!torchLit){c.useTorch=!/lantern/i.test(r.name);saveChar(c);}toggleTorch();charWin('inv');}});
   if(r.notes==='shield'&&isWorn(c,r)&&!CB&&offHand().k!=='both'){const up=offHand().k==='shield';its.push({label:up?'Sling it on your back':'Strap it on',go:()=>{if(!up&&torchLit)toggleTorch();c.shieldSlung=up;saveChar(c);hud();renderWield();charWin('inv');}});}
@@ -5283,8 +5285,8 @@ function rowMenu(btn,r){
   if(!r.treasure&&!r._nocarry&&!isWorn(c,r)){
     const targets=(c.items||[]).filter(t=>t!==r&&isCont(t)&&t._id!==r.in&&!canPack(c,r,t));
     its.push({sub:'Move to…'});
-    if(r.in&&looseOk(c,r))its.push({label:'&nbsp;&nbsp;'+'Remove from container',go:()=>{moveRow(c,r,null);charWin('inv');}});
-    targets.forEach(t=>its.push({label:'&nbsp;&nbsp;'+ESC(t.label||t.name)+(t.in?' <span '+CW_SM+'>(in '+ESC(((c.items||[]).find(x=>x._id===t.in)||{}).name||'')+')</span>':''),go:()=>{moveRow(c,r,t);charWin('inv');}}));
+    if(r.in&&looseOk(c,r))its.push({label:'&nbsp;&nbsp;'+'Remove from container',go:()=>{GearTransfer.send(win,[r],'');}});
+    targets.forEach(t=>its.push({label:'&nbsp;&nbsp;'+ESC(t.label||t.name)+(t.in?' <span '+CW_SM+'>(in '+ESC(((c.items||[]).find(x=>x._id===t.in)||{}).name||'')+')</span>':''),go:()=>{GearTransfer.send(win,[r],'',t._id);}}));
     if(!r.in&&!targets.length)its.push({sub:'&nbsp;&nbsp;nowhere it fits'});
     if((+r.qty||1)>1)its.push({label:'Split stack…',go:async()=>{const v=await GCCDialog.prompt('Split '+r.name,{intro:'How many do you take out of the '+r.qty+'?',placeholder:'1',okText:'Split'});const n=Math.floor(+v||0);
       if(n>0&&n<(+r.qty||1)){r.qty=(+r.qty)-n;c.items.push(Object.assign({},r,{qty:n,_id:newGid()}));saveChar(c);}charWin('inv');}});
@@ -5322,8 +5324,8 @@ function bindInv(){
     z.ondragover=e=>{e.preventDefault();e.stopPropagation();z.classList.add('over');};
     z.ondragleave=()=>z.classList.remove('over');
     z.ondrop=e=>{e.preventDefault();e.stopPropagation();z.classList.remove('over');const r=byId(e.dataTransfer.getData('text/plain'));if(!r||CB)return;
-      if(z.dataset.drop==='loose'){if(r.in){if(!looseOk(c,r))return;moveRow(c,r,null);charWin('inv');}return;}
-      const t=byId(z.dataset.drop);if(!t||t===r||r.in===t._id)return;const why=canPack(c,r,t);if(why){toast(why==='no'?'That doesn’t go there.':why);return;}moveRow(c,r,t);charWin('inv');};
+      if(z.dataset.drop==='loose'){if(r.in){if(!looseOk(c,r))return;GearTransfer.send(win,[r],'');}return;}
+      const t=byId(z.dataset.drop);if(!t||t===r||r.in===t._id)return;const why=canPack(c,r,t);if(why){toast(why==='no'?'That doesn’t go there.':why);return;}GearTransfer.send(win,[r],'',t._id);};
   });
 }
 let JW_TAB='quests';
@@ -6891,13 +6893,13 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=190700"></script>
+<script src="adnd-charwin.js?v=190701"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=190700"></script>
+<script src="adnd-sheet-runtime.js?v=190701"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
-<script src="adnd-travel-panel.js?v=190602"></script>
+<script src="adnd-travel-panel.js?v=190701"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

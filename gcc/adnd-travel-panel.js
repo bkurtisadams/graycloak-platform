@@ -166,6 +166,33 @@
     }
   });
   const sessions=new Map(),{frames}=ActorWindows;
+  GearTransfer.init({
+    people:who,active:c=>String(c._id)===active(),
+    locked:()=>!map?!!CB:['active','paused'].includes(window.GHMapHost?.journey()?.status),
+    context(id){
+      const pc=who().find(c=>String(c._id)===id);if(!pc)return null;
+      if(!map&&active()===id)return transferContext();
+      const session=sessions.get(id),c=session?.c||pc;
+      return GCCSheetRuntime(null,null,{}).transfer(c,session?.ret||lj(retKey(c))||{members:[],mounts:[]});
+    },
+    token(e,el){
+      if(map||!S)return;
+      const rect=el.getBoundingClientRect(),w=whoAt(...s2w(e.clientX-rect.left,e.clientY-rect.top));
+      if(w)return {el,pc:active(),member:w===ME0?'':String(w.id)};
+    },
+    changed(contexts,message){
+      const ids=contexts.map(x=>String(x.c._id));
+      if(map){
+        if(ids.includes(active()))host.refreshLoad();
+        const f=feed();f.log=[...(f.log||[]),ESC(message)].slice(-200);sj('gcc-feed-'+active(),f);
+      }else{
+        logl(ESC(message));hud();renderWield();
+        if(ids.includes(active())&&win.querySelector('[data-cwtab]'))charWin(CW_TAB);
+      }
+      for(const [key,frame] of frames)if(ids.some(id=>key.startsWith(id+'/')))frame.refresh?.();
+      render();
+    }
+  });
   if(map)window.addEventListener('gcc-ride',()=>{
     const frame=frames.get(active()+'/');
     if(frame?.el.shadowRoot.querySelector('[data-move-box]'))frame.refresh();

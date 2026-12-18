@@ -2380,95 +2380,6 @@ function holderHere(H) {
   if (f && !(f.sc === SC && (f.lv || null) === (LV || null))) return H.name + " is not here.";
   return "";
 }
-function giveTo(rows, id) {
-  const c = CUR, H = holderById(id), no = [];
-  let n = 0;
-  if (!H) return 0;
-  const why = !H.cap ? H.first + " carries only " + (H.m.sex === "female" ? "her" : "his") + " own gear." : holderHere(H);
-  if (why) {
-    toast(why);
-    return 0;
-  }
-  const selected = new Set(rows);
-  rows = [...selected].filter((r) => {
-    for (let x = r, i = 0; x?.in && i < 8; i++) {
-      x = rowById(c, x.in);
-      if (selected.has(x)) return false;
-    }
-    return true;
-  });
-  let free = H.cap - holdW(H.id);
-  const done = [], nmOf = (r) => typeof gShown === "function" ? gShown(r) : r.name;
-  rows.forEach((r) => {
-    if (!(c.items || []).includes(r) || r.away && String(r.away.hold) === H.id) return;
-    const nm = nmOf(r), a = awayOf(c, r);
-    if (a && !a.hold) {
-      no.push(nm + " (it is not with you)");
-      return;
-    }
-    if (a) {
-      const F = holderById(a.hold), w2 = F ? holderHere(F) : "";
-      if (w2) {
-        no.push(nm + " (" + w2.replace(/\.$/, "") + ")");
-        return;
-      }
-    } else if (r._nocarry || isWorn(c, r) || r.st && r.st.lit || typeof gState === "function" && gState(c, r)[0] === "e") {
-      no.push(nm + " (put it by first)");
-      return;
-    }
-    const w = fullW(c, r);
-    if (a && String(a.hold) === H.id) {
-      no.push(nm + " (already there)");
-      return;
-    }
-    if (w > free + 1e-6) {
-      no.push(nm + " (" + H.first + " has " + lbText(Math.max(0, free), "0") + " lb to spare)");
-      return;
-    }
-    r.in = null;
-    r.away = { hold: H.id, name: H.name, sc: null };
-    free -= w;
-    n++;
-    done.push(nm);
-  });
-  if (n) {
-    if (deriveGear) deriveGear(c);
-    saveChar(c);
-    logl((H.mount ? "Loaded on " : "Handed to ") + ESC(H.name) + ": " + done.map(ESC).join(", ") + ".");
-    hud();
-    renderWield();
-  }
-  if (no.length) toast((n ? n + " handed over. " : "") + "Not moved: " + no.join("; ") + ".");
-  return n;
-}
-function takeBack(rows, quiet) {
-  const c = CUR, no = [], done = [];
-  rows.forEach((r) => {
-    if (!(c.items || []).includes(r)) return;
-    const id = holdOf(c, r);
-    if (!id) return;
-    const H = holderById(id), why = H ? holderHere(H) : "", nm = typeof gShown === "function" ? gShown(r) : r.name;
-    if (why) {
-      no.push(nm + " (" + why.replace(/\.$/, "") + ")");
-      return;
-    }
-    if (r.away) delete r.away;
-    else r.in = null;
-    const t = stowSpot(c, r);
-    if (t) moveRowQuiet(c, r, t);
-    done.push(nm);
-  });
-  if (done.length) {
-    if (deriveGear) deriveGear(c);
-    gearSetup(c);
-    saveChar(c);
-    if (!quiet) logl("Took back: " + done.map(ESC).join(", ") + ".");
-    hud();
-    renderWield();
-  }
-  if (no.length && !quiet) toast("Not moved: " + no.join("; ") + ".");
-  return done.length;
-}
 function holdSweep() {
   if (!CUR || !RET || !Array.isArray(CUR.items)) return;
   const live = /* @__PURE__ */ new Map();
@@ -2710,14 +2621,6 @@ function canPack(c, r, t) {
 function looseOk(c, r) {
   return !!r.in && !r.treasure && !r._nocarry && !awayOf(c, r);
 }
-function moveRow(c, r, dest) {
-  const same = (c.items || []).find((x) => x !== r && !x.away && !x._nocarry && !x.magic && !r.magic && x.in === (dest ? dest._id : null) && x.name === r.name && !isCont(x) && !isCont(r) && !x.treasure && !x.st && !r.st && (parseFloat(x.weight) || 0) === (parseFloat(r.weight) || 0) && !(dest == null && isWorn(c, x)));
-  if (same) {
-    same.qty = (+same.qty || 1) + (+r.qty || 1);
-    c.items = c.items.filter((x) => x !== r);
-  } else r.in = dest ? dest._id : null;
-  saveChar(c);
-}
 function invMenu(btn, items) {
   const old = win.querySelector(".cw-menu");
   if (old) old.remove();
@@ -2763,26 +2666,24 @@ function rowMenu(btn, r) {
   };
   if (itemWin) its2.push({ label: gm ? "Edit" : "Open", go: () => itemWin(r) });
   const aw = awayOf(c, r);
+  if (!CB && !r._nocarry && (!aw || aw.hold)) its2.push({ label: "Transfer\u2026", go: () => GearTransfer.pick(win, [r._id]) });
   if (!aw && !CB && !r._nocarry) {
     for (const h of holderList()) {
       if (!h.cap) continue;
       const why = holderHere(h);
       its2.push({ label: (h.mount ? "Load on " : "Give to ") + ESC(h.name) + (why ? " \xB7 " + ESC(why) : ""), off: why, go: () => {
-        giveTo([r], h.id);
-        charWin("inv");
+        GearTransfer.send(win, [r], h.id);
       } });
     }
   }
   if (aw && aw.hold) {
     const H = holderById(aw.hold), why = H ? holderHere(H) : "";
     if (!why) its2.push({ label: "Take it back", go: () => {
-      takeBack([r]);
-      charWin("inv");
+      GearTransfer.send(win, [r], "");
     } });
     else its2.push({ sub: ESC(why) });
     holderList().filter((h) => h.cap && h.id !== aw.hold && !holderHere(h) && !why).forEach((h) => its2.push({ label: (h.mount ? "Load on " : "Give to ") + ESC(h.first), go: () => {
-      giveTo([r], h.id);
-      charWin("inv");
+      GearTransfer.send(win, [r], h.id);
     } }));
     tail();
     invMenu(btn, its2);
@@ -2839,12 +2740,10 @@ function rowMenu(btn, r) {
     const targets = (c.items || []).filter((t) => t !== r && isCont(t) && t._id !== r.in && !canPack(c, r, t));
     its2.push({ sub: "Move to\u2026" });
     if (r.in && looseOk(c, r)) its2.push({ label: "&nbsp;&nbsp;Remove from container", go: () => {
-      moveRow(c, r, null);
-      charWin("inv");
+      GearTransfer.send(win, [r], "");
     } });
     targets.forEach((t) => its2.push({ label: "&nbsp;&nbsp;" + ESC(t.label || t.name) + (t.in ? " <span " + CW_SM + ">(in " + ESC(((c.items || []).find((x) => x._id === t.in) || {}).name || "") + ")</span>" : ""), go: () => {
-      moveRow(c, r, t);
-      charWin("inv");
+      GearTransfer.send(win, [r], "", t._id);
     } }));
     if (!r.in && !targets.length) its2.push({ sub: "&nbsp;&nbsp;nowhere it fits" });
     if ((+r.qty || 1) > 1) its2.push({ label: "Split stack\u2026", go: async () => {
@@ -3763,12 +3662,16 @@ function charWin(tab) {
   const tabs = '<div class="win-tabs" style="padding:0 6px">' + [["sheet", "Sheet"], ["inv", "Gear"], ["level", "Details"]].concat(spOk ? [["spells", "Spells"]] : []).concat(SW ? [["fx", "Effects" + (fxN ? " " + fxN : "")]] : []).map(([k, l]) => '<button data-cwtab="' + k + '" style="min-height:44px;padding:11px 14px"' + (k === CW_TAB ? ' class="on"' : "") + ">" + l + "</button>").join("") + "</div>";
   const keep = win.querySelector(".cw-pack"), top = keep ? keep.scrollTop : 0;
   if (!win.classList.contains("actor-frame")) win.style.width = CW_TAB === "level" ? "min(670px, 95%)" : CW_TAB === "spells" || CW_TAB === "sheet" && WHO ? "860px" : CW_TAB === "inv" ? Math.min(1040, Math.max(640, (($("vp") || {}).clientWidth || window.innerWidth) - 56)) + "px" : "860px";
-  win.innerHTML = head + tabs + (CW_TAB === "fx" ? gStrip(c) + '<div class="win-b" style="padding:10px 16px">' + fxBody(SW) + "</div>" : CW_TAB === "level" ? gStrip(c) + (WHO ? !WHO.mount && WHO.m.kind === "henchman" && WHO.m.ch ? '<div class="win-b" style="padding:10px 16px">' + levelBody(WHO.m.ch) + "</div>" : '<div class="win-b" style="padding:16px"><div class="cw-empty">' + ESC(WHO.first) + " has no class levels to show.</div></div>" : '<div class="win-b" style="padding:10px 16px">' + levelBody(c) + "</div>") : CW_TAB === "spells" ? gStrip(c) + spellsTab(c, SW) : CW_TAB === "sheet" ? gStrip(c) + (WHO ? whoSheet(c, WHO) : '<div class="win-b" style="padding:10px 16px">' + sheetBody(c) + "</div>" + cwFoot(c)) : (WHO ? holderBody(c, WHO) : gearBody(c)) + '<div class="win-f" style="font-size:14px;color:var(--tx3)">' + (WHO ? (holdRows(WHO.id).length ? '<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>' : "") + (WHO.mount ? "" : '<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">' + ESC(WHO.first) + "\u2019s sheet</button>") : "<span>Drag gear onto a portrait or use \u22EE to hand it over outside combat.</span>") + '<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');
+  win.innerHTML = head + tabs + (CW_TAB === "fx" ? gStrip(c) + '<div class="win-b" style="padding:10px 16px">' + fxBody(SW) + "</div>" : CW_TAB === "level" ? gStrip(c) + (WHO ? !WHO.mount && WHO.m.kind === "henchman" && WHO.m.ch ? '<div class="win-b" style="padding:10px 16px">' + levelBody(WHO.m.ch) + "</div>" : '<div class="win-b" style="padding:16px"><div class="cw-empty">' + ESC(WHO.first) + " has no class levels to show.</div></div>" : '<div class="win-b" style="padding:10px 16px">' + levelBody(c) + "</div>") : CW_TAB === "spells" ? gStrip(c) + spellsTab(c, SW) : CW_TAB === "sheet" ? gStrip(c) + (WHO ? whoSheet(c, WHO) : '<div class="win-b" style="padding:10px 16px">' + sheetBody(c) + "</div>" + cwFoot(c)) : (WHO ? holderBody(c, WHO) : gearBody(c)) + '<div class="win-f" style="font-size:14px;color:var(--tx3)">' + (WHO ? (holdRows(WHO.id).length ? '<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>' : "") + (WHO.mount ? "" : '<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">' + ESC(WHO.first) + "\u2019s sheet</button>") : "<span>Drag to a sheet, portrait or container. Shift-drag to split a stack. Use \u22EE for Transfer.</span>") + '<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');
   win.classList.add("on");
   win.querySelector(".win-x").onclick = closeWin;
   bindClose();
   if (win.querySelector("[data-move-box]")) bindRide(c);
   win.querySelectorAll("[data-cwtab]").forEach((b) => b.onclick = () => charWin(b.dataset.cwtab));
+  GearTransfer.bind(win, { c, member: GEAR.who || "", toast, label: gShown, container: isCont, clear: () => GEAR.tick.clear(), ground: (r) => {
+    dropRow(r);
+    charWin("inv");
+  } });
   if (CW_TAB === "inv") {
     gearBind();
     const p = win.querySelector(".cw-pack");
@@ -4528,8 +4431,7 @@ function gStateMenu(btn, r) {
   else if (st === "n" && holdOf(c, r)) {
     const H = holderById(holdOf(c, r));
     its2.push({ label: dot("c") + "Carried <span " + CW_SM + ">take it back</span>", off: H ? holderHere(H) : "", go: () => {
-      takeBack([r]);
-      re();
+      GearTransfer.send(win, [r], "");
     } });
   } else if (st === "n") its2.push({ label: dot("c") + "Carried <span " + CW_SM + ">take it back</span>", off: r.away && (r.away.sc === SC || gm) ? "" : r.away ? "It is at the " + r.away.name + ". Go there for it." : "It is inside something you left behind.", go: () => {
     delete r.away;
@@ -4601,10 +4503,10 @@ function gCont(c, r, plan, ind) {
   } else fill = ESC(d2.holds || "");
   const par = r.in ? rowById(c, r.in) : null, note = mg ? (par ? "inside " + ESC(gName(par)) + " \xB7 " : "") + "holds " + cap2 + " lb \xB7 weighs " + (+r.fixW || 0) + " lb however full" : aw && aw.hold && r.away ? "" : par ? "inside the " + ESC(gName(par)) : d2.belt ? "on the belt" : /pack/i.test(r.name) ? "on the back" : "";
   const ids = k.filter((x) => !x.treasure).map((x) => x._id), allOn = ids.length > 0 && ids.every((i) => GEAR.tick.has(i));
-  let h = gBandHtml({ col: mg ? GC.magic : GC.cont, ind, drop: aw ? "" : r._id, gid: r._id, drag: !CB && (!aw || !!aw.hold), tickall: aw && !aw.hold ? "" : r._id, allOn, name: gName(r), kind: mg ? "Magic container" : "Container", note, pct, fill, over, fold: r._id, open });
+  let h = gBandHtml({ col: mg ? GC.magic : GC.cont, ind, drop: aw && !aw.hold ? "" : r._id, gid: r._id, drag: !CB && (!aw || !!aw.hold), tickall: aw && !aw.hold ? "" : r._id, allOn, name: gName(r), kind: mg ? "Magic container" : "Container", note, pct, fill, over, fold: r._id, open });
   if (!open) return h;
   const rows = gSort(k.filter((x) => !isCont(x))).map((x) => gRow(c, x, ind + 18)).join("") + gSort(pl.rows || []).map((x) => gRow(c, x, ind + 18)).join("") + (cap2 && !GEAR.find && (mg || bagCount(r)) ? '<div style="display:flex;align-items:center;gap:10px;padding:5px 10px 5px ' + (28 + ind) + 'px;font-size:14px;border-bottom:1px solid var(--brd3)"><span>Coins inside: ' + (pl.coins ? COIN_K.filter((x) => +(r.coins && r.coins[x])).map((x) => (+r.coins[x]).toLocaleString() + " " + x).join(", ") + ' <small style="color:var(--tx3);font-size:13px">\xB7 ' + lbText(pl.coins) + " lb of its room" + (mg ? ", no weight on you" : "") + "</small>" : '<span style="color:var(--tx3)">none</span>') + "</span>" + (!CB && coinAccessible(r) ? '<button type="button" class="btn" style="margin-left:auto;padding:3px 10px;font-size:13px" data-bagcoins="' + ESC(r._id) + '">Move coins</button>' : "") + "</div>" : "") + k.filter(isCont).map((x) => gCont(c, x, plan, ind + 18)).join("");
-  return h + '<div data-drop="' + (aw ? "" : r._id) + '">' + (rows || (GEAR.find ? "" : '<div style="padding:7px 10px 6px ' + (28 + ind) + 'px;font-size:14px;color:var(--tx3);border-bottom:1px solid var(--brd3)">Empty</div>')) + "</div>";
+  return h + '<div data-drop="' + (aw && !aw.hold ? "" : r._id) + '">' + (rows || (GEAR.find ? "" : '<div style="padding:7px 10px 6px ' + (28 + ind) + 'px;font-size:14px;color:var(--tx3);border-bottom:1px solid var(--brd3)">Empty</div>')) + "</div>";
 }
 function gFace(H, on, c) {
   const here = H ? holderHere(H) : "", sub = !H ? "you \xB7 " + lbText(loadInfo().w, "0") + " lb" : H.cap ? H.role.toLowerCase() + " \xB7 " + lbText(holdW(H.id), "0") + " of " + lbText(H.mount ? H.easy : H.cap, "0") + " lb" : H.role.toLowerCase() + " \xB7 own gear";
@@ -4652,7 +4554,7 @@ function gTickBar(c, plan, who) {
   const gm = isGM();
   const conts = who ? [] : all.filter((t) => isCont(t) && capOf(t) && !awayOf(c, t) && !GEAR.tick.has(t._id)).sort((a, b) => (isMagicCont(b) ? 1 : 0) - (isMagicCont(a) ? 1 : 0));
   const hs = holderList().filter((H) => H.cap && H.id !== who && !holderHere(H));
-  return '<div class="gr-tb"><b style="color:var(--gold)">' + tk.length + ' ticked</b><span style="color:var(--tx2)">' + lbText(tk.reduce((s, r) => s + fullW(c, r), 0), "0") + ' lb</span><label for="gr-to" style="margin-left:10px;color:var(--tx2)">Move to</label><select id="gr-to" class="gr-in">' + (who ? '<option value="loose">Take back to ' + ESC(String(c.characterName || "you").split(" ")[0]) + "</option>" : "") + conts.map((t) => '<option value="' + t._id + '">' + ESC(gName(t)) + " \xB7 " + lbText(Math.max(0, capOf(t) * 10 - heldW(c, t._id) - ((plan[t._id] || {}).coins || 0) - ((plan[t._id] || {}).tr || 0)), "0") + " lb free</option>").join("") + hs.map((H) => '<option value="h:' + ESC(H.id) + '">' + (H.mount ? "Load on " : "Give to ") + ESC(H.first) + " \xB7 " + lbText(Math.max(0, H.cap - holdW(H.id)), "0") + " lb free</option>").join("") + (who ? "" : '<option value="loose">On you, out of any container</option>' + (inSettlement() ? '<option value="inn">Not carried: leave at the inn</option>' : "")) + '</select><button type="button" class="btn" id="gr-move">Move</button>' + (who ? "" : '<button type="button" class="btn" id="gr-drop">Drop here</button>' + (gm ? '<button type="button" class="btn" id="gr-del" style="border-color:#7a5a9a">Delete' + GM_TAG + "</button>" : "")) + '<button type="button" class="btn" id="gr-none">Untick all</button><span style="color:var(--tx3);font-size:13px">or drag a ticked row onto a band or a face</span></div>';
+  return '<div class="gr-tb"><b style="color:var(--gold)">' + tk.length + ' ticked</b><span style="color:var(--tx2)">' + lbText(tk.reduce((s, r) => s + fullW(c, r), 0), "0") + ' lb</span><label for="gr-to" style="margin-left:10px;color:var(--tx2)">Move to</label><select id="gr-to" class="gr-in">' + (who ? '<option value="loose">Take back to ' + ESC(String(c.characterName || "you").split(" ")[0]) + "</option>" : "") + conts.map((t) => '<option value="' + t._id + '">' + ESC(gName(t)) + " \xB7 " + lbText(Math.max(0, capOf(t) * 10 - heldW(c, t._id) - ((plan[t._id] || {}).coins || 0) - ((plan[t._id] || {}).tr || 0)), "0") + " lb free</option>").join("") + hs.map((H) => '<option value="h:' + ESC(H.id) + '">' + (H.mount ? "Load on " : "Give to ") + ESC(H.first) + " \xB7 " + lbText(Math.max(0, H.cap - holdW(H.id)), "0") + " lb free</option>").join("") + (who ? "" : '<option value="loose">On you, out of any container</option>' + (inSettlement() ? '<option value="inn">Not carried: leave at the inn</option>' : "")) + '</select><button type="button" class="btn" id="gr-move">Move</button><button type="button" class="btn" id="gr-transfer">Transfer\u2026</button>' + (who ? "" : '<button type="button" class="btn" id="gr-drop">Drop here</button>' + (gm ? '<button type="button" class="btn" id="gr-del" style="border-color:#7a5a9a">Delete' + GM_TAG + "</button>" : "")) + '<button type="button" class="btn" id="gr-none">Untick all</button><span style="color:var(--tx3);font-size:13px">or drag a ticked row onto a band or a face</span></div>';
 }
 var G_HD = '<div class="gr-row gr-hd"><span></span><span>Name</span><span>Carried</span><span style="text-align:center">Magic</span><span style="text-align:center">Known</span><span style="text-align:right">Qty</span><span style="text-align:right">Lb</span><span></span></div>';
 function holderBody(c, H) {
@@ -4760,61 +4662,56 @@ function gearDelete(rows) {
   draw();
   renderWield();
 }
-function gearMoveMany(rows, dest) {
+function gearLeaveMany(rows) {
   const c = CUR, no = [];
   let n = 0;
-  if (dest === "inn") {
+  {
     const ok = rows.filter((r) => !isWorn(c, r) && !(r.st && r.st.lit) && !r.treasure && !r._nocarry && !awayOf(c, r) && gState(c, r)[0] !== "e");
     if (ok.length) leaveAtInn(ok);
     n = ok.length;
     rows.forEach((r) => {
       if (!ok.includes(r)) no.push(gShown(r));
     });
-  } else if (typeof dest === "string" && dest.slice(0, 2) === "h:") return giveTo(rows, dest.slice(2));
-  else rows.forEach((r) => {
-    if (holdOf(c, r)) {
-      if (dest === "loose") {
-        n += takeBack([r]);
-        return;
-      }
-      const H = holderById(holdOf(c, r)), w0 = H ? holderHere(H) : "";
-      if (w0) {
-        no.push(gShown(r) + " (" + w0.replace(/\.$/, "") + ")");
-        return;
-      }
-      const a0 = r.away, i0 = r.in;
-      if (a0) delete r.away;
-      else r.in = null;
-      const why2 = r === dest ? "no" : canPack(c, r, dest);
-      if (why2) {
-        if (a0) r.away = a0;
-        else r.in = i0;
-        no.push(gShown(r) + (why2 === "no" ? "" : " (" + why2.replace(/\.$/, "") + ")"));
-        return;
-      }
-      moveRow(c, r, dest);
-      if (deriveGear) deriveGear(c);
-      n++;
-      return;
-    }
-    if (dest === "loose") {
-      if (r.in && looseOk(c, r)) {
-        moveRow(c, r, null);
-        n++;
-      } else if (r.in) no.push(gShown(r));
-      return;
-    }
-    if (r === dest || r.in === dest._id) return;
-    const why = canPack(c, r, dest);
-    if (why) {
-      no.push(gShown(r) + (why === "no" ? "" : " (" + why.replace(/\.$/, "") + ")"));
-      return;
-    }
-    moveRow(c, r, dest);
-    n++;
-  });
+  }
   if (no.length) toast((n ? n + " moved. " : "") + "Not moved: " + no.join("; ") + ".");
   return n;
+}
+function transferContext() {
+  const c = CUR;
+  return {
+    c,
+    ret: RET,
+    holders: holderList().map((h) => ({ ...h, reason: holderHere(h) })),
+    label: gShown,
+    container: isCont,
+    capacity: capOf,
+    magic: isMagicCont,
+    def: cDef,
+    weight: fullW,
+    coins: bagCount,
+    newId: newGid,
+    owner: (pc, r) => {
+      const a = awayOf(pc, r);
+      return !a ? "" : a.hold == null ? null : String(a.hold);
+    },
+    blocked: (r) => {
+      const x = rowById(c, r._id);
+      return !x || x._nocarry || isWorn(c, x) || gState(c, x)[0] === "e";
+    },
+    prepare: (d2) => {
+      const old = CUR;
+      try {
+        CUR = d2;
+        if (deriveGear) deriveGear(d2);
+        const l = loadInfo();
+        d2._load = l.w;
+        d2._footPace = l.move;
+        return l;
+      } finally {
+        CUR = old;
+      }
+    }
+  };
 }
 function gearBind() {
   const rule = win.querySelector("[data-armour-rule]");
@@ -4910,10 +4807,11 @@ function gearBind() {
     re();
   });
   const picked = () => (c.items || []).filter((r) => GEAR.tick.has(r._id));
+  on("gr-transfer", () => GearTransfer.pick(win, picked().map((r) => r._id)));
   on("gr-move", () => {
     const v = ($("gr-to") || {}).value;
     if (!v) return;
-    const n = gearMoveMany(picked(), v === "inn" || v === "loose" || v.slice(0, 2) === "h:" ? v : byId(v));
+    const n = v === "inn" ? gearLeaveMany(picked()) : v.startsWith("h:") ? GearTransfer.send(win, picked(), v.slice(2)) : GearTransfer.send(win, picked(), "", v === "loose" ? "" : v);
     if (n) GEAR.tick.clear();
     re();
   });
@@ -4923,8 +4821,7 @@ function gearBind() {
     re();
   });
   on("gr-allback", () => {
-    takeBack(holdRows(GEAR.who));
-    re();
+    GearTransfer.send(win, holdRows(GEAR.who), "");
   });
   on("gr-sheet", () => {
     const H = holderById(GEAR.who);
@@ -4967,47 +4864,14 @@ function gearBind() {
       re();
     } }))));
   };
-  win.querySelectorAll('[draggable="true"]').forEach((el) => {
-    el.ondragstart = (e) => {
-      e.stopPropagation();
-      const id = el.dataset.gid, ids = GEAR.tick.has(id) ? [...GEAR.tick] : [id];
-      e.dataTransfer.setData("application/x-gcc-gear", JSON.stringify({ pc: String(c._id), ids }));
-      e.dataTransfer.effectAllowed = "move";
-    };
+  win.querySelectorAll('[draggable="true"][data-gid]').forEach((el) => el.ondragstart = (e) => {
+    const id = el.dataset.gid;
+    GearTransfer.start(e, win, GEAR.tick.has(id) ? [...GEAR.tick] : [id]);
   });
-  win.querySelectorAll("[data-drop]").forEach((z) => {
-    if (!z.dataset.drop) return;
-    const band = z.dataset.top || z.dataset.face ? z : z.classList.contains("gr-band") ? z : z.previousElementSibling;
-    z.ondragover = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (band) band.classList.add("over");
-    };
-    z.ondragleave = () => {
-      if (band) band.classList.remove("over");
-    };
-    z.ondrop = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (band) band.classList.remove("over");
-      if (CB) return;
-      const data = e.dataTransfer.getData("application/x-gcc-gear");
-      if (!data) return;
-      let transfer;
-      try {
-        transfer = JSON.parse(data);
-      } catch {
-        return;
-      }
-      if (!Array.isArray(transfer?.ids)) return;
-      const { pc, ids } = transfer;
-      if (pc !== String(c._id)) return toast("Direct transfers between separate PCs are unavailable.");
-      const rs = ids.map(byId).filter(Boolean);
-      if (!rs.length) return;
-      const dv = z.dataset.drop, n = gearMoveMany(rs, dv === "loose" || dv.slice(0, 2) === "h:" ? dv : byId(dv));
-      if (n && rs.length > 1) GEAR.tick.clear();
-      re();
-    };
+  win.querySelectorAll("[data-denom]").forEach((el) => {
+    const coin = el.dataset.denom;
+    el.draggable = onPerson(c)[coin] > 0;
+    el.ondragstart = (e) => GearTransfer.start(e, win, [], coin);
   });
 }
 var BAGS = [["Bag of holding I", 15, 250, 2500], ["Bag of holding II", 25, 500, 5e3], ["Bag of holding III", 35, 1e3, 7400], ["Bag of holding IV", 60, 1500, 1e4]];
@@ -5140,6 +5004,7 @@ function coinLimit(r) {
 function denomMenu(btn, k) {
   if (CB) return toast("Finish the fight first.");
   const c = CUR, n = onPerson(c)[k], options = [{ sub: n.toLocaleString() + " " + k.toUpperCase() + " on you" }];
+  if (n) options.push({ label: "Transfer\u2026", go: () => GearTransfer.pick(win, [], k) });
   async function transfer(r) {
     const free = r ? coinLimit(r) - bagCount(r) : n, max = Math.min(n, free);
     const v = await GCCDialog.prompt(r ? "Put coins in " + ESC(gName(r)) : "Drop coins", { intro: "How many " + k.toUpperCase() + "? Maximum " + max + ".", placeholder: String(max), okText: r ? "Store" : "Drop" });
@@ -5149,12 +5014,7 @@ function denomMenu(btn, k) {
     if (!r) dropHere({ coin: k, n: amount });
     else {
       if (!c.items.includes(r) || !coinAccessible(r) || amount + bagCount(r) > coinLimit(r)) return toast("Check the container and its remaining room.");
-      const f = "wealth" + k.toUpperCase();
-      c[f] = onPerson(c)[k] - amount;
-      r.coins = r.coins || {};
-      r.coins[k] = (+r.coins[k] || 0) + amount;
-      saveChar(c);
-      hud();
+      return GearTransfer.storeCoins(win, r._id, String(holdOf(c, r) || ""), amount, k);
     }
     charWin("inv");
   }
@@ -5517,6 +5377,14 @@ var api = {
   clsLine,
   retKey,
   isEmptyLoot,
+  transfer(c, ret) {
+    CUR = c;
+    RET = ret;
+    SC = "travel";
+    LV = null;
+    RULES = window.GraycloakOSRIC3 || RULES;
+    return transferContext();
+  },
   measure(c) {
     CUR = c;
     RET = { members: [], mounts: [], ...lj(retKey(c)) };

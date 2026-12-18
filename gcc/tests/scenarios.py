@@ -3643,3 +3643,69 @@ async def actor_inventory_migration(p):
         }""")
         return errs
     finally: await b.close()
+
+@scenario
+async def actor_sheet_transfers(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        await pg.set_viewport_size({'width':2200,'height':1250})
+        pg.set_default_timeout(8000)
+        await pg.evaluate(MK,dict(FIGHTER,name='Val',tag='v'))
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');addMount('hippogriff');saveRet();
+          const mid=RET.mounts[0].id;
+          CUR.items.push({_id:'cargo',name:'Stone',qty:1,weight:104},
+            {_id:'heavy',name:'Boulder',qty:1,weight:990},
+            {_id:'box',name:'Saddlebags',weight:40,cap:15,away:{hold:mid,sc:null,name:'Hippogriff'}},
+            {_id:'gift',name:'Lucky charm',qty:5,weight:10});
+          CUR.inventoryVersion=1;CUR.wealthGP=50;saveChar(CUR);savePos();
+          const val=allChars().find(c=>c._id==='add_test_v');
+          val.items.push({_id:'gift',name:'Old charm',qty:1,weight:1});saveChar(val);
+          ADNDWhere.setScene(val._id,SC,{fx:tok.x/100,fy:tok.y/100,level:LV});
+          charWin('inv');
+        }""")
+        await pg.click('button[data-who^=mt]')
+        await pg.wait_for_selector('[data-gid=box]')
+        await pg.evaluate("""()=>{for(const [k,f] of ActorWindows.frames)f.el.style.setProperty('--ax',k==='live'?'5px':'1050px')}""")
+        await pg.drag_and_drop('[data-gid=cargo]','[data-gid=box]')
+        assert await pg.evaluate("rowById(CUR,'cargo').in==='box'"),await pg.evaluate(TOAST)
+        await pg.drag_and_drop('[data-gid=heavy]','[data-gid=box]')
+        assert not await pg.evaluate("rowById(CUR,'heavy').in")
+        await pg.drag_and_drop('[data-denom=gp]','[data-gid=box]')
+        await pg.fill('.gcc-dlg-overlay textarea','20')
+        await pg.locator('.gcc-dlg-btn').filter(has_text='Transfer').click()
+        assert await pg.evaluate("CUR.wealthGP===30 && rowById(CUR,'box').coins?.gp===20"),await pg.evaluate(TOAST)
+        await pg.click('[data-menu=gift]')
+        await pg.get_by_text('Transfer…',exact=True).click()
+        await pg.select_option('dialog select[aria-label=Recipient]',label='Val')
+        await pg.fill('dialog input[aria-label=Quantity]','2')
+        await pg.click('dialog button:text-is("Transfer")')
+        assert await pg.evaluate("""()=>{
+          const val=allChars().find(c=>c._id==='add_test_v');
+          return rowById(CUR,'gift').qty===3&&val.items.find(x=>x.name==='Lucky charm')?.qty===2&&val.items.find(x=>x._id==='gift').name==='Old charm';
+        }"""),await pg.evaluate(TOAST)
+        await pg.evaluate("""()=>{
+          openTravelActor('add_test_v','','inv');
+          ActorWindows.frames.get('add_test_v/').el.style.setProperty('--ax','1050px');
+        }""")
+        src='#win.actor-frame [data-gid=gift]'
+        dst='[data-actor-window="add_test_v/"] [data-drop=loose][data-top]'
+        await pg.evaluate("ADNDWhere.setScene('add_test_v','moathouse',{fx:0,fy:0})")
+        await pg.drag_and_drop(src,dst)
+        assert await pg.evaluate("rowById(CUR,'gift').qty===3")
+        await pg.evaluate("""()=>{
+          ADNDWhere.setScene('add_test_v',SC,{fx:tok.x/100,fy:tok.y/100,level:LV});
+          window.realWrite=Storage.prototype.setItem;
+          Storage.prototype.setItem=function(k,v){if(k===CHARS_KEY)throw Error('quota');return realWrite.call(this,k,v)};
+        }""")
+        await pg.drag_and_drop(src,dst)
+        assert await pg.evaluate("rowById(CUR,'gift').qty===3 && allChars().find(c=>c._id==='add_test_v').items.filter(x=>x.name==='Lucky charm').length===1")
+        await pg.evaluate("()=>{Storage.prototype.setItem=realWrite}")
+        await pg.drag_and_drop(src,dst)
+        assert await pg.evaluate("""()=>{
+          const val=allChars().find(c=>c._id==='add_test_v');
+          return !rowById(CUR,'gift')&&val.items.filter(x=>x.name==='Lucky charm').reduce((n,x)=>n+x.qty,0)===5&&
+            val.items.find(x=>x._id==='gift').name==='Old charm'&&new Set(val.items.map(x=>x._id)).size===val.items.length;
+        }"""),await pg.evaluate(TOAST)
+        return errs
+    finally: await b.close()
