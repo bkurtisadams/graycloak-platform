@@ -17,7 +17,7 @@
     let id = null; try { id = ADNDWhere.pc; } catch (e) {}
     if (!id) return null; let all = [];
     try { all = (window.GCC && GCC.load) ? (GCC.load(GCC.KEYS.add1eChars) || []) : (lj('gcc-add1e-chars') || []); } catch (e) {}
-    return all.find(c => c._id === id) || null;
+    return ActorInventory.view(all.find(c => c._id === id)) || null;
   }
   const first = n => String(n || '').split(' ')[0];
   const rowW = r => (parseFloat(r.weight) || 0) * (parseInt(r.qty) || 1);

@@ -3589,3 +3589,57 @@ async def cargo_guards(p):
         assert checks==[True,0,1,57,'case',1,0,True,'case','140.4'],checks
         return errs
     finally: await b.close()
+
+@scenario
+async def actor_inventory_migration(p):
+    import json
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(12000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');addMount('hippogriff');
+          RET.members.push({kind:'henchman',id:'hz',name:'Hal',classes:['fighter'],ch:{characterName:'Hal',characterClass:'Fighter',level:'4',str:17,items:[{name:'Dagger',weight:10}],weapons:[]}});
+          saveRet();
+          CUR.items.push({_id:'bag',name:'Bag of Holding I',magic:true,cap:250,fixW:15,weight:150},
+            {_id:'pouch',name:'Small pouch',in:'bag',weight:1,coins:{gp:10}},
+            {_id:'stone',name:'Stone',weight:1404,in:'pouch'});
+          giveTo([rowById(CUR,'bag')],RET.mounts[0].id);charWin('inv');
+        }""")
+        await pg.click('#gr-review')
+        assert await pg.is_disabled('dialog button:text("Convert inventories")'),await pg.inner_text('dialog')
+        async with pg.expect_download() as info:
+            await pg.click('dialog button:text("Download backup")')
+        backup=json.loads((await (await info.value).path()).read_text())
+        assert 'actorInventories' not in backup['character']
+        await pg.click('dialog button:text("Convert inventories")')
+        assert await pg.locator('[data-menu=bag]').count()==0
+        assert await pg.evaluate("""()=>{
+          const saved=allChars()[0],mount=saved.actorInventories.actors.find(a=>a.kind==='mount');
+          return !saved.items.some(x=>x._id==='bag')&&mount.items.length===3&&!mount.items[0].away&&mount.items[1].coins.gp===10;
+        }""")
+        await pg.evaluate("""()=>ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')""")
+        pg.set_default_timeout(30000)
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.click('[data-page=actors]')
+        await pg.click('[data-owner=add_test_f][data-member=""]')
+        await pg.click('[data-cwtab=inv]')
+        await pg.click('button[data-who^=mt]')
+        await pg.click('[data-menu=bag]')
+        await pg.locator('.cw-menu').get_by_text('Give to Hal',exact=True).click()
+        assert await pg.evaluate("""()=>{
+          const pc=GCC.load(GCC.KEYS.add1eChars)[0],a=pc.actorInventories.actors;
+          return a.find(x=>x.id==='hz').items.length===3&&a.find(x=>x.kind==='mount').items.length===0;
+        }""")
+        await pg.evaluate("""()=>ADNDWhere.setScene('add_test_f','hommlet',null,'A')""")
+        await pg.goto('http://game.local/adnd-game.html?campaign=A',wait_until='domcontentloaded')
+        await pg.evaluate("enterWorld('add_test_f')")
+        assert await pg.evaluate("""()=>{
+          const before=holdW('hz'),bag=rowById(CUR,'bag');
+          takeBack([bag]);
+          const pc=allChars()[0];
+          return before===150&&holdW('hz')===0&&pc.items.find(x=>x._id==='pouch').coins.gp===10&&
+            pc.items.find(x=>x._id==='stone').in==='pouch'&&pc.actorInventories.actors.every(a=>!a.items.length)&&
+            RET.members.find(m=>m.id==='hz').ch.items[0].name==='Dagger';
+        }""")
+        return errs
+    finally: await b.close()

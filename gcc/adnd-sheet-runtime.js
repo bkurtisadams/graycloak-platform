@@ -92,7 +92,7 @@ function henchIds() {
 }
 function roster() {
   const u = typeof GCCAuth !== "undefined" && GCCAuth.getUser ? GCCAuth.getUser() : null, uid = u && u.uid, seen = /* @__PURE__ */ new Set(), H = henchIds();
-  return allChars().filter((c) => c && !H[String(c._id)] && mayShow(c, uid) && inCampaign(c) && !seen.has(String(c._id)) && seen.add(String(c._id)));
+  return allChars().filter((c) => c && !H[String(c._id)] && mayShow(c, uid) && inCampaign(c) && !seen.has(String(c._id)) && seen.add(String(c._id))).map(ActorInventory.view);
 }
 function onGmRoster(c) {
   const camp = campRecord();
@@ -143,8 +143,23 @@ function saveChar(c) {
   }
   c._saved = Date.now();
   const list = allChars(), i = list.findIndex((x) => String(x._id) === String(c._id));
-  if (i >= 0) list[i] = c;
-  else list.push(c);
+  if (i >= 0 && list[i].actorInventories && !c.inventoryVersion && !c.actorInventories) {
+    toast("Inventory converted in another window. Reload before saving.");
+    return;
+  }
+  let record = c;
+  if (c.inventoryVersion === 1) {
+    for (const r of c.items) if (!r._id) r._id = newGid();
+    const company = c === CUR && RET ? RET : lj(retKey(c)) || {};
+    try {
+      record = ActorInventory.pack(c, company, list[i]?.actorInventories);
+    } catch (e) {
+      toast("Character not saved. " + e.message);
+      return;
+    }
+  }
+  if (i >= 0) list[i] = record;
+  else list.push(record);
   if (GCC.save) GCC.save(CHARS_KEY, list);
   else sj(CHARS_KEY, list);
   if (c === CUR && win?.querySelector("[data-cwtab=inv].on,#iw-save")) window.dispatchEvent(new CustomEvent("gcc-gear-change", { detail: { id: String(c._id), source: win } }));
@@ -2463,7 +2478,7 @@ function holdSweep() {
   CUR.items.forEach((r) => {
     if (r.away && r.away.hold && !live.has(String(r.away.hold))) (lost[r.away.hold] = lost[r.away.hold] || []).push(r);
   });
-  const ids = Object.keys(lost);
+  const ids = Object.keys(lost).filter((id) => HOLD_REF.has(id));
   ids.forEach((id) => {
     const c = CUR, o = HOLD_REF.get(id), rows = lost[id], nm = o ? o.name : rows[0].away.name, names = rows.map((r) => ESC(typeof gShown === "function" ? gShown(r) : r.name)).join(", ");
     const under = (r) => {
@@ -4694,7 +4709,7 @@ function gearBody(c) {
   const cb = party().filter((m) => m.carried);
   if (cb.length) pk += gBandHtml({ col: GC.carry, name: "Carrying", kind: "Company", note: "unconscious companions on your shoulders", fill: lbText(carriedW(), "0") + " lb" }) + cb.map((m) => '<div class="gr-row" style="padding-left:28px"><span></span><span>' + ESC(m.name) + ' <small style="color:var(--tx3);font-size:13px">unconscious, ' + aHp(m) + ' hp</small></span><span></span><span></span><span></span><span class="q">1</span><span class="w">' + Math.round(bodyLb(m) + packLb(m)) + '</span><button type="button" class="gr-dots" data-setdown="' + ESC(m.id) + '" aria-label="Set ' + ESC(m.name) + ' down">\u22EE</button></div>').join("");
   if (G2.mount.length) pk += gBandHtml({ col: GC.carry, name: "Mounts and wagons", kind: "Not on you", note: "left outside a dungeon or building", fill: G2.mount.length + (G2.mount.length === 1 ? " thing" : " things") }) + G2.mount.map((r) => gRow(c, r, 18)).join("");
-  {
+  if (!c.inventoryVersion) {
     const hs = holderList();
     if (hs.length) pk += '<div class="gr-k" style="--bc:#7fc4c0;padding:14px 10px 2px">With you \xB7 drop things on anyone to hand them over</div>' + hs.map((H2) => gHolderBand(c, H2, plan, true)).join("");
   }
@@ -4709,7 +4724,8 @@ function gearBody(c) {
   const pend = pendingValue();
   if (pend) pk += '<div class="note" style="margin:10px 0 0">Treasure worth ' + pend.toLocaleString() + " gp counts as experience once you bring it to Hommlet.</div>";
   const breakdown = '<details style="padding:4px 16px"><summary style="cursor:pointer">Movement and armour</summary>' + movementDetails(c, L) + (gm ? '<label>Worn magic armour \xB7 local campaign <select data-armour-rule><option value="half">Half weight</option><option value="osric" ' + (armourRule() === "osric" ? "selected" : "") + ">OSRIC \xB7 zero weight</option></select></label>" : "") + "</details>";
-  return gStrip(c) + '<div class="cw-pack" style="flex:1;min-height:0;padding:0 0 12px;overflow:auto">' + coinBlock + load + breakdown + bar + (tb ? '<div class="gr-stick">' + tb + "</div>" : "") + '<div style="padding:4px 16px 0">' + pk + "</div></div>";
+  const migration = gm ? c.inventoryVersion ? '<small style="margin:0 16px">Actor inventories enabled</small>' : '<button class="btn" style="margin:4px 16px" id="gr-review">Review actor inventories</button>' : "";
+  return gStrip(c) + '<div class="cw-pack" style="flex:1;min-height:0;padding:0 0 12px;overflow:auto">' + coinBlock + load + breakdown + migration + bar + (tb ? '<div class="gr-stick">' + tb + "</div>" : "") + '<div style="padding:4px 16px 0">' + pk + "</div></div>";
 }
 function gearDuplicate(r) {
   const c = CUR, n = JSON.parse(JSON.stringify(r));
@@ -4888,6 +4904,7 @@ function gearBind() {
     const r = { name: "New item", qty: 1, weight: 0, location: "", notes: "", _id: newGid(), _new: true };
     itemWin(r);
   });
+  on("gr-review", () => ActorInventory.review(c, RET, CHARS_KEY, re));
   on("gr-none", () => {
     GEAR.tick.clear();
     re();

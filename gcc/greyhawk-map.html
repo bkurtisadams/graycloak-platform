@@ -1023,6 +1023,7 @@
 <script src="adnd-locations.js"></script>
 <script src="gcc-time.js?v=1902"></script>
 <script src="adnd-where.js?v=1900"></script>
+<script src="adnd-inventories.js?v=190700"></script>
 <script src="adnd-riding.js?v=1899"></script>
 <script src="gcc-geography.js?v=1884"></script>
 <script src="gcc-map-layers.js?v=1884"></script>
@@ -8368,6 +8369,7 @@ window.addEventListener('load',init);
     var all=[];
     try{ all=(window.GCC&&GCC.load)?(GCC.load(GCC.KEYS.add1eChars)||[]):(JSON.parse(localStorage.getItem('gcc-add1e-chars'))||[]); }catch(e){}
     var pc=id?all.filter(function(c){return String(c._id)===String(id);})[0]:null;
+    pc=ActorInventory.view(pc);
     if(pc&&window.GCCSheetRuntime&&window.GraycloakOSRIC3){
       try{GCCSheetRuntime(null,null,{}).measure(pc)}catch(e){console.warn('Using saved movement',e)}
     }
@@ -8414,7 +8416,7 @@ window.addEventListener('load',init);
 <script src="adnd-party-hud.js?v=190602"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
-<script src="adnd-company-panel.js?v=190602"></script>
+<script src="adnd-company-panel.js?v=190700"></script>
 <script>
 // The party view (adnd-party-hud.js) works the map through this.
 window.GHMapHost = {
@@ -8575,7 +8577,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=190602"></script>
-<script src="adnd-sheet-runtime.js?v=190602"></script>
+<script src="adnd-sheet-runtime.js?v=190700"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=190602"></script>

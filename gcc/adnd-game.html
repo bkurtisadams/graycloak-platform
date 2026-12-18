@@ -409,6 +409,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
 <script src="adnd-where.js?v=1900"></script>
+<script src="adnd-inventories.js?v=190700"></script>
 <script src="adnd-riding.js?v=1899"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -919,7 +920,7 @@ function henchIds(){let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KE
   return typeof ADNDHenchmen!=='undefined'?ADNDHenchmen.henchmenIn(camps):{};}
 function roster(){
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
-  return allChars().filter(c=>c&&!H[String(c._id)]&&mayShow(c,uid)&&inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
+  return allChars().filter(c=>c&&!H[String(c._id)]&&mayShow(c,uid)&&inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id))).map(ActorInventory.view);
 }
 // Whose character it is. One that names its owner is its owner's. One that names none and stands on the GM's roster of
 // this campaign is shown only to the campaign's GM and to the player whose campaign record names it.
@@ -964,7 +965,17 @@ function saveChar(c){
   if(c===CUR&&RET){try{c._load=loadInfo().w;c._footPace=moveRate();}catch(e){}}   // what you carry, for the world map's company panel
   c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
-  if(i>=0)list[i]=c;else list.push(c);
+  if(i>=0&&list[i].actorInventories&&!c.inventoryVersion&&!c.actorInventories){
+    toast('Inventory converted in another window. Reload before saving.');return;
+  }
+  let record=c;
+  if(c.inventoryVersion===1){
+    for(const r of c.items)if(!r._id)r._id=newGid();
+    const company=c===CUR&&RET?RET:lj(retKey(c))||{};
+    try{record=ActorInventory.pack(c,company,list[i]?.actorInventories);}
+    catch(e){toast('Character not saved. '+e.message);return;}
+  }
+  if(i>=0)list[i]=record;else list.push(record);
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
   if(c===CUR&&win?.querySelector('[data-cwtab=inv].on,#iw-save'))window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(c._id),source:win}}));
 }
@@ -5131,7 +5142,8 @@ function holdSweep(){
   if(!CUR||!RET||!Array.isArray(CUR.items))return;
   const live=new Map();party().forEach(m=>live.set(String(m.id),m));(RET.mounts||[]).forEach(m=>live.set(String(m.id),m));
   const lost={};CUR.items.forEach(r=>{if(r.away&&r.away.hold&&!live.has(String(r.away.hold)))(lost[r.away.hold]=lost[r.away.hold]||[]).push(r);});
-  const ids=Object.keys(lost);
+  // Only release gear on an observed departure, never on a partial roster at startup.
+  const ids=Object.keys(lost).filter(id=>HOLD_REF.has(id));
   ids.forEach(id=>{
     const c=CUR,o=HOLD_REF.get(id),rows=lost[id],nm=o?o.name:rows[0].away.name,names=rows.map(r=>ESC(typeof gShown==='function'?gShown(r):r.name)).join(', ');
     const under=r=>{const k=kids(c,r._id);return k.concat(...k.map(under));};
@@ -5385,7 +5397,7 @@ async function enterWorld(id){
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   if(outdoors(c)){location.href=ADNDWhere.link('greyhawk-map.html',c._id);return;}
-  CUR=c;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
+  CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
   history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1',c._id));
   CB=null;
   if(window.ADNDDungeon&&ADNDDungeon.cfgOf(c)){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);}}
@@ -6879,10 +6891,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=190602"></script>
+<script src="adnd-charwin.js?v=190700"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=190602"></script>
+<script src="adnd-sheet-runtime.js?v=190700"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=190602"></script>

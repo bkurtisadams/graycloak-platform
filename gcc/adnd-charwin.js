@@ -781,13 +781,14 @@ function gearBody(c){
   const cb=party().filter(m=>m.carried);
   if(cb.length)pk+=gBandHtml({col:GC.carry,name:'Carrying',kind:'Company',note:'unconscious companions on your shoulders',fill:lbText(carriedW(),'0')+' lb'})+cb.map(m=>'<div class="gr-row" style="padding-left:28px"><span></span><span>'+ESC(m.name)+' <small style="color:var(--tx3);font-size:13px">unconscious, '+aHp(m)+' hp</small></span><span></span><span></span><span></span><span class="q">1</span><span class="w">'+Math.round(bodyLb(m)+packLb(m))+'</span><button type="button" class="gr-dots" data-setdown="'+ESC(m.id)+'" aria-label="Set '+ESC(m.name)+' down">⋮</button></div>').join('');
   if(G.mount.length)pk+=gBandHtml({col:GC.carry,name:'Mounts and wagons',kind:'Not on you',note:'left outside a dungeon or building',fill:G.mount.length+(G.mount.length===1?' thing':' things')})+G.mount.map(r=>gRow(c,r,18)).join('');
-  {const hs=holderList();if(hs.length)pk+='<div class="gr-k" style="--bc:#7fc4c0;padding:14px 10px 2px">With you · drop things on anyone to hand them over</div>'+hs.map(H=>gHolderBand(c,H,plan,true)).join('');}
+  if(!c.inventoryVersion){const hs=holderList();if(hs.length)pk+='<div class="gr-k" style="--bc:#7fc4c0;padding:14px 10px 2px">With you · drop things on anyone to hand them over</div>'+hs.map(H=>gHolderBand(c,H,plan,true)).join('');}
   const places={};(G.away||[]).filter(r=>!r.away.hold).forEach(r=>{(places[r.away.name]=places[r.away.name]||[]).push(r);});
   Object.keys(places).forEach(n=>{const rs=places[n];pk+=gBandHtml({col:GC.away,name:n,kind:'Not carried',note:/body$/.test(n)?'go back there for it':'left with the innkeeper',fill:rs.length+(rs.length===1?' thing':' things')})+gSort(rs).map(r=>isCont(r)?gCont(c,r,plan,18):gRow(c,r,18)).join('');});
   const pend=pendingValue();if(pend)pk+='<div class="note" style="margin:10px 0 0">Treasure worth '+pend.toLocaleString()+' gp counts as experience once you bring it to Hommlet.</div>';
   const breakdown='<details style="padding:4px 16px"><summary style="cursor:pointer">Movement and armour</summary>'+movementDetails(c,L)+
     (gm?'<label>Worn magic armour · local campaign <select data-armour-rule><option value="half">Half weight</option><option value="osric" '+(armourRule()==='osric'?'selected':'')+'>OSRIC · zero weight</option></select></label>':'')+'</details>';
-  return gStrip(c)+'<div class="cw-pack" style="flex:1;min-height:0;padding:0 0 12px;overflow:auto">'+coinBlock+load+breakdown+bar+(tb?'<div class="gr-stick">'+tb+'</div>':'')+'<div style="padding:4px 16px 0">'+pk+'</div></div>';
+  const migration=gm?(c.inventoryVersion?'<small style="margin:0 16px">Actor inventories enabled</small>':'<button class="btn" style="margin:4px 16px" id="gr-review">Review actor inventories</button>'):'';
+  return gStrip(c)+'<div class="cw-pack" style="flex:1;min-height:0;padding:0 0 12px;overflow:auto">'+coinBlock+load+breakdown+migration+bar+(tb?'<div class="gr-stick">'+tb+'</div>':'')+'<div style="padding:4px 16px 0">'+pk+'</div></div>';
 }
 function gearDuplicate(r){const c=CUR,n=JSON.parse(JSON.stringify(r));n._id=newGid();delete n.no;delete n.worn;if(n.st)n.st.lit=false;c.items.splice(c.items.indexOf(r)+1,0,n);gearSetup(c);saveChar(c);logl('GM: duplicated '+ESC(gName(r))+'.');}
 function gearDelete(rows){
@@ -832,6 +833,7 @@ function gearBind(){
   on('gr-sort',b=>invMenu(b,[['','As packed'],['name','By name'],['weight','By weight']].map(([k,l])=>({label:(GEAR.sort===k?'● ':'')+l,go:()=>{GEAR.sort=k;re();}}))));
   on('gr-foldall',()=>{const cs=(c.items||[]).filter(isCont),F=c._fold||(c._fold={}),all=cs.every(t=>F[t._id]);cs.forEach(t=>{F[t._id]=!all;});re();});
   on('gr-add',()=>{const r={name:'New item',qty:1,weight:0,location:'',notes:'',_id:newGid(),_new:true};itemWin(r);});
+  on('gr-review',()=>ActorInventory.review(c,RET,CHARS_KEY,re));
   on('gr-none',()=>{GEAR.tick.clear();re();});
   const picked=()=>(c.items||[]).filter(r=>GEAR.tick.has(r._id));
   on('gr-move',()=>{const v=($('gr-to')||{}).value;if(!v)return;const n=gearMoveMany(picked(),v==='inn'||v==='loose'||v.slice(0,2)==='h:'?v:byId(v));if(n)GEAR.tick.clear();re();});
