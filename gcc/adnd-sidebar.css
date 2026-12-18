@@ -56,3 +56,16 @@ body:has(#travel-panel) #phud-left{height:auto;bottom:auto}
 .book-row[draggable=true]{cursor:grab}
 .book-row:hover{background:#322619}
 .gcc-pane .book-row button{border:1px solid #806237;color:#efc879;border-radius:4px}
+#travel-dock nav{flex-wrap:wrap;height:auto;min-height:42px}
+#travel-dock nav button[data-page]{min-height:32px}
+.gcc-pane[data-pane=monsters] main{padding-top:0}
+.mb-tools{position:sticky;top:0;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 0;background:#201911}
+.mb-tools input,.mb-tools small{grid-column:1/-1}
+.mb-tools select{padding:5px;background:#181209;color:#efdcb8;border:1px solid #705231}
+.gcc-pane .mb-row{display:block;width:100%;text-align:left;border-bottom:1px solid #493a28}
+.mb-row[draggable=true],.mb-handle{cursor:grab}
+.mb-row[draggable=true]::after{content:'⠿';float:right;margin-top:-30px;color:#b79b70}
+.mb-list dl{display:grid;grid-template-columns:auto 1fr;gap:7px 12px}
+.mb-list dt,.mb-list h3{color:#efc879}
+.mb-list dd{margin:0}
+.mb-handle{margin:12px 0;background:#e2b45c;color:#201911;padding:10px;text-align:center;border-radius:4px}

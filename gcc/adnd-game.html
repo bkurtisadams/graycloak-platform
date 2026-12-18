@@ -2065,9 +2065,11 @@ const foeR=f=>({T:.2,S:.26,M:.31,L:.85})[f.M.size]||.31;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const ME=()=>({x:tok.x,y:tok.y});
 async function loadFoes(){
-  FOES=[];const E=SCENES[SC].encounters;if(!E||!window.ADNDMonsters)return;
+  FOES=[];const E=SCENES[SC].encounters;if(!window.ADNDMonsters)return;
+  if(!E)ENC={scene:SC,groups:[]};
   if(!ENC||ENC.scene!==SC)ENC=await fetch(E).then(r=>r.json()).catch(()=>null);if(!ENC)return;
   const st=lj(foesKey(CUR,SC))||{};
+  if(SC!=='road')GCCMonsterBook.restore(ENC,st);
   ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
     const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
@@ -2394,7 +2396,7 @@ function startCombat(g,pick){
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
-  if(!resume)unstickFoes(foes);
+  if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed));
   if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id});
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
@@ -2415,7 +2417,8 @@ function startCombat(g,pick){
   sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
     (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':dx<0?', '+(-dx)+' more for your Dexterity':'')+'. ':'')+
     (foeBase?'They are surprised for '+foeBase+' segment'+(foeBase>1?'s':'')+'. ':'')+(!pcS&&!foeBase?'Neither side is surprised.':''));
-  placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
+  if(g.placed)sys('Encounter distance set by the GM.');
+  else placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
   }
   CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;if(!resume)saveFoes();
   const sv=[CB.sur.pc].concat(CB.allies.map(surOf)),segs=Math.max(CB.sur.foe,...sv);CB.surMax=segs;
@@ -6842,7 +6845,7 @@ function gmWin(tab){
     W('gm-time').onclick=()=>{const n=Math.max(1,+W('gm-hrs').value||1)*(+W('gm-unit').value);addMinutes(CUR,n);gmLog('moved the clock on '+(n>=1440?n/1440+' day'+(n>1440?'s':''):n/60+' hour'+(n>60?'s':''))+'.');hud();draw();};
     W('gm-doors').onclick=()=>{const un=lj(doorKey()+'-unlocked')||{};let a=0,b=0;S.doors.forEach(d=>{if(d.secret&&!found[secretKey(d)]){found[secretKey(d)]=1;a++;}if(d.locked&&!un[d.id]){un[d.id]=1;b++;}});
       sj(foundKey(),found);sj(doorKey()+'-unlocked',un);buildSegs();draw();gmLog('revealed '+a+' hidden and unlocked '+b+' locked door'+(a+b===1?'':'s')+'.');};
-    W('gm-respawn').onclick=async()=>{if(CB)return;localStorage.removeItem(foesKey(CUR,SC));const met=lj(metKey())||{};(ENC?ENC.groups:[]).forEach(g=>delete met[g.id]);sj(metKey(),met);await loadFoes();draw();gmLog('restocked the monsters here.');};
+    W('gm-respawn').onclick=async()=>{if(CB)return;const fk=foesKey(CUR,SC),saved=lj(fk);if(saved?._placed)localStorage.setItem(fk,JSON.stringify({_placed:saved._placed}));else localStorage.removeItem(fk);const met=lj(metKey())||{};(ENC?ENC.groups:[]).forEach(g=>delete met[g.id]);sj(metKey(),met);await loadFoes();draw();gmLog('restocked the monsters here.');};
     if(W('gm-poolset'))W('gm-poolset').onclick=()=>{SCENES.hommlet.henchPool=Math.max(0,Math.floor(+W('gm-pool').value||0));gmLog('Hommlet’s pool of would-be henchmen is '+SCENES.hommlet.henchPool+' until you reload.');};
   }
   if(T==='company'){
@@ -6927,9 +6930,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-traps.js?v=abd9ba1d"></script>
 <script src="adnd-sheet-runtime.js?v=190800"></script>
 <script src="adnd-windows.js?v=1900"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=190800">
+<link rel="stylesheet" href="adnd-sidebar.css?v=190900">
 <script src="adnd-compendium.js?v=190800"></script>
-<script src="adnd-travel-panel.js?v=190800"></script>
+<script src="adnd-monster-book.js?v=190900"></script>
+<script src="adnd-travel-panel.js?v=190900"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

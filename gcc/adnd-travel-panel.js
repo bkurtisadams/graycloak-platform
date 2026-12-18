@@ -7,7 +7,7 @@
   const runtime=GCCSheetRuntime(null,null,{}),{roster,ESC,lj,sj,clsLine,retKey,isEmptyLoot}=runtime;
   const active=()=>map?ADNDWhere.pc:String(CUR?._id||'');
   const panel=document.createElement('div');panel.id='travel-dock';
-  const names={chat:'Chat',combat:'Combat',actors:'Actors',items:'Items',journal:'Journal',settings:'Settings'};
+  const names={chat:'Chat',combat:'Combat',actors:'Actors',items:'Items',monsters:'Monsters',journal:'Journal',settings:'Settings'};
   const panes=new Map(),byId=id=>document.getElementById(id);
   const key=()=>ADNDWhere.scoped('gcc-sidebar',active());
   const prefs=()=>lj(key())||{};
@@ -28,6 +28,7 @@
   if(map)nav.insertAdjacentHTML('beforeend','<button id="fold" aria-label="Collapse sidebar">−</button>');
   const chat=panes.get('chat'),body=id=>panes.get(id).querySelector('main');
   const canGive=()=>map?runtime.canGive():isGM()&&(!ADNDWhere.camp()||campGm());
+  const refreshMonsters=GCCMonsterBook.mount(body('monsters'),{map,canGive,esc:ESC,active});
   const refreshBook=GCCCompendium.mount(body('items'),{active,canGive,bags:runtime.BAGS,esc:ESC});
   if(!map){
     chat.querySelector('main').remove();
@@ -131,6 +132,7 @@
     for(const [id,p] of panes){
       if(p.hidden||(!map&&id==='chat'))continue;
       let html='';
+      if(id==='monsters'){refreshMonsters();continue}
       if(id==='items'){refreshBook();continue}
       if(id==='actors')html=actors();
       if(id==='journal')html=journal();

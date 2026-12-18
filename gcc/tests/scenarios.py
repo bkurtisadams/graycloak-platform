@@ -4091,3 +4091,57 @@ async def item_compendium(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def monster_compendium(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(16000)
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');path=[]}")
+        assert await pg.evaluate("""()=>Object.entries(ADNDBestiary.B).every(([id,b])=>{
+          if(!GCCMonsterBook.playable(b))return true;
+          const m=ADNDRoad.statBlock(id);
+          return m.source==='osric'&&m.attacks.length&&Number.isFinite(m.xp[0])&&Number.isFinite(m.xp[1]);
+        })""")
+        await pg.click('[data-page=monsters]')
+        await pg.fill('[aria-label="Search monsters"]','orc')
+        await pg.locator('.mb-row').get_by_text('Orc',exact=True).first.click()
+        assert 'Armour class' in await pg.inner_text('.mb-list')
+        await pg.select_option('[aria-label="Group size"]','2')
+        pos=await pg.evaluate("""()=>{
+          const r=cv.getBoundingClientRect();
+          for(let i=2;i<=6;i++){
+            const x=ci(tok.x)+i,y=ci(tok.y),[px,py]=w2s(cc(x),cc(y));
+            if(px>10&&px<cv.width-20&&standable(x,y)&&!stepBlocked(x-1,y,x,y))
+              return {x:px*r.width/cv.width,y:py*r.height/cv.height};
+          }
+        }""")
+        assert pos,errs
+        async def drop():
+            await pg.locator('.mb-handle').drag_to(pg.locator('#cv'),target_position=pos)
+        await drop()
+        assert 'Placed 2' in await pg.inner_text('.mb-tools small'),(await pg.inner_text('.mb-tools small'),errs)
+        await drop()
+        assert 'unoccupied' in await pg.inner_text('.mb-tools small')
+        await pg.click('.mb-tools button')
+        assert await pg.evaluate("!ENC.groups.some(g=>g.placed)")
+        await drop()
+        result=await pg.evaluate("""async()=>{
+          const g=ENC.groups.find(g=>g.placed),f=FOES.find(f=>f.gid===g.id);
+          f.hp=1;saveFoes();await loadFoes();await loadFoes();
+          const group=grp(g.id),members=FOES.filter(f=>f.gid===g.id);
+          startCombat(group,members[0]);
+          return [members.length,members[0].hp,CB.foes.filter(f=>f.gid===g.id).length]
+        }""")
+        assert result==[2,1,2],result
+        await pg.evaluate("()=>{localStorage.removeItem(GM_KEY);ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')}")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+        pg.set_default_timeout(30000)
+        await pg.click('[data-page=monsters]')
+        await pg.fill('[aria-label="Search monsters"]','orc')
+        await pg.locator('.mb-row').get_by_text('Orc',exact=True).first.click()
+        assert 'Armour class' not in await pg.inner_text('.mb-list')
+        assert not await pg.locator('.mb-handle').count()
+        return errs
+    finally:
+        await b.close()
