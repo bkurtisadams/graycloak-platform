@@ -755,7 +755,7 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="adnd-nwp.js?v=b36be9a4"></script>
 <script src="adnd-chargen.js?v=a4fe9cef"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=5aae3870"></script>
+<script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script>
 // adnd.html sheet v1.4.2 — 2026-12-13: ARS import AC — bracers of armour (by name, any item type) give AC 10 − bonus with
@@ -1701,6 +1701,7 @@ function offPerson(items,idx){
     seen.add(idx);
     const r=items[idx];
     if(r.away||r._nocarry)return true;
+    if(seen.size>1&&+r.cap>0&&r.fixW!=null&&r.fixW!==''&&!r.treasure)return true;
     if(r.in!=null && r.in!==''){
       idx=items.findIndex(x=>x._id!=null&&String(x._id)===String(r.in));
     }else{
@@ -1718,12 +1719,15 @@ function calcWeight(){
   const isEffectivelyNoCarry=idx=>offPerson(items,idx);
   items.forEach((it,i)=>{
     if(isEffectivelyNoCarry(i))return;
-    if(it.coins && it.fixW==null)itemCn+=Object.values(it.coins).reduce((a,b)=>a+Number(b),0);
+    if(+it.cap>0&&it.fixW!=null&&it.fixW!==''&&!it.treasure){itemCn+=Number(it.fixW)*10;return}
+    if(it.coins)itemCn+=Object.values(it.coins).reduce((a,b)=>a+Number(b),0);
     itemCn+=((parseFloat(it.weight)||0))*(parseInt(it.qty)||1);
   });
   // Coin weight: each coin = 1 cn
   const coinCn=(+(CHAR.wealthCP||0))+(+(CHAR.wealthSP||0))+(+(CHAR.wealthEP||0))+(+(CHAR.wealthGP||0))+(+(CHAR.wealthPP||0));
-  const totalCn=Math.round(itemCn+coinCn);
+  const campaign=new URLSearchParams(location.search).get('campaign')||localStorage.getItem('gcc-adnd-camp')||'none';
+  const suit=ADNDEquipment.armourProfile(CHAR,localStorage.getItem('gcc-worn-armour:'+campaign));
+  const totalCn=Math.max(0,itemCn+coinCn-suit.discount);
   document.getElementById('total-weight').value=totalCn||'';
   CHAR.totalWeight=totalCn;
   // Tooltip: show lbs equivalent
@@ -1756,6 +1760,7 @@ function calcWeight(){
   else if(totalCn>thresholds[2]){bracket='¼ move';effMove=rates[3];}
   else if(totalCn>thresholds[1]){bracket='½ move';effMove=rates[2];}
   else if(totalCn>thresholds[0]){bracket='¾ move';effMove=rates[1];}
+  if(suit.cap&&suit.cap<effMove){effMove=suit.cap;bracket+=' · armour cap';}
   const moveAdj=document.querySelector('[data-field="moveAdj"]');
   if(moveAdj){moveAdj.value=effMove+'" ('+bracket+')';CHAR.moveAdj=moveAdj.value;}
 }

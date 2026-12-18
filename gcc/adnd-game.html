@@ -400,7 +400,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=bf7d0b33"></script>
 <script src="adnd-chargen.js?v=a4fe9cef"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=1895"></script>
+<script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
@@ -961,7 +961,7 @@ function addToCampaign(id){
 }
 function saveChar(c){
   if(c&&c._items&&window.deriveGear)deriveGear(c);
-  if(c===CUR&&RET){try{c._load=Math.round(loadInfo().w);c._footPace=moveRate();}catch(e){}}   // what you carry, for the world map's company panel
+  if(c===CUR&&RET){try{c._load=loadInfo().w;c._footPace=moveRate();}catch(e){}}   // what you carry, for the world map's company panel
   c._saved=Date.now();   // newest wins when the cloud sync merges copies — without this a sheet save could undo the game's changes
   const list=allChars(),i=list.findIndex(x=>String(x._id)===String(c._id));
   if(i>=0)list[i]=c;else list.push(c);
@@ -1420,13 +1420,18 @@ function followerCard(m){
   let wage='';
   if(m.quest)wage='lent for a quest, unpaid';else if(m.kind==='soldier'&&R9.SOLDIERS[m.type])wage=(R9.wageOf(m)/10)+' gp a month';
   else if(R9.STANDARD[m.kind])wage=(R9.STANDARD[m.kind].monthly/10)+' gp a month';
-  let mv=120;try{mv=+aStat(m).move||120;}catch(e){}
+  let mv=120;try{mv=aStat(m).move??120;}catch(e){}
   return {name:m.name||'',kind:m.kind,role:roleOf(m),move:mv/10,hp:aHp(m),hpMax:aMax(m),wage};
 }
 function partyCardOf(c){
   const hp=(c.hpCurrent!==''&&c.hpCurrent!=null)?+c.hpCurrent:+(c.hpMax||0);
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null;
-  let move=null;try{move=moveRate();}catch(e){}
+  let move=null;
+  try{
+    move=moveRate();
+    const id=ADNDRiding.read(c._id);
+    if(id)move=ADNDRiding.mounts({...c,_load:loadInfo().w},RET).find(m=>m.id===id)?.move??move;
+  }catch(e){console.warn('Party travel rate',e)}
   const card={name:c.characterName||'Unnamed',race:c.race||'',cls:c.characterClass||'',level:c.level||'',hp,hpMax:+(c.hpMax||0),ac:c.ac||'',
     followers:party().map(followerCard).concat((RET&&RET.mounts||[]).map(mountCard)),player:(u&&(u.displayName||(u.email||'').split('@')[0]))||''};
   if(Number.isFinite(move))card.move=move;
@@ -1682,7 +1687,7 @@ const logl=t=>say('log','<div class="sys">'+t+'</div>');
 let toastT;function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>el.style.display='none',2200);}
 
 // ── movement ──
-function baseMove(){const m=String(CUR.moveBase||'').match(/\d+/);return m?+m[0]:12;}
+function baseMove(c=CUR){const m=String(c.moveBase||'').match(/\d+/);return m?(+m[0]>=30?Math.round(+m[0]/10):+m[0]):12;}
 function moveRate(){const L=loadInfo();return Math.max(L.cat==='overloaded'?0:1,L.move);}
 function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&doorState[d.id]&&crosses(cc(ax),cc(ay),cc(bx),cc(by),[d.x1,d.y1,d.x2,d.y2]))||null;}
 // Walk along a path, opening ordinary closed doors on the way; stops early if monsters notice you.
@@ -3762,7 +3767,7 @@ function aStat(m){
     try{mi=+ADNDEquipment.dexMissileBonus(+c.dex||10)||0;}catch(e){}
     const L=hWeapons(m),cur=hWeapon(m),me=cur.ranged?(L.map((x,i)=>hWeapon(m,i)).find(x=>!x.ranged)||{name:'Fists',dmg:'1d2',dmgL:'1d2',magic:0}):cur;
     if(window.protAC&&c.items&&c.items.some(isProtRow))protAC(c);
-    return {thac0:th,ac:+(c.ac||10),move:120,melee:{name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,spec:me.spec||0},
+    return {thac0:th,ac:+(c.ac||10),move:loadInfo(holdW(String(m.id)),c).move*10,melee:{name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,spec:me.spec||0},
       ranged:cur.ranged?{name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic,spec:cur.spec||0}:null,
       hitAdj:sp.hitAdjustment||0,dmgAdj:sp.damageAdjustment||0,missAdj:mi,save:+(c.savePPD||14),noncombatant:false};}
   const S=m.kind==='soldier'?R9.SOLDIERS[m.type]:R9.STANDARD[m.kind],mel=m.melee||S.melee||S.weapon,me=eqWeapon(mel.id)||{};
@@ -3803,7 +3808,7 @@ function bodyLb(m){
   const v=d(6);if(v===1)w-=d(20);else if(v===6)w+=d(20);      // OSRIC: on a 1 subtract 1d20 lb, on a 6 add 1d20 lb
   m.bodyLb=w;if(m.kind==='henchman'&&m.ch)m.ch.weight=w;saveRet();return w;
 }
-function gearLb(m){return m.kind==='henchman'&&m.ch?(m.ch.items||[]).reduce((s,i)=>s+(i._nocarry||offLoad(m.ch,i)?0:isMagicCont(i)?(+i.fixW||0)*10:rowW(i)),0)/10:0;}
+function gearLb(m){return m.kind==='henchman'&&m.ch?carriedCoins(m.ch)/10:0;}
 const walks=m=>!(m.fallen||m.carried||m.stay);
 const packLb=m=>gearLb(m)+holdW(String(m.id))/10;
 function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+packLb(m))*10,0);}   // coins
@@ -4506,20 +4511,23 @@ function ensureLoot(){
   made.forEach(t=>nar(t));
 }
 // ── weight and movement ──
-function carriedCoins(){
-  const c=CUR;let w=carriedW();(c.items||[]).forEach(i=>{if(i._nocarry||offLoad(c,i))return;w+=isMagicCont(i)?(+i.fixW||0)*10:rowW(i);});
+function carriedCoins(c=CUR){
+  let w=c===CUR?carriedW():0;(c.items||[]).forEach(i=>{if(i._nocarry||offLoad(c,i))return;w+=isMagicCont(i)?(+i.fixW||0)*10:rowW(i);});
   const p=onPerson(c);w+=p.cp+p.sp+p.ep+p.gp+p.pp;
   if(typeof coinPlan==='function'&&(c.items||[]).some(isMagicCont)){const pl=coinPlan(c);(c.items||[]).forEach(t=>{if(isMagicCont(t)&&pl[t._id])w-=pl[t._id].tr;});}
-  return Math.max(0,w);
+  return Math.max(0,w-armourProfile(c).discount);
 }
-function loadInfo(extra){
-  const w=Math.max(0,carriedCoins()+(extra||0)-porterCap());let cat='normal',mult=1,th=null;   // porters take up to 50 lb each
-  try{if(RULES){const e=RULES.evaluateEncumbrance(w,+CUR.str||10,+CUR.strPct||0);cat=e.category;mult=e.movementMultiplier;th=e.thresholds;}}catch(e){}
-  const mv=Math.floor(baseMove()*mult),cap=armourCap(),move=cap!=null?Math.min(mv,cap):mv;
-  return {w,cat,mult,th,move,capped:cap!=null&&cap<mv};
+function loadInfo(extra,c=CUR){
+  const w=Math.max(0,carriedCoins(c)+(extra||0)-(c===CUR?porterCap():0));let cat='normal',mult=1,th=null;   // porters take up to 50 lb each
+  try{if(RULES){const e=RULES.evaluateEncumbrance(w,+c.str||10,+c.strPct||0);cat=e.category;mult=e.movementMultiplier;th=e.thresholds;}}catch(e){}
+  const mv=Math.floor(baseMove(c)*mult),cap=armourCap(c),move=cap!=null?Math.min(mv,cap):mv;
+  return {w,cat,mult,th,move,mv,cap,capped:cap!=null&&cap<mv};
 }
-// Armour sets a maximum movement rate apart from weight (PG 1.5.3.3, Table 1.4.2.3G), in inches (90 ft = 9")
-function armourCap(){const E=window.ADNDEquipment;if(!E||!E.armourMoveCap||!CUR||!CUR.armorWorn)return null;const c=E.armourMoveCap(CUR.armorWorn);return c?c/10:null;}
+// Weights on inventory rows are always in coins. Only one worn suit gets relief.
+function armourRuleKey(){return 'gcc-worn-armour:'+ (ADNDWhere.camp()||'none');}
+function armourRule(){return localStorage.getItem(armourRuleKey())==='osric'?'osric':'half';}
+function armourProfile(c){return ADNDEquipment.armourProfile(c,armourRule());}
+function armourCap(c=CUR){return armourProfile(c).cap;}
 const LOAD_WORD={normal:'Unencumbered',heavy:'Heavy',loaded:'Loaded',maximum:'At your limit',overloaded:'Overloaded — you cannot move'};
 // ── taking loot ──
 function takeAll(c,quiet){
@@ -5196,7 +5204,7 @@ function invRow(c,r,opt){
   opt=opt||{};const d=gDef(r),nm=String(r.name).replace(/\s*\(1 day\)$/,''),days=/\(1 day\)$/.test(r.name);
   const wl=weaponList(),wn=wl[wieldIdx()];
   let note='';
-  if(r.notes==='armor'&&r.name===c.armorWorn&&d)note='AC '+d.ac+(d.moveCap?' · cap '+d.moveCap/10+'″':'');
+  if(r.notes==='armor'&&r.name===c.armorWorn&&d)note='AC '+d.ac+(d.moveCap?' · cap '+armourCap(c)+'″':'');
   else if(r.notes==='shield'&&isWorn(c,r))note='strapped on';
   else if(r.treasure)note=(r.treasure==='gem'?'gem · ':'')+(+r.value||0).toLocaleString()+' gp'+(r.pendingXP?', XP when banked':'');
   else if(days)note='days';
@@ -6843,10 +6851,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=1899"></script>
+<script src="adnd-charwin.js?v=1906"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=1902"></script>
+<script src="adnd-sheet-runtime.js?v=1906"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=1901"></script>

@@ -31,6 +31,12 @@ function canCastOoc(){return 'Cast from the active scene sheet.'}
 function declWin(){} function renderTarget(){} function startCombat(){} function castDeclared(){castFrom()}
 function castFrom(){toast('Use the active character in the scene to cast.')}
 const api={spellsRested,REST_MIN,roster,lj,sj,ESC,clsLine,retKey,isEmptyLoot,
+ measure(c){
+   CUR=c;RET={members:[],mounts:[],...lj(retKey(c))};
+   RULES=window.GraycloakOSRIC3||RULES;
+   if(!RULES)return;
+   const l=loadInfo();c._load=l.w;c._footPace=l.move;
+ },
  open(c,ret,member,pile,tab){
    CUR=c;SC='travel';LV=null;tok.x=tok.y=0;loadLoot();
    if(ret)RET=ret;else loadRet();

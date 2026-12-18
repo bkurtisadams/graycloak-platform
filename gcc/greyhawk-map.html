@@ -8350,7 +8350,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.39.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.39.1';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -8368,6 +8368,9 @@ window.addEventListener('load',init);
     var all=[];
     try{ all=(window.GCC&&GCC.load)?(GCC.load(GCC.KEYS.add1eChars)||[]):(JSON.parse(localStorage.getItem('gcc-add1e-chars'))||[]); }catch(e){}
     var pc=id?all.filter(function(c){return String(c._id)===String(id);})[0]:null;
+    if(pc&&window.GCCSheetRuntime&&window.GraycloakOSRIC3){
+      try{GCCSheetRuntime(null,null,{}).measure(pc)}catch(e){console.warn('Using saved movement',e)}
+    }
     window.GCC_ACTIVE_PC=pc||null;
     window.GCC_ACTIVE_PARTY=pc?[pc]:[];
     return pc||null;
@@ -8400,6 +8403,7 @@ window.addEventListener('load',init);
   }
   function go(){ badge(readActive()); refreshPartyTag(); }
   window.GHBadge=go;
+  import('./vendor/osric3-rules/browser-global.js').then(()=>go()).catch(e=>console.warn('Movement rules unavailable',e));
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',go); else go();
   window.addEventListener('gcc-sync-ready',go);
   window.addEventListener('gcc-encounter-applied',go);
@@ -8407,8 +8411,8 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=1894"></script>
-<script src="adnd-party-hud.js?v=1901"></script>
-<script src="adnd-equipment.js?v=1895"></script>
+<script src="adnd-party-hud.js?v=1906"></script>
+<script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-company-panel.js?v=1895"></script>
 <script>
@@ -8571,7 +8575,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=1899"></script>
-<script src="adnd-sheet-runtime.js?v=1902"></script>
+<script src="adnd-sheet-runtime.js?v=1906"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=1901"></script>

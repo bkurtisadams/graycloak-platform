@@ -462,11 +462,13 @@ function sheetAbil(c){
 }
 function rideBox(c,L,sub){
   const choices=ADNDRiding.mounts({...c,_load:L.w},RET);
-  if(!choices.length)return cwBox('MOVE',L.move+'″',sub);
+
   const ride=choices.find(m=>m.id===ADNDRiding.read(c._id));
-  const label=ride?ESC(ride.name)+' · '+(ride.move?ride.move+'″':'Overloaded'):'On foot';
+  const mounted=ride&&!CB;
+  const label=ride?(mounted?'Riding ':'Travel · ')+ESC(ride.name)+(mounted?'':' '+ride.move+'″'):'On foot';
+  const value=mounted?(ride.move?ride.move+'″':'Overloaded'):L.move+'″';
   return '<button type="button" data-move-box aria-expanded="false" title="Choose wilderness travel mount" style="background:transparent;color:inherit;font:inherit;padding:0;border:0;cursor:pointer;min-width:0">'+
-    cwBox('MOVE ▾',L.move+'″',sub,'<div style="color:var(--gold);font-size:14px;overflow-wrap:anywhere">'+label+'</div>')+'</button>';
+    cwBox((CB?'COMBAT':mounted?'TRAVEL':'MOVE')+' ▾',value,mounted?'On foot '+L.move+'″':sub,'<div style="color:var(--gold);font-size:14px;overflow-wrap:anywhere">'+label+'</div>')+'</button>';
 }
 function bindRide(c){
   const btn=win.querySelector('[data-move-box]'),panel=win.querySelector('[data-ride-panel]');
@@ -478,8 +480,11 @@ function bindRide(c){
     const selected=ADNDRiding.read(c._id),map=window.GHTravel;
     const locked=CB?'Finish combat before changing mounts.':map&&String(c._id)!==ADNDWhere.pc?'Open the map as this character to change mounts.':'';
     const option=(id,name,detail,disabled)=>'<button type="button" class="btn" style="width:100%;text-align:left;margin-top:4px;white-space:normal" data-travel-choice="'+ESC(id)+'" aria-pressed="'+(selected===id)+'" '+(disabled||locked?'disabled':'')+'>'+(selected===id?'✓ ':'')+ESC(name)+'<small style="display:block">'+ESC(detail)+'</small></button>';
-    panel.innerHTML='<b>Wilderness travel</b> · '+(locked||'Ground speed only. Combat uses your foot speed.')+
-      option('','On foot · '+L.move+'″',Math.ceil(L.w/10)+' lb carried',false)+choices.map(m=>option(m.id,m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+Math.ceil(m.total)+' / '+m.limit+' lb',
+    const match=choices.find(m=>m.id===selected),personal=match?match.move:L.move;
+    const group=map&&String(c._id)===ADNDWhere.pc&&window.GHPartyHUD?.inParty?.()&&personal?window.GHPartyHUD.ridePace(personal):null;
+    const limiting=group&&group<personal?window.GHPartyHUD.travelLimit(personal)?.who?.filter(Boolean).join(', '):'';
+    panel.innerHTML=movementDetails(c,L)+(group?'<p>Party travel · '+group+'″'+(group<personal?' · limited by '+ESC(limiting||'a slower member'):'')+'</p>':'')+'<b>Wilderness travel</b> · '+(locked||'Ground speed only. Combat uses your foot speed.')+
+      option('','On foot · '+L.move+'″',L.w/10+' lb carried',false)+choices.map(m=>option(m.id,m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+Math.ceil(m.total)+' / '+m.limit+' lb',
       'Rider '+m.rider+(m.estimated?' (estimated)':'')+' + gear '+Math.ceil(m.gear)+' + cargo '+Math.ceil(m.cargo)+' lb',!m.move)).join('');
     panel.querySelectorAll('[data-travel-choice]').forEach(b=>b.onclick=()=>{
       const id=b.dataset.travelChoice;
@@ -497,7 +502,7 @@ function sheetBody(c){
   const acS=c.acShieldless!==''&&c.acShieldless!=null?c.acShieldless:acNow(),acR=c.acRear!==''&&c.acRear!=null?c.acRear:acS;
   const L=loadInfo(),th=classThac0(),sp=strProf(),dxm=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+c.dex||10)||0:0;
   const hd=(window.ADNDClassData&&ADNDClassData.HD_INFO||{})[clsKey(c)],capd=armourCap();
-  const mvSub=L.cat==='overloaded'?'too heavy to move':Math.round(L.w/10)+' lb · '+(L.capped?'armour holds you to '+capd+'″':{normal:'full move',heavy:'¾ move',loaded:'½ move',maximum:'¼ move'}[L.cat]||'');
+  const mvSub=L.cat==='overloaded'?'too heavy to move':L.w/10+' lb · '+(L.capped?'armour holds you to '+capd+'″':{normal:'full move',heavy:'¾ move',loaded:'½ move',maximum:'¼ move'}[L.cat]||'');
   const combat='<div class="cw-g4">'+
     cwBox('HIT POINTS',hp+' <span style="font-size:13px;color:var(--tx3);font-weight:400">of '+mx+'</span>',hd?'d'+hd.hdType+' a level':'')+
     cwBox('ARMOUR CLASS',ESC(acNow()),ESC(acS)+' shieldless · '+ESC(acR)+' rear')+
@@ -608,7 +613,7 @@ function gState(c,r){
   if(isWeaponRow(r)&&!r.in&&wn&&wn.name===r.name)return ['e','Equipped',oh.k==='both'?'both hands':'main hand'];
   if(r.st&&r.st.lit)return ['e','Equipped','off hand · '+(window.itemNote?itemNote(r):'lit')];
   if(r.notes==='shield'&&isWorn(c,r))return oh.k==='shield'?['e','Equipped','off hand']:['c','Carried','on the back'];
-  if(r.notes==='armor'&&isWorn(c,r))return ['e','Equipped',d?'AC '+d.ac+(d.moveCap?' · move to '+d.moveCap/10+'″':''):''];
+  if(r.notes==='armor'&&isWorn(c,r))return ['e','Equipped',d?'AC '+d.ac+(d.moveCap?' · move to '+armourCap(c)+'″':''):''];
   if(isWorn(c,r))return ['e','Equipped','worn'];
   if(r.treasure)return ['c','Carried',(r.treasure==='gem'?'gem · ':'')+(+r.value||0).toLocaleString()+' gp'+(r.pendingXP?', XP when banked':'')];
   if(isWeaponRow(r)&&!r.in)return ['c','Carried','slung'];
@@ -655,7 +660,7 @@ function gRow(c,r,ind){
     '<button type="button" class="gr-pill '+st[0]+'" data-state="'+r._id+'" aria-label="'+ESC(nm)+': '+st[1]+', change">'+st[1]+' ▾</button>'+
     '<span class="m">'+(r.magic&&(!r.unid||isGM())?'<span style="color:#b79be0" role="img" aria-label="Magic">✦</span>':r.unid?'<span style="color:var(--tx3)" role="img" aria-label="Not known">?</span>':'<span style="color:var(--brd)" role="img" aria-label="Not magic">–</span>')+'</span>'+
     '<span class="k">'+(r.unid?'<span style="color:var(--foe)">No</span>':'<span style="color:var(--good)">Yes</span>')+'</span>'+
-    '<span class="q">'+(+r.qty||1).toLocaleString()+'</span><span class="w">'+lbText(rowW(r))+'</span>'+
+    '<span class="q">'+(+r.qty||1).toLocaleString()+'</span><span class="w">'+(r.notes==='armor'?(rowW(r)-(armourProfile(c).row===r?armourProfile(c).discount:0))/10:lbText(rowW(r)))+'</span>'+
     '<button type="button" class="gr-dots" data-menu="'+r._id+'" aria-label="Menu for '+ESC(nm)+'">⋮</button></div>';
 }
 function gBandHtml(o){
@@ -741,6 +746,13 @@ function holderBody(c,H){
     '<div style="margin:8px 16px 0;padding:8px 10px;border:1px solid '+(H.mount?'var(--brd2)':'#e8826a')+';border-radius:3px;background:'+(H.mount?'transparent':'rgba(232,130,106,.10)')+';font-size:14px;color:'+(H.mount?'var(--tx2)':'#f0c9bd')+'">'+warn+(here&&!CB?' <b>'+ESC(here)+'</b>':'')+'</div>'+
     gTickBar(c,plan,H.id)+'<div class="cw-pack" style="flex:1;min-height:0;padding:4px 16px 12px;overflow:auto">'+pk+'</div>';
 }
+function movementDetails(c,L){
+  const a=armourProfile(c);
+  const armor=a.row?'<div>'+ESC(gShown(a.row))+' · '+a.raw/10+' lb'+(a.discount?' → '+(a.raw-a.discount)/10+' lb worn':a.adjusted?' · half weight already recorded':'')+
+    (a.cap?' · cap '+a.normal+'″'+(a.cap!==a.normal?' → '+a.cap+'″':''):'')+'</div>':'';
+  return '<div style="padding:6px 0;line-height:1.5"><b>On foot · '+L.move+'″</b> · base '+baseMove(c)+'″ · after load '+L.mv+'″'+
+    '<div>STR '+ESC(String(c.str||10))+' · '+L.w/10+' lb carried'+(L.th?' · full pace through '+L.th.normal/10+' lb':'')+'</div>'+armor+'</div>';
+}
 function gearBody(c){
   const L=loadInfo(),G=gearGroups(c),plan=coinPlan(c),H=handsInfo(c),free=L.th?L.th.normal/10:35,tot=free+120,pos=Math.min(100,Math.max(0,L.w/10/tot*100)),capd=armourCap(),gm=isGM();
   const word={normal:'Unencumbered',heavy:'Heavy, ¾ move',loaded:'Loaded, ½ move',maximum:'At your limit, ¼ move',overloaded:'Overloaded — you cannot move'}[L.cat];
@@ -749,7 +761,7 @@ function gearBody(c){
     (coins?'on you · '+lbText(coins)+' lb · worth '+worth.toLocaleString()+' gp':'none on you')+(inBags?' · '+inBags.toLocaleString()+' more in '+(coinBags(c).length>1?'your containers':'the '+ESC(gName(coinBags(c)[0]))):'')+'</span>'+
     (coins&&!CB?'<button type="button" class="gr-dots" data-coins aria-label="Coin actions" style="margin-left:auto">⋮</button>':'')+'</div>'+
     '<div style="display:flex;gap:8px">'+[['pp','PP'],['gp','GP'],['ep','EP'],['sp','SP'],['cp','CP']].map(([k,l])=>'<button type="button" style="cursor:pointer;color:inherit;font:inherit" data-denom="'+k+'" class="gr-coin'+(p[k]?' on':'')+'"><span>'+l+'</span><b>'+(p[k]||0).toLocaleString()+'</b></button>').join('')+'</div></div>';
-  const load='<div style="padding:10px 16px 6px"><div style="display:flex;justify-content:space-between;font-size:15px;margin-bottom:5px"><span><b>'+Math.round(L.w/10)+' lb</b> on '+ESC(String(c.characterName||'you').split(' ')[0])+(porterCap()?' after porters':'')+' · <span style="color:var(--good)">'+word+(L.cat!=='overloaded'?': '+L.move+'″':'')+'</span>'+
+  const load='<div style="padding:10px 16px 6px"><div style="display:flex;justify-content:space-between;font-size:15px;margin-bottom:5px"><span><b>'+L.w/10+' lb</b> on '+ESC(String(c.characterName||'you').split(' ')[0])+(porterCap()?' after porters':'')+' · <span style="color:var(--good)">'+word+(L.cat!=='overloaded'?': '+L.move+'″':'')+'</span>'+
     (mgs.length?' <span style="color:var(--tx3)">· the '+ESC(gName(mgs[0]))+' counts as its own '+(+mgs[0].fixW||0)+' lb however full</span>':'')+'</span>'+(capd!=null?'<span '+CW_SM+'>armour allows up to '+capd+'″</span>':'')+'</div>'+
     '<div style="position:relative;display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;height:8px"><div style="background:#4f6b3f"></div><div style="background:#8a6a2a"></div><div style="background:#8a4a2a"></div><div style="background:#6e2f24"></div><div style="position:absolute;left:'+pos+'%;top:-3px;width:2px;height:14px;background:#f4ead2"></div></div>'+
     '<div style="display:grid;grid-template-columns:'+free+'fr 40fr 40fr 40fr;gap:2px;font-size:12px;color:var(--tx3);margin-top:3px"><span>full · to '+free+' lb</span><span>¾ · '+(free+40)+'</span><span>½ · '+(free+80)+'</span><span>¼ · '+(free+120)+'</span></div></div>';
@@ -773,7 +785,9 @@ function gearBody(c){
   const places={};(G.away||[]).filter(r=>!r.away.hold).forEach(r=>{(places[r.away.name]=places[r.away.name]||[]).push(r);});
   Object.keys(places).forEach(n=>{const rs=places[n];pk+=gBandHtml({col:GC.away,name:n,kind:'Not carried',note:/body$/.test(n)?'go back there for it':'left with the innkeeper',fill:rs.length+(rs.length===1?' thing':' things')})+gSort(rs).map(r=>isCont(r)?gCont(c,r,plan,18):gRow(c,r,18)).join('');});
   const pend=pendingValue();if(pend)pk+='<div class="note" style="margin:10px 0 0">Treasure worth '+pend.toLocaleString()+' gp counts as experience once you bring it to Hommlet.</div>';
-  return gStrip(c)+'<div class="cw-pack" style="flex:1;min-height:0;padding:0 0 12px;overflow:auto">'+coinBlock+load+bar+(tb?'<div class="gr-stick">'+tb+'</div>':'')+'<div style="padding:4px 16px 0">'+pk+'</div></div>';
+  const breakdown='<details style="padding:4px 16px"><summary style="cursor:pointer">Movement and armour</summary>'+movementDetails(c,L)+
+    (gm?'<label>Worn magic armour · local campaign <select data-armour-rule><option value="half">Half weight</option><option value="osric" '+(armourRule()==='osric'?'selected':'')+'>OSRIC · zero weight</option></select></label>':'')+'</details>';
+  return gStrip(c)+'<div class="cw-pack" style="flex:1;min-height:0;padding:0 0 12px;overflow:auto">'+coinBlock+load+breakdown+bar+(tb?'<div class="gr-stick">'+tb+'</div>':'')+'<div style="padding:4px 16px 0">'+pk+'</div></div>';
 }
 function gearDuplicate(r){const c=CUR,n=JSON.parse(JSON.stringify(r));n._id=newGid();delete n.no;delete n.worn;if(n.st)n.st.lit=false;c.items.splice(c.items.indexOf(r)+1,0,n);gearSetup(c);saveChar(c);logl('GM: duplicated '+ESC(gName(r))+'.');}
 function gearDelete(rows){
@@ -799,6 +813,12 @@ function gearMoveMany(rows,dest){
   return n;
 }
 function gearBind(){
+  const rule=win.querySelector('[data-armour-rule]');
+  if(rule)rule.onchange=()=>{
+    if(!isGM()||CB||['active','paused'].includes(window.GHMapHost?.journey()?.status)){rule.value=armourRule();return toast('Finish combat or travel first.');}
+    try{localStorage.setItem(armourRuleKey(),rule.value)}catch{rule.value=armourRule();return toast('Could not save the armour rule.')}
+    saveChar(CUR);window.GHTravel?.refreshLoad();charWin('inv');
+  };
   const c=CUR,byId=id=>rowById(c,id),re=()=>charWin('inv');
   win.querySelectorAll('[data-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=byId(b.dataset.menu);if(r)rowMenu(b,r);});
   win.querySelectorAll('[data-state]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=byId(b.dataset.state);if(r)gStateMenu(b,r);});

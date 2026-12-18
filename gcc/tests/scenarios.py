@@ -3461,3 +3461,43 @@ async def outdoor_scene_weather(p):
         await pg.wait_for_selector('#gh-sky',state='hidden',timeout=5000)
         return errs
     finally:await b.close()
+
+@scenario
+async def kris_movement(p):
+    b,pg,errs=await open_game(p)
+    await pg.goto('http://game.local/adnd-game.html?campaign=A',wait_until='domcontentloaded')
+    await pg.evaluate(MK,dict(FIGHTER,name='Kris'))
+    await pg.evaluate("enterWorld('add_test_f')")
+    try:
+        await pg.wait_for_function('!!window.GraycloakOSRIC3')
+        result=await pg.evaluate("""()=>{
+          const armor={name:'Plate Mail +3',_id:'plate',notes:'armor',weight:450,worn:true,qty:1};
+          Object.assign(CUR,{str:19,weight:185,moveBase:12,items:[armor],weapons:[],armorWorn:armor.name,wealthGP:0});
+          const check=()=>{const l=loadInfo();return [l.w,l.move,l.cap,l.th.normal]};
+          const values=[check()];
+          armor.weight=225;values.push(check());armor.weight=450;
+          armor.worn=false;CUR.armorWorn='';values.push(check());
+          armor.worn=true;armor.name=CUR.armorWorn='Chain Mail';armor.weight=300;values.push(check());
+          armor.magic=true;values.push(check());
+          localStorage.setItem(armourRuleKey(),'osric');values.push(check());
+          localStorage.removeItem(armourRuleKey());
+          armor.name=CUR.armorWorn='Plate Mail +3';armor.weight=450;
+          addMount('hippogriff');saveRet();
+          ADNDRiding.write(CUR._id,RET.mounts[0].id);
+          saveChar(CUR);charWin('sheet');
+          return values;
+        }""")
+        assert result==[[225,9,9,3000],[225,9,9,3000],[450,12,None,3000],[300,9,9,3000],[150,12,12,3000],[0,12,12,3000]],result
+        assert await pg.inner_text('[data-move-box] .cw-v')=='18″',await pg.inner_text('[data-move-box]')
+        assert await pg.evaluate('moveRate()')==9
+        await pg.click('[data-move-box]')
+        assert '22.5 lb worn' in await pg.inner_text('[data-ride-panel]')
+        await pg.evaluate("""()=>{charWin('inv');const list=allChars();list[0]._footPace=6;list[0]._load=450;GCC.save(GCC.KEYS.add1eChars,list)}""")
+        assert 'Movement and armour' in await pg.inner_text('.cw-pack')
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.wait_for_function('window.GCC_ACTIVE_PC?._footPace===9',timeout=16000)
+        assert await pg.evaluate('[partyMoveRate(),GHTravel.current().gear]')==[18,22.5]
+        await pg.evaluate("GHTravel.choose('')")
+        assert await pg.evaluate('partyMoveRate()')==9
+        return errs
+    finally:await b.close()

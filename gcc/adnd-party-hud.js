@@ -1002,6 +1002,9 @@ body.phud #phud-sheet.on { display:flex; }
     publishRide(move){
       if(partyId&&pc)P().setCard(campId,partyId,charId,{move:move||pc._footPace||parseInt(pc.moveBase,10)||12}).catch(()=>H.toast('Could not sync your pace.'));
     },
+    travelLimit(move){
+      return party?P().pace({...cards,[charId]:{...cards[charId],move}}):null;
+    },
     ridePace(move){
       if(!party)return move;
       const group={...cards,[charId]:{...cards[charId],move}};
