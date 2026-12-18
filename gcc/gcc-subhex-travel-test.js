@@ -69,4 +69,18 @@ t('disconnected roads fall back to walking',()=>{
   const r=T.route(A,target,{preferRoads:true});
   assert.ok(r && r.cells.some(c=>!c.road));
 });
+t('9-inch road approach and return use half of each endpoint',()=>{
+  const hill={Q:0,R:0,t:'hills',diff:'rugged',road:false};
+  const road={Q:1,R:0,t:'plains',diff:'normal',road:true};
+  const next={...road,Q:2};
+  for(const cells of [[hill,road],[road,hill],[road,next],[hill,road,next]]){
+    const rt=T.timed(cells,{move:9}),{runs,roadMiles}=T.routeBreakdown(rt);
+    const mixed=cells.includes(hill);
+    assert.equal(roadMiles,rt.miles-(mixed?1.5:0));
+    assert.equal(runs.reduce((sum,r)=>sum+r.miles,0),rt.miles);
+    assert.equal(Math.round(rt.days*720),mixed?(cells.length===2?140:260):120);
+    assert.equal(runs.reduce((sum,r)=>sum+r.minutes,0),Math.round(rt.days*720));
+    assert.equal(runs[0].key,cells[0].road?'road':'hills');
+  }
+});
 console.log(n + ' travel tests passed');

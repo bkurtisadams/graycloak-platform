@@ -72,6 +72,23 @@ const GCCSubhexTravel = (function(){
     if (!isFinite(base)) return Infinity;
     return base + (crossing(a, b) ? (o.swim ? SWIM_MINUTES / MARCH_MINUTES : FLOATS_DAYS) : 0);
   }
+  // Centre-to-centre travel charges both halves of an edge. Keep ferry,
+  // weather and camp delays separate from the underlying walking time.
+  function routeBreakdown(rt){
+    const runs=[];
+    let roadMiles=0;
+    for(let i=1;i<rt.cells.length;i++){
+      for(const c of [rt.cells[i-1],rt.cells[i]]){
+        const key=c.road?'road':c.t;
+        if(!runs.length||runs.at(-1).key!==key)runs.push({key,miles:0,minutes:0});
+        const run=runs.at(-1);
+        run.miles+=SUB_MILES/2;
+        run.minutes+=cellDays(c,rt)*MARCH_MINUTES/2;
+        if(c.road)roadMiles+=SUB_MILES/2;
+      }
+    }
+    return {runs,roadMiles};
+  }
   const minDays = o => SUB_MILES / (o.move * 10 * RATE.normal * (o.pace || 1));
 
   // A tiny binary heap keyed on f.
@@ -247,7 +264,7 @@ const GCCSubhexTravel = (function(){
     return perHour * SWIM_MINUTES / 60;
   }
 
-  return { init, invalidate, cell, milesPerDay, stepDays, route, routeVia, crossings, timed, reach, reachEdges, at, days, exhaustionChance, drownChance,
+  return { init, invalidate, cell, milesPerDay, routeBreakdown, stepDays, route, routeVia, crossings, timed, reach, reachEdges, at, days, exhaustionChance, drownChance,
     key, unkey, dist, NB, SUB_MILES, RATE, FLOATS_DAYS, SWIM_MINUTES };
 })();
 if (typeof window !== 'undefined') window.GCCSubhexTravel = GCCSubhexTravel;

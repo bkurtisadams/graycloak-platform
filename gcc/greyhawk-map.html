@@ -1047,7 +1047,7 @@
 <script src="gcc-rng.js?v=725fb699"></script>
 <script src="gcc-subhex-store.js?v=190401"></script>
 <script src="gcc-subhex-data.js?v=1890"></script>
-<script src="gcc-subhex-travel.js?v=1879"></script>
+<script src="gcc-subhex-travel.js?v=190902"></script>
 <script src="gcc-fog.js?v=1889"></script>
 <script src="gcc-lost.js?v=71656a2f"></script>
 <script src="gcc-subhex-icons.js?v=a8a47c2a"></script>
@@ -3330,13 +3330,13 @@ function drawSubhexDest(){
   if (!subhexDest || subhexDest.travelling || !T || !SD){ card.style.display = 'none'; return; }
   card.classList.remove('rc-wide');
   const rt = subhexDest.rt, plan = preview, nights = plan.camps.length;
-  const runs = [];
-  for (let i = 1; i < rt.cells.length; i++){ const c = rt.cells[i], key = c.road ? 'road' : c.t; if (runs.length && runs[runs.length - 1].key === key) runs[runs.length - 1].n++; else runs.push({ key, n: 1 }); }
+  const {runs,roadMiles}=T.routeBreakdown(rt);
+  const showTimes=runs.length===2&&rt.cells.length===2&&!rt.crossings.length&&!plan.weatherDelay&&
+    runs.reduce((n,r)=>n+Math.round(r.minutes),0)===plan.arrival-plan.departure;
   const name = r => { if (r.key === 'road') return 'on the road'; const t = TERRAIN[r.key] || {}; return `of ${String(t.label || r.key).toLowerCase()}` + (t.difficulty && t.difficulty !== 'normal' ? ` (${String(t.difficulty).replace('_', ' ')})` : ''); };
   const unknown = rt.cells.some(c => subhexFogged(c.Q, c.R));
-  const way = unknown ? 'Part of the way is unexplored country.' : runs.slice(0, 3).map(r => `${r.n * T.SUB_MILES} mi ${name(r)}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
+  const way = unknown ? 'Part of the way is unexplored country.' : runs.slice(0, 3).map(r => `${r.miles} mi ${name(r)}${showTimes?" · "+spanText(r.minutes):""}`).join(', then ') + (runs.length > 3 ? ', and on' : '');
   const more = plan.i < rt.cells.length-1;
-  const roadMiles=rt.cells.slice(1).filter(c=>c.road).length*T.SUB_MILES;
   const {preferRoads,continuous}=subhexDest;
   const stops = subhexDest.via?.length || 0;
   const canLead = !document.body.classList.contains('phud') || window.GHPartyHUD?.cardInfo()?.leader;
