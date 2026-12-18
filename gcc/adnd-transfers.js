@@ -175,7 +175,17 @@ window.GearTransfer=(()=>{
     const add=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;e.style.cssText='display:block;width:100%;margin:6px 0;padding:7px;box-sizing:border-box';d.append(e);return e;};
     const row=src.c.items.find(x=>x._id===ids[0]);
     add('strong','Transfer · '+(coin?coin.toUpperCase():ids.length===1?src.label(row):ids.length+' selected'));
-    const actor=add('select',''),bag=add('select','');
+    d.style.colorScheme='dark';
+    d.style.boxSizing='border-box';
+    const field=(tag,label)=>{
+      const name=add('label',label);
+      name.style.cssText='display:block;color:#dab97c;margin:10px 0 4px';
+      const el=add(tag,'');
+      el.id='gear-'+label.toLowerCase();name.htmlFor=el.id;
+      el.style.cssText+=';color:inherit;background:#19140e;border:1px solid #775d38;border-radius:4px;font:inherit';
+      return el;
+    };
+    const actor=field('select','Recipient'),bag=field('select','Container');
     actor.setAttribute('aria-label','Recipient');bag.setAttribute('aria-label','Container');
     const choices=[];
     for(const pc of host.people()){
@@ -187,18 +197,47 @@ window.GearTransfer=(()=>{
       }
     }
     if(!choices.length)return src.toast('No available recipients.');
+    // Start with the current carrier, even when a second PC's sheet is in front.
+    const current=choices.findIndex(x=>id(x.ctx.c)===id(src.c)&&x.member===(src.member||''));
+    if(current>=0)actor.selectedIndex=current;
     actor.onchange=()=>{
       const {ctx,member}=choices[+actor.value];bag.replaceChildren();
       if(!coin||!member)bag.add(new Option(member?'Loose cargo':'Carried directly',''));
-      for(const r of ctx.c.items||[])if(ctx.container(r)&&ctx.owner(ctx.c,r)===member&&(!coin||ctx.capacity(r)>0)&&!(ctx.c===src.c&&ids.includes(r._id)))bag.add(new Option(ctx.label(r),r._id));
+      const rows=ctx.c.items||[],byId=new Map(rows.map(r=>[r._id,r]));
+      const seen=new Map();
+      for(const r of rows){
+        if(!ctx.container(r)||ctx.owner(ctx.c,r)!==member||r._nocarry)continue;
+        const def=ctx.def(r);
+        if(coin&&(!ctx.capacity(r)||def.accepts))continue;
+        const path=[],visited=new Set();
+        let blocked=false;
+        for(let x=r;x;x=byId.get(x.in)){
+          if(visited.has(x)||(id(ctx.c)===id(src.c)&&ids.includes(x._id))){blocked=true;break;}
+          visited.add(x);path.unshift(ctx.label(x));
+          if(!x.in)break;
+        }
+        if(blocked)continue;
+        const name=path.join(' / '),n=(seen.get(name)||0)+1;
+        seen.set(name,n);
+        const used=rows.filter(k=>k.in===r._id).reduce((v,k)=>v+(def.capQty?(+k.qty||1):ctx.weight(ctx.c,k)),def.capQty?0:ctx.coins(r));
+        const space=def.capQty?Math.max(0,def.capQty-used)+' slots':Math.max(0,Math.round(ctx.capacity(r)*10-used)/10)+' lb';
+        bag.add(new Option(name+(n>1?' ('+n+')':'')+' · '+space+' free',r._id));
+      }
       if(!bag.length)bag.add(new Option('No suitable container','-'));
     };
     actor.onchange();
     const max=coin?+src.c['wealth'+coin.toUpperCase()]:ids.length===1&&!src.container(row)&&!row.st&&!row.coins?+row.qty:0;
     let qty;
-    if(coin||max>1){qty=add('input','');qty.type='number';qty.min=1;qty.max=qty.value=max;qty.setAttribute('aria-label','Quantity');}
-    add('button','Transfer').onclick=()=>{
+    if(coin||max>1){qty=field('input','Quantity');qty.type='number';qty.min=1;qty.max=qty.value=max;qty.setAttribute('aria-label','Quantity');}
+    const submit=add('button','Transfer');
+    submit.style.cssText+=';background:#deb658;color:#241706;font-weight:bold;border:0;border-radius:4px;cursor:pointer';
+    submit.onclick=()=>{
+      if(bag.value==='-'){error.textContent='Choose a recipient with a coin container.';return;}
       const {ctx,member}=choices[+actor.value];
+      if(id(ctx.c)===id(src.c)&&member===(src.member||'')&&
+         (coin?!bag.value:ids.every(key=>(src.c.items.find(r=>r._id===key)?.in||'')===bag.value))){
+        error.textContent='Choose a different recipient or container.';return;
+      }
       if(move(src,ids,{pc:id(ctx.c),member,box:bag.value},qty?+qty.value:null,coin))d.close();
       else error.textContent=src.error;
     };

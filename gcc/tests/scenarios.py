@@ -3875,3 +3875,47 @@ async def company_tabs(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def compact_gear(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(7500)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');
+          CUR.weight=140;addMount('hippogriff');RET.mounts[0].id='hip';saveRet();
+          ADNDRiding.write(CUR._id,'hip');
+          CUR.items.push({_id:'bag',name:'Backpack',weight:20,cap:40},
+            {_id:'pouch',name:'Small pouch',in:'bag',cap:5,weight:5},
+            {_id:'flint',name:'Flint',weight:2,in:'pouch'},
+            {_id:'case',name:'Large sack',weight:10,cap:50},
+            {_id:'ring',name:'Silver ring',weight:1},{_id:'key',name:'Brass key',weight:2});
+          saveChar(CUR);charWin('inv');
+        }""")
+        assert 'Travel' in await pg.inner_text('.gear-load')
+        await pg.click('#gr-foldall')
+        assert await pg.inner_text('#gr-foldall')=='Expand all'
+        await pg.check('[data-tick=ring]')
+        await pg.fill('#gr-find','Flint')
+        assert not await pg.locator('#gr-transfer,[data-tickall]').count()
+        assert await pg.locator('[data-gid=flint]').count()==1
+        assert not await pg.locator('[data-gid=case]').count()
+        await pg.fill('#gr-find','')
+        assert not await pg.locator('[data-gid=flint]').count()
+        await pg.click('#gr-foldall')
+        await pg.check('[data-tick=key]')
+        await pg.check('[data-tick=ring]')
+        await pg.click('#gr-transfer')
+        await pg.click('dialog button:text-is("Transfer")')
+        assert 'different recipient' in await pg.inner_text('dialog')
+        assert 'Backpack / Small pouch' in await pg.inner_text('dialog [aria-label=Container]')
+        await pg.select_option('dialog [aria-label=Recipient]',label='Kris · Hippogriff')
+        await pg.click('dialog button:text-is("Transfer")')
+        assert await pg.evaluate("holdW('hip')===3"),await pg.evaluate(TOAST)
+        assert not await pg.locator('[data-gid=key]').count()
+        await pg.click('[data-who=hip]')
+        assert 'Rider and gear' in await pg.locator('.gear-load').last.inner_text()
+        assert await pg.locator('[data-gid=key]').count()==1
+        return errs
+    finally:
+        await b.close()
