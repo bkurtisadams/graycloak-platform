@@ -40,6 +40,7 @@ const api={spellsRested,REST_MIN,roster,lj,sj,ESC,clsLine,retKey,isEmptyLoot,
    RULES=window.GraycloakOSRIC3||RULES;
    if(!RULES)return;
    const l=loadInfo();c._load=l.w;c._footPace=l.move;
+   Object.defineProperty(c,'_travelFollowers',{value:travelFollowers(),configurable:true});
  },
  open(c,ret,member,pile,tab){
    CUR=c;SC='travel';LV=null;tok.x=tok.y=0;loadLoot();

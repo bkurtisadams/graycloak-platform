@@ -2905,7 +2905,7 @@ async def travel_actors(p):
                        {_id:'saddle',name:'Saddlebags, small',qty:1,weight:75,away:{hold:'pony'}});
           saveChar(c);
           const ch={...c,_id:'nikki',characterName:'Nikki'};
-          localStorage.setItem('gcc-retinue-'+c._id,JSON.stringify({members:[{id:'hen',kind:'henchman',name:'Nikki',ch,hp:50,hpMax:50}],mounts:[{id:'pony',type:'palfrey',name:'Star',hp:18,hpMax:18}]}));
+          localStorage.setItem('gcc-retinue-'+c._id,JSON.stringify({members:[{id:'hen',kind:'henchman',name:'Nikki',ch,hp:50,hpMax:50}],mounts:[{id:'pony',type:'palfrey',name:'Star',hp:18,hpMax:18},{id:'pony2',type:'palfrey',name:'Comet',hp:18,hpMax:18}]}));
           ADNDWhere.setWorld(c._id,54,49,'N4-96','A','-158,68');
         }""")
         await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
@@ -2913,7 +2913,24 @@ async def travel_actors(p):
         await f.locator('[data-ride]').count()
         await f.locator('[data-page=actors]').click()
         await f.locator('[data-ride=pony]').click()
-        assert await pg.evaluate('partyMoveRate()')==24
+        assert await pg.evaluate("partyMoveRate()===12&&GHTravel.pace().who.includes('Nikki')"),await pg.evaluate("GHTravel.pace()")
+        await pg.evaluate("""()=>{
+          const dest={Q:-156,R:60},rt=walkingRoute(partySub(),dest,[],partyMoveRate(),true);
+          clearSubhexDest();subhexDest={...dest,rt,via:[],preferRoads:true,continuous:true};drawSubhexDest();
+        }""")
+        assert 'Nikki' in await pg.inner_text('#reach-card [data-party-pace]')
+        assert await pg.evaluate("""()=>{
+          const card=document.querySelector('#reach-card');
+          return card.querySelector('.rc-x').getBoundingClientRect().bottom<=card.querySelector('select').getBoundingClientRect().top;
+        }""")
+        await pg.click('[data-member=hen]')
+        await pg.click('[data-move-box]')
+        assert await pg.is_disabled('[data-travel-choice=pony]')
+        await pg.click('[data-travel-choice=pony2]')
+        assert 'Comet' in await pg.inner_text('[data-move-box]')
+        assert await pg.evaluate('partyMoveRate()===24&&subhexDest.rt.move===24')
+        await pg.click('.win-x')
+        await pg.evaluate('clearSubhexDest()')
         await f.locator('[data-page=actors]').click()
         assert await pg.evaluate("""()=>{
           const p=partySub(),to={Q:-156,R:60};
@@ -2970,8 +2987,8 @@ async def travel_actors(p):
         assert await pg.evaluate('state.journey.pauseReason')=='sheet'
         await pg.locator('[data-owner=add_test_f][data-member=""]').click()
         assert await pg.locator('[data-actor-window]').count()==2
-        await pg.click('[data-move-box]')
-        await pg.click('[data-travel-choice=pony]')
+        await pg.locator('[data-actor-window="add_test_f/"] [data-move-box]').click()
+        await pg.locator('[data-actor-window="add_test_f/"] [data-travel-choice=pony]').click()
         assert not await pg.evaluate('!!GHTravel.current()')
         await pg.locator('[data-actor-window="add_test_f/"] .win-x').click()
         assert await pg.evaluate('state.journey.pauseReason')=='sheet'
@@ -3707,5 +3724,41 @@ async def actor_sheet_transfers(p):
           return !rowById(CUR,'gift')&&val.items.filter(x=>x.name==='Lucky charm').reduce((n,x)=>n+x.qty,0)===5&&
             val.items.find(x=>x._id==='gift').name==='Old charm'&&new Set(val.items.map(x=>x._id)).size===val.items.length;
         }"""),await pg.evaluate(TOAST)
+        return errs
+    finally: await b.close()
+
+@scenario
+async def hench_travel_mount(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(16000)
+        await pg.evaluate("""()=>{
+          CUR.weight=140;
+          CUR.items.push({_id:'rock',name:'Heavy stone',weight:750,qty:1});
+          const ch={...CUR,_id:'mel',characterName:'Melos',moveBase:'6',weight:280,items:[],weapons:[],wealthGP:0};
+          RET.members.push({id:'mel',kind:'henchman',name:'Melos',classes:['fighter'],ch,hp:30,hpMax:30});
+          addMount('hippogriff');addMount('palfrey');
+          RET.mounts[0].id='hip';RET.mounts[1].id='pony';RET.mounts[1].name='Star';
+          saveRet();saveChar(CUR);ADNDRiding.write(CUR._id,'hip');openTravelActor(CUR._id,'mel','sheet');
+        }""")
+        assert '6″' in await pg.inner_text('[data-move-box]')
+        await pg.click('[data-move-box]')
+        assert await pg.is_disabled('[data-travel-choice=hip]')
+        await pg.click('[data-travel-choice=pony]')
+        assert 'Star' in await pg.inner_text('[data-move-box]')
+        assert await pg.evaluate("partyCardOf(CUR).followers[0].move===24 && aStat(RET.members[0]).move===60")
+        await pg.click('.win-x')
+        await pg.evaluate("charWin('inv')")
+        await pg.drag_and_drop('[data-gid=rock]','[data-who=pony]')
+        assert await pg.evaluate("!rowById(CUR,'rock').away && holdW('pony')===0")
+        assert 'Star' in await pg.evaluate(TOAST)
+        await pg.evaluate("ADNDWhere.setWorld(CUR._id,54,49,'N4-96',null,'-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+        await pg.wait_for_function("GHTravel.card()?.followers?.length===3")
+        assert await pg.evaluate("partyMoveRate()===18 && GHTravel.card().followers[0].move===24")
+        await pg.evaluate("openTravelActor('add_test_f','mel','sheet')")
+        await pg.click('[data-move-box]')
+        await pg.click('[data-travel-choice=""]')
+        assert await pg.evaluate("partyMoveRate()===6 && GHTravel.pace().who.includes('Melos')")
         return errs
     finally: await b.close()

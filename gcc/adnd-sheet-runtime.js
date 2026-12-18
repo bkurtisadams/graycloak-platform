@@ -394,6 +394,23 @@ function visPoly(ox, oy, R) {
   }
   return pts;
 }
+function followerCard(m) {
+  let wage = "";
+  if (m.quest) wage = "lent for a quest, unpaid";
+  else if (m.kind === "soldier" && R9.SOLDIERS[m.type]) wage = R9.wageOf(m) / 10 + " gp a month";
+  else if (R9.STANDARD[m.kind]) wage = R9.STANDARD[m.kind].monthly / 10 + " gp a month";
+  let mv = +m.move || 90;
+  if (m.kind === "henchman" && m.ch) {
+    const id = String(m.id), l = loadInfo(holdW(id), m.ch);
+    const ride = ADNDRiding.selected(CUR, RET, id, l.w);
+    mv = (ride?.move ?? l.move) * 10;
+  }
+  if (!ADNDRiding.available(m)) mv = null;
+  return { name: m.name || "", kind: m.kind, role: roleOf(m), move: mv == null ? null : mv / 10, hp: aHp(m), hpMax: aMax(m), wage };
+}
+function travelFollowers() {
+  return party().map(followerCard).concat((RET?.mounts || []).map(mountCard));
+}
 var FEED = { local: [], party: [], log: [] };
 var nar = (t) => say("local", '<div class="nar">' + ESC(t) + "</div>");
 function baseMove(c = CUR) {
@@ -601,6 +618,10 @@ function mountsFromGear() {
     sj(retKey(CUR), RET);
     saveChar(CUR);
   }
+}
+function mountCard(m) {
+  const D = mountDef(m.type) || {};
+  return { kind: "mount", name: m.name, role: D.name || "Mount", hp: m.hp, hpMax: m.hpMax };
 }
 function mountsBody() {
   const SM = 'style="font-size:13px;color:var(--tx3)"', L = RET.mounts || [];
@@ -3666,7 +3687,7 @@ function charWin(tab) {
   win.classList.add("on");
   win.querySelector(".win-x").onclick = closeWin;
   bindClose();
-  if (win.querySelector("[data-move-box]")) bindRide(c);
+  if (win.querySelector("[data-move-box]")) bindRide(c, WHO);
   win.querySelectorAll("[data-cwtab]").forEach((b) => b.onclick = () => charWin(b.dataset.cwtab));
   GearTransfer.bind(win, { c, member: GEAR.who || "", toast, label: gShown, container: isCont, clear: () => GEAR.tick.clear(), ground: (r) => {
     dropRow(r);
@@ -3908,7 +3929,7 @@ function whoSheet(c, H) {
     body = kv([["Kind", ESC(H.role)], ["Line", ESC(mountLine(m))], ["Carrying", lbText(w, "0") + " lb for you"]]) + '<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None.</div>';
   } else {
     const L = R9.loyalty(c, m, nowAbs()), st = aStat(m), h = m.ch, she = m.sex === "female";
-    tiles = tile("Hit points", aHp(m) + " / " + aMax(m)) + tile("Armour class", st.ac) + tile("Move", Math.round(st.move / 10) + "\u2033") + tile("Loyalty", L.score + " \xB7 " + ESC(L.word.name)) + tile("Pay", m.kind === "henchman" ? "A half share" : m.kind === "soldier" ? m.quest ? "Nothing" : R9.wageOf(m) + " sp a month" : R9.STANDARD[m.kind].daily + " sp a day");
+    tiles = tile("Hit points", aHp(m) + " / " + aMax(m)) + tile("Armour class", st.ac) + (m.kind === "henchman" ? rideBox(c, loadInfo(w, m.ch), "On foot", H) : tile("Move", Math.round(st.move / 10) + "\u2033")) + tile("Loyalty", L.score + " \xB7 " + ESC(L.word.name)) + tile("Pay", m.kind === "henchman" ? "A half share" : m.kind === "soldier" ? m.quest ? "Nothing" : R9.wageOf(m) + " sp a month" : R9.STANDARD[m.kind].daily + " sp a day");
     body = (h ? '<div class="ab-grid" style="margin-bottom:10px">' + [["STR", strText(h)], ["INT", h.int], ["WIS", h.wis], ["DEX", h.dex], ["CON", h.con], ["CHA", h.cha]].map(([l, v]) => '<div class="ab"><div class="l">' + l + '</div><div class="v">' + ESC(v || "\u2014") + "</div></div>").join("") + "</div>" : "") + kv([
       ["Fights with", ESC(st.melee.name) + " " + ESC(st.melee.dmg) + (st.ranged ? " \xB7 " + ESC(st.ranged.name) + " " + ESC(st.ranged.dmg) + " (" + aAmmo(m) + " shots left)" : "") + (st.noncombatant ? " \xB7 will not fight unless cornered" : "")],
       ["Alignment", ESC(h ? h.alignment || "\u2014" : R9.ALIGN_NAME[m.align] || m.align || "\u2014")],
@@ -3917,7 +3938,7 @@ function whoSheet(c, H) {
       ["In your service since", ESC(dateText(fromAbs(m.hiredAbs)))]
     ]) + '<div class="cat" style="margin-top:10px">LOYALTY \u2014 ' + ESC(L.word.name.toUpperCase()) + " (" + L.score + ')</div><div style="font-size:14px;color:var(--tx2)">' + L.parts.map((p) => ESC(p[0]) + " " + (p[1] > 0 && p[0] !== "Base" ? "+" : "") + p[1]).join(" \xB7 ") + ". Checked as morale in a fight.</div>" + (isCaster(m) || h && turnLevelOf(h) ? "" : '<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None. ' + ESC(H.first) + " has no Spells tab.</div>");
   }
-  return '<div style="margin:8px 16px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">' + tiles + '</div><div class="win-b" style="padding:12px 16px">' + body + '</div><div class="win-f">' + (H.mount ? "" : '<button class="btn" id="who-more" style="min-height:44px;padding:8px 16px">Orders and pay</button>') + '<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>';
+  return '<div style="margin:8px 16px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">' + tiles + '</div><div class="win-b" style="padding:12px 16px"><div data-ride-panel hidden style="margin-bottom:10px"></div>' + body + '</div><div class="win-f">' + (H.mount ? "" : '<button class="btn" id="who-more" style="min-height:44px;padding:8px 16px">Orders and pay</button>') + '<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>';
 }
 function whoBind(H) {
   const b = $("who-more");
@@ -4221,41 +4242,46 @@ function sheetAbil(c) {
   }
   return o;
 }
-function rideBox(c, L, sub) {
-  const choices = ADNDRiding.mounts({ ...c, _load: L.w }, RET);
-  const ride = choices.find((m) => m.id === ADNDRiding.read(c._id));
+function rideBox(c, L, sub, H) {
+  const ride = H ? ADNDRiding.selected(c, RET, H.id, L.w) : ADNDRiding.selected({ ...c, _load: L.w }, RET);
   const mounted = ride && !CB;
   const label = ride ? (mounted ? "Riding " : "Travel \xB7 ") + ESC(ride.name) + (mounted ? "" : " " + ride.move + "\u2033") : "On foot";
   const value = mounted ? ride.move ? ride.move + "\u2033" : "Overloaded" : L.move + "\u2033";
   return '<button type="button" data-move-box aria-expanded="false" title="Choose wilderness travel mount" style="background:transparent;color:inherit;font:inherit;padding:0;border:0;cursor:pointer;min-width:0">' + cwBox((CB ? "COMBAT" : mounted ? "TRAVEL" : "MOVE") + " \u25BE", value, mounted ? "On foot " + L.move + "\u2033" : sub, '<div style="color:var(--gold);font-size:14px;overflow-wrap:anywhere">' + label + "</div>") + "</button>";
 }
-function bindRide(c) {
+function bindRide(c, H) {
+  const member = H?.id || "";
   const btn = win.querySelector("[data-move-box]"), panel = win.querySelector("[data-ride-panel]");
   btn.onclick = () => {
     panel.hidden = !panel.hidden;
     btn.setAttribute("aria-expanded", String(!panel.hidden));
     if (panel.hidden) return;
-    const L = loadInfo(), choices = ADNDRiding.mounts({ ...c, _load: L.w }, RET);
-    const selected = ADNDRiding.read(c._id), map = window.GHTravel;
-    const locked = CB ? "Finish combat before changing mounts." : map && String(c._id) !== ADNDWhere.pc ? "Open the map as this character to change mounts." : "";
+    const L = H ? loadInfo(holdW(member), H.m.ch) : loadInfo(), choices = ADNDRiding.mounts(H ? c : { ...c, _load: L.w }, RET, member, L.w);
+    const selected = ADNDRiding.read(c._id, member), map = window.GHTravel;
+    const locked = H && !ADNDRiding.available(H.m) ? "This companion is unavailable." : CB || window.GCCSidebar?.gearLocked?.() ? "Finish combat before changing mounts." : map && String(c._id) !== ADNDWhere.pc ? "Open the map as this character to change mounts." : "";
     const option = (id, name, detail, disabled) => '<button type="button" class="btn" style="width:100%;text-align:left;margin-top:4px;white-space:normal" data-travel-choice="' + ESC(id) + '" aria-pressed="' + (selected === id) + '" ' + (disabled || locked ? "disabled" : "") + ">" + (selected === id ? "\u2713 " : "") + ESC(name) + '<small style="display:block">' + ESC(detail) + "</small></button>";
     const match = choices.find((m) => m.id === selected), personal = match ? match.move : L.move;
-    const group = map && String(c._id) === ADNDWhere.pc && window.GHPartyHUD?.inParty?.() && personal ? window.GHPartyHUD.ridePace(personal) : null;
-    const limiting = group && group < personal ? window.GHPartyHUD.travelLimit(personal)?.who?.filter(Boolean).join(", ") : "";
-    panel.innerHTML = movementDetails(c, L) + (group ? "<p>Party travel \xB7 " + group + "\u2033" + (group < personal ? " \xB7 limited by " + ESC(limiting || "a slower member") : "") + "</p>" : "") + "<b>Wilderness travel</b> \xB7 " + (locked || "Ground speed only. Combat uses your foot speed.") + option("", "On foot \xB7 " + L.move + "\u2033", lbText(L.w, "0") + " lb carried", false) + choices.map((m) => option(
+    const group = map && String(c._id) === ADNDWhere.pc ? map.pace() : null;
+    const limit = group && group.move < personal ? " \xB7 limited by " + ESC(group.who.join(", ")) : "";
+    panel.innerHTML = movementDetails(H ? H.m.ch : c, L) + (group ? "<p>Party travel \xB7 " + group.move + "\u2033" + limit + "</p>" : "") + "<b>Wilderness travel</b> \xB7 " + (locked || "Ground speed only. Combat uses your foot speed.") + option("", "On foot \xB7 " + L.move + "\u2033", lbText(L.w, "0") + " lb carried", false) + choices.map((m) => option(
       m.id,
       m.name + " \xB7 " + (m.move ? m.move + "\u2033" : "Overloaded") + " \xB7 " + Math.round(m.total * 10) / 10 + " / " + m.limit + " lb",
-      "Rider " + m.rider + (m.estimated ? " (estimated)" : "") + " + gear " + Math.round(m.gear * 10) / 10 + " + cargo " + Math.round(m.cargo * 10) / 10 + " lb",
-      !m.move
+      m.taken ? "Ridden by " + m.taken : "Rider " + m.rider + (m.estimated ? " (estimated)" : "") + " + gear " + Math.round(m.gear * 10) / 10 + " + cargo " + Math.round(m.cargo * 10) / 10 + " lb",
+      !!m.taken || !m.move
     )).join("");
     panel.querySelectorAll("[data-travel-choice]").forEach((b) => b.onclick = () => {
       const id = b.dataset.travelChoice;
-      if (CB || locked) return;
+      if (CB || locked || window.GCCSidebar?.gearLocked?.()) return;
+      const fresh = H ? loadInfo(holdW(member), H.m.ch) : loadInfo();
+      if (id && !ADNDRiding.mounts(H ? c : { ...c, _load: fresh.w }, RET, member, fresh.w).some((m) => m.id === id && !m.taken && m.move)) return toast("Mount unavailable. Reopen Move.");
       if (map) {
-        if (!map.choose(id)) return;
-      } else if (!ADNDRiding.write(c._id, id)) {
-        toast("Could not save travel mount.");
-        return;
+        if (!map.choose(id, member, fresh.w)) return;
+      } else {
+        if (!ADNDRiding.write(c._id, id, member)) {
+          toast("Could not save travel mount.");
+          return;
+        }
+        window.dispatchEvent(new Event("gcc-ride"));
       }
       charWin("sheet");
     });
@@ -4697,6 +4723,19 @@ function transferContext() {
     blocked: (r) => {
       const x = rowById(c, r._id);
       return !x || x._nocarry || isWorn(c, x) || gState(c, x)[0] === "e";
+    },
+    rides: (d2) => {
+      const old = CUR;
+      try {
+        CUR = d2;
+        const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDRiding.available(m));
+        return [ADNDRiding.selected({ ...d2, _load: loadInfo().w }, RET), ...riders.map((m) => {
+          const key = String(m.id);
+          return ADNDRiding.selected(d2, RET, key, loadInfo(holdW(key), m.ch).w);
+        })].filter(Boolean);
+      } finally {
+        CUR = old;
+      }
     },
     prepare: (d2) => {
       const old = CUR;
@@ -5393,6 +5432,7 @@ var api = {
     const l = loadInfo();
     c._load = l.w;
     c._footPace = l.move;
+    Object.defineProperty(c, "_travelFollowers", { value: travelFollowers(), configurable: true });
   },
   open(c, ret, member, pile, tab) {
     CUR = c;

@@ -409,9 +409,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
 <script src="adnd-where.js?v=1900"></script>
-<script src="adnd-transfers.js?v=190701"></script>
+<script src="adnd-transfers.js?v=190702"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-riding.js?v=1899"></script>
+<script src="adnd-riding.js?v=190702"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
@@ -1433,8 +1433,17 @@ function followerCard(m){
   let wage='';
   if(m.quest)wage='lent for a quest, unpaid';else if(m.kind==='soldier'&&R9.SOLDIERS[m.type])wage=(R9.wageOf(m)/10)+' gp a month';
   else if(R9.STANDARD[m.kind])wage=(R9.STANDARD[m.kind].monthly/10)+' gp a month';
-  let mv=120;try{mv=aStat(m).move??120;}catch(e){}
-  return {name:m.name||'',kind:m.kind,role:roleOf(m),move:mv/10,hp:aHp(m),hpMax:aMax(m),wage};
+  let mv=+m.move||90;
+  if(m.kind==='henchman'&&m.ch){
+    const id=String(m.id),l=loadInfo(holdW(id),m.ch);
+    const ride=ADNDRiding.selected(CUR,RET,id,l.w);
+    mv=(ride?.move??l.move)*10;
+  }
+  if(!ADNDRiding.available(m))mv=null;
+  return {name:m.name||'',kind:m.kind,role:roleOf(m),move:mv==null?null:mv/10,hp:aHp(m),hpMax:aMax(m),wage};
+}
+function travelFollowers(){
+  return party().map(followerCard).concat((RET?.mounts||[]).map(mountCard));
 }
 function partyCardOf(c){
   const hp=(c.hpCurrent!==''&&c.hpCurrent!=null)?+c.hpCurrent:+(c.hpMax||0);
@@ -1442,11 +1451,10 @@ function partyCardOf(c){
   let move=null;
   try{
     move=moveRate();
-    const id=ADNDRiding.read(c._id);
-    if(id)move=ADNDRiding.mounts({...c,_load:loadInfo().w},RET).find(m=>m.id===id)?.move??move;
+    move=ADNDRiding.selected({...c,_load:loadInfo().w},RET)?.move??move;
   }catch(e){console.warn('Party travel rate',e)}
   const card={name:c.characterName||'Unnamed',race:c.race||'',cls:c.characterClass||'',level:c.level||'',hp,hpMax:+(c.hpMax||0),ac:c.ac||'',
-    followers:party().map(followerCard).concat((RET&&RET.mounts||[]).map(mountCard)),player:(u&&(u.displayName||(u.email||'').split('@')[0]))||''};
+    followers:travelFollowers(),player:(u&&(u.displayName||(u.email||'').split('@')[0]))||''};
   if(Number.isFinite(move))card.move=move;
   if(isDead(c))card.status='dead';
   const sh={str:c.str||'',int:c.int||'',wis:c.wis||'',dex:c.dex||'',con:c.con||'',cha:c.cha||'',align:c.alignment||'',armour:c.armorWorn||'',
@@ -6893,13 +6901,13 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=190701"></script>
+<script src="adnd-charwin.js?v=190702"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=190701"></script>
+<script src="adnd-sheet-runtime.js?v=190702"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
-<script src="adnd-travel-panel.js?v=190701"></script>
+<script src="adnd-travel-panel.js?v=190702"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

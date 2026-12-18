@@ -276,7 +276,7 @@
   .site-facts p {margin:4px 0;white-space:pre-line}
   .site-links {display:grid;gap:4px}
   #reach-card { position:fixed; z-index:130; width:min(264px,calc(100vw - 16px)); max-height:calc(100dvh - 165px); overflow:auto; box-sizing:border-box; padding:12px 14px; display:none; flex-direction:column; gap:6px; background:#241c12; border:1px solid #b3261e; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,.4); font-family:Inter,system-ui,sans-serif; color:#d6caa9; font-size:12px; line-height:1.4; }
-  #reach-card > b:first-of-type { cursor:grab; touch-action:none; user-select:none; }
+  #reach-card > b:first-of-type { min-height:23px; padding-right:30px; overflow-wrap:anywhere; cursor:grab; touch-action:none; user-select:none; }
   #reach-card > b:first-of-type::before { content:'⠿'; color:#b6a581; margin-right:7px; }
   #reach-card > b:first-of-type:active { cursor:grabbing; }
   #reach-card b { font-size:14px; font-weight:600; color:#f1e6c8; padding-right:18px; }
@@ -1023,9 +1023,9 @@
 <script src="adnd-locations.js"></script>
 <script src="gcc-time.js?v=1902"></script>
 <script src="adnd-where.js?v=1900"></script>
-<script src="adnd-transfers.js?v=190701"></script>
+<script src="adnd-transfers.js?v=190702"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-riding.js?v=1899"></script>
+<script src="adnd-riding.js?v=190702"></script>
 <script src="gcc-geography.js?v=1884"></script>
 <script src="gcc-map-layers.js?v=1884"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
@@ -3863,6 +3863,8 @@ function partySubStage(){
 }
 // How far the party gets by nightfall from where it stands, outlined on the subhex map.
 function partyMoveRate(){
+  const group=window.GHTravel?.pace();
+  if(group?.move>0)return group.move;
   const ride=window.GHTravel?.current();
   if(ride?.move)return window.GHPartyHUD?.ridePace?.(ride.move)||ride.move;
   const foot=window.GCC_ACTIVE_PC?._footPace;
@@ -6250,6 +6252,8 @@ function startSubJourney(Q, R, o){
   const T = subhexTravel(), SD = window.GCCSubhexData, p = partySub();
   if (!T || !SD || !p) return false;
   const ride=window.GHTravel?.current();
+  const group=window.GHTravel?.pace();
+  if(group?.move===0){showToast('Overloaded · '+group.who.join(', ')+'. Lighten the load or change mounts.');return false;}
   if(ride&&!ride.move){showToast('Your mount is overloaded. Choose another mount or travel on foot.');return false;}
   if(!ride&&!o.move&&!window.GHPartyHUD?.inParty?.()&&window.GCC_ACTIVE_PC?._footPace===0){
     showToast('Overloaded. Move gear to a mount or lighten your pack first.');return false;
@@ -8414,7 +8418,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=1894"></script>
-<script src="adnd-party-hud.js?v=190602"></script>
+<script src="adnd-party-hud.js?v=190702"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=76db8333"></script>
 <script src="adnd-company-panel.js?v=190700"></script>
@@ -8577,11 +8581,11 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-treasure.js?v=c81a79dd"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="gcc-travel-tools.js?v=190602"></script>
-<script src="adnd-sheet-runtime.js?v=190701"></script>
+<script src="gcc-travel-tools.js?v=190702"></script>
+<script src="adnd-sheet-runtime.js?v=190702"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
-<script src="adnd-travel-panel.js?v=190701"></script>
+<script src="adnd-travel-panel.js?v=190702"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
 <script src="gcc-weather-ui.js?v=1905"></script>
 </body>

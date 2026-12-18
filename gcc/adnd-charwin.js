@@ -48,7 +48,7 @@ function charWin(tab){
   if(!win.classList.contains('actor-frame'))win.style.width=CW_TAB==='level'?'min(670px, 95%)':CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
   win.innerHTML=head+tabs+(CW_TAB==='fx'?gStrip(c)+'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?gStrip(c)+(WHO?(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch?'<div class="win-b" style="padding:10px 16px">'+levelBody(WHO.m.ch)+'</div>':'<div class="win-b" style="padding:16px"><div class="cw-empty">'+ESC(WHO.first)+' has no class levels to show.</div></div>'):'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Drag to a sheet, portrait or container. Shift-drag to split a stack. Use ⋮ for Transfer.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
-  if(win.querySelector('[data-move-box]'))bindRide(c);
+  if(win.querySelector('[data-move-box]'))bindRide(c,WHO);
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
   GearTransfer.bind(win,{c,member:GEAR.who||'',toast,label:gShown,container:isCont,clear:()=>GEAR.tick.clear(),ground:r=>{dropRow(r);charWin('inv');}});
   if(CW_TAB==='inv'){gearBind();const p=win.querySelector('.cw-pack');if(p)p.scrollTop=top;}
@@ -242,14 +242,14 @@ function whoSheet(c,H){
     tiles=tile('Hit points',m.hp+' / '+m.hpMax)+tile('Armour class',B?B.ac:'—')+tile('Move',B?(B.move/10)+'″':'—')+tile('Load',lbText(w,'0')+' of '+lbText(H.easy,'0')+' lb')+tile('At most',lbText(H.cap,'0')+' lb');
     body=kv([['Kind',ESC(H.role)],['Line',ESC(mountLine(m))],['Carrying',lbText(w,'0')+' lb for you']])+'<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None.</div>';}
   else{const L=R9.loyalty(c,m,nowAbs()),st=aStat(m),h=m.ch,she=m.sex==='female';
-    tiles=tile('Hit points',aHp(m)+' / '+aMax(m))+tile('Armour class',st.ac)+tile('Move',Math.round(st.move/10)+'″')+tile('Loyalty',L.score+' · '+ESC(L.word.name))+tile('Pay',m.kind==='henchman'?'A half share':m.kind==='soldier'?(m.quest?'Nothing':R9.wageOf(m)+' sp a month'):R9.STANDARD[m.kind].daily+' sp a day');
+    tiles=tile('Hit points',aHp(m)+' / '+aMax(m))+tile('Armour class',st.ac)+(m.kind==='henchman'?rideBox(c,loadInfo(w,m.ch),'On foot',H):tile('Move',Math.round(st.move/10)+'″'))+tile('Loyalty',L.score+' · '+ESC(L.word.name))+tile('Pay',m.kind==='henchman'?'A half share':m.kind==='soldier'?(m.quest?'Nothing':R9.wageOf(m)+' sp a month'):R9.STANDARD[m.kind].daily+' sp a day');
     body=(h?'<div class="ab-grid" style="margin-bottom:10px">'+[['STR',strText(h)],['INT',h.int],['WIS',h.wis],['DEX',h.dex],['CON',h.con],['CHA',h.cha]].map(([l,v])=>'<div class="ab"><div class="l">'+l+'</div><div class="v">'+ESC(v||'—')+'</div></div>').join('')+'</div>':'')+
       kv([['Fights with',ESC(st.melee.name)+' '+ESC(st.melee.dmg)+(st.ranged?' · '+ESC(st.ranged.name)+' '+ESC(st.ranged.dmg)+' ('+aAmmo(m)+' shots left)':'')+(st.noncombatant?' · will not fight unless cornered':'')],
         ['Alignment',ESC(h?h.alignment||'—':R9.ALIGN_NAME[m.align]||m.align||'—')],h?['Experience',ESC(xpLine(h))]:['Fights won',+m.battles||0],
         ['Carrying',H.cap?lbText(w,'0')+' of '+lbText(H.cap,'0')+' lb for you':(she?'Her':'His')+' own gear only'],['In your service since',ESC(dateText(fromAbs(m.hiredAbs)))]])+
       '<div class="cat" style="margin-top:10px">LOYALTY — '+ESC(L.word.name.toUpperCase())+' ('+L.score+')</div><div style="font-size:14px;color:var(--tx2)">'+L.parts.map(p=>ESC(p[0])+' '+(p[1]>0&&p[0]!=='Base'?'+':'')+p[1]).join(' · ')+'. Checked as morale in a fight.</div>'+
       (isCaster(m)||(h&&turnLevelOf(h))?'':'<div class="cat" style="margin-top:10px">SPELLS AND ABILITIES</div><div style="font-size:14px;color:var(--tx3)">None. '+ESC(H.first)+' has no Spells tab.</div>');}
-  return '<div style="margin:8px 16px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">'+tiles+'</div><div class="win-b" style="padding:12px 16px">'+body+'</div>'+
+  return '<div style="margin:8px 16px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">'+tiles+'</div><div class="win-b" style="padding:12px 16px"><div data-ride-panel hidden style="margin-bottom:10px"></div>'+body+'</div>'+
     '<div class="win-f">'+(H.mount?'':'<button class="btn" id="who-more" style="min-height:44px;padding:8px 16px">Orders and pay</button>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>';
 }
 function whoBind(H){const b=$('who-more');if(b)b.onclick=()=>memberWin(H.m,()=>charWin('sheet'));}
@@ -461,37 +461,41 @@ function sheetAbil(c){
   try{const h=R.getCharismaDisplayProfile(+c.cha||10);o.CHA=h.maximumHenchmen+' henchmen'+(h.loyaltyAdjustment?'<br>loyalty '+sgn0(h.loyaltyAdjustment):'');}catch(e){o.CHA='';}
   return o;
 }
-function rideBox(c,L,sub){
-  const choices=ADNDRiding.mounts({...c,_load:L.w},RET);
-
-  const ride=choices.find(m=>m.id===ADNDRiding.read(c._id));
+function rideBox(c,L,sub,H){
+  const ride=H?ADNDRiding.selected(c,RET,H.id,L.w):ADNDRiding.selected({...c,_load:L.w},RET);
   const mounted=ride&&!CB;
   const label=ride?(mounted?'Riding ':'Travel · ')+ESC(ride.name)+(mounted?'':' '+ride.move+'″'):'On foot';
   const value=mounted?(ride.move?ride.move+'″':'Overloaded'):L.move+'″';
   return '<button type="button" data-move-box aria-expanded="false" title="Choose wilderness travel mount" style="background:transparent;color:inherit;font:inherit;padding:0;border:0;cursor:pointer;min-width:0">'+
     cwBox((CB?'COMBAT':mounted?'TRAVEL':'MOVE')+' ▾',value,mounted?'On foot '+L.move+'″':sub,'<div style="color:var(--gold);font-size:14px;overflow-wrap:anywhere">'+label+'</div>')+'</button>';
 }
-function bindRide(c){
+function bindRide(c,H){
+  const member=H?.id||'';
   const btn=win.querySelector('[data-move-box]'),panel=win.querySelector('[data-ride-panel]');
   btn.onclick=()=>{
     panel.hidden=!panel.hidden;
     btn.setAttribute('aria-expanded',String(!panel.hidden));
     if(panel.hidden)return;
-    const L=loadInfo(),choices=ADNDRiding.mounts({...c,_load:L.w},RET);
-    const selected=ADNDRiding.read(c._id),map=window.GHTravel;
-    const locked=CB?'Finish combat before changing mounts.':map&&String(c._id)!==ADNDWhere.pc?'Open the map as this character to change mounts.':'';
+    const L=H?loadInfo(holdW(member),H.m.ch):loadInfo(),choices=ADNDRiding.mounts(H?c:{...c,_load:L.w},RET,member,L.w);
+    const selected=ADNDRiding.read(c._id,member),map=window.GHTravel;
+    const locked=H&&!ADNDRiding.available(H.m)?'This companion is unavailable.':(CB||window.GCCSidebar?.gearLocked?.())?'Finish combat before changing mounts.':map&&String(c._id)!==ADNDWhere.pc?'Open the map as this character to change mounts.':'';
     const option=(id,name,detail,disabled)=>'<button type="button" class="btn" style="width:100%;text-align:left;margin-top:4px;white-space:normal" data-travel-choice="'+ESC(id)+'" aria-pressed="'+(selected===id)+'" '+(disabled||locked?'disabled':'')+'>'+(selected===id?'✓ ':'')+ESC(name)+'<small style="display:block">'+ESC(detail)+'</small></button>';
     const match=choices.find(m=>m.id===selected),personal=match?match.move:L.move;
-    const group=map&&String(c._id)===ADNDWhere.pc&&window.GHPartyHUD?.inParty?.()&&personal?window.GHPartyHUD.ridePace(personal):null;
-    const limiting=group&&group<personal?window.GHPartyHUD.travelLimit(personal)?.who?.filter(Boolean).join(', '):'';
-    panel.innerHTML=movementDetails(c,L)+(group?'<p>Party travel · '+group+'″'+(group<personal?' · limited by '+ESC(limiting||'a slower member'):'')+'</p>':'')+'<b>Wilderness travel</b> · '+(locked||'Ground speed only. Combat uses your foot speed.')+
+    const group=map&&String(c._id)===ADNDWhere.pc?map.pace():null;
+    const limit=group&&group.move<personal?' · limited by '+ESC(group.who.join(', ')):'';
+    panel.innerHTML=movementDetails(H?H.m.ch:c,L)+(group?'<p>Party travel · '+group.move+'″'+limit+'</p>':'')+'<b>Wilderness travel</b> · '+(locked||'Ground speed only. Combat uses your foot speed.')+
       option('','On foot · '+L.move+'″',lbText(L.w,'0')+' lb carried',false)+choices.map(m=>option(m.id,m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+(Math.round(m.total*10)/10)+' / '+m.limit+' lb',
-      'Rider '+m.rider+(m.estimated?' (estimated)':'')+' + gear '+(Math.round(m.gear*10)/10)+' + cargo '+(Math.round(m.cargo*10)/10)+' lb',!m.move)).join('');
+      m.taken?'Ridden by '+m.taken:'Rider '+m.rider+(m.estimated?' (estimated)':'')+' + gear '+(Math.round(m.gear*10)/10)+' + cargo '+(Math.round(m.cargo*10)/10)+' lb',!!m.taken||!m.move)).join('');
     panel.querySelectorAll('[data-travel-choice]').forEach(b=>b.onclick=()=>{
       const id=b.dataset.travelChoice;
-      if(CB||locked)return;
-      if(map){if(!map.choose(id))return;}
-      else if(!ADNDRiding.write(c._id,id)){toast('Could not save travel mount.');return;}
+      if(CB||locked||window.GCCSidebar?.gearLocked?.())return;
+      const fresh=H?loadInfo(holdW(member),H.m.ch):loadInfo();
+      if(id&&!ADNDRiding.mounts(H?c:{...c,_load:fresh.w},RET,member,fresh.w).some(m=>m.id===id&&!m.taken&&m.move))return toast('Mount unavailable. Reopen Move.');
+      if(map){if(!map.choose(id,member,fresh.w))return;}
+      else{
+        if(!ADNDRiding.write(c._id,id,member)){toast('Could not save travel mount.');return;}
+        window.dispatchEvent(new Event('gcc-ride'));
+      }
       charWin('sheet');
     });
   };
@@ -811,6 +815,17 @@ function transferContext(){
     label:gShown,container:isCont,capacity:capOf,magic:isMagicCont,def:cDef,weight:fullW,coins:bagCount,newId:newGid,
     owner:(pc,r)=>{const a=awayOf(pc,r);return !a?'':a.hold==null?null:String(a.hold);},
     blocked:r=>{const x=rowById(c,r._id);return !x||x._nocarry||isWorn(c,x)||gState(c,x)[0]==='e';},
+    rides:d=>{
+      const old=CUR;
+      try{
+        CUR=d;
+        const riders=party().filter(m=>m.kind==='henchman'&&m.ch&&ADNDRiding.available(m));
+        return [ADNDRiding.selected({...d,_load:loadInfo().w},RET),...riders.map(m=>{
+          const key=String(m.id);
+          return ADNDRiding.selected(d,RET,key,loadInfo(holdW(key),m.ch).w);
+        })].filter(Boolean);
+      }finally{CUR=old;}
+    },
     prepare:d=>{
       const old=CUR;
       try{

@@ -104,7 +104,7 @@
       const ride=host.current(),choices=host.mounts();
       if(choices.length){
         resources+='<section>Travel</section><button data-ride="">'+(!ride?'✓ ':'')+'On foot</button>';
-        for(const m of choices)resources+='<button class="person" data-ride="'+attr(m.id)+'" '+(!m.move?'disabled':'')+'><span><b>'+(ride?.id===m.id?'✓ ':'')+ESC(m.name)+'</b> · '+(m.move?m.move+'″':'Overloaded')+'<small>'+(Math.round(m.total*10)/10)+' / '+m.limit+' lb · rider '+m.rider+(m.estimated?' (est.)':'')+', gear '+(Math.round(m.gear*10)/10)+', cargo '+(Math.round(m.cargo*10)/10)+'</small></span></button>';
+        for(const m of choices)resources+='<button class="person" data-ride="'+attr(m.id)+'" '+(m.taken||!m.move?'disabled':'')+'><span><b>'+(ride?.id===m.id?'✓ ':'')+ESC(m.name)+'</b> · '+(m.taken?'Ridden by '+ESC(m.taken):m.move?m.move+'″':'Overloaded')+'<small>'+(Math.round(m.total*10)/10)+' / '+m.limit+' lb · rider '+m.rider+(m.estimated?' (est.)':'')+', gear '+(Math.round(m.gear*10)/10)+', cargo '+(Math.round(m.cargo*10)/10)+'</small></span></button>';
       }
       if(lj(groundKey(active()))?.some(x=>!isEmptyLoot(x)))resources+='<button data-pile>Pick up things left here</button>';
     }
@@ -193,9 +193,12 @@
       render();
     }
   });
-  if(map)window.addEventListener('gcc-ride',()=>{
-    const frame=frames.get(active()+'/');
-    if(frame?.el.shadowRoot.querySelector('[data-move-box]'))frame.refresh();
+  window.addEventListener('gcc-ride',()=>{
+    for(const [k,f] of frames)if(k.startsWith(active()+'/')&&f.el.shadowRoot?.querySelector('[data-move-box]'))f.refresh();
+    if(!map){
+      if(win.querySelector('[data-move-box]'))charWin('sheet');
+      partyCardSoon();
+    }
     render();
   });
   function open(id,member='',pile=false,tab){

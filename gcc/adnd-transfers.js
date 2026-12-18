@@ -149,11 +149,10 @@ window.GearTransfer=(()=>{
         const c=ctx.draft;
         const load=ctx.prepare(c);
         if(ctx===t&&s!==t&&!h)requireOK(load.cat!=='overloaded','The recipient cannot carry that load.');
-        const mount=ADNDRiding.read(id(c));
-        if(mount){
-          const ride=pc=>ADNDRiding.mounts(pc,ctx.ret).find(m=>m.id===mount);
-          const next=ride(c);
-          if(next&&next.total>next.limit+1e-6)requireOK(next.total<=(ride(ctx.c)?.total||0)+1e-6,'The rider and cargo exceed the mount’s capacity.');
+        for(const next of ctx.rides(c)){
+          if(next.total<=next.limit+1e-6)continue;
+          const before=ctx.rides(ctx.c).find(m=>m.id===next.id);
+          requireOK(next.total<=(before?.total||0)+1e-6,next.name+' cannot carry the rider and this load.');
         }
         c._saved=Math.max(Date.now(),(+c._saved||0)+1);
         const record=ActorInventory.pack(c,ctx.ret,list[ctx.index].actorInventories);

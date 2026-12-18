@@ -390,7 +390,7 @@ body.phud #phud-sheet.on { display:flex; }
 
 
   function pacePlan(){
-    const pace = P().pace(cards);
+    const pace = window.GHTravel?.pace()||P().pace(cards);
     const here = atHex();
     const road = here ? H.onRoad(here.col, here.row) : false;
     const terr = here ? H.terrain(here.col, here.row) : null;
@@ -567,7 +567,7 @@ body.phud #phud-sheet.on { display:flex; }
   }
 
   // ── the leader's journey, mirrored into the party ──
-  function slowest(){ const ride=window.GHTravel?.current();if(ride?.move)return window.GHPartyHUD.ridePace(ride.move); const p = P().pace(cards); return p ? p.move : null; }
+  function slowest(){return (window.GHTravel?.pace()||P().pace(cards))?.move??null;}
   function mirrorPlan(){
     if (!amLeader() || !party || party.journey) return;
     const j = H.journey(); if (!j || j.status !== 'planning' || j.impassable) return;
@@ -821,8 +821,8 @@ body.phud #phud-sheet.on { display:flex; }
     const card = { name: pc.characterName || 'Unnamed', race: pc.race || '', cls: pc.characterClass || '', level: pc.level || '', hp: hpOf(pc), hpMax: +(pc.hpMax || 0), ac: pc.ac || '', player: playerName(), seen: Date.now(),
       sheet: { str: pc.str || '', int: pc.int || '', wis: pc.wis || '', dex: pc.dex || '', con: pc.con || '', cha: pc.cha || '', align: pc.alignment || '', armour: pc.armorWorn || '',
         spells: (pc.spells || []).filter(e => e && e.name && e.memorized && +e.qty > 0).map(e => e.name + (+e.qty > 1 ? ' \u00d7' + e.qty : '')) } };
-    const ride=window.GHTravel?.current();
-    if(ride?.move)card.move=ride.move;
+    const local=window.GHTravel?.card();
+    if(local)Object.assign(card,local);
     else if(pc._footPace)card.move=pc._footPace;
     if (pc.hpCurrent !== '' && pc.hpCurrent != null && +pc.hpCurrent <= -10) card.status = 'dead';
     return card;
@@ -999,17 +999,15 @@ body.phud #phud-sheet.on { display:flex; }
       try{await P().say(campId,partyId,charId,pc.characterName||'',text,'chat',abs());return true;}
       catch(e){H.toast('Message not sent. Try again.');return false;}
     }}:null;},
-    publishRide(move){
-      if(partyId&&pc)P().setCard(campId,partyId,charId,{move:move||pc._footPace||parseInt(pc.moveBase,10)||12}).catch(()=>H.toast('Could not sync your pace.'));
+    publishRide(local){
+      if(partyId&&pc&&local)P().setCard(campId,partyId,charId,local).catch(()=>H.toast('Could not sync your pace.'));
     },
-    travelLimit(move){
-      return party?P().pace({...cards,[charId]:{...cards[charId],move}}):null;
+    travelLimit(move,local){
+      if(!party)return null;
+      const mine=local||{...cards[charId],move};
+      return ADNDRiding.pace(mine,Object.entries(cards).filter(([id])=>id!==String(charId)&&party.roster.includes(id)).map(([,c])=>c));
     },
-    ridePace(move){
-      if(!party)return move;
-      const group={...cards,[charId]:{...cards[charId],move}};
-      return P().pace(group)?.move||move;
-    },
+    ridePace(move){return window.GHPartyHUD.travelLimit(move)?.move??move;},
     cardInfo(){
       if (!party) return null;
       const roster = party.roster || [], a = abs(), j = party.journey;

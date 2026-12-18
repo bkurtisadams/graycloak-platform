@@ -3,19 +3,29 @@
   const mounts=()=>ADNDRiding.mounts(window.GCC_ACTIVE_PC);
   function current(){
     const id=ADNDRiding.read(ADNDWhere.pc);
-    return id?mounts().find(m=>m.id===id):null;
+    return id?mounts().find(m=>m.id===id&&!m.taken):null;
+  }
+  function card(){
+    const c=window.GCC_ACTIVE_PC;
+    if(!c)return null;
+    return {name:c.characterName,move:current()?.move??c._footPace,followers:c._travelFollowers||[]};
+  }
+  function pace(){
+    const local=card();
+    if(!local)return null;
+    return window.GHPartyHUD?.travelLimit(local.move,local)||ADNDRiding.pace(local);
   }
   function refreshLoad(){
-    const pace=()=>current()?.move??window.GCC_ACTIVE_PC?._footPace;
-    const old=pace();
     GHBadge();
-    if(old!==pace()&&onFoot()&&!journeyBusy())refreshPace();
+    if(onFoot()&&!journeyBusy())refreshPace();
   }
-  function choose(id){
+  function choose(id,member='',load){
     GHBadge();
     if(['active','paused'].includes(state.journey?.status)){showToast('Finish or stop the journey before changing mounts.');return false;}
-    if(id&&!mounts().some(m=>m.id===id&&m.move>0))return false;
-    if(!ADNDRiding.write(ADNDWhere.pc,id)){showToast('Could not save travel mount.');return false;}
+    const choices=member?ADNDRiding.mounts(window.GCC_ACTIVE_PC,null,member,load):mounts();
+    if(id&&!choices.some(m=>m.id===id&&!m.taken&&m.move>0))return false;
+    if(!ADNDRiding.write(ADNDWhere.pc,id,member)){showToast('Could not save travel mount.');return false;}
+    GHBadge();
     if(!onFoot()){
       state.travelProfile={...state.travelProfile,mode:'foot'};
       saveTravelProfile(state.travelProfile);
@@ -25,7 +35,7 @@
     return true;
   }
   function refreshPace(){
-    window.GHPartyHUD?.publishRide(current()?.move||window.GCC_ACTIVE_PC?._footPace);
+    window.GHPartyHUD?.publishRide(card());
     if(subhexDest?.rt&&!subhexDest.travelling){
       const sd=subhexDest,rt=walkingRoute(partySub(),sd,sd.via,partyMoveRate(),sd.preferRoads);
       if(rt){sd.rt=rt;drawSubhexDest();shareWalk(sd);}else clearSubhexDest();
@@ -34,6 +44,14 @@
   }
   function controls(holder){
     const choices=mounts();
+    const title=holder.querySelector('b'),group=pace();
+    if(!title||!group)return;
+    const row=document.createElement('div');
+    row.dataset.partyPace='';
+    row.style.cssText='color:#f3cb7a;line-height:1.4;overflow-wrap:anywhere';
+    const names=[...new Set(group.who.filter(Boolean))].join(', ');
+    row.textContent=group.move?'Party pace · '+group.move+'″'+(names&&(group.move<card().move||card().followers.some(f=>f.move===group.move))?' · Set by '+names:''):'Overloaded · '+names;
+    title.after(row);
     if(!choices.length)return;
     const sel=document.createElement('select');
     sel.setAttribute('aria-label','Travel mount');
@@ -41,11 +59,12 @@
     sel.add(new Option('On foot',''));
     for(const m of choices){
       const opt=new Option(m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+(Math.round(m.total*10)/10)+'/'+m.limit+' lb',m.id);
-      opt.disabled=!m.move;sel.add(opt);
+      if(m.taken)opt.text=m.name+' · Ridden by '+m.taken;
+      opt.disabled=!!m.taken||!m.move;sel.add(opt);
     }
     sel.value=current()?.id||'';
     sel.onchange=()=>{if(!choose(sel.value))sel.value=current()?.id||'';};
-    holder.prepend(sel);
+    title.after(sel);
   }
   const style=document.createElement('style');
   style.textContent=`
@@ -69,7 +88,7 @@
       if(onFoot()&&subhexDest?.rt&&!subhexDest.travelling)choose(current()?.id||'');
     }
   }
-  window.GHTravel={refreshLoad,mounts,current,choose,controls,sheet,
+  window.GHTravel={pace,card,refreshLoad,mounts,current,choose,controls,sheet,
     openActor(id,member='',tab='sheet'){return !!window.openTravelActor?.(id,member,tab);},
     here(){const p=partySub();return p?p.Q+','+p.R:state.partyCol+':'+state.partyRow;},
     chat:()=>window.GHPartyHUD?.travelChat?.(),log:()=>showJourneyLog()};
