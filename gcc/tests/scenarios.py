@@ -1561,7 +1561,9 @@ async def trek_controls(p):
         }''')
         assert 'Make Camp' in await pg.inner_text('[data-rc=march]')
         await pg.click('[data-rc=march]')
-        assert 'In camp' in await pg.inner_text('#trek')
+        await pg.click('#gh-field[data-camp] button:not([type])')
+        assert await pg.evaluate('pcClockAbs()%1440')==480
+        await pg.evaluate('marchOn()')
         await pg.wait_for_function("state.journey?.status==='arrived'",timeout=15000)
         assert await pg.evaluate('partySub()')=={'Q':-160,'R':70}
         assert await pg.evaluate('pcClockAbs()%1440')==570
@@ -3340,5 +3342,42 @@ async def regional_climate(p):
         assert 'Kron Hills' in await pg.text_content('[data-weather-history]')
         other,_=await visit('nikki')
         assert a==other and not await pg.locator('[data-weather-history]').count()
+        return errs
+    finally:await b.close()
+
+@scenario
+async def weather_march_retry(p):
+    """A failed history write preserves the roll and the weather-adjusted ETA."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=walker',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        result=await pg.evaluate("""()=>{
+          GHMapHost.setParty(54,49,'-160,70');
+          scheduleTick=()=>{};
+          const start=(570*364+30)*1440+480;
+          const original=GHLandWeather.getForDay;
+          GHLandWeather.getForDay=o=>{
+            const w=original(o),fog={type:'fog-heavy',movement:'1/4',start,end:start+60};
+            return {...w,intervals:[fog],active:o.minute<start+60?fog:null};
+          };
+          const rt=walkingRoute(partySub(),{Q:-159,R:69},[],12,true);
+          const plan=marchPlan(rt,{abs:start});
+          startSubJourney(-159,69,{abs:start,move:12,continuous:true});
+          const j=state.journey,key=clockConfig().key,write=Storage.prototype.setItem;
+          let rolls=0;
+          GCCEncounters.check=()=>{rolls++;return {occurred:false,die:12,roll:7,successOn:1}};
+          Storage.prototype.setItem=function(k,v){
+            if(k===key)throw new DOMException('Full','QuotaExceededError');
+            return write.call(this,k,v);
+          };
+          for(let n=0;n<6&&j.status==='active';n++)tickJourney();
+          Storage.prototype.setItem=write;
+          const paused=j.pauseReason,warning=j.clockError;
+          continueJourney();
+          for(let n=0;n<10&&j.status==='active';n++)tickJourney();
+          return [paused,warning,rolls,GHClock.read(key).length,j.status,j.sub.endAbs===plan.arrival,plan.weatherDelay];
+        }""")
+        assert result[0]=='clock' and 'storage full' in result[1] and result[2:]==[1,1,'arrived',True,45],result
         return errs
     finally:await b.close()

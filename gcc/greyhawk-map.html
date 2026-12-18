@@ -1031,7 +1031,7 @@
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
-<script src="gcc-wilderness-clock.js?v=1894"></script>
+<script src="gcc-wilderness-clock.js?v=1904"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -1056,10 +1056,10 @@
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=1880"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
-<script src="gcc-land-weather.js?v=1903"></script>
+<script src="gcc-land-weather.js?v=1904"></script>
 <script src="gcc-camp.js?v=1902"></script>
-<script src="gcc-climate.js?v=1903"></script>
-<script src="gcc-wilderness-travel.js?v=1903"></script>
+<script src="gcc-climate.js?v=1904"></script>
+<script src="gcc-wilderness-travel.js?v=1904"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -3065,28 +3065,32 @@ function marchPlan(rt,o={},credit=null){
   let i=0,first=null,paid=0;
   const edge=idx=>[rt.cells[idx].Q,rt.cells[idx].R,rt.cells[idx+1].Q,rt.cells[idx+1].R,rt.move,rt.T[idx+1]-rt.T[idx]].join(',');
   if(credit?.edge===edge(0)&&credit.days>0&&credit.days<rt.T[1])paid=credit.days;
-  const camps=[], times=[clock];
+  const camps=[], times=[clock],spans=[];
+  const riding=o.riding??!!window.GHTravel?.current()?.name;
+  let weatherDelay=0;
   while(i<rt.cells.length-1){
-    let min=clock%1440;
-    const cost=rt.T[i+1]-rt.T[i]-paid;
-    const firstMinutes=Math.max(1,Math.round(cost*MARCH_DAY_MIN));
-    if(min>=1180 || min+Math.min(360,firstMinutes)>1200){
+    const min=clock%1440;
+    const cost=Math.max(1,Math.round((rt.T[i+1]-rt.T[i]-paid)*MARCH_DAY_MIN));
+    if(min>=1180 || min+Math.min(360,cost)>1200){
       camps.push(i);clock+=1440-min+480;
     }else if(min<480)clock+=480-min;
-    min=clock%1440;
-    const start=i,used=paid,budget=Math.min(360,1200-min);
-    const duration=j=>Math.max(1,Math.round((rt.T[j]-rt.T[start]-used)*MARCH_DAY_MIN));
-    while(i+1<rt.cells.length&&duration(i+1)<=budget)i++;
-    const minutes=i===start?budget:duration(i);
-    // Absolute arrival at each cell includes any preceding rest or partial crossing.
-    for(let j=start+1;j<=i;j++) times[j]=clock+duration(j);
-    paid=i===start?paid+minutes/MARCH_DAY_MIN:0;
-    if(!first)first={i,startAbs:clock,endAbs:clock+minutes,used,credit:paid?{edge:edge(i),days:paid}:null};
-    clock+=minutes;
+    const start=clock,used=paid,limit=Math.min(clock+360,clock-clock%1440+1200);
+    while(i+1<rt.cells.length && clock<limit){
+      const work=Math.max(1,Math.round((rt.T[i+1]-rt.T[i]-paid)*MARCH_DAY_MIN));
+      const step=GHWild.walk(rt.cells[i],clock,limit,work,riding);
+      if(step.left && clock!==start)break;
+      (spans[i+1]??=[]).push(...step.spans);
+      weatherDelay+=step.delay;
+      clock=step.at;
+      if(step.left){paid+=(work-step.left)/MARCH_DAY_MIN;break;}
+      times[++i]=clock;
+      paid=0;
+    }
+    if(!first)first={i,startAbs:start,endAbs:clock,used,credit:paid?{edge:edge(i),days:paid}:null};
   }
   const stamp=a=>[Math.floor(a/1440)>initial?'Day '+(Math.floor(a/1440)-initial+1):'Today',
     GHTime.format(a)].join(' ');
-  return {...first,date,camps,times,departure,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
+  return {...first,date,camps,times,spans,weatherDelay:Math.round(weatherDelay),departure,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
 }
 
 function daysText(d){ const n = Math.max(1, Math.ceil(d - 1e-6)); return `about ${n} day${n === 1 ? '' : 's'}`; }
@@ -6284,7 +6288,7 @@ function startSubJourney(Q, R, o){
     lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
     planMode: 'straight', startDate: date, startTimeOfDay: tod, estDays: rt.days, estChecks: 0, impassable: false, impassableReason: null,
     sub: { riding:ride?.name||null, from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, preferRoads,
-      departure:plan.departure, ...(full ? {times:plan.times,camps:plan.camps,via} : {arrivals:plan.times.slice(0,i+1)}),
+      spans:plan.spans.slice(0,i+1),departure:plan.departure, ...(full ? {times:plan.times,camps:plan.camps,via} : {arrivals:plan.times.slice(0,i+1)}),
       periodKey: full ? null : marchDate.year + '-' + marchDate.monthIdx + '-' + marchDate.day + '-' + half,
       cells: rt.cells.map(c => ({ Q: c.Q, R: c.R, t: c.t, road: !!c.road })), T: rt.T.slice(), crossings: rt.crossings.map(x => ({ i: x.i, how: x.how })) },
   };
@@ -6401,6 +6405,7 @@ function renderTrek(){
   const when=daysLeft>1?'in '+daysLeft+' days ':daysLeft===1?'tomorrow ':'';
   const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+GHTime.format(end):'';
   bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
+  if(paused && j.pauseReason==='clock' && j.clockError)bar.querySelector('small').textContent=j.clockError;
   if(encounter && j.handoffError)bar.querySelector('small').textContent=j.handoffError;
   }else{
     const out=GHMapHost.journey(j),meter=bar.querySelector('progress');
@@ -6447,18 +6452,23 @@ function tickWalk(j){
   const end=Math.min(s.endAbs,Math.max(s.departure,day*1440+WALK_MARKS[j.currentSlotIdx]));
   const start=j.cursor??s.departure;
   for(const ev of GHClock.between(start,end,config.mode)){
+    j.clockStage='Movement';
     const entry=moveSubDuringJourney(j,journeyElapsed(j),false,ev.abs);
+    j.clockStage='Encounter at '+GHTime.format(ev.abs);
     const d=ghDateFromAbs(ev.abs).date;
     const camp=ev.abs%1440<480||ev.abs%1440>=1200;
     if(ev.slot==='night')GHWild.camp(d,j);
     const result=groundCheck(config,ev,{...entry.hex,cell:entry.cell},camp?'camp':'march');
     j.cursor=ev.abs;
     if(!result)continue;
-    const roll=typeof result.occurs==='object'?result.occurs:result;
+    const fight=result.occurred&&result.mmStats;
+    if(fight){j.status='paused';j.pauseReason='encounter';j.pendingEncounter=result;saveActiveJourney();}
+    const roll=result.occurs && typeof result.occurs==='object'?result.occurs:result;
     const log={day:j.currentDay,date:d,slotIdx:j.currentSlotIdx,slot:ev.slot,abs:ev.abs,hex:entry.hex,terrain:entry.terrain,
       occurred:!!result.occurred,rolled:true,check:roll.die?{die:roll.die,roll:roll.roll,target:roll.successOn}:null,encounter:result.occurred?result:null};
     j.log.push(log);
-    if(log.check && document.body.classList.contains('phud'))window.GHPartyHUD?.recordTravel?.(travelCheckText(log));
+    try{if(log.check && document.body.classList.contains('phud'))window.GHPartyHUD?.recordTravel?.(travelCheckText(log));}
+    catch(e){console.warn('Travel chat unavailable',e);}
     if(!result.occurred)continue;
     GHWild.site(entry.cell,d,result.monster?.name||result.monster||'Encounter',j);
     if(!result.mmStats){showToast('You pass '+(result.monster?.name||result.monster||'travellers')+'.');continue;}
@@ -6466,10 +6476,10 @@ function tickWalk(j){
       j.brokenDawn=Math.floor((ev.abs+960)/1440)*1440+480;
       result.watch=GHCamp.interrupt(ev.abs,j);
     }
-    j.status='paused';j.pauseReason='encounter';j.pendingEncounter=result;
     pushPcClock(j);
     return openJourneyEncounter(j);
   }
+  j.clockStage='Rest and movement';
   const dawn=Math.floor((end-480)/1440)*1440+480;
   if(start<dawn&&dawn<=end&&j.brokenDawn!==dawn&&s.departure<=dawn-240)
     GHCamp.finish(Math.max(s.departure,dawn-720),dawn,j);
@@ -6487,7 +6497,10 @@ function tickJourney(){
   if(activePcId() && (j.sub?.times||j.sub?.arrivals)){
     try{return tickWalk(j);}catch(e){
       console.error('Wilderness clock',e);j.status='paused';j.pauseReason='clock';
-      renderTrek();showToast('Travel paused. Could not process the wilderness check.');return;
+      if(j.pendingEncounter?.mmStats)j.pauseReason='encounter';
+      j.clockError=e.name==='QuotaExceededError'?'Browser storage full. Free space and retry.':
+        (j.clockStage||'Travel')+' · '+String(e.message||e).slice(0,110);
+      saveActiveJourney();renderTrek();showToast('Travel paused. '+j.clockError);return;
     }
   }
   // Arrived?
@@ -8309,7 +8322,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.37.3';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.38.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}

@@ -38,3 +38,24 @@ assert.equal(trip.cursor,630);
 GHClock.delay(trip,900);
 assert.equal(trip.cursor,1530);
 assert.deepEqual(trip.sub.times,[480,1980,2100]);
+
+// Older or malformed local history must not break the next travel check.
+store.set('party','{"rows":[]}');
+assert.deepEqual(GHClock.read('party'),[]);
+store.set('party','[null,{"abs":540}]');
+assert.deepEqual(GHClock.read('party'),[{abs:540}]);
+require('../gcc-wilderness-travel.js');
+global.GHClimate={at:()=>({})};
+global.ADNDWhere={camp:()=>1};
+global.ghDateFromAbs=()=>({date:{}});
+const storm={start:510,end:570,movement:'F:1/8, H:1/4, C:No'};
+global.GHLandWeather={getForDay:({minute})=>({intervals:[storm],active:minute>=510&&minute<570?storm:null})};
+assert.equal(GHWild.walk({},480,840,90,false).at,623);
+assert.equal(GHWild.walk({},480,840,90,true).at,615);
+storm.movement='Stopped';
+const leg=GHWild.walk({},480,840,90,false);
+assert.equal(leg.at,630);
+const journey={cursor:525,sub:{times:[480,630],cells:[{},{}],spans:[null,leg.spans],endAbs:630}};
+GHClock.delay(journey,60);
+assert.equal(journey.sub.endAbs,645);
+console.log('Malformed histories, foot and mounted weather, interrupted travel passed');

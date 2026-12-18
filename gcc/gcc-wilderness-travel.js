@@ -20,11 +20,34 @@ window.GHWild = (() => {
     }
     return window.GHPartyHUD?.departureAbs?.()??pcClockAbs();
   }
+  function pace(rule,riding){
+    const parts=String(rule).split(',').map(x=>x.trim());
+    const rate=parts.length===1?parts[0]:parts.find(x=>x.startsWith(riding?'H:':'F:'))?.slice(2);
+    return ({'1/2':.5,'½':.5,'1/4':.25,'¼':.25,'3/4':.75,'¾':.75,'1/8':.125,None:0,Stopped:0,No:0})[rate]??1;
+  }
+  // Work is measured in fair-weather minutes. Split at actual weather changes.
+  function walk(cell,start,limit,work,riding){
+    const spans=[];
+    let at=start,delay=0;
+    while(at<limit && work>1e-7){
+      const climate=GHClimate.at(cell);
+      const w=GHLandWeather.getForDay({...climate,date:ghDateFromAbs(at).date,campaign:ADNDWhere.camp(),minute:at});
+      const rate=pace(w.active?.movement,riding);
+      const boundary=w.active?.end??w.intervals.find(x=>x.start>at)?.start??Infinity;
+      const end=Math.min(limit,boundary,(Math.floor(at/1440)+1)*1440,rate?at+Math.ceil(work/rate-1e-8):Infinity);
+      if(!(end>at))throw Error('Invalid weather interval');
+      spans.push({start:at,end,rate});
+      delay+=(end-at)*(1-rate);
+      work-=(end-at)*rate;
+      at=end;
+    }
+    return {at,delay,spans,left:Math.max(0,work)};
+  }
   function weather(d,at,cell=partySub()){
     const clock=at??currentClock()??ghAbsOf(d,state.timeOfDay);
     const climate=GHClimate.at(cell);
     const w=GHLandWeather.getForDay({...climate,date:d,campaign:ADNDWhere.camp(),minute:clock});
-    return {...climate,radius:w.radius,summary:GHTime.format(clock)+' · '+climate.region+' · '+w.summary};
+    return {...climate,radius:w.radius,condition:w.active?.type||w.sky,summary:GHTime.format(clock)+' · '+climate.region+' · '+w.summary};
   }
   // Only actual observations go into the traveller's notebook, never previews.
   // Other clients can regenerate any forecast without access to this history.
@@ -40,7 +63,7 @@ window.GHWild = (() => {
   }
   function observe(j,clock,cell){
     const d=ghDateFromAbs(clock).date,w=weather(d,clock,cell);
-    if(!j.sky||w.region!==j.sky.region||j.skyDate!==dayKey(d)){
+    if(!j.sky||w.condition!==j.sky.condition||w.region!==j.sky.region||j.skyDate!==dayKey(d)){
       j.log.push({day:j.currentDay,type:'weather',date:d,weather:w});
       remember(d,w);
     }
@@ -125,6 +148,7 @@ window.GHWild = (() => {
     const b=read(), n=plan.camps.length;
     const warning=b.track && Math.min(b.food,b.water)<n;
     return '<div class="rc-sub">'+rcEsc(weather(ghDateFromAbs(plan.departure).date,plan.departure).summary)+'</div>'+
+      (plan.weatherDelay?'<div class="rc-warn">Weather adds '+spanText(plan.weatherDelay)+' of travel time</div>':'')+
       (b.track?'<div class="'+(warning?'rc-warn':'rc-sub')+'">'+(warning?'Short supplies · ':'')+n+' needed each · '+b.food+' food / '+b.water+' water</div>':'');
   }
   function open(){
@@ -167,5 +191,5 @@ window.GHWild = (() => {
     };
     dialog.showModal();
   }
-  return {read,save,observe,markers:()=>read().sites||[],open,preview,weather,visit,site,navigate,camp};
+  return {walk,pace,read,save,observe,markers:()=>read().sites||[],open,preview,weather,visit,site,navigate,camp};
 })();

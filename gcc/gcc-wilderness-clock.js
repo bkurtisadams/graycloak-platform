@@ -14,7 +14,8 @@
     }
   }
   function read(key){
-    try{return JSON.parse(localStorage.getItem(key)||'[]');}catch(e){return [];}
+    let rows;try{rows=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){if(e instanceof SyntaxError)return [];throw e;}
+    return Array.isArray(rows)?rows.filter(x=>Number.isFinite(x?.abs)):[];
   }
   function merge(key,remote){
     if(!Array.isArray(remote)||!remote.length)return;
@@ -27,12 +28,18 @@
     const {key,mode}=config,{slot,abs}=event;
     const entries=read(key);
     if(entries.some(x=>x.abs===abs))return null;
-    const hit=GCCEncounters.check({...ctx,timeOfDay:slot},{play:true,onRoad:!!ctx.onRoad,schedule:mode});
+    const hit=config.retry?.abs===abs?config.retry.hit:GCCEncounters.check({...ctx,timeOfDay:slot},{play:true,onRoad:!!ctx.onRoad,schedule:mode});
     if(hit.noCheck)return null;
-    const roll=typeof hit.occurs==='object'?hit.occurs:hit;
+    const roll=hit.occurs && typeof hit.occurs==='object'?hit.occurs:hit;
     entries.push({abs,slot,mode,activity,terrain:ctx.dmgTerrain,die:roll.die||0,roll:roll.roll||0,
       encounterId:hit.encounterId||null,monster:hit.monster?.name||hit.monster||null});
-    localStorage.setItem(key,JSON.stringify(entries.slice(-96)));
+    try{localStorage.setItem(key,JSON.stringify(entries.slice(-96)));}
+    catch(e){
+      config.retry={abs,hit};
+      if(e.name!=='QuotaExceededError'||entries.length<=24)throw e;
+      localStorage.setItem(key,JSON.stringify(entries.slice(-24)));
+    }
+    delete config.retry;
     return hit;
   }
   function payload(result){
@@ -47,6 +54,21 @@
   function delay(j,spent){
     const s=j.sub,times=s.times||s.arrivals,old=times.slice(),index=s.i||0;
     let at=j.cursor+spent;
+    if(s.spans?.[index+1]?.length && window.GHWild){
+      for(let i=index+1;i<times.length;i++){
+        let work=s.spans[i].reduce((n,x)=>n+Math.max(0,x.end-Math.max(j.cursor,x.start))*x.rate,0);
+        const rows=[];
+        while(work>0){
+          const min=at%1440;
+          if(min<480){at+=480-min;continue;}
+          if(min>=1180||min+Math.min(360,work)>1200){at+=1440-min+480;continue;}
+          const part=GHWild.walk(s.cells[i-1],at,Math.min(at+360,at-min+1200),work,!!s.riding);
+          rows.push(...part.spans);at=part.at;work=part.left;
+        }
+        s.spans[i]=rows;times[i]=at;
+      }
+      s.endAbs=at;j.cursor+=spent;return;
+    }
     for(let i=index+1;i<times.length;i++){
       const left=Math.max(0,old[i]-Math.max(j.cursor,old[i-1]));
       const cost=Math.max(1,Math.round((s.T[i]-s.T[i-1])*720));
