@@ -3762,3 +3762,71 @@ async def hench_travel_mount(p):
         assert await pg.evaluate("partyMoveRate()===6 && GHTravel.pace().who.includes('Melos')")
         return errs
     finally: await b.close()
+
+@scenario
+async def service_links(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(7000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');
+          const roster=['add_test_f','val','mel'].map((_id,i)=>({_id,name:['Kris','Val','Melos'][i],role:i===2?'npc':'pc'}));
+          sj('gcc-campaigns',[{id:'A',system:'add1e',characters:roster}]);
+          sj(CHARS_KEY,[CUR,{_id:'val',items:[]},{_id:'mel',characterName:'Melos',hpCurrent:23,items:[{_id:'bow'}]}]);
+          charWin('sheet');
+          window.manage=(actor,owner)=>ADNDRelationships.open({cp:'A',actor,owner,done:()=>{}});
+        }""")
+        assert await pg.inner_text('[data-service]')=='Assign henchman'
+        await pg.evaluate("manage('mel','')")
+        await pg.select_option('dialog [aria-label=Serves]','add_test_f')
+        await pg.click('dialog button:text-is("Assign")')
+        await pg.evaluate("""()=>{
+          const r=lj(retKey(CUR)),pcs=allChars();
+          r.members[0].ch.hpCurrent=13;
+          r.mounts=[{id:'hip'},{id:'pony',ownerId:'mel'}];
+          if(ADNDRelationships.ownedMounts(r,CUR._id,'mel')[0].id!=='pony')throw Error('ownership');
+          sj(retKey(CUR),r);
+          pcs[0].actorInventories={version:1,actors:[{id:'mel',kind:'member',items:[{_id:'bag'},{_id:'gem',in:'bag'}]}]};
+          sj(CHARS_KEY,pcs);
+          localStorage.setItem('gcc-ride-member-mel:A:add_test_f','hip');
+          manage('mel','');
+        }""")
+        await pg.select_option('dialog [aria-label=Serves]','val')
+        await pg.click('dialog button:text-is("Reassign")')
+        assert await pg.evaluate("""()=>!lj(retKey(CUR)).members.length&&lj(retKey(CUR)).mounts.length===2&&
+          !localStorage.getItem('gcc-ride-member-mel:A:add_test_f')&&allChars()[0].items.some(x=>x.in==='bag')&&
+          lj('gcc-retinue-val').members[0].ch.hpCurrent===13""")
+        await pg.evaluate("manage('mel','val')")
+        await pg.select_option('dialog [aria-label=Serves]','')
+        await pg.click('dialog button:text-is("Release")')
+        assert await pg.evaluate("""()=>!lj('gcc-retinue-val').members.length&&!lj('gcc-campaigns')[0].characters[2].henchman&&
+          allChars()[2].hpCurrent===13&&allChars()[2].items[0]._id==='bow'""")
+        await pg.evaluate("""()=>{manage('mel','');const set=Storage.prototype.setItem;
+          Storage.prototype.setItem=function(k,v){if(k===CHARS_KEY)throw Error('Quota');return set.call(this,k,v)}}""")
+        await pg.click('dialog button:text-is("Assign")')
+        assert 'Quota' in await pg.inner_text('dialog [role=alert]')
+        assert await pg.evaluate("!lj('gcc-campaigns')[0].characters[2].henchman&&!lj(retKey(CUR)).members.length")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def release_recruit(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(8000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');
+          const ch={...CUR,_id:'mel',characterName:'Melos',items:[],hpCurrent:14};
+          RET.members.push({id:'mel',kind:'henchman',ch,classes:['fighter'],name:'Melos'});
+          saveRet();openTravelActor(CUR._id,'mel','sheet');
+        }""")
+        await pg.click('[data-service]')
+        await pg.select_option('dialog [aria-label=Serves]','')
+        async with pg.expect_navigation(wait_until='domcontentloaded'):
+            await pg.click('dialog button:text-is("Release")')
+        assert await pg.evaluate("""()=>!JSON.parse(localStorage['gcc-retinue-add_test_f']).members.length&&
+          JSON.parse(localStorage['gcc-add1e-chars']).find(c=>c._id==='mel').hpCurrent===14""")
+        return errs
+    finally:
+        await b.close()

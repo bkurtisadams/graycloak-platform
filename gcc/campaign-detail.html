@@ -678,11 +678,12 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="gcc-header.js?v=8669c2de"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
-<script src="gcc-sync.js?v=bf7d0b33"></script>
+<script src="gcc-sync.js?v=190703"></script>
 <script src="gcc-storage.js?v=e0bcb37c"></script>
 <script src="gcc-invite.js?v=d03935b1"></script>
 <script src="adnd-party.js?v=79d6a918"></script>
-<script src="adnd-henchmen.js?v=499dd1ff"></script>
+<script src="adnd-henchmen.js?v=190703"></script>
+<script src="adnd-relationships.js?v=190703"></script>
 <script src="gcc-table-feed.js?v=ab655d68"></script>
 <script>
 GCC.init();
@@ -1336,10 +1337,10 @@ async function render(){
     if(camp.system==='add1e'&&ch.henchman){
       const m=ch.henchmanOf?(camp.characters||[]).find(x=>String(x._id)===String(ch.henchmanOf)):null;
       const mn=m?String(m.name||m.characterName||'').split(' ')[0]:'?';
-      btns+=`<button class="session-action-btn" data-char-serves="${key}" title="Choose which PC this henchman serves">\u2694 Serves: ${ESC(mn)}</button>`;
-      btns+=`<button class="session-action-btn" data-char-hench="${key}" title="No longer a henchman">\u2715 Hench</button>`;
+      btns+=`<button class="session-action-btn" data-char-serves="${key}" title="Choose which PC this henchman serves">\u2694 Reassign · ${ESC(mn)}</button>`;
+      btns+=`<button class="session-action-btn" data-char-hench="${key}" title="No longer a henchman">Release</button>`;
     } else if(camp.system==='add1e')
-      btns+=`<button class="session-action-btn" data-char-hench="${key}" title="Mark as a PC's henchman">\u2694 +Hench</button>`;
+      btns+=`<button class="session-action-btn" data-char-hench="${key}" title="Mark as a PC's henchman">Assign as henchman</button>`;
     btns+=`<button class="session-action-btn danger" data-char-del="${key}" title="Remove from campaign">\u2715 Remove</button>`;
     return `<div class="entity-actions">`+btns+`</div>`;
   }
@@ -1873,34 +1874,19 @@ function toggleCharFlag(key,flag){
 function henchLocal(entry){
   const key=entry.storageKey||entry.listKey||'gcc-add1e-chars';let list=[];
   try{list=(GCC.load(key))||JSON.parse(localStorage.getItem(key))||[];}catch(e){}
-  const ch=list.find(x=>entry._id&&x._id===entry._id)||list.find(x=>(x.characterName||x.name)===entry.name);
+  const ch=list.find(x=>entry._id&&x._id===entry._id);
   return {key,list,ch};
 }
 async function henchReady(){return typeof ADNDParty!=='undefined'&&typeof ADNDHenchmen!=='undefined'&&ADNDParty.me()&&await ADNDParty.ready();}
-async function toggleHench(key){
-  const camp=getCamp();if(!camp||!camp.characters)return;
-  const entry=camp.characters.find(c=>(c._id&&c._id===key)||c.name===key);if(!entry)return;
-  if(camp.system!=='add1e'){toggleCharFlag(key,'henchman');return;}
-  if(entry.henchman){
-    entry.henchman=false;delete entry.henchmanOf;GCC.updateCampaign(campId,{characters:camp.characters});render();
-    try{if(await henchReady()&&entry._id)await ADNDHenchmen.unpublish(campId,entry._id);}catch(e){console.warn('henchman',e);}
-    return;
-  }
-  await henchAssign(key);
+function toggleHench(key){
+  const camp=getCamp();
+  if(camp.system!=='add1e')return toggleCharFlag(key,'henchman');
+  const entry=camp.characters.find(x=>String(x._id)===key);
+  henchAssign(key,!!entry?.henchman);
 }
-// Choose (or change) the PC a henchman serves, and publish its sheet for that PC's game.
-async function henchAssign(key){
-  const camp=getCamp();if(!camp||!camp.characters)return;
-  const entry=camp.characters.find(c=>(c._id&&c._id===key)||c.name===key);if(!entry)return;
-  const pcs=camp.characters.filter(c=>c!==entry&&(c.role==='pc'||(!c.role&&!c.isTeam))&&!c.henchman&&c._id);
-  if(!pcs.length){GCCDialog.alert('No PC to serve','Add the PC this henchman serves to the roster first.');return;}
-  const pick=await GCCDialog.choose('Whose henchman is '+ESC(entry.name||'this character')+'?',pcs.map(c=>({label:ESC(c.name||c.characterName||'Unnamed')+(String(c._id)===String(entry.henchmanOf)?' (now)':'')})),{intro:'The henchman joins that PC\'s company in the game.'});
-  if(pick==null)return;
-  entry.henchman=true;entry.henchmanOf=String(pcs[pick]._id);
-  GCC.updateCampaign(campId,{characters:camp.characters});render();
-  const loc=henchLocal(entry);
-  if(!loc.ch){GCCDialog.alert('Sheet not found','This browser does not hold '+ESC(entry.name||'the henchman')+'\'s character sheet, so the game cannot field it yet. Open the campaign from the browser that has it.');return;}
-  try{if(await henchReady()){await ADNDHenchmen.publish(campId,loc.ch,entry.henchmanOf);}}catch(e){console.warn('henchman',e);GCCDialog.alert('Not published','The henchman is marked, but its sheet could not be shared with the game. Reload the page to try again.');}
+function henchAssign(key,release=false){
+  if(_isPlayerMode)return;
+  ADNDRelationships.open({cp:campId,actor:key,release,done:render});
 }
 // GM, on opening an AD&D campaign: bring back what play changed, publish what the GM changed, publish what is missing.
 let _henchSynced=false;
@@ -1914,8 +1900,16 @@ async function henchSync(){
       const loc=henchLocal(entry);if(!loc.ch)continue;
       const doc=await ADNDHenchmen.get(campId,entry._id);
       const mine=+loc.ch._saved||0;
-      if(!doc||String(doc.of)!==String(entry.henchmanOf)||mine>(+doc.updatedAt||0)){await ADNDHenchmen.publish(campId,loc.ch,entry.henchmanOf);continue;}
-      if((+doc.updatedAt||0)>mine&&doc.by!==ADNDParty.me()&&doc.sheet){
+      if(!doc&&entry.pendingService){
+        const current=getCamp(),row=current.characters.find(c=>c._id===entry._id);
+        if(!row?.pendingService||row.henchmanOf!==entry.henchmanOf)continue;
+        await ADNDHenchmen.transition(campId,entry._id,null,row.henchmanOf,loc.ch);
+        delete row.pendingService;GCC.updateCampaign(campId,{characters:current.characters});
+        continue;
+      }
+      if(!doc||String(doc.of)!==String(entry.henchmanOf))continue;
+      if(mine>(+doc.updatedAt||0)){await ADNDHenchmen.transition(campId,entry._id,doc,entry.henchmanOf,loc.ch);continue;}
+      if((+doc.updatedAt||0)>mine&&doc.sheet){
         const keep={_id:loc.ch._id,portrait:loc.ch.portrait,portraitData:loc.ch.portraitData,_image:loc.ch._image};
         Object.keys(loc.ch).forEach(k=>delete loc.ch[k]);Object.assign(loc.ch,doc.sheet,keep,{_saved:+doc.updatedAt});
         GCC.save(loc.key,loc.list);pulled++;

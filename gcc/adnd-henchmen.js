@@ -83,10 +83,36 @@ const ADNDHenchmen = (function(){
     const out = []; qs.forEach(x => out.push(Object.assign({ id: x.id }, x.data()))); return out;
   }
 
+  // Compare the exact revision before replacing or removing a shared sheet.
+  async function replace(camp,id,prior,next){
+    const {d}=need(),ref=col(d,camp).doc(String(id));
+    return d.runTransaction(async tx=>{
+      const snap=await tx.get(ref),live=exists(snap)?snap.data():null;
+      if(!!live!==!!prior||live&&['of','rev','updatedAt'].some(k=>live[k]!==prior[k]))
+        throw Error('The shared sheet changed. Refresh before trying again.');
+      if(next){const data={...next};delete data.id;tx.set(ref,data)}
+      else if(live)tx.delete(ref);
+    });
+  }
+  async function transition(camp,id,prior,to,ch){
+    const {uid}=need();
+    const next=to?{of:String(to),uid:await playerOf(camp,to)||uid,name:ch.characterName||ch.name||'Henchman',
+      sheet:sheetOf(ch),rev:(+prior?.rev||0)+1,updatedAt:Date.now(),by:uid}:null;
+    await replace(camp,id,prior,next);
+    return next;
+  }
+
   // The master's player: write back the sheet after play.
-  async function writeBack(campId, charId, ch, rev){
+  async function writeBack(campId, charId, ch, rev, master){
     const { d, uid } = need();
-    await col(d, campId).doc(String(charId)).update({ sheet: sheetOf(ch), rev: Number(rev), updatedAt: Date.now(), by: uid });
+    const ref=col(d,campId).doc(String(charId));
+    if(master)return d.runTransaction(async tx=>{
+      const snap=await tx.get(ref);
+      if(!exists(snap)||snap.data().of!==String(master)||Number(snap.data().rev)+1!==Number(rev))
+        throw Error('Stale company or sheet revision.');
+      tx.update(ref,{sheet:sheetOf(ch),rev:Number(rev),updatedAt:Date.now(),by:uid});
+    });
+    await ref.update({ sheet: sheetOf(ch), rev: Number(rev), updatedAt: Date.now(), by: uid });
   }
 
   // Which roster characters are henchmen, from campaign records: { charId: masterId }.
@@ -96,7 +122,7 @@ const ADNDHenchmen = (function(){
     return out;
   }
 
-  return { useDb, sheetOf, classesOf, playerOf, publish, unpublish, get, forMaster, all, writeBack, henchmenIn };
+  return { replace, transition, useDb, sheetOf, classesOf, playerOf, publish, unpublish, get, forMaster, all, writeBack, henchmenIn };
 })();
 if (typeof window !== 'undefined') window.ADNDHenchmen = ADNDHenchmen;
 if (typeof module !== 'undefined' && module.exports) module.exports = ADNDHenchmen;

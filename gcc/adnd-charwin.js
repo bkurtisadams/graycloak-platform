@@ -48,6 +48,12 @@ function charWin(tab){
   if(!win.classList.contains('actor-frame'))win.style.width=CW_TAB==='level'?'min(670px, 95%)':CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
   win.innerHTML=head+tabs+(CW_TAB==='fx'?gStrip(c)+'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?gStrip(c)+(WHO?(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch?'<div class="win-b" style="padding:10px 16px">'+levelBody(WHO.m.ch)+'</div>':'<div class="win-b" style="padding:16px"><div class="cw-empty">'+ESC(WHO.first)+' has no class levels to show.</div></div>'):'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'):CW_TAB==='spells'?gStrip(c)+spellsTab(c,SW):CW_TAB==='sheet'?gStrip(c)+(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Drag to a sheet, portrait or container. Shift-drag to split a stack. Use ⋮ for Transfer.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
+  if(window.ADNDRelationships&&(isGM()||campGm())&&(!WHO||(!WHO.mount&&WHO.m.kind==='henchman'))){
+    const btn=document.createElement('button'),x=win.querySelector('.win-x');
+    btn.className='btn';btn.dataset.service='';btn.textContent=WHO?'Manage service':'Assign henchman';
+    btn.onclick=()=>ADNDRelationships.open({owner:c._id,actor:WHO?WHO.m.id:''});
+    x.before(btn);
+  }
   if(win.querySelector('[data-move-box]'))bindRide(c,WHO);
   win.querySelectorAll('[data-cwtab]').forEach(b=>b.onclick=()=>charWin(b.dataset.cwtab));
   GearTransfer.bind(win,{c,member:GEAR.who||'',toast,label:gShown,container:isCont,clear:()=>GEAR.tick.clear(),ground:r=>{dropRow(r);charWin('inv');}});

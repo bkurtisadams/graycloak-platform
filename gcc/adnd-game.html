@@ -397,7 +397,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-data.js?v=66c5718d"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
-<script src="gcc-sync.js?v=bf7d0b33"></script>
+<script src="gcc-sync.js?v=190703"></script>
 <script src="adnd-chargen.js?v=a4fe9cef"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-equipment.js?v=1906"></script>
@@ -423,7 +423,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
 <script src="adnd-dungeon.js?v=ae8e069a"></script>
-<script src="adnd-henchmen.js?v=499dd1ff"></script>
+<script src="adnd-henchmen.js?v=190703"></script>
+<script src="adnd-relationships.js?v=190703"></script>
 <script src="adnd-party.js?v=1894"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
@@ -918,7 +919,10 @@ const cap=s=>s?String(s).charAt(0).toUpperCase()+String(s).slice(1):'';
 // ── characters ──
 function allChars(){return (GCC.load&&GCC.load(CHARS_KEY))||lj(CHARS_KEY)||[];}
 function henchIds(){let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KEYS.campaigns)||'gcc-campaigns'))||[];}catch(e){}
-  return typeof ADNDHenchmen!=='undefined'?ADNDHenchmen.henchmenIn(camps):{};}
+  const cp=ADNDWhere.camp();
+  const ids=typeof ADNDHenchmen!=='undefined'?ADNDHenchmen.henchmenIn(cp?camps.filter(x=>x.id===cp):camps):{};
+  if(!cp)for(const pc of allChars())for(const m of lj('gcc-retinue-'+pc._id)?.members||[])if(m.linked&&!m.campaign)ids[m.id]=pc._id;
+  return ids;}
 function roster(){
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
   return allChars().filter(c=>c&&!H[String(c._id)]&&mayShow(c,uid)&&inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id))).map(ActorInventory.view);
@@ -1488,24 +1492,29 @@ async function henchLoad(){
   const c=CUR;if(!c||!RET||typeof ADNDHenchmen==='undefined'||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
   try{
     if(!(await ADNDParty.ready()))return;
-    const camp=await ADNDParty.campaignOf(c);if(!camp||CUR!==c)return;HCH.camp=camp;
+    const camp=ADNDWhere.camp()||await ADNDParty.campaignOf(c);if(!camp||CUR!==c)return;HCH.camp=camp;
     const docs=await ADNDHenchmen.forMaster(camp,String(c._id));if(CUR!==c)return;
     const ids=new Set(docs.map(d=>String(d.id)));let changed=false;
     docs.forEach(d=>{
       if(!d.sheet)return;
       let m=party().find(x=>x.campaign&&String(x.id)===String(d.id));
+      if(m)delete m.pendingService;
       if(!m){
         const ch=Object.assign({},d.sheet,{_id:String(d.id)});
-        m={id:String(d.id),kind:'henchman',campaign:true,name:ch.characterName||d.name||'Henchman',sex:ch.sex,race:ch.race,classes:ADNDHenchmen.classesOf(ch),ch,hiredAbs:nowAbs(),battles:0,xp:0,rev:+d.rev||0,sig:JSON.stringify(ADNDHenchmen.sheetOf(ch))};
+        m={id:String(d.id),kind:'henchman',campaign:true,campaignId:camp,name:ch.characterName||d.name||'Henchman',sex:ch.sex,race:ch.race,classes:ADNDHenchmen.classesOf(ch),ch,hiredAbs:nowAbs(),battles:0,xp:0,rev:+d.rev||0,sig:JSON.stringify(ADNDHenchmen.sheetOf(ch))};
         RET.members.push(m);defM(m);changed=true;
         logl(ESC(m.name)+' joins you, your henchman from the campaign.');
-      }else if((+d.rev||0)>(+m.rev||0)&&d.by!==ADNDParty.me()){
+      }else if((+d.rev||0)>(+m.rev||0)&&(!m.sig||m.sig===JSON.stringify(ADNDHenchmen.sheetOf(m.ch)))){
         Object.assign(m.ch,d.sheet);m.name=m.ch.characterName||m.name;m.classes=ADNDHenchmen.classesOf(m.ch);m.rev=+d.rev||0;m.sig=JSON.stringify(ADNDHenchmen.sheetOf(m.ch));changed=true;
       }
     });
-    const gone=party().filter(m=>m.campaign&&!ids.has(String(m.id)));
-    if(gone.length){RET.members=RET.members.filter(m=>!gone.includes(m));gone.forEach(m=>logl(ESC(m.name)+' is no longer your henchman.'));changed=true;}
-    if(changed){sj(retKey(CUR),RET);hud();draw();}
+    const gone=party().filter(m=>m.campaign&&!ids.has(String(m.id))&&!m.pendingService);
+    for(const m of gone)if(m.ch&&m.sig&&m.sig!==JSON.stringify(ADNDHenchmen.sheetOf(m.ch))){
+      localStorage.setItem('gcc-service-recovery:'+camp+':'+c._id+':'+m.id+':'+Date.now(),JSON.stringify(m));
+      logl(ESC(m.name)+' has unsynced changes. A recovery copy was kept on this device.');
+    }
+    if(gone.length){RET.members=RET.members.filter(m=>!gone.includes(m));gone.forEach(m=>ADNDRiding.write(c._id,'',String(m.id)));gone.forEach(m=>logl(ESC(m.name)+' is no longer your henchman.'));changed=true;}
+    if(changed){saveRet();hud();draw();}
   }catch(e){console.warn('campaign henchmen',e);}
 }
 function henchSoon(){clearTimeout(HCH.timer);HCH.timer=setTimeout(henchPush,4000);}
@@ -1516,10 +1525,10 @@ async function henchPush(){
   try{
     for(const m of due){
       const sig=JSON.stringify(ADNDHenchmen.sheetOf(m.ch));
-      try{await ADNDHenchmen.writeBack(HCH.camp,m.id,m.ch,(+m.rev||0)+1);m.rev=(+m.rev||0)+1;m.sig=sig;}
+      try{await ADNDHenchmen.writeBack(HCH.camp,m.id,m.ch,(+m.rev||0)+1,CUR._id);m.rev=(+m.rev||0)+1;m.sig=sig;}
       catch(e){
         const d=await ADNDHenchmen.get(HCH.camp,m.id).catch(()=>null);
-        if(d&&d.sheet&&(+d.rev||0)>(+m.rev||0)){Object.assign(m.ch,d.sheet);m.rev=+d.rev;m.sig=JSON.stringify(ADNDHenchmen.sheetOf(m.ch));logl(ESC(m.name)+'’s sheet was changed by the GM; his copy stands.');}
+        if(d&&d.of===String(CUR._id)&&d.sheet&&(+d.rev||0)>(+m.rev||0)){Object.assign(m.ch,d.sheet);m.rev=+d.rev;m.sig=JSON.stringify(ADNDHenchmen.sheetOf(m.ch));logl(ESC(m.name)+'’s sheet was changed by the GM; his copy stands.');}
         else console.warn('henchman write-back',e);
       }
     }
@@ -1980,7 +1989,7 @@ function mountHd(type){const B=mountBeast(type),h=B&&B.hd||{hitDice:3};return {n
 function newMount(type){
   const D=mountDef(type);if(!D)return null;
   const h=mountHd(type);let hp=h.plus;for(let i=0;i<h.n;i++)hp+=1+Math.floor(Math.random()*8);
-  return {id:'mt'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36),type,name:mountName(D.name),hp,hpMax:hp};
+  return {ownerId:String(CUR._id),id:'mt'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36),type,name:mountName(D.name),hp,hpMax:hp};
 }
 function mountName(n){const w=/^Horse, war, (\w+)/.exec(n),h=/^Horse, (\w+)/.exec(n),up=x=>x.charAt(0).toUpperCase()+x.slice(1);return w?up(w[1])+' war horse':h?up(h[1])+(h[1]==='draft'?' horse':''):n;}
 function addMount(type){const m=newMount(type);if(!m||!RET)return null;RET.mounts.push(m);saveRet();return m;}
@@ -4852,6 +4861,11 @@ function bindHire(re){
   win.querySelectorAll('[data-offer]').forEach(b=>b.onclick=()=>{const a=RET.recruit.applicants[+b.dataset.offer];if(a){HIRE_VIEW={offer:a.id};re();}});
   win.querySelectorAll('[data-mem]').forEach(b=>b.onclick=()=>memberWin(party()[+b.dataset.mem],re));
   win.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{const m=party()[+b.dataset.dis];if(!m)return;
+      if(m.kind==='henchman'){
+        if(!m.campaign&&!m.linked&&!isGM()&&!campGm())return ADNDRelationships.open({owner:CUR._id,actor:m.id,release:true,recruitOnly:true});
+        if(!isGM()&&!campGm())return toast('Ask the GM to release this henchman.');
+        return ADNDRelationships.open({owner:CUR._id,actor:m.id,release:true});
+      }
     const ok=await GCCDialog.confirm('Dismiss '+ESC(m.name),ESC(m.name)+' leaves your service'+(+m.owedSp?' (you still owe '+(m.owedSp/10)+' gp, which you will not pay)':'')+'.',{okText:'Dismiss'});if(!ok)return;
     RET.members=party().filter(x=>x!==m);saveRet();nar(m.name+' takes their leave.');hud();draw();re();});
   if($('pay-owed'))$('pay-owed').onclick=()=>{party().forEach(m=>{const o=+m.owedSp||0;if(o>0){m.owedSp=0;payMember(m,o);}});saveRet();saveChar(CUR);hud();re();};
@@ -6831,6 +6845,11 @@ function gmWin(tab){
   }
   if(T==='company'){
     win.querySelectorAll('[data-mdis]').forEach(b=>b.onclick=async()=>{const m=party().find(x=>String(x.id)===b.dataset.mdis);if(!m)return;
+      if(m.kind==='henchman'){
+        if(!m.campaign&&!m.linked&&!isGM()&&!campGm())return ADNDRelationships.open({owner:CUR._id,actor:m.id,release:true,recruitOnly:true});
+        if(!isGM()&&!campGm())return toast('Ask the GM to release this henchman.');
+        return ADNDRelationships.open({owner:CUR._id,actor:m.id,release:true});
+      }
       if(GCCDialog.confirm&&!(await GCCDialog.confirm('Dismiss '+m.name+'?','They leave your service at once, unpaid wages and all.')))return;
       RET.members=party().filter(x=>x!==m);if(CB)CB.allies=CB.allies.filter(x=>x!==m);saveRet();gmLog('dismissed '+ESC(m.name)+'.');hud();draw();gmWin('company');});
     if(W('gm-mhpset'))W('gm-mhpset').onclick=()=>{win.querySelectorAll('[data-mhp]').forEach(i=>{const m=party().find(x=>String(x.id)===i.dataset.mhp);if(m&&i.value!==''){const v=Math.floor(+i.value);if(m.kind!=='henchman'&&v>m.hpMax)m.hpMax=v;if(m.kind==='henchman'&&v>+m.ch.hpMax)m.ch.hpMax=v;setAHp(m,v);if(v>0)m.recoverUntil=null;}});saveRet();gmLog('set your company’s hit points.');hud();draw();gmWin('company');};
@@ -6901,10 +6920,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=190702"></script>
+<script src="adnd-charwin.js?v=190703"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=190702"></script>
+<script src="adnd-sheet-runtime.js?v=190703"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=190702"></script>

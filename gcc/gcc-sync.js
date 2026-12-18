@@ -1085,6 +1085,7 @@ const GCCSync = (function() {
     syncNow,
     pullNow,
     notifySync,
+    flushPendingSaves,
     recordListDeletes,
     SYNC_KEYS: ALL_SYNC_KEYS,
     _switchAccount: switchAccount,

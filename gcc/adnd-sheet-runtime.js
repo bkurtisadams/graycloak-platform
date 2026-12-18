@@ -88,7 +88,12 @@ function henchIds() {
     camps = GCC.load && GCC.load(GCC.KEYS && GCC.KEYS.campaigns || "gcc-campaigns") || [];
   } catch (e) {
   }
-  return typeof ADNDHenchmen !== "undefined" ? ADNDHenchmen.henchmenIn(camps) : {};
+  const cp = ADNDWhere.camp();
+  const ids = typeof ADNDHenchmen !== "undefined" ? ADNDHenchmen.henchmenIn(cp ? camps.filter((x) => x.id === cp) : camps) : {};
+  if (!cp) {
+    for (const pc of allChars()) for (const m of lj("gcc-retinue-" + pc._id)?.members || []) if (m.linked && !m.campaign) ids[m.id] = pc._id;
+  }
+  return ids;
 }
 function roster() {
   const u = typeof GCCAuth !== "undefined" && GCCAuth.getUser ? GCCAuth.getUser() : null, uid = u && u.uid, seen = /* @__PURE__ */ new Set(), H = henchIds();
@@ -573,7 +578,7 @@ function newMount(type) {
   const h = mountHd(type);
   let hp = h.plus;
   for (let i = 0; i < h.n; i++) hp += 1 + Math.floor(Math.random() * 8);
-  return { id: "mt" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), type, name: mountName(D.name), hp, hpMax: hp };
+  return { ownerId: String(CUR._id), id: "mt" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), type, name: mountName(D.name), hp, hpMax: hp };
 }
 function mountName(n) {
   const w = /^Horse, war, (\w+)/.exec(n), h = /^Horse, (\w+)/.exec(n), up = (x) => x.charAt(0).toUpperCase() + x.slice(1);
@@ -2088,6 +2093,11 @@ function bindHire(re) {
   win.querySelectorAll("[data-dis]").forEach((b) => b.onclick = async () => {
     const m = party()[+b.dataset.dis];
     if (!m) return;
+    if (m.kind === "henchman") {
+      if (!m.campaign && !m.linked && !isGM() && !campGm()) return ADNDRelationships.open({ owner: CUR._id, actor: m.id, release: true, recruitOnly: true });
+      if (!isGM() && !campGm()) return toast("Ask the GM to release this henchman.");
+      return ADNDRelationships.open({ owner: CUR._id, actor: m.id, release: true });
+    }
     const ok = await GCCDialog.confirm("Dismiss " + ESC(m.name), ESC(m.name) + " leaves your service" + (+m.owedSp ? " (you still owe " + m.owedSp / 10 + " gp, which you will not pay)" : "") + ".", { okText: "Dismiss" });
     if (!ok) return;
     RET.members = party().filter((x) => x !== m);
@@ -3687,6 +3697,14 @@ function charWin(tab) {
   win.classList.add("on");
   win.querySelector(".win-x").onclick = closeWin;
   bindClose();
+  if (window.ADNDRelationships && (isGM() || campGm()) && (!WHO || !WHO.mount && WHO.m.kind === "henchman")) {
+    const btn = document.createElement("button"), x = win.querySelector(".win-x");
+    btn.className = "btn";
+    btn.dataset.service = "";
+    btn.textContent = WHO ? "Manage service" : "Assign henchman";
+    btn.onclick = () => ADNDRelationships.open({ owner: c._id, actor: WHO ? WHO.m.id : "" });
+    x.before(btn);
+  }
   if (win.querySelector("[data-move-box]")) bindRide(c, WHO);
   win.querySelectorAll("[data-cwtab]").forEach((b) => b.onclick = () => charWin(b.dataset.cwtab));
   GearTransfer.bind(win, { c, member: GEAR.who || "", toast, label: gShown, container: isCont, clear: () => GEAR.tick.clear(), ground: (r) => {
