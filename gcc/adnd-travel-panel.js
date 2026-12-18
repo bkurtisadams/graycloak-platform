@@ -85,7 +85,7 @@
       const mine=String(c._id)===active(),ret=(!map&&mine?RET:lj(retKey(c)))||{};
       own+=person(c._id,c.characterName,(mine?(map?'Travelling · ':'Active · '):'')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
       for(const m of ret.members||[])own+=person(c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
-      for(const m of ret.mounts||[])resources+=person(c._id,m.name||m.type,c.characterName+' · Mount gear',String(m.id));
+      for(const m of ret.mounts||[])resources+=person(c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
     }
     const others=map?window.GHPartyHUD?.companions?.()||[]:(PTY.party?.roster||[]).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
     let rows='',shared='';
@@ -161,8 +161,8 @@
   window.addEventListener('gcc-gear-change',({detail:{id,source}})=>{
     for(const [key,frame] of frames){
       if(key==='live'){
-        if(!map&&id===active()&&source!==win&&win.querySelector('[data-cwtab="inv"].on,[data-company]'))charWin(CW_TAB);
-      }else if(key.startsWith(id+'/')&&frame.el.shadowRoot?.querySelector('[data-cwtab="inv"].on,[data-company]')&&!frame.el.shadowRoot.contains(source))frame.refresh?.();
+        if(!map&&id===active()&&source!==win&&win.querySelector('[data-cwtab="inv"].on,[data-company],[data-mount-sheet]'))charWin(CW_TAB);
+      }else if(key.startsWith(id+'/')&&frame.el.shadowRoot?.querySelector('[data-cwtab="inv"].on,[data-company],[data-mount-sheet]')&&!frame.el.shadowRoot.contains(source))frame.refresh?.();
     }
   });
   const sessions=new Map(),{frames}=ActorWindows;
@@ -193,10 +193,21 @@
       render();
     }
   });
+  function refreshCompany({detail:{id,source}}){
+    for(const [key,f] of frames){
+      if(key==='live'){
+        if(!map&&id===active()&&source!==win&&win.querySelector('[data-cwtab]'))charWin(CW_TAB);
+      }else if(key.startsWith(id+'/')&&!f.el.shadowRoot.contains(source))f.refresh?.();
+    }
+    if(!map&&id===active()){henchSoon();partyCardSoon();}
+    render();
+  }
+  window.addEventListener('gcc-hench-change',refreshCompany);
+  window.addEventListener('gcc-mount-change',refreshCompany);
   window.addEventListener('gcc-ride',()=>{
-    for(const [k,f] of frames)if(f.el.shadowRoot?.querySelector('[data-move-box],[data-company]'))f.refresh();
+    for(const [k,f] of frames)if(f.el.shadowRoot?.querySelector('[data-move-box],[data-company],[data-mount-sheet],[data-cwtab="inv"].on'))f.refresh();
     if(!map){
-      if(win.querySelector('[data-move-box],[data-company]'))charWin(CW_TAB);
+      if(win.querySelector('[data-move-box],[data-company],[data-mount-sheet],[data-cwtab="inv"].on'))charWin(CW_TAB);
       partyCardSoon();
     }
     render();
@@ -262,7 +273,7 @@
   }
   function choose(b,tab){
     selected=b.dataset.owner+'/'+b.dataset.member;remember({selected});
-    open(b.dataset.owner,b.dataset.member,false,tab|| (b.closest('[data-group=resources]')?'inv':'sheet'));render();
+    open(b.dataset.owner,b.dataset.member,false,tab||'sheet');render();
   }
   const menu=document.createElement('div');menu.id='gcc-actions';menu.hidden=true;document.body.append(menu);
   for(const [id,p] of panes){
@@ -275,7 +286,7 @@
     p.addEventListener('contextmenu',e=>{
       const b=e.target.closest('[data-owner]');if(!b)return;
       e.preventDefault();
-      menu.innerHTML='<button data-tab="sheet">Open sheet</button><button data-tab="inv">Manage gear</button>'+(b.closest('[data-group=resources]')?'':'<button data-tab="level">Details</button>');
+      menu.innerHTML='<button data-tab="sheet">Open sheet</button><button data-tab="inv">Manage gear</button><button data-tab="level">Details</button>';
       menu.hidden=false;menu.style.left=Math.min(innerWidth-menu.offsetWidth,e.clientX)+'px';menu.style.top=Math.min(innerHeight-menu.offsetHeight,e.clientY)+'px';
       menu.onclick=ev=>{if(ev.target.dataset.tab)choose(b,ev.target.dataset.tab);menu.hidden=true};
     });

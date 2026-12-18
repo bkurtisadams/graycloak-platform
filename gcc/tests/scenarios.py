@@ -3919,3 +3919,126 @@ async def compact_gear(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def hench_full_sheet(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(6000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');
+          const ch={_id:'mel',characterName:'Melos',characterClass:'Fighter',level:'4',race:'human',
+            str:10,dex:11,int:11,wis:9,con:10,cha:11,hpMax:36,hpCurrent:31,ac:0,savePPD:8,
+            weapons:[{name:'Dagger'},{name:'Short Bow'}],items:[{name:'Arrows',weight:1,qty:9}],
+            xpFighter:9000,levelLog:[]};
+          RET.members.push({id:'mel',name:'Melos',kind:'henchman',classes:['fighter'],ch});
+          saveRet();saveChar(CUR);window.pcBefore=JSON.stringify(CUR);
+          openTravelActor(CUR._id,'mel','sheet');
+        }""")
+        body=await pg.inner_text('[data-hench-sheet]')
+        assert all(x in body for x in ['31','36','Short Bow','SAVING THROWS','Loyalty','Kris']),body
+        assert (await pg.locator('[data-hench-sheet] .cw-box .cw-v').nth(1).inner_text()).strip()=='0'
+        await pg.click('[data-h-wield="1"]')
+        assert await pg.evaluate("lj(retKey(CUR)).members[0].ch.wieldIdx===1")
+        await pg.click('[data-cwtab=inv]')
+        await pg.click('[data-h-edit="0"]')
+        await pg.fill('dialog input[type=number] >> nth=0','17')
+        await pg.click('dialog button:text-is("Save")')
+        assert await pg.evaluate('lj(retKey(CUR)).members[0].ch.items[0].qty===17')
+        await pg.click('[data-h-edit="-1"]')
+        await pg.locator('dialog select').select_option(label='Armour · Chain Mail')
+        await pg.click('dialog button:text-is("Save")')
+        await pg.click('[data-h-wear="1"]')
+        assert await pg.evaluate("!!lj(retKey(CUR)).members[0].ch.armorWorn")
+        await pg.click('[data-cwtab=level]')
+        await pg.click('#lv-edit')
+        await pg.fill('#lv-current','25')
+        await pg.click('#lv-ok')
+        assert await pg.evaluate("lj(retKey(CUR)).members[0].ch.hpCurrent===25&&JSON.stringify(CUR)===pcBefore")
+        await pg.evaluate("()=>ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        pg.set_default_timeout(18000)
+        await pg.click('[data-page=actors]')
+        await pg.click('[data-member=mel]')
+        txt=await pg.inner_text('[data-hench-sheet]')
+        assert '25' in txt and '17' in txt and 'Short Bow' in txt,txt
+        await pg.click('[data-cwtab=inv]')
+        assert '17' in await pg.inner_text('[data-h-item="0"]')
+        await pg.click('[data-h-wear="1"]')
+        assert await pg.evaluate("!JSON.parse(localStorage['gcc-retinue-add_test_f']).members[0].ch.armorWorn")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def hench_recruit_kit(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(6500)
+        await pg.evaluate("""()=>{
+          const ch={_id:'recruit',characterName:'Hal',characterClass:'Fighter',race:'human',level:'2',hpMax:12,hpCurrent:12,str:16,dex:10};
+          const m=R9.makeHenchman({ch,classes:['fighter'],level:2},nowAbs());
+          RET.members.push(m);saveRet();saveChar(CUR);
+          openTravelActor(CUR._id,m.id,'inv');
+        }""")
+        assert await pg.evaluate("""()=>{
+          const ch=RET.members[0].ch;
+          return ch.items.some(r=>r.notes==='armor'&&r.worn&&r.weight>0)&&
+            ch.items.some(r=>r.notes==='shield'&&r.worn)&&
+            ch.weapons.every(w=>ch.items.filter(r=>r.name===w.name).length===1)&&gearLb(RET.members[0])>=30
+        }""")
+        assert not await pg.locator('[data-h-edit]').count()
+        await pg.evaluate("""()=>{window.originalSet=Storage.prototype.setItem;
+          Storage.prototype.setItem=function(k,v){if(k===retKey(CUR))throw Error('Quota');return originalSet.call(this,k,v)}}""")
+        await pg.locator('[data-h-wear]').first.click()
+        assert await pg.evaluate("RET.members[0].ch.armorWorn&&lj(retKey(CUR)).members[0].ch.armorWorn")
+        await pg.evaluate("()=>{Storage.prototype.setItem=originalSet}")
+        await pg.locator('[data-h-wear]').first.click()
+        assert await pg.evaluate("!RET.members[0].ch.armorWorn&&!lj(retKey(CUR)).members[0].ch.armorWorn")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def mount_full_sheet(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(8000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');
+          CUR.weight=145;
+          const ch={...CUR,_id:'mel',characterName:'Melos',weight:140,items:[],weapons:[],wealthGP:0};
+          RET.members.push({id:'mel',kind:'henchman',name:'Melos',classes:['fighter'],ch});
+          addMount('hippogriff');Object.assign(RET.mounts[0],{id:'hip',hp:18,hpMax:23});
+          CUR.items.push({_id:'cargo',name:'Chest',weight:1404,qty:1,away:{hold:'hip',name:'Hippogriff'}});
+          saveRet();saveChar(CUR);openTravelActor(CUR._id,'hip','sheet');
+        }""")
+        body=await pg.inner_text('[data-mount-sheet]')
+        assert all(x in body for x in ['18″','36″','140.4 lb','1d10','Kris','Melos']),body
+        await pg.click('[data-rider="1"]')
+        assert await pg.evaluate("ADNDRiding.read(CUR._id,'mel')==='hip'&&!ADNDRiding.read(CUR._id)")
+        assert await pg.is_disabled('[data-rider="0"]')
+        await pg.click('[data-cwtab=level]')
+        await pg.fill('[data-mount-name]','Storm')
+        await pg.fill('[data-mount-hp]','0')
+        await pg.click('[data-mount-form] button')
+        assert 'Dismount' in await pg.inner_text('[data-mount-form] [role=alert]')
+        await pg.fill('[data-mount-hp]','13')
+        await pg.fill('[data-mount-notes]','Kris’s saddle')
+        await pg.click('[data-mount-form] button')
+        assert await pg.evaluate("lj(retKey(CUR)).mounts[0].hp===13&&RET.mounts[0].name==='Storm'")
+        await pg.evaluate("()=>ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+        pg.set_default_timeout(18000)
+        await pg.click('[data-page=actors]')
+        await pg.click('[data-member=hip]')
+        body=await pg.inner_text('[data-mount-sheet]')
+        assert '13 / 23' in body and 'Kris’s saddle' in body and '140.4 lb' in body,body
+        await pg.click('[data-rider="1"]')
+        await pg.click('[data-rider="0"]')
+        assert await pg.evaluate("!ADNDRiding.read('add_test_f','mel')&&ADNDRiding.read('add_test_f')==='hip'")
+        await pg.click('[data-cwtab=inv]')
+        assert 'Chest' in await pg.inner_text('.cw-pack')
+        return errs
+    finally:
+        await b.close()

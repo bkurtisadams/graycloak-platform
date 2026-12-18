@@ -301,10 +301,11 @@
       if (p.cat === 'armor') { acBase = p.e.ac; ch.armorWorn = p.name; }
       else if (p.cat === 'shield') sh = -(p.e.acBonus || 1);
       else if (p.cat === 'weapon') ch.weapons.push({ name: p.name });
-      else ch.items.push({ name: p.name, qty: 1, weight: (p.e && p.e.weight || 0) * 10 });
+      ch.items.push({ name: p.name, qty: 1, ref:p.id, weight: (p.e && p.e.weight || 0) * 10,
+        notes:p.cat==='weapon'&&p.e?.ranged?'ranged':p.cat,worn:p.cat==='armor'||p.cat==='shield' });
     });
     let da = 0; try { da = R() ? R().getDexterityDisplayProfile(+ch.dex || 10).defenseAdjustment || 0 : 0; } catch (e) {}
-    ch.acBase = acBase; ch.acShieldAdj = sh; ch.acDexAdj = da; ch.ac = acBase + sh + da; ch.acRear = acBase + Math.max(0, da);
+    ch.acBase = acBase; ch.acShieldAdj = sh; ch.acDexAdj = da; ch.ac = acBase + sh + da; ch.acShieldless=acBase+da; ch.acRear = acBase + Math.max(0, da);
     return ch;
   }
   function makeHenchman(app, nowAbs) {

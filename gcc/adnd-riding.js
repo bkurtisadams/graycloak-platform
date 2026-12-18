@@ -10,6 +10,12 @@ window.ADNDRiding=(()=>{
     return !m.dead&&!m.fallen&&!m.carried&&!m.away&&!m.leftBehind&&
       !((m.ch?.hpCurrent??m.hp)!=null&&(m.ch?.hpCurrent??m.hp)!==''&&+(m.ch?.hpCurrent??m.hp)<=0);
   }
+  function owner(pc,ret,m){
+    const key=String(m.ownerId||pc._id);
+    if(key===String(pc._id))return pc.characterName||'PC';
+    const h=(ret.members||[]).find(x=>String(x.id)===key||String(x.ch?._id)===key);
+    return h?.name||h?.ch?.characterName||'Owner unavailable';
+  }
   function mounts(pc,ret,member='',load){
     if(!pc)return [];
     ret=ret||JSON.parse(localStorage.getItem('gcc-retinue-'+pc._id)||'{}');
@@ -32,7 +38,7 @@ window.ADNDRiding=(()=>{
     const rider=parseFloat(who.weight)||150;
     const gear=member?load/10:pc._load!=null?pc._load/10:items.filter(r=>!r.in&&!r.away&&!r._nocarry).reduce((a,r)=>a+weight(r),0)+
       ['CP','SP','EP','GP','PP'].reduce((a,k)=>a+(+pc['wealth'+k]||0),0)/10;
-    return (ret.mounts||[]).filter(m=>beasts[m.type]&&!m.dead&&+m.hp>0).map(m=>{
+    return (ret.mounts||[]).filter(m=>beasts[m.type]&&available(m)&&+m.hp>0).map(m=>{
       const d=ADNDEquipment.SUPPLIES[m.type==='hippogriff'?'war_horse_heavy':m.type];
       const cargo=items.filter(r=>String(r.away?.hold)===String(m.id)&&!r.in).reduce((a,r)=>a+weight(r),0);
       const total=rider+gear+cargo,base=Number(ADNDBestiary.get(beasts[m.type])?.move)/10;
@@ -52,5 +58,5 @@ window.ADNDRiding=(()=>{
     }
     return blocked.length?{move:0,who:blocked}:ADNDParty.pace(cards);
   }
-  return {mounts,read,write,selected,available,pace};
+  return {owner,mounts,read,write,selected,available,pace};
 })();
