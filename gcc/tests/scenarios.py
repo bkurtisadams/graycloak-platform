@@ -1155,18 +1155,28 @@ async def spells_tab_is_a_table_and_casts_on_the_target(p):
     r = await pg.evaluate("""()=>{const T=win.innerText,go=[...win.querySelectorAll('[data-spgo]')];
       return {T,cure:go[0].disabled,n:go.length,pick:win.querySelectorAll('[data-spon]').length,rows:win.querySelectorAll('[data-spcard]').length};}""")
     T = r['T']
-    assert 'Target: none — target a token first' in T and r['cure'] and r['pick'] == 0 and r['rows'] == 5, r
-    assert T.count('TIME')==1 and 'RANGE' in T and 'SAVE' in T and 'USES' in T and '4 of 4 remaining' in T, T
-    assert '5 seg' in T and '60 ft' in T and 'negates' in T and await pg.locator('.sp-pips').first.locator('.ready').count()==3 and 'Spent' in T and 'Combat' in T, T
-    r = await pg.evaluate("""()=>{setTgt('pc');charWin('spells');const top=document.getElementById('sp-tgt').innerText,go=win.querySelector('[data-spgo]'),was=curHp();const dis=go.disabled;go.click();
-      const T=win.innerText;win.querySelector('[data-spcard="2"]').click();const card=document.getElementById('sp-card').innerText;return {top,dis,healed:curHp()-was,T,card};}""")
-    assert 'Maud' in r['top'] and '20 / 40' in r['top'] and not r['dis'] and 1 <= r['healed'] <= 8 and await pg.locator('.sp-pips').first.locator('.ready').count()==2, r
-    assert '1–3 persons' in r['card'] and 'Hold Person' in r['card'] and '4 rounds + 1/level' in r['card'] and 'Player Guide p. 133' in r['card'], r['card']
-    assert await pg.evaluate("document.querySelector('#sp-card').previousElementSibling.querySelector('[data-spcard]').textContent==='Hold Person'")
-    r = await pg.evaluate("""()=>{document.getElementById('sp-card-x').click();const i=document.getElementById('sp-q');i.value='hold';i.oninput();const a=win.querySelectorAll('[data-spcard]').length;
-      const j=document.getElementById('sp-q');j.value='';j.oninput();const f=document.getElementById('sp-fn');f.checked=true;f.onchange();const names=[...win.querySelectorAll('[data-spcard]')].map(x=>x.innerText);
-      const g=document.getElementById('sp-fn');g.checked=false;g.onchange();win.querySelector('[data-spfold]').click();return {a,names,folded:win.querySelectorAll('[data-spcard]').length};}""")
-    assert r['a'] == 1 and r['names'] == ['Cure Light Wounds', 'Light'] and r['folded'] == 3, r
+    assert 'Target: none' in T and r['cure'] and r['pick']==0 and r['rows']==2,r
+    assert 'Cast time' in T and 'Ready' in T and '6″' in T and 'Available' in T,T
+    assert await pg.locator('.sp-ready').first.inner_text()=='3'
+    await pg.evaluate("()=>{setTgt('pc');charWin('spells')}")
+    assert 'Maud' in await pg.inner_text('#sp-tgt')
+    assert '20 / 40' in await pg.inner_text('#sp-tgt')
+    await pg.click('[data-spgo="0"]')
+    assert 1<=await pg.evaluate('curHp()-20')<=8
+    assert await pg.locator('.sp-ready').first.inner_text()=='2'
+    await pg.click('[data-spfold="cleric2"]')
+    await pg.click('[data-spcard="2"]')
+    card=await pg.inner_text('#sp-card')
+    assert all(x in card for x in ['1–3 persons','Hold Person','4 rounds + 1/level','Player Guide p. 133','negates']),card
+    await pg.click('#sp-card-x')
+    await pg.fill('#sp-q','hold')
+    assert await pg.locator('[data-spcard]').count()==1
+    await pg.fill('#sp-q','')
+    await pg.click('[data-spview=now]')
+    assert await pg.locator('[data-spcard]').all_text_contents()==['Cure Light Wounds','Light']
+    await pg.click('[data-spview=prepared]')
+    await pg.locator('[data-spfold]').first.click()
+    assert not await pg.locator('[data-spcard]').count()
     await b.close(); return errs
 
 
@@ -4142,6 +4152,35 @@ async def monster_compendium(p):
         await pg.locator('.mb-row').get_by_text('Orc',exact=True).first.click()
         assert 'Armour class' not in await pg.inner_text('.mb-list')
         assert not await pg.locator('.mb-handle').count()
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def spell_views(p):
+    b,pg,errs=await fresh(p,dict(caster('val','Magic-User',8),name='Val'))
+    try:
+        pg.set_default_timeout(12000)
+        await pg.wait_for_function('()=>!!SPB')
+        await pg.evaluate("""()=>{
+          CUR._bookInit=true;CUR._bookPick={'magic-user':1};CUR.canPrepare=true;
+          CUR.spells=[['Magic Missile',1,2,0],['Shield',1,1,0],['Sleep',1,1,1],['Read Magic',1,0,0],['Web',2,3,1],['Fireball',3,3,1],['Ice Storm',4,2,1]].map(([name,level,qty,cast])=>({name,level,qty,cast,memorized:qty>0,cls:'magic-user'}));
+          charWin('spells');
+        }""")
+        text=await pg.inner_text('.sp-page')
+        assert all(word in text for word in ['14″','Self','11″','1 seg','Level 4','3/4']),text
+        assert await pg.locator('.sp-ready').all_text_contents()==['2','1','0']
+        await pg.click('[data-spcard="0"]')
+        assert '1d4' in await pg.inner_text('#sp-card')
+        await pg.click('[data-spview=book]')
+        assert 'Read Magic' in await pg.inner_text('.sp-page')
+        await pg.fill('#sp-q','web')
+        assert await pg.locator('[data-spcard]').count()==1
+        await pg.fill('#sp-q','')
+        await pg.click('#sp-manage')
+        await pg.locator('[data-edit=Learn]').first.click()
+        await pg.click('#sp-done')
+        assert await pg.evaluate("CUR.canPrepare&&CUR.spells.length===8&&CUR.spells[2].cast===1")
         return errs
     finally:
         await b.close()

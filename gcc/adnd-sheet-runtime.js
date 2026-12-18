@@ -54,10 +54,13 @@ s.textContent+=`
  .cw-pack .gr-pill{font-size:12px;padding-inline:3px}
  .cw-pack .gr-nm{overflow-wrap:anywhere}
 }
-.sp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.sp-compact{display:none}
-.sp-pips i{display:inline-block;width:9px;height:9px;border:1px solid currentColor;border-radius:50%;margin-right:2px}
-.sp-pips .ready{background:currentColor}
+ .sp-track{overflow:auto;margin:8px 0}
+.sp-track table{width:100%;border-collapse:collapse;text-align:center;font:14px system-ui;font-variant-numeric:tabular-nums}
+.sp-track th,.sp-track td{padding:5px 8px;border:1px solid var(--brd3)}
+.sp-track th:first-child{text-align:left;width:100px;white-space:nowrap}
+.sp-track thead{background:#19130e;color:var(--tx2)}
+.sp-track td,.sp-ready{color:var(--gold);font-weight:600}
+.sp-line>:nth-child(2){text-align:center}
 .sp-page{padding:8px 14px 14px;container-type:inline-size;overflow:auto;line-height:1.3}
 .sp-page button,.sp-tools button{font:inherit;color:var(--tx);background:var(--chip);border:1px solid var(--brd);border-radius:4px;padding:5px 9px;cursor:pointer}
 .sp-page button:hover,.sp-tools button:hover,.sp-page [aria-pressed=true]{color:var(--gold);border-color:var(--gold);background:#49351e}
@@ -71,12 +74,14 @@ s.textContent+=`
 #sp-find{width:100%}
 .sp-page .buy,.sp-tools .buy{color:#261804;background:#dfb765;font-weight:bold}
 .sp-cat{color:var(--gold);padding:8px 4px;font-size:16px;font-weight:bold}
-.sp-line{display:grid;grid-template-columns:minmax(135px,2fr) .75fr 1fr 1fr 67px 96px;gap:8px;align-items:center;min-height:36px;padding:2px 6px;border-bottom:1px solid var(--brd3);font-size:14px;color:var(--tx2)}
+.sp-line{display:grid;grid-template-columns:minmax(100px,2fr) 58px 1fr 1fr 94px;gap:8px;align-items:center;min-height:36px;padding:2px 6px;border-bottom:1px solid var(--brd3);font-size:14px;color:var(--tx2)}
 .sp-line>*{min-width:0;overflow-wrap:anywhere}
 .sp-line>:last-child{text-align:right}
 .sp-head{min-height:26px;font:600 11px system-ui;letter-spacing:.06em;position:sticky;top:-8px;background:#19130e;z-index:1}
 .sp-line [data-spcard]{text-align:left;background:none;border:0;padding:4px 0;font-size:15px;font-weight:bold}
 .sp-page [data-spfold]{display:flex;justify-content:space-between;width:100%;border:0;background:#403121;color:#f4dfbf;margin-top:5px;font-size:14px}
+.sp-page [data-spfold] b::before{content:'';display:inline-block;border:5px solid transparent;border-left:7px solid currentColor;vertical-align:middle;margin:0 5px 2px 1px}
+.sp-page [data-spfold][aria-expanded=true] b::before{transform:rotate(90deg);transform-origin:30% 50%}
 .sp-page small,.sp-dim{color:var(--tx3);font-size:13px}
 .sp-pips{color:var(--gold);font:14px system-ui;letter-spacing:1px}
 .sp-detail{border-left:3px solid var(--gold);background:#19130e;padding:10px 14px;font-size:14px}
@@ -84,7 +89,7 @@ s.textContent+=`
 .sp-columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .sp-item{padding:4px;border-bottom:1px solid var(--brd3);font-size:15px}
 .sp-item button{min-width:30px}
-@container(max-width:620px){.sp-compact{display:block}.sp-line{grid-template-columns:1fr 60px 58px 86px}.sp-line>:nth-child(3),.sp-line>:nth-child(4){display:none}.sp-columns{grid-template-columns:1fr}.sp-tools{gap:6px}}
+@container(max-width:620px){.sp-line{grid-template-columns:minmax(70px,2fr) 40px 1fr 1fr minmax(54px,1fr);gap:4px;padding:3px;font-size:12px}.sp-line button{max-width:100%;padding:4px;white-space:normal;overflow-wrap:anywhere}.sp-columns{grid-template-columns:1fr}.sp-tools{gap:6px}}
 `;
 root.appendChild(s);})();}
 // <stdin>
@@ -4139,7 +4144,7 @@ function whoBind(H) {
   const b = $("who-more");
   if (b) b.onclick = () => memberWin(H.m, () => charWin("sheet"));
 }
-var SP_UI = { q: "", ready: false, now: false, shut: {}, card: null };
+var SP_UI = { q: "", view: "prepared", shut: {}, card: null };
 function spellCard(I, R) {
   R = R || spellRef(I);
   const sch = I.meta && I.meta.school ? " \xB7 " + I.meta.school : "", ln = (a, v) => '<div style="display:grid;grid-template-columns:110px 1fr;gap:8px;font-size:15px;padding:2px 0"><span style="color:var(--tx3)">' + a + "</span><span>" + ESC(v) + "</span></div>";
@@ -4171,6 +4176,11 @@ function prepTab(p) {
   const learn = p.book && picks;
   const available = (learn ? choices : list).filter((name) => name.toLowerCase().includes(p.q.toLowerCase().trim()));
   const add = (name, op, label, disabled) => '<button data-edit="' + op + '" data-name="' + spAttr(name) + '" aria-label="' + op + " " + spAttr(name) + '" ' + (disabled ? "disabled" : "") + ">" + label + "</button>";
+  if (p.manage) {
+    const left2 = bookPicks(d2, cls);
+    const renderNames = (names, learn2) => names.filter((n2) => n2.toLowerCase().includes(p.q.trim().toLowerCase())).map((name) => '<div class="sp-item"><span>' + ESC(name) + "</span>" + (learn2 ? add(name, "Learn", "Learn", false) : "") + "</div>").join("");
+    return '<div class="win-b sp-page" id="sp-prep"><strong>Manage spellbook \xB7 ' + ESC(CLS_LABEL[cls]) + '</strong><div class="sp-levels">' + tabs + '</div><input type="search" id="sp-find" placeholder="Search spells\u2026" aria-label="Search spells" value="' + spAttr(p.q) + '"><div class="sp-columns"><div><div class="sp-cat">In spellbook</div>' + (renderNames(list, false) || "No spells here.") + '</div><div><div class="sp-cat">Learn spells \xB7 ' + left2 + " left</div>" + (left2 ? renderNames(choices, true) || "No matching choices." : "No spell choices remaining.") + '</div></div></div><div class="win-f sp-tools"><button id="sp-cancel">Cancel</button><button id="sp-done" class="buy">Save spellbook</button></div>';
+  }
   const bad = p.levels.some((x) => memUsed(d2, x.cls, x.lv) > x.n);
   return '<div class="win-b sp-page" id="sp-prep"><div class="sp-tools"><strong>' + ESC(CLS_LABEL[cls]) + " \xB7 " + (p.ch.canPrepare === false ? "Spellbook" : "Prepare spells") + "</strong>" + (picks ? '<button id="sp-book">' + (learn ? "Back to known spells" : "Learn spells \xB7 " + picks + " left") + "</button>" : "") + '</div><div class="sp-levels">' + tabs + '</div><div class="sp-columns"><div><div class="sp-cat">' + (learn ? "Add to spellbook" : BOOK_CLS.has(cls) ? "In spellbook" : "Available spells") + '</div><input type="search" id="sp-find" placeholder="Search spells\u2026" aria-label="Search available spells" value="' + spAttr(p.q) + '">' + (available.map((name) => '<div class="sp-item"><span>' + ESC(name) + (!IMPL[nkey(name)] ? " <small>Unavailable</small>" : "") + "</span>" + add(name, learn ? "Learn" : "Add", learn ? "Learn" : "+", !learn && (used >= n || p.ch.canPrepare === false)) + "</div>").join("") || "<p>No matching spells.</p>") + '</div><div><div class="sp-cat">Memorized \xB7 ' + used + " / " + n + "</div>" + (mem.map((e) => '<div class="sp-item"><span>' + ESC(e.name) + "</span>" + add(e.name, "Remove", "\u2212", p.ch.canPrepare === false) + "<b>" + e.qty + "</b>" + add(e.name, "Add", "+", used >= n || p.ch.canPrepare === false) + "</div>").join("") || "<p>No spells selected.</p>") + '</div></div></div><div class="win-f sp-tools"><button id="sp-reset">Restore previous selection</button><span>' + (bad ? "Too many spells selected" : p.ch.canPrepare === false ? "Book only" : "Study \xB7 " + prepMinutes(d2) + " min") + '</span><button id="sp-cancel">Cancel</button><button class="buy" id="sp-done" ' + (bad ? "disabled" : "") + ">Save</button></div>";
 }
@@ -4213,7 +4223,7 @@ function bindPrep(w, re) {
     }
     re();
   });
-  $("sp-reset").onclick = () => {
+  if ($("sp-reset")) $("sp-reset").onclick = () => {
     startPrep(c);
     SP_UI.prep.idx = p.idx;
     re();
@@ -4229,11 +4239,11 @@ function bindPrep(w, re) {
       re();
       return;
     }
-    if (p.levels.some((x) => memUsed(d2, x.cls, x.lv) > x.n)) return;
-    const mins = c.canPrepare === false ? 0 : prepMinutes(d2);
+    if (!p.manage && p.levels.some((x) => memUsed(d2, x.cls, x.lv) > x.n)) return;
+    const mins = p.manage || c.canPrepare === false ? 0 : prepMinutes(d2);
     c.spells = d2.spells;
     c._bookPick = d2._bookPick;
-    const bookOnly = c.canPrepare === false;
+    const bookOnly = p.manage || c.canPrepare === false;
     if (!bookOnly) {
       c._memBase = memSnap(c);
       c.canPrepare = false;
@@ -4241,7 +4251,7 @@ function bindPrep(w, re) {
     SP_UI.prep = null;
     SP_UI.card = null;
     SP_UI.q = "";
-    SP_UI.now = SP_UI.ready = false;
+    SP_UI.view = p.manage ? "book" : "prepared";
     if (mins) addMinutes(CUR, mins);
     wSave(w);
     logl(ESC(nameOfW(w)) + (bookOnly ? " updates the spellbook." : " prepares spells \xB7 " + mins + " min."));
@@ -4249,50 +4259,71 @@ function bindPrep(w, re) {
     re();
   };
 }
+function spRange(I, R) {
+  if (/^(Caster|Self|0)$/i.test(R.r)) return "Self";
+  const m = String(R.r).match(/^(\d+(?:\.\d+)?) ft(?: \+ (\d+)(?: ft)?\/level|(\/level))?$/);
+  if (!m) return R.r;
+  return (m[3] ? +m[1] * I.L : +m[1] + (+m[2] || 0) * I.L) / 10 + "\u2033";
+}
 function spDetail(I, R) {
+  const extra = {
+    "magic missile": "At this level, " + Math.ceil(I.L / 2) + (I.L <= 2 ? " missile strikes" : " missiles strike") + " the selected foe automatically. Each deals 1d4 + 1 damage.",
+    "sleep": "The weakest eligible foes are affected first. Each hit die group is rolled separately. Undead, constructs, elementals and mindless foes are immune.",
+    "shield": "The barrier protects only the caster and lasts " + 5 * I.L + " rounds at this level."
+  }[nkey(I.name)] || "";
+  const desc = I.meta?.description || I.meta?.effect || I.meta?.text || R.does || "No effect description is recorded for this spell.";
   const time = R.t === "Fast" ? "1 segment" : R.t.replace(/^(\d+) seg$/, (_, n) => n + " segment" + (n === "1" ? "" : "s"));
-  return '<div class="sp-detail" id="sp-card" role="region" aria-label="' + spAttr(I.name) + '"><button id="sp-card-x" style="float:right">Close</button><b class="sp-sr">' + ESC(I.name) + "</b>" + ESC([I.meta?.school, R.c].filter(Boolean).join(" \xB7 ")) + '<p class="sp-compact">' + ESC([time, R.r, "Save " + R.sv].join(" \xB7 ")) + "</p><p>Target \xB7 " + ESC(R.tg) + " &nbsp; Duration \xB7 " + ESC(R.d) + "</p><p>" + ESC(R.does || "No implemented effect.") + "</p><small>" + (R.osric ? "OSRIC 3.0 Player Guide p. " + R.pg : "Catalogue figures \xB7 unverified") + "</small></div>";
+  return '<div class="sp-detail" id="sp-card" role="region" aria-label="' + spAttr(I.name) + '"><button id="sp-card-x" style="float:right">Close</button><b>' + ESC(I.name) + "</b> \xB7 " + ESC([I.meta?.school, R.c].filter(Boolean).join(" \xB7 ")) + '<p class="sp-stats">' + ESC([time, R.r, "Save " + R.sv].join(" \xB7 ")) + "</p><p>Target \xB7 " + ESC(R.tg) + " &nbsp; Duration \xB7 " + ESC(R.d) + "</p><p>" + ESC(desc + (extra ? " " + extra : "")) + "</p><small>" + (R.osric ? "OSRIC 3.0 Player Guide p. " + R.pg : "Catalogue figures \xB7 unverified") + "</small></div>";
 }
 function spellsTab(c, w) {
   if (!SPB || !RULES) return '<div class="win-b">Loading spells\u2026</div>';
   const ch = wChar(w);
   if (w === ME0) ensurePcBook(c);
   else ensureHenchSpells(w);
-  if (SP_UI.owner !== ch) Object.assign(SP_UI, { owner: ch, q: "", ready: false, now: false, card: null, prep: null, shut: {} });
+  if (SP_UI.owner !== ch) Object.assign(SP_UI, { owner: ch, q: "", view: "prepared", card: null, prep: null, shut: {} });
   if (SP_UI.prep && (!win.classList.contains("on") || !$("sp-prep") && !SP_UI.entering || CB)) SP_UI.prep = null;
   SP_UI.entering = false;
   if (SP_UI.prep) return prepTab(SP_UI.prep);
   const cc2 = casterClasses(ch), t = tgtW(), why = CB ? "" : canCastOoc(w), reach = !t || inTouch(w, t);
   const dc = CB ? declOf(w) : null, options = sheetDeclarations(w);
-  const q = SP_UI.q.trim().toLowerCase(), filter = q || SP_UI.ready || SP_UI.now;
-  const canPrep = !CB && cc2.length && (ch.canPrepare !== false || cc2.some((x) => bookPicks(ch, x.cls)));
+  const q = SP_UI.q.trim().toLowerCase(), book = SP_UI.view === "book", now = SP_UI.view === "now";
+  const hasBook = cc2.some((x) => BOOK_CLS.has(x.cls));
+  const canPrep = !CB && cc2.length && ch.canPrepare !== false;
   let b = '<div class="win-b sp-page">';
   if (cc2.length) {
-    b += '<div class="sp-tools"><input type="search" id="sp-q" placeholder="Search spells\u2026" aria-label="Search spells" value="' + spAttr(SP_UI.q) + '"><label><input type="checkbox" id="sp-fr" ' + (SP_UI.ready ? "checked" : "") + '> Ready only</label><label><input type="checkbox" id="sp-fn" ' + (SP_UI.now ? "checked" : "") + "> Castable now</label>" + (canPrep ? '<button id="sp-choose">' + (ch.canPrepare === false ? "Spellbook" : "Prepare spells") + "</button>" : "") + "</div>";
+    b += '<div class="sp-tools sp-modes">' + [["book", hasBook ? "Spellbook" : "Spell list"], ["prepared", "Prepared"], ["now", "Castable now"]].map(([key, label]) => '<button data-spview="' + key + '" aria-pressed="' + (SP_UI.view === key) + '">' + label + "</button>").join("") + '<input type="search" id="sp-q" placeholder="Search\u2026" aria-label="Search spells" value="' + spAttr(SP_UI.q) + '"></div>';
     if (CB) {
       const target = dc?.k === "cast" ? dc.tgt : null;
       const marked = target?.name || target?.characterName || (target === ME0 ? firstName() : target ? "Area" : "");
       b += "<small>" + ESC(CB.phase === "declare" ? "Declare before initiative. Commit Actions locks the choice." : dc?.k === "cast" ? "Declared \xB7 " + dc.I.name + (marked ? " \xB7 " + marked : "") : "No spell declared this round.") + "</small>";
     } else if (why) b += "<small>" + ESC(why) + "</small>";
-    else b += '<small id="sp-tgt">Target: ' + (t ? ESC(nameOfW(t)) + " \xB7 " + (t === ME0 ? curHp() + " / " + c.hpMax : aHp(t) + " / " + aMax(t)) + " HP" + (reach ? "" : " \xB7 out of reach") : "none \u2014 target a token first") + "</small>";
-    b += '<div class="sp-line sp-head"><span>SPELL</span><span>TIME</span><span>RANGE</span><span>SAVE</span><span>USES</span><span>ACTION</span></div>';
+    else if (t || memList(ch).some((e) => {
+      const a = spellInfo(ch, e).impl;
+      return left(e) && a?.ooc && a.aim === "ally";
+    })) b += '<small id="sp-tgt">Target: ' + (t ? ESC(nameOfW(t)) + " \xB7 " + (t === ME0 ? curHp() + " / " + c.hpMax : aHp(t) + " / " + aMax(t)) + " HP" + (reach ? "" : " \xB7 out of reach") : "none \u2014 target a token first") + "</small>";
   }
   let shown = 0;
   for (const x of cc2) {
-    let sections = "";
+    let sections = "", levels = "", available = "", first = true;
     x.slots.forEach((n, i) => {
       if (!n) return;
-      const lv = i + 1, key = x.cls + lv, open = SP_UI.shut[key] !== true;
+      const lv = i + 1, key = x.cls + lv;
       const mem = memList(ch).filter((e) => +e.level === lv && spellCls(ch, e) === x.cls);
-      const remaining = mem.reduce((sum, e) => sum + left(e), 0), total = memUsed(ch, x.cls, lv);
+      const remaining = mem.reduce((sum, e) => sum + left(e), 0);
+      levels += '<th scope="col">' + lv + "</th>";
+      available += '<td title="' + remaining + " ready of " + n + ' slots">' + remaining + "/" + n + "</td>";
+      const entries = mem.slice();
+      if (book) for (const name of knownSpells(ch, x.cls, lv)) {
+        if (!mem.some((e) => nkey(e.name) === nkey(name))) entries.push({ name, cls: x.cls, level: lv, qty: 0 });
+      }
       let rows = "";
-      for (const e of mem) {
-        const I = spellInfo(ch, e), k = ch.spells.indexOf(e), R = spellRef(I), nl = left(e);
+      for (const [idx, e] of entries.entries()) {
+        const I = spellInfo(ch, e), k = e.qty ? ch.spells.indexOf(e) : key + "-" + idx, R = spellRef(I), nl = left(e);
         const mine = dc?.k === "cast" && dc.e === e, choices = options.filter((o) => o.e === e && o.ok);
         let act = "", can = false;
         if (mine && dc.lost) act = "Lost";
         else if (mine && dc.begun) act = CB.pending?.some((p) => p.w === w && p.e === e && !p.lost) ? "Casting\u2026" : "Cast";
-        else if (!nl) act = "Spent";
+        else if (!nl) act = "\u2014";
         else if (!I.impl) act = "Unavailable";
         else if (CB) {
           if (CB.phase === "declare" && choices.length) {
@@ -4308,24 +4339,26 @@ function spellsTab(c, w) {
           can = !no;
           act = '<button class="buy" data-spgo="' + k + '" ' + (no ? 'disabled title="' + spAttr(no) + '"' : "") + ">Cast</button>";
         }
-        if (q && !I.name.toLowerCase().includes(q) || SP_UI.ready && !nl || SP_UI.now && !can) continue;
+        if (q && !I.name.toLowerCase().includes(q) || now && !can) continue;
         shown++;
-        const pips = e.qty <= 6 ? Array.from({ length: e.qty }, (_, j) => '<i class="' + (j < nl ? "ready" : "used") + '"></i>').join("") : nl + "/" + e.qty;
-        const expanded = SP_UI.card === k;
-        rows += '<div class="sp-line"><button data-spcard="' + k + '" aria-expanded="' + expanded + '">' + ESC(I.name) + "</button>" + [R.t, R.r, R.sv].map((v) => "<span>" + ESC(v) + "</span>").join("") + '<span class="sp-pips" aria-label="' + nl + " of " + e.qty + ' ready" title="' + nl + " / " + e.qty + '">' + pips + "</span><span>" + act + "</span></div>";
+        const expanded = SP_UI.card === String(k);
+        rows += '<div class="sp-line"><button data-spcard="' + k + '" aria-expanded="' + expanded + '">' + ESC(I.name) + '</button><span class="sp-ready">' + nl + "</span><span>" + ESC(R.t === "Fast" ? "1 seg" : R.t) + '</span><span title="' + spAttr(R.r) + '">' + ESC(spRange(I, R)) + "</span><span>" + act + "</span></div>";
         if (choices.length > 1) rows += '<div class="sp-tools"><select data-variant="' + k + '" aria-label="' + spAttr(I.name) + ' options">' + choices.map((o, j) => '<option value="' + j + '" ' + (mine && dc.word === o.word ? "selected" : "") + ">" + ESC(o.label.replace(I.name + ": ", "")) + "</option>").join("") + "</select></div>";
         if (expanded) rows += spDetail(I, R);
       }
-      if (filter && !rows) return;
-      sections += '<button data-spfold="' + key + '" aria-expanded="' + !!open + '"><b>' + (open ? "\u2212 " : "+ ") + SP_ORD[lv] + " level</b><span>" + (total ? remaining + " of " + total + " remaining" : "") + (n > total ? (total ? " \xB7 " : "") + (n - total) + " unfilled" : "") + "</span></button>" + (open ? rows || "<small>Nothing memorized.</small>" : "");
+      if ((q || now) && !rows) return;
+      const open = SP_UI.shut[key] === void 0 ? !!(q || now || first && rows) : !SP_UI.shut[key];
+      if (rows) first = false;
+      sections += '<button data-spfold="' + key + '" aria-expanded="' + open + '"><b>Level ' + lv + "</b></button>" + (open ? rows ? '<div class="sp-line sp-head"><span>Spell</span><span>Ready</span><span>Cast time</span><span>Range</span><span></span></div>' + rows : "<small>No spells at this level.</small>" : "");
     });
-    if (sections) b += '<div class="sp-cat">' + ESC(CLS_LABEL[x.cls]) + "</div>" + sections;
+    b += (cc2.length > 1 ? '<div class="sp-cat">' + ESC(CLS_LABEL[x.cls]) + "</div>" : "") + '<div class="sp-track"><table><thead><tr><th>Spell level</th>' + levels + '</tr></thead><tbody><tr><th scope="row">Available</th>' + available + "</tr></tbody></table></div>" + sections;
   }
-  if (filter && !shown) b += "<p>No matching spells.</p>";
+  if ((q || now) && !shown) b += "<p>No matching spells.</p>";
   if (!CB && cc2.length && ch.canPrepare === false) b += '<p class="sp-dim">Rest 4 hours to change memorized spells.</p>';
   const tl = turnLevelOf(ch), ll = layLevel(ch);
   if (tl || ll) b += "<details><summary>Class abilities</summary>" + (tl ? "<p>Turn undead \xB7 Cleric " + tl + " \xB7 Combat only</p>" : "") + (ll ? "<p>Lay on hands \xB7 " + 2 * ll + " HP " + (ch.layDay === layDay() ? "Used today" : '<button id="sp-tend">Tend the wounded</button>') + "</p>" : "") + "</details>";
-  return b + "</div>";
+  const actions = (canPrep ? '<button class="buy" id="sp-choose">Prepare spells</button>' : "") + (!CB && hasBook ? '<button id="sp-manage">Manage spellbook</button>' : "");
+  return b + "</div>" + (actions ? '<div class="win-f sp-tools">' + actions + "</div>" : "");
 }
 function spellsBind(w) {
   const ch = wChar(w);
@@ -4348,11 +4381,11 @@ function spellsBind(w) {
   });
   win.querySelectorAll("[data-spfold]").forEach((b) => b.onclick = () => {
     const key = b.dataset.spfold;
-    SP_UI.shut[key] = !SP_UI.shut[key];
+    SP_UI.shut[key] = b.getAttribute("aria-expanded") === "true";
     re();
   });
   win.querySelectorAll("[data-spcard]").forEach((b) => b.onclick = () => {
-    const k = +b.dataset.spcard;
+    const k = b.dataset.spcard;
     SP_UI.card = SP_UI.card === k ? null : k;
     re();
     $("sp-card")?.scrollIntoView({ block: "nearest" });
@@ -4364,27 +4397,35 @@ function spellsBind(w) {
   const i = $("sp-q");
   if (i) i.oninput = () => {
     SP_UI.q = i.value;
+    SP_UI.card = null;
     SP_UI.shut = {};
     const pos = i.selectionStart;
     re(false);
     $("sp-q").focus();
     $("sp-q").setSelectionRange(pos, pos);
   };
-  for (const [id, k] of [["sp-fr", "ready"], ["sp-fn", "now"]]) {
-    const box = $(id);
-    if (box) box.onchange = () => {
-      SP_UI[k] = box.checked;
-      SP_UI.shut = {};
+  win.querySelectorAll("[data-spview]").forEach((b) => b.onclick = () => {
+    SP_UI.view = b.dataset.spview;
+    SP_UI.shut = {};
+    SP_UI.card = null;
+    re(false);
+  });
+  for (const id of ["sp-choose", "sp-manage"]) {
+    const btn = $(id);
+    if (!btn) continue;
+    btn.onclick = () => {
+      if (CB) return;
+      startPrep(ch);
+      const p = SP_UI.prep;
+      if (!p) return;
+      if (id === "sp-manage") {
+        p.manage = true;
+        p.levels = p.levels.filter((x) => BOOK_CLS.has(x.cls));
+      }
+      SP_UI.entering = true;
       re(false);
     };
   }
-  if ($("sp-choose")) $("sp-choose").onclick = () => {
-    if (CB) return;
-    startPrep(ch);
-    SP_UI.entering = true;
-    if (ch.canPrepare === false) SP_UI.prep.book = true;
-    re(false);
-  };
   if ($("sp-decl")) $("sp-decl").onclick = () => {
     if (CB && actorNow() === w) {
       closeWin();
