@@ -3501,3 +3501,26 @@ async def kris_movement(p):
         assert await pg.evaluate('partyMoveRate()')==9
         return errs
     finally:await b.close()
+
+@scenario
+async def unpack_kris_bag(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(8000)
+        await pg.evaluate("""()=>{
+          CUR.items.push({_id:'pack',name:'Backpack',weight:20,cap:40},
+            {_id:'magicbag',name:'Bag of Holding (Type I)',magic:true,weight:150,in:'pack',value:123},
+            {_id:'gem',name:'Stone',weight:80,in:'magicbag'},
+            {_id:'potion',name:'Potion of Longevity',weight:20,in:'pack'});
+          saveChar(CUR);charWin('inv');
+        }""")
+        await pg.click('[data-menu=magicbag]')
+        await pg.get_by_text('Remove from container',exact=True).click()
+        assert await pg.evaluate("""()=>{const r=rowById(CUR,'magicbag');return [r.in,r.cap,r.fixW,r.value,rowById(CUR,'gem').in,fullW(CUR,r)]}""")==[None,250,15,123,'magicbag',150]
+        await pg.drag_and_drop('[data-gid=potion]','[data-drop=loose][data-top]')
+        assert not await pg.evaluate("rowById(CUR,'potion').in")
+        await pg.evaluate("moveRow(CUR,rowById(CUR,'magicbag'),rowById(CUR,'pack'));charWin('inv')")
+        await pg.drag_and_drop('[data-gid=magicbag]','[data-drop=loose][data-top]')
+        assert not await pg.evaluate("allChars()[0].items.find(r=>r._id==='magicbag').in")
+        return errs
+    finally:await b.close()

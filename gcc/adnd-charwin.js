@@ -679,7 +679,7 @@ function gCont(c,r,plan,ind){
   if(cap){const h=(heldW(c,r._id)+pl.coins+pl.tr)/10;pct=Math.min(100,Math.round(h/cap*100));over=h>cap+1e-6;fill=lbText(h*10,'0')+' of '+cap+' lb';}
   else if(d.capQty){const n=k.reduce((s,x)=>s+(+x.qty||1),0);pct=Math.min(100,Math.round(n/d.capQty*100));fill=n+' of '+d.capQty;}
   else fill=ESC(d.holds||'');
-  const par=r.in?rowById(c,r.in):null,note=mg?'holds '+cap+' lb · weighs '+(+r.fixW||0)+' lb however full':aw&&aw.hold&&r.away?'':par?'inside the '+ESC(gName(par)):d.belt?'on the belt':/pack/i.test(r.name)?'on the back':'';
+  const par=r.in?rowById(c,r.in):null,note=mg?(par?'inside '+ESC(gName(par))+' · ':'')+'holds '+cap+' lb · weighs '+(+r.fixW||0)+' lb however full':aw&&aw.hold&&r.away?'':par?'inside the '+ESC(gName(par)):d.belt?'on the belt':/pack/i.test(r.name)?'on the back':'';
   const ids=k.filter(x=>!x.treasure).map(x=>x._id),allOn=ids.length>0&&ids.every(i=>GEAR.tick.has(i));
   let h=gBandHtml({col:mg?GC.magic:GC.cont,ind,drop:aw?'':r._id,gid:r._id,drag:!CB&&(!aw||!!aw.hold),tickall:aw&&!aw.hold?'':r._id,allOn,name:gName(r),kind:mg?'Magic container':'Container',note,pct,fill,over,fold:r._id,open});
   if(!open)return h;
@@ -807,7 +807,7 @@ function gearMoveMany(rows,dest){
       const a0=r.away,i0=r.in;if(a0)delete r.away;else r.in=null;
       const why=r===dest?'no':canPack(c,r,dest);if(why){if(a0)r.away=a0;else r.in=i0;no.push(gShown(r)+(why==='no'?'':' ('+why.replace(/\.$/,'')+')'));return;}
       moveRow(c,r,dest);if(window.deriveGear)deriveGear(c);n++;return;}
-    if(dest==='loose'){if(r.in&&looseOk(c,r)){moveRow(c,r,null);n++;}else if(r.in)no.push(gShown(r)+' (it needs a pouch, sack or pack)');return;}
+    if(dest==='loose'){if(r.in&&looseOk(c,r)){moveRow(c,r,null);n++;}else if(r.in)no.push(gShown(r));return;}
     if(r===dest||r.in===dest._id)return;const why=canPack(c,r,dest);if(why){no.push(gShown(r)+(why==='no'?'':' ('+why.replace(/\.$/,'')+')'));return;}moveRow(c,r,dest);n++;});
   if(no.length)toast((n?n+' moved. ':'')+'Not moved: '+no.join('; ')+'.');
   return n;

@@ -2194,7 +2194,6 @@ function pursFoot(extra) {
 function bindClose() {
   win.querySelectorAll("[data-close]").forEach((b) => b.onclick = closeWin);
 }
-var HANDS = 0;
 function stowable(c, r) {
   if (!r || r.in || r.away || r.treasure || r._nocarry || isCont(r)) return false;
   if (r.notes === "weapon" || r.notes === "ranged" || r.notes === "armor" || r.notes === "shield") return false;
@@ -2569,6 +2568,15 @@ function gearSetup(c) {
       ch = true;
     }
   });
+  for (const r of c.items) {
+    if (!r.magic || r.treasure || r.cap != null || r.fixW != null || (+r.qty || 1) !== 1) continue;
+    const match = /^bag of holding\s+(?:\(type\s+(IV|III|II|I)\)|(?:type\s+)?(IV|III|II|I))$/i.exec(String(r.name || "").trim());
+    if (!match) continue;
+    const bag = BAGS[["I", "II", "III", "IV"].indexOf((match[1] || match[2]).toUpperCase())];
+    r.cap = bag[2];
+    r.fixW = bag[1];
+    ch = true;
+  }
   const ids = new Set(c.items.map((r) => r._id));
   c.items.forEach((r) => {
     if (r.in && !ids.has(r.in)) {
@@ -2659,7 +2667,7 @@ function canPack(c, r, t) {
     }
     return "";
   }
-  const add = rowW(r) + (isCont(r) ? heldW(c, r._id) : 0);
+  const add = fullW(c, r);
   const room = capOf(t) * 10 - heldW(c, t._id) - bagCount(t);
   if (add > room + 1e-6) {
     const per = parseFloat(r.weight) || 0, fit = per ? Math.floor((room + 1e-6) / per) : 0;
@@ -2672,12 +2680,10 @@ function canPack(c, r, t) {
   return "";
 }
 function looseOk(c, r) {
-  if (isCont(r) || isWeaponRow(r) || isAmmoRow(r) || looksWorn(c, r)) return true;
-  const L = looseRows(c);
-  return L.length < HANDS || L.some((x) => x.name === r.name && (parseFloat(x.weight) || 0) === (parseFloat(r.weight) || 0));
+  return !!r.in && !r.treasure && !r._nocarry && !awayOf(c, r);
 }
 function moveRow(c, r, dest) {
-  const same = (c.items || []).find((x) => x !== r && x.in === (dest ? dest._id : null) && x.name === r.name && !isCont(x) && !isCont(r) && !x.treasure && !x.st && !r.st && (parseFloat(x.weight) || 0) === (parseFloat(r.weight) || 0) && !(dest == null && isWorn(c, x)));
+  const same = (c.items || []).find((x) => x !== r && !x.away && !x._nocarry && !x.magic && !r.magic && x.in === (dest ? dest._id : null) && x.name === r.name && !isCont(x) && !isCont(r) && !x.treasure && !x.st && !r.st && (parseFloat(x.weight) || 0) === (parseFloat(r.weight) || 0) && !(dest == null && isWorn(c, x)));
   if (same) {
     same.qty = (+same.qty || 1) + (+r.qty || 1);
     c.items = c.items.filter((x) => x !== r);
@@ -2794,7 +2800,7 @@ function rowMenu(btn, r) {
   if (!r.treasure && !r._nocarry && !isWorn(c, r)) {
     const targets = (c.items || []).filter((t) => t !== r && isCont(t) && t._id !== r.in && !canPack(c, r, t));
     its2.push({ sub: "Move to\u2026" });
-    if (r.in && looseOk(c, r)) its2.push({ label: "&nbsp;&nbsp;" + (isCont(r) ? "Carried by itself" : isWeaponRow(r) ? "Slung" : "On the belt"), go: () => {
+    if (r.in && looseOk(c, r)) its2.push({ label: "&nbsp;&nbsp;Remove from container", go: () => {
       moveRow(c, r, null);
       charWin("inv");
     } });
@@ -4555,7 +4561,7 @@ function gCont(c, r, plan, ind) {
     pct = Math.min(100, Math.round(n / d2.capQty * 100));
     fill = n + " of " + d2.capQty;
   } else fill = ESC(d2.holds || "");
-  const par = r.in ? rowById(c, r.in) : null, note = mg ? "holds " + cap2 + " lb \xB7 weighs " + (+r.fixW || 0) + " lb however full" : aw && aw.hold && r.away ? "" : par ? "inside the " + ESC(gName(par)) : d2.belt ? "on the belt" : /pack/i.test(r.name) ? "on the back" : "";
+  const par = r.in ? rowById(c, r.in) : null, note = mg ? (par ? "inside " + ESC(gName(par)) + " \xB7 " : "") + "holds " + cap2 + " lb \xB7 weighs " + (+r.fixW || 0) + " lb however full" : aw && aw.hold && r.away ? "" : par ? "inside the " + ESC(gName(par)) : d2.belt ? "on the belt" : /pack/i.test(r.name) ? "on the back" : "";
   const ids = k.filter((x) => !x.treasure).map((x) => x._id), allOn = ids.length > 0 && ids.every((i) => GEAR.tick.has(i));
   let h = gBandHtml({ col: mg ? GC.magic : GC.cont, ind, drop: aw ? "" : r._id, gid: r._id, drag: !CB && (!aw || !!aw.hold), tickall: aw && !aw.hold ? "" : r._id, allOn, name: gName(r), kind: mg ? "Magic container" : "Container", note, pct, fill, over, fold: r._id, open });
   if (!open) return h;
@@ -4756,7 +4762,7 @@ function gearMoveMany(rows, dest) {
       if (r.in && looseOk(c, r)) {
         moveRow(c, r, null);
         n++;
-      } else if (r.in) no.push(gShown(r) + " (it needs a pouch, sack or pack)");
+      } else if (r.in) no.push(gShown(r));
       return;
     }
     if (r === dest || r.in === dest._id) return;

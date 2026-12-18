@@ -5006,7 +5006,7 @@ function grantItem(c,it){
 }
 // ── Hands and stowing (GM rulings, Dec 2026): loose gear is what two hands can hold — two things; coins and treasure
 //    need a pouch, sack or pack. New gear goes into a container that has room: arrows to a quiver, the rest to a pack. ──
-const HANDS=0;
+
 function stowable(c,r){if(!r||r.in||r.away||r.treasure||r._nocarry||isCont(r))return false;if(r.notes==='weapon'||r.notes==='ranged'||r.notes==='armor'||r.notes==='shield')return false;const d=gDef(r);return !(d&&(d.group==='clothing'||d.wornWeight||d.group==='mounts'));}
 function stowSpot(c,r){
   if(!stowable(c,r))return null;const rd=gDef(r),add=rowW(r);
@@ -5158,6 +5158,15 @@ function gearSetup(c){
   if(!c.items)c.items=[];let ch=false;
   c.items.forEach(r=>{if(r&&!r._id){r._id=newGid();ch=true;}});
   c.items.forEach(r=>{if(r&&!r.no){c._no=Math.max(1000,+c._no||1000)+1;r.no=c._no;ch=true;}});
+  // Imported typed bags may have only a name and a magic flag. Keep custom
+  // capacities, IDs, contents, location and value intact.
+  for(const r of c.items){
+    if(!r.magic||r.treasure||r.cap!=null||r.fixW!=null||(+r.qty||1)!==1)continue;
+    const match=/^bag of holding\s+(?:\(type\s+(IV|III|II|I)\)|(?:type\s+)?(IV|III|II|I))$/i.exec(String(r.name||'').trim());
+    if(!match)continue;
+    const bag=BAGS[['I','II','III','IV'].indexOf((match[1]||match[2]).toUpperCase())];
+    r.cap=bag[2];r.fixW=bag[1];ch=true;
+  }
   const ids=new Set(c.items.map(r=>r._id));c.items.forEach(r=>{if(r.in&&!ids.has(r.in)){r.in=null;ch=true;}});
   const have={};c.items.forEach(r=>{if(r.notes==='weapon'||r.notes==='ranged')have[r.name]=(have[r.name]||0)+(+r.qty||1);});
   (c.weapons||[]).forEach(w=>{if(!w||!w.name)return;if(have[w.name]>0){have[w.name]--;return;}const d=ADNDEquipment.findWeapon(w.name);
@@ -5188,14 +5197,15 @@ function canPack(c,r,t){
     if(deep&&(t.in||!isMagicCont(t)))return 'It has a container inside it.';}
   if(td.accepts){if(!rd||!td.accepts.includes(rd.id))return 'It doesn’t go in a '+t.name.toLowerCase()+'.';
     if(td.capQty){const n=kids(c,t._id).reduce((s,k)=>s+(+k.qty||1),0);if(n+(+r.qty||1)>td.capQty)return 'Only '+Math.max(0,td.capQty-n)+' more fit — split the stack first.';}return '';}
-  const add=rowW(r)+(isCont(r)?heldW(c,r._id):0);
+  const add=fullW(c,r);
   const room=capOf(t)*10-heldW(c,t._id)-bagCount(t);if(add>room+1e-6){const per=parseFloat(r.weight)||0,fit=per?Math.floor((room+1e-6)/per):0;return fit>0&&(+r.qty||1)>1?'Only '+fit+' fit — split the stack first.':'It won’t fit: '+lbText(Math.max(0,room))+' lb of room left.';}
   for(let p=t.in?rowById(c,t.in):null,n=0;p&&n<8;n++){if(capOf(p)&&add>capOf(p)*10-heldW(c,p._id)+1e-6)return 'The '+p.name.toLowerCase()+' it is in is full.';p=p.in?rowById(c,p.in):null;}
   return '';
 }
-function looseOk(c,r){if(isCont(r)||isWeaponRow(r)||isAmmoRow(r)||looksWorn(c,r))return true;const L=looseRows(c);return L.length<HANDS||L.some(x=>x.name===r.name&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0));}
+// Loose gear has no hand limit. Keep unpacking separate from dropping or retrieving stored gear.
+function looseOk(c,r){return !!r.in&&!r.treasure&&!r._nocarry&&!awayOf(c,r);}
 function moveRow(c,r,dest){            // dest: a container row, or null for loose
-  const same=(c.items||[]).find(x=>x!==r&&x.in===(dest?dest._id:null)&&x.name===r.name&&!isCont(x)&&!isCont(r)&&!x.treasure&&!x.st&&!r.st&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0)&&!(dest==null&&isWorn(c,x)));
+  const same=(c.items||[]).find(x=>x!==r&&!x.away&&!x._nocarry&&!x.magic&&!r.magic&&x.in===(dest?dest._id:null)&&x.name===r.name&&!isCont(x)&&!isCont(r)&&!x.treasure&&!x.st&&!r.st&&(parseFloat(x.weight)||0)===(parseFloat(r.weight)||0)&&!(dest==null&&isWorn(c,x)));
   if(same){same.qty=(+same.qty||1)+(+r.qty||1);c.items=c.items.filter(x=>x!==r);}else r.in=dest?dest._id:null;
   saveChar(c);
 }
@@ -5243,7 +5253,7 @@ function rowMenu(btn,r){
   if(!r.treasure&&!r._nocarry&&!isWorn(c,r)){
     const targets=(c.items||[]).filter(t=>t!==r&&isCont(t)&&t._id!==r.in&&!canPack(c,r,t));
     its.push({sub:'Move to…'});
-    if(r.in&&looseOk(c,r))its.push({label:'&nbsp;&nbsp;'+(isCont(r)?'Carried by itself':isWeaponRow(r)?'Slung':'On the belt'),go:()=>{moveRow(c,r,null);charWin('inv');}});
+    if(r.in&&looseOk(c,r))its.push({label:'&nbsp;&nbsp;'+'Remove from container',go:()=>{moveRow(c,r,null);charWin('inv');}});
     targets.forEach(t=>its.push({label:'&nbsp;&nbsp;'+ESC(t.name)+(t.in?' <span '+CW_SM+'>(in '+ESC(((c.items||[]).find(x=>x._id===t.in)||{}).name||'')+')</span>':''),go:()=>{moveRow(c,r,t);charWin('inv');}}));
     if(!r.in&&!targets.length)its.push({sub:'&nbsp;&nbsp;nowhere it fits'});
     if((+r.qty||1)>1)its.push({label:'Split stack…',go:async()=>{const v=await GCCDialog.prompt('Split '+r.name,{intro:'How many do you take out of the '+r.qty+'?',placeholder:'1',okText:'Split'});const n=Math.floor(+v||0);
@@ -5282,7 +5292,7 @@ function bindInv(){
     z.ondragover=e=>{e.preventDefault();e.stopPropagation();z.classList.add('over');};
     z.ondragleave=()=>z.classList.remove('over');
     z.ondrop=e=>{e.preventDefault();e.stopPropagation();z.classList.remove('over');const r=byId(e.dataTransfer.getData('text/plain'));if(!r||CB)return;
-      if(z.dataset.drop==='loose'){if(r.in){if(!looseOk(c,r)){toast('It has to go in a pouch, sack or pack.');return;}moveRow(c,r,null);charWin('inv');}return;}
+      if(z.dataset.drop==='loose'){if(r.in){if(!looseOk(c,r))return;moveRow(c,r,null);charWin('inv');}return;}
       const t=byId(z.dataset.drop);if(!t||t===r||r.in===t._id)return;const why=canPack(c,r,t);if(why){toast(why==='no'?'That doesn’t go there.':why);return;}moveRow(c,r,t);charWin('inv');};
   });
 }
@@ -6851,10 +6861,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=08887ada"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=1906"></script>
+<script src="adnd-charwin.js?v=190601"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=1906"></script>
+<script src="adnd-sheet-runtime.js?v=190601"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=1897">
 <script src="adnd-travel-panel.js?v=1901"></script>
