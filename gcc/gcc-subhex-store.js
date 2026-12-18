@@ -77,7 +77,7 @@
   const DB_VERSION   = 1;
   const STORE_NAME   = 'overrides';
   const LS_BOOT_KEY  = 'gcc-subhex-overrides';   // unchanged — keeps back-compat
-  const CACHE_LIMIT  = 2000;                      // ~250KB at typical entry size
+  const CACHE_LIMIT  = 250;                      // ~32KB at typical entry size
   // ALL_KEYS is reserved for slice F2/F3 when regions/lakes also
   // move into IDB. F1 only handles overrides.
   const ALL_KEYS     = [LS_BOOT_KEY];

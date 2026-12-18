@@ -3381,3 +3381,43 @@ async def weather_march_retry(p):
         assert result[0]=='clock' and 'storage full' in result[1] and result[2:]==[1,1,'arrived',True,45],result
         return errs
     finally:await b.close()
+
+@scenario
+async def full_storage_march(p):
+    """Fill Chromium localStorage for real after departure. Resume without reroll."""
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=walker',wait_until='domcontentloaded')
+        await pg.evaluate('GHKnowledge.ready')
+        data=await pg.evaluate("""async()=>{
+          await GHTravelStorage.prepare();
+          GHMapHost.setParty(54,49,'-160,70');
+          scheduleTick=()=>{};
+          const start=(570*364+30)*1440+480;
+          let rolls=0;
+          GCCEncounters.check=()=>{rolls++;return {occurred:false,die:12,roll:8,successOn:1}};
+          startSubJourney(-159,69,{abs:start,move:12,continuous:true});
+          const j=state.journey;
+          tickJourney();
+          const cache={'1,2':{name:'X'.repeat(300000)}};
+          GCCSubhexStore.put('1,2',cache['1,2']);
+          await GCCSubhexStore.flush();
+          localStorage.setItem('gcc-subhex-overrides',JSON.stringify({...cache,'3,4':{name:'unsaved'}}));
+          let count=0;
+          for(let n=1048576;n>=1;n=Math.floor(n/2)){
+            try{localStorage.setItem('filler','x'.repeat(count+n));count+=n;n*=2}
+            catch(e){if(e.name!=='QuotaExceededError')throw e}
+          }
+          tickJourney();
+          const reason=j.pauseReason;
+          await GHTravelStorage.prepare();
+          await new Promise(r=>setTimeout(r,20));
+          for(let i=0;i<10&&j.status==='active';i++)tickJourney();
+          const last=await GHTravelStorage.read(journeyKey('gh-journey-last'));
+          return [reason,j.status,rolls,GHClock.read(clockConfig().key).length,
+            JSON.parse(localStorage.getItem('gcc-subhex-overrides')),JSON.parse(last)?.status,
+            GHMapHost.lastJourney()?.status,localStorage.getItem('filler').length===count];
+        }""")
+        assert data==['clock','arrived',1,1,{'3,4':{'name':'unsaved'}},'arrived','arrived',True],data
+        return errs
+    finally:await b.close()

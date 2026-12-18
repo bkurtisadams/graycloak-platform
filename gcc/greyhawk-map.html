@@ -1031,6 +1031,7 @@
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
+<script src="gcc-travel-storage.js?v=190401"></script>
 <script src="gcc-wilderness-clock.js?v=1904"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
@@ -1042,7 +1043,7 @@
 <script src="gcc-world-names.js?v=b3ab1eae"></script>
 <script src="gcc-world-map.js?v=187600"></script>
 <script src="gcc-rng.js?v=725fb699"></script>
-<script src="gcc-subhex-store.js?v=2a0d81e5"></script>
+<script src="gcc-subhex-store.js?v=190401"></script>
 <script src="gcc-subhex-data.js?v=1890"></script>
 <script src="gcc-subhex-travel.js?v=1879"></script>
 <script src="gcc-fog.js?v=1889"></script>
@@ -6090,7 +6091,7 @@ function clearActiveJourney(){
   try { localStorage.removeItem(journeyKey('gh-journey-active')); } catch (e) {}
 }
 function archiveJourney(j){
-  try { localStorage.setItem(journeyKey('gh-journey-last'), JSON.stringify(j)); } catch (e) {}
+  GHTravelStorage.archive(journeyKey('gh-journey-last'),j).catch(e=>console.warn('Journey archive',e));
   try { pushPcClock(j); } catch (e) {}
   setTimeout(journeyChanged, 0);
 }
@@ -6294,7 +6295,7 @@ function startSubJourney(Q, R, o){
   };
   subhexDest = { Q, R, rt, via, travelling: true };
   startJourneyExecution();
-  if (!state.journey || state.journey.status !== 'active'){ clearSubhexDest(); return false; }
+  if (!state.journey || (state.journey.status !== 'active' && state.journey.pauseReason!=='clock')){ clearSubhexDest(); return false; }
   setPartyGoal(null);
   if (waited) state.journey.log.push({ type: 'road-encounter', outcome: 'passed', day: 0, date: { ...date }, hex: { col: state.partyCol, row: state.partyRow }, message: 'The party camped for the night and set out at first light.' });
   drawSubhexDest();
@@ -6327,7 +6328,16 @@ function startJourneyExecution(){
   refreshJourneyOverlay();
   if (j.sub) document.getElementById('journey-log').classList.remove('open');
   else showJourneyLog();
-  saveActiveJourney();
+  if(!saveActiveJourney() && j.sub && activePcId()){
+    j.status='paused';j.pauseReason='clock';j.clockError=GHTravelStorage.message();
+    renderTrek();
+    GHTravelStorage.prepare().then(ok=>{
+      if(state.journey!==j||j.status!=='paused'||j.pauseReason!=='clock')return;
+      if(ok && saveActiveJourney())continueJourney();
+      else showToast(j.clockError);
+    });
+    return;
+  }
   scheduleTick();
 }
 let journeyTimer;
@@ -6486,8 +6496,11 @@ function tickWalk(j){
   j.cursor=Math.max(start,end);
   if(end>=s.endAbs)return arriveJourney();
   moveSubDuringJourney(j,journeyElapsed(j),false,end);
-  advanceJourneySlot();saveActiveJourney();scheduleTick();
+  advanceJourneySlot();
+  if(!saveActiveJourney())throw new DOMException('Journey checkpoint failed','QuotaExceededError');
+  scheduleTick();
 }
+const storageRetries=new WeakSet();
 function tickJourney(){
   const j = state.journey;
   if (!j || j.status !== 'active') return;
@@ -6495,12 +6508,22 @@ function tickJourney(){
   const offset = journeyElapsed(j);
   if(j.sub && GHWild.navigate(j)){ saveActiveJourney(); renderJourneyLog(); return; }
   if(activePcId() && (j.sub?.times||j.sub?.arrivals)){
-    try{return tickWalk(j);}catch(e){
+    try{tickWalk(j);storageRetries.delete(j);return;}catch(e){
       console.error('Wilderness clock',e);j.status='paused';j.pauseReason='clock';
       if(j.pendingEncounter?.mmStats)j.pauseReason='encounter';
-      j.clockError=e.name==='QuotaExceededError'?'Browser storage full. Free space and retry.':
+      j.clockError=e.name==='QuotaExceededError'?GHTravelStorage.message():
         (j.clockStage||'Travel')+' · '+String(e.message||e).slice(0,110);
-      saveActiveJourney();renderTrek();showToast('Travel paused. '+j.clockError);return;
+      saveActiveJourney();renderTrek();
+      if(e.name==='QuotaExceededError' && j.pauseReason==='clock' && !storageRetries.has(j)){
+        storageRetries.add(j);
+        GHTravelStorage.prepare().then(ok=>{
+          if(state.journey!==j||j.status!=='paused'||j.pauseReason!=='clock')return;
+          if(ok && saveActiveJourney())return continueJourney();
+          showToast('Travel paused. '+j.clockError);
+        });
+        return;
+      }
+      showToast('Travel paused. '+j.clockError);return;
     }
   }
   // Arrived?
@@ -8186,6 +8209,7 @@ function init(){
       revealFogAtParty(pcPos.col, pcPos.row);
       updatePartyMarker();
     }
+    GHTravelStorage.prepare();
     const restored = loadActiveJourney();
     if (restored){
       state.journey = restored;
@@ -8322,7 +8346,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.38.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.38.1';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
@@ -8501,7 +8525,7 @@ window.GHMapHost = {
   stageCamp: hit => !!(hit && activePcId() && stageRoadEncounter(hit.result, hit.ground.col, hit.ground.row, hit.ground.cell, hit.slot, true,hit.abs)),
   // The journey as the party document keeps it.
   // The journey this page last ended (arrived or halted), for a party record that missed the ending.
-  lastJourney: () => { try { const j = JSON.parse(localStorage.getItem(journeyKey('gh-journey-last')) || 'null'); return j && j.destination ? GHMapHost.journey(j) : null; } catch (e) { return null; } },
+  lastJourney: () => { try { const j = JSON.parse(localStorage.getItem(journeyKey('gh-journey-last')) || 'null'); return j?.summary || (j?.destination ? GHMapHost.journey(j) : null); } catch (e) { return null; } },
   journey: (jj) => {
     const j = jj || state.journey; if (!j) return null;
     const to = j.destination, hexes = Math.max(0, (j.route || []).length - 1);
