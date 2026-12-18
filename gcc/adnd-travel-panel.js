@@ -161,8 +161,8 @@
   window.addEventListener('gcc-gear-change',({detail:{id,source}})=>{
     for(const [key,frame] of frames){
       if(key==='live'){
-        if(!map&&id===active()&&source!==win&&win.querySelector('[data-cwtab].on[data-cwtab="inv"]'))charWin('inv');
-      }else if(key.startsWith(id+'/')&&frame.el.shadowRoot?.querySelector('[data-cwtab="inv"].on')&&!frame.el.shadowRoot.contains(source))frame.refresh?.();
+        if(!map&&id===active()&&source!==win&&win.querySelector('[data-cwtab="inv"].on,[data-company]'))charWin(CW_TAB);
+      }else if(key.startsWith(id+'/')&&frame.el.shadowRoot?.querySelector('[data-cwtab="inv"].on,[data-company]')&&!frame.el.shadowRoot.contains(source))frame.refresh?.();
     }
   });
   const sessions=new Map(),{frames}=ActorWindows;
@@ -194,9 +194,9 @@
     }
   });
   window.addEventListener('gcc-ride',()=>{
-    for(const [k,f] of frames)if(k.startsWith(active()+'/')&&f.el.shadowRoot?.querySelector('[data-move-box]'))f.refresh();
+    for(const [k,f] of frames)if(f.el.shadowRoot?.querySelector('[data-move-box],[data-company]'))f.refresh();
     if(!map){
-      if(win.querySelector('[data-move-box]'))charWin('sheet');
+      if(win.querySelector('[data-move-box],[data-company]'))charWin(CW_TAB);
       partyCardSoon();
     }
     render();
@@ -210,6 +210,13 @@
     }
     const key=id+'/'+(pile?'@ground':member);
     try{
+      // A direct Sheet or Gear action must also select that tab on a restored window.
+      if(tab&&frames.has(key)){
+        const f=frames.get(key);f.restore();
+        const buttons=f.el.shadowRoot.querySelectorAll('[data-cwtab]');
+        Array.from(buttons).find(b=>b.dataset.cwtab===tab)?.click();
+        return;
+      }
       ActorWindows.open(key,(root,w,close)=>{
         const live=!map&&id===active();
         const session=live?{c:CUR,ret:RET}:sessions.get(id)||{c:pc};

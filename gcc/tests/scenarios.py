@@ -2942,6 +2942,13 @@ async def travel_actors(p):
             await f.locator(selector).click()
             assert name in await f.locator('#win.on .win-h').inner_text()
             if name!='Maxwell': await f.locator('.win-x').click()
+        await pg.click('[data-cwtab=henchmen]')
+        assert 'Riding Comet' in await pg.inner_text('[data-company]')
+        await pg.click('[data-cwtab=mounts]')
+        assert 'Ridden by Nikki' in await pg.inner_text('[data-company]')
+        await pg.click('[data-company-row]:has-text("Star") button:text-is("Ride")')
+        assert await pg.evaluate("ADNDRiding.read('add_test_f')==='pony'")
+        await pg.click('[data-company-row]:has-text("Star") button:text-is("Dismount")')
         await f.locator('[data-cwtab=inv]').click()
         await f.locator('[data-denom=gp]').click()
         await f.locator('.cw-menu button').filter(has_text='Large pouch').click()
@@ -3827,6 +3834,44 @@ async def release_recruit(p):
             await pg.click('dialog button:text-is("Release")')
         assert await pg.evaluate("""()=>!JSON.parse(localStorage['gcc-retinue-add_test_f']).members.length&&
           JSON.parse(localStorage['gcc-add1e-chars']).find(c=>c._id==='mel').hpCurrent===14""")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def company_tabs(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(5000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');
+          const ch={...CUR,_id:'mel',characterName:'Melos',moveBase:'6',weight:140,items:[],weapons:[]};
+          RET.members.push({id:'mel',kind:'henchman',name:'Melos',classes:['fighter'],ch});
+          addMount('hippogriff');addMount('palfrey');
+          Object.assign(RET.mounts[0],{id:'hip',name:'Storm'});delete RET.mounts[0].ownerId;
+          Object.assign(RET.mounts[1],{id:'pony',name:'Star',ownerId:'mel'});
+          saveRet();saveChar(CUR);ADNDRiding.write(CUR._id,'hip','mel');charWin('henchmen');
+        }""")
+        assert 'Riding Storm' in await pg.inner_text('[data-company=henchmen]')
+        await pg.click('[data-cwtab=mounts]')
+        owned=await pg.inner_text('[data-company=mounts]')
+        assert 'Storm' in owned and 'Star' not in owned and 'Ridden by Melos' in owned
+        assert not await pg.locator('[data-company] button:text-is("Ride")').count()
+        await pg.click('[data-cwtab=henchmen]')
+        await pg.click('[data-company] button:text-is("Sheet")')
+        await pg.click('[data-move-box]')
+        await pg.click('[data-travel-choice=""]')
+        assert 'On foot' in await pg.inner_text('[data-company=henchmen]')
+        await pg.locator('[data-cwtab=mounts]').last.click()
+        own=await pg.inner_text('[data-company=mounts]')
+        assert 'Star' in own and 'Storm' not in own
+        await pg.click('[data-company=mounts] button:text-is("Ride")')
+        assert await pg.evaluate("ADNDRiding.read(CUR._id,'mel')==='pony'")
+        await pg.click('[data-company=mounts] button:text-is("Dismount")')
+        assert await pg.evaluate("!ADNDRiding.read(CUR._id,'mel')")
+        await pg.evaluate("openTravelActor(CUR._id,'pony','sheet')")
+        await pg.locator('[data-company=mounts] button:text-is("Gear")').evaluate('b=>b.click()')
+        assert await pg.locator('[data-cwtab=inv].on').count()
         return errs
     finally:
         await b.close()
