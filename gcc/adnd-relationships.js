@@ -4,6 +4,26 @@ window.ADNDRelationships=(()=>{
   const idOf=c=>String(c?._id||''), label=c=>c.name||c.characterName||idOf(c);
   const eligible=c=>idOf(c)&&!c.henchman&&!c.isTeam&&(!c.role||c.role==='pc');
   const ownedMounts=(company,owner,actor)=>(company.mounts||[]).filter(m=>String(m.ownerId||owner)===String(actor));
+  function ownerChoices(pc,company){
+    return [[idOf(pc),pc.characterName||'PC'],...(company.members||[])
+      .filter(h=>h.kind==='henchman'&&h.ch&&h.id&&!h.dead&&!h.away&&!h.leftBehind)
+      .map(h=>[String(h.id),h.name||h.ch.characterName||String(h.id)])];
+  }
+  function ownerField(pc,company,m){
+    const select=document.createElement('select');
+    select.className='gr-in';
+    select.dataset.mountOwner='';
+    select.style.width='100%';
+    const current=String(m.ownerId||idOf(pc));
+    for(const [id,name] of ownerChoices(pc,company))select.add(new Option(name,id,id===current,id===current));
+    if(!Array.from(select.options).some(o=>o.value===current))
+      select.add(new Option(ADNDRiding.owner(pc,company,m)+' (current)',current,true,true));
+    return '<label class="gr-f">Owner'+select.outerHTML+'</label><small>Changing owner keeps the current rider and cargo. Reassign mounts before releasing a henchman.</small>';
+  }
+  function validateOwner(pc,company,m,id){
+    if(String(m.ownerId||idOf(pc))===id)return;
+    check(ownerChoices(pc,company).some(([key])=>key===id),'Owner unavailable. Reopen the sheet.');
+  }
   function check(ok,msg){if(!ok)throw Error(msg)}
   function guard(){
     check(!window.GCCSidebar?.gearLocked?.(),'Finish combat before changing service.');
@@ -79,6 +99,11 @@ window.ADNDRelationships=(()=>{
     check(!to||(to!==id&&roster.some(c=>eligible(c)&&idOf(c)===to)),'Choose an independent PC.');
     check(!to||!entries.some(c=>String(c.henchmanOf)===id),'Reassign this actor’s own henchmen first.');
     const prev=b.read(ret(from),{}),m=(prev.members||[]).find(x=>String(x.id)===id);
+    if(from){
+      const keys=[id,String(m?.ch?._id||id)].filter(k=>k!==from);
+      const mounts=(prev.mounts||[]).filter(x=>x.ownerId&&keys.includes(String(x.ownerId)));
+      check(!mounts.length,'Reassign these mounts in Mount Details before changing service — '+mounts.map(x=>x.name||x.type).join(', '));
+    }
     check(!m||m.kind==='henchman'&&(!m.campaignId||m.campaignId===cp),'Conflicting company record.');
     check(!recruitOnly||entry.local&&!to,'Only a local recruit can be dismissed here.');
     const online=!recruitOnly&&!!(typeof ADNDParty!=='undefined'&&ADNDParty.me());
@@ -170,5 +195,5 @@ window.ADNDRelationships=(()=>{
       document.body.append(d);d.showModal();
     }catch(e){alert(e.message)}
   }
-  return {open,ownedMounts};
+  return {open,ownedMounts,ownerField,validateOwner};
 })();

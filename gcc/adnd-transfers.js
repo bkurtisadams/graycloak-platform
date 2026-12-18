@@ -27,11 +27,12 @@ window.GearTransfer=(()=>{
     requireOK(!host.locked(),'Finish combat or travel before moving gear.');
     requireOK(together(source.c,target.c),'Only your own characters at the same location can exchange gear.');
   }
-  function move(src,ids,dest,amount,coin){
+  function move(src,ids,dest,amount,coin,create){
     try{
-      const s=host.context(id(src.c)),t=dest.pc===id(src.c)?s:host.context(dest.pc);
+      const s=create?src:host.context(id(src.c)),t=dest.pc===id(src.c)?s:host.context(dest.pc);
       requireOK(s&&t&&s.c===src.c,'Reopen the actor sheets and retry.');
       ready(s,t);
+      if(create)requireOK(host.canGive(),'GM access required.');
       const key=GCC.KEYS.add1eChars,list=JSON.parse(localStorage.getItem(key)||'[]');
       const contexts=[...new Set([s,t])];
       for(const ctx of contexts){
@@ -57,6 +58,7 @@ window.GearTransfer=(()=>{
           used.add(r._id);
         }
       }
+      if(create)roots.push({...create(),_id:s.newId()});
       for(const k of selected){
         const r=items.find(x=>x._id===k);
         requireOK(r,'Item no longer available.');
@@ -91,7 +93,7 @@ window.GearTransfer=(()=>{
         else b[field]=(+b[field]||0)+amount;
       }else{
         requireOK(roots.length,'Select gear first.');
-        if(s===t&&roots.every(r=>(r.in||'')===(box?box._id:'')&&s.owner(a,r)===(h?.id||''))&&amount==null)
+        if(!create&&s===t&&roots.every(r=>(r.in||'')===(box?box._id:'')&&s.owner(a,r)===(h?.id||''))&&amount==null)
           return 0;
         if(amount!=null){
           const r=roots[0];
@@ -148,7 +150,7 @@ window.GearTransfer=(()=>{
       for(const ctx of contexts){
         const c=ctx.draft;
         const load=ctx.prepare(c);
-        if(ctx===t&&s!==t&&!h)requireOK(load.cat!=='overloaded','The recipient cannot carry that load.');
+        if(ctx===t&&(create||s!==t)&&!h)requireOK(load.cat!=='overloaded','The recipient cannot carry that load.');
         for(const next of ctx.rides(c)){
           if(next.total<=next.limit+1e-6)continue;
           const before=ctx.rides(ctx.c).find(m=>m.id===next.id);
@@ -256,6 +258,14 @@ window.GearTransfer=(()=>{
         box:key&&key!=='loose'&&!key.startsWith('h:')?key:''};
     }
   }
+  function grant(dst,create,tell){
+    if(!host.canGive())return tell('GM access required.');
+    if(!dst?.pc)return tell('Drop onto an actor sheet or container.');
+    const ctx=host.context(dst.pc);
+    if(!ctx)return tell('Reopen the actor sheet.');
+    const src={...ctx,toast:tell,clear:()=>{}};
+    if(move(src,[],dst,null,null,create))tell('Gave '+create().name+' to '+(ctx.holders.find(h=>h.id===dst.member)?.name||ctx.c.characterName)+'.');
+  }
   function reset(){highlight?.classList.remove('over');highlight=null;}
   window.addEventListener('dragover',e=>{
     if(!drag)return;
@@ -265,6 +275,10 @@ window.GearTransfer=(()=>{
   window.addEventListener('dragend',()=>{reset();drag=null;},true);
   window.addEventListener('drop',async e=>{
     if(!drag)return;
+    if(drag.create){
+      const {create,tell}=drag;drag=null;reset();e.preventDefault();e.stopPropagation();
+      return grant(target(e),create,tell);
+    }
     const {src,ids,shift,coin}=drag,dst=target(e);reset();drag=null;
     e.preventDefault();e.stopPropagation();if(!dst)return;
     if(dst.ground){
@@ -286,7 +300,10 @@ window.GearTransfer=(()=>{
     }
     move(src,ids,dst,amount,coin);
   },true);
-  return {init(h){host=h;},bind(w,ctx){windows.set(w,ctx);},
+  return {grant,startGrant(e,create,tell){
+      if(!host.canGive()){e.preventDefault();return}
+      drag={create,tell};e.dataTransfer.setData('application/x-gcc-template','local');e.dataTransfer.effectAllowed='copy';
+    },init(h){host=h;},bind(w,ctx){windows.set(w,ctx);},
     start(e,w,ids,coin){drag={src:windows.get(w),ids,coin,shift:e.shiftKey};e.dataTransfer.setData(type,'local');e.dataTransfer.effectAllowed='move';},
     pick(w,ids,coin){picker(windows.get(w),ids,coin);},
     storeCoins(w,box,member,n,k){const src=windows.get(w);return move(src,[],{pc:id(src.c),member,box},n,k);},

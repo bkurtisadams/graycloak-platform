@@ -4,10 +4,10 @@
   const dock=map?document.getElementById('travel-panel'):document.querySelector('.side');
   if(!dock)return;
   const host=window.GHTravel||{chat:()=>null,here:()=>SC};
-  const {roster,ESC,lj,sj,clsLine,retKey,isEmptyLoot}=GCCSheetRuntime(null,null,{});
+  const runtime=GCCSheetRuntime(null,null,{}),{roster,ESC,lj,sj,clsLine,retKey,isEmptyLoot}=runtime;
   const active=()=>map?ADNDWhere.pc:String(CUR?._id||'');
   const panel=document.createElement('div');panel.id='travel-dock';
-  const names={chat:'Chat',combat:'Combat',actors:'Actors',journal:'Journal',settings:'Settings'};
+  const names={chat:'Chat',combat:'Combat',actors:'Actors',items:'Items',journal:'Journal',settings:'Settings'};
   const panes=new Map(),byId=id=>document.getElementById(id);
   const key=()=>ADNDWhere.scoped('gcc-sidebar',active());
   const prefs=()=>lj(key())||{};
@@ -27,6 +27,8 @@
   }
   if(map)nav.insertAdjacentHTML('beforeend','<button id="fold" aria-label="Collapse sidebar">−</button>');
   const chat=panes.get('chat'),body=id=>panes.get(id).querySelector('main');
+  const canGive=()=>map?runtime.canGive():isGM()&&(!ADNDWhere.camp()||campGm());
+  const refreshBook=GCCCompendium.mount(body('items'),{active,canGive,bags:runtime.BAGS,esc:ESC});
   if(!map){
     chat.querySelector('main').remove();
     chat.append(byId('tabs'),byId('feed'),dock.querySelector('.say'));
@@ -129,6 +131,7 @@
     for(const [id,p] of panes){
       if(p.hidden||(!map&&id==='chat'))continue;
       let html='';
+      if(id==='items'){refreshBook();continue}
       if(id==='actors')html=actors();
       if(id==='journal')html=journal();
       if(id==='settings')html=settings();
@@ -167,7 +170,7 @@
   });
   const sessions=new Map(),{frames}=ActorWindows;
   GearTransfer.init({
-    people:who,active:c=>String(c._id)===active(),
+    canGive,people:who,active:c=>String(c._id)===active(),
     locked:()=>!map?!!CB:['active','paused'].includes(window.GHMapHost?.journey()?.status),
     context(id){
       const pc=who().find(c=>String(c._id)===id);if(!pc)return null;
