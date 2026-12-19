@@ -45,7 +45,7 @@ globalThis.GHClimate=(()=>{
     "Icy Sea": [54,50,"sea-cold"],
     "The Forgotten City": [11,0,"dust"]
   };
-  const aliases={'City of Greyhawk':'Greyhawk City','Ullakand':'Ullakind','Rushmoors':'Rushmoors / Grandwood Forest',
+  const aliases={'Moathouse':'Hommlet','The Moathouse':'Hommlet','City of Greyhawk':'Greyhawk City','Ullakand':'Ullakind','Rushmoors':'Rushmoors / Grandwood Forest',
     'Grandwood Forest':'Rushmoors / Grandwood Forest','Forgotten City':'The Forgotten City'};
   // Dragon #68, right-hand map parallels. Interpolate between printed rows.
   const parallels=[[2,54],[11,50],[23,45],[34,40],[46,35],[58,30],[69,25],[72,24],[81,20],[93,15]];
@@ -77,7 +77,7 @@ globalThis.GHClimate=(()=>{
     names.set(k,region);
     return region;
   }
-  function resolve({col,row,terrain,site,elevation}){
+  function resolve({col,row,terrain,site,elevation,cell}){
     if(!Number.isInteger(col)||!Number.isInteger(row))throw RangeError('Expected a world hex');
     let region=zone(col,row,String(terrain).startsWith('water'));
     const key=aliases[site]||site;
@@ -96,7 +96,21 @@ globalThis.GHClimate=(()=>{
     const yecha=region==='Yecha Hills'&&t==='hills';
     const known=Number.isFinite(elevation)?elevation:preset?.[1];
     const feet=known??(yecha?3000:heights[t]??0);
-    return {region,latitude:lat,elevation:feet,terrain:t,estimated:known==null,site:preset?site:null};
+    // Project both scales onto the same plane, in 30-mile units.
+    // These neighbouring sites share one observation point even in the town UI.
+    let x=col*Math.sqrt(3)/2,y=row+(col&1)/2;
+    if(key==='Hommlet'){
+      // Hommlet axial (-171,67) relative to the (70,50) map anchor.
+      x=52.9*Math.sqrt(3)/2;y=48.15;
+    }else if(cell&&Number.isFinite(cell.Q)&&Number.isFinite(cell.R)){
+      const c=globalThis.GCCSubhexData?.parentCenterAxial?.(col,row);
+      if(c){
+        const dq=cell.Q-c.Q;
+        x+=dq*Math.sqrt(3)/20;
+        y+=(cell.R-c.R+dq/2)/10;
+      }
+    }
+    return {weatherX:x,weatherY:y,region,latitude:lat,elevation:feet,terrain:t,estimated:known==null,site:preset?site:null};
   }
   function at(cell){
     const D=window.GCCSubhexData;
@@ -109,7 +123,7 @@ globalThis.GHClimate=(()=>{
     const site=feature?.name||(o&&nativeSite(cell.Q,cell.R)?.name);
     const center=!site&&D?.parentCenterAxial(col,row);
     const landmark=!site&&(!cell||center&&center.Q===cell.Q&&center.R===cell.R)?window.GCCLandmarks?.getByHex(col,row):null;
-    return resolve({col,row,terrain:cell?.t||sub?.terrain||base,site:site||landmark?.name,
+    return resolve({col,row,cell:o?cell:null,terrain:cell?.t||sub?.terrain||base,site:site||landmark?.name,
       elevation:feature?.elevation??ov?.elevation??landmark?.elevation});
   }
   return {resolve,latitude,at};

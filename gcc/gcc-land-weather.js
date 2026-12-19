@@ -17,6 +17,29 @@ globalThis.GHLandWeather = (() => {
       return 1+Math.floor(((x^(x>>>14))>>>0)*sides/4294967296);
     };
   }
+  // Stable random fields on a 180-mile lattice. Blend four independent
+  // Gaussian samples, normalise variance and map back to uniform dice.
+  // This avoids bias toward average rolls between lattice points.
+  function fieldRoller(seed,x,y){
+    const u=x/6,v=y/6,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+    const weights=[(1-a)*(1-b),a*(1-b),(1-a)*b,a*b];
+    const scale=Math.hypot(...weights);
+    const nodes=weights.map((_,k)=>roller(seed+':'+(i+k%2)+','+(j+(k>>1))));
+    return sides=>{
+      let z=0;
+      for(let k=0;k<4;k++){
+        const r=nodes[k];
+        z+=weights[k]*Math.sqrt(-2*Math.log(r(4294967296)/4294967296))*
+          Math.cos(2*Math.PI*r(4294967296)/4294967296);
+      }
+      z/=scale;
+      // Standard normal CDF, absolute error below 8e-8.
+      const t=1/(1+0.2316419*Math.abs(z));
+      const tail=0.39894228*Math.exp(-z*z/2)*t*(0.319381530+t*(-0.356563782+
+        t*(1.781477937+t*(-1.821255978+t*1.330274429))));
+      return Math.min(sides,1+Math.floor((z<0?tail:1-tail)*sides));
+    };
+  }
   function dice(expr,roll){
     const s=String(expr).replace(/\s/g,'').replace(/^½d|^1\/2d/,'0.5*d');
     if(/^\d+(\.\d+)?$/.test(s))return +s;
@@ -92,6 +115,12 @@ globalThis.GHLandWeather = (() => {
       }
       const k=standard.find(key=>events[key].diceRange[1]>=r);
       if(allowed(k,high,t,ctx))return k;
+      // Keep the same precipitation onset on opposite sides of the snow line.
+      if(ctx?.spatial&&high<=32&&k.startsWith('rainstorm-')){
+        const snow=k.replace('rainstorm-','snowstorm-');
+        if(allowed(snow,high,t,ctx))return snow;
+        if(allowed('snowstorm-light',high,t,ctx))return 'snowstorm-light';
+      }
     }
     return null;
   }
@@ -162,19 +191,20 @@ globalThis.GHLandWeather = (() => {
   function override(campaign,region){
     try{return JSON.parse(localStorage.getItem(overrideKey(campaign,region)))}catch{return null}
   }
-  function getForDay({date,campaign='',region='',terrain:t='plains',latitude=40,elevation=0,minute=720}){
+  function getForDay({date,weatherX,weatherY,campaign='',region='',terrain:t='plains',latitude=40,elevation=0,minute=720}){
     const day=dateNumber(date);
     if(![latitude,elevation,minute].every(Number.isFinite))throw RangeError('Invalid weather inputs');
-    const ctx={region,latitude,elevation,terrain:terrainKey(t)};
-    // Cache each local forecast separately. Only the region determines the
-    // weather rolls, so crossing a hill does not reroll the sky or prevailing wind.
-    const seed=JSON.stringify(['regional-1',campaign,region]);
-    const local=JSON.stringify(ctx);
+    const spatial=Number.isFinite(weatherX)&&Number.isFinite(weatherY);
+    const ctx={region,latitude,elevation,terrain:terrainKey(t),spatial};
+    // Older encounter payloads may contain only a region. Preserve their rolls.
+    const seed=JSON.stringify(spatial?['field-1',campaign]:['regional-1',campaign,region]);
+    const local=JSON.stringify([ctx,weatherX,weatherY]);
+    const random=spatial?key=>fieldRoller(key,weatherX,weatherY):roller;
     function daily(d){
       const stream=seed+':'+d,key=stream+local;
       if(!cache.has(key)){
         if(cache.size>=2048)cache.delete(cache.keys().next().value);
-        cache.set(key,generate(d,ctx,roller(stream),roller(stream+':wind'),roller(stream+':time')));
+        cache.set(key,generate(d,ctx,random(stream),random(stream+':wind'),random(stream+':time')));
       }
       return cache.get(key);
     }

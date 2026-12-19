@@ -174,3 +174,39 @@ test('19A: a GM can deliberately force a winter monsoon in Hommlet',()=>{
     assert.notEqual(w.getForDay({...args,minute:60}).active?.type,'monsoon');
   }finally{global.localStorage=original}
 });
+
+test('19B: town, world, encounter payload and Moathouse share the Hommlet forecast',()=>{
+  const town=GHClimate.resolve({col:54,row:49,site:'Hommlet'});
+  const map=GHClimate.resolve({col:53,row:48,site:'Hommlet',terrain:'plains'});
+  const moat=GHClimate.resolve({col:53,row:48,site:'The Moathouse'});
+  const forecast=c=>w.getForDay({...c,date:{year:570,monthIdx:3,day:15}});
+  for(const c of [map,moat,JSON.parse(JSON.stringify(map))])
+    assert.deepEqual(forecast(c),forecast(town));
+  assert.equal(w.pick(30,'mountains',rolls(64),{spatial:true}),'snowstorm-light');
+});
+test('19B: one 3-mile step across a parent boundary stays spatially continuous',()=>{
+  const saved=global.GCCSubhexData;
+  try{
+    global.GCCSubhexData={parentCenterAxial:(col,row)=>({Q:10*(col-70),R:10*(row-50)-5*(col-70)+5*(col&1)})};
+    const a=GHClimate.resolve({col:70,row:50,cell:{Q:4,R:0}});
+    const b=GHClimate.resolve({col:71,row:50,cell:{Q:5,R:0}});
+    assert.ok(Math.abs(Math.hypot(a.weatherX-b.weatherX,a.weatherY-b.weatherY)-0.1)<1e-9);
+  }finally{global.GCCSubhexData=saved}
+});
+test('19B: similar nearby climate across region boundaries, independent distant weather',t=>{
+  let nearby=0,distant=0,wet=0,shared=0;
+  const base={weatherX:47.95,weatherY:48,latitude:33,elevation:250,terrain:'hills',region:'Kron Hills'};
+  for(const [monthIdx,m] of months.entries())for(let day=1;day<=m.days;day++){
+    const forecast=changes=>w.getForDay({...base,...changes,date:{year:570,monthIdx,day}});
+    const a=forecast(),b=forecast({weatherX:48.05,region:'District F5'}),c=forecast({weatherX:76});
+    if(a.sky===b.sky)nearby++;
+    if(a.sky===c.sky)distant++;
+    if(a.intervals.length){
+      wet++;
+      if(b.intervals[0]?.start===a.intervals[0].start)shared++;
+    }
+    assert.deepEqual(forecast({region:'District F5'}),a);
+  }
+  t.diagnostic(JSON.stringify({nearby,distant,wet,shared}));
+  assert.ok(nearby>340&&distant<250&&wet>20&&shared>wet*.85);
+});
