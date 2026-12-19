@@ -122,3 +122,49 @@ body #travel-panel.gcc-layout{right:0;bottom:0;height:auto!important;border-radi
 .gcc-pane.live-tracker>main,.gcc-pane.live-tracker [data-float]{display:none}
 .gcc-pane.live-tracker #here.popped{position:static;flex:1;width:100%;max-height:none;box-shadow:none;border:none}
 .gcc-pane.live-tracker .ct-head{touch-action:none}
+
+/* Shared scene controls. Keep the map's fixed height for map overlays. */
+#world .scene-strip,#topbar.scene-strip{
+ background:linear-gradient(#100800,#1e1004);border-bottom:1px solid #604729;
+ color:#eadfc6;gap:9px;padding:0 14px;box-sizing:border-box;
+}
+#world .scene-strip{height:54px;z-index:12}
+.scene-strip h1{margin:0;font:600 15px Cinzel,serif;letter-spacing:.12em;color:#ebc46d;white-space:nowrap}
+#world .scene-strip>button,.scene-zoom button,#scene-kind{
+ height:32px;box-sizing:border-box;border:1px solid #624927;border-radius:3px;
+ background:transparent;color:#eadfc6;font:600 12px Cinzel,serif;padding:0 11px;
+ cursor:pointer;white-space:nowrap
+}
+#world .scene-strip>button:is(:hover,[aria-expanded=true]),.scene-zoom button:hover,
+#world .frame:hover{background:#402e19;color:#ffdb93}
+.scene-zoom{display:flex;align-items:center}
+.scene-zoom #zoom-display{border:0;width:55px;padding:0}
+#scene-kind{background:#e1b557;color:#281707;display:flex;align-items:center;cursor:default}
+.scene-location{flex:1;min-width:0;text-align:center;display:grid;gap:1px}
+.scene-location span,#world #w-name,#world #w-cls{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#world .frame{width:clamp(216px,22vw,340px);cursor:pointer;padding:2px 6px;border-left:1px solid #674d2e}
+#world .frame>div{min-width:0}
+#world .frame #w-port{flex:none;width:36px!important;height:36px!important}
+#world .scene-strip .menu{top:100%;max-height:65vh;overflow:auto;box-shadow:0 8px 25px #0009}
+#scene-options{right:auto}
+#world .scene-strip .menu button{display:flex;justify-content:space-between}
+#world .scene-strip .menu [hidden],#topbar #map-character[hidden]{display:none}
+@media(max-width:1180px){
+ .scene-strip h1,#world #w-cls,#topbar #travel-sync{display:none}
+ #world .scene-strip,#topbar.scene-strip{gap:5px;padding:0 6px}
+}
+@media(max-width:960px){
+ #world .scene-strip{height:auto;min-height:80px;flex-wrap:wrap;justify-content:center;padding:4px;gap:4px}
+ #world .scene-location{order:2;flex:1 1 55%}
+ #world .frame{order:3;width:42%;padding:0}
+ #world .frame #w-port{display:none}
+ #world .scene-strip>button,.scene-zoom button,#scene-kind{padding:0 6px;height:28px}
+ #topbar.scene-strip .sep{display:none}
+}
+@media(max-width:560px){
+ #scene-kind,#world .frame>div:last-child{display:none}
+ #world .scene-location{flex-basis:54%}
+ #world .scene-location span{font-size:12px!important}
+ #world .frame{width:38%}
+ #world .scene-strip>button,.scene-zoom button{font-size:11px;padding:0 4px}
+}

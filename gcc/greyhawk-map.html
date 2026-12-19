@@ -674,7 +674,7 @@
 </div></div>
 <div class="gcc-tools-overlay" id="gcc-tools-overlay"></div>
 
-<div id="topbar">
+<div id="topbar" class="scene-strip" role="group" aria-label="Wilderness controls">
   <h1>⚔ Greyhawk</h1>
   <div class="sep"></div>
   <button class="tb-btn" id="btn-zoom-out" aria-label="Zoom out">－</button>
@@ -709,6 +709,7 @@
   <span id="travel-sync" role="status" style="color:#efd59c;font-size:12px;max-width:16vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
   <div id="mode-label" hidden>OVERWORLD · 30 MI/HEX</div>
   <button class="tb-btn" id="btn-settings" title="Open Settings">⚙</button>
+  <button class="tb-btn" id="map-character" hidden>Character</button>
   <button class="tb-btn" id="party-tools" aria-expanded="false" aria-controls="gcc-active-badge">Party ▾</button>
   <button class="tb-btn" id="btn-panel-toggle">Hex ▸</button>
 </div>
@@ -8853,7 +8854,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-travel-tools.js?v=192600"></script>
 <script src="adnd-sheet-runtime.js?v=192801"></script>
 <script src="adnd-windows.js?v=193600"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=193600">
+<link rel="stylesheet" href="adnd-sidebar.css?v=194000">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
@@ -8869,6 +8870,9 @@ GHPartyHUD.init(GHMapHost);
 {
   const dock=document.getElementById('travel-panel');
   if(dock){
+    const sheet=document.getElementById('map-character');
+    sheet.hidden=false;
+    sheet.onclick=()=>{if(!GHTravel.openActor(activePcId()))showToast('Character sheet unavailable.');};
     const layout=()=>{
       document.documentElement.style.setProperty('--map-dock',(innerWidth-freeMapWidth())+'px');
       placeSubhexCard();

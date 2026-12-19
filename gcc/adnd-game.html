@@ -323,8 +323,26 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 
 <!-- ═══ WORLD ═══ -->
 <div class="screen" id="world">
-  <div class="topbar">
-    <div class="frame">
+  <div class="topbar scene-strip" role="group" aria-label="Scene controls">
+    <h1>⚔ Greyhawk</h1>
+    <div class="scene-zoom">
+      <button id="btn-zoom-out" aria-label="Zoom out">−</button>
+      <button id="zoom-display" title="Reset zoom and centre on character">100%</button>
+      <button id="btn-zoom-in" aria-label="Zoom in">＋</button>
+    </div>
+    <span id="scene-kind"></span>
+    <button id="scene-view" aria-expanded="false" aria-controls="scene-options">View ▾</button>
+    <div class="menu" id="scene-options">
+      <button id="scene-centre">Centre on character <span class="k">H</span></button>
+      <button id="scene-grid">Show grid</button>
+      <button data-open="map">Scene map <span class="k">M</span></button>
+    </div>
+    <button id="gm-btn" style="display:none" title="GM tools (G)">GM</button>
+    <div class="scene-location">
+      <span class="cz" style="font-weight:700;font-size:16px;letter-spacing:1px;color:#f4ead2" id="w-where"></span>
+      <span style="font-size:13px;color:#b9a888" id="w-when"></span>
+    </div>
+    <div class="frame" role="button" tabindex="0" data-open="char" title="Character sheet (C)">
       <span class="port" id="w-port" style="width:44px;height:44px;font-size:20px"></span>
       <div style="flex:1;display:flex;flex-direction:column;gap:4px">
         <div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px" id="w-name"></b><span style="font-size:12px;color:var(--tx3)" id="w-cls"></span></div>
@@ -332,26 +350,17 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;font-size:12px;color:var(--tx2);line-height:1.35"><span>AC <b style="color:#f4ead2" id="w-ac"></b></span><span><b style="color:#f4ead2" id="w-gp"></b> gp</span></div>
     </div>
-    <div style="flex:1;text-align:center;display:flex;flex-direction:column;gap:1px">
-      <span class="cz" style="font-weight:700;font-size:16px;letter-spacing:1px;color:#f4ead2" id="w-where"></span>
-      <span style="font-size:13px;color:#b9a888" id="w-when"></span>
-    </div>
-    <div style="display:flex;gap:6px">
-      <button class="btn" data-open="char">Character <span class="k">C</span></button>
+    <button data-open="party" title="Party (P)">Party</button>
+    <button id="w-menu-btn" aria-label="Game menu" aria-expanded="false" aria-controls="w-menu">Game ▾</button>
+    <div class="menu" id="w-menu">
       <button class="btn" data-open="inv">Gear <span class="k">I</span></button>
-      <button class="btn" data-open="party">Party <span class="k">P</span></button>
       <button class="btn" data-open="henchmen">Henchmen <span class="k">K</span></button>
-      <button class="btn" data-open="map">Map <span class="k">M</span></button>
       <button class="btn" data-open="spells">Spells <span class="k">B</span></button>
       <button class="btn" data-open="journal">Journal <span class="k">J</span></button>
-      <button class="btn" id="gm-btn" style="display:none;border-color:#7a5a9a;color:#d9c2f0" title="GM tools: edit characters, heal, resurrect, teleport, invulnerability">GM <span class="k">G</span></button>
-      <button class="btn" id="w-menu-btn" aria-label="Game menu" style="width:34px">≡</button>
-    </div>
-    <div class="menu" id="w-menu">
       <button data-menu="lobby">Return to character select</button>
       <button data-menu="tend">Tend the wounded</button>
 <button data-menu="sheet">Open full character sheet</button>
-      <button data-menu="grid" id="grid-menu">Show grid</button>
+      <button hidden data-menu="grid" id="grid-menu">Show grid</button>
       <button data-menu="keys">Keys and controls</button>
       <button data-menu="gm" id="gm-menu">GM tools (G)</button>
       <a href="index.html">Leave to the Campaign Corner</a>
@@ -1345,7 +1354,14 @@ function resize(){const r=$('vp').getBoundingClientRect();cv.width=dark.width=Ma
 window.addEventListener('resize',resize);
 // the grid and the scale: one map unit is 5 ft, so a 10 ft square is two units and a standing space is G
 const GRID_KEY='adnd-grid';let gridOn=false;try{gridOn=localStorage.getItem(GRID_KEY)==='1';}catch(e){}
-function mapCap(){if(!SC||!SCENES[SC])return;$('mm-cap').textContent=SCENES[SC].name+(LV&&SCENES[SC].levelNames?' · '+SCENES[SC].levelNames[LV]:'')+' · 3⅓ ft spaces';$('grid-menu').textContent=gridOn?'Hide grid':'Show grid';}
+function sceneTitle(){
+  const SD=SCENES[SC],pl=placeAt(tok.x,tok.y);
+  $('scene-kind').textContent=SC==='road'?'Encounter':SD.settlement?'Town':'Dungeon';
+  $('w-where').textContent=SD.name+(pl?' · '+pl.name:LV&&SD.levelNames?' · '+SD.levelNames[LV]:'');
+  $('w-where').title=$('w-where').textContent;
+  return pl;
+}
+function mapCap(){if(!SC||!SCENES[SC])return;sceneTitle();$('mm-cap').textContent=SCENES[SC].name+(LV&&SCENES[SC].levelNames?' · '+SCENES[SC].levelNames[LV]:'')+' · 3⅓ ft spaces';$('grid-menu').textContent=gridOn?'Hide grid':'Show grid';}
 function setGrid(on){gridOn=!!on;try{localStorage.setItem(GRID_KEY,gridOn?'1':'0');}catch(e){}mapCap();draw();}
 function drawGrid(z){
   const W=cv.width,H=cv.height,[x0,y0]=s2w(0,0),[x1,y1]=s2w(W,H),lines=(step,style,lw)=>{
@@ -1370,6 +1386,8 @@ function polyPath(c,pts){c.beginPath();pts.forEach((p,i)=>{const [X,Y]=w2s(p[0],
 function draw(){
   if(window.travelSheetMode)return;
   if(!S||!IMG||!CUR)return;
+  const zoomLabel=Math.round(cam.z*100)+'%';
+  if($('zoom-display').textContent!==zoomLabel)$('zoom-display').textContent=zoomLabel;
   markExplored();
   if(follow){cam.x=V().x;cam.y=V().y;}
   const z=PX*cam.z,W=cv.width,H=cv.height,k=getClock(CUR),amb=S.dark?0.04:ambient(k.min);
@@ -1719,7 +1737,7 @@ function hud(){
   $('w-cls').textContent=cap(c.characterClass)+(c.level?' '+c.level:'');
   $('w-hp').textContent='HP '+hp+' / '+(c.hpMax||'—');$('w-hpfill').style.width=Math.max(0,Math.min(100,hp/mx*100))+'%';
   $('w-ac').textContent=c===CUR?acNow():c.ac||'—';$('w-gp').textContent=gpText(c);
-  const pl=placeAt(tok.x,tok.y),SD=SCENES[SC];$('w-where').textContent=SD.name+(pl?' · '+pl.name:LV&&SD.levelNames?' · '+SD.levelNames[LV]:'');
+  const pl=sceneTitle(),SD=SCENES[SC];
   $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':recovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(CUR.recoverUntil)))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
   $('w-xp').style.width=xpPct(c)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();famBtn();
@@ -1865,7 +1883,15 @@ cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();HOVER=s2w
 window.addEventListener('mousemove',e=>{if(!drag)return;if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)drag.moved=true;else return;const z=PX*cam.z;cam.x=drag.cx-(e.clientX-drag.x)/z;cam.y=drag.cy-(e.clientY-drag.y)/z;draw();});
 window.addEventListener('mouseup',e=>{const d=drag;drag=null;if(!d||d.moved||e.button!==2||!S)return;follow=d.f;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);if(CB){const f=foeAt(x,y);if(f)markFoe(f);return;}const w=whoAt(x,y);if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));});
 cv.addEventListener('dblclick',e=>{if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w){if(!CB)setSel(idOfW(w));sheetFor(idOfW(w));}});
-cv.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(SC==='road'?.22:.45,Math.min(1.8,cam.z*(e.deltaY<0?1.12:1/1.12)));draw();},{passive:false});
+function sceneZoom(step){
+  if(!step)follow=true;
+  cam.z=step?Math.max(SC==='road'?.22:.45,Math.min(1.8,cam.z*1.12**step)):(SC==='road'?.32:1);
+  draw();
+}
+cv.addEventListener('wheel',e=>{e.preventDefault();sceneZoom(e.deltaY<0?1:-1);},{passive:false});
+$('btn-zoom-out').onclick=()=>sceneZoom(-1);
+$('btn-zoom-in').onclick=()=>sceneZoom(1);
+$('zoom-display').onclick=()=>sceneZoom(0);
 cv.addEventListener('click',e=>{
   if(DRAG_CLICK){DRAG_CLICK=false;return;}
   if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);
@@ -5491,10 +5517,35 @@ function openWin(kind){
 win.addEventListener('mousedown',e=>{if(win.classList.contains('actor-frame'))return;const h=e.target.closest('.win-h');if(!h||e.target.closest('button'))return;const r=win.getBoundingClientRect(),pr=$('vp').getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;
   const mv=ev=>{win.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';win.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px';};const up=()=>{window.removeEventListener('mousemove',mv);window.removeEventListener('mouseup',up);};
   window.addEventListener('mousemove',mv);window.addEventListener('mouseup',up);});
-document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openWin(b.dataset.open));
-$('w-menu-btn').onclick=()=>$('w-menu').classList.toggle('on');
+function sceneMenu(which){
+  for(const [id,trigger] of [['scene-options','scene-view'],['w-menu','w-menu-btn']]){
+    const el=$(id),on=id===which&&!el.classList.contains('on');
+    el.classList.toggle('on',on);
+    $(trigger).setAttribute('aria-expanded',String(on));
+    if(on&&id==='scene-options'){
+      $('scene-grid').textContent=$('grid-menu').textContent;
+      el.style.left=Math.max(4,Math.min($(trigger).offsetLeft,innerWidth-el.offsetWidth-6))+'px';
+    }
+  }
+}
+document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{sceneMenu();if(b.dataset.open==='char')return openTravelActor(CUR._id,'','sheet');openWin(b.dataset.open);});
+document.querySelector('#world .frame').onkeydown=e=>{
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();e.currentTarget.click()}
+};
+$('w-menu-btn').onclick=()=>sceneMenu('w-menu');
+$('scene-view').onclick=()=>sceneMenu('scene-options');
+$('scene-centre').onclick=()=>{sceneMenu();follow=true;draw()};
+$('scene-grid').onclick=()=>{sceneMenu();setGrid(!gridOn)};
+document.addEventListener('pointerdown',e=>{
+  if(document.querySelector('#world .topbar .menu.on')&&!e.target.closest('#scene-view,#w-menu-btn,#scene-options,#w-menu'))sceneMenu();
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&document.querySelector('#world .topbar .menu.on')){
+    e.stopImmediatePropagation();sceneMenu();
+  }
+},true);
 $('gm-btn').onclick=()=>gmWin();
-$('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)return;$('w-menu').classList.remove('on');
+$('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)return;sceneMenu();
   if(b.dataset.menu==='gm'){if(!isGM()){if(GCCDialog.confirm&&!(await GCCDialog.confirm('Turn on GM mode?','GM tools let you edit characters, heal, resurrect, teleport and more. This turns them on in this browser; open the page with ?gm=0 to turn them off.')))return;try{localStorage.setItem(GM_KEY,'1');}catch(e){}$('gm-btn').style.display='';}gmWin();return;}
   if(b.dataset.menu==='lobby'){if(CB){toast('Not in the middle of a fight.');return;}show('lobby');history.replaceState(null,'',location.pathname);renderLobby();}
   else if(b.dataset.menu==='grid'){setGrid(!gridOn);return;}
@@ -6980,7 +7031,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-traps.js?v=abd9ba1d"></script>
 <script src="adnd-sheet-runtime.js?v=192801"></script>
 <script src="adnd-windows.js?v=193600"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=193600">
+<link rel="stylesheet" href="adnd-sidebar.css?v=194000">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
