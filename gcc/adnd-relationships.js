@@ -224,7 +224,7 @@ window.ADNDRelationships=(()=>{
     }catch(e){alert(e.message)}
   }
   // Shared by the scene character window and the detached/map sheet runtime.
-  function henchTab({c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit}){
+  function henchTab({canTrain,c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit,hires}){
     const owner=String(c._id),cp=ADNDWhere.camp();
     const rows=people.filter(h=>!h.m.campaignId||String(h.m.campaignId)===String(cp));
     const actions=[];
@@ -249,10 +249,23 @@ window.ADNDRelationships=(()=>{
         '<span>HP '+aHp(m)+' / '+aMax(m)+' · AC '+ESC(aStat(m).ac)+'</span></div>'+
         '<div style="margin:4px 0 8px;color:var(--tx3)">'+ESC([clsLine(ch),status,m.pendingService?'Pending sync':''].filter(Boolean).join(' · '))+'</div>'+
         '<div style="display:flex;gap:6px;flex-wrap:wrap">'+button('Sheet',sheet('sheet'))+button('Gear',sheet('inv'))+
+        (canTrain(ch)?button('Training',sheet('level')):'')+
         (gm?button('Reassign',()=>service(false),!!lock):'')+
         (gm||(!m.linked&&!m.campaign)?button('Release',()=>service(true),!!lock):'')+'</div></article>';
     }
-    return {html:html+'</div>',bind:()=>win.querySelectorAll('[data-company-action]').forEach(b=>b.onclick=actions[b.dataset.companyAction])};
+
+    if(hires.length)html+='<div class="cat">Hirelings · '+hires.length+'</div>';
+    for(const h of hires){
+      const m=h.m,show=tab=>()=>window.openTravelActor(c._id,h.id,tab);
+      html+='<article style="padding:8px 0;border-bottom:1px solid var(--brd2)"><b>'+ESC(h.name)+'</b> · '+ESC(h.role)+' · '+aHp(m)+' / '+aMax(m)+' HP'+
+        (m.quest?' · Quest only':m.owedSp?' · Owed '+m.owedSp/10+' gp':'')+ESC(window.ADNDService?.paidUntil(m)||"")+
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px">'+button('Sheet',show('sheet'))+button('Gear',show('inv'))+
+        (window.ADNDService?.live(c)?button('Dismiss',()=>ADNDService.dismiss(c,m),!!lock):'')+'</div></article>';
+    }
+    return {html:html+'</div>',bind:()=>{
+      win.querySelectorAll('[data-company-action]').forEach(b=>b.onclick=actions[b.dataset.companyAction]);
+      window.ADNDService?.append(win,c);
+    }};
   }
   // Assign existing company mounts by ID. Store each new animal once, even with multiple sheets open.
   function mountEditor({c,RET,who,rows,win,canCreate,newMount,mountDef,MOUNT_BEAST,henchLocked,refresh},mode,target){
@@ -267,12 +280,17 @@ window.ADNDRelationships=(()=>{
     d.style.cssText='width:min(360px,82vw);background:#281f16;color:#ebdec5;border:1px solid #ad8851;border-radius:8px;padding:18px;font:16px/1.4 Georgia';
     d.innerHTML='<form style="display:grid;gap:12px"><strong></strong><label><span></span><select required style="display:block;width:100%;padding:8px;background:#392e21;color:inherit"></select></label><label>Name (optional)<input maxlength="60" style="display:block;box-sizing:border-box;width:100%;padding:8px;background:#392e21;color:inherit"></label><small></small><div role="alert" style="color:#ffb298"></div><div><button type="button">Cancel</button> <button type="submit" style="background:#deb658;color:#241706">Save</button></div></form>';
     const q=s=>d.querySelector(s),select=q('select'),create=mode==='new',transfer=mode==='transfer';
-    const title=transfer?'Change owner of '+target.name:(create?'New mount for ':'Assign mount to ')+ownerName;
+    const loose=mode==='loose';
+    const title=loose?'Turn loose '+target.name+'?':transfer?'Change owner of '+target.name:(create?'New mount for ':'Assign mount to ')+ownerName;
     q('strong').textContent=title;
     q('span').textContent=transfer?'New owner':create?'Mount type':'Company mount · current owner';
     q('input').parentElement.hidden=!create;
     q('small').textContent=create?'The new mount starts without a rider. Use Ride to mount up.':'Only ownership changes. The rider and all cargo stay with the mount.';
-    if(create){
+    if(loose){
+      select.add(new Option('Confirm','@loose'));select.parentElement.hidden=true;
+      q('small').textContent='This permanently removes the animal. Dismount and unload all cargo first.';
+      q('[type=submit]').textContent='Turn loose';
+    }else if(create){
       for(const type of Object.keys(MOUNT_BEAST))if(mountDef(type))select.add(new Option(mountDef(type).name,type));
     }else if(transfer){
       for(const [id,name] of ownerChoices(c,RET))if(id!==owner)select.add(new Option(name,id));
@@ -283,7 +301,7 @@ window.ADNDRelationships=(()=>{
       for(const [i,m] of (RET.mounts||[]).entries())if(!rows.some(h=>h.m===m))
         select.add(new Option('#'+(i+1)+' '+m.name+' · '+ADNDRiding.owner(c,RET,m)+' · '+m.hp+'/'+m.hpMax+' HP',m.id));
     }
-    if(!create){
+    if(!create&&!loose){
       select.onchange=()=>q('small').textContent=select.value==='@independent'?'Dismount and unload first. The creature will remain in Actors.':
         select.value.startsWith('@pool:')?'This creature will join the company with its current HP and notes.':'Only ownership changes. Rider and cargo stay with the mount.';
       select.onchange();
@@ -320,7 +338,7 @@ window.ADNDRelationships=(()=>{
           check(m&&!mounts.some(x=>x.id===m.id),'Could not create a unique mount.');
           m.name=q('input').value.trim()||m.name;
         }else{
-          const id=transfer?target.id:select.value;
+          const id=transfer||loose?target.id:select.value;
           const matches=mounts.filter(x=>String(x.id)===id);
           check(matches.length===1,'Mount unavailable or duplicate ID.');
           m=matches[0];
@@ -328,14 +346,14 @@ window.ADNDRelationships=(()=>{
         // A retry after a failed commit must not retain writes for an earlier selection.
         const write=batch();
         b.verify();
-        if(releasing){
-          check(profile(m)&&!pool.some(x=>x.id===m.id),'Creature already exists.');
+        if(releasing||loose){
+          if(releasing)check(profile(m)&&!pool.some(x=>x.id===m.id),'Creature already exists.');
           check(!['',...(saved.members||[]).map(x=>String(x.id))].some(id=>ADNDRiding.read(c._id,id)===m.id),'Dismount first.');
           const pc=b.read(chars,[]).find(x=>idOf(x)===String(c._id));
           const loaded=x=>x?.items?.some(i=>i.away?.hold===m.id)||x?.actorInventories?.actors?.some(a=>a.id===m.id&&a.items?.length);
           check(pc&&!loaded(c)&&!loaded(pc),'Unload all cargo before removing this mount.');
           const {ownerId,...free}=m;free.bookId=profile(m);
-          write.put(poolKey,[...pool,free]);
+          if(releasing)write.put(poolKey,[...pool,free]);
           write.put(key,{...saved,mounts:mounts.filter(x=>x!==m)});write.commit();
           mounts.splice(mounts.indexOf(m),1);released=m.id;
         }else{
@@ -380,7 +398,7 @@ function companyTab(ctx){
     }
     return loads.get(id);
   }
-  if(!mounts)return henchTab({c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit:maxHench()});
+  if(!mounts)return henchTab({canTrain:ctx.canTrain,c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit:maxHench(),hires:holderList().filter(h=>here(h.m)&&!h.mount&&h.m.kind!=='henchman')});
   const stat=(label,value)=>'<div style="min-width:62px"><small style="color:var(--tx3);display:block">'+label+'</small><b>'+ESC(value)+'</b></div>';
   const edit=(mode,h)=>()=>{
     try{mountEditor({...ctx,rows},mode,h)}
@@ -413,6 +431,7 @@ function companyTab(ctx){
         else if(!riding&&!unavailable&&option&&!option.move)sub+=' · Too heavy with rider';
       }
     }
+    if(!m.bookId)actions+=button('Turn loose',edit('loose',h),locked);
     if(((m.bookId||ctx.MOUNT_BEAST[m.type])&&GCCCreatures.allowed())||ownerChoices(c,RET).some(([id])=>id!==actor))actions+=button('Change owner',edit('transfer',h),locked);
     html+='<div data-company-row style="display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-bottom:1px solid var(--brd2)">'+
       '<div style="flex:1 1 155px;min-width:0;overflow-wrap:anywhere"><b style="font-size:17px">'+ESC(h.name)+'</b><div style="font-size:14px;color:var(--tx3)">'+ESC(sub)+'</div></div>'+

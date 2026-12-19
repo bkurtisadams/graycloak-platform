@@ -35,7 +35,11 @@ function cwFoot(c){return '<div class="win-f"><span style="font-size:14px">Purse
 
 // The company stores mounts together. Ownership controls this list, riding controls travel.
 function companyTab(c,who,tab){
-  return ADNDRelationships.companyTab({c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,
+  if(tab==='henchmen'&&c===CUR&&RET&&!CB&&inSettlement()){
+    processArrivals();
+    if(party().some(m=>m.kind==='soldier'&&!m.quest&&m.paidUntil<=nowAbs()))payDue();
+  }
+  return ADNDRelationships.companyTab({canTrain,c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,
     mountBeast,rideLock,setTravelRide,aHp,aMax,aStat,clsLine,maxHench,henchLocked,newMount,mountDef,MOUNT_BEAST,
     canCreate:()=>isGM()||campGm(),refresh:()=>{hud();draw();charWin(tab)}});
 }
@@ -174,7 +178,7 @@ function levelFeatures(c,k,n){
   return [now.join(' · ')||CW_CLASS[k]?.[0]||'—',next.join(' · ')||'No new listed ability'];
 }
 function levelBody(c){
-  const R=xpRows(c),gm=levelGM(c),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c),town=inSettlement();
+  const R=xpRows(c),gm=levelGM(c),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c);
   const cls=R.map(r=>{
     const n=r.trained,k=r.cls.replace('_','-'),limit=r.cap!=null&&n>=r.cap;
     const [now,next]=levelFeatures(c,k,n);
@@ -193,7 +197,7 @@ function levelBody(c){
       ${limit||!goal?'':`<b>Level ${n+1}</b><span>${ESC(next)}</span>
       <b>Training</b><span>${r.ready>n?(1500*n).toLocaleString()+' gp':Math.max(0,goal-r.xp).toLocaleString()+' XP needed'} · 1d3 weeks · Village or larger</span>`}</div></details>`;
   }).join('');
-  const train=ready?'<div class="adv-note">'+(CB?'Training unavailable during combat.':!town?'Return to a settlement to train.':'<button class="buy" id="lv-train">Train…</button>')+'</div>':'';
+  const train=ready?'<div class="adv-note">'+(window.ADNDService?ADNDService.training(c):'Return to a settlement to train.')+'</div>':'';
   const rows=L.map((e,i)=>`<tr><td>${ESC(e.label||'—')}</td><td>${ESC(e.roll||'—')}</td><td>${+e.hp||0}</td><td>${ESC(e.when||'')}</td>
     ${gm?`<td><button data-lvedit="${i}" aria-label="Edit ${ESC(e.label||'record')}">Edit</button></td>`:''}</tr>`).join('');
   return `<div class="adv">
@@ -207,7 +211,7 @@ function levelBody(c){
     </details></div>`;
 }
 function levelBind(c){
-  const t=win.querySelector('#lv-train');if(t)t.onclick=()=>companyWin('train');
+  window.ADNDService?.bindTraining(win,c,()=>charWin('level'));
   if(!levelGM(c))return;
   win.querySelector('#lv-edit').onclick=()=>levelEditWin(c);
   win.querySelector('#lv-add').onclick=()=>levelEditWin(c,-1);

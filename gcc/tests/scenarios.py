@@ -1387,7 +1387,7 @@ async def advancement_gm_corrections(p):
         await pg.evaluate("""()=>{
           const H={kind:'henchman',id:'hz',name:'Hal',classes:['fighter'],ch:{characterName:'Hal',characterClass:'Fighter',
             level:'4',hpMax:30,hpCurrent:21,xpTotal:9000,items:[],weapons:[],levelLog:[{label:'Fighter 4',hp:5}]}};
-          defM(H);RET.members.push(H);GEAR.who='hz';charWin('level');
+          defM(H);RET.members.push(H);saveRet();GEAR.who='hz';charWin('level');
         }""")
         await pg.click('[data-lvedit]')
         await pg.fill('#lv-hp','7')
@@ -4449,3 +4449,46 @@ async def named_creature_combat(p):
         assert await pg.evaluate("!FOES.some(x=>x.actorId)&&GCCCreatures.list()[0].notes==='Scout'&&!GCCCreatures.list()[0].placement")
         return errs
     finally:await b.close()
+
+@scenario
+async def sheet_services(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        pg.set_default_timeout(7000)
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');path=[]}")
+        await pg.keyboard.press('k')
+        await pg.click('[data-hiring] summary')
+        await pg.click('[data-hire="porter:short"]')
+        assert await pg.evaluate("party().some(x=>x.kind==='porter')")
+        await pg.wait_for_selector('#rc-go')
+        await pg.check('[data-rc=crier]')
+        await pg.click('#rc-go')
+        assert await pg.evaluate("RET.recruit.lastBy.crier!=null")
+        await pg.evaluate("""()=>{
+          party()[0].owedSp=5;saveRet();charWin('henchmen');
+        }""")
+        await pg.click('#pay-owed')
+        assert await pg.evaluate("party()[0].owedSp===0")
+        await pg.click('summary:text-is("Adjust follower HP · GM")')
+        await pg.fill('[data-mhp]','7')
+        await pg.click('#gm-mhpset')
+        assert await pg.evaluate("party()[0].hp===7")
+        await pg.evaluate("""()=>{
+          CUR.levelReady='4';CUR.levelTrained='3';setPurse(CUR,ADNDPurse.normalize({gp:10000}));
+          const ch={...CUR,_id:'nik',characterName:'Nikki',items:[],weapons:[],wealthGP:500};
+          RET.members.push({id:'nik',kind:'henchman',name:'Nikki',classes:['fighter'],ch});
+          saveRet();saveChar(CUR);charWin('henchmen');
+        }""")
+        await pg.click('[data-company] button:text-is("Training")')
+        await pg.click('[data-train]')
+        assert await pg.evaluate("party()[1].ch.levelTrained==='4'&&CUR.levelTrained==='3'&&CUR.wealthGP===6000")
+        await pg.click('[data-actor-window$="/nik"] .win-x')
+        await pg.evaluate("()=>charWin('level')")
+        await pg.click('[data-train]')
+        assert await pg.evaluate("CUR.levelTrained==='4'&&CUR.wealthGP===1500")
+        await pg.evaluate("()=>{addMount('pony');charWin('mounts')}")
+        await pg.click('[data-company] button:text-is("Turn loose")')
+        await pg.click('[data-mount-editor] [type=submit]')
+        assert await pg.evaluate("!RET.mounts.length&&!lj(retKey(CUR)).mounts.length")
+        return errs
+    finally: await b.close()

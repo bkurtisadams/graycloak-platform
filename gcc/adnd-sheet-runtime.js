@@ -631,11 +631,6 @@ function addMount(type) {
 function mountPanic(type) {
   return type === "hippogriff" ? 0 : MOUNT_WAR.has(type) ? 10 : 90;
 }
-function mountLine(m) {
-  const B = mountBeast(m.type), h = mountHd(m.type), war = MOUNT_WAR.has(m.type);
-  const at = B && war ? (B.attacks || []).map((a) => a.name + " " + a.dmg).join(", ") : "";
-  return [B ? "AC " + B.ac : "", h.n + (h.plus ? "+" + h.plus : "") + " HD", B ? "move " + B.move / 10 + "\u2033" + (B.fly ? ", flies " + B.fly / 10 + "\u2033" : "") : "", at].filter(Boolean).join(" \xB7 ");
-}
 function mountsFromGear() {
   if (!CUR || !RET || !Array.isArray(CUR.items)) return;
   let moved = 0;
@@ -664,16 +659,6 @@ function mountsFromGear() {
 function mountCard(m) {
   const D = mountDef(m.type) || {};
   return { kind: "mount", name: m.name, role: D.name || "Mount", hp: m.hp, hpMax: m.hpMax };
-}
-function mountsBody() {
-  const SM = 'style="font-size:13px;color:var(--tx3)"', L = RET.mounts || [];
-  let h = L.length ? "" : '<div class="empty" style="padding:8px 0">You have no mounts. The trader sells horses, ponies and mules.</div>';
-  L.forEach((m, i) => {
-    const D = mountDef(m.type) || {}, war = MOUNT_WAR.has(m.type), pn = mountPanic(m.type);
-    h += '<div class="row" style="align-items:flex-start"><span class="nm"><input data-mname="' + i + '" value="' + ESC(m.name) + '" aria-label="Name of this mount" style="font:inherit;font-weight:700;width:190px;background:var(--chip);color:var(--tx);border:1px solid var(--brd2);border-radius:3px;padding:3px 6px"> <span ' + SM + ">" + ESC(D.name || "") + "</span><br><span " + SM + ">" + ESC(mountLine(m)) + "</span><br><span " + SM + ">Carries " + (D.carry || 0) + " lb unslowed, " + (D.maxLoad || 0) + " lb at most, rider and gear counted.</span><br><span " + SM + ">" + (war ? "Fights at your order; never checks morale." : "Does not fight.") + (pn ? " Panics " + pn + "% of the time at fire, sudden movement, loud noise or strange smells." : " Does not panic.") + '</span></span><span class="pr">' + m.hp + " / " + m.hpMax + ' hp</span><button class="buy" data-mloose="' + i + '">Turn loose</button></div>';
-  });
-  if (isGM()) h += '<div class="cat" style="color:var(--gm,#c9a0e8)">GM</div><div class="row"><span class="nm"><select id="gm-mount" aria-label="Kind of mount" style="font:inherit;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px">' + Object.keys(MOUNT_BEAST).filter((k) => mountDef(k)).map((k) => '<option value="' + k + '">' + ESC(mountDef(k).name) + "</option>").join("") + '</select></span><button class="buy" id="gm-mount-go">Give this mount</button></div>';
-  return h + "<div " + SM + ' style="font-size:13px;color:var(--tx3);margin-top:10px">Mounts wait outside when you go into a building or below ground. Riding, fighting from the saddle and loading a mount are still to come.</div>';
 }
 var ENC = null;
 var FOES = [];
@@ -1914,290 +1899,8 @@ function syncReady(c) {
   if (capReady(c)) ch = true;
   return ch;
 }
-function trainingRows(c) {
-  c = c || CUR;
-  const t = trainedLevels(c), r = readyLevels(c), cl = clsList(c);
-  return cl.map((c2, i) => ({ cls: c2, from: t[i], ready: r[i], cost: 1500 * t[i] })).filter((x) => x.ready > x.from);
-}
-function trainOne(row, c) {
-  c = c || CUR;
-  const hench = c !== CUR, own = hench ? ADNDPurse.toGP(purse(c)) : 0, mine = hench ? Math.max(0, row.cost - own) : row.cost;
-  if (!ADNDPurse.canAffordGP(purse(CUR), mine)) {
-    toast("Training costs " + row.cost.toLocaleString() + " gp" + (hench && own ? " (" + Math.floor(own) + " from their own purse)" : "") + ".");
-    return;
-  }
-  if (!hench && recovering()) {
-    toast("You are not fit to train yet.");
-    return;
-  }
-  if (hench && own > 0) setPurse(c, ADNDPurse.deductGP(purse(c), Math.min(own, row.cost)).purse);
-  if (mine > 0) setPurse(CUR, ADNDPurse.deductGP(purse(CUR), mine).purse);
-  const weeks = d(3);
-  if (hench) restDays(weeks * 7);
-  else {
-    addMinutes(CUR, weeks * 7 * 1440);
-    CUR.restStreak = 0;
-    restSpells();
-  }
-  const cl = clsList(c), t = trainedLevels(c), i = cl.indexOf(row.cls);
-  t[i] = row.from + 1;
-  c.levelTrained = t.join("/");
-  c.level = c.levelTrained;
-  addBookPick(c, row.cls, 1);
-  let hd = null, adj = 0, roll = 0, flat = 0;
-  try {
-    const p = RULES.HIT_DIE_PROGRESSION[row.cls], before = RULES.getHitDiceAtLevel(row.cls, row.from), after = RULES.getHitDiceAtLevel(row.cls, row.from + 1);
-    hd = p.dieSize;
-    const dice = after.dice - before.dice;
-    flat = after.flatBonus - before.flatBonus;
-    for (let k = 0; k < dice; k++) roll += d(hd);
-    if (dice > 0) {
-      const cp = conProf(c);
-      adj = /fighter|paladin|ranger/.test(row.cls) ? cp.fighterHitPointAdjustment ?? cp.hitPointAdjustment : cp.hitPointAdjustment;
-      adj *= dice;
-    }
-  } catch (e) {
-    roll = d(8);
-  }
-  let gain = Math.max(1, roll + flat + adj);
-  if (cl.length > 1) gain = Math.floor(gain / cl.length);
-  const hpNow = +(c.hpCurrent !== "" && c.hpCurrent != null ? c.hpCurrent : c.hpMax || 0);
-  c.hpMax = +(c.hpMax || 0) + gain;
-  c.hpCurrent = hpNow + gain;
-  if (window.ADNDClassData && ADNDClassData.getSavingThrows) {
-    const best = [99, 99, 99, 99, 99];
-    cl.forEach((c2, k) => {
-      const sv = ADNDClassData.getSavingThrows(c2, t[k]) || [];
-      sv.forEach((v, j) => {
-        if (v < best[j]) best[j] = v;
-      });
-    });
-    ["savePPD", "savePP", "saveRSW", "saveBW", "saveSpell"].forEach((f, j) => {
-      if (best[j] < 99) c[f] = best[j];
-    });
-  }
-  logLevel(c, cap(row.cls.replace("-", " ")) + " " + t[i], ((hd ? "d" + hd + " " + roll : "") + (flat ? " + " + flat : "") + (adj ? sgn(adj) + " Con" : "") + (cl.length > 1 ? ", divided by " + cl.length : "")).trim(), gain);
-  saveChar(CUR);
-  if (hench) saveRet();
-  let title = "";
-  try {
-    title = RULES.getLevelTitle(row.cls, t[i]);
-  } catch (e) {
-  }
-  card('<div><b class="hit">' + (hench ? ESC(c.characterName) + " trained" : "Trained") + " to " + cap(row.cls.replace("-", " ")) + " " + t[i] + "</b>" + (title ? " \u2014 " + ESC(title) : "") + '</div><div class="d">' + weeks + " week" + (weeks > 1 ? "s" : "") + " of training \xB7 " + row.cost.toLocaleString() + " gp" + (hench ? " (" + Math.floor(Math.min(own, row.cost)) + " from their purse, " + Math.ceil(mine) + " from yours)" : "") + " \xB7 hit points " + (hd ? "d" + hd + " " + roll : "") + (flat ? " + " + flat : "") + (adj ? sgn(adj) + " Con" : "") + (cl.length > 1 ? " \xF7 " + cl.length : "") + " = <b>+" + gain + "</b> (max " + c.hpMax + ")</div>");
-  nar(hench ? "After " + weeks + " week" + (weeks > 1 ? "s" : "") + " of training, " + c.characterName + " is now " + (title || "level " + t[i]) + "." : "After " + weeks + " week" + (weeks > 1 ? "s" : "") + " of hard training you are now " + (title || "level " + t[i]) + ".");
-  hud();
-}
-function trainBody() {
-  const rows = trainingRows(), hs = party().filter((m) => m.kind === "henchman" && canTrain(m.ch));
-  let h;
-  if (!rows.length) {
-    h = '<div class="empty" style="padding:8px 0">You have nothing new to learn yet. Experience: ' + ESC(xpLine(CUR)) + ".</div>";
-  } else h = '<div style="font-size:13px;color:var(--tx3);margin-bottom:6px">Training takes 1d3 weeks and costs 1,500 gp \xD7 your current level (OSRIC 1.5.6).</div>' + rows.map((r, k) => '<div class="row"><span class="nm">' + cap(r.cls.replace("-", " ")) + " " + r.from + " \u2192 " + (r.from + 1) + (r.ready > r.from + 1 ? ' <span style="color:var(--tx3);font-size:12px">(ready for ' + r.ready + ")</span>" : "") + '</span><span class="pr">' + r.cost.toLocaleString() + ' gp</span><button class="buy" data-train="' + k + '"' + (ADNDPurse.equivGP(purse(CUR)) < r.cost ? ' disabled title="Not enough coin"' : "") + ">Train</button></div>").join("");
-  if (hs.length) h += '<div class="cat">YOUR HENCHMEN</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">They pay from their own purse; you make up the rest, and wait in Hommlet while they train.</div>' + hs.map((m) => trainingRows(m.ch).map((r, k) => '<div class="row"><span class="nm">' + ESC(m.name) + ": " + cap(r.cls.replace("-", " ")) + " " + r.from + " \u2192 " + (r.from + 1) + ' <span style="color:var(--tx3);font-size:12px">(their purse ' + gpText(m.ch) + ' gp)</span></span><span class="pr">' + r.cost.toLocaleString() + ' gp</span><button class="buy" data-htrain="' + ESC(m.id) + ":" + k + '">Train</button></div>').join("")).join("");
-  return h;
-}
-var HIRE_VIEW = null;
 function inSettlement() {
   return !!(SCENES[SC] && SCENES[SC].settlement);
-}
-function recruitLast(k) {
-  const R = RET.recruit;
-  if (R.lastBy) return R.lastBy[k] != null ? R.lastBy[k] : null;
-  return R.last != null ? R.last : null;
-}
-function companyWin(tab) {
-  if (!CUR || !RET) return;
-  const T = tab === "train" ? "train" : tab === "mounts" ? "mounts" : "hire", town = inSettlement(), ready = canTrain() || party().some((m) => m.kind === "henchman" && canTrain(m.ch));
-  if (T !== "hire") HIRE_VIEW = null;
-  const tabs = '<div class="win-tabs">' + [["hire", "Hire"], ["train", "Training" + (ready ? " \u25CF" : "")], ["mounts", "Mounts" + ((RET.mounts || []).length ? " (" + RET.mounts.length + ")" : "")]].map(([k, l]) => '<button data-tab="' + k + '"' + (k === T ? ' class="on"' : "") + ">" + l + "</button>").join("") + "</div>";
-  const body = T === "mounts" ? mountsBody() : T === "train" ? town ? trainBody() : '<div class="empty" style="padding:8px 0">Training needs a village or larger.</div>' : hireBody();
-  winShell("Your company", town ? SCENES[SC].name : "Away from town", body, pursFoot(), tabs, 520);
-  bindClose();
-  const re = () => companyWin(T);
-  win.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => companyWin(b.dataset.tab));
-  win.querySelectorAll("[data-mname]").forEach((b) => b.onchange = () => {
-    const m = RET.mounts[+b.dataset.mname], v = b.value.trim();
-    if (m && v) {
-      m.name = v.slice(0, 40);
-      saveRet();
-    }
-  });
-  win.querySelectorAll("[data-mloose]").forEach((b) => b.onclick = () => {
-    const m = RET.mounts[+b.dataset.mloose];
-    if (!m) return;
-    if (b.dataset.sure !== "1") {
-      b.dataset.sure = "1";
-      b.textContent = "Really turn loose?";
-      return;
-    }
-    RET.mounts.splice(+b.dataset.mloose, 1);
-    saveRet();
-    logl("Turned " + ESC(m.name) + " loose.");
-    re();
-  });
-  {
-    const g = win.querySelector("#gm-mount-go");
-    if (g) g.onclick = () => {
-      const m = addMount(win.querySelector("#gm-mount").value);
-      if (m) {
-        gmLog("gave a mount: " + ESC(m.name) + ".");
-        re();
-      }
-    };
-  }
-  win.querySelectorAll("[data-train]").forEach((b) => b.onclick = () => {
-    const r = trainingRows()[+b.dataset.train];
-    if (r) {
-      trainOne(r);
-      re();
-    }
-  });
-  win.querySelectorAll("[data-htrain]").forEach((b) => b.onclick = () => {
-    const [id, k] = b.dataset.htrain.split(":"), m = party().find((x) => x.id === id), r = m && trainingRows(m.ch)[+k];
-    if (r) {
-      trainOne(r, m.ch);
-      re();
-    }
-  });
-  if (T === "hire") bindHire(re);
-}
-var SMALL = 'style="font-size:12px;color:var(--tx3)"';
-function hireBody() {
-  processArrivals();
-  payDue();
-  if (HIRE_VIEW && HIRE_VIEW.offer) {
-    const app = RET.recruit.applicants.find((a) => a.id === HIRE_VIEW.offer);
-    if (app) return offerBody(app);
-    HIRE_VIEW = null;
-  }
-  const now = nowAbs(), ms = party(), nh = ms.filter((m) => m.kind === "henchman").length, mx = maxHench(), town = inSettlement();
-  let h = '<div class="cat">YOUR COMPANY</div>';
-  h += ms.length ? ms.map((m, k) => {
-    const L = R9.loyalty(CUR, m, now);
-    return '<div class="row"><span class="nm"><b>' + ESC(m.name) + "</b> <span " + SMALL + ">" + ESC(roleOf(m)) + " \xB7 " + aHp(m) + "/" + aMax(m) + " hp" + (m.recoverUntil && now < m.recoverUntil ? " \xB7 recovering" : "") + "</span><br><span " + SMALL + ">" + ESC(L.word.name) + " (loyalty " + L.score + ")" + (+m.owedSp ? ' \xB7 <span class="foe">owed ' + m.owedSp / 10 + " gp</span>" : "") + (m.quest ? " \xB7 for this quest only" : m.kind === "soldier" ? " \xB7 paid until " + ESC(dateText(fromAbs(m.paidUntil))) : "") + (m.kind === "henchman" && canTrain(m.ch) ? ' \xB7 <span class="hit">ready to train</span>' : "") + '</span></span><button class="btn" data-mem="' + k + '">Details</button><button class="btn" data-dis="' + k + '">Dismiss</button></div>';
-  }).join("") : '<div class="empty" style="padding:4px 0">You travel alone.</div>';
-  const ow = owedGp();
-  if (ow > 0) h += '<div class="row"><span class="nm">You owe your company ' + ow + ' gp.</span><button class="buy" id="pay-owed">Pay what you owe</button></div>';
-  if (town) h += '<div class="cat">TORCHBEARERS AND PORTERS</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">1 sp a day in the village (Table 2.2.1A). For a dungeon they want triple pay, 3 sp a day, and a quarter share of the treasure, settled when you get back to Hommlet. They go no deeper than the third level.</div>' + ["torchbearer", "porter"].map((k) => '<div class="row"><span class="nm"><b>' + R9.STANDARD[k].name + "</b> <span " + SMALL + ">" + ESC(R9.STANDARD[k].blurb) + '</span></span><span class="pr">3 sp a day</span><button class="buy" data-hire="' + k + ':short" title="Around here for a few days (Hommlet and the moathouse)">Nearby</button><button class="btn" data-hire="' + k + ':long" title="A long journey: only 1 in 6 will agree">Journey</button><button class="btn" data-hire="' + k + ':pay" title="A long journey with 3 days\u2019 extra pay (' + 3 * R9.STANDARD[k].daily + ' sp now): 1 in 2 agree">Journey +3 days</button></div>').join("") + '<div style="font-size:12px;color:var(--tx3);margin:2px 0 6px">Hired for nearby, they won\u2019t leave the area \u2014 they stay behind if you head for the abbey or out onto the road. For a long journey only 1 in 6 agree; 2\u20133 days\u2019 extra pay makes it 1 in 2 (2.2.1).</div>';
-  const mk = marketNow().filter((x) => x.n > 0);
-  if (town) h += '<div class="cat">MEN-AT-ARMS LOOKING FOR WORK THIS MONTH</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">A month\u2019s wage in advance (Table 2.2.2B); they bring their own arms. In a dungeon they also want triple daily pay and a quarter share, settled in Hommlet.</div>' + (mk.length ? mk.map((x) => {
-    const S9 = R9.SOLDIERS[x.type];
-    return '<div class="row"><span class="nm"><b>' + S9.name + "</b> \xD7" + x.n + "<br><span " + SMALL + ">" + ESC(S9.kitText) + " \xB7 AC " + S9.ac + " \xB7 move " + S9.move / 10 + '"</span></span><span class="pr">' + S9.wage + ' sp a month</span><button class="buy" data-sol="' + x.type + '"' + (ADNDPurse.toGP(purse(CUR)) < S9.wage / 10 ? ' disabled title="Not enough coin"' : "") + ">Hire</button></div>";
-  }).join("") : '<div class="empty" style="padding:4px 0">No soldiers in the village want work this month.</div>');
-  const R = RET.recruit;
-  h += '<div class="cat">HENCHMEN \u2014 ' + nh + " OF " + mx + " FOR YOUR CHARISMA</div>";
-  if (town && R.applicants.length) h += R.applicants.map((a, k) => {
-    const she = a.ch.sex === "female";
-    return '<div class="row"><span class="nm"><b>' + ESC(a.ch.characterName) + "</b>, " + (she ? "a woman" : "a man") + (a.ch.race !== "human" ? " (" + ESC(a.ch.race) + ")" : "") + ". Says " + (she ? "she" : "he") + " is a " + ESC(a.seen.said.toLowerCase()) + ".<br><span " + SMALL + ">" + ESC(cap(a.seen.look)) + "; " + ESC(a.seen.exp) + '.</span></span><button class="buy" data-offer="' + k + '"' + (nh >= mx ? ' disabled title="Your Charisma allows no more henchmen"' : "") + ">Make an offer</button></div>";
-  }).join("");
-  if (R.pending && R.pending.length) h += '<div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">Word is out. Anyone interested will come asking over the next few days \u2014 be in ' + ESC(SCENES[SC].name) + ' when they do.</span><button class="btn" id="rc-wait">Wait a day</button></div>';
-  const ways = [["crier", "Hire a public crier", 10], ["notices", "Post notices", 50], ["agents", "Use agents", 300], ["rounds", "Stand rounds at the inn", 0]];
-  const nextOf = (k) => {
-    const t = recruitLast(k);
-    return t != null ? t + R9.MONTH : null;
-  }, free = (k) => {
-    const n = nextOf(k);
-    return n == null || now >= n;
-  };
-  if (town) {
-    h += '<div style="font-size:13px;color:var(--tx3);margin:4px 0">Spread the word (2.2.3). Each way can be tried once a month; each way after the first takes 5% off the total. Applicants turn up over 2d4 days.</div>' + ways.slice(0, 3).map(([k, l, c]) => free(k) ? '<label class="row" style="cursor:pointer"><span class="nm"><input type="checkbox" data-rc="' + k + '" style="accent-color:#e2b45c"> ' + l + '</span><span class="pr">' + c + " gp</span></label>" : '<div class="row"><span class="nm" style="color:var(--tx3)">' + l + " \u2014 again on " + ESC(dateText(fromAbs(nextOf(k)))) + "</span></div>").join("") + (free("rounds") ? '<div class="row"><span class="nm">Stand rounds at the inn <span ' + SMALL + '>(1d4% for each 10 gp, up to 50 gp)</span></span><input type="number" id="rc-rounds" min="0" max="50" step="10" value="0" style="width:70px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px;font:inherit"></div>' : '<div class="row"><span class="nm" style="color:var(--tx3)">Stand rounds at the inn \u2014 again on ' + ESC(dateText(fromAbs(nextOf("rounds")))) + "</span></div>") + (ways.some(([k]) => free(k)) ? '<div style="display:flex;justify-content:flex-end;margin:4px 0"><button class="buy" id="rc-go">Spread the word</button></div>' : "");
-  } else h += '<div class="empty" style="padding:4px 0">Looking for henchmen and hiring men-at-arms needs a village or larger.</div>';
-  return h;
-}
-function offerBody(a) {
-  const kit = R9.kitFor(a.classes), min = 100 * a.level, she = a.ch.sex === "female";
-  return '<div style="line-height:1.5;margin-bottom:8px"><b>' + ESC(a.ch.characterName) + "</b>, " + (she ? "a woman" : "a man") + (a.ch.race !== "human" ? " (" + ESC(a.ch.race) + ")" : "") + ", says " + (she ? "she" : "he") + " is a " + ESC(a.seen.said.toLowerCase()) + ". " + ESC(cap(a.seen.look)) + "; " + ESC(a.seen.exp) + '.</div><div style="font-size:14px;line-height:1.6">The least they will consider: <b>' + min + " gp</b>.<br>Their kit, which you must provide: <b>" + ESC(kit.text) + "</b> (" + kit.cost + ' gp).<br>They also expect a half share of treasure, and healing when hurt.</div><div class="row" style="margin-top:8px"><span class="nm">Gold you offer <span ' + SMALL + '>(every 10 gp above the minimum helps)</span></span><input type="number" id="of-gp" min="' + min + '" step="10" value="' + min + '" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px;font:inherit"></div><label class="row" style="cursor:pointer"><span class="nm"><input type="checkbox" id="of-room" checked style="accent-color:#e2b45c"> Free room and board</span></label><div id="of-tot" style="font-size:13px;color:var(--tx3);margin:6px 0"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="of-back">Back</button><button class="buy" id="of-go">Make the offer</button></div>';
-}
-function bindHire(re) {
-  win.querySelectorAll("[data-hire]").forEach((b) => b.onclick = () => {
-    const [k, t] = b.dataset.hire.split(":");
-    hireStandard(k, t);
-    re();
-  });
-  win.querySelectorAll("[data-sol]").forEach((b) => b.onclick = () => {
-    hireSoldier(b.dataset.sol);
-    re();
-  });
-  win.querySelectorAll("[data-offer]").forEach((b) => b.onclick = () => {
-    const a = RET.recruit.applicants[+b.dataset.offer];
-    if (a) {
-      HIRE_VIEW = { offer: a.id };
-      re();
-    }
-  });
-  win.querySelectorAll("[data-mem]").forEach((b) => b.onclick = () => memberWin(party()[+b.dataset.mem], re));
-  win.querySelectorAll("[data-dis]").forEach((b) => b.onclick = async () => {
-    const m = party()[+b.dataset.dis];
-    if (!m) return;
-    if (m.kind === "henchman") {
-      if (!m.campaign && !m.linked && !isGM() && !campGm()) return ADNDRelationships.open({ owner: CUR._id, actor: m.id, release: true, recruitOnly: true });
-      if (!isGM() && !campGm()) return toast("Ask the GM to release this henchman.");
-      return ADNDRelationships.open({ owner: CUR._id, actor: m.id, release: true });
-    }
-    const ok = await GCCDialog.confirm("Dismiss " + ESC(m.name), ESC(m.name) + " leaves your service" + (+m.owedSp ? " (you still owe " + m.owedSp / 10 + " gp, which you will not pay)" : "") + ".", { okText: "Dismiss" });
-    if (!ok) return;
-    RET.members = party().filter((x) => x !== m);
-    saveRet();
-    nar(m.name + " takes their leave.");
-    hud();
-    draw();
-    re();
-  });
-  if ($("pay-owed")) $("pay-owed").onclick = () => {
-    party().forEach((m) => {
-      const o = +m.owedSp || 0;
-      if (o > 0) {
-        m.owedSp = 0;
-        payMember(m, o);
-      }
-    });
-    saveRet();
-    saveChar(CUR);
-    hud();
-    re();
-  };
-  if ($("rc-wait")) $("rc-wait").onclick = () => {
-    const g = restDays(1);
-    processArrivals();
-    nar("You wait a day at the inn." + (g ? " (+" + g + " hp)" : ""));
-    hud();
-    re();
-  };
-  if ($("rc-go")) $("rc-go").onclick = () => {
-    const sel = {};
-    win.querySelectorAll("[data-rc]").forEach((c) => {
-      if (c.checked) sel[c.dataset.rc] = 1;
-    });
-    recruit(sel, $("rc-rounds") ? +($("rc-rounds").value || 0) : 0);
-    hud();
-    re();
-  };
-  if ($("of-gp")) {
-    const a = RET.recruit.applicants.find((x) => x.id === HIRE_VIEW.offer), kit = R9.kitFor(a.classes);
-    const upd = () => {
-      const g = Math.max(0, Math.floor(+$("of-gp").value || 0));
-      $("of-tot").innerHTML = "You pay <b>" + (g + kit.cost) + " gp</b> if they accept (" + g + " gp offer + " + kit.cost + " gp kit). Your purse: " + gpText(CUR) + " gp.";
-    };
-    $("of-gp").oninput = upd;
-    upd();
-    $("of-back").onclick = () => {
-      HIRE_VIEW = null;
-      re();
-    };
-    $("of-go").onclick = () => {
-      const g = Math.floor(+$("of-gp").value || 0);
-      if (g < 100 * a.level) {
-        toast("They will not consider less than " + 100 * a.level + " gp.");
-        return;
-      }
-      const r = makeOffer(a, g, $("of-room").checked);
-      if (r === null) return;
-      HIRE_VIEW = null;
-      hud();
-      re();
-    };
-  }
 }
 function memberWin(m, back) {
   if (!m) return;
@@ -3655,7 +3358,7 @@ function cwFoot(c) {
   return '<div class="win-f"><span style="font-size:14px">Purse <b>' + ESC(ADNDEquipment.priceText(ADNDPurse.toGP(purse(c)))) + '</b></span><button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>';
 }
 function companyTab(c,who,tab){
-  return ADNDRelationships.companyTab({c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,
+  return ADNDRelationships.companyTab({canTrain,c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,
     mountBeast,rideLock,setTravelRide,aHp,aMax,aStat,clsLine,maxHench,henchLocked,newMount,mountDef,MOUNT_BEAST,
     canCreate:()=>isGM()||campGm(),refresh:()=>{hud();draw();charWin(tab)}});
 }
@@ -3854,7 +3557,7 @@ function levelFeatures(c, k, n) {
   return [now.join(" \xB7 ") || CW_CLASS[k]?.[0] || "\u2014", next.join(" \xB7 ") || "No new listed ability"];
 }
 function levelBody(c) {
-  const R = xpRows(c), gm = levelGM(c), L = Array.isArray(c.levelLog) ? c.levelLog : [], sum = L.reduce((s, e) => s + (+e.hp || 0), 0), mx = +(c.hpMax || 0), rest = mx - sum, ready = canTrain(c), town = inSettlement();
+  const R = xpRows(c), gm = levelGM(c), L = Array.isArray(c.levelLog) ? c.levelLog : [], sum = L.reduce((s, e) => s + (+e.hp || 0), 0), mx = +(c.hpMax || 0), rest = mx - sum, ready = canTrain(c);
   const cls = R.map((r) => {
     const n = r.trained, k = r.cls.replace("_", "-"), limit = r.cap != null && n >= r.cap;
     const [now, next] = levelFeatures(c, k, n);
@@ -3873,7 +3576,7 @@ function levelBody(c) {
       ${limit || !goal ? "" : `<b>Level ${n + 1}</b><span>${ESC(next)}</span>
       <b>Training</b><span>${r.ready > n ? (1500 * n).toLocaleString() + " gp" : Math.max(0, goal - r.xp).toLocaleString() + " XP needed"} \xB7 1d3 weeks \xB7 Village or larger</span>`}</div></details>`;
   }).join("");
-  const train = ready ? '<div class="adv-note">' + (CB ? "Training unavailable during combat." : !town ? "Return to a settlement to train." : '<button class="buy" id="lv-train">Train\u2026</button>') + "</div>" : "";
+  const train=ready?'<div class="adv-note">'+(window.ADNDService?ADNDService.training(c):'Return to a settlement to train.')+'</div>':'';
   const rows = L.map((e, i) => `<tr><td>${ESC(e.label || "\u2014")}</td><td>${ESC(e.roll || "\u2014")}</td><td>${+e.hp || 0}</td><td>${ESC(e.when || "")}</td>
     ${gm ? `<td><button data-lvedit="${i}" aria-label="Edit ${ESC(e.label || "record")}">Edit</button></td>` : ""}</tr>`).join("");
   return `<div class="adv">
@@ -3887,8 +3590,7 @@ function levelBody(c) {
     </details></div>`;
 }
 function levelBind(c) {
-  const t = win.querySelector("#lv-train");
-  if (t) t.onclick = () => companyWin("train");
+  window.ADNDService?.bindTraining(win,c,()=>charWin('level'));
   if (!levelGM(c)) return;
   win.querySelector("#lv-edit").onclick = () => levelEditWin(c);
   win.querySelector("#lv-add").onclick = () => levelEditWin(c, -1);

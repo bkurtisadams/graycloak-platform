@@ -340,7 +340,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
       <button class="btn" data-open="char">Character <span class="k">C</span></button>
       <button class="btn" data-open="inv">Gear <span class="k">I</span></button>
       <button class="btn" data-open="party">Party <span class="k">P</span></button>
-      <button class="btn" data-open="company">Company <span class="k">K</span></button>
+      <button class="btn" data-open="henchmen">Henchmen <span class="k">K</span></button>
       <button class="btn" data-open="map">Map <span class="k">M</span></button>
       <button class="btn" data-open="spells">Spells <span class="k">B</span></button>
       <button class="btn" data-open="journal">Journal <span class="k">J</span></button>
@@ -424,7 +424,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-dungeon.js?v=0afab9dd"></script>
 <script src="adnd-dungeon.js?v=ae8e069a"></script>
 <script src="adnd-henchmen.js?v=190703"></script>
-<script src="adnd-relationships.js?v=191500"></script>
+<script src="adnd-relationships.js?v=191600"></script>
 <script src="adnd-party.js?v=1894"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
@@ -1865,7 +1865,7 @@ document.addEventListener('keydown',e=>{
   if(k==='t'&&!CB){const w=HOVER?whoAt(HOVER[0],HOVER[1]):null;if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));else{TGT_PICK=!TGT_PICK;selBar();}return;}
   if(k==='b'){openWin('spells');return;}
   if(k==='p'){openWin('party');return;}
-  if(k==='k'){openWin('company');return;}
+  if(k==='k'){openWin('henchmen');return;}
   if(k==='c')openWin('char');else if(k==='i')openWin('inv');else if(k==='m')openWin('map');else if(k==='j')openWin('journal');
   else if(k==='h'){follow=true;draw();}
   else if(k==='8'){const b=document.querySelector('[data-act="familiar"]');if(b&&b.style.display!=='none')b.click();}
@@ -1994,11 +1994,6 @@ function newMount(type){
 function mountName(n){const w=/^Horse, war, (\w+)/.exec(n),h=/^Horse, (\w+)/.exec(n),up=x=>x.charAt(0).toUpperCase()+x.slice(1);return w?up(w[1])+' war horse':h?up(h[1])+(h[1]==='draft'?' horse':''):n;}
 function addMount(type){const m=newMount(type);if(!m||!RET)return null;RET.mounts.push(m);saveRet();return m;}
 function mountPanic(type){return type==='hippogriff'?0:MOUNT_WAR.has(type)?10:90;}
-function mountLine(m){
-  const B=mountBeast(m.type),h=mountHd(m.type),war=MOUNT_WAR.has(m.type);
-  const at=B&&war?(B.attacks||[]).map(a=>a.name+' '+a.dmg).join(', '):'';
-  return [B?'AC '+B.ac:'',h.n+(h.plus?'+'+h.plus:'')+' HD',B?'move '+(B.move/10)+'″'+(B.fly?', flies '+(B.fly/10)+'″':''):'',at].filter(Boolean).join(' · ');
-}
 // Mounts that were kept as rows of gear (before v0.34.0) join the company.
 function mountsFromGear(){
   if(!CUR||!RET||!Array.isArray(CUR.items))return;let moved=0;
@@ -2011,19 +2006,6 @@ function mountsFromGear(){
   if(moved){sj(retKey(CUR),RET);saveChar(CUR);}
 }
 function mountCard(m){const D=mountDef(m.type)||{};return {kind:'mount',name:m.name,role:D.name||'Mount',hp:m.hp,hpMax:m.hpMax};}
-function mountsBody(){
-  const SM='style="font-size:13px;color:var(--tx3)"',L=RET.mounts||[];
-  let h=L.length?'':'<div class="empty" style="padding:8px 0">You have no mounts. The trader sells horses, ponies and mules.</div>';
-  L.forEach((m,i)=>{const D=mountDef(m.type)||{},war=MOUNT_WAR.has(m.type),pn=mountPanic(m.type);
-    h+='<div class="row" style="align-items:flex-start"><span class="nm"><input data-mname="'+i+'" value="'+ESC(m.name)+'" aria-label="Name of this mount" style="font:inherit;font-weight:700;width:190px;background:var(--chip);color:var(--tx);border:1px solid var(--brd2);border-radius:3px;padding:3px 6px"> <span '+SM+'>'+ESC(D.name||'')+'</span>'+
-      '<br><span '+SM+'>'+ESC(mountLine(m))+'</span>'+
-      '<br><span '+SM+'>Carries '+(D.carry||0)+' lb unslowed, '+(D.maxLoad||0)+' lb at most, rider and gear counted.</span>'+
-      '<br><span '+SM+'>'+(war?'Fights at your order; never checks morale.':'Does not fight.')+(pn?' Panics '+pn+'% of the time at fire, sudden movement, loud noise or strange smells.':' Does not panic.')+'</span></span>'+
-      '<span class="pr">'+m.hp+' / '+m.hpMax+' hp</span><button class="buy" data-mloose="'+i+'">Turn loose</button></div>';});
-  if(isGM())h+='<div class="cat" style="color:var(--gm,#c9a0e8)">GM</div><div class="row"><span class="nm"><select id="gm-mount" aria-label="Kind of mount" style="font:inherit;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px">'+
-    Object.keys(MOUNT_BEAST).filter(k=>mountDef(k)).map(k=>'<option value="'+k+'">'+ESC(mountDef(k).name)+'</option>').join('')+'</select></span><button class="buy" id="gm-mount-go">Give this mount</button></div>';
-  return h+'<div '+SM+' style="font-size:13px;color:var(--tx3);margin-top:10px">Mounts wait outside when you go into a building or below ground. Riding, fighting from the saddle and loading a mount are still to come.</div>';
-}
 function shortTermStayBehind(){
   const stay=party().filter(m=>m.term==='short'&&aHp(m)>0);if(!stay.length)return;
   RET.members=party().filter(m=>!stay.includes(m));saveRet();placeParty();
@@ -4710,16 +4692,6 @@ function trainOne(row,c){
   nar(hench?'After '+weeks+' week'+(weeks>1?'s':'')+' of training, '+c.characterName+' is now '+(title||('level '+t[i]))+'.':'After '+weeks+' week'+(weeks>1?'s':'')+' of hard training you are now '+(title||('level '+t[i]))+'.');
   hud();
 }
-function trainBody(){
-  const rows=trainingRows(),hs=party().filter(m=>m.kind==='henchman'&&canTrain(m.ch));
-  let h;
-  if(!rows.length){h='<div class="empty" style="padding:8px 0">You have nothing new to learn yet. Experience: '+ESC(xpLine(CUR))+'.</div>';}
-  else h='<div style="font-size:13px;color:var(--tx3);margin-bottom:6px">Training takes 1d3 weeks and costs 1,500 gp × your current level (OSRIC 1.5.6).</div>'+
-    rows.map((r,k)=>'<div class="row"><span class="nm">'+cap(r.cls.replace('-',' '))+' '+r.from+' → '+(r.from+1)+(r.ready>r.from+1?' <span style="color:var(--tx3);font-size:12px">(ready for '+r.ready+')</span>':'')+'</span><span class="pr">'+r.cost.toLocaleString()+' gp</span><button class="buy" data-train="'+k+'"'+(ADNDPurse.equivGP(purse(CUR))<r.cost?' disabled title="Not enough coin"':'')+'>Train</button></div>').join('');
-  if(hs.length)h+='<div class="cat">YOUR HENCHMEN</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">They pay from their own purse; you make up the rest, and wait in Hommlet while they train.</div>'+
-    hs.map(m=>trainingRows(m.ch).map((r,k)=>'<div class="row"><span class="nm">'+ESC(m.name)+': '+cap(r.cls.replace('-',' '))+' '+r.from+' → '+(r.from+1)+' <span style="color:var(--tx3);font-size:12px">(their purse '+gpText(m.ch)+' gp)</span></span><span class="pr">'+r.cost.toLocaleString()+' gp</span><button class="buy" data-htrain="'+ESC(m.id)+':'+k+'">Train</button></div>').join('')).join('');
-  return h;
-}
 // trader buys gems and jewellery at their value (appraisal is not modelled yet)
 function sellBody(){
   const t=(CUR.items||[]).filter(i=>i.treasure==='gem'||i.treasure==='jewellery');
@@ -4752,27 +4724,109 @@ function sellItem(k){
   CUR.items=CUR.items.filter(x=>x!==i);const p=purse(CUR);p.gp+=+i.value||0;setPurse(CUR,p);saveChar(CUR);logl('Sold '+ESC(i.name)+' for '+(+i.value).toLocaleString()+' gp.');hud();
 }
 
-// ── the Company window (K): your henchmen and hirelings anywhere; hiring, recruiting and training in a village or larger ──
+// Settlement services on the active character sheet
 let HIRE_VIEW=null;
 function inSettlement(){return !!(SCENES[SC]&&SCENES[SC].settlement);}
 // When a way of recruiting was last used (older saves kept one date for all of them).
 function recruitLast(k){const R=RET.recruit;if(R.lastBy)return R.lastBy[k]!=null?R.lastBy[k]:null;return R.last!=null?R.last:null;}
-function companyWin(tab){
-  if(!CUR||!RET)return;
-  const T=tab==='train'?'train':tab==='mounts'?'mounts':'hire',town=inSettlement(),ready=canTrain()||party().some(m=>m.kind==='henchman'&&canTrain(m.ch));
-  if(T!=='hire')HIRE_VIEW=null;
-  const tabs='<div class="win-tabs">'+[['hire','Hire'],['train','Training'+(ready?' ●':'')],['mounts','Mounts'+((RET.mounts||[]).length?' ('+RET.mounts.length+')':'')]].map(([k,l])=>'<button data-tab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
-  const body=T==='mounts'?mountsBody():T==='train'?(town?trainBody():'<div class="empty" style="padding:8px 0">Training needs a village or larger.</div>'):hireBody();
-  winShell('Your company',town?SCENES[SC].name:'Away from town',body,pursFoot(),tabs,520);bindClose();
-  const re=()=>companyWin(T);
-  win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>companyWin(b.dataset.tab));
-  win.querySelectorAll('[data-mname]').forEach(b=>b.onchange=()=>{const m=RET.mounts[+b.dataset.mname],v=b.value.trim();if(m&&v){m.name=v.slice(0,40);saveRet();}});
-  win.querySelectorAll('[data-mloose]').forEach(b=>b.onclick=()=>{const m=RET.mounts[+b.dataset.mloose];if(!m)return;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Really turn loose?';return;}RET.mounts.splice(+b.dataset.mloose,1);saveRet();logl('Turned '+ESC(m.name)+' loose.');re();});
-  {const g=win.querySelector('#gm-mount-go');if(g)g.onclick=()=>{const m=addMount(win.querySelector('#gm-mount').value);if(m){gmLog('gave a mount: '+ESC(m.name)+'.');re();}};}
-  win.querySelectorAll('[data-train]').forEach(b=>b.onclick=()=>{const r=trainingRows()[+b.dataset.train];if(r){trainOne(r);re();}});
-  win.querySelectorAll('[data-htrain]').forEach(b=>b.onclick=()=>{const [id,k]=b.dataset.htrain.split(':'),m=party().find(x=>x.id===id),r=m&&trainingRows(m.ch)[+k];if(r){trainOne(r,m.ch);re();}});
-  if(T==='hire')bindHire(re);
-}
+// Only the live character advances the scene clock and pays settlement costs.
+// Detached henchman windows share the live character's retinue by reference.
+window.ADNDService={
+  paidUntil:m=>m.kind==="soldier"&&!m.quest&&m.paidUntil!=null?" · Paid until "+dateText(fromAbs(m.paidUntil)):"",
+  training(ch){
+    const hench=ch!==CUR;
+    if(hench&&!party().some(m=>m.kind==='henchman'&&m.ch===ch))return 'Open this actor as the active character to train.';
+    if(CB)return 'Training unavailable during combat.';
+    if(!inSettlement())return 'Return to a settlement to train.';
+    const own=hench?ADNDPurse.toGP(purse(ch)):0;
+    return trainingRows(ch).map((r,i)=>{
+      const due=Math.max(0,r.cost-own),ok=ADNDPurse.canAffordGP(purse(CUR),due);
+      return '<div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1">'+
+        ESC(cap(r.cls.replace(/[-_]/g,' ')))+' '+r.from+' → '+(r.from+1)+' · '+r.cost.toLocaleString()+' gp · 1d3 weeks'+
+        (hench?'<br>'+Math.min(own,r.cost).toLocaleString()+' gp from their purse · '+due.toLocaleString()+' gp from yours':'')+
+        '</span><button class="buy" data-train="'+i+'" '+(ok?'':'disabled')+'>'+(ok?'Train':'Insufficient funds')+'</button></div>';
+    }).join('');
+  },
+  bindTraining(root,ch,refresh){
+    const rows=trainingRows(ch);
+    root.querySelectorAll('[data-train]').forEach(b=>b.onclick=()=>{
+      const i=+b.dataset.train,r=trainingRows(ch)[i];
+      if(CB||!inSettlement()||!(ch===CUR||party().some(m=>m.kind==='henchman'&&m.ch===ch))||
+        !r||JSON.stringify(r)!==JSON.stringify(rows[i]))return toast('Training conditions changed. Reopen Details.');
+      b.disabled=true;trainOne(r,ch);refresh();
+      window.dispatchEvent(new CustomEvent('gcc-hench-change',{detail:{id:String(CUR._id),source:root}}));
+    });
+  },
+  append(root,c){
+    if(c!==CUR||root!==win||!RET)return;
+    const panel=root.querySelector('[data-company=henchmen]');
+    const again=()=>charWin('henchmen');
+    if(!CB){
+      const owed=owedGp();
+      if(owed>0){
+        const pay=document.createElement('button');pay.className='buy';pay.id='pay-owed';
+        pay.textContent='Pay outstanding wages · '+owed+' gp';
+        pay.onclick=()=>{
+          if(CB||c!==CUR)return;
+          party().forEach(m=>{const o=+m.owedSp||0;if(o>0){m.owedSp=0;payMember(m,o)}});
+          saveRet();saveChar(CUR);hud();again();
+        };
+        panel.append(pay);
+      }
+      if(inSettlement()){
+        const box=document.createElement('details');
+        HIRE_VIEW=null;
+        box.addEventListener("click",e=>{if(CB||CUR!==c||!inSettlement())e.stopPropagation()},true);
+        box.style.margin='12px 0';box.dataset.hiring='';
+        box.innerHTML='<summary class="cat" style="cursor:pointer">Hire &amp; recruit · '+gpText(CUR)+' gp'+
+          (RET.recruit.applicants.length?' · '+RET.recruit.applicants.length+' applicants':'')+
+          (RET.recruit.pending?.length?' · Awaiting replies':'')+'</summary><div></div>';
+        const render=()=>{
+          if(!box.isConnected||CB||c!==CUR||!inSettlement())return;
+          const content=box.querySelector('div');
+          content.innerHTML=hireBody();
+          bindHire(()=>{
+            if(!box.isConnected||CB||c!==CUR)return;
+            const offer=HIRE_VIEW;
+            again();
+            const next=win.querySelector('[data-hiring]');
+            if(next){HIRE_VIEW=offer;next.open=true}
+          });
+        };
+        box.ontoggle=()=>{if(box.open)render();else HIRE_VIEW=null};
+        panel.append(box);
+      }else panel.insertAdjacentHTML('beforeend','<p class="cw-empty">Hire and recruit in a settlement.</p>');
+    }
+    if(isGM()&&party().length){
+      const members=party().slice(),box=document.createElement('details');
+      box.innerHTML='<summary class="cat" style="cursor:pointer">Adjust follower HP · GM</summary>'+
+        members.map((m,i)=>'<label class="row"><span class="nm">'+ESC(m.name)+'</span><input class="gm-in" type="number" data-mhp="'+i+'" value="'+aHp(m)+'" style="width:72px"> / '+aMax(m)+'</label>').join('')+
+        '<button class="buy" id="gm-mhpset">Set hit points</button>';
+      box.querySelector('button').onclick=()=>{
+        if(!isGM()||CUR!==c)return;
+        for(const i of box.querySelectorAll('[data-mhp]')){
+          const m=members[+i.dataset.mhp];
+          if(!party().includes(m)||i.value===''||!Number.isSafeInteger(i.valueAsNumber)||i.value===i.defaultValue)continue;
+          const v=i.valueAsNumber;
+          if(v>aMax(m))(m.kind==='henchman'?m.ch:m).hpMax=v;
+          setAHp(m,v);if(v>0)m.recoverUntil=null;
+        }
+        saveRet();gmLog('updated follower hit points.');hud();draw();again();
+        window.dispatchEvent(new CustomEvent('gcc-hench-change',{detail:{id:String(c._id),source:root}}));
+      };
+      panel.append(box);
+    }
+  },
+  async dismiss(c,m){
+    if(c!==CUR||CB||!party().includes(m)||m.kind==='henchman')return;
+    if(!(await GCCDialog.confirm('Dismiss '+ESC(m.name),ESC(m.name)+' leaves your service'+(+m.owedSp?' with '+(m.owedSp/10)+' gp unpaid':'')+'.',{okText:'Dismiss'})))return;
+    if(c!==CUR||CB||!party().includes(m))return;
+    RET.members=party().filter(x=>x!==m);saveRet();saveChar(CUR);
+    window.ActorWindows?.frames.get(c._id+'/'+m.id)?.close();
+    nar(m.name+' takes their leave.');hud();draw();charWin('henchmen');
+  },
+  live:c=>c===CUR&&!CB
+};
 // ── townsfolk you can talk to: a figure in their building; click it to trade (or walk over first) ──
 function npcPlaces(){return PLACES.filter(p=>p.npc&&p.kind!=='exit');}
 // The shopkeeper stands at his spot, or a square aside when you (or one of yours) stand on it.
@@ -4822,15 +4876,9 @@ function sellGear(key){
 }
 const SMALL='style="font-size:12px;color:var(--tx3)"';
 function hireBody(){
-  processArrivals();payDue();
   if(HIRE_VIEW&&HIRE_VIEW.offer){const app=RET.recruit.applicants.find(a=>a.id===HIRE_VIEW.offer);if(app)return offerBody(app);HIRE_VIEW=null;}
   const now=nowAbs(),ms=party(),nh=ms.filter(m=>m.kind==='henchman').length,mx=maxHench(),town=inSettlement();
-  let h='<div class="cat">YOUR COMPANY</div>';
-  h+=ms.length?ms.map((m,k)=>{const L=R9.loyalty(CUR,m,now);
-    return '<div class="row"><span class="nm"><b>'+ESC(m.name)+'</b> <span '+SMALL+'>'+ESC(roleOf(m))+' · '+aHp(m)+'/'+aMax(m)+' hp'+(m.recoverUntil&&now<m.recoverUntil?' · recovering':'')+'</span><br>'+
-      '<span '+SMALL+'>'+ESC(L.word.name)+' (loyalty '+L.score+')'+(+m.owedSp?' · <span class="foe">owed '+(m.owedSp/10)+' gp</span>':'')+(m.quest?' · for this quest only':m.kind==='soldier'?' · paid until '+ESC(dateText(fromAbs(m.paidUntil))):'')+(m.kind==='henchman'&&canTrain(m.ch)?' · <span class="hit">ready to train</span>':'')+'</span></span>'+
-      '<button class="btn" data-mem="'+k+'">Details</button><button class="btn" data-dis="'+k+'">Dismiss</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">You travel alone.</div>';
-  const ow=owedGp();if(ow>0)h+='<div class="row"><span class="nm">You owe your company '+ow+' gp.</span><button class="buy" id="pay-owed">Pay what you owe</button></div>';
+  let h='';
   if(town)h+='<div class="cat">TORCHBEARERS AND PORTERS</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">1 sp a day in the village (Table 2.2.1A). For a dungeon they want triple pay, 3 sp a day, and a quarter share of the treasure, settled when you get back to Hommlet. They go no deeper than the third level.</div>'+
     ['torchbearer','porter'].map(k=>'<div class="row"><span class="nm"><b>'+R9.STANDARD[k].name+'</b> <span '+SMALL+'>'+ESC(R9.STANDARD[k].blurb)+'</span></span><span class="pr">3 sp a day</span><button class="buy" data-hire="'+k+':short" title="Around here for a few days (Hommlet and the moathouse)">Nearby</button><button class="btn" data-hire="'+k+':long" title="A long journey: only 1 in 6 will agree">Journey</button><button class="btn" data-hire="'+k+':pay" title="A long journey with 3 days’ extra pay ('+3*R9.STANDARD[k].daily+' sp now): 1 in 2 agree">Journey +3 days</button></div>').join('')+
     '<div style="font-size:12px;color:var(--tx3);margin:2px 0 6px">Hired for nearby, they won’t leave the area — they stay behind if you head for the abbey or out onto the road. For a long journey only 1 in 6 agree; 2–3 days’ extra pay makes it 1 in 2 (2.2.1).</div>';
@@ -4838,7 +4886,7 @@ function hireBody(){
   if(town)h+='<div class="cat">MEN-AT-ARMS LOOKING FOR WORK THIS MONTH</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">A month’s wage in advance (Table 2.2.2B); they bring their own arms. In a dungeon they also want triple daily pay and a quarter share, settled in Hommlet.</div>'+
     (mk.length?mk.map(x=>{const S9=R9.SOLDIERS[x.type];return '<div class="row"><span class="nm"><b>'+S9.name+'</b> ×'+x.n+'<br><span '+SMALL+'>'+ESC(S9.kitText)+' · AC '+S9.ac+' · move '+(S9.move/10)+'"</span></span><span class="pr">'+S9.wage+' sp a month</span><button class="buy" data-sol="'+x.type+'"'+(ADNDPurse.toGP(purse(CUR))<S9.wage/10?' disabled title="Not enough coin"':'')+'>Hire</button></div>';}).join(''):'<div class="empty" style="padding:4px 0">No soldiers in the village want work this month.</div>');
   const R=RET.recruit;
-  h+='<div class="cat">HENCHMEN — '+nh+' OF '+mx+' FOR YOUR CHARISMA</div>';
+  h+='<div class="cat">RECRUIT HENCHMEN</div>';
   if(town&&R.applicants.length)h+=R.applicants.map((a,k)=>{const she=a.ch.sex==='female';return '<div class="row"><span class="nm"><b>'+ESC(a.ch.characterName)+'</b>, '+(she?'a woman':'a man')+(a.ch.race!=='human'?' ('+ESC(a.ch.race)+')':'')+'. Says '+(she?'she':'he')+' is a '+ESC(a.seen.said.toLowerCase())+'.<br><span '+SMALL+'>'+ESC(cap(a.seen.look))+'; '+ESC(a.seen.exp)+'.</span></span><button class="buy" data-offer="'+k+'"'+(nh>=mx?' disabled title="Your Charisma allows no more henchmen"':'')+'>Make an offer</button></div>';}).join('');
   if(R.pending&&R.pending.length)h+='<div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">Word is out. Anyone interested will come asking over the next few days — be in '+ESC(SCENES[SC].name)+' when they do.</span><button class="btn" id="rc-wait">Wait a day</button></div>';
   // Each way of spreading the word can be tried once a month (2.2.3), alone or together.
@@ -4865,16 +4913,6 @@ function bindHire(re){
   win.querySelectorAll('[data-hire]').forEach(b=>b.onclick=()=>{const [k,t]=b.dataset.hire.split(':');hireStandard(k,t);re();});
   win.querySelectorAll('[data-sol]').forEach(b=>b.onclick=()=>{hireSoldier(b.dataset.sol);re();});
   win.querySelectorAll('[data-offer]').forEach(b=>b.onclick=()=>{const a=RET.recruit.applicants[+b.dataset.offer];if(a){HIRE_VIEW={offer:a.id};re();}});
-  win.querySelectorAll('[data-mem]').forEach(b=>b.onclick=()=>memberWin(party()[+b.dataset.mem],re));
-  win.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{const m=party()[+b.dataset.dis];if(!m)return;
-      if(m.kind==='henchman'){
-        if(!m.campaign&&!m.linked&&!isGM()&&!campGm())return ADNDRelationships.open({owner:CUR._id,actor:m.id,release:true,recruitOnly:true});
-        if(!isGM()&&!campGm())return toast('Ask the GM to release this henchman.');
-        return ADNDRelationships.open({owner:CUR._id,actor:m.id,release:true});
-      }
-    const ok=await GCCDialog.confirm('Dismiss '+ESC(m.name),ESC(m.name)+' leaves your service'+(+m.owedSp?' (you still owe '+(m.owedSp/10)+' gp, which you will not pay)':'')+'.',{okText:'Dismiss'});if(!ok)return;
-    RET.members=party().filter(x=>x!==m);saveRet();nar(m.name+' takes their leave.');hud();draw();re();});
-  if($('pay-owed'))$('pay-owed').onclick=()=>{party().forEach(m=>{const o=+m.owedSp||0;if(o>0){m.owedSp=0;payMember(m,o);}});saveRet();saveChar(CUR);hud();re();};
   if($('rc-wait'))$('rc-wait').onclick=()=>{const g=restDays(1);processArrivals();nar('You wait a day at the inn.'+(g?' (+'+g+' hp)':''));hud();re();};
   if($('rc-go'))$('rc-go').onclick=()=>{const sel={};win.querySelectorAll('[data-rc]').forEach(c=>{if(c.checked)sel[c.dataset.rc]=1;});recruit(sel,$('rc-rounds')?+($('rc-rounds').value||0):0);hud();re();};
   if($('of-gp')){const a=RET.recruit.applicants.find(x=>x.id===HIRE_VIEW.offer),kit=R9.kitFor(a.classes);
@@ -4966,10 +5004,12 @@ function openPlaceWin(p,tab){
     else if(T==='food')body='<div class="cat">MEALS</div>'+INN.food.map((it,k)=>row('food',k,it)).join('')+'<div class="cat">DRINK</div>'+INN.drink.map((it,k)=>row('drink',k,it)).join('');
     else if(T==='work')body=Q.workBody(p);
     else{const ru=Q?Q.rumours():[];body=ru.length?'<div style="font-size:13px;color:var(--tx3);margin-bottom:6px">The innkeeper leans on the bar and tells you what he has heard.</div>'+ru.map(t=>'<div class="row"><span class="nm">“'+ESC(t)+'”</span></div>').join(''):'<div class="empty" style="padding:8px 0">The innkeeper shrugs. “Quiet of late.”</div>';}
-    if(T!=='work')body+='<div style="font-size:13px;color:var(--tx3);margin-top:10px">Hiring help and training: your Company window (K).</div>';
+    if(T!=='work')body+='<div style="font-size:13px;color:var(--tx3);margin-top:10px"><button class="btn" id="inn-hire">Hire &amp; recruit</button> <button class="btn" id="inn-train">Training · Details</button></div>';
     const hurt=+(CUR.hpCurrent||CUR.hpMax||0)<+(CUR.hpMax||0);
     winShell(p.name,p.greet,body,'<div class="note">'+(hurt?'You are hurt. Resting a full day heals by the OSRIC rest rule — use Rest (6).':'You are unhurt.')+'</div>'+pursFoot(),tabs,null);
     win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));bindClose();
+    if($('inn-hire'))$('inn-hire').onclick=()=>{openWin('henchmen');const d=win.querySelector('[data-hiring]');if(d){d.open=true;d.scrollIntoView({block:'nearest'})}};
+    if($('inn-train'))$('inn-train').onclick=()=>{GEAR.who='';charWin('level')};
     if(Q)Q.bindWork(win,()=>openPlaceWin(p,Q.hasWork(p.id)?'work':'room'));
     win.querySelectorAll('[data-inn]').forEach(b=>b.onclick=()=>{const [kind,k]=b.dataset.inn.split('|'),it=INN[kind][+k];
       const free=kind==='room'&&+k===1&&+CUR.innNights>0;
@@ -5363,7 +5403,7 @@ function openWin(kind){
   if(kind==='spells'){spellsWin();return;}
   if(kind==='tend'){tendWin();return;}
   if(kind==='party'){$('w-menu').classList.remove('on');ptyWin();return;}
-  if(kind==='company'){$('w-menu').classList.remove('on');companyWin();return;}
+  if(kind==='henchmen'){$('w-menu').classList.remove('on');GEAR.who='';charWin('henchmen');return;}
   $('w-menu').classList.remove('on');
   const c=CUR;
   if(kind==='char'||kind==='inv'){if(typeof GEAR!=='undefined')GEAR.who=whoById(SELID)&&SELID!=='pc'?SELID:'';charWin(kind==='char'?'sheet':'inv');return;}
@@ -6759,7 +6799,7 @@ function gmGive(c,it,qty){
 function gmWin(tab){
   if(!isGM()||!CUR)return;$('w-menu').classList.remove('on');
   const T=tab||'char',t=gmTarget(),c=t.c,hs=party().filter(m=>m.kind==='henchman');
-  const tabs='<div class="win-tabs">'+[['char','Character'],['gear','Coin & gear'],['powers','Powers'],['world','World'],['company','Company']].map(([k,l])=>'<button data-gtab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  const tabs='<div class="win-tabs">'+[['char','Character'],['gear','Coin & gear'],['powers','Powers'],['world','World']].map(([k,l])=>'<button data-gtab="'+k+'"'+(k===T?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
   const who=(T==='char'||T==='gear')&&hs.length?'<div class="row"><span class="nm">Editing</span><select id="gm-who" class="gm-in" style="width:200px"><option value="pc">'+ESC(CUR.characterName||'You')+' (you)</option>'+hs.map(m=>'<option value="'+ESC(m.id)+'"'+(String(m.id)===String(GM_WHO)?' selected':'')+'>'+ESC(m.name)+' (henchman)</option>').join('')+'</select></div>':'';
   const inp=(f,l,w,type)=>'<label class="gm-f"><span>'+l+'</span><input class="gm-in" data-f="'+f+'" type="'+(type||'text')+'" value="'+ESC(c[f]==null?'':c[f])+'" style="width:'+(w||70)+'px"></label>';
   let body='',foot='';
@@ -6799,11 +6839,6 @@ function gmWin(tab){
       '<div class="row"><span class="nm">Bring every monster here back to life, at home, unmet</span><button class="buy" id="gm-respawn"'+(CB?' disabled':'')+'>Restock monsters</button></div>'+
       (SC==='hommlet'&&RET?'<div class="row"><span class="nm">Would-be henchmen in or near Hommlet (GM number)</span><input id="gm-pool" class="gm-in" type="number" min="0" value="'+(SCENES.hommlet.henchPool||0)+'" style="width:56px"><button class="btn" id="gm-poolset">Set for this visit</button></div>':'');
     foot='<div class="win-f">'+(CB?'Teleporting waits until the fight is over.':'')+'<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
-  }else{
-    const ms=party();
-    body=ms.length?ms.map(m=>'<div class="row"><span class="nm"><b>'+ESC(m.name)+'</b> <span style="font-size:13px;color:var(--tx3)">'+ESC(roleOf(m))+'</span></span><span style="font-size:13px;color:var(--tx3)">HP</span><input class="gm-in" data-mhp="'+ESC(m.id)+'" type="number" value="'+aHp(m)+'" style="width:56px"><span style="font-size:13px;color:var(--tx3)">/ '+aMax(m)+'</span><button class="btn" data-mdis="'+ESC(m.id)+'">Dismiss</button></div>').join(''):'<div class="empty">You have no company. Hire at the inn in Hommlet.</div>';
-    body+='<div class="note" style="margin:10px 0 0">Edit a henchman’s abilities, coin and gear from the Character and Coin &amp; gear tabs.</div>';
-    foot='<div class="win-f">'+(ms.length?'<button class="buy" id="gm-mhpset">Set hit points</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }
   winShell('GM tools',(T==='char'||T==='gear')?'Editing '+(t.m?t.m.name:(CUR.characterName||'you')):'Only you see this',body,foot,tabs,500);bindClose();
   win.querySelectorAll('[data-gtab]').forEach(b=>b.onclick=()=>gmWin(b.dataset.gtab));
@@ -6851,17 +6886,7 @@ function gmWin(tab){
     W('gm-respawn').onclick=async()=>{if(CB)return;const fk=foesKey(CUR,SC),saved=lj(fk);if(saved?._placed)localStorage.setItem(fk,JSON.stringify({_placed:saved._placed}));else localStorage.removeItem(fk);const met=lj(metKey())||{};(ENC?ENC.groups:[]).forEach(g=>delete met[g.id]);sj(metKey(),met);await loadFoes();draw();gmLog('restocked the monsters here.');};
     if(W('gm-poolset'))W('gm-poolset').onclick=()=>{SCENES.hommlet.henchPool=Math.max(0,Math.floor(+W('gm-pool').value||0));gmLog('Hommlet’s pool of would-be henchmen is '+SCENES.hommlet.henchPool+' until you reload.');};
   }
-  if(T==='company'){
-    win.querySelectorAll('[data-mdis]').forEach(b=>b.onclick=async()=>{const m=party().find(x=>String(x.id)===b.dataset.mdis);if(!m)return;
-      if(m.kind==='henchman'){
-        if(!m.campaign&&!m.linked&&!isGM()&&!campGm())return ADNDRelationships.open({owner:CUR._id,actor:m.id,release:true,recruitOnly:true});
-        if(!isGM()&&!campGm())return toast('Ask the GM to release this henchman.');
-        return ADNDRelationships.open({owner:CUR._id,actor:m.id,release:true});
-      }
-      if(GCCDialog.confirm&&!(await GCCDialog.confirm('Dismiss '+m.name+'?','They leave your service at once, unpaid wages and all.')))return;
-      RET.members=party().filter(x=>x!==m);if(CB)CB.allies=CB.allies.filter(x=>x!==m);saveRet();gmLog('dismissed '+ESC(m.name)+'.');hud();draw();gmWin('company');});
-    if(W('gm-mhpset'))W('gm-mhpset').onclick=()=>{win.querySelectorAll('[data-mhp]').forEach(i=>{const m=party().find(x=>String(x.id)===i.dataset.mhp);if(m&&i.value!==''){const v=Math.floor(+i.value);if(m.kind!=='henchman'&&v>m.hpMax)m.hpMax=v;if(m.kind==='henchman'&&v>+m.ch.hpMax)m.ch.hpMax=v;setAHp(m,v);if(v>0)m.recoverUntil=null;}});saveRet();gmLog('set your company’s hit points.');hud();draw();gmWin('company');};
-  }
+
 }
 function gmHeal(){CUR.hpCurrent=+CUR.hpMax||1;CUR.recoverUntil=null;CUR.restStreak=0;saveChar(CUR);gmLog('healed you fully.');hud();draw();}
 function gmTeleportTo(x,y){
@@ -6928,10 +6953,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=191100"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=191300"></script>
+<script src="adnd-charwin.js?v=191600"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=191300"></script>
+<script src="adnd-sheet-runtime.js?v=191600"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=190900">
 <script src="adnd-compendium.js?v=190800"></script>
@@ -6942,7 +6967,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-actors.js?v=191400"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=191100">
 <script src="adnd-directory.js?v=191400"></script>
-<script src="adnd-travel-panel.js?v=191500"></script>
+<script src="adnd-travel-panel.js?v=191600"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

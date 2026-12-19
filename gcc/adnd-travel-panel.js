@@ -134,7 +134,7 @@
       for(const f of c.followers||[])rows+='<small>'+ESC(f.name||f.role||'Follower')+'</small>';
       rows+=map?'<button data-inspect="'+attr(c.id)+'">View party card</button></details>':cmd('party','Party details')+'</details>';
     }
-    if(!map)rows+=cmd('party','Manage party')+cmd('company','Company');
+    if(!map)rows+=cmd('party','Manage party');
     else if(window.GHPartyHUD?.canForm?.())rows+=cmd("form","Form a party");
     else if(window.GHPartyHUD?.cardInfo()?.leader)rows+=cmd('invite','Invite player');
     if(map){
