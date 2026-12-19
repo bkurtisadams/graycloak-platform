@@ -5156,7 +5156,7 @@ async def details_rolls(p):
         for key in ['attack-matrix','save-matrix','slot-detail']:
             await pg.click('[data-'+key+']>summary')
         result=await pg.evaluate("""()=>{
-          const cells=row=>Array.from(row.querySelectorAll('td'),td=>Number(td.textContent));
+          const cells=row=>Array.from(row.querySelectorAll('td'),td=>parseInt(td.textContent,10));
           const hits=[...document.querySelectorAll('[data-attack-matrix] tbody tr:last-child')].flatMap(cells);
           const saves=[...document.querySelectorAll('[data-save-matrix] tbody tr')].map(cells);
           const slots=[...document.querySelectorAll('[data-slot-detail] tbody tr')].map(r=>cells(r)[0]);
@@ -5172,5 +5172,55 @@ async def details_rolls(p):
         }""")
         assert await pg.locator('[data-slot-detail]').count()==2
         assert 'Wisdom' not in await pg.locator('[data-slot-detail]').first.text_content()
+        return errs
+    finally:await b.close()
+
+@scenario
+async def natural_twenty_gate(p):
+    b,pg,errs=await fresh(p,dict(SW,lvl=1))
+    try:
+        await pg.evaluate("charWin('level')")
+        marks=await pg.evaluate("""()=>[...document.querySelectorAll('[data-attack-matrix] tr:last-child td')].map(x=>x.textContent)""")
+        assert marks[10:17]==['20']+['20★']*5+['21★'],marks
+        await pg.evaluate("closeWin()")
+        await scene(pg,{'pc':6,'w':0})
+        await pg.evaluate(HENCH,{'lvl':3})
+        result=await pg.evaluate("""()=>{
+          for(let linear=0;linear<=32;linear++)for(let mod=-6;mod<=12;mod++){
+            const gate=campaignTarget(20,20-linear);
+            let count=0;
+            for(let die=1;die<=20;die++){
+              const expected=linear<=20?die+mod>=linear:die===20&&mod>=Math.max(0,linear-25);
+              if(attackHits(gate,die,die+mod)!==expected)return [linear,mod,die];
+              if(expected)count++;
+            }
+            if(!hitPreview(gate,mod).endsWith('· '+count*5+'%'))return [linear,mod,'preview'];
+          }
+          const rand=Math.random,pc=pcAC,group=meleeGroup;
+          sj(gmKey(),{seeAll:true,invuln:false});
+          const changes=[];
+          try{
+            const w={...curWeapon(),magic:6};
+            F0.M={...F0.M,ac:classThac0()-20-cramped(F0)};
+            const test=(die,action,hp)=>{Math.random=()=>(die-.5)/20;const before=hp();action();changes.push(hp()<before)};
+            const hp=()=>F0.hp;
+            test(19,()=>strikeOnce(F0,w,{}),hp);
+            F0.M.ac-=1;
+            test(19,()=>strikeOnce(F0,w,{}),hp);
+            test(20,()=>strikeOnce(F0,w,{}),hp);
+            F0.M.ac=aStat(HN).thac0-22-cramped(F0);
+            test(19,()=>allyStrike1(HN,F0,{w}),hp);
+            test(20,()=>allyStrike1(HN,F0,{w}),hp);
+            pcAC=()=>monThac0(F0.M)-21;
+            test(19,()=>foeAttack(F0,{charge:true}),curHp);
+            test(20,()=>foeAttack(F0,{charge:true}),curHp);
+            F0.M.size='M';F0.M.ranged={dmg:'1d2',weapon:'long_bow'};meleeGroup=()=>[ME0];
+            test(19,()=>foeShot(F0,ME0),curHp);
+            test(20,()=>foeShot(F0,ME0),curHp);
+            return changes[8]?changes:[changes,FEED.log.slice(-4)];
+          }finally{Math.random=rand;pcAC=pc;meleeGroup=group}
+        }""")
+        assert result==[True,False,True,False,True,False,True,False,True],result
+        assert 'natural 20 required' in ' '.join(await pg.evaluate(LOG))
         return errs
     finally:await b.close()

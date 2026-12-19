@@ -463,7 +463,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195700" data-host="scene"></script>
+<script src="adnd-session.js?v=195701" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -2325,6 +2325,23 @@ function classThac0(){
 }
 function monThac0(M){try{if(RULES)return RULES.getMonsterLinearThac0({hitDice:M.hd.hitDice,modifier:M.hd.modifier});}catch(e){}return M.hd.hitDice<1?21:19;}
 function matrixNeed(lin,ac){try{if(RULES)return RULES.resolveAttackTarget({linearThac0:lin,armorClass:ac}).matrixTarget;}catch(e){}const v=lin-ac;return v<20?v:v<26?20:v-5;}
+// Campaign rule (DMG p.82). Only the unmodified matrix position sets the gate.
+// Keep the actual die separate even when missile penalties change the total.
+function campaignTarget(lin,ac){
+  return {need:matrixNeed(lin,ac),natural:lin-ac>20};
+}
+function attackHits(target,die,total){
+  return (!target.natural||die===20)&&total>=target.need;
+}
+function rollRequirement(target){
+  return target.need+(target.natural?' · natural 20 required':'');
+}
+function hitPreview(target,mod){
+  const minimum=Math.max(1,Math.ceil(target.need-mod));
+  const chance=minimum>20?0:target.natural?5:(21-minimum)*5;
+  const text=target.natural?'natural 20':minimum>20?'out of reach':minimum+'+';
+  return (chance?text:'cannot hit'+(target.natural?' even on a natural 20':''))+' · '+chance+'%';
+}
 function strProf(){try{if(RULES){const v=strEff(ME0,CUR.str,CUR.strPct,FTR.test(pcClass()));return RULES.getStrengthCombatProfile(v[0],v[1]);}}catch(e){}return {hitAdjustment:0,damageAdjustment:0};}
 // a weapon's magic: the "+n" in its name, or the base bonus of a named sword (its bonus against some foes is not counted)
 const NAMED_MAGIC=[[/frost\s*brand/i,3],[/flame\s*tongue/i,1],[/holy\s*avenger/i,5],[/defender/i,4],[/sun\s*blade/i,2],[/vorpal/i,3],[/sharpness/i,3],[/nine\s*lives\s*stealer/i,2],[/life\s*steal/i,2],[/luck\s*blade/i,1],[/dancing/i,1],[/wounding/i,1]];
@@ -2432,7 +2449,7 @@ function nonProf(c,w){
   if(ADNDChargen.innateWeapon(c,w.name)||specOf(c,w)||c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
   return Math.max(...clsList(c).map(x=>ADNDChargen.getNonProfPenalty(x)));
 }
-function pcToHit(f,w){
+function pcToHit(f,w,o={}){
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
   const parts=[];let mod=0;
   if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const rm=rangeMod(w.range,f,ME());if(rm){mod+=rm;parts.push([rm,'range']);}}
@@ -2446,7 +2463,10 @@ function pcToHit(f,w){
   if(litFoe(f)){mod+=2;parts.push([2,'faerie fire']);}
   if(f.prone||(helpless(f)&&w.ranged)){mod+=4;parts.push([4,helpless(f)?helplessWord(f):'on the ground']);}
   else{const s=stuck(f);if(s&&s.hit){mod+=s.hit;parts.push([s.hit,s.k]);}}
-  return {need:matrixNeed(classThac0(),foeAC(f)),mod,parts};
+  if(o.charge){mod+=2;parts.push([2,'charge']);}
+  if(o.flee){mod+=4;parts.push([4,'fleeing foe']);}
+  else if(behind(ME0,f)){mod+=2;parts.push([2,'from behind']);}
+  return {...campaignTarget(classThac0(),foeAC(f)),mod,parts};
 }
 const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
 // ── combat flow (OSRIC 3.0 Player Guide ch. 6) ──
@@ -3011,10 +3031,10 @@ function shotAt(f,w,o){
   if(t.gid!=null){const r=strikeOnce(t,w,o);if(t.gid!==f.gid)moraleCheck(t.gid);return r;}
   if(!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
-  const mod=ADNDChargen.ancestryHit(CUR,w,t.ch||t)+dx+(w.hurl?sp.hitAdjustment||0:0)+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),need=matrixNeed(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
-  if(r+mod>=need){const n=Math.max(1,ADNDMonsters.rollDice(w.dmg)+(w.hurl?sp.damageAdjustment:0)+w.magic);setAHp(t,h-n);
-    line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' hits '+allyName(t)+': <b>'+n+'</b> damage. ('+h+' → '+aHp(t)+') <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+need+'</span>');if(aHp(t)<=0)allyDown(t);}
-  else line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' flies past '+allyName(t)+'. <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+need+'</span>');
+  const mod=ADNDChargen.ancestryHit(CUR,w,t.ch||t)+dx+(w.hurl?sp.hitAdjustment||0:0)+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),gate=campaignTarget(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
+  if(attackHits(gate,r,r+mod)){const n=Math.max(1,ADNDMonsters.rollDice(w.dmg)+(w.hurl?sp.damageAdjustment:0)+w.magic);setAHp(t,h-n);
+    line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' hits '+allyName(t)+': <b>'+n+'</b> damage. ('+h+' → '+aHp(t)+') <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+rollRequirement(gate)+'</span>');if(aHp(t)<=0)allyDown(t);}
+  else line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' flies past '+allyName(t)+'. <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+rollRequirement(gate)+'</span>');
   saveRet();return r;
 }
 function pcThrow(f,w){
@@ -3374,10 +3394,10 @@ function foeAttack(f,o){
     let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:rr}),'melee',{rear:rr,noDex:o.pcCharging}),head=false;const pf=pfeMod(ME0,f);
     if(unhelmed()&&ac<10&&d(6)===1){head=true;ac=10;}                          // 1.6.3.5: no helmet, 1 in 6 lands on the head
     const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0)+(rr?2:0);
-    const cr=cramped(f),pm=prayMod(f),need=matrixNeed(monThac0(f.M),ac),r=d(20),giant=ADNDChargen.giantPenalty(CUR,f),tot=r+bonus-parry-pf-cr+pm-iv-giant,h=curHp();
-    const roll='d20 '+r+(giant?' − 4 Giant Slayers':'')+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − '+cr+(blindMod(f)?' blinded':' cramped'):'')+(pm?' − 1 prayer':'')+(iv?' − 4 invisible':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
-    if(mirrorHit(f,ME0,tot>=need,roll))return;
-    if(tot>=need){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2+pm);setHp(h-n);
+    const cr=cramped(f),pm=prayMod(f),gate=campaignTarget(monThac0(f.M),ac),r=d(20),giant=ADNDChargen.giantPenalty(CUR,f),tot=r+bonus-parry-pf-cr+pm-iv-giant,h=curHp();
+    const roll='d20 '+r+(giant?' − 4 Giant Slayers':'')+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − '+cr+(blindMod(f)?' blinded':' cramped'):'')+(pm?' − 1 prayer':'')+(iv?' − 4 invisible':'')+', needs '+rollRequirement(gate)+(head?' (no helmet: head, AC 10)':'');
+    if(mirrorHit(f,ME0,attackHits(gate,r,tot),roll))return;
+    if(attackHits(gate,r,tot)){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2+pm);setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
       if(a.poison==='death'){const sb=ADNDChargen.stalwartBonus(CUR),sv=+CUR.savePPD||16,rg=window.ringSave?ringSave(CUR):0,sr=d(20)+iv+prayMod(ME0)+rg,fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(sb?' + '+sb+' Stalwart':'')+(pf?' + 2':'')+(fb?' + 2 familiar':'')+(rg?' (ring +'+rg+')':'')+', needs '+sv+'.');if(sr+pf+fb+sb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
@@ -3395,19 +3415,19 @@ function foeShot(f,t){
   const R=f.M.ranged,E=R.weapon?eqWeapon(R.weapon):null,kind=E&&!E.ammoType&&(E.thrown||E.hurled)?'hurled':'missile';
   const pool=meleeGroup(t).filter(x=>x!==f),pick=pool[Math.floor(Math.random()*pool.length)],mates=pool.filter(x=>x!==t);
   const far=(E&&E.inc?-rangeMod(E.inc,f,t):(dist(f,t)>sq5(7)?2:0))+cramped(f)-prayMod(f);
-  if(pick.gid!=null){const need=matrixNeed(monThac0(f.M),pick.M.ac)+far,r=d(20);
-    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
-      line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
-    else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
+  if(pick.gid!=null){const gate=campaignTarget(monThac0(f.M),pick.M.ac),penalty=far,r=d(20),total=r-penalty,shotRoll='d20 '+r+(penalty?sgn(-penalty)+' = '+total:'')+', needs '+rollRequirement(gate);
+    if(attackHits(gate,r,total)){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
+      line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.')+' <span class="sys">'+shotRoll+'</span>');moraleCheck(pick.gid);}
+    else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.'+' <span class="sys">'+shotRoll+'</span>');return;}
   const giant=ADNDChargen.giantPenalty(pick===ME0?CUR:pick.ch||pick,f),iv=pick.gid!=null?0:invisMod(pick),rr=!iv&&behind(f,pick),bk=(giant?' (Giant Slayers −4)':'')+(rr?' (from behind)':'')+(iv?' (invisible, −4)':'');
-  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,rr?aRearAC(a):aAC(a),kind,{rear:rr}))+far+pfeMod(a,f)-(rr?2:0)+iv+giant,r=d(20),h=aHp(a);
-    if(mirrorHit(f,a,r>=need,'d20 '+r+', needs '+need))return;
-    if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+bk+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
-    else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': miss. <span class="sys">d20 '+r+', needs '+need+bk+'</span>');return;}
-  const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC({rear:rr}),kind,{rear:rr}))+far+pfeMod(ME0,f)-(rr?2:0)+iv+giant,r=d(20),h=curHp();
-  if(mirrorHit(f,ME0,r>=need,'d20 '+r+', needs '+need))return;
-  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+bk+'</span>');}
-  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':' at <b>'+ESC(firstName())+'</b>'+planNote())+': miss. <span class="sys">d20 '+r+', needs '+need+bk+'</span>');
+  if(pick!==ME0){const a=pick,gate=campaignTarget(monThac0(f.M),shieldAC(a,rr?aRearAC(a):aAC(a),kind,{rear:rr})),penalty=far+pfeMod(a,f)-(rr?2:0)+iv+giant,r=d(20),total=r-penalty,shotRoll='d20 '+r+(penalty?sgn(-penalty)+' = '+total:'')+', needs '+rollRequirement(gate),h=aHp(a);
+    if(mirrorHit(f,a,attackHits(gate,r,total),shotRoll))return;
+    if(attackHits(gate,r,total)){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+shotRoll+bk+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
+    else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': miss. <span class="sys">'+shotRoll+bk+'</span>');return;}
+  const gate=campaignTarget(monThac0(f.M),shieldAC(ME0,pcAC({rear:rr}),kind,{rear:rr})),penalty=far+pfeMod(ME0,f)-(rr?2:0)+iv+giant,r=d(20),total=r-penalty,shotRoll='d20 '+r+(penalty?sgn(-penalty)+' = '+total:'')+', needs '+rollRequirement(gate),h=curHp();
+  if(mirrorHit(f,ME0,attackHits(gate,r,total),shotRoll))return;
+  if(attackHits(gate,r,total)){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">'+shotRoll+bk+'</span>');}
+  else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':' at <b>'+ESC(firstName())+'</b>'+planNote())+': miss. <span class="sys">'+shotRoll+bk+'</span>');
 }
 // ── your actions ──
 function animateTo(p,then){
@@ -3646,11 +3666,11 @@ function strikeOnce(f,w,o){const sp=strProf();
       const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
       card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
-    const th=pcToHit(f,w);if(o.charge){th.mod+=2;th.parts.push([2,'charge']);}if(o.flee){th.mod+=4;th.parts.push([4,'fleeing foe']);}
-    if(!o.flee&&behind(ME0,f)){th.mod+=2;th.parts.push([2,'from behind']);}if(!w.ranged){faceTo(ME0,f);faceTo(f,ME0,true);}
-    const r=d(20),tot=r+th.mod,hit=tot>=th.need,modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
+    const th=pcToHit(f,w,o);
+    if(!w.ranged){faceTo(ME0,f);faceTo(f,ME0,true);}
+    const r=d(20),tot=r+th.mod,hit=attackHits(th,r,tot),modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.hurl?'throws at':w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
-      '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+th.need+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
+      '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+rollRequirement(th)+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),tot2=Math.max(1,base*(o.set?2:1)+sd+w.magic+sx+mb+pr);
       f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
@@ -3835,9 +3855,14 @@ function renderInit(){
   $('initbar').innerHTML='<div class="rail"><div class="rt"><b>Round '+CB.round+(dec?' · Declarations':'')+'</b><span>'+(dec?'not yet rolled':turn+(cur?' · segment '+cur:''))+'</span></div><div style="display:flex">'+cells+'</div></div>';
   $('initbar').classList.add('on');
 }
+function thrownPreview(a,f,w){
+  const missile={...w,ranged:true,hurl:true,range:w.thrown.inc};
+  const th=a===ME0?pcToHit(f,missile):allyToHit(a,f,aStat(a),missile,{ranged:true,hurl:true});
+  return hitPreview(th,th.mod);
+}
 function renderHenchTarget(f,el){
   const h=HT(),a=h.a,st=aStat(a),w=st.ranged||st.melee,reach=canReach(a,f),dd=dist(a,f),mode=CB.phase==='hench'?henchMode(a,f):null;
-  const mod=(st.ranged?st.missAdj:st.hitAdj)+(w.magic||0)+SPEC_HIT[w.spec||0]+nonProf(a.ch,w)+ADNDChargen.ancestryHit(a.ch||a,w,f),need=matrixNeed(st.thac0,foeAC(f));
+  const th=allyToHit(a,f,st,w,{ranged:!!st.ranged,charge:mode==='charge'});
   let how;
   if(st.ranged)how=h.moved?'<b class="foe">moved — no shot this round</b>':!inRange(st.ranged.range,a,f)?'<b class="foe">out of range</b>':!canFire(a)?'<b class="foe">winding the crossbow</b>':aAmmo(a)+' '+(AMMO_WORD[st.ranged.ammo]||'shots');
   else if(reach)how=mode==='blocked'?'<b class="foe">it closed with them — strike next round</b>':'in reach';
@@ -3846,16 +3871,17 @@ function renderHenchTarget(f,el){
     '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+sizeName[f.M.size]+'</span></div>'+
     '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
     '<div style="font-size:13px;color:var(--tx2)">'+ESC(aFirst(a))+' with <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
-    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd*ftSq()/5)*5+' ft away')+' · needs <b style="color:#f4ead2">'+need+'</b> to hit'+(mod?' ('+(mod>0?'+':'')+mod+' to the roll)':'')+'</div>'+foeFxHtml(f)+
+    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd*ftSq()/5)*5+' ft away')+' · <b style="color:#f4ead2">'+(helpless(f)&&!st.ranged?'no roll needed':hitPreview(th,th.mod))+'</b></div>'+foeFxHtml(f)+
     '<div style="font-size:12px;color:var(--tx3)">Move left: '+ftOf(Math.max(0,hBudget()-h.moved))+' ft · HP '+aHp(a)+'/'+aMax(a)+'</div>'+
-    (CB.phase==='hench'&&!st.ranged&&!reach&&(!declOf(a)||declK(a)==='missile')&&canThrowAt(a,f)?'<button class="btn" data-tact="throw" style="margin-top:4px;width:100%">Throw '+ESC(hWeapon(a).name.toLowerCase())+'</button>':'');
+    (CB.phase==='hench'&&!st.ranged&&!reach&&(!declOf(a)||declK(a)==='missile')&&canThrowAt(a,f)?'<button class="btn" data-tact="throw" style="margin-top:4px;width:100%">Throw '+ESC(hWeapon(a).name.toLowerCase())+' · '+thrownPreview(a,f,hWeapon(a))+'</button>':'');
   el.querySelectorAll('[data-tact]').forEach(b=>b.onclick=()=>henchAttack(f,b.dataset.tact));
   el.classList.add('on');
 }
 function renderTarget(){
   const f=CB&&CB.target,el=$('tgt');if(!f||!fighting(f)){el.classList.remove('on');return;}
   if(HT()){renderHenchTarget(f,el);return;}
-  const w=curWeapon(),th=pcToHit(f,w),dd=dist(f,ME()),reach=canReach(ME0,f),mode=CB.phase==='pc'?attackMode(f):null;
+  const w=curWeapon(),dd=dist(f,ME()),reach=canReach(ME0,f),mode=CB.phase==='pc'?attackMode(f):null;
+  const th=pcToHit(f,w.hurledOnly&&w.thrown?{...w,ranged:true,hurl:true,range:w.thrown.inc}:w,{charge:mode==='charge'});
   let how;
   if(w.ranged)how=(CB.moved?'<b class="foe">you moved — no shot this round</b>':!inRange(w.range,f,ME())?'<b class="foe">out of range</b>':w.rof<1&&(CB.reloadPC||0)>CB.round?'<b class="foe">winding the crossbow</b>':ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'shots'));
   else if(w.hurledOnly)how=throwCount(CUR,w.name)+' to throw';
@@ -3865,8 +3891,8 @@ function renderTarget(){
     '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+sizeName[f.M.size]+'</span></div>'+
     '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
     '<div style="font-size:13px;color:var(--tx2)">With <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
-    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd*ftSq()/5)*5+' ft away')+' · you need <b style="color:#f4ead2">'+th.need+'</b> to hit'+(th.mod?' ('+(th.mod>0?'+':'')+th.mod+' to your roll)':'')+'</div>'+foeFxHtml(f)+
-    (CB.phase==='pc'&&!CB.heroicOnly&&!CB.mac2&&!CB.threw&&(!declOf(ME0)||declK(ME0)==='missile')&&(w.hurledOnly||!reach)&&canThrowAt(ME0,f)?'<button class="btn" data-tact="throw" style="margin-top:4px;width:100%" title="A hurled weapon: Dexterity to hit, Strength on the damage. You may throw after moving, or throw and then move in.">Throw '+ESC(w.name.toLowerCase())+' · '+Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(CUR,w.name))+'</button>':'')+
+    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd*ftSq()/5)*5+' ft away')+' · <b style="color:#f4ead2">'+(helpless(f)&&!w.ranged&&!w.hurledOnly?'no roll needed':hitPreview(th,th.mod))+'</b></div>'+foeFxHtml(f)+
+    (CB.phase==='pc'&&!CB.heroicOnly&&!CB.mac2&&!CB.threw&&(!declOf(ME0)||declK(ME0)==='missile')&&(w.hurledOnly||!reach)&&canThrowAt(ME0,f)?'<button class="btn" data-tact="throw" style="margin-top:4px;width:100%" title="A hurled weapon: Dexterity to hit, Strength on the damage. You may throw after moving, or throw and then move in.">Throw '+ESC(w.name.toLowerCase())+' · '+Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(CUR,w.name))+' · '+thrownPreview(ME0,f,w)+'</button>':'')+
     (CB.phase==='pc'&&heroicReady()?'<button class="btn" data-heroic="1" style="margin-top:4px;width:100%" title="OSRIC 1.3.4.3: in segment 1, one attack for each of your levels, each on a different foe in reach that has under 8 hit points">Heroic assault · '+Math.min(pcLvl(),heroicTargets().length)+' foe'+(Math.min(pcLvl(),heroicTargets().length)>1?'s':'')+'</button>':'')+
     (CB.heroicOnly?'<div style="font-size:12px;color:var(--tx3);margin-top:2px">Segment 1 — or press Space to wait for your initiative.</div>':CB.mac2?'<div style="font-size:12px;color:var(--tx3);margin-top:2px">Segment '+CB.seg+' — your next attack.</div>':'');
   el.querySelectorAll('[data-tact]').forEach(b=>b.onclick=()=>pcAttack(f,b.dataset.tact));
@@ -3890,14 +3916,16 @@ function swapBar(on){
 function commitInfo(){
   const w=actorNow();if(!CB||!w||!(CB.phase==='pc'||CB.phase==='hench')||CB.heroicOnly)return null;
   const you=w===ME0,f=CB.target&&fighting(CB.target)?CB.target:null;if(!f)return {label:'Attack',sub:'mark a foe first',off:true};
-  let need=0;try{if(you){const th=pcToHit(f,curWeapon());need=th.need-th.mod;}else{const st=aStat(w),wp=st.ranged||st.melee;need=matrixNeed(st.thac0,foeAC(f))-((st.ranged?st.missAdj:st.hitAdj)+(wp.magic||0)+SPEC_HIT[wp.spec||0]+nonProf(w.ch,wp)+ADNDChargen.ancestryHit(w.ch||w,wp,f));}}catch(e){}
-  const nd=n=>'needs '+Math.max(1,n),wp=you?curWeapon():null,st=you?null:aStat(w);
-  if(you?wp.ranged:!!st.ranged)return {label:'Shoot '+f.name,sub:nd(need)};
-  if(you&&wp.hurledOnly)return {label:'Throw at '+f.name,sub:nd(need)};
+  const wp=you?curWeapon():null,st=you?null:aStat(w);
+  const th=you?pcToHit(f,wp):allyToHit(w,f,st,st.ranged||st.melee,{ranged:!!st.ranged});
+  const preview=(extra=0)=>helpless(f)&&!(you?wp.ranged:st.ranged)?'no roll needed':hitPreview(th,th.mod+extra);
+  if(you&&wp.hurledOnly&&wp.thrown)return {label:'Throw at '+f.name,sub:thrownPreview(w,f,wp)};
+  if(you?wp.ranged:!!st.ranged)return {label:'Shoot '+f.name,sub:preview()};
+
   const mode=you?attackMode(f):henchMode(w,f),near=inMelee(f,w);
-  if(mode==='strike')return {label:'Strike '+f.name,sub:nd(need),mode};
-  if(mode==='shift')return {label:'Step and strike '+f.name,sub:nd(need),mode};
-  if(mode==='charge')return {label:'Charge '+f.name,sub:'+2 to hit, '+nd(need-2),mode};
+  if(mode==='strike')return {label:'Strike '+f.name,sub:preview(),mode};
+  if(mode==='shift')return {label:'Step and strike '+f.name,sub:preview(),mode};
+  if(mode==='charge')return {label:'Charge '+f.name,sub:'+2 to hit, '+preview(2),mode};
   if(mode==='close')return {label:'Close with '+f.name,sub:'no attack this round',mode};
   if(mode==='blocked')return {label:f.name,sub:'closed this round · strike next round',off:true,mode};
   return {label:f.name,sub:near?'in melee · no clear blow':'out of reach',off:true,mode};
@@ -4174,10 +4202,10 @@ function foeHitAlly(f,a,o){
   (x2>1?f.M.attacks.slice(0,1):f.M.attacks).forEach(at=>{
     if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0)+(rr?2:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0,pf=pfeMod(a,f);
     let ac=rr?aRearAC(a,st):aAC(a,st);if(o.aCharging&&!rr){const da=a.ch?+(a.ch.acDexAdj||0):0;ac=da<0?ac-da:ac+1;}   // a charger loses Dexterity to AC (or −1 AC)
-    const need=matrixNeed(monThac0(f.M),shieldAC(a,ac,'melee',{rear:rr,noDex:o.aCharging})),r=d(20),cr=cramped(f),pm=prayMod(f),giant=ADNDChargen.giantPenalty(a.ch||a,f),tot=r+bonus-parry-pf-cr+pm-iv-giant,h=aHp(a);
-    const roll='d20 '+r+(giant?' − 4 Giant Slayers':'')+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+(pm?' − 1 prayer':'')+(iv?' − 4 invisible':'')+', needs '+need;
-    if(mirrorHit(f,a,tot>=need,roll))return;
-    if(tot>=need){const b=ADNDMonsters.rollDice(at.dmg),n=Math.max(1,b*x2+pm);setAHp(a,h-n);
+    const gate=campaignTarget(monThac0(f.M),shieldAC(a,ac,'melee',{rear:rr,noDex:o.aCharging})),r=d(20),cr=cramped(f),pm=prayMod(f),giant=ADNDChargen.giantPenalty(a.ch||a,f),tot=r+bonus-parry-pf-cr+pm-iv-giant,h=aHp(a);
+    const roll='d20 '+r+(giant?' − 4 Giant Slayers':'')+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+(pm?' − 1 prayer':'')+(iv?' − 4 invisible':'')+', needs '+rollRequirement(gate);
+    if(mirrorHit(f,a,attackHits(gate,r,tot),roll))return;
+    if(attackHits(gate,r,tot)){const b=ADNDMonsters.rollDice(at.dmg),n=Math.max(1,b*x2+pm);setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
       if(at.poison==='death'){const sb=ADNDChargen.stalwartBonus(a.ch||a),sr=d(20)+iv+prayMod(a)+(a.ch&&window.ringSave?ringSave(a.ch):0);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(sb?' + '+sb+' Stalwart':'')+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf+sb<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
@@ -4192,13 +4220,7 @@ function allyDown(a){
 // your company's blows; a hasted companion strikes again (PG p. 216)
 function allyStrike(a,f,o){o=o||{};allyStrike1(a,f,o);
   if(CB&&!o.flee&&!o.set&&!o.ranged&&!o.noHaste&&!(CB.macA&&CB.macA.has(a))&&hasteF(a)>1&&allyUp(a)&&fighting(f)&&canReach(a,f)){sys(ESC(aFirst(a))+' is hasted — a second blow.');allyStrike1(a,f,Object.assign({},o,{charge:false}));}}
-function allyStrike1(a,f,o){
-  o=o||{};breakInvis(a);const st=aStat(a),w=o.w||(o.ranged?st.ranged:st.melee);
-  if(helpless(f)&&!o.ranged){
-    if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
-    const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+st.dmgAdj+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
-    const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
-    line(allyName(a)+' strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
+function allyToHit(a,f,st,w,o){
   const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
   if((!o.ranged||o.hurl)&&st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
@@ -4207,13 +4229,23 @@ function allyStrike1(a,f,o){
   if(w.spec){mod+=SPEC_HIT[w.spec];mods.push([SPEC_HIT[w.spec],'specialised']);}
   if(o.charge){mod+=2;mods.push([2,'charge']);}
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
-  if(!o.flee&&behind(a,f)){mod+=2;mods.push([2,'from behind']);}if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
+  if(!o.flee&&behind(a,f)){mod+=2;mods.push([2,'from behind']);}
   if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
   {const pm=prayMod(a);if(pm){mod+=pm;mods.push([pm,'prayer']);}}
   if(litFoe(f)){mod+=2;mods.push([2,'faerie fire']);}
   if(f.prone||(helpless(f)&&o.ranged)){mod+=4;mods.push([4,helpless(f)?helplessWord(f):'on the ground']);}
   else{const s=stuck(f);if(s&&s.hit){mod+=s.hit;mods.push([s.hit,s.k]);}}
-  const need=matrixNeed(st.thac0,foeAC(f)),r=d(20),hit=r+mod>=need,roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+need;
+  return {...campaignTarget(st.thac0,foeAC(f)),mod,mods};
+}
+function allyStrike1(a,f,o){
+  o=o||{};breakInvis(a);const st=aStat(a),w=o.w||(o.ranged?st.ranged:st.melee);
+  if(helpless(f)&&!o.ranged){
+    if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
+    const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+st.dmgAdj+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
+    const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
+    line(allyName(a)+' strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
+  const gate=allyToHit(a,f,st,w,o),{need,mod,mods}=gate,r=d(20),hit=attackHits(gate,r,r+mod),roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+rollRequirement(gate);
+  if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
   if(!o.ranged&&CB){a.struckRound=CB.round;a.lastStruck=f;}
   const mb=!o.ranged&&aMightyOK(a)&&need-mod<0?mod-need:0;     // Mighty Blow (8th level on): the margin below zero adds to the damage
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]+prayMod(a)+mb);f.hp-=n;const slain=f.hp<=0;
@@ -4227,11 +4259,11 @@ function intoMelee(f){return meleeGroup(f);}
 function allyShot(a,f,W,hurl){
   const st=aStat(a),pool=meleeGroup(f).filter(x=>x!==a),pk=pool.length>1?pool[Math.floor(Math.random()*pool.length)]:f;
   if(pk.gid!=null){allyStrike(a,pk,{ranged:true,w:W,hurl});return;}
-  const need=matrixNeed(st.thac0,shieldAC(pk,pk===ME0?pcAC():aAC(pk),hurl?'hurled':'missile')),r=d(20)+(st.missAdj||0)+(hurl?st.hitAdj||0:0);
-  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(W.dmg)+(hurl?st.dmgAdj:0));
-    if(pk===ME0){const h=curHp();setHp(h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits <b>'+ESC(firstName())+'</b>: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');}
-    else{const h=aHp(pk);setAHp(pk,h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits '+allyName(pk)+': <b>'+n+'</b> damage.');if(aHp(pk)<=0)allyDown(pk);}}
-  else line(allyName(a)+(hurl?' throws':' fires')+' into the melee and misses everyone.');
+  const gate=campaignTarget(st.thac0,shieldAC(pk,pk===ME0?pcAC():aAC(pk),hurl?'hurled':'missile')),die=d(20),r=die+(st.missAdj||0)+(hurl?st.hitAdj||0:0),shotRoll='d20 '+die+' = '+r+', needs '+rollRequirement(gate);
+  if(attackHits(gate,die,r)){const n=Math.max(1,ADNDMonsters.rollDice(W.dmg)+(hurl?st.dmgAdj:0));
+    if(pk===ME0){const h=curHp();setHp(h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits <b>'+ESC(firstName())+'</b>: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')'+' <span class="sys">'+shotRoll+'</span>');}
+    else{const h=aHp(pk);setAHp(pk,h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits '+allyName(pk)+': <b>'+n+'</b> damage.'+' <span class="sys">'+shotRoll+'</span>');if(aHp(pk)<=0)allyDown(pk);}}
+  else line(allyName(a)+(hurl?' throws':' fires')+' into the melee and misses everyone.'+' <span class="sys">'+shotRoll+'</span>');
 }
 function allyShoot(a,f){
   breakInvis(a);
@@ -6492,12 +6524,12 @@ function scoutLook(){const T=SCOUT;if(!T)return;const poly=visPoly(T.x,T.y,60),d
 // a foe it comes within reach of strikes at it once; whatever happens, it turns for home
 function scoutDanger(){const T=SCOUT,F=CUR.familiar;
   const f=FOES.find(f=>alive(f)&&!f.surrendered&&!helpless(f)&&!f.prone&&f.M.attacks&&f.M.attacks.length&&Math.hypot(f.x-T.x,f.y-T.y)<=1.6&&(litAt(T.x,T.y)||f.M.infravision||f.M.mindless));
-  if(!f)return false;const a=f.M.attacks[0],need=matrixNeed(monThac0(f.M),F.ac||7),r=d(20),nm=f.name.toLowerCase(),An=cap(famArticle(nm));
-  if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));F.hp=Math.max(0,F.hp-n);
-    logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': hit, '+n+' damage ('+F.hp+'/'+F.hpMax+' left). <span class="sys">d20 '+r+', needs '+need+'</span>');
+  if(!f)return false;const a=f.M.attacks[0],gate=campaignTarget(monThac0(f.M),F.ac??7),r=d(20),nm=f.name.toLowerCase(),An=cap(famArticle(nm));
+  if(attackHits(gate,r,r)){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));F.hp=Math.max(0,F.hp-n);
+    logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': hit, '+n+' damage ('+F.hp+'/'+F.hpMax+' left). <span class="sys">d20 '+r+', needs '+rollRequirement(gate)+'</span>');
     if(F.hp<=0){nar('Far off, through the bond, you feel your '+F.kind+' die.');familiarDies();return true;}
     saveChar(CUR);scoutTurnBack(An+' '+nm+' struck at it, and it fled, hurt.');}
-  else{logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');scoutTurnBack(An+' '+nm+' struck at it, and it fled.');}
+  else{logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': miss. <span class="sys">d20 '+r+', needs '+rollRequirement(gate)+'</span>');scoutTurnBack(An+' '+nm+' struck at it, and it fled.');}
   hud();draw();return false;
 }
 function scoutArrive(){const T=SCOUT,F=CUR.familiar;if(!T)return;GCCLifecycle.cancel(T.raf);SCOUT=null;famRangeCheck();famBtn();
@@ -7207,10 +7239,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=195700"></script>
+<script src="adnd-charwin.js?v=195701"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=195501"></script>
-<script src="adnd-sheet-runtime.js?v=195700"></script>
+<script src="adnd-sheet-runtime.js?v=195701"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>

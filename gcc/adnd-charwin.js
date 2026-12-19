@@ -392,7 +392,10 @@ function detailRolls(c,rows,th){
   const row=(label,values,strong=false)=>'<tr'+(strong?' style="color:var(--gold);font-weight:bold"':'')+'><th scope="row" style="padding:5px">'+ESC(label)+'</th>'+values.map(x=>'<td style="text-align:center;padding:5px">'+ESC(String(x))+'</td>').join('')+'</tr>';
   const matrix=[10,-1].map(first=>{
     const ac=Array.from({length:first===10?11:10},(_,i)=>first-i);
-    const targets=v=>ac.map(a=>matrixNeed(v,a));
+    const targets=v=>ac.map(a=>{
+      const t=campaignTarget(v,a);
+      return String(t.need)+(t.natural?'★':'');
+    });
     const compare=bands.length>1||bands[0].hit!==th;
     return table('Attack targets for AC '+first+' through '+ac.at(-1),['AC',...ac],
       (compare?bands.map(b=>row(b.name,targets(b.hit))).join(''):'')+row('To hit',targets(th),true));
@@ -406,7 +409,7 @@ function detailRolls(c,rows,th){
     (changed?row('Class best',best):'')+row('Sheet',recorded,true));
   const bonus=ADNDChargen.stalwartBonus(c),ring=window.ringSave?.(c);
   return '<details data-attack-matrix><summary class="adv-band">Attack matrix</summary>'+matrix+
-    '<div class="adv-note">Base d20 targets before weapon and situational modifiers. Repeated 20s follow the OSRIC matrix.</div></details>'+
+    '<div class="adv-note">Base d20 targets before weapon and situational modifiers. ★ Natural 20 required. The modified total must also reach the number shown (DMG p. 82).</div></details>'+
     '<details data-save-matrix><summary class="adv-band">Saving throws'+(changed?' · Sheet differs':'')+'</summary>'+saves+
     '<div class="adv-note">¹ Includes paralysis and death · ² Includes polymorph · ³ Rods, staves and wands</div>'+
     (changed?'<div class="adv-note">A saved value differs or is missing. Review the class best with the GM.</div>':'')+

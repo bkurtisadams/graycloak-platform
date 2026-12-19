@@ -768,6 +768,9 @@ function matrixNeed(lin, ac) {
   const v = lin - ac;
   return v < 20 ? v : v < 26 ? 20 : v - 5;
 }
+function campaignTarget(lin, ac) {
+  return { need: matrixNeed(lin, ac), natural: lin - ac > 20 };
+}
 function strProf() {
   try {
     if (RULES) {
@@ -3832,7 +3835,10 @@ function detailRolls(c, rows, th) {
   const row = (label, values, strong = false) => "<tr" + (strong ? ' style="color:var(--gold);font-weight:bold"' : "") + '><th scope="row" style="padding:5px">' + ESC(label) + "</th>" + values.map((x) => '<td style="text-align:center;padding:5px">' + ESC(String(x)) + "</td>").join("") + "</tr>";
   const matrix = [10, -1].map((first) => {
     const ac = Array.from({ length: first === 10 ? 11 : 10 }, (_, i) => first - i);
-    const targets = (v) => ac.map((a) => matrixNeed(v, a));
+    const targets = (v) => ac.map((a) => {
+      const t = campaignTarget(v, a);
+      return String(t.need) + (t.natural ? "\u2605" : "");
+    });
     const compare = bands.length > 1 || bands[0].hit !== th;
     return table(
       "Attack targets for AC " + first + " through " + ac.at(-1),
@@ -3850,7 +3856,7 @@ function detailRolls(c, rows, th) {
     (bands.length > 1 ? bands.map((b) => row(b.name, b.saves)).join("") : "") + (changed ? row("Class best", best) : "") + row("Sheet", recorded, true)
   );
   const bonus = ADNDChargen.stalwartBonus(c), ring = ringSave?.(c);
-  return '<details data-attack-matrix><summary class="adv-band">Attack matrix</summary>' + matrix + '<div class="adv-note">Base d20 targets before weapon and situational modifiers. Repeated 20s follow the OSRIC matrix.</div></details><details data-save-matrix><summary class="adv-band">Saving throws' + (changed ? " \xB7 Sheet differs" : "") + "</summary>" + saves + '<div class="adv-note">\xB9 Includes paralysis and death \xB7 \xB2 Includes polymorph \xB7 \xB3 Rods, staves and wands</div>' + (changed ? '<div class="adv-note">A saved value differs or is missing. Review the class best with the GM.</div>' : "") + (bonus ? '<div class="adv-note">Stalwart +' + bonus + " to rolls against poison, aimed magic items and spells.</div>" : "") + (ring ? '<div class="adv-note">Protection ring +' + ESC(String(ring)) + " to saving rolls.</div>" : "") + "</details>";
+  return '<details data-attack-matrix><summary class="adv-band">Attack matrix</summary>' + matrix + '<div class="adv-note">Base d20 targets before weapon and situational modifiers. \u2605 Natural 20 required. The modified total must also reach the number shown (DMG p. 82).</div></details><details data-save-matrix><summary class="adv-band">Saving throws' + (changed ? " \xB7 Sheet differs" : "") + "</summary>" + saves + '<div class="adv-note">\xB9 Includes paralysis and death \xB7 \xB2 Includes polymorph \xB7 \xB3 Rods, staves and wands</div>' + (changed ? '<div class="adv-note">A saved value differs or is missing. Review the class best with the GM.</div>' : "") + (bonus ? '<div class="adv-note">Stalwart +' + bonus + " to rolls against poison, aimed magic items and spells.</div>" : "") + (ring ? '<div class="adv-note">Protection ring +' + ESC(String(ring)) + " to saving rolls.</div>" : "") + "</details>";
 }
 function detailSlots(c, x, max) {
   const title = CLS_LABEL[x.cls] || x.cls;
