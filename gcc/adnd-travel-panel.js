@@ -399,7 +399,7 @@
         if(['keys','grid'].includes(a))return byId('w-menu').querySelector('[data-menu="'+a+'"]').click();
         return openWin(a);
       }
-      const actions={backup:()=>GHTravelBackup.save(true),restoreJourney:()=>GHTravelBackup.restore(),preview:()=>GHKnowledge.open(),form:()=>GHPartyHUD.form(),gm:()=>byId('btn-gm-menu').click(),profile:()=>openTravelDialog(),history:host.log,wild:()=>GHWild.open(),invite:()=>GHPartyHUD.act('invite'),encounter:()=>showJourneyLog()};
+      const actions={backup:()=>GHTravelBackup.manual(),restoreJourney:()=>GHTravelBackup.restore(),preview:()=>GHKnowledge.open(),form:()=>GHPartyHUD.form(),gm:()=>byId('btn-gm-menu').click(),profile:()=>openTravelDialog(),history:host.log,wild:()=>GHWild.open(),invite:()=>GHPartyHUD.act('invite'),encounter:()=>showJourneyLog()};
       actions[a]?.();
     });
   }

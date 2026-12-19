@@ -195,17 +195,18 @@ const GCCSync = (function() {
       return undefined;
     } catch(e) {
       console.warn('[GCCSync] cloudLoadSimple failed for', key, e);
-      return undefined;
+      reportFailure(key, e); throw e;
     }
   }
 
   async function cloudSaveSimple(key, val) {
     const ref = simpleDocRef(key);
-    if (!ref) return;
+    if (!ref) throw Error('Missing save destination');
     try {
       await ref.set({ json: JSON.stringify(val), _updated: new Date().toISOString() });
     } catch(e) {
       console.warn('[GCCSync] cloudSaveSimple failed for', key, e);
+      reportFailure(key, e); throw e;
     }
   }
 
@@ -223,22 +224,16 @@ const GCCSync = (function() {
   }
 
   async function cloudSaveList(listKey, items) {
-    if (!_db || !_uid || !items) return;
+    if (!_db || !_uid || !Array.isArray(items)) throw Error('Cannot save list');
     const now = new Date().toISOString();
 
     // Ensure every item has an _id
     items.forEach(item => ensureItemId(item));
     const ids = items.map(it => it._id);
 
-    // Save ordering manifest (with delete tombstones, v2.5.0)
-    const metaRef = listDocRef(listKey);
-    if (!metaRef) return;
-    try {
-      await metaRef.set({ ids: ids, deleted: listLedger(listKey), _updated: now });
-    } catch(e) {
-      console.warn('[GCCSync] list meta save failed:', listKey, e);
-      return;
-    }
+    const metaRef=listDocRef(listKey), owner=_uid;
+    const deleted=listLedger(listKey);
+    if (!metaRef) throw Error('Missing list destination');
 
     // Save each entity individually
     const MAX_DOC_BYTES = 900000; // stay under Firestore 1MB limit
@@ -246,11 +241,11 @@ const GCCSync = (function() {
     let saved = 0;
     for (const item of items) {
       const ref = listItemDocRef(listKey, item._id);
-      if (!ref) continue;
+      if (!ref || owner!==_uid) throw Error("Account changed");
       try {
         let jsonStr = JSON.stringify(item);
         // If over size limit, strip portrait data and retry
-        if (jsonStr.length > MAX_DOC_BYTES) {
+        if (new Blob([jsonStr]).size > MAX_DOC_BYTES) {
           const slim = Object.assign({}, item);
           let stripped = false;
           PORTRAIT_FIELDS.forEach(field => {
@@ -268,24 +263,27 @@ const GCCSync = (function() {
         saved++;
       } catch(e) {
         console.warn('[GCCSync] list item save failed:', listKey, item._id, e);
+        reportFailure(listKey, e); throw e;
       }
     }
 
-    // Delete orphaned items no longer in the list
-    try {
-      const allSnap = await metaRef.collection('items').get();
-      const deleteOps = [];
-      allSnap.forEach(doc => {
-        if (ids.indexOf(doc.id) === -1) {
-          deleteOps.push(doc.ref.delete());
-        }
-      });
-      if (deleteOps.length > 0) {
-        await Promise.all(deleteOps);
-        console.log('[GCCSync] cleaned', deleteOps.length, 'orphaned items from', listKey);
+    if(owner!==_uid)throw Error('Account changed');
+    // Publish only after the items succeed. Absence from a stale list is
+    // never proof of deletion. Only remove explicitly tombstoned items.
+    await metaRef.set({ids, deleted, _updated:now});
+    const removed=new Set(deleted.map(t=>t._id).filter(id=>id&&!ids.includes(id)));
+    if(removed.size){
+      // Check just the removed records, atomically with their deletion.
+      for(const id of removed){
+        const ref=metaRef.collection('items').doc(id);
+        await _db.runTransaction(async tx=>{
+          const doc=await tx.get(ref);
+          if(owner!==_uid)throw Error('Account changed');
+          if(!doc.exists)return;
+          const item=JSON.parse(doc.data().json);
+          if(deleted.some(t=>t._id===id&&tsOf(t)>=tsOf(item)))tx.delete(ref);
+        });
       }
-    } catch(e) {
-      console.warn('[GCCSync] orphan cleanup failed for', listKey, e);
     }
 
     console.log('[GCCSync] saved', saved, 'items to', listKey);
@@ -329,7 +327,7 @@ const GCCSync = (function() {
       return result;
     } catch(e) {
       console.warn('[GCCSync] cloudLoadList failed for', listKey, e);
-      return undefined;
+      reportFailure(listKey, e); throw e;
     }
   }
 
@@ -541,13 +539,12 @@ const GCCSync = (function() {
     _origSave = GCC.save;
     _origLoad = GCC.load;
 
-    GCC.save = function(key, val) {
-      _origSave(key, val);
-      if (_uid && _db && isSyncKey(key)) {
-        trackSave(
-          cloudSave(key, val).catch(e => console.warn('[GCCSync] background save failed:', key, e))
-        );
-      }
+    // The data layer already notifies for closure-scoped helpers.
+    // Suppress its nested notification for the public wrapper only.
+    GCC.save = function(key,val){
+      wrapping=true;
+      try{_origSave(key,val)}finally{wrapping=false}
+      verifyAndPush(key,val);
     };
 
     GCC.load = function(key) {
@@ -560,19 +557,58 @@ const GCCSync = (function() {
   // ── notifySync: bridge for pages that write localStorage directly ──
   // Call after a direct localStorage.setItem() on a synced key.
   // Reads the current localStorage value and pushes it to the cloud.
-  function notifySync(key) {
-    if (!_uid || !_db || !isSyncKey(key)) return;
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw === null) return;
-      const val = JSON.parse(raw);
-      trackSave(
-        cloudSave(key, val).catch(e => console.warn('[GCCSync] notifySync failed:', key, e))
-      );
-    } catch(e) {
-      console.warn('[GCCSync] notifySync parse error:', key, e);
-    }
+  const failures=new Map(), jobs=new Map(), blocked=new Set();
+  let wrapping=false;
+  function reportFailure(key,e){
+    const code=e?.code||e?.name||'error';
+    failures.set(key,code);
+    console.warn('[GCCSync]',key,code);
+    const el=document.getElementById?.('gcc-auth-sync-status');
+    if(el)el.textContent='Sync failed · '+code;
   }
+  function verifyAndPush(key,val){
+    if(!_uid||!_db||!isSyncKey(key))return;
+    try{
+      if(localStorage.getItem(key)!==JSON.stringify(val))throw Error('Local write failed');
+      blocked.delete(key);
+      notifySync(key);
+    }catch(e){localFailure(key,e)}
+  }
+  function localFailure(key,e){
+    if(!isSyncKey(key))return;
+    blocked.add(key);
+    reportFailure(key,e);
+  }
+  function push(key,raw){
+    const uid=_uid, previous=jobs.get(key);
+    if(previous&&previous.uid===uid&&previous.raw===raw)return previous.task;
+    const job={uid,raw};
+    job.task=(previous?.task||Promise.resolve()).then(async()=>{
+      try{
+        if(uid!==_uid||!uid||blocked.has(key)||localStorage.getItem(key)!==raw)return false;
+        await cloudSave(key,JSON.parse(raw));
+        if(uid!==_uid||blocked.has(key))return false;
+        failures.delete(key);
+        return true;
+      }catch(e){reportFailure(key,e);return false}
+      finally{if(jobs.get(key)===job)jobs.delete(key)}
+    });
+    jobs.set(key,job);
+    return trackSave(job.task);
+  }
+  function notifySync(key){
+    if(wrapping||!_uid||!_db||!isSyncKey(key))return;
+    try{
+      const raw=localStorage.getItem(key);
+      if(raw!==null){blocked.delete(key);return push(key,raw)}
+    }catch(e){reportFailure(key,e)}
+  }
+  window.addEventListener?.('online',()=>{
+    if(!_ready||!_uid)return;
+    for(const key of failures.keys()){
+      if(!blocked.has(key)&&!jobs.has(key))reconcileKey(key).catch(e=>reportFailure(key,e));
+    }
+  });
 
   // ══════════════════════════════════════
   // ── Timestamp-aware merge (v2.2.0) ──
@@ -967,21 +1003,22 @@ const GCCSync = (function() {
         try { localStorage.setItem(key, JSON.stringify(val)); } catch(e) {}
       }
     } else {
-      try { await cloudSave(key, JSON.parse(raw)); } catch(e) {}
+      await push(key,raw);
     }
   }
 
   // Reconcile every synced key. Replaces the old uploadLocalData()+pullCloudData()
   // pair that could let a stale device clobber the cloud and never pull updates.
-  async function reconcileAll() {
-    for (const key of ALL_SYNC_KEYS) {
-      try {
-        if (key === 'gcc-campaigns') await reconcileCampaigns();
-        else if (isListKey(key)) await reconcileList(key);
-        else await reconcileSimple(key);
-      } catch(e) {
-        console.warn('[GCCSync] reconcile failed for', key, e);
-      }
+  async function reconcileKey(key){
+    if(blocked.has(key))return;
+    if(key==='gcc-campaigns')await reconcileCampaigns();
+    else if(isListKey(key))await reconcileList(key);
+    else return reconcileSimple(key);
+    failures.delete(key);
+  }
+  async function reconcileAll(){
+    for(const key of ALL_SYNC_KEYS){
+      try{await reconcileKey(key)}catch(e){reportFailure(key,e)}
     }
     try { localStorage.setItem('gcc-sync-uploaded-' + _uid, String(SYNC_FORMAT_VERSION)); } catch(e) {}
   }
@@ -1007,8 +1044,13 @@ const GCCSync = (function() {
         try { again = sessionStorage.getItem('gcc-acct-reloaded') === user.uid; sessionStorage.setItem('gcc-acct-reloaded', user.uid); } catch (e) {}
         if (!again) { try { location.reload(); return; } catch (e) {} }
       }
+      if(_uid!==user.uid){blocked.clear();failures.clear()}
       _uid = user.uid;
-      await initFirestore();
+      if(!await initFirestore()){
+        _ready=false;
+        window.dispatchEvent(new CustomEvent('gcc-sync-offline'));
+        return;
+      }
       patchGCC();
       await flushPendingSaves();   // let any in-flight saves land before we read cloud
       await reconcileAll();        // v2.2.0: per-item merge (was uploadLocalData + pullCloudData)
@@ -1036,17 +1078,20 @@ const GCCSync = (function() {
   // ── Manual sync ──
   async function syncNow() {
     if (!_uid || !_db) return { ok: false, reason: 'Not signed in' };
-    let pushed = 0;
-    for (const key of ALL_SYNC_KEYS) {
-      try {
-        const raw = localStorage.getItem(key);
-        if (raw !== null) {
-          await cloudSave(key, JSON.parse(raw));
-          pushed++;
-        }
-      } catch(e) {}
+    const uid=_uid,failed=[];
+    let pushed=0;
+    for(const key of ALL_SYNC_KEYS){
+      if(uid!==_uid)return {ok:false,pushed,reason:'Account changed'};
+      try{
+        if(blocked.has(key)){failed.push(key);continue}
+        const raw=localStorage.getItem(key);
+        if(raw===null)continue;
+        if(await push(key,raw))pushed++;
+        else failed.push(key);
+      }catch(e){reportFailure(key,e);failed.push(key)}
     }
-    return { ok: true, pushed };
+    for(const key of failures.keys())if(!failed.includes(key))failed.push(key);
+    return {ok:!failed.length,pushed,failed,reason:failed.length?failed.length+' failed':''};
   }
 
   async function pullNow() {
@@ -1095,7 +1140,7 @@ const GCCSync = (function() {
     onReady,
     syncNow,
     pullNow,
-    notifySync,
+    notifySync,localFailure,issues:()=>Object.fromEntries(failures),
     flushPendingSaves,
     recordListDeletes,
     SYNC_KEYS: ALL_SYNC_KEYS,

@@ -54,7 +54,7 @@ const GCC = (function() {
       if (typeof GCCSync !== 'undefined' && GCCSync.notifySync) {
         GCCSync.notifySync(key);
       }
-    } catch(e) { console.warn('[GCC] save failed for', key, e); }
+    } catch(e) { console.warn('[GCC] save failed for', key, e); if(typeof GCCSync!=='undefined')GCCSync.localFailure?.(key,e); }
   }
 
   // ── Keys ──

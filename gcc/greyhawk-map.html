@@ -706,6 +706,7 @@
   <button class="tb-btn tb-gm-only" id="btn-edges" title="Flag transitional parent hexes for fine-grained classifier scans (coast/forest/river/jungle)">🪡 Edges</button>
   <button class="tb-btn tb-gm-only" id="btn-coast-scan" title="Scan the Darlene image for water in the selected parent hex and write subhex overrides">🌊 Coast</button>
   <div class="spacer"></div>
+  <span id="travel-sync" role="status" style="color:#efd59c;font-size:12px;max-width:16vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
   <div id="mode-label" hidden>OVERWORLD · 30 MI/HEX</div>
   <button class="tb-btn" id="btn-settings" title="Open Settings">⚙</button>
   <button class="tb-btn" id="btn-panel-toggle">Party ▸</button>
@@ -1022,7 +1023,7 @@
 
 <script src="adnd-locations.js"></script>
 <script src="gcc-time.js?v=1902"></script>
-<script src="gcc-travel-save.js?v=192801"></script>
+<script src="gcc-travel-save.js?v=193000"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
@@ -1050,7 +1051,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns')checkTraveller(
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=192600"></script>
-<script src="gcc-travel-storage.js?v=192801"></script>
+<script src="gcc-travel-storage.js?v=193000"></script>
 <script src="gcc-flight.js?v=192600"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
@@ -6435,6 +6436,7 @@ function startJourneyExecution(){
   if (j.sub) document.getElementById('journey-log').classList.remove('open');
   else showJourneyLog();
   if(!saveActiveJourney() && j.sub && activePcId()){
+    if(GHSave.conflict())return;
     j.status='paused';j.pauseReason='clock';j.clockError=GHTravelStorage.message();
     renderTrek();
     GHTravelStorage.prepare().then(ok=>{
@@ -6556,7 +6558,15 @@ function scheduleTick(){
   if (!state.journey || state.journey.status !== 'active') return;
   clearTimeout(journeyTimer);
   const j=state.journey;
-  journeyTimer=setTimeout(()=>{ if (j===state.journey) tickJourney(); },j.sub ? 900 : JOURNEY_TICK_MS);
+  const timer=journeyTimer=setTimeout(async()=>{
+    if(j!==state.journey||j.status!=='active')return;
+    const safe=await GHTravelBackup.safe();
+    if(timer!==journeyTimer||j!==state.journey||j.status!=='active')return;
+    if(safe)return tickJourney();
+    j.status='paused';j.pauseReason='clock';
+    j.clockError=GHSave.conflict()?GHSave.warning():'Save unconfirmed. Check travel backup in Settings.';
+    renderTrek();showToast(j.clockError);
+  },j.sub ? 900 : JOURNEY_TICK_MS);
 }
 function clockConfig(){
   const party=window.GHPartyHUD?.cardInfo()?.partyId;
@@ -6626,7 +6636,13 @@ function tickWalk(j){
   scheduleTick();
 }
 const storageRetries=new WeakSet();
+window.addEventListener('gh-save-conflict',()=>{
+  clearTimeout(journeyTimer);
+  const j=state.journey;
+  if(j){j.status='paused';j.pauseReason='clock';j.clockError=GHSave.warning();renderTrek()}
+});
 function tickJourney(){
+  if(GHSave.conflict())return;
   const j = state.journey;
   if (!j || j.status !== 'active') return;
   const tl = j.timeline;
@@ -6867,6 +6883,7 @@ function openJourneyEncounter(j){
   }
 }
 function continueJourney(){
+  if(GHSave.conflict())return showToast(GHSave.warning());
   const waiting=state.journey;
   if(waiting?.pauseReason==='encounter' && waiting.pendingEncounter?.mmStats && activePcId())
     return openJourneyEncounter(waiting);
@@ -8354,6 +8371,7 @@ function init(){
     }
     GHTravelStorage.prepare();
     const restored = loadActiveJourney();
+    GHTravelBackup.start();
     if (restored){
       state.journey = restored;
       refreshJourneyOverlay();
@@ -8419,10 +8437,10 @@ function init(){
 }
 window.addEventListener('load',init);
 </script>
-<script src="gcc-data.js?v=191800"></script>
+<script src="gcc-data.js?v=193000"></script>
 <script src="gcc-header.js?v=8669c2de"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
-<script src="gcc-auth.js?v=dc620d93"></script>
+<script src="gcc-auth.js?v=193000"></script>
 
 <!-- Page version stamp (bottom-right). Bump GCC_VERSION as you edit. -->
 <!-- v1.35.0 (2026-12-12): route stops. Click picks a destination; Shift-click goes on through it to the next hex (the quickest way between each pair of stops); Backspace or Back one stop takes the last one back; the stops are kept for the half-day treks (gcc-subhex-travel.js routeVia). Playable sites come from adnd-locations.js.
@@ -8715,7 +8733,7 @@ GHPartyHUD.init(GHMapHost);
 </script>
 <script src="gcc-discoveries.js?v=192801"></script>
 <script src="gcc-knowledge.js?v=1890"></script>
-<script src="gcc-sync.js?v=191800"></script>
+<script src="gcc-sync.js?v=193000"></script>
 <script src="adnd-chargen.js?v=a4fe9cef"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
@@ -8737,7 +8755,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=192801"></script>
-<script src="adnd-travel-panel.js?v=192801"></script>
+<script src="adnd-travel-panel.js?v=193000"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
 <script src="gcc-weather-ui.js?v=1905"></script>
 </body>

@@ -201,8 +201,8 @@ function _isMobile() {
       btnSync.disabled = true;
       try {
         if (typeof GCCSync !== 'undefined') {
-          await GCCSync.syncNow();
-          if (status) status.textContent = 'Sync: up to date ✓';
+          const result=await GCCSync.syncNow();
+          if(status)status.textContent=result.ok?'Sync: '+result.pushed+' saved ✓':'Sync: '+(result.reason||'failed');
         }
       } catch(e) {
         if (status) status.textContent = 'Sync: error';
@@ -213,7 +213,7 @@ function _isMobile() {
     // Listen for sync ready
     window.addEventListener('gcc-sync-ready', () => {
       const status = document.getElementById('gcc-auth-sync-status');
-      if (status) status.textContent = 'Sync: active ✓';
+      if(status)status.textContent=Object.keys((typeof GCCSync!=='undefined'&&GCCSync.issues?.())||{}).length?'Sync: check failed saves':'Sync: active';
     });
     window.addEventListener('gcc-sync-offline', () => {
       const status = document.getElementById('gcc-auth-sync-status');
@@ -222,7 +222,7 @@ function _isMobile() {
     // If sync already active
     if (typeof GCCSync !== 'undefined' && GCCSync.isActive()) {
       const status = document.getElementById('gcc-auth-sync-status');
-      if (status) status.textContent = 'Sync: active ✓';
+      if(status)status.textContent=Object.keys((typeof GCCSync!=='undefined'&&GCCSync.issues?.())||{}).length?'Sync: check failed saves':'Sync: active';
     }
   }
 

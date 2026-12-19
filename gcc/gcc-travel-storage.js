@@ -90,13 +90,27 @@ window.GHTravelStorage=(()=>{
       return 'Browser storage full. Largest entry '+largest+' ('+Math.ceil(length/1024)+'K chars).';
     }catch{return 'Browser storage full. Keep this tab open.'}
   }
-  return {prepare,archive,message,read:key=>record(key)};
+  async function update(key,fn){
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction('archive','readwrite'),store=tx.objectStore('archive');
+      const req=store.get(key);
+      let row;
+      req.onsuccess=()=>{
+        try{row=fn(req.result);store.put(row,key)}
+        catch(e){reject(e);tx.abort()}
+      };
+      tx.oncomplete=()=>resolve(row);
+      tx.onabort=()=>reject(tx.error||Error('Storage unavailable'));
+    });
+  }
+  return {update,prepare,archive,message,read:key=>record(key)};
 })();
 
 // Backup of the current solo checkpoint, private to this login/campaign/PC.
 // Restore is deliberate so a delayed server snapshot never moves a live party.
 window.GHTravelBackup=(()=>{
-  let timer,waiting,writing=false,status='No upload this session';
+  let status='No upload this session';
   const user=()=>typeof GCCAuth==='undefined'?null:GCCAuth.getUser?.()?.uid;
   function scope(){
     const pc=ADNDWhere.pc,uid=user(),campaign=ADNDWhere.camp()||null;
@@ -114,53 +128,166 @@ window.GHTravelBackup=(()=>{
     return firebase.firestore().collection('users').doc(user()).collection('data').doc('osric-travel')
       .collection('checkpoints').doc(encodeURIComponent(id));
   }
-  async function upload(){
-    if(writing)return;
-    writing=true;
-    try{
-      while(waiting){
-        const data=waiting;waiting=null;
-        try{
-          const dest=await ref(data.id);
-          if(new Blob([data.payload]).size>950000)throw Error('Checkpoint too large for cloud backup.');
-          status='Syncing…';
-          await firebase.firestore().runTransaction(async tx=>{
-            const old=await tx.get(dest);
-            if(scope()!==data.id||old.data()?.at>data.at)throw Error('A newer checkpoint exists. Review before restoring.');
-            tx.set(dest,data);
-          });
-          status='Backed up '+new Date(data.at).toLocaleTimeString('en-US');
-        }catch(e){status='Local only · '+e.message}
-      }
-    }finally{writing=false}
+  // Keep one latest checkpoint per account/campaign/actor. The head survives
+  // acknowledgement, so a delayed tab cannot recreate an older queue entry.
+  const sessions=new Map();
+  const nonce=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+  function display(text){
+    status=text;
+    const el=document.getElementById('travel-sync');
+    if(el){el.textContent=text;el.title=text}
+  }
+  function problem(e){
+    console.warn('[Travel checkpoint]',e.code||e.name,e.message);
+    display('Backup failed · '+(e.code||e.message));
+  }
+  async function change(s,fn){
+    const next=fn=>row=>{
+      row ||= {head:null,ack:null};
+      if(s.head!==undefined&&row.head!==s.head)throw Error('Checkpoint changed in another tab. Reload.');
+      return fn(row);
+    };
+    let row;
+    try{row=await GHTravelStorage.update('outbox:'+s.id,next(fn))}
+    catch(e){
+      if(e.message.includes('another tab')){s.conflict=true;throw e}
+      // A full or disabled IDB must not block an online Firestore transaction.
+      s.volatile=true;
+      row=next(fn)(s.row);
+    }
+    s.row=row;s.head=row.head;
+    return row;
+  }
+  function serial(s,fn){
+    return s.chain=s.chain.then(fn).catch(problem);
+  }
+  function schedule(s,ms){
+    if(s.timer&&ms)return;
+    clearTimeout(s.timer);
+    s.timer=setTimeout(()=>{s.timer=null;upload(s)},ms);
+  }
+  function start(){
+    const id=scope();
+    if(!id)return;
+    if(sessions.has(id))return sessions.get(id);
+    const s={id,chain:Promise.resolve(),delay:3000};
+    sessions.set(id,s);
+    serial(s,async()=>{
+      const row=await change(s,r=>r);
+      if(row.pending){display('Retrying backup…');schedule(s,0)}
+      else if(row.at)display('Last backup '+new Date(row.at).toLocaleString('en-US'));
+    });
+    return s;
   }
   function save(now=false){
-    try{stage(now)}catch(e){status='Local only · '+e.message}
+    try{
+      const s=start();
+      if(!s||s.conflict||GHSave.conflict())return;
+      const values=keys().map(k=>GHSave.getItem(k));
+      if(!values[0])return display('No travel position to back up');
+      const payload=JSON.stringify(values);
+      const data={id:s.id,version:1,payload,at:Date.now(),revision:nonce()};
+      s.latest=data.revision;
+      serial(s,async()=>{
+        await GHSave.flush();
+        if(GHSave.conflict()||s.conflict||scope()!==s.id)return;
+        await change(s,r=>({...r,head:data.revision,pending:data}));
+        display(s.volatile?'Backup pending · keep tab open':'Backup pending');
+        if(!s.remote&&!s.denied)schedule(s,now||s.volatile||GHSave.warning()?0:2500);
+        else display(s.remote?"Review cloud journey in Settings":"Cloud access denied · retry in Settings");
+      });
+    }catch(e){problem(e)}
   }
-  function stage(now){
-    const id=scope();if(!id)return;
-    if(!GHSave.getItem(ADNDWhere.key(ADNDWhere.camp(),ADNDWhere.pc)))return;
-    const payload=JSON.stringify(keys().map(k=>GHSave.getItem(k)));
-    waiting={id,at:Date.now(),version:1,payload};status='Backup scheduled';
-    if(now){clearTimeout(timer);timer=null;upload()}
-    else if(!timer)timer=setTimeout(()=>{timer=null;upload()},2500);
+  async function upload(s){
+    if(!s||s.busy||s.conflict||scope()!==s.id||GHSave.conflict())return;
+    s.busy=true;
+    let data,parents;
+    try{
+      await serial(s,async()=>{
+        const r=await change(s,r=>r.pending?{...r,previous:r.attempt||r.previous||null,attempt:r.pending.revision}:r);
+        data=r.pending;
+        parents=[r.ack,r.previous,r.attempt].filter(Boolean);
+      });
+      if(!data||s.conflict)return;
+      if(new Blob([data.payload]).size>950000)throw Error('Checkpoint too large for cloud backup.');
+      const dest=await ref(s.id);
+      display('Syncing travel…');
+      await firebase.firestore().runTransaction(async tx=>{
+        const old=(await tx.get(dest)).data();
+        if(scope()!==s.id||GHSave.conflict()||s.conflict)throw Error('Travel session changed');
+        if(old?.revision===data.revision)return;
+        if(old&&!(!old.revision&&s.row.legacy&&s.row.legacy===old.at)&&!(old.revision&&parents.includes(old.revision))&&old.payload!==data.payload){
+          s.remote=true;
+          throw Error('Different cloud journey. Review in Settings.');
+        }
+        tx.set(dest,data);
+      });
+      await serial(s,async()=>{
+        const row=await change(s,r=>({...r,ack:data.revision,at:data.at,attempt:null,previous:null,
+          pending:r.head===data.revision?null:r.pending}));
+        s.delay=3000;s.remote=false;
+        if(row.pending)schedule(s,2500);
+        else display('Cloud saved '+new Date(data.at).toLocaleTimeString('en-US'));
+      });
+    }catch(e){
+      problem(e);
+      if(['permission-denied','unauthenticated'].includes(e.code))s.denied=true;
+      if(data&&!s.conflict&&!s.remote&&!['permission-denied','unauthenticated','invalid-argument'].includes(e.code)&&!e.message.includes('too large')){
+        schedule(s,s.delay);s.delay=Math.min(60000,s.delay*2);
+      }
+    }finally{s.busy=false}
+  }
+  window.addEventListener('online',()=>{const s=start();if(s)schedule(s,0)});
+  window.addEventListener('gcc-sync-ready',()=>{if(typeof ADNDWhere!=='undefined')start()});
+  async function manual(){
+    const s=start();
+    if(!s)return showToast('Select a signed-in solo traveller.');
+    if(s.conflict||GHSave.conflict())return showToast('Reload this tab first.');
+    if(s.remote){
+      const dest=await ref(s.id),old=(await dest.get({source:'server'})).data();
+      if(!old||scope()!==s.id||!confirm('Replace the cloud journey from '+new Date(old.at).toLocaleString()+' with this local journey? Cancel to keep it.'))return;
+      await serial(s,()=>change(s,r=>({...r,ack:old.revision||null,legacy:old.revision?null:old.at})));
+      s.remote=false;
+    }
+    s.denied=false;
+    save(true);
+  }
+  // When even IndexedDB failed, wait for the current server receipt before
+  // advancing the clock. Never treat a previous checkpoint as this receipt.
+  async function safe(){
+    await GHSave.flush();
+    if(GHSave.conflict())return false;
+    const s=sessions.get(scope());
+    if(s?.conflict)return false;
+    if(!GHSave.warning())return true;
+    if(!s?.latest)return false;
+    const wanted=s.latest;
+    for(let i=0;i<80;i++){
+      if(s.conflict||s.denied||s.remote||scope()!==s.id)return false;
+      if(s.row?.ack===wanted)return true;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    return false;
   }
   async function restore(){
     try{
-      const id=scope(),dest=await ref(id),data=(await dest.get({source:'server'})).data();
+      const s=start();if(!s)throw Error("Select a solo traveller.");await s.chain;
+      const id=s.id,dest=await ref(id),data=(await dest.get({source:'server'})).data();
       if(!data||data.id!==id||data.version!==1)throw Error('No backup for this traveller.');
-      if(scope()!==id||journeyBusy()||writing||waiting)throw Error('Finish the current journey and sync first.');
+      if(scope()!==id||(journeyBusy()&&!(s.remote&&state.journey?.status==='paused'))||s.busy||s.conflict||GHSave.conflict())throw Error('Finish the current journey and sync first.');
       const rows=JSON.parse(data.payload),names=keys();
       if(!Array.isArray(rows)||rows.length!==names.length||rows.some(x=>x!==null&&typeof x!=='string'))throw Error('Invalid backup.');
       const j=JSON.parse(rows[2]),loc=JSON.parse(rows[0]);
       if(!loc||!(loc.kind==='world'||j&&loc.kind==='scene')||(j&&!['active','paused'].includes(j.status)))throw Error('No outdoor position to restore.');
       if(!confirm('Restore '+(j?.sub?.toName||loc.hex||'travel')+' from '+new Date(data.at).toLocaleString('en-US')+'? This replaces local travel, position, clock and field book for this character.'))return;
+      clearTimeout(s.timer);
       const previous=names.map(k=>GHSave.getItem(k));
       function apply(values){names.forEach((k,i)=>values[i]===null?GHSave.removeItem(k):GHSave.setItem(k,values[i]))}
       try{apply(rows);await GHSave.flush();if(GHSave.warning())throw Error(GHSave.warning())}
       catch(e){apply(previous);throw e}
+      await change(s,()=>({head:nonce(),ack:data.revision||null,legacy:data.revision?null:data.at,at:data.at}));
       location.reload();
     }catch(e){showToast(e.message)}
   }
-  return {save,restore,status:()=>GHSave.warning()||(!scope()?'Local or shared party travel':status)};
+  return {safe,start,manual:()=>manual().catch(problem),save,restore,status:()=>(!scope()?'Local or shared party travel':status)};
 })();
