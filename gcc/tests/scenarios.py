@@ -4940,7 +4940,7 @@ async def class_hp_editor(p):
         await pg.fill('#cd-roll2','1')
         await pg.uncheck('#cd-apply')
         await pg.click('#cd-save')
-        assert await pg.evaluate('[CUR.hpCurrent,CUR.hpMax,CUR.levelLog[1].hp]')==[30,40,0]
+        assert await pg.evaluate('[CUR.hpCurrent,CUR.hpMax,CUR.levelLog[1].hp]')==[30,40,1]
         await show()
         await pg.fill('#cd-roll2','4')
         await pg.evaluate('CUR.hpCurrent=27')
@@ -4985,5 +4985,22 @@ async def proficiency_management(p):
         await pg.evaluate(HENCH,{'lvl':3})
         await pg.evaluate("()=>{HN.ch.proficiencies=['Dagger'];FEED.log=[];allyStrike1(HN,F0,{})}")
         assert any('not proficient' in x for x in await pg.evaluate(LOG))
+        return errs
+    finally:await b.close()
+
+@scenario
+async def multiclass_hp_minimum(p):
+    b,pg,errs=await fresh(p,dict(SW,name='Val',cls='Magic-User/Thief',lvl='1/1'))
+    try:
+        result=await pg.evaluate("""()=>{
+          Object.assign(CUR,{con:10,hpCurrent:5,hpMax:8,levelLog:[]});
+          const random=Math.random;
+          try{
+            Math.random=()=>0.01;
+            trainOne({cls:'thief',from:1,cost:0},CUR);
+            return [CUR.hpCurrent,CUR.hpMax,CUR.levelLog[0].hp,CUR.levelLog[0].roll];
+          }finally{Math.random=random}
+        }""")
+        assert result[:3]==[6,9,1] and 'd6 1' in result[3],result
         return errs
     finally:await b.close()

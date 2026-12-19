@@ -3763,7 +3763,7 @@ function classDetails(c, index) {
     <div class="cd-xp"><label>XP earned ${input("xp", "XP earned", r.xp, 0)}</label><span>Bonus ${r.bonus ? "+10%" : "\u2014"}</span><span>Limit ${r.cap ?? "None"}</span></div></div>
     <div class="adv-block"><div class="adv-band">Hit points by level</div>
     <table><thead><tr><th>Level</th><th>Die</th><th>Roll</th><th>CON</th><th>HP gained</th></tr></thead><tbody>${body}</tbody></table></div>
-    <div class="adv-note">Blank rolls are unknown. ${rows.length > 1 ? "Gains include the split across " + rows.length + " classes. " : ""}${gm ? "Changing a roll recalculates its gain. New entries record history only." : ""}</div>
+    <div class="adv-note">Blank rolls are unknown. ${rows.length > 1 ? "Gains include the split across " + rows.length + " classes, minimum 1 HP. " : ""}${gm ? "Changing a roll recalculates its gain. New entries record history only." : ""}</div>
     ${gm ? '<label><input type="checkbox" id="cd-apply" checked> Adjust HP for changes to existing gains</label>' : ""}
     <p id="cd-preview" aria-live="polite"></p><div role="alert" id="cd-error"></div></div>`,
     '<div class="win-f">' + (gm ? '<button class="buy" id="cd-save">Save changes</button>' : "") + '<button class="btn" id="cd-back">' + (gm ? "Cancel" : "Back") + "</button></div>",
@@ -3832,7 +3832,7 @@ function classDetails(c, index) {
   for (const { n, dice, adj, flat, e } of levels) {
     const a = el("roll" + n);
     if (a) a.oninput = () => {
-      el("gain" + n).value = a.value && a.validity.valid ? Math.floor(Math.max(1, a.valueAsNumber + adj + flat) / rows.length) : e?.hp ?? "";
+      el("gain" + n).value = a.value && a.validity.valid ? Math.max(1, Math.floor((a.valueAsNumber + adj + flat) / rows.length)) : e?.hp ?? "";
     };
   }
   win.querySelector(".cd-panel").oninput = () => review(false);
