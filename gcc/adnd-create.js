@@ -284,7 +284,7 @@
       age: B.age, sex: S.sex === 'female' ? 'F' : 'M', alignment: S.align, moveBase: CG().baseMoveInches(S.race, B.comps) + '"', hpMax: B.hp, hpCurrent: B.hp, strPct: B.pct > 0 ? B.pct : '',
       proficiencies: S.profs.slice(), profNumber: slots(B.comps), nonProfPenalty: penalty(B.comps), languages: langs(B), acBase: 10, acDexAdj: dexAC(st.dex), items: [], weapons: [] };
     AB.forEach(a => c[a] = st[a]);
-    c.levelLog = [{ label: B.comps.map(k => title(k) + ' 1').join(', '), roll: 'Rolled at creation' + (B.comps.length > 1 ? ', each class divided by ' + B.comps.length : ''), hp: B.hp, when: 'Created' }];
+    c.levelLog = [{ label: B.comps.map(k => title(k) + ' 1').join(', '), roll: 'Rolled at creation' + (B.comps.length > 1 ? ', combined total divided by ' + B.comps.length + ', rounded to nearest' : ''), hp: B.hp, when: 'Created' }];
     if (S.spec && CG().canSpecialise(B.comps)) { c.specWeapon = S.spec; if (S.specDbl) c.specDouble = true; }
     if (hw && hw.valid) { c.height = CG().formatHeight ? CG().formatHeight(hw.height) : hw.height; c.weight = hw.weight; }
     ['savePPD', 'savePP', 'saveRSW', 'saveBW', 'saveSpell'].forEach((f, i) => { if (sv[i] !== '—') c[f] = sv[i]; });

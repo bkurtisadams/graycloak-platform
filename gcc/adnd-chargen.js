@@ -984,15 +984,17 @@ function getValidMulticlasses(race, stats) {
   return combos.filter(combo => !missingClassMins(combo, stats) && combo.every(cls => getRaceLevelCap(race, cls, stats) !== 0));
 }
 
-// Multi-class hit points (PG 1.3.11): each class rolls its own die with its own Constitution modifier, the result is
-// divided by the number of classes and fractions are dropped.
+// AD&D 1e PHB p. 19: round the adjusted total once. Campaign minimum: 1 HP.
+function classHpGain(adjusted, count) {
+  return Math.max(1, Math.round(adjusted / count));
+}
 function rollMulticlassHp(classes, con) {
-  let total = 0;
-  for (const cls of classes) total += Math.floor(rollClassHp(cls, con) / classes.length);
-  return Math.max(1, total);
+  const total = classes.reduce((sum, cls) => sum + rollClassHp(cls, con), 0);
+  return classHpGain(total, classes.length || 1);
 }
 
 const ADNDChargen = {
+  classHpGain,
   RACIAL_ADJ, RACIAL_LIMITS, CLASS_MINS, RACE_CLASSES, RACIAL_VISION, RACIAL_ABILITIES,
   BASE_MOVE, baseMoveInches, ABILITY_MODES, rollAbilityMode, racialShortfalls, checkAncestry, checkBuild, missingClassMins,
   WEAPON_PROFICIENCY, getProficiencySlots, getNonProfPenalty,

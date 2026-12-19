@@ -4935,7 +4935,7 @@ async def class_hp_editor(p):
         await pg.fill('#cd-xp','140000')
         assert '30 / 40' in await pg.inner_text('#cd-preview')
         await pg.click('#cd-save')
-        assert await pg.evaluate("[CUR.hpCurrent,CUR.hpMax,CUR.level,CUR.levelReady,CUR.xpTotal2,CUR.levelLog.map(e=>e.hp)]")==[30,40,'8/8','9/8',82000,[5,2,3,1]]
+        assert await pg.evaluate("[CUR.hpCurrent,CUR.hpMax,CUR.level,CUR.levelReady,CUR.xpTotal2,CUR.levelLog.map(e=>e.hp)]")==[30,40,'8/8','9/8',82000,[5,2,3,2]]
         await show()
         await pg.fill('#cd-roll2','1')
         await pg.uncheck('#cd-apply')
@@ -4996,11 +4996,22 @@ async def multiclass_hp_minimum(p):
           Object.assign(CUR,{con:10,hpCurrent:5,hpMax:8,levelLog:[]});
           const random=Math.random;
           try{
+            const gain=ADNDChargen.classHpGain;
+            if([1,2,3,4,5,6].map(n=>gain(n,2)).join()!=='1,1,2,2,3,3'||
+               [1,4,5].map(n=>gain(n,3)).join()!=='1,1,2')throw Error('Rounding');
             Math.random=()=>0.01;
+            if(ADNDChargen.rollMulticlassHp(['magic-user','thief'],10)!==1)throw Error('Creation minimum');
+            const rolls=[0.51,0.4];
+            Math.random=()=>rolls.shift();
+            if(ADNDChargen.rollMulticlassHp(['magic-user','thief'],10)!==3)throw Error('Combined starting HP');
+            Math.random=()=>0.4;
             trainOne({cls:'thief',from:1,cost:0},CUR);
-            return [CUR.hpCurrent,CUR.hpMax,CUR.levelLog[0].hp,CUR.levelLog[0].roll];
+            if(CUR.hpMax!==10||CUR.levelLog[0].hp!==2)throw Error('Half up');
+            Math.random=()=>0.01;
+            trainOne({cls:'thief',from:2,cost:0},CUR);
+            return [CUR.hpCurrent,CUR.hpMax,CUR.levelLog[1].hp,CUR.levelLog[1].roll];
           }finally{Math.random=random}
         }""")
-        assert result[:3]==[6,9,1] and 'd6 1' in result[3],result
+        assert result[:3]==[8,11,1] and 'd6 1' in result[3],result
         return errs
     finally:await b.close()

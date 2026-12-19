@@ -448,7 +448,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=193000"></script>
 <script src="gcc-sync.js?v=193100"></script>
-<script src="adnd-chargen.js?v=a4fe9cef"></script>
+<script src="adnd-chargen.js?v=195402"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
@@ -463,7 +463,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195401" data-host="scene"></script>
+<script src="adnd-session.js?v=195402" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -4843,7 +4843,7 @@ function trainOne(row,c){
     const dice=after.dice-before.dice;flat=after.flatBonus-before.flatBonus;for(let k=0;k<dice;k++)roll+=d(hd);
     if(dice>0){const cp=conProf(c);adj=/fighter|paladin|ranger/.test(row.cls)?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment;adj*=dice;}}catch(e){roll=d(8);}
   // Campaign ruling: apply the one HP floor after the class split.
-  const split=Math.floor((roll+flat+adj)/cl.length),gain=Math.max(1,split);
+  const split=(roll+flat+adj)/cl.length,gain=ADNDChargen.classHpGain(roll+flat+adj,cl.length);
   const hpNow=+(c.hpCurrent!==''&&c.hpCurrent!=null?c.hpCurrent:c.hpMax||0);c.hpMax=(+(c.hpMax||0))+gain;c.hpCurrent=hpNow+gain;
   // saving throws: the best of the character's classes at their trained levels
   if(window.ADNDClassData&&ADNDClassData.getSavingThrows){const best=[99,99,99,99,99];cl.forEach((c,k)=>{const sv=ADNDClassData.getSavingThrows(c,t[k])||[];sv.forEach((v,j)=>{if(v<best[j])best[j]=v;});});
@@ -4851,7 +4851,7 @@ function trainOne(row,c){
   logLevel(c,cap(row.cls.replace('-',' '))+' '+t[i],((hd?'d'+hd+' '+roll:'')+(flat?' + '+flat:'')+(adj?sgn(adj)+' Con':'')+(cl.length>1?', divided by '+cl.length:'')).trim(),gain);
   saveChar(CUR);if(hench)saveRet();
   let title='';try{title=RULES.getLevelTitle(row.cls,t[i]);}catch(e){}
-  card('<div><b class="hit">'+(hench?ESC(c.characterName)+' trained':'Trained')+' to '+cap(row.cls.replace('-',' '))+' '+t[i]+'</b>'+(title?' — '+ESC(title):'')+'</div><div class="d">'+weeks+' week'+(weeks>1?'s':'')+' of training · '+row.cost.toLocaleString()+' gp'+(hench?' ('+Math.floor(Math.min(own,row.cost))+' from their purse, '+Math.ceil(mine)+' from yours)':'')+' · hit points '+(hd?'d'+hd+' '+roll:'')+(flat?' + '+flat:'')+(adj?sgn(adj)+' Con':'')+(cl.length>1?' ÷ '+cl.length:'')+' = <b>+'+gain+'</b>'+(split<1?' (1 HP minimum)':'')+' (max '+c.hpMax+')</div>');
+  card('<div><b class="hit">'+(hench?ESC(c.characterName)+' trained':'Trained')+' to '+cap(row.cls.replace('-',' '))+' '+t[i]+'</b>'+(title?' — '+ESC(title):'')+'</div><div class="d">'+weeks+' week'+(weeks>1?'s':'')+' of training · '+row.cost.toLocaleString()+' gp'+(hench?' ('+Math.floor(Math.min(own,row.cost))+' from their purse, '+Math.ceil(mine)+' from yours)':'')+' · hit points '+(hd?'d'+hd+' '+roll:'')+(flat?' + '+flat:'')+(adj?sgn(adj)+' Con':'')+(cl.length>1?' ÷ '+cl.length:'')+' = <b>+'+gain+'</b>'+(split<0.5?' (1 HP minimum)':split!==gain?' (rounded)':'')+' (max '+c.hpMax+')</div>');
   nar(hench?'After '+weeks+' week'+(weeks>1?'s':'')+' of training, '+c.characterName+' is now '+(title||('level '+t[i]))+'.':'After '+weeks+' week'+(weeks>1?'s':'')+' of hard training you are now '+(title||('level '+t[i]))+'.');
   hud();
 }
@@ -7168,12 +7168,12 @@ window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('
 try{checkJoined();}catch(e){}
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
-<script src="adnd-create.js?v=192800"></script>
+<script src="adnd-create.js?v=195402"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=195401"></script>
+<script src="adnd-charwin.js?v=195402"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=195401"></script>
+<script src="adnd-sheet-runtime.js?v=195402"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>
