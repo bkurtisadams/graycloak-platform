@@ -1,7 +1,7 @@
 // Synchronous travel callers need read-after-write even while leaving for a fight.
 // Retain the normal keys, using a tab journal and IndexedDB when Web Storage fills.
 window.GHSave=(()=>{
-  const prefix='osric-overflow:',pending=new Map();
+  const prefix=(globalThis.GCCRecovery?.databaseName('osric-overflow')||'osric-overflow')+':',pending=new Map();
   let db,warning='',chain=Promise.resolve();
   const supported=k=>/^(gh-(journey-active|journey-last|checks|flying-time|field-book|weather-observed|party-sub|party-site|enc-periods|goal)(:|$)|gcc-(road-encounter|road-result|clock)(:|-|$)|gcc-loc-)/.test(k);
   function note(s){warning=s;console.warn(s);if(typeof showToast==='function')showToast(s)}
@@ -100,7 +100,7 @@ window.GHSave=(()=>{
   }
   const ready=new Promise(resolve=>{
     try{
-      const req=indexedDB.open('gcc-osric-travel-overflow',1);
+      const req=indexedDB.open(globalThis.GCCRecovery?.databaseName('gcc-osric-travel-overflow')||'gcc-osric-travel-overflow',1);
       req.onupgradeneeded=()=>req.result.createObjectStore('overflow');
       req.onerror=req.onblocked=()=>resolve(false);
       req.onsuccess=async()=>{

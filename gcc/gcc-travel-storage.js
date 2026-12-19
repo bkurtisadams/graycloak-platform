@@ -4,7 +4,7 @@ window.GHTravelStorage=(()=>{
   let opening,cleaning;
   function db(){
     return opening ||= new Promise((resolve,reject)=>{
-      const r=indexedDB.open('gcc-travel',1);
+      const r=indexedDB.open(globalThis.GCCRecovery?.databaseName('gcc-travel')||'gcc-travel',1);
       r.onupgradeneeded=()=>r.result.createObjectStore('archive');
       r.onsuccess=()=>resolve(r.result);
       r.onerror=()=>reject(r.error);

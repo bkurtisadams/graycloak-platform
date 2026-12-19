@@ -10,7 +10,7 @@ window.GHKnowledge=(()=>{
   let view=null,active=null, panel=null, brush='',auth=null;
   const db=new Promise(resolve=>{
     try{
-      const req=indexedDB.open('gcc-character-maps',1);
+      const req=indexedDB.open(globalThis.GCCRecovery?.databaseName('gcc-character-maps')||'gcc-character-maps',1);
       req.onupgradeneeded=()=>req.result.createObjectStore('books');
       req.onsuccess=()=>resolve(req.result);
       req.onerror=req.onblocked=()=>resolve(null);

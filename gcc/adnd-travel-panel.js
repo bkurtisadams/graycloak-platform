@@ -191,8 +191,8 @@
     return tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
   }
   function settings(){
-    if(!map)return cmd('keys','Keys and controls')+cmd('grid',ESC(byId('grid-menu').textContent))+(isGM()?cmd('gm','GM tools'):'');
-    return '<section>Journey backup</section><small>'+ESC(GHTravelBackup.status())+'</small>'+cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore')+['gh-roads','gh-continuous'].map((k,i)=>'<label><input type="checkbox" data-pref="'+k+'" '+(travelPref(k)?'checked':'')+'>'+(i?'Keep marching until interrupted':'Prefer roads on new routes')+'</label>').join('')+cmd('profile','Travel profile')+cmd('wild','Watches and supplies')+(document.body.classList.contains('gh-gm')?cmd('preview','Preview map knowledge'):'')+(document.body.classList.contains('gh-gm')?cmd('gm','GM tools'):'');
+    if(!map)return cmd('storage','Storage &amp; Sync')+cmd('keys','Keys and controls')+cmd('grid',ESC(byId('grid-menu').textContent))+(isGM()?cmd('gm','GM tools'):'');
+    return cmd('storage','Storage &amp; Sync')+'<section>Journey backup</section><small>'+ESC(GHTravelBackup.status())+'</small>'+cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore')+['gh-roads','gh-continuous'].map((k,i)=>'<label><input type="checkbox" data-pref="'+k+'" '+(travelPref(k)?'checked':'')+'>'+(i?'Keep marching until interrupted':'Prefer roads on new routes')+'</label>').join('')+cmd('profile','Travel profile')+cmd('wild','Watches and supplies')+(document.body.classList.contains('gh-gm')?cmd('preview','Preview map knowledge'):'')+(document.body.classList.contains('gh-gm')?cmd('gm','GM tools'):'');
   }
   const last=new Map();
   function render(){
@@ -393,6 +393,7 @@
       if(b.hasAttribute('data-pile'))return open(active(),'',true);
       if(b.hasAttribute('data-ride')){host.choose(b.dataset.ride);render();return}
       const a=b.dataset.cmd;if(!a)return;
+      if(a==='storage')return GCCRecovery.open();
       if(a==='gear')return open(active(),'',false,'inv');
       if(!map){
         if(a==='gm')return byId('gm-btn').click();

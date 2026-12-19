@@ -366,14 +366,6 @@ const GCCSync = (function() {
   const UPLOADED_PREFIX = 'gcc-sync-uploaded-';
   function acctKeys() { return ALL_SYNC_KEYS.concat(LIST_KEYS.map(k => LIST_TOMB_PREFIX + k)); }
   function stashKey(owner, key) { return ACCT_PREFIX + owner + '::' + key; }
-  function moveKey(from, to) {
-    const v = localStorage.getItem(from);
-    if (v === null) return;
-    try { localStorage.setItem(to, v); localStorage.removeItem(from); return; } catch (e) {}
-    localStorage.removeItem(from);                       // no room for two copies: free the space, then write the one
-    try { localStorage.setItem(to, v); }
-    catch (e) { try { localStorage.setItem(from, v); } catch (e2) {} throw e; }
-  }
   function hasMarker(uid) { return localStorage.getItem(UPLOADED_PREFIX + uid) !== null; }
   function otherMarkers(uid) {
     const out = [];
@@ -384,38 +376,90 @@ const GCCSync = (function() {
     return out;
   }
   function hasStash(owner) { return acctKeys().some(k => localStorage.getItem(stashKey(owner, k)) !== null); }
-  function localHasData() {
-    return acctKeys().some(k => {
-      const v = localStorage.getItem(k);
-      if (v === null) return false;
-      try { return !isEmpty(JSON.parse(v)); } catch (e) { return true; }
+  // Preserve legacy key names for the synchronous game engine. Only the
+  // foreground account has unprefixed data. Park snapshots outside Web Storage.
+  const privateKey=k=>acctKeys().includes(k)||/^(gcc-(active-char$|adnd-camp$|retinue-|loc-|where-|scenepos-|clock[-:]|ride[-:]|road-(encounter|result)[:]|feed-|fight-|foes-|travel-loot-|party-(camp|rested)-|found-|explored-|met-|loot-|fog-greyhawk-|doors-|sidebar:)|gh-(party-pos|party-sub-.+|time-of-day|journey-(active|last)|checks|flying-time|field-book|weather-observed|party-sub|party-site|enc-periods|goal)(:|$))/.test(k);
+  const snapshot=()=>Object.keys(localStorage).filter(privateKey).sort().map(k=>[k,localStorage.getItem(k)]);
+  const legacy='gcc-storage-first-owner';
+  function vault(key,value){
+    return new Promise((resolve,reject)=>{
+      const req=indexedDB.open('gcc-account-vault',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore('accounts');
+      req.onerror=req.onblocked=()=>reject(Error('Account storage unavailable'));
+      req.onsuccess=()=>{
+        const db=req.result,tx=db.transaction('accounts',value===undefined?'readonly':'readwrite');
+        const store=tx.objectStore('accounts');
+        if(value!==undefined)store.put(value,key);
+        const read=store.get(key);
+        tx.oncomplete=()=>{db.close();resolve(read.result)};
+        tx.onabort=()=>{db.close();reject(tx.error||Error('Account storage full'))};
+      };
     });
   }
-  // Makes the local synced data the signing-in account's own. Returns true when
-  // data was moved (the page must reload before anything is merged).
-  function switchAccount(uid) {
-    const last = localStorage.getItem(ACCT_LAST);
-    if (last === uid) {
-      // a switch that was cut short earlier may have left some of this account's keys set aside: put them back
-      if (hasStash(uid)) acctKeys().forEach(k => { if (localStorage.getItem(k) === null) moveKey(stashKey(uid, k), k); });
+  async function verified(key,rows){
+    if(JSON.stringify(await vault(key,rows))!==JSON.stringify(rows))throw Error('Account snapshot mismatch');
+  }
+  function install(rows,owner,first){
+    for(const k of Object.keys(localStorage))if(privateKey(k))localStorage.removeItem(k);
+    for(const [k,v] of rows)localStorage.setItem(k,v);
+    if(first)localStorage.setItem(legacy,first);else localStorage.removeItem(legacy);
+    if(JSON.stringify(snapshot())!==JSON.stringify(rows))throw Error('Incomplete account switch');
+    if(owner)localStorage.setItem(ACCT_LAST,owner);else localStorage.removeItem(ACCT_LAST);
+  }
+  async function switchLocked(uid){
+    let last=localStorage.getItem(ACCT_LAST);
+    // A durable intent precedes any removal. The owner marker commits last.
+    let interrupted;
+    try{interrupted=await vault('transition')}
+    catch(e){
+      // A blocked IndexedDB must not disable an established user's
+      // online checkpoint route. Never switch owners without a vault.
+      if(last===uid&&!hasStash(uid))return false;
+      throw e;
+    }
+    if(interrupted){
+      if(last!==interrupted.to)install(interrupted.before,interrupted.from,interrupted.first);
+      await verified('transition',null);
+      last=localStorage.getItem(ACCT_LAST);
+    }
+    if(last===uid&&!hasStash(uid))return !!interrupted;
+    const before=snapshot(),first=localStorage.getItem(legacy);
+    if(!last&&(hasMarker(uid)||!otherMarkers(uid).length||!before.length)){
+      if(before.length)await verified('guest-original',before);
+      localStorage.setItem(ACCT_LAST,uid);
       return false;
     }
-    let owner = last;
-    if (!last) {
-      // No record yet of who synced here. What is here is taken as this account's own when it has synced in this
-      // browser before, when nothing is here, or when no account ever has (a guest's work, adopted as before).
-      if (hasMarker(uid) || !localHasData()) { localStorage.setItem(ACCT_LAST, uid); return false; }
-      const others = otherMarkers(uid);
-      if (!others.length) { localStorage.setItem(ACCT_LAST, uid); return false; }
-      owner = others.length === 1 ? others[0] : 'shared';
+    const owner=last||'shared';
+    const target=await vault('user:'+uid);
+    const old=Object.keys(localStorage).filter(k=>k.startsWith(stashKey(uid,'')));
+    const rows=new Map(last===uid?before:target||[]);
+    for(const k of old){
+      const raw=k.slice(stashKey(uid,'').length);
+      if(privateKey(raw)&&!rows.has(raw))rows.set(raw,localStorage.getItem(k));
     }
-    const keys = acctKeys();
-    keys.forEach(k => moveKey(k, stashKey(owner, k)));
-    const src = hasStash(uid) ? uid : (hasStash('shared') && hasMarker(uid) ? 'shared' : null);
-    if (src) keys.forEach(k => moveKey(stashKey(src, k), k));
-    localStorage.setItem(ACCT_LAST, uid);
+    const after=Array.from(rows).sort(([a],[b])=>a<b?-1:a>b?1:0);
+    await verified('user:'+owner,before);
+    await verified('transition',{before,first,from:last,to:uid});
+    if(localStorage.getItem(ACCT_LAST)!==last||JSON.stringify(before)!==JSON.stringify(snapshot())){
+      await verified('transition',null);
+      throw Error('Account data changed while switching. Retry.');
+    }
+    try{install(after,uid,first||owner)}
+    catch(e){install(before,last,first);await verified('transition',null);throw e}
+    await verified('transition',null);
+    for(const k of old)if(rows.get(k.slice(stashKey(uid,'').length))===localStorage.getItem(k))localStorage.removeItem(k);
     return true;
   }
+  function switchAccount(uid){
+    const run=()=>switchLocked(uid);
+    return globalThis.navigator?.locks?.request?navigator.locks.request('gcc-account-change',run):run();
+  }
+  globalThis.addEventListener?.('storage',e=>{
+    if(e.key===ACCT_LAST&&e.oldValue&&e.newValue!==e.oldValue){
+      _uid=null;_ready=false;
+      location.reload();
+    }
+  });
 
   function isEmpty(val) {
     if (val === null || val === undefined) return true;
@@ -581,6 +625,7 @@ const GCCSync = (function() {
   }
   function push(key,raw){
     const uid=_uid, previous=jobs.get(key);
+    if(localStorage.getItem(ACCT_LAST)&&localStorage.getItem(ACCT_LAST)!==uid)return Promise.resolve(false);
     if(previous&&previous.uid===uid&&previous.raw===raw)return previous.task;
     const job={uid,raw};
     job.task=(previous?.task||Promise.resolve()).then(async()=>{
@@ -603,7 +648,7 @@ const GCCSync = (function() {
       if(raw!==null){blocked.delete(key);return push(key,raw)}
     }catch(e){reportFailure(key,e)}
   }
-  window.addEventListener?.('online',()=>{
+  globalThis.addEventListener?.('online',()=>{
     if(!_ready||!_uid)return;
     for(const key of failures.keys()){
       if(!blocked.has(key)&&!jobs.has(key))reconcileKey(key).catch(e=>reportFailure(key,e));
@@ -1030,7 +1075,7 @@ const GCCSync = (function() {
   async function onAuthChange(user) {
     if (user) {
       let moved = false;
-      try { moved = switchAccount(user.uid); }
+      try { moved = await switchAccount(user.uid); }
       catch (e) {
         // Could not separate the accounts' data: do not merge, stay offline rather than mix them.
         console.warn('[GCCSync] could not switch local data to this account; sync is off for this page', e);
@@ -1144,6 +1189,7 @@ const GCCSync = (function() {
     flushPendingSaves,
     recordListDeletes,
     SYNC_KEYS: ALL_SYNC_KEYS,
+    privateKey,
     _switchAccount: switchAccount,
   };
 
