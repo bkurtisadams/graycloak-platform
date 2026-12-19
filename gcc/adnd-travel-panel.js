@@ -235,6 +235,7 @@
       if(lj(groundKey(active()))?.some(x=>!isEmptyLoot(x)))resources+='<button data-pile>Pick up things left here</button>';
     }
     if(shared)resources+='<section>Party equipment · read only</section>'+shared;
+    if(map)resources+=cmd('profile','Travel profile')+cmd('wild','Watches and supplies');
     resources+=cmd('gear','Equipment & transfers');
     const warning=actorWarning?'<small role="status">Actor index needs attention. Original records retained. '+ESC(actorWarning)+'</small>':'';
     return warning+GCCCreatureSync.status()+directory.draw(own)+GCCAccess.draw(ESC)+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
@@ -245,10 +246,42 @@
     const tools=map?cmd('history','Journey log')+cmd('wild','Field book & discoveries'):cmd('quests','Quest details')+cmd('journal-log','Full log');
     return tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
   }
+  // The map editor without an active character still needs its toolbar gear.
+  if(map)byId('btn-settings')?.remove();
+  const travelKeys=['gh-roads','gh-continuous'];
+  const prefKey=k=>travelKeys.includes(k)?ADNDWhere.scoped(k,active()):k;
+  function enabled(k){
+    if(k==='gh-legend-off'&&map)return !document.body.classList.contains('gh-legend-off');
+    try{
+      const v=localStorage.getItem(prefKey(k));
+      return k==='gh-legend-off'?v==='0':v!=='0';
+    }catch{return k!=='gh-legend-off'}
+  }
+  const weatherStyle=document.createElement('style');
+  weatherStyle.textContent='#gh-sky{display:none!important}';
+  function showWeather(on){
+    if(on)return weatherStyle.remove();
+    byId('gh-forecast')?.querySelector('button')?.click();
+    document.head.append(weatherStyle);
+  }
+  showWeather(enabled('gh-show-weather'));
+  const check=(k,label)=>'<label><input type="checkbox" data-pref="'+k+'" '+
+    (enabled(k)?'checked':'')+'> '+label+'</label>';
   function settings(){
-    const layoutTools='<section>Sidebar layout</section>'+cmd('dock-all','Dock all tabs')+cmd('reset-layout','Reset sidebar and pop-out positions');
-    if(!map)return layoutTools+cmd('storage','Storage &amp; Sync')+cmd('keys','Keys and controls')+cmd('grid',ESC(byId('grid-menu').textContent))+(isGM()?cmd('gm','GM tools'):'');
-    return layoutTools+cmd('storage','Storage &amp; Sync')+'<section>Journey backup</section><small>'+ESC(GHTravelBackup.status())+'</small>'+cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore')+['gh-roads','gh-continuous'].map((k,i)=>'<label><input type="checkbox" data-pref="'+k+'" '+(travelPref(k)?'checked':'')+'>'+(i?'Keep marching until interrupted':'Prefer roads on new routes')+'</label>').join('')+cmd('profile','Travel profile')+cmd('wild','Watches and supplies')+(document.body.classList.contains('gh-gm')?cmd('preview','Preview map knowledge'):'')+(document.body.classList.contains('gh-gm')?cmd('gm','GM tools'):'');
+    const gm=map?document.body.classList.contains('gh-gm'):isGM();
+    const display=map?cmd('display','Grid opacity &amp; toolbar buttons'):
+      cmd('grid',ESC(byId('grid-menu').textContent))+cmd('keys','Keys and controls');
+    const backup=map?'<small>'+ESC(GHTravelBackup.status())+'</small>'+
+      cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore'):'';
+    return '<section>Display &amp; controls</section>'+display+
+      check('gh-show-weather','Show outdoor weather')+check('gh-legend-off','Show terrain key on map')+
+      '<section>Travel defaults</section>'+check('gh-roads','Prefer roads on new routes')+
+      check('gh-continuous','Keep marching until interrupted')+
+      '<section>Sidebar layout</section>'+cmd('dock-all','Dock all tabs')+
+      cmd('reset-layout','Reset sidebar and pop-out positions')+
+      '<section>Data &amp; recovery</section>'+cmd('storage','Storage &amp; Sync')+backup+
+      (gm?'<section>Game master</section>'+cmd('gm','GM tools')+
+        (map?cmd('preview','Preview map knowledge'):''):'');
   }
   const last=new Map();
   function render(){
@@ -435,7 +468,16 @@
       menu.onclick=ev=>{if(ev.target.dataset.tab)choose(b,ev.target.dataset.tab);menu.hidden=true};
     });
     p.addEventListener('change',e=>{
-      const k=e.target.dataset.pref;if(k&&map)saveTravelPref(k,e.target.checked);
+      const k=e.target.dataset.pref,on=e.target.checked;
+      if(![...travelKeys,'gh-legend-off','gh-show-weather'].includes(k))return;
+      if(k==='gh-legend-off'&&map){
+        if(enabled(k)!==on)viewMenuAction('legend');
+      }else{
+        try{localStorage.setItem(prefKey(k),(k==='gh-legend-off'?!on:on)?'1':'0')}
+        catch{e.target.checked=enabled(k);return}
+        if(k==='gh-show-weather')showWeather(on);
+      }
+      render();
     });
     p.addEventListener('click',e=>{
       const b=e.target.closest('button');if(!b)return;
@@ -447,6 +489,7 @@
       if(b.hasAttribute('data-ride')){host.choose(b.dataset.ride);render();return}
       const a=b.dataset.cmd;if(!a)return;
       if(a==='dock-all'||a==='reset-layout')return dockAll(a==='reset-layout');
+      if(a==='display'&&map)return GCCSettings.openDialog();
       if(a==='storage')return GCCRecovery.open();
       if(a==='gear')return open(active(),'',false,'inv');
       if(!map){
