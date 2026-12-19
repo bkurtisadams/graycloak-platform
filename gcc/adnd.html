@@ -753,7 +753,7 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
 <script src="adnd-nwp-data.js?v=007fe901"></script>
 <script src="adnd-nwp.js?v=b36be9a4"></script>
-<script src="adnd-chargen.js?v=195500"></script>
+<script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
@@ -2585,7 +2585,15 @@ const _thiefFieldToSkill={thiefPP:'PP',thiefOL:'OL',thiefFRT:'FRT',thiefMS:'MS',
 
 function populateAll(){
   populateFields();updateClassSections();showPortrait();renderWeapons();calcAbilitySubs();calcThiefSkills();calcProfSlots();calcTurnUndead();calcAttacksPerRound();
-  renderInlineList('proficiencies','prof-list','add-prof');
+  if(CHAR.proficienciesSet||CHAR.levelTrained!=null||CHAR.wpReserved!=null){
+    document.getElementById('prof-list').textContent=[...(CHAR.proficiencies||[]),'Manage in game → Details'].join(' · ');
+    document.getElementById('add-prof').hidden=true;
+    document.querySelectorAll('[data-field="profNumber"],[data-field="nonProfPenalty"]').forEach(el=>el.readOnly=true);
+  }else{
+    document.getElementById('add-prof').hidden=false;
+    document.querySelectorAll('[data-field="profNumber"],[data-field="nonProfPenalty"]').forEach(el=>el.readOnly=false);
+    renderInlineList('proficiencies','prof-list','add-prof');
+  }
   renderInventory();
   renderTableRows('associates','assoc-list','add-assoc',[{key:'num',center:true},{key:'name'},{key:'cls'},{key:'level',center:true},{key:'race'},{key:'notes'},{key:'num2',center:true},{key:'name2'},{key:'cls2'},{key:'level2',center:true},{key:'race2'},{key:'notes2'}]);
   renderTableRows('locales','locale-list','add-locale',[{key:'location'},{key:'time'},{key:'details'},{key:'location2'},{key:'time2'},{key:'details2'}]);

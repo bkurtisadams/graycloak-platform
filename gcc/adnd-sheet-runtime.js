@@ -905,7 +905,7 @@ function specRateText(c) {
 function nonProf(c, w) {
   if (!c || !w || !w.name || !Array.isArray(c.proficiencies) || !c.proficiencies.length && !c.proficienciesSet && !c.specWeapon || !window.ADNDChargen || /^fists?$/i.test(w.name)) return 0;
   const k = (x) => String(x || "").toLowerCase().trim();
-  if (specOf(c, w) || c.proficiencies.some((p) => k(p) === k(w.name) || wKey(p) === wKey(w.name))) return 0;
+  if (ADNDChargen.innateWeapon(c, w.name) || specOf(c, w) || c.proficiencies.some((p) => k(p) === k(w.name) || wKey(p) === wKey(w.name))) return 0;
   return Math.max(...clsList(c).map((x) => ADNDChargen.getNonProfPenalty(x)));
 }
 var sgn = (n) => (n < 0 ? " \u2212 " : " + ") + Math.abs(n);
@@ -3571,10 +3571,11 @@ function levelFeatures(c, k, n) {
 }
 function proficiencyInfo(c) {
   const cg = window.ADNDChargen, E = window.ADNDEquipment, cs = clsList(c), lv = trainedLevels(c);
-  const total = Math.max(0, ...cs.map((k, i) => cg.getProficiencySlots(k, lv[i])));
+  const base = Math.max(0, ...cs.map((k, i) => cg.getProficiencySlots(k, lv[i])));
+  const total = Math.max(0, base + (Number(c.wpAdjustment) || 0)), free = cg.elfWeapons(c);
   const penalty = Math.max(...cs.map((k) => cg.getNonProfPenalty(k)));
   const next = cs.flatMap((k, i) => {
-    const n = cg.WEAPON_PROFICIENCY[k]?.at.find((n2) => n2 > lv[i] && cg.getProficiencySlots(k, n2) > total);
+    const n = cg.WEAPON_PROFICIENCY[k]?.at.find((n2) => n2 > lv[i] && cg.getProficiencySlots(k, n2) > base);
     return n ? [cap(k.replace("-", " ")) + " " + n] : [];
   });
   const names = [], seen = /* @__PURE__ */ new Set();
@@ -3583,28 +3584,39 @@ function proficiencyInfo(c) {
     seen.add(wKey(n));
     names.push(String(n));
   }
+  const refunded = names.filter((n) => cg.innateWeapon(c, n)).length;
+  for (const n of free) if (!seen.has(wKey(n))) names.push(n);
   const spec = names.find((n) => specOf(c, { name: n })) || "", def = spec && E.findWeapon(spec);
   const dbl = !!(spec && c.specDouble && specDoubleOK(spec));
-  const cost = spec ? cg.specialisationCost(def, dbl) || 2 : 0;
-  const used = names.length + Math.max(0, cost - 1);
-  return { names, total, penalty, used, next, spec, dbl, def, cost };
+  const cost = spec ? (cg.specialisationCost(def, dbl) || 2) - Number(cg.innateWeapon(c, spec)) : 0;
+  const used = names.length - free.length + (spec ? (cg.specialisationCost(def, dbl) || 2) - 1 : 0);
+  const initial = Math.max(0, ...cs.map((k) => cg.getProficiencySlots(k, 1)));
+  const reserved = c.wpReserved ?? Math.max(0, initial - used - refunded);
+  const available = Math.max(0, total - used - reserved);
+  return { free, base, reserved, available, names, total, penalty, used, next, spec, dbl, def, cost };
 }
 function proficiencySummary(c) {
-  const { names, total, used, penalty, next, spec, dbl, def, cost } = proficiencyInfo(c);
+  const { available, reserved, free, names, total, used, penalty, next, spec, dbl, def, cost } = proficiencyInfo(c);
   const rate = def ? def.ranged ? specRofText(c, def) : def.hurled ? "" : specRateText(c) : "";
   const special = spec ? '<div class="adv-note">' + ESC(spec) + " \xB7 " + (dbl ? "Double specialization \xB7 +3 hit / +3 damage" : "Specialization \xB7 +1 hit / +2 damage") + " \xB7 " + cost + " slots" + (rate ? " \xB7 " + ESC(rate) : "") + "</div>" : "";
   const open = spellHostReady() && (c === CUR || !henchLocked());
   return `<div class="adv-note wp-budget"><b>${used} / ${total} slots</b> ${used > total ? '<span style="color:var(--foe)">Over by ' + (used - total) + "</span>" : ""}
     <span>Non-proficient ${sgn0(penalty)} to hit</span>
-    ${open && (levelGM(c) || used < total) ? '<button id="wp-open">' + (levelGM(c) ? "Manage \xB7 GM" : "Learn weapon") + "</button>" : ""}</div>
-    <div class="adv-profs">${names.map((n) => "<span>" + ESC(n) + "</span>").join("") || "None recorded"}</div>
+    ${open && (levelGM(c) || available > 0) ? '<button id="wp-open">' + (levelGM(c) ? "Manage \xB7 GM" : "Learn weapon") + "</button>" : ""}</div>
+    <div class="adv-note">${available} available${reserved ? " \xB7 " + reserved + " missing starting slots require GM review" : ""}</div>
+    ${free.length ? '<div class="adv-note">Elf \xB7 Free \xB7 +1 to hit</div><div class="adv-profs">' + free.map((n) => "<span>" + ESC(n) + "</span>").join("") + "</div>" : ""}
+    <div class="adv-profs">${names.filter((n) => !ADNDChargen.innateWeapon(c, n)).map((n) => "<span>" + ESC(n) + "</span>").join("") || "No learned weapons"}</div>
     ${special}${next.length ? '<div class="adv-note">Next slot \xB7 ' + ESC(next.join(" or ")) + "</div>" : ""}`;
 }
 function proficiencyEditor(c) {
   const gm = levelGM(c), original = JSON.stringify(c), start = proficiencyInfo(c), E = window.ADNDEquipment;
-  const draft = { ...c, proficiencies: start.names.slice(), specWeapon: start.spec, specDouble: start.dbl };
-  const allowed = [...Object.values(E.WEAPONS), ...Object.values(E.RANGED_WEAPONS)].filter((d2) => clsList(c).some((k) => E.canUseItem(k, d2))).map((d2) => d2.name).sort();
-  const valid = () => spellHostReady() && (!gm || levelGM(c)) && JSON.stringify(c) === original && (c === CUR || !henchLocked() && holderById(GEAR.who)?.m.ch === c);
+  const draft = { ...c, wpReserved: gm ? 0 : start.reserved, proficiencies: start.names.slice(), specWeapon: start.spec, specDouble: start.dbl };
+  const allowed = [...Object.values(E.WEAPONS), ...Object.values(E.RANGED_WEAPONS)].filter((d2) => gm || clsList(c).some((k) => E.canUseItem(k, d2))).map((d2) => d2.name).sort();
+  const campaign = () => window.ADNDWhere?.camp?.() || "";
+  const scope = campaign();
+  const current = () => JSON.stringify(allChars().find((x) => String(x._id) === String(c._id)));
+  const snapshot = c === CUR ? current() : null;
+  const valid = () => spellHostReady() && scope === campaign() && (!gm || levelGM(c)) && JSON.stringify(c) === original && (c !== CUR || snapshot === current()) && (c === CUR || !henchLocked() && holderById(GEAR.who)?.m.ch === c);
   winShell(
     "Weapon proficiencies",
     c.characterName || "",
@@ -3616,20 +3628,26 @@ function proficiencyEditor(c) {
   const body = $("wp-body"), save = $("wp-save"), error = $("wp-error");
   $("wp-cancel").onclick = () => charWin("level");
   function render() {
-    const { names, total, used, spec, dbl } = proficiencyInfo(draft);
+    const { available, names, total, used, spec, dbl } = proficiencyInfo(draft);
+    save.textContent = gm ? "Save changes" : "Review choices";
     const choices = allowed.filter((n) => !names.some((p) => wKey(n) === wKey(p)));
     const canSpec = gm && ADNDChargen.canSpecialise(clsList(c));
     const list = names.map((n, i) => {
-      const def = E.findWeapon(n), active = n === spec;
+      const def = E.findWeapon(n), active = n === spec, gratis = ADNDChargen.innateWeapon(c, n);
       const select = canSpec && def && (active || !spec) && allowed.includes(def.name);
       const option = (degree, label) => '<option value="' + degree + '" ' + (degree === (active ? dbl ? 2 : 1 : 0) ? "selected" : "") + ">" + label + "</option>";
-      return `<div class="wp-budget adv-note"><b>${ESC(n)}</b>
-        ${select ? '<select aria-label="Training for ' + spAttr(n) + '" data-wp-rank="' + i + '">' + option(0, "Proficient \xB7 1") + option(1, "Specialized \xB7 " + ADNDChargen.specialisationCost(def, false)) + (specDoubleOK(n) ? option(2, "Double \xB7 3") : "") + "</select>" : active ? "Specialized" : ""}
-        ${gm || i >= start.names.length ? '<button data-wp-remove="' + i + '">Remove</button>' : ""}</div>`;
+      return `<div class="wp-budget adv-note"><b>${ESC(n)}${gratis ? " \xB7 Elf (free)" : ""}</b>
+        ${select ? '<select aria-label="Training for ' + spAttr(n) + '" data-wp-rank="' + i + '">' + option(0, gratis ? "Free" : "Proficient \xB7 1") + option(1, "Specialized \xB7 " + (ADNDChargen.specialisationCost(def, false) - Number(gratis))) + (specDoubleOK(n) ? option(2, "Double \xB7 " + (3 - Number(gratis))) : "") + "</select>" : active ? "Specialized" : ""}
+        ${!gratis && (gm || i >= start.names.length) ? '<button data-wp-remove="' + i + '">Remove</button>' : ""}</div>`;
     }).join("");
-    body.innerHTML = '<div class="adv-block"><div class="adv-band">' + used + " / " + total + " slots used</div>" + list + (choices.length && used < total ? '<div class="wp-budget adv-note"><select id="wp-choice" aria-label="Weapon">' + choices.map((n) => "<option>" + ESC(n) + "</option>").join("") + '</select><button id="wp-add">Add</button></div>' : "") + "</div>" + (gm ? "GM corrections only. Specialization is normally chosen at creation." : "Once saved, only the GM can change these choices.");
+    body.innerHTML = '<div class="adv-block"><div class="adv-band">' + used + " / " + total + " slots used</div>" + (gm ? '<label class="wp-budget adv-note">Total slots (base ' + start.base + ') <input type="number" id="wp-total" min="0" max="99" style="width:5em" value="' + total + '"></label>' : "") + list + (choices.length && available > 0 ? '<div class="wp-budget adv-note"><select id="wp-choice" aria-label="Weapon">' + choices.map((n) => "<option>" + ESC(n) + "</option>").join("") + '</select><button id="wp-add">Add</button></div>' : "") + "</div>" + (gm ? "GM corrections can override class restrictions and release unused slots. Specialization is normally chosen at creation." : "Once saved, only the GM can change these choices.");
     error.textContent = used > total ? "Remove " + (used - total) + " excess slot(s) before saving." : "";
     save.disabled = used > total || !gm && names.length === start.names.length;
+    if (gm) $("wp-total").onchange = (e) => {
+      const v = e.target.valueAsNumber;
+      if (Number.isInteger(v) && v >= 0 && v <= 99) draft.wpAdjustment = v - start.base;
+      render();
+    };
     if ($("wp-add")) $("wp-add").onclick = () => {
       const n = $("wp-choice").value;
       if (choices.includes(n)) {
@@ -3658,8 +3676,17 @@ function proficiencyEditor(c) {
     if (!body.isConnected || !valid()) return error.textContent = "Actor or access changed. Reopen Details.";
     const info = proficiencyInfo(draft);
     if (save.disabled || info.used > info.total) return;
-    const changes = { proficiencies: info.names, profNumber: info.total, nonProfPenalty: info.penalty, proficienciesSet: true };
-    if (gm) Object.assign(changes, { specWeapon: info.spec, specDouble: info.dbl });
+    if (!gm) {
+      const added = info.names.slice(start.names.length);
+      if (!added.length || added.length > start.available || added.some((n) => !allowed.includes(n)) || start.names.some((n, i) => info.names[i] !== n)) return;
+      if (save.textContent === "Review choices") {
+        error.textContent = "Learn " + added.join(", ") + "? Only the GM can undo this.";
+        save.textContent = "Confirm and learn";
+        return;
+      }
+    }
+    const changes = { wpReserved: draft.wpReserved, proficiencies: info.names.filter((n) => !ADNDChargen.innateWeapon(c, n) || (c.proficiencies || []).includes(n)), profNumber: info.total, nonProfPenalty: info.penalty, proficienciesSet: true };
+    if (gm) Object.assign(changes, { wpAdjustment: info.total - info.base, specWeapon: info.spec, specDouble: info.dbl });
     const note = ESC(c.characterName || "Character") + " \xB7 " + (gm ? "weapon proficiencies corrected" : "learned " + ESC(info.names.slice(start.names.length).join(", ")));
     if (c !== CUR) {
       const h = holderById(GEAR.who);
@@ -4731,7 +4758,10 @@ function gHit(r) {
 function gRow(c, r, ind) {
   if (!gHit(r)) return "";
   const st = gState(c, r), on = GEAR.tick.has(r._id), fixed = r._nocarry, drag = !CB && !fixed && !isWorn(c, r) && (!awayOf(c, r) || !!holdOf(c, r));
-  const note = [r.unid ? "not yet identified" : "", st[2]].filter(Boolean).join(" \xB7 "), nm = gShown(r);
+  const weapon = !r.unid && r.name && window.ADNDEquipment?.findWeapon(r.name);
+  const np = weapon && nonProf(c, weapon), bonus = weapon && ADNDChargen.ancestryHit(c, weapon);
+  const training = weapon ? (specOf(c, weapon) ? "Specialized" : ADNDChargen.innateWeapon(c, weapon.name) ? "Elf \xB7 free" : np ? "Untrained " + np : c.proficiencies?.length || c.proficienciesSet ? "Proficient" : "Training unrecorded") + (bonus ? " \xB7 +" + bonus + " to hit" : "") : "";
+  const note = [r.unid ? "not yet identified" : "", st[2], training].filter(Boolean).join(" \xB7 "), nm = gShown(r);
   return '<div class="gr-row' + (on ? " tk" : "") + '" data-gid="' + r._id + '"' + (drag ? ' draggable="true"' : "") + ' style="padding-left:' + (10 + (ind || 0)) + 'px">' + (fixed ? "<span></span>" : '<input type="checkbox" class="gr-t" data-tick="' + r._id + '" aria-label="Select ' + ESC(nm) + '"' + (on ? " checked" : "") + ">") + '<button type="button" class="gr-nm' + (r.magic && !r.unid ? " mg" : "") + '" data-item="' + r._id + '">' + ESC(nm) + (note ? " <small>" + ESC(note) + "</small>" : "") + '</button><button type="button" class="gr-pill ' + st[0] + '" data-state="' + r._id + '" aria-label="' + ESC(nm) + ": " + st[1] + ', change">' + st[1] + ' \u25BE</button><span class="m">' + (r.magic && (!r.unid || isGM()) ? '<span style="color:#b79be0" role="img" aria-label="Magic">\u2726</span>' : r.unid ? '<span style="color:var(--tx3)" role="img" aria-label="Not known">?</span>' : '<span style="color:var(--brd)" role="img" aria-label="Not magic">\u2013</span>') + '</span><span class="k">' + (r.unid ? '<span style="color:var(--foe)">No</span>' : '<span style="color:var(--good)">Yes</span>') + '</span><span class="q">' + (+r.qty || 1).toLocaleString() + '</span><span class="w">' + (r.notes === "armor" ? lbText(rowW(r) - (armourProfile(c).row === r ? armourProfile(c).discount : 0), "0") : lbText(rowW(r))) + '</span><button type="button" class="gr-dots" data-menu="' + r._id + '" aria-label="Menu for ' + ESC(nm) + '">\u22EE</button></div>';
 }
 function gBandHtml(o) {

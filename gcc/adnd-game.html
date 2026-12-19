@@ -448,7 +448,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=193000"></script>
 <script src="gcc-sync.js?v=193100"></script>
-<script src="adnd-chargen.js?v=195500"></script>
+<script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
@@ -463,7 +463,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195500" data-host="scene"></script>
+<script src="adnd-session.js?v=195501" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -2429,7 +2429,7 @@ function specRateText(c){const L=specLvl(c);return L>=13?'5 attacks every 2 roun
 function nonProf(c,w){
   if(!c||!w||!w.name||!Array.isArray(c.proficiencies)||(!c.proficiencies.length&&!c.proficienciesSet&&!c.specWeapon)||!window.ADNDChargen||/^fists?$/i.test(w.name))return 0;
   const k=x=>String(x||'').toLowerCase().trim();
-  if(specOf(c,w)||c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
+  if(ADNDChargen.innateWeapon(c,w.name)||specOf(c,w)||c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
   return Math.max(...clsList(c).map(x=>ADNDChargen.getNonProfPenalty(x)));
 }
 function pcToHit(f,w){
@@ -7205,12 +7205,12 @@ window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('
 try{checkJoined();}catch(e){}
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
-<script src="adnd-create.js?v=195402"></script>
+<script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=195500"></script>
+<script src="adnd-charwin.js?v=195501"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
-<script src="adnd-traps.js?v=195500"></script>
-<script src="adnd-sheet-runtime.js?v=195500"></script>
+<script src="adnd-traps.js?v=195501"></script>
+<script src="adnd-sheet-runtime.js?v=195501"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>

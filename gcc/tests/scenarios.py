@@ -4898,7 +4898,7 @@ async def details_compact(p):
         }""")
         assert await pg.locator('.adv-class').count()==2
         assert await pg.locator('.adv-slots tbody tr').count()==1
-        assert await pg.locator('.adv-profs span').count()==4
+        assert await pg.locator('.adv-profs span').count()==5
         await pg.locator('.adv-class summary').first.click()
         assert 'Racial limit' in await pg.locator('.adv-class .adv-info').first.inner_text()
         await pg.locator('.adv').evaluate("el=>el.style.width='300px'")
@@ -4956,16 +4956,21 @@ async def proficiency_management(p):
         pg.set_default_timeout(8000)
         await pg.evaluate("()=>{localStorage.removeItem(GM_KEY);charWin('level')}")
         assert '1 / 4' in await pg.inner_text('.wp-budget')
+        assert not await pg.locator('#wp-open').count()
+        await pg.evaluate("()=>{CUR.levelTrained='3';charWin('level')}")
         await pg.click('#wp-open')
         assert not await pg.locator('[data-wp-remove],[data-wp-rank]').count()
         await pg.select_option('#wp-choice',label='Long Bow')
         await pg.click('#wp-add')
         await pg.click('#wp-save')
+        assert not await pg.evaluate("CUR.proficiencies.includes('Long Bow')")
+        await pg.click('#wp-save')
+        assert not await pg.locator('#wp-open').count()
         assert await pg.evaluate("allChars().find(c=>c._id===CUR._id).proficiencies.includes('Long Bow')")
         await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('level')}")
         await pg.click('#wp-open')
         await pg.select_option('[data-wp-rank="1"]','1')
-        assert '4 / 4' in await pg.inner_text('#wp-body')
+        assert '4 / 5' in await pg.inner_text('#wp-body')
         assert not await pg.locator('[data-wp-rank="1"] option[value="2"]').count()
         await pg.select_option('[data-wp-rank="1"]','0')
         await pg.select_option('[data-wp-rank="0"]','2')
@@ -5057,5 +5062,48 @@ async def ancestry_modifiers(p):
           return [delta,FEED.log.join(' '),resistance];
         }""")
         assert r[0]==1 and 'ancestry' in r[1] and 'Giant Slayers' in r[1] and '5 Stalwart' in r[1] and r[2]==[True,False,False],r
+        return errs
+    finally:await b.close()
+
+@scenario
+async def elf_proficiency(p):
+    b,pg,errs=await fresh(p,dict(SW,lvl=1))
+    try:
+        pg.set_default_timeout(5000)
+        stats=await pg.evaluate("""()=>{
+          Object.assign(CUR,{race:'elf',proficiencies:['Long Sword','Dagger','Club','Short Bow']});
+          localStorage.removeItem(GM_KEY);
+          const x=proficiencyInfo(CUR),special=proficiencyInfo({...CUR,specWeapon:'Long Sword'});
+          charWin('level');
+          return [x.free.length,x.used,x.available,special.used,
+            nonProf({...CUR,proficiencies:['Dagger']},{name:'Frost Brand Sword, Long'}),
+            nonProf(CUR,{name:'Heavy Crossbow'}),ADNDChargen.elfWeapons({...CUR,characterClass:'Magic-User/Thief'}),
+            ADNDChargen.elfWeapons({...CUR,race:'half-elf'})];
+        }""")
+        assert stats==[6,2,2,3,0,-2,['Short Sword','Long Sword'],[]],stats
+        await pg.click('#wp-open')
+        assert not await pg.locator('[data-wp-remove]').count()
+        assert 'Long Sword' not in await pg.locator('#wp-choice option').all_text_contents()
+        await pg.click('#wp-add')
+        await pg.click('#wp-save')
+        await pg.evaluate("()=>{CUR.levelTrained='3'}")
+        await pg.click('#wp-save')
+        assert 'changed' in await pg.inner_text('#wp-error')
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('level')}")
+        await pg.click('#wp-open')
+        await pg.fill('#wp-total','7')
+        await pg.press('#wp-total','Tab')
+        await pg.click('#wp-save')
+        assert await pg.evaluate("proficiencyInfo(CUR).total===7")
+        await pg.evaluate("""()=>{
+          closeWin();const old=ADNDChargen.rollAbilityMode;
+          try{ADNDChargen.rollAbilityMode=()=>({scores:[15,15,15,15,15,15],arrange:true});ADNDCreate.open()}
+          finally{ADNDChargen.rollAbilityMode=old}
+        }""")
+        for sel in ['#cc-next','[data-race="elf"]','[data-cls="fighter"]','#cc-next']:
+            await pg.click(sel)
+        assert not await pg.locator('[data-prof="Long Sword"]').count()
+        await pg.click('[data-w="Long Sword"][data-lvl="1"]')
+        assert '3 free' in await pg.inner_text('body')
         return errs
     finally:await b.close()

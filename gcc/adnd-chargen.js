@@ -1008,6 +1008,17 @@ function foeSpecies(f){
   const name=String(m?.race||m?.species||m?.name||'').toLowerCase().replace(/\s*#\d+$/,'').trim().replace(/[, _-]+/g,'_');
   return name.replace(/^giant_(hill|stone|frost|fire|cloud|storm)$/,'$1_giant').replace(/^ogre_magi$/,'ogre_mage');
 }
+// Campaign rule. Only class-legal elven weapons waive the basic slot.
+function elfWeapons(c){
+  if(ancestry(c)!=='elf')return [];
+  const E=window.ADNDEquipment;
+  const classes=String(c.characterClass||'').toLowerCase().split('/').map(k=>k.trim().replace(/\s+/g,'-'));
+  return Object.keys(RACIAL_ABILITIES.elf.weaponBonus).map(id=>E.WEAPONS[id]||E.RANGED_WEAPONS[id])
+    .filter(d=>d&&classes.some(k=>E.canUseItem(k,d))).map(d=>d.name);
+}
+function innateWeapon(c,name){
+  return ancestry(c)==='elf'&&elfWeapons(c).includes(window.ADNDEquipment.findWeapon(name)?.name);
+}
 function ancestryHit(c,w,f){
   const traits=RACIAL_ABILITIES[ancestry(c)];
   if(!traits)return 0;
@@ -1039,7 +1050,7 @@ function ancestryNotes(c){
 }
 
 const ADNDChargen = {
-  ancestry, ancestryHit, giantPenalty, stalwartBonus, ancestryNotes,
+  ancestry, elfWeapons, innateWeapon, ancestryHit, giantPenalty, stalwartBonus, ancestryNotes,
   classHpGain,
   RACIAL_ADJ, RACIAL_LIMITS, CLASS_MINS, RACE_CLASSES, RACIAL_VISION, RACIAL_ABILITIES,
   BASE_MOVE, baseMoveInches, ABILITY_MODES, rollAbilityMode, racialShortfalls, checkAncestry, checkBuild, missingClassMins,
