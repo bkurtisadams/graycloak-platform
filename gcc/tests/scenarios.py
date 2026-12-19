@@ -4009,17 +4009,31 @@ async def hench_full_sheet(p):
         await pg.fill('#lv-current','25')
         await pg.click('#lv-ok')
         assert await pg.evaluate("lj(retKey(CUR)).members[0].ch.hpCurrent===25&&JSON.stringify(CUR)===pcBefore")
+        await pg.click('[data-classhp="0"]')
+        await pg.fill('#cd-roll4','6')
+        await pg.click('#cd-save')
+        await pg.click('[data-classhp="0"]')
+        assert await pg.input_value('#cd-roll4')=='6'
+        await pg.fill('#cd-roll4','8')
+        await pg.click('#cd-save')
+        assert '27 / 38 HP' in await pg.inner_text('.adv-log summary')
+        assert await pg.evaluate("JSON.parse(localStorage['gcc-retinue-add_test_f']).members[0].ch.levelLog[0].hp===8")
+        assert await pg.evaluate('JSON.stringify(CUR)===pcBefore')
         await pg.evaluate("()=>ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')")
         await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
         pg.set_default_timeout(18000)
         await pg.click('[data-page=actors]')
         await pg.click('[data-member=mel]')
         txt=await pg.inner_text('[data-hench-sheet]')
-        assert '25' in txt and '17' in txt and 'Short Bow' in txt,txt
+        assert '27' in txt and '17' in txt and 'Short Bow' in txt,txt
         await pg.click('[data-cwtab=level]')
-        assert '25 / 36 HP' in await pg.inner_text('.adv-log summary')
+        assert '27 / 38 HP' in await pg.inner_text('.adv-log summary')
         assert not await pg.locator('.adv-slots').count()
         assert 'Fighter' in await pg.inner_text('.adv-class')
+        await pg.click('[data-classhp="0"]')
+        assert not await pg.locator('#cd-save').count()
+        assert await pg.locator('.cd-panel tbody tr').last.locator('td').nth(2).inner_text()=='8'
+        await pg.click('#cd-back')
         await pg.click('[data-cwtab=inv]')
         assert '17' in await pg.inner_text('[data-h-item="0"]')
         await pg.click('[data-h-wear="1"]')
@@ -4882,5 +4896,46 @@ async def details_compact(p):
         assert await pg.locator('.adv').evaluate("el=>el.scrollWidth<=el.clientWidth&&[...el.querySelectorAll('.adv-grid')].every(x=>x.scrollWidth<=x.clientWidth)")
         await pg.click('.adv-log summary')
         assert await pg.is_visible('#lv-add')
+        return errs
+    finally:await b.close()
+
+@scenario
+async def class_hp_editor(p):
+    b,pg,errs=await fresh(p,dict(SW,name='Val',cls='Magic-User/Thief',lvl='8/8'))
+    try:
+        pg.set_default_timeout(6500)
+        await pg.evaluate("""()=>{
+          localStorage.removeItem(GM_KEY);
+          Object.assign(CUR,{race:'elf',int:18,dex:18,con:10,xpTotal:96000,xpTotal2:82000,hpCurrent:29,hpMax:39,
+            levelLog:[{label:'Magic-User 1, Thief 1',hp:5,roll:'Created'},{label:'Magic user 2',hp:1,roll:'d4 2, divided by 2'},{label:'Thief 2',hp:3,roll:'d6 6, divided by 2'}]});
+          charWin('level');
+        }""")
+        async def show():
+            await pg.click('[data-classhp="0"]')
+        await show()
+        assert not await pg.locator('#cd-save').count()
+        assert 'Shared creation' in await pg.inner_text('.cd-panel')
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('level')}")
+        await show()
+        assert await pg.input_value('#cd-roll2')=='2'
+        await pg.fill('#cd-roll2','5')
+        await pg.click('#cd-save')
+        assert await pg.inner_text('#cd-error')
+        await pg.fill('#cd-roll2','4')
+        await pg.fill('#cd-roll3','3')
+        await pg.fill('#cd-xp','140000')
+        assert '30 / 40' in await pg.inner_text('#cd-preview')
+        await pg.click('#cd-save')
+        assert await pg.evaluate("[CUR.hpCurrent,CUR.hpMax,CUR.level,CUR.levelReady,CUR.xpTotal2,CUR.levelLog.map(e=>e.hp)]")==[30,40,'8/8','9/8',82000,[5,2,3,1]]
+        await show()
+        await pg.fill('#cd-roll2','1')
+        await pg.uncheck('#cd-apply')
+        await pg.click('#cd-save')
+        assert await pg.evaluate('[CUR.hpCurrent,CUR.hpMax,CUR.levelLog[1].hp]')==[30,40,0]
+        await show()
+        await pg.fill('#cd-roll2','4')
+        await pg.evaluate('CUR.hpCurrent=27')
+        await pg.click('#cd-save')
+        assert await pg.inner_text('#cd-error') and await pg.evaluate('CUR.hpCurrent===27')
         return errs
     finally:await b.close()

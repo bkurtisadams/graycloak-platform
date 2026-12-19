@@ -294,6 +294,18 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
  .adv-band{font-size:14px;flex-wrap:wrap}
  .adv td,.adv th{padding:4px}
 }
+.cd-class{position:relative}
+.cd-class+.cd-class{border-top:1px solid var(--brd3)}
+.cd-class summary,.adv .adv-labels{padding-right:79px}
+.cd-class button[data-classhp]{position:absolute;right:6px;top:6px;color:var(--gold);padding:5px 6px}
+.cd-xp{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px}
+.cd-panel input[type=number]{box-sizing:border-box;background:var(--bg);border:1px solid var(--brd);border-radius:4px;color:var(--tx);font:inherit;width:100%;padding:4px}
+.cd-panel #cd-xp{width:120px}
+.cd-panel td,.cd-panel th{text-align:center;padding:3px;font-size:14px}
+.cd-panel td input{max-width:76px}
+.cd-panel #cd-preview{color:var(--gold);margin:6px 0}
+#cd-error{color:var(--foe)}
+@container(max-width:500px){.cd-class summary{padding-right:76px}.cd-panel td,.cd-panel th{font-size:12px}}
 </style>
 </head>
 <body data-no-version-badge>
@@ -447,7 +459,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195200" data-host="scene"></script>
+<script src="adnd-session.js?v=195300" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -7154,10 +7166,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=192800"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=195200"></script>
+<script src="adnd-charwin.js?v=195300"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=195200"></script>
+<script src="adnd-sheet-runtime.js?v=195300"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>

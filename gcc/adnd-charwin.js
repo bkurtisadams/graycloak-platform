@@ -188,7 +188,7 @@ function levelFeatures(c,k,n){
 }
 function levelBody(c){
   const R=xpRows(c),gm=levelGM(c),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c);
-  const cls=R.map(r=>{
+  const cls=R.map((r,index)=>{
     const n=r.trained,k=r.cls.replace('_','-'),limit=r.cap!=null&&n>=r.cap;
     const [now,next]=levelFeatures(c,k,n);
     const low=RULES?.getExperienceThreshold?.(k,n)??0;
@@ -196,7 +196,7 @@ function levelBody(c){
     const pct=limit||r.ready>n?100:goal>low?Math.min(100,Math.max(0,100*(r.xp-low)/(goal-low))):0;
     const name=ESC(cap(k.replace('-', '‑')));
     const training=limit?(n>r.cap?'Above limit':'At limit'):r.ready>n?'Ready':goal?(1500*n).toLocaleString()+' gp':'—';
-    return `<details class="adv-class">
+    return `<div class="cd-class"><details class="adv-class">
       <summary class="adv-grid"><strong>${name}</strong><span class="adv-lvl">${n}</span>
       <span class="adv-xp">${r.xp.toLocaleString()}${goal&&!limit?' / '+goal.toLocaleString():''}
       <span class="adv-line"><i style="width:${pct}%"></i></span></span>
@@ -205,7 +205,7 @@ function levelBody(c){
       <b>Racial limit</b><span>${r.cap??'None'}</span>
       <b>Current</b><span>${ESC(now)}</span>
       ${limit||!goal?'':`<b>Level ${n+1}</b><span>${ESC(next)}</span>
-      <b>Training</b><span>${r.ready>n?(1500*n).toLocaleString()+' gp':Math.max(0,goal-r.xp).toLocaleString()+' XP needed'} · 1d3 weeks · Village or larger</span>`}</div></details>`;
+      <b>Training</b><span>${r.ready>n?(1500*n).toLocaleString()+' gp':Math.max(0,goal-r.xp).toLocaleString()+' XP needed'} · 1d3 weeks · Village or larger</span>`}</div></details><button data-classhp="${index}" aria-label="${name} class details">HP / XP</button></div>`;
   }).join('');
   const train=ready?'<div class="adv-note">'+(window.ADNDService?ADNDService.training(c):'Return to a settlement to train.')+'</div>':'';
   const rows=L.map((e,i)=>`<tr><td>${ESC(e.label||'—')}</td><td>${ESC(e.roll||'—')}</td><td>${+e.hp||0}</td><td>${ESC(e.when||'')}</td>
@@ -238,7 +238,105 @@ function levelBody(c){
       <div class="adv-scroll"><table class="adv-slots"><thead><tr><th>Class</th>${Array.from({length:max},(_,i)=>'<th>'+(i+1)+'</th>').join('')}</tr></thead><tbody>${slots}</tbody></table></div></details>`:''}
     </div>`;
 }
+function classDetails(c,index){
+  const rows=xpRows(c),r=rows[index],gm=levelGM(c)&&spellHostReady();
+  if(!r)return;
+  const k=r.cls.replace('_','-'),label=cap(k.replace('-',' ')),norm=s=>String(s).toLowerCase().replace(/[ _-]/g,'');
+  const log=Array.isArray(c.levelLog)?c.levelLog:[],before=JSON.stringify(c);
+  const max=+c.hpMax||0,hp=c.hpCurrent==null||c.hpCurrent===''?max:+c.hpCurrent;
+  const profile=conProf(c),con=Number((/^(fighter|paladin|ranger)$/.test(k)?profile.fighterHitPointAdjustment:null)??profile.hitPointAdjustment)||0;
+  const shared=log.find(e=>rows.length>1&&String(e.label).includes(',')&&String(e.label).split(',').some(x=>norm(x)===norm(label+' 1')));
+  const levels=[];
+  const input=(id,title,v,min,top)=>gm?`<input id="cd-${id}" aria-label="${title}" type="number" min="${min}" ${top==null?'':'max="'+top+'"'} step="1" value="${v}" placeholder="—">`:v===''?'—':v;
+  for(let n=1;n<=r.trained;n++){
+    const hits=log.filter(e=>norm(e.label)===norm(label+' '+n));
+    const e=hits[0],locked=hits.length>1||n===1&&shared;
+    let dice=0,size=0,flat=0;
+    try{
+      const a=n===1?{dice:0,flatBonus:0}:RULES.getHitDiceAtLevel(k,n-1),b=RULES.getHitDiceAtLevel(k,n);
+      size=RULES.HIT_DIE_PROGRESSION[k].dieSize;
+      dice=b.dice-a.dice;flat=b.flatBonus-a.flatBonus;
+    }catch{}
+    const parsed=String(e?.roll||'').match(/^d(\d+) (\d+)(?:\s*([+−-]\s*\d+) Con)?(?:, divided by \d+)?$/i);
+    const roll=dice&&+parsed?.[1]===size?+parsed[2]:'';
+    const adj=dice?(parsed?Number((parsed[3]||'0').replace('−','-').replace(/\s/g,'')):con*dice):0;
+    levels.push({n,e,locked,dice,size,flat,roll,adj});
+  }
+  const body=levels.map(({n,e,locked,dice,size,flat,roll,adj})=>{
+    if(locked)return `<tr><td>${n}</td><td colspan="4">${n===1&&shared?'Shared creation · '+Number(shared.hp)+' HP across all classes':'Multiple records · review HP history'}</td></tr>`;
+    const die=dice?(dice>1?dice:'')+'d'+size:flat?'+'+flat:'—';
+    return `<tr><td>${n}</td><td>${die}</td><td>${dice?input('roll'+n,'Level '+n+' roll',roll,dice,dice*size):'—'}</td><td>${dice?sgn0(adj)||'0':'—'}</td><td>${input('gain'+n,'Level '+n+' HP gained',e?Number(e.hp):'',0)}</td></tr>`;
+  }).join('');
+  winShell(label+' · Level '+r.trained,c.characterName||'',
+    `<div class="adv cd-panel"><div class="adv-block"><div class="adv-band">Class experience</div>
+    <div class="cd-xp"><label>XP earned ${input('xp','XP earned',r.xp,0)}</label><span>Bonus ${r.bonus?'+10%':'—'}</span><span>Limit ${r.cap??'None'}</span></div></div>
+    <div class="adv-block"><div class="adv-band">Hit points by level</div>
+    <table><thead><tr><th>Level</th><th>Die</th><th>Roll</th><th>CON</th><th>HP gained</th></tr></thead><tbody>${body}</tbody></table></div>
+    <div class="adv-note">Blank rolls are unknown. ${rows.length>1?'Gains include the split across '+rows.length+' classes. ':''}${gm?'Changing a roll recalculates its gain. New entries record history only.':''}</div>
+    ${gm?'<label><input type="checkbox" id="cd-apply" checked> Adjust HP for changes to existing gains</label>':''}
+    <p id="cd-preview" aria-live="polite"></p><div role="alert" id="cd-error"></div></div>`,
+    '<div class="win-f">'+(gm?'<button class="buy" id="cd-save">Save changes</button>':'')+'<button class="btn" id="cd-back">'+(gm?'Cancel':'Back')+'</button></div>',null,540);
+  const el=id=>win.querySelector('#cd-'+id);
+  el('back').onclick=()=>charWin('level');
+  el('preview').textContent=hp+' / '+max+' HP';
+  if(!gm)return;
+  const error=msg=>el('error').textContent=msg;
+  function review(save){
+    error('');
+    const xp=el('xp').valueAsNumber;
+    let delta=0;
+    const next=log.slice();
+    const fail=msg=>{el('preview').textContent='';error(msg)};
+    if(!Number.isSafeInteger(xp)||xp<0)return fail('Enter whole, nonnegative XP.');
+    for(const {n,e,locked,dice,size,roll,adj} of levels){
+      if(locked)continue;
+      const a=el('roll'+n),b=el('gain'+n);
+      if(a&&(!a.validity.valid||roll!==''&&!a.value))return fail('Level '+n+' needs a roll from '+dice+' to '+dice*size+'.');
+      if(!b.validity.valid||(!b.value&&(e||a?.value)))return fail('Enter a whole HP gain of zero or more for level '+n+'.');
+      if(!b.value)continue;
+      const gain=b.valueAsNumber;
+      if(!Number.isSafeInteger(gain))return fail('Invalid HP gain.');
+      const changed=a?.value&&a.valueAsNumber!==roll;
+      if(e&&!changed&&gain===+e.hp)continue;
+      const record=e?{...e}:{label:label+' '+n,when:'',roll:''};
+      if(changed)record.roll='d'+size+' '+a.value+(adj?' '+sgn0(adj)+' Con':'')+(rows.length>1?', divided by '+rows.length:'');
+      record.hp=gain;
+      if(e){next[log.indexOf(e)]=record;delta+=gain-Number(e.hp)}
+      else next.push(record);
+    }
+    if(!el('apply').checked)delta=0;
+    if(!Number.isSafeInteger(max+delta)||max+delta<1||!Number.isSafeInteger(hp+delta)||hp>max)return fail('Check HP totals before saving.');
+    el('preview').textContent='After save · '+(hp+delta)+' / '+(max+delta)+' HP';
+    if(!save)return;
+    if(!win.isConnected||!el('save')||!levelGM(c)||!spellHostReady()||JSON.stringify(c)!==before)return fail('Access or character changed. Reopen class details.');
+    const changes={levelLog:next,hpMax:max+delta,hpCurrent:hp+delta};
+    if(xp!==r.xp){
+      const ready=readyLevels(c);ready[index]=r.trained;
+      const draft={...c,[XP_F[index]]:xp,levelReady:ready.join('/')};
+      syncReady(draft);
+      changes[XP_F[index]]=xp;changes.levelReady=draft.levelReady;
+      xpRows(draft).forEach((x,j)=>changes['xpNextLevel'+(j?j+1:'')]=x.capped?'':RULES.getExperienceThreshold(x.cls.replace('_','-'),x.ready+1)??'');
+    }
+    const note=label+' XP and HP history corrected';
+    if(c===CUR){Object.assign(c,changes);levelSave(c,note)}
+    else{
+      const h=holderById(GEAR.who);
+      if(h)h.snapshot=before;
+      if(h?.m.ch!==c||!saveHenchChange(h,changes,'level'))return fail('Could not save. Reopen this henchman.');
+      gmLog(ESC(c.characterName)+' · '+ESC(note));
+    }
+  }
+  for(const {n,dice,adj,flat,e} of levels){
+    const a=el('roll'+n);
+    if(a)a.oninput=()=>{
+      el('gain'+n).value=a.value&&a.validity.valid?Math.floor(Math.max(1,a.valueAsNumber+adj+flat)/rows.length):e?.hp??'';
+    };
+  }
+  win.querySelector('.cd-panel').oninput=()=>review(false);
+  el('save').onclick=()=>review(true);review(false);
+}
 function levelBind(c){
+  win.querySelectorAll('[data-classhp]').forEach(b=>b.onclick=()=>classDetails(c,+b.dataset.classhp));
   window.ADNDService?.bindTraining(win,c,()=>charWin('level'));
   if(!levelGM(c))return;
   win.querySelector('#lv-edit').onclick=()=>levelEditWin(c);
