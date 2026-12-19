@@ -8369,6 +8369,7 @@ window.addEventListener('load',init);
 <script>
 (function(){
   function esc(s){var d=document.createElement('div');d.textContent=(s==null?'':s);return d.innerHTML;}
+  const initializedRiders=new Set();
   function readActive(){
     var id=null; try{ id=ADNDWhere.pc; }catch(e){}
     var all=[];
@@ -8376,7 +8377,12 @@ window.addEventListener('load',init);
     var pc=id?all.filter(function(c){return String(c._id)===String(id);})[0]:null;
     pc=ActorInventory.view(pc);
     if(pc&&window.GCCSheetRuntime&&window.GraycloakOSRIC3){
-      try{GCCSheetRuntime(null,null,{}).measure(pc,!journeyBusy()&&!localStorage.getItem('gcc-fight-'+pc._id))}catch(e){console.warn('Using saved movement',e)}
+      try{
+        const riderKey=ADNDWhere.scoped('riders',pc._id);
+        const initial=!initializedRiders.has(riderKey)&&!journeyBusy()&&!localStorage.getItem('gcc-fight-'+pc._id);
+        GCCSheetRuntime(null,null,{}).measure(pc,initial);
+        if(initial&&pc._travelRiders)initializedRiders.add(riderKey);
+      }catch(e){console.warn('Using saved movement',e)}
     }
     window.GCC_ACTIVE_PC=pc||null;
     window.GCC_ACTIVE_PARTY=pc?[pc]:[];
@@ -8588,7 +8594,8 @@ GHPartyHUD.init(GHMapHost);
 <link rel="stylesheet" href="adnd-sidebar.css?v=190900">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-monster-book.js?v=190900"></script>
-<script src="adnd-travel-panel.js?v=190900"></script>
+<script src="adnd-actors.js?v=191000"></script>
+<script src="adnd-travel-panel.js?v=191000"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
 <script src="gcc-weather-ui.js?v=1905"></script>
 </body>

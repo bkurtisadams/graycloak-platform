@@ -76,19 +76,42 @@
   function group(id,title,html){
     return '<details data-group="'+id+'" '+(prefs().closed?.includes(id)?'':'open')+'><summary>'+title+'</summary>'+html+'</details>';
   }
-  function person(id,name,sub,member='',portrait=''){
+  // Rebuild only from the authorized roster. Never use an old index to open a sheet.
+  let actorWarning='';
+  function actorIndex(pcs){
+    try{
+      pcs??=who();
+      if(!active()||!pcs.some(c=>String(c._id)===active()))return null;
+      const campaign=ADNDWhere.camp()||null;
+      const roster=campaign?(JSON.parse(localStorage.getItem('gcc-campaigns')||'[]')
+        .find(x=>String(x.id)===String(campaign))?.characters||[]):[];
+      const parties=pcs.map(pc=>({pc,ret:JSON.parse(localStorage.getItem(retKey(pc))||'{}')}));
+      const account=typeof GCCAuth!=='undefined'?GCCAuth.getUser?.()?.uid:null;
+      const index=GCCActors.migrate({campaign,parties,roster,ride:ADNDRiding.read},localStorage,account);
+      const issue=index.error?.message||index.data.warnings.join(', ');
+      if(issue&&issue!==actorWarning)console.warn('Actor migration',issue);
+      actorWarning=issue;
+      return index;
+    }catch(e){
+      if(e.message!==actorWarning)console.warn('Actor migration skipped',e);
+      actorWarning=e.message;
+      return null;
+    }
+  }
+  function person(index,id,name,sub,member='',portrait=''){
+    const actor=index?.lookup(id,member);
     const face=portrait?'<img alt="" src="'+attr(portrait)+'">':ESC((name||'?')[0]);
-    return '<button class="person '+(member?'sub':'')+'" aria-pressed="'+(selected===id+'/'+member)+'" data-owner="'+attr(id)+'" data-member="'+attr(member)+'"><span class="seal">'+face+'</span><span><b>'+ESC(name||'Unnamed')+'</b><small>'+ESC(sub)+'</small></span></button>';
+    return '<button '+(actor?'data-actor-id="'+attr(actor)+'" ':'')+'class="person '+(member?'sub':'')+'" aria-pressed="'+(selected===id+'/'+member)+'" data-owner="'+attr(id)+'" data-member="'+attr(member)+'"><span class="seal">'+face+'</span><span><b>'+ESC(name||'Unnamed')+'</b><small>'+ESC(sub)+'</small></span></button>';
   }
   const cmd=(id,label)=>'<button class="tool" data-cmd="'+id+'">'+label+'</button>';
   function actors(){
     let own='',resources='';
-    const pcs=who();
+    const pcs=who(),index=actorIndex(pcs);
     for(const c of pcs){
       const mine=String(c._id)===active(),ret=(!map&&mine?RET:lj(retKey(c)))||{};
-      own+=person(c._id,c.characterName,(mine?(map?'Travelling · ':'Active · '):'')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
-      for(const m of ret.members||[])own+=person(c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
-      for(const m of ret.mounts||[])resources+=person(c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
+      own+=person(index,c._id,c.characterName,(mine?(map?'Travelling · ':'Active · '):'')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
+      for(const m of ret.members||[])if(!m.campaignId||String(m.campaignId)===String(ADNDWhere.camp()))own+=person(index,c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
+      for(const m of ret.mounts||[])resources+=person(index,c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
     }
     const others=map?window.GHPartyHUD?.companions?.()||[]:(PTY.party?.roster||[]).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
     let rows='',shared='';
@@ -113,7 +136,8 @@
     }
     if(shared)resources+='<section>Party equipment · read only</section>'+shared;
     resources+=cmd('gear','Equipment & transfers');
-    return group('own','My characters',own||'<small>Waiting for campaign characters…</small>')+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
+    const warning=actorWarning?'<small role="status">Actor index needs attention. Original records retained. '+ESC(actorWarning)+'</small>':'';
+    return warning+group('own','My characters',own||'<small>Waiting for campaign characters…</small>')+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
   }
   function journal(){
     const c=map?who().find(c=>String(c._id)===active()):CUR;
@@ -277,8 +301,12 @@
     }).observe(win,{childList:true,attributes:true,attributeFilter:['class']});
   }
   function choose(b,tab){
-    selected=b.dataset.owner+'/'+b.dataset.member;remember({selected});
-    open(b.dataset.owner,b.dataset.member,false,tab||'sheet');render();
+    const id=b.dataset.actorId;
+    const target=id?actorIndex()?.get(id)?.actor:b.dataset;
+    if(!target||target.source==='familiar'){render();return}
+    const pc=id?target.pc:target.owner;
+    selected=pc+'/'+target.member;remember({selected});
+    open(pc,target.member,false,tab||'sheet');render();
   }
   const menu=document.createElement('div');menu.id='gcc-actions';menu.hidden=true;document.body.append(menu);
   for(const [id,p] of panes){
@@ -327,7 +355,7 @@
   function sync(){
     if(!active()||(!map&&!byId('world').classList.contains('on')))return;
     if(owner!==active()){
-      owner=active();const saved=prefs(),mini=dock.classList.contains('mini');
+      owner=active();actorIndex();const saved=prefs(),mini=dock.classList.contains('mini');
       selected=saved.selected||'';last.clear();
       select(panes.has(saved.page)?saved.page:map?'actors':'chat');
       for(const k of saved.floating||[])if(panes.has(k)&&!floating(k))toggle(k);
@@ -391,7 +419,10 @@
     for(const [key,f] of frames)if(key.startsWith(active()+'/')&&!key.endsWith('/@ground'))f.refresh?.();
     render();
   }
-  window.GCCSidebar={gearLocked:()=>!map&&!!CB,select,handoff,resume,campUpdate};
+  for(const event of ['gcc-ride','gcc-mount-change','gcc-hench-change','gcc-sync-ready']){
+    window.addEventListener(event,()=>actorIndex());
+  }
+  window.GCCSidebar={actorIndex,gearLocked:()=>!map&&!!CB,select,handoff,resume,campUpdate};
   if(map){
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
     else resume();
