@@ -152,7 +152,7 @@ function toggleTorch() {
   const nm = isLanternRow(r) ? 'lantern' : 'torch', left = isLanternRow(r) ? r.st.fuel : r.st.burn;
   logl('You light your ' + nm + (hadShield ? ' and sling your shield on your back.' : '.') + note + ' It will burn ' + fuelText(left) + '.');
   visCache = null; hud(); draw();
-  const g = noticedBy(); if (g) startCombat(g);
+  const g = noticedBy(); if (g) startCombat(g,null,true);
 }
 // time passing burns the light down
 function burnLight(m) {

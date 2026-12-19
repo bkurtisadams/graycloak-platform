@@ -582,7 +582,7 @@ function toggleTorch() {
   hud();
   draw();
   const g = noticedBy();
-  if (g) startCombat(g);
+  if (g) startCombat(g, null, true);
 }
 var MOUNT_BEAST = { war_horse_heavy: "horse-heavy", war_horse_medium: "horse-medium", war_horse_light: "horse-light", draft_horse: "horse-draft", palfrey: "horse-light", rouncey: "horse-light", nag: "horse-wild", pony: "horse-pony", mule: "mule", ox: null, hippogriff: "hippogriff" };
 var MOUNT_WAR = /* @__PURE__ */ new Set(["war_horse_heavy", "war_horse_medium", "war_horse_light", "hippogriff"]);

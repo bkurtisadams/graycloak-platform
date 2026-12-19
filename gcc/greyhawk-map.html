@@ -1064,7 +1064,7 @@ if(window.GCCMapOwner){
 </style>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=196100" data-host="world"></script>
+<script src="adnd-session.js?v=196200" data-host="world"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -3378,6 +3378,7 @@ function flightPlan(sd,departure){
   return {rows,prior,...GHFlight.schedule(cells,speed,departure,prior)};
 }
 function takeOff(sd,o){
+  if(unfitTraveller())return false;
   if(journeyBusy()||!activePcId()||!sd||sd.travelling)return false;
   const team=window.GHPartyHUD?.cardInfo();
   if(team&&(!team.leader||team.journey))return false;
@@ -6412,7 +6413,15 @@ function marchOn(){
   if (document.body.classList.contains('phud') && window.GHPartyHUD && GHPartyHUD.travelSub) return GHPartyHUD.travelSub(g.Q, g.R);
   return startSubJourney(g.Q, g.R, {});
 }
+function unfitTraveller(){
+  const id=activePcId(),c=window.GCC_ACTIVE_PC;
+  if(!id||!c||String(c._id)!==String(id)||!c.recoverUntil)return false;
+  const now=pcClockAbs();
+  if(now!=null&&now>=c.recoverUntil)return false;
+  showToast('Still recovering. Rest until fit before travelling.');return true;
+}
 function startSubJourney(Q, R, o){
+  if(unfitTraveller())return false;
   if(o?.flight)return takeOff({Q,R,via:o.via||[]},o);
   if(subhexDest?.flight&&subhexDest.Q===Q&&subhexDest.R===R)return takeOff(subhexDest,o);
   o = o || {};
@@ -6476,6 +6485,7 @@ function startSubJourney(Q, R, o){
   return true;
 }
 function startJourneyExecution(){
+  if(unfitTraveller())return false;
   const j = state.journey;
   if (!j) return;
   const tl = j.sub ? buildSubTimeline(j) : buildJourneyTimeline(j.route, j.profile);
@@ -6992,6 +7002,7 @@ async function retryTravelSave(j){
   }
 }
 function continueJourney(){
+  if(unfitTraveller())return false;
   if(applyingRoad)return;
   if(state.journey?.pendingEncounter){
     let saved;
@@ -9015,7 +9026,7 @@ else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=192600"></script>
-<script src="adnd-sheet-runtime.js?v=195800"></script>
+<script src="adnd-sheet-runtime.js?v=196200"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>

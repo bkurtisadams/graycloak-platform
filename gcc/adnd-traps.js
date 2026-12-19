@@ -201,7 +201,7 @@
     hud(); draw();
     if (curHp() <= 0) { pcDown('trap'); return; }
     if (hurtTotal) nar('You have ' + curHp() + ' hit points left.');
-    const g = noticedBy(); if (g) startCombat(g);
+    const g = noticedBy(); if (g) startCombat(g,null,true);
   }
 
   // ── trap doors on the stairs table (passages) ──

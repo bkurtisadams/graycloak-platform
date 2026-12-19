@@ -378,7 +378,7 @@
     g.aggro = 999;
     g.preset = { sur: { pc: P.sur.pc, foe: P.sur.foe, base: P.sur.pcBase }, close: !!close };
     if (close) g.leash = 40;
-    startCombat(g);
+    startCombat(g,null,true);
   }
   function choose(what) {
     const { P, M } = window.ROAD;
