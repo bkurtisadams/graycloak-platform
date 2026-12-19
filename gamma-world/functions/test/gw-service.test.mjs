@@ -613,3 +613,26 @@ test('a fighter on the party\'s side who is no player\'s (a guard who stepped in
     assert.deepEqual(sent, ['ai'], 'the guard\'s turn is not left waiting for a player');
     assert.equal(out.sequence.activeId, 'player', 'and the server stops at a present player\'s turn');
 });
+
+// v0.6.92 (audit bug 3): an uploaded character is checked before the server keeps it.
+test('an upload must be a legal character with legal values, and an account keeps at most twelve', async () => {
+    const { call } = setup();
+    const bad = async (id, change) => { const e = entry(id); change(e); return call('u1', { op: 'upload', entry: e }); };
+    const cases = [
+        ['attributes over 18', e => { e.record.base.attributes.PS = 19; }, /Not a legal character/],
+        ['hit points over Constitution d6', e => { e.record.base.maxHp = 500; e.record.base.hp = 500; }, /Not a legal character/],
+        ['unknown weapon', e => { e.record.equipment.weaponId = 'death-ray'; }, /Not a legal character/],
+        ['negative purse', e => { e.domars = -5; }, /purse/],
+        ['absurd purse', e => { e.domars = 5e9; }, /purse/],
+        ['fractional experience', e => { e.progress = { damage: 0, experience: 12.5 }; }, /Experience/],
+        ['an item with no id', e => { e.inventory = [{ name: 'Mystery' }]; }, /pack/],
+        ['a stack of a million', e => { e.inventory = [{ id: 'rope', name: 'Rope', qty: 1000000 }]; }, /pack/],
+        ['a companion with a 25', e => { e.party = [{ name: 'Burr', role: 'hireling', character: { attributes: { MS: 10, IN: 10, DX: 25, CH: 10, CN: 10, PS: 10 }, maxHp: 30 } }]; }, /companion/],
+        ['a position off any map', e => { e.position = { x: -1, y: 2 }; }, /position/],
+    ];
+    for (const [what, change, why] of cases) { const r = await bad('x', change); assert.equal(r.ok, false, what); assert.equal(r.code, 'invalid-argument', what); assert.match(r.error, why, what); }
+    assert.equal((await call('u1', { op: 'mine' })).characters.length, 0, 'a refused upload keeps nothing');
+    for (let i = 0; i < 12; i++) assert.equal((await call('u1', { op: 'upload', entry: entry(`c${i}`) })).ok, true);
+    const extra = await call('u1', { op: 'upload', entry: entry('c12') });
+    assert.equal(extra.code, 'resource-exhausted');
+});

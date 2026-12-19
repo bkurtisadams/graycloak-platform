@@ -1069,7 +1069,14 @@ function finishHalf(s, rng, sequence = false) { const p = pc(s); for (const a of
         a.plantCharge = Math.min(4, a.plantCharge + 1);
     a.dying = false;
 } poisonTick(s); s.seconds += 10; wake(s); /* Referee ruling: when the survivor falls the companions fight on. The fight is lost only when no one on the survivor's side stands. */ const stand = allies(s).some(active), foes = enemies(s).some(active); if (down(p) && !(stand && foes)) {
-    if (stand) { s.status = 'victory'; note(s, p.hp > 0 ? `The companions hold the field while ${p.name} lies ${helplessOf(p).why}.` : `The companions hold the field, but ${p.name} has fallen.`); }
+    if (stand) {
+        // The companions won it (v0.6.92): prisoners are taken as in any won fight. Experience goes to a survivor who is
+        // down but alive, who took part ("divided equally among all participants"; companions take none, ruling 28 Nov
+        // 2026); a survivor who died gains nothing.
+        s.status = 'victory'; note(s, p.hp > 0 ? `The companions hold the field while ${p.name} lies ${helplessOf(p).why}.` : `The companions hold the field, but ${p.name} has fallen.`);
+        takePrisoners(s);
+        if (p.hp > 0) { s.xpAwarded = enemies(s).filter(a => a.hp === 0 || a.captive).reduce((n, a) => n + (a.xpValue ?? a.maxHp), 0); p.experience += s.xpAwarded; }
+    }
     else endDown(s, p);
 }
 else if (down(p)) {

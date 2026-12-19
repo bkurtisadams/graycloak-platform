@@ -48,6 +48,30 @@ export const paths = {
 // A party of player characters (v0.6.63) shares where it is and the clock: these fields move every member together.
 export const TOGETHER = ['scene', 'sceneRev', 'position', 'days', 'minutes', 'steps', 'wandering', 'allianceDay', 'awake', 'tiredTold'];
 export const PARTY_MAX = 6, INVITE_HOURS = 24;
+// UPLOAD CHECKS (v0.6.92). A character played offline comes from the browser's own storage, so it is read as untrusted:
+// the record must build a legal character under the rules (attributes 3-18, hit points within Constitution d6, the
+// mutation slots it rolled, known gear), and everything else must be the right kind of value within generous limits.
+// This stops malformed and out-of-range saves. It cannot tell an honest purse from an edited one inside those limits.
+export const UPLOAD_LIMITS = Object.freeze({ bytes: 500000, characters: 12, domars: 1000000, experience: 100000000, items: 400, stack: 9999, companions: 12, days: 100000 });
+const whole = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+export function uploadProblem(entry, game) {
+    const L = UPLOAD_LIMITS, opt = (v, ok) => v == null || ok(v);
+    let size = 0; try { size = JSON.stringify(entry).length; } catch { return 'The character could not be read'; }
+    if (size > L.bytes) return 'The character is too large to keep on the server';
+    try { const c = game.characterFor(entry); if (!c || !whole(c.hp, 0, c.maxHp)) return 'Hit points are outside the character\'s range'; }
+    catch (e) { return `Not a legal character: ${e.message}`; }
+    if (!opt(entry.domars, v => whole(v, 0, L.domars))) return 'The purse is not a legal amount';
+    if (!opt(entry.progress?.experience, v => whole(v, 0, L.experience))) return 'Experience is not a legal amount';
+    if (!opt(entry.progress?.damage, v => whole(v, 0, 100000))) return 'Wounds are not a legal amount';
+    if (!opt(entry.days, v => whole(v, 0, L.days)) || !opt(entry.minutes, v => typeof v === 'number' && v >= 0 && v < 1440)) return 'The clock is not a legal time';
+    if (!opt(entry.scene, v => typeof v === 'string' && ID.test(v))) return 'The place is not a map the game has';
+    if (!opt(entry.position, v => v && whole(v.x, 0, 100000) && whole(v.y, 0, 100000))) return 'The position is not on a map';
+    if (!opt(entry.inventory, v => Array.isArray(v) && v.length <= L.items && v.every(i => i && typeof i === 'object' && typeof i.id === 'string' && i.id.length <= 80 && opt(i.qty, q => whole(q, 1, L.stack)) && opt(i.weightKg, w => typeof w === 'number' && w >= 0 && w <= 100000)))) return 'The pack holds something that is not a legal item';
+    if (!opt(entry.owned, v => typeof v === 'object' && ['weapon', 'armor'].every(k => opt(v[k], a => Array.isArray(a) && a.length <= 60 && a.every(x => typeof x === 'string' && x.length <= 80))))) return 'The gear list is not legal';
+    if (!opt(entry.party, v => Array.isArray(v) && v.length <= L.companions && v.every(m => m && typeof m.name === 'string' && m.name.length <= 80 && ['follower', 'hireling'].includes(m.role) && opt(m.wage, w => whole(w, 0, 10000)) && opt(m.damage, d => whole(d, 0, 100000))
+        && m.character && ['MS', 'IN', 'DX', 'CH', 'CN', 'PS'].every(a => whole(m.character.attributes?.[a], 3, 18)) && whole(m.character.maxHp, 1, 8 * m.character.attributes.CN)))) return 'A companion is not a legal character';
+    return '';
+}
 const placeOf = d => d?.scene && d.position ? `${d.scene}:${d.position.x},${d.position.y}` : null;
 const TRADE = ['buy', 'sell', 'sellItem', 'equip', 'rest', 'repair'];
 
@@ -111,9 +135,12 @@ export function createGammaService({ store, game, now = () => Date.now(), random
     }
     async function upload(uid, entry) {
         if (!entry || !ID.test(String(entry.id ?? '')) || !entry.record?.base) return refuse('invalid-argument', 'Not a character');
+        const problem = uploadProblem(entry, game);
+        if (problem) return refuse('invalid-argument', problem);
         return store.run(async tx => {
             if (await tx.get(paths.character(entry.id))) return refuse('already-exists', 'That character is already on the server');
             const player = await tx.get(paths.player(uid)), world = await tx.get(paths.world());
+            if ((player?.characters ?? []).length >= UPLOAD_LIMITS.characters) return refuse('resource-exhausted', `An account keeps at most ${UPLOAD_LIMITS.characters} characters on the server`);
             const fresh = game.withItemIds(clean(entry)), written = writeEntry(tx, uid, { world }, fresh, { mergeWorld: true });
             tx.set(paths.player(uid), { characters: [...new Set([...(player?.characters ?? []), entry.id])], updatedAt: now() });
             return { ok: true, id: entry.id, records: written };

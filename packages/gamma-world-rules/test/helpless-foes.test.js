@@ -91,3 +91,19 @@ test('the reaction roll reads the character-type column of whoever is met', () =
     assert.deepEqual([roll(hum, 'psh'), roll(hum, 'humanoid'), roll(hum, 'animal')], [-1, 0, -1]);
     assert.deepEqual([roll(animal, 'psh'), roll(animal, 'humanoid'), roll(animal, 'animal')], [-2, -1, 0]);
 });
+
+// v0.6.92 (audit bug 11).
+test('when companions win while the survivor lies helpless, the survivor still gains the experience; a dead one does not', () => {
+    const make = () => { const dice = seeded(7), ch = fighter('psh', 'Leader'), ally = { ...gw.generateCompanion({ species: 'animal', stock: 'dog', name: 'Burr', rng: dice }), companionId: 'c1' };
+        return gw.beginInteractive(gw.createEncounter(ch, { creature: 'badder', allies: [ally], count: 1, meeting: false, surprisePossible: false, rng: dice }), { rng: dice }); };
+    const down = make(), foe = down.actors.find(a => a.side === 'right');
+    addCondition(down.actors[0], helplessCondition('unconscious', down.seconds + 600)); foe.hp = 0;
+    const won = cmd(down, { type: 'end' });
+    assert.equal(won.status, 'victory');
+    assert.equal(won.xpAwarded, foe.maxHp);
+    assert.equal(won.actors[0].experience, foe.maxHp);
+    const dead = make(), foe2 = dead.actors.find(a => a.side === 'right');
+    dead.actors[0].hp = 0; foe2.hp = 0;
+    const lost = cmd(dead, { type: 'end' });
+    assert.equal(lost.status, 'victory'); assert.equal(lost.xpAwarded, 0);
+});
