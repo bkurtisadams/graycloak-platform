@@ -42,7 +42,7 @@
     }
     for(const {pc:c,ret} of parties){
       const pc=required(c._id),id=uid('actor',pc),row=rows.get(pc);
-      const type=row?.role==='npc'?'npc':row?.role==='pc'?'pc':prior.get(id)||'pc';
+      const type=row?.role==='npc'?'npc':row?.role==='pc'?'pc':(c.actorType==='npc'?'npc':prior.get(id)||'pc');
       add(id,type,pc,'','character',c,c);
       familiar(c,id,pc,'');
       const owners=new Map([[pc,id]]),mounts=new Map(),riders=[['',id]];

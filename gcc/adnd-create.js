@@ -223,7 +223,7 @@
         [S.book ? 'SPELLBOOK AND LANGUAGES' : 'LANGUAGES', 2, (S.book && bookFor(B.comps) ? [['Spellbook', S.book.rolled.concat(S.book.forced ? [S.book.forced] : [], S.book.chosen).join(', ')]] : []).concat([['Languages', lang || 'Common']])]];
       h = head('Review', 'Last look before the road.') + '<div class="cc-g" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">' + cards.map(c => '<div class="cc-ch" style="padding:12px 14px;display:flex;flex-direction:column;gap:5px;min-height:150px"><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="cc-sc">' + c[0] + '</span><button type="button" class="btn" style="background:transparent;border-color:transparent;color:var(--gold);padding:2px 4px;font-size:13px" data-go="' + c[1] + '">Change</button></div>' + c[2].map(r => '<div style="display:flex;justify-content:space-between;gap:10px"><span class="cc-mu">' + esc(r[0]) + '</span><span style="text-align:right">' + esc(r[1]) + '</span></div>').join('') + '</div>').join('') + '</div>'
         + '<div class="cc-ch" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span class="cc-sc">WHERE YOU START</span><span>Hommlet, on ' + esc(dateText(START)) + '. The smith, the trader and the Inn of the Welcome Wench are marked on the Map (M).</span></div>';
-      hint = 'The character is saved when you enter. The full record sheet stays available from the lobby.'; next = 'ENTER HOMMLET';
+      hint = 'The character is saved when you enter. The full record sheet stays available from the lobby.'; next = directoryType?'SAVE ACTOR':'ENTER HOMMLET'; if(directoryType)hint='Save this actor without switching your active character.';
     }
     m.innerHTML = h; side(B);
     $('cc-hint').textContent = hint; $('cc-back').textContent = S.step ? 'Back' : 'Cancel'; $('cc-next').textContent = next; $('cc-next').disabled = !ok;
@@ -297,6 +297,21 @@
     recalcAC(c);
     const bk = S.book && bookFor(B.comps);
     if (bk) { c.spells = bk.rolled.concat(bk.forced ? [bk.forced] : [], bk.chosen).map(n => ({ name: n, level: 1, qty: 0, cast: 0, memorized: false, cls: bk.cls })); c._bookInit = true; c.canPrepare = true; }
+    if(directoryType){
+      const cp=ADNDWhere.camp();
+      if(directoryType==='npc'&&(!isGM()||(cp&&!CAMP_GM))){
+        toast('GM approval is required to create an NPC. Check your campaign login.');return;
+      }
+      c.actorType=directoryType;
+      saveChar(c);
+      if(!allChars().some(x=>x._id===c._id)){toast('Actor could not be saved. Check browser storage.');return}
+      if(cp&&CAMP_GM)addToCampaign(c._id,directoryType);
+      S=null;directoryType=null;
+      history.replaceState(null,'',ADNDWhere.link('adnd-game.html',''));
+      show('lobby');renderLobby();
+      toast(c.characterName+' saved. '+(cp&&!inCampaign(c)?'Request campaign membership from the lobby.':'Return to the Actors tab.'));
+      return;
+    }
     saveChar(c);
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
     S = null;
@@ -318,7 +333,10 @@
   }
   async function leave() {
     if (S && S.step > 0 && typeof GCCDialog !== 'undefined' && !(await GCCDialog.confirm('Leave character creation', 'This character has not been saved. Leave anyway?', { okText: 'Leave', danger: true }))) return;
-    S = null; show('lobby'); renderLobby();
+    directoryType=null; S = null; show('lobby'); renderLobby();
   }
+  let directoryType=new URLSearchParams(location.search).get('createActor');
   G.ADNDCreate = { open };
+  if(['pc','npc'].includes(directoryType))window.addEventListener('load',()=>open(),{once:true});
+  else directoryType=null;
 })();

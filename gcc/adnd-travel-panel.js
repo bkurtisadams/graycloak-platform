@@ -104,14 +104,19 @@
     return '<button '+(actor?'data-actor-id="'+attr(actor)+'" ':'')+'class="person '+(member?'sub':'')+'" aria-pressed="'+(selected===id+'/'+member)+'" data-owner="'+attr(id)+'" data-member="'+attr(member)+'"><span class="seal">'+face+'</span><span><b>'+ESC(name||'Unnamed')+'</b><small>'+ESC(sub)+'</small></span></button>';
   }
   const cmd=(id,label)=>'<button class="tool" data-cmd="'+id+'">'+label+'</button>';
+  const directory=GCCDirectory(body('actors'),{esc:ESC,attr,canGive,refresh:render});
   function actors(){
-    let own='',resources='';
+    let resources='';const own=[];
     const pcs=who(),index=actorIndex(pcs);
+    function row(index,pc,name,sub,member='',portrait){
+      const id=index?.lookup(pc,member);
+      own.push({id,name:name||'Unnamed',html:person(index,pc,name,sub,member,portrait)});
+    }
     for(const c of pcs){
       const mine=String(c._id)===active(),ret=(!map&&mine?RET:lj(retKey(c)))||{};
-      own+=person(index,c._id,c.characterName,(mine?(map?'Travelling · ':'Active · '):'')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
-      for(const m of ret.members||[])if(!m.campaignId||String(m.campaignId)===String(ADNDWhere.camp()))own+=person(index,c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
-      for(const m of ret.mounts||[])resources+=person(index,c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
+      row(index,c._id,c.characterName,(mine?(map?'Travelling · ':'Active · '):'')+(index?.get(index.lookup(c._id))?.actor.type==='npc'?'NPC · ':'PC · ')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
+      for(const m of ret.members||[])if(!m.campaignId||String(m.campaignId)===String(ADNDWhere.camp()))row(index,c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
+      for(const m of ret.mounts||[])row(index,c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
     }
     const others=map?window.GHPartyHUD?.companions?.()||[]:(PTY.party?.roster||[]).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
     let rows='',shared='';
@@ -137,7 +142,7 @@
     if(shared)resources+='<section>Party equipment · read only</section>'+shared;
     resources+=cmd('gear','Equipment & transfers');
     const warning=actorWarning?'<small role="status">Actor index needs attention. Original records retained. '+ESC(actorWarning)+'</small>':'';
-    return warning+group('own','My characters',own||'<small>Waiting for campaign characters…</small>')+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
+    return warning+directory.draw(own)+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
   }
   function journal(){
     const c=map?who().find(c=>String(c._id)===active()):CUR;
@@ -172,7 +177,15 @@
       }
       if(html===last.get(id))continue;
       last.set(id,html);const main=body(id),y=main.scrollTop;
-      main.innerHTML=html;main.scrollTop=id==='chat'?main.scrollHeight:y;
+      const typing=id==='actors'&&document.activeElement===main.querySelector('.ad-list input');
+      const pos=typing&&document.activeElement.selectionStart;
+      main.innerHTML=html;
+      if(id==='actors'){
+        directory.filter();
+        const search=main.querySelector('.ad-list input');
+        if(typing&&search){search.focus({preventScroll:true});search.setSelectionRange(pos,pos)}
+      }
+      main.scrollTop=id==='chat'?main.scrollHeight:y;
     }
   }
   function groundKey(id){return ADNDWhere.scoped('gcc-travel-loot-'+host.here(),id);}

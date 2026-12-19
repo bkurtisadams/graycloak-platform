@@ -1,0 +1,16 @@
+.ad-list [hidden]{display:none!important}
+.ad-list .ad-row,.ad-tools{display:flex;align-items:center;gap:4px}
+.ad-row>.person,.ad-tools>button{flex:1;min-width:0;overflow-wrap:anywhere}
+.ad-list button.ad-more{flex:none;width:30px;text-align:center;font-size:19px;padding:4px}
+.ad-list input,.ad-dialog input:not([type=checkbox]),.ad-dialog select,.ad-dialog button{box-sizing:border-box;width:100%;padding:8px;color:#efdfbf;background:#201912;border:1px solid #705534;border-radius:4px;font:inherit}
+.ad-list input{margin:6px 0}
+.ad-folder>.ad-tools{background:#42321f;border-radius:4px;margin:4px 0}
+.ad-contents{border-left:2px solid #977748;padding-left:6px}
+.ad-list [data-place]{min-height:24px}
+.ad-row[draggable] .person{cursor:grab}
+.ad-dialog{background:#2a2118;border:1px solid #b18849;color:#efdfbf;border-radius:7px;width:min(320px,80vw);padding:18px;box-shadow:0 8px 40px #0009}
+.ad-dialog::backdrop{background:#0006}
+.ad-dialog form{display:grid;gap:14px}
+.ad-dialog strong{color:#e1b657;font-size:18px;overflow-wrap:anywhere}
+.ad-dialog button:last-child{background:#e1b657;color:#201811}
+.ad-dialog button{cursor:pointer}

@@ -957,11 +957,11 @@ async function checkCampGM(){
     {const k=campGmKey();try{if(k){if(CAMP_GM)localStorage.setItem(k,'1');else localStorage.removeItem(k);}}catch(e){}}
     if(CAMP_GM!==was&&$('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}}else CAMP_GM_FOR=null;}catch(e){CAMP_GM_FOR=null;}
 }
-function addToCampaign(id){
+function addToCampaign(id,role='pc'){
   const camp=campRecord(),c=allChars().find(x=>String(x._id)===String(id));
   if(!camp||!c||!CAMP_GM||!GCC.updateCampaign)return;
   if(camp.characters.some(r=>r&&String(r._id)===String(id)))return;
-  const characters=camp.characters.concat([{name:c.characterName||'Unnamed',storageKey:CHARS_KEY,_id:c._id,role:'pc'}]);
+  const characters=camp.characters.concat([{name:c.characterName||'Unnamed',storageKey:CHARS_KEY,_id:c._id,role}]);
   GCC.updateCampaign(camp.id,{characters,players:characters.length});
   lbSel=c._id;toast((c.characterName||'The character')+' joins '+(camp.name||'the campaign')+'.');renderLobby();
 }
@@ -6923,7 +6923,7 @@ window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('
 try{checkJoined();}catch(e){}
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
-<script src="adnd-create.js?v=08887ada"></script>
+<script src="adnd-create.js?v=191100"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="adnd-charwin.js?v=190901"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
@@ -6933,8 +6933,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <link rel="stylesheet" href="adnd-sidebar.css?v=190900">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-monster-book.js?v=190900"></script>
-<script src="adnd-actors.js?v=191000"></script>
-<script src="adnd-travel-panel.js?v=191000"></script>
+<script src="adnd-actors.js?v=191100"></script>
+<link rel="stylesheet" href="adnd-directory.css?v=191100">
+<script src="adnd-directory.js?v=191100"></script>
+<script src="adnd-travel-panel.js?v=191100"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>
