@@ -424,7 +424,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-dungeon.js?v=0afab9dd"></script>
 <script src="adnd-dungeon.js?v=ae8e069a"></script>
 <script src="adnd-henchmen.js?v=191900"></script>
-<script src="adnd-relationships.js?v=191900"></script>
+<script src="adnd-relationships.js?v=192100"></script>
 <script src="adnd-party.js?v=191900"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
@@ -4076,7 +4076,7 @@ function alliesAct(surprise,done,list){
 }
 // ── henchmen under your command (GMG 2.2.3: the player runs henchmen; hirelings are the game's) ──
 // A henchman who has broken and is running is past your command until the fight ends.
-function commanded(a){return a.kind==='henchman'&&!a.routing&&!(RET&&RET.autoHench);}
+function commanded(a){return a.kind==='henchman'&&!a.routing&&!(a.autoHench??RET?.autoHench);}
 const HT=()=>CB&&CB.hturn;
 function henchTurn(a,surprise,done){
   if(casting(a)){line(allyName(a)+' is still casting.');done();return;}
@@ -4190,8 +4190,8 @@ function henchFallBack(dest){
 }
 function setAutoHench(on){
   if(!RET)return;RET.autoHench=!!on;saveRet();
-  sys(on?'The game will run your henchmen in fights.':'You command your henchmen in fights.');
-  const h=HT();if(on&&h&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);follow=true;renderWield();renderTarget();barState();hud();draw();if(!endCheck())setTimeout(h.done,200);}
+  sys(on?'Company default is now standing orders.':'Company default is now player commands.');
+  const h=HT();if(on&&h&&!commanded(h.a)&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);follow=true;renderWield();renderTarget();barState();hud();draw();if(!endCheck())setTimeout(h.done,200);}
   else hud();
 }
 function aBudget(a,surprise){const sq=Math.floor(aStat(a).move*hasteF(a)/FT+1e-9);return surprise?segCap(sq):sq;}
@@ -4794,7 +4794,7 @@ window.ADNDService={
           });
         };
         box.ontoggle=()=>{if(box.open)render();else HIRE_VIEW=null};
-        panel.append(box);
+        panel.firstElementChild.after(box);
       }else panel.insertAdjacentHTML('beforeend','<p class="cw-empty">Hire and recruit in a settlement.</p>');
     }
     if(isGM()&&party().length){
@@ -4930,12 +4930,12 @@ function memberWin(m,back){
     '<span>Fights with</span><b>'+ESC(st.melee.name)+' '+ESC(st.melee.dmg)+(st.ranged?' · '+ESC(st.ranged.name)+' '+ESC(st.ranged.dmg)+' ('+aAmmo(m)+' shots left)':'')+'</b>'+
     (!c&&m.align?'<span>Alignment</span><b>'+ESC(R9.ALIGN_NAME[m.align]||m.align)+'</b>':'')+(c?'<span>Alignment</span><b>'+ESC(c.alignment||'—')+'</b><span>Experience</span><b>'+xpTotal(c).toLocaleString()+(canTrain(c)?' — ready to train':'')+'</b><span>Their purse</span><b>'+gpText(c)+' gp</b>':'<span>Fights won</span><b>'+(+m.battles||0)+'</b>')+
     '<span>In your service since</span><b>'+ESC(dateText(fromAbs(m.hiredAbs)))+'</b></div>'+
-    '<div class="cat" style="margin-top:8px">LOYALTY — '+ESC(L.word.name.toUpperCase())+' ('+L.score+')</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">'+ESC(L.word.text)+' Checked as morale in a fight (OSRIC 2.2.4).</div>'+
-    '<div class="kv">'+L.parts.map(([l,v])=>'<span>'+ESC(l)+'</span><b>'+(v>0&&l!=='Base'?'+':'')+v+'</b>').join('')+'</div>';
+    ((isGM()||campGm())?'<div class="cat" style="margin-top:8px">LOYALTY — '+ESC(L.word.name.toUpperCase())+' ('+L.score+')</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">'+ESC(L.word.text)+' Checked as morale in a fight (OSRIC 2.2.4).</div>'+
+    '<div class="kv">'+L.parts.map(([l,v])=>'<span>'+ESC(l)+'</span><b>'+(v>0&&l!=='Base'?'+':'')+v+'</b>').join('')+'</div>':'');
   const inRet=party().includes(m);
   const payRow=inRet&&m.kind==='soldier'&&!m.quest?'<div class="cat" style="margin-top:10px">PAY</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">Better pay makes a steadier man: good pay +5 loyalty, very good +10. Raising it costs the difference for the month already paid.</div>'+
     '<div style="display:flex;flex-wrap:wrap;gap:6px">'+['standard','good','verygood'].map(k=>'<button class="btn'+((m.pay||'standard')===k?' on':'')+'" data-pay="'+k+'">'+R9.PAY_NAME[k]+' · '+Math.round(R9.SOLDIERS[m.type].wage*R9.PAY_RATE[k])+' sp a month</button>').join('')+'</div>':'';
-  const orders=inRet&&!st.noncombatant?'<div class="cat" style="margin-top:10px">IN A FIGHT</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">'+(m.kind==='henchman'&&!(RET&&RET.autoHench)?'You command henchmen on their turns; this order applies when the game runs them.':'What they do when the game runs them.')+'</div>'+
+  const orders=inRet&&!st.noncombatant?'<div class="cat" style="margin-top:10px">IN A FIGHT</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">'+(m.kind==='henchman'&&!(m.autoHench??RET?.autoHench)?'You command henchmen on their turns; this order applies when the game runs them.':'What they do when the game runs them.')+'</div>'+
     '<div style="display:flex;flex-wrap:wrap;gap:6px">'+ORDERS.map(([k,l,t])=>'<button class="btn'+((m.order||'')===k?' on':'')+'" data-order="'+k+'" title="'+ESC(t)+'">'+ESC(l)+'</button>').join('')+'</div>'+
     (m.kind==='henchman'?'<div class="kv" style="margin-top:8px"><span>Wields</span><b><select id="mem-wield" style="font:inherit;background:var(--bg2,#1d1711);color:inherit;border:1px solid var(--brd);border-radius:3px;padding:2px 4px">'+
       hWeapons(m).map((w,i)=>{const W=hWeapon(m,i);return '<option value="'+i+'"'+(i===hWieldIdx(m)?' selected':'')+'>'+ESC(W.name+(W.ranged?' (missile)':''))+'</option>';}).join('')+'</select></b></div>':''):'';
@@ -6442,7 +6442,7 @@ function trackerHud(){
     const actNow=!foe&&!you&&!dec&&noSwitch(w)===''?'<button class="btn" data-actnow="'+ESC(id)+'" style="float:right;margin:2px 0 0 4px;font-size:12px">Act now</button>':'';
     return '<div style="position:relative">'+ '<'+tag+' class="trk'+cls+'" '+attrs+(active?' aria-current="step"':'')+'><i style="color:'+(active?'#ffdc86':color)+'">'+mark+'</i><span><b>'+ESC(label(w))+'</b><small>'+sub+'</small></span></'+tag+'>'+actNow+(actNow?'<div style="clear:both"></div>':'')+'</div>';
   }).join('');
-  if(party().some(m=>m.kind==='henchman'))h+='<label style="display:block;margin-top:8px;font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Let the game run my henchmen</label>';
+  if(party().some(m=>m.kind==='henchman'))h+='<label style="display:block;margin-top:8px;font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Use standing orders by default for henchmen</label>';
   h+=famLine();
   body.innerHTML=h;
   placeTracker();
@@ -6953,10 +6953,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=191100"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=191700"></script>
+<script src="adnd-charwin.js?v=192100"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=191700"></script>
+<script src="adnd-sheet-runtime.js?v=192100"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=190900">
 <script src="adnd-compendium.js?v=190800"></script>

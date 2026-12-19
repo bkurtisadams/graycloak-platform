@@ -30,7 +30,7 @@ window.ADNDRelationships=(()=>{
   function check(ok,msg){if(!ok)throw Error(msg)}
   function guard(){
     check(!window.GCCSidebar?.gearLocked?.(),'Finish combat before changing service.');
-    check(!['active','moving','running'].includes(window.GHMapHost?.journey?.()?.status),'Pause travel before changing service.');
+    check(!['active','moving','running','paused'].includes(window.GHMapHost?.journey?.()?.status),'Finish or stop travel before changing service.');
   }
   function returnCargo(pc,id){
     if(!pc)return;
@@ -234,7 +234,7 @@ window.ADNDRelationships=(()=>{
     }catch(e){alert(e.message)}
   }
   // Shared by the scene character window and the detached/map sheet runtime.
-  function henchTab({canTrain,c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit,hires}){
+  function henchTab({RET,orders,canTrain,c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit,hires}){
     const owner=String(c._id),cp=ADNDWhere.camp();
     const rows=people.filter(h=>!h.m.campaignId||String(h.m.campaignId)===String(cp));
     const actions=[];
@@ -257,8 +257,8 @@ window.ADNDRelationships=(()=>{
       html+='<article data-company-row style="padding:12px 0;border-bottom:1px solid var(--brd2);overflow-wrap:anywhere">'+
         '<div style="display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap"><b style="flex:1 1 140px;font-size:17px">'+ESC(ch.characterName||h.name)+'</b>'+
         '<span>HP '+aHp(m)+' / '+aMax(m)+' · AC '+ESC(aStat(m).ac)+'</span></div>'+
-        '<div style="margin:4px 0 8px;color:var(--tx3)">'+ESC([clsLine(ch),status,m.pendingService?'Pending sync':''].filter(Boolean).join(' · '))+'</div>'+
-        '<div style="display:flex;gap:6px;flex-wrap:wrap">'+button('Sheet',sheet('sheet'))+button('Gear',sheet('inv'))+
+        '<div style="margin:4px 0 8px;color:var(--tx3)">'+ESC([clsLine(ch),status,control(m,RET),(m.autoHench??RET.autoHench)?orders.find(o=>o[0]===(m.order||''))?.[1]:'',m.pendingService?'Pending sync':''].filter(Boolean).join(' · '))+'</div>'+
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">'+button('Sheet',sheet('sheet'))+button('Service',sheet('service'))+button('Gear',sheet('inv'))+
         (canTrain(ch)?button('Training',sheet('level')):'')+
         (gm?button('Reassign',()=>service(false),!!lock):'')+
         (gm||(!m.linked&&!m.campaign)?button('Release',()=>service(true),!!lock):'')+'</div></article>';
@@ -382,6 +382,75 @@ window.ADNDRelationships=(()=>{
     };
     document.body.append(d);d.showModal();
   }
+  function control(m,company){
+    return (m.autoHench??company.autoHench)?'Standing orders':'Player commands';
+  }
+  function serviceTab({c,who,RET,win,ESC,gm,travel,henchLocked,refresh,orders,weaponFor,since,loyalty,notify}){
+    const m=who.m,owner=String(c._id),actor=String(m.id),{ride,L}=travel(who);
+    const locked=()=>henchLocked()||m.pendingService||!here(m);
+    const disabled=locked()?' disabled':'';
+    const select=(key,title,items,value)=>'<label style="display:grid;gap:5px">'+title+
+      '<select data-command="'+key+'" style="font:inherit;min-height:38px;background:var(--bg2,#241c14);color:inherit;padding:5px"'+disabled+'>'+
+      items.map(([k,name])=>'<option value="'+k+'"'+(k===value?' selected':'')+'>'+ESC(name)+'</option>').join('')+'</select></label>';
+    const action=(key,title,block=false)=>'<button class="btn" type="button" data-duty="'+key+'"'+(block?disabled:'')+'>'+title+'</button>';
+    const order=orders.find(o=>o[0]===(m.order||''))||orders[0];
+    const mode=m.autoHench==null?'default':m.autoHench?'auto':'manual';
+    const status=!ADNDRiding.available(m)?'Unavailable':ride?'Riding '+ride.name+' · '+ride.move+'″':'On foot · '+(L.move?L.move+'″':'Overloaded');
+    let html='<div class="win-b" data-company="service" style="padding:14px 18px;overflow:auto">'+
+      '<div class="cat">In service to '+ESC(c.characterName||owner)+'</div>'+
+      '<p>'+ESC([m.hiredAbs!=null?'Since '+since(m):'', 'Half share',m.owedSp?'Owed '+m.owedSp+' sp':'',status].filter(Boolean).join(' · '))+'</p>'+
+      '<div style="display:flex;flex-wrap:wrap;gap:6px">'+action('owner','Employer’s henchmen')+action('move','Movement')+
+      (gm?action('assign','Reassign',true):'')+(gm||(!m.linked&&!m.campaign)?action('release','Release',true):'')+'</div>'+
+      (m.campaign||m.linked?'<p style="color:var(--tx3)">Player access follows the employer. Combat settings only affect turns.</p>':'')+
+      '<div class="cat" style="margin-top:18px">Combat</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px">'+
+      select('mode','Who acts',[['default','Company default · '+control({},RET)],['manual','Player commands'],['auto','Standing orders']],mode)+
+      select('order','Standing order',orders,order[0])+'</div>'+
+      '<p style="color:var(--tx3)">'+ESC(control(m,RET)==='Player commands'?'You choose each turn. Standing orders apply during automatic play.':order[2])+'</p>'+
+      '<p role="status">'+(m.pendingService?'Pending sync':locked()?'Service changes are unavailable during combat or travel.':'')+'</p>';
+    if(gm){
+      const l=loyalty(m);
+      html+='<details><summary style="cursor:pointer;color:var(--gold)">Loyalty · '+ESC(l.word.name)+' ('+l.score+') · GM</summary><p>'+
+        l.parts.map(([k,n])=>ESC(k)+' '+(n>0?'+':'')+n).join(' · ')+'</p></details>';
+    }
+    // Compare only service fields so unrelated edits to other actors survive.
+    const signature=x=>JSON.stringify([x.rev,x.kind,x.linked,x.campaign,x.campaignId,x.pendingService,x.autoHench,x.order,x.ch?._id,x.ch?.weapons,x.ch?.wieldIdx]);
+    const before=signature(m);
+    return {html:html+'</div>',bind(){
+      const error=e=>win.querySelector('[data-company=service] [role=status]').textContent=e.message;
+      win.querySelectorAll('[data-duty]').forEach(b=>b.onclick=()=>{
+        const k=b.dataset.duty;
+        if(k==='owner')return window.openTravelActor(owner,'','henchmen');
+        if(k==='move'){win.querySelector('[data-cwtab=sheet]').click();win.querySelector('[data-move-box]')?.click();return}
+        if(!locked())open({owner,actor,release:k==='release',recruitOnly:!gm});
+      });
+      win.querySelectorAll('[data-command]').forEach(s=>s.onchange=()=>{
+        try{
+          guard();
+          const stored=JSON.parse(localStorage.getItem(ret(owner)));
+          const saved=stored?.members?.find(x=>String(x.id)===actor);
+          check(!locked()&&saved&&here(saved)&&signature(saved)===before&&signature(m)===before,'Company changed or locked. Reopen the sheet.');
+          const value=s.value,setting=s.dataset.command==='mode';
+          const idx=setting?null:weaponFor(m,value);
+          function apply(x){
+            if(setting){
+              if(value==='default')delete x.autoHench;
+              else x.autoHench=value==='auto';
+            }else{
+              x.order=value||null;
+              if(idx!=null)x.ch.wieldIdx=idx;
+            }
+          }
+          apply(saved);
+          localStorage.setItem(ret(owner),JSON.stringify(stored));
+          apply(m);
+        }catch(e){s.value=s.dataset.command==='mode'?mode:order[0];error(e);return}
+        notify();
+        window.dispatchEvent(new CustomEvent('gcc-hench-change',{detail:{id:owner,source:win}}));
+        refresh();
+      });
+    }};
+  }
 function companyTab(ctx){
   const {c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,mountBeast,
     rideLock,setTravelRide,aHp,aMax,aStat,clsLine,maxHench,canCreate,henchLocked}=ctx;
@@ -408,7 +477,8 @@ function companyTab(ctx){
     }
     return loads.get(id);
   }
-  if(!mounts)return henchTab({canTrain:ctx.canTrain,c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit:maxHench(),hires:holderList().filter(h=>here(h.m)&&!h.mount&&h.m.kind!=='henchman')});
+  if(tab==="service")return serviceTab({...ctx,gm,travel});
+  if(!mounts)return henchTab({RET,orders:ctx.orders,canTrain:ctx.canTrain,c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit:maxHench(),hires:holderList().filter(h=>here(h.m)&&!h.mount&&h.m.kind!=='henchman')});
   const stat=(label,value)=>'<div style="min-width:62px"><small style="color:var(--tx3);display:block">'+label+'</small><b>'+ESC(value)+'</b></div>';
   const edit=(mode,h)=>()=>{
     try{mountEditor({...ctx,rows},mode,h)}

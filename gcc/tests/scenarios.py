@@ -3848,7 +3848,8 @@ async def release_recruit(p):
           RET.members.push({id:'mel',kind:'henchman',ch,classes:['fighter'],name:'Melos'});
           saveRet();openTravelActor(CUR._id,'mel','sheet');
         }""")
-        await pg.click('[data-service]')
+        await pg.click('[data-cwtab=service]')
+        await pg.click('[data-duty=assign]')
         await pg.select_option('dialog [aria-label=Serves]','')
         async with pg.expect_navigation(wait_until='domcontentloaded'):
             await pg.click('dialog button:text-is("Release")')
@@ -3956,7 +3957,7 @@ async def hench_full_sheet(p):
           openTravelActor(CUR._id,'mel','sheet');
         }""")
         body=await pg.inner_text('[data-hench-sheet]')
-        assert all(x in body for x in ['31','36','Short Bow','SAVING THROWS','Loyalty','Kris']),body
+        assert all(x in body for x in ['31','36','Short Bow','SAVING THROWS','Kris']),body
         assert (await pg.locator('[data-hench-sheet] .cw-box .cw-v').nth(1).inner_text()).strip()=='0'
         await pg.click('[data-h-wield="1"]')
         assert await pg.evaluate("lj(retKey(CUR)).members[0].ch.wieldIdx===1")
@@ -4532,3 +4533,37 @@ async def flight_preview(p):
         assert await pg.evaluate("!state.journey && partyMoveRate()===18")
         return errs
     finally: await b.close()
+
+@scenario
+async def service_orders(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(5000)
+        await pg.evaluate("""()=>{
+          localStorage.removeItem(GM_KEY);
+          const ch={...CUR,_id:'mel',characterName:'Melos',items:[],weapons:[{name:'Dagger'},{name:'Short Bow'}]};
+          RET.members.push({id:'mel',kind:'henchman',ch,classes:['fighter'],name:'Melos'});
+          saveRet();saveChar(CUR);charWin('henchmen');
+        }""")
+        await pg.click('[data-company-row] button:text-is("Service")')
+        panel=pg.locator('[data-company=service]')
+        assert 'Kris' in await panel.inner_text()
+        assert 'Loyalty' not in await panel.inner_html()
+        assert not await panel.locator('[data-duty=assign]').count()
+        await panel.locator('[data-command=mode]').select_option('auto')
+        await panel.locator('[data-command=order]').select_option('shoot')
+        assert await pg.evaluate("""()=>{const m=JSON.parse(localStorage['gcc-retinue-add_test_f']).members[0];
+          return m.autoHench===true&&!commanded(m)&&m.order==='shoot'&&m.ch.wieldIdx===1}""")
+        await panel.locator('[data-command=mode]').select_option('manual')
+        assert await pg.evaluate("""()=>commanded(JSON.parse(localStorage['gcc-retinue-add_test_f']).members[0])""")
+        await panel.locator('[data-command=mode]').select_option('default')
+        assert await pg.evaluate("""()=>!('autoHench' in JSON.parse(localStorage['gcc-retinue-add_test_f']).members[0])""")
+        await pg.evaluate("""()=>{
+          const r=lj(retKey(CUR));r.members[0].order='guard';sj(retKey(CUR),r);
+        }""")
+        await panel.locator('[data-command=order]').select_option('hold')
+        assert 'Reopen' in await panel.inner_text()
+        assert await pg.evaluate("lj(retKey(CUR)).members[0].order==='guard'")
+        return errs
+    finally:
+        await b.close()

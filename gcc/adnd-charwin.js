@@ -39,7 +39,12 @@ function companyTab(c,who,tab){
     processArrivals();
     if(party().some(m=>m.kind==='soldier'&&!m.quest&&m.paidUntil<=nowAbs()))payDue();
   }
-  return ADNDRelationships.companyTab({canTrain,c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,
+  return ADNDRelationships.companyTab({orders:ORDERS,notify:()=>henchSoon(),since:m=>dateText(fromAbs(m.hiredAbs)),
+    loyalty:m=>R9.loyalty(c,m,nowAbs()),weaponFor:(m,k)=>{
+      if(!['shoot','guard','melee'].includes(k))return null;
+      const i=hWeapons(m).findIndex((w,i)=>!!hWeapon(m,i).ranged===(k==='shoot'));
+      return i<0?null:i;
+    },canTrain,c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,
     mountBeast,rideLock,setTravelRide,aHp,aMax,aStat,clsLine,maxHench,henchLocked,newMount,mountDef,MOUNT_BEAST,
     canCreate:()=>isGM()||campGm(),refresh:()=>{hud();draw();charWin(tab)}});
 }
@@ -78,15 +83,16 @@ function charWin(tab){
     '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">×</button></div>';
   const canOwn=!WHO||(WHO&&!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch);
   if((WHO&&CW_TAB==='henchmen')||(!canOwn&&CW_TAB==='mounts'))CW_TAB='sheet';
-  const company=['henchmen','mounts'].includes(CW_TAB)?companyTab(c,WHO,CW_TAB):null;
-  const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear'],['level','Details']].concat(spOk?[['spells','Spells']]:[]).concat(SW?[['fx','Effects'+(fxN?' '+fxN:'')]]:[]).concat(!WHO?[['henchmen','Henchmen']]:[]).concat(canOwn?[['mounts','Mounts']]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
+  if(CW_TAB==='service'&&(!WHO||!canOwn))CW_TAB='sheet';
+  const company=['henchmen','mounts','service'].includes(CW_TAB)?companyTab(c,WHO,CW_TAB):null;
+  const tabs='<div class="win-tabs" style="padding:0 6px;flex-wrap:wrap">'+[['sheet','Sheet'],['inv','Gear'],['level','Details']].concat(spOk?[['spells','Spells']]:[]).concat(SW?[['fx','Effects'+(fxN?' '+fxN:'')]]:[]).concat(!WHO?[['henchmen','Henchmen']]:[]).concat(WHO&&canOwn?[['service','Service']]:[]).concat(canOwn?[['mounts','Mounts']]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
   const keep=win.querySelector('.cw-pack'),top=keep?keep.scrollTop:0;
   if(!win.classList.contains('actor-frame'))win.style.width=CW_TAB==='level'?'min(670px, 95%)':CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
   win.innerHTML=head+tabs+(WHO?.mount&&CW_TAB==='level'?mountDetails(c,WHO):company?company.html:CW_TAB==='fx'?'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?(WHO?(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch?'<div class="win-b" style="padding:10px 16px">'+levelBody(WHO.m.ch)+'</div>':'<div class="win-b" style="padding:16px"><div class="cw-empty">'+ESC(WHO.first)+' has no class levels to show.</div></div>'):'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'):CW_TAB==='spells'?spellsTab(c,SW):CW_TAB==='sheet'?(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Drag to an actor or container. Shift-drag to split. Select items for Transfer.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
-  if(window.ADNDRelationships&&(isGM()||campGm())&&((!WHO&&CW_TAB==="sheet"&&c.actorType!=="npc")||(WHO&&!WHO.mount&&WHO.m.kind==='henchman'))){
+  if(window.ADNDRelationships&&(isGM()||campGm())&&(!WHO&&CW_TAB==="sheet"&&c.actorType!=="npc")){
     const btn=document.createElement('button'),x=win.querySelector('.win-x');
-    btn.className='btn';btn.dataset.service='';btn.textContent=WHO?'Manage service':'Assign henchman';
+    btn.className='btn';btn.dataset.service='';btn.textContent='Assign henchman';
     btn.onclick=()=>ADNDRelationships.open({owner:c._id,assign:!WHO,actor:WHO?WHO.m.id:''});
     x.before(btn);
   }
@@ -397,12 +403,8 @@ function bindMount(c,H){
 function whoSheet(c,H){
   if(H.mount)return mountSheet(c,H);
   if(!H.mount&&H.m.kind==='henchman'&&H.m.ch){
-    const member=H.m,ch=member.ch,loyal=R9.loyalty(c,member,nowAbs());
-    const service='<details style="margin-top:12px;font-size:14px"><summary style="cursor:pointer;color:var(--gold)">Loyalty '+loyal.score+' · '+ESC(loyal.word.name)+' · Half share</summary>'+
-      (member.hiredAbs!=null?cwKv('In service since',ESC(dateText(fromAbs(member.hiredAbs)))):'')+
-      '<div>'+loyal.parts.map(([key,n])=>ESC(key)+' '+(n>0?'+':'')+n).join(' · ')+'</div></details>';
-    return '<div class="win-b" data-hench-sheet style="padding:10px 16px">'+sheetBody(ch,H)+service+'</div>'+
-      cwFoot(ch).replace('<div class="win-f">','<div class="win-f"><button class="btn" id="who-more">Orders and pay</button>');
+    const ch=H.m.ch;
+    return '<div class="win-b" data-hench-sheet style="padding:10px 16px">'+sheetBody(ch,H)+'</div>'+cwFoot(ch);
   }
   const m=H.m,tile=(l,v)=>'<div class="gr-tile"><span>'+l+'</span><b>'+v+'</b></div>',kv=rows=>'<div class="kv">'+rows.filter(Boolean).map(r=>'<span>'+r[0]+'</span><b>'+r[1]+'</b>').join('')+'</div>',w=holdW(H.id);
   let tiles,body;
