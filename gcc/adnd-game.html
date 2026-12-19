@@ -460,10 +460,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-time.js?v=1902"></script>
 <script src="adnd-chat.js?v=193300"></script>
 <script src="gcc-recovery.js?v=193200"></script>
-<script src="gcc-travel-save.js?v=193100"></script>
+<script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=196000" data-host="scene"></script>
+<script src="adnd-session.js?v=196100" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -472,7 +472,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
-<script src="adnd-road.js?v=195900"></script>
+<script src="adnd-combat-save.js?v=196100"></script>
+<script src="adnd-road.js?v=196100"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -2615,7 +2616,7 @@ function startCombat(g,pick){
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
   if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed));
-  if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id});
+  if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id,camp:ADNDWhere.camp()});
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
@@ -2872,7 +2873,7 @@ function otherAct(w,pt){
     const was=!!doorState[d.id];toggleDoor(d);line(wTag(w)+(was===!!doorState[d.id]?' tries the door: it is locked.':doorState[d.id]?' shuts the door.':' opens the door.'));if(w===ME0)afterPlayer();else henchEnd();return true;}
   return false;
 }
-function setDecl(w,x){{const o=declOf(w);if(x&&o&&o.alt&&!x.alt&&x.k!=='cast')x.alt=o.alt;}if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();try{trackerHud();}catch(e){}}
+function setDecl(w,x){{const o=declOf(w);if(x&&o&&o.alt&&!x.alt&&x.k!=='cast')x.alt=o.alt;}if(x)CB.decl[fk(w)]=x;else delete CB.decl[fk(w)];declWin();CombatSave.save();try{trackerHud();}catch(e){}}
 function declPick(w,k){
   if(!CB||CB.phase!=='declare')return;
   if(k==='cast'){const o=castOptions(w).find(o=>!o.turn&&o.ok);if(!o)return;setDecl(w,{k:'cast',e:o.e,I:o.I,word:o.word,tgt:o.I.impl.aim==='self'?w:null});hud();return;}
@@ -2916,7 +2917,7 @@ function pcHold(){
   if(!segs.length){toast(CB.order.some((o,ix)=>ix>CB.oi&&o.foes)?'They act after segment 6 — you cannot hold that long.':'Nothing is left to wait for by segment 6.');return;}
   const seg=Math.min(...segs);let j=CB.oi;CB.order.forEach((o,ix)=>{if(ix>CB.oi&&o.seg<=seg)j=ix;});
   CB.order.splice(j+1,0,{seg,pc:true,held:true});
-  logl('You hold your initiative until segment '+seg+'.');CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;go&&setTimeout(go,150);
+  logl('You hold your initiative until segment '+seg+'.');CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,150);
 }
 function newRound(){
   if(!CB||endCheck())return;
@@ -2974,10 +2975,10 @@ function runOrder(i){
   if(i>=CB.order.length){endRound();return;}
   const st=CB.order[i];if(st.gone){runOrder(i+1);return;}resolvePending((st.pc||st.allies)&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);advanceChargers(st.seg);if(contactsDue(i)){CB.oi=i-1;runOrder(i);return;}
   if(st.pcArrive){pcArrive(()=>runOrder(i+1));return;}
-  if(st.aArrive){allyArrive(st.aArrive,()=>{hud();draw();setTimeout(()=>runOrder(i+1),320);});return;}
-  if(st.arrive){const f=st.arrive;CB.foeNow=f;foeArrive(f);hud();draw();setTimeout(()=>{if(!CB)return;CB.foeNow=null;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},420);return;}
-  if(st.allies&&st.heroic){allyHeroic(st.list[0]);hud();draw();setTimeout(()=>runOrder(i+1),CB.went&&CB.went.has(st.list[0])?320:0);return;}
-  if(st.allies&&st.mac===2){allyMac2(st.list[0]);hud();draw();setTimeout(()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},320);return;}
+  if(st.aArrive){allyArrive(st.aArrive,()=>{hud();draw();CombatSave.save("next");setTimeout(()=>runOrder(i+1),320);});return;}
+  if(st.arrive){const f=st.arrive;CB.foeNow=f;foeArrive(f);hud();draw();CombatSave.save("next");setTimeout(()=>{if(!CB)return;CB.foeNow=null;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},420);return;}
+  if(st.allies&&st.heroic){allyHeroic(st.list[0]);hud();draw();CombatSave.save("next");setTimeout(()=>runOrder(i+1),CB.went&&CB.went.has(st.list[0])?320:0);return;}
+  if(st.allies&&st.mac===2){allyMac2(st.list[0]);hud();draw();CombatSave.save("next");setTimeout(()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},320);return;}
   if(st.allies){const go=()=>alliesAct(false,()=>runOrder(i+1),st.list),fast=st.mac?[]:fasterFoesFor(st.seg,st.list.filter(allyUp));
     if(fast.length){sys('Same segment: '+(fast.length>1?'their weapons are faster':'the '+ESC(fast[0].name.toLowerCase())+'’s weapon is faster')+' than '+ESC(fast.length>1?'your company’s':aFirst(fast[0].foeTgt)+'’s')+' — '+(fast.length>1?'they strike':'it strikes')+' first.');foesAct(fast,go,false);}else go();return;}
   if(st.pc&&st.mac===2){
@@ -2992,8 +2993,8 @@ function runOrder(i){
 }
 function playerTurn(surprise){
   if(!CB)return;if(endCheck())return;
-  if(CB.pcDone||CB.pcOut){const go=CB.after;CB.after=null;go&&setTimeout(go,CB.pcOut?150:0);return;}   // already struck (against a charge), or down
-  if(casting(ME0)){logl('You are still casting.');const go=CB.after;CB.after=null;go&&setTimeout(go,150);return;}
+  if(CB.pcDone||CB.pcOut){const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,CB.pcOut?150:0);return;}   // already struck (against a charge), or down
+  if(casting(ME0)){logl('You are still casting.');const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,150);return;}
   if(!surprise)altCheck(ME0);
   CB.phase='pc';LOOKID=null;CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
   {const b=boundTgt(ME0)||tgOf(ME0);if(b)CB.target=b;}
@@ -3002,12 +3003,12 @@ function playerTurn(surprise){
 }
 function afterPlayer(){
   if(!CB)return;CB.phase='foes';CB.pcDone=true;renderInit();barState();saveChar(CUR);saveFoes();hud();draw();
-  if(endCheck())return;const go=CB.after;CB.after=null;go&&setTimeout(go,250);
+  if(endCheck())return;const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,250);
 }
 function endRound(){if(!CB)return;
   CB.oi=CB.order.length;resolvePending(10);endFlights();if(endCheck())return;
   if(CB.fleeing&&CB.foes.filter(fighting).every(f=>!canReach(f,ME0)&&(dist(f,ME())>fullSq2(f)*G||!inLOS(f.x,f.y)))){escaped();return;}
-  trackerHud();setTimeout(newRound,350);}
+  trackerHud();CombatSave.save('round');setTimeout(newRound,350);}
 // ── missiles (1.6.2.6) ──
 // everyone fighting in the same melee as this figure: linked through any two foes within 10 ft of each other
 function meleeGroup(seed){
@@ -3107,11 +3108,11 @@ function owedStrikes(){
 }
 function foesAct(list,done,surprise){
   // foes slain earlier in a tied segment still strike, unless your weapon is faster than theirs (speed factor, 1.6.1.3)
-  const seg=CB.seg;
+  CB.phase='foes';const seg=CB.seg;
   let L=list.filter(f=>{if(fighting(f))return true;if(f.diedRound!==CB.round||f.diedSeg!==seg||f.surrendered||f.fled)return false;
     const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor){sys('The faster weapon struck first: the '+ESC(f.name.toLowerCase())+'’s blow never lands.');return false;}return true;});
   let i=0;
-  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){CB.foeNow=null;hud();draw();done();return;}const f=L[i++];if(!CB.acted.has(f)){CB.foeNow=f;foeAct(f,surprise);}hud();draw();setTimeout(next,420);};
+  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){CB.foeNow=null;hud();draw();done();return;}const f=L[i++];if(!CB.acted.has(f)){CB.foeNow=f;foeAct(f,surprise);}hud();draw();CombatSave.save("foes",L.slice(i));setTimeout(next,420);};
   next();
 }
 // ── monsters commit to a plan before the roll (1.6.1.2): settled as the round opens, before you declare, and hidden until
@@ -3246,7 +3247,7 @@ function foeChargeTimed(f,t,R,note){
   if(near){foeChargeTo(f,t,R.route[R.k],note);return;}
   const go=uncrowd(R.route,Math.min(n-1,Math.floor(CB.seg*per)),R.probe);
   for(let i=0;i<go;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);}
-  f.lastCharge=CB.round;f.foeTgt=t;f.charging={seg:arrive,t,note:note||'',route:R.route,n,per,moved:go,total:R.full*2,probe:R.probe,enemies:ens};
+  f.lastCharge=CB.round;f.foeTgt=t;f.charging={seg:arrive,t,note:note||'',route:R.route,n,per,moved:go,total:R.full*2,probe:R.probe,skip,enemies:ens};
   line('<b class="foe">'+ESC(f.name)+'</b> charges '+tgtName(t)+(note||'')+' — still closing, it reaches '+(t===ME0?'you':'them')+' in segment <b>'+arrive+'</b>.');
   chargeStep({seg:arrive,arrive:f});draw();
 }
@@ -3564,7 +3565,7 @@ function pcAttack(f,force){
      if(j>=0){const go=p.slice(0,j+1),E=blockerAt(pcProbe(p[j]),ens(),f);CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge the '+f.name.toLowerCase()+'!');
        animateTo(go,()=>{if(!CB)return;interceptHit(ME0,E);CB.pcCharge={f:E,t:E,w,moved:go.length,total:full*2};pcArrive(()=>{if(CB)afterPlayer();});});return;}
      if(!near){const go=p.slice(0,Math.min(p.length-1,Math.floor(CB.seg*full*2/10)));
-       CB.lastCharge=CB.round;CB.moved=p.length;CB.pcCharge={f,t:f,w,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pcProbe,enemies:ens};CB.phase='moving';barState();
+       CB.lastCharge=CB.round;CB.moved=p.length;CB.pcCharge={f,t:f,w,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pcProbe,skip,enemies:ens};CB.phase='moving';barState();
        logl('You charge the '+f.name.toLowerCase()+' — still closing, you reach it in segment '+arrive+'.');chargeStep({seg:arrive,pcArrive:true});
        animateTo(go,()=>{if(CB)afterPlayer();});return;}}
     CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+ftOf(p.length)+' ft!');
@@ -3581,7 +3582,7 @@ function pcAttack(f,force){
 // a charge still closing lands in the segment it arrives (1.6.1.3)
 function pcArrive(done){
   const c=CB.pcCharge;CB.pcCharge=null;if(!c||CB.pcOut||curHp()<=0){done();return;}
-  const f=c.f,end=()=>{if(!CB)return;saveChar(CUR);saveFoes();hud();draw();if(endCheck())return;setTimeout(done,250);};
+  const f=c.f,end=()=>{if(!CB)return;saveChar(CUR);saveFoes();hud();draw();if(endCheck())return;CombatSave.save("next");setTimeout(done,250);};
   if(!fighting(f)){logl('The '+f.name.toLowerCase()+' is out of the fight before you reach it — your charge is spent.');end();return;}
   CB.seg=CB.order[CB.oi].seg;
   const hit=()=>{if(!CB)return;if(foeMeetsCharge(f,ME0)&&curHp()<=0){if(!pcFalls())end();return;}if(fighting(f))resolvePcAttack(f,c.w,{charge:true});end();};
@@ -3665,7 +3666,7 @@ function heroicAssault(){
   T.forEach(f=>{if(fighting(f))resolvePcAttack(f,w,{one:true});});
   CB.heroicOnly=false;afterPlayer();
 }
-function pcWait(){logl('You wait for your initiative.');CB.heroicOnly=false;CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;go&&setTimeout(go,150);}
+function pcWait(){logl('You wait for your initiative.');CB.heroicOnly=false;CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,150);}
 // monk open hand (Table 1.3.7.4A): attacks a round, and the d20 roll that earns one more
 const MONK_OPEN=[[1,0,'1d3'],[1,0,'1d4'],[1,0,'1d6'],[1,16,'1d6'],[1,16,'1d6+1'],[1,11,'1d6+1'],[1,11,'1d6+2'],[1,11,'2d6'],[2,0,'2d6+1'],[2,0,'2d6+1'],
   [2,13,'2d6+2'],[2,13,'3d6'],[2,13,'3d6+1'],[3,0,'3d6+1'],[3,0,'4d6'],[4,0,'5d6'],[4,0,'6d6']];
@@ -3894,7 +3895,7 @@ function restDays(n){
     if(s>=28&&hp<mx){gained+=mx-hp;hp=mx;}}
   addMinutes(CUR,n*1440);CUR.hpCurrent=Math.min(mx,hp);saveChar(CUR);restAllies(n);return gained;
 }
-function endCombat(){if(!CB)return;try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
+function endCombat(){if(!CB)return;CombatSave.clear();try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
   if(window.ADNDQuests)ADNDQuests.tick();
   if(SC==='road'&&window.ADNDRoad)setTimeout(()=>ADNDRoad.afterCombat(),300);}
 // ── combat display ──
@@ -4005,7 +4006,7 @@ function barState(){
     ab.classList.toggle('named',!!ci);ab.innerHTML=ci?'<span class="n">1</span><b>'+ESC(ci.label)+'</b><small>'+ESC(ci.sub||'')+'</small>':ab._orig;
     if(ci&&ci.off)ab.classList.remove('lit','go');
     if(ci&&ci.mode==='charge'&&!CB.mac2){if(!old)ab.insertAdjacentHTML('afterend','<button class="slot named" data-cact="close"><b>Close in</b><small>no attack this round</small></button>');}else if(old)old.remove();}}
-  if(CB){renderInit();trackerHud();}
+  if(CB){renderInit();trackerHud();CombatSave.save();}
 }
 $('abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-cact]');if(!b||!CB)return;const a=b.dataset.cact;
@@ -4355,12 +4356,12 @@ function henchThrow(f){
 }
 // a member's turn, on your side's segment
 function alliesAct(surprise,done,list){
-  if(!CB)return;const L=(list||CB.allies).filter(allyUp);let i=0;
+  if(!CB)return;CB.phase='allies';const L=(list||CB.allies).filter(allyUp);let i=0;
   const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length||!CB.foes.some(fighting)){draw();done();return;}
     const a=L[i++];if(!allyUp(a)||(CB.went&&CB.went.has(a))||(surprise&&CB.inSurprise&&CB.sseg<=surOf(a))){next();return;}
-    if(commanded(a)&&CB.foes.some(fighting)){henchTurn(a,surprise,()=>{hud();draw();setTimeout(next,200);});return;}
+    if(commanded(a)&&CB.foes.some(fighting)){CB.remainingAllies=L.slice(i);henchTurn(a,surprise,()=>{hud();draw();setTimeout(next,200);});return;}
     CB.uiAlly=a;allyAct(a,surprise);if(CB&&CB.went)CB.went.add(a);hud();draw();
-    const battle=CB;setTimeout(()=>{if(!battle||CB!==battle)return;CB.uiAlly=null;next();},320);};
+    CombatSave.save("allies",L.slice(i));const battle=CB;setTimeout(()=>{if(!battle||CB!==battle)return;CB.uiAlly=null;next();},320);};
   next();
 }
 // ── henchmen under your command (GMG 2.2.3: the player runs henchmen; hirelings are the game's) ──
@@ -4380,7 +4381,7 @@ function henchEnd(){
   const h=HT();if(!h)return;CB.hturn=null;if(CB.went)CB.went.add(h.a);LOOKID=null;CB.phase='allies';toggleWpick(false);saveRet();
   $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';
   follow=true;renderWield();renderInit();renderTarget();barState();hud();draw();
-  if(endCheck())return;h.done();
+  if(endCheck())return;CombatSave.save("allies",CB.remainingAllies);h.done();
 }
 function hBudget(){const h=HT();return aBudget(h.a,h.surprise);}
 function hEngaged(a){return CB.foes.filter(f=>fighting(f)&&inMelee(f,a));}
@@ -4450,7 +4451,7 @@ function henchAttack(f,force){
      if(j>=0){const go=p.slice(0,j+1),E=blockerAt(pr(p[j]),ens(),f);a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>!');
        animateAlly(a,go,()=>{if(!CB||HT()!==h)return;interceptHit(a,E);(CB.aCharge=CB.aCharge||new Map()).set(a,{f:E,t:E,moved:go.length,total:full*2});allyArrive(a,()=>{if(CB&&HT()===h)henchEnd();});});return;}
      if(!near){const go=p.slice(0,Math.min(p.length-1,Math.floor(CB.seg*full*2/10)));
-       a.lastCharge=CB.round;h.moved=p.length;(CB.aCharge=CB.aCharge||new Map()).set(a,{f,t:f,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pr,enemies:ens});CB.phase='hmoving';barState();
+       a.lastCharge=CB.round;h.moved=p.length;(CB.aCharge=CB.aCharge||new Map()).set(a,{f,t:f,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pr,skip,enemies:ens});CB.phase='hmoving';barState();
        line(allyName(a)+' charges the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> — still closing, '+ESC(aFirst(a))+' reaches it in segment <b>'+arrive+'</b>.');chargeStep({seg:arrive,aArrive:a});
        animateAlly(a,go,()=>{if(CB&&HT()===h)henchEnd();});return;}}
     a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges '+ftOf(p.length)+' ft!');
@@ -4480,7 +4481,7 @@ function henchFallBack(dest){
 function setAutoHench(on){
   if(!RET)return;RET.autoHench=!!on;saveRet();
   sys(on?'Company default is now standing orders.':'Company default is now player commands.');
-  const h=HT();if(on&&h&&!commanded(h.a)&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);follow=true;renderWield();renderTarget();barState();hud();draw();if(!endCheck())setTimeout(h.done,200);}
+  const h=HT();if(on&&h&&!commanded(h.a)&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);follow=true;renderWield();renderTarget();barState();hud();draw();if(!endCheck()){CombatSave.save('allies',CB.remainingAllies);setTimeout(h.done,200);}}
   else hud();
 }
 function aBudget(a,surprise){const sq=Math.floor(aStat(a).move*hasteF(a)/FT+1e-9);return surprise?segCap(sq):sq;}
@@ -5845,8 +5846,9 @@ async function enterWorld(id){
   PTY.char=null;ptyCheck();henchLoad();
   ensurePcBook(CUR);if(window.ADNDQuests)ADNDQuests.tick();
   window.GCCSidebar?.resume();
+  if(CombatSave.restore())return;
   // a fight left by closing or reloading the page is still on
-  {const fk=lj(fightKey()),g=fk&&fk.sc===sc&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
+  {const fk=lj(fightKey()),g=fk&&(!('camp' in Object(fk))||fk.camp===ADNDWhere.camp())&&fk.sc===sc&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
    if(g)setTimeout(()=>{if(!CB&&CUR===c&&curHp()>0){g._resume=true;startCombat(g);}},500);
    else if(fk)try{localStorage.removeItem(fightKey());}catch(e){}}
 }

@@ -305,6 +305,7 @@
     // party's later date, which would push the journey on by days.
     window.ROAD = { P, M, map, spend(m) { if (!(m > 0)) return; P.spent = (+P.spent || 0) + m; store(P); } };
     if (P.done) { nar(P.doneText || 'The way is clear.'); free(P.done); return true; }
+    if (CombatSave.restore()) { card(''); return true; }
     if (FOES.length && FOES.every(f => !fighting(f))) { finish('won'); return true; }
     meet();
     return true;

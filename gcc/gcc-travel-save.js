@@ -3,7 +3,7 @@
 window.GHSave=(()=>{
   const prefix=(globalThis.GCCRecovery?.databaseName('osric-overflow')||'osric-overflow')+':',pending=new Map();
   let db,warning='',chain=Promise.resolve();
-  const supported=k=>/^(gh-(journey-active|journey-last|checks|flying-time|field-book|weather-observed|party-sub|party-site|enc-periods|goal)(:|$)|gcc-(road-encounter|road-result|clock)(:|-|$)|gcc-loc-)/.test(k);
+  const supported=k=>/^(gh-(journey-active|journey-last|checks|flying-time|field-book|weather-observed|party-sub|party-site|enc-periods|goal)(:|$)|gcc-(combat-v1|road-encounter|road-result|clock)(:|-|$)|gcc-loc-)/.test(k);
   function note(s){warning=s;console.warn(s);if(typeof showToast==='function')showToast(s)}
   function transaction(fn,mode='readwrite'){
     return new Promise((ok,fail)=>{
