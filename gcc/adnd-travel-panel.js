@@ -182,7 +182,7 @@
     if(shared)resources+='<section>Party equipment · read only</section>'+shared;
     resources+=cmd('gear','Equipment & transfers');
     const warning=actorWarning?'<small role="status">Actor index needs attention. Original records retained. '+ESC(actorWarning)+'</small>':'';
-    return warning+GCCCreatureSync.status()+directory.draw(own)+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
+    return warning+GCCCreatureSync.status()+directory.draw(own)+GCCAccess.draw(ESC)+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
   }
   function journal(){
     const c=map?who().find(c=>String(c._id)===active()):CUR;
@@ -386,6 +386,7 @@
     });
     p.addEventListener('click',e=>{
       const b=e.target.closest('button');if(!b)return;
+      if(b.hasAttribute('data-view-card'))return GCCAccess.show(b.dataset.viewCard);
       if(b.hasAttribute('data-float'))return toggle(id);
       if(b.hasAttribute('data-owner'))return choose(b);
       if(b.dataset.inspect)return GHPartyHUD.inspect(b.dataset.inspect);
@@ -411,6 +412,7 @@
   };
   nav.oncontextmenu=e=>{if(e.target.dataset.page){e.preventDefault();toggle(e.target.dataset.page)}};
   function sync(){
+    GCCAccess.watch(render);
     if(!active()||(!map&&!byId('world').classList.contains('on')))return;
     GCCCreatureSync.tick();
     if(!map)GCCCreatureScenes.refresh();

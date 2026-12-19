@@ -27,3 +27,11 @@
 .ad-popup button:hover,.ad-popup button:focus-visible{background:#493a28}
 .ad-dialog [role=alert],.ad-popup button:last-child{color:#ffb49a}
 .ad-dialog input[type=color]{height:42px}
+.ad-dialog [hidden]{display:none!important}
+.ad-dialog label{display:block}
+.ad-dialog label select,.ad-dialog label input:not([type=checkbox]){margin-top:4px}
+.ad-access{max-height:80dvh;overflow:auto}
+.ad-access section{display:grid;gap:10px;margin:14px 0}
+.ad-access small{display:block;color:#cfbc9c;margin-top:6px}
+.ad-access label{display:grid;grid-template-columns:1fr 45%;align-items:center;gap:8px;overflow-wrap:anywhere}
+.ad-access img{max-width:120px;max-height:140px}

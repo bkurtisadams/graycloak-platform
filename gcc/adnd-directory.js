@@ -70,11 +70,71 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     d.querySelector('[data-close]').onclick=()=>d.close();
     d.onclose=()=>d.remove();
     const at=key();
-    d.onsubmit=e=>{e.preventDefault();if(at!==key())return d.close();try{if(submit(new FormData(e.target))!==false)d.close()}catch(err){
+    d.onsubmit=async e=>{
+      e.preventDefault();if(at!==key())return d.close();
+      if(d.dataset.busy)return;
+      d.dataset.busy='1';
+      try{if(await submit(new FormData(e.target),d)!==false)d.close()}catch(err){
       let out=d.querySelector('[role=alert]');if(!out){out=document.createElement('small');out.setAttribute('role','alert');d.querySelector('form').append(out)}out.textContent=err.message;
-    }};
-    d.showModal();
+      }finally{delete d.dataset.busy}
+    };
+    d.showModal();return d;
   }
+  function createActor(parent=''){
+    const gm=canGive(),cp=ADNDWhere.camp(),scope=key();
+    const folders=read().folders;
+    const d=modal('Create actor',
+      '<label>Actor type<select name="type"><option value="pc">Player character</option>'+
+      (gm?'<option value="npc">Non-player character</option><option value="creature">Creature from Monsters</option>':'')+
+      '</select></label><label hidden data-book>Monster<select name="book"><option value="">Browse Monsters tab…</option></select></label>'+
+      '<label>Name<input name="name" maxlength="60" placeholder="Optional · choose during creation"></label>'+
+      '<label>Folder<select name="folder"><option value="">Unfiled</option>'+
+      folders.map(f=>'<option value="'+attr(f.id)+'" '+(parent===f.id?'selected':'')+'>'+esc(f.name)+'</option>').join('')+'</select></label>'+
+      (gm&&cp?'<label data-party><input type="checkbox" name="party"> Add to campaign Party</label>':'')+
+      '<label><input type="checkbox" name="open"> Open sheet after saving</label><small data-help></small>',
+      'Continue',form=>{
+        const type=form.get('type'),name=form.get('name').trim(),folder=form.get('folder'),show=form.has('open');
+        if(type!=='pc'&&!canGive())throw Error('GM permission required.');
+        const options={origin:originId,scope,folder,show,name,party:type==='pc'&&canGive()&&form.has('party')};
+        if(type==='creature'){
+          if(!form.get('book')){
+            if(folder||name||show)throw Error('Choose a monster here to keep these options.');
+            GCCSidebar.select('monsters');return;
+          }
+          GCCCreatures.show(form.get('book'),undefined,{name,saved:m=>{
+            if(key()===scope)created(GCCActors.uid('creature',m.id),options);
+          }});
+          return;
+        }
+        const token='gcc-create-'+crypto.getRandomValues(new Uint32Array(4)).join('-');
+        localStorage.setItem(token,JSON.stringify({...options,at:Date.now()}));
+        window.open(ADNDWhere.link('adnd-game.html?createActor='+type+'&draft='+token,''),'_blank','noopener');
+      });
+    const f=d.querySelector('form'),book=f.querySelector('[data-book]'),party=f.querySelector('[data-party]');
+    function update(){
+      const type=f.elements.type.value;
+      if(party)party.hidden=type!=='pc';
+      book.hidden=type!=='creature';
+      if(!book.hidden&&f.elements.book.length===1)
+        for(const [id,m] of Object.entries(ADNDBestiary.B).sort((a,b)=>a[1].name.localeCompare(b[1].name)))
+          f.elements.book.add(new Option(m.name,id));
+      f.querySelector('[data-help]').textContent=book.hidden?'Finish the character in a new tab. Your active traveller stays selected.':'Review hit points and save the creature here.';
+    }
+    f.elements.type.onchange=update;update();
+  }
+  function created(id,options){
+    archive=false;query='';
+    if(options.folder&&read().folders.some(f=>f.id===options.folder)&&read().places[id]!==options.folder)move(id,options.folder);
+    refresh();
+    if(options.show&&actorIndex()?.get(id))choose({dataset:{actorId:id}});
+  }
+  window.addEventListener('storage',e=>{
+    if(!e.key?.startsWith('gcc-created-')||!e.newValue)return;
+    const data=JSON.parse(e.newValue);
+    if(data.scope===key()&&data.origin===originId)created(data.id,data);
+  });
+  const originId=crypto.getRandomValues(new Uint32Array(3)).join('-');
+
   main.addEventListener('click',e=>{
     const b=e.target.closest('[data-dir]');if(!b)return;
     const op=b.dataset.dir,id=b.closest('[data-place]')?.dataset.place;
@@ -82,7 +142,6 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     if(op==='archive'){archive=!archive;query='';refresh();return}
     if(op==='create')return createActor();
     const data=read(),folder=op==='edit'?data.folders.find(f=>f.id===id):null;
-    function createActor(){return modal('Create actor','<label>Type<select name="type"><option value="pc">Player character</option>'+(canGive()?'<option value="npc">Non-player character</option><option value="creature">Creature from Monsters</option>':'')+'</select></label><small>Characters use the creator in a new tab. Campaign membership rules apply.</small>','Create',form=>form.get('type')==='creature'?GCCSidebar.select('monsters'):window.open(ADNDWhere.link('adnd-game.html?createActor='+form.get('type'),''),'_blank','noopener'));}
     if(op==='fold')return change(d=>{const f=d.folders.find(x=>x.id===id);f.closed=!f.closed});
     if(op==='move'){
       const row=b.closest('.ad-row'),actor=row.querySelector('[data-actor-id]').dataset.actorId;
@@ -230,9 +289,14 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     function action(op,label){
       items.push([label,()=>modal(label+' · '+name,op==='delete'?
         '<small>Permanently delete this record and its equipment? Type the actor name to confirm.</small><input name="name" required autocomplete="off">':
-        '<label>Name<input required maxlength="80" name="name" value="'+attr(name+(op==='copy'?' copy':''))+'"></label>',label,form=>{
+        '<label>Name<input required maxlength="80" name="name" value="'+attr(name+(op==='copy'?' copy':''))+'"></label>',label,async(form,dialog)=>{
           const value=form.get('name').trim();
           if(op==='delete'&&value!==name)throw Error('The name does not match.');
+          if(op==='delete'){
+            const scope=key();
+            await GCCAccess.checkDeletion(id,a);
+            if(!dialog.open||scope!==key())return false;
+          }
           const current=actorIndex()?.get(id);
           if(!current||current.actor.source!==a.source||current.actor.pc!==a.pc||
             String((a.source==='character'?current.record.characterName:current.record.name)||'Unnamed').trim()!==name)
@@ -243,6 +307,7 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
         })]);
     }
     if(canGive()){
+      items.push(['Configure ownership',()=>GCCAccess.configure(id,name)]);
       if(['character','independent'].includes(a.source)){
         action('rename','Rename');action('copy','Duplicate');action('delete','Delete actor');
       }else if(a.pc)items.push(['Manage in company',()=>choose({dataset:{owner:a.pc,member:''}},a.source==='mount'?'mounts':'henchmen')]);
@@ -254,7 +319,7 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     if(!row&&!head)return;
     e.preventDefault();e.stopPropagation();
     if(row)return actorMenu(e,row);
-    popup(e,'Folder',[['New subfolder',()=>head.querySelector('[data-dir=sub]').click()],
+    popup(e,'Folder',[['Create actor here',()=>createActor(head.parentElement.dataset.place)],['New subfolder',()=>head.querySelector('[data-dir=sub]').click()],
       ['Edit or remove folder',()=>head.querySelector('[data-dir=edit]').click()]]);
   });
   function reparent(d,id,parent){

@@ -24,7 +24,7 @@ window.GCCCreatures=(()=>{
     if(!Number.isInteger(dice)||dice<1)return '';
     return Math.max(1,roll(dice+'d8')+(h?.modifier==='minus'?-1:1)*(+h?.bonus||0)+(b.hpBonus?roll(b.hpBonus):0));
   }
-  function show(bookId,existing){
+  function show(bookId,existing,creation){
     if(!host.canGive())return;
     const b=ADNDBestiary.get(bookId),scope=key();
     if(!b)return;
@@ -52,7 +52,7 @@ window.GCCCreatures=(()=>{
         '<small data-hint></small><div role="alert" style="color:#ffac90"></div><div><button class="btn" type="submit"></button></div></form>';
       const form=w.querySelector('form'),fields=form.elements;
       w.querySelector('.win-x').onclick=dismiss;
-      fields.label.value=original?.name||b.name;
+      fields.label.value=original?.name||creation?.name||b.name;
       fields.hp.value=original?.hp??hp;fields.max.value=hp;fields.notes.value=original?.notes||'';
       function heading(){
         w.querySelector('.win-h b').textContent=original?.name||'New creature';
@@ -86,6 +86,7 @@ window.GCCCreatures=(()=>{
           write(rows);
           original=record;heading();status.textContent='Saved to Actors.';
           host.saved();
+          if(creation){const once=creation;creation=null;once.saved(record)}
         }catch(err){status.textContent=err.message}
       };
       return {};

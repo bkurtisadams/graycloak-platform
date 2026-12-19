@@ -71,6 +71,27 @@ test('AD&D party rules', { skip: available ? false : `Firestore emulator not ans
   };
   const aldricCard = { name: 'Aldric', cls: 'fighter', level: 3, hp: 22, hpMax: 22, move: 9, followers: [{ name: 'Wat', kind: 'porter', move: 12, hp: 3 }] };
 
+  await t.test('actor sharing: only the campaign owner publishes and only the specified member reads',async()=>{
+    const path='campaigns/'+CAMP+'/actorReaders/'+KURT+'/cards';
+    const meta='campaigns/'+CAMP+'/actorAccess/val';
+    const card=path+'/val', limited={name:'Val',level:'limited',type:'pc'};
+    await assertSucceeds(gm.doc(meta).set({revision:1,readers:[]}));
+    await assertFails(kurt.doc(meta).get());
+    await assertFails(bob.doc(meta).set({revision:2}));
+    await assertFails(gm.doc(card).set({...limited,stats:{HP:23}}));
+    await assertFails(gm.doc(card).set({...limited,gmNotes:'private'}));
+    await assertFails(gm.doc(card.replace(KURT,OUTSIDER)).set(limited));
+    await assertSucceeds(gm.doc(card).set(limited));
+    await assertSucceeds(kurt.collection(path).get());
+    await assertFails(bob.doc(card).get());
+    await assertFails(outsider.collection(path).get());
+    await assertFails(nobody.doc(card).get());
+    await assertFails(kurt.doc(card).update({level:'observer'}));
+    await assertSucceeds(gm.doc(card).set({...limited,level:'observer',stats:{HP:23}}));
+    await assertSucceeds(kurt.doc(card).get());
+    await assertSucceeds(gm.doc(card).delete());
+    await assertSucceeds(gm.doc(meta).delete());
+  });
   await t.test('forming a party: a campaign player, his PC as leader, a date, and the seat in the same batch', async () => {
     P.useDb(outsider, OUTSIDER);
     await assertFails(P.form(CAMP, 'gcc-stranger', { clockAbs: 100 * DAY }));

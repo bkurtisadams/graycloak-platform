@@ -1,5 +1,6 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v33: campaign owner publishes private, read-only actor cards.
 // v32: joining a GCC campaign takes an invite — campaigns/{id}/players/{uid} is created by the player only with
 //   viaInvite naming an active invite to that campaign made by its owner (the owner still adds anyone). invites/{code}
 //   is read by code, listed only by its maker (Traveller's referee by game), and always names its maker as ownerUid.
@@ -433,6 +434,23 @@ service cloud.firestore {
       allow delete: if isAuthed()
         && (resource.data.ownerUid == request.auth.uid
             || !('ownerUid' in resource.data));
+
+      // Published actor views are separate from player assignments and private sheets.
+      match /actorAccess/{actorId} {
+        allow read, write: if isCampaignOwner(campaignId);
+      }
+      match /actorReaders/{reader}/cards/{actorId} {
+        allow read: if isCampaignOwner(campaignId) || (isAuthed()
+          && request.auth.uid == reader
+          && exists(/databases/$(database)/documents/campaigns/$(campaignId)/players/$(reader)));
+        allow create, update: if isCampaignOwner(campaignId)
+          && exists(/databases/$(database)/documents/campaigns/$(campaignId)/players/$(reader))
+          && request.resource.data.keys().hasOnly(['level','name','type','portrait','stats'])
+          && request.resource.data.name is string
+          && (request.resource.data.level == 'observer'
+            || (request.resource.data.level == 'limited' && !('stats' in request.resource.data)));
+        allow delete: if isCampaignOwner(campaignId);
+      }
 
       // Per-account, per-character wilderness journals. No write access to geography.
       match /mapKnowledge/{uid}/books/{charId} {

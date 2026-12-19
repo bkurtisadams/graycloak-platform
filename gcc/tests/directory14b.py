@@ -27,7 +27,9 @@ async def directory(p):
         assert await pg.locator('.ad-list .person').is_visible()
         await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1')}")
         await pg.click('[data-dir=create]')
-        await pg.select_option('.ad-dialog select','npc')
+        await pg.select_option('.ad-dialog [name=type]','npc')
+        await pg.fill('.ad-dialog [name=name]','Bert')
+        await pg.check('.ad-dialog [name=open]')
         from pathlib import Path
         from lib import GCC
         from urllib.parse import urlparse
@@ -45,6 +47,7 @@ async def directory(p):
             await child.wait_for_url('**/adnd-game.html?*')
             url=child.url
         assert 'createActor=npc' in url,url
+        source=pg
         pg=child
         pg.set_default_timeout(5000)
         pg.on("pageerror",lambda e:errs.append(str(e)))
@@ -58,13 +61,15 @@ async def directory(p):
             await pg.click('#cc-next')
         await pg.click('[data-cls=fighter]')
         await pg.click('#cc-next')
-        await pg.fill('#cc-name','Bert')
+        assert await pg.input_value('#cc-name')=='Bert'
         await pg.select_option('#cc-align',index=1)
         for _ in range(4):
             await pg.locator('[data-prof]:not(.on)').first.click()
         for _ in range(3):await pg.click('#cc-next')
         assert await pg.evaluate("allChars().some(c=>c.characterName==='Bert'&&c.actorType==='npc')")
         assert prev==await pg.evaluate("localStorage.getItem('gcc-active-char')")
+        await source.wait_for_selector('.ad-row:has-text("Bert")')
+        await source.wait_for_selector('.actor-frame .win-h:has-text("Bert")')
         return errs
     finally:await b.close()
 

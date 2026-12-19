@@ -302,10 +302,27 @@
       if(directoryType==='npc'&&(!isGM()||(cp&&!CAMP_GM))){
         toast('GM approval is required to create an NPC. Check your campaign login.');return;
       }
+      const options=draft();
+      if(draftKey&&!options){toast('Creation request expired or login changed. Reopen it from Actors.');return}
+      if(options?.party&&(!CAMP_GM||!isGM())){toast('Sign in as campaign GM to add a PC to the party.');return}
       c.actorType=directoryType;
       saveChar(c);
       if(!allChars().some(x=>x._id===c._id)){toast('Actor could not be saved. Check browser storage.');return}
-      if(cp&&CAMP_GM)addToCampaign(c._id,directoryType,false);
+      if(cp&&CAMP_GM)addToCampaign(c._id,directoryType,directoryType==='pc'&&!!options?.party);
+      if(options){
+        localStorage.removeItem(draftKey);
+        try{
+          const id=GCCActors.uid('actor',c._id);
+          if(options.folder){
+            const data=JSON.parse(localStorage.getItem(options.scope)||'null');
+            if(data?.folders?.some(f=>f.id===options.folder)){
+              data.places[id]=options.folder;localStorage.setItem(options.scope,JSON.stringify(data));
+            }
+          }
+          const event='gcc-created-'+draftKey;
+          localStorage.setItem(event,JSON.stringify({...options,id}));localStorage.removeItem(event);
+        }catch{toast('Character saved. Check folder placement in Actors.')}
+      }
       S=null;directoryType=null;
       history.replaceState(null,'',ADNDWhere.link('adnd-game.html',''));
       show('lobby');renderLobby();
@@ -321,7 +338,7 @@
   }
   function open() {
     if (!CG() || !E()) return;
-    S = fresh(); roll(); show('create'); draw();
+    S = fresh(); roll(); if(directoryType)S.name=draft()?.name||''; show('create'); draw();
   }
   document.addEventListener('DOMContentLoaded', wire); if (document.readyState !== 'loading') wire();
   let wired = false;
@@ -333,7 +350,16 @@
   }
   async function leave() {
     if (S && S.step > 0 && typeof GCCDialog !== 'undefined' && !(await GCCDialog.confirm('Leave character creation', 'This character has not been saved. Leave anyway?', { okText: 'Leave', danger: true }))) return;
+    if(directoryType&&draft())localStorage.removeItem(draftKey);
     directoryType=null; S = null; show('lobby'); renderLobby();
+  }
+  const draftKey=new URLSearchParams(location.search).get('draft');
+  function draft(){
+    if(!/^gcc-create-\d+-\d+-\d+-\d+$/.test(draftKey))return null;
+    const v=JSON.parse(localStorage.getItem(draftKey)||'null');
+    if(!v||Date.now()-v.at>86400000)return null;
+    const scope='gcc-directory:'+JSON.stringify([typeof GCCAuth==='undefined'?null:GCCAuth.getUser?.()?.uid||null,ADNDWhere.camp()]);
+    return v.scope===scope?v:null;
   }
   let directoryType=new URLSearchParams(location.search).get('createActor');
   G.ADNDCreate = { open };
