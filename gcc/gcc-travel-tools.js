@@ -8,7 +8,8 @@
   function card(){
     const c=window.GCC_ACTIVE_PC;
     if(!c)return null;
-    return {name:c.characterName,move:current()?.move??c._footPace,followers:c._travelFollowers||[]};
+    const ret=JSON.parse(localStorage.getItem('gcc-retinue-'+c._id)||'{}');
+    return {name:c.characterName,flight:ADNDRiding.flight(c,ret),move:current()?.move??c._footPace,followers:c._travelFollowers||[]};
   }
   function pace(){
     const local=card();
@@ -42,7 +43,7 @@
     }
     drawPartyReach();
   }
-  function controls(holder){
+  function controls(holder,departure){
     const pc=window.GCC_ACTIVE_PC;
     const title=holder.querySelector('b'),group=pace();
     if(!title||!group)return;
@@ -51,7 +52,36 @@
     row.style.cssText='color:#f3cb7a;line-height:1.4;overflow-wrap:anywhere';
     const names=[...new Set(group.who.filter(Boolean))].join(', ');
     row.textContent=group.move?'Party pace · '+group.move+'″'+(names&&(group.move<card().move||card().followers.some(f=>f.move===group.move))?' · Set by '+names:''):'Overloaded · '+names;
-    title.after(row);
+    const flying=!!subhexDest.flight;
+    const tabs=document.createElement('div');
+    tabs.style.cssText='display:flex;gap:5px';
+    for(const [mode,label] of [[false,'Ground'],[true,'Fly']]){
+      const btn=document.createElement('button');
+      btn.type='button';btn.textContent=label;btn.dataset.travelMode=mode?'fly':'ground';
+      btn.setAttribute('aria-pressed',String(mode===flying));
+      btn.style.cssText='flex:1;padding:6px;'+(mode===flying?'background:#e0b557;color:#211a12':'');
+      btn.onclick=()=>{subhexDest.flight=mode;drawSubhexDest();renderTravelPrompt()};
+      tabs.append(btn);
+    }
+    title.after(tabs);tabs.after(row);
+    if(flying){
+      const local=card().flight,rows=window.GHPartyHUD?.flightRows?.(local)||local;
+      const plan=ADNDRiding.estimate(rows,flightPoints(subhexDest),departure);
+      row.textContent=plan?'Party flight · '+plan.speed+'″ · '+Number((plan.speed/3).toFixed(2))+' mph':'Unable to fly';
+      const summary=document.createElement('div');
+      summary.style.cssText='display:grid;gap:7px;overflow-wrap:anywhere';
+      const line=(s,tag='div')=>{const el=document.createElement(tag);el.textContent=s;summary.append(el)};
+      for(const r of rows)line(r.name+' · '+(r.fly?r.fly+'″':r.reason),'small');
+      if(plan){
+        const days=Math.floor(plan.arrival/1440)-Math.floor(departure/1440);
+        line(plan.miles+' mi · '+spanText(plan.arrival-departure)+' · '+(days?'Day '+(days+1):'Today')+' '+GHTime.format(plan.arrival),'strong');
+        line(spanText(plan.minutes)+' flying · '+spanText(plan.rest)+' resting · '+plan.nights+' nights');
+        line('Assumes rested mounts and safe stops. Up to 9 hours of flight daily.','small');
+      }
+      line('Flight preview only. Switch to Ground to travel.','small');
+      row.after(summary);
+    }
+
     const riders=pc._travelRiders||[{name:pc.characterName,member:''}];
     const ret=JSON.parse(localStorage.getItem('gcc-retinue-'+pc._id)||'{}');
     const labels={};
@@ -70,7 +100,7 @@
       for(const m of choices){
         const beast=ret.mounts.find(b=>String(b.id)===m.id);
         const title=m.name+(labels[m.name]>1?' #'+(ret.mounts.indexOf(beast)+1):'');
-        const opt=new Option(title+' · '+(m.taken?'Ridden by '+m.taken:m.move?m.move+'″':'Overloaded'),m.id);
+        const opt=new Option(title+' · '+(m.taken?'Ridden by '+m.taken:m.move?(flying?(m.fly?m.fly+'″ flying':'Ground only'):m.move+'″'):'Overloaded'),m.id);
         opt.title=ADNDRiding.owner(pc,ret,beast)+' · '+(Math.round(m.total*10)/10)+'/'+m.limit+' lb';
         opt.disabled=!!m.taken||!m.move;sel.add(opt);
       }

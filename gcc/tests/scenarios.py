@@ -4492,3 +4492,43 @@ async def sheet_services(p):
         assert await pg.evaluate("!RET.mounts.length&&!lj(retKey(CUR)).mounts.length")
         return errs
     finally: await b.close()
+
+@scenario
+async def flight_preview(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        pg.set_default_timeout(8000)
+        await pg.evaluate("""()=>{
+          CUR.weight=130;
+          const ch={...CUR,_id:'ous',characterName:'Ousseawin',items:[],weapons:[]};
+          RET.members.push({id:'ous',kind:'henchman',name:'Ousseawin',classes:['fighter'],ch,hp:30,hpMax:30});
+          addMount('hippogriff');addMount('hippogriff');
+          RET.mounts[0].id='a';RET.mounts[1].id='b';RET.mounts[1].ownerId='ous';
+          saveRet();saveChar(CUR);
+          ADNDWhere.setWorld(CUR._id,54,49,'N4-96',null,'-158,68');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+        await pg.wait_for_function("GHTravel.card()?.followers?.length===3")
+        await pg.evaluate("""()=>{
+          const dest={Q:-156,R:60},rt=walkingRoute(partySub(),dest,[],partyMoveRate(),true);
+          clearSubhexDest();subhexDest={...dest,rt,via:[],preferRoads:true,continuous:true};drawSubhexDest();
+        }""")
+        await pg.click('[data-travel-mode=fly]')
+        txt=await pg.inner_text('#reach-card')
+        assert '12 mph' in txt and 'Ousseawin' in txt,txt
+        assert not await pg.locator('.rc-go,[data-follow-roads]').count()
+        assert await pg.evaluate("""()=>{
+          const {estimate,loadedFlight}=ADNDRiding;
+          const trip=n=>estimate(GHTravel.card().flight,[{Q:0,R:0},{Q:n,R:0}],480);
+          return trip(1).minutes===15&&trip(12).rest===0&&trip(20).arrival===840&&
+            trip(36).nights===0&&trip(37).nights===1&&loadedFlight(36,500,500,800)===36&&
+            loadedFlight(36,501,500,800)===18&&loadedFlight(36,801,500,800)===0;
+        }""")
+        await pg.select_option('[data-rider-id=ous]','')
+        assert 'Ousseawin · Choose a mount' in await pg.inner_text('#reach-card')
+        await pg.select_option('[data-rider-id=ous]','b')
+        await pg.click('[data-travel-mode=ground]')
+        assert await pg.is_checked('[data-follow-roads]') and await pg.is_enabled('.rc-go')
+        assert await pg.evaluate("!state.journey && partyMoveRate()===18")
+        return errs
+    finally: await b.close()

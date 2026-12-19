@@ -1002,6 +1002,14 @@ body.phud #phud-sheet.on { display:flex; }
     publishRide(local){
       if(partyId&&pc&&local)P().setCard(campId,partyId,charId,local).catch(()=>H.toast('Could not sync your pace.'));
     },
+    flightRows(local){
+      if(!party)return local;
+      return local.concat(party.roster.filter(id=>String(id)!==String(charId)).flatMap(id=>{
+        const c=cards[id];
+        if(c?.status==='dead')return [];
+        return c?.flight?.length?c.flight:[{name:c?.name||'Party member',fly:0,reason:'Flight details unavailable'}];
+      }));
+    },
     travelLimit(move,local){
       if(!party)return null;
       const mine=local||{...cards[charId],move};

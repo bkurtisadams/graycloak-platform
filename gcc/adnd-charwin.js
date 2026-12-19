@@ -324,7 +324,7 @@ function mountSheet(c,H){
     '<div class="cw-g4">'+cwBox('HIT POINTS',(+m.hp||0)+' / '+(+m.hpMax||0),hd?hd.n+(hd.plus?'+'+hd.plus:'')+' HD':'')+
     cwBox('ARMOUR CLASS',B?.ac??'—',ESC(B?.size||''))+
     cwBox('GROUND',ground?speed(ground):B?'0″':'—',status)+
-    cwBox(B?.fly?'FLIGHT':'BASE MOVE',speed((B?.fly||B?.move)/10),B?.fly?'Ground routes only':'Unloaded')+'</div>'+
+    cwBox(B?.fly?'FLIGHT':'BASE MOVE',speed(B?.fly?(unavailable?0:ADNDRiding.loadedFlight(B.fly/10,total,easy,limit)):move),B?.fly?'At current load':'Unloaded')+'</div>'+
     '<div class="mount-columns"><div><div class="cat">LOAD</div>'+
     stat('Cargo',weight(cargo))+stat('Rider',ride?weight(ride.rider)+(ride.estimated?' (estimated)':''):'—')+
     stat('Rider’s gear',ride?weight(ride.gear):'—')+

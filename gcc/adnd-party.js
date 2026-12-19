@@ -293,7 +293,7 @@ const ADNDParty = (function(){
 
   // ── writes ──
   function cardData(card, uid){
-    const keep = ['name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'followers', 'status', 'player', 'ready', 'wait', 'seen', 'sheet'];
+    const keep = ['name', 'race', 'cls', 'level', 'hp', 'hpMax', 'ac', 'move', 'flight', 'followers', 'status', 'player', 'ready', 'wait', 'seen', 'sheet'];
     const out = { uid };
     keep.forEach(k => { if (card && card[k] !== undefined) out[k] = card[k]; });
     return out;

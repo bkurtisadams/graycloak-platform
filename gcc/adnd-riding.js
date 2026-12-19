@@ -1,4 +1,4 @@
-// Ground travel only. The scene's tactical movement remains on foot.
+// Ground travel and aerial estimates. The scene's tactical movement remains on foot.
 window.ADNDRiding=(()=>{
   const key=(id,member)=>ADNDWhere.scoped(member?'gcc-ride-member-'+encodeURIComponent(member):'gcc-ride',id);
   const read=(id,member)=>localStorage.getItem(key(id,member))||'';
@@ -43,7 +43,8 @@ window.ADNDRiding=(()=>{
       const cargo=items.filter(r=>String(r.away?.hold)===String(m.id)&&!r.in).reduce((a,r)=>a+weight(r),0);
       const total=rider+gear+cargo,base=Number(ADNDBestiary.get(beasts[m.type])?.move)/10;
       const move=total>d.maxLoad?0:Math.floor(base*(total>d.carry ? .5 : 1));
-      return {id:String(m.id),name:m.name||d.name,move,total,limit:d.maxLoad,rider,gear,cargo,taken:taken.get(String(m.id)),estimated:!parseFloat(who.weight)};
+      const baseFly=(ADNDBestiary.get(beasts[m.type])?.fly||0)/10;
+      return {id:String(m.id),name:m.name||d.name,baseFly,easy:d.carry,fly:loadedFlight(baseFly,total,d.carry,d.maxLoad),move,total,limit:d.maxLoad,rider,gear,cargo,taken:taken.get(String(m.id)),estimated:!parseFloat(who.weight)};
     });
   }
   // Missing choice is distinct from an explicit dismount (empty string).
@@ -72,5 +73,52 @@ window.ADNDRiding=(()=>{
     }
     return blocked.length?{move:0,who:blocked}:ADNDParty.pace(cards);
   }
-  return {defaultRide,owner,mounts,read,write,selected,available,pace};
+  function flight(pc,ret){
+    const rows=[],used=new Set();
+    const add=(name,fly,reason)=>rows.push({name:name||'Traveller',fly:fly||0,reason:reason||''});
+    function rider(name,member,load){
+      const m=selected(pc,ret,member,load);
+      if(m)used.add(m.id);
+      add(name,m?.fly,!m?'Choose a mount':!m.move?'Overloaded':!m.fly?m.name+' cannot fly':'');
+    }
+    rider(pc.characterName,'',pc._load);
+    for(const m of ret.members||[]){
+      if(m.dead||m.away||m.leftBehind)continue;
+      const r=pc._travelRiders?.find(x=>x.member===String(m.id));
+      if(r&&available(m))rider(r.name,r.member,r.load);
+      else add(m.name,0,'Needs a flying mount');
+    }
+    // Unridden animals must be able to accompany the party under their own power.
+    for(const m of ret.mounts||[]){
+      if(used.has(String(m.id))||m.dead||m.away||m.leftBehind)continue;
+      const option=mounts(pc,ret).find(x=>x.id===String(m.id));
+      const fly=option?loadedFlight(option.baseFly,option.cargo,option.easy,option.limit):0;
+      add(m.name,fly,fly?'':'Cannot accompany flight');
+    }
+    return rows;
+  }
+  function loadedFlight(speed,weight,easy,limit){
+    return weight>limit?0:Math.floor(speed*(weight>easy?.5:1));
+  }
+  function estimate(rows,points,departure){
+    const speed=rows.length?Math.min(...rows.map(r=>r.fly)):0;
+    if(!(speed>0))return null;
+    const miles=points.slice(1).reduce((sum,p,i)=>sum+3*GCCSubhexTravel.dist(points[i],p),0);
+    const minutes=Math.ceil(miles*180/speed);
+    // Assume rested mounts, 8 AM starts after camping and a hard 8 PM halt.
+    let clock=departure,left=minutes,rest=0,nights=0,day=0;
+    while(left>0){
+      const time=clock%1440;
+      if(time<480){clock+=480-time;continue}
+      if(time>=1200||day>=540){
+        clock+=1440-time+480;nights++;day=0;continue;
+      }
+      const leg=Math.min(left,180,1200-time);
+      clock+=leg;day+=leg;left-=leg;
+      if(left&&leg===180&&day<540&&time+leg+60<1200){clock+=60;rest+=60}
+      else if(left&&time+leg+60>=1200)day=540;
+    }
+    return {miles,speed,minutes,rest,nights,arrival:clock};
+  }
+  return {flight,loadedFlight,estimate,defaultRide,owner,mounts,read,write,selected,available,pace};
 })();

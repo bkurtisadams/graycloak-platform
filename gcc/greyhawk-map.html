@@ -1025,7 +1025,7 @@
 <script src="adnd-where.js?v=1900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-riding.js?v=190903"></script>
+<script src="adnd-riding.js?v=191700"></script>
 <script src="gcc-geography.js?v=1884"></script>
 <script src="gcc-map-layers.js?v=1884"></script>
 <script src="gcc-regions.js?v=346b9589"></script>
@@ -3112,7 +3112,7 @@ function openHexDest(col, row){
   return true;
 }
 function shareWalk(sd){
-  if (!sd.share) return;
+  if (!sd.share||sd.flight) return;
   const {Q,R,via,preferRoads,continuous,rt}=sd, o=GCCSubhexData.ownerOf(Q,R);
   const forecast=marchPlan(rt);
   sd.share({to:o.col+','+o.row,toName:subDestName(Q,R,rt.cells.at(-1).t),
@@ -3162,7 +3162,7 @@ function openDestAt(cx, cy, more, exact){
       }
       return true;
     }
-    clearSubhexDest(); subhexDest = { Q: c.Q, R: c.R, rt, via, preferRoads, continuous,share:extend?.share }; drawSubhexDest(); shareWalk(subhexDest); return true;
+    clearSubhexDest(); subhexDest = { Q: c.Q, R: c.R, rt, via, preferRoads, continuous,flight:!!extend?.flight,share:extend?.share }; drawSubhexDest(); shareWalk(subhexDest); return true;
   };
   if(exact && T && p && SD) return walk(exact,SD.ownerOf(exact.Q,exact.R));
   if (subhexShown && T && p && SD){
@@ -3284,6 +3284,7 @@ function renderHexCard(card){
   };
   card.querySelector('.rc-hex').onclick = () => { clearSubhexDest(); onHexClick(col, row); };
 }
+function flightPoints(sd){return [sd.rt.cells[0],...(sd.via||[]),sd]}
 function drawSubhexDest(){
   const old = document.getElementById('party-dest'); if (old) old.remove();
   const card = document.getElementById('reach-card');
@@ -3294,7 +3295,7 @@ function drawSubhexDest(){
   const preview=sd&&!sd.travelling?marchPlan(sd.rt):null;
   if (sd && SD && svg){
     const rt = sd.rt, ns = 'http://www.w3.org/2000/svg', k = 1 / Math.max(.5, state.zoom), R = SD.SUB_R;
-    const pts = rt.cells.map(c => { const q = SD.subhexSvgCenter(c.Q, c.R); return mapToStage(q.x, q.y); });
+    const pts = (sd.flight?flightPoints(sd):rt.cells).map(c => { const q = SD.subhexSvgCenter(c.Q, c.R); return mapToStage(q.x, q.y); });
     const d = pts.map((q, i) => (i ? 'L' : 'M') + q.x.toFixed(2) + ' ' + q.y.toFixed(2)).join('');
     const g = document.createElementNS(ns, 'g'); g.id = 'party-dest'; g.style.pointerEvents = 'none';
     const mk = (attrs) => { const e = document.createElementNS(ns, 'path'); for (const a in attrs) e.setAttribute(a, attrs[a]); g.appendChild(e); };
@@ -3304,7 +3305,7 @@ function drawSubhexDest(){
       const travelled=pts.slice(0,live.i+1).map((q,i)=>(i?'L':'M')+q.x+' '+q.y).join('');
       mk({d:travelled,fill:'none',stroke:'#24604b','stroke-width':3*k,'stroke-linecap':'round'});
     }
-    for (const x of rt.crossings || []){
+    for (const x of sd.flight?[]:rt.crossings || []){
       const q=pts[x.i], c=rt.cells[x.i];
       if (!q || subhexFogged(c.Q,c.R)) continue;
       mk({d:subhexHexD(q.x,q.y,6*k),fill:'#ffb952',stroke:'#683914','stroke-width':1.5*k});
@@ -3314,7 +3315,7 @@ function drawSubhexDest(){
     const e = pts[pts.length - 1];
     mk({ d: subhexHexD(e.x, e.y, R), fill: '#b3261e', 'fill-opacity': '.16', stroke: '#b3261e', 'stroke-width': (2.4 * k).toFixed(3), 'stroke-linejoin': 'round' });
     // A camp mark where each night falls on the way.
-    if (rt.T && rt.T.length === pts.length){
+    if (!sd.flight && rt.T && rt.T.length === pts.length){
       for (const i of preview?.camps||live?.camps||[]){
         if (i < 0 || i >= pts.length - 1) continue;
         const q = {x:pts[i].x,y:pts[i].y-13*k}, a = 6 * k;
@@ -3356,8 +3357,14 @@ function drawSubhexDest(){
     + (stops ? '<button type="button" class="rc-back">Back one stop</button>' : '')
     + `<button type="button" class="rc-go" ${canLead?'':'disabled'}>${canLead?(facts?'Travel Here':'Begin Journey'):'Waiting for party leader'}</button><button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
+  if(subhexDest.flight&&canLead){
+    const title=card.querySelector('b');
+    card.replaceChildren(card.querySelector('.rc-x'),title);
+    GHTravel.controls(card,plan.departure);
+    card.style.display='flex';placeSubhexCard();return;
+  }
   nearbySites(card,subhexDest);
-  if(canLead)window.GHTravel?.controls(card);
+  if(canLead)window.GHTravel?.controls(card,plan.departure);
   const rules=card.querySelector('[data-dmg-clock]');
   if(rules)rules.onchange=()=>localStorage.setItem(clockConfig().key+'-rules',rules.checked?'dmg':'osric');
   card.querySelector('[data-follow-roads]').onchange=e=>{
@@ -6247,6 +6254,7 @@ function marchOn(){
   return startSubJourney(g.Q, g.R, {});
 }
 function startSubJourney(Q, R, o){
+  if(subhexDest?.flight)return false;
   o = o || {};
   if (state.journey && (state.journey.status === 'active' || state.journey.status === 'paused')){ showToast('The party is already on the road.'); return false; }
   const T = subhexTravel(), SD = window.GCCSubhexData, p = partySub();
@@ -6362,6 +6370,7 @@ function travelPrompt(){
   if(sd?.rt&&!sd.travelling){
     const p=marchPlan(sd.rt),btn=document.querySelector('#reach-card .rc-go');
     const title=subDestName(sd.Q,sd.R,sd.rt.cells.at(-1).t);
+    if(sd.flight)return {title,detail:'Flight preview',label:'Ground',go:()=>{sd.flight=false;drawSubhexDest();renderTravelPrompt()}};
     return {title,detail:sd.rt.miles+' mi · '+p.eta+' · '+mode,label:'Begin Journey',locked:!btn||btn.disabled||!!(team&&!team.leader),go:()=>btn.click()};
   }
   const goal=partyGoal();
@@ -8423,8 +8432,8 @@ window.addEventListener('load',init);
 })();
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-party.js?v=1894"></script>
-<script src="adnd-party-hud.js?v=190702"></script>
+<script src="adnd-party.js?v=191700"></script>
+<script src="adnd-party-hud.js?v=191700"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-company-panel.js?v=190700"></script>
@@ -8588,8 +8597,8 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-henchmen.js?v=190703"></script>
 <script src="adnd-relationships.js?v=191600"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="gcc-travel-tools.js?v=190903"></script>
-<script src="adnd-sheet-runtime.js?v=191600"></script>
+<script src="gcc-travel-tools.js?v=191700"></script>
+<script src="adnd-sheet-runtime.js?v=191700"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=190900">
 <script src="adnd-compendium.js?v=190800"></script>
