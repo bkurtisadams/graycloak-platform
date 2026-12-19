@@ -135,7 +135,7 @@ window.GHTravelBackup=(()=>{
   function display(text){
     status=text;
     const el=document.getElementById('travel-sync');
-    if(el){el.textContent=text;el.title=text}
+    if(el){el.textContent=text;el.title=text;el.classList.toggle("sync-alert",/failed|denied|review|keep tab open/i.test(text))}
   }
   function problem(e){
     console.warn('[Travel checkpoint]',e.code||e.name,e.message);

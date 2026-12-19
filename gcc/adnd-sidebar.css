@@ -168,3 +168,45 @@ body #travel-panel.gcc-layout{right:0;bottom:0;height:auto!important;border-radi
  #world .frame{width:38%}
  #world .scene-strip>button,.scene-zoom button{font-size:11px;padding:0 4px}
 }
+
+/* One uninterrupted sidebar. Its width remains controlled by the existing grip. */
+#world.on{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto}
+#world .w-body{display:contents}
+#world .scene-strip{grid-column:1/-1;grid-row:1}
+#world #vp{grid-column:1;grid-row:2;min-width:0;min-height:0}
+#world .side{grid-column:2;grid-row:2/4}
+#world #abar{grid-column:1;grid-row:3;min-width:0;height:auto;min-height:74px;padding:9px 5px;flex-wrap:wrap;gap:5px}
+#world #abar .wield{position:static;height:55px;width:clamp(156px,16vw,270px)}
+#world #abar .wpick{bottom:100%}
+#world #abar .wide{padding:0 10px;white-space:normal}
+.side #travel-dock{order:-1}
+.side>.here{flex:none;max-height:22vh;overflow:auto;font-size:13px;padding:6px 11px;border-top:1px solid #493822;line-height:1.45}
+.side #party-summary{font:600 14px Alegreya,serif;background:transparent;color:#f4d698;border:none;cursor:pointer;padding:2px;text-align:left}
+#party-summary::after{content:'  ▴';color:#ccaa71}
+#party-options{width:min(345px,94vw);right:6px;padding:6px}
+#march-body{padding:4px 10px 10px;font-size:14px;color:#dfcba7}
+#world #march-body button.fmem{display:flex;align-items:center;justify-content:center;padding:2px;flex-direction:column}
+body.scene-play #gcc-bar:not(.game-open),body.scene-play #gcc-version-badge{display:none!important}
+#topbar #map-game[hidden]{display:none!important}
+body.scene-play #gcc-bar.game-open{position:fixed;top:46px;left:0;right:0;z-index:1400}
+body.scene-play #travel-sync.sync-alert{display:block!important;position:fixed;top:55px;left:50%;transform:translateX(-50%);max-width:75vw!important;padding:8px 14px;background:#4c2418;border:1px solid #e4a464;border-radius:5px;z-index:160}
+body.scene-play #travel-panel.gcc-layout{top:46px!important}
+body.scene-play.phud #travel-panel.gcc-layout{top:52px!important}
+body.phud:has(#travel-panel) #phud-right{display:none}
+body.phud:has(#travel-panel) #phud-right.march-open{display:flex;bottom:auto;height:auto;max-height:72vh;overflow:auto;z-index:130;box-shadow:0 8px 24px #0009}
+@media(max-width:1100px){
+ #world #abar .slot{width:51px;font-size:11px}
+ #world #abar .wide{font-size:11px;letter-spacing:0}
+}
+@media(max-width:720px){
+ #world .side:not(.mini){position:absolute;right:0;inset-block:0;z-index:10}
+ #world #abar .slot{height:42px;width:43px}
+ #world #abar .wield,#world #abar .wide{height:42px}
+ #world #abar{gap:3px}
+}
+body.scene-play #travel-sync:not(.sync-alert){display:none!important}
+body.scene-play #map-clock{font-size:13px;color:#efdbb4;white-space:nowrap}
+@media(min-width:961px){#world .scene-strip{height:46px}}
+body.scene-play.phud #gcc-bar.game-open{top:52px}
+#world .scene-strip #party-options button[data-open]{width:100%}
+#world .side #party-summary{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

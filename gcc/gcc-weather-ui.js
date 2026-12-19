@@ -120,8 +120,9 @@
     };
     const night=at%1440<minute(m.sunrise)||at%1440>=minute(m.sunset);
     const line=(night&&t==='Clear'?'☾':sign(t))+' '+t+' · '+(w.fixed==null?'~':'')+temp+'°F';
-    sky.replaceChildren(...[when,line,wind+' · Visibility '+vision,effect].filter(Boolean).map((v,i)=>{
-      const el=document.createElement(i===1?'b':'small');el.textContent=v;return el;
+    if(map&&document.getElementById('map-clock'))document.getElementById('map-clock').textContent=when;
+    sky.replaceChildren(...[map?when:null,line,wind+' · Visibility '+vision,effect].filter(Boolean).map((v,i)=>{
+      const el=document.createElement(v===line?'b':'small');el.textContent=v;return el;
     }));
     sky.hidden=false;stamp=key;
     const change=[t,w.radius,rate(w,false),rate(w,true),w.wind.speed>=40].join('/');

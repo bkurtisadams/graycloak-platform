@@ -350,11 +350,16 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;font-size:12px;color:var(--tx2);line-height:1.35"><span>AC <b style="color:#f4ead2" id="w-ac"></b></span><span><b style="color:#f4ead2" id="w-gp"></b> gp</span></div>
     </div>
-    <button data-open="party" title="Party (P)">Party</button>
+    <button id="scene-party" aria-expanded="false" aria-controls="party-options">Party ▾</button>
+    <div class="menu" id="party-options">
+      <button data-open="party">Manage multiplayer party <span class="k">P</span></button>
+      <button data-open="henchmen">Henchmen <span class="k">K</span></button>
+      <div id="march-body"></div>
+    </div>
     <button id="w-menu-btn" aria-label="Game menu" aria-expanded="false" aria-controls="w-menu">Game ▾</button>
     <div class="menu" id="w-menu">
       <button class="btn" data-open="inv">Gear <span class="k">I</span></button>
-      <button class="btn" data-open="henchmen">Henchmen <span class="k">K</span></button>
+
       <button class="btn" data-open="spells">Spells <span class="k">B</span></button>
       <button class="btn" data-open="journal">Journal <span class="k">J</span></button>
       <button data-menu="lobby">Return to character select</button>
@@ -1242,6 +1247,7 @@ async function loadScene(sc,lv){
   found=lj(foundKey())||{};
   IMG=await loadImg(S.image);
   mapCap();
+  $('hint').textContent=walkHint();
   buildRegions();EXPL=lj(explKey())||{};
   await loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
 }
@@ -1646,8 +1652,8 @@ function ptyRender(){
   const SM='style="font-size:12px;color:var(--tx3)"',LK='style="color:var(--gold);cursor:pointer;text-decoration:underline"';
   if(!PTY.pid){
     const i=PTY.inv[0];
-    el.innerHTML='<span class="sc" '+SM+'>PARTY</span><br>'+(i?ESC(i.name||'A party')+' invites you. <span '+LK+' data-pty="join" data-v="'+ESC(i.partyId)+'">Join</span> · <span '+LK+' data-pty="decline" data-v="'+ESC(i.partyId)+'">Decline</span>'
-      :'<span style="color:var(--tx4)">You travel alone.</span> <span '+LK+' data-pty="form">Form a party</span>');
+    el.innerHTML='<span class="sc" '+SM+'>OTHER PLAYERS</span> · '+(i?ESC(i.name||'A party')+' invites you. <span '+LK+' data-pty="join" data-v="'+ESC(i.partyId)+'">Join</span> · <span '+LK+' data-pty="decline" data-v="'+ESC(i.partyId)+'">Decline</span>'
+      :'<span style="color:var(--tx4)">No other players joined.</span> <span '+LK+' data-pty="form">Form a party</span>');
   } else if(PTY.party){
     const r=ADNDMembership.travellers(PTY.party),me=String(CUR._id);
     el.innerHTML='<span class="sc" '+SM+'>YOUR PARTY · '+r.length+'</span> <span '+SM+'>'+CROWN_SVG+' '+ESC(ptyAmLeader()?'You lead':ptyLeaderName()+' leads')+'</span>'+
@@ -1664,7 +1670,7 @@ async function ptyWin(){
   if(!PTY.camp){winShell('Party','','<div class="empty" id="pty-win">This character is not on a campaign roster. Add it on the campaign page to play with others.</div>','<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Close</button></div>','',420);bindClose();return;}
   const B='class="btn"';let body='<div id="pty-win"></div>',sub='',foot='';
   if(!PTY.pid){
-    sub='You travel alone';
+    sub='No other players joined';
     body+=PTY.inv.length?PTY.inv.map(i=>'<div class="row" style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="flex:1">'+ESC(i.name||'A party')+' invites you.</span><button '+B+' data-pty="join" data-v="'+ESC(i.partyId)+'">Join</button><button '+B+' data-pty="decline" data-v="'+ESC(i.partyId)+'">Decline</button></div>').join(''):'<div class="empty" style="margin-bottom:8px">No invitations.</div>';
     body+='<div style="font-size:13px;color:var(--tx3);line-height:1.4">Form a party here and lead it: invite other players\' characters, and set off together from the world map. Your henchmen and hirelings come with you.</div>';
     foot='<div class="win-f"><button '+B+' data-pty="form">Form a party</button><button '+B+' style="margin-left:auto" data-close>Close</button></div>';
@@ -1745,10 +1751,15 @@ function hud(){
   if($('ct-body'))window.GCCSidebar?.tracker(false);
   $('here').classList.remove('popped','combat-list');
   $('here').style.left=$('here').style.top='';
-  $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span data-selid="pc" class="hsel'+(SELID==='pc'&&party().length?' on':'')+'"><span style="color:var(--gold)">●</span> You</span>'+(TGTID==='pc'?' <span class="htag">target</span>':'')+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?formHtml():'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
+  const companions=party().filter(m=>!m.dead&&walks(m));
+  const names=[firstName(),...companions.map(m=>aFirst(m))].join(' · ');
+  $('here').innerHTML='<button id="party-summary" title="Party and marching order">'+ESC(names)+'</button>'+
+    (pl?.npc?' · '+ESC(pl.npc):'')+famLine();
+  $('party-summary').onclick=()=>sceneMenu('party-options');
+  $('march-body').innerHTML=party().length?formHtml():'No companions in formation.';
   {const b=$('bline');if(b)b.onchange=()=>setLine(b.checked);}
   formBind();
-  $('here').querySelectorAll('[data-selid]').forEach(el=>{el.onclick=()=>setSel(el.dataset.selid);el.ondblclick=()=>sheetFor(el.dataset.selid);el.oncontextmenu=e=>{e.preventDefault();setTgt(TGTID===el.dataset.selid?null:el.dataset.selid);};});
+  $('march-body').querySelectorAll('[data-selid]').forEach(el=>{el.onclick=()=>setSel(el.dataset.selid);el.ondblclick=()=>sheetFor(el.dataset.selid);el.oncontextmenu=e=>{e.preventDefault();setTgt(TGTID===el.dataset.selid?null:el.dataset.selid);};});
   selBar();
 }
 
@@ -1923,7 +1934,7 @@ document.addEventListener('keydown',e=>{
   if(!$('world').classList.contains('on')||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
   const k=e.key.toLowerCase();
   if(k==='escape'&&CB&&!CB.aim&&!GUARD_PICK&&!TGT_PICK&&!SCOUT_PICK&&!gmTeleport&&CB.target&&!win.classList.contains('on')&&(CB.phase==='pc'||CB.phase==='hench'||CB.phase==='declare')){if(clearMark())return;}
-  if(k==='escape'){if(GUARD_PICK){GUARD_PICK=null;selBar();return;}if(TGT_PICK){TGT_PICK=false;selBar();return;}if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
+  if(k==='escape'){if(GUARD_PICK){GUARD_PICK=null;selBar();return;}if(TGT_PICK){TGT_PICK=false;selBar();return;}if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent=walkHint();}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
   if(CB){if(k===' '){e.preventDefault();if(CB.phase==='declare'){if(!CB.aim)declDone();return;}const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
@@ -3760,7 +3771,7 @@ function swapBar(on){
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
   else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':SC==='dungeon'?'Climb out':SC==='road'?'Leave this place':SC==='abbey'?'Leave the abbey':'Leave the moathouse';$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
     $('leave-btn').textContent=SC==='road'?'Continue the journey':SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
-    $('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}
+    $('hint').textContent=walkHint();}
   renderWield();barState();
 }
 // What the Attack button will do for whoever is acting, against the marked foe, and what the roll needs.
@@ -5518,7 +5529,7 @@ win.addEventListener('mousedown',e=>{if(win.classList.contains('actor-frame'))re
   const mv=ev=>{win.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';win.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px';};const up=()=>{window.removeEventListener('mousemove',mv);window.removeEventListener('mouseup',up);};
   window.addEventListener('mousemove',mv);window.addEventListener('mouseup',up);});
 function sceneMenu(which){
-  for(const [id,trigger] of [['scene-options','scene-view'],['w-menu','w-menu-btn']]){
+  for(const [id,trigger] of [['party-options','scene-party'],['scene-options','scene-view'],['w-menu','w-menu-btn']]){
     const el=$(id),on=id===which&&!el.classList.contains('on');
     el.classList.toggle('on',on);
     $(trigger).setAttribute('aria-expanded',String(on));
@@ -5532,12 +5543,13 @@ document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{sceneMenu();i
 document.querySelector('#world .frame').onkeydown=e=>{
   if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();e.currentTarget.click()}
 };
+$('scene-party').onclick=()=>sceneMenu('party-options');
 $('w-menu-btn').onclick=()=>sceneMenu('w-menu');
 $('scene-view').onclick=()=>sceneMenu('scene-options');
 $('scene-centre').onclick=()=>{sceneMenu();follow=true;draw()};
 $('scene-grid').onclick=()=>{sceneMenu();setGrid(!gridOn)};
 document.addEventListener('pointerdown',e=>{
-  if(document.querySelector('#world .topbar .menu.on')&&!e.target.closest('#scene-view,#w-menu-btn,#scene-options,#w-menu'))sceneMenu();
+  if(document.querySelector('#world .topbar .menu.on')&&!e.target.closest('#scene-party,#party-options,#scene-view,#w-menu-btn,#scene-options,#w-menu'))sceneMenu();
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&document.querySelector('#world .topbar .menu.on')){
@@ -6272,16 +6284,20 @@ function famRangeCheck(){const F=CUR&&CUR.familiar;if(!F)return;const inR=famInR
   if(inR&&F.away){F.away=false;CUR.hpMax=(+CUR.hpMax||0)+F.hpMax;CUR.hpCurrent=curHp()+F.hpMax;saveChar(CUR);logl('Your '+F.kind+' is back within 120 ft: +'+F.hpMax+' hit points.');hud();}
   else if(!inR&&!F.away){F.away=true;CUR.hpMax=Math.max(1,(+CUR.hpMax||0)-F.hpMax);CUR.hpCurrent=Math.min(curHp()-F.hpMax,CUR.hpMax);saveChar(CUR);logl('Your '+F.kind+' is more than 120 ft away: −'+F.hpMax+' hit points until it returns.');hud();}}
 const famFlies=k=>/owl|hawk|raven|pseudodragon|imp/.test(k);
-const SCOUT_HINT='Click the ground to walk · click a building or door · right-drag to look around';
+function walkHint(){
+  if(SC==='road')return 'Click the ground to walk · scroll to zoom · right-drag to look around';
+  return SCENES[SC]?.settlement?'Click the ground to walk · click a building to visit · right-drag to look around':
+    'Click the floor to walk · click a door to open it · right-drag to look around';
+}
 function scoutToggle(){
   const F=CUR&&CUR.familiar;if(!F){toast('You have no familiar.');return;}
   if(SCOUT){if(SCOUT.leg==='out'){scoutTurnBack('You call it back.');}else toast('Your '+F.kind+' is already on its way back.');return;}
   if(CB){toast('Not in a fight.');return;}
-  if(SCOUT_PICK){SCOUT_PICK=false;$('hint').textContent=SCOUT_HINT;famBtn();return;}
+  if(SCOUT_PICK){SCOUT_PICK=false;$('hint').textContent=walkHint();famBtn();return;}
   SCOUT_PICK=true;$('hint').textContent='Click where to send your '+F.kind+' — it goes, looks and listens, and comes back to tell you · Esc cancels';famBtn();
 }
 function scoutSend(tx,ty){
-  const F=CUR.familiar;SCOUT_PICK=false;$('hint').textContent=SCOUT_HINT;
+  const F=CUR.familiar;SCOUT_PICK=false;$('hint').textContent=walkHint();
   const sx=ci(tok.x),sy=ci(tok.y),gx=ci(tx),gy=ci(ty);
   if(gx<0||gy<0||gx>=NC||gy>=NR){famBtn();return;}
   const fc=foeCells(),p=findPath(sx,sy,gx,gy,false,(x,y)=>fc.has(x+','+y));
@@ -6331,7 +6347,7 @@ function scoutDanger(){const T=SCOUT,F=CUR.familiar;
 function scoutArrive(){const T=SCOUT,F=CUR.familiar;if(!T)return;cancelAnimationFrame(T.raf);SCOUT=null;famRangeCheck();famBtn();
   if(F)scoutReport(T,F);hud();draw();}
 // recall at once (a new scene, its death, the GM): it reports what it has
-function scoutRecall(quiet){if(SCOUT_PICK){SCOUT_PICK=false;if($('hint'))$('hint').textContent=SCOUT_HINT;}
+function scoutRecall(quiet){if(SCOUT_PICK){SCOUT_PICK=false;if($('hint'))$('hint').textContent=walkHint();}
   const T=SCOUT,F=CUR&&CUR.familiar;if(!T)return;cancelAnimationFrame(T.raf);SCOUT=null;famRangeCheck();famBtn();
   if(!quiet&&F)scoutReport(T,F);draw();}
 const COUNTW=n=>n===1?'a':n===2?'two':n===3?'three':n<=6?'several':'many';
@@ -6456,6 +6472,7 @@ function trackerPane(){
   return $('ct-body');
 }
 function trackerHud(){
+  $('march-body').textContent='Marching order is locked during combat.';
   numberFoes();
   const body=trackerPane(),dec=CB.phase==='declare',sur=CB.inSurprise;
   const currentStep=dec||sur?null:CB.order?.[CB.oi];
@@ -6664,7 +6681,7 @@ function formHtml(){
   return h;
 }
 function formBind(){
-  const H=$('here');
+  const H=$('march-body');
   H.querySelectorAll('[data-fid]').forEach(el=>{el.ondragstart=e=>{e.dataTransfer.setData('text/plain',el.dataset.fid);e.dataTransfer.effectAllowed='move';};});
   H.querySelectorAll('[data-cell]').forEach(z=>{z.ondragover=e=>{e.preventDefault();z.classList.add('over');};z.ondragleave=()=>z.classList.remove('over');
     z.ondrop=e=>{e.preventDefault();z.classList.remove('over');if(CB)return;const id=e.dataTransfer.getData('text/plain'),[r,f]=z.dataset.cell.split(',').map(Number);if(id)formMove(id,r,f);};});
@@ -6952,7 +6969,7 @@ function gmWin(tab){
 }
 function gmHeal(){CUR.hpCurrent=+CUR.hpMax||1;CUR.recoverUntil=null;CUR.restStreak=0;saveChar(CUR);gmLog('healed you fully.');hud();draw();}
 function gmTeleportTo(x,y){
-  gmTeleport=false;$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';
+  gmTeleport=false;$('hint').textContent=walkHint();
   const cx=ci(x),cy=ci(y);if(cx<0||cy<0||cx>=NC||cy>=NR){toast('That is off the map.');return;}
   cancelAnimationFrame(walking);path=[];tok.x=cc(cx);tok.y=cc(cy);visCache=null;lastBldg=bldgAt(tok.x,tok.y);stairHold=!!stairAt(tok.x,tok.y);follow=true;placeParty();savePos();hud();draw();gmLog('teleported.');
 }
@@ -7032,7 +7049,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-traps.js?v=abd9ba1d"></script>
 <script src="adnd-sheet-runtime.js?v=192801"></script>
 <script src="adnd-windows.js?v=194100"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=194000">
+<link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
@@ -7043,11 +7060,11 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194100"></script>
+<script src="adnd-travel-panel.js?v=194200"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
-<script src="gcc-weather-ui.js?v=1905"></script>
+<script src="gcc-weather-ui.js?v=194200"></script>
 </body>
 </html>

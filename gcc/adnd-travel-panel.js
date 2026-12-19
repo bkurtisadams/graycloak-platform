@@ -260,6 +260,7 @@
   const weatherStyle=document.createElement('style');
   weatherStyle.textContent='#gh-sky{display:none!important}';
   function showWeather(on){
+    if(map&&byId('map-clock'))byId('map-clock').hidden=on;
     if(on)return weatherStyle.remove();
     byId('gh-forecast')?.querySelector('button')?.click();
     document.head.append(weatherStyle);
@@ -279,6 +280,7 @@
       check('gh-continuous','Keep marching until interrupted')+
       '<section>Sidebar layout</section>'+cmd('dock-all','Dock all tabs')+
       cmd('reset-layout','Reset sidebar and pop-out positions')+
+      '<section>System · v1.942.00</section><small>'+ESC(window.GCC_VERSION||'Greyhawk')+'</small>'+
       '<section>Data &amp; recovery</section>'+cmd('storage','Storage &amp; Sync')+backup+
       (gm?'<section>Game master</section>'+cmd('gm','GM tools')+
         (map?cmd('preview','Preview map knowledge'):''):'');

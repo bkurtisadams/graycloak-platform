@@ -190,6 +190,7 @@ body.phud #phud-sheet.on { display:flex; }
         <button type="button" class="phud-btn" data-k="p">Party <span class="k">P</span></button>
         <button type="button" class="phud-btn on" data-k="m">Map <span class="k">M</span></button>
         <button type="button" class="phud-btn" data-k="j">Journal <span class="k">J</span></button>
+        <button type="button" class="phud-btn" id="march-toggle" aria-controls="phud-right" aria-expanded="false">March ▾</button>
         <button type="button" class="phud-btn" id="phud-menu-btn" aria-label="Game menu">≡</button>
       </div></div>`);
     add(`<div id="phud-menu" role="menu">
@@ -197,6 +198,7 @@ body.phud #phud-sheet.on { display:flex; }
       <button type="button" data-m="sheet">Character sheet</button>
       <button type="button" data-m="leave">Leave the party</button>
       <button type="button" data-m="gm">GM map tools</button>
+      <button type="button" data-m="account">Account and tools</button>
       <button type="button" data-m="corner">Campaign Corner</button></div>`);
     add(`<div id="phud-left"><button type="button" id="phud-unit" aria-label="Open your character sheet"></button><div id="phud-frames"></div></div>`);
     add(`<div id="phud-plan"></div>`);
@@ -217,6 +219,13 @@ body.phud #phud-sheet.on { display:flex; }
 
     $('phud-head').addEventListener('click', e => { const sc = e.target.closest('[data-scale]'); if (sc){ if (H.setScale) H.setScale(sc.dataset.scale); return; } const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); });
     window.addEventListener('gcc-subhex-shown', () => { syncScale(); drawToken(); });
+    $('march-toggle').onclick=()=>{
+      const on=$('phud-right').classList.toggle('march-open');
+      $('march-toggle').setAttribute('aria-expanded',String(on));
+    };
+    document.addEventListener('pointerdown',e=>{
+      if(!e.target.closest('#march-toggle,#phud-right')&&$('phud-right')?.classList.contains('march-open'))$('march-toggle').click();
+    });
     $('phud-menu-btn').addEventListener('click', e => { e.stopPropagation(); toggleMenu(); });
     $('phud-menu').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) menu(b.dataset.m); });
     document.addEventListener('click', e => { if (!e.target.closest('#phud-menu') && !e.target.closest('#phud-menu-btn')) $('phud-menu').classList.remove('on'); });
@@ -270,7 +279,8 @@ body.phud #phud-sheet.on { display:flex; }
 
   function menu(m){
     $('phud-menu').classList.remove('on');
-    if (m === 'game') location.href = ADNDWhere.link('adnd-game.html?enter=1',charId);
+    if (m === 'account') $('map-game').click();
+    else if (m === 'game') location.href = ADNDWhere.link('adnd-game.html?enter=1',charId);
     else if (m === 'sheet') key('c');
     else if (m === 'corner') location.href = 'index.html';
     else if (m === 'leave') bar('leave');

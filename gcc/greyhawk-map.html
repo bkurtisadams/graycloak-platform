@@ -706,10 +706,12 @@
   <button class="tb-btn tb-gm-only" id="btn-edges" title="Flag transitional parent hexes for fine-grained classifier scans (coast/forest/river/jungle)">🪡 Edges</button>
   <button class="tb-btn tb-gm-only" id="btn-coast-scan" title="Scan the Darlene image for water in the selected parent hex and write subhex overrides">🌊 Coast</button>
   <div class="spacer"></div>
+  <span id="map-clock" hidden></span>
   <span id="travel-sync" role="status" style="color:#efd59c;font-size:12px;max-width:16vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
   <div id="mode-label" hidden>OVERWORLD · 30 MI/HEX</div>
   <button class="tb-btn" id="btn-settings" title="Open Settings">⚙</button>
   <button class="tb-btn" id="map-character" hidden>Character</button>
+  <button class="tb-btn" id="map-game" hidden aria-controls="gcc-bar" aria-expanded="false">Game ▾</button>
   <button class="tb-btn" id="party-tools" aria-expanded="false" aria-controls="gcc-active-badge">Party ▾</button>
   <button class="tb-btn" id="btn-panel-toggle">Hex ▸</button>
 </div>
@@ -1055,7 +1057,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns')checkTraveller(
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=192600"></script>
-<script src="gcc-travel-storage.js?v=193100"></script>
+<script src="gcc-travel-storage.js?v=194200"></script>
 <script src="gcc-flight.js?v=192600"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
@@ -2743,7 +2745,7 @@ function updateStageFrame(){
   svg.style.top='0';
 }
 function screenToMap(sx,sy){
-  const topOff=(document.getElementById('gcc-bar')?.offsetHeight||0)+46;
+  const topOff=document.getElementById('topbar').getBoundingClientRect().bottom;
   return stageToMap((sx-state.panX)/state.zoom, (sy-topOff-state.panY)/state.zoom);
 }
 
@@ -5358,7 +5360,7 @@ function ensureSidePanelPlaced(){
   const sp=document.getElementById('side-panel');
   if (!spDrag) return;
   if (spDrag.restore()) return;
-  const topOff=(document.getElementById('gcc-bar')?.offsetHeight||0)+46;
+  const topOff=document.getElementById('topbar').getBoundingClientRect().bottom;
   spDrag.place(window.innerWidth - sp.offsetWidth - 14, topOff + 14);
 }
 function updateSidePanel(col,row,terrain,region,dist){
@@ -7495,7 +7497,7 @@ function makeDraggable(target, handle, key){
   // Minimum y so draggables don't end up under the fixed gcc-bar + #topbar
   // (46px). Computed dynamically because gcc-bar-h changes when the bar
   // wraps on narrow viewports (mobile).
-  const topOffset=()=>((document.getElementById('gcc-bar')?.offsetHeight||44)+46+4);
+  const topOffset=()=>(document.getElementById('topbar').getBoundingClientRect().bottom+4);
   const clamp=(x,y)=>{
     const vw=window.innerWidth, vh=window.innerHeight;
     const w=target.offsetWidth||240, h=target.offsetHeight||120;
@@ -7777,7 +7779,7 @@ function wireEvents(){
       imgScaleBy(fx, fy, null);
       return;
     }
-    const topOff=(document.getElementById('gcc-bar')?.offsetHeight||0)+46;
+    const topOff=document.getElementById('topbar').getBoundingClientRect().bottom;
     doZoom(e.deltaY<0?1.12:.89,e.clientX,e.clientY-topOff);
   },{passive:false});
 
@@ -8294,7 +8296,7 @@ function wireEvents(){
       if (d <= 0 || tState.pinchD0 <= 0) return;
       const target = tState.pinchZ0 * (d / tState.pinchD0);
       const rel = target / state.zoom;
-      const topOff = (document.getElementById('gcc-bar')?.offsetHeight||0) + 46;
+      const topOff = document.getElementById('topbar').getBoundingClientRect().bottom;
       doZoom(rel, tState.pinchCX, tState.pinchCY - topOff);
     }
   }, {passive:false});
@@ -8381,13 +8383,28 @@ function wireEvents(){
 function syncBarHeight(){
   const bar=document.getElementById('gcc-bar');
   if(!bar) return;
-  const h=bar.offsetHeight||44;
+  const h=activePcId()?0:bar.offsetHeight||44;
   document.documentElement.style.setProperty('--gcc-bar-h', h+'px');
 }
 function init(){
   // Legacy gh-cal load removed 2026-04-19 — cal is now compile-time geometry
   // (hexSize/offsetX/offsetY constants). Any stored gh-cal from the old
   // landmark-cal era is ignored.
+  if(activePcId()){
+    document.body.classList.add('scene-play');
+    const button=document.getElementById('map-game'),bar=document.getElementById('gcc-bar');
+    button.hidden=false;
+    const show=on=>{
+      bar.classList.toggle('game-open',on);
+      button.setAttribute('aria-expanded',String(on));
+    };
+    document.body.append(document.getElementById('travel-sync'));
+    button.onclick=()=>show(!bar.classList.contains('game-open'));
+    document.addEventListener('pointerdown',e=>{
+      if(!e.target.closest('#map-game,#gcc-bar,#gcc-tools-overlay'))show(false);
+    });
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')show(false)});
+  }
   syncBarHeight();
   loadImgTransform();
   const img=document.getElementById('map-img');
@@ -8494,7 +8511,7 @@ function init(){
     state.panY=(w.clientHeight-stageBounds.height*state.zoom)/2;
     clampPan(); applyTransform();
     setTimeout(()=>{ if (hasActivePC) openAtPartyScale(); else { centerOnHex(state.partyCol,state.partyRow); scaleRestored = true; } },120);
-    showToast('H=center party  M=move mode  L=labels');
+    if(!activePcId())showToast('H=center party  M=move mode  L=labels');
     // Auto-open a tool panel if the URL hash asks for it
     // (dropdown link: greyhawk-map.html#voyage → opens Voyage Simulator)
     if (location.hash === '#voyage' && window.GCCVoyage){
@@ -8582,7 +8599,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.40.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.41.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge[hidden],#topbar #btn-hex-edit{display:none!important}
@@ -8688,7 +8705,7 @@ body.phud.walking:not(:has(#phud-bar [data-b="goon"])) #trek:not([hidden]){botto
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=192200"></script>
-<script src="adnd-party-hud.js?v=193400"></script>
+<script src="adnd-party-hud.js?v=194200"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -8856,7 +8873,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-travel-tools.js?v=192600"></script>
 <script src="adnd-sheet-runtime.js?v=192801"></script>
 <script src="adnd-windows.js?v=194100"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=194000">
+<link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
@@ -8867,7 +8884,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194100"></script>
+<script src="adnd-travel-panel.js?v=194200"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');
@@ -8886,6 +8903,6 @@ GHPartyHUD.init(GHMapHost);
 }
 </script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
-<script src="gcc-weather-ui.js?v=1905"></script>
+<script src="gcc-weather-ui.js?v=194200"></script>
 </body>
 </html>
