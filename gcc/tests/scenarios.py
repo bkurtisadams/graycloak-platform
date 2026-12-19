@@ -3810,6 +3810,16 @@ async def service_links(p):
         }""")
         await pg.select_option('dialog [aria-label=Serves]','val')
         await pg.click('dialog button:text-is("Reassign")')
+        assert 'pony' in await pg.inner_text('dialog [role=alert]')
+        await pg.click('dialog button:text-is("Cancel")')
+        await pg.evaluate("""()=>{
+          const r=lj(retKey(CUR));
+          if(r.members[0].id!=='mel'||r.mounts[1].ownerId!=='mel')throw Error('Blocked transfer changed ownership');
+          r.mounts[1].ownerId=CUR._id;
+          sj(retKey(CUR),r);manage('mel','');
+        }""")
+        await pg.select_option('dialog [aria-label=Serves]','val')
+        await pg.click('dialog button:text-is("Reassign")')
         assert await pg.evaluate("""()=>!lj(retKey(CUR)).members.length&&lj(retKey(CUR)).mounts.length===2&&
           !localStorage.getItem('gcc-ride-member-mel:A:add_test_f')&&allChars()[0].items.some(x=>x.in==='bag')&&
           lj('gcc-retinue-val').members[0].ch.hpCurrent===13""")
@@ -4217,3 +4227,39 @@ async def two_hippogriffs(p):
         assert await pg.evaluate("partyMoveRate()===18&&subhexDest.rt.move===18")
         return errs
     finally:await b.close()
+
+@scenario
+async def hench_directory(p):
+    """Assign an independent local NPC, reopen the PC, then release with gear intact."""
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        pg.set_default_timeout(8000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');
+          saveChar({...CUR,_id:'kris',characterName:'Kris',actorType:'pc'});
+          saveChar({...CUR,_id:'ous',characterName:'Ousseawin',actorType:'npc',hpCurrent:17,
+            items:[{_id:'bow',name:'Long Bow',qty:1,weight:3}]});
+          charWin('henchmen');
+        }""")
+        await pg.click('[data-company] button:text-is("Assign henchman")')
+        assert await pg.locator('dialog [aria-label=Actor] option').count()==1
+        assert await pg.input_value('dialog [aria-label=Actor]')=='ous'
+        assert await pg.input_value('dialog [aria-label=Serves]')=='add_test_f'
+        async with pg.expect_navigation(wait_until='domcontentloaded'):
+            await pg.click('dialog button:text-is("Assign")')
+        await pg.evaluate("()=>enterWorld('add_test_f')")
+        await pg.wait_for_timeout(1400)
+        await pg.evaluate("()=>charWin('henchmen')")
+        text=await pg.inner_text('[data-company=henchmen]')
+        assert 'Ousseawin' in text and '17 /' in text,text
+        await pg.click('[data-company] button:text-is("Reassign")')
+        await pg.select_option('dialog [aria-label=Serves]','kris')
+        await pg.click('dialog button:text-is("Cancel")')
+        await pg.click('[data-company] button:text-is("Release")')
+        async with pg.expect_navigation(wait_until='domcontentloaded'):
+            await pg.click('dialog button:text-is("Release")')
+        assert await pg.evaluate("""()=>{const ch=roster().find(c=>c._id==='ous');
+          return ch.actorType==='npc'&&ch.items.some(r=>r._id==='bow')&&ch.hpCurrent===17}""")
+        return errs
+    finally:
+        await b.close()

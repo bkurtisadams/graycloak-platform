@@ -58,6 +58,7 @@ function companyTab(c,who,tab){
     }
     return loads.get(id);
   }
+  if(!mounts)return ADNDRelationships.henchTab({c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit:maxHench()});
   const stat=(label,value)=>'<div style="min-width:62px"><small style="color:var(--tx3);display:block">'+label+'</small><b>'+ESC(value)+'</b></div>';
   const title=mounts?'Mounts':'Henchmen';
   let html='<div class="win-b" data-company="'+tab+'" style="padding:12px 16px;overflow:auto"><div class="cat" style="margin:0">'+title+' · '+rows.length+'</div>';
@@ -82,11 +83,6 @@ function companyTab(c,who,tab){
         if(locked)sub+=' · '+locked;
         else if(!riding&&!unavailable&&option&&!option.move)sub+=' · Too heavy with rider';
       }
-    }else{
-      const {ride,L}=travel(h);
-      sub=roleOf(m)+' · '+(ADNDRiding.available(m)?ride?'Riding '+ride.name:'On foot':'Unavailable');
-      info=stat('HP',aHp(m)+' / '+aMax(m))+stat('AC',aStat(m).ac)+stat('Travel',!ADNDRiding.available(m)?'—':ride?ride.move?ride.move+'″':'Overloaded':L.move+'″');
-      if(gm)actions+=button('Service',()=>ADNDRelationships.open({owner:c._id,actor:h.id}));
     }
     html+='<div data-company-row style="display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-bottom:1px solid var(--brd2)">'+
       '<div style="flex:1 1 155px;min-width:0;overflow-wrap:anywhere"><b style="font-size:17px">'+ESC(h.name)+'</b><div style="font-size:14px;color:var(--tx3)">'+ESC(sub)+'</div></div>'+
@@ -127,7 +123,7 @@ function charWin(tab){
   const head='<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">'+(WHO?ESC(WHO.first.charAt(0).toUpperCase()):portHtml(c))+'</div>'+
     '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(WHO?WHO.name:c.characterName||'Character')+'</b><i style="display:block">'+ESC(WHO?(WHO.mount?WHO.role:(WHO.m.kind==='henchman'?cap(String(WHO.m.race||''))+' '+roleOf(WHO.m).toLowerCase():roleOf(WHO.m)))+' · '+(!WHO.mount&&WHO.m.kind==='henchman'?'henchman of ':'with ')+String(c.characterName||'you').split(' ')[0]:(CW_TAB==='level'?cap(c.race||''):[cap(c.race),String(c.characterClass||'').toLowerCase(),c.level].filter(Boolean).join(' '))+(c.alignment?' · '+c.alignment:''))+'</i></div>'+xpBox+
     '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">×</button></div>';
-  const canOwn=!WHO||(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch);
+  const canOwn=!WHO||(WHO&&!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch);
   if((WHO&&CW_TAB==='henchmen')||(!canOwn&&CW_TAB==='mounts'))CW_TAB='sheet';
   const company=['henchmen','mounts'].includes(CW_TAB)?companyTab(c,WHO,CW_TAB):null;
   const tabs='<div class="win-tabs" style="padding:0 6px">'+[['sheet','Sheet'],['inv','Gear'],['level','Details']].concat(spOk?[['spells','Spells']]:[]).concat(SW?[['fx','Effects'+(fxN?' '+fxN:'')]]:[]).concat(!WHO?[['henchmen','Henchmen']]:[]).concat(canOwn?[['mounts','Mounts']]:[]).map(([k,l])=>'<button data-cwtab="'+k+'" style="min-height:44px;padding:11px 14px"'+(k===CW_TAB?' class="on"':'')+'>'+l+'</button>').join('')+'</div>';
@@ -135,10 +131,10 @@ function charWin(tab){
   if(!win.classList.contains('actor-frame'))win.style.width=CW_TAB==='level'?'min(670px, 95%)':CW_TAB==='spells'||(CW_TAB==='sheet'&&WHO)?'860px':CW_TAB==='inv'?Math.min(1040,Math.max(640,(($('vp')||{}).clientWidth||window.innerWidth)-56))+'px':'860px';
   win.innerHTML=head+tabs+(WHO?.mount&&CW_TAB==='level'?mountDetails(c,WHO):company?company.html:CW_TAB==='fx'?'<div class="win-b" style="padding:10px 16px">'+fxBody(SW)+'</div>':CW_TAB==='level'?(WHO?(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch?'<div class="win-b" style="padding:10px 16px">'+levelBody(WHO.m.ch)+'</div>':'<div class="win-b" style="padding:16px"><div class="cw-empty">'+ESC(WHO.first)+' has no class levels to show.</div></div>'):'<div class="win-b" style="padding:10px 16px">'+levelBody(c)+'</div>'):CW_TAB==='spells'?spellsTab(c,SW):CW_TAB==='sheet'?(WHO?whoSheet(c,WHO):'<div class="win-b" style="padding:10px 16px">'+sheetBody(c)+'</div>'+cwFoot(c)):(WHO?holderBody(c,WHO):gearBody(c))+'<div class="win-f" style="font-size:14px;color:var(--tx3)">'+(WHO?(holdRows(WHO.id).length?'<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>':'')+(WHO.mount?'':'<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">'+ESC(WHO.first)+'’s sheet</button>'):'<span>Drag to an actor or container. Shift-drag to split. Select items for Transfer.</span>')+'<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');win.classList.add('on');
   win.querySelector('.win-x').onclick=closeWin;bindClose();
-  if(window.ADNDRelationships&&(isGM()||campGm())&&(!WHO||(!WHO.mount&&WHO.m.kind==='henchman'))){
+  if(window.ADNDRelationships&&(isGM()||campGm())&&((!WHO&&CW_TAB==="sheet"&&c.actorType!=="npc")||(WHO&&!WHO.mount&&WHO.m.kind==='henchman'))){
     const btn=document.createElement('button'),x=win.querySelector('.win-x');
     btn.className='btn';btn.dataset.service='';btn.textContent=WHO?'Manage service':'Assign henchman';
-    btn.onclick=()=>ADNDRelationships.open({owner:c._id,actor:WHO?WHO.m.id:''});
+    btn.onclick=()=>ADNDRelationships.open({owner:c._id,assign:!WHO,actor:WHO?WHO.m.id:''});
     x.before(btn);
   }
   if(win.querySelector('[data-move-box]'))bindRide(c,WHO);
