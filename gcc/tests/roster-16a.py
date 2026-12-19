@@ -59,13 +59,13 @@ with sync_playwright() as pw:
     page.wait_for_selector('#roster-grid',state='attached')
     page.evaluate(mocks)
     page.evaluate("loadPlayerChars()")
-    assert page.evaluate("""()=>document.querySelector('[data-tab=party]').textContent==='PARTY (6)'&&
+    assert page.evaluate("""()=>document.querySelector('[data-tab=party]').textContent==='ACTORS (6)'&&
       document.querySelector('#roster-count').textContent==='6'&&
       document.querySelectorAll('#roster-grid .entity-card:not([data-replaced])').length===6""")
     assert page.locator('[data-char-id=missing]').get_attribute('data-view-href') is None
     assert 'Sheet unavailable' in page.locator('[data-char-id=missing]').text_content()
     page.evaluate("async()=>{GCCInvite.getPlayerCharacterWithFallback=async()=>null;await loadPlayerChars()}")
-    assert page.evaluate("""()=>!!document.querySelector('[data-char-id=k]:not([data-replaced]) [data-char-del]')""")
+    assert page.evaluate("""()=>!!document.querySelector('[data-char-id=k] .cad-name[href]')""")
     page.evaluate("async()=>{GCCInvite.getPlayers=async()=>[];await loadPlayerChars();await deleteCharFromCampaign('k')}")
     assert page.evaluate("messages.length===1&&GCC.getCampaign('A').characters.length===5")
     page.evaluate("async()=>{ADNDHenchmen.all=async()=>{throw Error('offline')};await deleteCharFromCampaign('t')}")

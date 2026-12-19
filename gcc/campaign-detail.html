@@ -594,6 +594,7 @@ a.odd-st,.odd-st.hot{border-color:var(--accent,#8b0000);color:var(--accent,#8b00
 a.odd-new{border-style:dashed;align-items:center;justify-content:center;text-decoration:none;color:var(--accent,#8b0000);font-weight:700;font-size:14px}
 a.odd-new:hover{background:rgba(128,128,128,.08)}
 </style>
+<link rel="stylesheet" href="adnd-campaign-directory.css?v=192000">
 </head>
 <body>
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
@@ -681,6 +682,7 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="gcc-sync.js?v=191800"></script>
 <script src="gcc-storage.js?v=e0bcb37c"></script>
 <script src="gcc-invite.js?v=191900"></script>
+<script src="adnd-campaign-directory.js?v=192000"></script>
 <script src="adnd-campaign-actors.js?v=191900"></script>
 <script src="adnd-roster.js?v=191800"></script>
 <script src="adnd-party.js?v=191900"></script>
@@ -784,7 +786,7 @@ function resolveChar(savedChar,systemId,storageKey){
 
 const campId=new URLSearchParams(window.location.search).get('id');
 const VALID_TABS=['overview','party','vehicles','sessions','lore','hq','players','notes'];
-const _tabParam=new URLSearchParams(window.location.search).get('tab');
+const _tabParam=new URLSearchParams(window.location.search).get('tab')?.replace(/^actors$/,'party');
 let currentTab=VALID_TABS.includes(_tabParam)?_tabParam:'overview',sessionFilter='all',loreFilter='all';
 let sessionScope='all',sessionQuery='',sessionView='cards',sessionOrder='newest',lastImgMap={};
 const sesCollapsed=new Set(); // session ids collapsed in card view (in-memory)
@@ -1368,20 +1370,24 @@ async function render(){
     if(item.ch.role==='pc'||item.ch.role==='npc')return item.ch.role;
     return (item.ch.isTeam||item.resolved.charType==='pc')?'pc':'npc';  // legacy fallback
   }
-  let partyHtml=pm_?'':`<button class="btn-add" id="btn-edit-team">\u270E Edit Roster</button>`;
-  if(!pm_&&camp.system==='add1e')partyHtml+=' <button class="btn-add" id="check-actors">Check relationships</button>';
-  partyHtml+=`<div class="party-section"><div class="party-section-hdr"><div class="party-section-title">ROSTER</div><div class="party-section-count" id="roster-count">${resolvedChars.length||''}</div></div>`;
-  partyHtml+=`<div class="entity-grid" id="roster-grid">`;
-  const lastSeenMap=buildLastSeenMap(camp);
-  resolvedChars.forEach(({ch,resolved,refKey},i)=>{
-    const role=entryRole({ch,resolved});
-    const reserve=role==='pc'&&!!ch.reserve;
-    const lastSeen=lastSeenMap[ch._id]||lastSeenMap[resolved._id]||'';
-    partyHtml+=buildEntityCard(resolved,ch,refKey,i,camp,{role,reserve,manage:true,sort:rosterSort(role,reserve),lastSeen});
-  });
-  partyHtml+=`</div>`;
-  partyHtml+=`<div class="entity-empty" id="roster-empty"${resolvedChars.length?' style="display:none"':''}>No characters yet. Add PCs or NPCs via Edit Roster, or invite players to join.</div>`;
-  partyHtml+=`</div>`;
+  let partyHtml;
+  if(camp.system==='add1e')partyHtml=CampaignDirectory.layout(!pm_);
+  else{
+    partyHtml=pm_?'':`<button class="btn-add" id="btn-edit-team">\u270E Edit Roster</button>`;
+    partyHtml+=`<div class="party-section"><div class="party-section-hdr"><div class="party-section-title">ROSTER</div><div class="party-section-count" id="roster-count">${resolvedChars.length||''}</div></div>`;
+    partyHtml+=`<div class="entity-grid" id="roster-grid">`;
+    const lastSeenMap=buildLastSeenMap(camp);
+    resolvedChars.forEach(({ch,resolved,refKey},i)=>{
+      const role=entryRole({ch,resolved});
+      const reserve=role==='pc'&&!!ch.reserve;
+      const lastSeen=lastSeenMap[ch._id]||lastSeenMap[resolved._id]||'';
+      partyHtml+=buildEntityCard(resolved,ch,refKey,i,camp,{role,reserve,manage:true,sort:rosterSort(role,reserve),lastSeen});
+    });
+    partyHtml+=`</div>`;
+    partyHtml+=`<div class="entity-empty" id="roster-empty"${resolvedChars.length?' style="display:none"':''}>No characters yet. Add PCs or NPCs via Edit Roster, or invite players to join.</div>`;
+    partyHtml+=`</div>`;
+
+  }
 
   // Vehicles tab
   let vehHtml='';const vehTool=sys.tools?.find(t=>t.charList===GCC.KEYS.mpVehs);let vehs=[];
@@ -1455,14 +1461,14 @@ async function render(){
     :`${playBtn}${vttBtn}<a class="camp-btn" href="index.html">\u2190 Dashboard</a><button class="camp-btn" id="btn-edit-camp">Edit</button>`;
   const tabsHtml=pm_
     ?'<button class="tab'+(currentTab==='overview'?' active':'')+'" data-tab="overview">Overview</button>'+
-     '<button class="tab'+(currentTab==='party'?' active':'')+'" data-tab="party">PARTY'+charCount+'</button>'+
+     '<button class="tab'+(currentTab==='party'?' active':'')+'" data-tab="party">'+(camp.system==='add1e'?'ACTORS':'PARTY')+charCount+'</button>'+
      '<button class="tab'+(currentTab==='sessions'?' active':'')+'" data-tab="sessions">'+ESC(GCC.sessionLabel(camp.system).toUpperCase())+'S'+sesCount+'</button>'+
      '<button class="tab'+(currentTab==='lore'?' active':'')+'" data-tab="lore">Wiki'+loreCount+'</button>'+
      (camp.system==='odd'?'':'<button class="tab'+(currentTab==='hq'?' active':'')+'" data-tab="hq">HQ</button>')+
      '<button class="tab'+(currentTab==='players'?' active':'')+'" data-tab="players">Players</button>'+
      '<button class="tab'+(currentTab==='notes'?' active':'')+'" data-tab="notes">Notes</button>'
     :'<button class="tab'+(currentTab==='overview'?' active':'')+'" data-tab="overview">Overview</button>'+
-     '<button class="tab'+(currentTab==='party'?' active':'')+'" data-tab="party">PARTY'+charCount+'</button>'+
+     '<button class="tab'+(currentTab==='party'?' active':'')+'" data-tab="party">'+(camp.system==='add1e'?'ACTORS':'PARTY')+charCount+'</button>'+
      (camp.system==='odd'&&!vehs.length?'':'<button class="tab'+(currentTab==='vehicles'?' active':'')+'" data-tab="vehicles">Vehicles'+vehCount+'</button>')+
      '<button class="tab'+(currentTab==='sessions'?' active':'')+'" data-tab="sessions">'+ESC(GCC.sessionLabel(camp.system).toUpperCase())+'S'+sesCount+'</button>'+
      '<button class="tab'+(currentTab==='lore'?' active':'')+'" data-tab="lore">Wiki'+loreCount+'</button>'+
@@ -1801,11 +1807,27 @@ async function loadPlayerChars(){
   const grid=document.getElementById('roster-grid');
   if(!grid)return;
   const camp=getCamp();if(!camp)return;
+  const directory=document.getElementById('actor-directory');
+  if(camp.system==='add1e'&&directory){
+    const paint=directory.paint??=CampaignDirectory.attach(directory,_isPlayerMode);
+    const live=()=>seq===_playerCharsLoadSeq&&directory.isConnected;
+    if(!directory.dataset.ready)paint(camp,[],new Map());
+    const players=GCCAuth.getUser()?await GCCInvite.getPlayers(campId):[];
+    if(!live())return;
+    const snapshots=new Map();
+    await Promise.all(players.filter(p=>p.charId).map(async p=>{
+      try{
+        const ch=await GCCInvite.getPlayerCharacterWithFallback(campId,p.uid,p.listKey,p.charId);
+        if(ch&&(!ch._id||ch._id===p.charId))snapshots.set(String(p.charId),ch);
+      }catch(e){console.warn('Player character unavailable',e)}
+    }));
+    if(live()){directory.dataset.ready='1';paint(camp,players,snapshots)}
+    return;
+  }
   const user=GCCAuth?.getUser();
   const pm_=_isPlayerMode;
   const players=user?await GCCInvite.getPlayers(campId):[];
   if(seq!==_playerCharsLoadSeq||!grid.isConnected)return;
-  const adnd=camp.system==='add1e';
   const withChars=players.filter(p=>p.charId);
   const reserveMap=camp.playerReserve||{};
   const lastSeenMap=buildLastSeenMap(camp);
@@ -1847,26 +1869,12 @@ async function loadPlayerChars(){
   const cards=[];
   for(let i=0;i<withChars.length;i++){
     const p=withChars[i];
-    if(!adnd&&p.charId)playerKeys.add('id:'+p.charId);
+    if(p.charId)playerKeys.add('id:'+p.charId);
     let ch;
     try{ch=await GCCInvite.getPlayerCharacterWithFallback(campId,p.uid,p.listKey,p.charId)}
     catch(e){console.warn('Player character unavailable',e)}
-    if(adnd&&ch?._id&&ch._id!==p.charId)ch=null;
-    if(adnd&&emittedPlayerKeys.has(p.charId))continue;
     if(seq!==_playerCharsLoadSeq||!grid.isConnected)return;
-    if(!ch){
-      if(adnd&&!emittedPlayerKeys.has(p.charId)&&!(camp.characters||[]).some(r=>ADNDRoster.id(r)===p.charId)){
-        emittedPlayerKeys.add(p.charId);
-        cards.push('<div class="entity-card entity-card-player" data-player-card="1" data-char-id="'+ESC(p.charId)+'"><div class="entity-info">'+ESC(p.displayName||'Player')+' · Character unavailable</div></div>');
-      }
-      continue;
-    }
-    if(adnd){
-      // Keep service actions visible on existing henchmen, even for inconsistent legacy assignments.
-      const ref=(camp.characters||[]).find(r=>ADNDRoster.id(r)===p.charId);
-      if(ref&&!CampaignActors.eligible(ref,ch))continue;
-      playerKeys.add('id:'+p.charId);
-    }
+    if(!ch)continue;
     const resolved=resolveChar(ch,camp.system,p.listKey);
     const nm=(resolved.name||'').trim().toLowerCase();
     const playerCardKey=ch._id||p.charId||((p.listKey?`${p.listKey}:`:':')+nm);
@@ -1874,8 +1882,7 @@ async function loadPlayerChars(){
     if(playerCardKey)emittedPlayerKeys.add(playerCardKey);
     if(ch._id)playerKeys.add('id:'+ch._id);
     if(nm)playerKeys.add('nm:'+nm);
-    const rosterRef=adnd&&(camp.characters||[]).find(r=>ADNDRoster.id(r)===p.charId);
-    const reserve=!!(rosterRef?.reserve??reserveMap[p.uid]);
+    const reserve=!!reserveMap[p.uid];
     const col=PIP_COLORS[cards.length%PIP_COLORS.length];
     const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${resolved.portrait}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
     const nameInfo=pcNameHtml(resolved,p.listKey,p.charId);
@@ -1895,8 +1902,8 @@ async function loadPlayerChars(){
   grid.querySelectorAll('.entity-card').forEach(card=>{
     const id=card.getAttribute('data-char-id')||'';
     const cnm=card.getAttribute('data-entity-name')||'';
-    if((id&&playerKeys.has('id:'+id))||(!adnd&&cnm&&playerKeys.has('nm:'+cnm))){
-      if(adnd){card.dataset.replaced='1';card.style.display='none'}else card.remove();
+    if((id&&playerKeys.has('id:'+id))||(cnm&&playerKeys.has('nm:'+cnm))){
+      card.remove();
     }
   });
 
@@ -1906,30 +1913,6 @@ async function loadPlayerChars(){
     .sort((a,b)=>(parseInt(a.dataset.sort||'9')-parseInt(b.dataset.sort||'9')))
     .forEach(c=>grid.appendChild(c));
 
-  if(adnd){
-    for(const card of grid.querySelectorAll('.entity-card:not([data-replaced])')){
-      const key=card.dataset.charId;
-      const ref=(camp.characters||[]).find(r=>ADNDRoster.id(r)===key);
-      const direct=withChars.filter(p=>p.charId===key);
-      const via=withChars.filter(p=>p.charId===ref?.henchmanOf);
-      const names=ps=>ps.map(p=>p.displayName||'Player').join(', ');
-      const field=card.querySelector('.entity-player');
-      if(!field)continue;
-      field.dataset.original??=field.textContent;
-      field.textContent=field.dataset.original;
-      if(direct.length>1||direct.length&&ref&&!CampaignActors.eligible(ref)){
-        field.textContent='Assignment conflict · '+names(direct);
-      }else if(CampaignActors.serving(ref)){
-        const master=(camp.characters||[]).find(r=>ADNDRoster.id(r)===ref.henchmanOf);
-        field.textContent=master?'Serves '+(master.name||master.characterName)+(via.length?' · via '+names(via):''):'Employer unresolved';
-      }else if(direct.length){
-        field.textContent=names(direct)+(ref?' · Player':' · Player only');
-      }
-      if(direct.length&&!card.dataset.playerCard){
-        card.querySelectorAll('[data-char-role],[data-char-del],[data-char-hench],[data-char-serves]').forEach(b=>b.hidden=true);
-      }else card.querySelectorAll('[data-char-role],[data-char-del],[data-char-hench],[data-char-serves]').forEach(b=>b.hidden=false);
-    }
-  }
   // Recount + empty state
   const n=grid.querySelectorAll('.entity-card:not([data-replaced])').length;
   const tab=document.querySelector('[data-tab="party"]');

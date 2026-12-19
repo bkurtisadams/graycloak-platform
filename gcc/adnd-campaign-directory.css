@@ -1,0 +1,58 @@
+#actor-directory{container-type:inline-size;color:var(--tx);font:14px/1.4 var(--fb)}
+.cad-bar,.cad-tools,.cad-summary,.cad-identity,.cad-name{display:flex;align-items:center;gap:8px}
+.cad-bar,.cad-tools{flex-wrap:wrap}
+.cad-bar h2{font:700 19px var(--fd);margin:0 auto 0 0}
+.cad-bar h2 span{font:14px var(--fb);color:var(--tx2);margin-left:5px}
+.cad-bar [data-create]{color:var(--bg-card);background:var(--accent);border-color:var(--accent)}
+.cad-tools{padding:16px 0 8px}
+.cad-tools>*{min-width:0;max-width:100%;border:1px solid var(--brd-lt);border-radius:5px;padding:8px 10px;font:inherit;background:var(--bg-card);color:inherit}
+.cad-tools input{flex:1 1 245px}
+.cad-tools select,.cad-tools button,.cad-row button,.cad-summary button,.cad-dialog button,.cad-menu button{cursor:pointer}
+.cad-summary{justify-content:space-between;color:var(--tx2);font-size:13px;min-height:30px;margin-bottom:4px}
+.cad-summary button,.cad-row button{border:0;background:none;font:inherit;color:var(--accent);padding:0}
+#actor-directory #roster-grid{border:1px solid var(--brd);border-radius:7px;background:var(--bg-card)}
+.cad-columns{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.1fr) minmax(60px,.6fr) 35px minmax(0,1.45fr) minmax(0,1fr) 32px;gap:10px;align-items:center;padding:7px 12px}
+.cad-head{background:var(--bg-section);color:var(--tx2);font:700 11px var(--fsc);text-transform:uppercase;letter-spacing:.08em}
+.cad-row.entity-card{display:grid;box-shadow:none;border:0;border-top:1px solid var(--brd);border-radius:0;cursor:auto}
+.cad-row>*{min-width:0;overflow-wrap:anywhere}
+.cad-identity{padding-left:calc(var(--depth)*18px);gap:3px}
+.cad-identity [data-fold],.cad-branch{flex:0 0 24px;text-align:center;font-size:18px;color:var(--tx2);line-height:36px}
+.cad-row .cad-name{min-width:0;color:var(--tx);text-decoration:none;text-align:left}
+.cad-name:hover strong,.cad-summary button:hover{text-decoration:underline;color:var(--accent)}
+.cad-face{position:relative;display:grid;place-items:center;flex:none;width:36px;height:36px;border:1px solid var(--brd-lt);background:var(--bg-section);border-radius:50%;font:700 16px var(--fd);color:var(--accent);overflow:hidden}
+.cad-face img{position:absolute;width:100%;height:100%;object-fit:cover}
+.cad-row small{display:block;color:var(--tx2);font:12px/1.35 var(--fb)}
+.cad-name strong{font:700 15px var(--fd)}
+.cad-hp,.cad-ac{font-variant-numeric:tabular-nums}
+.cad-control{color:var(--tx2)}
+.cad-state span{color:var(--tx2);font-size:13px}
+.cad-state span:before{content:'●';font-size:9px;margin-right:5px}
+.cad-state[data-status=Active] span{color:var(--green)}
+.cad-state[data-status="Needs review"] span,.cad-state[data-status=Deceased] span{color:var(--red)}
+.cad-context{background:var(--bg-section)}
+.cad-empty{padding:20px;text-align:center}
+.cad-actions .cad-more{width:32px;min-height:36px;font-size:22px;border-radius:4px}
+.cad-more:hover,.cad-menu button:hover,.cad-dialog a:hover{background:var(--bg-section)}
+.cad-menu,.cad-dialog{background:var(--bg-card);color:var(--tx);border:1px solid var(--brd-lt);border-radius:8px;box-shadow:var(--dd-shadow);font:15px/1.45 var(--fb)}
+.cad-menu{position:fixed;inset:auto;margin:0;padding:5px;max-height:calc(100dvh - 16px);max-width:calc(100vw - 16px)}
+.cad-menu button,.cad-dialog a,.cad-dialog button{display:block;background:none;border:0;text-align:left;padding:10px 14px;color:inherit;font:inherit;width:100%}
+.cad-menu .cad-remove{color:var(--red);border-top:1px solid var(--brd)}
+.cad-dialog{margin:auto;width:min(390px,90vw);padding:18px;overflow-wrap:anywhere}
+.cad-dialog::backdrop{background:#10131a85}
+.cad-dialog p{margin:9px 0}
+.cad-dialog a,.cad-dialog button{color:var(--accent)}
+@container(max-width:850px){
+ .cad-head{display:none}
+ .cad-row.entity-card{grid-template-columns:minmax(0,1fr) auto auto 36px;grid-template-areas:'name name state actions' 'class hp ac actions' 'control control control control';gap:5px 10px;padding:10px;font-size:13px}
+ .cad-identity{grid-area:name;padding-left:calc(var(--depth)*9px)}
+ .cad-class{grid-area:class}.cad-hp{grid-area:hp}.cad-ac{grid-area:ac}
+ .cad-hp:before{content:'HP '}.cad-ac:before{content:'AC '}
+ .cad-actions{grid-area:actions}.cad-state{grid-area:state;max-width:95px}.cad-control{grid-area:control}
+ .cad-tools>*{flex:1 1 120px;min-height:40px}.cad-tools input{flex-basis:100%}
+ .cad-bar h2{width:100%}.cad-bar .btn-add{font-size:13px;padding:8px}
+ .cad-actions .cad-more{min-height:44px}
+}
+@container(max-width:470px){
+ .cad-row.entity-card{grid-template-areas:'name name name actions' 'class hp ac ac' 'control control state state'}
+ .cad-face{width:30px;height:30px}.cad-state{justify-self:end}
+}
