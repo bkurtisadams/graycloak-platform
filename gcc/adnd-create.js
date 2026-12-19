@@ -305,7 +305,7 @@
       c.actorType=directoryType;
       saveChar(c);
       if(!allChars().some(x=>x._id===c._id)){toast('Actor could not be saved. Check browser storage.');return}
-      if(cp&&CAMP_GM)addToCampaign(c._id,directoryType);
+      if(cp&&CAMP_GM)addToCampaign(c._id,directoryType,false);
       S=null;directoryType=null;
       history.replaceState(null,'',ADNDWhere.link('adnd-game.html',''));
       show('lobby');renderLobby();

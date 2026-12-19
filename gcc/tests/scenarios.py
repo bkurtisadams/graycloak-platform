@@ -4583,7 +4583,7 @@ async def active_company(p):
             campaignId:id==='foreign'?'B':'A',away:id==='away',classes:['fighter']}));
           sj(retKey(pc),{members,mounts:[{id:'pony',name:'Star',type:'pony',hp:10,ownerId:'foreign'}]});
         }""")
-        await pg.goto('http://game.local/adnd-game.html?campaign=A&pc=k&enter=1',wait_until='domcontentloaded')
+        await pg.goto('http://game.local/adnd-game.html?campaign=A&pc=k&enter=1',wait_until='load')
         await pg.evaluate("()=>{CAMP_GM=true;renderLobby()}")
         assert await pg.evaluate("playable().map(c=>c._id)")==['add_test_f']
         assert await pg.evaluate("ADNDMembership.travellers({roster:['k','n','team','add_test_f','h','p']})")==['add_test_f']
@@ -4598,6 +4598,32 @@ async def active_company(p):
         assert await pg.evaluate("()=>{saveRet();return lj(retKey(CUR)).members.length}") == 4
         await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=k',wait_until='commit')
         await pg.wait_for_url('**/adnd-game.html?*',timeout=15000)
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def service_handoff(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Kris'))
+    try:
+        pg.set_default_timeout(5500)
+        await pg.evaluate("""async()=>{
+          ADNDParty.me=()=> 'player';ADNDParty.ready=async()=>true;ADNDParty.campaignOf=async()=> 'A';
+          ADNDHenchmen.watchCompany=(camp,id,receive)=>{window.sendCompany=receive;return ()=>{}};
+          ADNDWhere.camp=()=> 'A';
+          await henchLoad();
+          const ch={...CUR,_id:'mel',characterName:'Melos',hpCurrent:15,items:[]};
+          sendCompany([{id:'mel',of:CUR._id,rev:1,sheet:ch}]);
+          openTravelActor(CUR._id,'mel','service');
+        }""")
+        await pg.wait_for_selector('[data-company=service]')
+        await pg.evaluate("""()=>{
+          RET.members.find(m=>m.id==='mel').ch.hpCurrent=9;
+          sendCompany([]);
+        }""")
+        assert await pg.locator('[data-company=service]').count()==0
+        assert await pg.evaluate("""()=>!lj(retKey(CUR)).members.length&&Object.keys(localStorage)
+          .some(k=>k.startsWith('gcc-service-recovery:A:add_test_f:mel:')&&lj(k).ch.hpCurrent===9)""")
         return errs
     finally:
         await b.close()

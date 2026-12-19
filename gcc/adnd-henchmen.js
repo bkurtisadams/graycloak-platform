@@ -79,6 +79,49 @@ const ADNDHenchmen = (function(){
     return exists(s) ? Object.assign({ id: s.id }, s.data()) : null;
   }
 
+  // An empty offline cache is not a release. Only apply confirmed server snapshots.
+  function watchCompany(camp,owner,receive,fail){
+    const {d}=need();
+    return col(d,camp).where('of','==',String(owner)).onSnapshot({includeMetadataChanges:true},q=>{
+      if(q.metadata?.fromCache||q.metadata?.hasPendingWrites)return;
+      const docs=[];
+      q.forEach(x=>docs.push({...x.data(),id:x.id}));
+      receive(docs);
+    },fail);
+  }
+  function reconcile(camp,owner,company,docs,now,recover){
+    const yours=m=>m.campaign&&(!m.campaignId||String(m.campaignId)===String(camp));
+    const records=new Map(docs.filter(d=>String(d.of)===String(owner)).map(d=>[String(d.id),d]));
+    const removed=[],added=[],updated=[];
+    const signature=ch=>JSON.stringify(sheetOf(ch));
+    const next=[];
+    for(const m of company.members||[]){
+      if(!yours(m)){next.push(m);continue}
+      const id=String(m.id),d=records.get(id);
+      records.delete(id);
+      if(!d&&m.pendingService){next.push(m);continue}
+      const dirty=m.ch&&(!m.sig||m.sig!==signature(m.ch));
+      if(!d){
+        if(dirty)recover(m);
+        removed.push(m);continue;
+      }
+      if(!d.sheet||(+d.rev||0)<(+m.rev||0)){next.push(m);continue}
+      if((+d.rev||0)===(+m.rev||0)&&!m.pendingService){next.push(m);continue}
+      const ch={...d.sheet,_id:id};
+      if(dirty&&signature(ch)!==signature(m.ch))recover(m);
+      const fresh={...m,ch,rev:+d.rev||0,sig:signature(ch),name:ch.characterName||d.name||m.name,classes:classesOf(ch)};
+      delete fresh.pendingService;
+      next.push(fresh);updated.push(fresh);
+    }
+    for(const [id,d] of records){
+      if(!d.sheet||next.some(m=>String(m.id)===id))continue;
+      const ch={...d.sheet,_id:id};
+      const m={id,kind:'henchman',campaign:true,campaignId:camp,name:ch.characterName||d.name||'Henchman',
+        sex:ch.sex,race:ch.race,classes:classesOf(ch),ch,hiredAbs:now,battles:0,xp:0,rev:+d.rev||0,sig:signature(ch)};
+      next.push(m);added.push(m);
+    }
+    return {members:next,removed,added,updated,changed:!!(removed.length||added.length||updated.length)};
+  }
   async function forMaster(campId, masterId){
     const { d } = need();
     const qs = await col(d, campId).where('of', '==', String(masterId)).get();
@@ -130,7 +173,7 @@ const ADNDHenchmen = (function(){
     return out;
   }
 
-  return { replace, transition, useDb, sheetOf, classesOf, playerOf, hasPlayer, publish, unpublish, get, forMaster, all, writeBack, henchmenIn };
+  return { watchCompany, reconcile, replace, transition, useDb, sheetOf, classesOf, playerOf, hasPlayer, publish, unpublish, get, forMaster, all, writeBack, henchmenIn };
 })();
 if (typeof window !== 'undefined') window.ADNDHenchmen = ADNDHenchmen;
 if (typeof module !== 'undefined' && module.exports) module.exports = ADNDHenchmen;

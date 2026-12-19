@@ -21,3 +21,25 @@ H.useDb({...ref,runTransaction:async fn=>fn({
   await assert.rejects(H.writeBack('A','mel',ch,4,'val'),/Stale/);
   console.log('Service revision checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// An unconfirmed empty snapshot cannot discharge the company.
+let deliver,unsubscribed=false;
+ref.onSnapshot=(_,callback)=>{deliver=callback;return ()=>{unsubscribed=true}};
+const seen=[];
+const stop=H.watchCompany('A','kris',docs=>seen.push(docs),assert.fail);
+for(const metadata of [{fromCache:true},{hasPendingWrites:true},{}])
+  deliver({metadata,forEach:()=>{}});
+assert.deepEqual(seen,[[]]);
+stop();assert(unsubscribed);
+const mel={id:'mel',campaign:true,campaignId:'A',ch:{hpCurrent:5},rev:1,sig:'old'};
+const ret={members:[mel,{...mel,id:'foreign',campaignId:'B'},{id:'local'},{...mel,id:'pending',pendingService:true}]};
+const backups=[];
+const released=H.reconcile('A','kris',ret,[],0,m=>backups.push(m));
+assert.deepEqual(backups,[mel]);
+assert.deepEqual(released.members.map(m=>m.id),['foreign','local','pending']);
+assert.throws(()=>H.reconcile('A','kris',ret,[],0,()=>{throw Error('quota')}),/quota/);
+assert.equal(ret.members.length,4);
+const hired=H.reconcile('A','val',{members:[]},[{id:'mel',of:'val',rev:2,sheet:{characterName:'Melos'}}],1,assert.fail);
+assert.equal(hired.members[0].name,'Melos');
+assert.equal(hired.added.length,1);
+console.log('Offline snapshots, recovery, reassignment and campaign isolation passed');

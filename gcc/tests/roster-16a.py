@@ -59,7 +59,7 @@ with sync_playwright() as pw:
     page.wait_for_selector('#roster-grid',state='attached')
     page.evaluate(mocks)
     page.evaluate("loadPlayerChars()")
-    assert page.evaluate("""()=>document.querySelector('[data-tab=party]').textContent==='ACTORS (6)'&&
+    assert page.evaluate("""()=>document.querySelector('[data-tab=party]').textContent==='PARTY (6)'&&
       document.querySelector('#roster-count').textContent==='6'&&
       document.querySelectorAll('#roster-grid .entity-card:not([data-replaced])').length===6""")
     assert page.locator('[data-char-id=missing]').get_attribute('data-view-href') is None

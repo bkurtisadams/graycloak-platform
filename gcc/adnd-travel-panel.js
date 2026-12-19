@@ -460,5 +460,53 @@
   };
 
   if(!map)new MutationObserver(sync).observe(byId('world'),{attributes:true,attributeFilter:['class']});
+  window.addEventListener('gcc-company-sync',({detail:{id,result}})=>{
+    // A frame retains its member object. Discard stale references on handoff.
+    const affected=new Set([...result.removed,...result.updated].map(m=>String(m.id)));
+    for(const [key,f] of frames){
+      if(!key.startsWith(id+'/'))continue;
+      if(affected.has(key.slice(id.length+1)))f.close();
+      else f.refresh?.();
+    }
+    actorIndex();render();
+  });
+  let watchSeq=0,unsubscribe,delay;
+  async function watchTraveller(){
+    const seq=++watchSeq,id=active(),camp=ADNDWhere.camp();
+    unsubscribe?.();unsubscribe=null;clearTimeout(delay);
+    if(!map||!camp||!id||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
+    const current=()=>seq===watchSeq&&active()===id;
+    try{
+      if(!await ADNDParty.ready()||!current())return;
+      function receive(docs){
+        if(!current())return;
+        clearTimeout(delay);
+        if(['active','paused'].includes(window.GHMapHost?.journey?.()?.status)){
+          delay=setTimeout(()=>receive(docs),1000);return;
+        }
+        try{
+          const key='gcc-retinue-'+id,ret=JSON.parse(localStorage.getItem(key)||'{}');
+          const clock=lj(ADNDWhere.clockKey(id));
+          const now=clock?(clock.year*364+clock.doy)*1440+clock.min:0;
+          const result=ADNDHenchmen.reconcile(camp,id,ret,docs,now,m=>{
+            localStorage.setItem('gcc-service-recovery:'+camp+':'+id+':'+m.id+':'+Date.now(),JSON.stringify(m));
+            showToast('Saved a recovery copy of '+m.name+' before updating service.');
+          });
+          if(!result.changed)return;
+          ret.members=result.members;localStorage.setItem(key,JSON.stringify(ret));
+          const session=sessions.get(id);
+          if(session?.ret)session.ret.members=result.members;
+          for(const m of result.removed)ADNDRiding.write(id,'',String(m.id));
+          window.dispatchEvent(new CustomEvent('gcc-company-sync',{detail:{id,result}}));
+          host.refreshLoad();showToast('Your company has changed. Review Actors before travelling.');
+        }catch(e){console.warn('Travel company',e);showToast('Could not apply company updates. Check browser storage.')}
+      }
+      unsubscribe=ADNDHenchmen.watchCompany(camp,id,receive,e=>console.warn('Travel company sync',e));
+    }catch(e){console.warn('Travel company',e)}
+  }
+  if(map){
+    watchTraveller();
+    if(typeof GCCAuth!=='undefined')GCCAuth.onAuthChange?.(watchTraveller);
+  }
   sync();setInterval(sync,1100);
 })();

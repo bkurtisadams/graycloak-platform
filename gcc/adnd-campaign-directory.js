@@ -10,16 +10,16 @@ const CampaignDirectory=(()=>{
   }
   function layout(gm){
     return `<section id="actor-directory">
-      <div class="cad-bar"><h2>Campaign actors <span id="roster-count"></span></h2>
-      ${gm?'<button class="btn-add" id="check-actors">Check relationships</button><button class="btn-add" id="btn-edit-team">Edit roster</button><button class="btn-add" data-create>＋ Create actor</button>':''}</div>
+      <div class="cad-bar"><h2>Campaign party <span id="roster-count"></span></h2>
+      ${gm?'<button class="btn-add" id="check-actors">Check relationships</button><button class="btn-add" id="btn-edit-team">Edit roster</button><button class="btn-add" data-members>Party membership</button>':''}</div>
       <div class="cad-tools">
-        <input type="search" placeholder="Search name, class, player or employer…" aria-label="Search actors">
-        <select aria-label="Actor type" data-kind><option value="">All actors</option><option value="PC">Player characters</option><option value="Henchman">Henchmen</option><option value="NPC">Independent NPCs</option><option value="Creature">Creatures and mounts</option><option value="Mount">Mounts</option></select>
+        <input type="search" placeholder="Search name, class, player or employer…" aria-label="Search party">
+        <select aria-label="Actor type" data-kind><option value="">Everyone</option><option value="PC">Player characters</option><option value="Henchman">Henchmen</option></select>
         <select aria-label="Actor status" data-status><option value="">All statuses</option><option>Active</option><option>Inactive</option><option>Deceased</option><option>Needs review</option></select>
         <select aria-label="Grouping" data-group><option value="group">By employer</option><option value="flat">Flat list</option></select>
         <button data-expand>Collapse all</button>
       </div>
-      <div class="cad-summary"><span role="status">Loading actors…</span><button data-reset hidden>Clear filters</button></div>
+      <div class="cad-summary"><span role="status">Loading party…</span><button data-reset hidden>Clear filters</button></div>
       <div id="roster-grid"></div>
     </section>`;
   }
@@ -44,12 +44,35 @@ const CampaignDirectory=(()=>{
     document.body.append(d);d.showModal();
     return d;
   }
-  function create(){
-    const d=details('Create actor',[['','Choose a character type to open the campaign creator. NPCs require GM mode.']]);
-    for(const [type,label] of [['pc','Player character'],['npc','Non-player character']]){
-      const link=element('a',label);
-      link.href='adnd-game.html?campaign='+encodeURIComponent(campId)+'&createActor='+type;
-      d.lastChild.before(link);
+  // Party visibility is separate from permission to play or edit the sheet.
+  function membership(camp,all){
+    const d=details('Party membership',[['','Choose the PCs shown on this page. Their assigned henchmen follow them. This does not delete sheets or change game access.']]);
+    const close=d.lastChild,choices=new Map(),stamp=JSON.stringify(camp.characters);
+    close.textContent='Cancel';
+    for(const r of all.filter(r=>r.kind==='PC'&&r.id&&!r.ref.playerOnly)){
+      const label=element('label');label.style.cssText='display:flex;gap:9px;padding:6px';
+      const box=element('input');box.type='checkbox';box.checked=r.inParty;
+      box.dataset.partyPc=r.id;choices.set(r.id,box);
+      label.append(box,document.createTextNode([r.name,r.data.characterClass,r.data.level,r.controller,r.id].filter(Boolean).join(' · ')));
+      close.before(label);
+    }
+    if(all.some(r=>r.ref.playerOnly))close.before(element('p','Player-only assignments are managed in Players.'));
+    close.before(action('Save party',()=>{
+      const current=getCamp();
+      if(_isPlayerMode||!current||JSON.stringify(current.characters)!==stamp){
+        d.close();ADNDRoster.warn('The roster changed. Reopen Party membership.');return;
+      }
+      const characters=(current.characters||[]).map(r=>{
+        const box=choices.get(ADNDRoster.id(r));
+        return box?{...r,partyMember:box.checked}:r;
+      });
+      GCC.updateCampaign(campId,{characters});d.close();render();
+    }));
+    const npcs=all.filter(r=>r.kind==='NPC'&&r.id&&!r.ref.playerOnly);
+    if(npcs.length){
+      const select=element('select');select.setAttribute('aria-label','Independent NPC');
+      for(const r of npcs)select.add(new Option(r.name+' · '+r.id,r.id));
+      d.append(element('h4','Assign a henchman'),select,action('Assign',()=>{d.close();henchAssign(select.value)}));
     }
   }
   function rowsFor(camp,players,snapshots,pm){
@@ -82,55 +105,21 @@ const CampaignDirectory=(()=>{
     }
     for(const ref of camp.characters||[])character(ref);
     for(const id of controls.keys())if(!byId.has(id))character({_id:id,playerOnly:true});
-    if(!pm){
-      const creatureIds=new Set();
-      function creature(m,owner,slot){
-        if(!m?.id||m.campaignId&&String(m.campaignId)!==String(camp.id))return;
-        if(!owner&&creatureIds.has(String(m.id)))return;
-        creatureIds.add(String(m.id));
-        rows.push({id:String(m.id),key:JSON.stringify(['beast',slot,m.id]),parent:owner,
-          kind:owner?'Mount':'Creature',name:m.name||m.type||m.bookId||'Creature',data:m,
-          status:m.away||m.leftBehind?'Inactive':'Active',controller:'GM',note:''});
-      }
-      for(const id of Array.from(byId.keys())){
-        const ret=read('gcc-retinue-'+id,{});
-        // A local recruit may have a company sheet but no standalone roster entry yet.
-        const aliases=new Map();
-        for(const m of Array.isArray(ret.members)?ret.members:[]){
-          if(!m||m.kind!=='henchman'||!m.id||m.campaignId&&String(m.campaignId)!==String(camp.id))continue;
-          const slot=String(m.id),sheetId=String(m.ch?._id||'');
-          const actor=byId.get(slot)||(sheetId&&sheetId!==id?byId.get(sheetId):null);
-          if(actor){
-            if(actor.parent!==id){actor.note='Check employer';actor.conflict=true}
-            else if(!actor.source&&m.ch){actor.source=actor.data=m.ch;actor.note=''}
-          }else if(m.ch){
-            const recruit={id:slot,key:JSON.stringify(['member',id,slot]),name:m.name||m.ch.characterName||'Henchman',
-              kind:'Henchman',data:m.ch,parent:id,direct:[],status:m.away||m.leftBehind?'Inactive':'Active',
-              controller:'GM',note:m.campaign?'Check membership':''};
-            rows.push(recruit);byId.set(slot,recruit);
-          }
-          if(sheetId&&sheetId!==id)aliases.set(sheetId,actor?.id||slot);
-          aliases.set(slot,actor?.id||slot);
-        }
-        if(Array.isArray(ret.mounts))for(const m of ret.mounts){
-          if(!m)continue;
-          const owner=String(m.ownerId||id);
-          creature(m,aliases.get(owner)||owner,id);
-        }
-      }
-      const uid=GCCAuth.getUser()?.uid||null;
-      const beasts=read('gcc-creatures:'+JSON.stringify([uid,camp.id]),[]);
-      if(Array.isArray(beasts))for(const m of beasts)creature(m,'','');
+    // Never import local companies, mounts or the bestiary into campaign membership.
+    for(const r of rows){
+      const gameBorn=String(r.data._born?.camp||'')===String(camp.id);
+      r.inParty=r.kind==='PC'&&!r.ref.isTeam&&(r.ref.partyMember??(!!r.p||!gameBorn));
     }
     for(const r of rows){
       const owner=byId.get(r.parent);
-      if(r.kind==='Henchman'||r.kind==='Mount'){
-        if(owner&&(owner.kind==='PC'||r.kind==='Mount')){
+      if(r.kind==='Henchman'){
+        if(owner?.kind==='PC'){
+          r.inParty=owner.inParty;
           r.owner=owner;
-          r.relation=(r.kind==='Mount'?'Owned by ':'Serves ')+owner.name;
+          r.relation='Serves '+owner.name;
           const via=owner.direct.length?owner.direct:controls.get(owner.parent)||[];
           if(!r.conflict)r.controller=via.length?'via '+names(via):'GM';
-        }else r.note=r.kind==='Mount'?'Owner unresolved':'Employer unresolved';
+        }else r.note='Employer unresolved';
       }
       if(r.data.dead||r.data.placement?.dead)r.status='Deceased';
       if(r.conflict||r.note||r.ref?.pendingService)r.status='Needs review';
@@ -142,7 +131,7 @@ const CampaignDirectory=(()=>{
     const grid=root.querySelector('#roster-grid'),q=root.querySelector('input');
     const kind=root.querySelector('[data-kind]'),status=root.querySelector('[data-status]'),group=root.querySelector('[data-group]');
     const reset=root.querySelector('[data-reset]'),expand=root.querySelector('[data-expand]');
-    const add=root.querySelector('[data-create]');if(add)add.onclick=create;
+    const edit=root.querySelector('[data-members]');
     let rows=[],menu;
     q.value=view.q;kind.value=view.kind;status.value=view.status;group.value=view.flat?'flat':'group';
     function change(){
@@ -206,7 +195,7 @@ const CampaignDirectory=(()=>{
         if(!children.has(r.owner))children.set(r.owner,[]);
         children.get(r.owner).push(r);
       }
-      const matches=rows.filter(r=>(!view.kind||r.kind===view.kind||view.kind==='Creature'&&r.kind==='Mount')&&
+      const matches=rows.filter(r=>(!view.kind||r.kind===view.kind)&&
         (!view.status||r.status===view.status)&&
         [r.name,r.data.characterClass,r.data.race,r.controller,r.relation,r.kind,r.data.type,r.data.bookId,r.id].join(' ').toLowerCase().includes(needle));
       const hits=new Set(matches),shown=new Set(matches);
@@ -268,17 +257,19 @@ const CampaignDirectory=(()=>{
         frag.append(el);
         if(nested&&!closed)for(const child of nested)row(child,depth+1);
       }
-      const order={PC:0,Henchman:1,NPC:2,Mount:3,Creature:4};
+      const order={PC:0,Henchman:1};
       const roots=view.flat?rows:rows.filter(r=>!r.owner).sort((a,b)=>order[a.kind]-order[b.kind]);
       for(const r of roots)row(r,0);
-      if(!visible)frag.append(element('p',rows.length?'No actors match these filters.':'No actors on this roster.','cad-empty'));
+      if(!visible)frag.append(element('p',rows.length?'No party members match these filters.':'No party members selected.','cad-empty'));
       grid.replaceChildren(frag);
       root.querySelector('[role=status]').textContent=filtered?matches.length+' matching · '+(visible-matches.length)+' linked parents':visible+' of '+rows.length+' shown';
     }
     return (camp,players,snapshots)=>{
-      rows=rowsFor(camp,players,snapshots,pm);
+      const all=rowsFor(camp,players,snapshots,pm);
+      if(edit)edit.onclick=()=>membership(camp,all);
+      rows=all.filter(r=>r.inParty);
       root.querySelector('#roster-count').textContent=String(rows.length);
-      document.querySelector('[data-tab=party]').textContent='ACTORS ('+rows.length+')';
+      document.querySelector('[data-tab=party]').textContent='PARTY ('+rows.length+')';
       draw();
     };
   }
