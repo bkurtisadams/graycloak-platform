@@ -102,21 +102,18 @@ var CHARS_KEY = GCC.KEYS && GCC.KEYS.add1eChars || "gcc-add1e-chars";
 var SCENES = ADNDLocations.scenes(ADNDWhere.camp());
 var SC = "hommlet";
 var LV = null;
-var ESC = (s) => {
-  const d2 = document.createElement("div");
-  d2.textContent = s == null ? "" : String(s);
-  return d2.innerHTML;
-};
+var ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+var ESC = (s) => (s == null ? "" : String(s)).replace(/[&<>"']/g, (c) => ESC_MAP[c]);
 var lj = (k) => {
   try {
-    return JSON.parse((String(k).startsWith('gcc-clock')?GHSave:localStorage).getItem(k) || "null");
+    return JSON.parse((String(k).startsWith("gcc-clock") ? GHSave : localStorage).getItem(k) || "null");
   } catch (e) {
     return null;
   }
 };
 var sj = (k, v) => {
   try {
-    (String(k).startsWith('gcc-clock')?GHSave:localStorage).setItem(k, JSON.stringify(v));
+    (String(k).startsWith("gcc-clock") ? GHSave : localStorage).setItem(k, JSON.stringify(v));
   } catch (e) {
   }
 };
@@ -267,15 +264,6 @@ function xpLine(c) {
 function xpPct(c) {
   const R = xpRows(c).filter((r) => r.next);
   return R.length ? Math.max(...R.map((r) => r.pct)) : 0;
-}
-function logLevel(c, label, roll, hp) {
-  if (!Array.isArray(c.levelLog)) c.levelLog = [];
-  let when = "";
-  try {
-    when = dateText(getClock(CUR || c));
-  } catch (e) {
-  }
-  c.levelLog.push({ label, roll, hp: +hp || 0, when });
 }
 var COIN_K = ["pp", "gp", "ep", "sp", "cp"];
 function onPerson(c) {
@@ -456,7 +444,7 @@ function followerCard(m) {
   return { name: m.name || "", kind: m.kind, role: roleOf(m), move: mv == null ? null : mv / 10, hp: aHp(m), hpMax: aMax(m), wage };
 }
 function travelFollowers() {
-  return party().filter(m=>ADNDMembership.withPC(m,CUR._id)).map(followerCard).concat((RET?.mounts || []).filter(m=>ADNDMembership.mount(m,RET,CUR._id)).map(mountCard));
+  return party().map(followerCard).concat((RET?.mounts || []).filter((m) => ADNDMembership.mount(m, RET, CUR._id)).map(mountCard));
 }
 var FEED = { local: [], party: [], log: [] };
 var nar = (t) => say("local", '<div class="nar">' + ESC(t) + "</div>");
@@ -626,13 +614,6 @@ function mountName(n) {
   const w = /^Horse, war, (\w+)/.exec(n), h = /^Horse, (\w+)/.exec(n), up = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   return w ? up(w[1]) + " war horse" : h ? up(h[1]) + (h[1] === "draft" ? " horse" : "") : n;
 }
-function addMount(type) {
-  const m = newMount(type);
-  if (!m || !RET) return null;
-  RET.mounts.push(m);
-  saveRet();
-  return m;
-}
 function mountPanic(type) {
   return type === "hippogriff" ? 0 : MOUNT_WAR.has(type) ? 10 : 90;
 }
@@ -675,7 +656,7 @@ var alive = (f) => !f.dead && !f.fled;
 var dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 var ME = () => ({ x: tok.x, y: tok.y });
 function infraSq() {
-  return /dwarf|elf|gnome|half-?orc|halfling/i.test(CUR.race || "") ? 12 : 0;
+  return ADNDChargen.RACIAL_VISION[ADNDChargen.ancestry(CUR)]?.infravision ? sq5(12) : 0;
 }
 function litAt(x, y) {
   if (!S.dark && ambient(getClock(CUR).min) >= 0.45) return true;
@@ -705,12 +686,12 @@ function allyInfra() {
 var allyVis = /* @__PURE__ */ new Map();
 function allySees(x, y) {
   for (const m of allyInfra()) {
-    if (Math.hypot(x - m.x, y - m.y) > 12) continue;
+    if (Math.hypot(x - m.x, y - m.y) > sq5(12)) continue;
     const k = SC + "|" + LV + "|" + m.x.toFixed(2) + "," + m.y.toFixed(2);
     let poly = allyVis.get(k);
     if (!poly) {
       if (allyVis.size > 40) allyVis.clear();
-      poly = visPoly(m.x, m.y, 14);
+      poly = visPoly(m.x, m.y, sq5(12) + 2);
       allyVis.set(k, poly);
     }
     if (poly.length > 2 && pip(x, y, poly)) return true;
@@ -919,10 +900,6 @@ function nonProf(c, w) {
   if (ADNDChargen.innateWeapon(c, w.name) || specOf(c, w) || c.proficiencies.some((p) => k(p) === k(w.name) || wKey(p) === wKey(w.name))) return 0;
   return Math.max(...clsList(c).map((x) => ADNDChargen.getNonProfPenalty(x)));
 }
-var sgn = (n) => (n < 0 ? " \u2212 " : " + ") + Math.abs(n);
-function card(html) {
-  say("log", '<div class="card">' + html + "</div>");
-}
 function line(html) {
   say("log", "<div>" + html + "</div>");
 }
@@ -941,17 +918,9 @@ function conProf(c) {
   }
   return { hitPointAdjustment: 0, fighterHitPointAdjustment: 0 };
 }
-var isWarrior = () => /fighter|paladin|ranger/i.test(CUR.characterClass || "");
 function eqWeapon(id) {
   const E = window.ADNDEquipment || {};
   return (E.WEAPONS || {})[id] || (E.RANGED_WEAPONS || {})[id] || null;
-}
-function foeWeapon(f) {
-  const a = f.M.attacks[0] || {};
-  return a.weapon ? eqWeapon(a.weapon) : null;
-}
-function pcWeaponDef() {
-  return weaponDef(weaponList()[wieldIdx()]) || null;
 }
 function cellBodies(x, y, not) {
   not = not || [];
@@ -976,23 +945,6 @@ function drawPos(o) {
   return [x + q[0], y + q[1]];
 }
 var ME0 = { pc: true };
-function spaceOf(o) {
-  let D = null;
-  if (o === ME0 || o && o.pc) {
-    if (!curWeapon().ranged) D = pcWeaponDef();
-  } else if (o && o.kind) {
-    if (o.kind === "henchman") {
-      if (!hWeapon(o).ranged) D = weaponDef(hWeapons(o)[hWieldIdx(o)]);
-    } else {
-      const m = o.melee || (R9.SOLDIERS[o.type] || R9.STANDARD[o.kind] || {}).melee;
-      D = m && eqWeapon(m.id);
-    }
-  } else if (o && o.M && o.M.attacks) D = foeWeapon(o);
-  return Math.max(3, +(D && D.space) || 0);
-}
-var whoText = (o) => o === ME0 || o && o.pc ? firstName() : o.kind ? aFirst(o) : o.name;
-var lineSum = (r) => r.reduce((t, o) => t + spaceOf(o), 0);
-var lineText = (r) => r.map((o) => ESC(whoText(o)) + " " + spaceOf(o) + " ft").join(" + ") + " = " + lineSum(r) + " ft";
 function declOf(w) {
   return CB && CB.decl ? CB.decl[fk(w)] || null : null;
 }
@@ -1037,41 +989,9 @@ function fromAbs(m) {
   const doy = Math.floor(m / 1440);
   return { year: y, doy, min: m - doy * 1440 };
 }
-function recovering() {
-  return CUR && CUR.recoverUntil && absMin(getClock(CUR)) < CUR.recoverUntil;
-}
-function restDays(n) {
-  restSpells();
-  const mx = +(CUR.hpMax || 0);
-  let hp = curHp(), gained = 0;
-  const ca = isWarrior() ? conProf().fighterHitPointAdjustment ?? conProf().hitPointAdjustment : conProf().hitPointAdjustment, pen = Math.max(0, -(ca || 0)), bonus = Math.max(0, ca || 0);
-  for (let i = 0; i < n; i++) {
-    CUR.restStreak = (+CUR.restStreak || 0) + 1;
-    const s = CUR.restStreak;
-    if (s > pen && hp < mx) {
-      hp++;
-      gained++;
-    }
-    if (s === 14 && bonus && hp < mx) {
-      const b = Math.min(bonus, mx - hp);
-      hp += b;
-      gained += b;
-    }
-    if (s >= 28 && hp < mx) {
-      gained += mx - hp;
-      hp = mx;
-    }
-  }
-  addMinutes(CUR, n * 1440);
-  CUR.hpCurrent = Math.min(mx, hp);
-  saveChar(CUR);
-  restAllies(n);
-  return gained;
-}
 var R9 = window.ADNDRetinue;
 var retKey = (c) => "gcc-retinue-" + c._id;
 var RET = null;
-var TRAIL = [];
 function loadRet() {
   RET = lj(retKey(CUR)) || {};
   RET.members = RET.members || [];
@@ -1100,23 +1020,13 @@ function saveRet() {
   }
   henchSoon();
 }
-function uniqueName(m) {
-  const used = new Set(party().filter((x) => x !== m).map((x) => x.name));
-  let k = 0;
-  while (used.has(m.name) && k++ < 40) {
-    const nm = R9.nameFor(m.race || "human", m.sex);
-    m.name = nm;
-    if (m.ch) m.ch.characterName = nm;
-  }
-  return m;
-}
 function defM(m) {
   if (!Object.getOwnPropertyDescriptor(m, "M")) Object.defineProperty(m, "M", { value: { size: "M" }, enumerable: false, configurable: true });
   return m;
 }
 var nowAbs = () => absMin(getClock(CUR));
 function party() {
-  return RET ? RET.members : [];
+  return RET ? RET.members.filter((m) => ADNDMembership.withPC(m, CUR?._id)) : [];
 }
 function aHp(m) {
   return m.kind === "henchman" ? +(m.ch.hpCurrent !== "" && m.ch.hpCurrent != null ? m.ch.hpCurrent : m.ch.hpMax) : +(m.hp != null ? m.hp : m.hpMax);
@@ -1267,7 +1177,6 @@ function bodyLb(m) {
 function gearLb(m) {
   return m.kind === "henchman" && m.ch ? carriedCoins(m.ch) / 10 : 0;
 }
-var walks = (m) => !(m.fallen || m.carried || m.stay);
 var packLb = (m) => gearLb(m) + holdW(String(m.id)) / 10;
 function carriedW() {
   return party().filter((m) => m.carried).reduce((s, m) => s + (bodyLb(m) + packLb(m)) * 10, 0);
@@ -1300,7 +1209,7 @@ function bleedOut(n) {
     nar(m.name + " has bled to death.");
     logl(ESC(m.name) + " bled to death.");
   });
-  if (died.length) RET.members = party().filter((a) => !a.dead);
+  if (died.length) RET.members = RET.members.filter((a) => !died.includes(a));
   saveRet();
   if (died.length) {
     try {
@@ -1309,42 +1218,6 @@ function bleedOut(n) {
     } catch (e) {
     }
   }
-}
-function fallenCheck() {
-  if (!RET) return;
-  let ch = false;
-  party().forEach((m) => {
-    if (aHp(m) <= 0 && !m.dead) {
-      if (!m.fallen && !m.carried && !(CB && CB.allies.includes(m))) {
-        m.fallen = { sc: SC, lv: LV || null };
-        ch = true;
-      }
-      return;
-    }
-    if (m.carried) {
-      m.carried = false;
-      m.x = tok.x;
-      m.y = tok.y;
-      ch = true;
-      nar(m.name + " comes round, and you set " + (m.sex === "female" ? "her" : "him") + " down.");
-    } else if (m.fallen) {
-      const here = m.fallen.sc === SC && (m.fallen.lv || null) === (LV || null);
-      m.fallen = null;
-      ch = true;
-      nar(m.name + (here ? " comes round and gets up." : " comes round and makes " + (m.sex === "female" ? "her" : "his") + " own way back to you."));
-      if (!here) {
-        m.x = NaN;
-        m.y = NaN;
-      }
-    }
-  });
-  if (ch) {
-    saveRet();
-    placeParty();
-  }
-}
-function fallenHere() {
-  return party().filter((m) => m.fallen && m.fallen.sc === SC && (m.fallen.lv || null) === (LV || null) && okPos(m));
 }
 function setDown(m) {
   if (!m.carried) return;
@@ -1372,98 +1245,11 @@ function setDown(m) {
   hud();
   draw();
 }
-function placeParty() {
-  if (!RET || !S) return;
-  const seen = reachable(), N = NC, taken = /* @__PURE__ */ new Set([ci(tok.x) + "," + ci(tok.y)]);
-  fallenHere().forEach((m) => taken.add(ci(m.x) + "," + ci(m.y)));
-  party().filter(walks).forEach((m) => {
-    defM(m);
-    let best = null, bd = 1e9;
-    for (let cy = ci(tok.y) - 6; cy <= ci(tok.y) + 6; cy++) for (let cx = ci(tok.x) - 6; cx <= ci(tok.x) + 6; cx++) {
-      if (cx < 0 || cy < 0 || cx >= N || cy >= NR || !seen[cy * N + cx] || taken.has(cx + "," + cy)) continue;
-      const dd = Math.hypot(cc(cx) - tok.x, cc(cy) - tok.y);
-      if (dd < bd) {
-        bd = dd;
-        best = [cx, cy];
-      }
-    }
-    if (best) {
-      m.x = cc(best[0]);
-      m.y = cc(best[1]);
-      taken.add(best.join(","));
-    } else {
-      m.x = tok.x;
-      m.y = tok.y;
-    }
-  });
-  if (RET.line) TRAIL = [];
-  seedTrail();
-  FORM_C = null;
-  followForm(99);
-}
-var ORDER = [];
 var okPos = (m) => Number.isFinite(m.x) && Number.isFinite(m.y);
-function seedTrail() {
-  lineRecheck();
-  if (RET && RET.line) {
-    ORDER = party().filter(walks).filter(okPos);
-    return;
-  }
-  ORDER = party().filter(walks).filter(okPos).sort((a, b) => Math.hypot(a.x - tok.x, a.y - tok.y) - Math.hypot(b.x - tok.x, b.y - tok.y));
-  TRAIL = ORDER.map((m) => [ci(m.x), ci(m.y)]);
-}
-function lineProblem() {
-  const L = [ME0].concat(party().filter((m) => walks(m) && okPos(m) && aHp(m) > 0));
-  for (let i = 0; i + 3 <= L.length; i += 3) {
-    const r = L.slice(i, i + 3);
-    if (lineSum(r) > 10 + 1e-6) return r;
-  }
-  return null;
-}
-function lineRecheck() {
-  if (!RET || !RET.line || !CUR) return;
-  const bad = lineProblem();
-  if (!bad) return;
-  RET.line = false;
-  saveRet();
-  logl("The battle line breaks up \u2014 " + lineText(bad) + ", and three abreast have 10 ft.");
-  toast("The battle line breaks up: weapons need more than 10 ft.");
-}
 var fk = (o) => o.pc ? "pc" : o.gid != null ? o.gid + ":" + o.i : "a:" + o.id;
 var allyUp = (a) => aHp(a) > 0 && !a.out && !a.ko;
 var allyName = (a) => '<b class="ally">' + ESC(aFirst(a)) + "</b>";
 var HT = () => CB && CB.hturn;
-function restAllies(days) {
-  party().forEach((a) => {
-    const mx = aMax(a);
-    let h = aHp(a);
-    const cp = a.kind === "henchman" ? conProf(a.ch) : null, ca = cp ? /fighter|paladin|ranger/i.test(a.ch.characterClass || "") ? cp.fighterHitPointAdjustment ?? cp.hitPointAdjustment : cp.hitPointAdjustment : 0, pen = Math.max(0, -(ca || 0)), bonus = Math.max(0, ca || 0);
-    for (let i = 0; i < days; i++) {
-      a.restStreak = (+a.restStreak || 0) + 1;
-      const n = a.restStreak;
-      if (n > pen && h < mx) h++;
-      if (n === 14 && bonus && h < mx) h = Math.min(mx, h + bonus);
-      if (n >= 28 && h < mx) h = mx;
-    }
-    if (a.kind === "henchman") a.ch.hpCurrent = h;
-    else a.hp = h;
-  });
-  saveRet();
-  fallenCheck();
-}
-function owedGp() {
-  return party().reduce((s, m) => s + (+m.owedSp || 0), 0) / 10;
-}
-function payMember(m, sp) {
-  const gp = sp / 10, pu = purse(CUR), have = ADNDPurse.toGP(pu), pay = Math.min(gp, have);
-  if (pay > 0) setPurse(CUR, ADNDPurse.deductGP(pu, pay).purse);
-  const left2 = Math.round((gp - pay) * 10);
-  m.owedSp = (+m.owedSp || 0) + Math.max(0, left2);
-  if (m.kind === "henchman" && pay > 0) {
-    m.ch.wealthGP = +(m.ch.wealthGP || 0) + Math.floor(pay);
-  }
-  return pay;
-}
 function payDue() {
   const now = nowAbs();
   let left2 = [];
@@ -1483,7 +1269,7 @@ function payDue() {
     }
   });
   if (left2.length) {
-    RET.members = party().filter((m) => !left2.includes(m));
+    RET.members = RET.members.filter((m) => !left2.includes(m));
     left2.forEach((m) => nar(m.name + " has gone: a month without pay."));
   }
   saveRet();
@@ -1508,131 +1294,12 @@ function processArrivals() {
   saveRet();
   return n;
 }
-function recruit(sel, rounds) {
-  const now = nowAbs(), R = RET.recruit;
-  const cost = (sel.crier ? 10 : 0) + (sel.notices ? 50 : 0) + (sel.agents ? 300 : 0) + Math.min(50, Math.floor((+rounds || 0) / 10) * 10);
-  if (!cost) {
-    toast("Choose at least one way to spread the word.");
-    return;
-  }
-  if (!ADNDPurse.canAffordGP(purse(CUR), cost)) {
-    toast("That costs " + cost + " gp.");
-    return;
-  }
-  setPurse(CUR, ADNDPurse.deductGP(purse(CUR), cost).purse);
-  const rp = R9.recruitPercent(sel, rounds), pool = SCENES[SC].henchPool || 0, exp = pool * rp.pct / 100;
-  let n = Math.floor(exp);
-  if (Math.random() < exp - n) n++;
-  const win2 = ADNDMonsters.rollDice("2d4"), lvl = Math.max(...lvList(CUR.level).map(Number));
-  R.last = now;
-  R.lastBy = R.lastBy || {};
-  ["crier", "notices", "agents"].forEach((k) => {
-    if (sel[k]) R.lastBy[k] = now;
-  });
-  if (+rounds >= 10) R.lastBy.rounds = now;
-  R.pending = (R.pending || []).concat(Array.from({ length: n }, () => ({ at: now + d(win2) * 1440 - d(600), app: R9.rollApplicant(lvl) })));
-  sys("Recruiting: " + rp.parts.map((p) => p[0] + " " + (p[1] >= 0 ? "+" : "\u2212") + Math.abs(p[1]) + "%").join(", ") + " = <b>" + rp.pct + "%</b> of those looking for service. Cost " + cost + " gp.");
-  const town = SCENES[SC].name;
-  nar(n ? "Word goes round " + town + " that you are looking for companions. Stay here over the next " + win2 + " days in case anyone comes asking." : "You spread the word around " + town + ", but nobody seems interested this month.");
-  saveRet();
-  saveChar(CUR);
-}
-function makeOffer(app, gp, room) {
-  const kit = R9.kitFor(app.classes), total = gp + kit.cost;
-  if (party().filter((m2) => m2.kind === "henchman").length >= maxHench()) {
-    toast("Your Charisma allows no more henchmen.");
-    return null;
-  }
-  if (!ADNDPurse.canAffordGP(purse(CUR), total)) {
-    toast("The offer and their kit come to " + total + " gp.");
-    return null;
-  }
-  const oc = R9.offerChance(CUR, app, gp, room), r = d(100), ok = r <= oc.chance;
-  sys("Offer to " + ESC(app.ch.characterName) + ": " + oc.parts.map((p) => p[0] + " " + (p[1] >= 0 ? "+" : "\u2212") + Math.abs(p[1]) + "%").join(", ") + " = " + oc.chance + "%. d100 <b>" + r + "</b> \u2014 " + (ok ? '<b class="hit">accepted</b>' : '<b class="foe">refused</b>') + ".");
-  RET.recruit.applicants = RET.recruit.applicants.filter((a) => a !== app);
-  if (!ok) {
-    nar(app.ch.characterName + " thinks it over and turns you down.");
-    saveRet();
-    return false;
-  }
-  setPurse(CUR, ADNDPurse.deductGP(purse(CUR), total).purse);
-  const m = uniqueName(defM(R9.makeHenchman(app, nowAbs())));
-  m.room = !!room;
-  RET.members.push(m);
-  placeParty();
-  nar(app.ch.characterName + " shakes your hand. You pay " + gp + " gp and outfit them (" + kit.cost + " gp): " + kit.text + ".");
-  saveRet();
-  saveChar(CUR);
-  hud();
-  draw();
-  return true;
-}
 function maxHench() {
   try {
     return RULES.getCharismaDisplayProfile(+CUR.cha || 10).maximumHenchmen;
   } catch (e) {
     return 1;
   }
-}
-function hireStandard(kind, term) {
-  term = term || "short";
-  const S9 = R9.STANDARD[kind], long = term !== "short";
-  if (term === "pay") {
-    const sp = 3 * S9.daily;
-    if (!ADNDPurse.canAffordGP(purse(CUR), sp / 10)) {
-      toast("That costs " + sp + " sp.");
-      return;
-    }
-    setPurse(CUR, ADNDPurse.deductGP(purse(CUR), sp / 10).purse);
-    saveChar(CUR);
-  }
-  if (long) {
-    const r = d(6), need = term === "pay" ? 3 : 1, ok = r <= need;
-    sys(S9.name + " for a long journey: d6 <b>" + r + "</b> \u2014 needs " + (need === 1 ? "1" : "1\u20133") + (term === "pay" ? " (3 days\u2019 extra pay)" : "") + " \u2014 " + (ok ? '<b class="hit">agrees</b>' : '<b class="foe">declines</b>') + ".");
-    if (!ok) {
-      nar("The " + S9.name.toLowerCase() + " shakes his head. A few days around here, maybe \u2014 not a long road." + (term === "pay" ? " He keeps the extra pay you offered." : ""));
-      hud();
-      return;
-    }
-  }
-  const m = uniqueName(defM(R9.makeHireling(kind, nowAbs())));
-  m.term = long ? "long" : "short";
-  RET.members.push(m);
-  placeParty();
-  saveRet();
-  nar(m.name + " agrees to come along as your " + R9.STANDARD[kind].name.toLowerCase() + " \u2014 1 sp a day, or 3 sp a day and a quarter share in a dungeon, paid when you get back.");
-  hud();
-  draw();
-}
-function marketNow() {
-  const mo = Math.floor(nowAbs() / R9.MONTH);
-  if (RET.market.month !== mo) {
-    RET.market = { month: mo, list: R9.villageSoldiers() };
-    saveRet();
-  }
-  return RET.market.list;
-}
-function hireSoldier(type) {
-  const S9 = R9.SOLDIERS[type], L = marketNow(), e = L.find((x) => x.type === type);
-  if (!e || e.n <= 0) {
-    toast("No more of those this month.");
-    return;
-  }
-  const cost = S9.wage / 10;
-  if (!ADNDPurse.canAffordGP(purse(CUR), cost)) {
-    toast("A month\u2019s wage in advance is " + S9.wage + " sp.");
-    return;
-  }
-  setPurse(CUR, ADNDPurse.deductGP(purse(CUR), cost).purse);
-  e.n--;
-  const m = uniqueName(defM(R9.makeSoldier(type, nowAbs())));
-  RET.members.push(m);
-  placeParty();
-  saveRet();
-  saveChar(CUR);
-  nar(m.name + ", " + S9.name.toLowerCase() + ", takes your coin: a month\u2019s wage in advance (" + S9.wage + " sp). He brings his own arms: " + S9.kitText + ".");
-  hud();
-  draw();
 }
 var lootKey = () => true ? host.groundKey(CUR._id) : "gcc-loot-" + SC + "-" + CUR._id;
 var LOOT = [];
@@ -1922,7 +1589,7 @@ function memberWin(m, back) {
   if (!m) return;
   const L = R9.loyalty(CUR, m, nowAbs()), st = aStat(m), c = m.ch;
   const ab = c ? [["STR", strText(c)], ["INT", c.int], ["WIS", c.wis], ["DEX", c.dex], ["CON", c.con], ["CHA", c.cha]] : m.abil ? [["STR", m.abil.str], ["INT", m.abil.int], ["WIS", m.abil.wis], ["DEX", m.abil.dex], ["CON", m.abil.con], ["CHA", m.abil.cha]] : null;
-  const body = (ab ? '<div class="ab-grid" style="margin-bottom:10px">' + ab.map(([l, v]) => '<div class="ab"><div class="l">' + l + '</div><div class="v">' + ESC(v || "\u2014") + "</div></div>").join("") + "</div>" : "") + '<div class="kv"><span>Hit points</span><b>' + aHp(m) + " / " + aMax(m) + "</b><span>Armour class</span><b>" + st.ac + (c && c.armorWorn ? " (" + ESC(c.armorWorn) + ")" : "") + "</b><span>Fights with</span><b>" + ESC(st.melee.name) + " " + ESC(st.melee.dmg) + (st.ranged ? " \xB7 " + ESC(st.ranged.name) + " " + ESC(st.ranged.dmg) + " (" + aAmmo(m) + " shots left)" : "") + "</b>" + (!c && m.align ? "<span>Alignment</span><b>" + ESC(R9.ALIGN_NAME[m.align] || m.align) + "</b>" : "") + (c ? "<span>Alignment</span><b>" + ESC(c.alignment || "\u2014") + "</b><span>Experience</span><b>" + xpTotal(c).toLocaleString() + (canTrain(c) ? " \u2014 ready to train" : "") + "</b><span>Their purse</span><b>" + gpText(c) + " gp</b>" : "<span>Fights won</span><b>" + (+m.battles || 0) + "</b>") + "<span>In your service since</span><b>" + ESC(dateText(fromAbs(m.hiredAbs))) + '</b></div>' + ((isGM()||campGm())?'<div class="cat" style="margin-top:8px">LOYALTY \u2014 ' + ESC(L.word.name.toUpperCase()) + " (" + L.score + ')</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">' + ESC(L.word.text) + ' Checked as morale in a fight (OSRIC 2.2.4).</div><div class="kv">' + L.parts.map(([l, v]) => "<span>" + ESC(l) + "</span><b>" + (v > 0 && l !== "Base" ? "+" : "") + v + "</b>").join("") + "</div>":'');
+  const body = (ab ? '<div class="ab-grid" style="margin-bottom:10px">' + ab.map(([l, v]) => '<div class="ab"><div class="l">' + l + '</div><div class="v">' + ESC(v || "\u2014") + "</div></div>").join("") + "</div>" : "") + '<div class="kv"><span>Hit points</span><b>' + aHp(m) + " / " + aMax(m) + "</b><span>Armour class</span><b>" + st.ac + (c && c.armorWorn ? " (" + ESC(c.armorWorn) + ")" : "") + "</b><span>Fights with</span><b>" + ESC(st.melee.name) + " " + ESC(st.melee.dmg) + (st.ranged ? " \xB7 " + ESC(st.ranged.name) + " " + ESC(st.ranged.dmg) + " (" + aAmmo(m) + " shots left)" : "") + "</b>" + (!c && m.align ? "<span>Alignment</span><b>" + ESC(R9.ALIGN_NAME[m.align] || m.align) + "</b>" : "") + (c ? "<span>Alignment</span><b>" + ESC(c.alignment || "\u2014") + "</b><span>Experience</span><b>" + xpTotal(c).toLocaleString() + (canTrain(c) ? " \u2014 ready to train" : "") + "</b><span>Their purse</span><b>" + gpText(c) + " gp</b>" : "<span>Fights won</span><b>" + (+m.battles || 0) + "</b>") + "<span>In your service since</span><b>" + ESC(dateText(fromAbs(m.hiredAbs))) + "</b></div>" + (isGM() || campGm() ? '<div class="cat" style="margin-top:8px">LOYALTY \u2014 ' + ESC(L.word.name.toUpperCase()) + " (" + L.score + ')</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">' + ESC(L.word.text) + ' Checked as morale in a fight (OSRIC 2.2.4).</div><div class="kv">' + L.parts.map(([l, v]) => "<span>" + ESC(l) + "</span><b>" + (v > 0 && l !== "Base" ? "+" : "") + v + "</b>").join("") + "</div>" : "");
   const inRet = party().includes(m);
   const payRow = inRet && m.kind === "soldier" && !m.quest ? '<div class="cat" style="margin-top:10px">PAY</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">Better pay makes a steadier man: good pay +5 loyalty, very good +10. Raising it costs the difference for the month already paid.</div><div style="display:flex;flex-wrap:wrap;gap:6px">' + ["standard", "good", "verygood"].map((k) => '<button class="btn' + ((m.pay || "standard") === k ? " on" : "") + '" data-pay="' + k + '">' + R9.PAY_NAME[k] + " \xB7 " + Math.round(R9.SOLDIERS[m.type].wage * R9.PAY_RATE[k]) + " sp a month</button>").join("") + "</div>" : "";
   const orders = inRet && !st.noncombatant ? '<div class="cat" style="margin-top:10px">IN A FIGHT</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">' + (m.kind === "henchman" && !(m.autoHench ?? RET?.autoHench) ? "You command henchmen on their turns; this order applies when the game runs them." : "What they do when the game runs them.") + '</div><div style="display:flex;flex-wrap:wrap;gap:6px">' + ORDERS.map(([k, l, t]) => '<button class="btn' + ((m.order || "") === k ? " on" : "") + '" data-order="' + k + '" title="' + ESC(t) + '">' + ESC(l) + "</button>").join("") + "</div>" + (m.kind === "henchman" ? '<div class="kv" style="margin-top:8px"><span>Wields</span><b><select id="mem-wield" style="font:inherit;background:var(--bg2,#1d1711);color:inherit;border:1px solid var(--brd);border-radius:3px;padding:2px 4px">' + hWeapons(m).map((w, i) => {
@@ -1989,10 +1656,6 @@ function winShell(title, sub, body, foot, tabs, w) {
   win.innerHTML = '<div class="win-h"><div><b>' + ESC(title) + "</b>" + (sub ? "<i>" + ESC(sub) + "</i>" : "") + '</div><button class="win-x" aria-label="Close">\u2715</button></div>' + (tabs || "") + '<div class="win-b">' + body + "</div>" + (foot || "");
   win.classList.add("on");
   win.querySelector(".win-x").onclick = closeWin;
-}
-function pursFoot(extra) {
-  const pu = purse(CUR), t = [["pp", "pp"], ["gp", "gp"], ["ep", "ep"], ["sp", "sp"], ["cp", "cp"]].filter(([k]) => pu[k]).map(([k, l]) => pu[k].toLocaleString() + " " + l).join(" ") || "empty";
-  return '<div class="win-f">Your purse: <b>' + t + "</b>" + (extra || "") + '<button class="btn" style="margin-left:auto" data-close>Leave</button></div>';
 }
 function bindClose() {
   win.querySelectorAll("[data-close]").forEach((b) => b.onclick = closeWin);
@@ -2150,6 +1813,7 @@ function holderById(id) {
   return holderList().find((h) => h.id === String(id)) || null;
 }
 function holderHere(H) {
+  if (window.GCCLocalPilot?.moving) return "Finish or stop the journey before transferring gear.";
   if (CB || window.GCCSidebar?.gearLocked?.()) return "Not in the middle of a fight.";
   if (H.mount) {
     const D = mountDef(H.m.type) || {}, st = (SCENES[SC] || {}).start || {};
@@ -2162,7 +1826,7 @@ function holderHere(H) {
 function holdSweep() {
   if (!CUR || !RET || !Array.isArray(CUR.items)) return;
   const live = /* @__PURE__ */ new Map();
-  party().forEach((m) => live.set(String(m.id), m));
+  RET.members.forEach((m) => live.set(String(m.id), m));
   (RET.mounts || []).forEach((m) => live.set(String(m.id), m));
   const lost = {};
   CUR.items.forEach((r) => {
@@ -2685,19 +2349,6 @@ function spellsRested(c) {
   c._memBase = memSnap(c);
   return m;
 }
-function restSpells() {
-  let mx = spellsRested(CUR);
-  if (CUR.familiar) CUR.familiar.hp = CUR.familiar.hpMax;
-  party().forEach((m) => {
-    if (m.kind === "henchman") mx = Math.max(mx, spellsRested(m.ch));
-  });
-  if (mx) {
-    addMinutes(CUR, mx);
-    logl("Memorising again the spells cast since the last rest: " + mx + " minutes (15 a spell level).");
-  }
-  saveChar(CUR);
-  saveRet();
-}
 var BOOK_MAX = { "magic-user": (i) => i >= 19 ? 22 : i >= 18 ? 18 : i >= 17 ? 14 : i >= 15 ? 11 : i >= 13 ? 9 : i >= 11 ? 7 : 6, illusionist: (i) => i >= 19 ? 22 : i >= 18 ? 18 : i >= 17 ? 14 : 11 };
 var inBook = (c, cls, nm) => (c.spells || []).some((e) => e && e.name && spellCls(c, e) === cls && nkey(e.name) === nkey(nm));
 function bookPicks(c, cls) {
@@ -3099,76 +2750,9 @@ var CAST_MSG = "";
 function actorNow() {
   return !CB ? null : HT() ? HT().a : CB.phase === "pc" || CB.phase === "moving" ? ME0 : null;
 }
-var trackerPref = lj("gcc-tracker-layout") || {};
 function castSay(m) {
   logl(m);
   CAST_MSG = String(m).replace(/<[^>]+>/g, "");
-}
-var FORM_C = null;
-function formOf() {
-  const F = RET.form || (RET.form = {});
-  if (!F.pc) F.pc = [0, 1];
-  const ids = new Set(party().map((m) => String(m.id)));
-  Object.keys(F).forEach((k) => {
-    if (k !== "pc" && !ids.has(k)) delete F[k];
-  });
-  const used = () => new Set(Object.values(F).map((v) => v.join()));
-  party().slice().sort((a, b) => (a.kind === "torchbearer" ? 0 : 1) - (b.kind === "torchbearer" ? 0 : 1)).forEach((m) => {
-    if (F[m.id]) return;
-    const u = used();
-    let r = m.kind === "porter" ? 2 : 1, put = null;
-    for (; !put && r < 40; r++) for (const f of [1, 0, 2]) if (!u.has(r + "," + f)) {
-      put = [r, f];
-      break;
-    }
-    F[m.id] = put || [9, 1];
-    FORM_C = null;
-  });
-  return F;
-}
-function formTargets() {
-  const F = formOf(), H = RET.head && (RET.head[0] || RET.head[1]) ? RET.head : [0, -1], P = F.pc, px = ci(tok.x), py = ci(tok.y);
-  const L = party().filter((m) => walks(m) && okPos(m) && aHp(m) > 0), key = px + "," + py + "|" + H.join() + "|" + JSON.stringify(F) + "|" + L.map((m) => m.id).join() + "|" + SC + "|" + (LV || "");
-  if (FORM_C && FORM_C.key === key) return FORM_C.want;
-  const seen = reachable(), N = NC, taken = /* @__PURE__ */ new Set([px + "," + py]), want = /* @__PURE__ */ new Map();
-  party().forEach((m) => {
-    if (!walks(m) && okPos(m) && !m.carried) taken.add(ci(m.x) + "," + ci(m.y));
-  });
-  FOES.forEach((f) => {
-    if (alive(f)) taken.add(ci(f.x) + "," + ci(f.y));
-  });
-  L.slice().sort((a, b) => F[a.id][0] - F[b.id][0] || F[a.id][1] - F[b.id][1]).forEach((m) => {
-    const g = F[m.id], dr = g[0] - P[0], df = g[1] - P[1], wx = px - H[0] * dr - H[1] * df, wy = py - H[1] * dr + H[0] * df;
-    let best = null, bd = 1e9;
-    for (let r = 0; r <= 5 && !best; r++) for (let y = wy - r; y <= wy + r; y++) for (let x = wx - r; x <= wx + r; x++) {
-      if (Math.max(Math.abs(x - wx), Math.abs(y - wy)) !== r || x < 0 || y < 0 || x >= N || y >= NR || !seen[y * N + x] || taken.has(x + "," + y)) continue;
-      const dd = Math.hypot(x - wx, y - wy) + Math.hypot(x - px, y - py) * 0.01;
-      if (dd < bd) {
-        bd = dd;
-        best = [x, y];
-      }
-    }
-    if (best) {
-      want.set(m, best);
-      taken.add(best.join());
-    }
-  });
-  FORM_C = { key, want };
-  return want;
-}
-function followForm(sp) {
-  if (!RET || !S || CB) return;
-  const want = formTargets();
-  want.forEach((c, m) => {
-    const gx = cc(c[0]), gy = cc(c[1]), dx = gx - m.x, dy = gy - m.y, dd = Math.hypot(dx, dy);
-    if (dd <= sp || dd < 1e-6) {
-      m.x = gx;
-      m.y = gy;
-    } else {
-      m.x += dx / dd * sp;
-      m.y += dy / dd * sp;
-    }
-  });
 }
 var SELID = "pc";
 var TGTID = null;
@@ -3364,24 +2948,58 @@ var CW_CLASS = {
   monk: ["no armour; club, crossbow, dagger, hand axe, javelin, pole arm, spear, staff"]
 };
 var CW_RACE = { human: "no special abilities, no level limit", dwarf: "infravision 60 ft; stone-kenning; sturdy against magic and poison", elf: "infravision 60 ft; +1 with bows and swords; resists sleep and charm", gnome: "infravision 60 ft; stone-kenning; sturdy against magic and poison", "half-elf": "infravision 60 ft; finds secret doors; resists sleep and charm", halfling: "infravision 60 ft; +3 with bow and sling; sturdy against magic and poison", "half-orc": "infravision 60 ft" };
-function cwOrd(n) {
-  return n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
-}
 function cwKv(k, v) {
   return '<div class="cw-kv"><span>' + k + "</span><span>" + v + "</span></div>";
 }
 function cwFoot(c) {
   return '<div class="win-f"><span style="font-size:14px">Purse <b>' + ESC(ADNDEquipment.priceText(ADNDPurse.toGP(purse(c)))) + '</b></span><button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>';
 }
-function companyTab(c,who,tab){
-  return ADNDRelationships.companyTab({orders:ORDERS,notify:()=>henchSoon(),since:m=>dateText(fromAbs(m.hiredAbs)),
-    loyalty:m=>R9.loyalty(c,m,nowAbs()),weaponFor:(m,k)=>{
-      if(!['shoot','guard','melee'].includes(k))return null;
-      const i=hWeapons(m).findIndex((w,i)=>!!hWeapon(m,i).ranged===(k==='shoot'));
-      return i<0?null:i;
-    },canTrain,c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,
-    mountBeast,rideLock,setTravelRide,aHp,aMax,aStat,clsLine,maxHench,henchLocked,newMount,mountDef,MOUNT_BEAST,
-    canCreate:()=>isGM()||campGm(),refresh:()=>{hud();draw();charWin(tab)}});
+function companyTab(c, who, tab) {
+  if (tab === "henchmen" && c === CUR && RET && !CB && inSettlement()) {
+    processArrivals();
+    if (party().some((m) => m.kind === "soldier" && !m.quest && m.paidUntil <= nowAbs())) payDue();
+  }
+  return ADNDRelationships.companyTab({
+    orders: ORDERS,
+    notify: () => henchSoon(),
+    since: (m) => dateText(fromAbs(m.hiredAbs)),
+    loyalty: (m) => R9.loyalty(c, m, nowAbs()),
+    weaponFor: (m, k) => {
+      if (!["shoot", "guard", "melee"].includes(k)) return null;
+      const i = hWeapons(m).findIndex((w, i2) => !!hWeapon(m, i2).ranged === (k === "shoot"));
+      return i < 0 ? null : i;
+    },
+    canTrain,
+    c,
+    who,
+    tab,
+    RET,
+    win,
+    ESC,
+    holderList,
+    holderById,
+    loadInfo,
+    holdW,
+    lbText,
+    mountBeast,
+    rideLock,
+    setTravelRide,
+    aHp,
+    aMax,
+    aStat,
+    clsLine,
+    maxHench,
+    henchLocked,
+    newMount,
+    mountDef,
+    MOUNT_BEAST,
+    canCreate: () => isGM() || campGm(),
+    refresh: () => {
+      hud();
+      draw();
+      charWin(tab);
+    }
+  });
 }
 function rideLock(c, H) {
   if (H && !ADNDRiding.available(H.m)) return "This companion is unavailable.";
@@ -3439,21 +3057,21 @@ function charWin(tab) {
   const head = '<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">' + (WHO ? ESC(WHO.first.charAt(0).toUpperCase()) : portHtml(c)) + '</div><div style="flex:1;min-width:0"><b style="font-size:19px">' + ESC(WHO ? WHO.name : c.characterName || "Character") + '</b><i style="display:block">' + ESC(WHO ? (WHO.mount ? WHO.role : WHO.m.kind === "henchman" ? cap(String(WHO.m.race || "")) + " " + roleOf(WHO.m).toLowerCase() : roleOf(WHO.m)) + " \xB7 " + (!WHO.mount && WHO.m.kind === "henchman" ? "henchman of " : "with ") + String(c.characterName || "you").split(" ")[0] : (CW_TAB === "level" ? cap(c.race || "") : [cap(c.race), String(c.characterClass || "").toLowerCase(), c.level].filter(Boolean).join(" ")) + (c.alignment ? " \xB7 " + c.alignment : "")) + "</i></div>" + xpBox + '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">\xD7</button></div>';
   const canOwn = !WHO || WHO && !WHO.mount && WHO.m.kind === "henchman" && WHO.m.ch;
   if (WHO && CW_TAB === "henchmen" || !canOwn && CW_TAB === "mounts") CW_TAB = "sheet";
-  if(CW_TAB==='service'&&(!WHO||!canOwn))CW_TAB='sheet';
+  if (CW_TAB === "service" && (!WHO || !canOwn)) CW_TAB = "sheet";
   const company = ["henchmen", "mounts", "service"].includes(CW_TAB) ? companyTab(c, WHO, CW_TAB) : null;
-  const tabs = '<div class="win-tabs" style="padding:0 6px;flex-wrap:wrap">' + [["sheet", "Sheet"], ["inv", "Gear"], ["level", "Details"]].concat(spOk ? [["spells", "Spells"]] : []).concat(SW ? [["fx", "Effects" + (fxN ? " " + fxN : "")]] : []).concat(!WHO ? [["henchmen", "Henchmen"]] : []).concat(WHO&&canOwn?[['service','Service']]:[]).concat(canOwn ? [["mounts", "Mounts"]] : []).map(([k, l]) => '<button data-cwtab="' + k + '" style="min-height:44px;padding:11px 14px"' + (k === CW_TAB ? ' class="on"' : "") + ">" + l + "</button>").join("") + "</div>";
+  const tabs = '<div class="win-tabs" style="padding:0 6px;flex-wrap:wrap">' + [["sheet", "Sheet"], ["inv", "Gear"], ["level", "Details"]].concat(spOk ? [["spells", "Spells"]] : []).concat(SW ? [["fx", "Effects" + (fxN ? " " + fxN : "")]] : []).concat(!WHO ? [["henchmen", "Henchmen"]] : []).concat(WHO && canOwn ? [["service", "Service"]] : []).concat(canOwn ? [["mounts", "Mounts"]] : []).map(([k, l]) => '<button data-cwtab="' + k + '" style="min-height:44px;padding:11px 14px"' + (k === CW_TAB ? ' class="on"' : "") + ">" + l + "</button>").join("") + "</div>";
   const keep = win.querySelector(".cw-pack"), top = keep ? keep.scrollTop : 0;
   if (!win.classList.contains("actor-frame")) win.style.width = CW_TAB === "level" ? "min(670px, 95%)" : CW_TAB === "spells" || CW_TAB === "sheet" && WHO ? "860px" : CW_TAB === "inv" ? Math.min(1040, Math.max(640, (($("vp") || {}).clientWidth || window.innerWidth) - 56)) + "px" : "860px";
   win.innerHTML = head + tabs + (WHO?.mount && CW_TAB === "level" ? mountDetails(c, WHO) : company ? company.html : CW_TAB === "fx" ? '<div class="win-b" style="padding:10px 16px">' + fxBody(SW) + "</div>" : CW_TAB === "level" ? WHO ? !WHO.mount && WHO.m.kind === "henchman" && WHO.m.ch ? '<div class="win-b" style="padding:10px 16px">' + levelBody(WHO.m.ch) + "</div>" : '<div class="win-b" style="padding:16px"><div class="cw-empty">' + ESC(WHO.first) + " has no class levels to show.</div></div>" : '<div class="win-b" style="padding:10px 16px">' + levelBody(c) + "</div>" : CW_TAB === "spells" ? spellsTab(c, SW) : CW_TAB === "sheet" ? WHO ? whoSheet(c, WHO) : '<div class="win-b" style="padding:10px 16px">' + sheetBody(c) + "</div>" + cwFoot(c) : (WHO ? holderBody(c, WHO) : gearBody(c)) + '<div class="win-f" style="font-size:14px;color:var(--tx3)">' + (WHO ? (holdRows(WHO.id).length ? '<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>' : "") + (WHO.mount ? "" : '<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">' + ESC(WHO.first) + "\u2019s sheet</button>") : "<span>Drag to an actor or container. Shift-drag to split. Select items for Transfer.</span>") + '<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');
   win.classList.add("on");
   win.querySelector(".win-x").onclick = closeWin;
   bindClose();
-  if (window.ADNDRelationships && (isGM() || campGm()) && (!WHO&&CW_TAB==="sheet"&&c.actorType!=="npc")) {
+  if (window.ADNDRelationships && (isGM() || campGm()) && (!WHO && CW_TAB === "sheet" && c.actorType !== "npc")) {
     const btn = document.createElement("button"), x = win.querySelector(".win-x");
     btn.className = "btn";
     btn.dataset.service = "";
     btn.textContent = "Assign henchman";
-    btn.onclick = () => ADNDRelationships.open({ owner: c._id, assign:!WHO,actor: WHO ? WHO.m.id : "" });
+    btn.onclick = () => ADNDRelationships.open({ owner: c._id, assign: !WHO, actor: WHO ? WHO.m.id : "" });
     x.before(btn);
   }
   if (win.querySelector("[data-move-box]")) bindRide(c, WHO);
@@ -3499,12 +3117,12 @@ function fxBody(w) {
     const L = R.filter((e) => e.grp === k), open = FX_UI.open[k];
     return '<div style="margin-bottom:8px"><div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:center;padding:6px;background:var(--bg3,rgba(255,255,255,.04));border-radius:6px"><button type="button" data-fx="fold" data-id="' + k + '" style="background:none;border:0;color:var(--tx1);font:inherit;font-weight:700;text-align:left;cursor:pointer;min-height:34px">' + (open ? "\u25BC" : "\u25B6") + " " + label + (open && L.length ? "" : " (" + L.length + ")") + '</button><span style="font-size:13px;color:var(--tx3)">Source</span><span style="font-size:13px;color:var(--tx3)">' + (k === "temp" ? "Duration" : "") + '</span><span style="text-align:right">' + (first && gm ? '<button type="button" class="buy" data-fx="add" data-id="" style="min-height:34px;padding:2px 12px">+ Add</button>' : "") + "</span></div>" + (open ? (k === "temp" ? add : "") + L.map(row).join("") : "") + "</div>";
   }).join("");
-  let card2 = "";
+  let card = "";
   if (FX_UI.card && FX_SPELL[FX_UI.card]) {
     const k = FX_SPELL[FX_UI.card], R2 = spellRefByKey("", k);
-    if (R2) card2 = spellCard({ name: k.replace(/(^|\s)\S/g, (x) => x.toUpperCase()), cls: "", lv: 0, meta: null }, R2);
+    if (R2) card = spellCard({ name: k.replace(/(^|\s)\S/g, (x) => x.toUpperCase()), cls: "", lv: 0, meta: null }, R2);
   }
-  return body + (R.length ? "" : '<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on ' + ESC(who) + ".</div>") + card2;
+  return body + (R.length ? "" : '<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on ' + ESC(who) + ".</div>") + card;
 }
 function fxBind(w) {
   win.querySelectorAll("[data-fx]").forEach((b) => b.onclick = () => {
@@ -3536,6 +3154,13 @@ function fxBind(w) {
     const body = win.querySelector(".win-b");
     if (body) body.style.position = "relative";
   }
+}
+function sheetRevision(c) {
+  const owner = CUR, scope = () => window.ADNDWhere?.camp?.() || "";
+  const cp = scope();
+  const read = () => c === owner ? JSON.stringify(allChars().find((x) => String(x._id) === String(owner._id))) : localStorage.getItem(retKey(owner));
+  const saved = read();
+  return () => CUR === owner && scope() === cp && read() === saved;
 }
 function levelGM(c) {
   if (!isGM() || CB || !CUR) return false;
@@ -3732,11 +3357,8 @@ function proficiencyEditor(c) {
   const gm = levelGM(c), original = JSON.stringify(c), start = proficiencyInfo(c), E = window.ADNDEquipment;
   const draft = { ...c, wpReserved: gm ? 0 : start.reserved, proficiencies: start.names.slice(), specWeapon: start.spec, specDouble: start.dbl };
   const allowed = [...Object.values(E.WEAPONS), ...Object.values(E.RANGED_WEAPONS)].filter((d2) => gm || clsList(c).some((k) => E.canUseItem(k, d2))).map((d2) => d2.name).sort();
-  const campaign = () => window.ADNDWhere?.camp?.() || "";
-  const scope = campaign();
-  const current = () => JSON.stringify(allChars().find((x) => String(x._id) === String(c._id)));
-  const snapshot = c === CUR ? current() : null;
-  const valid = () => spellHostReady() && scope === campaign() && (!gm || levelGM(c)) && JSON.stringify(c) === original && (c !== CUR || snapshot === current()) && (c === CUR || !henchLocked() && holderById(GEAR.who)?.m.ch === c);
+  const unchanged = sheetRevision(c);
+  const valid = () => spellHostReady() && unchanged() && (!gm || levelGM(c)) && JSON.stringify(c) === original && (c === CUR || !henchLocked() && holderById(GEAR.who)?.m.ch === c);
   winShell(
     "Weapon proficiencies",
     c.characterName || "",
@@ -3934,7 +3556,7 @@ function classDetails(c, index) {
   const rows = xpRows(c), r = rows[index], gm = levelGM(c) && spellHostReady();
   if (!r) return;
   const k = r.cls.replace("_", "-"), label = cap(k.replace("-", " ")), norm = (s) => String(s).toLowerCase().replace(/[ _-]/g, "");
-  const log = Array.isArray(c.levelLog) ? c.levelLog : [], before = JSON.stringify(c);
+  const log = Array.isArray(c.levelLog) ? c.levelLog : [], before = JSON.stringify(c), unchanged = sheetRevision(c);
   const max = +c.hpMax || 0, hp = c.hpCurrent == null || c.hpCurrent === "" ? max : +c.hpCurrent;
   const profile = conProf(c), con = Number((/^(fighter|paladin|ranger)$/.test(k) ? profile.fighterHitPointAdjustment : null) ?? profile.hitPointAdjustment) || 0;
   const shared = log.find((e) => rows.length > 1 && String(e.label).includes(",") && String(e.label).split(",").some((x) => norm(x) === norm(label + " 1")));
@@ -4012,7 +3634,7 @@ function classDetails(c, index) {
     if (!Number.isSafeInteger(max + delta) || max + delta < 1 || !Number.isSafeInteger(hp + delta) || hp > max) return fail("Check HP totals before saving.");
     el("preview").textContent = "After save \xB7 " + (hp + delta) + " / " + (max + delta) + " HP";
     if (!save) return;
-    if (!win.isConnected || !el("save") || !levelGM(c) || !spellHostReady() || JSON.stringify(c) !== before) return fail("Access or character changed. Reopen class details.");
+    if (!win.isConnected || !el("save") || !levelGM(c) || !spellHostReady() || !unchanged() || JSON.stringify(c) !== before) return fail("Access or character changed. Reopen class details.");
     const changes = { levelLog: next, hpMax: max + delta, hpCurrent: hp + delta };
     if (xp !== r.xp) {
       const ready = readyLevels(c);
@@ -4054,7 +3676,7 @@ function levelBind(c) {
   win.querySelectorAll("[data-lvedit]").forEach((b) => b.onclick = () => levelEditWin(c, +b.dataset.lvedit));
 }
 function levelEditWin(c, i) {
-  const henchSnapshot = c !== CUR ? JSON.stringify(c) : null;
+  const before = JSON.stringify(c), unchanged = sheetRevision(c);
   if (!levelGM(c)) return;
   const totals = i === void 0, rows = xpRows(c), L = c.levelLog || [], e = L[i] || { label: "", roll: "", hp: 0, when: "" };
   const mx = +c.hpMax, hp = c.hpCurrent == null || c.hpCurrent === "" ? mx : +c.hpCurrent;
@@ -4083,6 +3705,8 @@ function levelEditWin(c, i) {
   function commit(del) {
     if (!levelGM(c)) return error("GM access outside combat is required.");
     if (+c.hpMax !== mx || +(c.hpCurrent === "" ? mx : c.hpCurrent ?? mx) !== hp) return error("HP changed. Reopen the editor.");
+    if (!spellHostReady() || !win.isConnected || !unchanged() || JSON.stringify(c) !== before)
+      return error("Character changed. Reload the sheet before saving.");
     const changes = {};
     if (totals) {
       const values = rows.map((_, j) => num("xp" + j));
@@ -4121,7 +3745,7 @@ function levelEditWin(c, i) {
     const note = totals ? "XP and HP corrected" : del ? "Level record deleted" : "Level record saved";
     if (c !== CUR) {
       const h = holderById(GEAR.who);
-      if (h) h.snapshot = henchSnapshot;
+      if (h) h.snapshot = before;
       if (h?.m.ch !== c || !saveHenchChange(h, changes, "level")) return error("Could not save this henchman. Check storage and reopen the sheet.");
       gmLog(ESC(c.characterName) + " \xB7 " + ESC(note));
     } else {
@@ -4164,7 +3788,7 @@ function mountSheet(c, H) {
     return '<div class="mount-rider"><div><b>' + ESC(x.name) + "</b><small>" + ESC(description) + "</small></div><span>" + ESC(reason || (o ? weight(o.total) + " \xB7 " + speed(o.move) : "\u2014")) + '</span><button class="btn" data-rider="' + i + '" ' + (locked || reason ? "disabled" : "") + ">" + (active ? "Dismount" : previous ? "Switch mount" : "Assign") + "</button></div>";
   }).join("");
   const status = unavailable ? "Unavailable" : total > limit ? "Over capacity" : total > easy ? "Half speed" : B ? "Full speed" : "Pack animal";
-  return '<div class="win-b" data-mount-sheet style="padding:12px 16px;overflow:auto"><div class="cw-g4">' + cwBox("HIT POINTS", (+m.hp || 0) + " / " + (+m.hpMax || 0), hd ? hd.n + (hd.plus ? "+" + hd.plus : "") + " HD" : "") + cwBox("ARMOUR CLASS", B?.ac ?? "\u2014", ESC(B?.size || "")) + cwBox("GROUND", ground ? speed(ground) : B ? "0\u2033" : "\u2014", status) + cwBox(B?.fly ? "FLIGHT" : "BASE MOVE", speed(B?.fly?(unavailable?0:ADNDRiding.loadedFlight(B.fly/10,total,easy,limit)):move),B?.fly?'At current load':'Unloaded') + '</div><div class="mount-columns"><div><div class="cat">LOAD</div>' + stat("Cargo", weight(cargo)) + stat("Rider", ride ? weight(ride.rider) + (ride.estimated ? " (estimated)" : "") : "\u2014") + stat("Rider\u2019s gear", ride ? weight(ride.gear) : "\u2014") + stat("Total", weight(total) + " / " + weight(limit)) + '<div class="gear-meter" style="margin:8px 0"><i style="width:' + (limit ? Math.min(100, total / limit * 100) : 0) + "%;background:var(--" + (total > limit ? "foe" : total > easy ? "gold" : "good") + ')"></i><em style="left:' + (limit ? easy / limit * 100 : 0) + '%"></em></div>' + stat("Full speed through", weight(easy)) + stat(total > limit ? "Excess" : "Room left", weight(Math.abs(limit - total))) + '</div><div><div class="cat">COMBAT</div>' + stat("Role", war ? "Combat mount" : "Noncombatant") + stat("To hit AC 0", war && B?.hd && RULES ? monThac0(B) : "\u2014") + cwKv("Attacks", attack) + stat("Panic", panic ? panic + "%" : "None") + stat("Morale", war ? "No check" : "\u2014") + (panic ? "<small>Checks for fire, sudden movement, loud noise or strange smells.</small>" : "") + '</div></div><div class="cat">TRAVEL RIDER</div>' + stat("Owner", ADNDRiding.owner(c, RET, m)) + (locked ? "<small>" + ESC(locked) + "</small>" : "") + rows + (m.notes ? '<div class="cat">NOTES</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">' + ESC(m.notes) + "</div>" : "") + "</div>";
+  return '<div class="win-b" data-mount-sheet style="padding:12px 16px;overflow:auto"><div class="cw-g4">' + cwBox("HIT POINTS", (+m.hp || 0) + " / " + (+m.hpMax || 0), hd ? hd.n + (hd.plus ? "+" + hd.plus : "") + " HD" : "") + cwBox("ARMOUR CLASS", B?.ac ?? "\u2014", ESC(B?.size || "")) + cwBox("GROUND", ground ? speed(ground) : B ? "0\u2033" : "\u2014", status) + cwBox(B?.fly ? "FLIGHT" : "BASE MOVE", speed(B?.fly ? unavailable ? 0 : ADNDRiding.loadedFlight(B.fly / 10, total, easy, limit) : move), B?.fly ? "At current load" : "Unloaded") + '</div><div class="mount-columns"><div><div class="cat">LOAD</div>' + stat("Cargo", weight(cargo)) + stat("Rider", ride ? weight(ride.rider) + (ride.estimated ? " (estimated)" : "") : "\u2014") + stat("Rider\u2019s gear", ride ? weight(ride.gear) : "\u2014") + stat("Total", weight(total) + " / " + weight(limit)) + '<div class="gear-meter" style="margin:8px 0"><i style="width:' + (limit ? Math.min(100, total / limit * 100) : 0) + "%;background:var(--" + (total > limit ? "foe" : total > easy ? "gold" : "good") + ')"></i><em style="left:' + (limit ? easy / limit * 100 : 0) + '%"></em></div>' + stat("Full speed through", weight(easy)) + stat(total > limit ? "Excess" : "Room left", weight(Math.abs(limit - total))) + '</div><div><div class="cat">COMBAT</div>' + stat("Role", war ? "Combat mount" : "Noncombatant") + stat("To hit AC 0", war && B?.hd && RULES ? monThac0(B) : "\u2014") + cwKv("Attacks", attack) + stat("Panic", panic ? panic + "%" : "None") + stat("Morale", war ? "No check" : "\u2014") + (panic ? "<small>Checks for fire, sudden movement, loud noise or strange smells.</small>" : "") + '</div></div><div class="cat">TRAVEL RIDER</div>' + stat("Owner", ADNDRiding.owner(c, RET, m)) + (locked ? "<small>" + ESC(locked) + "</small>" : "") + rows + (m.notes ? '<div class="cat">NOTES</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">' + ESC(m.notes) + "</div>" : "") + "</div>";
 }
 function mountDetails(c, H) {
   const m = H.m, gm = isGM() || campGm(), locked = henchLocked();
@@ -4224,8 +3848,8 @@ function bindMount(c, H) {
 function whoSheet(c, H) {
   if (H.mount) return mountSheet(c, H);
   if (!H.mount && H.m.kind === "henchman" && H.m.ch) {
-    const ch=H.m.ch;
-    return '<div class="win-b" data-hench-sheet style="padding:10px 16px">'+sheetBody(ch,H)+'</div>'+cwFoot(ch);
+    const ch = H.m.ch;
+    return '<div class="win-b" data-hench-sheet style="padding:10px 16px">' + sheetBody(ch, H) + "</div>" + cwFoot(ch);
   }
   const m = H.m, tile = (l, v) => '<div class="gr-tile"><span>' + l + "</span><b>" + v + "</b></div>", kv = (rows) => '<div class="kv">' + rows.filter(Boolean).map((r) => "<span>" + r[0] + "</span><b>" + r[1] + "</b>").join("") + "</div>", w = holdW(H.id);
   let tiles, body;
@@ -4266,7 +3890,7 @@ function startPrep(ch) {
   const cc2 = casterClasses(ch);
   const levels = cc2.flatMap((x) => x.slots.map((n, i) => ({ cls: x.cls, lv: i + 1, n })).filter((x2) => x2.n));
   if (!levels.length) return;
-  SP_UI.prep = { ch, stamp: prepStamp(ch), draft: { ...ch, spells: structuredClone(ch.spells || []), _bookPick: { ...ch._bookPick } }, levels, idx: 0, q: "", book: false };
+  SP_UI.prep = { ch, unchanged: sheetRevision(ch), stamp: prepStamp(ch), draft: { ...ch, spells: structuredClone(ch.spells || []), _bookPick: { ...ch._bookPick } }, levels, idx: 0, q: "", book: false };
 }
 function loadSpellPlan(p) {
   const c = p.ch, rows = c._spellPlan;
@@ -4362,7 +3986,7 @@ function bindPrep(w, re) {
     re();
   };
   $("sp-done").onclick = () => {
-    if (!spellHostReady() || !win.isConnected || !win.contains(field) || wChar(w) !== c || p.override && !spellGM(c) || !p.manage && !p.plan && !p.override && c.canPrepare === false || prepStamp(c) !== p.stamp || p !== SP_UI.prep) {
+    if (!spellHostReady() || !win.isConnected || !win.contains(field) || wChar(w) !== c || p.override && !spellGM(c) || !p.manage && !p.plan && !p.override && c.canPrepare === false || !p.unchanged() || prepStamp(c) !== p.stamp || p !== SP_UI.prep) {
       SP_UI.prep = null;
       toast("Caster changed. Open preparation again.");
       re();
@@ -4435,10 +4059,10 @@ function spellGM(ch) {
   return levelGM(ch) && spellHostReady();
 }
 function bindSpellUses(w, ch, re) {
-  const stamp = prepStamp(ch);
+  const stamp = prepStamp(ch), unchanged = sheetRevision(ch);
   win.querySelectorAll("[data-spuses]").forEach((btn) => {
     const bulk = btn.dataset.spuses === "all", e = bulk ? null : ch.spells[+btn.dataset.spuses];
-    const valid = () => win.isConnected && win.contains(btn) && wChar(w) === ch && spellGM(ch) && prepStamp(ch) === stamp && (bulk || memList(ch).includes(e));
+    const valid = () => win.isConnected && win.contains(btn) && wChar(w) === ch && spellGM(ch) && unchanged() && prepStamp(ch) === stamp && (bulk || memList(ch).includes(e));
     function change(mode) {
       if (!valid()) return toast("Spell state or access changed. Reopen the sheet outside combat.");
       const rows = bulk ? memList(ch) : [e];
@@ -4738,9 +4362,9 @@ function sheetBody(c, H = null) {
   const sv = [["saveRSW", "Aimed magic items"], ["saveBW", "Breath weapons"], ["savePPD", "Death, paralysis, poison"], ["savePP", "Petrifaction, polymorph"], ["saveSpell", "Spells and the rest"]];
   const fallback = {};
   if (m && window.ADNDClassData?.getSavingThrows) {
-    const levels2 = lvList(c.level, c);
-    clsList(c).forEach((cls2, i) => {
-      const values = ADNDClassData.getSavingThrows(cls2, levels2[i]) || [];
+    const levels = lvList(c.level, c);
+    clsList(c).forEach((cls, i) => {
+      const values = ADNDClassData.getSavingThrows(cls, levels[i]) || [];
       ["savePPD", "savePP", "saveRSW", "saveBW", "saveSpell"].forEach((key, j) => {
         if (Number.isFinite(values[j])) fallback[key] = Math.min(fallback[key] ?? Infinity, values[j]);
       });
@@ -5287,7 +4911,7 @@ function transferContext() {
       const old = CUR;
       try {
         CUR = d2;
-        const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDMembership.withPC(m,CUR._id) && ADNDRiding.available(m));
+        const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDRiding.available(m));
         return [ADNDRiding.selected({ ...d2, _load: loadInfo().w }, RET), ...riders.map((m) => {
           const key = String(m.id);
           return ADNDRiding.selected(d2, RET, key, loadInfo(holdW(key), m.ch).w);
@@ -5996,7 +5620,7 @@ var api = {
     const l = loadInfo();
     c._load = l.w;
     c._footPace = l.move;
-    const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDMembership.withPC(m,CUR._id) && ADNDRiding.available(m)).map((m) => ({
+    const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDRiding.available(m)).map((m) => ({
       member: String(m.id),
       name: m.name || m.ch.characterName,
       load: loadInfo(holdW(String(m.id)), m.ch).w
@@ -6016,10 +5640,11 @@ var api = {
     else loadRet();
     GEAR.who = member || "";
     RULES = window.GraycloakOSRIC3 || RULES;
+    const needsRules = !RULES;
     Promise.all([import("./engine/src/spells.js"), import("./vendor/osric3-rules/browser-global.js")]).then(([m]) => {
       SPB = m.BattlesystemSpells;
       RULES = window.GraycloakOSRIC3;
-      if (win.isConnected && CW_TAB === "spells" && win.querySelector("[data-cwtab]")) charWin("spells");
+      if (win.isConnected && win.querySelector("[data-cwtab]") && (CW_TAB === "spells" || needsRules && ["sheet", "level"].includes(CW_TAB))) charWin(CW_TAB);
     }).catch(() => toast("Spell lists could not load."));
     if (pile && LOOT.some((x) => !isEmptyLoot(x))) lootWin(LOOT.find((x) => !isEmptyLoot(x)));
     else charWin(tab || "sheet");

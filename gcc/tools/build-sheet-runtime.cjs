@@ -55,9 +55,11 @@ const api={BAGS,canGive:()=>isGM()&&(!ADNDWhere.camp()||campGm()),spellsRested,R
    GEAR.who=member||'';
    RULES=window.GraycloakOSRIC3||RULES;
 
+   const needsRules=!RULES;
    Promise.all([import('./engine/src/spells.js'),import('./vendor/osric3-rules/browser-global.js')]).then(([m])=>{
      SPB=m.BattlesystemSpells;RULES=window.GraycloakOSRIC3;
-     if(win.isConnected&&CW_TAB==='spells'&&win.querySelector('[data-cwtab]'))charWin('spells');
+     if(win.isConnected&&win.querySelector('[data-cwtab]')&&
+        (CW_TAB==='spells'||(needsRules&&['sheet','level'].includes(CW_TAB))))charWin(CW_TAB);
    }).catch(()=>toast('Spell lists could not load.'));
    if(pile&&LOOT.some(x=>!isEmptyLoot(x)))lootWin(LOOT.find(x=>!isEmptyLoot(x)));
    else charWin(tab||'sheet');

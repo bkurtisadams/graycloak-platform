@@ -408,8 +408,11 @@
           toast:t=>map?showToast(t):toast(t)
         });
         faces(w,()=>id);
-        session.ret=api.open(session.c,session.ret,member,pile,tab);
-        if(!live)sessions.set(id,session);
+        // The first render already checks whether the session owns this actor.
+        const register=!live&&!sessions.has(id);
+        if(register)sessions.set(id,session);
+        try{session.ret=api.open(session.c,session.ret,member,pile,tab)}
+        catch(e){if(register)sessions.delete(id);throw e}
         return api;
       });
     }catch(e){console.error(e);if(map)showToast('Could not open this sheet.');else toast('Could not open this sheet.')}

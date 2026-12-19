@@ -144,6 +144,16 @@ function fxBind(w){
   {const x=$('sp-card-x');if(x)x.onclick=()=>{FX_UI.card='';charWin();};const body=win.querySelector('.win-b');if(body)body.style.position='relative';}
 }
 // ── Level tab: experience by class, and the record of levels gained and the hit points each brought ──
+// A detached sheet may outlive its owner, campaign or persisted record.
+function sheetRevision(c){
+  const owner=CUR,scope=()=>window.ADNDWhere?.camp?.()||'';
+  const cp=scope();
+  const read=()=>c===owner
+    ? JSON.stringify(allChars().find(x=>String(x._id)===String(owner._id)))
+    : localStorage.getItem(retKey(owner));
+  const saved=read();
+  return ()=>CUR===owner&&scope()===cp&&read()===saved;
+}
 function levelGM(c){
   if(!isGM()||CB||!CUR)return false;
   const cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null;
@@ -310,12 +320,8 @@ function proficiencyEditor(c){
   const draft={...c,wpReserved:gm?0:start.reserved,proficiencies:start.names.slice(),specWeapon:start.spec,specDouble:start.dbl};
   const allowed=[...Object.values(E.WEAPONS),...Object.values(E.RANGED_WEAPONS)]
     .filter(d=>gm||clsList(c).some(k=>E.canUseItem(k,d))).map(d=>d.name).sort();
-  const campaign=()=>window.ADNDWhere?.camp?.()||'';
-  const scope=campaign();
-  const current=()=>JSON.stringify(allChars().find(x=>String(x._id)===String(c._id)));
-  const snapshot=c===CUR?current():null;
-  const valid=()=>spellHostReady()&&scope===campaign()&&(!gm||levelGM(c))&&JSON.stringify(c)===original&&
-    (c!==CUR||snapshot===current())&&
+  const unchanged=sheetRevision(c);
+  const valid=()=>spellHostReady()&&unchanged()&&(!gm||levelGM(c))&&JSON.stringify(c)===original&&
     (c===CUR||(!henchLocked()&&holderById(GEAR.who)?.m.ch===c));
   winShell('Weapon proficiencies',c.characterName||'', '<div class="adv" id="wp-body"></div><div role="alert" id="wp-error" style="color:var(--foe)"></div>',
     '<div class="win-f"><button class="buy" id="wp-save">'+(gm?'Save changes':'Learn selected weapons')+'</button><button class="btn" id="wp-cancel">Cancel</button></div>',null,530);
@@ -494,7 +500,7 @@ function classDetails(c,index){
   const rows=xpRows(c),r=rows[index],gm=levelGM(c)&&spellHostReady();
   if(!r)return;
   const k=r.cls.replace('_','-'),label=cap(k.replace('-',' ')),norm=s=>String(s).toLowerCase().replace(/[ _-]/g,'');
-  const log=Array.isArray(c.levelLog)?c.levelLog:[],before=JSON.stringify(c);
+  const log=Array.isArray(c.levelLog)?c.levelLog:[],before=JSON.stringify(c),unchanged=sheetRevision(c);
   const max=+c.hpMax||0,hp=c.hpCurrent==null||c.hpCurrent===''?max:+c.hpCurrent;
   const profile=conProf(c),con=Number((/^(fighter|paladin|ranger)$/.test(k)?profile.fighterHitPointAdjustment:null)??profile.hitPointAdjustment)||0;
   const shared=log.find(e=>rows.length>1&&String(e.label).includes(',')&&String(e.label).split(',').some(x=>norm(x)===norm(label+' 1')));
@@ -560,7 +566,7 @@ function classDetails(c,index){
     if(!Number.isSafeInteger(max+delta)||max+delta<1||!Number.isSafeInteger(hp+delta)||hp>max)return fail('Check HP totals before saving.');
     el('preview').textContent='After save · '+(hp+delta)+' / '+(max+delta)+' HP';
     if(!save)return;
-    if(!win.isConnected||!el('save')||!levelGM(c)||!spellHostReady()||JSON.stringify(c)!==before)return fail('Access or character changed. Reopen class details.');
+    if(!win.isConnected||!el('save')||!levelGM(c)||!spellHostReady()||!unchanged()||JSON.stringify(c)!==before)return fail('Access or character changed. Reopen class details.');
     const changes={levelLog:next,hpMax:max+delta,hpCurrent:hp+delta};
     if(xp!==r.xp){
       const ready=readyLevels(c);ready[index]=r.trained;
@@ -597,7 +603,7 @@ function levelBind(c){
   win.querySelectorAll('[data-lvedit]').forEach(b=>b.onclick=()=>levelEditWin(c,+b.dataset.lvedit));
 }
 function levelEditWin(c,i){
-  const henchSnapshot=c!==CUR?JSON.stringify(c):null;
+  const before=JSON.stringify(c),unchanged=sheetRevision(c);
   if(!levelGM(c))return;
   const totals=i===undefined,rows=xpRows(c),L=c.levelLog||[],e=L[i]||{label:'',roll:'',hp:0,when:''};
   const mx=+c.hpMax,hp=c.hpCurrent==null||c.hpCurrent===''?mx:+c.hpCurrent;
@@ -620,6 +626,8 @@ function levelEditWin(c,i){
   function commit(del){
     if(!levelGM(c))return error('GM access outside combat is required.');
     if(+c.hpMax!==mx||+(c.hpCurrent===''?mx:c.hpCurrent??mx)!==hp)return error('HP changed. Reopen the editor.');
+    if(!spellHostReady()||!win.isConnected||!unchanged()||JSON.stringify(c)!==before)
+      return error('Character changed. Reload the sheet before saving.');
     const changes={};
     if(totals){
       const values=rows.map((_,j)=>num('xp'+j));
@@ -650,7 +658,7 @@ function levelEditWin(c,i){
     const note=totals?'XP and HP corrected':del?'Level record deleted':'Level record saved';
     if(c!==CUR){
       const h=holderById(GEAR.who);
-      if(h)h.snapshot=henchSnapshot;
+      if(h)h.snapshot=before;
       if(h?.m.ch!==c||!saveHenchChange(h,changes,'level'))return error('Could not save this henchman. Check storage and reopen the sheet.');
       gmLog(ESC(c.characterName)+' · '+ESC(note));
     }else{
@@ -818,7 +826,7 @@ function startPrep(ch){
   const cc=casterClasses(ch);
   const levels=cc.flatMap(x=>x.slots.map((n,i)=>({cls:x.cls,lv:i+1,n})).filter(x=>x.n));
   if(!levels.length)return;
-  SP_UI.prep={ch,stamp:prepStamp(ch),draft:{...ch,spells:structuredClone(ch.spells||[]),_bookPick:{...ch._bookPick}},levels,idx:0,q:'',book:false};
+  SP_UI.prep={ch,unchanged:sheetRevision(ch),stamp:prepStamp(ch),draft:{...ch,spells:structuredClone(ch.spells||[]),_bookPick:{...ch._bookPick}},levels,idx:0,q:'',book:false};
 }
 // A plan records selections only. Never restore cast counts or spellbook data from it.
 function loadSpellPlan(p){
@@ -898,7 +906,7 @@ function bindPrep(w,re){
   $('sp-done').onclick=()=>{
     if(!spellHostReady()||!win.isConnected||!win.contains(field)||wChar(w)!==c||
        (p.override&&!spellGM(c))||(!p.manage&&!p.plan&&!p.override&&c.canPrepare===false)||
-       prepStamp(c)!==p.stamp||p!==SP_UI.prep){SP_UI.prep=null;toast('Caster changed. Open preparation again.');re();return}
+       !p.unchanged()||prepStamp(c)!==p.stamp||p!==SP_UI.prep){SP_UI.prep=null;toast('Caster changed. Open preparation again.');re();return}
     if(!p.manage&&p.levels.some(x=>memUsed(d,x.cls,x.lv)>x.n))return;
     if(p.plan){
       const rows=memList(d).map(e=>({name:e.name,level:+e.level,cls:spellCls(d,e),qty:+e.qty}));
@@ -948,11 +956,11 @@ function spDetail(I,R){
 function spellHostReady(){return !CB}
 function spellGM(ch){return levelGM(ch)&&spellHostReady()}
 function bindSpellUses(w,ch,re){
-  const stamp=prepStamp(ch);
+  const stamp=prepStamp(ch),unchanged=sheetRevision(ch);
   win.querySelectorAll('[data-spuses]').forEach(btn=>{
     const bulk=btn.dataset.spuses==='all',e=bulk?null:ch.spells[+btn.dataset.spuses];
     const valid=()=>win.isConnected&&win.contains(btn)&&wChar(w)===ch&&spellGM(ch)&&
-      prepStamp(ch)===stamp&&(bulk||memList(ch).includes(e));
+      unchanged()&&prepStamp(ch)===stamp&&(bulk||memList(ch).includes(e));
     function change(mode){
       if(!valid())return toast('Spell state or access changed. Reopen the sheet outside combat.');
       const rows=bulk?memList(ch):[e];

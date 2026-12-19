@@ -5224,3 +5224,53 @@ async def natural_twenty_gate(p):
         assert 'natural 20 required' in ' '.join(await pg.evaluate(LOG))
         return errs
     finally:await b.close()
+
+@scenario
+async def sheet_revision_guard(p):
+    """Reject a stale GM correction without overwriting a newer local save."""
+    b,pg,errs=await fresh(p,dict(SW,lvl=1))
+    try:
+        pg.set_default_timeout(10000)
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('level')}")
+        for xp in (100,200):
+            await pg.click('#lv-edit')
+            await pg.fill('#lv-xp0',str(xp))
+            if xp==200:
+                await pg.evaluate("()=>{const other=structuredClone(CUR);other.xpTotal=321;saveChar(other)}")
+            await pg.click('#lv-ok')
+            saved=await pg.evaluate("()=>allChars().find(x=>x._id===CUR._id).xpTotal")
+            assert int(saved)==(100 if xp==100 else 321),saved
+        assert 'changed' in await pg.inner_text('#lv-error')
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def sheet_world_details(p):
+    """Opening Details directly allows learning and filters absent gear recipients."""
+    b,pg,errs=await open_game(p)
+    try:
+        pg.set_default_timeout(12000)
+        await pg.evaluate(MK,dict(FIGHTER,name='Kris',lvl=3))
+        await pg.evaluate("""()=>{
+          const c=allChars().find(x=>x.characterName==='Kris');
+          localStorage.removeItem(GM_KEY);
+          c.levelTrained='3';saveChar(c);
+          const members=['active','reserve','away'].map(id=>({id,kind:'henchman',name:id,
+             reserve:id==='reserve',away:id==='away',ch:{...c,_id:id,characterName:id}}));
+          sj(retKey(c),{members,mounts:[]});
+          ADNDWhere.setWorld(c._id,54,49,'N4-96','A','-158,68');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
+        await pg.wait_for_function("!!window.openTravelActor&&!!window.GraycloakOSRIC3")
+        await pg.evaluate("openTravelActor('add_test_f','','level')")
+        await pg.locator('[data-attack-matrix]').first.wait_for(state='attached')
+        assert await pg.locator('#wp-open').count()
+        ids=await pg.evaluate("""()=>{
+          const api=GCCSheetRuntime(null,null,{}),c=api.roster().find(x=>x._id==='add_test_f');
+          return api.transfer(c,api.lj(api.retKey(c))).holders.map(x=>x.id);
+        }""")
+        assert ids==['active'],ids
+        return errs
+    finally:
+        await b.close()
