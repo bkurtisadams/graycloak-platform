@@ -1167,13 +1167,13 @@ async def spells_tab_is_a_table_and_casts_on_the_target(p):
     T = r['T']
     assert 'Target: none' in T and r['cure'] and r['pick']==0 and r['rows']==2,r
     assert 'Cast time' in T and 'Ready' in T and '6″' in T and 'Available' in T,T
-    assert await pg.locator('.sp-ready').first.inner_text()=='3'
+    assert await pg.locator('.sp-ready').first.inner_text()=='3/3'
     await pg.evaluate("()=>{setTgt('pc');charWin('spells')}")
     assert 'Maud' in await pg.inner_text('#sp-tgt')
     assert '20 / 40' in await pg.inner_text('#sp-tgt')
     await pg.click('[data-spgo="0"]')
     assert 1<=await pg.evaluate('curHp()-20')<=8
-    assert await pg.locator('.sp-ready').first.inner_text()=='2'
+    assert await pg.locator('.sp-ready').first.inner_text()=='2/3'
     await pg.click('[data-spfold="cleric2"]')
     await pg.click('[data-spcard="2"]')
     card=await pg.inner_text('#sp-card')
@@ -4208,7 +4208,7 @@ async def spell_views(p):
         }""")
         text=await pg.inner_text('.sp-page')
         assert all(word in text for word in ['14″','Self','11″','1 seg','Level 4','3/4']),text
-        assert await pg.locator('.sp-ready').all_text_contents()==['2','1','0']
+        assert await pg.locator('.sp-ready').all_text_contents()==['2/2','1/1','0/1']
         await pg.click('[data-spcard="0"]')
         assert '1d4' in await pg.inner_text('#sp-card')
         await pg.click('[data-spview=book]')
@@ -4748,6 +4748,56 @@ async def full_storage_flight(p):
             &&!GHSave.getItem(journeyKey('gh-journey-active'))&&!!GHSave.getItem(clockConfig().key)
             &&JSON.parse(GHSave.getItem(journeyKey('gh-flying-time'))).used>0
             &&!GHSave.warning()
+        }""")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def gm_memorized_uses(p):
+    b,pg,errs=await fresh(p,caster('uses','Cleric',5))
+    try:
+        pg.set_default_timeout(9000)
+        await pg.wait_for_function('()=>!!SPB')
+        await pg.evaluate("""()=>{
+          localStorage.removeItem(GM_KEY);
+          CUR.canPrepare=false;
+          CUR.spells=['Light','Bless'].map(name=>({name,cls:'cleric',level:1,memorized:true,qty:2,cast:2}));
+          saveChar(CUR);charWin('spells');
+        }""")
+        assert not await pg.locator('[data-spuses]').count()
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('spells')}")
+        async def use(key,label):
+            await pg.click('[data-spuses="'+key+'"]')
+            await pg.locator('.cw-menu button',has_text=label).first.click()
+        await pg.fill('#sp-q','light')
+        await use('0','Restore one use')
+        assert await pg.locator('.sp-ready').all_text_contents()==['1/2']
+        await use('0','Restore all uses')
+        assert await pg.evaluate('CUR.spells[0].cast===0&&CUR.spells[1].cast===2')
+        await use('0','Expend one use')
+        assert await pg.evaluate('CUR.spells[0].cast===1')
+        await use('all','Restore all expended')
+        assert await pg.evaluate('!CUR.canPrepare&&allChars().find(c=>c._id===CUR._id).spells.every(e=>e.cast===0&&e.qty===2)')
+        await pg.click('[data-spuses="0"]')
+        await pg.evaluate("localStorage.removeItem(GM_KEY)")
+        await pg.locator('.cw-menu button',has_text='Expend').click()
+        assert await pg.evaluate('CUR.spells[0].cast===0')
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');charWin('sheet');closeWin();
+          const ch=JSON.parse(JSON.stringify(CUR));
+          Object.assign(ch,{_id:'ous21',characterName:'Ousseawin',_spellsInit:true});
+          ch.spells[0].cast=2;
+          RET.members.push({id:'ous',kind:'henchman',name:'Ousseawin',classes:['cleric'],ch,hp:30,hpMax:30});
+          saveRet();openTravelActor(CUR._id,'ous','spells');
+        }""")
+        await use('0','Restore one use')
+        assert await pg.evaluate("CUR.spells[0].cast===0&&lj(retKey(CUR)).members.find(m=>m.id==='ous').ch.spells[0].cast===1")
+        await pg.click('[data-spuses="0"]')
+        assert await pg.locator('.cw-menu [data-mi="1"]').evaluate("""action=>{
+          const old=CB;
+          try{CB={phase:'declare'};action.click()}finally{CB=old}
+          return RET.members.find(m=>m.id==='ous').ch.spells[0].cast===1
         }""")
         return errs
     finally:

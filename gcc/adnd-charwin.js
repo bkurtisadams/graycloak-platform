@@ -536,6 +536,41 @@ function spDetail(I,R){
     '<p class="sp-stats">'+ESC([time,R.r,'Save '+R.sv].join(' · '))+'</p><p>Target · '+ESC(R.tg)+' &nbsp; Duration · '+ESC(R.d)+'</p><p>'+ESC(desc+(extra?' '+extra:''))+'</p>'+
     '<small>'+(R.osric?'OSRIC 3.0 Player Guide p. '+R.pg:'Catalogue figures · unverified')+'</small></div>';
 }
+function spellHostReady(){return !CB}
+function spellGM(ch){return levelGM(ch)&&spellHostReady()}
+function bindSpellUses(w,ch,re){
+  const stamp=prepStamp(ch);
+  win.querySelectorAll('[data-spuses]').forEach(btn=>{
+    const bulk=btn.dataset.spuses==='all',e=bulk?null:ch.spells[+btn.dataset.spuses];
+    const valid=()=>win.isConnected&&win.contains(btn)&&wChar(w)===ch&&spellGM(ch)&&
+      prepStamp(ch)===stamp&&(bulk||memList(ch).includes(e));
+    function change(mode){
+      if(!valid())return toast('Spell state or access changed. Reopen the sheet outside combat.');
+      const rows=bulk?memList(ch):[e];
+      let count=0;
+      for(const row of rows){
+        const used=Math.min(+row.qty,Math.max(0,+row.cast||0));
+        const next=mode==='all'?0:mode==='one'?Math.max(0,used-1):Math.min(+row.qty,used+1);
+        if(next===used)continue;
+        count+=Math.abs(next-used);row.cast=next;
+      }
+      if(!count)return;
+      wSave(w);
+      logl('GM: '+ESC(nameOfW(w))+' · '+(mode==='spend'?'expended ':'restored ')+count+' use'+(count===1?'':'s')+' of '+(bulk?'memorized spells':ESC(e.name))+'.');
+      hud();re();
+    }
+    btn.onclick=ev=>{
+      ev.stopPropagation();
+      if(!valid())return toast('Reopen the sheet outside combat with GM access.');
+      invMenu(btn,bulk?[{label:'Restore all expended spells',go:()=>change('all')}]:[
+        {sub:ESC(e.name)+' · GM'},
+        {label:'Restore one use',off:+e.cast>0?'':'All uses ready',go:()=>change('one')},
+        {label:'Restore all uses',off:+e.cast>0?'':'All uses ready',go:()=>change('all')},
+        {label:'Expend one use',off:left(e)?'':'No uses left',go:()=>change('spend')}
+      ]);
+    };
+  });
+}
 function spellsTab(c,w){
   if(!SPB||!RULES)return '<div class="win-b">Loading spells…</div>';
   const ch=wChar(w);
@@ -548,10 +583,11 @@ function spellsTab(c,w){
   const dc=CB?declOf(w):null,options=sheetDeclarations(w);
   const q=SP_UI.q.trim().toLowerCase(),book=SP_UI.view==='book',now=SP_UI.view==='now';
   const hasBook=cc.some(x=>BOOK_CLS.has(x.cls));
+  const gmUses=spellGM(ch);
   const canPrep=!CB&&cc.length&&ch.canPrepare!==false;
   let b='<div class="win-b sp-page">';
   if(cc.length){
-    b+='<div class="sp-tools sp-modes">'+[['book',hasBook?'Spellbook':'Spell list'],['prepared','Prepared'],['now','Castable now']].map(([key,label])=>'<button data-spview="'+key+'" aria-pressed="'+(SP_UI.view===key)+'">'+label+'</button>').join('')+
+    b+='<div class="sp-tools sp-modes">'+[['book',hasBook?'Spellbook':'Spell list'],['prepared','Memorized'],['now','Castable now']].map(([key,label])=>'<button data-spview="'+key+'" aria-pressed="'+(SP_UI.view===key)+'">'+label+'</button>').join('')+
       '<input type="search" id="sp-q" placeholder="Search…" aria-label="Search spells" value="'+spAttr(SP_UI.q)+'"></div>';
     if(CB){
       const target=dc?.k==='cast'?dc.tgt:null;
@@ -599,7 +635,7 @@ function spellsTab(c,w){
         shown++;
         const expanded=SP_UI.card===String(k);
         rows+='<div class="sp-line"><button data-spcard="'+k+'" aria-expanded="'+expanded+'">'+ESC(I.name)+'</button>'+
-          '<span class="sp-ready">'+nl+'</span><span>'+ESC(R.t==='Fast'?'1 seg':R.t)+'</span><span title="'+spAttr(R.r)+'">'+ESC(spRange(I,R))+'</span><span>'+act+'</span></div>';
+          '<span class="sp-ready'+(!nl?' sp-empty':'')+'">'+(e.qty?nl+'/'+e.qty:'—')+'</span><span>'+ESC(R.t==='Fast'?'1 seg':R.t)+'</span><span title="'+spAttr(R.r)+'">'+ESC(spRange(I,R))+'</span><span class="sp-act">'+act+(gmUses&&e.qty?'<button data-spuses="'+k+'" aria-label="GM uses for '+spAttr(I.name)+'">⋮</button>':'')+'</span></div>';
         if(choices.length>1)rows+='<div class="sp-tools"><select data-variant="'+k+'" aria-label="'+spAttr(I.name)+' options">'+choices.map((o,j)=>'<option value="'+j+'" '+(mine&&dc.word===o.word?'selected':'')+'>'+ESC(o.label.replace(I.name+': ',''))+'</option>').join('')+'</select></div>';
         if(expanded)rows+=spDetail(I,R);
       }
@@ -618,7 +654,8 @@ function spellsTab(c,w){
   if(tl||ll)b+='<details><summary>Class abilities</summary>'+
     (tl?'<p>Turn undead · Cleric '+tl+' · Combat only</p>':'')+
     (ll?'<p>Lay on hands · '+(2*ll)+' HP '+(ch.layDay===layDay()?'Used today':'<button id="sp-tend">Tend the wounded</button>')+'</p>':'')+'</details>';
-  const actions=(canPrep?'<button class="buy" id="sp-choose">Prepare spells</button>':'')+(!CB&&hasBook?'<button id="sp-manage">Manage spellbook</button>':'');
+  const actions=(canPrep?'<button class="buy" id="sp-choose">Prepare spells</button>':'')+(!CB&&hasBook?'<button id="sp-manage">Manage spellbook</button>':'')+
+    (gmUses&&memList(ch).some(e=>+e.cast>0)?'<button data-spuses="all">GM ▾</button>':'');
   return b+'</div>'+(actions?'<div class="win-f sp-tools">'+actions+'</div>':'');
 }
 function spellsBind(w){
@@ -629,6 +666,7 @@ function spellsBind(w){
     if(keep&&win.querySelector('.sp-page'))win.querySelector('.sp-page').scrollTop=y;
   };
   if($('sp-prep'))return bindPrep(w,re);
+  if(win.querySelector('[data-spuses]'))bindSpellUses(w,ch,re);
   win.querySelectorAll('[data-spgo]').forEach(b=>b.onclick=()=>{
     const e=ch.spells[+b.dataset.spgo];
     if(!CB&&!b.disabled&&e&&left(e)>0)castFrom(w,{e,I:spellInfo(ch,e)});
@@ -815,6 +853,9 @@ s.textContent+=`
 .sp-track th:first-child{text-align:left;width:100px;white-space:nowrap}
 .sp-track thead{background:#19130e;color:var(--tx2)}
 .sp-track td,.sp-ready{color:var(--gold);font-weight:600}
+.sp-ready.sp-empty{color:var(--tx4)}
+.sp-act{display:flex;justify-content:flex-end;align-items:center;gap:3px;flex-wrap:wrap}
+.sp-act button[data-spuses]{padding:3px 6px;font-size:18px;line-height:1.1}
 .sp-line>:nth-child(2){text-align:center}
 .sp-page{padding:8px 14px 14px;container-type:inline-size;overflow:auto;line-height:1.3}
 .sp-page button,.sp-tools button{font:inherit;color:var(--tx);background:var(--chip);border:1px solid var(--brd);border-radius:4px;padding:5px 9px;cursor:pointer}
@@ -829,7 +870,7 @@ s.textContent+=`
 #sp-find{width:100%}
 .sp-page .buy,.sp-tools .buy{color:#261804;background:#dfb765;font-weight:bold}
 .sp-cat{color:var(--gold);padding:8px 4px;font-size:16px;font-weight:bold}
-.sp-line{display:grid;grid-template-columns:minmax(100px,2fr) 58px 1fr 1fr 94px;gap:8px;align-items:center;min-height:36px;padding:2px 6px;border-bottom:1px solid var(--brd3);font-size:14px;color:var(--tx2)}
+.sp-line{display:grid;grid-template-columns:minmax(100px,2fr) 58px 1fr 1fr 114px;gap:8px;align-items:center;min-height:36px;padding:2px 6px;border-bottom:1px solid var(--brd3);font-size:14px;color:var(--tx2)}
 .sp-line>*{min-width:0;overflow-wrap:anywhere}
 .sp-line>:last-child{text-align:right}
 .sp-head{min-height:26px;font:600 11px system-ui;letter-spacing:.06em;position:sticky;top:-8px;background:#19130e;z-index:1}
@@ -844,7 +885,7 @@ s.textContent+=`
 .sp-columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .sp-item{padding:4px;border-bottom:1px solid var(--brd3);font-size:15px}
 .sp-item button{min-width:30px}
-@container(max-width:620px){.sp-line{grid-template-columns:minmax(70px,2fr) 40px 1fr 1fr minmax(54px,1fr);gap:4px;padding:3px;font-size:12px}.sp-line button{max-width:100%;padding:4px;white-space:normal;overflow-wrap:anywhere}.sp-columns{grid-template-columns:1fr}.sp-tools{gap:6px}}
+@container(max-width:620px){.sp-line{grid-template-columns:minmax(70px,2fr) 40px 1fr 1fr minmax(78px,1fr);gap:4px;padding:3px;font-size:12px}.sp-line button{max-width:100%;padding:4px;white-space:normal;overflow-wrap:anywhere}.sp-columns{grid-template-columns:1fr}.sp-tools{gap:6px}}
 `;
 document.head.appendChild(s);})();
 const GM_TAG=' <span class="gr-gm">GM</span>';

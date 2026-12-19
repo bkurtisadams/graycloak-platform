@@ -397,6 +397,8 @@
         const live=!map&&id===active();
         const session=live?{c:CUR,ret:RET}:sessions.get(id)||{c:pc};
         const api=GCCSheetRuntime(root,w,{
+          spellReady:()=>live ? !CB && CUR===session.c && RET===session.ret :
+            (map || !CB) && sessions.get(id)===session,
           groundKey,close,canDrop:id=>map&&String(id)===active(),changed:()=>{
             if(live)hud();
             if(map&&id===active())host.refreshLoad();

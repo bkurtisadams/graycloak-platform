@@ -6,7 +6,7 @@ const game=read('adnd-game.html'),sheet=read('adnd-charwin.js');
 const main=game.split('<script>\n// adnd-game.html')[1].split('</script>')[0];
 const css=game.match(/<style>([\s\S]*?)<\/style>/)[1].replaceAll(':root',':host');
 const declarations=new Map();
-const omit=new Set('$ win cv ctx dark dctx mm mctx draw hud savePos renderWield toast logl closeWin henchSoon toggleWpick sheetDeclare sheetDeclarations say castFrom canCastOoc castDeclared startCombat declWin renderTarget'.split(' '));
+const omit=new Set('spellHostReady $ win cv ctx dark dctx mm mctx draw hud savePos renderWield toast logl closeWin henchSoon toggleWpick sheetDeclare sheetDeclarations say castFrom canCastOoc castDeclared startCombat declWin renderTarget'.split(' '));
 for(const code of ['//'+main,sheet,read('adnd-items.js')]){
   for(const n of acorn.parse(code,{ecmaVersion:'latest'}).body){
     if(n.type==='FunctionDeclaration')declarations.set(n.id.name,code.slice(n.start,n.end));
@@ -22,6 +22,7 @@ const source=[...declarations.values()].join('\n')
  .replaceAll('window.travelSheetMode','true').replaceAll('window.travelGroundKey','host.groundKey')
  .replace(/window\.(deriveGear|itemNote|isProtRow|ringSave|litRow|itemsSetup|burnLight|protAC|itemWin)\b/g,'$1');
 const api=`
+function spellHostReady(){return !!host.spellReady?.()}
 function sheetDeclarations(){return []} function sheetDeclare(){return false}
 function toggleWpick(){} function say(tab,t){host.log(t)}
 function draw(){} function savePos(){} function renderWield(){}
