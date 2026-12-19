@@ -38,7 +38,7 @@ test('altitude once, desert day and night, table wind chill',()=>{
 test('special events, terrain exclusions and exact duration units',()=>{
   for(const t of Object.values(terrain))for(const row of t.specials)assert.ok(events[row.type],row.type);
   assert.equal(w.pick(55,'desert',rolls(29,32,47)),'rainstorm-light');
-  assert.equal(w.pick(55,'dust',rolls(100,55)),'dust-storm');
+  assert.equal(w.pick(75,'dust',rolls(100,55)),'dust-storm');
   assert.equal(w.duration(events['rock-avalanche'].precipitation,rolls(3)),3);
   assert.equal(w.duration(events.monsoon.precipitation,rolls(1)),7*1440);
   assert.equal(w.duration(events.volcano.precipitation,rolls(3)),2160);
@@ -118,5 +118,59 @@ test('regional overrides expire at the requested minute and preserve the automat
     assert.equal(w.getForDay({...input,minute:719,campaign:'B'}).fixed,undefined);
     assert.equal(w.getForDay({...input,minute:719,region:'Nyr Dyv'}).fixed,undefined);
     assert.deepEqual(w.getForDay(input),normal);
+  }finally{global.localStorage=original}
+});
+
+test('19A: tropical rolls and storm changes respect geography and season',()=>{
+  const hills={region:'Kron Hills',season:'Summer',latitude:33};
+  const south={...GHClimate.resolve({col:52,row:91,terrain:'forest'}),season:'Summer'};
+  for(const n of [85,90,98]){
+    assert.equal(w.pick(85,'hills',rolls(n,61),hills),'rainstorm-heavy');
+    assert.equal(w.pick(85,'mountains',rolls(n,61),{...hills,latitude:22}),'rainstorm-heavy');
+  }
+  assert.equal(w.pick(85,'forest',rolls(91),south),'monsoon');
+  assert.equal(w.pick(85,'forest',rolls(91,61),{...south,season:'Winter'}),'rainstorm-heavy');
+  assert.equal(w.pick(85,'coast-warm',rolls(99),south),'hurricane');
+  assert.equal(w.pick(85,'sea-warm',rolls(85),south),'tropical-storm');
+  assert.equal(w.next('thunderstorm',85,'hills',rolls(1,10),hills),'gale');
+  assert.equal(w.next('monsoon',85,'hills',rolls(1,5),hills),null);
+});
+test('19A: exceptional rolls check temperature, season and terrain',()=>{
+  const m={region:'Hellfurnaces',elevation:6000,season:'Winter'};
+  assert.equal(w.pick(75,'mountains',rolls(100,78),m),'volcano');
+  assert.equal(w.pick(75,'mountains',rolls(100,78,61),{...m,region:'Yatils'}),'rainstorm-heavy');
+  assert.equal(w.pick(55,'dust',rolls(100,55,71),m),'thunderstorm');
+  assert.equal(w.pick(75,'plains',rolls(100,10,61),m),'rainstorm-heavy');
+  assert.equal(w.pick(75,'plains',rolls(100,10),{season:'Spring'}),'tornado');
+  assert.equal(w.pick(15,'mountains',rolls(100,60),m),'snow-avalanche');
+  assert.equal(w.pick(15,'hills',rolls(4,11),{season:'Summer'}),'snowstorm-light');
+});
+test('19A: full-year forecasts at settlements and wet season cutoff',()=>{
+  let monsoons=0;
+  const end=w.dateNumber({year:570,monthIdx:9,day:1})*1440;
+  for(const [site,col,row] of [['Hommlet',54,49],['Loftwick',29,70],['Amedio Jungle',52,91]]){
+    const c=GHClimate.resolve({col,row,site});
+    for(const [monthIdx,m] of months.entries())for(let day=1;day<=m.days;day++){
+      const forecast=w.getForDay({...c,date:{year:570,monthIdx,day}});
+      for(const e of forecast.intervals){
+        assert.ok(!['hurricane','tropical-storm'].includes(e.type));
+        if(e.type==='monsoon'){
+          assert.equal(site,'Amedio Jungle');
+          assert.equal(m.season,'Summer');
+          assert.ok(e.end<=end);
+          monsoons++;
+        }
+      }
+    }
+  }
+  assert.ok(monsoons>0);
+});
+test('19A: a GM can deliberately force a winter monsoon in Hommlet',()=>{
+  const original=global.localStorage;
+  try{
+    global.localStorage={getItem:()=>JSON.stringify({type:'monsoon',temp:72,speed:10,direction:'N',start:0,end:60})};
+    const args={date:{year:0,monthIdx:0,day:1},region:'Kron Hills',terrain:'hills'};
+    assert.equal(w.getForDay({...args,minute:59}).active.type,'monsoon');
+    assert.notEqual(w.getForDay({...args,minute:60}).active?.type,'monsoon');
   }finally{global.localStorage=original}
 });

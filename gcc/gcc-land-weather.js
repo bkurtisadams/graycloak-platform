@@ -52,29 +52,56 @@ globalThis.GHLandWeather = (() => {
     const key=Math.max(-20,Math.min(35,Math.round(temp/5)*5));
     return Math.min(temp,chill[Math.min(60,Math.round(speed/5)*5)][key]);
   }
-  function allowed(type,high,t){
+  // Campaign defaults. The calendar uses the seasons in the weather tables.
+  // The nearest named region alone is insufficient evidence of a tropical coast.
+  function climateAllows(type,t,high,{latitude=40,elevation=0,region='',season}={}){
+    const warm=season==='Summer'||season==='Autumn';
+    const alpine=t==='mountains'&&elevation>=3000;
+    switch(type){
+      case 'monsoon':
+        return season==='Summer'&&latitude<=23.5&&
+          ['Amedio Jungle','Hepmonaland'].includes(region)&&
+          ['jungle','forest','swamp','hills','coast-warm'].includes(t);
+      case 'hurricane':case 'tropical-storm':
+        return warm&&latitude<=23.5&&(t==='sea-warm'||t==='coast-warm')&&region!=='Nyr Dyv';
+      case 'sandstorm':case 'dust-storm':return t==='desert'||t==='dust';
+      case 'earthquake':case 'volcano':return region==='Hellfurnaces'&&t==='mountains';
+      case 'undersea-earthquake':case 'undersea-volcano':case 'tsunami':
+        return false; // No mapped offshore fault zones. GM events only.
+      case 'rock-avalanche':return alpine;
+      case 'snow-avalanche':return alpine&&high<=32;
+      case 'blizzard':case 'blizzard-heavy':
+        return season==='Winter'||latitude>=50||alpine;
+      case 'tornado':return t==='plains'&&high>=65&&(season==='Spring'||season==='Summer');
+      default:return true;
+    }
+  }
+  function allowed(type,high,t,ctx){
+    if(!events[type]||!climateAllows(type,t,high,ctx))return false;
     const {min,max}=events[type].temperature||{};
     return high>=(min??-Infinity)&&high<=(max??Infinity)&&!events[type].exclude?.includes(t);
   }
-  function pick(high,t,roll){
+  function pick(high,t,roll,ctx){
     for(let i=0;i<100;i++){
       const r=roll(100);
       if(r===100){
         const special=roll(100);
-        return terrain[t].specials.find(e=>special>=e.range[0]&&special<=e.range[1])?.type;
+        const event=terrain[t].specials.find(e=>special>=e.range[0]&&special<=e.range[1])?.type;
+        if(allowed(event,high,t,ctx))return event;
+        continue;
       }
       const k=standard.find(key=>events[key].diceRange[1]>=r);
-      if(allowed(k,high,t))return k;
+      if(allowed(k,high,t,ctx))return k;
     }
     return null;
   }
-  function next(type,high,t,roll){
+  function next(type,high,t,roll,ctx){
     const i=standard.indexOf(type);
     if(i<0||roll(100)>events[type].chanceContinuing)return null;
     const d=roll(10),step=d===1?-1:d===10?1:0;
     if(step)for(let k=i+step;standard[k];k+=step)
-      if(allowed(standard[k],high,t))return standard[k];
-    return type;
+      if(allowed(standard[k],high,t,ctx))return standard[k];
+    return allowed(type,high,t,ctx)?type:null;
   }
   function duration(p,roll){
     const [expr,unit]=p.duration.split(' ');
@@ -93,25 +120,35 @@ globalThis.GHLandWeather = (() => {
     const m=months[mi];
     const t=ctx.terrain,mods=terrain[t],temp=temperature(m,ctx,roll);
     const skyRoll=roll(100),sky=skyRoll<=m.skyChances.clear?'Clear':skyRoll<=m.skyChances.partlyCloudy?'Partly cloudy':'Cloudy';
-    let type=roll(100)<=m.precipChance+mods.precipMod?pick(temp.high,t,roll):null;
+    const climate={...ctx,season:m.season};
+    let type=roll(100)<=m.precipChance+mods.precipMod?pick(temp.high,t,roll,climate):null;
     // Keep the module's 70% prevailing chance and the article's seasonal quadrants.
     const dir=windRoll(100)<=70?({Spring:2,Summer:2,Autumn:0,Winter:0}[m.season]+windRoll(2)-1):windRoll(8)-1;
     const baseWind=windRoll(20)-1;
     const delta=windMod(ctx,windRoll);
     const wind={speed:Math.max(0,baseWind+delta),direction:directions[dir]};
     const intervals=[];
+    let boundary=day+months[mi].days-index;
+    // A generated chain is capped at 31 days. Find the next season, including year wrap.
+    let j=(mi+1)%months.length;
+    while(j!==mi&&months[j].season===m.season){
+      boundary+=months[j].days;
+      j=(j+1)%months.length;
+    }
+    const following={...ctx,season:months[j].season};
     let start=day*DAY+(timing(6)-1)*240;
     while(type&&start<(day+31)*DAY){
       const e=events[type],p=e.precipitation;
       const minutes=duration(p,roll);
       // Non-timed special events are reported in their four-hour observation block.
-      const end=Math.min(start+(minutes??240),(day+31)*DAY);
+      const limit=climateAllows(type,t,temp.high,following)?Infinity:boundary*DAY;
+      const end=Math.min(start+(minutes??240),(day+31)*DAY,limit);
       const speed=p.windSpeed==='Calm'?0:Math.max(0,(dice(p.windSpeed,roll)??wind.speed));
       const amount=p.amount==='3 * duration'?3*minutes/60:dice(p.amount,roll);
-      intervals.push({type,start,end,minutes,speed,direction:wind.direction,amount,
+      intervals.push({type,start,end,minutes:minutes==null?null:end-start,speed,direction:wind.direction,amount,
         vision:p.vision,movement:p.movement,tracking:p.tracking,gettingLost:p.gettingLost,
         rainbow:!!e.chanceRainbow&&roll(100)<=e.chanceRainbow});
-      type=next(type,temp.high,t,roll);
+      type=next(type,temp.high,t,roll,end>=boundary*DAY?following:climate);
       start=end;
     }
     return {temp,sky,wind,intervals};
@@ -128,7 +165,7 @@ globalThis.GHLandWeather = (() => {
   function getForDay({date,campaign='',region='',terrain:t='plains',latitude=40,elevation=0,minute=720}){
     const day=dateNumber(date);
     if(![latitude,elevation,minute].every(Number.isFinite))throw RangeError('Invalid weather inputs');
-    const ctx={latitude,elevation,terrain:terrainKey(t)};
+    const ctx={region,latitude,elevation,terrain:terrainKey(t)};
     // Cache each local forecast separately. Only the region determines the
     // weather rolls, so crossing a hill does not reroll the sky or prevailing wind.
     const seed=JSON.stringify(['regional-1',campaign,region]);
