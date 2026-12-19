@@ -1045,7 +1045,7 @@ if(window.GCCMapOwner){
 </style>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=194500" data-host="world"></script>
+<script src="adnd-session.js?v=194600" data-host="world"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -6973,6 +6973,13 @@ async function retryTravelSave(j){
   }
 }
 function continueJourney(){
+  if(applyingRoad)return;
+  if(state.journey?.pendingEncounter){
+    let saved;
+    try{saved=JSON.parse(GHSave.getItem(ADNDWhere.scoped('gcc-road-result')))}catch{}
+    if(saved&&String(saved.char)===activePcId()&&saved.rootId===state.journey.pendingEncounter.encounterId)
+      return applyRoadResult();
+  }
   if(GHSave.conflict())return showToast(GHSave.warning());
   const waiting=state.journey;
   if(waiting?.pauseReason==='encounter' && waiting.pendingEncounter?.mmStats && activePcId())
@@ -7082,19 +7089,28 @@ function handOffToGame(result, entry, slotKey){
   return stageRoadEncounter(result, col, row, sc, slotKey, false);
 }
 // Back from a road encounter: carry on, or end the journey if the character fell (they wake at the inn in Hommlet).
-window.addEventListener('load', function(){
-  setTimeout(function(){
-    let r = null;
-    try { r = JSON.parse(GHSave.getItem(ADNDWhere.scoped('gcc-road-result')) || 'null'); } catch (e) {}
-    if (!r) return;
-    GHSave.removeItem(ADNDWhere.scoped('gcc-road-result'));
+let applyingRoad=false;
+async function applyRoadResult(){
+  if(applyingRoad||!activePcId())return;
+  const k=ADNDWhere.scoped('gcc-road-result');
+  const raw=GHSave.getItem(k);
+  if(!raw)return;
+  const acknowledge=()=>{if(GHSave.getItem(k)===raw)GHSave.removeItem(k)};
+  applyingRoad=true;
+  let previous,changing;
+  try{
+    const r=JSON.parse(raw);
+    if(!r||String(r.char)!==String(activePcId()))return;
+    const receipt=JSON.stringify([r.char,r.rootId,r.encounterId,r.stagedAt]);
+    if(state.journey?.lastRoadReceipt===receipt){acknowledge();return}
     const j0 = state.journey, onWay = !!(j0 && j0.status === 'paused' && j0.pauseReason === 'encounter');
     const expected=onWay && j0.pendingEncounter?.encounterId;
-    if ((r.char && r.char!==activePcId()) || ((expected || r.rootId) && expected!==r.rootId)){
+    if ((expected || r.rootId) && expected!==r.rootId){
       showToast('Ignored a result from another encounter.');
       return;
     }
-    if(onWay)j0.pendingEncounter=null;
+    previous=onWay?JSON.stringify(j0):null;changing=j0;
+    if(onWay){j0.pendingEncounter=null;j0.lastRoadReceipt=receipt}
     // A rest taken there made the camp's checks for those half days (adnd-road.js): do not roll them again on the march.
     if (r.camped && !r.clocked){ const a = pcClockAbs(); if (Number.isFinite(a)){ const d = ghDateFromAbs(a).date, m = a % 1440; CAMP_MOMENTS.forEach(([min, , half]) => { if (m >= min) encPeriodMark(d.year + '-' + d.monthIdx + '-' + d.day + '-' + half); }); } }
     // An encounter that came to a camp, with no journey under way: only a fall moves the party.
@@ -7104,7 +7120,7 @@ window.addEventListener('load', function(){
         { const id = activePcId(); if (id) ADNDWhere.setScene(id, 'hommlet', null); }
         updatePartyMarker(); showToast('You fell, and woke at the inn in Hommlet.');
       }
-      return;
+      acknowledge();return;
     }
     const j = j0;
     const said = { won: 'The fight is over. The journey goes on.', parleyed: 'You parted in peace. The journey goes on.', evaded: 'You got away. The journey goes on.', fell: 'You fell, and woke at the inn in Hommlet. The journey is over.' }[r.outcome] || 'The journey goes on.';
@@ -7116,7 +7132,7 @@ window.addEventListener('load', function(){
       { const id = activePcId(); if (id) ADNDWhere.setScene(id, 'hommlet', null); }   // he wakes at the inn
       updatePartyMarker();
       showToast(said);
-      return;
+      acknowledge();return;
     }
     // Resume at the exact minute. Keep the part of the current crossing already walked.
     const spent=Math.max(0,Math.round(+r.minutes||0));
@@ -7131,7 +7147,16 @@ window.addEventListener('load', function(){
       j.delayMinutes=(j.delayMinutes||0)+spent;
       while(j.delayMinutes>=240){advanceJourneySlot();j.delayMinutes-=240;}
     }
-    saveActiveJourney();
+    // Store the delay and its receipt together before removing the result.
+    const ok=saveActiveJourney();
+    await GHSave.flush();
+    const stored=JSON.parse(GHSave.getItem(journeyKey('gh-journey-active'))||'null');
+    if(!ok||GHSave.warning()||stored?.lastRoadReceipt!==receipt){
+      state.journey=JSON.parse(previous);
+      showToast('Journey save failed. Retry the result with Resume.');return;
+    }
+    previous=null;
+    acknowledge();
     if(j.sub?.flight&&!GHFlight.land(j.sub.cells[j.sub.i||0])&&['stop','back'].includes(r.after)){
       showToast('Over water. Continue to land before changing course.');renderTrek();return;
     }
@@ -7139,8 +7164,12 @@ window.addEventListener('load', function(){
     if (r.after === 'back'){ turnBackJourney(); return; }
     showToast(said);
     window.dispatchEvent(new CustomEvent('gcc-encounter-applied', { detail: r }));
-  }, 500);
-});
+  }catch(e){
+    if(previous&&state.journey===changing)state.journey=JSON.parse(previous);
+    console.warn('Encounter return',e);showToast('Could not restore the encounter. Check Storage & Sync.');
+  }
+  finally{applyingRoad=false}
+}
 
 // Resume a journey that paused on an encounter once gcc-combat.js has applied
 // the fight result on return from the sim. Deferred a tick so the boot restore
@@ -8478,10 +8507,13 @@ function init(){
     let pcPos = pcMapPos();
     if(window.GCCMapOwner){
       if(activePcId()!==GCCMapOwner.id||ADNDWhere.camp()!==GCCMapOwner.camp)return GCCMapOwner.fail();
-      const k=siteCell(GH_SITES.find(x=>x.scene==='hommlet'));
-      const owner=k&&GCCSubhexData.ownerOf(k.Q,k.R);
-      if(!owner)return GCCMapOwner.fail();
-      if(!ADNDWhere.get(activePcId())?.entrance)pcPos=owner;
+      if(!GCCMapOwner.resuming){
+        const site=GH_SITES.find(x=>x.scene===GCCMapOwner.source);
+        const k=site&&siteCell(site);
+        const owner=k&&GCCSubhexData.ownerOf(k.Q,k.R);
+        if(!owner)return GCCMapOwner.fail();
+        if(!ADNDWhere.get(activePcId())?.entrance)pcPos=owner;
+      }
     }
     if (pcPos){
       state.partyCol = pcPos.col; state.partyRow = pcPos.row;
@@ -8490,7 +8522,7 @@ function init(){
     }
     GHTravelStorage.prepare();
     const restored = loadActiveJourney();
-    if(window.GCCMapOwner&&restored)return GCCMapOwner.fail();
+    if(window.GCCMapOwner&&!GCCMapOwner.resuming&&restored)return GCCMapOwner.fail();
     if(!window.GCCMapOwner)GHTravelBackup.start();
     if (restored){
       state.journey = restored;
@@ -8551,15 +8583,16 @@ function init(){
       Promise.resolve(GHKnowledge.ready).then(()=>{
         GHMapHost.setScale('local',true);
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
-          if(!place('hommlet')||!img.naturalWidth)return owner.fail();
-          owner.ready({here:()=>place('hommlet'),place,moving:journeyBusy,
+          if((!owner.resuming&&!place(owner.source))||!img.naturalWidth)return owner.fail();
+          owner.ready({here:()=>place(owner.source),place,moving:journeyBusy,
             refresh:()=>GHTravel.refreshLoad(),activate(){
             window.addEventListener('gcc-ride',owner.changed);
-            scaleRestored=true;GHTravelBackup.start();updatePartyMarker();refreshPartyTag();renderTrek();
+            scaleRestored=true;GHTravelBackup.start();updatePartyMarker();refreshPartyTag();renderTrek();applyRoadResult();
           }});
         }));
       }).catch(owner.fail);
     }else setTimeout(()=>{ if (hasActivePC) openAtPartyScale(); else { centerOnHex(state.partyCol,state.partyRow); scaleRestored = true; } },120);
+    if(!window.GCCMapOwner)applyRoadResult();
     if(!activePcId())showToast('H=center party  M=move mode  L=labels');
     // Auto-open a tool panel if the URL hash asks for it
     // (dropdown link: greyhawk-map.html#voyage → opens Voyage Simulator)
@@ -8942,7 +8975,7 @@ else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194500"></script>
+<script src="adnd-travel-panel.js?v=194600"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');

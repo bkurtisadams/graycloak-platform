@@ -76,5 +76,5 @@ window.GCCSession=(()=>{
     const transfer=take(''),reload=take('-reload');
     return transfer||(performance.getEntriesByType('navigation')[0]?.type==='reload'?reload:null);
   }
-  return {version:'1.945.00',map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
+  return {version:'1.946.00',map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
 })();

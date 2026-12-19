@@ -270,7 +270,7 @@
     const backup=map?'<small>'+ESC(GHTravelBackup.status())+'</small>'+
       cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore'):'';
     return '<section>Display &amp; controls</section>'+display+
-      (!map?check('gcc-local-pilot','Seamless Hommlet ↔ Local (pilot)'):'')+
+      (!map?check('gcc-local-pilot','Seamless sites &amp; encounters (pilot)'):'')+
       check('gh-show-weather','Show outdoor weather')+check('gh-legend-off','Show terrain key on map')+
       '<section>Travel defaults</section>'+check('gh-roads','Prefer roads on new routes')+
       check('gh-continuous','Keep marching until interrupted')+

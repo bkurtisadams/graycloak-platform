@@ -30,12 +30,33 @@
 // here runs after the game has booted, so it can use the game's globals.
 (function () {
   'use strict';
-  const travelKey = base => new URLSearchParams(location.search).has('pc') ? ADNDWhere.scoped(base) : base;
-  const KEY = travelKey('gcc-road-encounter'), RES = travelKey('gcc-road-result');
+  // The first page may be a lobby without a pc query. Pin the encounter
+  // to its actual owner, even when the user changed PCs in this document.
+  const travelKey=(base,id)=>id?ADNDWhere.scoped(base,id):base;
+  const owner=()=>GCCSession.active()||ADNDWhere.pc;
+  const key=(id=owner())=>travelKey('gcc-road-encounter',id);
+  const resultKey=(id=owner())=>travelKey('gcc-road-result',id);
   const COLS = 100, ROWS = 70, SQ = 16;
-  const load = () => { try { return JSON.parse((globalThis.GHSave||localStorage).getItem(KEY) || 'null'); } catch (e) { return null; } };
-  const store = p => { try { (globalThis.GHSave||localStorage).setItem(KEY, JSON.stringify(p)); } catch (e) {} };
-
+  function load(id=owner()){
+    try{return JSON.parse(GHSave.getItem(key(id))||'null')}catch{return null}
+  }
+  function store(p){
+    try{
+      const raw=JSON.stringify(p);
+      GHSave.setItem(key(),raw);
+      return GHSave.getItem(key())===raw;
+    }catch{return false}
+  }
+  let leaving=false;
+  async function commitResult(P,result){
+    const id=owner(),raw=JSON.stringify({...result,rootId:P.rootId,encounterId:P.encounterId,stagedAt:P.stagedAt,char:id});
+    const current=load(id);
+    if(!current||current.stagedAt!==P.stagedAt||current.encounterId!==P.encounterId)throw Error('Encounter changed. Reload before leaving.');
+    GHSave.setItem(resultKey(id),raw);
+    await GHSave.flush();
+    if(owner()!==id||GHSave.warning()||GHSave.getItem(resultKey(id))!==raw||load(id)?.stagedAt!==P.stagedAt)throw Error('Result not saved. Check Storage & Sync and retry.');
+    GHSave.removeItem(key(id));await GHSave.flush();
+  }
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const dice = (expr, r) => { const m = String(expr).match(/(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?/); if (!m) { const n = parseInt(expr, 10); return isNaN(n) ? null : n; }
     let t = 0; for (let i = 0; i < +m[1]; i++) t += 1 + Math.floor(r() * +m[2]); return t + (m[3] ? (m[3] === '-' ? -1 : 1) * +m[4] : 0); };
@@ -219,10 +240,10 @@
 
   function patrolled(f) { const m = /^(\d+)d(\d+)(.*)$/.exec(String(f).replace(/\s+/g, '')); if (!m || +m[1] < 10) return null; return Math.max(1, Math.round(+m[1] / 10)) + 'd' + m[2] + m[3]; }
 
-  async function begin(id) {
-    const P = load(), c = playable().find(x => String(x._id) === String(id));
+  async function begin(id,live=false) {
+    const P=load(id), c=live&&String(CUR?._id)===String(id)?CUR:playable().find(x=>String(x._id)===String(id));
     if (!P || !c) return false; // Authentication or roster sync may still be pending.
-    CUR = c; show('world'); loadRet();
+    CUR = c; show('world'); if(!live)loadRet();
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
     history.replaceState(null, '', location.href);
     CB = null;
@@ -261,7 +282,7 @@
       if(Number.isFinite(P.atAbs)&&P.atAbs>absMin(getClock(c)))sj(clockKey(c),fromAbs(P.atAbs));
       P.startAbs = absMin(getClock(c));
       ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + c._id));
-      store(P);
+      if(!store(P))throw Error('Could not save the encounter start.');
     }
     const grpPos = placeGroup(map, P.number, P.dist.squares, r);
     if (P.lair) { const dx = grpPos.at[0] - map.start.x, dy = grpPos.at[1] - map.start.y, L = Math.hypot(dx, dy) || 1;
@@ -437,17 +458,26 @@
       else free(outcome);
     });
   }
-  function leave(outcome, after) {
-    const P = load() || (window.ROAD && window.ROAD.P);
+  async function leave(outcome, after) {
+    if(leaving)return;
+    const P=window.ROAD?.P||load();
     if (CB) { toast('Not in the middle of a fight.'); return; }
     if (P && !P.done && FOES.some(fighting)) { toast('Fight, flee or slip away first.'); return; }
     if (!outcome && !after && P && P.done) { leaveCard(P.done); return; }
     const out = outcome || (P && P.done) || 'won';
     const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
-    try { (globalThis.GHSave||localStorage).setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, clocked:!!P?.clock, camped: !!(P && P.camped), rootId:P?.rootId, encounterId:P?.encounterId, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); (globalThis.GHSave||localStorage).removeItem(KEY); } catch (e) {}
-    saveChar(CUR);
-    window.GCCSidebar?.handoff('world');
-    location.href = (P && P.returnUrl) || 'greyhawk-map.html';
+    if(!P)return;
+    leaving=true;
+    try{
+      saveChar(CUR);
+      await commitResult(P,{outcome:out,after:after||'go',minutes:spent,clocked:!!P.clock,camped:!!P.camped});
+      card('');
+      window.ROAD=null;
+      if(window.GCCLocalPilot?.resume())return;
+      window.GCCSidebar?.handoff('world');
+      location.replace(ADNDWhere.link('greyhawk-map.html',CUR._id));
+    }catch(e){toast(e.message||'Cannot save the result. Retry leaving.')}
+    finally{leaving=false}
   }
   // A rest of m minutes here: make the camp checks that fall in it (09:00, 15:00, 23:00). True when one brought an
   // encounter — the clock stops at its hour and the new meeting takes this one's place.
@@ -479,13 +509,24 @@
     store(P); return false;
   }
   function disturb(P, hit, t, now) {
-    addMinutes(CUR, t - now);
-    const next = Object.assign({}, hit, { rootId:P.rootId, stagedAt: hit.stagedAt || Date.now(), returnUrl: P.returnUrl, inCamp: true, camped: true, spent: Math.max(0, Math.round(+P.spent || 0)),
+    const next = Object.assign({}, hit, { rootId:P.rootId, stagedAt: hit.stagedAt || Date.now(), returnUrl: P.returnUrl, inCamp: true, camped: true, spent: Math.max(0, Math.round(+P.spent || 0)+t-now),
       camp: P.camp && { day: P.camp.day, night: P.camp.night, di: P.camp.di, ni: P.camp.ni, skip: [] } });
-    try { (globalThis.GHSave||localStorage).setItem(KEY, JSON.stringify(next)); ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => (globalThis.GHSave||localStorage).removeItem(k + CUR._id)); } catch (e) {}
+    if(!store(next)){toast('Camp encounter could not be saved. Retry rest.');return}
+    window.ROAD=null;
+    addMinutes(CUR,t-now);
+    for(const k of ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'])localStorage.removeItem(k+CUR._id);
     saveChar(CUR); closeWin();
     nar('Your rest is broken: something is coming on the camp.');
-    setTimeout(() => { location.href = ADNDWhere.link(location.pathname + '?enter=1&road=1', CUR._id); }, 900);
+    const id=CUR._id;
+    const href=ADNDWhere.link('adnd-game.html?enter=1&road=1',id);
+    if(!window.GCCLocalPilot?.enabled()){
+      GHSave.flush().then(()=>location.replace(href)).catch(()=>toast('Could not save the camp encounter.'));
+      return;
+    }
+    GHSave.flush().then(async()=>{
+      if(CUR._id!==id||SC!=='road')return;
+      if(!await begin(id,true))location.replace(href);
+    }).catch(()=>location.replace(href));
   }
   // the fight's end, falling, and getting away are the game's own; these notice them in a road scene
   function afterCombat() {
@@ -496,9 +537,10 @@
     else if (FOES.some(fighting)) finish('evaded');
   }
   function fell() {
-    const P = load();
-    if (!P) return;
-    try { (globalThis.GHSave||localStorage).setItem(RES, JSON.stringify({ outcome: 'fell', rootId:P.rootId, encounterId:P.encounterId, stagedAt: P.stagedAt, char: CUR && CUR._id })); (globalThis.GHSave||localStorage).removeItem(KEY); } catch (e) {}
+    const P=window.ROAD?.P||load();
+    if(!P)return;
+    window.ROAD=null;
+    commitResult(P,{outcome:'fell'}).catch(e=>toast(e.message));
     card('');
   }
 
@@ -514,5 +556,5 @@
   document.head.appendChild(css);
 
   const statBlock = (osricId, r) => monsterFor({ osricId }, r || Math.random);
-  window.ADNDRoad = { pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, KEY, RES };
+  window.ADNDRoad = { pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
 })();

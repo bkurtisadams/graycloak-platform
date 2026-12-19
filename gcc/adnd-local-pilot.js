@@ -3,9 +3,34 @@
 window.GCCLocalPilot=(()=>{
   const world=document.getElementById('world');
   let trip=null;
+  const sites=['hommlet','moathouse','abbey'];
+  // Back/Forward must not replay a journey, a camp roll or a fight. A history
+  // entry is a view of the current save, never permission to rewind that save.
+  function address(t,url,push=false){
+    const state={greyhawk:true,pc:t.id,campaign:t.camp};
+    if(push)history.replaceState(state,'',location.href);
+    history[push?'pushState':'replaceState'](state,'',url);
+  }
+  function reconcile(){
+    if(!history.state?.greyhawk&&!trip&&!window.ROAD)return;
+    const id=GCCSession.active();
+    if(!id)return;
+    const url=window.ROAD?'adnd-game.html?enter=1&road=1':
+      ADNDWhere.get(id)?.kind==='world'?'greyhawk-map.html':'adnd-game.html?enter=1';
+    address({id,camp:ADNDWhere.camp()},ADNDWhere.link(url,id));
+  }
+  window.addEventListener('popstate',reconcile);
+  window.addEventListener('pageshow',e=>{
+    if(!e.persisted||!enabled()||!CUR)return;
+    const id=GCCSession.active(),loc=ADNDWhere.get(id);
+    if(window.ROAD&&!ADNDRoad.pending())return location.replace(ADNDWhere.link('greyhawk-map.html',id));
+    if(!window.ROAD&&loc&&((loc.kind==='world')!==!!trip||loc.kind==='scene'&&loc.scene!==SC))
+      location.replace(ADNDWhere.link(loc.kind==='world'?'greyhawk-map.html':'adnd-game.html?enter=1',id));
+    else reconcile();
+  });
   const enabled=()=>{try{return localStorage.getItem('gcc-local-pilot')==='1'}catch{return false}};
   const permitted=t=>t===trip&&CUR===t.pc&&String(CUR._id)===t.id&&ADNDWhere.camp()===t.camp&&
-    t.uid===ADNDParty.me()&&!PTY.pid&&!CB&&SC==='hommlet'&&world.classList.contains('on')&&
+    t.uid===ADNDParty.me()&&!PTY.pid&&!CB&&SC===t.source&&world.classList.contains('on')&&
     playable().some(c=>String(c._id)===t.id);
   async function flush(){
     await GHSave.flush();
@@ -32,27 +57,33 @@ window.GCCLocalPilot=(()=>{
     t.mask.textContent=text;t.mask.hidden=false;
     t.frame.inert=true;
   }
-  function open(site,text){
+  function open(site,text,resuming=false){
     if(trip)return true;
-    if(!enabled()||SC!=='hommlet'||(site&&site!=='hommlet')||PTY.pid||window.ROAD)return false;
+    if(!enabled()||PTY.pid||CB)return false;
+    if(!resuming&&(!sites.includes(SC)||(site||'hommlet')!==SC||window.ROAD))return false;
     const id=String(CUR._id),camp=ADNDWhere.camp();
     try{
-      if(GHSave.getItem(ADNDWhere.scoped('gh-journey-active',id)))return false;
+      if(!resuming&&GHSave.getItem(ADNDWhere.scoped('gh-journey-active',id)))return false;
     }catch{toast('Cannot check travel storage. You are still here.');return true}
     const frame=document.createElement('iframe'),mask=document.createElement('div');
-    const t=trip={id,camp,pc:CUR,uid:ADNDParty.me(),text,frame,mask,phase:'opening',
+    const t=trip={id,camp,resuming,source:SC,pc:CUR,uid:ADNDParty.me(),text,frame,mask,phase:'opening',
       map:ADNDWhere.link('greyhawk-map.html',id),town:ADNDWhere.link('adnd-game.html?enter=1',id)};
     (async()=>{
-      if(!permitted(t)||recovering()||handsWhy(CUR))throw Error('Cannot leave Hommlet right now.');
+      if(!permitted(t)||(!resuming&&(recovering()||handsWhy(CUR))))throw Error('Cannot change scenes right now.');
       GCCLifecycle.cancel(walking);path=[];
       const previous=ADNDWhere.get(id);
-      if(previous&&previous.scene!=='hommlet')throw Error('Location changed. Reload to continue.');
-      saveChar(CUR);savePos();if(RET)saveRet();
-      t.origin=ADNDWhere.get(id);
-      if(t.origin?.scene!=='hommlet')throw Error('Could not save Hommlet.');
+      if(resuming){
+        if(previous?.kind!=='world')throw Error('No outdoor location to restore.');
+        t.origin=previous;
+      }else{
+        if(previous&&previous.scene!==SC)throw Error('Location changed. Reload to continue.');
+        saveChar(CUR);savePos();if(RET)saveRet();
+        t.origin=ADNDWhere.get(id);
+        if(t.origin?.scene!==SC)throw Error('Could not save the current scene.');
+      }
       mask.id='local-loading';mask.setAttribute('role','status');
       world.append(mask);busy(t,'Opening Local…');
-      t.timer=setTimeout(()=>recover(t,Error('Local timed out. You are still in Hommlet.')),60000);
+      t.timer=setTimeout(()=>recover(t,Error('Local timed out. Check the map and retry.')),60000);
       await flush();
       if(!permitted(t))throw Error('Character changed.');
       frame.id='local-renderer';frame.title='Greyhawk local map';
@@ -70,18 +101,25 @@ window.GCCLocalPilot=(()=>{
       if(!valid())return recover(t,Error('Character changed.'));
       t.phase='committing';
       try{
-        const at=api.here();
-        if(!at||!at.sub||!ADNDWhere.saved(t.id,t.origin)||GHSave.getItem(ADNDWhere.scoped('gh-journey-active',t.id)))throw Error('Hommlet entrance or location changed.');
-        if(!valid())throw Error('Character changed.');
-        const record=ADNDWhere.setWorld(t.id,at.col,at.row,at.hex,undefined,at.sub);
-        await flush();
-        if(!valid()||!ADNDWhere.saved(t.id,record))throw Error('Could not verify the map location.');
+        if(t.resuming){
+          if(!ADNDWhere.saved(t.id,t.origin))throw Error('Location changed.');
+        }else{
+          const at=api.here();
+          if(!at||!at.sub||!ADNDWhere.saved(t.id,t.origin)||GHSave.getItem(ADNDWhere.scoped('gh-journey-active',t.id)))throw Error('Entrance or location changed.');
+          if(!valid())throw Error('Character changed.');
+          const record=ADNDWhere.setWorld(t.id,at.col,at.row,at.hex,undefined,at.sub);
+          await flush();
+          if(!valid()||!ADNDWhere.saved(t.id,record))throw Error('Could not verify the map location.');
+        }
         clearTimeout(t.timer);
         t.api=api;t.phase='local';
-        endPrepare();
-        if(RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet()}
-        nar(t.text);
-        history.replaceState(null,'',t.map);
+        if(!t.resuming){
+          endPrepare();
+          if(SC==='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet()}
+          nar(t.text);
+        }
+        window.ROAD=null;
+        address(t,t.map,!t.resuming);
         world.classList.add('local-pilot');
         t.mask.hidden=true;t.frame.inert=false;
         api.activate();t.frame.focus();
@@ -97,28 +135,41 @@ window.GCCLocalPilot=(()=>{
       try{
         await flush();
         if(!valid()||!ADNDWhere.saved(t.id,loc)||t.api.place(scene)?.sub!==here.sub)throw Error('Location changed.');
+        if(!sites.includes(scene)){
+          if(!ADNDWhere.arrive(t.id,scene,here))throw Error('Could not save arrival.');
+          location.replace(t.town);return;
+        }
+        // Load tactical assets while the outdoor map still covers the canvas.
+        if(t.resuming||!S||SC!==scene){
+          if(!await loadScene(scene,SCENES[scene].start.level))throw Error('Scene load interrupted.');
+          t.source=scene;
+          buildSegs();
+          if(!valid()||!ADNDWhere.saved(t.id,loc))throw Error('Location changed.');
+        }
         const record=ADNDWhere.setScene(t.id,scene,null,undefined,here);
         await flush();
         if(!valid()||!ADNDWhere.saved(t.id,record))throw Error('Could not verify arrival.');
         localStorage.removeItem(posKey(CUR,scene));localStorage.setItem(whereKey(CUR),scene);
-        if(scene!=='hommlet'){GCCSidebar.handoff('scene');location.replace(t.town);return}
-        history.replaceState(null,'',t.town);
+        address(t,t.town);
         remove(t);
-        const at=SCENES.hommlet.start;
+        const at=SCENES[scene].start;
         tok.x=cc(ci(at.x));tok.y=cc(ci(at.y));follow=true;stairHold=true;
         lastBldg=bldgAt(tok.x,tok.y);visCache=null;placeParty();
-        bankTreasure();
-        if(RET){processArrivals();RET.awaySince=null;saveRet()}
-        nar('You return to Hommlet.');savePos();hud();resize();draw();
+        if(scene==='hommlet'){
+          bankTreasure();
+          if(RET){processArrivals();RET.awaySince=null;saveRet()}
+        }
+        $('leave-btn').textContent=scene==='hommlet'?'Leave town by the road':scene==='abbey'?'Leave the abbey':'Leave the moathouse';
+        nar('You enter '+SCENES[scene].name+'.');savePos();hud();resize();draw();
       }catch(e){
         if(ADNDWhere.get(t.id)?.kind==='scene'){location.replace(t.town);return}
         t.phase='local';t.frame.inert=false;t.mask.hidden=true;toast(e.message);
       }
     }
-    return {id:t.id,camp:t.camp,save:GHSave,sync:GCCSync,ready,arrive,
+    return {id:t.id,camp:t.camp,source:t.source,resuming:t.resuming,save:GHSave,sync:GCCSync,ready,arrive,
       changed:()=>{if(valid())window.dispatchEvent(new Event('gcc-ride'))},
       sidebar:{select:tab=>valid()&&GCCSidebar.select(tab)},
-      fail:()=>recover(t,Error('Could not prepare Local. You are still in Hommlet.')),
+      fail:()=>recover(t,Error('Could not prepare Local. Check the map and retry.')),
       actor:(...args)=>valid()&&window.openTravelActor(...args),
       full:async(road=false)=>{
         if(t.phase!=='local')return;
@@ -127,9 +178,21 @@ window.GCCLocalPilot=(()=>{
         try{
           await flush();
           if(!valid())throw Error('Character changed.');
-          if(road&&!GHSave.getItem(ADNDWhere.scoped('gcc-road-encounter',t.id)))throw Error('Encounter not saved.');
-          GCCSidebar.handoff(road?'road':'world');
-          location.replace(road?ADNDWhere.link('adnd-game.html?enter=1&road=1',t.id):t.map);
+          if(road){
+            const pending=ADNDRoad.pending(t.id);
+            if(!pending)throw Error('Encounter not saved.');
+            const href=ADNDWhere.link('adnd-game.html?enter=1&road=1',t.id);
+            busy(t,'Opening encounter…');
+            address(t,href);
+            try{
+              if(!await ADNDRoad.begin(t.id,true))throw Error('Encounter unavailable.');
+              remove(t);hud();draw();return;
+            }catch(e){
+              console.warn('Retrying saved encounter',e);location.replace(href);return;
+            }
+          }
+          GCCSidebar.handoff('world');
+          location.replace(t.map);
         }catch(e){t.phase='local';toast(e.message)}
       }};
   }
@@ -145,5 +208,5 @@ window.GCCLocalPilot=(()=>{
   for(const event of ['gcc-gear-change','gcc-mount-change','gcc-hench-change']){
     window.addEventListener(event,()=>{if(trip?.phase==='local')trip.api.refresh()});
   }
-  return {open,connect,get moving(){return !!trip?.api?.moving()},get active(){return !!trip},get outside(){return !!trip?.api}};
+  return {open,connect,enabled,resume:()=>open(null,null,true),get moving(){return !!trip?.api?.moving()},get active(){return !!trip},get outside(){return !!trip?.api}};
 })();
