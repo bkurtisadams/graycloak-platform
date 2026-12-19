@@ -4,9 +4,12 @@ window.ADNDRelationships=(()=>{
   const idOf=c=>String(c?._id||''), label=c=>c.name||c.characterName||idOf(c);
   const eligible=c=>idOf(c)&&!c.henchman&&!c.isTeam&&(!c.role||c.role==='pc');
   const ownedMounts=(company,owner,actor)=>(company.mounts||[]).filter(m=>String(m.ownerId||owner)===String(actor));
+  function here(h){
+    return !h.campaignId||typeof ADNDWhere==='undefined'||String(h.campaignId)===String(ADNDWhere.camp());
+  }
   function ownerChoices(pc,company){
     return [[idOf(pc),pc.characterName||'PC'],...(company.members||[])
-      .filter(h=>h.kind==='henchman'&&h.ch&&h.id&&!h.dead&&!h.away&&!h.leftBehind)
+      .filter(h=>here(h)&&h.kind==='henchman'&&h.ch&&h.id&&!h.dead&&!h.away&&!h.leftBehind)
       .map(h=>[String(h.id),h.name||h.ch.characterName||String(h.id)])];
   }
   function ownerField(pc,company,m){
@@ -251,5 +254,134 @@ window.ADNDRelationships=(()=>{
     }
     return {html:html+'</div>',bind:()=>win.querySelectorAll('[data-company-action]').forEach(b=>b.onclick=actions[b.dataset.companyAction])};
   }
-  return {open,henchTab,ownedMounts,ownerField,validateOwner};
+  // Assign existing company mounts by ID. Store each new animal once, even with multiple sheets open.
+  function mountEditor({c,RET,who,rows,win,canCreate,newMount,mountDef,MOUNT_BEAST,henchLocked,refresh},mode,target){
+    const owner=String(who?.id||c._id),ownerName=who?.name||c.characterName;
+    const b=batch(),key=ret(c._id),saved=b.read(key,{members:[],mounts:[]});
+    saved.mounts??=[];
+    const snapshot=JSON.stringify(RET.mounts||[]);
+    const d=document.createElement('dialog');
+    d.dataset.mountEditor=mode;
+    d.style.cssText='width:min(360px,82vw);background:#281f16;color:#ebdec5;border:1px solid #ad8851;border-radius:8px;padding:18px;font:16px/1.4 Georgia';
+    d.innerHTML='<form style="display:grid;gap:12px"><strong></strong><label><span></span><select required style="display:block;width:100%;padding:8px;background:#392e21;color:inherit"></select></label><label>Name (optional)<input maxlength="60" style="display:block;box-sizing:border-box;width:100%;padding:8px;background:#392e21;color:inherit"></label><small></small><div role="alert" style="color:#ffb298"></div><div><button type="button">Cancel</button> <button type="submit" style="background:#deb658;color:#241706">Save</button></div></form>';
+    const q=s=>d.querySelector(s),select=q('select'),create=mode==='new',transfer=mode==='transfer';
+    const title=transfer?'Change owner of '+target.name:(create?'New mount for ':'Assign mount to ')+ownerName;
+    q('strong').textContent=title;
+    q('span').textContent=transfer?'New owner':create?'Mount type':'Company mount · current owner';
+    q('input').parentElement.hidden=!create;
+    q('small').textContent=create?'The new mount starts without a rider. Use Ride to mount up.':'Only ownership changes. The rider and all cargo stay with the mount.';
+    if(create){
+      for(const type of Object.keys(MOUNT_BEAST))if(mountDef(type))select.add(new Option(mountDef(type).name,type));
+    }else if(transfer){
+      for(const [id,name] of ownerChoices(c,RET))if(id!==owner)select.add(new Option(name,id));
+    }else{
+      for(const [i,m] of (RET.mounts||[]).entries())if(!rows.some(h=>h.m===m))
+        select.add(new Option('#'+(i+1)+' '+m.name+' · '+ADNDRiding.owner(c,RET,m)+' · '+m.hp+'/'+m.hpMax+' HP',m.id));
+    }
+    if(!select.length){
+      select.parentElement.hidden=true;
+      q('small').textContent=transfer?'No other eligible owners in this company.':'No other company mounts. A GM can add one with New mount.';
+      q('[type=submit]').hidden=true;
+    }
+    for(const btn of d.querySelectorAll('button'))btn.style.cssText+=';padding:8px 14px;cursor:pointer';
+    q('[type=button]').onclick=()=>d.close();
+    d.onclose=()=>d.remove();
+    d.onsubmit=e=>{
+      e.preventDefault();
+      try{
+        check(!henchLocked(),'Finish combat or travel before editing mounts.');
+        guard();b.verify();
+        const to=transfer?select.value:owner;
+        check(ownerChoices(c,saved).some(([id])=>id===to),'Owner unavailable. Reopen the sheet.');
+        const mounts=RET.mounts||[];
+        check(JSON.stringify(saved.mounts)===snapshot&&JSON.stringify(mounts)===snapshot,'Mounts changed. Reload to see the latest company.');
+        let m;
+        if(create){
+          check(canCreate()&&Object.hasOwn(MOUNT_BEAST,select.value),'GM access and a valid mount type are required.');
+          m=newMount(select.value);
+          check(m&&!mounts.some(x=>x.id===m.id),'Could not create a unique mount.');
+          m.name=q('input').value.trim()||m.name;
+        }else{
+          const id=transfer?target.id:select.value;
+          const matches=mounts.filter(x=>String(x.id)===id);
+          check(matches.length===1,'Mount unavailable or duplicate ID.');
+          m=matches[0];
+        }
+        const next={...m,ownerId:to};
+        const list=create?[...mounts,next]:mounts.map(x=>x===m?next:x);
+        b.put(key,{...saved,mounts:list});b.commit();
+        if(create)(RET.mounts??=[]).push(next);else m.ownerId=to;
+      }catch(err){q('[role=alert]').textContent=err.message;return}
+      d.close();refresh();
+      window.dispatchEvent(new CustomEvent('gcc-mount-change',{detail:{id:String(c._id),source:win}}));
+    };
+    document.body.append(d);d.showModal();
+  }
+function companyTab(ctx){
+  const {c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,mountBeast,
+    rideLock,setTravelRide,aHp,aMax,aStat,clsLine,maxHench,canCreate,henchLocked}=ctx;
+  const mounts=tab==='mounts',member=who?.id||'',actor=member||String(c._id);
+  const people=holderList().filter(h=>here(h.m)&&!h.mount&&h.m.kind==='henchman'&&h.m.ch);
+  const owned=mounts?ownedMounts(RET,c._id,actor):[];
+  // Imported henchmen can have a sheet ID distinct from their company slot.
+  const sheetId=who?.m.ch?._id;
+  if(sheetId&&String(sheetId)!==actor&&String(sheetId)!==String(c._id))
+    owned.push(...ownedMounts(RET,c._id,sheetId));
+  const rows=mounts?owned.map(m=>holderById(m.id)).filter(Boolean):people;
+  const gm=canCreate();
+  const buttons=[],button=(name,fn,disabled=false)=>{
+    const i=buttons.push(fn)-1;
+    return '<button type="button" class="btn" style="padding:6px 10px;min-height:34px" data-company-action="'+i+'"'+(disabled?' disabled':'')+'>'+ESC(name)+'</button>';
+  };
+  const loads=new Map();
+  function travel(h){
+    const id=h?.id||'';
+    if(!loads.has(id)){
+      const L=h?loadInfo(holdW(id),h.m.ch):loadInfo();
+      const choices=ADNDRiding.mounts(h?c:{...c,_load:L.w},RET,id,L.w);
+      loads.set(id,{L,choices,ride:choices.find(r=>r.id===ADNDRiding.read(c._id,id)&&!r.taken)});
+    }
+    return loads.get(id);
+  }
+  if(!mounts)return henchTab({c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit:maxHench()});
+  const stat=(label,value)=>'<div style="min-width:62px"><small style="color:var(--tx3);display:block">'+label+'</small><b>'+ESC(value)+'</b></div>';
+  const edit=(mode,h)=>()=>{
+    try{mountEditor({...ctx,rows},mode,h)}
+    catch(error){alert('Cannot open mount editor. '+error.message)}
+  };
+  const locked=henchLocked();
+  let html='<div class="win-b" data-company="mounts" style="padding:12px 16px;overflow:auto"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><div class="cat" style="flex:1;margin:0">Mounts · '+rows.length+'</div>'+
+    button('Assign mount',edit('assign'),locked)+(gm?button('New mount',edit('new'),locked):'')+'</div>';
+  if(locked)html+='<small>Finish combat or travel to change ownership.</small>';
+  if(!rows.length)html+='<p class="cw-empty">No mounts owned by '+ESC(who?.name||c.characterName)+'.</p>';
+  for(const h of rows){
+    const m=h.m,showSheet=t=>()=>window.openTravelActor(c._id,h.id,t);
+    let info='',actions='',sub='';
+    {
+      const rider=[null,...people].find(p=>ADNDRiding.read(c._id,p?.id||'')===h.id);
+      const riding=rider!==undefined,ownRide=riding&&(rider?.id||'')===member;
+      const current=riding?travel(rider).ride:null;
+      const option=travel(who).choices.find(x=>x.id===h.id);
+      const unavailable=!ADNDRiding.available(m);
+      const load=current?Math.round(current.total*10)/10:lbText(holdW(h.id),'0');
+      const fly=mountBeast(m.type)?.fly;
+      const speed=current?current.move:(mountBeast(m.type)?.move||0)/10;
+      sub=(h.name===h.role?'':h.role+' · ')+(unavailable?'Unavailable':riding?'Ridden by '+(rider?.name||c.characterName):'No rider');
+      info=stat('HP',m.hp+' / '+m.hpMax)+stat(current?'Travel':'Base move',unavailable?'—':speed?speed+'″':current?'Overloaded':'—')+
+        (fly?stat('Flight',fly/10+'″'):'')+stat(current?'Total load':'Cargo',load+' / '+lbText(h.cap,'0')+' lb');
+      if(!riding||ownRide){
+        const locked=rideLock(c,who);
+        actions+=button(ownRide?'Dismount':'Ride',()=>setTravelRide(c,who,ownRide?'':h.id,tab),!!locked||(!ownRide&&(unavailable||!option?.move||!!option.taken)));
+        if(locked)sub+=' · '+locked;
+        else if(!riding&&!unavailable&&option&&!option.move)sub+=' · Too heavy with rider';
+      }
+    }
+    if(ownerChoices(c,RET).some(([id])=>id!==actor))actions+=button('Change owner',edit('transfer',h),locked);
+    html+='<div data-company-row style="display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-bottom:1px solid var(--brd2)">'+
+      '<div style="flex:1 1 155px;min-width:0;overflow-wrap:anywhere"><b style="font-size:17px">'+ESC(h.name)+'</b><div style="font-size:14px;color:var(--tx3)">'+ESC(sub)+'</div></div>'+
+      info+'<div style="display:flex;gap:5px;flex-wrap:wrap">'+button('Sheet',showSheet('sheet'))+button('Gear',showSheet('inv'))+actions+'</div></div>';
+  }
+  return {html:html+'</div>',bind:()=>win.querySelectorAll('[data-company-action]').forEach(b=>b.onclick=buttons[b.dataset.companyAction])};
+}
+  return {open,companyTab,henchTab,ownedMounts,ownerField,validateOwner};
 })();

@@ -35,60 +35,9 @@ function cwFoot(c){return '<div class="win-f"><span style="font-size:14px">Purse
 
 // The company stores mounts together. Ownership controls this list, riding controls travel.
 function companyTab(c,who,tab){
-  const mounts=tab==='mounts',member=who?.id||'',actor=member||String(c._id);
-  const people=holderList().filter(h=>!h.mount&&h.m.kind==='henchman'&&h.m.ch);
-  const owned=ADNDRelationships.ownedMounts(RET,c._id,actor);
-  // Imported henchmen can have a sheet ID distinct from their company slot.
-  const sheetId=who?.m.ch?._id;
-  if(sheetId&&String(sheetId)!==actor&&String(sheetId)!==String(c._id))
-    owned.push(...ADNDRelationships.ownedMounts(RET,c._id,sheetId));
-  const rows=mounts?owned.map(m=>holderById(m.id)).filter(Boolean):people;
-  const gm=isGM()||campGm();
-  const buttons=[],button=(name,fn,disabled=false)=>{
-    const i=buttons.push(fn)-1;
-    return '<button type="button" class="btn" style="padding:6px 10px;min-height:34px" data-company-action="'+i+'"'+(disabled?' disabled':'')+'>'+ESC(name)+'</button>';
-  };
-  const loads=new Map();
-  function travel(h){
-    const id=h?.id||'';
-    if(!loads.has(id)){
-      const L=h?loadInfo(holdW(id),h.m.ch):loadInfo();
-      const choices=ADNDRiding.mounts(h?c:{...c,_load:L.w},RET,id,L.w);
-      loads.set(id,{L,choices,ride:choices.find(r=>r.id===ADNDRiding.read(c._id,id)&&!r.taken)});
-    }
-    return loads.get(id);
-  }
-  if(!mounts)return ADNDRelationships.henchTab({c,people,gm,travel,win,ESC,aHp,aMax,aStat,clsLine,limit:maxHench()});
-  const stat=(label,value)=>'<div style="min-width:62px"><small style="color:var(--tx3);display:block">'+label+'</small><b>'+ESC(value)+'</b></div>';
-  const title=mounts?'Mounts':'Henchmen';
-  let html='<div class="win-b" data-company="'+tab+'" style="padding:12px 16px;overflow:auto"><div class="cat" style="margin:0">'+title+' · '+rows.length+'</div>';
-  if(!rows.length)html+='<p class="cw-empty">'+(mounts?'No mounts owned by this actor.':'No henchmen in service.'+(gm?' Use Assign henchman above to add one.':''))+'</p>';
-  for(const h of rows){
-    const m=h.m,open=t=>()=>window.openTravelActor(c._id,h.id,t);
-    let info='',actions='',sub='';
-    if(mounts){
-      const rider=[null,...people].find(p=>ADNDRiding.read(c._id,p?.id||'')===h.id);
-      const riding=rider!==undefined,ownRide=riding&&(rider?.id||'')===member;
-      const current=riding?travel(rider).ride:null;
-      const option=travel(who).choices.find(x=>x.id===h.id);
-      const unavailable=!ADNDRiding.available(m);
-      const load=current?Math.round(current.total*10)/10:lbText(holdW(h.id),'0');
-      const speed=current?current.move:(mountBeast(m.type)?.move||0)/10;
-      sub=(h.name===h.role?'':h.role+' · ')+(unavailable?'Unavailable':riding?'Ridden by '+(rider?.name||c.characterName):'No rider');
-      info=stat('HP',m.hp+' / '+m.hpMax)+stat(current?'Travel':'Base move',unavailable?'—':speed?speed+'″':current?'Overloaded':'—')+
-        stat(current?'Total load':'Cargo',load+' / '+lbText(h.cap,'0')+' lb');
-      if(!riding||ownRide){
-        const locked=rideLock(c,who);
-        actions+=button(ownRide?'Dismount':'Ride',()=>setTravelRide(c,who,ownRide?'':h.id,tab),!!locked||(!ownRide&&(unavailable||!option?.move||!!option.taken)));
-        if(locked)sub+=' · '+locked;
-        else if(!riding&&!unavailable&&option&&!option.move)sub+=' · Too heavy with rider';
-      }
-    }
-    html+='<div data-company-row style="display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-bottom:1px solid var(--brd2)">'+
-      '<div style="flex:1 1 155px;min-width:0;overflow-wrap:anywhere"><b style="font-size:17px">'+ESC(h.name)+'</b><div style="font-size:14px;color:var(--tx3)">'+ESC(sub)+'</div></div>'+
-      info+'<div style="display:flex;gap:5px;flex-wrap:wrap">'+button('Sheet',open('sheet'))+button('Gear',open('inv'))+actions+'</div></div>';
-  }
-  return {html:html+'</div>',bind:()=>win.querySelectorAll('[data-company-action]').forEach(b=>b.onclick=buttons[b.dataset.companyAction])};
+  return ADNDRelationships.companyTab({c,who,tab,RET,win,ESC,holderList,holderById,loadInfo,holdW,lbText,
+    mountBeast,rideLock,setTravelRide,aHp,aMax,aStat,clsLine,maxHench,henchLocked,newMount,mountDef,MOUNT_BEAST,
+    canCreate:()=>isGM()||campGm(),refresh:()=>{hud();draw();charWin(tab)}});
 }
 function rideLock(c,H){
   if(H&&!ADNDRiding.available(H.m))return 'This companion is unavailable.';

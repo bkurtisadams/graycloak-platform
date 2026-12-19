@@ -4065,6 +4065,12 @@ async def mount_full_sheet(p):
         assert await pg.evaluate("!ADNDRiding.read('add_test_f','mel')&&ADNDRiding.read('add_test_f')==='hip'")
         await pg.click('[data-cwtab=inv]')
         assert 'Chest' in await pg.inner_text('.cw-pack')
+        await pg.evaluate("()=>openTravelActor('add_test_f','mel','mounts')")
+        await pg.click('[data-company=mounts] button:text-is("Assign mount")')
+        await pg.click('[data-mount-editor] button[type=submit]')
+        assert 'Storm' in await pg.inner_text('[data-company=mounts]')
+        assert await pg.evaluate("""()=>JSON.parse(localStorage.getItem('gcc-retinue-add_test_f')).mounts[0].ownerId==='mel'
+          &&ADNDRiding.read('add_test_f')==='hip'""")
         return errs
     finally:
         await b.close()
@@ -4260,6 +4266,51 @@ async def hench_directory(p):
             await pg.click('dialog button:text-is("Release")')
         assert await pg.evaluate("""()=>{const ch=roster().find(c=>c._id==='ous');
           return ch.actorType==='npc'&&ch.items.some(r=>r._id==='bow')&&ch.hpCurrent===17}""")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def mount_directory(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        pg.set_default_timeout(6500)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');
+          const ch={...CUR,_id:'ous-sheet',characterName:'Ousseawin',weight:130,items:[],weapons:[]};
+          RET.members.push({id:'ous',kind:'henchman',name:ch.characterName,classes:['fighter'],ch});
+          const hip=addMount('hippogriff');Object.assign(hip,{id:'one',name:'Storm'});
+          CUR.items.push({_id:'cargo',name:'Chest',weight:1404,qty:1,away:{hold:'one',name:'Storm'}});
+          saveRet();saveChar(CUR);ADNDRiding.write(CUR._id,'one');charWin('mounts');
+        }""")
+        mount='[data-company=mounts]'
+        dialog='[data-mount-editor]'
+        save=dialog+' button[type=submit]'
+        await pg.click(mount+' button:text-is("Change owner")')
+        await pg.select_option(dialog+' select','ous')
+        await pg.click(save)
+        assert 'Storm' not in await pg.inner_text(mount)
+        assert await pg.evaluate("""()=>ADNDRiding.read(CUR._id)==='one'&&lj(retKey(CUR)).mounts[0].ownerId==='ous'
+            &&CUR.items.some(x=>x._id==='cargo'&&x.away.hold==='one')""")
+        await pg.click(mount+' button:text-is("Assign mount")')
+        await pg.click(save)
+        assert 'Storm' in await pg.inner_text(mount)
+        await pg.evaluate("()=>openTravelActor(CUR._id,'ous','mounts')")
+        await pg.locator(mount+' button:text-is("New mount")').last.click()
+        await pg.select_option(dialog+' select','hippogriff')
+        await pg.fill(dialog+' input','Sky')
+        await pg.click(save)
+        assert await pg.evaluate("""()=>RET.mounts.length===2&&RET.mounts[1].ownerId==='ous'&&
+           lj(retKey(CUR)).mounts[1].name==='Sky'&&ADNDRiding.read(CUR._id)==='one'&&!ADNDRiding.read(CUR._id,'ous')""")
+        assert 'Sky' in await pg.locator(mount).last.inner_text()
+        assert 'Sky' not in await pg.locator(mount).first.inner_text()
+        await pg.locator(mount+' button:text-is("Ride")').last.click()
+        assert await pg.evaluate("ADNDRiding.read(CUR._id,'ous')===RET.mounts[1].id")
+        await pg.locator(mount+' button:text-is("Change owner")').last.click()
+        await pg.evaluate("()=>{const r=lj(retKey(CUR));r.mounts[1].hp=99;sj(retKey(CUR),r)}")
+        await pg.click(save)
+        assert 'changed' in await pg.inner_text(dialog+' [role=alert]')
+        assert await pg.evaluate("lj(retKey(CUR)).mounts[1].hp===99")
         return errs
     finally:
         await b.close()
