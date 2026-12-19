@@ -379,6 +379,60 @@ function proficiencyEditor(c){
   };
   render();
 }
+// Read-only breakdowns. Use the same matrix and prepared entries as play.
+function detailRolls(c,rows,th){
+  if(rows.some(r=>!RULES.getAttackMatrixClass?.(r.cls.replace('_','-'))))
+    return '<div class="adv-note">No OSRIC matrix for this class combination.</div>';
+  const bands=rows.map(r=>{
+    const id=r.cls.replace('_','-'),n=r.trained;
+    return {name:r.name+' '+n,hit:RULES.getClassLinearThac0(id,n),saves:RULES.getSavingThrows(id,n)};
+  });
+  if(!bands.length)return '';
+  const table=(title,heads,body)=>'<div class="adv-scroll"><table aria-label="'+title+'" style="font-variant-numeric:tabular-nums;white-space:nowrap"><thead><tr>'+heads.map(x=>'<th scope="col" style="padding:5px">'+ESC(String(x))+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+  const row=(label,values,strong=false)=>'<tr'+(strong?' style="color:var(--gold);font-weight:bold"':'')+'><th scope="row" style="padding:5px">'+ESC(label)+'</th>'+values.map(x=>'<td style="text-align:center;padding:5px">'+ESC(String(x))+'</td>').join('')+'</tr>';
+  const matrix=[10,-1].map(first=>{
+    const ac=Array.from({length:first===10?11:10},(_,i)=>first-i);
+    const targets=v=>ac.map(a=>matrixNeed(v,a));
+    const compare=bands.length>1||bands[0].hit!==th;
+    return table('Attack targets for AC '+first+' through '+ac.at(-1),['AC',...ac],
+      (compare?bands.map(b=>row(b.name,targets(b.hit))).join(''):'')+row('To hit',targets(th),true));
+  }).join('');
+  const fields=['savePPD','savePP','saveRSW','saveBW','saveSpell'];
+  const best=fields.map((_,i)=>Math.min(...bands.map(b=>b.saves[i])));
+  const recorded=fields.map(f=>c[f]==null||c[f]===''?'—':c[f]);
+  const changed=recorded.some((v,i)=>+v!==best[i]);
+  const saves=table('Saving throws',['Source','Poison¹','Petrify²','Items³','Breath','Spells'],
+    (bands.length>1?bands.map(b=>row(b.name,b.saves)).join(''):'')+
+    (changed?row('Class best',best):'')+row('Sheet',recorded,true));
+  const bonus=ADNDChargen.stalwartBonus(c),ring=window.ringSave?.(c);
+  return '<details data-attack-matrix><summary class="adv-band">Attack matrix</summary>'+matrix+
+    '<div class="adv-note">Base d20 targets before weapon and situational modifiers. Repeated 20s follow the OSRIC matrix.</div></details>'+
+    '<details data-save-matrix><summary class="adv-band">Saving throws'+(changed?' · Sheet differs':'')+'</summary>'+saves+
+    '<div class="adv-note">¹ Includes paralysis and death · ² Includes polymorph · ³ Rods, staves and wands</div>'+
+    (changed?'<div class="adv-note">A saved value differs or is missing. Review the class best with the GM.</div>':'')+
+    (bonus?'<div class="adv-note">Stalwart +'+bonus+' to rolls against poison, aimed magic items and spells.</div>':'')+
+    (ring?'<div class="adv-note">Protection ring +'+ESC(String(ring))+' to saving rolls.</div>':'')+'</details>';
+}
+function detailSlots(c,x,max){
+  const title=CLS_LABEL[x.cls]||x.cls;
+  const wisdom=['cleric','druid'].includes(x.cls)&&clsList(c).includes(x.cls);
+  const base=wisdom?(RULES.getSpellSlots(x.cls,trainedLevels(c)[clsList(c).indexOf(x.cls)],0)?.levels||x.slots):x.slots;
+  const mem=memList(c).filter(e=>spellCls(c,e)===x.cls);
+  const values=x.slots.map((total,i)=>{
+    const entries=mem.filter(e=>+e.level===i+1);
+    const prepared=entries.reduce((sum,e)=>sum+(+e.qty||0),0);
+    return {total,base:base[i]||0,bonus:total-(base[i]||0),prepared,ready:entries.reduce((sum,e)=>sum+left(e),0)};
+  });
+  const line=(label,key)=>'<tr><th scope="row">'+label+'</th>'+Array.from({length:max},(_,i)=>{
+    const v=values[i];
+    if(!v?.total&&!v?.prepared)return '<td>—</td>';
+    return '<td'+(key==='prepared'&&v.prepared>v.total?' style="color:var(--foe)"':'')+'>'+v[key]+'</td>';
+  }).join('')+'</tr>';
+  const extra=values.some(v=>v.bonus);
+  return '<details data-slot-detail><summary class="adv-band">'+ESC(title)+' · Caster level '+x.lvl+'</summary><div class="adv-scroll"><table class="adv-slots"><thead><tr><th>Spell level</th>'+
+    Array.from({length:max},(_,i)=>'<th scope="col">'+(i+1)+'</th>').join('')+'</tr></thead><tbody>'+
+    (extra?line('Base','base')+line('Wisdom','bonus'):'')+line('Capacity','total')+line('Memorized','prepared')+line('Ready','ready')+'</tbody></table></div></details>';
+}
 function levelBody(c){
   const R=xpRows(c),gm=levelGM(c),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c);
   const cls=R.map((r,index)=>{
@@ -410,7 +464,7 @@ function levelBody(c){
   const combat=[['AC',ac],['Shieldless',shieldless],['Rear',rear],['Base THAC0',stats?stats.thac0:classThac0()]];
   const casters=casterClasses(c).filter(x=>x.slots.some(Boolean));
   const max= Math.max(0,...casters.map(x=>x.slots.reduce((last,n,i)=>n?i+1:last,0)));
-  const slots=casters.map(x=>`<tr><th scope="row">${ESC(CLS_LABEL[x.cls]||x.cls)}</th>${Array.from({length:max},(_,i)=>'<td>'+(+x.slots[i]||'—')+'</td>').join('')}</tr>`).join('');
+  const slots=casters.map(x=>detailSlots(c,x,max)).join('');
   const benefits=R.map(r=>classPanel(c,r)).join('');
   const ancestry=ADNDChargen.ancestryNotes(c);
   return `<div class="adv">
@@ -420,6 +474,7 @@ function levelBody(c){
     ${benefits?'<details class="adv-block" data-class-abilities><summary class="adv-band">Class abilities</summary>'+benefits+'</details>':''}
     <details class="adv-block" open><summary class="adv-band">Combat</summary>
       <div class="adv-combat">${combat.map(([label,v])=>`<div>${label}<b>${ESC(String(v??'—'))}</b></div>`).join('')}</div>
+      ${RULES?.getClassLinearThac0&&RULES?.getSavingThrows?detailRolls(c,R,stats?stats.thac0:classThac0()):''}
       <details class="adv-log" ${L.length&&L.length<=3?'open':''}>
       <summary>Hit points by level <span>${c.hpCurrent==null||c.hpCurrent===''?mx:+c.hpCurrent} / ${mx} HP</span></summary>
       ${L.length?`<table><thead><tr><th>Level</th><th>Roll</th><th>HP</th><th>When</th>${gm?'<th></th>':''}</tr></thead><tbody>${rows}</tbody></table>`:''}
@@ -429,7 +484,7 @@ function levelBody(c){
     <details class="adv-block" open><summary class="adv-band">Weapon proficiencies</summary>
       ${proficiencySummary(c)}</details>
     ${max?`<details class="adv-block" open><summary class="adv-band">Spell slots by level</summary>
-      <div class="adv-scroll"><table class="adv-slots"><thead><tr><th>Class</th>${Array.from({length:max},(_,i)=>'<th>'+(i+1)+'</th>').join('')}</tr></thead><tbody>${slots}</tbody></table></div></details>`:''}
+      ${slots}</details>`:''}
     </div>`;
 }
 function classDetails(c,index){

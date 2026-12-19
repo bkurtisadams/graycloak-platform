@@ -4897,7 +4897,7 @@ async def details_compact(p):
           localStorage.setItem(GM_KEY,'1');charWin('level')
         }""")
         assert await pg.locator('.adv-class').count()==2
-        assert await pg.locator('.adv-slots tbody tr').count()==1
+        assert await pg.locator('[data-slot-detail]').count()==1
         assert await pg.locator('.adv-profs span').count()==5
         await pg.locator('.adv-class summary').first.click()
         assert 'Racial limit' in await pg.locator('.adv-class .adv-info').first.inner_text()
@@ -5140,5 +5140,37 @@ async def class_benefits(p):
         assert '18 HP' in results[1] and 'effective cleric level 7' in results[1]
         assert '2 attacks per round' in results[2] and '3 attacks' not in results[2]
         assert all('data-benefits=' in s and 'undefined' not in s and 'NaN' not in s for s in results)
+        return errs
+    finally:await b.close()
+
+@scenario
+async def details_rolls(p):
+    b,pg,errs=await fresh(p,dict(SW,lvl=1))
+    try:
+        pg.set_default_timeout(7000)
+        await pg.evaluate("""()=>{
+          Object.assign(CUR,{characterClass:'Cleric/Fighter',level:'7/6',levelTrained:'7/6',
+            levelReady:'8/7',wis:18,saveSpell:3,spells:[{name:'Bless',level:1,cls:'cleric',memorized:true,qty:2,cast:1}]});
+          charWin('level')
+        }""")
+        for key in ['attack-matrix','save-matrix','slot-detail']:
+            await pg.click('[data-'+key+']>summary')
+        result=await pg.evaluate("""()=>{
+          const cells=row=>Array.from(row.querySelectorAll('td'),td=>Number(td.textContent));
+          const hits=[...document.querySelectorAll('[data-attack-matrix] tbody tr:last-child')].flatMap(cells);
+          const saves=[...document.querySelectorAll('[data-save-matrix] tbody tr')].map(cells);
+          const slots=[...document.querySelectorAll('[data-slot-detail] tbody tr')].map(r=>cells(r)[0]);
+          return [hits.length,hits.every((x,i)=>x===matrixNeed(classThac0(),10-i)),hits.filter(x=>x===20).length,
+            saves[2].every((x,i)=>x===Math.min(saves[0][i],saves[1][i])),saves[3][4],CUR.saveSpell,slots];
+        }""")
+        assert result[:2]==[21,True] and result[2]==6 and result[3:6]==[True,3,3],result
+        base,bonus,total,prepared,ready=result[6]
+        assert base+bonus==total and bonus>0 and [prepared,ready]==[2,1],result
+        await pg.evaluate("""()=>{
+          Object.assign(CUR,{characterClass:'Ranger',level:'10',levelTrained:'10',spells:[]});
+          charWin('level')
+        }""")
+        assert await pg.locator('[data-slot-detail]').count()==2
+        assert 'Wisdom' not in await pg.locator('[data-slot-detail]').first.text_content()
         return errs
     finally:await b.close()
