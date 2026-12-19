@@ -463,7 +463,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195900" data-host="scene"></script>
+<script src="adnd-session.js?v=196000" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -1205,13 +1205,20 @@ function renderLobby(){
     '<div class="cz" style="margin-top:14px;font-weight:800;font-size:34px;letter-spacing:1px;color:#f4ead2;text-shadow:0 2px 10px rgba(0,0,0,.8)">'+ESC(c.characterName||'Unnamed')+'</div>'+
     '<div style="font-size:17px;color:#d8caa9;text-shadow:0 2px 8px rgba(0,0,0,.8)">'+ESC(clsLine(c))+(c.alignment?' · '+ESC(c.alignment):'')+'</div>'+
     (travelling.length?'<div data-travelling style="margin:10px auto;max-width:440px;max-height:6em;overflow:auto;color:#f4ead2;background:#21180ed9;padding:8px">Travelling with '+travelling.join(', ')+'</div>':'')+
-    (isDead(c)?'<div style="margin-top:22px;font-size:16px;color:#e8826a;text-shadow:0 2px 8px #000">This character died ('+ESC(c.hpCurrent)+' hp). The GM can restore them here in the lobby.</div>'+(canRaise()?'<button class="gold-btn" id="lb-raise" style="margin-top:14px;font-size:16px;padding:12px 40px;background:linear-gradient(180deg,#c9a0e8,#7a5a9a);border-color:#e6d2f5">GM: RESURRECT</button>':''):
+    (isDead(c)?defeatSummary(c)+'<div style="margin-top:22px;font-size:16px;color:#e8826a;text-shadow:0 2px 8px #000">This character died ('+ESC(c.hpCurrent)+' hp). The GM can restore them here in the lobby.</div>'+(canRaise()?'<button class="gold-btn" id="lb-raise" style="margin-top:14px;font-size:16px;padding:12px 40px;background:linear-gradient(180deg,#c9a0e8,#7a5a9a);border-color:#e6d2f5">GM: '+(c.lastDefeat&&!c.lastDefeat.recovered?'RECOVER &amp; ':'')+'RESURRECT'+(c.lastDefeat?' AT THE INN':'')+'</button>':''):
     '<button class="gold-btn" id="lb-enter" style="margin-top:22px;font-size:20px;padding:16px 64px">ENTER WORLD</button>')+
     '<button id="lb-del" style="margin-top:12px;font-size:13px;color:#b9a888;background:transparent;border:0;padding:6px 10px">Delete character…</button>';
   if($('lb-enter'))$('lb-enter').onclick=()=>enterWorld(c._id);
   if($('lb-raise'))$('lb-raise').onclick=()=>{
     const latest=roster().find(x=>String(x._id)===String(lbSel));
     if(!canRaise()||!latest||String(latest._id)!==String(c._id)||ADNDMembership.reason(latest)||!isDead(latest))return renderLobby();
+    if(latest.lastDefeat){
+      if(JSON.stringify(latest.lastDefeat)!==JSON.stringify(c.lastDefeat))return renderLobby();
+      if(!latest.lastDefeat.recovered&&!window.confirm('Recover the body and carried equipment from '+latest.lastDefeat.where+' and restore this character at the inn in Hommlet?'))return;
+      latest.lastDefeat.recovered=true;
+      latest.lastDefeat.restored=true;
+      ADNDWhere.setScene(latest._id,'hommlet',{fx:.346,fy:.494});
+    }
     latest.hpCurrent=Math.max(1,+latest.hpMax||1);latest.recoverUntil=null;latest.restStreak=0;saveChar(latest);toast((latest.characterName||'The character')+' lives again.');renderLobby();};
   $('lb-del').onclick=()=>deleteChar(c);
   const ab=[['STR',strText(c)],['INT',c.int],['WIS',c.wis],['DEX',c.dex],['CON',c.con],['CHA',c.cha]];
@@ -3804,10 +3811,51 @@ function awardXP(n){      // new levels need training first (PG 1.5.6)
 }
 // ── falling (1.6.6): unconscious at 0, dead at −10. GM ruling for a lone character: found and carried to the inn,
 //    healed by bed rest to 1 hp, a coma of 1–6 turns, then a week of rest before anything strenuous. ──
+// Record the last fatal encounter before settlement clears routing and removes casualties.
+// Inventory stays with its owner. The report never creates a second lootable copy.
+function recordDefeat(by){
+  const members=party(),present=CB?CB.allies:members.filter(m=>!m.stay&&!m.fallen);
+  const clear=CB?!CB.foes.some(fighting):by==='trap'&&!noticedBy();
+  const company=members.map(m=>{
+    const hp=aHp(m),here=present.includes(m);
+    const fate=m.dead||hp<=-10?'Dead':m.deserting?'Deserted':hp<=0||m.ko?'Unconscious':
+      m.routing||m.out?'Retreated':!here?'Elsewhere':!fitToFight(m)?'Recovering':clear?'Survived':'Withdrew';
+    return {id:String(m.id),name:m.name||m.ch?.characterName||'Companion',hp,fate};
+  });
+  const bearer=company.find(m=>m.fate==='Survived');
+  const loc=locOf(CUR);
+  const where=SC==='road'?('Wilderness'+(loc?.hex?' · '+loc.hex:'')):
+    (SCENES[SC]?.name||SC)+(LV?' · '+LV:'');
+  CUR.lastDefeat={where,scene:SC,level:LV||null,x:tok.x,y:tok.y,hex:loc?.hex||null,sub:loc?.sub||null,
+    when:dateText(getClock(CUR))+' · '+timeText(getClock(CUR)),cause:by==='trap'?'Trap':'Combat',
+    company,bearer:bearer?.name||null,recovered:!!bearer};
+  if(bearer&&CB)gatherThrown();
+  saveChar(CUR);
+}
+function defeatSummary(c){
+  const r=c.lastDefeat;
+  if(!r||!Array.isArray(r.company))return '';
+  return '<div id="defeat-summary" style="max-width:440px;max-height:20vh;overflow:auto;margin:10px auto;padding:10px;background:#21180eed;color:#eadfc6;font-size:15px">'+
+    '<b>'+ESC(r.cause)+' · '+ESC(r.where)+'</b><br>'+ESC(r.when)+'<br>'+
+    (r.recovered?ESC(r.bearer)+' recovered the body and carried gear.':'Body and carried gear left at the scene. GM recovery required.')+
+    (r.company.length?'<div style="margin-top:6px">'+r.company.map(m=>ESC(m.name)+' · '+ESC(m.fate)+' ('+ESC(String(m.hp))+' HP)').join('<br>')+'</div>':'')+'</div>';
+}
 function pcDown(by){
   if(!CB&&by!=='trap')return;const h=curHp();saveFoes();if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
-  if(h<=-10){if(RET){RET.members=RET.members.filter(m=>!ADNDMembership.withPC(m,CUR._id));saveRet();}card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');nar('Everything goes dark, and stays dark.');endCombat();
-    setTimeout(async()=>{await GCCDialog.alert?GCCDialog.alert('Your character has died','The GM can restore them in the lobby.'):0;show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},900);return;}
+  if(h<=-10){
+    const owner=CUR;
+    if(RET)recordDefeat(by);
+    card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');
+    nar('Everything goes dark, and stays dark.');
+    endCombat();
+    setTimeout(()=>{
+      if(CUR!==owner||!isDead(owner))return;
+      lbSel=String(owner._id);
+      show('lobby');
+      history.replaceState(null,'',ADNDWhere.link('adnd-game.html',owner._id));
+      renderLobby();
+    },900);return;
+  }
   if(by!=='company'){const r=payOvercome();if(r.xp)sys('Experience for the foes you overcame before falling: <b>'+r.mine+'</b>.');
     if(!CB||!CB.pcOut){card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');}
     else card('<div><b class="foe">Your company is beaten.</b></div>');}
@@ -4608,6 +4656,12 @@ function settleAfterFight(){
   const lost=party().filter(a=>a.dead||a.deserting);
   const ranTo=a=>!a.dead&&a.quest&&window.ADNDQuests&&ADNDQuests.helperRan?ADNDQuests.helperRan(a.quest):null;
   lost.forEach(a=>{a._to=ranTo(a);logl(ESC(a.name)+(a.dead?' died.':a._to?' ran back to '+ESC(a._to)+'. Ask there and '+(a.sex==='female'?'she':'he')+' will come again.':' deserted you.'));});
+  // Retain local casualties for GM review. Linked actors already have independent records.
+  if(isDead(CUR))for(const a of lost){
+    if(a.linked||a.campaign)continue;
+    RET.casualties=RET.casualties||[];
+    RET.casualties.push({member:a,where:CUR.lastDefeat?.where,when:CUR.lastDefeat?.when});
+  }
   RET.members=RET.members.filter(a=>!lost.includes(a));saveRet();
   party().forEach(a=>{if(aHp(a)<=0&&!a.carried&&!a.fallen)a.fallen={sc:SC,lv:LV||null};});saveRet();
   if(lost.length)nar(lost.map(a=>a.name+(a.dead?' is dead.':a._to?' has run back to '+a._to+'.':' has deserted you.')).join(' '));
