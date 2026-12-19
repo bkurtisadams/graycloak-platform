@@ -270,10 +270,10 @@
     ADNDMonsters.register('road-foe', M);
     SCENES.road = { name: P.place || 'The road', file: null, encounters: '(road)', start: map.start, lobbyPx: 8 };
     RAW.road = { cols: COLS, rows: ROWS, ftPerSquare: 5, walls: map.walls, doors: [], lights: [], image: img, rooms: null, roofs: null };
-    ENC = { scene: 'road', groups: [{ id: 'road', name: cap(plural(M.name, 2)), level: null, aggro: -1, leash: 200, outdoors: true, lair: !!P.lair,
+    RAW.road.generatedEncounters = { scene: 'road', groups: [{ id: 'road', name: cap(plural(M.name, 2)), level: null, aggro: -1, leash: 200, outdoors: true, lair: !!P.lair,
       hoard: P.lair ? { x: P.lairAt[0], y: P.lairAt[1], name: 'Their camp', found: 'You search the camp the ' + plural(M.name, 2) + ' kept, and find where they hid their treasure.' } : null,
       intro: 'The ' + plural(M.name, P.number) + ' come at you!', members: grpPos.pos.map(([x, y]) => ({ type: 'road-foe', x, y })) }] };
-    await loadScene('road'); buildSegs();
+    if(!await loadScene('road'))return false; buildSegs();
     tok.x = cc(ci(map.start.x)); tok.y = cc(ci(map.start.y)); follow = true; lastBldg = null; placeParty(); cam.z = .32;
     if (!P.done) { follow = false; cam.x = (map.start.x + grpPos.at[0]) / 2; cam.y = (map.start.y + grpPos.at[1]) / 2; }
     $('hint').textContent = 'Click the ground to walk · scroll to zoom · right-drag to look around';

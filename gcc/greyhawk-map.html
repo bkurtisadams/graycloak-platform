@@ -1031,7 +1031,8 @@
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
-<script src="adnd-session.js?v=194300" data-host="world"></script>
+<script src="adnd-lifecycle.js?v=194400"></script>
+<script src="adnd-session.js?v=194400" data-host="world"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -2778,7 +2779,7 @@ if (typeof GCCTerrain !== 'undefined'){
 }
 // Ctrl+Z / Ctrl+Y outside the Hex Editor (e.g. while the subhex window is open): the shared world-map undo history.
 // The Hex Editor handles its own keys while it is open.
-document.addEventListener('keydown', e => {
+GCCLifecycle.listen(document,'keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || document.body.classList.contains('he-editing')) return;
   const k = (e.key || '').toLowerCase();
   if (k !== 'z' && k !== 'y') return;
@@ -2827,12 +2828,12 @@ function subhexHexD(x, y, r){
   for (let i = 0; i < 6; i++){ const an = Math.PI / 3 * i; d += (i ? 'L' : 'M') + (x + r * Math.cos(an)).toFixed(2) + ' ' + (y + r * Math.sin(an)).toFixed(2); }
   return d + 'Z';
 }
-new MutationObserver(() => {
+GCCLifecycle.observer(new MutationObserver(() => {
   const on = document.body.classList.contains('he-editing');
   if (on === subhexEditing) return;
   subhexEditing = on;
   if (subhexShown || subhexWanted()) scheduleSubhexLayer();
-}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+})).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let subhexEditing = document.body.classList.contains('he-editing');
 function subhexWanted(){ return subhexMode === 'on' || (subhexMode === 'auto' && state.zoom >= SUBHEX_AUTO_ZOOM); }
 function syncSubhexButton(){
@@ -3501,7 +3502,7 @@ let cardPosition = null;
     placeSubhexCard();
   });
   card.addEventListener('lostpointercapture',()=>{ drag=null; });
-  new ResizeObserver(placeSubhexCard).observe(card);
+  GCCLifecycle.observer(new ResizeObserver(placeSubhexCard)).observe(card);
   window.addEventListener('resize',placeSubhexCard);
 })(document.getElementById('reach-card'));
 function placeSubhexCard(){
@@ -3543,7 +3544,7 @@ function undoStop(){
   if (!rt || rt.cells.length < 2) return false;
   clearSubhexDest(); subhexDest = { ...sd,Q: last.Q, R: last.R, rt, via }; drawSubhexDest(); shareWalk(subhexDest); return true;
 }
-document.addEventListener('keydown', e => {
+GCCLifecycle.listen(document,'keydown', e => {
   if (e.key === 'Escape' && (subhexDest || hexDest || partyCardOn)) clearSubhexDest();
   else if (e.key === 'Backspace' && subhexDest && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && undoStop()) e.preventDefault();
 });
@@ -4187,6 +4188,7 @@ function setBarScale(sc){
 function syncScaleSwitch(){
   const sw = document.getElementById('scale-switch'); if (!sw || !window.GHMapHost) return;
   const sc = GHMapHost.scale()==='world'?'world':'local';
+  GCCLifecycle.outdoor(sc);
   sw.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scale === sc)));
 }
 // GM controls (Edit map, the GM menu, the M key) show for a platform GM. The answer is remembered, so a GM who is
@@ -5252,7 +5254,7 @@ window.rebuildPathOverlay = rebuildPathOverlay;
 let partyTagFrame;
 function refreshPartyTag(){
   if(partyTagFrame) return;
-  partyTagFrame=requestAnimationFrame(()=>{
+  partyTagFrame=GCCLifecycle.frame(()=>{
     partyTagFrame=0;
     if(!window.GHMapHost) return;
     const tag=document.getElementById('party-tag'), wrap=document.getElementById('map-wrap');
@@ -7815,7 +7817,7 @@ function wireEvents(){
     if (m && !m.hidden) closeGmMenu(); else openGmMenu();
   });
   document.addEventListener('click', e => { if (!e.target.closest('#gm-menu') && !e.target.closest('#btn-gm-menu')) closeGmMenu(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeGmMenu(); closeViewMenu(); } });
+  GCCLifecycle.listen(document,'keydown', e => { if (e.key === 'Escape'){ closeGmMenu(); closeViewMenu(); } });
   document.getElementById('btn-view-menu').addEventListener('click', e => {
     e.stopPropagation();
     const m = document.getElementById('view-menu');
@@ -8340,7 +8342,7 @@ function wireEvents(){
   });
 
   // Keyboard
-  window.addEventListener('keydown',e=>{
+  GCCLifecycle.listen(window,'keydown',e=>{
     // Don't treat letters as hotkeys when the user is typing in an input,
     // textarea, select, or contenteditable (e.g. the landmark editor's
     // "New landmark" name/region fields). Otherwise typing "Molag" fires
@@ -8404,7 +8406,7 @@ function init(){
     document.addEventListener('pointerdown',e=>{
       if(!e.target.closest('#map-game,#gcc-bar,#gcc-tools-overlay'))show(false);
     });
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')show(false)});
+    GCCLifecycle.listen(document,'keydown',e=>{if(e.key==='Escape')show(false)});
   }
   syncBarHeight();
   loadImgTransform();
@@ -8662,7 +8664,7 @@ body.phud.walking:not(:has(#phud-bar [data-b="goon"])) #trek:not([hidden]){botto
       expand(false);
       toggle.onclick=()=>expand(el.hidden);
       document.addEventListener('click',e=>{if(!toggle.contains(e.target))expand(false)});
-      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!el.hidden){expand(false);toggle.focus()}});
+      GCCLifecycle.listen(document,'keydown',e=>{if(e.key==='Escape'&&!el.hidden){expand(false);toggle.focus()}});
     }
     if(pc){
       var hp=(pc.hpCurrent!=null&&pc.hpMax!=null)?(pc.hpCurrent+'/'+pc.hpMax+' hp'):null;
@@ -8706,7 +8708,7 @@ body.phud.walking:not(:has(#phud-bar [data-b="goon"])) #trek:not([hidden]){botto
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=192200"></script>
-<script src="adnd-party-hud.js?v=194300"></script>
+<script src="adnd-party-hud.js?v=194400"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -8885,7 +8887,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194300"></script>
+<script src="adnd-travel-panel.js?v=194400"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');
@@ -8897,13 +8899,13 @@ GHPartyHUD.init(GHMapHost);
       document.documentElement.style.setProperty('--map-dock',(innerWidth-freeMapWidth())+'px');
       placeSubhexCard();
     };
-    new ResizeObserver(layout).observe(dock);
+    GCCLifecycle.observer(new ResizeObserver(layout)).observe(dock);
     window.addEventListener('resize',layout);
     layout();
   }
 }
 </script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
-<script src="gcc-weather-ui.js?v=194300"></script>
+<script src="gcc-weather-ui.js?v=194400"></script>
 </body>
 </html>

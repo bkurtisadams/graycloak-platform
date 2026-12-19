@@ -18,6 +18,7 @@ const ctx={
   getClock:()=>42,absMin:k=>k,SCENES:{hommlet:{settlement:true}},GHClimate:{resolve:()=>({})}
 };
 ctx.window=ctx;
+vm.runInNewContext(fs.readFileSync(require.resolve('../adnd-lifecycle.js'),'utf8'),ctx);
 vm.runInNewContext(source,ctx);
 const s=ctx.GCCSession;
 (async()=>{

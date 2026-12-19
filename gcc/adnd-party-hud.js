@@ -258,7 +258,7 @@ body.phud #phud-sheet.on { display:flex; }
     });
     window.addEventListener('gh-journey', () => mirrorJourney());
     window.addEventListener('gh-journey-plan', () => mirrorPlan());
-    window.addEventListener('keydown', e => {
+    GCCLifecycle.listen(window,'keydown', e => {
       if (!document.body.classList.contains('phud')) return;
       const t = e.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
@@ -868,7 +868,7 @@ body.phud #phud-sheet.on { display:flex; }
   // ── start ──
   function stop(){
     unsubs.forEach(u => { try { u(); } catch (e) {} });
-    unsubs = []; clearInterval(beat); beat = null;
+    unsubs = []; beat?.(); beat = null;
     party = null; cards = {}; log = []; partyId = null; sheetFor = null; lastSent = '';
   }
 
@@ -894,7 +894,7 @@ body.phud #phud-sheet.on { display:flex; }
     }));
     unsubs.push(GCCSession.party.watch("watchLog",campId, pid, rows => { log = rows; renderLog(); }));
     unsubs.push(GCCSession.party.watch("watchParties",campId, list => { others = list; drawToken(); }));
-    beat = setInterval(() => { if (partyId) P().touch(campId, partyId, charId).catch(() => {}); if (document.body.classList.contains('phud')) renderFrames(); }, 60000);
+    beat = GCCLifecycle.every(() => { if (partyId) P().touch(campId, partyId, charId).catch(() => {}); if (document.body.classList.contains('phud')) renderFrames(); }, 60000);
   }
 
   async function form(){

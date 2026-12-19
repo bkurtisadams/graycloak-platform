@@ -45,6 +45,7 @@
     return g;
   }
   async function genTo(n) {
+    const generator=GEN,owner=CUR,origin=SC;
     for (let l = 1; l <= n; l++) {
       if (LEVELS[l]) continue;
       if (l > 1 && !((GEN._levels[l] && GEN._levels[l].arrivals) || []).length) return false;
@@ -55,6 +56,7 @@
         // different dungeon next time. So its zero-delay yields run as microtasks: nothing else can interleave.
         const st = window.setTimeout;
         await new Promise((res) => st(res, 30));            // let a "Building…" toast paint first
+        if(generator!==GEN||owner!==CUR||origin!==SC||!GCCLifecycle.status.running)return null;
         window.setTimeout = function (fn, ms, ...a) { if (!ms) { Promise.resolve().then(() => fn(...a)); return 0; } return st.call(window, fn, ms, ...a); };
         try { await GEN.generateLevel(l, ON.seed, SHEET, SHEET); } finally { window.setTimeout = st; }
         for (const k in GEN._levels) if (+k !== l && (GEN._levels[k].arrivals || []).length) ARR[k] = (ARR[k] || []).concat(GEN._levels[k].arrivals.filter((a) => !(ARR[k] || []).some((b) => b.x === a.x && b.y === a.y && b.from === a.from)));
@@ -232,11 +234,12 @@
     SCENES.dungeon = { name: 'The dungeon', file: null, encounters: '(dungeon)', start: LEVELS[1].start, lobbyPx: 33, levelNames: names, places, dungeon: true };
     RAW.dungeon = { format: 'gcc-scene/2', id: 'dungeon', name: 'The dungeon', cols: (FRAME.x2 - FRAME.x1) * SQ, rows: (FRAME.y2 - FRAME.y1) * SQ, ftPerSquare: 5, levels, stairs };
     const groups = []; Object.keys(LEVELS).forEach((l) => groups.push(...groupsFor(+l)));
-    ENC = { scene: 'dungeon', groups };
+    RAW.dungeon.generatedEncounters = { scene: 'dungeon', groups };
   }
   async function build(cfg, upTo) {
     ON = cfg; GEN = makeGen(cfg); if (window.ADNDTraps) ADNDTraps.reset(); FRAME = null; ARR = {}; LEVELS = {};
     const ok = await genTo(Math.max(1, upTo || 1));
+    if(ok===null)return null;
     register(); return ok;
   }
 
@@ -247,8 +250,8 @@
     if (!same) ['gcc-foes-dungeon-', 'gcc-loot-dungeon-', 'gcc-met-dungeon-', 'gcc-explored-dungeon-', 'gcc-traps-dungeon-'].forEach((k) => localStorage.removeItem(k + CUR._id));
     sj(CFG(CUR._id), C);
     toast('Building the dungeon…');
-    await build(C, 1);
-    await travelTo('dungeon', SCENES.dungeon.start, same ? 'You climb back down into the dungeon.' : 'A dark stair leads down from a ruined well-head. You light your way and go down into the dungeon.');
+    if(!await build(C, 1))return false;
+    if(await travelTo('dungeon', SCENES.dungeon.start, same ? 'You climb back down into the dungeon.' : 'A dark stair leads down from a ruined well-head. You light your way and go down into the dungeon.')===false)return false;
     placeTreasure(); hud(); draw();
     if (!torchLit && !infraSq() && !allyInfra().length) toast('It is dark down here. Light a ' + lightName() + ' (5).');
   }
@@ -263,11 +266,11 @@
     const to = t.to;
     let td = '';
     if (t.drop && window.ADNDTraps) { td = ADNDTraps.trapDoor(t); if (td === 'held') { stairHold = true; hud(); draw(); return; } }
-    if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); register(); if (!ok || !LEVELS[to]) { nar(t.drop ? 'The chute is choked with rubble a little way down. You climb back out.' : 'Rubble chokes the stairs a little way down.'); stairHold = true; return; } }
+    if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); if(ok===null)return false; register(); if (!ok || !LEVELS[to]) { nar(t.drop ? 'The chute is choked with rubble a little way down. You climb back out.' : 'Rubble chokes the stairs a little way down.'); stairHold = true; return; } }
     const at = landing(t);
     if (!at || !onFloor(to, at.x, at.y)) { nar('The stairs end in fallen stone. There is no way through.'); stairHold = true; return; }
     const up = to < (+String(LV).slice(1));
-    await loadScene('dungeon', 'L' + to); buildSegs();
+    if(!await loadScene('dungeon', 'L' + to))return false; buildSegs();
     tok.x = cc(ci(at.x)); tok.y = cc(ci(at.y)); stairHold = true; follow = true; placeParty(); savePos(); addMinutes(CUR, 1);
     placeTreasure();
     nar(td === 'known' ? 'You lower yourself into the trap door and slide down the chute to level ' + to + '.' : t.drop ? 'The floor gives way under you — a trap door! You drop down a chute to level ' + to + '.' : up ? 'You climb up to level ' + to + '.' : 'You go down to level ' + to + ' of the dungeon.');
@@ -279,12 +282,12 @@
   // put the character on level `to` at the floor nearest (x, y) — a chute, an elevator room, a teleporter
   async function dropTo(to, x, y, text) {
     if (to > MAXLV) return false;
-    if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); register(); if (!ok || !LEVELS[to]) return false; }
+    if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); if(ok===null)return false; register(); if (!ok || !LEVELS[to]) return false; }
     let at = null;
     for (let r = 0; r < 60 && !at; r += .5) for (let a = 0; a < 16 && !at; a++) { const px = x + Math.cos(a * Math.PI / 8) * r, py = y + Math.sin(a * Math.PI / 8) * r; if (onFloor(to, px, py)) at = { x: px, y: py }; }
     if (!at) return false;
     const was = +String(LV).slice(1);
-    if (was !== to) { await loadScene('dungeon', 'L' + to); buildSegs(); }
+    if (was !== to) { if(!await loadScene('dungeon', 'L' + to))return false; buildSegs(); }
     tok.x = cc(ci(at.x)); tok.y = cc(ci(at.y)); visCache = null; stairHold = true; follow = true; placeParty(); savePos(); addMinutes(CUR, 1);
     placeTreasure();
     if (text) nar(text);

@@ -30,32 +30,17 @@ window.GCCSession=(()=>{
     const invites=camp&&!pid?await ADNDParty.invitesFor(camp,[id]).catch(()=>[]):[];
     if(current())return {camp,pid,invites,current};
   }
-  const watches=new Set();
-  let paused=false;
   function watch(method,...args){
     const cb=args.pop(),key=identity();
-    let release,epoch=0;
-    function stop(){++epoch;const off=release;release=null;off?.()}
-    function start(){
-      if(paused||key!==identity())return;
-      const generation=++epoch;
-      release=ADNDParty[method](...args,data=>{
-        if(generation===epoch&&key===identity())cb(data);
+    return GCCLifecycle.manage(()=>{
+      if(key!==identity())return;
+      let live=true;
+      const release=ADNDParty[method](...args,data=>{
+        if(live&&key===identity())cb(data);
       });
-    }
-    start();watches.add(entry);
-    function entry(resume){if(resume)start();else stop()}
-    return ()=>{watches.delete(entry);stop()};
+      return ()=>{live=false;release?.()};
+    });
   }
-  window.addEventListener('pagehide',()=>{
-    paused=true;
-    for(const fn of watches)fn(false);
-  });
-  window.addEventListener('pageshow',()=>{
-    if(!paused)return;
-    paused=false;
-    for(const fn of watches)fn(true);
-  });
   function partyChat(){
     if(map)return GHTravel.chat();
     if(!PTY.pid)return null;
@@ -91,5 +76,5 @@ window.GCCSession=(()=>{
     const transfer=take(''),reload=take('-reload');
     return transfer||(performance.getEntriesByType('navigation')[0]?.type==='reload'?reload:null);
   }
-  return {version:'1.943.00',map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
+  return {version:'1.944.00',map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
 })();

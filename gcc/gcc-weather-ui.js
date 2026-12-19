@@ -10,7 +10,7 @@
   parent.append(sky);document.body.append(panel);
   if(!map){
     const hud=parent.querySelector(".hudtop");
-    if(hud)new ResizeObserver(()=>{sky.style.top=(hud.offsetHeight?hud.offsetHeight+22:12)+"px"}).observe(hud);
+    if(hud)GCCLifecycle.observer(new ResizeObserver(()=>{sky.style.top=(hud.offsetHeight?hud.offsetHeight+22:12)+"px"})).observe(hud);
   }
   const title=panel.querySelector('header'),gmArea=panel.querySelector('article');
   const {months,events}=GHWeatherTables;
@@ -44,7 +44,7 @@
   title.onpointermove=e=>{if(drag)place(e.clientX-drag[0],e.clientY-drag[1])};
   title.onlostpointercapture=()=>drag=null;
   title.querySelector('button').onclick=close;
-  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){close();sky.focus()}},true);
+  GCCLifecycle.listen(window,'keydown',e=>{if(e.key==='Escape'&&!panel.hidden){close();sky.focus()}},true);
   window.addEventListener('resize',()=>{if(!panel.hidden)place(panel.offsetLeft,panel.offsetTop)});
   sky.onclick=()=>{
     if(!panel.hidden)return close();
@@ -135,5 +135,5 @@
   function sync(){try{refresh()}catch(e){console.warn('Outdoor weather',e)}}
   window.addEventListener('gh-journey',sync);
   window.addEventListener('load',sync);
-  setInterval(sync,900);
+  GCCLifecycle.every(sync,900);
 })();

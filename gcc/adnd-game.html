@@ -426,7 +426,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
-<script src="adnd-session.js?v=194300" data-host="scene"></script>
+<script src="adnd-lifecycle.js?v=194400"></script>
+<script src="adnd-session.js?v=194400" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -435,13 +436,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
-<script src="adnd-road.js?v=194100"></script>
+<script src="adnd-road.js?v=194400"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=ae8e069a"></script>
+<script src="adnd-dungeon.js?v=194400"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1180,7 +1181,7 @@ async function deleteChar(c){
 }
 $('lb-new').onclick=()=>{if(window.ADNDCreate&&window.ADNDChargen)ADNDCreate.open();else location.href='adnd.html?new=1';};
 
-function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));}
+function show(id){if(id!=='world')GCCLifecycle.leave();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));}
 
 // ═══ WORLD ═══
 const PX=40;
@@ -1225,32 +1226,53 @@ function pip(x,y,poly){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i
 const RAW={},IMGS={};let UNDER=null,found={};
 const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':'gcc-doors-'+SC+'-'+LV+'-'+CUR._id;
 const foundKey=()=>'gcc-found-'+SC+'-'+CUR._id;
-async function loadScene(sc,lv){
+async function loadScene(sc,lv,beforeSwitch){
+  const spec=SCENES[sc];
+  return GCCLifecycle.load(sc,async signal=>{
+    async function json(url){
+      const response=await fetch(url,{signal});
+      if(!response.ok)throw new Error('Could not load '+url);
+      return response.json();
+    }
+    const R=RAW[sc]||await json(spec.file);
+    signal.throwIfAborted();
+    const L=R.levels&&(R.levels.find(x=>x.id===lv)||R.levels.find(x=>x.id===spec.start.level)||R.levels[0]);
+    const art=L||R;
+    if(!art.image||!R.cols||!R.rows||!Array.isArray(art.doors)||!Array.isArray(art.walls))throw new Error('Incomplete scene '+sc);
+    const [image,roofs,under,encounters]=await Promise.all([
+      loadImg(art.image,signal),
+      R.roofs?loadImg(R.roofs,signal).catch(()=>null):null,
+      L?.id==='2nd-floor'?loadImg(spec.ground,signal):null,
+      R.generatedEncounters||(!spec.encounters?{scene:sc,groups:[]}:
+        ENC?.scene===sc?ENC:json(spec.encounters))
+    ]);
+    if(!Array.isArray(encounters.groups))throw new Error('Invalid encounters for '+sc);
+    return {R,L,image,roofs,under,encounters};
+  },({R,L,image,roofs,under,encounters})=>{
   if(typeof SCOUT!=='undefined'&&SCOUT)scoutRecall(true);
-  if(!RAW[sc])RAW[sc]=await fetch(SCENES[sc].file).then(r=>r.json());
-  const R=RAW[sc];SC=sc;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
+  beforeSwitch?.();
+  RAW[sc]=R;SC=sc;ENC=encounters;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
   if(R.levels){
-    const L=R.levels.find(x=>x.id===lv)||R.levels.find(x=>x.id===SCENES[sc].start.level)||R.levels[0];LV=L.id;
+    LV=L.id;
     S={cols:R.cols,rows:R.rows,ftPerSquare:R.ftPerSquare,walls:L.walls,doors:L.doors,lights:L.lights,image:L.image,dark:L.dark,stairs:R.stairs.filter(t=>t.own?t.own===L.id:t.levels.includes(L.id))};
     ROOM=null;ROOFS=null;PLACES=(SCENES[sc].places||(sc==='abbey'?ABBEY_PLACES:MOATHOUSE_PLACES)).filter(p=>!p.level||p.level===LV);
     if(R.rooms){S.rooms=R.rooms;ROOM=new Int16Array(S.cols*S.rows);let ri=0;R.rooms.rle.forEach(([v,n])=>{ROOM.fill(v,ri,ri+n);ri+=n;});
       if(R.rooms.groups){const ids=new Set(ROOM);ids.forEach(i=>{if(!i)return;const g=R.rooms.groups.find(a=>a.includes(i));GROUPS[i]=new Set(g||[i]);});}}
-    if(R.roofs)ROOFS=await loadImg(R.roofs).catch(()=>null);
-    UNDER=L.id==='2nd-floor'?await loadImg(SCENES[sc].ground):null;
   }else{
     LV=null;S=R;S.stairs=[];PLACES=sc==='hommlet'?HOMMLET_PLACES:[];UNDER=null;
     ROOM=new Int16Array(S.cols*S.rows);let ri=0;(S.rooms&&S.rooms.rle||[]).forEach(([v,n])=>{ROOM.fill(v,ri,ri+n);ri+=n;});
-    ROOFS=S.roofs?await loadImg(S.roofs).catch(()=>null):null;
+
   }
   G=FT/(S.ftPerSquare||5);NC=Math.ceil(S.cols/G-1e-9);NR=Math.ceil(S.rows/G-1e-9);
   doorState={};S.doors.forEach(d=>{doorState[d.id]=d.kind==='window'?true:d.closed;});
   Object.assign(doorState,lj(doorKey())||{});
   found=lj(foundKey())||{};
-  IMG=await loadImg(S.image);
+  IMG=image;ROOFS=roofs;UNDER=under;
   mapCap();
   $('hint').textContent=walkHint();
   buildRegions();EXPL=lj(explKey())||{};
-  await loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
+  loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
+  });
 }
 // Explored rooms: each dungeon level's rooms come from flood-filling its walls and doors; the maps show only rooms entered.
 let REG=null,EXPL={},explImg=null;
@@ -1286,7 +1308,18 @@ function mapImage(){
   for(let cy=0;cy<S.rows;cy++)for(let cx=0;cx<S.cols;cx++)if(explored(cx,cy))x.rect((cx-pad)*kx,(cy-pad)*ky,(1+2*pad)*kx,(1+2*pad)*ky);
   x.fillStyle='#000';x.fill();return explImg=c;
 }
-function loadImg(src){if(IMGS[src])return Promise.resolve(IMGS[src]);return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{IMGS[src]=i;res(i);};i.onerror=rej;i.src=src;});}
+function loadImg(src,signal){
+  if(IMGS[src])return Promise.resolve(IMGS[src]);
+  return new Promise((resolve,reject)=>{
+    const image=new Image();
+    function clean(){image.onload=image.onerror=null;signal.removeEventListener('abort',abort)}
+    function abort(){clean();image.removeAttribute('src');reject(signal.reason)}
+    signal.addEventListener('abort',abort,{once:true});
+    image.onload=()=>{clean();IMGS[src]=image;resolve(image)};
+    image.onerror=()=>{clean();reject(new Error('Could not load scene artwork'))};
+    image.src=src;
+  });
+}
 function GROUPS_RESET(){Object.keys(GROUPS).forEach(k=>delete GROUPS[k]);}
 const secretKey=d=>(LV||'')+':'+d.id;
 const hiddenDoor=d=>d.secret&&!found[secretKey(d)];
@@ -1521,7 +1554,7 @@ async function partyCardSync(force){
   }catch(e){console.warn('party card',e);if(/permission|not-found/i.test(String(e&&(e.code||e.message))))PCARD.pid=null;}
 }
 function partyCardSoon(){clearTimeout(PCARD.timer);PCARD.timer=setTimeout(()=>partyCardSync(false),3000);}
-setInterval(()=>partyCardSync(false),60000);
+GCCLifecycle.every(()=>partyCardSync(false),60000);
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{PCARD.char=null;partyCardSync(true);});
 
 // ── campaign henchmen (the GM's roster, published for this PC) ──
@@ -1800,7 +1833,7 @@ function walkTo(tx,ty,then){
   let p=findPath(sx,sy,tx,ty);if(p===null)p=findPath(sx,sy,tx,ty,true);
   if(p===null){toast('You can’t get there from here.');return false;}
   path=p;follow=true;closeWin();
-  let done=0,cell=[sx,sy],checked=false;cancelAnimationFrame(walking);
+  let done=0,cell=[sx,sy],checked=false;GCCLifecycle.cancel(walking);
   let last=performance.now();
   const step=now=>{
     if(!path.length){finishWalk(done,then);return;}
@@ -1811,9 +1844,9 @@ function walkTo(tx,ty,then){
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
       const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g);return;}famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
-    followStep(sp);draw();walking=requestAnimationFrame(step);
+    followStep(sp);draw();walking=GCCLifecycle.frame(step);
   };
-  walking=requestAnimationFrame(step);return true;
+  walking=GCCLifecycle.frame(step);return true;
 }
 function savePos(){if(window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);}
 let stairHold=false;
@@ -1822,7 +1855,8 @@ function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id
 async function takeStairs(t){
   if(t.dungeon&&window.ADNDDungeon){await ADNDDungeon.takeStairs(t);return;}
   const to=t.levels.find(l=>l!==LV),up=lvElev(to)>lvElev(LV);
-  await loadScene(SC,to);buildSegs();stairHold=true;savePos();addMinutes(CUR,1);placeParty();
+  try{if(!await loadScene(SC,to))return false;}catch(e){toast("Could not load the stairs. Try again.");return false;}
+  buildSegs();stairHold=true;savePos();addMinutes(CUR,1);placeParty();
   nar(up?'You climb the stairs.':'You go down the stairs'+(S.dark?' into darkness.':'.'));logl('Stairs to the '+(SCENES[SC].levelNames[to]||to).toLowerCase()+'.');
   if(S.dark&&!torchLit&&!infraSq()&&!allyInfra().length)toast('It is pitch dark down here. Light a '+lightName()+' (5).');
   hud();draw();
@@ -1930,7 +1964,7 @@ $('minimap').addEventListener('click',e=>{if(CB)return;const r=mm.getBoundingCli
 function doorMid(d){return [(d.x1+d.x2)/2,(d.y1+d.y2)/2];}
 function doorNear(x,y,R){let best=null,bd=R;S.doors.forEach(d=>{if(d.kind==='window'||hiddenDoor(d))return;const [mx,my]=doorMid(d),dd=Math.hypot(mx-x,my-y);if(dd<bd){bd=dd;best=d;}});return best;}
 function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is locked.');logl('Tried a locked door.');return;}doorState[d.id]=!doorState[d.id];sj(doorKey(),doorState);buildSegs();logl((d.kind==='gate'?'Gate ':'Door ')+(doorState[d.id]?'closed':'opened')+'.');draw();}
-document.addEventListener('keydown',e=>{
+GCCLifecycle.listen(document,'keydown',e=>{
   if(window.travelSheetMode)return;
   if(!$('world').classList.contains('on')||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
   const k=e.key.toLowerCase();
@@ -2047,7 +2081,7 @@ function toWorldMap(site,text){
     ADNDWhere.setWorld(CUR._id,null,null,MAP_HEX);
   if(!ADNDWhere.saved(CUR._id,next))return toast('Could not save your location. You are still here.');
   window.GCCSidebar?.handoff('world');
-  endPrepare();cancelAnimationFrame(walking);path=[];
+  endPrepare();GCCLifecycle.cancel(walking);path=[];
   if(SC==='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
   nar(text);
   setTimeout(()=>{location.href=ADNDWhere.link('greyhawk-map.html?site='+(site||'hommlet'),CUR._id);},400);
@@ -2090,11 +2124,15 @@ function shortTermStayBehind(){
   nar(stay.map(m=>m.name).join(' and ')+(stay.length>1?' were':' was')+' hired for nearby work and won’t go so far. '+(stay.length>1?'They stay':(stay[0].sex==='female'?'She stays':'He stays'))+' behind in Hommlet.');
 }
 async function travelTo(sc,at,text,opt){
-  if(SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
-  endPrepare();
-  cancelAnimationFrame(walking);path=[];lightOut(true);const prev=SC;
-  if(prev==='hommlet'&&sc!=='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
-  await loadScene(sc,at.level);buildSegs();
+  const prev=SC;
+  function depart(){
+    if(SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
+    endPrepare();path=[];lightOut(true);
+    if(prev==='hommlet'&&sc!=='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
+  }
+  try{if(!await loadScene(sc,at.level,depart))return false;}
+  catch(e){toast('Could not load the destination. Try again.');console.warn(e);return false;}
+  buildSegs();
   tok.x=cc(ci(at.x));tok.y=cc(ci(at.y));lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();
   // an hour at your full movement; longer when you, or the slowest of your company, are slower
   const slow=Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10));
@@ -2104,7 +2142,7 @@ async function travelTo(sc,at,text,opt){
   addMinutes(CUR,mins);if(mins>=1440)restSpells();savePos();nar(text);if(mins)logl('Travelled to '+SCENES[sc].name+' ('+(mins>=2880?(Math.round(mins/720)/2)+' days':mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(miles?(slow<12?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):''):mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
   if(sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':sc==='abbey'?'Leave the abbey':'Leave the moathouse';
-  resize();hud();
+  resize();hud();return true;
 }
 
 // ═══ MONSTERS AND FIGHTS ═══
@@ -2124,10 +2162,8 @@ const sizeName={T:'Tiny',S:'Small',M:'Man-sized',L:'Large'};
 const foeR=f=>({T:.2,S:.26,M:.31,L:.85})[f.M.size]||.31;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const ME=()=>({x:tok.x,y:tok.y});
-async function loadFoes(){
-  FOES=[];const E=SCENES[SC].encounters;if(!window.ADNDMonsters)return;
-  if(!E)ENC={scene:SC,groups:[]};
-  if(!ENC||ENC.scene!==SC)ENC=await fetch(E).then(r=>r.json()).catch(()=>null);if(!ENC)return;
+function loadFoes(){
+  FOES=[];if(!window.ADNDMonsters||!ENC)return;
   const st=lj(foesKey(CUR,SC))||{};
   ENC.groups=ENC.groups.filter(g=>!g.actorId);
   if(SC!=='road')GCCMonsterBook.restore(ENC,st);
@@ -2455,7 +2491,7 @@ const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&inMelee(f,ME0)):[];
 const fightKey=()=>'gcc-fight-'+(CUR&&CUR._id);
 const questFight=(a,foes,g)=>!a.quest||!window.ADNDQuests||!ADNDQuests.helperFights||ADNDQuests.helperFights(a,foes,g);
 function startCombat(g,pick){
-  if(CB)return;const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();cancelAnimationFrame(walking);path=[];closeWin();snapParty();
+  if(CB)return;const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
@@ -3300,10 +3336,10 @@ function foeShot(f,t){
 }
 // ── your actions ──
 function animateTo(p,then){
-  let last=performance.now();cancelAnimationFrame(walking);
+  let last=performance.now();GCCLifecycle.cancel(walking);
   const step=now=>{if(!p.length){savePos();draw();then&&then();return;}const [nx,ny]=p[0],gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
-    if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;draw();walking=requestAnimationFrame(step);};
-  walking=requestAnimationFrame(step);
+    if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;draw();walking=GCCLifecycle.frame(step);};
+  walking=GCCLifecycle.frame(step);
 }
 const occupiedByFoe=(x,y)=>CB&&bodyAt(x,y,['pc'],'party');
 const pcProbe=c=>({x:cc(c[0]),y:cc(c[1]),pc:true});
@@ -4173,10 +4209,10 @@ function henchEnd(){
 function hBudget(){const h=HT();return aBudget(h.a,h.surprise);}
 function hEngaged(a){return CB.foes.filter(f=>fighting(f)&&inMelee(f,a));}
 function animateAlly(a,cells,then){
-  let last=performance.now();cancelAnimationFrame(walking);
+  let last=performance.now();GCCLifecycle.cancel(walking);
   const step=now=>{if(!cells.length){draw();then&&then();return;}const [nx,ny]=cells[0],gx=cc(nx),gy=cc(ny),dx=gx-a.x,dy=gy-a.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
-    if(dd<=sp){a.x=gx;a.y=gy;cells.shift();}else{a.x+=dx/dd*sp;a.y+=dy/dd*sp;}cam.x=a.x;cam.y=a.y;draw();walking=requestAnimationFrame(step);};
-  walking=requestAnimationFrame(step);
+    if(dd<=sp){a.x=gx;a.y=gy;cells.shift();}else{a.x+=dx/dd*sp;a.y+=dy/dd*sp;}cam.x=a.x;cam.y=a.y;draw();walking=GCCLifecycle.frame(step);};
+  walking=GCCLifecycle.frame(step);
 }
 function henchClick(x,y){
   const h=HT(),f=foeAt(x,y);
@@ -5552,7 +5588,7 @@ $('scene-grid').onclick=()=>{sceneMenu();setGrid(!gridOn)};
 document.addEventListener('pointerdown',e=>{
   if(document.querySelector('#world .topbar .menu.on')&&!e.target.closest('#scene-party,#party-options,#scene-view,#w-menu-btn,#scene-options,#w-menu'))sceneMenu();
 });
-document.addEventListener('keydown',e=>{
+GCCLifecycle.listen(document,'keydown',e=>{
   if(e.key==='Escape'&&document.querySelector('#world .topbar .menu.on')){
     e.stopImmediatePropagation();sceneMenu();
   }
@@ -5576,8 +5612,9 @@ async function enterWorld(id){
   history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1',c._id));
   CB=null;
   if(window.ADNDDungeon&&ADNDDungeon.cfgOf(c)){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);}}
+  if(CUR!==c)return;
   const sc=whereOf(c),pos=posOf(c,sc);
-  try{await loadScene(sc,pos&&pos.level);}catch(e){toast('Could not load the map.');console.error(e);return;}
+  try{if(!await loadScene(sc,pos&&pos.level))return false;}catch(e){toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
   if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}
   tok.x=cc(ci(tok.x));tok.y=cc(ci(tok.y));
@@ -6308,20 +6345,20 @@ function scoutSend(tx,ty){
 }
 function foeCells(){const s=new Set();FOES.forEach(f=>{if(alive(f))s.add(ci(f.x)+','+ci(f.y));});return s;}
 function scoutRun(){
-  cancelAnimationFrame(SCOUT.raf);SCOUT.last=performance.now();
+  GCCLifecycle.cancel(SCOUT.raf);SCOUT.last=performance.now();
   const step=now=>{const T=SCOUT;if(!T||!CUR.familiar)return;
     const dt=Math.max(0,(now-T.last)/1000);T.last=now;
-    if(CB){T.raf=requestAnimationFrame(step);return;}                       // a fight holds it where it is
+    if(CB){T.raf=GCCLifecycle.frame(step);return;}                       // a fight holds it where it is
     if(T.leg==='home'&&Math.hypot(tok.x-T.x,tok.y-T.y)<=1.2){scoutArrive();return;}
     if(!T.path.length){
-      if(T.leg==='out'){scoutTurnBack(null);T.raf=requestAnimationFrame(step);return;}
+      if(T.leg==='out'){scoutTurnBack(null);T.raf=GCCLifecycle.frame(step);return;}
       const p=findPath(ci(T.x),ci(T.y),ci(tok.x),ci(tok.y));if(!p||!p.length){scoutArrive();return;}T.path=p;}
     const [nx,ny]=T.path[0],gx=cc(nx),gy=cc(ny),dx=gx-T.x,dy=gy-T.y,dd=Math.hypot(dx,dy),sp=dt*10;
     if(dd<=sp||dd<1e-6){T.x=gx;T.y=gy;T.path.shift();scoutLook();if(!SCOUT)return;famRangeCheck();
       if(T.leg==='out'&&scoutDanger())return;}
     else{T.x+=dx/dd*sp;T.y+=dy/dd*sp;}
-    draw();T.raf=requestAnimationFrame(step);};
-  SCOUT.raf=requestAnimationFrame(step);
+    draw();T.raf=GCCLifecycle.frame(step);};
+  SCOUT.raf=GCCLifecycle.frame(step);
 }
 function scoutTurnBack(why){const T=SCOUT;if(!T)return;T.leg='home';T.path=[];if(why)T.cut=why;famBtn();}
 // what it sees and hears from where it is now
@@ -6345,11 +6382,11 @@ function scoutDanger(){const T=SCOUT,F=CUR.familiar;
   else{logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': miss. <span class="sys">d20 '+r+', needs '+need+'</span>');scoutTurnBack(An+' '+nm+' struck at it, and it fled.');}
   hud();draw();return false;
 }
-function scoutArrive(){const T=SCOUT,F=CUR.familiar;if(!T)return;cancelAnimationFrame(T.raf);SCOUT=null;famRangeCheck();famBtn();
+function scoutArrive(){const T=SCOUT,F=CUR.familiar;if(!T)return;GCCLifecycle.cancel(T.raf);SCOUT=null;famRangeCheck();famBtn();
   if(F)scoutReport(T,F);hud();draw();}
 // recall at once (a new scene, its death, the GM): it reports what it has
 function scoutRecall(quiet){if(SCOUT_PICK){SCOUT_PICK=false;if($('hint'))$('hint').textContent=walkHint();}
-  const T=SCOUT,F=CUR&&CUR.familiar;if(!T)return;cancelAnimationFrame(T.raf);SCOUT=null;famRangeCheck();famBtn();
+  const T=SCOUT,F=CUR&&CUR.familiar;if(!T)return;GCCLifecycle.cancel(T.raf);SCOUT=null;famRangeCheck();famBtn();
   if(!quiet&&F)scoutReport(T,F);draw();}
 const COUNTW=n=>n===1?'a':n===2?'two':n===3?'three':n<=6?'several':'many';
 const plural=s=>/(s|x|ch|sh)$/.test(s)?s+'es':/[^aeiou]y$/.test(s)?s.slice(0,-1)+'ies':s+'s';
@@ -6654,8 +6691,8 @@ function sendTo(m,x,y){
   m.stay={k:stayKind(m),sc:SC,lv:LV||null};FORM_C=null;const cells=(p||[]).slice();let last=performance.now();
   const step=now=>{if(!cells.length||CB){m.x=cc(ci(m.x));m.y=cc(ci(m.y));saveRet();logl(ESC(m.name)+(m.stay&&m.stay.k==='wait'?' waits there.':m.stay&&m.stay.k==='hold'?' holds there.':' stays there.'));hud();draw();return;}
     const gx=cc(cells[0][0]),gy=cc(cells[0][1]),dx=gx-m.x,dy=gy-m.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
-    if(dd<=sp){m.x=gx;m.y=gy;cells.shift();}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}draw();requestAnimationFrame(step);};
-  hud();requestAnimationFrame(step);
+    if(dd<=sp){m.x=gx;m.y=gy;cells.shift();}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}draw();GCCLifecycle.frame(step);};
+  hud();GCCLifecycle.frame(step);
 }
 function ordersMenu(row,m){
   const old=row.querySelector('.selmenu');if(old){old.remove();return;}
@@ -6972,11 +7009,11 @@ function gmHeal(){CUR.hpCurrent=+CUR.hpMax||1;CUR.recoverUntil=null;CUR.restStre
 function gmTeleportTo(x,y){
   gmTeleport=false;$('hint').textContent=walkHint();
   const cx=ci(x),cy=ci(y);if(cx<0||cy<0||cx>=NC||cy>=NR){toast('That is off the map.');return;}
-  cancelAnimationFrame(walking);path=[];tok.x=cc(cx);tok.y=cc(cy);visCache=null;lastBldg=bldgAt(tok.x,tok.y);stairHold=!!stairAt(tok.x,tok.y);follow=true;placeParty();savePos();hud();draw();gmLog('teleported.');
+  GCCLifecycle.cancel(walking);path=[];tok.x=cc(cx);tok.y=cc(cy);visCache=null;lastBldg=bldgAt(tok.x,tok.y);stairHold=!!stairAt(tok.x,tok.y);follow=true;placeParty();savePos();hud();draw();gmLog('teleported.');
 }
 async function gmJump(sc,lv){
-  cancelAnimationFrame(walking);path=[];
-  try{await loadScene(sc,lv);}catch(e){toast('Could not load that map.');return;}
+  GCCLifecycle.cancel(walking);path=[];
+  try{if(!await loadScene(sc,lv))return false;}catch(e){toast('Could not load that map.');return;}
   buildSegs();const st=SCENES[sc].start||{};let at=null;
   if(!st.level||st.level===LV)at=[st.x,st.y];else{const t=S.stairs[0];if(t)at=[t.x+t.w/2,t.y+t.h/2];}
   if(!at)at=[S.cols/2,S.rows/2];tok.x=cc(ci(at[0]));tok.y=cc(ci(at[1]));stairHold=true;
@@ -7061,11 +7098,11 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194300"></script>
+<script src="adnd-travel-panel.js?v=194400"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
-<script src="gcc-weather-ui.js?v=194300"></script>
+<script src="gcc-weather-ui.js?v=194400"></script>
 </body>
 </html>

@@ -58,7 +58,7 @@
     if(!['ArrowLeft','ArrowRight','Home'].includes(e.key))return;
     e.preventDefault();e.stopPropagation();size(e.key==='Home'?340:width+(e.key==='ArrowLeft'?10:-10));persist();
   };
-  if(!map)new ResizeObserver(()=>{if(byId('world').classList.contains('on')&&CUR)resize()}).observe(byId('vp'));
+  if(!map)GCCLifecycle.observer(new ResizeObserver(()=>{if(byId('world').classList.contains('on')&&CUR)resize()})).observe(byId('vp'));
   const chat=panes.get('chat'),body=id=>panes.get(id).querySelector('main');
   const canGive=()=>map?runtime.canGive():isGM()&&(!ADNDWhere.camp()||campGm());
   GCCCreatures.init({canGive,esc:ESC,saved:()=>select('actors')});
@@ -405,13 +405,13 @@
       });
     }catch(e){console.error(e);if(map)showToast('Could not open this sheet.');else toast('Could not open this sheet.')}
   }
-  new MutationObserver(()=>{
+  GCCLifecycle.observer(new MutationObserver(()=>{
     for(const id of sessions.keys())if(![...frames.keys()].some(k=>k.startsWith(id+'/')))sessions.delete(id);
-  }).observe(document.body,{childList:true});
+  })).observe(document.body,{childList:true});
   if(!map){
     faces(win,active);
     const world=document.getElementById('world');
-    new MutationObserver(()=>{
+    GCCLifecycle.observer(new MutationObserver(()=>{
       if(!world.classList.contains('on')){
         restoring=true;
         for(const id of panes.keys())if(floating(id))attach(id,false);
@@ -419,16 +419,16 @@
         restoring=false;
         owner='';for(const pane of panes.values())pane.hidden=true;
       }
-    }).observe(world,{attributes:true,attributeFilter:['class']});
+    })).observe(world,{attributes:true,attributeFilter:['class']});
     const portrait=document.getElementById('w-port');
     portrait.title='Open character sheet';portrait.tabIndex=0;portrait.setAttribute('role','button');
     portrait.onclick=()=>open(active());
     portrait.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();portrait.click()}};
-    new MutationObserver(()=>{
+    GCCLifecycle.observer(new MutationObserver(()=>{
       const f=frames.get('live');
       if(!win.classList.contains('on')||!win.querySelector('[data-cwtab]'))f?.dispose();
       else if(!f)ActorWindows.manage('live',win,win,closeWin);
-    }).observe(win,{childList:true,attributes:true,attributeFilter:['class']});
+    })).observe(win,{childList:true,attributes:true,attributeFilter:['class']});
   }
   function choose(b,tab){
     const id=b.dataset.actorId;
@@ -494,7 +494,7 @@
     });
   }
   document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.hidden=true},true);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape')menu.hidden=true});
+  GCCLifecycle.listen(document,'keydown',e=>{if(e.key==='Escape')menu.hidden=true});
   nav.onclick=e=>{
     const id=e.target.dataset.page;
     if(id){select(id);persist()}
@@ -629,7 +629,7 @@
     open(String(id),member,false,tab);return true;
   };
 
-  if(!map)new MutationObserver(sync).observe(byId('world'),{attributes:true,attributeFilter:['class']});
+  if(!map)GCCLifecycle.observer(new MutationObserver(sync)).observe(byId('world'),{attributes:true,attributeFilter:['class']});
   window.addEventListener('gcc-company-sync',({detail:{id,result}})=>{
     // A frame retains its member object. Discard stale references on handoff.
     const affected=new Set([...result.removed,...result.updated].map(m=>String(m.id)));
@@ -644,7 +644,7 @@
   async function watchTraveller(){
     const seq=++watchSeq,id=active(),camp=ADNDWhere.camp();
     unsubscribe?.();unsubscribe=null;clearTimeout(delay);
-    if(!map||!camp||!id||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
+    if(!GCCLifecycle.status.running||!map||!camp||!id||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
     const current=()=>seq===watchSeq&&active()===id;
     try{
       if(!await ADNDParty.ready()||!current())return;
@@ -675,8 +675,11 @@
     }catch(e){console.warn('Travel company',e)}
   }
   if(map){
-    watchTraveller();
+    GCCLifecycle.manage(()=>{
+      watchTraveller();
+      return ()=>{++watchSeq;clearTimeout(delay);unsubscribe?.();unsubscribe=null};
+    });
     if(typeof GCCAuth!=='undefined')GCCAuth.onAuthChange?.(watchTraveller);
   }
-  sync();setInterval(sync,1100);
+  sync();GCCLifecycle.every(sync,1100);
 })();
