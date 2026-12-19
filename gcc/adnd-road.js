@@ -242,7 +242,7 @@
 
   async function begin(id,live=false) {
     const P=load(id), c=live&&String(CUR?._id)===String(id)?CUR:playable().find(x=>String(x._id)===String(id));
-    if (!P || !c) return false; // Authentication or roster sync may still be pending.
+    if (!P || !c || isDead(c) || (live && !playable().some(x=>String(x._id)===String(id)))) return false; // Authentication or roster sync may still be pending.
     CUR = c; show('world'); if(!live)loadRet();
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
     history.replaceState(null, '', location.href);

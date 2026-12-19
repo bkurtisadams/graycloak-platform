@@ -463,8 +463,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195800" data-host="scene"></script>
-<script src="adnd-membership.js?v=192200"></script>
+<script src="adnd-session.js?v=195900" data-host="scene"></script>
+<script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
 <script src="adnd-riding.js?v=192200"></script>
@@ -472,7 +472,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
-<script src="adnd-road.js?v=194900"></script>
+<script src="adnd-road.js?v=195900"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -1011,7 +1011,7 @@ async function checkCampGM(){
   CAMP_GM_FOR=camp.id;
   try{if(typeof ADNDParty!=='undefined'&&(await ADNDParty.ready())){const was=campGm();CAMP_GM=!!(await ADNDParty.isCampaignGM(camp.id));
     {const k=campGmKey();try{if(k){if(CAMP_GM)localStorage.setItem(k,'1');else localStorage.removeItem(k);}}catch(e){}}
-    if(CAMP_GM!==was&&$('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}}else CAMP_GM_FOR=null;}catch(e){CAMP_GM_FOR=null;}
+    if((CAMP_GM||CAMP_GM!==was)&&$('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}}else CAMP_GM_FOR=null;}catch(e){CAMP_GM_FOR=null;}
 }
 function addToCampaign(id,role='pc',partyMember=true){
   const camp=campRecord(),c=allChars().find(x=>String(x._id)===String(id));
@@ -1094,7 +1094,7 @@ async function afterCreate(c){
   renderLobby();
   toast(c.characterName+' is saved. '+(r&&r.member?'Choose “Play this one instead” to bring '+(c.sex==='F'?'her':'him')+' into the campaign.':CAMP_GM?'Add to campaign puts the character on the roster.':'The campaign’s GM adds new characters to the campaign.'));
 }
-function isDead(c){return c.hpCurrent!==''&&c.hpCurrent!=null&&+c.hpCurrent<=-10;}
+function isDead(c){return ADNDMembership.dead(c);}
 const clockKey=c=>ADNDWhere.clockKey(c._id);
 function xpTotal(c){return (+(c.xpTotal||0))+(+(c.xpTotal2||0))+(+(c.xpTotal3||0));}
 function clsKey(c){return String(c.characterClass||'').toLowerCase().split('/')[0].trim().replace(/[\s-]+/g,'_');}
@@ -1142,7 +1142,22 @@ function ambient(min){const h=min/60;if(h>=7&&h<17)return 1;if(h>=17&&h<19)retur
 
 // ═══ LOBBY ═══
 let lbSel=null;
-function playable(){return roster().filter(c=>!ADNDMembership.reason(c))}
+function playable(){return roster().filter(c=>!isDead(c)&&!ADNDMembership.reason(c))}
+function canRaise(){
+  const cp=ADNDWhere.camp();
+  return isGM()&&(!cp||(CAMP_GM===true&&String(CAMP_GM_FOR)===String(cp)));
+}
+function blockDeadEntry(id){
+  const c=allChars().find(x=>String(x._id)===String(id));
+  if(!isDead(c))return false;
+  BOOT_ENTER=null;BOOT_ROAD=false;lbSel=String(id);
+  $('road-status').hidden=true;
+  const url=new URL(location.href);
+  for(const key of ['enter','road','pc'])url.searchParams.delete(key);
+  history.replaceState(null,'',url);
+  show('lobby');renderLobby();
+  return true;
+}
 function renderLobby(){
   const visible=roster(),list=visible.filter(c=>!ADNDMembership.reason(c));
   const inactive=visible.filter(c=>ADNDMembership.reason(c)==='Inactive');
@@ -1190,11 +1205,14 @@ function renderLobby(){
     '<div class="cz" style="margin-top:14px;font-weight:800;font-size:34px;letter-spacing:1px;color:#f4ead2;text-shadow:0 2px 10px rgba(0,0,0,.8)">'+ESC(c.characterName||'Unnamed')+'</div>'+
     '<div style="font-size:17px;color:#d8caa9;text-shadow:0 2px 8px rgba(0,0,0,.8)">'+ESC(clsLine(c))+(c.alignment?' · '+ESC(c.alignment):'')+'</div>'+
     (travelling.length?'<div data-travelling style="margin:10px auto;max-width:440px;max-height:6em;overflow:auto;color:#f4ead2;background:#21180ed9;padding:8px">Travelling with '+travelling.join(', ')+'</div>':'')+
-    (isDead(c)?'<div style="margin-top:22px;font-size:16px;color:#e8826a;text-shadow:0 2px 8px #000">This character died ('+ESC(c.hpCurrent)+' hp). The GM can restore them'+(isGM()?'.':' on the character sheet.')+'</div>'+(isGM()?'<button class="gold-btn" id="lb-raise" style="margin-top:14px;font-size:16px;padding:12px 40px;background:linear-gradient(180deg,#c9a0e8,#7a5a9a);border-color:#e6d2f5">GM: RESURRECT</button>':''):
+    (isDead(c)?'<div style="margin-top:22px;font-size:16px;color:#e8826a;text-shadow:0 2px 8px #000">This character died ('+ESC(c.hpCurrent)+' hp). The GM can restore them here in the lobby.</div>'+(canRaise()?'<button class="gold-btn" id="lb-raise" style="margin-top:14px;font-size:16px;padding:12px 40px;background:linear-gradient(180deg,#c9a0e8,#7a5a9a);border-color:#e6d2f5">GM: RESURRECT</button>':''):
     '<button class="gold-btn" id="lb-enter" style="margin-top:22px;font-size:20px;padding:16px 64px">ENTER WORLD</button>')+
     '<button id="lb-del" style="margin-top:12px;font-size:13px;color:#b9a888;background:transparent;border:0;padding:6px 10px">Delete character…</button>';
   if($('lb-enter'))$('lb-enter').onclick=()=>enterWorld(c._id);
-  if($('lb-raise'))$('lb-raise').onclick=()=>{c.hpCurrent=+c.hpMax||1;c.recoverUntil=null;c.restStreak=0;saveChar(c);toast((c.characterName||'The character')+' lives again.');renderLobby();};
+  if($('lb-raise'))$('lb-raise').onclick=()=>{
+    const latest=roster().find(x=>String(x._id)===String(lbSel));
+    if(!canRaise()||!latest||String(latest._id)!==String(c._id)||ADNDMembership.reason(latest)||!isDead(latest))return renderLobby();
+    latest.hpCurrent=Math.max(1,+latest.hpMax||1);latest.recoverUntil=null;latest.restStreak=0;saveChar(latest);toast((latest.characterName||'The character')+' lives again.');renderLobby();};
   $('lb-del').onclick=()=>deleteChar(c);
   const ab=[['STR',strText(c)],['INT',c.int],['WIS',c.wis],['DEX',c.dex],['CON',c.con],['CHA',c.cha]];
   const items=(c.items||[]).filter(i=>i&&i.name).map(i=>i.name+(+i.qty>1&&!/\(\d+/.test(i.name)?' ('+i.qty+')':''));
@@ -3789,7 +3807,7 @@ function awardXP(n){      // new levels need training first (PG 1.5.6)
 function pcDown(by){
   if(!CB&&by!=='trap')return;const h=curHp();saveFoes();if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
   if(h<=-10){if(RET){RET.members=RET.members.filter(m=>!ADNDMembership.withPC(m,CUR._id));saveRet();}card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');nar('Everything goes dark, and stays dark.');endCombat();
-    setTimeout(async()=>{await GCCDialog.alert?GCCDialog.alert('Your character has died','The GM can restore them by setting their hit points on the character sheet.'):0;show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},900);return;}
+    setTimeout(async()=>{await GCCDialog.alert?GCCDialog.alert('Your character has died','The GM can restore them in the lobby.'):0;show('lobby');history.replaceState(null,'',location.pathname);renderLobby();},900);return;}
   if(by!=='company'){const r=payOvercome();if(r.xp)sys('Experience for the foes you overcame before falling: <b>'+r.mine+'</b>.');
     if(!CB||!CB.pcOut){card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');}
     else card('<div><b class="foe">Your company is beaten.</b></div>');}
@@ -3819,6 +3837,7 @@ function recoveringWin(){
 // ── natural healing (1.6.6.1): 1 hp a day of uninterrupted rest; a Constitution penalty delays it that many days;
 //    a Constitution bonus is added over the second week; four weeks of rest restores everyone ──
 function restDays(n){
+  if(isDead(CUR))return 0;
   restSpells();
   const mx=+(CUR.hpMax||0);let hp=curHp(),gained=0;const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment,pen=Math.max(0,-(ca||0)),bonus=Math.max(0,ca||0);
   for(let i=0;i<n;i++){CUR.restStreak=(+CUR.restStreak||0)+1;const s=CUR.restStreak;
@@ -5648,6 +5667,7 @@ function openWin(kind){
     win.querySelectorAll('[data-jt]').forEach(b=>b.onclick=()=>{JW_TAB=b.dataset.jt;openWin(JW_TAB==='quests'?'quests':'journal-log');});
     win.querySelectorAll('[data-qx]').forEach(b=>b.onclick=()=>{Q.abandon(b.dataset.qx);openWin('quests');});return;}
   if(kind==='rest'){
+    if(isDead(c))return;
     const hp=curHp(),mx=+(c.hpMax||0),pl=placeAt(tok.x,tok.y),st=+c.restStreak||0,rec=recovering();
     const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment;
     const rows='<div class="kv"><span>Hit points</span><b>'+hp+' / '+mx+'</b><span>Days of rest so far</span><b>'+st+'</b>'+
@@ -5730,7 +5750,7 @@ function roadComplete(id){
   }catch{return false}
 }
 async function enterWorld(id){
-  if(window.GCCLocalPilot?.active)return;
+  if(window.GCCLocalPilot?.active||blockDeadEntry(id))return;
   if(CUR&&String(CUR._id)!==String(id)){ptyStop();stopCompany();clearTimeout(PCARD.timer)}
   const c=playable().find(x=>String(x._id)===String(id));if(!c){renderLobby();return;}
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
@@ -7179,6 +7199,7 @@ function roadStatus(message){
   $('road-status').hidden=false;
 }
 async function startRoad(id){
+  if(blockDeadEntry(id))return;
   BOOT_ENTER=null;
   try{
     if(window.ADNDRoad&&roadComplete(id)){
@@ -7202,6 +7223,7 @@ async function startRoad(id){
 }
 function bootEnter(){
   if(!BOOT_ENTER||!$('lobby').classList.contains('on'))return false;
+  if(blockDeadEntry(BOOT_ENTER))return true;
   const reason=ADNDMembership.reason(allChars().find(c=>String(c._id)===String(BOOT_ENTER))||{_id:BOOT_ENTER});
   if(reason){
     BOOT_ENTER=null;BOOT_ROAD=false;$('road-status').hidden=true;
@@ -7223,6 +7245,7 @@ function bootEnter(){
   try{if(q.get('gm')==='1')localStorage.setItem(GM_KEY,'1');else if(q.get('gm')==='0')localStorage.removeItem(GM_KEY);}catch(e){}
   $('gm-btn').style.display=isGM()?'':'none';
   const act=ADNDWhere.pc;
+  if(act&&(q.get('road')||q.get('enter'))&&blockDeadEntry(act))return;
   if(q.get('road')&&act){
     BOOT_ENTER=act;BOOT_ROAD=true;
     roadStatus('Waiting for your character to sync before opening the encounter…');

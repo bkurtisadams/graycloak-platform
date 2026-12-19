@@ -1064,15 +1064,15 @@ if(window.GCCMapOwner){
 </style>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195800" data-host="world"></script>
-<script src="adnd-membership.js?v=192200"></script>
+<script src="adnd-session.js?v=195900" data-host="world"></script>
+<script src="adnd-membership.js?v=195900"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
 function checkTraveller(){
   if(!ADNDWhere.pc)return;
   let sheet;
   try{sheet=JSON.parse(localStorage.getItem('gcc-add1e-chars')||'[]').find(c=>String(c._id)===String(ADNDWhere.pc))}catch{}
-  if(ADNDMembership.reason(sheet||{_id:ADNDWhere.pc})){
+  if(ADNDMembership.dead(sheet)||ADNDMembership.reason(sheet||{_id:ADNDWhere.pc})){
     ADNDWhere.pc=null;
     if(window.GCCMapOwner)return GCCMapOwner.fail();
     location.replace(ADNDWhere.link('adnd-game.html',''));
@@ -1080,7 +1080,7 @@ function checkTraveller(){
 }
 checkTraveller();
 window.addEventListener('gcc-sync-ready',checkTraveller);
-window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns')checkTraveller()});
+window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-add1e-chars')checkTraveller()});
 </script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -8775,7 +8775,7 @@ body.phud.walking:not(:has(#phud-bar [data-b="goon"])) #trek:not([hidden]){botto
     var all=[];
     try{ all=(window.GCC&&GCC.load)?(GCC.load(GCC.KEYS.add1eChars)||[]):(JSON.parse(localStorage.getItem('gcc-add1e-chars'))||[]); }catch(e){}
     var pc=id?all.filter(function(c){return String(c._id)===String(id);})[0]:null;
-    if(pc&&ADNDMembership.reason(pc))pc=null;
+    if(pc&&(ADNDMembership.dead(pc)||ADNDMembership.reason(pc)))pc=null;
     pc=ActorInventory.view(pc);
     if(pc&&window.GCCSheetRuntime&&window.GraycloakOSRIC3){
       try{

@@ -46,5 +46,7 @@ window.ADNDMembership=(()=>{
   function travellers(group){
     return (group?.roster||[]).filter(k=>!reason({_id:k},group.members?.[k]));
   }
-  return {reason,withPC,mount,travellers};
+  // Death prevents entry, not roster visibility or a GM's access to the record.
+  const dead=c=>c?.hpCurrent!=null&&Number(c.hpCurrent)<=-10;
+  return {reason,dead,withPC,mount,travellers};
 })();
