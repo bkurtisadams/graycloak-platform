@@ -1,3 +1,4 @@
+import { browserRegistry } from '../src/registry-storage.js?v=v0.378.1';
 // enter.js — the player's front door.
 //
 // v0.67.0. Sign in; see the characters this account owns; roll another with
@@ -8,30 +9,30 @@
 // Writes: the account's own travellerCharacters records, and one join request
 // per campaign beneath the campaign it applies to. Nothing else.
 
-import { initAuth, onAuthChange, signOutOfTraveller, currentUserId, authStatus } from './auth.js?v=v0.378.0';
-import { openSignInDialog, openPasswordDialog } from './signin-ui.js?v=v0.378.0';
+import { initAuth, onAuthChange, signOutOfTraveller, currentUserId, authStatus } from './auth.js?v=v0.378.1';
+import { openSignInDialog, openPasswordDialog } from './signin-ui.js?v=v0.378.1';
 // v0.334.0: Traveller's own dialogs in place of the browser's (Kurt).
-import { ask, askText, askForm, askBeforeDeleting, confirmDeletes, setConfirmDeletes } from './dialogs.js?v=v0.378.0';
+import { ask, askText, askForm, askBeforeDeleting, confirmDeletes, setConfirmDeletes } from './dialogs.js?v=v0.378.1';
 import {
   ensureFirestore, saveCharacterRecord, deleteCharacterRecord, watchOwnCharacterRecords,
   readInvite, writeJoinRequest, deleteJoinRequest, listOwnCampaigns, saveCampaignHome,
   renameCampaignHome, deleteCampaignHome, listCampaignInvites, createInvite,
   loadPublishedCharacter, leaveSeat, seatSelf, loadPublishedCampaign
-} from './publish.js?v=v0.378.0';
-import { campaignHomeSummary, createCampaignHome } from '../src/campaign-home.js?v=v0.378.0';
-import { joinByLink, joinFailureMessage } from '../src/join-flow.js?v=v0.378.0';
-import { importCampaignBundle, createCampaignBundle } from '../src/campaign-bundle.js?v=v0.378.0';
-import { setCampaignOwner, setDocumentOwner, markCampaignPublished, createCampaignDocument } from '../src/campaign-document.js?v=v0.378.0';
-import { buildPublishedCampaign } from '../src/published-view.js?v=v0.378.0';
-import { renderChargenSheet, renderChargenActions, renderChargenTables } from './chargen-view.js?v=v0.378.0';
-import { buildProcedure, formatHistoryEvent } from './ui-model.js?v=v0.378.0';
-import { loadTravellerDocument, TRAVELLER_DOCUMENT_KINDS } from './document-loader.js?v=v0.378.0';
-import { generateCharacterName } from './generators.js?v=v0.378.0';
+} from './publish.js?v=v0.378.1';
+import { campaignHomeSummary, createCampaignHome } from '../src/campaign-home.js?v=v0.378.1';
+import { joinByLink, joinFailureMessage } from '../src/join-flow.js?v=v0.378.1';
+import { importCampaignBundle, createCampaignBundle } from '../src/campaign-bundle.js?v=v0.378.1';
+import { setCampaignOwner, setDocumentOwner, markCampaignPublished, createCampaignDocument } from '../src/campaign-document.js?v=v0.378.1';
+import { buildPublishedCampaign } from '../src/published-view.js?v=v0.378.1';
+import { renderChargenSheet, renderChargenActions, renderChargenTables } from './chargen-view.js?v=v0.378.1';
+import { buildProcedure, formatHistoryEvent } from './ui-model.js?v=v0.378.1';
+import { loadTravellerDocument, TRAVELLER_DOCUMENT_KINDS } from './document-loader.js?v=v0.378.1';
+import { generateCharacterName } from './generators.js?v=v0.378.1';
 import {
   createCharacterRecord, characterRecordStatus, setCharacterRecordPendingJoin, normalizeInviteCode, createJoinRequest, WORLD_KINDS,
   setCharacterRecordWorld, unassignedWorld, createTravellerInvite, generateInviteCode, returnCharacterHome,
   isNpcRecord, setCharacterRecordRole, otherCharactersInCampaign, leaveCampaignWords
-} from '../src/character-record.js?v=v0.378.0';
+} from '../src/character-record.js?v=v0.378.1';
 import {
   CHARGEN_PHASES, createCharacter, createCharacterDocument, performChargenAction, exportCharacter, importCharacter,
   exportCharacterDocument, importCharacterDocument
@@ -242,34 +243,27 @@ async function refreshCampaigns() {
 
 // The lobby lists the cloud, but a campaign is also kept in this browser's
 // registry, and play.html reads that. Keep the two from disagreeing.
-const REGISTRY_KEY = 'graycloak-traveller-document-registry-v1';
+const registryStorage=await browserRegistry();
+registryStorage?.subscribe(()=>{});
 const ACTIVE_KEY = 'graycloak-traveller-active-campaign-id-v1';
 
-function withLocalRegistry(change) {
-  try {
-    const raw = window.localStorage.getItem(REGISTRY_KEY);
-    if (!raw) return;
-    const store = JSON.parse(raw);
-    if (change(store) === false) return;
-    window.localStorage.setItem(REGISTRY_KEY, JSON.stringify(store));
-  } catch (error) { console.warn('[traveller] local registry:', error); }
+async function renameLocalCampaign(campaignId,name) {
+  if(!registryStorage)throw Error('Cloud renamed. Local registry unavailable.');
+  const store=registryStorage.readRegistry(),campaign=store.documents[campaignId];
+  if(!campaign?.identity)return;
+  store.documents[campaignId]={...campaign,identity:{...campaign.identity,name}};
+  registryStorage.writeRegistry(store);
+  await registryStorage.flush();
 }
 
-function renameLocalCampaign(campaignId, name) {
-  withLocalRegistry((store) => {
-    const campaign = store.documents?.[campaignId];
-    if (!campaign?.identity) return false;
-    campaign.identity.name = name;
-    return true;
-  });
-}
-
-function forgetLocalCampaign(campaignId) {
-  withLocalRegistry((store) => {
-    if (!store.documents?.[campaignId]) return false;
+async function forgetLocalCampaign(campaignId) {
+  if(!registryStorage)throw Error('Cloud updated. Local registry unavailable.');
+  const store=registryStorage.readRegistry();
+  if(store.documents[campaignId]){
     delete store.documents[campaignId];
-    return true;
-  });
+    registryStorage.writeRegistry(store);
+    await registryStorage.flush();
+  }
   try {
     if (window.localStorage.getItem(ACTIVE_KEY) === campaignId) window.localStorage.removeItem(ACTIVE_KEY);
   } catch (error) { console.warn('[traveller] active campaign:', error); }
@@ -482,7 +476,7 @@ function refereeCard(campaign) {
       try {
         setStatus('RENAMING\u2026');
         await renameCampaignHome(campaign.campaignId, wanted);
-        renameLocalCampaign(campaign.campaignId, wanted);
+        await renameLocalCampaign(campaign.campaignId, wanted);
         setStatus(`RENAMED TO ${wanted.toUpperCase()}`, 'ok');
         await refreshCampaigns();
       } catch (error) { setStatus(error?.message ?? String(error), 'error'); }
@@ -517,7 +511,7 @@ function refereeCard(campaign) {
           ...(campaign.seatedCharacterIds ?? []),
           ...records.filter((record) => record.world?.campaignId === campaign.campaignId).map((record) => record.characterId)
         ] });
-        forgetLocalCampaign(campaign.campaignId);
+        await forgetLocalCampaign(campaign.campaignId);
         setStatus(`${String(label).toUpperCase()} DELETED${released ? `; ${released} CHARACTER${released === 1 ? '' : 'S'} BACK IN THE LOBBY` : ''}`, 'ok');
         await refreshCampaigns();
       } catch (error) {

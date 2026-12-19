@@ -1,6 +1,20 @@
 // Browser recovery bundle. The older GCCBackup download remains independent.
 window.GCCRecovery=(()=>{
   'use strict';
+  const registryKey='graycloak-traveller-document-registry-v1';
+  const marker='{"schemaVersion":2,"storage":"indexedDB"}';
+  // Published site has GCC at the root. Local development serves /gcc/
+  // and /traveller/ as siblings.
+  const registry=()=>import('../traveller/src/registry-storage.js?v=193200');
+  const migrated=()=>localStorage.getItem(registryKey)===marker;
+  async function logicalLocal(uid,shared,traveller){
+    const rows=local(uid,shared,traveller);
+    if(traveller&&migrated()){
+      const row=rows.find(([k])=>k===registryKey);
+      row[1]=await (await registry()).snapshot();
+    }
+    return rows;
+  }
   const current=()=>localStorage.getItem('gcc-sync-last-uid');
   const first=localStorage.getItem('gcc-storage-first-owner'),pinned=current();
   const databaseName=name=>first&&pinned&&first!==pinned?name+'::'+encodeURIComponent(pinned):name;
@@ -75,11 +89,11 @@ window.GCCRecovery=(()=>{
       await window.GCCSubhexStore?.flush();
       await window.GCCGeography?.flush();
     }
-    const data={local:local(uid,shared,traveller)};
+    const data={local:await logicalLocal(uid,shared,traveller)};
     for(const g of groups(shared)){
       data[g]=(await access(g)).filter(([k])=>include(g,k,uid));
     }
-    if(owner()!==uid||JSON.stringify(data.local)!==JSON.stringify(local(uid,shared,traveller)))fail('Data changed. Pause play and try again.');
+    if(owner()!==uid||JSON.stringify(data.local)!==JSON.stringify(await logicalLocal(uid,shared,traveller)))fail('Data changed. Pause play and try again.');
     return data;
   }
   async function digest(data){
@@ -117,10 +131,16 @@ window.GCCRecovery=(()=>{
   function inverse(data,before){
     return Object.fromEntries(Object.entries(data).map(([g,rows])=>{
       const old=new Map(before[g]);
-      return [g,rows.map(([k])=>[k,old.get(k)??null,!old.has(k)])];
+      return [g,rows.map(([k,v])=>k===registryKey
+        ?[k,old.get(k)??null,!old.has(k),v]:[k,old.get(k)??null,!old.has(k)])];
     }));
   }
-  async function apply(data,uid){
+  async function apply(data,uid,original){
+    // Restore Traveller last, after every other store passes verification.
+    const entry=data.local.find(([k])=>k===registryKey);
+    const logical=entry&&(migrated()||/^\s*\{/.test(entry[1]||''));
+    const registryRows=logical?data.local.filter(([k])=>k!==registryKey):data.local;
+    data={...data,local:registryRows};
     for(const [g,rows] of Object.entries(data)){
       if(owner()!==uid)fail('Account changed');
       if(g==='local'){
@@ -136,6 +156,18 @@ window.GCCRecovery=(()=>{
       const saved=new Map(g==='local'?local(uid,true,true):await access(g));
       for(const [k,v,remove] of rows){
         if(remove?saved.has(k):!saved.has(k)||JSON.stringify(saved.get(k))!==JSON.stringify(v))fail('Verification failed for '+g);
+      }
+    }
+    if(logical){
+      if(owner()!==uid)fail('Account changed');
+      const store=await registry(),raw=entry[2]?null:entry[1];
+      const currentRaw=await store.snapshot();
+      if(raw!==currentRaw){
+        // Undo only the version this restore attempted to write.
+        if(!original&&entry.length===4&&currentRaw!==entry[3])return;
+        const prior=original?.local.find(([k])=>k===registryKey);
+        if(prior&&prior[1]!==currentRaw)fail('Traveller changed. Close other tabs and retry.');
+        await store.replace(raw,currentRaw);
       }
     }
   }
@@ -167,7 +199,7 @@ window.GCCRecovery=(()=>{
     if(await journal(uid))fail('Undo the interrupted restore first.');
     const undo=inverse(data,await scan(shared,traveller));
     if(JSON.stringify(await journal(uid,undo))!==JSON.stringify(undo))fail('Cannot verify rollback copy.');
-    try{await apply(data,uid)}
+    try{await apply(data,uid,undo)}
     catch(e){await rollback(uid);throw e}
     await journal(uid,null);
   }
@@ -199,6 +231,8 @@ window.GCCRecovery=(()=>{
     <label><input type="checkbox" id="include-traveller"> Include shared Traveller registry</label>
     <p>Pause play and close other game tabs before restoring. Use only your own trusted files. Restored records may sync on reload.</p>
     <footer><button class="primary">Export backup</button><button>Inspect file</button><button>Refresh</button></footer>
+    <button hidden data-migrate style="margin-top:10px">Move Traveller to IndexedDB</button>
+    <button hidden data-original style="margin-top:10px">Download original Traveller JSON</button>
     <input hidden type="file" accept=".json"><output role="status"></output>`;
     document.body.append(d);
     const $=sel=>d.querySelector(sel),out=$('output'),box=$('input'),trav=$('#include-traveller'),file=$('[type=file]');
@@ -231,11 +265,15 @@ window.GCCRecovery=(()=>{
       line('Browser storage','Approx. JSON size');
       const totals={};
       for(const k of Object.keys(localStorage)){
-        const name=k.includes('traveller')?'Traveller':/^gw-|gamma-world/.test(k)?'Gamma World':allowed(k,uid,false)?'Account & OSRIC':'Other / shared';
+        const name=k.includes('traveller')?'Traveller':/^gw-|gamma-world|^graycloak\.gw\./.test(k)?'Gamma World':allowed(k,uid,false)?'Account & OSRIC':'Other / shared';
         totals[name]=(totals[name]||0)+bytes([k,localStorage.getItem(k)]);
       }
       for(const [k,v] of Object.entries(totals))line(k,size(v));
       line('Included IndexedDB',size(bytes({...data,local:[]})));
+      const registryRaw=localStorage.getItem(registryKey);
+      $('[data-migrate]').hidden=!registryRaw||migrated();
+      $('[data-original]').hidden=!migrated();
+      if(registryRaw)line('Traveller registry',migrated()?'IndexedDB':'Web Storage');
       line('Recovery file estimate',size(bytes(data)));
       out.textContent=summary(data);
       if(await journal(uid)){
@@ -245,6 +283,40 @@ window.GCCRecovery=(()=>{
       }
     })}
     function summary(data){return Object.entries(data).map(([g,rows])=>g+' '+rows.length).join(' · ')}
+    function downloadRaw(raw,name){
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
+      a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    }
+    $('[data-original]').onclick=()=>run(async()=>{
+      const raw=await (await registry()).original();
+      if(!raw)fail('No pre-migration registry on this device.');
+      downloadRaw(raw,'Traveller-before-migration.json');
+      out.textContent='Original registry downloaded. Use Export backup for current records.';
+    });
+    const move=$('[data-migrate]');
+    move.onclick=()=>run(async()=>{
+      stopped();
+      if(!confirm('Close other Traveller tabs first. Copy all Traveller documents to IndexedDB, verify them and replace the large browser entry with a small pointer?')){
+        out.textContent='Cancelled';return;
+      }
+      const store=await registry();
+      let state;
+      try{({state}=await store.migrate())}
+      catch(e){
+        if(e.code!=='older-client')throw e;
+        const old=localStorage.getItem(registryKey);
+        if(!confirm('An older tab recreated the registry. Download its copy and keep using the existing IndexedDB records? Cancel leaves both untouched.'))throw e;
+        if(old!==localStorage.getItem(registryKey))throw e;
+        downloadRaw(old,'Traveller-older-tab.json');
+        await store.keepMigrated();
+        move.hidden=true;
+        out.textContent='Older copy archived. Reload all Traveller tabs.';
+        return;
+      }
+      move.hidden=true;$('[data-original]').hidden=false;
+      out.textContent='Verified '+Object.keys(state.documents).length+' Traveller documents. Refresh to see the new size.';
+    });
     refresh.onclick=box.onchange=trav.onchange=update;
     download.onclick=()=>run(async()=>{
       stopped();

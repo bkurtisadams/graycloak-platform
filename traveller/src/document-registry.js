@@ -92,6 +92,7 @@ export function createDocumentRegistry({
   }
 
   function readState() {
+    if(storageKey===DOCUMENT_REGISTRY_STORAGE_KEY && storage.readRegistry)return storage.readRegistry();
     const raw = storage.getItem(storageKey);
     if (!raw) return { schemaVersion: DOCUMENT_REGISTRY_SCHEMA_VERSION, documents: {} };
     let parsed;
@@ -107,6 +108,7 @@ export function createDocumentRegistry({
   }
 
   function writeState(state) {
+    if(storageKey===DOCUMENT_REGISTRY_STORAGE_KEY && storage.writeRegistry)return storage.writeRegistry(state);
     storage.setItem(storageKey, JSON.stringify(state));
   }
 

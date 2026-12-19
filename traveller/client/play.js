@@ -1,20 +1,21 @@
+import { browserRegistry } from '../src/registry-storage.js?v=v0.378.1';
 // play.js — the play page's shell: which situation, which drawer, chat open
 // or shut. Everything drawn comes from play-views.js; everything known comes
 // from one view state. Today that state is sample data (play-sample.js).
 
-import { copyDiagnostics } from './diagnostics.js?v=v0.378.0';
-import { ask, askText, askForm, tell } from './dialogs.js?v=v0.378.0';
-import { installPanelResize } from './panel-resize.js?v=v0.378.0';
-import { h, renderAnimalEncounter, renderMastChips, renderNow, renderScene, renderDrawer, renderTalkLog, renderRowMenu, renderFighterMenu, renderSideTabs, sheetRows, chatExportText, renderGearDrop } from './play-views.js?v=v0.378.0';
-import { renderSheets, forgetSheetPosition } from './sheets.js?v=v0.378.0';
-import { SAMPLE_SITUATIONS, SAMPLE_ORDER, SAMPLE_REFEREE } from './play-sample.js?v=v0.378.0';
-import { createDocumentRegistry, DOCUMENT_REGISTRY_STORAGE_KEY } from '../src/document-registry.js?v=v0.378.0';
-import { createPlaySession, formatCampaignDate, vectorFromSpeedBearing, sectorExportText } from '../src/play-session.js?v=v0.378.0';
-import { createTravellerInvite, generateInviteCode } from '../src/character-record.js?v=v0.378.0';
-import { importCampaignHome } from '../src/campaign-home.js?v=v0.378.0';
-import { createPlayCloud } from './play-cloud.js?v=v0.378.0';
-import { FAR_MERIDIAN_SUBSECTOR } from '../world/far-meridian-subsector.js?v=v0.378.0';
-import { MERIDIAN_REACH_SECTOR } from '../world/meridian-reach-sector.js?v=v0.378.0';
+import { copyDiagnostics } from './diagnostics.js?v=v0.378.1';
+import { ask, askText, askForm, tell } from './dialogs.js?v=v0.378.1';
+import { installPanelResize } from './panel-resize.js?v=v0.378.1';
+import { h, renderAnimalEncounter, renderMastChips, renderNow, renderScene, renderDrawer, renderTalkLog, renderRowMenu, renderFighterMenu, renderSideTabs, sheetRows, chatExportText, renderGearDrop } from './play-views.js?v=v0.378.1';
+import { renderSheets, forgetSheetPosition } from './sheets.js?v=v0.378.1';
+import { SAMPLE_SITUATIONS, SAMPLE_ORDER, SAMPLE_REFEREE } from './play-sample.js?v=v0.378.1';
+import { createDocumentRegistry } from '../src/document-registry.js?v=v0.378.1';
+import { createPlaySession, formatCampaignDate, vectorFromSpeedBearing, sectorExportText } from '../src/play-session.js?v=v0.378.1';
+import { createTravellerInvite, generateInviteCode } from '../src/character-record.js?v=v0.378.1';
+import { importCampaignHome } from '../src/campaign-home.js?v=v0.378.1';
+import { createPlayCloud } from './play-cloud.js?v=v0.378.1';
+import { FAR_MERIDIAN_SUBSECTOR } from '../world/far-meridian-subsector.js?v=v0.378.1';
+import { MERIDIAN_REACH_SECTOR } from '../world/meridian-reach-sector.js?v=v0.378.1';
 // v0.316.2: whether a button is being held down (see render()).
 const press = { held: false, owed: false };
 
@@ -32,6 +33,7 @@ const CLIENT_VERSION = new URL(import.meta.url).searchParams.get('v') ?? '';
 queueMicrotask(() => { const node = document.getElementById('mast-version'); if (node) node.textContent = CLIENT_VERSION; });
 const shell = $('shell');
 
+const registryStorage=await browserRegistry();
 const params = new URLSearchParams(location.search);
 
 // Which campaign, if any. ?show= asks for a sample screen. Otherwise the page
@@ -40,7 +42,7 @@ const params = new URLSearchParams(location.search);
 function openCampaign(wanted = null) {
   if (params.has('show')) return { mode: 'sample' };
   try {
-    const registry = createDocumentRegistry({ storage: window.localStorage });
+    const registry = createDocumentRegistry({ storage: registryStorage });
     const id = wanted || params.get('campaign') || registry.getActiveCampaignId();
     if (!id) return { mode: 'empty', reason: 'No campaign has been opened in this browser yet.' };
     if (!registry.get(id)) return { mode: 'empty', reason: 'That campaign is not in this browser yet.', wantedId: id };
@@ -314,8 +316,9 @@ async function openFromCloud(campaignId) {
   try {
     const remote = await cloud.load(campaignId);
     if (!remote) throw new Error('that campaign has no cloud copy to open');
-    const registry = createDocumentRegistry({ storage: window.localStorage });
+    const registry = createDocumentRegistry({ storage: registryStorage });
     const { campaign } = registry.putBundle(importCampaignHome(remote).bundle);
+    await registryStorage.flush();
     registry.setActiveCampaignId(campaign.identity.id);
     source = openCampaign(campaign.identity.id);
     render();
@@ -1349,8 +1352,8 @@ document.addEventListener('keydown', (event) => {
 });
 
 // index.html autosaves into the same registry from another tab; follow it.
-window.addEventListener('storage', (event) => {
-  if (source.mode !== 'live' || (event.key && event.key !== DOCUMENT_REGISTRY_STORAGE_KEY)) return;
+registryStorage?.subscribe(() => {
+  if (source.mode !== 'live') return;
   source.session.reload();
   render();
 });
