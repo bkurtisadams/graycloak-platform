@@ -168,7 +168,7 @@ function levelFeatures(c,k,n){
   };
   try{
     const a=slots(n),b=slots(n+1);
-    if(a)now.push(a);
+    // Current capacity is shown once in the spell slots table.
     if(b&&a!==b)next.push(b);
   }catch{}
   if(k==='thief'&&RULES?.getThiefSkillBase){
@@ -197,27 +197,46 @@ function levelBody(c){
     const name=ESC(cap(k.replace('-', '‑')));
     const training=limit?(n>r.cap?'Above limit':'At limit'):r.ready>n?'Ready':goal?(1500*n).toLocaleString()+' gp':'—';
     return `<details class="adv-class">
-      <summary class="adv-grid"><strong>${name}</strong><span>${n}</span>
+      <summary class="adv-grid"><strong>${name}</strong><span class="adv-lvl">${n}</span>
       <span class="adv-xp">${r.xp.toLocaleString()}${goal&&!limit?' / '+goal.toLocaleString():''}
       <span class="adv-line"><i style="width:${pct}%"></i></span></span>
-      <span title="${ESC(r.prime||'')}">${r.bonus?'+10%':'—'}</span>
-      <span>${r.cap??'None'}</span><span class="${r.ready>n?'adv-ready':''}">${training}</span></summary>
-      <div class="adv-info"><b>Current</b><span>${ESC(now)}</span>
+      <span class="adv-cost ${r.ready>n&&!limit?'adv-ready':''}">${training}</span></summary>
+      <div class="adv-info"><b>XP bonus</b><span>${r.bonus?'+10%':'None'}${r.prime?' · '+ESC(r.prime):''}</span>
+      <b>Racial limit</b><span>${r.cap??'None'}</span>
+      <b>Current</b><span>${ESC(now)}</span>
       ${limit||!goal?'':`<b>Level ${n+1}</b><span>${ESC(next)}</span>
       <b>Training</b><span>${r.ready>n?(1500*n).toLocaleString()+' gp':Math.max(0,goal-r.xp).toLocaleString()+' XP needed'} · 1d3 weeks · Village or larger</span>`}</div></details>`;
   }).join('');
   const train=ready?'<div class="adv-note">'+(window.ADNDService?ADNDService.training(c):'Return to a settlement to train.')+'</div>':'';
   const rows=L.map((e,i)=>`<tr><td>${ESC(e.label||'—')}</td><td>${ESC(e.roll||'—')}</td><td>${+e.hp||0}</td><td>${ESC(e.when||'')}</td>
     ${gm?`<td><button data-lvedit="${i}" aria-label="Edit ${ESC(e.label||'record')}">Edit</button></td>`:''}</tr>`).join('');
+  const member=c===CUR?null:party().find(m=>m.ch===c);
+  const stats=member?aStat(member):null;
+  const ac=stats?stats.ac:acNow(),shieldless=c.acShieldless==null||c.acShieldless===''?ac:c.acShieldless;
+  const rear=c.acRear==null||c.acRear===''?shieldless:c.acRear;
+  const combat=[['AC',ac],['Shieldless',shieldless],['Rear',rear],['Base THAC0',stats?stats.thac0:classThac0()]];
+  const profs=Array.isArray(c.proficiencies)?c.proficiencies.filter(Boolean):[];
+  const specialty=c.specWeapon&&specLvl(c)?String(c.specWeapon):'';
+  const casters=casterClasses(c).filter(x=>x.slots.some(Boolean));
+  const max= Math.max(0,...casters.map(x=>x.slots.reduce((last,n,i)=>n?i+1:last,0)));
+  const slots=casters.map(x=>`<tr><th scope="row">${ESC(CLS_LABEL[x.cls]||x.cls)}</th>${Array.from({length:max},(_,i)=>'<td>'+(+x.slots[i]||'—')+'</td>').join('')}</tr>`).join('');
   return `<div class="adv">
-    <div class="adv-band">Experience by class${gm?'<button id="lv-edit">Edit XP &amp; HP · GM</button>':''}</div>
-    <div class="adv-scroll"><div class="adv-grid adv-labels"><span>Class</span><span>Level</span><span>Earned / Next</span><span>Bonus</span><span>Limit</span><span>Training</span></div>${cls}</div>${train}
-    <details class="adv-log" ${L.length&&L.length<=3?'open':''}>
-      <summary class="adv-band">Hit points by level <span>${c.hpCurrent==null||c.hpCurrent===''?mx:+c.hpCurrent} / ${mx} HP</span></summary>
+    <div class="adv-block"><div class="adv-band">Experience by class${gm?'<button id="lv-edit">Edit XP &amp; HP · GM</button>':''}</div>
+    <div class="adv-grid adv-labels"><span>Class</span><span>Level</span><span>Earned / Next</span><span>Training</span></div>${cls}${train}</div>
+    <details class="adv-block" open><summary class="adv-band">Combat</summary>
+      <div class="adv-combat">${combat.map(([label,v])=>`<div>${label}<b>${ESC(String(v??'—'))}</b></div>`).join('')}</div>
+      <details class="adv-log" ${L.length&&L.length<=3?'open':''}>
+      <summary>Hit points by level <span>${c.hpCurrent==null||c.hpCurrent===''?mx:+c.hpCurrent} / ${mx} HP</span></summary>
       ${L.length?`<table><thead><tr><th>Level</th><th>Roll</th><th>HP</th><th>When</th>${gm?'<th></th>':''}</tr></thead><tbody>${rows}</tbody></table>`:''}
       ${rest||!L.length?`<div class="adv-note">${rest<0?'Recorded gains exceed maximum HP by '+(-rest)+'.':rest+' HP earned before records began.'}</div>`:''}
       ${gm?'<button id="lv-add">+ Add record</button>':''}
-    </details></div>`;
+    </details></details>
+    <details class="adv-block" open><summary class="adv-band">Weapon proficiencies</summary>
+      <div class="adv-profs">${profs.map(x=>'<span>'+ESC(String(x))+'</span>').join('')||'None recorded'}</div>
+      ${specialty?'<div class="adv-note">'+(c.specDouble&&specDoubleOK(specialty)?'Double specialization':'Specialization')+' · '+ESC(specialty)+'</div>':''}</details>
+    ${max?`<details class="adv-block" open><summary class="adv-band">Spell slots by level</summary>
+      <div class="adv-scroll"><table class="adv-slots"><thead><tr><th>Class</th>${Array.from({length:max},(_,i)=>'<th>'+(i+1)+'</th>').join('')}</tr></thead><tbody>${slots}</tbody></table></div></details>`:''}
+    </div>`;
 }
 function levelBind(c){
   window.ADNDService?.bindTraining(win,c,()=>charWin('level'));

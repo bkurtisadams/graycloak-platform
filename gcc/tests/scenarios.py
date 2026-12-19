@@ -4016,6 +4016,10 @@ async def hench_full_sheet(p):
         await pg.click('[data-member=mel]')
         txt=await pg.inner_text('[data-hench-sheet]')
         assert '25' in txt and '17' in txt and 'Short Bow' in txt,txt
+        await pg.click('[data-cwtab=level]')
+        assert '25 / 36 HP' in await pg.inner_text('.adv-log summary')
+        assert not await pg.locator('.adv-slots').count()
+        assert 'Fighter' in await pg.inner_text('.adv-class')
         await pg.click('[data-cwtab=inv]')
         assert '17' in await pg.inner_text('[data-h-item="0"]')
         await pg.click('[data-h-wear="1"]')
@@ -4856,5 +4860,27 @@ async def memorization_plan(p):
         await pg.evaluate("CUR.canPrepare=true")
         await pg.click('#sp-done')
         assert await pg.evaluate("CUR._spellPlan.length===2&&CUR.spells.length===1")
+        return errs
+    finally:await b.close()
+
+@scenario
+async def details_compact(p):
+    b,pg,errs=await fresh(p,dict(SW,name='Val',cls='Magic-User/Thief',lvl='10/11'))
+    try:
+        pg.set_default_timeout(10000)
+        await pg.evaluate("""()=>{
+          Object.assign(CUR,{race:'elf',alignment:'Chaotic Good',int:18,dex:18,xpTotal:278628,xpTotal2:278628,
+            hpCurrent:48,hpMax:48,proficiencies:['Long Sword','Short Bow','Dagger','Staff']});
+          localStorage.setItem(GM_KEY,'1');charWin('level')
+        }""")
+        assert await pg.locator('.adv-class').count()==2
+        assert await pg.locator('.adv-slots tbody tr').count()==1
+        assert await pg.locator('.adv-profs span').count()==4
+        await pg.locator('.adv-class summary').first.click()
+        assert 'Racial limit' in await pg.locator('.adv-info').first.inner_text()
+        await pg.locator('.adv').evaluate("el=>el.style.width='300px'")
+        assert await pg.locator('.adv').evaluate("el=>el.scrollWidth<=el.clientWidth&&[...el.querySelectorAll('.adv-grid')].every(x=>x.scrollWidth<=x.clientWidth)")
+        await pg.click('.adv-log summary')
+        assert await pg.is_visible('#lv-add')
         return errs
     finally:await b.close()
