@@ -4005,6 +4005,13 @@ async def hench_full_sheet(p):
         await pg.click('[data-h-wear="1"]')
         assert await pg.evaluate("!!lj(retKey(CUR)).members[0].ch.armorWorn")
         await pg.click('[data-cwtab=level]')
+        await pg.click('#wp-open')
+        await pg.select_option('#wp-choice',label='Short Bow')
+        await pg.click('#wp-add')
+        await pg.select_option('[data-wp-rank="0"]','1')
+        await pg.click('#wp-save')
+        assert '3 / 5' in await pg.inner_text('.wp-budget')
+        assert await pg.evaluate("lj(retKey(CUR)).members[0].ch.specWeapon==='Short Bow'&&JSON.stringify(CUR)===pcBefore")
         await pg.click('#lv-edit')
         await pg.fill('#lv-current','25')
         await pg.click('#lv-ok')
@@ -4027,6 +4034,8 @@ async def hench_full_sheet(p):
         txt=await pg.inner_text('[data-hench-sheet]')
         assert '27' in txt and '17' in txt and 'Short Bow' in txt,txt
         await pg.click('[data-cwtab=level]')
+        assert '3 / 5' in await pg.inner_text('.wp-budget')
+        assert 'Short Bow' in await pg.inner_text('.adv-profs')
         assert '27 / 38 HP' in await pg.inner_text('.adv-log summary')
         assert not await pg.locator('.adv-slots').count()
         assert 'Fighter' in await pg.inner_text('.adv-class')
@@ -4937,5 +4946,44 @@ async def class_hp_editor(p):
         await pg.evaluate('CUR.hpCurrent=27')
         await pg.click('#cd-save')
         assert await pg.inner_text('#cd-error') and await pg.evaluate('CUR.hpCurrent===27')
+        return errs
+    finally:await b.close()
+
+@scenario
+async def proficiency_management(p):
+    b,pg,errs=await fresh(p,dict(SW,lvl=1))
+    try:
+        pg.set_default_timeout(8000)
+        await pg.evaluate("()=>{localStorage.removeItem(GM_KEY);charWin('level')}")
+        assert '1 / 4' in await pg.inner_text('.wp-budget')
+        await pg.click('#wp-open')
+        assert not await pg.locator('[data-wp-remove],[data-wp-rank]').count()
+        await pg.select_option('#wp-choice',label='Long Bow')
+        await pg.click('#wp-add')
+        await pg.click('#wp-save')
+        assert await pg.evaluate("allChars().find(c=>c._id===CUR._id).proficiencies.includes('Long Bow')")
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('level')}")
+        await pg.click('#wp-open')
+        await pg.select_option('[data-wp-rank="1"]','1')
+        assert '4 / 4' in await pg.inner_text('#wp-body')
+        assert not await pg.locator('[data-wp-rank="1"] option[value="2"]').count()
+        await pg.select_option('[data-wp-rank="1"]','0')
+        await pg.select_option('[data-wp-rank="0"]','2')
+        await pg.click('#wp-save')
+        assert await pg.evaluate("specOf(CUR,{name:'Long Sword'})===2&&nonProf(CUR,{name:'Dagger'})===-2")
+        await pg.click('#wp-open')
+        await pg.click('[data-wp-remove="0"]')
+        await pg.click('#wp-save')
+        assert await pg.evaluate("!CUR.specWeapon&&!CUR.specDouble&&nonProf(CUR,{name:'Long Sword'})===-2")
+        assert await pg.evaluate("""()=>{
+          const c={characterClass:'Magic-User/Thief',level:'10/11',levelTrained:'10/11',levelReady:'11/14',proficiencies:['Dagger','Dagger']};
+          const x=proficiencyInfo(c);
+          return [x.total,x.used,x.penalty,x.next]
+        }""")==[4,1,-3,['Thief 14']]
+        await pg.evaluate("closeWin()")
+        await scene(pg,{'pc':6,'w':0})
+        await pg.evaluate(HENCH,{'lvl':3})
+        await pg.evaluate("()=>{HN.ch.proficiencies=['Dagger'];FEED.log=[];allyStrike1(HN,F0,{})}")
+        assert any('not proficient' in x for x in await pg.evaluate(LOG))
         return errs
     finally:await b.close()

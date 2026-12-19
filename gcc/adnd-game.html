@@ -247,6 +247,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 .ct-body .trk i{font-variant-emoji:text}
 #world .selrow .go{background:#392c19;color:#ffdb93;border:1px solid #a98751}
 
+.wp-budget{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wp-budget b{color:var(--gold)}
+.wp-budget select{padding:5px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);max-width:100%;font:inherit}
+.wp-budget button{margin-left:auto}
 .adv{container-type:inline-size;color:var(--tx);font-size:15px;line-height:1.35;font-variant-numeric:tabular-nums}
 .adv-block{background:var(--panel);border:1px solid var(--brd2);border-radius:5px;overflow:hidden;margin-bottom:8px}
 .adv-band,.adv-log summary{display:flex;align-items:center;gap:6px;min-height:32px;padding:3px 10px;color:var(--gold);font-weight:bold}
@@ -459,7 +463,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195300" data-host="scene"></script>
+<script src="adnd-session.js?v=195400" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -2398,9 +2402,9 @@ function specRofText(c,D){const base=(D&&D.rof)||1,plain=r=>r<1?'1 every 2 round
 // melee attacks with the specialised weapon, as a sentence for the sheet
 function specRateText(c){const L=specLvl(c);return L>=13?'5 attacks every 2 rounds':L>=7?'2 attacks a round':'3 attacks every 2 rounds';}
 function nonProf(c,w){
-  if(!c||!w||!w.name||!Array.isArray(c.proficiencies)||!c.proficiencies.length||!window.ADNDChargen||/^fists?$/i.test(w.name))return 0;
+  if(!c||!w||!w.name||!Array.isArray(c.proficiencies)||(!c.proficiencies.length&&!c.proficienciesSet&&!c.specWeapon)||!window.ADNDChargen||/^fists?$/i.test(w.name))return 0;
   const k=x=>String(x||'').toLowerCase().trim();
-  if(c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
+  if(specOf(c,w)||c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
   return Math.max(...clsList(c).map(x=>ADNDChargen.getNonProfPenalty(x)));
 }
 function pcToHit(f,w){
@@ -3859,7 +3863,7 @@ function swapBar(on){
 function commitInfo(){
   const w=actorNow();if(!CB||!w||!(CB.phase==='pc'||CB.phase==='hench')||CB.heroicOnly)return null;
   const you=w===ME0,f=CB.target&&fighting(CB.target)?CB.target:null;if(!f)return {label:'Attack',sub:'mark a foe first',off:true};
-  let need=0;try{if(you){const th=pcToHit(f,curWeapon());need=th.need-th.mod;}else{const st=aStat(w),wp=st.ranged||st.melee;need=matrixNeed(st.thac0,foeAC(f))-((st.ranged?st.missAdj:st.hitAdj)+(wp.magic||0)+SPEC_HIT[wp.spec||0]);}}catch(e){}
+  let need=0;try{if(you){const th=pcToHit(f,curWeapon());need=th.need-th.mod;}else{const st=aStat(w),wp=st.ranged||st.melee;need=matrixNeed(st.thac0,foeAC(f))-((st.ranged?st.missAdj:st.hitAdj)+(wp.magic||0)+SPEC_HIT[wp.spec||0]+nonProf(w.ch,wp));}}catch(e){}
   const nd=n=>'needs '+Math.max(1,n),wp=you?curWeapon():null,st=you?null:aStat(w);
   if(you?wp.ranged:!!st.ranged)return {label:'Shoot '+f.name,sub:nd(need)};
   if(you&&wp.hurledOnly)return {label:'Throw at '+f.name,sub:nd(need)};
@@ -4171,6 +4175,7 @@ function allyStrike1(a,f,o){
   const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
   if((!o.ranged||o.hurl)&&st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
+  const np=nonProf(a.ch,w);if(np){mod+=np;mods.push([np,'not proficient']);}
   if(w.spec){mod+=SPEC_HIT[w.spec];mods.push([SPEC_HIT[w.spec],'specialised']);}
   if(o.charge){mod+=2;mods.push([2,'charge']);}
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
@@ -6999,7 +7004,6 @@ function gmWin(tab){
     body=who+'<div class="cat">IDENTITY</div><div class="gm-grid">'+inp('characterName','Name',180)+inp('race','Race',110)+inp('characterClass','Class',120)+inp('alignment','Alignment',140)+inp('level','Level',60)+inp('xpTotal','Experience',90)+'</div>'+
       '<div class="cat">ABILITIES</div><div class="gm-grid">'+inp('str','STR',46)+inp('strPct','STR %',46)+inp('int','INT',46)+inp('wis','WIS',46)+inp('dex','DEX',46)+inp('con','CON',46)+inp('cha','CHA',46)+'</div>'+
       '<div class="cat">COMBAT</div><div class="gm-grid">'+inp('hpCurrent','HP now',56)+inp('hpMax','HP max',56)+inp('ac','AC',46)+inp('acRear','AC rear',46)+(t.m?'':inp('moveBase','Move',56))+'</div>'+
-      '<div class="cat">WEAPON SPECIALISATION</div><div class="gm-grid">'+inp('specWeapon','Weapon',150)+'<label class="gm-f"><span>Degree</span><select class="gm-in" data-f="specDouble" style="width:110px"><option value="">Single</option><option value="yes"'+(c.specDouble?' selected':'')+'>Double</option></select></label></div>'+
       '<div class="cat">SAVING THROWS</div><div class="gm-grid">'+inp('savePPD','Para/poison',46)+inp('savePP','Petri/poly',46)+inp('saveRSW','Rod/staff/wand',46)+inp('saveBW','Breath',46)+inp('saveSpell','Spells',46)+'</div>'+
       '<div class="note" style="margin:10px 0 0">Saved as typed: changing Dexterity or armour here does not recalculate AC, and setting the level skips training.</div>';
     foot='<div class="win-f"><button class="buy" id="gm-save">Save changes</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>';
@@ -7039,7 +7043,6 @@ function gmWin(tab){
   if(T==='char')W('gm-save').onclick=()=>{
     const NUM=new Set(['xpTotal','str','strPct','int','wis','dex','con','cha','hpCurrent','hpMax','ac','acRear','savePPD','savePP','saveRSW','saveBW','saveSpell']);
     const was=JSON.stringify(c);win.querySelectorAll('[data-f]').forEach(i=>{const f=i.dataset.f,v=i.value.trim();c[f]=NUM.has(f)&&v!==''&&!isNaN(+v)?+v:v;});
-    if(c.specWeapon){const D=window.ADNDEquipment.findWeapon(c.specWeapon);if(D)c.specWeapon=D.name;if(c.specDouble==='yes'||c.specDouble===true)c.specDouble=true;else delete c.specDouble;if(!specLvl(c))toast('Only a fighter, paladin or ranger can specialise.');else if(!D)toast('No such weapon in the lists: '+c.specWeapon);}else{delete c.specWeapon;delete c.specDouble;}
     if(c.level!=null&&c.level!==''){c.level=String(c.level);c.levelTrained=c.level;c.levelReady=c.level;}
     if(+c.hpCurrent>+c.hpMax)c.hpMax=+c.hpCurrent;
     if(t.m){t.m.name=c.characterName||t.m.name;}
@@ -7166,10 +7169,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=192800"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=195300"></script>
+<script src="adnd-charwin.js?v=195400"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=195300"></script>
+<script src="adnd-sheet-runtime.js?v=195400"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>

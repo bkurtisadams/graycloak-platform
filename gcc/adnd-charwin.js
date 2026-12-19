@@ -186,6 +186,92 @@ function levelFeatures(c,k,n){
   }catch{}
   return [now.join(' · ')||CW_CLASS[k]?.[0]||'—',next.join(' · ')||'No new listed ability'];
 }
+// Follow creation's best-class allowance. Only trained levels unlock slots.
+function proficiencyInfo(c){
+  const cg=window.ADNDChargen,E=window.ADNDEquipment,cs=clsList(c),lv=trainedLevels(c);
+  const total=Math.max(0,...cs.map((k,i)=>cg.getProficiencySlots(k,lv[i])));
+  const penalty=Math.max(...cs.map(k=>cg.getNonProfPenalty(k)));
+  const next=cs.flatMap((k,i)=>{
+    const n=cg.WEAPON_PROFICIENCY[k]?.at.find(n=>n>lv[i]&&cg.getProficiencySlots(k,n)>total);
+    return n?[cap(k.replace('-',' '))+' '+n]:[];
+  });
+  const names=[],seen=new Set();
+  for(const n of [...(Array.isArray(c.proficiencies)?c.proficiencies:[]),specLvl(c)&&c.specWeapon]){
+    if(!n||seen.has(wKey(n)))continue;
+    seen.add(wKey(n));names.push(String(n));
+  }
+  const spec=names.find(n=>specOf(c,{name:n}))||'',def=spec&&E.findWeapon(spec);
+  const dbl=!!(spec&&c.specDouble&&specDoubleOK(spec));
+  const cost=spec?(cg.specialisationCost(def,dbl)||2):0;
+  const used=names.length+Math.max(0,cost-1);
+  return {names,total,penalty,used,next,spec,dbl,def,cost};
+}
+function proficiencySummary(c){
+  const {names,total,used,penalty,next,spec,dbl,def,cost}=proficiencyInfo(c);
+  const rate=def?(def.ranged?specRofText(c,def):def.hurled?'':specRateText(c)):'';
+  const special=spec?'<div class="adv-note">'+ESC(spec)+' · '+(dbl?'Double specialization · +3 hit / +3 damage':'Specialization · +1 hit / +2 damage')+' · '+cost+' slots'+(rate?' · '+ESC(rate):'')+'</div>':'';
+  const open=spellHostReady()&&(c===CUR||!henchLocked());
+  return `<div class="adv-note wp-budget"><b>${used} / ${total} slots</b> ${used>total?'<span style="color:var(--foe)">Over by '+(used-total)+'</span>':''}
+    <span>Non-proficient ${sgn0(penalty)} to hit</span>
+    ${open&&(levelGM(c)||used<total)?'<button id="wp-open">'+(levelGM(c)?'Manage · GM':'Learn weapon')+'</button>':''}</div>
+    <div class="adv-profs">${names.map(n=>'<span>'+ESC(n)+'</span>').join('')||'None recorded'}</div>
+    ${special}${next.length?'<div class="adv-note">Next slot · '+ESC(next.join(' or '))+'</div>':''}`;
+}
+function proficiencyEditor(c){
+  const gm=levelGM(c),original=JSON.stringify(c),start=proficiencyInfo(c),E=window.ADNDEquipment;
+  const draft={...c,proficiencies:start.names.slice(),specWeapon:start.spec,specDouble:start.dbl};
+  const allowed=[...Object.values(E.WEAPONS),...Object.values(E.RANGED_WEAPONS)]
+    .filter(d=>clsList(c).some(k=>E.canUseItem(k,d))).map(d=>d.name).sort();
+  const valid=()=>spellHostReady()&&(!gm||levelGM(c))&&JSON.stringify(c)===original&&
+    (c===CUR||(!henchLocked()&&holderById(GEAR.who)?.m.ch===c));
+  winShell('Weapon proficiencies',c.characterName||'', '<div class="adv" id="wp-body"></div><div role="alert" id="wp-error" style="color:var(--foe)"></div>',
+    '<div class="win-f"><button class="buy" id="wp-save">'+(gm?'Save changes':'Learn selected weapons')+'</button><button class="btn" id="wp-cancel">Cancel</button></div>',null,530);
+  const body=$('wp-body'),save=$('wp-save'),error=$('wp-error');
+  $('wp-cancel').onclick=()=>charWin('level');
+  function render(){
+    const {names,total,used,spec,dbl}=proficiencyInfo(draft);
+    const choices=allowed.filter(n=>!names.some(p=>wKey(n)===wKey(p)));
+    const canSpec=gm&&ADNDChargen.canSpecialise(clsList(c));
+    const list=names.map((n,i)=>{
+      const def=E.findWeapon(n),active=n===spec;
+      const select=canSpec&&def&&(active||!spec)&&allowed.includes(def.name);
+      const option=(degree,label)=>'<option value="'+degree+'" '+(degree===(active?(dbl?2:1):0)?'selected':'')+'>'+label+'</option>';
+      return `<div class="wp-budget adv-note"><b>${ESC(n)}</b>
+        ${select?'<select aria-label="Training for '+spAttr(n)+'" data-wp-rank="'+i+'">'+option(0,'Proficient · 1')+option(1,'Specialized · '+ADNDChargen.specialisationCost(def,false))+(specDoubleOK(n)?option(2,'Double · 3'):'')+'</select>':active?'Specialized':''}
+        ${gm||i>=start.names.length?'<button data-wp-remove="'+i+'">Remove</button>':''}</div>`;
+    }).join('');
+    body.innerHTML='<div class="adv-block"><div class="adv-band">'+used+' / '+total+' slots used</div>'+list+
+      (choices.length&&used<total?'<div class="wp-budget adv-note"><select id="wp-choice" aria-label="Weapon">'+choices.map(n=>'<option>'+ESC(n)+'</option>').join('')+'</select><button id="wp-add">Add</button></div>':'')+'</div>'+
+      (gm?'GM corrections only. Specialization is normally chosen at creation.':'Once saved, only the GM can change these choices.');
+    error.textContent=used>total?'Remove '+(used-total)+' excess slot(s) before saving.':'';
+    save.disabled=used>total||(!gm&&names.length===start.names.length);
+    if($('wp-add'))$('wp-add').onclick=()=>{const n=$('wp-choice').value;if(choices.includes(n)){draft.proficiencies.push(n);render()}};
+    body.querySelectorAll('[data-wp-remove]').forEach(b=>b.onclick=()=>{
+      const i=+b.dataset.wpRemove;
+      if(!gm&&i<start.names.length)return;
+      if(names[i]===spec){draft.specWeapon='';draft.specDouble=false}
+      draft.proficiencies.splice(i,1);render();
+    });
+    body.querySelectorAll('[data-wp-rank]').forEach(b=>b.onchange=()=>{
+      const n=names[+b.dataset.wpRank];
+      draft.specWeapon=+b.value?n:'';draft.specDouble=b.value==='2'&&specDoubleOK(n);render();
+    });
+  }
+  save.onclick=()=>{
+    if(!body.isConnected||!valid())return error.textContent='Actor or access changed. Reopen Details.';
+    const info=proficiencyInfo(draft);
+    if(save.disabled||info.used>info.total)return;
+    const changes={proficiencies:info.names,profNumber:info.total,nonProfPenalty:info.penalty,proficienciesSet:true};
+    if(gm)Object.assign(changes,{specWeapon:info.spec,specDouble:info.dbl});
+    const note=ESC(c.characterName||'Character')+' · '+(gm?'weapon proficiencies corrected':'learned '+ESC(info.names.slice(start.names.length).join(', ')));
+    if(c!==CUR){
+      const h=holderById(GEAR.who);h.snapshot=original;
+      if(!saveHenchChange(h,changes,'level'))return error.textContent='Could not save. Reopen this henchman.';
+    }else{Object.assign(c,changes);saveChar(c);hud();charWin('level')}
+    if(gm)gmLog(note);else logl(note);
+  };
+  render();
+}
 function levelBody(c){
   const R=xpRows(c),gm=levelGM(c),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c);
   const cls=R.map((r,index)=>{
@@ -215,8 +301,6 @@ function levelBody(c){
   const ac=stats?stats.ac:acNow(),shieldless=c.acShieldless==null||c.acShieldless===''?ac:c.acShieldless;
   const rear=c.acRear==null||c.acRear===''?shieldless:c.acRear;
   const combat=[['AC',ac],['Shieldless',shieldless],['Rear',rear],['Base THAC0',stats?stats.thac0:classThac0()]];
-  const profs=Array.isArray(c.proficiencies)?c.proficiencies.filter(Boolean):[];
-  const specialty=c.specWeapon&&specLvl(c)?String(c.specWeapon):'';
   const casters=casterClasses(c).filter(x=>x.slots.some(Boolean));
   const max= Math.max(0,...casters.map(x=>x.slots.reduce((last,n,i)=>n?i+1:last,0)));
   const slots=casters.map(x=>`<tr><th scope="row">${ESC(CLS_LABEL[x.cls]||x.cls)}</th>${Array.from({length:max},(_,i)=>'<td>'+(+x.slots[i]||'—')+'</td>').join('')}</tr>`).join('');
@@ -232,8 +316,7 @@ function levelBody(c){
       ${gm?'<button id="lv-add">+ Add record</button>':''}
     </details></details>
     <details class="adv-block" open><summary class="adv-band">Weapon proficiencies</summary>
-      <div class="adv-profs">${profs.map(x=>'<span>'+ESC(String(x))+'</span>').join('')||'None recorded'}</div>
-      ${specialty?'<div class="adv-note">'+(c.specDouble&&specDoubleOK(specialty)?'Double specialization':'Specialization')+' · '+ESC(specialty)+'</div>':''}</details>
+      ${proficiencySummary(c)}</details>
     ${max?`<details class="adv-block" open><summary class="adv-band">Spell slots by level</summary>
       <div class="adv-scroll"><table class="adv-slots"><thead><tr><th>Class</th>${Array.from({length:max},(_,i)=>'<th>'+(i+1)+'</th>').join('')}</tr></thead><tbody>${slots}</tbody></table></div></details>`:''}
     </div>`;
@@ -336,6 +419,7 @@ function classDetails(c,index){
   el('save').onclick=()=>review(true);review(false);
 }
 function levelBind(c){
+  if($('wp-open'))$('wp-open').onclick=()=>proficiencyEditor(c);
   win.querySelectorAll('[data-classhp]').forEach(b=>b.onclick=()=>classDetails(c,+b.dataset.classhp));
   window.ADNDService?.bindTraining(win,c,()=>charWin('level'));
   if(!levelGM(c))return;
@@ -923,12 +1007,7 @@ function sheetBody(c,H=null){
     const name=m&&i!==wi&&!henchLocked()?'<button type="button" class="btn" style="padding:2px 7px" data-h-wield="'+i+'" title="Wield">'+ESC(w.name)+'</button>':ESC(w.name);
     const rng=W.ranged?rangeInc(W.range)+' ft, '+specRofText(c,D):'melee'+(W.thrown&&W.thrown.inc?', or thrown '+W.thrown.inc+' ft':'');
     return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">'+(i===wi?'<span style="color:var(--gold)">●</span> ':'')+name+(W.ranged&&W.ammo?' <span '+CW_SM+'>· '+ammo+' '+(AMMO_WORD[W.ammo]||'shots')+'</span>':'')+(sx?' <span style="color:var(--gold);font-size:12px">'+(sx>1?'doubly ':'')+'specialised</span>':'')+(np?' <span style="color:#e59a7c;font-size:12px">not proficient '+sgn0(np)+'</span>':'')+'</td><td '+td+'><b>'+(th-mod)+'</b></td><td '+td+'>'+plus(W.dmg,dm)+' / '+plus(W.dmgL,dm)+'</td><td '+td+'>'+(D.speedFactor!=null&&!W.ranged?D.speedFactor:'—')+'</td><td '+td+'>'+(W.twoHand?2:1)+'</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">'+rng+'</td></tr>';}).join('');
-  let profLine='';
-  if(Array.isArray(c.proficiencies)&&c.proficiencies.length){let nxt='';try{const P=ADNDChargen.WEAPON_PROFICIENCY[clsList(c)[0]],lv=parseInt(c.level,10)||1,a=(P&&P.at||[]).find(x=>x>lv);if(a)nxt=' Next proficiency at '+cwOrd(a)+' level.';}catch(e){}
-    profLine='<div style="font-size:12px;color:var(--tx3);padding-top:4px">Proficient with '+ESC(c.proficiencies.map(x=>String(x).toLowerCase()).join(', '))+'.'+nxt+'</div>';}
-  if(c.specWeapon&&specLvl(c)){const D=weaponDef({name:c.specWeapon})||{},dbl=c.specDouble&&specDoubleOK(c.specWeapon),ms=D.ranged||D.hurled;
-    profLine+='<div style="font-size:12px;color:var(--tx3);padding-top:4px">'+(dbl?'Doubly specialised':'Specialised')+' in the '+ESC(String(c.specWeapon).toLowerCase())+': '+(dbl?'+3 to hit, +3 damage':'+1 to hit, +2 damage')+(ms?(D.ranged&&/arrow|bolt/.test(D.ammoType||'')?', '+specRofText(c,D):''):', '+specRateText(c))+'.</div>';}
-  const weapons='<div><div class="cat" style="padding-top:2px">WEAPONS</div><table class="cw-t" style="font-size:14px"><thead><tr><th>Weapon</th><th>To hit AC 0</th><th>Damage S-M / L</th><th>Speed</th><th>Hands</th><th style="text-align:right">Range</th></tr></thead><tbody>'+wrows+'</tbody></table>'+profLine+'</div>';
+  const weapons='<div><div class="cat" style="padding-top:2px">WEAPONS</div><table class="cw-t" style="font-size:14px"><thead><tr><th>Weapon</th><th>To hit AC 0</th><th>Damage S-M / L</th><th>Speed</th><th>Hands</th><th style="text-align:right">Range</th></tr></thead><tbody>'+wrows+'</tbody></table>'+'</div>';
   const sv=[['saveRSW','Aimed magic items'],['saveBW','Breath weapons'],['savePPD','Death, paralysis, poison'],['savePP','Petrifaction, polymorph'],['saveSpell','Spells and the rest']];
   const fallback={};
   if(m&&window.ADNDClassData?.getSavingThrows){
