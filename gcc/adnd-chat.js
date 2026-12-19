@@ -1,0 +1,164 @@
+// Shared scene and wilderness feed. Keep the existing HTML strings readable
+// by the journal and older saves. Only new records have an ordering stamp.
+window.GCCChat=(()=>{
+  const stamp=/<!--gcc:(\d+):(\w+)-->$/;
+  const clock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
+  let lastTime=0;
+  const text=h=>h.replace(/<[^>]*>/g,'').trim();
+  function kind(channel,html){
+    if(channel==='local')return /class="nar"/.test(html)?'activity':'talk';
+    return /\b\d*d(?:4|6|8|10|12|20|100)\b|\b(?:initiative|surprise|morale|saving throw|attack roll)\b/i.test(text(html))?'rolls':'activity';
+  }
+  function mark(html,category){
+    lastTime=Math.max(Date.now(),lastTime+1);
+    return html+'<!--gcc:'+lastTime+':'+category+'-->';
+  }
+  function append(id,html,channel='log'){
+    if(!id)return false;
+    try{
+      const key='gcc-feed-'+id,feed=JSON.parse(localStorage.getItem(key)||'{}');
+      feed[channel]=[...(feed[channel]||[]),mark(html,kind(channel,html))].slice(channel==='local'?-60:-200);
+      localStorage.setItem(key,JSON.stringify(feed));
+      return true;
+    }catch{return false}
+  }
+  function rows(feed,party,escape){
+    const out=[];
+    for(const channel of ['local','log']){
+      for(const html of feed[channel]||[]){
+        if(typeof html!=='string')continue;
+        const m=html.match(stamp),body=html.replace(stamp,'');
+        if(channel==='log'&&/^Walked [\d,.]+ ft \([\d.]+ min\)\.$/.test(text(body)))continue;
+        const type=m?.[2]||kind(channel,body);
+        out.push({type,body,at:Number(m?.[1]||0),source:channel==='local'&&type==='talk'?(/^You:?\s/.test(text(body))?'Local':'Nearby'):''});
+      }
+    }
+    for(const x of party?.rows||[]){
+      const talk=x.kind==='chat',message=escape(String(x.text||''));
+      const body=talk?'<b>'+escape(String(x.name||'Someone'))+':</b> '+message:message;
+      out.push({body,type:talk?'talk':kind('log',message),at:Number(x.ts)||0,source:'Party'});
+    }
+    out.sort((a,b)=>a.at-b.at);
+    // Older combats echoed their introduction in both narrative and log.
+    return out.filter((r,i)=>!i||!r.body.includes('class="nar"')||r.body!==out[i-1].body);
+  }
+  function mount({pane,list,filters,form,active,read,party,local,escape,prefs,remember,notice}){
+    const labels={all:'All',talk:'Conversation',rolls:'Rolls',activity:'Activity'};
+    filters.className='feed-filters';
+    filters.innerHTML=Object.entries(labels).map(([k,v])=>'<button type="button" data-filter="'+k+'">'+v+'</button>').join('');
+    list.classList.add('feed-list');
+    list.setAttribute('role','log');list.setAttribute('aria-label','Messages');
+    const jump=document.createElement('button');
+    jump.type='button';jump.className='feed-jump';jump.hidden=true;jump.textContent='New messages ↓';
+    form.before(jump);
+    form.className='feed-compose';
+    form.innerHTML='<select aria-label="Message destination"><option value="local">Local</option><option value="party">Party</option></select><input id="say" maxlength="500" aria-label="Message" autocomplete="off"><button type="submit">Send</button>';
+    const input=form.querySelector('input'),to=form.querySelector('select'),send=form.querySelector('button');
+    let owner,filter,signature,first=true;
+    const recent=new Map(),unread=new Set();
+    const bottom=()=>list.scrollHeight-list.scrollTop-list.clientHeight<28;
+    function latest(){list.scrollTop=list.scrollHeight;jump.hidden=true}
+    jump.onclick=latest;
+    list.onscroll=()=>{if(bottom())jump.hidden=true};
+    function destination(){
+      send.title=to.value==='party'?'Send party message':'Save private note';
+      input.placeholder=to.value==='party'?'Message party…':'Private note…';
+      to.title=to.value==='party'?'Send to party members':'Saved here for this character';
+    }
+    to.onchange=destination;
+    filters.onclick=e=>{
+      const k=e.target.dataset.filter;if(!k||filter===k)return;
+      filter=k;remember({chatFilter:k});first=true;update();
+    };
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const message=input.value.trim(),id=active(),target=to.value;
+      if(!message||send.disabled||!id||id!==owner)return;
+      const group=party();
+      if(target==='party'&&!group)return notice('No party connected. Your draft is still here.');
+      send.disabled=true;
+      try{
+        const ok=target==='party'?await group.send(message):local('<div><b>You:</b> '+escape(message)+'</div>');
+        if(!ok){notice(target==='party'?'Party message not sent.':'Note could not be saved.');return}
+        if(active()!==id)return;
+        if(input.value.trim()===message)input.value='';
+        if(!['all','talk'].includes(filter)){filter='talk';remember({chatFilter:filter});first=true}
+        update();latest();input.focus();
+      }catch{notice('Message not sent. Your draft is still here.')}
+      finally{send.disabled=false}
+    };
+    function update(){
+      const id=active();if(!id)return;
+      const group=party();
+      if(owner!==id){
+        owner=id;input.value='';first=true;recent.clear();unread.clear();
+        const saved=prefs().chatFilter;
+        filter=Object.hasOwn(labels,saved)?saved:'all';
+        to.value=group?'party':'local';destination();
+      }
+      to.options[1].disabled=!group;
+      if(!group&&to.value==='party'&&!input.value){to.value='local';destination()}
+
+      if(pane.hidden||!list.getClientRects().length){if(first)list.replaceChildren();return}
+      const feed=read(),sig=JSON.stringify([filter,feed.local,feed.log,group?.rows]);
+      if(!first&&sig===signature)return;
+      signature=sig;
+      const all=rows(feed,group,escape);
+      for(const type of ['talk','rolls','activity']){
+        const last=all.findLast(r=>r.type===type);
+        const fingerprint=last?last.at+' '+last.body:'';
+        if(filter==='all'||type===filter||!fingerprint)unread.delete(type);
+        else if(recent.has(type)&&recent.get(type)!==fingerprint)unread.add(type);
+        recent.set(type,fingerprint);
+      }
+      for(const b of filters.children){
+        const type=b.dataset.filter;
+        b.setAttribute('aria-pressed',String(type===filter));
+        b.classList.toggle('has-news',unread.has(type));
+        b.setAttribute('aria-label',labels[type]+(unread.has(type)?', new messages':''));
+      }
+      const shown=all.filter(r=>filter==='all'||r.type===filter);
+      const html=shown.map(r=>{
+        const time=r.at&&Number.isFinite(new Date(r.at).getTime())?'<time title="Local time">'+clock.format(r.at)+'</time>':'';
+        const label=r.source||(r.type==='rolls'?'Roll':'');
+        return '<article class="msg feed-'+r.type+'">'+(label?'<header>'+label+time+'</header>':'')+r.body+'</article>';
+      });
+      if(!html.length)html.push('<p class="feed-empty">No '+(filter==='all'?'messages':labels[filter].toLowerCase())+' yet.</p>');
+      const follow=first||bottom(),old=list.scrollTop;
+      const anchor=!follow&&[...list.children].find(el=>el.getBoundingClientRect().bottom>list.getBoundingClientRect().top);
+      const top=anchor&&anchor.getBoundingClientRect().top;
+      const previous=list.lastElementChild;
+      // Retain existing DOM for open roll details and the scroll anchor.
+      const keep=new Map();
+      for(const el of list.children){
+        const key=el.feedHTML;
+        if(!keep.has(key))keep.set(key,[]);
+        keep.get(key).push(el);
+      }
+      const nodes=html.map(h=>{
+        const existing=keep.get(h)?.shift();if(existing)return existing;
+        const t=document.createElement('template');t.innerHTML=h;
+        const node=t.content.firstElementChild;node.feedHTML=h;
+        for(const detail of node.querySelectorAll('span.sys')){
+          if(!/\b\d*d\d+\b/i.test(detail.textContent)||!detail.previousSibling)continue;
+          const fold=document.createElement('details');
+          fold.innerHTML='<summary>Roll details</summary>';detail.replaceWith(fold);fold.append(detail);
+        }
+        return node;
+      });
+      const prefix=nodes.length>=list.children.length&&[...list.children].every((n,i)=>n===nodes[i]);
+      if(!first&&prefix&&nodes.length===list.children.length)return;
+      if(prefix)list.append(...nodes.slice(list.children.length));
+      else list.replaceChildren(...nodes);
+      if(follow)latest();
+      else{
+        if(anchor?.isConnected)list.scrollTop+=anchor.getBoundingClientRect().top-top;
+        else list.scrollTop=old;
+        if(previous!==list.lastElementChild)jump.hidden=false;
+      }
+      first=false;
+    }
+    return update;
+  }
+  return {mark,kind,append,mount};
+})();

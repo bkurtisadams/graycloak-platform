@@ -83,3 +83,32 @@ body #travel-panel.gcc-layout{right:0;bottom:0;height:auto!important;border-radi
 .dock-grip{position:absolute;left:0;top:0;bottom:0;width:7px;cursor:ew-resize;touch-action:none;z-index:4}
 .dock-grip:is(:hover,:focus,:active){background:#d5a64899}
 #travel-dock nav button:is(:focus-visible,:hover){color:#ffe9ba;background:#48341c}
+
+/* Shared scene, map and detached chat */
+.gcc-pane[data-pane=chat] .feed-filters{display:flex;flex:none;background:#19130e;border-bottom:1px solid #59452d}
+.gcc-pane[data-pane=chat] .feed-filters button{font:600 12px/1.3 system-ui;flex:auto;padding:9px 2px;color:#c9b99f}
+.gcc-pane[data-pane=chat] .feed-filters [aria-pressed=true]{background:#3b2b18;color:#ffdc93;box-shadow:inset 0 -2px #dca950}
+.gcc-pane[data-pane=chat] .feed-list{display:block;flex:1;min-height:0;overflow:auto;overflow-anchor:none;padding:0 11px;line-height:1.45;overflow-wrap:anywhere}
+.gcc-pane .feed-list .msg{margin:0;padding:8px 0;border-bottom:1px solid #ffffff12}
+.gcc-pane .feed-list .msg header{display:flex;justify-content:space-between;font:600 11px/1.4 system-ui;color:#dab578;letter-spacing:.04em;margin-bottom:3px}
+.gcc-pane .feed-list time{color:#b6a890;font-weight:400;letter-spacing:normal}
+.gcc-pane .feed-list .feed-talk{color:#faebce}
+.gcc-pane .feed-list .feed-talk b{color:#f6cc83}
+.gcc-pane .feed-list .feed-activity,.gcc-pane .feed-list .feed-empty{color:#cdbda7}
+.gcc-pane .feed-list .feed-rolls{padding:8px 9px;margin:6px 0;background:#322719;border-left:2px solid #d2a355;border-radius:3px}
+.gcc-pane .feed-list .feed-rolls .card{padding:0;background:none;border:none}
+.gcc-pane .feed-list .hit{color:#a5d995}
+.gcc-pane .feed-list .miss,.gcc-pane .feed-list .foe{color:#f79d87}
+.gcc-pane .feed-list .d,.gcc-pane .feed-list details{font-size:13px;color:#d0bea3}
+.gcc-pane .feed-list summary{cursor:pointer;color:#ebbe78}
+.gcc-pane[data-pane=chat] .feed-jump{background:#564122;color:#ffdc93;font-weight:bold;font-size:12px}
+.gcc-pane[data-pane=chat] .feed-compose{display:flex;gap:5px;align-items:center;flex:none;margin:0;padding:7px;font:13px system-ui}
+.gcc-pane .feed-compose select{background:#33271a;border:1px solid #715633;border-radius:4px;color:#f5d18d;padding:6px 3px;font:inherit}
+.gcc-pane .feed-compose input{min-width:0;width:0;flex:1;font:inherit}
+.gcc-pane .feed-compose button{padding:6px;color:#f5d18d}
+
+.gcc-pane .feed-filters button.has-news{position:relative}
+.gcc-pane .feed-filters button.has-news::after{content:'';position:absolute;right:3px;top:4px;width:6px;height:6px;border-radius:50%;background:#edbe65}
+.gcc-pane[data-pane=chat] .feed-list .feed-talk b{color:#ffd791}
+.gcc-pane[data-pane=chat] .feed-list .feed-rolls .hit{color:#a6dc93}
+.gcc-pane[data-pane=chat] .feed-list .feed-rolls .miss{color:#f49c82}

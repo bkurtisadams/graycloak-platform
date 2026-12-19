@@ -372,9 +372,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
     <div class="side">
       <div class="here" id="here"></div>
       <div class="here" id="pty-here" style="display:none"></div>
-      <div class="tabs" id="tabs"><button data-t="local" class="on">Local</button><button data-t="party">Party</button><button data-t="log">Log</button></div>
+      <div id="tabs"></div>
       <div class="feed" id="feed"></div>
-      <div class="say"><label><span style="color:var(--tx3)" id="say-ch">Say</span><input type="text" id="say" placeholder="Speak to those nearby…"></label></div>
+      <form class="say"></form>
     </div>
   </div>
   <div class="abar" id="abar">
@@ -408,6 +408,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
+<script src="adnd-chat.js?v=193300"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
@@ -1613,7 +1614,7 @@ function ptyFollow(){
 function ptyFeed(){
   FEED.party=PTY.log.map(x=>{const d=Number.isFinite(x.abs)?'<span style="color:var(--tx4)">'+ESC(ADNDParty.dayText(x.abs))+'</span> · ':'';
     return x.kind==='chat'?'<div>'+d+'<b style="color:var(--gold)">'+ESC(pFirst(x.name)||'Someone')+':</b> '+ESC(x.text)+'</div>':'<div class="sys">'+d+ESC(x.text)+'</div>';});
-  if(feedTab==='party')renderFeed();
+  renderFeed();
 }
 const ptyLeader=()=>PTY.party&&PTY.party.leader;
 const ptyAmLeader=()=>!!PTY.party&&ptyLeader()===String(CUR._id);
@@ -1733,14 +1734,23 @@ function hud(){
 }
 
 // ── feed ──
-let feedTab='local';const FEED={local:[],party:[],log:[]};
-function say(tab,html){FEED[tab].push(html);if(FEED[tab].length>200)FEED[tab].shift();if(tab===feedTab)renderFeed();
-  if(CUR)sj('gcc-feed-'+CUR._id,{local:FEED.local.slice(-60),log:FEED.log.slice(-120)});}
-function renderFeed(){const f=$('feed');f.innerHTML=FEED[feedTab].length?FEED[feedTab].join(''):'<div class="sys">'+(feedTab==='party'?(PTY.pid?'Nothing said yet.':'You are not in a party. Press P to form one.'):'Nothing yet.')+'</div>';f.scrollTop=f.scrollHeight;}
-$('tabs').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;feedTab=b.dataset.t;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));$('say-ch').textContent=feedTab==='party'?'Party':'Say';renderFeed();};
-$('say').onkeydown=e=>{if(e.key!=='Enter')return;const v=e.target.value.trim();if(!v)return;e.target.value='';
-  if(feedTab==='party'){if(!PTY.pid){toast('You are not in a party.');return;}ADNDParty.say(PTY.camp,PTY.pid,String(CUR._id),CUR.characterName||'',v,'chat',absMin(getClock(CUR))).catch(e=>{console.warn(e);toast('That did not reach the party.');});return;}
-  say('local','<div><b style="color:var(--gold)">You:</b> '+ESC(v)+'</div>');};
+const FEED={local:[],party:[],log:[]};
+function say(tab,html,type){
+  FEED[tab].push(GCCChat.mark(html,type||GCCChat.kind(tab,html)));
+  if(FEED[tab].length>200)FEED[tab].shift();
+  renderFeed();
+  if(CUR){
+    try{localStorage.setItem('gcc-feed-'+CUR._id,JSON.stringify({local:FEED.local.slice(-60),log:FEED.log.slice(-120)}))}
+    catch{if(type==='talk'){FEED[tab].pop();return false}}
+  }
+  return true;
+}
+let feedQueued=false;
+function renderFeed(){
+  if(feedQueued)return;
+  feedQueued=true;
+  queueMicrotask(()=>{feedQueued=false;window.dispatchEvent(new Event('gcc-chat-refresh'))});
+}
 const nar=t=>say('local','<div class="nar">'+ESC(t)+'</div>');
 const logl=t=>say('log','<div class="sys">'+t+'</div>');
 let toastT;function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>el.style.display='none',2200);}
@@ -1791,7 +1801,7 @@ function finishWalk(squares,then){
   const ft=Math.round(squares*FT),mins=ft/(moveRate()*10)*(SCENES[SC]&&SCENES[SC].settlement&&!CB?1:10);
   savePos();if(squares>0&&+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
-  if(squares){addMinutes(CUR,mins);logl('Walked '+ft+' ft ('+(Math.round(mins*10)/10)+' min).');}
+  if(squares)addMinutes(CUR,mins);
   const b=bldgAt(tok.x,tok.y);
   if(b!==lastBldg){lastBldg=b;const pl=placeAt(tok.x,tok.y);if(pl){nar('You step into the '+pl.name+'. '+pl.greet);if(pl.npc)say('local','<div><b style="color:var(--npc)">'+ESC(pl.npc)+':</b> '+ESC(pl.hello)+'</div>');}else if(b!=null&&S.rooms&&S.rooms.names&&S.rooms.names[b])nar('You enter the '+S.rooms.names[b]+'.');else if(b==null)nar(SC==='hommlet'?'You step back out into the village.':'You step back outside.');}
   hud();draw();if(then)then();
@@ -1883,7 +1893,7 @@ function doorNear(x,y,R){let best=null,bd=R;S.doors.forEach(d=>{if(d.kind==='win
 function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is locked.');logl('Tried a locked door.');return;}doorState[d.id]=!doorState[d.id];sj(doorKey(),doorState);buildSegs();logl((d.kind==='gate'?'Gate ':'Door ')+(doorState[d.id]?'closed':'opened')+'.');draw();}
 document.addEventListener('keydown',e=>{
   if(window.travelSheetMode)return;
-  if(!$('world').classList.contains('on')||e.target.tagName==='INPUT')return;
+  if(!$('world').classList.contains('on')||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
   const k=e.key.toLowerCase();
   if(k==='escape'&&CB&&!CB.aim&&!GUARD_PICK&&!TGT_PICK&&!SCOUT_PICK&&!gmTeleport&&CB.target&&!win.classList.contains('on')&&(CB.phase==='pc'||CB.phase==='hench'||CB.phase==='declare')){if(clearMark())return;}
   if(k==='escape'){if(GUARD_PICK){GUARD_PICK=null;selBar();return;}if(TGT_PICK){TGT_PICK=false;selBar();return;}if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent='Click the ground to walk · click a building or door · right-drag to look around';}closeWin();$('w-menu').classList.remove('on');return;}
@@ -1899,7 +1909,7 @@ document.addEventListener('keydown',e=>{
   else if(k==='h'){follow=true;draw();}
   else if(k==='8'){const b=document.querySelector('[data-act="familiar"]');if(b&&b.style.display!=='none')b.click();}
   else if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('.slot:not([data-act="familiar"])')[+k-1];if(b&&!b.disabled)b.click();}
-  else if(k==='enter'){e.preventDefault();$('say').focus();}
+  else if(k==='enter'&&!e.target.closest('button,summary')){e.preventDefault();window.dispatchEvent(new Event('gcc-chat-focus'));}
 });
 
 // ── actions ──
@@ -2416,7 +2426,6 @@ function startCombat(g,pick){
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
     allies:party().filter(a=>fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
-  feedTab='log';document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t==='log'));
   const intro=resume?'The fight is still on.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
   if(!resume)party().filter(a=>a.quest&&fitToFight(a)&&okPos(a)&&!CB.allies.includes(a)).forEach(a=>sys(ESC(aFirst(a))+' stands back: this is not the job '+(a.sex==='female'?'she':'he')+' was lent for.'));
@@ -6998,7 +7007,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-traps.js?v=abd9ba1d"></script>
 <script src="adnd-sheet-runtime.js?v=192801"></script>
 <script src="adnd-windows.js?v=1900"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=192700">
+<link rel="stylesheet" href="adnd-sidebar.css?v=193300">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
@@ -7009,7 +7018,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=192801"></script>
-<script src="adnd-travel-panel.js?v=193100"></script>
+<script src="adnd-travel-panel.js?v=193300"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

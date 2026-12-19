@@ -1023,6 +1023,7 @@
 
 <script src="adnd-locations.js"></script>
 <script src="gcc-time.js?v=1902"></script>
+<script src="adnd-chat.js?v=193300"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
@@ -1080,7 +1081,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns')checkTraveller(
 <script src="gcc-weather.js?v=1880"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
-<script src="gcc-camp.js?v=192801"></script>
+<script src="gcc-camp.js?v=193300"></script>
 <script src="gcc-climate.js?v=1904"></script>
 <script src="gcc-wilderness-travel.js?v=192801"></script>
 <style>
@@ -6189,6 +6190,22 @@ function clearActiveJourney(){
   GHTravelBackup.save(true);
 }
 function archiveJourney(j){
+  const sub=j.sub;
+  if(activePcId()&&!sub&&j.destination){
+    const name=GHMapHost.hexName(j.destination.col,j.destination.row);
+    const done=j.status==='arrived';
+    const miles=Math.max(0,(j.route||[]).length-1)*HEX_MILES;
+    GCCChat.append(activePcId(),'<b>'+(done?'Arrived at ':'Journey ended en route to ')+rcEsc(name)+'</b>'+(done&&miles?' · '+miles+' mi':''));
+  }
+  if(activePcId()&&sub){
+    const done=j.status==='arrived';
+    const title=done?(sub.goal?'Halted at ':'Arrived at '):'Journey ended en route to ';
+    const mode=sub.flight?'Flying':sub.riding?'Riding':'On foot';
+    const miles=done?sub.miles:(sub.i||0)*GCCSubhexTravel.SUB_MILES;
+    const elapsed=(done?sub.endAbs:j.cursor)-sub.departure;
+    const detail=[mode,Number.isFinite(miles)?miles+' mi':'',elapsed>0?spanText(elapsed):''].filter(Boolean);
+    GCCChat.append(activePcId(),'<b>'+title+rcEsc(sub.toName||'destination')+'</b><div class="d">'+rcEsc(detail.join(' · '))+'</div>');
+  }
   if(j.sub?.flight){
     try{GHSave.setItem(journeyKey('gh-flying-time'),JSON.stringify(GHFlight.usage(j.sub,j.cursor??j.sub.departure)))}catch{showToast('Could not save flight time.')}
   }
@@ -8745,7 +8762,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-travel-tools.js?v=192600"></script>
 <script src="adnd-sheet-runtime.js?v=192801"></script>
 <script src="adnd-windows.js?v=1900"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=192700">
+<link rel="stylesheet" href="adnd-sidebar.css?v=193300">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
@@ -8756,7 +8773,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=192801"></script>
-<script src="adnd-travel-panel.js?v=193100"></script>
+<script src="adnd-travel-panel.js?v=193300"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
 <script src="gcc-weather-ui.js?v=1905"></script>
 </body>

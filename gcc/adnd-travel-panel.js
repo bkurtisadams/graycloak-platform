@@ -70,16 +70,26 @@
     chat.querySelector('main').remove();
     chat.append(byId('tabs'),byId('feed'),dock.querySelector('.say'));
   }else{
-    chat.insertAdjacentHTML('beforeend','<form><input aria-label="Message" maxlength="500"><button>Send</button></form>');
-    const form=chat.querySelector('form'),input=form.querySelector('input');
-    form.onsubmit=async e=>{
-      e.preventDefault();const text=input.value.trim();if(!text)return;
-      const party=host.chat();
-      if(party){if(!await party.send(text))return}
-      else{const f=feed();f.local=[...(f.local||[]),'<b>You</b> '+ESC(text)].slice(-60);sj('gcc-feed-'+active(),f)}
-      input.value='';render();
-    };
+    chat.querySelector('main').before(document.createElement('div'));
+    chat.append(document.createElement('form'));
   }
+  function chatParty(){
+    if(map)return host.chat();
+    if(!PTY.pid)return null;
+    return {rows:PTY.log,send:async message=>{
+      await ADNDParty.say(PTY.camp,PTY.pid,String(CUR._id),CUR.characterName||'',message,'chat',absMin(getClock(CUR)));
+      return true;
+    }};
+  }
+  const chatList=map?body('chat'):byId('feed');
+  const updateChat=GCCChat.mount({
+    pane:chat,list:chatList,filters:chatList.previousElementSibling,form:chat.querySelector('form'),
+    active,read:map?feed:()=>FEED,party:chatParty,escape:ESC,prefs,remember,
+    local:html=>map?GCCChat.append(active(),html,'local'):say('local',html,'talk'),
+    notice:map?showToast:toast
+  });
+  window.addEventListener('gcc-chat-refresh',updateChat);
+  window.addEventListener('gcc-chat-focus',()=>{select('chat');byId('say')?.focus()});
   const floating=id=>frames.get('sidebar-'+id);
   let page='chat',owner='',selected='',combat=false;
   function select(id){
@@ -90,7 +100,7 @@
     for(const b of nav.querySelectorAll('[data-page]'))b.classList.toggle('on',b.dataset.page===id);
     if(!map&&id==='combat'&&byId('ct-switch')&&byId('here').classList.contains('popped'))byId('ct-switch').click();
     render();
-    if(!map&&id==='chat')byId('feed').scrollTop=byId('feed').scrollHeight;
+
   }
   function toggle(id){
     const p=panes.get(id),b=p.querySelector('[data-float]');
@@ -198,7 +208,8 @@
   function render(){
     if(!active()||(!map&&!byId('world').classList.contains('on')))return;
     for(const [id,p] of panes){
-      if(p.hidden||(!map&&id==='chat'))continue;
+      if(p.hidden)continue;
+      if(id==='chat'){updateChat();continue}
       let html='';
       if(id==='monsters'){refreshMonsters();continue}
       if(id==='items'){refreshBook();continue}
@@ -208,11 +219,6 @@
       if(id==='combat'){
         const encounter=map&&state.journey?.pauseReason==='encounter';
         html=encounter?cmd('encounter','Review encounter'):!map&&CB?'<section>Combat log</section>'+FEED.log.slice(-20).reverse().join(''):'<small>No active encounter.</small>';
-      }
-      if(id==='chat'){
-        const party=host.chat();
-        chat.querySelector('input').placeholder=party?'Message your party':'Local note';
-        html='<section>'+(party?'Party chat':'Local notes')+'</section>'+(party?party.rows.map(x=>'<div class="msg"><b>'+ESC(x.name||'')+'</b> '+ESC(x.text)+'</div>').join(''):(feed().local||[]).map(x=>'<div class="msg">'+x+'</div>').join(''))+group('activity','Rolls and events',(feed().log||[]).slice(-30).join(''));
       }
       if(html===last.get(id))continue;
       last.set(id,html);const main=body(id),y=main.scrollTop;
@@ -224,7 +230,7 @@
         const search=main.querySelector('.ad-list input');
         if(typing&&search){search.focus({preventScroll:true});search.setSelectionRange(pos,pos)}
       }
-      main.scrollTop=id==='chat'?main.scrollHeight:y;
+      main.scrollTop=y;
     }
   }
   function groundKey(id){return ADNDWhere.scoped('gcc-travel-loot-'+host.here(),id);}
@@ -265,7 +271,7 @@
       const ids=contexts.map(x=>String(x.c._id));
       if(map){
         if(ids.includes(active()))host.refreshLoad();
-        const f=feed();f.log=[...(f.log||[]),ESC(message)].slice(-200);sj('gcc-feed-'+active(),f);
+        GCCChat.append(active(),ESC(message));
       }else{
         logl(ESC(message));hud();renderWield();
         if(ids.includes(active())&&win.querySelector('[data-cwtab]'))charWin(CW_TAB);
@@ -318,7 +324,7 @@
             if(map&&id===active())host.refreshLoad();
             render();
           },
-          log(t){if(map){const f=feed();f.log=[...(f.log||[]),t].slice(-200);sj('gcc-feed-'+active(),f)}else logl(t)},
+          log(t){if(map)GCCChat.append(active(),t);else logl(t)},
           toast:t=>map?showToast(t):toast(t)
         });
         faces(w,()=>id);

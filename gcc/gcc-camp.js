@@ -62,7 +62,7 @@ window.GHCamp=(()=>{
     const key='gcc-feed-'+activePcId();
     try{
       const feed=JSON.parse(localStorage.getItem(key)||'{}');
-      feed.log=[...(feed.log||[]),'<div>'+rcEsc(text)+'</div>'].slice(-200);
+      feed.log=[...(feed.log||[]),GCCChat.mark('<div>'+rcEsc(text)+'</div>','activity')].slice(-200);
       localStorage.setItem(key,JSON.stringify(feed));
     }catch{}
   }
