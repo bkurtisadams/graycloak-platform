@@ -208,5 +208,13 @@ window.GCCLocalPilot=(()=>{
   for(const event of ['gcc-gear-change','gcc-mount-change','gcc-hench-change']){
     window.addEventListener(event,()=>{if(trip?.phase==='local')trip.api.refresh()});
   }
-  return {open,connect,enabled,resume:()=>open(null,null,true),get moving(){return !!trip?.api?.moving()},get active(){return !!trip},get outside(){return !!trip?.api}};
+  // Resolve the current renderer on demand. A sheet can outlive many maps.
+  function travel(){
+    const t=trip;
+    if(!t?.api)return null;
+    const current=()=>t.phase==='local'&&permitted(t);
+    return {pc:t.id,pace:()=>current()?t.api.pace():null,
+      choose:(...args)=>current()&&!t.api.moving()&&t.api.choose(...args)};
+  }
+  return {open,connect,enabled,travel,resume:()=>open(null,null,true),get moving(){return !!trip?.api?.moving()},get active(){return !!trip},get outside(){return !!trip?.api}};
 })();

@@ -50,8 +50,10 @@ function companyTab(c,who,tab){
 }
 function rideLock(c,H){
   if(H&&!ADNDRiding.available(H.m))return 'This companion is unavailable.';
+  if(window.GCCLocalPilot?.moving)return 'Finish or stop the journey before changing mounts.';
   if(CB||window.GCCSidebar?.gearLocked?.())return 'Finish combat before changing mounts.';
-  if(window.GHTravel&&String(c._id)!==ADNDWhere.pc)return 'Open the map as this character to change mounts.';
+  const travel=window.GCCLocalPilot?.travel();
+  if((travel||window.GHTravel)&&String(c._id)!==(travel?.pc??ADNDWhere.pc))return 'Open the map as this character to change mounts.';
   return '';
 }
 function setTravelRide(c,H,id,tab){
@@ -59,7 +61,8 @@ function setTravelRide(c,H,id,tab){
   if(locked)return toast(locked);
   const fresh=H?loadInfo(holdW(member),H.m.ch):loadInfo();
   if(id&&!ADNDRiding.mounts(H?c:{...c,_load:fresh.w},RET,member,fresh.w).some(m=>m.id===id&&!m.taken&&m.move))return toast('Mount unavailable. Reopen Move.');
-  if(window.GHTravel){if(!window.GHTravel.choose(id,member,fresh.w))return;}
+  const map=window.GCCLocalPilot?.travel()||window.GHTravel;
+  if(map){if(!map.choose(id,member,fresh.w))return;}
   else{
     if(!ADNDRiding.write(c._id,id,member)){toast('Could not save travel mount.');return;}
     window.dispatchEvent(new Event('gcc-ride'));
@@ -683,11 +686,11 @@ function bindRide(c,H){
     btn.setAttribute('aria-expanded',String(!panel.hidden));
     if(panel.hidden)return;
     const L=H?loadInfo(holdW(member),H.m.ch):loadInfo(),choices=ADNDRiding.mounts(H?c:{...c,_load:L.w},RET,member,L.w);
-    const selected=ADNDRiding.read(c._id,member),map=window.GHTravel;
+    const selected=ADNDRiding.read(c._id,member),map=window.GCCLocalPilot?.travel()||window.GHTravel;
     const locked=rideLock(c,H);
     const option=(id,name,detail,disabled)=>'<button type="button" class="btn" style="width:100%;text-align:left;margin-top:4px;white-space:normal" data-travel-choice="'+ESC(id)+'" aria-pressed="'+(selected===id)+'" '+(disabled||locked?'disabled':'')+'>'+(selected===id?'✓ ':'')+ESC(name)+'<small style="display:block">'+ESC(detail)+'</small></button>';
     const match=choices.find(m=>m.id===selected),personal=match?match.move:L.move;
-    const group=map&&String(c._id)===ADNDWhere.pc?map.pace():null;
+    const group=map&&String(c._id)===(map.pc??ADNDWhere.pc)?map.pace():null;
     const limit=group&&group.move<personal?' · limited by '+ESC(group.who.join(', ')):'';
     panel.innerHTML=movementDetails(H?H.m.ch:c,L)+(group?'<p>Party travel · '+group.move+'″'+limit+'</p>':'')+'<b>Wilderness travel</b> · '+(locked||'Ground speed only. Combat uses your foot speed.')+
       option('','On foot · '+L.move+'″',lbText(L.w,'0')+' lb carried',false)+choices.map(m=>option(m.id,m.name+' · '+(m.move?m.move+'″':'Overloaded')+' · '+(Math.round(m.total*10)/10)+' / '+m.limit+' lb',

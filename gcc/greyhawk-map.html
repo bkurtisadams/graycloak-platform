@@ -1064,7 +1064,7 @@ if(window.GCCMapOwner){
 </style>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=194700" data-host="world"></script>
+<script src="adnd-session.js?v=194800" data-host="world"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -8618,7 +8618,12 @@ function init(){
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
           if((!owner.resuming&&!place(owner.source))||!img.naturalWidth)return owner.fail();
           owner.ready({here:()=>place(owner.source),place,moving:journeyBusy,
-            refresh:()=>GHTravel.refreshLoad(),activate(){
+            pace:()=>GHTravel.pace(),
+            choose(...args){
+              if(!GHTravel.choose(...args))return false;
+              renderTravelPrompt();return true;
+            },
+            refresh(){GHTravel.refreshLoad();renderTravelPrompt()},activate(){
             window.addEventListener('gcc-ride',owner.changed);
             scaleRestored=true;GHTravelBackup.start();updatePartyMarker();refreshPartyTag();renderTrek();applyRoadResult();
           }});
@@ -8995,7 +9000,7 @@ else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=192600"></script>
-<script src="adnd-sheet-runtime.js?v=192801"></script>
+<script src="adnd-sheet-runtime.js?v=194800"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>
@@ -9008,7 +9013,7 @@ else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194700"></script>
+<script src="adnd-travel-panel.js?v=194800"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');
