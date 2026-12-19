@@ -28,6 +28,7 @@
   if(map)nav.insertAdjacentHTML('beforeend','<button id="fold" aria-label="Collapse sidebar">−</button>');
   const chat=panes.get('chat'),body=id=>panes.get(id).querySelector('main');
   const canGive=()=>map?runtime.canGive():isGM()&&(!ADNDWhere.camp()||campGm());
+  GCCCreatures.init({canGive,esc:ESC,saved:()=>select('actors')});
   const refreshMonsters=GCCMonsterBook.mount(body('monsters'),{map,canGive,esc:ESC,active});
   const refreshBook=GCCCompendium.mount(body('items'),{active,canGive,bags:runtime.BAGS,esc:ESC});
   if(!map){
@@ -87,7 +88,7 @@
         .find(x=>String(x.id)===String(campaign))?.characters||[]):[];
       const parties=pcs.map(pc=>({pc,ret:JSON.parse(localStorage.getItem(retKey(pc))||'{}')}));
       const account=typeof GCCAuth!=='undefined'?GCCAuth.getUser?.()?.uid:null;
-      const index=GCCActors.migrate({campaign,parties,roster,ride:ADNDRiding.read},localStorage,account);
+      const index=GCCActors.migrate({campaign,parties,creatures:GCCCreatures.list(),roster,ride:ADNDRiding.read},localStorage,account);
       const issue=index.error?.message||index.data.warnings.join(', ');
       if(issue&&issue!==actorWarning)console.warn('Actor migration',issue);
       actorWarning=issue;
@@ -117,6 +118,10 @@
       row(index,c._id,c.characterName,(mine?(map?'Travelling · ':'Active · '):'')+(index?.get(index.lookup(c._id))?.actor.type==='npc'?'NPC · ':'PC · ')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
       for(const m of ret.members||[])if(!m.campaignId||String(m.campaignId)===String(ADNDWhere.camp()))row(index,c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
       for(const m of ret.mounts||[])row(index,c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
+    }
+    for(const a of index?.data.actors||[])if(a.source==='independent'){
+      const m=index.get(a.id).record;
+      row(index,'',m.name,(ADNDBestiary.get(m.bookId)?.name||'Creature')+' · '+m.hp+'/'+m.hpMax+' HP · Independent',m.id);
     }
     const others=map?window.GHPartyHUD?.companions?.()||[]:(PTY.party?.roster||[]).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
     let rows='',shared='';
@@ -317,6 +322,11 @@
     const id=b.dataset.actorId;
     const target=id?actorIndex()?.get(id)?.actor:b.dataset;
     if(!target||target.source==='familiar'){render();return}
+    if(target.source==='independent'){
+      const m=GCCCreatures.list().find(x=>x.id===target.member);
+      if(m)GCCCreatures.show(m.bookId,m);
+      return;
+    }
     const pc=id?target.pc:target.owner;
     selected=pc+'/'+target.member;remember({selected});
     open(pc,target.member,false,tab||'sheet');render();
@@ -332,6 +342,7 @@
     p.addEventListener('contextmenu',e=>{
       const b=e.target.closest('[data-owner]');if(!b)return;
       e.preventDefault();
+      if(!b.dataset.owner)return choose(b);
       menu.innerHTML='<button data-tab="sheet">Open sheet</button><button data-tab="inv">Manage gear</button><button data-tab="level">Details</button>';
       menu.hidden=false;menu.style.left=Math.min(innerWidth-menu.offsetWidth,e.clientX)+'px';menu.style.top=Math.min(innerHeight-menu.offsetHeight,e.clientY)+'px';
       menu.onclick=ev=>{if(ev.target.dataset.tab)choose(b,ev.target.dataset.tab);menu.hidden=true};
@@ -342,7 +353,7 @@
     p.addEventListener('click',e=>{
       const b=e.target.closest('button');if(!b)return;
       if(b.hasAttribute('data-float'))return toggle(id);
-      if(b.dataset.owner)return choose(b);
+      if(b.hasAttribute('data-owner'))return choose(b);
       if(b.dataset.inspect)return GHPartyHUD.inspect(b.dataset.inspect);
       if(b.hasAttribute('data-pile'))return open(active(),'',true);
       if(b.hasAttribute('data-ride')){host.choose(b.dataset.ride);render();return}

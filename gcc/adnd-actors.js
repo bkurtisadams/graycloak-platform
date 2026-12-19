@@ -11,7 +11,7 @@
   }
   const uid=(kind,id)=>kind+':'+encodeURIComponent(required(id));
   const address=(pc,member)=>JSON.stringify([text(pc),text(member)]);
-  function build({campaign,parties,roster=[],ride,previous}){
+  function build({campaign,parties,creatures=[],roster=[],ride,previous}){
     const actors=[],relations=[],warnings=[],bindings=new Map(),addresses=new Map();
     const prior=new Map((previous?.actors||[]).map(a=>[a.id,a.type]));
     const rows=new Map();
@@ -81,6 +81,9 @@
         occupied.add(mount);
         link('rides',rider,mount);
       }
+    }
+    for(const m of creatures){
+      add(uid('creature',m.id),'creature','',required(m.id),'independent',m,m);
     }
     const data={version,campaign:campaign||null,actors,relations,warnings};
     return {data,lookup:(pc,member='')=>addresses.get(address(pc,member)),get:id=>bindings.get(id),

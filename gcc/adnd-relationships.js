@@ -260,6 +260,8 @@ window.ADNDRelationships=(()=>{
     const b=batch(),key=ret(c._id),saved=b.read(key,{members:[],mounts:[]});
     saved.mounts??=[];
     const snapshot=JSON.stringify(RET.mounts||[]);
+    const poolKey=GCCCreatures.key(),pool=GCCCreatures.allowed()&&mode!=='new'?b.read(poolKey,[]):[];
+    const profile=m=>m.bookId||MOUNT_BEAST[m.type];
     const d=document.createElement('dialog');
     d.dataset.mountEditor=mode;
     d.style.cssText='width:min(360px,82vw);background:#281f16;color:#ebdec5;border:1px solid #ad8851;border-radius:8px;padding:18px;font:16px/1.4 Georgia';
@@ -274,9 +276,17 @@ window.ADNDRelationships=(()=>{
       for(const type of Object.keys(MOUNT_BEAST))if(mountDef(type))select.add(new Option(mountDef(type).name,type));
     }else if(transfer){
       for(const [id,name] of ownerChoices(c,RET))if(id!==owner)select.add(new Option(name,id));
+      if(profile(target.m)&&GCCCreatures.allowed())select.add(new Option('Independent creature · unassign','@independent'));
     }else{
+      for(const m of pool)if(m.type&&MOUNT_BEAST[m.type]===m.bookId)
+        select.add(new Option(m.name+' · Independent · '+m.hp+'/'+m.hpMax+' HP','@pool:'+m.id));
       for(const [i,m] of (RET.mounts||[]).entries())if(!rows.some(h=>h.m===m))
         select.add(new Option('#'+(i+1)+' '+m.name+' · '+ADNDRiding.owner(c,RET,m)+' · '+m.hp+'/'+m.hpMax+' HP',m.id));
+    }
+    if(!create){
+      select.onchange=()=>q('small').textContent=select.value==='@independent'?'Dismount and unload first. The creature will remain in Actors.':
+        select.value.startsWith('@pool:')?'This creature will join the company with its current HP and notes.':'Only ownership changes. Rider and cargo stay with the mount.';
+      select.onchange();
     }
     if(!select.length){
       select.parentElement.hidden=true;
@@ -288,15 +298,23 @@ window.ADNDRelationships=(()=>{
     d.onclose=()=>d.remove();
     d.onsubmit=e=>{
       e.preventDefault();
+      let closeActor='',released='';
       try{
         check(!henchLocked(),'Finish combat or travel before editing mounts.');
         guard();b.verify();
         const to=transfer?select.value:owner;
-        check(ownerChoices(c,saved).some(([id])=>id===to),'Owner unavailable. Reopen the sheet.');
+        const releasing=transfer&&to==='@independent',joining=mode==='assign'&&select.value.startsWith('@pool:');
+        if(releasing||joining)check(GCCCreatures.allowed()&&poolKey===GCCCreatures.key(),'GM access or campaign changed.');
+        check(releasing||ownerChoices(c,saved).some(([id])=>id===to),'Owner unavailable. Reopen the sheet.');
         const mounts=RET.mounts||[];
         check(JSON.stringify(saved.mounts)===snapshot&&JSON.stringify(mounts)===snapshot,'Mounts changed. Reload to see the latest company.');
         let m;
-        if(create){
+        if(joining){
+          const id=select.value.slice(6);
+          m=pool.find(x=>x.id===id);
+          check(m&&m.type&&MOUNT_BEAST[m.type]===m.bookId&&!mounts.some(x=>x.id===id),'Creature unavailable.');
+          closeActor=id;
+        }else if(create){
           check(canCreate()&&Object.hasOwn(MOUNT_BEAST,select.value),'GM access and a valid mount type are required.');
           m=newMount(select.value);
           check(m&&!mounts.some(x=>x.id===m.id),'Could not create a unique mount.');
@@ -307,11 +325,29 @@ window.ADNDRelationships=(()=>{
           check(matches.length===1,'Mount unavailable or duplicate ID.');
           m=matches[0];
         }
-        const next={...m,ownerId:to};
-        const list=create?[...mounts,next]:mounts.map(x=>x===m?next:x);
-        b.put(key,{...saved,mounts:list});b.commit();
-        if(create)(RET.mounts??=[]).push(next);else m.ownerId=to;
+        // A retry after a failed commit must not retain writes for an earlier selection.
+        const write=batch();
+        b.verify();
+        if(releasing){
+          check(profile(m)&&!pool.some(x=>x.id===m.id),'Creature already exists.');
+          check(!['',...(saved.members||[]).map(x=>String(x.id))].some(id=>ADNDRiding.read(c._id,id)===m.id),'Dismount first.');
+          const pc=b.read(chars,[]).find(x=>idOf(x)===String(c._id));
+          const loaded=x=>x?.items?.some(i=>i.away?.hold===m.id)||x?.actorInventories?.actors?.some(a=>a.id===m.id&&a.items?.length);
+          check(pc&&!loaded(c)&&!loaded(pc),'Unload all cargo before removing this mount.');
+          const {ownerId,...free}=m;free.bookId=profile(m);
+          write.put(poolKey,[...pool,free]);
+          write.put(key,{...saved,mounts:mounts.filter(x=>x!==m)});write.commit();
+          mounts.splice(mounts.indexOf(m),1);released=m.id;
+        }else{
+          if(joining)write.put(poolKey,pool.filter(x=>x!==m));
+          const next={...m,ownerId:to};
+          const list=create||joining?[...mounts,next]:mounts.map(x=>x===m?next:x);
+          write.put(key,{...saved,mounts:list});write.commit();
+          if(create||joining)(RET.mounts??=[]).push(next);else m.ownerId=to;
+        }
       }catch(err){q('[role=alert]').textContent=err.message;return}
+      if(closeActor)GCCCreatures.close(closeActor);
+      if(released)ActorWindows.frames.get(c._id+'/'+released)?.close();
       d.close();refresh();
       window.dispatchEvent(new CustomEvent('gcc-mount-change',{detail:{id:String(c._id),source:win}}));
     };
@@ -376,7 +412,7 @@ function companyTab(ctx){
         else if(!riding&&!unavailable&&option&&!option.move)sub+=' · Too heavy with rider';
       }
     }
-    if(ownerChoices(c,RET).some(([id])=>id!==actor))actions+=button('Change owner',edit('transfer',h),locked);
+    if(((m.bookId||ctx.MOUNT_BEAST[m.type])&&GCCCreatures.allowed())||ownerChoices(c,RET).some(([id])=>id!==actor))actions+=button('Change owner',edit('transfer',h),locked);
     html+='<div data-company-row style="display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-bottom:1px solid var(--brd2)">'+
       '<div style="flex:1 1 155px;min-width:0;overflow-wrap:anywhere"><b style="font-size:17px">'+ESC(h.name)+'</b><div style="font-size:14px;color:var(--tx3)">'+ESC(sub)+'</div></div>'+
       info+'<div style="display:flex;gap:5px;flex-wrap:wrap">'+button('Sheet',showSheet('sheet'))+button('Gear',showSheet('inv'))+actions+'</div></div>';

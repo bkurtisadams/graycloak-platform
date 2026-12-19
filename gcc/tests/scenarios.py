@@ -4314,3 +4314,89 @@ async def mount_directory(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def creature_actors(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        pg.set_default_timeout(7000)
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');path=[]}")
+        await pg.click('[data-page=monsters]')
+        await pg.fill('[aria-label="Search monsters"]','hippogriff')
+        await pg.locator('.mb-row').first.click()
+        await pg.click('[data-make-actor]')
+        form=pg.locator('[data-creature-sheet]')
+        await form.locator('[name=label]').fill('Storm')
+        await form.locator('[name=max]').fill('21')
+        await form.locator('[name=hp]').fill('14')
+        await form.locator('textarea').fill('Val’s silver saddle')
+        await form.locator('button').click()
+        assert await pg.evaluate("GCCCreatures.list().length===1"),await form.inner_text()
+        uid=await pg.evaluate("GCCCreatures.list()[0].id")
+        await pg.locator('[data-actor-window^="independent"] .win-x').click()
+        actor=pg.locator('[data-actor-id="creature:'+uid+'"]')
+        await actor.click()
+        assert await form.locator('textarea').input_value()=='Val’s silver saddle'
+        await pg.locator('[data-actor-window^="independent"] .win-x').click()
+        await pg.evaluate("()=>charWin('mounts')")
+        await pg.click('[data-company] button:text-is("Assign mount")')
+        save='[data-mount-editor] button[type=submit]'
+        await pg.click(save)
+        assert await pg.evaluate("""id=>!GCCCreatures.list().length&&RET.mounts[0].id===id&&
+          RET.mounts[0].hp===14&&RET.mounts[0].notes==='Val’s silver saddle'""",uid)
+        assert await actor.count()==1
+        await pg.click('[data-company] button:text-is("Ride")')
+        await pg.click('[data-company] button:text-is("Change owner")')
+        await pg.select_option('[data-mount-editor] select','@independent')
+        await pg.click(save)
+        assert 'Dismount' in await pg.inner_text('[data-mount-editor] [role=alert]')
+        await pg.click('[data-mount-editor] button:text-is("Cancel")')
+        await pg.click('[data-company] button:text-is("Dismount")')
+        await pg.click('[data-company] button:text-is("Change owner")')
+        await pg.select_option('[data-mount-editor] select','@independent')
+        await pg.evaluate("""()=>CUR.items.push({_id:'sack',weight:5,away:{hold:RET.mounts[0].id}})""")
+        await pg.click(save)
+        assert 'Unload' in await pg.inner_text('[data-mount-editor] [role=alert]')
+        await pg.evaluate("()=>CUR.items.pop()")
+        await pg.click(save)
+        assert await pg.evaluate("id=>GCCCreatures.list()[0]?.id===id&&!RET.mounts.length",uid)
+        await pg.evaluate("()=>ADNDWhere.setWorld(CUR._id,54,49,'N4-96',null,'-158,68')")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+        pg.set_default_timeout(20000)
+        await pg.click('[data-page=actors]')
+        await actor.click()
+        assert await form.locator('[name=hp]').input_value()=='14'
+        return errs
+    finally:await b.close()
+
+@scenario
+async def creature_directory(p):
+    b,pg,errs=await fresh(p,FIGHTER)
+    try:
+        pg.set_default_timeout(7000)
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'0');path=[]}")
+        await pg.click('[data-page=actors]')
+        await pg.click('[data-dir=create]')
+        assert not await pg.locator('.ad-dialog [value=creature]').count()
+        await pg.click('.ad-dialog [data-close]')
+        await pg.evaluate("()=>localStorage.setItem(GM_KEY,'1')")
+        await pg.click('[data-dir=create]')
+        await pg.select_option('.ad-dialog select','creature')
+        await pg.click('.ad-dialog button:last-child')
+        await pg.fill('[aria-label="Search monsters"]','ankheg')
+        await pg.locator('.mb-row').first.click()
+        await pg.click('[data-make-actor]')
+        form=pg.locator('[data-creature-sheet]')
+        await form.locator('[name=label]').fill('Burrower')
+        await form.locator('button').click()
+        assert await pg.evaluate("""()=>{const m=GCCCreatures.list()[0];return m.name==='Burrower'&&
+            m.dice>=3&&m.dice<=8&&!m.type&&!RET.mounts.length}""")
+        await form.locator('textarea').fill('Tunnel guard')
+        await form.locator('button').click()
+        assert await pg.evaluate("GCCCreatures.list().length===1&&GCCCreatures.list()[0].notes==='Tunnel guard'")
+        await pg.evaluate("()=>localStorage.setItem(GM_KEY,'0')")
+        await form.locator('button').click()
+        assert 'access changed' in await form.inner_text()
+        assert await pg.evaluate("GCCCreatures.list().length===0")
+        return errs
+    finally:await b.close()

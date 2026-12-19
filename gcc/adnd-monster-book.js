@@ -50,6 +50,10 @@ window.GCCMonsterBook=(()=>{
       box.innerHTML='<button data-back>‹ All monsters</button><h3>'+esc(b.name)+'</h3><small>OSRIC · p. '+esc(String(b.page||'—'))+'</small><dl>'+lines.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(String(v))+'</dd>').join('')+'</dl>';
       box.querySelector('button').onclick=()=>{selected='';show()};
       if(gm){
+        const make=document.createElement('button');
+        make.dataset.makeActor='';make.textContent='Create actor';
+        make.onclick=()=>GCCCreatures.show(id);
+        box.querySelector('dl').before(make);
         const note=document.createElement('small');
         note.textContent=playable(b)?'Uses wilderness combat statistics. Special abilities may need GM adjudication.'+(b.attacks.some(a=>a.byWeapon)?' Weapon attacks use 1d6.':''):'Reference only · incomplete combat data.';
         box.append(note);
@@ -135,5 +139,5 @@ window.GCCMonsterBook=(()=>{
     });
     draw();return gid;
   }
-  return {mount,restore,playable};
+  return {mount,restore,playable,hd};
 })();

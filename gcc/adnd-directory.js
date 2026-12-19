@@ -70,7 +70,7 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh}){
     const op=b.dataset.dir,id=b.closest('[data-place]')?.dataset.place;
     if(op==='create')return createActor();
     const data=read(),folder=data.folders.find(f=>f.id===id);
-    function createActor(){return modal('Create actor','<label>Type<select name="type"><option value="pc">Player character</option>'+(canGive()?'<option value="npc">Non-player character</option>':'')+'</select></label><small>Opens the character creator in a new tab. Campaign membership rules still apply.</small>','Create',form=>window.open(ADNDWhere.link('adnd-game.html?createActor='+form.get('type'),''),'_blank','noopener'));}
+    function createActor(){return modal('Create actor','<label>Type<select name="type"><option value="pc">Player character</option>'+(canGive()?'<option value="npc">Non-player character</option><option value="creature">Creature from Monsters</option>':'')+'</select></label><small>Characters use the creator in a new tab. Campaign membership rules apply.</small>','Create',form=>form.get('type')==='creature'?GCCSidebar.select('monsters'):window.open(ADNDWhere.link('adnd-game.html?createActor='+form.get('type'),''),'_blank','noopener'));}
     if(op==='fold')return change(d=>{const f=d.folders.find(x=>x.id===id);f.closed=!f.closed});
     if(op==='move'){
       const row=b.closest('.ad-row'),actor=row.querySelector('[data-actor-id]').dataset.actorId;
