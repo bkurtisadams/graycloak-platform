@@ -3135,7 +3135,8 @@ async def sidebar_travel_bar(p):
           const q=GCCSubhexData.subhexSvgCenter(-159,69),s=stageToScreen(mapToStage(q.x,q.y));
           openDestAt(s.x,s.y,false);
         }""")
-        await pg.locator('#trek-action').filter(has_text='Begin Journey').click()
+        assert not await pg.is_visible('#trek-action')
+        await pg.click('#reach-card .rc-go')
         assert await pg.evaluate("state.journey?.status==='active'")
         await pg.click('.actor-frame[data-pane=journal] [data-float]')
         assert await pg.evaluate("state.journey.status==='active'")

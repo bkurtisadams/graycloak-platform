@@ -683,12 +683,12 @@
   <div class="sep"></div>
   <div id="scale-switch" role="group" aria-label="Map scale">
     <button type="button" data-scale="world" aria-pressed="true" title="The 30-mile hex map">World · 30 mi</button>
-    <button type="button" data-scale="region" aria-pressed="false" title="The painted 3-mile map, with the day's march outlined">Region</button>
+
     <button type="button" data-scale="local" aria-pressed="false" title="Fitted to a day's march">Local · 3 mi</button>
   </div>
   <div class="sep"></div>
   <button class="tb-btn" id="btn-view-menu" data-label="View menu" title="What the map shows: hex IDs, coordinates, grid, terrain key, area names" aria-haspopup="true" aria-expanded="false">View ▾</button>
-  <button class="tb-btn tb-gm" id="btn-hex-edit" data-hideable="true" data-label="Map Editor" title="Open the Map Editor (30-mile hexes, or subhexes when zoomed in)">✎ Edit map</button>
+  <button class="tb-btn tb-gm" id="btn-hex-edit" hidden data-label="Map Editor" title="Open the Map Editor (30-mile hexes, or subhexes when zoomed in)">✎ Edit map</button>
   <button class="tb-btn tb-gm" id="btn-gm-menu" data-hideable="true" data-label="GM menu" title="GM tools: voyage, finance, trade, move the party, fog of war, reference scan, scanners" aria-haspopup="true" aria-expanded="false">GM ▾</button>
   <!-- v1.25.0: everything below opens from the View and GM menus (or a key); the buttons stay for their wiring but are not shown -->
   <button class="tb-btn tb-gm-only" id="btn-reset">Reset</button>
@@ -709,7 +709,8 @@
   <span id="travel-sync" role="status" style="color:#efd59c;font-size:12px;max-width:16vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
   <div id="mode-label" hidden>OVERWORLD · 30 MI/HEX</div>
   <button class="tb-btn" id="btn-settings" title="Open Settings">⚙</button>
-  <button class="tb-btn" id="btn-panel-toggle">Party ▸</button>
+  <button class="tb-btn" id="party-tools" aria-expanded="false" aria-controls="gcc-active-badge">Party ▾</button>
+  <button class="tb-btn" id="btn-panel-toggle">Hex ▸</button>
 </div>
 
 <section id="trek" aria-label="Journey progress" hidden>
@@ -3042,7 +3043,7 @@ function walkingRoute(p,to,via,move,preferRoads){
 }
 function clearSubhexDest(){
   cardPosition = null;
-  if(partyCardOn)queueMicrotask(renderTravelPrompt);
+  if(partyCardOn||subhexDest||hexDest)queueMicrotask(renderTravelPrompt);
   subhexDest = null; partyCardOn = false;
   if (hexDest){ document.getElementById(`hex-${hexDest.col}-${hexDest.row}`)?.classList.remove('selected'); hexDest = null; }
   const g = document.getElementById('party-dest'); if (g) g.remove();
@@ -3063,9 +3064,14 @@ function onPartyDot(ev){
   const s = stageToScreen(partyStagePos());
   return Math.hypot(ev.clientX - s.x, ev.clientY - s.y) <= Math.max(18, (subhexShown ? 8 : 9 * state.zoom) + 6);
 }
+function freeMapWidth(){
+  const dock=document.getElementById('travel-panel');
+  const width=dock?.offsetWidth||0;
+  return innerWidth-width>=310?innerWidth-width:innerWidth;
+}
 function centreOnParty(){
   const s = partyStagePos(), w = document.getElementById('map-wrap');
-  state.panX = w.clientWidth / 2 - s.x * state.zoom; state.panY = w.clientHeight / 2 - s.y * state.zoom;
+  state.panX = Math.min(w.clientWidth,freeMapWidth()) / 2 - s.x * state.zoom; state.panY = w.clientHeight / 2 - s.y * state.zoom;
   clampPan(); applyTransform();
 }
 function subhexFogged(Q, R){ return !!(window.GCCFog && GCCFog.shouldFogSubhex && GCCFog.shouldFogSubhex(Q, R)); }
@@ -3505,19 +3511,20 @@ function placeSubhexCard(){
   else return;
   const w = document.getElementById('map-wrap').getBoundingClientRect();
   const x = w.left + state.panX + st.x * state.zoom, y = w.top + state.panY + st.y * state.zoom, off = rad + 10;
+  const right=Math.min(w.right,freeMapWidth());
   const cw = card.offsetWidth || 264, ch = card.offsetHeight || 150;
   const bottom = Math.min(w.bottom,document.body.classList.contains('phud') ? innerHeight-74 : innerHeight);
   if (cardPosition){
-    card.style.left = Math.max(w.left+8,Math.min(w.right-cw-8,cardPosition.x))+'px';
+    card.style.left = Math.max(w.left+8,Math.min(right-cw-8,cardPosition.x))+'px';
     card.style.top = Math.max(w.top+8,Math.min(bottom-ch-8,cardPosition.y))+'px';
     return;
   }
   // A destination's card sits on the side away from the party, clear of the way there.
   const away = !partyCardOn && x < stageToScreen(partyStagePos()).x;
   let left = away ? x - off - cw : x + off;
-  if (left + cw > w.right - 8) left = x - off - cw; else if (left < w.left + 8) left = x + off;
+  if (left + cw > right - 8) left = x - off - cw; else if (left < w.left + 8) left = x + off;
   const top = Math.max(w.top + 8, Math.min(bottom - ch - 8, y - 20));
-  card.style.left = Math.max(w.left + 8, Math.min(w.right - cw - 8, left)).toFixed(0) + 'px'; card.style.top = top.toFixed(0) + 'px';
+  card.style.left = Math.max(w.left + 8, Math.min(right - cw - 8, left)).toFixed(0) + 'px'; card.style.top = top.toFixed(0) + 'px';
 }
 // Back one stop: the last stop becomes the destination again.
 function undoStop(){
@@ -4070,6 +4077,7 @@ function gmMenuItems(){
     ['btn-finance', 'Campaign Finance', false, '', true],
     ['btn-trade', 'Merchant Trade', false, '', true],
     ['h', 'Map'],
+    ['btn-hex-edit',on('btn-hex-edit')?'Exit map editor':'Edit map',false,'30 mi / 3 mi',true],
     ['geo-review', 'Unified geography', false, 'preview / backup', true],
     ['btn-move-mode', 'Move the party', !!state.moveMode, 'M'],
     ['h', 'Fog of war'],
@@ -4109,6 +4117,7 @@ function openGmMenu(){
 function viewMenuItems(){
   let names = 'all'; try { names = localStorage.getItem('gh-wm-names') || 'all'; } catch(e){}
   return [
+    ['region','Regional zoom',false,'3-mile hexes',true],
     ['h', 'Show on the map'],
     ['btn-hex-labels', 'Hex IDs', !!state.showLabels, 'L'],
     ['btn-coord-labels', 'Edge coordinates', !!document.getElementById('btn-coord-labels')?.classList.contains('active'), 'Darlene'],
@@ -4130,7 +4139,7 @@ function openViewMenu(){
   m.innerHTML = barMenuHtml(viewMenuItems(), 'data-view')
     + `<div class="gm-h">Grid strength</div><div class="tm-slider"><label for="view-grid-strength">Faint</label><input type="range" id="view-grid-strength" min="0" max="100" value="${op}"><span>Strong</span></div>`;
   placeBarMenu(m, 'btn-view-menu');
-  m.querySelectorAll('[data-view]').forEach(it => it.onclick = e => { e.stopPropagation(); viewMenuAction(it.dataset.view); openViewMenu(); });
+  m.querySelectorAll('[data-view]').forEach(it => it.onclick = e => { e.stopPropagation(); viewMenuAction(it.dataset.view); if(it.dataset.view==='region')closeViewMenu();else openViewMenu(); });
   m.querySelector('#view-grid-strength').oninput = e => { if (window.GCCSettings) GCCSettings.set('display.gridOpacity', +e.target.value / 100); };
 }
 function closeViewMenu(){
@@ -4138,6 +4147,7 @@ function closeViewMenu(){
   document.getElementById('btn-view-menu')?.setAttribute('aria-expanded', 'false');
 }
 function viewMenuAction(id){
+  if(id==='region')return setBarScale('region');
   if (id === 'legend'){
     const off = !document.body.classList.contains('gh-legend-off');
     document.body.classList.toggle('gh-legend-off', off);
@@ -4172,7 +4182,7 @@ function setBarScale(sc){
 }
 function syncScaleSwitch(){
   const sw = document.getElementById('scale-switch'); if (!sw || !window.GHMapHost) return;
-  const sc = GHMapHost.scale();
+  const sc = GHMapHost.scale()==='world'?'world':'local';
   sw.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scale === sc)));
 }
 // GM controls (Edit map, the GM menu, the M key) show for a platform GM. The answer is remembered, so a GM who is
@@ -5460,7 +5470,7 @@ function updateSidePanel(col,row,terrain,region,dist){
   const sp=document.getElementById('side-panel');
   if (!sp.classList.contains('open')) ensureSidePanelPlaced();
   sp.classList.add('open');
-  document.getElementById('btn-panel-toggle').textContent='Party ◂';
+  document.getElementById('btn-panel-toggle').textContent='Hex ◂';
 }
 function showMoveDialog(col,row,terrain,dist){
   state.pendingMove={col,row};
@@ -6455,12 +6465,12 @@ function startJourneyExecution(){
   else showJourneyLog();
   if(!saveActiveJourney() && j.sub && activePcId()){
     if(GHSave.conflict())return;
-    j.status='paused';j.pauseReason='clock';j.clockError=GHTravelStorage.message();
+    j.status='paused';j.pauseReason='clock';j.saveBlocked=true;j.clockError=GHTravelStorage.message();
     renderTrek();
     GHTravelStorage.prepare().then(ok=>{
       if(state.journey!==j||j.status!=='paused'||j.pauseReason!=='clock')return;
-      if(ok && saveActiveJourney())continueJourney();
-      else showToast(j.clockError);
+      if(!retryingSaves.has(j)&&ok && saveActiveJourney())continueJourney();
+      else renderTrek();
     });
     return;
   }
@@ -6504,6 +6514,16 @@ function travelPrompt(){
   return {title,detail:mode+' · Select a destination',label:'Make Camp',go:campHere};
 }
 function campHere(){GHCamp.open()}
+function trekHeading(text){
+  const name=window.GHPartyHUD?.markerInfo?.()?.name||window.GCC_ACTIVE_PC?.characterName;
+  return name?name+' · '+text:text;
+}
+function trekLimit(){
+  if(!onFoot())return '';
+  const group=window.GHTravel?.pace(),pc=window.GCC_ACTIVE_PC;
+  if(!pc||!group?.who?.length||!group.who.some(n=>n!==pc.characterName))return '';
+  return ' · '+group.move+'″ set by '+group.who.join(', ');
+}
 function renderTravelPrompt(){
   const bar=document.getElementById('trek'),action=document.getElementById('trek-action');
   if(!bar||['active','paused'].includes(state.journey?.status))return;
@@ -6515,8 +6535,8 @@ function renderTravelPrompt(){
   ));
   action.dataset.scene=p?.entry||'';
   if(!p)return;
-  bar.querySelector('strong').textContent=p.title;
-  bar.querySelector('small').textContent=p.detail;
+  bar.querySelector('strong').textContent=trekHeading(p.title);
+  bar.querySelector('small').textContent=p.detail+(p.label==='Take Off'?'':trekLimit());
   bar.querySelector('progress').hidden=true;
   action.hidden=false;action.disabled=!!p.locked;action.textContent=p.label;
   action.onclick=()=>{const now=travelPrompt();if(now&&!now.locked&&now.label===p.label&&now.title===p.title)now.go();renderTravelPrompt()};
@@ -6538,32 +6558,36 @@ function renderTrek(){
   const status=j.pauseReason==='bearings'?'Lost bearings':encounter?'Encounter':paused?'Paused':sub.flight?(GHFlight.airborne(sub,j.cursor??sub.departure)?'Flying':'Resting on land'):camp?'In camp':sub.riding?'Riding '+sub.riding:'On foot';
   const name=sub.goal?.name || sub.toName;
   const miles=(sub.i||0)*GCCSubhexTravel.SUB_MILES;
-  bar.querySelector('strong').textContent=status+' · '+name;
+  bar.querySelector('strong').textContent=trekHeading(status+' · '+name);
   const meter=bar.querySelector('progress');
   meter.max=sub.miles||1; meter.value=miles;
   const end=sub.endAbs%1440;
   const daysLeft=(sub.times||sub.arrivals) ? Math.floor(sub.endAbs/1440)-Math.floor(sub.departure/1440)-j.currentDay : Number(camp);
   const when=daysLeft>1?'in '+daysLeft+' days ':daysLeft===1?'tomorrow ':'';
   const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+GHTime.format(end):'';
-  bar.querySelector('small').textContent=(sub.miles?miles+' / '+sub.miles+' mi':'Crossing in progress')+time;
+  bar.querySelector('small').textContent=(sub.miles?Math.max(0,sub.miles-miles)+' mi left':'Crossing in progress')+time+(sub.flight?'':trekLimit());
   if(!paused && sub.spans){
     const delay=Math.round(sub.spans.flat().reduce((n,x)=>n+(x?(x.end-x.start)*(1-x.rate):0),0));
     if(delay)bar.querySelector('small').textContent+=' · Weather +'+spanText(delay);
   }
-  if(paused && j.pauseReason==='clock' && j.clockError)bar.querySelector('small').textContent=j.clockError;
   if(encounter && j.handoffError)bar.querySelector('small').textContent=j.handoffError;
   }else{
     const out=GHMapHost.journey(j),meter=bar.querySelector('progress');
-    bar.querySelector('strong').textContent=out.toName+' · '+travelProfileLabel(j.profile);
+    bar.querySelector('strong').textContent=trekHeading((j.status==='paused'?'Paused · ':'')+out.toName+' · '+travelProfileLabel(j.profile));
     meter.max=Math.max(1,out.days);meter.value=j.currentDay||0;
     bar.querySelector('small').textContent=out.miles+' mi · Day '+out.day+' of '+Math.ceil(out.days);
   }
   const paused=j.status==='paused',encounter=j.pauseReason==='encounter';
   action.textContent=j.pauseReason==='sheet'?'Sheet open':j.pauseReason==='bearings'?'Regroup':encounter?(activePcId()?(j.pendingEncounter?.mmStats?'Enter encounter':'Continue'):'Review'):paused?'Resume':'Pause';
+  const retry=paused&&j.pauseReason==='clock'&&j.saveBlocked&&!GHSave.conflict();
+  if(paused&&j.pauseReason==='clock'&&j.clockError)bar.querySelector('small').textContent=j.clockError;
+  if(GHSave.conflict()){action.disabled=true;action.textContent='Save conflict'}
+  if(retry){action.disabled=retryingSaves.has(j);action.textContent=action.disabled?'Saving…':'Retry save'}
   action.hidden=document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader;
   action.onclick=()=>{
     if (state.journey!==j || (document.body.classList.contains('phud') && !window.GHPartyHUD?.cardInfo()?.leader)) return;
     if (j.pauseReason==='encounter' && !activePcId()) return showJourneyLog();
+    if(retry)return retryTravelSave(j);
     if (j.status==='paused') return continueJourney();
     if (j.status!=='active') return;
     clearTimeout(journeyTimer);
@@ -6582,8 +6606,8 @@ function scheduleTick(){
     if(timer!==journeyTimer||j!==state.journey||j.status!=='active')return;
     if(safe)return tickJourney();
     j.status='paused';j.pauseReason='clock';
-    j.clockError=GHSave.conflict()?GHSave.warning():'Save unconfirmed. Check travel backup in Settings.';
-    renderTrek();showToast(j.clockError);
+    j.saveBlocked=true;j.clockError=GHSave.conflict()?GHSave.warning():'Save unconfirmed. Check travel backup in Settings.';
+    renderTrek();
   },j.sub ? 900 : JOURNEY_TICK_MS);
 }
 function clockConfig(){
@@ -6670,6 +6694,7 @@ function tickJourney(){
     try{tickWalk(j);storageRetries.delete(j);return;}catch(e){
       console.error('Wilderness clock',e);j.status='paused';j.pauseReason='clock';
       if(j.pendingEncounter?.mmStats)j.pauseReason='encounter';
+      j.saveBlocked=e.name==='QuotaExceededError';
       j.clockError=e.name==='QuotaExceededError'?GHTravelStorage.message():
         (j.clockStage||'Travel')+' · '+String(e.message||e).slice(0,110);
       saveActiveJourney();renderTrek();
@@ -6677,12 +6702,12 @@ function tickJourney(){
         storageRetries.add(j);
         GHTravelStorage.prepare().then(ok=>{
           if(state.journey!==j||j.status!=='paused'||j.pauseReason!=='clock')return;
-          if(ok && saveActiveJourney())return continueJourney();
-          showToast('Travel paused. '+j.clockError);
+          if(!retryingSaves.has(j)&&ok && saveActiveJourney())return continueJourney();
+          renderTrek();
         });
         return;
       }
-      showToast('Travel paused. '+j.clockError);return;
+      renderTrek();return;
     }
   }
   // Arrived?
@@ -6900,6 +6925,30 @@ function openJourneyEncounter(j){
     fail('Encounter could not open. Retry from the travel bar.');
   }
 }
+const retryingSaves=new WeakSet();
+async function retryTravelSave(j){
+  if(GHSave.conflict())return showToast(GHSave.warning());
+  if(retryingSaves.has(j))return;
+  retryingSaves.add(j);renderTrek();
+  const current=()=>state.journey===j&&j.status==='paused'&&j.pauseReason==='clock';
+  try{
+    await GHTravelStorage.prepare();
+    if(!current()||GHSave.conflict())return;
+    if(!saveActiveJourney()||!await GHTravelBackup.safe())return;
+    if(!current()||GHSave.conflict())return;
+    const message=j.clockError;
+    j.pauseReason='manual';delete j.saveBlocked;delete j.clockError;
+    if(!saveActiveJourney()){
+      j.pauseReason='clock';j.saveBlocked=true;j.clockError=message;
+    }
+  }catch(error){
+    if(current())j.clockError='Save still unconfirmed. Check Storage & Sync before resuming.';
+  }finally{
+    retryingSaves.delete(j);
+    if(state.journey===j)renderJourneyLog();
+    renderTrek();
+  }
+}
 function continueJourney(){
   if(GHSave.conflict())return showToast(GHSave.warning());
   const waiting=state.journey;
@@ -6914,6 +6963,7 @@ function continueJourney(){
   // Encounter (or reload) consumed this slot — advance past it before
   // resuming so the same slot doesn't re-roll.
   if (j.pauseReason === 'encounter' && j.cursor==null) advanceJourneySlot();
+  delete j.saveBlocked;delete j.clockError;
   j.pauseReason = null;
   j.pendingEncounter = null;
   j.status = 'active';
@@ -7321,7 +7371,7 @@ function renderJourneyLog(){
   if (j.status === 'active' || j.status === 'paused'){
     cont.style.display = '';
     cont.disabled = (j.status === 'active');
-    cont.textContent = j.pauseReason==='encounter' && activePcId() && j.pendingEncounter?.mmStats ? 'Enter encounter' : j.status === 'paused' ? '▶ Continue' : '◉ Traveling…';
+    cont.textContent = j.pauseReason==='clock'&&j.saveBlocked?'Retry save':j.pauseReason==='encounter' && activePcId() && j.pendingEncounter?.mmStats ? 'Enter encounter' : j.status === 'paused' ? '▶ Continue' : '◉ Traveling…';
     ab.style.display = '';
     ab.disabled = false;
     ab.textContent = '✕ Abort';
@@ -7415,7 +7465,7 @@ function centerOnHex(col,row){
   const {x:mx,y:my}=hexCenterDisplay(col,row);
   const {x,y}=mapToStage(mx,my);
   const w=document.getElementById('map-wrap');
-  state.panX=w.clientWidth/2-x*state.zoom;
+  state.panX=Math.min(w.clientWidth,freeMapWidth())/2-x*state.zoom;
   state.panY=w.clientHeight/2-y*state.zoom;
   clampPan(); applyTransform();
 }
@@ -7768,7 +7818,7 @@ function wireEvents(){
   document.addEventListener('click', e => { if (!e.target.closest('#view-menu') && !e.target.closest('#btn-view-menu')) closeViewMenu(); });
   document.getElementById('zoom-display').addEventListener('click', () => document.getElementById('btn-reset').click());
   document.querySelectorAll('#scale-switch button').forEach(b => b.addEventListener('click', () => setBarScale(b.dataset.scale)));
-  try { document.body.classList.toggle('gh-legend-off', localStorage.getItem('gh-legend-off') === '1'); } catch(e){}
+  try { document.body.classList.toggle('gh-legend-off', localStorage.getItem('gh-legend-off') !== '0'); } catch(e){}
   if (window.GCCMapLayers && GCCMapLayers.onChange) GCCMapLayers.onChange(syncGmBar);
   syncGmBar(); syncScaleSwitch();
   const gridOn = (() => { try { return localStorage.getItem('gh-wm-grid') === '1'; } catch(e){ return false; } })();
@@ -7819,12 +7869,12 @@ function wireEvents(){
       updateSidePanel(col,row,getHexTerrain(col,row),getRegion(col,row),0);
     } else {
       sp.classList.remove('open');
-      document.getElementById('btn-panel-toggle').textContent='Party ▸';
+      document.getElementById('btn-panel-toggle').textContent='Hex ▸';
     }
   });
   document.getElementById('panel-close').addEventListener('click',()=>{
     document.getElementById('side-panel').classList.remove('open');
-    document.getElementById('btn-panel-toggle').textContent='Party ▸';
+    document.getElementById('btn-panel-toggle').textContent='Hex ▸';
   });
 
   // Settings dialog
@@ -8068,7 +8118,11 @@ function wireEvents(){
   // Abort stops the journey leaving the party at the current hex.
   // Close hides the panel; for arrived/aborted journeys it also clears
   // state.journey so the route overlay disappears.
-  document.getElementById('jl-continue').addEventListener('click', continueJourney);
+  document.getElementById('jl-continue').addEventListener('click', ()=>{
+    const j=state.journey;
+    if(j?.pauseReason==='clock'&&j.saveBlocked)return retryTravelSave(j);
+    continueJourney();
+  });
   document.getElementById('jl-abort').addEventListener('click', () => {
     const j = state.journey;
     if (!j) return;
@@ -8525,11 +8579,27 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.39.1';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.40.0';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
-#gcc-active-badge{position:fixed;left:12px;bottom:12px;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
-#gcc-active-badge .gab-dot{color:var(--gold,#c8941a)}
+#gcc-active-badge[hidden],#topbar #btn-hex-edit{display:none!important}
+#gcc-active-badge{position:fixed;right:10px;top:calc(var(--gcc-bar-h,0px) + 48px);flex-direction:column;width:min(236px,80vw);max-height:70dvh;overflow:auto;z-index:250;display:none;align-items:center;gap:8px;background:var(--panel-bg,#0e0802);border:1px solid var(--gold,#c8941a);border-radius:4px;padding:6px 11px;font-family:'Cinzel',serif;font-size:11px;color:var(--gold-light,#e8b840);box-shadow:0 4px 16px rgba(0,0,0,.55)}
+#gcc-active-badge .gab-dot{display:none}
+#gcc-active-badge :is(.gab-switch,button){width:100%;text-align:left;box-sizing:border-box;font:14px system-ui;color:#ffe3ab;cursor:pointer;border:0;border-top:1px solid #61492d;background:none;padding:7px;text-decoration:none}
+#gcc-active-badge :is(.gab-switch,button):hover{background:#453420}
+#gcc-active-badge .gab-name{font-size:16px}
+#trek:not([hidden]){left:calc((100vw - var(--map-dock,0px))/2);width:min(560px,calc(100vw - var(--map-dock,0px) - 16px));gap:8px;padding:9px 12px;bottom:12px}
+#trek :is(strong,small){white-space:normal;overflow-wrap:anywhere}
+#trek strong{color:#ffdfa0}
+#trek:not([hidden]){max-height:32dvh;overflow:auto}
+#trek progress[hidden]{display:none}
+body:not(.walking):has(#reach-card[style*="display: flex"] :is(.rc-go,[data-takeoff])) #trek,
+body:has(#journey-dialog.open):not(.walking) #trek,
+body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
+body.phud.walking:not(:has(#phud-bar [data-b="goon"])) #trek:not([hidden]){bottom:12px}
+#phud-bar{right:var(--map-dock,0px)!important;overflow:auto}
+@media(max-width:850px){#topbar{padding:0 5px;gap:4px}#topbar .tb-btn,#scale-switch button{padding:0 7px}#topbar .sep{display:none}}
+@media(max-width:520px){#trek:not([hidden]){flex-wrap:wrap}#trek div{flex-basis:100%}}
 #gcc-active-badge .gab-name{font-weight:700}
 #gcc-active-badge .gab-sub{opacity:.7;font-family:'Alegreya',serif}
 #gcc-active-badge .gab-none{opacity:.7}
@@ -8561,6 +8631,18 @@ window.addEventListener('load',init);
   function badge(pc){
     var el=document.getElementById('gcc-active-badge');
     if(!el){ el=document.createElement('div'); el.id='gcc-active-badge'; document.body.appendChild(el); }
+    if(!el.dataset.bound){
+      el.dataset.bound='1';
+      const toggle=document.getElementById('party-tools');
+      function expand(on){
+        toggle.setAttribute('aria-expanded',String(on));
+        el.hidden=!on;
+      }
+      expand(false);
+      toggle.onclick=()=>expand(el.hidden);
+      document.addEventListener('click',e=>{if(!toggle.contains(e.target))expand(false)});
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!el.hidden){expand(false);toggle.focus()}});
+    }
     if(pc){
       var hp=(pc.hpCurrent!=null&&pc.hpMax!=null)?(pc.hpCurrent+'/'+pc.hpMax+' hp'):null;
       var sub=[pc.race,((pc.characterClass||'')+(pc.level?' '+pc.level:'')).trim(),hp].filter(Boolean).join(' \u00b7 ');
@@ -8582,6 +8664,15 @@ window.addEventListener('load',init);
     } else {
       el.innerHTML='<span class="gab-none">No active character</span><a class="gab-switch" href="play.html">Choose</a>';
     }
+    el.querySelectorAll('span.gab-switch').forEach(link=>{
+      link.tabIndex=0;link.setAttribute('role','button');
+      link.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();link.click()}};
+    });
+    if(pc){
+      const button=document.createElement('button');
+      button.textContent='Centre on party';button.onclick=centreOnParty;
+      el.insertBefore(button,el.querySelector('.gab-switch'));
+    }
     el.style.display='flex';
   }
   function go(){ badge(readActive()); refreshPartyTag(); }
@@ -8594,7 +8685,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=192200"></script>
-<script src="adnd-party-hud.js?v=192801"></script>
+<script src="adnd-party-hud.js?v=193400"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -8635,7 +8726,7 @@ window.GHMapHost = {
     if (subhexMode === 'off'){ subhexMode = 'auto'; try { localStorage.setItem('gh-subhex-mode', 'auto'); } catch(e){} syncSubhexButton(); }
     state.zoom = s === 'region' ? 3 : localFitZoom();
     const p = partySubStage() || GHMapHost.stagePos(state.partyCol, state.partyRow);
-    const w = document.getElementById('map-wrap'); state.panX = w.clientWidth / 2 - p.x * state.zoom; state.panY = w.clientHeight / 2 - p.y * state.zoom; clampPan(); applyTransform();
+    const w = document.getElementById('map-wrap'); state.panX = Math.min(w.clientWidth,freeMapWidth()) / 2 - p.x * state.zoom; state.panY = w.clientHeight / 2 - p.y * state.zoom; clampPan(); applyTransform();
     scheduleSubhexLayer();
   },
   setMove: (m) => { const v = Number(m) || null; if (v === window.GH_PARTY_MOVE) return; window.GH_PARTY_MOVE = v; drawPartyReach(); },
@@ -8774,6 +8865,20 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=192801"></script>
 <script src="adnd-travel-panel.js?v=193300"></script>
+<script>
+{
+  const dock=document.getElementById('travel-panel');
+  if(dock){
+    const layout=()=>{
+      document.documentElement.style.setProperty('--map-dock',(innerWidth-freeMapWidth())+'px');
+      placeSubhexCard();
+    };
+    new ResizeObserver(layout).observe(dock);
+    window.addEventListener('resize',layout);
+    layout();
+  }
+}
+</script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
 <script src="gcc-weather-ui.js?v=1905"></script>
 </body>
