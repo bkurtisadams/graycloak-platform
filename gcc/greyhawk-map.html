@@ -1029,10 +1029,23 @@
 <script src="gcc-time.js?v=1902"></script>
 <script src="adnd-chat.js?v=193300"></script>
 <script src="gcc-recovery.js?v=193200"></script>
-<script src="gcc-travel-save.js?v=193100"></script>
+<script>
+// Only a frame created by our own game shell can receive its save service.
+if(parent!==window&&new URLSearchParams(location.search).get('renderer')==='local'){
+  try{window.GCCMapOwner=parent.GCCLocalPilot?.connect(window)}catch{}
+}
+if(window.GCCMapOwner){
+  window.GHSave=GCCMapOwner.save;window.GCCSidebar=GCCMapOwner.sidebar;
+  document.body.classList.add('local-renderer');
+}else document.write('<script src="gcc-travel-save.js?v=193100"><\/script>');
+</script>
+<style>
+.local-renderer :is(#travel-panel,#party-tools,#btn-settings,#gcc-active-badge,#gcc-bar,#btn-gm-menu,#gcc-version-badge){display:none!important}
+.local-renderer #map-game{display:inline-block!important}
+</style>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=194400" data-host="world"></script>
+<script src="adnd-session.js?v=194500" data-host="world"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -1042,6 +1055,7 @@ function checkTraveller(){
   try{sheet=JSON.parse(localStorage.getItem('gcc-add1e-chars')||'[]').find(c=>String(c._id)===String(ADNDWhere.pc))}catch{}
   if(ADNDMembership.reason(sheet||{_id:ADNDWhere.pc})){
     ADNDWhere.pc=null;
+    if(window.GCCMapOwner)return GCCMapOwner.fail();
     location.replace(ADNDWhere.link('adnd-game.html',''));
   }
 }
@@ -3226,6 +3240,7 @@ function openDestAt(cx, cy, more, exact){
   return openHexDest(hit.col, hit.row);
 }
 function enterPlaceFromMap(scene,entrance){
+  if(window.GCCMapOwner)return GCCMapOwner.arrive(scene,entrance);
   const id = activePcId(); if (!id) return showToast('Choose a character first');
   if(!ADNDWhere.arrive(id,scene,entrance))return showToast('Could not save your location. You are still on the map.');
   location.href = TOWN_SCENES.href;
@@ -6919,6 +6934,7 @@ function openJourneyEncounter(j){
     let prior;
     try { prior=JSON.parse(GHSave.getItem(key)); } catch(e) { /* rebuild from journey */ }
     if(pending.encounterId && (prior?.rootId||prior?.encounterId)===pending.encounterId){
+      if(window.GCCMapOwner){GCCMapOwner.full(true);return true;}
       window.GCCSidebar?.handoff('road');
       location.href=ADNDWhere.link('adnd-game.html?enter=1&road=1');
       return;
@@ -7053,6 +7069,7 @@ function stageRoadEncounter(result,col,row,sc,slotKey,inCamp,atAbs){
     showToast('Cannot save this encounter. Free browser storage and try again.');
     return false;
   }
+  if(window.GCCMapOwner){GCCMapOwner.full(true);return true;}
   window.GCCSidebar?.handoff('road');
   location.href = ADNDWhere.link('adnd-game.html?enter=1&road=1');
   return true;
@@ -8458,7 +8475,14 @@ function init(){
     // rolls on accidental reloads.
     // The playing character's own place on the map (adnd-where.js); opening the map never moves him.
     history.replaceState(history.state,'',ADNDWhere.link(location.href));
-    const pcPos = pcMapPos();
+    let pcPos = pcMapPos();
+    if(window.GCCMapOwner){
+      if(activePcId()!==GCCMapOwner.id||ADNDWhere.camp()!==GCCMapOwner.camp)return GCCMapOwner.fail();
+      const k=siteCell(GH_SITES.find(x=>x.scene==='hommlet'));
+      const owner=k&&GCCSubhexData.ownerOf(k.Q,k.R);
+      if(!owner)return GCCMapOwner.fail();
+      if(!ADNDWhere.get(activePcId())?.entrance)pcPos=owner;
+    }
     if (pcPos){
       state.partyCol = pcPos.col; state.partyRow = pcPos.row;
       revealFogAtParty(pcPos.col, pcPos.row);
@@ -8466,7 +8490,8 @@ function init(){
     }
     GHTravelStorage.prepare();
     const restored = loadActiveJourney();
-    GHTravelBackup.start();
+    if(window.GCCMapOwner&&restored)return GCCMapOwner.fail();
+    if(!window.GCCMapOwner)GHTravelBackup.start();
     if (restored){
       state.journey = restored;
       refreshJourneyOverlay();
@@ -8513,7 +8538,28 @@ function init(){
     state.panX=(w.clientWidth-stageBounds.width*state.zoom)/2;
     state.panY=(w.clientHeight-stageBounds.height*state.zoom)/2;
     clampPan(); applyTransform();
-    setTimeout(()=>{ if (hasActivePC) openAtPartyScale(); else { centerOnHex(state.partyCol,state.partyRow); scaleRestored = true; } },120);
+    if(window.GCCMapOwner){
+      const owner=GCCMapOwner;
+      const place=scene=>entryPlaces().find(p=>p.scene===scene)?.entrance;
+      const button=document.getElementById('map-game');
+      button.textContent='Full map';button.onclick=()=>owner.full();
+      document.getElementById('map-img').onerror=owner.fail;
+      if(localStorage.getItem('gh-show-weather')==='0'){
+        document.getElementById('gh-sky').style.display='none';
+        document.getElementById('map-clock').hidden=false;
+      }
+      Promise.resolve(GHKnowledge.ready).then(()=>{
+        GHMapHost.setScale('local',true);
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          if(!place('hommlet')||!img.naturalWidth)return owner.fail();
+          owner.ready({here:()=>place('hommlet'),place,moving:journeyBusy,
+            refresh:()=>GHTravel.refreshLoad(),activate(){
+            window.addEventListener('gcc-ride',owner.changed);
+            scaleRestored=true;GHTravelBackup.start();updatePartyMarker();refreshPartyTag();renderTrek();
+          }});
+        }));
+      }).catch(owner.fail);
+    }else setTimeout(()=>{ if (hasActivePC) openAtPartyScale(); else { centerOnHex(state.partyCol,state.partyRow); scaleRestored = true; } },120);
     if(!activePcId())showToast('H=center party  M=move mode  L=labels');
     // Auto-open a tool panel if the URL hash asks for it
     // (dropdown link: greyhawk-map.html#voyage → opens Voyage Simulator)
@@ -8522,7 +8568,13 @@ function init(){
     }
   };
   if(img.complete&&img.naturalWidth>0) start();
-  else img.addEventListener('load',start);
+  else {
+    img.addEventListener('load',start);
+    if(window.GCCMapOwner){
+      if(img.complete)GCCMapOwner.fail();
+      else img.addEventListener('error',GCCMapOwner.fail);
+    }
+  }
   // Keep bar-height and pan clamp in sync across rotation / resize / soft-keyboard events.
   let _rz=null;
   window.addEventListener('resize',()=>{
@@ -8861,11 +8913,14 @@ window.GHMapHost = {
     return out;
   },
 };
-GHPartyHUD.init(GHMapHost);
+if(!window.GCCMapOwner)GHPartyHUD.init(GHMapHost);
 </script>
 <script src="gcc-discoveries.js?v=192801"></script>
 <script src="gcc-knowledge.js?v=193100"></script>
-<script src="gcc-sync.js?v=193100"></script>
+<script>
+if(window.GCCMapOwner)window.GCCSync=GCCMapOwner.sync;
+else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
+</script>
 <script src="adnd-chargen.js?v=a4fe9cef"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
@@ -8887,7 +8942,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194400"></script>
+<script src="adnd-travel-panel.js?v=194500"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');

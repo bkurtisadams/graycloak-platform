@@ -1,5 +1,9 @@
 // Shared sidebar, active scene and both outdoor scales.
 (function(){
+  if(window.GCCMapOwner){
+    window.openTravelActor=GCCMapOwner.actor;
+    return;
+  }
   const {map,active,mode}=GCCSession;
   const dock=map?document.getElementById('travel-panel'):document.querySelector('.side');
   if(!dock)return;
@@ -244,6 +248,7 @@
     if(k==='gh-legend-off'&&map)return !document.body.classList.contains('gh-legend-off');
     try{
       const v=localStorage.getItem(prefKey(k));
+      if(k==='gcc-local-pilot')return v==='1';
       return k==='gh-legend-off'?v==='0':v!=='0';
     }catch{return k!=='gh-legend-off'}
   }
@@ -265,6 +270,7 @@
     const backup=map?'<small>'+ESC(GHTravelBackup.status())+'</small>'+
       cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore'):'';
     return '<section>Display &amp; controls</section>'+display+
+      (!map?check('gcc-local-pilot','Seamless Hommlet ↔ Local (pilot)'):'')+
       check('gh-show-weather','Show outdoor weather')+check('gh-legend-off','Show terrain key on map')+
       '<section>Travel defaults</section>'+check('gh-roads','Prefer roads on new routes')+
       check('gh-continuous','Keep marching until interrupted')+
@@ -461,7 +467,7 @@
     });
     p.addEventListener('change',e=>{
       const k=e.target.dataset.pref,on=e.target.checked;
-      if(![...travelKeys,'gh-legend-off','gh-show-weather'].includes(k))return;
+      if(![...travelKeys,'gcc-local-pilot','gh-legend-off','gh-show-weather'].includes(k))return;
       if(k==='gh-legend-off'&&map){
         if(enabled(k)!==on)viewMenuAction('legend');
       }else{
@@ -619,7 +625,7 @@
   for(const event of ['gcc-ride','gcc-mount-change','gcc-hench-change','gcc-sync-ready']){
     window.addEventListener(event,()=>actorIndex());
   }
-  window.GCCSidebar={toggle,tracker,readActorDrop:directory.readDrop,actorIndex,gearLocked:()=>!map&&!!CB,select,handoff,resume,campUpdate};
+  window.GCCSidebar={toggle,tracker,readActorDrop:directory.readDrop,actorIndex,gearLocked:()=>!map&&(!!CB||!!window.GCCLocalPilot?.moving),select,handoff,resume,campUpdate};
   if(map){
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
     else resume();

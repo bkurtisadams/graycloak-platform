@@ -3,14 +3,14 @@
 window.GCCSession=(()=>{
   const map=document.currentScript.dataset.host==='world';
   const active=()=>String((map?ADNDWhere.pc:CUR?._id)||'');
-  const mode=()=>map?'world':SC==='road'?'road':'scene';
+  const mode=()=>map||window.GCCLocalPilot?.outside?'world':SC==='road'?'road':'scene';
   const campaign=()=>ADNDWhere.camp();
   const scoped=name=>ADNDWhere.scoped(name,active());
   const minute=()=>map?GHWild.currentClock()??ghAbsOf({year:569,monthIdx:15,day:11},state.timeOfDay||'morning'):
     CUR?absMin(getClock(CUR)):null;
   function weather(){
     if(map)return {at:minute(),c:GHClimate.at(partySub()),gm:document.body.classList.contains('gh-gm')&&!window.GHKnowledge?.preview&&!window.GCCFog?.isPreview(),id:active()||'gm'};
-    if(!active()||!(SC==='road'||SCENES[SC]?.settlement))return;
+    if(window.GCCLocalPilot?.outside||!active()||!(SC==='road'||SCENES[SC]?.settlement))return;
     const p=SC==='road'?window.ROAD?.P:null;
     const c=p?.climate||GHClimate.resolve({col:p?.hex?.col??54,row:p?.hex?.row??49,terrain:p?.terrain||'plains',site:SCENES[SC]?.name});
     return {at:minute(),c,gm:false,id:active()};
@@ -76,5 +76,5 @@ window.GCCSession=(()=>{
     const transfer=take(''),reload=take('-reload');
     return transfer||(performance.getEntriesByType('navigation')[0]?.type==='reload'?reload:null);
   }
-  return {version:'1.944.00',map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
+  return {version:'1.945.00',map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
 })();
