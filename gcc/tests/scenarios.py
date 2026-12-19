@@ -3078,7 +3078,7 @@ async def sidebar_trip(p):
         await pg.evaluate("enterWorld('add_test_f')")
         await pg.click('[data-page=actors]')
         await pg.locator('[data-owner=add_test_f]').first.click(button='right')
-        await pg.click('#gcc-actions [data-tab=inv]')
+        await pg.click('.ad-popup button:has-text("Manage gear")')
         assert await pg.is_visible('#win [data-cwtab=inv].on')
         await pg.click('#win .win-x')
         for tab in ['settings','journal','combat','actors','chat']:

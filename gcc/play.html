@@ -95,7 +95,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font-family:'Alegreya',serif}
 <script>
 GCC.init();
 const ACTIVE_KEY='gcc-active-char';
-const ESC=s=>{const d=document.createElement('div');d.textContent=(s==null?'':s);return d.innerHTML;};
+const ESC_MAP={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};const ESC=s=>(s==null?'':String(s)).replace(/[&<>"']/g,c=>ESC_MAP[c]);
 
 function roster(){
   const all=(GCC.load&&GCC.load(GCC.KEYS.add1eChars))||[];

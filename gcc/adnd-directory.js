@@ -1,7 +1,7 @@
 // Personal organization only. Actor records and campaign membership stay in their original stores.
-window.GCCDirectory=function(main,{esc,attr,canGive,refresh}){
+window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,active,map}){
   const key=()=> 'gcc-directory:'+JSON.stringify([typeof GCCAuth==='undefined'?null:GCCAuth.getUser?.()?.uid||null,ADNDWhere.camp()]);
-  let query='',scope='',drag='';
+  let archive=false,query='',scope='',drag='';
   function read(){
     const data=JSON.parse(localStorage.getItem(key())||'{"folders":[],"places":{}}');
     if(!Array.isArray(data.folders)||!data.places)throw Error('Invalid folder data');
@@ -18,22 +18,30 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh}){
     });
   }
   function draw(rows){
-    if(scope!==key()){scope=key();query=''}
+    if(scope!==key()){scope=key();query='';archive=false;drag=''}
     let data;
     try{data=read()}catch{return '<small>Folder storage unavailable</small>'+rows.map(r=>r.html).join('')}
     const {folders,places}=data;
+    const archived=new Set(data.archive||[]);
+    rows=rows.filter(r=>archived.has(r.id)===archive);
     const groups=new Map([['',[]],...folders.map(f=>[f.id,[]])]);
     for(const row of rows.sort((a,b)=>a.name.localeCompare(b.name))){
       (groups.get(places[row.id])||groups.get('')).push(row);
     }
     function list(id){
       return groups.get(id).map(r=>'<div class="ad-row" '+(r.id?'draggable="true"':'')+'>'+r.html+
-        (r.id?'<button class="ad-more" data-dir="move" aria-label="Move '+attr(r.name)+' to folder" title="Move to folder">⋮</button>':'')+'</div>').join('');
+        (r.id?'<button class="ad-more" data-dir="move" aria-label="Move '+attr(r.name)+' to folder" title="Move to folder">↪</button><button class="ad-more" data-dir="menu" aria-label="Actor actions">⋮</button>':'')+'</div>').join('');
     }
-    let html='<div class="ad-list"><div class="ad-tools"><button data-dir="create">+ Actor</button><button data-dir="new">+ Folder</button></div><input type="search" aria-label="Search actors" placeholder="Search name, class or owner…" value="'+attr(query)+'">';
-    for(const f of folders){
-      html+='<div class="ad-folder" data-place="'+attr(f.id)+'"><div class="ad-tools"><button data-dir="fold" data-closed="'+!!f.closed+'" aria-expanded="'+(!f.closed||!!query)+'">'+(f.closed&&!query?'▸ ':'▾ ')+esc(f.name)+' · '+groups.get(f.id).length+'</button><button class="ad-more" data-dir="edit" aria-label="Edit folder">⋮</button></div><div class="ad-contents" '+(f.closed&&!query?'hidden':'')+'>'+list(f.id)+'</div></div>';
+    let html='<div class="ad-list"><div class="ad-tools"><button data-dir="create">+ Actor</button><button data-dir="new">+ Folder</button><button data-dir="archive">'+(archive?'Back':'Archive')+'</button></div><input type="search" aria-label="Search actors" placeholder="Search name, class or owner…" value="'+attr(query)+'">';
+    const seen=new Set();
+    function tree(parent){
+      return folders.filter(f=>(f.parent||'')===parent&&!seen.has(f.id)).sort((a,b)=>a.name.localeCompare(b.name)).map(f=>{
+        seen.add(f.id);
+        const color=/^#[a-f0-9]{6}$/i.test(f.color)?f.color:'#b68d54';
+        return '<div class="ad-folder" style="--stripe:'+color+'" data-place="'+attr(f.id)+'"><div class="ad-tools" draggable="true"><button data-dir="fold" data-closed="'+!!f.closed+'" aria-expanded="'+(!f.closed||!!query)+'">'+(f.closed&&!query?'▸ ':'▾ ')+esc(f.name)+' · '+groups.get(f.id).length+'</button><button class="ad-more" data-dir="sub" title="New subfolder">+</button><button class="ad-more" data-dir="edit" aria-label="Edit folder">⋮</button></div><div class="ad-contents" '+(f.closed&&!query?'hidden':'')+'>'+tree(f.id)+list(f.id)+'</div></div>';
+      }).join('');
     }
+    html+=tree('');
     return html+'<div data-place="">'+(folders.length?'<small>Unfiled</small>':'')+list('')+'</div><small data-empty hidden>No matching actors</small></div>';
   }
   function filter(){
@@ -62,14 +70,18 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh}){
     d.querySelector('[data-close]').onclick=()=>d.close();
     d.onclose=()=>d.remove();
     const at=key();
-    d.onsubmit=e=>{e.preventDefault();if(at!==key())return d.close();if(submit(new FormData(e.target))!==false)d.close()};
+    d.onsubmit=e=>{e.preventDefault();if(at!==key())return d.close();try{if(submit(new FormData(e.target))!==false)d.close()}catch(err){
+      let out=d.querySelector('[role=alert]');if(!out){out=document.createElement('small');out.setAttribute('role','alert');d.querySelector('form').append(out)}out.textContent=err.message;
+    }};
     d.showModal();
   }
   main.addEventListener('click',e=>{
     const b=e.target.closest('[data-dir]');if(!b)return;
     const op=b.dataset.dir,id=b.closest('[data-place]')?.dataset.place;
+    if(op==='menu')return actorMenu(e,b.closest('.ad-row'));
+    if(op==='archive'){archive=!archive;query='';refresh();return}
     if(op==='create')return createActor();
-    const data=read(),folder=data.folders.find(f=>f.id===id);
+    const data=read(),folder=op==='edit'?data.folders.find(f=>f.id===id):null;
     function createActor(){return modal('Create actor','<label>Type<select name="type"><option value="pc">Player character</option>'+(canGive()?'<option value="npc">Non-player character</option><option value="creature">Creature from Monsters</option>':'')+'</select></label><small>Characters use the creator in a new tab. Campaign membership rules apply.</small>','Create',form=>form.get('type')==='creature'?GCCSidebar.select('monsters'):window.open(ADNDWhere.link('adnd-game.html?createActor='+form.get('type'),''),'_blank','noopener'));}
     if(op==='fold')return change(d=>{const f=d.folders.find(x=>x.id===id);f.closed=!f.closed});
     if(op==='move'){
@@ -78,24 +90,186 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh}){
       return modal('Move '+row.querySelector('b').textContent,'<label>Folder<select name="to"><option value="">Unfiled</option>'+data.folders.map(f=>'<option value="'+attr(f.id)+'" '+(id===f.id?'selected':'')+'>'+esc(f.name)+'</option>').join('')+'</select></label>','Move',form=>move(actor,form.get('to')));
     }
     function newFolder(actor){
-      modal(folder?'Edit folder':'New folder','<label>Folder name<input name="name" maxlength="50" required value="'+attr(folder?.name||'')+'"></label>'+(folder?'<label><input type="checkbox" name="remove"> Remove folder and keep actors unfiled</label>':''),'Save',form=>{
+      const parent=folder?.parent||(op==='sub'?id:'');
+      const choices=data.folders.filter(f=>f!==folder).map(f=>'<option value="'+attr(f.id)+'" '+(f.id===parent?'selected':'')+'>'+esc(f.name)+'</option>').join('');
+      modal(folder?'Edit folder':'New folder','<label>Folder name<input name="name" maxlength="50" required value="'+attr(folder?.name||'')+'"></label><label>Parent<select name="parent"><option value="">Top level</option>'+choices+'</select></label><label>Color<input type="color" name="color" value="'+attr(folder?.color||'#b68d54')+'"></label>'+(folder?'<label><input type="checkbox" name="remove"> Remove folder and move contents to parent</label>':''),'Save',form=>{
         const name=form.get('name').trim();
         return change(d=>{
-          if(form.has('remove')){
-            d.folders=d.folders.filter(f=>f.id!==id);
-            for(const a in d.places)if(d.places[a]===id)delete d.places[a];
+          const f=folder&&d.folders.find(x=>x.id===id);
+          if(form.has('remove')&&f){
+            d.folders=d.folders.filter(x=>x!==f);
+            for(const x of d.folders)if(x.parent===id)x.parent=f.parent||'';
+            for(const a in d.places)if(d.places[a]===id)d.places[a]=f.parent||'';
             return;
           }
-          if(!name||d.folders.some(f=>f.id!==id&&f.name.toLowerCase()===name.toLowerCase()))throw Error('Choose a unique name.');
-          if(folder)d.folders.find(f=>f.id===id).name=name;
-          else{const uid='f'+Date.now();d.folders.push({id:uid,name});if(actor)d.places[actor]=uid}
+          if(!name||d.folders.some(x=>x!==f&&x.name.toLowerCase()===name.toLowerCase()))throw Error('Choose a unique name.');
+          const item=f||{id:'f'+Date.now()};
+          if(!f)d.folders.push(item);
+          item.name=name;item.color=form.get('color');
+          reparent(d,item.id,form.get('parent'));
+          if(actor)d.places[actor]=item.id;
         });
       });
     }
     newFolder();
   });
+  // Resolve again at confirmation time. Never edit a cached sheet or a retinue projection.
+  function mutate(id,op,name){
+    const binding=actorIndex()?.get(id);
+    if(!canGive()||!binding)throw Error('GM access and a current actor are required.');
+    const {actor:a,record:r}=binding,copy=op==='copy',del=op==='delete';
+    if(!del&&!name)throw Error('Enter a name.');
+    const uid=crypto.getRandomValues(new Uint32Array(4)).join('-');
+    if(a.source==='independent'){
+      if(r.placement&&!copy)throw Error('Remove this creature from its scene first.');
+      const rows=GCCCreatures.list(),i=rows.findIndex(x=>x.id===a.member);
+      if(i<0)throw Error('Creature no longer available.');
+      if(copy){const x={...rows[i],id:'beast-'+uid,name};delete x.placement;rows.push(x)}
+      else if(del)rows.splice(i,1);
+      else rows[i].name=name;
+      if(!copy)GCCCreatures.close(a.member);
+      GCCCreatures.write(rows);
+      return;
+    }
+    if(a.source!=='character')
+      throw Error('Release this actor from its company first.');
+    const key=GCC.KEYS?.add1eChars||'gcc-add1e-chars',cp=ADNDWhere.camp();
+    const list=JSON.parse(localStorage.getItem(key)||'[]'),pc=a.pc;
+    const i=list.findIndex(x=>String(x._id)===pc);
+    if(i<0)throw Error('Character no longer available.');
+    const camps=JSON.parse(localStorage.getItem(GCC.KEYS?.campaigns||'gcc-campaigns')||'[]');
+    const camp=camps.find(c=>String(c.id)===String(cp));
+    if(cp&&!camp)throw Error('Reload the campaign before making changes.');
+    const same=x=>String(x?._id||x?._ref?._id)===pc;
+    const refs=(camp?.characters||[]),ref=refs.find(same);
+    const ret=JSON.parse(localStorage.getItem('gcc-retinue-'+pc)||'{}');
+    const before=JSON.stringify(list);
+    let next=refs;
+    if(copy){
+      const x=structuredClone(list[i]);
+      if(!x)throw Error('This actor has no character sheet.');
+      for(const k of ['ownerUid','playerUid','henchmanOf','henchman','partyId','familiar','actorInventories','_ref','_load','_footPace'])delete x[k];
+      if(x.items){
+        const away=new Set(x.items.filter(v=>v.away?.hold).map(v=>v._id));
+        for(let n=away.size;n;){for(const v of x.items)if(v.in&&away.has(v.in))away.add(v._id);if(n===away.size)break;n=away.size}
+        x.items=x.items.filter(v=>!away.has(v._id));
+      }
+      delete x._born;
+      if(cp)x._born={camp:cp,at:Date.now()};
+      x._id='copy-'+uid;x.characterName=name;x._saved=Date.now();x.actorType=a.type;
+      list.push(x);
+      next=refs.concat([{_id:x._id,name,storageKey:key,role:a.type,partyMember:false}]);
+    }else{
+      if(pc===active())throw Error('Switch to another character before changing the character in play.');
+      if(refs.filter(same).length>1||list.filter(same).length>1)throw Error('Resolve duplicate records on the campaign page first.');
+      if(del&&Object.keys(localStorage).some(k=>k.startsWith('gcc-joined-')&&localStorage.getItem(k)===pc))
+        throw Error('Unassign this player character from the campaign first.');
+      if([...ActorWindows.frames.keys()].some(k=>k.startsWith(pc+'/')))throw Error('Close this character’s sheets first.');
+      if(camps.some(c=>c!==camp&&c.characters?.some(same)))throw Error('Also used in another campaign. Archive locally instead.');
+      if(ref?._ref||ref?.henchmanOf||ref?.pendingService||ref?.playerUid||list[i].ownerUid&&list[i].ownerUid!==(typeof GCCAuth==='undefined'?null:GCCAuth.getUser?.()?.uid))
+        throw Error('Manage this linked character from the campaign first.');
+      if(del){
+        if(camp&&(!ref||(ref.partyMember??(a.type==='pc'&&String(list[i]._born?.camp)!==String(cp)))))throw Error('Remove this character from the campaign party first.');
+        if(ret.members?.length||ret.mounts?.length||list[i].familiar||list[i].actorInventories?.actors?.length||
+          camps.some(c=>c.characters?.some(x=>String(x.henchmanOf)===pc)))throw Error('Release followers, mounts and familiars before deleting.');
+        if(localStorage.getItem(ADNDWhere.scoped('gh-journey-active',pc))||
+           (!map&&(CB||ADNDMembership.travellers(PTY.party).map(String).includes(pc)))||
+           (map&&window.GHPartyHUD?.companions?.()?.some(x=>String(x.id)===pc)))
+          throw Error('Finish the journey or combat and leave the travelling party first.');
+        list.splice(i,1);next=refs.filter(x=>!same(x));
+      }else{
+        list[i].characterName=name;list[i]._saved=Date.now();
+        next=refs.map(x=>same(x)?{...x,name}:x);
+      }
+    }
+    const json=JSON.stringify(list);
+    try{
+      GCC.save(key,list);
+      if(localStorage.getItem(key)!==json)throw Error('Character save failed.');
+      if(camp){
+        GCC.updateCampaign(cp,{characters:next,players:next.length});
+        if(JSON.stringify(GCC.getCampaign(cp)?.characters)!==JSON.stringify(next))throw Error('Campaign save failed.');
+      }
+    }catch(err){
+      if(localStorage.getItem(key)===json)GCC.save(key,JSON.parse(before));
+      throw err;
+    }
+    if(del){
+      if(typeof GCCSync!=='undefined')GCCSync.recordListDeletes?.(key,[pc]);
+      for(const k of Object.keys(localStorage)){
+        if((/^gcc-(scenepos|foes|met)-/.test(k)&&k.endsWith('-'+pc))||
+            ['gcc-retinue-'+pc,'gcc-where-'+pc,'gcc-clock-'+pc,ADNDWhere.key(cp,pc),
+             ADNDWhere.scoped('gcc-clock',pc),ADNDWhere.scoped('gh-flying-time',pc)].includes(k))localStorage.removeItem(k);
+      }
+    }
+  }
+  function popup(e,title,items){
+    const d=document.createElement('dialog');d.className='ad-dialog ad-popup';
+    const heading=document.createElement('strong');heading.textContent=title;d.append(heading);
+    for(const [label,fn] of items){
+      const b=document.createElement('button');b.textContent=label;b.type='button';
+      b.onclick=()=>{d.close();fn()};d.append(b);
+    }
+    d.onclose=()=>d.remove();
+    d.onclick=ev=>{if(ev.target===d)d.close()};
+    document.body.append(d);d.showModal();
+    const rect=e.target.getBoundingClientRect();
+    d.style.left=Math.max(0,Math.min(innerWidth-d.offsetWidth,e.clientX||rect.left))+'px';
+    d.style.top=Math.max(0,Math.min(innerHeight-d.offsetHeight,e.clientY||rect.bottom))+'px';
+  }
+  function actorMenu(e,row){
+    const b=row.querySelector('[data-actor-id]');if(!b)return;
+    const id=b.dataset.actorId,a=actorIndex()?.get(id)?.actor;if(!a)return;
+    const name=b.querySelector('b').textContent.trim();
+    const items=[['Open sheet',()=>choose(b)]];
+    if(a.pc)items.push(['Manage gear',()=>choose(b,'inv')]);
+    items.push(['Move to folder',()=>row.querySelector('[data-dir=move]').click()],
+      [archive?'Restore':'Archive on this device',()=>change(d=>{
+        d.archive=(d.archive||[]).filter(x=>x!==id);if(!archive)d.archive.push(id);
+      })]);
+    function action(op,label){
+      items.push([label,()=>modal(label+' · '+name,op==='delete'?
+        '<small>Permanently delete this record and its equipment? Type the actor name to confirm.</small><input name="name" required autocomplete="off">':
+        '<label>Name<input required maxlength="80" name="name" value="'+attr(name+(op==='copy'?' copy':''))+'"></label>',label,form=>{
+          const value=form.get('name').trim();
+          if(op==='delete'&&value!==name)throw Error('The name does not match.');
+          const current=actorIndex()?.get(id);
+          if(!current||current.actor.source!==a.source||current.actor.pc!==a.pc||
+            String((a.source==='character'?current.record.characterName:current.record.name)||'Unnamed').trim()!==name)
+            throw Error('Actor changed. Reopen the menu.');
+          mutate(id,op,value);
+          if(op==='delete')change(d=>{delete d.places[id];d.archive=(d.archive||[]).filter(x=>x!==id)});
+          else {archive=false;query='';refresh()}
+        })]);
+    }
+    if(canGive()){
+      if(['character','independent'].includes(a.source)){
+        action('rename','Rename');action('copy','Duplicate');action('delete','Delete actor');
+      }else if(a.pc)items.push(['Manage in company',()=>choose({dataset:{owner:a.pc,member:''}},a.source==='mount'?'mounts':'henchmen')]);
+    }
+    popup(e,name,items);
+  }
+  main.addEventListener('contextmenu',e=>{
+    const row=e.target.closest('.ad-row'),head=e.target.closest('.ad-folder>.ad-tools');
+    if(!row&&!head)return;
+    e.preventDefault();e.stopPropagation();
+    if(row)return actorMenu(e,row);
+    popup(e,'Folder',[['New subfolder',()=>head.querySelector('[data-dir=sub]').click()],
+      ['Edit or remove folder',()=>head.querySelector('[data-dir=edit]').click()]]);
+  });
+  function reparent(d,id,parent){
+    const byId=new Map(d.folders.map(f=>[f.id,f]));
+    const seen=new Set([id]);
+    for(let k=parent;k;k=byId.get(k).parent){
+      if(!byId.has(k)||seen.has(k))throw Error('Choose a parent outside this folder.');
+      seen.add(k);
+    }
+    byId.get(id).parent=parent;
+  }
   main.addEventListener('dragstart',e=>{
-    drag=e.target.closest('.ad-row')?.querySelector('[data-actor-id]')?.dataset.actorId||'';
+    const header=e.target.closest('.ad-folder>.ad-tools');
+    const actor=e.target.closest('.ad-row')?.querySelector('[data-actor-id]')?.dataset.actorId;
+    drag=header?'folder:'+header.parentElement.dataset.place:actor||'';
     if(drag)e.dataTransfer.setData('application/x-gcc-directory',drag);
   });
   main.addEventListener('dragover',e=>{if(drag&&e.target.closest('[data-place]'))e.preventDefault()});
@@ -103,7 +277,10 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh}){
   main.addEventListener('drop',e=>{
     const target=e.target.closest('[data-place]');
     if(drag&&target&&e.dataTransfer.getData('application/x-gcc-directory')===drag){
-      e.preventDefault();move(drag,target.dataset.place);drag='';
+      e.preventDefault();const to=target.dataset.place;
+      if(drag.startsWith('folder:'))change(d=>reparent(d,drag.slice(7),to));
+      else move(drag,to);
+      drag='';
     }
   });
   return {draw,filter};

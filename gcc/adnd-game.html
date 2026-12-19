@@ -911,7 +911,7 @@ const SCENES=ADNDLocations.scenes(ADNDWhere.camp());   // the places a character
 const TERRAIN_MILES_PER_FT={normal:.20,rugged:.15,'very-rugged':.10};
 function tripDays(miles,terrain,slowInches){return miles/(Math.max(1,slowInches)*10*(TERRAIN_MILES_PER_FT[terrain]||.20));}
 let SC='hommlet',LV=null;
-const ESC=s=>{const d=document.createElement('div');d.textContent=(s==null?'':String(s));return d.innerHTML;};
+const ESC_MAP={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};const ESC=s=>(s==null?'':String(s)).replace(/[&<>"']/g,c=>ESC_MAP[c]);
 const $=id=>document.getElementById(id);
 const lj=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
 const sj=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -6991,16 +6991,16 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-traps.js?v=abd9ba1d"></script>
 <script src="adnd-sheet-runtime.js?v=192200"></script>
 <script src="adnd-windows.js?v=1900"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=190900">
+<link rel="stylesheet" href="adnd-sidebar.css?v=192700">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=191500"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=191500"></script>
 <script src="adnd-monster-book.js?v=191400"></script>
 <script src="adnd-actors.js?v=191900"></script>
-<link rel="stylesheet" href="adnd-directory.css?v=191100">
-<script src="adnd-directory.js?v=191400"></script>
-<script src="adnd-travel-panel.js?v=192300"></script>
+<link rel="stylesheet" href="adnd-directory.css?v=192700">
+<script src="adnd-directory.js?v=192700"></script>
+<script src="adnd-travel-panel.js?v=192700"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

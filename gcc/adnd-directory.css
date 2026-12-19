@@ -14,3 +14,16 @@
 .ad-dialog strong{color:#e1b657;font-size:18px;overflow-wrap:anywhere}
 .ad-dialog button:last-child{background:#e1b657;color:#201811}
 .ad-dialog button{cursor:pointer}
+.ad-folder>.ad-tools{border-left:4px solid var(--stripe);cursor:grab}
+.ad-folder>.ad-tools [data-dir=fold]{text-align:left}
+.ad-folder>.ad-contents{border-color:var(--stripe)}
+.gcc-pane .ad-row .person{padding:5px;min-height:46px;line-height:1.25;border:0}
+.ad-row .seal{flex:none}
+.ad-row{border-bottom:1px solid #493a28}
+.ad-row:hover{background:#35291b}
+.ad-dialog.ad-popup{position:fixed;margin:0;width:min(235px,90vw);max-height:85dvh;padding:8px}
+.ad-popup strong{display:block;padding:7px}
+.ad-popup button,.ad-popup button:last-child{background:transparent;text-align:left;color:#efdfbf;border:none}
+.ad-popup button:hover,.ad-popup button:focus-visible{background:#493a28}
+.ad-dialog [role=alert],.ad-popup button:last-child{color:#ffb49a}
+.ad-dialog input[type=color]{height:42px}

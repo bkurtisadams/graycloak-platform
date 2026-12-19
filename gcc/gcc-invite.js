@@ -1,4 +1,6 @@
-// gcc-invite.js v1.2.0 — 2026-12-10
+// gcc-invite.js v1.2.1 — 2026-12-19
+// v1.2.1: pushSharedData caches uploaded image URLs back onto the local session / wiki entry with the same _id, not the
+//         same position — the shared copy leaves out DM-only sessions and GM-only wiki entries, so positions differ.
 // v1.2.0: a player can ask to join with a character that needs the GM's approval (players/{uid}.pending); the GM
 //         approves (it becomes the player's character) or declines (players/{uid}.declined); the player can withdraw.
 // v1.1.0: share gameCalendar, calendarToday and calendarEvents with players
@@ -406,8 +408,16 @@ const GCCInvite = (function() {
             if (shared.hqImage && shared.hqImage !== localCamp.hqImage) {
               localCamp.hqImage = shared.hqImage; dirty = true;
             }
+            const localOf = (sharedList, localList) => {
+              const ids = new Map();
+              (localList || []).forEach(x => { if (x && x._id) ids.set(x._id, x); });
+              const sameLen = (sharedList || []).length === (localList || []).length;
+              return (x, i) => x._id ? ids.get(x._id) : (sameLen ? (localList || [])[i] : null);
+            };
+            const localSes = localOf(shared.sessions, localCamp.sessions);
+            const localLore = localOf(shared.lore, localCamp.lore);
             (shared.sessions || []).forEach((s, i) => {
-              const ls = (localCamp.sessions || [])[i];
+              const ls = localSes(s, i);
               if (!ls) return;
               if (s.image && s.image !== ls.image) { ls.image = s.image; dirty = true; }
               (s.sections || []).forEach((sec, si) => {
@@ -420,7 +430,7 @@ const GCCInvite = (function() {
               });
             });
             (shared.lore || []).forEach((l, i) => {
-              const ll = (localCamp.lore || [])[i];
+              const ll = localLore(l, i);
               if (ll && l.image && l.image !== ll.image) { ll.image = l.image; dirty = true; }
             });
             if (dirty) {

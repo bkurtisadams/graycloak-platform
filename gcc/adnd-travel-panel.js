@@ -25,7 +25,41 @@
     p.innerHTML='<header class="win-h"><b>'+label+'</b><button class="pane-action" data-float title="Detach '+label+'">Pop out</button></header><main></main>';
     panes.set(id,p);panel.append(p);
   }
-  if(map)nav.insertAdjacentHTML('beforeend','<button id="fold" aria-label="Collapse sidebar">−</button>');
+  nav.insertAdjacentHTML('beforeend','<button id="fold" aria-label="Collapse sidebar">−</button>');
+  const layoutKey='gcc-sidebar-layout-v1';
+  dock.classList.add('gcc-layout');
+  const grip=document.createElement('div');
+  grip.className='dock-grip';grip.tabIndex=0;
+  grip.title='Drag to resize · Double-click to reset';
+  grip.setAttribute('role','separator');grip.setAttribute('aria-orientation','vertical');
+  grip.setAttribute('aria-label','Sidebar width');
+  dock.append(grip);
+  let width=340;
+  function size(n){
+    width=Math.min(650,Math.max(280,Math.round(n)||340));
+    dock.style.setProperty('--dock-width',width+'px');
+    for(const [k,v] of Object.entries({min:280,max:650,now:width}))grip.setAttribute('aria-value'+k,v);
+  }
+  function persist(){try{localStorage.setItem(layoutKey,JSON.stringify({width,mini:dock.classList.contains('mini')}))}catch{}}
+  function fold(mini){
+    dock.classList.toggle('mini',mini);
+    const b=nav.querySelector('#fold');
+    b.textContent=mini?'«':'»';b.dataset.mark=b.textContent;
+    b.title=mini?'Expand sidebar':'Collapse sidebar';b.setAttribute('aria-label',b.title);
+  }
+  for(const [i,b] of [...nav.querySelectorAll('[data-page]')].entries()){
+    b.dataset.mark=['✉','⚔','♟','⚒','♞','✎','⚙'][i];b.setAttribute('aria-label',b.textContent);
+  }
+  const layout=lj(layoutKey)||{};size(layout.width);fold(layout.mini??(innerWidth<1100));
+  grip.onpointerdown=e=>{if(!e.button)grip.setPointerCapture(e.pointerId)};
+  grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId))size(dock.getBoundingClientRect().right-e.clientX)};
+  grip.onlostpointercapture=persist;
+  grip.ondblclick=()=>{size(340);persist()};
+  grip.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight','Home'].includes(e.key))return;
+    e.preventDefault();e.stopPropagation();size(e.key==='Home'?340:width+(e.key==='ArrowLeft'?10:-10));persist();
+  };
+  if(!map)new ResizeObserver(()=>{if(byId('world').classList.contains('on')&&CUR)resize()}).observe(byId('vp'));
   const chat=panes.get('chat'),body=id=>panes.get(id).querySelector('main');
   const canGive=()=>map?runtime.canGive():isGM()&&(!ADNDWhere.camp()||campGm());
   GCCCreatures.init({canGive,esc:ESC,saved:()=>select('actors')});
@@ -51,7 +85,7 @@
   function select(id){
     if(!panes.has(id))return;
     if(floating(id)){floating(id).restore();return}
-    page=id;remember({page});dock.classList.remove('mini');
+    page=id;remember({page});fold(false);
     for(const [k,p] of panes)if(!floating(k))p.hidden=k!==id;
     for(const b of nav.querySelectorAll('[data-page]'))b.classList.toggle('on',b.dataset.page===id);
     if(!map&&id==='combat'&&byId('ct-switch')&&byId('here').classList.contains('popped'))byId('ct-switch').click();
@@ -106,7 +140,7 @@
     return '<button '+(actor?'data-actor-id="'+attr(actor)+'" ':'')+'class="person '+(member?'sub':'')+'" aria-pressed="'+(selected===id+'/'+member)+'" data-owner="'+attr(id)+'" data-member="'+attr(member)+'"><span class="seal">'+face+'</span><span><b>'+ESC(name||'Unnamed')+'</b><small>'+ESC(sub)+'</small></span></button>';
   }
   const cmd=(id,label)=>'<button class="tool" data-cmd="'+id+'">'+label+'</button>';
-  const directory=GCCDirectory(body('actors'),{esc:ESC,attr,canGive,refresh:render});
+  const directory=GCCDirectory(body('actors'),{esc:ESC,attr,canGive,refresh:render,actorIndex,choose,active,map});
   function actors(){
     let resources='';const own=[];
     const pcs=who(),index=actorIndex(pcs);
@@ -163,7 +197,6 @@
   const last=new Map();
   function render(){
     if(!active()||(!map&&!byId('world').classList.contains('on')))return;
-    if(map)byId('fold').textContent=dock.classList.contains('mini')?'+':'−';
     for(const [id,p] of panes){
       if(p.hidden||(!map&&id==='chat'))continue;
       let html='';
@@ -341,7 +374,7 @@
       remember({closed:[...closed]});
     },true);
     p.addEventListener('contextmenu',e=>{
-      const b=e.target.closest('[data-owner]');if(!b)return;
+      const b=e.target.closest('[data-owner]');if(!b||e.defaultPrevented)return;
       e.preventDefault();
       if(!b.dataset.owner)return choose(b);
       menu.innerHTML='<button data-tab="sheet">Open sheet</button><button data-tab="inv">Manage gear</button><button data-tab="level">Details</button>';
@@ -373,8 +406,8 @@
   document.addEventListener('keydown',e=>{if(e.key==='Escape')menu.hidden=true});
   nav.onclick=e=>{
     const id=e.target.dataset.page;
-    if(id)select(id);
-    if(e.target.id==='fold'){dock.classList.toggle('mini');render()}
+    if(id){select(id);persist()}
+    if(e.target.id==='fold'){fold(!dock.classList.contains('mini'));persist();render()}
   };
   nav.oncontextmenu=e=>{if(e.target.dataset.page){e.preventDefault();toggle(e.target.dataset.page)}};
   function sync(){
@@ -386,7 +419,7 @@
       selected=saved.selected||'';last.clear();
       select(panes.has(saved.page)?saved.page:map?'actors':'chat');
       for(const k of saved.floating||[])if(panes.has(k)&&!floating(k))toggle(k);
-      if(mini)dock.classList.add('mini');
+      if(mini)fold(true);
     }
     if(!map&&combat!==!!CB){
       combat=!!CB;

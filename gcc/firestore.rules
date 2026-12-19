@@ -1,5 +1,8 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v32: joining a GCC campaign takes an invite — campaigns/{id}/players/{uid} is created by the player only with
+//   viaInvite naming an active invite to that campaign made by its owner (the owner still adds anyone). invites/{code}
+//   is read by code, listed only by its maker (Traveller's referee by game), and always names its maker as ownerUid.
 // v31: the campaign's GM (its owner, or a platform GM) may act for any party in the campaign — move it, pass its
 //   crown, change who is in it, update any member's card, invite, and write to its log for one of its members.
 // v30 adds campaign henchmen: campaigns/{id}/henchmen/{charId} — a henchman's full sheet, published by the
@@ -391,11 +394,32 @@ service cloud.firestore {
     }
 
     // ── Invites ────────────────────────────────────────────────
+    // v32: a code is read one at a time by whoever holds it; only its maker lists, changes or deletes it, and an
+    // invite always names its maker. Traveller's referee lists by game == 'traveller' (traveller/client/publish.js).
     match /invites/{code} {
-      allow read: if isAuthed();
-      allow create: if isAuthed();
-      allow update, delete: if isAuthed()
+      allow get: if isAuthed();
+      allow list: if isAuthed()
+        && (resource.data.ownerUid == request.auth.uid
+            || resource.data.game == 'traveller');
+      allow create: if isAuthed()
+        && request.resource.data.get('ownerUid', '') == request.auth.uid;
+      allow update: if isAuthed()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.get('ownerUid', '') == request.auth.uid;
+      allow delete: if isAuthed()
         && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // v32: does this code open this campaign's player roster? It must be active, name this campaign and have been
+    // made by the campaign's owner. A missing invite denies by exists() rather than by evaluation error.
+    function gccInviteOpens(code, campaignId) {
+      return code is string
+        && code != ''
+        && exists(/databases/$(database)/documents/invites/$(code))
+        && get(/databases/$(database)/documents/invites/$(code)).data.get('campaignId', '') == campaignId
+        && get(/databases/$(database)/documents/invites/$(code)).data.get('active', false) == true
+        && get(/databases/$(database)/documents/invites/$(code)).data.get('ownerUid', '')
+           == get(/databases/$(database)/documents/campaigns/$(campaignId)).data.ownerUid;
     }
 
     // ── Campaigns ──────────────────────────────────────────────
@@ -422,10 +446,16 @@ service cloud.firestore {
           && request.resource.data.book.size() <= 990000;
       }
 
-      // Player roster: owner can manage all, players can add/read themselves.
+      // Player roster: owner can manage all, players read it and change their own record.
+      // v32: a player adds themselves only with an active invite to this campaign (viaInvite, gcc-invite.js joinCampaign).
       match /players/{playerId} {
         allow read: if isAuthed();
-        allow create, update: if isAuthed()
+        allow create: if isAuthed()
+          && (get(/databases/$(database)/documents/campaigns/$(campaignId)).data.ownerUid
+                == request.auth.uid
+              || (request.auth.uid == playerId
+                  && gccInviteOpens(request.resource.data.get('viaInvite', ''), campaignId)));
+        allow update: if isAuthed()
           && (request.auth.uid == playerId
               || get(/databases/$(database)/documents/campaigns/$(campaignId)).data.ownerUid
                  == request.auth.uid);

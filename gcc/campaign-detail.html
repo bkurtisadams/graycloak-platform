@@ -681,7 +681,7 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=191800"></script>
 <script src="gcc-storage.js?v=e0bcb37c"></script>
-<script src="gcc-invite.js?v=192300"></script>
+<script src="gcc-invite.js?v=192700"></script>
 <script src="adnd-campaign-directory.js?v=192300"></script>
 <script src="adnd-campaign-actors.js?v=191900"></script>
 <script src="adnd-roster.js?v=191800"></script>
@@ -691,7 +691,8 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="gcc-table-feed.js?v=ab655d68"></script>
 <script>
 GCC.init();
-const ESC=s=>{const d=document.createElement('div');d.textContent=s||'';return d.innerHTML};
+const ESC_MAP={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+const ESC=s=>String(s||'').replace(/[&<>"']/g,c=>ESC_MAP[c]);
 const PIP_COLORS=['#5090b0','#7a5a8a','#5a9a40','#d0a040','#c04040','#508a7a','#9a6a30','#6a6a9a'];
 const SYSTEM_COLORS={};GCC.SYSTEM_DEFS.forEach(s=>{SYSTEM_COLORS[s.id]=s.color});
 const LORE_COLORS={npc:'var(--lore-npc)',location:'var(--lore-location)',faction:'var(--lore-faction)',item:'var(--lore-item)',other:'var(--lore-other)'};
@@ -746,14 +747,14 @@ function resolveChar(savedChar,systemId,storageKey){
     name=savedChar.heroName||savedChar.name||'Unnamed';player=savedChar.playerName||'';portrait=savedChar.portraitData||'';
     const ab=savedChar.abilities||{};sub=savedChar.origin||'';
     const abKeys=['fighting','agility','strength','endurance','reason','intuition','psyche'];
-    const abSpan=k=>{const a=ab[k];if(!a)return'';return`<span><span class="ab">${k.substring(0,1).toUpperCase()}</span>${a.value!=null?a.value:''}</span>`};
+    const abSpan=k=>{const a=ab[k];if(!a)return'';return`<span><span class="ab">${k.substring(0,1).toUpperCase()}</span>${a.value!=null?ESC(String(a.value)):''}</span>`};
     const allAb=abKeys.map(abSpan).filter(Boolean).join('');
     if(allAb)statsHtml+=`<div class="entity-stats">${allAb}</div>`;
     const derived=[];
-    if(savedChar.health)derived.push(`<span>Health ${savedChar.health}</span>`);
-    if(savedChar.karma)derived.push(`<span>Karma ${savedChar.karma}</span>`);
+    if(savedChar.health)derived.push(`<span>Health ${ESC(String(savedChar.health))}</span>`);
+    if(savedChar.karma)derived.push(`<span>Karma ${ESC(String(savedChar.karma))}</span>`);
     if(savedChar.resourcesRank)derived.push(`<span>Res ${ESC(RANK_ABBR[savedChar.resourcesRank]||savedChar.resourcesRank)}</span>`);
-    if(savedChar.popularityHero!=null)derived.push(`<span>Pop ${savedChar.popularityHero}</span>`);
+    if(savedChar.popularityHero!=null)derived.push(`<span>Pop ${ESC(String(savedChar.popularityHero))}</span>`);
     if(derived.length)statsHtml+=`<div class="entity-derived">${derived.join('')}</div>`;
   }else if(systemId==='mp'){
     name=savedChar.name||'Unnamed';player=savedChar.player||'';portrait=savedChar._image||savedChar.portrait||'';
@@ -761,7 +762,7 @@ function resolveChar(savedChar,systemId,storageKey){
     let cp=0;if(savedChar.stats){for(const s of Object.values(savedChar.stats))cp+=parseFloat(s.cp)||0}
     if(savedChar.abilities){for(const a of savedChar.abilities)cp+=parseFloat(a.cp)||0}
     if(cp)sub=cp+' CPs'+(sub?' · '+sub:'');
-    if(savedChar.stats){const sl=['st','en','ag','in','cl'].map(k=>{const v=savedChar.stats[k]?(savedChar.stats[k].cp||'0'):'0';return`<span>${k.toUpperCase()}\u2009${v}</span>`});statsHtml+=`<div class="entity-stats">${sl.join('')}</div>`}
+    if(savedChar.stats){const sl=['st','en','ag','in','cl'].map(k=>{const v=savedChar.stats[k]?(savedChar.stats[k].cp||'0'):'0';return`<span>${k.toUpperCase()}\u2009${ESC(String(v))}</span>`});statsHtml+=`<div class="entity-stats">${sl.join('')}</div>`}
     const derived=[];if(savedChar.power)derived.push(`<span>Power ${ESC(savedChar.power)}</span>`);if(savedChar.hitPts)derived.push(`<span>HP ${ESC(savedChar.hitPts)}</span>`);if(savedChar.initiative)derived.push(`<span>Init ${ESC(savedChar.initiative)}</span>`);const _xp=savedChar.xpEarned||savedChar.xpTotal;if(_xp)derived.push(`<span>XP ${ESC(String(_xp))}</span>`);
     if(derived.length)statsHtml+=`<div class="entity-derived">${derived.join('')}</div>`;
   }else if(systemId==='add1e'){
@@ -811,12 +812,13 @@ function getCamp(){
   if(_isPlayerMode&&_sharedCamp)return _sharedCamp;
   return GCC.getCampaign(campId);
 }
-// Push campaign data to the players' shared doc with GM-only wiki entries stripped out.
-// GM-only lore must never leave the GM's browser — hiding it in the UI is not enough,
+// Push campaign data to the players' shared doc with DM-only sessions and GM-only wiki entries stripped out.
+// Neither may leave the GM's browser — hiding them in the UI is not enough,
 // since players read the shared doc directly.
 function pushSharedSanitized(cid,camp){
   if(!camp)return;
   const safe=Object.assign({},camp);
+  if(Array.isArray(camp.sessions))safe.sessions=camp.sessions.filter(s=>s&&s.visible!==false);
   if(Array.isArray(camp.lore)){
     // Drop entries flagged gmOnly, and strip the gmNotes field from the rest,
     // so no GM-only text ever reaches the players' shared copy.
@@ -954,7 +956,7 @@ function sessionExcerpt(s,limit){
 function rosterAvatars(s,charLookup,max){
   const ids=(s.roster||[]).filter(id=>charLookup.has(id));if(!ids.length)return'';
   let h='<span class="ses-avatars">';
-  ids.slice(0,max).forEach(id=>{const c=charLookup.get(id);h+=c.portrait?`<img class="ses-avatar" src="${c.portrait}" alt="" title="${ESC(c.name)}">`:`<span class="ses-avatar ph" title="${ESC(c.name)}">${ESC(c.name.slice(0,1))}</span>`});
+  ids.slice(0,max).forEach(id=>{const c=charLookup.get(id);h+=c.portrait?`<img class="ses-avatar" src="${ESC(c.portrait)}" alt="" title="${ESC(c.name)}">`:`<span class="ses-avatar ph" title="${ESC(c.name)}">${ESC(c.name.slice(0,1))}</span>`});
   if(ids.length>max)h+=`<span class="ses-avatar more" title="${ESC(ids.slice(max).map(id=>charLookup.get(id).name).join(', '))}">+${ids.length-max}</span>`;
   return h+'</span>';
 }
@@ -984,13 +986,13 @@ function buildSessionCard(s,idx,total,camp,imgMap,charLookup,pm_){
   const readButtonHtml=isTimeline?'':`<div class="session-read-row"><a class="session-read-btn" href="${recapUrl}">READ ${ESC(sesLabel)} →</a></div>`;
   const coverSrc=resolveImg(s.image,imgMap);
   const recapHtml=coverSrc
-    ?`<div class="session-recap"><div class="session-recap-img"><img src="${coverSrc}" alt="" loading="lazy" style="${GCCSections.coverStyle(s,'16/10')}"></div><div class="session-recap-text">${summaryHtml}${readButtonHtml}</div></div>`
+    ?`<div class="session-recap"><div class="session-recap-img"><img src="${ESC(coverSrc)}" alt="" loading="lazy" style="${GCCSections.coverStyle(s,'16/10')}"></div><div class="session-recap-text">${summaryHtml}${readButtonHtml}</div></div>`
     :`<div class="session-recap-noimg"><div class="session-recap-text">${summaryHtml}${readButtonHtml}</div></div>`;
 
   let rosterHtml='';
   const ids=(s.roster||[]).filter(id=>charLookup.has(id));
   if(ids.length){rosterHtml='<div class="session-roster"><span class="session-roster-label">ROSTER</span>';
-    ids.forEach(id=>{const c=charLookup.get(id);const ava=c.portrait?`<img src="${c.portrait}" alt="">`:`<span class="roster-ph">?</span>`;rosterHtml+=`<span class="session-roster-chip">${ava} ${ESC(c.name)}</span>`});
+    ids.forEach(id=>{const c=charLookup.get(id);const ava=c.portrait?`<img src="${ESC(c.portrait)}" alt="">`:`<span class="roster-ph">?</span>`;rosterHtml+=`<span class="session-roster-chip">${ava} ${ESC(c.name)}</span>`});
     rosterHtml+='</div>'}
   let tagsHtml='';
   (s.tags||[]).forEach(tag=>{const color=LORE_COLORS[tag.type]||'var(--tx3)';tagsHtml+=`<span class="session-tag"><span class="tag-dot" style="background:${color}"></span> ${ESC(tag.name)}</span>`});
@@ -1247,6 +1249,7 @@ function acctChipHtml(){
 }
 async function render(){
   const camp=getCamp(),page=document.getElementById('page-content');
+  if(!camp&&!_roleResolved&&typeof GCCAuth!=='undefined'&&GCCAuth.getUser()){pageNote('Loading...');return}
   if(!camp){page.innerHTML=`<div class="not-found"><div class="not-found-title">Campaign Not Found</div><div>This campaign doesn't exist or has been deleted.</div><div style="margin-top:12px"><a href="index.html">← Back to Dashboard</a></div></div>`;document.title='Not Found — GCC';return}
   const pm_=_isPlayerMode;
   const cleaned=dedupeCampaignData(camp);
@@ -1315,7 +1318,7 @@ async function render(){
   function buildEntityCard(resolved,ch,refKey,idx,camp,opts){
     opts=opts||{};
     const col=PIP_COLORS[idx%PIP_COLORS.length];
-    const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${resolved.portrait}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
+    const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${ESC(resolved.portrait)}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
     let nameHtml,viewHref='';const charSys=GCC.SYSTEM_DEFS.find(s=>s.id===camp.system);const effectiveKey=resolved.storageKey||refKey;
     const charTool=charSys?.tools.find(t=>t.charList===effectiveKey&&t.href)||charSys?.tools.find(t=>t.charList&&!t.vehicles&&t.href);
     const unresolved=camp.system==='add1e'&&!pm_&&resolved===ch&&!!refKey;
@@ -1396,7 +1399,7 @@ async function render(){
   if(!vehs.length){vehHtml+=`<div class="entity-empty">No vehicles assigned to this campaign.</div>`}
   else{vehHtml+='<div class="entity-grid">';vehs.forEach((v,i)=>{
     const col=PIP_COLORS[(i+3)%PIP_COLORS.length];const portrait=v.pictureData||v._image||'';
-    const portraitHtml=portrait?`<img class="entity-portrait" src="${portrait}" alt="" style="border-radius:4px">`:`<div class="entity-portrait-ph" style="border-radius:4px">🚗</div>`;
+    const portraitHtml=portrait?`<img class="entity-portrait" src="${ESC(portrait)}" alt="" style="border-radius:4px">`:`<div class="entity-portrait-ph" style="border-radius:4px">🚗</div>`;
     const sub=[v.model,v._totalCost!=null?v._totalCost+' CPs':''].filter(Boolean).join(' · ');
     const editLink=vehTool.href?` <a href="${ESC(vehTool.href)}" style="font-size:9px;color:var(--tx3);text-decoration:none" title="Edit">✎</a>`:'';
     const nameHtml=vehTool.href?`<a href="${ESC(vehTool.href)}?mode=view">${ESC(v.name||'Unnamed')}</a>${editLink}`:ESC(v.name||'Unnamed');
@@ -1433,7 +1436,7 @@ async function render(){
     const loreSrc=resolveImg(l.image,imgMap);
     const imageSize=['medium','large'].includes(l.imageSize)?l.imageSize:'icon';
     const sizeClass=imageSize==='icon'?'':` size-${imageSize}`;
-    const loreImgHtml=loreSrc?`<img class="lore-thumb${sizeClass}" src="${loreSrc}" alt="">`:'';
+    const loreImgHtml=loreSrc?`<img class="lore-thumb${sizeClass}" src="${ESC(loreSrc)}" alt="">`:'';
     const gmBadge=(!pm_&&l.gmOnly)?'<span class="lore-gm-badge">🔒 GM ONLY</span>':'';
     const gmNotesHtml=(!pm_&&l.gmNotes)?`<div class="lore-gm-notes"><span class="lore-gm-notes-hdr">🔒 GM ONLY</span>${ESC(l.gmNotes)}</div>`:'';
     loreHtml+=`<div class="lore-card" data-lore-type="${ESC(l.type)}"${l.gmOnly?' data-gm-only="1"':''}>${pm_?'':`<div class="lore-actions"><button class="session-action-btn" data-lore-edit="${origIdx}">Edit</button><button class="session-action-btn danger" data-lore-del="${origIdx}">Del</button></div>`}${loreImgHtml}<div class="lore-type-label">${ESC(typeLabel)}</div><div class="lore-name">${ESC(l.name)}${gmBadge}</div>${l.desc?`<div class="lore-desc">${ESC(l.desc)}</div>`:''}${gmNotesHtml}${refsText?`<div class="lore-refs">${ESC(refsText)}</div>`:''}</div>`;
@@ -1768,7 +1771,7 @@ async function loadMyCharSlot(){
     const isGMAssigned=!!me.gmAssigned;
     if(ch){
       const resolved=resolveChar(ch,sys,me.listKey);
-      const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${resolved.portrait}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
+      const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${ESC(resolved.portrait)}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
       const editHref=(!isGMAssigned&&charTool)?charTool.href+'?id='+encodeURIComponent(me.charId):'';
       const editLink=editHref?` <a href="${ESC(editHref)}" style="font-size:9px;color:var(--tx3);text-decoration:none" title="Edit">✎</a>`:'';
       const srcLabel=isGMAssigned?'<div class="entity-player" style="color:var(--tx3);font-style:italic">Assigned by GM</div>':'';
@@ -1884,7 +1887,7 @@ async function loadPlayerChars(){
     if(nm)playerKeys.add('nm:'+nm);
     const reserve=!!reserveMap[p.uid];
     const col=PIP_COLORS[cards.length%PIP_COLORS.length];
-    const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${resolved.portrait}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
+    const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${ESC(resolved.portrait)}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
     const nameInfo=pcNameHtml(resolved,p.listKey,p.charId);
     const reserveBadge=reserve?`<span class="entity-badge reserve">INACTIVE</span>`:'';
     // Player-assigned cards are managed on the Players tab, not via Edit Roster —
@@ -2028,7 +2031,7 @@ async function deleteCharFromCampaign(key){
   const entry=camp.characters.find(c=>camp.system==='add1e'?ADNDRoster.id(c)===key:(c._id&&c._id===key)||c.name===key);
   if(!entry)return;
   const nm=entry.name||'this character';
-  const ok=await GCCDialog.confirm('Remove from campaign','Remove "'+nm+'" from this campaign?<br>(The saved character itself is not deleted.)',{okText:'Remove',danger:true});
+  const ok=await GCCDialog.confirm('Remove from campaign','Remove "'+ESC(nm)+'" from this campaign?<br>(The saved character itself is not deleted.)',{okText:'Remove',danger:true});
   if(!ok)return;
   if(camp.system==='add1e'&&!await ADNDRoster.allowed(camp,camp.characters.filter(c=>c!==entry)))return;
   clearStoredCampaignAssignment(camp.system==='add1e'?{...entry,_id:ADNDRoster.id(entry)}:entry,camp.id);
@@ -2043,7 +2046,7 @@ async function deleteCharFromCampaignByName(name){
   const target=(name||'').trim().toLowerCase();
   const entry=camp.characters.find(c=>(c.name||'').trim().toLowerCase()===target);
   if(!entry)return;
-  const ok=await GCCDialog.confirm('Remove duplicate','Remove the campaign roster entry for "'+(entry.name||'this character')+'"?<br>(The player\'s own character is not affected.)',{okText:'Remove',danger:true});
+  const ok=await GCCDialog.confirm('Remove duplicate','Remove the campaign roster entry for "'+ESC(entry.name||'this character')+'"?<br>(The player\'s own character is not affected.)',{okText:'Remove',danger:true});
   if(!ok)return;
   camp.characters=camp.characters.filter(c=>c!==entry);
   GCC.updateCampaign(campId,{characters:camp.characters});
@@ -2076,7 +2079,7 @@ async function openCharPickerModal(sys,listKey){
   if(sys==='add1e'&&!await canAssignPlayer(picked._id,me_?.uid))return;
   if(sys==='add1e'&&!(picked._born&&picked._born.camp===campId&&me_&&picked.ownerUid===me_.uid)){
     const nm=picked.characterName||picked.name||'Unnamed';
-    const okA=await GCCDialog.confirm('Ask the GM to approve','“'+nm+'” was not rolled for this campaign, so the GM decides whether it may join. Send the request?',{okText:'Send request'});
+    const okA=await GCCDialog.confirm('Ask the GM to approve','“'+ESC(nm)+'” was not rolled for this campaign, so the GM decides whether it may join. Send the request?',{okText:'Send request'});
     if(!okA)return;
     const q=await GCCInvite.requestCharacter(campId,picked._id,listKey,{name:nm,sub:picked.characterClass?picked.characterClass+(picked.level?' '+picked.level:''):''});
     if(q.ok){loadMyCharSlot();loadPlayerRoster();if(typeof loadPlayCard==='function')loadPlayCard();}
@@ -2123,7 +2126,7 @@ async function exportJournal(){
     if(playedStr)entriesHtml+=`<span class="j-date-played">PLAYED: ${ESC(playedStr)}</span>`;
     if(isDmOnly)entriesHtml+=`<span class="j-dm-badge">DM ONLY</span>`;
     entriesHtml+=`</div>`;
-    if(coverSrc)entriesHtml+=`<div class="j-cover"><img src="${coverSrc}" alt=""${GCCSections.coverAspect(s)?` style="${GCCSections.coverStyle(s)}"`:''}></div>`;
+    if(coverSrc)entriesHtml+=`<div class="j-cover"><img src="${ESC(coverSrc)}" alt=""${GCCSections.coverAspect(s)?` style="${GCCSections.coverStyle(s)}"`:''}></div>`;
     if(s.text)entriesHtml+=`<div class="j-summary">${ESC(s.text)}</div>`;
     if(s.sections&&s.sections.length){
       const jComic=panelStyle(camp)==='comic';
@@ -2216,12 +2219,12 @@ function buildSectionRow(sec,i){
       const thumbStyle=cropped?`aspect-ratio:${asp};object-fit:cover;object-position:${Math.round(f.x*100)}% ${Math.round(f.y*100)}%`:'aspect-ratio:16/10;object-fit:contain';
       const dot=cropped?`<span class="sm-focus-dot" style="left:${(f.x*100).toFixed(1)}%;top:${(f.y*100).toFixed(1)}%"></span>`:'';
       const wRow=`<span class="sm-w-row">${IMG_WIDTHS.map(w=>`<button class="sm-w-btn${imgWidth(img)===w?' on':''}" data-sec-img-w="${i}-${j}-${w}" title="${w} width">${IMG_WIDTH_LABELS[w]}</button>`).join('')}</span>`;
-      trayHtml+=`<div class="sm-img-card" data-sec-img-card="${i}-${j}" draggable="true"><span class="sm-img-grip" title="Drag to reorder">⠿</span><div class="sm-thumb${cropped?' focusable':''}" style="width:${asp==='2/3'?72:asp==='1/1'?84:104}px" data-sec-img-focus="${i}-${j}" title="${cropped?'Click to set the focus point':''}"><img src="${img.src}" alt="" style="${thumbStyle}">${dot}</div><div class="sm-img-meta"><input class="gcc-dlg-input sm-img-cap" placeholder="Caption" value="${ESC(img.caption||'')}" data-sec-img-cap="${i}-${j}">${wRow}<span class="sm-img-tools"><button class="sm-mini-btn" data-sec-img-splash="${i}-${j}" title="Make this panel full width">⤢ FULL</button><button class="sm-mini-btn danger" data-sec-img-rm="${i}-${j}" title="Remove panel">✕ REMOVE</button></span></div></div>`;
+      trayHtml+=`<div class="sm-img-card" data-sec-img-card="${i}-${j}" draggable="true"><span class="sm-img-grip" title="Drag to reorder">⠿</span><div class="sm-thumb${cropped?' focusable':''}" style="width:${asp==='2/3'?72:asp==='1/1'?84:104}px" data-sec-img-focus="${i}-${j}" title="${cropped?'Click to set the focus point':''}"><img src="${ESC(img.src)}" alt="" style="${thumbStyle}">${dot}</div><div class="sm-img-meta"><input class="gcc-dlg-input sm-img-cap" placeholder="Caption" value="${ESC(img.caption||'')}" data-sec-img-cap="${i}-${j}">${wRow}<span class="sm-img-tools"><button class="sm-mini-btn" data-sec-img-splash="${i}-${j}" title="Make this panel full width">⤢ FULL</button><button class="sm-mini-btn danger" data-sec-img-rm="${i}-${j}" title="Remove panel">✕ REMOVE</button></span></div></div>`;
     });
     trayHtml+=`<div class="sm-drop" data-sec-drop="${i}">Drop images here</div></div>`;
     const previewHtml=imgs.length?`<div class="sm-place-lbl" style="margin-top:8px">PREVIEW</div><div class="sm-preview" data-sec-preview="${i}">${GCCSections.render(sec,{escape:ESC,comic:panelStyle(camp)==='comic'})}</div>`:'';
     const nameTxt=(sec.title||'').trim();
-    const hdrThumb=imgs.length&&imgs[0].src?`<img class="sm-sec-thumb" src="${imgs[0].src}" alt="" data-sec-toggle="${i}">`:'';
+    const hdrThumb=imgs.length&&imgs[0].src?`<img class="sm-sec-thumb" src="${ESC(imgs[0].src)}" alt="" data-sec-toggle="${i}">`:'';
     const meta=imgs.length?`<span class="sm-sec-meta">${imgs.length} panel${imgs.length===1?'':'s'}${preset?' · '+GCCSections.PRESET_LABELS[preset].toLowerCase():' · '+GCCSections.POS_LABELS[pos].toLowerCase()}</span>`:'';
     const bodyHtml=open?`<div class="sm-sec-body" data-sec-body="${i}"><input class="gcc-dlg-input" placeholder="Section title" value="${ESC(sec.title)}" data-sec-title="${i}"><textarea class="gcc-dlg-ta" placeholder="Section text..." data-sec-text="${i}">${ESC(sec.text)}</textarea>${imgs.length?presetsHtml+aspectHtml:''}${trayHtml}${previewHtml}</div>`:'';
     return`<div class="sm-sec${open?' open':''}" data-sec-idx="${i}" draggable="true"><div class="sm-sec-hdr"><span class="sm-sec-grip" title="Drag to reorder">⠿</span><button class="sm-sec-caret" data-sec-toggle="${i}">${open?'▾':'▸'}</button>${hdrThumb}<span class="sm-sec-name${nameTxt?'':' untitled'}" data-sec-toggle="${i}">${nameTxt?ESC(nameTxt):'Untitled section'}</span>${meta}<button class="sm-sec-del" data-sec-remove="${i}" title="Remove section">✕</button></div>${bodyHtml}</div>`;
@@ -2230,7 +2233,7 @@ function buildSectionRow(sec,i){
 function buildSessionModalBody(camp,isTimeline){
   const xpLbl=GCC.xpLabel(camp.system);
   const cvCropped=sesImageAspect!=='none',cvF=GCCSections.focus({focus:sesImageFocus});
-  const imgPreview=sesImageData?`<div class="sm-cover-box${cvCropped?' focusable':''}" id="sm-cover-focus" title="${cvCropped?'Click to set the focus point':''}"><img class="gcc-dlg-img-preview sm-cover-img" src="${sesImageData}" style="${GCCSections.coverStyle({imageAspect:sesImageAspect,imageFocus:sesImageFocus},'none')}">${cvCropped?`<span class="sm-focus-dot" style="left:${(cvF.x*100).toFixed(1)}%;top:${(cvF.y*100).toFixed(1)}%"></span>`:''}</div><div class="sm-place-row" style="margin-top:6px"><span class="sm-place-lbl">CROP</span><span class="sm-seg">${GCCSections.ASPECTS.map(ap=>`<button class="sm-seg-btn${sesImageAspect===ap?' on':''}" data-cover-aspect="${ap}" title="${ap==='none'?'Show the whole cover':'Crop the cover to '+GCCSections.ASPECT_LABELS[ap]+' on the card and recap'}">${GCCSections.ASPECT_LABELS[ap]}</button>`).join('')}</span>${cvCropped?'<span class="sm-hint">Click the image to set its focus point</span>':''}</div>`:(sesImageData===null&&_sesImageOrigKey?`<div style="font-size:11px;color:var(--red);padding:6px 0">⚠ Saved cover image couldn't be loaded. Upload again to replace it; saving keeps the existing reference.</div>`:'');
+  const imgPreview=sesImageData?`<div class="sm-cover-box${cvCropped?' focusable':''}" id="sm-cover-focus" title="${cvCropped?'Click to set the focus point':''}"><img class="gcc-dlg-img-preview sm-cover-img" src="${ESC(sesImageData)}" style="${GCCSections.coverStyle({imageAspect:sesImageAspect,imageFocus:sesImageFocus},'none')}">${cvCropped?`<span class="sm-focus-dot" style="left:${(cvF.x*100).toFixed(1)}%;top:${(cvF.y*100).toFixed(1)}%"></span>`:''}</div><div class="sm-place-row" style="margin-top:6px"><span class="sm-place-lbl">CROP</span><span class="sm-seg">${GCCSections.ASPECTS.map(ap=>`<button class="sm-seg-btn${sesImageAspect===ap?' on':''}" data-cover-aspect="${ap}" title="${ap==='none'?'Show the whole cover':'Crop the cover to '+GCCSections.ASPECT_LABELS[ap]+' on the card and recap'}">${GCCSections.ASPECT_LABELS[ap]}</button>`).join('')}</span>${cvCropped?'<span class="sm-hint">Click the image to set its focus point</span>':''}</div>`:(sesImageData===null&&_sesImageOrigKey?`<div style="font-size:11px;color:var(--red);padding:6px 0">⚠ Saved cover image couldn't be loaded. Upload again to replace it; saving keeps the existing reference.</div>`:'');
   let sectionsHtml='';
   if(!isTimeline){const ps=panelStyle(camp);sectionsHtml=`<div class="sm-rail-hdr sm-sections-hdr"><label class="gcc-dlg-label">SECTIONS (optional — for structured recaps)</label><span class="sm-panel-style" title="Panel style for every issue in this campaign. Saves immediately."><span class="sm-place-lbl">PANELS</span><span class="sm-seg"><button class="sm-seg-btn${ps==='plain'?' on':''}" data-panel-style="plain">Plain</button><button class="sm-seg-btn${ps==='comic'?' on':''}" data-panel-style="comic">Comic</button></span></span></div><div class="gcc-dlg-sections" id="sm-sections">${sesSections.map((sec,i)=>buildSectionRow(sec,i)).join('')}</div><button class="gcc-dlg-sec-add" id="sm-add-section">+ Add Section</button>`}
   // Character participation checklist
@@ -2243,7 +2246,7 @@ function buildSessionModalBody(camp,isTimeline){
       const refKey=ch.storageKey||ch.listKey||'';
       if(refKey){try{const saved=JSON.parse(localStorage.getItem(refKey))||[];const found=ch._id?saved.find(x=>x._id===ch._id):null;if(found){name=found.heroName||found.characterName||found.name||name;portrait=found.portraitData||found.portrait||found._image||''}}catch(e){}}
       const id=ch._id||ch.name;const checked=sesRoster.includes(id);
-      const ava=portrait?`<img src="${portrait}">`:`<span class="char-ph">?</span>`;
+      const ava=portrait?`<img src="${ESC(portrait)}">`:`<span class="char-ph">?</span>`;
       charCheckHtml+=`<label class="gcc-dlg-char-check${checked?' checked':''}" data-char-id="${ESC(id)}">${ava} ${ESC(name)}<input type="checkbox" data-roster-id="${ESC(id)}"${checked?' checked':''}></label>`;
     });
     charCheckHtml+='</div></div>';
@@ -2593,7 +2596,7 @@ function captureLoreFields(){return{type:document.getElementById('lm-type')?.val
 function restoreLoreFields(v){if(!v)return;const f=(id,val)=>{const el=document.getElementById(id);if(el)el.value=val||''};f('lm-subtype',v.subtype);f('lm-name',v.name);f('lm-desc',v.desc);f('lm-image-size',v.imageSize||'icon');f('lm-gmnotes',v.gmNotes);const sel=document.getElementById('lm-type');if(sel)sel.value=v.type||'npc';const gm=document.getElementById('lm-gmonly');if(gm)gm.checked=!!v.gmOnly}
 function buildLoreModalBody(l){
   const typeOptions=GCC.LORE_TYPES.map(t=>`<option value="${t}"${l&&l.type===t?' selected':''}>${GCC.LORE_TYPE_LABELS[t]}</option>`).join('');
-  const imgPreview=loreImageData?`<img class="gcc-dlg-img-preview" src="${loreImageData}">`:(loreImageData===null&&_loreImageOrigKey?`<div style="font-size:11px;color:var(--red);padding:6px 0">⚠ Saved image couldn't be loaded. Upload again to replace it; saving keeps the existing reference.</div>`:'');
+  const imgPreview=loreImageData?`<img class="gcc-dlg-img-preview" src="${ESC(loreImageData)}">`:(loreImageData===null&&_loreImageOrigKey?`<div style="font-size:11px;color:var(--red);padding:6px 0">⚠ Saved image couldn't be loaded. Upload again to replace it; saving keeps the existing reference.</div>`:'');
   const imageSize=l&&['medium','large'].includes(l.imageSize)?l.imageSize:'icon';
   const sizeOptions=[['icon','Icon (64 px)'],['medium','Medium (128 px)'],['large','Large (full panel width)']].map(([v,label])=>`<option value="${v}"${imageSize===v?' selected':''}>${label}</option>`).join('');
   return`<div class="gcc-dlg-row"><div><label class="gcc-dlg-label">TYPE</label><select class="gcc-dlg-select" id="lm-type">${typeOptions}</select></div><div><label class="gcc-dlg-label">SUBTYPE (optional)</label><input class="gcc-dlg-input" id="lm-subtype" placeholder="e.g. Villain, HQ Room" value="${l?ESC(l.subtype||''):''}"></div></div><label class="gcc-dlg-label">NAME</label><input class="gcc-dlg-input" id="lm-name" placeholder="e.g. Whiplash, ESU Campus" value="${l?ESC(l.name):''}"><label class="gcc-dlg-label">DESCRIPTION</label><textarea class="gcc-dlg-ta" id="lm-desc" rows="3" placeholder="Brief description...">${l?ESC(l.desc||''):''}</textarea><label class="gcc-dlg-label">IMAGE</label><div class="gcc-dlg-img-area" id="lm-img-area">${imgPreview}<div class="gcc-dlg-img-btns"><button class="gcc-dlg-img-btn" id="lm-img-upload">Upload</button><button class="gcc-dlg-img-btn" id="lm-img-paste">Paste</button>${loreImageData?'<button class="gcc-dlg-img-btn danger" id="lm-img-clear">Remove</button>':''}</div><input type="file" id="lm-img-file" accept="image/*" style="display:none"></div><label class="gcc-dlg-label">IMAGE SIZE</label><select class="gcc-dlg-select" id="lm-image-size">${sizeOptions}</select><div class="gcc-dlg-gmnotes"><label class="gcc-dlg-label" style="color:var(--red)">🔒 GM-ONLY NOTES<span class="gm-hint">Shown to you on this card but stripped from the players' view</span></label><textarea class="gcc-dlg-ta" id="lm-gmnotes" rows="3" placeholder="Secrets, true motives, plot hooks players shouldn't see...">${l?ESC(l.gmNotes||''):''}</textarea></div><label class="gcc-dlg-gmcheck"><input type="checkbox" id="lm-gmonly"${l&&l.gmOnly?' checked':''}> 🔒 Hide entire entry from players <span class="gm-hint">Whole card hidden, not just the notes</span></label>`;
@@ -3030,7 +3033,7 @@ function openVehicleAssignModal(){
     const assigned=v._campaign===campId;
     const takenElsewhere=v._campaign&&v._campaign!==campId;
     const portrait=v.pictureData||v._image||'';
-    const ava=portrait?`<img src="${portrait}" style="width:24px;height:24px;border-radius:3px;object-fit:contain;border:1px solid var(--brd)">`:`<span style="width:24px;height:24px;border-radius:3px;background:var(--bg-section);display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:var(--tx3)">🚗</span>`;
+    const ava=portrait?`<img src="${ESC(portrait)}" style="width:24px;height:24px;border-radius:3px;object-fit:contain;border:1px solid var(--brd)">`:`<span style="width:24px;height:24px;border-radius:3px;background:var(--bg-section);display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:var(--tx3)">🚗</span>`;
     const sub=[v.model,v._totalCost!=null?v._totalCost+' CPs':''].filter(Boolean).join(' · ');
     const disabled=takenElsewhere?' disabled':'';
     const note=takenElsewhere?' <span style="font-size:9px;color:var(--tx3)">(assigned elsewhere)</span>':'';
@@ -3124,7 +3127,7 @@ async function loadPlayCard(){
     if(loc&&loc.kind==='world')seen='the wilds'+(loc.hex?' ('+loc.hex+')':'');else if(loc&&SN[loc.scene])seen=SN[loc.scene];
     else if(localStorage.getItem('gcc-scenepos-hommlet-'+me.charId))seen='Hommlet';
   }catch(e){}
-  const port=r.portrait?`<img class="play-port" src="${r.portrait}" alt="">`:`<div class="play-port">${ESC((r.name||'?').charAt(0).toUpperCase())}</div>`;
+  const port=r.portrait?`<img class="play-port" src="${ESC(r.portrait)}" alt="">`:`<div class="play-port">${ESC((r.name||'?').charAt(0).toUpperCase())}</div>`;
   const sheet=(!me.gmAssigned&&charTool)?charTool.href+'?id='+encodeURIComponent(me.charId):'';
   el.innerHTML=`${port}<div class="play-info"><div class="play-name">${ESC(r.name)}</div>${line?`<div class="play-line">${ESC(line)}</div>`:''}${seen?`<div class="play-line">Last seen in <b>${ESC(seen)}</b></div>`:''}</div><div class="play-acts">${playT?'<button class="tbtn primary big" id="play-go">▶ Continue adventure</button>':''}<div class="play-btns">${sheet?`<a class="tbtn" href="${ESC(sheet)}">Character sheet</a>`:''}${playT?`<a class="tbtn" href="${ESC(toolHref(playT))}">Switch</a>`:''}</div></div>`;
   document.getElementById('play-go')?.addEventListener('click',()=>{
@@ -3214,7 +3217,7 @@ async function renameBattle(battleId,name){
   loadBattles();
 }
 async function deleteBattle(battleId,name){
-  const ok=await GCCDialog.confirm('Delete battle','Delete "'+name+'"? Spectator and player links to it will stop working. This cannot be undone.',{okText:'Delete',danger:true});
+  const ok=await GCCDialog.confirm('Delete battle','Delete "'+ESC(name)+'"? Spectator and player links to it will stop working. This cannot be undone.',{okText:'Delete',danger:true});
   if(!ok)return;
   try{
     const db=(typeof firebase!=='undefined'&&firebase.firestore)?firebase.firestore():null;
@@ -3402,12 +3405,55 @@ async function loadFights(){
 // from cache after every render. Function-declaration binding is reassignable.
 {const _renderBase=render;render=async function(){await _renderBase.apply(this,arguments);renderBattlesRow();renderFightsRow();loadPlayCard()};}
 
-// Detect player mode: if user is not the owner, fetch shared data from Firestore
+let _roleResolved=false,_roleBusy=false;
+function pageNote(title,bodyHtml){document.getElementById('page-content').innerHTML=`<div class="not-found"><div class="not-found-title">${ESC(title)}</div>${bodyHtml?`<div>${bodyHtml}</div>`:''}</div>`}
+
+// Detect player mode: if user is not the owner, fetch shared data from Firestore.
+// Runs on the first gcc-sync-ready with a signed-in user, however late that arrives (slow sync, or a sign-in made on this page).
+async function resolveRole(){
+  if(_roleResolved||_roleBusy||typeof GCCAuth==='undefined'||typeof GCCInvite==='undefined'||!GCCAuth.getUser())return;
+  _roleBusy=true;
+  try{
+    // isOwner answers false when its read fails (e.g. a read made as sign-in settles), which used to drop the GM into
+    // player mode. Only a campaign record that names another owner makes this a player's page.
+    let owner=await GCCInvite.isOwner(campId);
+    if(!owner){
+      for(let i=0;i<3&&!owner;i++){
+        await new Promise(r=>setTimeout(r,800));
+        try{const s=await firebase.firestore().collection('campaigns').doc(campId).get();const o=s.exists?(s.data().ownerUid||null):null;
+          owner=!o||o===GCCAuth.getUser().uid;if(o&&o!==GCCAuth.getUser().uid)break;}
+        catch(e){if(i===2)owner=!!GCC.getCampaign(campId);}
+      }
+    }
+    if(!owner){
+      // Player mode: fetch shared campaign data from Firestore
+      console.log('[GCC] Player mode — fetching shared campaign data');
+      const shared=await GCCInvite.getSharedData(campId);
+      _roleResolved=true;
+      if(shared){
+        _isPlayerMode=true;
+        _sharedCamp=Object.assign({id:campId},shared);
+        render();
+      }else if(!GCC.getCampaign(campId)){
+        pageNote('Campaign unavailable','This campaign could not be loaded. It may have been removed, or the connection dropped. Reload to try again.<div style="margin-top:12px"><a href="index.html">← Back to Dashboard</a></div>');
+      }
+    } else {
+      // GM mode: push current data to shared doc so players can see it
+      console.log('[GCC] GM mode — pushing shared campaign data');
+      _roleResolved=true;
+      render._gmConfirmed=true;
+      const camp=GCC.getCampaign(campId);
+      if(camp){pushSharedSanitized(campId,camp)}else{render()}
+    }
+  }catch(e){console.warn('[GCC] role check failed:',e);_roleResolved=true;if(!getCamp())render()}
+  finally{_roleBusy=false}
+  loadBattles();   // battles list — after auth + role resolved
+  loadFights();    // OD&D fights — same timing
+}
 (async function initPage(){
   // Try local render first (works for GM or offline)
-  const localCamp=GCC.getCampaign(campId);
-  if(localCamp){render()}
-  else{document.getElementById('page-content').innerHTML='<div class="not-found"><div class="not-found-title">Loading...</div></div>'}
+  if(GCC.getCampaign(campId)){render()}
+  else{pageNote('Loading...')}
 
   // Wait for auth+firestore to be fully ready (Firestore SDK loads async in gcc-sync)
   if(typeof GCCAuth==='undefined'||typeof GCCInvite==='undefined'){return}
@@ -3420,43 +3466,20 @@ async function loadFights(){
     new Promise(r=>{setTimeout(()=>r('timeout'),8000)})
   ]);
 
-  if(ready==='noauth'||ready==='timeout'){return}
-  if(!GCCAuth.getUser()){return}
-
-  // isOwner answers false when its read fails (e.g. a read made as sign-in settles), which used to drop the GM into
-  // player mode. Only a campaign record that names another owner makes this a player's page.
-  let owner=await GCCInvite.isOwner(campId);
-  if(!owner){
-    for(let i=0;i<3&&!owner;i++){
-      await new Promise(r=>setTimeout(r,800));
-      try{const s=await firebase.firestore().collection('campaigns').doc(campId).get();const o=s.exists?(s.data().ownerUid||null):null;
-        owner=!o||o===GCCAuth.getUser().uid;if(o&&o!==GCCAuth.getUser().uid)break;}
-      catch(e){if(i===2)owner=!!localCamp;}
-    }
+  if(ready==='sync'){resolveRole();return}
+  // Nothing saved on this device to show: say why instead of leaving "Loading..." up.
+  if(getCamp()||_roleResolved||_roleBusy)return;
+  if(ready==='noauth'&&!GCCAuth.getUser()){
+    pageNote('Sign in to view this campaign','This campaign is not saved on this device. Sign in with the account you use for it.<div style="margin-top:14px"><button class="camp-btn" id="btn-note-signin">Sign in</button> <a class="camp-btn" href="index.html">← Dashboard</a></div>');
+    document.getElementById('btn-note-signin')?.addEventListener('click',()=>GCCAuth.showModal());
+  }else{
+    pageNote('Still connecting…','This is taking longer than usual. The campaign opens as soon as the connection comes through. If nothing changes, check your connection and reload.');
   }
-  if(!owner){
-    // Player mode: fetch shared campaign data from Firestore
-    console.log('[GCC] Player mode — fetching shared campaign data');
-    const shared=await GCCInvite.getSharedData(campId);
-    if(shared){
-      _isPlayerMode=true;
-      _sharedCamp=Object.assign({id:campId},shared);
-      render();
-    }
-  } else {
-    // GM mode: push current data to shared doc so players can see it
-    console.log('[GCC] GM mode — pushing shared campaign data');
-    render._gmConfirmed=true;
-    const camp=GCC.getCampaign(campId);
-    if(camp){pushSharedSanitized(campId,camp)}
-  }
-  loadBattles();   // battles list — after auth + role resolved
-  loadFights();    // OD&D fights — same timing
 })();
 window.addEventListener('storage',e=>{
   if(e.key==='gcc-campaigns'&&document.getElementById('actor-directory'))loadPlayerChars();
 });
-window.addEventListener('gcc-sync-ready',()=>{render()});
+window.addEventListener('gcc-sync-ready',()=>{render();resolveRole()});
 // Keep the signed-in account chip current if auth resolves/changes after first render
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange){GCCAuth.onAuthChange(()=>{const el=document.getElementById('camp-acct');if(el)el.outerHTML=acctChipHtml()});}
 

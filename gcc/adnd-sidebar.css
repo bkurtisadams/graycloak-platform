@@ -69,3 +69,17 @@ body:has(#travel-panel) #phud-left{height:auto;bottom:auto}
 .mb-list dt,.mb-list h3{color:#efc879}
 .mb-list dd{margin:0}
 .mb-handle{margin:12px 0;background:#e2b45c;color:#201911;padding:10px;text-align:center;border-radius:4px}
+
+/* Shared game and wilderness dock */
+.side.gcc-layout{position:relative}
+.gcc-layout.side,body #travel-panel.gcc-layout{width:min(var(--dock-width,340px),94vw)!important;box-sizing:border-box}
+body #travel-panel.gcc-layout{right:0;bottom:0;height:auto!important;border-radius:0}
+.gcc-layout.mini.side,body #travel-panel.gcc-layout.mini{width:42px!important}
+.gcc-layout.mini :is(.here,#travel-dock>.gcc-pane,.dock-grip){display:none!important}
+.gcc-layout.mini #travel-dock nav{flex-flow:column nowrap;height:100%;overflow:auto}
+.gcc-layout.mini #travel-dock nav button{flex:none;height:42px;font-size:0}
+.gcc-layout.mini #travel-dock nav button::before{content:attr(data-mark);font:19px Georgia}
+.gcc-layout.mini #fold{order:-1}
+.dock-grip{position:absolute;left:0;top:0;bottom:0;width:7px;cursor:ew-resize;touch-action:none;z-index:4}
+.dock-grip:is(:hover,:focus,:active){background:#d5a64899}
+#travel-dock nav button:is(:focus-visible,:hover){color:#ffe9ba;background:#48341c}

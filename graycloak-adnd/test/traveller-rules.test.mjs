@@ -586,6 +586,39 @@ test('Traveller multiplayer rules', { skip: available ? false : `Firestore emula
     await assertFails(referee.doc('events/e1').get());
   });
 
+  await t.test('GCC invites (v32): a campaign is joined only with an active invite made by its owner', async () => {
+    await env.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc('campaigns/gcc-1').set({ ownerUid: REFEREE, name: 'Greyhawk', system: 'add1e' });
+      await context.firestore().doc('campaigns/gcc-2').set({ ownerUid: SECOND, name: 'Elsewhere', system: 'add1e' });
+    });
+    const seat = uid => `campaigns/gcc-1/players/${uid}`;
+    // An invite names its maker, and keeps naming him.
+    await assertSucceeds(referee.doc('invites/GCC234').set({ campaignId: 'gcc-1', ownerUid: REFEREE, campaignName: 'Greyhawk', system: 'add1e', created: 'now', active: true }));
+    await assertFails(outsider.doc('invites/FORGED').set({ campaignId: 'gcc-1', ownerUid: REFEREE, active: true }), 'made in the owner\'s name by someone else');
+    await assertSucceeds(outsider.doc('invites/OTHERS').set({ campaignId: 'gcc-1', ownerUid: OUTSIDER, active: true }));
+    await assertFails(outsider.doc('invites/OTHERS').update({ ownerUid: REFEREE }), 'handed to the owner afterwards');
+    // A code is read by whoever holds it; codes are listed only by their maker.
+    await assertSucceeds(player.doc('invites/GCC234').get());
+    await assertFails(outsider.collection('invites').get());
+    await assertFails(outsider.collection('invites').where('campaignId', '==', 'gcc-1').get());
+    await assertSucceeds(referee.collection('invites').where('campaignId', '==', 'gcc-1').where('ownerUid', '==', REFEREE).get());
+    // Joining without an invite the owner made for this campaign is refused.
+    await assertFails(outsider.doc(seat(OUTSIDER)).set({ displayName: 'Outsider', role: 'player' }), 'no invite');
+    await assertFails(outsider.doc(seat(OUTSIDER)).set({ displayName: 'Outsider', role: 'player', viaInvite: 'NOSUCH' }), 'no such invite');
+    await assertFails(outsider.doc(seat(OUTSIDER)).set({ displayName: 'Outsider', role: 'player', viaInvite: 'OTHERS' }), 'an invite the owner did not make');
+    await assertFails(player.doc(`campaigns/gcc-2/players/${PLAYER}`).set({ displayName: 'Player', role: 'player', viaInvite: 'GCC234' }), 'an invite to another campaign');
+    await assertFails(outsider.doc(seat(PLAYER)).set({ displayName: 'Player', role: 'player', viaInvite: 'GCC234' }), 'someone else\'s record');
+    await assertSucceeds(player.doc(seat(PLAYER)).set({ displayName: 'Player', email: 'p@example.com', role: 'player', viaInvite: 'GCC234', joined: 'now' }, { merge: true }));
+    // Once in, a player changes their own record; the owner adds and removes anyone.
+    await assertSucceeds(player.doc(seat(PLAYER)).set({ charId: 'pc-1', listKey: 'gcc-add1e-chars' }, { merge: true }));
+    await assertSucceeds(referee.doc(seat(REFEREE)).set({ displayName: 'GM', role: 'gm' }, { merge: true }));
+    await assertSucceeds(referee.doc(seat(SECOND)).set({ charId: 'pc-2', gmAssigned: true }, { merge: true }));
+    await assertSucceeds(referee.doc(seat(PLAYER)).delete());
+    // A revoked invite opens nothing: the removed player cannot put themselves back.
+    await assertSucceeds(referee.doc('invites/GCC234').update({ active: false }));
+    await assertFails(player.doc(seat(PLAYER)).set({ displayName: 'Player', role: 'player', viaInvite: 'GCC234' }, { merge: true }), 'a revoked invite');
+  });
+
   await t.test('world-map layers: published copy readable when signed in, written by a GM; drafts are GM-only', async () => {
     await env.withSecurityRulesDisabled(async (context) => {
       await context.firestore().doc('gms/uid-gm').set({ name: 'GM' });
