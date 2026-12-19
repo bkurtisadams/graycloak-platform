@@ -443,12 +443,30 @@ function spellCard(I,R){
 // The live actor is untouched until Save. Each sheet owns a separate draft.
 const SP_ORD=['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'];
 const spAttr=v=>ESC(v).replaceAll('"','&quot;');
-function prepStamp(c){return JSON.stringify([c.spells,c._bookPick,c._memBase,c.canPrepare,casterClasses(c)]);}
+function prepStamp(c){return JSON.stringify([c.spells,c._bookPick,c._memBase,c.canPrepare,c._spellPlan,casterClasses(c)]);}
 function startPrep(ch){
   const cc=casterClasses(ch);
   const levels=cc.flatMap(x=>x.slots.map((n,i)=>({cls:x.cls,lv:i+1,n})).filter(x=>x.n));
   if(!levels.length)return;
   SP_UI.prep={ch,stamp:prepStamp(ch),draft:{...ch,spells:structuredClone(ch.spells||[]),_bookPick:{...ch._bookPick}},levels,idx:0,q:'',book:false};
+}
+// A plan records selections only. Never restore cast counts or spellbook data from it.
+function loadSpellPlan(p){
+  const c=p.ch,rows=c._spellPlan;
+  if(!Array.isArray(rows)||!rows.length)return;
+  const d={...p.draft,spells:structuredClone(c.spells||[])};
+  d.spells=d.spells.filter(e=>!e?.memorized||BOOK_CLS.has(spellCls(d,e)));
+  for(const e of memList(d)){e.qty=0;e.cast=0;e.memorized=false}
+  for(const row of rows){
+    const level=p.levels.find(x=>x.cls===row?.cls&&x.lv===row?.level);
+    if(!level||!Number.isInteger(row.qty)||row.qty<1||memUsed(d,row.cls,row.level)+row.qty>level.n||
+       !knownSpells(d,row.cls,row.level).includes(row.name)){
+      p.warning='Saved plan no longer fits this caster. Showing current spells instead.';
+      return;
+    }
+    setMem(d,row.cls,row.level,row.name,row.qty);
+  }
+  p.draft=d;p.loaded=true;
 }
 function prepMinutes(d){
   const now=memSnap(d),was=d._memBase||{};
@@ -472,15 +490,18 @@ function prepTab(p){
       '<input type="search" id="sp-find" placeholder="Search spells…" aria-label="Search spells" value="'+spAttr(p.q)+'"><div class="sp-columns"><div><div class="sp-cat">In spellbook</div>'+ (renderNames(list,false)||'No spells here.')+'</div><div><div class="sp-cat">Learn spells · '+left+' left</div>'+
       (left?renderNames(choices,true)||'No matching choices.':'No spell choices remaining.')+'</div></div></div><div class="win-f sp-tools"><button id="sp-cancel">Cancel</button><button id="sp-done" class="buy">Save spellbook</button></div>';
   }
+  const empty=p.plan&&!memList(d).length;
   const bad=p.levels.some(x=>memUsed(d,x.cls,x.lv)>x.n);
-  return '<div class="win-b sp-page" id="sp-prep"><div class="sp-tools"><strong>'+ESC(CLS_LABEL[cls])+' · '+(p.ch.canPrepare===false?'Spellbook':'Prepare spells')+'</strong>'+
-    (picks?'<button id="sp-book">'+(learn?'Back to known spells':'Learn spells · '+picks+' left')+'</button>':'')+'</div>'+
+  return '<div class="win-b sp-page" id="sp-prep"><div class="sp-tools"><strong>'+ESC(CLS_LABEL[cls])+' · '+(p.plan?'Plan next rest':p.override?'GM · Edit memorized spells':p.loaded?'Review saved plan':'Prepare spells')+'</strong>'+
+    (!p.plan&&!p.override&&picks?'<button id="sp-book">'+(learn?'Back to known spells':'Learn spells · '+picks+' left')+'</button>':'')+'</div>'+
+    (p.warning?'<small role="alert">'+ESC(p.warning)+'</small>':'')+
+    (p.plan?'<small>Saving replaces this caster’s plan. Review and apply it after resting.</small>':p.override?'<small>Correct selections without resting. Retained spells keep their spent uses.</small>':'')+
     '<div class="sp-levels">'+tabs+'</div><div class="sp-columns"><div><div class="sp-cat">'+(learn?'Add to spellbook':BOOK_CLS.has(cls)?'In spellbook':'Available spells')+'</div>'+
     '<input type="search" id="sp-find" placeholder="Search spells…" aria-label="Search available spells" value="'+spAttr(p.q)+'">'+
-    (available.map(name=>'<div class="sp-item"><span>'+ESC(name)+(!IMPL[nkey(name)]?' <small>Unavailable</small>':'')+'</span>'+add(name,learn?'Learn':'Add',learn?'Learn':'+',!learn&&(used>=n||p.ch.canPrepare===false))+'</div>').join('')||'<p>No matching spells.</p>')+
-    '</div><div><div class="sp-cat">Memorized · '+used+' / '+n+'</div>'+
-    (mem.map(e=>'<div class="sp-item"><span>'+ESC(e.name)+'</span>'+add(e.name,'Remove','−',p.ch.canPrepare===false)+'<b>'+e.qty+'</b>'+add(e.name,'Add','+',used>=n||p.ch.canPrepare===false)+'</div>').join('')||'<p>No spells selected.</p>')+
-    '</div></div></div><div class="win-f sp-tools"><button id="sp-reset">Restore previous selection</button><span>'+(bad?'Too many spells selected':p.ch.canPrepare===false?'Book only':'Study · '+prepMinutes(d)+' min')+'</span><button id="sp-cancel">Cancel</button><button class="buy" id="sp-done" '+(bad?'disabled':'')+'>Save</button></div>';
+    (available.map(name=>'<div class="sp-item"><span>'+ESC(name)+(!IMPL[nkey(name)]?' <small>Unavailable</small>':'')+'</span>'+add(name,learn?'Learn':'Add',learn?'Learn':'+',!learn&&used>=n)+'</div>').join('')||'<p>No matching spells.</p>')+
+    '</div><div><div class="sp-cat">'+(p.plan?'Planned':'Memorized')+' · '+used+' / '+n+'</div>'+
+    (mem.map(e=>'<div class="sp-item"><span>'+ESC(e.name)+'</span>'+add(e.name,'Remove','−',false)+'<b>'+e.qty+'</b>'+add(e.name,'Add','+',used>=n)+'</div>').join('')||'<p>No spells selected.</p>')+
+    '</div></div></div><div class="win-f sp-tools"><button id="sp-reset">Use current spells</button><span>'+(bad?'Too many spells selected':p.plan?'No time spent':p.override?'GM · No time spent':'Study · '+prepMinutes(d)+' min')+'</span><button id="sp-cancel">Cancel</button><button class="buy" id="sp-done" '+(bad||empty&&!p.ch._spellPlan?.length?'disabled':'')+'>'+(empty?'Clear plan':p.plan?'Save plan':p.override?'Save correction':'Memorize')+'</button></div>';
 }
 function bindPrep(w,re){
   const p=SP_UI.prep,d=p.draft,c=p.ch,{cls,lv,n}=p.levels[p.idx];
@@ -496,18 +517,36 @@ function bindPrep(w,re){
       d.spells.push({name,cls,level:lv,qty:0,cast:0,memorized:false});
       d._bookPick[cls]--;p.book=!!bookPicks(d,cls);p.q='';
     }else{
-      if(c.canPrepare===false)return;
+      if(!p.plan&&!p.override&&c.canPrepare===false)return;
       if(edit==='Add'&&(memUsed(d,cls,lv)>=n||!knownSpells(d,cls,lv).includes(name)))return;
       setMem(d,cls,lv,name,edit==='Add'?1:-1);
     }
     re();
   });
-  if($('sp-reset'))$('sp-reset').onclick=()=>{startPrep(c);SP_UI.prep.idx=p.idx;re()};
+  if($('sp-reset'))$('sp-reset').onclick=()=>{startPrep(c);Object.assign(SP_UI.prep,{idx:p.idx,plan:p.plan,override:p.override});re()};
   $('sp-cancel').onclick=()=>{SP_UI.prep=null;re()};
   $('sp-done').onclick=()=>{
-    if(CB||wChar(w)!==c||prepStamp(c)!==p.stamp||p!==SP_UI.prep){SP_UI.prep=null;toast('Caster changed. Open preparation again.');re();return}
+    if(!spellHostReady()||!win.isConnected||!win.contains(field)||wChar(w)!==c||
+       (p.override&&!spellGM(c))||(!p.manage&&!p.plan&&!p.override&&c.canPrepare===false)||
+       prepStamp(c)!==p.stamp||p!==SP_UI.prep){SP_UI.prep=null;toast('Caster changed. Open preparation again.');re();return}
     if(!p.manage&&p.levels.some(x=>memUsed(d,x.cls,x.lv)>x.n))return;
-    const mins=p.manage||c.canPrepare===false?0:prepMinutes(d);
+    if(p.plan){
+      const rows=memList(d).map(e=>({name:e.name,level:+e.level,cls:spellCls(d,e),qty:+e.qty}));
+      if(rows.length)c._spellPlan=rows;
+      else delete c._spellPlan;
+      SP_UI.prep=null;wSave(w);re();toast((rows.length?'Plan saved for ':'Plan cleared for ')+nameOfW(w)+'.');return;
+    }
+    if(p.override){
+      for(const e of memList(d)){
+        const old=memList(c).find(x=>spellCls(c,x)===spellCls(d,e)&&+x.level===+e.level&&nkey(x.name)===nkey(e.name));
+        e.cast=Math.min(+old?.cast||0,+e.qty);
+      }
+      c.spells=d.spells;
+      if(c.canPrepare!==false)c._memBase=memSnap(c);
+      SP_UI.prep=null;SP_UI.card=null;SP_UI.view='prepared';SP_UI.q='';
+      wSave(w);logl('GM: corrected memorized spells for '+ESC(nameOfW(w))+'.');hud();re();return;
+    }
+    const mins=p.manage?0:prepMinutes(d);
     c.spells=d.spells;c._bookPick=d._bookPick;
     const bookOnly=p.manage||c.canPrepare===false;
     if(!bookOnly){c._memBase=memSnap(c);c.canPrepare=false}
@@ -562,7 +601,11 @@ function bindSpellUses(w,ch,re){
     btn.onclick=ev=>{
       ev.stopPropagation();
       if(!valid())return toast('Reopen the sheet outside combat with GM access.');
-      invMenu(btn,bulk?[{label:'Restore all expended spells',go:()=>change('all')}]:[
+      invMenu(btn,bulk?[{label:'Edit memorized spells…',go:()=>{
+          if(!valid())return toast('Reopen this sheet with GM access.');
+          startPrep(ch);if(!SP_UI.prep)return;
+          SP_UI.prep.override=true;SP_UI.entering=true;re(false);
+        }},{label:'Restore all expended spells',off:memList(ch).some(x=>+x.cast>0)?'':'All uses ready',go:()=>change('all')}]:[
         {sub:ESC(e.name)+' · GM'},
         {label:'Restore one use',off:+e.cast>0?'':'All uses ready',go:()=>change('one')},
         {label:'Restore all uses',off:+e.cast>0?'':'All uses ready',go:()=>change('all')},
@@ -654,8 +697,9 @@ function spellsTab(c,w){
   if(tl||ll)b+='<details><summary>Class abilities</summary>'+
     (tl?'<p>Turn undead · Cleric '+tl+' · Combat only</p>':'')+
     (ll?'<p>Lay on hands · '+(2*ll)+' HP '+(ch.layDay===layDay()?'Used today':'<button id="sp-tend">Tend the wounded</button>')+'</p>':'')+'</details>';
-  const actions=(canPrep?'<button class="buy" id="sp-choose">Prepare spells</button>':'')+(!CB&&hasBook?'<button id="sp-manage">Manage spellbook</button>':'')+
-    (gmUses&&memList(ch).some(e=>+e.cast>0)?'<button data-spuses="all">GM ▾</button>':'');
+  const actions=(canPrep?'<button class="buy" id="sp-choose">'+(ch._spellPlan?.length?'Review plan':'Prepare spells')+'</button>':'')+(!CB&&hasBook?'<button id="sp-manage">Manage spellbook</button>':'')+
+    (!CB&&cc.length?'<button id="sp-plan">'+(ch._spellPlan?.length?'Edit plan':'Plan next rest')+'</button>':'')+
+    (gmUses&&cc.length?'<button data-spuses="all">GM ▾</button>':'');
   return b+'</div>'+(actions?'<div class="win-f sp-tools">'+actions+'</div>':'');
 }
 function spellsBind(w){
@@ -684,11 +728,13 @@ function spellsBind(w){
   win.querySelectorAll('[data-spview]').forEach(b=>b.onclick=()=>{
     SP_UI.view=b.dataset.spview;SP_UI.shut={};SP_UI.card=null;re(false);
   });
-  for(const id of ['sp-choose','sp-manage']){
+  for(const id of ['sp-choose','sp-manage','sp-plan']){
     const btn=$(id);if(!btn)continue;
     btn.onclick=()=>{
       if(CB)return;
       startPrep(ch);const p=SP_UI.prep;if(!p)return;
+      if(id==='sp-plan')p.plan=true;
+      if(id!=='sp-manage')loadSpellPlan(p);
       if(id==='sp-manage'){p.manage=true;p.levels=p.levels.filter(x=>BOOK_CLS.has(x.cls));}
       SP_UI.entering=true;re(false);
     };
@@ -883,6 +929,8 @@ s.textContent+=`
 .sp-detail{border-left:3px solid var(--gold);background:#19130e;padding:10px 14px;font-size:14px}
 .sp-detail p{margin:6px 0}
 .sp-columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.sp-item button[data-edit]{min-width:30px;min-height:28px;padding:2px 7px}
+.sp-item b{min-width:1.3em;text-align:center;color:var(--gold)}
 .sp-item{padding:4px;border-bottom:1px solid var(--brd3);font-size:15px}
 .sp-item button{min-width:30px}
 @container(max-width:620px){.sp-line{grid-template-columns:minmax(70px,2fr) 40px 1fr 1fr minmax(78px,1fr);gap:4px;padding:3px;font-size:12px}.sp-line button{max-width:100%;padding:4px;white-space:normal;overflow-wrap:anywhere}.sp-columns{grid-template-columns:1fr}.sp-tools{gap:6px}}

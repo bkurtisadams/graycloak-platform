@@ -3256,6 +3256,17 @@ async def henchman_spells_sheet(p):
         await pg.locator('[data-spcard]').first.wait_for()
         assert await pg.locator('[data-spcard]').count()==1
         assert await pg.locator('[data-spgo]:enabled').count()==0
+        await pg.click('#sp-plan')
+        await pg.locator('[data-edit=Add]').first.click()
+        await pg.click('#sp-done')
+        await pg.click('#sp-plan')
+        assert await pg.locator('#sp-prep .sp-cat',has_text='Planned · 2').count()==1
+        for _ in range(2):
+            await pg.locator('[data-edit=Remove]').first.click()
+        assert await pg.inner_text('#sp-done')=='Clear plan'
+        await pg.click('#sp-done')
+        assert await pg.inner_text('#sp-plan')=='Plan next rest'
+        assert await pg.locator('.sp-ready').first.inner_text()=='1/1'
         return errs
     finally:await b.close()
 
@@ -4802,3 +4813,48 @@ async def gm_memorized_uses(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def memorization_plan(p):
+    b,pg,errs=await fresh(p,caster('plan','Magic-User',5))
+    try:
+        pg.set_default_timeout(10000)
+        await pg.wait_for_function('()=>!!SPB')
+        await pg.evaluate("""()=>{
+          Object.assign(CUR,{_bookInit:true,canPrepare:false,_bookPick:{},spells:
+            ['Light','Shield'].map((name,i)=>({name,level:1,cls:'magic-user',qty:i?0:2,cast:i?0:1,memorized:!i}))});
+          window.beforePlan=JSON.stringify(CUR.spells);window.startPlan=absMin(getClock(CUR));
+          localStorage.removeItem(GM_KEY);saveChar(CUR);charWin('spells');
+        }""")
+        assert not await pg.locator('#sp-choose').count()
+        await pg.click('#sp-plan')
+        await pg.click('[data-edit=Remove]')
+        await pg.click('[data-name=Shield][data-edit=Add]')
+        await pg.click('#sp-done')
+        assert await pg.evaluate("""()=>{
+          const rec=allChars().find(c=>c._id===CUR._id);
+          return rec._spellPlan.length===2&&rec._spellPlan.every(r=>r.qty===1&&!('cast' in r))&&
+            JSON.stringify(CUR.spells)===beforePlan&&!CUR.canPrepare&&absMin(getClock(CUR))===startPlan
+        }""")
+        await pg.click('#sp-plan')
+        assert await pg.locator('[data-edit=Remove]').count()==2
+        await pg.click('#sp-cancel')
+        await pg.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('spells')}")
+        await pg.click('[data-spuses=all]')
+        await pg.locator('.cw-menu button',has_text='Edit memorized').click()
+        await pg.click('[data-edit=Remove]')
+        await pg.click('#sp-done')
+        assert await pg.evaluate("CUR.spells[0].qty===1&&CUR.spells[0].cast===1&&!CUR.canPrepare&&absMin(getClock(CUR))===startPlan")
+        await pg.evaluate("()=>{spellsRested(CUR);charWin('spells')}")
+        await pg.click('#sp-choose')
+        assert '15 min' in await pg.inner_text('.win-f.sp-tools')
+        await pg.click('#sp-done')
+        assert await pg.evaluate("memList(CUR).length===2&&!CUR.canPrepare&&absMin(getClock(CUR))===startPlan+15")
+        await pg.evaluate("()=>{CUR.spells.pop();charWin('spells')}")
+        await pg.click('#sp-plan')
+        assert await pg.locator('#sp-prep [role=alert]').count()
+        await pg.evaluate("CUR.canPrepare=true")
+        await pg.click('#sp-done')
+        assert await pg.evaluate("CUR._spellPlan.length===2&&CUR.spells.length===1")
+        return errs
+    finally:await b.close()
