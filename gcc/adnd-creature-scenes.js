@@ -75,6 +75,22 @@ window.GCCCreatureScenes=(()=>{
     item.xpPaid=!!item.placement.xpPaid;delete item.placement;
     GCCCreatures.write(rows);refresh();GCCCreatures.close(m.id);
   }
+  function position(actor,i,j){
+    if(!current()||CB||!GCCCreatures.allowed())throw Error('Choose a scene outside combat as GM.');
+    if(actor.source==='independent')return place(actor.member,i,j);
+    if(actor.source==='mount')throw Error('Assign a mount on the owner’s Mounts tab.');
+    if(actor.pc!==String(CUR._id))throw Error('Switch to that character or assign the NPC as a henchman first.');
+    const pc=actor.source==='character';
+    const m=pc?tok:party().find(x=>String(x.id)===actor.member);
+    if(!m||!okPos(m)||(pc?curHp()<=0:m.fallen||m.carried||aHp(m)<=0))throw Error('Choose a living actor present on this level.');
+    if(i<0||j<0||i>=NC||j>=NR||cc(i)>=S.cols||cc(j)>=S.rows||!standable(i,j)||
+       [tok,...party().filter(okPos),...FOES.filter(alive)].some(x=>x!==m&&ci(x.x)===i&&ci(x.y)===j))
+      throw Error('Choose an open, unoccupied square.');
+    if(pc)return gmTeleportTo(cc(i),cc(j));
+    if(path.length)throw Error('Wait for the party to stop walking.');
+    m.x=cc(i);m.y=cc(j);stayOrder(m);
+    toast(m.name+' stays here. Use Follow to return to formation.');
+  }
   function bind(canvas){
     const dragged=e=>e.dataTransfer.types.includes('application/x-gcc-directory');
     canvas.addEventListener('dragover',e=>{if(dragged(e))e.preventDefault()});
@@ -82,11 +98,10 @@ window.GCCCreatureScenes=(()=>{
       if(!dragged(e))return;
       e.preventDefault();e.stopImmediatePropagation();
       try{
-        const key=e.dataTransfer.getData('application/x-gcc-directory');
-        const actor=GCCSidebar.actorIndex()?.get(key)?.actor;
-        if(actor?.source!=='independent')throw Error('Drag an independent creature from Actors.');
+        const actor=GCCSidebar.readActorDrop(e);
+        if(!actor)throw Error('Start a new drag from Actors as GM outside combat.');
         const r=canvas.getBoundingClientRect(),[x,y]=s2w((e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height);
-        place(actor.member,ci(x),ci(y));
+        position(actor,ci(x),ci(y));
       }catch(err){toast(err.message)}
     },true);
     window.addEventListener('pagehide',()=>{if(current())save()});

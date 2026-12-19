@@ -41,6 +41,7 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
         return '<div class="ad-folder" style="--stripe:'+color+'" data-place="'+attr(f.id)+'"><div class="ad-tools" draggable="true"><button data-dir="fold" data-closed="'+!!f.closed+'" aria-expanded="'+(!f.closed||!!query)+'">'+(f.closed&&!query?'▸ ':'▾ ')+esc(f.name)+' · '+groups.get(f.id).length+'</button><button class="ad-more" data-dir="sub" title="New subfolder">+</button><button class="ad-more" data-dir="edit" aria-label="Edit folder">⋮</button></div><div class="ad-contents" '+(f.closed&&!query?'hidden':'')+'>'+tree(f.id)+list(f.id)+'</div></div>';
       }).join('');
     }
+    if(!archive&&canGive())html+='<small>Drag to Henchmen or Mounts on a sheet.'+(map?'':' Drop on the scene to position your party or place a hostile creature.')+'</small>';
     html+=tree('');
     return html+'<div data-place="">'+(folders.length?'<small>Unfiled</small>':'')+list('')+'</div><small data-empty hidden>No matching actors</small></div>';
   }
@@ -331,14 +332,65 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     }
     byId.get(id).parent=parent;
   }
+  // The browser payload identifies the row. Only a drag from this live directory
+  // can initiate a placement or assignment, even across detached sheet roots.
+  const mime='application/x-gcc-directory';
+  let origin=null,highlight=null;
+  function mark(el){
+    if(el===highlight?.el)return;
+    if(highlight)highlight.el.style.outline=highlight.before;
+    highlight=el?{el,before:el.style.outline}:null;
+    if(el)el.style.outline='2px solid #e6b858';
+  }
+  function clearDrag(){mark(null);origin=null;drag=''}
+  function readDrop(e){
+    const id=e.dataTransfer.getData(mime);
+    const start=origin;
+    if(!start||drag!==id)return;
+    clearDrag();
+    if(start.scope!==key()||start.pc!==active()||archive||!canGive()||
+       (!map&&(start.scene!==S||start.level!==LV||CB))||read().archive?.includes(id))return;
+    const actor=actorIndex()?.get(id)?.actor;
+    if(actor&&actor.source===start.actor.source&&actor.pc===start.actor.pc&&actor.member===start.actor.member)return actor;
+  }
+  function target(e){
+    return e.composedPath().find(el=>el.matches?.('[data-cwtab="mounts"],[data-cwtab="henchmen"],[data-company="mounts"],[data-company="henchmen"]'));
+  }
+  window.addEventListener('dragover',e=>{
+    if(!origin)return;
+    const el=target(e);mark(el);
+    if(el){e.preventDefault();e.dataTransfer.dropEffect='link'}
+  },true);
+  window.addEventListener('drop',e=>{
+    mark(null);
+    const el=origin&&target(e);
+    if(!el)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    try{
+      const actor=readDrop(e);
+      if(!actor)throw Error('Actor or permissions changed. Start a new drag outside combat.');
+      const tab=el.dataset.cwtab||el.dataset.company;
+      const sheet=el.dataset.cwtab?el.parentElement.parentElement:el.parentElement;
+      if(el.dataset.cwtab&&!el.classList.contains('on'))el.click();
+      const panel=sheet.querySelector('[data-company="'+tab+'"]');
+      if(!panel?.assignActor)throw Error('Open an eligible character sheet first.');
+      panel.assignActor(actor);
+    }catch(err){if(map)showToast(err.message);else toast(err.message)}
+  },true);
+  window.addEventListener('dragend',clearDrag,true);
   main.addEventListener('dragstart',e=>{
+    clearDrag();
     const header=e.target.closest('.ad-folder>.ad-tools');
     const actor=e.target.closest('.ad-row')?.querySelector('[data-actor-id]')?.dataset.actorId;
     drag=header?'folder:'+header.parentElement.dataset.place:actor||'';
-    if(drag)e.dataTransfer.setData('application/x-gcc-directory',drag);
+    if(drag)e.dataTransfer.setData(mime,drag);
+    if(actor&&!archive&&canGive()){
+      const a=actorIndex()?.get(actor)?.actor;
+      if(a)origin={actor:a,scope:key(),pc:active(),scene:map?null:S,level:map?null:LV};
+    }
   });
   main.addEventListener('dragover',e=>{if(drag&&e.target.closest('[data-place]'))e.preventDefault()});
-  main.addEventListener('dragend',()=>drag='');
+
   main.addEventListener('drop',e=>{
     const target=e.target.closest('[data-place]');
     if(drag&&target&&e.dataTransfer.getData('application/x-gcc-directory')===drag){
@@ -348,5 +400,5 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
       drag='';
     }
   });
-  return {draw,filter};
+  return {draw,filter,readDrop};
 };

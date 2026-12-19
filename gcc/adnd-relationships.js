@@ -169,10 +169,11 @@ window.ADNDRelationships=(()=>{
       throw e;
     }
   }
-  function open({cp=(typeof ADNDWhere==='undefined'?'':ADNDWhere.camp()),owner='',actor='',assign=false,release=false,recruitOnly=false,done}={}){
+  function open({cp=(typeof ADNDWhere==='undefined'?'':ADNDWhere.camp()),owner='',actor='',assign=false,reassignDrop=false,release=false,recruitOnly=false,done}={}){
     try{
       guard();
       const ctx=context(String(cp||''),String(owner));
+      const dropScope=assign&&actor?GCCCreatures.key():null;
       ctx.recruitOnly=recruitOnly;
       const d=document.createElement('dialog');
       d.style.cssText='background:#281f16;color:#ebdec5;border:1px solid #ad8851;border-radius:8px;width:min(360px,85vw);padding:18px;font:16px/1.4 Georgia';
@@ -181,7 +182,8 @@ window.ADNDRelationships=(()=>{
       for(const s of [who,master])s.style.cssText='display:block;width:100%;padding:7px;color:#fff;background:#392e21';
       for(const s of [cancel,apply])s.style.cssText+=';padding:7px 14px;cursor:pointer';
       const candidates=ctx.entries.filter(c=>{
-        if(actor)return idOf(c)===String(actor);
+        if(actor&&idOf(c)!==String(actor))return false;
+        if(actor&&(!assign||reassignDrop))return true;
         if(idOf(c)===String(owner))return false;
         if(!assign)return true;
         const sheet=ctx.sheets.find(x=>idOf(x)===idOf(c));
@@ -210,7 +212,7 @@ window.ADNDRelationships=(()=>{
         master.replaceChildren();
         if(c.henchman)master.add(new Option('Independent — release',''));
         if(!recruitOnly)for(const pc of ctx.roster)if(eligible(pc)&&idOf(pc)!==who.value)master.add(new Option(label(pc)+(idOf(pc)===old?' (current)':''),idOf(pc)));
-        if(release)master.value='';else if(owner&&!actor)master.value=owner;else if(old)master.value=old;
+        if(release)master.value='';else if(owner&&(assign||!actor))master.value=owner;else if(old)master.value=old;
         master.disabled=assign||release;
         master.onchange=()=>{
           apply.disabled=master.selectedIndex<0||!!old&&master.value===old;
@@ -224,7 +226,12 @@ window.ADNDRelationships=(()=>{
       d.onclose=()=>d.remove();cancel.onclick=()=>d.close();
       apply.onclick=async()=>{
         apply.disabled=cancel.disabled=master.disabled=who.disabled=true;d.oncancel=e=>e.preventDefault();
-        try{await change(ctx,who.value,master.value);d.close();if(done)done();else {
+        try{
+          if(dropScope){
+            guard();
+            check(GCCCreatures.allowed()&&GCCCreatures.key()===dropScope&&who.value===actor&&master.value===owner,'GM access, campaign or assignment changed.');
+          }
+          await change(ctx,who.value,master.value);d.close();if(done)done();else {
           if(typeof GCCSync!=='undefined')await GCCSync.flushPendingSaves?.();
           location.reload();
         }}
@@ -274,6 +281,18 @@ window.ADNDRelationships=(()=>{
     }
     return {html:html+'</div>',bind:()=>{
       win.querySelectorAll('[data-company-action]').forEach(b=>b.onclick=actions[b.dataset.companyAction]);
+      win.querySelector('[data-company=henchmen]').assignActor=a=>{
+        guard();
+        check(canAssign&&GCCCreatures.allowed(),'Only a GM can assign henchmen to a PC.');
+        const existing=a.source==='member';
+        check(a.type==='npc'&&(existing||a.source==='character'),'Drop an NPC here. Convert independent PCs to NPCs first.');
+        check(a.pc!==owner,'This actor is already in this company.');
+        if(existing){
+          const m=GCCSidebar.actorIndex()?.get(a.id)?.record;
+          check(m?.kind==='henchman'&&(m.linked||m.campaign),'Only linked henchmen can change companies here.');
+        }
+        open({owner,actor:existing?a.member:a.pc,assign:true,reassignDrop:existing});
+      };
       window.ADNDService?.append(win,c);
     }};
   }
@@ -311,6 +330,11 @@ window.ADNDRelationships=(()=>{
       for(const [i,m] of (RET.mounts||[]).entries())if(!rows.some(h=>h.m===m))
         select.add(new Option('#'+(i+1)+' '+m.name+' · '+ADNDRiding.owner(c,RET,m)+' · '+m.hp+'/'+m.hpMax+' HP',m.id));
     }
+    if(mode==='assign'&&target){
+      select.value=target;
+      check(select.selectedIndex>=0,'Choose an unplaced mount or a mount owned by another member of this company.');
+      select.disabled=true;
+    }
     if(!create&&!loose){
       select.onchange=()=>q('small').textContent=select.value==='@independent'?'Dismount and unload first. The creature will remain in Actors.':
         select.value.startsWith('@pool:')?'This creature will join the company with its current HP and notes.':'Only ownership changes. Rider and cargo stay with the mount.';
@@ -329,6 +353,7 @@ window.ADNDRelationships=(()=>{
       let closeActor='',released='';
       try{
         check(!henchLocked(),'Finish combat or travel before editing mounts.');
+        if(mode==='assign'&&target)check(GCCCreatures.allowed()&&GCCCreatures.key()===poolKey&&select.value===target,'GM access or target changed.');
         guard();b.verify();
         const to=transfer?select.value:owner;
         const releasing=transfer&&to==='@independent',joining=mode==='assign'&&select.value.startsWith('@pool:');
@@ -517,7 +542,21 @@ function companyTab(ctx){
       '<div style="flex:1 1 155px;min-width:0;overflow-wrap:anywhere"><b style="font-size:17px">'+ESC(h.name)+'</b><div style="font-size:14px;color:var(--tx3)">'+ESC(sub)+'</div></div>'+
       info+'<div style="display:flex;gap:5px;flex-wrap:wrap">'+button('Sheet',showSheet('sheet'))+button('Gear',showSheet('inv'))+actions+'</div></div>';
   }
-  return {html:html+'</div>',bind:()=>win.querySelectorAll('[data-company-action]').forEach(b=>b.onclick=buttons[b.dataset.companyAction])};
+  return {html:html+'</div>',bind:()=>{
+    win.querySelectorAll('[data-company-action]').forEach(b=>b.onclick=buttons[b.dataset.companyAction]);
+    win.querySelector('[data-company=mounts]').assignActor=a=>{
+      guard();
+      check(GCCCreatures.allowed()&&!henchLocked(),'GM access outside combat and travel is required.');
+      check(a.source==='independent'||a.source==='mount','Drop a mount or an independent riding creature here.');
+      check(!a.pc||a.pc===String(c._id),'Unassign this mount from its current company first.');
+      check(!owned.some(m=>String(m.id)===a.member),'This actor already owns that mount.');
+      if(a.source==='independent'){
+        const animal=GCCSidebar.actorIndex()?.get(a.id)?.record;
+        check(animal?.hp>0&&!animal.placement,'Choose a living creature that is not placed on a scene.');
+      }
+      mountEditor({...ctx,rows},'assign',a.source==='independent'?'@pool:'+a.member:a.member);
+    };
+  }};
 }
   return {open,companyTab,henchTab,ownedMounts,ownerField,validateOwner};
 })();

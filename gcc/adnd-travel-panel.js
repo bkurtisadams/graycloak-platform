@@ -491,7 +491,7 @@
   for(const event of ['gcc-ride','gcc-mount-change','gcc-hench-change','gcc-sync-ready']){
     window.addEventListener(event,()=>actorIndex());
   }
-  window.GCCSidebar={actorIndex,gearLocked:()=>!map&&!!CB,select,handoff,resume,campUpdate};
+  window.GCCSidebar={readActorDrop:directory.readDrop,actorIndex,gearLocked:()=>!map&&!!CB,select,handoff,resume,campUpdate};
   if(map){
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
     else resume();
