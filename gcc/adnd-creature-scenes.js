@@ -1,0 +1,95 @@
+// The independent actor owns its placement. The encounter and token are projections.
+window.GCCCreatureScenes=(()=>{
+  const current=()=>typeof CUR!=='undefined'&&CUR&&SC!=='road'&&ENC?.scene===SC&&S;
+  const here=p=>p&&current()&&p.pc===String(CUR._id)&&p.scene===SC&&p.level===(LV??null);
+  const groupId=m=>'individual-'+m.id;
+  const state=f=>({hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:!!f.dead,fled:!!f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid});
+  let last='';
+  function records(){
+    // Turning off GM tools hides the director controls, not existing encounters.
+    try{return JSON.parse(localStorage.getItem(GCCCreatures.key())||'[]')}catch(e){console.warn('Creature records unavailable',e);return []}
+  }
+  function install(m){
+    const p=m.placement,gid=groupId(m),type=gid+'-0';
+    const range=ADNDBestiary.get(m.bookId)?.hdRange;
+    const roll=range&&m.dice?()=>Math.min(.999999,Math.max(0,(m.dice-range[0]+.5)/(range[1]-range[0]+1))):undefined;
+    const M=ADNDRoad.statBlock(m.bookId,roll);
+    if(M.source!=='osric')return;
+    // Some encounter log entries accept markup. Keep the actor's saved name unchanged.
+    M.name=m.name.replaceAll('<','‹').replaceAll('>','›');
+    if(m.dice&&M.hd)M.hd.hitDice=m.dice;
+    ADNDMonsters.register(type,M);
+    const member={type,x:p.x,y:p.y,hp:m.hpMax};
+    const g={id:gid,placed:true,actorId:m.id,bookId:m.bookId,name:M.name,level:LV,aggro:sq5(8),leash:sq5(24),members:[member]};
+    const f={...p,hp:m.hp,hpMax:m.hpMax,gid,i:0,type,M,name:M.name,actorId:m.id,hx:p.x,hy:p.y,leads:leadsOf(g,member,M),scope:GCCCreatures.key(),stamp:JSON.stringify(m)};
+    ENC.groups.push(g);FOES.push(f);
+  }
+  function refresh(force=false){
+    if(!current())return;
+    if(CB){save();return}
+    const placed=records().filter(m=>here(m.placement)),stamp=JSON.stringify([GCCCreatures.key(),CUR._id,SC,LV,placed]);
+    if(!force&&stamp===last)return;
+    ENC.groups=ENC.groups.filter(g=>!g.actorId);
+    FOES=FOES.filter(f=>!f.actorId);
+    placed.forEach(install);last=stamp;
+    if(!force)draw();
+  }
+  function save(){
+    const actors=FOES.filter(f=>f.actorId);
+    if(!actors.length)return;
+    try{
+      const rows=records(),changed=[];
+      for(const f of actors){
+        const m=rows.find(x=>x.id===f.actorId);
+        if(f.scope!==GCCCreatures.key())continue;
+        if(!m||!here(m.placement)||JSON.stringify(m)!==f.stamp){
+          if(!f.saveWarned){toast('Creature changed in another window. Refresh before continuing.');f.saveWarned=true}
+          continue;
+        }
+        const {hp,hpMax,...pos}=state(f);
+        Object.assign(m,{hp,hpMax,placement:{...m.placement,...pos}});
+        if(f.stamp!==JSON.stringify(m))changed.push([f,m]);
+      }
+      if(!changed.length)return;
+      localStorage.setItem(GCCCreatures.key(),JSON.stringify(rows));
+      GCCCreatureSync.modified();
+      for(const [f,m] of changed)f.stamp=JSON.stringify(m);
+      last='';
+    }catch(e){toast('Creature save failed. '+e.message)}
+  }
+  function place(id,i,j){
+    if(!current()||CB||!GCCCreatures.allowed())throw Error('Choose a scene outside combat.');
+    const rows=records(),m=rows.find(x=>x.id===id);
+    if(!m||m.placement||m.hp<=0||!GCCMonsterBook.playable(ADNDBestiary.get(m.bookId)))throw Error('Choose a living, unplaced combat creature.');
+    const free=i>=0&&j>=0&&i<NC&&j<NR&&cc(i)<S.cols&&cc(j)<S.rows&&standable(i,j)&&
+      ![tok,...party().filter(okPos),...FOES.filter(alive)].some(a=>ci(a.x)===i&&ci(a.y)===j);
+    if(!free)throw Error('Choose an open, unoccupied square.');
+    m.placement={pc:String(CUR._id),scene:SC,level:LV??null,x:cc(i),y:cc(j),dead:false,fled:false,surrendered:false,xpPaid:!!m.xpPaid};
+    GCCCreatures.write(rows);GCCCreatures.close(id);refresh();
+    toast(m.name+' placed as a hostile creature.');
+  }
+  function remove(m){
+    if(!here(m.placement)||CB||!GCCCreatures.allowed())throw Error('Open the original scene with the same character outside combat.');
+    const rows=records(),item=rows.find(x=>x.id===m.id);
+    if(JSON.stringify(item)!==JSON.stringify(m))throw Error('Creature changed. Reopen its sheet.');
+    item.xpPaid=!!item.placement.xpPaid;delete item.placement;
+    GCCCreatures.write(rows);refresh();GCCCreatures.close(m.id);
+  }
+  function bind(canvas){
+    const dragged=e=>e.dataTransfer.types.includes('application/x-gcc-directory');
+    canvas.addEventListener('dragover',e=>{if(dragged(e))e.preventDefault()});
+    canvas.addEventListener('drop',e=>{
+      if(!dragged(e))return;
+      e.preventDefault();e.stopImmediatePropagation();
+      try{
+        const key=e.dataTransfer.getData('application/x-gcc-directory');
+        const actor=GCCSidebar.actorIndex()?.get(key)?.actor;
+        if(actor?.source!=='independent')throw Error('Drag an independent creature from Actors.');
+        const r=canvas.getBoundingClientRect(),[x,y]=s2w((e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height);
+        place(actor.member,ci(x),ci(y));
+      }catch(err){toast(err.message)}
+    },true);
+    window.addEventListener('pagehide',()=>{if(current())save()});
+  }
+  return {refresh,save,place,remove,bind,here};
+})();

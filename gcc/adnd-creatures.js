@@ -7,6 +7,11 @@ window.GCCCreatures=(()=>{
   const frame=id=>'independent:'+id;
   const close=id=>ActorWindows.frames.get(frame(id))?.close();
   let host;
+  function write(rows){
+    if(!host.canGive())throw Error('GM permission required.');
+    localStorage.setItem(key(),JSON.stringify(rows));
+    GCCCreatureSync.modified();
+  }
   function list(){
     if(!host?.canGive())return [];
     const data=JSON.parse(localStorage.getItem(key())||'[]');
@@ -52,11 +57,21 @@ window.GCCCreatures=(()=>{
       function heading(){
         w.querySelector('.win-h b').textContent=original?.name||'New creature';
         form.querySelector('button').textContent=original?'Save changes':'Create actor';
-        form.querySelector('[data-hint]').textContent=types[bookId]?
-          'To assign this creature, open the owner’s Mounts tab and choose Assign mount.':'Independent creature · No mount profile';
+        form.querySelector('[data-hint]').textContent=(GCCMonsterBook.playable(b)?'Drag the saved actor from Actors onto an open scene square to place a hostile foe. ':'Reference only. ')+(types[bookId]?
+          'To assign this creature, open the owner’s Mounts tab and choose Assign mount.':'No mount profile.');
       }
       heading();
+      if(original?.placement){
+        const p=original.placement;
+        form.querySelector('[data-hint]').textContent='Placed · '+p.scene+' · '+(p.level??'ground')+' · '+(p.dead?'Dead':p.fled?'Fled':p.surrendered?'Surrendered':'Hostile')+'. Remove from this scene before editing or assigning.';
+        for(const field of form.querySelectorAll('input,textarea,button'))field.disabled=true;
+        const remove=document.createElement('button');remove.type='button';remove.className='btn';
+        remove.textContent='Remove from scene';
+        remove.onclick=()=>{try{GCCCreatureScenes.remove(original)}catch(e){form.querySelector('[role=alert]').textContent=e.message}};
+        form.querySelector('button').replaceWith(remove);
+      }
       form.onsubmit=e=>{
+        if(original?.placement){e.preventDefault();return}
         e.preventDefault();
         const status=form.querySelector('[role=alert]');
         try{
@@ -68,7 +83,7 @@ window.GCCCreatures=(()=>{
           const record={...original,id,bookId,dice,name,hp:now,hpMax:max,notes:fields.notes.value.trim()};
           if(types[bookId])record.type=types[bookId];
           if(i<0)rows.push(record);else rows[i]=record;
-          localStorage.setItem(scope,JSON.stringify(rows));
+          write(rows);
           original=record;heading();status.textContent='Saved to Actors.';
           host.saved();
         }catch(err){status.textContent=err.message}
@@ -76,5 +91,5 @@ window.GCCCreatures=(()=>{
       return {};
     });
   }
-  return {init:x=>host=x,key,list,show,close,allowed:()=>host?.canGive()};
+  return {init:x=>host=x,key,write,list,show,close,allowed:()=>host?.canGive()};
 })();

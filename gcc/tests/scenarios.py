@@ -4400,3 +4400,52 @@ async def creature_directory(p):
         assert await pg.evaluate("GCCCreatures.list().length===0")
         return errs
     finally:await b.close()
+
+@scenario
+async def named_creature_combat(p):
+    b,pg,errs=await fresh(p,FIGHTER)
+    try:
+        pg.set_default_timeout(9000)
+        await pg.evaluate("""()=>{
+          localStorage.setItem(GM_KEY,'1');path=[];
+          GCCCreatures.write([{id:'named',bookId:'orc',name:'Gorak',hp:7,hpMax:8,notes:'Scout'}]);
+          GCCSidebar.select('actors');
+        }""")
+        pos=await pg.evaluate("""()=>{
+          const r=cv.getBoundingClientRect();
+          for(let i=3;i<=6;i++){
+            const x=ci(tok.x)+i,y=ci(tok.y),[px,py]=w2s(cc(x),cc(y));
+            if(px>10&&px<cv.width-20&&standable(x,y)&&!stepBlocked(x-1,y,x,y))
+              return {x:px*r.width/cv.width,y:py*r.height/cv.height};
+          }
+        }""")
+        row=pg.locator('[data-actor-id="creature:named"]')
+        await row.drag_to(pg.locator('#cv'),target_position=pos)
+        assert await pg.evaluate("FOES.some(x=>x.actorId==='named')"),(errs,await pg.evaluate(TOAST))
+        await row.drag_to(pg.locator('#cv'),target_position=pos)
+        result=await pg.evaluate("""async()=>{
+          localStorage.setItem(GM_KEY,'0');
+          await loadFoes();await loadFoes();
+          const fs=FOES.filter(x=>x.actorId==='named'),f=fs[0];
+          startCombat(grp(f.gid),f);
+          const result=[fs.length,f.name,f.hp,f.hpMax,CB.foes.includes(f)];
+          f.hp=3;saveFoes();
+          return result;
+        }""")
+        assert result==[1,'Gorak',7,8,True],(result,errs)
+        assert await pg.evaluate("JSON.parse(localStorage.getItem(GCCCreatures.key()))[0].hp===3")
+        paid=await pg.evaluate("""()=>{const f=FOES.find(x=>x.actorId);
+          slay(f,'Gorak falls.');const first=payOvercome().xp,again=payOvercome().xp;
+          endCombat();localStorage.setItem(GM_KEY,'1');return [first,again]}""")
+        assert paid[0]>0 and paid[1]==0,paid
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_timeout(1700)
+        await pg.evaluate("()=>enterWorld('add_test_f')")
+        await pg.wait_for_function("()=>FOES.some(x=>x.actorId==='named')")
+        assert await pg.evaluate("FOES.some(x=>x.actorId==='named'&&x.dead&&x.xpPaid&&x.hp===0)")
+        await pg.click('[data-page=actors]')
+        await row.click()
+        await pg.click('[data-creature-sheet] button:text-is("Remove from scene")')
+        assert await pg.evaluate("!FOES.some(x=>x.actorId)&&GCCCreatures.list()[0].notes==='Scout'&&!GCCCreatures.list()[0].placement")
+        return errs
+    finally:await b.close()

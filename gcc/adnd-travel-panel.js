@@ -29,6 +29,7 @@
   const chat=panes.get('chat'),body=id=>panes.get(id).querySelector('main');
   const canGive=()=>map?runtime.canGive():isGM()&&(!ADNDWhere.camp()||campGm());
   GCCCreatures.init({canGive,esc:ESC,saved:()=>select('actors')});
+  if(!map)GCCCreatureScenes.bind(cv);
   const refreshMonsters=GCCMonsterBook.mount(body('monsters'),{map,canGive,esc:ESC,active});
   const refreshBook=GCCCompendium.mount(body('items'),{active,canGive,bags:runtime.BAGS,esc:ESC});
   if(!map){
@@ -121,7 +122,7 @@
     }
     for(const a of index?.data.actors||[])if(a.source==='independent'){
       const m=index.get(a.id).record;
-      row(index,'',m.name,(ADNDBestiary.get(m.bookId)?.name||'Creature')+' · '+m.hp+'/'+m.hpMax+' HP · Independent',m.id);
+      row(index,'',m.name,(ADNDBestiary.get(m.bookId)?.name||'Creature')+' · '+m.hp+'/'+m.hpMax+' HP · '+(m.placement?(m.placement.dead?'Dead':m.placement.fled?'Fled':m.placement.surrendered?'Surrendered':'Hostile')+' · '+m.placement.scene:!map&&GCCMonsterBook.playable(ADNDBestiary.get(m.bookId))&&m.hp>0?'Drag to scene as foe':'Independent'),m.id);
     }
     const others=map?window.GHPartyHUD?.companions?.()||[]:(PTY.party?.roster||[]).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
     let rows='',shared='';
@@ -147,7 +148,7 @@
     if(shared)resources+='<section>Party equipment · read only</section>'+shared;
     resources+=cmd('gear','Equipment & transfers');
     const warning=actorWarning?'<small role="status">Actor index needs attention. Original records retained. '+ESC(actorWarning)+'</small>':'';
-    return warning+directory.draw(own)+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
+    return warning+GCCCreatureSync.status()+directory.draw(own)+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
   }
   function journal(){
     const c=map?who().find(c=>String(c._id)===active()):CUR;
@@ -378,6 +379,8 @@
   nav.oncontextmenu=e=>{if(e.target.dataset.page){e.preventDefault();toggle(e.target.dataset.page)}};
   function sync(){
     if(!active()||(!map&&!byId('world').classList.contains('on')))return;
+    GCCCreatureSync.tick();
+    if(!map)GCCCreatureScenes.refresh();
     if(owner!==active()){
       owner=active();actorIndex();const saved=prefs(),mini=dock.classList.contains('mini');
       selected=saved.selected||'';last.clear();

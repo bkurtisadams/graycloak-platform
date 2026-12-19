@@ -278,7 +278,7 @@ window.ADNDRelationships=(()=>{
       for(const [id,name] of ownerChoices(c,RET))if(id!==owner)select.add(new Option(name,id));
       if(profile(target.m)&&GCCCreatures.allowed())select.add(new Option('Independent creature · unassign','@independent'));
     }else{
-      for(const m of pool)if(m.type&&MOUNT_BEAST[m.type]===m.bookId)
+      for(const m of pool)if(!m.placement&&m.type&&MOUNT_BEAST[m.type]===m.bookId)
         select.add(new Option(m.name+' · Independent · '+m.hp+'/'+m.hpMax+' HP','@pool:'+m.id));
       for(const [i,m] of (RET.mounts||[]).entries())if(!rows.some(h=>h.m===m))
         select.add(new Option('#'+(i+1)+' '+m.name+' · '+ADNDRiding.owner(c,RET,m)+' · '+m.hp+'/'+m.hpMax+' HP',m.id));
@@ -312,7 +312,7 @@ window.ADNDRelationships=(()=>{
         if(joining){
           const id=select.value.slice(6);
           m=pool.find(x=>x.id===id);
-          check(m&&m.type&&MOUNT_BEAST[m.type]===m.bookId&&!mounts.some(x=>x.id===id),'Creature unavailable.');
+          check(m&&!m.placement&&m.type&&MOUNT_BEAST[m.type]===m.bookId&&!mounts.some(x=>x.id===id),'Creature unavailable.');
           closeActor=id;
         }else if(create){
           check(canCreate()&&Object.hasOwn(MOUNT_BEAST,select.value),'GM access and a valid mount type are required.');
@@ -346,6 +346,7 @@ window.ADNDRelationships=(()=>{
           if(create||joining)(RET.mounts??=[]).push(next);else m.ownerId=to;
         }
       }catch(err){q('[role=alert]').textContent=err.message;return}
+      if(closeActor||released)GCCCreatureSync.modified();
       if(closeActor)GCCCreatures.close(closeActor);
       if(released)ActorWindows.frames.get(c._id+'/'+released)?.close();
       d.close();refresh();

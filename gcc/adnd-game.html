@@ -424,7 +424,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-dungeon.js?v=0afab9dd"></script>
 <script src="adnd-dungeon.js?v=ae8e069a"></script>
 <script src="adnd-henchmen.js?v=190703"></script>
-<script src="adnd-relationships.js?v=191400"></script>
+<script src="adnd-relationships.js?v=191500"></script>
 <script src="adnd-party.js?v=1894"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
@@ -2069,12 +2069,14 @@ async function loadFoes(){
   if(!E)ENC={scene:SC,groups:[]};
   if(!ENC||ENC.scene!==SC)ENC=await fetch(E).then(r=>r.json()).catch(()=>null);if(!ENC)return;
   const st=lj(foesKey(CUR,SC))||{};
+  ENC.groups=ENC.groups.filter(g=>!g.actorId);
   if(SC!=='road')GCCMonsterBook.restore(ENC,st);
   ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
     const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
     FOES.push({gid:g.id,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:m.x,hy:m.y,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),xpPaid:!!(s&&s.xpPaid)});
   }));
+  GCCCreatureScenes.refresh(true);
   saveFoes();
 }
 // ── monster leaders (1.6.8: a leader down is +25 on his followers' morale) ──
@@ -2087,7 +2089,8 @@ function leadersOf(gid){return (CB?CB.foes:FOES).filter(L=>L.leads&&L.leads.incl
 const leaderLost=gid=>{const L=leadersOf(gid);return L.length>0&&L.every(leaderDown);};
 function saveFoes(){
   if(!CUR||!ENC)return;const st=lj(foesKey(CUR,SC))||{};
-  FOES.forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid};});
+  GCCCreatureScenes.save();
+  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid};});
   sj(foesKey(CUR,SC),st);
 }
 // ── seeing ──
@@ -6932,12 +6935,14 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=190900">
 <script src="adnd-compendium.js?v=190800"></script>
-<script src="adnd-creatures.js?v=191400"></script>
+<script src="adnd-creatures.js?v=191500"></script>
+<script src="adnd-creature-sync.js?v=191500"></script>
+<script src="adnd-creature-scenes.js?v=191500"></script>
 <script src="adnd-monster-book.js?v=191400"></script>
 <script src="adnd-actors.js?v=191400"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=191100">
 <script src="adnd-directory.js?v=191400"></script>
-<script src="adnd-travel-panel.js?v=191400"></script>
+<script src="adnd-travel-panel.js?v=191500"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>
