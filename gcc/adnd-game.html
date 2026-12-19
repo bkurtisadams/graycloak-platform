@@ -1724,6 +1724,7 @@ function hud(){
   $('w-xp').style.width=xpPct(c)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();famBtn();
   if(CB){trackerHud();renderTarget();return;}
+  if($('ct-body'))window.GCCSidebar?.tracker(false);
   $('here').classList.remove('popped','combat-list');
   $('here').style.left=$('here').style.top='';
   $('here').innerHTML='<span class="sc" style="font-size:12px;color:var(--tx3)">HERE NOW</span><br><span data-selid="pc" class="hsel'+(SELID==='pc'&&party().length?' on':'')+'"><span style="color:var(--gold)">●</span> You</span>'+(TGTID==='pc'?' <span class="htag">target</span>':'')+(pl&&pl.npc?' &#160; <span style="color:var(--npc)">●</span> '+ESC(pl.npc):'')+famLine()+(party().length?formHtml():'<br><span style="font-size:12px;color:var(--tx4)">Other players will show here once shared play is switched on.</span>');
@@ -6392,42 +6393,14 @@ function trkInfo(w){
   }
   return {sub,st};
 }
-// Keep the drag handle mounted while the engine refreshes the turn list.
-const trackerPref=lj('gcc-tracker-layout')||{};
-function placeTracker(){
-  const pane=$('here');
-  if(!pane.classList.contains('popped'))return;
-  const edge=$('vp').getBoundingClientRect();
-  pane.style.left=Math.max(0,Math.min(innerWidth-pane.offsetWidth,trackerPref.x??edge.left+12))+'px';
-  pane.style.top=Math.max(0,Math.min(innerHeight-pane.offsetHeight,trackerPref.y??edge.top+98))+'px';
-}
-window.addEventListener('resize',placeTracker);
+// Keep one live tracker. The sidebar moves this node without rebuilding the turn list.
 function trackerPane(){
   const pane=$('here');
   if(!$('ct-body')){
     pane.classList.add('combat-list');
-    pane.innerHTML='<div class="ct-head"><strong id="ct-round"></strong><button type="button" id="ct-switch"></button></div><div class="ct-status" role="status" id="ct-status"></div><div id="ct-body" class="ct-body"></div>';
-    const head=pane.firstChild,toggle=$('ct-switch');
-    const layout=()=>{
-      pane.classList.toggle('popped',!!trackerPref.pop);
-      toggle.textContent=trackerPref.pop?'Dock':'Pop out';
-      toggle.title=trackerPref.pop?'Return to chat sidebar':'Float the tracker and drag its header';
-      if(!trackerPref.pop){pane.style.left='';pane.style.top='';}
-      placeTracker();
-    };
-    layout();
-    toggle.onclick=()=>{trackerPref.pop=!trackerPref.pop;layout();sj('gcc-tracker-layout',trackerPref);};
-    let drag;
-    head.onpointerdown=e=>{
-      if(!trackerPref.pop||e.target===toggle||e.button!==0)return;
-      drag=[e.clientX-pane.offsetLeft,e.clientY-pane.offsetTop];
-      head.setPointerCapture(e.pointerId);e.preventDefault();
-    };
-    head.onpointermove=e=>{
-      if(!drag)return;
-      trackerPref.x=e.clientX-drag[0];trackerPref.y=e.clientY-drag[1];placeTracker();
-    };
-    head.onlostpointercapture=()=>{drag=null;sj('gcc-tracker-layout',trackerPref);};
+    pane.innerHTML='<div class="ct-head"><strong id="ct-round"></strong><button type="button" id="ct-switch">Pop out</button></div><div class="ct-status" role="status" id="ct-status"></div><div id="ct-body" class="ct-body"></div>';
+    $('ct-switch').onclick=()=>window.GCCSidebar?.toggle('combat');
+    window.GCCSidebar?.tracker(true);
   }
   return $('ct-body');
 }
@@ -6483,7 +6456,7 @@ function trackerHud(){
   if(party().some(m=>m.kind==='henchman'))h+='<label style="display:block;margin-top:8px;font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Use standing orders by default for henchmen</label>';
   h+=famLine();
   body.innerHTML=h;
-  placeTracker();
+
   const current=body.querySelector('.act');
   if(current){
     const a=current.getBoundingClientRect(),b=body.getBoundingClientRect();
@@ -7006,8 +6979,8 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
 <script src="adnd-sheet-runtime.js?v=192801"></script>
-<script src="adnd-windows.js?v=1900"></script>
-<link rel="stylesheet" href="adnd-sidebar.css?v=193300">
+<script src="adnd-windows.js?v=193600"></script>
+<link rel="stylesheet" href="adnd-sidebar.css?v=193600">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
@@ -7018,7 +6991,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=193500"></script>
+<script src="adnd-travel-panel.js?v=193600"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

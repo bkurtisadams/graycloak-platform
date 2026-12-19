@@ -112,3 +112,13 @@ body #travel-panel.gcc-layout{right:0;bottom:0;height:auto!important;border-radi
 .gcc-pane[data-pane=chat] .feed-list .feed-talk b{color:#ffd791}
 .gcc-pane[data-pane=chat] .feed-list .feed-rolls .hit{color:#a6dc93}
 .gcc-pane[data-pane=chat] .feed-list .feed-rolls .miss{color:#f49c82}
+
+/* Detached panels keep their original controls and event handlers. */
+#travel-dock nav [data-page].detached{color:#e9bc6e;box-shadow:inset 0 -2px #a57b40}
+#travel-dock .dock-empty{padding:16px}
+#travel-dock .dock-empty[hidden],.mini #travel-dock .dock-empty{display:none}
+.gcc-pane.actor-frame>.win-h{flex:none;user-select:none}
+.gcc-pane.actor-frame>.win-h::before{content:"⠿";color:#bca078;margin-right:6px}
+.gcc-pane.live-tracker>main,.gcc-pane.live-tracker [data-float]{display:none}
+.gcc-pane.live-tracker #here.popped{position:static;flex:1;width:100%;max-height:none;box-shadow:none;border:none}
+.gcc-pane.live-tracker .ct-head{touch-action:none}

@@ -1,0 +1,82 @@
+"""Offline Playwright checks for the shared sidebar layout and live tracker."""
+import asyncio
+from lib import fresh,FIGHTER,SETUP,async_playwright
+
+async def run(p):
+    b,page,errors=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        page.set_default_timeout(10000)
+        def nav(k):return page.locator('[data-page='+k+']')
+        def frame(k):return page.locator('.actor-frame[data-pane='+k+']')
+        async def toggle(k):await nav(k).click(button='right')
+        await toggle('combat')
+        await page.evaluate(SETUP,dict(pc=2,w=0))
+        await frame('combat').locator('#ct-switch').wait_for()
+        assert await page.locator('#ct-body').count()==1
+        await page.click('#fold')
+        assert await page.is_visible('#ct-body')
+        await page.click('#fold')
+        await page.evaluate('endCombat()')
+        assert await frame('combat').is_visible() and await page.is_visible('.side>#here')
+        await toggle('combat')
+        for k in ['items','monsters','settings','journal','actors','combat','chat']:
+            await toggle(k)
+            assert await frame(k).is_visible()
+        assert await page.is_visible('.dock-empty')
+        await page.evaluate("()=>document.querySelector('[data-page=chat]').click()")
+        await frame('chat').locator('.actor-min').click()
+        assert await page.is_visible('#actor-tray button:visible')
+        await nav('chat').click()
+        await frame('chat').locator('[data-float]').click()
+        assert not await page.locator('#travel-dock .actor-min').count()
+        await toggle('chat')
+        await frame('chat').locator('.actor-min').click()
+        assert not await frame('chat').is_visible()
+        await nav('settings').click()
+        await page.click('[data-cmd=dock-all]')
+        assert await page.locator('.gcc-pane.actor-frame,#actor-tray button:visible').count()==0
+        await nav('actors').click()
+        await toggle('journal')
+        pane=frame('journal')
+        box=await pane.bounding_box()
+        await page.mouse.move(box['x']+30,box['y']+12)
+        await page.mouse.down()
+        await page.mouse.move(760,215,steps=4)
+        await page.mouse.up()
+        await pane.evaluate("el=>{el.style.width='395px';el.style.height='355px'}")
+        await page.wait_for_timeout(150)
+        before=await pane.bounding_box()
+        assert before['x']>650 and before['width']==395,before
+        await toggle('chat')
+        await frame('chat').locator('.actor-min').click()
+        await page.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96',null,'-160,70')")
+        page.set_default_timeout(40000)
+        await page.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+        await pane.wait_for()
+        assert await pane.bounding_box()==before,(before,await pane.bounding_box())
+        assert await page.is_visible('#travel-dock [data-pane=actors]')
+        assert await page.is_visible('#actor-tray button:visible') and not await frame('chat').is_visible()
+        await page.click('#actor-tray button:visible')
+        assert await frame('chat').is_visible()
+        await nav('journal').click()
+        await page.reload(wait_until='domcontentloaded')
+        await frame('chat').wait_for()
+        assert await page.evaluate("Number(document.querySelector('[data-pane=journal]').style.zIndex)>Number(document.querySelector('[data-pane=chat]').style.zIndex)")
+        await page.set_viewport_size({'width':390,'height':420})
+        await page.wait_for_timeout(300)
+        box=await pane.bounding_box()
+        assert box['x']>=0 and box['y']>=0 and box['x']+box['width']<=391 and box['y']+box['height']<=421,box
+        await page.set_viewport_size({'width':1400,'height':950})
+        await page.wait_for_timeout(300)
+        assert await pane.bounding_box()==before,(before,await pane.bounding_box())
+        await nav('settings').click()
+        await page.click('[data-cmd=reset-layout]')
+        assert await page.locator('.gcc-pane.actor-frame').count()==0
+        assert await page.is_visible('#travel-dock [data-pane=chat]')
+        assert not errors,errors
+        print('PASS seven tabs, combat lifecycle, minimize, redock, map handoff, viewport and reset')
+    finally:await b.close()
+
+async def main():
+    async with async_playwright() as p:await run(p)
+if __name__=='__main__':asyncio.run(main())

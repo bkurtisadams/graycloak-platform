@@ -91,33 +91,78 @@
   window.addEventListener('gcc-chat-refresh',updateChat);
   window.addEventListener('gcc-chat-focus',()=>{select('chat');byId('say')?.focus()});
   const floating=id=>frames.get('sidebar-'+id);
-  let page='chat',owner='',selected='',combat=false;
+  let page='chat',owner='',selected='',restoring=false;
+  const empty=document.createElement('small');
+  empty.className='dock-empty';
+  empty.textContent='All tabs are floating. Right-click a tab to dock it.';
+  empty.hidden=true;panel.append(empty);
+  function tracker(live=!!byId('ct-body')){
+    if(map)return;
+    const el=byId('here'),pane=panes.get('combat'),out=live&&!!floating('combat');
+    const parent=out?pane:dock;
+    if(el.parentElement!==parent)parent.insertBefore(el,out?body('combat'):byId('pty-here'));
+    el.classList.toggle('popped',out);
+    pane.classList.toggle('live-tracker',out);
+    const button=byId('ct-switch');
+    if(button&&live){
+      button.textContent=out?'Dock':'Pop out';
+      button.title=out?'Dock the tracker':'Float the tracker';
+    }
+  }
+  function layoutChanged(){
+    const out=[...panes.keys()].filter(floating).sort((a,b)=>floating(a).el.style.zIndex-floating(b).el.style.zIndex);
+    for(const b of nav.querySelectorAll('[data-page]')){
+      const id=b.dataset.page,frame=floating(id);
+      b.classList.toggle('on',page===id&&!frame);
+      b.classList.toggle('detached',!!frame);
+      b.title=names[id]+(frame?(frame.el.hidden?' · restore':' · bring forward')+' · right-click to dock':' · right-click to detach');
+    }
+    empty.hidden=out.length!==panes.size;
+    if(!restoring&&owner===active())remember({page,floating:out,minimized:out.filter(id=>floating(id).el.hidden)});
+  }
   function select(id){
     if(!panes.has(id))return;
-    if(floating(id)){floating(id).restore();return}
-    page=id;remember({page});fold(false);
+    if(floating(id)){floating(id).restore();render();return}
+    page=id;fold(false);
     for(const [k,p] of panes)if(!floating(k))p.hidden=k!==id;
-    for(const b of nav.querySelectorAll('[data-page]'))b.classList.toggle('on',b.dataset.page===id);
-    if(!map&&id==='combat'&&byId('ct-switch')&&byId('here').classList.contains('popped'))byId('ct-switch').click();
-    render();
-
+    layoutChanged();render();
+  }
+  function attach(id,out){
+    const p=panes.get(id),b=p.querySelector('[data-float]');
+    if(out){
+      document.body.append(p);p.hidden=false;
+      ActorWindows.manage('sidebar-'+id,p,p,()=>toggle(id),null,true,layoutChanged);
+    }else{
+      floating(id).dispose();p.removeAttribute('style');panel.append(p);p.hidden=true;
+    }
+    b.title=(out?'Dock ':'Detach ')+names[id];b.textContent=out?'Dock':'Pop out';
+    if(id==='combat')tracker();
   }
   function toggle(id){
-    const p=panes.get(id),b=p.querySelector('[data-float]');
-    if(!map&&id==='combat'&&byId('ct-switch')&&!floating(id)){
-      byId('ct-switch').click();return;
+    if(!panes.has(id))return;
+    const out=!floating(id),mini=dock.classList.contains('mini');
+    attach(id,out);
+    if(!out)select(id);
+    else if(page===id){
+      const next=[...panes.keys()].find(k=>!floating(k));
+      if(next)select(next);
+      else page='';
     }
-    if(floating(id)){
-      floating(id).dispose();p.removeAttribute('style');panel.append(p);
-      b.title='Detach '+names[id];b.textContent='Pop out';select(id);
-    }else{
-      if([...panes.keys()].filter(k=>!floating(k)).length===1)return;
-      document.body.append(p);p.hidden=false;b.title='Dock '+names[id];b.textContent='Dock';
-      ActorWindows.manage('sidebar-'+id,p,p,()=>toggle(id),null,true);
-      if(page===id)select([...panes.keys()].find(k=>!floating(k)));
-      render();
+    if(out&&mini)fold(true);
+    layoutChanged();persist();render();
+  }
+  function dockAll(reset=false){
+    restoring=true;
+    for(const id of panes.keys()){
+      if(floating(id))attach(id,false);
+      if(reset)try{localStorage.removeItem(ADNDWhere.scoped('gcc-window-sidebar-'+id,active()))}catch{}
     }
-    remember({floating:[...panes.keys()].filter(floating)});
+    restoring=false;
+    if(reset){
+      try{localStorage.removeItem('gcc-tracker-layout')}catch{}
+      size(340);
+    }
+    select(reset?'chat':page||'chat');persist();
   }
   function group(id,title,html){
     return '<details data-group="'+id+'" '+(prefs().closed?.includes(id)?'':'open')+'><summary>'+title+'</summary>'+html+'</details>';
@@ -201,8 +246,9 @@
     return tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
   }
   function settings(){
-    if(!map)return cmd('storage','Storage &amp; Sync')+cmd('keys','Keys and controls')+cmd('grid',ESC(byId('grid-menu').textContent))+(isGM()?cmd('gm','GM tools'):'');
-    return cmd('storage','Storage &amp; Sync')+'<section>Journey backup</section><small>'+ESC(GHTravelBackup.status())+'</small>'+cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore')+['gh-roads','gh-continuous'].map((k,i)=>'<label><input type="checkbox" data-pref="'+k+'" '+(travelPref(k)?'checked':'')+'>'+(i?'Keep marching until interrupted':'Prefer roads on new routes')+'</label>').join('')+cmd('profile','Travel profile')+cmd('wild','Watches and supplies')+(document.body.classList.contains('gh-gm')?cmd('preview','Preview map knowledge'):'')+(document.body.classList.contains('gh-gm')?cmd('gm','GM tools'):'');
+    const layoutTools='<section>Sidebar layout</section>'+cmd('dock-all','Dock all tabs')+cmd('reset-layout','Reset sidebar and pop-out positions');
+    if(!map)return layoutTools+cmd('storage','Storage &amp; Sync')+cmd('keys','Keys and controls')+cmd('grid',ESC(byId('grid-menu').textContent))+(isGM()?cmd('gm','GM tools'):'');
+    return layoutTools+cmd('storage','Storage &amp; Sync')+'<section>Journey backup</section><small>'+ESC(GHTravelBackup.status())+'</small>'+cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore')+['gh-roads','gh-continuous'].map((k,i)=>'<label><input type="checkbox" data-pref="'+k+'" '+(travelPref(k)?'checked':'')+'>'+(i?'Keep marching until interrupted':'Prefer roads on new routes')+'</label>').join('')+cmd('profile','Travel profile')+cmd('wild','Watches and supplies')+(document.body.classList.contains('gh-gm')?cmd('preview','Preview map knowledge'):'')+(document.body.classList.contains('gh-gm')?cmd('gm','GM tools'):'');
   }
   const last=new Map();
   function render(){
@@ -342,9 +388,10 @@
     const world=document.getElementById('world');
     new MutationObserver(()=>{
       if(!world.classList.contains('on')){
-        const layout=prefs();
-        for(const f of frames.values())f.close();
-        remember(layout);
+        restoring=true;
+        for(const id of panes.keys())if(floating(id))attach(id,false);
+        for(const f of [...frames.values()])f.close();
+        restoring=false;
         owner='';for(const pane of panes.values())pane.hidden=true;
       }
     }).observe(world,{attributes:true,attributeFilter:['class']});
@@ -399,6 +446,7 @@
       if(b.hasAttribute('data-pile'))return open(active(),'',true);
       if(b.hasAttribute('data-ride')){host.choose(b.dataset.ride);render();return}
       const a=b.dataset.cmd;if(!a)return;
+      if(a==='dock-all'||a==='reset-layout')return dockAll(a==='reset-layout');
       if(a==='storage')return GCCRecovery.open();
       if(a==='gear')return open(active(),'',false,'inv');
       if(!map){
@@ -424,26 +472,23 @@
     GCCCreatureSync.tick();
     if(!map)GCCCreatureScenes.refresh();
     if(owner!==active()){
-      owner=active();actorIndex();const saved=prefs(),mini=dock.classList.contains('mini');
+      restoring=true;
+      for(const id of panes.keys())if(floating(id))attach(id,false);
+      owner=active();actorIndex();
+      const saved=prefs(),mini=dock.classList.contains('mini');
       selected=saved.selected||'';last.clear();
-      select(panes.has(saved.page)?saved.page:map?'actors':'chat');
-      for(const k of saved.floating||[])if(panes.has(k)&&!floating(k))toggle(k);
+      const out=new Set(Array.isArray(saved.floating)?saved.floating:[]);
+      if(!map&&!Array.isArray(saved.minimized)&&lj('gcc-tracker-layout')?.pop)out.add('combat');
+      for(const id of out){
+        if(!panes.has(id))continue;
+        attach(id,true);
+        if(Array.isArray(saved.minimized)&&saved.minimized.includes(id))floating(id).minimize();
+      }
+      const wanted=panes.has(saved.page)?saved.page:map?'actors':'chat';
+      page=floating(wanted)?[...panes.keys()].find(k=>!floating(k))||'':wanted;
+      if(page)select(page);
       if(mini)fold(true);
-    }
-    if(!map&&combat!==!!CB){
-      combat=!!CB;
-      if(combat&&floating('combat')){
-        toggle('combat');select('chat');
-        if(byId('ct-switch')&&!byId('here').classList.contains('popped'))byId('ct-switch').click();
-      }
-    }
-    if(!map){
-      const floatingTracker=byId('here').classList.contains('popped');
-      const btn=panes.get('combat').querySelector('[data-float]');
-      if(!floating('combat')){
-        btn.textContent=floatingTracker?'Dock':'Pop out';
-        btn.title=floatingTracker?'Dock tracker':'Detach Combat';
-      }
+      restoring=false;layoutChanged();
     }
     render();
   }
@@ -471,7 +516,7 @@
     if(data?.to!==(map?'world':'scene')||Date.now()-data.at>60000||!Array.isArray(data.sheets))return;
     const ids=new Set(who().map(c=>String(c._id)));
     for(const {id,member,tab,mini} of data.sheets){
-      if(!ids.has(id)||!['sheet','inv','level','spells','fx'].includes(tab))continue;
+      if(!ids.has(id)||!['sheet','inv','level','spells','fx','henchmen','mounts','service'].includes(tab))continue;
       open(id,member,false,tab);
       if(mini)queueMicrotask(()=>{
         const el=frames.get(!map&&id===active()&&!member?'live':id+'/'+member)?.el;
@@ -491,7 +536,7 @@
   for(const event of ['gcc-ride','gcc-mount-change','gcc-hench-change','gcc-sync-ready']){
     window.addEventListener(event,()=>actorIndex());
   }
-  window.GCCSidebar={readActorDrop:directory.readDrop,actorIndex,gearLocked:()=>!map&&!!CB,select,handoff,resume,campUpdate};
+  window.GCCSidebar={toggle,tracker,readActorDrop:directory.readDrop,actorIndex,gearLocked:()=>!map&&!!CB,select,handoff,resume,campUpdate};
   if(map){
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
     else resume();
