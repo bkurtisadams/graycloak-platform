@@ -427,7 +427,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=194600" data-host="scene"></script>
+<script src="adnd-session.js?v=194700" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -436,7 +436,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
-<script src="adnd-road.js?v=194600"></script>
+<script src="adnd-road.js?v=194700"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -5607,6 +5607,15 @@ $('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)retu
   else if(b.dataset.menu==='keys')winShell('Keys and controls','',
     '<div class="kv"><span>Walk</span><b>Left-click the ground</b><span>Visit a building</span><b>Click it</b><span>Look around</span><b>Right-drag · wheel to zoom</b><span>Back to your character</span><b>H</b><span>Character · Inventory · Map · Journal</span><b>C · I · M · J</b><span>Actions</span><b>1 – 7</b><span>Open or close a door</span><b>Click it, or 4 when beside it</b><span>Chat</span><b>Enter</b><span>Close a window</span><b>Esc</b></div>','','',420);};
 
+function roadComplete(id){
+  const raw=GHSave.getItem(ADNDWhere.scoped('gcc-road-result',id));
+  if(!raw)return false;
+  const pending=ADNDRoad.pending(id);
+  try{
+    const result=JSON.parse(raw);
+    return pending?GCCSession.roadMatches(id,pending,result):String(result?.char)===String(id);
+  }catch{return false}
+}
 async function enterWorld(id){
   const c=playable().find(x=>String(x._id)===String(id));if(!c){renderLobby();return;}
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
@@ -5617,7 +5626,7 @@ async function enterWorld(id){
       gearSetup(c);show('world');loadRet();
       torchLit=!!(window.litRow&&litRow(c));
       const saved=lj('gcc-feed-'+c._id)||{};FEED.local=saved.local||[];FEED.log=saved.log||[];FEED.party=[];
-      if(ADNDRoad.pending(c._id)&&!GHSave.getItem(ADNDWhere.scoped('gcc-road-result',c._id))){
+      if(ADNDRoad.pending(c._id)&&!roadComplete(c._id)){
         history.replaceState(null,'',ADNDWhere.link('adnd-game.html?enter=1&road=1',c._id));
         return startRoad(c._id);
       }
@@ -7050,7 +7059,11 @@ function roadStatus(message){
 async function startRoad(id){
   BOOT_ENTER=null;
   try{
-    if(window.ADNDRoad&&GHSave.getItem(ADNDWhere.scoped('gcc-road-result',id))&&!ADNDRoad.pending(id)){
+    if(window.ADNDRoad&&roadComplete(id)){
+      if(window.GCCLocalPilot?.enabled()&&!PTY.pid&&!CB){
+        history.replaceState(null,'',ADNDWhere.link('adnd-game.html?enter=1',id));
+        return enterWorld(id);
+      }
       location.replace(ADNDWhere.link('greyhawk-map.html',id));return;
     }
     if(!window.ADNDRoad || !ADNDRoad.pending(id)){
@@ -7126,8 +7139,8 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 #local-loading{position:fixed;inset:0;z-index:50000;background:#19110bd9;color:#f3d08a;font:20px Alegreya,serif}
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
-<script src="adnd-local-pilot.js?v=194600"></script>
-<script src="adnd-travel-panel.js?v=194600"></script>
+<script src="adnd-local-pilot.js?v=194700"></script>
+<script src="adnd-travel-panel.js?v=194700"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>

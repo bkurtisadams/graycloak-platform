@@ -2,6 +2,25 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<script>
+// Only the game shell marks a history entry. A copied map link, an editor,
+// a fallback navigation and the embedded renderer all boot independently.
+(()=>{
+  if(window!==top)return;
+  const s=history.state,q=new URLSearchParams(location.search);
+  if(!s?.localShell||!s.greyhawk||!s.pc||s.pc!==q.get('pc')||
+     (s.campaign||'')!==q.get('campaign')||location.hash||
+     [...q.keys()].some(k=>k!=='pc'&&k!=='campaign'))return;
+  try{
+    history.replaceState(null,'',location.href);
+    if(localStorage.getItem('gcc-local-pilot')!=='1')return;
+    const dest=new URL('adnd-game.html?enter=1',location.href);
+    dest.searchParams.set('pc',s.pc);
+    dest.searchParams.set('campaign',s.campaign||'');
+    location.replace(dest.href);
+  }catch{/* Storage disabled: keep the standalone map available. */}
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>World of Greyhawk — Campaign Map</title>
 <!-- Inline-SVG favicon. Avoids the 404 the browser would log for the
@@ -1045,7 +1064,7 @@ if(window.GCCMapOwner){
 </style>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=194600" data-host="world"></script>
+<script src="adnd-session.js?v=194700" data-host="world"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -6977,7 +6996,7 @@ function continueJourney(){
   if(state.journey?.pendingEncounter){
     let saved;
     try{saved=JSON.parse(GHSave.getItem(ADNDWhere.scoped('gcc-road-result')))}catch{}
-    if(saved&&String(saved.char)===activePcId()&&saved.rootId===state.journey.pendingEncounter.encounterId)
+    if(saved&&String(saved.char)===activePcId()&&saved.rootId===state.journey.pendingEncounter.encounterId&&roadResultCurrent(saved))
       return applyRoadResult();
   }
   if(GHSave.conflict())return showToast(GHSave.warning());
@@ -7090,17 +7109,31 @@ function handOffToGame(result, entry, slotKey){
 }
 // Back from a road encounter: carry on, or end the journey if the character fell (they wake at the inn in Hommlet).
 let applyingRoad=false;
+function roadResultCurrent(result){
+  const raw=GHSave.getItem(ADNDWhere.scoped('gcc-road-encounter'));
+  if(!raw)return true;
+  try{return GCCSession.roadMatches(activePcId(),JSON.parse(raw),result)}
+  catch{return false}
+}
 async function applyRoadResult(){
   if(applyingRoad||!activePcId())return;
   const k=ADNDWhere.scoped('gcc-road-result');
   const raw=GHSave.getItem(k);
   if(!raw)return;
-  const acknowledge=()=>{if(GHSave.getItem(k)===raw)GHSave.removeItem(k)};
+  const acknowledge=()=>{
+    if(GHSave.getItem(k)!==raw)return;
+    const key=ADNDWhere.scoped('gcc-road-encounter');
+    const pending=GHSave.getItem(key);
+    if(pending&&GCCSession.roadMatches(activePcId(),JSON.parse(pending),JSON.parse(raw)))
+      GHSave.removeItem(key);
+    GHSave.removeItem(k);
+  };
   applyingRoad=true;
   let previous,changing;
   try{
     const r=JSON.parse(raw);
     if(!r||String(r.char)!==String(activePcId()))return;
+    if(!roadResultCurrent(r))return;
     const receipt=JSON.stringify([r.char,r.rootId,r.encounterId,r.stagedAt]);
     if(state.journey?.lastRoadReceipt===receipt){acknowledge();return}
     const j0 = state.journey, onWay = !!(j0 && j0.status === 'paused' && j0.pauseReason === 'encounter');
@@ -8975,7 +9008,7 @@ else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194600"></script>
+<script src="adnd-travel-panel.js?v=194700"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');

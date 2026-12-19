@@ -76,5 +76,12 @@ window.GCCSession=(()=>{
     const transfer=take(''),reload=take('-reload');
     return transfer||(performance.getEntriesByType('navigation')[0]?.type==='reload'?reload:null);
   }
-  return {version:'1.946.00',map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
+  // A crash can leave both halves of a road handoff in storage.
+  // Camp follow-ups share a root, so compare the individual check as well.
+  function roadMatches(id,pending,result){
+    return !!(id&&pending&&result&&String(result.char)===String(id)&&
+      pending.stagedAt!=null&&pending.stagedAt===result.stagedAt&&
+      pending.encounterId===result.encounterId&&pending.rootId===result.rootId);
+  }
+  return {version:'1.947.00',roadMatches,map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
 })();

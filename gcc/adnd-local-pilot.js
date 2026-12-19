@@ -7,7 +7,7 @@ window.GCCLocalPilot=(()=>{
   // Back/Forward must not replay a journey, a camp roll or a fight. A history
   // entry is a view of the current save, never permission to rewind that save.
   function address(t,url,push=false){
-    const state={greyhawk:true,pc:t.id,campaign:t.camp};
+    const state={greyhawk:true,localShell:true,pc:t.id,campaign:t.camp};
     if(push)history.replaceState(state,'',location.href);
     history[push?'pushState':'replaceState'](state,'',url);
   }
