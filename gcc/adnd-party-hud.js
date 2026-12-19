@@ -588,7 +588,7 @@ body.phud #phud-sheet.on { display:flex; }
     const here = H.partyHex(), at = hereAt();
     const clockAbs = Math.max(abs() || 0, Number.isFinite(j.abs) ? j.abs : 0);
     const done = j.status === 'arrived' || j.status === 'aborted';
-    const journey = done ? null : { to: j.to, toName: j.toName, miles: j.miles, days: j.days, day: j.day, status: j.status, pauseReason: j.pauseReason || null, sub: j.sub || null };
+    const journey = done ? null : { to: j.to, toName: j.toName, miles: j.miles, days: j.days, day: j.day, status: j.status, pauseReason: j.pauseReason || null, sub: j.sub || null, flight:!!j.flight };
     const change = { at, clockAbs, journey, checks:checks() };
     if (done) change.plan = null;
     const sig = JSON.stringify(change); if (sig === lastSent) return;
@@ -777,6 +777,7 @@ body.phud #phud-sheet.on { display:flex; }
         } else H.halt();
       }
       else if (b === 'goon'){
+        if(party.journey.flight){H.toast('Resume this flight in the browser that saved its route and resting times.');return;}
         // Pick the march up again from where the party stands, on the party's date.
         const m = /^(\d+),(\d+)$/.exec(String(party.journey.to || '')); if (!m) return;
         const sm = /^(-?\d+),(-?\d+)$/.exec(String(party.journey.sub || ''));

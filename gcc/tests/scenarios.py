@@ -1741,9 +1741,17 @@ async def party_road_plan(p):
           j.pendingEncounter=null;
           continueJourney();
           for (let i=0;i<30 && j.status==='active';i++) tickJourney();
-          return [started,same,paused,j.status,partySub(),n];
+          // Weather can change the arrival day. Verify every scheduled roll, including after resume.
+          const expected=[];
+          for(let day=Math.floor(start/1440);day<=Math.floor(j.sub.endAbs/1440);day++)
+            for(const minute of [540,900,1380]){
+              const at=day*1440+minute;
+              if(at>start && at<=j.sub.endAbs)expected.push(at);
+            }
+          const rolls=j.log.filter(e=>e.rolled).map(e=>e.abs);
+          return [started,same,paused,j.status,partySub(),n===expected.length&&JSON.stringify(rolls)===JSON.stringify(expected)?true:[n,rolls,expected]];
         }""")
-        assert result==[True,True,True,'arrived',{'Q':-156,'R':60},5],result
+        assert result==[True,True,True,'arrived',{'Q':-156,'R':60},True],result
     finally:
         await b.close()
     return errs
@@ -4517,7 +4525,8 @@ async def flight_preview(p):
         await pg.click('[data-travel-mode=fly]')
         txt=await pg.inner_text('#reach-card')
         assert '12 mph' in txt and 'Ousseawin' in txt,txt
-        assert not await pg.locator('.rc-go,[data-follow-roads]').count()
+        assert not await pg.locator('[data-follow-roads]').count()
+        assert await pg.is_enabled('[data-takeoff]')
         assert await pg.evaluate("""()=>{
           const {estimate,loadedFlight}=ADNDRiding;
           const trip=n=>estimate(GHTravel.card().flight,[{Q:0,R:0},{Q:n,R:0}],480);
@@ -4531,6 +4540,17 @@ async def flight_preview(p):
         await pg.click('[data-travel-mode=ground]')
         assert await pg.is_checked('[data-follow-roads]') and await pg.is_enabled('.rc-go')
         assert await pg.evaluate("!state.journey && partyMoveRate()===18")
+        await pg.click('[data-travel-mode=fly]')
+        await pg.evaluate("()=>{window.airExpected=flightPlan(subhexDest,flightDeparture());window.airChecks=[];GHClock.check=(cfg,ev,ctx,activity)=>{airChecks.push(activity);return null}}")
+        await pg.click('[data-takeoff]')
+        result=await pg.evaluate("""()=>{
+          const j=state.journey;
+          if(!j?.sub?.flight)return document.querySelector('#reach-card').innerText;
+          let n=0;
+          while(j.status==='active'&&n++<60){clearTimeout(journeyTimer);tickJourney()}
+          return [j.status,j.clockError||'',partySub().Q,partySub().R,j.cursor-airExpected.arrival,pcClockAbs()-airExpected.arrival,j.sub.crossings.length];
+        }""")
+        assert result==['arrived','',-156,60,0,0,0],result
         return errs
     finally: await b.close()
 
@@ -4624,6 +4644,42 @@ async def service_handoff(p):
         assert await pg.locator('[data-company=service]').count()==0
         assert await pg.evaluate("""()=>!lj(retKey(CUR)).members.length&&Object.keys(localStorage)
           .some(k=>k.startsWith('gcc-service-recovery:A:add_test_f:mel:')&&lj(k).ch.hpCurrent===9)""")
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def flight_overnight(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        await pg.evaluate("""()=>{
+          CUR.weight=130;addMount('hippogriff');saveRet();saveChar(CUR);
+          sj(clockKey(CUR),{year:570,doy:10,min:480});
+          ADNDWhere.setWorld(CUR._id,54,49,'N4-96',null,'-158,68');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+        await pg.wait_for_function("GHTravel.card()?.flight?.[0]?.fly===36")
+        data=await pg.evaluate("""()=>{
+          const p=partySub(),d={Q:p.Q+10,R:p.R},sd={...d,via:[d,p,d,p]};
+          if(!takeOff(sd))return [document.querySelector('#toast')?.innerText];
+          const j=state.journey;
+          GCCEncounters.check=()=>({occurred:false});
+          for(let n=0;n<2;n++){clearTimeout(journeyTimer);tickJourney()}
+          clearTimeout(journeyTimer);
+          return [j.status,j.sub.i,j.sub.stops.length,j.sub.miles,j.sub.endAbs-j.sub.departure];
+        }""")
+        assert data==['active',4,4,150,1710],data
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_function("state.journey?.status==='paused'&&GHTravel.card()?.flight?.[0]?.fly===36")
+        data=await pg.evaluate("""()=>{
+          const j=state.journey,checks=[];
+          GCCEncounters.check=(ctx,opts)=>{checks.push(opts.airborne);return {occurred:false}};
+          continueJourney();
+          for(let n=0;n<80&&j.status==='active';n++){clearTimeout(journeyTimer);tickJourney()}
+          return [j.status,j.sub.i,pcClockAbs()-j.sub.endAbs,j.clockError||'',checks];
+        }""")
+        assert data[:4]==['arrived',50,0,''],data
+        assert True in data[4] and False in data[4],data
         return errs
     finally:
         await b.close()

@@ -28,7 +28,7 @@
     const {key,mode}=config,{slot,abs}=event;
     const entries=read(key);
     if(entries.some(x=>x.abs===abs))return null;
-    const hit=config.retry?.abs===abs?config.retry.hit:GCCEncounters.check({...ctx,timeOfDay:slot},{play:true,onRoad:!!ctx.onRoad,schedule:mode});
+    const hit=config.retry?.abs===abs?config.retry.hit:GCCEncounters.check({...ctx,timeOfDay:slot},{play:true,airborne:activity==="flight",onRoad:!!ctx.onRoad,schedule:mode});
     if(hit.noCheck)return null;
     const roll=hit.occurs && typeof hit.occurs==='object'?hit.occurs:hit;
     entries.push({abs,slot,mode,activity,terrain:ctx.dmgTerrain,die:roll.die||0,roll:roll.roll||0,
@@ -52,6 +52,7 @@
   }
   // Rebuild the remaining arrival times, leaving completed cells untouched.
   function delay(j,spent){
+    if(j.sub.flight)return GHFlight.delay(j,spent);
     const s=j.sub,times=s.times||s.arrivals,old=times.slice(),index=s.i||0;
     let at=j.cursor+spent;
     if(s.spans?.[index+1]?.length && window.GHWild){

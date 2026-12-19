@@ -38,6 +38,7 @@
   function refreshPace(){
     window.GHPartyHUD?.publishRide(card());
     if(subhexDest?.rt&&!subhexDest.travelling){
+      if(subhexDest.flight){drawSubhexDest();renderTravelPrompt();return}
       const sd=subhexDest,rt=walkingRoute(partySub(),sd,sd.via,partyMoveRate(),sd.preferRoads);
       if(rt){sd.rt=rt;drawSubhexDest();shareWalk(sd);}else clearSubhexDest();
     }
@@ -60,25 +61,35 @@
       btn.type='button';btn.textContent=label;btn.dataset.travelMode=mode?'fly':'ground';
       btn.setAttribute('aria-pressed',String(mode===flying));
       btn.style.cssText='flex:1;padding:6px;'+(mode===flying?'background:#e0b557;color:#211a12':'');
-      btn.onclick=()=>{subhexDest.flight=mode;drawSubhexDest();renderTravelPrompt()};
+      btn.disabled=!mode&&!!subhexDest.airOnly;
+      btn.onclick=()=>{subhexDest.flight=mode;drawSubhexDest();shareWalk(subhexDest);renderTravelPrompt()};
       tabs.append(btn);
     }
     title.after(tabs);tabs.after(row);
     if(flying){
-      const local=card().flight,rows=window.GHPartyHUD?.flightRows?.(local)||local;
-      const plan=ADNDRiding.estimate(rows,flightPoints(subhexDest),departure);
-      row.textContent=plan?'Party flight · '+plan.speed+'″ · '+Number((plan.speed/3).toFixed(2))+' mph':'Unable to fly';
+      const plan=flightPlan(subhexDest,departure),rows=plan.rows;
+      row.textContent=plan.error?'Unable to fly':'Party flight · '+plan.speed+'″ · '+Number((plan.speed/3).toFixed(2))+' mph';
       const summary=document.createElement('div');
       summary.style.cssText='display:grid;gap:7px;overflow-wrap:anywhere';
       const line=(s,tag='div')=>{const el=document.createElement(tag);el.textContent=s;summary.append(el)};
       for(const r of rows)line(r.name+' · '+(r.fly?r.fly+'″':r.reason),'small');
-      if(plan){
+      if(!plan.error){
         const days=Math.floor(plan.arrival/1440)-Math.floor(departure/1440);
         line(plan.miles+' mi · '+spanText(plan.arrival-departure)+' · '+(days?'Day '+(days+1):'Today')+' '+GHTime.format(plan.arrival),'strong');
         line(spanText(plan.minutes)+' flying · '+spanText(plan.rest)+' resting · '+plan.nights+' nights');
-        line('Assumes rested mounts and safe stops. Up to 9 hours of flight daily.','small');
+        const stop=plan.stops[0];
+        if(stop)line('First landing · '+(stop.overnight?'camp':'rest')+' at '+GHTime.format(stop.start)+' · resume '+GHTime.format(stop.end),'small');
+        line('Up to 3 hours per leg · 9 hours daily · land by 8 PM','small');
       }
-      line('Flight preview only. Switch to Ground to travel.','small');
+      if(plan.error)line(plan.error,'small');
+      if(subhexDest.via?.length){
+        const back=document.createElement('button');back.textContent='Back one stop';back.onclick=undoStop;summary.append(back);
+      }
+      const go=document.createElement('button'),team=window.GHPartyHUD?.cardInfo();
+      go.dataset.takeoff=plan.error?'':plan.miles+' mi · Flying · '+GHTime.format(plan.arrival);
+      go.disabled=!!plan.error||!!team&&(!team.leader||!!team.journey);
+      go.className='rc-go';go.textContent=team&&!team.leader?'Waiting for party leader':'Take Off';
+      go.onclick=launchFlight;summary.append(go);
       row.after(summary);
     }
 

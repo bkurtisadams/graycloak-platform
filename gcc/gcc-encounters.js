@@ -910,6 +910,7 @@
       // future seeder wants ("Sahuagin (humanoid by terrain)").
       const resolved = resolveSubtable(rollResult, ctx.dmgTerrain);
       const mmStats = lookupMonster(resolved.monster);
+      if(opts.airborne&&!canFly(mmStats))return {ctx,occurred:false,occurs,airborne:true,groundling:resolved.monster};
       let numberAppearing = resolved.number;
       let numberRolled = null, numberSource = null;
       if (numberAppearing){
@@ -1045,7 +1046,7 @@
 
     // Player journeys own the tactical rolls. Standalone GM rolls retain DMG distance.
     const play = !!(opts.play && mmStats);
-    const lair = play && d(100) <= (parseInt(mmStats.lairProbability,10)||0);
+    const lair = play && !opts.airborne && d(100) <= (parseInt(mmStats.lairProbability,10)||0);
     let numberAppearing = result.number || mmStats?.numberAppearing || null;
     let numberSource = result.number ? 'table' : numberAppearing ? (osricId ? 'osric' : 'mm') : null;
     let countRule = numberSource;
