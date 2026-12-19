@@ -5107,3 +5107,38 @@ async def elf_proficiency(p):
         assert '3 free' in await pg.inner_text('body')
         return errs
     finally:await b.close()
+
+@scenario
+async def class_benefits(p):
+    b,pg,errs=await fresh(p,dict(SW,lvl=1))
+    try:
+        pg.set_default_timeout(6500)
+        await pg.evaluate("""()=>{
+          Object.assign(CUR,{race:'elf',characterClass:'Magic-User/Thief',level:'10/11',
+            levelTrained:'10/11',levelReady:'12/13',dex:18,int:18});
+          charWin('level')
+        }""")
+        await pg.click('[data-class-abilities]>summary')
+        await pg.click('[data-skills]>summary')
+        assert await pg.locator('[data-benefits]').count()==2
+        assert await pg.locator('[data-skills] tbody tr').count()==8
+        thief=await pg.inner_text('[data-benefits=thief]')
+        mage=await pg.inner_text('[data-benefits=magic-user]')
+        assert '×4' in thief and '×5' not in thief.split('Next ·')[0] and 'Level 11' in thief,thief
+        assert 'Eldritch craft' in mage and 'Level 10' in mage and 'Backstab' not in mage,mage
+        assert await pg.evaluate("""()=>{
+          const p=RULES.getThiefSkillProfile({race:'elf',level:11,dexterity:18});
+          return document.querySelector('[data-skills] tbody tr:last-child td:last-child').textContent===p.totals.traps+'%';
+        }""")
+        results=await pg.evaluate("""()=>{
+          const panel=(cls,trained,cap=null)=>classPanel(CUR,{cls,trained,cap});
+          return [panel('fighter',7,7),panel('paladin',9),panel('ranger',15),
+            ...['cleric','druid','illusionist','monk','assassin'].map(k=>panel(k,12))];
+        }""")
+        assert await pg.evaluate("""classPanel(CUR,{cls:'thief',trained:11,cap:14}).includes('Next · Level 13 · Backstab ×5')""")
+        assert '3 attacks' in results[0] and 'Mighty Blow' not in results[0]
+        assert '18 HP' in results[1] and 'effective cleric level 7' in results[1]
+        assert '2 attacks per round' in results[2] and '3 attacks' not in results[2]
+        assert all('data-benefits=' in s and 'undefined' not in s and 'NaN' not in s for s in results)
+        return errs
+    finally:await b.close()

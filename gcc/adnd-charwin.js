@@ -17,16 +17,16 @@
 // Loaded after the game's script; replaces its charWin.
 
 const CW_CLASS={
-  fighter:['any armour, shield and weapon',[[2,'heroic assault'],[7,'three attacks every two rounds'],[8,'mighty blow'],[9,'a stronghold'],[13,'two attacks a round']]],
-  paladin:['any armour, shield and weapon',[[1,'lay on hands, detect evil, cure disease'],[2,'heroic assault'],[3,'turns undead'],[4,'a holy steed'],[7,'three attacks every two rounds'],[9,'cleric spells']]],
-  ranger:['any armour, shield and weapon',[[1,'tracking; +1 damage a level against evil humanoids and giants'],[2,'heroic assault'],[8,'druid spells; three attacks every two rounds'],[9,'magic-user spells']]],
-  cleric:['any armour and shield; club, flail, hammer, mace, staff',[[1,'turns undead; cleric spells'],[7,'makes holy water, potions and scrolls'],[9,'a temple']]],
-  druid:['leather and wooden shield; club, dagger, dart, hammer, scimitar, sling, spear, staff',[[1,'druid spells; +2 on saves against fire and lightning'],[3,'knows plants, animals and clean water; passes through undergrowth'],[7,'shapeshifts three times a day']]],
-  'magic-user':['no armour; dagger, dart, staff',[[1,'magic-user spells from the spellbook'],[7,'makes potions and scrolls'],[11,'a tower']]],
-  illusionist:['no armour; dagger, dart, staff',[[1,'illusionist spells from the spellbook'],[7,'makes potions and scrolls'],[10,'a stronghold']]],
-  thief:['leather, padded or studded, no shield; club, dagger, dart, sling, one-handed swords',[[1,'thief skills; backstab at +4 for double damage'],[5,'backstab for triple damage'],[10,'reads scrolls; a guild']]],
-  assassin:['leather or studded and shield; any weapon',[[1,'assassination, disguise, backstab'],[3,'thief skills'],[9,'brews poison']]],
-  monk:['no armour; club, crossbow, dagger, hand axe, javelin, pole arm, spear, staff',[[1,'open-hand attacks, deflects missiles, thief skills'],[4,'controlled fall'],[7,'heals self once a day']]]
+  fighter:['any armour, shield and weapon'],
+  paladin:['any armour, shield and weapon'],
+  ranger:['any armour, shield and weapon'],
+  cleric:['any armour and shield; club, flail, hammer, mace, staff'],
+  druid:['leather and wooden shield; club, dagger, dart, hammer, scimitar, sling, spear, staff'],
+  'magic-user':['no armour; dagger, dart, staff'],
+  illusionist:['no armour; dagger, dart, staff'],
+  thief:['leather, padded or studded, no shield; club, dagger, dart, sling, one-handed swords'],
+  assassin:['leather or studded and shield; any weapon'],
+  monk:['no armour; club, crossbow, dagger, hand axe, javelin, pole arm, spear, staff'],
 };
 const CW_RACE={human:'no special abilities, no level limit',dwarf:'infravision 60 ft; stone-kenning; sturdy against magic and poison',elf:'infravision 60 ft; +1 with bows and swords; resists sleep and charm',gnome:'infravision 60 ft; stone-kenning; sturdy against magic and poison','half-elf':'infravision 60 ft; finds secret doors; resists sleep and charm',halfling:'infravision 60 ft; +3 with bow and sling; sturdy against magic and poison','half-orc':'infravision 60 ft'};
 function cwOrd(n){return n+(n%10===1&&n!==11?'st':n%10===2&&n!==12?'nd':n%10===3&&n!==13?'rd':'th');}
@@ -156,10 +156,88 @@ function levelSave(c,note){
   gmLog(ESC(c.characterName||'Character')+' · '+ESC(note));
   charWin('level');
 }
+// OSRIC Player Guide 1.3. The mode describes support in the game, not ownership.
+function classBenefits(c,k,n){
+  const rows=[],add=(at,name,mode='GM',note='')=>rows.push({at,name,mode,note});
+  const spells=(at,name)=>add(at,name,'Action','Prepare and cast from Spells');
+  if(['fighter','paladin','ranger'].includes(k)){
+    const ranger=k==='ranger',second=ranger?15:13;
+    add(1,'Weapon specialization',specLvl(c)&&c.specWeapon?'Automatic':'GM',specLvl(c)&&c.specWeapon?'Applies when using '+c.specWeapon:'Optional at creation · see Weapon proficiencies');
+    add(2,'Heroic Assault','Action','Melee against eligible weak foes in combat');
+    if(n<second)add(ranger?8:7,'Melee combination','Automatic','3 attacks over 2 rounds before specialization');
+    add(8,'Mighty Blow','Automatic','Extra melee damage when the adjusted target number falls below zero');
+    add(second,'Melee combination','Automatic','2 attacks per round before specialization');
+  }
+  if(k==='paladin'||k==='cleric'){
+    const at=k==='paladin'?3:1;
+    add(at,'Turn undead','Action','Combat · effective cleric level '+Math.max(1,n-at+1));
+  }
+  switch(k){
+    case 'fighter':add(9,'Stronghold and title');break;
+    case 'paladin':
+      add(1,'Lay on hands','Action',2*n+' HP · '+(c.layDay===layDay()?'Used today':'Available from Spells'));
+      add(1,'Detect evil and protection from evil');add(1,'Disease immunity and curing','GM','Curing Touch · '+(n>=10?3:n>=5?2:1)+' per week');
+      add(4,'Holy steed');spells(9,'Cleric spells');break;
+    case 'ranger':
+      add(1,'Tracking');add(1,'Alert and stealthy','GM','Optional surprise adjustment');
+      add(1,'Fell Handed','GM','+'+n+' melee damage against evil humanoids or giants');
+      spells(8,'Druid spells');spells(9,'Magic-user spells');break;
+    case 'cleric':
+      spells(1,'Cleric spells');add(7,'Divine craft');add(9,'High priesthood');add(16,'Divine power');break;
+    case 'druid':
+      spells(1,'Druid spells');add(1,'Fire and lightning saves','GM','+2 to saves');
+      add(3,'Druid’s knowledge and wilderness movement');add(7,'Immunity to fey charm');
+      add(7,'Shapeshift','GM','Three changes per day');add(7,'Druidic craft');add(13,'Druidic power');break;
+    case 'magic-user':
+      spells(1,'Magic-user spells');add(7,'Eldritch craft');add(12,'Eldritch power');break;
+    case 'illusionist':
+      spells(1,'Illusionist spells');add(7,'Phantasmal craft');add(14,'Phantasmal power');break;
+    case 'assassin':
+      add(1,'Assassination and disguise');add(4,'Hire assassins');add(8,'Hire thieves');
+      if(+c.int>=15)add(9,'Special languages','GM','Up to '+(+c.int-14));add(9,'Brew poison');add(12,'Hire any henchmen and read scrolls');
+      add(14,'Guildmaster');add(15,'Lord of Assassins');break;
+    case 'thief':add(10,'Read scrolls and establish a guild');break;
+    case 'monk':
+      add(1,'Unarmed strikes, missile defense and thieving skills');
+      add(2,'Weapon damage','GM','+'+Math.max(0,Math.floor(n/2)-Number(+c.str<15))+' damage');
+      add(+c.wis>=15?3:5,'Speak with animals');add(4,'Controlled fall and mind shield');
+      add(+c.con>=11?5:6,'Disease immunity');add(5,'Control bodily time');add(6,'Suspended animation');
+      add(7,'Heal self','GM','Once per day · 1d4 + '+Math.max(1,n-6)+' HP');
+      add(+c.wis>=15?8:9,'Speak with plants');
+      add(9,'Mind control resistance','GM',((+c.wis>=15?50:40)+5*(n-9))+'%');
+      add(11,+c.con>=11?'Poison immunity':'+2 to poison saves');
+      add(12,'Geas and quest immunity');if(+c.wis>=15)add(13,'Harmonic touch');break;
+  }
+  if(k==='thief'||k==='assassin'){
+    const mult=RULES?.getBackstab?.(n)?.multiplier;
+    add(1,'Backstab','GM',mult?'+4 to hit · ×'+mult+' damage from behind an unaware target':'Requires an unaware target');
+    const tier=[5,9,13,17].find(l=>l>n&&(k==='thief'||l<=15));
+    if(tier&&mult)add(tier,'Backstab ×'+RULES.getBackstab(tier).multiplier);
+    add(k==='thief'?1:3,'Thief skills','Action','Use Search for traps with the active character. Other checks require the GM.');
+  }
+  return rows.sort((a,b)=>a.at-b.at);
+}
+function classPanel(c,r){
+  const k=r.cls.replace('_','-'),n=r.trained,rows=classBenefits(c,k,n);
+  if(!rows.length)return '';
+  const current=rows.filter(x=>x.at<=n),up=rows.filter(x=>x.at>n&&(r.cap==null||x.at<=r.cap));
+  let skills='';
+  if(k==='thief'&&RULES?.getThiefSkillProfile){
+    const race=ADNDChargen.ancestry(c)||'human';
+    try{
+      const p=RULES.getThiefSkillProfile({level:n,dexterity:+c.dex||10,race});
+      const labels={climb:'Climb',hide:'Hide',listen:'Listen','pick-locks':'Pick locks','pick-pockets':'Pick pockets','read-languages':'Read languages','move-quietly':'Move quietly',traps:'Traps'};
+      skills='<details data-skills style="overflow-x:auto"><summary>Skill breakdown · '+p.totals.traps+'% traps</summary><table style="width:100%;font-variant-numeric:tabular-nums"><thead><tr><th>Skill</th><th>Base</th><th>Dex</th><th>Race</th><th>Total</th></tr></thead><tbody>'+
+        Object.keys(labels).map(id=>'<tr><th scope="row">'+labels[id]+'</th><td>'+p.base[id]+'</td><td>'+sgn0(p.dexterityAdjustments[id])+'</td><td>'+sgn0(p.ancestryAdjustments[id])+'</td><td>'+p.totals[id]+'%</td></tr>').join('')+'</tbody></table></details>';
+    }catch{skills='<div class="adv-note">Check ancestry and level for skill totals.</div>'}
+  }
+  const next=up.length?'Next · Level '+up[0].at+' · '+up.filter(x=>x.at===up[0].at).map(x=>x.name).join(', '):'';
+  return '<section data-benefits="'+spAttr(k)+'" style="padding:6px 10px;overflow-wrap:anywhere"><b style="color:var(--gold)">'+ESC(CLS_LABEL[k]||cap(k))+' · Level '+n+'</b>'+
+    '<div class="adv-info" style="grid-template-columns:6em minmax(0,1fr)">'+current.map(x=>'<b>'+x.mode+'</b><span>'+ESC(x.name)+(x.note?' · '+ESC(x.note):'')+'</span>').join('')+'</div>'+skills+
+    (next?'<div class="adv-note">'+ESC(next)+'</div>':'')+'</section>';
+}
 function levelFeatures(c,k,n){
-  const milestones=(CW_CLASS[k]?.[1]||[]).filter(([,v])=>k!=='thief'||!v.includes('backstab'));
-  const now=milestones.filter(([l])=>l<=n).map(([,v])=>v);
-  const next=milestones.filter(([l])=>l===n+1).map(([,v])=>v);
+  const next=[];
   const slots=l=>{
     const s=RULES?.getSpellSlots?.(k,l,+c.wis||0);
     if(!s)return '';
@@ -172,9 +250,9 @@ function levelFeatures(c,k,n){
     if(b&&a!==b)next.push(b);
   }catch{}
   if(k==='thief'&&RULES?.getThiefSkillBase){
-    const mult=RULES.getBackstab(n).multiplier,up=RULES.getBackstab(n+1).multiplier;
-    now.unshift('Thief skills · Backstab +4, ×'+mult+' damage');
-    if(up!==mult)next.push('Backstab ×'+up+' damage');
+
+
+
     const a=RULES.getThiefSkillBase(n),b=RULES.getThiefSkillBase(n+1);
     const gains=Object.keys(a).filter(id=>b[id]>a[id]).map(id=>id.replace(/-/g,' ').replace(/([A-Z])/g,' $1').toLowerCase()+' +'+(b[id]-a[id])+'%');
     if(gains.length)next.push(gains.join(', '));
@@ -184,7 +262,7 @@ function levelFeatures(c,k,n){
     const hp=b.dice>a.dice?(b.dice-a.dice)+'d'+RULES.HIT_DIE_PROGRESSION[k].dieSize:String(b.flatBonus-a.flatBonus);
     next.push('Base HP +'+hp+(clsList(c).length>1?' before class split':''));
   }catch{}
-  return [now.join(' · ')||CW_CLASS[k]?.[0]||'—',next.join(' · ')||'No new listed ability'];
+  return next.join(' · ')||'No change';
 }
 // Follow creation's best-class allowance. Only trained levels unlock slots.
 function proficiencyInfo(c){
@@ -305,7 +383,7 @@ function levelBody(c){
   const R=xpRows(c),gm=levelGM(c),L=Array.isArray(c.levelLog)?c.levelLog:[],sum=L.reduce((s,e)=>s+(+e.hp||0),0),mx=+(c.hpMax||0),rest=mx-sum,ready=canTrain(c);
   const cls=R.map((r,index)=>{
     const n=r.trained,k=r.cls.replace('_','-'),limit=r.cap!=null&&n>=r.cap;
-    const [now,next]=levelFeatures(c,k,n);
+    const next=levelFeatures(c,k,n);
     const low=RULES?.getExperienceThreshold?.(k,n)??0;
     const goal=RULES?.getExperienceThreshold?.(k,n+1)??r.next;
     const pct=limit||r.ready>n?100:goal>low?Math.min(100,Math.max(0,100*(r.xp-low)/(goal-low))):0;
@@ -318,7 +396,7 @@ function levelBody(c){
       <span class="adv-cost ${r.ready>n&&!limit?'adv-ready':''}">${training}</span></summary>
       <div class="adv-info"><b>XP bonus</b><span>${r.bonus?'+10%':'None'}${r.prime?' · '+ESC(r.prime):''}</span>
       <b>Racial limit</b><span>${r.cap??'None'}</span>
-      <b>Current</b><span>${ESC(now)}</span>
+
       ${limit||!goal?'':`<b>Level ${n+1}</b><span>${ESC(next)}</span>
       <b>Training</b><span>${r.ready>n?(1500*n).toLocaleString()+' gp':Math.max(0,goal-r.xp).toLocaleString()+' XP needed'} · 1d3 weeks · Village or larger</span>`}</div></details><button data-classhp="${index}" aria-label="${name} class details">HP / XP</button></div>`;
   }).join('');
@@ -333,11 +411,13 @@ function levelBody(c){
   const casters=casterClasses(c).filter(x=>x.slots.some(Boolean));
   const max= Math.max(0,...casters.map(x=>x.slots.reduce((last,n,i)=>n?i+1:last,0)));
   const slots=casters.map(x=>`<tr><th scope="row">${ESC(CLS_LABEL[x.cls]||x.cls)}</th>${Array.from({length:max},(_,i)=>'<td>'+(+x.slots[i]||'—')+'</td>').join('')}</tr>`).join('');
+  const benefits=R.map(r=>classPanel(c,r)).join('');
   const ancestry=ADNDChargen.ancestryNotes(c);
   return `<div class="adv">
     ${ancestry.length?`<details class="adv-block"><summary class="adv-band">Racial abilities · ${ESC(cap(c.race))}</summary><div class="adv-info" data-ancestry style="grid-template-columns:minmax(80px,1fr) 3fr">${ancestry.map(([name,value])=>'<b>'+ESC(name)+'</b><span>'+ESC(value)+'</span>').join('')}</div></details>`:''}
     <div class="adv-block"><div class="adv-band">Experience by class${gm?'<button id="lv-edit">Edit XP &amp; HP · GM</button>':''}</div>
     <div class="adv-grid adv-labels"><span>Class</span><span>Level</span><span>Earned / Next</span><span>Training</span></div>${cls}${train}</div>
+    ${benefits?'<details class="adv-block" data-class-abilities><summary class="adv-band">Class abilities</summary>'+benefits+'</details>':''}
     <details class="adv-block" open><summary class="adv-band">Combat</summary>
       <div class="adv-combat">${combat.map(([label,v])=>`<div>${label}<b>${ESC(String(v??'—'))}</b></div>`).join('')}</div>
       <details class="adv-log" ${L.length&&L.length<=3?'open':''}>
@@ -1052,10 +1132,8 @@ function sheetBody(c,H=null){
   }
   const stalwart=ADNDChargen.stalwartBonus(c);
   const saves='<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]===''||c[f]==null?fallback[f]??'—':c[f])+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div>'+(stalwart?'<small>Stalwart +'+stalwart+' to rolls against poison, aimed magic items and spells.</small>':'')+(window.ringSave&&ringSave(c)?'<div style="font-size:12px;color:var(--tx3);padding-top:4px">+'+ringSave(c)+' on every save from the ring of protection, added to the roll.</div>':'')+'</div>';
-  const cls=clsList(c),levels=lvList(c.level,c);let ca='';
-  cls.forEach((k,j)=>{const lv=levels[j]||1,I=CW_CLASS[k];if(!I)return;ca+=cwKv(cap(k),I[0]);const now=I[1].filter(x=>x[0]<=lv&&x[0]>1||x[0]===1).slice(-1)[0];
-    if(now&&now[0]===1)ca+=cwKv('Now',now[1]);else if(now)ca+=cwKv('Since '+cwOrd(now[0])+' level',now[1]);
-    I[1].filter(x=>x[0]>lv).slice(0,cls.length>1?1:2).forEach(x=>{ca+=cwKv('At '+cwOrd(x[0])+' level',x[1]);});});
+  let ca='';
+  clsList(c).forEach(k=>{if(CW_CLASS[k])ca+=cwKv(cap(k),CW_CLASS[k][0]);});
   const rk=String(c.race||'human').toLowerCase();ca+=cwKv(cap(rk),CW_RACE[rk]||'');
   const hench=party().filter(m=>m.kind==='henchman').length;let hmax=0;try{hmax=RULES.getCharismaDisplayProfile(+c.cha||10).maximumHenchmen;}catch(e){}
   const pend=m?0:pendingValue(),sex=c.sex==='F'?'Female':c.sex==='M'?'Male':c.sex||'';
