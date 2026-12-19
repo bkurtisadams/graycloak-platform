@@ -34,11 +34,13 @@ for(const variant of [
   assert(!report.fixes.some(f=>f.key==='o'));
 }
 assert(!inspect({...input,camp:{...camp,deletedCharacters:[{_id:'k'}]}}).fixes.some(f=>f.key==='k'));
-const ref={collection:()=>({get:async()=>({forEach:fn=>players.forEach(p=>fn({id:p.uid,data:()=>p}))})}),
-  get:async()=>({exists:true,data:()=>({characters:[...characters,{_id:'n',role:'npc'}],ownerUid:'gm'})})};
+const invitePlayers=[...players,{uid:'reserve',charId:'off'},{uid:'otherNPC',charId:'pet',charSnapshot:{actorType:'npc'}},
+  {uid:'inactive',charId:'standby'},{uid:'override',charId:'back'}];
+const ref={collection:()=>({get:async()=>({forEach:fn=>invitePlayers.forEach(p=>fn({id:p.uid,data:()=>p}))})}),
+  get:async()=>({exists:true,data:()=>({characters:[...characters,{_id:'n',role:'npc'},{_id:'off'},{_id:'back',reserve:false}],playerReserve:{reserve:true,inactive:true,override:true},ownerUid:'gm'})})};
 party.useDb({collection:()=>({doc:()=>ref})},'gm');
 party.roster('A').then(rows=>{
-  assert.deepEqual(rows.map(x=>x.charId),['v','k']);
+  assert.deepEqual(rows.map(x=>x.charId),['v','k','back']);
   console.log('Campaign classification, safe repair, conflicts and independent invitations passed');
 });
 const vm=require('node:vm'), fs=require('node:fs');

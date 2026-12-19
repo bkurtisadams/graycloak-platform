@@ -321,7 +321,7 @@ body.phud #phud-sheet.on { display:flex; }
   const alive = x => x && x.status !== 'dead' && !(Number.isFinite(+x.hp) && +x.hp <= 0 && x.hp !== '');
   function bodies(){
     let n = 0;
-    (party && party.roster || []).forEach(id => { const c = cards[id]; n++; if (c) (c.followers || []).forEach(f => { if (alive(f)) n++; }); });
+    ADNDMembership.travellers(party).forEach(id => { const c = cards[id]; n++; if (c) (c.followers || []).forEach(f => { if (alive(f)) n++; }); });
     return n;
   }
 
@@ -367,7 +367,7 @@ body.phud #phud-sheet.on { display:flex; }
   }
 
   function renderFrames(){
-    const roster = (party && party.roster) || [];
+    const roster = ADNDMembership.travellers(party);
     const pcs = roster.filter(id => id !== charId);
     pcs.sort((a, b) => (a === leaderId() ? -1 : b === leaderId() ? 1 : roster.indexOf(a) - roster.indexOf(b)));
     let h = `<div class="phud-sc">PARTY · ${bodies()}<span class="r">${CROWN} ${esc(amLeader() ? 'You lead' : leaderName() + ' leads')}</span></div>`;
@@ -389,8 +389,11 @@ body.phud #phud-sheet.on { display:flex; }
   }
 
 
+  function activePace(){
+    return P().pace(Object.fromEntries(ADNDMembership.travellers(party).filter(id=>cards[id]).map(id=>[id,cards[id]])));
+  }
   function pacePlan(){
-    const pace = window.GHTravel?.pace()||P().pace(cards);
+    const pace = window.GHTravel?.pace()||activePace();
     const here = atHex();
     const road = here ? H.onRoad(here.col, here.row) : false;
     const terr = here ? H.terrain(here.col, here.row) : null;
@@ -464,7 +467,7 @@ body.phud #phud-sheet.on { display:flex; }
     const me = myCard() || {}, j = party.journey;
     let h;
     if (amLeader()){
-      const rest = (party.roster || []).filter(id => id !== charId).map(id => cards[id] || {});
+      const rest = ADNDMembership.travellers(party).filter(id => id !== charId).map(id => cards[id] || {});
       const ready = rest.filter(c => c.ready).length, wait = rest.filter(c => c.wait).map(c => first(c.name));
       if (j){
         h = `<div class="who">${CROWN} On the road to ${esc(j.toName || 'the destination')} · day ${esc(j.day || 1)}${j.pauseReason === 'encounter' ? ' · stopped by an encounter' : j.pauseReason ? ' · halted' : ''}</div>`
@@ -567,7 +570,7 @@ body.phud #phud-sheet.on { display:flex; }
   }
 
   // ── the leader's journey, mirrored into the party ──
-  function slowest(){return (window.GHTravel?.pace()||P().pace(cards))?.move??null;}
+  function slowest(){return (window.GHTravel?.pace()||activePace())?.move??null;}
   function mirrorPlan(){
     if (!amLeader() || !party || party.journey) return;
     const j = H.journey(); if (!j || j.status !== 'planning' || j.impassable) return;
@@ -625,6 +628,7 @@ body.phud #phud-sheet.on { display:flex; }
       const rk = 'gcc-retinue-' + charId, ret = JSON.parse(localStorage.getItem(rk) || 'null');
       if (ret && Array.isArray(ret.members)){
         ret.members.forEach(m => {
+          if(!ADNDMembership.withPC(m,charId))return;
           if (m.kind === 'henchman' && m.ch){ const mx = +m.ch.hpMax || 0, h = (m.ch.hpCurrent !== '' && m.ch.hpCurrent != null) ? +m.ch.hpCurrent : mx; if (h > 0 && h < mx) m.ch.hpCurrent = Math.min(mx, h + days); }
           else { const mx = +m.hpMax || 0, h = m.hp != null ? +m.hp : mx; if (h > 0 && h < mx) m.hp = Math.min(mx, h + days); }
         });
@@ -990,7 +994,7 @@ body.phud #phud-sheet.on { display:flex; }
       return {name:party.name || leaderName()+"’s party",
         canEnter:!!a && !party.journey && a.col===here.col && a.row===here.row && (!a.sub || a.sub===H.partySubKey())};
     },
-    companions(){return (party?.roster||[]).filter(id=>id!==charId).map(id=>{
+    companions(){return ADNDMembership.travellers(party).filter(id=>id!==charId).map(id=>{
       const c=cards[id]||{};
       return {id,name:c.name,level:c.level,cls:c.cls,hp:c.hp,hpMax:c.hpMax,ready:c.ready,wait:c.wait,lead:id===leaderId(),followers:c.followers,sheet:c.sheet};
     });},
@@ -1004,7 +1008,7 @@ body.phud #phud-sheet.on { display:flex; }
     },
     flightRows(local){
       if(!party)return local;
-      return local.concat(party.roster.filter(id=>String(id)!==String(charId)).flatMap(id=>{
+      return local.concat(ADNDMembership.travellers(party).filter(id=>String(id)!==String(charId)).flatMap(id=>{
         const c=cards[id];
         if(c?.status==='dead')return [];
         return c?.flight?.length?c.flight:[{name:c?.name||'Party member',fly:0,reason:'Flight details unavailable'}];
@@ -1012,13 +1016,13 @@ body.phud #phud-sheet.on { display:flex; }
     },
     travelLimit(move,local){
       if(!party)return null;
-      const mine=local||{...cards[charId],move};
-      return ADNDRiding.pace(mine,Object.entries(cards).filter(([id])=>id!==String(charId)&&party.roster.includes(id)).map(([,c])=>c));
+      const mine=local||{...cards[charId],move},roster=ADNDMembership.travellers(party);
+      return ADNDRiding.pace(mine,Object.entries(cards).filter(([id])=>id!==String(charId)&&roster.includes(id)).map(([,c])=>c));
     },
     ridePace(move){return window.GHPartyHUD.travelLimit(move)?.move??move;},
     cardInfo(){
       if (!party) return null;
-      const roster = party.roster || [], a = abs(), j = party.journey;
+      const roster = ADNDMembership.travellers(party), a = abs(), j = party.journey;
       return {
         partyId, title: (amLeader() ? 'Your' : leaderName() + "'s") + ' party', leader: amLeader(),
         date: a != null ? P().dateText(a) + ' · ' + P().partOfDay(a) : '',

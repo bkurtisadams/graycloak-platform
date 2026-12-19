@@ -27,7 +27,7 @@ window.ADNDRiding=(()=>{
       return ((+r.weight||0)*(+r.qty||1)+Object.values(r.coins||{}).reduce((a,b)=>a+Number(b),0))/10+
         (r._id?items.filter(x=>x.in===r._id&&!x.away&&!x._nocarry).reduce((a,x)=>a+weight(x,seen),0):0);
     }
-    const riders=(ret.members||[]).filter(m=>m.kind==='henchman'&&m.ch&&available(m));
+    const riders=(ret.members||[]).filter(m=>m.kind==='henchman'&&m.ch&&(!window.ADNDMembership||ADNDMembership.withPC(m,pc._id))&&available(m));
     const who=member?riders.find(m=>String(m.id)===member)?.ch:pc;
     if(!who||(member&&!Number.isFinite(load)))return [];
     const taken=new Map();
@@ -38,7 +38,7 @@ window.ADNDRiding=(()=>{
     const rider=parseFloat(who.weight)||150;
     const gear=member?load/10:pc._load!=null?pc._load/10:items.filter(r=>!r.in&&!r.away&&!r._nocarry).reduce((a,r)=>a+weight(r),0)+
       ['CP','SP','EP','GP','PP'].reduce((a,k)=>a+(+pc['wealth'+k]||0),0)/10;
-    return (ret.mounts||[]).filter(m=>beasts[m.type]&&available(m)&&+m.hp>0).map(m=>{
+    return (ret.mounts||[]).filter(m=>beasts[m.type]&&(!window.ADNDMembership||ADNDMembership.mount(m,ret,pc._id))&&available(m)&&+m.hp>0).map(m=>{
       const d=ADNDEquipment.SUPPLIES[m.type==='hippogriff'?'war_horse_heavy':m.type];
       const cargo=items.filter(r=>String(r.away?.hold)===String(m.id)&&!r.in).reduce((a,r)=>a+weight(r),0);
       const total=rider+gear+cargo,base=Number(ADNDBestiary.get(beasts[m.type])?.move)/10;
@@ -83,14 +83,14 @@ window.ADNDRiding=(()=>{
     }
     rider(pc.characterName,'',pc._load);
     for(const m of ret.members||[]){
-      if(m.dead||m.away||m.leftBehind)continue;
+      if(m.dead||m.away||m.leftBehind||(window.ADNDMembership&&!ADNDMembership.withPC(m,pc._id)))continue;
       const r=pc._travelRiders?.find(x=>x.member===String(m.id));
       if(r&&available(m))rider(r.name,r.member,r.load);
       else add(m.name,0,'Needs a flying mount');
     }
     // Unridden animals must be able to accompany the party under their own power.
     for(const m of ret.mounts||[]){
-      if(used.has(String(m.id))||m.dead||m.away||m.leftBehind)continue;
+      if((window.ADNDMembership&&!ADNDMembership.mount(m,ret,pc._id))||used.has(String(m.id))||m.dead||m.away||m.leftBehind)continue;
       const option=mounts(pc,ret).find(x=>x.id===String(m.id));
       const fly=option?loadedFlight(option.baseFly,option.cargo,option.easy,option.limit):0;
       add(m.name,fly,fly?'':'Cannot accompany flight');

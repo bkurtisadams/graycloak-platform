@@ -15,7 +15,7 @@ window.GHCamp=(()=>{
     }
     if(pc)include('pc',pc.characterName,pc,pc.hpCurrent);
     for(const m of ret.members||[]){
-      if(!m.id||m.dead||m.fallen||m.carried||m.away||m.leftBehind)continue;
+      if(!ADNDMembership.withPC(m,id)||!m.id||m.dead||m.fallen||m.carried||m.away||m.leftBehind)continue;
       include(String(m.id),m.ch?.characterName||m.name,m.ch,m.ch?.hpCurrent??m.hp);
     }
     return {people,pc,list,key,rk,ret};

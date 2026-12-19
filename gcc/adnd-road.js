@@ -220,7 +220,7 @@
   function patrolled(f) { const m = /^(\d+)d(\d+)(.*)$/.exec(String(f).replace(/\s+/g, '')); if (!m || +m[1] < 10) return null; return Math.max(1, Math.round(+m[1] / 10)) + 'd' + m[2] + m[3]; }
 
   async function begin(id) {
-    const P = load(), c = roster().find(x => String(x._id) === String(id));
+    const P = load(), c = playable().find(x => String(x._id) === String(id));
     if (!P || !c) return false; // Authentication or roster sync may still be pending.
     CUR = c; show('world'); loadRet();
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}

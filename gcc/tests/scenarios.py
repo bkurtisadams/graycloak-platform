@@ -4567,3 +4567,37 @@ async def service_orders(p):
         return errs
     finally:
         await b.close()
+
+@scenario
+async def active_company(p):
+    b,pg,errs=await open_game(p)
+    try:
+        await pg.evaluate(MK,dict(FIGHTER,name='Val'))
+        await pg.evaluate("""()=>{
+          const pc=allChars()[0],rows=[{_id:pc._id,role:'pc'},{_id:'k',role:'pc',reserve:true},
+            {_id:'n',role:'npc'},{_id:'h',henchmanOf:pc._id,role:'pc'},{_id:'team',isTeam:true},
+            {_id:'p',pendingService:true},{_id:'old',henchmanOf:'k'}];
+          for(const r of rows.slice(1))saveChar({...pc,_id:r._id,characterName:r._id});
+          sj('gcc-campaigns',[{id:'A',characters:rows}]);
+          const members=['h','old','foreign','away'].map(id=>({kind:'henchman',id,name:id,ch:{...pc,_id:id,characterName:id},
+            campaignId:id==='foreign'?'B':'A',away:id==='away',classes:['fighter']}));
+          sj(retKey(pc),{members,mounts:[{id:'pony',name:'Star',type:'pony',hp:10,ownerId:'foreign'}]});
+        }""")
+        await pg.goto('http://game.local/adnd-game.html?campaign=A&pc=k&enter=1',wait_until='domcontentloaded')
+        await pg.evaluate("()=>{CAMP_GM=true;renderLobby()}")
+        assert await pg.evaluate("playable().map(c=>c._id)")==['add_test_f']
+        assert await pg.evaluate("ADNDMembership.travellers({roster:['k','n','team','add_test_f','h','p']})")==['add_test_f']
+        assert await pg.locator('[data-inactive]').count()==1
+        assert await pg.inner_text('[data-travelling]')=='Travelling with h'
+        await pg.evaluate("()=>enterWorld('k')")
+        assert await pg.evaluate("!CUR")
+        await pg.evaluate("()=>enterWorld('add_test_f')")
+        await pg.wait_for_timeout(1100)
+        assert await pg.evaluate("party().map(m=>m.id)")==['h']
+        assert await pg.evaluate("travelFollowers().map(m=>m.name)")==['h']
+        assert await pg.evaluate("()=>{saveRet();return lj(retKey(CUR)).members.length}") == 4
+        await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=k',wait_until='commit')
+        await pg.wait_for_url('**/adnd-game.html?*',timeout=15000)
+        return errs
+    finally:
+        await b.close()

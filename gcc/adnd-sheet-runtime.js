@@ -126,7 +126,7 @@ function henchIds() {
   } catch (e) {
   }
   const cp = ADNDWhere.camp();
-  const ids = typeof ADNDHenchmen !== "undefined" ? ADNDHenchmen.henchmenIn(cp ? camps.filter((x) => x.id === cp) : camps) : {};
+  const ids = typeof ADNDHenchmen !== "undefined" ? ADNDHenchmen.henchmenIn(cp ? camps.filter((x) => String(x.id) === String(cp)) : []) : {};
   if (!cp) {
     for (const pc of allChars()) for (const m of lj("gcc-retinue-" + pc._id)?.members || []) if (m.linked && !m.campaign) ids[m.id] = pc._id;
   }
@@ -451,7 +451,7 @@ function followerCard(m) {
   return { name: m.name || "", kind: m.kind, role: roleOf(m), move: mv == null ? null : mv / 10, hp: aHp(m), hpMax: aMax(m), wage };
 }
 function travelFollowers() {
-  return party().map(followerCard).concat((RET?.mounts || []).map(mountCard));
+  return party().filter(m=>ADNDMembership.withPC(m,CUR._id)).map(followerCard).concat((RET?.mounts || []).filter(m=>ADNDMembership.mount(m,RET,CUR._id)).map(mountCard));
 }
 var FEED = { local: [], party: [], log: [] };
 var nar = (t) => say("local", '<div class="nar">' + ESC(t) + "</div>");
@@ -4758,7 +4758,7 @@ function transferContext() {
       const old = CUR;
       try {
         CUR = d2;
-        const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDRiding.available(m));
+        const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDMembership.withPC(m,CUR._id) && ADNDRiding.available(m));
         return [ADNDRiding.selected({ ...d2, _load: loadInfo().w }, RET), ...riders.map((m) => {
           const key = String(m.id);
           return ADNDRiding.selected(d2, RET, key, loadInfo(holdW(key), m.ch).w);
@@ -5464,7 +5464,7 @@ var api = {
     const l = loadInfo();
     c._load = l.w;
     c._footPace = l.move;
-    const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDRiding.available(m)).map((m) => ({
+    const riders = party().filter((m) => m.kind === "henchman" && m.ch && ADNDMembership.withPC(m,CUR._id) && ADNDRiding.available(m)).map((m) => ({
       member: String(m.id),
       name: m.name || m.ch.characterName,
       load: loadInfo(holdW(String(m.id)), m.ch).w

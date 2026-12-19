@@ -207,14 +207,15 @@ const ADNDParty = (function(){
       const id = String(r._id || (r._ref && r._ref._id) || ''); if (!id || seen.has(id)) return;
       seen.add(id);
       const actor={...r._ref,...r};
-      if(conflicts.has(id)||actor.isTeam||actor.henchman||actor.henchmanOf||actor.pendingService||actor.role==='npc'||actor.reserve)return;
+      if(conflicts.has(id)||actor.isTeam||actor.henchman||actor.henchmanOf||actor.pendingService||actor.role==='npc'||(actor.reserve??camp.playerReserve?.[byChar[id]?.uid]))return;
       const who = byChar[id] || { uid: camp.ownerUid || null, player: 'GM' };
       if (!who.uid) return;
       out.push({ charId: id, name: r.characterName || r.name || (r._ref && r._ref.name) || 'Unnamed', cls: r.characterClass || r.class || '', level: r.level || '', uid: who.uid, player: who.player });
     });
     Object.keys(byChar).forEach(id => {
-      if (seen.has(id)||conflicts.has(id)) return;
+      if (seen.has(id)||conflicts.has(id)||camp.playerReserve?.[byChar[id].uid]) return;
       ps.forEach(x => { if (String((x.data() || {}).charId) === id){ const p = x.data(); const sn = p.charSnapshot || {};
+        if(sn.actorType==="npc"||sn.isTeam||sn.henchmanOf||sn.henchman||sn.pendingService||sn.reserve)return;
         out.push({ charId: id, name: sn.characterName || sn.name || 'Unnamed', cls: sn.characterClass || '', level: sn.level || '', uid: x.id, player: byChar[id].player }); } });
     });
     return out;

@@ -43,7 +43,7 @@
     const hp = (c.hpCurrent !== '' && c.hpCurrent != null) ? +c.hpCurrent : +(c.hpMax || 0);
     L.push({ id: 'pc', kind: 'pc', name: c.characterName || 'You', role: 'you · ' + [String(c.characterClass || '').toLowerCase(), c.level].filter(Boolean).join(' '), hp, max: +c.hpMax || 0, cap: 0, m: c });
     (ret.members || []).forEach(m => {
-      if (m.dead) return; const hch = m.kind === 'henchman' && m.ch; let cap = 0;
+      if (m.dead||!ADNDMembership.withPC(m,c._id)) return; const hch = m.kind === 'henchman' && m.ch; let cap = 0;
       if (m.kind === 'porter') { cap = (r9 && r9.STANDARD.porter.carry) || 500; if (m.abil) { try { cap = K().evaluateEncumbrance(0, +m.abil.str || 10, 0).thresholds.normal; } catch (e) {} } }
       else if (hch) { let th = null; try { th = K().evaluateEncumbrance(0, +m.ch.str || 10, +m.ch.strPct || 0).thresholds; } catch (e) {}
         const own = (m.ch.items || []).filter(i=>!i.in&&!i.away&&!i._nocarry).reduce((s,i)=>s+fullW(m.ch,i),0); cap = Math.max(0, (th ? th.maximum : 1550) - Math.round(own)); }
@@ -51,7 +51,7 @@
       L.push({ id: String(m.id), kind: 'member', name: m.name, role, cap, easy: cap, m,
         hp: hch ? +(m.ch.hpCurrent !== '' && m.ch.hpCurrent != null ? m.ch.hpCurrent : m.ch.hpMax) : +(m.hp != null ? m.hp : m.hpMax), max: hch ? +m.ch.hpMax : +m.hpMax });
     });
-    (ret.mounts || []).forEach(m => { const D = mountDef(m.type) || {};
+    (ret.mounts || []).forEach(m => { if(!ADNDMembership.mount(m,ret,c._id))return; const D = mountDef(m.type) || {};
       L.push({ id: String(m.id), kind: 'mount', name: m.name, role: 'mount', hp: +m.hp, max: +m.hpMax, cap: (D.maxLoad || 0) * 10, easy: (D.carry || 0) * 10, m, D }); });
     return L;
   }

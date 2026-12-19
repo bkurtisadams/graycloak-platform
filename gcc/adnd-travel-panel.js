@@ -116,15 +116,15 @@
     }
     for(const c of pcs){
       const mine=String(c._id)===active(),ret=(!map&&mine?RET:lj(retKey(c)))||{};
-      row(index,c._id,c.characterName,(mine?(map?'Travelling · ':'Active · '):'')+(index?.get(index.lookup(c._id))?.actor.type==='npc'?'NPC · ':'PC · ')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
-      for(const m of ret.members||[])if(!m.campaignId||String(m.campaignId)===String(ADNDWhere.camp()))row(index,c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
-      for(const m of ret.mounts||[])row(index,c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
+      row(index,c._id,c.characterName,(ADNDMembership.reason(c)==='Inactive'?'Inactive · ':'')+(mine?(map?'Travelling · ':'Active · '):'')+(index?.get(index.lookup(c._id))?.actor.type==='npc'?'NPC · ':'PC · ')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
+      for(const m of ret.members||[])if(ADNDMembership.withPC(m,c._id))row(index,c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
+      for(const m of ret.mounts||[])if(ADNDMembership.mount(m,ret,c._id))row(index,c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
     }
     for(const a of index?.data.actors||[])if(a.source==='independent'){
       const m=index.get(a.id).record;
       row(index,'',m.name,(ADNDBestiary.get(m.bookId)?.name||'Creature')+' · '+m.hp+'/'+m.hpMax+' HP · '+(m.placement?(m.placement.dead?'Dead':m.placement.fled?'Fled':m.placement.surrendered?'Surrendered':'Hostile')+' · '+m.placement.scene:!map&&GCCMonsterBook.playable(ADNDBestiary.get(m.bookId))&&m.hp>0?'Drag to scene as foe':'Independent'),m.id);
     }
-    const others=map?window.GHPartyHUD?.companions?.()||[]:(PTY.party?.roster||[]).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
+    const others=map?window.GHPartyHUD?.companions?.()||[]:ADNDMembership.travellers(PTY.party).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
     let rows='',shared='';
     for(const c of others){
       rows+='<details><summary>'+ESC(c.name||'Player')+(c.lead?' · Leader':'')+(c.wait?' · Waiting':c.ready?' · Ready':'')+'</summary><small>'+ESC([c.cls,c.level].filter(Boolean).join(' '))+' · '+ESC(c.hp??'—')+'/'+ESC(c.hpMax??'—')+' HP</small>';
