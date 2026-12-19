@@ -20,7 +20,8 @@ test('a character played offline goes online once, and stays playable from the b
     assert.equal((await b.sync.upload('ash', 'u1')).ok, true);
     assert.ok(b.sync.isLinked('ash', 'u1'));
     assert.equal(b.sync.pending('ash'), null, 'nothing to send straight after');
-    assert.equal(srv.store.docs.get(paths.character('ash')).data.domars, 100);
+    // v0.6.93: the character joins fresh, so no purse is carried in (it has its starting money).
+    assert.equal(srv.store.docs.get(paths.character('ash')).data.domars, undefined);
 });
 
 test('a change made in the browser to a character kept on the server is not kept: the server copy comes back', async () => {
@@ -31,8 +32,8 @@ test('a change made in the browser to a character kept on the server is not kept
     assert.deepEqual(Object.keys(b.sync.pending('ash')), ['character']);
     assert.deepEqual(await b.sync.push('ash'), { ok: true, sent: false, discarded: true });
     assert.equal(b.sync.pending('ash'), null);
-    assert.equal(readCampaign(b.s).characters.ash.domars, 100, 'the server copy is back in the browser');
-    assert.equal(srv.store.docs.get(paths.character('ash')).data.domars, 100);
+    assert.equal(readCampaign(b.s).characters.ash.domars, undefined, 'the server copy is back in the browser');
+    assert.equal(srv.store.docs.get(paths.character('ash')).data.domars, undefined);
 });
 
 test("trading is the server's: the result comes back and replaces the browser's copy", async () => {

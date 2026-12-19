@@ -76,7 +76,8 @@ const placeOf = d => d?.scene && d.position ? `${d.scene}:${d.position.x},${d.po
 const TRADE = ['buy', 'sell', 'sellItem', 'equip', 'rest', 'repair'];
 
 // game: { splitEntry, joinEntry, ownerOf, withItemIds, isPrivate, settlement: { ... }, fight: { step } }
-export function createGammaService({ store, game, now = () => Date.now(), random = Math.random, lockedPush = true }) {
+// trustUploads: tests place characters in a given state by uploading them; the live server never sets it.
+export function createGammaService({ store, game, now = () => Date.now(), random = Math.random, lockedPush = true, trustUploads = false }) {
     const refuse = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -141,9 +142,11 @@ export function createGammaService({ store, game, now = () => Date.now(), random
             if (await tx.get(paths.character(entry.id))) return refuse('already-exists', 'That character is already on the server');
             const player = await tx.get(paths.player(uid)), world = await tx.get(paths.world());
             if ((player?.characters ?? []).length >= UPLOAD_LIMITS.characters) return refuse('resource-exhausted', `An account keeps at most ${UPLOAD_LIMITS.characters} characters on the server`);
-            const fresh = game.withItemIds(clean(entry)), written = writeEntry(tx, uid, { world }, fresh, { mergeWorld: true });
+            // What was gained offline is not carried in: the character joins as the creator made it (game.freshEntry).
+            const joined = trustUploads || !game.freshEntry ? clean(entry) : clean(game.freshEntry(clean(entry)));
+            const fresh = game.withItemIds(joined), written = writeEntry(tx, uid, { world }, fresh, { mergeWorld: true });
             tx.set(paths.player(uid), { characters: [...new Set([...(player?.characters ?? []), entry.id])], updatedAt: now() });
-            return { ok: true, id: entry.id, records: written };
+            return { ok: true, id: entry.id, records: written, reset: !(trustUploads || !game.freshEntry) };
         });
     }
     // records: { character?: { base, data }, fight?: { base, data|null }, instances?: { scene: { base, data|null } }, world?: { base, data } }

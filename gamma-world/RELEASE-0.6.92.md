@@ -17,7 +17,7 @@ refuses an upload unless:
 
 A refused upload keeps nothing and says why (`functions/gw-service.mjs`, `uploadProblem`, `UPLOAD_LIMITS`).
 
-**What this does not stop:** a save edited to plausible values, such as a larger purse, extra experience or an Ancient
+**Superseded by v0.6.93**, which resets an uploaded character to a fresh start. **What these checks alone do not stop:** a save edited to plausible values, such as a larger purse, extra experience or an Ancient
 device that was never found. The server cannot tell those from honest offline play. Closing that needs a ruling:
 either an uploaded character starts fresh (name, type, attributes, mutations and rolled starting money kept; purse,
 gear, experience and quests reset), or offline progress is accepted as it is now.

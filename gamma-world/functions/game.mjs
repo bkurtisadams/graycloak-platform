@@ -2,7 +2,7 @@
 // folder (scripts/build.mjs) keeps the repository's layout, so these paths hold there too.
 import { splitEntry, joinEntry, ownerOf } from '../save-store.js';
 import { withItemIds } from '../items.js';
-import { hasScene, getScene, registerScene, sceneOf } from '../scenes.js';
+import { hasScene, getScene, registerScene, sceneOf, startOf, FIRST_SCENE } from '../scenes.js';
 import { localGeometry } from '../local-interactions.js';
 import { walkRoute, camp, wait, payDays } from '../travel-rules.js';
 import { runAction } from '../actions.js';
@@ -31,4 +31,11 @@ export const game = {
     // A party's fight (party-fight.js), and the engine's command for the server's own turns in it.
     partyFight, command: interactiveCommand, fightCost,
     payDays,
+    // A character as it joins the server (v0.6.93, Kurt 19 Dec 2026: experience, money and items come only from playing
+    // the game). Only what the creator made is kept: name, type, attributes, mutations, starting weapon and armour, body
+    // weight and the rolled starting money. It stands at the trading post on day 1, unhurt, with an empty pack.
+    freshEntry: e => {
+        const r = e.record, record = { format: r.format, version: r.version, base: { ...structuredClone(r.base), hp: r.base.maxHp, experience: 0 }, generation: structuredClone(r.generation), choices: structuredClone(r.choices ?? []), equipment: { weaponId: r.equipment?.weaponId, armorId: r.equipment?.armorId }, weightKg: r.weightKg, ...(r.startingDomars != null ? { startingDomars: r.startingDomars } : {}) };
+        return { id: e.id, record, progress: null, inventory: [], ...startOf(FIRST_SCENE), encounter: null, started: true };
+    },
 };

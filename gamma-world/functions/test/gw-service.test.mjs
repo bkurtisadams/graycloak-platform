@@ -8,7 +8,8 @@ import { getScene, sitePosition, startOf } from '../../scenes.js';
 const record = name => { const base = gw.generateCharacter({ species: 'psh', name, rng: () => .5 }); return { format: 'graycloak-gw-workshop', version: 2, base, generation: gw.mutationDraft(base, 'selected'), choices: [], equipment: { weaponId: 'club', armorId: 'none' }, weightKg: 70 }; };
 // A character at the Eden Valley trading post, as the browser keeps it.
 const entry = (id, more = {}) => ({ id, record: record(id), inventory: [], progress: null, encounter: null, started: true, domars: 100, ...startOf('eden-valley'), ...more });
-const setup = () => { const store = memoryStore(), service = createGammaService({ store, game, now: () => 1 }); return { store, service, call: (uid, data) => service.command(uid, data) }; };
+// These tests put characters into a given state by uploading them (trustUploads); the live server resets an upload.
+const setup = (more = {}) => { const store = memoryStore(), service = createGammaService({ store, game, now: () => 1, trustUploads: true, ...more }); return { store, service, call: (uid, data) => service.command(uid, data) }; };
 
 test('Whisker records the annex lead and accepts the salvage report only in town after discovery', async () => {
     const { call } = setup();
@@ -562,7 +563,7 @@ test('in a party fight a player acts only on their own turns; the foes play them
 
 test('a missed turn: skipped after 30 seconds, the character attacks its player\'s target; three misses and it is played for', async () => {
     let t = 1_000_000;
-    const store = memoryStore(), service = createGammaService({ store, game, now: () => t });
+    const store = memoryStore(), service = createGammaService({ store, game, now: () => t, trustUploads: true });
     const call = (uid, data) => service.command(uid, data);
     await partyAtClearing(call);
     await call('u2', { op: 'act', id: 'bo', name: 'interact' });
@@ -588,7 +589,7 @@ test('a missed turn: skipped after 30 seconds, the character attacks its player\
 // From the two-player test of 16 Dec 2026.
 test('a player marked away says they are back: the character is theirs to play again', async () => {
     let t = 1_000_000;
-    const store = memoryStore(), service = createGammaService({ store, game, now: () => t });
+    const store = memoryStore(), service = createGammaService({ store, game, now: () => t, trustUploads: true });
     const call = (uid, data) => service.command(uid, data);
     await partyAtClearing(call);
     await call('u2', { op: 'act', id: 'bo', name: 'interact' });
@@ -635,4 +636,24 @@ test('an upload must be a legal character with legal values, and an account keep
     for (let i = 0; i < 12; i++) assert.equal((await call('u1', { op: 'upload', entry: entry(`c${i}`) })).ok, true);
     const extra = await call('u1', { op: 'upload', entry: entry('c12') });
     assert.equal(extra.code, 'resource-exhausted');
+});
+
+// v0.6.93 (Kurt, 19 Dec 2026): experience, money and items come only from playing the game on the server.
+test('an uploaded character joins as the creator made it: nothing gained offline is carried in', async () => {
+    const { call } = setup({ trustUploads: false });
+    const rich = entry('rex', { domars: 90000, inventory: [{ id: 'laser-pistol', name: 'Laser pistol', qty: 3 }], owned: { weapon: ['club', 'two-handed-sword'], armor: ['none', 'hide'] },
+        progress: { damage: 0, experience: 250000, MS: 10, mentalResistance: 10 }, days: 40, quests: { annexCleared: true }, groundCargo: [{ id: 'p1', scene: 'eden-valley', x: 3, y: 3, item: { id: 'rope', name: 'Rope' } }] });
+    rich.record.base.experience = 250000; rich.record.startingDomars = 450;
+    const up = await call('u1', { op: 'upload', entry: rich });
+    assert.equal(up.ok, true); assert.equal(up.reset, true);
+    const d = up.records.character.data, c = game.characterFor({ ...d, id: 'rex' });
+    assert.equal(d.domars, undefined); assert.deepEqual(d.inventory, []); assert.equal(d.owned, undefined); assert.equal(d.quests, undefined); assert.equal(d.progress, null);
+    assert.equal(c.experience, 0); assert.equal(c.hp, c.maxHp);
+    assert.equal(d.record.startingDomars, 450, 'the rolled starting money is kept');
+    assert.deepEqual([d.scene, d.position], [startOf('eden-valley').scene, startOf('eden-valley').position]);
+    assert.deepEqual(up.records.world.data.scenes, {}, 'nothing is left lying in the shared world');
+    // Bought on the server, the purse is the server's.
+    const buy = await call('u1', { op: 'trade', id: 'rex', action: 'buy', args: { item: 'dagger' }, base: up.records.character.rev });
+    assert.equal(buy.ok, true, buy.error);
+    assert.equal(buy.records.character.data.domars, 450 - 15, 'the starting purse, less the dagger');
 });

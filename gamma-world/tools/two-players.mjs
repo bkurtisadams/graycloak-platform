@@ -258,6 +258,7 @@ const steps = [
             await p.$('#signInPassword').fill('secret-pass');
             await p.$('#signInSubmit').click();
             await p.wait('signed in', async () => (await p.text('#playerName')) === p.name);
+            p.page.once('dialog', d => d.accept());   // v0.6.93: joining the server starts the character fresh, after a confirmation
             await p.$('#goOnline').click();
             await p.wait('uploaded', async () => /kept on the server/.test(await p.text('#onlineLine')));
         });
