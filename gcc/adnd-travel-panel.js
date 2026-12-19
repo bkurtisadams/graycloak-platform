@@ -517,7 +517,7 @@
     if(owner!==active()){
       restoring=true;
       for(const id of panes.keys())if(floating(id))attach(id,false);
-      owner=active();actorIndex();
+      owner=active();token='pc';parked=null;actorIndex();
       const saved=prefs(),mini=dock.classList.contains('mini');
       selected=saved.selected||'';last.clear();
       const out=new Set(Array.isArray(saved.floating)?saved.floating:[]);
@@ -535,37 +535,96 @@
     }
     render();
   }
-  // Transfer UI references only. Reopen from the destination's own roster.
-  const transferKey=()=>ADNDWhere.scoped('gcc-sheet-transfer',active());
-  function handoff(to){
-    const sheets=[];
-    for(const [key,f] of frames){
-      if(f.passive||key.endsWith('/@ground'))continue;
-      const tab=(f.el.shadowRoot||f.el).querySelector('[data-cwtab].on')?.dataset.cwtab;
-      if(!tab)continue;
+  // Only UI references cross scenes. Never copy character data or chat content.
+  const mode=()=>map?'world':SC==='road'?'road':'scene';
+  const transferKey=(suffix='')=>ADNDWhere.scoped('gcc-sheet-transfer'+suffix,active());
+  const tabs=new Set(['sheet','inv','level','spells','fx','henchmen','mounts','service']);
+  const scrollables='.cw-pack,.sp-page,.win-b';
+  let token='pc',parked=null;
+  function snapshot(to){
+    const sheets=[],order=[];
+    const sorted=[...frames].sort((a,b)=>Number(a[1].el.style.zIndex)-Number(b[1].el.style.zIndex));
+    for(const [key,f] of sorted){
+      if(f.passive){order.push(key);continue}
+      if(key.endsWith('/@ground'))continue;
+      const root=f.el.shadowRoot||f.el;
+      const tab=root.querySelector('[data-cwtab].on')?.dataset.cwtab;
+      if(!tabs.has(tab))continue;
       const [id,member]=key==='live'?[active(),GEAR.who||'']:key.split('/');
-      sheets.push({id,member,tab,mini:f.el.hidden});
+      const scroll=Array.from(root.querySelectorAll(scrollables),el=>el.scrollTop);
+      sheets.push({id,member,tab,mini:f.el.hidden,scroll});
+      order.push(id+'/'+member);
     }
-    try{sessionStorage.setItem(transferKey(),JSON.stringify({to,at:Date.now(),sheets}))}catch{}
+    const chatTop=chatList.clientHeight&&chatList.scrollHeight-chatList.scrollTop-chatList.clientHeight>28
+      ?chatList.scrollTop:null;
+    return {to,at:Date.now(),sheets,order,chatTop,token:map?token:SELID};
+  }
+  function handoff(to,suffix=''){
+    if(!active()||owner!==active())return;
+    try{
+      const data=snapshot(to);
+      // Keep pre-encounter sheets off the battlefield, including across camp checks.
+      if(mode()==='road'&&parked){
+        data.sheets=parked.sheets;
+        data.order=parked.order;
+        data.token=parked.token;
+      }
+      sessionStorage.setItem(transferKey(suffix),JSON.stringify(data));
+    }catch(e){console.warn('Could not save scene layout',e)}
+  }
+  window.addEventListener('pagehide',()=>handoff(mode(),'-reload'));
+  function take(suffix){
+    try{
+      const k=transferKey(suffix),raw=sessionStorage.getItem(k);
+      sessionStorage.removeItem(k);
+      return JSON.parse(raw);
+    }catch{return null}
   }
   function resume(){
     if(!active())return;
-    let data;
-    try{
-      const k=transferKey();
-      data=JSON.parse(sessionStorage.getItem(k));
-      sessionStorage.removeItem(k);
-    }catch{return}
-    if(data?.to!==(map?'world':'scene')||Date.now()-data.at>60000||!Array.isArray(data.sheets))return;
-    const ids=new Set(who().map(c=>String(c._id)));
-    for(const {id,member,tab,mini} of data.sheets){
-      if(!ids.has(id)||!['sheet','inv','level','spells','fx','henchmen','mounts','service'].includes(tab))continue;
-      open(id,member,false,tab);
-      if(mini)queueMicrotask(()=>{
-        const el=frames.get(!map&&id===active()&&!member?'live':id+'/'+member)?.el;
-        (el?.shadowRoot||el)?.querySelector('.actor-min')?.click();
-      });
-    }
+    sync();
+    const transfer=take(''),reload=take('-reload');
+    const data=transfer?.to===mode()?transfer:
+      performance.getEntriesByType('navigation')[0]?.type==='reload'?reload:null;
+    if(data?.to!==mode()||!Number.isFinite(data.at)||Date.now()-data.at>120000||!Array.isArray(data.sheets))return;
+    if(mode()==='road'){parked=data;return}
+    parked=null;
+    const pcs=new Map(who().map(c=>[String(c._id),c]));
+    token=typeof data.token==='string'?data.token:'pc';
+    if(!map&&!CB)setSel(token);
+    const restored=new Map();
+    ActorWindows.batch(()=>{
+      for(const row of data.sheets){
+        if(!row||typeof row.member!=='string'||!pcs.has(row.id)||!tabs.has(row.tab))continue;
+        const {id,member,tab,mini,scroll}=row;
+        if(member){
+          const ret=(!map&&id===active()?RET:lj(retKey(pcs.get(id))))||{};
+          const valid=ret.members?.some(m=>String(m.id)===member&&!m.dead&&ADNDMembership.withPC(m,id))||
+            ret.mounts?.some(m=>String(m.id)===member&&ADNDMembership.mount(m,ret,id));
+          if(!valid)continue;
+        }
+        try{
+          open(id,member,false,tab);
+          const live=!map&&id===active()&&!member;
+          // The scene sheet is managed by a MutationObserver on normal opens.
+          if(live&&!frames.has('live')&&win.querySelector('[data-cwtab]'))
+            ActorWindows.manage('live',win,win,closeWin);
+          const f=frames.get(live?'live':id+'/'+member);
+          if(!f)continue;
+          restored.set(id+'/'+member,f);
+          const root=f.el.shadowRoot||f.el;
+          root.querySelectorAll(scrollables).forEach((el,i)=>{
+            if(Number.isFinite(scroll?.[i]))el.scrollTop=scroll[i];
+          });
+          if(mini)f.minimize();
+        }catch(e){console.warn('Skipped unavailable sheet',e)}
+      }
+      if(Array.isArray(data.order))for(const key of data.order){
+        const f=restored.get(key)||frames.get(key);
+        if(f&&!f.el.hidden)f.front();
+      }
+    });
+    if(Number.isFinite(data.chatTop)&&chatList.clientHeight)chatList.scrollTop=data.chatTop;
   }
   function campUpdate(changes){
     const s=sessions.get(active());

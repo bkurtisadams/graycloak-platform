@@ -446,6 +446,7 @@
     const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
     try { (globalThis.GHSave||localStorage).setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, clocked:!!P?.clock, camped: !!(P && P.camped), rootId:P?.rootId, encounterId:P?.encounterId, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); (globalThis.GHSave||localStorage).removeItem(KEY); } catch (e) {}
     saveChar(CUR);
+    window.GCCSidebar?.handoff('world');
     location.href = (P && P.returnUrl) || 'greyhawk-map.html';
   }
   // A rest of m minutes here: make the camp checks that fall in it (09:00, 15:00, 23:00). True when one brought an

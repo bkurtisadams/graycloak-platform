@@ -13,7 +13,14 @@ window.ActorWindows=(()=>{
     .actor-frame .win-h{touch-action:none}
   `;document.head.append(style);
   let paused=false;
+  // Restoring a minimized sheet must not briefly pause a journey.
+  let batching=false;
+  function batch(fn){
+    batching=true;
+    try{fn()}finally{batching=false;notify()}
+  }
   function notify(){
+    if(batching)return;
     const visible=[...frames.values()].some(f=>!f.passive&&!f.el.hidden);
     if(visible===paused)return;
     paused=visible;
@@ -90,7 +97,7 @@ window.ActorWindows=(()=>{
       el.hidden=false;el.style.height=el.style.zIndex='';notify();
     }
     window.addEventListener('resize',fit);
-    frames.set(key,{el,passive,restore,minimize,dispose,close,refresh});
+    frames.set(key,{el,passive,front,restore,minimize,dispose,close,refresh});
     el.addEventListener('pointerdown',down,true);mo.observe(w,{childList:true});ro.observe(el);
     decorate();el.style.zIndex=++top;fit();notify();
   }
@@ -120,5 +127,5 @@ window.ActorWindows=(()=>{
     const f=[...frames.values()].filter(f=>!f.el.hidden).sort((a,b)=>b.el.style.zIndex-a.el.style.zIndex)[0];
     if(f){e.stopImmediatePropagation();f.close()}
   },true);
-  return {manage,frames,open};
+  return {manage,frames,open,batch};
 })();
