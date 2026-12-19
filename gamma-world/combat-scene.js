@@ -406,7 +406,8 @@ export function mountCombat({ root = globalThis.document, characterId = null, pr
         $('board').replaceChildren(...cells);
     }
     function drawFoe() {
-        const t = target(), frame = $('foeFrame'), p = (!campaign && selected()) || acting();
+        // Distance is read from the survivor's own fighter in the campaign (v0.6.91), not from whoever is acting.
+        const t = target(), frame = $('foeFrame'), p = (!campaign && selected()) || (campaign ? state?.actors.find(a => (a.id === 'player' || a.pc) && mine(a) && a.hp > 0) : null) || acting();
         frame.hidden = false;
         if (!t) { $('foePortrait').disabled=true; $('foePortrait').textContent='?'; applyArtwork($('foePortrait'),'portraits',''); $('foeName').textContent='No target selected'; delete $('foeFrame').dataset.disposition; $('foeAc').textContent=''; $('foeState').textContent='Click an opponent (or hover + T) to target'; $('foeAttack').textContent=''; for(const b of $('foeBands').children)b.className=''; return; }
         const mood = state.meeting?.result?.label;

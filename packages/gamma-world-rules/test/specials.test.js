@@ -72,5 +72,7 @@ test('an alliance\'s attitude is added to the reaction roll and shown in the res
     const roll = (e, rng) => { const s = meet(e); return gw.interactiveCommand(s, { type: 'meet', choice: 'talk', expectedRevision: s.revision }, { rng }); };
     const five = () => 2.5 / 6;  // every d6 a 3: 2d6 = 6
     const healers = roll(allianceEncounter('psh', seeded(1), alliance('healers')), five), plain = roll(allianceEncounter('psh', seeded(1), alliance('archivists')), five);
-    assert.equal(healers.meeting.result.modifier - plain.meeting.result.modifier, 3);
+    // The character-type column of whoever is met is part of the modifier (v0.6.91), so it is taken out of the comparison.
+    const type = s => gw.TYPE_MODIFIERS.psh[s.meeting.people]?.[2] ?? 0;
+    assert.equal((healers.meeting.result.modifier - type(healers)) - (plain.meeting.result.modifier - type(plain)), 3);
 });

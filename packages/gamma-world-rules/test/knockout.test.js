@@ -118,7 +118,7 @@ test('a fight can open with a scene foe who lies helpless (it was subdued in an 
     const { addCondition, helplessCondition } = await import('../conditions.js');
     const ch = fighter('Returner');
     const foes = [0, 1].map(i => gw.createSceneEnemy('badder', `scene-badder-${i + 1}`, 5 + i, 5, { rng: () => .5, index: i }));
-    addCondition(foes[1], helplessCondition('unconscious and paralysed', 3600));
+    { const c = helplessCondition('unconscious and paralysed', 3600); c.data.untilClock = 3600; addCondition(foes[1], c); }
     const s = gw.createEncounter(ch, { creature: 'badder', count: 2, meeting: false, surprisePossible: false, field: { width: 12, height: 12, blocked: [], player: { x: 2, y: 5 }, sceneActors: foes } });
     assert.equal(s.actors.filter(a => a.side === 'right').length, 2);
     assert.ok(gw.helplessOf(s.actors.find(a => a.id === 'scene-badder-2')));
@@ -134,7 +134,12 @@ test('tying up needs rope: without it the action is refused and the unconscious 
     assert.equal(tie.enabled, false); assert.match(tie.reason, /No rope/);
     assert.throws(() => cmd(none.s, tie.command), /No rope/);
     none.c.hp = 0;
-    const won = gw.interactiveCommand(none.s, { type: 'end', expectedRevision: none.s.revision }, { rng: () => .5 });
+    // v0.6.91: with no rope the fight stays open for a killing blow; withdrawing then counts as the fight won.
+    const open = gw.interactiveCommand(none.s, { type: 'end', expectedRevision: none.s.revision }, { rng: () => .5 });
+    assert.equal(open.status, 'active');
+    assert.match(open.log.join(' '), /lies helpless and there is no rope/);
+    const flee = gw.combatActions(open, null).find(a => a.id === 'flee');
+    const won = gw.interactiveCommand(gw.interactiveCommand(open, { ...flee.command, expectedRevision: open.revision }, { rng: () => .5 }), { type: 'end', expectedRevision: open.revision + 1 }, { rng: () => .5 });
     assert.equal(won.status, 'victory');
     assert.ok(!won.actors.find(a => a.id === none.b.id).captive);
     assert.match(won.log.join(' '), /Badder 1 lies unconscious\. With no rope/);

@@ -2,7 +2,7 @@
 
 A browser game and rules lab for TSR Gamma World, first edition (1981 printing), set in Eden Valley. Static files, no build step. Characters and progress are saved in the browser (`localStorage`).
 
-Current release: **v0.6.89** (two-player test; rope to tie up prisoners; party fight fixes). See [RELEASE-0.6.89.md](RELEASE-0.6.89.md). v0.6.88: no Pause fight, stun bar, red nameplates on hostiles ([RELEASE-0.6.88.md](RELEASE-0.6.88.md)). v0.6.87: scripted playthrough ([RELEASE-0.6.87.md](RELEASE-0.6.87.md)).
+Current release: **v0.6.91** (audit fixes: helpless foes and the killing blow, paralytic poison, Iron Society hostility, reaction column). See [RELEASE-0.6.91.md](RELEASE-0.6.91.md). v0.6.89: two-player test; rope to tie up prisoners; party fight fixes, see [RELEASE-0.6.89.md](RELEASE-0.6.89.md). v0.6.88: no Pause fight, stun bar, red nameplates on hostiles ([RELEASE-0.6.88.md](RELEASE-0.6.88.md)). v0.6.87: scripted playthrough ([RELEASE-0.6.87.md](RELEASE-0.6.87.md)).
 
 ## Run
 

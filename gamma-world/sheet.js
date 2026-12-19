@@ -114,7 +114,7 @@ export function mountSheet(ctx) {
     const closeBtn = button('', () => close(), { title: 'Close (Esc)', cls: 'sh-close' });
     closeBtn.setAttribute('aria-label', 'Close the character sheet');
     closeBtn.append(icon('close', 14));
-    bar.append(icon('grip', 14), h('strong', '', 'Character'), keycap('C'), h('span', 'gap'), closeBtn);
+    bar.append(icon('grip', 14), h('strong', '', 'Character'), keycap('K'), h('span', 'gap'), closeBtn);
     win.append(bar, ident, tabs, body);
     document.body.append(win);
     // Clicks and wheel inside the window never reach the map underneath.
@@ -127,6 +127,8 @@ export function mountSheet(ctx) {
         state.y = Math.max(0, Math.min(innerHeight - 44, state.y));
         win.style.left = state.x + 'px';
         win.style.top = state.y + 'px';
+        // The window never runs off the bottom of a short screen (v0.6.91): its body scrolls instead.
+        win.style.maxHeight = Math.max(220, innerHeight - Math.max(0, state.y) - 8) + 'px';
         void ht;
     }
     let drag = null;

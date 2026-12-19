@@ -4,6 +4,7 @@ import { activationQueue, freshTurn, activeCombatant, eligibleCombatant } from '
 import { COVER, flood, deploy } from './battlefield.js';
 import { addCondition, removeCondition, conditionOf, conditionEnded, conditionChange, conditionMods, helplessOf, poisonOf, willForceOf, helplessCondition, poisonCondition, willForceCondition, exposedCondition, migrateConditions } from './conditions.js';
 import { weaponDamageProfile } from './equipment.js';
+import { TYPE_MODIFIERS } from './companions.js';
 import { attributeCheck, mentalAttack, dexterityHitModifier, antidoteChance, die, dice, charisma, initiative, physicalAttack, integer, naturalTarget, mentalBlast, characterMovement, receiveDamage, bleedingRound, bindWounds, totalHealing, radiation, characterHazard, physicalPower, PHYSICAL_POWER_RULES, getWeapon, getArmor, equipmentAttack, deriveCharacter, generateCharacter, mutationDraft, laserAttack } from './index.js';
 export const GRID_METERS = 3;
 export const CREATURES = Object.freeze({
@@ -13,7 +14,7 @@ export const CREATURES = Object.freeze({
     brutorz: { name: 'Brutorz', meeting: 'roll', speaks: true, ac: 7, hd: 14, move: 18, ms: 12, dx: 10, intelligent: true, natural: [3, 6], large: true, notes: 'Bites for 3d6. Left to the referee: kicks, precognition.' },
     // Iron Society stragglers (v0.6.82): mutated humanoids with scavenged spears who were away when Ironhold fell (Kurt's
     // campaign); a 1e mutated humanoid band played by the automated referee.
-    straggler: { name: 'Iron Society straggler', meeting: 'roll', speaks: true, ac: 6, hd: 6, move: 12, ms: 12, dx: 12, intelligent: true, weapon: 'spear', large: false, notes: 'Iron Society mutants who were away from Ironhold when it fell. Spears and scrap armour; their mutations are left to the referee.' },
+    straggler: { name: 'Iron Society straggler', meeting: 'roll', speaks: true, people: 'humanoid', hostileTo: ['psh'], hostileWhy: 'the Iron Society is bent on destroying Pure Strain Humans', ac: 6, hd: 6, move: 12, ms: 12, dx: 12, intelligent: true, weapon: 'spear', large: false, notes: 'Iron Society mutants who were away from Ironhold when it fell. Spears and scrap armour; their mutations are left to the referee.' },
     arn: { name: 'Arn', meeting: 'roll', ac: 9, hd: 8, move: 3, ms: null, dx: 10, intelligent: false, natural: [2, 6], large: false, notes: 'Fights on the ground when provoked. Left to the referee: flight.' },
 });
 const weaponStart = { 'battle-axe': 14, 'hand-axe': 14, arrow: 15, crossbow: 15, club: 15, dagger: 18, flail: 12, javelin: 16, lance: 14, mace: 14, 'morning-star': 13, polearm: 12, 'sling-bullet': 18, 'sling-stone': 18, spear: 16, 'long-sword': 14, 'short-sword': 14, 'two-handed-sword': 11 };
@@ -29,6 +30,26 @@ export function firstStrike({ leftImmune = false, rightImmune = false, possible 
 } throw Error('First strike tie reroll limit reached'); }
 const clone = x => structuredClone(x), active = a => a.hp > 0 && !a.fled && !a.captive && !a.standby && !helplessOf(a), down = a => a.hp <= 0 || !!a.captive || !!helplessOf(a), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * GRID_METERS, adjacent = (a, b) => dist(a, b) <= GRID_METERS * Math.SQRT2 + 1e-8;
 export const distance = dist;
+// A helpless foe that can be bound or finished: unconscious, stunned, paralysed or in a seizure (v0.6.91).
+export const canBeBound = t => /^(unconscious|stunned|paralysed|in a seizure)/.test(helplessOf(t)?.why ?? '');
+// TIMED CONDITIONS BETWEEN FIGHTS (v0.6.91). A condition's end is counted in the fight's own seconds, and every fight
+// starts at 0. Each one is also stamped with the campaign clock at which it ends (data.untilClock); a creature that
+// keeps its place on a map between fights is read back against the new fight's clock. One whose time has passed, or
+// that was saved before the stamp existed, or that counted rounds of the old fight, is dropped.
+function stampClock(s) { for (const a of s.actors ?? []) for (const c of a.conditions ?? []) if (c.ends?.seconds != null && c.data && c.data.untilClock == null) c.data = { ...c.data, untilClock: (s.clock ?? 0) + c.ends.seconds }; return s; }
+function rebaseConditions(a, clock) {
+    if (!a.conditions?.length) return a;
+    const keep = [];
+    for (const c of a.conditions) {
+        if (c.ends?.round != null) continue;
+        if (c.ends?.seconds == null) { keep.push(c); continue; }
+        const left = c.data?.untilClock != null ? c.data.untilClock - clock : 0;
+        if (left <= 0) { if (c.kind === 'density' && c.data?.speed) a.effects = { ...a.effects, movementMultiplier: (a.effects?.movementMultiplier ?? 1) / c.data.speed }; if (c.kind === 'helpless') a.stun = 0; continue; }
+        keep.push({ ...c, ends: { seconds: left }, data: { ...c.data, ...(c.data?.until != null ? { until: left } : {}) } });
+    }
+    a.conditions = keep;
+    return a;
+}
 const emptyEffects = () => ({ movementMultiplier: 1, attacksPerRound: 1, mentalResistance: 10 });
 function unit(c, id, x, y, side, extra = {}) { return { ...clone(c), id, x, y, side, hd: c.attributes.CN, large: false, intelligent: true, normalMove: c.normalMove ?? 12, fled: false, dying: false, rest: 0, fightRounds: 0, uses: {}, mentalSuccesses: 0, mentalDefenses: 0, plantCharge: 4, ...extra }; }
 function enemy(key, i, rng, definition, count = 1) { const d = definition ?? CREATURES[key]; if (!d)
@@ -38,10 +59,10 @@ export function createSceneEnemy(creature, id, x, y, {rng=Math.random, definitio
     const a=enemy(creature,index,rng,definition); return {...a,id,x,y};
 }
 export function createEncounter(character, { creature = 'badder', definition = null, allies = [], unwary = false, count = 1, rng = Math.random, surprisePossible = true, blocked = [], field = null, meeting = false, intelligentMorale = false, clock = 0 } = {}) { if (!character?.selectionComplete || !character.effects || character.hp <= 0)
-    throw Error('Complete a living character first'); integer(count, 1, 8, 'opponents'); const kind = definition ?? CREATURES[creature]; if (!kind) throw Error('Unknown creature'); if(field?.sceneActors&&(!field.player||field.sceneActors.length!==count||new Set(field.sceneActors.map(a=>a.id)).size!==count||field.sceneActors.some(a=>a.hp<=0||a.fled||a.captive||a.side!=='right'||a.creatureKey!==creature||a.id==='player'||a.id.startsWith('ally-'))))throw Error('Invalid persistent scene actors'); const places = [[1, 3], [1, 7], [2, 2], [2, 8], [0, 5], [0, 3], [0, 7], [1, 1], [1, 9], [0, 1], [0, 9], [3, 1], [3, 9], [0, 2], [0, 8]]; integer(allies.length, 0, places.length, 'companions'); const player = unit(character, 'player', 2, 5, 'left'), actors = [player, ...allies.map((c, i) => unit(c, `ally-${i + 1}`, places[i][0], places[i][1], 'left', { ally: true, companionId: c.companionId ?? null, moraleAdjust: c.moraleAdjust ?? 0 })), ...(field?.sceneActors ? clone(field.sceneActors) : Array.from({ length: count }, (_, i) => enemy(creature, i, rng, definition, count))), ...clone(field?.bystanders ?? []).map(b => ({ ...b, side: 'right', standby: true, guard: true }))]; /* On a map the survivor is already standing on, everyone is placed on that map; otherwise the two ends of a generated field. */ if (field?.player) { const at = deploy(field, { allies: allies.length, enemies: count, rng }), put = (a, p) => { a.x = p.x; a.y = p.y; }; put(player, at.player); actors.slice(1, 1 + allies.length).forEach((a, i) => put(a, at.allies[i])); actors.slice(1 + allies.length, 1 + allies.length + count).forEach((a, i) => put(a, at.enemies[i])); } /* Travelling fast, a party walks into things "with little or no warning": surprised on 1-3 (policy). */ const order = firstStrike({ leftImmune: !!player.effects.surpriseImmune, possible: surprisePossible, leftOn: unwary ? 3 : 2, rng }); if (creature === 'podog') {
+    throw Error('Complete a living character first'); integer(count, 1, 8, 'opponents'); const kind = definition ?? CREATURES[creature]; if (!kind) throw Error('Unknown creature'); const onSight = (kind.hostileTo ?? []).includes(character.species); if(field?.sceneActors&&(!field.player||field.sceneActors.length!==count||new Set(field.sceneActors.map(a=>a.id)).size!==count||field.sceneActors.some(a=>a.hp<=0||a.fled||a.captive||a.side!=='right'||a.creatureKey!==creature||a.id==='player'||a.id.startsWith('ally-'))))throw Error('Invalid persistent scene actors'); const places = [[1, 3], [1, 7], [2, 2], [2, 8], [0, 5], [0, 3], [0, 7], [1, 1], [1, 9], [0, 1], [0, 9], [3, 1], [3, 9], [0, 2], [0, 8]]; integer(allies.length, 0, places.length, 'companions'); const player = unit(character, 'player', 2, 5, 'left'), actors = [player, ...allies.map((c, i) => unit(c, `ally-${i + 1}`, places[i][0], places[i][1], 'left', { ally: true, companionId: c.companionId ?? null, moraleAdjust: c.moraleAdjust ?? 0 })), ...(field?.sceneActors ? clone(field.sceneActors).map(a => rebaseConditions(a, clock)) : Array.from({ length: count }, (_, i) => enemy(creature, i, rng, definition, count))), ...clone(field?.bystanders ?? []).map(b => ({ ...rebaseConditions(b, clock), side: 'right', standby: true, guard: true }))]; /* On a map the survivor is already standing on, everyone is placed on that map; otherwise the two ends of a generated field. */ if (field?.player) { const at = deploy(field, { allies: allies.length, enemies: count, rng }), put = (a, p) => { a.x = p.x; a.y = p.y; }; put(player, at.player); actors.slice(1, 1 + allies.length).forEach((a, i) => put(a, at.allies[i])); actors.slice(1 + allies.length, 1 + allies.length + count).forEach((a, i) => put(a, at.enemies[i])); } /* Travelling fast, a party walks into things "with little or no warning": surprised on 1-3 (policy). */ const order = firstStrike({ leftImmune: !!player.effects.surpriseImmune, possible: surprisePossible, leftOn: unwary ? 3 : 2, rng }); if (creature === 'podog') {
     order.first = 'right';
     order.mimickedCry = true;
-} return { creatureName: kind.name, ...(kind.plural ? { creaturePlural: kind.plural } : {}), intelligentMorale: !!intelligentMorale, meeting: meeting && kind.meeting === 'programmed' ? { open: true, speaks: false, programmed: true, talked: true, gifted: false, result: null } : meeting && kind.meeting === 'roll' ? { open: true, speaks: !!kind.speaks, talked: false, gifted: false, result: null, ...(kind.reaction ? { bonus: kind.reaction, why: kind.reactionWhy ?? '' } : {}) } : null, version: 1, round: 1, seconds: 0, clock, width: field?.width ?? 15, height: field?.height ?? 11, blocked: structuredClone(field?.blocked ?? blocked), cover: structuredClone(field?.cover ?? []), field: field ? { ground: field.ground, terrain: field.terrain ?? null, sceneId: field.sceneId ?? null, livingScene: field.livingScene ?? null, labels: structuredClone(field.labels ?? []) } : null, actors, order, status: 'active', log: [`Round 1: first strike ${order.first === 'left' ? 'player' : 'creatures'} (${order.left}/${order.right}); ${order.leftSurprised && order.rightSurprised ? 'Both sides surprised' : order.leftSurprised ? 'Your side surprised' : order.rightSurprised ? 'Creatures surprised' : 'Neither side surprised'}.${order.mimickedCry ? ' Podog mimics the prey’s cry and takes first strike.' : ''}`], pendingRulings: [], xpAwarded: 0 }; }
+} return { creatureName: kind.name, ...(kind.plural ? { creaturePlural: kind.plural } : {}), intelligentMorale: !!intelligentMorale, meeting: meeting && kind.meeting === 'programmed' ? { open: true, speaks: false, programmed: true, talked: true, gifted: false, result: null } : meeting && kind.meeting === 'roll' && !onSight ? { open: true, people: kind.people ?? 'animal', speaks: !!kind.speaks, talked: false, gifted: false, result: null, ...(kind.reaction ? { bonus: kind.reaction, why: kind.reactionWhy ?? '' } : {}) } : null, version: 1, round: 1, seconds: 0, clock, width: field?.width ?? 15, height: field?.height ?? 11, blocked: structuredClone(field?.blocked ?? blocked), cover: structuredClone(field?.cover ?? []), field: field ? { ground: field.ground, terrain: field.terrain ?? null, sceneId: field.sceneId ?? null, livingScene: field.livingScene ?? null, labels: structuredClone(field.labels ?? []) } : null, actors, order, status: 'active', log: [`Round 1: first strike ${order.first === 'left' ? 'player' : 'creatures'} (${order.left}/${order.right}); ${order.leftSurprised && order.rightSurprised ? 'Both sides surprised' : order.leftSurprised ? 'Your side surprised' : order.rightSurprised ? 'Creatures surprised' : 'Neither side surprised'}.${order.mimickedCry ? ' Podog mimics the prey’s cry and takes first strike.' : ''}`, ...(onSight && meeting ? [`The ${kind.plural ?? kind.name + 's'} attack on sight: ${kind.hostileWhy ?? 'they are sworn enemies of your kind'}.`] : [])], pendingRulings: [], xpAwarded: 0 }; }
 export const blockedCell = (s, x, y) => (s.blocked ?? []).some(p => p.x === x && p.y === y);
 export function lineOfSight(s, a, b) { const dx = b.x - a.x, dy = b.y - a.y, n = Math.max(Math.abs(dx), Math.abs(dy)) * 2; for (let i = 1; i < n; i++) {
     const x = Math.round(a.x + dx * i / n), y = Math.round(a.y + dy * i / n);
@@ -100,7 +121,7 @@ export function availableActions(a) { const out = [{ id: 'weapon', label: a.equi
     out.push({ id: 'mental-24', label: 'Mental Blast' }); if (a.effects.totalHealing)
     out.push({ id: 'heal', label: 'Total Healing' }); for (const id of poweredIds)
     if (a.mutations.includes(id))
-        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.species !== 'robot') for (const [id, label] of Object.entries(MIND_POWERS)) if (a.mutations?.includes(POWER_OF[id] ?? id)) out.push({ id, label }); if (a.controlledBy) out.push({ id: 'release', label: 'Release control' }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
+        out.push({ id, label: ({ 'physical-7': 'Electrical contact', 'physical-10': 'Heat Generation', 'physical-36': a.effects?.quills === 'spines' ? 'Spines' : 'Quills', 'physical-37': 'Radiated Eyes', 'physical-42': 'Sonic Attack', 'plant-8': 'Carnivorous Jaws', 'plant-14': 'Plant electrical charge', 'plant-16': 'Plant Heat Generation', 'plant-33': 'Plant Sonic Attack' })[id] }); if (a.species !== 'robot') for (const [id, label] of Object.entries(MIND_POWERS)) if (a.mutations?.includes(POWER_OF[id] ?? id)) out.push({ id, label }); if (a.controlledBy) out.push({ id: 'release', label: 'Release control' }); if (a.side === 'left' && !a.kit && a.species !== 'robot') out.push({ id: 'knockout', label: 'Knock out' }, { id: 'rouse', label: 'Rouse' }, { id: 'tieUp', label: 'Tie up' }, { id: 'finish', label: 'Killing blow' }); out.push({ id: 'advance', label: 'Move only' }, { id: 'bind', label: 'Bind wounds' }, { id: 'rest', label: 'Rest / wait' }, { id: 'flee', label: 'Withdraw' }); return out.filter(o => o.id !== 'weapon' || a.equipment?.weaponId); }
 // A character who has not taken the day's rest suffers "a double fatigue loss during combat" (ROUTE MOVEMENT).
 function weaponFatigue(a) { return fatigueFactor({ weaponId: a.equipment?.weaponId, armorAC: getArmor(a.equipment?.armorId ?? 'none').ac, rounds: a.fightRounds + 1, rest: a.rest, PS: a.attributes.PS, synthetic: a.species === 'robot' }) * (a.exhausted ? 2 : 1); }
 // The one fatigue reading for every display: the factor the attack matrix uses, and what it means for the weapon in hand.
@@ -121,7 +142,7 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
     throw Error('Action unavailable'); const pace = p.pace ?? 'normal'; if (!Object.hasOwn(MOVEMENT_PACES, pace))
     throw Error('Unknown pace'); const to = conditionOf(a, 'trapped') ? { x: a.x, y: a.y } : p.move ?? { x: a.x, y: a.y }; const path = findPath(s, a.id, to.x, to.y, pace); if (path === null)
     throw Error('Destination unreachable'); if (path.length && ['rest', 'bind', 'heal'].includes(p.action))
-    throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); if (p.action === 'mental-37' && path.length) throw Error('Reflection needs you to stand still'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance', 'rouse', 'tieUp', 'mental-7', ...MIND_AREA].includes(p.action); if (MIND_AREA.includes(p.action) && powerBlock(s, a, p.action)) throw Error(powerBlock(s, a, p.action)); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
+    throw Error('Rest, binding or healing cannot be combined with movement (sandbox policy)'); if (p.action === 'mental-37' && path.length) throw Error('Reflection needs you to stand still'); const attacks = !['rest', 'bind', 'heal', 'flee', 'advance', 'rouse', 'tieUp', 'finish', 'mental-7', ...MIND_AREA].includes(p.action); if (MIND_AREA.includes(p.action) && powerBlock(s, a, p.action)) throw Error(powerBlock(s, a, p.action)); const mode = p.mode ?? modeFor(a); if (p.action === 'weapon' && (!['melee', 'missile'].includes(mode) || mode === 'missile' && getWeapon(a.equipment.weaponId).range === null || mode === 'melee' && modeFor(a) === 'missile'))
     throw Error('Invalid weapon attack mode'); if (p.action === 'weapon' && getWeapon(a.equipment.weaponId).wc <= weaponFatigue(a))
     throw Error('Too fatigued to attack with this weapon; rest first'); if (path.length && pace !== 'normal' && a.species !== 'robot' && (p.action === 'weapon' && mode === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33'].includes(p.action)))
     throw Error('Cannot use that ranged attack while trotting or charging (or moving at maximum speed)'); if (attacks) {
@@ -158,10 +179,17 @@ function validatePlan(s, a, p) { if (!p || !availableActions(a).some(o => o.id =
     if (t.id !== a.id && !lineOfSight(s, projected, t)) throw Error('Line of sight blocked');
 } if (p.action === 'rouse' || p.action === 'tieUp') {
     const t = s.actors.find(t => t.id === p.targetId), rouse = p.action === 'rouse';
-    if (!t || t.hp <= 0 || t.captive || !(rouse ? helplessOf(t)?.why === 'unconscious' : /^unconscious/.test(helplessOf(t)?.why ?? '')) || (t.side === a.side) !== rouse)
-        throw Error(rouse ? 'Only an unconscious companion can be roused' : 'Only an unconscious opponent can be tied up');
+    if (!t || t.hp <= 0 || t.captive || !(rouse ? helplessOf(t)?.why === 'unconscious' : canBeBound(t)) || (t.side === a.side) !== rouse)
+        throw Error(rouse ? 'Only an unconscious companion can be roused' : 'Only a helpless opponent can be tied up');
     if (!rouse && !sideHasRope(s, a.side))
         throw Error('No rope to tie them up with');
+    if (!adjacent({ ...a, ...to }, t))
+        throw Error('Move next to them first');
+} if (p.action === 'finish') {
+    // KILLING BLOW (Kurt, 17 Dec 2026): allowed on a helpless or bound foe lying next to the fighter. No roll, no rope.
+    const t = s.actors.find(t => t.id === p.targetId);
+    if (!t || t.hp <= 0 || t.fled || t.side === a.side || !(t.captive || canBeBound(t)))
+        throw Error('A killing blow needs a helpless or bound opponent');
     if (!adjacent({ ...a, ...to }, t))
         throw Error('Move next to them first');
 } if (p.action === 'heal')
@@ -537,7 +565,7 @@ function exposure(s, a, victim, kind, intensity, rng, { paralytic = false, stone
     const kill = why => { note(s, `${label}: ${why}`); victim.hp = 0; victim.dying = false; note(s, `${victim.name} falls.`); };
     if (o.outcome === 'immune') note(s, `${label}: ${victim.name} is immune.`);
     else if (o.outcome === 'damage') { if (o.damage > 0) { note(s, `${label}: ${o.cell}d6.`); hurt(s, victim, o.damage, null, { damageType: kind, damageDice: o.cell }); } else note(s, `${label}: no effect.`); }
-    else if (o.outcome === 'fatal-poison' && paralytic) kill(`${victim.name} is paralysed and helpless.${a.drain ? ` ${a.name} drains ${a.drain} hit points a turn;` : ''} with no companion to intervene, ${victim.name} dies.`);
+    else if (o.outcome === 'fatal-poison' && paralytic) { note(s, `${label}: D. The poison is paralytic.`); makeHelpless(s, victim, 'paralysed', 20 - (victim.attributes?.CN ?? 10)); if (a?.drain) victim.drainedBy = a.id; }
     else if (o.outcome === 'fatal-poison' && victim.antidotes?.length) { addCondition(victim, poisonCondition(intensity, s.round + 2, stone, a.name ?? null)); note(s, `${label}: D. ${victim.name} will ${stone ? 'turn to stone' : 'die'} unless an antidote works within 2 melee rounds.`); }
     else if (o.outcome === 'fatal-poison') kill(stone ? `${victim.name} turns to stone.` : `fatal, and there is no antidote. ${victim.name} dies.`);
     else if (o.outcome === 'death') kill(`fatal. ${victim.name} dies.`);
@@ -560,8 +588,8 @@ export const rodBlocked = t => (t.equipment?.armorId ?? 'none') !== 'none' || !!
 // Rope (Kurt, 16 Dec 2026): an unconscious enemy can be tied up if the party has rope. A fighter carries rope: true or
 // false (fight-rules.js: rope or travel supplies in the survivor's or a companion's pack); a side where no one says
 // either way (the lab, creatures) is not held to it.
-export function sideHasRope(s, side) { const mine = s.actors.filter(a => a.side === side && a.hp > 0 && !a.fled); return mine.some(a => a.rope === true) || !mine.some(a => a.rope === false); }
-function takePrisoners(s) { releaseAll(s); const rope = sideHasRope(s, 'left'); for (const a of s.actors) if (a.side === 'right' && a.hp > 0 && !a.fled && !a.captive && /^unconscious/.test(helplessOf(a)?.why ?? '')) { if (rope) { a.captive = true; note(s, `${a.name} is tied up: a prisoner.`); } else note(s, `${a.name} lies unconscious. With no rope, it is left where it fell.`); } }
+export function sideHasRope(s, side) { const mine = s.actors.filter(a => a.side === side && a.hp > 0); return mine.some(a => a.rope === true) || !mine.some(a => a.rope === false); }
+function takePrisoners(s) { releaseAll(s); const rope = sideHasRope(s, 'left'); for (const a of s.actors) if (a.side === 'right' && a.hp > 0 && !a.fled && !a.captive && canBeBound(a)) { if (rope) { a.captive = true; note(s, `${a.name} is tied up: a prisoner.`); } else note(s, `${a.name} lies ${helplessOf(a).why}. With no rope, it is left where it fell.`); } }
 function wake(s) {
     for (const a of s.actors) { const c = conditionOf(a, 'helpless'); if (c && a.hp > 0 && conditionEnded(c, s)) { note(s, `${a.name} ${c.data.why === 'unconscious' ? 'comes round' : 'can move again'}.`); removeCondition(a, 'helpless'); a.stun = 0; } }
 }
@@ -663,8 +691,9 @@ function attack(s, a, t, p, rng) {
         t.laserDeflections = r.deflections;
         note(s, `${a.name}: laser ${!r.works ? 'fails to operate' : r.deflected ? 'deflected' : r.hit ? 'hits' : 'misses'}; ${a.artifact.charges} shots left.`);
         if (r.hit && !r.deflected) {
-            hurt(s, t, r.damage + dice((a.effects?.combatExtraDice ?? 0) + (a.effects?.genius === 'military' ? 1 : 0), 6, rng) + (a.effects?.intuition ? 3 * 5 : 0), a, { damageType: 'energy', damageDice: 5 });
-            card.damage = { dice: '5d6', total: t.lastDamage };
+            const more = (a.effects?.combatExtraDice ?? 0) + (a.effects?.weaponExtraDice ?? 0);
+            hurt(s, t, r.damage + dice(more, 6, rng) + (a.effects?.intuition ? 3 * 5 : 0), a, { damageType: 'energy', damageDice: 5 });
+            card.damage = { dice: `5d6${more ? ` + ${more}d6` : ''}${a.effects?.intuition ? ' + 15' : ''}`, total: t.lastDamage };
         }
         closeCard(s, card, t);
         return;
@@ -692,7 +721,7 @@ function attack(s, a, t, p, rng) {
         }
         const r = mentalBlast({ attacker: a, defender: t, distance: d, round: s.round, lastUsedRound: a.uses[action] ?? null, rng });
         a.uses[action] = s.round;
-        const card = openCard(s, a, t, { kind: 'mental', via: 'Mental blast', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null, mods: [], basis: `MS ${a.ms ?? '?'} vs MS ${t.ms ?? '?'} (mental attack matrix)` });
+        const card = openCard(s, a, t, { kind: 'mental', via: 'Mental blast', roll: r.roll ?? null, need: r.target ?? null, hit: !!r.hit, reason: r.reason ?? null, mods: [], basis: `MS ${a.attributes?.MS ?? '?'} vs MS ${t.effects?.mentalResistance ?? t.attributes?.MS ?? '?'} (mental attack matrix)` });
         resultRoll(s, a, t, r);
         const twice = doubled(a) === 2, damage = r.hit ? hurt(s, t, r.damage + (twice ? dice(3, 6, rng) : 0), a, { damageType: 'mental', damageDice: twice ? 6 : 3 }) : 0;
         if (r.hit) card.damage = { dice: twice ? '6d6 (Will Force)' : '3d6', total: t.lastDamage };
@@ -828,9 +857,16 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
     if (t.side !== a.side) guardsStepIn(s, a);
     setDensity(s, t, t.side === a.side ? 2 : -2, a);
     return;
+} if (p.action === 'finish') {
+    const t = s.actors.find(x => x.id === p.targetId);
+    if (!t || t.hp <= 0 || t.side === a.side || !adjacent(a, t) || !(t.captive || canBeBound(t))) { note(s, `${a.name}: no helpless foe to finish there.`); return; }
+    note(s, `${a.name} deals ${t.name} a killing blow. ${t.name} is dead.`);
+    removeCondition(t, 'helpless'); delete t.captive; t.hp = 0; t.dying = false; t.dyingTarget = null;
+    controlLink(s, t, 'dies');
+    return;
 } if (p.action === 'rouse' || p.action === 'tieUp') {
     const t = s.actors.find(x => x.id === p.targetId);
-    if (!t || t.hp <= 0 || t.captive || !adjacent(a, t) || !(p.action === 'rouse' ? helplessOf(t)?.why === 'unconscious' : /^unconscious/.test(helplessOf(t)?.why ?? ''))) { note(s, `${a.name}: no one to ${p.action === 'rouse' ? 'rouse' : 'tie up'} there.`); return; }
+    if (!t || t.hp <= 0 || t.captive || !adjacent(a, t) || !(p.action === 'rouse' ? helplessOf(t)?.why === 'unconscious' : canBeBound(t))) { note(s, `${a.name}: no one to ${p.action === 'rouse' ? 'rouse' : 'tie up'} there.`); return; }
     if (p.action === 'rouse') { removeCondition(t, 'helpless'); t.stun = 0; note(s, `${a.name} rouses ${t.name} with water, a slap and a shake. ${t.name} comes round.`); }
     else if (!sideHasRope(s, a.side)) note(s, `${a.name} has no rope to tie ${t.name} up with.`);
     else { t.captive = true; note(s, `${a.name} ties up ${t.name}: a prisoner.`); }
@@ -843,7 +879,7 @@ function act(s, a, p, rng, simultaneous = false) { if (!p || a.acted || a.fled |
 catch (err) {
     note(s, `${a.name}: ${err.message}`);
 } a.fightRounds++; }
-export function resolveRound(state, plan, opts = {}) { const s = roundStep(state, plan, opts); if (s !== state && s.status !== 'active') releaseAll(s); return s; }
+export function resolveRound(state, plan, opts = {}) { const s = roundStep(state, plan, opts); if (s !== state && s.status !== 'active') releaseAll(s); return stampClock(s); }
 function roundStep(state, plan, { rng = Math.random } = {}) {
     const playerPlan = planPlayer(state, plan), s = migrateConditions(clone(state)), p = s.actors.find(a => a.id === 'player');
     const starting = s.actors.filter(active).map(a => a.id);
@@ -910,6 +946,8 @@ function roundStep(state, plan, { rng = Math.random } = {}) {
 // No one on the survivor's side stands. Alive but helpless: subdued; the party lies helpless as long as the longest of
 // them (s.subdued.minutes). Dead: defeat.
 function endDown(s, p) {
+    const drainer = p.hp > 0 && p.drainedBy && helplessOf(p)?.why === 'paralysed' ? s.actors.find(a => a.id === p.drainedBy && active(a)) : null;
+    if (drainer) { note(s, `With no one left standing, ${drainer.name} drains ${p.name}'s blood (${drainer.drain} hit points a turn). ${p.name} dies.`); p.hp = 0; }
     if (p.hp <= 0) { s.status = 'defeat'; return; }
     s.status = 'subdued';
     const left = s.actors.filter(a => a.side === 'left' && a.hp > 0 && helplessOf(a));
@@ -922,6 +960,10 @@ const pc = s => s.actors.find(a => a.id === 'player');
 const enemies = s => s.actors.filter(a => a.side === 'right');
 // Companions fight beside the player and act on the player's half of the round, after the player.
 const allies = s => s.actors.filter(a => a.side === 'left' && a.id !== 'player');
+// No foe stands, but one lies helpless and the party has no rope to bind it (Kurt, 17 Dec 2026): the fight stays open
+// for a killing blow while someone on the survivor's side can still act. Withdrawing then counts as the fight won.
+const lingering = s => !sideHasRope(s, 'left') && enemies(s).some(a => a.hp > 0 && !a.fled && !a.captive && canBeBound(a)) && s.actors.some(a => a.side === 'left' && active(a));
+const fieldWon = s => enemies(s).every(a => !active(a)) && !lingering(s);
 function allyHalf(s, rng) { for (const a of allies(s)) {
     if (a.fled || a.acted || !active(a))
         continue;
@@ -959,7 +1001,7 @@ export const REACTIONS = Object.freeze([[2, 'extremely hostile'], [5, 'hostile']
 export function reactionLabel(score) { return REACTIONS.find(([max]) => score <= max)[1]; }
 // The Charisma and character-type adjustments assume the two sides can communicate (p.8); without that the roll is unadjusted.
 function reactionRoll(s, bonus, rng) {
-    const p = pc(s), hostile = p.mutations?.includes('mental-17'), rolled = dice(2, 6, rng), modifier = (s.meeting?.speaks === false ? 0 : charisma(Math.min(18, Math.max(3, p.attributes.CH))).reaction + (p.species === 'animal' ? 0 : -1)) + bonus + (s.meeting?.bonus ?? 0) + (hostile ? -3 : 0);
+    const p = pc(s), hostile = p.mutations?.includes('mental-17'), rolled = dice(2, 6, rng), modifier = (s.meeting?.speaks === false ? 0 : charisma(Math.min(18, Math.max(3, p.attributes.CH))).reaction + (TYPE_MODIFIERS[p.species]?.[s.meeting?.people ?? 'animal']?.[2] ?? (s.meeting?.people && s.meeting.people !== 'animal' ? 0 : p.species === 'animal' ? 0 : -1))) + bonus + (s.meeting?.bonus ?? 0) + (hostile ? -3 : 0);
     let score = Math.min(12, Math.max(2, rolled + modifier));
     // HOSTILITY FIELD (defect; 2e): -3 to reactions, and anyone within 30 m failing a check against 2 x IN picks a fight.
     if (hostile) for (const a of s.actors.filter(a => a.side === 'right' && active(a) && dist(p, a) <= 30)) { const c = attributeCheck(a.attributes?.IN ?? 10, 2, rng); if (!c.success) { note(s, `${a.name} grows quarrelsome in ${p.name}'s hostility field (2 x IN: d100 ${c.roll} vs ${c.target}) and picks a fight.`); score = 2; break; } }
@@ -1015,7 +1057,7 @@ function openHalf(s, rng, sequence = false) { weaken(s); for (const a of s.actor
     if (s.order.first === 'right')
         enemyHalf(s, rng); if (down(pc(s)) && !pc(s).dying)
     finishHalf(s, rng);
-else if (enemies(s).every(a => !active(a)))
+else if (fieldWon(s))
     finishHalf(s, rng); }
 function finishHalf(s, rng, sequence = false) { const p = pc(s); for (const a of s.actors) {
     if (active(a) && a.bleeding) {
@@ -1033,8 +1075,11 @@ function finishHalf(s, rng, sequence = false) { const p = pc(s); for (const a of
 else if (down(p)) {
     if (!s.leaderFell && helplessOf(p)?.why !== 'in another body') { s.leaderFell = true; note(s, p.hp > 0 ? `${p.name} is ${helplessOf(p).why}. The companions fight on.` : `${p.name} has fallen. The companions fight on.`); }
 }
-else if (p.fled)
+else if (p.fled && !enemies(s).every(a => !active(a)))
     s.status = 'withdrawn';
+else if (!p.fled && fieldWon(s) === false && enemies(s).every(a => !active(a))) {
+    if (!s.lingerTold) { s.lingerTold = true; const lie = enemies(s).filter(a => a.hp > 0 && !a.fled && !a.captive && canBeBound(a)); note(s, `No foe stands, but ${lie.map(a => a.name).join(' and ')} ${lie.length > 1 ? 'lie' : 'lies'} helpless and there is no rope to bind ${lie.length > 1 ? 'them' : 'it'}. Move next to ${lie.length > 1 ? 'one' : 'it'} for a killing blow, or Withdraw to leave ${lie.length > 1 ? 'them' : 'it'} where ${lie.length > 1 ? 'they lie' : 'it lies'}.`); }
+}
 else if (enemies(s).every(a => !active(a))) {
     s.status = 'victory';
     takePrisoners(s);
@@ -1050,7 +1095,7 @@ else if (enemies(s).every(a => !active(a))) {
 else
     note(s, `Encounter ended: ${s.status}${s.xpAwarded ? `, ${s.xpAwarded} XP` : ''}.`); }
 export function beginInteractive(state, { rng = Math.random } = {}) { if (state.turn || state.status !== 'active')
-    return clone(state); const s = migrateConditions(clone(state)); s.revision = (s.revision ?? 0) + 1; startDefects(s, rng); if (s.status === 'active') openHalf(s, rng); return s; }
+    return clone(state); const s = migrateConditions(clone(state)); s.revision = (s.revision ?? 0) + 1; startDefects(s, rng); if (s.status === 'active') openHalf(s, rng); return stampClock(s); }
 // Defects that strike as a fight opens. FEAR IMPULSE (2e numbers): meeting the object of the fear, the survivor flees
 // for 1d20 minutes (the side withdraws), or, surprised and unable to get away, falls unconscious for 1d8 minutes.
 // EPILEPSY (1e, with 2e's Seizures numbers; ruled on surprise): 2% when surprised, 1d10 minutes unable to act.
@@ -1094,7 +1139,7 @@ export function interactivePlan(s, action, targetId, mode) { if (s.status !== 'a
     throw Error('Cannot combine this action with movement'); if (s.turn.moved && s.turn.pace !== 'normal' && s.turn.pace && p.species !== 'robot' && (action === 'weapon' && (mode ?? modeFor(p)) === 'missile' || ['laser', 'physical-10', 'physical-37', 'physical-42', 'plant-16', 'plant-33'].includes(action)))
     throw Error('Cannot use that attack after trotting or charging (or moving at maximum speed)'); return validatePlan(s, p, { action, targetId, mode }); }
 // A fight that ends with a body under Mental Control gives it back first.
-export function interactiveCommand(state, command, opts = {}) { const s = commandStep(state, command, opts); if (s !== state && s.status !== 'active') releaseAll(s); return s; }
+export function interactiveCommand(state, command, opts = {}) { const s = commandStep(state, command, opts); if (s !== state && s.status !== 'active') releaseAll(s); return stampClock(s); }
 function commandStep(state, command, { rng = Math.random } = {}) { if (state.status !== 'active' || !state.turn)
     throw Error('No active player turn'); if (command.expectedRevision !== state.revision)
     throw Error('Stale combat action'); const s = migrateConditions(clone(state)), p = activeCombatant(s); if (!p) throw Error('No active combatant'); if (s.meeting?.open && command.type !== 'meet') throw Error('Decide how to meet them first: talk, attack or back away'); if (command.type === 'move') {
@@ -1227,7 +1272,7 @@ function openSequence(s) {
 }
 export function beginSequenced(state, {rng=Math.random}={}) {
     if (state.turn || state.status !== 'active') return clone(state);
-    const s = migrateConditions(clone(state)); s.revision=(s.revision??0)+1; startDefects(s, rng); if (s.status === 'active') openHalf(s,rng,true); return s;
+    const s = migrateConditions(clone(state)); s.revision=(s.revision??0)+1; startDefects(s, rng); if (s.status === 'active') openHalf(s,rng,true); return stampClock(s);
 }
 function advanceSequence(s,rng) {
     const q=s.sequence, a=activeCombatant(s);

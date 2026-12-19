@@ -88,7 +88,7 @@ test('poison and radiation attacks are read from the bestiary and resolved on th
   assert.doesNotMatch(meet('Serf', survivor(6), [0]).log.join(' '), /Poison/, 'a miss delivers no poison');
   // Soul Besh: D on a paralytic poison paralyses, and a lone paralysed survivor dies.
   after = meet('Soul Besh', survivor(10), [0.99]);
-  assert.match(after.log.join(' '), /Paralytic poison intensity 18 vs 10: Ashe is paralysed and helpless\. Soul Besh 1 drains 12 hit points a turn/);
+  assert.match(after.log.join(' '), /Paralytic poison intensity 18 vs 10: D\. The poison is paralytic\. Ashe is paralysed for 10 minutes\. With no one left standing, Soul Besh 1 drains Ashe's blood \(12 hit points a turn\)/);
   assert.equal(after.actors[0].hp, 0);
   // Blaash: no attack roll; everyone within 5 m is exposed to intensity 18.
   after = meet('Blaash', survivor(10, 18), [0.5]);

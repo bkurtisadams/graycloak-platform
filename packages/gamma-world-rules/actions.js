@@ -1,5 +1,5 @@
 // Shared availability policy; actual commands remain validated by encounter.js.
-import { availableActions, interactivePlan, canParley, meetingOptions, willForceState } from './encounter.js';
+import { availableActions, interactivePlan, canParley, meetingOptions, willForceState, canBeBound } from './encounter.js';
 import { activeCombatant } from './combat-sequence.js';
 import { getWeapon } from './equipment.js';
 import { antidoteChance } from './index.js';
@@ -26,17 +26,22 @@ export function combatActions(s, targetId) {
         }
     } return status(id, label, visible, reason, { command: { type: 'attack', action, targetId, mode: attackMode } }); };
     const result = [check('attack', p.natural ? 'Natural attack' : weapon ? `Attack · ${weapon.name}` : 'Attack', p.natural ? 'natural' : 'weapon', p.natural ? 'melee' : mode, !!weapon || !!p.natural), check('throw', 'Throw', 'weapon', 'missile', !!weapon && mode === 'melee' && weapon.range !== null)];
-    for (const a of list.filter(a => !['weapon', 'advance', 'rest', 'bind', 'flee', 'rouse', 'tieUp', ...(p.natural ? ['natural'] : [])].includes(a.id)))
+    for (const a of list.filter(a => !['weapon', 'advance', 'rest', 'bind', 'flee', 'rouse', 'tieUp', 'finish', ...(p.natural ? ['natural'] : [])].includes(a.id)))
         if (a.id !== 'knockout') result.push(check(a.id, a.label, a.id));
     // Rouse a companion or tie up a foe: shown only when someone unconscious lies beside the fighter, who is the one meant.
     // A paralysis rod's victim (unconscious and paralysed) can be tied up but not roused.
-    const beside = (t, mine) => t.id !== p.id && t.hp > 0 && !t.captive && Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) <= 1 && (mine ? helplessOf(t)?.why === 'unconscious' : /^unconscious/.test(helplessOf(t)?.why ?? ''));
+    const beside = (t, mine) => t.id !== p.id && t.hp > 0 && !t.captive && Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) <= 1 && (mine ? helplessOf(t)?.why === 'unconscious' : canBeBound(t));
     for (const [id, label, mine] of [['rouse', 'Rouse', true], ['tieUp', 'Tie up', false]]) {
         if (!list.some(a => a.id === id)) continue;
         const who = s.actors.find(t => beside(t, mine) && (t.side === p.side) === mine);
         if (!who) continue;
         let reason = ''; try { interactivePlan(s, id, who.id); } catch (e) { reason = e.message; }
         result.push(status(id, `${label} ${who.name}`, true, reason, { command: { type: 'attack', action: id, targetId: who.id } }));
+    }
+    // The killing blow (Kurt, 17 Dec 2026): shown when a helpless or bound foe lies beside the fighter.
+    if (list.some(a => a.id === 'finish')) {
+        const who = s.actors.find(t => t.side !== p.side && t.hp > 0 && !t.fled && (t.captive || canBeBound(t)) && Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)) <= 1);
+        if (who) { let reason = ''; try { interactivePlan(s, 'finish', who.id); } catch (e) { reason = e.message; } result.push(status('finish', `Killing blow: ${who.name}`, true, reason, { command: { type: 'attack', action: 'finish', targetId: who.id } })); }
     }
     // Will Force does not take the round's action (encounter.js willForceState).
     const will = willForceState(p, s);
@@ -61,7 +66,7 @@ export function worldActions({ entry, character, site, moving = false }) {
     return [status('interact', site?.kind === 'exit' ? site.label : site?.talkLabel && ['town', 'place'].includes(site.kind) ? site.talkLabel : site?.kind === 'town' ? 'Talk' : site?.kind === 'encounter' ? 'Investigate clearing' : 'Search outpost', !!site && (site.kind !== 'place' || !!site.talkLabel) && !(site.kind === 'encounter' && e?.clearingResolved) && !(site.kind === 'ruin' && searched), locked), status('resume', 'Resume encounter', !!(e?.encounter || e?.pendingEncounter)), status('experiment', 'Experiment', devices.some(a => !a.identified), locked), status('install', 'Install hydrogen cell', devices.some(a => a.identified) && !!e?.inventory?.some(i => i.id === 'hydrogen-cell'), locked), status('stop', 'Stop', moving)];
 }
 // Slots retain order even if temporarily disabled. Unsupported/passive mutations never become commands.
-export function powerSlots(actions, preferred = []) { const powers = actions.filter(a => !['attack', 'throw', 'bind', 'flee', 'parley', 'gift', 'rest', 'endTurn'].includes(a.id) && a.visible); const late = ['knockout', 'rouse', 'tieUp'], ids = [...new Set([...preferred, ...powers.map(a => a.id).filter(id => !late.includes(id)), ...late])]; return ids.map(id => powers.find(a => a.id === id)).filter(Boolean); }
+export function powerSlots(actions, preferred = []) { const powers = actions.filter(a => !['attack', 'throw', 'bind', 'flee', 'parley', 'gift', 'rest', 'endTurn'].includes(a.id) && a.visible); const late = ['knockout', 'rouse', 'tieUp', 'finish'], ids = [...new Set([...preferred, ...powers.map(a => a.id).filter(id => !late.includes(id)), ...late])]; return ids.map(id => powers.find(a => a.id === id)).filter(Boolean); }
 // The combat bar: every action keeps its key for the whole fight. A slot that cannot be used stays in place, greyed, with the reason.
 const BAR = [['1', 'attack', 'Attack'], ['2', 'throw', 'Throw'], ['3', 'bind', 'Bind'], ['4', 'antidote', 'Antidote'], ['5', 'parley', 'Parley'], ['6', 'flee', 'Withdraw']];
 const MEETING_BAR = [['1', 'attack', 'Attack'], ['2', 'parley', 'Talk'], ['3', 'gift', 'Gift'], ['4', 'flee', 'Back away']];
