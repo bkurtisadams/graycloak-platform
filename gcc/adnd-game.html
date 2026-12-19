@@ -448,7 +448,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=193000"></script>
 <script src="gcc-sync.js?v=193100"></script>
-<script src="adnd-chargen.js?v=195402"></script>
+<script src="adnd-chargen.js?v=195500"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
@@ -463,7 +463,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=195402" data-host="scene"></script>
+<script src="adnd-session.js?v=195500" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -1883,7 +1883,7 @@ function walkTo(tx,ty,then){
     const [nx,ny]=path[0];
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
     const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
-    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);cell=[nx,ny];checked=false;done++;
+    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;done++;
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
       const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g);return;}famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
@@ -2006,7 +2006,7 @@ cv.addEventListener('click',e=>{
 $('minimap').addEventListener('click',e=>{if(CB)return;const r=mm.getBoundingClientRect(),s=160/S.cols*(S.cols>60?1.6:3),x=tok.x+(e.clientX-r.left-80)/s,y=tok.y+(e.clientY-r.top-80)/s;if(!explored(x,y)){toast('You have not been there yet.');return;}walkTo(x,y);});
 function doorMid(d){return [(d.x1+d.x2)/2,(d.y1+d.y2)/2];}
 function doorNear(x,y,R){let best=null,bd=R;S.doors.forEach(d=>{if(d.kind==='window'||hiddenDoor(d))return;const [mx,my]=doorMid(d),dd=Math.hypot(mx-x,my-y);if(dd<bd){bd=dd;best=d;}});return best;}
-function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is locked.');logl('Tried a locked door.');return;}doorState[d.id]=!doorState[d.id];sj(doorKey(),doorState);buildSegs();logl((d.kind==='gate'?'Gate ':'Door ')+(doorState[d.id]?'closed':'opened')+'.');draw();}
+function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is locked.');logl('Tried a locked door.');return;}doorState[d.id]=!doorState[d.id];if(!doorState[d.id])lastOpened={actor:CUR,scene:S,time:nowAbs(),x:tok.x,y:tok.y};sj(doorKey(),doorState);buildSegs();logl((d.kind==='gate'?'Gate ':'Door ')+(doorState[d.id]?'closed':'opened')+'.');draw();}
 GCCLifecycle.listen(document,'keydown',e=>{
   if(window.GCCLocalPilot?.active)return;
   if(window.travelSheetMode)return;
@@ -2091,9 +2091,34 @@ function toggleTorch(){
   const g=noticedBy();if(g)startCombat(g);
 }
 // Searching for a turn: each hidden door within 10 ft is found on 1 in 6 (elves and half-elves 2 in 6).
+let lastOpened=null;
+function lightfootSurprise(){
+  if(!['elf','halfling'].includes(ADNDChargen.ancestry(CUR)))return false;
+  if(lastOpened?.actor===CUR&&lastOpened.scene===S&&nowAbs()-lastOpened.time<=1&&Math.hypot(tok.x-lastOpened.x,tok.y-lastOpened.y)<=sq5(2))return false;
+  const eligible=c=>{
+    const armour=String(c.armorWorn||'').trim();
+    return ['elf','halfling'].includes(ADNDChargen.ancestry(c))&&(!armour||/^(none|unarmoured|unarmored|padded|leather|studded leather)\b/i.test(armour));
+  };
+  return eligible(CUR)&&party().every(m=>aHp(m)<=0||eligible(m.ch||m)||okPos(m)&&Math.hypot(tok.x-m.x,tok.y-m.y)>=sq5(18));
+}
+const passingDoors=new WeakMap();
+function passiveDoors(){
+  if(!S?.doors||ADNDChargen.ancestry(CUR)!=='elf')return;
+  const near=new Set(),prev=passingDoors.get(CUR);
+  for(const door of S.doors){
+    if(!hiddenDoor(door))continue;
+    const [x,y]=doorMid(door);
+    if(Math.hypot(x-tok.x,y-tok.y)>sq5(2))continue;
+    near.add(door);
+    if(prev?.has(door)||d(6)!==1)continue;
+    found[secretKey(door)]=1;sj(foundKey(),found);buildSegs();
+    nar('Keen Detection · you notice a hidden door as you pass.');
+  }
+  passingDoors.set(CUR,near);
+}
 function doSearch(){
-  addMinutes(CUR,10);const elf=/elf/i.test(CUR.race||''),need=elf?2:1;let hit=null;
-  S.doors.forEach(d=>{if(!hiddenDoor(d))return;const [mx,my]=doorMid(d);if(Math.hypot(mx-tok.x,my-tok.y)>2.6)return;const r=1+Math.floor(Math.random()*6);
+  addMinutes(CUR,10);const keen=ADNDChargen.RACIAL_ABILITIES[ADNDChargen.ancestry(CUR)]?.secretDoors;let hit=null;
+  S.doors.forEach(d=>{if(!hiddenDoor(d))return;const [mx,my]=doorMid(d);if(Math.hypot(mx-tok.x,my-tok.y)>sq5(2))return;const need=keen?(d.concealed||d.secret==='concealed'?keen.concealed:keen.active):1,r=1+Math.floor(Math.random()*6);
     logl('Search for hidden doors: d6 <b>'+r+'</b>, need '+need+' or less.');if(r<=need){found[secretKey(d)]=1;sj(foundKey(),found);hit=d;}});
   const tr=window.ADNDDungeon?ADNDDungeon.search():'';
   if(hit){nar('Your fingers find a seam in the stonework — a hidden door!');buildSegs();}
@@ -2238,7 +2263,7 @@ function saveFoes(){
   sj(foesKey(CUR,SC),st);
 }
 // ── seeing ──
-function infraSq(){return /dwarf|elf|gnome|half-?orc|halfling/i.test(CUR.race||'')?12:0;}   // 60 ft
+function infraSq(){return ADNDChargen.RACIAL_VISION[ADNDChargen.ancestry(CUR)]?.infravision?sq5(12):0;}   // 60 ft
 function litAt(x,y){
   if(!S.dark&&ambient(getClock(CUR).min)>=.45)return true;
   return inLightSource(x,y);
@@ -2253,20 +2278,20 @@ function allyInfra(){return party().filter(m=>aHp(m)>0&&okPos(m)&&(INFRA_RE.test
 const allyVis=new Map();
 function allySees(x,y){
   for(const m of allyInfra()){
-    if(Math.hypot(x-m.x,y-m.y)>12)continue;
+    if(Math.hypot(x-m.x,y-m.y)>sq5(12))continue;
     const k=SC+'|'+LV+'|'+m.x.toFixed(2)+','+m.y.toFixed(2);let poly=allyVis.get(k);
-    if(!poly){if(allyVis.size>40)allyVis.clear();poly=visPoly(m.x,m.y,14);allyVis.set(k,poly);}
+    if(!poly){if(allyVis.size>40)allyVis.clear();poly=visPoly(m.x,m.y,sq5(12)+2);allyVis.set(k,poly);}
     if(poly.length>2&&pip(x,y,poly))return true;
   }
   return false;
 }
 // What infravision shows of the ground: the character's own (not inside any light, PG 1.5.4.2) and each companion's.
-function allyPoly(m){const k=SC+'|'+LV+'|'+m.x.toFixed(2)+','+m.y.toFixed(2);let poly=allyVis.get(k);if(!poly){if(allyVis.size>40)allyVis.clear();poly=visPoly(m.x,m.y,14);allyVis.set(k,poly);}return poly;}
+function allyPoly(m){const k=SC+'|'+LV+'|'+m.x.toFixed(2)+','+m.y.toFixed(2);let poly=allyVis.get(k);if(!poly){if(allyVis.size>40)allyVis.clear();poly=visPoly(m.x,m.y,sq5(12)+2);allyVis.set(k,poly);}return poly;}
 function infraViews(){
   const out=[];if(!CUR||!visCache)return out;
   if(!S.dark&&ambient(getClock(CUR).min)>=.45)return out;
   const r=pcSightSq();if(r>0)out.push({x:V().x,y:V().y,r,poly:visCache});
-  allyInfra().forEach(m=>out.push({x:m.x,y:m.y,r:12,poly:allyPoly(m)}));
+  allyInfra().forEach(m=>out.push({x:m.x,y:m.y,r:sq5(12),poly:allyPoly(m)}));
   return out;
 }
 function noticedBy(){
@@ -2414,6 +2439,7 @@ function pcToHit(f,w){
   if((!w.ranged||w.hurl)&&sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
   if(w.magic){mod+=w.magic;parts.push([w.magic,'magic']);}
   if(w.spec){mod+=SPEC_HIT[w.spec];parts.push([SPEC_HIT[w.spec],w.spec>1?'doubly specialised':'specialised']);}
+  const racial=ADNDChargen.ancestryHit(CUR,w,f);if(racial){mod+=racial;parts.push([racial,'ancestry']);}
   {const np=nonProf(CUR,w);if(np){mod+=np;parts.push([np,'not proficient']);}}
   if(CUR&&fxOn(ME0,'bless')){mod+=1;parts.push([1,'bless']);}
   {const pm=prayMod(ME0);if(pm){mod+=pm;parts.push([pm,'prayer']);}}
@@ -2557,8 +2583,9 @@ function startCombat(g,pick){
   else if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
-  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,foeBase=rf<=2?rf:0,pcS=pcBase?Math.max(0,pcBase-dx):0;   // a Dexterity penalty only lengthens surprise the side already has (GM ruling)
+  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,lightfoot=lightfootSurprise(),foeBase=rf<=(lightfoot?4:2)?rf:0,pcS=pcBase?Math.max(0,pcBase-dx):0;   // a Dexterity penalty only lengthens surprise the side already has (GM ruling)
   if(warned&&rp<=sf)sys(famIs('brownie')?'Your brownie keeps you from being surprised.':'Your '+CUR.familiar.kind+' heard them coming: you are not surprised.');
+  if(lightfoot)sys('Lightfooted · surprise on 1–4.');
   CB.sur={pc:pcS,foe:foeBase,base:pcBase};
   sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
     (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':dx<0?', '+(-dx)+' more for your Dexterity':'')+'. ':'')+
@@ -2984,7 +3011,7 @@ function shotAt(f,w,o){
   if(t.gid!=null){const r=strikeOnce(t,w,o);if(t.gid!==f.gid)moraleCheck(t.gid);return r;}
   if(!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
-  const mod=dx+(w.hurl?sp.hitAdjustment||0:0)+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),need=matrixNeed(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
+  const mod=ADNDChargen.ancestryHit(CUR,w,t.ch||t)+dx+(w.hurl?sp.hitAdjustment||0:0)+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),need=matrixNeed(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
   if(r+mod>=need){const n=Math.max(1,ADNDMonsters.rollDice(w.dmg)+(w.hurl?sp.damageAdjustment:0)+w.magic);setAHp(t,h-n);
     line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' hits '+allyName(t)+': <b>'+n+'</b> damage. ('+h+' → '+aHp(t)+') <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+need+'</span>');if(aHp(t)<=0)allyDown(t);}
   else line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' flies past '+allyName(t)+'. <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+need+'</span>');
@@ -3347,13 +3374,13 @@ function foeAttack(f,o){
     let ac=shieldAC(ME0,pcAC({charging:o.pcCharging,rear:rr}),'melee',{rear:rr,noDex:o.pcCharging}),head=false;const pf=pfeMod(ME0,f);
     if(unhelmed()&&ac<10&&d(6)===1){head=true;ac=10;}                          // 1.6.3.5: no helmet, 1 in 6 lands on the head
     const parry=CB.parry?Math.max(0,strProf().hitAdjustment):0,bonus=(o.charge?2:0)+(o.flee?4:0)+(rr?2:0);
-    const cr=cramped(f),pm=prayMod(f),need=matrixNeed(monThac0(f.M),ac),r=d(20),tot=r+bonus-parry-pf-cr+pm-iv,h=curHp();
-    const roll='d20 '+r+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − '+cr+(blindMod(f)?' blinded':' cramped'):'')+(pm?' − 1 prayer':'')+(iv?' − 4 invisible':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
+    const cr=cramped(f),pm=prayMod(f),need=matrixNeed(monThac0(f.M),ac),r=d(20),giant=ADNDChargen.giantPenalty(CUR,f),tot=r+bonus-parry-pf-cr+pm-iv-giant,h=curHp();
+    const roll='d20 '+r+(giant?' − 4 Giant Slayers':'')+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − '+cr+(blindMod(f)?' blinded':' cramped'):'')+(pm?' − 1 prayer':'')+(iv?' − 4 invisible':'')+', needs '+need+(head?' (no helmet: head, AC 10)':'');
     if(mirrorHit(f,ME0,tot>=need,roll))return;
     if(tot>=need){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2+pm);setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
-      if(a.poison==='death'){const sv=+CUR.savePPD||16,rg=window.ringSave?ringSave(CUR):0,sr=d(20)+iv+prayMod(ME0)+rg,fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+(fb?' + 2 familiar':'')+(rg?' (ring +'+rg+')':'')+', needs '+sv+'.');if(sr+pf+fb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(a.poison==='death'){const sb=ADNDChargen.stalwartBonus(CUR),sv=+CUR.savePPD||16,rg=window.ringSave?ringSave(CUR):0,sr=d(20)+iv+prayMod(ME0)+rg,fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(sb?' + '+sb+' Stalwart':'')+(pf?' + 2':'')+(fb?' + 2 familiar':'')+(rg?' (ring +'+rg+')':'')+', needs '+sv+'.');if(sr+pf+fb+sb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>'+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });
 }
@@ -3372,12 +3399,12 @@ function foeShot(f,t){
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
       line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.'));moraleCheck(pick.gid);}
     else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.');return;}
-  const iv=pick.gid!=null?0:invisMod(pick),rr=!iv&&behind(f,pick),bk=(rr?' (from behind)':'')+(iv?' (invisible, −4)':'');
-  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,rr?aRearAC(a):aAC(a),kind,{rear:rr}))+far+pfeMod(a,f)-(rr?2:0)+iv,r=d(20),h=aHp(a);
+  const giant=ADNDChargen.giantPenalty(pick===ME0?CUR:pick.ch||pick,f),iv=pick.gid!=null?0:invisMod(pick),rr=!iv&&behind(f,pick),bk=(giant?' (Giant Slayers −4)':'')+(rr?' (from behind)':'')+(iv?' (invisible, −4)':'');
+  if(pick!==ME0){const a=pick,need=matrixNeed(monThac0(f.M),shieldAC(a,rr?aRearAC(a):aAC(a),kind,{rear:rr}))+far+pfeMod(a,f)-(rr?2:0)+iv+giant,r=d(20),h=aHp(a);
     if(mirrorHit(f,a,r>=need,'d20 '+r+', needs '+need))return;
     if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setAHp(a,h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+bk+'</span>');if(aHp(a)<=0)allyDown(a);saveRet();}
     else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at '+allyName(a)+planNote()+': miss. <span class="sys">d20 '+r+', needs '+need+bk+'</span>');return;}
-  const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC({rear:rr}),kind,{rear:rr}))+far+pfeMod(ME0,f)-(rr?2:0)+iv,r=d(20),h=curHp();
+  const need=matrixNeed(monThac0(f.M),shieldAC(ME0,pcAC({rear:rr}),kind,{rear:rr}))+far+pfeMod(ME0,f)-(rr?2:0)+iv+giant,r=d(20),h=curHp();
   if(mirrorHit(f,ME0,r>=need,'d20 '+r+', needs '+need))return;
   if(r>=need){const n=Math.max(1,ADNDMonsters.rollDice(R.dmg));setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow at <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage. ('+h+' → '+(h-n)+') <span class="sys">d20 '+r+', needs '+need+bk+'</span>');}
   else line('<b class="foe">'+ESC(f.name)+'</b> looses an arrow'+(mates.length?' into the melee':' at <b>'+ESC(firstName())+'</b>'+planNote())+': miss. <span class="sys">d20 '+r+', needs '+need+bk+'</span>');
@@ -3810,7 +3837,7 @@ function renderInit(){
 }
 function renderHenchTarget(f,el){
   const h=HT(),a=h.a,st=aStat(a),w=st.ranged||st.melee,reach=canReach(a,f),dd=dist(a,f),mode=CB.phase==='hench'?henchMode(a,f):null;
-  const mod=(st.ranged?st.missAdj:st.hitAdj)+(w.magic||0),need=matrixNeed(st.thac0,foeAC(f));
+  const mod=(st.ranged?st.missAdj:st.hitAdj)+(w.magic||0)+SPEC_HIT[w.spec||0]+nonProf(a.ch,w)+ADNDChargen.ancestryHit(a.ch||a,w,f),need=matrixNeed(st.thac0,foeAC(f));
   let how;
   if(st.ranged)how=h.moved?'<b class="foe">moved — no shot this round</b>':!inRange(st.ranged.range,a,f)?'<b class="foe">out of range</b>':!canFire(a)?'<b class="foe">winding the crossbow</b>':aAmmo(a)+' '+(AMMO_WORD[st.ranged.ammo]||'shots');
   else if(reach)how=mode==='blocked'?'<b class="foe">it closed with them — strike next round</b>':'in reach';
@@ -3863,7 +3890,7 @@ function swapBar(on){
 function commitInfo(){
   const w=actorNow();if(!CB||!w||!(CB.phase==='pc'||CB.phase==='hench')||CB.heroicOnly)return null;
   const you=w===ME0,f=CB.target&&fighting(CB.target)?CB.target:null;if(!f)return {label:'Attack',sub:'mark a foe first',off:true};
-  let need=0;try{if(you){const th=pcToHit(f,curWeapon());need=th.need-th.mod;}else{const st=aStat(w),wp=st.ranged||st.melee;need=matrixNeed(st.thac0,foeAC(f))-((st.ranged?st.missAdj:st.hitAdj)+(wp.magic||0)+SPEC_HIT[wp.spec||0]+nonProf(w.ch,wp));}}catch(e){}
+  let need=0;try{if(you){const th=pcToHit(f,curWeapon());need=th.need-th.mod;}else{const st=aStat(w),wp=st.ranged||st.melee;need=matrixNeed(st.thac0,foeAC(f))-((st.ranged?st.missAdj:st.hitAdj)+(wp.magic||0)+SPEC_HIT[wp.spec||0]+nonProf(w.ch,wp)+ADNDChargen.ancestryHit(w.ch||w,wp,f));}}catch(e){}
   const nd=n=>'needs '+Math.max(1,n),wp=you?curWeapon():null,st=you?null:aStat(w);
   if(you?wp.ranged:!!st.ranged)return {label:'Shoot '+f.name,sub:nd(need)};
   if(you&&wp.hurledOnly)return {label:'Throw at '+f.name,sub:nd(need)};
@@ -4147,13 +4174,13 @@ function foeHitAlly(f,a,o){
   (x2>1?f.M.attacks.slice(0,1):f.M.attacks).forEach(at=>{
     if(!CB||aHp(a)<=0||f.fled)return;const st=aStat(a),bonus=(o.charge?2:0)+(o.flee?4:0)+(rr?2:0),parry=CB.aparry&&CB.aparry.has(a)?Math.max(0,st.hitAdj):0,pf=pfeMod(a,f);
     let ac=rr?aRearAC(a,st):aAC(a,st);if(o.aCharging&&!rr){const da=a.ch?+(a.ch.acDexAdj||0):0;ac=da<0?ac-da:ac+1;}   // a charger loses Dexterity to AC (or −1 AC)
-    const need=matrixNeed(monThac0(f.M),shieldAC(a,ac,'melee',{rear:rr,noDex:o.aCharging})),r=d(20),cr=cramped(f),pm=prayMod(f),tot=r+bonus-parry-pf-cr+pm-iv,h=aHp(a);
-    const roll='d20 '+r+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+(pm?' − 1 prayer':'')+(iv?' − 4 invisible':'')+', needs '+need;
+    const need=matrixNeed(monThac0(f.M),shieldAC(a,ac,'melee',{rear:rr,noDex:o.aCharging})),r=d(20),cr=cramped(f),pm=prayMod(f),giant=ADNDChargen.giantPenalty(a.ch||a,f),tot=r+bonus-parry-pf-cr+pm-iv-giant,h=aHp(a);
+    const roll='d20 '+r+(giant?' − 4 Giant Slayers':'')+(o.charge?' + 2 charge':'')+(o.flee?' + 4 fleeing':'')+(rr?' + 2 from behind':'')+(parry?' − '+parry+' parry':'')+(pf?' − 2 protection':'')+(cr?' − 2 cramped':'')+(pm?' − 1 prayer':'')+(iv?' − 4 invisible':'')+', needs '+need;
     if(mirrorHit(f,a,tot>=need,roll))return;
     if(tot>=need){const b=ADNDMonsters.rollDice(at.dmg),n=Math.max(1,b*x2+pm);setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
-      if(at.poison==='death'){const sr=d(20)+iv+prayMod(a)+(a.ch&&window.ringSave?ringSave(a.ch):0);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(at.poison==='death'){const sb=ADNDChargen.stalwartBonus(a.ch||a),sr=d(20)+iv+prayMod(a)+(a.ch&&window.ringSave?ringSave(a.ch):0);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(sb?' + '+sb+' Stalwart':'')+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf+sb<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
       if(aHp(a)<=0)allyDown(a);
     }else aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites at':'attacks')+' '+allyName(a)+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });saveRet();
@@ -4175,6 +4202,7 @@ function allyStrike1(a,f,o){
   const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
   if((!o.ranged||o.hurl)&&st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
   if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
+  const racial=ADNDChargen.ancestryHit(a.ch||a,w,f);if(racial){mod+=racial;mods.push([racial,'ancestry']);}
   const np=nonProf(a.ch,w);if(np){mod+=np;mods.push([np,'not proficient']);}
   if(w.spec){mod+=SPEC_HIT[w.spec];mods.push([SPEC_HIT[w.spec],'specialised']);}
   if(o.charge){mod+=2;mods.push([2,'charge']);}
@@ -6006,6 +6034,13 @@ function webRound(){CB.foes.forEach(f=>{const s=fighting(f)&&stuck(f);if(!s||s.k
   const r=d(100);sys('Suffocating in the web: d100 '+r+', '+(5*t)+'% or less.');if(r<=5*t)slay(f,'The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">suffocates in the web</b>.');});}
 function blindMod(f){const b=fRec(f,'blind');return b&&CB&&CB.round<=b.to?4:0;}
 function foeTag(f){const s=stuck(f),h=helpless(f);return h?FOE_FX[h.k][2]:isTurned(f)?'turned':f.prone?'down':s?s.k:blindMod(f)?'blind':'';}
+function resistEnchantment(t,spell){
+  const chance=ADNDChargen.RACIAL_ABILITIES[ADNDChargen.ancestry(t.M||t.ch||t)]?.sleepCharmResist;
+  if(!chance)return false;
+  const roll=d(100);
+  sys(ESC(t.name||'Target')+' · '+spell+' resistance d100 '+roll+' vs '+chance+'% · '+(roll<=chance?'resisted':'failed'));
+  return roll<=chance;
+}
 function foeSave(f,mod,what){const pm=prayMod(f);if(pm)sys('(Prayer: −1.)');mod=(mod||0)+pm;const need=monSave(f),r=d(20);sys(cap(f.name.toLowerCase())+' saves vs '+(what||'spells')+': d20 <b>'+r+'</b>'+(mod?(mod>0?' + '+mod:' − '+(-mod)):'')+', needs '+need+'.');return r+(mod||0)>=need;}
 function holdable(f){return !!(f&&f.M&&f.M.person&&!f.M.undead&&f.M.size!=='L');}
 // stinking cloud (PG p. 213): every foe in the cloud that is not already retching saves; a failure is 1d4+1 rounds unable to act,
@@ -6022,9 +6057,9 @@ function cloudRound(z,first){
 // everything he carries to an item saving throw (1.6.4).
 const agil=dx=>{dx=+dx||10;return dx<=3?-4:dx<=6?dx-7:dx<=14?0:dx>=18?4:dx-14;};
 function blastParty(t,dmg,kind,how){
-  const me=t===ME0,c=me?CUR:t.ch||null,rf=kind==='fire'&&!!fxOn(t,'rfire'),need=me?(+CUR.saveSpell||15):(c?+(c.saveSpell||16):16),ag=agil(c?c.dex:10),pm=prayMod(t),iv=invisMod(t),rg=c&&window.ringSave?ringSave(c):0,r=d(20),ok=r+ag+(rf?3:0)+pm+iv+rg>=need;
+  const me=t===ME0,c=me?CUR:t.ch||null,rf=kind==='fire'&&!!fxOn(t,'rfire'),need=me?(+CUR.saveSpell||15):(c?+(c.saveSpell||16):16),ag=agil(c?c.dex:10),pm=prayMod(t),iv=invisMod(t),rg=c&&window.ringSave?ringSave(c):0,sb=ADNDChargen.stalwartBonus(c||t),r=d(20),ok=r+sb+ag+(rf?3:0)+pm+iv+rg>=need;
   let n=ok?Math.floor(dmg/2):dmg;if(rf)n=Math.floor(n/2);
-  sys((me?'You save':ESC(aFirst(t))+' saves')+' vs spells: d20 <b>'+r+'</b>'+(ag?(ag>0?' + '+ag:' − '+(-ag))+' Dexterity':'')+(rf?' + 3 resist fire':'')+(pm?' + 1 prayer':'')+(iv?' + 4 invisible':'')+(rg?' + '+rg+' ring':'')+', needs '+need+'.');
+  sys((me?'You save':ESC(aFirst(t))+' saves')+' vs spells: d20 <b>'+r+'</b>'+(sb?' + '+sb+' Stalwart':'')+(ag?(ag>0?' + '+ag:' − '+(-ag))+' Dexterity':'')+(rf?' + 3 resist fire':'')+(pm?' + 1 prayer':'')+(iv?' + 4 invisible':'')+(rg?' + '+rg+' ring':'')+', needs '+need+'.');
   const was=me?curHp():aHp(t);if(me)setHp(was-n);else setAHp(t,was-n);const now=me?curHp():aHp(t);
   line(how+' catches '+(me?'<b>'+ESC(firstName())+'</b>':allyName(t))+': <b class="foe">'+(was-now)+'</b> damage'+(ok?', saved for half':'')+(rf?', resisting fire':'')+'. ('+was+' → '+now+')');
   if(!ok&&me&&typeof itemSaves==='function'){const lost=itemSaves(CUR,kind==='fire'?'magicfire':'lightning',1);if(lost.length)line(itemSaveText(lost,kind==='fire'?'Burned up in the blast':'Destroyed by the bolt'));}
@@ -6155,6 +6190,7 @@ function resolveSpell(P){
     const hit=[],bands=[];cand.forEach(o=>{const b=SPB.sleepBand(o.hd).key;let g=bands.find(x=>x.key===b);if(!g)bands.push(g={key:b,L:[]});g.L.push(o);});
     bands.forEach(g=>{const cap=SPB.sleepCreatureCapacity(g.L[0].hd);hit.push(...g.L.slice(0,cap.count));
       sys('Sleep: '+cap.band.label+' — '+(cap.rolls.length?'rolled '+cap.rolls.join('+')+' → ':'')+cap.count+' creature'+(cap.count===1?'':'s')+'.');});
+    for(let i=hit.length-1;i>=0;i--)if(resistEnchantment(hit[i].f,'Sleep'))hit.splice(i,1);
     hit.forEach(o=>{fAdd(o.f,'sleep',{to:CB.round+5*L,src:spSrc(w,I),lvl:I.L});o.f.routing=false;});
     line(hit.length?hit.map(o=>'the <b class="foe">'+ESC(o.f.name.toLowerCase())+'</b>').join(', ')+' '+(hit.length>1?'drop':'drops')+' into a magical sleep.':'<b>Sleep</b> touches nothing that it can overcome.');return;}
   if(k==='hold person'){
@@ -6245,6 +6281,7 @@ function resolveSpell(P){
     if(!hit.length){line('The flames lick at empty air.');return;}const webbed=hit.some(f=>fRec(f,'webbed'));hit.forEach(f=>dmgFoe(f,L,wTag(w)+'’s burning hands'));if(webbed)burnWeb();hit.forEach(f=>moraleCheck(f.gid));return;}
   if(k==='charm person'){if(!fighting(t)){line('The spell finds no one.');return;}
     if(!t.M.person||t.M.undead){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> is not a person — the charm has no hold on it.');return;}
+    if(resistEnchantment(t,'Charm'))return;
     const need=monSave(t),r=d(20);sys('Save vs spells: d20 <b>'+r+'</b>, needs '+need+'.');
     if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> shakes off the charm.');return;}
     t.surrendered=true;t.charmed=true;t.routing=false;fDrop(t,e=>HELPLESS[e.k]);line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> lowers its weapon and looks on '+ESC(firstName())+' as a friend — <b class="hit">charmed</b>.');moraleCheck(t.gid);return;}
@@ -7170,10 +7207,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195402"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=195402"></script>
+<script src="adnd-charwin.js?v=195500"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
-<script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=195402"></script>
+<script src="adnd-traps.js?v=195500"></script>
+<script src="adnd-sheet-runtime.js?v=195500"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>

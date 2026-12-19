@@ -4900,7 +4900,7 @@ async def details_compact(p):
         assert await pg.locator('.adv-slots tbody tr').count()==1
         assert await pg.locator('.adv-profs span').count()==4
         await pg.locator('.adv-class summary').first.click()
-        assert 'Racial limit' in await pg.locator('.adv-info').first.inner_text()
+        assert 'Racial limit' in await pg.locator('.adv-class .adv-info').first.inner_text()
         await pg.locator('.adv').evaluate("el=>el.style.width='300px'")
         assert await pg.locator('.adv').evaluate("el=>el.scrollWidth<=el.clientWidth&&[...el.querySelectorAll('.adv-grid')].every(x=>x.scrollWidth<=x.clientWidth)")
         await pg.click('.adv-log summary')
@@ -5013,5 +5013,49 @@ async def multiclass_hp_minimum(p):
           }finally{Math.random=random}
         }""")
         assert result[:3]==[8,11,1] and 'd6 1' in result[3],result
+        return errs
+    finally:await b.close()
+
+@scenario
+async def ancestry_modifiers(p):
+    b,pg,errs=await fresh(p,dict(SW,name='Val'))
+    try:
+        await pg.evaluate("()=>{CUR.race='elf';charWin('level')}")
+        await pg.click('summary:has-text("Racial abilities")')
+        assert 'Fey Deftness' in await pg.inner_text('[data-ancestry]')
+        await pg.click('[data-cwtab=sheet]')
+        assert '+1 ancestry' in await pg.inner_text('#win')
+        result=await pg.evaluate("""()=>{
+          const G=ADNDChargen,hit=(race,name,foe)=>G.ancestryHit({race},{name},{M:{name:foe}});
+          const values=[hit('elf','Frost Brand Sword, Long'),hit('elf','Composite Short Bow'),hit('elf','Heavy Crossbow'),
+            hit('Half Elf','Long Sword'),hit('halfling','Sling'),hit('halfling','Long Bow'),hit('halfling','Dart'),
+            hit('gnome','','Kobold'),hit('gnome','','Hobgoblin'),hit('Dwarf','','Half-Orc'),hit('dwarf','','Orc #2'),
+            G.giantPenalty({race:'gnome'},{M:{name:'Giant frog'}}),G.giantPenalty({race:'dwarf'},{M:{name:'Giant, Hill'}})];
+          const saves=[3,4,6,7,10,11,13,14,17,18,19].map(con=>G.stalwartBonus({race:'gnome',con}));
+          closeWin();return [values,saves];
+        }""")
+        assert result==[[1,1,0,0,3,3,0,1,0,1,1,0,4],[0,1,1,2,2,3,3,4,4,5,5]],result
+        vision=await pg.evaluate("""()=>{
+          const armour=CUR.armorWorn;
+          try{
+            CUR.armorWorn='Leather Armour';const light=lightfootSurprise(),feet=infraSq()*ftSq();
+            CUR.armorWorn='Chain Mail';const heavy=lightfootSurprise();
+            CUR.race='human';return [light,heavy,Math.round(feet),infraSq()];
+          }finally{CUR.armorWorn=armour;CUR.race='elf'}
+        }""")
+        assert vision==[True,False,60,0],vision
+        await scene(pg,{'pc':6,'w':0})
+        await pg.evaluate(HENCH,{'lvl':3})
+        r=await pg.evaluate("""()=>{
+          const human=()=>pcToHit(F0,curWeapon());
+          CUR.race='human';const base=human().mod;CUR.race='elf';const delta=human().mod-base;
+          HN.ch.race='elf';FEED.log=[];allyStrike1(HN,F0,{});
+          CUR.race='dwarf';CUR.con=18;F0.M={...F0.M,name:'Hill giant'};
+          foeAttack(F0,{});blastParty(ME0,4,'fire','Flame');
+          const old=Math.random;let resistance;
+          try{Math.random=()=>0.49;resistance=['elf','half-elf','human'].map(race=>resistEnchantment({race},'Sleep'))}finally{Math.random=old}
+          return [delta,FEED.log.join(' '),resistance];
+        }""")
+        assert r[0]==1 and 'ancestry' in r[1] and 'Giant Slayers' in r[1] and '5 Stalwart' in r[1] and r[2]==[True,False,False],r
         return errs
     finally:await b.close()

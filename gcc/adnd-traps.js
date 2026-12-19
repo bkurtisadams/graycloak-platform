@@ -108,12 +108,11 @@
   const FIELD = { PPD: 'savePPD', PP: 'savePP', RSW: 'saveRSW', BW: 'saveBW', Spell: 'saveSpell' };
   const NAME = { PPD: 'poison', PP: 'petrification', RSW: 'wands', BW: 'breath', Spell: 'spells' };
   function stalwart(kind) {
-    if (!/dwarf|gnome|halfling/i.test(CUR.race || '') || !/PPD|RSW|Spell/.test(kind)) return 0;
-    const c = +CUR.con || 10; return c >= 18 ? 5 : c >= 14 ? 4 : c >= 11 ? 3 : c >= 7 ? 2 : c >= 4 ? 1 : 0;
+    return ['PPD','RSW','Spell'].includes(kind) ? ADNDChargen.stalwartBonus(CUR) : 0;
   }
   function save(kind) {
     const need = +CUR[FIELD[kind]] || 16, b = stalwart(kind), r = d(20), ok = r + b >= need;
-    sys('Save vs ' + NAME[kind] + ': d20 <b>' + r + '</b>' + (b ? ' + ' + b : '') + ', needs ' + need + ' — ' + (ok ? 'made.' : 'failed.'));
+    sys('Save vs ' + NAME[kind] + ': d20 <b>' + r + '</b>' + (b ? ' + ' + b + ' Stalwart' : '') + ', needs ' + need + ' — ' + (ok ? 'made.' : 'failed.'));
     return ok;
   }
   // ── harm ──

@@ -15,7 +15,7 @@ const RACIAL_VISION = {
   elf:       { infravision: 6 },    // 60'
   gnome:     { infravision: 6 },    // 60'
   'half-elf':{ infravision: 6 },    // 60' (normal infravision per PHB)
-  halfling:  { infravision: 0 },    // no infravision per PHB (except Stout)
+  halfling:  { infravision: 6 },    // OSRIC PG 1.2.5
   'half-orc':{ infravision: 6 },    // 60'
 };
 
@@ -31,9 +31,9 @@ const RACIAL_ABILITIES = {
   human: {},
   dwarf: {
     // +1 to hit vs orcs, half-orcs, goblins, hobgoblins
-    monsterBonus: { orc: 1, goblin: 1, hobgoblin: 1 },
+    monsterBonus: { half_orc: 1, orc: 1, goblin: 1, hobgoblin: 1 },
     // Ogres, trolls, ogre magi, giants, titans: -4 AC bonus (they have trouble hitting small targets)
-    defenseBonus: { ogre: 4, ogre_mage: 4, troll: 4, hill_giant: 4, stone_giant: 4,
+    defenseBonus: { giant: 4, ogre: 4, ogre_mage: 4, troll: 4, hill_giant: 4, stone_giant: 4,
                     frost_giant: 4, fire_giant: 4, cloud_giant: 4, storm_giant: 4, titan: 4 },
     // Save bonus: +1 per 3.5 CON vs magic wands, staves, rods, spells, poison
     saveConBonus: true,
@@ -42,7 +42,7 @@ const RACIAL_ABILITIES = {
   },
   elf: {
     // +1 to hit with swords (short, long) and bows (not crossbow)
-    weaponBonus: { short_sword: 1, long_sword: 1, short_bow: 1, long_bow: 1 },
+    weaponBonus: { short_sword: 1, long_sword: 1, short_bow: 1, long_bow: 1, comp_long_bow: 1, comp_short_bow: 1 },
     // 90% resistance to sleep and charm
     sleepCharmResist: 90,
     // When alone (or 90'+ ahead) and not in metal armor: surprise on 1-4
@@ -56,7 +56,7 @@ const RACIAL_ABILITIES = {
     // +1 to hit vs kobolds and goblins
     monsterBonus: { kobold: 1, goblin: 1 },
     // Same giant-class defense as dwarf
-    defenseBonus: { ogre: 4, ogre_mage: 4, troll: 4, hill_giant: 4, stone_giant: 4,
+    defenseBonus: { giant: 4, ogre: 4, ogre_mage: 4, troll: 4, hill_giant: 4, stone_giant: 4,
                     frost_giant: 4, fire_giant: 4, cloud_giant: 4, storm_giant: 4, titan: 4 },
     saveConBonus: true,
     // Detect: underground direction, slope, unsafe walls/ceilings, depth, nearby water (various on d6)
@@ -66,13 +66,13 @@ const RACIAL_ABILITIES = {
   'half-elf': {
     // 30% resistance to sleep and charm
     sleepCharmResist: 30,
-    // Secret doors: 1 in 6 passive (same as elf), 2 in 6 active
-    secretDoors: { passive: 1, active: 2, concealed: 3 },
+    // Secret doors: active searches only
+    secretDoors: { passive: 0, active: 2, concealed: 3 },
     bonusLanguages: ['elvish', 'gnome', 'halfling', 'goblin', 'hobgoblin', 'orcish', 'gnoll'],
   },
   halfling: {
-    // +1 to hit with slings
-    weaponBonus: { sling: 1 },
+    // OSRIC Marksmanship
+    weaponBonus: { sling: 3, short_bow: 3, long_bow: 3, comp_long_bow: 3, comp_short_bow: 3 },
     // Save bonus: same as dwarf (per 3.5 CON)
     saveConBonus: true,
     // When alone and not in metal armor: surprise on 1-4 (same as elf)
@@ -993,7 +993,53 @@ function rollMulticlassHp(classes, con) {
   return classHpGain(total, classes.length || 1);
 }
 
+// OSRIC 3.0 PG 1.2. Apply at roll time, never write these modifiers into base stats.
+function ancestry(c){
+  const key=String(c?.race||'').toLowerCase().trim().replace(/[ _]+/g,'-').replace(/^half-?(elf|orc)$/,'half-$1');
+  return Object.hasOwn(RACIAL_ABILITIES,key)?key:'';
+}
+function stalwartBonus(c){
+  if(!RACIAL_ABILITIES[ancestry(c)]?.saveConBonus)return 0;
+  const n=+c.con;
+  return n>=18?5:n>=14?4:n>=11?3:n>=7?2:n>=4?1:0;
+}
+function foeSpecies(f){
+  const m=f?.M||f;
+  const name=String(m?.race||m?.species||m?.name||'').toLowerCase().replace(/\s*#\d+$/,'').trim().replace(/[, _-]+/g,'_');
+  return name.replace(/^giant_(hill|stone|frost|fire|cloud|storm)$/,'$1_giant').replace(/^ogre_magi$/,'ogre_mage');
+}
+function ancestryHit(c,w,f){
+  const traits=RACIAL_ABILITIES[ancestry(c)];
+  if(!traits)return 0;
+  if(traits.monsterBonus&&f)return traits.monsterBonus[foeSpecies(f)]||0;
+  if(!traits.weaponBonus||!w?.name)return 0;
+  const id=window.ADNDEquipment?.findWeapon(w.name)?.id;
+  return traits.weaponBonus[id]||0;
+}
+function giantPenalty(c,f){
+  const table=RACIAL_ABILITIES[ancestry(c)]?.defenseBonus;
+  if(!table||f?.M?.giant===false)return 0;
+  return f?.M?.giant===true?4:table[foeSpecies(f)]||0;
+}
+function ancestryNotes(c){
+  const race=ancestry(c),traits=RACIAL_ABILITIES[race],notes=[];
+  if(!traits)return notes;
+  if(RACIAL_VISION[race].infravision)notes.push(['Infravision','60 ft in darkness']);
+  if(race==='elf')notes.push(['Fey Deftness','+1 to hit with pulled bows, short swords and long swords']);
+  if(race==='halfling')notes.push(['Marksmanship','+3 to hit with pulled bows and slings']);
+  if(traits.monsterBonus)notes.push(race==='dwarf'?['Grudge Bearers','+1 to hit goblins, hobgoblins, orcs and half-orcs']:['Ancestral Foes','+1 to hit goblins and kobolds']);
+  if(traits.defenseBonus)notes.push(['Giant Slayers','Giants, titans, trolls and ogres take −4 to hit you']);
+  if(traits.saveConBonus)notes.push(['Stalwart','+'+stalwartBonus(c)+' on saves against poison, aimed magic items and spells']);
+  if(traits.secretDoors)notes.push(['Keen Detection',(race==='elf'?'Passing by 1 in 6. ':'')+'Searching 2 in 6 for secret doors, 3 in 6 for concealed doors']);
+  if(traits.surprise)notes.push(['Lightfooted','Surprise on 1–4 in 6 in light or no armour, 90 ft from companions without Lightfooted. Opening a door reduces this to 1–2.']);
+  if(traits.sleepCharmResist)notes.push(['Sleep and charm',traits.sleepCharmResist+'% resistance to magic before saves']);
+  if(race==='gnome'||race==='dwarf')notes.push(['Stone-kenning',race==='gnome'?'Slopes 80%, unsafe stone 70%, depth 60%, north 50% · GM check':'Slopes or new work 75%, shifting walls 65%, stone traps or depth 50% · GM check']);
+  if(race==='human')notes.push(['Advancement','No racial level limit']);
+  return notes;
+}
+
 const ADNDChargen = {
+  ancestry, ancestryHit, giantPenalty, stalwartBonus, ancestryNotes,
   classHpGain,
   RACIAL_ADJ, RACIAL_LIMITS, CLASS_MINS, RACE_CLASSES, RACIAL_VISION, RACIAL_ABILITIES,
   BASE_MOVE, baseMoveInches, ABILITY_MODES, rollAbilityMode, racialShortfalls, checkAncestry, checkBuild, missingClassMins,

@@ -3708,7 +3708,9 @@ function levelBody(c) {
   const casters = casterClasses(c).filter((x) => x.slots.some(Boolean));
   const max = Math.max(0, ...casters.map((x) => x.slots.reduce((last, n, i) => n ? i + 1 : last, 0)));
   const slots = casters.map((x) => `<tr><th scope="row">${ESC(CLS_LABEL[x.cls] || x.cls)}</th>${Array.from({ length: max }, (_, i) => "<td>" + (+x.slots[i] || "\u2014") + "</td>").join("")}</tr>`).join("");
+  const ancestry = ADNDChargen.ancestryNotes(c);
   return `<div class="adv">
+    ${ancestry.length ? `<details class="adv-block"><summary class="adv-band">Racial abilities \xB7 ${ESC(cap(c.race))}</summary><div class="adv-info" data-ancestry style="grid-template-columns:minmax(80px,1fr) 3fr">${ancestry.map(([name, value]) => "<b>" + ESC(name) + "</b><span>" + ESC(value) + "</span>").join("")}</div></details>` : ""}
     <div class="adv-block"><div class="adv-band">Experience by class${gm ? '<button id="lv-edit">Edit XP &amp; HP \xB7 GM</button>' : ""}</div>
     <div class="adv-grid adv-labels"><span>Class</span><span>Level</span><span>Earned / Next</span><span>Training</span></div>${cls}${train}</div>
     <details class="adv-block" open><summary class="adv-band">Combat</summary>
@@ -4522,12 +4524,12 @@ function sheetBody(c, H = null) {
   const wi = m ? hWieldIdx(m) : wieldIdx(), wl = m ? hWeapons(m) : weaponList(), td = 'style="border-top:1px solid var(--brd3)"';
   const plus = (d2, n) => d2.replace(/^1d/, "d") + (n ? sgn0(n).replace("\u2212", "\u2212") : "");
   const wrows = wl.map((w, i) => {
-    const W = m ? hWeapon(m, i) : curWeapon(i), D = weaponDef(w) || {}, np = nonProf(c, w), sx = specOf(c, w);
-    const mod = (W.ranged ? dxm : sp.hitAdjustment) + (W.magic || 0) + np + SPEC_HIT[sx], dm = (W.ranged && !W.hurledOnly ? 0 : sp.damageAdjustment) + (W.magic || 0) + SPEC_DMG[sx];
+    const W = m ? hWeapon(m, i) : curWeapon(i), D = weaponDef(w) || {}, np = nonProf(c, w), sx = specOf(c, w), racial = ADNDChargen.ancestryHit(c, w);
+    const mod = (W.ranged ? dxm : sp.hitAdjustment) + (W.magic || 0) + np + racial + SPEC_HIT[sx], dm = (W.ranged && !W.hurledOnly ? 0 : sp.damageAdjustment) + (W.magic || 0) + SPEC_DMG[sx];
     const ammo = m ? (c.items || []).filter((r) => AMMO_RE[W.ammo]?.test(r.name || "")).reduce((n, r) => n + (+r.qty || 0), 0) : W.ammo ? ammoCount(W.ammo) : 0;
     const name = m && i !== wi && !henchLocked() ? '<button type="button" class="btn" style="padding:2px 7px" data-h-wield="' + i + '" title="Wield">' + ESC(w.name) + "</button>" : ESC(w.name);
     const rng = W.ranged ? rangeInc(W.range) + " ft, " + specRofText(c, D) : "melee" + (W.thrown && W.thrown.inc ? ", or thrown " + W.thrown.inc + " ft" : "");
-    return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">' + (i === wi ? '<span style="color:var(--gold)">\u25CF</span> ' : "") + name + (W.ranged && W.ammo ? " <span " + CW_SM + ">\xB7 " + ammo + " " + (AMMO_WORD[W.ammo] || "shots") + "</span>" : "") + (sx ? ' <span style="color:var(--gold);font-size:12px">' + (sx > 1 ? "doubly " : "") + "specialised</span>" : "") + (np ? ' <span style="color:#e59a7c;font-size:12px">not proficient ' + sgn0(np) + "</span>" : "") + "</td><td " + td + "><b>" + (th - mod) + "</b></td><td " + td + ">" + plus(W.dmg, dm) + " / " + plus(W.dmgL, dm) + "</td><td " + td + ">" + (D.speedFactor != null && !W.ranged ? D.speedFactor : "\u2014") + "</td><td " + td + ">" + (W.twoHand ? 2 : 1) + '</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">' + rng + "</td></tr>";
+    return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">' + (i === wi ? '<span style="color:var(--gold)">\u25CF</span> ' : "") + name + (racial ? '<small style="color:var(--gold)"> +' + racial + " ancestry</small>" : "") + (W.ranged && W.ammo ? " <span " + CW_SM + ">\xB7 " + ammo + " " + (AMMO_WORD[W.ammo] || "shots") + "</span>" : "") + (sx ? ' <span style="color:var(--gold);font-size:12px">' + (sx > 1 ? "doubly " : "") + "specialised</span>" : "") + (np ? ' <span style="color:#e59a7c;font-size:12px">not proficient ' + sgn0(np) + "</span>" : "") + "</td><td " + td + "><b>" + (th - mod) + "</b></td><td " + td + ">" + plus(W.dmg, dm) + " / " + plus(W.dmgL, dm) + "</td><td " + td + ">" + (D.speedFactor != null && !W.ranged ? D.speedFactor : "\u2014") + "</td><td " + td + ">" + (W.twoHand ? 2 : 1) + '</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">' + rng + "</td></tr>";
   }).join("");
   const weapons = '<div><div class="cat" style="padding-top:2px">WEAPONS</div><table class="cw-t" style="font-size:14px"><thead><tr><th>Weapon</th><th>To hit AC 0</th><th>Damage S-M / L</th><th>Speed</th><th>Hands</th><th style="text-align:right">Range</th></tr></thead><tbody>' + wrows + "</tbody></table></div>";
   const sv = [["saveRSW", "Aimed magic items"], ["saveBW", "Breath weapons"], ["savePPD", "Death, paralysis, poison"], ["savePP", "Petrifaction, polymorph"], ["saveSpell", "Spells and the rest"]];
@@ -4541,7 +4543,8 @@ function sheetBody(c, H = null) {
       });
     });
   }
-  const saves = '<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">' + sv.map(([f, l]) => '<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">' + ESC(c[f] === "" || c[f] == null ? fallback[f] ?? "\u2014" : c[f]) + '</div><div class="cw-s">' + l + "</div></div>").join("") + "</div>" + (ringSave && ringSave(c) ? '<div style="font-size:12px;color:var(--tx3);padding-top:4px">+' + ringSave(c) + " on every save from the ring of protection, added to the roll.</div>" : "") + "</div>";
+  const stalwart = ADNDChargen.stalwartBonus(c);
+  const saves = '<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">' + sv.map(([f, l]) => '<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">' + ESC(c[f] === "" || c[f] == null ? fallback[f] ?? "\u2014" : c[f]) + '</div><div class="cw-s">' + l + "</div></div>").join("") + "</div>" + (stalwart ? "<small>Stalwart +" + stalwart + " to rolls against poison, aimed magic items and spells.</small>" : "") + (ringSave && ringSave(c) ? '<div style="font-size:12px;color:var(--tx3);padding-top:4px">+' + ringSave(c) + " on every save from the ring of protection, added to the roll.</div>" : "") + "</div>";
   const cls = clsList(c), levels = lvList(c.level, c);
   let ca = "";
   cls.forEach((k, j) => {
