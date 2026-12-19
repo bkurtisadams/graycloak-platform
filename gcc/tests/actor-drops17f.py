@@ -18,8 +18,8 @@ async def check(p):
         async def spot():
             return await page.evaluate("""()=>{
               const r=cv.getBoundingClientRect();
-              for(let i=2;i<7;i++){
-                const a=ci(tok.x)+i,b=ci(tok.y),[x,y]=w2s(cc(a),cc(b));
+              for(let j of [0,1,-1,2,-2])for(let i of [2,3,4,5,6,-2,-3,-4,-5,-6]){
+                const a=ci(tok.x)+i,b=ci(tok.y)+j,[x,y]=w2s(cc(a),cc(b));
                 if(standable(a,b)&&document.elementFromPoint(r.left+x*r.width/cv.width,r.top+y*r.height/cv.height)===cv)
                   return [{x:x*r.width/cv.width,y:y*r.height/cv.height},[cc(a),cc(b)]];
               }
@@ -48,7 +48,7 @@ async def check(p):
             await page.click('dialog button:text-is("Assign")')
         await page.evaluate("()=>enterWorld('add_test_f')")
         await page.wait_for_timeout(1400)
-        await page.evaluate("()=>{path=[];GCCSidebar.select('actors')}")
+        await page.evaluate("()=>{closeWin();path=[];GCCSidebar.select('actors')}")
         pos,coords=await spot()
         await row('actor:ous').drag_to(page.locator('#cv'),target_position=pos)
         assert await page.evaluate("()=>{const m=party().find(x=>x.id==='ous');return [m.x,m.y,m.stay?.k]}")==coords+['placed']

@@ -13,7 +13,7 @@
      [...q.keys()].some(k=>k!=='pc'&&k!=='campaign'))return;
   try{
     history.replaceState(null,'',location.href);
-    if(localStorage.getItem('gcc-local-pilot')!=='1')return;
+    if(localStorage.getItem('gcc-local-pilot')==='0')return;
     const dest=new URL('adnd-game.html?enter=1',location.href);
     dest.searchParams.set('pc',s.pc);
     dest.searchParams.set('campaign',s.campaign||'');
@@ -1064,7 +1064,7 @@ if(window.GCCMapOwner){
 </style>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=194800" data-host="world"></script>
+<script src="adnd-session.js?v=194900" data-host="world"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -8618,6 +8618,21 @@ function init(){
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
           if((!owner.resuming&&!place(owner.source))||!img.naturalWidth)return owner.fail();
           owner.ready({here:()=>place(owner.source),place,moving:journeyBusy,
+            controls:{
+              history:()=>showJourneyLog(),
+              wild:()=>GHWild.open(),
+              profile:()=>openTravelDialog(),
+              display:()=>GCCSettings.openDialog(),
+              status:()=>GHTravelBackup.status(),
+              backup:()=>GHTravelBackup.manual(),
+              restoreJourney:()=>GHTravelBackup.restore(),
+              legend:on=>document.body.classList.toggle('gh-legend-off',!on),
+              weather(on){
+                document.getElementById('gh-sky').style.display=on?'':'none';
+                document.getElementById('map-clock').hidden=on;
+                if(!on)document.querySelector('#gh-forecast button')?.click();
+              }
+            },
             pace:()=>GHTravel.pace(),
             choose(...args){
               if(!GHTravel.choose(...args))return false;
@@ -8987,7 +9002,7 @@ window.GHMapHost = {
 if(!window.GCCMapOwner)GHPartyHUD.init(GHMapHost);
 </script>
 <script src="gcc-discoveries.js?v=192801"></script>
-<script src="gcc-knowledge.js?v=193100"></script>
+<script src="gcc-knowledge.js?v=194900"></script>
 <script>
 if(window.GCCMapOwner)window.GCCSync=GCCMapOwner.sync;
 else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
@@ -9000,7 +9015,7 @@ else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=192600"></script>
-<script src="adnd-sheet-runtime.js?v=194800"></script>
+<script src="adnd-sheet-runtime.js?v=194900"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>
@@ -9013,7 +9028,7 @@ else document.write('<script src="gcc-sync.js?v=193100"><\/script>');
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194800"></script>
+<script src="adnd-travel-panel.js?v=194900"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');

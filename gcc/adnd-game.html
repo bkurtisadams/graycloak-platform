@@ -427,7 +427,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=194800" data-host="scene"></script>
+<script src="adnd-session.js?v=194900" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -436,7 +436,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
-<script src="adnd-road.js?v=194800"></script>
+<script src="adnd-road.js?v=194900"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -1540,17 +1540,23 @@ function partyCardOf(c){
   return card;
 }
 async function partyCardSync(force){
-  const c=CUR;if(!c||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
+  const c=CUR;if(!c||!$('world').classList.contains('on')||typeof ADNDParty==='undefined'||!ADNDParty.me())return;
+  const uid=ADNDParty.me(),current=()=>CUR===c&&uid===ADNDParty.me()&&$('world').classList.contains('on');
   try{
     if(!(await ADNDParty.ready()))return;
     const camp=await ADNDParty.campaignOf(c);if(!camp)return;
-    if(PCARD.char!==c._id||PCARD.camp!==camp){PCARD.char=c._id;PCARD.camp=camp;PCARD.pid=await ADNDParty.seatOf(camp,String(c._id));PCARD.sig='';}
+    if(!current())return;
+    if(PCARD.char!==c._id||PCARD.camp!==camp){
+      const pid=PTY.camp===camp&&PTY.char===c._id&&PTY.pid?PTY.pid:await ADNDParty.seatOf(camp,String(c._id));
+      if(!current())return;
+      PCARD.char=c._id;PCARD.camp=camp;PCARD.pid=pid;PCARD.sig='';
+    }
     if(!PCARD.pid)return;
     const card=partyCardOf(c),sig=JSON.stringify(card);
     if(!force&&sig===PCARD.sig&&Date.now()-PCARD.at<60000)return;
     card.seen=Date.now();
     await ADNDParty.setCard(camp,PCARD.pid,String(c._id),card);
-    PCARD.sig=sig;PCARD.at=Date.now();
+    if(current()){PCARD.sig=sig;PCARD.at=Date.now();}
   }catch(e){console.warn('party card',e);if(/permission|not-found/i.test(String(e&&(e.code||e.message))))PCARD.pid=null;}
 }
 function partyCardSoon(){clearTimeout(PCARD.timer);PCARD.timer=setTimeout(()=>partyCardSync(false),3000);}
@@ -1580,7 +1586,7 @@ async function henchLoad(){
     function receive(docs){
       if(!current())return;
       clearTimeout(HCH.defer);
-      if(CB||HCH.busy){HCH.defer=setTimeout(()=>receive(docs),750);return}
+      if(CB||HCH.busy||window.GCCLocalPilot?.moving){HCH.defer=setTimeout(()=>receive(docs),750);return}
       try{
         const result=ADNDHenchmen.reconcile(camp,c._id,company,docs,nowAbs(),m=>recoverService(camp,c,m));
         if(!result.changed)return;
@@ -1638,15 +1644,16 @@ async function ptyCheck(){
   if(PTY.char!==CUR._id){ptyStop();PTY.inv=[];PTY.camp=null;PTY.char=CUR._id;}
   try{
     const seat=await GCCSession.party.lookup(CUR);
-    if(!seat?.current())return;
+    if(!seat?.current()||!$('world').classList.contains('on'))return;
     if(PTY.camp!==seat.camp)ptyStop();
     PTY.camp=seat.camp;PTY.inv=seat.invites;
-    if(!seat.pid)ptyStop();
+    if(!seat.pid){ptyStop();PCARD.char=CUR._id;PCARD.camp=seat.camp;PCARD.pid=null;}
     else if(seat.pid!==PTY.pid)ptyWatch(seat.pid);
   }catch(e){console.warn('party',e);}
   ptyRender();
 }
 function ptyWatch(pid){
+  if(window.GCCLocalPilot?.joinedParty())return;
   ptyStop();PTY.pid=pid;
   PTY.un.push(GCCSession.party.watch("watch",PTY.camp,pid,s=>{
     if(s.gone||(s.party&&!(s.party.members||{})[String(CUR._id)])){ptyStop();ptyRender();renderFeed();return;}
@@ -2076,6 +2083,9 @@ function leaveTown(p){
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
 function toWorldMap(site,text){
   if(window.GCCLocalPilot?.open(site,text))return;
+  separateMap(site,text);
+}
+function separateMap(site,text){
   saveChar(CUR);
   const loc=ADNDWhere.get(CUR._id);
   const origin=loc?.scene===(site||'hommlet') && loc.entrance;
@@ -5600,7 +5610,12 @@ GCCLifecycle.listen(document,'keydown',e=>{
 $('gm-btn').onclick=()=>gmWin();
 $('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)return;sceneMenu();
   if(b.dataset.menu==='gm'){if(!isGM()){if(GCCDialog.confirm&&!(await GCCDialog.confirm('Turn on GM mode?','GM tools let you edit characters, heal, resurrect, teleport and more. This turns them on in this browser; open the page with ?gm=0 to turn them off.')))return;try{localStorage.setItem(GM_KEY,'1');}catch(e){}$('gm-btn').style.display='';}gmWin();return;}
-  if(b.dataset.menu==='lobby'){if(CB){toast('Not in the middle of a fight.');return;}show('lobby');history.replaceState(null,'',location.pathname);renderLobby();}
+  if(b.dataset.menu==='lobby'){
+    if(CB){toast('Not in the middle of a fight.');return;}
+    if(window.GCCLocalPilot?.active)return;
+    ptyStop();stopCompany();clearTimeout(PCARD.timer);
+    show('lobby');history.replaceState(null,'',location.pathname);renderLobby();
+  }
   else if(b.dataset.menu==='grid'){setGrid(!gridOn);return;}
   else if(b.dataset.menu==='tend'){$('w-menu').classList.remove('on');tendWin();return;}
   if(b.dataset.menu==='sheet')location.href='adnd.html?id='+encodeURIComponent(CUR._id);
@@ -5617,6 +5632,8 @@ function roadComplete(id){
   }catch{return false}
 }
 async function enterWorld(id){
+  if(window.GCCLocalPilot?.active)return;
+  if(CUR&&String(CUR._id)!==String(id)){ptyStop();stopCompany();clearTimeout(PCARD.timer)}
   const c=playable().find(x=>String(x._id)===String(id));if(!c){renderLobby();return;}
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
@@ -5630,7 +5647,7 @@ async function enterWorld(id){
         history.replaceState(null,'',ADNDWhere.link('adnd-game.html?enter=1&road=1',c._id));
         return startRoad(c._id);
       }
-      if(GCCLocalPilot.resume())return;
+      if(GCCLocalPilot.resume()){henchLoad();return;}
     }
     location.href=ADNDWhere.link('greyhawk-map.html',c._id);return;
   }
@@ -7095,6 +7112,8 @@ function bootEnter(){
     // Road encounters use creature modules loaded below this script.
     if(document.readyState==="loading")await new Promise(done=>document.addEventListener("DOMContentLoaded",done,{once:true}));
     await GHSave.ready;
+    if(window.GCCLocalPilot?.enabled()&&ADNDWhere.pc&&ADNDWhere.get(ADNDWhere.pc)?.kind==='world')
+      await GCCLocalPilot.identityReady;
   }
   try{if(q.get('gm')==='1')localStorage.setItem(GM_KEY,'1');else if(q.get('gm')==='0')localStorage.removeItem(GM_KEY);}catch(e){}
   $('gm-btn').style.display=isGM()?'':'none';
@@ -7115,10 +7134,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=192800"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
-<script src="adnd-charwin.js?v=194800"></script>
+<script src="adnd-charwin.js?v=194900"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=194800"></script>
+<script src="adnd-sheet-runtime.js?v=194900"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>
@@ -7139,8 +7158,8 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 #local-loading{position:fixed;inset:0;z-index:50000;background:#19110bd9;color:#f3d08a;font:20px Alegreya,serif}
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
-<script src="adnd-local-pilot.js?v=194800"></script>
-<script src="adnd-travel-panel.js?v=194800"></script>
+<script src="adnd-local-pilot.js?v=194900"></script>
+<script src="adnd-travel-panel.js?v=194900"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>

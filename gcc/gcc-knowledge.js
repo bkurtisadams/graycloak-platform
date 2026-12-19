@@ -142,9 +142,20 @@ window.GHKnowledge=(()=>{
       if(r.ref===ref && e.message!=='Map record full')r.timer=setTimeout(()=>sync(r),30000);
     }finally{r.sending=false;status();}
   }
+  let suspended=false;
+  function disconnect(){
+    suspended=true;
+    for(const r of records.values()){
+      clearTimeout(r.timer);
+      r.ref=null;
+      r.stop?.();r.stop=null;
+    }
+  }
+  window.addEventListener('pagehide',disconnect);
+  window.addEventListener('pageshow',e=>{if(e.persisted){suspended=false;signIn()}});
   async function connect(r,owner){
     await r.loaded;
-    if(!owner || !campaign || !auth || r.ref || !window.firebase?.firestore || (owner!==auth && !gm()))return;
+    if(suspended || !owner || !campaign || !auth || r.ref || !window.firebase?.firestore || (owner!==auth && !gm()))return;
     if(r.owner && r.owner!==owner){r.status='Owner mismatch · local only';status();return;}
     r.owner=owner;
     const ref=firebase.firestore().collection('campaigns').doc(campaign).collection('mapKnowledge').doc(owner).collection('books').doc(r.id);
@@ -159,7 +170,7 @@ window.GHKnowledge=(()=>{
         r.status=snap.metadata?.fromCache?'Offline':'Synced';
         schedule(r);status();
       }catch{r.status='Cannot read cloud map';status();}
-    },()=>{r.ref=null;r.status='Local · cloud unavailable';status();});
+    },()=>{if(r.ref===ref){r.ref=null;r.status='Local · cloud unavailable';status();}});
   }
   async function signIn(){
     const uid=ADNDParty.me();
@@ -379,7 +390,7 @@ window.GHKnowledge=(()=>{
   window.addEventListener('gcc-sync-ready',signIn);
   window.addEventListener('gcc-map-undo',()=>parentCache.clear());
   signIn();
-  return {finds:()=> (view||active)?.data.finds || {},
+  return {disconnect,finds:()=> (view||active)?.data.finds || {},
     found(id,value){
       if(!active || view)return;
       const old=active.data.finds?.[id];

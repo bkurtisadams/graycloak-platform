@@ -35,7 +35,7 @@ async def check(p):
         await page.wait_for_function("document.querySelector('#gh-sky').hidden")
         assert 'building' not in await page.inner_text('#hint')
         await layout('#world .scene-strip')
-        await page.evaluate("toWorldMap('moathouse','Leave')")
+        await page.evaluate("localStorage.setItem('gcc-local-pilot','0');toWorldMap('moathouse','Leave')")
         await page.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
         await page.evaluate('GHKnowledge.ready')
         await page.wait_for_selector('#map-game')
@@ -48,7 +48,7 @@ async def check(p):
         await page.keyboard.press('Escape')
         assert not await page.is_visible('#gcc-bar')
         await page.click('[data-page=settings]')
-        assert '1.948.00' in await page.inner_text('[data-pane=settings]')
+        assert '1.949.00' in await page.inner_text('[data-pane=settings]')
         assert not errors,errors
         print('PASS layout, marching order, dungeon hints, account menu and version')
     finally:await browser.close()

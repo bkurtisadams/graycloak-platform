@@ -20,7 +20,7 @@ async def run(p):
         mount='[data-actor-window="add_test_f/pony"]'
         pc='[data-actor-window="add_test_f/"]'
         await pg.click(mount+' .actor-min')
-        await pg.evaluate("toWorldMap('hommlet','Leaving')")
+        await pg.evaluate("localStorage.setItem('gcc-local-pilot','0');toWorldMap('hommlet','Leaving')")
         await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
         await pg.wait_for_selector(pc+' [data-cwtab=inv].on')
         assert await pg.locator(mount+'[hidden]').count()==1

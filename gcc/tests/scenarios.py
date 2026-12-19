@@ -702,8 +702,18 @@ async def shift_click_routes_through_a_stop(p):
     await pg.evaluate("()=>{ GCCEncounters.check=()=>({occurred:false}); }")
     await pg.uncheck('[data-continuous]')
     await pg.click('.rc-go'); await pg.wait_for_function("state.journey?.status==='arrived'",timeout=15000)
-    goal = await pg.evaluate("()=>partyGoal()")
-    assert goal and [goal['Q'], goal['R']] == two['to'] and goal['via'] == [], goal
+    # A six-hour leg can halt before the stop. Preserve it until reached,
+    # then verify it is consumed exactly once while the destination remains.
+    for _ in range(6):
+        goal,walked=await pg.evaluate("()=>[partyGoal(),state.journey.sub.cells.map(c=>[c.Q,c.R])]")
+        assert goal and [goal['Q'],goal['R']]==two['to'],goal
+        if one['to'] in walked:
+            assert goal['via']==[],goal
+            break
+        assert [[c['Q'],c['R']] for c in goal['via']]==[one['to']],goal
+        assert await pg.evaluate("()=>{const g=partyGoal();return startSubJourney(g.Q,g.R,{continuous:false})}")
+        await pg.wait_for_function("state.journey?.status==='arrived'",timeout=15000)
+    else:raise AssertionError('Stop never reached')
     await b.close(); return errs
 
 
@@ -723,7 +733,7 @@ async def crossings_show_on_the_3_mile_map_and_the_editor_fixes_them(p):
     await pg.evaluate("()=>{GCCFog.shouldFogSubhex=()=>false;drawCrossings()}")
     assert await pg.evaluate("()=>document.querySelectorAll('#crossing-layer > g').length") > 0
     await pg.evaluate("()=>{document.body.classList.add('gh-gm')}")
-    await pg.click('text=Edit map'); await pg.wait_for_timeout(1500)
+    await pg.click('#btn-gm-menu'); await pg.click('[data-gm=btn-hex-edit]'); await pg.wait_for_timeout(1500)
     assert 'he-subhex' in await pg.evaluate("()=>document.getElementById('hex-edit-panel').className")
     await pg.click('[data-hs-tab=paths]'); await pg.wait_for_timeout(500)
     await pg.evaluate("()=>{document.querySelector('.hs-world').open=true}")
@@ -746,7 +756,7 @@ async def dragging_an_unselected_road_takes_it_over_and_bends_it(p):
     await pg.evaluate("()=>{document.body.classList.add('gh-gm');GHMapHost.setScale('local',true)}"); await pg.wait_for_timeout(2500)
     await pg.evaluate("""()=>{const x=subhexCrossings()[0].at,SD=GCCSubhexData,c=SD.subhexSvgCenter(x.Q,x.R),s=mapToStage(c.x,c.y);state.zoom=Math.max(state.zoom,18);const w=document.getElementById('map-wrap');state.panX=(w.clientWidth-300)/2-s.x*state.zoom;state.panY=w.clientHeight/2-s.y*state.zoom;applyTransform();}""")
     await pg.wait_for_timeout(800)
-    await pg.click('text=Edit map'); await pg.wait_for_timeout(1500)
+    await pg.click('#btn-gm-menu'); await pg.click('[data-gm=btn-hex-edit]'); await pg.wait_for_timeout(1500)
     await pg.click('[data-hs-tab=paths]'); await pg.wait_for_timeout(400)
     spot = """()=>{for(const el of document.querySelectorAll('#path-overlay path.path-track, #path-overlay path.path-road')){const L=el.getTotalLength(),m=el.getScreenCTM();
       for(let f=0;f<1;f+=.01){const q=el.getPointAtLength(L*f),pt=new DOMPoint(q.x,q.y).matrixTransform(m);if(pt.x>80&&pt.x<900&&pt.y>220&&pt.y<700)return [pt.x,pt.y];}}return null}"""
@@ -2276,7 +2286,7 @@ async def linked_site_round_trip(p):
         await pg.evaluate(MK,FIGHTER)
         await pg.evaluate("ADNDWhere.setWorld('add_test_f',54,49,'N4-96','A','-160,70')")
         await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
-        await pg.wait_for_timeout(3500)
+        await pg.wait_for_function('scaleRestored && window.GHMapHost',timeout=60000)
         point=await pg.evaluate("""()=>{
           document.body.classList.add('gh-gm');
           GCCFog.setPlayerView(false);
@@ -2322,7 +2332,7 @@ async def linked_site_round_trip(p):
         await pg.click('#trek-action[data-scene]:not([data-scene=""])')
         await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
         await pg.wait_for_function("typeof CUR!=='undefined' && CUR && SC==='hommlet'")
-        await pg.evaluate("()=>{savePos();toWorldMap(null,'Leave')}")
+        await pg.evaluate("()=>{localStorage.setItem('gcc-local-pilot','0');savePos();toWorldMap(null,'Leave')}")
         await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
         await pg.wait_for_function("window.GHMapHost && GHMapHost.partySubKey()==='-158,68'")
         assert await pg.evaluate("ADNDWhere.get('add_test_f').sub==='-158,68' && !ADNDWhere.get('another')")
@@ -2499,7 +2509,7 @@ async def hommlet_road_junction(p):
         await pg.click('#reach-card [data-rc=enter]')
         await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
         await pg.wait_for_function("CUR?.characterName==='Maxwell' && SC==='hommlet'")
-        await pg.evaluate("()=>{savePos();toWorldMap(null,'Leave')}")
+        await pg.evaluate("()=>{localStorage.setItem('gcc-local-pilot','0');savePos();toWorldMap(null,'Leave')}")
         await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
         await pg.wait_for_function("window.GHMapHost && GHMapHost.partySubKey()==='-158,68'")
         return errs
@@ -2550,7 +2560,7 @@ async def hommlet_drag(p):
         await pg.click('#reach-card [data-rc=enter]')
         await pg.wait_for_url('**/adnd-game.html?enter=1&pc=add_test_f&campaign=A',wait_until='domcontentloaded')
         await pg.wait_for_function("CUR?.characterName==='Maxwell' && SC==='hommlet'")
-        await pg.evaluate("()=>{savePos();toWorldMap(null,'Leave')}")
+        await pg.evaluate("()=>{localStorage.setItem('gcc-local-pilot','0');savePos();toWorldMap(null,'Leave')}")
         await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
         await pg.wait_for_function("window.GHMapHost && GHMapHost.partySubKey()==='-171,67'")
         return errs
@@ -2750,7 +2760,9 @@ async def encounter_roundtrip(p):
           ADNDRoad.leave('evaded','go');
         }""")
         await pg.wait_for_url('**/greyhawk-map.html*')
-        await pg.wait_for_function("state.journey?.log.some(l=>l.outcome==='evaded') && !state.journey.pendingEncounter",timeout=12000)
+        renderer=await pg.query_selector('#local-renderer')
+        target=await renderer.content_frame() if renderer else pg
+        await target.wait_for_function("state.journey?.log.some(l=>l.outcome==='evaded') && !state.journey.pendingEncounter",timeout=12000)
         return errs
     finally: await b.close()
 
@@ -3101,7 +3113,8 @@ async def sidebar_trip(p):
         assert await pg.is_visible('#travel-dock [data-pane=journal]')
         assert await pg.is_visible('.actor-frame[data-pane=chat] #feed')
         await pg.wait_for_selector('#win [data-cwtab=inv].on')
-        await pg.evaluate("toWorldMap(null,'Leave')")
+        # Check the compatibility handoff, including detached sheets.
+        await pg.evaluate("localStorage.setItem('gcc-local-pilot','0');toWorldMap(null,'Leave')")
         await pg.wait_for_url('**/greyhawk-map.html*',wait_until='domcontentloaded')
         await pg.wait_for_selector('[data-actor-window="add_test_f/"] [data-cwtab=inv].on')
         return errs

@@ -28,7 +28,7 @@ window.GCCLocalPilot=(()=>{
       location.replace(ADNDWhere.link(loc.kind==='world'?'greyhawk-map.html':'adnd-game.html?enter=1',id));
     else reconcile();
   });
-  const enabled=()=>{try{return localStorage.getItem('gcc-local-pilot')==='1'}catch{return false}};
+  const enabled=()=>{try{return localStorage.getItem('gcc-local-pilot')!=='0'}catch{return false}};
   const permitted=t=>t===trip&&CUR===t.pc&&String(CUR._id)===t.id&&ADNDWhere.camp()===t.camp&&
     t.uid===ADNDParty.me()&&!PTY.pid&&!CB&&SC===t.source&&world.classList.contains('on')&&
     playable().some(c=>String(c._id)===t.id);
@@ -40,7 +40,9 @@ window.GCCLocalPilot=(()=>{
   function remove(t){
     if(trip!==t)return;
     clearTimeout(t.timer);
-    trip=null;t.frame.remove();t.mask.remove();
+    trip=null;
+    try{t.frame.contentWindow?.GHKnowledge?.disconnect()}catch(e){console.warn('Map journal cleanup',e)}
+    t.frame.remove();t.mask.remove();
     world.classList.remove('local-pilot');
     resize();
   }
@@ -56,6 +58,27 @@ window.GCCLocalPilot=(()=>{
   function busy(t,text){
     t.mask.textContent=text;t.mask.hidden=false;
     t.frame.inert=true;
+  }
+  // A cold outdoor resume may precede the town party listener. Read the
+  // seat once, without subscribing to a second party or chat channel.
+  async function solo(t){
+    let timer;
+    try{
+      const check=async()=>{
+        if(!await ADNDParty.ready())return false;
+        const camp=t.camp||await ADNDParty.campaignOf(t.pc);
+        if(!camp||trip!==t||t.uid!==ADNDParty.me())return false;
+        const pid=await ADNDParty.seatOf(camp,t.id);
+        if(!pid&&trip===t&&t.uid===ADNDParty.me()&&!PTY.pid){
+          PCARD.char=t.pc._id;PCARD.camp=camp;PCARD.pid=null;
+        }
+        return !pid;
+      };
+      return await Promise.race([check(),new Promise(resolve=>{
+        timer=setTimeout(()=>resolve(false),8000);
+      })]);
+    }catch{return false}
+    finally{clearTimeout(timer)}
   }
   function open(site,text,resuming=false){
     if(trip)return true;
@@ -84,7 +107,19 @@ window.GCCLocalPilot=(()=>{
       mask.id='local-loading';mask.setAttribute('role','status');
       world.append(mask);busy(t,'Opening Local…');
       t.timer=setTimeout(()=>recover(t,Error('Local timed out. Check the map and retry.')),60000);
+      const eligible=t.uid?await solo(t):true;
+      if(trip!==t)return;
+      if(CUR!==t.pc||t.uid!==ADNDParty.me()||ADNDWhere.camp()!==t.camp||CB||SC!==t.source||
+         !world.classList.contains('on')||!playable().some(c=>String(c._id)===t.id)||
+         !ADNDWhere.saved(t.id,t.origin))throw Error('Character or location changed.');
       await flush();
+      if(trip!==t||CUR!==t.pc||t.uid!==ADNDParty.me()||!ADNDWhere.saved(t.id,t.origin))throw Error('Character or location changed.');
+      if(!eligible||PTY.pid||!enabled()){
+        remove(t);
+        if(resuming)location.replace(t.map);
+        else separateMap(site,text);
+        return;
+      }
       if(!permitted(t))throw Error('Character changed.');
       frame.id='local-renderer';frame.title='Greyhawk local map';
       frame.src=ADNDWhere.link('greyhawk-map.html?renderer=local',id);
@@ -208,6 +243,49 @@ window.GCCLocalPilot=(()=>{
   for(const event of ['gcc-gear-change','gcc-mount-change','gcc-hench-change']){
     window.addEventListener(event,()=>{if(trip?.phase==='local')trip.api.refresh()});
   }
+  // Authentication can finish after the local save has been restored.
+  // Never keep an old account's map or its sheets attached to a new user.
+  function accountChanged(){
+    const t=trip;
+    if(!t||t.uid===ADNDParty.me())return;
+    const signedOut=!!t.uid;
+    remove(t);
+    if(signedOut){
+      ptyStop();stopCompany();show('lobby');
+      location.replace(ADNDWhere.link('adnd-game.html',''));
+    }else if(ADNDWhere.get(t.id)?.kind==='world'){
+      location.replace(t.map);
+    }
+  }
+  // Bound cold-start waiting if the authentication SDK cannot load.
+  const identityReady=new Promise(resolve=>{
+    if(typeof GCCAuth==='undefined'||!GCCAuth.onAuthChange)return resolve();
+    const timer=setTimeout(resolve,3000);
+    GCCAuth.onAuthChange(()=>{clearTimeout(timer);resolve();accountChanged()});
+  });
+  function switchCharacter(){
+    const t=trip;
+    if(!t?.api||t.phase!=='local'||!permitted(t))return;
+    if(t.api.moving())return toast('Finish or stop the journey before changing characters.');
+    leaveMap(t,ADNDWhere.link('adnd-game.html',''),'Opening character select…');
+  }
+  function joinedParty(){
+    const t=trip;
+    if(!t?.api||t.phase!=='local')return false;
+    leaveMap(t,t.map,'Opening party map…');
+    return true;
+  }
+  function leaveMap(t,url,message){
+    t.phase='leaving';
+    busy(t,message);
+    flush().then(()=>{
+      if(trip===t&&t.uid===ADNDParty.me())location.replace(url);
+    }).catch(e=>{
+      if(trip!==t)return;
+      t.phase='local';t.frame.inert=false;t.mask.hidden=true;
+      toast(e.message);
+    });
+  }
   // Resolve the current renderer on demand. A sheet can outlive many maps.
   function travel(){
     const t=trip;
@@ -216,5 +294,7 @@ window.GCCLocalPilot=(()=>{
     return {pc:t.id,pace:()=>current()?t.api.pace():null,
       choose:(...args)=>current()&&!t.api.moving()&&t.api.choose(...args)};
   }
-  return {open,connect,enabled,travel,resume:()=>open(null,null,true),get moving(){return !!trip?.api?.moving()},get active(){return !!trip},get outside(){return !!trip?.api}};
+  return {open,connect,enabled,travel,identityReady,joinedParty,switchCharacter,get controls(){
+    return trip?.phase==='local'&&permitted(trip)?trip.api.controls:null;
+  },resume:()=>open(null,null,true),get moving(){return !!trip?.api?.moving()},get active(){return !!trip},get outside(){return !!trip?.api}};
 })();

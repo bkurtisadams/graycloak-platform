@@ -229,7 +229,7 @@
       if(lj(groundKey(active()))?.some(x=>!isEmptyLoot(x)))resources+='<button data-pile>Pick up things left here</button>';
     }
     if(shared)resources+='<section>Party equipment · read only</section>'+shared;
-    if(map)resources+=cmd('profile','Travel profile')+cmd('wild','Watches and supplies');
+    if(map||window.GCCLocalPilot?.controls)resources+=cmd('profile','Travel profile')+cmd('wild','Watches and supplies');
     resources+=cmd('gear','Equipment & transfers');
     const warning=actorWarning?'<small role="status">Actor index needs attention. Original records retained. '+ESC(actorWarning)+'</small>':'';
     return warning+GCCCreatureSync.status()+directory.draw(own)+GCCAccess.draw(ESC)+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
@@ -237,7 +237,7 @@
   function journal(){
     const c=map?who().find(c=>String(c._id)===active()):CUR;
     const quests=Object.keys(c?.questLog?.active||{}).map(id=>'<div class="msg">'+ESC(window.ADNDQuests?.QUESTS[id]?.title||id)+'</div>').join('');
-    const tools=map?cmd('history','Journey log')+cmd('wild','Field book & discoveries'):cmd('quests','Quest details')+cmd('journal-log','Full log');
+    const tools=(map||window.GCCLocalPilot?.controls)?cmd('history','Journey log')+cmd('wild','Field book & discoveries'):cmd('quests','Quest details')+cmd('journal-log','Full log');
     return tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
   }
   // The map editor without an active character still needs its toolbar gear.
@@ -248,9 +248,8 @@
     if(k==='gh-legend-off'&&map)return !document.body.classList.contains('gh-legend-off');
     try{
       const v=localStorage.getItem(prefKey(k));
-      if(k==='gcc-local-pilot')return v==='1';
       return k==='gh-legend-off'?v==='0':v!=='0';
-    }catch{return k!=='gh-legend-off'}
+    }catch{return k!=='gh-legend-off'&&k!=='gcc-local-pilot'}
   }
   const weatherStyle=document.createElement('style');
   weatherStyle.textContent='#gh-sky{display:none!important}';
@@ -265,15 +264,17 @@
     (enabled(k)?'checked':'')+'> '+label+'</label>';
   function settings(){
     const gm=map?document.body.classList.contains('gh-gm'):isGM();
-    const display=map?cmd('display','Grid opacity &amp; toolbar buttons'):
+    const controls=window.GCCLocalPilot?.controls;
+    const display=(map||controls)?cmd('display','Grid opacity &amp; toolbar buttons'):
       cmd('grid',ESC(byId('grid-menu').textContent))+cmd('keys','Keys and controls');
-    const backup=map?'<small>'+ESC(GHTravelBackup.status())+'</small>'+
+    const backup=(map||controls)?'<small>'+ESC(controls?controls.status():GHTravelBackup.status())+'</small>'+
       cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore'):'';
     return '<section>Display &amp; controls</section>'+display+
-      (!map?check('gcc-local-pilot','Seamless sites &amp; encounters (pilot)'):'')+
+      check('gcc-local-pilot','Seamless solo travel')+'<small>Keep sheets and chat open between sites. Turn off for separate pages on your next trip. Multiplayer parties use separate pages.</small>'+
       check('gh-show-weather','Show outdoor weather')+check('gh-legend-off','Show terrain key on map')+
       '<section>Travel defaults</section>'+check('gh-roads','Prefer roads on new routes')+
       check('gh-continuous','Keep marching until interrupted')+
+      (controls?cmd('switch-pc','Return to character select'):'')+
       '<section>Sidebar layout</section>'+cmd('dock-all','Dock all tabs')+
       cmd('reset-layout','Reset sidebar and pop-out positions')+
       '<section>System · v'+GCCSession.version+'</section><small>'+ESC(window.GCC_VERSION||'Greyhawk')+'</small>'+
@@ -473,7 +474,9 @@
       }else{
         try{localStorage.setItem(prefKey(k),(k==='gh-legend-off'?!on:on)?'1':'0')}
         catch{e.target.checked=enabled(k);return}
-        if(k==='gh-show-weather')showWeather(on);
+        const controls=window.GCCLocalPilot?.controls;
+        if(k==='gh-show-weather'){showWeather(on);controls?.weather(on)}
+        if(k==='gh-legend-off')controls?.legend(on);
       }
       render();
     });
@@ -488,6 +491,8 @@
       const a=b.dataset.cmd;if(!a)return;
       if(a==='dock-all'||a==='reset-layout')return dockAll(a==='reset-layout');
       if(a==='display'&&map)return GCCSettings.openDialog();
+      if(!map&&['display','backup','restoreJourney','history','wild','profile'].includes(a))return window.GCCLocalPilot?.controls?.[a]();
+      if(a==='switch-pc')return window.GCCLocalPilot?.switchCharacter();
       if(a==='storage')return GCCRecovery.open();
       if(a==='gear')return open(active(),'',false,'inv');
       if(!map){

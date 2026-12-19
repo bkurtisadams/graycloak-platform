@@ -6,7 +6,9 @@ async def run(p):
     try:
         page.set_default_timeout(45000)
         await page.click('[data-page=settings]')
-        assert not await page.is_checked('[data-pref=gcc-local-pilot]')
+        assert await page.is_checked('[data-pref=gcc-local-pilot]')
+        await page.uncheck('[data-pref=gcc-local-pilot]')
+        assert not await page.evaluate('GCCLocalPilot.enabled()')
         await page.check('[data-pref=gcc-local-pilot]')
         await page.click('[data-page=chat]')
         await page.fill('#travel-dock .feed-compose input','unsent note')
