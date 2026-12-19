@@ -877,7 +877,7 @@ body.phud #phud-sheet.on { display:flex; }
     partyId = pid;
     build();
     let fresh = true;
-    unsubs.push(P().watch(campId, pid, s => {
+    unsubs.push(GCCSession.party.watch("watch",campId, pid, s => {
       if (s.gone){ stop(); show(false); H.badge(); H.toast('Your party has disbanded.'); return; }
       const previousJourney = party?.journey;
       party = s.party; cards = s.cards || {};
@@ -892,8 +892,8 @@ body.phud #phud-sheet.on { display:flex; }
         if (previousJourney && !party.journey) H.refreshPartyCard?.();
       }
     }));
-    unsubs.push(P().watchLog(campId, pid, rows => { log = rows; renderLog(); }));
-    unsubs.push(P().watchParties(campId, list => { others = list; drawToken(); }));
+    unsubs.push(GCCSession.party.watch("watchLog",campId, pid, rows => { log = rows; renderLog(); }));
+    unsubs.push(GCCSession.party.watch("watchParties",campId, list => { others = list; drawToken(); }));
     beat = setInterval(() => { if (partyId) P().touch(campId, partyId, charId).catch(() => {}); if (document.body.classList.contains('phud')) renderFrames(); }, 60000);
   }
 
@@ -949,20 +949,24 @@ body.phud #phud-sheet.on { display:flex; }
     return checking;
   }
 
+  let account=null;
   async function checkOnce(){
-    pc = H.activePC();
-    if (!pc || !P()){ stop(); show(false); return; }
-    charId = String(pc._id);
-    if (!uid()){ H.badge(); return; }
-    if (!(await P().ready())){ H.badge(); return; }
-    campId = ADNDWhere.camp() || await P().campaignOf(pc);
-    if (!campId){ H.badge(); return; }
-    try {
-      P().isCampaignGM(campId).then(v => { gm = !!v; }).catch(() => {});
-      const pid = await P().seatOf(campId, charId);
-      if (pid){ invites = []; if (pid !== partyId) enter(pid); else if (!isOff()) show(true); }
-      else { stop(); show(false); invites = await P().invitesFor(campId, [charId]).catch(() => []); }
-    } catch (err){ console.error(err); }
+    pc=H.activePC();
+    const next=pc?String(pc._id):null;
+    if(!next||!uid()||next!==charId||account!==uid()){
+      stop();show(false);invites=[];others=[];gm=false;campId=null;
+      account=uid();charId=next;
+    }
+    if(!next||!account)return;
+    const seat=await GCCSession.party.lookup(pc);
+    if(!seat?.current())return;
+    if(campId!==seat.camp){stop();show(false);gm=false;others=[];}
+    campId=seat.camp;invites=seat.invites;
+    if(!campId)return;
+    P().isCampaignGM(campId).then(v=>{if(seat.current())gm=!!v}).catch(()=>{});
+    if(!seat.pid){stop();show(false);}
+    else if(seat.pid!==partyId)enter(seat.pid);
+    else if(!isOff())show(true);
     H.badge();
   }
 
@@ -1010,10 +1014,15 @@ body.phud #phud-sheet.on { display:flex; }
       return {id,name:c.name,level:c.level,cls:c.cls,hp:c.hp,hpMax:c.hpMax,ready:c.ready,wait:c.wait,lead:id===leaderId(),followers:c.followers,sheet:c.sheet};
     });},
     inspect(id){if(id!==charId&&party?.roster?.includes(id))openSheet(id);},
-    travelChat(){return partyId&&party?{rows:log,send:async text=>{
-      try{await P().say(campId,partyId,charId,pc.characterName||'',text,'chat',abs());return true;}
-      catch(e){H.toast('Message not sent. Try again.');return false;}
-    }}:null;},
+    travelChat(){
+      if(!partyId||!party||!pc)return null;
+      const pid=partyId,id=charId,camp=campId,owner=account;
+      return {rows:log,send:async text=>{
+        if(!party||pid!==partyId||id!==GCCSession.active()||camp!==campId||owner!==uid())return false;
+        try{await P().say(camp,pid,id,pc.characterName||'',text,'chat',abs());return true;}
+        catch(e){H.toast('Message not sent. Try again.');return false;}
+      }};
+    },
     publishRide(local){
       if(partyId&&pc&&local)P().setCard(campId,partyId,charId,local).catch(()=>H.toast('Could not sync your pace.'));
     },

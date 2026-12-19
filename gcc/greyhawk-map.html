@@ -1031,6 +1031,7 @@
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
+<script src="adnd-session.js?v=194300" data-host="world"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -2588,7 +2589,7 @@ function savePartyPos(col, row, explicitSub){
 }
 function activePcId(){
   if (typeof ADNDWhere === 'undefined') return null;
-  try { return ADNDWhere.pc || null; } catch (e) { return null; }
+  try { return GCCSession.active() || null; } catch (e) { return null; }
 }
 // The hex a game scene sits in (a character inside one shows there on the map).
 function sceneHex(scene){
@@ -8705,7 +8706,7 @@ body.phud.walking:not(:has(#phud-bar [data-b="goon"])) #trek:not([hidden]){botto
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=192200"></script>
-<script src="adnd-party-hud.js?v=194200"></script>
+<script src="adnd-party-hud.js?v=194300"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -8884,7 +8885,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194200"></script>
+<script src="adnd-travel-panel.js?v=194300"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');
@@ -8903,6 +8904,6 @@ GHPartyHUD.init(GHMapHost);
 }
 </script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
-<script src="gcc-weather-ui.js?v=194200"></script>
+<script src="gcc-weather-ui.js?v=194300"></script>
 </body>
 </html>

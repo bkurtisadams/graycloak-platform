@@ -426,6 +426,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=193100"></script>
 <script src="adnd-where.js?v=192801"></script>
+<script src="adnd-session.js?v=194300" data-host="scene"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -1600,26 +1601,26 @@ function ptyHex(){return SCENE_HEX[SC]||(CUR&&SCENE_HEX[whereOf(CUR)])||null;}
 function ptyOn(){return typeof ADNDParty!=='undefined'&&!!ADNDParty.me();}
 function ptyStop(){PTY.un.forEach(u=>{try{u();}catch(e){}});PTY.un=[];PTY.pid=null;PTY.party=null;PTY.cards={};PTY.log=[];FEED.party=[];}
 async function ptyCheck(){
-  if(!CUR||!ptyOn())return;
+  if(!CUR||!ptyOn()){ptyStop();PTY.inv=[];PTY.camp=null;return;}
+  if(PTY.char!==CUR._id){ptyStop();PTY.inv=[];PTY.camp=null;PTY.char=CUR._id;}
   try{
-    if(!(await ADNDParty.ready()))return;
-    if(PTY.char!==CUR._id){ptyStop();PTY.char=CUR._id;}
-    PTY.camp=await ADNDParty.campaignOf(CUR);
-    if(!PTY.camp){ptyRender();return;}
-    const pid=await ADNDParty.seatOf(PTY.camp,String(CUR._id));
-    if(pid){PTY.inv=[];if(pid!==PTY.pid)ptyWatch(pid);}
-    else{ptyStop();PTY.inv=await ADNDParty.invitesFor(PTY.camp,[String(CUR._id)]).catch(()=>[]);}
+    const seat=await GCCSession.party.lookup(CUR);
+    if(!seat?.current())return;
+    if(PTY.camp!==seat.camp)ptyStop();
+    PTY.camp=seat.camp;PTY.inv=seat.invites;
+    if(!seat.pid)ptyStop();
+    else if(seat.pid!==PTY.pid)ptyWatch(seat.pid);
   }catch(e){console.warn('party',e);}
   ptyRender();
 }
 function ptyWatch(pid){
   ptyStop();PTY.pid=pid;
-  PTY.un.push(ADNDParty.watch(PTY.camp,pid,s=>{
+  PTY.un.push(GCCSession.party.watch("watch",PTY.camp,pid,s=>{
     if(s.gone||(s.party&&!(s.party.members||{})[String(CUR._id)])){ptyStop();ptyRender();renderFeed();return;}
     if(!s.party)return;
     PTY.party=s.party;PTY.cards=s.cards||{};ptyFollow();ptyRender();
   }));
-  PTY.un.push(ADNDParty.watchLog(PTY.camp,pid,rows=>{PTY.log=rows;ptyFeed();}));
+  PTY.un.push(GCCSession.party.watch("watchLog",PTY.camp,pid,rows=>{PTY.log=rows;ptyFeed();}));
   PCARD.char=null;partyCardSync(true);
 }
 // The party's date is the character's when it is later; a day in camp heals (the world map shares the record of it).
@@ -7060,11 +7061,11 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=193500"></script>
-<script src="adnd-travel-panel.js?v=194200"></script>
+<script src="adnd-travel-panel.js?v=194300"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
-<script src="gcc-weather-ui.js?v=194200"></script>
+<script src="gcc-weather-ui.js?v=194300"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // Both outdoor views read the same absolute Greyhawk minute and regional seed.
 (()=>{
-  const map=!!document.getElementById('map-wrap'),parent=map?document.body:document.getElementById('vp');
+  const map=GCCSession.map,parent=map?document.body:document.getElementById('vp');
   if(!parent)return;
   const sky=document.createElement('button'),panel=document.createElement('section');
   sky.id='gh-sky';sky.type='button';sky.hidden=true;sky.title='Weather and calendar';
@@ -22,15 +22,7 @@
     return {year,monthIdx,day:day+1};
   }
   function context(){
-    if(map){
-      const at=GHWild.currentClock()??ghAbsOf({year:569,monthIdx:15,day:11},state.timeOfDay||'morning');
-      return {at,c:GHClimate.at(partySub()),gm:document.body.classList.contains('gh-gm')&&!window.GHKnowledge?.preview&&!window.GCCFog?.isPreview(),id:activePcId()||'gm'};
-    }
-    if(!CUR||!parent.offsetWidth||!(SC==='road'||SCENES[SC]?.settlement))return;
-    const p=SC==='road'?window.ROAD?.P:null;
-    const at=absMin(getClock(CUR));
-    const c=p?.climate||GHClimate.resolve({col:p?.hex?.col??54,row:p?.hex?.row??49,terrain:p?.terrain||'plains',site:SCENES[SC]?.name});
-    return {at,c,gm:false,id:CUR._id};
+    if(map||parent.offsetWidth)return GCCSession.weather();
   }
   const sample=(c,at)=>GHLandWeather.getForDay({...c,campaign:ADNDWhere.camp(),minute:at,date:date(at)});
   const names={'fog-heavy':'Heavy fog','fog-light':'Light fog','rainstorm-light':'Light rain','rainstorm-heavy':'Heavy rain'};

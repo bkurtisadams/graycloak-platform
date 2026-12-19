@@ -1,15 +1,14 @@
 // Shared sidebar, active scene and both outdoor scales.
 (function(){
-  const map=!!window.GHTravel;
+  const {map,active,mode}=GCCSession;
   const dock=map?document.getElementById('travel-panel'):document.querySelector('.side');
   if(!dock)return;
   const host=window.GHTravel||{chat:()=>null,here:()=>SC};
   const runtime=GCCSheetRuntime(null,null,{}),{roster,ESC,lj,sj,clsLine,retKey,isEmptyLoot}=runtime;
-  const active=()=>map?ADNDWhere.pc:String(CUR?._id||'');
   const panel=document.createElement('div');panel.id='travel-dock';
   const names={chat:'Chat',combat:'Combat',actors:'Actors',items:'Items',monsters:'Monsters',journal:'Journal',settings:'Settings'};
   const panes=new Map(),byId=id=>document.getElementById(id);
-  const key=()=>ADNDWhere.scoped('gcc-sidebar',active());
+  const key=()=>GCCSession.scoped('gcc-sidebar');
   const prefs=()=>lj(key())||{};
   const remember=change=>{if(active())sj(key(),{...prefs(),...change})};
   const feed=()=>lj('gcc-feed-'+active())||{local:[],log:[]};
@@ -73,19 +72,10 @@
     chat.querySelector('main').before(document.createElement('div'));
     chat.append(document.createElement('form'));
   }
-  function chatParty(){
-    if(map)return host.chat();
-    if(!PTY.pid)return null;
-    return {rows:PTY.log,send:async message=>{
-      await ADNDParty.say(PTY.camp,PTY.pid,String(CUR._id),CUR.characterName||'',message,'chat',absMin(getClock(CUR)));
-      return true;
-    }};
-  }
   const chatList=map?body('chat'):byId('feed');
   const updateChat=GCCChat.mount({
     pane:chat,list:chatList,filters:chatList.previousElementSibling,form:chat.querySelector('form'),
-    active,read:map?feed:()=>FEED,party:chatParty,escape:ESC,prefs,remember,
-    local:html=>map?GCCChat.append(active(),html,'local'):say('local',html,'talk'),
+    active,...GCCSession.chat,escape:ESC,prefs,remember,
     notice:map?showToast:toast
   });
   window.addEventListener('gcc-chat-refresh',updateChat);
@@ -280,7 +270,7 @@
       check('gh-continuous','Keep marching until interrupted')+
       '<section>Sidebar layout</section>'+cmd('dock-all','Dock all tabs')+
       cmd('reset-layout','Reset sidebar and pop-out positions')+
-      '<section>System · v1.942.00</section><small>'+ESC(window.GCC_VERSION||'Greyhawk')+'</small>'+
+      '<section>System · v'+GCCSession.version+'</section><small>'+ESC(window.GCC_VERSION||'Greyhawk')+'</small>'+
       '<section>Data &amp; recovery</section>'+cmd('storage','Storage &amp; Sync')+backup+
       (gm?'<section>Game master</section>'+cmd('gm','GM tools')+
         (map?cmd('preview','Preview map knowledge'):''):'');
@@ -538,8 +528,6 @@
     render();
   }
   // Only UI references cross scenes. Never copy character data or chat content.
-  const mode=()=>map?'world':SC==='road'?'road':'scene';
-  const transferKey=(suffix='')=>ADNDWhere.scoped('gcc-sheet-transfer'+suffix,active());
   const tabs=new Set(['sheet','inv','level','spells','fx','henchmen','mounts','service']);
   const scrollables='.cw-pack,.sp-page,.win-b';
   let token='pc',parked=null;
@@ -571,24 +559,15 @@
         data.order=parked.order;
         data.token=parked.token;
       }
-      sessionStorage.setItem(transferKey(suffix),JSON.stringify(data));
+      GCCSession.windows.save(data,suffix);
     }catch(e){console.warn('Could not save scene layout',e)}
   }
   window.addEventListener('pagehide',()=>handoff(mode(),'-reload'));
-  function take(suffix){
-    try{
-      const k=transferKey(suffix),raw=sessionStorage.getItem(k);
-      sessionStorage.removeItem(k);
-      return JSON.parse(raw);
-    }catch{return null}
-  }
   function resume(){
     if(!active())return;
     sync();
-    const transfer=take(''),reload=take('-reload');
-    const data=transfer?.to===mode()?transfer:
-      performance.getEntriesByType('navigation')[0]?.type==='reload'?reload:null;
-    if(data?.to!==mode()||!Number.isFinite(data.at)||Date.now()-data.at>120000||!Array.isArray(data.sheets))return;
+    const data=GCCSession.windows.restore();
+    if(!data)return;
     if(mode()==='road'){parked=data;return}
     parked=null;
     const pcs=new Map(who().map(c=>[String(c._id),c]));
