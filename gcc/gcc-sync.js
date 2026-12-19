@@ -744,6 +744,11 @@ const GCCSync = (function() {
 
   function childKeys(item, prefix, idx) {
     if (!item || typeof item !== 'object') return [prefix + '_idx_' + idx];
+    if (prefix === 'actorref') {
+      const id = item._id || item._ref?._id;
+      if (id) return ['actorref_id_' + id];
+      prefix = 'charref';
+    }
     const keys = [];
     if (item._id) keys.push(prefix + '_id_' + item._id);
     if (item.id) keys.push(prefix + '_id_' + item.id);
@@ -764,6 +769,11 @@ const GCCSync = (function() {
 
   function tombstoneKeys(tomb, prefix) {
     if (!tomb || typeof tomb !== 'object') return [];
+    if (prefix === 'actorref') {
+      const id = tomb._id || tomb._ref?._id;
+      if (id) return ['actorref_id_' + id];
+      prefix = 'charref';
+    }
     const keys = [];
     if (tomb._id) keys.push(prefix + '_id_' + tomb._id);
     if (tomb.id) keys.push(prefix + '_id_' + tomb.id);
@@ -816,7 +826,7 @@ const GCCSync = (function() {
   function isDeletedChild(item, prefix, deletedMap) {
     if (!deletedMap) return false;
     const keys = childKeys(item, prefix, -1);
-    if (prefix === 'charref') {
+    if (prefix === 'charref' || prefix === 'actorref') {
       // Roster entries are legitimately re-added (Edit Roster toggle), so
       // charref tombstones are timestamp-gated: an entry stamped _updated
       // AFTER the tombstone survives. Legacy/stray entries carry no
@@ -893,9 +903,10 @@ const GCCSync = (function() {
     const deletedSessions = tombstoneTimeMap(merged.deletedSessions, 'ses');
     merged.sessions = mergeEmbeddedList(localCamp.sessions, cloudCamp.sessions, 'ses', localIsNewer, deletedSessions);
     merged.lore = mergeEmbeddedList(localCamp.lore, cloudCamp.lore, 'lore', localIsNewer);
-    merged.deletedCharacters = mergeTombstones(localCamp.deletedCharacters, cloudCamp.deletedCharacters, 'charref');
-    const deletedCharacters = tombstoneTimeMap(merged.deletedCharacters, 'charref');
-    merged.characters = mergeEmbeddedList(localCamp.characters, cloudCamp.characters, 'charref', localIsNewer, deletedCharacters);
+    const rosterPrefix = merged.system === 'add1e' ? 'actorref' : 'charref';
+    merged.deletedCharacters = mergeTombstones(localCamp.deletedCharacters, cloudCamp.deletedCharacters, rosterPrefix);
+    const deletedCharacters = tombstoneTimeMap(merged.deletedCharacters, rosterPrefix);
+    merged.characters = mergeEmbeddedList(localCamp.characters, cloudCamp.characters, rosterPrefix, localIsNewer, deletedCharacters);
     merged.session = Array.isArray(merged.sessions) ? merged.sessions.filter(s => s.type !== 'timeline').length : 0;
     const maxTs = Math.max(localTs, cloudTs);
     if (maxTs) merged.updated = new Date(maxTs).toISOString();

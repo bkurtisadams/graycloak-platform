@@ -190,8 +190,9 @@ const GCCInvite = (function() {
   // ── Player Roster ──
   // ══════════════════════════════════════
 
-  async function getPlayers(campaignId) {
+  async function getPlayers(campaignId, strict = false) {
     const db = getDb();
+    if (!db && strict) throw Error('Player assignments unavailable');
     if (!db) return [];
     try {
       const snap = await db.collection('campaigns').doc(campaignId).collection('players').get();
@@ -199,6 +200,7 @@ const GCCInvite = (function() {
       snap.forEach(doc => players.push({ uid: doc.id, ...doc.data() }));
       return players;
     } catch(e) {
+      if (strict) throw e;
       console.warn('[GCCInvite] getPlayers failed:', e);
       return [];
     }

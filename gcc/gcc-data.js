@@ -400,36 +400,38 @@ const GCC = (function() {
     return keys;
   }
   function reconcileRosterTombstones(camp, updates) {
+    const identity = c => camp.system === 'add1e' && (c?._id || c?._ref?._id)
+      ? ['id:' + (c._id || c._ref._id)] : rosterKeysOf(c);
     const now = new Date().toISOString();
     const prior = Array.isArray(camp.characters) ? camp.characters : [];
     const next = updates.characters;
     const nextKeys = new Set();
-    next.forEach(c => rosterKeysOf(c).forEach(k => nextKeys.add(k)));
+    next.forEach(c => identity(c).forEach(k => nextKeys.add(k)));
     const removed = prior.filter(c => {
-      const keys = rosterKeysOf(c);
+      const keys = identity(c);
       return keys.length && !keys.some(k => nextKeys.has(k));
     });
     if (removed.length) {
       const tombs = Array.isArray(camp.deletedCharacters) ? camp.deletedCharacters.slice() : [];
       removed.forEach(c => {
-        const keys = rosterKeysOf(c);
-        const existing = tombs.find(t => rosterKeysOf(t).some(k => keys.indexOf(k) !== -1));
+        const keys = identity(c);
+        const existing = tombs.find(t => identity(t).some(k => keys.indexOf(k) !== -1));
         if (existing) {
           existing.deletedAt = now;  // refresh so a re-delete beats the re-add's _updated
           if (c._id && !existing._id) existing._id = c._id;
         } else {
-          tombs.push({ _id: c._id || '', name: c.name || '', storageKey: c.storageKey || c.listKey || '', deletedAt: now });
+          tombs.push({ _id: c._id || c._ref?._id || '', name: c.name || '', storageKey: c.storageKey || c.listKey || '', deletedAt: now });
         }
       });
       tombs.sort((a, b) => String(b.deletedAt || '').localeCompare(String(a.deletedAt || '')));
       updates.deletedCharacters = tombs.slice(0, 250);
     }
     const priorByKey = {};
-    prior.forEach(c => rosterKeysOf(c).forEach(k => { priorByKey[k] = c; }));
+    prior.forEach(c => identity(c).forEach(k => { priorByKey[k] = c; }));
     const stripTs = o => { const x = Object.assign({}, o); delete x._updated; return JSON.stringify(x); };
     next.forEach(c => {
       if (!c || typeof c !== 'object') return;
-      const match = rosterKeysOf(c).map(k => priorByKey[k]).find(Boolean);
+      const match = identity(c).map(k => priorByKey[k]).find(Boolean);
       if (!match) { c._updated = now; return; }
       if (stripTs(c) !== stripTs(match)) c._updated = now;
       else if (!c._updated && match._updated) c._updated = match._updated;
@@ -587,6 +589,11 @@ const GCC = (function() {
       if (!sys) return;
       camp.characters.forEach(ref => {
         if (ref._id) return; // already migrated
+        if (camp.system === 'add1e') {
+          // Never infer an actor's identity from a name during automatic migration.
+          if (ref._ref?._id) { ref._id = ref._ref._id; changed = true; }
+          return;
+        }
         const sk = ref.storageKey || ref.listKey || '';
         if (!sk || !ref.name) return;
         const list = load(sk);

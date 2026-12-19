@@ -137,6 +137,7 @@ window.ADNDRelationships=(()=>{
     const row=roster.find(c=>idOf(c)===id);
     if(row){
       row.henchman=!!to;
+      row._updated=new Date().toISOString();
       if(to&&!online)row.pendingService=true;else delete row.pendingService;
       if(to)row.henchmanOf=to;else delete row.henchmanOf;
     }

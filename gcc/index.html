@@ -544,14 +544,16 @@ a.invite-banner-btn { display: inline-block; text-decoration: none }
 </div>
 
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-data.js?v=66c5718d"></script>
+<script src="gcc-data.js?v=191800"></script>
 <script src="gcc-images.js?v=d771a7c0"></script>
 <script src="gcc-backup.js?v=41639a0c"></script>
 <script src="gcc-header.js?v=8669c2de"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
-<script src="gcc-sync.js?v=bf7d0b33"></script>
-<script src="gcc-invite.js?v=d03935b1"></script>
+<script src="gcc-sync.js?v=191800"></script>
+<script src="gcc-invite.js?v=191800"></script>
+<script src="adnd-roster.js?v=191800"></script>
+<script src="adnd-henchmen.js?v=191800"></script>
 <script>
 // ── Init ──
 GCC.init();
@@ -736,7 +738,7 @@ async function renderCampaigns() {
         try {
           const saved = JSON.parse(localStorage.getItem(refKey)) || [];
           let found = ch._id ? saved.find(s => s._id === ch._id) : null;
-          if (!found && ch.name) found = saved.find(s => (s.heroName || s.characterName || s.name) === ch.name);
+          if (c.system!=='add1e' && !found && ch.name) found = saved.find(s => (s.heroName || s.characterName || s.name) === ch.name);
           if (found) {
             if (ch._id && found._id && ch._id !== found._id) ch._id = found._id;
             resolved = _resolveChar(found, c.system, refKey);
@@ -752,7 +754,7 @@ async function renderCampaigns() {
       const effectiveKey = resolved.storageKey || refKey;
       const charTool = charSys?.tools.find(t => t.charList === effectiveKey && t.href)
         || charSys?.tools.find(t => t.charList && !t.vehicles && t.href);
-      if(charTool && resolved.name){
+      if(charTool && resolved.name && !(c.system==='add1e' && resolved===ch && refKey)){
         const linkParam = (resolved._id || ch._id)
           ? 'id=' + encodeURIComponent(resolved._id || ch._id)
           : 'char=' + encodeURIComponent(resolved.name);
@@ -1049,9 +1051,11 @@ document.getElementById('campaign-grid').addEventListener('click', async (e) => 
     if (!(await GCCDialog.confirm('Remove character', 'Remove "' + charName + '" from this campaign?', {okText:'Remove', danger:true}))) return;
     const camp = GCC.getCampaign(campId);
     if (!camp) return;
+    if(camp.system==='add1e'&&!rmId)return ADNDRoster.warn('Resolve the missing actor ID before removal.');
     const chars = (camp.characters || []).filter(ch =>
-      rmId ? ch._id !== rmId : ch.name !== charName
+      camp.system==='add1e' ? ADNDRoster.id(ch)!==rmId : rmId ? ch._id !== rmId : ch.name !== charName
     );
+    if(camp.system==='add1e'&&!await ADNDRoster.allowed(camp,chars))return;
     GCC.updateCampaign(campId, { characters: chars, players: chars.length });
     renderCampaigns();
     return;
@@ -1078,6 +1082,7 @@ document.getElementById('btn-new-campaign').addEventListener('click', () => {
 const charsModal = document.getElementById('chars-modal');
 let charsCampId = '';
 let charsCampSystem = 'mp';
+let rosterSnapshot, pickerGeneration=0;
 let charsSelected = new Set(); // set of character names currently in team
 let charsPlayerAssigned = [];  // resolved player-assigned characters (Firestore)
 let charsPlayerKeys = new Set(); // _ids + lowercase names of player-assigned chars
@@ -1085,6 +1090,8 @@ let charsPlayerKeys = new Set(); // _ids + lowercase names of player-assigned ch
 function openCharsModal(campId) {
   const camp = GCC.loadCampaigns().find(c => c.id === campId);
   if (!camp) return;
+  pickerGeneration++;
+  rosterSnapshot=JSON.stringify(camp.characters||[]);
   charsCampId = campId;
   charsCampSystem = camp.system || 'mp';
   document.getElementById('cf-camp-id').value = campId;
@@ -1095,6 +1102,10 @@ function openCharsModal(campId) {
   charsSelected = new Set();
   const _savedForSelect = _getSavedCharsForSystem(charsCampSystem);
   (camp.characters || []).forEach(ch => {
+    if(charsCampSystem==='add1e'){
+      charsSelected.add(ADNDRoster.id(ch)||ch.name);
+      return;
+    }
     // Try matching by _id first
     let match = _savedForSelect.find(sc => sc._id && sc._id === ch._id);
     // Fallback: match by name
@@ -1113,7 +1124,7 @@ function openCharsModal(campId) {
 function closeCharsModal() { charsModal.classList.remove('open'); }
 
 // Fetch player-assigned characters so the picker can show them as locked/assigned
-async function _loadPlayerAssigned(campId) {
+async function _loadPlayerAssigned(campId, generation=pickerGeneration) {
   if (typeof GCCInvite === 'undefined' || !GCCAuth?.getUser()) return;
   let players = [];
   try { players = await GCCInvite.getPlayers(campId); } catch(e) { return; }
@@ -1124,18 +1135,24 @@ async function _loadPlayerAssigned(campId) {
     let ch = null;
     try { ch = await GCCInvite.getPlayerCharacterWithFallback(campId, p.uid, p.listKey, p.charId); } catch(e) {}
     if (charsCampId !== campId) return;
+    if (charsCampSystem==='add1e' && (!ch || (ch._id && ch._id!==p.charId))) {
+      ch={_id:p.charId,characterName:GCC.getCampaign(campId)?.characters?.find(r=>r._id===p.charId)?.name || 'Assigned character'};
+    }
     if (!ch) continue;
     const r = _resolveChar(ch, charsCampSystem, p.listKey);
     r.player = p.displayName || r.player || '';
     assigned.push(r);
     if (ch._id) keys.add(ch._id);
     if (p.charId) keys.add(p.charId);
-    if (r.name) keys.add(r.name.trim().toLowerCase());
+    if (charsCampSystem!=='add1e' && r.name) keys.add(r.name.trim().toLowerCase());
   }
+  if(generation!==pickerGeneration)return;
   charsPlayerAssigned = assigned;
   charsPlayerKeys = keys;
   // Drop GM-ref selections that duplicate a player assignment
-  Array.from(charsSelected).forEach(k => {
+  if(charsCampSystem==='add1e'){
+    for(const row of GCC.getCampaign(campId)?.characters||[])if(keys.has(ADNDRoster.id(row)))charsSelected.add(ADNDRoster.id(row));
+  }else Array.from(charsSelected).forEach(k => {
     if (charsPlayerKeys.has(k) || charsPlayerKeys.has(String(k).trim().toLowerCase())) charsSelected.delete(k);
   });
   renderCharsPicker();
@@ -1158,6 +1175,10 @@ function renderCharsPicker() {
 
   // Find orphans — team refs with no matching saved character
   const orphans = teamRefs.filter(ref => {
+    if(charsCampSystem==='add1e'){
+      const id=ADNDRoster.id(ref);
+      return id ? !savedById[id]&&!charsPlayerKeys.has(id)&&charsSelected.has(id) : true;
+    }
     if (ref._id && savedById[ref._id]) return false;
     if (ref.name && savedByName[ref.name]) return false;
     if (ref._id && charsPlayerKeys.has(ref._id)) return false;
@@ -1198,7 +1219,7 @@ function renderCharsPicker() {
     html += '<div style="font-size:9px;color:var(--tx3);letter-spacing:1px;margin:6px 0 4px;font-family:var(--fsc)">UNRESOLVED (no saved data found)</div>';
     orphans.forEach(ref => {
       const refName = ref.name || 'Unknown';
-      html += `<div class="chars-picker-item orphan" data-orphan-id="${ESC(ref._id || '')}" data-orphan-name="${ESC(refName)}">
+      html += `<div class="chars-picker-item orphan" data-orphan-id="${ESC(ADNDRoster.id(ref))}" data-orphan-name="${ESC(refName)}">
         <div class="chars-picker-check" style="border-color:var(--red);color:var(--red)">✕</div>
         <div class="cp-portrait-ph">?</div>
         <div class="cp-info">
@@ -1211,7 +1232,7 @@ function renderCharsPicker() {
 
   // Render saved characters with toggle
   html += saved.map((sc, i) => {
-    if ((sc._id && charsPlayerKeys.has(sc._id)) || (sc.name && charsPlayerKeys.has(sc.name.trim().toLowerCase()))) return '';
+    if ((sc._id && charsPlayerKeys.has(sc._id)) || (charsCampSystem!=='add1e' && sc.name && charsPlayerKeys.has(sc.name.trim().toLowerCase()))) return '';
     const key = sc._id || sc.name;
     const sel = charsSelected.has(key);
     const portraitHtml = sc.portrait
@@ -1225,7 +1246,7 @@ function renderCharsPicker() {
         <div class="cp-sub">${ESC(sc.sub)}</div>
         ${sc.player ? '<div class="cp-player">' + ESC(sc.player) + '</div>' : ''}
       </div>
-      <button class="cp-del-btn" data-cp-del="${i}" title="Delete character permanently">🗑</button>
+      ${charsCampSystem==='add1e'?'':'<button class="cp-del-btn" data-cp-del="'+i+'" title="Delete character permanently">🗑</button>'}
     </div>`;
   }).join('');
 
@@ -1273,6 +1294,10 @@ function renderCharsPicker() {
     el.addEventListener('click', () => {
       const orphanId = el.dataset.orphanId;
       const orphanName = el.dataset.orphanName;
+      if(charsCampSystem==='add1e'){
+        if(!orphanId)return ADNDRoster.warn('This reference has no actor ID. Resolve its identity before removing it.');
+        charsSelected.delete(orphanId);renderCharsPicker();return;
+      }
       const camp = GCC.getCampaign(charsCampId);
       if (!camp) return;
       const chars = (camp.characters || []).filter(ch =>
@@ -1286,8 +1311,21 @@ function renderCharsPicker() {
 }
 
 // Save — store references (name + storageKey + _id)
-document.getElementById('cf-save').addEventListener('click', () => {
+document.getElementById('cf-save').addEventListener('click', async () => {
   const saved = _getSavedCharsForSystem(charsCampSystem);
+  if(charsCampSystem==='add1e'){
+    const camp=GCC.getCampaign(charsCampId), generation=pickerGeneration;
+    if(!camp||rosterSnapshot!==JSON.stringify(camp.characters||[]))
+      return ADNDRoster.warn('The roster changed. Reopen it and retry.');
+    let characters;
+    try{characters=ADNDRoster.build(camp.characters||[],saved,charsSelected,charsPlayerKeys)}
+    catch(e){return ADNDRoster.warn(e.message)}
+    const selection=JSON.stringify([...charsSelected]);
+    if(!await ADNDRoster.allowed(camp,characters)||generation!==pickerGeneration||
+       !charsModal.classList.contains('open')||selection!==JSON.stringify([...charsSelected]))return;
+    GCC.updateCampaign(camp.id,{characters,players:characters.length});
+    closeCharsModal();renderCampaigns();return;
+  }
   // Preserve per-entry flags (isTeam party-promotion, henchman) across edits —
   // rebuilding bare refs here was wiping ☆ Party promotions every save.
   const prior = (GCC.getCampaign(charsCampId)?.characters) || [];

@@ -671,19 +671,20 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 </div></div>
 
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-data.js?v=66c5718d"></script>
+<script src="gcc-data.js?v=191800"></script>
 <script src="gcc-images.js?v=d771a7c0"></script>
 <script src="gcc-sections.js?v=f6a7a92b"></script>
 <script src="gcc-backup.js?v=41639a0c"></script>
 <script src="gcc-header.js?v=8669c2de"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
-<script src="gcc-sync.js?v=190703"></script>
+<script src="gcc-sync.js?v=191800"></script>
 <script src="gcc-storage.js?v=e0bcb37c"></script>
-<script src="gcc-invite.js?v=d03935b1"></script>
+<script src="gcc-invite.js?v=191800"></script>
+<script src="adnd-roster.js?v=191800"></script>
 <script src="adnd-party.js?v=79d6a918"></script>
 <script src="adnd-henchmen.js?v=190703"></script>
-<script src="adnd-relationships.js?v=190703"></script>
+<script src="adnd-relationships.js?v=191800"></script>
 <script src="gcc-table-feed.js?v=ab655d68"></script>
 <script>
 GCC.init();
@@ -903,7 +904,8 @@ function dedupeCampaignData(camp){
   if(!camp)return false;
   let changed=false;
   if(Array.isArray(camp.characters)){
-    const res=dedupeByKeys(camp.characters,[charRefDedupeKey],mergeCharRefs);
+    const identity=camp.system==='add1e'?r=>ADNDRoster.id(r)?'id:'+ADNDRoster.id(r):'':charRefDedupeKey;
+    const res=dedupeByKeys(camp.characters,[identity],mergeCharRefs);
     if(res.changed){camp.characters=res.list;changed=true}
   }
   if(Array.isArray(camp.sessions)){
@@ -933,8 +935,8 @@ function buildCharLookup(camp){
     const refKey=ch.storageKey||ch.listKey||(ch._ref?ch._ref.storageKey:'')||'';
     const saved=listFor(refKey);
     let found=ch._id?saved.find(x=>x._id===ch._id):null;
-    if(!found&&ch.name)found=saved.find(x=>(x.heroName||x.characterName||x.name)===ch.name);
-    if(!found)found=saved.find(x=>(x.heroName||x.characterName||x.name||'')===id);
+    if(camp.system!=='add1e'&&!found&&ch.name)found=saved.find(x=>(x.heroName||x.characterName||x.name)===ch.name);
+    if(!found&&camp.system!=='add1e')found=saved.find(x=>(x.heroName||x.characterName||x.name||'')===id);
     if(found){name=found.heroName||found.characterName||found.name||name;portrait=found.portraitData||found.portrait||found._image||portrait}
     out.set(id,{name,portrait});
   });
@@ -1132,6 +1134,7 @@ async function migrateImagesToIDB(camp){
 }
 
 function reconcileCharRefs(camp){
+  if(camp?.system==='add1e')return false;
   if(!camp||!camp.characters||!camp.characters.length)return false;
   const sys=GCC.SYSTEM_DEFS.find(s=>s.id===camp.system);
   if(!sys)return false;
@@ -1270,14 +1273,16 @@ async function render(){
     :`<div style="margin-bottom:14px" id="camp-desc-box">${_descEditing?descEditHtml(camp.description):descViewHtml(camp.description,true)}</div>`;
 
   // Pre-resolve characters to count PCs vs NPCs
-  const chars=camp.characters||[];let pcCount=0,npcCount=0;
+  const chars=(camp.characters||[]).map(r=>
+    camp.system==='add1e'&&!r._id&&r._ref?._id ? {...r,_id:r._ref._id} : r);
+  let pcCount=0,npcCount=0;
   const resolvedChars=chars.map(ch=>{
     let resolved=ch;const refKey=ch.storageKey||ch.listKey||(ch._ref?ch._ref.storageKey:'')||'';
     if(pm_){
       // Player mode: characters are snapshots from Firestore, resolve directly
       resolved=resolveChar(ch,camp.system,refKey);
     } else if(refKey){
-      try{const saved=JSON.parse(localStorage.getItem(refKey))||[];let found=ch._id?saved.find(s=>s._id===ch._id):null;if(!found&&ch.name)found=saved.find(s=>(s.heroName||s.characterName||s.name)===ch.name);if(found){if(ch._id&&found._id&&ch._id!==found._id)ch._id=found._id;resolved=resolveChar(found,camp.system,refKey)}}catch(e){}
+      try{const saved=JSON.parse(localStorage.getItem(refKey))||[];let found=ch._id?saved.find(s=>s._id===ch._id):null;if(camp.system!=='add1e'&&!found&&ch.name)found=saved.find(s=>(s.heroName||s.characterName||s.name)===ch.name);if(found){if(ch._id&&found._id&&ch._id!==found._id)ch._id=found._id;resolved=resolveChar(found,camp.system,refKey)}}catch(e){}
     }
     if(resolved.charType==='pc')pcCount++;else if(resolved.charType==='npc')npcCount++;
     return{ch,resolved,refKey};
@@ -1309,7 +1314,8 @@ async function render(){
     const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${resolved.portrait}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
     let nameHtml,viewHref='';const charSys=GCC.SYSTEM_DEFS.find(s=>s.id===camp.system);const effectiveKey=resolved.storageKey||refKey;
     const charTool=charSys?.tools.find(t=>t.charList===effectiveKey&&t.href)||charSys?.tools.find(t=>t.charList&&!t.vehicles&&t.href);
-    if(!_isPlayerMode&&charTool&&resolved.name){const idv=resolved._id||ch._id;const linkParam=idv?'id='+encodeURIComponent(idv):'char='+encodeURIComponent(resolved.name);const href=charTool.href+(charTool.href.includes('?')?'&':'?')+linkParam+(idv?'&char='+encodeURIComponent(resolved.name):'');viewHref=href+'&mode=view';nameHtml=`<a href="${ESC(viewHref)}">${ESC(resolved.name)}</a> <a href="${ESC(href)}" style="font-size:9px;color:var(--tx3);text-decoration:none" title="Edit">✎</a>`}else{nameHtml=ESC(resolved.name||ch.name||'Unnamed')}
+    const unresolved=camp.system==='add1e'&&!pm_&&resolved===ch&&!!refKey;
+    if(!unresolved&&!_isPlayerMode&&charTool&&resolved.name){const idv=resolved._id||ch._id;const linkParam=idv?'id='+encodeURIComponent(idv):'char='+encodeURIComponent(resolved.name);const href=charTool.href+(charTool.href.includes('?')?'&':'?')+linkParam+(idv?'&char='+encodeURIComponent(resolved.name):'');viewHref=href+'&mode=view';nameHtml=`<a href="${ESC(viewHref)}">${ESC(resolved.name)}</a> <a href="${ESC(href)}" style="font-size:9px;color:var(--tx3);text-decoration:none" title="Edit">✎</a>`}else{nameHtml=ESC(resolved.name||ch.name||'Unnamed')}
     const role=opts.role||resolved.charType||'';
     const roleBadge=role?`<span class="entity-badge ${role}">${role.toUpperCase()}</span>`:'';
     const reserveBadge=opts.reserve?`<span class="entity-badge reserve">INACTIVE</span>`:'';
@@ -1319,7 +1325,7 @@ async function render(){
     const sortAttr=opts.sort!=null?` data-sort="${opts.sort}"`:'';
     const lastSeen=opts.lastSeen||'';
     const lastSeenHtml=lastSeen?`<div class="entity-lastseen">Last: ${ESC(lastSeen)}</div>`:'';
-    const playerHtml=resolved.player
+    const playerHtml=unresolved?'<div class="entity-player">Sheet unavailable</div>':resolved.player
       ?'<div class="entity-player">'+ESC(resolved.player)+'</div>'
       :(role==='pc'?'<div class="entity-player entity-player-unassigned">unassigned</div>':'');
     return`<div class="entity-card" data-entity-name="${ESC((resolved.name||ch.name||'').trim().toLowerCase())}" data-char-id="${ESC(ch._id||'')}"${viewHref?` data-view-href="${ESC(viewHref)}"`:''}${sortAttr}><div class="entity-pip" style="background:${col}"></div>${portraitHtml}<div class="entity-info"><div class="entity-name">${nameHtml}${roleBadge}${reserveBadge}${henchBadge}</div><div class="entity-sub">${ESC(resolved.sub||'')}</div>${resolved.statsHtml||''}${playerHtml}${lastSeenHtml}</div>${actionsHtml}</div>`;
@@ -1328,6 +1334,7 @@ async function render(){
   // Party tab — GM controls: set role (PC/NPC), reserve flag (PCs only), remove
   function charManageActions(ch,role,reserve){
     if(pm_)return '';
+    if(camp.system==='add1e'&&!ch._id)return '<small>Missing actor ID</small>';
     const key=ESC(ch._id||ch.name||'');
     let btns=role==='pc'
       ? `<button class="session-action-btn" data-char-role="${key}" data-role="npc" title="Change to NPC">→ NPC</button>`
@@ -1348,7 +1355,7 @@ async function render(){
   // Party tab — ONE unified roster, role-tagged (PC / NPC) with a reserve flag.
   // Sort: active PCs (0) -> reserve PCs (1) -> NPCs (2). Player-assigned
   // characters are appended as PCs by loadPlayerChars, which also dedupes any
-  // GM roster entry that points at the same character (keyed on id, then name).
+  // GM roster entry for the same actor. AD&D uses IDs exclusively.
   const teamName=camp.teamName||GCC.teamLabel(camp.system);
   function entryRole(item){
     if(item.ch.role==='pc'||item.ch.role==='npc')return item.ch.role;
@@ -1681,7 +1688,7 @@ async function openGMAssignModal(playerUid){
   for(const ch of chars){
     const refKey=ch.storageKey||ch.listKey||'';
     let saved=null;
-    if(refKey){try{const list=JSON.parse(localStorage.getItem(refKey))||[];saved=ch._id?list.find(s=>s._id===ch._id):null;if(!saved&&ch.name)saved=list.find(s=>(s.heroName||s.characterName||s.name)===ch.name)}catch(e){}}
+    if(refKey){try{const list=JSON.parse(localStorage.getItem(refKey))||[];saved=ch._id?list.find(s=>s._id===ch._id):null;if(camp.system!=='add1e'&&!saved&&ch.name)saved=list.find(s=>(s.heroName||s.characterName||s.name)===ch.name)}catch(e){}}
     if(saved){
       const resolved=resolveChar(saved,camp.system,refKey);
       const portrait=resolved.portrait||null;
@@ -1770,7 +1777,7 @@ async function loadPlayerChars(){
   const pm_=_isPlayerMode;
   const players=user?await GCCInvite.getPlayers(campId):[];
   if(seq!==_playerCharsLoadSeq||!grid.isConnected)return;
-  grid.querySelectorAll('[data-player-card="1"]').forEach(card=>card.remove());
+  const adnd=camp.system==='add1e';
   const withChars=players.filter(p=>p.charId);
   const reserveMap=camp.playerReserve||{};
   const lastSeenMap=buildLastSeenMap(camp);
@@ -1792,7 +1799,7 @@ async function loadPlayerChars(){
       try{
         const savedList=JSON.parse(localStorage.getItem(charTool.charList))||[];
         const byId=idv?savedList.find(s=>s&&s._id===idv):null;
-        if(!byId){
+        if(!byId&&camp.system!=='add1e'){
           const byName=savedList.find(s=>s&&(s.heroName||s.characterName||s.name)===resolved.name);
           if(byName&&byName._id)idv=byName._id;
         }
@@ -1812,10 +1819,26 @@ async function loadPlayerChars(){
   const cards=[];
   for(let i=0;i<withChars.length;i++){
     const p=withChars[i];
-    if(p.charId)playerKeys.add('id:'+p.charId);
-    const ch=await GCCInvite.getPlayerCharacterWithFallback(campId,p.uid,p.listKey,p.charId);
+    if(!adnd&&p.charId)playerKeys.add('id:'+p.charId);
+    let ch;
+    try{ch=await GCCInvite.getPlayerCharacterWithFallback(campId,p.uid,p.listKey,p.charId)}
+    catch(e){console.warn('Player character unavailable',e)}
+    if(adnd&&ch?._id&&ch._id!==p.charId)ch=null;
+    if(adnd&&emittedPlayerKeys.has(p.charId))continue;
     if(seq!==_playerCharsLoadSeq||!grid.isConnected)return;
-    if(!ch)continue;
+    if(!ch){
+      if(adnd&&!emittedPlayerKeys.has(p.charId)&&!(camp.characters||[]).some(r=>ADNDRoster.id(r)===p.charId)){
+        emittedPlayerKeys.add(p.charId);
+        cards.push('<div class="entity-card entity-card-player" data-player-card="1" data-char-id="'+ESC(p.charId)+'"><div class="entity-info">'+ESC(p.displayName||'Player')+' · Character unavailable</div></div>');
+      }
+      continue;
+    }
+    if(adnd){
+      // Keep service actions visible on existing henchmen, even for inconsistent legacy assignments.
+      const ref=(camp.characters||[]).find(r=>ADNDRoster.id(r)===p.charId);
+      if(ref?.henchman||ref?.henchmanOf)continue;
+      playerKeys.add('id:'+p.charId);
+    }
     const resolved=resolveChar(ch,camp.system,p.listKey);
     const nm=(resolved.name||'').trim().toLowerCase();
     const playerCardKey=ch._id||p.charId||((p.listKey?`${p.listKey}:`:':')+nm);
@@ -1837,11 +1860,15 @@ async function loadPlayerChars(){
     cards.push(`<div class="entity-card entity-card-player" data-player-card="1" data-player-uid="${ESC(p.uid||'')}" data-entity-name="${ESC(nm)}" data-char-id="${ESC(ch._id||p.charId||'')}"${nameInfo.viewHref?` data-view-href="${ESC(nameInfo.viewHref)}"`:''} data-sort="${rosterSort('pc',reserve)}"><div class="entity-pip" style="background:${col}"></div>${portraitHtml}<div class="entity-info"><div class="entity-name">${nameInfo.html}<span class="entity-badge pc">PC</span>${reserveBadge}</div><div class="entity-sub">${ESC(resolved.sub||'')}</div>${resolved.statsHtml||''}${playerLabel}${lastSeenHtml}</div>${actionsHtml}</div>`);
   }
 
-  // Dedup: drop any GM roster card that points at a character a player owns
+  // Commit the completed player batch together. Retain original GM controls for unassignment.
+  grid.querySelectorAll('[data-player-card="1"]').forEach(card=>card.remove());
+  grid.querySelectorAll('[data-replaced]').forEach(card=>{delete card.dataset.replaced;card.style.display=''});
   grid.querySelectorAll('.entity-card').forEach(card=>{
     const id=card.getAttribute('data-char-id')||'';
     const cnm=card.getAttribute('data-entity-name')||'';
-    if((id&&playerKeys.has('id:'+id))||(cnm&&playerKeys.has('nm:'+cnm)))card.remove();
+    if((id&&playerKeys.has('id:'+id))||(!adnd&&cnm&&playerKeys.has('nm:'+cnm))){
+      if(adnd){card.dataset.replaced='1';card.style.display='none'}else card.remove();
+    }
   });
 
   // Append player PC cards, then sort the whole roster
@@ -1851,8 +1878,10 @@ async function loadPlayerChars(){
     .forEach(c=>grid.appendChild(c));
 
   // Recount + empty state
-  const n=grid.querySelectorAll('.entity-card').length;
-  const cnt=document.getElementById('roster-count');if(cnt)cnt.textContent=n||'';
+  const n=grid.querySelectorAll('.entity-card:not([data-replaced])').length;
+  const tab=document.querySelector('[data-tab="party"]');
+  if(tab)tab.textContent='PARTY ('+n+')';
+  const cnt=document.getElementById('roster-count');if(cnt)cnt.textContent=String(n);
   const empty=document.getElementById('roster-empty');
   if(empty){if(n){grid.style.display='';empty.style.display='none'}else{grid.style.display='none';empty.style.display=''}}
 
@@ -1861,7 +1890,7 @@ async function loadPlayerChars(){
 }
 function toggleCharFlag(key,flag){
   const camp=getCamp();if(!camp||!camp.characters)return;
-  const entry=camp.characters.find(c=>(c._id&&c._id===key)||c.name===key);
+  const entry=camp.characters.find(c=>camp.system==='add1e'?ADNDRoster.id(c)===key:(c._id&&c._id===key)||c.name===key);
   if(!entry)return;
   entry[flag]=!entry[flag];
   GCC.updateCampaign(campId,{characters:camp.characters});
@@ -1923,8 +1952,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(u=>{i
 
 function setCharRole(key,role){
   const camp=getCamp();if(!camp||!camp.characters)return;
-  const entry=camp.characters.find(c=>(c._id&&c._id===key)||c.name===key);
+  const entry=camp.characters.find(c=>camp.system==='add1e'?ADNDRoster.id(c)===key:(c._id&&c._id===key)||c.name===key);
   if(!entry)return;
+  if(camp.system==='add1e'&&role==='npc'&&camp.characters.some(r=>r.henchmanOf===key))
+    return ADNDRoster.warn('Reassign this PC’s henchmen before converting to NPC.');
   entry.role=(role==='pc')?'pc':'npc';
   if(entry.role==='npc')delete entry.reserve;  // reserve only applies to PCs
   delete entry.isTeam;                          // superseded by role
@@ -1942,12 +1973,13 @@ function togglePlayerReserve(uid){
 
 async function deleteCharFromCampaign(key){
   const camp=getCamp();if(!camp||!camp.characters)return;
-  const entry=camp.characters.find(c=>(c._id&&c._id===key)||c.name===key);
+  const entry=camp.characters.find(c=>camp.system==='add1e'?ADNDRoster.id(c)===key:(c._id&&c._id===key)||c.name===key);
   if(!entry)return;
   const nm=entry.name||'this character';
   const ok=await GCCDialog.confirm('Remove from campaign','Remove "'+nm+'" from this campaign?<br>(The saved character itself is not deleted.)',{okText:'Remove',danger:true});
   if(!ok)return;
-  clearStoredCampaignAssignment(entry,camp.id);
+  if(camp.system==='add1e'&&!await ADNDRoster.allowed(camp,camp.characters.filter(c=>c!==entry)))return;
+  clearStoredCampaignAssignment(camp.system==='add1e'?{...entry,_id:ADNDRoster.id(entry)}:entry,camp.id);
   camp.characters=camp.characters.filter(c=>c!==entry);
   GCC.updateCampaign(campId,{characters:camp.characters});
   render();
@@ -1955,6 +1987,7 @@ async function deleteCharFromCampaign(key){
 
 async function deleteCharFromCampaignByName(name){
   const camp=getCamp();if(!camp||!camp.characters)return;
+  if(camp.system==='add1e')return ADNDRoster.warn('Remove by actor ID from the roster.');
   const target=(name||'').trim().toLowerCase();
   const entry=camp.characters.find(c=>(c.name||'').trim().toLowerCase()===target);
   if(!entry)return;
