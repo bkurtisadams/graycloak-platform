@@ -135,8 +135,8 @@ window.GHCamp=(()=>{
       const hit=campChecks(from,until),end=hit?.abs??until;
       const key=ADNDWhere.clockKey(activePcId()),day=Math.floor(end/1440);
       try{
-        const k=JSON.parse(localStorage.getItem(key)||'{}');
-        localStorage.setItem(key,JSON.stringify({...k,year:Math.floor(day/364),doy:day%364,min:end%1440}));
+        const k=JSON.parse((globalThis.GHSave||localStorage).getItem(key)||'{}');
+        (globalThis.GHSave||localStorage).setItem(key,JSON.stringify({...k,year:Math.floor(day/364),doy:day%364,min:end%1440}));
       }catch{return showToast('Could not save camp time. Check browser storage.')}
       if(hit){hit.result.watch=interrupt(end);return GHMapHost.stageCamp(hit)}
       finish(from,end);

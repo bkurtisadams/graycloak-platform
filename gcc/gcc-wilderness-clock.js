@@ -14,7 +14,7 @@
     }
   }
   function read(key){
-    let rows;try{rows=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){if(e instanceof SyntaxError)return [];throw e;}
+    let rows;try{rows=JSON.parse((globalThis.GHSave||localStorage).getItem(key)||'[]')}catch(e){if(e instanceof SyntaxError)return [];throw e;}
     return Array.isArray(rows)?rows.filter(x=>Number.isFinite(x?.abs)):[];
   }
   function merge(key,remote){
@@ -22,7 +22,7 @@
     const byTime=new Map();
     for(const row of [...read(key),...remote])if(Number.isFinite(row?.abs))byTime.set(row.abs,row);
     const rows=[...byTime.values()].sort((a,b)=>a.abs-b.abs).slice(-96);
-    localStorage.setItem(key,JSON.stringify(rows));
+    (globalThis.GHSave||localStorage).setItem(key,JSON.stringify(rows));
   }
   function check(config,event,ctx,activity){
     const {key,mode}=config,{slot,abs}=event;
@@ -33,11 +33,11 @@
     const roll=hit.occurs && typeof hit.occurs==='object'?hit.occurs:hit;
     entries.push({abs,slot,mode,activity,terrain:ctx.dmgTerrain,die:roll.die||0,roll:roll.roll||0,
       encounterId:hit.encounterId||null,monster:hit.monster?.name||hit.monster||null});
-    try{localStorage.setItem(key,JSON.stringify(entries.slice(-96)));}
+    try{(globalThis.GHSave||localStorage).setItem(key,JSON.stringify(entries.slice(-96)));}
     catch(e){
       config.retry={abs,hit};
       if(e.name!=='QuotaExceededError'||entries.length<=24)throw e;
-      localStorage.setItem(key,JSON.stringify(entries.slice(-24)));
+      (globalThis.GHSave||localStorage).setItem(key,JSON.stringify(entries.slice(-24)));
     }
     delete config.retry;
     return hit;

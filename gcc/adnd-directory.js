@@ -231,7 +231,7 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
         if(camp&&(!ref||(ref.partyMember??(a.type==='pc'&&String(list[i]._born?.camp)!==String(cp)))))throw Error('Remove this character from the campaign party first.');
         if(ret.members?.length||ret.mounts?.length||list[i].familiar||list[i].actorInventories?.actors?.length||
           camps.some(c=>c.characters?.some(x=>String(x.henchmanOf)===pc)))throw Error('Release followers, mounts and familiars before deleting.');
-        if(localStorage.getItem(ADNDWhere.scoped('gh-journey-active',pc))||
+        if((globalThis.GHSave||localStorage).getItem(ADNDWhere.scoped('gh-journey-active',pc))||
            (!map&&(CB||ADNDMembership.travellers(PTY.party).map(String).includes(pc)))||
            (map&&window.GHPartyHUD?.companions?.()?.some(x=>String(x.id)===pc)))
           throw Error('Finish the journey or combat and leave the travelling party first.');

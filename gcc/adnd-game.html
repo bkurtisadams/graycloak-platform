@@ -408,7 +408,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
-<script src="adnd-where.js?v=1900"></script>
+<script src="gcc-travel-save.js?v=192801"></script>
+<script src="adnd-where.js?v=192801"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -416,8 +417,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
-<script src="gcc-wilderness-clock.js?v=1894"></script>
-<script src="adnd-road.js?v=192200"></script>
+<script src="gcc-wilderness-clock.js?v=192801"></script>
+<script src="adnd-road.js?v=192801"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -913,8 +914,8 @@ function tripDays(miles,terrain,slowInches){return miles/(Math.max(1,slowInches)
 let SC='hommlet',LV=null;
 const ESC_MAP={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};const ESC=s=>(s==null?'':String(s)).replace(/[&<>"']/g,c=>ESC_MAP[c]);
 const $=id=>document.getElementById(id);
-const lj=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
-const sj=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const lj=k=>{try{return JSON.parse((String(k).startsWith('gcc-clock')?GHSave:localStorage).getItem(k)||'null')}catch(e){return null}};
+const sj=(k,v)=>{try{(String(k).startsWith('gcc-clock')?GHSave:localStorage).setItem(k,JSON.stringify(v))}catch(e){}};
 const cap=s=>s?String(s).charAt(0).toUpperCase()+String(s).slice(1):'';
 
 // ── characters ──
@@ -6965,8 +6966,13 @@ function bootEnter(){
   const a=BOOT_ENTER;BOOT_ENTER=null;if(BOOT_ROAD)startRoad(a);else enterWorld(a);return true;
 }
 // boot
-(function boot(){
+(async function boot(){
   const q=new URLSearchParams(location.search);
+  if(q.has("road")||q.has("enter")){
+    // Road encounters use creature modules loaded below this script.
+    if(document.readyState==="loading")await new Promise(done=>document.addEventListener("DOMContentLoaded",done,{once:true}));
+    await GHSave.ready;
+  }
   try{if(q.get('gm')==='1')localStorage.setItem(GM_KEY,'1');else if(q.get('gm')==='0')localStorage.removeItem(GM_KEY);}catch(e){}
   $('gm-btn').style.display=isGM()?'':'none';
   const act=ADNDWhere.pc;
@@ -6989,7 +6995,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-charwin.js?v=192100"></script>
 <script src="adnd-items.js?v=0df1b8b5"></script>
 <script src="adnd-traps.js?v=abd9ba1d"></script>
-<script src="adnd-sheet-runtime.js?v=192200"></script>
+<script src="adnd-sheet-runtime.js?v=192801"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=192700">
 <script src="adnd-compendium.js?v=190800"></script>
@@ -7001,8 +7007,8 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
-<script src="adnd-directory.js?v=192800"></script>
-<script src="adnd-travel-panel.js?v=192800"></script>
+<script src="adnd-directory.js?v=192801"></script>
+<script src="adnd-travel-panel.js?v=192801"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
 <script src="gcc-climate.js?v=1905"></script>

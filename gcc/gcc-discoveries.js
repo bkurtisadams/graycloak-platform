@@ -53,9 +53,9 @@ window.GHDiscoveries=(()=>{
     try{
       const start=now(), end=start+minutes(), hit=campChecks(start,end,'search'), until=hit?.abs??end;
       if(group)await h.searchUntil(until);
-      const k=ADNDWhere.clockKey(activePcId()), prev=JSON.parse(localStorage.getItem(k)||'{}')||{};
+      const k=ADNDWhere.clockKey(activePcId()), prev=JSON.parse(GHSave.getItem(k)||'{}')||{};
       const day=Math.floor(until/1440);
-      localStorage.setItem(k,JSON.stringify({...prev,year:Math.floor(day/364),doy:day%364,min:until%1440}));
+      GHSave.setItem(k,JSON.stringify({...prev,year:Math.floor(day/364),doy:day%364,min:until%1440}));
       if(hit){
         if(!GHMapHost.stageCamp(hit))showToast('Search interrupted by '+(hit.result.monster?.name||'an encounter'));
         return;

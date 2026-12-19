@@ -793,7 +793,7 @@ body.phud #phud-sheet.on { display:flex; }
         if (hit){
           await P().move(campId, partyId, { clockAbs: hit.abs, checks:checks() });
           await say('The party made camp, and the camp was disturbed' + (hit.slot === 'night' ? ' in the night.' : '.'), 'note');
-          try { const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } localStorage.setItem(ADNDWhere.clockKey(charId), JSON.stringify(k)); } } catch (e) {}
+          try { const k = JSON.parse((globalThis.GHSave||localStorage).getItem(ADNDWhere.clockKey(charId)) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } (globalThis.GHSave||localStorage).setItem(ADNDWhere.clockKey(charId), JSON.stringify(k)); } } catch (e) {}
           hit.result.watch=GHCamp.interrupt(hit.abs);
           if (H.stageCamp && H.stageCamp(hit)) return;
         } else {
@@ -847,9 +847,9 @@ body.phud #phud-sheet.on { display:flex; }
     if (t != null && t !== lastAbs){
       lastAbs = t;
       try {
-        const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null');
+        const k = JSON.parse((globalThis.GHSave||localStorage).getItem(ADNDWhere.clockKey(charId)) || 'null');
         const mine = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null;
-        if (mine == null || t > mine) localStorage.setItem(ADNDWhere.clockKey(charId), JSON.stringify(P().fromAbs(t)));
+        if (mine == null || t > mine) (globalThis.GHSave||localStorage).setItem(ADNDWhere.clockKey(charId), JSON.stringify(P().fromAbs(t)));
       } catch (e) {}
     }
     healFromRest();
@@ -891,7 +891,7 @@ body.phud #phud-sheet.on { display:flex; }
     if (!pc) return;
     if (!campId){ H.toast("This character isn't on a campaign's roster. Add it on the campaign page, then try again."); H.badge(); return; }
     try {
-      const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null');
+      const k = JSON.parse((globalThis.GHSave||localStorage).getItem(ADNDWhere.clockKey(charId)) || 'null');
       const clockAbs = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : (570 * 364 + 347) * 1440 + 17 * 60;
       const here = H.partyHex();
       const pid = await P().form(campId, charId, { at: hereAt(), clockAbs, card: baseCard() });
@@ -905,7 +905,7 @@ body.phud #phud-sheet.on { display:flex; }
   }
 
   function myClock(){
-    try { const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(charId)) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; }
+    try { const k = JSON.parse((globalThis.GHSave||localStorage).getItem(ADNDWhere.clockKey(charId)) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; }
   }
 
   // An invitation from the world-map badge: join where the party stands; the later date wins.

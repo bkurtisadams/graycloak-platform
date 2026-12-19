@@ -3427,7 +3427,7 @@ async def weather_march_retry(p):
 
 @scenario
 async def full_storage_march(p):
-    """Fill Chromium localStorage for real after departure. Resume without reroll."""
+    """Fill Chromium localStorage after departure. Continue without pausing or rerolling."""
     b,pg,errs=await open_game(p)
     try:
         await pg.goto('http://game.local/greyhawk-map.html?campaign=A&pc=walker',wait_until='domcontentloaded')
@@ -3461,7 +3461,7 @@ async def full_storage_march(p):
             JSON.parse(localStorage.getItem('gcc-subhex-overrides')),JSON.parse(last)?.status,
             GHMapHost.lastJourney()?.status,localStorage.getItem('filler').length===count];
         }""")
-        assert data==['clock','arrived',1,1,{'3,4':{'name':'unsaved'}},'arrived','arrived',True],data
+        assert data==[None,'arrived',1,1,{'3,4':{'name':'unsaved'}},'arrived','arrived',True],data
         return errs
     finally:await b.close()
 
@@ -4680,6 +4680,61 @@ async def flight_overnight(p):
         }""")
         assert data[:4]==['arrived',50,0,''],data
         assert True in data[4] and False in data[4],data
+        return errs
+    finally:
+        await b.close()
+
+@scenario
+async def full_storage_flight(p):
+    b,pg,errs=await fresh(p,dict(FIGHTER,name='Val'))
+    try:
+        await pg.evaluate("""()=>{
+          CUR.weight=130;addMount('hippogriff');saveRet();saveChar(CUR);
+          sj(clockKey(CUR),{year:570,doy:10,min:480});
+          ADNDWhere.setWorld(CUR._id,54,49,'N4-96',null,'-158,68');
+        }""")
+        await pg.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+        await pg.wait_for_function("GHTravel.card()?.flight?.[0]?.fly===36")
+        await pg.evaluate("""async()=>{
+          await GHTravelStorage.prepare();
+          localStorage.setItem('graycloak-traveller-document-registry-v1','X'.repeat(1444*1024));
+          let count=0;
+          for(let size=1048576;size;size=Math.floor(size/2)){
+            try{localStorage.setItem('filler','Z'.repeat(count+size));count+=size;size*=2}
+            catch(e){if(e.name!=='QuotaExceededError')throw e}
+          }
+        }""")
+        data=await pg.evaluate("""()=>{
+          const p=partySub(),d={Q:p.Q+10,R:p.R},sd={...d,via:[d,p,d,p]};
+          if(!takeOff(sd))return [document.querySelector('#toast')?.innerText];
+          const j=state.journey;
+          GCCEncounters.check=()=>({occurred:false});
+          for(let n=0;n<2;n++){clearTimeout(journeyTimer);tickJourney()}
+          clearTimeout(journeyTimer);
+          return [j.status,j.sub.i,j.sub.stops.length,j.sub.miles,j.sub.endAbs-j.sub.departure];
+        }""")
+        assert data==['active',4,4,150,1710],data
+        await pg.evaluate('GHSave.flush()')
+        assert await pg.evaluate("GHSave.overflow()&&!GHSave.warning()")
+        await pg.evaluate('sessionStorage.clear()')
+        await pg.reload(wait_until='domcontentloaded')
+        await pg.wait_for_function("state.journey?.status==='paused'&&GHTravel.card()?.flight?.[0]?.fly===36")
+        data=await pg.evaluate("""()=>{
+          const j=state.journey,checks=[];
+          GCCEncounters.check=(ctx,opts)=>{checks.push(opts.airborne);return {occurred:false}};
+          continueJourney();
+          for(let n=0;n<80&&j.status==='active';n++){clearTimeout(journeyTimer);tickJourney()}
+          return [j.status,j.sub.i,pcClockAbs()-j.sub.endAbs,j.clockError||'',checks];
+        }""")
+        assert data[:4]==['arrived',50,0,''],data
+        assert True in data[4] and False in data[4],data
+        await pg.evaluate('GHSave.flush()')
+        assert await pg.evaluate("""()=>{
+          return localStorage.getItem('graycloak-traveller-document-registry-v1')==='X'.repeat(1444*1024)
+            &&!GHSave.getItem(journeyKey('gh-journey-active'))&&!!GHSave.getItem(clockConfig().key)
+            &&JSON.parse(GHSave.getItem(journeyKey('gh-flying-time'))).used>0
+            &&!GHSave.warning()
+        }""")
         return errs
     finally:
         await b.close()

@@ -33,8 +33,8 @@
   const travelKey = base => new URLSearchParams(location.search).has('pc') ? ADNDWhere.scoped(base) : base;
   const KEY = travelKey('gcc-road-encounter'), RES = travelKey('gcc-road-result');
   const COLS = 100, ROWS = 70, SQ = 16;
-  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
-  const store = p => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} };
+  const load = () => { try { return JSON.parse((globalThis.GHSave||localStorage).getItem(KEY) || 'null'); } catch (e) { return null; } };
+  const store = p => { try { (globalThis.GHSave||localStorage).setItem(KEY, JSON.stringify(p)); } catch (e) {} };
 
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const dice = (expr, r) => { const m = String(expr).match(/(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?/); if (!m) { const n = parseInt(expr, 10); return isNaN(n) ? null : n; }
@@ -444,7 +444,7 @@
     if (!outcome && !after && P && P.done) { leaveCard(P.done); return; }
     const out = outcome || (P && P.done) || 'won';
     const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
-    try { localStorage.setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, clocked:!!P?.clock, camped: !!(P && P.camped), rootId:P?.rootId, encounterId:P?.encounterId, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    try { (globalThis.GHSave||localStorage).setItem(RES, JSON.stringify({ outcome: out, after: after || 'go', minutes: spent, clocked:!!P?.clock, camped: !!(P && P.camped), rootId:P?.rootId, encounterId:P?.encounterId, stagedAt: P && P.stagedAt, char: CUR && CUR._id })); (globalThis.GHSave||localStorage).removeItem(KEY); } catch (e) {}
     saveChar(CUR);
     location.href = (P && P.returnUrl) || 'greyhawk-map.html';
   }
@@ -481,7 +481,7 @@
     addMinutes(CUR, t - now);
     const next = Object.assign({}, hit, { rootId:P.rootId, stagedAt: hit.stagedAt || Date.now(), returnUrl: P.returnUrl, inCamp: true, camped: true, spent: Math.max(0, Math.round(+P.spent || 0)),
       camp: P.camp && { day: P.camp.day, night: P.camp.night, di: P.camp.di, ni: P.camp.ni, skip: [] } });
-    try { localStorage.setItem(KEY, JSON.stringify(next)); ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + CUR._id)); } catch (e) {}
+    try { (globalThis.GHSave||localStorage).setItem(KEY, JSON.stringify(next)); ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => (globalThis.GHSave||localStorage).removeItem(k + CUR._id)); } catch (e) {}
     saveChar(CUR); closeWin();
     nar('Your rest is broken: something is coming on the camp.');
     setTimeout(() => { location.href = ADNDWhere.link(location.pathname + '?enter=1&road=1', CUR._id); }, 900);
@@ -497,7 +497,7 @@
   function fell() {
     const P = load();
     if (!P) return;
-    try { localStorage.setItem(RES, JSON.stringify({ outcome: 'fell', rootId:P.rootId, encounterId:P.encounterId, stagedAt: P.stagedAt, char: CUR && CUR._id })); localStorage.removeItem(KEY); } catch (e) {}
+    try { (globalThis.GHSave||localStorage).setItem(RES, JSON.stringify({ outcome: 'fell', rootId:P.rootId, encounterId:P.encounterId, stagedAt: P.stagedAt, char: CUR && CUR._id })); (globalThis.GHSave||localStorage).removeItem(KEY); } catch (e) {}
     card('');
   }
 

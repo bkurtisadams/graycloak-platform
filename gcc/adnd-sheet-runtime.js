@@ -104,14 +104,14 @@ var ESC = (s) => {
 };
 var lj = (k) => {
   try {
-    return JSON.parse(localStorage.getItem(k) || "null");
+    return JSON.parse((String(k).startsWith('gcc-clock')?GHSave:localStorage).getItem(k) || "null");
   } catch (e) {
     return null;
   }
 };
 var sj = (k, v) => {
   try {
-    localStorage.setItem(k, JSON.stringify(v));
+    (String(k).startsWith('gcc-clock')?GHSave:localStorage).setItem(k, JSON.stringify(v));
   } catch (e) {
   }
 };

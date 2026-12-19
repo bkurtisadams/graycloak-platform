@@ -10,7 +10,7 @@ const ADNDWhere = (function () {
   'use strict';
   const CAMP_KEY = 'gcc-adnd-camp';
   const key = (cp, id) => 'gcc-loc-' + (cp || 'none') + '-' + id;
-  const read = k => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && v.kind ? v : null; } catch (e) { return null; } };
+  const read = k => { try { const v = JSON.parse((globalThis.GHSave||localStorage).getItem(k) || 'null'); return v && v.kind ? v : null; } catch (e) { return null; } };
   function initialCampaign() {
     let c = null;
     try {
@@ -46,7 +46,7 @@ const ADNDWhere = (function () {
   }
   function write(cp, id, r) {
     r.t = Date.now();
-    try { localStorage.setItem(key(cp, id), JSON.stringify(r)); } catch (e) {}
+    try { (globalThis.GHSave||localStorage).setItem(key(cp, id), JSON.stringify(r)); } catch (e) {}
     return r;
   }
   function get(id, cp) {

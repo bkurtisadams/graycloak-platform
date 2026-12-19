@@ -192,7 +192,7 @@
   }
   function settings(){
     if(!map)return cmd('keys','Keys and controls')+cmd('grid',ESC(byId('grid-menu').textContent))+(isGM()?cmd('gm','GM tools'):'');
-    return ['gh-roads','gh-continuous'].map((k,i)=>'<label><input type="checkbox" data-pref="'+k+'" '+(travelPref(k)?'checked':'')+'>'+(i?'Keep marching until interrupted':'Prefer roads on new routes')+'</label>').join('')+cmd('profile','Travel profile')+cmd('wild','Watches and supplies')+(document.body.classList.contains('gh-gm')?cmd('preview','Preview map knowledge'):'')+(document.body.classList.contains('gh-gm')?cmd('gm','GM tools'):'');
+    return '<section>Journey backup</section><small>'+ESC(GHTravelBackup.status())+'</small>'+cmd('backup','Back up travel now')+cmd('restoreJourney','Restore travel from Firestore')+['gh-roads','gh-continuous'].map((k,i)=>'<label><input type="checkbox" data-pref="'+k+'" '+(travelPref(k)?'checked':'')+'>'+(i?'Keep marching until interrupted':'Prefer roads on new routes')+'</label>').join('')+cmd('profile','Travel profile')+cmd('wild','Watches and supplies')+(document.body.classList.contains('gh-gm')?cmd('preview','Preview map knowledge'):'')+(document.body.classList.contains('gh-gm')?cmd('gm','GM tools'):'');
   }
   const last=new Map();
   function render(){
@@ -399,7 +399,7 @@
         if(['keys','grid'].includes(a))return byId('w-menu').querySelector('[data-menu="'+a+'"]').click();
         return openWin(a);
       }
-      const actions={preview:()=>GHKnowledge.open(),form:()=>GHPartyHUD.form(),gm:()=>byId('btn-gm-menu').click(),profile:()=>openTravelDialog(),history:host.log,wild:()=>GHWild.open(),invite:()=>GHPartyHUD.act('invite'),encounter:()=>showJourneyLog()};
+      const actions={backup:()=>GHTravelBackup.save(true),restoreJourney:()=>GHTravelBackup.restore(),preview:()=>GHKnowledge.open(),form:()=>GHPartyHUD.form(),gm:()=>byId('btn-gm-menu').click(),profile:()=>openTravelDialog(),history:host.log,wild:()=>GHWild.open(),invite:()=>GHPartyHUD.act('invite'),encounter:()=>showJourneyLog()};
       actions[a]?.();
     });
   }
@@ -521,7 +521,7 @@
         }
         try{
           const key='gcc-retinue-'+id,ret=JSON.parse(localStorage.getItem(key)||'{}');
-          const clock=lj(ADNDWhere.clockKey(id));
+          const clock=JSON.parse(GHSave.getItem(ADNDWhere.clockKey(id))||"null");
           const now=clock?(clock.year*364+clock.doy)*1440+clock.min:0;
           const result=ADNDHenchmen.reconcile(camp,id,ret,docs,now,m=>{
             localStorage.setItem('gcc-service-recovery:'+camp+':'+id+':'+m.id+':'+Date.now(),JSON.stringify(m));

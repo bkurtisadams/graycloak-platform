@@ -1022,7 +1022,8 @@
 
 <script src="adnd-locations.js"></script>
 <script src="gcc-time.js?v=1902"></script>
-<script src="adnd-where.js?v=1900"></script>
+<script src="gcc-travel-save.js?v=192801"></script>
+<script src="adnd-where.js?v=192801"></script>
 <script src="adnd-membership.js?v=192200"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -1049,9 +1050,9 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns')checkTraveller(
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=192600"></script>
-<script src="gcc-travel-storage.js?v=190401"></script>
+<script src="gcc-travel-storage.js?v=192801"></script>
 <script src="gcc-flight.js?v=192600"></script>
-<script src="gcc-wilderness-clock.js?v=192600"></script>
+<script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -1077,9 +1078,9 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns')checkTraveller(
 <script src="gcc-weather.js?v=1880"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
 <script src="gcc-land-weather.js?v=1905"></script>
-<script src="gcc-camp.js?v=192200"></script>
+<script src="gcc-camp.js?v=192801"></script>
 <script src="gcc-climate.js?v=1904"></script>
-<script src="gcc-wilderness-travel.js?v=1905"></script>
+<script src="gcc-wilderness-travel.js?v=192801"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -3325,7 +3326,7 @@ function flightPlan(sd,departure){
   const cells=GHFlight.path([partySub(),...(sd.via||[]),sd],subhexTravel());
   if(cells.some(c=>!GCCSubhexData.ownerOf(c.Q,c.R)))return {rows,error:'Route leaves the map.'};
   let prior={};
-  try{prior=JSON.parse(localStorage.getItem(journeyKey('gh-flying-time'))||'{}')}catch{}
+  try{prior=JSON.parse(GHSave.getItem(journeyKey('gh-flying-time'))||'{}')}catch{}
   return {rows,prior,...GHFlight.schedule(cells,speed,departure,prior)};
 }
 function takeOff(sd,o){
@@ -3883,12 +3884,12 @@ function nearbySites(card,c){
 }
 function partySiteKey(){ return ADNDWhere.scoped('gh-party-site'); }
 // A character's own clock (the game's gcc-clock-<id>), in minutes; a march by a character in no party moves it on.
-function pcClockAbs(){ const id = activePcId(); if (!id) return null; try { const k = JSON.parse(localStorage.getItem(ADNDWhere.clockKey(id)) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; } }
+function pcClockAbs(){ const id = activePcId(); if (!id) return null; try { const k = JSON.parse(GHSave.getItem(ADNDWhere.clockKey(id)) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; } }
 function pushPcClock(j){
   const id = activePcId(); if (!id || document.body.classList.contains('phud') || !window.GHMapHost) return;
   const out = GHMapHost.journey(j), mine = pcClockAbs(); if (!out || !Number.isFinite(out.abs) || (mine != null && out.abs <= mine)) return;
   const y = Math.floor(out.abs / (364 * 1440)), m = out.abs - y * 364 * 1440, doy = Math.floor(m / 1440);
-  try { localStorage.setItem(ADNDWhere.clockKey(id), JSON.stringify({ year: y, doy, min: m - doy * 1440 })); } catch (e) {}
+  try { GHSave.setItem(ADNDWhere.clockKey(id), JSON.stringify({ year: y, doy, min: m - doy * 1440 })); } catch (e) {}
 }
 const MARCH_DAY_MIN = 720;
 // One wandering-monster check for each half day's march and one at night (OSRIC GMG 2.4.1.3; GM ruling, Dec 2026):
@@ -3896,8 +3897,8 @@ const MARCH_DAY_MIN = 720;
 // short walks he makes. On a march the half day is the leg's own: morning treks from 8, afternoon treks from 2.
 function encPeriodKey(){ return ADNDWhere.scoped('gh-enc-periods'); }
 function encPeriodOf(d, slot){ return d.year + '-' + d.monthIdx + '-' + d.day + '-' + (slot === 'morning' ? 'am' : slot === 'noon' || slot === 'evening' ? 'pm' : 'night'); }
-function encPeriodDone(k){ try { return (JSON.parse(localStorage.getItem(encPeriodKey()) || '[]') || []).includes(k); } catch (e) { return false; } }
-function encPeriodMark(k){ try { const a = (JSON.parse(localStorage.getItem(encPeriodKey()) || '[]') || []).filter(x => x !== k); a.push(k); localStorage.setItem(encPeriodKey(), JSON.stringify(a.slice(-8))); } catch (e) {} }
+function encPeriodDone(k){ try { return (JSON.parse(GHSave.getItem(encPeriodKey()) || '[]') || []).includes(k); } catch (e) { return false; } }
+function encPeriodMark(k){ try { const a = (JSON.parse(GHSave.getItem(encPeriodKey()) || '[]') || []).filter(x => x !== k); a.push(k); GHSave.setItem(encPeriodKey(), JSON.stringify(a.slice(-8))); } catch (e) {} }
 function ghAbsOf(d, tod){
   let doy = 0; for (let i = 0; i < d.monthIdx; i++) doy += GH_CALENDAR.months[i].days;
   return (d.year * 364 + doy + d.day - 1) * 1440 + ({ morning: 8 * 60, noon: 12 * 60, evening: 17 * 60, night: 21 * 60, midnight: 24 * 60 - 1, predawn: 28 * 60 }[tod] || 8 * 60);
@@ -3921,7 +3922,7 @@ function storedPartySub(col, row){
   try {
     const site=GH_SITES.find(x=>x.scene===localStorage.getItem(partySiteKey()));
     const cell=site&&siteCell(site);
-    const v=(cell&&ok(cell.Q+','+cell.R))||ok(localStorage.getItem(partySubKey()))||
+    const v=(cell&&ok(cell.Q+','+cell.R))||ok(GHSave.getItem(partySubKey()))||
       (id&&!ADNDWhere.camp()&&ok(localStorage.getItem('gh-party-sub-'+id)));
     if(id&&v) ADNDWhere.setWorld(id,col,row,hexIdStr(col,row),undefined,v);
     return v;
@@ -3938,7 +3939,7 @@ function partyAway(){
   return !!(p && d && (p.Q !== d.Q || p.R !== d.R));
 }
 function setPartySub(Q, R){
-  try { localStorage.removeItem(partySiteKey()); localStorage.setItem(partySubKey(), Q + ',' + R); } catch (e) {}
+  try { GHSave.removeItem(partySiteKey()); GHSave.setItem(partySubKey(), Q + ',' + R); } catch (e) {}
   const id = activePcId(), SD = window.GCCSubhexData, o = SD && SD.ownerOf(Q, R);
   if (id && o && typeof ADNDWhere !== 'undefined'){
     const r = ADNDWhere.get(id);
@@ -6151,8 +6152,9 @@ function hexAtTimelineOffset(tl, offset){
 function saveActiveJourney(){
   if (!state.journey || state.journey.status === 'planning') return;
   let saved=true;
-  try { localStorage.setItem(journeyKey('gh-journey-active'), JSON.stringify(state.journey)); }
+  try { GHSave.setItem(journeyKey('gh-journey-active'), JSON.stringify(state.journey)); }
   catch (e) { saved=false; }
+  if(saved)GHTravelBackup.save(state.journey.status!=='active');
   journeyChanged();
   return saved;
 }
@@ -6160,7 +6162,7 @@ function saveActiveJourney(){
 function journeyChanged(){ try { window.dispatchEvent(new CustomEvent('gh-journey')); } catch (e) {} }
 function loadActiveJourney(){
   try {
-    const raw = localStorage.getItem(journeyKey('gh-journey-active'));
+    const raw = GHSave.getItem(journeyKey('gh-journey-active'));
     if (!raw) return null;
     const j = JSON.parse(raw);
     // Defensive: end-state journeys shouldn't live in this slot. The
@@ -6170,7 +6172,7 @@ function loadActiveJourney(){
     // tampering), treat it as gone and remove the stale record so
     // the planner button isn't blocked forever.
     if (!j || j.status === 'arrived' || j.status === 'aborted'){
-      try { localStorage.removeItem(journeyKey('gh-journey-active')); } catch (e) {}
+      try { GHSave.removeItem(journeyKey('gh-journey-active')); } catch (e) {}
       return null;
     }
     // Coerce active → paused on reload so the loop never auto-resumes.
@@ -6181,11 +6183,12 @@ function loadActiveJourney(){
 }
 function clearActiveJourney(){
   refreshPartyTag();
-  try { localStorage.removeItem(journeyKey('gh-journey-active')); } catch (e) {}
+  try { GHSave.removeItem(journeyKey('gh-journey-active')); } catch (e) {}
+  GHTravelBackup.save(true);
 }
 function archiveJourney(j){
   if(j.sub?.flight){
-    try{localStorage.setItem(journeyKey('gh-flying-time'),JSON.stringify(GHFlight.usage(j.sub,j.cursor??j.sub.departure)))}catch{showToast('Could not save flight time.')}
+    try{GHSave.setItem(journeyKey('gh-flying-time'),JSON.stringify(GHFlight.usage(j.sub,j.cursor??j.sub.departure)))}catch{showToast('Could not save flight time.')}
   }
   GHTravelStorage.archive(journeyKey('gh-journey-last'),j).catch(e=>console.warn('Journey archive',e));
   try { pushPcClock(j); } catch (e) {}
@@ -6316,8 +6319,8 @@ function moveSubDuringJourney(j, offset, finish=false, at=null){
 // March on when the leg is done.
 const HALF_DAY = 0.5;
 function goalKey(){ return ADNDWhere.scoped('gh-goal'); }
-function partyGoal(){ try { const g = JSON.parse(localStorage.getItem(goalKey()) || 'null'); return g && Number.isFinite(g.Q) && Number.isFinite(g.R) ? g : null; } catch (e) { return null; } }
-function setPartyGoal(g){ try { if (g) localStorage.setItem(goalKey(), JSON.stringify(g)); else localStorage.removeItem(goalKey()); } catch (e) {} }
+function partyGoal(){ try { const g = JSON.parse(GHSave.getItem(goalKey()) || 'null'); return g && Number.isFinite(g.Q) && Number.isFinite(g.R) ? g : null; } catch (e) { return null; } }
+function setPartyGoal(g){ try { if (g) GHSave.setItem(goalKey(), JSON.stringify(g)); else GHSave.removeItem(goalKey()); } catch (e) {} }
 function keepMarching(){ return travelPref('gh-continuous'); }
 function remainingTrek(g){
   const p=partySub(), T=subhexTravel();
@@ -6849,7 +6852,7 @@ function openJourneyEncounter(j){
     if(!saveActiveJourney())return fail('Cannot save journey. Free browser space and retry.');
     const key=ADNDWhere.scoped('gcc-road-encounter');
     let prior;
-    try { prior=JSON.parse(localStorage.getItem(key)); } catch(e) { /* rebuild from journey */ }
+    try { prior=JSON.parse(GHSave.getItem(key)); } catch(e) { /* rebuild from journey */ }
     if(pending.encounterId && (prior?.rootId||prior?.encounterId)===pending.encounterId){
       location.href=ADNDWhere.link('adnd-game.html?enter=1&road=1');
       return;
@@ -6953,7 +6956,7 @@ function stageRoadEncounter(result,col,row,sc,slotKey,inCamp,atAbs){
   payload.clock={...(!inCamp&&state.journey?.clockConfig||clockConfig()),ctx};
   payload.atAbs=inCamp?(atAbs??pcClockAbs()):state.journey?.cursor;
   try {
-    localStorage.setItem(ADNDWhere.scoped('gcc-road-encounter'), JSON.stringify(payload));
+    GHSave.setItem(ADNDWhere.scoped('gcc-road-encounter'), JSON.stringify(payload));
   } catch (e) {
     showToast('Cannot save this encounter. Free browser storage and try again.');
     return false;
@@ -6972,9 +6975,9 @@ function handOffToGame(result, entry, slotKey){
 window.addEventListener('load', function(){
   setTimeout(function(){
     let r = null;
-    try { r = JSON.parse(localStorage.getItem(ADNDWhere.scoped('gcc-road-result')) || 'null'); } catch (e) {}
+    try { r = JSON.parse(GHSave.getItem(ADNDWhere.scoped('gcc-road-result')) || 'null'); } catch (e) {}
     if (!r) return;
-    localStorage.removeItem(ADNDWhere.scoped('gcc-road-result'));
+    GHSave.removeItem(ADNDWhere.scoped('gcc-road-result'));
     const j0 = state.journey, onWay = !!(j0 && j0.status === 'paused' && j0.pauseReason === 'encounter');
     const expected=onWay && j0.pendingEncounter?.encounterId;
     if ((r.char && r.char!==activePcId()) || ((expected || r.rootId) && expected!==r.rootId)){
@@ -8296,7 +8299,8 @@ function init(){
   syncBarHeight();
   loadImgTransform();
   const img=document.getElementById('map-img');
-  const start=()=>{
+  const start=async()=>{
+    await GHSave.ready;
     applyImgTransform();
     buildHexGrid(); wireEvents();
     // Wire drag-to-move on the side panel (drag by header) and move dialog
@@ -8554,7 +8558,7 @@ window.addEventListener('load',init);
 </script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-party.js?v=192200"></script>
-<script src="adnd-party-hud.js?v=192600"></script>
+<script src="adnd-party-hud.js?v=192801"></script>
 <script src="adnd-equipment.js?v=1906"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -8578,7 +8582,7 @@ window.GHMapHost = {
     const sameHex = state.partyCol === c && state.partyRow === r;
     if (sameHex && (!subOk || storedPartySub(c, r) === m[1] + ',' + m[2])) return;
     state.partyCol = c; state.partyRow = r;
-    if (subOk){ try { localStorage.removeItem(partySiteKey()); localStorage.setItem(partySubKey(), m[1] + ',' + m[2]); } catch (e) {} }
+    if (subOk){ try { GHSave.removeItem(partySiteKey()); GHSave.setItem(partySubKey(), m[1] + ',' + m[2]); } catch (e) {} }
     savePartyPos(c, r, subOk ? sub : null); revealFogAtParty(c, r); updatePartyMarker();
     if (subOk && subhexShown){ drawPartyReach(); if (window.GHPartyHUD) GHPartyHUD.viewChanged(); }
   },
@@ -8676,7 +8680,7 @@ window.GHMapHost = {
   stageCamp: hit => !!(hit && activePcId() && stageRoadEncounter(hit.result, hit.ground.col, hit.ground.row, hit.ground.cell, hit.slot, true,hit.abs)),
   // The journey as the party document keeps it.
   // The journey this page last ended (arrived or halted), for a party record that missed the ending.
-  lastJourney: () => { try { const j = JSON.parse(localStorage.getItem(journeyKey('gh-journey-last')) || 'null'); return j?.summary || (j?.destination ? GHMapHost.journey(j) : null); } catch (e) { return null; } },
+  lastJourney: () => { try { const j = JSON.parse(GHSave.getItem(journeyKey('gh-journey-last')) || 'null'); return j?.summary || (j?.destination ? GHMapHost.journey(j) : null); } catch (e) { return null; } },
   journey: (jj) => {
     const j = jj || state.journey; if (!j) return null;
     const to = j.destination, hexes = Math.max(0, (j.route || []).length - 1);
@@ -8709,7 +8713,7 @@ window.GHMapHost = {
 };
 GHPartyHUD.init(GHMapHost);
 </script>
-<script src="gcc-discoveries.js?v=1894"></script>
+<script src="gcc-discoveries.js?v=192801"></script>
 <script src="gcc-knowledge.js?v=1890"></script>
 <script src="gcc-sync.js?v=191800"></script>
 <script src="adnd-chargen.js?v=a4fe9cef"></script>
@@ -8720,7 +8724,7 @@ GHPartyHUD.init(GHMapHost);
 <script src="adnd-relationships.js?v=192100"></script>
 <script src="adnd-quests.js?v=a39431f4"></script>
 <script src="gcc-travel-tools.js?v=192600"></script>
-<script src="adnd-sheet-runtime.js?v=192200"></script>
+<script src="adnd-sheet-runtime.js?v=192801"></script>
 <script src="adnd-windows.js?v=1900"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=192700">
 <script src="adnd-compendium.js?v=190800"></script>
@@ -8732,8 +8736,8 @@ GHPartyHUD.init(GHMapHost);
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
-<script src="adnd-directory.js?v=192800"></script>
-<script src="adnd-travel-panel.js?v=192800"></script>
+<script src="adnd-directory.js?v=192801"></script>
+<script src="adnd-travel-panel.js?v=192801"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
 <script src="gcc-weather-ui.js?v=1905"></script>
 </body>

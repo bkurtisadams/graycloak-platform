@@ -4,10 +4,10 @@ window.GHWild = (() => {
   const key = () => ADNDWhere.scoped('gh-field-book', ADNDWhere.pc || 'gm');
   const secrets = () => 'gh-hidden-sites:' + (ADNDWhere.camp() || 'none');
   function read(k=key()){
-    try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; }
+    try { return JSON.parse((globalThis.GHSave||localStorage).getItem(k)) || {}; } catch { return {}; }
   }
   function save(book,k=key()){
-    try { localStorage.setItem(k,JSON.stringify(book)); return true; }
+    try { (globalThis.GHSave||localStorage).setItem(k,JSON.stringify(book)); return true; }
     catch { showToast('Could not save the field book. Check browser storage.'); return false; }
   }
   const id = c => c.Q+','+c.R;
@@ -53,7 +53,7 @@ window.GHWild = (() => {
     const text=ghDateLabel(d)+' · '+w.summary;
     if(rows[0]!==text){
       rows.unshift(text);
-      try{localStorage.setItem(k,JSON.stringify({rows:rows.slice(0,28)}))}catch{}
+      try{(globalThis.GHSave||localStorage).setItem(k,JSON.stringify({rows:rows.slice(0,28)}))}catch{}
     }
     return rows.slice(1,8);
   }
