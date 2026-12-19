@@ -198,18 +198,22 @@ const ADNDParty = (function(){
     const { d } = need();
     const [c, ps] = await Promise.all([d.collection('campaigns').doc(campId).get(), d.collection('campaigns').doc(campId).collection('players').get()]);
     const camp = exists(c) ? c.data() : {};
-    const byChar = {};
-    ps.forEach(x => { const p = x.data() || {}; if (p.charId) byChar[String(p.charId)] = { uid: x.id, player: p.displayName || (p.email || '').split('@')[0] || '' }; });
+    const byChar = Object.create(null), conflicts=new Set();
+    ps.forEach(x => { const p = x.data() || {};
+      if(p.charId&&byChar[p.charId])conflicts.add(String(p.charId));
+      if (p.charId) byChar[String(p.charId)] = { uid: x.id, player: p.displayName || (p.email || '').split('@')[0] || '' }; });
     const out = [], seen = new Set();
     (camp.characters || []).forEach(r => {
-      const id = String(r._id || (r._ref && r._ref._id) || ''); if (!id || seen.has(id) || r.isTeam) return;
+      const id = String(r._id || (r._ref && r._ref._id) || ''); if (!id || seen.has(id)) return;
       seen.add(id);
+      const actor={...r._ref,...r};
+      if(conflicts.has(id)||actor.isTeam||actor.henchman||actor.henchmanOf||actor.pendingService||actor.role==='npc'||actor.reserve)return;
       const who = byChar[id] || { uid: camp.ownerUid || null, player: 'GM' };
       if (!who.uid) return;
       out.push({ charId: id, name: r.characterName || r.name || (r._ref && r._ref.name) || 'Unnamed', cls: r.characterClass || r.class || '', level: r.level || '', uid: who.uid, player: who.player });
     });
     Object.keys(byChar).forEach(id => {
-      if (seen.has(id)) return;
+      if (seen.has(id)||conflicts.has(id)) return;
       ps.forEach(x => { if (String((x.data() || {}).charId) === id){ const p = x.data(); const sn = p.charSnapshot || {};
         out.push({ charId: id, name: sn.characterName || sn.name || 'Unnamed', cls: sn.characterClass || '', level: sn.level || '', uid: x.id, player: byChar[id].player }); } });
     });

@@ -45,11 +45,19 @@ const ADNDHenchmen = (function(){
   async function playerOf(campId, charId){
     const { d } = need();
     const [c, ps] = await Promise.all([d.collection('campaigns').doc(campId).get(), d.collection('campaigns').doc(campId).collection('players').where('charId', '==', String(charId)).get()]);
-    let uid = null; ps.forEach(x => { if (!uid) uid = x.id; });
+    let uid = null; ps.forEach(x => {
+      if(uid&&uid!==x.id)throw Error('Multiple players assigned. Check relationships.');
+      uid=x.id;
+    });
     return uid || (exists(c) ? c.data().ownerUid || null : null);
   }
 
   // GM: publish (or refresh) a henchman's sheet for the PC it serves.
+  async function hasPlayer(campId,id){
+    const {d}=need();
+    const result=await d.collection('campaigns').doc(campId).collection('players').where('charId','==',String(id)).get();
+    let found=false;result.forEach(()=>{found=true});return found;
+  }
   async function publish(campId, ch, masterId){
     const { d, uid } = need();
     const id = String(ch._id);
@@ -118,11 +126,11 @@ const ADNDHenchmen = (function(){
   // Which roster characters are henchmen, from campaign records: { charId: masterId }.
   function henchmenIn(campaigns){
     const out = {};
-    (campaigns || []).forEach(c => (c && c.characters || []).forEach(r => { if (r && r.henchman && r.henchmanOf && r._id) out[String(r._id)] = String(r.henchmanOf); }));
+    (campaigns || []).forEach(c => (c && c.characters || []).forEach(r => { if (r && (r.henchman||r.henchmanOf||r.pendingService) && r._id) out[String(r._id)] = String(r.henchmanOf||'unresolved'); }));
     return out;
   }
 
-  return { replace, transition, useDb, sheetOf, classesOf, playerOf, publish, unpublish, get, forMaster, all, writeBack, henchmenIn };
+  return { replace, transition, useDb, sheetOf, classesOf, playerOf, hasPlayer, publish, unpublish, get, forMaster, all, writeBack, henchmenIn };
 })();
 if (typeof window !== 'undefined') window.ADNDHenchmen = ADNDHenchmen;
 if (typeof module !== 'undefined' && module.exports) module.exports = ADNDHenchmen;

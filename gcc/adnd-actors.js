@@ -55,7 +55,7 @@
         if(m.campaignId&&text(m.campaignId)!==text(campaign))continue;
         const slot=required(m.id),npc=uid('actor',slot),ref=rows.get(slot);
         if(ref?.henchmanOf&&text(ref.henchmanOf)!==pc)throw Error('Conflicting service for '+slot);
-        add(npc,ref?.role==='pc'?'pc':ref?.role==='npc'?'npc':prior.get(npc)||'npc',pc,slot,'member',m.ch||m,m);
+        add(npc,m.kind==='henchman'?'npc':ref?.role==='pc'?'pc':ref?.role==='npc'?'npc':prior.get(npc)||'npc',pc,slot,'member',m.ch||m,m);
         alias(slot,npc);
         const sheetId=text(m.ch?._id);
         if(sheetId!==pc)alias(sheetId,npc);

@@ -2,7 +2,7 @@
 window.ADNDRelationships=(()=>{
   const campaigns='gcc-campaigns', chars='gcc-add1e-chars', ret=id=>'gcc-retinue-'+id;
   const idOf=c=>String(c?._id||''), label=c=>c.name||c.characterName||idOf(c);
-  const eligible=c=>idOf(c)&&!c.henchman&&!c.isTeam&&(!c.role||c.role==='pc');
+  const eligible=c=>idOf(c)&&!c.henchman&&!c.henchmanOf&&!c.pendingService&&!c.isTeam&&(!c.role||c.role==='pc');
   const ownedMounts=(company,owner,actor)=>(company.mounts||[]).filter(m=>String(m.ownerId||owner)===String(actor));
   function here(h){
     return !h.campaignId||typeof ADNDWhere==='undefined'||String(h.campaignId)===String(ADNDWhere.camp());
@@ -113,6 +113,14 @@ window.ADNDRelationships=(()=>{
     const online=!!cp&&!recruitOnly&&!!(typeof ADNDParty!=='undefined'&&ADNDParty.me());
     if(online)check(cp&&await ADNDParty.ready()&&await ADNDParty.isCampaignGM(cp),'Only the campaign GM may change service.');
     check(online||!m?.rev,'Sign in as campaign GM before changing a published henchman.');
+    if(camp&&to&&!from&&!entry.local){
+      const sheet=sheets.find(s=>idOf(s)===id);
+      check(!entry.henchman&&!entry.pendingService,'Check unresolved service on the campaign Party tab first.');
+      check((entry.role||sheet?.actorType)==='npc','Convert the independent PC to an NPC before assigning service.');
+      const own=b.read(ret(id),{});
+      check(!own.members?.length&&!own.mounts?.length,'Reassign this actor’s company and mounts first.');
+    }
+    if(online&&to)check(!await ADNDHenchmen.hasPlayer(cp,id),'Unassign this actor on Players first.');
     const doc=online?await ADNDHenchmen.get(cp,id):null;
     check(!doc||String(doc.of)===from,'Service changed online. Refresh the campaign.');
     const key=entry.storageKey||entry.listKey||chars;
@@ -124,7 +132,7 @@ window.ADNDRelationships=(()=>{
     const source=dirty?m.ch:doc?.sheet&&(!local||+doc.updatedAt>=(+local._saved||0))?doc.sheet:local||m?.ch;
     check(source,'No saved sheet found for this actor. Nothing changed.');
     const ch={...source,_id:id,_saved:Date.now()};
-    if(entry.local||entry.role==='npc')ch.actorType='npc';
+    if(entry.local||entry.role==='npc'||from||to)ch.actorType='npc';
     for(const k of ['portrait','portraitData','_image'])if(local?.[k]!=null)ch[k]=local[k];
     if(local)actors[actors.indexOf(local)]=ch;else actors.push(ch);
     if(from){
@@ -137,6 +145,7 @@ window.ADNDRelationships=(()=>{
     const row=roster.find(c=>idOf(c)===id);
     if(row){
       row.henchman=!!to;
+      row.role='npc';delete row.reserve;delete row.isTeam;
       row._updated=new Date().toISOString();
       if(to&&!online)row.pendingService=true;else delete row.pendingService;
       if(to)row.henchmanOf=to;else delete row.henchmanOf;

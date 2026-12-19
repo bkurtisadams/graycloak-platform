@@ -680,11 +680,12 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="gcc-auth.js?v=dc620d93"></script>
 <script src="gcc-sync.js?v=191800"></script>
 <script src="gcc-storage.js?v=e0bcb37c"></script>
-<script src="gcc-invite.js?v=191800"></script>
+<script src="gcc-invite.js?v=191900"></script>
+<script src="adnd-campaign-actors.js?v=191900"></script>
 <script src="adnd-roster.js?v=191800"></script>
-<script src="adnd-party.js?v=79d6a918"></script>
-<script src="adnd-henchmen.js?v=190703"></script>
-<script src="adnd-relationships.js?v=191800"></script>
+<script src="adnd-party.js?v=191900"></script>
+<script src="adnd-henchmen.js?v=191900"></script>
+<script src="adnd-relationships.js?v=191900"></script>
 <script src="gcc-table-feed.js?v=ab655d68"></script>
 <script>
 GCC.init();
@@ -777,7 +778,7 @@ function resolveChar(savedChar,systemId,storageKey){
     if(savedChar.xpTotal)derived.push(`<span>XP\u2009${ESC(String(savedChar.xpTotal))}</span>`);
     if(derived.length)statsHtml+=`<div class="entity-derived">${derived.join('')}</div>`;
   }
-  const charType=savedChar.characterType==='player'?'pc':(savedChar.characterType?'npc':'');
+  const charType=systemId==='add1e'&&savedChar.actorType?savedChar.actorType:savedChar.characterType==='player'?'pc':(savedChar.characterType?'npc':'');
   return{name,player,sub,portrait,statsHtml,charType,_id:savedChar._id||'',storageKey:storageKey||''};
 }
 
@@ -1284,7 +1285,8 @@ async function render(){
     } else if(refKey){
       try{const saved=JSON.parse(localStorage.getItem(refKey))||[];let found=ch._id?saved.find(s=>s._id===ch._id):null;if(camp.system!=='add1e'&&!found&&ch.name)found=saved.find(s=>(s.heroName||s.characterName||s.name)===ch.name);if(found){if(ch._id&&found._id&&ch._id!==found._id)ch._id=found._id;resolved=resolveChar(found,camp.system,refKey)}}catch(e){}
     }
-    if(resolved.charType==='pc')pcCount++;else if(resolved.charType==='npc')npcCount++;
+    const type=camp.system==='add1e'?CampaignActors.role(ch,resolved):resolved.charType;
+    if(type==='pc')pcCount++;else if(type==='npc')npcCount++;
     return{ch,resolved,refKey};
   });
   const playersStr=pcCount||npcCount?[pcCount?pcCount+' Player'+(pcCount!==1?'s':''):'',npcCount?npcCount+' NPC'+(npcCount!==1?'s':''):''].filter(Boolean).join(' · '):(camp.players?camp.players+' players':'');
@@ -1325,7 +1327,8 @@ async function render(){
     const sortAttr=opts.sort!=null?` data-sort="${opts.sort}"`:'';
     const lastSeen=opts.lastSeen||'';
     const lastSeenHtml=lastSeen?`<div class="entity-lastseen">Last: ${ESC(lastSeen)}</div>`:'';
-    const playerHtml=unresolved?'<div class="entity-player">Sheet unavailable</div>':resolved.player
+    const playerHtml=camp.system==='add1e'&&CampaignActors.serving(ch)?
+      '<div class="entity-player" data-service-label>'+ESC(henchMaster?'Serves '+(henchMaster.name||henchMaster.characterName):'Employer unresolved')+'</div>':unresolved?'<div class="entity-player">Sheet unavailable</div>':resolved.player
       ?'<div class="entity-player">'+ESC(resolved.player)+'</div>'
       :(role==='pc'?'<div class="entity-player entity-player-unassigned">unassigned</div>':'');
     return`<div class="entity-card" data-entity-name="${ESC((resolved.name||ch.name||'').trim().toLowerCase())}" data-char-id="${ESC(ch._id||'')}"${viewHref?` data-view-href="${ESC(viewHref)}"`:''}${sortAttr}><div class="entity-pip" style="background:${col}"></div>${portraitHtml}<div class="entity-info"><div class="entity-name">${nameHtml}${roleBadge}${reserveBadge}${henchBadge}</div><div class="entity-sub">${ESC(resolved.sub||'')}</div>${resolved.statsHtml||''}${playerHtml}${lastSeenHtml}</div>${actionsHtml}</div>`;
@@ -1341,12 +1344,15 @@ async function render(){
       : `<button class="session-action-btn" data-char-role="${key}" data-role="pc" title="Change to PC">→ PC</button>`;
     if(role==='pc')
       btns+=`<button class="session-action-btn" data-char-reserve="${key}" title="${reserve?'Set active':'Set inactive'}">${reserve?'\u25CF Set Active':'\u25CC Set Inactive'}</button>`;
-    if(camp.system==='add1e'&&ch.henchman){
+    if(camp.system==='add1e'&&CampaignActors.serving(ch)){
+      btns='';
+      if(!ch.henchman||!ch.henchmanOf)return '<small>Check relationships</small>';
       const m=ch.henchmanOf?(camp.characters||[]).find(x=>String(x._id)===String(ch.henchmanOf)):null;
       const mn=m?String(m.name||m.characterName||'').split(' ')[0]:'?';
       btns+=`<button class="session-action-btn" data-char-serves="${key}" title="Choose which PC this henchman serves">\u2694 Reassign · ${ESC(mn)}</button>`;
       btns+=`<button class="session-action-btn" data-char-hench="${key}" title="No longer a henchman">Release</button>`;
-    } else if(camp.system==='add1e')
+      return '<div class="entity-actions">'+btns+'</div>';
+    } else if(camp.system==='add1e'&&role==='npc')
       btns+=`<button class="session-action-btn" data-char-hench="${key}" title="Mark as a PC's henchman">Assign as henchman</button>`;
     btns+=`<button class="session-action-btn danger" data-char-del="${key}" title="Remove from campaign">\u2715 Remove</button>`;
     return `<div class="entity-actions">`+btns+`</div>`;
@@ -1358,10 +1364,12 @@ async function render(){
   // GM roster entry for the same actor. AD&D uses IDs exclusively.
   const teamName=camp.teamName||GCC.teamLabel(camp.system);
   function entryRole(item){
+    if(camp.system==='add1e')return CampaignActors.role(item.ch,item.resolved);
     if(item.ch.role==='pc'||item.ch.role==='npc')return item.ch.role;
     return (item.ch.isTeam||item.resolved.charType==='pc')?'pc':'npc';  // legacy fallback
   }
   let partyHtml=pm_?'':`<button class="btn-add" id="btn-edit-team">\u270E Edit Roster</button>`;
+  if(!pm_&&camp.system==='add1e')partyHtml+=' <button class="btn-add" id="check-actors">Check relationships</button>';
   partyHtml+=`<div class="party-section"><div class="party-section-hdr"><div class="party-section-title">ROSTER</div><div class="party-section-count" id="roster-count">${resolvedChars.length||''}</div></div>`;
   partyHtml+=`<div class="entity-grid" id="roster-grid">`;
   const lastSeenMap=buildLastSeenMap(camp);
@@ -1524,6 +1532,7 @@ function wireEvents(){
   document.getElementById('camp-notes-shared')?.addEventListener('input',e=>{GCC.updateCampaign(campId,{sharedNotes:e.target.value})});
   document.querySelectorAll('[data-rule-id]').forEach(cb=>{cb.addEventListener('change',e=>{GCC.setCampaignRule(campId,e.target.dataset.ruleId,e.target.checked)})});
   document.getElementById('btn-edit-camp')?.addEventListener('click',()=>{window.location.href='index.html'});
+  document.getElementById('check-actors')?.addEventListener('click',()=>CampaignActors.open(campId,render));
   document.getElementById('btn-edit-team')?.addEventListener('click',()=>{window.location.href='index.html?editTeam='+encodeURIComponent(campId)});
   document.querySelectorAll('[data-char-role]').forEach(btn=>btn.addEventListener('click',()=>setCharRole(btn.dataset.charRole,btn.dataset.role)));
   document.querySelectorAll('[data-char-reserve]').forEach(btn=>btn.addEventListener('click',()=>toggleCharFlag(btn.dataset.charReserve,'reserve')));
@@ -1665,7 +1674,9 @@ async function loadPlayerRoster(){
   // Wire remove buttons
   roster.querySelectorAll('[data-remove-uid]').forEach(btn=>{btn.addEventListener('click',async()=>{const okP=await GCCDialog.confirm('Remove player','Remove this player?',{okText:'Remove',danger:true});if(!okP)return;await GCCInvite.removePlayer(campId,btn.dataset.removeUid);loadPlayerRoster();loadPlayerChars()})});
   // Wire approve / decline (a character waiting for the GM)
-  roster.querySelectorAll('[data-approve-uid]').forEach(btn=>{btn.addEventListener('click',async()=>{const r=await GCCInvite.approveCharacter(campId,btn.dataset.approveUid);if(!r.ok)alert('Failed: '+(r.reason||'unknown error'));loadPlayerRoster();loadPlayerChars()})});
+  roster.querySelectorAll('[data-approve-uid]').forEach(btn=>{btn.addEventListener('click',async()=>{const uid=btn.dataset.approveUid;
+    if(!await canAssignPlayer(players.find(p=>p.uid===uid)?.pending?.charId,uid))return;
+    const r=await GCCInvite.approveCharacter(campId,uid,players.find(p=>p.uid===uid)?.pending?.charId);if(!r.ok)alert('Failed: '+(r.reason||'unknown error'));loadPlayerRoster();loadPlayerChars()})});
   roster.querySelectorAll('[data-decline-uid]').forEach(btn=>{btn.addEventListener('click',async()=>{const okD=await GCCDialog.confirm('Decline character','Decline this character? The player is told, and may ask again with another.',{okText:'Decline',danger:true});if(!okD)return;const r=await GCCInvite.declineCharacter(campId,btn.dataset.declineUid);if(!r.ok)alert('Failed: '+(r.reason||'unknown error'));loadPlayerRoster()})});
   // Wire GM assign buttons
   roster.querySelectorAll('[data-gm-assign]').forEach(btn=>{btn.addEventListener('click',()=>openGMAssignModal(btn.dataset.gmAssign))});
@@ -1679,16 +1690,32 @@ async function loadPlayerRoster(){
 }
 
 // ── GM assign character to player ──
+async function canAssignPlayer(actor,uid){
+  const camp=getCamp();
+  if(camp?.system!=='add1e')return true;
+  const ref=camp.characters?.find(r=>ADNDRoster.id(r)===actor);
+  const sheet=(GCC.load('gcc-add1e-chars')||[]).find(s=>s._id===actor);
+  if(!actor||!CampaignActors.eligible(ref||{_id:actor},sheet))
+    return ADNDRoster.warn('Only an independent PC can be assigned to a player.');
+  try{
+    const players=await GCCInvite.getPlayers(campId,true);
+    if(players.some(p=>p.charId===actor&&p.uid!==uid))return ADNDRoster.warn('This PC already has a player.');
+    if(!_isPlayerMode&&await ADNDHenchmen.get(campId,actor))return ADNDRoster.warn('Release the published henchman before assigning a player.');
+    return true;
+  }catch{return ADNDRoster.warn('Could not verify player assignments. Retry when connected.')}
+}
 async function openGMAssignModal(playerUid){
   const camp=getCamp();if(!camp)return;
   const chars=camp.characters||[];
   if(!chars.length){await GCCDialog.alert('No characters','No characters assigned to this campaign. Add characters via the Party tab first.');return}
+  const assigned=camp.system==='add1e'?await GCCInvite.getPlayers(campId):[];
   // Resolve character names for the picker
   const items=[];
   for(const ch of chars){
     const refKey=ch.storageKey||ch.listKey||'';
     let saved=null;
     if(refKey){try{const list=JSON.parse(localStorage.getItem(refKey))||[];saved=ch._id?list.find(s=>s._id===ch._id):null;if(camp.system!=='add1e'&&!saved&&ch.name)saved=list.find(s=>(s.heroName||s.characterName||s.name)===ch.name)}catch(e){}}
+    if(camp.system==='add1e'&&(!CampaignActors.eligible(ch,saved)||assigned.some(p=>p.charId===ch._id&&p.uid!==playerUid)))continue;
     if(saved){
       const resolved=resolveChar(saved,camp.system,refKey);
       const portrait=resolved.portrait||null;
@@ -1707,6 +1734,7 @@ async function openGMAssignModal(playerUid){
   }else{
     snapshot={_id:picked._id||'',name:picked.name};
   }
+  if(!await canAssignPlayer(picked._id,playerUid))return;
   const r=await GCCInvite.gmAssignCharacter(campId,playerUid,picked._id,picked._refKey,snapshot);
   if(r.ok){loadPlayerRoster();loadPlayerChars()}
   else{alert('Failed: '+(r.reason||'unknown error'))}
@@ -1836,7 +1864,7 @@ async function loadPlayerChars(){
     if(adnd){
       // Keep service actions visible on existing henchmen, even for inconsistent legacy assignments.
       const ref=(camp.characters||[]).find(r=>ADNDRoster.id(r)===p.charId);
-      if(ref?.henchman||ref?.henchmanOf)continue;
+      if(ref&&!CampaignActors.eligible(ref,ch))continue;
       playerKeys.add('id:'+p.charId);
     }
     const resolved=resolveChar(ch,camp.system,p.listKey);
@@ -1846,7 +1874,8 @@ async function loadPlayerChars(){
     if(playerCardKey)emittedPlayerKeys.add(playerCardKey);
     if(ch._id)playerKeys.add('id:'+ch._id);
     if(nm)playerKeys.add('nm:'+nm);
-    const reserve=!!reserveMap[p.uid];
+    const rosterRef=adnd&&(camp.characters||[]).find(r=>ADNDRoster.id(r)===p.charId);
+    const reserve=!!(rosterRef?.reserve??reserveMap[p.uid]);
     const col=PIP_COLORS[cards.length%PIP_COLORS.length];
     const portraitHtml=resolved.portrait?`<img class="entity-portrait" src="${resolved.portrait}" alt="">`:`<div class="entity-portrait-ph">?</div>`;
     const nameInfo=pcNameHtml(resolved,p.listKey,p.charId);
@@ -1877,6 +1906,30 @@ async function loadPlayerChars(){
     .sort((a,b)=>(parseInt(a.dataset.sort||'9')-parseInt(b.dataset.sort||'9')))
     .forEach(c=>grid.appendChild(c));
 
+  if(adnd){
+    for(const card of grid.querySelectorAll('.entity-card:not([data-replaced])')){
+      const key=card.dataset.charId;
+      const ref=(camp.characters||[]).find(r=>ADNDRoster.id(r)===key);
+      const direct=withChars.filter(p=>p.charId===key);
+      const via=withChars.filter(p=>p.charId===ref?.henchmanOf);
+      const names=ps=>ps.map(p=>p.displayName||'Player').join(', ');
+      const field=card.querySelector('.entity-player');
+      if(!field)continue;
+      field.dataset.original??=field.textContent;
+      field.textContent=field.dataset.original;
+      if(direct.length>1||direct.length&&ref&&!CampaignActors.eligible(ref)){
+        field.textContent='Assignment conflict · '+names(direct);
+      }else if(CampaignActors.serving(ref)){
+        const master=(camp.characters||[]).find(r=>ADNDRoster.id(r)===ref.henchmanOf);
+        field.textContent=master?'Serves '+(master.name||master.characterName)+(via.length?' · via '+names(via):''):'Employer unresolved';
+      }else if(direct.length){
+        field.textContent=names(direct)+(ref?' · Player':' · Player only');
+      }
+      if(direct.length&&!card.dataset.playerCard){
+        card.querySelectorAll('[data-char-role],[data-char-del],[data-char-hench],[data-char-serves]').forEach(b=>b.hidden=true);
+      }else card.querySelectorAll('[data-char-role],[data-char-del],[data-char-hench],[data-char-serves]').forEach(b=>b.hidden=false);
+    }
+  }
   // Recount + empty state
   const n=grid.querySelectorAll('.entity-card:not([data-replaced])').length;
   const tab=document.querySelector('[data-tab="party"]');
@@ -1886,7 +1939,7 @@ async function loadPlayerChars(){
   if(empty){if(n){grid.style.display='';empty.style.display='none'}else{grid.style.display='none';empty.style.display=''}}
 
   // Wire reserve toggles on player cards
-  grid.querySelectorAll('[data-player-reserve]').forEach(btn=>btn.addEventListener('click',()=>togglePlayerReserve(btn.dataset.playerReserve)));
+  grid.querySelectorAll('[data-player-reserve]').forEach(btn=>btn.addEventListener('click',()=>togglePlayerReserve(btn.dataset.playerReserve,btn.closest('.entity-card').dataset.charId)));
 }
 function toggleCharFlag(key,flag){
   const camp=getCamp();if(!camp||!camp.characters)return;
@@ -1950,10 +2003,20 @@ async function henchSync(){
 window.addEventListener('gcc-sync-ready',()=>setTimeout(henchSync,500));
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(u=>{if(u)setTimeout(henchSync,1500);});
 
-function setCharRole(key,role){
+async function setCharRole(key,role){
   const camp=getCamp();if(!camp||!camp.characters)return;
   const entry=camp.characters.find(c=>camp.system==='add1e'?ADNDRoster.id(c)===key:(c._id&&c._id===key)||c.name===key);
   if(!entry)return;
+  if(camp.system==='add1e'){
+    if(CampaignActors.serving(entry))return ADNDRoster.warn('Release this henchman before changing type.');
+    if(role==='npc'&&GCCAuth.getUser()){
+      try{
+        const players=await GCCInvite.getPlayers(campId,true);
+        if(players.some(p=>p.charId===key))return ADNDRoster.warn('Unassign this PC on Players before conversion.');
+        if(JSON.stringify(getCamp().characters)!==JSON.stringify(camp.characters))return ADNDRoster.warn('The roster changed. Refresh first.');
+      }catch{return ADNDRoster.warn('Could not verify player assignments.')}
+    }
+  }
   if(camp.system==='add1e'&&role==='npc'&&camp.characters.some(r=>r.henchmanOf===key))
     return ADNDRoster.warn('Reassign this PC’s henchmen before converting to NPC.');
   entry.role=(role==='pc')?'pc':'npc';
@@ -1963,8 +2026,14 @@ function setCharRole(key,role){
   render();
 }
 
-function togglePlayerReserve(uid){
+function togglePlayerReserve(uid,key){
   const camp=getCamp();if(!camp)return;
+  const ref=camp.system==='add1e'&&camp.characters?.find(r=>ADNDRoster.id(r)===key);
+  if(ref){
+    ref.reserve=!(ref.reserve??camp.playerReserve?.[uid]);
+    if(camp.playerReserve)delete camp.playerReserve[uid];
+    GCC.updateCampaign(campId,{characters:camp.characters,playerReserve:camp.playerReserve||{}});render();return;
+  }
   if(!camp.playerReserve)camp.playerReserve={};
   if(camp.playerReserve[uid])delete camp.playerReserve[uid];else camp.playerReserve[uid]=true;
   GCC.updateCampaign(campId,{playerReserve:camp.playerReserve});
@@ -2000,10 +2069,14 @@ async function deleteCharFromCampaignByName(name){
 
 async function openCharPickerModal(sys,listKey){
   if(!listKey){alert('No character list found for this system.');return}
-  const list=JSON.parse(localStorage.getItem(listKey))||[];
+  let list=JSON.parse(localStorage.getItem(listKey))||[];
   if(!list.length){
     await GCCDialog.alert('No characters','You don\'t have any characters yet. Create one first using the character sheet tool.');
     return;
+  }
+  if(sys==='add1e'){
+    const rows=getCamp()?.characters||[];
+    list=list.filter(ch=>CampaignActors.eligible(rows.find(r=>ADNDRoster.id(r)===ch._id)||ch,ch));
   }
   const items=list.map(ch=>{
     const name=ch.heroName||ch.characterName||ch.name||'Unnamed';
@@ -2017,6 +2090,7 @@ async function openCharPickerModal(sys,listKey){
   if(!picked||!picked._id)return;
   // AD&D (GM ruling, Dec 2026): a character rolled for this campaign by its player enters play at once; any other needs the GM's approval.
   const me_=GCCAuth?.getUser();
+  if(sys==='add1e'&&!await canAssignPlayer(picked._id,me_?.uid))return;
   if(sys==='add1e'&&!(picked._born&&picked._born.camp===campId&&me_&&picked.ownerUid===me_.uid)){
     const nm=picked.characterName||picked.name||'Unnamed';
     const okA=await GCCDialog.confirm('Ask the GM to approve','“'+nm+'” was not rolled for this campaign, so the GM decides whether it may join. Send the request?',{okText:'Send request'});

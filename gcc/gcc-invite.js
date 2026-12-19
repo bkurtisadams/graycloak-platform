@@ -312,6 +312,9 @@ const GCCInvite = (function() {
       snap.hpMax = savedChar.hpMax; snap.xpTotal = savedChar.xpTotal;
       snap.characterType = savedChar.characterType || '';
       snap.portrait = savedChar.portrait || '';
+      if(savedChar.actorType)snap.actorType=savedChar.actorType;
+      // A partial AD&D sheet must still be serializable by Firestore.
+      for(const k of Object.keys(snap))if(snap[k]===undefined)delete snap[k];
     }
     return snap;
   }
@@ -444,7 +447,7 @@ const GCCInvite = (function() {
           try {
             const list = JSON.parse(localStorage.getItem(refKey)) || [];
             saved = ch._id ? list.find(x => x._id === ch._id) : null;
-            if (!saved && ch.name) saved = list.find(x =>
+            if (camp.system!=='add1e' && !saved && ch.name) saved = list.find(x =>
               (x.heroName || x.characterName || x.name) === ch.name);
           } catch(e) {}
         }
@@ -463,6 +466,14 @@ const GCCInvite = (function() {
           snapshots.push(snap);
         } else {
           snapshots.push({ _id: ch._id || '', name: ch.name || '', isTeam: !!ch.isTeam, _ref: ch });
+        }
+        if(camp.system==='add1e'){
+          const snap=snapshots[snapshots.length-1];
+          for(const k of ['role','reserve','henchman','henchmanOf','pendingService']){
+            if(ch[k]!=null)snap[k]=ch[k];
+          }
+          if(ch.henchman||ch.henchmanOf||ch.pendingService)snap.role='npc';
+          else if(!snap.role&&snap.actorType)snap.role=snap.actorType;
         }
       }
       if (charUploads.length) {
@@ -552,13 +563,14 @@ const GCCInvite = (function() {
     } catch(e) { return { ok: false, reason: e.message }; }
   }
   // GM: the waiting character becomes the player's character in this campaign.
-  async function approveCharacter(campaignId, playerUid) {
+  async function approveCharacter(campaignId, playerUid, expectedId) {
     const db = getDb();
     if (!db || !getUid()) return { ok: false, reason: 'Not signed in' };
     try {
       const ref = db.collection('campaigns').doc(campaignId).collection('players').doc(playerUid);
       const snap = await ref.get();
       const p = snap.exists ? (snap.data() || {}) : {};
+      if (expectedId && p.pending?.charId !== expectedId) return {ok:false,reason:'Request changed. Refresh Players.'};
       if (!p.pending || p.pending.charId == null) return { ok: false, reason: 'Nothing is waiting for approval' };
       const D = firebase.firestore.FieldValue.delete();
       await ref.set({ charId: p.pending.charId, listKey: p.pending.listKey || '', charUpdated: new Date().toISOString(),
