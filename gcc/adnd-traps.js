@@ -10,9 +10,9 @@
 // Not yet: traps hit only the character who sets them off; tricks do nothing; found traps cannot be disarmed.
 (function () {
   'use strict';
-  const KEY = () => 'gcc-traps-dungeon-' + CUR._id;
-  const lj = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
-  const sj = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const KEY = () => ADNDDungeon.recordKey('gcc-traps-dungeon-' + CUR._id, CUR, 'dungeon');
+  const lj = k => ADNDDungeon.readRecord(k);
+  const sj = (k,v) => ADNDDungeon.write(k,v);
   const roll = (f) => { const m = /^(\d+)d(\d+)$/.exec(f); let t = 0; for (let i = 0; i < +m[1]; i++) t += d(+m[2]); return t; };
   let STATE = null;
   const st = () => { if (!STATE || STATE._who !== CUR._id) STATE = Object.assign(lj(KEY()) || {}, { _who: CUR._id }); return STATE; };

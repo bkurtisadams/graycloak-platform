@@ -19,12 +19,76 @@
 // after the game has booted, so it can use the game's globals.
 (function () {
   'use strict';
-  const CFG = (id) => 'gcc-dungeon-' + id;
+  // Keep one directory per character and campaign. Floor data stays in independent records.
+  const prefix = 'gcc-expedition:';
+  const scope = c => JSON.stringify([window.ADNDWhere?.camp() || '', c._id, 'dungeon']);
+  const directory = c => prefix + scope(c);
+  const pending = new Map();
+  function read(k) {
+    let raw = pending.get(k);
+    try { raw ??= sessionStorage.getItem(k); } catch (_) {}
+    if (raw != null) {
+      if (!pending.has(k)) write(k, JSON.parse(raw)); // retry once on reload
+    } else raw = localStorage.getItem(k);
+    return JSON.parse(raw || 'null');
+  }
+  function write(k, value, durable = false) {
+    const raw = JSON.stringify(value);
+    try { localStorage.setItem(k, raw); }
+    catch (_) {
+      if (durable) {
+        toast('Dungeon entry cancelled. Free browser storage and try again.');
+        return false;
+      }
+      pending.set(k, raw);
+      try {
+        sessionStorage.setItem(k, raw);
+        toast('Dungeon changes saved only in this tab. Free storage before closing it.');
+      } catch (_) { toast('Dungeon changes are in memory only. Keep this page open and free storage.'); }
+      return false;
+    }
+    pending.delete(k);
+    try { sessionStorage.removeItem(k); } catch (_) {}
+    return true;
+  }
+  function index(c) {
+    const saved = read(directory(c));
+    if (saved) return saved;
+    const legacy = 'gcc-dungeon-' + c._id;
+    const old = read(legacy);
+    if (old?.seed && (!old.scope || old.scope === scope(c))) {
+      // Bind the original unscoped records to the first campaign that opens them.
+      if (!old.scope) write(legacy, {...old, scope:scope(c)});
+      return {active:old.seed, entries:[{...old, legacy:true}]};
+    }
+    return {entries:[]};
+  }
+  function recordKey(base, c = CUR, sc = SC) {
+    if (sc !== 'dungeon') return base;
+    const cfg = c === CUR && ON ? ON : cfgOf(c);
+    if (!cfg) return base;
+    return directory(c) + ':' + JSON.stringify([cfg.seed, base]);
+  }
+  function readRecord(k) {
+    const value = read(k);
+    if (value !== null || !ON?.legacy || !k.startsWith(directory(CUR)+':')) return value;
+    const suffix = k.endsWith('-unlocked') ? '-unlocked' : '';
+    const [seed, base] = JSON.parse(k.slice(directory(CUR).length+1, suffix ? -suffix.length : undefined));
+    return seed === ON.seed ? JSON.parse(localStorage.getItem(base+suffix)||'null') : null;
+  }
+  function activate(c, cfg, durable) {
+    const list = index(c);
+    if (!list) return false;
+    list.active = cfg.seed;
+    list.entries = list.entries.filter(x=>x.seed!==cfg.seed).concat(cfg);
+    return write(directory(c), list, durable);
+  }
   const SQ = 2, PX = 24, SHEET = 400, MAXLV = 10;          // map squares per 10' cell; picture px per map square
   let GEN = null, ON = null, FRAME = null, ARR = {}, LEVELS = {};
-  const lj = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
-  const sj = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  const cfgOf = (c) => lj(CFG(c._id));
+  const cfgOf = c => {
+    const list = index(c);
+    return list?.entries.find(x=>x.seed === list.active);
+  };
 
   function pip(x, y, poly) {
     let inside = false;
@@ -67,7 +131,7 @@
       }
       LEVELS[l] = convert(l);
     }
-    if (n > (ON.maxLevel || 1)) { ON.maxLevel = n; sj(CFG(CUR._id), ON); }
+    if (n > (ON.maxLevel || 1)) { ON.maxLevel = n; activate(CUR, ON, false); }
     return true;
   }
 
@@ -245,19 +309,40 @@
 
   // ── entering, stairs, leaving ──
   async function begin(cfg) {
-    const old = cfgOf(CUR), same = old && old.seed === cfg.seed;
-    const C = same ? old : { seed: String(cfg.seed), start: cfg.start || 'random', maxLevel: 1 };
-    if (!same) ['gcc-foes-dungeon-', 'gcc-loot-dungeon-', 'gcc-met-dungeon-', 'gcc-explored-dungeon-', 'gcc-traps-dungeon-'].forEach((k) => localStorage.removeItem(k + CUR._id));
-    sj(CFG(CUR._id), C);
+    const owner = CUR, list = index(owner);
+    if (!list || recovering()) { if (recovering()) recoveringWin(); return false; }
+    const seed = String(cfg.seed), old = list.entries.find(x=>x.seed===seed);
+    const C = old || {seed, start:cfg.start || 'random', maxLevel:1};
+    const prev = {GEN, ON, FRAME, ARR, LEVELS, scene:SCENES.dungeon, raw:RAW.dungeon};
     toast('Building the dungeon…');
-    if(!await build(C, 1))return false;
-    if(await travelTo('dungeon', SCENES.dungeon.start, same ? 'You climb back down into the dungeon.' : 'A dark stair leads down from a ruined well-head. You descend into the dark.')===false)return false;
+    let entered = false, switched = false;
+    try {
+      if (!await build(C, C.maxLevel) || CUR !== owner) return false;
+      if (!activate(owner, C, true)) return false;
+      switched = true;
+      if (await travelTo('dungeon', SCENES.dungeon.start, old ? 'You climb back down into the dungeon.' : 'A dark stair leads down from a ruined well-head. You descend into the dark.')===false) return false;
+      entered = true;
+    } finally {
+      if (!entered && CUR === owner && ON === C) {
+        if (switched) write(directory(owner), list);
+        ({GEN, ON, FRAME, ARR, LEVELS} = prev);
+        if (prev.scene) SCENES.dungeon = prev.scene; else delete SCENES.dungeon;
+        if (prev.raw) RAW.dungeon = prev.raw; else delete RAW.dungeon;
+        window.ADNDTraps?.reset();
+      }
+    }
     placeTreasure(); hud(); draw();
     if (!torchLit && !infraSq() && !allyInfra().length) toast('It is dark down here. Light a ' + lightName() + ' (5).');
   }
   // before the game loads a character's saved place: rebuild their dungeon if that is where they are
   async function restore(c) {
-    const C = cfgOf(c); if (!C) return false;
+    const C = cfgOf(c);
+    if (!C) {
+      GEN = ON = FRAME = null; ARR = {}; LEVELS = {};
+      delete SCENES.dungeon; delete RAW.dungeon;
+      window.ADNDTraps?.reset();
+      return false;
+    }
     await build(C, C.maxLevel || 1);
     return true;
   }
@@ -295,5 +380,5 @@
     hud(); draw();
     return true;
   }
-  window.ADNDDungeon = { begin, restore, takeStairs, search, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
+  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, restore, takeStairs, search, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
 })();

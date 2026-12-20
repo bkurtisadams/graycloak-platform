@@ -555,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198300" data-host="scene"></script>
+<script src="adnd-session.js?v=198400" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -574,7 +574,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=198300"></script>
+<script src="adnd-dungeon.js?v=198400"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1064,8 +1064,8 @@ function tripDays(miles,terrain,slowInches){return miles/(Math.max(1,slowInches)
 let SC='hommlet',LV=null;
 const ESC_MAP={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};const ESC=s=>(s==null?'':String(s)).replace(/[&<>"']/g,c=>ESC_MAP[c]);
 const $=id=>document.getElementById(id);
-const lj=k=>{if(SceneEconomy.current?.pending.has(k))return JSON.parse(SceneEconomy.current.pending.get(k));try{return JSON.parse((String(k).startsWith('gcc-clock')?GHSave:localStorage).getItem(k)||'null')}catch(e){return null}};
-const sj=(k,v)=>{if(SceneEconomy.current?.keys.includes(k)){SceneEconomy.current.pending.set(k,JSON.stringify(v));return;}try{(String(k).startsWith('gcc-clock')?GHSave:localStorage).setItem(k,JSON.stringify(v))}catch(e){}};
+const lj=k=>{if(String(k).startsWith("gcc-expedition:"))return ADNDDungeon.readRecord(k);if(SceneEconomy.current?.pending.has(k))return JSON.parse(SceneEconomy.current.pending.get(k));try{return JSON.parse((String(k).startsWith('gcc-clock')?GHSave:localStorage).getItem(k)||'null')}catch(e){return null}};
+const sj=(k,v)=>{if(String(k).startsWith("gcc-expedition:"))return ADNDDungeon.write(k,v);if(SceneEconomy.current?.keys.includes(k)){SceneEconomy.current.pending.set(k,JSON.stringify(v));return;}try{(String(k).startsWith('gcc-clock')?GHSave:localStorage).setItem(k,JSON.stringify(v))}catch(e){}};
 const cap=s=>s?String(s).charAt(0).toUpperCase()+String(s).slice(1):'';
 
 // ── characters ──
@@ -1139,7 +1139,7 @@ function saveChar(c,prepare=false){
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
   if(c===CUR&&win?.querySelector('[data-cwtab=inv].on,#iw-save'))window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(c._id),source:win}}));
 }
-const posKey=(c,sc)=>'gcc-scenepos-'+(sc||SC)+'-'+c._id;
+const posKey=(c,sc)=>ADNDDungeon.recordKey('gcc-scenepos-'+(sc||SC)+'-'+c._id,c,sc||SC);
 const whereKey=c=>'gcc-where-'+c._id;
 // Where the character is: the shared record (adnd-where.js) — a scene here, or outdoors on the world map.
 function locOf(c){return c&&typeof ADNDWhere!=='undefined'?ADNDWhere.get(c._id):null;}
@@ -1384,8 +1384,8 @@ function pip(x,y,poly){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i
 // Scenes. S is always the level being shown: cols, rows, ftPerSquare, walls, doors, lights, image.
 // Hommlet's file is a single level; the moathouse file holds several levels joined by stairs.
 const RAW={},IMGS={};let UNDER=null,found={};
-const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':'gcc-doors-'+SC+'-'+LV+'-'+CUR._id;
-const foundKey=()=>'gcc-found-'+SC+'-'+CUR._id;
+const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':ADNDDungeon.recordKey('gcc-doors-'+SC+'-'+LV+'-'+CUR._id);
+const foundKey=()=>ADNDDungeon.recordKey('gcc-found-'+SC+'-'+CUR._id);
 async function loadScene(sc,lv,beforeSwitch){
   const spec=SCENES[sc];
   return GCCLifecycle.load(sc,async signal=>{
@@ -1437,7 +1437,7 @@ async function loadScene(sc,lv,beforeSwitch){
 }
 // Explored rooms: each dungeon level's rooms come from flood-filling its walls and doors; the maps show only rooms entered.
 let REG=null,EXPL={},explImg=null;
-const explKey=()=>'gcc-explored-'+SC+'-'+CUR._id;
+const explKey=()=>ADNDDungeon.recordKey('gcc-explored-'+SC+'-'+CUR._id);
 const mapsAll=()=>SC==='hommlet';
 function buildRegions(){
   REG=null;explImg=null;if(mapsAll())return;
@@ -2465,7 +2465,32 @@ function leaveTown(p){
     (isGM()&&window.ADNDDungeon?'<div class="row"><span class="nm"><b>A random dungeon</b> <span style="font-size:12px;color:var(--gm,#c9a0e8)">GM test</span><br><span style="font-size:13px;color:var(--tx3)">OSRIC GMG 2.7, seeded'+(ADNDDungeon.cfgOf(CUR)?' — yours is seed '+ESC(ADNDDungeon.cfgOf(CUR).seed):'')+'.</span><br><label style="font-size:13px;color:var(--tx3)">Seed <input id="dg-seed" value="'+ESC((ADNDDungeon.cfgOf(CUR)||{}).seed||Math.random().toString(36).slice(2,8))+'" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:2px 5px;font:inherit"></label> <label style="font-size:13px;color:var(--tx3)">Start <select id="dg-start" style="background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;font:inherit"><option value="random">D-1 roll</option><option value="1">Area I</option><option value="2">Area II</option><option value="3">Area III</option><option value="4">Area IV</option><option value="5">Area V</option><option value="6">Area VI</option><option value="room">D-2 room</option></select></label></span><button class="buy" id="go-dg">Go</button></div>':'')+
     '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">The moathouse lies about two miles north-east; the old abbey some 60 miles east in the Gnarley.</span></span><button class="buy" id="go-map">Open</button></div>',
     '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
-  if($('go-dg'))$('go-dg').onclick=()=>{const s=($('dg-seed').value||'').trim()||'1';closeWin();ADNDDungeon.begin({seed:s,start:$('dg-start').value});};
+  if($('go-dg')){
+    const seed=$('dg-seed'), start=$('dg-start'), saved=ADNDDungeon.saved(CUR);
+    if(saved.length){
+      const picker=document.createElement('select');
+      picker.id='dg-saved';picker.setAttribute('aria-label','Saved expeditions');
+      picker.style.cssText=start.style.cssText+';display:block;max-width:100%;margin:6px 0';
+      picker.add(new Option('New expedition',''));
+      for(const x of saved)picker.add(new Option(x.seed+' · through level '+x.maxLevel,x.seed));
+      seed.parentNode.before(picker);
+      const match=()=>{
+        const x=saved.find(x=>x.seed===seed.value.trim());
+        picker.value=x?.seed||'';start.disabled=!!x;
+        if(x)start.value=x.start||'random';
+        $('go-dg').textContent=x?'Return':'Go';
+      };
+      picker.onchange=()=>{
+        seed.value=picker.value||Math.random().toString(36).slice(2,8);
+        start.value='random';match();
+      };
+      seed.oninput=match;match();
+    }
+    $('go-dg').onclick=()=>{
+      const cfg={seed:seed.value.trim()||'1',start:start.value};
+      closeWin();ADNDDungeon.begin(cfg).catch(e=>{console.warn(e);toast('Dungeon entry failed. Check the saved expedition and try again.');});
+    };
+  }
   $('go-map').onclick=()=>{closeWin();toWorldMap(null,'You take the road out of Hommlet.');};
 }
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
@@ -2557,7 +2582,7 @@ async function travelTo(sc,at,text,opt){
 let ENC=null,FOES=[],CB=null,RULES=window.GraycloakOSRIC3||null;
 import('./vendor/osric3-rules/browser-global.js').then(()=>{RULES=window.GraycloakOSRIC3||null;try{ensureAbil();}catch(e){}}).catch(e=>console.warn('OSRIC rules kernel did not load',e));
 const d=n=>1+Math.floor(Math.random()*n);
-const foesKey=(c,sc)=>'gcc-foes-'+sc+'-'+c._id;
+const foesKey=(c,sc)=>ADNDDungeon.recordKey('gcc-foes-'+sc+'-'+c._id,c,sc);
 const grp=id=>ENC&&ENC.groups.find(g=>g.id===id);
 const alive=f=>!f.dead&&!f.fled;
 const sizeName={T:'Tiny',S:'Small',M:'Man-sized',L:'Large'};
@@ -2978,7 +3003,7 @@ function placeAtEncounterDistance(g,foes,close){
   const near=Math.round(Math.min(...foes.map(f=>dist(f,ME())))*ftSq());
   sys('Encounter distance: '+(close?'1d3':'1d4+4')+' → '+roll+' × 10 '+(g.outdoors?'yd':'ft')+' = '+roll*10*unit+' ft. '+(Math.abs(near-roll*10*unit)>10?'The ground puts the nearest at '+near+' ft.':'The nearest is '+near+' ft away.'));
 }
-const metKey=()=>'gcc-met-'+SC+'-'+CUR._id;
+const metKey=()=>ADNDDungeon.recordKey('gcc-met-'+SC+'-'+CUR._id);
 function nearestFoe(){let b=null,bd=1e9;CB.foes.forEach(f=>{if(!fighting(f)||!canSee(f.x,f.y))return;const dd=dist(f,ME());if(dd<bd){bd=dd;b=f;}});return b;}
 // surprise segments: whoever is not surprised in a segment may take one action, moving a tenth of a round's distance
 function nextSurpriseSeg(){
@@ -5330,7 +5355,7 @@ function hireSoldier(type){
 // encounter file puts it. Coins weigh 1 "coin" each (10 to the pound). Treasure is worth 1 XP a gold piece
 // once you bring it safely to a village or town. Reaching the XP for a level lets you train: 1d3 weeks and
 // 1,500 gp × your current level, before the level's benefits apply.
-const lootKey=()=>window.travelSheetMode?window.travelGroundKey(CUR._id):'gcc-loot-'+SC+'-'+CUR._id;
+const lootKey=()=>window.travelSheetMode?window.travelGroundKey(CUR._id):ADNDDungeon.recordKey('gcc-loot-'+SC+'-'+CUR._id);
 let LOOT=[];
 function loadLoot(){LOOT=lj(lootKey())||[];}
 function saveLoot(){sj(lootKey(),LOOT);}
@@ -6429,7 +6454,7 @@ async function enterWorld(id){
   CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
   history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1',c._id));
   CB=null;
-  if(window.ADNDDungeon&&ADNDDungeon.cfgOf(c)){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);}}
+  if(window.ADNDDungeon){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);toast('Could not read the dungeon save. Entry stopped to protect your position.');return false;}}
   if(CUR!==c)return;
   const sc=whereOf(c),pos=posOf(c,sc);
   try{if(!await loadScene(sc,pos&&pos.level))return false;}catch(e){toast('Could not load the map.');console.error(e);return;}
@@ -8019,7 +8044,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-quests.js?v=198100"></script>
 <script src="adnd-charwin.js?v=195800"></script>
 <script src="adnd-items.js?v=198200"></script>
-<script src="adnd-traps.js?v=196200"></script>
+<script src="adnd-traps.js?v=198400"></script>
 <script src="adnd-sheet-runtime.js?v=196400"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
