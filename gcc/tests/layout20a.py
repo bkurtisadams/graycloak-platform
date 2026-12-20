@@ -48,7 +48,7 @@ async def check(p):
         await page.keyboard.press('Escape')
         assert not await page.is_visible('#gcc-bar')
         await page.click('[data-page=settings]')
-        assert '1.963.00' in await page.inner_text('[data-pane=settings]')
+        assert '1.964.00' in await page.inner_text('[data-pane=settings]')
         assert not errors,errors
         print('PASS layout, marching order, dungeon hints, account menu and version')
     finally:await browser.close()

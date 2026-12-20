@@ -378,7 +378,7 @@ const GCCSync = (function() {
   function hasStash(owner) { return acctKeys().some(k => localStorage.getItem(stashKey(owner, k)) !== null); }
   // Preserve legacy key names for the synchronous game engine. Only the
   // foreground account has unprefixed data. Park snapshots outside Web Storage.
-  const privateKey=k=>acctKeys().includes(k)||/^(gcc-(active-char$|adnd-camp$|retinue-|loc-|where-|scenepos-|clock[-:]|ride[-:]|road-(encounter|result)[:]|feed-|fight-|foes-|travel-loot-|party-(camp|rested)-|found-|explored-|met-|loot-|fog-greyhawk-|doors-|sidebar:)|gh-(party-pos|party-sub-.+|time-of-day|journey-(active|last)|checks|flying-time|field-book|weather-observed|party-sub|party-site|enc-periods|goal)(:|$))/.test(k);
+  const privateKey=k=>acctKeys().includes(k)||/^(gcc-(active-char$|adnd-camp$|scene-payment-v1$|retinue-|loc-|where-|scenepos-|clock[-:]|ride[-:]|road-(encounter|result)[:]|feed-|fight-|foes-|travel-loot-|party-(camp|rested)-|found-|explored-|met-|loot-|fog-greyhawk-|doors-|sidebar:)|gh-(party-pos|party-sub-.+|time-of-day|journey-(active|last)|checks|flying-time|field-book|weather-observed|party-sub|party-site|enc-periods|goal)(:|$))/.test(k);
   const snapshot=()=>Object.keys(localStorage).filter(privateKey).sort().map(k=>[k,localStorage.getItem(k)]);
   const legacy='gcc-storage-first-owner';
   function vault(key,value){

@@ -126,14 +126,18 @@
   }
   function stockItem(name) { for (const sh of ['general', 'blacksmith']) { const L = ADNDEquipment.getShopListing(sh, null, { stock: 'town' }) || { items: [] }, it = L.items.find(x => x.name === name); if (it) return it; } return null; }
   function handIn(id, choice) {
+    if (!window.SceneEconomy) return false;
+    return SceneEconomy.run(() => collect(id, choice));
+  }
+  function collect(id, choice) {
     const c = CUR, q = QUESTS[id], st = c && lg(c).active[id]; if (!q || !st || !ready(q, st)) return false;
     const R = q.reward || {};
     if (R.choice && R.choice.length && (choice == null || !R.choice[choice])) return false;
     const got = [];
     if (R.gp) { const p = purse(c); p.gp += R.gp; setPurse(c, p); got.push(R.gp + ' gp'); }
-    const give = (nm, n, label) => { const it = stockItem(nm); if (!it) return; for (let i = 0; i < (n || 1); i++) grantItem(c, it); got.push((label || nm).toLowerCase()); };
+    const give = (nm, n, label) => { const it = stockItem(nm); if (!it) throw Error("Reward unavailable. "+nm); for (let i = 0; i < (n || 1); i++) grantItem(c, it); got.push((label || nm).toLowerCase()); };
     (R.items || []).forEach(r => give(r[0], r[1], r[2]));
-    if (R.choice && R.choice.length) { const r = R.choice[choice]; give(r[0], r[1], r[2]); (r[3] || []).forEach(x => { const it = stockItem(x[0]); if (it) for (let i = 0; i < (x[1] || 1); i++) grantItem(c, it); }); }
+    if (R.choice && R.choice.length) { const r = R.choice[choice]; give(r[0], r[1], r[2]); (r[3] || []).forEach(x => { const it = stockItem(x[0]); if (!it) throw Error("Reward unavailable. "+x[0]); for (let i = 0; i < (x[1] || 1); i++) grantItem(c, it); }); }
     if (R.innNights) { c.innNights = (+c.innNights || 0) + R.innNights; got.push(R.innNights + ' nights in a private room at the inn'); }
     if (R.heal) { const m = /^(\d+)d(\d+)$/.exec(R.heal), mx = +c.hpMax || 0, was = +(c.hpCurrent != null ? c.hpCurrent : mx); let h = 0; if (m) for (let i = 0; i < +m[1]; i++) h += 1 + Math.floor(Math.random() * +m[2]); c.hpCurrent = Math.min(mx, was + h); if (c.hpCurrent > was) got.push((c.hpCurrent - was) + ' hit points healed'); }
     delete lg(c).active[id]; lg(c).done[id] = day(); helperLeaves(id);
@@ -174,7 +178,7 @@
   function bindWork(root, redraw) {
     root.querySelectorAll('[data-qa]').forEach(el => el.onclick = () => { accept(el.dataset.qa, !!el.dataset.qw); redraw(); });
     root.querySelectorAll('[data-qhelp]').forEach(el => el.onclick = () => { askHelper(el.dataset.qhelp); redraw(); });
-    root.querySelectorAll('[data-qh]').forEach(el => el.onclick = () => { handIn(el.dataset.qh, el.dataset.qc != null ? +el.dataset.qc : null); redraw(); });
+    root.querySelectorAll('[data-qh]').forEach(el => el.onclick = () => { if (!el.isConnected) return; handIn(el.dataset.qh, el.dataset.qc != null ? +el.dataset.qc : null); redraw(); });
   }
   function rumours() { const c = CUR; return c ? Object.values(QUESTS).filter(q => q.rumour && open(c, q)).map(q => q.rumour) : []; }
   function journalBody() {

@@ -187,6 +187,7 @@ function saveChar(c) {
   }
   c._saved = Date.now();
   const list = allChars(), i = list.findIndex((x) => String(x._id) === String(c._id));
+  if (i >= 0 && list[i]._payment !== c._payment) { toast("Character changed. Reload first."); return; }
   if (i >= 0 && list[i].actorInventories && !c.inventoryVersion && !c.actorInventories) {
     toast("Inventory converted in another window. Reload before saving.");
     return;
@@ -1015,6 +1016,8 @@ function loadRet() {
 }
 function saveRet() {
   if (CUR && RET) {
+    const old=allChars().find(c=>String(c._id)===String(CUR._id));
+    if(old&&old._payment!==CUR._payment)return;
     holdSweep();
     sj(retKey(CUR), RET);
   }
