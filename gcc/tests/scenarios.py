@@ -1417,7 +1417,7 @@ async def tracker_detaches_and_follows_combat(p):
         await pg.wait_for_selector('#decl-go',timeout=5000)
         assert 'Commit Actions' in await pg.inner_text('#decl-go')
         assert not await pg.is_visible('[data-cact=end]')
-        await pg.click('#ct-switch')
+        await pg.wait_for_selector('#here.popped')
         head = await pg.locator('#ct-round').bounding_box()
         await pg.mouse.move(head['x']+10, head['y']+10)
         await pg.mouse.down()

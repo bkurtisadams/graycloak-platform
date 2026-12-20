@@ -187,6 +187,16 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 .gcc-dlg-overlay .gcc-dlg-btn{font-size:13px;padding:6px 16px}
 .hudtop{position:absolute;left:16px;top:14px;right:192px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;z-index:4;pointer-events:none}
 .initbar{align-self:center;max-width:100%;box-sizing:border-box;display:none;flex-wrap:wrap;align-items:center;gap:6px 10px;background:rgba(20,15,10,.92);border:1px solid #8a6a3a;border-radius:4px;padding:8px 14px;white-space:nowrap;pointer-events:auto}
+#initbar{padding:4px 8px;width:min(480px,100%);pointer-events:auto}
+#initbar .rail{width:100%;align-items:center;gap:9px}
+#initbar .rt{min-width:0;flex-direction:row;gap:7px;align-items:center}
+#initbar .rt span{color:#e3ceaa;font-size:12px}
+#initbar .segments{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));flex:1;gap:2px}
+#initbar .rc,#initbar .rn{width:100%}
+#initbar .rn.on{color:#1d160d;background:#f6ca72;border-color:#ffe6b0}
+#initbar .rm{flex-direction:row;gap:2px;min-height:4px}
+#initbar .rm i{width:4px;height:4px;border-radius:50%}
+@media(max-width:1050px){#initbar .rt:has(+.segments) span{display:none}.hudtop:has(.segments){right:16px}}
 .initbar.on{display:flex}
 .initbar .sep{width:1px;height:22px;background:var(--brd2)}
 .chip{width:24px;height:24px;border-radius:50%;border:2px solid #b0503f;background:#3d221b;color:#ffd9cf;font-family:Cinzel,serif;font-size:11px;display:flex;align-items:center;justify-content:center}
@@ -300,6 +310,20 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 @container (max-width:400px){#decl .dcl-row{grid-template-columns:1fr 1fr}#decl .dc-target{grid-column:1/-1}}
 
 #here.popped{z-index:4}
+#here .ct-head{padding:4px 8px}
+#here .ct-head strong{font-size:14px}
+#here .ct-status{padding:3px 8px;font-size:12px}
+#ct-body{padding:2px 4px 4px}
+#ct-body .trk{padding:4px;min-height:35px;gap:4px;line-height:1.1;border-bottom:1px solid #433624}
+#ct-body .trk b{font-size:14px}
+#ct-body .trk small{margin:1px 0 0;font-size:12px;line-height:1.15}
+#ct-body .trk.act{background:linear-gradient(90deg,#63441b,#3b2915);border-color:#ffc96a;color:#ffe197}
+#ct-body .trk.act b:after{content:"TURN";font-size:10px;margin:2px 0 0 4px}
+#ct-body .trk.act small{color:#fff3dc}
+#ct-body .trk i{height:20px;width:20px;font-size:15px}
+#ct-body .trk.dim{opacity:.65}
+.gcc-pane.live-tracker>.win-h{padding:3px 8px;min-height:0}
+.gcc-pane.live-tracker>.win-h .actor-min{padding:1px 7px;min-height:22px}
 .ct-body .trk i{font-variant-emoji:text}
 #world .selrow .go{background:#392c19;color:#ffdb93;border:1px solid #a98751}
 
@@ -519,7 +543,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=197500" data-host="scene"></script>
+<script src="adnd-session.js?v=197600" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -1920,7 +1944,7 @@ function hud(){
   $('w-xp').style.width=xpPct(c)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();famBtn();
   if(CB){trackerHud();renderTarget();return;}
-  if($('ct-body'))window.GCCSidebar?.tracker(false);
+  if($('ct-body')){trackerHover=null;window.GCCSidebar?.tracker(false);}
   $('here').classList.remove('popped','combat-list');
   $('here').style.left=$('here').style.top='';
   const companions=party().filter(m=>!m.dead&&walks(m));
@@ -2900,7 +2924,17 @@ function fitDeclaration(){
   const el=$('decl'),parent=el.offsetParent;
   if(!parent||!Number.isFinite(declPosition?.x)||!Number.isFinite(declPosition?.y))return;
   const x=Math.max(0,Math.min(declPosition.x,parent.clientWidth-el.offsetWidth));
-  const y=Math.max(0,Math.min(declPosition.y,parent.clientHeight-el.offsetHeight));
+  let y=Math.max(0,Math.min(declPosition.y,parent.clientHeight-el.offsetHeight));
+  // The floating sidebar lives outside the scene's stacking context.
+  // Keep the declaration header reachable when a drag ends under it.
+  const frame=document.querySelector('.live-tracker.actor-frame:not([hidden])');
+  if(frame){
+    const r=frame.getBoundingClientRect(),p=parent.getBoundingClientRect();
+    if(p.left+x+el.offsetWidth>r.left&&p.left+x<r.right&&p.top+y<r.bottom&&p.top+y+38>r.top){
+      const below=r.bottom-p.top+6;
+      y=below+el.offsetHeight<=parent.clientHeight?below:Math.max(0,r.top-p.top-el.offsetHeight-6);
+    }
+  }
   Object.assign(el.style,{left:x+'px',top:y+'px',bottom:'auto',transform:'none'});
 }
 function declarationHandle(el){
@@ -4172,15 +4206,20 @@ function railMarks(){
   return M;
 }
 function renderInit(){
-  if(!CB){$('initbar').classList.remove('on');return;}
+  if(!CB||CB.phase==='declare'){$('initbar').classList.remove('on');$('initbar').replaceChildren();return;}
   const mine=CB.phase==='pc'||CB.phase==='moving',I=CB.init||{};
   const turn=HT()?ESC(aFirst(HT().a))+'’s turn':CB.phase==='declare'?'Declarations':CB.pcOut?'Your company fights on':mine?'Your turn':CB.phase==='allies'?'Your company':'Their turn';
   if(CB.inSurprise){
     $('initbar').innerHTML='<div class="rail"><div class="rt"><b>Surprise · segment '+CB.sseg+'</b><span>You are surprised for '+CB.sur.pc+' · '+ESC(CB.group.name)+' for '+CB.sur.foe+'</span></div><span style="font-size:13px;color:#f4ead2;font-weight:700">'+turn+'</span></div>';
     $('initbar').classList.add('on');return;}
-  const M=railMarks(),dec=CB.phase==='declare',cur=dec?0:+CB.seg||0;let cells='';
-  for(let g=1;g<=10;g++)cells+='<div class="rc"><div class="rn'+(g===cur?' on':'')+'">'+g+'</div><div class="rm">'+(M[g]||[]).map(m=>'<span style="color:'+m[1]+'">'+ESC(m[0])+'</span>').join('')+'</div></div>';
-  $('initbar').innerHTML='<div class="rail"><div class="rt"><b>Round '+CB.round+(dec?' · Declarations':'')+'</b><span>'+(dec?'not yet rolled':turn+(cur?' · segment '+cur:''))+'</span></div><div style="display:flex">'+cells+'</div></div>';
+  const M=railMarks(),cur=+CB.seg||0;
+  const cells=Array.from({length:10},(_,i)=>{
+    const g=i+1,marks=M[g]||[],hint='Segment '+g+' · '+(marks.map(m=>m[0]).join(', ')||'No scheduled action');
+    return `<span class="rc" title="${ESC(hint)}" aria-label="${ESC(hint)}" ${g===cur?'aria-current="step"':''}>
+      <span class="rn${g===cur?' on':''}">${g}</span><span class="rm">${marks.slice(0,3).map(m=>`<i style="background:${m[1]}"></i>`).join('')}</span></span>`;
+  }).join('');
+  const rolls=I.pc&&I.foe?'Us '+I.pc+' · Them '+I.foe:turn;
+  $('initbar').innerHTML=`<div class="rail"><div class="rt"><b>R${CB.round}</b><span>${rolls}</span></div><div class="segments">${cells}</div></div>`;
   $('initbar').classList.add('on');
 }
 function thrownPreview(a,f,w){
@@ -7073,6 +7112,10 @@ function trkInfo(w){
   return {sub,st};
 }
 // Keep one live tracker. The sidebar moves this node without rebuilding the turn list.
+let trackerHover=null;
+function trackerVisible(w){
+  return w===ME0||!!w&&okPos(w)&&canSee(w.x,w.y);
+}
 function trackerPane(){
   const pane=$('here');
   if(!$('ct-body')){
@@ -7141,14 +7184,31 @@ function trackerHud(){
     }
     if(onward&&up&&!active)sub+=' · Segment '+onward.seg;
     const tag=foe?'div':'button';
-    const attrs=foe?'style="cursor:default"':'type="button" data-trk="'+ESC(id)+'"';
+    const portrait=you?CUR.portrait:w.ch?.portrait||w.portrait;
+    const picture=typeof portrait==='string'&&portrait?'<img alt="" width="24" height="24" src="'+ESC(portrait)+'" style="float:left;border-radius:50%;object-fit:cover;margin:1px 5px 0 0">':'';
+    const attrs=foe?'role="button" tabindex="0"':'type="button" data-trk="'+ESC(id)+'"';
     const cls=active?' act':!up?' dim':!foe&&LOOKID===id?' look':'';
     const actNow=!foe&&!you&&!dec&&noSwitch(w)===''?'<button class="btn" data-actnow="'+ESC(id)+'" style="float:right;margin:2px 0 0 4px;font-size:12px">Act now</button>':'';
-    return '<div style="position:relative">'+ '<'+tag+' class="trk'+cls+'" '+attrs+(active?' aria-current="step"':'')+'><i style="color:'+(active?'#ffdc86':color)+'">'+mark+'</i><span><b>'+ESC(label(w))+'</b><small>'+sub+'</small></span></'+tag+'>'+actNow+(actNow?'<div style="clear:both"></div>':'')+'</div>';
+    return '<div style="position:relative">'+ '<'+tag+' class="trk'+cls+'" '+attrs+(active?' aria-current="step"':'')+'><i style="color:'+(active?'#ffdc86':color)+'">'+mark+'</i><span>'+picture+'<b>'+ESC(label(w))+'</b><small>'+sub+'</small></span></'+tag+'>'+actNow+(actNow?'<div style="clear:both"></div>':'')+'</div>';
   }).join('');
   if(party().some(m=>m.kind==='henchman'))h+='<label style="display:block;margin-top:8px;font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Use standing orders by default for henchmen</label>';
   h+=famLine();
   body.innerHTML=h;
+  trackerHover=null;
+  body.querySelectorAll('.trk').forEach((el,i)=>{
+    const w=actors[i];
+    if(!trackerVisible(w))return;
+    el.title='Centre on '+label(w);
+    el.onmouseenter=()=>{trackerHover=w;draw()};
+    el.onmouseleave=()=>{trackerHover=null;draw()};
+    el.addEventListener('click',()=>{
+      if(!CB||!trackerVisible(w))return;
+      follow=false;[cam.x,cam.y]=drawPos(w);draw();
+    });
+    if(w.gid!=null)el.onkeydown=e=>{
+      if(e.key==='Enter'){e.preventDefault();el.click()}
+    };
+  });
 
   const current=body.querySelector('.act');
   if(current){
@@ -7189,6 +7249,12 @@ function fightBar(row){
   const g=$('sel-go');if(g&&fn)g.onclick=fn;
 }
 function drawFightMarks(z){
+  if(trackerHover&&trackerVisible(trackerHover)){
+    const [x,y]=w2s(...drawPos(trackerHover));
+    ctx.save();ctx.strokeStyle='#ffdf82';ctx.lineWidth=3;ctx.beginPath();
+    ctx.arc(x,y,Math.max(12,z*(trackerHover.gid!=null?foeR(trackerHover):.33))+5,0,Math.PI*2);
+    ctx.stroke();ctx.restore();
+  }
   if(!CB||!LOOKID)return;const w=whoById(LOOKID);if(!w||w===actorNow()||!(w===ME0||okPos(w)))return;
   const [X,Y]=w2s(...drawPos(w)),r=(w===ME0?Math.max(10,z*.33):Math.max(8,z*.3))+5;ctx.save();ctx.strokeStyle='#8fb8e8';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.stroke();ctx.restore();
 }
@@ -7694,7 +7760,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-items.js?v=196200"></script>
 <script src="adnd-traps.js?v=196200"></script>
 <script src="adnd-sheet-runtime.js?v=196400"></script>
-<script src="adnd-windows.js?v=194100"></script>
+<script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">
 <script src="adnd-compendium.js?v=190800"></script>
 <script src="adnd-creatures.js?v=192800"></script>
@@ -7715,7 +7781,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
 <script src="adnd-local-pilot.js?v=196501"></script>
-<script src="adnd-travel-panel.js?v=197200"></script>
+<script src="adnd-travel-panel.js?v=197600"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>

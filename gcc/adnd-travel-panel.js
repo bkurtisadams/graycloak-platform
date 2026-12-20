@@ -90,7 +90,33 @@
   empty.className='dock-empty';
   empty.textContent='All tabs are floating. Right-click a tab to dock it.';
   empty.hidden=true;panel.append(empty);
+  // Encounter-only windows must not become permanent sidebar tabs on reload.
+  let encounterWindow=false;
   function tracker(live=!!byId('ct-body')){
+    if(map)return;
+    if(live){
+      if(owner!==active())sync();
+      const preference=prefs().combatFloat;
+      if(!floating('combat')&&(preference??(innerWidth>=1100&&innerHeight>=650))){
+        encounterWindow=true;
+        attach('combat',true);
+      }
+      if(!floating('chat')&&!dock.classList.contains('mini'))select('chat');
+      else if(page==='combat'&&floating('combat')){
+        const next=[...panes.keys()].find(k=>!floating(k));
+        const mini=dock.classList.contains('mini');
+        if(next)select(next);
+        if(mini)fold(true);
+      }
+      layoutChanged();
+    }else if(encounterWindow){
+      encounterWindow=false;
+      if(floating('combat'))attach('combat',false);
+      layoutChanged();
+    }
+    placeTracker(live);
+  }
+  function placeTracker(live){
     if(map)return;
     const el=byId('here'),pane=panes.get('combat'),out=live&&!!floating('combat');
     const parent=out?pane:dock;
@@ -112,7 +138,7 @@
       b.title=names[id]+(frame?(frame.el.hidden?' · restore':' · bring forward')+' · right-click to dock':' · right-click to detach');
     }
     empty.hidden=out.length!==panes.size;
-    if(!restoring&&owner===active())remember({page,floating:out,minimized:out.filter(id=>floating(id).el.hidden)});
+    if(!restoring&&owner===active())remember({page,floating:out.filter(id=>id!=='combat'||!encounterWindow),minimized:out.filter(id=>floating(id).el.hidden)});
   }
   function select(id){
     if(!panes.has(id))return;
@@ -130,13 +156,19 @@
       floating(id).dispose();p.removeAttribute('style');panel.append(p);p.hidden=true;
     }
     b.title=(out?'Dock ':'Detach ')+names[id];b.textContent=out?'Dock':'Pop out';
-    if(id==='combat')tracker();
+    if(id==='combat')placeTracker(!!byId('ct-body'));
   }
   function toggle(id){
     if(!panes.has(id))return;
     const out=!floating(id),mini=dock.classList.contains('mini');
+    const liveCombat=id==='combat'&&!map&&!!byId('ct-body');
+    if(id==='combat'&&!map){
+      encounterWindow=out&&liveCombat;
+      remember({combatFloat:out});
+    }
     attach(id,out);
-    if(!out)select(id);
+    if(!out&&liveCombat&&!floating('chat'))select('chat');
+    else if(!out)select(id);
     else if(page===id){
       const next=[...panes.keys()].find(k=>!floating(k));
       if(next)select(next);
@@ -146,6 +178,8 @@
     layoutChanged();persist();render();
   }
   function dockAll(reset=false){
+    encounterWindow=false;
+    if(!map)remember({combatFloat:reset?null:false});
     restoring=true;
     for(const id of panes.keys()){
       if(floating(id))attach(id,false);
@@ -532,7 +566,7 @@
     if(owner!==active()){
       restoring=true;
       for(const id of panes.keys())if(floating(id))attach(id,false);
-      owner=active();token='pc';parked=null;actorIndex();
+      encounterWindow=false;owner=active();token='pc';parked=null;actorIndex();
       const saved=prefs(),mini=dock.classList.contains('mini');
       selected=saved.selected||'';last.clear();
       const out=new Set(Array.isArray(saved.floating)?saved.floating:[]);
@@ -704,5 +738,5 @@
     });
     if(typeof GCCAuth!=='undefined')GCCAuth.onAuthChange?.(watchTraveller);
   }
-  sync();GCCLifecycle.every(sync,1100);
+  sync();if(!map&&byId('ct-body'))tracker(true);GCCLifecycle.every(sync,1100);
 })();
