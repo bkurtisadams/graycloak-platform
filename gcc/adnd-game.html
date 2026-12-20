@@ -555,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198200" data-host="scene"></script>
+<script src="adnd-session.js?v=198300" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -574,7 +574,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=194400"></script>
+<script src="adnd-dungeon.js?v=198300"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1431,6 +1431,7 @@ async function loadScene(sc,lv,beforeSwitch){
   mapCap();
   $('hint').textContent=walkHint();
   buildRegions();EXPL=lj(explKey())||{};
+  if($('leave-btn'))$('leave-btn').textContent=exitLabel();
   loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
   });
 }
@@ -1530,7 +1531,7 @@ function findPath(sx,sy,tx,ty,viaDoors,avoid){
   return null;
 }
 function visPoly(ox,oy,R){
-  const segs=segCache.sight.filter(s=>Math.min(Math.hypot(s[0]-ox,s[1]-oy),Math.hypot(s[2]-ox,s[3]-oy))<R+8);
+  const segs=segCache.sight.filter(s=>segDist(ox,oy,s)<R+8);
   const box=[[ox-R,oy-R,ox+R,oy-R],[ox+R,oy-R,ox+R,oy+R],[ox+R,oy+R,ox-R,oy+R],[ox-R,oy+R,ox-R,oy-R]];
   const all=segs.concat(box),angs=[];
   all.forEach(s=>{[[s[0],s[1]],[s[2],s[3]]].forEach(p=>{const a=Math.atan2(p[1]-oy,p[0]-ox);angs.push(a-1e-4,a,a+1e-4);});});
@@ -2145,7 +2146,7 @@ function walkTo(tx,ty,then){
     if(path!==p)return;
     if(!path.length){finishWalk(done,then);return;}
     const [nx,ny]=path[0];
-    if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
+    if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);if(CB||path!==p)return;}}
     const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
     if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;
       if(delve){
@@ -2298,7 +2299,21 @@ cv.addEventListener('click',e=>{
 $('minimap').addEventListener('click',e=>{if(CB)return;const r=mm.getBoundingClientRect(),s=160/S.cols*(S.cols>60?1.6:3),x=tok.x+(e.clientX-r.left-80)/s,y=tok.y+(e.clientY-r.top-80)/s;if(!explored(x,y)){toast('You have not been there yet.');return;}walkTo(x,y);});
 function doorMid(d){return [(d.x1+d.x2)/2,(d.y1+d.y2)/2];}
 function doorNear(x,y,R){let best=null,bd=R;S.doors.forEach(d=>{if(d.kind==='window'||hiddenDoor(d))return;const [mx,my]=doorMid(d),dd=Math.hypot(mx-x,my-y);if(dd<bd){bd=dd;best=d;}});return best;}
-function toggleDoor(d){if(doorState[d.id]&&lockedDoor(d)){toast('The door is locked.');logl('Tried a locked door.');return;}doorState[d.id]=!doorState[d.id];if(!doorState[d.id])lastOpened={actor:CUR,scene:S,time:nowAbs(),x:tok.x,y:tok.y};sj(doorKey(),doorState);buildSegs();logl((d.kind==='gate'?'Gate ':'Door ')+(doorState[d.id]?'closed':'opened')+'.');draw();}
+function toggleDoor(d){
+  if(hiddenDoor(d))return;
+  if(doorState[d.id]&&lockedDoor(d)){toast('The door is locked.');logl('Tried a locked door.');return;}
+  const opened=!!doorState[d.id];
+  doorState[d.id]=!opened;
+  if(opened)lastOpened={actor:CUR,scene:S,time:nowAbs(),x:tok.x,y:tok.y};
+  sj(doorKey(),doorState);buildSegs();
+  logl((d.kind==='gate'?'Gate ':'Door ')+(opened?'opened':'closed')+'.');
+  draw();
+  // Check the new sight line before the automatic walk crosses the threshold.
+  if(opened&&!CB&&DungeonRest.here()){
+    const g=noticedBy();
+    if(g)startCombat(g,null,true);
+  }
+}
 GCCLifecycle.listen(document,'keydown',e=>{
   if(window.GCCLocalPilot?.active)return;
   if(window.travelSheetMode)return;
@@ -2368,9 +2383,13 @@ function lightAim(){
   aimFrom={x:tok.x,y:tok.y};return aimAng;
 }
 // Is (x,y) in your own light? A bullseye lights only its beam.
+// Light and sight can pass through windows. Physical contact cannot.
+function clearSight(source,x,y){
+  return !segCache||!segCache.sight.some(s=>crosses(source.x,source.y,x,y,s));
+}
 function inMyLight(x,y){
   if(!torchLit)return false;const ls=lightSrc(),dx=x-ls.x,dy=y-ls.y,d=Math.hypot(dx,dy),R=lightR();
-  if(d>R)return false;if(!bullseye()||d<=1)return true;
+  if(d>R||!clearSight(ls,x,y))return false;if(!bullseye()||d<=1)return true;
   const a=lightAim(),along=dx*Math.cos(a)+dy*Math.sin(a),across=Math.abs(-dx*Math.sin(a)+dy*Math.cos(a));
   return along>0&&across<=1;
 }
@@ -2378,7 +2397,7 @@ function beamPoly(ls,R){const a=lightAim(),c=Math.cos(a),s=Math.sin(a),w=1;retur
 // Infravision cannot be used within the ambit of any light source (PG 1.5.4.2).
 function inLightSource(x,y){
   if(inMyLight(x,y))return true;
-  if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r))return true;
+  if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r&&clearSight(L,x,y)))return true;
   // A fixed light counts only where it actually falls: not through a wall (v0.32.1).
   if(segCache&&!lightVis.length&&(S.lights||[]).length)lightVis=S.lights.map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
   if(lightVis.length)return lightVis.some(({L,poly})=>Math.hypot(L.x-x,L.y-y)<=L.r&&poly.length>2&&pip(x,y,poly));
@@ -2426,6 +2445,13 @@ function doSearch(){
   if(tr)nar(tr);
   if(!hit&&!tr)nar('You search the area carefully for a turn. You find nothing out of the ordinary.');
   logl('Searched: 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g,null,true);
+}
+function exitLabel(){
+  if(SC==='road')return window.ROAD?.P?.done?'Leave this place':'Continue the journey';
+  if(SC==='dungeon')return PLACES.some(p=>p.kind==='exit')?'Climb out':'Find stairs up';
+  if(SC==='abbey')return 'Leave the abbey';
+  if(SC==='moathouse')return 'Leave the moathouse';
+  return 'Leave town by the road';
 }
 function leaveTown(p){
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
@@ -2517,7 +2543,7 @@ async function travelTo(sc,at,text,opt){
   const mins=opt&&opt.here?0:miles?Math.round(tripDays(miles,far.terrain,slow)*1440):Math.round(60*baseMove()/Math.max(1,slow));
   addMinutes(CUR,mins);savePos();nar(text);if(mins)logl('Travelled to '+SCENES[sc].name+' ('+(mins>=2880?(Math.round(mins/720)/2)+' days':mins>=90?(Math.round(mins/30)/2)+' hours':mins+' minutes')+(miles?(slow<12?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):''):mins>60?(slow<moveRate()?', at the pace of your slowest companion':', slowed by your load'):'')+').');
   if(sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
-  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':sc==='abbey'?'Leave the abbey':'Leave the moathouse';
+  $('leave-btn').textContent=exitLabel();
   resize();hud();return true;
 }
 
@@ -2572,7 +2598,7 @@ function litAt(x,y){
   return inLightSource(x,y);
 }
 function inLOS(x,y){if(!visCache){visCache=visPoly(V().x,V().y,60);allyVis.clear();}return visCache.length>2&&pip(x,y,visCache);}
-function canSee(x,y){if(seeAll())return true;const v=V(),dd=Math.hypot(x-v.x,y-v.y);if(dd<=1.6)return true;if(inLOS(x,y)&&(litAt(x,y)||dd<=pcSightSq()))return true;return allySees(x,y);}
+function canSee(x,y){if(seeAll())return true;const v=V(),dd=Math.hypot(x-v.x,y-v.y);if(inLOS(x,y)&&(dd<=1.6||litAt(x,y)||dd<=pcSightSq()))return true;return allySees(x,y);}
 // A henchman or hireling with infravision (half-elf, elf, dwarf, gnome, halfling, half-orc) sees 60 ft in the dark
 // from where he stands, and the party sees what he sees.
 const INFRA_RE=/dwarf|elf|gnome|half-?orc|halfling/i;
@@ -4470,8 +4496,7 @@ function swapBar(on){
       '<div id="combat-extra"></div><div id="combat-prompt"><strong role="status" aria-live="polite"></strong>'+
       '<button class="wide" data-cact="end" hidden aria-keyshortcuts="Space">End Turn <small>· Space</small></button></div>';
     $('hint').textContent='';}
-  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':SC==='dungeon'?'Climb out':SC==='road'?'Leave this place':SC==='abbey'?'Leave the abbey':'Leave the moathouse';$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
-    $('leave-btn').textContent=SC==='road'?'Continue the journey':SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
+  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=exitLabel();$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
     $('hint').textContent=walkHint();}
   renderWield();barState();
 }
@@ -6419,7 +6444,7 @@ async function enterWorld(id){
     const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
   };
   if(!pos)welcome();
-  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':sc==='abbey'?'Leave the abbey':'Leave the moathouse';
+  $('leave-btn').textContent=exitLabel();
   resize();hud();renderFeed();
   if(!pos&&SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
   if(!pos&&sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
@@ -7195,7 +7220,7 @@ function scoutRun(){
 function scoutTurnBack(why){const T=SCOUT;if(!T)return;T.leg='home';T.path=[];if(why)T.cut=why;famBtn();}
 // what it sees and hears from where it is now
 function scoutLook(){const T=SCOUT;if(!T)return;const poly=visPoly(T.x,T.y,60),dark=famSightSq();
-  const sees=(x,y)=>{const dd=Math.hypot(x-T.x,y-T.y);if(dd<=1.6)return true;if(!(poly.length>2&&pip(x,y,poly)))return false;return litAt(x,y)||dd<=dark;};
+  const sees=(x,y)=>{const dd=Math.hypot(x-T.x,y-T.y);return poly.length>2&&pip(x,y,poly)&&(dd<=1.6||litAt(x,y)||dd<=dark);};
   FOES.forEach(f=>{if(!alive(f)||f.surrendered)return;
     if(sees(f.x,f.y)){const r=T.seen.get(f.gid)||{ids:new Set(),names:new Map(),x:f.x,y:f.y,asleep:true};r.ids.add(f);r.names.set(f,f.name);if(!helpless(f))r.asleep=false;r.x=f.x;r.y=f.y;T.seen.set(f.gid,r);T.heard.delete(f.gid);return;}
     if(T.seen.has(f.gid)||helpless(f)||(f.M.mindless&&!f.M.undead))return;                 // oozes and sleepers make no sound
@@ -7205,7 +7230,7 @@ function scoutLook(){const T=SCOUT;if(!T)return;const poly=visPoly(T.x,T.y,60),d
 }
 // a foe it comes within reach of strikes at it once; whatever happens, it turns for home
 function scoutDanger(){const T=SCOUT,F=CUR.familiar;
-  const f=FOES.find(f=>alive(f)&&!f.surrendered&&!helpless(f)&&!f.prone&&f.M.attacks&&f.M.attacks.length&&Math.hypot(f.x-T.x,f.y-T.y)<=1.6&&(litAt(T.x,T.y)||f.M.infravision||f.M.mindless));
+  const f=FOES.find(f=>alive(f)&&!f.surrendered&&!helpless(f)&&!f.prone&&f.M.attacks&&f.M.attacks.length&&Math.hypot(f.x-T.x,f.y-T.y)<=1.6&&!segCache.move.some(s=>crosses(T.x,T.y,f.x,f.y,s))&&(litAt(T.x,T.y)||f.M.infravision||f.M.mindless));
   if(!f)return false;const a=f.M.attacks[0],gate=campaignTarget(monThac0(f.M),F.ac??7),r=d(20),nm=f.name.toLowerCase(),An=cap(famArticle(nm));
   if(attackHits(gate,r,r)){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));F.hp=Math.max(0,F.hp-n);
     logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': hit, '+n+' damage ('+F.hp+'/'+F.hpMax+' left). <span class="sys">d20 '+r+', needs '+rollRequirement(gate)+'</span>');
@@ -7912,7 +7937,7 @@ async function gmJump(sc,lv){
   if(!st.level||st.level===LV)at=[st.x,st.y];else{const t=S.stairs[0];if(t)at=[t.x+t.w/2,t.y+t.h/2];}
   if(!at)at=[S.cols/2,S.rows/2];tok.x=cc(ci(at[0]));tok.y=cc(ci(at[1]));stairHold=true;
   visCache=null;lightVis=[];lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();savePos();
-  $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':'Walk back to Hommlet';
+  $('leave-btn').textContent=exitLabel();
   resize();hud();gmLog('teleported to '+ESC(SCENES[sc].name+(LV&&SCENES[sc].levelNames?' · '+SCENES[sc].levelNames[LV]:''))+'.');
 }
 

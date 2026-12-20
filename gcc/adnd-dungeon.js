@@ -251,7 +251,7 @@
     sj(CFG(CUR._id), C);
     toast('Building the dungeon…');
     if(!await build(C, 1))return false;
-    if(await travelTo('dungeon', SCENES.dungeon.start, same ? 'You climb back down into the dungeon.' : 'A dark stair leads down from a ruined well-head. You light your way and go down into the dungeon.')===false)return false;
+    if(await travelTo('dungeon', SCENES.dungeon.start, same ? 'You climb back down into the dungeon.' : 'A dark stair leads down from a ruined well-head. You descend into the dark.')===false)return false;
     placeTreasure(); hud(); draw();
     if (!torchLit && !infraSq() && !allyInfra().length) toast('It is dark down here. Light a ' + lightName() + ' (5).');
   }
