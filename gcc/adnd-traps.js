@@ -97,10 +97,31 @@
   const here = () => (SC === 'dungeon' && window.ADNDDungeon && ADNDDungeon.on) ? trapsOn(+String(LV).slice(1)) : [];
   const found = (t) => !!(st()[t.id] || {}).found;
   // the trap set off by stepping onto this map square, if any
-  function at(x, y) {
-    const t = here().find((q) => q.cx === Math.floor(x / 2) && q.cy === Math.floor(y / 2)); if (!t) return null;
-    if (found(t)) { if (!(st()[t.id] || {}).skirt) { mark(t.id, { skirt: 1 }); logl('You step carefully around the ' + label(t).toLowerCase() + '.'); } return null; }
-    return t;
+  function floorAt(x,y) {
+    return here().find(t=>t.cx===Math.floor(x/2)&&t.cy===Math.floor(y/2));
+  }
+  function at(x,y) {
+    const t=floorAt(x,y);
+    return t && !found(t) ? t : null;
+  }
+  function hazard(x,y) {
+    const t=floorAt(x,y);
+    if(t && found(t)) return t;
+    const stair=stairAt(x,y);
+    return stair?.drop && known(stair) ? stair : null;
+  }
+  function combatBlocks() {
+    const traps=here().filter(found), drops=S.stairs.filter(t=>t.drop&&known(t));
+    if(!traps.length&&!drops.length)return null;
+    return (x,y)=>traps.some(t=>t.cx===Math.floor(x/2)&&t.cy===Math.floor(y/2)) ||
+      drops.some(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h);
+  }
+  // Never switch scenes or advance exploration turns during a combat segment.
+  function stopAtEdge(t){return t.drop || !['hit','block','half','flam'].includes(fx(t.name).k);}
+  function reveal(t){mark(t.drop?tdId(t):t.id,{found:1});}
+  function unseen(x,y){
+    const stair=stairAt(x,y);
+    return stair?.drop&&!known(stair)?stair:at(x,y);
   }
   const label = (t) => /chute|stairs fold/.test(t.name) ? 'Chute' : /pit|stairs collapse|bridge/.test(t.name) ? 'Pit' : 'Trap';
 
@@ -201,6 +222,7 @@
     hud(); draw();
     if (curHp() <= 0) { pcDown('trap'); return; }
     if (hurtTotal) nar('You have ' + curHp() + ' hit points left.');
+    if (CB) return;
     const g = noticedBy(); if (g) startCombat(g,null,true);
   }
 
@@ -218,30 +240,30 @@
   async function landed() { hurtTotal = 0; await fall(10, 'The drop at the bottom of the chute'); after(); }
 
   // ── searching (a turn, from the game's Search) ──
-  function thiefTraps() {
-    const cl = clsList(CUR), lv = trainedLevels(CUR); let lvl = 0;
+  function thiefTraps(actor) {
+    const cl = clsList(actor), lv = trainedLevels(actor); let lvl = 0;
     cl.forEach((c, i) => { const n = +lv[i] || 0; if (c === 'thief') lvl = Math.max(lvl, n); if (c === 'assassin') lvl = Math.max(lvl, n - 2); });
     if (lvl < 1) return 0;
-    const race = String(CUR.race || 'human').toLowerCase().replace(/\s+/g, '-');
-    try { return RULES.getThiefSkillProfile({ level: lvl, dexterity: +CUR.dex || 10, race }).totals.traps; } catch (e) { return 20; }
+    const race = String(actor.race || 'human').toLowerCase().replace(/\s+/g, '-');
+    try { return RULES.getThiefSkillProfile({ level: lvl, dexterity: +actor.dex || 10, race }).totals.traps; } catch (e) { return 20; }
   }
-  function look(name, isPitLike, isStoneLike, id) {
-    const n = 1 + party().filter((a) => !a.dead && aHp(a) > 0).length, th = thiefTraps(), kenner = /dwarf|gnome/i.test(CUR.race || '');
-    if (isPitLike) for (let i = 0; i < n; i++) { const r = d(6); logl('Search for a pit or trap door (' + (i ? 'your company' : 'you') + '): d6 <b>' + r + '</b>, needs 2 or less.'); if (r <= 2) return 'tap'; }
+  function look(name, isPitLike, isStoneLike, actor) {
+    const th = thiefTraps(actor), kenner = /dwarf|gnome/i.test(actor.race || '');
+    if (isPitLike) { const r = d(6); logl('Search for a pit or trap door: d6 <b>' + r + '</b>, needs 2 or less.'); if (r <= 2) return 'tap'; }
     if (th) { const r = d(100); logl('Find traps: d100 <b>' + r + '</b>, needs ' + th + ' or less.'); if (r <= th) return 'thief'; }
     if (kenner && isStoneLike) { const r = d(100); logl('Stone-kenning: d100 <b>' + r + '</b>, needs 50 or less.'); if (r <= 50) return 'stone'; }
     return '';
   }
-  function search() {
+  function search(actor, within) {
     const lines = [];
-    here().filter((t) => !found(t) && window.ADNDDungeon && pipIn(tok.x, tok.y, t.room)).forEach((t) => {
-      const f = fx(t.name), how = look(t.name, isPit(f), isStone(f));
+    here().filter((t) => !found(t) && within(t.x,t.y)).forEach((t) => {
+      const f = fx(t.name), how = look(t.name, isPit(f), isStone(f), actor);
       if (!how) return;
       mark(t.id, { found: 1 });
       lines.push((how === 'tap' ? 'Tapping the floor, you find ' : how === 'stone' ? 'Your eye for stonework picks out ' : 'You find ') + 'a trap: ' + t.name + '.');
     });
-    (S.stairs || []).filter((t) => t.drop && t.own === LV && !known(t) && Math.hypot(t.x + t.w / 2 - tok.x, t.y + t.h / 2 - tok.y) < 4).forEach((t) => {
-      const how = look('trap door', true, true); if (!how) return;
+    (S.stairs || []).filter((t) => t.drop && t.own === LV && !known(t) && within(t.x+t.w/2,t.y+t.h/2)).forEach((t) => {
+      const how = look('trap door', true, true, actor); if (!how) return;
       mark(tdId(t), { found: 1 }); lines.push('You find a trap door in the floor, over a chute down into the dark.');
     });
     if (lines.length) draw();
@@ -263,5 +285,5 @@
   }
   function reset() { STATE = null; CACHE = {}; }
 
-  window.ADNDTraps = { at, spring, search, trapDoor, landed, known, drawTraps, reset, trapsOn, FX, tierOf, get state() { return st(); } };
+  window.ADNDTraps = { hazard, combatBlocks, stopAtEdge, unseen, reveal, at, spring, search, trapDoor, landed, known, drawTraps, reset, trapsOn, FX, tierOf, get state() { return st(); } };
 })();

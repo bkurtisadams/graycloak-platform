@@ -555,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198400" data-host="scene"></script>
+<script src="adnd-session.js?v=198500" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -574,7 +574,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=198400"></script>
+<script src="adnd-dungeon.js?v=198500"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1510,7 +1510,8 @@ function stepBlocked(ax,ay,bx,by,viaDoors,reachOnly){
 }
 function findPath(sx,sy,tx,ty,viaDoors,avoid){
   if(sx===tx&&sy===ty)return [];
-  const blocked=(a,b,c,d)=>stepBlocked(a,b,c,d,viaDoors);
+  const hazards=CB&&SC==='dungeon'?ADNDTraps.combatBlocks():null;
+  const blocked=(a,b,c,d)=>stepBlocked(a,b,c,d,viaDoors)||!!hazards?.(cc(c),cc(d));
   const N=NC,key=(x,y)=>y*N+x,open=[[0,sx,sy]],g=new Map([[key(sx,sy),0]]),from=new Map();
   const H=(x,y)=>Math.max(Math.abs(x-tx),Math.abs(y-ty));
   let it=0;
@@ -2128,7 +2129,19 @@ function stopDungeonWalk(){
   dungeonStep=null;
 }
 // Walk along a path, opening ordinary closed doors on the way; stops early if monsters notice you.
-function walkTo(tx,ty,then){
+function hazardPanel(t,tx,ty,then){
+  const owner=CUR,scene=S,x=tok.x,y=tok.y;
+  winShell(t.drop?'Known trap door':'Known floor trap',t.drop?'A chute leads down.':t.name,
+    '<p>You stopped before the hazard. '+(t.drop?'Descend through the opening or choose another route.':'You can skirt the trap carefully or choose a different route.')+'</p>',
+    '<div class="win-f"><button class="btn" data-close>Stay here</button><button class="buy" id="hazard-go">'+(t.drop?'Descend':'Skirt trap')+'</button></div>','',420);
+  bindClose();
+  $('hazard-go').onclick=()=>{
+    closeWin();
+    if(CB||CUR!==owner||S!==scene||tok.x!==x||tok.y!==y)return;
+    walkTo(cc(tx),cc(ty),then,t);
+  };
+}
+function walkTo(tx,ty,then,allowed=null){
   if(CB){combatMoveTo(tx,ty);return false;}
   if(loadInfo().cat==='overloaded'){toast('You are carrying too much to move. Drop something (Inventory, I).');return false;}
   if(!inSettlement()&&SC!=='road'){const why=handsWhy(CUR);if(why){toast(why);return false;}}
@@ -2146,6 +2159,12 @@ function walkTo(tx,ty,then){
     if(path!==p)return;
     if(!path.length){finishWalk(done,then);return;}
     const [nx,ny]=path[0];
+    if(!checked&&SC==='dungeon'){
+      const hazard=ADNDTraps.hazard(cc(nx),cc(ny));
+      if(hazard&&hazard!==allowed&&hazard!==ADNDTraps.hazard(tok.x,tok.y)){
+        stopDungeonWalk();savePos();snapParty();draw();hazardPanel(hazard,tx,ty,then);return;
+      }
+    }
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);if(CB||path!==p)return;}}
     const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
     if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;
@@ -2155,6 +2174,10 @@ function walkTo(tx,ty,then){
         if(!stairAt(tok.x,tok.y))stairHold=false;
       }else done++;
       if(SC==='hommlet'&&room!==bldgAt(tok.x,tok.y)){room=bldgAt(tok.x,tok.y);sceneTitle();}
+      if(SC==='dungeon'){
+        const drop=stairAt(tok.x,tok.y);
+        if(drop?.drop&&!stairHold&&(drop===allowed||!ADNDTraps.known(drop))){path=[];finishWalk(done,null);return;}
+      }
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
       const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
@@ -2349,7 +2372,7 @@ GCCLifecycle.listen(document,'keydown',e=>{
 document.querySelector('.abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b||CB)return;const a=b.dataset.act;
   if(a==='attack'){const f=FOES.find(q=>alive(q)&&canSee(q.x,q.y));if(f)startCombat(grp(f.gid));else toast('No foe in sight.');return;}
-  if(a==='search'){doSearch();return;}
+  if(a==='search'){if(DungeonRest.here())searchPanel();else doSearch();return;}
   if(a==='talk'){const pl=placeAt(tok.x,tok.y);if(pl)openPlaceWin(pl);else toast('There is no one close enough to talk to.');return;}
   if(a==='open'){const d=doorNear(tok.x,tok.y,1.8);if(d)toggleDoor(d);else toast('No door within reach.');return;}
   if(a==='torch'){toggleTorch();return;}
@@ -2436,15 +2459,45 @@ function passiveDoors(){
   }
   passingDoors.set(CUR,near);
 }
-function doSearch(){
-  addMinutes(CUR,10);const keen=ADNDChargen.RACIAL_ABILITIES[ADNDChargen.ancestry(CUR)]?.secretDoors;let hit=null;
-  S.doors.forEach(d=>{if(!hiddenDoor(d))return;const [mx,my]=doorMid(d);if(Math.hypot(mx-tok.x,my-tok.y)>sq5(2))return;const need=keen?(d.concealed||d.secret==='concealed'?keen.concealed:keen.active):1,r=1+Math.floor(Math.random()*6);
+function searchers(){
+  return [null,...party().filter(m=>m.kind==='henchman'&&m.ch&&walks(m)&&okPos(m)&&!m.dead&&aHp(m)>0&&
+    Math.hypot(m.x-tok.x,m.y-tok.y)<=sq5(2)&&clearSight(tok,m.x,m.y))];
+}
+function searchPanel(){
+  stopDungeonWalk();
+  const people=searchers(),owner=CUR,scene=S;
+  const names=people.map((m,i)=>'<option value="'+i+'">'+ESC(m?m.name:CUR.characterName)+'</option>').join('');
+  winShell('Search','One turn · 10 minutes',
+    '<div class="row"><label>Searcher <select id="search-who">'+names+'</select></label></div>'+
+    '<div class="row"><label>Within 10 ft of the searcher <select id="search-area"><option value="all">All around</option><option value="N">North</option><option value="E">East</option><option value="S">South</option><option value="W">West</option></select></label></div>'+
+    '<p>Check accessible walls, floor and hiding places. Time passes and lit torches or lanterns burn.</p>',
+    '<div class="win-f"><button class="btn" data-close>Cancel</button><button class="buy" id="search-now">Search · 10 min</button></div>','',420);
+  bindClose();
+  $('search-now').onclick=()=>{
+    const m=people[+$('search-who').value], area=$('search-area').value;
+    closeWin();
+    if(CB||CUR!==owner||S!==scene||!searchers().includes(m)){toast('The searcher or location has changed.');return;}
+    doSearch(m,area);
+  };
+}
+function doSearch(m=null,area='all'){
+  if(CB)return;
+  const actor=m?m.ch:CUR, origin=m||tok;
+  const within=(x,y)=>{
+    const dx=x-origin.x,dy=y-origin.y,r=Math.hypot(dx,dy);
+    if(r>sq5(2))return false;
+    if(area!=='all'&&({N:-dy,S:dy,E:dx,W:-dx})[area]+1e-8<r/Math.SQRT2)return false;
+    // Stop just short of the surface so a door can itself be searched.
+    return !DungeonRest.here()||clearSight(origin,x-dx*.00001,y-dy*.00001);
+  };
+  addMinutes(CUR,10);const keen=ADNDChargen.RACIAL_ABILITIES[ADNDChargen.ancestry(actor)]?.secretDoors;let hit=null;
+  S.doors.forEach(d=>{if(!hiddenDoor(d))return;const [mx,my]=doorMid(d);if(!within(mx,my))return;const need=keen?(d.concealed||d.secret==='concealed'?keen.concealed:keen.active):1,r=1+Math.floor(Math.random()*6);
     logl('Search for hidden doors: d6 <b>'+r+'</b>, need '+need+' or less.');if(r<=need){found[secretKey(d)]=1;sj(foundKey(),found);hit=d;}});
-  const tr=window.ADNDDungeon?ADNDDungeon.search():'';
+  const tr=window.ADNDDungeon?ADNDDungeon.search(actor,within):'';
   if(hit){nar('Your fingers find a seam in the stonework — a hidden door!');buildSegs();}
   if(tr)nar(tr);
   if(!hit&&!tr)nar('You search the area carefully for a turn. You find nothing out of the ordinary.');
-  logl('Searched: 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g,null,true);
+  logl(ESC(m?m.name:actor.characterName)+' searched '+(area==='all'?'all around':area)+' · 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g,null,true);
 }
 function exitLabel(){
   if(SC==='road')return window.ROAD?.P?.done?'Leave this place':'Continue the journey';
@@ -3926,7 +3979,23 @@ function combatMoveTo(tx,ty){
   if(SC==='road'&&declK(ME0)==='flee'){pcFlee([ci(tx),ci(ty)]);return;}
   if(moveBlocked(ME0)&&!meleeDecl(ME0)){toast(declBlock(ME0));return;}
   const P=planMove(ME0,tx,ty);if(P.err!=null){if(P.err)toast(P.err);return;}
-  const go=P.go,eng0=P.eng0,ft=P.ft;CB.moved+=go.length;CB.phase='moving';barState();
+  const go=P.go,eng0=P.eng0,ft=P.ft;
+  if(SC==='dungeon'){
+    const i=go.findIndex(([x,y])=>ADNDTraps.unseen(cc(x),cc(y)));
+    if(i>=0){
+      const t=ADNDTraps.unseen(cc(go[i][0]),cc(go[i][1])),edge=ADNDTraps.stopAtEdge(t),fight=CB;
+      const steps=go.slice(0,i+(edge?0:1));
+      CB.moved+=steps.length;CB.phase='moving';barState();
+      animateTo(steps,async()=>{
+        if(CB!==fight)return;
+        if(edge){ADNDTraps.reveal(t);nar('You stop short of a '+ESC(t.drop?'trap door':t.name)+'. Your turn ends.');}
+        else await ADNDTraps.spring(t);
+        if(CB===fight&&curHp()>0){draw();afterPlayer();}
+      });
+      return;
+    }
+  }
+  CB.moved+=go.length;CB.phase='moving';barState();
   animateTo(go,()=>{if(!CB)return;const eng=engagedFoes();
     if(eng0.length){const nw=eng.filter(f=>!eng0.includes(f));nw.forEach(f=>{CB.noAtkOnPc.add(f);CB.pcNoAtk.add(f);});
       if(CB.moved>SHIFT){logl('You shift '+ft+' ft, staying in the melee — more than 10 ft this round, so no attack.');afterPlayer();return;}
@@ -8044,7 +8113,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-quests.js?v=198100"></script>
 <script src="adnd-charwin.js?v=195800"></script>
 <script src="adnd-items.js?v=198200"></script>
-<script src="adnd-traps.js?v=198400"></script>
+<script src="adnd-traps.js?v=198500"></script>
 <script src="adnd-sheet-runtime.js?v=196400"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">

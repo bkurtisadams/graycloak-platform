@@ -268,10 +268,10 @@
     if (made) saveLoot();
   }
   // Searching a room for a turn turns up treasure hidden in it (D-11). Returns a line to tell, or ''.
-  function search() {
+  function search(actor, within) {
     if (SC !== 'dungeon') return '';
-    const here = LOOT.filter((c) => c.hidden && !c.found && c.level === LV && c.room && pip(tok.x, tok.y, c.room));
-    const tr = window.ADNDTraps ? ADNDTraps.search() : '';
+    const here = LOOT.filter((c) => c.hidden && !c.found && c.level === LV && within(c.x,c.y));
+    const tr = window.ADNDTraps ? ADNDTraps.search(actor, within) : '';
     if (!here.length) return tr;
     here.forEach((c) => { c.found = true; });
     saveLoot();
