@@ -767,7 +767,7 @@ function strProf() {
 var NAMED_MAGIC = [[/frost\s*brand/i, 3], [/flame\s*tongue/i, 1], [/holy\s*avenger/i, 5], [/defender/i, 4], [/sun\s*blade/i, 2], [/vorpal/i, 3], [/sharpness/i, 3], [/nine\s*lives\s*stealer/i, 2], [/life\s*steal/i, 2], [/luck\s*blade/i, 1], [/dancing/i, 1], [/wounding/i, 1]];
 function weaponMagic(c, w) {
   const r = window.ADNDItemRules.owned(c, w);
-  return window.ADNDItemRules.powered(r, nowAbs()) ? r?.itemRules?.combat?.bonus ?? magicOf(w.name) : 0;
+  return window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs()).bonus;
 }
 function magicOf(name) {
   const m = String(name || "").match(/\+(\d)/);
@@ -5211,6 +5211,7 @@ function gearInfo(c, r) {
     if ((x.ac ?? def.ac) != null) row("Base AC", x.ac ?? def.ac);
     if (x.move) row("Base movement", x.move + " ft");
     if (x.bonus != null) row("Combat magic", "+" + x.bonus);
+    if(x.abilities?.length)window.ADNDItemRules.inspectPower(c,r,magicOf(r.name),nowAbs(),row);
     if (x.charges != null) row("Charges", x.charges + (x.maximum ? " / " + x.maximum : "") + (x.perAttack ? " \xB7 1 per roll" : ""));
     if (def.acBonus) row("AC bonus", def.acBonus);
     if (def.capQty) row("Ammunition", kids(c, r._id).reduce((n, x2) => n + (+x2.qty || 1), 0) + " / " + def.capQty);
@@ -5400,7 +5401,7 @@ function itemWin(r, library = null) {
       else if (type === "armor") r.notes = "armor";
       else if (type === "shield") r.notes = "shield";
       else if (["weapon", "ranged", "armor", "shield"].includes(r.notes)) r.notes = "supply";
-      if (window.ADNDProtection.effects(r) || r.itemRules.artifact || r.itemRules.enhancement || r.itemRules.combat?.bonus) v("iw-magic").checked = true;
+      if (window.ADNDProtection.effects(r) || r.itemRules.artifact || r.itemRules.enhancement || r.itemRules.combat?.abilities?.length || r.itemRules.combat?.bonus) v("iw-magic").checked = true;
     }
     if (hid) {
     } else if (known) {

@@ -1815,6 +1815,7 @@ function gearInfo(c,r){
     if((x.ac??def.ac)!=null)row('Base AC',x.ac??def.ac);
     if(x.move)row('Base movement',x.move+' ft');
     if(x.bonus!=null)row('Combat magic','+'+x.bonus);
+    if(x.abilities?.length)window.ADNDItemRules.inspectPower(c,r,magicOf(r.name),nowAbs(),row);
     if(x.charges!=null)row('Charges',x.charges+(x.maximum? ' / '+x.maximum:'')+(x.perAttack?' · 1 per roll':''));
     if(def.acBonus)row('AC bonus',def.acBonus);
     if(def.capQty)row('Ammunition',kids(c,r._id).reduce((n,x)=>n+(+x.qty||1),0)+' / '+def.capQty);
@@ -1980,7 +1981,7 @@ function itemWin(r,library=null){
       else if(type==='armor')r.notes='armor';
       else if(type==='shield')r.notes='shield';
       else if(['weapon','ranged','armor','shield'].includes(r.notes))r.notes='supply';
-      if(window.ADNDProtection.effects(r)||r.itemRules.artifact||r.itemRules.enhancement||r.itemRules.combat?.bonus)v('iw-magic').checked=true;
+      if(window.ADNDProtection.effects(r)||r.itemRules.artifact||r.itemRules.enhancement||r.itemRules.combat?.abilities?.length||r.itemRules.combat?.bonus)v('iw-magic').checked=true;
     }
     if(hid){}else if(known){if(nm===r.name)delete r.label;else r.label=nm;}else{r.name=nm;delete r.label;}
     const memo=v('iw-memo').value.trim();if(memo)r.memo=memo;else delete r.memo;

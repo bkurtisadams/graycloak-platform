@@ -98,7 +98,7 @@ function profile(r){
      !['exposed','intact','sealed'].includes(protection)||!Number.isSafeInteger(enhancement)||enhancement<0||
      !Number.isSafeInteger(doc.adjustment??0)||!Number.isSafeInteger(doc.until??0))throw Error('Invalid item save settings.');
   if(doc.effects!=null&&!window.ADNDProtection.valid(doc.effects))throw Error('Invalid wearer effects.');
-  const magic=!!(artifact||enhancement||doc.effects&&doc.effects.kind!=='none'||r.magic||r.treasure==='magic'||(!r.itemRules&&/magic/i.test(n)));
+  const magic=!!(artifact||enhancement||doc.combat?.abilities?.some?.(validAbility)||doc.effects&&doc.effects.kind!=='none'||r.magic||r.treasure==='magic'||(!r.itemRules&&/magic/i.test(n)));
   return Object.freeze({version:1,type,material,enhancement,artifact,protection,magic,...(doc.effects?{effects:Object.freeze({...doc.effects})}:{}),adjustment:doc.adjustment??0,until:doc.until??0});
 }
 function bonus(p){return (p.magic?Math.max(2,p.enhancement+1):0)+p.adjustment;}
@@ -110,6 +110,88 @@ function need(r,kind){
 }
 function inactive(r,minute){return !!r?.itemRules?.artifact&&r.itemRules.until>minute;}
 // Combat overrides belong to the owned copy. Empty fields inherit catalogue values.
+// Eligibility belongs to the current wielder, never to a saved weapon copy.
+const races=['dwarf','elf','gnome','half-elf','halfling','half-orc','human'];
+const classes=['assassin','cleric','druid','fighter','illusionist','magic-user','paladin','ranger','thief','monk','bard'];
+const key=s=>String(s||'').trim().toLowerCase().replace(/[ _-]+/g,'-').replace(/^half(elf|orc)$/,'half-$1').replace(/^magicuser$/,'magic-user');
+function validAbility(a){
+  return a?.version===1&&typeof a.name==='string'&&a.name.trim().length>0&&a.name.length<=60&&
+    (a.race===''||races.includes(a.race))&&(a.cls===''||classes.includes(a.cls))&&!!(a.race||a.cls)&&
+    Number.isInteger(a.bonus)&&a.bonus>0&&a.bonus<=20;
+}
+function weaponPower(c,r,base,minute){
+  const rules=r?.itemRules?.combat;
+  const allowed=powered(r,minute);
+  let bonus=rules?.bonus??base,winner=null;
+  const list=Array.isArray(rules?.abilities)?rules.abilities:[];
+  const levels=String(c?.characterClass||'').split('/').map(key);
+  const entries=[];
+  for(const a of list){
+    if(!validAbility(a))continue;
+    const missing=[];
+    if(a.race&&a.race!==key(c?.race))missing.push(a.race);
+    if(a.cls&&!levels.includes(a.cls))missing.push(a.cls);
+    const entry={ability:a,missing};
+    entries.push(entry);
+    if(allowed&&!missing.length&&a.bonus>bonus){winner=entry;bonus=a.bonus;}
+  }
+  return {bonus:allowed?bonus:0,entries,winner,allowed};
+}
+function inspectPower(c,r,base,minute,row){
+  const p=weaponPower(c,r,base,minute);
+  if(!p.entries.length)return;
+  row('Effective magic','+'+p.bonus+' hit and damage');
+  for(const entry of p.entries){
+    const a=entry.ability;
+    const reason=entry.missing.length?'Needs '+entry.missing.join(' and '):
+      !p.allowed?(inactive(r,minute)?'Temporarily suppressed':'No charges'):
+      p.winner===entry?'Active':'Equal or higher bonus applies';
+    row(a.name+' +'+a.bonus,[a.race,a.cls,reason].filter(Boolean).join(' · '));
+  }
+}
+function abilityEditor(panel,old){
+  const box=document.createElement('div'),add=document.createElement('button');
+  box.style.gridColumn='1/-1';panel.append(box);
+  add.type='button';add.className='btn';add.id='iw-add-ability';add.textContent='+ Conditional weapon ability';
+  const help=document.createElement('small');
+  help.style.display='block';
+  help.textContent='All selected requirements must match. Only the highest bonus applies to hit and damage.';
+  box.append(add,help);
+  function update(){help.hidden=!box.querySelector('.iw-ability');}
+  function append(a={}){
+    const group=document.createElement('div');
+    group.className='iw-grid iw-ability';
+    group.style.cssText='border-top:1px solid #654f37;padding:8px 0;margin-top:6px';
+    function field(k,title,options){
+      const label=document.createElement('label'),el=document.createElement(options?'select':'input');
+      label.className='gr-f';label.textContent=title;el.dataset.ability=k;
+      if(options){
+        el.add(new Option('Any',''));
+        for(const v of options)el.add(new Option(v[0].toUpperCase()+v.slice(1),v));
+      }
+      el.value=a[k]??'';label.append(el);group.append(label);return el;
+    }
+    const name=field('name','Ability name');name.maxLength=60;name.parentElement.style.gridColumn='span 2';
+    const bonus=field('bonus','Magic +');bonus.type='number';bonus.min=1;bonus.max=20;bonus.step=1;
+    field('race','Race',races);field('cls','Class',classes);
+    const remove=document.createElement('button');
+    remove.type='button';remove.className='btn';remove.textContent='Remove';
+    remove.onclick=()=>{group.remove();update()};
+    group.append(remove);box.insertBefore(group,add);update();return name;
+  }
+  add.onclick=()=>append().focus();
+  if(Array.isArray(old.abilities))old.abilities.forEach(append);
+  update();
+  return {box,read(qty){
+    return Array.from(box.querySelectorAll('.iw-ability'),group=>{
+      const value=k=>group.querySelector('[data-ability="'+k+'"]').value.trim();
+      const a={version:1,name:value('name'),bonus:Number(value('bonus')),race:value('race'),cls:value('cls')};
+      if(qty!==1)throw Error('Separate the weapon before assigning abilities.');
+      if(!validAbility(a))throw Error('Enter an ability name, a whole bonus from 1 to 20 and at least one race or class requirement.');
+      return a;
+    });
+  }};
+}
 function combatEditor(host,r,type,section){
   const old=r.itemRules?.combat||{},fields={},panel=document.createElement('div');
   panel.className='iw-grid';panel.id='iw-combat';
@@ -132,11 +214,13 @@ function combatEditor(host,r,type,section){
   cost.style.gridColumn='1/-1';cost.append(auto,' Spend 1 charge per attack roll for the magic bonus');
   const spend=document.createElement('button');spend.type='button';spend.className='btn';spend.textContent='Spend 1';spend.id='iw-spend';
   spend.onclick=()=>{const f=fields.charges.el;if(+f.value>0)f.value=+f.value-1;sync();};
+  const abilities=abilityEditor(panel,old);
   panel.append(spend,cost);host.insertBefore(panel,section);
   const magic=host.querySelector('#iw-magic');
   function sync(){
     const t=type.value,weapon=t==='weapon',both=weapon||t==='armor';
     const show=both||magic.checked||t==='magic item'||old.charges!=null;
+    abilities.box.hidden=!weapon;
     panel.hidden=!show;hint.hidden=!both;cost.hidden=!weapon;
     for(const {l,group} of Object.values(fields))l.hidden=!(group==='all'||group===t||group==='both'&&both);
     spend.disabled=!(+fields.charges.el.value>0);
@@ -155,6 +239,10 @@ function combatEditor(host,r,type,section){
         if(!/^[1-9]\d?d[1-9]\d{0,2}([+-]\d{1,3})?$/.test(value))throw Error('Use damage dice such as 1d8 or 2d6+1.');
         result[key]=value;
       }
+    }
+    if(!abilities.box.hidden){
+      const list=abilities.read(qty);
+      if(list.length)result.abilities=list;
     }
     if(result.move%10)throw Error('Use a movement cap in multiples of 10 feet.');
     if(result.maximum!=null&&(result.charges==null||result.charges>result.maximum))throw Error('Set remaining charges within the maximum.');
@@ -254,7 +342,7 @@ function editor(host,r,container){
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({owned,powered,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({owned,powered,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
 
 // OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their
