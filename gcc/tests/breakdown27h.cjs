@@ -1,0 +1,36 @@
+const assert=require('node:assert/strict');
+global.window=global;
+require('../adnd-documents.js');
+const ring={name:'Ring of Protection +3',worn:true},less={name:'Ring of Protection +1',worn:true};
+const plate={name:'Plate Mail +2',notes:'armor',magic:true,worn:true};
+const shield={name:'Shield +1',notes:'shield',worn:true};
+const jewel=(ac,save)=>({name:'Jewel',worn:true,itemRules:{effects:{kind:'worn',version:1,ac,save}}});
+const weapon={name:'Hammer',_id:'h',notes:'weapon',itemRules:{combat:{bonus:2,abilities:[
+ {version:1,name:'Slayer',bonus:4,race:'',cls:'',target:'giant'},
+ {version:1,name:'Thrower',bonus:3,race:'',cls:'fighter',word:'secret',returning:true,thrownFactor:2}]}}};
+const c={characterClass:'Cleric/Fighter',acBase:3,acShieldAdj:-1,items:[ring,less,plate,shield,jewel(2,1),jewel(1,3),weapon]};
+const opts={minute:5,weapon:{itemId:'h',thrown:{}},magicOf:()=>0,isWeapon:r=>r.notes==='weapon',shieldUp:true};
+const rows=()=>Object.fromEntries(ADNDProtection.breakdown(c,opts).map(r=>[r.index,r]));
+let r=rows();
+assert.deepEqual(r[0].benefit,['Saves +3']);
+assert.match(r[0].notes[0],/blocked/);
+assert.match(r[1].notes[0],/precedence/);
+assert.deepEqual(r[2].benefit,['AC −2']);
+assert.deepEqual(r[3].benefit,['AC −1']);
+assert.deepEqual(r[4].benefit,['AC −2']);
+assert.deepEqual(r[5].benefit,['Saves +3']);
+assert.deepEqual(r[6].benefit,['Attack +2 · Damage +2']);
+assert.match(r[6].notes.join(' '),/command word/);
+assert.ok(!JSON.stringify(r).includes('secret'));
+opts.target={M:{name:'Ogre'}};opts.shieldUp=false;c.knownCommands=['secret'];
+r=rows();
+assert.deepEqual(r[6].benefit,['Attack +4 · Damage +4','Thrown ×2','Returns']);
+assert.deepEqual(r[3].benefit,[]);
+plate.worn=false;
+assert.deepEqual(rows()[0].benefit,['AC −3','Saves +3']);
+ring.unid=true;
+assert.ok(!rows()[0]);
+ring.in='bag';assert.equal(rows()[1].benefit[0],'AC −1');
+weapon.itemRules.combat.perAttack=true;weapon.itemRules.combat.charges=0;
+assert.deepEqual(rows()[6].notes,['No charges']);
+console.log('PASS defense sources, partial suppression, shield, targets, eligibility, charges and hidden gear');

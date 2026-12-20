@@ -3153,9 +3153,21 @@ function fxBody(w) {
     const k = FX_SPELL[FX_UI.card], R2 = spellRefByKey("", k);
     if (R2) card = spellCard({ name: k.replace(/(^|\s)\S/g, (x) => x.toUpperCase()), cls: "", lv: 0, meta: null }, R2);
   }
-  return body + (R.length ? "" : '<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on ' + ESC(who) + ".</div>") + card;
+  const actor=w===ME0?CUR:w.ch;
+  let equipment='';
+  if(actor?.items?.length){
+    const weapon=w===ME0?curWeapon():hWeapon(w);
+    const up=w===ME0?shieldUp():!(weapon.twoHand||actor.shieldSlung);
+    equipment=window.ADNDProtection.panel(actor,{minute:nowAbs(),weapon,shieldUp:up,target:CB?.target,magicOf,isWeapon:isWeaponRow,gm},ESC,gName);
+  }
+  return equipment+body+(equipment||R.length ? "" : '<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on ' + ESC(who) + ".</div>") + card;
 }
 function fxBind(w) {
+  const actor=w===ME0?CUR:w.ch;
+  win.querySelectorAll('[data-magic-item]').forEach(b=>{
+    const item=actor.items[+b.dataset.magicItem];
+    b.onclick=()=>{if(actor.items.includes(item))gearInfo(actor,item);else charWin('fx');};
+  });
   win.querySelectorAll("[data-fx]").forEach((b) => b.onclick = () => {
     const a = b.dataset.fx, id = b.dataset.id, k = id.indexOf("fx:") === 0 ? id.slice(3) : "";
     if (a === "fold") FX_UI.open[id] = !FX_UI.open[id];

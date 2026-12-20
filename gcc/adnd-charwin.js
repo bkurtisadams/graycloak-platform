@@ -127,9 +127,21 @@ function fxBody(w){
       '<span style="text-align:right">'+(first&&gm?'<button type="button" class="buy" data-fx="add" data-id="" style="min-height:34px;padding:2px 12px">+ Add</button>':'')+'</span></div>'+
       (open?(k==='temp'?add:'')+L.map(row).join(''):'')+'</div>';}).join('');
   let card='';if(FX_UI.card&&FX_SPELL[FX_UI.card]){const k=FX_SPELL[FX_UI.card],R2=spellRefByKey('',k);if(R2)card=spellCard({name:k.replace(/(^|\s)\S/g,x=>x.toUpperCase()),cls:'',lv:0,meta:null},R2);}
-  return body+(R.length?'':'<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on '+ESC(who)+'.</div>')+card;
+  const actor=w===ME0?CUR:w.ch;
+  let equipment='';
+  if(actor?.items?.length){
+    const weapon=w===ME0?curWeapon():hWeapon(w);
+    const up=w===ME0?shieldUp():!(weapon.twoHand||actor.shieldSlung);
+    equipment=window.ADNDProtection.panel(actor,{minute:nowAbs(),weapon,shieldUp:up,target:CB?.target,magicOf,isWeapon:isWeaponRow,gm},ESC,gName);
+  }
+  return equipment+body+(equipment||R.length?'':'<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on '+ESC(who)+'.</div>')+card;
 }
 function fxBind(w){
+  const actor=w===ME0?CUR:w.ch;
+  win.querySelectorAll('[data-magic-item]').forEach(b=>{
+    const item=actor.items[+b.dataset.magicItem];
+    b.onclick=()=>{if(actor.items.includes(item))gearInfo(actor,item);else charWin('fx');};
+  });
   win.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>{const a=b.dataset.fx,id=b.dataset.id,k=id.indexOf('fx:')===0?id.slice(3):'';
     if(a==='fold')FX_UI.open[id]=!FX_UI.open[id];
     else if(a==='card')FX_UI.card=FX_UI.card===k?'':k;

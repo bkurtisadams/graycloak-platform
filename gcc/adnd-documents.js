@@ -601,7 +601,7 @@ window.ADNDProtection=(()=>{
     const match=/\+\s*(\d+)/.exec(r.name);
     return match?Number(match[1]):Number(r.itemRules?.enhancement)||0;
   }
-  function profile(c,clock){
+  function profile(c,clock,src){
     const used=new Map();
     let band=0,bandSave=0,brace=0,braceSave=0,extraAC=0,extraSave=0,armor=null,shield=null;
     for(const r of c?.items||[]){
@@ -612,26 +612,111 @@ window.ADNDProtection=(()=>{
       const k=slot(r);
       if(k){
         const count=used.get(k)||0;
-        if(count>=limit(k))continue;
+        if(count>=limit(k)){src?.overflow.add(r);continue;}
         used.set(k,count+1);
       }
       if(!active(r,clock))continue;
       const e=effects(r);
       if(!e)continue;
       if(e.kind==='ring'||k==='ring'){
-        if(e.ac>band||(e.ac===band&&e.save>bandSave)){band=e.ac;bandSave=e.save;}
+        if(e.ac>band||(e.ac===band&&e.save>bandSave)){band=e.ac;bandSave=e.save;if(src)src.band=r;}
       }else if(e.kind==='bracers'){
-        if(e.ac>brace||(e.ac===brace&&e.save>braceSave)){brace=e.ac;braceSave=e.save;}
+        if(e.ac>brace||(e.ac===brace&&e.save>braceSave)){brace=e.ac;braceSave=e.save;if(src)src.brace=r;}
       }else{
+        if(src&&e.ac>extraAC)src.extraAC=r;
+        if(src&&e.save>extraSave)src.extraSave=r;
         extraAC=Math.max(extraAC,e.ac);extraSave=Math.max(extraSave,e.save);
       }
     }
+    if(src)Object.assign(src,{armor,shield});
     const live=armor&&active(armor,clock);
     const bonus=live?Number(armor.itemRules?.combat?.bonus??plus(armor)):0;
     const shieldBonus=shield&&active(shield,clock)?Number(shield.itemRules?.combat?.bonus??plus(shield)):0;
     const blocked=!!(live&&(armor.magic||bonus>0));
     return {ring:band,ringSave:bandSave,extraAC,extraSave:extraSave+braceSave,bracers:brace,blocked,bonus,shieldBonus,armored:!!armor,
       managed:!!(brace||band||extraAC||bonus||shieldBonus||shield?.itemRules?.until||armor?.itemRules?.combat?.bonus!=null||armor?.itemRules?.until)};
+  }
+  // Track the winners in profile itself so tied bonuses are credited only once.
+  function breakdown(c,{minute,weapon,shieldUp,target,magicOf,isWeapon,gm}){
+    const rules=window.ADNDItemRules,src={overflow:new Set()},clock=()=>minute;
+    const p=profile(c,clock,src),selected=weapon&&rules.owned(c,weapon),rows=[];
+    const targetKinds=rules.creatureFamilies(target);
+    for(const [index,r] of (c.items||[]).entries()){
+      if(!r||r.treasure||(!gm&&r.unid))continue;
+      const e=effects(r),x=r.itemRules?.combat||{},armor=r.notes==='armor',shield=r.notes==='shield';
+      const arm=armor||shield,attack=!arm&&(selected===r||r.itemRules?.type==='weapon'||isWeapon(r));
+      const base=x.bonus??(arm?plus(r):attack?magicOf(r.name):0);
+      if(!e&&!base&&!(attack&&x.abilities?.length)&&!(armor&&r.magic))continue;
+      const benefit=[],notes=[];
+      const blocked=r.away||r._nocarry?'Not carried':r.in?'In a container':
+        arm?!r.worn?'Not worn':(shield?src.shield:src.armor)!==r?'Another item equipped':'':
+        e?!worn(r)?'Not worn':src.overflow.has(r)?'Slot limit exceeded':'':
+        selected!==r?'Not wielded':'';
+      if(blocked)notes.push(blocked);
+      else if(!active(r,clock))notes.push('Temporarily suppressed · '+(r.itemRules.until-minute)+' min left');
+      else if(arm){
+        if(shield&&(!shieldUp||!Number(c.acShieldAdj)))notes.push('Shield not in use');
+        else if(base)benefit.push('AC −'+(shield?p.shieldBonus:p.bonus));
+        else notes.push('No AC enchantment');
+        if(armor&&p.blocked&&p.ring)notes.push('Blocks ring AC');
+      }else if(e){
+        if(e.kind==='ring'||slot(r)==='ring'){
+          if(src.band!==r)notes.push('Another ring takes precedence');
+          else{
+            if(e.ac&&p.blocked)notes.push('AC blocked by magical armor');
+            else if(e.ac)benefit.push('AC −'+e.ac);
+            if(e.save)benefit.push('Saves +'+e.save);
+          }
+        }else if(e.kind==='bracers'){
+          if(src.brace!==r)notes.push('Other bracers take precedence');
+          else{
+            if(p.armored)notes.push('Base AC blocked by armor');
+            else if(10-e.ac>=Number(c.acBase!==''?c.acBase??10:10))notes.push('Base AC already as good or better');
+            else benefit.push((shieldUp&&Number(c.acShieldAdj)?'Shieldless base AC ':'Base AC ')+(10-e.ac));
+            if(e.save)benefit.push('Saves +'+e.save);
+          }
+        }else{
+          for(const [key,amount,label] of [['extraAC',e.ac,'AC'],['extraSave',e.save,'Saves']]){
+            if(!amount)continue;
+            if(src[key]===r)benefit.push(label+(key==='extraAC'?' −':' +')+amount);
+            else notes.push(label+' already covered by another item');
+          }
+        }
+      }else if(attack){
+        const power=rules.weaponPower(c,r,base,minute);
+        const hit=rules.against({magic:power.bonus,versus:power.versus},target);
+        if(!power.allowed)notes.push('No charges');
+        else{
+          if(hit.magic)benefit.push('Attack +'+hit.magic+' · Damage +'+hit.magic);
+          if(power.throwPowers&&weapon.thrown){
+            const factor=rules.throwFactor({hurl:true,throwPowers:power.throwPowers},target);
+            if(factor>1)benefit.push('Thrown ×'+factor);
+            if(power.throwPowers.returning)benefit.push('Returns');
+          }
+          for(const entry of power.entries){
+            const a=entry.ability;
+            if(entry.missing.length)notes.push(a.name+' needs '+entry.missing.join(' and '));
+            else if(a.target&&!targetKinds.includes(a.target))notes.push(a.name+' requires '+rules.families[a.target]);
+            else if((a.thrownFactor>1||a.returning)&&!weapon.thrown)notes.push(a.name+' requires a throwable weapon');
+            else if(a.bonus&&a.bonus<hit.magic)notes.push(a.name+' superseded by a higher bonus');
+            else if(a.bonus||a.thrownFactor||a.returning)notes.push(a.name);
+          }
+        }
+      }
+      if(benefit.length||notes.length)rows.push({index,benefit,notes});
+    }
+    return rows;
+  }
+  function panel(c,options,escape,name){
+    const rows=breakdown(c,options);
+    if(!rows.length)return '';
+    const render=({index,benefit,notes})=>'<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:10px;padding:7px 4px;border-top:1px solid var(--brd3);overflow-wrap:anywhere">'+
+      '<button type="button" data-magic-item="'+index+'" style="align-self:start;background:none;border:0;padding:0;color:var(--gold2);font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere">'+escape(name(c.items[index]))+'</button>'+
+      '<div>'+escape(benefit.join(' · '))+(notes.length?'<div style="color:var(--tx2);font-size:14px">'+escape(notes.join(' · '))+'</div>':'')+'</div></div>';
+    const on=rows.filter(r=>r.benefit.length),off=rows.filter(r=>!r.benefit.length);
+    return '<details open data-magic-effects style="margin-bottom:10px"><summary style="cursor:pointer;background:#392b1f;color:#efd29a;padding:8px;font-weight:bold">Magic equipment · '+on.length+' contributing</summary>'+
+      (options.target?'<small>Against '+escape(options.target.name||'selected target')+'</small>':'')+
+      on.map(render).join('')+(off.length?'<details data-magic-inactive><summary style="cursor:pointer;padding:6px 4px">Inactive equipment · '+off.length+'</summary>'+off.map(render).join('')+'</details>':'')+'</details>';
   }
   function apply(c,p){
     // Rebuild once after the final source is removed. Leave unrelated GM AC alone.
@@ -661,5 +746,5 @@ window.ADNDProtection=(()=>{
     const detail=entries.map(([label,v])=>(v<0?' − ':' + ')+Math.abs(v)+' '+label).join('');
     return {ok:total>=need,total,text:'d20 <b>'+roll+'</b>'+detail+(detail?' = '+total:'')+', needs '+need};
   }
-  return Object.freeze({slot,conflict,status,valid,effects,describe,editor,isRow,worn,profile,apply,note,save});
+  return Object.freeze({breakdown,panel,slot,conflict,status,valid,effects,describe,editor,isRow,worn,profile,apply,note,save});
 })();
