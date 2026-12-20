@@ -42,35 +42,11 @@ function itemsSetup(c) {
 }
 
 // the weapon list, armour and shield, read from the rows; the wielded weapon stays wielded
-// ── magic protection: rings of protection and bracers of armour, read from their names (+N, or bracers "AC 4")
-const BRACERS_RE = /bracers?\s+of\s+(armou?r|defen[cs]e)/i, RING_PROT_RE = /ring\s+of\s+protection/i;
-function plusOf(n) { const m = String(n || '').match(/\+\s*(\d+)/); return m ? +m[1] : 0; }
-function isProtRow(r) { return !!r && !r.treasure && (BRACERS_RE.test(r.name || '') || RING_PROT_RE.test(r.name || '')); }
-function bracersBonus(n) { const p = plusOf(n); if (p) return p; const m = String(n || '').match(/\bAC\s*(-?\d+)/i); return m ? Math.max(0, 10 - (+m[1])) : 0; }
-// a ring or bracers is worn when put on in the Gear tab, or came from the record page as equipped
-function protWorn(c, r) { return isProtRow(r) && (!r.itemRules?.until||!window.ADNDItemRules.inactive(r,nowAbs())) && !r.in && !(typeof awayOf === 'function' && awayOf(c, r)) && (r.worn === true || (r.worn == null && String(r.location || '').toLowerCase() === 'equipped')); }
-function protectionOf(c) {
-  const o = { bracers: 0, ring: 0, ringSave: 0 };
-  ((c && c.items) || []).forEach(r => {
-    if (!protWorn(c, r)) return;
-    if (BRACERS_RE.test(r.name)) o.bracers = Math.max(o.bracers, bracersBonus(r.name));
-    else { const b = plusOf(r.name); if (b > o.ring) { o.ring = b; o.ringSave = Math.min(3, b); } }
-  });
-  return o;
-}
-function ringSave(c) { return protectionOf(c).ringSave; }
-// AC with magic protection: bracers only with no armour (and, for the shielded AC, no shield); the ring not over magic armour
-function protAC(c) {
-  const P = protectionOf(c), ar = ((c && c.items) || []).find(r => r.notes === 'armor' && r.worn && !r.in && !r.away), ap = ar && !(ar.itemRules?.until&&window.ADNDItemRules.inactive(ar,nowAbs())) ? (ar.itemRules?.combat?.bonus??plusOf(ar.name)) : 0;
-  const managed=c._combatArmor;
-  if(ap||ar?.itemRules?.combat?.bonus!=null)c._combatArmor=true;else delete c._combatArmor;
-  if (!managed && !c._combatArmor && !P.bracers && !P.ring && !ap && !(c.items||[]).some(r=>r.worn&&r.itemRules?.until&&window.ADNDItemRules.inactive(r,nowAbs())&&(isProtRow(r)||r.notes==='armor'))) return false;
-  const base = +(c.acBase === 0 ? 0 : c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
-  const mag = -(ap + (magicArm ? 0 : P.ring)), bb = !ar && P.bracers ? Math.min(base, 10 - P.bracers) : base;
-  c.acMagAdj = mag || ''; c.acShieldless = bb + dex + mag; c.ac = sh ? base + dex + mag + sh : c.acShieldless; c.acRear = bb + Math.max(0, dex) + mag;
-  return true;
-}
-
+function isProtRow(r){return window.ADNDProtection.isRow(r);}
+function protWorn(c,r){return window.ADNDProtection.worn(r,()=>nowAbs());}
+function protectionOf(c){return window.ADNDProtection.profile(c,()=>nowAbs());}
+function ringSave(c){return protectionOf(c).ringSave;}
+function protAC(c){return window.ADNDProtection.apply(c,protectionOf(c));}
 function deriveGear(c) {
   if (!c || c._items !== ITEMS_V) return;
   const old = c.weapons || [], wn = (old[Math.max(0, Math.min(old.length - 1, +c.wieldIdx || 0))] || {}).name;

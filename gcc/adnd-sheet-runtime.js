@@ -495,6 +495,7 @@ function shieldUp() {
   return !!CUR && offHand().k === "shield";
 }
 function acNow() {
+  if(CUR._combatArmor||CUR.items?.some(r=>r.itemRules?.until||isProtRow(r)))protAC(CUR);
   const c = CUR, f = c.ac !== "" && c.ac != null ? +c.ac : 10, s = c.acShieldless !== "" && c.acShieldless != null ? +c.acShieldless : f;
   return shieldUp() ? f : s;
 }
@@ -1095,10 +1096,11 @@ function aStat(m) {
     } catch (e) {
     }
     const L = hWeapons(m), cur = hWeapon(m), me2 = cur.ranged ? L.map((x, i) => hWeapon(m, i)).find((x) => !x.ranged) || { name: "Fists", dmg: "1d2", dmgL: "1d2", magic: 0 } : cur;
-    if (protAC && c.items && c.items.some(isProtRow)) protAC(c);
+    if(c._combatArmor||c.items?.some(r=>isProtRow(r)||r.worn&&r.notes==='shield'))protAC(c);
+    const defense=(cur.twoHand||c.shieldSlung)&&c.acShieldless!=null&&c.acShieldless!==''?c.acShieldless:c.ac;
     return {
       thac0: th,
-      ac: c.ac == null || c.ac === "" ? 10 : +c.ac,
+      ac: defense == null || defense === "" ? 10 : +defense,
       move: loadInfo(holdW(String(m.id)), c).move * 10,
       melee: { itemId: me2.itemId || "", name: me2.name, dmg: me2.dmg, dmgL: me2.dmgL, magic: me2.magic || 0, spec: me2.spec || 0 },
       ranged: cur.ranged ? { itemId: cur.itemId || "", name: cur.name, dmg: cur.dmg, dmgL: cur.dmgL, range: cur.range || 70, rof: cur.rof || 1, ammo: cur.ammo, magic: cur.magic, spec: cur.spec || 0 } : null,
@@ -3505,7 +3507,7 @@ function detailRolls(c, rows, th) {
     (bands.length > 1 ? bands.map((b) => row(b.name, b.saves)).join("") : "") + (changed ? row("Class best", best) : "") + row("Sheet", recorded, true)
   );
   const bonus = ADNDChargen.stalwartBonus(c), ring = ringSave?.(c);
-  return '<details data-attack-matrix><summary class="adv-band">Attack matrix</summary>' + matrix + '<div class="adv-note">Base d20 targets before weapon and situational modifiers. \u2605 Natural 20 required. The modified total must also reach the number shown (DMG p. 82).</div></details><details data-save-matrix><summary class="adv-band">Saving throws' + (changed ? " \xB7 Sheet differs" : "") + "</summary>" + saves + '<div class="adv-note">\xB9 Includes paralysis and death \xB7 \xB2 Includes polymorph \xB7 \xB3 Rods, staves and wands</div>' + (changed ? '<div class="adv-note">A saved value differs or is missing. Review the class best with the GM.</div>' : "") + (bonus ? '<div class="adv-note">Stalwart +' + bonus + " to rolls against poison, aimed magic items and spells.</div>" : "") + (ring ? '<div class="adv-note">Protection ring +' + ESC(String(ring)) + " to saving rolls.</div>" : "") + "</details>";
+  return '<details data-attack-matrix><summary class="adv-band">Attack matrix</summary>' + matrix + '<div class="adv-note">Base d20 targets before weapon and situational modifiers. \u2605 Natural 20 required. The modified total must also reach the number shown (DMG p. 82).</div></details><details data-save-matrix><summary class="adv-band">Saving throws' + (changed ? " \xB7 Sheet differs" : "") + "</summary>" + saves + '<div class="adv-note">\xB9 Includes paralysis and death \xB7 \xB2 Includes polymorph \xB7 \xB3 Rods, staves and wands</div>' + (changed ? '<div class="adv-note">A saved value differs or is missing. Review the class best with the GM.</div>' : "") + (bonus ? '<div class="adv-note">Stalwart +' + bonus + " to rolls against poison, aimed magic items and spells.</div>" : "") + (ring ? '<div class="adv-note">' + ESC(window.ADNDProtection.note(protectionOf(c))) + "</div>" : "") + "</details>";
 }
 function detailSlots(c, x, max) {
   const title = CLS_LABEL[x.cls] || x.cls;
@@ -4398,7 +4400,7 @@ function sheetBody(c, H = null) {
     });
   }
   const stalwart = ADNDChargen.stalwartBonus(c);
-  const saves = '<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">' + sv.map(([f, l]) => '<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">' + ESC(c[f] === "" || c[f] == null ? fallback[f] ?? "\u2014" : c[f]) + '</div><div class="cw-s">' + l + "</div></div>").join("") + "</div>" + (stalwart ? "<small>Stalwart +" + stalwart + " to rolls against poison, aimed magic items and spells.</small>" : "") + (ringSave && ringSave(c) ? '<div style="font-size:12px;color:var(--tx3);padding-top:4px">+' + ringSave(c) + " on every save from the ring of protection, added to the roll.</div>" : "") + "</div>";
+  const saves = '<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">' + sv.map(([f, l]) => '<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">' + ESC(c[f] === "" || c[f] == null ? fallback[f] ?? "\u2014" : c[f]) + '</div><div class="cw-s">' + l + "</div></div>").join("") + "</div>" + (stalwart ? "<small>Stalwart +" + stalwart + " to rolls against poison, aimed magic items and spells.</small>" : "") + (ringSave && ringSave(c) ? '<div style="font-size:12px;color:var(--tx3);padding-top:4px">' + ESC(window.ADNDProtection.note(protectionOf(c))) + "</div>" : "") + "</div>";
   let ca = "";
   clsList(c).forEach((k) => {
     if (CW_CLASS[k]) ca += cwKv(cap(k), CW_CLASS[k][0]);
@@ -5636,56 +5638,11 @@ function itemsSetup(c) {
   }
   return ch;
 }
-var BRACERS_RE = /bracers?\s+of\s+(armou?r|defen[cs]e)/i;
-var RING_PROT_RE = /ring\s+of\s+protection/i;
-function plusOf(n) {
-  const m = String(n || "").match(/\+\s*(\d+)/);
-  return m ? +m[1] : 0;
-}
-function isProtRow(r) {
-  return !!r && !r.treasure && (BRACERS_RE.test(r.name || "") || RING_PROT_RE.test(r.name || ""));
-}
-function bracersBonus(n) {
-  const p = plusOf(n);
-  if (p) return p;
-  const m = String(n || "").match(/\bAC\s*(-?\d+)/i);
-  return m ? Math.max(0, 10 - +m[1]) : 0;
-}
-function protWorn(c, r) {
-  return isProtRow(r) && (!r.itemRules?.until || !window.ADNDItemRules.inactive(r, nowAbs())) && !r.in && !(typeof awayOf === "function" && awayOf(c, r)) && (r.worn === true || r.worn == null && String(r.location || "").toLowerCase() === "equipped");
-}
-function protectionOf(c) {
-  const o = { bracers: 0, ring: 0, ringSave: 0 };
-  (c && c.items || []).forEach((r) => {
-    if (!protWorn(c, r)) return;
-    if (BRACERS_RE.test(r.name)) o.bracers = Math.max(o.bracers, bracersBonus(r.name));
-    else {
-      const b = plusOf(r.name);
-      if (b > o.ring) {
-        o.ring = b;
-        o.ringSave = Math.min(3, b);
-      }
-    }
-  });
-  return o;
-}
-function ringSave(c) {
-  return protectionOf(c).ringSave;
-}
-function protAC(c) {
-  const P = protectionOf(c), ar = (c && c.items || []).find((r) => r.notes === "armor" && r.worn && !r.in && !r.away), ap = ar && !(ar.itemRules?.until && window.ADNDItemRules.inactive(ar, nowAbs())) ? ar.itemRules?.combat?.bonus ?? plusOf(ar.name) : 0;
-  const managed = c._combatArmor;
-  if (ap || ar?.itemRules?.combat?.bonus != null) c._combatArmor = true;
-  else delete c._combatArmor;
-  if (!managed && !c._combatArmor && !P.bracers && !P.ring && !ap && !(c.items || []).some((r) => r.worn && r.itemRules?.until && window.ADNDItemRules.inactive(r, nowAbs()) && (isProtRow(r) || r.notes === "armor"))) return false;
-  const base = +(c.acBase === 0 ? 0 : c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
-  const mag = -(ap + (magicArm ? 0 : P.ring)), bb = !ar && P.bracers ? Math.min(base, 10 - P.bracers) : base;
-  c.acMagAdj = mag || "";
-  c.acShieldless = bb + dex + mag;
-  c.ac = sh ? base + dex + mag + sh : c.acShieldless;
-  c.acRear = bb + Math.max(0, dex) + mag;
-  return true;
-}
+function isProtRow(r){return window.ADNDProtection.isRow(r);}
+function protWorn(c,r){return window.ADNDProtection.worn(r,()=>nowAbs());}
+function protectionOf(c){return window.ADNDProtection.profile(c,()=>nowAbs());}
+function ringSave(c){return protectionOf(c).ringSave;}
+function protAC(c){return window.ADNDProtection.apply(c,protectionOf(c));}
 function deriveGear(c) {
   if (!c || c._items !== ITEMS_V) return;
   const old = c.weapons || [], wn = (old[Math.max(0, Math.min(old.length - 1, +c.wieldIdx || 0))] || {}).name;

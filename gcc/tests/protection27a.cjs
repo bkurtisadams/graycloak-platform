@@ -1,0 +1,30 @@
+const assert=require('node:assert/strict');
+global.window=global;
+require('../adnd-documents.js');
+const P=ADNDProtection,clock=()=>100;
+const row=(name,fields)=>({name,worn:true,...fields});
+const ring=row('Ring of Protection +3'),armor=row('Plate Mail',{notes:'armor'});
+const c={items:[ring,armor],acBase:3,acDexAdj:0};
+function check(ac,shieldless,rear,save){
+  const p=P.profile(c,clock);P.apply(c,p);
+  assert.deepEqual([c.ac,c.acShieldless,c.acRear,p.ringSave],[ac,shieldless,rear,save]);
+}
+check(0,0,0,3);
+armor.magic=true;check(3,3,3,3);
+armor.itemRules={combat:{bonus:2}};check(1,1,1,3);
+armor.itemRules={artifact:2,until:101,combat:{bonus:2}};check(0,0,0,3);
+c.items=[ring,row('Ring of Protection +2'),row('Small Shield +2',{notes:'shield'})];
+c.acShieldAdj=-1;c.acBase=10;check(4,7,7,3);
+c.items.pop();c.acShieldAdj=0;check(7,7,7,3);
+ring.away={name:'Inn'};check(8,8,8,2);
+delete ring.away;ring.in='pack';check(8,8,8,2);
+delete ring.in;ring.itemRules={until:101,artifact:2};check(8,8,8,2);
+c.items=[row('Ring of Protection +5')];check(5,5,5,3);
+c.items=[row('Ring of Protection',{itemRules:{enhancement:3}})];check(7,7,7,3);
+c.items=[];check(10,10,10,0);
+c.ac=4;assert.equal(P.apply(c,P.profile(c,clock)),false);assert.equal(c.ac,4);
+c.items=[row('Bracers of Defence AC 4')];check(4,4,4,0);
+c.items[0].worn=false;check(10,10,10,0);
+assert.equal(P.save(9,13,3,{}).ok,false);
+assert.equal(P.save(9,13,3,{prayer:1}).ok,true);
+console.log('PASS protection stacking, shields, stored and disabled gear, removal and saves');

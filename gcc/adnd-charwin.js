@@ -420,7 +420,7 @@ function detailRolls(c,rows,th){
     '<div class="adv-note">¹ Includes paralysis and death · ² Includes polymorph · ³ Rods, staves and wands</div>'+
     (changed?'<div class="adv-note">A saved value differs or is missing. Review the class best with the GM.</div>':'')+
     (bonus?'<div class="adv-note">Stalwart +'+bonus+' to rolls against poison, aimed magic items and spells.</div>':'')+
-    (ring?'<div class="adv-note">Protection ring +'+ESC(String(ring))+' to saving rolls.</div>':'')+'</details>';
+    (ring?'<div class="adv-note">'+ESC(window.ADNDProtection.note(protectionOf(c)))+'</div>':'')+'</details>';
 }
 function detailSlots(c,x,max){
   const title=CLS_LABEL[x.cls]||x.cls;
@@ -1197,7 +1197,7 @@ function sheetBody(c,H=null){
     });
   }
   const stalwart=ADNDChargen.stalwartBonus(c);
-  const saves='<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]===''||c[f]==null?fallback[f]??'—':c[f])+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div>'+(stalwart?'<small>Stalwart +'+stalwart+' to rolls against poison, aimed magic items and spells.</small>':'')+(window.ringSave&&ringSave(c)?'<div style="font-size:12px;color:var(--tx3);padding-top:4px">+'+ringSave(c)+' on every save from the ring of protection, added to the roll.</div>':'')+'</div>';
+  const saves='<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]===''||c[f]==null?fallback[f]??'—':c[f])+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div>'+(stalwart?'<small>Stalwart +'+stalwart+' to rolls against poison, aimed magic items and spells.</small>':'')+(window.ringSave&&ringSave(c)?'<div style="font-size:12px;color:var(--tx3);padding-top:4px">'+ESC(window.ADNDProtection.note(protectionOf(c)))+'</div>':'')+'</div>';
   let ca='';
   clsList(c).forEach(k=>{if(CW_CLASS[k])ca+=cwKv(cap(k),CW_CLASS[k][0]);});
   const rk=String(c.race||'human').toLowerCase();ca+=cwKv(cap(rk),CW_RACE[rk]||'');

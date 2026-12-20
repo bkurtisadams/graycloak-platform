@@ -9,7 +9,7 @@ async def main():
    await q.evaluate("""()=>{
     const c=allChars().find(x=>x.characterName==='Kris');
     localStorage.removeItem(GM_KEY);
-    c.items.push({_id:'wa',name:'Chain Mail',notes:'armor',weight:30,qty:1});
+    c.items.push({_id:'ward',name:'Ring of Protection +3',notes:'magical',magic:true,worn:false,qty:1},{_id:'wa',name:'Chain Mail',notes:'armor',weight:30,qty:1});
     gearSetup(c);saveChar(c);
     ADNDWhere.setWorld(c._id,54,49,'N4-96','A','-158,68');
    }""")
@@ -19,6 +19,10 @@ async def main():
    await q.click('[data-state=wa]')
    await q.locator('.cw-menu [data-mi]').filter(has_text='○ Equipped').click()
    await q.wait_for_function("GCCSheetRuntime(null,null,{}).roster().find(x=>x._id==='add_test_f').armorWorn==='Chain Mail'")
+   for label,adj in [('Equipped',-3),('Carried',0)]:
+    await q.click('[data-state=ward]')
+    await q.locator('.cw-menu [data-mi]').filter(has_text='○ '+label).click()
+    await q.wait_for_function("n=>+GCCSheetRuntime(null,null,{}).roster().find(x=>x._id==='add_test_f').acMagAdj===n",arg=adj)
    assert not errs,errs
    print('PASS world map Gear')
   finally:

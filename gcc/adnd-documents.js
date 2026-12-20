@@ -252,3 +252,63 @@ function editor(host,r,container){
 }
 return Object.freeze({owned,powered,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
+
+// OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their
+// own game clock. Item damage saves are separate from the wearer's rolls.
+window.ADNDProtection=(()=>{
+  const bracers=/\bbracers?\s+of\s+(armou?r|defen[cs]e)\b/i;
+  const ring=/\bring(?:\s+of\s+|,\s*)protection\b/i;
+  const isRow=r=>!!r&&!r.treasure&&(bracers.test(r.name)||ring.test(r.name));
+  const active=(r,clock)=>!r.itemRules?.until||!window.ADNDItemRules.inactive(r,clock());
+  const worn=(r,clock)=>isRow(r)&&!r.in&&!r.away&&!r._nocarry&&active(r,clock)&&
+    (r.worn===true||(r.worn==null&&String(r.location||'').trim().toLowerCase()==='equipped'));
+  function plus(r){
+    const match=/\+\s*(\d+)/.exec(r.name);
+    return match?Number(match[1]):Number(r.itemRules?.enhancement)||0;
+  }
+  function profile(c,clock){
+    let band=0,brace=0,armor=null,shield=null;
+    for(const r of c?.items||[]){
+      if(!r||r.in||r.away||r._nocarry)continue;
+      if(r.notes==='armor'&&r.worn&&!armor)armor=r;
+      if(r.notes==='shield'&&r.worn&&!shield)shield=r;
+      if(!worn(r,clock))continue;
+      if(ring.test(r.name))band=Math.max(band,plus(r));
+      else {
+        const ac=/\bAC\s*(-?\d+)/i.exec(r.name);
+        brace=Math.max(brace,ac?10-Number(ac[1]):plus(r));
+      }
+    }
+    const live=armor&&active(armor,clock);
+    const bonus=live?Number(armor.itemRules?.combat?.bonus??plus(armor)):0;
+    const shieldBonus=shield&&active(shield,clock)?Number(shield.itemRules?.combat?.bonus??plus(shield)):0;
+    const blocked=!!(live&&(armor.magic||bonus>0));
+    return {ring:band,ringSave:Math.min(3,band),bracers:brace,blocked,bonus,shieldBonus,armored:!!armor,
+      managed:!!(brace||band||bonus||shieldBonus||shield?.itemRules?.until||armor?.itemRules?.combat?.bonus!=null||armor?.itemRules?.until)};
+  }
+  function apply(c,p){
+    // Rebuild once after the final source is removed. Leave unrelated GM AC alone.
+    if(!p.managed&&!c._combatArmor)return false;
+    if(p.managed)c._combatArmor=true;else delete c._combatArmor;
+    const base=c.acBase===0?0:Number(c.acBase||10),dex=Number(c.acDexAdj||0),sh=Number(c.acShieldAdj||0);
+    const unshielded=!p.armored&&p.bracers?Math.min(base,10-p.bracers):base;
+    const mag=-(p.bonus+(p.blocked?0:p.ring));
+    c.acMagAdj=mag||'';
+    c.acShieldless=unshielded+dex+mag;
+    c.ac=sh?base+dex+mag+sh-p.shieldBonus:c.acShieldless;
+    c.acRear=unshielded+Math.max(0,dex)+mag;
+    return true;
+  }
+  function note(p){
+    if(!p.ring)return '';
+    return 'Protection ring · +'+p.ringSave+' to saving rolls · '+
+      (p.blocked?'AC bonus suppressed by magical armor':'AC −'+p.ring);
+  }
+  function save(roll,need,ringBonus,mods){
+    const entries=Object.entries({...mods,ring:ringBonus}).filter(([,v])=>v);
+    const total=entries.reduce((n,[,v])=>n+Number(v),roll);
+    const detail=entries.map(([label,v])=>(v<0?' − ':' + ')+Math.abs(v)+' '+label).join('');
+    return {ok:total>=need,total,text:'d20 <b>'+roll+'</b>'+detail+(detail?' = '+total:'')+', needs '+need};
+  }
+  return Object.freeze({isRow,worn,profile,apply,note,save});
+})();

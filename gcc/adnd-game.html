@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199700" data-host="scene"></script>
+<script src="adnd-session.js?v=199800" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199100"></script>
+<script src="adnd-documents.js?v=199800"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -2442,7 +2442,7 @@ function offHand(){
   return {k:'none'};
 }
 function shieldUp(){return !!CUR&&offHand().k==='shield';}
-function acNow(){if(CUR.items?.some(r=>r.itemRules?.until))protAC(CUR);const c=CUR,f=c.ac!==''&&c.ac!=null?+c.ac:10,s=c.acShieldless!==''&&c.acShieldless!=null?+c.acShieldless:f;return shieldUp()?f:s;}
+function acNow(){if(CUR._combatArmor||CUR.items?.some(r=>r.itemRules?.until||isProtRow(r)))protAC(CUR);const c=CUR,f=c.ac!==''&&c.ac!=null?+c.ac:10,s=c.acShieldless!==''&&c.acShieldless!=null?+c.acShieldless:f;return shieldUp()?f:s;}
 function bullseye(){const l=lanternItem();return !!(l&&/bull'?s?-?eye/i.test(l.name));}
 function lightName(){return lanternItem()?'lantern':'torch';}
 function lightR(){return lanternItem()?(bullseye()?16:6):8;}
@@ -3974,7 +3974,12 @@ function foeAttack(f,o){
     if(attackHits(gate,r,tot)){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2+pm);setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
-      if(a.poison==='death'){const sb=ADNDChargen.stalwartBonus(CUR),sv=+CUR.savePPD||16,rg=window.ringSave?ringSave(CUR):0,sr=d(20)+iv+prayMod(ME0)+rg,fb=famSaveBonus();sys('Save vs poison: d20 <b>'+sr+'</b>'+(sb?' + '+sb+' Stalwart':'')+(pf?' + 2':'')+(fb?' + 2 familiar':'')+(rg?' (ring +'+rg+')':'')+', needs '+sv+'.');if(sr+pf+fb+sb<sv){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(a.poison==='death'){
+        const result=window.ADNDProtection.save(d(20),+CUR.savePPD||16,ringSave(CUR),{
+          Stalwart:ADNDChargen.stalwartBonus(CUR),invisibility:iv,prayer:prayMod(ME0),protection:pf,familiar:famSaveBonus()});
+        sys('Save vs poison: '+result.text+'.');
+        if(!result.ok){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}
+      }
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>'+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });
 }
@@ -4752,8 +4757,9 @@ function aStat(m){
     try{const v=strEff(m,c.str,c.strPct,(m.classes||[]).some(k=>FTR.test(k)));sp=RULES.getStrengthCombatProfile(v[0],v[1]);}catch(e){}
     try{mi=+ADNDEquipment.dexMissileBonus(+c.dex||10)||0;}catch(e){}
     const L=hWeapons(m),cur=hWeapon(m),me=cur.ranged?(L.map((x,i)=>hWeapon(m,i)).find(x=>!x.ranged)||{name:'Fists',dmg:'1d2',dmgL:'1d2',magic:0}):cur;
-    if(window.protAC&&c.items&&c.items.some(isProtRow))protAC(c);
-    return {thac0:th,ac:c.ac==null||c.ac===''?10:+c.ac,move:loadInfo(holdW(String(m.id)),c).move*10,melee:{itemId:me.itemId||"",name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,spec:me.spec||0},
+    if(c._combatArmor||c.items?.some(r=>isProtRow(r)||r.worn&&r.notes==='shield'))protAC(c);
+    const defense=(cur.twoHand||c.shieldSlung)&&c.acShieldless!=null&&c.acShieldless!==''?c.acShieldless:c.ac;
+    return {thac0:th,ac:defense==null||defense===''?10:+defense,move:loadInfo(holdW(String(m.id)),c).move*10,melee:{itemId:me.itemId||"",name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,spec:me.spec||0},
       ranged:cur.ranged?{itemId:cur.itemId||"",name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic,spec:cur.spec||0}:null,
       hitAdj:sp.hitAdjustment||0,dmgAdj:sp.damageAdjustment||0,missAdj:mi,save:+(c.savePPD||14),noncombatant:false};}
   const S=m.kind==='soldier'?R9.SOLDIERS[m.type]:R9.STANDARD[m.kind],mel=m.melee||S.melee||S.weapon,me=eqWeapon(mel.id)||{};
@@ -4960,7 +4966,12 @@ function foeHitAlly(f,a,o){
     if(attackHits(gate,r,tot)){const b=ADNDMonsters.rollDice(at.dmg),n=Math.max(1,b*x2+pm);setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
-      if(at.poison==='death'){const sb=ADNDChargen.stalwartBonus(a.ch||a),sr=d(20)+iv+prayMod(a)+(a.ch&&window.ringSave?ringSave(a.ch):0);sys(ESC(aFirst(a))+' saves vs poison: d20 <b>'+sr+'</b>'+(sb?' + '+sb+' Stalwart':'')+(pf?' + 2':'')+', needs '+st.save+'.');if(sr+pf+sb<st.save){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}}
+      if(at.poison==='death'){
+        const result=window.ADNDProtection.save(d(20),st.save,ringSave(a.ch),{
+          Stalwart:ADNDChargen.stalwartBonus(a.ch||a),invisibility:iv,prayer:prayMod(a),protection:pf});
+        sys(ESC(aFirst(a))+' saves vs poison: '+result.text+'.');
+        if(!result.ok){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}
+      }
       if(aHp(a)<=0)allyDown(a);
     }else aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites at':'attacks')+' '+allyName(a)+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });saveRet();
@@ -6984,9 +6995,12 @@ function cloudRound(z,first){
 // everything he carries to an item saving throw (1.6.4).
 const agil=dx=>{dx=+dx||10;return dx<=3?-4:dx<=6?dx-7:dx<=14?0:dx>=18?4:dx-14;};
 function blastParty(t,dmg,kind,how){
-  const me=t===ME0,c=me?CUR:t.ch||null,rf=kind==='fire'&&!!fxOn(t,'rfire'),need=me?(+CUR.saveSpell||15):(c?+(c.saveSpell||16):16),ag=agil(c?c.dex:10),pm=prayMod(t),iv=invisMod(t),rg=c&&window.ringSave?ringSave(c):0,sb=ADNDChargen.stalwartBonus(c||t),r=d(20),ok=r+sb+ag+(rf?3:0)+pm+iv+rg>=need;
+  const me=t===ME0,c=me?CUR:t.ch||null,rf=kind==='fire'&&!!fxOn(t,'rfire'),need=me?(+CUR.saveSpell||15):(c?+(c.saveSpell||16):16),ag=agil(c?c.dex:10),pm=prayMod(t),iv=invisMod(t);
+  const result=window.ADNDProtection.save(d(20),need,ringSave(c),{
+    Stalwart:ADNDChargen.stalwartBonus(c||t),Dexterity:ag,'resist fire':rf?3:0,prayer:pm,invisible:iv});
+  const ok=result.ok;
   let n=ok?Math.floor(dmg/2):dmg;if(rf)n=Math.floor(n/2);
-  sys((me?'You save':ESC(aFirst(t))+' saves')+' vs spells: d20 <b>'+r+'</b>'+(sb?' + '+sb+' Stalwart':'')+(ag?(ag>0?' + '+ag:' − '+(-ag))+' Dexterity':'')+(rf?' + 3 resist fire':'')+(pm?' + 1 prayer':'')+(iv?' + 4 invisible':'')+(rg?' + '+rg+' ring':'')+', needs '+need+'.');
+  sys((me?'You save':ESC(aFirst(t))+' saves')+' vs spells: '+result.text+'.');
   const was=me?curHp():aHp(t);if(me)setHp(was-n);else setAHp(t,was-n);const now=me?curHp():aHp(t);
   line(how+' catches '+(me?'<b>'+ESC(firstName())+'</b>':allyName(t))+': <b class="foe">'+(was-now)+'</b> damage'+(ok?', saved for half':'')+(rf?', resisting fire':'')+'. ('+was+' → '+now+')');
   if(!ok&&typeof itemSaves==='function'){
@@ -8208,10 +8222,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199601"></script>
-<script src="adnd-items.js?v=199601"></script>
-<script src="adnd-traps.js?v=198500"></script>
-<script src="adnd-sheet-runtime.js?v=199601"></script>
+<script src="adnd-charwin.js?v=199800"></script>
+<script src="adnd-items.js?v=199800"></script>
+<script src="adnd-traps.js?v=199800"></script>
+<script src="adnd-sheet-runtime.js?v=199800"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199300"></script>
