@@ -8,7 +8,7 @@ async def check(p):
     try:
         q.set_default_timeout(12000)
         await q.evaluate(SETUP,dict(pc=3,w=0))
-        primary=q.locator('#combat-prompt button:visible')
+        primary=q.locator('#decl-go:visible, #combat-prompt button:visible')
         assert await primary.count()==1 and 'Commit Actions' in await primary.inner_text()
         await q.evaluate("()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:' ',repeat:true}))")
         assert await q.evaluate("CB.phase==='declare'")

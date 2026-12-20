@@ -193,7 +193,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 .chip.me{width:28px;height:28px;font-size:12px;border-color:var(--gold);background:#4a3720;color:var(--gold);box-shadow:0 0 8px rgba(226,180,92,.7)}
 .tgt{width:250px;max-width:100%;box-sizing:border-box;background:rgba(20,15,10,.92);border:1px solid #b0503f;border-radius:4px;padding:10px 12px;display:none;flex-direction:column;gap:6px;pointer-events:auto}
 .tgt.on{display:flex}
-.decl{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);width:940px;max-width:calc(100% - 32px);box-sizing:border-box;background:rgba(20,15,10,.96);border:1px solid var(--gold);border-radius:4px;padding:10px 14px;display:none;flex-direction:column;gap:0;z-index:5;box-shadow:0 12px 34px rgba(0,0,0,.7)}
+.decl{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);width:520px;max-width:calc(100% - 16px);box-sizing:border-box;background:rgba(20,15,10,.96);border:1px solid var(--gold);border-radius:4px;padding:10px 14px;display:none;flex-direction:column;gap:0;z-index:5;box-shadow:0 12px 34px rgba(0,0,0,.7)}
 .decl.on{display:flex}.decl .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.decl .who{width:100%;font-family:Cinzel,serif;font-weight:700;font-size:13px;color:#f4ead2}.decl .btn.cur{border-color:var(--gold);color:var(--gold)}
 .tgt .hpbar{height:10px}
 .feed .card .d{font-size:13px;color:var(--tx2)}
@@ -251,8 +251,28 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 #abar [data-cact=end]:disabled{display:none}
 #abar .slot.lit{box-shadow:none;background:#362a18;color:#ffe09d;border-color:#bd9351}
 #abar .slot.lit svg{stroke:#ffdc94}
-#decl.on{z-index:6;max-height:calc(100% - 94px);overflow:auto}
-#decl.on>div:last-child{position:sticky;bottom:0;background:#1b150f;padding-bottom:5px}
+#decl.on{z-index:6;padding:0;max-height:calc(100% - 80px);overflow:hidden;container-type:inline-size}
+#decl header,#decl footer,.dc-line{display:flex;gap:7px;align-items:center;flex:none}
+#decl header,#decl footer{padding:6px 10px;background:#281e14;color:var(--gold)}
+#decl header{cursor:move;touch-action:none;user-select:none}
+#decl header b,.dc-line b{margin-right:auto;overflow-wrap:anywhere}
+#decl .dc-body{overflow:auto;padding:0 10px;overscroll-behavior:contain}
+#decl .dc-line{font-size:14px;padding:4px 0;flex-wrap:wrap}
+#decl .dc-auto{border-top:1px solid var(--brd2);color:var(--tx2);overflow-wrap:anywhere}
+#decl .dc-auto b{margin-right:0}
+#decl .dcl-row{grid-template-columns:1fr 1.2fr 1fr;gap:5px;padding:0 0 6px}
+#decl .dcl-row>*{min-width:0;overflow-wrap:anywhere;font-size:14px}
+#decl .dcl-t{max-width:100%;white-space:normal;padding:3px 6px}
+#decl .dcl-alt{padding:5px 0;gap:5px}
+#decl .dcl-in{max-width:100%;min-height:32px;padding:3px}
+#decl .dcl-r{padding:3px 7px;min-height:26px}
+#decl [data-fold]{font-size:18px;line-height:1;width:30px}
+#decl footer{justify-content:space-between;font-size:13px}
+#decl-go{padding:7px 12px;font:inherit;font-weight:bold;border-radius:4px;cursor:pointer}
+#decl.folded{width:300px}
+#decl.folded :is(.dc-body,footer,#decl-rep){display:none}
+@container (max-width:400px){#decl .dcl-row{grid-template-columns:1fr 1fr}#decl .dc-target{grid-column:1/-1}}
+
 #here.popped{z-index:4}
 .ct-body .trk i{font-variant-emoji:text}
 #world .selrow .go{background:#392c19;color:#ffdb93;border:1px solid #a98751}
@@ -473,7 +493,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=197300" data-host="scene"></script>
+<script src="adnd-session.js?v=197400" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -483,7 +503,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="adnd-combat-save.js?v=196100"></script>
-<script src="adnd-combat-prompt.js?v=197100"></script>
+<script src="adnd-combat-prompt.js?v=197400"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=196300"></script>
 <script src="adnd-road.js?v=197000"></script>
@@ -2845,6 +2865,35 @@ function declApply0(w,L){
   if(declNo(w,L.k))return false;
   CB.decl[fk(w)]={k:L.k};if(DK_ATK.has(L.k)&&L.tgt&&L.tgt.gid!=null&&fighting(L.tgt))CB.decl[fk(w)].tgt=L.tgt;return true;
 }
+let declPosition;
+try{declPosition=JSON.parse(localStorage.getItem('gcc-declare-position'))}catch{}
+function fitDeclaration(){
+  const el=$('decl'),parent=el.offsetParent;
+  if(!parent||!Number.isFinite(declPosition?.x)||!Number.isFinite(declPosition?.y))return;
+  const x=Math.max(0,Math.min(declPosition.x,parent.clientWidth-el.offsetWidth));
+  const y=Math.max(0,Math.min(declPosition.y,parent.clientHeight-el.offsetHeight));
+  Object.assign(el.style,{left:x+'px',top:y+'px',bottom:'auto',transform:'none'});
+}
+function declarationHandle(el){
+  const h=el.querySelector('header');
+  h.onpointerdown=e=>{
+    if(e.button!==0||e.target.closest('button'))return;
+    const box=el.getBoundingClientRect(),parent=el.offsetParent.getBoundingClientRect();
+    const x=box.left-parent.left-e.clientX,y=box.top-parent.top-e.clientY;
+    h.setPointerCapture(e.pointerId);
+    h.onpointermove=p=>{declPosition={x:x+p.clientX,y:y+p.clientY};fitDeclaration()};
+    h.onlostpointercapture=()=>{
+      h.onpointermove=null;
+      if(declPosition)try{localStorage.setItem('gcc-declare-position',JSON.stringify(declPosition))}catch{}
+    };
+  };
+  const fold=el.querySelector('[data-fold]');
+  fold.onclick=()=>{CB.foldPlans=!CB.foldPlans;declWin()};
+  if(!el._fit&&window.ResizeObserver){
+    el._fit=new ResizeObserver(fitDeclaration);el._fit.observe(el);el._fit.observe(el.parentElement);
+  }
+  fitDeclaration();
+}
 function declWin(){
   const el=$('decl');if(!CB||CB.phase!=='declare'){el.classList.remove('on');return;}
   CB.declL.forEach(w=>{const x=declOf(w);if(!x||(x.k!=='cast'&&declNo(w,x.k))||(x.k==='other'&&!otherSubs(w).includes(x.sub))){delete CB.decl[fk(w)];declDefault(w);}});
@@ -2862,14 +2911,47 @@ function declWin(){
     else if(x.k==='other'){const S2=otherSubs(w);det='<select class="dcl-in" data-do="'+i+'" aria-label="Other action for '+ESC(nm)+'">'+S2.map(k=>'<option value="'+k+'"'+(x.sub===k?' selected':'')+'>'+OTHER_L[k]+'</option>').join('')+'</select>';tg='<span>'+(x.sub==='bind'?'click the fallen one on the turn':x.sub==='door'?'click the door on the turn':'')+'</span>';}
     else tg='<span>'+({move:'click where to on the turn',parry:'no attack; foes are −'+parryOf(w)+' to hit in melee',set:'strikes first, for double damage, if charged',flee:you&&SC==='road'?'Break sight or outrun foes · +4 blows in reach':'each foe in reach strikes at +4',none:'an explicit declaration'}[x.k]||'')+'</span>';
     if(x.k==='cast'&&x.alt)delete x.alt;
-    const al=x.alt,altRow=x.k==='cast'?'<div class="dcl-alt"><span>A declared spell is locked: it takes no contingency, and is cast or lost.</span></div>':'<div class="dcl-alt"><select class="dcl-in" data-ai="'+i+'" aria-label="Contingency for '+ESC(nm)+'"><option value="">No contingency</option>'+ALT_IF.map(([k,l])=>'<option value="'+k+'"'+(al&&al.if===k?' selected':'')+'>If '+l+'</option>').join('')+'</select>'+
-      (al?'<span>then</span><select class="dcl-in" data-ak="'+i+'" aria-label="Contingency action for '+ESC(nm)+'">'+DK_LIST.filter(([k])=>ALT_K.includes(k)).map(([k,l])=>'<option value="'+k+'"'+(al.k===k?' selected':'')+'>'+l.replace('…','')+'</option>').join('')+'</select>'+
-        (al.k==='other'?'<select class="dcl-in" data-ao="'+i+'" aria-label="Contingency other action for '+ESC(nm)+'">'+Object.keys(OTHER_L).map(k=>'<option value="'+k+'"'+(al.sub===k?' selected':'')+'>'+OTHER_L[k]+'</option>').join('')+'</select>':'')+'<span>in place of the action above · tried once, when '+(you?'you come':ESC(nm)+' comes')+' to act</span>':'<span>optional: a second action to take if things change</span>')+'</div>';
-    return '<div class="dcl-row" style="border-bottom:0;padding-bottom:3px"><b>'+ESC(nm)+'</b>'+kinds+det+'<span style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx3);white-space:normal">'+tg+'</span><button type="button" class="dcl-r" data-dr="'+i+'"'+(last[fk(w)]?'':' disabled')+'>Repeat last</button></div>'+altRow;}).join('');
+    const al=x.alt,open=CB.openPlans?.has(w)??false;
+    const alt=x.k==='cast'?'':`<button class="dcl-r" data-expand="${i}" aria-expanded="${open}" title="Choose a fallback if your action becomes impossible">${open?'▾':'▸'} Contingency${al?' ✓':''}</button>`;
+    const fallback=!alt||!open?'':`<div class="dcl-alt">
+      <select class="dcl-in" data-ai="${i}" aria-label="Contingency for ${ESC(nm)}"><option value="">No contingency</option>
+      ${ALT_IF.map(([k,l])=>`<option value="${k}" ${al?.if===k?'selected':''}>If ${l}</option>`).join('')}</select>
+      ${al?`then <select class="dcl-in" data-ak="${i}" aria-label="Fallback action">${DK_LIST.filter(([k])=>ALT_K.includes(k)).map(([k,l])=>`<option value="${k}" ${al.k===k?'selected':''}>${l}</option>`).join('')}</select>
+      ${al.k==='other'?`<select class="dcl-in" data-ao="${i}" aria-label="Other fallback">${Object.keys(OTHER_L).map(k=>`<option value="${k}" ${al.sub===k?'selected':''}>${OTHER_L[k]}</option>`).join('')}</select>`:''}`:''}</div>`;
+    const hp=you?curHp():aHp(w),max=you?CUR.hpMax:w.hpMax;
+    return `<div class="dc-line"><b>${ESC(nm)} · ${+hp}${+max?'/'+Number(max):''} HP</b>
+      ${CB.manualPlans?.has(w)?`<button class="dcl-r" data-auto="${i}">Auto</button>`:''}
+      ${alt}${CB.round>1&&last[fk(w)]?`<button class="dcl-r" data-dr="${i}">Repeat</button>`:''}</div>
+      <div class="dcl-row">${kinds}${det}<div class="dc-target">${tg}</div></div>${fallback}`;
+  }).join('');
   const own=CB.allies.filter(a=>allyUp(a)&&!commanded(a));
-  el.innerHTML='<div style="display:flex;align-items:center;gap:10px"><span class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--gold)">ROUND '+CB.round+' — DECLARE BEFORE INITIATIVE</span><button type="button" class="dcl-r" id="decl-rep" style="margin-left:auto"'+(Object.keys(last).length?'':' disabled')+'>Repeat last round for all</button></div>'+foePlansBanner()+rows+
-    own.map(a=>'<div class="dcl-row" style="grid-template-columns:96px 170px 1fr"><b style="color:var(--tx2);font-weight:600">'+ESC(aFirst(a))+'</b><span style="font-size:14px;color:var(--tx2)">acts by '+(a.sex==='female'?'herself':'himself')+'</span><span style="font-size:13px;color:var(--tx2);white-space:normal">Plan: '+(allyPlanText(a)||'none')+'. <span style="color:var(--tx3)">Fixed at the roll, like yours.</span></span></div>').join('')+
-    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Commit to lock your plans and roll initiative. A contingency applies if your action becomes impossible.</span></div>';
+  const scroll=el.querySelector('.dc-body')?.scrollTop||0;
+  el.classList.toggle('folded',!!CB.foldPlans);
+  el.innerHTML=`<header><b>⠿ Round ${CB.round} · Declare Actions</b>
+    ${CB.round>1&&Object.keys(last).length?'<button class="dcl-r" id="decl-rep">Repeat all</button>':''}
+    <button class="dcl-r" data-fold aria-label="${CB.foldPlans?'Restore':'Minimize'} declarations">${CB.foldPlans?'+':'−'}</button></header>
+    <div class="dc-body">${rows}${own.map((a,i)=>`<div class="dc-line dc-auto"><b>${ESC(aFirst(a))}</b> Auto · ${allyPlanText(a)||'Waiting'}
+      ${a.kind==='henchman'&&allyFights(a)&&!declOf(a)?`<button class="dcl-r" data-manual="${i}" title="Give orders this round only">Edit</button>`:''}</div>`).join('')}</div>
+    <footer>${foePlansBanner()}<button id="decl-go" data-commit aria-keyshortcuts="Space" title="Lock declarations and roll initiative">Commit Actions · Space</button></footer>`;
+  el.querySelector('.dc-body').scrollTop=scroll;
+  el.querySelectorAll('.dc-target button + span').forEach(hint=>{
+    const button=hint.previousElementSibling;
+    button.title=button.title||hint.textContent;hint.remove();
+  });
+  $('decl-go').onclick=()=>{if(CB?.phase==='declare'&&!CB.aim)declDone()};
+  el.querySelectorAll('[data-expand]').forEach(b=>b.onclick=()=>{
+    const w=W(b.dataset.expand),set=CB.openPlans??=new Set();
+    if(set.has(w))set.delete(w);else set.add(w);
+    declWin();
+  });
+  el.querySelectorAll('[data-manual]').forEach(b=>b.onclick=()=>{
+    const a=own[b.dataset.manual];if(!allyFights(a)||declOf(a))return;
+    (CB.manualPlans??=new Set()).add(a);CB.declL.push(a);declDefault(a);declWin();hud();
+  });
+  el.querySelectorAll('[data-auto]').forEach(b=>b.onclick=()=>{
+    const a=W(b.dataset.auto);CB.manualPlans.delete(a);delete CB.decl[fk(a)];
+    CB.declL=CB.declL.filter(w=>w!==a);declWin();hud();
+  });
   const W=i=>CB.declL[+i];
   el.querySelectorAll('[data-dk]').forEach(b=>b.onchange=()=>declPick(W(b.dataset.dk),b.value));
   el.querySelectorAll('[data-dw]').forEach(b=>b.onchange=()=>{const w=W(b.dataset.dw);if(w===ME0)setWield(+b.value);else{w.ch.wieldIdx=+b.value;saveRet();renderWield();}declWin();});
@@ -2882,12 +2964,12 @@ function declWin(){
   el.querySelectorAll('[data-ao]').forEach(b=>b.onchange=()=>{const x=declOf(W(b.dataset.ao));if(!x||!x.alt)return;x.alt.sub=b.value;declWin();hud();});
   el.querySelectorAll('[data-dr]').forEach(b=>b.onclick=()=>{const w=W(b.dataset.dr);if(!declApply(w,last[fk(w)]))toast('Last round’s action cannot be declared now.');declWin();hud();});
   {const r=$('decl-rep');if(r)r.onclick=()=>{CB.declL.forEach(w=>declApply(w,last[fk(w)]));declWin();hud();};}
-  el.classList.add('on');trackerHud();
+  el.classList.add('on');declarationHandle(el);trackerHud();
 }
 const NUM_W=['No','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve'];
 function foePlansBanner(){
   const n=CB.foes.filter(f=>fighting(f)&&planned(f)).length;if(!n)return '';
-  return '<div style="display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--brd2);border-radius:3px;padding:9px 12px;margin:6px 0"><span style="color:var(--foe)">'+LOCK_SVG+'</span><span style="font-size:14px;line-height:1.35;white-space:normal"><b>'+(n>1?'The '+ESC(String(CB.group.name).toLowerCase())+' have settled what they will do.':'Your foe has settled what it will do.')+'</b> <span style="color:var(--tx2)">'+(NUM_W[n]||n)+' plan'+(n>1?'s':'')+', made before yours and fixed at the roll as yours are.</span></span></div>';
+  return '<span title="Enemy plans were chosen before yours">'+LOCK_SVG+' Enemy actions declared</span>';
 }
 // what the declaration lets its maker do to this foe: {} to go on, {no} with the reason, {force} with the way of it
 // The target named in a declaration is the target (GM, Dec 2026) for as long as it stands and can be attacked from here;
@@ -2992,6 +3074,7 @@ function newRound(){
   CB.moved=0;CB.threw=false;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
   CB.decl={};CB.pending.forEach(p=>{CB.decl[fk(p.w)]={k:'casting',I:p.I};});
+  CB.manualPlans=null;CB.openPlans=null;CB.foldPlans=false;
   planFoes();planAllies();
   CB.declL=declarers();CB.declL.forEach(w=>declDefault(w));
   if(CB.declL.length){CB.phase='declare';CB.seg=0;CB.init={pcSeg:'?',foeSeg:'?'};renderInit();barState();declWin();return;}
@@ -4122,7 +4205,6 @@ function swapBar(on){
   if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
     bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
       '<div id="combat-prompt"><strong role="status" aria-live="polite"></strong>'+
-      '<button class="wide" data-commit hidden aria-keyshortcuts="Space">Commit Actions <small>· Space</small></button>'+
       '<button class="wide" data-cact="end" hidden aria-keyshortcuts="Space">End Turn <small>· Space</small></button></div>';
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
   else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':SC==='dungeon'?'Climb out':SC==='road'?'Leave this place':SC==='abbey'?'Leave the abbey':'Leave the moathouse';$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
@@ -4519,7 +4601,7 @@ function alliesAct(surprise,done,list){
 }
 // ── henchmen under your command (GMG 2.2.3: the player runs henchmen; hirelings are the game's) ──
 // A henchman who has broken and is running is past your command until the fight ends.
-function commanded(a){return a.kind==='henchman'&&!a.routing&&!(a.autoHench??RET?.autoHench);}
+function commanded(a){return a.kind==='henchman'&&!a.routing&&(CB?.manualPlans?.has(a)||!(a.autoHench??RET?.autoHench));}
 const HT=()=>CB&&CB.hturn;
 function henchTurn(a,surprise,done){
   if(casting(a)){line(allyName(a)+' is still casting.');done();return;}

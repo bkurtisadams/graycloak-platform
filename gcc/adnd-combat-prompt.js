@@ -36,20 +36,16 @@ window.CombatPrompt=(()=>{
     if(!CB||!box)return;
     const declare=CB.phase==='declare',manual=['pc','hench'].includes(CB.phase);
     const end=box.querySelector('[data-cact=end]');
-    const commit=box.querySelector('[data-commit]');
     const aim=!!CB.aim;
+    if(!declare||aim) document.getElementById('decl').classList.remove('on');
     actions(manual,aim);
     const text=aim?'Choose a spell target · Esc cancels':declare?'Round '+CB.round+' · Declare actions':
       manual?actor+' · '+(CB.inSurprise?'Surprise':('Segment '+(CB.seg||1))):status;
     if(box.firstElementChild.textContent!==text)box.firstElementChild.textContent=text;
-    commit.hidden=!declare||aim;
-    commit.disabled=commit.hidden;
-    if(declare)commit.id='decl-go';else commit.removeAttribute('id');
     end.hidden=!manual||aim;
     end.disabled=end.hidden;
     end.firstChild.nodeValue=CB.heroicOnly&&CB.phase==='pc'?'Wait for Initiative ':'End Turn ';
     box.dataset.phase=aim?'aim':declare?'declare':manual?'turn':'auto';
-    commit.onclick=()=>{if(CB?.phase==='declare'&&!CB.aim)declDone()};
   }
   function result(title,detail,review=false){
     if(CB||!CUR)return;
