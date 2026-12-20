@@ -6,6 +6,7 @@ if(root){(function(){const s=document.createElement('style');s.textContent=
 '.gr-row{position:relative;display:grid;grid-template-columns:22px 1fr 112px 52px 60px 48px 56px 26px;align-items:center;gap:4px;min-height:30px;padding:0 10px;border-bottom:1px solid var(--brd3);font-size:15px}'+
 '.gr-row.tk{background:rgba(226,180,92,.10)}.gr-row[draggable="true"]{cursor:grab}.gr-row .q{text-align:right;color:var(--tx3)}.gr-row .w{text-align:right}.gr-row .m,.gr-row .k{text-align:center;font-size:13px}'+
 '.gr-hd{font-family:"Alegreya SC",serif;letter-spacing:1.5px;font-size:12px;color:var(--tx3);min-height:0;padding:10px 10px 5px;border-bottom:1px solid var(--brd2)}'+
+'.gr-direct{padding:5px 10px;color:var(--tx2);font-size:13px;border-bottom:1px dashed var(--brd2)}[data-drop].over{outline:2px solid var(--gold);outline-offset:-2px;background:rgba(226,180,92,.12)}.gr-row.insert-before{box-shadow:inset 0 2px var(--gold)}.gr-row.insert-after{box-shadow:inset 0 -2px var(--gold)}'+
 '.gr-nm{background:none;border:0;padding:0;text-align:left;color:var(--tx);font:inherit;cursor:pointer;min-width:0}.gr-nm:hover{color:var(--gold)}.gr-nm.mg{color:#c7b3ee}.gr-nm small{color:var(--tx3);font-size:13px}'+
 '.gr-pill{font:inherit;font-size:13px;border:1px solid;border-radius:10px;padding:1px 8px;justify-self:start;background:none;cursor:pointer;white-space:nowrap}'+
 '.gr-pill.e{color:var(--good);background:rgba(143,208,143,.12)}.gr-pill.c{color:var(--tx2)}.gr-pill.n{color:var(--tx3)}'+
@@ -2071,7 +2072,7 @@ function rowMenu(btn, r) {
     its2.push({ label: "Cancel", go: () => {
     } });
   };
-  if (itemWin) its2.push({ label: gm ? "Edit" : "Open", go: () => itemWin(r) });
+  if (itemWin) its2.push({ label: "Edit", go: () => itemWin(r) });
   const aw = awayOf(c, r);
   if (!CB && !r._nocarry && (!aw || aw.hold)) its2.push({ label: "Transfer\u2026", go: () => GearTransfer.pick(win, [r._id]) });
   const nearby = holderList().filter((h) => h.cap && h.id !== aw?.hold && !holderHere(h));
@@ -3083,7 +3084,7 @@ function charWin(tab) {
     return;
   }
   if (WHO?.mount) bindMount(c, WHO);
-  GearTransfer.bind(win, { c, member: GEAR.who || "", toast, label: gShown, container: isCont, clear: () => GEAR.tick.clear(), ground: (r) => {
+  GearTransfer.bind(win, { c, member: GEAR.who || "", toast, label: gShown, sorted: () => !!GEAR.sort, container: isCont, clear: () => GEAR.tick.clear(), ground: (r) => {
     dropRow(r);
     charWin("inv");
   } });
@@ -4411,7 +4412,7 @@ function coinPlan(c) {
     free[t._id] = Math.max(0, capOf(t) * 10 - heldW(c, t._id) - bc);
     plan[t._id] = { coins: bc, tr: 0, rows: [] };
   });
-  const trs = (c.items || []).filter((r) => r.treasure && !r.in && !r.away), byTr = tops.slice().sort((a, b) => (isMagicCont(b) ? 1 : 0) - (isMagicCont(a) ? 1 : 0) || rank(b) - rank(a));
+  const trs = (c.items || []).filter((r) => r.treasure && !r.in && !r.away && !r.keepLoose), byTr = tops.slice().sort((a, b) => (isMagicCont(b) ? 1 : 0) - (isMagicCont(a) ? 1 : 0) || rank(b) - rank(a));
   let tr = trs.reduce((n, r) => n + rowW(r), 0);
   const f2 = Object.assign({}, free);
   byTr.forEach((t) => {
@@ -4420,7 +4421,7 @@ function coinPlan(c) {
     free[t._id] -= n;
     tr -= n;
   });
-  plan._loose = [];
+  plan._loose = (c.items || []).filter((r) => r.treasure && !r.in && !r.away && r.keepLoose);
   trs.forEach((r) => {
     const w = rowW(r), t = byTr.find((t2) => f2[t2._id] + 1e-6 >= w) || byTr.filter((t2) => plan[t2._id].tr > 0).sort((a, b) => f2[b._id] - f2[a._id])[0];
     if (t && (f2[t._id] > 0 || !w)) {
@@ -4457,6 +4458,7 @@ function gStateMenu(btn, r) {
     } }]);
     return;
   }
+  if (!r._nocarry && st !== "e" && (!awayOf(c, r) || holdOf(c, r))) its2.push({ label: "Transfer\u2026", go: () => GearTransfer.pick(win, [r._id]) });
   const wl = weaponList(), wi = wl.findIndex((w) => w.name === r.name), light = /torch|lantern/i.test(r.name), shield = r.notes === "shield" && isWorn(c, r);
   if (st === "e") its2.push({ label: dot("e") + "Equipped", go: () => {
   } });
@@ -4489,7 +4491,8 @@ function gStateMenu(btn, r) {
   } });
   else its2.push({ label: dot("e") + "Equipped", off: r.in ? "Take it out of what it is packed in first." : r.notes === "armor" ? "Armour is put on at the smith\u2019s or in camp." : "Nothing to do with it but carry it.", go: () => {
   } });
-  if (st === "c") its2.push({ label: dot("c") + "Carried", go: () => {
+  if (st === "c" && (r.in || r.treasure && !r.keepLoose)) its2.push({ label: "Carry directly", go: () => GearTransfer.send(win, [r], "") });
+  else if (st === "c") its2.push({ label: dot("c") + "Carried", off: "Already carried", go: () => {
   } });
   else if (isProtRow && isProtRow(r)) its2.push({ label: dot("c") + "Carried <span " + CW_SM + ">take it off</span>", go: () => {
     r.worn = false;
@@ -4659,7 +4662,7 @@ function henchKit(H) {
   const actions = (i, r) => {
     const wear = ["armor", "shield"].includes(r.notes) || isProtRow(r);
     const toggle = wear && !locked && !r.in && !r.away ? '<button class="btn" data-h-wear="' + i + '">' + (isWorn(c, r) ? "Remove" : "Wear") + "</button>" : "";
-    return toggle + (gm && !r.treasure ? '<button class="btn" data-h-edit="' + i + '">Edit</button>' : "");
+    return toggle + '<button type="button" class="gr-dots" data-h-menu="' + i + '" aria-label="Item actions">\u22EE</button>';
   };
   let html = '<div style="display:flex;align-items:center;gap:10px;margin:12px 0 4px"><b style="color:var(--gold)">Personal equipment</b>' + (gm ? '<button class="btn" style="margin-left:auto" data-h-edit="-1">+ Add item' + GM_TAG + "</button>" : "") + "</div>";
   const profile = armourProfile(c);
@@ -4668,7 +4671,7 @@ function henchKit(H) {
     const parent = r.in && rowById(c, r.in);
     const state = r.away ? "Stored" : parent ? "In " + gShown(parent) : isWorn(c, r) ? "Worn" : ["weapon", "ranged"].includes(r.notes) && hWeapon(H.m).name === r.name ? "Wielded" : "Carried";
     const weight = rowW(r) - (profile.row === r ? profile.discount : 0);
-    html += '<div data-h-item="' + i + '" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--brd3)"><span style="flex:1 1 135px;overflow-wrap:anywhere">' + ESC(gShown(r)) + '</span><small style="color:var(--tx3)">' + ESC(state) + "</small><span>\xD7 " + (+r.qty || 1) + '</span><span style="min-width:60px;text-align:right">' + lbText(weight, "0") + " lb</span>" + actions(i, r) + "</div>";
+    html += '<div data-h-item="' + i + '" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--brd3)"><button type="button" class="gr-nm" data-h-info="' + i + '" style="flex:1 1 135px;overflow-wrap:anywhere">' + ESC(gShown(r)) + '</button><small style="color:var(--tx3)">' + ESC(state) + "</small><span>\xD7 " + (+r.qty || 1) + '</span><span style="min-width:60px;text-align:right">' + lbText(weight, "0") + " lb</span>" + actions(i, r) + "</div>";
   }
   const legacy = [c.armorWorn, ...(c.weapons || []).map((w) => w.name)].filter((n) => n && !rows.some((r) => r.name === n));
   if (legacy.length) html += "<small>Recorded on Sheet only \xB7 " + legacy.map(ESC).join(", ") + "</small>";
@@ -4690,6 +4693,7 @@ function henchArmour(ch) {
 }
 function bindHenchKit(H) {
   const c = H.m.ch;
+  win.querySelectorAll("[data-h-info]").forEach((b) => b.onclick = () => gearInfo(c, c.items[+b.dataset.hInfo]));
   win.querySelectorAll("[data-h-wear]").forEach((b) => b.onclick = () => {
     const draft = { ...c, items: c.items.map((r2) => ({ ...r2 })) }, r = draft.items[+b.dataset.hWear];
     if (!r || r.in || r.away || henchLocked()) return;
@@ -4700,6 +4704,48 @@ function bindHenchKit(H) {
     r.worn = wear;
     henchArmour(draft);
     saveHenchChange(H, draft, "inv");
+  });
+  win.querySelectorAll("[data-h-menu]").forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    const i = +b.dataset.hMenu, r = c.items[i], actions = [];
+    const safe = () => levelGM(c) && H.m.ch === c && c.items[i] === r && !r.treasure && !r._nocarry;
+    if (safe()) {
+      actions.push({ label: "Edit", go: () => henchItemDialog(H, i) });
+      const weapon = ["weapon", "ranged"].includes(r.notes);
+      const worn = isWorn(c, r) || r.st?.lit || weapon && hWeapon(H.m).name === r.name;
+      const remove = async () => {
+        if (!await GCCDialog.confirm("Delete " + ESC(gShown(r)) + "?", "Remove this item from personal equipment?", { okText: "Delete" }) || !safe()) return;
+        const draft = { items: c.items.filter((x) => x !== r) };
+        if (weapon) {
+          const weapons = (c.weapons || []).slice(), j = weapons.findIndex((x) => x.name === r.name);
+          if (j >= 0) {
+            weapons.splice(j, 1);
+            draft.weapons = weapons;
+            if (j < hWieldIdx(H.m)) draft.wieldIdx = hWieldIdx(H.m) - 1;
+          }
+        }
+        saveHenchChange(H, draft, "inv");
+      };
+      actions.push({ label: "Duplicate", go: () => {
+        if (!safe()) return;
+        const copy = JSON.parse(JSON.stringify(r));
+        copy._id = newGid();
+        delete copy.no;
+        delete copy.coins;
+        delete copy.in;
+        delete copy.away;
+        copy.worn = false;
+        if (copy.st) copy.st.lit = false;
+        const draft = { items: [...c.items, copy] };
+        if (weapon) draft.weapons = [...c.weapons || [], { name: r.name }];
+        saveHenchChange(H, draft, "inv");
+      } });
+      const blocked = worn ? "Unequip first." : r._id && kids(c, r._id).length || bagCount(r) ? "Empty the container first." : "";
+      actions.push({ label: "Delete", danger: true, off: blocked, go: remove });
+    } else actions.push({ label: "Description", go: () => gearInfo(c, r) });
+    actions.push({ label: "Cancel", go: () => {
+    } });
+    invMenu(b, actions);
   });
   win.querySelectorAll("[data-h-edit]").forEach((b) => b.onclick = () => henchItemDialog(H, +b.dataset.hEdit));
 }
@@ -4815,7 +4861,7 @@ function gearBody(c) {
   const tb = gTickBar(c, plan, "");
   let pk = G_HD;
   const lit = G2.loose.filter((r) => r.st && r.st.lit), loose = G2.loose.filter((r) => !(r.st && r.st.lit)), person = G2.worn.concat(lit, G2.belt.filter((r) => !isCont(r))), ord = (r) => gState(c, r)[0] === "e" ? 0 : 1;
-  pk += '<div data-drop="loose" data-top="1" style="min-height:30px">' + gSort(person.slice().sort((a, b) => ord(a) - ord(b))).map((r) => gRow(c, r, 0)).join("") + "</div>";
+  pk += '<div data-drop="loose" data-top="1" style="min-height:30px"><div class="gr-direct">Carried directly \xB7 drop here to unpack</div>' + gSort(person.slice().sort((a, b) => ord(a) - ord(b))).map((r) => gRow(c, r, 0)).join("") + "</div>";
   const rank = (t) => isMagicCont(t) ? -1 : /pack/i.test(t.name) ? 0 : cDef(t).accepts ? 1 : cDef(t).belt ? 2 : 3;
   pk += G2.conts.concat(G2.belt.filter(isCont)).sort((a, b) => rank(a) - rank(b) || capOf(b) - capOf(a)).map((r) => gCont(c, r, plan, 0)).join("");
   const lr = loose.concat(plan._loose || []);
@@ -4968,7 +5014,7 @@ function gearBind() {
   win.querySelectorAll("[data-item]").forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
     const r = byId(b.dataset.item);
-    if (r) itemWin(r);
+    if (r) gearInfo(c, r);
   });
   win.querySelectorAll("[data-setdown]").forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
@@ -5099,6 +5145,54 @@ function gearBind() {
   });
 }
 var BAGS = [["Bag of holding I", 15, 250, 2500], ["Bag of holding II", 25, 500, 5e3], ["Bag of holding III", 35, 1e3, 7400], ["Bag of holding IV", 60, 1500, 1e4]];
+function gearInfo(c, r) {
+  const hidden = r.unid && !isGM(), def = hidden ? {} : cDef(r), parent = r.in && rowById(c, r.in);
+  const d2 = document.createElement("dialog");
+  d2.className = "gear-inspect";
+  d2.onkeydown = (e) => e.stopPropagation();
+  d2.setAttribute("aria-label", "Item description");
+  d2.style.cssText = "color-scheme:dark;width:min(350px,86vw);max-height:75vh;box-sizing:border-box;background:#251c14;color:#eee2cc;border:1px solid #b48d4f;border-radius:8px;padding:16px;box-shadow:0 8px 38px #0009;font:16px/1.4 Georgia,serif;overflow-wrap:anywhere";
+  const add = (tag, text, style = "") => {
+    const e = document.createElement(tag);
+    e.textContent = text;
+    e.style.cssText = style;
+    d2.append(e);
+    return e;
+  };
+  add("strong", hidden ? r.unidName || "Unidentified item" : gShown(r), "display:block;color:#e2b45c;font-size:19px");
+  const summary = hidden ? "Not yet identified." : r.description || r.desc || def.description || def.desc || def.holds || def.osric || def.name;
+  if (summary && summary !== gShown(r)) add("div", summary, "margin-top:5px;color:#d6c5ac;white-space:pre-wrap");
+  const row = (key, value) => {
+    const line2 = add("div", "", "display:flex;justify-content:space-between;gap:12px;border-top:1px solid #51402c;padding:5px 0");
+    for (const text of [key, value]) {
+      const el = document.createElement("span");
+      el.textContent = text;
+      line2.append(el);
+    }
+    line2.firstChild.style.color = "#c7b18e";
+  };
+  add("div", "", "height:10px");
+  row("Quantity", +r.qty || 1);
+  row("Weight", lbText(rowW(r) - (r.notes === "armor" && armourProfile(c).row === r ? armourProfile(c).discount : 0), "0") + " lb");
+  const holder = awayOf(c, r);
+  row("Location", parent ? gShown(parent) : holder?.name || (isWorn(c, r) ? "Worn" : "Carried directly"));
+  if (!hidden) {
+    const dice = (a) => a.slice(0, 2).join("d") + (a[2] ? (a[2] > 0 ? "+" : "") + a[2] : "");
+    if (def.damage) row("Damage", dice(def.damage) + (def.damageL ? " / " + dice(def.damageL) + " vs large" : ""));
+    if (def.speedFactor != null) row("Speed factor", def.speedFactor);
+    if (def.ac != null) row("Base AC", def.ac);
+    if (def.acBonus) row("AC bonus", def.acBonus);
+    if (def.capQty) row("Ammunition", kids(c, r._id).reduce((n, x) => n + (+x.qty || 1), 0) + " / " + def.capQty);
+    else if (capOf(r)) row("Contents", lbText(heldW(c, r._id) + bagCount(r), "0") + " / " + capOf(r) + " lb");
+    if (r.value != null) row("Value", r.value + " gp");
+    if (r.memo) add("p", r.memo, "white-space:pre-wrap;margin:8px 0");
+  }
+  const close = add("button", "Close", "margin:10px 0 0 auto;display:block;padding:6px 16px;border-radius:4px;border:1px solid #856438;background:#392a1a;color:#efd699;font:inherit;cursor:pointer");
+  close.onclick = () => d2.close();
+  d2.onclose = () => d2.remove();
+  document.body.append(d2);
+  d2.showModal();
+}
 function itemWin(r) {
   const c = CUR, gm = isGM() && !CB, hid = !!r.unid && !isGM(), d2 = gDef(r), known = !!(d2 || isWeaponRow(r)), cont = isCont(r), catCont = !!(d2 && (d2.capLb || d2.accepts)), mg = isMagicCont(r), aw = awayOf(c, r), par = r.in ? rowById(c, r.in) : null, st = r._new ? ["c", "Carried", ""] : gState(c, r);
   const dis = gm ? "" : " disabled", F = (id, label, val, w, g, extra) => '<label class="gr-f" style="width:' + w + 'px"><span>' + label + (g ? GM_TAG : "") + '</span><input id="' + id + '" value="' + ESC(val == null ? "" : String(val)) + '"' + (g && !gm ? " disabled" : "") + (extra || "") + "></label>";

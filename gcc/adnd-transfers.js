@@ -93,8 +93,11 @@ window.GearTransfer=(()=>{
         else b[field]=(+b[field]||0)+amount;
       }else{
         requireOK(roots.length,'Select gear first.');
-        if(!create&&s===t&&roots.every(r=>(r.in||'')===(box?box._id:'')&&s.owner(a,r)===(h?.id||''))&&amount==null)
-          return 0;
+        const same=!create&&s===t&&roots.every(r=>(r.in||'')===(box?box._id:'')&&s.owner(a,r)===(h?.id||''));
+        if(same&&amount==null&&!roots.some(r=>r.treasure&&!r.keepLoose&&!r.in)){
+          requireOK(dest.anchor&&!selected.has(dest.anchor),'Already there. Drop onto a different item or container.');
+          requireOK(!src.sorted?.(),'Select As packed before reordering items.');
+        }
         if(amount!=null){
           const r=roots[0];
           requireOK(roots.length===1&&Number.isSafeInteger(amount)&&amount>0&&amount<=+r.qty&&!s.container(r)&&!r.st&&!r.coins,'Invalid stack quantity.');
@@ -118,6 +121,7 @@ window.GearTransfer=(()=>{
         for(const r of moving){
           if(roots.includes(r)){
             delete r.away;r.in=box?box._id:null;
+            if(r.treasure)r.keepLoose=!box&&!h;
             if(!box&&h)r.away={hold:h.id,name:h.name,sc:null};
           }else if(remap.has(r.in))r.in=remap.get(r.in);
           r._id=remap.get(r._id)||r._id;
@@ -137,6 +141,15 @@ window.GearTransfer=(()=>{
           }
         }
       }
+      // Keep the original item IDs when ordering siblings. Children refer to parents by ID.
+      if(!coin&&dest.anchor&&!selected.has(dest.anchor)){
+        const anchor=b.items.find(x=>x._id===dest.anchor&&!moving.has(x));
+        if(anchor&&roots.every(r=>r.in=== (anchor.in||null)&&t.owner(b,r)===t.owner(b,anchor))){
+          b.items=b.items.filter(x=>!roots.includes(x));
+          b.items.splice(b.items.indexOf(anchor)+(dest.after?1:0),0,...roots);
+        }
+      }
+      if(box&&b._fold)delete b._fold[box._id];
       for(let p=box,depth=0;p;p=b.items.find(x=>x._id===p.in)){
         requireOK(++depth<=8,'Container loop.');
         const d=t.def(p),kids=b.items.filter(x=>x.in===p._id);
@@ -173,6 +186,7 @@ window.GearTransfer=(()=>{
   }
   function picker(src,ids,coin){
     const d=document.createElement('dialog');
+    d.onkeydown=e=>e.stopPropagation();
     d.style.cssText='background:#271e15;color:#eee2cc;border:1px solid #ba9555;border-radius:7px;padding:18px;width:min(360px,90vw)';
     const add=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;e.style.cssText='display:block;width:100%;margin:6px 0;padding:7px;box-sizing:border-box';d.append(e);return e;};
     const row=src.c.items.find(x=>x._id===ids[0]);
@@ -237,7 +251,7 @@ window.GearTransfer=(()=>{
       if(bag.value==='-'){error.textContent='Choose a recipient with a coin container.';return;}
       const {ctx,member}=choices[+actor.value];
       if(id(ctx.c)===id(src.c)&&member===(src.member||'')&&
-         (coin?!bag.value:ids.every(key=>(src.c.items.find(r=>r._id===key)?.in||'')===bag.value))){
+         (coin?!bag.value:ids.every(key=>{const r=src.c.items.find(x=>x._id===key);return (r?.in||'')===bag.value&&!(r?.treasure&&!r.keepLoose&&!r.in);}))){
         error.textContent='Choose a different recipient or container.';return;
       }
       if(move(src,ids,{pc:id(ctx.c),member,box:bag.value},qty?+qty.value:null,coin))d.close();
@@ -254,7 +268,9 @@ window.GearTransfer=(()=>{
       const ctx=windows.get(z);if(!ctx||!z.querySelector('[data-cwtab]'))continue;
       const zone=e.composedPath().find(x=>x.dataset?.drop||x.dataset?.who!=null);
       const key=zone?.dataset.drop||'';
-      return {el:zone||z,pc:id(ctx.c),inferOwner:true,member:zone?.dataset.who??(key.startsWith('h:')?key.slice(2):key==='loose'?'':ctx.member),
+      const row=e.composedPath().find(x=>x.matches?.('.gr-row[data-gid]'));
+      const rect=row?.getBoundingClientRect();
+      return {el:zone||z,row,anchor:row?.dataset.gid,after:row&&e.clientY>rect.top+rect.height/2,pc:id(ctx.c),inferOwner:true,member:zone?.dataset.who??(key.startsWith('h:')?key.slice(2):key==='loose'?'':ctx.member),
         box:key&&key!=='loose'&&!key.startsWith('h:')?key:''};
     }
   }
@@ -266,11 +282,16 @@ window.GearTransfer=(()=>{
     const src={...ctx,toast:tell,clear:()=>{}};
     if(move(src,[],dst,null,null,create))tell('Gave '+create().name+' to '+(ctx.holders.find(h=>h.id===dst.member)?.name||ctx.c.characterName)+'.');
   }
-  function reset(){highlight?.classList.remove('over');highlight=null;}
+  let marker;
+  function reset(){
+    marker?.classList.remove('insert-before','insert-after');marker=null;
+    highlight?.classList.remove('over');highlight=null;
+  }
   window.addEventListener('dragover',e=>{
     if(!drag)return;
     const dst=target(e);reset();if(!dst)return;
     e.preventDefault();e.stopPropagation();highlight=dst.el;highlight?.classList.add('over');
+    if(dst.row&&!drag.coin&&!drag.create){marker=dst.row;marker.classList.add(dst.after?'insert-after':'insert-before');}
   },true);
   window.addEventListener('dragend',()=>{reset();drag=null;},true);
   window.addEventListener('drop',async e=>{

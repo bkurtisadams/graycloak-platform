@@ -555,9 +555,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198600" data-host="scene"></script>
+<script src="adnd-session.js?v=198601" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
-<script src="adnd-transfers.js?v=190800"></script>
+<script src="adnd-transfers.js?v=198601"></script>
 <script src="adnd-inventories.js?v=190700"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
@@ -6294,7 +6294,7 @@ function rowMenu(btn,r){
   const c=CUR,its=[],d=gDef(r),gm=isGM(),tail=()=>{
     if(gm&&!CB){its.push({label:'Duplicate <span '+CW_SM+'>GM</span>',go:()=>{gearDuplicate(r);charWin('inv');}});its.push({label:'Delete <span '+CW_SM+'>GM</span>',danger:true,go:async()=>{if(await GCCDialog.confirm('Delete '+ESC(r.label||r.name)+'?','It is removed from the game, not left on the ground.',{okText:'Delete'})){gearDelete([r]);charWin('inv');}}});}
     its.push({label:'Cancel',go:()=>{}});};
-  if(window.itemWin)its.push({label:gm?'Edit':'Open',go:()=>itemWin(r)});
+  if(window.itemWin)its.push({label:'Edit',go:()=>itemWin(r)});
   const aw=awayOf(c,r);
   if(!CB&&!r._nocarry&&(!aw||aw.hold))its.push({label:'Transfer…',go:()=>GearTransfer.pick(win,[r._id])});
   // Keep shortcuts for a small company. Larger rosters use the same Transfer picker.
@@ -8118,10 +8118,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=198100"></script>
-<script src="adnd-charwin.js?v=195800"></script>
+<script src="adnd-charwin.js?v=198601"></script>
 <script src="adnd-items.js?v=198200"></script>
 <script src="adnd-traps.js?v=198500"></script>
-<script src="adnd-sheet-runtime.js?v=196400"></script>
+<script src="adnd-sheet-runtime.js?v=198601"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=190800"></script>
