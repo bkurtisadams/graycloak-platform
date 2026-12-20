@@ -97,8 +97,9 @@ function profile(r){
   if(!types.includes(type)||!Object.hasOwn(materials,material)||![0,2,3].includes(artifact)||
      !['exposed','intact','sealed'].includes(protection)||!Number.isSafeInteger(enhancement)||enhancement<0||
      !Number.isSafeInteger(doc.adjustment??0)||!Number.isSafeInteger(doc.until??0))throw Error('Invalid item save settings.');
-  const magic=!!(artifact||enhancement||r.magic||r.treasure==='magic'||(!r.itemRules&&/magic/i.test(n)));
-  return Object.freeze({version:1,type,material,enhancement,artifact,protection,magic,adjustment:doc.adjustment??0,until:doc.until??0});
+  if(doc.effects!=null&&!window.ADNDProtection.valid(doc.effects))throw Error('Invalid wearer effects.');
+  const magic=!!(artifact||enhancement||doc.effects&&doc.effects.kind!=='none'||r.magic||r.treasure==='magic'||(!r.itemRules&&/magic/i.test(n)));
+  return Object.freeze({version:1,type,material,enhancement,artifact,protection,magic,...(doc.effects?{effects:Object.freeze({...doc.effects})}:{}),adjustment:doc.adjustment??0,until:doc.until??0});
 }
 function bonus(p){return (p.magic?Math.max(2,p.enhancement+1):0)+p.adjustment;}
 function need(r,kind){
@@ -231,6 +232,7 @@ function editor(host,r,container){
   const help=document.createElement('div');help.textContent='Contents protection applies to containers. Artifacts lose their powers for 1d6 days on failure.';section.append(help);
   host.append(section);
   const readCombat=combatEditor(host,r,type,section);
+  const readEffects=window.ADNDProtection.editor(host,r,section);
   return (name,qty)=>{
     if(!plus.value||!adj.value||!plus.checkValidity()||!adj.checkValidity())throw Error('Use whole numbers for item modifiers.');
     if(+art.value&&qty!==1)throw Error('Keep each artifact as a single item.');
@@ -247,6 +249,8 @@ function editor(host,r,container){
     if(!doc.artifact)delete doc.until;
     const combat=readCombat(qty);
     if(Object.keys(combat).length)doc.combat=combat;else delete doc.combat;
+    const effects=readEffects(name,doc.type,qty);
+    if(effects)doc.effects=effects;else delete doc.effects;
     profile({...r,itemRules:doc});return doc;
   };
 }
@@ -258,7 +262,73 @@ return Object.freeze({owned,powered,attack,profile,bonus,need,inactive,editor,ma
 window.ADNDProtection=(()=>{
   const bracers=/\bbracers?\s+of\s+(armou?r|defen[cs]e)\b/i;
   const ring=/\bring(?:\s+of\s+|,\s*)protection\b/i;
-  const isRow=r=>!!r&&!r.treasure&&(bracers.test(r.name)||ring.test(r.name));
+  // An explicit document, including "none", wins over legacy name detection.
+  const kinds={none:'No wearer effects',ring:'Protection ring',bracers:'Bracers of armor',worn:'Other worn protection'};
+  function valid(e){
+    return !!e&&e.version===1&&Object.hasOwn(kinds,e.kind)&&
+      [e.ac,e.save].every(n=>Number.isInteger(n)&&n>=0&&n<=20)&&
+      (e.kind==='none'?e.ac===0&&e.save===0:e.kind==='bracers'?e.ac>0:e.ac+e.save>0);
+  }
+  function effects(r){
+    if(!r||r.treasure)return null;
+    const e=r.itemRules?.effects;
+    if(e!=null)return valid(e)&&e.kind!=='none'?e:null;
+    if(ring.test(r.name)){
+      const ac=plus(r);
+      return {version:1,kind:'ring',ac,save:Math.min(3,ac)};
+    }
+    if(bracers.test(r.name)){
+      const match=/\bAC\s*(-?\d+)/i.exec(r.name);
+      return {version:1,kind:'bracers',ac:match?Math.max(0,10-Number(match[1])):plus(r),save:0};
+    }
+    return null;
+  }
+  const isRow=r=>!!effects(r);
+  function describe(r){
+    const e=effects(r);
+    if(!e)return '';
+    return [e.kind==='bracers'?'Base AC '+(10-e.ac):e.ac?'AC −'+e.ac:'',
+      e.save?'Saves +'+e.save:'',e.kind==='ring'&&e.ac?'AC requires nonmagical or no armor':''].filter(Boolean).join(' · ');
+  }
+  function editor(host,r,before){
+    if(r.treasure)return ()=>null;
+    const old=effects(r),grid=document.createElement('div');
+    grid.className='iw-grid';
+    const label=(text,el)=>{
+      const l=document.createElement('label');l.className='gr-f';l.textContent=text;l.append(el);grid.append(l);return el;
+    };
+    const mode=label('Wearer effects · GM',document.createElement('select'));
+    mode.id='iw-effect';
+    for(const [k,v] of Object.entries(kinds))mode.add(new Option(v,k));
+    mode.value=valid(old)?old.kind:'none';
+    function input(key,title){
+      const el=label(title,document.createElement('input'));
+      el.id='iw-effect-'+key;el.type='number';el.step=1;el.min=0;el.max=20;el.value=old?.[key]??0;
+      return el;
+    }
+    const ac=input('ac','AC improvement'),save=input('save','Wearer saves +');
+    const hint=document.createElement('small');hint.style.gridColumn='1/-1';grid.append(hint);
+    function sync(){
+      const on=mode.value!=='none';
+      for(const el of [ac,save])el.parentElement.style.display=on?'':'none';
+      hint.hidden=!on;
+      hint.textContent=mode.value==='bracers'?'Base AC '+(10-Number(ac.value))+' without armor or shield.':
+        mode.value==='ring'?'Magic armor blocks only the AC bonus. The strongest ring applies.':
+        'While worn. Only the highest bonus of each kind from other worn protection applies.';
+    }
+    mode.onchange=sync;ac.oninput=sync;sync();before.before(grid);
+    return (name,type,qty)=>{
+      if(mode.value==='none'){
+        if(!old&&!r.itemRules?.effects&&!effects({name}))return null;
+        return {version:1,kind:'none',ac:0,save:0};
+      }
+      if(!['equipment','magic item'].includes(type))throw Error('Choose Equipment or Magic item for worn protection.');
+      if(qty!==1)throw Error('Separate wearable items before assigning effects.');
+      const e={version:1,kind:mode.value,ac:Number(ac.value),save:Number(save.value)};
+      if(!valid(e)||!ac.checkValidity()||!save.checkValidity())throw Error('Use whole bonuses from 0 to 20. Give at least one bonus and set AC for bracers.');
+      return e;
+    };
+  }
   const active=(r,clock)=>!r.itemRules?.until||!window.ADNDItemRules.inactive(r,clock());
   const worn=(r,clock)=>isRow(r)&&!r.in&&!r.away&&!r._nocarry&&active(r,clock)&&
     (r.worn===true||(r.worn==null&&String(r.location||'').trim().toLowerCase()==='equipped'));
@@ -267,24 +337,27 @@ window.ADNDProtection=(()=>{
     return match?Number(match[1]):Number(r.itemRules?.enhancement)||0;
   }
   function profile(c,clock){
-    let band=0,brace=0,armor=null,shield=null;
+    let band=0,bandSave=0,brace=0,braceSave=0,extraAC=0,extraSave=0,armor=null,shield=null;
     for(const r of c?.items||[]){
       if(!r||r.in||r.away||r._nocarry)continue;
       if(r.notes==='armor'&&r.worn&&!armor)armor=r;
       if(r.notes==='shield'&&r.worn&&!shield)shield=r;
       if(!worn(r,clock))continue;
-      if(ring.test(r.name))band=Math.max(band,plus(r));
-      else {
-        const ac=/\bAC\s*(-?\d+)/i.exec(r.name);
-        brace=Math.max(brace,ac?10-Number(ac[1]):plus(r));
+      const e=effects(r);
+      if(e.kind==='ring'){
+        if(e.ac>band||(e.ac===band&&e.save>bandSave)){band=e.ac;bandSave=e.save;}
+      }else if(e.kind==='bracers'){
+        if(e.ac>brace||(e.ac===brace&&e.save>braceSave)){brace=e.ac;braceSave=e.save;}
+      }else{
+        extraAC=Math.max(extraAC,e.ac);extraSave=Math.max(extraSave,e.save);
       }
     }
     const live=armor&&active(armor,clock);
     const bonus=live?Number(armor.itemRules?.combat?.bonus??plus(armor)):0;
     const shieldBonus=shield&&active(shield,clock)?Number(shield.itemRules?.combat?.bonus??plus(shield)):0;
     const blocked=!!(live&&(armor.magic||bonus>0));
-    return {ring:band,ringSave:Math.min(3,band),bracers:brace,blocked,bonus,shieldBonus,armored:!!armor,
-      managed:!!(brace||band||bonus||shieldBonus||shield?.itemRules?.until||armor?.itemRules?.combat?.bonus!=null||armor?.itemRules?.until)};
+    return {ring:band,ringSave:bandSave,extraAC,extraSave:extraSave+braceSave,bracers:brace,blocked,bonus,shieldBonus,armored:!!armor,
+      managed:!!(brace||band||extraAC||bonus||shieldBonus||shield?.itemRules?.until||armor?.itemRules?.combat?.bonus!=null||armor?.itemRules?.until)};
   }
   function apply(c,p){
     // Rebuild once after the final source is removed. Leave unrelated GM AC alone.
@@ -292,7 +365,7 @@ window.ADNDProtection=(()=>{
     if(p.managed)c._combatArmor=true;else delete c._combatArmor;
     const base=c.acBase===0?0:Number(c.acBase||10),dex=Number(c.acDexAdj||0),sh=Number(c.acShieldAdj||0);
     const unshielded=!p.armored&&p.bracers?Math.min(base,10-p.bracers):base;
-    const mag=-(p.bonus+(p.blocked?0:p.ring));
+    const mag=-(p.bonus+p.extraAC+(p.blocked?0:p.ring));
     c.acMagAdj=mag||'';
     c.acShieldless=unshielded+dex+mag;
     c.ac=sh?base+dex+mag+sh-p.shieldBonus:c.acShieldless;
@@ -300,15 +373,19 @@ window.ADNDProtection=(()=>{
     return true;
   }
   function note(p){
-    if(!p.ring)return '';
-    return 'Protection ring · +'+p.ringSave+' to saving rolls · '+
-      (p.blocked?'AC bonus suppressed by magical armor':'AC −'+p.ring);
+    const parts=[];
+    if(p.ring||p.ringSave)parts.push(['Protection ring',p.ringSave?'+'+p.ringSave+' to saving rolls':'',
+      p.ring?(p.blocked?'AC bonus suppressed by magical armor':'AC −'+p.ring):''].filter(Boolean).join(' · '));
+    if(p.bracers)parts.push(p.armored?'Bracers suppressed by armor':'Bracers · base AC '+(10-p.bracers)+' without shield');
+    if(p.extraAC||p.extraSave)parts.push(['Worn effects',p.extraAC?'AC −'+p.extraAC:'',p.extraSave?'Saves +'+p.extraSave:''].filter(Boolean).join(' · '));
+    return parts.join(' / ');
   }
-  function save(roll,need,ringBonus,mods){
-    const entries=Object.entries({...mods,ring:ringBonus}).filter(([,v])=>v);
+  function save(roll,need,protection,mods){
+    const bonuses=typeof protection==='number'?{ring:protection}:{ring:protection.ringSave,worn:protection.extraSave};
+    const entries=Object.entries({...mods,...bonuses}).filter(([,v])=>v);
     const total=entries.reduce((n,[,v])=>n+Number(v),roll);
     const detail=entries.map(([label,v])=>(v<0?' − ':' + ')+Math.abs(v)+' '+label).join('');
     return {ok:total>=need,total,text:'d20 <b>'+roll+'</b>'+detail+(detail?' = '+total:'')+', needs '+need};
   }
-  return Object.freeze({isRow,worn,profile,apply,note,save});
+  return Object.freeze({valid,effects,describe,editor,isRow,worn,profile,apply,note,save});
 })();

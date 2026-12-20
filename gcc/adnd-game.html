@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199800" data-host="scene"></script>
+<script src="adnd-session.js?v=199900" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199800"></script>
+<script src="adnd-documents.js?v=199900"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -3975,7 +3975,7 @@ function foeAttack(f,o){
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
       if(a.poison==='death'){
-        const result=window.ADNDProtection.save(d(20),+CUR.savePPD||16,ringSave(CUR),{
+        const result=window.ADNDProtection.save(d(20),+CUR.savePPD||16,protectionOf(CUR),{
           Stalwart:ADNDChargen.stalwartBonus(CUR),invisibility:iv,prayer:prayMod(ME0),protection:pf,familiar:famSaveBonus()});
         sys('Save vs poison: '+result.text+'.');
         if(!result.ok){setHp(-10);line('<b class="foe">The venom is deadly.</b>');}
@@ -4967,7 +4967,7 @@ function foeHitAlly(f,a,o){
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
       if(at.poison==='death'){
-        const result=window.ADNDProtection.save(d(20),st.save,ringSave(a.ch),{
+        const result=window.ADNDProtection.save(d(20),st.save,protectionOf(a.ch),{
           Stalwart:ADNDChargen.stalwartBonus(a.ch||a),invisibility:iv,prayer:prayMod(a),protection:pf});
         sys(ESC(aFirst(a))+' saves vs poison: '+result.text+'.');
         if(!result.ok){setAHp(a,-10);line('<b class="foe">The venom is deadly.</b>');}
@@ -6996,7 +6996,7 @@ function cloudRound(z,first){
 const agil=dx=>{dx=+dx||10;return dx<=3?-4:dx<=6?dx-7:dx<=14?0:dx>=18?4:dx-14;};
 function blastParty(t,dmg,kind,how){
   const me=t===ME0,c=me?CUR:t.ch||null,rf=kind==='fire'&&!!fxOn(t,'rfire'),need=me?(+CUR.saveSpell||15):(c?+(c.saveSpell||16):16),ag=agil(c?c.dex:10),pm=prayMod(t),iv=invisMod(t);
-  const result=window.ADNDProtection.save(d(20),need,ringSave(c),{
+  const result=window.ADNDProtection.save(d(20),need,protectionOf(c),{
     Stalwart:ADNDChargen.stalwartBonus(c||t),Dexterity:ag,'resist fire':rf?3:0,prayer:pm,invisible:iv});
   const ok=result.ok;
   let n=ok?Math.floor(dmg/2):dmg;if(rf)n=Math.floor(n/2);
@@ -8222,13 +8222,13 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199800"></script>
+<script src="adnd-charwin.js?v=199900"></script>
 <script src="adnd-items.js?v=199800"></script>
-<script src="adnd-traps.js?v=199800"></script>
-<script src="adnd-sheet-runtime.js?v=199800"></script>
+<script src="adnd-traps.js?v=199900"></script>
+<script src="adnd-sheet-runtime.js?v=199900"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199300"></script>
+<script src="adnd-compendium.js?v=199900"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>

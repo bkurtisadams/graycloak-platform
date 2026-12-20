@@ -9,7 +9,7 @@ window.GCCCompendium=(()=>{
       }
     }
     for(const [name,weight,cap] of bags)rows.push({name,weight,cap,cat:'supply',group:'Magic items',magic:true});
-    for(let n=1;n<=5;n++)rows.push({name:'Ring of Protection +'+n,weight:0,cat:'magical',group:'Magic items',magic:true});
+    for(let n=1;n<=5;n++)rows.push({name:'Ring of Protection +'+n,effects:{version:1,kind:'ring',ac:n,save:Math.min(3,n)},weight:0,cat:'magical',group:'Magic items',magic:true});
     return rows;
   }
   function make(d){
@@ -21,6 +21,7 @@ window.GCCCompendium=(()=>{
     if(window.ADNDItemRules){
       const {magic, ...rules}=window.ADNDItemRules.profile(row);
       if(d.capLb||d.accepts)rules.type='container';
+      if(d.effects)rules.effects={...d.effects};
       row.itemRules=rules;
     }
     return row;

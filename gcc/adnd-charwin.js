@@ -413,7 +413,7 @@ function detailRolls(c,rows,th){
   const saves=table('Saving throws',['Source','Poison¹','Petrify²','Items³','Breath','Spells'],
     (bands.length>1?bands.map(b=>row(b.name,b.saves)).join(''):'')+
     (changed?row('Class best',best):'')+row('Sheet',recorded,true));
-  const bonus=ADNDChargen.stalwartBonus(c),ring=window.ringSave?.(c);
+  const bonus=ADNDChargen.stalwartBonus(c),ring=window.ADNDProtection.note(protectionOf(c));
   return '<details data-attack-matrix><summary class="adv-band">Attack matrix</summary>'+matrix+
     '<div class="adv-note">Base d20 targets before weapon and situational modifiers. ★ Natural 20 required. The modified total must also reach the number shown (DMG p. 82).</div></details>'+
     '<details data-save-matrix><summary class="adv-band">Saving throws'+(changed?' · Sheet differs':'')+'</summary>'+saves+
@@ -1197,7 +1197,7 @@ function sheetBody(c,H=null){
     });
   }
   const stalwart=ADNDChargen.stalwartBonus(c);
-  const saves='<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]===''||c[f]==null?fallback[f]??'—':c[f])+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div>'+(stalwart?'<small>Stalwart +'+stalwart+' to rolls against poison, aimed magic items and spells.</small>':'')+(window.ringSave&&ringSave(c)?'<div style="font-size:12px;color:var(--tx3);padding-top:4px">'+ESC(window.ADNDProtection.note(protectionOf(c)))+'</div>':'')+'</div>';
+  const saves='<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">'+sv.map(([f,l])=>'<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">'+ESC(c[f]===''||c[f]==null?fallback[f]??'—':c[f])+'</div><div class="cw-s">'+l+'</div></div>').join('')+'</div>'+(stalwart?'<small>Stalwart +'+stalwart+' to rolls against poison, aimed magic items and spells.</small>':'')+(window.ADNDProtection.note(protectionOf(c))?'<div style="font-size:12px;color:var(--tx3);padding-top:4px">'+ESC(window.ADNDProtection.note(protectionOf(c)))+'</div>':'')+'</div>';
   let ca='';
   clsList(c).forEach(k=>{if(CW_CLASS[k])ca+=cwKv(cap(k),CW_CLASS[k][0]);});
   const rk=String(c.race||'human').toLowerCase();ca+=cwKv(cap(rk),CW_RACE[rk]||'');
@@ -1808,6 +1808,8 @@ function gearInfo(c,r){
     if(def.capQty)row('Ammunition',kids(c,r._id).reduce((n,x)=>n+(+x.qty||1),0)+' / '+def.capQty);
     else if(capOf(r))row('Contents',lbText(heldW(c,r._id)+bagCount(r),'0')+' / '+capOf(r)+' lb');
     if(r.value!=null)row('Value',r.value+' gp');
+    const wearer=window.ADNDProtection.describe(r);
+    if(wearer)row('While worn',wearer);
     if(r.itemRules?.until&&window.ADNDItemRules.inactive(r,nowAbs()))row('Powers','Suppressed · '+(r.itemRules.until-nowAbs())+' min remaining');
     if(isGM()){
       const rules=window.ADNDItemRules,profile=rules.profile(r);
@@ -1954,6 +1956,7 @@ function itemWin(r,library=null){
       try{
         const next=saveRules(nm,Math.max(1,Math.floor(num('iw-qty')||1)));
         if(r.worn&&['armor','shield'].includes(r.notes)&&next.type!==r.notes)return toast('Unequip this item before changing its type.');
+        if(next.effects?.kind==='none'&&window.ADNDProtection.isRow(r)){r.worn=false;if(/^equipped$/i.test((r.location||'').trim()))r.location='';}
         r.itemRules=next;
       }
       catch(e){return toast(e.message);}
@@ -1962,7 +1965,7 @@ function itemWin(r,library=null){
       else if(type==='armor')r.notes='armor';
       else if(type==='shield')r.notes='shield';
       else if(['weapon','ranged','armor','shield'].includes(r.notes))r.notes='supply';
-      if(r.itemRules.artifact||r.itemRules.enhancement||r.itemRules.combat?.bonus)v('iw-magic').checked=true;
+      if(window.ADNDProtection.effects(r)||r.itemRules.artifact||r.itemRules.enhancement||r.itemRules.combat?.bonus)v('iw-magic').checked=true;
     }
     if(hid){}else if(known){if(nm===r.name)delete r.label;else r.label=nm;}else{r.name=nm;delete r.label;}
     const memo=v('iw-memo').value.trim();if(memo)r.memo=memo;else delete r.memo;

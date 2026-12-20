@@ -3506,7 +3506,7 @@ function detailRolls(c, rows, th) {
     ["Source", "Poison\xB9", "Petrify\xB2", "Items\xB3", "Breath", "Spells"],
     (bands.length > 1 ? bands.map((b) => row(b.name, b.saves)).join("") : "") + (changed ? row("Class best", best) : "") + row("Sheet", recorded, true)
   );
-  const bonus = ADNDChargen.stalwartBonus(c), ring = ringSave?.(c);
+  const bonus = ADNDChargen.stalwartBonus(c), ring = window.ADNDProtection.note(protectionOf(c));
   return '<details data-attack-matrix><summary class="adv-band">Attack matrix</summary>' + matrix + '<div class="adv-note">Base d20 targets before weapon and situational modifiers. \u2605 Natural 20 required. The modified total must also reach the number shown (DMG p. 82).</div></details><details data-save-matrix><summary class="adv-band">Saving throws' + (changed ? " \xB7 Sheet differs" : "") + "</summary>" + saves + '<div class="adv-note">\xB9 Includes paralysis and death \xB7 \xB2 Includes polymorph \xB7 \xB3 Rods, staves and wands</div>' + (changed ? '<div class="adv-note">A saved value differs or is missing. Review the class best with the GM.</div>' : "") + (bonus ? '<div class="adv-note">Stalwart +' + bonus + " to rolls against poison, aimed magic items and spells.</div>" : "") + (ring ? '<div class="adv-note">' + ESC(window.ADNDProtection.note(protectionOf(c))) + "</div>" : "") + "</details>";
 }
 function detailSlots(c, x, max) {
@@ -4400,7 +4400,7 @@ function sheetBody(c, H = null) {
     });
   }
   const stalwart = ADNDChargen.stalwartBonus(c);
-  const saves = '<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">' + sv.map(([f, l]) => '<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">' + ESC(c[f] === "" || c[f] == null ? fallback[f] ?? "\u2014" : c[f]) + '</div><div class="cw-s">' + l + "</div></div>").join("") + "</div>" + (stalwart ? "<small>Stalwart +" + stalwart + " to rolls against poison, aimed magic items and spells.</small>" : "") + (ringSave && ringSave(c) ? '<div style="font-size:12px;color:var(--tx3);padding-top:4px">' + ESC(window.ADNDProtection.note(protectionOf(c))) + "</div>" : "") + "</div>";
+  const saves = '<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">' + sv.map(([f, l]) => '<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">' + ESC(c[f] === "" || c[f] == null ? fallback[f] ?? "\u2014" : c[f]) + '</div><div class="cw-s">' + l + "</div></div>").join("") + "</div>" + (stalwart ? "<small>Stalwart +" + stalwart + " to rolls against poison, aimed magic items and spells.</small>" : "") + (window.ADNDProtection.note(protectionOf(c)) ? '<div style="font-size:12px;color:var(--tx3);padding-top:4px">' + ESC(window.ADNDProtection.note(protectionOf(c))) + "</div>" : "") + "</div>";
   let ca = "";
   clsList(c).forEach((k) => {
     if (CW_CLASS[k]) ca += cwKv(cap(k), CW_CLASS[k][0]);
@@ -5210,6 +5210,8 @@ function gearInfo(c, r) {
     if (def.capQty) row("Ammunition", kids(c, r._id).reduce((n, x2) => n + (+x2.qty || 1), 0) + " / " + def.capQty);
     else if (capOf(r)) row("Contents", lbText(heldW(c, r._id) + bagCount(r), "0") + " / " + capOf(r) + " lb");
     if (r.value != null) row("Value", r.value + " gp");
+    const wearer=window.ADNDProtection.describe(r);
+    if(wearer)row('While worn',wearer);
     if (r.itemRules?.until && window.ADNDItemRules.inactive(r, nowAbs())) row("Powers", "Suppressed \xB7 " + (r.itemRules.until - nowAbs()) + " min remaining");
     if (isGM()) {
       const rules = window.ADNDItemRules, profile = rules.profile(r);
@@ -5379,6 +5381,7 @@ function itemWin(r, library = null) {
       try {
         const next = saveRules(nm, Math.max(1, Math.floor(num("iw-qty") || 1)));
         if (r.worn && ["armor", "shield"].includes(r.notes) && next.type !== r.notes) return toast("Unequip this item before changing its type.");
+        if(next.effects?.kind==='none'&&window.ADNDProtection.isRow(r)){r.worn=false;if(/^equipped$/i.test((r.location||'').trim()))r.location='';}
         r.itemRules = next;
       } catch (e) {
         return toast(e.message);
@@ -5388,7 +5391,7 @@ function itemWin(r, library = null) {
       else if (type === "armor") r.notes = "armor";
       else if (type === "shield") r.notes = "shield";
       else if (["weapon", "ranged", "armor", "shield"].includes(r.notes)) r.notes = "supply";
-      if (r.itemRules.artifact || r.itemRules.enhancement || r.itemRules.combat?.bonus) v("iw-magic").checked = true;
+      if (window.ADNDProtection.effects(r) || r.itemRules.artifact || r.itemRules.enhancement || r.itemRules.combat?.bonus) v("iw-magic").checked = true;
     }
     if (hid) {
     } else if (known) {

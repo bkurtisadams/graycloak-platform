@@ -132,7 +132,7 @@
     return ['PPD','RSW','Spell'].includes(kind) ? ADNDChargen.stalwartBonus(CUR) : 0;
   }
   function save(kind) {
-    const result=window.ADNDProtection.save(d(20),+CUR[FIELD[kind]]||16,ringSave(CUR),{Stalwart:stalwart(kind)});
+    const result=window.ADNDProtection.save(d(20),+CUR[FIELD[kind]]||16,protectionOf(CUR),{Stalwart:stalwart(kind)});
     sys('Save vs '+NAME[kind]+': '+result.text+(result.ok?' — made.':' — failed.'));
     return result.ok;
   }
