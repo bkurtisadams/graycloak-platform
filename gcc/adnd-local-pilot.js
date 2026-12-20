@@ -203,7 +203,21 @@ window.GCCLocalPilot=(()=>{
     }
     return {id:t.id,camp:t.camp,source:t.source,resuming:t.resuming,save:GHSave,sync:GCCSync,ready,arrive,
       changed:()=>{if(valid())window.dispatchEvent(new Event('gcc-ride'))},
-      sidebar:{select:tab=>valid()&&GCCSidebar.select(tab)},
+      sidebar:{
+        select:tab=>valid()&&GCCSidebar.select(tab),
+        campUpdate(changes){
+          if(!valid())return;
+          // The scene retains these live actors across Local travel, even with
+          // no sheet open. A later scene save must retain the night's recovery.
+          for(const {who,c} of changes){
+            const live=who==='pc'?t.pc:RET?.members?.find(m=>String(m.id)===who)?.ch;
+            if(live)Object.assign(live,structuredClone({
+              spells:c.spells,canPrepare:c.canPrepare,_memBase:c._memBase,_saved:c._saved
+            }));
+          }
+          window.GCCSidebar?.campUpdate?.(changes);
+        }
+      },
       fail:()=>recover(t,Error('Could not prepare Local. Check the map and retry.')),
       actor:(...args)=>valid()&&window.openTravelActor(...args),
       full:async(road=false)=>{

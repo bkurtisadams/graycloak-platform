@@ -6,6 +6,8 @@ async def check(p):
     browser,page,errors=await fresh(p,dict(FIGHTER,name='Val'))
     try:
         page.set_default_timeout(80000)
+        # Freeze travel after receipt application so a slow renderer cannot advance the next slot.
+        await page.add_init_script("""window.addEventListener("gcc-encounter-applied",()=>{window.scheduleTick=()=>{};});""")
         await page.evaluate("""()=>{
           localStorage.setItem('gcc-local-pilot','1');
           window.shell=document.getElementById('travel-dock');

@@ -85,8 +85,9 @@ window.GHCamp=(()=>{
     if(changes.length){
       if(changes.some(r=>r.who!=='pc'))localStorage.setItem(group.rk,JSON.stringify(group.ret));
       if(changes.some(r=>r.who==='pc'))GCC.save(group.key,group.list);
-      window.GCCSidebar?.campUpdate(changes);
-      GHBadge();
+      // UI notifications must never interrupt a completed camp checkpoint.
+      try{window.GCCSidebar?.campUpdate?.(changes)}catch(e){console.warn('Camp sidebar refresh',e)}
+      try{window.GHBadge?.()}catch(e){console.warn('Camp badge refresh',e)}
     }
     record('Camp · '+rows.map(r=>r.name+' slept '+spanText(r.sleep)+(r.ready?(r.study?' · spells restored ('+r.study+' min)':''):' · insufficient rest or study')).join(' / '),j);
   }
