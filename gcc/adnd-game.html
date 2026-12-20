@@ -555,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198602" data-host="scene"></script>
+<script src="adnd-session.js?v=198603" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -6214,7 +6214,13 @@ function gearSetup(c){
   // Imported typed bags may have only a name and a magic flag. Keep custom
   // capacities, IDs, contents, location and value intact.
   for(const r of c.items){
-    if(!r.magic||r.treasure||r.cap!=null||r.fixW!=null||(+r.qty||1)!==1)continue;
+    if(!r.magic||r.treasure||r.containerEdited||(+r.qty||1)!==1)continue;
+    if(/^box of holding$/i.test(String(r.name||'').trim())){
+      if(!(r.cap>0)){r.cap=3000;ch=true;}
+      if(r.fixW==null||r.fixW===''){r.fixW=r.weight==null||r.weight===''?3:Math.max(0,+r.weight/10||0);ch=true;}
+      continue;
+    }
+    if(r.cap!=null||r.fixW!=null)continue;
     const match=/^bag of holding\s+(?:\(type\s+(IV|III|II|I)\)|(?:type\s+)?(IV|III|II|I))$/i.exec(String(r.name||'').trim());
     if(!match)continue;
     const bag=BAGS[['I','II','III','IV'].indexOf((match[1]||match[2]).toUpperCase())];
@@ -8124,10 +8130,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=198100"></script>
-<script src="adnd-charwin.js?v=198602"></script>
+<script src="adnd-charwin.js?v=198603"></script>
 <script src="adnd-items.js?v=198200"></script>
 <script src="adnd-traps.js?v=198500"></script>
-<script src="adnd-sheet-runtime.js?v=198602"></script>
+<script src="adnd-sheet-runtime.js?v=198603"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=190800"></script>

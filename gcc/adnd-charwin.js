@@ -1809,26 +1809,26 @@ function itemWin(r){
   const c=CUR,gm=isGM()&&!CB,hid=!!r.unid&&!isGM(),d=gDef(r),known=!!(d||isWeaponRow(r)),cont=isCont(r),catCont=!!(d&&(d.capLb||d.accepts)),mg=isMagicCont(r),aw=awayOf(c,r),par=r.in?rowById(c,r.in):null,st=r._new?['c','Carried','']:gState(c,r);
   const dis=gm?'':' disabled',F=(id,label,val,w,g,extra)=>'<label class="gr-f" style="width:'+w+'px">'+'<span>'+label+(g?GM_TAG:'')+'</span><input id="'+id+'" value="'+ESC(val==null?'':String(val))+'"'+(g&&!gm?' disabled':'')+(extra||'')+'></label>';
   const where=aw?'Left at the '+ESC(aw.name):par?'In the '+ESC(gName(par)):st[1]+(st[2]?' · '+ESC(st[2]):'');
-  const body='<div style="display:flex;flex-direction:column;gap:14px">'+
-    '<div style="display:flex;flex-wrap:wrap;gap:12px">'+F('iw-name','Name',hid?gShown(r):r.label||r.name,250,false,hid?' disabled':'')+F('iw-qty','Quantity',+r.qty||1,80,true,' type="number" min="1" step="1"')+F('iw-val','Value, gp',r.value!=null?r.value:'',110,true,' type="number" min="0"')+'</div>'+
-    (known&&gm?'<div style="font-size:13px;color:var(--tx3);margin-top:-8px">The rules know this as '+ESC(r.name)+'; the name above is only what it is called.</div>':'')+
-    '<label class="gr-f"><span>Notes</span><textarea id="iw-memo" rows="2">'+ESC(r.memo||'')+'</textarea></label>'+
-    (gm?'<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;font-size:15px">'+
+  const body='<style>.iw-compact .gr-f{min-width:0;max-width:100%}.iw-compact .gr-f input,.iw-compact .gr-f textarea,.iw-compact .gr-f select{font-size:14px;padding:4px 7px;min-height:29px;width:100%;box-sizing:border-box}.iw-compact .gr-f textarea{height:36px;resize:vertical}.iw-compact .gr-gm{display:none}.win-f:has(#iw-save){flex-wrap:wrap;padding:8px}.win-f:has(#iw-save) button{padding:6px 9px;font-size:14px}</style><div class="iw-compact" style="display:flex;flex-direction:column;gap:8px">'+
+    '<div style="display:flex;flex-wrap:wrap;gap:8px">'+F('iw-name','Name',hid?gShown(r):r.label||r.name,210,false,hid?' disabled':'')+F('iw-qty','Quantity',+r.qty||1,80,true,' type="number" min="1" step="1"')+F('iw-val','Value, gp',r.value!=null?r.value:'',110,true,' type="number" min="0"')+'</div>'+
+    (known&&gm?'<div style="font-size:13px;color:var(--tx3);margin-top:-3px">The rules know this as '+ESC(r.name)+'; the name above is only what it is called.</div>':'')+
+    '<label class="gr-f"><span>Notes</span><textarea id="iw-memo" rows="1">'+ESC(r.memo||'')+'</textarea></label>'+
+    (gm?'<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:15px">'+
       '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-magic"'+(r.magic?' checked':'')+'>Magic'+GM_TAG+'</label>'+
       '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-known"'+(r.unid?'':' checked')+'>Identified'+GM_TAG+'</label>'+
-      F('iw-unid','Shown to the player as, until identified',r.unidName||'',280,true)+'</div>':
+      F('iw-unid','Unidentified name',r.unidName||'',200,true)+'</div>':
       '<div style="font-size:15px;color:var(--tx2)">'+(r.unid?'Not yet identified.':r.magic?'A magic item.':'Not magic.')+'</div>')+
-    '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Container</div>'+
-    '<label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" class="gr-t" id="iw-cont"'+(cont?' checked':'')+(gm&&!catCont?'':' disabled')+'>This item holds other things'+GM_TAG+'</label>'+
-    '<div style="display:flex;flex-wrap:wrap;gap:12px">'+(d?.capQty?F('iw-ammo',d.accepts.includes('arrow')?'Arrow capacity':'Bolt capacity',cDef(r).capQty,150,true,' type="number" min="1" step="1"'):'')+F('iw-cap','Holds up to, lb',cont?capOf(r)||'':'',120,true,' type="number" min="0"')+F('iw-fix','Weighs however full, lb',r.fixW!=null?r.fixW:'',150,true,' type="number" min="0"')+F('iw-wt',cont?'Empty weight, lb':'Weight each, lb',(parseFloat(r.weight)||0)/10,110,true,' type="number" min="0" step="0.1"')+'</div>'+
-    '<div style="font-size:13px;color:var(--tx2);line-height:1.4">A container with “weighs however full” set is magical: what is inside adds nothing to the load. Leave it blank for an ordinary sack or pack, whose contents weigh what they weigh. Sacks and packs may go inside a magic container with their contents.</div>'+
-    '<label class="gr-f"><span>Fill in from a standard item'+GM_TAG+'</span><select id="iw-std"'+dis+'><option value="">Custom</option>'+BAGS.map((b,i)=>'<option value="'+i+'">'+b[0]+' · weighs '+b[1]+' lb · holds '+b[2].toLocaleString()+' lb · '+b[3].toLocaleString()+' gp</option>').join('')+'</select></label>'+
-    '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Where it is and its state</div>'+
+    '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Container settings'+(gm?GM_TAG:'')+'</div>'+
+    '<label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" class="gr-t" id="iw-cont"'+(cont?' checked':'')+(gm&&!catCont?'':' disabled')+'>Container'+GM_TAG+'</label>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:8px">'+(d?.capQty?F('iw-ammo',d.accepts.includes('arrow')?'Arrow capacity':'Bolt capacity',cDef(r).capQty,150,true,' type="number" min="1" step="1"'):'')+F('iw-cap','Capacity, lb',cont?capOf(r)||'':'',120,true,' type="number" min="0"')+F('iw-fix','Fixed weight, lb',r.fixW!=null?r.fixW:'',150,true,' type="number" min="0"')+F('iw-wt',cont?'Empty weight, lb':'Weight each, lb',(parseFloat(r.weight)||0)/10,110,true,' type="number" min="0" step="0.1"')+'</div>'+
+    '<div style="font-size:13px;color:var(--tx2);line-height:1.4">Fixed weight includes all contents. Leave blank for ordinary containers.</div>'+
+    '<label class="gr-f"><span>Container preset'+GM_TAG+'</span><select id="iw-std"'+dis+'><option value="">Custom</option>'+BAGS.map((b,i)=>'<option value="'+i+'">'+b[0]+' · weighs '+b[1]+' lb · holds '+b[2].toLocaleString()+' lb · '+b[3].toLocaleString()+' gp</option>').join('')+'</select></label>'+
+    '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Location</div>'+
     '<div class="kv"><span>Carried</span><b>'+where+'</b>'+(cont&&capOf(r)?'<span>Holding now</span><b>'+lbText(heldW(c,r._id)+((coinPlan(c)[r._id]||{}).coins||0)+((coinPlan(c)[r._id]||{}).tr||0),'0')+' of '+capOf(r)+' lb</b>':'')+
       (window.itemNote&&itemNote(r)?'<span>State</span><b>'+ESC(itemNote(r))+'</b>':'')+'</div></div>';
   const foot='<div class="win-f" style="gap:8px">'+(gm&&!r._new?'<button class="btn" id="iw-dup" style="border-color:#7a5a9a">Duplicate'+GM_TAG+'</button><button class="btn" id="iw-del" style="border-color:#7a5a9a;color:var(--foe)">Delete'+GM_TAG+'</button>':'')+
     '<button class="btn" id="iw-cancel" style="margin-left:auto">Cancel</button><button class="buy" id="iw-save">Save</button></div>';
-  winShell(r._new?'New item':gShown(r),(r.no?'item no. '+r.no+' · ':'')+(mg&&!hid?'Magic container':cont?'Container':r.magic&&!hid?'Magic item':'Item'),body,foot,'',600);
+  winShell(r._new?'New item':gShown(r),(r.no?'item no. '+r.no+' · ':'')+(mg&&!hid?'Magic container':cont?'Container':r.magic&&!hid?'Magic item':'Item'),body,foot,'',508);
   const v=id=>$(id),num=id=>{const x=parseFloat(v(id).value);return isFinite(x)&&x>=0?x:null;},back=()=>charWin('inv');
   v('iw-cancel').onclick=back;
   if(d?.capQty&&!capOf(r)){
@@ -1836,8 +1836,29 @@ function itemWin(r){
     v('iw-std').closest('label').previousElementSibling.hidden=true;
     for(const id of ['iw-cap','iw-fix','iw-std'])v(id).closest('label').style.display='none';
   }
+  if(gm&&!catCont){
+    const toggle=v('iw-cont');
+    for(const id of ['iw-cap','iw-fix'])v(id).oninput=()=>{
+      if(v(id).value!=='')toggle.checked=true;
+    };
+    toggle.onchange=()=>{
+      if(!toggle.checked){v('iw-cap').value='';v('iw-fix').value='';v('iw-std').value='';}
+    };
+  }
   if(gm)v('iw-std').onchange=()=>{const b=BAGS[+v('iw-std').value];if(!b||v('iw-std').value==='')return;v('iw-cont').checked=true;v('iw-cap').value=b[2];v('iw-fix').value=b[1];v('iw-wt').value=b[1];v('iw-val').value=b[3];v('iw-magic').checked=true;if(r._new||!known)v('iw-name').value=b[0];};
   v('iw-save').onclick=()=>{
+    // A transfer or sheet refresh can replace the row while the editor is open.
+    if(!r._new){
+      const current=rowById(c,r._id);
+      if(!current)return toast('This item has moved. Reopen Gear.');
+      r=current;
+    }
+    if(gm){
+      const on=v('iw-cont').checked;
+      if(on&&!catCont&&!(num('iw-cap')>0))return toast('Enter a positive container capacity.');
+      if(on&&v('iw-fix').value!==''&&num('iw-fix')==null)return toast('Fixed weight must be zero or more.');
+      if(!on&&isCont(r)&&(kids(c,r._id).length||Object.values(r.coins||{}).some(Number)))return toast('Empty the container before removing its capacity.');
+    }
     if(gm&&d?.capQty){
       const count=num('iw-ammo'),loaded=kids(c,r._id).reduce((n,k)=>n+(+k.qty||1),0);
       if(!Number.isSafeInteger(count)||count<1||count<loaded)return toast('Capacity must be a whole number of at least '+Math.max(1,loaded)+'.');
@@ -1855,7 +1876,7 @@ function itemWin(r){
       const cap=num('iw-cap'),fix=num('iw-fix'),isC=v('iw-cont').checked;
       if(isC&&cap>0&&(!catCont||cap!==cDef(r).capLb||v('iw-fix').value!==''))r.cap=cap;else delete r.cap;
       if(isC&&+r.cap>0&&v('iw-fix').value!==''&&fix!=null)r.fixW=fix;else delete r.fixW;
-      if(isC&&!catCont&&!(cap>0)){toast('A container needs a figure for how much it holds.');return;}
+      if(!catCont&&(cont||isC))r.containerEdited=true;
       if(!isC&&!catCont)kids(c,r._id).forEach(k=>{k.in=r.in||null;});
       if(r._new){delete r._new;c.items.push(r);logl('GM: added '+ESC(nm)+'.');}
     }

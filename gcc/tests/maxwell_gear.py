@@ -8,7 +8,7 @@ async def main():
   q.set_default_timeout(12000)
   try:
    await q.evaluate("""()=>{
-     CUR.items.push({_id:'maxbox',name:'Box of Holding',magic:true,weight:15,qty:1},
+     CUR.items.push({_id:'maxbox',name:'Loose keepsake box',magic:true,weight:15,qty:1},
        {_id:'maxpack',name:'Backpack',qty:1,cap:30},
        {_id:'maxrope',name:'Rope',qty:1,weight:5,in:'maxpack'});
      gearSetup(CUR);saveChar(CUR);savePos();charWin('inv');
