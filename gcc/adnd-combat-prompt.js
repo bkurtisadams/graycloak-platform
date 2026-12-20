@@ -28,6 +28,11 @@ window.CombatPrompt=(()=>{
     for(const b of $('abar').querySelectorAll('.slot[data-cact]')){
       const key=b.dataset.cact;
       b.hidden=b.disabled=!allowed.has(key);
+      if(key==='switch'&&!b.hidden){
+        const weapon=w===ME0?curWeapon():hWeapon(w);
+        b.title='Switch weapon · 4 · '+weapon.name;
+        b.innerHTML='<span class="n">4</span><b>'+ESC(weapon.name)+' ▾</b>';
+      }
       if(key==='flee')b.title=w===ME0?'Auto-retreat · foes in reach strike at +4':'Fall back toward your company';
     }
   }
@@ -39,9 +44,23 @@ window.CombatPrompt=(()=>{
     const aim=!!CB.aim;
     if(!declare||aim) document.getElementById('decl').classList.remove('on');
     actions(manual,aim);
-    const text=aim?'Choose a spell target · Esc cancels':declare?'Round '+CB.round+' · Declare actions':
-      manual?actor+' · '+(CB.inSurprise?'Surprise':('Segment '+(CB.seg||1))):status;
-    if(box.firstElementChild.textContent!==text)box.firstElementChild.textContent=text;
+    const w=manual&&!aim?actorNow():null;
+    const dc=w&&declOf(w);
+    const hint=dc?.k==='move'?'Click a square':dc?.sub==='bind'?'Click the fallen ally':
+      dc?.sub==='door'?'Click the door':dc?.k==='none'?'End your turn':
+      dc&&DK_ATK.has(dc.k)&&!CB.target?'Mark a foe':CB.inSurprise?'Surprise':'Segment '+(CB.seg||1);
+    const label=box.firstElementChild;
+    if(w){
+      label.setAttribute('role','button');label.tabIndex=0;label.title='Open character sheet';
+      label.onclick=()=>sheetFor(idOfW(w));
+      label.onkeydown=e=>{if(e.key==='Enter')label.click()};
+      label.innerHTML=ESC(actor)+'<small>'+ESC(hint)+'</small>';
+    }else{
+      label.setAttribute('role','status');label.removeAttribute('tabindex');label.title='';
+      label.onclick=label.onkeydown=null;
+      label.textContent=aim?'Choose a spell target · Esc cancels':declare?'':status;
+      $('wpick')?.classList.remove('on');$('spick')?.classList.remove('on');
+    }
     end.hidden=!manual||aim;
     end.disabled=end.hidden;
     end.firstChild.nodeValue=CB.heroicOnly&&CB.phase==='pc'?'Wait for Initiative ':'End Turn ';
