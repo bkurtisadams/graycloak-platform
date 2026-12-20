@@ -21,14 +21,14 @@ window.GCCContacts=(()=>{
       el.name='contact-'+key;
       if(choices)for(const [v,t] of Object.entries(choices))el.add(new Option(t,v));
       else{el.rows=2;el.maxLength=800}
-      el.value=data[key]??(key==='disposition'?'hostile':'');controls[key]=el;
+      el.value=data[key]??(choices?Object.keys(choices)[0]:'');controls[key]=el;
       return el;
     }
     const stance=field('disposition','Disposition',attitudes);
     field('greeting','Greeting');field('news','Reply to “Any news?”');
     field('shop','Merchant · settlements only',shops);
     field('quest','Hommlet quest contact · shares existing quests',quests);
-    const kinds={'':'None',talk:'Speak to someone',kill:'Defeat creatures'};
+    const kinds={'':'None',talk:'Speak to someone',kill:'Defeat creatures',show:'Retrieve and show · keep item',deliver:'Deliver · give up item',go:'Visit a location'};
     const recipients={wench:'Hommlet · Innkeeper',smith:'Hommlet · Smith',trader:'Hommlet · Trader',druid:'Hommlet · Druid'};
     const contacts=window.GCCCreatureScenes?.contacts()||[];
     for(const p of contacts){
@@ -43,14 +43,16 @@ window.GCCContacts=(()=>{
       const key='recipient'+suffix,old=data[key];
       const options={...recipients};
       if(old?.startsWith('npc-')&&!options[old])options[old]=(data[key+'Name']||'Previous contact')+' · away';
-      field(key,'Speak to · Hommlet or a placed contact here',options);
+      field(key,'Recipient · Hommlet or a placed contact here',options);
+      field('place'+suffix,'Visit',window.ADNDQuests.visits);
+      field('item'+suffix,'Item name · exact inventory name');
       field('creature'+suffix,'Creature name · blank for any');
-      field('number'+suffix,'Number to defeat');
+      field('number'+suffix,'Quantity');
     }
     field('gold','Gold reward');field('experience','XP reward');
     field('thanks','Completion dialogue');
     for(const [key,input] of Object.entries(controls)){
-      if(/^(title|creature|number|gold|experience)/.test(key)){input.rows=1;input.maxLength=80}
+      if(/^(title|item|creature|number|gold|experience)/.test(key)){input.rows=1;input.maxLength=80}
     }
     const note=document.createElement('small');body.append(note);
     function update(){
@@ -66,8 +68,11 @@ window.GCCContacts=(()=>{
         const selector=controls['job'+suffix];
         selector.parentElement.hidden=hide;
         hide=hide||!selector.value;
-        controls['recipient'+suffix].parentElement.hidden=hide||selector.value!=='talk';
-        for(const key of ['number','creature'])controls[key+suffix].parentElement.hidden=hide||selector.value!=='kill';
+        controls['recipient'+suffix].parentElement.hidden=hide||!['talk','deliver'].includes(selector.value);
+        controls['item'+suffix].parentElement.hidden=hide||!['show','deliver'].includes(selector.value);
+        controls['place'+suffix].parentElement.hidden=hide||selector.value!=='go';
+        controls['number'+suffix].parentElement.hidden=hide||!['kill','show','deliver'].includes(selector.value);
+        controls['creature'+suffix].parentElement.hidden=hide||selector.value!=='kill';
       }
     }
     for(const suffix of stages)controls['job'+suffix].onchange=update;
@@ -79,8 +84,11 @@ window.GCCContacts=(()=>{
         for(const suffix of stages){
           const kind='job'+suffix,key='recipient'+suffix;
           if(suffix==='3'&&!c.job2)c.job3='';
-          if(c[kind]==='kill'&&!/^[1-9]\d{0,3}$/.test(c['number'+suffix]))throw Error('Enter a count from 1 to 9999 for objective '+(suffix||1)+'.');
-          if(c[kind]==='talk'&&c[key].startsWith('npc-')){
+          if(c[kind]==='go'&&!Object.hasOwn(window.ADNDQuests.visits,c['place'+suffix]))throw Error('Choose a destination for objective '+(suffix||1)+'.');
+          if(['talk','deliver'].includes(c[kind])&&!c[key])throw Error('Select a recipient for objective '+(suffix||1)+'.');
+          if(['show','deliver'].includes(c[kind])&&!c['item'+suffix])throw Error('Enter an item name for objective '+(suffix||1)+'.');
+          if(['kill','show','deliver'].includes(c[kind])&&!/^[1-9]\d{0,3}$/.test(c['number'+suffix]))throw Error('Enter a count from 1 to 9999 for objective '+(suffix||1)+'.');
+          if(['talk','deliver'].includes(c[kind])&&c[key].startsWith('npc-')){
             const target=contacts.find(p=>'npc-'+p.contactId===c[key]);
             c[key+'Name']=target?.name||data[key+'Name']||'Placed contact';
           }

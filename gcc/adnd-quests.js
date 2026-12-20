@@ -47,6 +47,7 @@
       helper: { type: 'woodsman', who: 'a woodsman of the grove', offer: 'The druid knows a woodsman who will go with you: spear, sling and leather, and he knows the marsh.', leave: 'goes back to the woods' },
     },
   };
+  const visits={wench:'Inn of the Welcome Wench',smith:'Blacksmith',trader:"Trader’s establishment",druid:"Druid’s dwelling",moathouse:'The Moathouse',abbey:'The Old Abbey'};
   const GIVER_NAME = { wench: 'the innkeeper', smith: 'the smith', trader: 'the trader', druid: 'the druid' };
 
   const lg = c => (c.questLog && c.questLog.active && c.questLog.done) ? c.questLog : (c.questLog = { active: {}, done: {} });
@@ -59,7 +60,6 @@
   const active = c => Object.keys(lg(c).active).map(id => ({ q: QUESTS[id] || lg(c).active[id].contract, st: lg(c).active[id] })).filter(x => x.q);
   const cur = (q, st) => q.steps[st.step] || null;
   const ready = (q, st) => st.step >= q.steps.length;
-  const count = (c, name) => (c.items || []).filter(r => r && String(r.name).toLowerCase() === String(name).toLowerCase()).reduce((s, r) => s + (+r.qty || 1), 0);
 
   function groupCleared(c, scene, group) {
     let rows = null;
@@ -69,21 +69,72 @@
   }
   function stepDone(c, step, st) {
     if (step.kind === 'talk') return !!(st.talked && st.talked[step.npc]);
-    if (step.kind === 'go') return c === CUR && SC === step.scene && (placeAt(tok.x, tok.y) || {}).id === step.place;
+    if (step.kind === 'go') return c === CUR && typeof SC!=='undefined' && SC === step.scene && (!step.place || placeAt(tok.x,tok.y)?.id===step.place);
     if (step.kind === 'clear') return groupCleared(c, step.scene, step.group);
     if (step.kind === 'kill') return killed(c, step, st) >= step.n;
-    if (step.kind === 'fetch') return count(c, step.item) >= (step.n || 1);
+    if (isExchange(step)) return st.confirmed===st.step;
+    if (step.kind === 'fetch') return carried(c, {...step,kind:'show'}) >= (step.n || 1);
     return false;
   }
   function killed(c, step, st) { const k = String(step.creature || '').toLowerCase(), now = kills(c), was = st.tally || {}; let n = 0; Object.keys(now).forEach(nm => { if (!k || nm.toLowerCase() === k || nm.replace(/ #\d+$/, "").toLowerCase() === k) n += now[nm] - (was[nm] || 0); }); return n; }
-  const stepLine = (c, q, st) => { const s = cur(q, st); if (!s) return 'Return to ' + (q.contactName||GIVER_NAME[q.giver]) + '.'; return (q.contactName&&q.steps.length>1?'Step '+(st.step+1)+' of '+q.steps.length+' · ':'') + s.text + (s.kind === 'kill' ? ' (' + Math.min(s.n, killed(c, s, st)) + ' of ' + s.n + ')' : ''); };
+  const isExchange=s=>s?.kind==='show'||s?.kind==='deliver';
+  // Resolve ownership through the entire container chain, including stored packs.
+  function eligible(c,s){
+    const items=c.items||[],byId=new Map(items.filter(r=>r?._id).map(r=>[r._id,r]));
+    return items.filter(r=>{
+      if(!r||r.unid||r.treasure||String(r.name).trim().toLowerCase()!==s.item.toLowerCase())return false;
+      if(!Number.isSafeInteger(+(r.qty??1))||+(r.qty??1)<1)return false;
+      const seen=new Set();
+      for(let x=r;x;){
+        if(x.away||x._nocarry||seen.has(x))return false;
+        if(!x.in)break;
+        seen.add(x);x=byId.get(x.in);
+        if(!x)return false;
+      }
+      if(s.kind==='show')return true;
+      if(r.worn||r.st?.lit||r.coins||items.some(x=>x?.in&&x.in===r._id))return false;
+      if(typeof isWorn==='function'&&isWorn(c,r))return false;
+      const w=c.weapons?.[c.wieldIdx||0];
+      return !w || (w.itemId?w.itemId!==r._id:w.name!==r.name);
+    });
+  }
+  const carried=(c,s)=>eligible(c,s).reduce((n,r)=>n+Number(r.qty??1),0);
+  function exchange(id,index,recipient){
+    if(!window.SceneEconomy||CB||!openPlace)return false;
+    const p=openPlace;
+    if(p.contactId?!GCCContacts.valid(p):SC!=='hommlet'||placeAt(tok.x,tok.y)?.id!==p.id)return false;
+    if(recipient!==p.id&&(!p.contactId||recipient!=='npc-'+p.contactId))return false;
+    return SceneEconomy.run(()=>{
+      const st=lg(CUR).active[id],s=st?.contract?.steps[index];
+      if(!isExchange(s)||st.step!==index||s.npc!==recipient||carried(CUR,s)<s.n)return false;
+      if(s.kind==='deliver'){
+        let left=s.n;
+        for(const r of eligible(CUR,s)){
+          const qty=Number(r.qty??1),take=Math.min(qty,left);
+          if(take===qty)CUR.items.splice(CUR.items.indexOf(r),1);
+          else r.qty=qty-take;
+          left-=take;
+          if(!left)break;
+        }
+        if(left)throw Error('Inventory changed. Reopen the conversation.');
+        deriveGear(CUR);
+      }
+      st.confirmed=index;
+      tick();
+      return true;
+    });
+  }
+  const stepLine = (c, q, st) => { const s = cur(q, st); if (!s) return 'Return to ' + (q.contactName||GIVER_NAME[q.giver]) + '.'; return (q.contactName&&q.steps.length>1?'Step '+(st.step+1)+' of '+q.steps.length+' · ':'') + s.text + (isExchange(s)?' ('+carried(c,s)+' of '+s.n+' eligible)':s.kind === 'kill' ? ' (' + Math.min(s.n, killed(c, s, st)) + ' of ' + s.n + ')' : ''); };
 
   // Move every active quest on as far as the save shows; tell the player what changed.
   function tick() {
     const c = typeof CUR !== 'undefined' ? CUR : null; if (!c) return;
     let changed = false;
-    active(c).forEach(({ q, st }) => { while (!ready(q, st) && stepDone(c, cur(q, st), st)) { const s = cur(q, st); st.step++; st.talked = {}; if(st.contract && cur(q,st)?.kind==='kill')st.tally={...kills(c)}; changed = true; const t = q.title + ': ' + (s.doneText || 'done.'); logl(ESC(t)); } });
+    active(c).forEach(({ q, st }) => { while (!ready(q, st) && stepDone(c, cur(q, st), st)) { const s = cur(q, st); delete st.confirmed; st.step++; st.talked = {}; if(st.contract && cur(q,st)?.kind==='kill')st.tally={...kills(c)}; changed = true; const t = q.title + ': ' + (s.doneText || 'done.'); logl(ESC(t)); } });
     if (changed) { saveChar(c); if (typeof draw === 'function') draw(); }
+  }
+  function visit(){
+    if(typeof CUR!=='undefined'&&CUR&&Object.values(CUR.questLog?.active||{}).some(st=>st.contract?.steps?.[st.step]?.kind==='go'))tick();
   }
   function talked(placeId, actorId) {
     const c = CUR; if (!c) return;
@@ -153,11 +204,12 @@
   function business(placeId) {
     const c = typeof CUR !== 'undefined' ? CUR : null; if (!c) return { offers: [], handIns: [], talks: [] };
     const act = active(c);
-    return { offers: offers(c, placeId), handIns: act.filter(x => x.q.giver === placeId && ready(x.q, x.st)), waiting: act.filter(x => x.q.giver === placeId && !ready(x.q, x.st)),
+    const exchanges=act.filter(({q,st})=>{const s=cur(q,st);return isExchange(s)&&s.npc===placeId});
+    return { exchanges, offers: offers(c, placeId), handIns: act.filter(x => x.q.giver === placeId && ready(x.q, x.st)), waiting: act.filter(x => !exchanges.includes(x) && x.q.giver === placeId && !ready(x.q, x.st)),
       talks: act.filter(x => { const s = cur(x.q, x.st); return s && s.kind === 'talk' && s.npc === placeId; }) };
   }
-  function mark(placeId) { const b = business(placeId); return b.handIns.length || b.talks.length ? '?' : b.offers.length ? '!' : ''; }
-  const hasWork = placeId => { const b = business(placeId); return !!(b.offers.length || b.handIns.length || b.waiting.length); };
+  function mark(placeId) { const b = business(placeId); return b.exchanges?.length || b.handIns.length || b.talks.length ? '?' : b.offers.length ? '!' : ''; }
+  const hasWork = placeId => { const b = business(placeId); return !!(b.exchanges?.length || b.offers.length || b.handIns.length || b.waiting.length); };
   const rewardText = R => [R.gp ? R.gp + ' gp' : '', R.xp ? R.xp + ' experience' : '', (R.items || []).map(r => (r[2] || r[0]).toLowerCase()).join(', '), R.innNights ? R.innNights + ' nights in a private room' : '', R.heal ? 'your wounds tended' : '', R.choice && R.choice.length ? 'and your pick of: ' + R.choice.map(r => (r[2] || r[0]).toLowerCase()).join(', ') : ''].filter(Boolean).join(' · ') || 'None';
   // A placed actor owns the offer. Accepted terms travel with the character.
   function contactWork(p){
@@ -170,7 +222,14 @@
         const kind=c['job'+suffix];
         if(!kind)break;
         const npc=c['recipient'+suffix],creature=c['creature'+suffix],n=+c['number'+suffix];
-        if(kind==='talk'){
+        if(kind==='go'){
+          const target=c['place'+suffix],town=Object.hasOwn(GIVER_NAME,target);
+          steps.push({kind,scene:town?'hommlet':target,place:town?target:null,townTarget:town?target:null,text:'Visit '+visits[target]+'.'});
+        }else if(kind==='show'||kind==='deliver'){
+          const item=c['item'+suffix],show=kind==='show';
+          const who=show?p.name:GIVER_NAME[npc]?GIVER_NAME[npc]+' in Hommlet':c['recipient'+suffix+'Name'];
+          steps.push({kind,npc:show?giver:npc,item,n,text:(show?'Show ':'Deliver ')+n+' × '+item+' to '+who+(show?' (keep the item).':' (hand over permanently).')});
+        }else if(kind==='talk'){
           const label=GIVER_NAME[npc]?GIVER_NAME[npc]+' in Hommlet':c['recipient'+suffix+'Name'];
           steps.push({kind,npc,text:'Speak to '+label+'.'});
         }else steps.push({kind:'kill',creature,n,text:'Defeat '+n+' × '+(creature||'any creature')+'.'});
@@ -180,11 +239,18 @@
         thanks:c.thanks,reward:{gp:+c.gold,xp:+c.experience}};
       b.offers.push(quest);
     }
-    if(!quest&&!b.handIns.length&&!b.waiting.length)return null;
+    if(!quest&&!b.exchanges.length&&!b.handIns.length&&!b.waiting.length)return null;
     return {quest,html:'<div class="cat">Personal request</div>'+workBody(p,b)};
   }
   function workBody(p, b=business(p.id)) {
     const c = CUR; let h = '';
+    for(const {q,st} of b.exchanges||[]){
+      const s=cur(q,st),ok=carried(c,s)>=s.n;
+      h+='<div class="cat">'+ESC(q.title)+'</div><p>'+ESC(stepLine(c,q,st))+'</p>'+
+        '<button class="buy" data-exchange="'+ESC(q.id)+'" data-stage="'+st.step+'" data-to="'+ESC(s.npc)+'"'+(ok?'':' disabled')+'>'+
+        (s.kind==='show'?'Show ':'Hand over ')+s.n+' × '+ESC(s.item)+'</button>'+
+        (ok?'':'<p>Carry the identified items yourself.'+(s.kind==='deliver'?' Unequip them and empty any containers first.':'')+'</p>');
+    }
     b.handIns.forEach(({ q }) => { const R = q.reward || {};
       h += '<div class="cat">' + ESC(q.title.toUpperCase()) + ' · DONE</div><div style="margin:4px 0 8px">' + ESC(q.thanks || '') + '</div>'
         + (R.choice && R.choice.length ? R.choice.map((r, i) => '<div class="row"><span class="nm">' + ESC(r[2] || r[0]) + '</span><button class="buy" data-qh="' + ESC(q.id) + '" data-qc="' + i + '">Take this</button></div>').join('')
@@ -201,6 +267,11 @@
     return h || '<div class="empty" style="padding:8px 0">“Nothing needs doing just now.”</div>';
   }
   function bindWork(root, redraw, contract) {
+    root.querySelectorAll('[data-exchange]').forEach(el=>el.onclick=()=>{
+      if(!el.isConnected)return;
+      if(exchange(el.dataset.exchange,+el.dataset.stage,el.dataset.to)){hud();renderWield();}
+      redraw();
+    });
     root.querySelectorAll('[data-qa]').forEach(el => el.onclick = () => { accept(el.dataset.qa, !!el.dataset.qw,contract); redraw(); });
     root.querySelectorAll('[data-qhelp]').forEach(el => el.onclick = () => { askHelper(el.dataset.qhelp); redraw(); });
     root.querySelectorAll('[data-qh]').forEach(el => el.onclick = () => { if (!el.isConnected) return; handIn(el.dataset.qh, el.dataset.qc != null ? +el.dataset.qc : null); redraw(); });
@@ -213,7 +284,7 @@
     if(q.contactName&&target?.startsWith('npc-')){
       return window.GCCCreatureScenes?.contacts().some(p=>'npc-'+p.contactId===target)?target:null;
     }
-    return !step?q.giver:step.townTarget||(step.kind==='talk'?step.npc:null);
+    return !step?q.giver:step.townTarget||(step.kind==='talk'||isExchange(step)?step.npc:null);
   }
   function destinations(){
     return active(CUR).map(({q,st})=>({id:q.id,title:q.title,place:townTarget(q,st)})).filter(d=>d.place);
@@ -229,5 +300,5 @@
     if (done.length) h += '<div class="cat">DONE</div>' + done.map(id => '<div style="font-size:14px;color:var(--tx3)">' + ESC(QUESTS[id] ? QUESTS[id].title : lg(c).titles?.[id]||id) + '</div>').join('');
     return h;
   }
-  window.ADNDQuests = { contactWork, QUESTS, tick, talked, fightEnd, accept, handIn, abandon, business, mark, hasWork, workBody, bindWork, rumours, destinations, journalBody, helperFights, helperRan, active: () => active(CUR) };
+  window.ADNDQuests = { visit, visits, contactWork, QUESTS, tick, talked, fightEnd, accept, handIn, abandon, business, mark, hasWork, workBody, bindWork, rumours, destinations, journalBody, helperFights, helperRan, active: () => active(CUR) };
 })();
