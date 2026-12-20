@@ -555,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198500" data-host="scene"></script>
+<script src="adnd-session.js?v=198600" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -567,7 +567,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-save.js?v=198000"></script>
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
-<script src="adnd-dungeon-rest.js?v=196300"></script>
+<script src="adnd-dungeon-rest.js?v=198600"></script>
 <script src="adnd-road.js?v=197000"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
@@ -2119,6 +2119,7 @@ function accountDungeonWalk(squares){
   else sj(clockKey(CUR),k);
   if(party().some(m=>m.restStreak)){party().forEach(m=>m.restStreak=0);saveRet();}
   if(+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
+  return minutes;
 }
 function stopDungeonWalk(){
   if(!dungeonStep)return;
@@ -2167,10 +2168,10 @@ function walkTo(tx,ty,then,allowed=null){
     }
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);if(CB||path!==p)return;}}
     const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
-    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;
+    if(d<=sp){let elapsed=0;tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;
       if(delve){
         dungeonStep.x=nx;dungeonStep.y=ny;
-        accountDungeonWalk(1);savePos();
+        elapsed=accountDungeonWalk(1);savePos();
         if(!stairAt(tok.x,tok.y))stairHold=false;
       }else done++;
       if(SC==='hommlet'&&room!==bldgAt(tok.x,tok.y)){room=bldgAt(tok.x,tok.y);sceneTitle();}
@@ -2179,7 +2180,9 @@ function walkTo(tx,ty,then,allowed=null){
         if(drop?.drop&&!stairHold&&(drop===allowed||!ADNDTraps.known(drop))){path=[];finishWalk(done,null);return;}
       }
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
-      const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}famListen();}
+      if(delve){if(DungeonRest.explore(elapsed,'Walk'))return;}
+      else{const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}}
+      famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
     followStep(sp);draw();walking=GCCLifecycle.frame(step);
   };
@@ -2333,7 +2336,7 @@ function toggleDoor(d){
   draw();
   // Check the new sight line before the automatic walk crosses the threshold.
   if(opened&&!CB&&DungeonRest.here()){
-    const g=noticedBy();
+    const g=noticedBy()||DungeonRest.heard(30);
     if(g)startCombat(g,null,true);
   }
 }
@@ -2470,7 +2473,7 @@ function searchPanel(){
   winShell('Search','One turn · 10 minutes',
     '<div class="row"><label>Searcher <select id="search-who">'+names+'</select></label></div>'+
     '<div class="row"><label>Within 10 ft of the searcher <select id="search-area"><option value="all">All around</option><option value="N">North</option><option value="E">East</option><option value="S">South</option><option value="W">West</option></select></label></div>'+
-    '<p>Check accessible walls, floor and hiding places. Time passes and lit torches or lanterns burn.</p>',
+    '<p>Search noise carries 20 ft through open passages. Ten minutes of light burn and a patrol may arrive.</p>',
     '<div class="win-f"><button class="btn" data-close>Cancel</button><button class="buy" id="search-now">Search · 10 min</button></div>','',420);
   bindClose();
   $('search-now').onclick=()=>{
@@ -2497,7 +2500,9 @@ function doSearch(m=null,area='all'){
   if(hit){nar('Your fingers find a seam in the stonework — a hidden door!');buildSegs();}
   if(tr)nar(tr);
   if(!hit&&!tr)nar('You search the area carefully for a turn. You find nothing out of the ordinary.');
-  logl(ESC(m?m.name:actor.characterName)+' searched '+(area==='all'?'all around':area)+' · 1 turn (10 min).');const g=noticedBy();hud();draw();if(g)startCombat(g,null,true);
+  logl(ESC(m?m.name:actor.characterName)+' searched '+(area==='all'?'all around':area)+' · 1 turn (10 min).');hud();draw();
+  if(DungeonRest.here())DungeonRest.explore(10,'Search');
+  else{const g=noticedBy();if(g)startCombat(g,null,true);}
 }
 function exitLabel(){
   if(SC==='road')return window.ROAD?.P?.done?'Leave this place':'Continue the journey';
@@ -4407,7 +4412,7 @@ function nightMinutes(){
 }
 function restAllowed(){
   if(!CUR||CB||curHp()<=0)return false;
-  if(SC!=='hommlet'&&FOES.some(f=>alive(f)&&!f.surrendered&&dist(f,ME())<sq5(12))){
+  if(DungeonRest.here()?DungeonRest.heard(60):SC!=='hommlet'&&FOES.some(f=>alive(f)&&!f.surrendered&&dist(f,ME())<sq5(12))){
     toast('Not with foes this close.');return false;
   }
   return true;
@@ -4435,7 +4440,7 @@ function takeRest(mode,room){
     if(free()){CUR.innNights--;credit++;}
     else if(inn){setPurse(CUR,ADNDPurse.deductGP(purse(CUR),price()).purse);paid+=Math.round(price()*10);}
     if(night){addMinutes(CUR,minutes);if(minutes>=REST_MIN)restSpells(slept);}
-    else gain+=restDays(1);
+    else gain+=restDays(1,slept);
     if(CB)return null;
     days++;
   }
@@ -4461,12 +4466,12 @@ function healing(hp,max,streak,adj,days){
   }
   return {hp,streak};
 }
-function restDays(n){
+function restDays(n,slept=()=>true){
   if(!CUR||curHp()<=0||CB||!Number.isInteger(n)||n<1)return 0;
   const before=curHp(),cp=conProf(),ca=isWarrior()?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment;
   const r=healing(before,+CUR.hpMax||before,+CUR.restStreak||0,ca,n);
   addMinutes(CUR,n*1440);CUR.restStreak=r.streak;CUR.hpCurrent=r.hp;
-  restAllies(n);restSpells();return r.hp-before;
+  restAllies(n);restSpells(slept);return r.hp-before;
 }
 
 function endCombat(){if(!CB)return;CombatSave.clear();try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
@@ -6424,6 +6429,7 @@ function openWin(kind,focusQuest=null){
     win.querySelectorAll('[data-qx]').forEach(b=>b.onclick=()=>{Q.abandon(b.dataset.qx);openWin('quests');});return;}
   if(kind==='rest'){
     if(!restAllowed())return;
+    if(DungeonRest.here())stopDungeonWalk();
     const hp=curHp(),mx=+(c.hpMax||0),pl=placeAt(tok.x,tok.y),st=+c.restStreak||0,rec=recovering();
     const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment;
     const rows='<div class="kv"><span>Hit points</span><b>'+hp+' / '+mx+'</b><span>Days of rest so far</span><b>'+st+'</b>'+
@@ -6433,6 +6439,7 @@ function openWin(kind,focusQuest=null){
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
       (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit ('+recoverDays()+' d)</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
+    if($('rest-watch'))$('rest-watch').onchange=e=>{$('rest-shifts').hidden=!e.target.checked;};
     for(const mode of ['night','day','week','full','fit']){
       const btn=$('rest-'+mode);
       if(btn)btn.onclick=()=>{
@@ -6667,7 +6674,7 @@ function restSpells(slept=()=>true){
   if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;
   // Preview study time without spending or restoring any spell before an interruption.
   const mx=Math.max(0,...ready.map(studyMinutes));
-  if(mx&&DungeonRest.here()&&DungeonRest.check(mx,[]))return;
+  if(mx&&DungeonRest.here()&&DungeonRest.check(mx,[],'Spell study'))return;
   ready.forEach(spellsRested);
   if(mx){addMinutes(CUR,mx);logl('Memorising again the spells cast since the last rest: '+mx+' minutes (15 a spell level).');}
   saveChar(CUR);saveRet();
@@ -8121,7 +8128,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=193500"></script>
-<script src="adnd-monster-book.js?v=196300"></script>
+<script src="adnd-monster-book.js?v=198600"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>

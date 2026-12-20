@@ -31,11 +31,12 @@ window.GCCMonsterBook=(()=>{
     undo.onclick=()=>{
       try{
         if(!last||!scene()||!canGive()||CB||stamp()!==last.key)throw Error('Placement no longer available.');
-        const id=last.id,key=foesKey(CUR,SC),st=JSON.parse(localStorage.getItem(key)||'{}');
+        const id=last.id,key=foesKey(CUR,SC),st=lj(key)||{};
         if(!st._placed?.some(g=>g.id===id)||lj(metKey())?.[id]||st[id]?.some(f=>f.dead||f.fled||f.surrendered||f.hp!==f.hpMax))
           throw Error('This group has already changed.');
         st._placed=st._placed.filter(g=>g.id!==id);delete st[id];
-        localStorage.setItem(key,JSON.stringify(st));
+        if(SC==='dungeon')sj(key,st);
+        else localStorage.setItem(key,JSON.stringify(st));
         ENC.groups=ENC.groups.filter(g=>g.id!==id);FOES=FOES.filter(f=>f.gid!==id);
         undo.hidden=true;last=null;draw();tell('Placement undone.');
       }catch(err){tell(err.message)}
@@ -128,10 +129,11 @@ window.GCCMonsterBook=(()=>{
       return {x:cc(i),y:cc(j),hp,type:gid+'-'+k,stats};
     });
     const g={placed:true,bookId:id,id:gid,name:b.name,level:LV,aggro:sq5(8),leash:sq5(24),members};
-    const key=foesKey(CUR,SC),st=JSON.parse(localStorage.getItem(key)||'{}');
+    const key=foesKey(CUR,SC),st=lj(key)||{};
     (st._placed??=[]).push(g);
     st[gid]=members.map(m=>({x:m.x,y:m.y,hp:m.hp,hpMax:m.hp}));
-    localStorage.setItem(key,JSON.stringify(st));
+    if(SC==='dungeon')sj(key,st);
+    else localStorage.setItem(key,JSON.stringify(st));
     ENC.groups.push(g);
     members.forEach((m,i)=>{
       const M=ADNDMonsters.register(m.type,m.stats);
