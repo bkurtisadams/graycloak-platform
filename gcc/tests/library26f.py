@@ -1,0 +1,61 @@
+"""Offline template CRUD, grants, permissions and map persistence."""
+import asyncio
+from lib import fresh,FIGHTER,async_playwright
+async def main():
+ async with async_playwright() as p:
+  b,q,errors=await fresh(p,FIGHTER)
+  q.set_default_timeout(8000)
+  try:
+   await q.evaluate("()=>{localStorage.setItem(GM_KEY,'1');saveChar(CUR);savePos()}")
+   await q.click('[data-page=items]')
+   n=await q.evaluate('CUR.items.length')
+   await q.click('[data-create]')
+   await q.fill('#iw-name','Moonblade')
+   await q.select_option('#iw-type','weapon')
+   await q.fill('#iw-damage','2d6')
+   await q.fill('#iw-bonus','3')
+   await q.fill('#iw-folder','Treasures')
+   await q.click('#iw-save')
+   await q.wait_for_selector('[aria-label="Edit Moonblade"]')
+   assert await q.evaluate('CUR.items.length')==n
+   await q.select_option('[aria-label="Folder"]','/Treasures')
+   for _ in range(2):await q.click('[aria-label="Give Moonblade to active PC"]')
+   assert await q.evaluate("""()=>{const a=CUR.items.filter(x=>x.name==='Moonblade');
+    return a.length===2&&a[0]._id!==a[1]._id&&a[0].itemRules!==a[1].itemRules&&a[1].itemRules.combat.bonus===3}""")
+   await q.click('[aria-label="Edit Moonblade"]')
+   await q.fill('#iw-bonus','4')
+   await q.click('#iw-save')
+   await q.wait_for_selector('#iw-save',state='detached')
+   assert await q.evaluate("CUR.items.filter(x=>x.name==='Moonblade').every(x=>x.itemRules.combat.bonus===3)")
+   await q.click('[aria-label="Duplicate Moonblade"]')
+   await q.fill('#iw-name','Sunblade')
+   await q.click('#iw-save')
+   await q.wait_for_selector('[aria-label="Edit Sunblade"]')
+   q.once('dialog',lambda d:asyncio.create_task(d.accept()))
+   await q.click('[aria-label="Delete Moonblade"]')
+   await q.wait_for_selector('[aria-label="Edit Moonblade"]',state='detached')
+   await q.click('[data-library]')
+   await q.fill('[aria-label="Search compendium"]','long sword')
+   await q.locator('[title="Copy to My items"]').first.click()
+   await q.fill('#iw-name','Stormbringer')
+   await q.click('#iw-save')
+   await q.wait_for_selector('[aria-label="Edit Stormbringer"]')
+   await q.evaluate("()=>ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')")
+   await q.goto('http://game.local/greyhawk-map.html?pc=add_test_f',wait_until='domcontentloaded')
+   q.set_default_timeout(22000)
+   await q.click('[data-page=items]')
+   await q.click('[data-library]')
+   await q.click('[aria-label="Edit Sunblade"]')
+   assert await q.input_value('#iw-bonus')=='4'
+   await q.click('#iw-cancel')
+   await q.click('[aria-label="Give Stormbringer to active PC"]')
+   assert 'Gave' in await q.inner_text('.book-tools small')
+   await q.evaluate("localStorage.removeItem('gcc-adnd-gm')")
+   await q.fill('[aria-label="Search compendium"]','Sunblade')
+   assert not await q.is_visible('[data-create]') and not await q.locator('.book-row button').count()
+   assert not errors,errors
+   print('PASS template CRUD, independent grants, catalogue copy, map persistence, permissions')
+  finally:
+   print(errors)
+   await b.close()
+asyncio.run(main())

@@ -5229,7 +5229,7 @@ function gearInfo(c, r) {
   document.body.append(d2);
   d2.showModal();
 }
-function itemWin(r) {
+function itemWin(r, library = null) {
   const c = CUR, gm = isGM() && !CB, hid = !!r.unid && !isGM(), d2 = gDef(r), known = !!(d2 || isWeaponRow(r)), cont = isCont(r), catCont = !!(d2 && (d2.capLb || d2.accepts)), mg = isMagicCont(r), aw = awayOf(c, r), par = r.in ? rowById(c, r.in) : null, st = r._new ? ["c", "Carried", ""] : gState(c, r);
   const F = (id, label, val, w, g, extra) => '<label class="gr-f" style="width:' + w + 'px"><span>' + label + (g ? GM_TAG : "") + '</span><input id="' + id + '" value="' + ESC(val == null ? "" : String(val)) + '"' + (g && !gm ? " disabled" : "") + (extra || "") + "></label>";
   const where = aw ? "Left at the " + ESC(aw.name) : par ? "In the " + ESC(par.unid && !isGM() ? par.unidName || "unidentified container" : gName(par)) : st[1] + (st[2] ? " \xB7 " + ESC(st[2]) : "");
@@ -5290,14 +5290,19 @@ function itemWin(r) {
       <label class="gr-f" style="grid-column:1/-1">Container preset<select id="iw-std"><option value="">Custom</option>${BAGS.map((b, i) => '<option value="' + i + '">' + ESC(b[0]) + " \xB7 " + b[2].toLocaleString() + " lb capacity</option>").join("")}</select></label>
     </div>` : ""}
     <label class="gr-f"><span>Notes</span><textarea id="iw-memo" rows="1">${ESC(r.memo || "")}</textarea></label>
-    <small>${where}${cont && capOf(r) && !hid ? " \xB7 " + lbText(heldW(c, r._id) + bagCount(r), "0") + " / " + capOf(r) + " lb" : ""}${!hid && itemNote && itemNote(r) ? " \xB7 " + ESC(itemNote(r)) : ""}</small>
+    ${library ? '<label class="gr-f">Folder<input id="iw-folder" maxlength="64" placeholder="Unfiled" list="iw-folders"></label><datalist id="iw-folders"></datalist><small id="iw-status" role="status"></small>' : "<small>" + where + `${cont && capOf(r) && !hid ? " \xB7 " + lbText(heldW(c, r._id) + bagCount(r), "0") + " / " + capOf(r) + " lb" : ""}${!hid && itemNote && itemNote(r) ? " \xB7 " + ESC(itemNote(r)) : ""}</small>`}
   </div>`;
-  const foot = '<div class="win-f" style="gap:8px">' + (gm && !r._new ? '<button class="btn" id="iw-dup" style="border-color:#7a5a9a">Duplicate' + GM_TAG + '</button><button class="btn" id="iw-del" style="border-color:#7a5a9a;color:var(--foe)">Delete' + GM_TAG + "</button>" : "") + '<button class="btn" id="iw-cancel" style="margin-left:auto">Cancel</button><button class="buy" id="iw-save">Save</button></div>';
-  winShell(r._new ? "New item" : title, (r.no ? "item no. " + r.no + " \xB7 " : "") + (mg && !hid ? "Magic container" : cont ? "Container" : r.magic && !hid ? "Magic item" : "Item"), body, foot, "", 508);
+  const foot = '<div class="win-f" style="gap:8px">' + (gm && !library && !r._new ? '<button class="btn" id="iw-dup" style="border-color:#7a5a9a">Duplicate' + GM_TAG + '</button><button class="btn" id="iw-del" style="border-color:#7a5a9a;color:var(--foe)">Delete' + GM_TAG + "</button>" : "") + '<button class="btn" id="iw-cancel" style="margin-left:auto">Cancel</button><button class="buy" id="iw-save">Save</button></div>';
+  winShell(library ? library.title : r._new ? "New item" : title, (r.no ? "item no. " + r.no + " \xB7 " : "") + (mg && !hid ? "Magic container" : cont ? "Container" : r.magic && !hid ? "Magic item" : "Item"), body, foot, "", 508);
   const v = (id) => $(id), num = (id) => {
     const x = parseFloat(v(id).value);
     return isFinite(x) && x >= 0 ? x : null;
-  }, back = () => charWin("inv");
+  }, back = () => library ? library.close() : charWin("inv");
+  if (library) {
+    v("iw-folder").value = library.folder;
+    for (const name of library.folders) v("iw-folders").append(new Option(name, name));
+    v("iw-save").textContent = "Save template";
+  }
   const saveRules = gm ? window.ADNDItemRules.editor(v("iw-name").closest(".iw-compact"), r, v("iw-cont")) : null;
   v("iw-cancel").onclick = back;
   if (gm && countOnly) {
@@ -5426,6 +5431,15 @@ function itemWin(r) {
       if (!isC && !catCont) kids(c, r._id).forEach((k) => {
         k.in = r.in || null;
       });
+      if (library) {
+        const button = v("iw-save");
+        button.disabled = true;
+        library.save(r, v("iw-folder").value.trim()).then(back).catch((e) => {
+          button.disabled = false;
+          toast(e.message || "Could not save this template.");
+        });
+        return;
+      }
       if (r._new) {
         delete r._new;
         c.items.push(r);
@@ -5857,6 +5871,11 @@ function castFrom() {
   toast("Use the active character in the scene to cast.");
 }
 var api = {
+  template(row, options) {
+    CUR = { items: [row], weapons: [] };
+    RET = { members: [], mounts: [] };
+    itemWin(row, options);
+},
   BAGS,
   canGive: () => isGM() && (!ADNDWhere.camp() || campGm()),
   spellsRested,

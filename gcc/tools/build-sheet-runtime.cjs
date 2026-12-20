@@ -31,7 +31,10 @@ function toast(t){host.toast(t)} function logl(t){host.log(t)} function closeWin
 function canCastOoc(){return 'Cast from the active scene sheet.'}
 function declWin(){} function renderTarget(){} function startCombat(){} function castDeclared(){castFrom()}
 function castFrom(){toast('Use the active character in the scene to cast.')}
-const api={BAGS,canGive:()=>isGM()&&(!ADNDWhere.camp()||campGm()),spellsRested,REST_MIN,roster,lj,sj,ESC,clsLine,retKey,isEmptyLoot,
+const api={template(row,options){
+   CUR={items:[row],weapons:[]};RET={members:[],mounts:[]};
+   itemWin(row,options);
+ },BAGS,canGive:()=>isGM()&&(!ADNDWhere.camp()||campGm()),spellsRested,REST_MIN,roster,lj,sj,ESC,clsLine,retKey,isEmptyLoot,
  transfer(c,ret){
    CUR=c;RET=ret;SC='travel';LV=null;RULES=window.GraycloakOSRIC3||RULES;
    return transferContext();
