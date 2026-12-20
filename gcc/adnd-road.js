@@ -284,6 +284,12 @@
       ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + c._id));
       if(!store(P))throw Error('Could not save the encounter start.');
     }
+    // Save before presenting choices. Reopening a pending encounter must not
+    // reroll its intentions or disturb the seeded battlefield generator.
+    if (!P.done && !P.reaction) {
+      P.reaction = disposition(P, M);
+      if (!store(P)) throw Error('Could not save encounter reaction.');
+    }
     const grpPos = placeGroup(map, P.number, P.dist.squares, r);
     if (P.lair) { const dx = grpPos.at[0] - map.start.x, dy = grpPos.at[1] - map.start.y, L = Math.hypot(dx, dy) || 1;
       P.lairAt = [Math.min(COLS - 4, Math.max(4, grpPos.at[0] + dx / L * 9)), Math.min(ROWS - 4, Math.max(4, grpPos.at[1] + dy / L * 9))]; }
@@ -334,7 +340,25 @@
     if (i >= 5) { const c = them < us ? 20 : them <= us * 1.5 ? 40 : them >= us * 3 ? 100 : 80; return { chance: c, why: 'low intelligence; ' + (c === 20 ? 'you outnumber them' : c === 40 ? 'about even numbers' : c === 100 ? 'they far outnumber you' : 'they outnumber you') }; }
     return { chance: 80, why: 'they are hungry beasts (semi-intelligent or less)' };
   }
-  const canParley = () => intScore(window.ROAD.M.int) >= 5;
+  // Same percentile bands as parley (PG 1.6.2.8a). The behaviour and
+  // circumstance adjustments below are campaign rulings.
+  function band(score) {
+    return score<=5?'Very hostile':score<=25?'Hostile':score<=45?'Unfavourable':
+      score<=55?'Neutral':score<=75?'Favourable':score<=95?'Friendly':'Very friendly';
+  }
+  function disposition(P,M) {
+    const name=[P.osricId,P.monster,M.name].join(' ');
+    const fixed=M.mindless||M.construct||/\b(skeletons?|zombies?)\b/i.test(name);
+    const civilian=!fixed&&/\b(pilgrims?|merchants?|drovers?|caravans?)\b/i.test(name);
+    const raider=/\b(bandits?|brigands?|pirates?|buccaneers?)\b/i.test(name);
+    const mod=civilian?25:raider||M.undead?-25:P.lair?-15:0;
+    const roll=fixed?null:d(100);
+    const score=fixed?1:Math.min(100,Math.max(civilian?46:1,roll+mod));
+    return {roll,mod,score,label:band(score),civilian,hostile:score<=25,
+      peaceful:score>=46,talk:!fixed&&(civilian||intScore(M.int)>=5),
+      reason:fixed?'implacable':civilian?'peaceful travellers':raider?'raiders':M.undead?'undead':P.lair?'defending lair':''};
+  }
+  const canParley = () => window.ROAD.P.reaction.talk;
   const fmt = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + '%';
 
   function card(html) {
@@ -347,29 +371,38 @@
   function meet() {
     const { P, M, map } = window.ROAD, n = FOES.filter(fighting).length, who = n + ' ' + plural(M.name, n);
     const yd = P.dist.yd, lt = light();
-    if(P.watch!==undefined)nar(P.watch?ESC(P.watch)+' is on watch when the camp is disturbed.':'The camp is unguarded.');
+    if(P.watch!==undefined)nar(P.watch?P.watch+' is on watch when the camp is disturbed.':'The camp is unguarded.');
     const headTxt = (map.roadY ? 'Encounter on the road' : 'Encounter in the wilds');
     const sub = cap(map.T.label) + ' · ' + partOfDay(getClock(CUR).min) + ' · ' + lt[0];
-    if (P.sur.pc && !P.sur.foe) {
+    const reaction=P.reaction, surprised=P.sur.pc&&!P.sur.foe;
+    const unseen=P.sur.foe&&!P.sur.pc;
+    if (!unseen) sys('Reaction: '+(reaction.roll?'d100 <b>'+reaction.roll+'</b>'+
+      (reaction.mod?' '+fmt(reaction.mod)+' '+reaction.reason:'')+
+      (reaction.civilian?' (minimum neutral)':''):'implacable')+' — '+reaction.label+'.');
+    if (surprised && reaction.hostile) {
       sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. You are surprised for ' + P.sur.pcBase + ' segment' + (P.sur.pcBase > 1 ? 's' : '') + '.');
       nar((P.inCamp ? 'Your camp is surprised! ' : 'Ambush! ') + cap(who) + ' burst out at you, about ' + yd + ' yards off.');
       card(''); fight(); return;
     }
-    const unseen = P.sur.foe && !P.sur.pc;
+    const peaceful=!unseen&&reaction.peaceful;
+    const attitude=unseen?'Unaware':reaction.label;
+    const behaviour=unseen?'':peaceful?(reaction.talk&&reaction.score>55?' They offer a greeting.':' They leave room for you to pass.'):
+      reaction.hostile?' They threaten you.':' They watch you warily.';
+    if(!reaction.hostile) ENC.groups[0].intro='You engage the '+plural(M.name,n)+'.';
     const ev = evadeChance(), pc = pursueChance();
     const lede = (P.inCamp ? 'Something comes on your camp. ' : '') + (unseen ? cap(who) + ', about ' + yd + ' yards off. They have not noticed you.' : cap(who) + (P.inCamp ? '' : ' ahead') + ', about ' + yd + ' yards off. They have seen you.');
-    nar(lede);
-    sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. ' + (unseen ? 'They are surprised for ' + P.sur.foe + ' segment' + (P.sur.foe > 1 ? 's' : '') + '.' : P.sur.foe && P.sur.pc ? 'Both sides are surprised.' : 'Neither side is surprised.') +
+    nar(lede+behaviour);
+    sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. ' + (unseen ? 'They are surprised for ' + P.sur.foe + ' segment' + (P.sur.foe > 1 ? 's' : '') + '.' : P.sur.foe && P.sur.pc ? 'Both sides are surprised.' : surprised?'They notice you first.':'Neither side is surprised.') +
       ' Number from ' + ESC(P.numberFrom || 'the table') + '.' + ' Distance ' + (P.dist.close ? '1d3' : '1d4+4') + ' → ' + P.dist.roll + ' × 10 yd.' + (P.lair ? ' They are at their lair.' : M.lairChance ? ' They are away from their lair.' : ''));
     if (M.source === 'mm') sys(ESC(M.book) + ': fought with Monster Manual figures; it carries no OSRIC loot.');
-    const flee = unseen ? '<button type="button" class="rc-b" data-rc="slip">Slip away<small>unseen — you get away</small></button>'
+    const flee = peaceful ? '<button type="button" class="rc-b rc-gold" data-rc="pass">Pass peacefully<small>no pursuit</small></button>' : unseen ? '<button type="button" class="rc-b" data-rc="slip">Slip away<small>unseen — you get away</small></button>'
       : '<button type="button" class="rc-b" data-rc="flee">Flee<small>' + Math.max(0, Math.min(100, ev.chance)) + '% to get away if they chase</small></button>';
     const par = canParley() ? '<button type="button" class="rc-b" data-rc="parley" title="OSRIC PG Table 1.6.2.8a: d100 + your Charisma reaction modifier">Parley<small>reaction ' + fmt(chaReaction()) + ' for Charisma</small></button>'
-      : '<button type="button" class="rc-b" disabled title="Too unintelligent to talk to">Parley<small>they cannot talk</small></button>';
+      : '<button type="button" class="rc-b" disabled title="No opportunity for parley">Parley<small>they cannot talk</small></button>';
     card('<div class="rc-h"><span class="sc">' + headTxt.toUpperCase() + '</span><span>' + ESC(sub) + '</span></div>' +
-      '<div class="rc-t">' + ESC(lede) + '</div>' +
-      '<div class="rc-row"><button type="button" class="rc-b rc-gold" data-rc="fight">Fight<small>' + (unseen ? 'strike while they are unaware' : 'stand and fight here') + '</small></button>' + par + flee + '</div>' +
-      (unseen ? '' : '<div class="rc-n">Flee · will they chase? ' + pc.chance + '% (' + ESC(pc.why) + ') · DMG evasion: ' + ev.parts.map(p => p[0] === 'base' ? 'base 80%' : ESC(p[0]) + ' ' + fmt(p[1])).join(' · ') + '</div>'));
+      '<div class="rc-t">' + '<b>'+attitude+'</b> · '+ESC(lede+behaviour) + '</div>' +
+      '<div class="rc-row"><button type="button" class="rc-b' + (peaceful?'':' rc-gold') + '" data-rc="fight">Fight<small>' + (unseen ? 'strike while they are unaware' : peaceful?'initiate hostilities':'stand and fight here') + '</small></button>' + par + flee + '</div>' +
+      (unseen||peaceful ? '' : '<div class="rc-n">Flee · will they chase? ' + pc.chance + '% (' + ESC(pc.why) + ') · DMG evasion: ' + ev.parts.map(p => p[0] === 'base' ? 'base 80%' : ESC(p[0]) + ' ' + fmt(p[1])).join(' · ') + '</div>'));
     $('road-card').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => choose(b.dataset.rc));
   }
   function fight(close) {
@@ -382,7 +415,15 @@
   }
   function choose(what) {
     const { P, M } = window.ROAD;
-    if (what === 'fight') { fight(); return; }
+    if (what === 'pass' && P.reaction.peaceful) {
+      nar('You give the '+plural(M.name,2)+' room and part in peace.');
+      finish('parleyed');return;
+    }
+    if (what === 'fight') {
+      // A group that waited to talk already spent its surprise opportunity.
+      if (!P.reaction.hostile && P.sur.pc && !P.sur.foe) P.sur={...P.sur,pc:0,pcBase:0};
+      fight(); return;
+    }
     if (what === 'parley') { parley(); return; }
     if (what === 'slip') { nar('You keep low and slip away before the ' + plural(M.name, 2) + ' notice you.'); finish('evaded'); return; }
     if (what !== 'flee') return;
@@ -408,11 +449,15 @@
   function chaReaction() { const c = Math.max(3, Math.min(19, parseInt(CUR.cha, 10) || 10)); return CHA_REACTION[c]; }
   function parley() {
     const { M } = window.ROAD, n = FOES.filter(fighting).length, us = 1 + party().filter(m => aHp(m) > 0).length;
-    const roll = d(100), mod = chaReaction(), r = Math.max(1, Math.min(100, roll + mod));
-    const win = n >= us * 3, lose = us >= n * 3, them = 'the ' + plural(M.name, n);
-    const row = r <= 5 ? ['Very hostile', 'fight'] : r <= 25 ? ['Hostile', lose ? 'go' : 'fight'] : r <= 45 ? ['Unfavourable', 'fight']
-      : r <= 55 ? ['Neutral', win ? 'fight' : 'pass'] : r <= 75 ? ['Favourable', 'pass'] : r <= 95 ? ['Friendly', 'pass'] : ['Very friendly', 'pass'];
-    sys('Parley: d100 <b>' + roll + '</b>' + (mod ? ' ' + fmt(mod).replace('%', '') + ' Charisma' : '') + ' = <b>' + r + '</b> — ' + row[0] + '.');
+    // Speaking applies Charisma once to the existing roll. Talking to a
+    // peaceful traveller cannot turn numerical superiority into an ambush.
+    const reaction=window.ROAD.P.reaction;
+    if(!reaction.talk)return;
+    const mod=chaReaction(), r=Math.max(reaction.peaceful?46:1,Math.min(100,reaction.roll+reaction.mod+mod));
+    const win=!reaction.peaceful&&n>=us*3, lose=us>=n*3, them='the '+plural(M.name,n);
+    const row=[band(r),r>55?'pass':r>45?(win?'fight':'pass'):r>5&&r<=25&&lose?'go':'fight'];
+    sys('Parley: d100 <b>'+reaction.roll+'</b> (original roll) '+fmt(reaction.mod)+' circumstances '+fmt(mod)+' Charisma'+
+      (reaction.peaceful?' (minimum neutral)':'')+' = <b>'+r+'</b> — '+row[0]+'.');
     card('');
     const say = {
       'Very hostile': cap(them) + ' answer with a war-cry and charge.',
@@ -424,7 +469,7 @@
       'Very friendly': cap(them) + ' welcome you, share what they know of the way ahead, and wish you well.',
     }[row[0]];
     nar(say);
-    if (row[1] === 'fight') { window.ROAD.P.sur = { pc: 0, foe: 0, rp: 0, rf: 0, pcBase: 0 }; fight(); return; }
+    if (row[1] === 'fight') { ENC.groups[0].intro='Talks have broken down.'; window.ROAD.P.sur = { pc: 0, foe: 0, rp: 0, rf: 0, pcBase: 0 }; fight(); return; }
     finish(row[1] === 'go' ? 'evaded' : 'parleyed');
   }
   function caught(hours) {
@@ -463,7 +508,7 @@
     if(leaving)return;
     const P=window.ROAD?.P||load();
     if (CB) { toast('Not in the middle of a fight.'); return; }
-    if (P && !P.done && FOES.some(fighting)) { toast('Fight, flee or slip away first.'); return; }
+    if (P && !P.done && FOES.some(fighting)) { toast('Choose how to handle the encounter first.'); return; }
     if (!outcome && !after && P && P.done) { leaveCard(P.done); return; }
     const out = outcome || (P && P.done) || 'won';
     const spent = P ? Math.max(0, Math.round(+P.spent || 0)) : 0;
