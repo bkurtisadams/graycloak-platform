@@ -1816,6 +1816,27 @@ function gearInfo(c,r){
     if(x.move)row('Base movement',x.move+' ft');
     if(x.bonus!=null)row('Combat magic','+'+x.bonus);
     if(x.abilities?.length)window.ADNDItemRules.inspectPower(c,r,magicOf(r.name),nowAbs(),row);
+    if(r.itemRules?.combat?.abilities?.some(a=>a?.word)){
+      const rules=window.ADNDItemRules,unchanged=sheetRevision(c),before=JSON.stringify(c);
+      rules.commandControls(c,r,add,levelGM(c),henchLocked(),(a,action)=>{
+        if(henchLocked()||!unchanged()||JSON.stringify(c)!==before||(!isGM()&&r.unid))
+          throw Error('The sheet changed. Reopen the item.');
+        const patch=rules.commandChange(c,r,a,action,levelGM(c));
+        if(c===CUR){
+          const previous={knownCommands:c.knownCommands,activeCommands:c.activeCommands};
+          try{
+            Object.assign(c,patch);saveChar(c);
+            const saved=allChars().find(x=>String(x._id)===String(c._id));
+            if(Object.keys(patch).some(k=>JSON.stringify(saved?.[k])!==JSON.stringify(patch[k])))throw Error('Command change was not saved. Reopen the sheet.');
+          }catch(e){Object.assign(c,previous);throw e;}
+          hud();renderWield();
+        }else{
+          const h=holderById(GEAR.who);
+          if(h?.m?.ch!==c||!saveHenchChange({...h,snapshot:before},patch,'inv'))throw Error('Reopen the henchman sheet.');
+        }
+        d.close();gearInfo(c,r);
+      });
+    }
     if(x.charges!=null)row('Charges',x.charges+(x.maximum? ' / '+x.maximum:'')+(x.perAttack?' · 1 per roll':''));
     if(def.acBonus)row('AC bonus',def.acBonus);
     if(def.capQty)row('Ammunition',kids(c,r._id).reduce((n,x)=>n+(+x.qty||1),0)+' / '+def.capQty);

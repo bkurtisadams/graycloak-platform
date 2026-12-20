@@ -149,13 +149,67 @@ function throwFactor(w,target){
   const {normal,byFamily}=w.throwPowers;
   return Math.max(normal,...creatureFamilies(target).map(k=>byFamily[k]||1));
 }
+// Knowledge follows the actor. Explicit activation also depends on the owned copy.
+const wordKey=s=>typeof s==='string'?s.trim().replace(/\s+/g,' ').toLowerCase():'';
+function commandState(c,r,a){
+  const word=wordKey(a.word);
+  const known=!!word&&Array.isArray(c?.knownCommands)&&c.knownCommands.includes(word);
+  const active=known&&(!a.manual||!!r?._id&&Array.isArray(c.activeCommands)&&
+    c.activeCommands.some(x=>x?.word===word&&x.item===r._id));
+  return {word,known,active};
+}
+function commandChange(c,r,a,action,gm){
+  const {word,known,active}=commandState(c,r,a);
+  if(!word||!c.items?.includes(r)||!r.itemRules?.combat?.abilities?.includes(a))throw Error('Reopen this item.');
+  const learned=Array.isArray(c.knownCommands)?c.knownCommands:[];
+  const enabled=Array.isArray(c.activeCommands)?c.activeCommands:[];
+  if(gm&&action==='teach'&&!known)return {knownCommands:[...learned,word]};
+  if(gm&&action==='forget'&&known)return {knownCommands:learned.filter(k=>k!==word),activeCommands:enabled.filter(x=>x?.word!==word)};
+  if(known&&a.manual&&r._id){
+    if(action==='activate'&&!active&&!r.in&&!r.away&&!r._nocarry)return {activeCommands:[...enabled,{word,item:r._id}]};
+    if(action==='deactivate'&&active)return {activeCommands:enabled.filter(x=>x?.word!==word||x.item!==r._id)};
+  }
+  throw Error('That command is unavailable.');
+}
+function commandControls(c,r,add,gm,locked,commit){
+  const groups=new Map();
+  for(const a of r.itemRules?.combat?.abilities||[]){
+    if(!validAbility(a)||!a.word)continue;
+    const key=wordKey(a.word);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(a);
+  }
+  for(const group of groups.values()){
+    const a=group.find(x=>x.manual)||group[0],{known,active}=commandState(c,r,a);
+    const box=add('div','','border-top:1px solid #765431;padding:7px 0;overflow-wrap:anywhere');
+    box.textContent='Command word · '+(known||gm?a.word:'Unknown')+' · '+group.map(x=>x.name).join(', ');
+    const message=document.createElement('small');
+    message.style.display='block';box.append(message);
+    if(locked){message.textContent='Change commands outside combat and travel.';continue;}
+    function button(action,label){
+      const el=document.createElement('button');
+      el.type='button';el.dataset.command=action;el.textContent=label;
+      el.style.cssText='background:#392a1a;border:1px solid #856438;color:#efd699;font:inherit;border-radius:4px;margin:6px 6px 0 0;padding:5px 9px;cursor:pointer';
+      el.onclick=()=>{try{commit(a,action)}catch(e){message.textContent=e.message}};
+      box.append(el);
+    }
+    if(gm)button(known?'forget':'teach',known?'Forget word (GM)':'Teach word (GM)');
+    if(known&&a.manual){
+      if(active)button('deactivate','Deactivate');
+      else if(r.in||r.away||r._nocarry)message.textContent='Carry this item directly to activate it.';
+      else button('activate','Speak word');
+    }
+  }
+}
 function validAbility(a){
   return a?.version===1&&typeof a.name==='string'&&a.name.trim().length>0&&a.name.length<=60&&
+    (a.word===undefined||typeof a.word==='string'&&!!wordKey(a.word)&&a.word.length<=60)&&
+    (a.manual===undefined||typeof a.manual==='boolean'&&(!a.manual||!!a.word))&&
     (a.race===''||races.includes(a.race))&&(a.cls===''||classes.includes(a.cls))&&
     (a.target===undefined||a.target===''||typeof a.target==='string'&&Object.hasOwn(families,a.target))&&(a.returning===undefined||typeof a.returning==='boolean')&&!(a.returning&&a.target)&&
     (a.thrownFactor===undefined||[1,2,3].includes(a.thrownFactor))&&
     Number.isInteger(a.bonus)&&a.bonus>=0&&a.bonus<=20&&
-    !!(a.returning||a.thrownFactor>1||(a.bonus&&(a.race||a.cls||a.target)));
+    !!(a.returning||a.thrownFactor>1||(a.bonus&&(a.race||a.cls||a.target||a.word)));
 }
 function weaponPower(c,r,base,minute){
   const rules=r?.itemRules?.combat;
@@ -170,6 +224,11 @@ function weaponPower(c,r,base,minute){
     const missing=[];
     if(a.race&&a.race!==key(c?.race))missing.push(a.race);
     if(a.cls&&!levels.includes(a.cls))missing.push(a.cls);
+    if(a.word){
+      const state=commandState(c,r,a);
+      if(!state.known)missing.push('command word');
+      else if(!state.active)missing.push('activation');
+    }
     const entry={ability:a,missing};
     entries.push(entry);
     if(allowed&&!missing.length&&(a.returning||a.thrownFactor>1)){
@@ -238,6 +297,13 @@ function abilityEditor(panel,old){
     ret.options[0].textContent='No';ret.value=a.returning?'yes':'';
     const sync=()=>{target.disabled=!!ret.value;ret.disabled=!!target.value;};
     target.onchange=ret.onchange=sync;sync();
+    const word=field('word','Command word · GM');word.maxLength=60;word.placeholder='Optional';
+    word.parentElement.style.gridColumn='span 2';
+    const manual=field('manual','Activation',['yes']);
+    manual.options[0].textContent='When known';manual.options[1].textContent='Speak word';
+    manual.value=a.manual?'yes':'';
+    word.oninput=()=>{manual.disabled=!word.value.trim();if(manual.disabled)manual.value='';};
+    word.oninput();
     const remove=document.createElement('button');
     remove.type='button';remove.className='btn';remove.textContent='Remove';
     remove.onclick=()=>{group.remove();update()};
@@ -250,6 +316,8 @@ function abilityEditor(panel,old){
     return Array.from(box.querySelectorAll('.iw-ability'),group=>{
       const value=k=>group.querySelector('[data-ability="'+k+'"]').value.trim();
       const a={version:1,name:value('name'),bonus:Number(value('bonus')),race:value('race'),cls:value('cls'),target:value('target')};
+      if(value('word'))a.word=value('word');
+      if(value('manual'))a.manual=true;
       if(value('thrownFactor'))a.thrownFactor=Number(value('thrownFactor'));
       if(value('returning'))a.returning=true;
       if(value('bonus')&&a.bonus<1)throw Error('Leave Magic + blank or enter 1 to 20.');
@@ -409,7 +477,7 @@ function editor(host,r,container){
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({owned,powered,families,creatureFamilies,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
 
 // OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their
