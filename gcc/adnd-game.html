@@ -556,10 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198700" data-host="scene"></script>
+<script src="adnd-session.js?v=198800" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
+<script src="adnd-documents.js?v=198800"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -6965,7 +6966,10 @@ function blastParty(t,dmg,kind,how){
   sys((me?'You save':ESC(aFirst(t))+' saves')+' vs spells: d20 <b>'+r+'</b>'+(sb?' + '+sb+' Stalwart':'')+(ag?(ag>0?' + '+ag:' − '+(-ag))+' Dexterity':'')+(rf?' + 3 resist fire':'')+(pm?' + 1 prayer':'')+(iv?' + 4 invisible':'')+(rg?' + '+rg+' ring':'')+', needs '+need+'.');
   const was=me?curHp():aHp(t);if(me)setHp(was-n);else setAHp(t,was-n);const now=me?curHp():aHp(t);
   line(how+' catches '+(me?'<b>'+ESC(firstName())+'</b>':allyName(t))+': <b class="foe">'+(was-now)+'</b> damage'+(ok?', saved for half':'')+(rf?', resisting fire':'')+'. ('+was+' → '+now+')');
-  if(!ok&&me&&typeof itemSaves==='function'){const lost=itemSaves(CUR,kind==='fire'?'magicfire':'lightning',1);if(lost.length)line(itemSaveText(lost,kind==='fire'?'Burned up in the blast':'Destroyed by the bolt'));}
+  if(!ok&&typeof itemSaves==='function'){
+    const lost=itemSaves(CUR,kind==='fire'?'magicfire':'lightning',1,me?null:t);
+    if(lost.length)line((me?'':allyName(t)+' · ')+itemSaveText(lost,kind==='fire'?'Burned up in the blast':'Destroyed by the bolt'));
+  }
   if(!me){if(aHp(t)<=0)allyDown(t);saveRet();}
 }
 function partyHere(){const L=[];if(CUR&&curHp()>-10)L.push(ME0);(CB.allies||[]).forEach(a=>{if(okPos(a)&&!a.dead&&aHp(a)>-10)L.push(a);});return L;}
@@ -8182,7 +8186,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=198100"></script>
 <script src="adnd-charwin.js?v=198603"></script>
-<script src="adnd-items.js?v=198200"></script>
+<script src="adnd-items.js?v=198800"></script>
 <script src="adnd-traps.js?v=198500"></script>
 <script src="adnd-sheet-runtime.js?v=198603"></script>
 <script src="adnd-windows.js?v=197600"></script>

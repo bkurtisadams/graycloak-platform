@@ -208,31 +208,82 @@ function itemMaterial(r) {
   if (/torch|club|staff|bow|arrow|bolt|javelin|spear|lance|pole|ladder|shield|\bbox\b|chest|barrel|firewood|wooden|instrument|dart/.test(n)) return 'wood';
   return 'metal';
 }
-function itemSaveBonus(r) { const m = /\+(\d)/.exec(r.name || ''); if (m) return +m[1] + 1; return (r.treasure === 'magic' || /magic/i.test(r.name || '')) ? 2 : 0; }
+function itemSaveBonus(r) { const m = /\+(\d)/.exec(r.name || ''); if (m) return +m[1] + 1; return (r.magic || r.treasure === 'magic' || /magic/i.test(r.name || '')) ? 2 : 0; }
 function itemSaveNeed(r, kind) { return ISAVE[itemMaterial(r)][ISAVE_COL[kind]] - itemSaveBonus(r); }
-// Roll for everything carried; times = how many rolls each thing makes (a fall: one per 10 ft). Returns the names lost.
-function itemSaves(c, kind, times) {
-  c = c || CUR; times = Math.max(1, times || 1);
-  const lost = [], gone = new Set(), wasLit = litRow(c);
-  (c.items || []).slice().forEach(r => {
-    if (!r || !r.name) return;
-    const need = itemSaveNeed(r, kind); if (need <= 1) return;
-    let bad = 0;
-    for (let u = 0; u < (+r.qty || 1); u++) for (let t = 0; t < times; t++) if (d(20) < need) { bad++; break; }
-    if (!bad) return;
-    lost.push(bad > 1 ? bad + ' × ' + r.name : r.name);
-    if (bad >= (+r.qty || 1)) gone.add(r); else r.qty = (+r.qty || 1) - bad;
-  });
-  if (!gone.size) { if (lost.length) saveChar(c); return lost; }
-  const spill = (c.items || []).filter(x => !gone.has(x) && x.in && [...gone].some(g => g._id === x.in));
-  gone.forEach(g => { if (g.coins) { const p = onPerson(c); COIN_K.forEach(k => { c['wealth' + k.toUpperCase()] = p[k] + Math.max(0, Math.floor(+g.coins[k] || 0)); }); } });
-  c.items = c.items.filter(x => !gone.has(x));
-  if (wasLit && gone.has(wasLit)) { torchLit = false; visCache = null; }
-  spill.forEach(x => { x.in = null; const t = stowSpot(c, x); if (t) moveRowQuiet(c, x, t); });
-  spill.filter(x => c.items.includes(x) && !x.in && !isCont(x) && !looksWorn(c, x) && !isWeaponRow(x) && !isAmmoRow(x)).forEach(x => { if (x.treasure) dropHere({ item: x }); else dropRow(x); });
-  let over = 0;
-  if (over > 0) for (const k of ['cp', 'sp', 'ep', 'gp', 'pp']) { if (over <= 0) break; const n = Math.min(purse(c)[k], over); if (n) { dropHere({ coin: k, n }); over -= n; } }
-  saveChar(c); hud(); renderWield();
+// Preview only. No RNG, inventory writes, or disclosure of unidentified item names.
+function itemSavePreview(c,kind,member=null){
+  if(!Object.hasOwn(ISAVE_COL,kind))throw Error('Unknown item damage type.');
+  return Object.freeze(ADNDDocuments.inventory(c,RET,member).filter(x=>x.exposed).map(x=>{
+    const r=(x.personal?member.ch:c).items[x.index];
+    const quantity=+(r.qty??1);
+    if(!Number.isSafeInteger(quantity)||quantity<0)throw Error('Invalid item quantity.');
+    return Object.freeze({...x,quantity,name:r.unid?(r.unidName||'Unidentified item'):r.label||r.name,
+      need:itemSaveNeed(r,kind)});
+  }));
+}
+function itemSaves(c,kind,times,member=null){
+  c=c||CUR;
+  let preview;
+  try{preview=itemSavePreview(c,kind,member);}
+  catch(e){toast('Equipment damage paused. '+e.message);return [];}
+  const lost=[],changes=[];
+  for(const x of preview){
+    if(!x.name||x.need<=1)continue;
+    let bad=0;
+    for(let u=0;u<x.quantity;u++)for(let t=0;t<Math.max(1,times||1);t++)
+      if(d(20)<x.need){bad++;break;}
+    if(!bad)continue;
+    lost.push((bad>1?bad+' × ':'')+x.name);
+    changes.push({...x,bad});
+  }
+  if(!changes.length)return lost;
+  for(const personal of [false,true]){
+    const batch=changes.filter(x=>x.personal===personal);
+    if(!batch.length)continue;
+    const sheet=personal?member.ch:c, gone=new Set(),lit=litRow(sheet);
+    for(const x of batch){
+      const r=sheet.items[x.index];
+      if(x.bad===x.quantity)gone.add(r);else r.qty=x.quantity-x.bad;
+      if(personal&&['weapon','ranged'].includes(r.notes)){
+        for(let n=0;n<x.bad;n++){
+          const i=sheet.weapons?.findIndex(w=>w.name===r.name)??-1;
+          if(i>=0)sheet.weapons.splice(i,1);
+        }
+      }
+    }
+    // Retain the carrier of surviving children, including nested cargo. Never
+    // auto-pack survivors in a different actor's bag or drop them at the PC.
+    const ids=new Set([...gone].filter(r=>r._id).map(r=>String(r._id)));
+    const spill=sheet.items.filter(r=>!gone.has(r)&&r.in&&ids.has(String(r.in)));
+    for(const r of spill){
+      r.in=null;
+      if(member&&!personal)r.away={hold:String(member.id),name:member.name,sc:null};
+    }
+    for(const r of gone){
+      if(r.coins){
+        const p=onPerson(sheet);
+        for(const k of COIN_K)sheet['wealth'+k.toUpperCase()]=p[k]+Math.max(0,Math.floor(+r.coins[k]||0));
+      }
+    }
+    sheet.items=sheet.items.filter(r=>!gone.has(r));
+    if(personal){
+      if([...gone].some(r=>r.worn)){
+        if([...gone].some(r=>r.worn&&r.notes==='armor')){sheet.armorWorn='';sheet.acBase=10;}
+        if([...gone].some(r=>r.worn&&r.notes==='shield'))sheet.acShieldAdj=0;
+        henchArmour(sheet);
+      }
+      saveRet();
+    }else{
+      if(lit&&gone.has(lit)){torchLit=false;visCache=null;}
+      if(!member){
+        spill.forEach(x=>{const t=stowSpot(c,x);if(t)moveRowQuiet(c,x,t);});
+        spill.filter(x=>c.items.includes(x)&&!x.in&&!isCont(x)&&!looksWorn(c,x)&&!isWeaponRow(x)&&!isAmmoRow(x))
+          .forEach(x=>x.treasure?dropHere({item:x}):dropRow(x));
+      }
+      saveChar(c);
+    }
+  }
+  hud();renderWield();
   return lost;
 }
-function itemSaveText(lost, how) { return lost.length ? how + ': ' + lost.join(', ') + '.' : ''; }
+function itemSaveText(lost,how){return lost.length?how+': '+lost.map(x=>ESC(x)).join(', ')+'.':'';}
