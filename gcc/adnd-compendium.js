@@ -10,17 +10,41 @@ window.GCCCompendium=(()=>{
     }
     for(const [name,weight,cap] of bags)rows.push({name,weight,cap,cat:'supply',group:'Magic items',magic:true});
     for(let n=1;n<=5;n++)rows.push({name:'Ring of Protection +'+n,effects:{version:1,kind:'ring',ac:n,save:Math.min(3,n)},weight:0,cat:'magical',group:'Magic items',magic:true});
+    function weapon(id,name,description,combat,aliases=[]){
+      const base=E.WEAPONS[id];
+      if(base)rows.push({...base,id,name,description,combat,cat:'weapon',group:'Magic weapons',magic:true,
+        aliases:[base.name,...aliases,...(base.aliases||[])]});
+    }
+    const dwarf={version:1,race:'dwarf',cls:'fighter',word:'Stone Song'};
+    weapon('light_warhammer','Hammer of the Dwarfs',
+      '+2 · Dwarf fighters who know its word gain +3 and returning throws. Thrown damage doubles, or triples against giant-kind.',
+      {bonus:2,abilities:[
+        {...dwarf,name:'Dwarven Thrower',bonus:3,returning:true,thrownFactor:2},
+        {...dwarf,name:'Giant Strike',bonus:0,target:'giant',thrownFactor:3}
+      ]},['Dwarven Thrower','Hammer of the Dwarves']);
+    weapon('long_sword','Giantbane','+2 long sword · +3 against giant-kind. Double melee damage against true giants.',
+      {bonus:2,abilities:[
+        {version:1,name:'Giant slayer',race:'',cls:'',bonus:3,target:'giant'},
+        {version:1,name:'True giant slayer',race:'',cls:'',bonus:0,target:'trueGiant',meleeFactor:2}
+      ]},['Giant Slayer']);
+    weapon('hand_axe','Axe of Hurling','+2 hand axe · Throws up to 60 ft. Recover after combat.',
+      {bonus:2,throwRange:60});
     return rows;
   }
   function make(d){
     const qty=d.qty||1;
     const row={name:d.name,qty,weight:d.perWeight??Math.round(d.weight*1000/qty)/100,location:'',notes:d.cat,ref:d.id||null};
     if(d.magic)row.magic=true;
+    if(d.combat)row.description=d.description;
     if(d.cap){row.cap=d.cap;row.fixW=d.weight}
     if(/lantern/i.test(d.name))row.st={fuel:0};
     if(window.ADNDItemRules){
       const {magic, ...rules}=window.ADNDItemRules.profile(row);
       if(d.capLb||d.accepts)rules.type='container';
+      if(d.combat){
+        rules.combat=JSON.parse(JSON.stringify(d.combat));
+        rules.enhancement=d.combat.bonus;
+      }
       if(d.effects)rules.effects={...d.effects};
       row.itemRules=rules;
     }
@@ -218,7 +242,7 @@ window.GCCCompendium=(()=>{
       if(library)return custom(words);
       const matches=all.filter(d=>{
         if(filter.value&&d.group!==filter.value)return false;
-        if(bonus.value&&!['weapon','ranged','armor'].includes(d.cat))return false;
+        if(bonus.value&&(d.combat||!['weapon','ranged','armor'].includes(d.cat)))return false;
         const hay=norm([d.name,bonus.value?"+"+bonus.value:"",d.osric,d.id,d.group,...(d.aliases||[])].join(' '));
         return words.every(w=>hay.includes(w));
       }).sort((a,b)=>a.name.localeCompare(b.name));
@@ -230,7 +254,7 @@ window.GCCCompendium=(()=>{
         const row=document.createElement('div'),qty=d.qty||1;
         row.className='book-row';
         const info=[d.magic?'Magic':E.priceText(d.cost),d.weight+' lb',d.ac!=null?'AC '+d.ac:'',d.acBonus?'AC −'+d.acBonus:'',d.damage?d.damage.slice(0,2).join('d'):'',d.cap?d.cap+' lb capacity':d.holds].filter(Boolean);
-        row.innerHTML='<div><b>'+esc(d.name)+(qty>1?' × '+qty:'')+'</b><small>'+esc(info.join(' · '))+'</small></div>';
+        row.innerHTML='<div><b>'+esc(d.name)+(qty>1?' × '+qty:'')+'</b><small>'+esc(d.combat?d.description:info.join(' · '))+'</small></div>';
         if(gm){
           row.draggable=true;
           const button=document.createElement('button');

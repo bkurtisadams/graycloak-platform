@@ -543,7 +543,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=196400"></script>
 <script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=199601"></script>
+<script src="adnd-equipment.js?v=199907"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199906" data-host="scene"></script>
+<script src="adnd-session.js?v=199907" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199906"></script>
+<script src="adnd-documents.js?v=199907"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -570,7 +570,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
-<script src="adnd-road.js?v=199906"></script>
+<script src="adnd-road.js?v=199907"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -2811,8 +2811,8 @@ const NAMED_MAGIC=[[/frost\s*brand/i,3],[/flame\s*tongue/i,1],[/holy\s*avenger/i
 function weaponMagic(c,w){return weaponBonuses(c,w).magic;}
 function weaponBonuses(c,w){
   const r=window.ADNDItemRules.owned(c,w);
-  const {bonus,versus,throwPowers}=window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs());
-  return {magic:bonus,...(versus?{versus}:{}),...(throwPowers?{throwPowers}:{})};
+  const {bonus,versus,throwPowers,meleePowers}=window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs());
+  return {magic:bonus,...(meleePowers?{meleePowers}:{}),...(versus?{versus}:{}),...(throwPowers?{throwPowers}:{})};
 }
 function magicOf(name){const m=String(name||'').match(/\+(\d)/);if(m)return +m[1];const k=NAMED_MAGIC.find(([re])=>re.test(String(name||'')));return k?k[1]:0;}
 function weaponList(){const w=(CUR.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
@@ -2836,7 +2836,7 @@ function wieldIdx(){const n=weaponList().length;return Math.max(0,Math.min(n-1,+
 function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w,CUR)||{},row=window.ADNDItemRules.owned(CUR,w),x=row?.itemRules?.combat||{};
   if(w.name==='Fists'&&CUR&&isMonk()){const r=monkRow();return {name:'Open hand',twoHand:false,ranged:false,dmg:r.dmg,dmgL:r.dmg,range:null,ammo:null,rof:1,verb:'strikes',magic:0};}
   const st=D.stoneDamage&&slingStones(CUR.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
-  return {itemId:row?._id||'',name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',...weaponBonuses(CUR,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
+  return {itemId:row?._id||'',name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',...weaponBonuses(CUR,w),thrown:window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null)||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
 function ammoRe(type){return {arrow:/arrow/i,bolt:/bolt/i,heavy_bolt:/^(?!.*light).*bolt/i,light_bolt:/^(?!.*heavy).*bolt/i,sling_bullet:/bullet|stone/i}[type]||null;}
 function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)&&!awayOf(CUR,i)).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
@@ -4265,7 +4265,7 @@ function strikeOnce(f,w,o){const sp=strProf();
   w=window.ADNDItemRules.against(w,f);
     if(helpless(f)&&!w.ranged){
       if(!threatNear(ME0,f)){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
-      const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+sp.damageAdjustment+w.magic+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
+      const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=window.ADNDItemRules.damageFactor(w,f)*Math.max(1,maxDice(ex)+sp.damageAdjustment+w.magic+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
       const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
       card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
@@ -4276,9 +4276,9 @@ function strikeOnce(f,w,o){const sp=strProf();
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.hurl?'throws at':w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+rollRequirement(th)+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
-      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),factor=window.ADNDItemRules.throwFactor(w,f),subtotal=Math.max(1,base*(o.set?2:1)+sd+w.magic+sx+mb+pr),tot2=subtotal*factor;
+      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),factor=window.ADNDItemRules.damageFactor(w,f),subtotal=Math.max(1,base*(o.set?2:1)+sd+w.magic+sx+mb+pr),tot2=subtotal*factor;
       f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
-      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+(pr?sgn(pr)+' prayer':'')+(factor>1?' = '+subtotal+' × '+factor+' thrown':'')+((factor>1||sd||w.magic||sx||mb||pr||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
+      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+(pr?sgn(pr)+' prayer':'')+(factor>1?' = '+subtotal+' × '+factor+(w.hurl?' thrown':' melee'):'')+((factor>1||sd||w.magic||sx||mb||pr||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);return r;
 }
@@ -4767,7 +4767,7 @@ function aStat(m){
     const L=hWeapons(m),cur=hWeapon(m),me=cur.ranged?(L.map((x,i)=>hWeapon(m,i)).find(x=>!x.ranged)||{name:'Fists',dmg:'1d2',dmgL:'1d2',magic:0}):cur;
     if(c._combatArmor||c.items?.some(r=>isProtRow(r)||r.worn&&r.notes==='shield'))protAC(c);
     const defense=(cur.twoHand||c.shieldSlung)&&c.acShieldless!=null&&c.acShieldless!==''?c.acShieldless:c.ac;
-    return {thac0:th,ac:defense==null||defense===''?10:+defense,move:loadInfo(holdW(String(m.id)),c).move*10,melee:{itemId:me.itemId||"",name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,versus:me.versus||null,spec:me.spec||0},
+    return {thac0:th,ac:defense==null||defense===''?10:+defense,move:loadInfo(holdW(String(m.id)),c).move*10,melee:{itemId:me.itemId||"",name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,meleePowers:me.meleePowers||null,versus:me.versus||null,spec:me.spec||0},
       ranged:cur.ranged?{itemId:cur.itemId||"",name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic,versus:cur.versus||null,spec:cur.spec||0}:null,
       hitAdj:sp.hitAdjustment||0,dmgAdj:sp.damageAdjustment||0,missAdj:mi,save:+(c.savePPD||14),noncombatant:false};}
   const S=m.kind==='soldier'?R9.SOLDIERS[m.type]:R9.STANDARD[m.kind],mel=m.melee||S.melee||S.weapon,me=eqWeapon(mel.id)||{};
@@ -4782,7 +4782,7 @@ function hWeapons(m){const w=(m.ch.weapons||[]).filter(x=>x&&x.name);return w.le
 function hWieldIdx(m){return Math.max(0,Math.min(hWeapons(m).length-1,+m.ch.wieldIdx||0));}
 function hWeapon(m,i){const w=hWeapons(m)[i==null?hWieldIdx(m):i],D=weaponDef(w,m.ch)||{},row=window.ADNDItemRules.owned(m.ch,w),x=row?.itemRules?.combat||{};
   const st=D.stoneDamage&&slingStones(m.ch.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
-  return {itemId:row?._id||"",name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),...weaponBonuses(m.ch,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
+  return {itemId:row?._id||"",name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),...weaponBonuses(m.ch,w),thrown:window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null)||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
 // a heavy crossbow (½ a shot a round) shoots every other round
 function canFire(a){const st=aStat(a);return !(st.ranged&&st.ranged.rof<1&&CB&&CB.reload&&(CB.reload[fk(a)]||0)>CB.round);}
 const AMMO_RE={arrow:ammoRe('arrow'),bolt:ammoRe('bolt'),heavy_bolt:ammoRe('heavy_bolt'),light_bolt:ammoRe('light_bolt'),sling_bullet:ammoRe('sling_bullet')};
@@ -5014,7 +5014,7 @@ function allyStrike1(a,f,o){
   w=window.ADNDItemRules.against(w,f);
   if(helpless(f)&&!o.ranged){
     if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
-    const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+st.dmgAdj+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
+    const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=window.ADNDItemRules.damageFactor(w,f)*Math.max(1,maxDice(ex)+st.dmgAdj+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
     const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
     line(allyName(a)+' strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
   if(a.ch&&!o.hurl&&window.ADNDItemRules.owned(a.ch,w)?.itemRules?.combat?.perAttack){
@@ -5025,9 +5025,9 @@ function allyStrike1(a,f,o){
   if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
   if(!o.ranged&&CB){a.struckRound=CB.round;a.lastStruck=f;}
   const mb=!o.ranged&&aMightyOK(a)&&need-mod<0?mod-need:0;     // Mighty Blow (8th level on): the margin below zero adds to the damage
-  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.throwFactor(w,f),n=factor*Math.max(1,base*(o.set?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]+prayMod(a)+mb);f.hp-=n;const slain=f.hp<=0;
+  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.damageFactor(w,f),n=factor*Math.max(1,base*(o.set?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]+prayMod(a)+mb);f.hp-=n;const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
-    line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(factor>1?' (×'+factor+' thrown)':'')+(mb?' (mighty blow +'+mb+')':'')+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
+    line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(factor>1?' (×'+factor+(w.hurl?' thrown)':' melee)'):'')+(mb?' (mighty blow +'+mb+')':'')+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
   moraleCheck(f.gid);
 }
@@ -8232,18 +8232,18 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199906"></script>
+<script src="adnd-charwin.js?v=199907"></script>
 <script src="adnd-items.js?v=199800"></script>
-<script src="adnd-traps.js?v=199906"></script>
-<script src="adnd-sheet-runtime.js?v=199906"></script>
+<script src="adnd-traps.js?v=199907"></script>
+<script src="adnd-sheet-runtime.js?v=199907"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199906"></script>
+<script src="adnd-compendium.js?v=199907"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=199400"></script>
-<script src="adnd-monster-book.js?v=199906"></script>
+<script src="adnd-monster-book.js?v=199907"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>
