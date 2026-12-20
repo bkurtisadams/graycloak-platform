@@ -24,7 +24,7 @@
       id: 'barn-rats', giver: 'trader', title: 'Rats in the barn',
       rumour: 'The trader has been cursing about his barn. Something has been at the feed sacks, and it is not mice.',
       offer: '“Something has got into my barn, the long thatched one behind the shop. Big as terriers, and they bite. Clear them out and I will make it worth your while.”',
-      steps: [{ kind: 'clear', scene: 'hommlet', group: 'barn-rats', text: 'Clear the giant rats out of the trader’s barn, the long building just north of his shop.', doneText: 'The barn is quiet. Return to the trader.' }],
+      steps: [{ kind: 'clear', scene: 'hommlet', group: 'barn-rats', townTarget: 'barn', text: 'Clear the giant rats out of the trader’s barn, the long building just north of his shop.', doneText: 'The barn is quiet. Return to the trader.' }],
       reward: { gp: 5, xp: 25, choice: [['Lantern, hooded', 1, 'A hooded lantern and a pint of oil', [['Oil (lamp), pint', 1]]], ['Rope, hemp (50 ft)', 1, 'Fifty feet of rope'], ['Rations, standard (1 day)', 7, 'A week of rations']] },
       thanks: '“Good riddance. Here is your coin, and take something off the shelf.”',
       helper: { type: 'farmhand', who: 'his farmhand', offer: 'The trader can spare his farmhand for the job: a strong pair of hands with a club and a leather jerkin.', leave: 'heads back to the farm' },
@@ -41,7 +41,7 @@
       id: 'moat-frogs', giver: 'druid', title: 'Frogs at the moat',
       rumour: 'A herdsman lost two lambs near the old moathouse. He swears a frog took them. The druid is asking who will go and look.',
       offer: '“The frogs at the old moathouse have grown bold and are taking lambs from the near pastures. Thin them out: two will do. Go armed, and not alone if you can help it.”',
-      steps: [{ kind: 'kill', n: 2, creature: 'Giant frog', text: 'Kill two giant frogs at the moathouse, a league along the overgrown track from the road.', doneText: 'Two giant frogs are dead. Return to the druid.' }],
+      steps: [{ kind: 'kill', townTarget: 'road', n: 2, creature: 'Giant frog', text: 'Kill two giant frogs at the moathouse, a league along the overgrown track from the road.', doneText: 'Two giant frogs are dead. Return to the druid.' }],
       reward: { gp: 15, xp: 50, heal: '1d8' },
       thanks: '“The flocks will be easier for it. Sit. Let me see to those wounds.”',
       helper: { type: 'woodsman', who: 'a woodsman of the grove', offer: 'The druid knows a woodsman who will go with you: spear, sling and leather, and he knows the marsh.', leave: 'goes back to the woods' },
@@ -181,12 +181,24 @@
     root.querySelectorAll('[data-qh]').forEach(el => el.onclick = () => { if (!el.isConnected) return; handIn(el.dataset.qh, el.dataset.qc != null ? +el.dataset.qc : null); redraw(); });
   }
   function rumours() { const c = CUR; return c ? Object.values(QUESTS).filter(q => q.rumour && open(c, q)).map(q => q.rumour) : []; }
+  // A destination is derived from the current step, never stored on the PC.
+  function townTarget(q,st){
+    const step=cur(q,st);
+    return !step?q.giver:step.townTarget||(step.kind==='talk'?step.npc:null);
+  }
+  function destinations(){
+    return active(CUR).map(({q,st})=>({id:q.id,title:q.title,place:townTarget(q,st)})).filter(d=>d.place);
+  }
   function journalBody() {
     const c = CUR, act = active(c), done = Object.keys(lg(c).done);
     let h = act.length ? '' : '<div class="empty" style="padding:8px 0">No work in hand. The innkeeper hears most of what needs doing: ask for rumours.</div>';
-    act.forEach(({ q, st }) => { h += '<div class="cat">' + ESC(q.title.toUpperCase()) + '</div><div style="margin:4px 0 2px">' + ESC(stepLine(c, q, st)) + '</div><div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">From ' + ESC(GIVER_NAME[q.giver] || q.giver) + ' · reward: ' + ESC(rewardText(q.reward || {})) + '</span><button class="btn" data-qx="' + ESC(q.id) + '">Give up</button></div>'; });
+    act.forEach(({ q, st }) => {
+      const place=townTarget(q,st);
+      const show=place&&typeof SC!=='undefined'&&SC==='hommlet'&&!CB?
+        '<button type="button" class="btn" data-qmap="'+ESC(q.id)+'">Show on map</button>':'';
+      h += '<div class="cat">' + ESC(q.title.toUpperCase()) + '</div><div style="margin:4px 0 2px">' + ESC(stepLine(c, q, st)) + '</div><div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">From ' + ESC(GIVER_NAME[q.giver] || q.giver) + ' · reward: ' + ESC(rewardText(q.reward || {})) + '</span>'+show+'<button class="btn" data-qx="' + ESC(q.id) + '">Give up</button></div>'; });
     if (done.length) h += '<div class="cat">DONE</div>' + done.map(id => '<div style="font-size:14px;color:var(--tx3)">' + ESC(QUESTS[id] ? QUESTS[id].title : id) + '</div>').join('');
     return h;
   }
-  window.ADNDQuests = { QUESTS, tick, talked, fightEnd, accept, handIn, abandon, business, mark, hasWork, workBody, bindWork, rumours, journalBody, helperFights, helperRan, active: () => active(CUR) };
+  window.ADNDQuests = { QUESTS, tick, talked, fightEnd, accept, handIn, abandon, business, mark, hasWork, workBody, bindWork, rumours, destinations, journalBody, helperFights, helperRan, active: () => active(CUR) };
 })();

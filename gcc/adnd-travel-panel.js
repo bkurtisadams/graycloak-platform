@@ -236,7 +236,12 @@
   }
   function journal(){
     const c=map?who().find(c=>String(c._id)===active()):CUR;
-    const quests=Object.keys(c?.questLog?.active||{}).map(id=>'<div class="msg">'+ESC(window.ADNDQuests?.QUESTS[id]?.title||id)+'</div>').join('');
+    const goals=!map&&!window.GCCLocalPilot?.controls&&!CB?townGoals():[];
+    const quests=Object.keys(c?.questLog?.active||{}).map(id=>{
+      const goal=goals.find(d=>d.id===id);
+      return '<div class="msg">'+ESC(window.ADNDQuests?.QUESTS[id]?.title||id)+
+        (goal?'<div>'+ESC(townLabel(goal.p))+'</div><button type="button" class="tool" data-town-goal="'+ESC(id)+'">Show on map</button>':'')+'</div>';
+    }).join('');
     const tools=(map||window.GCCLocalPilot?.controls)?cmd('history','Journey log')+cmd('wild','Field book & discoveries'):cmd('quests','Quest details')+cmd('journal-log','Full log');
     return tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
   }
@@ -493,6 +498,8 @@
       if(b.dataset.inspect)return GHPartyHUD.inspect(b.dataset.inspect);
       if(b.hasAttribute('data-pile'))return open(active(),'',true);
       if(b.hasAttribute('data-ride')){host.choose(b.dataset.ride);render();return}
+      if(b.dataset.townGoal&&!map&&!CB&&!window.GCCLocalPilot?.controls&&townGoals().some(d=>d.id===b.dataset.townGoal))
+        return openWin('map',b.dataset.townGoal);
       const a=b.dataset.cmd;if(!a)return;
       if(a==='dock-all'||a==='reset-layout')return dockAll(a==='reset-layout');
       if(a==='display'&&map)return GCCSettings.openDialog();

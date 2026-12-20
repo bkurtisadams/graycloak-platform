@@ -473,7 +473,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=197100" data-host="scene"></script>
+<script src="adnd-session.js?v=197200" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -1543,7 +1543,9 @@ function draw(){
     const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=t.drop?'Trap door ↓':t.name==='Below a trap door'?'Chute overhead':(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
   // places
   drawNpcs(z,inB);
-  PLACES.forEach(p=>{if(p.kind==='exit'||(inB!=null&&placeRoom(p)===inB))return;const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.name,wd=ctx.measureText(t).width+12;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#f4ead2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,X,Y);});
+  const objectives=new Set(townGoals().map(d=>d.p));
+  const labels=objectives.has(traderBarn)?[...PLACES,traderBarn]:PLACES;
+  labels.forEach(p=>{if(p.kind==='exit'||(inB!=null&&placeRoom(p)===inB))return;const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=(objectives.has(p)?'◆ ':'')+p.name,wd=ctx.measureText(t).width+12;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle=objectives.has(p)?'#ffda84':'#f4ead2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,X,Y);});
   PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
   if(SC==='dungeon'&&window.ADNDTraps)ADNDTraps.drawTraps(ctx,z);
   drawLoot(z);drawFoes(z);drawParty(z);
@@ -1576,6 +1578,11 @@ function drawMini(){
   const s=160/S.cols*(S.cols>60?1.6:3),ox=80-tok.x*s,oy=80-tok.y*s;
   mctx.save();mctx.clearRect(0,0,160,160);mctx.beginPath();mctx.arc(80,80,80,0,Math.PI*2);mctx.clip();
   mctx.fillStyle='#070605';mctx.fillRect(0,0,160,160);mctx.drawImage(mapImage(),ox,oy,S.cols*s,S.rows*s);
+  for(const {p} of townGoals()){
+    const x=ox+p.x*s,y=oy+p.y*s;
+    mctx.fillStyle='#ffda84';mctx.strokeStyle='#29190c';mctx.beginPath();
+    mctx.moveTo(x,y-5);mctx.lineTo(x+4,y);mctx.lineTo(x,y+5);mctx.lineTo(x-4,y);mctx.closePath();mctx.fill();mctx.stroke();
+  }
   mctx.fillStyle='#e2b45c';mctx.shadowColor='#e2b45c';mctx.shadowBlur=6;mctx.beginPath();mctx.arc(80,80,4,0,Math.PI*2);mctx.fill();mctx.shadowBlur=0;
   mctx.font='700 12px Cinzel, serif';mctx.fillStyle='#f4ead2';mctx.textAlign='center';mctx.fillText('N',80,14);mctx.restore();
 }
@@ -1919,7 +1926,7 @@ function walkTo(tx,ty,then){
   let p=findPath(sx,sy,tx,ty);if(p===null)p=findPath(sx,sy,tx,ty,true);
   if(p===null){toast('You can’t get there from here.');return false;}
   path=p;follow=true;closeWin();
-  let done=0,cell=[sx,sy],checked=false;GCCLifecycle.cancel(walking);
+  let done=0,cell=[sx,sy],checked=false,room=lastBldg;GCCLifecycle.cancel(walking);
   let last=performance.now();
   const step=now=>{
     if(!path.length){finishWalk(done,then);return;}
@@ -1927,6 +1934,7 @@ function walkTo(tx,ty,then){
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
     const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
     if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;done++;
+      if(SC==='hommlet'&&room!==bldgAt(tok.x,tok.y)){room=bldgAt(tok.x,tok.y);sceneTitle();}
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
       const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
@@ -1957,25 +1965,43 @@ function finishWalk(squares,then){
   if(b!==lastBldg){lastBldg=b;const pl=placeAt(tok.x,tok.y);if(pl){nar('You step into the '+pl.name+'. '+pl.greet);if(pl.npc)say('local','<div><b style="color:var(--npc)">'+ESC(pl.npc)+':</b> '+ESC(pl.hello)+'</div>');}else if(b!=null&&S.rooms&&S.rooms.names&&S.rooms.names[b])nar('You enter the '+S.rooms.names[b]+'.');else if(b==null)nar(SC==='hommlet'?'You step back out into the village.':'You step back outside.');}
   hud();draw();if(then)then();
 }
-function reachable(){
+function reachable(viaDoors=false){
   const N=NC,M=NR,seen=new Uint8Array(N*M),sx=ci(tok.x),sy=ci(tok.y),q=[sx,sy];seen[sy*N+sx]=1;
   for(let h=0;h<q.length;h+=2){const x=q[h],y=q[h+1];
     for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=M||seen[ny*N+nx])continue;
-      if(stepBlocked(x,y,nx,ny))continue;if(dx&&dy&&(stepBlocked(x,y,nx,y)||stepBlocked(x,y,x,ny)))continue;seen[ny*N+nx]=1;q.push(nx,ny);}}
+      if(stepBlocked(x,y,nx,ny,viaDoors))continue;if(dx&&dy&&(stepBlocked(x,y,nx,y,viaDoors)||stepBlocked(x,y,x,ny,viaDoors)))continue;seen[ny*N+nx]=1;q.push(nx,ny);}}
   return seen;
 }
-function nearestOpenCell(x,y,b){
-  const seen=reachable(),N=NC;let best=null,bd=1e9;
+function nearestOpenCell(x,y,b,viaDoors=false){
+  const seen=reachable(viaDoors),N=NC;let best=null,bd=1e9;
   for(let cy=Math.max(0,ci(y)-15);cy<=Math.min(NR-1,ci(y)+15);cy++)for(let cx=Math.max(0,ci(x)-15);cx<=Math.min(N-1,ci(x)+15);cx++){
     if(!seen[cy*N+cx])continue;if(b!=null&&bldgAt(cc(cx),cc(cy))!==b)continue;const d=Math.hypot(cc(cx)-x,cc(cy)-y);if(d<bd){bd=d;best=[cx,cy];}}
   return best;
 }
 
+// A landmark, not a shop or NPC. Walk into the barn and let normal detection
+// and encounter rules take over, even if the occupants have moved.
+const traderBarn={id:'barn',name:"Trader’s barn",kind:'landmark',x:38.5,y:12.5};
+function townGoals(){
+  if(SC!=='hommlet'||!CUR||!window.ADNDQuests?.destinations)return [];
+  return ADNDQuests.destinations().map(d=>({...d,p:d.place==='barn'?traderBarn:PLACES.find(p=>p.id===d.place)})).filter(d=>d.p);
+}
+function townLabel(p){
+  return p.id==='road'?'Road to the Moathouse →':p.name;
+}
 function goToPlace(p){
   if(CB)return;
   if(p.kind==='exit'){walkTo(p.id==='road'?p.x-1:p.x,p.id==='road'?p.y:p.y-.6,()=>leaveTown(p));return;}
   const b=placeRoom(p);
-  if(b!=null&&bldgAt(tok.x,tok.y)===b){openPlaceWin(p);return;}
+  if(SC==='hommlet'){
+    const visit=p.kind!=='landmark';
+    if(visit&&b!=null&&bldgAt(tok.x,tok.y)===b){openPlaceWin(p);return;}
+    // Use the same door grid as walkTo, including the door out of the
+    // current room. Only the actual walk opens doors and advances time.
+    const dest=nearestOpenCell(p.x,p.y,b,true);
+    if(!dest){toast('No accessible entrance to '+p.name+'.');return;}
+    walkTo(cc(dest[0]),cc(dest[1]),visit?()=>openPlaceWin(p):null);return;
+  }
   const cell=nearestOpenCell(p.x,p.y,b);
   if(!cell&&b==null){walkTo(p.x,p.y,()=>openPlaceWin(p));return;}
   if(!cell){
@@ -2042,6 +2068,7 @@ cv.addEventListener('click',e=>{
   const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
   if(GUARD_PICK){GUARD_PICK=null;selBar();toast('Guard: click one of your own.');return;}
   if(SELID!=='pc'){const m=whoById(SELID);if(m&&m!==ME0&&okPos(m)&&aHp(m)>0&&!m.carried){sendTo(m,x,y);return;}}
+  if(SC==='hommlet'&&townGoals().some(d=>d.p===traderBarn)&&Math.hypot(x-traderBarn.x,y-traderBarn.y)<2){goToPlace(traderBarn);return;}
   const b=bldgAt(x,y),pl=b!=null?placeAt(x,y):null;
   if(pl&&bldgAt(tok.x,tok.y)!==b){goToPlace(pl);return;}
   walkTo(x,y);
@@ -5864,7 +5891,7 @@ function bindInv(){
   });
 }
 let JW_TAB='quests';
-function openWin(kind){
+function openWin(kind,focusQuest=null){
   if(kind==='spells'){spellsWin();return;}
   if(kind==='tend'){tendWin();return;}
   if(kind==='party'){$('w-menu').classList.remove('on');ptyWin();return;}
@@ -5874,19 +5901,42 @@ function openWin(kind){
   if(kind==='char'||kind==='inv'){if(typeof GEAR!=='undefined')GEAR.who=whoById(SELID)&&SELID!=='pc'?SELID:'';charWin(kind==='char'?'sheet':'inv');return;}
   if(kind==='map'){
     const sd=SCENES[SC],lvn=LV&&sd.levelNames?sd.levelNames[LV]:'',s=520/Math.max(S.cols,S.rows),MW=Math.round(S.cols*s),MH=Math.round(S.rows*s);
-    winShell(sd.name+(lvn?' · '+lvn:''),REG?'Rooms you have entered · click one to walk there':'Click a place to walk there','<canvas id="bigmap" width="'+MW+'" height="'+MH+'" style="display:block;margin:0 auto;width:'+MW+'px;height:'+MH+'px;cursor:pointer;border:1px solid var(--brd2);background:#070605"></canvas>',pursFoot(),'',552);bindClose();
+    const goals=townGoals(),focus=goals.find(d=>d.id===focusQuest),hits=[];
+    const buttons=goals.map((d,i)=>'<button type="button" class="btn" data-walk-goal="'+i+'"'+(d===focus?' style="border-color:var(--gold);color:var(--gold)"':'')+'>'+ESC(d.title)+' · '+ESC(townLabel(d.p))+'</button>').join('');
+    const sub=focus?focus.title+' · '+townLabel(focus.p):REG?'Rooms you have entered · click one to walk there':'Click a place to walk there';
+    winShell(sd.name+(lvn?' · '+lvn:''),sub,
+      (buttons?'<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">'+buttons+'</div>':'')+
+      '<canvas id="bigmap" width="'+MW+'" height="'+MH+'" style="display:block;margin:0 auto;width:'+MW+'px;max-width:100%;height:auto;cursor:pointer;border:1px solid var(--brd2);background:#070605"></canvas>',
+      SC==='hommlet'?'<div class="win-f"><button class="btn" id="map-quests">Quests</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>':pursFoot(),'',552);bindClose();
+    if($('map-quests'))$('map-quests').onclick=()=>openWin('quests');
+    win.querySelectorAll('[data-walk-goal]').forEach(el=>el.onclick=()=>goToPlace(goals[+el.dataset.walkGoal].p));
     const bm=$('bigmap'),b=bm.getContext('2d');b.drawImage(mapImage(),0,0,MW,MH);
-    const tag=(t,x,y,col)=>{b.font='600 12px Alegreya, serif';const wd=b.measureText(t).width+10,X=Math.max(wd/2,Math.min(MW-wd/2,x));b.fillStyle='rgba(0,0,0,.7)';b.fillRect(X-wd/2,y-9,wd,18);b.fillStyle=col;b.textAlign='center';b.textBaseline='middle';b.fillText(t,X,y);};
+    const tag=(t,x,y,col,p)=>{
+      b.font='600 12px Alegreya, serif';const wd=b.measureText(t).width+10,X=Math.max(wd/2,Math.min(MW-wd/2,x));
+      const selected=p&&focus?.p===p;
+      b.fillStyle=selected?'#f1c66d':'rgba(0,0,0,.82)';b.fillRect(X-wd/2,y-9,wd,18);
+      b.fillStyle=selected?'#261906':col;b.textAlign='center';b.textBaseline='middle';b.fillText(t,X,y);
+      if(p)hits.push({p,X,y,wd});
+    };
     const seen=PLACES.filter(p=>explored(p.x,p.y));
-    seen.forEach(p=>tag(p.kind==='exit'?(p.label||p.name):p.name,p.x*s,p.y*s,p.kind==='exit'?'#e2b45c':'#f4ead2'));
+    if(goals.some(d=>d.p===traderBarn))seen.push(traderBarn);
+    seen.forEach(p=>{
+      const goal=goals.some(d=>d.p===p);
+      tag(goal?'◆ '+townLabel(p):p.label||p.name,p.x*s,p.y*s,goal?'#ffda84':p.kind==='exit'?'#e2b45c':'#f4ead2',p);
+    });
     S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(t.secret||!explored(cx,cy))return;const up=lvElev(t.levels.find(l=>l!==LV))>lvElev(LV);tag(up?'Stairs up ↑':'Stairs down ↓',cx*s,cy*s,'#e2b45c');});
     b.fillStyle='#e2b45c';b.beginPath();b.arc(tok.x*s,tok.y*s,6,0,Math.PI*2);b.fill();
-    bm.onclick=e=>{const r=bm.getBoundingClientRect(),x=(e.clientX-r.left)/s,y=(e.clientY-r.top)/s;const p=seen.find(q=>Math.hypot(q.x-x,q.y-y)<3);if(p){goToPlace(p);return;}if(!explored(x,y)){toast('You have not been there yet.');return;}walkTo(x,y);};return;
+    bm.onclick=e=>{
+      const r=bm.getBoundingClientRect(),px=(e.clientX-r.left-bm.clientLeft)*MW/bm.clientWidth,py=(e.clientY-r.top-bm.clientTop)*MH/bm.clientHeight;
+      const x=px/s,y=py/s,hit=hits.find(h=>Math.abs(h.X-px)<=h.wd/2&&Math.abs(h.y-py)<=10);
+      const p=hit?.p||seen.find(q=>Math.hypot(q.x-x,q.y-y)<3);
+      if(p){goToPlace(p);return;}if(!explored(x,y)){toast('You have not been there yet.');return;}walkTo(x,y);};return;
   }
   if(kind==='journal'||kind==='quests'||kind==='journal-log'){const Q=window.ADNDQuests,qt=kind==='quests'||(JW_TAB==='quests'&&kind!=='journal-log');JW_TAB=qt&&Q?'quests':'log';
     const tabs=Q?'<div class="win-tabs"><button data-jt="quests"'+(JW_TAB==='quests'?' class="on"':'')+'>Quests</button><button data-jt="log"'+(JW_TAB==='log'?' class="on"':'')+'>Log</button></div>':'';
     winShell('Journal',JW_TAB==='quests'?'Work '+(c.characterName||'you')+' has taken on':'Everything that has happened to '+(c.characterName||'you'),JW_TAB==='quests'?Q.journalBody():FEED.log.length?FEED.log.slice().reverse().join(''):'<div class="empty">Nothing recorded yet.</div>','',tabs,420);
     win.querySelectorAll('[data-jt]').forEach(b=>b.onclick=()=>{JW_TAB=b.dataset.jt;openWin(JW_TAB==='quests'?'quests':'journal-log');});
+    win.querySelectorAll('[data-qmap]').forEach(b=>b.onclick=()=>openWin('map',b.dataset.qmap));
     win.querySelectorAll('[data-qx]').forEach(b=>b.onclick=()=>{Q.abandon(b.dataset.qx);openWin('quests');});return;}
   if(kind==='rest'){
     if(!restAllowed())return;
@@ -7520,7 +7570,7 @@ try{checkJoined();}catch(e){}
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
 <script src="adnd-create.js?v=195501"></script>
-<script src="adnd-quests.js?v=196700"></script>
+<script src="adnd-quests.js?v=197200"></script>
 <script src="adnd-charwin.js?v=195800"></script>
 <script src="adnd-items.js?v=196200"></script>
 <script src="adnd-traps.js?v=196200"></script>
@@ -7546,7 +7596,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
 <script src="adnd-local-pilot.js?v=196501"></script>
-<script src="adnd-travel-panel.js?v=195800"></script>
+<script src="adnd-travel-panel.js?v=197200"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
