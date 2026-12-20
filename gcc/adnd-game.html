@@ -555,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=197900" data-host="scene"></script>
+<script src="adnd-session.js?v=198000" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -564,7 +564,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
-<script src="adnd-combat-save.js?v=196100"></script>
+<script src="adnd-combat-save.js?v=198000"></script>
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=196300"></script>
@@ -2870,7 +2870,7 @@ function startCombat(g,pick,forced=false,lookout=false){
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
-    allies:party().filter(a=>fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
+    allies:party().filter(a=>!a.dead&&!a.carried&&!a.fallen&&(!a.stay||stayHere(a))&&fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
   const intro=resume?'The fight is still on.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
   if(!resume)party().filter(a=>a.quest&&fitToFight(a)&&okPos(a)&&!CB.allies.includes(a)).forEach(a=>sys(ESC(aFirst(a))+' stands back: this is not the job '+(a.sex==='female'?'she':'he')+' was lent for.'));
@@ -3247,7 +3247,7 @@ function pcHold(){
   if(!segs.length){toast(CB.order.some((o,ix)=>ix>CB.oi&&o.foes)?'They act after segment 6 — you cannot hold that long.':'Nothing is left to wait for by segment 6.');return;}
   const seg=Math.min(...segs);let j=CB.oi;CB.order.forEach((o,ix)=>{if(ix>CB.oi&&o.seg<=seg)j=ix;});
   CB.order.splice(j+1,0,{seg,pc:true,held:true});
-  logl('You hold your initiative until segment '+seg+'.');CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,150);
+  logl('You hold your initiative until segment '+seg+'.');CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&combatDelay(go,150);
 }
 function newRound(){
   if(!CB||endCheck())return;
@@ -3301,15 +3301,20 @@ function rollInit(){
 function missileInHand(w){if(w===ME0){const c=curWeapon();return !!(c.ranged||c.hurledOnly||c.thrown);}return !!(aStat(w).ranged||(w.kind==='henchman'&&hWeapon(w).thrown));}
 function missileAdjOf(w){if(w===ME0)return +dexProf().missileAdjustment||0;try{const dx=w.ch?w.ch.dex:w.abil?w.abil.dex:null;return dx!=null&&RULES?+RULES.getDexterityDisplayProfile(+dx||10).missileAdjustment||0:0;}catch(e){return 0;}}
 const segOfW=w=>CB&&CB.segOf&&CB.segOf.has(w)?CB.segOf.get(w):(CB&&CB.init?CB.init.side:null);
+// A delayed turn from a closed fight must never advance its replacement.
+function combatDelay(fn,ms){
+  const battle=CB;
+  if(battle)setTimeout(()=>{if(CB===battle)fn();},ms);
+}
 function runOrder(i){
   if(!CB)return;if(endCheck())return;
   if(i>=CB.order.length){endRound();return;}
   const st=CB.order[i];if(st.gone){runOrder(i+1);return;}resolvePending((st.pc||st.allies)&&!st.held?st.seg-1:st.seg);if(endCheck())return;CB.oi=i;CB.held=!!st.held;CB.seg=st.seg;CB.tie=CB.order.some(o=>o!==st&&o.seg===st.seg);advanceChargers(st.seg);if(contactsDue(i)){CB.oi=i-1;runOrder(i);return;}
   if(st.pcArrive){pcArrive(()=>runOrder(i+1));return;}
-  if(st.aArrive){allyArrive(st.aArrive,()=>{hud();draw();CombatSave.save("next");setTimeout(()=>runOrder(i+1),320);});return;}
-  if(st.arrive){const f=st.arrive;CB.foeNow=f;foeArrive(f);hud();draw();CombatSave.save("next");setTimeout(()=>{if(!CB)return;CB.foeNow=null;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},420);return;}
-  if(st.allies&&st.heroic){allyHeroic(st.list[0]);hud();draw();CombatSave.save("next");setTimeout(()=>runOrder(i+1),CB.went&&CB.went.has(st.list[0])?320:0);return;}
-  if(st.allies&&st.mac===2){allyMac2(st.list[0]);hud();draw();CombatSave.save("next");setTimeout(()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},320);return;}
+  if(st.aArrive){allyArrive(st.aArrive,()=>{hud();draw();CombatSave.save("next");combatDelay(()=>runOrder(i+1),320);});return;}
+  if(st.arrive){const f=st.arrive;CB.foeNow=f;foeArrive(f);hud();draw();CombatSave.save("next");combatDelay(()=>{if(!CB)return;CB.foeNow=null;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},420);return;}
+  if(st.allies&&st.heroic){allyHeroic(st.list[0]);hud();draw();CombatSave.save("next");combatDelay(()=>runOrder(i+1),CB.went&&CB.went.has(st.list[0])?320:0);return;}
+  if(st.allies&&st.mac===2){allyMac2(st.list[0]);hud();draw();CombatSave.save("next");combatDelay(()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut&&pcFalls())return;runOrder(i+1);},320);return;}
   if(st.allies){const go=()=>alliesAct(false,()=>runOrder(i+1),st.list),fast=st.mac?[]:fasterFoesFor(st.seg,st.list.filter(allyUp));
     if(fast.length){sys('Same segment: '+(fast.length>1?'their weapons are faster':'the '+ESC(fast[0].name.toLowerCase())+'’s weapon is faster')+' than '+ESC(fast.length>1?'your company’s':aFirst(fast[0].foeTgt)+'’s')+' — '+(fast.length>1?'they strike':'it strikes')+' first.');foesAct(fast,go,false);}else go();return;}
   if(st.pc&&st.mac===2){
@@ -3324,8 +3329,8 @@ function runOrder(i){
 }
 function playerTurn(surprise){
   if(!CB)return;if(endCheck())return;
-  if(CB.pcDone||CB.pcOut){const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,CB.pcOut?150:0);return;}   // already struck (against a charge), or down
-  if(casting(ME0)){logl('You are still casting.');const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,150);return;}
+  if(CB.pcDone||CB.pcOut){const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&combatDelay(go,CB.pcOut?150:0);return;}   // already struck (against a charge), or down
+  if(casting(ME0)){logl('You are still casting.');const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&combatDelay(go,150);return;}
   if(!surprise)altCheck(ME0);
   CB.phase='pc';LOOKID=null;CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
   {const b=boundTgt(ME0)||tgOf(ME0);if(b)CB.target=b;}
@@ -3334,7 +3339,7 @@ function playerTurn(surprise){
 }
 function afterPlayer(){
   if(!CB)return;CB.phase='foes';CB.pcDone=true;renderInit();barState();saveChar(CUR);saveFoes();hud();draw();
-  if(endCheck())return;const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,250);
+  if(endCheck())return;const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&combatDelay(go,250);
 }
 function endRound(){if(!CB)return;
   CB.oi=CB.order.length;resolvePending(10);endFlights();if(endCheck())return;
@@ -3351,7 +3356,7 @@ function endRound(){if(!CB)return;
       }
     }
   }
-  trackerHud();CombatSave.save('round');setTimeout(newRound,350);}
+  trackerHud();CombatSave.save('round');combatDelay(newRound,350);}
 // ── missiles (1.6.2.6) ──
 // everyone fighting in the same melee as this figure: linked through any two foes within 10 ft of each other
 function meleeGroup(seed){
@@ -3455,7 +3460,7 @@ function foesAct(list,done,surprise){
   let L=list.filter(f=>{if(fighting(f))return true;if(f.diedRound!==CB.round||f.diedSeg!==seg||f.surrendered||f.fled)return false;
     const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor){sys('The faster weapon struck first: the '+ESC(f.name.toLowerCase())+'’s blow never lands.');return false;}return true;});
   let i=0;
-  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){CB.foeNow=null;hud();draw();done();return;}const f=L[i++];if(!CB.acted.has(f)){CB.foeNow=f;foeAct(f,surprise);}hud();draw();CombatSave.save("foes",L.slice(i));setTimeout(next,420);};
+  const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length){CB.foeNow=null;hud();draw();done();return;}const f=L[i++];if(!CB.acted.has(f)){CB.foeNow=f;foeAct(f,surprise);}hud();draw();CombatSave.save("foes",L.slice(i));combatDelay(next,420);};
   next();
 }
 // ── monsters commit to a plan before the roll (1.6.1.2): settled as the round opens, before you declare, and hidden until
@@ -3926,7 +3931,7 @@ function pcAttack(f,force){
 // a charge still closing lands in the segment it arrives (1.6.1.3)
 function pcArrive(done){
   const c=CB.pcCharge;CB.pcCharge=null;if(!c||CB.pcOut||curHp()<=0){done();return;}
-  const f=c.f,end=()=>{if(!CB)return;saveChar(CUR);saveFoes();hud();draw();if(endCheck())return;CombatSave.save("next");setTimeout(done,250);};
+  const f=c.f,end=()=>{if(!CB)return;saveChar(CUR);saveFoes();hud();draw();if(endCheck())return;CombatSave.save("next");combatDelay(done,250);};
   if(!fighting(f)){logl('The '+f.name.toLowerCase()+' is out of the fight before you reach it — your charge is spent.');end();return;}
   CB.seg=CB.order[CB.oi].seg;
   const hit=()=>{if(!CB)return;if(foeMeetsCharge(f,ME0)&&curHp()<=0){if(!pcFalls())end();return;}if(fighting(f))resolvePcAttack(f,c.w,{charge:true});end();};
@@ -4010,7 +4015,7 @@ function heroicAssault(){
   T.forEach(f=>{if(fighting(f))resolvePcAttack(f,w,{one:true});});
   CB.heroicOnly=false;afterPlayer();
 }
-function pcWait(){logl('You wait for your initiative.');CB.heroicOnly=false;CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&setTimeout(go,150);}
+function pcWait(){logl('You wait for your initiative.');CB.heroicOnly=false;CB.phase='foes';renderInit();barState();const go=CB.after;CB.after=null;CombatSave.save("afterPC");go&&combatDelay(go,150);}
 // monk open hand (Table 1.3.7.4A): attacks a round, and the d20 roll that earns one more
 const MONK_OPEN=[[1,0,'1d3'],[1,0,'1d4'],[1,0,'1d6'],[1,16,'1d6'],[1,16,'1d6+1'],[1,11,'1d6+1'],[1,11,'1d6+2'],[1,11,'2d6'],[2,0,'2d6+1'],[2,0,'2d6+1'],
   [2,13,'2d6+2'],[2,13,'3d6'],[2,13,'3d6+1'],[3,0,'3d6+1'],[3,0,'4d6'],[4,0,'5d6'],[4,0,'6d6']];
@@ -4696,13 +4701,13 @@ function followStep(sp){
 }
 function drawParty(z){
   party().forEach(m=>{if(!okPos(m)||m.carried)return;if(m.fallen&&!(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)))return;const [X,Y]=w2s(...drawPos(m)),r=Math.max(8,z*.3),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
-    if(gone)return;ctx.save();
-    ctx.globalAlpha=down?.6:1;ctx.fillStyle=down?'#2a2a24':m.kind==='henchman'?'#2e4a3a':'#34402a';ctx.strokeStyle=down?'#6a6a5a':m.kind==='henchman'?'#9fd0a8':'#b8c98a';ctx.lineWidth=2;
+    if(gone||m.stay&&!stayHere(m))return;ctx.save();
+    const apart=CB&&!down&&!CB.allies.includes(m);ctx.globalAlpha=apart?.5:down?.6:1;ctx.fillStyle=down?'#2a2a24':m.kind==='henchman'?'#2e4a3a':'#34402a';ctx.strokeStyle=down?'#6a6a5a':m.kind==='henchman'?'#9fd0a8':'#b8c98a';ctx.lineWidth=2;
     if(m.routing)ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);
     const act=HT()&&HT().a===m;if(act){ctx.shadowColor='rgba(226,180,92,.8)';ctx.shadowBlur=12;ctx.strokeStyle='#e2b45c';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X,Y,r+4,0,Math.PI*2);ctx.stroke();ctx.shadowBlur=0;}
     ctx.fillStyle=down?'#9a9a8a':'#eaf3dc';ctx.font='700 '+Math.round(r*.85)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(down?'✕':(m.name||'?').charAt(0),X,Y+1);fxMark(X,Y,r,effectsCount(m));
     if(hp<mx&&!down){const w=r*2;ctx.fillStyle='#1d2a16';ctx.fillRect(X-r,Y+r+3,w,4);ctx.fillStyle='#8fd08f';ctx.fillRect(X-r,Y+r+3,w*Math.max(0,hp/mx),4);}
-    if(!CB&&(cam.z>=.8||act)){ctx.font='600 10px Alegreya, serif';const nm=aFirst(m),nw=ctx.measureText(nm).width+8;ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(X-nw/2,Y-r-15,nw,13);ctx.fillStyle='#d6e6c8';ctx.fillText(nm,X,Y-r-8);}
+    if(apart||(!CB&&(cam.z>=.8||act))){ctx.font='600 10px Alegreya, serif';const nm=aFirst(m)+(apart?' · sitting out':''),nw=ctx.measureText(nm).width+8;ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(X-nw/2,Y-r-15,nw,13);ctx.fillStyle='#d6e6c8';ctx.fillText(nm,X,Y-r-8);}
     ctx.restore();});
 }
 function partyHud(){
@@ -4818,9 +4823,9 @@ function alliesAct(surprise,done,list){
   if(!CB)return;CB.phase='allies';const L=(list||CB.allies).filter(allyUp);let i=0;
   const next=()=>{if(!CB)return;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return;}if(endCheck())return;if(i>=L.length||!CB.foes.some(fighting)){draw();done();return;}
     const a=L[i++];if(!allyUp(a)||(CB.went&&CB.went.has(a))||(surprise&&CB.inSurprise&&CB.sseg<=surOf(a))){next();return;}
-    if(commanded(a)&&CB.foes.some(fighting)){CB.remainingAllies=L.slice(i);henchTurn(a,surprise,()=>{hud();draw();setTimeout(next,200);});return;}
+    if(commanded(a)&&CB.foes.some(fighting)){CB.remainingAllies=L.slice(i);henchTurn(a,surprise,()=>{hud();draw();combatDelay(next,200);});return;}
     CB.uiAlly=a;allyAct(a,surprise);if(CB&&CB.went)CB.went.add(a);hud();draw();
-    CombatSave.save("allies",L.slice(i));const battle=CB;setTimeout(()=>{if(!battle||CB!==battle)return;CB.uiAlly=null;next();},320);};
+    CombatSave.save("allies",L.slice(i));const battle=CB;combatDelay(()=>{if(!battle||CB!==battle)return;CB.uiAlly=null;next();},320);};
   next();
 }
 // ── henchmen under your command (GMG 2.2.3: the player runs henchmen; hirelings are the game's) ──
@@ -4940,7 +4945,7 @@ function henchFallBack(dest){
 function setAutoHench(on){
   if(!RET)return;RET.autoHench=!!on;saveRet();
   sys(on?'Company default is now standing orders.':'Company default is now player commands.');
-  const h=HT();if(on&&h&&!commanded(h.a)&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);follow=true;renderWield();renderTarget();barState();hud();draw();if(!endCheck()){CombatSave.save('allies',CB.remainingAllies);setTimeout(h.done,200);}}
+  const h=HT();if(on&&h&&!commanded(h.a)&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);if(!CB)return;CB.went?.add(h.a);follow=true;renderWield();renderTarget();barState();hud();draw();if(!endCheck()){CombatSave.save('allies',CB.remainingAllies);combatDelay(h.done,200);}}
   else hud();
 }
 function aBudget(a,surprise){const sq=Math.floor(aStat(a).move*hasteF(a)/FT+1e-9);return surprise?segCap(sq):sq;}
@@ -4997,7 +5002,7 @@ function allyCloseIn(a,t,surprise){
       a.x=cc(p[p.length-1][0]);a.y=cc(p[p.length-1][1]);hEngaged(a).filter(x=>!eng0.includes(x)).forEach(bar);line(allyName(a)+' steps '+ftOf(p.length)+' ft to get a clear blow.');
       if(canReach(a,f)&&!CB.noAtk.has(fk(a)+'>'+fk(f)))allyStrike(a,f);return;}}
   let route=null,T=t;for(const f of order){const p=strikePath(ci(a.x),ci(a.y),probe,f,avoid);if(p&&p.length){route=p;T=f;break;}}
-  if(!route){const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){if(!approach(a,t,full))stuck(a);return;}
+  if(!route){const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y),false,(x,y)=>bodyAt(x,y,[a,t],'party'));if(!p||!p.length){if(!approach(a,t,full))allyBlocked(a);return;}
     route=[];for(const c of p){if(c[0]===ci(t.x)&&c[1]===ci(t.y))break;route.push(c);}}
   const steps=uncrowd(route,Math.min(full,route.length),probe);if(!steps){sys(ESC(aFirst(a))+' cannot get past to the fight.');return;}a.x=cc(route[steps-1][0]);a.y=cc(route[steps-1][1]);
   if(canReach(a,T)){CB.noAtk.add(fk(a)+'>'+fk(T));CB.noAtk.add(fk(T)+'>'+fk(a));line(allyName(a)+' closes with the <b class="foe">'+ESC(T.name.toLowerCase())+'</b>.');}
@@ -5050,7 +5055,7 @@ function allyDo(a,P,st,foes,reach,surprise){
 function approach(a,t,budget){const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y));if(!p)return false;
   const go=[];for(const c of p){if(go.length>=budget||bodyAt(c[0],c[1],[a],'party'))break;go.push(c);}while(go.length&&crowdedBy(allyAt(a,go[go.length-1])))go.pop();if(!go.length)return false;
   const c=go[go.length-1];a.x=cc(c[0]);a.y=cc(c[1]);line(allyName(a)+' moves up behind.');return true;}
-function stuck(a){CB.stuckSaid=CB.stuckSaid||new Set();if(CB.stuckSaid.has(a))return;CB.stuckSaid.add(a);sys(ESC(aFirst(a))+' cannot get past to the fight and waits for an opening.');}
+function allyBlocked(a){CB.stuckSaid=CB.stuckSaid||new Set();if(CB.stuckSaid.has(a))return;CB.stuckSaid.add(a);sys(ESC(aFirst(a))+' cannot get past to the fight and waits for an opening.');}
 function cellsAway(from,budget){
   const N=NC,fx=ci(from.x),fy=ci(from.y),foes=CB.foes.filter(fighting);let best=null,bs=-1;
   for(let cy=Math.max(0,fy-budget);cy<=Math.min(NR-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
@@ -7221,7 +7226,9 @@ let CAST_MSG='',LOOKID=null;
 function actorNow(){return !CB?null:HT()?HT().a:CB.phase==='pc'||CB.phase==='moving'?ME0:null;}
 function noSwitch(a){
   if(!CB||!a||a===ME0)return 'no';const n=aFirst(a);
+  if(!CB.allies.includes(a))return n+' is not in this fight.';
   if(HT()&&HT().a===a)return 'no';
+  if(CB.interrupted?.includes(a))return n+' already has a turn in progress.';
   if(!allyUp(a))return n+' is out of the fight.';if(a.routing)return n+' has broken and is running.';if(!commanded(a))return n+' acts by '+(a.sex==='female'?'herself':'himself')+'.';
   if(CB.went&&CB.went.has(a))return n+' has acted this round.';if(casting(a))return n+' is still casting.';
   if(!CB.inSurprise&&segOfW(a)!=null&&+CB.seg>0&&segOfW(a)>CB.seg)return n+' acts on segment '+segOfW(a)+'.';
@@ -7234,13 +7241,26 @@ function noSwitch(a){
 // take this henchman's turn now; whoever was due comes back afterwards
 function actAs(a){
   const why=noSwitch(a);if(why){if(why!=='no'&&(CB.phase==='pc'||CB.phase==='hench'))toast(why);return false;}
-  if(CB.phase==='pc'){const sur=!!CB.inSurprise;henchTurn(a,sur,()=>{hud();draw();playerTurn(sur);});}
-  else{const p=HT();CB.hturn=null;henchTurn(a,p.surprise,()=>{hud();draw();henchTurn(p.a,p.surprise,p.done);});}
+  const previous=HT();
+  if(!CB.interrupted?.length)CB.interruptedDone=previous?.done;
+  (CB.interrupted??=[]).push(previous?.a||ME0);
+  CB.hturn=null;
+  henchTurn(a,!!CB.inSurprise,returnControl);
   hud();return true;
+}
+// The checkpoint stores the interrupted actors by identity. Rebuild callbacks on reload.
+function returnControl(){
+  const w=CB.interrupted.pop();
+  hud();draw();
+  if(w===ME0)return playerTurn(!!CB.inSurprise);
+  const next=CB.interrupted.length?returnControl:CB.interruptedDone;
+  if(!CB.interrupted.length)delete CB.interruptedDone;
+  if(!allyFights(w)||CB.went?.has(w))return next();
+  henchTurn(w,!!CB.inSurprise,next);
 }
 function ownClick(w){
   if(w===ME0){if(curHp()<=0||CB.pcOut)return false;if(CB.phase==='pc'||CB.phase==='moving'){if(LOOKID){LOOKID=null;hud();draw();}return false;}LOOKID='pc';hud();draw();return true;}
-  if(!allyUp(w))return false;
+  if(!CB.allies.includes(w)||!allyUp(w))return false;
   if(HT()&&HT().a===w){if(LOOKID){LOOKID=null;hud();draw();}return true;}
   LOOKID=String(w.id);hud();draw();return true;     // looking only: control stays with whoever is acting (Act now on the tracker row hands it over)
 }
@@ -7347,7 +7367,7 @@ function trackerHud(){
     const actNow=!foe&&!you&&!dec&&noSwitch(w)===''?'<button class="btn" data-actnow="'+ESC(id)+'" style="float:right;margin:2px 0 0 4px;font-size:12px">Act now</button>':'';
     return '<div style="position:relative">'+ '<'+tag+' class="trk'+cls+'" '+attrs+(active?' aria-current="step"':'')+'><i style="color:'+(active?'#ffdc86':color)+'">'+mark+'</i><span>'+picture+'<b>'+ESC(label(w))+'</b><small>'+sub+'</small></span></'+tag+'>'+actNow+(actNow?'<div style="clear:both"></div>':'')+'</div>';
   }).join('');
-  if(party().some(m=>m.kind==='henchman'))h+='<label style="display:block;margin-top:8px;font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Use standing orders by default for henchmen</label>';
+  if(CB.allies.some(m=>m.kind==='henchman'&&allyFights(m)))h+='<label style="display:block;margin-top:8px;font-size:12px;color:var(--tx3);cursor:pointer" title="OSRIC GMG 2.2.3: the player runs henchmen. Hirelings are always run by the game."><input type="checkbox" id="autoh"'+(RET.autoHench?' checked':'')+' style="vertical-align:-2px"> Use standing orders by default for henchmen</label>';
   h+=famLine();
   body.innerHTML=h;
   trackerHover=null;

@@ -129,10 +129,14 @@ const CombatSave=(()=>{
       if(b.mac2)b.mac2=false;
       if(surprise)alliesAct(true,surpriseFoes);else next();
     };
+    const continueAllies=()=>alliesAct(surprise,alliesDone,b.remainingAllies);
+    if(b.interrupted?.includes(ME0))b.after=afterPC;
+    else if(b.interrupted?.length)b.interruptedDone=continueAllies;
     function onward(){
       if(s.step==='round')return newRound();
       if(s.step==='next')return next();
       if(s.step==='afterPC')return afterPC();
+      if(s.step==='allies'&&b.interrupted?.length)return returnControl();
       if(s.step==='allies')return alliesAct(surprise,alliesDone,s.list);
       if(s.step==='foes'){
         const done=surprise?nextSurpriseSeg:st.pc?()=>{b.after=next;playerTurn(false)}:
@@ -142,7 +146,7 @@ const CombatSave=(()=>{
     }
     if(s.step==='input'){
       if(b.phase==='pc')b.after=afterPC;
-      if(b.phase==='hench')b.hturn.done=()=>alliesAct(surprise,alliesDone,b.remainingAllies);
+      if(b.phase==='hench')b.hturn.done=b.interrupted?.length?returnControl:continueAllies;
     }else b.phase='foes';
     follow=!b.hturn;
     const focus=b.hturn?.a||tok;cam.x=focus.x;cam.y=focus.y;

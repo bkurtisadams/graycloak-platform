@@ -16,7 +16,8 @@ async def check(p,road=False):
                 distance:{roll:6,yards:60,close:false}}));
               history.replaceState(null,'',ADNDWhere.link('adnd-game.html?enter=1&road=1',CUR._id));
               await ADNDRoad.begin(CUR._id,true);
-              const g=ENC.groups[0];g.preset={sur:{pc:0,foe:0,base:0}};startCombat(g)
+              if(!CB)document.querySelector('[data-rc=fight]').click()
+              if(!CB)document.querySelector('[data-rc=attack-now]').click()
             }""")
         else:
             await q.evaluate(SETUP,dict(pc=3,w=0))
