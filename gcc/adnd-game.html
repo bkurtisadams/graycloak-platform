@@ -473,7 +473,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=196501" data-host="scene"></script>
+<script src="adnd-session.js?v=196600" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -4099,7 +4099,7 @@ function barState(){
   const my=CB&&(CB.phase==='pc'||CB.phase==='hench');
   document.querySelectorAll('[data-cact]').forEach(b=>{const t={flee:HT()?'Fall back':'Flee',end:'End Turn'}[b.dataset.cact];if(t){const n=[...b.childNodes].reverse().find(x=>x.nodeType===3&&x.textContent.trim());if(n)n.textContent=n.textContent.replace(/(Fall back|Flee|End turn|Hold)/,t);}});
   document.querySelectorAll('[data-cact]').forEach(b=>{b.disabled=!my&&b.dataset.cact!=='use'&&b.dataset.cact!=='switch';b.classList.toggle('lit',my&&(b.dataset.cact==='attack'?!!CB.target&&!barDecl():b.dataset.cact==='cast'&&barDecl()==='cast'));b.classList.toggle('go',my&&b.dataset.cact==='attack'&&!!CB.target&&!barDecl());});
-  {const ab=document.querySelector('[data-cact="attack"]');if(ab){if(ab._orig==null)ab._orig=ab.innerHTML;const ci=my&&!barDecl()?commitInfo():null,old=document.querySelector('[data-cact="close"]');
+  {const ab=document.querySelector('[data-cact="attack"]');if(ab){if(ab._orig==null)ab._orig=ab.innerHTML;const ci=CB?.phase==='pc'&&CB.heroicOnly?{label:'Heroic Assault',sub:'Up to '+fLvl(FTR)+' foes'}:my&&!barDecl()?commitInfo():null,old=document.querySelector('[data-cact="close"]');
     ab.classList.toggle('named',!!ci);ab.innerHTML=ci?'<span class="n">1</span><b>'+ESC(ci.label)+'</b><small>'+ESC(ci.sub||'')+'</small>':ab._orig;
     if(ci&&ci.off)ab.classList.remove('lit','go');
     if(ci&&ci.mode==='charge'&&!CB.mac2){if(!old)ab.insertAdjacentHTML('afterend','<button class="slot named" data-cact="close"><b>Close in</b><small>no attack this round</small></button>');}else if(old)old.remove();}}
@@ -4115,6 +4115,7 @@ $('abar').addEventListener('click',e=>{
     if(a==='attack')henchAttack(CB.target);else if(a==='close')henchAttack(CB.target,'close');else if(a==='hold')toast('Only your own character holds initiative for now.');else if(a==='flee')henchFallBack();
     else if(a==='end'){line(allyName(HT().a)+' ends the turn.');henchEnd();}return;}
   if(CB.phase!=='pc'){toast('It is the foes’ turn — wait for yours.');return;}
+  if(CB.heroicOnly&&a==='attack'){heroicAssault();return;}
   if(CB.heroicOnly&&a==='end'){pcWait();return;}
   if((CB.heroicOnly||CB.mac2)&&a!=='attack'&&a!=='end'){toast(CB.mac2?'Segment '+CB.seg+': attack, or end your turn.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
   if(a==='attack')pcAttack(CB.target);

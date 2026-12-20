@@ -126,10 +126,11 @@ for (let i = 0; i < 2000; i++) {
   if (!inRange(CG.rollHp('ranger', 17), 8, 22)) hpOk = false;
   if (!inRange(CG.rollHp('thief', 19), 4, 8)) hpOk = false;
   if (!inRange(CG.rollMulticlassHp(['fighter','thief'], 10), 1, 8)) hpOk = false;
-  if (!inRange(CG.rollMulticlassHp(['fighter','magic-user'], 17), 3, 9)) hpOk = false;
-  if (!inRange(CG.rollMulticlassHp(['cleric','ranger'], 10), 1, 12)) hpOk = false;
+  if (!inRange(CG.rollMulticlassHp(['fighter','magic-user'], 17), 4, 10)) hpOk = false;
+  if (!inRange(CG.rollMulticlassHp(['cleric','ranger'], 10), 2, 12)) hpOk = false;
 }
-ok('hit points: monk 2d4, Con 19 turns a 1 into a 2, multi-class per class with fractions dropped', hpOk);
+ok('hit points: monk 2d4, Con 19 turns a 1 into a 2, multiclass adjusted total rounded once', hpOk);
+ok('half points round up and each level grants at least one HP', CG.classHpGain(19,2) === 10 && CG.classHpGain(1,3) === 1 && CG.classHpGain(-2,2) === 1);
 
 // --- derived rolls ---
 const hp = CG.rollHp('fighter', 15);
