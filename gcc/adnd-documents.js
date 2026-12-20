@@ -59,3 +59,93 @@ window.ADNDDocuments=(()=>{
   }
   return Object.freeze({actor,inventory});
 })();
+
+// Shared item model. Legacy rows are projected without modifying the save.
+window.ADNDItemRules=(()=>{
+const ISAVE = { crystal: [5, 5, 19, 20, 10, 5, 3, 15], leather: [10, 3, 4, 20, 1, 6, 4, 13], metal: [7, 1, 6, 20, 1, 2, 1, 11], paper: [16, 2, 11, 20, 1, 20, 18, 20],
+  pottery: [10, 3, 17, 20, 5, 6, 3, 5], cloth: [12, 1, 10, 20, 1, 15, 10, 14], stone: [3, 1, 17, 18, 1, 2, 1, 14], wood: [10, 1, 10, 20, 2, 7, 5, 10] };
+const ISAVE_COL = { acid: 0, cold: 1, crush: 2, disintegrate: 3, fall: 4, magicfire: 5, fire: 6, lightning: 7 };
+function inferMaterial(r) {
+  const n = String(r.name || '').toLowerCase();
+  if (r.treasure === 'gem') return 'stone';
+  if (/parchment|scroll(?!case)|spellbook|book|map\b|paper/.test(n)) return 'paper';
+  if (/vial|potion|bottle|glass|lens/.test(n)) return 'crystal';
+  if (/^oil|oil flask|\bjar\b|\burn\b|bone/.test(n)) return 'pottery';
+  if (/gem|quartz|turquoise|onyx|garnet|pearl|topaz|opal|chalk|sling stone|stone/.test(n)) return 'stone';
+  if (/leather|backpack|pouch|purse|satchel|waterskin|quiver|saddle|boots|belt/.test(n)) return 'leather';
+  if (/rope|sack|blanket|bedroll|canvas|cloak|robe|net\b|thread|cloth|tent|ration|soap|padded/.test(n)) return 'cloth';
+  if (/torch|club|staff|bow|arrow|bolt|javelin|spear|lance|pole|ladder|shield|\bbox\b|chest|barrel|firewood|wooden|instrument|dart/.test(n)) return 'wood';
+  return 'metal';
+}
+
+const materials={crystal:'Crystal / glass',leather:'Leather',metal:'Metal',paper:'Paper',pottery:'Pottery / bone',cloth:'Rope / cloth',stone:'Stone / gem',wood:'Wood'};
+const types=['equipment','weapon','armor','shield','ammunition','container','consumable','scroll','treasure','light','magic item'];
+function profile(r){
+  const doc=r.itemRules||{};
+  if(doc.version!=null&&doc.version!==1)throw Error('Unsupported item rules version.');
+  const n=String(r.name||'');
+  const type=doc.type||(+r.cap>0||r.capQty?'container':r.treasure?'treasure':
+    ({weapon:'weapon',ranged:'weapon',armor:'armor',shield:'shield',ammo:'ammunition'})[r.notes]||
+    (/^scroll/i.test(n)?'scroll':/^(torch|lantern)/i.test(n)?'light':/^(potion|ration)/i.test(n)?'consumable':r.magic?'magic item':'equipment'));
+  const catalog=window.ADNDEquipment;
+  const group=({weapon:'WEAPONS',ranged:'RANGED_WEAPONS',armor:'ARMOR',shield:'SHIELDS',ammo:'AMMO',supply:'SUPPLIES'})[r.notes];
+  const template=r.ref&&catalog?.[group]?.[r.ref];
+  const material=doc.material||template?.material||inferMaterial(template?.name?{...r,name:template.name}:r);
+  const enhancement=doc.enhancement??Number(/\+\s*(\d+)/.exec(n)?.[1]||0);
+  const artifact=doc.artifact??(r.artifact||r.relic?2:0);
+  const protection=doc.protection??'exposed';
+  if(!types.includes(type)||!Object.hasOwn(materials,material)||![0,2,3].includes(artifact)||
+     !['exposed','intact','sealed'].includes(protection)||!Number.isSafeInteger(enhancement)||enhancement<0||
+     !Number.isSafeInteger(doc.adjustment??0)||!Number.isSafeInteger(doc.until??0))throw Error('Invalid item save settings.');
+  const magic=!!(artifact||enhancement||r.magic||r.treasure==='magic'||(!r.itemRules&&/magic/i.test(n)));
+  return Object.freeze({version:1,type,material,enhancement,artifact,protection,magic,adjustment:doc.adjustment??0,until:doc.until??0});
+}
+function bonus(p){return (p.magic?Math.max(2,p.enhancement+1):0)+p.adjustment;}
+function need(r,kind){
+  if(!Object.hasOwn(ISAVE_COL,kind))throw Error('Unknown item hazard.');
+  const p=profile(r),override=r.itemRules?.targets?.[kind];
+  if(override!=null&&(!Number.isInteger(override)||override<1||override>20))throw Error('Invalid item target.');
+  return p.artifact||override||ISAVE[p.material][ISAVE_COL[kind]]-bonus(p);
+}
+function inactive(r,minute){return !!r?.itemRules?.artifact&&r.itemRules.until>minute;}
+function editor(host,r,container){
+  const p=profile(r),section=document.createElement('details');
+  section.style.cssText='border-top:1px solid #654f37;padding-top:6px;color:#dfba78;font-size:14px';
+  const title=document.createElement('summary');title.textContent='Item saving throws · GM'+(r.itemRules?.material?'':' · suggested material');title.style.cursor='pointer';section.append(title);
+  const grid=document.createElement('div');section.append(grid);
+  grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px;margin:8px 0';
+  function field(k,label,options){
+    const l=document.createElement('label');l.className='gr-f';l.textContent=label;
+    const el=document.createElement(options?'select':'input');el.id='iw-'+k;
+    if(options)for(const [v,t] of Object.entries(options))el.add(new Option(t,v));
+    else{el.type='number';el.step='1';if(k==='enhancement')el.min='0';}
+    el.value=String(p[k]);l.append(el);grid.append(l);return el;
+  }
+  const type=field('type','Type',Object.fromEntries(types.map(t=>[t,t])));
+  const mat=field('material','Material',materials),plus=field('enhancement','Magic plus'),adj=field('adjustment','Save adjustment');
+  const art=field('artifact','Artifact / relic',{0:'Normal',2:'Save on 2+',3:'Save on 3+'});
+  const cover=field('protection','Contents',{exposed:'Roll separately',intact:'Safe if intact',sealed:'Always protected'});
+  const touched=new Set();
+  for(const el of [type,mat,plus])el.onchange=()=>touched.add(el);
+  container.addEventListener('change',()=>{if(!container.checked&&type.value==='container')type.value='equipment';});
+  const help=document.createElement('div');help.textContent='Contents protection applies to containers. Artifacts lose their powers for 1d6 days on failure.';section.append(help);
+  host.append(section);
+  return (name,qty)=>{
+    if(!plus.value||!adj.value||!plus.checkValidity()||!adj.checkValidity())throw Error('Use whole numbers for item modifiers.');
+    if(+art.value&&qty!==1)throw Error('Keep each artifact as a single item.');
+    const doc={...r.itemRules,version:1,type:container.checked?'container':type.value,
+      material:mat.value,enhancement:+plus.value,adjustment:+adj.value,artifact:+art.value,
+      protection:container.checked?cover.value:'exposed'};
+    if(!container.checked&&doc.type==='container')throw Error('Check Container and set its capacity first.');
+    if(r._new){
+      const guessed=profile({name});
+      if(!touched.has(mat))doc.material=guessed.material;
+      if(!touched.has(plus))doc.enhancement=guessed.enhancement;
+      if(!container.checked&&!touched.has(type))doc.type=guessed.type;
+    }
+    if(!doc.artifact)delete doc.until;
+    profile({...r,itemRules:doc});return doc;
+  };
+}
+return Object.freeze({profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+})();

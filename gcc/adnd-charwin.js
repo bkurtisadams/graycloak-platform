@@ -1799,6 +1799,11 @@ function gearInfo(c,r){
     if(def.capQty)row('Ammunition',kids(c,r._id).reduce((n,x)=>n+(+x.qty||1),0)+' / '+def.capQty);
     else if(capOf(r))row('Contents',lbText(heldW(c,r._id)+bagCount(r),'0')+' / '+capOf(r)+' lb');
     if(r.value!=null)row('Value',r.value+' gp');
+    if(r.itemRules?.until&&window.ADNDItemRules.inactive(r,nowAbs()))row('Powers','Suppressed · '+(r.itemRules.until-nowAbs())+' min remaining');
+    if(isGM()){
+      const rules=window.ADNDItemRules,profile=rules.profile(r);
+      row('Item saves',rules.materials[profile.material]+(profile.artifact?' · artifact '+profile.artifact+'+':' · modifier '+rules.bonus(profile)));
+    }
     if(r.memo)add('p',r.memo,'white-space:pre-wrap;margin:8px 0');
   }
   const close=add('button','Close','margin:10px 0 0 auto;display:block;padding:6px 16px;border-radius:4px;border:1px solid #856438;background:#392a1a;color:#efd699;font:inherit;cursor:pointer');
@@ -1830,6 +1835,7 @@ function itemWin(r){
     '<button class="btn" id="iw-cancel" style="margin-left:auto">Cancel</button><button class="buy" id="iw-save">Save</button></div>';
   winShell(r._new?'New item':gShown(r),(r.no?'item no. '+r.no+' · ':'')+(mg&&!hid?'Magic container':cont?'Container':r.magic&&!hid?'Magic item':'Item'),body,foot,'',508);
   const v=id=>$(id),num=id=>{const x=parseFloat(v(id).value);return isFinite(x)&&x>=0?x:null;},back=()=>charWin('inv');
+  const saveRules=gm?window.ADNDItemRules.editor(v('iw-name').closest('.iw-compact'),r,v('iw-cont')):null;
   v('iw-cancel').onclick=back;
   if(d?.capQty&&!capOf(r)){
     // Ordinary quivers are limited by ammunition count, not by pounds.
@@ -1865,6 +1871,11 @@ function itemWin(r){
 
     }
     const nm=hid?(r.label||r.name):v('iw-name').value.trim();if(!nm){toast('It needs a name.');return;}
+    if(gm){
+      try{r.itemRules=saveRules(nm,Math.max(1,Math.floor(num('iw-qty')||1)));}
+      catch(e){return toast(e.message);}
+      if(r.itemRules.artifact||r.itemRules.enhancement)v('iw-magic').checked=true;
+    }
     if(hid){}else if(known){if(nm===r.name)delete r.label;else r.label=nm;}else{r.name=nm;delete r.label;}
     const memo=v('iw-memo').value.trim();if(memo)r.memo=memo;else delete r.memo;
     if(gm){

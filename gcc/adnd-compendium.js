@@ -18,6 +18,11 @@ window.GCCCompendium=(()=>{
     if(d.magic)row.magic=true;
     if(d.cap){row.cap=d.cap;row.fixW=d.weight}
     if(/lantern/i.test(d.name))row.st={fuel:0};
+    if(window.ADNDItemRules){
+      const {magic, ...rules}=window.ADNDItemRules.profile(row);
+      if(d.capLb||d.accepts)rules.type='container';
+      row.itemRules=rules;
+    }
     return row;
   }
   function mount(main,{active,canGive,bags,esc}){

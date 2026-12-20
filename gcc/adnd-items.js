@@ -48,7 +48,7 @@ function plusOf(n) { const m = String(n || '').match(/\+\s*(\d+)/); return m ? +
 function isProtRow(r) { return !!r && !r.treasure && (BRACERS_RE.test(r.name || '') || RING_PROT_RE.test(r.name || '')); }
 function bracersBonus(n) { const p = plusOf(n); if (p) return p; const m = String(n || '').match(/\bAC\s*(-?\d+)/i); return m ? Math.max(0, 10 - (+m[1])) : 0; }
 // a ring or bracers is worn when put on in the Gear tab, or came from the record page as equipped
-function protWorn(c, r) { return isProtRow(r) && !r.in && !(typeof awayOf === 'function' && awayOf(c, r)) && (r.worn === true || (r.worn == null && String(r.location || '').toLowerCase() === 'equipped')); }
+function protWorn(c, r) { return isProtRow(r) && (!r.itemRules?.until||!window.ADNDItemRules.inactive(r,nowAbs())) && !r.in && !(typeof awayOf === 'function' && awayOf(c, r)) && (r.worn === true || (r.worn == null && String(r.location || '').toLowerCase() === 'equipped')); }
 function protectionOf(c) {
   const o = { bracers: 0, ring: 0, ringSave: 0 };
   ((c && c.items) || []).forEach(r => {
@@ -61,8 +61,8 @@ function protectionOf(c) {
 function ringSave(c) { return protectionOf(c).ringSave; }
 // AC with magic protection: bracers only with no armour (and, for the shielded AC, no shield); the ring not over magic armour
 function protAC(c) {
-  const P = protectionOf(c), ar = ((c && c.items) || []).find(r => r.notes === 'armor' && r.worn), ap = ar ? plusOf(ar.name) : 0;
-  if (!P.bracers && !P.ring && !ap) return false;
+  const P = protectionOf(c), ar = ((c && c.items) || []).find(r => r.notes === 'armor' && r.worn), ap = ar && !(ar.itemRules?.until&&window.ADNDItemRules.inactive(ar,nowAbs())) ? plusOf(ar.name) : 0;
+  if (!P.bracers && !P.ring && !ap && !(c.items||[]).some(r=>r.worn&&r.itemRules?.until&&window.ADNDItemRules.inactive(r,nowAbs())&&(isProtRow(r)||r.notes==='armor'))) return false;
   const base = +(c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
   const mag = -(ap + (magicArm ? 0 : P.ring)), bb = !ar && P.bracers ? Math.min(base, 10 - P.bracers) : base;
   c.acMagAdj = mag || ''; c.acShieldless = bb + dex + mag; c.ac = sh ? base + dex + mag + sh : c.acShieldless; c.acRear = bb + Math.max(0, dex) + mag;
@@ -76,7 +76,7 @@ function deriveGear(c) {
   (c.items || []).forEach(r => {
     if (!(r.notes === 'weapon' || r.notes === 'ranged') || r.treasure || (typeof awayOf === 'function' && awayOf(c, r))) return;
     const d = ADNDEquipment.findWeapon ? ADNDEquipment.findWeapon(r.name) : null;
-    for (let i = 0; i < (+r.qty || 1); i++) { const w = { name: r.name }; if (d && d.speedFactor != null) w.speed = String(d.speedFactor); if (d && d.damage) w.dmg = dmgExpr(d.damage); W.push(w); }
+    for (let i = 0; i < (+r.qty || 1); i++) { const w = { name: r.name, itemId:r._id||'' }; if (d && d.speedFactor != null) w.speed = String(d.speedFactor); if (d && d.damage) w.dmg = dmgExpr(d.damage); W.push(w); }
   });
   c.weapons = W;
   const wi = W.findIndex(w => w.name === wn); c.wieldIdx = wi >= 0 ? wi : 0;
@@ -193,56 +193,71 @@ function itemNote(r) {
 
 // ── item saving throws (PG 1.6.4): made only when the character fails a save, or for harm with no save (a fall,
 //    one roll for every 10 ft). Magic items +2; a +N item +N+1. ──
-const ISAVE = { crystal: [5, 5, 19, 20, 10, 5, 3, 15], leather: [10, 3, 4, 20, 1, 6, 4, 13], metal: [7, 1, 6, 20, 1, 2, 1, 11], paper: [16, 2, 11, 20, 1, 20, 18, 20],
-  pottery: [10, 3, 17, 20, 5, 6, 3, 5], cloth: [12, 1, 10, 20, 1, 15, 10, 14], stone: [3, 1, 17, 18, 1, 2, 1, 14], wood: [10, 1, 10, 20, 2, 7, 5, 10] };
-const ISAVE_COL = { acid: 0, cold: 1, crush: 2, disintegrate: 3, fall: 4, magicfire: 5, fire: 6, lightning: 7 };
-function itemMaterial(r) {
-  const n = String(r.name || '').toLowerCase();
-  if (r.treasure === 'gem') return 'stone';
-  if (/parchment|scroll(?!case)|spellbook|book|map\b|paper/.test(n)) return 'paper';
-  if (/vial|potion|bottle|glass|lens/.test(n)) return 'crystal';
-  if (/^oil|oil flask|\bjar\b|\burn\b|bone/.test(n)) return 'pottery';
-  if (/gem|quartz|turquoise|onyx|garnet|pearl|topaz|opal|chalk|sling stone|stone/.test(n)) return 'stone';
-  if (/leather|backpack|pouch|purse|satchel|waterskin|quiver|saddle|boots|belt/.test(n)) return 'leather';
-  if (/rope|sack|blanket|bedroll|canvas|cloak|robe|net\b|thread|cloth|tent|ration|soap|padded/.test(n)) return 'cloth';
-  if (/torch|club|staff|bow|arrow|bolt|javelin|spear|lance|pole|ladder|shield|\bbox\b|chest|barrel|firewood|wooden|instrument|dart/.test(n)) return 'wood';
-  return 'metal';
-}
-function itemSaveBonus(r) { const m = /\+(\d)/.exec(r.name || ''); if (m) return +m[1] + 1; return (r.magic || r.treasure === 'magic' || /magic/i.test(r.name || '')) ? 2 : 0; }
-function itemSaveNeed(r, kind) { return ISAVE[itemMaterial(r)][ISAVE_COL[kind]] - itemSaveBonus(r); }
+const ISAVE = window.ADNDItemRules;
+function itemMaterial(r){return ISAVE.profile(r).material;}
+function itemSaveBonus(r){return ISAVE.bonus(ISAVE.profile(r));}
+function itemSaveNeed(r,kind){return ISAVE.need(r,kind);}
 // Preview only. No RNG, inventory writes, or disclosure of unidentified item names.
 function itemSavePreview(c,kind,member=null){
-  if(!Object.hasOwn(ISAVE_COL,kind))throw Error('Unknown item damage type.');
+  if(!ISAVE.hazards.includes(kind))throw Error('Unknown item damage type.');
   return Object.freeze(ADNDDocuments.inventory(c,RET,member).filter(x=>x.exposed).map(x=>{
     const r=(x.personal?member.ch:c).items[x.index];
     const quantity=+(r.qty??1);
     if(!Number.isSafeInteger(quantity)||quantity<0)throw Error('Invalid item quantity.');
-    return Object.freeze({...x,quantity,name:r.unid?(r.unidName||'Unidentified item'):r.label||r.name,
+    const rules=ISAVE.profile(r);
+    if(rules.artifact&&quantity!==1)throw Error('Separate stacked artifacts first.');
+    return Object.freeze({...x,quantity,rules,id:r._id,parent:r.in,name:r.unid?(r.unidName||'Unidentified item'):r.label||r.name,
       need:itemSaveNeed(r,kind)});
   }));
 }
-function itemSaves(c,kind,times,member=null){
+function itemSaves(c,kind,times,member=null,{softLanding=false}={}){
+  if(kind==='fall'&&softLanding)times=1;
   c=c||CUR;
   let preview;
   try{preview=itemSavePreview(c,kind,member);}
   catch(e){toast('Equipment damage paused. '+e.message);return [];}
-  const lost=[],changes=[];
-  for(const x of preview){
-    if(!x.name||x.need<=1)continue;
+  const lost=[],changes=[],suppressed=[],outcomes=new Map();
+  const key=(x,id)=>JSON.stringify([x.personal,String(id)]);
+  const parents=new Map(preview.filter(x=>x.id).map(x=>[key(x,x.id),x]));
+  function resolve(x){
+    if(outcomes.has(x))return outcomes.get(x);
+    const parent=x.parent&&parents.get(key(x,x.parent));
+    const blocked=parent&&(resolve(parent).blocked||parent.rules.protection==='sealed'||
+      (parent.rules.protection==='intact'&&!outcomes.get(parent).destroyed));
+    const state={blocked:!!blocked,destroyed:false};outcomes.set(x,state);
+    if(blocked||!x.name||x.need<=1)return state;
     let bad=0;
     for(let u=0;u<x.quantity;u++)for(let t=0;t<Math.max(1,times||1);t++)
       if(d(20)<x.need){bad++;break;}
-    if(!bad)continue;
+    if(!bad)return state;
+    if(x.rules.artifact){
+      const until=Math.max(x.rules.until,nowAbs()+d(6)*1440);
+      suppressed.push(x.name);changes.push({...x,until});return state;
+    }
+    state.destroyed=bad===x.quantity;
     lost.push((bad>1?bad+' × ':'')+x.name);
-    changes.push({...x,bad});
+    changes.push({...x,bad});return state;
   }
+  preview.forEach(resolve);
   if(!changes.length)return lost;
+  // One local, session-scoped recovery record per character. Never overwrite a
+  // working save with a partial snapshot or leak true names to the chat log.
+  try{
+    const recovery={pc:c._id,member:member?.id,minute:nowAbs(),kind,items:c.items,kit:member?.ch?.items,
+      purse:onPerson(c),personalPurse:member?.ch&&onPerson(member.ch),changes};
+    sessionStorage.setItem('gcc-item-recovery:'+c._id,JSON.stringify(recovery));
+  }catch(e){toast('Equipment damage paused. Could not save recovery data.');return [];}
+  if(suppressed.length)sys('Temporarily neutralised · '+suppressed.map(x=>ESC(x)).join(', '));
   for(const personal of [false,true]){
     const batch=changes.filter(x=>x.personal===personal);
     if(!batch.length)continue;
     const sheet=personal?member.ch:c, gone=new Set(),lit=litRow(sheet);
     for(const x of batch){
       const r=sheet.items[x.index];
+      if(x.until){
+        r.itemRules={...r.itemRules,version:1,artifact:x.rules.artifact,until:x.until};
+        continue;
+      }
       if(x.bad===x.quantity)gone.add(r);else r.qty=x.quantity-x.bad;
       if(personal&&['weapon','ranged'].includes(r.notes)){
         for(let n=0;n<x.bad;n++){

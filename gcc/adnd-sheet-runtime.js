@@ -764,6 +764,10 @@ function strProf() {
   return { hitAdjustment: 0, damageAdjustment: 0 };
 }
 var NAMED_MAGIC = [[/frost\s*brand/i, 3], [/flame\s*tongue/i, 1], [/holy\s*avenger/i, 5], [/defender/i, 4], [/sun\s*blade/i, 2], [/vorpal/i, 3], [/sharpness/i, 3], [/nine\s*lives\s*stealer/i, 2], [/life\s*steal/i, 2], [/luck\s*blade/i, 1], [/dancing/i, 1], [/wounding/i, 1]];
+function weaponMagic(c, w) {
+  const r = (c.items || []).find((x) => (w.itemId ? x._id === w.itemId : x.name === w.name) && !awayOf(c, x));
+  return r && window.ADNDItemRules.inactive(r, nowAbs()) ? 0 : magicOf(w.name);
+}
 function magicOf(name) {
   const m = String(name || "").match(/\+(\d)/);
   if (m) return +m[1];
@@ -803,7 +807,7 @@ function curWeapon(i) {
     return { name: "Open hand", twoHand: false, ranged: false, dmg: r.dmg, dmgL: r.dmg, range: null, ammo: null, rof: 1, verb: "strikes", magic: 0 };
   }
   const st = D.stoneDamage && slingStones(CUR.items), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
-  return { name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: dmgExpr(dm) || w.dmg || "1d6", dmgL: dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", magic: magicOf(w.name), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
+  return { name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: dmgExpr(dm) || w.dmg || "1d6", dmgL: dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", magic: weaponMagic(CUR, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
 }
 function ammoRe(type) {
   return { arrow: /arrow/i, bolt: /bolt/i, heavy_bolt: /^(?!.*light).*bolt/i, light_bolt: /^(?!.*heavy).*bolt/i, sling_bullet: /bullet|stone/i }[type] || null;
@@ -1144,7 +1148,7 @@ function hWieldIdx(m) {
 function hWeapon(m, i) {
   const w = hWeapons(m)[i == null ? hWieldIdx(m) : i], D = weaponDef(w) || {};
   const st = D.stoneDamage && slingStones(m.ch.items), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
-  return { name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: dmgExpr(dm) || w.dmg || "1d6", dmgL: dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), magic: magicOf(w.name), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
+  return { name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: dmgExpr(dm) || w.dmg || "1d6", dmgL: dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), magic: weaponMagic(m.ch, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
 }
 var AMMO_RE = { arrow: ammoRe("arrow"), bolt: ammoRe("bolt"), heavy_bolt: ammoRe("heavy_bolt"), light_bolt: ammoRe("light_bolt"), sling_bullet: ammoRe("sling_bullet") };
 function aAmmo(a) {
@@ -5206,6 +5210,11 @@ function gearInfo(c, r) {
     if (def.capQty) row("Ammunition", kids(c, r._id).reduce((n, x) => n + (+x.qty || 1), 0) + " / " + def.capQty);
     else if (capOf(r)) row("Contents", lbText(heldW(c, r._id) + bagCount(r), "0") + " / " + capOf(r) + " lb");
     if (r.value != null) row("Value", r.value + " gp");
+    if (r.itemRules?.until && window.ADNDItemRules.inactive(r, nowAbs())) row("Powers", "Suppressed \xB7 " + (r.itemRules.until - nowAbs()) + " min remaining");
+    if (isGM()) {
+      const rules = window.ADNDItemRules, profile = rules.profile(r);
+      row("Item saves", rules.materials[profile.material] + (profile.artifact ? " \xB7 artifact " + profile.artifact + "+" : " \xB7 modifier " + rules.bonus(profile)));
+    }
     if (r.memo) add("p", r.memo, "white-space:pre-wrap;margin:8px 0");
   }
   const close = add("button", "Close", "margin:10px 0 0 auto;display:block;padding:6px 16px;border-radius:4px;border:1px solid #856438;background:#392a1a;color:#efd699;font:inherit;cursor:pointer");
@@ -5225,6 +5234,7 @@ function itemWin(r) {
     const x = parseFloat(v(id).value);
     return isFinite(x) && x >= 0 ? x : null;
   }, back = () => charWin("inv");
+  const saveRules = gm ? window.ADNDItemRules.editor(v("iw-name").closest(".iw-compact"), r, v("iw-cont")) : null;
   v("iw-cancel").onclick = back;
   if (d2?.capQty && !capOf(r)) {
     v("iw-std").closest("label").previousElementSibling.hidden = true;
@@ -5274,6 +5284,14 @@ function itemWin(r) {
     if (!nm) {
       toast("It needs a name.");
       return;
+    }
+    if (gm) {
+      try {
+        r.itemRules = saveRules(nm, Math.max(1, Math.floor(num("iw-qty") || 1)));
+      } catch (e) {
+        return toast(e.message);
+      }
+      if (r.itemRules.artifact || r.itemRules.enhancement) v("iw-magic").checked = true;
     }
     if (hid) {
     } else if (known) {
@@ -5530,7 +5548,7 @@ function bracersBonus(n) {
   return m ? Math.max(0, 10 - +m[1]) : 0;
 }
 function protWorn(c, r) {
-  return isProtRow(r) && !r.in && !(typeof awayOf === "function" && awayOf(c, r)) && (r.worn === true || r.worn == null && String(r.location || "").toLowerCase() === "equipped");
+  return isProtRow(r) && (!r.itemRules?.until || !window.ADNDItemRules.inactive(r, nowAbs())) && !r.in && !(typeof awayOf === "function" && awayOf(c, r)) && (r.worn === true || r.worn == null && String(r.location || "").toLowerCase() === "equipped");
 }
 function protectionOf(c) {
   const o = { bracers: 0, ring: 0, ringSave: 0 };
@@ -5551,8 +5569,8 @@ function ringSave(c) {
   return protectionOf(c).ringSave;
 }
 function protAC(c) {
-  const P = protectionOf(c), ar = (c && c.items || []).find((r) => r.notes === "armor" && r.worn), ap = ar ? plusOf(ar.name) : 0;
-  if (!P.bracers && !P.ring && !ap) return false;
+  const P = protectionOf(c), ar = (c && c.items || []).find((r) => r.notes === "armor" && r.worn), ap = ar && !(ar.itemRules?.until && window.ADNDItemRules.inactive(ar, nowAbs())) ? plusOf(ar.name) : 0;
+  if (!P.bracers && !P.ring && !ap && !(c.items || []).some((r) => r.worn && r.itemRules?.until && window.ADNDItemRules.inactive(r, nowAbs()) && (isProtRow(r) || r.notes === "armor"))) return false;
   const base = +(c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
   const mag = -(ap + (magicArm ? 0 : P.ring)), bb = !ar && P.bracers ? Math.min(base, 10 - P.bracers) : base;
   c.acMagAdj = mag || "";
@@ -5569,7 +5587,7 @@ function deriveGear(c) {
     if (!(r.notes === "weapon" || r.notes === "ranged") || r.treasure || typeof awayOf === "function" && awayOf(c, r)) return;
     const d2 = ADNDEquipment.findWeapon ? ADNDEquipment.findWeapon(r.name) : null;
     for (let i = 0; i < (+r.qty || 1); i++) {
-      const w = { name: r.name };
+      const w = { name: r.name, itemId: r._id || "" };
       if (d2 && d2.speedFactor != null) w.speed = String(d2.speedFactor);
       if (d2 && d2.damage) w.dmg = dmgExpr(d2.damage);
       W.push(w);
