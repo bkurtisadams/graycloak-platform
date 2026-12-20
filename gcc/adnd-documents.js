@@ -126,6 +126,35 @@ function editor(host,r,container){
   const art=field('artifact','Artifact / relic',{0:'Normal',2:'Save on 2+',3:'Save on 3+'});
   const cover=field('protection','Contents',{exposed:'Roll separately',intact:'Safe if intact',sealed:'Always protected'});
   const touched=new Set();
+  const identity=host.querySelector('#iw-kind');
+  if(identity){
+    for(const el of [type,mat,plus])identity.append(el.closest('label'));
+    plus.previousSibling.textContent='Magic + (saves)';
+    plus.title='Applies to item saving throws only. Combat uses the catalogue and weapon name.';
+    const preview=document.createElement('div');
+    preview.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:4px;margin:6px 0';
+    preview.id='iw-preview';section.append(preview);
+    function refresh(event){
+      if(r._new&&['iw-name','iw-std'].includes(event?.target.id)){
+        const guess=profile({name:host.querySelector('#iw-name').value});
+        if(!touched.has(mat))mat.value=guess.material;
+        if(!touched.has(plus))plus.value=guess.enhancement;
+        if(!container.checked&&!touched.has(type))type.value=guess.type;
+      }
+      const magic=host.querySelector('#iw-magic').checked;
+      const draft={magic,itemRules:{...r.itemRules,version:1,material:mat.value,enhancement:+plus.value,adjustment:+adj.value,artifact:+art.value}};
+      preview.replaceChildren();
+      try{
+        for(const [key,label] of Object.entries({acid:'Acid',cold:'Cold',crush:'Crushing',disintegrate:'Disintegrate',fall:'Fall',magicfire:'Magic fire',fire:'Fire',lightning:'Lightning'})){
+          const cell=document.createElement('div'),target=need(draft,key);
+          cell.style.cssText='background:#392b1f;padding:5px;text-align:center;font-size:13px';
+          cell.textContent=label+' '+(target<=1?'Auto':target+'+');preview.append(cell);
+        }
+      }catch{preview.textContent='Check modifiers.';}
+    }
+    host.addEventListener('input',refresh);host.addEventListener('change',refresh);refresh();
+  }
+
   for(const el of [type,mat,plus])el.onchange=()=>touched.add(el);
   container.addEventListener('change',()=>{if(!container.checked&&type.value==='container')type.value='equipment';});
   const help=document.createElement('div');help.textContent='Contents protection applies to containers. Artifacts lose their powers for 1d6 days on failure.';section.append(help);

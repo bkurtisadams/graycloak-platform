@@ -5225,18 +5225,76 @@ function gearInfo(c, r) {
 }
 function itemWin(r) {
   const c = CUR, gm = isGM() && !CB, hid = !!r.unid && !isGM(), d2 = gDef(r), known = !!(d2 || isWeaponRow(r)), cont = isCont(r), catCont = !!(d2 && (d2.capLb || d2.accepts)), mg = isMagicCont(r), aw = awayOf(c, r), par = r.in ? rowById(c, r.in) : null, st = r._new ? ["c", "Carried", ""] : gState(c, r);
-  const dis = gm ? "" : " disabled", F = (id, label, val, w, g, extra) => '<label class="gr-f" style="width:' + w + 'px"><span>' + label + (g ? GM_TAG : "") + '</span><input id="' + id + '" value="' + ESC(val == null ? "" : String(val)) + '"' + (g && !gm ? " disabled" : "") + (extra || "") + "></label>";
-  const where = aw ? "Left at the " + ESC(aw.name) : par ? "In the " + ESC(gName(par)) : st[1] + (st[2] ? " \xB7 " + ESC(st[2]) : "");
-  const body = '<style>.iw-compact .gr-f{min-width:0;max-width:100%}.iw-compact .gr-f input,.iw-compact .gr-f textarea,.iw-compact .gr-f select{font-size:14px;padding:4px 7px;min-height:29px;width:100%;box-sizing:border-box}.iw-compact .gr-f textarea{height:36px;resize:vertical}.iw-compact .gr-gm{display:none}.win-f:has(#iw-save){flex-wrap:wrap;padding:8px}.win-f:has(#iw-save) button{padding:6px 9px;font-size:14px}</style><div class="iw-compact" style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;flex-wrap:wrap;gap:8px">' + F("iw-name", "Name", hid ? gShown(r) : r.label || r.name, 210, false, hid ? " disabled" : "") + F("iw-qty", "Quantity", +r.qty || 1, 80, true, ' type="number" min="1" step="1"') + F("iw-val", "Value, gp", r.value != null ? r.value : "", 110, true, ' type="number" min="0"') + "</div>" + (known && gm ? '<div style="font-size:13px;color:var(--tx3);margin-top:-3px">The rules know this as ' + ESC(r.name) + "; the name above is only what it is called.</div>" : "") + '<label class="gr-f"><span>Notes</span><textarea id="iw-memo" rows="1">' + ESC(r.memo || "") + "</textarea></label>" + (gm ? '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:15px"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-magic"' + (r.magic ? " checked" : "") + ">Magic" + GM_TAG + '</label><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="gr-t" id="iw-known"' + (r.unid ? "" : " checked") + ">Identified" + GM_TAG + "</label>" + F("iw-unid", "Unidentified name", r.unidName || "", 200, true) + "</div>" : '<div style="font-size:15px;color:var(--tx2)">' + (r.unid ? "Not yet identified." : r.magic ? "A magic item." : "Not magic.") + "</div>") + '<div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Container settings' + (gm ? GM_TAG : "") + '</div><label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" class="gr-t" id="iw-cont"' + (cont ? " checked" : "") + (gm && !catCont ? "" : " disabled") + ">Container" + GM_TAG + '</label><div style="display:flex;flex-wrap:wrap;gap:8px">' + (d2?.capQty ? F("iw-ammo", d2.accepts.includes("arrow") ? "Arrow capacity" : "Bolt capacity", cDef(r).capQty, 150, true, ' type="number" min="1" step="1"') : "") + F("iw-cap", "Capacity, lb", cont ? capOf(r) || "" : "", 120, true, ' type="number" min="0"') + F("iw-fix", "Fixed weight, lb", r.fixW != null ? r.fixW : "", 150, true, ' type="number" min="0"') + F("iw-wt", cont ? "Empty weight, lb" : "Weight each, lb", (parseFloat(r.weight) || 0) / 10, 110, true, ' type="number" min="0" step="0.1"') + '</div><div style="font-size:13px;color:var(--tx2);line-height:1.4">Fixed weight includes all contents. Leave blank for ordinary containers.</div><label class="gr-f"><span>Container preset' + GM_TAG + '</span><select id="iw-std"' + dis + '><option value="">Custom</option>' + BAGS.map((b, i) => '<option value="' + i + '">' + b[0] + " \xB7 weighs " + b[1] + " lb \xB7 holds " + b[2].toLocaleString() + " lb \xB7 " + b[3].toLocaleString() + " gp</option>").join("") + '</select></label><div class="gr-sc" style="border-bottom:1px solid var(--brd2);padding-bottom:4px">Location</div><div class="kv"><span>Carried</span><b>' + where + "</b>" + (cont && capOf(r) ? "<span>Holding now</span><b>" + lbText(heldW(c, r._id) + ((coinPlan(c)[r._id] || {}).coins || 0) + ((coinPlan(c)[r._id] || {}).tr || 0), "0") + " of " + capOf(r) + " lb</b>" : "") + (itemNote && itemNote(r) ? "<span>State</span><b>" + ESC(itemNote(r)) + "</b>" : "") + "</div></div>";
+  const F = (id, label, val, w, g, extra) => '<label class="gr-f" style="width:' + w + 'px"><span>' + label + (g ? GM_TAG : "") + '</span><input id="' + id + '" value="' + ESC(val == null ? "" : String(val)) + '"' + (g && !gm ? " disabled" : "") + (extra || "") + "></label>";
+  const where = aw ? "Left at the " + ESC(aw.name) : par ? "In the " + ESC(par.unid && !isGM() ? par.unidName || "unidentified container" : gName(par)) : st[1] + (st[2] ? " \xB7 " + ESC(st[2]) : "");
+  const title = hid ? r.unidName || "Unidentified item" : gShown(r);
+  const dice = (a) => a.slice(0, 2).join("d") + (a[2] ? (a[2] > 0 ? "+" : "") + a[2] : "");
+  const stats = [];
+  if (!hid && d2) {
+    if (d2.damage) stats.push("Damage " + dice(d2.damage) + (d2.damageL ? " / " + dice(d2.damageL) + " vs large" : ""));
+    if (d2.speedFactor != null) stats.push("Speed " + d2.speedFactor);
+    if (d2.dmgType) stats.push(d2.dmgType);
+    if (d2.ac != null) stats.push("Base AC " + d2.ac);
+    if (d2.acBonus) stats.push("AC bonus " + d2.acBonus);
+    if (d2.moveCap) stats.push("Base move " + d2.moveCap + " ft");
+  }
+  const countOnly = d2?.capQty && !capOf(r);
+  const body = `<style>
+  .iw-compact{display:grid;gap:8px;font:14px/1.3 Georgia,serif;container-type:inline-size}
+  .iw-compact [hidden]{display:none!important}
+  .iw-compact .gr-f{min-width:0;width:auto!important;max-width:100%;gap:3px;font-size:14px}
+  .iw-compact .gr-f :is(input,textarea,select){font-size:14px;padding:4px 6px;min-height:29px;width:100%;box-sizing:border-box}
+  .iw-compact textarea{height:40px;resize:vertical}
+  .iw-compact .gr-gm{display:none}
+  .iw-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .iw-checks{display:flex;gap:13px;flex-wrap:wrap;align-items:center}
+  .iw-checks label{display:flex;align-items:center;gap:5px}
+  .iw-strip{background:#392b1f;border-left:3px solid #c49b52;padding:5px 8px;color:#efd29a;overflow-wrap:anywhere}
+  .iw-compact small{color:var(--tx2);font-size:13px;overflow-wrap:anywhere}
+  .iw-compact summary{cursor:pointer;color:#dfba78}
+  .win-b:has(.iw-compact){padding:10px 14px}
+  .win-f:has(#iw-save){flex-wrap:wrap;padding:8px}
+  .win-f:has(#iw-save) button{padding:6px 9px;font-size:14px}
+  .win:has(.iw-compact){max-width:calc(100vw - 16px);overflow-wrap:anywhere}
+  @media(max-width:920px){
+    #vp:has(.iw-compact){z-index:1100!important;overflow:visible!important}
+    .win:has(.iw-compact){position:fixed!important;left:50%!important;top:8px!important;transform:translateX(-50%);max-height:calc(100dvh - 16px);z-index:1101!important}
+  }
+  @container(max-width:360px){.iw-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  </style><div class="iw-compact">
+    ${F("iw-name", known && !hid ? "Display name" : "Name", hid ? title : r.label || r.name, 210, false, hid ? " disabled" : "")}
+    ${stats.length ? '<div class="iw-strip">' + ESC(d2.name + " \xB7 " + stats.join(" \xB7 ")) + "</div>" : known && gm ? "<small>Catalogue \xB7 " + ESC(r.name) + "</small>" : ""}
+    <div class="iw-grid">
+      ${F("iw-qty", "Quantity", +r.qty || 1, 80, true, ' type="number" min="1" step="1"')}
+      ${F("iw-wt", "Weight each, lb", (parseFloat(r.weight) || 0) / 10, 110, true, ' type="number" min="0" step="0.1"')}
+      ${hid ? "" : F("iw-val", "Value, gp", r.value ?? "", 110, true, ' type="number" min="0" step="any"')}
+    </div>
+    ${gm ? `<div id="iw-kind" class="iw-grid"></div>
+    <div class="iw-checks">
+      <label><input type="checkbox" class="gr-t" id="iw-magic"${r.magic ? " checked" : ""}>Magic</label>
+      <label><input type="checkbox" class="gr-t" id="iw-known"${r.unid ? "" : " checked"}>Identified</label>
+      <label><input type="checkbox" class="gr-t" id="iw-cont"${cont ? " checked" : ""}${catCont || r.treasure ? " disabled" : ""}>Container</label>
+    </div>
+    ${F("iw-unid", "Unidentified name", r.unidName || "", 200, true)}
+    <div id="iw-storage" class="iw-grid">
+      ${d2?.capQty ? F("iw-ammo", d2.accepts.includes("arrow") ? "Arrow capacity" : "Bolt capacity", cDef(r).capQty, 150, true, ' type="number" min="1" step="1"') : ""}
+      ${F("iw-cap", "Capacity, lb", cont ? capOf(r) || "" : "", 120, true, ' type="number" min="0" step="any"')}
+      ${F("iw-fix", "Fixed weight, lb", r.fixW ?? "", 150, true, ' type="number" min="0" step="any"')}
+      <small style="grid-column:1/-1">Leave fixed weight blank to count contents toward the load.</small>
+      <label class="gr-f" style="grid-column:1/-1">Container preset<select id="iw-std"><option value="">Custom</option>${BAGS.map((b, i) => '<option value="' + i + '">' + ESC(b[0]) + " \xB7 " + b[2].toLocaleString() + " lb capacity</option>").join("")}</select></label>
+    </div>` : ""}
+    <label class="gr-f"><span>Notes</span><textarea id="iw-memo" rows="1">${ESC(r.memo || "")}</textarea></label>
+    <small>${where}${cont && capOf(r) && !hid ? " \xB7 " + lbText(heldW(c, r._id) + bagCount(r), "0") + " / " + capOf(r) + " lb" : ""}${!hid && itemNote && itemNote(r) ? " \xB7 " + ESC(itemNote(r)) : ""}</small>
+  </div>`;
   const foot = '<div class="win-f" style="gap:8px">' + (gm && !r._new ? '<button class="btn" id="iw-dup" style="border-color:#7a5a9a">Duplicate' + GM_TAG + '</button><button class="btn" id="iw-del" style="border-color:#7a5a9a;color:var(--foe)">Delete' + GM_TAG + "</button>" : "") + '<button class="btn" id="iw-cancel" style="margin-left:auto">Cancel</button><button class="buy" id="iw-save">Save</button></div>';
-  winShell(r._new ? "New item" : gShown(r), (r.no ? "item no. " + r.no + " \xB7 " : "") + (mg && !hid ? "Magic container" : cont ? "Container" : r.magic && !hid ? "Magic item" : "Item"), body, foot, "", 508);
+  winShell(r._new ? "New item" : title, (r.no ? "item no. " + r.no + " \xB7 " : "") + (mg && !hid ? "Magic container" : cont ? "Container" : r.magic && !hid ? "Magic item" : "Item"), body, foot, "", 508);
   const v = (id) => $(id), num = (id) => {
     const x = parseFloat(v(id).value);
     return isFinite(x) && x >= 0 ? x : null;
   }, back = () => charWin("inv");
   const saveRules = gm ? window.ADNDItemRules.editor(v("iw-name").closest(".iw-compact"), r, v("iw-cont")) : null;
   v("iw-cancel").onclick = back;
-  if (d2?.capQty && !capOf(r)) {
+  if (gm && countOnly) {
     v("iw-std").closest("label").previousElementSibling.hidden = true;
     for (const id of ["iw-cap", "iw-fix", "iw-std"]) v(id).closest("label").style.display = "none";
   }
@@ -5264,6 +5322,31 @@ function itemWin(r) {
     v("iw-magic").checked = true;
     if (r._new || !known) v("iw-name").value = b[0];
   };
+  if (gm) {
+    let layout = function() {
+      v("iw-unid").closest("label").hidden = v("iw-known").checked;
+      v("iw-storage").hidden = !toggle.checked && !r.containerEdited;
+      v("iw-wt").previousElementSibling.textContent = toggle.checked ? "Empty weight, lb" : "Weight each, lb";
+      if (toggle.checked) kind.value = "container";
+      v("iw-protection").closest("label").hidden = !toggle.checked;
+    };
+    const host2 = v("iw-name").closest(".iw-compact"), toggle = v("iw-cont"), kind = v("iw-type");
+    const original = kind.value === "container" ? "equipment" : kind.value;
+    kind.disabled = catCont || !!r.treasure;
+    kind.addEventListener("change", () => {
+      toggle.checked = kind.value === "container";
+      if (kind.value === "magic item") v("iw-magic").checked = true;
+      layout();
+    });
+    toggle.addEventListener("change", () => {
+      if (!toggle.checked) kind.value = original;
+    });
+    host2.addEventListener("change", layout);
+    host2.addEventListener("input", (e) => {
+      if (e.target !== kind) layout();
+    });
+    layout();
+  }
   v("iw-save").onclick = () => {
     if (!r._new) {
       const current = rowById(c, r._id);
@@ -5271,6 +5354,8 @@ function itemWin(r) {
       r = current;
     }
     if (gm) {
+      if (!v("iw-qty").value || !v("iw-qty").checkValidity()) return toast("Enter a positive whole quantity.");
+      if (!v("iw-wt").checkValidity() || !v("iw-val").checkValidity()) return toast("Check weight and value.");
       const on = v("iw-cont").checked;
       if (on && !catCont && !(num("iw-cap") > 0)) return toast("Enter a positive container capacity.");
       if (on && v("iw-fix").value !== "" && num("iw-fix") == null) return toast("Fixed weight must be zero or more.");
