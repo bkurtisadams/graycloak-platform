@@ -531,6 +531,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
     <button class="slot" data-act="familiar" style="display:none" title="Send your familiar to scout, or call it back"><span class="n">8</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 11c3-1 4-5 7-5s4 4 7 5M7 14l3-3 3 3" stroke-width="1.8" fill="none"/></svg><span class="lbl">Familiar</span></button>
     <button class="slot" data-act="use"><span class="n">7</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h12v10H4zM7 7V4h6v3" stroke-width="1.8" fill="none"/></svg>Use item</button>
     <span style="width:16px"></span>
+    <button class="wide" id="use-stairs" style="display:none">Use stairs</button>
     <button class="wide" id="leave-btn">Leave town by the road</button>
   </div>
 </div>
@@ -555,7 +556,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198603" data-host="scene"></script>
+<script src="adnd-session.js?v=198700" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -574,7 +575,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=198500"></script>
+<script src="adnd-dungeon.js?v=198700"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1670,6 +1671,7 @@ function draw(){
   const zoomLabel=Math.round(cam.z*100)+'%';
   if($('zoom-display').textContent!==zoomLabel)$('zoom-display').textContent=zoomLabel;
   markExplored();
+  stairControls();
   if(follow){cam.x=V().x;cam.y=V().y;}
   const z=PX*cam.z,W=cv.width,H=cv.height,k=getClock(CUR),amb=S.dark?0.04:ambient(k.min);
   ctx.fillStyle='#070605';ctx.fillRect(0,0,W,H);
@@ -1731,8 +1733,8 @@ function draw(){
   const tokens=CB?battleTokens(z):[];
   const obscures=(x,y,wd)=>tokens.some(p=>Math.abs(x-p.x)<wd/2+p.r+5&&Math.abs(y-p.y)<p.r+28);
   // stairs you can see
-  S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(!canSee(cx,cy))return;if(t.drop&&!(window.ADNDTraps&&ADNDTraps.known(t)))return;const other=t.levels.find(l=>l!==LV),up=lvElev(other)>lvElev(LV);
-    const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=t.drop?'Trap door ↓':t.name==='Below a trap door'?'Chute overhead':(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;if(obscures(X,Y,wd))return;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
+  S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(t.secret||!canSee(cx,cy))return;if(t.drop&&!(window.ADNDTraps&&ADNDTraps.known(t)))return;const up=stairUp(t);
+    const [X,Y]=w2s(cx,cy);ctx.font='600 12px Alegreya, serif';const tx=t.drop?'Trap door ↓':t.name==='Below a trap door'?'Chute overhead':!ordinaryStair(t)?'Blocked stairs':(up?'Stairs up ↑':'Stairs down ↓'),wd=ctx.measureText(tx).width+12;if(obscures(X,Y,wd))return;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tx,X,Y);});
   // places
   drawNpcs(z,inB);
   const objectives=new Set(townGoals().map(d=>d.p));
@@ -2192,7 +2194,48 @@ function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)retu
 let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
+let stairBusy=false;
+function stairUp(t){
+  return t.dungeon?t.to<t.from:lvElev(t.levels.find(l=>l!==LV))>lvElev(LV);
+}
+function ordinaryStair(t){
+  return t&&!t.secret&&!t.drop&&!t.blocked&&(!t.dungeon||ADNDDungeon.connected(t));
+}
+function nearbyStair(){
+  if(CB||stairBusy||!S?.stairs?.length||dungeonStep||path?.length||recovering())return null;
+  const here=stairAt(tok.x,tok.y);
+  if(here)return ordinaryStair(here)?{t:here}:null;
+  const a=ci(tok.x),b=ci(tok.y);
+  for(const [i,j] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+    const x=cc(a+i),y=cc(b+j),t=stairAt(x,y);
+    if(!ordinaryStair(t)||!canSee(x,y)||stepBlocked(a,b,a+i,b+j,false))continue;
+    if(i&&j&&(stepBlocked(a,b,a+i,b,false)||stepBlocked(a,b,a,b+j,false)))continue;
+    return {t,x,y};
+  }
+  return null;
+}
+function stairControls(){
+  const btn=$('use-stairs');if(!btn)return;
+  const next=nearbyStair();
+  btn.style.display=next?'':'none';
+  if(!next)return;
+  const label=stairUp(next.t)?'Use stairs ↑':'Use stairs ↓';
+  if(btn.textContent!==label)btn.textContent=label;
+  btn.onclick=()=>{
+    const now=nearbyStair();if(!now||now.t!==next.t)return;
+    const why=handsWhy(CUR);if(why)return toast(why);
+    if(loadInfo().cat==='overloaded')return toast('Drop some gear before using the stairs.');
+    if(now.x!=null)return walkTo(now.x,now.y);
+    takeStairs(now.t);
+  };
+}
 async function takeStairs(t){
+  if(stairBusy||CB||!S.stairs.includes(t))return false;
+  stairBusy=true;stairControls();
+  try{return await changeFloor(t);}
+  finally{stairBusy=false;stairControls();}
+}
+async function changeFloor(t){
   if(t.dungeon&&window.ADNDDungeon){await ADNDDungeon.takeStairs(t);return;}
   const to=t.levels.find(l=>l!==LV),up=lvElev(to)>lvElev(LV);
   try{if(!await loadScene(SC,to))return false;}catch(e){toast("Could not load the stairs. Try again.");return false;}
@@ -2383,7 +2426,7 @@ document.querySelector('.abar').addEventListener('click',e=>{
   if(a==='use'){openWin('inv');return;}
   if(a==='familiar'){scoutToggle();return;}
 });
-$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
+$('leave-btn').onclick=leaveOrLocate;
 // Light (OSRIC 3.0 PG 1.5.4.1): a lantern when you carry one — hooded, a 30 ft radius; bullseye, an 80 ft beam 10 ft
 // wide, aimed at your target in a fight, else the way you last walked — else a torch, 40 ft.
 function lanternItem(){if(CUR&&CUR.useTorch&&(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0))return null;return (CUR&&CUR.items||[]).find(i=>/lantern/i.test(i.name||'')&&+(i.qty||1)>0)||null;}
@@ -2504,11 +2547,17 @@ function doSearch(m=null,area='all'){
   if(DungeonRest.here())DungeonRest.explore(10,'Search');
   else{const g=noticedBy();if(g)startCombat(g,null,true);}
 }
+function leaveOrLocate(){
+  if(SC==='road'&&window.ADNDRoad)return ADNDRoad.leave();
+  const ex=PLACES.find(p=>p.kind==='exit');if(ex)return goToPlace(ex);
+  if(S.stairs.some(t=>ordinaryStair(t)&&stairUp(t)&&explored(t.x+t.w/2,t.y+t.h/2)))openWin('map','stairs-up');
+  else toast('No stairs up discovered on this floor yet.');
+}
 function exitLabel(){
   if(SC==='road')return window.ROAD?.P?.done?'Leave this place':'Continue the journey';
   if(SC==='dungeon')return PLACES.some(p=>p.kind==='exit')?'Climb out':'Find stairs up';
-  if(SC==='abbey')return 'Leave the abbey';
-  if(SC==='moathouse')return 'Leave the moathouse';
+  if(SC==='abbey')return PLACES.some(p=>p.kind==='exit')?'Leave the abbey':'Find stairs up';
+  if(SC==='moathouse')return PLACES.some(p=>p.kind==='exit')?'Leave the moathouse':'Find stairs up';
   return 'Leave town by the road';
 }
 function leaveTown(p){
@@ -4595,7 +4644,7 @@ function swapBar(on){
       '<div id="combat-extra"></div><div id="combat-prompt"><strong role="status" aria-live="polite"></strong>'+
       '<button class="wide" data-cact="end" hidden aria-keyshortcuts="Space">End Turn <small>· Space</small></button></div>';
     $('hint').textContent='';}
-  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=exitLabel();$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
+  else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=exitLabel();$('leave-btn').onclick=leaveOrLocate;
     $('hint').textContent=walkHint();}
   renderWield();barState();
 }
@@ -6384,7 +6433,7 @@ function openWin(kind,focusQuest=null){
     const sd=SCENES[SC],lvn=LV&&sd.levelNames?sd.levelNames[LV]:'',s=520/Math.max(S.cols,S.rows),MW=Math.round(S.cols*s),MH=Math.round(S.rows*s);
     const goals=townGoals(),focus=goals.find(d=>d.id===focusQuest),hits=[];
     const buttons=goals.map((d,i)=>'<button type="button" class="btn" data-walk-goal="'+i+'"'+(d===focus?' style="border-color:var(--gold);color:var(--gold)"':'')+'>'+ESC(d.title)+' · '+ESC(townLabel(d.p))+'</button>').join('');
-    const sub=focus?focus.title+' · '+townLabel(focus.p):REG?'Rooms you have entered · click one to walk there':'Click a place to walk there';
+    const sub=focusQuest==='stairs-up'?'Discovered stairs up are circled in gold.':focus?focus.title+' · '+townLabel(focus.p):REG?'Rooms you have entered · click one to walk there':'Click a place to walk there';
     winShell(sd.name+(lvn?' · '+lvn:''),sub,
       (buttons?'<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">'+buttons+'</div>':'')+
       '<canvas id="bigmap" width="'+MW+'" height="'+MH+'" style="display:block;margin:0 auto;width:'+MW+'px;max-width:100%;height:auto;cursor:pointer;border:1px solid var(--brd2);background:#070605"></canvas>',
@@ -6405,7 +6454,9 @@ function openWin(kind,focusQuest=null){
       const goal=goals.some(d=>d.p===p);
       tag(goal?'◆ '+townLabel(p):p.label||p.name,p.x*s,p.y*s,goal?'#ffda84':p.kind==='exit'?'#e2b45c':'#f4ead2',p);
     });
-    S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(t.secret||!explored(cx,cy))return;const up=lvElev(t.levels.find(l=>l!==LV))>lvElev(LV);tag(up?'Stairs up ↑':'Stairs down ↓',cx*s,cy*s,'#e2b45c');});
+    S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(!ordinaryStair(t)||!explored(cx,cy))return;const up=stairUp(t);
+      if(up&&focusQuest==='stairs-up'){b.beginPath();b.arc(cx*s,cy*s,18,0,Math.PI*2);b.strokeStyle='#ffcf59';b.lineWidth=3;b.stroke();}
+      tag(up?'Stairs up ↑':'Stairs down ↓',cx*s,cy*s,'#e2b45c');});
     b.fillStyle='#e2b45c';b.beginPath();b.arc(tok.x*s,tok.y*s,6,0,Math.PI*2);b.fill();
     const pick=$('town-dest');
     function point(e){

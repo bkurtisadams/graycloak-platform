@@ -225,6 +225,23 @@
     return null;
   }
 
+  // Once both floors exist, a normal stair must round-trip to its own footprint.
+  // Never redirect an unmatched stair to another stair's nearest arrival.
+  function connected(t) {
+    if (t.blocked || t.drop || !t.to) return false;
+    if (!LEVELS[t.to]) return true; // lazy generation, validated again before switching
+    const dest = landing(t);
+    if (!dest) return false;
+    const inside = (s,p) => {
+      const x=cc(ci(p.x)), y=cc(ci(p.y));
+      return x>=s.x && x<s.x+s.w && y>=s.y && y<s.y+s.h;
+    };
+    const back=RAW.dungeon.stairs.find(s=>s.own==='L'+t.to && inside(s,dest));
+    if (!back || back.drop || back.blocked || back.to!==t.from) return false;
+    const origin=landing(back);
+    return !!origin && inside(t,origin) && onFloor(t.to,cc(ci(dest.x)),cc(ci(dest.y)));
+  }
+
   // ── monsters and treasure from each room's stock ──
   function groupsFor(l) {
     const L = LEVELS[l], out = [];
@@ -352,6 +369,9 @@
     let td = '';
     if (t.drop && window.ADNDTraps) { td = ADNDTraps.trapDoor(t); if (td === 'held') { stairHold = true; hud(); draw(); return; } }
     if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); if(ok===null)return false; register(); if (!ok || !LEVELS[to]) { nar(t.drop ? 'The chute is choked with rubble a little way down. You climb back out.' : 'Rubble chokes the stairs a little way down.'); stairHold = true; return; } }
+    if (!t.drop && !connected(t)) {
+      stairHold=true;nar('These stairs have no safe return landing. You stay on this floor.');draw();return false;
+    }
     const at = landing(t);
     if (!at || !onFloor(to, at.x, at.y)) { nar('The stairs end in fallen stone. There is no way through.'); stairHold = true; return; }
     const up = to < (+String(LV).slice(1));
@@ -380,5 +400,5 @@
     hud(); draw();
     return true;
   }
-  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, restore, takeStairs, search, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
+  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, restore, connected, takeStairs, search, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
 })();
