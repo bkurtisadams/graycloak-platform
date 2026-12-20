@@ -108,6 +108,77 @@ function need(r,kind){
   return p.artifact||override||ISAVE[p.material][ISAVE_COL[kind]]-bonus(p);
 }
 function inactive(r,minute){return !!r?.itemRules?.artifact&&r.itemRules.until>minute;}
+// Combat overrides belong to the owned copy. Empty fields inherit catalogue values.
+function combatEditor(host,r,type,section){
+  const old=r.itemRules?.combat||{},fields={},panel=document.createElement('div');
+  panel.className='iw-grid';panel.id='iw-combat';
+  const hint=document.createElement('small');hint.style.gridColumn='1/-1';
+  hint.textContent='Blank values use standard rules. Weapon magic adds to hit and damage. Armour magic improves AC.';
+  panel.append(hint);
+  function add(key,title,group,min,max){
+    const l=document.createElement('label'),el=document.createElement('input');
+    l.className='gr-f';l.textContent=title;el.id='iw-'+key;
+    if(min!=null){el.type='number';el.min=min;el.max=max;el.step=1;}
+    else el.placeholder='1d8+1';
+    el.value=old[key]??'';l.append(el);panel.append(l);fields[key]={el,l,group};
+  }
+  add('damage','Damage S/M','weapon');add('large','Damage L','weapon');add('speed','Speed factor','weapon',0,99);
+  add('ac','Base AC','armor',-20,10);add('move','Base move, ft','armor',10,240);
+  add('bonus','Combat magic +','both',0,20);
+  add('charges','Charges left','all',0,99999);add('maximum','Max charges','all',1,99999);
+  const cost=document.createElement('label'),auto=document.createElement('input');
+  auto.type='checkbox';auto.id='iw-auto';auto.checked=!!old.perAttack;
+  cost.style.gridColumn='1/-1';cost.append(auto,' Spend 1 charge per attack roll for the magic bonus');
+  const spend=document.createElement('button');spend.type='button';spend.className='btn';spend.textContent='Spend 1';spend.id='iw-spend';
+  spend.onclick=()=>{const f=fields.charges.el;if(+f.value>0)f.value=+f.value-1;sync();};
+  panel.append(spend,cost);host.insertBefore(panel,section);
+  const magic=host.querySelector('#iw-magic');
+  function sync(){
+    const t=type.value,weapon=t==='weapon',both=weapon||t==='armor';
+    const show=both||magic.checked||t==='magic item'||old.charges!=null;
+    panel.hidden=!show;hint.hidden=!both;cost.hidden=!weapon;
+    for(const {l,group} of Object.values(fields))l.hidden=!(group==='all'||group===t||group==='both'&&both);
+    spend.disabled=!(+fields.charges.el.value>0);
+  }
+  host.addEventListener('change',sync);host.addEventListener('input',sync);sync();
+  return qty=>{
+    sync();
+    const result={};
+    for(const [key,{el,l}] of Object.entries(fields)){
+      if(panel.hidden||l.hidden)continue;
+      if(!el.checkValidity())throw Error('Invalid '+l.textContent+'.');
+      const value=el.value.trim().toLowerCase().replace(/\s+/g,'').replace(/^d/,'1d');
+      if(!value)continue;
+      if(el.type==='number')result[key]=+value;
+      else{
+        if(!/^[1-9]\d?d[1-9]\d{0,2}([+-]\d{1,3})?$/.test(value))throw Error('Use damage dice such as 1d8 or 2d6+1.');
+        result[key]=value;
+      }
+    }
+    if(result.move%10)throw Error('Use a movement cap in multiples of 10 feet.');
+    if(result.maximum!=null&&(result.charges==null||result.charges>result.maximum))throw Error('Set remaining charges within the maximum.');
+    if(result.charges!=null&&qty!==1)throw Error('Separate charged items before editing.');
+    if(!cost.hidden&&auto.checked){
+      if(result.charges==null)throw Error('Set remaining charges for this weapon.');
+      result.perAttack=true;
+    }
+    return result;
+  };
+}
+function owned(c,w){
+  return (c?.items||[]).find(r=>w.itemId?r._id===w.itemId:r.name===w.name&&!r.away&&!r._nocarry);
+}
+function powered(r,minute){
+  const x=r?.itemRules?.combat;
+  return !inactive(r,minute)&&(!x?.perAttack||x.charges>0);
+}
+function attack(c,w,minute){
+  const r=owned(c,w),x=r?.itemRules?.combat;
+  if(!x?.perAttack)return w;
+  if(!powered(r,minute))return {...w,magic:0};
+  x.charges--;
+  return w;
+}
 function editor(host,r,container){
   const p=profile(r),section=document.createElement('details');
   section.style.cssText='border-top:1px solid #654f37;padding-top:6px;color:#dfba78;font-size:14px';
@@ -159,6 +230,7 @@ function editor(host,r,container){
   container.addEventListener('change',()=>{if(!container.checked&&type.value==='container')type.value='equipment';});
   const help=document.createElement('div');help.textContent='Contents protection applies to containers. Artifacts lose their powers for 1d6 days on failure.';section.append(help);
   host.append(section);
+  const readCombat=combatEditor(host,r,type,section);
   return (name,qty)=>{
     if(!plus.value||!adj.value||!plus.checkValidity()||!adj.checkValidity())throw Error('Use whole numbers for item modifiers.');
     if(+art.value&&qty!==1)throw Error('Keep each artifact as a single item.');
@@ -173,8 +245,10 @@ function editor(host,r,container){
       if(!container.checked&&!touched.has(type))doc.type=guessed.type;
     }
     if(!doc.artifact)delete doc.until;
+    const combat=readCombat(qty);
+    if(Object.keys(combat).length)doc.combat=combat;else delete doc.combat;
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({owned,powered,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();

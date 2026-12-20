@@ -1512,7 +1512,7 @@ function henchArmour(ch){
   const shield=ch.items.find(r=>r.notes==='shield'&&r.worn&&!r.in&&!r.away);
   if(ch.items.some(r=>r.notes==='armor')){
     ch.armorWorn=armour?.name||'';
-    ch.acBase=armour?ADNDEquipment.findByName(armour.name,['ARMOR'])?.ac??ch.acBase??10:10;
+    ch.acBase=armour?armour.itemRules?.combat?.ac??ADNDEquipment.findByName(armour.name,['ARMOR'])?.ac??ch.acBase??10:10;
   }
   if(ch.items.some(r=>r.notes==='shield'))ch.acShieldAdj=shield?-(ADNDEquipment.findByName(shield.name)?.acBonus||1):0;
   if(!protAC(ch)){ch.acMagAdj=0;recalcAC(ch);}
@@ -1792,9 +1792,13 @@ function gearInfo(c,r){
   row('Location',parent?gShown(parent):holder?.name|| (isWorn(c,r)?'Worn':'Carried directly'));
   if(!hidden){
     const dice=a=>a.slice(0,2).join('d')+(a[2]?(a[2]>0?'+':'')+a[2]:'');
-    if(def.damage)row('Damage',dice(def.damage)+(def.damageL?' / '+dice(def.damageL)+' vs large':''));
-    if(def.speedFactor!=null)row('Speed factor',def.speedFactor);
-    if(def.ac!=null)row('Base AC',def.ac);
+    const x=r.itemRules?.combat||{},small=x.damage||(def.damage&&dice(def.damage)),large=x.large||x.damage||(def.damageL&&dice(def.damageL));
+    if(small||large)row('Damage',(small||'1d6')+(large?' / '+large+' vs large':''));
+    if((x.speed??def.speedFactor)!=null)row('Speed factor',x.speed??def.speedFactor);
+    if((x.ac??def.ac)!=null)row('Base AC',x.ac??def.ac);
+    if(x.move)row('Base movement',x.move+' ft');
+    if(x.bonus!=null)row('Combat magic','+'+x.bonus);
+    if(x.charges!=null)row('Charges',x.charges+(x.maximum? ' / '+x.maximum:'')+(x.perAttack?' · 1 per roll':''));
     if(def.acBonus)row('AC bonus',def.acBonus);
     if(def.capQty)row('Ammunition',kids(c,r._id).reduce((n,x)=>n+(+x.qty||1),0)+' / '+def.capQty);
     else if(capOf(r))row('Contents',lbText(heldW(c,r._id)+bagCount(r),'0')+' / '+capOf(r)+' lb');
@@ -1850,7 +1854,7 @@ function itemWin(r){
   @container(max-width:360px){.iw-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
   </style><div class="iw-compact">
     ${F('iw-name',known&&!hid?'Display name':'Name',hid?title:r.label||r.name,210,false,hid?' disabled':'')}
-    ${stats.length?'<div class="iw-strip">'+ESC(d.name+' · '+stats.join(' · '))+'</div>':known&&gm?'<small>Catalogue · '+ESC(r.name)+'</small>':''}
+    ${stats.length?'<div class="iw-strip">'+ESC('Standard · '+d.name+' · '+stats.join(' · '))+'</div>':known&&gm?'<small>Catalogue · '+ESC(r.name)+'</small>':''}
     <div class="iw-grid">
       ${F('iw-qty','Quantity',+r.qty||1,80,true,' type="number" min="1" step="1"')}
       ${F('iw-wt','Weight each, lb',(parseFloat(r.weight)||0)/10,110,true,' type="number" min="0" step="0.1"')}
@@ -1937,9 +1941,18 @@ function itemWin(r){
     }
     const nm=hid?(r.label||r.name):v('iw-name').value.trim();if(!nm){toast('It needs a name.');return;}
     if(gm){
-      try{r.itemRules=saveRules(nm,Math.max(1,Math.floor(num('iw-qty')||1)));}
+      try{
+        const next=saveRules(nm,Math.max(1,Math.floor(num('iw-qty')||1)));
+        if(r.worn&&['armor','shield'].includes(r.notes)&&next.type!==r.notes)return toast('Unequip this item before changing its type.');
+        r.itemRules=next;
+      }
       catch(e){return toast(e.message);}
-      if(r.itemRules.artifact||r.itemRules.enhancement)v('iw-magic').checked=true;
+      const type=r.itemRules.type;
+      if(type==='weapon'&&r.notes!=='ranged')r.notes='weapon';
+      else if(type==='armor')r.notes='armor';
+      else if(type==='shield')r.notes='shield';
+      else if(['weapon','ranged','armor','shield'].includes(r.notes))r.notes='supply';
+      if(r.itemRules.artifact||r.itemRules.enhancement||r.itemRules.combat?.bonus)v('iw-magic').checked=true;
     }
     if(hid){}else if(known){if(nm===r.name)delete r.label;else r.label=nm;}else{r.name=nm;delete r.label;}
     const memo=v('iw-memo').value.trim();if(memo)r.memo=memo;else delete r.memo;

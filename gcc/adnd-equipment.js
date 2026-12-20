@@ -392,7 +392,7 @@ function armourProfile(c,rule='half'){
   const name=row?.name||(!(c?.items||[]).some(r=>r.name===c?.armorWorn)&&c?.armorWorn)||'';
   const def=name&&findByName(name.replace(/chainmail/ig,'chain mail').replace(/platemail/ig,'plate mail'),['ARMOR']);
   const magic=!!(row?.magic||row?.notes==='magical'||/\+\s*[1-9]/.test(name));
-  const normal=def?.moveCap?def.moveCap/10:null;
+  const normal=row?.itemRules?.combat?.move?row.itemRules.combat.move/10:def?.moveCap?def.moveCap/10:null;
   const cap=normal&&magic?Math.min(12,normal+3):normal;
   const raw=Number(row?.weight)||0;
   // Some imported sheets already record the campaign half weight.

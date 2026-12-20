@@ -765,8 +765,8 @@ function strProf() {
 }
 var NAMED_MAGIC = [[/frost\s*brand/i, 3], [/flame\s*tongue/i, 1], [/holy\s*avenger/i, 5], [/defender/i, 4], [/sun\s*blade/i, 2], [/vorpal/i, 3], [/sharpness/i, 3], [/nine\s*lives\s*stealer/i, 2], [/life\s*steal/i, 2], [/luck\s*blade/i, 1], [/dancing/i, 1], [/wounding/i, 1]];
 function weaponMagic(c, w) {
-  const r = (c.items || []).find((x) => (w.itemId ? x._id === w.itemId : x.name === w.name) && !awayOf(c, x));
-  return r && window.ADNDItemRules.inactive(r, nowAbs()) ? 0 : magicOf(w.name);
+  const r = window.ADNDItemRules.owned(c, w);
+  return window.ADNDItemRules.powered(r, nowAbs()) ? r?.itemRules?.combat?.bonus ?? magicOf(w.name) : 0;
 }
 function magicOf(name) {
   const m = String(name || "").match(/\+(\d)/);
@@ -778,10 +778,11 @@ function weaponList() {
   const w = (CUR.weapons || []).filter((x) => x && x.name);
   return w.length ? w : [{ name: "Fists", dmg: "1d2" }];
 }
-function weaponDef(w) {
+function weaponDef(w, c = CUR) {
   const E = window.ADNDEquipment || {};
   if (!w || !w.name || !E.findWeapon) return null;
-  return E.findWeapon(w.name);
+  const def = E.findWeapon(w.name), x = window.ADNDItemRules.owned(c, w)?.itemRules?.combat;
+  return x?.speed != null ? { ...def, speedFactor: x.speed } : def;
 }
 function twoH(D, str) {
   const E = window.ADNDEquipment;
@@ -801,13 +802,13 @@ function wieldIdx() {
   return Math.max(0, Math.min(n - 1, +CUR.wieldIdx || 0));
 }
 function curWeapon(i) {
-  const L = weaponList(), w = L[i == null ? wieldIdx() : i], D = weaponDef(w) || {};
+  const L = weaponList(), w = L[i == null ? wieldIdx() : i], D = weaponDef(w, CUR) || {}, row = window.ADNDItemRules.owned(CUR, w), x = row?.itemRules?.combat || {};
   if (w.name === "Fists" && CUR && isMonk()) {
     const r = monkRow();
     return { name: "Open hand", twoHand: false, ranged: false, dmg: r.dmg, dmgL: r.dmg, range: null, ammo: null, rof: 1, verb: "strikes", magic: 0 };
   }
   const st = D.stoneDamage && slingStones(CUR.items), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
-  return { name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: dmgExpr(dm) || w.dmg || "1d6", dmgL: dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", magic: weaponMagic(CUR, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
+  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", magic: weaponMagic(CUR, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
 }
 function ammoRe(type) {
   return { arrow: /arrow/i, bolt: /bolt/i, heavy_bolt: /^(?!.*light).*bolt/i, light_bolt: /^(?!.*heavy).*bolt/i, sling_bullet: /bullet|stone/i }[type] || null;
@@ -1076,6 +1077,7 @@ function porterCarry(m) {
   return R9.STANDARD.porter.carry;
 }
 function aStat(m) {
+  if (m.ch?.items?.some((r) => r.itemRules?.until)) protAC(m.ch);
   if (m.kind === "henchman") {
     const c = m.ch, lv = String(c.level || 1).split("/").map((x) => parseInt(x, 10) || 1);
     let th = 20, sp2 = { hitAdjustment: 0, damageAdjustment: 0 }, mi2 = 0;
@@ -1098,8 +1100,8 @@ function aStat(m) {
       thac0: th,
       ac: c.ac == null || c.ac === "" ? 10 : +c.ac,
       move: loadInfo(holdW(String(m.id)), c).move * 10,
-      melee: { name: me2.name, dmg: me2.dmg, dmgL: me2.dmgL, magic: me2.magic || 0, spec: me2.spec || 0 },
-      ranged: cur.ranged ? { name: cur.name, dmg: cur.dmg, dmgL: cur.dmgL, range: cur.range || 70, rof: cur.rof || 1, ammo: cur.ammo, magic: cur.magic, spec: cur.spec || 0 } : null,
+      melee: { itemId: me2.itemId || "", name: me2.name, dmg: me2.dmg, dmgL: me2.dmgL, magic: me2.magic || 0, spec: me2.spec || 0 },
+      ranged: cur.ranged ? { itemId: cur.itemId || "", name: cur.name, dmg: cur.dmg, dmgL: cur.dmgL, range: cur.range || 70, rof: cur.rof || 1, ammo: cur.ammo, magic: cur.magic, spec: cur.spec || 0 } : null,
       hitAdj: sp2.hitAdjustment || 0,
       dmgAdj: sp2.damageAdjustment || 0,
       missAdj: mi2,
@@ -1146,9 +1148,9 @@ function hWieldIdx(m) {
   return Math.max(0, Math.min(hWeapons(m).length - 1, +m.ch.wieldIdx || 0));
 }
 function hWeapon(m, i) {
-  const w = hWeapons(m)[i == null ? hWieldIdx(m) : i], D = weaponDef(w) || {};
+  const w = hWeapons(m)[i == null ? hWieldIdx(m) : i], D = weaponDef(w, m.ch) || {}, row = window.ADNDItemRules.owned(m.ch, w), x = row?.itemRules?.combat || {};
   const st = D.stoneDamage && slingStones(m.ch.items), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
-  return { name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: dmgExpr(dm) || w.dmg || "1d6", dmgL: dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), magic: weaponMagic(m.ch, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
+  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), magic: weaponMagic(m.ch, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
 }
 var AMMO_RE = { arrow: ammoRe("arrow"), bolt: ammoRe("bolt"), heavy_bolt: ammoRe("heavy_bolt"), light_bolt: ammoRe("light_bolt"), sling_bullet: ammoRe("sling_bullet") };
 function aAmmo(a) {
@@ -2950,9 +2952,9 @@ function gmSave(t) {
   draw();
 }
 function recalcAC(c) {
-  c.ac = +(c.acBase || 10) + +(c.acDexAdj || 0) + +(c.acMagAdj || 0) + +(c.acShieldAdj || 0);
-  c.acShieldless = +(c.acBase || 10) + +(c.acDexAdj || 0) + +(c.acMagAdj || 0);
-  c.acRear = +(c.acBase || 10) + Math.max(0, +(c.acDexAdj || 0)) + +(c.acMagAdj || 0);
+  c.ac = +(c.acBase === 0 ? 0 : c.acBase || 10) + +(c.acDexAdj || 0) + +(c.acMagAdj || 0) + +(c.acShieldAdj || 0);
+  c.acShieldless = +(c.acBase === 0 ? 0 : c.acBase || 10) + +(c.acDexAdj || 0) + +(c.acMagAdj || 0);
+  c.acRear = +(c.acBase === 0 ? 0 : c.acBase || 10) + Math.max(0, +(c.acDexAdj || 0)) + +(c.acMagAdj || 0);
 }
 var GM_CAT = [["WEAPONS", "weapon", "Weapons"], ["RANGED_WEAPONS", "ranged", "Missile weapons"], ["AMMO", "ammo", "Ammunition"], ["ARMOR", "armor", "Armour"], ["SHIELDS", "shield", "Shields"], ["SUPPLIES", "supply", "Supplies"]];
 function gmCatalog() {
@@ -4705,7 +4707,7 @@ function henchArmour(ch) {
   const shield = ch.items.find((r) => r.notes === "shield" && r.worn && !r.in && !r.away);
   if (ch.items.some((r) => r.notes === "armor")) {
     ch.armorWorn = armour?.name || "";
-    ch.acBase = armour ? ADNDEquipment.findByName(armour.name, ["ARMOR"])?.ac ?? ch.acBase ?? 10 : 10;
+    ch.acBase = armour ? armour.itemRules?.combat?.ac ?? ADNDEquipment.findByName(armour.name, ["ARMOR"])?.ac ?? ch.acBase ?? 10 : 10;
   }
   if (ch.items.some((r) => r.notes === "shield")) ch.acShieldAdj = shield ? -(ADNDEquipment.findByName(shield.name)?.acBonus || 1) : 0;
   if (!protAC(ch)) {
@@ -5203,11 +5205,15 @@ function gearInfo(c, r) {
   row("Location", parent ? gShown(parent) : holder?.name || (isWorn(c, r) ? "Worn" : "Carried directly"));
   if (!hidden) {
     const dice = (a) => a.slice(0, 2).join("d") + (a[2] ? (a[2] > 0 ? "+" : "") + a[2] : "");
-    if (def.damage) row("Damage", dice(def.damage) + (def.damageL ? " / " + dice(def.damageL) + " vs large" : ""));
-    if (def.speedFactor != null) row("Speed factor", def.speedFactor);
-    if (def.ac != null) row("Base AC", def.ac);
+    const x = r.itemRules?.combat || {}, small = x.damage || def.damage && dice(def.damage), large = x.large || x.damage || def.damageL && dice(def.damageL);
+    if (small || large) row("Damage", (small || "1d6") + (large ? " / " + large + " vs large" : ""));
+    if ((x.speed ?? def.speedFactor) != null) row("Speed factor", x.speed ?? def.speedFactor);
+    if ((x.ac ?? def.ac) != null) row("Base AC", x.ac ?? def.ac);
+    if (x.move) row("Base movement", x.move + " ft");
+    if (x.bonus != null) row("Combat magic", "+" + x.bonus);
+    if (x.charges != null) row("Charges", x.charges + (x.maximum ? " / " + x.maximum : "") + (x.perAttack ? " \xB7 1 per roll" : ""));
     if (def.acBonus) row("AC bonus", def.acBonus);
-    if (def.capQty) row("Ammunition", kids(c, r._id).reduce((n, x) => n + (+x.qty || 1), 0) + " / " + def.capQty);
+    if (def.capQty) row("Ammunition", kids(c, r._id).reduce((n, x2) => n + (+x2.qty || 1), 0) + " / " + def.capQty);
     else if (capOf(r)) row("Contents", lbText(heldW(c, r._id) + bagCount(r), "0") + " / " + capOf(r) + " lb");
     if (r.value != null) row("Value", r.value + " gp");
     if (r.itemRules?.until && window.ADNDItemRules.inactive(r, nowAbs())) row("Powers", "Suppressed \xB7 " + (r.itemRules.until - nowAbs()) + " min remaining");
@@ -5263,7 +5269,7 @@ function itemWin(r) {
   @container(max-width:360px){.iw-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
   </style><div class="iw-compact">
     ${F("iw-name", known && !hid ? "Display name" : "Name", hid ? title : r.label || r.name, 210, false, hid ? " disabled" : "")}
-    ${stats.length ? '<div class="iw-strip">' + ESC(d2.name + " \xB7 " + stats.join(" \xB7 ")) + "</div>" : known && gm ? "<small>Catalogue \xB7 " + ESC(r.name) + "</small>" : ""}
+    ${stats.length ? '<div class="iw-strip">' + ESC("Standard \xB7 " + d2.name + " \xB7 " + stats.join(" \xB7 ")) + "</div>" : known && gm ? "<small>Catalogue \xB7 " + ESC(r.name) + "</small>" : ""}
     <div class="iw-grid">
       ${F("iw-qty", "Quantity", +r.qty || 1, 80, true, ' type="number" min="1" step="1"')}
       ${F("iw-wt", "Weight each, lb", (parseFloat(r.weight) || 0) / 10, 110, true, ' type="number" min="0" step="0.1"')}
@@ -5372,11 +5378,18 @@ function itemWin(r) {
     }
     if (gm) {
       try {
-        r.itemRules = saveRules(nm, Math.max(1, Math.floor(num("iw-qty") || 1)));
+        const next = saveRules(nm, Math.max(1, Math.floor(num("iw-qty") || 1)));
+        if (r.worn && ["armor", "shield"].includes(r.notes) && next.type !== r.notes) return toast("Unequip this item before changing its type.");
+        r.itemRules = next;
       } catch (e) {
         return toast(e.message);
       }
-      if (r.itemRules.artifact || r.itemRules.enhancement) v("iw-magic").checked = true;
+      const type = r.itemRules.type;
+      if (type === "weapon" && r.notes !== "ranged") r.notes = "weapon";
+      else if (type === "armor") r.notes = "armor";
+      else if (type === "shield") r.notes = "shield";
+      else if (["weapon", "ranged", "armor", "shield"].includes(r.notes)) r.notes = "supply";
+      if (r.itemRules.artifact || r.itemRules.enhancement || r.itemRules.combat?.bonus) v("iw-magic").checked = true;
     }
     if (hid) {
     } else if (known) {
@@ -5654,9 +5667,12 @@ function ringSave(c) {
   return protectionOf(c).ringSave;
 }
 function protAC(c) {
-  const P = protectionOf(c), ar = (c && c.items || []).find((r) => r.notes === "armor" && r.worn), ap = ar && !(ar.itemRules?.until && window.ADNDItemRules.inactive(ar, nowAbs())) ? plusOf(ar.name) : 0;
-  if (!P.bracers && !P.ring && !ap && !(c.items || []).some((r) => r.worn && r.itemRules?.until && window.ADNDItemRules.inactive(r, nowAbs()) && (isProtRow(r) || r.notes === "armor"))) return false;
-  const base = +(c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
+  const P = protectionOf(c), ar = (c && c.items || []).find((r) => r.notes === "armor" && r.worn), ap = ar && !(ar.itemRules?.until && window.ADNDItemRules.inactive(ar, nowAbs())) ? ar.itemRules?.combat?.bonus ?? plusOf(ar.name) : 0;
+  const managed = c._combatArmor;
+  if (ar?.itemRules?.combat?.bonus != null) c._combatArmor = true;
+  else delete c._combatArmor;
+  if (!managed && !c._combatArmor && !P.bracers && !P.ring && !ap && !(c.items || []).some((r) => r.worn && r.itemRules?.until && window.ADNDItemRules.inactive(r, nowAbs()) && (isProtRow(r) || r.notes === "armor"))) return false;
+  const base = +(c.acBase === 0 ? 0 : c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
   const mag = -(ap + (magicArm ? 0 : P.ring)), bb = !ar && P.bracers ? Math.min(base, 10 - P.bracers) : base;
   c.acMagAdj = mag || "";
   c.acShieldless = bb + dex + mag;
@@ -5675,18 +5691,24 @@ function deriveGear(c) {
       const w = { name: r.name, itemId: r._id || "" };
       if (d2 && d2.speedFactor != null) w.speed = String(d2.speedFactor);
       if (d2 && d2.damage) w.dmg = dmgExpr(d2.damage);
+      if (r.itemRules?.combat?.damage) w.dmg = r.itemRules.combat.damage;
+      if (r.itemRules?.combat?.speed != null) w.speed = String(r.itemRules.combat.speed);
       W.push(w);
     }
   });
   c.weapons = W;
-  const wi = W.findIndex((w) => w.name === wn);
+  const held = old[+c.wieldIdx || 0]?.itemId;
+  const exact = held ? W.findIndex((w) => w.itemId === held) : -1;
+  const wi = exact >= 0 ? exact : W.findIndex((w) => w.name === wn);
   c.wieldIdx = wi >= 0 ? wi : 0;
   const ar = (c.items || []).find((r) => r.notes === "armor" && r.worn), sh = (c.items || []).find((r) => r.notes === "shield" && r.worn);
   const ad = ar ? ADNDEquipment.findByName(ar.name, ["ARMOR"]) : null, sd = sh ? ADNDEquipment.findByName(sh.name) : null;
-  const was = [c.armorWorn || "", +(c.acBase || 10), +(c.acShieldAdj || 0)];
+  const was = [c.armorWorn || "", +(c.acBase === 0 ? 0 : c.acBase || 10), +(c.acShieldAdj || 0)];
   c.armorWorn = ar ? ar.name : "";
-  c.acBase = ar ? ad ? ad.ac : +(c.acBase || 10) : 10;
+  c.acBase = ar ? ar.itemRules?.combat?.ac ?? (ad ? ad.ac : c.armorWorn === was[0] && !c._customBase ? was[1] : 10) : 10;
   c.acShieldAdj = sh ? -(sd && sd.acBonus || 1) : 0;
+  if (ar?.itemRules?.combat?.ac != null) c._customBase = true;
+  else delete c._customBase;
   if (!protAC(c) && (was[0] !== c.armorWorn || was[1] !== +c.acBase || was[2] !== +c.acShieldAdj)) recalcAC(c);
 }
 function useOil(c) {

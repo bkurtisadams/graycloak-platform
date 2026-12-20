@@ -543,7 +543,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=196400"></script>
 <script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=1906"></script>
+<script src="adnd-equipment.js?v=199100"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199000" data-host="scene"></script>
+<script src="adnd-session.js?v=199100" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199000"></script>
+<script src="adnd-documents.js?v=199100"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -2808,14 +2808,15 @@ function strProf(){try{if(RULES){const v=strEff(ME0,CUR.str,CUR.strPct,FTR.test(
 // a weapon's magic: the "+n" in its name, or the base bonus of a named sword (its bonus against some foes is not counted)
 const NAMED_MAGIC=[[/frost\s*brand/i,3],[/flame\s*tongue/i,1],[/holy\s*avenger/i,5],[/defender/i,4],[/sun\s*blade/i,2],[/vorpal/i,3],[/sharpness/i,3],[/nine\s*lives\s*stealer/i,2],[/life\s*steal/i,2],[/luck\s*blade/i,1],[/dancing/i,1],[/wounding/i,1]];
 function weaponMagic(c,w){
-  const r=(c.items||[]).find(x=>(w.itemId?x._id===w.itemId:x.name===w.name)&&!awayOf(c,x));
-  return r&&window.ADNDItemRules.inactive(r,nowAbs())?0:magicOf(w.name);
+  const r=window.ADNDItemRules.owned(c,w);
+  return window.ADNDItemRules.powered(r,nowAbs())?(r?.itemRules?.combat?.bonus??magicOf(w.name)):0;
 }
 function magicOf(name){const m=String(name||'').match(/\+(\d)/);if(m)return +m[1];const k=NAMED_MAGIC.find(([re])=>re.test(String(name||'')));return k?k[1]:0;}
 function weaponList(){const w=(CUR.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
-function weaponDef(w){
+function weaponDef(w,c=CUR){
   const E=window.ADNDEquipment||{};if(!w||!w.name||!E.findWeapon)return null;
-  return E.findWeapon(w.name);           // its name, an old AMMOG name or the OSRIC table name; "+1" ignored
+  const def=E.findWeapon(w.name),x=window.ADNDItemRules.owned(c,w)?.itemRules?.combat;
+  return x?.speed!=null?{...def,speedFactor:x.speed}:def;           // its name, an old AMMOG name or the OSRIC table name; "+1" ignored
 }
 // "2, or 1 (STR n+)" (Table 1.4.2.3B): both hands unless Strength is n or more
 function twoH(D,str){const E=window.ADNDEquipment;return E&&E.isTwoHanded?E.isTwoHanded(D,str):!!(D&&D.twoHand);}
@@ -2829,10 +2830,10 @@ function inRange(r,a,b){return ftApart(a,b)<=5*rangeInc(r)+1e-9;}
 function slingStones(items){return !(items||[]).some(i=>/bullet/i.test(i.name||'')&&+(i.qty||1)>0)&&(items||[]).some(i=>/stone/i.test(i.name||'')&&+(i.qty||1)>0);}
 function dmgExpr(arr){return arr?arr[0]+'d'+arr[1]+(arr[2]?'+'+arr[2]:''):null;}
 function wieldIdx(){const n=weaponList().length;return Math.max(0,Math.min(n-1,+CUR.wieldIdx||0));}
-function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w)||{};
+function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w,CUR)||{},row=window.ADNDItemRules.owned(CUR,w),x=row?.itemRules?.combat||{};
   if(w.name==='Fists'&&CUR&&isMonk()){const r=monkRow();return {name:'Open hand',twoHand:false,ranged:false,dmg:r.dmg,dmgL:r.dmg,range:null,ammo:null,rof:1,verb:'strikes',magic:0};}
   const st=D.stoneDamage&&slingStones(CUR.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
-  return {name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:dmgExpr(dm)||w.dmg||'1d6',dmgL:dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',magic:weaponMagic(CUR,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
+  return {itemId:row?._id||'',name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',magic:weaponMagic(CUR,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
 function ammoRe(type){return {arrow:/arrow/i,bolt:/bolt/i,heavy_bolt:/^(?!.*light).*bolt/i,light_bolt:/^(?!.*heavy).*bolt/i,sling_bullet:/bullet|stone/i}[type]||null;}
 function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)&&!awayOf(CUR,i)).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
@@ -2975,7 +2976,7 @@ const allyAt=(a,c)=>Object.assign(Object.create(a),{x:cc(c[0]),y:cc(c[1]),_self:
 const sideOf=o=>o===ME0||(o&&o.pc)||(o&&o.kind)?'party':'foe';
 function hasReach(o){let D=null;
   if(o===ME0||(o&&o.pc)){if(curWeapon().ranged)return false;D=pcWeaponDef();}
-  else if(o&&o.kind){if(o.kind==='henchman'){const w=hWeapon(o);if(w.ranged)return false;D=weaponDef(hWeapons(o)[hWieldIdx(o)]);}else{const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;D=m&&eqWeapon(m.id);}}
+  else if(o&&o.kind){if(o.kind==='henchman'){const w=hWeapon(o);if(w.ranged)return false;D=weaponDef(hWeapons(o)[hWieldIdx(o)],o.ch);}else{const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;D=m&&eqWeapon(m.id);}}
   else if(o&&o.M&&o.M.attacks)D=foeWeapon(o);
   return !!(D&&D.settable);}
 // A blow's lane from a to b: no wall between and, when bodies count, nobody standing in the way (a friend can be struck past
@@ -3017,7 +3018,7 @@ const ME0={pc:true};Object.defineProperties(ME0,{x:{get:()=>tok.x},y:{get:()=>to
 const isTiny=o=>!!(o&&o.M&&o.M.size==='T');
 function spaceOf(o){let D=null;
   if(o===ME0||(o&&o.pc)){if(!curWeapon().ranged)D=pcWeaponDef();}
-  else if(o&&o.kind){if(o.kind==='henchman'){if(!hWeapon(o).ranged)D=weaponDef(hWeapons(o)[hWieldIdx(o)]);}else{const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;D=m&&eqWeapon(m.id);}}
+  else if(o&&o.kind){if(o.kind==='henchman'){if(!hWeapon(o).ranged)D=weaponDef(hWeapons(o)[hWieldIdx(o)],o.ch);}else{const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;D=m&&eqWeapon(m.id);}}
   else if(o&&o.M&&o.M.attacks)D=foeWeapon(o);
   return Math.max(3,+(D&&D.space)||0);}
 const whoText=o=>o===ME0||(o&&o.pc)?firstName():o.kind?aFirst(o):o.name;
@@ -3576,14 +3577,18 @@ function maxDice(ex){const m=String(ex).match(/^(\d+)(?:d(\d+))?(?:\s*([+-])\s*(
 const threatNear=(att,f)=>CB.foes.some(o=>o!==f&&fighting(o)&&!helpless(o)&&!stuck(o)&&gap(o,att)<=2);
 // hurled weapons leave the hand; those thrown are gathered up after a fight you win
 function throwCount(c,name){return (c.weapons||[]).filter(x=>x&&x.name===name).length;}
-function takeThrown(c,name){
+function takeThrown(c,name,ally=null){
   const W=c.weapons||[],cur=Math.max(0,Math.min(W.length-1,+c.wieldIdx||0));let i=-1;
-  for(let k=W.length-1;k>=0;k--)if(W[k]&&W[k].name===name&&k!==cur){i=k;break;}
-  if(i<0)i=W.findIndex(x=>x&&x.name===name);if(i<0)return;
+  // Resolve the actual copy before it leaves inventory. Another dagger can
+  // have the same name and a different damage roll or charge pool.
+  i=W[cur]?.name===name?cur:W.findIndex(x=>x&&x.name===name);
+  if(i<0)return;
+  const projectile=window.ADNDItemRules.attack(c,ally?hWeapon(ally,i):curWeapon(i),nowAbs());
   const w=W.splice(i,1)[0];if(i<cur)c.wieldIdx=cur-1;
-  let row=(c.items||[]).find(r=>r.name===name&&+(r.qty||1)>0),gone=null;
+  let row=window.ADNDItemRules.owned(c,projectile),gone=null;
   if(row){if(+(row.qty||1)>1)row.qty=+row.qty-1;else{c.items=c.items.filter(r=>r!==row);gone=row;row=null;}}
   (CB.thrown=CB.thrown||[]).push({c,w,row,gone});
+  return {...projectile,ranged:true,hurl:true,range:projectile.thrown?.inc,rof:1,ammo:null};
 }
 function gatherThrown(){
   if(!CB||!CB.thrown||!CB.thrown.length)return 0;
@@ -3599,6 +3604,7 @@ function shotAt(f,w,o){
   if(t.gid!=null){const r=strikeOnce(t,w,o);if(t.gid!==f.gid)moraleCheck(t.gid);return r;}
   if(!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
+  if(!w.hurl)w=window.ADNDItemRules.attack(CUR,w,nowAbs());
   const mod=ADNDChargen.ancestryHit(CUR,w,t.ch||t)+dx+(w.hurl?sp.hitAdjustment||0:0)+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),gate=campaignTarget(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
   if(attackHits(gate,r,r+mod)){const n=Math.max(1,ADNDMonsters.rollDice(w.dmg)+(w.hurl?sp.damageAdjustment:0)+w.magic);setAHp(t,h-n);
     line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' hits '+allyName(t)+': <b>'+n+'</b> damage. ('+h+' → '+aHp(t)+') <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+rollRequirement(gate)+'</span>');if(aHp(t)<=0)allyDown(t);}
@@ -3612,8 +3618,7 @@ function pcThrow(f,w){
   if(!inRange(w.thrown.inc,f,ME0)){toast('Out of range: '+Math.round(ftApart(f,ME0))+' ft, and a thrown '+w.name.toLowerCase()+' reaches '+5*w.thrown.inc+' ft.');return;}
   {const b=shotBlocked(ME0,f);if(b){toast(blockedText(b));return;}}
   const n=Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(CUR,w.name));if(n<1)return;
-  const tw=Object.assign({},w,{ranged:true,hurl:true,range:w.thrown.inc,rof:1,ammo:null});
-  for(let k=0;k<n&&fighting(f);k++){takeThrown(CUR,w.name);if(shotAt(f,tw,{})==null)break;}
+  for(let k=0;k<n&&fighting(f);k++){const tw=takeThrown(CUR,w.name);if(!tw||shotAt(f,tw,{})==null)break;}
   saveChar(CUR);moraleCheck(f.gid);CB.threw=true;renderWield();
   if(CB.moved||!CB.foes.some(fighting)){afterPlayer();return;}
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderTarget();barState();draw();
@@ -3621,7 +3626,7 @@ function pcThrow(f,w){
 }
 function meleeDefOf(o){
   if(o===ME0||(o&&o.pc))return curWeapon().ranged?null:pcWeaponDef();
-  if(o&&o.kind){if(o.kind==='henchman')return hWeapon(o).ranged?null:weaponDef(hWeapons(o)[hWieldIdx(o)]);const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;return m?eqWeapon(m.id):null;}
+  if(o&&o.kind){if(o.kind==='henchman')return hWeapon(o).ranged?null:weaponDef(hWeapons(o)[hWieldIdx(o)],o.ch);const m=o.melee||(R9.SOLDIERS[o.type]||R9.STANDARD[o.kind]||{}).melee;return m?eqWeapon(m.id):null;}
   return o&&o.M&&o.M.attacks?foeWeapon(o):null;
 }
 function sfOf(o){const D=meleeDefOf(o);return D&&D.speedFactor!=null?D.speedFactor:null;}
@@ -4251,6 +4256,7 @@ function strikeOnce(f,w,o){const sp=strProf();
       const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
       card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
+    if(!w.hurl)w=window.ADNDItemRules.attack(CUR,w,nowAbs());
     const th=pcToHit(f,w,o);
     if(!w.ranged){faceTo(ME0,f);faceTo(f,ME0,true);}
     const r=d(20),tot=r+th.mod,hit=attackHits(th,r,tot),modTxt=th.parts.map(([n,l])=>sgn(n)+' '+l).join('');
@@ -4746,8 +4752,8 @@ function aStat(m){
     try{mi=+ADNDEquipment.dexMissileBonus(+c.dex||10)||0;}catch(e){}
     const L=hWeapons(m),cur=hWeapon(m),me=cur.ranged?(L.map((x,i)=>hWeapon(m,i)).find(x=>!x.ranged)||{name:'Fists',dmg:'1d2',dmgL:'1d2',magic:0}):cur;
     if(window.protAC&&c.items&&c.items.some(isProtRow))protAC(c);
-    return {thac0:th,ac:c.ac==null||c.ac===''?10:+c.ac,move:loadInfo(holdW(String(m.id)),c).move*10,melee:{name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,spec:me.spec||0},
-      ranged:cur.ranged?{name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic,spec:cur.spec||0}:null,
+    return {thac0:th,ac:c.ac==null||c.ac===''?10:+c.ac,move:loadInfo(holdW(String(m.id)),c).move*10,melee:{itemId:me.itemId||"",name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,spec:me.spec||0},
+      ranged:cur.ranged?{itemId:cur.itemId||"",name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic,spec:cur.spec||0}:null,
       hitAdj:sp.hitAdjustment||0,dmgAdj:sp.damageAdjustment||0,missAdj:mi,save:+(c.savePPD||14),noncombatant:false};}
   const S=m.kind==='soldier'?R9.SOLDIERS[m.type]:R9.STANDARD[m.kind],mel=m.melee||S.melee||S.weapon,me=eqWeapon(mel.id)||{};
   let rg=null;if(S.ranged){const E=eqWeapon(S.ranged.id)||{};rg={name:S.ranged.name,dmg:S.ranged.dmg,dmgL:S.ranged.dmg,range:E.inc||E.range||70,rof:E.rof||1};}
@@ -4759,9 +4765,9 @@ function aStat(m){
 // a henchman's own weapons (chosen in a fight, saved as ch.wieldIdx) and ammunition
 function hWeapons(m){const w=(m.ch.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
 function hWieldIdx(m){return Math.max(0,Math.min(hWeapons(m).length-1,+m.ch.wieldIdx||0));}
-function hWeapon(m,i){const w=hWeapons(m)[i==null?hWieldIdx(m):i],D=weaponDef(w)||{};
+function hWeapon(m,i){const w=hWeapons(m)[i==null?hWieldIdx(m):i],D=weaponDef(w,m.ch)||{},row=window.ADNDItemRules.owned(m.ch,w),x=row?.itemRules?.combat||{};
   const st=D.stoneDamage&&slingStones(m.ch.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
-  return {name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:dmgExpr(dm)||w.dmg||'1d6',dmgL:dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),magic:weaponMagic(m.ch,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
+  return {itemId:row?._id||"",name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),magic:weaponMagic(m.ch,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
 // a heavy crossbow (½ a shot a round) shoots every other round
 function canFire(a){const st=aStat(a);return !(st.ranged&&st.ranged.rof<1&&CB&&CB.reload&&(CB.reload[fk(a)]||0)>CB.round);}
 const AMMO_RE={arrow:ammoRe('arrow'),bolt:ammoRe('bolt'),heavy_bolt:ammoRe('heavy_bolt'),light_bolt:ammoRe('light_bolt'),sling_bullet:ammoRe('sling_bullet')};
@@ -4983,12 +4989,16 @@ function allyToHit(a,f,st,w,o){
   return {...campaignTarget(st.thac0,foeAC(f)),mod,mods};
 }
 function allyStrike1(a,f,o){
-  o=o||{};breakInvis(a);const st=aStat(a),w=o.w||(o.ranged?st.ranged:st.melee);
+  o=o||{};breakInvis(a);const st=aStat(a);let w=o.w||(o.ranged?st.ranged:st.melee);
   if(helpless(f)&&!o.ranged){
     if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
     const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+st.dmgAdj+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
     const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
     line(allyName(a)+' strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
+  if(a.ch&&!o.hurl&&window.ADNDItemRules.owned(a.ch,w)?.itemRules?.combat?.perAttack){
+    w=window.ADNDItemRules.attack(a.ch,w,nowAbs());
+    saveRet();
+  }
   const gate=allyToHit(a,f,st,w,o),{need,mod,mods}=gate,r=d(20),hit=attackHits(gate,r,r+mod),roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+rollRequirement(gate);
   if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
   if(!o.ranged&&CB){a.struckRound=CB.round;a.lastStruck=f;}
@@ -5004,8 +5014,12 @@ function intoMelee(f){return meleeGroup(f);}
 function allyShot(a,f,W,hurl){
   const st=aStat(a),pool=meleeGroup(f).filter(x=>x!==a),pk=pool.length>1?pool[Math.floor(Math.random()*pool.length)]:f;
   if(pk.gid!=null){allyStrike(a,pk,{ranged:true,w:W,hurl});return;}
-  const gate=campaignTarget(st.thac0,shieldAC(pk,pk===ME0?pcAC():aAC(pk),hurl?'hurled':'missile')),die=d(20),r=die+(st.missAdj||0)+(hurl?st.hitAdj||0:0),shotRoll='d20 '+die+' = '+r+', needs '+rollRequirement(gate);
-  if(attackHits(gate,die,r)){const n=Math.max(1,ADNDMonsters.rollDice(W.dmg)+(hurl?st.dmgAdj:0));
+  if(!hurl&&a.ch&&window.ADNDItemRules.owned(a.ch,W)?.itemRules?.combat?.perAttack){
+    W=window.ADNDItemRules.attack(a.ch,W,nowAbs());
+    saveRet();
+  }
+  const gate=campaignTarget(st.thac0,shieldAC(pk,pk===ME0?pcAC():aAC(pk),hurl?'hurled':'missile')),die=d(20),r=die+(st.missAdj||0)+(hurl?st.hitAdj||0:0)+(W.magic||0),shotRoll='d20 '+die+' = '+r+', needs '+rollRequirement(gate);
+  if(attackHits(gate,die,r)){const n=Math.max(1,ADNDMonsters.rollDice(W.dmg)+(hurl?st.dmgAdj:0)+(W.magic||0));
     if(pk===ME0){const h=curHp();setHp(h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits <b>'+ESC(firstName())+'</b>: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')'+' <span class="sys">'+shotRoll+'</span>');}
     else{const h=aHp(pk);setAHp(pk,h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits '+allyName(pk)+': <b>'+n+'</b> damage.'+' <span class="sys">'+shotRoll+'</span>');if(aHp(pk)<=0)allyDown(pk);}}
   else line(allyName(a)+(hurl?' throws':' fires')+' into the melee and misses everyone.'+' <span class="sys">'+shotRoll+'</span>');
@@ -5024,8 +5038,8 @@ function henchThrow(f){
   if(!canSee(f.x,f.y)||!clearLine(a,f)){toast(aFirst(a)+' has no clear throw.');return;}
   if(!inRange(w.thrown.inc,a,f)){toast('Out of range.');return;}
   {const b=shotBlocked(a,f);if(b){toast(blockedText(b));return;}}
-  const n=Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(a.ch,w.name)),W={name:w.name,dmg:w.dmg,dmgL:w.dmgL,range:w.thrown.inc,magic:w.magic,spec:w.spec||0};
-  for(let k=0;k<n&&CB&&fighting(f);k++){takeThrown(a.ch,w.name);allyShot(a,f,W,true);}
+  const n=Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(a.ch,w.name));
+  for(let k=0;k<n&&CB&&fighting(f);k++){const W=takeThrown(a.ch,w.name,a);if(W)allyShot(a,f,W,true);}
   saveRet();if(!CB||HT()!==h)return;
   if(h.moved||!CB.foes.some(fighting)){henchEnd();return;}
   h.threw=true;CB.phase='hench';if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(fighting));renderTarget();barState();draw();
@@ -6080,7 +6094,7 @@ function grantItem(c,it){
   if(cat==='weapon'||cat==='ranged'){if(!c.weapons)c.weapons=[];const w={name:it.name};if(it.speedFactor!=null)w.speed=String(it.speedFactor);if(it.damage)w.dmg=dmgExpr(it.damage);c.weapons.push(w);}
   else if(cat==='armor'){c.acBase=it.ac;c.armorWorn=it.name;}
   else if(cat==='shield'){c.acShieldAdj=-(it.acBonus||1);}
-  if(cat==='armor'||cat==='shield'){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+Math.max(0,+(c.acDexAdj||0))+(+(c.acMagAdj||0));}
+  if(cat==='armor'||cat==='shield'){c.ac=(+(c.acBase===0?0:c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase===0?0:c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase===0?0:c.acBase||10))+Math.max(0,+(c.acDexAdj||0))+(+(c.acMagAdj||0));}
   if(!c.items)c.items=[];
   const per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100;    // stored per unit, in coins (10 to the pound)
   const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':it.barding?'barding':cat,_id:newGid()};
@@ -7995,7 +8009,7 @@ function gmLog(t){logl('<b style="color:#c9a0e8">GM:</b> '+t);}
 // the character being edited: you, or one of your henchmen
 function gmTarget(){if(GM_WHO==='pc')return {c:CUR,m:null};const m=party().find(x=>String(x.id)===String(GM_WHO));return m&&m.kind==='henchman'?{c:m.ch,m}:{c:CUR,m:null};}
 function gmSave(t){if(t.m)saveRet();else saveChar(CUR);hud();draw();}
-function recalcAC(c){c.ac=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase||10))+Math.max(0,+(c.acDexAdj||0))+(+(c.acMagAdj||0));}
+function recalcAC(c){c.ac=(+(c.acBase===0?0:c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0))+(+(c.acShieldAdj||0));c.acShieldless=(+(c.acBase===0?0:c.acBase||10))+(+(c.acDexAdj||0))+(+(c.acMagAdj||0));c.acRear=(+(c.acBase===0?0:c.acBase||10))+Math.max(0,+(c.acDexAdj||0))+(+(c.acMagAdj||0));}
 const GM_CAT=[['WEAPONS','weapon','Weapons'],['RANGED_WEAPONS','ranged','Missile weapons'],['AMMO','ammo','Ammunition'],['ARMOR','armor','Armour'],['SHIELDS','shield','Shields'],['SUPPLIES','supply','Supplies']];
 function gmCatalog(){const E=window.ADNDEquipment||{},out=[];GM_CAT.forEach(([k,cat,lab])=>Object.entries(E[k]||{}).forEach(([id,it])=>out.push({...it,id,category:cat,group:lab})));return out;}
 function gmGive(c,it,qty){
@@ -8190,10 +8204,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=198100"></script>
-<script src="adnd-charwin.js?v=199000"></script>
-<script src="adnd-items.js?v=198900"></script>
+<script src="adnd-charwin.js?v=199100"></script>
+<script src="adnd-items.js?v=199100"></script>
 <script src="adnd-traps.js?v=198500"></script>
-<script src="adnd-sheet-runtime.js?v=199000"></script>
+<script src="adnd-sheet-runtime.js?v=199100"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=198900"></script>
