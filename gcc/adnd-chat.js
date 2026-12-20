@@ -30,7 +30,7 @@ window.GCCChat=(()=>{
         const m=html.match(stamp),body=html.replace(stamp,'');
         if(channel==='log'&&/^Walked [\d,.]+ ft \([\d.]+ min\)\.$/.test(text(body)))continue;
         const type=m?.[2]||kind(channel,body);
-        out.push({type,body,at:Number(m?.[1]||0),source:channel==='local'&&type==='talk'?(/^You:?\s/.test(text(body))?'Local':'Nearby'):''});
+        out.push({channel,type,body,at:Number(m?.[1]||0),source:channel==='local'&&type==='talk'?(/^You:?\s/.test(text(body))?'Local':'Nearby'):''});
       }
     }
     for(const x of party?.rows||[]){
@@ -39,8 +39,17 @@ window.GCCChat=(()=>{
       out.push({body,type:talk?'talk':kind('log',message),at:Number(x.ts)||0,source:'Party'});
     }
     out.sort((a,b)=>a.at-b.at);
-    // Older combats echoed their introduction in both narrative and log.
-    return out.filter((r,i)=>!i||!r.body.includes('class="nar"')||r.body!==out[i-1].body);
+    // Legacy saves wrote a narrative immediately before its system record.
+    // Only collapse adjacent, stamped pairs. Preserve repeated rolls and speech.
+    return out.filter((r,i)=>{
+      const next=out[i+1];
+      if(r.channel!=='local'||!r.body.startsWith('<div class="nar">'))return true;
+      if(next?.channel==='log'&&r.at&&next.at-r.at<1000&&next.body.startsWith('<div class="sys">')){
+        const story=text(r.body),entry=text(next.body);
+        if(story===entry||(/^You (slept|rested) /.test(story)&&entry.replace(/ \+\d+ hp\.$/,'')===story))return false;
+      }
+      return !i||r.body!==out[i-1].body;
+    });
   }
   function mount({pane,list,filters,form,active,read,party,local,escape,prefs,remember,notice}){
     const labels={all:'All',talk:'Conversation',rolls:'Rolls',activity:'Activity'};
@@ -57,9 +66,26 @@ window.GCCChat=(()=>{
     let owner,filter,signature,first=true;
     const recent=new Map(),unread=new Set();
     const bottom=()=>list.scrollHeight-list.scrollTop-list.clientHeight<28;
-    function latest(){list.scrollTop=list.scrollHeight;jump.hidden=true}
+    // A tracker opening reduces clientHeight before the next chat update.
+    // Remember where we last pinned the list, even across that layout change.
+    let pinned=0,following=true;
+    function latest(){
+      following=true;jump.hidden=true;
+      list.scrollTop=list.scrollHeight;pinned=list.scrollTop;
+    }
+    function follows(){
+      if(bottom())return true;
+      return following&&list.scrollTop>=pinned-1;
+    }
+    new ResizeObserver(()=>{
+      if(list.clientHeight&&follows())latest();
+    }).observe(list);
     jump.onclick=latest;
-    list.onscroll=()=>{if(bottom())jump.hidden=true};
+    list.onscroll=()=>{
+      if(!list.clientHeight)return;
+      following=follows();
+      if(following){jump.hidden=true;pinned=list.scrollTop}
+    };
     function destination(){
       send.title=to.value==='party'?'Send party message':'Save private note';
       input.placeholder=to.value==='party'?'Message party…':'Private note…';
@@ -124,7 +150,7 @@ window.GCCChat=(()=>{
         return '<article class="msg feed-'+r.type+'">'+(label?'<header>'+label+time+'</header>':'')+r.body+'</article>';
       });
       if(!html.length)html.push('<p class="feed-empty">No '+(filter==='all'?'messages':labels[filter].toLowerCase())+' yet.</p>');
-      const follow=first||bottom(),old=list.scrollTop;
+      const follow=first||follows(),old=list.scrollTop;
       const anchor=!follow&&[...list.children].find(el=>el.getBoundingClientRect().bottom>list.getBoundingClientRect().top);
       const top=anchor&&anchor.getBoundingClientRect().top;
       const previous=list.lastElementChild;
@@ -152,6 +178,7 @@ window.GCCChat=(()=>{
       else list.replaceChildren(...nodes);
       if(follow)latest();
       else{
+        following=false;
         if(anchor?.isConnected)list.scrollTop+=anchor.getBoundingClientRect().top-top;
         else list.scrollTop=old;
         if(previous!==list.lastElementChild)jump.hidden=false;

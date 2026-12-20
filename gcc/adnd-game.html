@@ -468,12 +468,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
-<script src="adnd-chat.js?v=193300"></script>
+<script src="adnd-chat.js?v=196700"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=196600" data-host="scene"></script>
+<script src="adnd-session.js?v=196700" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -3968,7 +3968,7 @@ function takeRest(mode,room){
   if(days<limit&&inn&&!affordable(1)&&(recovering()||mode==='full'&&curHp()<+CUR.hpMax))text+=' You cannot afford another night.';
   if(recovering())text+=' Still recovering until '+dateText(fromAbs(CUR.recoverUntil))+' · '+GHTime.format(fromAbs(CUR.recoverUntil).min)+'.';
   else if(mode==='fit'||mode==='full')text+=' You are fit to travel.';
-  lightOut(true);saveChar(CUR);nar(text);logl(text+(gain?' +'+gain+' hp.':''));
+  lightOut(true);saveChar(CUR);logl(text+(gain?' +'+gain+' hp.':''));
   if(SC==='hommlet')processArrivals();
   closeWin();hud();draw();return {days,paid,credit,gain};
 }
@@ -5440,7 +5440,7 @@ function openPlaceWin(p,tab){
       if(!it||(!free&&!ADNDPurse.canAffordGP(purse(CUR),it[2])))return;
       if(kind==='room'){takeRest('night',+k);return;}
       if(!SceneEconomy.run(()=>{setPurse(CUR,ADNDPurse.deductGP(purse(CUR),it[2]).purse);saveChar(CUR);return true;}))return;
-      if(kind!=='room'){const t=(kind==='food'?'You sit down to ':'You drink ')+it[4]+' ('+it[1]+').';nar(t);logl(ESC(t));hud();openPlaceWin(p,T);return;}});
+      if(kind!=='room'){const t=(kind==='food'?'You sit down to ':'You drink ')+it[4]+' ('+it[1]+').';logl(ESC(t));hud();openPlaceWin(p,T);return;}});
 
 
 
@@ -7479,7 +7479,7 @@ try{checkJoined();}catch(e){}
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
 <script src="adnd-create.js?v=195501"></script>
-<script src="adnd-quests.js?v=196400"></script>
+<script src="adnd-quests.js?v=196700"></script>
 <script src="adnd-charwin.js?v=195800"></script>
 <script src="adnd-items.js?v=196200"></script>
 <script src="adnd-traps.js?v=196200"></script>

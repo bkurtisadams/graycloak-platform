@@ -82,7 +82,7 @@
   function tick() {
     const c = typeof CUR !== 'undefined' ? CUR : null; if (!c) return;
     let changed = false;
-    active(c).forEach(({ q, st }) => { while (!ready(q, st) && stepDone(c, cur(q, st), st)) { const s = cur(q, st); st.step++; st.talked = {}; changed = true; const t = q.title + ': ' + (s.doneText || 'done.'); nar(t); logl(ESC(t)); } });
+    active(c).forEach(({ q, st }) => { while (!ready(q, st) && stepDone(c, cur(q, st), st)) { const s = cur(q, st); st.step++; st.talked = {}; changed = true; const t = q.title + ': ' + (s.doneText || 'done.'); logl(ESC(t)); } });
     if (changed) { saveChar(c); if (typeof draw === 'function') draw(); }
   }
   function talked(placeId) {
@@ -98,7 +98,7 @@
   function accept(id, withHelper) {
     const c = CUR, q = QUESTS[id]; if (!c || !q || !open(c, q)) return;
     lg(c).active[id] = { step: 0, since: day(), tally: Object.assign({}, kills(c)), talked: {} };
-    saveChar(c); const t = 'Quest taken: ' + q.title + '. ' + q.steps[0].text; nar(t); logl(ESC(t));
+    saveChar(c); const t = 'Quest taken: ' + q.title + '. ' + q.steps[0].text; logl(ESC(t));
     if (withHelper) askHelper(id);
     tick();
   }
@@ -143,7 +143,7 @@
     delete lg(c).active[id]; lg(c).done[id] = day(); helperLeaves(id);
     saveChar(c);
     if (R.xp) { awardXP(R.xp); got.push(R.xp + ' experience'); }
-    const t = 'Quest done: ' + q.title + '. ' + got.join(', ') + '.'; nar(q.thanks || 'Done.'); nar(t); logl(ESC(t)); hud(); if (typeof draw === 'function') draw();
+    const t = 'Quest done: ' + q.title + '. ' + got.join(', ') + '.'; nar(q.thanks || 'Done.'); logl(ESC(t)); hud(); if (typeof draw === 'function') draw();
     return true;
   }
   function abandon(id) { const c = CUR; if (!c || !lg(c).active[id]) return; delete lg(c).active[id]; helperLeaves(id); saveChar(c); logl('Gave up the quest: ' + ESC(QUESTS[id] ? QUESTS[id].title : id) + '.'); }
