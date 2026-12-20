@@ -236,7 +236,17 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 .ct-body .trk.act{background:#503919;border:1px solid #f6c96f;box-shadow:inset 4px 0 #ffd371;color:#ffe09d}
 .ct-body .trk.act small{color:#fff0cb}
 .ct-body .trk.act b:after{content:" NOW";float:right;font:700 11px sans-serif;letter-spacing:1px;color:#ffd371;margin-top:3px}
-#decl-go,#abar [data-cact=end]:enabled{background:#efc577;color:#251708;border:1px solid #ffda94;font-weight:bold;box-shadow:0 2px 10px #0004}
+#world #abar #combat-prompt,#world #abar #combat-result{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex:1 1 212px;min-width:0;padding:0 8px;color:var(--gold)}
+#combat-prompt strong,#combat-result div{font-size:14px;overflow-wrap:anywhere;text-align:right;line-height:1.25}
+#combat-result small{display:block;color:var(--tx2)}
+#combat-prompt [hidden]{display:none!important}
+#combat-prompt button,#combat-result button{flex-shrink:0}
+#combat-prompt small{font:13px Alegreya,serif}
+#world #abar:has(#combat-prompt:not([data-phase=turn])) .slot:disabled,
+#world #abar:has(#combat-result) #leave-btn{display:none}
+#world #abar:has(#combat-result) #combat-result{flex-basis:260px}
+@media(max-width:1050px){#combat-prompt small{display:none}}
+#combat-result button,#decl-go,#abar [data-cact=end]:enabled{background:#efc577;color:#251708;border:1px solid #ffda94;font-weight:bold;box-shadow:0 2px 10px #0004}
 #decl-go:hover,#abar [data-cact=end]:enabled:hover{background:#ffdc93}
 #abar [data-cact=end]:disabled{display:none}
 #abar .slot.lit{box-shadow:none;background:#362a18;color:#ffe09d;border-color:#bd9351}
@@ -463,7 +473,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=196400" data-host="scene"></script>
+<script src="adnd-session.js?v=196500" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -473,6 +483,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="adnd-combat-save.js?v=196100"></script>
+<script src="adnd-combat-prompt.js?v=196500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=196300"></script>
 <script src="adnd-road.js?v=196200"></script>
@@ -1318,7 +1329,7 @@ async function loadScene(sc,lv,beforeSwitch){
   },({R,L,image,roofs,under,encounters})=>{
   if(typeof SCOUT!=='undefined'&&SCOUT)scoutRecall(true);
   beforeSwitch?.();
-  RAW[sc]=R;SC=sc;ENC=encounters;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
+  CombatPrompt.clear();RAW[sc]=R;SC=sc;ENC=encounters;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
   if(R.levels){
     LV=L.id;
     S={cols:R.cols,rows:R.rows,ftPerSquare:R.ftPerSquare,walls:L.walls,doors:L.doors,lights:L.lights,image:L.image,dark:L.dark,stairs:R.stairs.filter(t=>t.own?t.own===L.id:t.levels.includes(L.id))};
@@ -2047,7 +2058,11 @@ GCCLifecycle.listen(document,'keydown',e=>{
   if(k==='escape'&&CB&&!CB.aim&&!GUARD_PICK&&!TGT_PICK&&!SCOUT_PICK&&!gmTeleport&&CB.target&&!win.classList.contains('on')&&(CB.phase==='pc'||CB.phase==='hench'||CB.phase==='declare')){if(clearMark())return;}
   if(k==='escape'){if(GUARD_PICK){GUARD_PICK=null;selBar();return;}if(TGT_PICK){TGT_PICK=false;selBar();return;}if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent=walkHint();}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
-  if(CB){if(k===' '){e.preventDefault();if(CB.phase==='declare'){if(!CB.aim)declDone();return;}const b=document.querySelector('[data-cact="end"]');if(b&&!b.disabled)b.click();return;}
+  if(CB){if(k===' '){
+    if(win.classList.contains('on')||e.target.isContentEditable)return;
+    e.preventDefault();
+    if(!e.repeat&&!CB.aim)$('combat-prompt')?.querySelector('button:enabled:not([hidden])')?.click();
+    return;}
     if(/^[1-7]$/.test(k)){const b=document.querySelectorAll('[data-cact]')[+k-1];if(b&&!b.disabled)b.click();return;}}
   if(k==='t'&&CB){const f=HOVER?foeAt(HOVER[0],HOVER[1]):null;if(f)markFoe(f);else toast('Put the pointer on a foe and press T to mark it.');return;}
   if(k==='t'&&!CB){const w=HOVER?whoAt(HOVER[0],HOVER[1]):null;if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));else{TGT_PICK=!TGT_PICK;selBar();}return;}
@@ -2822,7 +2837,7 @@ function declWin(){
   const own=CB.allies.filter(a=>allyUp(a)&&!commanded(a));
   el.innerHTML='<div style="display:flex;align-items:center;gap:10px"><span class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--gold)">ROUND '+CB.round+' — DECLARE BEFORE INITIATIVE</span><button type="button" class="dcl-r" id="decl-rep" style="margin-left:auto"'+(Object.keys(last).length?'':' disabled')+'>Repeat last round for all</button></div>'+foePlansBanner()+rows+
     own.map(a=>'<div class="dcl-row" style="grid-template-columns:96px 170px 1fr"><b style="color:var(--tx2);font-weight:600">'+ESC(aFirst(a))+'</b><span style="font-size:14px;color:var(--tx2)">acts by '+(a.sex==='female'?'herself':'himself')+'</span><span style="font-size:13px;color:var(--tx2);white-space:normal">Plan: '+(allyPlanText(a)||'none')+'. <span style="color:var(--tx3)">Fixed at the roll, like yours.</span></span></div>').join('')+
-    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Commit to lock your plans and roll initiative. A contingency applies if your action becomes impossible.</span><button class="buy" id="decl-go" style="margin-left:auto;white-space:nowrap">Commit Actions · Space</button></div>';
+    '<div style="display:flex;align-items:center;gap:10px;padding-top:8px"><span style="font-size:12px;color:var(--tx3);white-space:normal;line-height:1.35">Commit to lock your plans and roll initiative. A contingency applies if your action becomes impossible.</span></div>';
   const W=i=>CB.declL[+i];
   el.querySelectorAll('[data-dk]').forEach(b=>b.onchange=()=>declPick(W(b.dataset.dk),b.value));
   el.querySelectorAll('[data-dw]').forEach(b=>b.onchange=()=>{const w=W(b.dataset.dw);if(w===ME0)setWield(+b.value);else{w.ch.wieldIdx=+b.value;saveRet();renderWield();}declWin();});
@@ -2835,7 +2850,7 @@ function declWin(){
   el.querySelectorAll('[data-ao]').forEach(b=>b.onchange=()=>{const x=declOf(W(b.dataset.ao));if(!x||!x.alt)return;x.alt.sub=b.value;declWin();hud();});
   el.querySelectorAll('[data-dr]').forEach(b=>b.onclick=()=>{const w=W(b.dataset.dr);if(!declApply(w,last[fk(w)]))toast('Last round’s action cannot be declared now.');declWin();hud();});
   {const r=$('decl-rep');if(r)r.onclick=()=>{CB.declL.forEach(w=>declApply(w,last[fk(w)]));declWin();hud();};}
-  $('decl-go').onclick=declDone;el.classList.add('on');
+  el.classList.add('on');trackerHud();
 }
 const NUM_W=['No','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve'];
 function foePlansBanner(){
@@ -2911,7 +2926,7 @@ function castDeclared(w){
   if(x.begun){toast('That spell has been cast.');return;}
   const a=x.I.impl.aim,gone=x.tgt&&x.tgt.gid!=null&&!fighting(x.tgt);
   if(a==='self'){beginCast(w,x.e,w,x.word);return;}
-  if(!x.tgt||gone){CB.aim={w,e:x.e,I:x.I,word:x.word};$('hint').textContent=x.I.name+': '+(a==='foe'?'click a foe':a==='ally'?'click yourself or one of your company':'click the middle of the area')+' · Esc cancels';toast(x.I.name+': choose its target.');return;}
+  if(!x.tgt||gone){CB.aim={w,e:x.e,I:x.I,word:x.word};trackerHud();$('hint').textContent=x.I.name+': '+(a==='foe'?'click a foe':a==='ally'?'click yourself or one of your company':'click the middle of the area')+' · Esc cancels';toast(x.I.name+': choose its target.');return;}
   if(x.tgt!==w&&!aimOk({w,I:x.I},x.tgt))return;
   beginCast(w,x.e,x.tgt,x.word);
 }
@@ -2931,7 +2946,7 @@ function pcHold(){
 function newRound(){
   if(!CB||endCheck())return;
   FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
-  if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();return;}
+  if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();CombatPrompt.result('Fight ended','Foes are out of sight.');return;}
   CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}(CB.zones||[]).forEach(z=>cloudRound(z));webRound();foeFxTick();
   bleedRound();if(endCheck())return;
   CB.moved=0;CB.threw=false;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
@@ -3801,7 +3816,7 @@ function escaped(){
   CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
   {const r=payOvercome();if(r.failed)return retryReward(escaped);if(r.xp)nar('You earn '+r.mine+' experience for the foes you overcame before breaking away.');}
   if(CB.allies.some(allyUp))nar('Your company gets clear with you.');
-  nar('You break away and catch your breath.');endCombat();
+  nar('You break away and catch your breath.');endCombat();CombatPrompt.result('Escaped','You broke away from the fight.');
 }
 function endCheck(){
   if(!CB)return true;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return true;}
@@ -3816,7 +3831,7 @@ function endCheck(){
   if(CB.pcOut){pcDown('company');return true;}
   nar('The fight is over. You earn '+r.mine+' experience.');
   ensureLoot();if(lootHere().some(c=>c.kind==='body'))nar('Click a fallen foe marked with gold to search it.');
-  endCombat();return true;
+  endCombat();CombatPrompt.result('Victory',r.mine+' XP · '+nd+' slain · '+ns+' surrendered · '+nf+' fled');return true;
 }
 // Pay XP once for each foe overcome in this fight that hasn't been paid for yet.
 function payOvercome(){
@@ -3863,10 +3878,10 @@ function recordDefeat(by){
 function defeatSummary(c){
   const r=c.lastDefeat;
   if(!r||!Array.isArray(r.company))return '';
-  return '<div id="defeat-summary" style="max-width:440px;max-height:20vh;overflow:auto;margin:10px auto;padding:10px;background:#21180eed;color:#eadfc6;font-size:15px">'+
+  return '<details open><summary style="cursor:pointer;color:var(--gold)">Review Outcome</summary><div id="defeat-summary" style="max-width:440px;max-height:20vh;overflow:auto;margin:10px auto;padding:10px;background:#21180eed;color:#eadfc6;font-size:15px">'+
     '<b>'+ESC(r.cause)+' · '+ESC(r.where)+'</b><br>'+ESC(r.when)+'<br>'+
     (r.recovered?ESC(r.bearer)+' recovered the body and carried gear.':'Body and carried gear left at the scene. GM recovery required.')+
-    (r.company.length?'<div style="margin-top:6px">'+r.company.map(m=>ESC(m.name)+' · '+ESC(m.fate)+' ('+ESC(String(m.hp))+' HP)').join('<br>')+'</div>':'')+'</div>';
+    (r.company.length?'<div style="margin-top:6px">'+r.company.map(m=>ESC(m.name)+' · '+ESC(m.fate)+' ('+ESC(String(m.hp))+' HP)').join('<br>')+'</div>':'')+'</div></details>';
 }
 function pcDown(by){
   if(!CB&&by!=='trap')return;const h=curHp();saveFoes();if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
@@ -3896,6 +3911,8 @@ function pcDown(by){
     const k=getClock(CUR);CUR.recoverUntil=absMin(k)+7*1440;ADNDWhere.setScene(CUR._id,'hommlet',{fx:.346,fy:.494});saveChar(CUR);
     const inTown=SC==='hommlet',who=inTown?(party().length?'Villagers heard the fight and carried you and your company to the inn':'Villagers heard the fight and carried you to the inn'):SC==='dungeon'&&by==='trap'?(party().length?'Your company carried you up out of the dungeon':'Another band of delvers found you and carried you out'):carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
     await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. '+who+'; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. Emergency care was free. You must rest a full week before anything strenuous.',{here:true,rescue:true});
+    if(CUR===rescued)CombatPrompt.result(carried?'Carried to safety':'Defeated','Recovering at the inn · '+curHp()+' HP',
+      who+'. Emergency care was free. You spent '+(days+pen)+' days in bed and '+coma+' turns unconscious.');
     if(CUR===rescued)logl('Recovering: no travel or fighting until '+dateText(fromAbs(CUR.recoverUntil))+'.');
   })().catch(e=>{console.warn('Recovery at inn',e);toast('Reopen your character to return to the inn.');});
 }
@@ -4051,7 +4068,9 @@ function swapBar(on){
   const bar=$('abar');bar.querySelectorAll('.slot,.wield').forEach(b=>{b.style.visibility='';});
   if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
     bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
-      '<span style="width:16px"></span><button class="wide" data-cact="end">End Turn <span style="color:inherit;font-family:Alegreya,serif">· Space</span></button>';
+      '<div id="combat-prompt"><strong role="status" aria-live="polite"></strong>'+
+      '<button class="wide" data-commit hidden aria-keyshortcuts="Space">Commit Actions <small>· Space</small></button>'+
+      '<button class="wide" data-cact="end" hidden aria-keyshortcuts="Space">End Turn <small>· Space</small></button></div>';
     $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';}
   else if(EXPLORE_BAR){bar.innerHTML=EXPLORE_BAR;if($('leave-btn'))$('leave-btn').textContent=SC==='hommlet'?'Leave town by the road':SC==='dungeon'?'Climb out':SC==='road'?'Leave this place':SC==='abbey'?'Leave the abbey':'Leave the moathouse';$('leave-btn').onclick=()=>{if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}const ex=PLACES.find(p=>p.kind==='exit');if(ex)goToPlace(ex);else toast('Find the stairs back up first.');};
     $('leave-btn').textContent=SC==='road'?'Continue the journey':SC==='hommlet'?'Leave town by the road':'Walk back to Hommlet';
@@ -6373,12 +6392,12 @@ function pickCast(w,o){
   if(CB.phase!=='declare'&&!CB.inSurprise){const x=declOf(w);if(x&&!(x.k==='cast'&&x.e===o.e)){toast(declBlock(w)||'That spell was not declared this round.');return;}}
   const a=o.I.impl.aim;
   if(a==='self'){beginCast(w,o.e,w,null);return;}
-  CB.aim={w,e:o.e,I:o.I,word:o.word};
+  CB.aim={w,e:o.e,I:o.I,word:o.word};trackerHud();
   $('hint').textContent=o.label+': '+(a==='foe'?'click a foe':a==='ally'?'click yourself or one of your company':'click the middle of the area')+' · Esc cancels';
   if(a==='foe'&&CB.target&&fighting(CB.target)&&aimOk(CB.aim,CB.target,true))return beginCast(w,o.e,CB.target,o.word);
   toast(o.label+': pick a target.');
 }
-function cancelAim(){if(!CB||!CB.aim)return;CB.aim=null;if(CB.phase==='declare')declWin();$('hint').textContent=HT()?aFirst(HT().a)+'’s turn · click a foe to attack · click a square to move · Space holds':'Click a foe to attack · click a square to move · Space ends your turn';}
+function cancelAim(){if(!CB||!CB.aim)return;CB.aim=null;trackerHud();if(CB.phase==='declare')declWin();$('hint').textContent=HT()?aFirst(HT().a)+'’s turn · click a foe to attack · click a square to move · Space ends the turn':'Click a foe to attack · click a square to move · Space ends your turn';}
 function aimOk(A,t,quiet){
   const w=A.w,I=A.I,R=rangeSq(I),say=m=>{if(!quiet)toast(m);return false;};
   if(I.range==='touch'){if(t!==w&&!canReach(w,t))return say('You must be within 10 ft to touch them.');return true;}
@@ -6886,9 +6905,8 @@ function trackerHud(){
 
   const manual=CB.phase==='pc'||CB.phase==='hench';
   $('ct-round').textContent=(sur?'Surprise':'Round '+CB.round)+(dec?'':' · Segment '+(CB.seg||1));
-  const endButton=document.querySelector('#abar [data-cact="end"]');
-  if(endButton)endButton.firstChild.nodeValue=CB.heroicOnly&&manual?'Wait for Initiative ':'End Turn ';
   const status=dec?'Declare actions · then commit':actor?label(actor)+(manual?' · Your turn':' · Automatic'):CB.order&&CB.oi===CB.order.length&&!sur?'Round complete · Automatic':'Resolving · Automatic';
+  CombatPrompt.update(actor?label(actor):firstName(),status);
   if($('ct-status').textContent!==status)$('ct-status').textContent=status;
   const order=new Map();
   if(!dec&&!sur)(CB.order||[]).forEach((o,i)=>{

@@ -1,0 +1,67 @@
+"""Exercise the encounter footer on the offline scene host."""
+import asyncio
+from lib import fresh, FIGHTER, SETUP, async_playwright
+from scenarios import HENCH
+
+async def check(p):
+    b,q,errors=await fresh(p,FIGHTER)
+    try:
+        q.set_default_timeout(12000)
+        await q.evaluate(SETUP,dict(pc=3,w=0))
+        primary=q.locator('#combat-prompt button:visible')
+        assert await primary.count()==1 and 'Commit Actions' in await primary.inner_text()
+        await q.evaluate("()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:' ',repeat:true}))")
+        assert await q.evaluate("CB.phase==='declare'")
+        await q.evaluate("""()=>{
+          CB.phase='foes';CB.foeNow=F0;barState();
+        }""")
+        assert await primary.count()==0
+        assert 'Automatic' in await q.inner_text('#combat-prompt')
+        await q.evaluate("()=>{CB.foeNow=null;CB.phase='declare';barState();declWin()}")
+        print('PASS declaration, held Space and automatic enemy')
+        await q.evaluate(HENCH,dict(lvl=2))
+        await q.evaluate("""()=>{
+          tok.x=F0.x+1;RET.members.push(HN);RET.autoHench=false;saveRet();savePos();
+          CB.declL.push(HN);CB.decl.hz={k:'attack'};
+          const old=Math.random;Math.random=()=>.01;$('decl-go').click();Math.random=old;
+        }""")
+        await q.wait_for_function("CB.phase==='pc'")
+        assert 'Grunk' in await q.inner_text('#combat-prompt')
+        assert 'End Turn' in await primary.inner_text()
+        await q.evaluate("()=>{CB.aim={};trackerHud()}")
+        assert await primary.count()==0
+        await q.keyboard.press('Space')
+        assert await q.evaluate("CB.phase==='pc'")
+        await q.keyboard.press('Escape')
+        await primary.click()
+        await q.wait_for_function("CB.phase==='hench'")
+        assert 'Hal' in await q.inner_text('#combat-prompt')
+        assert 'End Turn' in await primary.inner_text()
+        for width in (1440,1024,768):
+            await q.set_viewport_size(dict(width=width,height=800))
+            assert await primary.evaluate("""el=>{
+              const r=el.getBoundingClientRect();
+              return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight+1&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            }"""),width
+        print('PASS PC, spell aim, henchman, footer at three widths')
+        await q.evaluate("""()=>{
+          CB.foes.forEach(f=>{f.hp=0;f.dead=true});endCheck()
+        }""")
+        assert 'Victory' in await q.inner_text('#combat-result')
+        xp=await q.evaluate('CUR.xpTotal')
+        await q.click('#combat-result button')
+        assert await q.evaluate("!CB&&!$('combat-result')&&!!$('leave-btn')")
+        assert await q.evaluate('CUR.xpTotal')==xp
+        print('PASS Continue without repeated XP')
+        await q.evaluate("()=>{CUR.hpCurrent=-2;saveChar(CUR);pcDown('trap')}")
+        await q.click('#combat-result button')
+        assert 'Emergency care' in await q.inner_text('#win')
+        await q.click('#outcome-rest')
+        assert await q.is_visible('#rest-fit')
+        print('PASS rescue review and rest options')
+        assert not errors,errors
+    finally:await b.close()
+
+async def main():
+    async with async_playwright() as p:await check(p)
+if __name__=='__main__':asyncio.run(main())
