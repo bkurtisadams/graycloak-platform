@@ -114,9 +114,39 @@ function inactive(r,minute){return !!r?.itemRules?.artifact&&r.itemRules.until>m
 const races=['dwarf','elf','gnome','half-elf','halfling','half-orc','human'];
 const classes=['assassin','cleric','druid','fighter','illusionist','magic-user','paladin','ranger','thief','monk','bard'];
 const key=s=>String(s||'').trim().toLowerCase().replace(/[ _-]+/g,'-').replace(/^half(elf|orc)$/,'half-$1').replace(/^magicuser$/,'magic-user');
+// Use the monster record, not a token nickname or size. An explicit list
+// (including an empty one) overrides the bestiary name for custom monsters.
+const families=Object.freeze({giant:'Giant-kind',dragon:'Dragons',undead:'Undead',demon:'Demons',devil:'Devils',elemental:'Elementals',golem:'Golems',lycanthrope:'Lycanthropes',goblinoid:'Goblinoids',orc:'Orcs'});
+function creatureFamilies(target){
+  const m=target?.M||target||{};
+  if(Array.isArray(m.creatureFamilies))return m.creatureFamilies.filter(k=>typeof k==='string'&&Object.hasOwn(families,k));
+  const n=String(m.species||(m.source==='osric'&&m.book)||m.name||'').toLowerCase().replace(/\s*#\d+$/,'').replace(/[,()_-]+/g,' ').replace(/\s+/g,' ').trim();
+  const out=[];
+  if(/^(?:(?:cloud|fire|frost|hill|stone|storm|fog|mountain|forest|sea|desert|wood) giants?|giants? (?:cloud|fire|frost|hill|stone|storm|fog|mountain|forest|sea|desert|wood)$|ogres?|oni|ettins?|trolls?|(?:ice|giant|spectral|two headed) trolls?|fomorians?|titans?)\b/.test(n)||/^giants?$/.test(n))out.push('giant');
+  if(/^(?:(?:black|blue|brass|bronze|copper|gold|green|red|silver|white) dragons?|dragons?(?: (?:black|blue|brass|bronze|copper|gold|green|red|silver|white))?)$/.test(n))out.push('dragon');
+  if((m.undead&&m.undead!=='None'&&m.undead!=='fiend')||/^(?:poltergeist|coffer corpse|skeletons?|zombies?|juju zombie|monster zombie|ghouls?|ghasts?|shadows?|wights?|wraiths?|mumm(?:y|ies)|spectres?|specters?|vampires?|ghosts?|liches|lich|banshees?|groaning spirit|death knight|demilich|undead)\b/.test(n))out.push('undead');
+  if(/\bdemons?\b|^(?:quasit|vrock|hezrou|glabrezu|marilith|balor|nalfeshnee|babau)\b/.test(n))out.push('demon');
+  if(/\bdevils?\b|^(?:erinyes|pit fiend|imp|lemure)\b/.test(n))out.push('devil');
+  if(m.elemental===true||/^(?:(?:air|earth|fire|water) )?elementals?\b/.test(n))out.push('elemental');
+  if(/^(?:(?:clay|flesh|iron|stone) )?golems?\b/.test(n))out.push('golem');
+  if(/^(?:lycanthrope|were(?:bear|boar|rat|tiger|wolf))\b/.test(n))out.push('lycanthrope');
+  if(/^(?:goblin|hobgoblin|bugbear)s?\b/.test(n))out.push('goblinoid');
+  if(/^orcs?\b/.test(n))out.push('orc');
+  return out;
+}
+// Carry eligible bonuses with the projectile. Resolve after melee redirection.
+function against(w,target){
+  if(!w?.versus)return w;
+  let magic=w.versus.base,category='';
+  for(const k of creatureFamilies(target)){
+    if(w.versus[k]>magic){magic=w.versus[k];category=families[k];}
+  }
+  return {...w,magic,magicLabel:category?'magic vs '+category:'magic'};
+}
 function validAbility(a){
   return a?.version===1&&typeof a.name==='string'&&a.name.trim().length>0&&a.name.length<=60&&
-    (a.race===''||races.includes(a.race))&&(a.cls===''||classes.includes(a.cls))&&!!(a.race||a.cls)&&
+    (a.race===''||races.includes(a.race))&&(a.cls===''||classes.includes(a.cls))&&
+    (a.target===undefined||a.target===''||typeof a.target==='string'&&Object.hasOwn(families,a.target))&&!!(a.race||a.cls||a.target)&&
     Number.isInteger(a.bonus)&&a.bonus>0&&a.bonus<=20;
 }
 function weaponPower(c,r,base,minute){
@@ -125,7 +155,7 @@ function weaponPower(c,r,base,minute){
   let bonus=rules?.bonus??base,winner=null;
   const list=Array.isArray(rules?.abilities)?rules.abilities:[];
   const levels=String(c?.characterClass||'').split('/').map(key);
-  const entries=[];
+  const entries=[],targets={};
   for(const a of list){
     if(!validAbility(a))continue;
     const missing=[];
@@ -133,20 +163,25 @@ function weaponPower(c,r,base,minute){
     if(a.cls&&!levels.includes(a.cls))missing.push(a.cls);
     const entry={ability:a,missing};
     entries.push(entry);
+    if(a.target){
+      if(allowed&&!missing.length)targets[a.target]=Math.max(targets[a.target]||0,a.bonus);
+      continue;
+    }
     if(allowed&&!missing.length&&a.bonus>bonus){winner=entry;bonus=a.bonus;}
   }
-  return {bonus:allowed?bonus:0,entries,winner,allowed};
+  return {bonus:allowed?bonus:0,entries,winner,allowed,versus:Object.keys(targets).length?{base:bonus,...targets}:null};
 }
 function inspectPower(c,r,base,minute,row){
   const p=weaponPower(c,r,base,minute);
   if(!p.entries.length)return;
-  row('Effective magic','+'+p.bonus+' hit and damage');
+  row(p.entries.some(x=>x.ability.target)?'Before target bonuses':'Effective magic','+'+p.bonus+' hit and damage');
   for(const entry of p.entries){
     const a=entry.ability;
     const reason=entry.missing.length?'Needs '+entry.missing.join(' and '):
       !p.allowed?(inactive(r,minute)?'Temporarily suppressed':'No charges'):
+      a.target?(a.bonus>p.bonus&&p.versus?.[a.target]===a.bonus?'On matching target':'Equal or higher bonus applies'):
       p.winner===entry?'Active':'Equal or higher bonus applies';
-    row(a.name+' +'+a.bonus,[a.race,a.cls,reason].filter(Boolean).join(' · '));
+    row(a.name+' +'+a.bonus,[a.race,a.cls,a.target&&families[a.target],reason].filter(Boolean).join(' · '));
   }
 }
 function abilityEditor(panel,old){
@@ -174,6 +209,8 @@ function abilityEditor(panel,old){
     const name=field('name','Ability name');name.maxLength=60;name.parentElement.style.gridColumn='span 2';
     const bonus=field('bonus','Magic +');bonus.type='number';bonus.min=1;bonus.max=20;bonus.step=1;
     field('race','Race',races);field('cls','Class',classes);
+    const target=field('target','Target',Object.keys(families));
+    for(const option of target.options)if(option.value)option.textContent=families[option.value];
     const remove=document.createElement('button');
     remove.type='button';remove.className='btn';remove.textContent='Remove';
     remove.onclick=()=>{group.remove();update()};
@@ -185,9 +222,9 @@ function abilityEditor(panel,old){
   return {box,read(qty){
     return Array.from(box.querySelectorAll('.iw-ability'),group=>{
       const value=k=>group.querySelector('[data-ability="'+k+'"]').value.trim();
-      const a={version:1,name:value('name'),bonus:Number(value('bonus')),race:value('race'),cls:value('cls')};
+      const a={version:1,name:value('name'),bonus:Number(value('bonus')),race:value('race'),cls:value('cls'),target:value('target')};
       if(qty!==1)throw Error('Separate the weapon before assigning abilities.');
-      if(!validAbility(a))throw Error('Enter an ability name, a whole bonus from 1 to 20 and at least one race or class requirement.');
+      if(!validAbility(a))throw Error('Enter an ability name, a whole bonus from 1 to 20 and a race, class or target requirement.');
       return a;
     });
   }};
@@ -264,7 +301,7 @@ function powered(r,minute){
 function attack(c,w,minute){
   const r=owned(c,w),x=r?.itemRules?.combat;
   if(!x?.perAttack)return w;
-  if(!powered(r,minute))return {...w,magic:0};
+  if(!powered(r,minute))return {...w,magic:0,versus:null,magicLabel:null};
   x.charges--;
   return w;
 }
@@ -342,7 +379,7 @@ function editor(host,r,container){
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({owned,powered,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({owned,powered,families,creatureFamilies,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
 
 // OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their

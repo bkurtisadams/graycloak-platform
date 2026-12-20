@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199902" data-host="scene"></script>
+<script src="adnd-session.js?v=199903" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199902"></script>
+<script src="adnd-documents.js?v=199903"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -570,7 +570,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
-<script src="adnd-road.js?v=199300"></script>
+<script src="adnd-road.js?v=199903"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -2808,9 +2808,11 @@ function hitPreview(target,mod){
 function strProf(){try{if(RULES){const v=strEff(ME0,CUR.str,CUR.strPct,FTR.test(pcClass()));return RULES.getStrengthCombatProfile(v[0],v[1]);}}catch(e){}return {hitAdjustment:0,damageAdjustment:0};}
 // a weapon's magic: the "+n" in its name, or the base bonus of a named sword (its bonus against some foes is not counted)
 const NAMED_MAGIC=[[/frost\s*brand/i,3],[/flame\s*tongue/i,1],[/holy\s*avenger/i,5],[/defender/i,4],[/sun\s*blade/i,2],[/vorpal/i,3],[/sharpness/i,3],[/nine\s*lives\s*stealer/i,2],[/life\s*steal/i,2],[/luck\s*blade/i,1],[/dancing/i,1],[/wounding/i,1]];
-function weaponMagic(c,w){
+function weaponMagic(c,w){return weaponBonuses(c,w).magic;}
+function weaponBonuses(c,w){
   const r=window.ADNDItemRules.owned(c,w);
-  return window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs()).bonus;
+  const {bonus,versus}=window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs());
+  return versus?{magic:bonus,versus}:{magic:bonus};
 }
 function magicOf(name){const m=String(name||'').match(/\+(\d)/);if(m)return +m[1];const k=NAMED_MAGIC.find(([re])=>re.test(String(name||'')));return k?k[1]:0;}
 function weaponList(){const w=(CUR.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
@@ -2834,7 +2836,7 @@ function wieldIdx(){const n=weaponList().length;return Math.max(0,Math.min(n-1,+
 function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w,CUR)||{},row=window.ADNDItemRules.owned(CUR,w),x=row?.itemRules?.combat||{};
   if(w.name==='Fists'&&CUR&&isMonk()){const r=monkRow();return {name:'Open hand',twoHand:false,ranged:false,dmg:r.dmg,dmgL:r.dmg,range:null,ammo:null,rof:1,verb:'strikes',magic:0};}
   const st=D.stoneDamage&&slingStones(CUR.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
-  return {itemId:row?._id||'',name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',magic:weaponMagic(CUR,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
+  return {itemId:row?._id||'',name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',...weaponBonuses(CUR,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
 function ammoRe(type){return {arrow:/arrow/i,bolt:/bolt/i,heavy_bolt:/^(?!.*light).*bolt/i,light_bolt:/^(?!.*heavy).*bolt/i,sling_bullet:/bullet|stone/i}[type]||null;}
 function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)&&!awayOf(CUR,i)).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
@@ -2918,11 +2920,12 @@ function nonProf(c,w){
   return Math.max(...clsList(c).map(x=>ADNDChargen.getNonProfPenalty(x)));
 }
 function pcToHit(f,w,o={}){
+  w=window.ADNDItemRules.against(w,f);
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
   const parts=[];let mod=0;
   if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const rm=rangeMod(w.range,f,ME());if(rm){mod+=rm;parts.push([rm,'range']);}}
   if((!w.ranged||w.hurl)&&sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
-  if(w.magic){mod+=w.magic;parts.push([w.magic,'magic']);}
+  if(w.magic){mod+=w.magic;parts.push([w.magic,w.magicLabel||'magic']);}
   if(w.spec){mod+=SPEC_HIT[w.spec];parts.push([SPEC_HIT[w.spec],w.spec>1?'doubly specialised':'specialised']);}
   const racial=ADNDChargen.ancestryHit(CUR,w,f);if(racial){mod+=racial;parts.push([racial,'ancestry']);}
   {const np=nonProf(CUR,w);if(np){mod+=np;parts.push([np,'not proficient']);}}
@@ -4256,6 +4259,7 @@ function resolvePcAttack(f,w,o){
 }
 // one attack roll; returns the d20, or null when nothing was rolled
 function strikeOnce(f,w,o){const sp=strProf();
+  w=window.ADNDItemRules.against(w,f);
     if(helpless(f)&&!w.ranged){
       if(!threatNear(ME0,f)){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
       const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+sp.damageAdjustment+w.magic+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
@@ -4759,8 +4763,8 @@ function aStat(m){
     const L=hWeapons(m),cur=hWeapon(m),me=cur.ranged?(L.map((x,i)=>hWeapon(m,i)).find(x=>!x.ranged)||{name:'Fists',dmg:'1d2',dmgL:'1d2',magic:0}):cur;
     if(c._combatArmor||c.items?.some(r=>isProtRow(r)||r.worn&&r.notes==='shield'))protAC(c);
     const defense=(cur.twoHand||c.shieldSlung)&&c.acShieldless!=null&&c.acShieldless!==''?c.acShieldless:c.ac;
-    return {thac0:th,ac:defense==null||defense===''?10:+defense,move:loadInfo(holdW(String(m.id)),c).move*10,melee:{itemId:me.itemId||"",name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,spec:me.spec||0},
-      ranged:cur.ranged?{itemId:cur.itemId||"",name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic,spec:cur.spec||0}:null,
+    return {thac0:th,ac:defense==null||defense===''?10:+defense,move:loadInfo(holdW(String(m.id)),c).move*10,melee:{itemId:me.itemId||"",name:me.name,dmg:me.dmg,dmgL:me.dmgL,magic:me.magic||0,versus:me.versus||null,spec:me.spec||0},
+      ranged:cur.ranged?{itemId:cur.itemId||"",name:cur.name,dmg:cur.dmg,dmgL:cur.dmgL,range:cur.range||70,rof:cur.rof||1,ammo:cur.ammo,magic:cur.magic,versus:cur.versus||null,spec:cur.spec||0}:null,
       hitAdj:sp.hitAdjustment||0,dmgAdj:sp.damageAdjustment||0,missAdj:mi,save:+(c.savePPD||14),noncombatant:false};}
   const S=m.kind==='soldier'?R9.SOLDIERS[m.type]:R9.STANDARD[m.kind],mel=m.melee||S.melee||S.weapon,me=eqWeapon(mel.id)||{};
   let rg=null;if(S.ranged){const E=eqWeapon(S.ranged.id)||{};rg={name:S.ranged.name,dmg:S.ranged.dmg,dmgL:S.ranged.dmg,range:E.inc||E.range||70,rof:E.rof||1};}
@@ -4774,7 +4778,7 @@ function hWeapons(m){const w=(m.ch.weapons||[]).filter(x=>x&&x.name);return w.le
 function hWieldIdx(m){return Math.max(0,Math.min(hWeapons(m).length-1,+m.ch.wieldIdx||0));}
 function hWeapon(m,i){const w=hWeapons(m)[i==null?hWieldIdx(m):i],D=weaponDef(w,m.ch)||{},row=window.ADNDItemRules.owned(m.ch,w),x=row?.itemRules?.combat||{};
   const st=D.stoneDamage&&slingStones(m.ch.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
-  return {itemId:row?._id||"",name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),magic:weaponMagic(m.ch,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
+  return {itemId:row?._id||"",name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),...weaponBonuses(m.ch,w),thrown:D.thrown||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
 // a heavy crossbow (½ a shot a round) shoots every other round
 function canFire(a){const st=aStat(a);return !(st.ranged&&st.ranged.rof<1&&CB&&CB.reload&&(CB.reload[fk(a)]||0)>CB.round);}
 const AMMO_RE={arrow:ammoRe('arrow'),bolt:ammoRe('bolt'),heavy_bolt:ammoRe('heavy_bolt'),light_bolt:ammoRe('light_bolt'),sling_bullet:ammoRe('sling_bullet')};
@@ -4984,9 +4988,10 @@ function allyDown(a){
 function allyStrike(a,f,o){o=o||{};allyStrike1(a,f,o);
   if(CB&&!o.flee&&!o.set&&!o.ranged&&!o.noHaste&&!(CB.macA&&CB.macA.has(a))&&hasteF(a)>1&&allyUp(a)&&fighting(f)&&canReach(a,f)){sys(ESC(aFirst(a))+' is hasted — a second blow.');allyStrike1(a,f,Object.assign({},o,{charge:false}));}}
 function allyToHit(a,f,st,w,o){
+  w=window.ADNDItemRules.against(w,f);
   const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
   if((!o.ranged||o.hurl)&&st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
-  if(w.magic){mod+=w.magic;mods.push([w.magic,'magic']);}
+  if(w.magic){mod+=w.magic;mods.push([w.magic,w.magicLabel||'magic']);}
   const racial=ADNDChargen.ancestryHit(a.ch||a,w,f);if(racial){mod+=racial;mods.push([racial,'ancestry']);}
   const np=nonProf(a.ch,w);if(np){mod+=np;mods.push([np,'not proficient']);}
   if(w.spec){mod+=SPEC_HIT[w.spec];mods.push([SPEC_HIT[w.spec],'specialised']);}
@@ -5002,6 +5007,7 @@ function allyToHit(a,f,st,w,o){
 }
 function allyStrike1(a,f,o){
   o=o||{};breakInvis(a);const st=aStat(a);let w=o.w||(o.ranged?st.ranged:st.melee);
+  w=window.ADNDItemRules.against(w,f);
   if(helpless(f)&&!o.ranged){
     if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
     const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)+st.dmgAdj+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
@@ -8222,18 +8228,18 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199902"></script>
+<script src="adnd-charwin.js?v=199903"></script>
 <script src="adnd-items.js?v=199800"></script>
-<script src="adnd-traps.js?v=199902"></script>
-<script src="adnd-sheet-runtime.js?v=199902"></script>
+<script src="adnd-traps.js?v=199903"></script>
+<script src="adnd-sheet-runtime.js?v=199903"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199902"></script>
+<script src="adnd-compendium.js?v=199903"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=199400"></script>
-<script src="adnd-monster-book.js?v=199400"></script>
+<script src="adnd-monster-book.js?v=199903"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>

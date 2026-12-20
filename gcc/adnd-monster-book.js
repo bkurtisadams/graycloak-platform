@@ -42,6 +42,9 @@ window.GCCMonsterBook=(()=>{
       <strong>Attacks per routine</strong><div data-attacks></div>
       <button class="btn" type="button" data-add>+ Attack</button>
       <strong>Abilities</strong><div class="be-grid" data-tags></div>
+      <strong>Weapon target categories</strong>
+      <label><input type="checkbox" name="customFamilies"> Override automatic categories</label>
+      <div class="be-grid" data-families></div>
       <label>Special abilities · GM adjudicates<textarea name="abilities" rows="3" maxlength="2000"></textarea></label>
       </form><div class="win-f"><small role="alert" style="color:#ffb09c;flex:1"></small><button class="btn" data-cancel>Cancel</button><button class="buy" form="be-form">Save template</button></div>`;
       const form=w.querySelector('form'),field=k=>form.elements.namedItem(k),error=w.querySelector('[role=alert]');
@@ -50,6 +53,22 @@ window.GCCMonsterBook=(()=>{
       for(const f of folders)w.querySelector('datalist').append(new Option(f,f));
       field('label').value=b.name;field('folder').value=source.folder;field('kind').value=b.kind||'Monster';
       field('abilities').value=b.abilities||'';
+      const rules=window.ADNDItemRules,override=field('customFamilies'),boxes=[];
+      override.checked=Array.isArray(b.creatureFamilies);
+      for(const [key,title] of Object.entries(rules.families)){
+        const l=document.createElement('label'),el=document.createElement('input');
+        el.type='checkbox';el.value=key;boxes.push(el);l.append(el,' '+title);
+        form.querySelector('[data-families]').append(l);
+      }
+      function syncFamilies(){
+        const auto=rules.creatureFamilies((b.baseId&&entry(b.baseId))||{name:field('label').value});
+        for(const el of boxes){
+          el.disabled=!override.checked;
+          if(el.disabled)el.checked=auto.includes(el.value);
+        }
+      }
+      for(const el of boxes)el.checked=b.creatureFamilies?.includes(el.value)||false;
+      override.onchange=field('label').oninput=syncFamilies;syncFamilies();
       function add(k,title,value,range){
         const label=document.createElement('label'),el=document.createElement(range?.options?'select':'input');
         label.textContent=title;el.name=k;
@@ -112,6 +131,7 @@ window.GCCMonsterBook=(()=>{
             align:text('align'),int:text('int'),senses:text('senses'),abilities:text('abilities'),attacks:list,
             tags:Object.fromEntries(Object.keys(tags).filter(k=>text(k)).map(k=>[k,text(k)==='yes']))};
           if(text('undead')!=='Inherit')block.tags.undead=text('undead');
+          if(override.checked)block.creatureFamilies=boxes.filter(el=>el.checked).map(el=>el.value);
           if(b.baseId)block.baseId=b.baseId;
           if(b.loot)block.loot=clone(b.loot);
           button.disabled=true;await save(block,text('folder'));close();
@@ -221,6 +241,11 @@ window.GCCMonsterBook=(()=>{
         ['Attacks',b.attacks?.some(a=>a.byWeapon)?b.attacks.map(a=>a.name+' '+(a.byWeapon?'1d6':a.dmg)).join(' · '):b.atkText||b.attacks?.map(a=>a.name+' '+a.dmg).join(' · ')],['Morale',b.morale],['Senses',b.senses],['Number appearing',b.noEnc],['In lair',b.lair!=null?b.lair+'%':null],
         ['Treasure',b.lootText||[b.loot?.carried,b.loot?.lair].flat().filter(Boolean).join(', ')],['XP',b.xpText||(b.xp&&b.xp[0]+' + '+b.xp[1]+'/hp')]);
       if(gm&&custom)lines.push(['Disposition',GCCContacts.label(b)],['Greeting',b.contact?.greeting],['Merchant',b.contact?.shop],['Quest contact',b.contact?.quest]);
+      if(gm){
+        const rules=window.ADNDItemRules;
+        const list=rules.creatureFamilies(!Array.isArray(b.creatureFamilies)&&b.baseId&&entry(b.baseId)||b);
+        if(list.length)lines.push(['Weapon targets',list.map(k=>rules.families[k]).join(', ')]);
+      }
       if(gm&&b.abilities)lines.push(['Special abilities',b.abilities]);
       if(gm&&b.tags)lines.push(['Traits',Object.keys(b.tags).filter(k=>b.tags[k]&&b.tags[k]!=='None').map(k=>k==='undead'?'Turn as '+b.tags[k]:k).join(', ')]);
       box.innerHTML='<button data-back>‹ All monsters</button><h3>'+esc(b.name)+'</h3><small>'+(custom?esc(b.kind+' · '+(find(id).folder||'Unfiled')):'OSRIC · p. '+esc(String(b.page||'—')))+'</small><dl>'+lines.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(String(v))+'</dd>').join('')+'</dl>';

@@ -101,6 +101,10 @@
     }
     if (e) Object.assign(M, spellTags(P.template?.baseId||id||'', e));
     if(P.template){
+      if(Array.isArray(e.creatureFamilies))M.creatureFamilies=e.creatureFamilies.slice();
+      else if(e.baseId&&window.ADNDItemRules&&window.ADNDBestiary?.get(e.baseId)){
+        M.creatureFamilies=window.ADNDItemRules.creatureFamilies(window.ADNDBestiary.get(e.baseId));
+      }
       M.name=e.name;M.abilities=e.abilities||'';
       for(const k of ['person','mindless','construct','elemental'])if(e.tags?.[k]!=null)M[k]=e.tags[k];
       if(e.tags?.undead)M.undead=e.tags.undead==='None'?null:e.tags.undead;

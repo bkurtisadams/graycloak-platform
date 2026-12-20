@@ -765,9 +765,11 @@ function strProf() {
   return { hitAdjustment: 0, damageAdjustment: 0 };
 }
 var NAMED_MAGIC = [[/frost\s*brand/i, 3], [/flame\s*tongue/i, 1], [/holy\s*avenger/i, 5], [/defender/i, 4], [/sun\s*blade/i, 2], [/vorpal/i, 3], [/sharpness/i, 3], [/nine\s*lives\s*stealer/i, 2], [/life\s*steal/i, 2], [/luck\s*blade/i, 1], [/dancing/i, 1], [/wounding/i, 1]];
-function weaponMagic(c, w) {
+function weaponMagic(c,w){return weaponBonuses(c,w).magic;}
+function weaponBonuses(c, w) {
   const r = window.ADNDItemRules.owned(c, w);
-  return window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs()).bonus;
+  const {bonus,versus}=window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs());
+  return versus?{magic:bonus,versus}:{magic:bonus};
 }
 function magicOf(name) {
   const m = String(name || "").match(/\+(\d)/);
@@ -809,7 +811,7 @@ function curWeapon(i) {
     return { name: "Open hand", twoHand: false, ranged: false, dmg: r.dmg, dmgL: r.dmg, range: null, ammo: null, rof: 1, verb: "strikes", magic: 0 };
   }
   const st = D.stoneDamage && slingStones(CUR.items), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
-  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", magic: weaponMagic(CUR, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
+  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", ...weaponBonuses(CUR, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
 }
 function ammoRe(type) {
   return { arrow: /arrow/i, bolt: /bolt/i, heavy_bolt: /^(?!.*light).*bolt/i, light_bolt: /^(?!.*heavy).*bolt/i, sling_bullet: /bullet|stone/i }[type] || null;
@@ -1152,7 +1154,7 @@ function hWieldIdx(m) {
 function hWeapon(m, i) {
   const w = hWeapons(m)[i == null ? hWieldIdx(m) : i], D = weaponDef(w, m.ch) || {}, row = window.ADNDItemRules.owned(m.ch, w), x = row?.itemRules?.combat || {};
   const st = D.stoneDamage && slingStones(m.ch.items), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
-  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), magic: weaponMagic(m.ch, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
+  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), ...weaponBonuses(m.ch, w), thrown: D.thrown || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
 }
 var AMMO_RE = { arrow: ammoRe("arrow"), bolt: ammoRe("bolt"), heavy_bolt: ammoRe("heavy_bolt"), light_bolt: ammoRe("light_bolt"), sling_bullet: ammoRe("sling_bullet") };
 function aAmmo(a) {

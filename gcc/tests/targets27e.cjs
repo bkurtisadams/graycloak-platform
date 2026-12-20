@@ -1,0 +1,32 @@
+const assert=require('node:assert/strict');
+global.window=global;
+require('../adnd-documents.js');
+require('../adnd-bestiary.js');
+const R=ADNDItemRules;
+const groups=name=>R.creatureFamilies({M:{name}});
+for(const name of ['Giant, hill','Fire giant #2','Ogre (common)','Troll','Ettin','Ogre mage'])assert.ok(groups(name).includes('giant'),name);
+for(const name of ['Giant rat','Giant fire beetle','Rat, giant','Giant frog','Giant spider','Giant snake'])assert.deepEqual(groups(name),[],name);
+assert.deepEqual(groups('Red dragon'),['dragon']);
+assert.deepEqual(groups('Dragon turtle'),[]);
+assert.deepEqual(R.creatureFamilies({name:'Ogre',creatureFamilies:[]}),[]);
+const found=new Set();
+for(const b of Object.values(ADNDBestiary.B))for(const k of R.creatureFamilies(b))found.add(k);
+assert.deepEqual([...found].sort(),Object.keys(R.families).sort());
+const ability=(target,bonus,race='')=>({version:1,target,bonus,race,cls:'',name:'Slayer'});
+const combat={bonus:2,abilities:[ability('giant',4,'dwarf'),ability('giant',3),ability('undead',5),ability('unknown',8)]};
+const item={_id:'h',itemRules:{combat}};
+function build(race){
+ const {bonus,versus}=R.weaponPower({race},item,0,0);
+ return {itemId:'h',magic:bonus,versus};
+}
+const club=build('dwarf'),ogre={name:'Ogre'},both={creatureFamilies:['giant','undead']};
+assert.equal(R.against(club,ogre).magic,4);
+assert.equal(R.against(build('elf'),ogre).magic,3);
+assert.equal(R.against(club,both).magic,5);
+assert.equal(R.against(R.against(club,both),{name:'Giant rat'}).magic,2);
+assert.equal(club.magic,2);
+Object.assign(combat,{perAttack:true,charges:1});
+const c={items:[item]},shot=R.attack(c,club,0);
+assert.equal(R.against(shot,ogre).magic,4);
+assert.equal(R.against(R.attack(c,club,0),ogre).magic,0);
+console.log('PASS creature families, combined requirements, redirection, strongest match and charges');
