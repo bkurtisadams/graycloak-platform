@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199903" data-host="scene"></script>
+<script src="adnd-session.js?v=199904" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199903"></script>
+<script src="adnd-documents.js?v=199904"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -570,7 +570,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
-<script src="adnd-road.js?v=199903"></script>
+<script src="adnd-road.js?v=199904"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -2811,8 +2811,8 @@ const NAMED_MAGIC=[[/frost\s*brand/i,3],[/flame\s*tongue/i,1],[/holy\s*avenger/i
 function weaponMagic(c,w){return weaponBonuses(c,w).magic;}
 function weaponBonuses(c,w){
   const r=window.ADNDItemRules.owned(c,w);
-  const {bonus,versus}=window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs());
-  return versus?{magic:bonus,versus}:{magic:bonus};
+  const {bonus,versus,throwPowers}=window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs());
+  return {magic:bonus,...(versus?{versus}:{}),...(throwPowers?{throwPowers}:{})};
 }
 function magicOf(name){const m=String(name||'').match(/\+(\d)/);if(m)return +m[1];const k=NAMED_MAGIC.find(([re])=>re.test(String(name||'')));return k?k[1]:0;}
 function weaponList(){const w=(CUR.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
@@ -3588,11 +3588,14 @@ function takeThrown(c,name,ally=null){
   i=W[cur]?.name===name?cur:W.findIndex(x=>x&&x.name===name);
   if(i<0)return;
   const projectile=window.ADNDItemRules.attack(c,ally?hWeapon(ally,i):curWeapon(i),nowAbs());
+  const shot={...projectile,ranged:true,hurl:true,range:projectile.thrown?.inc,rof:1,ammo:null};
+  // The throw resolves synchronously. Keep this exact copy equipped and out of recovery.
+  if(projectile.thrown&&projectile.throwPowers?.returning)return shot;
   const w=W.splice(i,1)[0];if(i<cur)c.wieldIdx=cur-1;
   let row=window.ADNDItemRules.owned(c,projectile),gone=null;
   if(row){if(+(row.qty||1)>1)row.qty=+row.qty-1;else{c.items=c.items.filter(r=>r!==row);gone=row;row=null;}}
   (CB.thrown=CB.thrown||[]).push({c,w,row,gone});
-  return {...projectile,ranged:true,hurl:true,range:projectile.thrown?.inc,rof:1,ammo:null};
+  return shot;
 }
 function gatherThrown(){
   if(!CB||!CB.thrown||!CB.thrown.length)return 0;
@@ -3610,7 +3613,7 @@ function shotAt(f,w,o){
   const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
   if(!w.hurl)w=window.ADNDItemRules.attack(CUR,w,nowAbs());
   const mod=ADNDChargen.ancestryHit(CUR,w,t.ch||t)+dx+(w.hurl?sp.hitAdjustment||0:0)+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),gate=campaignTarget(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
-  if(attackHits(gate,r,r+mod)){const n=Math.max(1,ADNDMonsters.rollDice(w.dmg)+(w.hurl?sp.damageAdjustment:0)+w.magic);setAHp(t,h-n);
+  if(attackHits(gate,r,r+mod)){const n=window.ADNDItemRules.throwFactor(w,t)*Math.max(1,ADNDMonsters.rollDice(w.dmg)+(w.hurl?sp.damageAdjustment:0)+w.magic);setAHp(t,h-n);
     line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' hits '+allyName(t)+': <b>'+n+'</b> damage. ('+h+' → '+aHp(t)+') <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+rollRequirement(gate)+'</span>');if(aHp(t)<=0)allyDown(t);}
   else line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' flies past '+allyName(t)+'. <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+rollRequirement(gate)+'</span>');
   saveRet();return r;
@@ -3622,7 +3625,7 @@ function pcThrow(f,w){
   if(!inRange(w.thrown.inc,f,ME0)){toast('Out of range: '+Math.round(ftApart(f,ME0))+' ft, and a thrown '+w.name.toLowerCase()+' reaches '+5*w.thrown.inc+' ft.');return;}
   {const b=shotBlocked(ME0,f);if(b){toast(blockedText(b));return;}}
   const n=Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(CUR,w.name));if(n<1)return;
-  for(let k=0;k<n&&fighting(f);k++){const tw=takeThrown(CUR,w.name);if(!tw||shotAt(f,tw,{})==null)break;}
+  for(let k=0;k<n&&fighting(f);k++){const tw=takeThrown(CUR,w.name);if(!tw||shotAt(f,tw,{})==null)break;if(tw.throwPowers?.returning)sys(ESC(tw.name)+' returns to '+ESC(firstName())+'.');}
   saveChar(CUR);moraleCheck(f.gid);CB.threw=true;renderWield();
   if(CB.moved||!CB.foes.some(fighting)){afterPlayer();return;}
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderTarget();barState();draw();
@@ -4273,9 +4276,9 @@ function strikeOnce(f,w,o){const sp=strProf();
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.hurl?'throws at':w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+rollRequirement(th)+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
-      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),tot2=Math.max(1,base*(o.set?2:1)+sd+w.magic+sx+mb+pr);
+      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),factor=window.ADNDItemRules.throwFactor(w,f),subtotal=Math.max(1,base*(o.set?2:1)+sd+w.magic+sx+mb+pr),tot2=subtotal*factor;
       f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
-      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+(pr?sgn(pr)+' prayer':'')+((sd||w.magic||sx||mb||pr||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
+      html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+(pr?sgn(pr)+' prayer':'')+(factor>1?' = '+subtotal+' × '+factor+' thrown':'')+((factor>1||sd||w.magic||sx||mb||pr||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);return r;
 }
@@ -4580,7 +4583,8 @@ function renderInit(){
 function thrownPreview(a,f,w){
   const missile={...w,ranged:true,hurl:true,range:w.thrown.inc};
   const th=a===ME0?pcToHit(f,missile):allyToHit(a,f,aStat(a),missile,{ranged:true,hurl:true});
-  return hitPreview(th,th.mod);
+  const factor=window.ADNDItemRules.throwFactor(missile,f);
+  return hitPreview(th,th.mod)+(factor>1?' · ×'+factor+' damage':'')+(w.throwPowers?.returning?' · returns':'');
 }
 // Both attack paths supply the same modifiers they use for the actual roll.
 function targetReach(f,w,reach,mode,hench){
@@ -5021,9 +5025,9 @@ function allyStrike1(a,f,o){
   if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
   if(!o.ranged&&CB){a.struckRound=CB.round;a.lastStruck=f;}
   const mb=!o.ranged&&aMightyOK(a)&&need-mod<0?mod-need:0;     // Mighty Blow (8th level on): the margin below zero adds to the damage
-  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),n=Math.max(1,base*(o.set?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]+prayMod(a)+mb);f.hp-=n;const slain=f.hp<=0;
+  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.throwFactor(w,f),n=factor*Math.max(1,base*(o.set?2:1)+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]+prayMod(a)+mb);f.hp-=n;const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
-    line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(mb?' (mighty blow +'+mb+')':'')+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
+    line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(factor>1?' (×'+factor+' thrown)':'')+(mb?' (mighty blow +'+mb+')':'')+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
   moraleCheck(f.gid);
 }
@@ -5037,7 +5041,7 @@ function allyShot(a,f,W,hurl){
     saveRet();
   }
   const gate=campaignTarget(st.thac0,shieldAC(pk,pk===ME0?pcAC():aAC(pk),hurl?'hurled':'missile')),die=d(20),r=die+(st.missAdj||0)+(hurl?st.hitAdj||0:0)+(W.magic||0),shotRoll='d20 '+die+' = '+r+', needs '+rollRequirement(gate);
-  if(attackHits(gate,die,r)){const n=Math.max(1,ADNDMonsters.rollDice(W.dmg)+(hurl?st.dmgAdj:0)+(W.magic||0));
+  if(attackHits(gate,die,r)){const n=window.ADNDItemRules.throwFactor(W,pk)*Math.max(1,ADNDMonsters.rollDice(W.dmg)+(hurl?st.dmgAdj:0)+(W.magic||0));
     if(pk===ME0){const h=curHp();setHp(h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits <b>'+ESC(firstName())+'</b>: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')'+' <span class="sys">'+shotRoll+'</span>');}
     else{const h=aHp(pk);setAHp(pk,h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits '+allyName(pk)+': <b>'+n+'</b> damage.'+' <span class="sys">'+shotRoll+'</span>');if(aHp(pk)<=0)allyDown(pk);}}
   else line(allyName(a)+(hurl?' throws':' fires')+' into the melee and misses everyone.'+' <span class="sys">'+shotRoll+'</span>');
@@ -5057,7 +5061,7 @@ function henchThrow(f){
   if(!inRange(w.thrown.inc,a,f)){toast('Out of range.');return;}
   {const b=shotBlocked(a,f);if(b){toast(blockedText(b));return;}}
   const n=Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(a.ch,w.name));
-  for(let k=0;k<n&&CB&&fighting(f);k++){const W=takeThrown(a.ch,w.name,a);if(W)allyShot(a,f,W,true);}
+  for(let k=0;k<n&&CB&&fighting(f);k++){const W=takeThrown(a.ch,w.name,a);if(W)allyShot(a,f,W,true);if(W?.throwPowers?.returning)sys(ESC(W.name)+' returns to '+allyName(a)+'.');}
   saveRet();if(!CB||HT()!==h)return;
   if(h.moved||!CB.foes.some(fighting)){henchEnd();return;}
   h.threw=true;CB.phase='hench';if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(fighting));renderTarget();barState();draw();
@@ -8228,18 +8232,18 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199903"></script>
+<script src="adnd-charwin.js?v=199904"></script>
 <script src="adnd-items.js?v=199800"></script>
-<script src="adnd-traps.js?v=199903"></script>
-<script src="adnd-sheet-runtime.js?v=199903"></script>
+<script src="adnd-traps.js?v=199904"></script>
+<script src="adnd-sheet-runtime.js?v=199904"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199903"></script>
+<script src="adnd-compendium.js?v=199904"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=199400"></script>
-<script src="adnd-monster-book.js?v=199903"></script>
+<script src="adnd-monster-book.js?v=199904"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>

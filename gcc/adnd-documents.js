@@ -143,11 +143,19 @@ function against(w,target){
   }
   return {...w,magic,magicLabel:category?'magic vs '+category:'magic'};
 }
+// The target is determined after firing into melee, even after the last charge.
+function throwFactor(w,target){
+  if(!w?.hurl||!w.throwPowers)return 1;
+  const {normal,byFamily}=w.throwPowers;
+  return Math.max(normal,...creatureFamilies(target).map(k=>byFamily[k]||1));
+}
 function validAbility(a){
   return a?.version===1&&typeof a.name==='string'&&a.name.trim().length>0&&a.name.length<=60&&
     (a.race===''||races.includes(a.race))&&(a.cls===''||classes.includes(a.cls))&&
-    (a.target===undefined||a.target===''||typeof a.target==='string'&&Object.hasOwn(families,a.target))&&!!(a.race||a.cls||a.target)&&
-    Number.isInteger(a.bonus)&&a.bonus>0&&a.bonus<=20;
+    (a.target===undefined||a.target===''||typeof a.target==='string'&&Object.hasOwn(families,a.target))&&(a.returning===undefined||typeof a.returning==='boolean')&&!(a.returning&&a.target)&&
+    (a.thrownFactor===undefined||[1,2,3].includes(a.thrownFactor))&&
+    Number.isInteger(a.bonus)&&a.bonus>=0&&a.bonus<=20&&
+    !!(a.returning||a.thrownFactor>1||(a.bonus&&(a.race||a.cls||a.target)));
 }
 function weaponPower(c,r,base,minute){
   const rules=r?.itemRules?.combat;
@@ -156,6 +164,7 @@ function weaponPower(c,r,base,minute){
   const list=Array.isArray(rules?.abilities)?rules.abilities:[];
   const levels=String(c?.characterClass||'').split('/').map(key);
   const entries=[],targets={};
+  let throwPowers=null;
   for(const a of list){
     if(!validAbility(a))continue;
     const missing=[];
@@ -163,13 +172,20 @@ function weaponPower(c,r,base,minute){
     if(a.cls&&!levels.includes(a.cls))missing.push(a.cls);
     const entry={ability:a,missing};
     entries.push(entry);
+    if(allowed&&!missing.length&&(a.returning||a.thrownFactor>1)){
+      const t=throwPowers??={normal:1,returning:false,byFamily:{}};
+      if(a.returning)t.returning=true;
+      if(a.target)t.byFamily[a.target]=Math.max(t.byFamily[a.target]||1,a.thrownFactor);
+      else t.normal=Math.max(t.normal,a.thrownFactor||1);
+    }
+    if(!a.bonus)continue;
     if(a.target){
       if(allowed&&!missing.length)targets[a.target]=Math.max(targets[a.target]||0,a.bonus);
       continue;
     }
     if(allowed&&!missing.length&&a.bonus>bonus){winner=entry;bonus=a.bonus;}
   }
-  return {bonus:allowed?bonus:0,entries,winner,allowed,versus:Object.keys(targets).length?{base:bonus,...targets}:null};
+  return {bonus:allowed?bonus:0,entries,winner,allowed,throwPowers,versus:Object.keys(targets).length?{base:bonus,...targets}:null};
 }
 function inspectPower(c,r,base,minute,row){
   const p=weaponPower(c,r,base,minute);
@@ -179,9 +195,11 @@ function inspectPower(c,r,base,minute,row){
     const a=entry.ability;
     const reason=entry.missing.length?'Needs '+entry.missing.join(' and '):
       !p.allowed?(inactive(r,minute)?'Temporarily suppressed':'No charges'):
+      !a.bonus?(a.target?'On matching throw':'On throw'):
       a.target?(a.bonus>p.bonus&&p.versus?.[a.target]===a.bonus?'On matching target':'Equal or higher bonus applies'):
       p.winner===entry?'Active':'Equal or higher bonus applies';
-    row(a.name+' +'+a.bonus,[a.race,a.cls,a.target&&families[a.target],reason].filter(Boolean).join(' · '));
+    const powers=[a.thrownFactor>1?'Thrown ×'+a.thrownFactor:'',a.returning?'Returns on hit or miss':''];
+    row(a.name+(a.bonus?' +'+a.bonus:''),[a.race,a.cls,a.target&&families[a.target],reason,...powers].filter(Boolean).join(' · '));
   }
 }
 function abilityEditor(panel,old){
@@ -190,7 +208,7 @@ function abilityEditor(panel,old){
   add.type='button';add.className='btn';add.id='iw-add-ability';add.textContent='+ Conditional weapon ability';
   const help=document.createElement('small');
   help.style.display='block';
-  help.textContent='All selected requirements must match. Only the highest bonus applies to hit and damage.';
+  help.textContent='All selected requirements must match. Highest bonus and highest thrown multiplier apply separately. Leave Magic + blank for a throw-only ability. Returning applies to all targets.';
   box.append(add,help);
   function update(){help.hidden=!box.querySelector('.iw-ability');}
   function append(a={}){
@@ -207,10 +225,19 @@ function abilityEditor(panel,old){
       el.value=a[k]??'';label.append(el);group.append(label);return el;
     }
     const name=field('name','Ability name');name.maxLength=60;name.parentElement.style.gridColumn='span 2';
-    const bonus=field('bonus','Magic +');bonus.type='number';bonus.min=1;bonus.max=20;bonus.step=1;
+    const bonus=field('bonus','Magic +');bonus.type='number';if(!a.bonus)bonus.value='';bonus.min=1;bonus.max=20;bonus.step=1;
     field('race','Race',races);field('cls','Class',classes);
     const target=field('target','Target',Object.keys(families));
     for(const option of target.options)if(option.value)option.textContent=families[option.value];
+    const mult=field('thrownFactor','Thrown damage',['2','3']);
+    mult.options[0].textContent='Normal';
+    mult.options[1].textContent='Double';
+    mult.options[2].textContent='Triple';
+    mult.value=a.thrownFactor>1?String(a.thrownFactor):'';
+    const ret=field('returning','Return after throw',['yes']);
+    ret.options[0].textContent='No';ret.value=a.returning?'yes':'';
+    const sync=()=>{target.disabled=!!ret.value;ret.disabled=!!target.value;};
+    target.onchange=ret.onchange=sync;sync();
     const remove=document.createElement('button');
     remove.type='button';remove.className='btn';remove.textContent='Remove';
     remove.onclick=()=>{group.remove();update()};
@@ -223,8 +250,11 @@ function abilityEditor(panel,old){
     return Array.from(box.querySelectorAll('.iw-ability'),group=>{
       const value=k=>group.querySelector('[data-ability="'+k+'"]').value.trim();
       const a={version:1,name:value('name'),bonus:Number(value('bonus')),race:value('race'),cls:value('cls'),target:value('target')};
+      if(value('thrownFactor'))a.thrownFactor=Number(value('thrownFactor'));
+      if(value('returning'))a.returning=true;
+      if(value('bonus')&&a.bonus<1)throw Error('Leave Magic + blank or enter 1 to 20.');
       if(qty!==1)throw Error('Separate the weapon before assigning abilities.');
-      if(!validAbility(a))throw Error('Enter an ability name, a whole bonus from 1 to 20 and a race, class or target requirement.');
+      if(!validAbility(a))throw Error('Name the ability and select a thrown effect or a conditional bonus from 1 to 20.');
       return a;
     });
   }};
@@ -301,7 +331,7 @@ function powered(r,minute){
 function attack(c,w,minute){
   const r=owned(c,w),x=r?.itemRules?.combat;
   if(!x?.perAttack)return w;
-  if(!powered(r,minute))return {...w,magic:0,versus:null,magicLabel:null};
+  if(!powered(r,minute))return {...w,magic:0,throwPowers:null,versus:null,magicLabel:null};
   x.charges--;
   return w;
 }
@@ -379,7 +409,7 @@ function editor(host,r,container){
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({owned,powered,families,creatureFamilies,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({owned,powered,families,creatureFamilies,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
 
 // OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their

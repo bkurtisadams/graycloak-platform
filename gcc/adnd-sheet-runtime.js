@@ -768,8 +768,8 @@ var NAMED_MAGIC = [[/frost\s*brand/i, 3], [/flame\s*tongue/i, 1], [/holy\s*aveng
 function weaponMagic(c,w){return weaponBonuses(c,w).magic;}
 function weaponBonuses(c, w) {
   const r = window.ADNDItemRules.owned(c, w);
-  const {bonus,versus}=window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs());
-  return versus?{magic:bonus,versus}:{magic:bonus};
+  const {bonus,versus,throwPowers}=window.ADNDItemRules.weaponPower(c,r,magicOf(w.name),nowAbs());
+  return {magic:bonus,...(versus?{versus}:{}),...(throwPowers?{throwPowers}:{})};
 }
 function magicOf(name) {
   const m = String(name || "").match(/\+(\d)/);
