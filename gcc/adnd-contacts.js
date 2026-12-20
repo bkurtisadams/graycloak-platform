@@ -28,14 +28,29 @@ window.GCCContacts=(()=>{
     field('greeting','Greeting');field('news','Reply to “Any news?”');
     field('shop','Merchant · settlements only',shops);
     field('quest','Hommlet quest contact · shares existing quests',quests);
-    field('job','Custom quest · once per character per actor',{'':'None',talk:'Speak to someone in Hommlet',kill:'Defeat creatures'});
+    const kinds={'':'None',talk:'Speak to someone',kill:'Defeat creatures'};
+    const recipients={wench:'Hommlet · Innkeeper',smith:'Hommlet · Smith',trader:'Hommlet · Trader',druid:'Hommlet · Druid'};
+    const contacts=window.GCCCreatureScenes?.contacts()||[];
+    for(const p of contacts){
+      if(p.contactId===model?.id)continue;
+      recipients['npc-'+p.contactId]=p.name+' · '+Math.round(p.x)+', '+Math.round(p.y);
+    }
+    field('job','Custom quest · first objective',kinds);
     field('title','Quest title');field('offer','Offer');
-    field('recipient','Speak to',{wench:'Innkeeper',smith:'Smith',trader:'Trader',druid:'Druid'});
-    field('creature','Creature name · exact match, blank for any');
-    field('number','Number to defeat');field('gold','Gold reward');field('experience','XP reward');
+    const stages=['','2','3'];
+    for(const suffix of stages){
+      if(suffix)field('job'+suffix,'Objective '+suffix+' · optional',kinds);
+      const key='recipient'+suffix,old=data[key];
+      const options={...recipients};
+      if(old?.startsWith('npc-')&&!options[old])options[old]=(data[key+'Name']||'Previous contact')+' · away';
+      field(key,'Speak to · Hommlet or a placed contact here',options);
+      field('creature'+suffix,'Creature name · blank for any');
+      field('number'+suffix,'Number to defeat');
+    }
+    field('gold','Gold reward');field('experience','XP reward');
     field('thanks','Completion dialogue');
-    for(const key of ['title','creature','number','gold','experience']){
-      controls[key].rows=1;controls[key].maxLength=80;
+    for(const [key,input] of Object.entries(controls)){
+      if(/^(title|creature|number|gold|experience)/.test(key)){input.rows=1;input.maxLength=80}
     }
     const note=document.createElement('small');body.append(note);
     function update(){
@@ -44,19 +59,32 @@ window.GCCContacts=(()=>{
       note.textContent=hostile?'Hostile creatures enter combat. Conversation settings are kept until peaceful.':
         'Peaceful contacts can speak and trade. Friendly contacts do not join the party.';
       for(const [key,el] of Object.entries(controls))if(key!=='disposition')el.parentElement.hidden=hostile;
-      const kind=controls.job.value;
-      for(const key of ['title','offer','recipient','creature','number','gold','experience','thanks']){
-        controls[key].parentElement.hidden=hostile||!kind||(key==='recipient'&&kind!=='talk')||
-          (['creature','number'].includes(key)&&kind!=='kill');
+      const off=hostile||!controls.job.value;
+      for(const key of ['title','offer','gold','experience','thanks'])controls[key].parentElement.hidden=off;
+      let hide=hostile;
+      for(const suffix of stages){
+        const selector=controls['job'+suffix];
+        selector.parentElement.hidden=hide;
+        hide=hide||!selector.value;
+        controls['recipient'+suffix].parentElement.hidden=hide||selector.value!=='talk';
+        for(const key of ['number','creature'])controls[key+suffix].parentElement.hidden=hide||selector.value!=='kill';
       }
     }
-    controls.job.onchange=update;
+    for(const suffix of stages)controls['job'+suffix].onchange=update;
     stance.onchange=update;update();
     return ()=>{
       const c=Object.fromEntries(Object.entries(controls).map(([k,el])=>[k,el.value.trim()]));
       if(c.job){
         if(!c.title)throw Error('Enter a quest title.');
-        if(c.job==='kill'&&!/^[1-9]\d{0,3}$/.test(c.number))throw Error('Enter a count from 1 to 9999.');
+        for(const suffix of stages){
+          const kind='job'+suffix,key='recipient'+suffix;
+          if(suffix==='3'&&!c.job2)c.job3='';
+          if(c[kind]==='kill'&&!/^[1-9]\d{0,3}$/.test(c['number'+suffix]))throw Error('Enter a count from 1 to 9999 for objective '+(suffix||1)+'.');
+          if(c[kind]==='talk'&&c[key].startsWith('npc-')){
+            const target=contacts.find(p=>'npc-'+p.contactId===c[key]);
+            c[key+'Name']=target?.name||data[key+'Name']||'Placed contact';
+          }
+        }
         if(![c.gold,c.experience].every(v=>/^\d{0,7}$/.test(v)))throw Error('Use whole rewards from 0 to 9999999.');
       }
       return c;
@@ -78,7 +106,7 @@ window.GCCContacts=(()=>{
     if(!valid(p)){toast('This contact is no longer in reach.');return}
     openPlace=p;
     const Q=window.ADNDQuests;
-    if(!reply)Q?.talked(p.id);
+    if(!reply)Q?.talked(p.id,'npc-'+p.contactId);
     const greeting=p.greet||(p.stance==='friendly'?'Good to see you, friend.':'What brings you here?');
     const speech=reply?p.news:greeting;
     const custom=Q?.contactWork(p);

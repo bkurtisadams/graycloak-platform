@@ -1328,7 +1328,7 @@ function coinPlan(c){
 function gState(c,r){
   {const a=awayOf(c,r);if(a&&a.hold){const H=holderById(a.hold);return ['n','With '+(H?H.first:a.name),''];}if(a)return ['n','Not carried',''];}
   const wl=weaponList(),wn=wl[wieldIdx()],oh=offHand(),d=gDef(r);
-  if(isWeaponRow(r)&&!r.in&&wn&&wn.name===r.name)return ['e','Equipped',oh.k==='both'?'both hands':'main hand'];
+  if(isWeaponRow(r)&&!r.in&&wn&&(wn.itemId?wn.itemId===r._id:wn.name===r.name))return ['e','Equipped',oh.k==='both'?'both hands':'main hand'];
   if(r.st&&r.st.lit)return ['e','Equipped','off hand · '+(window.itemNote?itemNote(r):'lit')];
   if(r.notes==='shield'&&isWorn(c,r))return oh.k==='shield'?['e','Equipped','off hand']:['c','Carried','on the back'];
   if(r.notes==='armor'&&isWorn(c,r))return ['e','Equipped',d?'AC '+d.ac+(d.moveCap?' · move to '+armourCap(c)+'″':''):''];
@@ -1342,24 +1342,29 @@ function gStateMenu(btn,r){
   const c=CUR,st=gState(c,r)[0],gm=isGM(),re=()=>charWin('inv'),dot=k=>(st===k?'● ':'○ '),its=[];
   if(CB){invMenu(btn,[{label:'Not in the middle of a fight',off:'Change it after the fight.',go:()=>{}}]);return;}
   if(!r._nocarry&&st!=='e'&&(!awayOf(c,r)||holdOf(c,r)))its.push({label:'Transfer…',go:()=>GearTransfer.pick(win,[r._id])});
-  const wl=weaponList(),wi=wl.findIndex(w=>w.name===r.name),light=/torch|lantern/i.test(r.name),shield=r.notes==='shield'&&isWorn(c,r);
+  const wl=weaponList(),wi=wl.findIndex(w=>w.itemId?w.itemId===r._id:w.name===r.name),light=/torch|lantern/i.test(r.name);
+  const wear=ADNDEquipment.wearAction(c,r,st!=='e',{
+    gm,classes:clsList(c),away:x=>awayOf(c,x),locked:()=>!!CB||CUR!==c,
+    hand:offHand,extinguish:toggleTorch,
+    commit(){deriveGear(c);saveChar(c);hud();renderWield();re();}
+  });
   // Equipped
   if(st==='e')its.push({label:dot('e')+'Equipped',go:()=>{}});
   else if(awayOf(c,r))its.push({label:dot('e')+'Equipped',off:'Take it back first.',go:()=>{}});
+  else if(wear)its.push(wear);
   else if(isWeaponRow(r)&&!r.in&&wi>=0)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>wield it</span>',go:()=>{setWield(wi);re();}});
-  else if(shield)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>strap it on</span>',off:offHand().k==='both'?'Your weapon needs both hands.':'',go:()=>{if(torchLit)toggleTorch();c.shieldSlung=false;saveChar(c);hud();renderWield();re();}});
   else if(window.isProtRow&&isProtRow(r)&&!r.in)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>put it on</span>',go:()=>{r.worn=true;deriveGear(c);saveChar(c);hud();re();}});
   else if(light&&!r.in)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>light it</span>',go:()=>{c.useTorch=!/lantern/i.test(r.name);saveChar(c);if(!torchLit)toggleTorch();re();}});
-  else its.push({label:dot('e')+'Equipped',off:r.in?'Take it out of what it is packed in first.':r.notes==='armor'?'Armour is put on at the smith’s or in camp.':'Nothing to do with it but carry it.',go:()=>{}});
+  else its.push({label:dot('e')+'Equipped',off:r.in?'Take it out of what it is packed in first.':'Nothing to do with it but carry it.',go:()=>{}});
   // Carried
   if(st==='c'&&(r.in||r.treasure&&!r.keepLoose))its.push({label:'Carry directly',go:()=>GearTransfer.send(win,[r],'')});
   else if(st==='c')its.push({label:dot('c')+'Carried',off:'Already carried',go:()=>{}});
-  else if(window.isProtRow&&isProtRow(r))its.push({label:dot('c')+'Carried <span '+CW_SM+'>take it off</span>',go:()=>{r.worn=false;deriveGear(c);saveChar(c);hud();re();}});
+  else if(st==='e'&&wear)its.push(wear);
+  else if(st==='e'&&window.isProtRow&&isProtRow(r))its.push({label:dot('c')+'Carried <span '+CW_SM+'>take it off</span>',go:()=>{r.worn=false;deriveGear(c);saveChar(c);hud();re();}});
   else if(st==='n'&&holdOf(c,r)){const H=holderById(holdOf(c,r));its.push({label:dot('c')+'Carried <span '+CW_SM+'>take it back</span>',off:H?holderHere(H):'',go:()=>{GearTransfer.send(win,[r],'');}});}
   else if(st==='n')its.push({label:dot('c')+'Carried <span '+CW_SM+'>take it back</span>',off:r.away&&(r.away.sc===SC||gm)?'':r.away?'It is at the '+r.away.name+'. Go there for it.':'It is inside something you left behind.',go:()=>{delete r.away;if(window.deriveGear)deriveGear(c);saveChar(c);hud();renderWield();re();}});
-  else if(shield)its.push({label:dot('c')+'Carried <span '+CW_SM+'>on your back</span>',go:()=>{c.shieldSlung=true;saveChar(c);hud();renderWield();re();}});
   else if(r.st&&r.st.lit)its.push({label:dot('c')+'Carried <span '+CW_SM+'>put it out</span>',go:()=>{toggleTorch();re();}});
-  else its.push({label:dot('c')+'Carried',off:isWeaponRow(r)?'Wield another weapon to put this one by.':'It is worn: armour comes off at the smith’s or in camp.',go:()=>{}});
+  else its.push({label:dot('c')+'Carried',off:isWeaponRow(r)?'Wield another weapon to put this one by.':'This item is worn.',go:()=>{}});
   // Not carried
   if(st==='n')its.push({label:dot('n')+(holdOf(c,r)?gState(c,r)[1]:'Not carried'),go:()=>{}});
   else if(st==='e'||r.treasure||r._nocarry)its.push({label:dot('n')+'Not carried',off:st==='e'?'Put it by first.':'Coins and treasure stay with you.',go:()=>{}});

@@ -324,7 +324,7 @@ function getItemCategory(itemId) {
   return null;
 }
 const CATS = [['WEAPONS', 'weapon'], ['RANGED_WEAPONS', 'ranged'], ['ARMOR', 'armor'], ['SHIELDS', 'shield'], ['AMMO', 'ammo'], ['SUPPLIES', 'supply']];
-const norm = (s) => String(s || '').toLowerCase().replace(/\s*\+\d.*$/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/[’']/g, '\'').replace(/\s+/g, ' ').trim();
+const norm = (s) => String(s || '').toLowerCase().replace(/\b(chain|plate)mail\b/g, '$1 mail').replace(/\s*\+\d.*$/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/[’']/g, '\'').replace(/\s+/g, ' ').trim();
 // Find an item by the name a character sheet stores: its name, an old AMMOG name or the OSRIC table name.
 // A trailing "(…)" and a magic "+1" are ignored, so "Torch (5)" and "Long Sword +1" still resolve.
 function findByName(name, tables) {
@@ -468,7 +468,41 @@ function isWeaponTwoHanded(weaponId, str) {
   return isTwoHanded(WEAPONS[weaponId], str);
 }
 
+// Both Gear windows use the same slot rules. Keep the old item in inventory.
+function wearableSlot(row) {
+  if (!row || row.treasure || row._nocarry) return null;
+  if (['armor','shield'].includes(row.notes)) return row.notes;
+  const def = findByName(row.name);
+  return ['armor','shield'].includes(def?.category) ? def.category : null;
+}
+function wearAction(c, r, equip, ctx) {
+  const slot = wearableSlot(r);
+  if (!slot || r.in || ctx.away(r)) return null;
+  const shield = slot === 'shield';
+  const def = findByName(r.name, [shield ? 'SHIELDS' : 'ARMOR']);
+  const blocked = () => {
+    if (ctx.locked() || !c.items.includes(r) || r.in || ctx.away(r)) return 'Reopen Gear outside combat.';
+    if (!equip) return '';
+    if (shield && ctx.hand().k === 'both') return 'Your weapon needs both hands.';
+    if (def && !ctx.gm && !ctx.classes.some(k => canUseItem(k, def))) return 'Your class cannot use this item.';
+    if (!shield && !def && r.itemRules?.combat?.ac == null) return 'Set the armour AC in the item editor first.';
+    return '';
+  };
+  const off = blocked();
+  return {label:(equip?'○ Equipped':'○ Carried')+(off?' · '+off:''),off,go(){
+    if (blocked()) return;
+    if (equip && shield && ctx.hand().k === 'light') ctx.extinguish();
+    if (equip) for (const other of c.items) if (other.notes === slot) other.worn=false;
+    if (r.notes==='magical') r.magic=true;
+    r.notes=slot;
+    r.worn=equip;
+    if (shield) c.shieldSlung=false;
+    ctx.commit();
+  }};
+}
+
 const ADNDEquipment = {
+  wearableSlot, wearAction,
   VERSION: '7.3.0',
   ARMOR, SHIELDS, WEAPONS, RANGED_WEAPONS, AMMO, SUPPLIES, GEMS, JEWELRY, SHOP_TYPES, GROUP_NAMES, OLD_IDS,
   CLASS_USE, canUseItem, getItemDef, getItemCategory, findByName, findWeapon, isTwoHanded, priceText, weightText, armourMoveCap, armourProfile,

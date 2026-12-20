@@ -543,7 +543,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=196400"></script>
 <script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=199100"></script>
+<script src="adnd-equipment.js?v=199601"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=c81a79dd"></script>
@@ -556,7 +556,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199500" data-host="scene"></script>
+<script src="adnd-session.js?v=199601" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -2276,13 +2276,14 @@ function nearestOpenCell(x,y,b,viaDoors=false){
 const traderBarn={id:'barn',name:"Trader’s barn",kind:'landmark',x:38.5,y:12.5};
 function townGoals(){
   if(SC!=='hommlet'||!CUR||!window.ADNDQuests?.destinations)return [];
-  return ADNDQuests.destinations().map(d=>({...d,p:d.place==='barn'?traderBarn:PLACES.find(p=>p.id===d.place)})).filter(d=>d.p);
+  return ADNDQuests.destinations().map(d=>({...d,p:d.place==='barn'?traderBarn:d.place.startsWith('npc-')?GCCCreatureScenes.contacts().find(p=>'npc-'+p.contactId===d.place):PLACES.find(p=>p.id===d.place)})).filter(d=>d.p);
 }
 function townLabel(p){
   return p.id==='road'?'Road to the Moathouse →':p.name;
 }
 function goToPlace(p){
   if(CB)return;
+  if(p.contactId){closeWin();return GCCContacts.talk(p)}
   if(p.kind==='exit'){walkTo(p.id==='road'?p.x-1:p.x,p.id==='road'?p.y:p.y-.6,()=>leaveTown(p));return;}
   const b=placeRoom(p);
   if(SC==='hommlet'){
@@ -2433,7 +2434,7 @@ $('leave-btn').onclick=leaveOrLocate;
 function lanternItem(){if(CUR&&CUR.useTorch&&(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0))return null;return (CUR&&CUR.items||[]).find(i=>/lantern/i.test(i.name||'')&&+(i.qty||1)>0)||null;}
 // The two hands (GM ruling, Dec 2026): the main hand holds the wielded weapon, the off hand a shield or a lit light;
 // a two-handed weapon takes both. A shield not in the off hand hangs on the back and gives no armour class.
-function shieldRow(c){c=c||CUR;return +(c.acShieldAdj||0)?(c.items||[]).find(r=>r.notes==='shield')||{name:'Shield'}:null;}
+function shieldRow(c){c=c||CUR;return +(c.acShieldAdj||0)?(c.items||[]).find(r=>r.notes==='shield'&&r.worn&&!r.in&&!r.away)||{name:'Shield'}:null;}
 function offHand(){
   const w=curWeapon();if(w&&w.twoHand)return {k:'both',name:w.name};
   if(torchLit)return {k:'light',name:lanternItem()?lanternItem().name:'Torch'};
@@ -6472,6 +6473,7 @@ function openWin(kind,focusQuest=null){
     };
     const seen=PLACES.filter(p=>explored(p.x,p.y));
     if(goals.some(d=>d.p===traderBarn))seen.push(traderBarn);
+    for(const {p} of goals)if(p.contactId&&!seen.includes(p))seen.push(p);
     seen.forEach(p=>{
       const goal=goals.some(d=>d.p===p);
       tag(goal?'◆ '+townLabel(p):p.label||p.name,p.x*s,p.y*s,goal?'#ffda84':p.kind==='exit'?'#e2b45c':'#f4ead2',p);
@@ -8205,15 +8207,15 @@ try{checkJoined();}catch(e){}
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
 <script src="adnd-create.js?v=195501"></script>
-<script src="adnd-quests.js?v=199500"></script>
-<script src="adnd-charwin.js?v=199200"></script>
-<script src="adnd-items.js?v=199100"></script>
+<script src="adnd-quests.js?v=199600"></script>
+<script src="adnd-charwin.js?v=199601"></script>
+<script src="adnd-items.js?v=199601"></script>
 <script src="adnd-traps.js?v=198500"></script>
-<script src="adnd-sheet-runtime.js?v=199200"></script>
+<script src="adnd-sheet-runtime.js?v=199601"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199300"></script>
-<script src="adnd-contacts.js?v=199500"></script>
+<script src="adnd-contacts.js?v=199600"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=199400"></script>

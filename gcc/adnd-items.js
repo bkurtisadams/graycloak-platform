@@ -32,10 +32,10 @@ function itemsSetup(c) {
     c._items = ITEMS_V; ch = true;
   }
   // the record page (adnd.html) and older code still set armorWorn and the shield on the character: follow them here
-  const armours = c.items.filter(r => r.notes === 'armor' && !r.in), worn = armours.find(r => r.worn);
+  const armours = c.items.filter(r => r.notes === 'armor' && !r.in && !r.away), worn = armours.find(r => r.worn);
   if (c.armorWorn && (!worn || worn.name !== c.armorWorn)) { armours.forEach(r => { r.worn = false; }); const w = armours.find(r => r.name === c.armorWorn); if (w) w.worn = true; ch = true; }
   else if (!c.armorWorn && worn) { worn.worn = false; ch = true; }
-  const shields = c.items.filter(r => r.notes === 'shield' && !r.in), ws = shields.find(r => r.worn);
+  const shields = c.items.filter(r => r.notes === 'shield' && !r.in && !r.away), ws = shields.find(r => r.worn);
   if (+(c.acShieldAdj || 0) && !ws && shields[0]) { shields[0].worn = true; ch = true; }
   else if (!+(c.acShieldAdj || 0) && ws) { ws.worn = false; ch = true; }
   return ch;
@@ -61,9 +61,9 @@ function protectionOf(c) {
 function ringSave(c) { return protectionOf(c).ringSave; }
 // AC with magic protection: bracers only with no armour (and, for the shielded AC, no shield); the ring not over magic armour
 function protAC(c) {
-  const P = protectionOf(c), ar = ((c && c.items) || []).find(r => r.notes === 'armor' && r.worn), ap = ar && !(ar.itemRules?.until&&window.ADNDItemRules.inactive(ar,nowAbs())) ? (ar.itemRules?.combat?.bonus??plusOf(ar.name)) : 0;
+  const P = protectionOf(c), ar = ((c && c.items) || []).find(r => r.notes === 'armor' && r.worn && !r.in && !r.away), ap = ar && !(ar.itemRules?.until&&window.ADNDItemRules.inactive(ar,nowAbs())) ? (ar.itemRules?.combat?.bonus??plusOf(ar.name)) : 0;
   const managed=c._combatArmor;
-  if(ar?.itemRules?.combat?.bonus!=null)c._combatArmor=true;else delete c._combatArmor;
+  if(ap||ar?.itemRules?.combat?.bonus!=null)c._combatArmor=true;else delete c._combatArmor;
   if (!managed && !c._combatArmor && !P.bracers && !P.ring && !ap && !(c.items||[]).some(r=>r.worn&&r.itemRules?.until&&window.ADNDItemRules.inactive(r,nowAbs())&&(isProtRow(r)||r.notes==='armor'))) return false;
   const base = +(c.acBase === 0 ? 0 : c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
   const mag = -(ap + (magicArm ? 0 : P.ring)), bb = !ar && P.bracers ? Math.min(base, 10 - P.bracers) : base;
@@ -84,7 +84,7 @@ function deriveGear(c) {
   const held=old[+c.wieldIdx||0]?.itemId;
   const exact=held?W.findIndex(w=>w.itemId===held):-1;
   const wi = exact>=0?exact:W.findIndex(w => w.name === wn); c.wieldIdx = wi >= 0 ? wi : 0;
-  const ar = (c.items || []).find(r => r.notes === 'armor' && r.worn), sh = (c.items || []).find(r => r.notes === 'shield' && r.worn);
+  const ar = (c.items || []).find(r => r.notes === 'armor' && r.worn && !r.in && !r.away), sh = (c.items || []).find(r => r.notes === 'shield' && r.worn && !r.in && !r.away);
   const ad = ar ? ADNDEquipment.findByName(ar.name, ['ARMOR']) : null, sd = sh ? ADNDEquipment.findByName(sh.name) : null;
   const was = [c.armorWorn || '', +(c.acBase===0?0:c.acBase || 10), +(c.acShieldAdj || 0)];
   c.armorWorn = ar ? ar.name : ''; c.acBase = ar ? (ar.itemRules?.combat?.ac ?? (ad ? ad.ac : (c.armorWorn===was[0]&&!c._customBase ? was[1] : 10))) : 10; c.acShieldAdj = sh ? -((sd && sd.acBonus) || 1) : 0;

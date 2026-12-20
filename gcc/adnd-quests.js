@@ -76,18 +76,18 @@
     return false;
   }
   function killed(c, step, st) { const k = String(step.creature || '').toLowerCase(), now = kills(c), was = st.tally || {}; let n = 0; Object.keys(now).forEach(nm => { if (!k || nm.toLowerCase() === k || nm.replace(/ #\d+$/, "").toLowerCase() === k) n += now[nm] - (was[nm] || 0); }); return n; }
-  const stepLine = (c, q, st) => { const s = cur(q, st); if (!s) return 'Return to ' + (q.contactName||GIVER_NAME[q.giver]) + '.'; return s.text + (s.kind === 'kill' ? ' (' + Math.min(s.n, killed(c, s, st)) + ' of ' + s.n + ')' : ''); };
+  const stepLine = (c, q, st) => { const s = cur(q, st); if (!s) return 'Return to ' + (q.contactName||GIVER_NAME[q.giver]) + '.'; return (q.contactName&&q.steps.length>1?'Step '+(st.step+1)+' of '+q.steps.length+' · ':'') + s.text + (s.kind === 'kill' ? ' (' + Math.min(s.n, killed(c, s, st)) + ' of ' + s.n + ')' : ''); };
 
   // Move every active quest on as far as the save shows; tell the player what changed.
   function tick() {
     const c = typeof CUR !== 'undefined' ? CUR : null; if (!c) return;
     let changed = false;
-    active(c).forEach(({ q, st }) => { while (!ready(q, st) && stepDone(c, cur(q, st), st)) { const s = cur(q, st); st.step++; st.talked = {}; changed = true; const t = q.title + ': ' + (s.doneText || 'done.'); logl(ESC(t)); } });
+    active(c).forEach(({ q, st }) => { while (!ready(q, st) && stepDone(c, cur(q, st), st)) { const s = cur(q, st); st.step++; st.talked = {}; if(st.contract && cur(q,st)?.kind==='kill')st.tally={...kills(c)}; changed = true; const t = q.title + ': ' + (s.doneText || 'done.'); logl(ESC(t)); } });
     if (changed) { saveChar(c); if (typeof draw === 'function') draw(); }
   }
-  function talked(placeId) {
+  function talked(placeId, actorId) {
     const c = CUR; if (!c) return;
-    let hit = false; active(c).forEach(({ q, st }) => { const s = cur(q, st); if (s && s.kind === 'talk' && s.npc === placeId) { (st.talked = st.talked || {})[placeId] = true; hit = true; } });
+    let hit = false; active(c).forEach(({ q, st }) => { const s = cur(q, st); if (s && s.kind === 'talk' && (s.npc === placeId || (actorId && actorId===s.npc))) { (st.talked = st.talked || {})[s.npc] = true; hit = true; } });
     if (hit) tick();
   }
   function fightEnd(foes) {
@@ -165,11 +165,18 @@
     const b=business(giver);
     let quest;
     if(c&&open(CUR,{id})){
-      const step=c.job==='talk'?
-        {kind:'talk',npc:c.recipient,text:'Speak to '+GIVER_NAME[c.recipient]+' in Hommlet.'}:
-        {kind:'kill',creature:c.creature,n:+c.number,text:'Defeat '+c.number+' × '+(c.creature||'any creature')+'.'};
-      step.doneText='Return to '+p.name+'.';
-      quest={id,giver,contactName:p.name,title:c.title,offer:c.offer||step.text,steps:[step],
+      const steps=[];
+      for(const suffix of ['','2','3']){
+        const kind=c['job'+suffix];
+        if(!kind)break;
+        const npc=c['recipient'+suffix],creature=c['creature'+suffix],n=+c['number'+suffix];
+        if(kind==='talk'){
+          const label=GIVER_NAME[npc]?GIVER_NAME[npc]+' in Hommlet':c['recipient'+suffix+'Name'];
+          steps.push({kind,npc,text:'Speak to '+label+'.'});
+        }else steps.push({kind:'kill',creature,n,text:'Defeat '+n+' × '+(creature||'any creature')+'.'});
+      }
+      steps.forEach((s,i)=>{s.doneText=steps[i+1]?.text||'Return to '+p.name+'.'});
+      quest={id,giver,contactName:p.name,title:c.title,offer:c.offer||'',steps,
         thanks:c.thanks,reward:{gp:+c.gold,xp:+c.experience}};
       b.offers.push(quest);
     }
@@ -182,7 +189,7 @@
       h += '<div class="cat">' + ESC(q.title.toUpperCase()) + ' · DONE</div><div style="margin:4px 0 8px">' + ESC(q.thanks || '') + '</div>'
         + (R.choice && R.choice.length ? R.choice.map((r, i) => '<div class="row"><span class="nm">' + ESC(r[2] || r[0]) + '</span><button class="buy" data-qh="' + ESC(q.id) + '" data-qc="' + i + '">Take this</button></div>').join('')
           : '<div class="row"><span class="nm">' + ESC(rewardText(R)) + '</span><button class="buy" data-qh="' + ESC(q.id) + '">Collect</button></div>'); });
-    b.offers.forEach(q => { h += '<div class="cat">' + ESC(q.title.toUpperCase()) + '</div><div style="margin:4px 0 6px">' + ESC(q.offer) + '</div>' + (q.contactName&&q.offer!==q.steps[0].text?'<p>'+ESC(q.steps[0].text)+'</p>':'')
+    b.offers.forEach(q => { h += '<div class="cat">' + ESC(q.title.toUpperCase()) + '</div><div style="margin:4px 0 6px">' + ESC(q.offer) + '</div>' + (q.contactName?'<ol>'+q.steps.map(s=>'<li>'+ESC(s.text)+'</li>').join('')+'</ol>':'')
       + (q.helper ? '<div style="margin:0 0 6px;font-size:14px;color:var(--tx2)">' + ESC(q.helper.offer) + ' Lent for this job only; takes no share.</div>' : '')
       + '<div class="row"><span class="nm" style="font-size:13px;color:var(--tx3)">Reward: ' + ESC(rewardText(q.reward || {})) + '</span>'
       + (q.helper ? '<button class="buy" data-qa="' + ESC(q.id) + '" data-qw="1">Take it, with ' + ESC(q.helper.who) + '</button>' : '')
@@ -202,7 +209,10 @@
   // A destination is derived from the current step, never stored on the PC.
   function townTarget(q,st){
     const step=cur(q,st);
-    if(q.contactName&&!step)return null;
+    const target=step?.npc||(!step?q.giver:null);
+    if(q.contactName&&target?.startsWith('npc-')){
+      return window.GCCCreatureScenes?.contacts().some(p=>'npc-'+p.contactId===target)?target:null;
+    }
     return !step?q.giver:step.townTarget||(step.kind==='talk'?step.npc:null);
   }
   function destinations(){

@@ -482,7 +482,7 @@ function lanternItem() {
 }
 function shieldRow(c) {
   c = c || CUR;
-  return +(c.acShieldAdj || 0) ? (c.items || []).find((r) => r.notes === "shield") || { name: "Shield" } : null;
+  return +(c.acShieldAdj || 0) ? (c.items || []).find((r) => r.notes === "shield" && r.worn && !r.in && !r.away) || { name: "Shield" } : null;
 }
 function offHand() {
   const w = curWeapon();
@@ -4466,7 +4466,7 @@ function gState(c, r) {
     if (a) return ["n", "Not carried", ""];
   }
   const wl = weaponList(), wn = wl[wieldIdx()], oh = offHand(), d2 = gDef(r);
-  if (isWeaponRow(r) && !r.in && wn && wn.name === r.name) return ["e", "Equipped", oh.k === "both" ? "both hands" : "main hand"];
+  if (isWeaponRow(r) && !r.in && wn && (wn.itemId?wn.itemId===r._id:wn.name===r.name)) return ["e", "Equipped", oh.k === "both" ? "both hands" : "main hand"];
   if (r.st && r.st.lit) return ["e", "Equipped", "off hand \xB7 " + (itemNote ? itemNote(r) : "lit")];
   if (r.notes === "shield" && isWorn(c, r)) return oh.k === "shield" ? ["e", "Equipped", "off hand"] : ["c", "Carried", "on the back"];
   if (r.notes === "armor" && isWorn(c, r)) return ["e", "Equipped", d2 ? "AC " + d2.ac + (d2.moveCap ? " \xB7 move to " + armourCap(c) + "\u2033" : "") : ""];
@@ -4483,21 +4483,19 @@ function gStateMenu(btn, r) {
     return;
   }
   if (!r._nocarry && st !== "e" && (!awayOf(c, r) || holdOf(c, r))) its2.push({ label: "Transfer\u2026", go: () => GearTransfer.pick(win, [r._id]) });
-  const wl = weaponList(), wi = wl.findIndex((w) => w.name === r.name), light = /torch|lantern/i.test(r.name), shield = r.notes === "shield" && isWorn(c, r);
+  const wl = weaponList(), wi = wl.findIndex(w=>w.itemId?w.itemId===r._id:w.name===r.name), light = /torch|lantern/i.test(r.name);
+  const wear=ADNDEquipment.wearAction(c,r,st!=='e',{
+    gm,classes:clsList(c),away:x=>awayOf(c,x),locked:()=>!!CB||CUR!==c,
+    hand:offHand,extinguish:toggleTorch,
+    commit(){deriveGear(c);saveChar(c);hud();renderWield();re();}
+  });
   if (st === "e") its2.push({ label: dot("e") + "Equipped", go: () => {
   } });
   else if (awayOf(c, r)) its2.push({ label: dot("e") + "Equipped", off: "Take it back first.", go: () => {
   } });
+  else if(wear)its2.push(wear);
   else if (isWeaponRow(r) && !r.in && wi >= 0) its2.push({ label: dot("e") + "Equipped <span " + CW_SM + ">wield it</span>", go: () => {
     setWield(wi);
-    re();
-  } });
-  else if (shield) its2.push({ label: dot("e") + "Equipped <span " + CW_SM + ">strap it on</span>", off: offHand().k === "both" ? "Your weapon needs both hands." : "", go: () => {
-    if (torchLit) toggleTorch();
-    c.shieldSlung = false;
-    saveChar(c);
-    hud();
-    renderWield();
     re();
   } });
   else if (isProtRow && isProtRow(r) && !r.in) its2.push({ label: dot("e") + "Equipped <span " + CW_SM + ">put it on</span>", go: () => {
@@ -4513,12 +4511,13 @@ function gStateMenu(btn, r) {
     if (!torchLit) toggleTorch();
     re();
   } });
-  else its2.push({ label: dot("e") + "Equipped", off: r.in ? "Take it out of what it is packed in first." : r.notes === "armor" ? "Armour is put on at the smith\u2019s or in camp." : "Nothing to do with it but carry it.", go: () => {
+  else its2.push({ label: dot("e") + "Equipped", off: r.in ? "Take it out of what it is packed in first." : "Nothing to do with it but carry it.", go: () => {
   } });
   if (st === "c" && (r.in || r.treasure && !r.keepLoose)) its2.push({ label: "Carry directly", go: () => GearTransfer.send(win, [r], "") });
   else if (st === "c") its2.push({ label: dot("c") + "Carried", off: "Already carried", go: () => {
   } });
-  else if (isProtRow && isProtRow(r)) its2.push({ label: dot("c") + "Carried <span " + CW_SM + ">take it off</span>", go: () => {
+  else if(st==='e'&&wear)its2.push(wear);
+  else if (st === "e" && isProtRow && isProtRow(r)) its2.push({ label: dot("c") + "Carried <span " + CW_SM + ">take it off</span>", go: () => {
     r.worn = false;
     deriveGear(c);
     saveChar(c);
@@ -4538,18 +4537,11 @@ function gStateMenu(btn, r) {
     renderWield();
     re();
   } });
-  else if (shield) its2.push({ label: dot("c") + "Carried <span " + CW_SM + ">on your back</span>", go: () => {
-    c.shieldSlung = true;
-    saveChar(c);
-    hud();
-    renderWield();
-    re();
-  } });
   else if (r.st && r.st.lit) its2.push({ label: dot("c") + "Carried <span " + CW_SM + ">put it out</span>", go: () => {
     toggleTorch();
     re();
   } });
-  else its2.push({ label: dot("c") + "Carried", off: isWeaponRow(r) ? "Wield another weapon to put this one by." : "It is worn: armour comes off at the smith\u2019s or in camp.", go: () => {
+  else its2.push({ label: dot("c") + "Carried", off: isWeaponRow(r) ? "Wield another weapon to put this one by." : "This item is worn.", go: () => {
   } });
   if (st === "n") its2.push({ label: dot("n") + (holdOf(c, r) ? gState(c, r)[1] : "Not carried"), go: () => {
   } });
@@ -5622,7 +5614,7 @@ function itemsSetup(c) {
     c._items = ITEMS_V;
     ch = true;
   }
-  const armours = c.items.filter((r) => r.notes === "armor" && !r.in), worn = armours.find((r) => r.worn);
+  const armours = c.items.filter((r) => r.notes === "armor" && !r.in && !r.away), worn = armours.find((r) => r.worn);
   if (c.armorWorn && (!worn || worn.name !== c.armorWorn)) {
     armours.forEach((r) => {
       r.worn = false;
@@ -5634,7 +5626,7 @@ function itemsSetup(c) {
     worn.worn = false;
     ch = true;
   }
-  const shields = c.items.filter((r) => r.notes === "shield" && !r.in), ws = shields.find((r) => r.worn);
+  const shields = c.items.filter((r) => r.notes === "shield" && !r.in && !r.away), ws = shields.find((r) => r.worn);
   if (+(c.acShieldAdj || 0) && !ws && shields[0]) {
     shields[0].worn = true;
     ch = true;
@@ -5681,9 +5673,9 @@ function ringSave(c) {
   return protectionOf(c).ringSave;
 }
 function protAC(c) {
-  const P = protectionOf(c), ar = (c && c.items || []).find((r) => r.notes === "armor" && r.worn), ap = ar && !(ar.itemRules?.until && window.ADNDItemRules.inactive(ar, nowAbs())) ? ar.itemRules?.combat?.bonus ?? plusOf(ar.name) : 0;
+  const P = protectionOf(c), ar = (c && c.items || []).find((r) => r.notes === "armor" && r.worn && !r.in && !r.away), ap = ar && !(ar.itemRules?.until && window.ADNDItemRules.inactive(ar, nowAbs())) ? ar.itemRules?.combat?.bonus ?? plusOf(ar.name) : 0;
   const managed = c._combatArmor;
-  if (ar?.itemRules?.combat?.bonus != null) c._combatArmor = true;
+  if (ap || ar?.itemRules?.combat?.bonus != null) c._combatArmor = true;
   else delete c._combatArmor;
   if (!managed && !c._combatArmor && !P.bracers && !P.ring && !ap && !(c.items || []).some((r) => r.worn && r.itemRules?.until && window.ADNDItemRules.inactive(r, nowAbs()) && (isProtRow(r) || r.notes === "armor"))) return false;
   const base = +(c.acBase === 0 ? 0 : c.acBase || 10), dex = +(c.acDexAdj || 0), sh = +(c.acShieldAdj || 0), magicArm = !!ar && (ap > 0 || !!ar.magic);
@@ -5715,7 +5707,7 @@ function deriveGear(c) {
   const exact = held ? W.findIndex((w) => w.itemId === held) : -1;
   const wi = exact >= 0 ? exact : W.findIndex((w) => w.name === wn);
   c.wieldIdx = wi >= 0 ? wi : 0;
-  const ar = (c.items || []).find((r) => r.notes === "armor" && r.worn), sh = (c.items || []).find((r) => r.notes === "shield" && r.worn);
+  const ar = (c.items || []).find((r) => r.notes === "armor" && r.worn && !r.in && !r.away), sh = (c.items || []).find((r) => r.notes === "shield" && r.worn && !r.in && !r.away);
   const ad = ar ? ADNDEquipment.findByName(ar.name, ["ARMOR"]) : null, sd = sh ? ADNDEquipment.findByName(sh.name) : null;
   const was = [c.armorWorn || "", +(c.acBase === 0 ? 0 : c.acBase || 10), +(c.acShieldAdj || 0)];
   c.armorWorn = ar ? ar.name : "";
