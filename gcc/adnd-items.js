@@ -160,9 +160,18 @@ function burnLight(m) {
   const r = litRow(c); if (!r) { if (torchLit) torchLit = false; return; }
   if (isLanternRow(r)) {
     r.st.fuel = (+r.st.fuel || 0) - m;
+    let refills = 0;
+    while (r.st.fuel <= 0 && useOil(c)) {
+      r.st.fuel += OIL_MIN;
+      refills++;
+    }
+    if (refills) logl("Lantern refilled with " + refills + (refills === 1 ? " pint" : " pints") + " of oil.");
     if (r.st.fuel <= 0) {
-      if (useOil(c)) { r.st.fuel = OIL_MIN + r.st.fuel; logl('Your lantern gutters; you refill it with a pint of oil.'); }
-      else { r.st.fuel = 0; lightOut(true); nar('Your lantern burns dry and goes out.'); toast('Your lantern is out of oil.'); visCache = null; }
+      r.st.fuel = 0;
+      lightOut(true);
+      nar("Your lantern burns dry and goes out.");
+      toast("Your lantern is out of oil.");
+      visCache = null;
     }
   } else {
     r.st.burn = (+r.st.burn || 0) - m;

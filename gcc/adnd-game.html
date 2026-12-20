@@ -555,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198100" data-host="scene"></script>
+<script src="adnd-session.js?v=198200" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -1233,7 +1233,7 @@ function portHtml(c){return c.portrait?'<img src="'+ESC(c.portrait)+'" alt="">':
 const MONTHS=[['Needfest',7],['Fireseek',28],['Readying',28],['Coldeven',28],['Growfest',7],['Planting',28],['Flocktime',28],['Wealsun',28],['Richfest',7],['Reaping',28],['Goodmonth',28],['Harvester',28],['Brewfest',7],['Patchwall',28],["Ready'reat",28],['Sunsebb',28]];
 const START={year:570,doy:(364-28)+11-1,min:17*60};
 function getClock(c){const k=lj(clockKey(c));return k&&k.year?k:{...START};}
-function addMinutes(c,m){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));const k=getClock(c);k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);if(c===CUR)try{bleedOut(m);}catch(e){}if(c===CUR&&m>0&&window.burnLight)try{burnLight(Math.round(m));}catch(e){console.warn(e);}return k;}
+function addMinutes(c,m,k=getClock(c)){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);if(c===CUR)try{bleedOut(m);}catch(e){}if(c===CUR&&m>0&&window.burnLight)try{burnLight(Math.round(m));}catch(e){console.warn(e);}return k;}
 function dateText(k){let d=k.doy;for(const [n,len] of MONTHS){if(d<len)return n+' '+(d+1)+', '+k.year+' CY';d-=len;}return '';}
 function partOfDay(min){const h=min/60;return h<5?'night':h<7?'dawn':h<12?'morning':h<17?'afternoon':h<19?'evening':h<21?'dusk':'night';}
 function timeText(k){return partOfDay(k.min)+', '+GHTime.format(k.min);}
@@ -1410,7 +1410,7 @@ async function loadScene(sc,lv,beforeSwitch){
     return {R,L,image,roofs,under,encounters};
   },({R,L,image,roofs,under,encounters})=>{
   if(typeof SCOUT!=='undefined'&&SCOUT)scoutRecall(true);
-  beforeSwitch?.();
+  stopDungeonWalk();beforeSwitch?.();
   combatCamera(false);CombatPrompt.clear();RAW[sc]=R;SC=sc;ENC=encounters;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
   if(R.levels){
     LV=L.id;
@@ -2106,24 +2106,53 @@ let toastT;function toast(t){const el=$('toast');el.textContent=t;el.style.displ
 function baseMove(c=CUR){const m=String(c.moveBase||'').match(/\d+/);return m?(+m[0]>=30?Math.round(+m[0]/10):+m[0]):12;}
 function moveRate(){const L=loadInfo();return Math.max(L.cat==='overloaded'?0:1,L.move);}
 function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&doorState[d.id]&&crosses(cc(ax),cc(ay),cc(bx),cc(by),[d.x1,d.y1,d.x2,d.y2]))||null;}
+// Animation interpolates tok between cells. A new route starts at the last paid cell.
+let dungeonStep=null;
+function accountDungeonWalk(squares){
+  const k=getClock(CUR),carry=k.walkFraction;
+  const total=(carry>=0&&carry<1?Number(carry):0)+squares*FT/Math.max(1,moveRate());
+  const minutes=Math.floor(total+1e-9);
+  k.walkFraction=Math.max(0,total-minutes);
+  if(minutes)addMinutes(CUR,minutes,k);
+  else sj(clockKey(CUR),k);
+  if(party().some(m=>m.restStreak)){party().forEach(m=>m.restStreak=0);saveRet();}
+  if(+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
+}
+function stopDungeonWalk(){
+  if(!dungeonStep)return;
+  if(dungeonStep.route===path){
+    GCCLifecycle.cancel(walking);path=[];
+    tok.x=cc(dungeonStep.x);tok.y=cc(dungeonStep.y);visCache=null;
+  }
+  dungeonStep=null;
+}
 // Walk along a path, opening ordinary closed doors on the way; stops early if monsters notice you.
 function walkTo(tx,ty,then){
   if(CB){combatMoveTo(tx,ty);return false;}
   if(loadInfo().cat==='overloaded'){toast('You are carrying too much to move. Drop something (Inventory, I).');return false;}
   if(!inSettlement()&&SC!=='road'){const why=handsWhy(CUR);if(why){toast(why);return false;}}
   tx=Math.max(0,Math.min(NC-1,ci(tx)));ty=Math.max(0,Math.min(NR-1,ci(ty)));
-  const sx=ci(tok.x),sy=ci(tok.y);
+  const delve=DungeonRest.here(),prior=dungeonStep?.route===path?dungeonStep:null;
+  const sx=prior?.x??ci(tok.x),sy=prior?.y??ci(tok.y);
   let p=findPath(sx,sy,tx,ty);if(p===null)p=findPath(sx,sy,tx,ty,true);
   if(p===null){toast('You can’t get there from here.');return false;}
+  stopDungeonWalk();
   path=p;follow=true;closeWin();
+  if(delve)dungeonStep={route:p,x:sx,y:sy};
   let done=0,cell=[sx,sy],checked=false,room=lastBldg;GCCLifecycle.cancel(walking);
   let last=performance.now();
   const step=now=>{
+    if(path!==p)return;
     if(!path.length){finishWalk(done,then);return;}
     const [nx,ny]=path[0];
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);}}
     const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
-    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;done++;
+    if(d<=sp){tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;
+      if(delve){
+        dungeonStep.x=nx;dungeonStep.y=ny;
+        accountDungeonWalk(1);savePos();
+        if(!stairAt(tok.x,tok.y))stairHold=false;
+      }else done++;
       if(SC==='hommlet'&&room!==bldgAt(tok.x,tok.y)){room=bldgAt(tok.x,tok.y);sceneTitle();}
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
       const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}famListen();}
@@ -2147,6 +2176,8 @@ async function takeStairs(t){
 }
 function finishWalk(squares,then){
   followStep(99);snapParty();
+  dungeonStep=null;
+  if(squares&&DungeonRest.here()){accountDungeonWalk(squares);squares=0;}
   const ft=Math.round(squares*FT),mins=ft/(moveRate()*10)*(SCENES[SC]&&SCENES[SC].settlement&&!CB?1:10);
   savePos();if(squares>0&&party().some(m=>m.restStreak)){party().forEach(m=>m.restStreak=0);saveRet();}if(squares>0&&+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
@@ -2861,7 +2892,7 @@ function startCombat(g,pick,forced=false,lookout=false){
     toast('Choose Fight on the encounter card to attack.');return;
   }
   if(!CB&&!forced&&!(g?._resume)&&recovering()){recoveringWin();return;}
-  if(CB)return;const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
+  if(CB)return;stopDungeonWalk();const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
   const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
@@ -7962,7 +7993,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=198100"></script>
 <script src="adnd-charwin.js?v=195800"></script>
-<script src="adnd-items.js?v=196200"></script>
+<script src="adnd-items.js?v=198200"></script>
 <script src="adnd-traps.js?v=196200"></script>
 <script src="adnd-sheet-runtime.js?v=196400"></script>
 <script src="adnd-windows.js?v=197600"></script>

@@ -319,9 +319,8 @@ function getClock(c) {
   const k = lj(clockKey(c));
   return k && k.year ? k : { ...START };
 }
-function addMinutes(c, m) {
+function addMinutes(c, m, k = getClock(c)) {
   if (window.ROAD && window.ROAD.spend && c === CUR) window.ROAD.spend(Math.round(m));
-  const k = getClock(c);
   k.min += Math.round(m);
   while (k.min >= 1440) {
     k.min -= 1440;
@@ -5508,17 +5507,18 @@ function burnLight(m) {
   }
   if (isLanternRow(r)) {
     r.st.fuel = (+r.st.fuel || 0) - m;
+    let refills = 0;
+    while (r.st.fuel <= 0 && useOil(c)) {
+      r.st.fuel += OIL_MIN;
+      refills++;
+    }
+    if (refills) logl("Lantern refilled with " + refills + (refills === 1 ? " pint" : " pints") + " of oil.");
     if (r.st.fuel <= 0) {
-      if (useOil(c)) {
-        r.st.fuel = OIL_MIN + r.st.fuel;
-        logl("Your lantern gutters; you refill it with a pint of oil.");
-      } else {
-        r.st.fuel = 0;
-        lightOut(true);
-        nar("Your lantern burns dry and goes out.");
-        toast("Your lantern is out of oil.");
-        visCache = null;
-      }
+      r.st.fuel = 0;
+      lightOut(true);
+      nar("Your lantern burns dry and goes out.");
+      toast("Your lantern is out of oil.");
+      visCache = null;
     }
   } else {
     r.st.burn = (+r.st.burn || 0) - m;
