@@ -1656,13 +1656,18 @@ function gearBody(c){
     '<div style="display:flex;gap:8px">'+[['pp','PP'],['gp','GP'],['ep','EP'],['sp','SP'],['cp','CP']].map(([k,l])=>'<button type="button" style="cursor:pointer;color:inherit;font:inherit" data-denom="'+k+'" class="gr-coin'+(p[k]?' on':'')+'"><span>'+l+'</span><b>'+(p[k]||0).toLocaleString()+'</b></button>').join('')+'</div></div>';
   const bar=gearTools(c,'');
   const tb=gTickBar(c,plan,'');
-  let pk=G_HD;
+  // Top placement is independent of equipped status, weight and container properties.
+  const pinned=r=>r.gearTop>0&&!r.away&&!r.in&&!r._nocarry;
+  const top=(c.items||[]).filter(pinned).sort((a,b)=>a.gearTop-b.gearTop);
+  let pk=G_HD.replace('class="gr-row','data-drop="loose" data-pin="1" class="gr-row');
   const lit=G.loose.filter(r=>r.st&&r.st.lit),loose=G.loose.filter(r=>!(r.st&&r.st.lit)),person=G.worn.concat(lit,G.belt.filter(r=>!isCont(r))),ord=r=>gState(c,r)[0]==='e'?0:1;
-  pk+='<div data-drop="loose" data-top="1" style="min-height:30px"><div class="gr-direct">Carried directly · drop here to unpack</div>'+gSort(person.slice().sort((a,b)=>ord(a)-ord(b))).map(r=>gRow(c,r,0)).join('')+'</div>';
+  pk+='<div data-drop="loose" data-top="1" style="min-height:30px"><div class="gr-direct">Carried directly · drop here to unpack and move to top</div>'+
+    top.map(r=>isCont(r)?gCont(c,r,plan,0):gRow(c,r,0)).join('')+
+    gSort(person.filter(r=>!pinned(r)).sort((a,b)=>ord(a)-ord(b))).map(r=>gRow(c,r,0)).join('')+'</div>';
   const rank=t=>isMagicCont(t)?-1:/pack/i.test(t.name)?0:cDef(t).accepts?1:cDef(t).belt?2:3;
-  pk+=G.conts.concat(G.belt.filter(isCont)).sort((a,b)=>rank(a)-rank(b)||capOf(b)-capOf(a)).map(r=>gCont(c,r,plan,0)).join('');
-  const lr=loose.concat(plan._loose||[]);
-  if(lr.some(gHit)||plan._spill){const ids=loose.map(r=>r._id),w=lr.reduce((s,r)=>s+rowW(r),0)+(plan._spill||0);
+  pk+=G.conts.concat(G.belt.filter(isCont)).filter(r=>!pinned(r)).sort((a,b)=>rank(a)-rank(b)||capOf(b)-capOf(a)).map(r=>gCont(c,r,plan,0)).join('');
+  const lr=loose.concat(plan._loose||[]).filter(r=>!pinned(r));
+  if(lr.some(gHit)||plan._spill){const ids=loose.filter(r=>!pinned(r)).map(r=>r._id),w=lr.reduce((s,r)=>s+rowW(r),0)+(plan._spill||0);
     pk+=gBandHtml({col:GC.loose,drop:'loose',tickall:ids.length?'loose':'',allOn:ids.length>0&&ids.every(i=>GEAR.tick.has(i)),name:'Loose',kind:'Carried',note:'',fill:lbText(w,'0')+' lb'})+
       '<div data-drop="loose">'+gSort(lr).map(r=>gRow(c,r,18)).join('')+(plan._spill?'<div class="gr-row" style="padding-left:28px"><span></span><span>Coins <small style="color:var(--foe);font-size:13px">no room for these</small></span><span></span><span></span><span></span><span class="q">'+plan._spill.toLocaleString()+'</span><span class="w">'+lbText(plan._spill)+'</span><span></span></div>':'')+'</div>';}
   const cb=party().filter(m=>m.carried);
@@ -1676,7 +1681,7 @@ function gearBody(c){
   const migration=gm?(c.inventoryVersion?'':'<button class="btn" style="padding:3px 7px;font-size:13px" id="gr-review">Review actor inventories</button>'):'';
   return gStrip(c)+gearLoad(c,L)+'<div class="cw-pack" style="flex:1;min-height:0;padding:0 0 12px;overflow:auto">'+coinBlock+'<div style="display:flex;flex-wrap:wrap;align-items:center;margin:4px 16px">'+breakdown+migration+'</div>'+bar+(tb?'<div class="gr-stick">'+tb+'</div>':'')+'<div style="padding:4px 16px 0">'+pk+'</div></div>';
 }
-function gearDuplicate(r){const c=CUR,n=JSON.parse(JSON.stringify(r));n._id=newGid();delete n.no;delete n.worn;if(n.st)n.st.lit=false;c.items.splice(c.items.indexOf(r)+1,0,n);gearSetup(c);saveChar(c);logl('GM: duplicated '+ESC(gName(r))+'.');}
+function gearDuplicate(r){const c=CUR,n=JSON.parse(JSON.stringify(r));n._id=newGid();delete n.no;delete n.worn;delete n.gearTop;if(n.st)n.st.lit=false;c.items.splice(c.items.indexOf(r)+1,0,n);gearSetup(c);saveChar(c);logl('GM: duplicated '+ESC(gName(r))+'.');}
 function gearDelete(rows){
   const c=CUR,set=new Set(rows);
   rows.forEach(r=>{kids(c,r._id).forEach(k=>{if(!set.has(k))k.in=r.in||null;});if(r.st&&r.st.lit){r.st.lit=false;torchLit=false;visCache=null;}});
@@ -1729,7 +1734,7 @@ function gearBind(){
   win.querySelectorAll('[data-setdown]').forEach(b=>b.onclick=e=>{e.stopPropagation();const m=party().find(x=>String(x.id)===b.dataset.setdown);if(m)invMenu(b,[{label:'Set '+(m.sex==='female'?'her':'him')+' down here',go:()=>{setDown(m);re();}}]);});
   win.querySelectorAll('[data-fold]').forEach(b=>b.onclick=e=>{e.stopPropagation();if(GEAR.find)return;const F=c._fold||(c._fold={});F[b.dataset.fold]=!F[b.dataset.fold];re();});
   win.querySelectorAll('[data-tick]').forEach(b=>b.onchange=()=>{b.checked?GEAR.tick.add(b.dataset.tick):GEAR.tick.delete(b.dataset.tick);re();});
-  win.querySelectorAll('[data-tickall]').forEach(b=>b.onchange=()=>{const id=b.dataset.tickall,rs=id==='loose'?looseRows(c):id.slice(0,2)==='h:'?holdRows(id.slice(2)):kids(c,id).filter(x=>!x.treasure);rs.forEach(r=>b.checked?GEAR.tick.add(r._id):GEAR.tick.delete(r._id));re();});
+  win.querySelectorAll('[data-tickall]').forEach(b=>b.onchange=()=>{const id=b.dataset.tickall,rs=id==='loose'?looseRows(c).filter(r=>!r.gearTop):id.slice(0,2)==='h:'?holdRows(id.slice(2)):kids(c,id).filter(x=>!x.treasure);rs.forEach(r=>b.checked?GEAR.tick.add(r._id):GEAR.tick.delete(r._id));re();});
   const f=$('gr-find');if(f)f.oninput=()=>{GEAR.find=f.value;GEAR.tick.clear();re();const g=$('gr-find');if(g){g.focus();g.setSelectionRange(g.value.length,g.value.length);}};
   const on=(id,fn)=>{const b=$(id);if(b)b.onclick=e=>{e.stopPropagation();fn(b);};};
   on('gr-sort',b=>invMenu(b,[['','As packed'],['name','By name'],['weight','By weight']].map(([k,l])=>({label:(GEAR.sort===k?'● ':'')+l,go:()=>{GEAR.sort=k;re();}}))));

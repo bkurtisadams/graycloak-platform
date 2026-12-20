@@ -94,7 +94,7 @@ window.GearTransfer=(()=>{
       }else{
         requireOK(roots.length,'Select gear first.');
         const same=!create&&s===t&&roots.every(r=>(r.in||'')===(box?box._id:'')&&s.owner(a,r)===(h?.id||''));
-        if(same&&amount==null&&!roots.some(r=>r.treasure&&!r.keepLoose&&!r.in)){
+        if(same&&amount==null&&!dest.pin&&!(dest.unpin&&roots.some(r=>r.gearTop))&&!roots.some(r=>r.treasure&&!r.keepLoose&&!r.in)){
           requireOK(dest.anchor&&!selected.has(dest.anchor),'Already there. Drop onto a different item or container.');
           requireOK(!src.sorted?.(),'Select As packed before reordering items.');
         }
@@ -120,7 +120,7 @@ window.GearTransfer=(()=>{
         }
         for(const r of moving){
           if(roots.includes(r)){
-            delete r.away;r.in=box?box._id:null;
+            delete r.gearTop;delete r.away;r.in=box?box._id:null;
             if(r.treasure)r.keepLoose=!box&&!h;
             if(!box&&h)r.away={hold:h.id,name:h.name,sc:null};
           }else if(remap.has(r.in))r.in=remap.get(r.in);
@@ -140,9 +140,15 @@ window.GearTransfer=(()=>{
             b.items.push(r);
           }
         }
+        if(same&&amount==null&&(dest.pin||dest.unpin))b.items=items;
       }
       // Keep the original item IDs when ordering siblings. Children refer to parents by ID.
-      if(!coin&&dest.anchor&&!selected.has(dest.anchor)){
+      if(!coin&&dest.pin&&!box&&!h){
+        const top=b.items.filter(r=>r.gearTop>0&&!r.in&&!r.away&&!moving.has(r)).sort((x,y)=>x.gearTop-y.gearTop);
+        const index=top.findIndex(r=>r._id===dest.anchor);
+        top.splice(index<0?0:index+Number(!!dest.after),0,...roots);
+        top.forEach((r,i)=>r.gearTop=i+1);
+      }else if(!coin&&dest.anchor&&!selected.has(dest.anchor)){
         const anchor=b.items.find(x=>x._id===dest.anchor&&!moving.has(x));
         if(anchor&&roots.every(r=>r.in=== (anchor.in||null)&&t.owner(b,r)===t.owner(b,anchor))){
           b.items=b.items.filter(x=>!roots.includes(x));
@@ -270,7 +276,8 @@ window.GearTransfer=(()=>{
       const key=zone?.dataset.drop||'';
       const row=e.composedPath().find(x=>x.matches?.('.gr-row[data-gid]'));
       const rect=row?.getBoundingClientRect();
-      return {el:zone||z,row,anchor:row?.dataset.gid,after:row&&e.clientY>rect.top+rect.height/2,pc:id(ctx.c),inferOwner:true,member:zone?.dataset.who??(key.startsWith('h:')?key.slice(2):key==='loose'?'':ctx.member),
+      const pin=key==='loose'&&!!(zone.dataset.top||zone.dataset.pin);
+      return {el:zone||z,pin,unpin:key==='loose'&&!pin,row,anchor:row?.dataset.gid,after:row&&e.clientY>rect.top+rect.height/2,pc:id(ctx.c),inferOwner:true,member:zone?.dataset.who??(key.startsWith('h:')?key.slice(2):key==='loose'?'':ctx.member),
         box:key&&key!=='loose'&&!key.startsWith('h:')?key:''};
     }
   }
@@ -326,6 +333,10 @@ window.GearTransfer=(()=>{
       drag={create,tell};e.dataTransfer.setData('application/x-gcc-template','local');e.dataTransfer.effectAllowed='copy';
     },init(h){host=h;},bind(w,ctx){windows.set(w,ctx);},
     start(e,w,ids,coin){drag={src:windows.get(w),ids,coin,shift:e.shiftKey};e.dataTransfer.setData(type,'local');e.dataTransfer.effectAllowed='move';},
+    pin(w,r,pin){
+      const src=windows.get(w);
+      return move(src,[r._id],{pc:id(src.c),member:'',pin,unpin:!pin});
+    },
     pick(w,ids,coin){picker(windows.get(w),ids,coin);},
     storeCoins(w,box,member,n,k){const src=windows.get(w);return move(src,[],{pc:id(src.c),member,box},n,k);},
     send(w,rows,member,box){const src=windows.get(w);return move(src,rows.map(r=>r._id),{pc:id(src.c),member,box});}};

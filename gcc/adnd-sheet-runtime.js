@@ -2075,6 +2075,12 @@ function rowMenu(btn, r) {
   if (itemWin) its2.push({ label: "Edit", go: () => itemWin(r) });
   const aw = awayOf(c, r);
   if (!CB && !r._nocarry && (!aw || aw.hold)) its2.push({ label: "Transfer\u2026", go: () => GearTransfer.pick(win, [r._id]) });
+  if (!CB && !aw && !r._nocarry && !isWorn(c, r) && gState(c, r)[0] !== "e") {
+    const pin = !r.gearTop || !!r.in;
+    its2.push({ label: pin ? r.in ? "Unpack and move to top" : "Move to top" : "Unpin from top", go: () => {
+      if (GearTransfer.pin(win, r, pin) && pin) win.querySelector(".cw-pack")?.scrollTo(0, 0);
+    } });
+  }
   const nearby = holderList().filter((h) => h.cap && h.id !== aw?.hold && !holderHere(h));
   const shortcuts = () => {
     if (!CB && !r._nocarry && nearby.length <= 3) for (const h of nearby)
@@ -4859,14 +4865,16 @@ function gearBody(c) {
   const coinBlock = '<div style="padding:10px 16px 0;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:baseline;gap:8px"><span class="gr-sc">Coins</span><span style="font-size:13px;color:var(--tx3)">' + (coins ? "on you \xB7 " + lbText(coins) + " lb \xB7 worth " + worth.toLocaleString() + " gp" : "none on you") + (inBags ? " \xB7 " + inBags.toLocaleString() + " more in " + (coinBags(c).length > 1 ? "your containers" : "the " + ESC(gName(coinBags(c)[0]))) : "") + "</span>" + (coins && !CB ? '<button type="button" class="gr-dots" data-coins aria-label="Coin actions" style="margin-left:auto">\u22EE</button>' : "") + '</div><div style="display:flex;gap:8px">' + [["pp", "PP"], ["gp", "GP"], ["ep", "EP"], ["sp", "SP"], ["cp", "CP"]].map(([k, l]) => '<button type="button" style="cursor:pointer;color:inherit;font:inherit" data-denom="' + k + '" class="gr-coin' + (p[k] ? " on" : "") + '"><span>' + l + "</span><b>" + (p[k] || 0).toLocaleString() + "</b></button>").join("") + "</div></div>";
   const bar = gearTools(c, "");
   const tb = gTickBar(c, plan, "");
-  let pk = G_HD;
+  const pinned = (r) => r.gearTop > 0 && !r.away && !r.in && !r._nocarry;
+  const top = (c.items || []).filter(pinned).sort((a, b) => a.gearTop - b.gearTop);
+  let pk = G_HD.replace('class="gr-row', 'data-drop="loose" data-pin="1" class="gr-row');
   const lit = G2.loose.filter((r) => r.st && r.st.lit), loose = G2.loose.filter((r) => !(r.st && r.st.lit)), person = G2.worn.concat(lit, G2.belt.filter((r) => !isCont(r))), ord = (r) => gState(c, r)[0] === "e" ? 0 : 1;
-  pk += '<div data-drop="loose" data-top="1" style="min-height:30px"><div class="gr-direct">Carried directly \xB7 drop here to unpack</div>' + gSort(person.slice().sort((a, b) => ord(a) - ord(b))).map((r) => gRow(c, r, 0)).join("") + "</div>";
+  pk += '<div data-drop="loose" data-top="1" style="min-height:30px"><div class="gr-direct">Carried directly \xB7 drop here to unpack and move to top</div>' + top.map((r) => isCont(r) ? gCont(c, r, plan, 0) : gRow(c, r, 0)).join("") + gSort(person.filter((r) => !pinned(r)).sort((a, b) => ord(a) - ord(b))).map((r) => gRow(c, r, 0)).join("") + "</div>";
   const rank = (t) => isMagicCont(t) ? -1 : /pack/i.test(t.name) ? 0 : cDef(t).accepts ? 1 : cDef(t).belt ? 2 : 3;
-  pk += G2.conts.concat(G2.belt.filter(isCont)).sort((a, b) => rank(a) - rank(b) || capOf(b) - capOf(a)).map((r) => gCont(c, r, plan, 0)).join("");
-  const lr = loose.concat(plan._loose || []);
+  pk += G2.conts.concat(G2.belt.filter(isCont)).filter((r) => !pinned(r)).sort((a, b) => rank(a) - rank(b) || capOf(b) - capOf(a)).map((r) => gCont(c, r, plan, 0)).join("");
+  const lr = loose.concat(plan._loose || []).filter((r) => !pinned(r));
   if (lr.some(gHit) || plan._spill) {
-    const ids = loose.map((r) => r._id), w = lr.reduce((s, r) => s + rowW(r), 0) + (plan._spill || 0);
+    const ids = loose.filter((r) => !pinned(r)).map((r) => r._id), w = lr.reduce((s, r) => s + rowW(r), 0) + (plan._spill || 0);
     pk += gBandHtml({ col: GC.loose, drop: "loose", tickall: ids.length ? "loose" : "", allOn: ids.length > 0 && ids.every((i) => GEAR.tick.has(i)), name: "Loose", kind: "Carried", note: "", fill: lbText(w, "0") + " lb" }) + '<div data-drop="loose">' + gSort(lr).map((r) => gRow(c, r, 18)).join("") + (plan._spill ? '<div class="gr-row" style="padding-left:28px"><span></span><span>Coins <small style="color:var(--foe);font-size:13px">no room for these</small></span><span></span><span></span><span></span><span class="q">' + plan._spill.toLocaleString() + '</span><span class="w">' + lbText(plan._spill) + "</span><span></span></div>" : "") + "</div>";
   }
   const cb = party().filter((m) => m.carried);
@@ -4891,6 +4899,7 @@ function gearDuplicate(r) {
   n._id = newGid();
   delete n.no;
   delete n.worn;
+  delete n.gearTop;
   if (n.st) n.st.lit = false;
   c.items.splice(c.items.indexOf(r) + 1, 0, n);
   gearSetup(c);
@@ -5036,7 +5045,7 @@ function gearBind() {
     re();
   });
   win.querySelectorAll("[data-tickall]").forEach((b) => b.onchange = () => {
-    const id = b.dataset.tickall, rs = id === "loose" ? looseRows(c) : id.slice(0, 2) === "h:" ? holdRows(id.slice(2)) : kids(c, id).filter((x) => !x.treasure);
+    const id = b.dataset.tickall, rs = id === "loose" ? looseRows(c).filter((r) => !r.gearTop) : id.slice(0, 2) === "h:" ? holdRows(id.slice(2)) : kids(c, id).filter((x) => !x.treasure);
     rs.forEach((r) => b.checked ? GEAR.tick.add(r._id) : GEAR.tick.delete(r._id));
     re();
   });
