@@ -433,7 +433,7 @@
     }else{
       line=unseen?'They have not noticed you. Speaking will reveal your position.':
         safe?'They leave you room to pass.':r.hostile?'They threaten you.':'They watch you warily.';
-      buttons=(unseen?action('slip','Slip away','unnoticed',true):safe?action('pass','Pass peacefully','no pursuit',true):action('flee','Flee','risk pursuit'))+
+      buttons=(unseen?action('slip','Slip away','unnoticed',true):safe?action('pass','Pass peacefully','no pursuit',true):action('flee','Flee',pursueChance().chance+'% pursuit · '+odds()+'% evasion'))+
         (r.talk?action('speak','Speak','Charisma '+fmt(chaReaction()),!safe&&!unseen):'')+
         action('observe','Observe','compare pace')+action('fight','Fight',unseen?'use surprise':'attack');
     }
@@ -493,19 +493,15 @@
     if (what === 'slip') { nar('You keep low and slip away before the ' + plural(M.name, 2) + ' notice you.'); finish('evaded'); return; }
     if (what !== 'flee') return;
     card('');
-    const pc = pursueChance(), pr = d(100);
-    sys('Pursuit: ' + pc.chance + '% (' + ESC(pc.why) + ') — d100 <b>' + pr + '</b>.');
-    if (pr > pc.chance) { nar('You fall back the way you came. The ' + plural(M.name, 2) + ' let you go.'); finish('evaded'); return; }
+    if (!pursued()) { nar('They let you go.'); finish('evaded'); return; }
     nar('You run. The ' + plural(M.name, 2) + ' come after you!');
     let hours = 0;
     for (;;) {
-      const ev = evadeChance(), s = speeds(), roll = d(100);
-      if (ev.chance <= 0 && hours > 0) { sys('Evasion chance ' + ev.chance + '%: they run you down.'); caught(hours); return; }
-      sys('Evasion' + (hours ? ' (hour ' + (hours + 1) + ')' : '') + ': ' + ev.parts.map(p => p[0] === 'base' ? '80%' : ESC(p[0]) + ' ' + fmt(p[1])).join(', ') + ' = <b>' + ev.chance + '%</b> — d100 <b>' + roll + '</b>.');
-      if (roll <= ev.chance) { nar(hours ? 'After ' + hours + ' hour' + (hours > 1 ? 's' : '') + ' of running and hiding, you finally lose them.' : 'You break their line of sight and lose them.'); finish('evaded'); return; }
+      const ev = evadeChance(), s = speeds();
+      if (evaded(ev,hours)) { nar(hours ? 'After ' + hours + ' hour' + (hours > 1 ? 's' : '') + ' of running and hiding, you finally lose them.' : 'You break their line of sight and lose them.'); finish('evaded'); return; }
       if (s.theirs > s.mine || ev.chance <= 0) { caught(hours); return; }
+      if (hours >= 24) { caught(hours); return; }
       hours++; addMinutes(CUR, 60); hud();
-      if (hours > 24) { caught(hours); return; }
     }
   }
   // OSRIC PG Table 1.1.7a: Charisma reaction modifier; Table 1.6.2.8a: NPC and monster reaction (d100 + modifier).
@@ -539,6 +535,28 @@
       addMinutes(CUR,30);hud();nar('You wait half an hour for them to move on.');
     }
     finish(row[1] === 'go' ? 'evaded' : 'parleyed');
+  }
+  const odds=(ev=evadeChance())=>Math.max(0,Math.min(100,ev.chance));
+  function pursued(){
+    const pc=pursueChance(), roll=d(100);
+    sys('Pursuit: '+pc.chance+'% ('+ESC(pc.why)+') — d100 <b>'+roll+'</b>.');
+    return roll<=pc.chance;
+  }
+  function evaded(ev,hours=0){
+    const roll=d(100),chance=odds(ev);
+    sys('Evasion'+(hours?' (hour '+hours+')':'')+': '+ev.parts.map(p=>p[0]==='base'?'80%':ESC(p[0])+' '+fmt(p[1])).join(', ')+
+      ' = <b>'+chance+'%</b> — d100 <b>'+roll+'</b>.');
+    return roll<=chance;
+  }
+  // Campaign ruling: a live battle gets one boundary attempt at round end.
+  // Failure keeps the same combat, positions, damage and combat clock.
+  function boundaryEscape(){
+    if(!window.ROAD||!CB||!CB.fleeing)return false;
+    if(CB.escapeCheck?.round===CB.round)return CB.escapeCheck.clear;
+    CB.escapeCheck={round:CB.round,clear:false};
+    if(!pursued()){CB.escapeCheck.clear=true;nar('Your pursuers give up at the edge of the field.');return true;}
+    if(evaded(evadeChance())){CB.escapeCheck.clear=true;nar('You shake off pursuit at the edge of the field.');return true;}
+    sys('They keep up with you. The fight continues.');return false;
   }
   function caught(hours) {
     nar('They catch up with you' + (hours ? ' after ' + hours + ' hour' + (hours > 1 ? 's' : '') + ' of pursuit' : '') + '. You must turn and fight.');
@@ -671,5 +689,5 @@
   document.head.appendChild(css);
 
   const statBlock = (osricId, r) => monsterFor({ osricId }, r || Math.random);
-  window.ADNDRoad = { pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
+  window.ADNDRoad = { boundaryEscape, pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
 })();

@@ -473,7 +473,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=196900" data-host="scene"></script>
+<script src="adnd-session.js?v=197000" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -486,7 +486,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-prompt.js?v=196500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=196300"></script>
-<script src="adnd-road.js?v=196900"></script>
+<script src="adnd-road.js?v=197000"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -2788,7 +2788,7 @@ function declNo(w,k){
   if(k==='move')return eng?'in melee: flee instead':'';
   if(k==='parry')return armed(w===ME0?curWeapon():hWeapon(w))?'':'needs a weapon in hand';
   if(k==='set')return hasReach(w)?'':'needs a spear or pole arm';
-  if(k==='flee')return eng?'':'not in melee: declare a move';
+  if(k==='flee')return eng||(w===ME0&&SC==='road')?'':'not in melee: declare a move';
   if(k==='talk')return 'not in the game yet';
   if(k==='cast')return castOptions(w).some(o=>!o.turn&&o.ok)?'':(wChar(w)&&isCaster(w)?'no spell ready':'casts no spells');
   if(k==='other')return otherSubs(w).length?'':'nothing to do here';
@@ -2821,7 +2821,7 @@ function declWin(){
   CB.declL.forEach(w=>{const x=declOf(w);if(!x||(x.k!=='cast'&&declNo(w,x.k))||(x.k==='other'&&!otherSubs(w).includes(x.sub))){delete CB.decl[fk(w)];declDefault(w);}});
   const last=CB.lastDecl||{},mk=CB.target&&fighting(CB.target)?CB.target:null;
   const rows=CB.declL.map((w,i)=>{const x=declOf(w),you=w===ME0,nm=you?firstName():aFirst(w);let det='<span></span>',tg='';
-    const kinds='<select class="dcl-in" data-dk="'+i+'" aria-label="Action for '+ESC(nm)+'">'+DK_LIST.map(([k,l])=>{const no=k==='cast'||k===x.k?(k==='cast'?declNo(w,k):''):declNo(w,k);return '<option value="'+k+'"'+(x.k===k?' selected':'')+(no?' disabled':'')+'>'+l+(k==='parry'&&!no&&parryOf(w)?' (−'+parryOf(w)+')':'')+(no?' — '+no:'')+'</option>';}).join('')+'</select>';
+    const kinds='<select class="dcl-in" data-dk="'+i+'" aria-label="Action for '+ESC(nm)+'">'+DK_LIST.map(([k,l])=>{const no=k==='cast'||k===x.k?(k==='cast'?declNo(w,k):''):declNo(w,k);return '<option value="'+k+'"'+(x.k===k?' selected':'')+(no?' disabled':'')+'>'+(k==='flee'&&you&&SC==='road'?'Withdraw / Flee':l)+(k==='parry'&&!no&&parryOf(w)?' (−'+parryOf(w)+')':'')+(no?' — '+no:'')+'</option>';}).join('')+'</select>';
     if(DK_ATK.has(x.k)){const W=you?weaponList().map(z=>z.name):hWeapons(w).map(z=>z.name),cur=you?wieldIdx():hWieldIdx(w);
       det='<select class="dcl-in" data-dw="'+i+'" aria-label="Weapon for '+ESC(nm)+'">'+W.map((n,j)=>'<option value="'+j+'"'+(j===cur?' selected':'')+'>'+ESC(n)+'</option>').join('')+'</select>';
       const t=x.tgt&&fighting(x.tgt)?x.tgt:null;
@@ -2831,7 +2831,7 @@ function declWin(){
       const a=x.I.impl.aim,t=x.tgt&&x.tgt!==w?x.tgt:null,tn=t?(t===ME0?firstName():t.gid!=null?'the '+String(t.name).toLowerCase():aFirst(t)):'';
       tg=a==='self'?'<span>on '+(you?'yourself':w.sex==='female'?'herself':'himself')+'</span>':t?'<button type="button" class="dcl-t on" data-dt="'+i+'" title="Clear the target">'+ESC(tn)+' ✕</button><span>the spell is fixed at the roll; the target need not be</span>':'<button type="button" class="dcl-t off" data-dp="'+i+'">+ target</button><span>the spell is fixed at the roll; the target can wait</span>';}
     else if(x.k==='other'){const S2=otherSubs(w);det='<select class="dcl-in" data-do="'+i+'" aria-label="Other action for '+ESC(nm)+'">'+S2.map(k=>'<option value="'+k+'"'+(x.sub===k?' selected':'')+'>'+OTHER_L[k]+'</option>').join('')+'</select>';tg='<span>'+(x.sub==='bind'?'click the fallen one on the turn':x.sub==='door'?'click the door on the turn':'')+'</span>';}
-    else tg='<span>'+({move:'click where to on the turn',parry:'no attack; foes are −'+parryOf(w)+' to hit in melee',set:'strikes first, for double damage, if charged',flee:'each foe in reach strikes at +4',none:'an explicit declaration'}[x.k]||'')+'</span>';
+    else tg='<span>'+({move:'click where to on the turn',parry:'no attack; foes are −'+parryOf(w)+' to hit in melee',set:'strikes first, for double damage, if charged',flee:you&&SC==='road'?'Break sight or outrun foes · +4 blows in reach':'each foe in reach strikes at +4',none:'an explicit declaration'}[x.k]||'')+'</span>';
     if(x.k==='cast'&&x.alt)delete x.alt;
     const al=x.alt,altRow=x.k==='cast'?'<div class="dcl-alt"><span>A declared spell is locked: it takes no contingency, and is cast or lost.</span></div>':'<div class="dcl-alt"><select class="dcl-in" data-ai="'+i+'" aria-label="Contingency for '+ESC(nm)+'"><option value="">No contingency</option>'+ALT_IF.map(([k,l])=>'<option value="'+k+'"'+(al&&al.if===k?' selected':'')+'>If '+l+'</option>').join('')+'</select>'+
       (al?'<span>then</span><select class="dcl-in" data-ak="'+i+'" aria-label="Contingency action for '+ESC(nm)+'">'+DK_LIST.filter(([k])=>ALT_K.includes(k)).map(([k,l])=>'<option value="'+k+'"'+(al.k===k?' selected':'')+'>'+l.replace('…','')+'</option>').join('')+'</select>'+
@@ -2909,6 +2909,11 @@ function declPick(w,k){
 }
 function declDone(){if(!CB||CB.phase!=='declare')return;CB.aim=null;rollInit();}
 function declHint(x){
+  if(SC==='road'&&x&&['move','flee'].includes(x.k)){
+    const blows=engagedFoes().filter(f=>canReach(f,ME0)).length;
+    return (x.k==='move'?'Click to move · ':'Click to flee · ')+
+      '6 auto-retreat · Break sight or outrun foes · Edge risks pursuit'+(blows?' · '+blows+' at +4':'');
+  }
   if(x&&DWORD[x.k])return 'Declared: '+(x.k==='other'?OTHER_L[x.sub].toLowerCase():DWORD[x.k])+(DK_ATK.has(x.k)?' · click a foe':x.k==='move'?' · click a square':'')+' · Space ends the turn';
   if(!x)return 'Click a foe to attack · click a square to move · Space ends your turn';
   if(x.k==='cast')return x.lost?'Your spell was lost · move, flee, or Space to end your turn':'Declared: '+x.I.name+' · press Cast (2) to begin · or hold initiative · Space lets the spell go uncast';
@@ -3034,7 +3039,19 @@ function afterPlayer(){
 }
 function endRound(){if(!CB)return;
   CB.oi=CB.order.length;resolvePending(10);endFlights();if(endCheck())return;
-  if(CB.fleeing&&CB.foes.filter(fighting).every(f=>!canReach(f,ME0)&&(dist(f,ME())>fullSq2(f)*G||!inLOS(f.x,f.y)))){escaped();return;}
+  if(CB.fleeing&&!CB.pcOut&&curHp()>0){
+    const chasing=CB.foes.filter(f=>fighting(f)&&(canReach(f,ME0)||(dist(f,ME())<=fullSq2(f)*G&&inLOS(f.x,f.y))));
+    if(!chasing.length){escaped();return;}
+    if(SC==='road'&&window.ROAD){
+      const x=ci(tok.x),y=ci(tok.y),edge=Math.min(x,y,NC-1-x,NR-1-y)<=1;
+      if(edge&&!chasing.some(f=>canReach(f,ME0))){
+        if(ADNDRoad.boundaryEscape()){escaped();return;}
+      }else{
+        const gap=Math.max(...chasing.map(f=>Math.max(1,Math.floor(fullSq2(f)-dist(f,ME())/G)+1)));
+        sys('Still pursued by '+chasing.length+'. Break sight or gain about '+ftOf(gap)+' ft more separation. Declare Withdraw again to keep running.');
+      }
+    }
+  }
   trackerHud();CombatSave.save('round');setTimeout(newRound,350);}
 // ── missiles (1.6.2.6) ──
 // everyone fighting in the same melee as this figure: linked through any two foes within 10 ft of each other
@@ -3520,6 +3537,7 @@ function planMove(w,tx,ty){
 }
 function combatMoveTo(tx,ty){
   if(!CB||CB.phase!=='pc'){toast('Wait for your turn.');return;}
+  if(SC==='road'&&declK(ME0)==='flee'){pcFlee([ci(tx),ci(ty)]);return;}
   if(moveBlocked(ME0)&&!meleeDecl(ME0)){toast(declBlock(ME0));return;}
   const P=planMove(ME0,tx,ty);if(P.err!=null){if(P.err)toast(P.err);return;}
   const go=P.go,eng0=P.eng0,ft=P.ft;CB.moved+=go.length;CB.phase='moving';barState();
@@ -3540,7 +3558,7 @@ function combatClick(x,y){
   if(foeAt(x,y,true))return;
   {const dn=downAt(x,y);if(dn){if(CB.phase==='pc')bindWounds(ME0,dn);else toast('Wait for your turn.');return;}}
   if(CB.heroicOnly||CB.mac2){toast(CB.mac2?'This attack comes without moving.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}
-  if(CB.phase==='pc'&&declK(ME0)==='flee'&&engagedFoes().length){pcFlee([ci(x),ci(y)]);return;}
+  if(CB.phase==='pc'&&declK(ME0)==='flee'&&(SC==='road'||engagedFoes().length)){pcFlee([ci(x),ci(y)]);return;}
   walkTo(x,y);
 }
 function chargePlan(f){
@@ -3786,8 +3804,8 @@ function awayCell(from,budget){
 // farthest from the foes — the blows of every foe in reach land first, then the run is timed from segment 1 at a tenth of
 // the move a segment, so anything that lands before the round ends finds you part way
 function pcFlee(dest){
-  {const x=declOf(ME0);if(x&&x.k!=='flee'){toast(declBlock(ME0)||'You did not declare flight this round.');return;}}
-  if(!CB||CB.phase!=='pc')return;
+  if(!CB||CB.phase!=='pc'||CB.heroicOnly||CB.mac2)return;
+  {const x=declOf(ME0);if(x&&x.k!=='flee'&&!(SC==='road'&&x.k==='move'&&!engagedFoes().length)){toast(declBlock(ME0)||'You did not declare flight this round.');return;}}
   if(casting(ME0)){toast('You cannot move while casting.');return;}
   const budget=moveBudget()-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
   const fx=ci(tok.x),fy=ci(tok.y);let best=null,bs=-1;
@@ -3815,7 +3833,7 @@ function retryReward(resume){
   return true;
 }
 function escaped(){
-  sys('You get away. The '+ESC(CB.group.name.toLowerCase())+' lose sight of you and go back to their lair.');
+  if(SC==='road')sys('You escape the encounter.');else sys('You get away. The '+ESC(CB.group.name.toLowerCase())+' lose sight of you and go back to their lair.');
   CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
   {const r=payOvercome();if(r.failed)return retryReward(escaped);if(r.xp)nar('You earn '+r.mine+' experience for the foes you overcame before breaking away.');}
   if(CB.allies.some(allyUp))nar('Your company gets clear with you.');
@@ -4102,6 +4120,13 @@ function barState(){
   const my=CB&&(CB.phase==='pc'||CB.phase==='hench');
   document.querySelectorAll('[data-cact]').forEach(b=>{const t={flee:HT()?'Fall back':'Flee',end:'End Turn'}[b.dataset.cact];if(t){const n=[...b.childNodes].reverse().find(x=>x.nodeType===3&&x.textContent.trim());if(n)n.textContent=n.textContent.replace(/(Fall back|Flee|End turn|Hold)/,t);}});
   document.querySelectorAll('[data-cact]').forEach(b=>{b.disabled=!my&&b.dataset.cact!=='use'&&b.dataset.cact!=='switch';b.classList.toggle('lit',my&&(b.dataset.cact==='attack'?!!CB.target&&!barDecl():b.dataset.cact==='cast'&&barDecl()==='cast'));b.classList.toggle('go',my&&b.dataset.cact==='attack'&&!!CB.target&&!barDecl());});
+  if(SC==='road'&&CB?.phase==='pc'){
+    const b=document.querySelector('[data-cact="flee"]'),x=declOf(ME0);
+    if(b){
+      b.disabled=!!(CB.heroicOnly||CB.mac2||casting(ME0)||(x&&x.k!=='flee'&&(x.k!=='move'||engagedFoes().length)));
+      b.title=b.disabled?'Declare Withdraw / Flee next round':'Run away from the nearest threats. Foes in reach strike at +4.';
+    }
+  }
   {const ab=document.querySelector('[data-cact="attack"]');if(ab){if(ab._orig==null)ab._orig=ab.innerHTML;const ci=CB?.phase==='pc'&&CB.heroicOnly?{label:'Heroic Assault',sub:'Up to '+fLvl(FTR)+' foes'}:my&&!barDecl()?commitInfo():null,old=document.querySelector('[data-cact="close"]');
     ab.classList.toggle('named',!!ci);ab.innerHTML=ci?'<span class="n">1</span><b>'+ESC(ci.label)+'</b><small>'+ESC(ci.sub||'')+'</small>':ab._orig;
     if(ci&&ci.off)ab.classList.remove('lit','go');
@@ -6974,7 +6999,7 @@ function fightBar(row){
   else if(!insp&&dc&&DK_ATK.has(dc.k)&&tgt){const verb={attack:'Attack',charge:'Charge',close:'Close with',missile:'Shoot'}[dc.k],wn=(you?curWeapon():hWeapon(w)).name;
     {const ci=commitInfo();go=btn(ci&&!ci.off&&CB.target===tgt?ESC(ci.label):verb+' '+ESC(tgt.name),ESC(wn));}fn=()=>{CB.target=tgt;if(you)pcAttack(tgt);else henchAttack(tgt);};}
   else if(!insp&&dc&&dc.k==='other'&&(dc.sub==='turn'||dc.sub==='light')){go=btn(OTHER_L[dc.sub]);fn=()=>otherAct(w);}
-  else if(!insp&&dc&&dc.k==='flee'){go=btn('Flee','Each foe in reach strikes at +4');fn=()=>{if(you)pcFlee();else henchFallBack();};}
+  else if(!insp&&dc&&dc.k==='flee'){go=btn(you&&SC==='road'?'Auto-retreat':'Flee',you&&SC==='road'&&!engagedFoes().length?'Checked at round end':'Each foe in reach strikes at +4');fn=()=>{if(you)pcFlee();else henchFallBack();};}
   const what=!insp&&dc&&DWORD[dc.k]?'Declared: '+ESC(declText(w,dc))+(DK_ATK.has(dc.k)&&!tgt&&!stuck?' · click a foe':dc.k==='move'?' · click a square':dc.k==='other'&&dc.sub==='bind'?' · click the fallen one':dc.k==='other'&&dc.sub==='door'?' · click the door':dc.k==='none'?' · end the turn':''):info.sub;
   row.innerHTML='<button type="button" class="selchip'+(insp?' look':'')+'" id="sel-chip" title="Open the sheet"><span class="l">'+(insp?'Inspecting':'Acting')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(insp?(info.st[0]==='✓ Done'?'Turn complete':info.st[0].replace('● ','')||'Waiting')+' · ':'')+what+'</span></button>'+go+
     '<button type="button" class="sb" id="sel-sheet">Sheet</button>'+(also?'<button type="button" class="sb" id="sel-also" title="Open the sheet">Looking at '+ESC(nameOfW(also))+'</button>':'');
