@@ -1064,7 +1064,7 @@ if(window.GCCMapOwner){
 </style>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=197200" data-host="world"></script>
+<script src="adnd-session.js?v=197300" data-host="world"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -3125,6 +3125,32 @@ function spanText(minutes){
   const m = Math.max(0,Math.round(minutes));
   return [m>=60 ? Math.floor(m/60)+'h' : '', m%60 ? m%60+'m' : ''].filter(Boolean).join(' ') || '0m';
 }
+function groundTiming(rt,plan,runs,unknown){
+  const total=plan.arrival-plan.departure;
+  const active=total-plan.waiting-plan.weatherDelay;
+  const rate=subhexTravel().milesPerDay({road:true},rt.move,rt.pace);
+  const rows=[rt.move+'″ · '+Number((rate/2).toFixed(2))+' mi per 6 hours on roads or level ground'];
+  if(!unknown){
+    const byType=new Map();
+    for(const r of runs){
+      const item=byType.get(r.key)||{miles:0,minutes:0};
+      item.miles+=r.miles;item.minutes+=r.minutes;
+      byType.set(r.key,item);
+    }
+    for(const [key,r] of byType){
+      const label=key==='road'?'Road or trail':TERRAIN[key]?.label||key;
+      rows.push(label+' · '+r.miles+' mi · '+spanText(r.minutes));
+    }
+    if(rt.crossings.length)rows.push('River crossings · '+spanText(rt.crossings.reduce((n,x)=>n+(x.how==='swim'?10:360),0)));
+    rows.push('Each step counts 1½ miles in each hex. Times round per step.');
+  }else rows.push('Terrain details hidden in unexplored country.');
+  rows.push('Travel including crossings · '+spanText(active));
+  if(plan.weatherDelay)rows.push('Weather · +'+spanText(plan.weatherDelay));
+  if(plan.waiting)rows.push('Waiting for daylight · +'+spanText(plan.waiting));
+  rows.push(GHTime.format(plan.departure)+' → '+plan.eta+' · '+spanText(total));
+  return '<details data-ground-time><summary style="color:#f3cb7a;cursor:pointer">How long will it take?</summary>'+
+    rows.map(t=>'<div>'+rcEsc(t)+'</div>').join('')+'</details>';
+}
 function marchPlan(rt,o={},credit=null){
   const abs=Number.isFinite(o.abs)?o.abs:o.date?null:
     (document.body.classList.contains('phud')?window.GHPartyHUD?.departureAbs():pcClockAbs());
@@ -3136,13 +3162,15 @@ function marchPlan(rt,o={},credit=null){
   if(credit?.edge===edge(0)&&credit.days>0&&credit.days<rt.T[1])paid=credit.days;
   const camps=[], times=[clock],spans=[];
   const riding=o.riding??!!window.GHTravel?.current()?.name;
-  let weatherDelay=0;
+  let weatherDelay=0,waiting=0;
   while(i<rt.cells.length-1){
     const min=clock%1440;
     const cost=Math.max(1,Math.round((rt.T[i+1]-rt.T[i]-paid)*MARCH_DAY_MIN));
+    const beforeWait=clock;
     if(min>=1180 || min+Math.min(360,cost)>1200){
       camps.push(i);clock+=1440-min+480;
     }else if(min<480)clock+=480-min;
+    waiting+=clock-beforeWait;
     const start=clock,used=paid,limit=Math.min(clock+360,clock-clock%1440+1200);
     while(i+1<rt.cells.length && clock<limit){
       const work=Math.max(1,Math.round((rt.T[i+1]-rt.T[i]-paid)*MARCH_DAY_MIN));
@@ -3159,7 +3187,7 @@ function marchPlan(rt,o={},credit=null){
   }
   const stamp=a=>[Math.floor(a/1440)>initial?'Day '+(Math.floor(a/1440)-initial+1):'Today',
     GHTime.format(a)].join(' ');
-  return {...first,date,camps,times,spans,weatherDelay:Math.round(weatherDelay),departure,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
+  return {...first,date,camps,times,spans,waiting,weatherDelay:Math.round(weatherDelay),departure,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
 }
 
 function daysText(d){ const n = Math.max(1, Math.ceil(d - 1e-6)); return `about ${n} day${n === 1 ? '' : 's'}`; }
@@ -3480,6 +3508,7 @@ function drawSubhexDest(){
   card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q,subhexDest.R,rt.cells.at(-1).t)))}</b>
     ${facts}${window.GHKnowledge?.facts(subhexDest)||""}<div class="rc-facts"><span>${rt.miles} mi</span><span>${spanText(plan.arrival-plan.departure)}</span><span>${plan.eta}</span></div>
     <div>${rcEsc(way)}</div>
+    ${groundTiming(rt,plan,runs,unknown)}
     <label><input type="checkbox" data-follow-roads ${preferRoads?'checked':''}> Follow roads${unknown?'':' · '+roadMiles+' of '+rt.miles+' mi'}</label>`
     + (canLead && activePcId()? `<label><input type="checkbox" data-dmg-clock ${clockConfig().mode==='dmg'?'checked':''}> DMG terrain checks · otherwise OSRIC</label>`:'')
     + GHWild.preview(plan)
@@ -9025,7 +9054,7 @@ else document.write('<script src="gcc-sync.js?v=196400"><\/script>');
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-quests.js?v=197200"></script>
-<script src="gcc-travel-tools.js?v=192600"></script>
+<script src="gcc-travel-tools.js?v=197300"></script>
 <script src="adnd-sheet-runtime.js?v=196400"></script>
 <script src="adnd-windows.js?v=194100"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=194200">

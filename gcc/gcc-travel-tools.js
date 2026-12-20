@@ -66,13 +66,28 @@
       tabs.append(btn);
     }
     title.after(tabs);tabs.after(row);
+    if(!flying){
+      const info=holder.querySelector('[data-ground-time]'),local=card();
+      if(info){
+        const people=document.createElement('div');
+        people.style.color='#f3cb7a';
+        people.textContent=[local,...local.followers].filter(f=>Number.isFinite(f.move)&&!(Number.isFinite(f.hp)&&f.hp<=0))
+          .map(f=>f.name+' '+f.move+'″').join(' · ');
+        info.querySelector('summary').after(people);
+        if(group.move===0){
+          holder.querySelector('.rc-go').disabled=true;
+          info.hidden=true;
+          holder.querySelector('.rc-facts').textContent='Lighten the load or change mounts to travel.';
+        }
+      }
+    }
     if(flying){
       const plan=flightPlan(subhexDest,departure),rows=plan.rows;
       row.textContent=plan.error?'Unable to fly':'Party flight · '+plan.speed+'″ · '+Number((plan.speed/3).toFixed(2))+' mph';
       const summary=document.createElement('div');
       summary.style.cssText='display:grid;gap:7px;overflow-wrap:anywhere';
       const line=(s,tag='div')=>{const el=document.createElement(tag);el.textContent=s;summary.append(el)};
-      for(const r of rows)line(r.name+' · '+(r.fly?r.fly+'″':r.reason),'small');
+      for(const r of rows)line(r.name+' · '+(r.fly?r.fly+'″':r.reason)+(!plan.error&&r.fly===plan.speed?' · Sets pace':''),'small');
       if(!plan.error){
         const days=Math.floor(plan.arrival/1440)-Math.floor(departure/1440);
         line(plan.miles+' mi · '+spanText(plan.arrival-departure)+' · '+(days?'Day '+(days+1):'Today')+' '+GHTime.format(plan.arrival),'strong');
