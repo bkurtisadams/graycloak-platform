@@ -555,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=198000" data-host="scene"></script>
+<script src="adnd-session.js?v=198100" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -4139,7 +4139,7 @@ function retryReward(resume){
 function escaped(){
   if(SC==='road')sys('You escape the encounter.');else sys('You get away. The '+ESC(CB.group.name.toLowerCase())+' lose sight of you and go back to their lair.');
   CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
-  {const r=payOvercome();if(r.failed)return retryReward(escaped);if(r.xp)nar('You earn '+r.mine+' experience for the foes you overcame before breaking away.');}
+  {const r=payOvercome();if(r.failed)return retryReward(escaped);if(r.xp)nar('You earn '+awardLabel(r.mine,r.res)+' experience for the foes you overcame before breaking away.');}
   if(CB.allies.some(allyUp))nar('Your company gets clear with you.');
   nar('You break away and catch your breath.');endCombat();CombatPrompt.result('Escaped','You broke away from the fight.');
 }
@@ -4151,12 +4151,12 @@ function endCheck(){
   // XP for every foe overcome — slain, surrendered or driven off (PG 1.5.6), shared with your company (4/2/1)
   const r=payOvercome(),nd=CB.foes.filter(f=>f.dead).length,nf=CB.foes.filter(f=>f.fled).length,ns=CB.foes.filter(f=>f.surrendered).length;
   if(r.failed)return retryReward(endCheck);
-  card('<div><b class="hit">Victory</b> — '+[nd?nd+' slain':'',ns?ns+' surrendered':'',nf?nf+' driven off':''].filter(Boolean).join(', ')+'.</div><div class="d">Experience: <b>'+r.xp+'</b>'+(r.T?' · your four shares of '+r.T+': <b>'+r.mine+'</b>':'')+(r.res&&r.res.split&&r.res.split.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>'+(r.notes||[]).map(t=>'<div class="d hit">'+ESC(t)+'</div>').join(''));
+  card('<div><b class="hit">Victory</b> — '+[nd?nd+' slain':'',ns?ns+' surrendered':'',nf?nf+' driven off':''].filter(Boolean).join(', ')+'.</div><div class="d">Experience: <b>'+r.xp+'</b>'+(r.T?' · your four shares of '+r.T+': <b>'+r.mine+'</b>':'')+(r.res?.bonusAward?' · +'+r.res.bonusAward+' prime requisite = '+r.res.creditedAward+' XP':'')+(r.res?.components?.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>'+(r.notes||[]).map(t=>'<div class="d hit">'+ESC(t)+'</div>').join(''));
   {const n=gatherThrown();if(n){saveChar(CUR);saveRet();nar('The '+(n>1?n+' weapons':'weapon')+' thrown in the fight '+(n>1?'are':'is')+' gathered up.');}}
   if(CB.pcOut){pcDown('company');return true;}
-  nar('The fight is over. You earn '+r.mine+' experience.');
+  nar('The fight is over. You earn '+(r.res?.creditedAward??r.mine)+' experience.');
   ensureLoot();if(lootHere().some(c=>c.kind==='body'))nar('Click a fallen foe marked with gold to search it.');
-  endCombat();CombatPrompt.result('Victory',r.mine+' XP · '+nd+' slain · '+ns+' surrendered · '+nf+' fled');return true;
+  endCombat();CombatPrompt.result('Victory',(r.res?.creditedAward??r.mine)+' XP · '+nd+' slain · '+ns+' surrendered · '+nf+' fled');return true;
 }
 // Pay XP once for each foe overcome in this fight that hasn't been paid for yet.
 function payOvercome(){
@@ -4172,6 +4172,9 @@ function applyOvercome(){
   let xp=0;if(!CB)return{xp,mine:0,res:null};
   CB.foes.forEach(f=>{if(f.xpPaid||!(f.dead||f.surrendered||f.fled))return;f.xpPaid=true;if(!f.turnDestroyed)xp+=ADNDMonsters.xpFor(f.type,f.hpMax);});   // 1.6.5: no XP for undead destroyed by turning
   saveFoes();if(xp<=0)return{xp,mine:0,res:null};return Object.assign({xp},shareXP(xp));
+}
+function awardLabel(base,result){
+  return result?.bonusAward>0?base+' + '+result.bonusAward+' prime requisite = '+result.creditedAward:String(base);
 }
 function awardXP(n){      // new levels need training first (PG 1.5.6)
   if(n<=0)return null;const was=canTrain(),r=awardXPTo(CUR,n);saveChar(CUR);
@@ -4224,7 +4227,7 @@ function pcDown(by){
       renderLobby();
     },900);return;
   }
-  if(by!=='company'){const r=payOvercome();if(r.failed)return retryReward(()=>pcDown(by));if(r.xp)sys('Experience for the foes you overcame before falling: <b>'+r.mine+'</b>.');
+  if(by!=='company'){const r=payOvercome();if(r.failed)return retryReward(()=>pcDown(by));if(r.xp)sys('Experience for the foes you overcame before falling: <b>'+awardLabel(r.mine,r.res)+'</b>.');
     if(!CB||!CB.pcOut){card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');}
     else card('<div><b class="foe">Your company is beaten.</b></div>');}
   const carried=by==='company';endCombat();
@@ -4452,7 +4455,7 @@ function commitInfo(){
   if(you?wp.ranged:!!st.ranged)return {label:'Shoot '+f.name,sub:preview()};
 
   const mode=you?attackMode(f):henchMode(w,f),near=inMelee(f,w);
-  if(mode==='strike')return {label:'Strike '+f.name,sub:preview(),mode};
+  if(mode==='strike')return {label:'Strike '+f.name,sub:(declK(w)==='charge'&&!CB.mac2?'Already in reach · ':'')+preview(),mode};
   if(mode==='shift')return {label:'Step and strike '+f.name,sub:preview(),mode};
   if(mode==='charge'&&declK(w)==='close')return {label:'Close with '+f.name,sub:'no attack this round',mode:'close'};
   if(mode==='charge')return {label:'Charge '+f.name,sub:'+2 to hit, '+preview(2),mode};
@@ -6218,7 +6221,7 @@ function openWin(kind,focusQuest=null){
     winShell(sd.name+(lvn?' · '+lvn:''),sub,
       (buttons?'<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">'+buttons+'</div>':'')+
       '<canvas id="bigmap" width="'+MW+'" height="'+MH+'" style="display:block;margin:0 auto;width:'+MW+'px;max-width:100%;height:auto;cursor:pointer;border:1px solid var(--brd2);background:#070605"></canvas>',
-      SC==='hommlet'?'<div class="win-f"><button class="btn" id="map-quests">Quests</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>':pursFoot(),'',552);bindClose();
+      SC==='hommlet'?'<div class="win-f"><button class="btn" id="map-quests">Quests</button><select aria-label="Destination" id="town-dest" class="btn" style="min-width:0;flex:1;width:0"><option value="">Destination…</option></select><button class="btn" id="town-go" disabled>Walk</button><button class="btn" style="margin-left:auto" data-close>Close</button></div>':pursFoot(),'',552);bindClose();
     if($('map-quests'))$('map-quests').onclick=()=>openWin('quests');
     win.querySelectorAll('[data-walk-goal]').forEach(el=>el.onclick=()=>goToPlace(goals[+el.dataset.walkGoal].p));
     const bm=$('bigmap'),b=bm.getContext('2d');b.drawImage(mapImage(),0,0,MW,MH);
@@ -6237,10 +6240,30 @@ function openWin(kind,focusQuest=null){
     });
     S.stairs.forEach(t=>{const cx=t.x+t.w/2,cy=t.y+t.h/2;if(t.secret||!explored(cx,cy))return;const up=lvElev(t.levels.find(l=>l!==LV))>lvElev(LV);tag(up?'Stairs up ↑':'Stairs down ↓',cx*s,cy*s,'#e2b45c');});
     b.fillStyle='#e2b45c';b.beginPath();b.arc(tok.x*s,tok.y*s,6,0,Math.PI*2);b.fill();
-    bm.onclick=e=>{
+    const pick=$('town-dest');
+    function point(e){
       const r=bm.getBoundingClientRect(),px=(e.clientX-r.left-bm.clientLeft)*MW/bm.clientWidth,py=(e.clientY-r.top-bm.clientTop)*MH/bm.clientHeight;
-      const x=px/s,y=py/s,hit=hits.find(h=>Math.abs(h.X-px)<=h.wd/2&&Math.abs(h.y-py)<=10);
-      const p=hit?.p||seen.find(q=>Math.hypot(q.x-x,q.y-y)<3);
+      const x=px/s,y=py/s,hit=hits.slice().reverse().find(h=>Math.abs(h.X-px)<=h.wd/2&&Math.abs(h.y-py)<=10);
+      const room=pick&&!hit?bldgAt(x,y):null;
+      const p=hit?.p||(room!=null&&seen.find(t=>t.kind!=='exit'&&placeRoom(t)===room))||seen.find(t=>Math.hypot(t.x-x,t.y-y)<3);
+      return {p,x,y};
+    }
+    if(pick){
+      const base=document.createElement('canvas');base.width=MW;base.height=MH;base.getContext('2d').drawImage(bm,0,0);
+      const highlight=p=>{
+        b.drawImage(base,0,0);
+        const h=hits.find(t=>t.p===p);
+        if(h){b.strokeStyle='#ffda84';b.lineWidth=2;b.strokeRect(h.X-h.wd/2,h.y-10,h.wd,20);}
+      };
+      const chosen=()=>pick.value?seen[+pick.value]:null;
+      seen.forEach((p,i)=>pick.add(new Option(townLabel(p),String(i))));
+      pick.onchange=()=>{$('town-go').disabled=!chosen();highlight(chosen());};
+      $('town-go').onclick=()=>{if(chosen())goToPlace(chosen());};
+      bm.onmousemove=e=>{const {p}=point(e);highlight(p);bm.title=p?'Walk to '+townLabel(p):'Walk to ground';};
+      bm.onmouseleave=()=>highlight(chosen());
+    }
+    bm.onclick=e=>{
+      const {p,x,y}=point(e);
       if(p){goToPlace(p);return;}if(!explored(x,y)){toast('You have not been there yet.');return;}walkTo(x,y);};return;
   }
   if(kind==='journal'||kind==='quests'||kind==='journal-log'){const Q=window.ADNDQuests,qt=kind==='quests'||(JW_TAB==='quests'&&kind!=='journal-log');JW_TAB=qt&&Q?'quests':'log';
@@ -6359,9 +6382,12 @@ async function enterWorld(id){
   tok.x=cc(ci(tok.x));tok.y=cc(ci(tok.y));
   follow=true;lastBldg=bldgAt(tok.x,tok.y);placeParty();
   const saved=lj('gcc-feed-'+c._id);FEED.local=saved&&saved.local||[];FEED.log=saved&&saved.log||[];FEED.party=[];
-  // coming back to the game replaces the last welcome line rather than stacking another under it
-  while(FEED.local.length&&/class="nar">You (arrive in|return to) /.test(FEED.local[FEED.local.length-1]))FEED.local.pop();
-  const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
+  const welcome=()=>{
+    // Replace a previous welcome only when actually entering the scene.
+    while(FEED.local.length&&/class="nar">You (arrive in|return to) /.test(FEED.local[FEED.local.length-1]))FEED.local.pop();
+    const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
+  };
+  if(!pos)welcome();
   $('leave-btn').textContent=sc==='hommlet'?'Leave town by the road':sc==='dungeon'?'Climb out':sc==='abbey'?'Leave the abbey':'Leave the moathouse';
   resize();hud();renderFeed();
   if(!pos&&SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
@@ -6373,7 +6399,8 @@ async function enterWorld(id){
   // a fight left by closing or reloading the page is still on
   {const fk=lj(fightKey()),g=fk&&(!('camp' in Object(fk))||fk.camp===ADNDWhere.camp())&&fk.sc===sc&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
    if(g)setTimeout(()=>{if(!CB&&CUR===c&&curHp()>0){g._resume=true;startCombat(g);}},500);
-   else if(fk)try{localStorage.removeItem(fightKey());}catch(e){}}
+   else{if(fk)try{localStorage.removeItem(fightKey());}catch(e){}
+     if(pos)welcome();}}
 }
 
 // ═══ SPELLS (OSRIC 3.0 PG ch. 5 spell lists, ch. 6 casting in combat) ═══
@@ -7272,6 +7299,8 @@ function trkInfo(w){
   else if(gone)sub=ESC(gone.I.name)+' lost · struck'+by(gone);
   else if(dc&&dc.k==='cast')sub=dc.lost?ESC(dc.I.name)+' lost · struck'+by(dc):dc.begun?sub+' · cast '+ESC(dc.I.name):'Declared: '+ESC(dc.I.name)+tn(dc.tgt);
   else if(dc&&dc.k==='parry')sub+=' · parrying';else if(dc&&dc.k==='set')sub+=' · weapon set against a charge';
+  else if(dc?.k==='charge'&&actorNow()===w&&!CB.mac2&&CB.target&&fighting(CB.target)&&commitInfo()?.mode==='strike')
+    sub+=' · Already in reach. Strike instead of charging.';
   else if(dc&&DWORD[dc.k]){const stuck=CB.phase!=='declare'&&actorNow()===w?declStuck(w):'';sub+=' · '+ESC(declText(w,dc))+(DK_ATK.has(dc.k)&&!(dc.tgt&&dc.tgt.gid!=null&&fighting(dc.tgt))&&tgOf(w)?' → '+ESC(tgOf(w).name):'')+(stuck?' · no longer possible':'');}
   if(CB.phase!=='declare'&&!CB.inSurprise&&CB.init&&+CB.init.side>0){if(you&&CB.init.mac)sub+=' · segments '+segList(CB.init.segs||[1,10]);else if(segOfW(w)!==CB.init.side)sub+=' · acts on segment '+segOfW(w);}
   if(dc&&dc.alt&&!dc.altDone)sub+=' · '+ESC(altText(dc.alt));else if(dc&&dc.via)sub+=' · by contingency';
@@ -7931,7 +7960,7 @@ try{checkJoined();}catch(e){}
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
 <script src="adnd-create.js?v=195501"></script>
-<script src="adnd-quests.js?v=197200"></script>
+<script src="adnd-quests.js?v=198100"></script>
 <script src="adnd-charwin.js?v=195800"></script>
 <script src="adnd-items.js?v=196200"></script>
 <script src="adnd-traps.js?v=196200"></script>

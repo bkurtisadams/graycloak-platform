@@ -142,7 +142,7 @@
     if (R.heal) { const m = /^(\d+)d(\d+)$/.exec(R.heal), mx = +c.hpMax || 0, was = +(c.hpCurrent != null ? c.hpCurrent : mx); let h = 0; if (m) for (let i = 0; i < +m[1]; i++) h += 1 + Math.floor(Math.random() * +m[2]); c.hpCurrent = Math.min(mx, was + h); if (c.hpCurrent > was) got.push((c.hpCurrent - was) + ' hit points healed'); }
     delete lg(c).active[id]; lg(c).done[id] = day(); helperLeaves(id);
     saveChar(c);
-    if (R.xp) { awardXP(R.xp); got.push(R.xp + ' experience'); }
+    if (R.xp) { const result=awardXP(R.xp); got.push(awardLabel(R.xp,result) + ' experience'); }
     const t = 'Quest done: ' + q.title + '. ' + got.join(', ') + '.'; nar(q.thanks || 'Done.'); logl(ESC(t)); hud(); if (typeof draw === 'function') draw();
     return true;
   }
