@@ -463,7 +463,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=196200" data-host="scene"></script>
+<script src="adnd-session.js?v=196300" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -473,6 +473,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-encounters.js?v=1894"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="adnd-combat-save.js?v=196100"></script>
+<script src="adnd-dungeon-rest.js?v=196300"></script>
 <script src="adnd-road.js?v=196200"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
@@ -2612,7 +2613,7 @@ const engagedFoes=()=>CB?CB.foes.filter(f=>fighting(f)&&inMelee(f,ME0)):[];
 // ── starting a fight: surprise, then encounter distance (1.6.1, 1.6.1.1) ──
 const fightKey=()=>'gcc-fight-'+(CUR&&CUR._id);
 const questFight=(a,foes,g)=>!a.quest||!window.ADNDQuests||!ADNDQuests.helperFights||ADNDQuests.helperFights(a,foes,g);
-function startCombat(g,pick,forced=false){
+function startCombat(g,pick,forced=false,lookout=false){
   if(!CB&&!forced&&!(g?._resume)&&recovering()){recoveringWin();return;}
   if(CB)return;const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
@@ -2632,14 +2633,14 @@ function startCombat(g,pick,forced=false){
   else if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
-  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp:0,lightfoot=lightfootSurprise(),foeBase=rf<=(lightfoot?4:2)?rf:0,pcS=pcBase?Math.max(0,pcBase-dx):0;   // a Dexterity penalty only lengthens surprise the side already has (GM ruling)
+  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp-Number(lookout):0,lightfoot=lightfootSurprise(),foeBase=rf<=(lightfoot?4:2)?rf:0,pcS=pcBase?Math.max(0,pcBase-dx):0;   // a Dexterity penalty only lengthens surprise the side already has (GM ruling)
   if(warned&&rp<=sf)sys(famIs('brownie')?'Your brownie keeps you from being surprised.':'Your '+CUR.familiar.kind+' heard them coming: you are not surprised.');
   if(lightfoot)sys('Lightfooted · surprise on 1–4.');
   CB.sur={pc:pcS,foe:foeBase,base:pcBase};
   sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
     (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':dx<0?', '+(-dx)+' more for your Dexterity':'')+'. ':'')+
     (foeBase?'They are surprised for '+foeBase+' segment'+(foeBase>1?'s':'')+'. ':'')+(!pcS&&!foeBase?'Neither side is surprised.':''));
-  if(g.placed)sys('Encounter distance set by the GM.');
+  if(g.placed)sys('Encounter distance · '+Math.round(dist(foes[0],ME())*ftSq())+' ft.');
   else placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
   }
   CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;if(!resume)saveFoes();
@@ -3910,10 +3911,13 @@ function takeRest(mode,room){
     if(!affordable(1))break;
     minutes=night?nightMinutes():1440;
     if(SC==='road'&&window.ADNDRoad?.campCheck(minutes))return null;
+    const slept=!inn&&DungeonRest.here()?DungeonRest.camp(minutes):()=>true;
+    if(!slept)return null;
     if(free()){CUR.innNights--;credit++;}
     else if(inn){setPurse(CUR,ADNDPurse.deductGP(purse(CUR),price()).purse);paid+=Math.round(price()*10);}
-    if(night){addMinutes(CUR,minutes);if(minutes>=REST_MIN)restSpells();}
+    if(night){addMinutes(CUR,minutes);if(minutes>=REST_MIN)restSpells(slept);}
     else gain+=restDays(1);
+    if(CB)return null;
     days++;
   }
   if(!days)return null;
@@ -5794,7 +5798,7 @@ function openWin(kind){
     const rows='<div class="kv"><span>Hit points</span><b>'+hp+' / '+mx+'</b><span>Days of rest so far</span><b>'+st+'</b>'+
       (rec?'<span>Recovering until</span><b>'+ESC(dateText(fromAbs(c.recoverUntil))+' · '+GHTime.format(fromAbs(c.recoverUntil).min))+'</b>':'')+'</div>';
     winShell('Rest',pl&&pl.kind==='inn'?(+c.innNights>0?'A bed at the inn · '+c.innNights+' free night'+(+c.innNights===1?'':'s')+' in a private room, then 1 sp a night':'A bed at the inn · 1 sp a night (dormitory)'):'Resting where you are · free',
-      rows+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Sleep for at least 4 hours to refresh spells. Rememorization takes 15 minutes per spell level.<br>Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
+      rows+DungeonRest.panel()+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Sleep for at least 4 hours to refresh spells. Rememorization takes 15 minutes per spell level.<br>Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
       (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit ('+recoverDays()+' d)</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
@@ -6005,9 +6009,34 @@ function knownSpells(c,cls,lv){
 // waits for the slowest caster); spells added in the Spells window are charged when Done is pressed.
 const MEM_MIN=15,REST_MIN=240;
 function memSnap(c){const o={};memList(c).forEach(e=>{const k=spellCls(c,e)+'|'+e.level+'|'+nkey(e.name);o[k]=(o[k]||0)+(+e.qty||0);});return o;}
-function spellsRested(c){if(!c)return 0;let m=0;(c.spells||[]).forEach(e=>{const n=Math.min(+e.cast||0,+e.qty||0);if(n>0&&e.memorized)m+=n*(+e.level||1)*MEM_MIN;e.cast=0;});c.canPrepare=true;c._memBase=memSnap(c);return m;}
-function restSpells(){let mx=spellsRested(CUR);if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;party().forEach(m=>{if(m.kind==='henchman'&&!m.dead&&aHp(m)>0&&(!m.fallen||m.carried||fallenHere().includes(m)))mx=Math.max(mx,spellsRested(m.ch));});
-  if(mx){addMinutes(CUR,mx);logl('Memorising again the spells cast since the last rest: '+mx+' minutes (15 a spell level).');}saveChar(CUR);saveRet();}
+function studyMinutes(c){
+  return (c.spells||[]).reduce((total,e)=>{
+    const n=Math.min(+e.cast||0,+e.qty||0);
+    return total+(n>0&&e.memorized?n*(+e.level||1)*MEM_MIN:0);
+  },0);
+}
+function spellsRested(c){
+  if(!c)return 0;
+  const minutes=studyMinutes(c);
+  for(const e of c.spells||[])e.cast=0;
+  c.canPrepare=true;c._memBase=memSnap(c);
+  return minutes;
+}
+function restSpells(slept=()=>true){
+  const casters=[CUR];
+  for(const m of party()){
+    if(m.kind==='henchman'&&!m.dead&&aHp(m)>0&&(!m.fallen||m.carried||fallenHere().includes(m)))casters.push(m.ch);
+  }
+  const ready=casters.filter(c=>c&&slept(c));
+  if(ready.length<casters.length)logl('Too little sleep to refresh spells for '+casters.filter(c=>c&&!slept(c)).map(c=>ESC(c.characterName)).join(', ')+'.');
+  if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;
+  // Preview study time without spending or restoring any spell before an interruption.
+  const mx=Math.max(0,...ready.map(studyMinutes));
+  if(mx&&DungeonRest.here()&&DungeonRest.check(mx,[]))return;
+  ready.forEach(spellsRested);
+  if(mx){addMinutes(CUR,mx);logl('Memorising again the spells cast since the last rest: '+mx+' minutes (15 a spell level).');}
+  saveChar(CUR);saveRet();
+}
 function endPrepare(){if(CUR)CUR.canPrepare=false;party().forEach(m=>{if(m.kind==='henchman')m.ch.canPrepare=false;});}
 // The first spellbook, OSRIC 3.0 1.3.5.2 / 1.3.6.2: a magic-user has four first-level spells — two rolled on the table of
 // thirty, two chosen, and Read Magic must be one of them; an illusionist has three — two rolled on the table of twelve,
@@ -7389,7 +7418,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-creatures.js?v=192800"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=193500"></script>
-<script src="adnd-monster-book.js?v=191400"></script>
+<script src="adnd-monster-book.js?v=196300"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>

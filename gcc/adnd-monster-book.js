@@ -139,5 +139,5 @@ window.GCCMonsterBook=(()=>{
     });
     draw();return gid;
   }
-  return {mount,restore,playable,hd};
+  return {mount,restore,playable,hd,placeGroup};
 })();
