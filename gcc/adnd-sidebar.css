@@ -210,3 +210,16 @@ body.scene-play #map-clock{font-size:13px;color:#efdbb4;white-space:nowrap}
 body.scene-play.phud #gcc-bar.game-open{top:52px}
 #world .scene-strip #party-options button[data-open]{width:100%}
 #world .side #party-summary{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Compact attack summaries in both the docked and detached feed. */
+.gcc-pane .feed-list .msg.attack-roll{padding:0;margin:3px 0;background:#2a2117;border-left:2px solid #ad8748}
+.gcc-pane .feed-list .attack-roll details{font:13px/1.35 system-ui;color:#decdb3}
+.gcc-pane .feed-list .attack-roll summary{display:flex;align-items:center;gap:5px;padding:6px 8px;color:#efe1ca;list-style:none}
+.gcc-pane .feed-list .attack-roll summary::-webkit-details-marker{display:none}
+.gcc-pane .feed-list .attack-roll summary::after{content:"▸";margin-left:auto;color:#e6bf79}
+.gcc-pane .feed-list .attack-roll details[open] summary::after{content:"▾"}
+.gcc-pane .feed-list .attack-roll summary:is(:hover,:focus-visible){background:#403221}
+.gcc-pane .feed-list .attack-roll details[open]{padding-bottom:5px}
+.gcc-pane .feed-list .attack-roll details[open] summary{border-bottom:1px solid #604927;margin-bottom:4px}
+.gcc-pane .feed-list .attack-roll details>:is(.sys,.d,time){display:block;margin:2px 8px;color:#d6c4a9}
+.gcc-pane .feed-list .attack-roll details time{font-size:11px;color:#b8a88d;text-align:right}

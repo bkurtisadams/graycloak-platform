@@ -25,11 +25,12 @@ async def run(p):
    text=await panel.locator('.feed-list').inner_text()
    for v in yes:assert v in text,text
    for v in no+['Walked 37']:assert v not in text,text
-  await check('rolls',['Val','HIT','Damage 1d6','Roll details'],['secret door','Meet at'])
+  await check('rolls',['Val','HIT','5 damage','Bandit strikes Val: miss'],['secret door','Meet at','Damage 1d6','Roll details'])
   await panel.locator('summary').first.click()
+  assert 'Damage 1d6' in await panel.locator('.feed-list').inner_text()
   await check('activity',['secret door'],['Meet at','d20'])
   await check('talk',['Meet at the inn <map>'],['secret door','d20'])
-  await check('all',['Meet at the inn','secret door','d20'],[])
+  await check('all',['Meet at the inn','secret door','HIT'],[])
   await page.evaluate("""()=>{PTY.pid='demo';PTY.log=[{kind:'chat',ts:Date.now(),name:'Kris',text:'Meet at the gate'},{kind:'note',ts:Date.now()+1,text:'Kris joined the party.'}];ptyFeed()}""")
   await check('talk',['Kris:','Meet at the gate','Meet at the inn'],['joined the party'])
   await check('activity',['Kris joined the party.'],['Meet at the gate'])

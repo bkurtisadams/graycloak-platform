@@ -7,7 +7,7 @@ window.GCCChat=(()=>{
   const text=h=>h.replace(/<[^>]*>/g,'').trim();
   function kind(channel,html){
     if(channel==='local')return /class="nar"/.test(html)?'activity':'talk';
-    return /\b\d*d(?:4|6|8|10|12|20|100)\b|\b(?:initiative|surprise|morale|saving throw|attack roll)\b/i.test(text(html))?'rolls':'activity';
+    return /\b\d*d(?:4|6|8|10|12|20|100)\b|\b(?:initiative|surprise|morale|saving throw|attack roll)\b/i.test(html.replace(/<[^>]*>/g,' '))?'rolls':'activity';
   }
   function mark(html,category){
     lastTime=Math.max(Date.now(),lastTime+1);
@@ -29,7 +29,7 @@ window.GCCChat=(()=>{
         if(typeof html!=='string')continue;
         const m=html.match(stamp),body=html.replace(stamp,'');
         if(channel==='log'&&/^Walked [\d,.]+ ft \([\d.]+ min\)\.$/.test(text(body)))continue;
-        const type=m?.[2]||kind(channel,body);
+        const type=channel==='log'&&body.includes('class="d">d20 ')?'rolls':m?.[2]||kind(channel,body);
         out.push({channel,type,body,at:Number(m?.[1]||0),source:channel==='local'&&type==='talk'?(/^You:?\s/.test(text(body))?'Local':'Nearby'):''});
       }
     }
@@ -50,6 +50,50 @@ window.GCCChat=(()=>{
       }
       return !i||r.body!==out[i-1].body;
     });
+  }
+  // Reuse the original, already escaped nodes. A saved attack may predate roll stamps.
+  function compactAttack(node){
+    if(node.classList.contains('feed-talk'))return false;
+    const card=node.querySelector(':scope > .card');
+    const dice=card?.querySelector(':scope > .d');
+    const result=dice?.querySelector('b.hit,b.miss');
+    const inline=node.querySelector('span.sys');
+    const fold=document.createElement('details'),summary=document.createElement('summary');
+    const lead=document.createElement('span');
+    lead.className='attack-lead';
+    if(result&&/^d20\b/i.test(dice.textContent)&&card.firstElementChild!==dice){
+      const damage=dice.nextElementSibling;
+      const outcome=document.createElement('b');
+      outcome.className=result.className;
+      outcome.textContent=result.textContent;
+      if(damage){
+        // A modified damage line ends in the total. Unmodified lines have just the base die.
+        const line=damage.textContent.split(' · ')[0];
+        const amount=line.match(/=\s*(\d+)\s*$/)?.[1]||damage.querySelector('b')?.textContent;
+        if(!amount)return false;
+        const condition=damage.textContent.split(' · ').slice(1).join(' · ');
+        outcome.textContent+=' · '+amount+' damage'+(condition?' · '+(/ is slain$/.test(condition)?'slain':condition):'');
+      }
+      lead.append(...card.firstElementChild.childNodes);
+      lead.append(' · ',outcome);
+      card.firstElementChild.remove();
+      fold.append(...card.childNodes);
+      card.replaceWith(fold);
+    }else if(inline&&/^d20\b/i.test(inline.textContent.trim())&&inline.previousSibling&&
+             inline.parentElement.parentElement===node&&!inline.nextSibling){
+      const line=inline.parentElement;
+      fold.append(inline);
+      lead.append(...line.childNodes);
+      line.replaceWith(fold);
+    }else return false;
+    summary.title='Roll details';
+    summary.append(lead);
+    fold.prepend(summary);
+    const time=node.querySelector(':scope > header time');
+    if(time)fold.append(time);
+    node.querySelector(':scope > header')?.remove();
+    node.classList.add('attack-roll');
+    return true;
   }
   function mount({pane,list,filters,form,active,read,party,local,escape,prefs,remember,notice}){
     const labels={all:'All',talk:'Conversation',rolls:'Rolls',activity:'Activity'};
@@ -165,6 +209,7 @@ window.GCCChat=(()=>{
         const existing=keep.get(h)?.shift();if(existing)return existing;
         const t=document.createElement('template');t.innerHTML=h;
         const node=t.content.firstElementChild;node.feedHTML=h;
+        if(compactAttack(node))return node;
         for(const detail of node.querySelectorAll('span.sys')){
           if(!/\b\d*d\d+\b/i.test(detail.textContent)||!detail.previousSibling)continue;
           const fold=document.createElement('details');
