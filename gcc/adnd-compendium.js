@@ -29,13 +29,32 @@ window.GCCCompendium=(()=>{
       ]},['Giant Slayer']);
     weapon('hand_axe','Axe of Hurling','+2 hand axe · Throws up to 60 ft. Recover after combat.',
       {bonus:2,throwRange:60});
+    // Campaign variants use the same family checks as the GM ability editor.
+    for(const [target,title,id] of [
+      ['dragon','Dragonbane','long_sword'],['undead','Gravebane','heavy_mace'],
+      ['demon','Demonbane','broad_sword'],['devil','Hellbane','long_sword'],
+      ['elemental','Elemental Bane','heavy_warhammer'],['golem','Golembane','heavy_warhammer'],
+      ['lycanthrope','Moonbane','long_sword'],['goblinoid','Goblinbane','short_sword'],
+      ['orc','Orcbane','battle_axe']
+    ]){
+      const base=E.WEAPONS[id],family=window.ADNDItemRules?.families[target];
+      if(!base||!family)continue;
+      weapon(id,title+' '+base.name,'Campaign variant · +1 normally, +3 against '+family.toLowerCase()+'.',
+        {bonus:1,abilities:[{version:1,name:title,target,bonus:3,race:'',cls:''}]},[family,target]);
+    }
+    for(let ac=2;ac<=8;ac++)rows.push({
+      name:'Bracers of Defense (AC '+ac+')',aliases:['Bracers of Armor','Bracers of Defence'],
+      description:'Base AC '+ac+' without armour or shield. Worn on the wrists.',
+      effects:{version:1,kind:'bracers',ac:10-ac,save:0},
+      cat:'magical',group:'Magic items',magic:true,weight:1
+    });
     return rows;
   }
   function make(d){
     const qty=d.qty||1;
     const row={name:d.name,qty,weight:d.perWeight??Math.round(d.weight*1000/qty)/100,location:'',notes:d.cat,ref:d.id||null};
     if(d.magic)row.magic=true;
-    if(d.combat)row.description=d.description;
+    if(d.magic&&d.description)row.description=d.description;
     if(d.cap){row.cap=d.cap;row.fixW=d.weight}
     if(/lantern/i.test(d.name))row.st={fuel:0};
     if(window.ADNDItemRules){
@@ -238,11 +257,11 @@ window.GCCCompendium=(()=>{
       switcher.textContent=library?'Catalogue':'My items';
       reload.hidden=folder.hidden=!library;
       filter.hidden=bonus.hidden=library;
-      bonus.disabled=!['','Weapons','Missile weapons','Armour'].includes(filter.value);
+      bonus.disabled=!['','Weapons','Missile weapons','Armour','Shields'].includes(filter.value);
       if(library)return custom(words);
       const matches=all.filter(d=>{
         if(filter.value&&d.group!==filter.value)return false;
-        if(bonus.value&&(d.combat||!['weapon','ranged','armor'].includes(d.cat)))return false;
+        if(bonus.value&&(d.combat||!['weapon','ranged','armor','shield'].includes(d.cat)))return false;
         const hay=norm([d.name,bonus.value?"+"+bonus.value:"",d.osric,d.id,d.group,...(d.aliases||[])].join(' '));
         return words.every(w=>hay.includes(w));
       }).sort((a,b)=>a.name.localeCompare(b.name));
@@ -254,7 +273,7 @@ window.GCCCompendium=(()=>{
         const row=document.createElement('div'),qty=d.qty||1;
         row.className='book-row';
         const info=[d.magic?'Magic':E.priceText(d.cost),d.weight+' lb',d.ac!=null?'AC '+d.ac:'',d.acBonus?'AC −'+d.acBonus:'',d.damage?d.damage.slice(0,2).join('d'):'',d.cap?d.cap+' lb capacity':d.holds].filter(Boolean);
-        row.innerHTML='<div><b>'+esc(d.name)+(qty>1?' × '+qty:'')+'</b><small>'+esc(d.combat?d.description:info.join(' · '))+'</small></div>';
+        row.innerHTML='<div><b>'+esc(d.name)+(qty>1?' × '+qty:'')+'</b><small>'+esc(d.magic&&d.description?d.description:info.join(' · '))+'</small></div>';
         if(gm){
           row.draggable=true;
           const button=document.createElement('button');
@@ -271,7 +290,7 @@ window.GCCCompendium=(()=>{
     }
     input.oninput=bonus.onchange=()=>{if(ready)notice='';show()};
     filter.onchange=()=>{
-      bonus.disabled=!['','Weapons','Missile weapons','Armour'].includes(filter.value);
+      bonus.disabled=!['','Weapons','Missile weapons','Armour','Shields'].includes(filter.value);
       if(bonus.disabled)bonus.value='';
       show();
     };
