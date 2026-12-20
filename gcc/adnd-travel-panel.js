@@ -239,7 +239,7 @@
     }
     for(const a of index?.data.actors||[])if(a.source==='independent'){
       const m=index.get(a.id).record;
-      row(index,'',m.name,(m.template?.kind||ADNDBestiary.get(m.bookId)?.name||'Creature')+' · '+m.hp+'/'+m.hpMax+' HP · '+(m.placement?(m.placement.dead?'Dead':m.placement.fled?'Fled':m.placement.surrendered?'Surrendered':'Hostile')+' · '+m.placement.scene:!map&&GCCMonsterBook.playable(m.template||ADNDBestiary.get(m.bookId))&&m.hp>0?'Drag to scene as foe':'Independent'),m.id);
+      row(index,'',m.name,(m.template?.kind||ADNDBestiary.get(m.bookId)?.name||'Creature')+' · '+m.hp+'/'+m.hpMax+' HP · '+(m.placement?(m.placement.dead?'Dead':m.placement.fled?'Fled':m.placement.surrendered?'Surrendered':GCCContacts.label(m))+' · '+m.placement.scene:!map&&GCCMonsterBook.playable(m.template||ADNDBestiary.get(m.bookId))&&m.hp>0?'Drag to scene · '+GCCContacts.label(m):'Independent'),m.id);
     }
     const others=map?window.GHPartyHUD?.companions?.()||[]:ADNDMembership.travellers(PTY.party).filter(id=>String(id)!==active()).map(id=>({...PTY.cards[id],id,lead:id===ptyLeader()}));
     let rows='',shared='';

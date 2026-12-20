@@ -51,24 +51,28 @@ window.GCCCreatures=(()=>{
         '<label>Notes<textarea class="gr-in" style="width:100%" rows="3" maxlength="2000" name="notes"></textarea></label>'+
         '<small data-hint></small><div role="alert" style="color:#ffac90"></div><div><button class="btn" type="submit"></button></div></form>';
       const form=w.querySelector('form'),fields=form.elements;
+      const interaction=GCCContacts.editor(form,original||b,form.querySelector('[data-hint]'));
       w.querySelector('.win-x').onclick=dismiss;
       fields.label.value=original?.name||creation?.name||b.name;
       fields.hp.value=original?.hp??hp;fields.max.value=hp;fields.notes.value=original?.notes||'';
       function heading(){
         w.querySelector('.win-h b').textContent=original?.name||'New creature';
         form.querySelector('button').textContent=original?'Save changes':'Create actor';
-        form.querySelector('[data-hint]').textContent=(GCCMonsterBook.playable(b)?'Drag the saved actor from Actors onto an open scene square to place a hostile foe. ':'Reference only. ')+(types[bookId]?
+        form.querySelector('[data-hint]').textContent=(GCCMonsterBook.playable(b)?'Drag the saved actor from Actors onto an open scene square to place this actor. ':'Reference only. ')+(types[bookId]?
           'To assign this creature, open the owner’s Mounts tab and choose Assign mount.':'No mount profile.');
       }
       heading();
       if(original?.placement){
         const p=original.placement;
-        form.querySelector('[data-hint]').textContent='Placed · '+p.scene+' · '+(p.level??'ground')+' · '+(p.dead?'Dead':p.fled?'Fled':p.surrendered?'Surrendered':'Hostile')+'. Remove from this scene before editing or assigning.';
-        for(const field of form.querySelectorAll('input,textarea,button'))field.disabled=true;
+        form.querySelector('[data-hint]').textContent='Placed · '+p.scene+' · '+(p.level??'ground')+' · '+(p.dead?'Dead':p.fled?'Fled':p.surrendered?'Surrendered':GCCContacts.label(original))+'. Remove from this scene before editing or assigning.';
+        for(const field of form.querySelectorAll('input,textarea,button'))if(!field.closest('details'))field.disabled=true;
+        const update=document.createElement('button');update.type='button';update.className='buy';
+        update.textContent='Save interaction';update.dataset.interaction='';
+        update.onclick=()=>{try{GCCCreatureScenes.change(original,interaction())}catch(e){form.querySelector('[role=alert]').textContent=e.message}};
         const remove=document.createElement('button');remove.type='button';remove.className='btn';
         remove.textContent='Remove from scene';
         remove.onclick=()=>{try{GCCCreatureScenes.remove(original)}catch(e){form.querySelector('[role=alert]').textContent=e.message}};
-        form.querySelector('button').replaceWith(remove);
+        form.querySelector('button').replaceWith(update,remove);
       }
       form.onsubmit=e=>{
         if(original?.placement){e.preventDefault();return}
@@ -80,7 +84,7 @@ window.GCCCreatures=(()=>{
           if(JSON.stringify(rows[i])!==JSON.stringify(original))throw Error('Creature changed. Reopen its sheet.');
           const name=fields.label.value.trim(),now=fields.hp.valueAsNumber,max=fields.max.valueAsNumber;
           if(!name||!Number.isSafeInteger(now)||!Number.isSafeInteger(max)||max<1||now>max)throw Error('Check name and hit points.');
-          const record={...original,id,bookId,dice,name,hp:now,hpMax:max,notes:fields.notes.value.trim()};
+          const record={...original,id,bookId,dice,name,contact:interaction(),hp:now,hpMax:max,notes:fields.notes.value.trim()};
           if(template)record.template=JSON.parse(JSON.stringify(template));
           if(types[bookId])record.type=types[bookId];
           if(i<0)rows.push(record);else rows[i]=record;
@@ -93,5 +97,5 @@ window.GCCCreatures=(()=>{
       return {};
     });
   }
-  return {init:x=>host=x,key,write,list,show,close,allowed:()=>host?.canGive()};
+  return {init:x=>host=x,key,write,list,show,close,initialHP,allowed:()=>host?.canGive()};
 })();

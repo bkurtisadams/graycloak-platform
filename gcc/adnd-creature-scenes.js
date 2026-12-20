@@ -4,7 +4,10 @@ window.GCCCreatureScenes=(()=>{
   const here=p=>p&&current()&&p.pc===String(CUR._id)&&p.scene===SC&&p.level===(LV??null);
   const groupId=m=>'individual-'+m.id;
   const state=f=>({hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:!!f.dead,fled:!!f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid});
-  let last='';
+  let last='',visitors=[],location='';
+  const sceneKey=()=>current()?JSON.stringify([CUR._id,SC,LV]):'';
+  const contacts=()=>visitors.length&&location===sceneKey()?visitors:[];
+
   function records(){
     // Turning off GM tools hides the director controls, not existing encounters.
     try{return JSON.parse(localStorage.getItem(GCCCreatures.key())||'[]')}catch(e){console.warn('Creature records unavailable',e);return []}
@@ -31,7 +34,16 @@ window.GCCCreatureScenes=(()=>{
     if(!force&&stamp===last)return;
     ENC.groups=ENC.groups.filter(g=>!g.actorId);
     FOES=FOES.filter(f=>!f.actorId);
-    placed.forEach(install);last=stamp;
+    const old=contacts();location=sceneKey();visitors=[];
+    for(const m of placed){
+      if(!GCCContacts.peaceful(m)){install(m);continue}
+      const p=m.placement;
+      if(m.hp<=0||p.dead||p.fled||p.surrendered)continue;
+      const next=GCCContacts.place(m);
+      visitors.push(old.find(v=>v.contactId===m.id&&JSON.stringify(v)===JSON.stringify(next))||next);
+    }
+    last=stamp;
+    const active=GCCContacts.active();if(active&&!visitors.includes(active))closeWin();
     if(!force)draw();
   }
   function save(){
@@ -57,16 +69,26 @@ window.GCCCreatureScenes=(()=>{
       last='';
     }catch(e){toast('Creature save failed. '+e.message)}
   }
-  function place(id,i,j){
+  function change(m,contact){
+    if(!current()||CB||!GCCCreatures.allowed()||!here(m.placement))throw Error('Open the original scene outside combat as GM.');
+    const p=m.placement;
+    if(p.dead||p.fled||p.surrendered||m.hp<=0)throw Error('This encounter has ended.');
+    const rows=records(),row=rows.find(x=>x.id===m.id);
+    if(JSON.stringify(row)!==JSON.stringify(m))throw Error('Actor changed. Reopen the sheet.');
+    row.contact=contact;
+    GCCCreatures.write(rows);refresh();GCCCreatures.close(m.id);
+  }
+  function place(id,i,j,draft=null){
     if(!current()||CB||!GCCCreatures.allowed())throw Error('Choose a scene outside combat.');
-    const rows=records(),m=rows.find(x=>x.id===id);
+    const rows=records();if(draft)rows.push(draft);
+    const m=rows.find(x=>x.id===id);
     if(!m||m.placement||m.hp<=0||!GCCMonsterBook.playable(m.template||ADNDBestiary.get(m.bookId)))throw Error('Choose a living, unplaced combat creature.');
     const free=i>=0&&j>=0&&i<NC&&j<NR&&cc(i)<S.cols&&cc(j)<S.rows&&standable(i,j)&&
-      ![tok,...party().filter(okPos),...FOES.filter(alive)].some(a=>ci(a.x)===i&&ci(a.y)===j);
+      ![tok,...party().filter(okPos),...FOES.filter(alive),...contacts()].some(a=>ci(a.x)===i&&ci(a.y)===j);
     if(!free)throw Error('Choose an open, unoccupied square.');
     m.placement={pc:String(CUR._id),scene:SC,level:LV??null,x:cc(i),y:cc(j),dead:false,fled:false,surrendered:false,xpPaid:!!m.xpPaid};
     GCCCreatures.write(rows);GCCCreatures.close(id);refresh();
-    toast(m.name+' placed as a hostile creature.');
+    toast(m.name+' placed · '+GCCContacts.label(m));
   }
   function remove(m){
     if(!here(m.placement)||CB||!GCCCreatures.allowed())throw Error('Open the original scene with the same character outside combat.');
@@ -84,7 +106,7 @@ window.GCCCreatureScenes=(()=>{
     const m=pc?tok:party().find(x=>String(x.id)===actor.member);
     if(!m||!okPos(m)||(pc?curHp()<=0:m.fallen||m.carried||aHp(m)<=0))throw Error('Choose a living actor present on this level.');
     if(i<0||j<0||i>=NC||j>=NR||cc(i)>=S.cols||cc(j)>=S.rows||!standable(i,j)||
-       [tok,...party().filter(okPos),...FOES.filter(alive)].some(x=>x!==m&&ci(x.x)===i&&ci(x.y)===j))
+       [tok,...party().filter(okPos),...FOES.filter(alive),...contacts()].some(x=>x!==m&&ci(x.x)===i&&ci(x.y)===j))
       throw Error('Choose an open, unoccupied square.');
     if(pc)return gmTeleportTo(cc(i),cc(j));
     if(path.length)throw Error('Wait for the party to stop walking.');
@@ -106,5 +128,5 @@ window.GCCCreatureScenes=(()=>{
     },true);
     window.addEventListener('pagehide',()=>{if(current())save()});
   }
-  return {refresh,save,place,remove,bind,here};
+  return {refresh,save,place,remove,bind,here,contacts,change};
 })();

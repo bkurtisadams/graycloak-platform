@@ -46,6 +46,7 @@ window.GCCMonsterBook=(()=>{
       </form><div class="win-f"><small role="alert" style="color:#ffb09c;flex:1"></small><button class="btn" data-cancel>Cancel</button><button class="buy" form="be-form">Save template</button></div>`;
       const form=w.querySelector('form'),field=k=>form.elements.namedItem(k),error=w.querySelector('[role=alert]');
       w.querySelector('.win-x').onclick=w.querySelector('[data-cancel]').onclick=close;
+      const interaction=GCCContacts.editor(form,b,form.querySelector('strong'));
       for(const f of folders)w.querySelector('datalist').append(new Option(f,f));
       field('label').value=b.name;field('folder').value=source.folder;field('kind').value=b.kind||'Monster';
       field('abilities').value=b.abilities||'';
@@ -104,7 +105,7 @@ window.GCCMonsterBook=(()=>{
           if(!list.length)throw Error('Add at least one attack.');
           if(!num('hd')&&!text('hp'))throw Error('Zero HD needs an HP value.');
           const adj=num('adj')||0;
-          const block={version:1,name:safe(text('label')),kind:text('kind'),ac:num('ac'),size:text('size'),
+          const block={version:1,contact:interaction(),name:safe(text('label')),kind:text('kind'),ac:num('ac'),size:text('size'),
             hd:{hitDice:num('hd'),modifier:adj<0?'minus':adj?'plus':null,bonus:Math.abs(adj)},
             hp:text('hp')?dice(text('hp')):null,move:num('move'),fly:num('fly'),swim:num('swim'),
             xp:num('xp')==null&&num('per')==null?null:[num('xp')||0,num('per')||0],morale:num('morale'),
@@ -196,6 +197,12 @@ window.GCCMonsterBook=(()=>{
     undo.onclick=()=>{
       try{
         if(!last||!scene()||!canGive()||CB||stamp()!==last.key)throw Error('Placement no longer available.');
+        if(last.actor){
+          const rows=GCCCreatures.list(),m=rows.find(x=>x.id===last.actor.id);
+          if(JSON.stringify(m)!==JSON.stringify(last.actor))throw Error('This actor has already changed.');
+          GCCCreatures.write(rows.filter(x=>x.id!==m.id));GCCCreatureScenes.refresh();
+          undo.hidden=true;last=null;tell('Placement undone.');return;
+        }
         const id=last.id,key=foesKey(CUR,SC),st=lj(key)||{};
         if(!st._placed?.some(g=>g.id===id)||lj(metKey())?.[id]||st[id]?.some(f=>f.dead||f.fled||f.surrendered||f.hp!==f.hpMax))
           throw Error('This group has already changed.');
@@ -213,6 +220,7 @@ window.GCCMonsterBook=(()=>{
       if(gm)lines.push(['Armour class',b.acText??b.ac],['Hit dice',hd(b)],['Movement',['move','fly','swim','burrow'].filter(k=>b[k]!=null).map(k=>(k==='move'?'Ground':k)+' '+b[k]+' ft').join(' · ')],
         ['Attacks',b.attacks?.some(a=>a.byWeapon)?b.attacks.map(a=>a.name+' '+(a.byWeapon?'1d6':a.dmg)).join(' · '):b.atkText||b.attacks?.map(a=>a.name+' '+a.dmg).join(' · ')],['Morale',b.morale],['Senses',b.senses],['Number appearing',b.noEnc],['In lair',b.lair!=null?b.lair+'%':null],
         ['Treasure',b.lootText||[b.loot?.carried,b.loot?.lair].flat().filter(Boolean).join(', ')],['XP',b.xpText||(b.xp&&b.xp[0]+' + '+b.xp[1]+'/hp')]);
+      if(gm&&custom)lines.push(['Disposition',GCCContacts.label(b)],['Greeting',b.contact?.greeting],['Merchant',b.contact?.shop],['Quest contact',b.contact?.quest]);
       if(gm&&b.abilities)lines.push(['Special abilities',b.abilities]);
       if(gm&&b.tags)lines.push(['Traits',Object.keys(b.tags).filter(k=>b.tags[k]&&b.tags[k]!=='None').map(k=>k==='undead'?'Turn as '+b.tags[k]:k).join(', ')]);
       box.innerHTML='<button data-back>‹ All monsters</button><h3>'+esc(b.name)+'</h3><small>'+(custom?esc(b.kind+' · '+(find(id).folder||'Unfiled')):'OSRIC · p. '+esc(String(b.page||'—')))+'</small><dl>'+lines.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(String(v))+'</dd>').join('')+'</dl>';
@@ -231,7 +239,7 @@ window.GCCMonsterBook=(()=>{
         }else action('Copy to My creatures',()=>edit({block:{...b,baseId:id}}));
         box.querySelector('dl').before(make);
         const note=document.createElement('small');
-        note.textContent=custom?'Scene placement creates hostile foes. Written abilities need GM adjudication.':playable(b)?'Uses wilderness combat statistics. Special abilities may need GM adjudication.'+(b.attacks.some(a=>a.byWeapon)?' Weapon attacks use 1d6.':''):'Reference only · incomplete combat data.';
+        note.textContent=custom?(GCCContacts.peaceful(b)?'Drag to place one independent contact.':'Scene placement creates hostile foes. Written abilities need GM adjudication.'):playable(b)?'Uses wilderness combat statistics. Special abilities may need GM adjudication.'+(b.attacks.some(a=>a.byWeapon)?' Weapon attacks use 1d6.':''):'Reference only · incomplete combat data.';
         box.append(note);
         if(scene()&&playable(b)&&!CB){
           const handle=document.createElement('div');handle.className='mb-handle';handle.textContent='⠿ Drag '+b.name+' onto scene';enable(handle,id);box.querySelector('dl').before(handle);
@@ -256,10 +264,10 @@ window.GCCMonsterBook=(()=>{
       }
       controls.style.display=gm?'flex':'none';toggle.textContent=custom?'Bestiary':'My creatures';
       reload.hidden=folder.hidden=!custom;
-      count.hidden=!gm||!scene();count.disabled=!place;
+      count.hidden=!gm||!scene();count.disabled=!place||!!(selected&&GCCContacts.peaceful(lookup(selected)));
       list.replaceChildren();main.scrollTop=0;
       if(custom&&!ready){tell(notice);return}
-      if(selected&&lookup(selected)){list.append(sheet(selected,lookup(selected),gm));tell(place&&playable(lookup(selected))?'Drag from the sheet to place a hostile group.':'Monster reference');return}
+      if(selected&&lookup(selected)){list.append(sheet(selected,lookup(selected),gm));tell(place&&playable(lookup(selected))?GCCContacts.peaceful(lookup(selected))?'Drag to place one contact.':'Drag from the sheet to place a hostile group.':'Monster reference');return}
       const words=search.value.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
       let n=0;
       const entries=custom?records.filter(d=>!folder.value||folder.value===(d.folder?'/'+d.folder:'-'))
@@ -267,12 +275,12 @@ window.GCCMonsterBook=(()=>{
       for(const [id,b] of entries){
         if(size.value&&size.value!==b.size||!words.every(w=>(id+' '+b.name+' '+(b.kind||'')+' '+(custom?find(id).folder:'')).toLowerCase().includes(w)))continue;
         const row=document.createElement('button');row.className='mb-row';
-        row.innerHTML='<b>'+esc(b.name)+'</b><small>'+esc(gm?(custom?b.kind+' · ':'')+'AC '+(b.ac??'—')+' · HD '+hd(b)+(playable(b)?'':' · Reference only'):(b.size||'')+' · '+(b.freq||'—'))+'</small>';
+        row.innerHTML='<b>'+esc(b.name)+'</b><small>'+esc(gm?(custom?b.kind+' · '+GCCContacts.label(b)+' · ':'')+'AC '+(b.ac??'—')+' · HD '+hd(b)+(playable(b)?'':' · Reference only'):(b.size||'')+' · '+(b.freq||'—'))+'</small>';
         if(place&&playable(b))enable(row,id);
         row.onclick=()=>{selected=id;show()};list.append(row);n++;
       }
       if(custom&&!n)list.textContent=records.length?'No matches. Change the search or folder.':'Create a creature or open a bestiary entry and choose Copy to My creatures.';
-      tell(n+(custom?' creatures · '+(JSON.parse(token).uid?'Private Firestore':'This browser only')+' · ':' monsters · ')+(place?'Open a sheet or drag to place hostile foes.':map&&gm?'Browse here. Place in a scene.':gm?'Placement unavailable.':'Click for details.'));
+      tell(n+(custom?' creatures · '+(JSON.parse(token).uid?'Private Firestore':'This browser only')+' · ':' monsters · ')+(place?'Open a sheet or drag onto the scene.':map&&gm?'Browse here. Place in a scene.':gm?'Placement unavailable.':'Click for details.'));
     }
     search.oninput=size.onchange=()=>{selected='';show()};
     if(!map){
@@ -286,6 +294,13 @@ window.GCCMonsterBook=(()=>{
           const r=cv.getBoundingClientRect();
           const [x,y]=s2w((e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height);
           if(d.record&&find(d.id)!==d.record)throw Error('Creature changed. Drag again.');
+          if(GCCContacts.peaceful(d.record?.block)){
+            const b=clone(d.record.block),dice=b.hd.hitDice,hp=GCCCreatures.initialHP(b,dice);
+            const actor={id:'beast-'+crypto.getRandomValues(new Uint32Array(3)).join('-'),bookId:d.id,
+              name:b.name,template:b,dice,hp,hpMax:hp,notes:'',contact:b.contact};
+            GCCCreatureScenes.place(actor.id,ci(x),ci(y),actor);
+            last={actor,key:stamp()};undo.hidden=false;tell('Placed '+b.name+' · '+GCCContacts.label(actor));return;
+          }
           const id=placeGroup(d.id,d.n,ci(x),ci(y),d.record?.block);
           last={id,key:stamp()};undo.hidden=false;
           tell('Placed '+d.n+' × '+(d.record?.block||entry(d.id)).name+'.');
@@ -297,7 +312,7 @@ window.GCCMonsterBook=(()=>{
   function placeGroup(id,n,x,y,block){
     const b=block||entry(id);
     if(!playable(b)||!Number.isInteger(n)||n<1||n>8)throw Error('Check monster and group size.');
-    const occupied=[tok,...party().filter(okPos),...FOES.filter(alive)];
+    const occupied=[tok,...party().filter(okPos),...FOES.filter(alive),...GCCCreatureScenes.contacts()];
     const free=(i,j)=>i>=0&&j>=0&&i<NC&&j<NR&&cc(i)<S.cols&&cc(j)<S.rows&&standable(i,j)&&!occupied.some(a=>ci(a.x)===i&&ci(a.y)===j);
     if(!free(x,y))throw Error('Choose an open, unoccupied square.');
     const spots=[[x,y]];

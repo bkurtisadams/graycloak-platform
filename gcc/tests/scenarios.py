@@ -4398,14 +4398,14 @@ async def creature_actors(p):
         await form.locator('[name=label]').fill('Storm')
         await form.locator('[name=max]').fill('21')
         await form.locator('[name=hp]').fill('14')
-        await form.locator('textarea').fill('Val’s silver saddle')
+        await form.locator('textarea[name=notes]').fill('Val’s silver saddle')
         await form.locator('button').click()
         assert await pg.evaluate("GCCCreatures.list().length===1"),await form.inner_text()
         uid=await pg.evaluate("GCCCreatures.list()[0].id")
         await pg.locator('[data-actor-window^="independent"] .win-x').click()
         actor=pg.locator('[data-actor-id="creature:'+uid+'"]')
         await actor.click()
-        assert await form.locator('textarea').input_value()=='Val’s silver saddle'
+        assert await form.locator('textarea[name=notes]').input_value()=='Val’s silver saddle'
         await pg.locator('[data-actor-window^="independent"] .win-x').click()
         await pg.evaluate("()=>charWin('mounts')")
         await pg.click('[data-company] button:text-is("Assign mount")')
@@ -4460,7 +4460,7 @@ async def creature_directory(p):
         await form.locator('button').click()
         assert await pg.evaluate("""()=>{const m=GCCCreatures.list()[0];return m.name==='Burrower'&&
             m.dice>=3&&m.dice<=8&&!m.type&&!RET.mounts.length}""")
-        await form.locator('textarea').fill('Tunnel guard')
+        await form.locator('textarea[name=notes]').fill('Tunnel guard')
         await form.locator('button').click()
         assert await pg.evaluate("GCCCreatures.list().length===1&&GCCCreatures.list()[0].notes==='Tunnel guard'")
         await pg.evaluate("()=>localStorage.setItem(GM_KEY,'0')")

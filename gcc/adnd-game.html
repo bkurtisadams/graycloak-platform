@@ -556,7 +556,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199300" data-host="scene"></script>
+<script src="adnd-session.js?v=199400" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -2420,7 +2420,7 @@ document.querySelector('.abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b||CB)return;const a=b.dataset.act;
   if(a==='attack'){const f=FOES.find(q=>alive(q)&&canSee(q.x,q.y));if(f)startCombat(grp(f.gid));else toast('No foe in sight.');return;}
   if(a==='search'){if(DungeonRest.here())searchPanel();else doSearch();return;}
-  if(a==='talk'){const pl=placeAt(tok.x,tok.y);if(pl)openPlaceWin(pl);else toast('There is no one close enough to talk to.');return;}
+  if(a==='talk'){const nearby=GCCContacts.closest();if(nearby)return GCCContacts.talk(nearby);const pl=placeAt(tok.x,tok.y);if(pl)openPlaceWin(pl);else toast('There is no one close enough to talk to.');return;}
   if(a==='open'){const d=doorNear(tok.x,tok.y,1.8);if(d)toggleDoor(d);else toast('No door within reach.');return;}
   if(a==='torch'){toggleTorch();return;}
   if(a==='rest'){openWin('rest');return;}
@@ -5845,16 +5845,16 @@ window.ADNDService={
   live:c=>c===CUR&&!CB
 };
 // ── townsfolk you can talk to: a figure in their building; click it to trade (or walk over first) ──
-function npcPlaces(){return PLACES.filter(p=>p.npc&&p.kind!=='exit');}
+function npcPlaces(){return [...GCCCreatureScenes.contacts(),...PLACES.filter(p=>p.npc&&p.kind!=='exit')];}
 // The shopkeeper stands at his spot, or a square aside when you (or one of yours) stand on it.
 function npcPos(p){const busy=(x,y)=>Math.hypot(tok.x-x,tok.y-y)<.9||party().some(m=>okPos(m)&&Math.hypot(m.x-x,m.y-y)<.9);
   if(!busy(p.x,p.y))return {x:p.x,y:p.y};for(const [dx,dy] of [[0,-1],[1,0],[-1,0],[0,1]]){const x=p.x+dx,y=p.y+dy;if(bldgAt(x,y)===placeRoom(p)&&!busy(x,y))return {x,y};}return {x:p.x,y:p.y-1};}
 function npcAt(x,y){const r=Math.max(.6,14/(PX*cam.z));return npcPlaces().find(p=>{const q=npcPos(p);return canSee(q.x,q.y)&&Math.hypot(q.x-x,q.y-y)<=r;})||null;}
-function talkTo(p){if(bldgAt(tok.x,tok.y)===placeRoom(p)&&Math.hypot(p.x-tok.x,p.y-tok.y)<=4){openPlaceWin(p);return;}goToPlace(p);}
+function talkTo(p){if(p.contactId)return GCCContacts.talk(p);if(bldgAt(tok.x,tok.y)===placeRoom(p)&&Math.hypot(p.x-tok.x,p.y-tok.y)<=4){openPlaceWin(p);return;}goToPlace(p);}
 function drawNpcs(z,inB){
   npcPlaces().forEach(p=>{
-    const q=npcPos(p);if(!canSee(q.x,q.y))return;const [X,Y]=w2s(q.x,q.y),r=Math.max(8,.42*z),here=inB!=null&&placeRoom(p)===inB;
-    ctx.save();ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fillStyle='#3a2b1a';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#e2b45c';ctx.stroke();
+    const q=npcPos(p);if(!canSee(q.x,q.y))return;const [X,Y]=w2s(q.x,q.y),r=Math.max(8,.42*z),here=p.contactId||inB!=null&&placeRoom(p)===inB;
+    ctx.save();ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fillStyle=p.stance==='friendly'?'#154736':'#3a2b1a';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle=p.stance==='friendly'?'#9ae1ba':'#e2b45c';ctx.stroke();
     ctx.fillStyle='#f4ead2';ctx.font='700 '+Math.round(r*1.1)+'px Alegreya, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.npc[0],X,Y+1);
     const qm=window.ADNDQuests?ADNDQuests.mark(p.id):'';
     if(qm){ctx.beginPath();ctx.arc(X+r*.85,Y-r*.85,Math.max(7,r*.55),0,Math.PI*2);ctx.fillStyle='#e2b45c';ctx.fill();ctx.fillStyle='#1b140c';ctx.font='800 '+Math.round(Math.max(11,r*.9))+'px Alegreya, serif';ctx.fillText(qm,X+r*.85,Y-r*.85+1);ctx.font='700 '+Math.round(r*1.1)+'px Alegreya, serif';}
@@ -6010,6 +6010,7 @@ function winShell(title,sub,body,foot,tabs,w){
 function pursFoot(extra){const pu=purse(CUR),t=[['pp','pp'],['gp','gp'],['ep','ep'],['sp','sp'],['cp','cp']].filter(([k])=>pu[k]).map(([k,l])=>pu[k].toLocaleString()+' '+l).join(' ')||'empty';return '<div class="win-f">Your purse: <b>'+t+'</b>'+(extra||'')+'<button class="btn" style="margin-left:auto" data-close>Leave</button></div>';}
 function bindClose(){win.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeWin);}
 function openPlaceWin(p,tab){
+  if(p.contact&&!GCCContacts.valid(p.contact)){closeWin();return}
   openPlace=p;
   const Q=window.ADNDQuests;if(Q){Q.talked(p.id);if(!tab&&Q.mark(p.id))tab='work';}
   const work=Q&&Q.hasWork(p.id)?[['work','Work']]:[];
@@ -6058,6 +6059,7 @@ function openPlaceWin(p,tab){
       if(fnd.length)body+='<div class="note" style="margin-top:4px">Not sold, you find your own: '+ESC(fnd.join(', ').toLowerCase())+'.</div>';
     }
     winShell(p.name,p.greet,body,pursFoot(),tabs,520);bindClose();
+    if(p.contact)GCCContacts.watch(p.contact);
     win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openPlaceWin(p,b.dataset.tab));if(Q)Q.bindWork(win,()=>openPlaceWin(p,Q.hasWork(p.id)?'work':null));
     win.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{if(!b.isConnected||b.disabled)return;b.disabled=true;try{const [cat,id]=b.dataset.buy.split(':');const it=L.items.find(x=>x.category===cat&&x.id===id);if(it)buyItem(it,p);}finally{b.disabled=false;}});
     win.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>{if(!b.isConnected)return;SceneEconomy.run(()=>sellItem(+b.dataset.sell));openPlaceWin(p,T);});
@@ -8211,10 +8213,11 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199300"></script>
-<script src="adnd-creatures.js?v=199300"></script>
+<script src="adnd-contacts.js?v=199400"></script>
+<script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
-<script src="adnd-creature-scenes.js?v=199300"></script>
-<script src="adnd-monster-book.js?v=199300"></script>
+<script src="adnd-creature-scenes.js?v=199400"></script>
+<script src="adnd-monster-book.js?v=199400"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>
@@ -8229,7 +8232,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
 <script src="adnd-local-pilot.js?v=196501"></script>
-<script src="adnd-travel-panel.js?v=199300"></script>
+<script src="adnd-travel-panel.js?v=199400"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
