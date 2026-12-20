@@ -116,11 +116,14 @@ const classes=['assassin','cleric','druid','fighter','illusionist','magic-user',
 const key=s=>String(s||'').trim().toLowerCase().replace(/[ _-]+/g,'-').replace(/^half(elf|orc)$/,'half-$1').replace(/^magicuser$/,'magic-user');
 // Use the monster record, not a token nickname or size. An explicit list
 // (including an empty one) overrides the bestiary name for custom monsters.
-const families=Object.freeze({giant:'Giant-kind',trueGiant:'True giants',dragon:'Dragons',undead:'Undead',demon:'Demons',devil:'Devils',elemental:'Elementals',golem:'Golems',lycanthrope:'Lycanthropes',goblinoid:'Goblinoids',orc:'Orcs'});
+const dragonTypes='black blue brass bronze copper gold green red silver white'.split(' ');
+const dragonFamilies=Object.fromEntries(dragonTypes.map(t=>[t+'Dragon',t[0].toUpperCase()+t.slice(1)+' dragons']));
+const families=Object.freeze({...dragonFamilies,giant:'Giant-kind',trueGiant:'True giants',dragon:'Dragons',undead:'Undead',demon:'Demons',devil:'Devils',elemental:'Elementals',golem:'Golems',lycanthrope:'Lycanthropes',goblinoid:'Goblinoids',orc:'Orcs'});
 function creatureFamilies(target){
   const m=target?.M||target||{};
   if(Array.isArray(m.creatureFamilies)){
     const chosen=m.creatureFamilies.filter(k=>typeof k==='string'&&Object.hasOwn(families,k));
+    if(chosen.some(k=>Object.hasOwn(dragonFamilies,k))&&!chosen.includes('dragon'))chosen.push('dragon');
     if(chosen.includes('trueGiant')&&!chosen.includes('giant'))chosen.push('giant');
     return chosen;
   }
@@ -129,6 +132,10 @@ function creatureFamilies(target){
   if(/^(?:(?:cloud|fire|frost|hill|stone|storm|fog|mountain|forest|sea|desert|wood) giants?|giants? (?:cloud|fire|frost|hill|stone|storm|fog|mountain|forest|sea|desert|wood)$|ogres?|oni|ettins?|trolls?|(?:ice|giant|spectral|two headed) trolls?|fomorians?|titans?)\b/.test(n)||/^giants?$/.test(n))out.push('giant');
   if(out.includes('giant')&&/^(?:(?:cloud|fire|frost|hill|stone|storm|fog|mountain|forest|sea|desert|wood) giants?|giants? (?:cloud|fire|frost|hill|stone|storm|fog|mountain|forest|sea|desert|wood))$/.test(n))out.push('trueGiant');
   if(/^(?:(?:black|blue|brass|bronze|copper|gold|green|red|silver|white) dragons?|dragons?(?: (?:black|blue|brass|bronze|copper|gold|green|red|silver|white))?)$/.test(n))out.push('dragon');
+  if(out.includes('dragon')){
+    const type=dragonTypes.find(t=>n.split(' ').includes(t));
+    if(type)out.push(type+'Dragon');
+  }
   if((m.undead&&m.undead!=='None'&&m.undead!=='fiend')||/^(?:poltergeist|coffer corpse|skeletons?|zombies?|juju zombie|monster zombie|ghouls?|ghasts?|shadows?|wights?|wraiths?|mumm(?:y|ies)|spectres?|specters?|vampires?|ghosts?|liches|lich|banshees?|groaning spirit|death knight|demilich|undead)\b/.test(n))out.push('undead');
   if(/\bdemons?\b|^(?:quasit|vrock|hezrou|glabrezu|marilith|balor|nalfeshnee|babau)\b/.test(n))out.push('demon');
   if(/\bdevils?\b|^(?:erinyes|pit fiend|imp|lemure)\b/.test(n))out.push('devil');

@@ -8,7 +8,7 @@ window.GCCCompendium=(()=>{
         rows.push({...d,id,cat,group});
       }
     }
-    for(const [name,weight,cap] of bags)rows.push({name,weight,cap,cat:'supply',group:'Magic items',magic:true});
+    for(const [name,weight,cap,treasureValue] of bags)rows.push({name,weight,cap,treasureValue,material:'cloth',cat:'supply',group:'Magic items',magic:true});
     for(let n=1;n<=5;n++)rows.push({name:'Ring of Protection +'+n,effects:{version:1,kind:'ring',ac:n,save:Math.min(3,n)},weight:0,cat:'magical',group:'Magic items',magic:true});
     function weapon(id,name,description,combat,aliases=[]){
       const base=E.WEAPONS[id];
@@ -42,8 +42,27 @@ window.GCCCompendium=(()=>{
       weapon(id,title+' '+base.name,'Campaign variant · +1 normally, +3 against '+family.toLowerCase()+'.',
         {bonus:1,abilities:[{version:1,name:title,target,bonus:3,race:'',cls:''}]},[family,target]);
     }
-    for(let ac=2;ac<=8;ac++)rows.push({
-      name:'Bracers of Defense (AC '+ac+')',aliases:['Bracers of Armor','Bracers of Defence'],
+    // Choose the subtype at grant. Its rule stays on the copy across reloads.
+    for(const [target,label] of Object.entries(window.ADNDItemRules?.families||{})){
+      if(!target.endsWith('Dragon'))continue;
+      const colour=label.split(' ')[0];
+      weapon('long_sword','Dragonbane Long Sword (OSRIC · '+colour+')',
+        'OSRIC · +2 normally, +4 against dragons. Triple melee dice against '+label.toLowerCase()+'.',
+        {bonus:2,abilities:[
+          {version:1,name:'Dragon slayer',race:'',cls:'',target:'dragon',bonus:4},
+          {version:1,name:colour+' dragon slayer',race:'',cls:'',target,bonus:0,meleeFactor:3}
+        ]},[label]);
+    }
+    for(let n=1;n<=5;n++){
+      if(n<=4)rows.push({name:'Amulet of Natural Armour +'+n,magic:true,group:'Magic items',cat:'magical',
+        weight:0.1,description:'Neck · Improves AC by '+n+'.',
+        effects:{version:1,kind:'worn',slot:'neck',ac:n,save:0}});
+      rows.push({name:'Cloak of Resistance +'+n,magic:true,group:'Magic items',cat:'magical',
+        weight:1,description:'Back · +'+n+' to all saving throws.',
+        effects:{version:1,kind:'worn',slot:'back',ac:0,save:n}});
+    }
+    for(let ac=2;ac<=9;ac++)rows.push({
+      name:'Bracers of Defense (AC '+ac+')',aliases:['Bracers of Armor +'+(10-ac),'Bracers of Armor','Bracers of Defence'],
       description:'Base AC '+ac+' without armour or shield. Worn on the wrists.',
       effects:{version:1,kind:'bracers',ac:10-ac,save:0},
       cat:'magical',group:'Magic items',magic:true,weight:1
@@ -54,6 +73,8 @@ window.GCCCompendium=(()=>{
     const qty=d.qty||1;
     const row={name:d.name,qty,weight:d.perWeight??Math.round(d.weight*1000/qty)/100,location:'',notes:d.cat,ref:d.id||null};
     if(d.magic)row.magic=true;
+    if(d.treasureValue!=null)row.value=d.treasureValue;
+    if(d.heal)row.heal=[...d.heal];
     if(d.magic&&d.description)row.description=d.description;
     if(d.cap){row.cap=d.cap;row.fixW=d.weight}
     if(/lantern/i.test(d.name))row.st={fuel:0};
@@ -64,6 +85,7 @@ window.GCCCompendium=(()=>{
         rules.combat=JSON.parse(JSON.stringify(d.combat));
         rules.enhancement=d.combat.bonus;
       }
+      if(d.material)rules.material=d.material;
       if(d.effects)rules.effects={...d.effects};
       row.itemRules=rules;
     }

@@ -11,12 +11,12 @@ for(const d of variants){
  assert.equal(E.findWeapon(item.name).id,item.ref);
  const {bonus,versus}=R.weaponPower({},item,0,0);
  for(const family of Object.keys(R.families)){
-   assert.equal(R.against({magic:bonus,versus},{creatureFamilies:[family]}).magic,family===a.target?3:1,d.name);
+   assert.equal(R.against({magic:bonus,versus},{creatureFamilies:[family]}).magic,(family===a.target||a.target==='dragon'&&family.endsWith('Dragon'))?3:1,d.name);
  }
  a.bonus=5;
  assert.equal(GCCCompendium.make(d).itemRules.combat.abilities[0].bonus,3);
 }
-for(let ac=2;ac<=8;ac++){
+for(let ac=2;ac<=9;ac++){
  const b=GCCCompendium.make(rows.find(d=>d.name==='Bracers of Defense (AC '+ac+')'));
  const c={acBase:10,items:[b]};
  b.worn=true;

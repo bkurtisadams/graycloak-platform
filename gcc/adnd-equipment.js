@@ -235,7 +235,7 @@ const SUPPLIES = {
   wagon_small:      G('mounts', 'Wagon, small', 100, 0, { vehicle: true }),
   wagon_large:      G('mounts', 'Wagon, large', 250, 0, { vehicle: true }),
   // not OSRIC equipment: kept for the old temple shop and saved characters
-  healing_potion:   G('magic', 'Potion of Healing', 200, 1, { shop: 'temple', heal: [2, 8, 1] }),
+  healing_potion:   G('magic', 'Potion of Healing', 200, 1, { shop: 'temple', heal: [2, 4, 2], magic:true, treasureValue:400, description:'Restores 2d4+2 HP, up to maximum HP. Apply manually.' }),
   antidote:         G('magic', 'Antidote', 100, 1, { shop: 'temple' }),
 };
 const GROUP_NAMES = { light: 'Light', food: 'Food and drink', containers: 'Containers', gear: 'Adventuring gear', clothing: 'Clothing', mounts: 'Mounts, tack and wagons', magic: 'Potions' };

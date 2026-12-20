@@ -53,7 +53,7 @@ async def main():
       }
       for(const ally of [false,true]){
         const normal=hit('Giant rat',ally),giant=hit('Ogre',ally);
-        if(!normal||giant*2!==normal*3)throw Error(JSON.stringify({normal,giant,ally}));
+        if(!normal||giant-normal!==maxDice(F0.M.size==='L'?w.dmgL:w.dmg))throw Error(JSON.stringify({normal,giant,ally}));
       }
       Math.random=()=>0;
       if(hit('Troll'))throw Error('expected miss');
