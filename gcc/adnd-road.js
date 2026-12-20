@@ -79,7 +79,7 @@
   // ── the monster ──
   function monsterFor(P, r) {
     const B = window.ADNDBestiary, id = B && ((P.osricId && B.get(P.osricId) ? P.osricId : null) || B.find(P.monster || ''));
-    const e = id ? B.get(id) : null;
+    const e = P.template || (id ? B.get(id) : null);
     let M;
     if (e && (e.hd || e.hp) && e.attacks && e.attacks.length) {
       let hd = e.hd ? Object.assign({}, e.hd) : { hitDice: 0, modifier: null, bonus: 0 };
@@ -99,7 +99,14 @@
         size: /large/i.test(mm.size || '') ? 'L' : /small/i.test(mm.size || '') ? 'S' : 'M', infravision: false, loot: null,
         lairChance: parseInt(mm.lairProbability, 10) || 0, int: mm.intelligence || '', noEnc: mm.numberAppearing || '', source: 'mm' };
     }
-    if (e) Object.assign(M, spellTags(id, e));
+    if (e) Object.assign(M, spellTags(P.template?.baseId||id||'', e));
+    if(P.template){
+      M.name=e.name;M.abilities=e.abilities||'';
+      for(const k of ['person','mindless','construct','elemental'])if(e.tags?.[k]!=null)M[k]=e.tags[k];
+      if(e.tags?.undead)M.undead=e.tags.undead==='None'?null:e.tags.undead;
+      if(e.tags?.infra!=null)M.infravision=e.tags.infra;
+      if(/^(?:[LCN][GEN]|N)$/i.test(e.align))M.align=e.align.toUpperCase();
+    }
     return M;
   }
   // ── spell tags for an OSRIC bestiary entry (same fields as adnd-monsters.js TAGS) ──
@@ -688,6 +695,6 @@
   css.textContent+='#road-card{max-height:90%;overflow:auto;box-sizing:border-box}#road-card .rc-row{flex-wrap:wrap}#road-card .rc-b{flex:1 1 112px}#road-card .rc-speech{line-height:1.4;color:#dccfb8}';
   document.head.appendChild(css);
 
-  const statBlock = (osricId, r) => monsterFor({ osricId }, r || Math.random);
+  const statBlock = (osricId, r, template) => monsterFor({ osricId, template }, r || Math.random);
   window.ADNDRoad = { boundaryEscape, pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
 })();

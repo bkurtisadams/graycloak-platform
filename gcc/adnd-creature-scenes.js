@@ -13,7 +13,7 @@ window.GCCCreatureScenes=(()=>{
     const p=m.placement,gid=groupId(m),type=gid+'-0';
     const range=ADNDBestiary.get(m.bookId)?.hdRange;
     const roll=range&&m.dice?()=>Math.min(.999999,Math.max(0,(m.dice-range[0]+.5)/(range[1]-range[0]+1))):undefined;
-    const M=ADNDRoad.statBlock(m.bookId,roll);
+    const M=ADNDRoad.statBlock(m.bookId,roll,m.template);
     if(M.source!=='osric')return;
     // Some encounter log entries accept markup. Keep the actor's saved name unchanged.
     M.name=m.name.replaceAll('<','‹').replaceAll('>','›');
@@ -60,7 +60,7 @@ window.GCCCreatureScenes=(()=>{
   function place(id,i,j){
     if(!current()||CB||!GCCCreatures.allowed())throw Error('Choose a scene outside combat.');
     const rows=records(),m=rows.find(x=>x.id===id);
-    if(!m||m.placement||m.hp<=0||!GCCMonsterBook.playable(ADNDBestiary.get(m.bookId)))throw Error('Choose a living, unplaced combat creature.');
+    if(!m||m.placement||m.hp<=0||!GCCMonsterBook.playable(m.template||ADNDBestiary.get(m.bookId)))throw Error('Choose a living, unplaced combat creature.');
     const free=i>=0&&j>=0&&i<NC&&j<NR&&cc(i)<S.cols&&cc(j)<S.rows&&standable(i,j)&&
       ![tok,...party().filter(okPos),...FOES.filter(alive)].some(a=>ci(a.x)===i&&ci(a.y)===j);
     if(!free)throw Error('Choose an open, unoccupied square.');

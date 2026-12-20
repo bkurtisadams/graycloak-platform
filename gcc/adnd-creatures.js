@@ -24,9 +24,9 @@ window.GCCCreatures=(()=>{
     if(!Number.isInteger(dice)||dice<1)return '';
     return Math.max(1,roll(dice+'d8')+(h?.modifier==='minus'?-1:1)*(+h?.bonus||0)+(b.hpBonus?roll(b.hpBonus):0));
   }
-  function show(bookId,existing,creation){
+  function show(bookId,existing,creation,template){
     if(!host.canGive())return;
-    const b=ADNDBestiary.get(bookId),scope=key();
+    const b=existing?.template||template||ADNDBestiary.get(bookId),scope=key();
     if(!b)return;
     const dice=existing?.dice??(b.hdRange?b.hdRange[0]+Math.floor(Math.random()*(b.hdRange[1]-b.hdRange[0]+1)):b.hd?.hitDice);
     const hp=existing?.hpMax??initialHP(b,dice);
@@ -37,11 +37,11 @@ window.GCCCreatures=(()=>{
       const stats=[['AC',b.acText??b.ac],['Hit dice',b.hdRange?dice+' ('+GCCMonsterBook.hd(b)+')':GCCMonsterBook.hd(b)],['Size',b.size],['Morale',b.morale],
         ['Ground',b.move&&b.move/10+'″'],['Flight',b.fly&&b.fly/10+'″'],['Swim',b.swim&&b.swim/10+'″'],
         ['Alignment',b.align],['Intelligence',b.int],['Senses',b.senses],
-        ['Attacks',b.atkText||b.attacks?.map(a=>a.name+' '+(a.byWeapon?'by weapon':a.dmg)).join(' · ')]];
+        ['Special abilities',b.abilities],['Attacks',b.atkText||b.attacks?.map(a=>a.name+' '+(a.byWeapon?'by weapon':a.dmg)).join(' · ')]];
       w.classList.add('on');
       w.innerHTML='<div class="win-h"><b></b><button class="win-x" aria-label="Close">×</button></div>'+
         '<form data-creature-sheet class="win-b" style="padding:16px;overflow:auto;display:grid;gap:12px;align-content:start">'+
-        '<div class="cat">'+esc(b.name)+' · OSRIC '+esc(b.page||'')+'</div>'+
+        '<div class="cat">'+esc(b.name)+(b.kind?' · '+esc(b.kind):' · OSRIC '+esc(b.page||''))+'</div>'+
         '<label>Name<input class="gr-in" style="width:100%" name="label" required maxlength="60"></label>'+
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">'+
         '<label>Current HP<input class="gr-in" name="hp" style="width:100%" type="number" required></label>'+
@@ -81,6 +81,7 @@ window.GCCCreatures=(()=>{
           const name=fields.label.value.trim(),now=fields.hp.valueAsNumber,max=fields.max.valueAsNumber;
           if(!name||!Number.isSafeInteger(now)||!Number.isSafeInteger(max)||max<1||now>max)throw Error('Check name and hit points.');
           const record={...original,id,bookId,dice,name,hp:now,hpMax:max,notes:fields.notes.value.trim()};
+          if(template)record.template=JSON.parse(JSON.stringify(template));
           if(types[bookId])record.type=types[bookId];
           if(i<0)rows.push(record);else rows[i]=record;
           write(rows);

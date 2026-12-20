@@ -12,7 +12,7 @@ const db={...ref(),runTransaction:fn=>fn({
 })};
 const firebase={firestore:()=>db},window={firebase};
 let uid='a',camp='one';
-vm.runInNewContext(source.replace('return {mount,catalog,make}', 'return {scope,repository,copy}'),
+vm.runInNewContext(source.replace('return {mount,catalog,make,','return {scope,copy,mount,catalog,make,'),
  {window,firebase,GCCSession:{campaign:()=>camp},GCCAuth:{getUser:()=>({uid})}});
 const {scope,repository,copy}=window.GCCCompendium;
 (async()=>{
@@ -22,6 +22,10 @@ const {scope,repository,copy}=window.GCCCompendium;
  await store.write('x',0,first);
  assert.equal(first.row._id,undefined);assert.equal(first.row.itemRules.until,undefined);
  assert.equal(original.itemRules.until,999);
+ const creatures=repository(window.GCCCompendium.creatureScope());
+ assert.equal((await creatures.list()).length,0);
+ await creatures.write('x',0,{id:'x',rev:1,block:{name:'Orc'}});
+ assert.equal((await creatures.list())[0].block.name,'Orc');
  const grant=copy(first.row);grant.itemRules.combat.charges--;
  assert.equal((await store.list())[0].row.itemRules.combat.charges,3);
  await store.write('x',1,{...first,rev:2});

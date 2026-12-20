@@ -26,9 +26,9 @@ window.GCCCompendium=(()=>{
     return row;
   }
   // Private user data, partitioned by campaign. No inventory IDs or live links.
-  function scope(){
+  function scope(kind='items'){
     return {uid:(typeof GCCAuth!=='undefined'?GCCAuth.getUser?.()?.uid:null)||'',
-      key:'osric-items-v1-'+encodeURIComponent(JSON.stringify(GCCSession.campaign()||null))};
+      key:'osric-'+kind+'-v1-'+encodeURIComponent(JSON.stringify(GCCSession.campaign()||null))};
   }
   const conflict='This template changed elsewhere. Refresh the library and reopen it.';
   function repository({uid,key}){
@@ -254,5 +254,5 @@ window.GCCCompendium=(()=>{
     refresh();
     return refresh;
   }
-  return {mount,catalog,make};
+  return {mount,catalog,make,repository,creatureScope:()=>scope('creatures')};
 })();
