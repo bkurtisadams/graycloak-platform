@@ -264,8 +264,40 @@ window.ADNDProtection=(()=>{
   const ring=/\bring(?:\s+of\s+|,\s*)protection\b/i;
   // An explicit document, including "none", wins over legacy name detection.
   const kinds={none:'No wearer effects',ring:'Protection ring',bracers:'Bracers of armor',worn:'Other worn protection'};
+  const slots=Object.freeze({ring:'Ring',wrists:'Wrists',neck:'Neck',back:'Cloak',hands:'Hands',feet:'Feet',head:'Head',waist:'Waist',eyes:'Eyes',body:'Robe'});
+  function inferred(r){
+    if(!r||r.treasure||!['magical','magic','supply','equipment','magic item',''].includes(r.notes||''))return '';
+    if(!(r.magic||r.notes==='magical'||r.itemRules?.effects?.kind==='worn'))return '';
+    const names={ring:'ring',bracers:'wrists',bracelet:'wrists',amulet:'neck',necklace:'neck',periapt:'neck',medallion:'neck',cloak:'back',cape:'back',boots:'feet',slippers:'feet',gauntlets:'hands',gloves:'hands',helm:'head',helmet:'head',hat:'head',circlet:'head',belt:'waist',girdle:'waist',goggles:'eyes',robe:'body'};
+    const word=String(r.name).toLowerCase().replace(/^\s*(?:[+]\d+\s+)?/,'').match(/^[a-z]+/)?.[0];
+    return Object.hasOwn(names,word)&&!/^ring mail\b/i.test(r.name)?names[word]:'';
+  }
+  function slot(r){
+    if(!r||r.treasure)return '';
+    const e=effects(r);
+    if(e?.kind==='ring')return 'ring';
+    if(e?.kind==='bracers')return 'wrists';
+    const data=r.itemRules?.effects;
+    if(data&&Object.hasOwn(data,'slot'))return valid(data)?data.slot:'';
+    return data?.kind==='none'?'':inferred(r);
+  }
+  const occupied=r=>!!r&&!r.in&&!r.away&&!r._nocarry&&(r.worn===true||(r.worn==null&&/^equipped$/i.test(String(r.location||'').trim())));
+  const limit=k=>k==='ring'?2:1;
+  function conflict(c,r,candidate=r){
+    const k=slot(candidate);
+    if(!k)return '';
+    if((candidate.qty||1)>1)return 'Separate the stack before equipping one item.';
+    const count=(c.items||[]).filter(x=>x!==r&&occupied(x)&&slot(x)===k).length;
+    return count<limit(k)?'':k==='ring'?'Both ring slots are full. Remove a ring first.':slots[k]+' slot occupied. Remove the worn item first.';
+  }
+  function status(c,r){
+    const k=slot(r);
+    if(!k)return '';
+    const rows=(c.items||[]).filter(x=>occupied(x)&&slot(x)===k);
+    return slots[k]+' · '+rows.length+'/'+limit(k)+' worn'+(rows.indexOf(r)>=limit(k)?' · excess item, no bonus':'');
+  }
   function valid(e){
-    return !!e&&e.version===1&&Object.hasOwn(kinds,e.kind)&&
+    return !!e&&(!Object.hasOwn(e,"slot")||e.slot===""||typeof e.slot==="string"&&Object.hasOwn(slots,e.slot))&&e.version===1&&Object.hasOwn(kinds,e.kind)&&
       [e.ac,e.save].every(n=>Number.isInteger(n)&&n>=0&&n<=20)&&
       (e.kind==='none'?e.ac===0&&e.save===0:e.kind==='bracers'?e.ac>0:e.ac+e.save>0);
   }
@@ -283,7 +315,7 @@ window.ADNDProtection=(()=>{
     }
     return null;
   }
-  const isRow=r=>!!effects(r);
+  const isRow=r=>!!effects(r)||!!slot(r);
   function describe(r){
     const e=effects(r);
     if(!e)return '';
@@ -301,6 +333,12 @@ window.ADNDProtection=(()=>{
     mode.id='iw-effect';
     for(const [k,v] of Object.entries(kinds))mode.add(new Option(v,k));
     mode.value=valid(old)?old.kind:'none';
+    const place=label('Equipment slot',document.createElement('select'));
+    place.id='iw-slot';place.add(new Option('Unrestricted',''));
+    for(const [k,v] of Object.entries(slots))place.add(new Option(v,k));
+    place.value=slot(r);
+    let chosen=place.value;
+    place.onchange=()=>{chosen=place.value;};
     function input(key,title){
       const el=label(title,document.createElement('input'));
       el.id='iw-effect-'+key;el.type='number';el.step=1;el.min=0;el.max=20;el.value=old?.[key]??0;
@@ -309,6 +347,8 @@ window.ADNDProtection=(()=>{
     const ac=input('ac','AC improvement'),save=input('save','Wearer saves +');
     const hint=document.createElement('small');hint.style.gridColumn='1/-1';grid.append(hint);
     function sync(){
+      place.disabled=['ring','bracers'].includes(mode.value);
+      place.value=mode.value==='ring'?'ring':mode.value==='bracers'?'wrists':chosen;
       const on=mode.value!=='none';
       for(const el of [ac,save])el.parentElement.style.display=on?'':'none';
       hint.hidden=!on;
@@ -318,33 +358,44 @@ window.ADNDProtection=(()=>{
     }
     mode.onchange=sync;ac.oninput=sync;sync();before.before(grid);
     return (name,type,qty)=>{
+      const k=place.value;
+      if(k&&(!['equipment','magic item'].includes(type)||qty!==1))throw Error('A slot requires one Equipment or Magic item.');
       if(mode.value==='none'){
-        if(!old&&!r.itemRules?.effects&&!effects({name}))return null;
-        return {version:1,kind:'none',ac:0,save:0};
+        if(!k&&!slot(r)&&!old&&!r.itemRules?.effects&&!effects({name}))return null;
+        return {version:1,kind:'none',slot:k,ac:0,save:0};
       }
       if(!['equipment','magic item'].includes(type))throw Error('Choose Equipment or Magic item for worn protection.');
       if(qty!==1)throw Error('Separate wearable items before assigning effects.');
-      const e={version:1,kind:mode.value,ac:Number(ac.value),save:Number(save.value)};
+      const e={version:1,kind:mode.value,slot:k,ac:Number(ac.value),save:Number(save.value)};
       if(!valid(e)||!ac.checkValidity()||!save.checkValidity())throw Error('Use whole bonuses from 0 to 20. Give at least one bonus and set AC for bracers.');
       return e;
     };
   }
   const active=(r,clock)=>!r.itemRules?.until||!window.ADNDItemRules.inactive(r,clock());
-  const worn=(r,clock)=>isRow(r)&&!r.in&&!r.away&&!r._nocarry&&active(r,clock)&&
-    (r.worn===true||(r.worn==null&&String(r.location||'').trim().toLowerCase()==='equipped'));
+  // Dormant gear still occupies its slot and must remain removable.
+  const worn=r=>isRow(r)&&occupied(r);
   function plus(r){
     const match=/\+\s*(\d+)/.exec(r.name);
     return match?Number(match[1]):Number(r.itemRules?.enhancement)||0;
   }
   function profile(c,clock){
+    const used=new Map();
     let band=0,bandSave=0,brace=0,braceSave=0,extraAC=0,extraSave=0,armor=null,shield=null;
     for(const r of c?.items||[]){
       if(!r||r.in||r.away||r._nocarry)continue;
       if(r.notes==='armor'&&r.worn&&!armor)armor=r;
       if(r.notes==='shield'&&r.worn&&!shield)shield=r;
-      if(!worn(r,clock))continue;
+      if(!worn(r))continue;
+      const k=slot(r);
+      if(k){
+        const count=used.get(k)||0;
+        if(count>=limit(k))continue;
+        used.set(k,count+1);
+      }
+      if(!active(r,clock))continue;
       const e=effects(r);
-      if(e.kind==='ring'){
+      if(!e)continue;
+      if(e.kind==='ring'||k==='ring'){
         if(e.ac>band||(e.ac===band&&e.save>bandSave)){band=e.ac;bandSave=e.save;}
       }else if(e.kind==='bracers'){
         if(e.ac>brace||(e.ac===brace&&e.save>braceSave)){brace=e.ac;braceSave=e.save;}
@@ -387,5 +438,5 @@ window.ADNDProtection=(()=>{
     const detail=entries.map(([label,v])=>(v<0?' − ':' + ')+Math.abs(v)+' '+label).join('');
     return {ok:total>=need,total,text:'d20 <b>'+roll+'</b>'+detail+(detail?' = '+total:'')+', needs '+need};
   }
-  return Object.freeze({valid,effects,describe,editor,isRow,worn,profile,apply,note,save});
+  return Object.freeze({slot,conflict,status,valid,effects,describe,editor,isRow,worn,profile,apply,note,save});
 })();

@@ -1353,7 +1353,14 @@ function gStateMenu(btn,r){
   else if(awayOf(c,r))its.push({label:dot('e')+'Equipped',off:'Take it back first.',go:()=>{}});
   else if(wear)its.push(wear);
   else if(isWeaponRow(r)&&!r.in&&wi>=0)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>wield it</span>',go:()=>{setWield(wi);re();}});
-  else if(window.isProtRow&&isProtRow(r)&&!r.in)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>put it on</span>',go:()=>{r.worn=true;deriveGear(c);saveChar(c);hud();re();}});
+  else if(isProtRow(r)&&!r.in){
+    const P=window.ADNDProtection;
+    const check=()=>CB||c!==CUR||!c.items.includes(r)||r.in||awayOf(c,r)?'Reopen Gear outside combat.':P.conflict(c,r);
+    its.push({label:dot('e')+'Equipped <span '+CW_SM+'>'+(check()||P.status(c,r)||'put it on')+'</span>',off:check(),go:()=>{
+      const reason=check();if(reason)return toast(reason);
+      r.worn=true;deriveGear(c);saveChar(c);hud();re();
+    }});
+  }
   else if(light&&!r.in)its.push({label:dot('e')+'Equipped <span '+CW_SM+'>light it</span>',go:()=>{c.useTorch=!/lantern/i.test(r.name);saveChar(c);if(!torchLit)toggleTorch();re();}});
   else its.push({label:dot('e')+'Equipped',off:r.in?'Take it out of what it is packed in first.':'Nothing to do with it but carry it.',go:()=>{}});
   // Carried
@@ -1530,6 +1537,7 @@ function bindHenchKit(H){
     if(!r||r.in||r.away||henchLocked())return;
     const wear=!isWorn(c,r);
     if(wear&&['armor','shield'].includes(r.notes))for(const x of draft.items)if(x.notes===r.notes)x.worn=false;
+    if(wear){const reason=window.ADNDProtection.conflict(draft,r);if(reason)return toast(reason);}
     r.worn=wear;
     henchArmour(draft);saveHenchChange(H,draft,'inv');
   });
@@ -1605,6 +1613,10 @@ function henchItemDialog(H,index){
     const def=pick&&catalog[pick.value],kind=def?.category||original?.notes||'';
     const item={...original,_id:original?._id||newGid(),name:name.value.trim(),weight:Math.round(weight*100)/10,qty:count,notes:kind};
     if(def)item.ref=def.id;
+    const slots=window.ADNDProtection;
+    if(original&&slots.worn(original)&&slots.slot(original)!==slots.slot(item))
+      return msg.textContent='Remove the item before changing its slot.';
+    if(slots.slot(item)&&count!==1)return msg.textContent='Keep wearable items separate.';
     const weapon=['weapon','ranged'].includes(kind);
     if((weapon||['armor','shield'].includes(kind)||isCont(item)||item.coins)&&count!==(original?.qty?+original.qty:1))
       return msg.textContent='Keep equipped items and containers at their original quantity.';
@@ -1808,6 +1820,7 @@ function gearInfo(c,r){
     if(def.capQty)row('Ammunition',kids(c,r._id).reduce((n,x)=>n+(+x.qty||1),0)+' / '+def.capQty);
     else if(capOf(r))row('Contents',lbText(heldW(c,r._id)+bagCount(r),'0')+' / '+capOf(r)+' lb');
     if(r.value!=null)row('Value',r.value+' gp');
+    const slotInfo=window.ADNDProtection.status(c,r);if(slotInfo)row('Slot',slotInfo);
     const wearer=window.ADNDProtection.describe(r);
     if(wearer)row('While worn',wearer);
     if(r.itemRules?.until&&window.ADNDItemRules.inactive(r,nowAbs()))row('Powers','Suppressed · '+(r.itemRules.until-nowAbs())+' min remaining');
@@ -1956,7 +1969,9 @@ function itemWin(r,library=null){
       try{
         const next=saveRules(nm,Math.max(1,Math.floor(num('iw-qty')||1)));
         if(r.worn&&['armor','shield'].includes(r.notes)&&next.type!==r.notes)return toast('Unequip this item before changing its type.');
-        if(next.effects?.kind==='none'&&window.ADNDProtection.isRow(r)){r.worn=false;if(/^equipped$/i.test((r.location||'').trim()))r.location='';}
+        const P=window.ADNDProtection,candidate={...r,name:nm,itemRules:next};
+        if(P.worn(r)&&P.slot(r)!==P.slot(candidate))return toast('Unequip this item before changing its slot.');
+        if(!P.isRow(candidate)&&P.isRow(r)){r.worn=false;if(/^equipped$/i.test((r.location||'').trim()))r.location='';}
         r.itemRules=next;
       }
       catch(e){return toast(e.message);}
