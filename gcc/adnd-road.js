@@ -370,10 +370,9 @@
   }
   function meet() {
     const { P, M, map } = window.ROAD, n = FOES.filter(fighting).length, who = n + ' ' + plural(M.name, n);
-    const yd = P.dist.yd, lt = light();
+    const yd = P.dist.yd;
+    if(P.contact){ENC.groups[0].intro='You break off talks and attack.';present();return;}
     if(P.watch!==undefined)nar(P.watch?P.watch+' is on watch when the camp is disturbed.':'The camp is unguarded.');
-    const headTxt = (map.roadY ? 'Encounter on the road' : 'Encounter in the wilds');
-    const sub = cap(map.T.label) + ' · ' + partOfDay(getClock(CUR).min) + ' · ' + lt[0];
     const reaction=P.reaction, surprised=P.sur.pc&&!P.sur.foe;
     const unseen=P.sur.foe&&!P.sur.pc;
     if (!unseen) sys('Reaction: '+(reaction.roll?'d100 <b>'+reaction.roll+'</b>'+
@@ -385,25 +384,84 @@
       card(''); fight(); return;
     }
     const peaceful=!unseen&&reaction.peaceful;
-    const attitude=unseen?'Unaware':reaction.label;
     const behaviour=unseen?'':peaceful?(reaction.talk&&reaction.score>55?' They offer a greeting.':' They leave room for you to pass.'):
       reaction.hostile?' They threaten you.':' They watch you warily.';
     if(!reaction.hostile) ENC.groups[0].intro='You engage the '+plural(M.name,n)+'.';
-    const ev = evadeChance(), pc = pursueChance();
     const lede = (P.inCamp ? 'Something comes on your camp. ' : '') + (unseen ? cap(who) + ', about ' + yd + ' yards off. They have not noticed you.' : cap(who) + (P.inCamp ? '' : ' ahead') + ', about ' + yd + ' yards off. They have seen you.');
     nar(lede+behaviour);
     sys('Surprise: you d6 <b>' + P.sur.rp + '</b> · them d6 <b>' + P.sur.rf + '</b>. ' + (unseen ? 'They are surprised for ' + P.sur.foe + ' segment' + (P.sur.foe > 1 ? 's' : '') + '.' : P.sur.foe && P.sur.pc ? 'Both sides are surprised.' : surprised?'They notice you first.':'Neither side is surprised.') +
       ' Number from ' + ESC(P.numberFrom || 'the table') + '.' + ' Distance ' + (P.dist.close ? '1d3' : '1d4+4') + ' → ' + P.dist.roll + ' × 10 yd.' + (P.lair ? ' They are at their lair.' : M.lairChance ? ' They are away from their lair.' : ''));
     if (M.source === 'mm') sys(ESC(M.book) + ': fought with Monster Manual figures; it carries no OSRIC loot.');
-    const flee = peaceful ? '<button type="button" class="rc-b rc-gold" data-rc="pass">Pass peacefully<small>no pursuit</small></button>' : unseen ? '<button type="button" class="rc-b" data-rc="slip">Slip away<small>unseen — you get away</small></button>'
-      : '<button type="button" class="rc-b" data-rc="flee">Flee<small>' + Math.max(0, Math.min(100, ev.chance)) + '% to get away if they chase</small></button>';
-    const par = canParley() ? '<button type="button" class="rc-b" data-rc="parley" title="OSRIC PG Table 1.6.2.8a: d100 + your Charisma reaction modifier">Parley<small>reaction ' + fmt(chaReaction()) + ' for Charisma</small></button>'
-      : '<button type="button" class="rc-b" disabled title="No opportunity for parley">Parley<small>they cannot talk</small></button>';
-    card('<div class="rc-h"><span class="sc">' + headTxt.toUpperCase() + '</span><span>' + ESC(sub) + '</span></div>' +
-      '<div class="rc-t">' + '<b>'+attitude+'</b> · '+ESC(lede+behaviour) + '</div>' +
-      '<div class="rc-row"><button type="button" class="rc-b' + (peaceful?'':' rc-gold') + '" data-rc="fight">Fight<small>' + (unseen ? 'strike while they are unaware' : peaceful?'initiate hostilities':'stand and fight here') + '</small></button>' + par + flee + '</div>' +
-      (unseen||peaceful ? '' : '<div class="rc-n">Flee · will they chase? ' + pc.chance + '% (' + ESC(pc.why) + ') · DMG evasion: ' + ev.parts.map(p => p[0] === 'base' ? 'base 80%' : ESC(p[0]) + ' ' + fmt(p[1])).join(' · ') + '</div>'));
-    $('road-card').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => choose(b.dataset.rc));
+    present();
+  }
+  function action(key,label,hint='',primary=false){
+    return '<button type="button" class="rc-b'+(primary?' rc-gold':'')+'" data-rc="'+key+'">'+
+      ESC(label)+(hint?'<small>'+ESC(hint)+'</small>':'')+'</button>';
+  }
+  function greeting(P,M){
+    if(P.reaction.hostile)return '“Speak quickly. Why should we let you through?”';
+    if(!P.reaction.peaceful)return '“Keep your distance. What do you want?”';
+    if(/pilgrim/i.test(M.name))return '“Peace, traveller. We are bound for a shrine. May your road be safe.”';
+    if(/merchant|caravan|drover/i.test(M.name))return '“Mind the pack animals, friend. There is room to pass.”';
+    return '“We mean you no harm. How goes your journey?”';
+  }
+  // Drawing a card never spends time, repeats narration or rolls dice.
+  function present(view='main'){
+    const {P,M,map}=window.ROAD, r=P.reaction, unseen=P.sur.foe&&!P.sur.pc;
+    const n=FOES.filter(fighting).length, who=n+' '+plural(M.name,n);
+    const safe=!unseen&&r.peaceful, talking=P.contact&&view==='main';
+    const where=P.inCamp?'At camp':map.roadY?'On the road':'In the wilds';
+    const head='<div class="rc-h"><span class="sc">'+where+' · '+ESC(map.T.label)+'</span><span>'+light()[0]+'</span></div>'+
+      '<div class="rc-t"><b>'+ESC(cap(who))+'</b> · '+P.dist.yd+' yd · '+(unseen?'Unaware':r.label)+'</div>';
+    const back=action('back-meet','Back');
+    let line,buttons;
+    if(view==='attack'){
+      line='They are allowing you to pass. Attacking will start combat.';
+      buttons=back+action('attack-now','Attack anyway');
+    }else if(view==='observe'){
+      const speed=speeds(), ev=evadeChance();
+      line=(unseen?'They have not spotted you. ':P.lair?'You are at their lair. ':'They can see you. ')+
+        (speed.mine>speed.theirs?'Your party is faster.':speed.mine===speed.theirs?'Your speeds are equal.':'They are faster than your party.')+
+        (unseen?' You can slip away unnoticed.':safe?' They will let you pass.':
+          ' Pursuit '+pursueChance().chance+'% · Evasion if pursued '+Math.max(0,Math.min(100,ev.chance))+'%.');
+      buttons=back;
+    }else if(talking){
+      line=greeting(P,M);
+      buttons=action('parley','Ask to pass',safe?'part peacefully':'refusal can lead to combat',true)+
+        (safe?action('news','Ask about travel','then part peacefully'):action('yield','Give way','+15 reaction · 30 min if accepted'))+
+        action('options','Other actions','both sides aware');
+    }else{
+      line=unseen?'They have not noticed you. Speaking will reveal your position.':
+        safe?'They leave you room to pass.':r.hostile?'They threaten you.':'They watch you warily.';
+      buttons=(unseen?action('slip','Slip away','unnoticed',true):safe?action('pass','Pass peacefully','no pursuit',true):action('flee','Flee','risk pursuit'))+
+        (r.talk?action('speak','Speak','Charisma '+fmt(chaReaction()),!safe&&!unseen):'')+
+        action('observe','Observe','compare pace')+action('fight','Fight',unseen?'use surprise':'attack');
+    }
+    const el=card(head+'<div class="rc-speech">'+ESC(line)+'</div><div class="rc-row">'+buttons+'</div>');
+    el.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{
+      if(!b.isConnected||CB||P.done||window.ROAD?.P!==P)return;
+      choose(b.dataset.rc);
+    });
+  }
+  function speak(){
+    const {P,M}=window.ROAD;
+    if(!canParley())return;
+    if(!P.contact){
+      const next={...P,contact:true,sur:{...P.sur,pc:0,pcBase:0,foe:0}};
+      if(!store(next)){toast('Could not save the conversation. Try again.');return;}
+      Object.assign(P,next);
+      nar(M.name+' · '+greeting(P,M));
+    }
+    present();
+  }
+  function advice(){
+    const {P,map,M}=window.ROAD;
+    if(!P.contact||!P.reaction.peaceful)return;
+    const min=getClock(CUR).min;
+    const tip=min<420||min>=1020?'“Full daylight starts at 7 AM. Keep a watch if you camp.”':
+      '“You have '+Math.floor((1020-min)/60)+' hours and '+Math.floor((1020-min)%60)+' minutes before the light begins to fade.”';
+    nar(M.name+' · '+tip+(map.roadY?' “Follow the road to keep your bearings.”':' “Keep a landmark in sight.”'));
+    finish('parleyed');
   }
   function fight(close) {
     const { P } = window.ROAD, g = ENC.groups[0];
@@ -415,6 +473,13 @@
   }
   function choose(what) {
     const { P, M } = window.ROAD;
+    if(what==='observe'||what==='options')return present(what);
+    if(what==='back-meet')return present(P.contact?'options':'main');
+    if(what==='speak')return speak();
+    if(what==='news')return advice();
+    if(what==='yield')return parley(true);
+    if(what==='fight'&&P.reaction.peaceful&&!(P.sur.foe&&!P.sur.pc))return present('attack');
+    if(what==='attack-now')what='fight';
     if (what === 'pass' && P.reaction.peaceful) {
       nar('You give the '+plural(M.name,2)+' room and part in peace.');
       finish('parleyed');return;
@@ -447,17 +512,17 @@
   // GM-ruling placeholders (Dec 2026, to confirm): "obviously outmatched" / "obviously going to win" = outnumbered 3 to 1.
   const CHA_REACTION = { 3: -25, 4: -20, 5: -15, 6: -10, 7: -5, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0, 13: 5, 14: 10, 15: 15, 16: 25, 17: 30, 18: 35, 19: 40 };
   function chaReaction() { const c = Math.max(3, Math.min(19, parseInt(CUR.cha, 10) || 10)); return CHA_REACTION[c]; }
-  function parley() {
+  function parley(yieldWay=false) {
     const { M } = window.ROAD, n = FOES.filter(fighting).length, us = 1 + party().filter(m => aHp(m) > 0).length;
     // Speaking applies Charisma once to the existing roll. Talking to a
     // peaceful traveller cannot turn numerical superiority into an ambush.
     const reaction=window.ROAD.P.reaction;
-    if(!reaction.talk)return;
-    const mod=chaReaction(), r=Math.max(reaction.peaceful?46:1,Math.min(100,reaction.roll+reaction.mod+mod));
+    if(!reaction.talk||!window.ROAD.P.contact)return;
+    const mod=chaReaction(), r=Math.max(reaction.peaceful?46:1,Math.min(100,reaction.roll+reaction.mod+mod+(yieldWay?15:0)));
     const win=!reaction.peaceful&&n>=us*3, lose=us>=n*3, them='the '+plural(M.name,n);
     const row=[band(r),r>55?'pass':r>45?(win?'fight':'pass'):r>5&&r<=25&&lose?'go':'fight'];
     sys('Parley: d100 <b>'+reaction.roll+'</b> (original roll) '+fmt(reaction.mod)+' circumstances '+fmt(mod)+' Charisma'+
-      (reaction.peaceful?' (minimum neutral)':'')+' = <b>'+r+'</b> — '+row[0]+'.');
+      (yieldWay?' +15 giving way':'')+(reaction.peaceful?' (minimum neutral)':'')+' = <b>'+r+'</b> — '+row[0]+'.');
     card('');
     const say = {
       'Very hostile': cap(them) + ' answer with a war-cry and charge.',
@@ -470,6 +535,9 @@
     }[row[0]];
     nar(say);
     if (row[1] === 'fight') { ENC.groups[0].intro='Talks have broken down.'; window.ROAD.P.sur = { pc: 0, foe: 0, rp: 0, rf: 0, pcBase: 0 }; fight(); return; }
+    if(yieldWay&&row[1]==='pass'){
+      addMinutes(CUR,30);hud();nar('You wait half an hour for them to move on.');
+    }
     finish(row[1] === 'go' ? 'evaded' : 'parleyed');
   }
   function caught(hours) {
@@ -599,6 +667,7 @@
     '#road-card .rc-b small{font-family:Alegreya,serif;font-weight:500;font-size:12px;color:#b9a888}#road-card .rc-b:hover:not(:disabled){border-color:#e2b45c}' +
     '#road-card .rc-gold{color:#1b140c;background:linear-gradient(180deg,#f0c873,#c8913a);border-color:#f6dca0}#road-card .rc-gold small{color:#4a3518}' +
     '#road-card .rc-n{font-size:12px;color:#8f8066;line-height:1.45}';
+  css.textContent+='#road-card{max-height:90%;overflow:auto;box-sizing:border-box}#road-card .rc-row{flex-wrap:wrap}#road-card .rc-b{flex:1 1 112px}#road-card .rc-speech{line-height:1.4;color:#dccfb8}';
   document.head.appendChild(css);
 
   const statBlock = (osricId, r) => monsterFor({ osricId }, r || Math.random);
