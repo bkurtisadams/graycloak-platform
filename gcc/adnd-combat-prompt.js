@@ -1,5 +1,36 @@
 // Only the existing encounter controller changes turns or grants rewards.
 window.CombatPrompt=(()=>{
+  // Keep the original shortcut numbers even when intervening slots disappear.
+  function actions(manual,aim){
+    const w=manual&&!aim?actorNow():null,allowed=new Set();
+    if(w){
+      const you=w===ME0,x=declOf(w),limited=you&&(CB.heroicOnly||CB.mac2);
+      const target=CB.target,attack=!x||DK_ATK.has(x.k);
+      if(CB.heroicOnly&&you)allowed.add('attack');
+      else if(attack&&!(you&&CB.threw)){
+        const gate=target&&fighting(target)?attackGate(w,target):{};
+        if(!gate.no)allowed.add('attack');
+        if(!limited&&(!x||x.k==='close'))allowed.add('close');
+      }
+      if(!limited){
+        if(!wMoved(w)&&!casting(w)){
+          if(x?.k==='cast'&&!x.lost&&!x.begun)allowed.add('cast');
+          else if((CB.inSurprise||!x||x.k==='other'&&x.sub==='turn')&&
+            castOptions(w).some(o=>o.ok&&(o.turn?(!x||x.k==='other'&&x.sub==='turn'):CB.inSurprise)))allowed.add('cast');
+        }
+        if(you&&!CB.inSurprise&&!CB.init?.mac&&!CB.moved&&!CB.threw&&holdSegments().length)allowed.add('hold');
+        if(attack&&(you?weaponList():hWeapons(w)).length>1)allowed.add('switch');
+        if(!x||x.k==='other')allowed.add('use');
+        const flight=!x||x.k==='flee'||(you&&SC==='road'&&x.k==='move'&&!engagedFoes().length);
+        if(flight&&!casting(w)&&(you?moveBudget()>CB.moved:hBudget()>HT().moved))allowed.add('flee');
+      }
+    }
+    for(const b of $('abar').querySelectorAll('.slot[data-cact]')){
+      const key=b.dataset.cact;
+      b.hidden=b.disabled=!allowed.has(key);
+      if(key==='flee')b.title=w===ME0?'Auto-retreat · foes in reach strike at +4':'Fall back toward your company';
+    }
+  }
   function update(actor,status){
     const box=$('combat-prompt');
     if(!CB||!box)return;
@@ -7,6 +38,7 @@ window.CombatPrompt=(()=>{
     const end=box.querySelector('[data-cact=end]');
     const commit=box.querySelector('[data-commit]');
     const aim=!!CB.aim;
+    actions(manual,aim);
     const text=aim?'Choose a spell target · Esc cancels':declare?'Round '+CB.round+' · Declare actions':
       manual?actor+' · '+(CB.inSurprise?'Surprise':('Segment '+(CB.seg||1))):status;
     if(box.firstElementChild.textContent!==text)box.firstElementChild.textContent=text;
