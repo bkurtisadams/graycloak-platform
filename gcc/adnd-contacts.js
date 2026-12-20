@@ -28,6 +28,15 @@ window.GCCContacts=(()=>{
     field('greeting','Greeting');field('news','Reply to “Any news?”');
     field('shop','Merchant · settlements only',shops);
     field('quest','Hommlet quest contact · shares existing quests',quests);
+    field('job','Custom quest · once per character per actor',{'':'None',talk:'Speak to someone in Hommlet',kill:'Defeat creatures'});
+    field('title','Quest title');field('offer','Offer');
+    field('recipient','Speak to',{wench:'Innkeeper',smith:'Smith',trader:'Trader',druid:'Druid'});
+    field('creature','Creature name · exact match, blank for any');
+    field('number','Number to defeat');field('gold','Gold reward');field('experience','XP reward');
+    field('thanks','Completion dialogue');
+    for(const key of ['title','creature','number','gold','experience']){
+      controls[key].rows=1;controls[key].maxLength=80;
+    }
     const note=document.createElement('small');body.append(note);
     function update(){
       const hostile=stance.value==='hostile';
@@ -35,13 +44,27 @@ window.GCCContacts=(()=>{
       note.textContent=hostile?'Hostile creatures enter combat. Conversation settings are kept until peaceful.':
         'Peaceful contacts can speak and trade. Friendly contacts do not join the party.';
       for(const [key,el] of Object.entries(controls))if(key!=='disposition')el.parentElement.hidden=hostile;
+      const kind=controls.job.value;
+      for(const key of ['title','offer','recipient','creature','number','gold','experience','thanks']){
+        controls[key].parentElement.hidden=hostile||!kind||(key==='recipient'&&kind!=='talk')||
+          (['creature','number'].includes(key)&&kind!=='kill');
+      }
     }
+    controls.job.onchange=update;
     stance.onchange=update;update();
-    return ()=>Object.fromEntries(Object.entries(controls).map(([k,el])=>[k,el.value.trim()]));
+    return ()=>{
+      const c=Object.fromEntries(Object.entries(controls).map(([k,el])=>[k,el.value.trim()]));
+      if(c.job){
+        if(!c.title)throw Error('Enter a quest title.');
+        if(c.job==='kill'&&!/^[1-9]\d{0,3}$/.test(c.number))throw Error('Enter a count from 1 to 9999.');
+        if(![c.gold,c.experience].every(v=>/^\d{0,7}$/.test(v)))throw Error('Use whole rewards from 0 to 9999999.');
+      }
+      return c;
+    };
   }
   function place(m){
     const p=m.placement,c=m.contact||m.template?.contact||{};
-    return {contactId:m.id,id:SC==='hommlet'&&Object.hasOwn(quests,c.quest)&&c.quest||'contact-'+m.id,
+    return {job:c.job?c:null,contactId:m.id,id:SC==='hommlet'&&Object.hasOwn(quests,c.quest)&&c.quest||'contact-'+m.id,
       x:p.x,y:p.y,_room:bldgAt(p.x,p.y),npc:m.name,name:m.name,kind:'contact',
       stance:disposition(m),shop:Object.hasOwn(shops,c.shop)?c.shop:'',greet:c.greeting||'',news:c.news||''};
   }
@@ -58,16 +81,17 @@ window.GCCContacts=(()=>{
     if(!reply)Q?.talked(p.id);
     const greeting=p.greet||(p.stance==='friendly'?'Good to see you, friend.':'What brings you here?');
     const speech=reply?p.news:greeting;
+    const custom=Q?.contactWork(p);
     const work=Q?.hasWork(p.id);
     const trade=p.shop&&inSettlement();
     const body='<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+ESC(speech)+'</p>'+
       '<div class="row">'+(p.news?'<button class="btn" data-news>'+(reply?'Back':'Any news?')+'</button>':'')+
       (trade?'<button class="buy" data-trade>Trade</button>':'')+'</div>'+
-      (work?'<div class="cat">Work · '+ESC(quests[p.id]||'')+'</div>'+Q.workBody(p):'');
+      (work?'<div class="cat">Work · '+ESC(quests[p.id]||'')+'</div>'+Q.workBody(p):'')+(custom?.html||'');
     winShell(p.name,attitudes[p.stance]+(trade?' · '+shops[p.shop]:''),body,
       '<div class="win-f"><button class="btn" data-close>Leave</button></div>','',415);
     bindClose();
-    if(work)Q.bindWork(win,()=>open(p,reply));
+    if(work||custom)Q.bindWork(win,()=>open(p,reply),custom?.quest);
     const news=win.querySelector('[data-news]'),shop=win.querySelector('[data-trade]');
     if(news)news.onclick=()=>open(p,!reply);
     if(shop)shop.onclick=()=>openPlaceWin({...p,contact:p,id:'shop-'+p.contactId,kind:'shop',greet:greeting});
