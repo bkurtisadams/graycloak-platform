@@ -201,11 +201,23 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 .initbar .sep{width:1px;height:22px;background:var(--brd2)}
 .chip{width:24px;height:24px;border-radius:50%;border:2px solid #b0503f;background:#3d221b;color:#ffd9cf;font-family:Cinzel,serif;font-size:11px;display:flex;align-items:center;justify-content:center}
 .chip.me{width:28px;height:28px;font-size:12px;border-color:var(--gold);background:#4a3720;color:var(--gold);box-shadow:0 0 8px rgba(226,180,92,.7)}
-.tgt{width:250px;max-width:100%;box-sizing:border-box;background:rgba(20,15,10,.92);border:1px solid #b0503f;border-radius:4px;padding:10px 12px;display:none;flex-direction:column;gap:6px;pointer-events:auto}
-.tgt.on{display:flex}
+#tgt{display:none;width:224px;max-width:100%;box-sizing:border-box;background:rgba(20,15,10,.95);border:1px solid #985039;border-radius:5px;padding:6px 9px;pointer-events:auto;font:14px/1.22 Alegreya,serif;color:var(--tx2);overflow-wrap:anywhere}
+#tgt.on{display:block}
+#tgt .target-title,#tgt .target-line{display:flex;align-items:center;gap:7px;justify-content:space-between}
+#tgt .target-title{background:none;border:0;width:100%;padding:0;color:#ffe8b5;text-align:left;font:inherit;font-weight:700;cursor:pointer}
+#tgt .target-title span,#tgt .odds{white-space:nowrap;color:var(--gold)}
+#tgt .target-line{margin-top:3px;font-size:13px}
+#tgt .hpbar{height:6px;flex:1}
+#tgt .target-extra{border-top:1px solid var(--brd);margin-top:5px;padding-top:4px;font-size:13px}
+#tgt .foe{color:#ffac92}
+#world:has(#combat-prompt) #vp #gh-sky{padding:4px 9px;border-radius:5px;left:16px}
+#world:has(#combat-prompt) #vp #gh-sky small{display:none}
+#world:has(#combat-prompt) #vp #gh-sky b{font:600 14px/1.4 Alegreya,serif}
+#world:has(#combat-prompt) #vp #gh-sky b:after{content:" ▾"}
+#world:has(#combat-prompt) #vp #gh-sky[aria-expanded=true] b:after{content:" ▴"}
 .decl{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);width:520px;max-width:calc(100% - 16px);box-sizing:border-box;background:rgba(20,15,10,.96);border:1px solid var(--gold);border-radius:4px;padding:10px 14px;display:none;flex-direction:column;gap:0;z-index:5;box-shadow:0 12px 34px rgba(0,0,0,.7)}
 .decl.on{display:flex}.decl .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.decl .who{width:100%;font-family:Cinzel,serif;font-weight:700;font-size:13px;color:#f4ead2}.decl .btn.cur{border-color:var(--gold);color:var(--gold)}
-.tgt .hpbar{height:10px}
+
 .feed .card .d{font-size:13px;color:var(--tx2)}
 .feed .card .d b{color:#f4ead2}
 .foe{color:var(--foe)}.hit{color:var(--good)}.miss{color:var(--tx3)}.ally{color:#9fd0a8}
@@ -543,7 +555,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=197700" data-host="scene"></script>
+<script src="adnd-session.js?v=197800" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=190800"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -3249,7 +3261,7 @@ function newRound(){
   CB.manualPlans=null;CB.openPlans=null;CB.foldPlans=false;
   planFoes();planAllies();
   CB.declL=declarers();CB.declL.forEach(w=>declDefault(w));
-  if(CB.declL.length){CB.phase='declare';CB.seg=0;CB.init={pcSeg:'?',foeSeg:'?'};renderInit();barState();declWin();return;}
+  if(CB.declL.length){CB.phase='declare';CB.seg=0;CB.init={pcSeg:'?',foeSeg:'?'};renderInit();barState();declWin();renderTarget();return;}
   rollInit();
 }
 function rollInit(){
@@ -4336,44 +4348,78 @@ function thrownPreview(a,f,w){
   const th=a===ME0?pcToHit(f,missile):allyToHit(a,f,aStat(a),missile,{ranged:true,hurl:true});
   return hitPreview(th,th.mod);
 }
+// Both attack paths supply the same modifiers they use for the actual roll.
+function targetReach(f,w,reach,mode,hench){
+  const a=hench?.a;
+  const stop=message=>({blocked:true,how:'<b class="foe">'+message+'</b>'});
+  if(a?aStat(a).ranged:w.ranged){
+    if(a?hench.moved:CB.moved)return stop('Moved · no shot this round');
+    if(!inRange(w.range,a||ME(),f))return stop('Out of range');
+    if(a?!canFire(a):w.rof<1&&(CB.reloadPC||0)>CB.round)return stop('Winding the crossbow');
+    const count=a?aAmmo(a):ammoCount(w.ammo);
+    return {blocked:!count,how:count+' '+(AMMO_WORD[w.ammo]||'shots')};
+  }
+  if(!a&&w.hurledOnly){
+    if(w.thrown&&!inRange(w.thrown.inc,ME(),f))return stop('Out of range');
+    const count=throwCount(CUR,w.name);
+    return {blocked:!count,how:count+' to throw'};
+  }
+  if(reach)return (a?mode==='blocked':CB.pcNoAtk.has(f))?stop('Closed · strike next round'):{how:''};
+  if(mode==='shift')return {how:'Step, then strike'};
+  if(mode==='charge')return {how:'Charge (+2) or close in'};
+  return stop(mode==='close'?'Close in · no attack this round':'out of reach');
+}
+function targetSummary(el,f,w,th,mode,reach,dd,free,hench=null){
+  const expanded=el._target===f&&el._expanded;
+  el._target=f;el._expanded=!!expanded;
+  const mods=(th.parts||th.mods||[]).map(([n,label])=>sgn(n)+label).join(' · ');
+  const distance=reach?'within 10 ft':Math.round(dd*ftSq()/5)*5+' ft away';
+  const detail=hench?ftOf(Math.max(0,hBudget()-hench.moved))+' ft left · '+aHp(hench.a)+'/'+aMax(hench.a)+' HP':'';
+  const {blocked,how}=targetReach(f,w,reach,mode,hench);
+  const odds=blocked?'':free?'No roll needed':hitPreview(th,th.mod);
+  const warning=!!how;
+  return `<button type="button" class="target-title" aria-expanded="${!!expanded}" aria-controls="target-extra" title="Target details and attack modifiers">
+    <b>⌖ ${ESC(f.name)}</b><span>AC ${foeAC(f)} ${expanded?'▴':'▾'}</span></button>
+    <div class="target-line"><div class="hpbar"><i style="width:${Math.min(100,Math.max(0,100*f.hp/f.hpMax))}%"></i></div>${cap(woundWord(f))}</div>
+    <div class="target-line"><span>${hench?ESC(aFirst(hench.a))+' · ':''}${ESC(w.name)}</span><b class="odds">${odds}</b></div>
+    ${warning?'<div class="target-line">'+how+'</div>':''}
+    <div class="target-extra" id="target-extra" ${expanded?'':'hidden'}>
+      <div>${sizeName[f.M.size]||''} · ${distance}${cramped(f)?' · cramped':''}</div>
+      ${warning?'':'<div>In reach</div>'}
+      ${free?'':'<div>Roll needed before modifiers · '+th.need+'</div><div>'+ESC(mods||'No modifiers')+'</div>'}
+      ${detail?'<div>'+detail+'</div>':''}
+    </div>${foeFxHtml(f)}`;
+}
+function showTarget(el){
+  el.querySelector('.target-title').onclick=e=>{
+    const b=e.currentTarget;
+    el._expanded=!el._expanded;
+    b.setAttribute('aria-expanded',String(el._expanded));
+    b.querySelector('span').textContent=b.querySelector('span').textContent.slice(0,-1)+(el._expanded?'▴':'▾');
+    el.querySelector('.target-extra').hidden=!el._expanded;
+  };
+  el.classList.add('on');
+}
 function renderHenchTarget(f,el){
   const h=HT(),a=h.a,st=aStat(a),w=st.ranged||st.melee,reach=canReach(a,f),dd=dist(a,f),mode=CB.phase==='hench'?henchMode(a,f):null;
   const th=allyToHit(a,f,st,w,{ranged:!!st.ranged,charge:mode==='charge'});
-  let how;
-  if(st.ranged)how=h.moved?'<b class="foe">moved — no shot this round</b>':!inRange(st.ranged.range,a,f)?'<b class="foe">out of range</b>':!canFire(a)?'<b class="foe">winding the crossbow</b>':aAmmo(a)+' '+(AMMO_WORD[st.ranged.ammo]||'shots');
-  else if(reach)how=mode==='blocked'?'<b class="foe">it closed with them — strike next round</b>':'in reach';
-  else how=mode==='shift'?'a step to a clear blow, then strike':mode==='charge'?'charge (+2) or close in':mode==='close'?'close in (no attack this round)':'out of reach';
-  el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET · FOR '+ESC(aFirst(a).toUpperCase())+'</div>'+
-    '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+sizeName[f.M.size]+'</span></div>'+
-    '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
-    '<div style="font-size:13px;color:var(--tx2)">'+ESC(aFirst(a))+' with <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
-    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd*ftSq()/5)*5+' ft away')+' · <b style="color:#f4ead2">'+(helpless(f)&&!st.ranged?'no roll needed':hitPreview(th,th.mod))+'</b></div>'+foeFxHtml(f)+
-    '<div style="font-size:12px;color:var(--tx3)">Move left: '+ftOf(Math.max(0,hBudget()-h.moved))+' ft · HP '+aHp(a)+'/'+aMax(a)+'</div>'+
+  el.innerHTML=targetSummary(el,f,w,th,mode,reach,dd,helpless(f)&&!st.ranged,h)+
     (CB.phase==='hench'&&!st.ranged&&!reach&&(!declOf(a)||declK(a)==='missile')&&canThrowAt(a,f)?'<button class="btn" data-tact="throw" style="margin-top:4px;width:100%">Throw '+ESC(hWeapon(a).name.toLowerCase())+' · '+thrownPreview(a,f,hWeapon(a))+'</button>':'');
   el.querySelectorAll('[data-tact]').forEach(b=>b.onclick=()=>henchAttack(f,b.dataset.tact));
-  el.classList.add('on');
+  showTarget(el);
 }
 function renderTarget(){
-  const f=CB&&CB.target,el=$('tgt');if(!f||!fighting(f)){el.classList.remove('on');return;}
+  const f=CB&&CB.target,el=$('tgt');if(!f||!fighting(f)){el._target=null;el.classList.remove('on');return;}
   if(HT()){renderHenchTarget(f,el);return;}
   const w=curWeapon(),dd=dist(f,ME()),reach=canReach(ME0,f),mode=CB.phase==='pc'?attackMode(f):null;
   const th=pcToHit(f,w.hurledOnly&&w.thrown?{...w,ranged:true,hurl:true,range:w.thrown.inc}:w,{charge:mode==='charge'});
-  let how;
-  if(w.ranged)how=(CB.moved?'<b class="foe">you moved — no shot this round</b>':!inRange(w.range,f,ME())?'<b class="foe">out of range</b>':w.rof<1&&(CB.reloadPC||0)>CB.round?'<b class="foe">winding the crossbow</b>':ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'shots'));
-  else if(w.hurledOnly)how=throwCount(CUR,w.name)+' to throw';
-  else if(reach)how=CB.pcNoAtk.has(f)?'<b class="foe">it closed with you — strike next round</b>':'in reach';
-  else how=mode==='shift'?'a step to a clear blow, then strike':mode==='charge'?'charge (+2) or close in':mode==='close'?'close in (no attack this round)':'out of reach';
-  el.innerHTML='<div class="sc" style="font-size:11px;letter-spacing:1.5px;color:var(--foe)">TARGET</div>'+
-    '<div style="display:flex;align-items:baseline;gap:8px"><b class="cz" style="font-size:15px">'+ESC(f.name)+'</b><span style="font-size:12px;color:var(--tx3)">AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+sizeName[f.M.size]+'</span></div>'+
-    '<div class="hpbar"><i style="width:'+Math.max(0,f.hp/f.hpMax*100)+'%"></i></div>'+
-    '<div style="font-size:13px;color:var(--tx2)">With <b style="color:#f4ead2">'+ESC(w.name.toLowerCase())+'</b> · '+how+'</div>'+
-    '<div style="font-size:13px;color:var(--tx2)">'+cap(woundWord(f))+' · '+(reach?'within 10 ft':Math.round(dd*ftSq()/5)*5+' ft away')+' · <b style="color:#f4ead2">'+(helpless(f)&&!w.ranged&&!w.hurledOnly?'no roll needed':hitPreview(th,th.mod))+'</b></div>'+foeFxHtml(f)+
+  el.innerHTML=targetSummary(el,f,w,th,mode,reach,dd,helpless(f)&&!w.ranged&&!w.hurledOnly)+
     (CB.phase==='pc'&&!CB.heroicOnly&&!CB.mac2&&!CB.threw&&(!declOf(ME0)||declK(ME0)==='missile')&&(w.hurledOnly||!reach)&&canThrowAt(ME0,f)?'<button class="btn" data-tact="throw" style="margin-top:4px;width:100%" title="A hurled weapon: Dexterity to hit, Strength on the damage. You may throw after moving, or throw and then move in.">Throw '+ESC(w.name.toLowerCase())+' · '+Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(CUR,w.name))+' · '+thrownPreview(ME0,f,w)+'</button>':'')+
     (CB.phase==='pc'&&heroicReady()?'<button class="btn" data-heroic="1" style="margin-top:4px;width:100%" title="OSRIC 1.3.4.3: in segment 1, one attack for each of your levels, each on a different foe in reach that has under 8 hit points">Heroic assault · '+Math.min(pcLvl(),heroicTargets().length)+' foe'+(Math.min(pcLvl(),heroicTargets().length)>1?'s':'')+'</button>':'')+
     (CB.heroicOnly?'<div style="font-size:12px;color:var(--tx3);margin-top:2px">Segment 1 — or press Space to wait for your initiative.</div>':CB.mac2?'<div style="font-size:12px;color:var(--tx3);margin-top:2px">Segment '+CB.seg+' — your next attack.</div>':'');
   el.querySelectorAll('[data-tact]').forEach(b=>b.onclick=()=>pcAttack(f,b.dataset.tact));
   {const hb=el.querySelector('[data-heroic]');if(hb)hb.onclick=()=>heroicAssault();}
-  el.classList.add('on');
+  showTarget(el);
 }
 let EXPLORE_BAR=null;
 const CBAR=[['attack','Attack','M4 16 15 5M12 4h4v4M6 12l2 2'],['cast','Cast','M10 2l2 5.2 5.5.6-4.2 3.6 1.3 5.4L10 14l-4.6 2.8 1.3-5.4L2.5 7.8 8 7.2z'],['hold','Hold initiative','M6 3h8M6 17h8M7 3c0 4 6 4 6 7s-6 3-6 7M13 3c0 4-6 4-6 7s6 3 6 7'],['switch','Switch weapon','M4 6h10v10M8 10l6-4'],['use','Use item','M4 7h12v10H4zM7 7V4h6v3'],['flee','Flee','M3 10h9M8 5l5 5-5 5M15 4v12']];
