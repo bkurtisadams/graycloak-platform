@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199914" data-host="scene"></script>
+<script src="adnd-session.js?v=199915" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199914"></script>
+<script src="adnd-documents.js?v=199915"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -1714,7 +1714,7 @@ function draw(){
   if(gridOn)drawGrid(z);
   // lighting
   if(!visCache){visCache=visPoly(V().x,V().y,60);allyVis.clear();}
-  if(!lightVis.length)lightVis=S.lights.map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
+  if(!lightVis.length)lightVis=activeLights().map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
   dctx.globalCompositeOperation='source-over';dctx.clearRect(0,0,W,H);
   const base=inB!=null?Math.max(0.12,amb-0.35):amb;
   dctx.fillStyle='rgba(6,5,3,'+(0.9*(1-base)).toFixed(3)+')';dctx.fillRect(0,0,W,H);
@@ -2242,7 +2242,7 @@ async function changeFloor(t){
   try{if(!await loadScene(SC,to))return false;}catch(e){toast("Could not load the stairs. Try again.");return false;}
   buildSegs();stairHold=true;savePos();addMinutes(CUR,1);placeParty();
   nar(up?'You climb the stairs.':'You go down the stairs'+(S.dark?' into darkness.':'.'));logl('Stairs to the '+(SCENES[SC].levelNames[to]||to).toLowerCase()+'.');
-  if(S.dark&&!torchLit&&!infraSq()&&!allyInfra().length)toast('It is pitch dark down here. Light a '+lightName()+' (5).');
+  if(S.dark&&!torchLit&&!spellLights().length&&!infraSq()&&!allyInfra().length)toast('It is pitch dark down here. Light a '+lightName()+' (5).');
   hud();draw();
 }
 function finishWalk(squares,then){
@@ -2470,9 +2470,9 @@ function inLightSource(x,y){
   if(inMyLight(x,y))return true;
   if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r&&clearSight(L,x,y)))return true;
   // A fixed light counts only where it actually falls: not through a wall (v0.32.1).
-  if(segCache&&!lightVis.length&&(S.lights||[]).length)lightVis=S.lights.map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
+  if(segCache&&!lightVis.length&&(S.lights||[]).length)lightVis=activeLights().map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
   if(lightVis.length)return lightVis.some(({L,poly})=>Math.hypot(L.x-x,L.y-y)<=L.r&&poly.length>2&&pip(x,y,poly));
-  return (S.lights||[]).some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
+  return activeLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r);
 }
 function toggleTorch(){
   if(!torchLit&&!lanternItem()&&!(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0)){toast('You have no torch or lantern. The trader sells them.');return;}
@@ -2862,6 +2862,65 @@ function renderWield(){
   el.innerHTML=(w.ranged?WSVG.ranged:WSVG.melee)+'<div style="min-width:0"><div class="wl">WIELDING</div><div class="wn">'+ESC(w.name)+'</div><div class="ws">'+ESC(weaponLine(w))+'</div></div><span class="wa">▾</span>';
   el.onclick=e=>{e.stopPropagation();toggleWpick();};
 }
+// Fixed lights may be lamps, magic or ambient illumination. Only marked fires
+// are eligible. Keep extinction in the scene state, never mutate the map.
+function flameKey(L,i){return '@fire:'+JSON.stringify([L.id??i,L.x,L.y]);}
+function sceneFlame(L){return L.fire===true||['fire','magical-fire','wall-of-fire'].includes(L.kind);}
+function activeLights(){
+  return (S.lights||[]).filter((L,i)=>!sceneFlame(L)||!doorState[flameKey(L,i)]);
+}
+function frostWielder(w){
+  const pc=w===ME0,c=pc?CUR:w?.ch;
+  if(!c||(!pc&&(w.kind!=='henchman'||!okPos(w)||aHp(w)<=0))||!c.items?.some(r=>r?.itemRules?.combat?.abilities?.length))return false;
+  return ADNDItemRules.frostBrand(c,pc?curWeapon():hWeapon(w),nowAbs());
+}
+function frostGlow(){
+  const t=S?.temperatureF??window.GHSceneTemperature?.();
+  return Number.isFinite(t)&&t<32;
+}
+function frostFires(w){
+  const near=L=>Math.hypot(w.x-L.x,w.y-L.y)<=sq5(2)+1e-8&&clearSight(w,L.x,L.y);
+  const keys=[];
+  (S.lights||[]).forEach((L,i)=>{
+    if(sceneFlame(L)&&near(L)&&!doorState[flameKey(L,i)])keys.push(flameKey(L,i));
+  });
+  return {keys,carried:torchLit&&near(lightSrc())};
+}
+function frostAttempt(w){
+  if(!frostWielder(w))return false;
+  const {keys,carried}=frostFires(w);
+  if(!keys.length&&!carried){toast('No flames in reach.');return false;}
+  const roll=d(100),success=roll<=50;
+  if(success){
+    if(keys.length){
+      for(const key of keys)doorState[key]=true;
+      sj(doorKey(),doorState);lightVis=[];
+    }
+    if(carried)lightOut(false);
+    visCache=null;
+  }
+  logl(ESC(w===ME0?firstName():aFirst(w))+' · Frost Brand · d100 '+roll+' (50 or less) · '+
+    (success?'extinguished '+(keys.length+Number(carried))+' fire source(s).':'the flames remain.'));
+  if(!CB)addMinutes(CUR,1);
+  hud();draw();return true;
+}
+function frostMenu(P){
+  if(CB)return;
+  for(const w of [ME0,...party()]){
+    if(!frostWielder(w))continue;
+    const fires=frostFires(w),b=document.createElement('button');
+    b.disabled=!fires.carried&&!fires.keys.length;
+    b.textContent=(w===ME0?'':aFirst(w)+' · ')+'Extinguish flames · 10 ft · 50%';
+    const note=document.createElement('span');note.className='d';
+    note.textContent=(b.disabled?'No fires nearby':(fires.carried?'Includes your light · ':'')+'1 minute')+(frostGlow()?' · Blade glowing':'');
+    b.append(note);b.dataset.frost='';
+    b.onclick=e=>{
+      e.stopPropagation();toggleWpick(false);
+      if(!CB&&(w===ME0||party().includes(w)))frostAttempt(w);
+    };
+    P.append(b);
+  }
+}
 function toggleWpick(force){
   const P=$('wpick');if(!P)return;const on=force!=null?force:!P.classList.contains('on');
   if(!on){P.classList.remove('on');return;}
@@ -2874,7 +2933,7 @@ function toggleWpick(force){
     L.map((x,i)=>{const w=curWeapon(i);return '<button data-wi="'+i+'" class="'+(i===cur?'cur':'')+'"'+(i===cur?' disabled':'')+'>'+ESC(w.name)+'<span class="d">'+ESC(weaponLine(w))+'</span></button>';}).join('')+
     (L.length<2?'<div class="h" style="padding-top:6px">Buy more weapons from the smith or the trader.</div>':'');
   P.querySelectorAll('[data-wi]').forEach(b=>b.onclick=e=>{e.stopPropagation();setWield(+b.dataset.wi);});
-  P.classList.add('on');
+  frostMenu(P);P.classList.add('on');
 }
 document.addEventListener('click',e=>{const P=$('wpick');if(P&&P.classList.contains('on')&&!e.target.closest('#wpick,#wield,[data-cact="switch"]'))P.classList.remove('on');});
 function setWield(i){
@@ -3153,7 +3212,7 @@ function declarers(){
 const DK_ATK=new Set(['attack','charge','close','missile']);
 const DWORD={attack:'a melee attack',heroic:'a heroic assault',charge:'a charge',close:'to close with a foe',missile:'a missile attack',move:'a move',flee:'to flee',other:'another action',none:'no action'};
 const DK_LIST=[['attack','Melee attack'],['heroic','Heroic assault'],['charge','Charge'],['close','Close'],['missile','Missile attack'],['move','Move'],['parry','Parry'],['set','Set against a charge'],['flee','Flee'],['talk','Negotiate'],['cast','Cast a spell'],['other','Other action…'],['none','Take no action']];
-const OTHER_L={drink:'Drink potion',turn:'Turn undead',bind:'Bind wounds',door:'Open or close a door',light:'Light a torch or lantern'};
+const OTHER_L={frost:'Extinguish flames · 10 ft (50%)',drink:'Drink potion',turn:'Turn undead',bind:'Bind wounds',door:'Open or close a door',light:'Light a torch or lantern'};
 // ── one contingency for each character (1.6.1.2): "if this, then that" in place of the declared action; fixed at the roll,
 // tried once when he comes to act ──
 const ALT_IF=[['charged','I am charged'],['hurt','I am wounded before I act'],['engaged','a foe is in reach when I act'],['clear','no foe is in reach when I act'],['fallen','one of us has fallen'],['stuck','my action cannot be done']];
@@ -3194,7 +3253,7 @@ function altFire(w,x){
 function wEngaged(w){return CB.foes.filter(f=>fighting(f)&&canReach(f,w));}
 function wBarred(w,f){return w===ME0?CB.pcNoAtk.has(f):CB.noAtk.has(fk(w)+'>'+fk(f));}
 function otherSubs(w){
-  const L=[];if(healingBottles(w).length)L.push('drink');if(castOptions(w).some(o=>o.turn&&o.ok))L.push('turn');
+  const L=[];if(frostWielder(w)){const fires=frostFires(w);if(fires.carried||fires.keys.length)L.push('frost');}if(healingBottles(w).length)L.push('drink');if(castOptions(w).some(o=>o.turn&&o.ok))L.push('turn');
   if((CB.pcOut&&curHp()>-10&&!CUR.bound&&w!==ME0)||CB.allies.concat(party().filter(m=>m.fallen)).some(m=>m!==w&&aHp(m)<=0&&!m.dead&&!m.bound&&okPos(m)))L.push('bind');
   if(doorNear(w.x,w.y,2.2))L.push('door');
   if(w===ME0&&!torchLit&&!curWeapon().twoHand&&(lanternItem()||(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0)))L.push('light');
@@ -3300,7 +3359,7 @@ function declWin(){
       <select class="dcl-in" data-ai="${i}" aria-label="Contingency for ${ESC(nm)}"><option value="">No contingency</option>
       ${ALT_IF.map(([k,l])=>`<option value="${k}" ${al?.if===k?'selected':''}>If ${l}</option>`).join('')}</select>
       ${al?`then <select class="dcl-in" data-ak="${i}" aria-label="Fallback action">${DK_LIST.filter(([k])=>ALT_K.includes(k)).map(([k,l])=>`<option value="${k}" ${al.k===k?'selected':''}>${l}</option>`).join('')}</select>
-      ${al.k==='other'?`<select class="dcl-in" data-ao="${i}" aria-label="Other fallback">${Object.keys(OTHER_L).map(k=>`<option value="${k}" ${al.sub===k?'selected':''}>${OTHER_L[k]}</option>`).join('')}</select>`:''}`:''}</div>`;
+      ${al.k==='other'?`<select class="dcl-in" data-ao="${i}" aria-label="Other fallback">${Object.keys(OTHER_L).filter(k=>k!=='frost'||frostWielder(w)).map(k=>`<option value="${k}" ${al.sub===k?'selected':''}>${OTHER_L[k]}</option>`).join('')}</select>`:''}`:''}</div>`;
     const hp=you?curHp():aHp(w),max=you?CUR.hpMax:w.hpMax;
     return `<div class="dc-line"><b>${ESC(nm)} · ${+hp}${+max?'/'+Number(max):''} HP</b>
       ${CB.manualPlans?.has(w)?`<button class="dcl-r" data-auto="${i}">Auto</button>`:''}
@@ -3431,6 +3490,7 @@ function settleDose(p){
 }
 function otherAct(w,pt){
   const x=declOf(w);if(!x||x.k!=='other')return false;
+  if(x.sub==='frost'){if(actorNow()===w&&frostAttempt(w))wEnd(w);return true;}
   if(x.sub==='drink'){potionTurn(w);return true;}
   if(x.sub==='turn'){turnUndead(w);return true;}
   if(x.sub==='light'&&w===ME0){if(!torchLit)toggleTorch();if(!torchLit||!CB)return true;afterPlayer();return true;}
@@ -6930,7 +6990,11 @@ const evil=f=>/E$/.test(String(f.M.align||''));
 // shield (MU 1): AC 2 vs hurled weapons, 3 vs propelled missiles, 4 vs all else, a Dexterity bonus still counting; nothing vs attacks from behind
 function shieldAC(t,ac,kind,o){o=o||{};if(o.rear||!fxOn(t,'shield'))return ac;const h=fxHolder(t),dx=o.noDex||casting(t)?0:Math.min(0,+(h&&h.acDexAdj||0));return Math.min(ac,(kind==='hurled'?2:kind==='missile'?3:4)+dx);}
 function pfeMod(t,f){return f&&fxOn(t,'pfe')&&evil(f)?2:0;}
-function spellLights(){const L=[];if(!CUR)return L;if(fxOn(ME0,'light'))L.push({x:tok.x,y:tok.y,r:4});party().forEach(m=>{if(okPos(m)&&fxOn(m,'light'))L.push({x:m.x,y:m.y,r:4});});return L;}
+function spellLights(){const L=[];if(!CUR)return L;
+  if(frostGlow()){
+    for(const w of [ME0,...party()])if(frostWielder(w))L.push({x:w.x,y:w.y,r:sq5(2),frost:true});
+  }
+  if(fxOn(ME0,'light'))L.push({x:tok.x,y:tok.y,r:4});party().forEach(m=>{if(okPos(m)&&fxOn(m,'light'))L.push({x:m.x,y:m.y,r:4});});return L;}
 function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=>e.until>n).map(e=>({bless:'blessed',pfe:'protected from evil',shield:'shielded',light:'light',rfire:'resisting fire',haste:'hasted',str:'strengthened',invis:'invisible',mirror:'mirror images'}[e.k]||e.k)+(e.open?'':' '+Math.ceil(e.until-n)+' min'));}
 
 // ── monsters and spells ──
@@ -7790,7 +7854,7 @@ function fightBar(row){
     go='<span class="gs"><b>'+ESC(dc.I.name)+(need?'':ESC(tn(dc.tgt)))+'</b><small style="color:'+(ok?'var(--good)':'var(--foe)')+'">'+
       (need?'Choose target with Cast (2)':ok?'In reach':'Out of reach')+' · '+left(dc.e)+' ready</small></span>';}
   else if(!insp&&dc&&stuck){if(armed(you?curWeapon():hWeapon(w))&&!dc.alt&&!dc.via){go=btn('Parry instead',ESC(stuck.charAt(0).toUpperCase()+stuck.slice(1)),'var(--foe)');fn=()=>parryInstead(w);}else go='<span class="gs"><span style="color:var(--foe)">'+ESC(stuck.charAt(0).toUpperCase()+stuck.slice(1))+(dc.alt&&!dc.altDone?' · your contingency does not apply':'')+'</span></span>';}
-  else if(!insp&&dc&&dc.k==='other'&&(dc.sub==='turn'||dc.sub==='light'||dc.sub==='drink')){go=btn(OTHER_L[dc.sub]);fn=()=>otherAct(w);}
+  else if(!insp&&dc&&dc.k==='other'&&(dc.sub==='frost'||dc.sub==='turn'||dc.sub==='light'||dc.sub==='drink')){go=btn(OTHER_L[dc.sub]);fn=()=>otherAct(w);}
   extra.innerHTML=go;
   if(also){
     row.innerHTML='<button class="sb" id="sel-also">Inspect · '+ESC(nameOfW(also))+'</button>';
@@ -8312,7 +8376,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-sheet-runtime.js?v=199913"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199914"></script>
+<script src="adnd-compendium.js?v=199915"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
@@ -8337,6 +8401,6 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
-<script src="gcc-weather-ui.js?v=194400"></script>
+<script src="gcc-weather-ui.js?v=199915"></script>
 </body>
 </html>

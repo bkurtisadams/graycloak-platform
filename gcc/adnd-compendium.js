@@ -25,7 +25,7 @@ window.GCCCompendium=(()=>{
         {...dwarf,name:'Dwarven Thrower',bonus:3,returning:true,thrownFactor:2},
         {...dwarf,name:'Giant Strike',bonus:0,target:'giant',thrownFactor:3}
       ]},['Dwarven Thrower','Hammer of the Dwarves']);
-    weapon('long_sword','Frost Brand','+3 or +6 against fire users and dwellers. While wielded, protects as a Ring of Fire Resistance. GM resolves extinguishing and light.',
+    weapon('long_sword','Frost Brand','+3 or +6 against fire users and dwellers. While wielded, protects as a Ring of Fire Resistance. Below freezing, sheds light. Use the weapon menu to attempt to extinguish flames within 10 ft (50%).',
       {bonus:3,fireResistance:true,abilities:[{version:1,name:'Frost Brand',race:'',cls:'',bonus:6,target:'fiery'}]});
     weapon('long_sword','Trollbane','+1 or +3 against regenerating enemies.',
       {bonus:1,abilities:[{version:1,name:'Trollbane',race:'',cls:'',bonus:3,target:'regenerating'}]});

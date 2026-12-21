@@ -95,14 +95,17 @@
       row.textContent='+'+h+'h · '+clock(time)+' · '+condition(v)+' · '+v.wind.speed+' mph';return row;
     }));
   }
+  let current=null;
+  if(!map)window.GHSceneTemperature=()=>current&&current.scene===SC&&current.id===GCCSession.active()?current.temp:null;
   function refresh(force=false){
     const x=context();
-    if(!x){sky.hidden=true;close();stamp=null;previous=null;return}
+    if(!x){current=null;sky.hidden=true;close();stamp=null;previous=null;return}
     const {c,at,gm,id}=x,day=date(at),m=months[day.monthIdx],riding=map&&!!window.GHTravel?.current()?.name;
-    const key=JSON.stringify([c,at,gm,id,riding,GHLandWeather.override(ADNDWhere.camp(),c.region)]);
+    const key=JSON.stringify([map?null:SC,c,at,gm,id,riding,GHLandWeather.override(ADNDWhere.camp(),c.region)]);
     if(!force&&stamp===key)return;
     const w=sample(c,at),t=condition(w),{high,low}=w.temperature;
     const temp=w.fixed??Math.round(low+(high-low)*(1+Math.cos((at%1440-900)*Math.PI/720))/2);
+    if(!map)current={id,scene:SC,temp};
     const wind=w.wind.direction+' '+w.wind.speed+' mph',vision=w.active?.vision&&w.active.vision!=='Normal'?w.active.vision:w.radius?'3 mi':'Limited';
     const when=m.name+' '+day.day+', '+day.year+' CY · '+clock(at),pace=rate(w,riding);
     const effect=pace===1?'':(riding?'Riding ':'Walking ')+speed(pace);

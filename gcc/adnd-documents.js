@@ -446,6 +446,11 @@ function weaponFire(x){
   return x?.fireResistance===true||(x?.fireResistance==null&&Array.isArray(x?.abilities)&&
     x.abilities.some(a=>a?.name==='Frost Brand'&&a.target==='fiery'&&a.bonus===6));
 }
+function frostBrand(c,w,minute){
+  const r=w&&owned(c,w),x=r?.itemRules?.combat;
+  return !!(r&&!r.away&&!r.in&&!r._nocarry&&powered(r,minute)&&weaponFire(x)&&
+    x.abilities?.some?.(a=>a?.name==='Frost Brand'&&a.target==='fiery'&&a.bonus===6));
+}
 function owned(c,w){
   return (c?.items||[]).find(r=>w.itemId?r._id===w.itemId:r.name===w.name&&!r.away&&!r._nocarry);
 }
@@ -534,7 +539,7 @@ function editor(host,r,container){
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({weaponFire,owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwProfile,damageFactor,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({frostBrand,weaponFire,owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwProfile,damageFactor,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
 
 // OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their
