@@ -875,6 +875,33 @@ body.infight #stepText, body.infight #chips { display: none; }
 #log details.dice[open] > summary { display: block; }
 #log details.dice > div { color: #4c5762; }
 #log .line.sum { padding-left: 0; }
+#trackerWindow { box-sizing:border-box; max-height:calc(100dvh - 16px); padding-bottom:14px; }
+#trackerWindow.compact { height:auto !important; padding-bottom:0; }
+#trackerWindow.compact #trackerPane, #trackerWindow.compact #tkResize { display:none; }
+#trackerWindow .sb-head { padding:6px 9px; }
+#trackerWindow .tk-filters { gap:4px; }
+#trackerWindow .tk-filters button { padding:3px 8px; }
+#trackerWindow #trackerPane { overflow:hidden; }
+#tkResize { position:absolute; bottom:0; right:0; cursor:nwse-resize; touch-action:none; background:transparent; border:none; padding:0; width:22px; height:18px; min-height:0; font:14px/1 system-ui; color:var(--pencil); }
+#tkSummary { font:600 12px/1.4 system-ui; padding:6px 10px; background:var(--ink); color:var(--card); overflow-wrap:anywhere; }
+#tracker .tk-group { flex:none; }
+#tracker .tk-row { padding-block:6px; border-bottom:1px solid var(--grid); min-height:42px; }
+.tk-body { flex:1; min-width:0; overflow-wrap:anywhere; }
+.tk-body .tk-name { flex-wrap:wrap; gap:4px; font-size:.875rem; }
+.tk-body .tk-detail { display:block; font:12px/1.35 system-ui; color:var(--pencil); margin-top:2px; }
+.tk-meta { flex:none; text-align:right; max-width:35%; }
+.tk-meta .tk-right { flex-wrap:wrap; justify-content:flex-end; font:11px/1.4 system-ui; }
+#tracker .tk-row.owing .tk-right { color:var(--side-a); font-weight:700; }
+#tracker .tk-row[aria-current=true] { box-shadow:inset 4px 0 #c28621; }
+#phaseSubmitFor { min-width:0; overflow-wrap:anywhere; }
+#phaseSubmitFor small { display:block; color:var(--pencil); line-height:1.35; }
+#phaseSubmitButton[hidden] { display:none; }
+#phaseConfirmation .lastready { max-width:100%; box-sizing:border-box; padding:7px 10px; gap:5px; }
+#phaseConfirmation .lastready button { min-height:32px; padding:4px 10px; }
+#phaseConfirmation .lastready .btns { flex-wrap:wrap; }
+.actionbar .abx .ab-tray button:disabled { opacity:1; }
+.ab-actions .ab-tray button:disabled .ss { white-space:normal; }
+.ab-actions .ab-tray button:disabled .sl { text-decoration:line-through; }
 </style>
 </head>
 <body>
@@ -930,7 +957,7 @@ body.infight #stepText, body.infight #chips { display: none; }
     <div class="arrive" id="arrive" role="status" aria-live="polite"></div>
   </div>
   <div id="phaseSubmit" class="phase-submit" hidden>
-    <span id="phaseSubmitFor"></span>
+    <span id="phaseSubmitFor" role="status" aria-live="polite"></span>
     <button type="button" class="primary" id="phaseSubmitButton" aria-describedby="phaseSubmitFor"></button>
   </div>
   <div id="phaseConfirmation"></div>
@@ -954,7 +981,7 @@ body.infight #stepText, body.infight #chips { display: none; }
    <section class="sb-pane" data-sbpane="party" aria-label="Actors"><div class="sb-head"><input type="search" id="acSearch" placeholder="Search actors" aria-label="Search actors"><button type="button" class="sbtn" id="acRoll">Roll a character</button></div><div class="sb-list" id="actorsList"></div></section>
    <section class="sb-pane" id="trackerPane" data-sbpane="tracker" aria-label="Tracker"><div class="sb-head"><button type="button" class="sbtn" id="tkPop" aria-controls="trackerWindow">Pop out Tracker</button><div class="tk-pick" id="tkPick" hidden><select id="tkFight" aria-label="Fight"></select><button type="button" class="sbtn" id="tkNew" title="Set up a new fight">New</button><button type="button" class="sbtn" id="tkEnd" title="End the live fight: its outcome goes back to the characters">End</button></div>
     <div class="tk-filters" id="tkFilters"><button type="button" data-tkf="all" class="on">All</button><button type="button" data-tkf="waiting">Waiting</button><button type="button" data-tkf="mine">Mine</button><span class="tk-when" id="tkWhen"></span></div></div>
-    <div class="sb-list" id="tracker"></div></section>
+    <div id="tkSummary" hidden></div><div class="sb-list" id="tracker"></div></section>
    <section class="sb-pane" data-sbpane="scenes" aria-label="Scenes"><div class="sb-head"><input type="search" id="scSearch" placeholder="Search scenes" aria-label="Search scenes"><button type="button" class="sbtn" id="scRumours" title="What a round of drinks buys at each inn" hidden>Rumours</button></div><div class="sb-list" id="gamePlaces"></div></section>
    <section class="sb-pane" data-sbpane="settings" aria-label="Settings"><div class="sb-head" id="setHead" hidden></div><div class="sb-body" id="setBody"></div></section>
   </div>
@@ -964,7 +991,8 @@ body.infight #stepText, body.infight #chips { display: none; }
 </section>
 <div id="actorMenu" role="menu" hidden></div>
 <aside class="floatwin" id="trackerWindow" aria-labelledby="trackerTitle" hidden>
-  <div class="fw-head" id="trackerHandle"><b id="trackerTitle">Tracker</b><button type="button" id="tkDock" title="Dock Tracker" aria-label="Dock Tracker">×</button></div>
+  <div class="fw-head" id="trackerHandle" tabindex="0" title="Drag or use arrow keys to move"><b id="trackerTitle">Tracker</b><button type="button" id="tkFold" aria-expanded="true" aria-controls="trackerPane" aria-label="Fold tracker" title="Fold tracker">−</button><button type="button" id="tkDock" title="Dock Tracker" aria-label="Dock Tracker">×</button></div>
+  <button type="button" id="tkResize" aria-label="Resize tracker" title="Drag or use arrow keys to resize">◢</button>
 </aside>
 <div class="floatwin" id="dlgWin" role="dialog" hidden style="width:min(420px, calc(100vw - 20px))"><div class="fw-head" id="dlgHead"><b id="dlgTitle"></b><button type="button" id="dlgClose" title="Close">&times;</button></div><div class="fw-body" id="dlgBody"></div></div>
 <div class="floatwin" id="sheetWin" role="dialog" aria-label="Figure sheet" hidden><div class="fw-head" id="sheetHead"><b id="sheetTitle">Figure</b><span class="fw-sub" id="sheetSub"></span><button type="button" id="sheetFold" title="Fold">&ndash;</button><button type="button" id="sheetClose" title="Close">&times;</button></div><div class="fw-body" id="sheetBody"><div id="rsBody" hidden></div></div></div>
@@ -1721,7 +1749,7 @@ function applyGame() {
 function leaveFight() {
   const returnTo = refereeDelveReturn(PLAYER, online.header, state, lobby.view, myFigs());
   online.api.closeFight();
-  if (trackerFloating()) setTrackerFloating(false);
+  if (trackerFloating()) setTrackerFloating(false, false);
   if (returnTo) {
     lobby.view = returnTo;
     if (delve.lid !== returnTo.delve) Object.assign(delve, {
@@ -2071,7 +2099,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.717.00";
+const BUILD = "v1.1000.03";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.716.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -3247,7 +3275,15 @@ function openOnline(cid, fid) {
     onHeader: (h) => { online.header = h; renderOnlineNote(); renderStrip(); },
     onChat: (e) => chatLine(e),
     onView: (v) => {
+      const previous = byId(state.selected);
+      const wasOurs = online.viewed && tableHandoff() && previous && myFigs().includes(previous) && needsReady(previous) && !isReadyFig(previous);
+      const samePhase = state.round === v.round && state.step === v.step;
       adoptView(v); refreshLoot(); refreshOpenSheet();
+      if (wasOurs && samePhase && state.selected === previous.id && byId(previous.id) && isReadyFig(byId(previous.id))) {
+        const next = myFigs().find(f => needsReady(f) && !isReadyFig(f));
+        if (next) { state.selected = next.id; state.group = new Set([next.id]); ensureVisible(next); }
+      }
+      if (TABLE && trackerPrefs.open && !trackerFloating() && state.phase === "fight") setTrackerFloating(true,false);
       if (!online.viewed) { online.viewed = true; for (const e of online.early.splice(0)) entry(e); }
       // the player's page always shows one of his own characters in the bar, unless he clicked another figure
       if (PLAYER && (state.selected == null || !byId(state.selected))) { const assigned = table.game?.people?.[online.api?.user?.uid]?.character; const own = (assigned && state.figures.find((f) => f.mine && f.charId === assigned && present(f))) ?? state.figures.find((f) => f.mine && f.placed && present(f)) ?? state.figures.find((f) => f.mine); if (own) state.selected = own.id; }
@@ -3390,13 +3426,17 @@ const foesInContact = (f) => state.figures.filter((e) => e.side !== f.side && e.
 function orderCheck(f) {
   const a = f.action ?? "melee", t0 = f.target != null ? byId(f.target) : null, t = t0 && present(t0) ? t0 : null, ok = { state: "ok", fights: true };
   if (a === "hold" || a === "passthrough") return { state: "ok", fights: false };
+  const melee = a === "melee" ? combatProfile(f) : null;
+  if (melee && !melee.profileAttack && (melee.weaponId === null || f.weaponBroken) && foesInContact(f).length)
+    return { state: "decide", text: f.name + (f.weaponBroken ? " has a broken weapon." : " is unarmed.") + " Choose a different order or hold.", fixes: [{label:"Hold",patch:{action:"hold"}}] };
   if (a === "fire") {
     if (!t) return { state: "decide", text: `${f.name} is to fire but has no target.`, fixes: [] };
     const pv = ms.firePreview(state, f, t); return pv.ok ? ok : { state: "decide", text: `${f.name} can't fire at ${t.name}: ${pv.why}.`, fixes: [] };
   }
   if (a.startsWith("cast:")) {
     const sp = combatSpellsFor(f.cls, f.slotsLeft ?? [], f.remembered).find((x) => x.id === a.slice(5));
-    return f.castAim || t || sp?.id === "protectionEvil" ? ok : { state: "decide", text: `${f.name}: ${sp?.name ?? "the spell"} has no target or aim point.`, fixes: [] };
+    if (!sp) return {state:"decide",text:f.name + " cannot cast this spell with the current preparation and slots.", fixes:[]};
+    return f.castAim || t || sp.id === "protectionEvil" ? ok : { state: "decide", text: `${f.name}: ${sp?.name ?? "the spell"} has no target or aim point.`, fixes: [] };
   }
   if (t && adjacent(f, t)) { standIds.delete(f.id); return ok; }
   if (f.stance === "parry") return { state: "ok", fights: false };
@@ -3476,7 +3516,7 @@ function renderAutoButtons() {
 }
 function placeReadyBox(box, anchor) {
   const bar = $("#actionbar");
-  if (bar.classList.contains("docked")) {
+  if (tableHandoff() || bar.classList.contains("docked")) {
     box.classList.add("docked-ready");
     if (tableHandoff()) $("#phaseConfirmation").append(box);
     else $("#dragInfo").before(box);
@@ -3487,7 +3527,7 @@ function placeReadyBox(box, anchor) {
   }
   box.querySelector("[data-no]").onclick = () => { box.remove(); renderPhaseSubmit(); anchor?.focus(); };
   if (tableHandoff()) renderPhaseSubmit();
-  box.querySelector("[data-go]").focus();
+  box.querySelector(tableHandoff() ? "[data-no]" : "[data-go]").focus();
 }
 /**
  * Mark figures Ready. At Orders, an order that will do nothing is shown first with its fix (v1.582.00). If Ready would
@@ -3500,7 +3540,7 @@ function markReady(ids, anchor) {
   const probs = isOrders() ? ids.map(byId).filter(Boolean).map((f) => ({ f, c: orderCheck(f) })).filter((x) => x.c.state === "decide") : [];
   if (probs.length) {
     const box = document.createElement("div");
-    box.className = "lastready"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Orders that will do nothing");
+    box.className = "lastready"; box.setAttribute("role", tableHandoff() ? "group" : "dialog"); box.setAttribute("aria-label", "Review orders");
     const goText = (n) => `${tableHandoff() ? "End Turn" : last ? "Resolve round" : "Ready"}${n ? " anyway" : ""}`;
     box.innerHTML = `<b>${probs.length > 1 ? "These orders" : "This order"} will do nothing this round.</b>${probs.map((p, i) => `<div class="lr-row" data-row="${i}"><span>${esc(p.c.text)}</span>${p.c.fixes.length ? `<span class="lr-fix">${p.c.fixes.map((x, j) => `<button type="button" data-fix="${i}:${j}"${x.title ? ` title="${esc(x.title)}"` : ""}>${esc(x.label)}</button>`).join("")}</span>` : ""}</div>`).join("")}<div class="btns"><button type="button" class="primary" data-go>${goText(probs.length)}</button><button type="button" data-no>Not yet</button></div>`;
     box.querySelectorAll("[data-fix]").forEach((b) => (b.onclick = async () => {
@@ -3517,10 +3557,14 @@ function markReady(ids, anchor) {
         if (tableHandoff()) renderPhaseSubmit();
         if (!result.ok) return;
       }
+      if (tableHandoff()) { box.remove(); render(); return; }
       box.querySelector(`[data-row="${i}"]`)?.remove();
       box.querySelector("[data-go]").textContent = goText(box.querySelectorAll(".lr-row").length);
     }));
-    box.querySelector("[data-go]").onclick = () => { box.remove(); sendReady(ids); render(); };
+    box.querySelector("[data-go]").onclick = () => {
+      if (tableHandoff() && (phaseUpdatePending() || !box.isConnected || currentTurn().actor?.id !== ids[0] || state.selected !== ids[0])) return;
+      box.remove(); sendReady(ids); render();
+    };
     placeReadyBox(box, anchor); return;
   }
   if (tableHandoff() || !last || aloneInFight()) { sendReady(ids); return; }
@@ -3564,29 +3608,66 @@ function phaseProgress() {
   const waiting = andList(figures.filter((f) => !isReadyFig(f)).map((f) => f.name));
   return [ready && `${ready} ready`, waiting && `Waiting for ${waiting}`].filter(Boolean).join(" · ");
 }
+function turnPlan(figures, mine, selected, orders, moving, first) {
+  const owed = figures.filter(f => !f.done);
+  const ours = owed.filter(f => mine.has(f.id));
+  const actor = ours.find(f => f.id === selected) ?? ours[0];
+  const phase = orders ? "Orders" : "Movement";
+  const waiting = owed.slice(0, 2).map(f => f.name).join(", ") + (owed.length > 2 ? " +" + (owed.length-2) : "");
+  if (!actor) {
+    const done = figures.some(f => mine.has(f.id));
+    const label = done ? (orders ? "Your orders are in" : "Your movement is done") : orders ? "Orders" : "Side " + moving + " moves";
+    return { label, hint: owed.length ? "Waiting for " + waiting : orders ? "All orders in · resolving round" : "Movement complete · advancing" };
+  }
+  const select = actor.id !== selected;
+  const next = moving === first ? "Side " + (first === "A" ? "B" : "A") + " moves next" : "Orders next";
+  const hint = select ? "Select this figure to act" : orders ? "Commit this order · resolve when everyone is ready" : "Finish movement only · " + next;
+  return { actor, select, label: phase + " · " + actor.name, hint, left: ours.length };
+}
+function currentTurn() {
+  return turnPlan(state.figures.filter(needsReady).map(f => ({id:f.id, name:f.name, done:isReadyFig(f)})),
+    new Set(myFigs().map(f=>f.id)), state.selected, isOrders(), movingSide(), state.firstSide);
+}
 function renderPhaseSubmit() {
   const active = tableHandoff();
-  const dock = $("#phaseSubmit");
-  const owing = active ? myFigs().filter((f) => needsReady(f) && !isReadyFig(f)) : [];
-  const figure = owing.find((f) => f.id === state.selected) ?? owing[0];
+  const dock = $("#phaseSubmit"), button = $("#phaseSubmitButton");
+  const plan = active ? currentTurn() : null;
+  const figure = plan?.actor;
   const confirmation = $("#phaseConfirmation");
-  const key = active ? `${online.api.fight.fid}:${state.round}:${state.step}` : "";
+  // A warning belongs to the reviewed order only. Discard it if the order changes.
+  const selected = figure && byId(figure.id);
+  const key = active ? JSON.stringify([online.api.fight.fid, state.round, state.step, state.selected,
+    figure?.id, selected?.action, selected?.target, selected?.stance, selected?.castAim]) : "";
   if (confirmation.dataset.phase !== key) {
     confirmation.replaceChildren();
     confirmation.dataset.phase = key;
   }
-  dock.hidden = !figure;
+  dock.hidden = !active;
   const map = $("#wrap");
   map.classList.toggle("phase-submit-room", !!active);
   if (active) map.style.setProperty("--phase-map-top", `${map.getBoundingClientRect().top + window.scrollY}px`);
   const col = map.parentElement; col.style.setProperty("--col-top", `${col.getBoundingClientRect().top + window.scrollY}px`);
-  if (!figure) return;
+  if (!active) return;
   const pending = phaseUpdatePending();
-  $("#phaseSubmitFor").textContent = pending ? `Saving ${figure.name}’s action…` : `Your turn: ${figure.name}`;
-  const button = $("#phaseSubmitButton");
-  button.textContent = phaseSubmitLabel();
-  button.disabled = pending || confirmation.childElementCount > 0;
-  button.onclick = () => markReady([figure.id], button);
+  const warn = confirmation.childElementCount > 0;
+  const left = plan.left > 1 ? " · " + plan.left + " of yours left" : "";
+  const label = pending ? "Saving action…" : plan.label + left;
+  const hint = warn ? "Review this order below before committing." : plan.hint;
+  const info = $("#phaseSubmitFor");
+  if (info.dataset.text !== label + hint) {
+    info.dataset.text = label + hint;
+    info.innerHTML = `<b>${esc(label)}</b><small>${esc(hint)}</small>`;
+  }
+  button.hidden = !figure || warn;
+  button.textContent = plan.select ? "Select" : phaseSubmitLabel();
+  button.disabled = pending || warn || !figure;
+  button.onclick = () => {
+    if (!figure || phaseUpdatePending() || !tableHandoff() || currentTurn().actor?.id !== figure.id) return;
+    if (plan.select || state.selected !== figure.id) {
+      setGroup([figure.id]); ensureVisible(byId(figure.id)); return;
+    }
+    markReady([figure.id], button);
+  };
   const confirm = confirmation.querySelector("[data-go]");
   if (confirm) confirm.disabled = pending;
 }
@@ -3664,14 +3745,11 @@ function renderOnlineTable() {
   // your move: this page has figures still deciding
   const mine = live ? myFigs().filter((f) => needsReady(f) && !isReadyFig(f)) : [];
   const yours = PLAYER && mine.length > 0;
-  $("#yourMove").hidden = !(yours || (tableHandoff() && mine.length));
+  $("#yourMove").hidden = !!tableHandoff() || !yours;
   if (!$("#yourMove").hidden) {
     const names = mine.map((f) => f.name), list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    $("#yourMove b").textContent = tableHandoff() ? (isOrders() ? "Orders." : "Movement.") : isOrders() ? "Orders." : "Your move.";
-    $("#yourMoveText").textContent = tableHandoff()
-      ? isOrders() ? "Choose an action and target, then click End Turn."
-        : "Move your character or stay in place, then click End Turn."
-      : isOrders()
+    $("#yourMove b").textContent = isOrders() ? "Orders." : "Your move.";
+    $("#yourMoveText").textContent = isOrders()
       ? `Declare ${list}'s fire, spell or melee, then mark ${names.length > 1 ? "them" : "him"} Ready. Your foes are choosing too; you'll see their choices when the round resolves.`
       : `Move ${list} and set ${names.length > 1 ? "their" : "his"} orders, then mark ${names.length > 1 ? "them" : "him"} Ready.`;
   }
@@ -4416,34 +4494,93 @@ function trackerRow(f) {
   const kind = f.kind === "pc" ? `${CLS_SHORT[f.cls] ?? ""} ${f.level ?? 1}` : `HD ${f.hd ?? mon(f)?.hd?.count ?? "?"}`;
   const hp = hpText(f) ? esc(hpText(f)) : f.hpScaled ? `<span class="hpbar"><div style="width:${Math.round(Math.max(0, f.hp) / f.maxHp * 100)}%;background:${f.hp / f.maxHp > 0.5 ? "#4caf50" : f.hp / f.maxHp > 0.25 ? "#e0a100" : "#e0453a"}"></div></span>` : "";
   const mv = state.phase === "fight" && own && present(f) ? moveText(f) : "";
-  const word = mark === "ready" ? "ready" : mark === "todo" ? (state.step === "orders" ? "to order" : (f.moved ?? 0) > 0 ? "moving" : "to act") : mark === "auto" ? "behaviour" : "";
+  const mine = PLAYER ? f.mine : refPlaysUid(controllerOfFig(f));
+  const acting = mark === "todo" && mine;
+  const word = mark === "ready" ? (isOrders() ? "Ordered" : "Moved") :
+    mark === "todo" ? (acting ? (isOrders() ? "Order" : "Move") : "Waiting") : mark === "auto" ? "Auto" : "";
+  const detail = state.phase === "fight" && present(f) && own && active(f) ? trackerDetail(f, mark) : "";
   const markSvg = mark === "ready" ? `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg>`
     : mark === "down" ? `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="2"/></svg>` : "";
   const title = { ready: "Ready", todo: "Still to act", next: "Moves next step", auto: "Moved by its behaviour", held: "Can't act", down: "Down", none: "" }[mark];
   const tip = [f.name, kind.trim(), mv, title].filter(Boolean).join(" \u00b7 ");
-  return `<button type="button" class="tk-row ${sel ? "sel" : ""} ${present(f) ? "" : "down"}" data-tk="${f.id}" title="${esc(tip)}. Click selects and pings it on the map; double-click opens the sheet.">
-    <span class="tk-mark ${mark === "held" ? "none" : mark}">${markSvg}</span>${col ? `<span class="tk-dot" style="background:${esc(col)}" title="${esc(p?.name ?? "")}"></span>` : ""}
-    <span class="tk-name ${f.side === "A" ? "a" : "b"}"><span>${esc(tokenLabel(f))}</span>${tag ? `<span class="tk-tag">${tag}</span>` : ""}</span>
-    <span class="tk-right">${word ? `<span>${word}</span>` : ""}${trackerStatus(f)}</span><span class="tk-hp">${hp}</span></button>`;
+  return `<button type="button" class="tk-row ${sel ? "sel" : ""} ${acting ? "owing" : ""} ${present(f) ? "" : "down"}" data-tk="${f.id}" aria-current="${state.selected === f.id}" title="${esc(tip)}. Click to locate, double-click for details.">
+    <span class="tk-mark ${mark === "held" ? "none" : mark}">${markSvg}</span>
+    <span class="tk-body"><span class="tk-name ${f.side === "A" ? "a" : "b"}">${col ? `<span class="tk-dot" style="background:${esc(col)}"></span>` : ""}
+      <b>${esc(f.name || tokenLabel(f))}</b>${tag ? `<span class="tk-tag">${esc(tag)}</span>` : ""}</span>
+      ${detail ? `<span class="tk-detail">${esc(detail)}</span>` : ""}</span>
+    <span class="tk-meta"><span class="tk-hp">${hp}</span><span class="tk-right">${word}${!detail ? trackerStatus(f) : ""}</span></span></button>`;
+}
+function trackerDetail(f, mark) {
+  const shot = f.action === "fire" || f.action === "passthrough";
+  const weapon = shot ? MISSILE_LABEL[f.missile] : f.kind === "pc" ?
+    (f.weaponBroken ? "Broken weapon" : f.weaponId === null ? "Unarmed" : WEAPON_LABEL[f.weaponId]) : "";
+  const target = f.target != null ? byId(f.target) : null;
+  let action = actionText(f).text;
+  if (target && !present(target) && f.action !== "hold" && !f.castAim) action = "Target down";
+  else if (target) action = action.replace("→ " + tokenLabel(target), "→ " + target.name);
+  else if ((f.action ?? "melee") === "melee") {
+    const near = isOrders() && mark === "todo" && f.stance !== "parry" ? foesInContact(f) : [];
+    action = f.stance === "parry" ? "Parry" : near.length === 1 && autoTargetOn() ? "Auto → " + near[0].name : "Melee · no target";
+  }
+  const left = halfCellsToInches(Math.max(0, moveBudget(f.charging ? chargeInches(f) : moveInches(f)) - (f.moved ?? 0)));
+  const move = movingSide() === f.side && mark === "todo" ?
+    (f.chargedRound === state.round ? "Charged" : (f.charging ? "Charge " : "") + left + "″ left") : "";
+  return [move,weapon,action].filter(Boolean).join(" · ");
 }
 const trackerFloating = () => !$("#trackerWindow").hidden;
-function positionTracker(x, y) {
-  const panel = $("#trackerWindow"), rect = panel.getBoundingClientRect();
-  panel.style.left = `${Math.max(8, Math.min(x, innerWidth - rect.width - 8))}px`;
-  panel.style.top = `${Math.max(8, Math.min(y, innerHeight - rect.height - 8))}px`;
+const trackerKey = "odd.tracker.layout.v1";
+let trackerPrefs = {};
+try {
+  const saved = JSON.parse(localStorage.getItem(trackerKey));
+  if (saved && typeof saved === "object") trackerPrefs = saved;
+} catch {}
+function saveTracker(open) {
+  trackerPrefs.open = open;
+  try { localStorage.setItem(trackerKey, JSON.stringify(trackerPrefs)); } catch {}
 }
-function setTrackerFloating(open) {
+function trackerBounds(p, w, h) {
+  const clamp = (v,min,max) => Math.min(max, Math.max(min, v));
+  const width = clamp(Number.isFinite(p.width) ? p.width : 286, 240, w-16);
+  const height = clamp(Number.isFinite(p.height) ? p.height : Math.min(510,h*.65), 220, h-16);
+  return { width, height, left:clamp(Number.isFinite(p.left) ? p.left : 8,8,w-width-8),
+    top:clamp(Number.isFinite(p.top) ? p.top : 8,8,h-height-8) };
+}
+function layoutTracker(p) {
+  const bounds = trackerBounds(p, innerWidth, innerHeight);
+  for (const [k,v] of Object.entries(bounds)) $("#trackerWindow").style[k] = v + "px";
+}
+function fitTracker() {
+  if (!trackerFloating()) return;
+  const map = $("#wrap").getBoundingClientRect();
+  const top = Math.max(8, map.top + 8);
+  layoutTracker({left:map.left + 8, top, height:Math.min(510, map.bottom - top - 8), ...trackerPrefs});
+}
+function foldTracker(folded) {
+  const button = $("#tkFold");
+  $("#trackerWindow").classList.toggle("compact", folded);
+  button.textContent = folded ? "+" : "−";
+  button.title = folded ? "Expand tracker" : "Fold tracker";
+  button.setAttribute("aria-label", button.title);
+  button.setAttribute("aria-expanded", String(!folded));
+  fitTracker();
+}
+$("#tkFold").addEventListener("click", () => foldTracker(!$("#trackerWindow").classList.contains("compact")));
+if (typeof ResizeObserver === "function") new ResizeObserver(() => {
+  if (!trackerPrefs.height) fitTracker();
+}).observe($("#wrap"));
+function setTrackerFloating(open, remember = true) {
   const panel = $("#trackerWindow"), tracker = $("#trackerPane");
+  if (remember) saveTracker(open);
   if (open) {
     panel.append(tracker);
     panel.hidden = false;
     showTab("chat");
     renderTracker();
-    const map = $("#wrap").getBoundingClientRect();
-    positionTracker(map.left + 10, Math.max(8, map.top + 10));
+    foldTracker(false);
   } else {
     document.querySelector('[data-sbpane="scenes"]').before(tracker);
     panel.hidden = true;
+    if (remember) showTab("tracker");
   }
 }
 $("#tkPop").addEventListener("click", () => { setTrackerFloating(true); $("#tkDock").focus(); });
@@ -4451,22 +4588,41 @@ $("#tkDock").addEventListener("click", () => {
   setTrackerFloating(false);
   document.querySelector('[data-sbtab="tracker"]').focus();
 });
-$("#trackerHandle").addEventListener("pointerdown", (event) => {
-  if (event.button !== 0 || event.target.closest("button")) return;
-  const handle = event.currentTarget, rect = $("#trackerWindow").getBoundingClientRect();
-  const dx = event.clientX - rect.left, dy = event.clientY - rect.top;
-  handle.setPointerCapture(event.pointerId);
-  handle.onpointermove = (move) => positionTracker(move.clientX - dx, move.clientY - dy);
-  handle.onlostpointercapture = () => { handle.onpointermove = null; };
-});
-window.addEventListener("resize", () => {
-  if (!trackerFloating()) return;
-  const rect = $("#trackerWindow").getBoundingClientRect();
-  positionTracker(rect.left, rect.top);
-});
+function changeTracker(rect, resize, dx, dy) {
+  const p = resize ? {left:rect.left, top:rect.top, width:rect.width+dx, height:rect.height+dy}
+    : {left:rect.left+dx, top:rect.top+dy, width:rect.width, height:rect.height};
+  layoutTracker(p);
+}
+function rememberTrackerRect() {
+  const {left,top,width,height} = $("#trackerWindow").getBoundingClientRect();
+  trackerPrefs = {left,top,width,height:$("#trackerWindow").classList.contains("compact") ? trackerPrefs.height : height};
+  saveTracker(true);
+}
+for (const [handle,resize] of [[$("#trackerHandle"),false],[$("#tkResize"),true]]) {
+  handle.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || (!resize && event.target.closest("button"))) return;
+    const rect = $("#trackerWindow").getBoundingClientRect();
+    handle.setPointerCapture(event.pointerId);
+    handle.onpointermove = move => changeTracker(rect,resize,move.clientX-event.clientX,move.clientY-event.clientY);
+    handle.onlostpointercapture = () => { handle.onpointermove = null; if (trackerFloating()) rememberTrackerRect(); };
+  });
+  handle.addEventListener("keydown", event => {
+    if (event.target !== handle || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
+    event.preventDefault(); event.stopPropagation();
+    changeTracker($("#trackerWindow").getBoundingClientRect(),resize,
+      event.key === "ArrowLeft" ? -12 : event.key === "ArrowRight" ? 12 : 0,
+      event.key === "ArrowUp" ? -12 : event.key === "ArrowDown" ? 12 : 0);
+    rememberTrackerRect();
+  });
+}
+window.addEventListener("resize", fitTracker);
 function renderTracker() {
   const el = $("#tracker"); if (!el) return;
   renderTrackerHead();
+  const summary = $("#tkSummary"), turn = tableHandoff() ? currentTurn() : null;
+  summary.hidden = !turn;
+  if (turn) summary.textContent = turn.actor ? (turn.select ? "Next · " + turn.actor.name : turn.label) +
+    (turn.left > 1 ? " · " + turn.left + " left" : "") : turn.label + " · " + turn.hint;
   const figs = TABLE && state.phase === "setup" && !table.setup ? [] : state.figures.filter((f) => f.placed || state.phase !== "setup");
   const mine = new Set(myFigs().map((f) => f.id));
   const keep = (f) => tkFilter === "all" ? true : tkFilter === "mine" ? mine.has(f.id) : trackerMark(f) === "todo";
@@ -4475,7 +4631,7 @@ function renderTracker() {
     const need = figs.filter((f) => f.side === side && needsReady(f)), left = need.filter((f) => !isReadyFig(f)).length;
     if (need.length) return left ? `${left} of ${need.length} still to act` : "all ready";
     if (state.phase !== "fight") return "";
-    if (st.startsWith("move-")) return ms === side ? "moving" : "moves next";
+    if (st.startsWith("move-")) return ms === side ? "moving" : side === state.firstSide ? "movement done" : "moves next";
     return st === "orders" ? "orders" : st === "init" || st === "elect" ? "" : "resolving";
   };
   const group = (label, cls, note, rows) => rows.length ? `<div class="tk-group"><div class="sb-grp"><b class="${cls}">${label}</b><span>${note}</span></div>${rows.join("")}</div>` : "";
@@ -4484,6 +4640,16 @@ function renderTracker() {
   const first = PLAYER && figs.some((f) => f.mine && f.side === "B") ? "B" : "A", second = other(first);
   const html = group(`Side ${first}`, first.toLowerCase(), count(first), up(first)) + group(`Side ${second}`, second.toLowerCase(), count(second), up(second)) + group("Down", "d", String(down.length), down);
   el.innerHTML = html || `<div class="note">${tkFilter === "waiting" ? "No one is waiting." : tkFilter === "mine" ? "None of your figures are in this fight." : TABLE && state.phase === "setup" ? "No fight is open." : "No figures yet."}</div>`;
+  // Scroll only this list, once per handoff. Leave manual scrolling alone on later updates.
+  const focusKey = [online.api?.fight?.fid, state.round, state.step, state.selected, tkFilter].join("/");
+  if (el.dataset.focusKey !== focusKey) {
+    const row = el.querySelector('[aria-current="true"]');
+    if (row && el.clientHeight) {
+      const bounds = el.getBoundingClientRect(), current = row.getBoundingClientRect();
+      if (current.top < bounds.top || current.bottom > bounds.bottom) el.scrollTop += current.top - bounds.top - 24;
+      el.dataset.focusKey = focusKey;
+    }
+  }
   $("#tkWhen").textContent = state.phase === "fight" ? `Round ${state.round} \u00b7 ${$("#phaseNow").textContent}` : state.phase === "over" ? "Fight over" : "";
   el.querySelectorAll("[data-tk]").forEach((b) => {
     const f = byId(Number(b.dataset.tk));
@@ -4689,14 +4855,16 @@ function drawActionBar() {
     const spells = f.kind === "pc" ? combatSpellsFor(f.cls, f.slotsLeft ?? [], f.remembered) : [];
     const casting = (f.action ?? "").startsWith("cast:") ? spells.find((x) => x.id === f.action.slice(5)) : null;
     const wpn = p.profileAttack ? "natural attack" : (WEAPON_LABEL[p.weaponId] ?? "").toLowerCase();
+    const noWeapon = p.profileAttack ? "" : f.weaponBroken ? "broken weapon" : p.weaponId === null ? "unarmed" : "";
     const noShot = !f.missile ? "no missile" : ms.ammoLeft(f) === 0 ? `out of ${ms.AMMO_NAME[ms.AMMO_TYPE[f.missile]][1]}` : "";
     const arrow = t ? `→ ${tokenLabel(t)}` : "", melee = f.action === "melee" && f.stance !== "parry";
-    const slot = (n, id, label, sub, on, dead, title = "") => docked && dead ? "" : `<button data-act="${id}" data-slot="${n}" class="${on === "open" ? "open" : on ? "on" : ""}"${dead ? " disabled" : ""}${title ? ` title="${esc(title)}"` : ""}><span class="sk">${n}</span><span class="sl">${esc(label)}</span><span class="ss">${esc(dead || sub)}</span></button>`;
+    const omit = id => (id === "fire" && !f.missile) || id === "passthrough" || (id === "castmenu" && !["magic-user","cleric"].includes(f.cls));
+    const slot = (n, id, label, sub, on, dead, title = "") => docked && dead && omit(id) ? "" : `<button data-act="${id}" data-slot="${n}" class="${on === "open" ? "open" : on ? "on" : ""}"${dead ? " disabled" : ""}${title ? ` title="${esc(title)}"` : ""}><span class="sk">${n}</span><span class="sl">${esc(label)}</span><span class="ss">${esc(dead || sub)}</span></button>`;
     acts.push(`<div class="ab-tray">${[
       slot(1, "fire", "Fire", f.action === "fire" && arrow ? arrow : f.missile ? MISSILE_LABEL[f.missile].toLowerCase() : "", f.action === "fire", noShot),
-      slot(2, "melee", "Melee", melee && arrow ? arrow : wpn, melee, ""),
-      slot(3, spells.length === 1 ? `cast:${spells[0].id}` : "castmenu", "Cast", casting ? casting.name : spells.length === 1 ? spells[0].name : `${spells.length} spells`, casting ? true : abCast === f.id ? "open" : false, spells.length ? "" : "no spells"),
-      slot(4, "parry", "Parry", wpn, f.action === "melee" && f.stance === "parry", p.profileAttack ? "no weapon" : ""),
+      slot(2, "melee", "Melee", melee && arrow ? arrow : wpn, melee, noWeapon),
+      slot(3, spells.length === 1 ? `cast:${spells[0].id}` : "castmenu", "Cast", casting ? casting.name : spells.length === 1 ? spells[0].name : `${spells.length} spells`, casting ? true : abCast === f.id ? "open" : false, spells.length ? "" : "no combat spells"),
+      slot(4, "parry", "Parry", wpn, f.action === "melee" && f.stance === "parry", p.profileAttack ? "no weapon" : noWeapon),
       slot(5, "passthrough", "Pass-through", "hold fire", f.action === "passthrough", noShot || (f.kind !== "pc" ? "characters only" : ""), PASS_TIP),
       slot(6, "hold", "Hold", "no attack", f.action === "hold", ""),
     ].join("")}</div>`);
@@ -5256,7 +5424,7 @@ $("#logToggle").addEventListener("click", () => setLogOpen($("#stage").classList
 let sbTab = (() => { try { return localStorage.getItem("odd.sbtab") || "chat"; } catch { return "chat"; } })();
 function showTab(tab, fromClick, quiet) {
   if (tab === "tracker" && trackerFloating()) {
-    if (fromClick) { $("#tkDock").focus(); return; }
+    if (fromClick) { foldTracker(false); $("#tkDock").focus(); return; }
     tab = "chat";
   }
   let icon = document.querySelector(`.sb-icon[data-sbtab="${tab}"]`);

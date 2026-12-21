@@ -347,3 +347,44 @@ test("the referee returns to the completed fight’s dungeon level", () => {
   assert.equal(getScene(true, header, {}, null, [anfi]), null);
   assert.equal(getScene(false, { ...header, phase: "fight" }, { phase: "fight" }, null, [anfi]), null);
 });
+
+const plan = new Function(body("turnPlan") + "\nreturn turnPlan;")();
+const roster = [{id:1,name:"Bren"}, {id:2,name:"Alden"}, {id:3,name:"Fingol"}];
+const controlled = new Set([1,2]);
+
+test("End Turn follows the selected actor and distinguishes both movement steps from orders", () => {
+  const move = plan(roster, controlled, 2, false, "A","A");
+  assert.equal(move.actor.id,2);
+  assert.equal(move.select,false);
+  assert.equal(move.left,2);
+  assert.match(move.hint,/Side B moves next/);
+  assert.match(plan(roster,controlled,1,false,"A","B").hint,/Orders next/);
+  assert.match(plan(roster,controlled,1,true,null,"A").hint,/Commit this order/);
+});
+
+test("inspecting another figure cannot commit a different actor's turn", () => {
+  for (const selected of [null,3,1]) {
+    const next = plan([{...roster[0],done:true},...roster.slice(1)],controlled,selected,true);
+    assert.ok(next.select);
+    assert.equal(next.actor.id,2);
+  }
+});
+
+test("personal completion, watching another side and full readiness have distinct messages", () => {
+  const mineDone = roster.map(f=>({...f,done:controlled.has(f.id)}));
+  const waiting = plan(mineDone,controlled,2,false,"A","B");
+  assert.equal(waiting.actor,undefined);
+  assert.match(waiting.label,/Your movement is done/);
+  assert.match(waiting.hint,/Waiting for Fingol/);
+  assert.equal(plan([roster[2]],controlled,2,false,"B","A").label,"Side B moves");
+  assert.match(plan(mineDone.slice(0,2),controlled,2,true).hint,/resolving/);
+});
+
+test("saved tracker dimensions stay accessible on smaller screens", () => {
+  const bounds = new Function(body("trackerBounds") + "\nreturn trackerBounds;")();
+  const saved = {left:850,top:210,width:370,height:550};
+  assert.deepEqual(bounds(saved,1366,800),saved);
+  assert.deepEqual(bounds(saved,360,540),{left:8,top:8,width:344,height:524});
+  assert.equal(bounds({left:-80,width:20},1024,768).width,240);
+  assert.equal(bounds({top:"broken"},1024,768).top,8);
+});
