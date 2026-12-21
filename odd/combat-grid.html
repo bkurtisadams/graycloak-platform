@@ -1730,7 +1730,7 @@ function leaveFight() {
   }
   if (!PLAYER) resetFight(); else { Object.assign(state, { phase: "setup", figures: [], selected: null }); render(); }
   $("#log").innerHTML = "";
-  loadTableFights();
+  refreshOpenSheet(); loadTableFights();
   if (lobby.view?.delve) loadDelve(true);
 }
 /** Keep a referee who watched a completed delve fight on its exploration level. */
@@ -2071,7 +2071,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.716.00";
+const BUILD = "v1.717.00";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.716.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -2422,7 +2422,7 @@ let partiesTimer = null;
 function refreshParties() {
   if (!world.loaded || !online.api?.world) return;
   clearTimeout(partiesTimer);
-  partiesTimer = setTimeout(async () => { const r = await online.api.world("parties", table.cid); if (r.ok) { world.parties = r.parties ?? []; if (lobby.view && !lobby.view.dungeon && !online.api?.fight) renderLobbyStage(); if (sbTab === "party") renderRoster(); } }, 400);
+  partiesTimer = setTimeout(async () => { const r = await online.api.world("parties", table.cid); if (r.ok) { world.parties = r.parties ?? []; refreshOpenSheet(); if (lobby.view && !lobby.view.dungeon && !online.api?.fight) renderLobbyStage(); if (sbTab === "party") renderRoster(); } }, 400);
 }
 /** Where the selected party can still get to today, by what this viewer knows of the map (an unknown hex is guessed clear). */
 function reachOf(sp) {
@@ -2802,7 +2802,7 @@ async function loadDelve(quiet = false) {
   const r = await online.api.world("delve", table.cid, { lid });
   delve.loading = false;
   if (delve.lid !== lid) return loadDelve(quiet);
-  if (r.ok) { delve.view = r.delve; delve.error = ""; } else delve.error = r.error ?? "Couldn't load the level.";
+  if (r.ok) { delve.view = r.delve; delve.error = ""; refreshOpenSheet(); } else delve.error = r.error ?? "Couldn't load the level.";
   renderLobbyStage();
 }
 let delveTimer = null;
@@ -3247,7 +3247,7 @@ function openOnline(cid, fid) {
     onHeader: (h) => { online.header = h; renderOnlineNote(); renderStrip(); },
     onChat: (e) => chatLine(e),
     onView: (v) => {
-      adoptView(v); refreshLoot();
+      adoptView(v); refreshLoot(); refreshOpenSheet();
       if (!online.viewed) { online.viewed = true; for (const e of online.early.splice(0)) entry(e); }
       // the player's page always shows one of his own characters in the bar, unless he clicked another figure
       if (PLAYER && (state.selected == null || !byId(state.selected))) { const assigned = table.game?.people?.[online.api?.user?.uid]?.character; const own = (assigned && state.figures.find((f) => f.mine && f.charId === assigned && present(f))) ?? state.figures.find((f) => f.mine && f.placed && present(f)) ?? state.figures.find((f) => f.mine); if (own) state.selected = own.id; }
@@ -4815,9 +4815,9 @@ function renderBanner() {
 const sheetPlace = (() => { try { return JSON.parse(localStorage.getItem("odd-sheetwin") || "{}"); } catch { return {}; } })();
 function placeSheet() {
   const w = $("#sheetWin"), W = window.innerWidth, H = window.innerHeight;
-  const x = sheetPlace.x ?? Math.max(10, W - 480 - w.offsetWidth), y = sheetPlace.y ?? 140; // by default just left of the sidebar
-  const top = Math.max(4, Math.min(H - 40, y));
-  w.style.left = `${Math.max(4, Math.min(W - 60, x))}px`; w.style.top = `${top}px`;
+  const x = sheetPlace.x ?? Math.max(10, W - 480 - w.offsetWidth), y = sheetPlace.y ?? (W < 600 || H < 740 ? 10 : 100); // by default just left of the sidebar
+  const top = Math.max(4, Math.min(H - 210, y));
+  w.style.left = `${Math.max(4, Math.min(W - w.offsetWidth - 4, x))}px`; w.style.top = `${top}px`;
   w.style.maxHeight = `${Math.max(200, H - top - 10)}px`; // a long sheet scrolls inside the window instead of running off the screen
 }
 function openSheet() {
@@ -4832,6 +4832,22 @@ function titleSheet() {
   $("#sheetTitle").textContent = f ? f.name : "Figure"; $("#sheetSub").textContent = "";
 }
 /* ---------- the roster (pass 4): the Party tab's characters, chargen and the character sheet ---------- */
+const noteDrafts = new Map();
+function sheetContext(ch) {
+  const actor = online.api?.fight && state.phase === "fight" && state.figures.find(f => f.charId === ch.id);
+  const figure = actor && mineOk(actor) && !actor.hpScaled ? actor : null;
+  const u = ch.under;
+  const pt = u ? (delve.lid === u.lid && delve.view?.parties?.find(p => p.members.some(m => m.id === ch.id))) : partyFor(ch.id);
+  const leader = pt?.members?.find(m => m.id === (pt.leader ?? pt.id)) ?? charOf(ch.party);
+  const party = pt?.members?.length === 1 ? "Solo" : leader ? leader.name + "’s party" : "";
+  const place = u ? world.dungeons?.[u.lid]?.name ?? u.lid :
+    ch.doing === "road" && ch.hex ? "Hex " + hexKeyOf(ch) : ch.where;
+  return { figure, inFight: !!actor, round: state.round, target: figure?.target != null ? byId(figure.target)?.name : "",
+    day: pt?.day ?? charDay(ch), place, party, turn: pt?.turn ?? u?.turn, restDue: pt?.restDue };
+}
+function refreshOpenSheet() {
+  if (charSheet.id && !$("#sheetWin").hidden && charSheet.tab !== "gm" && charOf(charSheet.id)?.status === "ready") renderCharSheet();
+}
 const charSheet = { id: null, tab: "sheet", spells: false, error: "", busy: false };
 const charOf = (id) => table.chars.find((c) => c.id === id) ?? null;
 const meUid = () => online.api?.user?.uid ?? null;
@@ -4958,16 +4974,27 @@ function renderCharSheet() {
   const ch = charOf(charSheet.id), body = $("#rsBody");
   if (!ch) { if (charSheet.id) { charSheet.id = null; $("#sheetWin").hidden = true; } return; }
   $("#detail").hidden = true; body.hidden = false;
-  const t = rui.titleFor(rs, ch); $("#sheetTitle").textContent = t.title; $("#sheetSub").textContent = t.sub;
+  const context = sheetContext(ch);
+  const t = rui.titleFor(rs, context.figure?.level && context.figure.level !== ch.level ? {...ch,level:context.figure.level} : ch); $("#sheetTitle").textContent = t.title; $("#sheetSub").textContent = t.sub;
   const canEdit = levelHere(ch) >= 3;
   if (levelHere(ch) < 2) { charSheet.id = null; $("#sheetWin").hidden = true; return; } // Limited: his name only
-  const keep = document.activeElement?.id === "rsNotes" ? $("#rsNotes").value : null;
+  const key = JSON.stringify([ch.id, charSheet.tab]);
+  const scroll = body.dataset.key === key ? $("#sheetBody").scrollTop : 0;
+  const keep = body.dataset.key === key && document.activeElement?.id === "rsNotes" ? $("#rsNotes") : null;
+  body.dataset.key = key;
   body.innerHTML = ch.status === "draft" && canEdit
     ? rui.chargenHtml(rs, ch, { error: charSheet.error, busy: charSheet.busy, name: draftNames.get(ch.id) })
     : ch.status === "draft" ? `<div class="note">${esc(table.game?.people?.[ch.owner]?.name ?? "A player")} is still rolling this character.</div>`
-    : rui.sheetHtml(rs, ch, { tab: charSheet.tab, canEdit, ref: iRef(), people: table.game?.people, me: meUid(), editingSpells: charSheet.spells, spellPick: charSheet.spellPick, error: charSheet.error, loyalty: world.loyalty?.[ch.id] ?? null });
-  if (keep != null && $("#rsNotes")) { $("#rsNotes").value = keep; $("#rsNotes").focus(); }
+    : rui.sheetHtml(rs, ch, { context, tab: charSheet.tab, canEdit, ref: iRef(), people: table.game?.people, me: meUid(), editingSpells: charSheet.spells, spellPick: charSheet.spellPick, error: charSheet.error, loyalty: world.loyalty?.[ch.id] ?? null });
+  const notes = $("#rsNotes");
+  if (notes && noteDrafts.has(ch.id)) notes.value = noteDrafts.get(ch.id);
+  if (notes && keep) {
+    notes.focus({preventScroll:true});
+    notes.setSelectionRange(keep.selectionStart, keep.selectionEnd);
+    notes.scrollTop = keep.scrollTop;
+  }
   const gm = $("#rsGm"); if (gm) { gm.innerHTML = gmPanelHtml(ch); bindGmPanel(gm, ch); }
+  $("#sheetBody").scrollTop = scroll;
 }
 /* ---------- the referee's hand on a character (6 Dec 2026): stats, hit points, experience, coin, gear, life and death, where he stands ---------- */
 function gmPanelHtml(ch) {
@@ -5022,6 +5049,7 @@ async function charOp(id, op, data = {}, st = charSheet) {
   if (!r.ok) st.error = r.error ?? r.code ?? "That didn't work.";
   else if (r.character) { const i = table.chars.findIndex((c) => c.id === r.character.id); if (i >= 0) table.chars[i] = r.character; else table.chars.push(r.character); }
   else if (r.deleted) { table.chars = table.chars.filter((c) => c.id !== r.deleted); if (charSheet.id === r.deleted) { charSheet.id = null; $("#sheetWin").hidden = true; } if (lobby.editing === r.deleted) lobby.editing = null; }
+  if (r.ok && (r.deleted || (op === "notes" && noteDrafts.get(id) === data.notes))) noteDrafts.delete(id);
   if (r.ok && (op === "finish" || r.deleted)) draftNames.delete(id);
   if (r.ok && op === "finish") { if (st === charSheet) charSheet.tab = "sheet"; if (lobby.editing === id) lobby.editing = null; }
   redrawChars();
@@ -5075,7 +5103,10 @@ $("#rsBody").addEventListener("click", async (e) => {
   else if ("rsRename" in d) { const nm = prompt("A new name", ch.name); if (nm && nm.trim()) charCall("rename", { name: nm.trim() }); }
   else if ("rsDelete" in d) { if (confirm(`Delete ${ch.name || "this character"}? It can't be undone.`)) charOp(ch.id, "delete", {}, charSheet); }
 });
-$("#rsBody").addEventListener("input", (e) => rememberDraftName(e.target, charOf(charSheet.id)));
+$("#rsBody").addEventListener("input", (e) => {
+  if (e.target.id === "rsNotes") noteDrafts.set(charSheet.id, e.target.value);
+  else rememberDraftName(e.target, charOf(charSheet.id));
+});
 $("#rsBody").addEventListener("change", (e) => {
   const t = e.target, ch = charOf(charSheet.id); if (!ch) return;
   if (chargenChange(t, ch, charSheet) !== undefined) return;
@@ -5996,7 +6027,7 @@ $("#mini").addEventListener("click", (e) => {
   const b = $("#miniSvg").getBoundingClientRect();
   cam.x = (e.clientX - b.left) / b.width * W * PX; cam.y = (e.clientY - b.top) / b.height * H * PX; applyView();
 });
-window.addEventListener("resize", () => { applyView(); renderActionBar(); });
+window.addEventListener("resize", () => { applyView(); renderActionBar(); if (!$("#sheetWin").hidden) placeSheet(); });
 if (window.ResizeObserver) { let lastH = 0; new ResizeObserver(([e]) => { const h = e.contentRect.height, jump = lastH && Math.abs(h - lastH) > 40; lastH = h; if (jump && online.on && state.phase === "fight") fitFight(); else applyView(); }).observe($("#wrap")); }
 { let open = true; try { open = localStorage.getItem("odd.logOpen") !== "0"; } catch {} if (!open) setLogOpen(false); }
 

@@ -10,6 +10,13 @@
 // shown is worked out by the rules package (roster.sheetFor); every change is
 // a request to oddCharacter, and the page redraws when the roster changes.
 // ---------------------------------------------------------------------------
+import { baseLoad, MISC_LOAD, ARMOR } from "../packages/odd-chainmail-rules/src/movement.mjs";
+import { encumbranceFor, MAX_LOAD } from "../packages/odd-chainmail-rules/src/encumbrance.mjs";
+import { EQUIPMENT_BY_KEY } from "../packages/odd-chainmail-rules/src/equipment.mjs";
+import { inventoryWeight, coinCount } from "../packages/odd-chainmail-rules/src/inventory.mjs";
+import { AMMO_TYPE, ammoLeft } from "../packages/odd-chainmail-rules/src/missiles.mjs";
+import { xpThreshold } from "../packages/odd-chainmail-rules/src/advancement.mjs";
+import { mustRest } from "../packages/odd-chainmail-rules/src/wilderness.mjs";
 import * as M from "../packages/odd-chainmail-rules/src/men-at-arms.mjs";
 import * as RT from "../packages/odd-chainmail-rules/src/retainers.mjs";
 
@@ -157,33 +164,122 @@ function abilityBoxes(rs, ch, sh, { rolled = false } = {}) {
   }).join("")}</div>`;
 }
 
-/** The sheet of a finished character: tab is "sheet", "gear" or "notes". */
-export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, editingSpells = false, spellPick = null, error = "", loyalty = null }) {
-  const sh = rs.sheetFor(ch), lvl = ch.level ?? 1;
-  const tabs = `<div class="rs-tabs" role="tablist">${[["sheet", "Sheet"], ["gear", "Gear"], ["notes", "Notes"], ...(ref ? [["gm", "GM"]] : [])].map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === tab}" data-rs-tab="${k}">${l}</button>`).join("")}</div>`;
+const meter = (value, max, tone) => `<div class="rs-meter ${tone}" aria-hidden="true"><i style="width:${Math.min(100,Math.max(0,100*value/(max || 1)))}%"></i></div>`;
+const heading = text => `<h4 class="rs-heading">${text}</h4>`;
+const weaponName = id => EQUIPMENT_BY_KEY[id]?.name ?? id;
+const ammoName = type => type === "bolt" ? "quarrels" : "arrows";
+
+function spellState(ch, sh, f) {
+  const names = new Map(sh.spells), label = key => names.get(key) ?? key;
+  const prepared = f.remembered ?? ch.remembered ?? [];
+  const left = [...prepared], spent = [];
+  for (const key of ch.spellsSpent ?? ch.remembered ?? []) {
+    const i = left.indexOf(key);
+    if (i < 0) spent.push(label(key)); else left.splice(i, 1);
+  }
+  return { ready: prepared.map(label), spent, slots: sh.slots?.[0] ?? 0 };
+}
+
+function effectsFor(ch, f, context) {
+  const effects = [];
+  if (f.status && f.status !== "ok") effects.push(f.status);
+  if (ch.doing === "dead" && !effects.includes("dead")) effects.push("Dead");
+  else if (f.hp <= 0 && !effects.length) effects.push("Down");
+  if (f.pfe) effects.push("Protection from Evil (−1 to evil attackers)");
+  if (f.charmed) effects.push("Charmed");
+  if (f.averted) effects.push("Gaze averted");
+  if (f.mirror) effects.push("Using a mirror");
+  if (f.invulnerable) effects.push("Invulnerable");
+  if (f.weaponBroken) effects.push("Broken weapon");
+  if (f.charging) effects.push("Charging");
+  if (f.stance === "parry") effects.push("Parrying");
+  if (f.level < ch.level) effects.push("Level drained to " + f.level);
+  if (context.restDue || mustRest(ch.daysWalked ?? 0)) effects.push("Rest due");
+  if (ch.restOwed) effects.push(`Rest owed · ${ch.restOwed} day${ch.restOwed === 1 ? "" : "s"}`);
+  return effects;
+}
+
+function gearTable(f, enc) {
+  const armour = ARMOR.find(a => a.id === f.armor);
+  const row = (label, weight) => `<tr><td>${esc(label)}</td><td class="num">${n(weight)}</td></tr>`;
+  const rows = [
+    armour?.wt && row(armour.label + " · worn", armour.wt),
+    f.weaponId && row(weaponName(f.weaponId) + (f.weaponBroken ? " · broken" : " · in hand"), baseLoad(f)-baseLoad({...f,weaponId:null})),
+    f.missile && row(weaponName(f.missile) + " · readied", baseLoad(f)-baseLoad({...f,missile:""})),
+    row("Pack and sundries", MISC_LOAD),
+    ...f.inv.items.map(it => row(it.kind === "ammo" ? `${ammoName(it.ammoType)} · ${it.qty} left` :
+      it.identified === false ? it.unidName ?? "Unidentified item" : it.name, it.weight)),
+    row("Loose coins", coinCount(f.inv.coins)),
+    f.cargoWeight && row("Dungeon haul and valuables", f.cargoWeight)
+  ].filter(Boolean);
+  return `<table class="rs-table"><thead><tr><th>Carried</th><th class="num">gp-wt</th></tr></thead>
+    <tbody>${rows.join("")}</tbody><tfoot><tr><th>Total · move ${enc.move}″</th><th class="num">${n(enc.load)}</th></tr></tfoot></table>
+    <p class="rs-hint">${enc.over ? "Overloaded · shed " + n(enc.load-MAX_LOAD) + " gp-wt to move" :
+      n(enc.headroom) + " gp-wt to spare at this speed" + (enc.nextMove ? " · then " + enc.nextMove + "″" : " · then immobile")}</p>`;
+}
+
+/** Only pass a controlled figure from the current fight. All other sheets use the saved record. */
+export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, editingSpells = false, spellPick = null, error = "", loyalty = null, context = {} } = {}) {
+  const live = ch.id && context.figure?.charId === ch.id && context.figure?.inv ? context.figure : null;
+  const f = live ?? rs.toFigure(ch);
+  const lvl = f.level ?? ch.level ?? 1, sh = rs.sheetFor(lvl === ch.level ? ch : {...ch, level:lvl});
+  const enc = encumbranceFor(baseLoad(f) + inventoryWeight(f.inv));
+  const effects = effectsFor(ch, f, context), spells = spellState(ch, sh, f);
+  const xp = ch.xp ?? 0, start = xpThreshold(ch.cls, lvl), capped = sh.levelCap && lvl >= sh.levelCap;
+  const stats = (label, value, bar = "") => `<div><small>${label}</small><strong>${value}</strong>${bar}</div>`;
+  const location = [live ? "Combat · R" + context.round : context.inFight ? "Saved record" : "",
+    context.place ?? ch.under?.lid ?? ch.where, (context.day ?? ch.day) != null ? "Day " + (context.day ?? ch.day) : "",
+    context.turn != null ? "Turn " + context.turn : "", context.party].filter(Boolean);
+  const choices = [["sheet","Sheet"], ["gear","Gear"], ...(sh.spells.length ? [["spells","Spells"]] : []),
+    ["effects",effects.length ? "Effects (" + effects.length + ")" : "Effects"], ["notes","Notes"], ...(ref ? [["gm","GM"]] : [])];
+  if (!choices.some(([k])=>k===tab)) tab = "sheet";
+  const tabs = `<div class="rs-tabs" role="tablist">${choices.map(([k,l]) => `<button type="button" role="tab" aria-selected="${k===tab}" data-rs-tab="${k}">${l}</button>`).join("")}</div>
+    <div class="rs-place">${esc(location.join(" · "))}</div>
+    <div class="rs-vitals">
+      ${stats("Hit points", n(f.hp) + " / " + n(f.maxHp), meter(f.hp,f.maxHp,f.hp <= f.maxHp/2 ? "low" : "hp"))}
+      ${stats("AC", n(f.ac))}${stats("Move", enc.move + "″")}
+      ${stats("Load", n(enc.load), meter(enc.load,enc.ceiling,enc.over ? "low" : "load"))}
+      ${stats("XP", n(xp), meter(capped ? 1 : xp-start,capped ? 1 : sh.nextXp-start,"xp"))}
+    </div>`;
   const err = error ? `<div class="rs-err">${esc(error)}</div>` : "";
+  const locked = !!live || context.inFight;
+  const spellRows = `<span>Ready · ${spells.ready.length}/${spells.slots}</span><span>${esc(spells.ready.join(", ") || (spells.slots ? "None prepared" : "First slot at level 2"))}</span>
+    ${spells.spent.length ? `<span>Spent</span><span>${esc(spells.spent.join(", "))} · Rest to recover</span>` : ""}`;
+  if (tab === "effects") return tabs + err + heading("Conditions & magic") +
+    (effects.length ? effects.map(x=>`<p class="rs-hint">${esc(x)}</p>`).join("") : "No active effects recorded.") +
+    (live ? "" : '<p class="note">Combat effects appear here when you control this character in a fight.</p>');
+  if (tab === "spells") {
+    const mayPrepare = canEdit && !locked && !ch.encounter && !ch.spellsSpent && spells.slots > 0;
+    const tiers = (sh.slots ?? []).map((max,i) => max ? "L" + (i+1) + " · " + (live?.slotsLeft ? live.slotsLeft[i] + "/" : "") + max : "").filter(Boolean);
+    const capacity = tiers.length ? `<p class="rs-hint">${live?.slotsLeft ? "Combat slots left" : "Spell capacity"} · ${tiers.join(" &nbsp; ")}${tiers.length > 1 ? "<br>Only first-level spells can be prepared here." : ""}</p>` : "";
+    return tabs + err + capacity + heading("First-level spells") + `<div class="rs-kv">${spellRows}</div>` +
+      (locked || ch.encounter ? '<p class="note">Finish the encounter before changing spells.</p>' : !mayPrepare ? "" : !editingSpells ?
+        '<button type="button" data-rs-spells>Change spells</button>' :
+        `<div class="rs-spells">${sh.spells.map(([k,l]) => `<label><input type="checkbox" data-rs-spell="${k}" ${(spellPick ?? ch.remembered ?? []).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>
+        <p class="note">Choose up to ${spells.slots}.</p><button type="button" data-rs-spells-save>Remember these</button> <button type="button" class="linkish" data-rs-spells-cancel>Cancel</button>`);
+  }
   if (tab === "gm" && ref) return `${tabs}${err}<div class="rs-pad" id="rsGm"></div>`;
   if (tab === "gear") {
-    const held = ch.items.find(i => i.key === ch.ready?.weapon);
-    const items = ch.items.map((it) => { const e = rs.SHOP.find((x) => x.key === it.key); return `<tr><td>${esc(e?.name ?? it.key)}${it.units != null ? ` (${it.units} left)` : ""}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}${it === held ? ` <span class="note">in hand</span>` : ""}</td><td class="num">${e?.system?.ammoType && e.system.ammoType !== "none" ? `<span class="note">with the bow</span>` : n((e?.system?.weight ?? 0) * it.qty)}</td></tr>`; }).join("");
     const melee = ch.items.filter((i) => { const e = rs.SHOP.find((x) => x.key === i.key); return e?.type === "weapon" && !/bow/.test(i.key); });
     const bows = ch.items.filter((i) => /bow/.test(i.key));
     const name = (k) => rs.SHOP.find((x) => x.key === k)?.name ?? k;
     const cargo = (ch.haul ?? []).map(b=>`<tr><td>${esc(b.room)} · ${[b.coins.gp && b.coins.gp+" gp",b.coins.sp && b.coins.sp+" sp",...b.items.map(i=>esc(i.name))].filter(Boolean).join(", ")}</td><td class="num">${b.coins.gp+b.coins.sp+b.items.reduce((a,i)=>a+i.weight,0)}</td></tr>`).join("");
     const recovered = (ch.valuables ?? []).map(it=>`<tr><td>${esc(it.name)}${it.kind==="magic" && !it.identified ?
       (ref ? ` <small>${esc(it.id)}</small> <button type="button" data-rs-identify="${esc(it.id)}" data-lid="${esc(it.lid)}">Reveal</button>` : " · unidentified") : ""}</td><td class="num">${it.weight}</td></tr>`).join("");
-    const enc = sh.enc;
+    const coins = f.inv.coins;
     return `${tabs}${err}<div class="rs-pad">
-      ${canEdit && (melee.length || bows.length) ? `<div class="rs-kv"><span>In hand</span><span><select data-rs-ready="weapon">${opts([["", "Unarmed"], ...melee.map((i) => [i.key, name(i.key)])], ch.ready?.weapon ?? "")}</select></span>
+      ${canEdit && !locked && (melee.length || bows.length) ? `<div class="rs-kv"><span>In hand</span><span><select data-rs-ready="weapon">${opts([["", "Unarmed"], ...melee.map((i) => [i.key, name(i.key)])], ch.ready?.weapon ?? "")}</select></span>
         ${bows.length ? `<span>Bow</span><span><select data-rs-ready="missile">${opts([["", "none"], ...bows.map((i) => [i.key, name(i.key)])], ch.ready?.missile ?? "")}</select></span>` : ""}</div>` : ""}
-      <table class="rs-table"><thead><tr><th>Carried</th><th class="num">Weight</th></tr></thead><tbody>${items || `<tr><td colspan="2" class="note">Nothing.</td></tr>`}</tbody></table>
+      ${locked ? '<div class="note">Equipment changes during combat use the fight controls.</div>' : ""}
+      ${gearTable(f,enc)}
+      <div class="rs-kv"><span>Coins</span><span>${n(coins.gp)} gp · ${n(coins.sp)} sp · ${n(coins.cp)} cp</span></div>
+      ${cargo || recovered ? heading("Cargo detail · included above") : ""}
       ${cargo ? `<b>Dungeon haul · XP on exit</b><table class="rs-table"><tbody>${cargo}</tbody></table>` : ""}
       ${recovered ? `<b>Recovered valuables</b><table class="rs-table"><tbody>${recovered}</tbody></table>` : ""}
-      <div class="rs-kv"><span>Coins</span><span>${n(ch.coins?.gp)} gp${ch.coins?.sp ? ` \u00b7 ${n(ch.coins.sp)} sp` : ""}${ch.coins?.cp ? ` \u00b7 ${n(ch.coins.cp)} cp` : ""}</span>
-      <span>Load</span><span><b>${n(sh.load)}</b> \u00b7 move ${sh.move}\u2033${enc.nextMove && enc.headroom != null ? `<br><span class="note">${n(enc.headroom)} more before ${enc.nextMove}\u2033</span>` : enc.over ? `<br><span class="rs-warn">over the 3,000 most a man can carry</span>` : ""}</span></div>
+      ${heading("Estate · stored separately")}
       <div class="rs-kv"><span>Heir</span><span>${ch.heir ? `${esc(ch.heir.name)}, ${esc(ch.heir.relation)} <span class="note">inherits his estate less 10%, and starts at first level</span>` : `None named. <span class="note">An heir is named at an inn.</span>`}</span>
       <span>Estate</span><span>${Object.entries(ch.strongbox ?? {}).map(([place, box]) => `${esc(place)}: ${[box.gp ? `${n(box.gp)} gp` : "", ...(box.items ?? []).map((it) => `${esc(rs.SHOP.find((x) => x.key === it.key)?.name ?? it.key)}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}`)].filter(Boolean).join(", ")}`).join("<br>") || `Nothing left in a strongbox. <span class="note">What he carries stays with his body if he dies.</span>`}</span></div>
-      <div class="rs-foot">Load counts armour, weapons, a pack and sundries (80) and what he carries; coins weigh 1 each (Men & Magic p.15). What is in a strongbox is not carried.</div></div>`;
+      <div class="rs-foot">Weights are in coins. Ammunition is included in the bow’s weight. Strongboxes add no load.</div></div>`;
   }
   if (tab === "notes") {
     return `${tabs}${err}<div class="rs-pad">
@@ -195,25 +291,28 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
       ${canEdit ? `<textarea id="rsNotes" rows="8" maxlength="${rs.NOTES_MAX}" placeholder="Background, what he owes, what he has seen...">${esc(ch.notes ?? "")}</textarea><div class="row"><button type="button" data-rs-notes>Save notes</button>${canEdit ? ` <button type="button" class="linkish" data-rs-rename>Rename</button>` : ""}</div>` : `<div class="rs-notes">${esc(ch.notes || "No notes.")}</div>`}
       ${ref ? `<div class="row rs-danger"><button type="button" data-rs-delete>Delete this character</button> <span class="note">referee only; it can't be undone</span></div>` : ""}</div>`;
   }
-  const saves = SAVE_LABEL.map(([k, l]) => `${l} ${sh.saves[k]}`).join(" \u00b7 ");
-  const hardy = ch.race === "dwarf" || ch.race === "halfling" ? ` (${RACE_LABEL[ch.race].toLowerCase()}: wands, stone and spells as four levels higher)` : "";
-  const caster = sh.spells.length;
-  const slots = sh.slots?.[0] ?? 0;
-  const spellRow = !caster ? "" : editingSpells
-    ? `<span>Spells</span><span><div class="rs-spells">${sh.spells.map(([k, l]) => `<label><input type="checkbox" data-rs-spell="${k}" ${(spellPick ?? ch.remembered ?? []).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div><div class="note">Remembers ${slots} first-level spell${slots === 1 ? "" : "s"}.</div><button type="button" data-rs-spells-save>Remember these</button> <button type="button" class="linkish" data-rs-spells-cancel>Cancel</button></span>`
-    : `<span>Spells</span><span>${slots ? (sh.remembered.length ? esc(sh.remembered.join(", ")) : "none remembered") : "none until 2nd level"}${ch.spellsSpent ? " · Rest to recover spent spells" : canEdit && slots ? ` <button type="button" class="linkish" data-rs-spells>change</button>` : ""}</span>`;
-  return `${tabs}${err}${abilityBoxes(rs, ch, sh)}<div class="rs-pad"><div class="rs-kv">
-    <span>Hit points</span><span><b>${ch.hp}</b> of ${ch.maxHp}</span>
-    <span>Armour</span><span>${esc(sh.armour?.label ?? "None")} \u00b7 AC ${sh.ac}</span>
-    <span>Weapons</span><span>${esc(sh.weapon ?? "none")}${sh.missile ? ` \u00b7 ${esc(sh.missile.toLowerCase())}${sh.arrows ? `, ${sh.arrows} ${/crossbow/i.test(sh.missile) ? "quarrels" : "arrows"}` : ", no ammunition"}` : ""}</span>
-    <span>Fights as</span><span>${esc(sh.fc)}</span>
-    <span>Saves</span><span class="mono rs-saves">${esc(saves)}${esc(hardy)}</span>
-    <span>XP</span><span>${n(ch.xp ?? 0)} of ${n(sh.nextXp)} \u00b7 ${esc(sh.nextTitle)} next${sh.xpBonus ? ` \u00b7 ${signed(sh.xpBonus)}% (prime)` : ""}${sh.levelCap ? ` \u00b7 a ${ch.race} rises no higher than ${sh.levelCap}` : ""}</span>
+  const ammo = ammoLeft(f);
+  const speed = enc.over ? "Overloaded" : n(enc.headroom) + " gp-wt to spare at " + enc.move + "″";
+  return `${tabs}${err}
+    ${effects.length ? `<div class="rs-hint">${esc(effects.join(" · "))}</div>` : ""}
+    ${abilityBoxes(rs,ch,sh)}
+    <div class="rs-kv">
+      <span>In hand</span><span><b>${esc(weaponName(f.weaponId) || "Unarmed")}</b>${f.weaponBroken ? " · broken" : ""} · fights as ${esc(sh.fc)}</span>
+      ${f.missile ? `<span>Missile</span><span>${esc(weaponName(f.missile))}${ammo == null ? "" : " · " + n(ammo) + " " + ammoName(AMMO_TYPE[f.missile])}</span>` : ""}
+      <span>Armour</span><span>${esc(ARMOR.find(a=>a.id===f.armor)?.label ?? f.armor)} · ${speed}</span>
+      ${live ? `<span>Target</span><span>${esc(context.target || "None")}</span>` : ""}
+      ${sh.spells.length ? spellRows : ""}
+    </div>
+    ${heading("Saving throws")}
+    <div class="rs-saves-grid">${SAVE_LABEL.map(([k,l])=>stats(l,n(sh.saves[k]))).join("")}</div>
+    ${["dwarf","halfling"].includes(ch.race) ? '<div class="note">Wands, stone and spells include the four-level racial adjustment.</div>' : ""}
+    ${heading("Advancement")}
+    <div class="rs-kv">
+      <span>Level ${lvl}</span><span>${capped ? "Racial level limit reached" : `<b>${n(Math.max(0,sh.nextXp-xp))} XP</b> to ${esc(sh.nextTitle)} at ${n(sh.nextXp)}`}${sh.xpBonus ? " · " + signed(sh.xpBonus) + "% prime" : ""}</span>
     ${ch.lastRecovery ? `<span>Last haul</span><span>Day ${ch.lastRecovery.day} · party recovered ${n(ch.lastRecovery.value)} gp in value · +${n(ch.lastRecovery.gained)} XP${ch.lastRecovery.limited ? " (expedition cap)" : ""}${ch.lastRecovery.up ? ` · advanced to level ${ch.lastRecovery.level} (+${ch.lastRecovery.increase} HP)` : ""}</span>` : ""}
-    <span>Move</span><span>${sh.move}\u2033 (carrying ${n(sh.load)})</span>
-    ${spellRow}
-    <span>Languages</span><span>${esc(sh.languages.map(langName).join(", "))}</span>
-  </div></div>`;
+      ${ch.haul?.length ? `<span>Unrecovered</span><span>${n(ch.haul.reduce((a,b)=>a+inventoryWeight(b),0))} gp-wt · XP on exit</span>` : ""}
+      <span>Languages</span><span>${esc(sh.languages.map(langName).join(", "))}</span>
+    </div>`;
 }
 
 /** Chargen for a rolled character the viewer may finish. */
@@ -245,6 +344,35 @@ export function chargenHtml(rs, ch, { error = "", busy = false, name = ch.name }
 }
 
 export const ROSTER_CSS = `
+#sheetWin .fw-sub, #sheetTitle, #rsBody { overflow-wrap:anywhere; min-width:0; }
+#rsBody .rs-tabs { flex-wrap:wrap; position:sticky; top:-10px; z-index:1; background:white; }
+#rsBody .rs-tabs button { flex:auto; padding:7px 4px; font-size:13px; }
+#rsBody .rs-tabs button[aria-selected=true] { background:#eef3f8 !important; }
+.rs-place { color:#48596a; font-size:13px; margin-bottom:7px; }
+.rs-vitals,.rs-saves-grid { display:grid; grid-template-columns:1.3fr .8fr .9fr 1fr 1.1fr; text-align:center; gap:3px; font-variant-numeric:tabular-nums; margin-bottom:10px; }
+.rs-vitals { background:#20354a; color:white; padding:8px 3px; border-radius:6px; }
+.rs-vitals small,.rs-saves-grid small { display:block; font:600 10px/1.5 system-ui; letter-spacing:.04em; text-transform:uppercase; }
+.rs-vitals small { color:#c6d7e7; }
+.rs-vitals strong { font-size:16px; }
+.rs-meter { height:4px; background:#506477; border-radius:4px; margin:5px 12% 0; overflow:hidden; }
+.rs-meter i { display:block; height:100%; background:#8ec6ed; }
+.rs-meter.hp i { background:#73dcac; }
+.rs-meter.xp i { background:#ffce77; }
+.rs-meter.low i { background:#ff8c7b; }
+.rs-hint { font-size:13px; background:#fff5db; color:#704613; border-left:3px solid #dba249; margin:5px 0 9px; padding:5px 8px; }
+.rs-heading { font:700 11px/1.6 system-ui; letter-spacing:.08em; text-transform:uppercase; color:#365676; display:flex; align-items:center; gap:8px; margin:10px 0 5px; }
+.rs-heading:after { content:""; flex:1; border-top:1px solid #c9d6e2; }
+.rs-saves-grid { grid-template-columns:repeat(5,1fr); padding:5px 0; background:#eef3f8; border-radius:5px; }
+#rsBody select { max-width:100%; }
+@media(max-width:440px) {
+  #rsBody .rs-abil { grid-template-columns:repeat(3,1fr); }
+  #rsBody .rs-kv { grid-template-columns:80px minmax(0,1fr); }
+  #sheetWin .fw-sub { max-width:46%; }
+  #sheetWin .fw-head b { flex:1 1 auto; }
+  .rs-vitals strong { font-size:14px; }
+  .rs-vitals small,.rs-saves-grid small { font-size:9px; }
+}
+
 .rs-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid #e5e9ef; }
 .rs-create { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rs-folder > summary { cursor: pointer; font-weight: 700; padding: 4px 0; border-bottom: 1px solid #d5dbe3; }
