@@ -6,7 +6,7 @@ const R=ADNDItemRules;
 const groups=name=>R.creatureFamilies({M:{name}});
 for(const name of ['Giant, hill','Fire giant #2','Ogre (common)','Troll','Ettin','Ogre mage'])assert.ok(groups(name).includes('giant'),name);
 for(const name of ['Giant rat','Giant fire beetle','Rat, giant','Giant frog','Giant spider','Giant snake'])assert.deepEqual(groups(name),[],name);
-assert.deepEqual(groups('Red dragon'),['dragon','redDragon']);
+assert.deepEqual(groups('Red dragon'),['dragon','redDragon','fiery']);
 assert.deepEqual(groups('Dragon turtle'),[]);
 assert.deepEqual(R.creatureFamilies({name:'Ogre',creatureFamilies:[]}),[]);
 const found=new Set();

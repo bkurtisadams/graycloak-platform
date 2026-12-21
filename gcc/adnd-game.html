@@ -543,10 +543,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=196400"></script>
 <script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=199911"></script>
+<script src="adnd-equipment.js?v=199912"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
-<script src="adnd-treasure.js?v=199911"></script>
+<script src="adnd-treasure.js?v=199912"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199911" data-host="scene"></script>
+<script src="adnd-session.js?v=199912" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199911"></script>
+<script src="adnd-documents.js?v=199912"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -570,13 +570,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
-<script src="adnd-road.js?v=199911"></script>
+<script src="adnd-road.js?v=199912"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=199911"></script>
+<script src="adnd-dungeon.js?v=199912"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -3638,6 +3638,7 @@ function takeThrown(c,name,ally=null){
   const w=W.splice(i,1)[0];if(i<cur)c.wieldIdx=cur-1;
   let row=window.ADNDItemRules.owned(c,projectile),gone=null;
   if(row){if(+(row.qty||1)>1)row.qty=+row.qty-1;else{c.items=c.items.filter(r=>r!==row);gone=row;row=null;}}
+  if(gone?.itemRules?.combat?.on20)shot.triggerRow=gone;
   (CB.thrown=CB.thrown||[]).push({c,w,row,gone});
   return shot;
 }
@@ -4321,7 +4322,7 @@ function strikeOnce(f,w,o){const sp=strProf();
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+rollRequirement(th)+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),factor=window.ADNDItemRules.damageFactor(w,f),tot2=Math.max(1,base*(o.set?2:1)*factor+sd+w.magic+sx+mb+pr);
-      f.hp-=tot2;const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
+      f.hp-=tot2;naturalWeaponHit(CUR,w,f,r);const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
       html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(factor>1?' × '+factor+(w.hurl?' thrown':' melee'):'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+(pr?sgn(pr)+' prayer':'')+((factor>1||sd||w.magic||sx||mb||pr||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     card(html);return r;
@@ -5069,7 +5070,7 @@ function allyStrike1(a,f,o){
   if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
   if(!o.ranged&&CB){a.struckRound=CB.round;a.lastStruck=f;}
   const mb=!o.ranged&&aMightyOK(a)&&need-mod<0?mod-need:0;     // Mighty Blow (8th level on): the margin below zero adds to the damage
-  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.damageFactor(w,f),n=Math.max(1,base*(o.set?2:1)*factor+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]+prayMod(a)+mb);f.hp-=n;const slain=f.hp<=0;
+  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.damageFactor(w,f),n=Math.max(1,base*(o.set?2:1)*factor+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]+prayMod(a)+mb);f.hp-=n;if(a.ch)naturalWeaponHit(a.ch,w,f,r);const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
     line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(factor>1?' ('+base+(o.set?' × 2 set':'')+' × '+factor+(w.hurl?' thrown':' melee')+' '+sgn(n-base*(o.set?2:1)*factor)+' net)':'')+(mb?' (mighty blow +'+mb+')':'')+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
@@ -6936,9 +6937,9 @@ function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=
 function monHD(M){const h=M.hd||{};let n=+h.hitDice||0;if(n<=0)return .5;if(h.modifier==='plus')n+=Math.min(4,+h.bonus||0)/8;else if(h.modifier==='minus')n-=.1;return n;}
 // GMG Table 2.1.3b: a monster of Int 0 saves vs spells on its own column
 const INT0_SPELL=[[0,19],[2,17],[4,17],[6,16],[8,16],[10,14],[12,14],[14,13],[16,13],[18,11]];
-function monSave(f){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier==='plus'?1:0));const cr=cramped(f);
-  if(/\(0\)/.test(String(f.M.int||''))){const row=INT0_SPELL.find(r=>lv<=r[0]);return (row?row[1]:11)+cr;}
-  try{return RULES.getSavingThrows('fighter',lv)[4]+cr;}catch(e){return 17+cr;}}
+function monSave(f,column=4){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h.modifier==='plus'?1:0));const cr=cramped(f);
+  if(column===4&&/\(0\)/.test(String(f.M.int||''))){const row=INT0_SPELL.find(r=>lv<=r[0]);return (row?row[1]:11)+cr;}
+  try{return RULES.getSavingThrows('fighter',lv)[column]+cr;}catch(e){return 17+cr;}}
 // Conditions on a foe are effect records (1.6.10), the same shape as a character's: f.fx = [{k, src, to, seg, hp, hit, ...}].
 // to is the last round in force (seg, the last absolute segment, for stunning); hp ends it when the foe is hurt below that.
 // Helpless (sleep, held, out): no action, and slain outright by a hand weapon when no other enemy is near (1.6.10.10, .12,
@@ -7035,7 +7036,22 @@ function resistEnchantment(t,spell){
   sys(ESC(t.name||'Target')+' · '+spell+' resistance d100 '+roll+' vs '+chance+'% · '+(roll<=chance?'resisted':'failed'));
   return roll<=chance;
 }
-function foeSave(f,mod,what){const pm=prayMod(f);if(pm)sys('(Prayer: −1.)');mod=(mod||0)+pm;const need=monSave(f),r=d(20);sys(cap(f.name.toLowerCase())+' saves vs '+(what||'spells')+': d20 <b>'+r+'</b>'+(mod?(mod>0?' + '+mod:' − '+(-mod)):'')+', needs '+need+'.');return r+(mod||0)>=need;}
+function naturalWeaponHit(c,w,f,roll){
+  if(roll!==20)return;
+  const rules=window.ADNDItemRules,row=w.triggerRow||rules.owned(c,w),x=row?.itemRules?.combat;
+  if(!x||x.perAttack||!(x.charges>0)||rules.inactive(row,nowAbs()))return;
+  const venom=x.on20==='venom';
+  if(!venom&&(x.on20!=='steal'||f.hp<=0))return;
+  const immune=venom&&(f.M.poisonImmune||rules.creatureFamilies(f).some(k=>['undead','golem','elemental'].includes(k)));
+  const saved=immune||f.hp<=0||foeSave(f,0,venom?'poison':'magic',venom?0:4);
+  if(!saved)f.hp=0;
+  if(venom||!saved){
+    x.charges--;
+    if(c!==CUR)saveRet();
+  }
+  sys(ESC(row.unid?'Weapon':row.name)+' · natural 20 · '+(immune?'immune to poison':!saved?'slain':f.hp<=0?'already slain':'saved')+' · '+x.charges+(venom?' doses':' charges')+' left.');
+}
+function foeSave(f,mod,what,column=4){const pm=prayMod(f);if(pm)sys('(Prayer: −1.)');mod=(mod||0)+pm;const need=monSave(f,column),r=d(20);sys(cap(f.name.toLowerCase())+' saves vs '+(what||'spells')+': d20 <b>'+r+'</b>'+(mod?(mod>0?' + '+mod:' − '+(-mod)):'')+', needs '+need+'.');return r+(mod||0)>=need;}
 function holdable(f){return !!(f&&f.M&&f.M.person&&!f.M.undead&&f.M.size!=='L');}
 // stinking cloud (PG p. 213): every foe in the cloud that is not already retching saves; a failure is 1d4+1 rounds unable to act,
 // a success spends the round getting clear of the vapours.
@@ -8285,18 +8301,18 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199911"></script>
+<script src="adnd-charwin.js?v=199912"></script>
 <script src="adnd-items.js?v=199800"></script>
-<script src="adnd-traps.js?v=199911"></script>
-<script src="adnd-sheet-runtime.js?v=199911"></script>
+<script src="adnd-traps.js?v=199912"></script>
+<script src="adnd-sheet-runtime.js?v=199912"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199911"></script>
+<script src="adnd-compendium.js?v=199912"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=199400"></script>
-<script src="adnd-monster-book.js?v=199911"></script>
+<script src="adnd-monster-book.js?v=199912"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>

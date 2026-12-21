@@ -118,7 +118,7 @@ const key=s=>String(s||'').trim().toLowerCase().replace(/[ _-]+/g,'-').replace(/
 // (including an empty one) overrides the bestiary name for custom monsters.
 const dragonTypes='black blue brass bronze copper gold green red silver white'.split(' ');
 const dragonFamilies=Object.fromEntries(dragonTypes.map(t=>[t+'Dragon',t[0].toUpperCase()+t.slice(1)+' dragons']));
-const families=Object.freeze({...dragonFamilies,giant:'Giant-kind',trueGiant:'True giants',dragon:'Dragons',undead:'Undead',demon:'Demons',devil:'Devils',elemental:'Elementals',golem:'Golems',lycanthrope:'Lycanthropes',goblinoid:'Goblinoids',orc:'Orcs'});
+const families=Object.freeze({...dragonFamilies,fiery:'Fire users and dwellers',regenerating:'Regenerating',giant:'Giant-kind',trueGiant:'True giants',dragon:'Dragons',undead:'Undead',demon:'Demons',devil:'Devils',elemental:'Elementals',golem:'Golems',lycanthrope:'Lycanthropes',goblinoid:'Goblinoids',orc:'Orcs'});
 function creatureFamilies(target){
   const m=target?.M||target||{};
   if(Array.isArray(m.creatureFamilies)){
@@ -136,6 +136,8 @@ function creatureFamilies(target){
     const type=dragonTypes.find(t=>n.split(' ').includes(t));
     if(type)out.push(type+'Dragon');
   }
+  if(target?.fiery??m.fiery??/^(?:fire elemental|elemental fire|red dragon|dragon red|gold dragon|dragon gold|hell hound|salamander|efreeti|efreet|fire giant|giant fire|pyrohydra|fire salamander)$/.test(n))out.push('fiery');
+  if(target?.regenerating??m.regenerating??/^(?:(?:ice |giant |two headed )?trolls?|vampires?|ogre mage|oni)$/.test(n))out.push('regenerating');
   if((m.undead&&m.undead!=='None'&&m.undead!=='fiend')||/^(?:poltergeist|coffer corpse|skeletons?|zombies?|juju zombie|monster zombie|ghouls?|ghasts?|shadows?|wights?|wraiths?|mumm(?:y|ies)|spectres?|specters?|vampires?|ghosts?|liches|lich|banshees?|groaning spirit|death knight|demilich|undead)\b/.test(n))out.push('undead');
   if(/\bdemons?\b|^(?:quasit|vrock|hezrou|glabrezu|marilith|balor|nalfeshnee|babau)\b/.test(n))out.push('demon');
   if(/\bdevils?\b|^(?:erinyes|pit fiend|imp|lemure)\b/.test(n))out.push('devil');
@@ -383,13 +385,18 @@ function combatEditor(host,r,type,section){
   const spend=document.createElement('button');spend.type='button';spend.className='btn';spend.textContent='Spend 1';spend.id='iw-spend';
   spend.onclick=()=>{const f=fields.charges.el;if(+f.value>0)f.value=+f.value-1;sync();};
   const abilities=abilityEditor(panel,old);
-  panel.append(spend,cost);host.insertBefore(panel,section);
+  const trigger=document.createElement('label'),effect=document.createElement('select');
+  effect.id='iw-on20';
+  for(const [value,title] of [['','None'],['steal','Steal life · magic save'],['venom','Inject venom · poison save']])effect.add(new Option(title,value));
+  effect.value=old.on20||'';
+  trigger.append('Natural 20 hit',effect);
+  panel.append(spend,cost,trigger);host.insertBefore(panel,section);
   const magic=host.querySelector('#iw-magic');
   function sync(){
     const t=type.value,weapon=t==='weapon',both=weapon||t==='armor';
     const show=both||magic.checked||t==='magic item'||old.charges!=null;
     abilities.box.hidden=!weapon;
-    panel.hidden=!show;hint.hidden=!both;cost.hidden=!weapon;
+    panel.hidden=!show;hint.hidden=!both;cost.hidden=trigger.hidden=!weapon;
     for(const {l,group} of Object.values(fields))l.hidden=!(group==='all'||group===t||group==='both'&&both);
     fields.throwRange.l.hidden=!weapon||!window.ADNDEquipment?.findWeapon?.(r.name)?.thrown;
     spend.disabled=!(+fields.charges.el.value>0);
@@ -416,6 +423,13 @@ function combatEditor(host,r,type,section){
     if(result.move%10)throw Error('Use a movement cap in multiples of 10 feet.');
     if(result.maximum!=null&&(result.charges==null||result.charges>result.maximum))throw Error('Set remaining charges within the maximum.');
     if(result.charges!=null&&qty!==1)throw Error('Separate charged items before editing.');
+    if(!trigger.hidden&&effect.value){
+      const limit=effect.value==='steal'?9:6;
+      if(auto.checked)throw Error('Choose either per-attack spending or a natural 20 effect.');
+      if(result.charges==null||result.charges>limit||result.maximum>limit)throw Error('Set charges between 0 and '+limit+'.');
+      result.on20=effect.value;
+      result.maximum??=limit;
+    }
     if(!cost.hidden&&auto.checked){
       if(result.charges==null)throw Error('Set remaining charges for this weapon.');
       result.perAttack=true;
@@ -792,7 +806,7 @@ window.ADNDUses=(()=>{
     if(r.ref==='extra_healing_potion'||!r.ref&&/^potion of extra[ -]healing$/i.test(r.name))return 'extra';
     if(r.ref==='healing_potion'||!r.ref&&/^potion of healing$/i.test(r.name))return 'healing';
     const x=r.itemRules?.combat;
-    return x&&!x.perAttack&&Number.isInteger(x.charges)?'charge':'';
+    return x&&!x.on20&&!x.perAttack&&Number.isInteger(x.charges)?'charge':'';
   }
   function reason(c,r,minute){
     if(!kind(r)||!c.items?.includes(r)||!(Number(r.qty??1)>0))return 'Item unavailable.';

@@ -328,7 +328,7 @@ const CATS = [['WEAPONS', 'weapon'], ['RANGED_WEAPONS', 'ranged'], ['ARMOR', 'ar
 const norm = (s) => String(s || '').toLowerCase().replace(/\b(chain|plate)mail\b/g, '$1 mail').replace(/\s*\+\d.*$/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/[’']/g, '\'').replace(/\s+/g, ' ').trim();
 // Find an item by the name a character sheet stores: its name, an old AMMOG name or the OSRIC table name.
 // A trailing "(…)" and a magic "+1" are ignored, so "Torch (5)" and "Long Sword +1" still resolve.
-const namedWeapons = new Map([['hammer of the dwarfs','Light Warhammer'],['giantbane','Long Sword'],['axe of hurling','Hand Axe']]);
+const namedWeapons = new Map([['frost brand','Long Sword'],['trollbane','Long Sword'],['nine lives stealer','Long Sword'],['dagger of venom','Dagger'],['hammer of the dwarfs','Light Warhammer'],['giantbane','Long Sword'],['axe of hurling','Hand Axe']]);
 function findByName(name, tables) {
   name = namedWeapons.get(norm(name)) || name;
   const n = norm(name), full = String(name || '').toLowerCase().trim();

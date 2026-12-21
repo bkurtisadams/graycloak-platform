@@ -203,11 +203,15 @@
       if(n===18||type==='armour')return finish();
       if(type==='weapon'){
         const o=d('O',100);
+        if(o>=51&&o<=60)return finish('Dagger of Venom','',0,3000);
         if(o>=6&&o<=15)return finish('Axe of Hurling','',0,4500);
         if(o>=61&&o<=70)return finish('Hammer of the Dwarfs','',0,15000);
         return finish();
       }
       const s=d('N',100);
+      if(s>=32&&s<=36)return finish('Frost Brand','',0,8000);
+      if(s>=75&&s<=79)return finish('Nine Lives Stealer','',0,8000);
+      if(s>=80&&s<=84)return finish('Trollbane','',0,4000);
       if(s>=37&&s<=46)return finish('Giantbane','',0,4500);
       if(s>=17&&s<=21){
         const colour='Black Blue Brass Bronze Copper Gold Green Red Silver White'.split(' ')[d('Dragon',10)-1];

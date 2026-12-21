@@ -22,6 +22,14 @@ window.GCCCompendium=(()=>{
         {...dwarf,name:'Dwarven Thrower',bonus:3,returning:true,thrownFactor:2},
         {...dwarf,name:'Giant Strike',bonus:0,target:'giant',thrownFactor:3}
       ]},['Dwarven Thrower','Hammer of the Dwarves']);
+    weapon('long_sword','Frost Brand','+3 or +6 against fire users and dwellers. GM resolves fire resistance, extinguishing fires and light.',
+      {bonus:3,abilities:[{version:1,name:'Frost Brand',race:'',cls:'',bonus:6,target:'fiery'}]});
+    weapon('long_sword','Trollbane','+1 or +3 against regenerating enemies.',
+      {bonus:1,abilities:[{version:1,name:'Trollbane',race:'',cls:'',bonus:3,target:'regenerating'}]});
+    weapon('long_sword','Nine Lives Stealer','+2. Natural 20 forces a magic save. A failed save kills and costs one charge.',
+      {bonus:2,on20:'steal',charges:9,maximum:9});
+    weapon('dagger','Dagger of Venom','+1. A natural 20 hit injects one dose. Save against poison or die. GM may refill.',
+      {bonus:1,on20:'venom',charges:6,maximum:6});
     weapon('long_sword','Giantbane','+2 long sword · +3 against giant-kind. Double melee damage against true giants.',
       {bonus:2,abilities:[
         {version:1,name:'Giant slayer',race:'',cls:'',bonus:3,target:'giant'},
