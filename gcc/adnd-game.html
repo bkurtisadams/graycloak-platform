@@ -543,10 +543,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=196400"></script>
 <script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=199909"></script>
+<script src="adnd-equipment.js?v=199910"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
-<script src="adnd-treasure.js?v=c81a79dd"></script>
+<script src="adnd-treasure.js?v=199910"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199909" data-host="scene"></script>
+<script src="adnd-session.js?v=199910" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199909"></script>
+<script src="adnd-documents.js?v=199910"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -570,13 +570,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
-<script src="adnd-road.js?v=199909"></script>
+<script src="adnd-road.js?v=199910"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=198700"></script>
+<script src="adnd-dungeon.js?v=199910"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -5574,6 +5574,7 @@ function takeAll(c,quiet){
 }
 function stowTreasure(i){
   if(!CUR.items)CUR.items=[];
+  if(window.ADNDTreasure.pickUp(CUR,i))return;
   if(i.rows){restoreRows(i.rows);return;}
   const wt=i.kind==='gem'?1:i.kind==='jewellery'?10:i.kind==='map'?1:10;
   const label=i.kind==='gem'?i.name+' ('+i.grade.toLowerCase()+' gem)':i.name;
@@ -5586,7 +5587,7 @@ function restoreRows(rows){
   rows.forEach(r0=>{const r=Object.assign({},r0);if(map[r._id])r._id=map[r._id];if(r.in&&map[r.in])r.in=map[r.in];if(r===rows[0]||r0===rows[0])r.in=null;CUR.items.push(r);
     if(r.notes==='weapon'||r.notes==='ranged'){if(!CUR.weapons)CUR.weapons=[];for(let n=0;n<(+r.qty||1);n++)CUR.weapons.push({name:r.name});}});
 }
-function lootW(it){return it.rows?it.rows.reduce((s,r)=>s+(parseFloat(r.weight)||0)*(parseInt(r.qty)||1),0):it.kind==='gem'||it.kind==='map'?1:10;}
+function lootW(it){if(it.find)return it.weight??10;return it.rows?it.rows.reduce((s,r)=>s+(parseFloat(r.weight)||0)*(parseInt(r.qty)||1),0):it.kind==='gem'||it.kind==='map'?1:10;}
 function bankPending(coins,items,pile){
   // Recovering your own coins must not create treasure XP.
   if(pile?.kind==='pile'){
@@ -5654,7 +5655,7 @@ function dropHere(what){
   if(what.coin){const p=purse(CUR),n=Math.min(p[what.coin],what.n);p[what.coin]-=n;c.coins[what.coin]+=n;setPurse(CUR,p);
     const P=CUR.pendingCoins||{},pending=Math.min(n,P[what.coin]||0);
     if(pending){P[what.coin]-=pending;c.unbanked=c.unbanked||{};c.unbanked[what.coin]=(c.unbanked[what.coin]||0)+pending;}logl('Left '+n.toLocaleString()+' '+what.coin+' here.');}
-  if(what.item){const i=what.item;CUR.items=CUR.items.filter(x=>x!==i);c.items.push({kind:i.treasure,name:i.treasure==='gem'?i.name.replace(/ \(.*\)$/,''):i.name,grade:i.treasure==='gem'?(i.name.match(/\((.*) gem\)/)||[,''])[1]:'',value:+i.value||0});logl('Left '+ESC(i.name)+' here.');}
+  if(what.item){const i=what.item;CUR.items=CUR.items.filter(x=>x!==i);c.items.push({kind:i.treasure,...(i.find?{find:i.find,weight:i.weight}:{}),name:i.treasure==='gem'?i.name.replace(/ \(.*\)$/,''):i.name,grade:i.treasure==='gem'?(i.name.match(/\((.*) gem\)/)||[,''])[1]:'',value:+i.value||0});logl('Left '+ESC(i.name)+' here.');}
   saveLoot();saveChar(CUR);hud();draw();
 }
 function lootAt(x,y){return lootHere().find(c=>canSee(c.x,c.y)&&Math.hypot(c.x-x,c.y-y)<=Math.max(.6,14/(PX*cam.z)))||null;}
@@ -6277,7 +6278,7 @@ function holdSweep(){
       const x=okPos(o)?o.x:tok.x,y=okPos(o)?o.y:tok.y;
       const pile={id:'body-'+id,level:LV||null,x,y,name:nm+'’s body',kind:'pile',coins:{cp:0,sp:0,ep:0,gp:0,pp:0},items:[]};
       rows.forEach(r=>{const all=[r].concat(under(r));
-        if(r.treasure)pile.items.push({kind:r.treasure,name:r.treasure==='gem'?r.name.replace(/ \(.*\)$/,''):r.name,grade:r.treasure==='gem'?(r.name.match(/\((.*) gem\)/)||[,''])[1]:'',value:+r.value||0});
+        if(r.treasure)pile.items.push({kind:r.treasure,...(r.find?{find:r.find,weight:r.weight}:{}),name:r.treasure==='gem'?r.name.replace(/ \(.*\)$/,''):r.name,grade:r.treasure==='gem'?(r.name.match(/\((.*) gem\)/)||[,''])[1]:'',value:+r.value||0});
         else pile.items.push({kind:'gear',name:r.name+((+r.qty||1)>1?' ×'+r.qty:''),value:0,rows:all.map(x=>{const n=Object.assign({},x);delete n.away;return n;})});
         const set=new Set(all);c.items=c.items.filter(x=>!set.has(x));});
       LOOT.push(pile);saveLoot();logl(ESC(nm)+' is dead. What '+(o.sex==='female'?'she':'he')+' carried is on the body: '+names+'.');
@@ -8232,18 +8233,18 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199909"></script>
+<script src="adnd-charwin.js?v=199910"></script>
 <script src="adnd-items.js?v=199800"></script>
-<script src="adnd-traps.js?v=199909"></script>
-<script src="adnd-sheet-runtime.js?v=199909"></script>
+<script src="adnd-traps.js?v=199910"></script>
+<script src="adnd-sheet-runtime.js?v=199910"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199909"></script>
+<script src="adnd-compendium.js?v=199910"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=199400"></script>
-<script src="adnd-monster-book.js?v=199909"></script>
+<script src="adnd-monster-book.js?v=199910"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>

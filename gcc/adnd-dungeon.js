@@ -275,7 +275,9 @@
       const r = OSRICDungeon.mulberry32(OSRICDungeon.seedOf(ON.seed) + l * 2000 + p.id), items = [];
       for (let i = 0; i < (t.gems || 0); i++) items.push(ADNDTreasure.gem(r));
       for (let i = 0; i < (t.jewellery || 0); i++) items.push(ADNDTreasure.jewel(r));
-      for (let i = 0; i < (t.magic || 0); i++) items.push({ kind: 'magic', name: 'Unidentified magic item', value: 0 });
+      // A separate stream keeps existing treasure locations and gems stable.
+      const magicRoll = OSRICDungeon.mulberry32(OSRICDungeon.seedOf(id + '-magic'));
+      for (let i = 0; i < (t.magic || 0); i++) items.push(...ADNDTreasure.magicFind('any', magicRoll));
       const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]), sp = spotsIn(poly, r)[0] || [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
       const name = String(t.container || 'A hoard').replace(/^./, (ch) => ch.toUpperCase());
       LOOT.push({ id, level: 'L' + l, x: sp[0], y: sp[1], name, kind: 'hoard', coins: { cp: t.cp || 0, sp: t.sp || 0, ep: t.ep || 0, gp: t.gp || 0, pp: t.pp || 0 }, items,

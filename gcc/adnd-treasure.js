@@ -1,8 +1,7 @@
 // adnd-treasure.js v0.1.0 - 2026-12-05
 // OSRIC 3.0 Gamemaster Guide ch. 12: loot classes (2.12.1), unowned treasure (Table 2.12A),
 // gem values and kinds (2.12.4), jewellery (Table 2.12.5A). Browser global ADNDTreasure.
-// Each line: [chance %, kind, dice, multiplier]. Magic items are rolled as descriptions only
-// until Chapter Thirteen is built.
+// Magic finds record the original rolls. Identification converts one find in place.
 (function () {
   'use strict';
   const C = (pct, coin, dice, mult) => ({ pct, coin, dice, mult });
@@ -102,11 +101,169 @@
   }
 
   function empty() { return { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [], notes: [] }; }
+  // OSRIC GM Guide 2.13.1. Keep the dice on the find, never reroll on pickup.
+  const bundles={
+    'magic item (any type)':['any'],
+    'magic item (sword, armour, or weapon)':['martial'],
+    'potion and 2 other magic items (any type)':['potion','any','any'],
+    'scroll and 3 other magic items (any type)':['scroll','any','any','any'],
+    'potion, scroll, and 3 other magic items (not sword or miscellaneous)':['potion','scroll','limited','limited','limited'],
+    'scroll and 4 other magic items (any type)':['scroll','any','any','any','any'],
+    'potion, scroll, and 4 other magic items':['potion','scroll','any','any','any','any'],
+    'potion and 1 miscellaneous magic item':['potion','misc'],
+    'ring, wand, miscellaneous magic item, magic armour, magic sword, miscellaneous magic weapon':['ring','wand','misc','armour','sword','weapon'],
+    '2 rings, 2 wands, 2 miscellaneous magic items, 2 magic armour, 2 magic swords, 2 miscellaneous magic weapons':['ring','wand','misc','armour','sword','weapon'].flatMap(k=>[k,k])
+  };
+  function magicFind(spec,rnd=Math.random){
+    const result=[];
+    function draw(type,prior=[]){
+      const dice=prior.slice();
+      const d=(table,n=20)=>{const v=1+Math.floor((rnd||Math.random)()*n);dice.push(table+' '+v);return v;};
+      const finish=(name='',id='',bonus=0,value=0)=>{
+        const uid=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
+        const unusual=type==='sword'&&d('2.13.6.1A',100)>75;
+        const find={version:1,uid:'mf-'+uid,type,dice,name,id,bonus,value,unusual};
+        const row=resolveFind(find);
+        result.push({kind:'magic',name:'Unidentified '+(['Q','R','R98','S','S65','T'].includes(type)?'magic item':({misc:'magic item',weapon:'weapon',armour:'armour or shield'}[type]||type)),value:0,
+          find,weight:row?row.weight*row.qty:10});
+      };
+      if(type==='any'||type==='martial'||type==='limited'){
+        const n=type==='any'?d('A'):type==='limited'?[1,2,3,7,8,9,10,11,12,13,14,15,16,17,18][d('A restricted',15)-1]: [1,2,3,7,8,9,19,20][d('A restricted',8)-1];
+        type=n<=3?'armour':n<=6?'misc':n<=9?'weapon':n<=13?'potion':n===14?'ring':n===15?'wand':n<=18?'scroll':'sword';
+      }
+      if(type==='potion')return finish(d('F')===10?'Potion of Healing':'');
+      if(type==='scroll'||type==='wand'){d(type==='scroll'?'I':'H');return finish();}
+      if(type==='ring'){
+        const n=d('G');
+        if(n<8||n>12||d('G protection',100)>90)return finish();
+        const p=d('Protection',100);
+        if([69,70,93,98].includes(p))return finish(); // aura variants
+        const b=p<=68?1:p<=92?2:p<=97?3:p===99?4:5;
+        return finish('Ring of Protection +'+b,'',0,2000*b*b);
+      }
+      if(type==='misc'){
+        const p=d('P',100);
+        if(p===100){draw('commonOrRarer',dice);draw('commonOrRarer',dice);return;}
+        type=p<=50?'Q':p<=70?'R':p<=90?'S':'T';
+      }else if(type==='commonOrRarer'){
+        const p=d('P',99);type=p<=50?'Q':p<=70?'R':p<=90?'S':'T';
+      }
+      if(['Q','R','S','T','R98'].includes(type)){
+        const n=d(type,type==='R98'?98:type==='S65'?65:100);
+        if(type==='Q'){
+          if(n===12||n===13){const b=d('Amulet',4);return finish('Amulet of Natural Armour +'+b,'',0,2000*b*b);}
+          if(n>=47&&n<=55){
+            const cloak=d('Cloak',100),b=[50,75,90,99,100].findIndex(x=>x>=cloak)+1;
+            return finish('Cloak of Resistance +'+b,'',0,1000*b*b);
+          }
+          if(n>=76){
+            const x=d('Bracers',100),ac=9-[35,60,75,85,91,96,99,100].findIndex(v=>x<=v);
+            return finish('Bracers of Defense (AC '+ac+')','',0,1000*(10-ac)**2);
+          }
+        }
+        if(type==='R'||type==='R98'){
+          if(n>=63&&n<=65)return finish('Bag of holding '+['I','II','III','IV'][d('Bag',4)-1]);
+          if(n>=99){const k=n===99?'Q':'R98';draw(k,dice);draw(k,dice);return;}
+        }
+        if(type==='S'&&n>=66){
+          draw(n<=85?'Q':n<=95?'R':'S65',dice);
+          draw(n<=75?'Q':n===100?'S65':'R',dice);
+          return;
+        }
+        if(type==='T'&&n>=81&&n<=95&&dice.length<24){
+          draw(n<=85?'S':'T',dice);
+          draw(n<=85?'S':n<=90?'weapon':'sword',dice);
+          return;
+        }
+        type='misc';return finish();
+      }
+      if(!['sword','armour','weapon'].includes(type))return finish();
+      let id='',cost=0;
+      if(type==='armour'){
+        const n=d('B');
+        id=n===1?'banded_mail':n<=4?(d('Mail',100)>90?'elfin_mail':'chain_mail'):n<=6?'leather':n<=9?'plate_mail':n===10?'ring_mail':n<=12?'splint_mail':n<=14?'scale_mail':n===15?'studded':'medium_shield';
+        cost={banded_mail:4000,chain_mail:3500,elfin_mail:5500,leather:2000,plate_mail:5000,ring_mail:2500,splint_mail:4000,scale_mail:3000,studded:2250,medium_shield:2500}[id];
+      }else if(type==='sword'){
+        const n=d('L');
+        id=n===1?(d('Two handed',5)===1?'two_h_sword':'bastard_sword'):n<=5?'broad_sword':n<=19?'long_sword':d('Scimitar',5)===1?'scimitar':'short_sword';
+      }else{
+        const n=d('D');
+        id=n<=3||n===6?'':n<=5?'battle_axe':n===7?(d('Bow',2)===1?'long_bow':'light_crossbow'):n<=11?'dagger':n===12?'heavy_flail':n===13?'light_warhammer':n===14?'javelin':n<=16?'heavy_mace':n===17?['heavy_pick','morning_star','pole_arm'][Math.min(2,Math.floor((d('Pick',100)-1)/33))]:n===18?'staff':n===19?'spear':d('Trident',2)===1?'trident':'sling';
+      }
+      const n=d({sword:'M',weapon:'E',armour:'C'}[type]);
+      if(n<=17){
+        const b=n<=10?1:n<=15?2:n===16?3:d('Enhancement',100)<=65?4:5;
+        if(!id)return finish();
+        return finish('',id,b,cost?cost*b:type==='sword'?[0,2000,4000,7000,10000,15000][b]:2000*b*b);
+      }
+      if(n===18||type==='armour')return finish();
+      if(type==='weapon'){
+        const o=d('O',100);
+        if(o>=6&&o<=15)return finish('Axe of Hurling','',0,4500);
+        if(o>=61&&o<=70)return finish('Hammer of the Dwarfs','',0,15000);
+        return finish();
+      }
+      const s=d('N',100);
+      if(s>=37&&s<=46)return finish('Giantbane','',0,4500);
+      if(s>=17&&s<=21){
+        const colour='Black Blue Brass Bronze Copper Gold Green Red Silver White'.split(' ')[d('Dragon',10)-1];
+        return finish('Dragonbane Long Sword (OSRIC · '+colour+')','',0,4500);
+      }
+      finish();
+    }
+    for(const k of bundles[spec]||[spec])draw(k);
+    return result;
+  }
+  function stock(){
+    return window.GCCCompendium&&window.ADNDEquipment?GCCCompendium.catalog(ADNDEquipment,typeof BAGS==='undefined'?[['Bag of holding I',15,250,2500],['Bag of holding II',25,500,5000],['Bag of holding III',35,1000,7400],['Bag of holding IV',60,1500,10000]]:BAGS):[];
+  }
+  function resolveFind(f){
+    if(!f||f.version!==1||(!f.name&&!f.id))return null;
+    const base=stock().find(x=>f.name?x.magic&&x.name===f.name:!x.magic&&x.id===f.id);
+    if(!base)return null;
+    const row=GCCCompendium.make(f.id?{...base,name:base.name+' +'+f.bonus,magic:true}:base);
+    if(f.value)row.value=f.value;
+    if(f.unusual)row.memo='Unusual sword. GM to adjudicate intelligence and powers. '+f.dice.at(-1);
+    return row;
+  }
+  function pickUp(c,i){
+    if(!i.find?.uid||i.kind!=='magic'||i.rows)return false;
+    if(!c.items.some(r=>r._id===i.find.uid))c.items.push({
+      _id:i.find.uid,name:i.name,qty:1,weight:i.weight??10,notes:'magic',location:'',
+      treasure:'magic',unid:true,unidName:i.name,value:0,find:i.find
+    });
+    return true;
+  }
+  function identifyUI(r,add,commit){
+    const known=resolveFind(r.find);
+    const info=add('div',r.find?'GM · 2.13.1 · '+r.find.dice.join(' / '):'GM · Legacy find without a saved roll');
+    if(r.find?.unusual)add('div','Unusual sword. Determine intelligence and powers separately.');
+    let choices,select;
+    if(!known){
+      add('div','Pending GM ruling. Choose an item or close to leave unresolved.');
+      choices=stock().filter(x=>x.magic).sort((a,b)=>a.name.localeCompare(b.name));
+      select=add('select','','width:100%;margin:8px 0;padding:6px');
+      select.add(new Option('Choose replacement…',''));
+      choices.forEach((x,i)=>select.add(new Option(x.name,String(i))));
+    }
+    const button=add('button',known?'Identify · '+known.name:'Resolve and identify','margin-top:10px;padding:8px;background:#e2b45c;color:#251c14;cursor:pointer');
+    button.disabled=!known;
+    if(select)select.onchange=()=>button.disabled=select.value==='';
+    button.onclick=()=>{
+      if(!button.isConnected||button.disabled)return;
+      button.disabled=true;
+      try{
+        const item=known||GCCCompendium.make(choices[+select.value]);
+        for(const k of ['_id','no','in','away','location','memo','gearTop','_nocarry'])if(r[k]!=null)item[k]=r[k];
+        commit(item);
+      }catch(e){info.textContent=e.message;button.disabled=false;}
+    };
+  }
   function add(out, line, rnd) {
     if (line.coin) out.coins[line.coin] += roll(line.dice, rnd) * line.mult;
     else if (line.gems) { const n = roll(line.gems, rnd) * line.mult; for (let i = 0; i < n; i++) out.items.push(gem(rnd)); }
     else if (line.jewels) { const n = roll(line.jewels, rnd); for (let i = 0; i < n; i++) out.items.push(jewel(rnd)); }
-    else if (line.magic) { const n = typeof line.count === 'string' ? roll(line.count, rnd) : line.count; for (let i = 0; i < n; i++) out.items.push({ kind: 'magic', name: 'Unidentified ' + line.magic, value: 0 }); }
+    else if (line.magic) { const n = typeof line.count === 'string' ? roll(line.count, rnd) : line.count; for (let i = 0; i < n; i++) out.items.push(...magicFind(line.magic,rnd)); }
     else if (line.map) out.items.push({ kind: 'map', name: 'A map', value: 0 });
   }
   // spec: "Hoard 2", "Cache 3 x10", "Individual 4"; one roll per line of the class
@@ -123,7 +280,7 @@
     const r = roll('1d100', rnd), row = UNOWNED.find((u) => r <= u[0]), L = Math.max(1, level | 0);
     if (row[1] === 'gems') { const n = roll('1d3', rnd) * L; for (let i = 0; i < n; i++) out.items.push(gem(rnd)); }
     else if (row[1] === 'jewels') { for (let i = 0; i < L; i++) out.items.push(jewel(rnd)); }
-    else if (row[1] === 'magic') out.items.push({ kind: 'magic', name: 'Unidentified magic item', value: 0 });
+    else if (row[1] === 'magic') out.items.push(...magicFind('any',rnd));
     else out.coins[row[1]] += row[2] * L;
     return out;
   }
@@ -135,5 +292,5 @@
   }
   function coinCount(t) { return Object.keys(COIN_GP).reduce((a, k) => a + (t.coins && t.coins[k] || 0), 0); }
 
-  window.ADNDTreasure = { LOOT, GEM_BANDS, JEWEL_ROWS, COIN_GP, roll, gem, jewel, rollClass, rollUnowned, gpValue, coinCount, empty };
+  window.ADNDTreasure = { magicFind,resolveFind,pickUp,identifyUI,LOOT, GEM_BANDS, JEWEL_ROWS, COIN_GP, roll, gem, jewel, rollClass, rollUnowned, gpValue, coinCount, empty };
 })();

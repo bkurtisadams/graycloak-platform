@@ -1345,6 +1345,7 @@ function gState(c,r){
   if(r.notes==='shield'&&isWorn(c,r))return oh.k==='shield'?['e','Equipped','off hand']:['c','Carried','on the back'];
   if(r.notes==='armor'&&isWorn(c,r))return ['e','Equipped',d?'AC '+d.ac+(d.moveCap?' · move to '+armourCap(c)+'″':''):''];
   if(isWorn(c,r))return ['e','Equipped','worn'];
+  if(r.treasure==='magic')return ['c','Carried',isGM()?'Click name to identify':'Awaiting GM identification'];
   if(r.treasure)return ['c','Carried',(r.treasure==='gem'?'gem · ':'')+(+r.value||0).toLocaleString()+' gp'+(r.pendingXP?', XP when banked':'')];
   if(isWeaponRow(r)&&!r.in)return ['c','Carried','slung'];
   return ['c','Carried',window.itemNote?itemNote(r)||'':''];
@@ -1863,6 +1864,30 @@ function gearInfo(c,r){
       row('Item saves',rules.materials[profile.material]+(profile.artifact?' · artifact '+profile.artifact+'+':' · modifier '+rules.bonus(profile)));
     }
     if(r.memo)add('p',r.memo,'white-space:pre-wrap;margin:8px 0');
+  }
+  if(r.treasure==='magic'&&levelGM(c)){
+    const unchanged=sheetRevision(c),before=JSON.stringify(c);
+    window.ADNDTreasure.identifyUI(r,add,item=>{
+      if(!levelGM(c)||!unchanged()||JSON.stringify(c)!==before||!c.items.includes(r))throw Error('Sheet changed. Reopen the find.');
+      const items=c.items.map(x=>x===r?item:x);
+      if(c===CUR){
+        const apply=()=>{c.items=items;gearSetup(c);deriveGear(c);saveChar(c);return true;};
+        if(typeof SceneEconomy!=='undefined'){
+          if(!SceneEconomy.run(apply))throw Error('Identification was not saved. Reopen the sheet.');
+        }else{
+          try{
+            apply();
+            if(!allChars().find(x=>String(x._id)===String(c._id))?.items?.some(x=>x._id===item._id&&!x.treasure&&x.name===item.name))throw Error('Identification was not saved.');
+          }catch(e){Object.assign(c,JSON.parse(before));throw e;}
+        }
+        d.close();hud();renderWield();charWin('inv');
+      }else{
+        const h=holderById(GEAR.who),draft=JSON.parse(before);
+        draft.items=items;deriveGear(draft);
+        if(h?.m?.ch!==c||!saveHenchChange({...h,snapshot:before},{items,weapons:draft.weapons||[]},'inv'))throw Error('Reopen the henchman sheet.');
+        d.close();
+      }
+    });
   }
   const close=add('button','Close','margin:10px 0 0 auto;display:block;padding:6px 16px;border-radius:4px;border:1px solid #856438;background:#392a1a;color:#efd699;font:inherit;cursor:pointer');
   close.onclick=()=>d.close();d.onclose=()=>d.remove();

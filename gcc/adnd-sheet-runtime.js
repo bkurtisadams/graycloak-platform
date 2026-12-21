@@ -1371,6 +1371,7 @@ function armourCap(c = CUR) {
 var LOAD_WORD = { normal: "Unencumbered", heavy: "Heavy", loaded: "Loaded", maximum: "At your limit", overloaded: "Overloaded \u2014 you cannot move" };
 function stowTreasure(i) {
   if (!CUR.items) CUR.items = [];
+  if(window.ADNDTreasure.pickUp(CUR,i))return;
   if (i.rows) {
     restoreRows(i.rows);
     return;
@@ -1397,6 +1398,7 @@ function restoreRows(rows) {
   });
 }
 function lootW(it) {
+  if(it.find)return it.weight??10;
   return it.rows ? it.rows.reduce((s, r) => s + (parseFloat(r.weight) || 0) * (parseInt(r.qty) || 1), 0) : it.kind === "gem" || it.kind === "map" ? 1 : 10;
 }
 function bankPending(coins, items, pile) {
@@ -1457,7 +1459,8 @@ function lootWin(c) {
   };
   win.querySelectorAll("input").forEach((i) => i.oninput = i.onchange = upd);
   upd();
-  $("loot-take").onclick = () => {
+  $("loot-take").onclick = event => {
+    if(!event.currentTarget.isConnected||!LOOT.includes(c))return;
     const p = purse(CUR), got = {};
     win.querySelectorAll("[data-coin]").forEach((i) => {
       const k = i.dataset.coin, n = Math.max(0, Math.min(c.coins[k], Math.floor(+i.value || 0)));
@@ -1522,7 +1525,7 @@ function dropHere(what) {
   if (what.item) {
     const i = what.item;
     CUR.items = CUR.items.filter((x) => x !== i);
-    c.items.push({ kind: i.treasure, name: i.treasure === "gem" ? i.name.replace(/ \(.*\)$/, "") : i.name, grade: i.treasure === "gem" ? (i.name.match(/\((.*) gem\)/) || [, ""])[1] : "", value: +i.value || 0 });
+    c.items.push({ kind: i.treasure,...(i.find?{find:i.find,weight:i.weight}:{}), name: i.treasure === "gem" ? i.name.replace(/ \(.*\)$/, "") : i.name, grade: i.treasure === "gem" ? (i.name.match(/\((.*) gem\)/) || [, ""])[1] : "", value: +i.value || 0 });
     logl("Left " + ESC(i.name) + " here.");
   }
   saveLoot();
@@ -1866,7 +1869,7 @@ function holdSweep() {
       const pile = { id: "body-" + id, level: LV || null, x, y, name: nm + "\u2019s body", kind: "pile", coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] };
       rows.forEach((r) => {
         const all = [r].concat(under(r));
-        if (r.treasure) pile.items.push({ kind: r.treasure, name: r.treasure === "gem" ? r.name.replace(/ \(.*\)$/, "") : r.name, grade: r.treasure === "gem" ? (r.name.match(/\((.*) gem\)/) || [, ""])[1] : "", value: +r.value || 0 });
+        if (r.treasure) pile.items.push({ kind: r.treasure,...(r.find?{find:r.find,weight:r.weight}:{}), name: r.treasure === "gem" ? r.name.replace(/ \(.*\)$/, "") : r.name, grade: r.treasure === "gem" ? (r.name.match(/\((.*) gem\)/) || [, ""])[1] : "", value: +r.value || 0 });
         else pile.items.push({ kind: "gear", name: r.name + ((+r.qty || 1) > 1 ? " \xD7" + r.qty : ""), value: 0, rows: all.map((x2) => {
           const n = Object.assign({}, x2);
           delete n.away;
@@ -4487,6 +4490,7 @@ function gState(c, r) {
   if (r.notes === "shield" && isWorn(c, r)) return oh.k === "shield" ? ["e", "Equipped", "off hand"] : ["c", "Carried", "on the back"];
   if (r.notes === "armor" && isWorn(c, r)) return ["e", "Equipped", d2 ? "AC " + d2.ac + (d2.moveCap ? " \xB7 move to " + armourCap(c) + "\u2033" : "") : ""];
   if (isWorn(c, r)) return ["e", "Equipped", "worn"];
+  if(r.treasure==='magic')return ['c','Carried',isGM()?'Click name to identify':'Awaiting GM identification'];
   if (r.treasure) return ["c", "Carried", (r.treasure === "gem" ? "gem \xB7 " : "") + (+r.value || 0).toLocaleString() + " gp" + (r.pendingXP ? ", XP when banked" : "")];
   if (isWeaponRow(r) && !r.in) return ["c", "Carried", "slung"];
   return ["c", "Carried", itemNote ? itemNote(r) || "" : ""];
@@ -5261,6 +5265,30 @@ function gearInfo(c, r) {
       row("Item saves", rules.materials[profile.material] + (profile.artifact ? " \xB7 artifact " + profile.artifact + "+" : " \xB7 modifier " + rules.bonus(profile)));
     }
     if (r.memo) add("p", r.memo, "white-space:pre-wrap;margin:8px 0");
+  }
+  if(r.treasure==='magic'&&levelGM(c)){
+    const unchanged=sheetRevision(c),before=JSON.stringify(c);
+    window.ADNDTreasure.identifyUI(r,add,item=>{
+      if(!levelGM(c)||!unchanged()||JSON.stringify(c)!==before||!c.items.includes(r))throw Error('Sheet changed. Reopen the find.');
+      const items=c.items.map(x=>x===r?item:x);
+      if(c===CUR){
+        const apply=()=>{c.items=items;gearSetup(c);deriveGear(c);saveChar(c);return true;};
+        if(typeof SceneEconomy!=='undefined'){
+          if(!SceneEconomy.run(apply))throw Error('Identification was not saved. Reopen the sheet.');
+        }else{
+          try{
+            apply();
+            if(!allChars().find(x=>String(x._id)===String(c._id))?.items?.some(x=>x._id===item._id&&!x.treasure&&x.name===item.name))throw Error('Identification was not saved.');
+          }catch(e){Object.assign(c,JSON.parse(before));throw e;}
+        }
+        d2.close();hud();renderWield();charWin('inv');
+      }else{
+        const h=holderById(GEAR.who),draft=JSON.parse(before);
+        draft.items=items;deriveGear(draft);
+        if(h?.m?.ch!==c||!saveHenchChange({...h,snapshot:before},{items,weapons:draft.weapons||[]},'inv'))throw Error('Reopen the henchman sheet.');
+        d2.close();
+      }
+    });
   }
   const close = add("button", "Close", "margin:10px 0 0 auto;display:block;padding:6px 16px;border-radius:4px;border:1px solid #856438;background:#392a1a;color:#efd699;font:inherit;cursor:pointer");
   close.onclick = () => d2.close();
