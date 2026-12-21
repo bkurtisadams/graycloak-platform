@@ -319,6 +319,13 @@ export function classedNpc({ cls, level = 1, alignment = "neutral" } = {}, { rol
  * Hit points regained by `days` of complete rest (Book III p.35): none the first day, one every other day after.
  * Kurt (25 Nov 2026) reads the count as starting with the second day: 1 after two days, 2 after four, 3 after six.
  */
+// Count consecutive completed days, even when the player rests one day per click.
+export function innRecovery(ch, start, days) {
+  const previous = ch.restThrough === start ? (ch.restDays ?? 0) : 0;
+  const restDays = previous + days;
+  const healed = Math.min(healingAfter(restDays) - healingAfter(previous), Math.max(0, ch.maxHp - ch.hp));
+  return { healed, restDays, restThrough: start + days };
+}
 export function healingAfter(days) { return Math.max(0, Math.floor(Math.max(0, Math.trunc(days)) / 2)); }
 /** All creatures must rest a full day after six days of movement. */
 export const DAYS_BEFORE_REST = 6;

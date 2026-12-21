@@ -212,6 +212,20 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const down = (f) => f.hp != null && f.hp <= 0;
     const monsters = state.figures.filter((f) => f.side === "B" && f.monsterKey && down(f)).map((f) => { const m = rules.MONSTERS.find((x) => x.key === f.monsterKey); return m ? { count: m.hd.count, bonus: m.hd.bonus ?? 0 } : null; }).filter(Boolean)
       .concat(state.figures.filter((f) => f.side === "B" && f.npc && !f.monsterKey && down(f)).map((f) => ({ count: f.level ?? 1, bonus: 0 }))); // a man of a class and level counts as a monster of his level (Book I)
+    // Resolve the room once with the fight. A defeat, a retreat or a reserve
+    // behind a narrow doorway must not remove surviving occupants.
+    const room = header.delve?.room, lid = header.delve?.lid;
+    let cleared = false;
+    if (room && lid) {
+      const path = `oddCampaigns/${cid}/delves/${lid}`;
+      const doc = await tx.get(path);
+      const enemies = state.figures.filter(f => (f.origSide ?? f.side) === "B");
+      const total = Math.max(doc?.numbers?.[room] ?? 0, enemies.length);
+      const left = total - enemies.filter(down).length;
+      cleared = state.phase === "over" && state.winner === "A" && total > 0 && left === 0;
+      if (doc && (cleared || left > 0)) tx.set(path, clean({ ...doc,
+        cleared: { ...doc.cleared, [room]: cleared }, numbers: { ...doc.numbers, [room]: left }, updatedAt: now() }));
+    }
     const gpOf = (coins) => rules.coinsToGp(coins ?? {});
     const treasureValue = chars.reduce((s, { f, ch }) => s + Math.max(0, gpOf(f.inv?.coins) - gpOf(ch.coins)), 0);
     const settled = rules.settleEncounter({ monsters, treasureValue, members: chars.map(({ f, ch }) => ({ id: f.charId, level: ch.level ?? 1, fought: true, lootCut: 1, hireling: !!ch.retainer })), mode: "individual" });
@@ -222,14 +236,33 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     for (const { f, ch } of chars) {
       const m = settled.members.find((x) => x.id === f.charId), sh = rules.roster.sheetFor(ch);
       const amount = Math.floor((m?.award ?? 0) * (1 + (sh.xpBonus ?? 0) / 100));
-      const gained = rules.cappedAward(ch.cls, ch.level ?? 1, ch.xp ?? 0, amount);
-      const hp = Math.max(0, Math.trunc(Number(f.hp ?? ch.hp)) || 0), dead = hp <= 0;
+      const oldLevel = ch.level ?? 1;
+      // Pin Book I's one-level ceiling to the expedition, even after advancing.
+      const baseline = ch.expedition ? (ch.expeditionLevel ?? oldLevel) : oldLevel;
+      const gained = rules.cappedAward(ch.cls, baseline, ch.xp ?? 0, amount);
+      const xp = (ch.xp ?? 0) + gained;
+      const advance = f.hp > 0 && oldLevel < baseline + 1 && oldLevel < (sh.levelCap ?? Infinity)
+        && rules.levelForXp(ch.cls, xp) > oldLevel;
+      const level = oldLevel + (advance ? 1 : 0);
+      let increase = 0;
+      if (advance) {
+        const before = rules.hitDiceFor(ch.cls, oldLevel), after = rules.hitDiceFor(ch.cls, level);
+        const rng = fightStore.rngOf(state);
+        increase = Math.max(0, rules.startingHp({ dice: after.dice - before.dice,
+          bonus: after.bonus - before.bonus }, ch.abilities.con, () => 1 + Math.floor(6 * rng())));
+      }
+      const maxHp = ch.maxHp + increase;
+      const spells = Array.isArray(f.remembered) && f.remembered.length < (ch.remembered?.length ?? 0)
+        ? { remembered: f.remembered, spellsSpent: ch.spellsSpent || ch.remembered } : {};
+      const hp = Math.max(0, Math.trunc(Number(f.hp ?? ch.hp)) || 0) + increase, dead = hp <= 0;
       const mine = M && ch.troops ? stood[f.charId] ?? null : null, fell = mine ? Object.values(mine).reduce((s, t) => s + t.fell, 0) : 0;
       const troops = !M || !ch.troops ? ch.troops ?? null : dead ? null : mine ? M.afterFight(ch.troops, Object.fromEntries(Object.entries(mine).map(([k, t]) => [k, t.alive]))) : ch.troops;
-      const next = { ...ch, troops, hp, xp: (ch.xp ?? 0) + gained, coins: { ...ch.coins, ...(f.inv?.coins ?? {}) }, encounter: null, ...(ch.encounter?.underground && ch.encounter.room ? { roomSettled: { lid: ch.encounter.lid, room: ch.encounter.room } } : {}), doing: dead ? "dead" : ch.doing === "encounter" ? "road" : ch.doing ?? "road", ...(dead ? { diedIn: title } : {}), updatedAt: now() };
+      const next = { ...ch, troops, hp, maxHp, level, xp, ...spells, restDays: 0,
+        expeditionLevel: ch.expedition ? baseline : null, items: rules.roster.settleAmmo(ch, f),
+        coins: { ...ch.coins, ...(f.inv?.coins ?? {}) }, encounter: null, ...(cleared && ch.encounter?.underground && ch.encounter.room ? { roomSettled: { lid: ch.encounter.lid, room: ch.encounter.room } } : {}), doing: dead ? "dead" : ch.doing === "encounter" ? "road" : ch.doing ?? "road", ...(dead ? { diedIn: title } : {}), updatedAt: now() };
       tx.set(`oddCampaigns/${cid}/characters/${f.charId}`, clean(next));
-      out.push({ id: f.charId, name: ch.name, hp, maxHp: ch.maxHp, xp: gained, dead });
-      lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${ch.maxHp}`}${gained ? `, +${gained} xp` : ""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);
+      out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, ...(advance ? { level } : {}) });
+      lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${maxHp}`}${advance ? `, advanced to level ${level}` : ""}${gained ? `, +${gained} xp` : ""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);
     }
     tx.set(p.fight, clean({ ...header, settled: { at: now(), by: uid, awards: out } }));
     // the lobby chat hears how it ended

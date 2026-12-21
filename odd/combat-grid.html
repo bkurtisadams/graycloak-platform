@@ -1048,7 +1048,7 @@ import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.584.07";
+import * as vg from "./village-ui.mjs?v=1.715.00";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1246,6 +1246,7 @@ const inMeleeLastRound = (t, exceptId) => ml.inMeleeLastRound(state, t, exceptId
   const who = named ? `${nameSpan(atk)} \u00b7 ` : "";
   if (res.immune) return `<div class="line note">${who}${esc(res.caption)}</div>`;
   const prof = combatProfile(atk);
+  if (prof.weaponId === null) return `<div class="line note">${who}Unarmed · no weapon attack or parry</div>`;
   const w = prof.profileAttack ? "natural attack" : (WEAPON_LABEL[prof.weaponId] ?? prof.weaponId).toLowerCase();
   const where = facing && facing !== "front" ? `, from the ${FACING_LABEL[facing]}` : "";
   const wl = `${w}${atk.weaponBroken && !combatProfile(atk).profileAttack ? ", broken" : ""}`;
@@ -2057,16 +2058,16 @@ const world = { loaded: false, loading: false, hexes: {}, places: {}, home: "Lan
 const VILLAGE_SPOTS = vg.VILLAGE_SPOTS, villageSpotName = vg.villageSpotName, villageSpots = vg.villageSpots, villageDoorsHtml = vg.villageDoorsHtml;
 /** What the village's markup needs to know of the page: the rules, the players, what this viewer may move, and whether a request is out. */
 const b_troop = (k, n) => (n === 1 ? maa.TROOPS[k]?.one : maa.TROOPS[k]?.name) ?? k;
-const villageEnv = (uid) => ({ rs, people: table.game?.people, may: (x) => !PLAYER || rs.levelOf(x, uid) >= rs.OWNERSHIP.OWNER, busy: world.busy, view: lobby.view, home: world.home, clsAbbr, grip: MO_GRIP, heal: wl.healingAfter, dayOf: charDay });
+const villageEnv = (uid) => ({ rs, people: table.game?.people, may: (x) => !PLAYER || rs.levelOf(x, uid) >= rs.OWNERSHIP.OWNER, busy: world.busy, view: lobby.view, home: world.home, clsAbbr, grip: MO_GRIP, heal: (c, days) => wl.innRecovery(c, charDay(c), days).healed, dayOf: charDay });
 const villageMapHtml = (placeName, place, markers, counters, crumb) => vg.villageMapHtml(placeName, place, markers, counters, crumb, !!lobby.view?.id);
 const villageTokensHtml = (here, c, uid) => vg.villageTokensHtml(villageEnv(uid), here, c);
 const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv(uid), c, here, placeName);
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.714.00";
+const BUILD = "v1.715.00";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.714.00";
+const SERVER_NEEDED = "v1.715.00";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -2415,10 +2416,10 @@ function refreshParties() {
 }
 /** Where the selected party can still get to today, by what this viewer knows of the map (an unknown hex is guessed clear). */
 function reachOf(sp) {
-  if (!sp || !sp.walks || sp.encounter || (sp.spent === 0 && sp.mustRest)) return null;
+  if (!sp || !sp.walks || sp.encounter || sp.overloaded || (sp.spent === 0 && sp.mustRest)) return null;
   world.sheet ??= new Set(wm.sheetKeys());
   const hexAt = (h) => { const k = wl.key(h.q, h.r); return world.hexes[k] ?? (world.full || (world.laidOut && !world.sheet.has(k)) ? null : { t: "clear", unknown: true }); };
-  return wl.reach({ from: sp.hex, spent: sp.spent, hexAt });
+  return wl.reach({ from: sp.hex, spent: sp.spent + (sp.restCost ?? 0), hexAt });
 }
 function renderHexScene(el, c, uid) {
   const sp = c ? partyFor(c.id) : null;
@@ -2449,12 +2450,12 @@ function partyBarHtml(uid, sp, c) {
   const near = (world.parties ?? []).filter((pt) => pt.id !== sp.id && pt.hex.q === sp.hex.q && pt.hex.r === sp.hex.r);
   const others = near.map((pt) => `<div class="pb-other"><span>${esc(pt.members.map((m) => m.name).join(", "))}</span><button data-pb-join="${esc(pt.id)}" ${mine.length && free && !pt.encounter ? "" : "disabled"} title="${mine.length === sp.members.length ? "The party joins them" : "Yours join them"}, under ${esc(pt.members[0].name)}">Join</button></div>`).join("");
   const hexHere = world.hexes[wl.key(sp.hex.q, sp.hex.r)] ?? {};
-  const line1 = sp.encounter ? `Party day ${sp.day}` : sp.spent > 0 ? `Party day ${sp.day} \u00b7 ${sp.spent} of ${sp.allowance} moved` : `Party day ${sp.day} \u00b7 next march on day ${sp.day + 1} (${sp.allowance} to move)`;
-  const line2 = sp.encounter ? "an encounter waits" : !sp.walks ? `${esc(sp.members[0].name)} leads: his player walks the party` : sp.spent === 0 && sp.mustRest ? "the party must rest a day first" : sp.left > 0 ? "drag the party, or click a lit hex, to walk there" : "the day's march is done";
+  const line1 = sp.encounter ? `Party day ${sp.day}` : sp.spent > 0 ? `Party day ${sp.day} \u00b7 ${sp.spent} of ${sp.allowance} moved` : `Party day ${sp.day} \u00b7 next march on day ${sp.day + 1} (${sp.left} to move${sp.restCost ? ", half-day rest" : ""})`;
+  const line2 = sp.encounter ? "an encounter waits" : sp.overloaded ? esc(sp.overloaded) + " is overloaded. Reduce the load before marching." : !sp.walks ? `${esc(sp.members[0].name)} leads: his player walks the party` : sp.spent === 0 && sp.mustRest ? "the party must rest a day first" : sp.left > 0 ? "drag the party, or click a lit hex, to walk there" : "the day's march is done";
   const camp = `<button class="done" id="pbCamp" ${sp.walks && free ? "" : "disabled"} title="${sp.spent > 0 ? "End the day here: the night's check for wandering monsters" : "A full day's rest here: two checks for wandering monsters"}">${sp.spent > 0 ? "Make camp" : "Rest a day"}</button>`;
   const into = hexHere.place ? sceneAt(hexHere.place, sp) : null;
   const sealed = !into && hexHere.place && world.places[hexHere.place]?.kind === "ruin";
-  const down = into ? `<button class="done" id="pbEnter" ${sp.walks && free ? "" : "disabled"} title="${esc(into.tip)}">${esc(into.label)}${into.kind === "dungeon" ? ` · ${expeditionCost(sp)}` : ""}</button>`
+  const down = into ? `<button class="done" id="pbEnter" ${sp.walks && free && !(sp.overloaded && into.kind === "dungeon") ? "" : "disabled"} title="${esc(into.tip)}">${esc(into.label)}${into.kind === "dungeon" ? ` · ${expeditionCost(sp)}` : ""}</button>`
     : sealed ? `<button class="done" disabled title="${PLAYER ? `The referee hasn't opened a level of ${esc(hexHere.place)} yet.` : `Open a level of ${esc(hexHere.place)} from the Scenes tab.`}">No way down yet</button>` : "";
   return `<div class="ps-dock"><div class="pb-scroll"><div class="pb-party">${chips}</div>${others ? `<div class="pb-near"><span class="pb-k">ALSO IN ${esc(hexNo(wl.key(sp.hex.q, sp.hex.r)))}</span>${others}</div>` : ""}</div><div class="pb-day"><b>${line1}</b><span>${line2}${hexHere.place ? ` \u00b7 at ${esc(hexHere.place)}` : ""}${sealed ? ` \u00b7 its dungeons are not open yet${PLAYER ? ": the referee opens them" : ": open a level in Scenes"}` : ""}</span></div>${down}${camp}</div>`;
 }
@@ -3311,6 +3312,7 @@ const CLASS_NAME = Object.fromEntries(CLASSES.map((c) => [c.id, c.label === "Fig
 function orderText(f, p) {
   const a = f.action ?? "melee";
   if (a !== "melee") return cardAction(f);
+  if (p.weaponId === null) return "unarmed · no blows";
   const w = p.profileAttack ? "" : (WEAPON_LABEL[p.weaponId] ?? "").toLowerCase();
   return `${f.stance === "parry" ? "parry" : "melee"}${w ? ` with the ${w}` : ""}`;
 }
@@ -4171,7 +4173,7 @@ function renderDetail() {
   const joinOk = canJoinMelee(used, mv);
   el.innerHTML = `<h2 class="${f.side === "A" ? "a-name" : "b-name"}">${esc(f.name)}</h2><dl>
     <dt>Fights as</dt><dd>${esc(p.fcLabel)}</dd>
-    <dt>Weapon</dt><dd>${p.profileAttack ? "natural attack" : esc(WEAPON_LABEL[p.weaponId])}${f.weaponBroken ? ' <span class="hit">(broken: useless until he draws another)</span>' : ""}${(f.inv?.items ?? []).some((it) => it.kind === "weapon" && it.weaponId) ? `; carrying ${(f.inv.items.filter((it) => it.kind === "weapon" && it.weaponId).map((it) => esc(it.name.toLowerCase())).join(", "))}` : ""}</dd>
+    <dt>Weapon</dt><dd>${p.profileAttack ? "natural attack" : esc(WEAPON_LABEL[p.weaponId] ?? "Unarmed")}${f.weaponBroken ? ' <span class="hit">(broken: useless until he draws another)</span>' : ""}${(f.inv?.items ?? []).some((it) => it.kind === "weapon" && it.weaponId) ? `; carrying ${(f.inv.items.filter((it) => it.kind === "weapon" && it.weaponId).map((it) => esc(it.name.toLowerCase())).join(", "))}` : ""}</dd>
     <dt>Armour</dt><dd>AC ${f.ac}</dd>
     <dt>Hit points</dt><dd>${f.hpScaled ? (alive(f) ? (f.hp < f.maxHp ? "wounded (see the bar)" : "unhurt") : "down") : f.hp == null ? "rolled at start" : `${Math.max(f.hp, 0)} of ${f.maxHp}`}</dd>
     <dt>Move</dt><dd>${mv}" · used ${halfCellsToInches(used)}" · left ${halfCellsToInches(Math.max(0, moveBudget(mv) - used))}"</dd>
@@ -4580,6 +4582,7 @@ function orderWords(f, p, t) {
   const near = (!foe || !adjacent(f, foe)) ? foesInContact(f) : [];
   if (near.length) return { title: `${name} has no target`, lines: `<span class="abx-d">${foe ? `His target, ${esc(theName(foe))}, is ${distIn(f, foe)}″ away. ` : ""}In reach: ${near.map((e) => esc(theName(e))).join(", ")}. Pick one with Other target.</span>` };
   if (!foe || !adjacent(f, foe)) return { title: `${name} has no one in reach`, lines: `<span class="abx-d">${foe ? `His target, ${esc(theName(foe))}, is ${distIn(f, foe)}\u2033 away. ` : ""}He will stand this round.</span>` };
+  if (p.weaponId === null) return { title: name + " is unarmed", lines: "Draw a weapon during movement to attack or parry." };
   const n = needsAgainst(f, foe), rear = n.facing === "rear" ? 1 : 0, dice = Math.max(1, p.dice || 1);
   const bonus = p.bonus || 0;
   const baseChance = frac2d6(n.needs, rear);
@@ -4588,7 +4591,7 @@ function orderWords(f, p, t) {
   const odds = bonus
     ? `<b>${Math.round(firstChance * 100)}%</b> on one blow (${bonus > 0 ? "+" : ""}${bonus})${dice > 1 ? ` · <b>${Math.round(baseChance * 100)}%</b> on ${dice === 2 ? "the other blow" : "each other blow"}` : ""}`
     : `<b>${Math.round(baseChance * 100)}%</b> a blow`;
-  const wpn = p.profileAttack ? "Natural attack" : (WEAPON_LABEL[p.weaponId] ?? "Weapon");
+  const wpn = p.profileAttack ? "Natural attack" : (WEAPON_LABEL[p.weaponId] ?? "Unarmed");
   const rounds = hitsPerRound > 0 ? Math.max(1, Math.round(1 / hitsPerRound)) : 0;
   return { title: `${name} ${f.stance === "parry" ? "parries" : "attacks"} ${esc(theName(foe))}`, lines:
     `<span class="abx-d">${esc(wpn)} \u00b7 in contact${n.facing !== "front" ? `, from the ${FACING_LABEL[n.facing]}` : ""}</span>`
@@ -4657,7 +4660,7 @@ function drawActionBar() {
   const ammoN = f.missile && f.mine !== false ? ms.ammoLeft(f) : null;
   const ammo = ammoN == null ? null : `${ammoN} ${ms.AMMO_NAME[ms.AMMO_TYPE[f.missile]][ammoN === 1 ? 0 : 1]}`;
   // what has gone wrong with him, kept in sight (Oct 2026): a broken weapon, no shots left, a condition
-  const probs = [f.weaponBroken && !p.profileAttack ? `${(WEAPON_LABEL[p.weaponId] ?? "weapon").toLowerCase()} broken` : null, ammoN === 0 ? `out of ${ms.AMMO_NAME[ms.AMMO_TYPE[f.missile]][1]}` : null, alive(f) && f.status ? f.status : null].filter(Boolean);
+  const probs = [p.weaponId === null ? "unarmed" : null, f.weaponBroken && !p.profileAttack ? `${(WEAPON_LABEL[p.weaponId] ?? "weapon").toLowerCase()} broken` : null, ammoN === 0 ? `out of ${ms.AMMO_NAME[ms.AMMO_TYPE[f.missile]][1]}` : null, alive(f) && f.status ? f.status : null].filter(Boolean);
   const btn = (id, text, on, cls = "", title = "") => `<button data-act="${id}" class="${on ? "on" : ""} ${cls}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</button>`;
   const acts = []; let hint = "", cap = fight && state.step === "orders" ? "Declare this round's order: everyone's fire, spells and melee resolve together once all are confirmed." : "";
   if (fight && state.step === "orders") {

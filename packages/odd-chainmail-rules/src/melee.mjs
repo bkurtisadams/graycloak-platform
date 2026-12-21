@@ -49,6 +49,7 @@ export const hdOf = (f) => { if (f.kind === "pc") { const h = hitDiceFor(f.cls, 
 /** How a figure fights: weapon, dice, bonus (Fighting Capability for characters, hit dice or natural attacks for monsters). */
 export function combatProfile(f) {
   if (f.kind === "pc") {
+    if (f.weaponId === null) return { weaponId: null, parryWeaponId: null, dice: 0, bonus: 0, fcLabel: "Unarmed", profileAttack: false };
     const fc = fightingCapabilityFor(f.cls, f.level);
     return { weaponId: f.weaponId, parryWeaponId: f.weaponId, dice: fc.attacks, bonus: fc.bonus, fcLabel: fc.label, profileAttack: false };
   }
@@ -62,7 +63,7 @@ export function combatProfile(f) {
 export function combatant(f, facing, extra = {}) {
   const p = combatProfile(f); const parrying = f.stance === "parry" && !helpless(f);
   const hitOnlyBy = f.kind === "monster" ? mon(f)?.specialAbilities?.hitOnlyBy : undefined;
-  const broken = !!f.weaponBroken && !p.profileAttack;
+  const broken = (f.weaponBroken || p.weaponId === null) && !p.profileAttack;
   return {
     name: f.name, hitOnlyBy, weaponId: p.weaponId, ac: f.ac, parryWeaponId: helpless(f) ? null : p.parryWeaponId,
     thrown: parrying ? 0 : p.dice, held: parrying ? p.dice : 0, bonus: p.bonus, bonusDie: 0, hp: f.invulnerable ? Infinity : f.hp,
@@ -272,6 +273,7 @@ export function resolveMeleeRound(state, rng) {
   const attackers = state.figures.filter((f) => active(f) && !spent(f) && f.target != null && f.action !== "hold");
   const legal = new Map();
   for (const f of attackers) {
+    if (f.kind === "pc" && f.weaponId === null) { note(f.name + " is unarmed and cannot strike or parry."); continue; }
     const t = byId(f.target);
     if (!t || !present(t)) continue;
     if (!adjacent(f, t)) { note(`${f.name} targets ${t.name} but isn't adjacent: no attack.`); continue; }
@@ -348,7 +350,7 @@ export function resolveMeleeRound(state, rng) {
       spendParry(t, res.parries); add(t.id, res.damage); hit(f, t, res.damage);
       const items = [strike(f, t, res, facing), ...afterStrike(ctx, f, t, res), ...parryCounter(t, f, res)];
       const tLeft = start.get(t.id) - (dmg.get(t.id) ?? 0);
-      if (!isHeld && spent(t) && active(t) && tLeft > 0 && t.returned !== state.round) {
+      if (!isHeld && !(t.kind === "pc" && t.weaponId === null) && spent(t) && active(t) && tLeft > 0 && t.returned !== state.round) {
         // A figure that fired or cast this round still strikes back once.
         t.returned = state.round;
         const back = combatant(t, "front", { everyDieBonus: pfePenalty(t, f) + blindPenalty(t) });

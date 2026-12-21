@@ -164,13 +164,14 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
   const err = error ? `<div class="rs-err">${esc(error)}</div>` : "";
   if (tab === "gm" && ref) return `${tabs}${err}<div class="rs-pad" id="rsGm"></div>`;
   if (tab === "gear") {
-    const items = ch.items.map((it) => { const e = rs.SHOP.find((x) => x.key === it.key); return `<tr><td>${esc(e?.name ?? it.key)}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}${it.key === ch.ready?.weapon ? ` <span class="note">in hand</span>` : ""}</td><td class="num">${e?.system?.ammoType && e.system.ammoType !== "none" ? `<span class="note">with the bow</span>` : n((e?.system?.weight ?? 0) * it.qty)}</td></tr>`; }).join("");
+    const held = ch.items.find(i => i.key === ch.ready?.weapon);
+    const items = ch.items.map((it) => { const e = rs.SHOP.find((x) => x.key === it.key); return `<tr><td>${esc(e?.name ?? it.key)}${it.units != null ? ` (${it.units} left)` : ""}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}${it === held ? ` <span class="note">in hand</span>` : ""}</td><td class="num">${e?.system?.ammoType && e.system.ammoType !== "none" ? `<span class="note">with the bow</span>` : n((e?.system?.weight ?? 0) * it.qty)}</td></tr>`; }).join("");
     const melee = ch.items.filter((i) => { const e = rs.SHOP.find((x) => x.key === i.key); return e?.type === "weapon" && !/bow/.test(i.key); });
     const bows = ch.items.filter((i) => /bow/.test(i.key));
     const name = (k) => rs.SHOP.find((x) => x.key === k)?.name ?? k;
     const enc = sh.enc;
     return `${tabs}${err}<div class="rs-pad">
-      ${canEdit && melee.length ? `<div class="rs-kv"><span>In hand</span><span><select data-rs-ready="weapon">${opts(melee.map((i) => [i.key, name(i.key)]), ch.ready?.weapon)}</select></span>
+      ${canEdit && (melee.length || bows.length) ? `<div class="rs-kv"><span>In hand</span><span><select data-rs-ready="weapon">${opts([["", "Unarmed"], ...melee.map((i) => [i.key, name(i.key)])], ch.ready?.weapon ?? "")}</select></span>
         ${bows.length ? `<span>Bow</span><span><select data-rs-ready="missile">${opts([["", "none"], ...bows.map((i) => [i.key, name(i.key)])], ch.ready?.missile ?? "")}</select></span>` : ""}</div>` : ""}
       <table class="rs-table"><thead><tr><th>Carried</th><th class="num">Weight</th></tr></thead><tbody>${items || `<tr><td colspan="2" class="note">Nothing.</td></tr>`}</tbody></table>
       <div class="rs-kv"><span>Coins</span><span>${n(ch.coins?.gp)} gp${ch.coins?.sp ? ` \u00b7 ${n(ch.coins.sp)} sp` : ""}${ch.coins?.cp ? ` \u00b7 ${n(ch.coins.cp)} cp` : ""}</span>
@@ -195,7 +196,7 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
   const slots = sh.slots?.[0] ?? 0;
   const spellRow = !caster ? "" : editingSpells
     ? `<span>Spells</span><span><div class="rs-spells">${sh.spells.map(([k, l]) => `<label><input type="checkbox" data-rs-spell="${k}" ${(spellPick ?? ch.remembered ?? []).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div><div class="note">Remembers ${slots} first-level spell${slots === 1 ? "" : "s"}.</div><button type="button" data-rs-spells-save>Remember these</button> <button type="button" class="linkish" data-rs-spells-cancel>Cancel</button></span>`
-    : `<span>Spells</span><span>${slots ? (sh.remembered.length ? esc(sh.remembered.join(", ")) : "none remembered") : "none until 2nd level"}${canEdit && slots ? ` <button type="button" class="linkish" data-rs-spells>change</button>` : ""}</span>`;
+    : `<span>Spells</span><span>${slots ? (sh.remembered.length ? esc(sh.remembered.join(", ")) : "none remembered") : "none until 2nd level"}${ch.spellsSpent ? " · Rest to recover spent spells" : canEdit && slots ? ` <button type="button" class="linkish" data-rs-spells>change</button>` : ""}</span>`;
   return `${tabs}${err}${abilityBoxes(rs, ch, sh)}<div class="rs-pad"><div class="rs-kv">
     <span>Hit points</span><span><b>${ch.hp}</b> of ${ch.maxHp}</span>
     <span>Armour</span><span>${esc(sh.armour?.label ?? "None")} \u00b7 AC ${sh.ac}</span>
@@ -217,7 +218,7 @@ export function chargenHtml(rs, ch, { error = "", busy = false, name = ch.name }
     const why = rs.buyProblem(ch, e.key) ?? "";
     return `<tr${why ? ' class="no"' : ""} title="${esc(why)}"><td>${esc(e.name)}</td><td class="num">${e.system?.weight ?? 0}</td><td class="num">${e.cost} gp</td><td class="act"><button type="button" data-rs-buy="${e.key}" ${why || busy ? "disabled" : ""}>Buy</button></td></tr>`;
   }).join("")}</tbody></table></div>`;
-  const cart = ch.items.map((it, i) => { const e = rs.SHOP.find((x) => x.key === it.key); return `<div class="rs-cart"><span>${esc(e?.name ?? it.key)}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}</span><span class="num">${(e?.cost ?? 0) * it.qty} gp</span><button type="button" class="linkish" data-rs-sell="${i}" ${busy ? "disabled" : ""}>return</button></div>`; }).join("");
+  const cart = ch.items.map((it, i) => { const e = rs.SHOP.find((x) => x.key === it.key); return `<div class="rs-cart"><span>${esc(e?.name ?? it.key)}${it.units != null ? ` (${it.units} left)` : ""}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}</span><span class="num">${(e?.cost ?? 0) * it.qty} gp</span><button type="button" class="linkish" data-rs-sell="${i}" ${busy ? "disabled" : ""}>return</button></div>`; }).join("");
   const donors = ch2.donors.filter((d) => d.max > 0 || ch.exchange.from === d.from).map((d) => {
     const steps = ch.exchange.from === d.from ? ch.exchange.steps : 0;
     return `<div class="rs-ex">${AB[d.from]} ${d.ratio} for 1 into ${AB[ch2.prime]}${d.xpOnly ? " <span class=\"note\">(for experience only)</span>" : ""}: <button type="button" data-rs-ex="${d.from}" data-step="-1" ${steps <= 0 || busy ? "disabled" : ""}>\u2212</button> <b>+${steps}</b> <button type="button" data-rs-ex="${d.from}" data-step="1" ${steps >= d.max || busy || (ch.exchange.from && ch.exchange.from !== d.from) ? "disabled" : ""}>+</button></div>`;

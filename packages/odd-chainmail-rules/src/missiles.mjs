@@ -119,7 +119,7 @@ export function firePreview(state, f, t) {
   const kind = fireClassFor(f.missile);
   const moved = classifyMove(halfCellsToInches(f.moved ?? 0), moveInches(f));
   const loaded = !(f.missile === "heavycrossbow" && f.lastFired === state.round - 1);
-  const shots = missileShots(1, { kind, moved, loaded });
+  const shots = Math.min(ammoLeft(f) ?? Infinity, missileShots(1, { kind, moved, loaded }));
   if (!shots) return { ok: false, why: `${f.name} is reloading` };
   const bonus = missileMod(f.dex ?? 10) + pfePenalty(f, t) + blindPenalty(f);
   const res = resolveVolley({ attacker: { name: f.name, weaponId: f.missile, shots: 1, fireBonus: bonus }, target: { name: t.name, ac: t.ac, distance: can.d, hitOnlyBy: t.kind === "monster" ? MONSTERS.find((m) => m.key === t.monsterKey)?.specialAbilities?.hitOnlyBy : undefined } }, () => 0.5);

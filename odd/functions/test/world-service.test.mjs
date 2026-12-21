@@ -150,9 +150,9 @@ test("the inn: rest heals Book III's way and moves his clock; the rounds buy a r
   const g = game(); const id = await brom(g);
   g.store.docs.set(`oddCampaigns/c1/characters/${id}`, { ...g.store.docs.get(`oddCampaigns/c1/characters/${id}`), hp: 1 });
   let r = await g.call("bob", { op: "rest", id, days: 1 }); assert.equal(r.ok, true, r.error); assert.equal(r.healed, 0, "nothing the first day");
-  r = await g.call("bob", { op: "rest", id, days: 5 }); assert.equal(r.healed, 2); assert.equal(r.day, 7);
+  r = await g.call("bob", { op: "rest", id, days: 5 }); assert.equal(r.healed, 3, "six consecutive days at the inn"); assert.equal(r.day, 7);
   const ch = () => g.store.docs.get(`oddCampaigns/c1/characters/${id}`);
-  assert.equal(ch().hp, 3); assert.equal(ch().day, 7); assert.equal(ch().doing, "town");
+  assert.equal(ch().hp, 4); assert.equal(ch().day, 7); assert.equal(ch().doing, "town");
   g.setDice(2, 3, 1); // 2d.. cost 2*10+3 = 23 gp; pick rumour 1 of 5
   const gp = ch().coins.gp;
   r = await g.call("bob", { op: "rumour", id }); assert.equal(r.ok, true, r.error); assert.equal(r.cost, 23); assert.match(r.text, /crag/);
@@ -210,6 +210,10 @@ test("the meeting: a failed evasion is pursued; parley rolls the reaction; stand
   const ev = await g.call("bob", { op: "evade", ids: [id] });
   assert.equal(ev.ok, true, JSON.stringify(ev)); assert.equal(ev.outcome, "escaped"); assert.equal(ev.restOwed, 0.5);
   assert.deepEqual(ch().hex, { q: 2, r: -1 }, "ran a hex S from the crag"); assert.equal(ch().doing, "road");
+  // The next northern hex costs more than a half day. Recover before marching.
+  g.setDice(1, 1);
+  assert.equal((await g.call("bob", { op: "camp", id })).rested, true);
+  assert.equal(ch().restOwed, 0);
   // another meeting, this time parley: reaction 2d6 = 4 + 5 = 9 positive
   let r = (await walkDay(g, "bob", id, { dir: "N" }, [6], MEET)).c; assert.equal(r?.encounter?.kind, "Goblins", r?.error);
   g.setDice(4, 5);

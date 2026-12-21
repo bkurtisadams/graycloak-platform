@@ -75,7 +75,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     const byId = (id) => all.find((c) => c.id === id) ?? null;
     const put = (id, ch) => { const next = clean({ ...ch, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((c) => c.id === id); if (i >= 0) all[i] = next; };
     const save = () => tx.set(delvePath(cid, lid), clean({ ...doc, found: [...found], updatedAt: now() }));
-    const rateOf = (pt) => D.partyRate(pt.members.map((m) => roster.sheetFor(m).move || 12));
+    const rateOf = (pt) => D.partyRate(pt.members.map((m) => roster.sheetFor(m).move ?? 12));
     const setParty = (pt, st, extra = () => ({})) => { for (const m of pt.members) put(m.id, { ...m, under: { ...st, lid }, ...extra(m) }); };
     // Kurt (25 Nov 2026), by Book III's "what portion of a turn": a try at forcing a door, or listening at one, is a quarter turn
     const quarterOf = (turnFeet) => Math.max(D.SQUARE_FEET, Math.ceil(turnFeet / 4));
@@ -113,6 +113,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       if (!P.mayWalk(pt, uid, { referee: ref, owns })) return refuse("forbidden", "the party's leader takes it down");
       if (pt.hex !== placeKey(info.place)) return refuse("bad-request", `the stairs are at ${info.place}`);
       if (pt.members.some((m) => m.doing === "encounter")) return refuse("bad-request", "an encounter waits on the referee");
+      const burden = pt.members.find(m => roster.sheetFor(m).move === 0);
+      if (burden) return refuse("bad-request", burden.name + " is overloaded. Reduce the load before descending.");
       const at = D.entrance(L); if (!at) return refuse("bad-request", "the level has no stairs up");
       doc.seen = D.reveal(L, doc.seen, at.x, at.y, found);
       const st = { lid, x: at.x, y: at.y, turn: 1, spent: 0, sinceRest: 0, rested: 0, fled: false, viaDoor: false, trail: [[at.x, at.y]], listened: [], checks: [] };
@@ -120,7 +122,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       // on going down, and the one week covers every descent until the character next rests in town.
       const d0 = camp.day ?? 1, fresh = pt.members.filter((m) => !m.expedition), dayAfter = (m) => (m.day ?? d0) + (m.expedition ? 0 : U_WEEK);
       const told = fresh.length ? ` The expedition takes a week${fresh.length < pt.members.length ? ` (${names(fresh)})` : ""}: it is day ${Math.max(...pt.members.map(dayAfter))}.` : "";
-      for (const m of pt.members) put(m.id, { ...m, under: st, doing: "dungeon", where: L.name, encounter: null, day: dayAfter(m), expedition: true });
+      for (const m of pt.members) put(m.id, { ...m, restDays: 0, under: st, doing: "dungeon", where: L.name, encounter: null, day: dayAfter(m), expedition: true });
       save(); say(`${names(pt.members)} went down the stairs into ${L.name}.${told}`, null, "travel", { arrive: L.name, owners: owners(pt.members) });
       return done();
     }
@@ -320,6 +322,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     }
 
     if (op === "delveMove") {
+      if (!feet) return refuse("bad-request", "The party is overloaded. Reduce the load before moving.");
       if (rest.due) return refuse("bad-request", `the party must rest ${rest.restTurns - (st.rested ?? 0) > 1 ? "two turns" : "a turn"} before it goes on`);
       const to = { x: Math.trunc(Number(data.to?.x)), y: Math.trunc(Number(data.to?.y)) };
       const path = D.pathTo(L, doc.seen, found, at, to);

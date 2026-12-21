@@ -149,7 +149,12 @@ export function createCharacterService({ rules, store, now = () => Date.now(), r
       else if (op === "reroll") r = ch.status === "draft" ? { ok: true, ch: { ...ch, ...roster.rollCharacter(d6), name: ch.name } } : { ok: false, error: "he is finished: the dice stand" };
       else if (op === "finish") { r = roster.finish(ch, d6); if (r.ok) r.ch = { ...r.ch, where: HOME, doing: "town" }; } // the campaign board (pass 6): he starts in the home village, in town
       else if (op === "ready") r = roster.setReady(ch, Object.fromEntries(["weapon", "missile"].filter((k) => k in (data ?? {})).map((k) => [k, data[k] || null])));
-      else if (op === "remember") r = roster.remember(ch, data.spells);
+      else if (op === "remember") {
+        const live = camp.live?.fid;
+        const fight = live && !ch.encounter ? await tx.get(`oddCampaigns/${cid}/fights/${live}/server/state`) : null;
+        if (ch.encounter || fight?.figures?.some(f => f.charId === id)) return refuse("bad-request", "Finish the encounter before changing spells.");
+        r = roster.remember(ch, data.spells);
+      }
       else if (op === "rename") r = roster.rename(ch, data.name);
       else if (op === "notes") r = roster.setNotes(ch, data.notes);
       else return refuse("bad-request", `unknown request ${op}`);

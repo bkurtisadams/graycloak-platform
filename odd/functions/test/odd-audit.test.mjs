@@ -1,0 +1,271 @@
+// Campaign regression tests. Uses the in-memory Fosscraig fixture from delve-service.test.mjs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as rules from "../../../packages/odd-chainmail-rules/index.js";
+import { createCharacterService } from "../character-service.mjs";
+import { createWorldService, worldPaths } from "../world-service.mjs";
+import { dungeonPath } from "../dungeon-service.mjs";
+import { delvePath } from "../delve-service.mjs";
+import { createFightService, fightPaths } from "../fight-service.mjs";
+
+function memoryStore() {
+  const docs = new Map(), copy = (v) => structuredClone(v);
+  return {
+    docs,
+    async run(fn) {
+      const staged = new Map(); let wrote = false;
+      const tx = {
+        get: async (p) => { assert.equal(wrote, false, "Firestore: every read before any write"); return docs.has(p) ? copy(docs.get(p)) : null; },
+        list: async (path) => { assert.equal(wrote, false, "Firestore: every read before any write"); return [...docs.entries()].filter(([k]) => k.startsWith(`${path}/`) && !k.slice(path.length + 1).includes("/")).map(([, v]) => copy(v)); },
+        set: (p, d) => { wrote = true; assert.equal(JSON.stringify(d).includes("undefined"), false); staged.set(p, copy(d)); }
+      };
+      const out = await fn(tx);
+      for (const [p, d] of staged) docs.set(p, d);
+      return out;
+    }
+  };
+}
+// stairs up in R1; a passage east to a door into R2 (goblins); a side passage south with a trap; a secret door north of the passage
+const LEVEL = () => ({ id: "fosscraig-1", name: "Fosscraig · Level 1", place: "Fosscraig", level: 1, status: "open", width: 12, height: 6, cells: [
+  "############",
+  "#rr..s..+rr#".replace("s", "."),
+  "#rr#.####rr#",
+  "####.#######",
+  "####.#######",
+  "############"], rooms: [{ id: "R1", kind: "room", x: 1, y: 1, w: 2, h: 2, area: 400, start: true }, { id: "R2", kind: "room", x: 9, y: 1, w: 2, h: 2, area: 400 }],
+  stairs: [{ x: 1, y: 1, dir: "up" }], traps: [{ x: 4, y: 3, roll: 8, text: "Pit, 10' deep" }],
+  stock: { R1: { monster: null, treasure: null }, R2: { monster: { table: 1, name: "Goblins", key: "goblin" }, treasure: null } }, notes: {}, nextRoom: 3, undo: [] });
+
+async function game({ level = LEVEL() } = {}) {
+  const store = memoryStore();
+  store.docs.set("oddCampaigns/c1", { refereeUid: "kurt", referees: [], members: ["kurt", "bob", "ann"], people: { kurt: { name: "Kurt" }, bob: { name: "Bob" }, ann: { name: "Ann" } }, day: 1 });
+  let n = 0, dice = [], i = 0;
+  const rollDie = (sides) => { const v = dice[i++]; return v == null ? Math.min(3, sides) : Math.min(v, sides); };
+  const roster = createCharacterService({ rules, store, now: () => 1000 + n, rollDie: () => 4, newId: () => `ch${++n}` });
+  const fights = createFightService({ rules, store, now: () => 2000, newSeed: () => 7 });
+  const world = createWorldService({ rules, store, now: () => 2000, rollDie, fights });
+  const rcall = (uid, data) => roster.handle({ uid, data: { cid: "c1", ...data } });
+  const call = (uid, data) => world.handle({ uid, data: { cid: "c1", lid: "fosscraig-1", ...data } });
+  const setDice = (...v) => { dice = v; i = 0; };
+  const p = worldPaths("c1"), at = rules.westmark.PLACES.Fosscraig;
+  const make = async (uid, name, extra = {}) => {
+    const id = (await rcall(uid, { op: "roll" })).character.id;
+    await rcall(uid, { op: "basics", id, name }); await rcall(uid, { op: "buy", id, key: "sword" });
+    const f = await rcall(uid, { op: "finish", id }); assert.equal(f.ok, true, f.error);
+    store.docs.set(p.character(id), { ...store.docs.get(p.character(id)), hex: { q: at.q, r: at.r }, where: "Fosscraig", doing: "road", ...extra });
+    return id;
+  };
+  if (level) store.docs.set(dungeonPath("c1", "fosscraig-1"), level);
+  const ch = (id) => store.docs.get(p.character(id));
+  return { store, call, rcall, setDice, make, ch, p, fights };
+}
+const down = async (g, ...ids) => { if (ids.length > 1) await g.call("kurt", { op: "party", lid: undefined, ids }); const r = await g.call("kurt", { op: "delveEnter", id: ids[0] }); assert.equal(r.ok, true, r.error); return r; };
+
+import {ammoItem,firePreview,fireVolley} from "../../../packages/odd-chainmail-rules/src/missiles.mjs";
+
+async function outcome(winner, mage=false, reserves=0) {
+  const g = await game(); const brom = await g.make("bob", "Brom"), ann = await g.make("ann", "Ansel"); await down(g, brom, ann);
+  const ch0 = g.ch(brom);
+  const kit = mage ? {cls:"magic-user",items:[{key:"dagger",qty:1}],ready:{weapon:"dagger"},remembered:["sleep"]}
+    : {xp:1999,items:[...ch0.items,{key:"shortbow",qty:1},{key:"quiver20",qty:1}],ready:{weapon:"sword",missile:"shortbow"}};
+  g.store.docs.set(g.p.character(brom),{...ch0,...kit});
+  await g.call("bob", { op: "delveMove", id: brom, to: { x: 4, y: 1 } }); await g.call("bob", { op: "delveMove", id: brom, to: { x: 7, y: 1 } });
+  g.setDice(2); await g.call("bob", { op: "delveDoor", id: brom, at: { x: 8, y: 1 }, act: "force" });
+  g.setDice(4, 4, 4); await g.call("bob", { op: "delveMove", id: brom, to: { x: 10, y: 2 } });
+  const s = await g.call("bob", { op: "delveStand", id: brom });
+  assert.equal(s.ok, true, s.error); assert.ok(s.fid);
+  assert.equal(g.store.docs.get("oddCampaigns/c1").live.fid, s.fid, "every page is pulled into it");
+  const p = fightPaths("c1", s.fid), h = g.store.docs.get(p.fight);
+  assert.equal(h.auto, true); assert.deepEqual(h.delve, { lid: "fosscraig-1", room: "R2" }); assert.deepEqual(h.players, ["ann", "bob"]);
+  const st = rules.fightStore.fromStored(g.store.docs.get(p.state));
+  const pcs = st.figures.filter((f) => f.side === "A"), mons = st.figures.filter((f) => f.side === "B");
+  assert.equal(pcs.length, 2); assert.ok(mons.length >= 1 && mons.every((m) => m.monsterKey === "goblin" && m.placed && m.hp >= 1));
+  assert.ok(st.figures.every((f) => f.placed && !st.walls[f.y][f.x]), "everyone on the level's floor");
+  assert.ok(st.walls.some((r) => r.some(Boolean)), "the level's walls are the fight's");
+  assert.ok(mons.every((m) => st.control[m.id] === "game") && st.control[pcs[0].id] === "bob" && st.control[pcs[1].id] === "ann");
+  const act = (uid, action) => g.fights.act({ uid, data: { cid: "c1", fid: s.fid, rev: g.store.docs.get(p.fight).rev, rules: rules.fightStore.RULES_VERSION, action } });
+  assert.match((await act("bob", { type: "settle" })).error, /isn't over/);
+  // As in the upstream test, inject the final state to isolate settlement.
+  const raw=g.store.docs.get(p.state);
+  raw.phase="over";
+  raw.winner=winner;
+  for(const f of raw.figures) {
+    if(f.side!==winner) f.hp=0;
+    if(f.charId!==brom) continue;
+    if(mage){ f.remembered=[]; f.slotsLeft=[0]; }
+    else f.inv.items.find(i=>i.kind==="ammo").qty=18;
+  }
+  g.store.docs.set(p.state,raw);
+  if (reserves) {
+    const doc = g.store.docs.get(delvePath("c1","fosscraig-1"));
+    doc.numbers.R2 = mons.length + reserves;
+  }
+  const out=await act("bob",{type:"settle"});
+  assert.equal(out.ok,true,out.error);
+  return {g,ch:g.ch(brom)};
+}
+test("living goblins keep R2 when they defeat the party",async()=>{
+  const {g}=await outcome("B");
+  await down(g,await g.make("bob","Jon"));
+  assert.ok(!g.store.docs.get(delvePath("c1","fosscraig-1")).cleared.R2);
+});
+test("fighter crossing 2000 XP advances",async()=>{
+  const {ch}=await outcome("A");
+  assert.ok(ch.xp>=2000);
+  assert.equal(ch.level,2);
+  assert.equal(ch.expeditionLevel,1);
+  assert.ok(ch.maxHp>=5);
+});
+test("18 arrows remain on the sheet",async()=>{
+  const {ch}=await outcome("A");
+  assert.equal(rules.roster.sheetFor(ch).arrows,18);
+});
+test("spent Sleep stays spent for a second fight on the same day",async()=>{
+  const {ch}=await outcome("A",true);
+  assert.ok(!rules.roster.toFigure(ch).remembered.includes("sleep"));
+});
+test("overloaded party cannot walk underground",async()=>{
+  const g=await game(),id=await g.make("bob","Heavy",{coins:{gp:3500}});
+  assert.equal(rules.roster.sheetFor(g.ch(id)).move,0);
+  const entry=await g.call("bob",{op:"delveEnter",id});
+  if(!entry.ok) { assert.match(entry.error,/overloaded/i); return; }
+  const move=await g.call("bob",{op:"delveMove",id,to:{x:3,y:1}});
+  assert.ok(!move.ok, "received "+entry.delve.parties[0].feet+" feet and walked");
+});
+async function town(extra={}) {
+  const g=await game(),id=await g.make("bob","Tester",{hex:{q:0,r:0},where:"Langstead",doing:"town",hp:1,maxHp:6,coins:{gp:100},...extra});
+  return {g,id};
+}
+test("overloaded walker cannot leave town on foot",async()=>{
+  const {g,id}=await town({coins:{gp:3500}});
+  const move=await g.call("bob",{op:"move",id,dir:"NE"});
+  assert.ok(!move.ok);
+});
+test("one full day of rest leaves half a day owed after three hexes of pursuit",async()=>{
+  const {g,id}=await town({restOwed:1.5});
+  assert.ok((await g.call("bob",{op:"camp",id})).ok);
+  assert.equal(g.ch(id).restOwed,0.5);
+});
+test("continuous rest gives the same healing split across inn visits",async()=>{
+  async function rest(ds){
+    const {g,id}=await town();
+    for(const days of ds) assert.ok((await g.call("bob",{op:"rest",id,days})).ok);
+    return [g.ch(id).day,g.ch(id).hp];
+  }
+  assert.deepEqual(await rest([1,1]),await rest([2]));
+});
+test("second sword adds 50 weight minus coins paid",async()=>{
+  const {g,id}=await town(),c=g.ch(id),rs=rules.roster;
+  const next=rs.buy(c,"sword",{town:true}).ch;
+  assert.equal(rs.sheetFor(next).load,rs.sheetFor(c).load+50-(c.coins.gp-next.coins.gp));
+});
+test("selling the only weapon does not equip a free dagger",async()=>{
+  const {g,id}=await town(),rs=rules.roster;
+  const sold=rs.sell(g.ch(id),0,{town:true});
+  assert.ok(sold.ok,sold.error);
+  assert.equal(rs.toFigure(sold.ch).weaponId,null);
+});
+test("one remaining arrow limits preview as well as resolution",()=>{
+  { const a = { id: 1, side: "A", kind: "pc", name: "Archer", cls: "fighter", level: 1, missile: "shortbow", x: 2, y: 5, placed: true, hp: 6, maxHp: 6, dex: 10, moved: 0, inv: { coins: { cp: 0, sp: 0, gp: 0 }, items: [ammoItem("arrow", 1)] } };
+    const b = { id: 2, side: "B", kind: "monster", monsterKey: "orc", name: "Orc", x: 10, y: 5, placed: true, hp: 99, maxHp: 99, ac: 6 };
+    const s = { phase: "fight", round: 1, width: 30, height: 10, walls: Array.from({ length: 10 }, () => Array(30).fill(false)), figures: [a, b], contacts: new Map() };
+    const preview=firePreview(s,a,b);
+    assert.equal(preview.shots,fireVolley(s,a,b,()=>0.5).shots);
+  }
+});
+
+test("unplaced enemies remain in the room after winning the first wave", async () => {
+  const {g,ch} = await outcome("A", false, 3);
+  const doc = g.store.docs.get(delvePath("c1","fosscraig-1"));
+  assert.equal(doc.numbers.R2, 3);
+  assert.ok(!doc.cleared.R2 && !ch.roomSettled);
+});
+
+test("rest restores the original spell selection, editing cannot refill it early", async () => {
+  const {ch} = await outcome("A", true);
+  const {g,id} = await town({cls:"magic-user", remembered:ch.remembered, spellsSpent:ch.spellsSpent});
+  const prepare = () => g.rcall("bob",{op:"remember",id,spells:["sleep"]});
+  assert.equal((await prepare()).ok,false);
+  assert.ok((await g.call("bob",{op:"rest",id,days:1})).ok);
+  assert.deepEqual(g.ch(id).remembered,["sleep"]);
+  assert.equal((await prepare()).ok,true);
+});
+
+test("partial quiver survives storage and gifts without merging into fresh stock", async () => {
+  const {g,id} = await town({items:[{key:"sword",qty:1},{key:"quiver20",qty:1,units:7}]});
+  const to = await g.make("ann","Other",{hex:{q:0,r:0},where:"Langstead",doing:"town"});
+  const send = async data => {
+    const r = await g.call("bob",{id,...data});
+    assert.ok(r.ok,r.error);
+  };
+  await send({op:"stow",item:1});
+  await send({op:"shop",buy:"quiver20"});
+  await send({op:"fetch",item:0});
+  assert.equal(rules.roster.sheetFor(g.ch(id)).arrows,27);
+  await send({op:"give",item:2,to});
+  assert.equal(rules.roster.sheetFor(g.ch(to)).arrows,7);
+  assert.equal(rules.roster.sheetFor(g.ch(id)).arrows,20);
+});
+
+test("a spent case of bolts stays empty without consuming arrows",async()=>{
+  const {g,id} = await town({items:[{key:"quarrels30",qty:1},{key:"arrows20",qty:2}]});
+  const c = g.ch(id), f = rules.roster.toFigure(c);
+  f.inv.items = [ammoItem("arrow",40)];
+  assert.deepEqual(rules.roster.settleAmmo(c,f),[{key:"arrows20",qty:2}]);
+});
+
+test("half-day pursuit debt uses half the march on the first leg only",async()=>{
+  const {g,id} = await town({restOwed:0.5});
+  g.setDice(6);
+  const walk = await g.call("bob",{op:"move",id,dir:"NE"});
+  assert.ok(walk.ok,walk.error);
+  assert.equal(walk.path.length,1);
+  assert.equal(walk.spent,2.5);
+  assert.equal(g.ch(id).restOwed,0);
+  assert.equal((await g.call("bob",{op:"move",id,dir:"NE"})).ok,false);
+});
+
+test("empty hands grant no blows, even against a sleeping opponent",async()=>{
+  const {g,id} = await town({items:[],ready:{weapon:null}});
+  const hero = {...rules.roster.toFigure(g.ch(id),{id:1}),placed:true,x:1,y:1,target:2};
+  const foe = {...hero,id:2,side:"B",x:2,weaponId:"sword",target:1,hp:10,status:"asleep"};
+  const state = {phase:"fight",round:1,step:"melee",firstSide:"A",width:5,height:5,
+    walls:Array.from({length:5},()=>Array(5).fill(false)),contacts:new Map(),figures:[hero,foe]};
+  rules.melee.resolveMeleeRound(state,()=>0.99);
+  assert.equal(foe.hp,10);
+  assert.equal(rules.melee.combatant(hero,"front").held,0);
+});
+
+test("an overloaded companion stops both the map preview and the party",async()=>{
+  const {g,id} = await town();
+  const other = await g.make("bob","Heavy",{hex:{q:0,r:0},where:"Langstead",doing:"town",coins:{gp:3500}});
+  assert.ok((await g.call("bob",{op:"party",ids:[id,other]})).ok);
+  const pt = (await g.call("bob",{op:"map"})).parties.find(p=>p.members.some(c=>c.id===id));
+  assert.equal(pt.left,0);
+  assert.equal(pt.overloaded,"Heavy");
+  assert.match((await g.call("bob",{op:"move",id,dir:"NE"})).error,/Heavy is overloaded/);
+});
+
+test("a load acquired below the stairs cannot grant full movement",async()=>{
+  const g = await game(), id = await g.make("bob","Brom");
+  await down(g,id);
+  g.store.docs.set(g.p.character(id),{...g.ch(id),coins:{gp:3500}});
+  const r = await g.call("bob",{op:"delveMove",id,to:{x:3,y:1}});
+  assert.match(r.error,/overloaded/);
+  assert.equal(g.ch(id).under.x,1);
+});
+
+test("sheet, gear, market and inn reflect saved counts and the next day of healing",async()=>{
+  const {sheetHtml} = await import("../../roster-ui.mjs");
+  const {tradePanelHtml, innPanelHtml} = await import("../../village-ui.mjs");
+  const {g,id} = await town({items:[{key:"sword",qty:1},{key:"shortbow",qty:1},{key:"quiver20",qty:1,units:7}],
+    ready:{weapon:"sword",missile:"shortbow"}});
+  assert.ok((await g.call("bob",{op:"rest",id,days:1})).ok);
+  const c=g.ch(id), rs=rules.roster;
+  const env={rs,people:{},may:()=>true,view:{restDays:1},dayOf:x=>x.day,
+    heal:(x,n)=>rules.wilderness.innRecovery(x,x.day,n).healed};
+  assert.match(sheetHtml(rs,c,{canEdit:true,people:{}}),/7 arrows/);
+  assert.match(sheetHtml(rs,c,{canEdit:true,people:{},tab:"gear"}),/7 left/);
+  assert.match(tradePanelHtml(env,c,[c],"Langstead"),/7 left.*sells for 1 gp/);
+  assert.match(innPanelHtml(env,c,[c],rules.westmark.PLACES.Langstead,"Langstead"),/heals 1/);
+});

@@ -63,7 +63,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.714.00";
+export const SERVER_BUILD = "v1.715.00";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -83,7 +83,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
   function meeting(enc, chars, terrain) {
     const surprise = W.surpriseOf(d6(), d6());
     const yards = W.sightingYards(rollDie, surprise === "monsters");
-    const partyMove = Math.min(...chars.map(({ ch }) => roster.sheetFor(ch).move || 12));
+    const partyMove = Math.min(...chars.map(({ ch }) => roster.sheetFor(ch).move ?? 12));
     // a titled man (Lord, Wizard, Patriarch...): his band is rolled now, Book III's way, and rides into the fight as it is
     if (W.LEADERS[enc.kind]) {
       const band = W.leaderParty(enc.kind, { roll: rollDie, hitDiceFor: rules.hitDiceFor, nameFor: (style) => rules.generateMedievalName({ style, culture: "generic" }) });
@@ -160,13 +160,17 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const byId = (id) => all.find((c) => c.id === id) ?? null;
       const hk = (ch) => { const h = hexOf(ch); return W.key(h.q, h.r); };
       const above = () => all.filter((c) => !c.under); // a party underground is off the kingdom map until it climbs out (pass 18)
+      const overloaded = members => members.find(c => roster.sheetFor(c).move === 0);
+      const chaseCost = members => members.some(c => c.restOwed === 0.5) ? W.allowanceOf("foot") / 2 : 0;
       const partyHolding = (id) => P.partyOf(above(), id, hk);
       /** The parties this viewer may know of: his own and those he can see, and any standing in a hex with one of his. */
       const summary = () => {
         const list = P.partiesOf(above(), hk), mine = new Set(above().filter((c) => owns(c, uid)).map(hk)), allowance = W.allowanceOf("foot");
         return list.filter((pt) => ref || mine.has(pt.hex) || pt.members.some((m) => roster.levelOf(m, uid) >= roster.OWNERSHIP.LIMITED)).map((pt) => {
           const within = ref || pt.members.some((m) => owns(m, uid)), spent = Math.min(allowance, P.daySpent(pt)), { q, r } = W.parse(pt.hex);
-          return clean({ id: pt.id, hex: { q, r }, spent, allowance, left: allowance - spent, day: Math.max(...pt.members.map((m) => dayOf(m, camp.day ?? 1))),
+          const burden = overloaded(pt.members), restCost = chaseCost(pt.members);
+          return clean({ id: pt.id, hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null,
+            left: burden ? 0 : Math.max(0, allowance - spent - restCost), day: Math.max(...pt.members.map((m) => dayOf(m, camp.day ?? 1))),
             mustRest: pt.members.some((m) => W.mustRest(m.daysWalked ?? 0)) || pt.members.some((m) => (m.restOwed ?? 0) >= 1), encounter: pt.members.some((m) => m.doing === "encounter"),
             walks: P.mayWalk(pt, uid, { referee: ref, owns }),
             members: pt.members.map((m) => ({ id: m.id, name: m.name ?? "", owner: m.owner ?? null, cls: m.cls ?? null, level: m.level ?? 1, doing: m.doing ?? null, where: m.where ?? null, mine: ref || owns(m, uid), ...(within || roster.levelOf(m, uid) >= roster.OWNERSHIP.OBSERVER ? { hp: m.hp ?? 0, maxHp: m.maxHp ?? 0 } : {}) })) });
@@ -251,7 +255,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         if (set.give) {
           const e = roster.SHOP.find((x) => x.key === String(set.give.key ?? "")); if (!e) return refuse("bad-request", "no such item");
-          const qty = int(set.give.qty ?? 1, 1, 999), items = [...(ch.items ?? [])], at = items.findIndex((it) => it.key === e.key);
+          const qty = int(set.give.qty ?? 1, 1, 999), items = [...(ch.items ?? [])], at = items.findIndex((it) => it.key === e.key && it.units == null);
           if (at >= 0) items[at] = { ...items[at], qty: (items[at].qty ?? 1) + qty }; else items.push({ key: e.key, qty });
           ch.items = items; said.push(`given ${qty > 1 ? `${qty} \u00d7 ` : ""}${e.name}`);
         }
@@ -305,6 +309,12 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
        * the month he cannot pay, the men leave his service. Returns him as he is after it, and tells his player.
        */
       const afterPay = (ch, day) => { const s = M && ch.troops ? M.settlePay(ch.troops, ch.coins?.gp ?? 0, day) : null; return s && (s.paid || s.left) ? { ...ch, troops: s.troops, coins: { ...ch.coins, gp: s.gp } } : ch; };
+      const recoverSpells = ch => ch.spellsSpent ? { remembered: ch.spellsSpent, spellsSpent: null } : {};
+      const innRest = (ch, days, start) => {
+        const { healed, ...clock } = W.innRecovery(ch, start, days);
+        return { healed, recovery: { ...clock, ...recoverSpells(ch), expeditionLevel: null,
+          restOwed: Math.max(0, (ch.restOwed ?? 0) - days) } };
+      };
       const pay = (ch, day) => {
         if (!M || !ch.troops) return ch;
         const s = M.settlePay(ch.troops, ch.coins?.gp ?? 0, day); if (!s.paid && !s.left) return ch;
@@ -383,9 +393,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         if (!place || !placeInfo(place)?.inn) return refuse("bad-request", "no inn here: rest on the road with Camp");
         if (ch.doing === "dead") return refuse("bad-request", "he is dead");
         const days = Math.min(60, Math.max(1, Math.trunc(Number(data.days ?? 1)) || 1));
-        const healed = Math.min(W.healingAfter(days), Math.max(0, (ch.maxHp ?? 0) - (ch.hp ?? 0)));
+        const { healed, recovery } = innRest(ch, days, Math.max(ch.day ?? day0, day0));
         const day = Math.max(ch.day ?? day0, day0) + days;
-        put(id, { ...pay(ch, day), hex: h, where: place, doing: "town", day, daysWalked: 0, dayMoved: 0, restOwed: 0, hp: (ch.hp ?? 0) + healed, expedition: null }); // rested in town: the next descent is a new expedition
+        put(id, { ...pay(ch, day), hex: h, where: place, doing: "town", day, daysWalked: 0, dayMoved: 0, ...recovery, hp: (ch.hp ?? 0) + healed, expedition: null }); // rested in town: the next descent is a new expedition
         log(tx, p, camp, `Day ${day}. ${ch.name} rested ${days} day${days === 1 ? "" : "s"} at ${placeInfo(place).inn}${healed ? ` and healed ${healed} hit point${healed === 1 ? "" : "s"}` : ""}.`, null, { kind: "travel" });
         return done({ ok: true, healed, day });
       }
@@ -438,9 +448,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const r = RT.seek(info.kind, method, { days: want, gp: purse, roll: rollDie });
           if (!r.days) return refuse("bad-request", way.daily ? `he hasn't the gold for a day of it; he has ${purse} gp` : `the notices cost ${way.cost} gp; he has ${purse}`);
           const day = start + r.days, ch = pay(ch0, day), gp = (ch.coins?.gp ?? 0) - r.spent;
-          const healed = Math.min(W.healingAfter(r.days), Math.max(0, (ch.maxHp ?? 0) - (ch.hp ?? 0)));
+          const { healed, recovery } = innRest(ch, r.days, start);
           const applicant = r.found ? { place, day, cls, name: rules.generateMedievalName?.({ style: "commoner", culture: "generic" }) || `a ${label(cls)}`, last: 0 } : null;
-          put(ch.id, { ...ch, coins: { ...ch.coins, gp }, hex: h, where: place, doing: "town", day, daysWalked: 0, dayMoved: 0, restOwed: 0, hp: (ch.hp ?? 0) + healed, expedition: null, applicant });
+          put(ch.id, { ...ch, coins: { ...ch.coins, gp }, hex: h, where: place, doing: "town", day, daysWalked: 0, dayMoved: 0, ...recovery, hp: (ch.hp ?? 0) + healed, expedition: null, applicant });
           log(tx, p, camp, `Day ${day}. ${ch.name} sought a ${label(cls)} at ${info.inn} (${way.name.toLowerCase()}, ${r.days} day${r.days === 1 ? "" : "s"}, ${r.spent} gp). ${applicant ? `${applicant.name} came forward and waits on an offer.` : `Nobody came forward${r.short ? "; his gold ran short" : ""}.`}`, ch.owner ? [ch.owner] : null, { kind: "travel" });
           return done({ ok: true, character: { id: ch.id, ...byId(ch.id) }, found: !!applicant, name: applicant?.name ?? null, days: r.days, spent: r.spent, day });
         }
@@ -518,9 +528,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const ch = pay(ch0, day);
           const found = {}, rolls = {};
           for (const k of types) { const a = M.answer(info.kind, spend, rollDie); rolls[k] = { pct: a.pct, chance: a.chance }; if (a.n) found[k] = a.n; }
-          const healed = Math.min(W.healingAfter(M.NOTICE.days), Math.max(0, (ch.maxHp ?? 0) - (ch.hp ?? 0)));
+          const { healed, recovery } = innRest(ch, M.NOTICE.days, day - M.NOTICE.days);
           const came = M.describe({ men: found }), none = types.filter((k) => !found[k]).map((k) => M.TROOPS[k].name);
-          put(ch.id, { ...ch, coins: { ...ch.coins, gp: gp - spend }, hex: h, where: place, doing: "town", day, daysWalked: 0, dayMoved: 0, restOwed: 0, hp: (ch.hp ?? 0) + healed, expedition: null, notice: { place, day, spend, found, rolls } });
+          put(ch.id, { ...ch, coins: { ...ch.coins, gp: gp - spend }, hex: h, where: place, doing: "town", day, daysWalked: 0, dayMoved: 0, ...recovery, hp: (ch.hp ?? 0) + healed, expedition: null, notice: { place, day, spend, found, rolls } });
           log(tx, p, camp, `Day ${day}. ${ch.name} posted notices at ${info.inn} for a week (${spend} gp). ${came ? `${came} answered` : "Nobody answered"}${came && none.length ? `; no ${none.join(" or ")}` : ""}.${healed ? ` He healed ${healed} hit point${healed === 1 ? "" : "s"} in the week.` : ""}`, ch.owner ? [ch.owner] : null, { kind: "travel" });
           return done({ ok: true, character: { id: ch.id, ...byId(ch.id) }, found, day });
         }
@@ -550,12 +560,12 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           if (!e) return refuse("bad-request", "put what in?");
           const out = roster.sell(ch, index, { town: true }); if (!out.ok) return refuse("bad-request", out.error); // the shop's own way of taking one of a thing from his pack (and his hand)
           next = { ...out.ch, coins: { ...out.ch.coins, gp: has } };
-          const same = box.items.find((i) => i.key === it.key); if (same) same.qty = (same.qty ?? 1) + 1; else box.items.push({ key: it.key, qty: 1 });
+          const same = box.items.find((i) => i.key === it.key && i.units === it.units); if (same) same.qty = (same.qty ?? 1) + 1; else box.items.push({ ...it, qty: 1 });
           what = e.name;
         } else {
           const index = Number(data.item), it = box.items[index], e = it ? roster.SHOP.find((x) => x.key === it.key) ?? null : null;
           if (!e) return refuse("bad-request", "take what out?");
-          const into = roster.buy({ ...ch, coins: { ...ch.coins, gp: has + e.cost } }, it.key, { town: true }); // as if bought, less the price: what he may not carry twice stays in the box
+          const into = roster.buy({ ...ch, coins: { ...ch.coins, gp: has + e.cost } }, it.key, { town: true, units: it.units }); // as if bought, less the price: what he may not carry twice stays in the box
           if (!into.ok) return refuse("bad-request", into.error);
           next = { ...into.ch, coins: { ...into.ch.coins, gp: has } };
           if ((it.qty ?? 1) > 1) it.qty -= 1; else box.items.splice(index, 1);
@@ -581,7 +591,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           if (!e) return refuse("bad-request", "give what?");
           // the shop's own rules move the thing: one of it leaves his pack (and his hand, if it was his readied weapon), and the
           // other takes it as if bought, less the price, so what his class may not use or carry twice he is not handed
-          const out = roster.sell(ch, index, { town: true }), into = roster.buy({ ...to, coins: { ...to.coins, gp: (to.coins?.gp ?? 0) + e.cost } }, it.key, { town: true });
+          const out = roster.sell(ch, index, { town: true }), into = roster.buy({ ...to, coins: { ...to.coins, gp: (to.coins?.gp ?? 0) + e.cost } }, it.key, { town: true, units: it.units });
           if (!out.ok) return refuse("bad-request", out.error);
           if (!into.ok) return refuse("bad-request", `${to.name}: ${into.error}`);
           giver = { ...out.ch, coins: { ...out.ch.coins, gp: ch.coins?.gp ?? 0 } }; taker = { ...into.ch, coins: { ...into.ch.coins, gp: to.coins?.gp ?? 0 } }; what = e.name;
@@ -756,18 +766,21 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           let enc = null;
           for (let i = 0; i < 2 && !enc; i++) if (W.hasEncounter(terrain0, d6())) enc = W.wanderingMonster(terrain0, rollDie);
           const met = enc ? meeting({ ...enc, day }, asCh, terrain0) : null;
-          for (const ch of members) put(ch.id, { ...pay(ch, day), party: band.id, hex: h0, day, dayMoved: 0, daysWalked: 0, restOwed: 0, doing: enc ? "encounter" : ch.doing === "town" ? "town" : "road", encounter: met });
+          for (const ch of members) put(ch.id, { ...pay(ch, day), party: band.id, hex: h0, day, dayMoved: 0, daysWalked: 0, restDays: 0, ...recoverSpells(ch), restOwed: Math.max(0, (ch.restOwed ?? 0) - 1), doing: enc ? "encounter" : ch.doing === "town" ? "town" : "road", encounter: met });
           log(tx, p, camp, `Day ${day}. ${names} rested a day in the ${W.TERRAIN[terrain0].label}${enc ? ` and were found by ${enc.kind} (${enc.type}).` : ". Nothing came."}`, null, { kind: enc ? "meeting" : "travel" });
           return done({ ok: true, day, encounter: enc, rested: true });
         }
 
         const hexAt = (h) => map.hexes[W.key(h.q, h.r)] ?? null;
+        const burden = overloaded(members);
+        if (burden) return refuse("bad-request", burden.name + " is overloaded. Reduce the load before marching.");
         const allowance = W.allowanceOf("foot");
+        const marchSpent = spent0 + chaseCost(members);
+        if (members.some(c => c.restOwed >= 1)) return refuse("bad-request", "rest owed from the chase (half a day a hex): Camp a day first");
         const line = (from, dir) => { const out = []; let at = from; for (let i = 0; i < allowance; i++) { at = W.neighbour(at, dir); out.push(at); } return out; };
         let path = null, lost = false, day = today, heading = null;
         if (spent0 === 0) {
           if (members.some((c) => W.mustRest(c.daysWalked ?? 0))) return refuse("bad-request", "six days on the move: the party must rest a full day first (Camp, or an inn)");
-          if (members.some((c) => (c.restOwed ?? 0) >= 1)) return refuse("bad-request", "rest owed from the chase (half a day a hex): Camp a day first");
         } else if (spent0 >= allowance) return refuse("bad-request", "the day's march is done: make camp");
         const dir = typeof data.dir === "string" && W.DIRS[data.dir] ? data.dir : null;
         const to = data.to && Number.isInteger(data.to.q) && Number.isInteger(data.to.r) ? { q: data.to.q, r: data.to.r } : null;
@@ -775,7 +788,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         else if (dir) { path = line(h0, dir); heading = dir; }
         else if (to) {
           if (!ref && !known.hexes[W.key(to.q, to.r)]) return refuse("bad-request", "nobody knows the way there yet: walk toward it a hex at a time");
-          path = W.reach({ from: h0, spent: spent0, hexAt }).hexes[W.key(to.q, to.r)]?.path ?? null;
+          path = W.reach({ from: h0, spent: marchSpent, hexAt }).hexes[W.key(to.q, to.r)]?.path ?? null;
           if (!path) { path = []; let at = h0; while (W.distance(at, to) > 0 && path.length < allowance) { at = W.neighbour(at, W.toward(at, to)); path.push(at); } }
         }
         if (!path?.length) return refuse("bad-request", "which way?");
@@ -785,7 +798,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           lost = !startHex?.track && W.isLost(terrain0, d6());
           if (lost) { heading = W.lostDirection(d6()); path = line(h0, heading); }
         }
-        const walk = W.walkPath({ from: h0, path, spent: spent0, hexAt });
+        const walk = W.walkPath({ from: h0, path, spent: marchSpent, hexAt });
         if (!walk.path.length) return refuse("bad-request", walk.reason === "unmapped" ? "the referee hasn't mapped that far" : walk.reason === "water" ? "the sea: no crossing on foot" : walk.reason === "spent" ? "not enough of the day left for that hex: make camp" : "no way there from here");
         for (const step of walk.path) learnRing(known, map, step);
         const end = walk.end, endHex = hexAt(end), endPlace = endHex?.place ?? null, village = !!endPlace && placeInfo(endPlace)?.kind === "village";
@@ -797,7 +810,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const wrote = log(tx, p, camp, `Day ${day}. ${names} ${astray ? "lost their way and " : ""}walked ${trek0 ? "on" : heading ?? "on"} (${legs.join(", ")})${endPlace ? ` and reached ${endPlace}` : ""}.`, null,
           { kind: "travel", ...(trek0 ? { id: trek0.id, at: trek0.at } : {}), ...(endPlace ? { arrive: endPlace, owners: ownersOf(members) } : {}) });
         const trek = { id: wrote.id, at: wrote.at, day, party: band.id, legs, lost: astray };
-        for (const ch of members) put(ch.id, { ...pay(ch, day), party: band.id, hex: { q: end.q, r: end.r }, where, doing: village ? "town" : "road", day, dayMoved: spent, encounter: null, trek });
+        for (const ch of members) put(ch.id, { ...pay(ch, day), party: band.id, hex: { q: end.q, r: end.r }, where, doing: village ? "town" : "road", day, dayMoved: spent, restDays: 0, restOwed: 0, encounter: null, trek });
         save();
         return done({ ok: true, day, lost, path: walk.path, end, reason: walk.reason, place: endPlace, spent, allowance, left: Math.max(0, allowance - spent), party: band.id });
       }

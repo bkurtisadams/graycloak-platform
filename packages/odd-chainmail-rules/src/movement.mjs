@@ -32,7 +32,7 @@ export const footCells = (x, y, n) => { const out = []; for (let j = 0; j < n; j
 
 /** A character's carried weight before treasure: armour, weapon, missile weapon, sundries. */
 export function baseLoad(f) {
-  return (ARMOR.find((a) => a.id === f.armor)?.wt ?? 0) + (EQUIPMENT_BY_KEY[f.weaponId]?.system?.weight ?? 50) + (f.missile ? 50 : 0) + MISC_LOAD;
+  return (ARMOR.find((a) => a.id === f.armor)?.wt ?? 0) + (f.weaponId === null ? 0 : EQUIPMENT_BY_KEY[f.weaponId]?.system?.weight ?? 50) + (f.missile ? 50 : 0) + MISC_LOAD;
 }
 /** Move in inches: monsters by Book II, characters by encumbrance including what they carry. */
 export function moveInches(f) {

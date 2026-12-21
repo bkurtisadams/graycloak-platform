@@ -31,7 +31,7 @@ import { EQUIPMENT, EQUIPMENT_BY_KEY } from "./equipment.mjs";
 import { CLERIC_WEAPONS, weaponItem } from "./orders.mjs";
 import { characterLanguages } from "./reactions.mjs";
 import { slotsFor } from "./spell-progression.mjs";
-import { ammoItem } from "./missiles.mjs";
+import { ammoItem, AMMO_TYPE } from "./missiles.mjs";
 import { ARMOR, baseLoad, moveInches } from "./movement.mjs";
 import { inventoryWeight } from "./inventory.mjs";
 import { encumbranceFor } from "./encumbrance.mjs";
@@ -184,18 +184,22 @@ export function buy(ch, key, opts = {}) {
   const e = EQUIPMENT_BY_KEY[key];
   const next = copy(ch);
   next.coins.gp -= e.cost;
-  const have = next.items.find((i) => i.key === key && !isArmour(e) && !isMelee(e) && !isLauncher(e));
-  if (have) have.qty += 1; else next.items.push({ key, qty: 1 });
+  const have = next.items.find((i) => i.key === key && i.units == null && opts.units == null && !isArmour(e) && !isMelee(e) && !isLauncher(e));
+  if (have) have.qty += 1; else next.items.push({ key, qty: 1, ...(opts.units == null ? {} : { units: opts.units }) });
   return { ok: true, ch: next };
 }
 
-/** Take back one of the draft's purchases at the price paid (before he is finished). */
+export function salePrice(it) {
+  const e = EQUIPMENT_BY_KEY[it.key];
+  const fraction = it.units == null ? 1 : it.units / e.system.qty;
+  return Math.floor(e.cost * fraction / 2);
+}
 /** Sell one of an item: a draft returns it at cost; in town a finished character gets half (ruling, Kurt Oct 2026). */
 export function sell(ch, index, { town = false } = {}) {
   if (ch.status !== "draft" && !town) return fail("selling comes with towns");
   const it = ch.items[index]; if (!it) return fail("no such item");
   const next = copy(ch), e = EQUIPMENT_BY_KEY[it.key];
-  next.coins.gp += ch.status === "draft" ? e.cost : Math.floor(e.cost / 2);
+  next.coins.gp += ch.status === "draft" ? e.cost : salePrice(it);
   if (it.qty > 1) next.items[index].qty -= 1; else next.items.splice(index, 1);
   for (const k of ["weapon", "missile"]) if (next.ready[k] && !next.items.some((i) => i.key === next.ready[k])) next.ready[k] = null;
   return { ok: true, ch: next };
@@ -227,6 +231,7 @@ export function finish(ch, roll) {
 
 /** Spells he has remembered: first-level ones only so far, no more than his slots. */
 export function remember(ch, ids = []) {
+  if (ch.spellsSpent) return fail("Rest before preparing spells again.");
   const list = FIRST_LEVEL_SPELLS[classKey(ch.cls)] ?? [];
   const slots = slotsFor(ch.cls, ch.level ?? 1)[0] ?? 0;
   if (!Array.isArray(ids)) return fail("a list of spells, please");
@@ -255,14 +260,17 @@ export function armourOf(ch) {
 export function toFigure(ch, { id, side = "A", name } = {}) {
   const armour = armourOf(ch), weapon = ch.ready?.weapon ?? null, missile = ch.ready?.missile ?? null;
   const items = [];
-  let arrows = 0, bolts = 0;
+  let arrows = 0, bolts = 0, held = weapon, slung = missile;
   for (const it of ch.items) {
     const e = EQUIPMENT_BY_KEY[it.key]; if (!e) continue;
-    if (isArmour(e) || it.key === missile) continue;
-    if (isMelee(e)) { for (let n = it.key === weapon ? 1 : 0; n < it.qty; n++) items.push(weaponItem(it.key)); continue; }
-    if (isLauncher(e)) { items.push({ kind: "gear", name: e.name, unidName: e.name, identified: true, weight: e.system.weight ?? 0 }); continue; }
-    if (e.system?.ammoType === "arrow") { arrows += e.system.qty * it.qty; continue; }
-    if (e.system?.ammoType === "bolt") { bolts += e.system.qty * it.qty; continue; }
+    if (isArmour(e)) continue;
+    const equipped = it.key === held || it.key === slung;
+    if (it.key === held) held = null;
+    if (it.key === slung) slung = null;
+    if (isMelee(e)) { for (let n = equipped ? 1 : 0; n < it.qty; n++) items.push(weaponItem(it.key)); continue; }
+    if (isLauncher(e)) { for (let n = equipped ? 1 : 0; n < it.qty; n++) items.push({ kind: "gear", name: e.name, unidName: e.name, identified: true, weight: e.system.weight ?? 0 }); continue; }
+    if (e.system?.ammoType === "arrow") { arrows += (it.units ?? e.system.qty) * it.qty; continue; }
+    if (e.system?.ammoType === "bolt") { bolts += (it.units ?? e.system.qty) * it.qty; continue; }
     items.push({ kind: "gear", name: it.qty > 1 ? `${e.name} \u00d7${it.qty}` : e.name, unidName: e.name, identified: true, weight: (e.system?.weight ?? 0) * it.qty });
   }
   if (arrows) items.push(ammoItem("arrow", arrows));
@@ -271,11 +279,30 @@ export function toFigure(ch, { id, side = "A", name } = {}) {
   const a = ch.abilities;
   return {
     id, side, kind: "pc", name: name ?? ch.name, charId: ch.id ?? null, cls: ch.cls, level: ch.level ?? 1, race: ch.race, alignment: ch.alignment,
-    armor: armour.id, ac: armour.ac, weaponId: weapon ?? "dagger", missile: missile ?? "", spare,
+    armor: armour.id, ac: armour.ac, weaponId: weapon, missile: missile ?? "", spare,
     str: a.str, int: a.int, wis: a.wis, con: a.con, dex: a.dex, cha: a.cha, purse: 0,
     inv: { coins: { cp: ch.coins?.cp ?? 0, sp: ch.coins?.sp ?? 0, gp: ch.coins?.gp ?? 0 }, items }, invSet: true,
     hp: ch.hp, maxHp: ch.maxHp, hpSet: ch.hp != null, remembered: [...(ch.remembered ?? [])], stance: "attack", target: null, action: "melee"
   };
+}
+
+// Keep full packs in the original format. A partially used pack is a separate row
+// with units per pack, so buying, handing over or storing it cannot refill it.
+export function settleAmmo(ch, f) {
+  if (!f.invSet || !Array.isArray(f.inv?.items)) return ch.items;
+  const left = { arrow: 0, bolt: 0 };
+  for (const i of f.inv.items) if (i.kind === "ammo" && Object.hasOwn(left, i.ammoType)) left[i.ammoType] += i.qty;
+  const rows = [];
+  for (const it of ch.items) {
+    const e = EQUIPMENT_BY_KEY[it.key], type = e?.system?.ammoType;
+    if (e?.category !== "ammo" || !Object.hasOwn(left, type)) { rows.push(it); continue; }
+    const size = it.units ?? e.system.qty, count = Math.min(left[type], size * it.qty);
+    const full = Math.floor(count / size);
+    if (full) rows.push({ ...it, qty: full });
+    if (count % size) rows.push({ ...it, qty: 1, units: count % size });
+    left[type] -= count;
+  }
+  return rows;
 }
 
 /** Everything the sheet shows that is worked out from the record. */
@@ -292,7 +319,7 @@ export function sheetFor(ch) {
     saves: savesFor(cls, level, ch.race), fc: fightingCapabilityFor(cls, level).label,
     armour: fig.armor === "none" ? null : ARMOR.find((x) => x.id === fig.armor), ac: fig.ac,
     weapon: ch.ready?.weapon ? EQUIPMENT_BY_KEY[ch.ready.weapon]?.name : null, missile: ch.ready?.missile ? EQUIPMENT_BY_KEY[ch.ready.missile]?.name : null,
-    arrows: fig.inv.items.filter((i) => i.kind === "ammo").reduce((n, i) => n + i.qty, 0),
+    arrows: fig.inv.items.filter((i) => i.kind === "ammo" && (!fig.missile || i.ammoType === AMMO_TYPE[fig.missile])).reduce((n, i) => n + i.qty, 0),
     load, move: moveInches(fig), enc, slots, spells, remembered: spells.filter(([k]) => (ch.remembered ?? []).includes(k)).map(([, n]) => n),
     languages: ch.languages ?? characterLanguages({ alignment: ch.alignment, int: a.int, race: ch.race }).known,
     hirelingsMax: hirelingsFor(a.cha).max
