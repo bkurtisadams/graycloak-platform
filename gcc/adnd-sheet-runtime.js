@@ -784,7 +784,7 @@ function weaponList() {
 function weaponDef(w, c = CUR) {
   const E = window.ADNDEquipment || {};
   if (!w || !w.name || !E.findWeapon) return null;
-  const def = E.findWeapon(w.name), x = window.ADNDItemRules.owned(c, w)?.itemRules?.combat;
+  const def = window.ADNDItemRules.weapon(c,w), x = window.ADNDItemRules.owned(c, w)?.itemRules?.combat;
   return x?.speed != null ? { ...def, speedFactor: x.speed } : def;
 }
 function twoH(D, str) {
@@ -810,7 +810,7 @@ function curWeapon(i) {
     const r = monkRow();
     return { name: "Open hand", twoHand: false, ranged: false, dmg: r.dmg, dmgL: r.dmg, range: null, ammo: null, rof: 1, verb: "strikes", magic: 0 };
   }
-  const st = D.stoneDamage && slingStones(CUR.items), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
+  const st = D.stoneDamage && slingStones((CUR.items||[]).filter(r=>!awayOf(CUR,r))), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
   return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", ...weaponBonuses(CUR, w), thrown: window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null) || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
 }
 function ammoRe(type) {
@@ -879,6 +879,7 @@ function specDoubleOK(n) {
   return window.ADNDChargen && ADNDChargen.canDoubleSpecialise ? ADNDChargen.canDoubleSpecialise(D) : false;
 }
 function specOf(c, w) {
+  w=window.ADNDItemRules.weapon(c,w)||w;
   if (!c || !w || !w.name || !c.specWeapon || !specLvl(c) || wKey(c.specWeapon) !== wKey(w.name)) return 0;
   return c.specDouble && specDoubleOK(w.name) ? 2 : 1;
 }
@@ -904,6 +905,7 @@ function specRateText(c) {
   return L >= 13 ? "5 attacks every 2 rounds" : L >= 7 ? "2 attacks a round" : "3 attacks every 2 rounds";
 }
 function nonProf(c, w) {
+  w=window.ADNDItemRules.weapon(c,w)||w;
   if (!c || !w || !w.name || !Array.isArray(c.proficiencies) || !c.proficiencies.length && !c.proficienciesSet && !c.specWeapon || !window.ADNDChargen || /^fists?$/i.test(w.name)) return 0;
   const k = (x) => String(x || "").toLowerCase().trim();
   if (ADNDChargen.innateWeapon(c, w.name) || specOf(c, w) || c.proficiencies.some((p) => k(p) === k(w.name) || wKey(p) === wKey(w.name))) return 0;
@@ -1153,14 +1155,14 @@ function hWieldIdx(m) {
 }
 function hWeapon(m, i) {
   const w = hWeapons(m)[i == null ? hWieldIdx(m) : i], D = weaponDef(w, m.ch) || {}, row = window.ADNDItemRules.owned(m.ch, w), x = row?.itemRules?.combat || {};
-  const st = D.stoneDamage && slingStones(m.ch.items), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
+  const st = D.stoneDamage && slingStones((m.ch.items||[]).filter(r=>!awayOf(m.ch,r))), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
   return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), ...weaponBonuses(m.ch, w), thrown: window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null) || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
 }
 var AMMO_RE = { arrow: ammoRe("arrow"), bolt: ammoRe("bolt"), heavy_bolt: ammoRe("heavy_bolt"), light_bolt: ammoRe("light_bolt"), sling_bullet: ammoRe("sling_bullet") };
 function aAmmo(a) {
   if (a.kind !== "henchman") return +a.ammo || 0;
   const st = aStat(a), re = st.ranged && AMMO_RE[st.ranged.ammo];
-  return re ? (a.ch.items || []).filter((i) => re.test(i.name || "")).reduce((s, i) => s + +(i.qty || 0), 0) : st.ranged ? 99 : 0;
+  return re ? (a.ch.items || []).filter((i) => !awayOf(a.ch,i)&&re.test(i.name || "")).reduce((s, i) => s + +(i.qty || 0), 0) : st.ranged ? 99 : 0;
 }
 function porterCap() {
   return party().filter((m) => m.kind === "porter" && aHp(m) > 0).reduce((n, m) => n + Math.max(0, porterCarry(m) - holdW(String(m.id))), 0);
@@ -1741,7 +1743,7 @@ function lbText(coins, zero) {
   return String(w);
 }
 function gDef(r) {
-  return r && r.name && !r.treasure ? ADNDEquipment.findByName(r.name) : null;
+  return r && r.name && !r.treasure ? window.ADNDItemRules.baseWeapon(r)||ADNDEquipment.findByName(r.name) : null;
 }
 function cDef(r) {
   const d2 = gDef(r) || {};
@@ -4411,9 +4413,9 @@ function sheetBody(c, H = null) {
   const wi = m ? hWieldIdx(m) : wieldIdx(), wl = m ? hWeapons(m) : weaponList(), td = 'style="border-top:1px solid var(--brd3)"';
   const plus = (d2, n) => d2.replace(/^1d/, "d") + (n ? sgn0(n).replace("\u2212", "\u2212") : "");
   const wrows = wl.map((w, i) => {
-    const W = m ? hWeapon(m, i) : curWeapon(i), D = weaponDef(w) || {}, np = nonProf(c, w), sx = specOf(c, w), racial = ADNDChargen.ancestryHit(c, w);
+    const W = m ? hWeapon(m, i) : curWeapon(i), D = weaponDef(w,c) || {}, np = nonProf(c, w), sx = specOf(c, w), racial = ADNDChargen.ancestryHit(c, w);
     const mod = (W.ranged ? dxm : sp.hitAdjustment) + (W.magic || 0) + np + racial + SPEC_HIT[sx], dm = (W.ranged && !W.hurledOnly ? 0 : sp.damageAdjustment) + (W.magic || 0) + SPEC_DMG[sx];
-    const ammo = m ? (c.items || []).filter((r) => AMMO_RE[W.ammo]?.test(r.name || "")).reduce((n, r) => n + (+r.qty || 0), 0) : W.ammo ? ammoCount(W.ammo) : 0;
+    const ammo = m ? (c.items || []).filter((r) => !awayOf(c,r)&&AMMO_RE[W.ammo]?.test(r.name || "")).reduce((n, r) => n + (+r.qty || 0), 0) : W.ammo ? ammoCount(W.ammo) : 0;
     const name = m && i !== wi && !henchLocked() ? '<button type="button" class="btn" style="padding:2px 7px" data-h-wield="' + i + '" title="Wield">' + ESC(w.name) + "</button>" : ESC(w.name);
     const rng = W.ranged ? rangeInc(W.range) + " ft, " + specRofText(c, D) : "melee" + (W.thrown && W.thrown.inc ? ", or thrown " + W.thrown.inc + " ft" : "");
     return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">' + (i === wi ? '<span style="color:var(--gold)">\u25CF</span> ' : "") + name + (racial ? '<small style="color:var(--gold)"> +' + racial + " ancestry</small>" : "") + (W.ranged && W.ammo ? " <span " + CW_SM + ">\xB7 " + ammo + " " + (AMMO_WORD[W.ammo] || "shots") + "</span>" : "") + (sx ? ' <span style="color:var(--gold);font-size:12px">' + (sx > 1 ? "doubly " : "") + "specialised</span>" : "") + (np ? ' <span style="color:#e59a7c;font-size:12px">not proficient ' + sgn0(np) + "</span>" : "") + "</td><td " + td + "><b>" + (th - mod) + "</b></td><td " + td + ">" + plus(W.dmg, dm) + " / " + plus(W.dmgL, dm) + "</td><td " + td + ">" + (D.speedFactor != null && !W.ranged ? D.speedFactor : "\u2014") + "</td><td " + td + ">" + (W.twoHand ? 2 : 1) + '</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">' + rng + "</td></tr>";
@@ -4606,7 +4608,7 @@ function gHit(r) {
 function gRow(c, r, ind) {
   if (!gHit(r)) return "";
   const st = gState(c, r), on = GEAR.tick.has(r._id), fixed = r._nocarry, drag = !CB && !fixed && !isWorn(c, r) && (!awayOf(c, r) || !!holdOf(c, r));
-  const weapon = !r.unid && r.name && window.ADNDEquipment?.findWeapon(r.name);
+  const weapon = !r.unid && r.name && window.ADNDItemRules.weapon(c,r);
   const np = weapon && nonProf(c, weapon), bonus = weapon && ADNDChargen.ancestryHit(c, weapon);
   const training = weapon ? (specOf(c, weapon) ? "Specialized" : ADNDChargen.innateWeapon(c, weapon.name) ? "Elf \xB7 free" : np ? "Untrained " + np : c.proficiencies?.length || c.proficienciesSet ? "Proficient" : "Training unrecorded") + (bonus ? " \xB7 +" + bonus + " to hit" : "") : "";
   const note = [r.unid ? "not yet identified" : "", st[2], training].filter(Boolean).join(" \xB7 "), nm = gShown(r);
@@ -4735,7 +4737,7 @@ function henchKit(H){
     (legacy.length?'<small>Recorded on Sheet only · '+legacy.map(ESC).join(', ')+'</small>':'');
 }
 function kitState(c,r){
-  if(r.away)return ['n','Not carried',''];
+  if(awayOf(c,r))return ['n','Not carried',awayOf(c,r).name];
   if(!r.in&&isWeaponRow(r)&&ActorInventory.weaponIndex(c,r)===Math.max(0,+c.wieldIdx||0))return ['e','Equipped','main hand'];
   if(!r.in&&(r.worn||isWorn(c,r)))return ['e','Equipped','worn'];
   return ['c','Carried',r.in?'packed':''];
@@ -4760,11 +4762,19 @@ function commitKit(H,d){
   const before=H.kit,held=before.weapons[before.wieldIdx||0];
   // Keep combat-only legacy entries, including their original damage.
   d.weapons=d.weapons.filter(w=>!w.itemId||!rowById(before,w.itemId)||isWeaponRow(rowById(d,w.itemId)||{}));
+  // Remove stored weapons from combat while retaining their legacy dice for retrieval.
+  d.weapons=d.weapons.filter(w=>{
+    const row=w.itemId&&rowById(d,w.itemId);
+    if(!row||!awayOf(d,row))return true;
+    row.storedWeapon=w;return false;
+  });
   for(const r of d.items.filter(isWeaponRow)){
+    if(awayOf(d,r))continue;
+    if(r.storedWeapon){d.weapons.push({...r.storedWeapon,itemId:r._id});delete r.storedWeapon;}
     let w=d.weapons.find(x=>x.itemId===r._id);
     if(!w){w={itemId:r._id};d.weapons.push(w);}
-    const def=ADNDEquipment.findWeapon(r.name),stats=r.itemRules?.combat;
-    if(w.name!==r.name&&def){
+    const def=window.ADNDItemRules.weapon(d,r),stats=r.itemRules?.combat;
+    if(def&&(w.name!==r.name||rowById(before,r._id)?.itemRules?.baseWeapon!==r.itemRules?.baseWeapon)){
       if(def.damage)w.dmg=def.damage[0]+'d'+def.damage[1]+(def.damage[2]? (def.damage[2]>0?'+':'')+def.damage[2]:'');
       if(def.speedFactor!=null)w.speed=String(def.speedFactor);
     }
@@ -4827,7 +4837,7 @@ function bindHenchKit(H){
   zone(win.querySelector('[data-personal-top]'),null);
   win.querySelectorAll('[data-h-item]').forEach(el=>{
     const r=c.items[+el.dataset.hItem];
-    if(!r||r.away||r._nocarry||henchLocked())return;
+    if(!r||awayOf(c,r)||r._nocarry||henchLocked())return;
     if(isCont(r)){zone(el,r);return;}
     if(kitState(c,r)[0]==='e')return;
     el.draggable=true;
@@ -4839,11 +4849,31 @@ function bindHenchKit(H){
     const d=JSON.parse(JSON.stringify(c));d._fold??={};d._fold[r._id]=!d._fold[r._id];commitKit(H,d);
   });
   bind('edit',()=>itemWin({_id:newGid(),_new:true,name:'New item',qty:1,weight:0,notes:''},null,H));
+  function kitLocation(){
+    const loc=ADNDWhere.get(CUR._id);
+    return host.storageScene?.()||(loc?.kind==='scene'?loc.scene:'travel');
+  }
+  function storage(r){
+    if(awayOf(c,r)&&!r.away)return null;
+    const place=kitLocation(),inn=SCENES[place]?.settlement;
+    const back=!!r.away;
+    const reason=back?(r.away.sc===place||gm?'':'Return to '+r.away.name+'.'):
+      kitState(c,r)[0]==='e'||r.st?.lit?'Unequip it first.':r._nocarry||r.treasure?'Keep this with you.':
+      !inn&&!gm?'Return to an inn first.':'';
+    return {label:back?'Carried · take back from '+ESC(r.away.name):'Not carried · '+(inn?'leave at the inn':'keep elsewhere'),
+      off:reason,go:()=>{
+        if(reason||henchLocked()||place!==kitLocation())return toast('Reopen Gear at your current location.');
+        const d=JSON.parse(JSON.stringify(c)),x=rowById(d,r._id);
+        if(back)delete x.away;
+        else{delete x.in;delete x.gearTop;x.away=inn?{sc:place,name:(place==='hommlet'?'Inn of the Welcome Wench, ':'The inn, ')+SCENES[place].name}:{sc:'',name:'Kept elsewhere'};}
+        commitKit(H,d);
+      }};
+  }
   bind('menu',(b,r)=>{
     if(henchLocked())return toast('Finish combat or travel first.');
     const options=[{label:'Edit',go:()=>itemWin(r,null,H)}];
     const change=fn=>{const d=JSON.parse(JSON.stringify(c));fn(rowById(d,r._id));commitKit(H,d);};
-    if(!r.away&&!r._nocarry&&kitState(c,r)[0]!=='e'){
+    if(!awayOf(c,r)&&!r._nocarry&&kitState(c,r)[0]!=='e'){
       if(r.in)options.push({label:'Remove from container',go:()=>change(x=>delete x.in)});
       options.push({label:r.gearTop?'Unpin from top':'Move to top',go:()=>change(x=>{
         delete x.in;if(x.gearTop)delete x.gearTop;else x.gearTop=Date.now();
@@ -4852,14 +4882,20 @@ function bindHenchKit(H){
         options.push({label:'Move to '+ESC(gShown(t)),off:room(r,t),go:()=>change(x=>{delete x.gearTop;x.in=t._id;})});
       }
     }
+    const store=storage(r);if(store)options.push(store);
     if(gm&&!r.treasure&&!r._nocarry)options.push({label:'Duplicate '+GM_TAG,go:()=>kitCopy(H,r)},
       {label:'Delete '+GM_TAG,danger:true,go:async()=>{if(await GCCDialog.confirm('Delete '+ESC(gShown(r))+'?','Remove this item?',{okText:'Delete'}))kitRemove(H,r);}});
     invMenu(b,[...options,{label:'Cancel',go:()=>{}}]);
   });
   bind('state',(b,r,i)=>{
-    if(henchLocked()||r.in||r.away)return toast('Unpack the item and finish combat or travel first.');
+    if(henchLocked())return toast('Finish combat or travel first.');
+    if(r.in||r.away){
+      const action=storage(r);
+      if(!action)return toast('Retrieve the container first.');
+      return invMenu(b,[action,{label:'Cancel',go:()=>{}}]);
+    }
     const d=JSON.parse(JSON.stringify(c)),x=d.items[i],equip=kitState(c,r)[0]!=='e';
-    const both=ADNDEquipment.isTwoHanded(ADNDEquipment.findWeapon(d.weapons[d.wieldIdx||0]?.name||''),d.str);
+    const both=ADNDEquipment.isTwoHanded(window.ADNDItemRules.weapon(d,d.weapons[d.wieldIdx||0]),d.str);
     const wear=ADNDEquipment.wearAction(d,x,equip,{gm,classes:clsList(d),away:y=>awayOf(d,y),locked:henchLocked,
       hand:()=>({k:both?'both':'free'}),commit:()=>commitKit(H,d)});
     const options=[];
@@ -4869,12 +4905,13 @@ function bindHenchKit(H){
       x.worn=equip;commitKit(H,d);
     }});
     else if(isWeaponRow(x)&&equip)options.push({label:'Equipped · wield it',go:()=>{
-      if(ADNDEquipment.isTwoHanded(ADNDEquipment.findWeapon(x.name),d.str)&&d.items.some(y=>y.notes==='shield'&&y.worn))return toast('Remove the shield first.');
+      if(ADNDEquipment.isTwoHanded(window.ADNDItemRules.weapon(d,x),d.str)&&d.items.some(y=>y.notes==='shield'&&y.worn))return toast('Remove the shield first.');
       let j=ActorInventory.weaponIndex(d,x);
       if(j<0){j=d.weapons.length;d.weapons.push({itemId:x._id});}
       d.wieldIdx=j;commitKit(H,d);
     }});
-    else return toast(equip?'This item is carried.':'Choose another weapon to change hands.');
+    else options.push({label:equip?'● Carried':'● Equipped',go:()=>{}});
+    options.push(storage(r));
     invMenu(b,[...options,{label:'Cancel',go:()=>{}}]);
   });
 }
@@ -5229,6 +5266,7 @@ function gearInfo(c, r) {
   if (!hidden) {
     const dice = (a) => a.slice(0, 2).join("d") + (a[2] ? (a[2] > 0 ? "+" : "") + a[2] : "");
     const x = r.itemRules?.combat || {}, small = x.damage || def.damage && dice(def.damage), large = x.large || x.damage || def.damageL && dice(def.damageL);
+    if(window.ADNDItemRules.baseWeapon(r))row('OSRIC base weapon',def.name);
     if (small || large) row("Damage", (small || "1d6") + (large ? " / " + large + " vs large" : ""));
     if ((x.speed ?? def.speedFactor) != null) row("Speed factor", x.speed ?? def.speedFactor);
     if ((x.ac ?? def.ac) != null) row("Base AC", x.ac ?? def.ac);
@@ -5517,7 +5555,7 @@ function itemWin(r,library=null,H=null){
         return toast(e.message);
       }
       const type = r.itemRules.type;
-      if (type === "weapon" && r.notes !== "ranged") r.notes = "weapon";
+      if(type==='weapon')r.notes=window.ADNDItemRules.baseWeapon(r)?.category||(r.notes==='ranged'?'ranged':'weapon');
       else if (type === "armor") r.notes = "armor";
       else if (type === "shield") r.notes = "shield";
       else if (["weapon", "ranged", "armor", "shield"].includes(r.notes)) r.notes = "supply";
@@ -5781,7 +5819,7 @@ function deriveGear(c) {
   const W = [];
   (c.items || []).forEach((r) => {
     if (!(r.notes === "weapon" || r.notes === "ranged") || r.treasure || typeof awayOf === "function" && awayOf(c, r)) return;
-    const d2 = ADNDEquipment.findWeapon ? ADNDEquipment.findWeapon(r.name) : null;
+    const d2 = window.ADNDItemRules?.baseWeapon?.(r)||ADNDEquipment.findWeapon?.(r.name);
     for (let i = 0; i < (+r.qty || 1); i++) {
       const w = { name: r.name, itemId: r._id || "" };
       if (d2 && d2.speedFactor != null) w.speed = String(d2.speedFactor);

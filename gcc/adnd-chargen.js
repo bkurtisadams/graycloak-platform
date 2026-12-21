@@ -1024,7 +1024,7 @@ function ancestryHit(c,w,f){
   if(!traits)return 0;
   if(traits.monsterBonus&&f)return traits.monsterBonus[foeSpecies(f)]||0;
   if(!traits.weaponBonus||!w?.name)return 0;
-  const id=window.ADNDEquipment?.findWeapon(w.name)?.id;
+  const id=(window.ADNDItemRules?.weapon?.(c,w)||window.ADNDEquipment?.findWeapon(w.name))?.id;
   return traits.weaponBonus[id]||0;
 }
 function giantPenalty(c,f){

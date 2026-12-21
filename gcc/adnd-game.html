@@ -541,7 +541,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=193000"></script>
 <script src="gcc-sync.js?v=196400"></script>
-<script src="adnd-chargen.js?v=195501"></script>
+<script src="adnd-chargen.js?v=1100102"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
 <script src="adnd-equipment.js?v=199913"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=1100101" data-host="scene"></script>
+<script src="adnd-session.js?v=1100102" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=199917"></script>
-<script src="adnd-documents.js?v=199915"></script>
+<script src="adnd-documents.js?v=1100102"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -2818,7 +2818,7 @@ function magicOf(name){const m=String(name||'').match(/\+(\d)/);if(m)return +m[1
 function weaponList(){const w=(CUR.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
 function weaponDef(w,c=CUR){
   const E=window.ADNDEquipment||{};if(!w||!w.name||!E.findWeapon)return null;
-  const def=E.findWeapon(w.name),x=window.ADNDItemRules.owned(c,w)?.itemRules?.combat;
+  const def=window.ADNDItemRules.weapon(c,w),x=window.ADNDItemRules.owned(c,w)?.itemRules?.combat;
   return x?.speed!=null?{...def,speedFactor:x.speed}:def;           // its name, an old AMMOG name or the OSRIC table name; "+1" ignored
 }
 // "2, or 1 (STR n+)" (Table 1.4.2.3B): both hands unless Strength is n or more
@@ -2835,7 +2835,7 @@ function dmgExpr(arr){return arr?arr[0]+'d'+arr[1]+(arr[2]?'+'+arr[2]:''):null;}
 function wieldIdx(){const n=weaponList().length;return Math.max(0,Math.min(n-1,+CUR.wieldIdx||0));}
 function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w,CUR)||{},row=window.ADNDItemRules.owned(CUR,w),x=row?.itemRules?.combat||{};
   if(w.name==='Fists'&&CUR&&isMonk()){const r=monkRow();return {name:'Open hand',twoHand:false,ranged:false,dmg:r.dmg,dmgL:r.dmg,range:null,ammo:null,rof:1,verb:'strikes',magic:0};}
-  const st=D.stoneDamage&&slingStones(CUR.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
+  const st=D.stoneDamage&&slingStones((CUR.items||[]).filter(r=>!awayOf(CUR,r))),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
   return {itemId:row?._id||'',name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',...weaponBonuses(CUR,w),thrown:window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null)||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
 function ammoRe(type){return {arrow:/arrow/i,bolt:/bolt/i,heavy_bolt:/^(?!.*light).*bolt/i,light_bolt:/^(?!.*heavy).*bolt/i,sling_bullet:/bullet|stone/i}[type]||null;}
@@ -3022,7 +3022,9 @@ const SPEC_HIT=[0,1,3],SPEC_DMG=[0,2,3],WKEYS=new Map();
 function wKey(n){const s=String(n||'');if(WKEYS.has(s))return WKEYS.get(s);const E=window.ADNDEquipment,D=E&&E.findWeapon?E.findWeapon(s):null,v=String(D?D.name:s).toLowerCase().trim();WKEYS.set(s,v);return v;}
 function specLvl(c){const cl=clsList(c),lv=lvList(c&&c.level,c),i=cl.findIndex(k=>/fighter|paladin|ranger/.test(k));return i<0?0:lv[i];}
 function specDoubleOK(n){const E=window.ADNDEquipment,D=E&&E.findWeapon?E.findWeapon(n):null;return window.ADNDChargen&&ADNDChargen.canDoubleSpecialise?ADNDChargen.canDoubleSpecialise(D):false;}
-function specOf(c,w){if(!c||!w||!w.name||!c.specWeapon||!specLvl(c)||wKey(c.specWeapon)!==wKey(w.name))return 0;return c.specDouble&&specDoubleOK(w.name)?2:1;}
+function specOf(c,w){
+  w=window.ADNDItemRules.weapon(c,w)||w;
+  if(!c||!w||!w.name||!c.specWeapon||!specLvl(c)||wKey(c.specWeapon)!==wKey(w.name))return 0;return c.specDouble&&specDoubleOK(w.name)?2:1;}
 // Table 1.3.13a, missiles: shots a round with the specialised bow or crossbow ("in odd numbered rounds only" by the fight's round)
 function specRof(c,D){const base=(D&&D.rof)||1;if(!D||!D.ranged||!specOf(c,D))return base;
   const L=specLvl(c),odd=!CB||CB.round%2===1,a=D.ammoType;
@@ -3037,6 +3039,7 @@ function specRofText(c,D){const base=(D&&D.rof)||1,plain=r=>r<1?'1 every 2 round
 // melee attacks with the specialised weapon, as a sentence for the sheet
 function specRateText(c){const L=specLvl(c);return L>=13?'5 attacks every 2 rounds':L>=7?'2 attacks a round':'3 attacks every 2 rounds';}
 function nonProf(c,w){
+  w=window.ADNDItemRules.weapon(c,w)||w;
   if(!c||!w||!w.name||!Array.isArray(c.proficiencies)||(!c.proficiencies.length&&!c.proficienciesSet&&!c.specWeapon)||!window.ADNDChargen||/^fists?$/i.test(w.name))return 0;
   const k=x=>String(x||'').toLowerCase().trim();
   if(ADNDChargen.innateWeapon(c,w.name)||specOf(c,w)||c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
@@ -4950,15 +4953,15 @@ function aStat(m){
 function hWeapons(m){const w=(m.ch.weapons||[]).filter(x=>x&&x.name);return w.length?w:[{name:'Fists',dmg:'1d2'}];}
 function hWieldIdx(m){return Math.max(0,Math.min(hWeapons(m).length-1,+m.ch.wieldIdx||0));}
 function hWeapon(m,i){const w=hWeapons(m)[i==null?hWieldIdx(m):i],D=weaponDef(w,m.ch)||{},row=window.ADNDItemRules.owned(m.ch,w),x=row?.itemRules?.combat||{};
-  const st=D.stoneDamage&&slingStones(m.ch.items),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
+  const st=D.stoneDamage&&slingStones((m.ch.items||[]).filter(r=>!awayOf(m.ch,r))),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
   return {itemId:row?._id||"",name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),...weaponBonuses(m.ch,w),thrown:window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null)||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
 // a heavy crossbow (½ a shot a round) shoots every other round
 function canFire(a){const st=aStat(a);return !(st.ranged&&st.ranged.rof<1&&CB&&CB.reload&&(CB.reload[fk(a)]||0)>CB.round);}
 const AMMO_RE={arrow:ammoRe('arrow'),bolt:ammoRe('bolt'),heavy_bolt:ammoRe('heavy_bolt'),light_bolt:ammoRe('light_bolt'),sling_bullet:ammoRe('sling_bullet')};
 function aAmmo(a){if(a.kind!=='henchman')return +a.ammo||0;const st=aStat(a),re=st.ranged&&AMMO_RE[st.ranged.ammo];
-  return re?(a.ch.items||[]).filter(i=>re.test(i.name||'')).reduce((s,i)=>s+(+(i.qty||0)),0):(st.ranged?99:0);}
+  return re?(a.ch.items||[]).filter(i=>!awayOf(a.ch,i)&&re.test(i.name||'')).reduce((s,i)=>s+(+(i.qty||0)),0):(st.ranged?99:0);}
 function spendAmmo(a){if(a.kind!=='henchman'){a.ammo--;return;}const st=aStat(a),re=st.ranged&&AMMO_RE[st.ranged.ammo];if(!re)return;
-  const it=(a.ch.items||[]).find(i=>re.test(i.name||'')&&+(i.qty||1)>0);if(!it)return;it.qty=(+(it.qty||1))-1;if(it.qty<=0)a.ch.items=a.ch.items.filter(x=>x!==it);}
+  const it=(a.ch.items||[]).find(i=>!awayOf(a.ch,i)&&re.test(i.name||'')&&+(i.qty||1)>0);if(!it)return;it.qty=(+(it.qty||1))-1;if(it.qty<=0)a.ch.items=a.ch.items.filter(x=>x!==it);}
 function porterCap(){return party().filter(m=>m.kind==='porter'&&aHp(m)>0).reduce((n,m)=>n+Math.max(0,porterCarry(m)-holdW(String(m.id))),0);}
 function torchbearer(){return party().find(m=>m.kind==='torchbearer'&&aHp(m)>0&&okPos(m)&&!(m.stay&&!canSee(m.x,m.y)))||null;}
 function lightSrc(){const t=torchbearer();return t?{x:t.x,y:t.y}:{x:tok.x,y:tok.y};}
@@ -6354,7 +6357,7 @@ function sgn0(n){return (n>0?'+':n<0?'−':'')+Math.abs(n);}
 function lbText(coins,zero){const w=Math.round((+coins||0))/10;if(!w)return zero||'—';return String(w);}
 // ── Gear: where each thing is carried. A row's `in` names the container (its _id) it is packed in. ──
 // Containers hold by weight only (cubic feet aren't tracked); one level of nesting; pouches hang on the belt (GM rulings, Dec 2026).
-function gDef(r){return r&&r.name&&!r.treasure?ADNDEquipment.findByName(r.name):null;}
+function gDef(r){return r&&r.name&&!r.treasure?window.ADNDItemRules.baseWeapon(r)||ADNDEquipment.findByName(r.name):null;}
 function cDef(r){
   const d=gDef(r)||{};
   return d.accepts&&Number.isSafeInteger(r.capQty)&&r.capQty>0?{...d,capQty:r.capQty}:d;
@@ -8436,10 +8439,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=1100101"></script>
-<script src="adnd-items.js?v=199800"></script>
+<script src="adnd-charwin.js?v=1100102"></script>
+<script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
-<script src="adnd-sheet-runtime.js?v=1100101"></script>
+<script src="adnd-sheet-runtime.js?v=1100102"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>
@@ -8462,7 +8465,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
 <script src="adnd-local-pilot.js?v=196501"></script>
-<script src="adnd-travel-panel.js?v=199913"></script>
+<script src="adnd-travel-panel.js?v=1100102"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>

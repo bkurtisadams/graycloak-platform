@@ -401,7 +401,7 @@ function combatEditor(host,r,type,section){
     abilities.box.hidden=!weapon;
     panel.hidden=!show;hint.hidden=!both;ward.hidden=cost.hidden=trigger.hidden=!weapon;
     for(const {l,group} of Object.values(fields))l.hidden=!(group==='all'||group===t||group==='both'&&both);
-    fields.throwRange.l.hidden=!weapon||!window.ADNDEquipment?.findWeapon?.(r.name)?.thrown;
+    fields.throwRange.l.hidden=!weapon||!(window.ADNDEquipment?.getItemDef(host.querySelector('#iw-base-weapon')?.value)||window.ADNDEquipment?.findWeapon?.(r.name))?.thrown;
     spend.disabled=!(+fields.charges.el.value>0);
   }
   host.addEventListener('change',sync);host.addEventListener('input',sync);sync();
@@ -454,6 +454,18 @@ function frostBrand(c,w,minute){
 function owned(c,w){
   return (c?.items||[]).find(r=>w.itemId?r._id===w.itemId:r.name===w.name&&!r.away&&!r._nocarry);
 }
+// An explicit catalogue ID outranks even a plausible match in a custom name.
+function baseWeapon(r){
+  const E=window.ADNDEquipment,id=r?.itemRules?.baseWeapon;
+  if(!id||!E)return null;
+  const category=Object.hasOwn(E.WEAPONS,id)?'weapon':Object.hasOwn(E.RANGED_WEAPONS,id)?'ranged':null;
+  return category?{id,category,...E.getItemDef(id)}:null;
+}
+function weapon(c,w){
+  if(!w)return null;
+  const row=w.itemRules?w:w.id?null:owned(c,w);
+  return baseWeapon(row)||window.ADNDEquipment?.findWeapon?.(w.name);
+}
 function powered(r,minute){
   const x=r?.itemRules?.combat;
   return !inactive(r,minute)&&(!x?.perAttack||x.charges>0);
@@ -479,6 +491,11 @@ function editor(host,r,container){
     el.value=String(p[k]);l.append(el);grid.append(l);return el;
   }
   const type=field('type','Type',Object.fromEntries(types.map(t=>[t,t])));
+  const E=window.ADNDEquipment;
+  const choices=E.getAllWeapons().sort((a,b)=>a.name.localeCompare(b.name));
+  const base=field('base-weapon','OSRIC base weapon',{'':'Automatic · match name',...Object.fromEntries(choices.map(w=>[w.id,w.name]))});
+  base.value=r.itemRules?.baseWeapon||'';
+  base.title='Determines proficiency, specialization and standard combat statistics. The item keeps its own name.';
   const mat=field('material','Material',materials),plus=field('enhancement','Magic plus'),adj=field('adjustment','Save adjustment');
   const art=field('artifact','Artifact / relic',{0:'Normal',2:'Save on 2+',3:'Save on 3+'});
   const cover=field('protection','Contents',{exposed:'Roll separately',intact:'Safe if intact',sealed:'Always protected'});
@@ -486,6 +503,9 @@ function editor(host,r,container){
   const identity=host.querySelector('#iw-kind');
   if(identity){
     for(const el of [type,mat,plus])identity.append(el.closest('label'));
+    const baseLabel=base.closest('label');
+    baseLabel.style.gridColumn='1/-1';
+    identity.append(baseLabel);
     plus.previousSibling.textContent='Magic + (saves)';
     plus.title='Applies to item saving throws only. Combat uses the catalogue and weapon name.';
     const preview=document.createElement('div');
@@ -498,6 +518,7 @@ function editor(host,r,container){
         if(!touched.has(plus))plus.value=guess.enhancement;
         if(!container.checked&&!touched.has(type))type.value=guess.type;
       }
+      baseLabel.hidden=type.value!=='weapon'||container.checked;
       const magic=host.querySelector('#iw-magic').checked;
       const draft={magic,itemRules:{...r.itemRules,version:1,material:mat.value,enhancement:+plus.value,adjustment:+adj.value,artifact:+art.value}};
       preview.replaceChildren();
@@ -531,6 +552,10 @@ function editor(host,r,container){
       if(!touched.has(plus))doc.enhancement=guessed.enhancement;
       if(!container.checked&&!touched.has(type))doc.type=guessed.type;
     }
+    if(doc.type==='weapon'&&base.value){
+      doc.baseWeapon=base.value;
+      if(!baseWeapon({itemRules:doc}))throw Error('Choose a valid OSRIC weapon.');
+    }else delete doc.baseWeapon;
     if(!doc.artifact)delete doc.until;
     const combat=readCombat(qty);
     if(Object.keys(combat).length)doc.combat=combat;else delete doc.combat;
@@ -539,7 +564,7 @@ function editor(host,r,container){
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({frostBrand,weaponFire,owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwProfile,damageFactor,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({baseWeapon,weapon,frostBrand,weaponFire,owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwProfile,damageFactor,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
 
 // OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their

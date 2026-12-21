@@ -4055,7 +4055,7 @@ async def hench_full_sheet(p):
         await pg.click('[data-cwtab=inv]')
         assert '17' in await pg.inner_text('[data-h-item="0"]')
         await pg.click('[data-h-state="1"]')
-        await pg.locator('.cw-menu').get_by_text('Carried').click()
+        await pg.locator('.cw-menu').get_by_text('○ Carried',exact=True).click()
         assert await pg.evaluate("!JSON.parse(localStorage['gcc-retinue-add_test_f']).members[0].ch.armorWorn")
         return errs
     finally:
@@ -4082,11 +4082,11 @@ async def hench_recruit_kit(p):
         await pg.evaluate("""()=>{window.originalSet=Storage.prototype.setItem;
           Storage.prototype.setItem=function(k,v){if(k===retKey(CUR))throw Error('Quota');return originalSet.call(this,k,v)}}""")
         await pg.locator('[data-h-state]').first.click()
-        await pg.locator('.cw-menu').get_by_text('Carried').click()
+        await pg.locator('.cw-menu').get_by_text('○ Carried',exact=True).click()
         assert await pg.evaluate("RET.members[0].ch.armorWorn&&lj(retKey(CUR)).members[0].ch.armorWorn")
         await pg.evaluate("()=>{Storage.prototype.setItem=originalSet}")
         await pg.locator('[data-h-state]').first.click()
-        await pg.locator('.cw-menu').get_by_text('Carried').click()
+        await pg.locator('.cw-menu').get_by_text('○ Carried',exact=True).click()
         assert await pg.evaluate("!RET.members[0].ch.armorWorn&&!lj(retKey(CUR)).members[0].ch.armorWorn")
         return errs
     finally:

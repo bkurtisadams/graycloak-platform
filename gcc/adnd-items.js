@@ -53,7 +53,7 @@ function deriveGear(c) {
   const W = [];
   (c.items || []).forEach(r => {
     if (!(r.notes === 'weapon' || r.notes === 'ranged') || r.treasure || (typeof awayOf === 'function' && awayOf(c, r))) return;
-    const d = ADNDEquipment.findWeapon ? ADNDEquipment.findWeapon(r.name) : null;
+    const d = window.ADNDItemRules?.baseWeapon?.(r)||ADNDEquipment.findWeapon?.(r.name);
     for (let i = 0; i < (+r.qty || 1); i++) { const w = { name: r.name, itemId:r._id||'' }; if (d && d.speedFactor != null) w.speed = String(d.speedFactor); if (d && d.damage) w.dmg = dmgExpr(d.damage); if(r.itemRules?.combat?.damage)w.dmg=r.itemRules.combat.damage; if(r.itemRules?.combat?.speed!=null)w.speed=String(r.itemRules.combat.speed); W.push(w); }
   });
   c.weapons = W;
