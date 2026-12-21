@@ -685,3 +685,22 @@ test("rest blocks door actions, and a reordered front rank enters combat under i
   assert.deepEqual(pcs.map(f=>f.charId),[wyn,id]);
   assert.deepEqual(pcs.map(f=>st.control[f.id]),["ann","bob"]);
 });
+
+test("a slain member stays recoverable without appearing on the map or slowing the party",async()=>{
+  const g=await game(),ids=[];
+  for (const name of ["Wag","Kef","Brod","Doran","Aren"]) ids.push(await g.make("bob",name));
+  await down(g,...ids);
+  const id=ids[0], doran=ids[3];
+  const read=async()=> (await g.call("bob",{op:"delve"})).delve.parties[0];
+  const before=await read();
+  g.store.docs.set(g.p.character(doran),{...g.ch(doran),doing:"dead",hp:0,coins:{gp:2600,sp:0}});
+  const pt=await read();
+  assert.deepEqual(pt.members.map(m=>m.name),["Wag","Kef","Brod","Aren"]);
+  assert.equal(pt.feet,before.feet);
+  const {columnsSvg}=await import("../../dungeon-map.mjs");
+  const svg=columnsSvg([pt]);
+  assert.equal(svg.match(/<circle /g).length,4);
+  assert.doesNotMatch(svg,/Doran/);
+  const packs=await g.call("bob",{op:"fallen",id});
+  assert.equal(packs.bodies[0].id,doran);
+});

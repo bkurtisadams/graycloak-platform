@@ -1078,6 +1078,37 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
  body.table.online-fight .round-phone .phase-now {font-size:15px}
  body.table.online-fight #hereDots {display:none}
 }
+#afterBattle:not([hidden]) {padding:5px 10px;gap:5px}
+.battle-line {display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;flex:1 1 260px;overflow-wrap:anywhere}
+.battle-alert {color:#9e301a;font-weight:bold}
+#afterBattle [data-dismiss] {margin-left:auto;font-size:20px;line-height:1}
+.battle-report table {border-collapse:collapse;width:100%;margin-top:12px}
+.battle-report th,.battle-report td {text-align:right;border-bottom:1px solid var(--grid);padding:8px 3px}
+.battle-report th:first-child {text-align:left;overflow-wrap:anywhere}
+#dlgWin:has(.battle-report,.pack-picker) {z-index:45;max-height:80dvh;box-sizing:border-box}
+.pack-picker select {max-width:70%;font:inherit}
+.pack-picker h4 {margin:8px 0}
+.successor {display:flex;flex-wrap:wrap;padding:10px;gap:6px}
+.successor strong {width:100%}
+.delve-ref {margin-left:auto;position:relative}
+.delve-ref summary {cursor:pointer;color:var(--ink);background:var(--card);padding:7px 10px;border-radius:6px}
+.delve-ref[open] {z-index:3}
+.delve-ref .dg-acts {position:absolute;right:0;top:100%;width:min(230px,72vw);padding:8px;background:var(--card);border-radius:6px;box-shadow:0 4px 12px #0004}
+@media(max-width:700px) {
+ #afterBattle .battle-line {flex:1 1 100%;font-size:14px}
+ #afterBattle button,.pack-picker button,.pack-picker select,.successor button {min-height:42px}
+ #afterBattle button {font-size:14px;padding:4px 9px}
+ #afterBattle [data-dismiss] {min-width:42px}
+ #dlgWin:has(.battle-report,.pack-picker) .fw-head button {width:42px;height:42px}
+ .pack-picker input[type=checkbox] {width:22px;height:22px}
+ .pack-picker input,.pack-picker select {font-size:16px}
+ #lobbyStage .walking .dg-top {flex-wrap:nowrap;align-items:start}
+ #lobbyStage .walking .dg-chip {min-width:0;white-space:normal}
+ #lobbyStage .walking .delve-ref summary {padding:11px 7px;white-space:nowrap}
+ #lobbyStage .walking .dv-dock {max-height:min(200px,28dvh)}
+ body.table.lobby #stage #wrap:has(.walking) {height:max(430px,calc(100dvh - var(--col-top,76px) - var(--tabs)))}
+ #lobbyStage .walking .dg-stage {min-height:210px}
+}
 </style>
 </head>
 <body>
@@ -1956,7 +1987,7 @@ function returnScene(fid,figs) {
   try { saved=JSON.parse(sessionStorage.getItem(key)); sessionStorage.removeItem(key); } catch {}
   const controlled=figs.filter(f=>f.charId && (PLAYER || charOf(f.charId)?.owner===meUid()));
   const chosen=controlled.find(f=>f.charId===(saved?.id ?? lobby.view?.id) && alive(f)) ?? controlled.find(alive);
-  if (controlled.length) lobby.afterFid=fid;
+  if (controlled.length) {lobby.afterFid=fid;delve.msg="";}
   if (!chosen) return null;
   const ch=charOf(chosen.charId), lid=ch?.under?.lid ?? online.header?.delve?.lid;
   lobby.lastChar=chosen.charId;
@@ -1969,75 +2000,131 @@ function returnScene(fid,figs) {
   return {id:chosen.charId,at:null,dest:null,who:null};
 }
 
+function battleSummary(mine,fid,activeId) {
+  const recent=mine.filter(c=>fid && c.lastBattle?.fid===fid);
+  const living=mine.filter(c=>c.status==="ready" && c.hp>0 && c.doing!=="dead");
+  const carriers=recent.filter(c=>living.includes(c));
+  const active=carriers.find(c=>c.id===activeId) ?? carriers[0];
+  const fallen=recent.filter(c=>c.lastBattle.dead || c.doing==="dead");
+  const casualties=Math.max(fallen.length,...recent.map(c=>c.lastBattle.casualties ?? 0));
+  const critical=carriers.filter(c=>c.hp*3<=c.maxHp).sort((a,b)=>Number(b===active)-Number(a===active));
+  const alerts=[];
+  if (casualties) alerts.push(casualties===1 && fallen.length===1 ? fallen[0].name+" slain" : casualties+" slain");
+  for (const c of critical) alerts.push(c.name+" "+c.hp+"/"+c.maxHp+" HP");
+  return {recent,living,carriers,active,casualties,alerts};
+}
+function replacementButtons(mine,uid) {
+  if (mine.some(c=>c.status==="draft")) return '<button data-new="">Finish replacement</button>';
+  const heirs=mine.filter(c=>c.doing==="dead" && c.owner===uid && c.heir?.name && !c.inheritedBy);
+  return heirs.map(c=>`<button data-new="${esc(c.id)}">Roll heir · ${esc(c.heir.name)}</button>`).join("")+
+    '<button data-new="">Roll new character</button>';
+}
+async function startReplacement(e,mine) {
+  const b=e.target.closest("[data-new]");
+  if (!b || lobby.rolling) return;
+  if (phoneTracker()) phonePane(false);
+  const draft=mine.find(c=>c.status==="draft");
+  if (draft) {
+    if (!PLAYER) return openCharSheet(draft.id);
+    lobby.editing=draft.id; renderLobbyStage(); return;
+  }
+  lobby.rolling=true;
+  try {
+    if (PLAYER) await rollAnother(b.dataset.new);
+    else await createActor(null,b.dataset.new);
+  } finally { lobby.rolling=false; renderLobbyStage(); }
+}
 function showAftermath(show) {
   const box=$("#afterBattle");
   box.hidden=true;
   if (!show || !table.charsLoaded || lobby.editing || lobby.welcome) return;
   const uid=meUid(), mine=myChars(uid);
-  const dead=mine.filter(c=>c.doing==="dead").sort((a,b)=>b.updatedAt-a.updatedAt);
-  const living=mine.filter(c=>c.status==="ready" && c.hp>0 && c.doing!=="dead");
-  const draft=mine.find(c=>c.status==="draft");
-  const recent=mine.filter(c=>lobby.afterFid && c.lastBattle?.fid===lobby.afterFid);
-  const loss=recent.some(c=>c.doing==="dead");
+  const {recent,living,carriers,active,casualties,alerts}=battleSummary(mine,lobby.afterFid,lobby.view?.id);
+  const dead=mine.filter(c=>c.doing==="dead");
   if (!recent.length && (!dead.length || living.length || (!PLAYER && !dead.some(c=>c.owner===uid && c.heir?.name && !c.inheritedBy)))) return;
-  const offers=dead.filter(c=>c.owner===uid && c.heir?.name && !c.inheritedBy);
-  const summary=recent.map(c=>esc(c.name)+" · "+(c.doing==="dead" ? "slain" :
-    c.lastBattle.hp+"/"+c.lastBattle.maxHp+" HP · +"+c.lastBattle.xp+" XP")).join(" / ");
-  const choices=loss || !living.length;
-  box.innerHTML=`<strong>${esc(recent[0]?.lastBattle.result ?? "Choose a successor")}</strong>
-    <span>${summary}</span>
-    ${living.filter(c=>choices).map(c=>`<button data-resume="${esc(c.id)}">Continue as ${esc(c.name)}</button>`).join("")}
-    ${recent.filter(c=>living.includes(c) && (loss || c.lastBattle.casualties)).map(c=>`<button data-body="${esc(c.id)}">Check packs · ${esc(c.name)}</button>`).join("")}
-    ${choices ? (draft ? '<button data-new="">Finish replacement</button>' :
-      offers.map(c=>`<button data-new="${esc(c.id)}">Roll heir · ${esc(c.heir.name)}</button>`).join("")+'<button data-new="">Roll new character</button>') : ""}
+  const battle=recent[0]?.lastBattle;
+  const title=battle?.title?.split(" · ")[0];
+  const result=battle?.result ?? "Choose a successor";
+  const alert=alerts.slice(0,2).join(" · ")+(alerts.length>2?" · +"+(alerts.length-2):"");
+  box.innerHTML=`<div class="battle-line"><strong>${esc(result)}${title?" · "+esc(title):""}</strong>
+    ${alert?`<span class="battle-alert">${esc(alert)}</span>`:""}</div>
+    ${battle?'<button data-report>Battle report</button>':""}
+    ${active && casualties?'<button data-gear>Recover gear</button>':""}
+    ${active?"":living.map(c=>`<button data-resume="${esc(c.id)}">Continue as ${esc(c.name)}</button>`).join("")+replacementButtons(mine,uid)}
     ${living.length || !PLAYER ? '<button data-dismiss aria-label="Dismiss summary">×</button>' : ""}
-    <span role="status">${esc(lobby.error || "")}</span>`;
+    ${lobby.error?`<span role="status">${esc(lobby.error)}</span>`:""}`;
   box.hidden=false;
-  box.onclick=async e=>{
+  box.onclick=e=>{
     const b=e.target.closest("button"); if (!b || lobby.rolling) return;
     const d=b.dataset;
-    if (d.body) return inspectPacks(charOf(d.body));
-    if (d.resume) { lobby.afterFid=null; openWorld(d.resume); return; }
-    if ("dismiss" in d) { lobby.afterFid=null; box.hidden=true; return; }
-    if ("new" in d) {
-      if (draft) {
-        if (!PLAYER) return openCharSheet(draft.id);
-        lobby.editing=draft.id; renderLobbyStage(); return;
-      }
-      lobby.rolling=true;
-      try {
-        if (PLAYER) await rollAnother(d.new);
-        else await createActor(null,d.new);
-      } finally { lobby.rolling=false; renderLobbyStage(); }
+    if ("report" in d) {
+      dlg.kind="battle-report";
+      openDialog("Battle report",`<div class="battle-report"><strong>${esc(result)}</strong> · ${esc(battle.title || "")}
+        <table><thead><tr><th>Character</th><th>HP after fight</th><th>XP</th></tr></thead><tbody>
+        ${recent.map(c=>{
+          const x=c.lastBattle;
+          return `<tr class="${x.dead || x.hp*3<=x.maxHp?"battle-alert":""}"><th>${esc(c.name)}</th>
+          <td>${x.dead?"Slain":esc(x.hp+"/"+x.maxHp)}</td><td>${x.dead?"—":"+"+esc(x.xp??0)}</td></tr>`;
+        }).join("")}</tbody></table>
+        ${casualties?"<p>Open Actors to roll a replacement.</p>":""}</div>`);
+      return;
     }
+    if ("gear" in d) return inspectPacks(active,carriers);
+    if (d.resume) { lobby.afterFid=null; openWorld(d.resume); return; }
+    if ("dismiss" in d) { lobby.afterFid=null; renderLobbyStage(); return; }
+    startReplacement(e,mine);
   };
 }
-async function inspectPacks(ch) {
+async function inspectPacks(ch,carriers=[ch]) {
   if (!ch) return;
-  const r=await online.api.world("fallen",table.cid,{id:ch.id});
-  const rows=(r.bodies ?? []).map((b,i)=>`<form data-pack="${i}">
-    <h4>${esc(b.name)}</h4>
-    ${b.rows.map(row=>`<label><span>${esc(row.label)} · ${row.weight} gp-wt</span>
-      ${row.qty===1 ? `<input type="checkbox" name="${esc(row.key)}" value="1">` :
-      `<input type="number" name="${esc(row.key)}" min="0" max="${row.qty}" value="0"> / ${row.qty}`}</label>`).join("")}
-    <button type="submit">Recover selected</button></form>`).join("");
   dlg.kind="packs";
-  openDialog("Fallen companions · "+ch.name,`<div class="note">At your current dungeon square or surface hex. Haul earns XP only on exit.</div>
-    <div role="status" class="rs-hint">${esc(r.error || (rows ? "Choose what "+ch.name+" will carry." : "No recoverable packs here."))}</div>${rows}`);
-  const el=$("#dlgBody");
-  for (const form of el.querySelectorAll("[data-pack]")) form.onsubmit=async e=>{
-    e.preventDefault();
-    const picks=Object.fromEntries([...new FormData(form)].filter(([,v])=>Number(v)>0).map(([k,v])=>[k,Number(v)]));
-    const body=r.bodies[form.dataset.pack], submit=form.querySelector("button");
-    submit.disabled=true;
-    const res=await online.api.world("recoverPack",table.cid,{id:ch.id,body:body.id,revision:body.revision,picks});
-    if (!form.isConnected) return;
-    el.querySelector('[role="status"]').textContent=res.error || res.text;
-    if (res.ok) {
-      form.remove(); Object.assign(ch,res.character); redrawChars();
-      if (ch.under) loadDelve(true); else refreshParties();
-    } else submit.disabled=false;
+  openDialog("Recover gear",`<div class="pack-picker"><label>Carrier
+    <select>${carriers.map(c=>`<option value="${esc(c.id)}" ${c.id===ch.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
+    <div class="note">Only packs at this location are available. Haul earns XP on exit.</div>
+    <div role="status" class="rs-hint"></div><div class="packs"></div></div>`);
+  const panel=$("#dlgBody .pack-picker"), select=panel.querySelector("select");
+  const status=panel.querySelector('[role="status"]'), list=panel.querySelector(".packs");
+  let request=0;
+  const message=async (op,data)=>{
+    try {return await online.api.world(op,table.cid,data);}
+    catch {return {error:"Connection lost. Reopen Recover gear to check the packs."};}
   };
+  async function refresh(note="") {
+    const token=++request, id=select.value;
+    list.replaceChildren();status.textContent=note || "Checking packs…";
+    const r=await message("fallen",{id});
+    if (token!==request || !panel.isConnected) return;
+    status.textContent=[note,r.error || (r.bodies?.length?"Choose items for "+select.selectedOptions[0].textContent+".":"No recoverable packs here.")].filter(Boolean).join(" ");
+    list.innerHTML=(r.bodies ?? []).map((body,i)=>`<form data-pack="${i}">
+      <h4>${esc(body.name)}</h4>
+      ${body.rows.map(row=>`<label><span>${esc(row.label)} · ${row.weight} gp-wt</span>
+        ${row.qty===1 ? `<input type="checkbox" name="${esc(row.key)}" value="1">` :
+        `<input type="number" name="${esc(row.key)}" min="0" max="${row.qty}" value="0"> / ${row.qty}`}</label>`).join("")}
+      <button type="submit">Recover selected</button></form>`).join("");
+    for (const form of list.querySelectorAll("form")) form.onsubmit=async e=>{
+      e.preventDefault();
+      if (select.disabled || token!==request) return;
+      const picks=Object.fromEntries([...new FormData(form)].filter(([,v])=>Number(v)>0).map(([k,v])=>[k,Number(v)]));
+      if (!Object.keys(picks).length) {status.textContent="Select at least one item.";return;}
+      const body=r.bodies[form.dataset.pack];
+      select.disabled=true;
+      for (const b of list.querySelectorAll("button")) b.disabled=true;
+      const res=await message("recoverPack",{id,body:body.id,revision:body.revision,picks});
+      if (res.ok) {
+        const carrier=charOf(id);
+        if (carrier) Object.assign(carrier,res.character);
+        redrawChars();
+        if (carrier?.under) loadDelve(true); else refreshParties();
+      }
+      if (!panel.isConnected) return;
+      select.disabled=false;
+      if (res.ok || res.code==="stale") return refresh(res.text || res.error);
+      status.textContent=res.error;
+      for (const b of list.querySelectorAll("button")) b.disabled=false;
+    };
+  }
+  select.onchange=()=>refresh();
+  await refresh();
 }
 function leaveFight() {
   $("#roundNote").hidden = $("#mercy").hidden = true;
@@ -2045,6 +2132,7 @@ function leaveFight() {
   online.api.closeFight();
   if (trackerFloating()) setTrackerFloating(false, false);
   if (returnTo) {
+    if (phoneTracker()) phonePane(false);
     lobby.view = returnTo;
     if (delve.lid !== returnTo.delve) Object.assign(delve, {
       lid: returnTo.delve, view: null, vb: null, userVb: false, error: "", msg: "",
@@ -2395,7 +2483,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1000.08";
+const BUILD = "v1.1000.09";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.1000.07";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -3222,7 +3310,7 @@ function renderDelveStage(el, g, uid) {
   const mins = sp ? (sp.turn - 1) * 10 + Math.round(((sp.spent ?? 0) / (sp.feet || 1)) * 10) : 0, below = mins < 60 ? `${mins} minutes below` : `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ""} below`;
   const turn0 = !sp ? "No party on this level" : sp.meeting ? `Turn ${sp.turn} \u00b7 ${sp.meeting.type === "room" ? "a room's keepers" : "wandering monsters"}` : sp.restDue ? `Turn ${sp.turn} \u00b7 the party must rest ${sp.restTurns > 1 ? "two turns" : "a turn"}` : `Turn ${sp.turn} \u00b7 ${sp.left} feet left of ${sp.feet} \u00b7 rest due in ${sp.restIn} turn${sp.restIn === 1 ? "" : "s"}`;
   const turn = sp ? `${sp.day ? `Party day ${sp.day} \u00b7 ` : ""}${turn0} \u00b7 ${below}` : turn0;
-  const top = `<div class="dg-top"><span class="dg-pill">10 ft per square · Drag to pan on touch or right-drag with a mouse</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}<button type="button" data-dv="refmap">The referee\u2019s map</button></span>`}</div>`;
+  const top = `<div class="dg-top"><span class="dg-pill">10 ft per square · Drag to pan on touch or right-drag with a mouse</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<details class="delve-ref"><summary>Referee${canMask && !masked?" · Full map":""}</summary><span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}<button type="button" data-dv="refmap">The referee\u2019s map</button></span></details>`}</div>`;
   const toast = delve.error ? `<span class="dv-toast bad">${esc(delve.error)}</span>` : delve.msg ? `<span class="dv-toast">${esc(delve.msg)}</span>` : "";
   const meeting = sp?.meeting ? delveMeetingCard(sp) : "";
   const card = sp && !sp.meeting ? delveHereCard(sp) : "";
@@ -3307,7 +3395,12 @@ function bindDelve(el, V, sp, reach) {
     const pc=ev.target.closest?.("[data-dv-party]");
     if (!pc || delve.busy) return;
     const pt=V.parties.find(x=>x.id===pc.dataset.dvParty);
-    if (pt && pt.id!==sp?.id) {lobby.view.id=pt.members[0].id;delve.msg="";renderLobbyStage();}
+    if (!pt) return;
+    if (pt.id!==sp?.id) {lobby.view.id=pt.members[0].id;delve.msg="";renderLobbyStage();}
+    else {
+      dlg.kind="marching-party";
+      openDialog("Marching order",`<ol>${pt.members.map(m=>`<li>${esc(m.name)}${m.id===pt.leader?" · Leader":""}</li>`).join("")}</ol>`);
+    }
   });
   if (!sp) { el.querySelector("[data-dv=refmap]")?.addEventListener("click", () => openDungeon(delve.lid)); return; }
   const xy = (s) => { const [x, y] = s.split(",").map(Number); return { x, y }; };
@@ -4793,7 +4886,7 @@ async function backToScene() {
   const btn = $("#step"); btn.disabled = true;
   const r = await online.api.send({ type: "settle" }, fightStore.RULES_VERSION);
   if (!r.ok && r.code !== "settled") { btn.disabled = false; $("#dragInfo").innerHTML = `<span class="bad">${esc(r.error ?? "The fight couldn't be settled.")}</span>`; return; }
-  if (r.settled?.length) delve.msg = `After the fight: ${r.settled.map((x) => `${x.name} ${x.dead ? "slain" : `hp ${x.hp}/${x.maxHp}`}${x.xp ? `, +${x.xp} xp` : ""}`).join("; ")}.`;
+  if (r.settled?.length) delve.msg=""; // The battle report owns settlement feedback.
   // Automatic fights clear only their own live pointer in the settlement transaction.
   return true;
 }
@@ -5552,6 +5645,13 @@ function renderRoster() {
     .map(([k, list]) => `<div class="sb-grp"><b>${k}</b><span>${list.length} character${list.length === 1 ? "" : "s"}</span></div>${list.sort((a, b) => nameOf(a.owner).localeCompare(nameOf(b.owner)) || (a.name || "~").localeCompare(b.name || "~")).map(row).join("")}`).join("");
   el.innerHTML = (lobby.error ? `<div class="note bad">${esc(lobby.error)}</div>` : "") + ((partiesHtml || others) ? `<div class="pt-wrap">${partiesHtml}</div>${others}`
     : `<div class="note">${q ? "No character by that name." : ref ? "No characters yet. Players roll their own; the join link is under Settings." : "No characters yet. Roll one."}</div>`);
+  const owned=myChars(uid);
+  const replace=owned.some(c=>c.doing==="dead" && c.owner===uid);
+  $("#acRoll").hidden=replace;
+  if (replace) {
+    el.insertAdjacentHTML("afterbegin",`<section class="successor"><strong>Replacement character</strong>${replacementButtons(owned,uid)}</section>`);
+    el.querySelector(".successor").onclick=e=>startReplacement(e,owned);
+  }
   // joining, going apart, the marching order and the lead
   const partyOp = (c, ids, withId) => (c.under ? delveOp("delveParty", { ids, ...(withId ? { with: withId } : {}) }) : worldOp("party", { ids, ...(withId ? { with: withId } : {}) }));
   el.querySelectorAll("[data-pt-lead]").forEach((b) => b.addEventListener("click", (ev) => { ev.stopPropagation(); const c = charOf(b.dataset.ptLead); if (c) (c.under ? delveOp("delveLead", { id: c.id }) : worldOp("lead", { id: c.id })); }));
@@ -6724,6 +6824,16 @@ $("#mini").addEventListener("click", (e) => {
   cam.x = (e.clientX - b.left) / b.width * W * PX; cam.y = (e.clientY - b.top) / b.height * H * PX; applyView();
 });
 window.addEventListener("resize", () => { applyView(); renderActionBar(); if (!$("#sheetWin").hidden) placeSheet(); });
+// The header and report can wrap after the dungeon renders or on rotation.
+if (window.ResizeObserver) {
+  const measure=new ResizeObserver(()=>{
+    if (!document.body.classList.contains("lobby")) return;
+    const col=$("#wrap").parentElement;
+    col.style.setProperty("--col-top",(col.getBoundingClientRect().top+window.scrollY)+"px");
+  });
+  measure.observe($("#afterBattle"));
+  measure.observe($("header.top"));
+}
 if (window.ResizeObserver) new ResizeObserver(() => applyView()).observe($("#wrap"));
 { let open = true; try { open = localStorage.getItem("odd.logOpen") !== "0"; } catch {} if (!open) { if (phoneTracker()) $("#stage").classList.add("log-closed"); else setLogOpen(false); } }
 

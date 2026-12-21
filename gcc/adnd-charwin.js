@@ -1503,22 +1503,25 @@ function henchLocked(){
 }
 function saveHenchChange(H,changes,tab){
   if(henchLocked()||!party().includes(H.m))return false;
-  changes=Object.fromEntries(Object.entries(changes).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(H.m.ch[k])));
-  const key=retKey(CUR),m=H.m,ch=m.ch;
   try{
-    const stored=JSON.parse(localStorage.getItem(key)||'null');
-    const saved=stored?.members?.find(x=>String(x.id)===H.id);
-    const original=JSON.parse(H.snapshot);
-    const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-    if(!saved||saved.rev!==m.rev||Object.keys(changes).some(k=>!equal(original[k],ch[k])||!equal(original[k],saved.ch[k])))
-      throw Error('The company changed. Reopen the sheet before editing.');
-    Object.assign(saved.ch,changes);
-    localStorage.setItem(key,JSON.stringify(stored));
+    ActorInventory.saveSheet({pc:CUR,member:H.m,ret:RET,key:retKey(CUR),snapshot:H.snapshot,changes,newId:newGid});
   }catch(e){toast(e.message);return false;}
-  Object.assign(ch,changes);
   henchSoon();hud();draw();
   window.dispatchEvent(new CustomEvent('gcc-hench-change',{detail:{id:String(CUR._id),source:win}}));
   charWin(tab);return true;
+}
+function commitPCGear(draft,snapshot){
+  try{
+    gearSetup(draft);
+    if(window.deriveGear)deriveGear(draft);
+    if(!("_customBase" in draft))draft._customBase=undefined;
+    const L=loadInfo(-porterCap(),draft);
+    draft._load=L.w;draft._footPace=Math.max(L.cat==='overloaded'?0:1,L.move);
+    ActorInventory.saveSheet({pc:CUR,ret:RET,key:CHARS_KEY,snapshot,changes:draft,newId:newGid,
+      write:(key,list)=>GCC.save?GCC.save(key,list):sj(key,list)});
+  }catch(e){toast(e.message);return false;}
+  window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(CUR._id),source:win}}));
+  return true;
 }
 function henchKit(H){
   const c=H.m.ch,gm=levelGM(c),locked=henchLocked(),rows=c.items||[];
@@ -1533,7 +1536,7 @@ function henchKit(H){
   for(const [i,r] of rows.entries()){
     if(!r?.name||!gHit(r))continue;
     const parent=r.in&&rowById(c,r.in);
-    const state=r.away?'Stored':parent?'In '+gShown(parent):isWorn(c,r)?'Worn':['weapon','ranged'].includes(r.notes)&&hWeapon(H.m).name===r.name?'Wielded':'Carried';
+    const state=r.away?'Stored':parent?'In '+gShown(parent):isWorn(c,r)?'Worn':['weapon','ranged'].includes(r.notes)&&ActorInventory.weaponIndex(c,r)===hWieldIdx(H.m)?'Wielded':'Carried';
     const weight=rowW(r)-(profile.row===r?profile.discount:0);
     html+='<div data-h-item="'+i+'" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--brd3)">'+
       '<button type="button" class="gr-nm" data-h-info="'+i+'" style="flex:1 1 135px;overflow-wrap:anywhere">'+ESC(gShown(r))+'</button><small style="color:var(--tx3)">'+ESC(state)+'</small>'+
@@ -1573,12 +1576,12 @@ function bindHenchKit(H){
     if(safe()){
       actions.push({label:'Edit',go:()=>henchItemDialog(H,i)});
       const weapon=['weapon','ranged'].includes(r.notes);
-      const worn=isWorn(c,r)||r.st?.lit||(weapon&&hWeapon(H.m).name===r.name);
+      const worn=isWorn(c,r)||r.st?.lit||(weapon&&ActorInventory.weaponIndex(c,r)===hWieldIdx(H.m));
       const remove=async()=>{
         if(!await GCCDialog.confirm('Delete '+ESC(gShown(r))+'?','Remove this item from personal equipment?',{okText:'Delete'})||!safe())return;
         const draft={items:c.items.filter(x=>x!==r)};
         if(weapon){
-          const weapons=(c.weapons||[]).slice(),j=weapons.findIndex(x=>x.name===r.name);
+          const weapons=(c.weapons||[]).slice(),j=ActorInventory.weaponIndex(c,r);
           if(j>=0){weapons.splice(j,1);draft.weapons=weapons;if(j<hWieldIdx(H.m))draft.wieldIdx=hWieldIdx(H.m)-1;}
         }
         saveHenchChange(H,draft,'inv');
@@ -1588,7 +1591,7 @@ function bindHenchKit(H){
         const copy=JSON.parse(JSON.stringify(r));copy._id=newGid();delete copy.no;delete copy.coins;delete copy.in;delete copy.away;
         copy.worn=false;if(copy.st)copy.st.lit=false;
         const draft={items:[...c.items,copy]};
-        if(weapon)draft.weapons=[...(c.weapons||[]),{name:r.name}];
+        if(weapon)draft.weapons=[...(c.weapons||[]),{name:copy.name,itemId:copy._id}];
         saveHenchChange(H,draft,'inv');
       }});
       const blocked=worn?'Unequip first.':(r._id&&kids(c,r._id).length||bagCount(r))?'Empty the container first.':'';
@@ -1649,8 +1652,9 @@ function henchItemDialog(H,index){
     if(original)draft.items[index]=item;else draft.items.push(item);
     if(weapon){
       draft.weapons=(c.weapons||[]).map(w=>({...w}));
-      const w=original&&draft.weapons.find(x=>x.name===original.name);
-      if(w)w.name=item.name;else draft.weapons.push({name:item.name});
+      const w=original&&draft.weapons[ActorInventory.weaponIndex(c,original)];
+      if(w)Object.assign(w,{name:item.name,itemId:item._id});
+      else draft.weapons.push({name:item.name,itemId:item._id});
     }
     if(original&&(original.worn||isWorn(c,original))&&(['armor','shield'].includes(kind)||isProtRow(original))){
       item.worn=true;henchArmour(draft);
@@ -1723,14 +1727,34 @@ function gearBody(c){
   const migration=gm?(c.inventoryVersion?'':'<button class="btn" style="padding:3px 7px;font-size:13px" id="gr-review">Review actor inventories</button>'):'';
   return gStrip(c)+gearLoad(c,L)+'<div class="cw-pack" style="flex:1;min-height:0;padding:0 0 12px;overflow:auto">'+coinBlock+'<div style="display:flex;flex-wrap:wrap;align-items:center;margin:4px 16px">'+breakdown+migration+'</div>'+bar+(tb?'<div class="gr-stick">'+tb+'</div>':'')+'<div style="padding:4px 16px 0">'+pk+'</div></div>';
 }
-function gearDuplicate(r){const c=CUR,n=JSON.parse(JSON.stringify(r));n._id=newGid();delete n.no;delete n.worn;delete n.gearTop;if(n.st)n.st.lit=false;c.items.splice(c.items.indexOf(r)+1,0,n);gearSetup(c);saveChar(c);logl('GM: duplicated '+ESC(gName(r))+'.');}
-function gearDelete(rows){
-  const c=CUR,set=new Set(rows);
-  rows.forEach(r=>{kids(c,r._id).forEach(k=>{if(!set.has(k))k.in=r.in||null;});if(r.st&&r.st.lit){r.st.lit=false;torchLit=false;visCache=null;}});
-  c.items=c.items.filter(x=>!set.has(x));rows.forEach(r=>GEAR.tick.delete(r._id));
-  if(window.deriveGear)deriveGear(c);gearSetup(c);saveChar(c);logl('GM: deleted '+rows.map(r=>ESC(gName(r))).join(', ')+'.');hud();draw();renderWield();
+function gearDuplicate(r){
+  const index=CUR.items.indexOf(r);
+  if(index<0)return toast('Reopen Gear before duplicating.');
+  const snapshot=JSON.stringify(CUR),c=JSON.parse(snapshot),n=JSON.parse(JSON.stringify(r));
+  n._id=newGid();delete n.no;delete n.worn;delete n.gearTop;
+  if(n.st)n.st.lit=false;
+  c.items.splice(index+1,0,n);
+  if(commitPCGear(c,snapshot))logl('GM: duplicated '+ESC(gName(r))+'.');
 }
-// move several rows at once; says what would not go
+function gearDelete(rows){
+  if(rows.some(r=>!CUR.items.includes(r)))return toast('Reopen Gear before deleting.');
+  const snapshot=JSON.stringify(CUR),c=JSON.parse(snapshot);
+  const removed=new Set(rows.map(r=>r._id));
+  c.items=c.items.filter(r=>!removed.has(r._id));
+  for(const r of c.items){
+    const seen=new Set();
+    while(r.in&&removed.has(r.in)){
+      if(seen.has(r.in))return toast('Check nested containers before deleting.');
+      seen.add(r.in);
+      const parent=rowById(CUR,r.in);
+      r.in=parent.in||null;
+      if(parent.away)r.away={...parent.away};
+    }
+  }
+  if(!commitPCGear(c,snapshot))return;
+  rows.forEach(r=>{GEAR.tick.delete(r._id);if(r.st?.lit){torchLit=false;visCache=null;}});
+  logl('GM: deleted '+rows.map(r=>ESC(gName(r))).join(', ')+'.');hud();draw();renderWield();
+}
 function gearLeaveMany(rows){
   const c=CUR,no=[];let n=0;
   {const ok=rows.filter(r=>!isWorn(c,r)&&!(r.st&&r.st.lit)&&!r.treasure&&!r._nocarry&&!awayOf(c,r)&&gState(c,r)[0]!=='e');if(ok.length)leaveAtInn(ok);n=ok.length;rows.forEach(r=>{if(!ok.includes(r))no.push(gShown(r));});}
@@ -1934,6 +1958,7 @@ function gearInfo(c,r){
   document.body.append(d);d.showModal();
 }
 function itemWin(r,library=null){
+  const gearBefore=library?null:JSON.stringify(CUR);
   const c=CUR,gm=isGM()&&!CB,hid=!!r.unid&&!isGM(),d=gDef(r),known=!!(d||isWeaponRow(r)),cont=isCont(r),catCont=!!(d&&(d.capLb||d.accepts)),mg=isMagicCont(r),aw=awayOf(c,r),par=r.in?rowById(c,r.in):null,st=r._new?['c','Carried','']:gState(c,r);
   const F=(id,label,val,w,g,extra)=>'<label class="gr-f" style="width:'+w+'px">'+'<span>'+label+(g?GM_TAG:'')+'</span><input id="'+id+'" value="'+ESC(val==null?'':String(val))+'"'+(g&&!gm?' disabled':'')+(extra||'')+'></label>';
   const where=aw?'Left at the '+ESC(aw.name):par?'In the '+ESC(par.unid&&!isGM()?par.unidName||'unidentified container':gName(par)):st[1]+(st[2]?' · '+ESC(st[2]):'');
@@ -2044,6 +2069,11 @@ function itemWin(r,library=null){
     layout();
   }
   v('iw-save').onclick=()=>{
+    if(library)return saveItem(c,r);
+    return saveItem(JSON.parse(gearBefore),JSON.parse(JSON.stringify(r)));
+  };
+  function saveItem(c,r){
+    const adding=r._new;
     // A transfer or sheet refresh can replace the row while the editor is open.
     if(!r._new){
       const current=rowById(c,r._id);
@@ -2102,9 +2132,12 @@ function itemWin(r,library=null){
         });
         return;
       }
-      if(r._new){delete r._new;c.items.push(r);logl('GM: added '+ESC(nm)+'.');}
+      if(r._new){delete r._new;c.items.push(r);
+      }
     }
-    if(window.deriveGear)deriveGear(c);gearSetup(c);saveChar(c);hud();renderWield();back();
+    if(!commitPCGear(c,gearBefore))return;
+    if(adding)logl('GM: added '+ESC(r.name)+'.');
+    hud();renderWield();back();
   };
   if(v('iw-dup'))v('iw-dup').onclick=()=>{gearDuplicate(r);back();};
   if(v('iw-del'))v('iw-del').onclick=async()=>{if(await GCCDialog.confirm('Delete '+ESC(gName(r))+'?','It is removed from the game, not left on the ground.',{okText:'Delete'})){gearDelete([r]);back();}else itemWin(r);};

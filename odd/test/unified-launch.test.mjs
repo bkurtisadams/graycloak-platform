@@ -456,3 +456,30 @@ test("phone orders, last figure and waiting prompts are distinct",()=>{
   assert.equal(phonePrompt(turn,true).label,"Orders · Bren");
   assert.equal(phonePrompt(plan(roster,new Set(),null,false,"B","A"),false),null);
 });
+
+const aftermath=new Function(body("battleSummary")+"\nreturn battleSummary;")();
+test("a partial victory keeps Kef active and names casualties separately from carriers",()=>{
+  const heroes=["Wag","Kef","Brod","Doran","Aren"].map((name,i)=>({
+    id:name,name,status:"ready",doing:i===3?"dead":"dungeon",hp:[5,1,5,0,5][i],maxHp:i===1?3:5,
+    lastBattle:{fid:"rats",dead:i===3,casualties:1}
+  }));
+  heroes.push({...heroes[0],id:"other",lastBattle:{fid:"old"}});
+  const view=aftermath(heroes,"rats","Kef");
+  assert.deepEqual(view.alerts,["Doran slain","Kef 1/3 HP"]);
+  assert.deepEqual(view.carriers.map(c=>c.id),["Wag","Kef","Brod","Aren"]);
+  assert.equal(view.active.name,"Kef");
+  assert.equal(aftermath(heroes,"rats","Doran").active.name,"Wag");
+  assert.equal(aftermath([heroes[3]],"rats","Doran").active,undefined);
+  assert.deepEqual(aftermath([heroes[0]],"rats","Wag").alerts,["1 slain"]);
+  assert.equal(aftermath(heroes,null,"Wag").recent.length,0);
+});
+test("Back to dungeon restores the saved survivor ahead of the first party member",()=>{
+  const lobby={},delve={lid:"level"}, storage={getItem:()=>JSON.stringify({id:"Kef",lid:"level"}),removeItem(){}};
+  const back=new Function("sessionStorage","table","meUid","lobby","delve","PLAYER","alive","charOf",
+    body("returnScene")+"\nreturn returnScene;")(storage,{cid:"c"},()=>"bob",lobby,delve,true,f=>f.hp>0,()=>({under:{lid:"level"}}));
+  const figs=[{charId:"Wag",hp:5},{charId:"Kef",hp:1},{charId:"Doran",hp:0}];
+  assert.deepEqual(back("rats",figs),{id:"Kef",delve:"level"});
+  assert.equal(lobby.afterFid,"rats");
+  figs[1].hp=0;
+  assert.equal(back("rats",figs).id,"Wag");
+});

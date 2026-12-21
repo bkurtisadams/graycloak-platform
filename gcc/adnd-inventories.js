@@ -136,5 +136,62 @@ window.ActorInventory=(()=>{
     button('Close',()=>dialog.close());
     dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
   }
-  return {view,pack,verify,review};
+  // Older followers have only names on their combat rows. Reserve explicit
+  // links first, then pair the remaining copies in inventory order.
+  function weaponIndex(c,row){
+    const ws=c.weapons||[], linked=w=>w?.itemId!=null;
+    if(row._id!=null){
+      const i=ws.findIndex(w=>linked(w)&&String(w.itemId)===String(row._id));
+      if(i>=0)return i;
+    }
+    const copies=(c.items||[]).filter(r=>r?.name===row.name&&['weapon','ranged'].includes(r.notes)
+      &&!ws.some(w=>linked(w)&&String(w.itemId)===String(r._id)));
+    let n=copies.indexOf(row);
+    return ws.findIndex(w=>w&&!linked(w)&&w.name===row.name&&n--===0);
+  }
+
+  // Sheet edits touch one record only. Keep personal gear separate from
+  // cargo, even when a follower is carrying both.
+  function saveSheet({pc,member,ret,key,snapshot,changes,newId,write}){
+    const live=member?member.ch:pc, original=JSON.parse(snapshot);
+    const stored=JSON.parse(localStorage.getItem(key)||'null');
+    const matches=(member?stored?.members:stored)?.filter(x=>x&&
+      (member?String(x.id)===String(member.id):String(x._id)===String(pc._id)))||[];
+    const record=matches[0], saved=member?record?.ch:record&&view(record);
+    const stale=()=>{throw Error('Inventory changed. Reopen the sheet before editing.');};
+    if(matches.length!==1||!saved||original._id!==live._id||saved._id!==live._id||
+      (member?record.rev!==member.rev: saved._payment!==pc._payment||saved.inventoryVersion!==pc.inventoryVersion||
+        saved._saved!==original._saved||pc._saved!==original._saved||saved.ownerUid!==pc.ownerUid))stale();
+    const patch=Object.fromEntries(Object.entries(changes).filter(([k,v])=>json(v)!==json(original[k])));
+    if('items' in changes||'weapons' in changes){
+      // Check both halves together, including a wield change during editing.
+      for(const k of ['items','weapons','wieldIdx']){
+        if(json(original[k])!==json(live[k]))stale();
+        if(member&&json(original[k])!==json(saved[k]))stale();
+      }
+      if(member&&('items' in patch||'weapons' in patch)){
+        const next={items:(changes.items||live.items||[]).map(r=>({...r,_id:r._id||newId()})),
+          weapons:(changes.weapons||live.weapons||[]).map(w=>({...w}))};
+        if(new Set(next.items.map(r=>String(r._id))).size!==next.items.length)stale();
+        for(const r of next.items)if(['weapon','ranged'].includes(r.notes)){
+          const i=weaponIndex(next,r);
+          if(i>=0)next.weapons[i].itemId=r._id;
+        }
+        Object.assign(patch,next);
+      }
+    }
+    for(const k of Object.keys(patch)){
+      if(json(original[k])!==json(live[k])||(member&&json(original[k])!==json(saved[k])))stale();
+    }
+    if(member)Object.assign(saved,patch);
+    else{
+      patch._saved=Math.max(Date.now(),(+pc._saved||0)+1);
+      stored[stored.indexOf(record)]=pack({...saved,...patch},ret,record.actorInventories);
+    }
+    const expected=json(stored);
+    if(write)write(key,stored);else localStorage.setItem(key,expected);
+    if(json(JSON.parse(localStorage.getItem(key)||'null'))!==expected)throw Error('Inventory was not saved. Check browser storage and retry.');
+    Object.assign(live,patch);
+  }
+  return {view,pack,verify,review,weaponIndex,saveSheet};
 })();
