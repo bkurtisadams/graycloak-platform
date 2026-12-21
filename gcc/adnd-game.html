@@ -556,7 +556,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199915" data-host="scene"></script>
+<script src="adnd-session.js?v=199916" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
@@ -2865,9 +2865,72 @@ function renderWield(){
 // Fixed lights may be lamps, magic or ambient illumination. Only marked fires
 // are eligible. Keep extinction in the scene state, never mutate the map.
 function flameKey(L,i){return '@fire:'+JSON.stringify([L.id??i,L.x,L.y]);}
-function sceneFlame(L){return L.fire===true||['fire','magical-fire','wall-of-fire'].includes(L.kind);}
+function sceneFlame(L,i){
+  const override=doorState[flameKey(L,i)+':type'];
+  if(override==='light'||override==='fire')return override==='fire';
+  if(typeof L.fire==='boolean')return L.fire;
+  return ['hearth','torch','fire','magical-fire','wall-of-fire'].includes(L.kind);
+}
+function saveLighting(next){
+  const key=doorKey();
+  sj(key,next);
+  const stored=lj(key);
+  if(!stored||JSON.stringify(stored)!==JSON.stringify(next)){
+    toast('Could not save lighting. Check browser storage.');
+    return false;
+  }
+  doorState=next;lightVis=[];visCache=null;allyVis.clear();
+  return true;
+}
+function lightingTools(){
+  const lights=S.lights||[];
+  const rows=lights.map((L,i)=>{
+    const key=flameKey(L,i),mode=doorState[key+':type'],fire=sceneFlame(L,i);
+    const distance=Math.round(Math.hypot(tok.x-L.x,tok.y-L.y)*ftSq());
+    const select=['auto','fire','light'].map((v,n)=>'<option value="'+v+'"'+(mode===v?' selected':'')+'>'+['Map default','Fire','Non-fire'][n]+'</option>').join('');
+    return {distance,html:'<div class="row" style="flex-wrap:wrap;gap:6px"><span class="nm">'+ESC(cap(L.kind||'Light'))+' #'+(i+1)+
+      '<small style="display:block">'+distance+' ft · '+(fire?(doorState[key]?'Out':'Lit'):'Non-fire')+'</small></span>'+
+      '<select class="gm-in" aria-label="Light '+(i+1)+' type" data-light-type="'+i+'">'+select+'</select>'+
+      (fire?'<button class="buy" data-light-toggle="'+i+'">'+(doorState[key]?'Relight':'Put out')+'</button>':'')+'</div>'};
+  }).sort((a,b)=>a.distance-b.distance);
+  return '<details id="gm-lighting"><summary style="cursor:pointer;color:var(--gold);padding:10px 0">Lighting &amp; temperature · '+lights.length+' fixed lights</summary>'+
+    '<div class="row"><label class="nm">Local °F <input class="gm-in" id="gm-temp" type="number" min="-100" max="160" placeholder="Auto" style="width:76px" value="'+(doorState['@temperatureF']??'')+'"></label><button class="buy" id="gm-temp-save">Apply</button></div>'+
+    '<small>Clear the temperature to use the scene or weather. Only fires can be extinguished by Frost Brand. Changes are local to this scene and browser.</small>'+
+    '<div id="gm-sources" style="max-height:220px;overflow:auto">'+rows.map(r=>r.html).join('')+'</div></details>';
+}
+function bindLighting(){
+  const panel=win.querySelector('#gm-lighting'),scene=S,level=LV,owner=CUR;
+  if(!panel)return;
+  function commit(next){
+    if(!isGM()||S!==scene||LV!==level||CUR!==owner||!panel.isConnected)return;
+    if(!saveLighting(next))return;
+    const top=panel.querySelector('#gm-sources').scrollTop;
+    panel.outerHTML=lightingTools();
+    win.querySelector('#gm-lighting').open=true;
+    win.querySelector('#gm-sources').scrollTop=top;
+    bindLighting();draw();
+  }
+  panel.querySelector('#gm-temp-save').onclick=()=>{
+    const field=panel.querySelector('#gm-temp');
+    if(!field.reportValidity())return;
+    const next={...doorState};
+    if(field.value==='')delete next['@temperatureF'];else next['@temperatureF']=field.valueAsNumber;
+    commit(next);
+  };
+  panel.querySelectorAll('[data-light-type]').forEach(b=>b.onchange=()=>{
+    const i=+b.dataset.lightType,L=scene.lights[i],key=flameKey(L,i),next={...doorState};
+    if(b.value==='auto')delete next[key+':type'];else next[key+':type']=b.value;
+    if(b.value==='light')delete next[key];
+    commit(next);
+  });
+  panel.querySelectorAll('[data-light-toggle]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.lightToggle,key=flameKey(scene.lights[i],i),next={...doorState};
+    if(next[key])delete next[key];else next[key]=true;
+    commit(next);
+  });
+}
 function activeLights(){
-  return (S.lights||[]).filter((L,i)=>!sceneFlame(L)||!doorState[flameKey(L,i)]);
+  return (S.lights||[]).filter((L,i)=>!sceneFlame(L,i)||!doorState[flameKey(L,i)]);
 }
 function frostWielder(w){
   const pc=w===ME0,c=pc?CUR:w?.ch;
@@ -2875,14 +2938,14 @@ function frostWielder(w){
   return ADNDItemRules.frostBrand(c,pc?curWeapon():hWeapon(w),nowAbs());
 }
 function frostGlow(){
-  const t=S?.temperatureF??window.GHSceneTemperature?.();
+  const t=doorState["@temperatureF"]??S?.temperatureF??window.GHSceneTemperature?.();
   return Number.isFinite(t)&&t<32;
 }
 function frostFires(w){
   const near=L=>Math.hypot(w.x-L.x,w.y-L.y)<=sq5(2)+1e-8&&clearSight(w,L.x,L.y);
   const keys=[];
   (S.lights||[]).forEach((L,i)=>{
-    if(sceneFlame(L)&&near(L)&&!doorState[flameKey(L,i)])keys.push(flameKey(L,i));
+    if(sceneFlame(L,i)&&near(L)&&!doorState[flameKey(L,i)])keys.push(flameKey(L,i));
   });
   return {keys,carried:torchLit&&near(lightSrc())};
 }
@@ -2893,8 +2956,9 @@ function frostAttempt(w){
   const roll=d(100),success=roll<=50;
   if(success){
     if(keys.length){
-      for(const key of keys)doorState[key]=true;
-      sj(doorKey(),doorState);lightVis=[];
+      const next={...doorState};
+      for(const key of keys)next[key]=true;
+      if(!saveLighting(next))return false;
     }
     if(carried)lightOut(false);
     visCache=null;
@@ -8225,6 +8289,7 @@ function gmWin(tab){
     body='<div class="cat">TELEPORT</div><div class="row"><span class="nm">Click anywhere on this map to appear there</span><button class="buy" id="gm-tp"'+(CB?' disabled':'')+'>Teleport</button></div>'+
       '<div class="row"><span class="nm">Go to</span><select id="gm-scene" class="gm-in" style="width:220px">'+opts.map(([v,n])=>'<option value="'+ESC(v)+'"'+(v===SC+'|'+(LV||'')?' selected':'')+'>'+ESC(n)+'</option>').join('')+'</select><button class="buy" id="gm-jump"'+(CB?' disabled':'')+'>Go</button></div>'+
       '<div class="cat">TIME</div><div class="row"><span class="nm">Move the clock on (no healing)</span><input id="gm-hrs" class="gm-in" type="number" min="1" value="8" style="width:64px"><select id="gm-unit" class="gm-in"><option value="60">hours</option><option value="1440">days</option></select><button class="buy" id="gm-time">Advance</button></div>'+
+      lightingTools()+
       '<div class="cat">THIS LEVEL</div><div class="row"><span class="nm">Find every hidden door and unlock every locked one</span><button class="buy" id="gm-doors">Reveal doors</button></div>'+
       '<div class="row"><span class="nm">Bring every monster here back to life, at home, unmet</span><button class="buy" id="gm-respawn"'+(CB?' disabled':'')+'>Restock monsters</button></div>'+
       (SC==='hommlet'&&RET?'<div class="row"><span class="nm">Would-be henchmen in or near Hommlet (GM number)</span><input id="gm-pool" class="gm-in" type="number" min="0" value="'+(SCENES.hommlet.henchPool||0)+'" style="width:56px"><button class="btn" id="gm-poolset">Set for this visit</button></div>':'');
@@ -8267,6 +8332,7 @@ function gmWin(tab){
     if(W('gm-stop'))W('gm-stop').onclick=()=>{closeWin();if(!CB)return;CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});CB.hturn=null;gmLog('ended the fight.');endCombat();};
   }
   if(T==='world'){
+    bindLighting();
     W('gm-tp').onclick=()=>{if(CB)return;gmTeleport=true;closeWin();$('hint').textContent='GM teleport: click where you want to appear · Esc cancels';toast('Click the map to teleport.');};
     W('gm-jump').onclick=async()=>{if(CB)return;const [sc,lv]=W('gm-scene').value.split('|');closeWin();await gmJump(sc,lv||null);};
     W('gm-time').onclick=()=>{const n=Math.max(1,+W('gm-hrs').value||1)*(+W('gm-unit').value);addMinutes(CUR,n);gmLog('moved the clock on '+(n>=1440?n/1440+' day'+(n>1440?'s':''):n/60+' hour'+(n>60?'s':''))+'.');hud();draw();};
