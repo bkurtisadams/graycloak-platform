@@ -157,6 +157,19 @@
     if (f.poison && !dead()) poison();
     return true;
   }
+  // These dungeon jets and gas bursts are single-segment 2d6 exposures.
+  function fireTrap(oil=false){
+    if(ADNDProtection.fireWard(CUR,curWeapon(),nowAbs())){
+      const hit=ADNDProtection.fireHit(0,2,12,oil);
+      if(!hit.damage){sys('Fire resistance protects you from the burning oil.');return;}
+      hurt(hit.damage,'Fire resistance limits the burst');
+      if(!save('BW'))items('fire',1,'Burnt');
+      return;
+    }
+    const n=roll('2d6');
+    if(save('BW'))hurt(Math.floor(n/2),'Half damage');
+    else {hurt(n,'Full damage');items('fire',1,'Burnt');}
+  }
   async function fall(ft, how) {
     hurt(ft >= 50 ? roll('15d6') : ft >= 40 ? roll('10d6') : ft >= 30 ? roll('6d6') : ft >= 20 ? roll('3d6') : roll('1d6'), how || 'The fall');
     items('fall', Math.floor(ft / 10), 'Broken in the fall');
@@ -177,18 +190,19 @@
       else {
         await fall(f.fall, 'The fall');
         if (f.spike && !dead()) { hurt(roll('1d6'), 'The spikes'); if (f.poison && !dead()) poison(); }
-        if (f.oil && !dead()) { if (save('BW')) hurt(Math.floor(roll('2d6') / 2), 'The burning oil (half)'); else { hurt(roll('2d6'), 'The burning oil'); items('fire', 1, 'Burnt'); } }
+        if (f.oil && !dead()) fireTrap(true);
         if (f.block && !dead()) blockHit(tier);
         if (!dead()) { if (f.lid) strTurns('force the trap door open and climb out'); else { addMinutes(CUR, 10); nar('It takes you a turn to climb out of the pit.'); } }
       }
     } else if (f.k === 'block') blockHit(tier);
     else if (f.k === 'hit') attack(f);
+    else if (f.k === 'half' && f.item==='fire') fireTrap();
     else if (f.k === 'half') {
       const n = roll(f.dmg);
       if (save(f.save)) hurt(Math.floor(n / 2), 'Half damage'); else { hurt(n, 'Full damage'); items(f.item, 1, f.item === 'acid' ? 'Eaten by the acid' : f.item === 'fire' ? 'Burnt' : 'Blasted'); }
     } else if (f.k === 'flam') {
       if (!torchLit) nar('Nothing comes of it — you carry no flame. The gas slowly clears.');
-      else { nar('Your flame touches it off — the gas explodes!'); const n = roll('2d6'); if (save('BW')) hurt(Math.floor(n / 2), 'Half damage'); else { hurt(n, 'Full damage'); items('fire', 1, 'Burnt'); } }
+      else { nar('Your flame touches it off — the gas explodes!'); fireTrap(); }
     } else if (f.k === 'gas') {
       const n = d(6);
       if (f.eff !== 'fog' && save('PPD')) nar('You hold your breath and get clear of it.');

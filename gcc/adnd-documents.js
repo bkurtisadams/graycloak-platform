@@ -385,6 +385,9 @@ function combatEditor(host,r,type,section){
   const spend=document.createElement('button');spend.type='button';spend.className='btn';spend.textContent='Spend 1';spend.id='iw-spend';
   spend.onclick=()=>{const f=fields.charges.el;if(+f.value>0)f.value=+f.value-1;sync();};
   const abilities=abilityEditor(panel,old);
+  const ward=document.createElement('label'),fire=document.createElement('input');
+  fire.type='checkbox';fire.id='iw-fire';fire.checked=weaponFire(old);
+  ward.append(fire,' Fire resistance while wielded');panel.append(ward);
   const trigger=document.createElement('label'),effect=document.createElement('select');
   effect.id='iw-on20';
   for(const [value,title] of [['','None'],['steal','Steal life · magic save'],['venom','Inject venom · poison save']])effect.add(new Option(title,value));
@@ -396,7 +399,7 @@ function combatEditor(host,r,type,section){
     const t=type.value,weapon=t==='weapon',both=weapon||t==='armor';
     const show=both||magic.checked||t==='magic item'||old.charges!=null;
     abilities.box.hidden=!weapon;
-    panel.hidden=!show;hint.hidden=!both;cost.hidden=trigger.hidden=!weapon;
+    panel.hidden=!show;hint.hidden=!both;ward.hidden=cost.hidden=trigger.hidden=!weapon;
     for(const {l,group} of Object.values(fields))l.hidden=!(group==='all'||group===t||group==='both'&&both);
     fields.throwRange.l.hidden=!weapon||!window.ADNDEquipment?.findWeapon?.(r.name)?.thrown;
     spend.disabled=!(+fields.charges.el.value>0);
@@ -423,6 +426,7 @@ function combatEditor(host,r,type,section){
     if(result.move%10)throw Error('Use a movement cap in multiples of 10 feet.');
     if(result.maximum!=null&&(result.charges==null||result.charges>result.maximum))throw Error('Set remaining charges within the maximum.');
     if(result.charges!=null&&qty!==1)throw Error('Separate charged items before editing.');
+    if(!ward.hidden&&(fire.checked||old.fireResistance!=null||weaponFire(old)))result.fireResistance=fire.checked;
     if(!trigger.hidden&&effect.value){
       const limit=effect.value==='steal'?9:6;
       if(auto.checked)throw Error('Choose either per-attack spending or a natural 20 effect.');
@@ -436,6 +440,11 @@ function combatEditor(host,r,type,section){
     }
     return result;
   };
+}
+// Older Frost Brand documents carried the named ability before the explicit toggle.
+function weaponFire(x){
+  return x?.fireResistance===true||(x?.fireResistance==null&&Array.isArray(x?.abilities)&&
+    x.abilities.some(a=>a?.name==='Frost Brand'&&a.target==='fiery'&&a.bonus===6));
 }
 function owned(c,w){
   return (c?.items||[]).find(r=>w.itemId?r._id===w.itemId:r.name===w.name&&!r.away&&!r._nocarry);
@@ -525,7 +534,7 @@ function editor(host,r,container){
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwProfile,damageFactor,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({weaponFire,owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwProfile,damageFactor,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
 
 // OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their
@@ -534,7 +543,7 @@ window.ADNDProtection=(()=>{
   const bracers=/\bbracers?\s+of\s+(armou?r|defen[cs]e)\b/i;
   const ring=/\bring(?:\s+of\s+|,\s*)protection\b/i;
   // An explicit document, including "none", wins over legacy name detection.
-  const kinds={none:'No wearer effects',ring:'Protection ring',bracers:'Bracers of armor',worn:'Other worn protection'};
+  const kinds={none:'No wearer effects',ring:'Protection ring',fire:'Ring of Fire Resistance',bracers:'Bracers of armor',worn:'Other worn protection'};
   const slots=Object.freeze({ring:'Ring',wrists:'Wrists',neck:'Neck',back:'Cloak',hands:'Hands',feet:'Feet',head:'Head',waist:'Waist',eyes:'Eyes',body:'Robe'});
   function inferred(r){
     if(!r||r.treasure||!['magical','magic','supply','equipment','magic item',''].includes(r.notes||''))return '';
@@ -546,7 +555,7 @@ window.ADNDProtection=(()=>{
   function slot(r){
     if(!r||r.treasure)return '';
     const e=effects(r);
-    if(e?.kind==='ring')return 'ring';
+    if(e?.kind==='ring'||e?.kind==='fire')return 'ring';
     if(e?.kind==='bracers')return 'wrists';
     const data=r.itemRules?.effects;
     if(data&&Object.hasOwn(data,'slot'))return valid(data)?data.slot:'';
@@ -570,12 +579,13 @@ window.ADNDProtection=(()=>{
   function valid(e){
     return !!e&&(!Object.hasOwn(e,"slot")||e.slot===""||typeof e.slot==="string"&&Object.hasOwn(slots,e.slot))&&e.version===1&&Object.hasOwn(kinds,e.kind)&&
       [e.ac,e.save].every(n=>Number.isInteger(n)&&n>=0&&n<=20)&&
-      (e.kind==='none'?e.ac===0&&e.save===0:e.kind==='bracers'?e.ac>0:e.ac+e.save>0);
+      (e.kind==='fire'?(!e.slot||e.slot==='ring')&&e.ac===0&&e.save===0:e.kind==='none'?e.ac===0&&e.save===0:e.kind==='bracers'?e.ac>0:e.ac+e.save>0);
   }
   function effects(r){
     if(!r||r.treasure)return null;
     const e=r.itemRules?.effects;
     if(e!=null)return valid(e)&&e.kind!=='none'?e:null;
+    if(r.magic&&/^ring of fire resistance$/i.test(r.name))return {version:1,kind:'fire',slot:'ring',ac:0,save:0};
     if(ring.test(r.name)){
       const ac=plus(r);
       return {version:1,kind:'ring',ac,save:Math.min(3,ac)};
@@ -590,6 +600,7 @@ window.ADNDProtection=(()=>{
   function describe(r){
     const e=effects(r);
     if(!e)return '';
+    if(e.kind==='fire')return 'Fire resistance while worn';
     return [e.kind==='bracers'?'Base AC '+(10-e.ac):e.ac?'AC −'+e.ac:'',
       e.save?'Saves +'+e.save:'',e.kind==='ring'&&e.ac?'AC requires nonmagical or no armor':''].filter(Boolean).join(' · ');
   }
@@ -618,12 +629,13 @@ window.ADNDProtection=(()=>{
     const ac=input('ac','AC improvement'),save=input('save','Wearer saves +');
     const hint=document.createElement('small');hint.style.gridColumn='1/-1';grid.append(hint);
     function sync(){
-      place.disabled=['ring','bracers'].includes(mode.value);
-      place.value=mode.value==='ring'?'ring':mode.value==='bracers'?'wrists':chosen;
+      place.disabled=['ring','fire','bracers'].includes(mode.value);
+      place.value=['fire','ring'].includes(mode.value)?'ring':mode.value==='bracers'?'wrists':chosen;
       const on=mode.value!=='none';
-      for(const el of [ac,save])el.parentElement.style.display=on?'':'none';
+      for(const el of [ac,save])el.parentElement.style.display=on&&mode.value!=='fire'?'':'none';
       hint.hidden=!on;
-      hint.textContent=mode.value==='bracers'?'Base AC '+(10-Number(ac.value))+' without armor or shield.':
+      hint.textContent=mode.value==='fire'?'Resists fire while worn. Does not stack with Frost Brand.':
+        mode.value==='bracers'?'Base AC '+(10-Number(ac.value))+' without armor or shield.':
         mode.value==='ring'?'Magic armor blocks only the AC bonus. The strongest ring applies.':
         'While worn. Only the highest bonus of each kind from other worn protection applies.';
     }
@@ -638,6 +650,7 @@ window.ADNDProtection=(()=>{
       if(!['equipment','magic item'].includes(type))throw Error('Choose Equipment or Magic item for worn protection.');
       if(qty!==1)throw Error('Separate wearable items before assigning effects.');
       const e={version:1,kind:mode.value,slot:k,ac:Number(ac.value),save:Number(save.value)};
+      if(e.kind==='fire')return {...e,ac:0,save:0};
       if(!valid(e)||!ac.checkValidity()||!save.checkValidity())throw Error('Use whole bonuses from 0 to 20. Give at least one bonus and set AC for bracers.');
       return e;
     };
@@ -666,6 +679,7 @@ window.ADNDProtection=(()=>{
       if(!active(r,clock))continue;
       const e=effects(r);
       if(!e)continue;
+      if(e.kind==='fire'){if(src)src.fire=true;continue;}
       if(e.kind==='ring'||k==='ring'){
         if(e.ac>band||(e.ac===band&&e.save>bandSave)){band=e.ac;bandSave=e.save;if(src)src.band=r;}
       }else if(e.kind==='bracers'){
@@ -708,7 +722,8 @@ window.ADNDProtection=(()=>{
         else notes.push('No AC enchantment');
         if(armor&&p.blocked&&p.ring)notes.push('Blocks ring AC');
       }else if(e){
-        if(e.kind==='ring'||slot(r)==='ring'){
+        if(e.kind==='fire')benefit.push('Fire resistance');
+        else if(e.kind==='ring'||slot(r)==='ring'){
           if(src.band!==r)notes.push('Another ring takes precedence');
           else{
             if(e.ac&&p.blocked)notes.push('AC blocked by magical armor');
@@ -735,6 +750,7 @@ window.ADNDProtection=(()=>{
         const hit=rules.against({magic:power.bonus,versus:power.versus},target);
         if(!power.allowed)notes.push('No charges');
         else{
+          if(rules.weaponFire(x))benefit.push('Fire resistance');
           if(hit.magic)benefit.push('Attack +'+hit.magic+' · Damage +'+hit.magic);
           const melee=rules.damageFactor({...weapon,meleePowers:power.meleePowers},target);
           if(melee>1)benefit.push('Melee ×'+melee);
@@ -796,7 +812,21 @@ window.ADNDProtection=(()=>{
     const detail=entries.map(([label,v])=>(v<0?' − ':' + ')+Math.abs(v)+' '+label).join('');
     return {ok:total>=need,total,text:'d20 <b>'+roll+'</b>'+detail+(detail?' = '+total:'')+', needs '+need};
   }
-  return Object.freeze({breakdown,panel,slot,conflict,status,valid,effects,describe,editor,isRow,worn,profile,apply,note,save});
+  function fireWard(c,weapon,minute){
+    if(!c)return false;
+    const src={overflow:new Set()};
+    profile(c,()=>minute,src);
+    if(src.fire)return true;
+    const rules=window.ADNDItemRules,r=weapon&&rules.owned(c,weapon);
+    return !!(r&&!r.in&&!r.away&&!r._nocarry&&rules.weaponFire(r.itemRules?.combat)&&rules.powered(r,minute));
+  }
+  // One direct exposure. Use the maximum possible damage, never the rolled total.
+  function fireHit(damage,dice,maximum,ordinary=false){
+    if(ordinary)return {damage:0,bonus:0};
+    if(maximum<=24)return {damage:1,bonus:0};
+    return {damage:Math.max(1,damage-2*dice),bonus:4};
+  }
+  return Object.freeze({fireWard,fireHit,breakdown,panel,slot,conflict,status,valid,effects,describe,editor,isRow,worn,profile,apply,note,save});
 })();
 
 // OSRIC GM Guide 2.13.2. A stack has at most one opened bottle, used first.

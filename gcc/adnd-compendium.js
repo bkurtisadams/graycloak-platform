@@ -9,6 +9,9 @@ window.GCCCompendium=(()=>{
       }
     }
     for(const [name,weight,cap,treasureValue] of bags)rows.push({name,weight,cap,treasureValue,material:'cloth',cat:'supply',group:'Magic items',magic:true});
+    rows.push({name:'Ring of Fire Resistance',effects:{version:1,kind:'fire',slot:'ring',ac:0,save:0},
+      description:'While worn, ignores ordinary fire. Very hot fire deals 1 HP per exposed segment. Exceptional fire grants +4 to save and reduces damage by 2 per die.',
+      weight:0,cat:'magical',group:'Magic items',magic:true});
     for(let n=1;n<=5;n++)rows.push({name:'Ring of Protection +'+n,effects:{version:1,kind:'ring',ac:n,save:Math.min(3,n)},weight:0,cat:'magical',group:'Magic items',magic:true});
     function weapon(id,name,description,combat,aliases=[]){
       const base=E.WEAPONS[id];
@@ -22,8 +25,8 @@ window.GCCCompendium=(()=>{
         {...dwarf,name:'Dwarven Thrower',bonus:3,returning:true,thrownFactor:2},
         {...dwarf,name:'Giant Strike',bonus:0,target:'giant',thrownFactor:3}
       ]},['Dwarven Thrower','Hammer of the Dwarves']);
-    weapon('long_sword','Frost Brand','+3 or +6 against fire users and dwellers. GM resolves fire resistance, extinguishing fires and light.',
-      {bonus:3,abilities:[{version:1,name:'Frost Brand',race:'',cls:'',bonus:6,target:'fiery'}]});
+    weapon('long_sword','Frost Brand','+3 or +6 against fire users and dwellers. While wielded, protects as a Ring of Fire Resistance. GM resolves extinguishing and light.',
+      {bonus:3,fireResistance:true,abilities:[{version:1,name:'Frost Brand',race:'',cls:'',bonus:6,target:'fiery'}]});
     weapon('long_sword','Trollbane','+1 or +3 against regenerating enemies.',
       {bonus:1,abilities:[{version:1,name:'Trollbane',race:'',cls:'',bonus:3,target:'regenerating'}]});
     weapon('long_sword','Nine Lives Stealer','+2. Natural 20 forces a magic save. A failed save kills and costs one charge.',

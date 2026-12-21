@@ -139,6 +139,7 @@
       if(type==='scroll'||type==='wand'){d(type==='scroll'?'I':'H');return finish();}
       if(type==='ring'){
         const n=d('G');
+        if(n===4)return finish('Ring of Fire Resistance','',0,5000);
         if(n<8||n>12||d('G protection',100)>90)return finish();
         const p=d('Protection',100);
         if([69,70,93,98].includes(p))return finish(); // aura variants
