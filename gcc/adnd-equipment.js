@@ -234,8 +234,9 @@ const SUPPLIES = {
   barding_plate:    G('mounts', 'Barding, plate', 500, 500, { barding: true, town: true, source: 'PHB/UA' }),
   wagon_small:      G('mounts', 'Wagon, small', 100, 0, { vehicle: true }),
   wagon_large:      G('mounts', 'Wagon, large', 250, 0, { vehicle: true }),
-  // not OSRIC equipment: kept for the old temple shop and saved characters
-  healing_potion:   G('magic', 'Potion of Healing', 200, 1, { shop: 'temple', heal: [2, 4, 2], magic:true, treasureValue:400, description:'Restores 2d4+2 HP, up to maximum HP. Apply manually.' }),
+  // Healing is temple stock. Extra-Healing is a treasure or GM grant.
+  extra_healing_potion: G('magic', 'Potion of Extra-Healing', 800, 1, { shop:'loot', heal:[3,8,3], magic:true, treasureValue:800, description:'Drink the entire bottle for 3d8+3 HP or take three separate portions for 1d8 HP each.' }),
+  healing_potion:   G('magic', 'Potion of Healing', 200, 1, { shop: 'temple', heal: [2, 4, 2], magic:true, treasureValue:400, description:'Restores 2d4+2 HP, up to maximum HP.' }),
   antidote:         G('magic', 'Antidote', 100, 1, { shop: 'temple' }),
 };
 const GROUP_NAMES = { light: 'Light', food: 'Food and drink', containers: 'Containers', gear: 'Adventuring gear', clothing: 'Clothing', mounts: 'Mounts, tack and wagons', magic: 'Potions' };

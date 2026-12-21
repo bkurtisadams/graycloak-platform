@@ -543,10 +543,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=196400"></script>
 <script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=199910"></script>
+<script src="adnd-equipment.js?v=199911"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
-<script src="adnd-treasure.js?v=199910"></script>
+<script src="adnd-treasure.js?v=199911"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199910" data-host="scene"></script>
+<script src="adnd-session.js?v=199911" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199910"></script>
+<script src="adnd-documents.js?v=199911"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -570,13 +570,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
-<script src="adnd-road.js?v=199910"></script>
+<script src="adnd-road.js?v=199911"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=199910"></script>
+<script src="adnd-dungeon.js?v=199911"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -3153,7 +3153,7 @@ function declarers(){
 const DK_ATK=new Set(['attack','charge','close','missile']);
 const DWORD={attack:'a melee attack',heroic:'a heroic assault',charge:'a charge',close:'to close with a foe',missile:'a missile attack',move:'a move',flee:'to flee',other:'another action',none:'no action'};
 const DK_LIST=[['attack','Melee attack'],['heroic','Heroic assault'],['charge','Charge'],['close','Close'],['missile','Missile attack'],['move','Move'],['parry','Parry'],['set','Set against a charge'],['flee','Flee'],['talk','Negotiate'],['cast','Cast a spell'],['other','Other action…'],['none','Take no action']];
-const OTHER_L={turn:'Turn undead',bind:'Bind wounds',door:'Open or close a door',light:'Light a torch or lantern'};
+const OTHER_L={drink:'Drink potion',turn:'Turn undead',bind:'Bind wounds',door:'Open or close a door',light:'Light a torch or lantern'};
 // ── one contingency for each character (1.6.1.2): "if this, then that" in place of the declared action; fixed at the roll,
 // tried once when he comes to act ──
 const ALT_IF=[['charged','I am charged'],['hurt','I am wounded before I act'],['engaged','a foe is in reach when I act'],['clear','no foe is in reach when I act'],['fallen','one of us has fallen'],['stuck','my action cannot be done']];
@@ -3194,7 +3194,7 @@ function altFire(w,x){
 function wEngaged(w){return CB.foes.filter(f=>fighting(f)&&canReach(f,w));}
 function wBarred(w,f){return w===ME0?CB.pcNoAtk.has(f):CB.noAtk.has(fk(w)+'>'+fk(f));}
 function otherSubs(w){
-  const L=[];if(castOptions(w).some(o=>o.turn&&o.ok))L.push('turn');
+  const L=[];if(healingBottles(w).length)L.push('drink');if(castOptions(w).some(o=>o.turn&&o.ok))L.push('turn');
   if((CB.pcOut&&curHp()>-10&&!CUR.bound&&w!==ME0)||CB.allies.concat(party().filter(m=>m.fallen)).some(m=>m!==w&&aHp(m)<=0&&!m.dead&&!m.bound&&okPos(m)))L.push('bind');
   if(doorNear(w.x,w.y,2.2))L.push('door');
   if(w===ME0&&!torchLit&&!curWeapon().twoHand&&(lanternItem()||(CUR.items||[]).some(i=>/torch/i.test(i.name||'')&&+(i.qty||1)>0)))L.push('light');
@@ -3386,8 +3386,52 @@ function parryInstead(w){
   line(wTag(w)+' parries instead: foes are −'+parryOf(w)+' to hit in melee for the rest of the round.');if(w===ME0)afterPlayer();else henchEnd();
 }
 // another action, carried out
+function healingBottles(w){
+  const c=w===ME0?CUR:w?.ch;
+  return (c?.items||[]).filter(r=>['healing','extra'].includes(ADNDUses.kind(r))&&!ADNDUses.reason(c,r,nowAbs()));
+}
+function potionTurn(w){
+  const battle=CB,c=w===ME0?CUR:w.ch,rows=healingBottles(w);
+  if(!rows.length)return toast('No usable healing potion or already at full HP.');
+  const dlg=document.createElement('dialog');
+  dlg.style.cssText='background:#251c14;color:#eee2cc;border:1px solid #ac8548;border-radius:6px;padding:16px;width:min(350px,85vw)';
+  const add=(tag,label,style='')=>{const el=document.createElement(tag);el.textContent=label;el.style.cssText=style;dlg.append(el);return el;};
+  dlg.onkeydown=e=>e.stopPropagation();dlg.onclose=()=>dlg.remove();
+  add('strong','Drink potion · '+(c.characterName||'Character'));
+  add('div','Takes effect 1d4+1 segments later. Ends your turn.','margin:8px 0');
+  const turn=CB.oi,round=CB.round;
+  for(const r of rows){
+    add('div',r.name,'margin-top:10px;color:#e2b45c');
+    ADNDUses.controls(c,r,add,nowAbs(),'',mode=>{
+      if(CB!==battle||CB.round!==round||CB.oi!==turn||actorNow()!==w||declOf(w)?.sub!=='drink'||!healingBottles(w).includes(r))throw Error('Turn changed.');
+      const result=ADNDUses.use(c,r,mode,nowAbs());
+      const due=castEnd(CB.seg,d(4)+2);
+      if(!SceneEconomy.run(()=>{
+        c.items=result.items;
+        if(w!==ME0)saveRet();
+        saveChar(CUR);return true;
+      }))throw Error('Potion not saved. Reopen the action.');
+      (CB.doses??=[]).push({...due,w,dose:true,amount:result.amount,dice:result.dice});
+      dlg.close();
+      line(wTag(w)+' drinks '+ESC(r.name)+' · healing in round '+due.round+', segment '+due.done+'.');
+      wEnd(w);
+    });
+  }
+  add('button','Cancel','display:block;margin-top:14px').onclick=()=>dlg.close();
+  document.body.append(dlg);dlg.showModal();
+}
+function settleDose(p){
+  const pc=p.w===ME0,c=pc?CUR:p.w.ch;
+  if(!c||p.w.dead||+c.hpCurrent<=-10)return;
+  const old=+c.hpCurrent;
+  c.hpCurrent=Math.min(+c.hpMax,old+p.amount);
+  if(pc)saveChar(CUR);else saveRet();
+  line(wTag(p.w)+' · '+p.dice+' rolled '+p.amount+', healed '+(c.hpCurrent-old)+' HP ('+old+' → '+c.hpCurrent+').');
+  hud();
+}
 function otherAct(w,pt){
   const x=declOf(w);if(!x||x.k!=='other')return false;
+  if(x.sub==='drink'){potionTurn(w);return true;}
   if(x.sub==='turn'){turnUndead(w);return true;}
   if(x.sub==='light'&&w===ME0){if(!torchLit)toggleTorch();if(!torchLit||!CB)return true;afterPlayer();return true;}
   if(x.sub==='door'&&pt){const d=doorNear(pt[0],pt[1],.9);if(!d){toast('Click the door.');return true;}if(Math.hypot(doorMid(d)[0]-w.x,doorMid(d)[1]-w.y)>2.2){toast('Too far from that door.');return true;}
@@ -4547,7 +4591,7 @@ function restDays(n,slept=()=>true){
   restAllies(n);restSpells(slept);return r.hp-before;
 }
 
-function endCombat(){if(!CB)return;CombatSave.clear();try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
+function endCombat(){if(!CB)return;(CB.doses||[]).splice(0).forEach(settleDose);CombatSave.clear();try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
   if(window.ADNDQuests)ADNDQuests.tick();
   if(SC==='road'&&window.ADNDRoad)setTimeout(()=>ADNDRoad.afterCombat(),300);}
 // ── combat display ──
@@ -6123,6 +6167,7 @@ function grantItem(c,it){
   if(!c.items)c.items=[];
   const per=Math.round((it.weight||0)*10/(it.qty||1)*100)/100;    // stored per unit, in coins (10 to the pound)
   const row={name:it.name,qty:(it.qty||1),weight:per,location:'',notes:it.mount?'mount':it.vehicle?'wagon':it.barding?'barding':cat,_id:newGid()};
+  if(it.heal){row.magic=true;row.ref=it.id;row.heal=[...it.heal];}
   if(it.mount||it.vehicle||it.barding)row._nocarry=true;     // beasts and wagons carry themselves (their loads are not worked out yet)
   const stack=(cat==='supply'||cat==='ammo')&&!row._nocarry,t=stack?stowSpot(c,row):null,tid=t?t._id:null;
   const ex=stack?c.items.find(x=>x.name===it.name&&(x.in||null)===tid&&!x.treasure&&!isCont(x)&&!x.st):null;
@@ -7123,7 +7168,14 @@ function castEnd(seg,ct){
   if(CB.inSurprise){const sm=CB.surMax||0;if(end<=sm)return {round:0,done:end};const o=end-sm;return {round:1+Math.floor((o-1)/10),done:(o-1)%10+1};}
   return {round:CB.round+Math.floor((end-1)/10),done:(end-1)%10+1};
 }
-function resolvePending(upto){if(!CB||!CB.pending)return;const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);CB.pending=CB.pending.filter(p=>!isDue(p));due.forEach(p=>{if(!p.lost){if(p.round===CB.round){CB.seg=p.done;advanceChargers(p.done);}resolveSpell(p);
+function resolvePending(upto){if(!CB)return;CB.pending??=[];const isDue=p=>p.round<CB.round||(p.round===CB.round&&p.done<=upto),due=CB.pending.filter(isDue);
+  CB.pending=CB.pending.filter(p=>!isDue(p));
+  if(CB.doses?.length){
+    due.push(...CB.doses.filter(isDue));
+    CB.doses=CB.doses.filter(p=>!isDue(p));
+    due.sort((a,b)=>a.round-b.round||a.done-b.done);
+  }
+  due.forEach(p=>{if(!p.lost){if(p.dose){settleDose(p);return;}if(p.round===CB.round){CB.seg=p.done;advanceChargers(p.done);}resolveSpell(p);
   // a spell that goes off in a surprise segment takes the caster's action for that segment
   if(CB&&CB.inSurprise){if(p.w===ME0)CB.pcDone=true;else if(CB.went)CB.went.add(p.w);}}});}
 // GM ruling (14 Dec 2026): damage before the segment a spell goes off loses it; damage in that very segment does not —
@@ -7717,7 +7769,7 @@ function fightBar(row){
     go='<span class="gs"><b>'+ESC(dc.I.name)+(need?'':ESC(tn(dc.tgt)))+'</b><small style="color:'+(ok?'var(--good)':'var(--foe)')+'">'+
       (need?'Choose target with Cast (2)':ok?'In reach':'Out of reach')+' · '+left(dc.e)+' ready</small></span>';}
   else if(!insp&&dc&&stuck){if(armed(you?curWeapon():hWeapon(w))&&!dc.alt&&!dc.via){go=btn('Parry instead',ESC(stuck.charAt(0).toUpperCase()+stuck.slice(1)),'var(--foe)');fn=()=>parryInstead(w);}else go='<span class="gs"><span style="color:var(--foe)">'+ESC(stuck.charAt(0).toUpperCase()+stuck.slice(1))+(dc.alt&&!dc.altDone?' · your contingency does not apply':'')+'</span></span>';}
-  else if(!insp&&dc&&dc.k==='other'&&(dc.sub==='turn'||dc.sub==='light')){go=btn(OTHER_L[dc.sub]);fn=()=>otherAct(w);}
+  else if(!insp&&dc&&dc.k==='other'&&(dc.sub==='turn'||dc.sub==='light'||dc.sub==='drink')){go=btn(OTHER_L[dc.sub]);fn=()=>otherAct(w);}
   extra.innerHTML=go;
   if(also){
     row.innerHTML='<button class="sb" id="sel-also">Inspect · '+ESC(nameOfW(also))+'</button>';
@@ -8233,18 +8285,18 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199910"></script>
+<script src="adnd-charwin.js?v=199911"></script>
 <script src="adnd-items.js?v=199800"></script>
-<script src="adnd-traps.js?v=199910"></script>
-<script src="adnd-sheet-runtime.js?v=199910"></script>
+<script src="adnd-traps.js?v=199911"></script>
+<script src="adnd-sheet-runtime.js?v=199911"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199910"></script>
+<script src="adnd-compendium.js?v=199911"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=199400"></script>
-<script src="adnd-monster-book.js?v=199910"></script>
+<script src="adnd-monster-book.js?v=199911"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>

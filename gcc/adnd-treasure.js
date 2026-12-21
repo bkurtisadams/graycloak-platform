@@ -131,7 +131,11 @@
         const n=type==='any'?d('A'):type==='limited'?[1,2,3,7,8,9,10,11,12,13,14,15,16,17,18][d('A restricted',15)-1]: [1,2,3,7,8,9,19,20][d('A restricted',8)-1];
         type=n<=3?'armour':n<=6?'misc':n<=9?'weapon':n<=13?'potion':n===14?'ring':n===15?'wand':n<=18?'scroll':'sword';
       }
-      if(type==='potion')return finish(d('F')===10?'Potion of Healing':'');
+      if(type==='potion'){
+        const n=d('F');
+        if(n===6&&d('F subtype',100)<=35)return finish('Potion of Extra-Healing');
+        return finish(n===10?'Potion of Healing':'');
+      }
       if(type==='scroll'||type==='wand'){d(type==='scroll'?'I':'H');return finish();}
       if(type==='ring'){
         const n=d('G');

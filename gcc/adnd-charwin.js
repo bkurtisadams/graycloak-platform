@@ -1865,6 +1865,34 @@ function gearInfo(c,r){
     }
     if(r.memo)add('p',r.memo,'white-space:pre-wrap;margin:8px 0');
   }
+  if(window.ADNDUses?.kind(r)){
+    const unchanged=sheetRevision(c),before=JSON.stringify(c),battle=CB;
+    const locked=()=>battle?(ADNDUses.kind(r)==='charge'?'Manual charges are available outside combat.':'In combat, declare Other action → Drink potion.'):henchLocked()?'Finish travel first.':'';
+    window.ADNDUses.controls(c,r,add,nowAbs(),locked(),mode=>{
+      if(CB||locked()||!unchanged()||JSON.stringify(c)!==before)throw Error('Sheet changed. Reopen the item.');
+      const result=window.ADNDUses.use(c,r,mode,nowAbs()),oldHP=+c.hpCurrent;
+      const patch={items:result.items};
+      if(result.amount)patch.hpCurrent=result.hpCurrent;
+      if(c===CUR){
+        const apply=()=>{Object.assign(c,patch);saveChar(c);return true;};
+        if(typeof SceneEconomy!=='undefined'){
+          if(!SceneEconomy.run(apply))throw Error('Could not save. Reopen the item.');
+        }else{
+          try{
+            apply();
+            const saved=allChars().find(x=>String(x._id)===String(c._id));
+            if(!saved||JSON.stringify(saved.items)!==JSON.stringify(c.items)||saved.hpCurrent!==c.hpCurrent)throw Error('Could not save. Reopen the sheet.');
+          }catch(e){Object.assign(c,JSON.parse(before));throw e;}
+        }
+      }else{
+        const h=holderById(GEAR.who);
+        if(h?.m?.ch!==c||!saveHenchChange({...h,snapshot:before},patch,'inv'))throw Error('Reopen the henchman sheet.');
+      }
+      d.close();
+      logl(ESC(c.characterName||'Character')+' · '+ESC(r.name)+' · '+(result.amount?result.dice+' rolled '+result.amount+', healed '+(result.hpCurrent-oldHP)+' HP ('+oldHP+' → '+result.hpCurrent+')':result.charges+' charges left'));
+      if(c===CUR){hud();charWin('inv');}
+    });
+  }
   if(r.treasure==='magic'&&levelGM(c)){
     const unchanged=sheetRevision(c),before=JSON.stringify(c);
     window.ADNDTreasure.identifyUI(r,add,item=>{
@@ -2041,7 +2069,7 @@ function itemWin(r,library=null){
       else if(['weapon','ranged','armor','shield'].includes(r.notes))r.notes='supply';
       if(window.ADNDProtection.effects(r)||r.itemRules.artifact||r.itemRules.enhancement||r.itemRules.combat?.abilities?.length||r.itemRules.combat?.bonus)v('iw-magic').checked=true;
     }
-    if(hid){}else if(known){if(nm===r.name)delete r.label;else r.label=nm;}else{r.name=nm;delete r.label;}
+    if(hid){}else if(known||(!gm&&ADNDUses.kind({name:nm}))){if(nm===r.name)delete r.label;else r.label=nm;}else{r.name=nm;delete r.label;}
     const memo=v('iw-memo').value.trim();if(memo)r.memo=memo;else delete r.memo;
     if(gm){
       if(d?.capQty)r.capQty=num('iw-ammo');

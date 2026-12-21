@@ -784,3 +784,75 @@ window.ADNDProtection=(()=>{
   }
   return Object.freeze({breakdown,panel,slot,conflict,status,valid,effects,describe,editor,isRow,worn,profile,apply,note,save});
 })();
+
+// OSRIC GM Guide 2.13.2. A stack has at most one opened bottle, used first.
+window.ADNDUses=(()=>{
+  function kind(r){
+    if(!r||r.unid||r.treasure)return '';
+    if(r.ref==='extra_healing_potion'||!r.ref&&/^potion of extra[ -]healing$/i.test(r.name))return 'extra';
+    if(r.ref==='healing_potion'||!r.ref&&/^potion of healing$/i.test(r.name))return 'healing';
+    const x=r.itemRules?.combat;
+    return x&&!x.perAttack&&Number.isInteger(x.charges)?'charge':'';
+  }
+  function reason(c,r,minute){
+    if(!kind(r)||!c.items?.includes(r)||!(Number(r.qty??1)>0))return 'Item unavailable.';
+    const seen=new Set();
+    for(let t=r;t;){
+      if(t.away||t._nocarry||seen.has(t))return 'Carry the item first.';
+      seen.add(t);
+      if(!t.in)break;
+      t=c.items.find(i=>i._id===t.in);
+      if(!t)return 'Container unavailable.';
+    }
+    if(ADNDItemRules.inactive(r,minute))return 'Magic is suppressed.';
+    if(kind(r)==='charge')return r.itemRules.combat.charges>0?'':'No charges left.';
+    const hp=Number(c.hpCurrent===''||c.hpCurrent==null?c.hpMax:c.hpCurrent);
+    if(!(hp>0&&Number(c.hpMax)>0))return 'Unable to drink.';
+    if(hp>=Number(c.hpMax))return 'Already at full HP.';
+    return '';
+  }
+  function use(c,r,mode,minute,rnd=Math.random){
+    const err=reason(c,r,minute);
+    if(err)throw Error(err);
+    const type=kind(r),third=mode==='third',left=r.thirdsLeft??3;
+    const item={...r},items=c.items.slice(),idx=items.indexOf(r);
+    items[idx]=item;
+    if(type==='charge'){
+      if(mode!=='charge'||Number(r.qty??1)!==1)throw Error('Select a single charged item.');
+      const x=r.itemRules.combat;
+      item.itemRules={...r.itemRules,combat:{...x,charges:x.charges-1}};
+      return {items,charges:x.charges-1};
+    }
+    if(![1,2,3].includes(left)||(third?type!=='extra':mode!=='full'||left!==3))throw Error('That dose is unavailable.');
+    if(third&&left>1)item.thirdsLeft=left-1;
+    else{
+      delete item.thirdsLeft;
+      if((item.qty??1)>1)item.qty--;else items.splice(idx,1);
+    }
+    const [n,s,b]=third?[1,8,0]:type==='extra'?[3,8,3]:[2,4,2];
+    let amount=b;
+    for(let i=0;i<n;i++)amount+=1+Math.floor(rnd()*s);
+    return {items,amount,dice:n+'d'+s+(b?'+'+b:''),hpCurrent:Math.min(+c.hpMax,+c.hpCurrent+amount)};
+  }
+  function controls(c,r,add,minute,blocked,apply){
+    const k=kind(r);if(!k)return;
+    const left=r.thirdsLeft??3;
+    const msg=add('div',k==='extra'?left+'/3 in current bottle':k==='charge'?r.itemRules.combat.charges+' charges · apply the effect manually':'Single dose','margin:8px 0;color:#d6c5ac');
+    const why=blocked||reason(c,r,minute);
+    if(why){add('div',why);return;}
+    const button=(label,mode)=>{
+      const b=add('button',label,'margin:4px 6px 0 0;padding:7px 10px;border:1px solid #ac8548;border-radius:4px;background:#e2b45c;color:#241b12;cursor:pointer');
+      b.onclick=()=>{
+        if(!b.isConnected||b.disabled)return;
+        b.disabled=true;
+        try{apply(mode);}catch(e){msg.textContent=e.message;}
+      };
+    };
+    if(k==='charge')button('Spend 1 charge','charge');
+    else{
+      if(left===3)button(k==='extra'?'Drink all · 3d8+3':'Drink · 2d4+2','full');
+      if(k==='extra')button('Drink ⅓ · 1d8','third');
+    }
+  }
+  return {kind,reason,use,controls};
+})();
