@@ -908,6 +908,113 @@ body.infight #stepText, body.infight #chips { display: none; }
 .actionbar .abx .ab-tray button:disabled { opacity:1; }
 .ab-actions .ab-tray button:disabled .ss { white-space:normal; }
 .ab-actions .ab-tray button:disabled .sl { text-decoration:line-through; }
+/* Keep the map anchored as the controls change. */
+@media (min-width:701px) {
+ body.table.online-fight .stage .map-col > #wrap { flex:0 0 max(245px,calc(100% - 254px)); min-height:245px }
+ body.table.online-fight #actionbar.docked { max-height:178px; overflow:auto; box-sizing:border-box }
+ body.table.online-fight .map-col:has(#phaseConfirmation:not(:empty)) #actionbar {display:none}
+ body.table.online-fight .ab-actions .ab-tray button {min-height:38px;padding:3px 6px}
+}
+#wrap.mini-off #mini {display:none}
+#phaseSubmitFor small {font-size:13px}
+.quick-foes {display:flex;flex-wrap:wrap;gap:4px;margin:3px 0}
+.quick-foes button {font:13px system-ui;padding:4px 6px}
+.quick-foes button[aria-pressed=true] {background:var(--ink) !important;color:var(--card) !important}
+.at-risk {color:#9d301c;font-weight:bold}
+body.lobby #roundNote,body.lobby #mercy {display:none}
+#roundNote {padding:6px 10px;background:#eef5fa;border-left:3px solid #426886;font:13px/1.35 system-ui}
+#mercy {position:absolute;z-index:6;right:8px;bottom:8px;max-width:min(355px,92%);background:var(--card);padding:10px;border:1px solid var(--ink);border-radius:6px;box-shadow:0 3px 12px #0003;font:14px/1.4 system-ui}
+#mercy button {margin:4px 4px 0 0}
+#mercy summary {cursor:pointer;font-weight:bold}
+.dv-act summary {cursor:pointer;font-weight:bold}
+.dg-mid:has(.dv-card details):not(:has(.dv-stock)) {align-items:flex-end}
+#stepText.victory b {color:#23613e}
+#touchTracker {display:none}
+@media (max-width:700px) {
+  body.table header.top {flex-wrap:wrap;gap:6px;padding:5px 9px}
+  body.table header.top h1 {font-size:17px;white-space:nowrap}
+  body.table header.top .crumb, body.table.online-fight #dayChip {display:none}
+  body.table header.top #hereDots {max-width:76px;flex-wrap:wrap}
+  body.table.online-fight .strip {padding:5px 9px}
+  body.table.online-fight .strip-row {gap:6px;flex-wrap:wrap}
+  body.table.online-fight .stripnote {font-size:11px;flex:1 1 120px;min-width:0;overflow-wrap:anywhere}
+  body.table.online-fight #wrap {height:clamp(228px,40dvh,420px);min-height:0}
+  body.table.online-fight .stage .mapbar {left:5px;right:5px;top:4px;display:flex;gap:4px;flex-direction:row;justify-content:center;flex-wrap:nowrap}
+  body.table.online-fight .stage .mapbar button {width:auto;flex:1 1 auto;min-width:34px;max-width:85px;height:40px;padding:0 3px;line-height:1.05;font-size:13px}
+  body.table.online-fight #touchTracker {display:block}
+  body.table.online-fight #mini {width:88px;bottom:6px;right:6px}
+  body.table.online-fight #phaseSubmit {padding:5px 8px;margin:0;border-radius:0}
+  body.table.online-fight #phaseSubmitFor {font-size:15px}
+  body.table.online-fight #phaseSubmitButton {min-height:44px;max-width:38%;white-space:normal;line-height:1.1;padding:5px 8px}
+  body.table.online-fight #actionbar {margin:0;box-sizing:border-box;min-width:0;border-radius:0;box-shadow:none}
+  body.table.online-fight #actionbar .abx-main > span:has(.ab-switch) {display:flex;gap:6px;align-items:center}
+  body.table.online-fight #actionbar .ab-switch button.on {background:var(--ink)!important;color:var(--card)!important}
+  body.table.online-fight #actionbar .abx {align-items:stretch;gap:5px}
+  body.table.online-fight #actionbar .abx-main,body.table.online-fight #actionbar .abx-order {flex-basis:100%;min-width:0}
+  body.table.online-fight #actionbar .abx-k,body.table.online-fight #actionbar .abx-order>span:first-child,body.table.online-fight #actionbar .sk {display:none}
+  body.table.online-fight #actionbar button {min-height:40px;touch-action:manipulation}
+  body.table.online-fight .quick-foes {margin:0}
+  body.table.online-fight .quick-foes button {flex:1 0 auto}
+  body.table.online-fight #actionbar .abx-order {gap:3px}
+  body.table.online-fight #actionbar .ab-actions {min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  body.table.online-fight #mercy {overflow:auto;max-height:calc(100% - 60px);box-sizing:border-box}
+  body.table.online-fight #mercy button {min-height:40px}
+  body.table.online-fight #dragInfo {overflow-wrap:anywhere;font-size:13px}
+  body.table.online-fight #trackerWindow .fw-head button {min-width:40px;height:40px}
+  body.table.online-fight #trackerWindow .tk-row {min-height:44px}
+}
+@media (max-width:700px) {
+  body.table.lobby #wrap:has(.dungeon) {height:max(590px,calc(100dvh - 150px))}
+  #lobbyStage:has(.dungeon) {padding:4px}
+  #lobbyStage .lcard.world.dungeon {padding:5px;gap:6px}
+  #lobbyStage .dungeon .dg-stage {min-height:300px}
+  #lobbyStage .dungeon .dg-over {inset:6px;gap:4px}
+  #lobbyStage .dungeon .dg-top > .dg-pill:first-child {display:none}
+  #lobbyStage .dungeon .dv-card {flex:1 1 100%;min-width:0;max-width:100%;padding:8px}
+  #lobbyStage .dungeon .dv-toast {max-width:100%;max-height:66px;overflow:auto;box-sizing:border-box}
+  #lobbyStage .dungeon .dv-dock {flex:0 0 auto;max-height:245px;overflow:auto;flex-wrap:wrap;align-items:flex-start;gap:5px}
+  #lobbyStage .dungeon .mo-rank {width:100%}
+  #lobbyStage .dungeon .mo-row {overflow-x:auto}
+  #lobbyStage .dungeon .dv-acts {order:-1;width:100%;gap:4px}
+  #lobbyStage .dungeon .dv-acts>button {flex:1 1 auto;white-space:normal;min-width:0;padding:3px 5px}
+}
+#lobbyStage .walking .walk-tools,#lobbyStage .walking .walk-prompt:not([hidden]) {display:flex;position:absolute;pointer-events:auto;gap:4px;align-items:center;bottom:0;left:0;background:var(--card);border-radius:7px;padding:3px}
+#lobbyStage .walking .walk-prompt:not([hidden]) {z-index:2;max-width:100%;padding:5px 8px;font:14px/1.3 system-ui;box-sizing:border-box;gap:6px}
+.walking .walk-prompt span {flex:1}
+#lobbyStage .walking .dg-over:has(.walk-prompt:not([hidden])) .walk-tools {display:none}
+#lobbyStage .walking .dg-mid {align-items:end;margin-bottom:51px}
+#lobbyStage .walking .dg-mid:has(details[open]) {position:absolute;inset:0 0 48px;z-index:1;margin:0;align-items:start}
+#lobbyStage .walking .dv-card {padding:7px 10px;max-height:100%;flex:0 1 355px}
+#lobbyStage .walking summary {cursor:pointer;padding:6px 2px;line-height:1.3;font-weight:bold}
+#lobbyStage .walking .dv-act[open] summary {color:#195680}
+#lobbyStage .walking .dv-act .row {flex-wrap:wrap}
+#lobbyStage .walking .walk-tools button {min-width:40px;padding:4px 8px}
+#lobbyStage .walking .dv-dock {flex-wrap:wrap;align-items:center;gap:6px 10px;max-height:220px;overflow:auto;flex:0 0 auto}
+#lobbyStage .walking .dv-acts {margin-left:0}
+#lobbyStage .walking .dv-note {flex:1 1 200px}
+#lobbyStage .walking .march-edit {min-width:0;max-width:100%;font:14px system-ui}
+#lobbyStage .walking .march-edit[open] {flex:1 0 100%}
+#lobbyStage .walking .march-edit div {display:flex;align-items:center;gap:4px;margin:4px 0}
+#lobbyStage .walking .march-edit b {flex:1;min-width:0;overflow-wrap:anywhere}
+#lobbyStage .walking .march-edit button {min-height:38px;padding:3px 6px}
+#lobbyStage .walking .dg-top {gap:5px}
+#lobbyStage .walking .dv-stock input[type=number] {min-width:70px;font-size:16px}
+#lobbyStage .walking .dv-stock output {display:block}
+#lobbyStage .walking .dg-chip {font:600 13px/1.35 system-ui}
+#lobbyStage .walking .dv-toast {max-width:min(100%,460px);box-sizing:border-box}
+@media(max-width:700px) {
+  #lobbyStage .walking .dv-dock {max-height:225px}
+  #lobbyStage .walking .dv-note {flex-basis:100%;font-size:13px;line-height:1.25}
+  #lobbyStage .walking .dg-over {inset:5px}
+  #lobbyStage .walking .dv-card {flex-basis:100%;font-size:14px}
+  #lobbyStage .walking .dg-stage {min-height:300px}
+  #lobbyStage .walking .dg-chip {font-size:12px;padding:5px 8px;border-radius:6px}
+  #lobbyStage .walking .dv-dock .dv-acts>button {padding:3px 4px}
+  #lobbyStage .walking .dv-dock .ps-ch button {min-height:30px}
+  #lobbyStage .walking .dv-dock .mo-row {padding-bottom:2px}
+  #lobbyStage .walking .dv-dock .march-edit:not([open]) {width:100%}
+  #lobbyStage .walking .dv-dock:has(.march-edit[open]) .mo-rank {display:none}
+}
 </style>
 </head>
 <body>
@@ -957,7 +1064,8 @@ body.infight #stepText, body.infight #chips { display: none; }
  <div class="map-col">
   <div class="map-wrap" id="wrap"><svg class="map" id="map" role="img" aria-label="Dungeon map with figures"></svg>
     <div class="banner" id="banner" hidden><span class="banner-k" id="bannerK"></span><span id="bannerText"></span><a href="#log" id="bannerLog">Full log</a></div>
-    <div class="mapbar"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="fit" title="Zoom to the figures in the fight (the whole map before a fight)">Fit fight</button><button id="measure" title="Measure a distance: click a start and an end (M)">Measure</button><button id="groupMode" title="Tap figures to add or remove them from the group">Select group</button><button id="showTargets" aria-pressed="false" title="Show every figure's target line (otherwise: the selected figure, the one under the pointer, and chargers)">Show targets</button></div>
+    <div class="mapbar"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="fit" title="Zoom to the figures in the fight (the whole map before a fight)">Fit fight</button><button id="measure" title="Measure a distance: click a start and an end (M)">Measure</button><button id="groupMode" title="Tap figures to add or remove them from the group">Select group</button><button id="showTargets" aria-pressed="false" title="Show every figure's target line (otherwise: the selected figure, the one under the pointer, and chargers)">Show targets</button><button id="miniToggle" aria-pressed="true">Minimap</button><button type="button" id="touchTracker" aria-controls="trackerWindow" aria-expanded="false">Tracker</button></div>
+    <details id="mercy" hidden></details>
     <div id="mini" title="Minimap: click to jump"><svg id="miniSvg" aria-label="Minimap"></svg></div>
     <div class="actionbar" id="actionbar"></div>
     <div class="lobbystage" id="lobbyStage" hidden></div>
@@ -968,6 +1076,7 @@ body.infight #stepText, body.infight #chips { display: none; }
     <button type="button" class="primary" id="phaseSubmitButton" aria-describedby="phaseSubmitFor"></button>
   </div>
   <div id="phaseConfirmation"></div>
+  <div id="roundNote" role="status" hidden></div>
   <div id="refReplacement" hidden></div>
   <p id="dragInfo" aria-live="polite"></p>
   <p class="step" id="stepText"></p>
@@ -1043,7 +1152,7 @@ body.infight #stepText, body.infight #chips { display: none; }
     <div class="panel" id="refFights" hidden></div>
     <h3 class="pkeep" style="margin:14px 0 4px">Map settings</h3>
     <div class="bar pkeep">
-      <label style="white-space:nowrap"><input type="checkbox" id="tapTarget"> Tap enemy to target</label>
+      <label style="white-space:nowrap"><input type="checkbox" id="tapTarget"> Click enemy to target</label>
       <button id="saveView" title="Open the tester at this view next time">Save view</button>
       <button id="group" title="Jump to the next group of figures">Next group</button>
       <button id="selectSide" title="Select every figure of the side that is moving">Select side</button>
@@ -1083,7 +1192,8 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { cacheHtml, bindCache } from "./treasure-ui.mjs";
+import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
+import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs";
 import { connectOnline } from "./online.mjs";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
@@ -1263,9 +1373,21 @@ function targetPicker() {
 }
 function beginTargetPick(f, patch = {}) {
   if (!mineOk(f) || !active(f) || state.phase !== "fight") return;
+  revealAimMap();
   state.targetPick = { id: f.id, round: state.round, step: state.step, patch };
   $("#dragInfo").textContent = `Click or tap an enemy to target it with ${f.name}. Esc cancels.`;
   renderActionBar();
+}
+function clickFoe(t) {
+  const f = byId(state.selected);
+  if (!$("#tapTarget").checked || state.phase !== "fight" || !f || !t || f.side === t.side ||
+      !active(f) || !mineOk(f) || !present(t) || state.cast || state.measure.on) return false;
+  if (dangerArea(f)) {
+    $("#dragInfo").textContent="Choose Reposition to move the spell, or switch to an attack first.";
+    return true;
+  }
+  setTarget(f,t);
+  return true;
 }
 function pickEnemy(t) {
   const pick = targetPicker();
@@ -1619,7 +1741,7 @@ function sendOnline(action) {
 /** A refusal that came from the server's own rules, as against a call that never got an answer (v1.582.00). */
 const noAnswer = (res) => !["stale", "rules", "bad-request", "forbidden", "not-found", "closed", "settled"].includes(res.code) && /^(functions\/)?(internal|unavailable|deadline-exceeded|cancelled|unknown|error)$/.test(String(res.code ?? "error"));
 function sendRefused(res, auto) {
-  const why = res.code === "stale" ? "Someone else acted first; showing the latest." : res.code === "rules" ? `${res.error} (the server runs a different rules version: redeploy or reload)` : noAnswer(res) ? `No answer from the server (${res.error ?? res.code}). It may or may not have gone through: look at the fight before going on.` : res.error ?? res.code;
+  const why = res.error==="out of reach" ? "No route within the remaining move. Check walls and occupied squares or try a closer square." : res.code === "stale" ? "Someone else acted first; showing the latest." : res.code === "rules" ? `${res.error} (the server runs a different rules version: redeploy or reload)` : noAnswer(res) ? `No answer from the server (${res.error ?? res.code}). It may or may not have gone through: look at the fight before going on.` : res.error ?? res.code;
   $("#dragInfo").innerHTML = `<span class="bad">${esc(why)}</span>`;
   if (auto) autoRefused(auto, res, why);
 }
@@ -1854,6 +1976,7 @@ async function inspectPacks(ch) {
   };
 }
 function leaveFight() {
+  $("#roundNote").hidden = $("#mercy").hidden = true;
   const returnTo = returnScene(online.api.fight.fid,myFigs()) ?? refereeDelveReturn(PLAYER, online.header, state, lobby.view, myFigs());
   online.api.closeFight();
   if (trackerFloating()) setTrackerFloating(false, false);
@@ -2208,9 +2331,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1000.04";
+const BUILD = "v1.1000.07";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1000.04";
+const SERVER_NEEDED = "v1.1000.07";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -2924,7 +3047,7 @@ async function dungeonOp(op, data = {}) {
   return r;
 }
 /* ---------- pass 18 (approved mockup, Nov 2026): exploring a level. The players' scene; the referee walks a party in it too ---------- */
-const delve = { lid: null, view: null, loading: false, busy: false, error: "", msg: "", vb: null, fitFor: "", userVb: false };
+const delve = { request:0, lid: null, view: null, loading: false, busy: false, error: "", msg: "", vb: null, fitFor: "", userVb: false };
 function openDelve(lid, id = null) {
   if (id) lobby.lastChar = id;
   lobby.view = { delve: lid, id }; lobby.error = "";
@@ -2934,11 +3057,14 @@ function openDelve(lid, id = null) {
 }
 async function loadDelve(quiet = false) {
   if (delve.loading || !delve.lid) return;
-  const lid = delve.lid;
+  const lid = delve.lid, request=delve.request;
   delve.loading = true; if (!quiet) renderLobbyStage();
-  const r = await online.api.world("delve", table.cid, { lid });
-  delve.loading = false;
+  let r;
+  try { r=await online.api.world("delve",table.cid,{lid}); }
+  catch { r={ok:false,error:"Couldn’t refresh the map. Check your connection and reload."}; }
+  finally { delve.loading=false; }
   if (delve.lid !== lid) return loadDelve(quiet);
+  if (request!==delve.request) return;
   if (r.ok) { delve.view = r.delve; delve.error = ""; refreshOpenSheet(); } else delve.error = r.error ?? "Couldn't load the level.";
   renderLobbyStage();
 }
@@ -2951,10 +3077,23 @@ function refreshDelve() {
   clearTimeout(delveTimer); delveTimer = setTimeout(() => loadDelve(true), 400);
 }
 async function delveOp(op, data = {}) {
-  delve.busy = true; delve.error = ""; renderLobbyStage();
-  const r = await online.api.world(op, table.cid, { lid: delve.lid, ...data });
-  delve.busy = false;
-  if (r.ok) { if (r.delve) delve.view = r.delve; delve.msg = r.text ?? (r.events ?? []).join(" "); } else delve.error = r.error ?? "That didn't work.";
+  if (delve.busy) return {ok:false,error:"An action is already pending."};
+  const lid=delve.lid, pt=delve.view?.parties?.find(p=>p.id===data.id || p.members.some(m=>m.id===data.id)) ?? delvePartyFor(delve.view);
+  const guard=pt && ["delveMove","delveDoor","delveSearch","delveRest","delveEnd","delveMarch","delveLead","delveTake","delveLeave"].includes(op);
+  delve.busy=true; delve.request++; clearTimeout(delveTimer); delve.error=delve.msg=""; renderLobbyStage();
+  let r;
+  try { r=await online.api.world(op,table.cid,{lid,...data,...(guard?{expected:snapshot(pt)}:{})}); }
+  catch { r={ok:false,error:"Connection lost. Check the party position before trying again."}; }
+  finally { delve.busy=false; delve.request++; }
+  if (lid!==delve.lid) return r;
+  if (r.ok) {
+    if (r.delve) delve.view=r.delve;
+    const moved=r.moved!=null ? "Moved "+r.moved+" ft." : "";
+    delve.msg=r.text ?? [moved,...(r.events??[])].filter(Boolean).join(" ");
+  } else {
+    if (r.code==="stale" || !r.code) await loadDelve(true);
+    delve.error=r.error ?? "That didn't work.";
+  }
   renderLobbyStage();
   return r;
 }
@@ -2966,9 +3105,7 @@ function delvePartyFor(V) {
 /** The squares the party can still walk to this turn, over what is known. */
 function delveReach(V, sp) {
   if (!sp || !sp.walks || sp.meeting || sp.restDue || sp.left < 10 || delve.busy) return [];
-  const L = { cells: V.cells.map((r) => r.replace(/ /g, "#")), rooms: [] };
-  const seen = V.seen ?? V.cells.map((r) => r.replace(/[^ ]/g, "1").replace(/ /g, "0"));
-  return dl.reach(L, seen, new Set((V.found ?? []).map((c) => dl.key(c.x, c.y))), sp.at, Math.floor(sp.left / 10));
+  return dl.reach(...boardFor(V),sp.at,Math.floor(sp.left/dl.SQUARE_FEET));
 }
 const oneOfKind = (k) => String(k ?? "").replace(/men$/i, "man").replace(/ves$/, "f").replace(/ies$/, "y").replace(/(ch|sh|x)es$/, "$1").replace(/s$/, "");
 const delveSurprise = (m) => (m.surprise === "party" ? "The party is surprised." : m.surprise === "monsters" ? "The party has surprised them." : "Neither side is surprised.");
@@ -2997,12 +3134,12 @@ function delveHereCard(sp) {
   if (!sp.walks) return "";
   const busy = delve.busy ? "disabled" : "", parts = [], qf = sp.quarter ?? Math.max(10, Math.ceil(sp.feet / 4));
   const front = sp.members.filter((x) => (x.rank ?? 0) === 0).slice(0, 3).map((x) => x.name), forcedBy = sp.members.length > 1 ? `The front rank forces it: <b>${esc(front.join(", "))}</b>.` : `<b>${esc(front[0] ?? "He")}</b> forces it.`;
-  if (sp.stock) parts.push(cacheHtml(sp,delve.busy));
-  for (const d of sp.doors) parts.push(`<div class="dv-act"><h4>A door, to the ${esc(d.side)}</h4>
-    <div class="note">${forcedBy} A 1 or 2 on a d6 opens it. Each try takes a quarter turn (${qf} feet), opened or not.</div>
+  if (sp.stock) parts.push(`<details class="dv-act" data-hoard><summary>Room treasure · Choose a load</summary>${cacheHtml(sp,delve.busy)}</details>`);
+  for (const d of sp.doors) parts.push(`<details class="dv-act" data-door="${d.x},${d.y}"><summary>${esc(d.side)} door · ${sp.restDue?"Rest first":sp.left<qf?"End turn first":d.listened?"Listened · Force":"Listen or force"} · ${qf} ft</summary>
+    <div class="note">${sp.restDue?"Rest first. ":sp.left<qf?"End this turn first. ":""}${forcedBy} A 1 or 2 on a d6 opens it. Each try takes a quarter turn (${qf} feet), opened or not.</div>
     <div class="note">Those who force it get nothing from surprise.</div>
-    <div class="row"><button type="button" data-dv-listen="${d.x},${d.y}" ${d.listened ? "disabled title=\"The party has listened here this turn\"" : sp.left < qf ? "disabled title=\"Not enough of the turn left: end the turn\"" : `${busy} title="A quarter turn (${qf} feet). A man hears on a 1 in 6; an elf, dwarf or halfling on a 1 or 2. The undead make no sound."`}>Listen · ${qf} ft</button><button type="button" class="primary" data-dv-force="${d.x},${d.y}" ${sp.restDue ? "disabled" : sp.left < qf ? "disabled title=\"Not enough of the turn left: end the turn\"" : busy}>Force the door · ${qf} ft</button></div></div>`);
-  if (sp.stairs === "up") parts.push(`<div class="dv-act"><h4>The stairs up</h4><div class="note">Out of the dungeon, to the ruin above.${sp.carriers ? `<br>Recover ${sp.haulValue} gp in value. XP is shared by those climbing out. Retainers earn half shares.<br>${sp.carriers.map(c=>esc(c.name)+" · "+c.hauled+" wt · +"+c.projected.gained+" XP"+(c.projected.up ? " · level "+c.projected.level : "")+(c.projected.limited ? " (capped)" : "")).join(" / ")}` : ""}</div><div class="row"><button type="button" data-dv="leave" ${busy}>Climb out</button></div></div>`);
+    <div class="row"><button type="button" data-dv-listen="${d.x},${d.y}" ${sp.restDue ? "disabled" : d.listened ? "disabled title=\"The party has listened here this turn\"" : sp.left < qf ? "disabled title=\"Not enough of the turn left: end the turn\"" : `${busy} title="A quarter turn (${qf} feet). A man hears on a 1 in 6; an elf, dwarf or halfling on a 1 or 2. The undead make no sound."`}>Listen · ${qf} ft</button><button type="button" class="primary" data-dv-force="${d.x},${d.y}" ${sp.restDue ? "disabled" : sp.left < qf ? "disabled title=\"Not enough of the turn left: end the turn\"" : busy}>Force the door · ${qf} ft</button></div></details>`);
+  if (sp.stairs === "up") parts.push(`<details class="dv-act"><summary>Stairs up · Climb out${sp.haulValue ? " · "+sp.haulValue+" gp":""}</summary><div class="note">Out of the dungeon, to the ruin above.${sp.carriers ? `<br>Recover ${sp.haulValue} gp in value. XP is shared by those climbing out. Retainers earn half shares.<br>${sp.carriers.map(c=>esc(c.name)+" · "+c.hauled+" wt · +"+c.projected.gained+" XP"+(c.projected.up ? " · level "+c.projected.level : "")+(c.projected.limited ? " (capped)" : "")).join(" / ")}` : ""}</div><div class="row"><button type="button" data-dv="leave" ${busy}>Climb out</button></div></details>`);
   if (sp.stairs === "down") parts.push(`<div class="dv-act"><h4>Stairs down</h4><div class="note">The level below isn't laid out yet.</div></div>`);
   return parts.length ? `<section class="dv-card" aria-label="Here">${sp.onDoor ? `<div class="note">The party stands in the doorway; the door swings shut behind it.</div>` : ""}${parts.join("")}</section>` : "";
 }
@@ -3021,7 +3158,7 @@ function renderDelveStage(el, g, uid) {
   const mins = sp ? (sp.turn - 1) * 10 + Math.round(((sp.spent ?? 0) / (sp.feet || 1)) * 10) : 0, below = mins < 60 ? `${mins} minutes below` : `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ""} below`;
   const turn0 = !sp ? "No party on this level" : sp.meeting ? `Turn ${sp.turn} \u00b7 ${sp.meeting.type === "room" ? "a room's keepers" : "wandering monsters"}` : sp.restDue ? `Turn ${sp.turn} \u00b7 the party must rest ${sp.restTurns > 1 ? "two turns" : "a turn"}` : `Turn ${sp.turn} \u00b7 ${sp.left} feet left of ${sp.feet} \u00b7 rest due in ${sp.restIn} turn${sp.restIn === 1 ? "" : "s"}`;
   const turn = sp ? `${sp.day ? `Party day ${sp.day} \u00b7 ` : ""}${turn0} \u00b7 ${below}` : turn0;
-  const top = `<div class="dg-top"><span class="dg-pill">10 feet a square \u00b7 each square is nine \u00b7 wheel zooms, right-drag pans</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}<button type="button" data-dv="refmap">The referee\u2019s map</button></span>`}</div>`;
+  const top = `<div class="dg-top"><span class="dg-pill">10 ft per square · Drag to pan on touch or right-drag with a mouse</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}<button type="button" data-dv="refmap">The referee\u2019s map</button></span>`}</div>`;
   const toast = delve.error ? `<span class="dv-toast bad">${esc(delve.error)}</span>` : delve.msg ? `<span class="dv-toast">${esc(delve.msg)}</span>` : "";
   const meeting = sp?.meeting ? delveMeetingCard(sp) : "";
   const card = sp && !sp.meeting ? delveHereCard(sp) : "";
@@ -3038,21 +3175,47 @@ function renderDelveStage(el, g, uid) {
   const chips = !sp ? "" : !multi ? sp.members.map(chip).join("") : byRank.filter(Boolean).map((row) => `<div class="mo-rank"><div class="mo-h">${esc(rankNames[row[0].rank ?? 0] ?? `Rank ${(row[0].rank ?? 0) + 1}`)}</div><div class="mo-row">${row.map(chip).join("")}</div></div>`).join("");
   const near = !sp ? [] : V.parties.filter((pt) => pt.id !== sp.id && pt.at.x === sp.at.x && pt.at.y === sp.at.y);
   const others = near.map((pt) => `<div class="pb-other"><span>${esc(pt.members.map((m) => m.name).join(", "))}</span><button type="button" data-dv-join="${esc(pt.id)}" ${free && !pt.meeting && sp.members.some((m) => m.mine) ? "" : "disabled"}>Join</button></div>`).join("");
-  const note = !sp ? "" : sp.meeting ? (sp.meeting.choice ? "Waiting on the referee." : sp.walks ? "The party must answer." : `Waiting on the party\u2019s leader: ${esc(delveLead(sp).name)}.`) : !sp.walks ? `${esc(delveLead(sp).name)} leads: his player walks the party.` : sp.restDue ? "One turn in six is spent resting." : sp.left < 10 ? "The turn\u2019s movement is spent." : multi ? "Drag a name to change the marching order. Three walk abreast in a ten-foot passage. The front rank forces doors and meets what is ahead." : "Click a lit square to walk there. The party moves at its slowest member\u2019s rate.";
+  const note=sp?.meeting ? (sp.meeting.choice?"Waiting on the referee.":sp.walks?"Choose a response.":"Waiting on "+esc(delveLead(sp).name)) : esc(guidance(sp));
+  const pace=sp?.members.filter(m=>m.move===sp.rate).map(m=>m.name).join(", ");
+  const formation=mayOrder ? `<details class="march-edit"><summary>Marching order</summary>
+    <small>Three abreast. The front rank forces doors and enters battle first. Changing position keeps the same leader.</small>
+    ${sp.members.map((m,i)=>`<div><b>${i+1}. ${esc(m.name)}</b><button data-shift="-1" data-id="${esc(m.id)}" ${i===0?"disabled":""} aria-label="Move ${esc(m.name)} forward">Earlier</button>
+    <button data-shift="1" data-id="${esc(m.id)}" ${i===sp.members.length-1?"disabled":""} aria-label="Move ${esc(m.name)} back">Later</button>
+    ${m.id===leadId?"<small>Leader</small>":`<button data-lead="${esc(m.id)}">Lead</button>`}</div>`).join("")}</details>`:"";
+  const tools=sp && !meeting ? `<div class="walk-tools"><button data-view="out" aria-label="Zoom out">−</button><button data-view="in" aria-label="Zoom in">+</button><button data-view="party">Party</button><button data-view="all">Map</button></div>
+    <div hidden class="walk-prompt" role="status"><span></span><button class="primary" data-walk>Walk</button><button data-cancel>Cancel</button></div>` : "";
   const twoTurnRest = sp?.restTurns > 1;
   const restLabel = twoTurnRest ? "Rest a turn · 2 needed" : "Rest a turn";
   const restTip = twoTurnRest ? "The next rest takes two turns after pursuit. This action spends one turn." : "A whole turn motionless";
-  const acts = !sp || !sp.walks || sp.meeting ? "" : `<button type="button" data-dv="search" ${sp.spent > 0 || sp.restDue ? "disabled" : busy} title="Search this room for treasure and the walls for secret doors in one full turn: found on a 1 or 2, an elf on 1 to 4">Search here</button><button type="button" data-dv="rest" ${sp.spent > 0 ? "disabled" : busy} title="${restTip}">${restLabel}</button><button type="button" class="done" data-dv="end" ${busy} title="The turn ends: a d6 is thrown for wandering monsters, and a 6 brings them">End the turn</button>`;
-  el.innerHTML = `<div class="lcard world dungeon"><div class="dg-stage dark">${dmap.delveSvg(V, { reach, sel: sp?.id ?? null, colourOfMember })}<div class="dg-over">${top}${toast}<div class="dg-mid">${card}</div></div><div class="dg-tip" id="dgTip" hidden></div>${meeting}</div>
-    <div class="dv-dock">${chips}${others}${meeting ? "" : `<span class="dv-note">${note}</span>`}${acts ? `<span class="dv-acts">${acts}</span>` : ""}</div></div>`;
+  const acts = !sp || !sp.walks || sp.meeting ? "" : `<button type="button" data-dv="search" ${sp.spent > 0 || sp.restDue ? "disabled" : busy} title="Search this room for treasure and the walls for secret doors in one full turn: found on a 1 or 2, an elf on 1 to 4">Search · 1 turn</button><button type="button" data-dv="rest" class="${sp.restDue?"done":""}" ${sp.spent > 0 ? "disabled" : busy} title="${restTip}">${sp.restDue?"Rest · "+sp.restTurns+" left":restLabel}</button><button type="button" class="${sp.restDue?"":"done"}" data-dv="end" ${sp.restDue && !sp.spent?"disabled":busy} title="The turn ends: a d6 is thrown for wandering monsters, and a 6 brings them">End the turn</button>`;
+  el.innerHTML = `<div class="lcard world dungeon walking"><div class="dg-stage dark">${dmap.delveSvg(V, { reach, sel: sp?.id ?? null, colourOfMember })}<div class="dg-over">${top}${toast}<div class="dg-mid">${card}</div>${tools}</div><div class="dg-tip" id="dgTip" hidden></div>${meeting}</div>
+    <div class="dv-dock">${acts ? `<span class="dv-acts">${acts}</span>` : ""}
+      <span class="dv-note">${note}${pace && !meeting ? ` <b>${esc(pace)} · pace ${sp.rate}″</b>`:""}</span>
+      ${formation}${chips}${others}</div></div>`;
+  if (delve.marching===sp?.id && el.querySelector(".march-edit")) el.querySelector(".march-edit").open=true;
   bindPartyStrip(el);
   bindDelve(el, V, sp, reach);
 }
 function bindDelve(el, V, sp, reach) {
   bindCache(el,sp,async data=>{
     const r=await delveOp("delveTake",data);
-    if (r.code==="stale") { await loadDelve(true); delve.error=r.error; renderLobbyStage(); }
-  });
+    if (r.ok) delve.cacheDraft=null;
+  },delve);
+  const edit=el.querySelector(".march-edit");
+  if (edit) {
+    edit.ontoggle=()=>{if (edit.isConnected) delve.marching=edit.open?sp.id:null;};
+    edit.onclick=e=>{
+      const b=e.target.closest("button"); if (!b) return;
+      if (b.dataset.lead) {
+        const m=sp.members.find(m=>m.id===b.dataset.lead);
+        if (m && confirm("Give "+m.name+" control of party movement?")) delveOp("delveLead",{id:m.id});
+      } else if (b.dataset.shift) {
+        const ids=order(), i=ids.indexOf(b.dataset.id), j=i+Number(b.dataset.shift);
+        if (i<0 || !ids[j]) return;
+        [ids[i],ids[j]]=[ids[j],ids[i]]; delve.marching=sp.id; march(ids);
+      }
+    };
+  }
   // the marching order: drop a name on another to take his place (before him, or after when dropped on his right half); the arrow keys move the one in focus
   const order = () => sp.members.map((m) => m.id), march = (ids) => delveOp("delveMarch", { id: sp.id, order: ids });
   el.querySelectorAll(".ps-ch[draggable]").forEach((ch) => {
@@ -3074,33 +3237,13 @@ function bindDelve(el, V, sp, reach) {
   });
   if (delve.focusMo) { el.querySelector(`.ps-ch[data-mo="${CSS.escape(delve.focusMo)}"]`)?.focus(); delve.focusMo = null; }
   $("#dvAsPlayers")?.addEventListener("change", (ev) => { delve.asPlayers = ev.target.checked; delve.vb = null; delve.userVb = false; renderLobbyStage(); });
-  const svg = $("#dvSvg"), stage = el.querySelector(".dg-stage"), tip = $("#dgTip"), S = dmap.CELL;
-  const ext = dmap.seenExtent(V, 2), key = `${ext.x},${ext.y},${ext.w},${ext.h}`;
-  const inView = (vb) => sp && sp.at.x * S >= vb.x && sp.at.x * S <= vb.x + vb.w && sp.at.y * S >= vb.y && sp.at.y * S <= vb.y + vb.h;
-  if (!delve.vb || (delve.fitFor !== key && !delve.userVb) || !inView(delve.vb)) { const w = Math.max(ext.w, 16 * S), h = Math.max(ext.h + 2 * S, 10 * S); delve.vb = { x: ext.x - (w - ext.w) / 2, y: ext.y - (h - ext.h) / 2, w, h }; delve.fitFor = key; delve.userVb = false; }
-  const apply = () => svg.setAttribute("viewBox", `${delve.vb.x} ${delve.vb.y} ${delve.vb.w} ${delve.vb.h}`);
-  apply();
-  svg.addEventListener("wheel", (ev) => { ev.preventDefault(); const c = dmap.cellAt(svg, ev), vb = delve.vb, z = ev.deltaY > 0 ? 1.15 : 1 / 1.15; const w = Math.min(V.width * S * 1.5, Math.max(80, vb.w * z)), h = vb.h * (w / vb.w); delve.vb = { x: c.px - (c.px - vb.x) * (w / vb.w), y: c.py - (c.py - vb.y) * (h / vb.h), w, h }; delve.userVb = true; apply(); }, { passive: false });
-  svg.addEventListener("contextmenu", (ev) => ev.preventDefault());
-  svg.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 2) return;
-    const r = svg.getBoundingClientRect(), k = Math.max(delve.vb.w / r.width, delve.vb.h / r.height), x0 = ev.clientX, y0 = ev.clientY, vb0 = { ...delve.vb };
-    svg.setPointerCapture(ev.pointerId);
-    svg.onpointermove = (m) => { delve.vb = { ...vb0, x: vb0.x - (m.clientX - x0) * k, y: vb0.y - (m.clientY - y0) * k }; delve.userVb = true; apply(); };
-    svg.onpointerup = () => { svg.onpointermove = svg.onpointerup = null; };
-  });
-  const lit = new Map(reach.map((c) => [`${c.x},${c.y}`, c]));
-  svg.addEventListener("pointermove", (ev) => {
-    const c = dmap.cellAt(svg, ev), hit = lit.get(`${c.x},${c.y}`);
-    svg.style.cursor = hit ? "pointer" : "";
-    if (!hit) { tip.hidden = true; return; }
-    const r = stage.getBoundingClientRect(); tip.hidden = false; tip.textContent = `${hit.steps * 10} feet`; tip.style.left = `${ev.clientX - r.left + 12}px`; tip.style.top = `${ev.clientY - r.top + 12}px`;
-  });
-  svg.addEventListener("pointerleave", () => { tip.hidden = true; });
-  svg.addEventListener("click", (ev) => {
-    const pc = ev.target.closest?.("[data-dv-party]");
-    if (pc) { const pt = V.parties.find((x) => x.id === pc.dataset.dvParty); if (pt && pt.id !== sp?.id) { lobby.view.id = pt.members[0].id; delve.msg = ""; renderLobbyStage(); } return; }
-    const c = dmap.cellAt(svg, ev); if (sp && lit.has(`${c.x},${c.y}`)) delveOp("delveMove", { id: sp.id, to: { x: c.x, y: c.y } });
+  const svg=$("#dvSvg");
+  bindWalk(el,V,sp,reach,delve,r=>delveOp("delveMove",{id:sp.id,to:r.path.at(-1),route:r.path}));
+  svg.addEventListener("click",ev=>{
+    const pc=ev.target.closest?.("[data-dv-party]");
+    if (!pc || delve.busy) return;
+    const pt=V.parties.find(x=>x.id===pc.dataset.dvParty);
+    if (pt && pt.id!==sp?.id) {lobby.view.id=pt.members[0].id;delve.msg="";renderLobbyStage();}
   });
   if (!sp) { el.querySelector("[data-dv=refmap]")?.addEventListener("click", () => openDungeon(delve.lid)); return; }
   const xy = (s) => { const [x, y] = s.split(",").map(Number); return { x, y }; };
@@ -3381,18 +3524,29 @@ function openOnline(cid, fid) {
   if (!PLAYER) { $("#playerLink").value = `${location.origin}${location.pathname}?player&cid=${encodeURIComponent(cid)}&fid=${encodeURIComponent(fid)}`; $("#playerLinkBox").hidden = false; }
   api.openFight({
     cid, fid, viewer,
-    onHeader: (h) => { online.header = h; renderOnlineNote(); renderStrip(); },
+    onHeader: (h) => { online.header = h; renderOnlineNote(); renderStrip(); renderAftermath(); },
     onChat: (e) => chatLine(e),
     onView: (v) => {
       const previous = byId(state.selected);
       const wasOurs = online.viewed && tableHandoff() && previous && myFigs().includes(previous) && needsReady(previous) && !isReadyFig(previous);
-      const samePhase = state.round === v.round && state.step === v.step;
+      const samePhase = online.viewed && state.phase === v.phase && state.round === v.round && state.step === v.step;
+      if (!samePhase) {
+        $("#dragInfo").textContent = "";
+        state.cast = state.castHover = state.targetPick = null;
+        const note = $("#roundNote");
+        if (online.viewed && state.round && (v.round > state.round || v.phase === "over")) {
+          const end = v.phase==="over" ? v.round : v.round-1;
+          note.textContent = roundReport(end>state.round ? state.round+"–"+end : state.round,state.figures,v.figures);
+          note.hidden = !note.textContent;
+        } else if (!online.viewed) note.hidden = true;
+      }
       adoptView(v); refreshLoot(); refreshOpenSheet();
       if (wasOurs && samePhase && state.selected === previous.id && byId(previous.id) && isReadyFig(byId(previous.id))) {
+        $("#dragInfo").textContent="";
         const next = myFigs().find(f => needsReady(f) && !isReadyFig(f));
         if (next) { state.selected = next.id; state.group = new Set([next.id]); ensureVisible(next); }
       }
-      if (TABLE && trackerPrefs.open && !trackerFloating() && state.phase === "fight") setTrackerFloating(true,false);
+      if (TABLE && !phoneTracker() && (trackerPrefs.open ?? window.innerWidth >= 1000) && !trackerFloating() && state.phase === "fight") setTrackerFloating(true,false);
       if (!online.viewed) { online.viewed = true; for (const e of online.early.splice(0)) entry(e); }
       // the player's page always shows one of his own characters in the bar, unless he clicked another figure
       if (PLAYER && (state.selected == null || !byId(state.selected))) { const assigned = table.game?.people?.[online.api?.user?.uid]?.character; const own = (assigned && state.figures.find((f) => f.mine && f.charId === assigned && present(f))) ?? state.figures.find((f) => f.mine && f.placed && present(f)) ?? state.figures.find((f) => f.mine); if (own) state.selected = own.id; }
@@ -3560,7 +3714,7 @@ function orderCheck(f) {
     return { state: "stand", fights: false, text: `${f.name} has no one in reach${t ? ` (his target, ${t.name}, is out of reach)` : ""} and will stand.` };
   }
   if (t) return { state: "decide", text: `${f.name} targets ${t.name}, who is out of reach. In contact: ${list(foes)}.`, fixes: foes.map(aim) };
-  if (foes.length === 1) return autoTargetOn() ? { state: "auto", fights: true, foe: foes[0] } : { state: "decide", text: `${f.name} has no target. In contact: ${foes[0].name}.`, fixes: foes.map(aim) };
+  if (foes.length === 1) return autoTargetOn() && !helpless(foes[0]) ? { state: "auto", fights: true, foe: foes[0] } : { state: "decide", text: `${f.name} has no target. In contact: ${foes[0].name}.`, fixes: foes.map(aim) };
   return { state: "decide", text: `${f.name} has no target and ${foes.length} enemies in contact: ${list(foes)}.`, fixes: foes.map(aim) };
 }
 /** The target orders that go ahead of Ready: each figure with exactly one enemy in contact and no usable target takes him. */
@@ -3571,6 +3725,7 @@ function sendReady(ids, opts = {}) {
 }
 /** Why Fight on can't run this page's figures as they stand: each must have an order that does something or be idle on purpose, and one must be fighting. "" when it can. */
 function autoBlock() {
+  if (online.header?.aftermath || mineUp().some(f=>dangerArea(f)?.allies.length || (byId(f.target) && helpless(byId(f.target))))) return "Review allies at risk and helpless targets manually.";
   const bad = mineUp().map((f) => orderCheck(f)).find((c) => c.state === "decide");
   return bad ? `${bad.text} Give him his order first.` : "";
 }
@@ -3585,7 +3740,10 @@ function autoRefused(key, res, why) {
 const mayCallHere = () => mayElectHere() && (PLAYER || refPlaysUid(rd.callerOf(state, state.init.winner)));
 /** The standing election (a setting): always first or always last, sent once a round when the call is this page's. */
 function electByPref() {
-  if (!online.on || online.auto || !mayCallHere() || electPref() === "ask") return;
+  if (!online.on || online.auto || !mayCallHere()) return;
+  const unable = !state.figures.some(f=>f.side===state.init.winner && active(f) && f.placed);
+  if (!state.figures.some(f=>f.placed && active(f))) return;
+  if (!unable && (electPref()==="ask" || online.header?.aftermath)) return;
   const key = `${state.round}:elect`; if (online.electSent === key) return; online.electSent = key;
   sendOnline({ type: "elect", side: state.init.winner, choice: electPref() === "last" ? "counter" : "move" });
 }
@@ -3593,6 +3751,7 @@ function electByPref() {
 function driveAuto() {
   const a = online.auto; if (!a) return;
   if (!online.on || state.phase !== "fight") { stopAuto(); return; }
+  if (online.header?.aftermath) { stopAuto("All remaining enemies are helpless. Choose how to proceed."); return; }
   if (state.round !== a.round) {
     if (a.mode !== "out") { stopAuto(); return; }
     if (mineUp().length < a.up) { stopAuto("Stopped: one of yours is down."); return; }
@@ -3646,6 +3805,13 @@ function markReady(ids, anchor) {
   const left = state.figures.filter((g) => needsReady(g) && !isReadyFig(g)).map((g) => g.id);
   const last = left.length > 0 && left.every((id) => ids.includes(id));
   document.querySelector(".lastready")?.remove();
+  const risks = isOrders() ? ids.map(byId).filter(Boolean).flatMap(f=>{
+    const area=f.castAim && dangerArea(f), t=f.target!=null && byId(f.target);
+    if (area?.allies.length) return [f.name+" may hit "+area.allies.map(g=>g.name).join(", ")];
+    if (t && helpless(t) && adjacent(f,t) && f.action==="melee" && f.stance!=="parry") return [f.name+" will attack helpless "+t.name];
+    return [];
+  }) : [];
+  if (risks.length && (ids.length>1 || anchor?.id!=="phaseSubmitButton") && !window.confirm(risks.join("\n")+"\nConfirm these orders?")) return;
   const probs = isOrders() ? ids.map(byId).filter(Boolean).map((f) => ({ f, c: orderCheck(f) })).filter((x) => x.c.state === "decide") : [];
   if (probs.length) {
     const box = document.createElement("div");
@@ -3717,6 +3883,96 @@ function phaseProgress() {
   const waiting = andList(figures.filter((f) => !isReadyFig(f)).map((f) => f.name));
   return [ready && `${ready} ready`, waiting && `Waiting for ${waiting}`].filter(Boolean).join(" · ");
 }
+function renderAftermath() {
+  const box = $("#mercy");
+  const a = TABLE && online.api?.fight && state.phase==="fight" && online.header?.aftermath;
+  box.hidden = !a;
+  if (!a) { box.removeAttribute("data-key"); return; }
+  const key = JSON.stringify([online.api.fight.fid, a, PLAYER]);
+  if (box.dataset.key===key) return;
+  box.dataset.key = key;
+  const choose = !PLAYER || a.caller===online.api.user.uid;
+  const choices = {bind:"Bind prisoners",leave:"Leave them",dispatch:"Dispatch sleepers"};
+  const warnings = {
+    bind:"Leave prisoners bound in the room. One adjacent prisoner per character per round. No kill XP.",
+    leave:"End this fight without clearing the room. Survivors may fight again.",
+    dispatch:"Order the party to kill the sleepers in melee. One per attacker per round."
+  };
+  box.open=choose;
+  box.innerHTML = `<summary>${a.count} helpless · Party decision</summary>
+    <div>${choose ? "All remaining enemies are helpless." : esc(whoName(a.caller))+" can end the encounter."}</div>
+    ${choose ? `<div data-choices>${Object.entries(choices).filter(([k])=>k==="leave"||a[k]).map(([k,v])=>`<button data-choice="${k}">${v}</button>`).join("")}
+      ${a.bind ? "" : "<small>Move adjacent to bind enemies.</small>"}</div>
+      <div data-check hidden><span></span><br><button class="primary" data-yes></button><button data-nope>Cancel</button></div>` : ""}
+    <button data-manual>Continue manually</button>`;
+  box.querySelector("[data-manual]").onclick=()=>{box.open=false;};
+  if (!choose) return;
+  const menu=box.querySelector("[data-choices]"), check=box.querySelector("[data-check]");
+  box.querySelector("[data-nope]").onclick=()=>{menu.hidden=false;check.hidden=true;};
+  for (const b of menu.querySelectorAll("button")) b.onclick=()=>{
+    const choice=b.dataset.choice, yes=check.querySelector("[data-yes]"), rev=online.header.rev;
+    check.querySelector("span").textContent=warnings[choice];
+    yes.textContent="Confirm · "+choices[choice];
+    check.hidden=false;menu.hidden=true;
+    yes.onclick=async()=>{
+      if (rev!==online.header.rev || phaseUpdatePending()) {
+        check.hidden=true;menu.hidden=false;
+        $("#dragInfo").textContent="The board changed. Review the party decision again.";return;
+      }
+      yes.disabled=true;
+      try { await doAll([{action:{type:"aftermath",choice}}]); }
+      finally {yes.disabled=false;check.hidden=true;menu.hidden=false;}
+    };
+  };
+}
+function roundReport(round, before, after) {
+  const lines = [];
+  const normalized = after.map(f=>f.hp==null && f.hpFrac!=null ?
+    {...f, hp:f.hpFrac>0 ? Math.max(1,Math.round(f.hpFrac*100)):0, hpScaled:true} : f);
+  for (const f of normalized) {
+    const old = before.find(g => g.id === f.id);
+    if (!old || !present(old)) continue;
+    if (!present(f)) lines.push(f.name + " " + (alive(f) ? f.status : "down"));
+    else if (f.hp < old.hp) lines.push(f.name + (f.hpScaled ? " wounded" : " −" + (old.hp-f.hp) + " HP"));
+  }
+  const sleeping = normalized.filter(helpless).length;
+  if (sleeping) lines.push(sleeping + " helpless");
+  return "Round " + round + " · " + (lines.length ? lines.join(" · ") : "No casualties");
+}
+function dangerArea(f) {
+  const id = f.action?.slice(5);
+  if (!f.action?.startsWith("cast:") || !AREA_SPELLS.includes(id) || !f.castAim) return null;
+  const {caught} = areaOf(f,id,f.castAim.x,f.castAim.y);
+  return { allies:caught.filter(g=>g.side===f.side), enemies:caught.filter(g=>g.side!==f.side) };
+}
+function decisionFor(f) {
+  if (!isOrders()) {
+    const next = state.figures.find(g=>g.id!==f.id && needsReady(g) && !isReadyFig(g));
+    return [f.moved ? "Finish Movement" : "Hold Position", "Drag to move · " + (next ? next.name+" still needs to move" : "Orders follow both sides’ movement")];
+  }
+  if (state.cast) {
+    const c=state.cast;
+    if (c.aim && AREA_SPELLS.includes(c.id)) {
+      const {caught}=areaOf(f,c.id,c.aim.x,c.aim.y);
+      const friends=caught.filter(g=>g.side===f.side).map(g=>g.name);
+      return ["Place Spell", (caught.length-friends.length)+" enemies in area · "+(friends.length ? "Allies at risk — "+friends.join(", ") : "Allies clear")];
+    }
+    return ["Aim spell","Choose the spell target or cancel before continuing."];
+  }
+  if (f.action?.startsWith("cast:")) {
+    const area = dangerArea(f);
+    return [area?.allies.length ? "Confirm Risk" : "Confirm Spell", area ?
+      area.enemies.length+" enemies in area · "+(area.allies.length ? "Allies at risk — "+area.allies.map(g=>g.name).join(", ") : "Allies clear") : "Resolves in the missile and spell step"];
+  }
+  if (f.action==="hold") return ["Confirm Hold","No attack this round"];
+  if (f.action==="passthrough") return ["Confirm Order","Reserve pass-through fire"];
+  if (f.stance==="parry" && f.action==="melee") return ["Confirm Parry","Defend against a melee attack"];
+  const check = orderCheck(f), t = check.foe ?? byId(f.target);
+  if (check.state==="stand") return ["Stand","No opponent in reach"];
+  if (check.state==="decide") return ["Review Order",check.text];
+  return [t?.status==="asleep" && f.action==="melee" ? "Confirm Kill" : "Confirm Attack",
+    t ? (check.foe ? "Only target · " : "") + t.name + (helpless(t) && f.action==="melee" ? (t.status==="asleep" ? " is asleep · lethal attack" : " is helpless") : " · resolves when everyone is ready") : "Confirm your order"];
+}
 function turnPlan(figures, mine, selected, orders, moving, first) {
   const owed = figures.filter(f => !f.done);
   const ours = owed.filter(f => mine.has(f.id));
@@ -3761,17 +4017,19 @@ function renderPhaseSubmit() {
   const warn = confirmation.childElementCount > 0;
   const left = plan.left > 1 ? " · " + plan.left + " of yours left" : "";
   const label = pending ? "Saving action…" : plan.label + left;
-  const hint = warn ? "Review this order below before committing." : plan.hint;
+  const decision = selected && !plan.select ? decisionFor(selected) : null;
+  const hint = warn ? "Review this order below before committing." : decision?.[1] ?? plan.hint;
   const info = $("#phaseSubmitFor");
   if (info.dataset.text !== label + hint) {
     info.dataset.text = label + hint;
     info.innerHTML = `<b>${esc(label)}</b><small>${esc(hint)}</small>`;
   }
   button.hidden = !figure || warn;
-  button.textContent = plan.select ? "Select" : phaseSubmitLabel();
-  button.disabled = pending || warn || !figure;
+  button.textContent = plan.select ? "Select" : decision?.[0] ?? phaseSubmitLabel();
+  button.disabled = pending || warn || !figure || (!!state.cast && !state.cast.aim);
   button.onclick = () => {
     if (!figure || phaseUpdatePending() || !tableHandoff() || currentTurn().actor?.id !== figure.id) return;
+    if (state.cast && !plan.select) { if (state.cast.fid===figure.id && state.cast.aim) confirmCast(); return; }
     if (plan.select || state.selected !== figure.id) {
       setGroup([figure.id]); ensureVisible(byId(figure.id)); return;
     }
@@ -4589,6 +4847,7 @@ function trackerTag(f) {
   return c === "referee" ? "you" : c === "game" ? "game" : refPlaysUid(c) ? `you, for ${state.people?.[c]?.name ?? "a player"}` : "";
 }
 function trackerStatus(f) {
+  if (!alive(f)) return "Down";
   const out = [];
   if (f.status && f.status !== "ok") out.push([f.status, GONE.includes(f.status) || !alive(f) ? "bad" : ""]);
   if (f.stance === "parry" && present(f)) out.push(["parry", ""]);
@@ -4608,12 +4867,13 @@ function trackerRow(f) {
   const acting = mark === "todo" && mine;
   const word = mark === "ready" ? (isOrders() ? "Ordered" : "Moved") :
     mark === "todo" ? (acting ? (isOrders() ? "Order" : "Move") : "Waiting") : mark === "auto" ? "Auto" : "";
-  const detail = state.phase === "fight" && present(f) && own && active(f) ? trackerDetail(f, mark) : "";
+  const detail = state.phase === "fight" && present(f) && active(f) && !helpless(f) ?
+    own ? trackerDetail(f, mark) : f.target && byId(f.target) ? "Targets " + byId(f.target).name : "" : "";
   const markSvg = mark === "ready" ? `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg>`
     : mark === "down" ? `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="2"/></svg>` : "";
   const title = { ready: "Ready", todo: "Still to act", next: "Moves next step", auto: "Moved by its behaviour", held: "Can't act", down: "Down", none: "" }[mark];
   const tip = [f.name, kind.trim(), mv, title].filter(Boolean).join(" \u00b7 ");
-  return `<button type="button" class="tk-row ${sel ? "sel" : ""} ${acting ? "owing" : ""} ${present(f) ? "" : "down"}" data-tk="${f.id}" aria-current="${state.selected === f.id}" title="${esc(tip)}. Click to locate, double-click for details.">
+  return `<button type="button" class="tk-row ${sel ? "sel" : ""} ${acting ? "owing" : ""} ${present(f) ? "" : "down"}" data-tk="${f.id}" aria-current="${state.selected === f.id}" title="${esc(tip)}. Click a friend to select or an enemy to target. Double-click your character for details.">
     <span class="tk-mark ${mark === "held" ? "none" : mark}">${markSvg}</span>
     <span class="tk-body"><span class="tk-name ${f.side === "A" ? "a" : "b"}">${col ? `<span class="tk-dot" style="background:${esc(col)}"></span>` : ""}
       <b>${esc(f.name || tokenLabel(f))}</b>${tag ? `<span class="tk-tag">${esc(tag)}</span>` : ""}</span>
@@ -4662,6 +4922,11 @@ function layoutTracker(p) {
 function fitTracker() {
   if (!trackerFloating()) return;
   const map = $("#wrap").getBoundingClientRect();
+  if (phoneTracker()) {
+    const top=Math.max(8,Math.min(map.top+46,innerHeight-240));
+    layoutTracker({left:8,top,width:innerWidth-16,height:Math.min(innerHeight-top-8,570)});
+    return;
+  }
   const top = Math.max(8, map.top + 8);
   layoutTracker({left:map.left + 8, top, height:Math.min(510, map.bottom - top - 8), ...trackerPrefs});
 }
@@ -4676,11 +4941,17 @@ function foldTracker(folded) {
 }
 $("#tkFold").addEventListener("click", () => foldTracker(!$("#trackerWindow").classList.contains("compact")));
 if (typeof ResizeObserver === "function") new ResizeObserver(() => {
-  if (!trackerPrefs.height) fitTracker();
+  if (phoneTracker() || !trackerPrefs.height) fitTracker();
 }).observe($("#wrap"));
+function phoneTracker() { return TABLE && window.matchMedia("(max-width: 700px)").matches; }
+$("#touchTracker").onclick=()=>{
+  if (trackerFloating()) setTrackerFloating(false,false);
+  else setTrackerFloating(true,false);
+};
 function setTrackerFloating(open, remember = true) {
+  $("#touchTracker").setAttribute("aria-expanded",String(open));
   const panel = $("#trackerWindow"), tracker = $("#trackerPane");
-  if (remember) saveTracker(open);
+  if (remember && !phoneTracker()) saveTracker(open);
   if (open) {
     panel.append(tracker);
     panel.hidden = false;
@@ -4704,6 +4975,7 @@ function changeTracker(rect, resize, dx, dy) {
   layoutTracker(p);
 }
 function rememberTrackerRect() {
+  if (phoneTracker()) return;
   const {left,top,width,height} = $("#trackerWindow").getBoundingClientRect();
   trackerPrefs = {left,top,width,height:$("#trackerWindow").classList.contains("compact") ? trackerPrefs.height : height};
   saveTracker(true);
@@ -4763,7 +5035,7 @@ function renderTracker() {
   $("#tkWhen").textContent = state.phase === "fight" ? `Round ${state.round} \u00b7 ${$("#phaseNow").textContent}` : state.phase === "over" ? "Fight over" : "";
   el.querySelectorAll("[data-tk]").forEach((b) => {
     const f = byId(Number(b.dataset.tk));
-    b.addEventListener("click", () => { if (!f) return; setGroup([f.id]); ensureVisible(f); pingFig(f); });
+    b.addEventListener("click", () => { if (!f || state.cast) return; if (phoneTracker() && trackerFloating()) setTrackerFloating(false,false); if (!pickEnemy(f) && !clickFoe(f)) setGroup([f.id]); ensureVisible(f); pingFig(f); });
     b.addEventListener("dblclick", () => { if (!f) return; if (f.charId && TABLE && charOf(f.charId)) openCharSheet(f.charId); else if (!PLAYER || f.mine) openDrawer("figure"); });
   });
 }
@@ -4966,19 +5238,20 @@ function drawActionBar() {
     const casting = (f.action ?? "").startsWith("cast:") ? spells.find((x) => x.id === f.action.slice(5)) : null;
     const wpn = p.profileAttack ? "natural attack" : (WEAPON_LABEL[p.weaponId] ?? "").toLowerCase();
     const noWeapon = p.profileAttack ? "" : f.weaponBroken ? "broken weapon" : p.weaponId === null ? "unarmed" : "";
-    const noShot = !f.missile ? "no missile" : ms.ammoLeft(f) === 0 ? `out of ${ms.AMMO_NAME[ms.AMMO_TYPE[f.missile]][1]}` : "";
+    const noShot = !f.missile ? "no missile" : bd.inMelee(state,f) ? "in melee" : ms.ammoLeft(f) === 0 ? `out of ${ms.AMMO_NAME[ms.AMMO_TYPE[f.missile]][1]}` : "";
+    const fireBlocked = noShot || (state.figures.some(g=>g.side!==f.side && present(g) && ms.firePreview(state,f,g).ok) ? "" : "no legal shot");
     const arrow = t ? `→ ${tokenLabel(t)}` : "", melee = f.action === "melee" && f.stance !== "parry";
     const omit = id => (id === "fire" && !f.missile) || id === "passthrough" || (id === "castmenu" && !["magic-user","cleric"].includes(f.cls));
     const slot = (n, id, label, sub, on, dead, title = "") => docked && dead && omit(id) ? "" : `<button data-act="${id}" data-slot="${n}" class="${on === "open" ? "open" : on ? "on" : ""}"${dead ? " disabled" : ""}${title ? ` title="${esc(title)}"` : ""}><span class="sk">${n}</span><span class="sl">${esc(label)}</span><span class="ss">${esc(dead || sub)}</span></button>`;
     acts.push(`<div class="ab-tray">${[
-      slot(1, "fire", "Fire", f.action === "fire" && arrow ? arrow : f.missile ? MISSILE_LABEL[f.missile].toLowerCase() : "", f.action === "fire", noShot),
+      slot(1, "fire", "Fire", f.action === "fire" && arrow ? arrow : f.missile ? MISSILE_LABEL[f.missile].toLowerCase() : "", f.action === "fire", fireBlocked),
       slot(2, "melee", "Melee", melee && arrow ? arrow : wpn, melee, noWeapon),
-      slot(3, spells.length === 1 ? `cast:${spells[0].id}` : "castmenu", "Cast", casting ? casting.name : spells.length === 1 ? spells[0].name : `${spells.length} spells`, casting ? true : abCast === f.id ? "open" : false, spells.length ? "" : "no combat spells"),
+      slot(3, spells.length === 1 ? `cast:${spells[0].id}` : "castmenu", "Cast", casting ? casting.name : spells.length === 1 ? spells[0].name : `${spells.length} spells`, casting ? true : abCast === f.id ? "open" : false, f.moved ? "moved this round" : spells.length ? "" : "no combat spells"),
       slot(4, "parry", "Parry", wpn, f.action === "melee" && f.stance === "parry", p.profileAttack ? "no weapon" : noWeapon),
       slot(5, "passthrough", "Pass-through", "hold fire", f.action === "passthrough", noShot || (f.kind !== "pc" ? "characters only" : ""), PASS_TIP),
       slot(6, "hold", "Hold", "no attack", f.action === "hold", ""),
     ].join("")}</div>`);
-    if (abCast === f.id && spells.length > 1) acts.push(`<div class="ab-spells">${spells.map((sp) => btn(`cast:${sp.id}`, sp.name, f.action === `cast:${sp.id}`)).join("")}</div>`);
+    if (!f.moved && abCast === f.id && spells.length > 1) acts.push(`<div class="ab-spells">${spells.map((sp) => btn(`cast:${sp.id}`, sp.name, f.action === `cast:${sp.id}`)).join("")}</div>`);
   } else if (fight) {
     // Phase-driven card (Kurt, Oct 2026): each step shows only what can be done in it. Fire, spells,
     // melee, parry and hold are declared in Orders; the move steps keep movement; pass-through fire
@@ -5005,9 +5278,9 @@ function drawActionBar() {
   const tgt = t && present(t) ? (() => { const n = needsAgainst(f, t); return `<div class="ab-target"><span class="ab-k">Target</span><span class="tn">${esc(tokenLabel(t))} \u00b7 ${esc(t.kind === "pc" ? CLASSES.find((c) => c.id === t.cls)?.label ?? "" : mon(t)?.name ?? "")}</span><span class="mono" style="font-size:.82rem">${n ? `${FACING_LABEL[n.facing] ?? "front"} \u00b7 needs ${n.needs}` : ""}${hpText(t) ? ` \u00b7 ${hpText(t)} hp` : ""}</span></div>` })() : "";
   if (state.cast && state.cast.fid === f.id) {
     const c = state.cast, sp = spellOf(f, c.id);
-    const canConfirm = (c.picks && c.picks.length) || c.aim;
+    const canConfirm = (c.picks && c.picks.length) || (c.aim && !tableHandoff());
     el.innerHTML = `<div class="ab-who"><span class="ab-name ${f.side === "A" ? "a" : "b"}">${esc(tokenLabel(f))} casts ${esc(sp?.name ?? "")}</span><span class="ab-sub">Range ${sp?.range}\u2033${c.id === "sleep" ? ` \u00b7 ${SLEEP_RADIUS}\u2033 radius, number rolled for the toughest caught` : AREA_SPELLS.includes(c.id) ? ` \u00b7 ${spellDamageDice(f.level)} dice, save for half` : ""}</span></div>
-      <div class="ab-actions"><span class="ab-k" style="align-self:center">${AREA_SPELLS.includes(c.id) ? (coarse() ? "Tap the map to place it, then Confirm." : "Move the pointer to aim; click to place.") : c.picks ? `Pick up to 4 persons (${c.picks.length} picked).` : "Click a glowing target."}</span>
+      <div class="ab-actions"><span class="ab-k" style="align-self:center">${AREA_SPELLS.includes(c.id) ? (coarse() ? "Tap to aim, then use the placement button." : "Move the pointer to aim; click to place.") : c.picks ? `Pick up to 4 persons (${c.picks.length} picked).` : "Click a glowing target."}</span>
       ${canConfirm ? `<button data-cast="confirm" class="on">Confirm</button>` : ""}<button data-cast="cancel">Cancel</button></div>`;
     el.querySelectorAll("[data-cast]").forEach((b) => (b.onclick = () => (b.dataset.cast === "confirm" ? confirmCast() : exitCast("Casting cancelled."))));
     return;
@@ -5015,15 +5288,20 @@ function drawActionBar() {
   const sb = statusBlock(f), foot = `${sb.includes("data-ready") ? "" : primaryHtml()}${runGroupHtml("Or all of yours at once")}`;
   if (fight && state.step === "orders") {
     // Orders (approved mockup, Dec 2026): what he will do in a sentence, the odds, his order, one Ready.
-    const need = state.figures.filter((g) => mineOk(g) && (PLAYER ? g.mine : controllerOfFig(g) !== "game") && needsReady(g)), at = need.findIndex((g) => g.id === f.id);
     const w = orderWords(f, p, t);
+    const options = f.action==="fire" ? state.figures.filter(g=>g.side!==f.side && present(g) && ms.firePreview(state,f,g).ok) :
+      f.action==="melee" ? foesInContact(f) : [];
+    const targets = options.map(g=>`<button type="button" data-foe="${g.id}" aria-pressed="${g.id===f.target}">${esc(g.name)}${helpless(g)?" · "+esc(g.status):""}</button>`).join("");
+    const area = dangerArea(f);
     const detailsOpen = el.querySelector(`details[data-order-figure="${f.id}"]`)?.open;
     el.innerHTML = `<div class="abx">
-      <div class="abx-main"><span class="abx-k">Round ${state.round} \u00b7 orders${at >= 0 && need.length > 1 ? ` \u00b7 ${at + 1} of ${need.length}` : ""}</span>
-        <span class="abx-t">${w.title}</span>${w.lines && docked ? `<details data-order-figure="${f.id}" ${detailsOpen ? "open" : ""}><summary>Odds and details</summary>${w.lines}</details>` : w.lines}
+      <div class="abx-main"><span class="abx-k">Round ${state.round} \u00b7 orders</span>
+        <span class="abx-t">${w.title}</span>
+        ${targets ? `<div class="quick-foes">${targets}</div>` : ""}
+        ${area ? `<div>In area · ${esc(area.enemies.map(g=>g.name).join(", ")||"No enemies")} <span class="at-risk">${area.allies.length?"Risk to "+esc(area.allies.map(g=>g.name).join(", ")):""}</span> <button data-reaim>Reposition</button></div>`:""}${w.lines && docked ? `<details data-order-figure="${f.id}" ${detailsOpen ? "open" : ""}><summary>Odds and details</summary>${w.lines}</details>` : w.lines}
         ${probs.length ? `<span class="ab-warn">${probs.map(esc).join(" \u00b7 ")}</span>` : ""}
         <span>${switcher(f)}<button type="button" class="ab-more" id="abDetails" title="Open ${esc(f.name)}'s ${f.charId ? "character sheet" : "details"}">${f.charId && TABLE && charOf(f.charId) ? "Sheet" : "Details"}</button></span></div>
-      <div class="abx-grp abx-order"><span>Order</span><div class="ab-actions">${acts.join("")}</div><div><button type="button" data-othertarget aria-pressed="${pickingTarget}" title="Then click an enemy on the map">${pickingTarget ? "Cancel target selection" : "Other target"}</button></div></div>
+      <div class="abx-grp abx-order"><span>Order</span><div class="ab-actions">${acts.join("")}</div><div><button type="button" ${area ? "hidden" : ""} data-othertarget aria-pressed="${pickingTarget}" title="Then click an enemy on the map">${pickingTarget ? "Cancel target selection" : "Other target"}</button></div></div>
       ${sb}${foot}</div>`;
   } else
   el.innerHTML = `
@@ -5060,6 +5338,9 @@ function drawActionBar() {
   el.querySelector("#abDetails").onclick = (e) => { e.preventDefault(); if (f.charId && charOf(f.charId)) openCharSheet(f.charId); else openDrawer("figure"); };
   el.querySelectorAll("[data-elect]").forEach((b) => (b.onclick = () => elect(b.dataset.elect)));
   el.querySelectorAll("[data-tip]").forEach((t) => { const go = () => { abTip = abTip === t.dataset.tip ? null : t.dataset.tip; drawActionBar(); }; t.onclick = go; t.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
+  el.querySelectorAll("[data-foe]").forEach(b=>b.onclick=()=>{ state.targetPick=null; $("#dragInfo").textContent=""; setTarget(f,byId(+b.dataset.foe)); });
+  const reaim = el.querySelector("[data-reaim]");
+  if (reaim) reaim.onclick=()=>enterCast(f,f.action.slice(5));
   el.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
     const a = b.dataset.act;
     if (a === "castmenu") { abCast = abCast === f.id ? null : f.id; renderActionBar(); return; }
@@ -5731,6 +6012,7 @@ const serviceState = (pc, f) => tk.serviceState(state, pc, f);function openServi
 }
 
 function render() {
+  renderAftermath();
   renderWhoPlays();
   renderOnlineTable();
   refreshChatAs(); refreshChatTo();
@@ -5741,7 +6023,9 @@ function render() {
   $("#start").disabled = state.phase !== "setup"; $("#reset").disabled = state.phase === "setup";
   $("#seed").disabled = !( state.phase === "setup"); $("#layout").disabled = state.phase !== "setup";
 
-  $("#stepText").innerHTML = state.phase === "over"
+  const partyWin = TABLE && online.header?.auto && state.phase==="over" && state.winner==="A";
+  $("#stepText").classList.toggle("victory",!!partyWin);
+  $("#stepText").innerHTML = partyWin ? `<b>${online.header.disposition==="leave" ? "Defenders left in place" : online.header.disposition==="bind" ? "Prisoners bound" : "Party victory"} · ${state.round} rounds</b>` : TABLE && online.header?.auto && state.phase==="over" && state.winner==="B" ? "<b>Party defeated</b>" : state.phase === "over"
     ? `<b>${state.winner === "none" ? "Both sides are down." : `Side ${state.winner} wins after ${state.round} round${state.round === 1 ? "" : "s"}.`}</b>`
     : !fight ? "Setup: click a figure, then click any open floor cell to place it."
     : state.step === "init" ? `Round ${state.round + 1}: roll initiative.`
@@ -5775,7 +6059,7 @@ $("#map").addEventListener("click", (e) => {
     setGroup([f.id]); return;
   }
   if (f && (e.shiftKey || state.groupMode)) { toggleInGroup(f); return; }
-  if (f && alive(f) && $("#tapTarget").checked && cur && state.phase === "fight" && f.side !== cur.side) { setTarget(cur, f); return; }
+  if ($("#tapTarget").checked && clickFoe(f)) return;
   if (f) { setGroup([f.id]); return; }
   const cell = e.target.closest?.("[data-cell]"); const sel = state.selected != null ? byId(state.selected) : null;
   if (state.measure.on) return;
@@ -5815,6 +6099,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "m" || e.key === "M") toggleMeasure();
   if ((e.key === "t" || e.key === "T") && state.hover != null && state.selected != null) {
     const sel = byId(state.selected), h = byId(state.hover);
+    if (sel && dangerArea(sel)) return;
     if (sel && h && sel.target === h.id) clearTarget(sel); else setTarget(sel, h);
   }
 });
@@ -5931,7 +6216,8 @@ $("#refBtn").addEventListener("click", (e) => { e.stopPropagation(); refOpen($("
 $("#refPop").addEventListener("click", (e) => { const b = e.target.closest("button, a"); if (b && !(b.id === "reset" && resetArmed)) refOpen(false); e.stopPropagation(); });
 document.addEventListener("click", () => refOpen(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") refOpen(false); });
-$("#tapTarget").checked = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+$("#tapTarget").checked = TABLE || (window.matchMedia?.("(pointer: coarse)").matches ?? false);
+$("#miniToggle").onclick = e => e.currentTarget.setAttribute("aria-pressed",!$("#wrap").classList.toggle("mini-off"));
 try { const v = localStorage.getItem("odd-empty-click"); if (v) $("#emptyClick").value = v; } catch {}
 $("#emptyClick").addEventListener("change", (e) => { try { localStorage.setItem("odd-empty-click", e.target.value); } catch {} });
 try { if (localStorage.getItem("odd-auto-target") === "0") $("#autoTarget").checked = false; const v = localStorage.getItem("odd-elect-pref"); if (v) $("#electPref").value = v; } catch {}
@@ -5972,7 +6258,10 @@ const fitAll = () => fitBox(0, 0, W * PX, H * PX, 3);
 function fitFight() {
   const figs = state.figures.filter((f) => f.placed && present(f));
   if (state.phase !== "fight" || !figs.length) { fitAll(); return; }
-  const [x0, y0, x1, y1] = boxOf(figs); fitBox(x0, y0 - PX, x1, y1 + PX * 5, 2.2);
+  const [x0, y0, x1, y1] = boxOf(figs); if (TABLE) {
+    const room = trackerFloating() && !phoneTracker() ? Math.max(140,wrap.clientWidth-$("#trackerWindow").offsetWidth-40) : wrap.clientWidth;
+    fitBox(x0-PX,y0-2*PX,x1+PX,y1+PX,Math.min(2.2,room/(BASE*(x1-x0+2*PX))));
+  } else fitBox(x0, y0 - PX, x1, y1 + PX * 5, 2.2);
 }
 let fitSeen = null;
 /** Once for each fight this page comes to (opened here, or reopened): fit the map to it. */
@@ -6078,11 +6367,19 @@ state.cast = null; state.castHover = null;
 const AREA_SPELLS = ["fireBall", "lightningBolt", "sleep"];
 const coarse = () => window.matchMedia?.("(pointer: coarse)").matches;
 function spellOf(f, id) { return combatSpellsFor(f.cls, f.slotsLeft ?? [], f.remembered).find((x) => x.id === id); }
+function revealAimMap() {
+  if (!phoneTracker()) return;
+  if (trackerFloating()) setTrackerFloating(false,false);
+  if ($("#wrap").getBoundingClientRect().top < 0) $("#wrap").scrollIntoView({block:"start"});
+}
 function enterCast(f, id) {
+  if (f.moved && isOrders()) { $("#dragInfo").textContent="Cannot cast after moving this round."; return; }
+  state.targetPick=null;
   const sp = spellOf(f, id); if (!sp) return;
   if (id === "protectionEvil") { order(f, { action: `cast:${id}` }); return; }
+  revealAimMap();
   state.cast = { fid: f.id, id, picks: id === "holdPerson" ? [] : null, aim: null };
-  $("#dragInfo").textContent = AREA_SPELLS.includes(id) ? `Place ${sp.name}: ${coarse() ? "tap where it should land, then Confirm" : "click where it should land"}. Esc or right-click cancels.`
+  $("#dragInfo").textContent = AREA_SPELLS.includes(id) ? `Place ${sp.name}: ${coarse() ? "tap where it should land, then place it" : "click where it should land"}. Esc or right-click cancels.`
     : id === "holdPerson" ? `Hold Person: pick up to 4 persons in range, then Confirm (Enter). One alone saves at \u22122.` : `${sp.name}: pick a target in range.`;
   render();
 }
@@ -6094,13 +6391,15 @@ function castEligible(f, sp, e, hoverBand) {
   if (sp.id === "sleep") return active(e) && (hoverBand == null || hdOf(e) <= Math.max(hoverBand, 1.5));
   return true;
 }
-function castClick(cellPt, fig) {
+function castClick(cellPt, fig, placing = false) {
   const c = state.cast, f = byId(c.fid), sp = spellOf(f, c.id); if (!f || !sp) return exitCast();
   if (AREA_SPELLS.includes(sp.id)) {
     const p = { x: cellPt.x, y: cellPt.y, size: 1 };
     const { reachOk } = areaOf(f, sp.id, p.x, p.y);
-    if (isWall(p.x, p.y) || distIn(f, p) > sp.range || !lineOfSight(f, p) || !reachOk) { $("#dragInfo").innerHTML = `<span class="bad">Out of range or sight${reachOk ? "" : " (the bolt's head would pass 24\u2033)"}.</span>`; return; }
-    if (coarse() && !(c.aim && c.aim.x === p.x && c.aim.y === p.y)) { c.aim = { x: p.x, y: p.y }; state.castHover = c.aim; renderOverlay(); renderActionBar(); return; }
+    if (isWall(p.x, p.y) || distIn(f, p) > sp.range || !lineOfSight(f, p) || !reachOk) {
+      if (coarse()) { c.aim=null; state.castHover=null; renderOverlay(); renderActionBar(); }
+      $("#dragInfo").innerHTML = `<span class="bad">Out of range or sight${reachOk ? "" : " (the bolt's head would pass 24\u2033)"}.</span>`; return; }
+    if (coarse() && !placing) { $("#dragInfo").textContent=""; c.aim = { x: p.x, y: p.y }; state.castHover = c.aim; renderOverlay(); renderActionBar(); return; }
     if (!order(f, { action: `cast:${sp.id}`, castAim: { x: p.x, y: p.y } }).ok) return exitCast();
     return exitCast(`${sp.name} placed. It goes off in the missile-and-spell step, if ${f.name} stays put and isn't hit first.`);
   }
@@ -6116,7 +6415,7 @@ function castClick(cellPt, fig) {
 function confirmCast() {
   const c = state.cast; if (!c) return; const f = byId(c.fid);
   if (c.picks) { if (!c.picks.length) return; if (!order(f, { action: "cast:holdPerson", target: c.picks[0], holdTargets: c.picks.slice(1) }).ok) return exitCast(); return exitCast(`Hold Person on ${c.picks.length} target${c.picks.length === 1 ? " (single: \u22122 on the save)" : "s"}.`); }
-  if (c.aim) return castClick(c.aim, null);
+  if (c.aim) return castClick(c.aim, null, true);
 }
 function renderCastOverlay(out) {
   const c = state.cast;
@@ -6142,7 +6441,7 @@ function renderCastOverlay(out) {
     const friends = caught.filter((e) => e.side === f.side).length;
     const able = caught.filter((e) => active(e) && hdOf(e) <= 4.5), worst = able.length ? Math.max(...able.map(hdOf)) : null;
     const sleepNote = sp.id === "sleep" ? (worst == null ? " \u00b7 none can sleep" : ` \u00b7 ${worst <= 1.5 ? "2d8" : worst <= 2.5 ? "2d6" : worst <= 3.5 ? "1d6" : "1"} of them sleep`) : "";
-    out.push(pill(hx, hy, `${distIn(f, p)}\u2033 / ${sp.range}\u2033 \u00b7 ${caught.length} caught${friends ? ` (${friends} friend${friends > 1 ? "s" : ""})` : ""}${sleepNote}${ok ? "" : " \u00b7 out of range"}`, ok ? "var(--ink)" : "var(--red)"));
+    if (!(phoneTracker() && c.aim && tableHandoff())) out.push(pill(hx, hy, `${distIn(f, p)}\u2033 / ${sp.range}\u2033 \u00b7 ${caught.length} caught${friends ? ` (${friends} friend${friends > 1 ? "s" : ""})` : ""}${sleepNote}${ok ? "" : " \u00b7 out of range"}`, ok ? "var(--ink)" : "var(--red)"));
     return;
   }
   const hoverFig = state.hover != null ? byId(state.hover) : null;
@@ -6158,7 +6457,7 @@ function renderCastOverlay(out) {
     const inR = distIn(f, p) <= sp.range;
     out.push(`<line x1="${fx}" y1="${fy}" x2="${hx}" y2="${hy}" stroke="${inR ? "#2e8b57" : "#d0281e"}" stroke-width="1.6" stroke-dasharray="5 4"/>`);
     const extra = sp.id === "holdPerson" ? ` \u00b7 ${c.picks.length}/4 picked${c.picks.length === 1 ? " (\u22122 save)" : ""}` : sp.id === "sleep" && band != null ? ` \u00b7 ${band <= 1.5 ? "2d8" : band <= 2.5 ? "2d6" : band <= 3.5 ? "1d6" : "1"} creatures, random` : "";
-    out.push(pill(hx, hy, `${distIn(f, p)}\u2033 / ${sp.range}\u2033${extra}${inR ? "" : " \u00b7 out of range"}`, inR ? "var(--ink)" : "var(--red)"));
+    if (!(phoneTracker() && c.aim && tableHandoff())) out.push(pill(hx, hy, `${distIn(f, p)}\u2033 / ${sp.range}\u2033${extra}${inR ? "" : " \u00b7 out of range"}`, inR ? "var(--ink)" : "var(--red)"));
   }
 }
 /** Bows and crossbows: a dashed line to the hovered enemy, coloured by range band. */
@@ -6313,7 +6612,7 @@ $("#mini").addEventListener("click", (e) => {
   cam.x = (e.clientX - b.left) / b.width * W * PX; cam.y = (e.clientY - b.top) / b.height * H * PX; applyView();
 });
 window.addEventListener("resize", () => { applyView(); renderActionBar(); if (!$("#sheetWin").hidden) placeSheet(); });
-if (window.ResizeObserver) { let lastH = 0; new ResizeObserver(([e]) => { const h = e.contentRect.height, jump = lastH && Math.abs(h - lastH) > 40; lastH = h; if (jump && online.on && state.phase === "fight") fitFight(); else applyView(); }).observe($("#wrap")); }
+if (window.ResizeObserver) new ResizeObserver(() => applyView()).observe($("#wrap"));
 { let open = true; try { open = localStorage.getItem("odd.logOpen") !== "0"; } catch {} if (!open) setLogOpen(false); }
 
 state.walls = buildWalls("room");

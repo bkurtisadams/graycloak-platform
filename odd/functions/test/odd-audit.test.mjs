@@ -445,3 +445,49 @@ test("each ordinary shop item survives an unchanged pack round trip",()=>{
     assert.deepEqual(p.items,c.items,e.key);
   }
 });
+
+// Reproduce the seeded two-owner browser playtest through real fight actions.
+for (const choice of ["dispatch","bind","leave"]) test("Fosscraig helpless defenders · "+choice, async () => {
+  const g=await game();
+  const bren=await g.make("bob","Bren",{items:["sword","mail","shield","shortbow","quiver20"].map(key=>({key,qty:1})),ready:{weapon:"sword",missile:"shortbow"},hp:7,maxHp:7});
+  const fingol=await g.make("ann","Fingol",{cls:"magic-user",items:[{key:"dagger",qty:1}],ready:{weapon:"dagger"},remembered:["sleep"],hp:4,maxHp:4});
+  await down(g,bren,fingol);
+  for (const x of [4,7]) await g.call("bob",{op:"delveMove",id:bren,to:{x,y:1}});
+  g.setDice(2);
+  await g.call("bob",{op:"delveDoor",id:bren,at:{x:8,y:1},act:"force"});
+  g.setDice(4,4,4);
+  await g.call("bob",{op:"delveMove",id:bren,to:{x:10,y:2}});
+  const {fid}=await g.call("bob",{op:"delveStand",id:bren});
+  const paths=fightPaths("c1",fid), header=()=>g.store.docs.get(paths.fight);
+  const act=(uid,action,rev=header().rev)=>g.fights.act({uid,data:{cid:"c1",fid,rev,rules:rules.fightStore.RULES_VERSION,action}});
+  const send=async (uid,action)=>{const r=await act(uid,action);assert.ok(r.ok,r.error);};
+  const pair=async()=>{await send("bob",{type:"ready",ids:[1]});await send("ann",{type:"ready",ids:[2]});};
+  const decide={type:"aftermath",choice};
+  assert.equal((await act("bob",decide)).ok,false);
+  await pair();
+  await send("ann",{type:"orders",id:2,action:"cast:sleep",castAim:{x:29,y:16}});
+  await send("bob",{type:"orders",id:1,target:5});
+  await pair();
+  for (const round of [2,3]) {
+    await send("bob",{type:"elect",side:"A",choice:"move"});
+    await pair();
+    if (round===2) await send("ann",{type:"orders",id:2,target:5});
+    await pair();
+  }
+  assert.deepEqual(header().aftermath,{caller:"bob",count:3,bind:true,dispatch:true});
+  assert.equal((await act("ann",decide)).ok,false);
+  assert.equal((await act("bob",decide,1)).code,"stale");
+  await send("bob",decide);
+  assert.equal(header().phase,"over");
+  assert.equal(header().round,choice==="leave"?4:5);
+  assert.equal((await act("bob",decide)).ok,false);
+  await send("bob",{type:"settle"});
+  const room=g.store.docs.get(delvePath("c1","fosscraig-1"));
+  assert.equal(room.cleared.R2,choice!=="leave");
+  assert.equal(room.numbers.R2,choice==="leave"?3:0);
+  assert.equal(room.prisoners?.R2?.length??0,choice==="bind"?3:0);
+  assert.equal(g.ch(bren).hp,3);
+  assert.equal(g.ch(fingol).lastBattle.spent,1);
+  for (const id of [bren,fingol]) assert.equal(g.ch(id).lastBattle.xp,choice==="dispatch"?200:50);
+  assert.equal((await act("bob",{type:"settle"})).code,"settled");
+});

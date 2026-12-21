@@ -124,7 +124,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
           doors: D.doorsBeside(L, st.x, st.y).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
           meeting: enc ? (within ? enc : { kind: enc.kind }) : null, ...(ref ? { checks: st.checks } : {}),
           trail: (st.trail ?? []).slice(-6), leader: pt.leader.id,
-          members: marching(pt.members).map((m, i) => ({ id: m.id, name: m.name ?? "", rank: Math.floor(i / ABREAST), owner: m.owner ?? null, cls: m.cls ?? null, level: m.level ?? 1, mine: ref || owns(m, uid), ...(within || roster.levelOf(m, uid) >= roster.OWNERSHIP.OBSERVER ? { hp: m.hp ?? 0, maxHp: m.maxHp ?? 0 } : {}) })) });
+          members: marching(pt.members).map((m, i) => ({ id: m.id, name: m.name ?? "", rank: Math.floor(i / ABREAST), owner: m.owner ?? null, cls: m.cls ?? null, level: m.level ?? 1, mine: ref || owns(m, uid), ...(within ? {move:roster.sheetFor(m).move} : {}), ...(within || roster.levelOf(m, uid) >= roster.OWNERSHIP.OBSERVER ? { hp: m.hp ?? 0, maxHp: m.maxHp ?? 0 } : {}) })) });
       });
       const shown = (c) => ref || D.isSeen(doc.seen, c.x, c.y);
       return clean({ lid, name: L.name, level: L.level, status: L.status, width: L.width, height: L.height, full: ref,
@@ -193,6 +193,16 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     const enc = pt.leader.encounter?.underground ? pt.leader.encounter : null;
     const who = names(pt.members), solo = pt.members.length === 1 ? "s" : "";
 
+    // New pages include what the caller saw. Reject stale commands within
+    // the same transaction, even when two tabs both believed they could act.
+    if (walks && data.expected) {
+      const a=data.expected, order=marching(pt.members).map(m=>m.id);
+      if (pt.id!==a.id || pt.leader.id!==a.leader || at.x!==a.x || at.y!==a.y || st.turn!==a.turn ||
+          st.spent!==a.spent || feet!==a.feet || !Array.isArray(a.order) ||
+          order.length!==a.order.length || order.some((id,i)=>a.order[i]!==id))
+        return refuse("stale","Party position, order or turn changed. Check the updated map.");
+    }
+    if (enc && (op==="delveMarch" || op==="delveLead")) return refuse("bad-request","Answer the encounter first.");
     if (op === "delveMarch") {
       if (!walks) return refuse("forbidden", "the party's leader sets the marching order");
       const mine = new Set(pt.members.map((m) => m.id)), asked = [...new Set((Array.isArray(data.order) ? data.order : []).map(String))].filter((id) => mine.has(id));
@@ -235,7 +245,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     let crowd = "";
     const toBlows = (state, e) => {
       const m = monsterOf({ key: e.monsterKey, name: e.kind }), n = Math.max(0, Math.min(40, Math.trunc(Number(e.number)) || 0));
-      const fighters = pt.members.filter((c) => (c.hp ?? 1) > 0);
+      const fighters = marching(pt.members).filter((c) => (c.hp ?? 1) > 0);
       // v1.581.00: a man of a class and level fights as a character of that class; a Magic-User's spells are the referee's to run
       const man = m ? null : npcOf({ name: e.kind }), caster = man?.cls === "magic-user";
       const men2 = man && !caster && W.classedNpc ? Array.from({ length: n }, (_, i) => W.classedNpc(man, { roll: rollDie, hitDiceFor: rules.hitDiceFor, name: n > 1 ? `${oneOf(e.kind)} ${i + 1}` : oneOf(e.kind) })) : [];
@@ -414,6 +424,10 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       if (rest.due) return refuse("bad-request", `the party must rest ${rest.restTurns - (st.rested ?? 0) > 1 ? "two turns" : "a turn"} before it goes on`);
       const to = { x: Math.trunc(Number(data.to?.x)), y: Math.trunc(Number(data.to?.y)) };
       const path = D.pathTo(L, doc.seen, found, at, to);
+      if (data.route && (!path || !Array.isArray(data.route) || path.length!==data.route.length ||
+          path.some((c,i)=>c.x!==data.route[i]?.x || c.y!==data.route[i]?.y) ||
+          path.length*D.SQUARE_FEET>feet-st.spent))
+        return refuse("stale","That route has changed. Select a destination again.");
       if (!path || !path.length) return refuse("bad-request", "the party can't walk there from here");
       if (feet - st.spent < D.SQUARE_FEET) return refuse("bad-request", "no movement left this turn: end the turn");
       const next = { ...st }, events = []; let met = null, here = at;
@@ -442,6 +456,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     }
 
     if (op === "delveDoor") {
+      if (rest.due) return refuse("bad-request","The party must rest before listening or forcing a door.");
       const door = D.doorsBeside(L, at.x, at.y).find((c) => c.x === Math.trunc(Number(data.at?.x)) && c.y === Math.trunc(Number(data.at?.y)));
       if (!door) return refuse("bad-request", "no door there beside the party");
       const side = D.sideOf(at, door), k = D.key(door.x, door.y), { room } = D.beyondDoor(L, door, at);
@@ -458,7 +473,6 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
         return done({ heard: heard.length > 0, text });
       }
       if (data.act !== "force") return refuse("bad-request", "listen, or force it?");
-      if (rest.due) return refuse("bad-request", "the party must rest before it goes on");
       if (feet - st.spent < quarter) return refuse("bad-request", short);
       const forcers = marching(pt.members).slice(0, U.MAX_DOOR_FORCERS), rolls = forcers.map((c) => ({ name: c.name, roll: d6(), small: String(c.race ?? "").toLowerCase() === "halfling" }));
       const open = rolls.some((r) => U.doorForced(r.roll, { small: r.small })), dice = rolls.map((r) => `${r.name} ${r.roll}`).join(", ");

@@ -152,10 +152,10 @@ test("explicit order targeting assigns an enemy even when tap-to-target is off",
   const calls = [];
   const dragInfo = { textContent: "" };
   const pickerCode = grid.slice(grid.indexOf("function targetPicker()"), grid.indexOf("/* ---------- melee ---------- */"));
-  const { beginTargetPick, pickEnemy } = new Function("state", "mineOk", "active", "alive", "present", "byId", "setTarget", "$", "renderActionBar",
+  const { beginTargetPick, pickEnemy } = new Function("state", "mineOk", "active", "alive", "present", "byId", "setTarget", "$", "renderActionBar","revealAimMap",
     pickerCode + "\nreturn { beginTargetPick, pickEnemy };")(
     state, (f) => f.mine, Boolean, Boolean, Boolean, () => rowan,
-    (...args) => calls.push(args), () => dragInfo, () => {}
+    (...args) => calls.push(args), () => dragInfo, () => {}, () => {}
   );
   beginTargetPick(rowan, { action: "melee", stance: "attack" });
   assert.equal(pickEnemy(null), true);
@@ -387,4 +387,55 @@ test("saved tracker dimensions stay accessible on smaller screens", () => {
   assert.deepEqual(bounds(saved,360,540),{left:8,top:8,width:344,height:524});
   assert.equal(bounds({left:-80,width:20},1024,768).width,240);
   assert.equal(bounds({top:"broken"},1024,768).top,8);
+});
+
+test("desktop targeting keeps the acting character and respects inspection, allies and spell placement",()=>{
+  const actor={id:1,side:"A"}, foe={id:3,side:"B"};
+  const state={phase:"fight",selected:1,measure:{on:false}}, calls=[], toggle={checked:true};
+  const click = new Function("state","byId","$","active","mineOk","present","dangerArea","setTarget",
+    body("clickFoe")+"\nreturn clickFoe;")(state,()=>actor,()=>toggle,Boolean,Boolean,Boolean,()=>actor.area,(a,t)=>calls.push([a.id,t.id]));
+  assert.equal(click(foe),true);
+  assert.equal(state.selected,1);
+  assert.equal(click(actor),false);
+  actor.area={}; click(foe);
+  toggle.checked=false; actor.area=null; assert.equal(click(foe),false);
+  assert.deepEqual(calls,[[1,3]]);
+});
+
+test("round recap distinguishes zero public health from a sleeping survivor",()=>{
+  const alive=f=>f.hp>0, helpless=f=>alive(f)&&f.status==="asleep";
+  const report=new Function("present","alive","helpless",body("roundReport")+"\nreturn roundReport;")(alive,alive,helpless);
+  const before=[{id:1,hp:7},{id:2,hp:100},{id:3,hp:100}];
+  const after=[{id:1,name:"Bren",hp:3},{id:2,name:"Goblin",hpFrac:0,status:"asleep"},{id:3,hpFrac:1,status:"asleep"}];
+  assert.equal(report(3,before,after),"Round 3 · Bren −4 HP · Goblin down · 1 helpless");
+});
+
+test("an aimed Sleep keeps the friendly fire warning until the order is committed",()=>{
+  const state={}, f={id:1,name:"Fingol",action:"cast:sleep",castAim:{x:25,y:14},side:"A"};
+  const caught=[f,{name:"Bren",side:"A"},{name:"Goblin",side:"B"}];
+  const decide=new Function("state","isOrders","AREA_SPELLS","areaOf",body("dangerArea")+body("decisionFor")+"\nreturn decisionFor;")(
+    state,()=>true,["sleep"],()=>({caught}));
+  assert.equal(decide(f)[0],"Confirm Risk");
+  assert.match(decide(f)[1],/Fingol, Bren/);
+  caught.splice(0,2);
+  assert.equal(decide(f)[0],"Confirm Spell");
+});
+
+test("touch aiming names endangered allies before placement",()=>{
+  const state={cast:{id:"sleep",aim:{x:25,y:14}}}, caster={id:2,name:"Fingol",side:"A"};
+  const caught=[caster,{name:"Bren",side:"A"},{name:"Goblin",side:"B"}];
+  const decide=new Function("state","isOrders","AREA_SPELLS","areaOf",body("decisionFor")+"\nreturn decisionFor;")(
+    state,()=>true,["sleep"],()=>({caught}));
+  assert.equal(decide(caster)[0],"Place Spell");
+  assert.match(decide(caster)[1],/Fingol, Bren/);
+  state.cast.aim=null;
+  assert.equal(decide(caster)[0],"Aim spell");
+});
+test("targeting brings the battle map into view on small screens only",()=>{
+  let phone=true,top=-120,scrolls=0;
+  const map={getBoundingClientRect:()=>({top}),scrollIntoView(){scrolls++;}};
+  const reveal=new Function("phoneTracker","trackerFloating","$",body("revealAimMap")+"\nreturn revealAimMap;")(
+    ()=>phone,()=>false,()=>map);
+  reveal(); top=10; reveal(); phone=false; top=-100; reveal();
+  assert.equal(scrolls,1);
 });

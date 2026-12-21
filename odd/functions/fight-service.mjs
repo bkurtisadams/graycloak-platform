@@ -51,12 +51,80 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
   // the game's Creator and co-referees are its referees (pass 3)
   const whoIs = (state, camp, uid) => (isReferee(camp, uid) ? { referee: true } : playersOf(state).includes(uid) ? { uid } : null);
 
+  // Compute options from the authoritative board. No client-supplied IDs,
+  // casualty counts or elapsed rounds are accepted for this party decision.
+  function aftermath(state, header) {
+    if (!header?.auto || !header.delve?.room || state.phase !== "fight" ||
+        !["elect","move-A","orders"].includes(state.step)) return null;
+    const { present, active, helpless, adjacent } = rules.board;
+    if (state.figures.some(f => (f.origSide && f.origSide !== f.side) ||
+        (f.monsterKey === "troll" && f.firstHitRound != null && !f.burned))) return null;
+    const live = state.figures.filter(present);
+    const foes = live.filter(f => f.side === "B");
+    const party = live.filter(f => f.side === "A" && active(f) && !helpless(f) && f.placed);
+    if (!party.length || !foes.length || foes.some(f => !f.placed || !helpless(f) ||
+        f.charId || state.control[f.id] !== "game")) return null;
+    const reach = foes.every(t => party.some(f => adjacent(t,f)));
+    return { caller:rules.readiness.callerOf(state,"A"), count:foes.length,
+      bind:reach, dispatch:reach && foes.every(t=>t.status==="asleep" && !t.invulnerable),
+      party, foes };
+  }
+
+  function applyFight(state, who, action, header) {
+    const rng = fightStore.rngOf(state);
+    if (action.type !== "aftermath") return session.applyAs(state,who,action,rng);
+    const a = aftermath(state,header), choice = action.choice;
+    if (!a || (!who.referee && who.uid !== a.caller) ||
+        !["leave","bind","dispatch"].includes(choice) || (choice !== "leave" && !a[choice]))
+      return refuse("refused","That decision is unavailable. Continue combat or ask the party caller.");
+    const events = [];
+    const run = action => {
+      const r = rules.fightRunner.apply(state,action,rng);
+      if (r.ok) events.push(...r.events);
+      return r.ok;
+    };
+    const blocked = () => refuse("refused","Conditions changed. Finish the round manually.");
+    if (choice === "leave") {
+      // The room retains the surviving defenders and their current wounds.
+      for (const f of a.foes) f.status = "withdrew";
+      rules.fightRunner.checkOver(state,events);
+    } else {
+      // One adjacent opponent per available character per round. Dispatch
+      // goes through the existing melee, morale and end-of-round rules.
+      for (let n=0; n<a.count && state.phase==="fight"; n++) {
+        if (state.step==="init" && !run({type:"begin-round"})) return blocked();
+        if (state.step==="elect" && !run({type:"elect",side:state.init.winner,choice:"move"})) return blocked();
+        for (let i=0;i<2 && state.step.startsWith("move-");i++)
+          if (!run({type:"end-move",side:state.step.slice(5)})) return blocked();
+        const now = aftermath(state,header);
+        if (!now?.[choice] || state.step!=="orders") return blocked();
+        const assigned = new Set();
+        for (const f of now.party) {
+          const t = now.foes.find(g=>!assigned.has(g.id) && rules.board.adjacent(f,g));
+          if (t) assigned.add(t.id);
+          if (choice==="bind") {
+            if (t) { t.status="surrendered"; t.bound=true; t.target=null; }
+          } else if (!run({type:"orders",id:f.id,action:t?"melee":"hold",stance:"attack",target:t?.id ?? null})) return blocked();
+        }
+        if (choice==="bind") {
+          rules.fightRunner.checkOver(state,events);
+          if (state.phase==="fight") state.step="init";
+        } else if (!run({type:"orders-end"}) || state.step!=="melee" || !run({type:"melee"})) return blocked();
+      }
+    }
+    if (state.phase!=="over") return blocked();
+    state.disposition = choice;
+    return {ok:true,events};
+  }
+
   /** Every write for a new rev: state, header, a view and a feed entry per viewer, the action record. */
   function writeFight(tx, p, state, events, { rev, uid, action, header }) {
     state.rev = rev;
+    const decision = aftermath(state,header);
+    const options = decision ? {caller:decision.caller,count:decision.count,bind:decision.bind,dispatch:decision.dispatch} : null;
     tx.set(p.state, clean(fightStore.toStored(state)));
     tx.set(p.fight, clean({
-      ...(header ?? {}), rev, rules: RULES, phase: state.phase, round: state.round ?? 0, step: state.step ?? null,
+      ...(header ?? {}), aftermath:options, disposition:state.disposition ?? null, rev, rules: RULES, phase: state.phase, round: state.round ?? 0, step: state.step ?? null,
       firstSide: state.firstSide ?? null, winner: state.winner ?? null, waitingOn: session.waitingOn(state), unready: session.unreadyIds(state),
       readyCount: session.readyCount(state), players: playersOf(state), people: state.people ?? {}, updatedAt: now()
     }));
@@ -187,7 +255,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const state = fightStore.fromStored(initial);
     for (const r of live.slice(0, -1)) {
       const who = r.uid === camp?.refereeUid ? { referee: true } : { uid: r.uid };
-      const res = session.applyAs(state, who, r.action, fightStore.rngOf(state));
+      const res = applyFight(state, who, r.action, header);
       if (!res.ok) return refuse("replay", `the fight couldn't be rebuilt (rev ${r.rev}: ${res.error})`);
     }
     const next = header.rev + 1, what = describe(state, last);
@@ -215,11 +283,14 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       const doc = await tx.get(path);
       const enemies = state.figures.filter(f => (f.origSide ?? f.side) === "B");
       const total = Math.max(doc?.numbers?.[room] ?? 0, enemies.length);
-      const left = total - enemies.filter(down).length;
+      const removed = f => down(f) || f.bound;
+      const prisoners = enemies.filter(f=>f.bound).map(f=>({name:f.name,key:f.monsterKey ?? f.cls,hp:f.hp,fid}));
+      const left = total - enemies.filter(removed).length;
       cleared = state.phase === "over" && state.winner === "A" && total > 0 && left === 0;
       remaining = left;
       if (doc && (cleared || left > 0)) tx.set(path, clean({ ...doc,
-        wounds:{...doc.wounds,[room]:defendRoom(doc,room,enemies,down).slice(0,left)},
+        ...(prisoners.length ? {prisoners:{...doc.prisoners,[room]:[...(doc.prisoners?.[room] ?? []),...prisoners]}} : {}),
+        wounds:{...doc.wounds,[room]:defendRoom(doc,room,enemies,removed).slice(0,left)},
         opposition: { ...doc.opposition, [room]: Math.max(doc.opposition?.[room] ?? 1, rules.encounterOpposition(monsters)) },
         cleared: { ...doc.cleared, [room]: cleared }, numbers: { ...doc.numbers, [room]: left }, updatedAt: now() }));
     }
@@ -230,7 +301,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const surrendered = survivors.length && survivors.every(({f})=>f.status==="surrendered");
     const result = !survivors.length && chars.length ? "Party lost" : escaped ? "Retreat" :
       surrendered ? "Surrender" : state.phase !== "over" ? "Withdrawn" :
-      state.winner === "A" ? "Victory" : state.winner === "B" ? "Defeat" : "Draw";
+      state.disposition==="leave" ? "Left defenders in place" : state.disposition==="bind" ? "Prisoners bound" : state.winner === "A" ? "Victory" : state.winner === "B" ? "Defeat" : "Draw";
     const settled = rules.settleEncounter({ monsters, treasureValue, members: survivors.map(({ f, ch }) => ({ id: f.charId, level: drainedRecord(rules,ch,f).level ?? 1, fought: true, lootCut: 1, hireling: !!ch.retainer })), mode: "individual" });
     const title = header.title || "the fight", out = [], lines = [];
     // hired men who stood in the fight (v1.575.00): the dead come off their master's roll; if he fell, the rest leave his service
@@ -296,7 +367,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       if (header.settled) return refuse("settled","This fight has already been settled.");
       if (action.type === "undo") return who.referee ? undo(tx, p, uid, camp, header) : refuse("forbidden", "only the referee undoes");
       if (action.type === "settle") return who.referee || (header.auto && state.phase === "over") ? settle(tx, p, cid, uid, camp, header, state, fid) : refuse("forbidden", header.auto ? "the fight isn't over yet" : "only the referee settles a fight");
-      const r = session.applyAs(state, who, action, fightStore.rngOf(state));
+      const r = applyFight(state, who, action, header);
       if (!r.ok) return refuse("refused", r.error, { rev: header.rev });
       const next = header.rev + 1;
       writeFight(tx, p, state, r.events, { rev: next, uid, action, header });

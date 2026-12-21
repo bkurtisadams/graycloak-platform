@@ -646,3 +646,42 @@ test("a room revision cannot be used at a distance or after a party member dies"
   assert.equal((await g.act("delveLeave")).awards[0].gained,10);
   assert.equal(g.ch(companion).xp,0);
 });
+
+test("a route is bound to the previewed path, position, order and turn", async()=>{
+  const {snapshot,boardFor,routeOn}=await import("../../exploration-ui.mjs");
+  const g=await game(),id=await g.make("bob","Brom");
+  const v=(await down(g,id)).delve, pt=v.parties[0],to={x:4,y:1};
+  const cmd={op:"delveMove",id,to,expected:snapshot(pt),route:routeOn(boardFor(v),pt,to).path};
+  assert.equal((await g.call("bob",{...cmd,route:[]})).code,"stale");
+  assert.equal((await g.call("bob",{...cmd,expected:{...cmd.expected,order:[]}})).code,"stale");
+  const move=await g.call("bob",cmd);
+  assert.equal(move.ok,true,move.error);
+  assert.equal(move.delve.parties[0].spent,30);
+  assert.equal((await g.call("bob",cmd)).code,"stale");
+  const end={op:"delveEnd",id,expected:snapshot(move.delve.parties[0])};
+  g.setDice(3);
+  assert.ok((await g.call("bob",end)).ok);
+  assert.equal((await g.call("bob",end)).code,"stale");
+});
+
+test("rest blocks door actions, and a reordered front rank enters combat under its own player",async()=>{
+  const g=await game(),id=await g.make("bob","Brom"),wyn=await g.make("ann","Wyn");
+  await down(g,id,wyn);
+  const act=(op,data={})=>g.call("bob",{op,id,...data});
+  const pt=(await act("delveMarch",{order:[wyn,id]})).delve.parties[0];
+  assert.equal(pt.members[0].id,wyn); assert.equal(pt.leader,id);
+  for (const x of [4,7]) assert.ok((await act("delveMove",{to:{x,y:1}})).ok);
+  for(let i=0;i<5;i++){g.setDice(3);await act("delveEnd");}
+  const at={x:8,y:1};
+  for(const choice of ["listen","force"]) assert.match((await act("delveDoor",{at,act:choice})).error,/must rest/);
+  g.setDice(3);assert.ok((await act("delveRest")).ok);
+  g.setDice(2);assert.ok((await act("delveDoor",{at,act:"force"})).ok);
+  g.setDice(4,4,4);await act("delveMove",{to:{x:10,y:2}});
+  assert.match((await act("delveMarch",{order:[id,wyn]})).error,/encounter/);
+  const s=await act("delveStand");
+  assert.ok(s.fid,s.error);
+  const st=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",s.fid).state));
+  const pcs=st.figures.filter(f=>f.side==="A");
+  assert.deepEqual(pcs.map(f=>f.charId),[wyn,id]);
+  assert.deepEqual(pcs.map(f=>st.control[f.id]),["ann","bob"]);
+});
