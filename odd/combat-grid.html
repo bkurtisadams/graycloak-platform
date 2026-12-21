@@ -1015,6 +1015,69 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
   #lobbyStage .walking .dv-dock .march-edit:not([open]) {width:100%}
   #lobbyStage .walking .dv-dock:has(.march-edit[open]) .mo-rank {display:none}
 }
+/* A phone keeps its map in view. Open one sidebar pane above the tab bar. */
+@media (max-width:700px) {
+ body.table {--tabs:calc(54px + env(safe-area-inset-bottom,0px))}
+ body.table #stage {padding-bottom:var(--tabs);gap:0}
+ body.table #stage #logpanel {
+   position:fixed;inset:auto 0 0;z-index:12;display:flex;flex-direction:column;
+   box-sizing:border-box;height:var(--tabs);padding:0 0 env(safe-area-inset-bottom,0px);
+   border-radius:0;border:0;background:var(--card);box-shadow:0 -1px 5px #15283833
+ }
+ body.table #stage #logpanel .sb-icons {order:5;display:flex;flex-direction:row;background:var(--card);flex:0 0 54px;padding:0;border-top:1px solid #b7c7d2}
+ body.table #stage #logpanel .sb-icon {height:52px;flex:1;min-width:0;font-size:12px;color:var(--ink);border:0;border-top:3px solid transparent}
+ body.table #stage #logpanel:not(.phone-open) .sb-icon {font-weight:400;background:transparent}
+ body.table #stage #logpanel.phone-open .sb-icon.on {border-top-color:#c9962e;background:#fff4cc!important}
+ body.table #logpanel:not(.phone-open) :is(.sb-players,.sb-panes,.pane-close) {display:none}
+ body.table #stage #logpanel.phone-open {height:min(80dvh,605px);border-radius:14px 14px 0 0;box-shadow:0 -5px 18px #14293b42}
+ body.table .phone-open .pane-close {display:flex;justify-content:space-between;align-items:center;min-height:42px;padding:0 14px;background:var(--ink);color:white;border:0;font:bold 15px var(--serif)}
+ body.table .phone-open #sbPlayers {max-height:12dvh;overflow:auto}
+ body.table .phone-open :is(input,textarea,select) {font-size:16px}
+ body.table.online-fight #stage .map-col {display:flex;flex-direction:column;min-height:calc(100dvh - var(--col-top,95px) - var(--tabs))}
+ body.table.online-fight #stage #wrap {height:auto;flex:1 0 186px;min-height:186px;box-sizing:border-box;padding-top:48px}
+ body.table.online-fight #stage .map-col > :not(#wrap) {flex:none}
+ body.table.online-fight #stage #actionbar {max-height:34dvh;overflow:auto;padding:5px 8px;gap:4px}
+ body.table.online-fight #dragInfo:empty {display:none}
+ body.table.online-fight #dragInfo:not(:empty) {margin:0;padding:4px 8px;max-height:12dvh;overflow:auto}
+ body.table.online-fight #actionbar .ab-tile {display:none}
+ body.table.online-fight #actionbar .ab-who {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;flex:1;min-width:0;max-width:none;align-items:center}
+ body.table.online-fight #actionbar .ab-who>* {grid-column:1;min-width:0;overflow-wrap:anywhere}
+ body.table.online-fight #actionbar .ab-who #abDetails {grid-area:1/2/3/3}
+ body.table.online-fight #actionbar .ab-who .ab-switch {grid-area:3/1/4/-1}
+ body.table.online-fight #actionbar .ab-switch {flex-wrap:nowrap;overflow-x:auto;min-width:0;max-width:100%}
+ body.table.online-fight #actionbar .ab-switch button {flex:none;min-width:44px}
+ body.table.online-fight #actionbar .ab-actions:has(>.ab-k:only-child:empty) {display:none}
+ body.table.online-fight #actionbar.inspecting .ab-who .ab-name:before {content:"Viewing · ";color:var(--pencil);font-weight:400}
+ body.table.online-fight #actionbar.inspecting .ab-who .ab-switch {display:none}
+ body.table.online-fight #stage #actionbar .abx-order .ab-tray button {min-width:0}
+ body.table.online-fight #actionbar .abx-order .ab-tray .ss {white-space:normal}
+ body.table.online-fight #phaseSubmitButton {overflow-wrap:anywhere;min-width:88px}
+ body.table.online-fight #phaseSubmitFor {line-height:1.2}
+ body.table.online-fight #phaseSubmitFor small {color:#435768}
+ body.table.online-fight #wrap .mapbar button[aria-pressed=true] {background:var(--ink);color:white}
+ body.table.online-fight #phaseConfirmation:not(:empty) {max-height:32dvh;overflow:auto}
+ body.table.online-fight .map-col:has(#phaseConfirmation:not(:empty)) #actionbar {display:none}
+ body.table.lobby #stage #wrap:has(.dungeon) {height:max(500px,calc(100dvh - var(--col-top,76px) - var(--tabs)))}
+}
+.pane-close {display:none}
+@media (max-width:700px) {
+ body.table #stage #logpanel.phone-open .sb-panes {display:flex}
+ body.table #stage #logpanel.phone-open .sb-players:not([hidden]) {display:block}
+ body.table #stage .phone-open .pane-close {min-height:44px}
+ body.table #stage .phone-open :is([data-logf],select,#tkPop,.tk-row) {min-height:38px}
+ body.table.online-fight #stage #wrap .banner {top:50px;box-sizing:border-box;max-height:42%;overflow:auto;overflow-wrap:anywhere}
+ body.table.online-fight #stage #wrap .banner #bannerText {min-width:0}
+ body.table.online-fight #stage #actionbar .abx-order .ab-tray {grid-template-columns:repeat(4,minmax(0,1fr))}
+ body.table.online-fight #actionbar .abx-order .ab-actions button {font-size:13px;overflow-wrap:anywhere;padding:2px}
+ body.table.online-fight #stage #actionbar .abx-main {gap:4px}
+ body.table.online-fight #actionbar summary {padding:6px 0}
+ body.table.online-fight #stage #actionbar .ab-who .ab-name {white-space:normal}
+ body.table.online-fight #stage .map-col:has(#phaseSubmit:not([hidden])) #actionbar .ab-actions:has(>.ab-k:only-child):not(:has(.ab-hint)) {display:none}
+ body.table.online-fight:has(#phaseSubmit:not([hidden])) #stripNote {display:none}
+ body.table.online-fight .round-phone {flex-direction:row;gap:10px;align-items:center}
+ body.table.online-fight .round-phone .phase-now {font-size:15px}
+ body.table.online-fight #hereDots {display:none}
+}
 </style>
 </head>
 <body>
@@ -1082,6 +1145,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
   <p class="step" id="stepText"></p>
  </div>
  <aside class="logpanel sidebar" id="logpanel" aria-label="Sidebar">
+  <button type="button" class="pane-close"><span></span>Close ×</button>
   <nav class="sb-icons" aria-label="Sidebar tabs"><button type="button" class="sb-icon" data-sbtab="chat" title="Chat" aria-label="Chat"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Chat</span></button><button type="button" class="sb-icon" data-sbtab="party" title="Actors" aria-label="Actors"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="9" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M14 14c3 0 6 1.5 6 5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Actors</span></button><button type="button" class="sb-icon" data-sbtab="tracker" title="Tracker" aria-label="Tracker" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2"/></svg><span>Tracker</span></button><button type="button" class="sb-icon" data-sbtab="scenes" title="Scenes" aria-label="Scenes"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="2"/></svg><span>Scenes</span></button><button type="button" class="sb-icon" data-sbtab="settings" title="Settings" aria-label="Settings"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2"/></svg><span>Settings</span></button></nav>
   <div class="sb-panes">
    <section class="sb-pane on" data-sbpane="chat" aria-label="Log and chat">
@@ -2176,7 +2240,7 @@ function renderBoard(el, g, uid, ref) {
   $("#lsNew")?.addEventListener("click", () => { table.setup = true; renderLobbyStage(); openDrawer("setup"); });
   $("#lsDay")?.addEventListener("click", advanceDay);
   $("#lsLink")?.addEventListener("click", async (e) => { try { await navigator.clipboard.writeText(joinUrl()); e.target.textContent = "Copied"; setTimeout(() => { e.target.textContent = "Join link"; }, 1500); } catch { showTab("settings"); } });
-  $("#lsInvite")?.addEventListener("click", () => showTab("settings"));
+  $("#lsInvite")?.addEventListener("click", () => {showTab("settings"); if (phoneTracker()) phonePane(true);});
 }
 async function advanceDay(e) {
   e?.preventDefault?.();
@@ -2331,7 +2395,7 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1000.07";
+const BUILD = "v1.1000.08";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
 const SERVER_NEEDED = "v1.1000.07";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
@@ -3993,6 +4057,14 @@ function currentTurn() {
   return turnPlan(state.figures.filter(needsReady).map(f => ({id:f.id, name:f.name, done:isReadyFig(f)})),
     new Set(myFigs().map(f=>f.id)), state.selected, isOrders(), movingSide(), state.firstSide);
 }
+function phonePrompt(plan, orders) {
+  if (!plan.actor) return null;
+  const name=plan.actor.name;
+  const remaining=plan.left===1 ? "Last figure" : plan.left+" figures left";
+  return {label:(orders?"Orders · ":"Move ")+name,
+    count:remaining+(orders?" to order":" to move"),
+    select:"Select "+name};
+}
 function renderPhaseSubmit() {
   const active = tableHandoff();
   const dock = $("#phaseSubmit"), button = $("#phaseSubmitButton");
@@ -4016,22 +4088,25 @@ function renderPhaseSubmit() {
   const pending = phaseUpdatePending();
   const warn = confirmation.childElementCount > 0;
   const left = plan.left > 1 ? " · " + plan.left + " of yours left" : "";
-  const label = pending ? "Saving action…" : plan.label + left;
+  const mobile=phoneTracker() ? phonePrompt(plan,isOrders()) : null;
+  const label = pending ? "Saving action…" : mobile ? mobile.label : plan.label + left;
   const decision = selected && !plan.select ? decisionFor(selected) : null;
-  const hint = warn ? "Review this order below before committing." : decision?.[1] ?? plan.hint;
+  const hint = warn ? "Review this order below before committing." :
+    mobile && plan.select ? mobile.count :
+    mobile && !isOrders() ? "Tap or drag · "+mobile.count : decision?.[1] ?? plan.hint;
   const info = $("#phaseSubmitFor");
   if (info.dataset.text !== label + hint) {
     info.dataset.text = label + hint;
     info.innerHTML = `<b>${esc(label)}</b><small>${esc(hint)}</small>`;
   }
   button.hidden = !figure || warn;
-  button.textContent = plan.select ? "Select" : decision?.[0] ?? phaseSubmitLabel();
+  button.textContent = plan.select ? (mobile?.select || "Select") : decision?.[0] ?? phaseSubmitLabel();
   button.disabled = pending || warn || !figure || (!!state.cast && !state.cast.aim);
   button.onclick = () => {
     if (!figure || phaseUpdatePending() || !tableHandoff() || currentTurn().actor?.id !== figure.id) return;
     if (state.cast && !plan.select) { if (state.cast.fid===figure.id && state.cast.aim) confirmCast(); return; }
     if (plan.select || state.selected !== figure.id) {
-      setGroup([figure.id]); ensureVisible(byId(figure.id)); return;
+      setGroup([figure.id]); ensureVisible(byId(figure.id)); if (phoneTracker()) pingFig(byId(figure.id)); return;
     }
     markReady([figure.id], button);
   };
@@ -4378,6 +4453,7 @@ function passThroughCounts(side) {
   return { ready: foes.filter(holdsPassThrough).length, fired: foes.filter((f) => f.lastFired === state.round).length };
 }
 function renderMap() {
+  const phoneActor=phoneTracker() && tableHandoff() ? currentTurn().actor?.id : null;
   const svg = $("#map");
   const parts = [`<defs><marker id="arr-T" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="2.8" markerHeight="2.8" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--target)"/></marker><marker id="arr-A" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--side-a)"/></marker><marker id="arr-B" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--side-b)"/></marker></defs>`];
   parts.push(`<rect width="${W * PX}" height="${H * PX}" fill="var(--rock)"/>`);
@@ -4429,7 +4505,8 @@ function renderMap() {
     const hpFrac = f.hp == null ? 1 : Math.max(0, f.hp) / f.maxHp;
     parts.push(`<g data-fig="${f.id}" role="img" aria-label="${esc(f.name)}${hpText(f) ? `: ${hpText(f)} hp` : f.hpScaled ? (alive(f) ? "" : ": down") : ""}" style="cursor:pointer"${f.status === "surrendered" ? ' opacity=".45"' : ""}>
       ${ringOf(f) ? `<circle cx="${cx}" cy="${cy}" r="${6.4 * S + (S - 1) * 1.2 + 0.6}" fill="none" stroke="${ringOf(f)}" stroke-width="1.2" pointer-events="none"/>${PLAYER && f.mine ? `<g pointer-events="none"><rect x="${cx - 4.4}" y="${cy - 7.4 * S - 4.4}" width="8.8" height="3.6" rx=".6" fill="${ringOf(f)}"/><text x="${cx}" y="${cy - 7.4 * S - 1.8}" text-anchor="middle" font-size="2.8" font-family="var(--type)" font-weight="700" fill="#fbfdfe">YOU</text></g>` : ""}` : ""}
-      ${isSel ? `<circle cx="${cx}" cy="${cy}" r="${7.4 * S}" fill="none" stroke="var(--red)" stroke-width="1.1"/>` : ""}
+      ${phoneActor===f.id ? `<circle data-acting cx="${cx}" cy="${cy}" r="${7.55*S}" fill="none" stroke="#08705b" stroke-width="1.4" pointer-events="none"/>` : ""}
+      ${isSel && phoneActor!==f.id ? `<circle cx="${cx}" cy="${cy}" r="${7.4 * S}" fill="none" stroke="var(--red)" stroke-width="1.1"/>` : ""}
       ${state.ping === f.id ? `<circle cx="${cx}" cy="${cy}" r="${7.4 * S}" fill="none" stroke="var(--red)" stroke-width="1.4" pointer-events="none"><animate attributeName="r" from="${7.4 * S}" to="${18 * S}" dur="0.8s" fill="freeze"/><animate attributeName="opacity" from="1" to="0" dur="0.8s" fill="freeze"/></circle>` : ""}
       ${isTgt ? `<circle cx="${cx}" cy="${cy}" r="${7.4 * S}" fill="none" stroke="var(--target)" stroke-width="1" stroke-dasharray="2.4 1.6" pointer-events="none"/>` : ""}
       <circle cx="${cx}" cy="${cy}" r="${6.4 * S + (S - 1) * 1.2}" fill="${col}" stroke="#fff" stroke-width=".7"/>
@@ -4924,7 +5001,8 @@ function fitTracker() {
   const map = $("#wrap").getBoundingClientRect();
   if (phoneTracker()) {
     const top=Math.max(8,Math.min(map.top+46,innerHeight-240));
-    layoutTracker({left:8,top,width:innerWidth-16,height:Math.min(innerHeight-top-8,570)});
+    const width=Math.min(innerWidth-16,270);
+    layoutTracker({left:innerWidth-width-8,top,width,height:Math.min(innerHeight-top-64,430)});
     return;
   }
   const top = Math.max(8, map.top + 8);
@@ -4953,6 +5031,7 @@ function setTrackerFloating(open, remember = true) {
   const panel = $("#trackerWindow"), tracker = $("#trackerPane");
   if (remember && !phoneTracker()) saveTracker(open);
   if (open) {
+    if (phoneTracker()) phonePane(false);
     panel.append(tracker);
     panel.hidden = false;
     showTab("chat");
@@ -4961,7 +5040,7 @@ function setTrackerFloating(open, remember = true) {
   } else {
     document.querySelector('[data-sbpane="scenes"]').before(tracker);
     panel.hidden = true;
-    if (remember) showTab("tracker");
+    if (remember) {showTab("tracker"); if (phoneTracker()) phonePane(true);}
   }
 }
 $("#tkPop").addEventListener("click", () => { setTrackerFloating(true); $("#tkDock").focus(); });
@@ -5035,7 +5114,7 @@ function renderTracker() {
   $("#tkWhen").textContent = state.phase === "fight" ? `Round ${state.round} \u00b7 ${$("#phaseNow").textContent}` : state.phase === "over" ? "Fight over" : "";
   el.querySelectorAll("[data-tk]").forEach((b) => {
     const f = byId(Number(b.dataset.tk));
-    b.addEventListener("click", () => { if (!f || state.cast) return; if (phoneTracker() && trackerFloating()) setTrackerFloating(false,false); if (!pickEnemy(f) && !clickFoe(f)) setGroup([f.id]); ensureVisible(f); pingFig(f); });
+    b.addEventListener("click", () => { if (!f || state.cast) return; if (phoneTracker()) {phonePane(false); if (trackerFloating()) setTrackerFloating(false,false);} if (!pickEnemy(f) && !clickFoe(f)) setGroup([f.id]); ensureVisible(f); pingFig(f); });
     b.addEventListener("dblclick", () => { if (!f) return; if (f.charId && TABLE && charOf(f.charId)) openCharSheet(f.charId); else if (!PLAYER || f.mine) openDrawer("figure"); });
   });
 }
@@ -5178,6 +5257,7 @@ function renderActionBar() {
 }
 function drawActionBar() {
   const el = $("#actionbar"); const f = state.selected != null ? byId(state.selected) : null;
+  el.classList.toggle("inspecting",!!(f && tableHandoff() && currentTurn().select));
   const pickingTarget = !!targetPicker();
   const docked = TABLE && !!online.api?.fight && state.phase !== "setup";
   const belowMap = docked || window.matchMedia("(max-width: 700px)").matches;
@@ -5312,7 +5392,7 @@ function drawActionBar() {
         <div class="ab-hp ab-stats">${hp == null ? "" : `<div class="hpbar"><div style="width:${Math.round(frac * 100)}%;background:${frac > 0.5 ? "#4caf50" : frac > 0.25 ? "#e0a100" : "#e0453a"}"></div></div>${hpTxt ? `<span>${hpTxt} hp</span>` : ""}`}${PLAYER && ammo != null ? `<span>\u00b7 ${esc(ammo)}</span>` : ""}</div>
         <span class="ab-move mono" style="font-size:.75rem">Move ${esc(moveLine(f, total, usedIn, leftIn))}</span>
         ${probs.length ? `<span class="ab-warn">${probs.map(esc).join(" \u00b7 ")}</span>` : ""}
-        <span class="ab-phone-line mono" style="font-size:.8rem">${hpTxt ? `${hpTxt} hp \u00b7 ` : ""}AC ${f.ac} \u00b7 ${leftIn}\u2033 of ${total}\u2033 left</span>
+        <span class="ab-phone-line mono" style="font-size:.8rem">${hpTxt ? `${hpTxt} hp \u00b7 ` : ""}${alive(f) ? `AC ${f.ac} · ${leftIn}″ of ${total}″ left` : "Down"}</span>
         ${state.phase === "fight" && active(f) && (f.mine || !PLAYER) && (online.on || f.kind === "pc") ? `<span class="ab-sub ab-orders">${isOrders() ? "Order" : "Standing order"}: <b>${esc(orderText(f, p))}</b>${t && present(t) ? ` \u2192 ${esc(t.name)}, ${distIn(f, t)}\u2033` : " \u00b7 no target"}</span>` : ""}
         ${fight && state.step === `move-${f.side}` && (f.moved ?? 0) > 0 && !isReadyFig(f) && !f.chargedRound ? `<button type="button" class="ab-undomove" data-undomove title="Put ${esc(f.name)} back where this move began, with his full move">Undo move</button>` : ""}
         ${abTip === "fc" ? `<span class="ab-tipline">${esc(fcTip(p))}</span>` : ""}
@@ -5807,10 +5887,22 @@ function openDrawer(tab) {
 document.querySelectorAll(".tabs [data-tab]").forEach((t) => t.addEventListener("click", () => openDrawer(t.dataset.tab)));
 $("#closeDrawer").addEventListener("click", () => { $("#drawer").hidden = true; });
 $("#openSetup").addEventListener("click", () => openDrawer("setup"));
-$("#bannerLog").addEventListener("click", (e) => { e.preventDefault(); setLogOpen(true); const log = $("#log"); log.scrollTop = log.scrollHeight; });
+$("#bannerLog").addEventListener("click", (e) => { e.preventDefault(); showTab("chat"); setLogOpen(true); const log = $("#log"); log.scrollTop = log.scrollHeight; });
 
 /* ---------- log and chat panel (open by default, beside the map) ---------- */
+function phonePane(open) {
+  const pane=$("#logpanel");
+  pane.classList.toggle("phone-open",open);
+  const current=pane.querySelector(".sb-icon.on");
+  pane.querySelector(".pane-close span").textContent=current?.textContent.trim() ?? "";
+  for (const tab of pane.querySelectorAll(".sb-icon")) {
+    if (phoneTracker()) tab.setAttribute("aria-expanded",String(open && current===tab));
+    else tab.removeAttribute("aria-expanded");
+  }
+}
+$("#logpanel .pane-close").onclick=()=>phonePane(false);
 function setLogOpen(open) {
+  if (phoneTracker()) {phonePane(open);return;}
   $("#stage").classList.toggle("log-closed", !open);
   const t = $("#logToggle"); t.textContent = open ? "Hide" : "Log"; t.setAttribute("aria-expanded", String(open));
   try { localStorage.setItem("odd.logOpen", open ? "1" : "0"); } catch {}
@@ -5827,12 +5919,18 @@ function showTab(tab, fromClick, quiet) {
   }
   let icon = document.querySelector(`.sb-icon[data-sbtab="${tab}"]`);
   if (!icon || icon.hidden) { tab = "chat"; icon = document.querySelector('.sb-icon[data-sbtab="chat"]'); }
-  // fold only when the tab the person clicked is the one he can see open (the icon lit AND its pane showing), never on a stale sbTab
-  if (fromClick && tab === sbTab && icon?.classList.contains("on") && document.querySelector(`.sb-pane[data-sbpane="${tab}"]`)?.classList.contains("on") && !$("#stage").classList.contains("log-closed")) { setLogOpen(false); return; }
-  if (!quiet && $("#stage").classList.contains("log-closed")) setLogOpen(true);
-  sbTab = tab; try { localStorage.setItem("odd.sbtab", tab); } catch {}
+  const phone=phoneTracker();
+  const wasOpen=phone ? $("#logpanel").classList.contains("phone-open") : !$("#stage").classList.contains("log-closed");
+  if (fromClick && wasOpen && icon.classList.contains("on") && document.querySelector(`.sb-pane[data-sbpane="${tab}"]`)?.classList.contains("on")) {
+    setLogOpen(false);
+    return;
+  }
+  if (!phone && !quiet && !wasOpen) setLogOpen(true);
+  sbTab=tab;
+  if (!phone) try { localStorage.setItem("odd.sbtab",tab); } catch {}
   document.querySelectorAll(".sb-icon").forEach((b) => b.classList.toggle("on", b.dataset.sbtab === tab));
   document.querySelectorAll(".sb-pane").forEach((p) => p.classList.toggle("on", p.dataset.sbpane === tab));
+  if (phone) phonePane(fromClick || wasOpen);
   renderSidebar();
 }
 document.querySelectorAll(".sb-icon").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.sbtab, true)));
@@ -6091,6 +6189,7 @@ $("#map").addEventListener("mousemove", (e) => {
 $("#map").addEventListener("mouseleave", () => { state.hover = null; renderOverlay(); });
 document.addEventListener("keydown", (e) => {
   if (e.target.matches?.("input, select, textarea, [contenteditable]")) return;
+  if (e.key==="Escape" && $("#logpanel").classList.contains("phone-open")) {phonePane(false);return;}
   if (state.cast && e.key === "Escape") { exitCast("Casting cancelled."); return; }
   if (e.key === "Escape" && targetPicker()) { state.targetPick = null; $("#dragInfo").textContent = ""; renderActionBar(); return; }
   if (/^[1-6]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !state.cast) { const b = document.querySelector(`#actionbar [data-slot="${e.key}"]`); if (b) { e.preventDefault(); if (!b.disabled) b.click(); return; } }
@@ -6217,7 +6316,20 @@ $("#refPop").addEventListener("click", (e) => { const b = e.target.closest("butt
 document.addEventListener("click", () => refOpen(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") refOpen(false); });
 $("#tapTarget").checked = TABLE || (window.matchMedia?.("(pointer: coarse)").matches ?? false);
-$("#miniToggle").onclick = e => e.currentTarget.setAttribute("aria-pressed",!$("#wrap").classList.toggle("mini-off"));
+const miniPrefs={phone:false,desktop:true};
+function syncMini() {
+  const visible=phoneTracker()?miniPrefs.phone:miniPrefs.desktop;
+  $("#wrap").classList.toggle("mini-off",!visible);
+  $("#miniToggle").setAttribute("aria-pressed",String(visible));
+}
+$("#miniToggle").onclick=()=>{
+  const mode=phoneTracker()?"phone":"desktop";
+  miniPrefs[mode]=!miniPrefs[mode]; syncMini();
+};
+syncMini();
+window.matchMedia("(max-width: 700px)").addEventListener("change",()=>{
+  phonePane(false);syncMini();renderActionBar();renderMap();
+});
 try { const v = localStorage.getItem("odd-empty-click"); if (v) $("#emptyClick").value = v; } catch {}
 $("#emptyClick").addEventListener("change", (e) => { try { localStorage.setItem("odd-empty-click", e.target.value); } catch {} });
 try { if (localStorage.getItem("odd-auto-target") === "0") $("#autoTarget").checked = false; const v = localStorage.getItem("odd-elect-pref"); if (v) $("#electPref").value = v; } catch {}
@@ -6228,7 +6340,7 @@ const BASE = 28 / PX; // screen px per world unit at zoom 1 (28px per 3⅓' cell
 const cam = { x: W * PX / 2, y: H * PX / 2, z: 1 };
 const ZMIN = 0.3, ZMAX = 2.5;
 const wrap = $("#wrap");
-function viewSize() { const w = wrap.clientWidth || 800, h = wrap.clientHeight || 500; return { vw: w / (BASE * cam.z), vh: h / (BASE * cam.z) }; }
+function viewSize() { const w = wrap.clientWidth || 800, h = $("#map").clientHeight || 500; return { vw: w / (BASE * cam.z), vh: h / (BASE * cam.z) }; }
 function applyView() {
   const { vw, vh } = viewSize();
   cam.x = Math.min(Math.max(cam.x, Math.min(vw / 2, W * PX / 2)), Math.max(W * PX - vw / 2, W * PX / 2));
@@ -6238,7 +6350,7 @@ function applyView() {
   const r = $("#miniView"); if (r) { r.setAttribute("x", cam.x - vw / 2); r.setAttribute("y", cam.y - vh / 2); r.setAttribute("width", vw); r.setAttribute("height", vh); }
 }
 function worldAt(clientX, clientY) {
-  const b = wrap.getBoundingClientRect(); const { vw, vh } = viewSize();
+  const b = $("#map").getBoundingClientRect(); const { vw, vh } = viewSize();
   return { x: cam.x - vw / 2 + (clientX - b.left) / (BASE * cam.z), y: cam.y - vh / 2 + (clientY - b.top) / (BASE * cam.z) };
 }
 function zoomAt(factor, clientX, clientY) {
@@ -6248,7 +6360,7 @@ function zoomAt(factor, clientX, clientY) {
   applyView();
 }
 function fitBox(x0, y0, x1, y1, maxZ = 1.0) {
-  const w = wrap.clientWidth || 800, h = wrap.clientHeight || 500;
+  const w = wrap.clientWidth || 800, h = $("#map").clientHeight || 500;
   const bw = Math.max(x1 - x0, PX * 6), bh = Math.max(y1 - y0, PX * 6);
   cam.z = Math.min(maxZ, Math.max(ZMIN, Math.min(w / (bw * BASE), h / (bh * BASE)) * 0.9));
   cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2; applyView();
@@ -6260,7 +6372,7 @@ function fitFight() {
   if (state.phase !== "fight" || !figs.length) { fitAll(); return; }
   const [x0, y0, x1, y1] = boxOf(figs); if (TABLE) {
     const room = trackerFloating() && !phoneTracker() ? Math.max(140,wrap.clientWidth-$("#trackerWindow").offsetWidth-40) : wrap.clientWidth;
-    fitBox(x0-PX,y0-2*PX,x1+PX,y1+PX,Math.min(2.2,room/(BASE*(x1-x0+2*PX))));
+    fitBox(x0-PX,y0-(phoneTracker()?1:2)*PX,x1+PX,y1+PX,Math.min(2.2,room/(BASE*(x1-x0+2*PX))));
   } else fitBox(x0, y0 - PX, x1, y1 + PX * 5, 2.2);
 }
 let fitSeen = null;
@@ -6281,7 +6393,7 @@ function boxOf(group) {
 }
 function focusSide(side) {
   const figs = state.figures.filter((f) => f.side === side && f.placed && present(f)); if (!figs.length) return;
-  const all = boxOf(figs); const w = wrap.clientWidth || 800, h = wrap.clientHeight || 500;
+  const all = boxOf(figs); const w = wrap.clientWidth || 800, h = $("#map").clientHeight || 500;
   const zAll = Math.min(w / ((all[2] - all[0]) * BASE), h / ((all[3] - all[1]) * BASE)) * 0.9;
   if (zAll >= 0.75) fitBox(...all); else { const [x0, y0, x1, y1] = boxOf(clusters(figs)[0]); fitBox(x0, y0, x1, y1); }
 }
@@ -6379,7 +6491,7 @@ function enterCast(f, id) {
   if (id === "protectionEvil") { order(f, { action: `cast:${id}` }); return; }
   revealAimMap();
   state.cast = { fid: f.id, id, picks: id === "holdPerson" ? [] : null, aim: null };
-  $("#dragInfo").textContent = AREA_SPELLS.includes(id) ? `Place ${sp.name}: ${coarse() ? "tap where it should land, then place it" : "click where it should land"}. Esc or right-click cancels.`
+  $("#dragInfo").textContent = phoneTracker() && AREA_SPELLS.includes(id) ? "Tap the map to preview the area. Check allies before placing." : AREA_SPELLS.includes(id) ? `Place ${sp.name}: ${coarse() ? "tap where it should land, then place it" : "click where it should land"}. Esc or right-click cancels.`
     : id === "holdPerson" ? `Hold Person: pick up to 4 persons in range, then Confirm (Enter). One alone saves at \u22122.` : `${sp.name}: pick a target in range.`;
   render();
 }
@@ -6613,7 +6725,7 @@ $("#mini").addEventListener("click", (e) => {
 });
 window.addEventListener("resize", () => { applyView(); renderActionBar(); if (!$("#sheetWin").hidden) placeSheet(); });
 if (window.ResizeObserver) new ResizeObserver(() => applyView()).observe($("#wrap"));
-{ let open = true; try { open = localStorage.getItem("odd.logOpen") !== "0"; } catch {} if (!open) setLogOpen(false); }
+{ let open = true; try { open = localStorage.getItem("odd.logOpen") !== "0"; } catch {} if (!open) { if (phoneTracker()) $("#stage").classList.add("log-closed"); else setLogOpen(false); } }
 
 state.walls = buildWalls("room");
 addCharacter("A", "fighter", 1, "chain+shield", "sword", 10, "shortbow");

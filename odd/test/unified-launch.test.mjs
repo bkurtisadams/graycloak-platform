@@ -439,3 +439,20 @@ test("targeting brings the battle map into view on small screens only",()=>{
   reveal(); top=10; reveal(); phone=false; top=-100; reveal();
   assert.equal(scrolls,1);
 });
+
+const phonePrompt = new Function(body("phonePrompt")+"\nreturn phonePrompt;")();
+test("phone inspection keeps a downed enemy separate from the next movement decision",()=>{
+  const figures=[{id:6,name:"Giant Rat",done:true},{id:9,name:"Kef"}, ...roster];
+  const turn=plan(figures,new Set([9,1,2,3]),6,false,"A","A");
+  assert.equal(turn.select,true);
+  assert.deepEqual(phonePrompt(turn,false),{label:"Move Kef",select:"Select Kef",count:"4 figures left to move"});
+  const selected=plan(figures,new Set([9,1,2,3]),9,false,"A","A");
+  assert.equal(selected.select,false);
+  assert.equal(selected.left,turn.left);
+});
+test("phone orders, last figure and waiting prompts are distinct",()=>{
+  const turn=plan(roster,new Set([1]),1,true,null,"A");
+  assert.equal(phonePrompt(turn,true).count,"Last figure to order");
+  assert.equal(phonePrompt(turn,true).label,"Orders · Bren");
+  assert.equal(phonePrompt(plan(roster,new Set(),null,false,"B","A"),false),null);
+});
