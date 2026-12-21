@@ -1364,8 +1364,48 @@ function gState(c,r){
   return ['c','Carried',window.itemNote?itemNote(r)||'':''];
 }
 // the Carried pill: Equipped, Carried or Not carried, with what each needs here
+function weaponChoices(c,r,H=null){
+  if(!r||!isWeaponRow(r)||r.in||awayOf(c,r)||r.unid&&!isGM()||henchLocked())return [];
+  const rules=window.ADNDItemRules,def=rules.weapon(c,r);
+  if(!def)return [];
+  const snapshot=JSON.stringify(c),options=[];
+  function change(switching,grip){
+    if(henchLocked()||JSON.stringify(c)!==snapshot||(!H&&CUR!==c))return toast('Reopen Gear before changing weapons.');
+    const draft=JSON.parse(snapshot),item=rowById(draft,r._id);
+    if(!item)return toast('Reopen Gear first.');
+    if(switching)rules.switchForm(item);
+    else{
+      const doc=item.itemRules??={version:1,type:'weapon'};
+      doc.grip=grip;
+    }
+    const next=rules.weapon(draft,item);
+    if(ADNDEquipment.isTwoHanded(next,draft.str)&&
+       (draft.items.some(x=>x.st?.lit&&!awayOf(draft,x))||(!H&&offHand().k==='light')))
+      return toast('Put out the light before using two hands.');
+    if(H)return commitKit(H,draft);
+    if(commitPCGear(draft,snapshot)){hud();renderWield();charWin('inv');}
+  }
+  const alt=rules.baseWeapon({itemRules:r.itemRules?.alternate});
+  if(alt)options.push({label:'Switch to '+ESC(alt.name),go:()=>change(true)});
+  if(def.oneHandStr||def.versatile){
+    const two=ADNDEquipment.isTwoHanded(def,c.str);
+    const penalty=two&&def.oneHandStr&&+c.str<def.oneHandStr?' · STR below '+def.oneHandStr+' (penalty)':'';
+    options.push({label:(two?'Use one hand':'Use two hands')+penalty,go:()=>change(false,two?1:2)});
+  }
+  return options;
+}
+function weaponNote(c,r,def){
+  if(!def||r.unid)return '';
+  const notes=[];
+  if(r.itemRules?.alternate)notes.push(def.name);
+  if(def.versatile||def.oneHandStr)notes.push(ADNDEquipment.isTwoHanded(def,c.str)?'2H':'1H');
+  if(def.thrown)notes.push('Melee / throw');
+  if(def.grip===1&&+c.str<def.oneHandStr)notes.push('Low STR '+nonProf(c,def));
+  return notes.join(' · ');
+}
 function gStateMenu(btn,r){
   const c=CUR,st=gState(c,r)[0],gm=isGM(),re=()=>charWin('inv'),dot=k=>(st===k?'● ':'○ '),its=[];
+  its.push(...weaponChoices(c,r));
   if(CB){invMenu(btn,[{label:'Not in the middle of a fight',off:'Change it after the fight.',go:()=>{}}]);return;}
   if(!r._nocarry&&st!=='e'&&(!awayOf(c,r)||holdOf(c,r)))its.push({label:'Transfer…',go:()=>GearTransfer.pick(win,[r._id])});
   const wl=weaponList(),wi=wl.findIndex(w=>w.itemId?w.itemId===r._id:w.name===r.name),light=/torch|lantern/i.test(r.name);
@@ -1414,7 +1454,7 @@ function gRow(c,r,ind){
   const weapon=!r.unid&&r.name&&window.ADNDItemRules.weapon(c,r);
   const np=weapon&&nonProf(c,weapon),bonus=weapon&&ADNDChargen.ancestryHit(c,weapon);
   const training=weapon?(specOf(c,weapon)?'Specialized':ADNDChargen.innateWeapon(c,weapon.name)?'Elf · free':np?'Untrained '+np:(c.proficiencies?.length||c.proficienciesSet)?'Proficient':'Training unrecorded')+(bonus?' · +'+bonus+' to hit':''):'';
-  const note=[r.unid?'not yet identified':'',st[2],training].filter(Boolean).join(' · '),nm=gShown(r);
+  const note=[r.unid?'not yet identified':'',st[2],weaponNote(c,r,weapon),training].filter(Boolean).join(' · '),nm=gShown(r);
   return '<div class="gr-row'+(on?' tk':'')+'" data-gid="'+r._id+'"'+(drag?' draggable="true"':'')+' style="padding-left:'+(10+(ind||0))+'px">'+
     (fixed?'<span></span>':'<input type="checkbox" class="gr-t" data-tick="'+r._id+'" aria-label="Select '+ESC(nm)+'"'+(on?' checked':'')+'>')+
     '<button type="button" class="gr-nm'+(r.magic&&!r.unid?' mg':'')+'" data-item="'+r._id+'">'+ESC(nm)+(note?' <small>'+ESC(note)+'</small>':'')+'</button>'+
@@ -1681,7 +1721,7 @@ function bindHenchKit(H){
   }
   bind('menu',(b,r)=>{
     if(henchLocked())return toast('Finish combat or travel first.');
-    const options=[{label:'Edit',go:()=>itemWin(r,null,H)}];
+    const options=[{label:'Edit',go:()=>itemWin(r,null,H)},...weaponChoices(c,r,H)];
     const change=fn=>{const d=JSON.parse(JSON.stringify(c));fn(rowById(d,r._id));commitKit(H,d);};
     if(!awayOf(c,r)&&!r._nocarry&&kitState(c,r)[0]!=='e'){
       if(r.in)options.push({label:'Remove from container',go:()=>change(x=>delete x.in)});
@@ -1708,7 +1748,7 @@ function bindHenchKit(H){
     const both=ADNDEquipment.isTwoHanded(window.ADNDItemRules.weapon(d,d.weapons[d.wieldIdx||0]),d.str);
     const wear=ADNDEquipment.wearAction(d,x,equip,{gm,classes:clsList(d),away:y=>awayOf(d,y),locked:henchLocked,
       hand:()=>({k:both?'both':'free'}),commit:()=>commitKit(H,d)});
-    const options=[];
+    const options=weaponChoices(c,r,H);
     if(wear)options.push(wear);
     else if(isProtRow(x))options.push({label:equip?'Equipped':'Carried',go:()=>{
       const why=equip&&ADNDProtection.conflict(d,x);if(why)return toast(why);

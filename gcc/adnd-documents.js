@@ -238,7 +238,7 @@ function validAbility(a){
 function weaponPower(c,r,base,minute){
   const rules=r?.itemRules?.combat;
   const allowed=powered(r,minute);
-  let bonus=rules?.bonus??base,winner=null;
+  let bonus=rules?.bonus??(rules?.keen?1:base),winner=null;
   const list=Array.isArray(rules?.abilities)?rules.abilities:[];
   const levels=String(c?.characterClass||'').split('/').map(key);
   const entries=[],targets={};
@@ -463,8 +463,69 @@ function baseWeapon(r){
 }
 function weapon(c,w){
   if(!w)return null;
+  if(w.thrownBase)return baseWeapon({itemRules:{baseWeapon:w.thrownBase}});
+  if(w.id&&w.category&&!w.itemRules)return w;
   const row=w.itemRules?w:w.id?null:owned(c,w);
-  return baseWeapon(row)||window.ADNDEquipment?.findWeapon?.(w.name);
+  const def=baseWeapon(row)||window.ADNDEquipment?.findWeapon?.(w.name);
+  const grip=row?.itemRules?.grip;
+  return def&&(def.oneHandStr||def.versatile)&&(grip===1||grip===2)?{...def,grip}:def;
+}
+// Only the active form is exposed to combat. Swapping profiles leaves ownership,
+// condition, weight and item ID on the same physical object.
+function switchForm(r){
+  const doc=r.itemRules,other=doc?.alternate;
+  if(!baseWeapon(r)||!baseWeapon({itemRules:other}))throw Error('Set both weapon types first.');
+  const current={baseWeapon:doc.baseWeapon};
+  for(const key of ['combat','grip']){
+    if(doc[key]!=null)current[key]=doc[key];
+    delete doc[key];
+    if(other[key]!=null)doc[key]=other[key];
+  }
+  doc.baseWeapon=other.baseWeapon;
+  doc.alternate=current;
+  r.notes=baseWeapon(r).category;
+}
+function formEditor(host,r,type,choices){
+  const box=document.createElement('div'),other=r.itemRules?.alternate;
+  box.className='iw-grid';box.style.gridColumn='1/-1';
+  const select=document.createElement('select');select.id='iw-alternate';
+  select.add(new Option('None',''));
+  for(const w of choices)select.add(new Option(w.name,w.id));
+  select.value=other?.baseWeapon||'';
+  const plus=document.createElement('input');
+  plus.id='iw-alt-plus';plus.type='number';plus.min=0;plus.max=20;plus.step=1;
+  plus.value=other?.combat?.bonus??0;
+  const keen=document.createElement('input');
+  keen.type='checkbox';keen.id='iw-keen';keen.checked=!!r.itemRules?.combat?.keen;
+  function label(text,el){
+    const l=document.createElement('label');l.className='gr-f';l.append(text,el);box.append(l);return l;
+  }
+  label('Alternate form',select);
+  const bonus=label('Alternate combat +',plus);
+  label('Sharpness (active form)',keen);
+  const help=document.createElement('small');
+  help.style.gridColumn='1/-1';
+  help.textContent='Switch forms in Gear. Damage, powers and grip apply to the active form. Sharpness uses +1 unless Combat magic is set.';
+  box.append(help);host.querySelector('#iw-kind').append(box);
+  const show=()=>{
+    box.style.display=type.value==='weapon'?'grid':'none';
+    bonus.style.display=select.value?'':'none';
+  };
+  host.addEventListener('change',show);host.addEventListener('input',show);show();
+  return (doc,qty)=>{
+    if(doc.type!=='weapon'){
+      delete doc.grip;delete doc.alternate;return;
+    }
+    if(doc.baseWeapon!==r.itemRules?.baseWeapon)delete doc.grip;
+    if(keen.checked)(doc.combat??={}).keen=true;
+    if(!select.value){delete doc.alternate;return;}
+    if(!doc.baseWeapon)throw Error('Choose an explicit OSRIC base weapon for the active form.');
+    if(doc.baseWeapon===select.value)throw Error('Choose two different weapons. For grip changes, use the Gear menu.');
+    if(qty!==1)throw Error('Keep a transforming weapon as a single item.');
+    if(plus.value===''||!plus.checkValidity())throw Error('Use a whole alternate bonus from 0 to 20.');
+    const keep=select.value===other?.baseWeapon?other:{};
+    doc.alternate={...keep,baseWeapon:select.value,combat:{...keep.combat,bonus:+plus.value}};
+  };
 }
 function powered(r,minute){
   const x=r?.itemRules?.combat;
@@ -537,6 +598,7 @@ function editor(host,r,container){
   container.addEventListener('change',()=>{if(!container.checked&&type.value==='container')type.value='equipment';});
   const help=document.createElement('div');help.textContent='Contents protection applies to containers. Artifacts lose their powers for 1d6 days on failure.';section.append(help);
   host.append(section);
+  const readForm=formEditor(host,r,type,choices);
   const readCombat=combatEditor(host,r,type,section);
   const readEffects=window.ADNDProtection.editor(host,r,section);
   return (name,qty)=>{
@@ -559,12 +621,13 @@ function editor(host,r,container){
     if(!doc.artifact)delete doc.until;
     const combat=readCombat(qty);
     if(Object.keys(combat).length)doc.combat=combat;else delete doc.combat;
+    readForm(doc,qty);
     const effects=readEffects(name,doc.type,qty);
     if(effects)doc.effects=effects;else delete doc.effects;
     profile({...r,itemRules:doc});return doc;
   };
 }
-return Object.freeze({baseWeapon,weapon,frostBrand,weaponFire,owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwProfile,damageFactor,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
+return Object.freeze({switchForm,baseWeapon,weapon,frostBrand,weaponFire,owned,powered,commandState,commandChange,commandControls,families,creatureFamilies,throwProfile,damageFactor,throwFactor,against,weaponPower,inspectPower,attack,profile,bonus,need,inactive,editor,materials:Object.freeze(materials),hazards:Object.freeze(Object.keys(ISAVE_COL))});
 })();
 
 // OSRIC GM Guide, protection rings and bracers. Both sheet hosts supply their

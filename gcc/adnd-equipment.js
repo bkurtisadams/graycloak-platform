@@ -344,6 +344,10 @@ function findByName(name, tables) {
 function findWeapon(name) { return findByName(name, ['WEAPONS', 'RANGED_WEAPONS']); }
 // "2, or 1 (STR n+)": two hands unless the wielder's Strength is n or more
 function isTwoHanded(def, str) {
+  if(def?.oneHandStr||def?.versatile){
+    if(def.grip===1)return false;
+    if(def.grip===2)return true;
+  }
   if (!def || !def.twoHand) return false;
   return !(def.oneHandStr && +str >= def.oneHandStr);
 }

@@ -543,7 +543,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=196400"></script>
 <script src="adnd-chargen.js?v=1100102"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=199913"></script>
+<script src="adnd-equipment.js?v=1100103"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=199914"></script>
@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=1100102" data-host="scene"></script>
+<script src="adnd-session.js?v=1100103" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=199917"></script>
-<script src="adnd-documents.js?v=1100102"></script>
+<script src="adnd-documents.js?v=1100103"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -2836,7 +2836,9 @@ function wieldIdx(){const n=weaponList().length;return Math.max(0,Math.min(n-1,+
 function curWeapon(i){const L=weaponList(),w=L[i==null?wieldIdx():i],D=weaponDef(w,CUR)||{},row=window.ADNDItemRules.owned(CUR,w),x=row?.itemRules?.combat||{};
   if(w.name==='Fists'&&CUR&&isMonk()){const r=monkRow();return {name:'Open hand',twoHand:false,ranged:false,dmg:r.dmg,dmgL:r.dmg,range:null,ammo:null,rof:1,verb:'strikes',magic:0};}
   const st=D.stoneDamage&&slingStones((CUR.items||[]).filter(r=>!awayOf(CUR,r))),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
-  return {itemId:row?._id||'',name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',...weaponBonuses(CUR,w),thrown:window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null)||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
+  const powers=weaponBonuses(CUR,w);
+  const cast=D.thrown||(D.id==='heavy_warhammer'&&powers.throwPowers?.returning?{inc:10,rof:1}:null);
+  return {itemId:row?._id||'',name:w.name,twoHand:twoH(D,CUR.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(CUR,D),spec:specOf(CUR,w),verb:D.verb||'attacks',...powers,thrown:window.ADNDItemRules.throwProfile(cast,window.ADNDItemRules.powered(row,nowAbs())?x:null)||(D.hurled?{inc:D.inc,rof:D.rof}:null),hurledOnly:!!D.hurled};}
 function hasShield(){return +(CUR.acShieldAdj||0)!==0||(CUR.items||[]).some(i=>/shield/i.test(i.name||'')&&+(i.qty||1)>0);}
 function ammoRe(type){return {arrow:/arrow/i,bolt:/bolt/i,heavy_bolt:/^(?!.*light).*bolt/i,light_bolt:/^(?!.*heavy).*bolt/i,sling_bullet:/bullet|stone/i}[type]||null;}
 function ammoCount(type){const re=ammoRe(type);return re?(CUR.items||[]).filter(i=>re.test(i.name||'')&&!isCont(i)&&!awayOf(CUR,i)).reduce((a,i)=>a+(+(i.qty||0)),0):0;}
@@ -3039,7 +3041,10 @@ function specRofText(c,D){const base=(D&&D.rof)||1,plain=r=>r<1?'1 every 2 round
 // melee attacks with the specialised weapon, as a sentence for the sheet
 function specRateText(c){const L=specLvl(c);return L>=13?'5 attacks every 2 rounds':L>=7?'2 attacks a round':'3 attacks every 2 rounds';}
 function nonProf(c,w){
+  const hurled=w?.hurl;
   w=window.ADNDItemRules.weapon(c,w)||w;
+  if(c&&!hurled&&w?.grip===1&&+c.str<w.oneHandStr)
+    return Math.max(...clsList(c).map(k=>ADNDChargen.getNonProfPenalty(k)));
   if(!c||!w||!w.name||!Array.isArray(c.proficiencies)||(!c.proficiencies.length&&!c.proficienciesSet&&!c.specWeapon)||!window.ADNDChargen||/^fists?$/i.test(w.name))return 0;
   const k=x=>String(x||'').toLowerCase().trim();
   if(ADNDChargen.innateWeapon(c,w.name)||specOf(c,w)||c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
@@ -3751,15 +3756,21 @@ function foeInRange(f,t){const R=f.M.ranged,E=R.weapon?eqWeapon(R.weapon):null;r
 function maxDice(ex){const m=String(ex).match(/^(\d+)(?:d(\d+))?(?:\s*([+-])\s*(\d+))?$/);return m?(m[2]?+m[1]*+m[2]:+m[1])+(m[3]?(m[3]==='-'?-1:1)*+m[4]:0):1;}
 const threatNear=(att,f)=>CB.foes.some(o=>o!==f&&fighting(o)&&!helpless(o)&&!stuck(o)&&gap(o,att)<=2);
 // hurled weapons leave the hand; those thrown are gathered up after a fight you win
-function throwCount(c,name){return (c.weapons||[]).filter(x=>x&&x.name===name).length;}
-function takeThrown(c,name,ally=null){
+function throwMatch(c,x,name,base){
+  return x?.name===name&&(!base||weaponDef(x,c)?.id===base);
+}
+function throwCount(c,name){
+  const base=weaponDef((c.weapons||[])[c.wieldIdx||0],c)?.id;
+  return (c.weapons||[]).filter(x=>throwMatch(c,x,name,base)).length;
+}
+function takeThrown(c,name,ally=null,base=null){
   const W=c.weapons||[],cur=Math.max(0,Math.min(W.length-1,+c.wieldIdx||0));let i=-1;
   // Resolve the actual copy before it leaves inventory. Another dagger can
   // have the same name and a different damage roll or charge pool.
-  i=W[cur]?.name===name?cur:W.findIndex(x=>x&&x.name===name);
+  i=throwMatch(c,W[cur],name,base)?cur:W.findIndex(x=>throwMatch(c,x,name,base));
   if(i<0)return;
   const projectile=window.ADNDItemRules.attack(c,ally?hWeapon(ally,i):curWeapon(i),nowAbs());
-  const shot={...projectile,ranged:true,hurl:true,range:projectile.thrown?.inc,rof:1,ammo:null};
+  const shot={...projectile,thrownBase:weaponDef(projectile,c)?.id,ranged:true,hurl:true,range:projectile.thrown?.inc,rof:1,ammo:null};
   // The throw resolves synchronously. Keep this exact copy equipped and out of recovery.
   if(projectile.thrown&&projectile.throwPowers?.returning)return shot;
   const w=W.splice(i,1)[0];if(i<cur)c.wieldIdx=cur-1;
@@ -3797,7 +3808,8 @@ function pcThrow(f,w){
   if(!inRange(w.thrown.inc,f,ME0)){toast('Out of range: '+Math.round(ftApart(f,ME0))+' ft, and a thrown '+w.name.toLowerCase()+' reaches '+5*w.thrown.inc+' ft.');return;}
   {const b=shotBlocked(ME0,f);if(b){toast(blockedText(b));return;}}
   const n=Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(CUR,w.name));if(n<1)return;
-  for(let k=0;k<n&&fighting(f);k++){const tw=takeThrown(CUR,w.name);if(!tw||shotAt(f,tw,{})==null)break;if(tw.throwPowers?.returning)sys(ESC(tw.name)+' returns to '+ESC(firstName())+'.');}
+  const base=weaponDef(w,CUR)?.id;
+  for(let k=0;k<n&&fighting(f);k++){const tw=takeThrown(CUR,w.name,null,base);if(!tw||shotAt(f,tw,{})==null)break;if(tw.throwPowers?.returning)sys(ESC(tw.name)+' returns to '+ESC(firstName())+'.');}
   saveChar(CUR);moraleCheck(f.gid);CB.threw=true;renderWield();
   if(CB.moved||!CB.foes.some(fighting)){afterPlayer();return;}
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderTarget();barState();draw();
@@ -4954,7 +4966,9 @@ function hWeapons(m){const w=(m.ch.weapons||[]).filter(x=>x&&x.name);return w.le
 function hWieldIdx(m){return Math.max(0,Math.min(hWeapons(m).length-1,+m.ch.wieldIdx||0));}
 function hWeapon(m,i){const w=hWeapons(m)[i==null?hWieldIdx(m):i],D=weaponDef(w,m.ch)||{},row=window.ADNDItemRules.owned(m.ch,w),x=row?.itemRules?.combat||{};
   const st=D.stoneDamage&&slingStones((m.ch.items||[]).filter(r=>!awayOf(m.ch,r))),dm=st?D.stoneDamage:D.damage,dmL=st?D.stoneDamageL:D.damageL;
-  return {itemId:row?._id||"",name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),...weaponBonuses(m.ch,w),thrown:window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null)||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
+  const powers=weaponBonuses(m.ch,w);
+  const cast=D.thrown||(D.id==='heavy_warhammer'&&powers.throwPowers?.returning?{inc:10,rof:1}:null);
+  return {itemId:row?._id||"",name:w.name,twoHand:twoH(D,m.ch.str),ranged:!!D.ranged,dmg:x.damage||dmgExpr(dm)||w.dmg||'1d6',dmgL:x.large||x.damage||dmgExpr(dmL)||dmgExpr(dm)||w.dmg||'1d6',range:D.inc||D.range||null,ammo:D.ammoType||null,rof:specRof(m.ch,D),spec:specOf(m.ch,w),...powers,thrown:window.ADNDItemRules.throwProfile(cast,window.ADNDItemRules.powered(row,nowAbs())?x:null)||(D.hurled?{inc:D.inc,rof:D.rof}:null)};}
 // a heavy crossbow (½ a shot a round) shoots every other round
 function canFire(a){const st=aStat(a);return !(st.ranged&&st.ranged.rof<1&&CB&&CB.reload&&(CB.reload[fk(a)]||0)>CB.round);}
 const AMMO_RE={arrow:ammoRe('arrow'),bolt:ammoRe('bolt'),heavy_bolt:ammoRe('heavy_bolt'),light_bolt:ammoRe('light_bolt'),sling_bullet:ammoRe('sling_bullet')};
@@ -5233,7 +5247,8 @@ function henchThrow(f){
   if(!inRange(w.thrown.inc,a,f)){toast('Out of range.');return;}
   {const b=shotBlocked(a,f);if(b){toast(blockedText(b));return;}}
   const n=Math.min(Math.max(1,Math.floor(w.thrown.rof||1)),throwCount(a.ch,w.name));
-  for(let k=0;k<n&&CB&&fighting(f);k++){const W=takeThrown(a.ch,w.name,a);if(W)allyShot(a,f,W,true);if(W?.throwPowers?.returning)sys(ESC(W.name)+' returns to '+allyName(a)+'.');}
+  const base=weaponDef(w,a.ch)?.id;
+  for(let k=0;k<n&&CB&&fighting(f);k++){const W=takeThrown(a.ch,w.name,a,base);if(W)allyShot(a,f,W,true);if(W?.throwPowers?.returning)sys(ESC(W.name)+' returns to '+allyName(a)+'.');}
   saveRet();if(!CB||HT()!==h)return;
   if(h.moved||!CB.foes.some(fighting)){henchEnd();return;}
   h.threw=true;CB.phase='hench';if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(fighting));renderTarget();barState();draw();
@@ -6568,6 +6583,7 @@ function rowMenu(btn,r){
     if(gm&&!CB){its.push({label:'Duplicate <span '+CW_SM+'>GM</span>',go:()=>{gearDuplicate(r);charWin('inv');}});its.push({label:'Delete <span '+CW_SM+'>GM</span>',danger:true,go:async()=>{if(await GCCDialog.confirm('Delete '+ESC(r.label||r.name)+'?','It is removed from the game, not left on the ground.',{okText:'Delete'})){gearDelete([r]);charWin('inv');}}});}
     its.push({label:'Cancel',go:()=>{}});};
   if(window.itemWin)its.push({label:'Edit',go:()=>itemWin(r)});
+  its.push(...weaponChoices(c,r));
   const aw=awayOf(c,r);
   if(!CB&&!r._nocarry&&(!aw||aw.hold))its.push({label:'Transfer…',go:()=>GearTransfer.pick(win,[r._id])});
   if(!CB&&!aw&&!r._nocarry&&!isWorn(c,r)&&gState(c,r)[0]!=='e'){
@@ -7168,9 +7184,14 @@ function resistEnchantment(t,spell){
   return roll<=chance;
 }
 function naturalWeaponHit(c,w,f,roll){
-  if(roll!==20)return;
+  if(roll<18)return;
   const rules=window.ADNDItemRules,row=w.triggerRow||rules.owned(c,w),x=row?.itemRules?.combat;
-  if(!x||x.perAttack||!(x.charges>0)||rules.inactive(row,nowAbs()))return;
+  if(x?.keen&&!w.ranged&&!w.hurl&&!rules.inactive(row,nowAbs())&&f.hp>0){
+    const solid=/stone|iron|steel|metal/i.test(f.M?.material||'')||/stone golem|iron golem/i.test(f.name);
+    const need=solid?20:f.M?.size==='L'?19:18;
+    if(roll>=need)line('<b>Sharpness</b> · natural '+roll+' against '+ESC(f.name)+'. GM: roll for the severed extremity and resolve its effects.');
+  }
+  if(roll!==20||!x||x.perAttack||!(x.charges>0)||rules.inactive(row,nowAbs()))return;
   const venom=x.on20==='venom';
   if(!venom&&(x.on20!=='steal'||f.hp<=0))return;
   const immune=venom&&(f.M.poisonImmune||rules.creatureFamilies(f).some(k=>['undead','golem','elemental'].includes(k)));
@@ -8439,10 +8460,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=1100102"></script>
+<script src="adnd-charwin.js?v=1100103"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
-<script src="adnd-sheet-runtime.js?v=1100102"></script>
+<script src="adnd-sheet-runtime.js?v=1100103"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

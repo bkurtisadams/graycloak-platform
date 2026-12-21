@@ -811,7 +811,9 @@ function curWeapon(i) {
     return { name: "Open hand", twoHand: false, ranged: false, dmg: r.dmg, dmgL: r.dmg, range: null, ammo: null, rof: 1, verb: "strikes", magic: 0 };
   }
   const st = D.stoneDamage && slingStones((CUR.items||[]).filter(r=>!awayOf(CUR,r))), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
-  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", ...weaponBonuses(CUR, w), thrown: window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null) || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
+  const powers=weaponBonuses(CUR,w);
+  const cast=D.thrown||(D.id==='heavy_warhammer'&&powers.throwPowers?.returning?{inc:10,rof:1}:null);
+  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", ...powers, thrown: window.ADNDItemRules.throwProfile(cast,window.ADNDItemRules.powered(row,nowAbs())?x:null) || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
 }
 function ammoRe(type) {
   return { arrow: /arrow/i, bolt: /bolt/i, heavy_bolt: /^(?!.*light).*bolt/i, light_bolt: /^(?!.*heavy).*bolt/i, sling_bullet: /bullet|stone/i }[type] || null;
@@ -905,7 +907,10 @@ function specRateText(c) {
   return L >= 13 ? "5 attacks every 2 rounds" : L >= 7 ? "2 attacks a round" : "3 attacks every 2 rounds";
 }
 function nonProf(c, w) {
+  const hurled=w?.hurl;
   w=window.ADNDItemRules.weapon(c,w)||w;
+  if(c&&!hurled&&w?.grip===1&&+c.str<w.oneHandStr)
+    return Math.max(...clsList(c).map(k=>ADNDChargen.getNonProfPenalty(k)));
   if (!c || !w || !w.name || !Array.isArray(c.proficiencies) || !c.proficiencies.length && !c.proficienciesSet && !c.specWeapon || !window.ADNDChargen || /^fists?$/i.test(w.name)) return 0;
   const k = (x) => String(x || "").toLowerCase().trim();
   if (ADNDChargen.innateWeapon(c, w.name) || specOf(c, w) || c.proficiencies.some((p) => k(p) === k(w.name) || wKey(p) === wKey(w.name))) return 0;
@@ -1156,7 +1161,9 @@ function hWieldIdx(m) {
 function hWeapon(m, i) {
   const w = hWeapons(m)[i == null ? hWieldIdx(m) : i], D = weaponDef(w, m.ch) || {}, row = window.ADNDItemRules.owned(m.ch, w), x = row?.itemRules?.combat || {};
   const st = D.stoneDamage && slingStones((m.ch.items||[]).filter(r=>!awayOf(m.ch,r))), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
-  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), ...weaponBonuses(m.ch, w), thrown: window.ADNDItemRules.throwProfile(D.thrown,window.ADNDItemRules.powered(row,nowAbs())?x:null) || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
+  const powers=weaponBonuses(m.ch,w);
+  const cast=D.thrown||(D.id==='heavy_warhammer'&&powers.throwPowers?.returning?{inc:10,rof:1}:null);
+  return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), ...powers, thrown: window.ADNDItemRules.throwProfile(cast,window.ADNDItemRules.powered(row,nowAbs())?x:null) || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
 }
 var AMMO_RE = { arrow: ammoRe("arrow"), bolt: ammoRe("bolt"), heavy_bolt: ammoRe("heavy_bolt"), light_bolt: ammoRe("light_bolt"), sling_bullet: ammoRe("sling_bullet") };
 function aAmmo(a) {
@@ -2100,6 +2107,7 @@ function rowMenu(btn, r) {
     } });
   };
   if (itemWin) its2.push({ label: "Edit", go: () => itemWin(r) });
+  its2.push(...weaponChoices(c,r));
   const aw = awayOf(c, r);
   if (!CB && !r._nocarry && (!aw || aw.hold)) its2.push({ label: "Transfer\u2026", go: () => GearTransfer.pick(win, [r._id]) });
   if (!CB && !aw && !r._nocarry && !isWorn(c, r) && gState(c, r)[0] !== "e") {
@@ -4512,8 +4520,48 @@ function gState(c, r) {
   if (isWeaponRow(r) && !r.in) return ["c", "Carried", "slung"];
   return ["c", "Carried", itemNote ? itemNote(r) || "" : ""];
 }
+function weaponChoices(c,r,H=null){
+  if(!r||!isWeaponRow(r)||r.in||awayOf(c,r)||r.unid&&!isGM()||henchLocked())return [];
+  const rules=window.ADNDItemRules,def=rules.weapon(c,r);
+  if(!def)return [];
+  const snapshot=JSON.stringify(c),options=[];
+  function change(switching,grip){
+    if(henchLocked()||JSON.stringify(c)!==snapshot||(!H&&CUR!==c))return toast('Reopen Gear before changing weapons.');
+    const draft=JSON.parse(snapshot),item=rowById(draft,r._id);
+    if(!item)return toast('Reopen Gear first.');
+    if(switching)rules.switchForm(item);
+    else{
+      const doc=item.itemRules??={version:1,type:'weapon'};
+      doc.grip=grip;
+    }
+    const next=rules.weapon(draft,item);
+    if(ADNDEquipment.isTwoHanded(next,draft.str)&&
+       (draft.items.some(x=>x.st?.lit&&!awayOf(draft,x))||(!H&&offHand().k==='light')))
+      return toast('Put out the light before using two hands.');
+    if(H)return commitKit(H,draft);
+    if(commitPCGear(draft,snapshot)){hud();renderWield();charWin('inv');}
+  }
+  const alt=rules.baseWeapon({itemRules:r.itemRules?.alternate});
+  if(alt)options.push({label:'Switch to '+ESC(alt.name),go:()=>change(true)});
+  if(def.oneHandStr||def.versatile){
+    const two=ADNDEquipment.isTwoHanded(def,c.str);
+    const penalty=two&&def.oneHandStr&&+c.str<def.oneHandStr?' · STR below '+def.oneHandStr+' (penalty)':'';
+    options.push({label:(two?'Use one hand':'Use two hands')+penalty,go:()=>change(false,two?1:2)});
+  }
+  return options;
+}
+function weaponNote(c,r,def){
+  if(!def||r.unid)return '';
+  const notes=[];
+  if(r.itemRules?.alternate)notes.push(def.name);
+  if(def.versatile||def.oneHandStr)notes.push(ADNDEquipment.isTwoHanded(def,c.str)?'2H':'1H');
+  if(def.thrown)notes.push('Melee / throw');
+  if(def.grip===1&&+c.str<def.oneHandStr)notes.push('Low STR '+nonProf(c,def));
+  return notes.join(' · ');
+}
 function gStateMenu(btn, r) {
   const c = CUR, st = gState(c, r)[0], gm = isGM(), re = () => charWin("inv"), dot = (k) => st === k ? "\u25CF " : "\u25CB ", its2 = [];
+  its2.push(...weaponChoices(c,r));
   if (CB) {
     invMenu(btn, [{ label: "Not in the middle of a fight", off: "Change it after the fight.", go: () => {
     } }]);
@@ -4611,7 +4659,7 @@ function gRow(c, r, ind) {
   const weapon = !r.unid && r.name && window.ADNDItemRules.weapon(c,r);
   const np = weapon && nonProf(c, weapon), bonus = weapon && ADNDChargen.ancestryHit(c, weapon);
   const training = weapon ? (specOf(c, weapon) ? "Specialized" : ADNDChargen.innateWeapon(c, weapon.name) ? "Elf \xB7 free" : np ? "Untrained " + np : c.proficiencies?.length || c.proficienciesSet ? "Proficient" : "Training unrecorded") + (bonus ? " \xB7 +" + bonus + " to hit" : "") : "";
-  const note = [r.unid ? "not yet identified" : "", st[2], training].filter(Boolean).join(" \xB7 "), nm = gShown(r);
+  const note = [r.unid ? "not yet identified" : "", st[2], weaponNote(c,r,weapon), training].filter(Boolean).join(" \xB7 "), nm = gShown(r);
   return '<div class="gr-row' + (on ? " tk" : "") + '" data-gid="' + r._id + '"' + (drag ? ' draggable="true"' : "") + ' style="padding-left:' + (10 + (ind || 0)) + 'px">' + (fixed ? "<span></span>" : '<input type="checkbox" class="gr-t" data-tick="' + r._id + '" aria-label="Select ' + ESC(nm) + '"' + (on ? " checked" : "") + ">") + '<button type="button" class="gr-nm' + (r.magic && !r.unid ? " mg" : "") + '" data-item="' + r._id + '">' + ESC(nm) + (note ? " <small>" + ESC(note) + "</small>" : "") + '</button><button type="button" class="gr-pill ' + st[0] + '" data-state="' + r._id + '" aria-label="' + ESC(nm) + ": " + st[1] + ', change">' + st[1] + ' \u25BE</button><span class="m">' + (r.magic && (!r.unid || isGM()) ? '<span style="color:#b79be0" role="img" aria-label="Magic">\u2726</span>' : r.unid ? '<span style="color:var(--tx3)" role="img" aria-label="Not known">?</span>' : '<span style="color:var(--brd)" role="img" aria-label="Not magic">\u2013</span>') + '</span><span class="k">' + (r.unid ? '<span style="color:var(--foe)">No</span>' : '<span style="color:var(--good)">Yes</span>') + '</span><span class="q">' + (+r.qty || 1).toLocaleString() + '</span><span class="w">' + (r.notes === "armor" ? lbText(rowW(r) - (armourProfile(c).row === r ? armourProfile(c).discount : 0), "0") : lbText(rowW(r))) + '</span><button type="button" class="gr-dots" data-menu="' + r._id + '" aria-label="Menu for ' + ESC(nm) + '">\u22EE</button></div>';
 }
 function gBandHtml(o) {
@@ -4871,7 +4919,7 @@ function bindHenchKit(H){
   }
   bind('menu',(b,r)=>{
     if(henchLocked())return toast('Finish combat or travel first.');
-    const options=[{label:'Edit',go:()=>itemWin(r,null,H)}];
+    const options=[{label:'Edit',go:()=>itemWin(r,null,H)},...weaponChoices(c,r,H)];
     const change=fn=>{const d=JSON.parse(JSON.stringify(c));fn(rowById(d,r._id));commitKit(H,d);};
     if(!awayOf(c,r)&&!r._nocarry&&kitState(c,r)[0]!=='e'){
       if(r.in)options.push({label:'Remove from container',go:()=>change(x=>delete x.in)});
@@ -4898,7 +4946,7 @@ function bindHenchKit(H){
     const both=ADNDEquipment.isTwoHanded(window.ADNDItemRules.weapon(d,d.weapons[d.wieldIdx||0]),d.str);
     const wear=ADNDEquipment.wearAction(d,x,equip,{gm,classes:clsList(d),away:y=>awayOf(d,y),locked:henchLocked,
       hand:()=>({k:both?'both':'free'}),commit:()=>commitKit(H,d)});
-    const options=[];
+    const options=weaponChoices(c,r,H);
     if(wear)options.push(wear);
     else if(isProtRow(x))options.push({label:equip?'Equipped':'Carried',go:()=>{
       const why=equip&&ADNDProtection.conflict(d,x);if(why)return toast(why);
