@@ -3065,19 +3065,21 @@ function charWin(tab) {
   const c = CUR;
   if (!c) return;
   if (!GEAR.who) gearSetup(c);
-  const pct = xpPct(c);
-  let bonus = false;
-  try {
-    const k = clsList(c);
-    bonus = k.length === 1 && ADNDChargen.classXPBonus(k[0], { str: +c.str, int: +c.int, wis: +c.wis, dex: +c.dex, con: +c.con, cha: +c.cha }, 100) > 0;
-  } catch (e) {
-  }
-  const xpBox = CW_TAB === "sheet" && !GEAR.who ? '<div style="width:220px;flex-shrink:0"><div class="cw-bar" style="height:5px"><div style="width:' + pct + '%;background:var(--gold2)"></div></div><div style="font-size:12px;color:var(--tx3);text-align:right;margin-top:3px">XP ' + ESC(xpLine(c)) + (bonus ? " \xB7 10% bonus" : "") + "</div></div>" : "";
   const WHO = GEAR.who ? holderById(GEAR.who) : null;
   if (!WHO) GEAR.who = "";
   if (WHO?.m.kind === "henchman") {
     WHO.snapshot = JSON.stringify(WHO.m.ch);
   }
+  const hench=WHO?.m.kind==='henchman'?WHO.m.ch:null;
+  const subject=hench||c;
+  const pct = xpPct(subject);
+  let bonus = false;
+  try {
+    const k = clsList(subject);
+    bonus = k.length === 1 && ADNDChargen.classXPBonus(k[0], { str: +subject.str, int: +subject.int, wis: +subject.wis, dex: +subject.dex, con: +subject.con, cha: +subject.cha }, 100) > 0;
+  } catch (e) {
+  }
+  const xpBox = CW_TAB === "sheet" && (!WHO||hench) ? '<div style="width:min(180px,22%);min-width:0"><div class="cw-bar" style="height:5px"><div style="width:' + pct + '%;background:var(--gold2)"></div></div><div style="font-size:12px;color:var(--tx3);text-align:right;margin-top:3px">XP ' + ESC(xpLine(subject)) + (bonus ? " \xB7 10% bonus" : "") + "</div></div>" : "";
   const gearOwner = JSON.stringify([c._id, GEAR.who || ""]);
   if (GEAR.owner !== gearOwner) {
     GEAR.owner = gearOwner;
@@ -3088,14 +3090,26 @@ function charWin(tab) {
   if (CW_TAB === "spells" && !spOk) CW_TAB = "sheet";
   if (CW_TAB === "fx" && !SW) CW_TAB = "sheet";
   const fxN = SW ? effectsCount(SW) : 0;
-  const head = '<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">' + (WHO ? ESC(WHO.first.charAt(0).toUpperCase()) : portHtml(c)) + '</div><div style="flex:1;min-width:0"><b style="font-size:19px">' + ESC(WHO ? WHO.name : c.characterName || "Character") + '</b><i style="display:block">' + ESC(WHO ? (WHO.mount ? WHO.role : WHO.m.kind === "henchman" ? cap(String(WHO.m.race || "")) + " " + roleOf(WHO.m).toLowerCase() : roleOf(WHO.m)) + " \xB7 " + (!WHO.mount && WHO.m.kind === "henchman" ? "henchman of " : "with ") + String(c.characterName || "you").split(" ")[0] : (CW_TAB === "level" ? cap(c.race || "") : [cap(c.race), String(c.characterClass || "").toLowerCase(), c.level].filter(Boolean).join(" ")) + (c.alignment ? " \xB7 " + c.alignment : "")) + "</i></div>" + xpBox + '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">\xD7</button></div>';
+  const title=WHO&&!hench?WHO.name:subject.characterName||WHO?.name||'Character';
+  const subtitle=WHO&&!hench?(WHO.mount?WHO.role:roleOf(WHO.m))+' · with '+c.characterName:
+    [[cap(subject.race||''),subject.characterClass,subject.level].filter(Boolean).join(' '),subject.alignment,
+      hench?'Henchman of '+c.characterName:''].filter(Boolean).join(' · ');
+  const head='<div class="win-h" style="align-items:center;gap:12px"><div class="port" style="width:44px;height:44px;font-size:20px">'+
+    (WHO&&!hench?ESC(WHO.first.charAt(0).toUpperCase()):portHtml(subject))+'</div>'+
+    '<div style="flex:1;min-width:0"><b style="font-size:19px">'+ESC(title)+'</b><i style="display:block">'+ESC(subtitle)+'</i></div>'+xpBox+
+    '<button class="win-x" aria-label="Close" style="min-width:44px;min-height:44px">×</button></div>';
   const canOwn = !WHO || WHO && !WHO.mount && WHO.m.kind === "henchman" && WHO.m.ch;
   if (WHO && CW_TAB === "henchmen" || !canOwn && CW_TAB === "mounts") CW_TAB = "sheet";
   if (CW_TAB === "service" && (!WHO || !canOwn)) CW_TAB = "sheet";
   const company = ["henchmen", "mounts", "service"].includes(CW_TAB) ? companyTab(c, WHO, CW_TAB) : null;
   const tabs = '<div class="win-tabs" style="padding:0 6px;flex-wrap:wrap">' + [["sheet", "Sheet"], ["inv", "Gear"], ["level", "Details"]].concat(spOk ? [["spells", "Spells"]] : []).concat(SW ? [["fx", "Effects" + (fxN ? " " + fxN : "")]] : []).concat(!WHO ? [["henchmen", "Henchmen"]] : []).concat(WHO && canOwn ? [["service", "Service"]] : []).concat(canOwn ? [["mounts", "Mounts"]] : []).map(([k, l]) => '<button data-cwtab="' + k + '" style="min-height:44px;padding:11px 14px"' + (k === CW_TAB ? ' class="on"' : "") + ">" + l + "</button>").join("") + "</div>";
   const keep = win.querySelector(".cw-pack"), top = keep ? keep.scrollTop : 0;
-  if (!win.classList.contains("actor-frame")) win.style.width = CW_TAB === "level" ? "min(670px, 95%)" : CW_TAB === "spells" || CW_TAB === "sheet" && WHO ? "860px" : CW_TAB === "inv" ? Math.min(1040, Math.max(640, (($("vp") || {}).clientWidth || window.innerWidth) - 56)) + "px" : "860px";
+  // The frame owns resizing. Detached sheets fill their shadow host.
+  if(!win.classList.contains('actor-frame')){
+    const detached=!!win.getRootNode().host;
+    win.style.width=detached?'100%':'min(850px, 96vw)';
+    win.style.height=detached?'100%':'min(660px, 92dvh)';
+  }
   win.innerHTML = head + tabs + (WHO?.mount && CW_TAB === "level" ? mountDetails(c, WHO) : company ? company.html : CW_TAB === "fx" ? '<div class="win-b" style="padding:10px 16px">' + fxBody(SW) + "</div>" : CW_TAB === "level" ? WHO ? !WHO.mount && WHO.m.kind === "henchman" && WHO.m.ch ? '<div class="win-b" style="padding:10px 16px">' + levelBody(WHO.m.ch) + "</div>" : '<div class="win-b" style="padding:16px"><div class="cw-empty">' + ESC(WHO.first) + " has no class levels to show.</div></div>" : '<div class="win-b" style="padding:10px 16px">' + levelBody(c) + "</div>" : CW_TAB === "spells" ? spellsTab(c, SW) : CW_TAB === "sheet" ? WHO ? whoSheet(c, WHO) : '<div class="win-b" style="padding:10px 16px">' + sheetBody(c) + "</div>" + cwFoot(c) : (WHO ? holderBody(c, WHO) : gearBody(c)) + '<div class="win-f" style="font-size:14px;color:var(--tx3)">' + (WHO ? (holdRows(WHO.id).length ? '<button class="btn" id="gr-allback" style="min-height:44px;padding:8px 16px">Take everything back</button>' : "") + (WHO.mount ? "" : '<button class="btn" id="gr-sheet" style="min-height:44px;padding:8px 16px">' + ESC(WHO.first) + "\u2019s sheet</button>") : "<span>Drag to an actor or container. Shift-drag to split. Select items for Transfer.</span>") + '<button class="btn" style="margin-left:auto;min-height:44px;padding:8px 16px" data-close>Close</button></div>');
   win.classList.add("on");
   win.querySelector(".win-x").onclick = closeWin;
@@ -5140,7 +5154,7 @@ function gearBind() {
   });
   on("gr-sheet", () => {
     const H = holderById(GEAR.who);
-    if (H && !H.mount) memberWin(H.m, () => charWin("inv"));
+    if (H?.m.kind==="henchman"&&H.m.ch) charWin("sheet");else if (H && !H.mount) memberWin(H.m, () => charWin("inv"));
   });
   on("gr-drop", async () => {
     const rs = picked().filter((r) => !r._nocarry && !awayOf(c, r) && !(r.notes === "armor" && r.name === c.armorWorn));

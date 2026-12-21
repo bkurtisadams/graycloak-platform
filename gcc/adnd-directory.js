@@ -25,12 +25,25 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     const archived=new Set(data.archive||[]);
     rows=rows.filter(r=>archived.has(r.id)===archive);
     const groups=new Map([['',[]],...folders.map(f=>[f.id,[]])]);
-    for(const row of rows.sort((a,b)=>a.name.localeCompare(b.name))){
-      (groups.get(places[row.id])||groups.get('')).push(row);
+    // Group after visibility and archive checks. Keep stored personal placements
+    // intact so a released member can return to its original folder.
+    rows.sort((a,b)=>a.name.localeCompare(b.name));
+    const owners=new Map(rows.filter(r=>r.pc&&!r.member).map(r=>[r.pc,r]));
+    const children=new Map();
+    for(const row of rows){
+      const owner=row.serving&&owners.get(row.pc);
+      if(owner){
+        if(!children.has(owner))children.set(owner,[]);
+        children.get(owner).push(row);
+      }
+    }
+    for(const row of rows){
+      if(row.serving&&owners.has(row.pc))continue;
+      (groups.get(places[row.id])||groups.get('')).push(row,...(children.get(row)||[]));
     }
     function list(id){
-      return groups.get(id).map(r=>'<div class="ad-row" '+(r.id?'draggable="true"':'')+'>'+r.html+
-        (r.id?'<button class="ad-more" data-dir="move" aria-label="Move '+attr(r.name)+' to folder" title="Move to folder">↪</button><button class="ad-more" data-dir="menu" aria-label="Actor actions">⋮</button>':'')+'</div>').join('');
+      return groups.get(id).map(r=>'<div class="ad-row" '+(r.serving&&owners.has(r.pc)?'data-follower style="margin-left:16px;border-left:2px solid var(--brd2)" ':'')+(r.id?'draggable="true"':'')+'>'+r.html+
+        (r.id?(r.serving&&owners.has(r.pc)?'':'<button class="ad-more" data-dir="move" aria-label="Move '+attr(r.name)+' to folder" title="Move to folder">↪</button>')+'<button class="ad-more" data-dir="menu"  aria-label="Actor actions">⋮</button>':'')+'</div>').join('');
     }
     let html='<div class="ad-list"><div class="ad-tools"><button data-dir="create">+ Actor</button><button data-dir="new">+ Folder</button><button data-dir="archive">'+(archive?'Back':'Archive')+'</button></div><input type="search" aria-label="Search actors" placeholder="Search name, class or owner…" value="'+attr(query)+'">';
     const seen=new Set();
@@ -52,6 +65,14 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     for(const row of root.querySelectorAll('.ad-row')){
       row.hidden=!row.textContent.toLowerCase().includes(term);
       if(!row.hidden)count++;
+    }
+    let parent=null,matched=false;
+    for(const row of root.querySelectorAll('.ad-row')){
+      if(!row.hasAttribute('data-follower')){parent=row;matched=!row.hidden}
+      else if(parent){
+        if(matched)row.hidden=false;
+        if(!row.hidden)parent.hidden=false;
+      }
     }
     for(const folder of root.querySelectorAll('.ad-folder')){
       folder.hidden=!!term&&!folder.querySelector('.ad-row:not([hidden])');
@@ -283,7 +304,9 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     const name=b.querySelector('b').textContent.trim();
     const items=[['Open sheet',()=>choose(b)]];
     if(a.pc)items.push(['Manage gear',()=>choose(b,'inv')]);
-    items.push(['Move to folder',()=>row.querySelector('[data-dir=move]').click()],
+    const moveButton=row.querySelector('[data-dir=move]');
+    if(moveButton)items.push(['Move to folder',()=>moveButton.click()]);
+    items.push(
       [archive?'Restore':'Archive on this device',()=>change(d=>{
         d.archive=(d.archive||[]).filter(x=>x!==id);if(!archive)d.archive.push(id);
       })]);
@@ -396,7 +419,11 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
     if(drag&&target&&e.dataTransfer.getData('application/x-gcc-directory')===drag){
       e.preventDefault();const to=target.dataset.place;
       if(drag.startsWith('folder:'))change(d=>reparent(d,drag.slice(7),to));
-      else move(drag,to);
+      else {
+        const button=Array.from(main.querySelectorAll('[data-actor-id]')).find(b=>b.dataset.actorId===drag);
+        if(button?.closest('[data-follower]'))alert('Move the PC to a folder. Serving henchmen follow that PC.');
+        else move(drag,to);
+      }
       drag='';
     }
   });

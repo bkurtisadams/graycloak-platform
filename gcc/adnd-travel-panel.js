@@ -227,14 +227,14 @@
   function actors(){
     let resources='';const own=[];
     const pcs=who(),index=actorIndex(pcs);
-    function row(index,pc,name,sub,member='',portrait){
+    function row(index,pc,name,sub,member='',portrait,serving=false){
       const id=index?.lookup(pc,member);
-      own.push({id,name:name||'Unnamed',html:person(index,pc,name,sub,member,portrait)});
+      own.push({id,pc:String(pc),member,serving,name:name||'Unnamed',html:person(index,pc,name,sub,member,portrait)});
     }
     for(const c of pcs){
       const mine=String(c._id)===active(),ret=(!map&&mine?RET:lj(retKey(c)))||{};
       row(index,c._id,c.characterName,(ADNDMembership.reason(c)==='Inactive'?'Inactive · ':'')+(mine?(map?'Travelling · ':'Active · '):'')+(index?.get(index.lookup(c._id))?.actor.type==='npc'?'NPC · ':'PC · ')+clsLine(c)+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP','',c.portrait);
-      for(const m of ret.members||[])if(ADNDMembership.withPC(m,c._id))row(index,c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait);
+      for(const m of ret.members||[])if(ADNDMembership.withPC(m,c._id))row(index,c._id,m.name||m.ch?.characterName,m.kind==='henchman'?'Henchman of '+c.characterName+' · '+(m.ch?clsLine(m.ch):''):(m.kind||'Hireling'),String(m.id),m.ch?.portrait,m.kind==='henchman');
       for(const m of ret.mounts||[])if(ADNDMembership.mount(m,ret,c._id))row(index,c._id,m.name||m.type,ADNDRiding.owner(c,ret,m)+' · Mount · '+m.hp+'/'+m.hpMax+' HP',String(m.id));
     }
     for(const a of index?.data.actors||[])if(a.source==='independent'){

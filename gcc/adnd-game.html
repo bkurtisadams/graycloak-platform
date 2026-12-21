@@ -543,10 +543,10 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-sync.js?v=196400"></script>
 <script src="adnd-chargen.js?v=195501"></script>
 <script src="adnd-class-data.js?v=39d0884a"></script>
-<script src="adnd-equipment.js?v=199912"></script>
+<script src="adnd-equipment.js?v=199913"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
-<script src="adnd-treasure.js?v=199912"></script>
+<script src="adnd-treasure.js?v=199913"></script>
 <script src="adnd-retinue.js?v=190706"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
@@ -556,11 +556,11 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=199912" data-host="scene"></script>
+<script src="adnd-session.js?v=199913" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=190700"></script>
-<script src="adnd-documents.js?v=199912"></script>
+<script src="adnd-documents.js?v=199913"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
@@ -570,13 +570,13 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-combat-prompt.js?v=197500"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
-<script src="adnd-road.js?v=199912"></script>
+<script src="adnd-road.js?v=199913"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=199912"></script>
+<script src="adnd-dungeon.js?v=199913"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -4750,7 +4750,7 @@ function barState(){
 $('abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-cact]');if(!b||!CB)return;const a=b.dataset.cact;
   if(b.hidden||b.disabled)return;
-  if(a==='use'){if(HT()){memberWin(HT().a);return;}openWin('inv');return;}
+  if(a==='use'){if(HT()){const m=HT().a;if(m.kind==='henchman'&&m.ch){GEAR.who=String(m.id);charWin('inv');}else memberWin(m);return;}openWin('inv');return;}
   if(a==='switch'){toggleWpick();return;}
   if(a==='cast'){if(CB.phase==='pc'&&(CB.heroicOnly||CB.mac2)){toast(CB.mac2?'Segment '+CB.seg+': attack, or end your turn.':'Segment 1: make a heroic assault, or wait for your initiative (Space).');return;}{const w=HT()?HT().a:ME0,dc=declOf(w);if(dc&&dc.k==='cast'&&(CB.phase==='pc'||CB.phase==='hench')){castDeclared(w);return;}}toggleSpick();return;}
   if(CB.aim)cancelAim();
@@ -8301,23 +8301,23 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=199912"></script>
+<script src="adnd-charwin.js?v=199913"></script>
 <script src="adnd-items.js?v=199800"></script>
-<script src="adnd-traps.js?v=199912"></script>
-<script src="adnd-sheet-runtime.js?v=199912"></script>
+<script src="adnd-traps.js?v=199913"></script>
+<script src="adnd-sheet-runtime.js?v=199913"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
-<script src="adnd-compendium.js?v=199912"></script>
+<script src="adnd-compendium.js?v=199913"></script>
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=199400"></script>
-<script src="adnd-monster-book.js?v=199912"></script>
+<script src="adnd-monster-book.js?v=199913"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
-<script src="adnd-directory.js?v=193500"></script>
+<script src="adnd-directory.js?v=199913"></script>
 <style>
 #local-renderer{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}
 #world.local-pilot #local-renderer{visibility:visible;z-index:1}
@@ -8327,7 +8327,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
 <script src="adnd-local-pilot.js?v=196501"></script>
-<script src="adnd-travel-panel.js?v=199400"></script>
+<script src="adnd-travel-panel.js?v=199913"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
