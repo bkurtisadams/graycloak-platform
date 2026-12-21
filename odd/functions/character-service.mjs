@@ -83,8 +83,11 @@ export function createCharacterService({ rules, store, now = () => Date.now(), r
         if (open) return refuse("draft", `finish ${open.name || "your rolled character"} first`);
         let folder = null;
         if (data.folder != null && ref) { if (!ID.test(String(data.folder)) || !(await tx.get(p.folder(data.folder)))) return refuse("not-found", "no such folder"); folder = data.folder; }
+        const ancestor = data.heirOf && all.find(c=>c.id===data.heirOf);
+        if (data.heirOf && (!ancestor || ancestor.owner!==uid || ancestor.doing!=="dead" || !ancestor.heir?.name || ancestor.inheritedBy))
+          return refuse("bad-request","That inheritance is unavailable.");
         const cid2 = newId();
-        const ch = roster.withAccess({ ...roster.rollCharacter(d6), id: cid2, owner: uid, ownership: { default: roster.OWNERSHIP.NONE, [uid]: roster.OWNERSHIP.OWNER }, folder, createdAt: now(), updatedAt: now() }, camp.members ?? []);
+        const ch = roster.withAccess({ ...roster.rollCharacter(d6), ...(ancestor ? {name:ancestor.heir.name,heirOf:ancestor.id} : {}), id: cid2, owner: uid, ownership: { default: roster.OWNERSHIP.NONE, [uid]: roster.OWNERSHIP.OWNER }, folder, createdAt: now(), updatedAt: now() }, camp.members ?? []);
         tx.set(p.character(cid2), clean(ch));
         return { ok: true, character: ch };
       }
@@ -159,6 +162,15 @@ export function createCharacterService({ rules, store, now = () => Date.now(), r
       else if (op === "notes") r = roster.setNotes(ch, data.notes);
       else return refuse("bad-request", `unknown request ${op}`);
       if (!r.ok) return refuse("bad-request", r.error);
+      if (op==="finish" && ch.heirOf) {
+        const deceased=await tx.get(p.character(ch.heirOf));
+        if (!deceased || deceased.owner!==uid || ch.owner!==uid || deceased.doing!=="dead" || deceased.inheritedBy || !deceased.heir?.name)
+          return refuse("bad-request","The estate is unavailable. Discard this draft to roll another.");
+        const strongbox=Object.fromEntries(Object.entries(deceased.strongbox ?? {}).map(([place,box])=>
+          [place,{...box,gp:Math.floor((box.gp ?? 0)*9/10)}]));
+        r.ch={...r.ch,strongbox,inheritance:deceased.name};
+        tx.set(p.character(deceased.id),clean({...deceased,strongbox:{},inheritedBy:ch.id,updatedAt:now()}));
+      }
       const next = roster.withAccess({ ...r.ch, updatedAt: now() }, members);
       tx.set(p.character(id), clean(next));
       return { ok: true, character: next };

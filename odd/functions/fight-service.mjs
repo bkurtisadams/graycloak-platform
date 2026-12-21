@@ -1,3 +1,4 @@
+import { battlePack, drainedRecord, defendRoom } from "./aftermath.mjs";
 // ---------------------------------------------------------------------------
 // odd/functions/fight-service.mjs — slice 5, step 2 (Oct 2026); opening rolls on the server, pass 2
 //
@@ -195,27 +196,20 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     return { ok: true, rev: next, events: [{ type: "undo", rev: last.rev, what }] };
   }
 
-  /**
-   * Settle (pass 8, Oct 2026): the fight's outcome goes back to the roster characters in it. For each
-   * side-A figure with a charId: his hit points as they stand (0 or less: dead, with the fight's title),
-   * his coins as the fight left them (loot taken), his encounter cleared (back on the road), and his share
-   * of the experience: the kill pool of the side-B monsters down, plus the treasure's gold value, split by
-   * encounter-settlement (individual ratio), then the prime-requisite bonus and the one-level cap. Items
-   * picked up stay with the fight for now (fight items and pack items have different shapes). Once per
-   * fight; the referee's End the fight does it. A fight may be settled before it is over (the party fled).
-   */
+  // Resolve the encounter, room occupants, packs and awards in one transaction.
   async function settle(tx, p, cid, uid, camp, header, state, fid = null) {
     if (header.settled) return refuse("settled", "this fight was settled already");
-    const party = state.figures.filter((f) => f.charId && f.side === "A");
+    const party = state.figures.filter((f) => f.charId && (f.origSide ?? f.side) === "A");
+    if (new Set(party.map(f=>f.charId)).size !== party.length) return refuse("bad-request","Duplicate roster character in fight.");
     const chars = [];
     for (const f of party) { const ch = await tx.get(`oddCampaigns/${cid}/characters/${f.charId}`); if (ch) chars.push({ f, ch }); }
     const down = (f) => f.hp != null && f.hp <= 0;
-    const monsters = state.figures.filter((f) => f.side === "B" && f.monsterKey && down(f)).map((f) => { const m = rules.MONSTERS.find((x) => x.key === f.monsterKey); return m ? { count: m.hd.count, bonus: m.hd.bonus ?? 0 } : null; }).filter(Boolean)
-      .concat(state.figures.filter((f) => f.side === "B" && f.npc && !f.monsterKey && down(f)).map((f) => ({ count: f.level ?? 1, bonus: 0 }))); // a man of a class and level counts as a monster of his level (Book I)
+    const monsters = state.figures.filter((f) => (f.origSide ?? f.side) === "B" && f.monsterKey && down(f)).map((f) => { const m = rules.MONSTERS.find((x) => x.key === f.monsterKey); return m ? { count: m.hd.count, bonus: m.hd.bonus ?? 0 } : null; }).filter(Boolean)
+      .concat(state.figures.filter((f) => (f.origSide ?? f.side) === "B" && f.npc && !f.monsterKey && down(f)).map((f) => ({ count: f.level ?? 1, bonus: 0 }))); // a man of a class and level counts as a monster of his level (Book I)
     // Resolve the room once with the fight. A defeat, a retreat or a reserve
     // behind a narrow doorway must not remove surviving occupants.
     const room = header.delve?.room, lid = header.delve?.lid;
-    let cleared = false;
+    let cleared = false, remaining = null;
     if (room && lid) {
       const path = `oddCampaigns/${cid}/delves/${lid}`;
       const doc = await tx.get(path);
@@ -223,13 +217,21 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       const total = Math.max(doc?.numbers?.[room] ?? 0, enemies.length);
       const left = total - enemies.filter(down).length;
       cleared = state.phase === "over" && state.winner === "A" && total > 0 && left === 0;
+      remaining = left;
       if (doc && (cleared || left > 0)) tx.set(path, clean({ ...doc,
+        wounds:{...doc.wounds,[room]:defendRoom(doc,room,enemies,down).slice(0,left)},
         opposition: { ...doc.opposition, [room]: Math.max(doc.opposition?.[room] ?? 1, rules.encounterOpposition(monsters)) },
         cleared: { ...doc.cleared, [room]: cleared }, numbers: { ...doc.numbers, [room]: left }, updatedAt: now() }));
     }
     const gpOf = (coins) => rules.coinsToGp(coins ?? {});
-    const treasureValue = Math.max(0, chars.reduce((s, { f, ch }) => s + gpOf(f.inv?.coins ?? ch.coins) - gpOf(ch.coins), 0));
-    const settled = rules.settleEncounter({ monsters, treasureValue, members: chars.map(({ f, ch }) => ({ id: f.charId, level: ch.level ?? 1, fought: true, lootCut: 1, hireling: !!ch.retainer })), mode: "individual" });
+    const treasureValue = Math.max(0, chars.reduce((s, { f, ch }) => s + gpOf(f.remains?.coins ?? f.inv?.coins ?? ch.coins) - gpOf(ch.coins), 0));
+    const survivors = chars.filter(({f})=>!down(f));
+    const escaped = survivors.length && survivors.every(({f})=>["fled","withdrew"].includes(f.status));
+    const surrendered = survivors.length && survivors.every(({f})=>f.status==="surrendered");
+    const result = !survivors.length && chars.length ? "Party lost" : escaped ? "Retreat" :
+      surrendered ? "Surrender" : state.phase !== "over" ? "Withdrawn" :
+      state.winner === "A" ? "Victory" : state.winner === "B" ? "Defeat" : "Draw";
+    const settled = rules.settleEncounter({ monsters, treasureValue, members: survivors.map(({ f, ch }) => ({ id: f.charId, level: drainedRecord(rules,ch,f).level ?? 1, fought: true, lootCut: 1, hireling: !!ch.retainer })), mode: "individual" });
     const title = header.title || "the fight", out = [], lines = [];
     // hired men who stood in the fight (v1.575.00): the dead come off their master's roll; if he fell, the rest leave his service
     const M = rules.menAtArms ?? null, stood = {};
@@ -237,26 +239,39 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     for (const { f, ch } of chars) {
       const m = settled.members.find((x) => x.id === f.charId);
       const current = Math.max(0, Math.trunc(Number(f.hp ?? ch.hp)) || 0);
-      const award = rules.recovery.advance(ch, m?.award ?? 0, current, () => 1 + Math.floor(6 * fightStore.rngOf(state)()));
+      const base = drainedRecord(rules,ch,f);
+      const lost = base === ch ? 0 : ch.level - f.level;
+      const award = rules.recovery.advance(base, m?.award ?? 0, Math.min(current,base.maxHp ?? current), () => 1 + Math.floor(6 * fightStore.rngOf(state)()));
       const { gained, up: advance, fields: { level, maxHp, hp } } = award;
-      const spells = Array.isArray(f.remembered) && f.remembered.length < (ch.remembered?.length ?? 0)
-        ? { remembered: f.remembered, spellsSpent: ch.spellsSpent || ch.remembered } : {};
+      const capacity = rules.slotsFor(ch.cls,level)?.[0] ?? 0;
+      const spent = Array.isArray(f.remembered) && f.remembered.length < (ch.remembered?.length ?? 0);
+      const prepared = (ch.spellsSpent ?? ch.remembered ?? []).slice(0,capacity);
+      const available = [...(f.remembered ?? ch.remembered ?? [])];
+      const remembered = prepared.filter(key=>{
+        const i=available.indexOf(key);
+        if (i<0) return false;
+        available.splice(i,1); return true;
+      });
+      const spells = spent || lost ? {remembered,spellsSpent:remembered.length<prepared.length ? prepared : null} : {};
+      const pack = battlePack(rules,ch,f,fid);
       const dead = hp <= 0;
       const mine = M && ch.troops ? stood[f.charId] ?? null : null, fell = mine ? Object.values(mine).reduce((s, t) => s + t.fell, 0) : 0;
       const troops = !M || !ch.troops ? ch.troops ?? null : dead ? null : mine ? M.afterFight(ch.troops, Object.fromEntries(Object.entries(mine).map(([k, t]) => [k, t.alive]))) : ch.troops;
-      const next = { ...ch, troops, ...award.fields, ...spells, restDays: 0,
-        items: rules.roster.settleAmmo(ch, f),
-        coins: { ...ch.coins, ...(f.inv?.coins ?? {}) }, encounter: null, ...(cleared && ch.encounter?.underground && ch.encounter.room ? { roomSettled: { lid: ch.encounter.lid, room: ch.encounter.room } } : {}), doing: dead ? "dead" : ch.doing === "encounter" ? "road" : ch.doing ?? "road", ...(dead ? { diedIn: title } : {}), updatedAt: now() };
+      const lastBattle = {fid,title,result,status:f.status ?? null,day:ch.day ?? camp.day ?? 1,hp,maxHp,level,lost,xp:gained,dead,remaining,
+        broken:!!f.weaponBroken,spent:Math.max(0,(ch.remembered?.length ?? 0)-(f.remembered?.length ?? 0)),
+        casualties:party.filter(down).length,companions:party.map(x=>x.charId)};
+      const next = { ...base, troops, ...award.fields, ...spells, ...pack, lastBattle, bodyRevision:(ch.bodyRevision ?? 0)+1, restDays: 0,
+        encounter: null, ...(cleared && ch.encounter?.underground && ch.encounter.room ? { roomSettled: { lid: ch.encounter.lid, room: ch.encounter.room } } : {}), doing: dead ? "dead" : ch.doing === "encounter" ? "road" : ch.doing ?? "road", ...(dead ? { diedIn: title } : {}), updatedAt: now() };
       tx.set(`oddCampaigns/${cid}/characters/${f.charId}`, clean(next));
-      out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, ...(advance ? { level } : {}) });
-      lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${maxHp}`}${advance ? `, advanced to level ${level}` : ""}${gained ? `, +${gained} xp` : ""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);
+      out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, lost, ...(advance || lost ? { level } : {}) });
+      lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${maxHp}`}${!dead && ["fled","withdrew","surrendered"].includes(f.status) ? ", "+f.status : ""}${advance ? `, advanced to level ${level}` : ""}${lost ? `, lost ${lost} level(s)` : ""}${f.weaponBroken ? ", weapon broken" : ""}${lastBattle.spent ? `, ${lastBattle.spent} spell(s) spent` : ""}${gained ? `, +${gained} xp` : ""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);
     }
-    tx.set(p.fight, clean({ ...header, settled: { at: now(), by: uid, awards: out } }));
+    tx.set(p.fight, clean({ ...header, settled: { at: now(), by: uid, awards: out, result, remaining } }));
     // the lobby chat hears how it ended
     const members = (camp?.members ?? []).filter((u) => !isReferee(camp, u));
     const at = now(), id = `${String(at).padStart(14, "0")}-fight-${Math.floor(Math.random() * 1e6)}`;
     // a fight with no roster characters in it changed nobody: only the referee's chat hears of it
-    const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `${title}: ${lines.join("; ") || "no roster characters in it"}.` });
+    const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `Day ${Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1))} · ${title} · ${result} · round ${state.round ?? 0}${room ? (cleared ? " · room cleared" : " · "+remaining+" defenders remain") : ""}. ${lines.join("; ") || "no roster characters in it"}.` });
     for (const r of ["referee", ...(lines.length ? members : [])]) tx.set(`oddCampaigns/${cid}/chat/${r}/entries/${id}`, entry);
     // a fight the game opened closes itself: no referee need be there to send everyone back to the scene
     if (header.auto && camp?.live?.fid === fid) tx.set(p.campaign, clean({ ...camp, live: null }));
@@ -278,6 +293,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       const state = fightStore.fromStored(stored);
       const who = whoIs(state, camp, uid);
       if (!who) return refuse("forbidden", "you are not in this fight");
+      if (header.settled) return refuse("settled","This fight has already been settled.");
       if (action.type === "undo") return who.referee ? undo(tx, p, uid, camp, header) : refuse("forbidden", "only the referee undoes");
       if (action.type === "settle") return who.referee || (header.auto && state.phase === "over") ? settle(tx, p, cid, uid, camp, header, state, fid) : refuse("forbidden", header.auto ? "the fight isn't over yet" : "only the referee settles a fight");
       const r = session.applyAs(state, who, action, fightStore.rngOf(state));

@@ -1,3 +1,4 @@
+import { restoreDefenders } from "./aftermath.mjs";
 // odd/functions/delve-service.mjs — pass 18 (Nov 2026): exploring the dungeon levels, the players' side.
 //
 // oddCampaigns/{cid}/delves/{lid}   the players' map of a level and what play has changed on it: seen (a row of 0/1
@@ -249,6 +250,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       if (!m) lay.monsters.forEach((at, i) => { if (at) { const f = roster.toFigure(men2[i], { id: id++, side: "B" }); figures.push({ ...f, charId: null, npc: true, magic: men2[i].magic, x: at.x, y: at.y, facing: at.facing, placed: true }); } });
       else lay.monsters.forEach((at, i) => { if (at) figures.push({ id: id++, side: "B", kind: "monster", monsterKey: m.key, name: `${m.name} ${i + 1}`, ac: m.ac, size: m.size ?? 1, stance: "attack", target: null, action: "melee", x: at.x, y: at.y, facing: at.facing, placed: true }); });
       if (!figures.some((f) => f.side === "B") || !figures.some((f) => f.side === "A" && f.placed)) { why = "there is no room to stand them on the map here"; return null; }
+      restoreDefenders(doc,e.room,figures);
       const stood = figures.filter((f) => f.side === "B").length, left = fighters.filter((_, i) => !lay.party[i]).map((c) => c.name), back = men.filter((_, i) => !lay.party[fighters.length + i]).length;
       crowd = `${stood < n ? ` Only ${stood} of the ${n} ${e.kind} have room to come at the party; the other ${n - stood} hang back, and the referee may bring them on.` : ""}${left.length ? ` ${left.join(", ")} had no room to stand and must be placed.` : ""}${back ? ` ${back} of the ${men.length} men-at-arms had no room to stand and wait to be placed.` : ""}`;
       const ownerByCharacter = new Map(fighters.map((c) => [c.id, c.owner]));

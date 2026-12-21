@@ -1,3 +1,4 @@
+import { nearby, bodyRows, transferPack } from "./aftermath.mjs";
 // odd/functions/world-service.mjs — pass 7 (Oct 2026): the map. oddWorld.
 //
 // Book III's wilderness, the home village, and the players' blank hex sheet.
@@ -63,7 +64,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.716.00";
+export const SERVER_BUILD = "v1.1000.04";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -158,6 +159,49 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const save = () => { if (seeded) { tx.set(p.map, clean(map)); } tx.set(p.known, clean(known)); };
       const all = ((await tx.list(p.characters)) ?? []).filter((c) => c && ID.test(c.id ?? ""));
       const byId = (id) => all.find((c) => c.id === id) ?? null;
+      if (["fallen","recoverPack","battleIdentify","unpackGear"].includes(op)) {
+        const ch = byId(data.id);
+        if (!ch || (!ref && !owns(ch,uid))) return refuse("forbidden","Choose a character you control.");
+        if (ch.status!=="ready" || ch.doing==="dead" || !(ch.hp>0) || ch.encounter || camp.live)
+          return refuse("bad-request","A living carrier outside an encounter is required.");
+        if (op==="battleIdentify" || op==="unpackGear") {
+          const item = (ch.valuables ?? []).find(v=>v.id===data.item && v.id);
+          if (!item) return refuse("stale","That item is no longer here.");
+          let next;
+          if (op==="battleIdentify") {
+            if (!ref || !item.origin || item.identified) return refuse("forbidden","Only a referee can reveal an unidentified find.");
+            const {fid,figure,index,remains} = item.origin;
+            const stored = await tx.get("oddCampaigns/"+cid+"/fights/"+fid+"/server/state");
+            const f = stored?.figures?.find(x=>x.id===figure);
+            const original = (remains ? f?.remains : f?.inv)?.items?.[index];
+            if (!original) return refuse("not-found","The archived fight item is unavailable.");
+            next={...ch,valuables:ch.valuables.map(v=>v===item ? {...v,name:original.name,identified:true,details:original} : v)};
+          } else {
+            if (item.kind!=="gear" || !item.key || roster.gearProblem(ch.cls,item.key)) return refuse("bad-request","This class cannot equip that item.");
+            const e = roster.SHOP.find(x=>x.key===item.key);
+            if (e.type==="armor" && ch.items.some(i=>roster.SHOP.some(x=>x.key===i.key && x.type==="armor" && x.system.slot===e.system.slot)))
+              return refuse("bad-request","Store or sell the armour occupying this slot first.");
+            next={...ch,items:[...ch.items,{key:item.key,qty:item.qty ?? 1}],valuables:ch.valuables.filter(v=>v!==item)};
+          }
+          tx.set(p.character(ch.id),clean({...next,updatedAt:now()}));
+          return {ok:true,character:next};
+        }
+        const eligible = body => body.doing==="dead" && body.hp<=0 && nearby(ch,body) &&
+          (ref || owns(body,uid) || body.lastBattle?.companions?.includes(ch.id));
+        if (op==="fallen") return {ok:true,bodies:all.filter(eligible).map(c=>({
+          id:c.id,name:c.name,revision:c.bodyRevision ?? 0,rows:bodyRows(rules,c)
+        })).filter(b=>b.rows.length)};
+        const body=byId(data.body);
+        if (!body || !eligible(body)) return refuse("forbidden","You must be at a fallen companion’s location.");
+        if (data.revision!==(body.bodyRevision ?? 0)) return refuse("stale","The pack changed. Inspect it again.");
+        const result=transferPack(rules,body,ch,data.picks);
+        if (result.error) return refuse("bad-request",result.error);
+        tx.set(p.character(ch.id),clean({...result.to,updatedAt:now()}));
+        tx.set(p.character(body.id),clean({...result.from,updatedAt:now()}));
+        const text = ch.name+" recovered "+result.description+" from "+body.name+".";
+        log(tx,p,camp,text,[ch.owner,body.owner].filter(Boolean),{kind:"fight"});
+        return {ok:true,text,character:result.to};
+      }
       const hk = (ch) => { const h = hexOf(ch); return W.key(h.q, h.r); };
       const above = () => all.filter((c) => !c.under); // a party underground is off the kingdom map until it climbs out (pass 18)
       const overloaded = members => members.find(c => roster.sheetFor(c).move === 0);

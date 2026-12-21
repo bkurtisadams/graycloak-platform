@@ -63,7 +63,7 @@ const down = async (g, ...ids) => { if (ids.length > 1) await g.call("kurt", { o
 
 import {ammoItem,firePreview,fireVolley} from "../../../packages/odd-chainmail-rules/src/missiles.mjs";
 
-async function outcome(winner, mage=false, reserves=0) {
+async function outcome(winner, mage=false, reserves=0, adjust=null) {
   const g = await game(); const brom = await g.make("bob", "Brom"), ann = await g.make("ann", "Ansel"); await down(g, brom, ann);
   const ch0 = g.ch(brom);
   const kit = mage ? {cls:"magic-user",items:[{key:"dagger",qty:1}],ready:{weapon:"dagger"},remembered:["sleep"]}
@@ -95,6 +95,7 @@ async function outcome(winner, mage=false, reserves=0) {
     if(mage){ f.remembered=[]; f.slotsLeft=[0]; }
     else f.inv.items.find(i=>i.kind==="ammo").qty=18;
   }
+  if (adjust) adjust({g,raw,brom,ann});
   g.store.docs.set(p.state,raw);
   if (reserves) {
     const doc = g.store.docs.get(delvePath("c1","fosscraig-1"));
@@ -102,7 +103,7 @@ async function outcome(winner, mage=false, reserves=0) {
   }
   const out=await act("bob",{type:"settle"});
   assert.equal(out.ok,true,out.error);
-  return {g,ch:g.ch(brom)};
+  return {g,ch:g.ch(brom),ann,brom,act,p,fid:s.fid};
 }
 test("living goblins keep R2 when they defeat the party",async()=>{
   const {g}=await outcome("B");
@@ -268,4 +269,179 @@ test("sheet, gear, market and inn reflect saved counts and the next day of heali
   assert.match(sheetHtml(rs,c,{canEdit:true,people:{},tab:"gear"}),/7 left/);
   assert.match(tradePanelHtml(env,c,[c],"Langstead"),/7 left.*sells for 1 gp/);
   assert.match(innPanelHtml(env,c,[c],rules.westmark.PLACES.Langstead,"Langstead"),/heals 1/);
+});
+
+import {battlePack,restoreDefenders,defendRoom,drainedRecord} from "../aftermath.mjs";
+
+test("a wounded defender keeps its hit points through a wipe and the reserve survives",async()=>{
+  const {g,act,p}=await outcome("B",false,2,({raw})=>{
+    const enemies=raw.figures.filter(f=>f.side==="B");
+    enemies[0].maxHp=5; enemies[0].hp=1;
+  });
+  const doc=g.store.docs.get(delvePath("c1","fosscraig-1"));
+  assert.equal(doc.wounds.R2[0].hp,1);
+  assert.equal(doc.numbers.R2,doc.wounds.R2.length+2);
+  const enemy={id:1,side:"B",monsterKey:"goblin",kind:"monster",placed:true};
+  restoreDefenders(doc,"R2",[enemy]);
+  assert.equal(enemy.hpSet,true);
+  assert.equal(enemy.maxHp,5);
+  assert.equal(enemy.hp,1);
+  assert.equal(defendRoom(doc,"R2",[{...enemy,hp:0}],f=>f.hp<=0).length,doc.wounds.R2.length-1);
+  assert.equal(g.store.docs.get(p.fight).settled.result,"Party lost");
+  assert.equal((await act("kurt",{type:"undo"})).code,"settled");
+});
+
+test("settlement is final, credits survivors once and records a persistent journal",async()=>{
+  const {g,act,ch,ann}=await outcome("A",false,0,({raw,ann})=>{
+    raw.figures.find(f=>f.charId===ann).hp=0;
+  });
+  assert.equal(g.ch(ann).lastBattle.xp,0);
+  assert.equal(ch.lastBattle.result,"Victory");
+  const before=structuredClone(g.store.docs);
+  assert.equal((await act("bob",{type:"settle"})).code,"settled");
+  assert.deepEqual(g.store.docs,before);
+  const journal=[...g.store.docs.entries()].filter(([k,v])=>k.includes("/chat/bob/") && v.kind==="fight" && v.text.includes("Victory"));
+  assert.equal(journal.length,1);
+  assert.match(journal[0][1].text,/room cleared.*Ansel: slain/);
+});
+
+test("drain precedes awards, caps HP and removes excess spells from the rest list",async()=>{
+  const {ch}=await outcome("A",false,0,({g,raw,brom})=>{
+    const f=raw.figures.find(f=>f.charId===brom);
+    Object.assign(g.ch(brom),{level:4,xp:10400,hp:15,maxHp:16});
+    Object.assign(f,{baseLevel:4,level:3,hp:14,maxHp:9});
+  });
+  assert.equal(ch.level,3);
+  assert.equal(ch.xp,4000+ch.lastBattle.xp);
+  assert.equal(ch.hp,9);
+  assert.equal(ch.maxHp,9);
+  assert.equal(ch.lastBattle.lost,1);
+  const reduced=drainedRecord(rules,{...ch,cls:"magic-user",spellsSpent:["sleep","light"],remembered:["light"]},{baseLevel:3,level:1,maxHp:3});
+  assert.deepEqual(reduced.spellsSpent,["sleep"]);
+});
+
+test("weapon swaps, breakage, loose ammunition and searched remains persist without duplicates",async()=>{
+  const {ch}=await outcome("A",false,0,({raw,brom})=>{
+    const f=raw.figures.find(f=>f.charId===brom);
+    f.weaponId="mace"; f.inv.items.push({kind:"weapon",weaponId:"sword",name:"Sword",weight:50},ammoItem("bolt",4));
+  });
+  assert.equal(ch.ready.weapon,"mace");
+  assert.equal(ch.items.filter(i=>i.key==="sword").length,1);
+  assert.equal(ch.items.find(i=>i.key==="quarrels30").units,4);
+  const f=rules.roster.toFigure(ch,{id:1}); f.weaponBroken=true;
+  const broken=battlePack(rules,ch,f,"battle");
+  assert.equal(broken.ready.weapon,null);
+  assert.ok(!broken.items.some(i=>i.key==="mace"));
+  f.hp=0;
+  const remains=rules.looting.remainsOf(f);
+  remains.items=remains.items.filter(i=>i.weaponId!=="sword");
+  remains.coins.gp=3;
+  const body=battlePack(rules,ch,f,"battle");
+  assert.equal(body.coins.gp,3);
+  assert.ok(!body.items.some(i=>i.key==="sword"));
+  assert.ok(body.items.some(i=>i.key==="shortbow"));
+});
+
+test("battle magic stays hidden until referee identification",async()=>{
+  const {g,brom,ch}=await outcome("A",false,0,({raw,brom})=>{
+    raw.figures.find(f=>f.charId===brom).inv.items.push({kind:"potion",identified:false,name:"Potion of Healing",unidName:"a potion",weight:30});
+  });
+  assert.ok(!JSON.stringify(ch).includes("Healing"));
+  const request={op:"battleIdentify",id:brom,item:ch.valuables[0].id};
+  assert.equal((await g.call("bob",request)).ok,false);
+  const result=await g.call("kurt",request);
+  assert.ok(result.ok,result.error);
+  assert.equal(g.ch(brom).valuables[0].name,"Potion of Healing");
+});
+
+test("recover only nearby, reject excess load and stale transfers, and keep uncredited haul separate",async()=>{
+  const {g,brom,ann}=await outcome("A",false,0,({raw,ann,g})=>{
+    raw.figures.find(f=>f.charId===ann).hp=0;
+    g.ch(ann).haul=[{room:"R1",coins:{gp:10,sp:0},items:[],opposition:1}];
+    g.ch(ann).strongbox={Langstead:{gp:400,items:[]}};
+  });
+  const xp=g.ch(brom).xp;
+  const list={op:"fallen",id:brom};
+  assert.equal((await g.call("ann",list)).code,"forbidden");
+  const b=(await g.call("bob",list)).bodies[0];
+  assert.equal(b.id,ann);
+  assert.ok(!JSON.stringify(b).includes("Langstead"));
+  const req={op:"recoverPack",id:brom,body:ann,revision:b.revision,picks:{"haul-0":1,gp:1}};
+  g.ch(brom).under.x++;
+  assert.equal((await g.call("bob",req)).ok,false);
+  g.ch(brom).under.x--;
+  const old=g.ch(brom).coins.gp;
+  g.ch(brom).coins.gp=2999;
+  assert.match((await g.call("bob",req)).error,/heavy/);
+  g.ch(brom).coins.gp=old;
+  const r=await g.call("bob",req); assert.ok(r.ok,r.error);
+  assert.equal(g.ch(brom).xp,xp);
+  assert.equal(g.ch(brom).coins.gp,old+1);
+  assert.equal(g.ch(brom).haul.length,1);
+  assert.equal(g.ch(ann).haul.length,0);
+  assert.equal(g.ch(ann).strongbox.Langstead.gp,400);
+  assert.equal((await g.call("bob",req)).code,"stale");
+});
+
+test("only the named heir's finished draft receives the strongbox once",async()=>{
+  const g=await game();
+  const id=await g.make("bob","Bren",{hp:0,doing:"dead",heir:{name:"Arlen"},strongbox:{Langstead:{gp:110,items:[{key:"sword",qty:1}]}}});
+  const ask={op:"roll",heirOf:id};
+  assert.equal((await g.rcall("ann",ask)).ok,false);
+  const {character:d}=await g.rcall("bob",ask);
+  assert.equal(d.name,"Arlen");
+  assert.equal(g.ch(id).strongbox.Langstead.gp,110);
+  await g.rcall("bob",{op:"buy",id:d.id,key:"sword"});
+  const result=await g.rcall("bob",{op:"finish",id:d.id});
+  assert.ok(result.ok,result.error);
+  assert.equal(result.character.strongbox.Langstead.gp,99);
+  assert.equal(result.character.strongbox.Langstead.items[0].key,"sword");
+  assert.equal(result.character.level,1);
+  assert.equal(g.ch(id).inheritedBy,d.id);
+  assert.deepEqual(g.ch(id).strongbox,{});
+  assert.equal((await g.rcall("bob",ask)).ok,false);
+});
+
+test("a fresh party fights the same wounded defender after the original party is wiped out",async()=>{
+  const {g,fid}=await outcome("B",false,0,({raw})=>{
+    const f=raw.figures.find(f=>f.side==="B");
+    f.hp=1; f.maxHp=5;
+  });
+  const id=await g.make("bob","Jon"); await down(g,id);
+  for (const x of [4,7]) {
+    const r=await g.call("bob",{op:"delveMove",id,to:{x,y:1}});
+    assert.ok(r.ok,r.error);
+  }
+  g.setDice(2); const door=await g.call("bob",{op:"delveDoor",id,at:{x:8,y:1},act:"force"});
+  assert.ok(door.ok,door.error); g.setDice(4,4,4);
+  const enter=await g.call("bob",{op:"delveMove",id,to:{x:10,y:2}});
+  assert.ok(enter.ok,enter.error);
+  g.setDice(13);
+  const r=await g.call("bob",{op:"delveStand",id});
+  assert.ok(r.ok,r.error);
+  assert.notEqual(r.fid,fid);
+  const enemy=g.store.docs.get(fightPaths("c1",r.fid).state).figures.find(f=>f.side==="B");
+  assert.equal(enemy.hp,1);
+  assert.equal(enemy.maxHp,5);
+});
+
+test("withdrawal retains room defenders, the surviving party and its exploration position",async()=>{
+  const {g,ch}=await outcome("B",false,0,({raw})=>{
+    for (const f of raw.figures.filter(f=>f.side==="A")) Object.assign(f,{hp:1,status:"withdrew"});
+  });
+  assert.equal(ch.lastBattle.result,"Retreat");
+  assert.equal(ch.encounter,null);
+  assert.ok(ch.hp>0 && ch.under.lid==="fosscraig-1");
+  const view=await g.call("bob",{op:"delve"});
+  assert.deepEqual(view.delve.parties[0].at,{x:ch.under.x,y:ch.under.y});
+  assert.equal(g.store.docs.get(delvePath("c1","fosscraig-1")).cleared.R2,false);
+});
+
+test("each ordinary shop item survives an unchanged pack round trip",()=>{
+  for (const e of rules.roster.SHOP) {
+    const c={...rules.roster.rollCharacter(()=>4),items:[{key:e.key,qty:1}],hp:5,maxHp:5};
+    const f=rules.roster.toFigure(c);
+    const p=battlePack(rules,c,f,"test");
+    assert.deepEqual(p.items,c.items,e.key);
+  }
 });

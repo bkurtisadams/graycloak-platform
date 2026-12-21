@@ -239,7 +239,7 @@ tr.editor .adders { flex-wrap: wrap; gap: 6px; }
 #log[data-f="fight"] .chat:not(.k-meeting):not(.k-fight) { display: none; }
 #log[data-f="chat"] > :not(.chat), #log[data-f="chat"] .chat:not(.k-say) { display: none; }
 #log:not([data-f="journal"]) .chat.k-travel { display: none; }
-#log[data-f="journal"] > :not(.k-travel) { display: none; }
+#log[data-f="journal"] > :not(.k-travel):not(.k-fight) { display: none; }
 .chat.k-ruling { color: var(--pencil); font-style: italic; }
 .arrive { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 7; pointer-events: none; text-align: center; font-family: var(--serif); color: #fbfdfe; text-shadow: 0 2px 6px rgba(0,0,0,.75), 0 0 2px rgba(0,0,0,.9); opacity: 0; transition: opacity .5s; }
 .arrive.on { opacity: 1; }
@@ -579,6 +579,12 @@ body.table.lobby #strip, body.table.lobby #subline, body.table.lobby #openSetup,
   body.online-fight .stage .map-col > * { flex: none; }
   body.online-fight .stage .map-col > .map-wrap { flex: 1 1 auto; height: auto; min-height: 240px; }
 }
+#afterBattle:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:7px; padding:6px 14px; border-bottom:1px solid var(--grid); background:var(--card); font-size:14px; }
+#afterBattle button { font-size:13px; padding:5px 9px; }
+#dlgWin:has([data-pack]), #dlgWin:has(.rs-hint) { z-index:45; }
+#dlgBody form[data-pack] label { display:flex; align-items:center; gap:6px; padding:5px; border-bottom:1px solid var(--grid); }
+#dlgBody form[data-pack] label span { flex:1; }
+#dlgBody form[data-pack] input[type=number] { width:70px; }
 #refReplacement:not([hidden]) { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* the card's grip: a tab on its top edge (desktop) */
 .ab-grip { position: absolute; top: -21px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--ink); border-bottom: none; border-radius: 8px 8px 0 0; padding: 0 8px; height: 22px; cursor: grab; user-select: none; touch-action: none; }
@@ -946,6 +952,7 @@ body.infight #stepText, body.infight #chips { display: none; }
 </section>
 <div class="refbanner" id="refBanner" hidden role="status"></div>
 <div class="yourmove" id="yourMove" hidden role="status"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg><b>Your move.</b> <span id="yourMoveText"></span></div>
+<div id="afterBattle" hidden></div>
 <section class="stage" id="stage">
  <div class="map-col">
   <div class="map-wrap" id="wrap"><svg class="map" id="map" role="img" aria-label="Dungeon map with figures"></svg>
@@ -1736,7 +1743,7 @@ function applyGame() {
   $("#subline").textContent = PLAYER ? `Original D&D \u00b7 you are ${me?.name ?? "a player"}` : `Original D&D \u00b7 ${g.refereeUid === api.user.uid ? "you are the Creator" : "you are a referee"}`;
   const live = g.live?.fid ?? null, open = api.fight?.fid ?? null;
   if (live) table.setup = false; // a fight is live: Setup is done
-  if (live && live !== open) { stopLobbyChat(); table.setup = false; openOnline(table.cid, live); }
+  if (live && live !== open) { rememberScene(live); stopLobbyChat(); table.setup = false; openOnline(table.cid, live); }
   else if (!live && open) leaveFight();
   $("#toLobby").hidden = PLAYER || !live;
   // the Setup's Players list offers the game's members: refresh it when they change
@@ -1746,8 +1753,108 @@ function applyGame() {
   if (!live && !table.lobbyChat) startLobbyChat();
 }
 /** Back to the table between fights: close the fight here, without a reload. */
+// Keep exploration camera state separate from the tactical grid, even on reload.
+function rememberScene(fid) {
+  const v = lobby.view;
+  if (!v || (!v.id && !v.delve)) return;
+  const key = "odd.return."+table.cid+"."+meUid()+"."+fid;
+  try {
+    if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, JSON.stringify({
+      id:v.id, lid:v.delve, vb:v.delve ? delve.vb : world.vb
+    }));
+  } catch {}
+}
+function returnScene(fid,figs) {
+  const key = "odd.return."+table.cid+"."+meUid()+"."+fid;
+  let saved;
+  try { saved=JSON.parse(sessionStorage.getItem(key)); sessionStorage.removeItem(key); } catch {}
+  const controlled=figs.filter(f=>f.charId && (PLAYER || charOf(f.charId)?.owner===meUid()));
+  const chosen=controlled.find(f=>f.charId===(saved?.id ?? lobby.view?.id) && alive(f)) ?? controlled.find(alive);
+  if (controlled.length) lobby.afterFid=fid;
+  if (!chosen) return null;
+  const ch=charOf(chosen.charId), lid=ch?.under?.lid ?? online.header?.delve?.lid;
+  lobby.lastChar=chosen.charId;
+  if (lid) {
+    if (delve.lid!==lid) Object.assign(delve,{lid,view:null,vb:null,userVb:false,msg:"",error:""});
+    if (saved?.lid===lid && saved.vb) Object.assign(delve,{vb:saved.vb,userVb:true});
+    return {id:chosen.charId,delve:lid};
+  }
+  if (saved?.vb && !saved.lid) world.vb=saved.vb;
+  return {id:chosen.charId,at:null,dest:null,who:null};
+}
+
+function showAftermath(show) {
+  const box=$("#afterBattle");
+  box.hidden=true;
+  if (!show || !table.charsLoaded || lobby.editing || lobby.welcome) return;
+  const uid=meUid(), mine=myChars(uid);
+  const dead=mine.filter(c=>c.doing==="dead").sort((a,b)=>b.updatedAt-a.updatedAt);
+  const living=mine.filter(c=>c.status==="ready" && c.hp>0 && c.doing!=="dead");
+  const draft=mine.find(c=>c.status==="draft");
+  const recent=mine.filter(c=>lobby.afterFid && c.lastBattle?.fid===lobby.afterFid);
+  const loss=recent.some(c=>c.doing==="dead");
+  if (!recent.length && (!dead.length || living.length || (!PLAYER && !dead.some(c=>c.owner===uid && c.heir?.name && !c.inheritedBy)))) return;
+  const offers=dead.filter(c=>c.owner===uid && c.heir?.name && !c.inheritedBy);
+  const summary=recent.map(c=>esc(c.name)+" · "+(c.doing==="dead" ? "slain" :
+    c.lastBattle.hp+"/"+c.lastBattle.maxHp+" HP · +"+c.lastBattle.xp+" XP")).join(" / ");
+  const choices=loss || !living.length;
+  box.innerHTML=`<strong>${esc(recent[0]?.lastBattle.result ?? "Choose a successor")}</strong>
+    <span>${summary}</span>
+    ${living.filter(c=>choices).map(c=>`<button data-resume="${esc(c.id)}">Continue as ${esc(c.name)}</button>`).join("")}
+    ${recent.filter(c=>living.includes(c) && (loss || c.lastBattle.casualties)).map(c=>`<button data-body="${esc(c.id)}">Check packs · ${esc(c.name)}</button>`).join("")}
+    ${choices ? (draft ? '<button data-new="">Finish replacement</button>' :
+      offers.map(c=>`<button data-new="${esc(c.id)}">Roll heir · ${esc(c.heir.name)}</button>`).join("")+'<button data-new="">Roll new character</button>') : ""}
+    ${living.length || !PLAYER ? '<button data-dismiss aria-label="Dismiss summary">×</button>' : ""}
+    <span role="status">${esc(lobby.error || "")}</span>`;
+  box.hidden=false;
+  box.onclick=async e=>{
+    const b=e.target.closest("button"); if (!b || lobby.rolling) return;
+    const d=b.dataset;
+    if (d.body) return inspectPacks(charOf(d.body));
+    if (d.resume) { lobby.afterFid=null; openWorld(d.resume); return; }
+    if ("dismiss" in d) { lobby.afterFid=null; box.hidden=true; return; }
+    if ("new" in d) {
+      if (draft) {
+        if (!PLAYER) return openCharSheet(draft.id);
+        lobby.editing=draft.id; renderLobbyStage(); return;
+      }
+      lobby.rolling=true;
+      try {
+        if (PLAYER) await rollAnother(d.new);
+        else await createActor(null,d.new);
+      } finally { lobby.rolling=false; renderLobbyStage(); }
+    }
+  };
+}
+async function inspectPacks(ch) {
+  if (!ch) return;
+  const r=await online.api.world("fallen",table.cid,{id:ch.id});
+  const rows=(r.bodies ?? []).map((b,i)=>`<form data-pack="${i}">
+    <h4>${esc(b.name)}</h4>
+    ${b.rows.map(row=>`<label><span>${esc(row.label)} · ${row.weight} gp-wt</span>
+      ${row.qty===1 ? `<input type="checkbox" name="${esc(row.key)}" value="1">` :
+      `<input type="number" name="${esc(row.key)}" min="0" max="${row.qty}" value="0"> / ${row.qty}`}</label>`).join("")}
+    <button type="submit">Recover selected</button></form>`).join("");
+  dlg.kind="packs";
+  openDialog("Fallen companions · "+ch.name,`<div class="note">At your current dungeon square or surface hex. Haul earns XP only on exit.</div>
+    <div role="status" class="rs-hint">${esc(r.error || (rows ? "Choose what "+ch.name+" will carry." : "No recoverable packs here."))}</div>${rows}`);
+  const el=$("#dlgBody");
+  for (const form of el.querySelectorAll("[data-pack]")) form.onsubmit=async e=>{
+    e.preventDefault();
+    const picks=Object.fromEntries([...new FormData(form)].filter(([,v])=>Number(v)>0).map(([k,v])=>[k,Number(v)]));
+    const body=r.bodies[form.dataset.pack], submit=form.querySelector("button");
+    submit.disabled=true;
+    const res=await online.api.world("recoverPack",table.cid,{id:ch.id,body:body.id,revision:body.revision,picks});
+    if (!form.isConnected) return;
+    el.querySelector('[role="status"]').textContent=res.error || res.text;
+    if (res.ok) {
+      form.remove(); Object.assign(ch,res.character); redrawChars();
+      if (ch.under) loadDelve(true); else refreshParties();
+    } else submit.disabled=false;
+  };
+}
 function leaveFight() {
-  const returnTo = refereeDelveReturn(PLAYER, online.header, state, lobby.view, myFigs());
+  const returnTo = returnScene(online.api.fight.fid,myFigs()) ?? refereeDelveReturn(PLAYER, online.header, state, lobby.view, myFigs());
   online.api.closeFight();
   if (trackerFloating()) setTrackerFloating(false, false);
   if (returnTo) {
@@ -1803,12 +1910,14 @@ function renderLobbyStage() {
   const el = $("#lobbyStage"); if (!el) return;
   const g = table.game, show = TABLE && !!g && !online.api?.fight && !table.setup;
   el.hidden = !show; document.body.classList.toggle("lobby", show);
-  renderRefereeReplacement(show);
+  showAftermath(show);
+  renderRefereeReplacement(show && $("#afterBattle").hidden);
   if (sbTab === "scenes") renderScenes();
   renderKeyDialog();
   if (!show) { if (TABLE && online.api?.fight) setCrumb(["The Westmark", (table.fights ?? []).find((f) => f.fid === online.api.fight.fid)?.title || "the fight"]); return; }
   const uid = meUid();
   if (PLAYER && renderPlayerOnboarding(el, g, uid)) { setCrumb(["The Westmark"]); return; } // the welcome card, the first roll, a draft being finished: cards before the scene
+  if (PLAYER && lobby.view?.id && charOf(lobby.view.id)?.doing==="dead") lobby.view=null;
   if (!lobby.view) lobby.view = defaultScene(uid);
   if (lobby.view?.delve) { renderDelveStage(el, g, uid); return; }
   if (lobby.view?.dungeon && !PLAYER) { renderDungeonStage(el, g, uid); return; }
@@ -2099,9 +2208,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1000.03";
+const BUILD = "v1.1000.04";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.716.00";
+const SERVER_NEEDED = "v1.1000.04";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -2680,9 +2789,9 @@ function bindHexMap(el, c, uid) {
   }
 }
 const ordinal = (n) => (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th");
-async function rollAnother() {
+async function rollAnother(heirOf="") {
   lobby.busy = true; lobby.error = ""; renderLobbyStage();
-  const r = await online.api.character("roll", table.cid, {});
+  const r = await online.api.character("roll", table.cid, heirOf ? {heirOf} : {});
   lobby.busy = false; lobby.rolling = false;
   if (r.ok) { const i = table.chars.findIndex((c) => c.id === r.character.id); if (i >= 0) table.chars[i] = r.character; else table.chars.push(r.character); lobby.editing = r.character.id; }
   else if (r.code === "draft") lobby.editing = myChars(meUid()).find((c) => c.status === "draft")?.id ?? null; // finish the open one first
@@ -4342,6 +4451,7 @@ function needsReplacement() {
 function backLabel() { return online.header?.wild ? "Back to the map" : "Back to the dungeon"; }
 function afterFightLabel() {
   if (!needsReplacement()) return backLabel();
+  if (myChars(meUid()).some(c=>c.heir?.name && !c.inheritedBy)) return "Choose successor";
   return myChars(meUid()).some((c) => c.status === "draft") ? "Finish replacement" : "Roll a replacement";
 }
 async function backToScene() {
@@ -4349,11 +4459,11 @@ async function backToScene() {
   const r = await online.api.send({ type: "settle" }, fightStore.RULES_VERSION);
   if (!r.ok && r.code !== "settled") { btn.disabled = false; $("#dragInfo").innerHTML = `<span class="bad">${esc(r.error ?? "The fight couldn't be settled.")}</span>`; return; }
   if (r.settled?.length) delve.msg = `After the fight: ${r.settled.map((x) => `${x.name} ${x.dead ? "slain" : `hp ${x.hp}/${x.maxHp}`}${x.xp ? `, +${x.xp} xp` : ""}`).join("; ")}.`;
-  if (r.code === "settled" && !PLAYER) await online.api.game("live", table.cid, { fid: null });
+  // Automatic fights clear only their own live pointer in the settlement transaction.
   return true;
 }
 async function finishAutomaticFight() {
-  const replace = needsReplacement();
+  const replace = needsReplacement() && !myChars(meUid()).some(c=>c.heir?.name && !c.inheritedBy);
   if (!await backToScene() || !replace) return;
   const draft = myChars(meUid()).find((c) => c.status === "draft");
   lobby.view = null;
@@ -5219,7 +5329,7 @@ async function charOp(id, op, data = {}, st = charSheet) {
   else if (r.deleted) { table.chars = table.chars.filter((c) => c.id !== r.deleted); if (charSheet.id === r.deleted) { charSheet.id = null; $("#sheetWin").hidden = true; } if (lobby.editing === r.deleted) lobby.editing = null; }
   if (r.ok && (r.deleted || (op === "notes" && noteDrafts.get(id) === data.notes))) noteDrafts.delete(id);
   if (r.ok && (op === "finish" || r.deleted)) draftNames.delete(id);
-  if (r.ok && op === "finish") { if (st === charSheet) charSheet.tab = "sheet"; if (lobby.editing === id) lobby.editing = null; }
+  if (r.ok && op === "finish") { lobby.afterFid=null; if (st === charSheet) charSheet.tab = "sheet"; if (lobby.editing === id) lobby.editing = null; }
   redrawChars();
   return r;
 }
@@ -5255,6 +5365,13 @@ $("#lobbyStage").addEventListener("change", (e) => { const ch = stageDraft(); if
 $("#rsBody").addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b || b.disabled) return;
   const d = b.dataset, ch = charOf(charSheet.id); if (!ch) return;
+  if ("rsPacks" in d) return inspectPacks(ch);
+  if (d.rsUnpack || d.rsBattleIdentify) {
+    b.disabled=true;
+    const r=await online.api.world(d.rsUnpack ? "unpackGear" : "battleIdentify",table.cid,{id:ch.id,item:d.rsUnpack || d.rsBattleIdentify});
+    if (r.ok) Object.assign(ch,r.character);
+    charSheet.error=r.error || ""; redrawChars(); return;
+  }
   if (d.rsIdentify) {
     b.disabled=true;
     const r=await online.api.world("delveIdentify",table.cid,{id:ch.id,lid:d.lid,item:d.rsIdentify});
@@ -5282,8 +5399,8 @@ $("#rsBody").addEventListener("change", (e) => {
   else if (t.dataset.rsSpell) { const k = t.dataset.rsSpell, pick = new Set(charSheet.spellPick ?? []); if (t.checked) pick.add(k); else pick.delete(k); charSheet.spellPick = [...pick]; }
 });
 /* ---------- the Actors directory (Foundry's): create, search, folders, right-click menus, drag into folders ---------- */
-async function createActor(folder) {
-  const r = await online.api.character("roll", table.cid, folder ? { folder } : {});
+async function createActor(folder, heirOf="") {
+  const r = await online.api.character("roll", table.cid, heirOf ? {heirOf} : folder ? { folder } : {});
   if (!r.ok) { alert(r.error ?? "The server didn't roll."); return; }
   table.chars.push(r.character); renderRoster(); openCharSheet(r.character.id);
 }

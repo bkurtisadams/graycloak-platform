@@ -265,19 +265,21 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
     const name = (k) => rs.SHOP.find((x) => x.key === k)?.name ?? k;
     const cargo = (ch.haul ?? []).map(b=>`<tr><td>${esc(b.room)} · ${[b.coins.gp && b.coins.gp+" gp",b.coins.sp && b.coins.sp+" sp",...b.items.map(i=>esc(i.name))].filter(Boolean).join(", ")}</td><td class="num">${b.coins.gp+b.coins.sp+b.items.reduce((a,i)=>a+i.weight,0)}</td></tr>`).join("");
     const recovered = (ch.valuables ?? []).map(it=>`<tr><td>${esc(it.name)}${it.kind==="magic" && !it.identified ?
-      (ref ? ` <small>${esc(it.id)}</small> <button type="button" data-rs-identify="${esc(it.id)}" data-lid="${esc(it.lid)}">Reveal</button>` : " · unidentified") : ""}</td><td class="num">${it.weight}</td></tr>`).join("");
+      (ref ? ` <small>${esc(it.id)}</small> <button type="button" ${it.origin ? "data-rs-battle-identify" : "data-rs-identify"}="${esc(it.id)}" data-lid="${esc(it.lid)}">Reveal</button>` : " · unidentified") : it.kind==="gear" && it.key && it.id && canEdit && !locked && !rs.gearProblem(ch.cls,it.key) ? ` <button type="button" data-rs-unpack="${esc(it.id)}">Unpack</button>` : ""}</td><td class="num">${it.weight}</td></tr>`).join("");
     const coins = f.inv.coins;
     return `${tabs}${err}<div class="rs-pad">
       ${canEdit && !locked && (melee.length || bows.length) ? `<div class="rs-kv"><span>In hand</span><span><select data-rs-ready="weapon">${opts([["", "Unarmed"], ...melee.map((i) => [i.key, name(i.key)])], ch.ready?.weapon ?? "")}</select></span>
         ${bows.length ? `<span>Bow</span><span><select data-rs-ready="missile">${opts([["", "none"], ...bows.map((i) => [i.key, name(i.key)])], ch.ready?.missile ?? "")}</select></span>` : ""}</div>` : ""}
       ${locked ? '<div class="note">Equipment changes during combat use the fight controls.</div>' : ""}
+      ${canEdit && !locked && ch.hp>0 && !ch.encounter ? '<button type="button" data-rs-packs>Check fallen companions</button>' : ""}
       ${gearTable(f,enc)}
       <div class="rs-kv"><span>Coins</span><span>${n(coins.gp)} gp · ${n(coins.sp)} sp · ${n(coins.cp)} cp</span></div>
       ${cargo || recovered ? heading("Cargo detail · included above") : ""}
       ${cargo ? `<b>Dungeon haul · XP on exit</b><table class="rs-table"><tbody>${cargo}</tbody></table>` : ""}
       ${recovered ? `<b>Recovered valuables</b><table class="rs-table"><tbody>${recovered}</tbody></table>` : ""}
       ${heading("Estate · stored separately")}
-      <div class="rs-kv"><span>Heir</span><span>${ch.heir ? `${esc(ch.heir.name)}, ${esc(ch.heir.relation)} <span class="note">inherits his estate less 10%, and starts at first level</span>` : `None named. <span class="note">An heir is named at an inn.</span>`}</span>
+      ${ch.inheritance ? `<div class="note">Inherited from ${esc(ch.inheritance)}</div>` : ""}
+      <div class="rs-kv"><span>Heir</span><span>${ch.inheritedBy ? "Estate transferred" : ch.heir ? `${esc(ch.heir.name)}, ${esc(ch.heir.relation)} <span class="note">starts at level one with stored items and 90% of strongbox gold</span>` : `None named. <span class="note">An heir is named at an inn.</span>`}</span>
       <span>Estate</span><span>${Object.entries(ch.strongbox ?? {}).map(([place, box]) => `${esc(place)}: ${[box.gp ? `${n(box.gp)} gp` : "", ...(box.items ?? []).map((it) => `${esc(rs.SHOP.find((x) => x.key === it.key)?.name ?? it.key)}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}`)].filter(Boolean).join(", ")}`).join("<br>") || `Nothing left in a strongbox. <span class="note">What he carries stays with his body if he dies.</span>`}</span></div>
       <div class="rs-foot">Weights are in coins. Ammunition is included in the bow’s weight. Strongboxes add no load.</div></div>`;
   }
@@ -309,6 +311,8 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
     ${heading("Advancement")}
     <div class="rs-kv">
       <span>Level ${lvl}</span><span>${capped ? "Racial level limit reached" : `<b>${n(Math.max(0,sh.nextXp-xp))} XP</b> to ${esc(sh.nextTitle)} at ${n(sh.nextXp)}`}${sh.xpBonus ? " · " + signed(sh.xpBonus) + "% prime" : ""}</span>
+    ${ch.doing==="dead" && (ch.under || ch.hex) ? `<span>Fallen at</span><span>${ch.under ? esc(context.place ?? ch.under.lid)+" · square "+n(ch.under.x)+", "+n(ch.under.y) : "Hex "+n(ch.hex.q)+", "+n(ch.hex.r)} · check packs from a living companion’s Gear tab.</span>` : ""}
+    ${ch.lastBattle ? `<span>Last battle</span><span>${esc(ch.lastBattle.title)} · ${esc(ch.lastBattle.result)} · +${n(ch.lastBattle.xp)} XP${ch.lastBattle.lost ? " · levels lost "+n(ch.lastBattle.lost) : ""}${ch.lastBattle.broken ? " · weapon broken" : ""}</span>` : ""}
     ${ch.lastRecovery ? `<span>Last haul</span><span>Day ${ch.lastRecovery.day} · party recovered ${n(ch.lastRecovery.value)} gp in value · +${n(ch.lastRecovery.gained)} XP${ch.lastRecovery.limited ? " (expedition cap)" : ""}${ch.lastRecovery.up ? ` · advanced to level ${ch.lastRecovery.level} (+${ch.lastRecovery.increase} HP)` : ""}</span>` : ""}
       ${ch.haul?.length ? `<span>Unrecovered</span><span>${n(ch.haul.reduce((a,b)=>a+inventoryWeight(b),0))} gp-wt · XP on exit</span>` : ""}
       <span>Languages</span><span>${esc(sh.languages.map(langName).join(", "))}</span>
