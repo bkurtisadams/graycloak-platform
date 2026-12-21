@@ -1350,6 +1350,7 @@ function coinPlan(c){
 }
 // [pill class, carried state, note]
 function gState(c,r){
+  if(c!==CUR&&c===personalGearView)return kitState(c,r);
   {const a=awayOf(c,r);if(a&&a.hold){const H=holderById(a.hold);return ['n','With '+(H?H.first:a.name),''];}if(a)return ['n','Not carried',''];}
   const wl=weaponList(),wn=wl[wieldIdx()],oh=offHand(),d=gDef(r);
   if(isWeaponRow(r)&&!r.in&&wn&&(wn.itemId?wn.itemId===r._id:wn.name===r.name))return ['e','Equipped',oh.k==='both'?'both hands':'main hand'];
@@ -1523,29 +1524,39 @@ function commitPCGear(draft,snapshot){
   window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(CUR._id),source:win}}));
   return true;
 }
+// Prepare a private working copy. Legacy IDs become permanent only on save.
+let personalGearView;
 function henchKit(H){
-  const c=H.m.ch,gm=levelGM(c),locked=henchLocked(),rows=c.items||[];
-  const actions=(i,r)=>{
-    const wear=['armor','shield'].includes(r.notes)||isProtRow(r);
-    const toggle=wear&&!locked&&!r.in&&!r.away?'<button class="btn" data-h-wear="'+i+'">'+(isWorn(c,r)?'Remove':'Wear')+'</button>':'';
-    return toggle+'<button type="button" class="gr-dots" data-h-menu="'+i+'" aria-label="Item actions">⋮</button>';
-  };
-  let html='<div style="display:flex;align-items:center;gap:10px;margin:12px 0 4px"><b style="color:var(--gold)">Personal equipment</b>'+
-    (gm?'<button class="btn" style="margin-left:auto" data-h-edit="-1">+ Add item'+GM_TAG+'</button>':'')+'</div>';
-  const profile=armourProfile(c);
-  for(const [i,r] of rows.entries()){
-    if(!r?.name||!gHit(r))continue;
-    const parent=r.in&&rowById(c,r.in);
-    const state=r.away?'Stored':parent?'In '+gShown(parent):isWorn(c,r)?'Worn':['weapon','ranged'].includes(r.notes)&&ActorInventory.weaponIndex(c,r)===hWieldIdx(H.m)?'Wielded':'Carried';
-    const weight=rowW(r)-(profile.row===r?profile.discount:0);
-    html+='<div data-h-item="'+i+'" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--brd3)">'+
-      '<button type="button" class="gr-nm" data-h-info="'+i+'" style="flex:1 1 135px;overflow-wrap:anywhere">'+ESC(gShown(r))+'</button><small style="color:var(--tx3)">'+ESC(state)+'</small>'+
-      '<span>× '+(+r.qty||1)+'</span><span style="min-width:60px;text-align:right">'+lbText(weight,'0')+' lb</span>'+actions(i,r)+'</div>';
+  const c=H.kit=personalGearView=JSON.parse(H.snapshot);
+  c.items??=[];c.weapons??=[];
+  for(const r of c.items)if(!r._id)r._id=newGid();
+  for(const r of c.items)if(isWeaponRow(r)){
+    const i=ActorInventory.weaponIndex(c,r);
+    if(i>=0)c.weapons[i].itemId=r._id;
   }
-  const legacy=[c.armorWorn,...(c.weapons||[]).map(w=>w.name)].filter(n=>n&&!rows.some(r=>r.name===n));
-  if(legacy.length)html+='<small>Recorded on Sheet only · '+legacy.map(ESC).join(', ')+'</small>';
-  if(!rows.length&&!legacy.length)html+='<div class="cw-empty">No personal equipment.</div>';
-  return html;
+  const root=document.createElement('div');
+  const rows=gSort(c.items.filter(r=>!r.in)).sort((a,b)=>(b.gearTop||0)-(a.gearTop||0));
+  root.innerHTML=rows.map(r=>isCont(r)?gCont(c,r,{},0):gRow(c,r,0)).join('');
+  // Cargo uses the employer's transfer binding. Never send personal IDs to it.
+  root.querySelectorAll('[data-tick],[data-tickall]').forEach(el=>el.replaceWith(document.createElement('span')));
+  root.querySelectorAll('[data-bagcoins]').forEach(el=>el.remove());
+  root.querySelectorAll('[data-drop],[draggable]').forEach(el=>{el.removeAttribute('data-drop');el.removeAttribute('draggable');});
+  for(const [key,alias] of [['gid','item'],['item','info'],['state','state'],['menu','menu'],['fold','fold']]){
+    root.querySelectorAll('[data-'+key+']').forEach(el=>{
+      const i=c.items.findIndex(r=>r._id===el.dataset[key]);
+      el.setAttribute('data-h-'+alias,i);el.removeAttribute('data-'+key);
+    });
+  }
+  const legacy=[c.armorWorn,...c.weapons.map(w=>w.name)].filter(n=>n&&!c.items.some(r=>r.name===n));
+  return '<div class="cat" data-personal-top title="Drop here to unpack and move to top">Personal equipment '+(levelGM(H.m.ch)&&!henchLocked()?'<button class="btn" data-h-edit="-1">+ Add item</button>':'')+'</div>'+
+    (root.innerHTML||'<div class="cw-empty">No matching equipment.</div>')+
+    (legacy.length?'<small>Recorded on Sheet only · '+legacy.map(ESC).join(', ')+'</small>':'');
+}
+function kitState(c,r){
+  if(r.away)return ['n','Not carried',''];
+  if(!r.in&&isWeaponRow(r)&&ActorInventory.weaponIndex(c,r)===Math.max(0,+c.wieldIdx||0))return ['e','Equipped','main hand'];
+  if(!r.in&&(r.worn||isWorn(c,r)))return ['e','Equipped','worn'];
+  return ['c','Carried',r.in?'packed':''];
 }
 function henchArmour(ch){
   const armour=ch.items.find(r=>r.notes==='armor'&&r.worn&&!r.in&&!r.away);
@@ -1557,111 +1568,130 @@ function henchArmour(ch){
   if(ch.items.some(r=>r.notes==='shield'))ch.acShieldAdj=shield?-(ADNDEquipment.findByName(shield.name)?.acBonus||1):0;
   if(!protAC(ch)){ch.acMagAdj=0;recalcAC(ch);}
 }
-function bindHenchKit(H){
-  const c=H.m.ch;
-  win.querySelectorAll('[data-h-info]').forEach(b=>b.onclick=()=>gearInfo(c,c.items[+b.dataset.hInfo]));
-  win.querySelectorAll('[data-h-wear]').forEach(b=>b.onclick=()=>{
-    const draft={...c,items:c.items.map(r=>({...r}))},r=draft.items[+b.dataset.hWear];
-    if(!r||r.in||r.away||henchLocked())return;
-    const wear=!isWorn(c,r);
-    if(wear&&['armor','shield'].includes(r.notes))for(const x of draft.items)if(x.notes===r.notes)x.worn=false;
-    if(wear){const reason=window.ADNDProtection.conflict(draft,r);if(reason)return toast(reason);}
-    r.worn=wear;
-    henchArmour(draft);saveHenchChange(H,draft,'inv');
-  });
-  win.querySelectorAll('[data-h-menu]').forEach(b=>b.onclick=e=>{
-    e.stopPropagation();
-    const i=+b.dataset.hMenu,r=c.items[i],actions=[];
-    const safe=()=>levelGM(c)&&H.m.ch===c&&c.items[i]===r&&!r.treasure&&!r._nocarry;
-    if(safe()){
-      actions.push({label:'Edit',go:()=>henchItemDialog(H,i)});
-      const weapon=['weapon','ranged'].includes(r.notes);
-      const worn=isWorn(c,r)||r.st?.lit||(weapon&&ActorInventory.weaponIndex(c,r)===hWieldIdx(H.m));
-      const remove=async()=>{
-        if(!await GCCDialog.confirm('Delete '+ESC(gShown(r))+'?','Remove this item from personal equipment?',{okText:'Delete'})||!safe())return;
-        const draft={items:c.items.filter(x=>x!==r)};
-        if(weapon){
-          const weapons=(c.weapons||[]).slice(),j=ActorInventory.weaponIndex(c,r);
-          if(j>=0){weapons.splice(j,1);draft.weapons=weapons;if(j<hWieldIdx(H.m))draft.wieldIdx=hWieldIdx(H.m)-1;}
-        }
-        saveHenchChange(H,draft,'inv');
-      };
-      actions.push({label:'Duplicate',go:()=>{
-        if(!safe())return;
-        const copy=JSON.parse(JSON.stringify(r));copy._id=newGid();delete copy.no;delete copy.coins;delete copy.in;delete copy.away;
-        copy.worn=false;if(copy.st)copy.st.lit=false;
-        const draft={items:[...c.items,copy]};
-        if(weapon)draft.weapons=[...(c.weapons||[]),{name:copy.name,itemId:copy._id}];
-        saveHenchChange(H,draft,'inv');
-      }});
-      const blocked=worn?'Unequip first.':(r._id&&kids(c,r._id).length||bagCount(r))?'Empty the container first.':'';
-      actions.push({label:'Delete',danger:true,off:blocked,go:remove});
-    }else actions.push({label:'Description',go:()=>gearInfo(c,r)});
-    actions.push({label:'Cancel',go:()=>{}});invMenu(b,actions);
-  });
-  win.querySelectorAll('[data-h-edit]').forEach(b=>b.onclick=()=>henchItemDialog(H,+b.dataset.hEdit));
+function commitKit(H,d){
+  if(henchLocked()||holderById(GEAR.who)?.m!==H.m||JSON.stringify(H.m.ch)!==H.snapshot){
+    toast('Reopen Gear outside combat or travel.');return false;
+  }
+  const before=H.kit,held=before.weapons[before.wieldIdx||0];
+  // Keep combat-only legacy entries, including their original damage.
+  d.weapons=d.weapons.filter(w=>!w.itemId||!rowById(before,w.itemId)||isWeaponRow(rowById(d,w.itemId)||{}));
+  for(const r of d.items.filter(isWeaponRow)){
+    let w=d.weapons.find(x=>x.itemId===r._id);
+    if(!w){w={itemId:r._id};d.weapons.push(w);}
+    const def=ADNDEquipment.findWeapon(r.name),stats=r.itemRules?.combat;
+    if(w.name!==r.name&&def){
+      if(def.damage)w.dmg=def.damage[0]+'d'+def.damage[1]+(def.damage[2]? (def.damage[2]>0?'+':'')+def.damage[2]:'');
+      if(def.speedFactor!=null)w.speed=String(def.speedFactor);
+    }
+    w.name=r.name;
+    if(stats?.damage)w.dmg=stats.damage;
+    if(stats?.speed!=null)w.speed=String(stats.speed);
+  }
+  if(held?.itemId&&before.wieldIdx===d.wieldIdx)d.wieldIdx=Math.max(0,d.weapons.findIndex(w=>w.itemId===held.itemId));
+  const defence=kit=>JSON.stringify(kit.items.filter(r=>r.worn||isWorn(kit,r)).map(r=>[r._id,r.name,r.notes,r.worn,r.itemRules?.combat,r.magic]));
+  if(defence(before)!==defence(d))henchArmour(d);
+  return saveHenchChange(H,d,'inv');
 }
-function henchItemDialog(H,index){
-  const c=H.m.ch;
-  if(!levelGM(c))return;
-  const original=c.items?.[index],d=document.createElement('dialog');
-  d.style.cssText='color-scheme:dark;background:#271e15;color:#eee2cc;border:1px solid #ba9555;border-radius:7px;padding:18px;width:min(360px,85vw)';
-  const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;d.append(el);return el};
-  add('strong',H.name+' · Personal equipment');
-  const field=(title,value,type='text')=>{
-    const label=add('label',title);label.style.cssText='display:block;margin-top:9px;color:#deb658';
-    const el=document.createElement(type==='select'?'select':'input');
-    if(type!=='select')el.type=type;
-    el.style.cssText='display:block;width:100%;padding:7px;box-sizing:border-box;color:#eee2cc;background:#1b150f;border:1px solid #83633a';
-    el.value=value;label.append(el);return el;
-  };
-  const catalog=gmCatalog().filter(x=>!x.mount);
-  const pick=!original?field('Catalogue','','select'):null;
-  const name=field('Item name',original?.name||''),qty=field('Quantity',original?.qty||1,'number');
-  const lb=field('Pounds each',(+original?.weight||0)/10,'number');
-  qty.min=1;lb.min=0;lb.step='0.01';
-  if(pick){
-    pick.add(new Option('Custom equipment',''));
-    catalog.forEach((it,i)=>pick.add(new Option(it.group+' · '+it.name,i)));
-    pick.onchange=()=>{
-      const it=catalog[pick.value];
-      if(!it)return;
-      name.value=it.name;qty.value=1;lb.value=+it.weight||0;
+function kitCopy(H,r){
+  if(!levelGM(H.m.ch)||r.treasure||r._nocarry)return false;
+  const d=JSON.parse(JSON.stringify(H.kit)),copy={...r,_id:newGid(),worn:false};
+  delete copy.no;delete copy.in;delete copy.away;delete copy.coins;delete copy.gearTop;
+  if(copy.st)copy.st={...copy.st,lit:false};
+  d.items.push(copy);
+  const w=d.weapons.find(w=>w.itemId===r._id);
+  if(w)d.weapons.push({...w,itemId:copy._id});
+  return commitKit(H,d);
+}
+function kitRemove(H,r){
+  if(!levelGM(H.m.ch)||r.treasure||r._nocarry||kitState(H.kit,r)[0]==='e'||r.st?.lit||bagCount(r)||kids(H.kit,r._id).length){
+    toast('Unequip or empty the item first.');return false;
+  }
+  const d=JSON.parse(JSON.stringify(H.kit));
+  d.items=d.items.filter(x=>x._id!==r._id);
+  return commitKit(H,d);
+}
+function bindHenchKit(H){
+  const c=H.kit,gm=levelGM(H.m.ch);
+  if(!c)return;
+  const bind=(key,fn)=>win.querySelectorAll('[data-h-'+key+']').forEach(b=>{
+    const i=+b.getAttribute('data-h-'+key);
+    b.onclick=e=>{e.stopPropagation();fn(b,c.items[i],i);};
+  });
+  function room(r,t){
+    const def=cDef(t),limit=capOf(t);
+    if(def.accepts&&!def.accepts.includes(cDef(r)?.id))return 'Wrong ammunition';
+    const full=def.capQty?kids(c,t._id).reduce((n,k)=>n+(+k.qty||1),0)+(+r.qty||1)>def.capQty:
+      limit&&heldW(c,t._id)+bagCount(t)+rowW(r)>10*limit;
+    return full?'Full':'';
+  }
+  let dragging=null;
+  function zone(el,t){
+    if(!el)return;
+    el.ondragover=e=>{if(dragging)e.preventDefault();};
+    el.ondrop=e=>{
+      if(!dragging)return;
+      e.preventDefault();e.stopPropagation();
+      const r=dragging;dragging=null;
+      if(t&&t._id===r.in)return;
+      const why=t&&room(r,t);if(why)return toast(why);
+      const d=JSON.parse(JSON.stringify(c)),x=rowById(d,r._id);
+      if(t){delete x.gearTop;x.in=t._id;}else{delete x.in;x.gearTop=Date.now();}
+      commitKit(H,d);
     };
   }
-  const msg=add('p','');msg.setAttribute('role','alert');
-  const save=add('button','Save'),cancel=add('button','Cancel');
-  for(const el of [save,cancel])el.style.cssText='cursor:pointer;padding:7px 18px;margin-right:10px';
-  save.style.background='#deb658';save.style.color='#241706';
-  d.onclose=()=>d.remove();cancel.onclick=()=>d.close();
-  save.onclick=()=>{
-    if(!levelGM(c)||!win.isConnected||H.m.ch!==c)return msg.textContent='Reopen this actor before editing.';
-    const count=qty.valueAsNumber,weight=lb.valueAsNumber;
-    if(!name.value.trim()||!Number.isSafeInteger(count)||count<1||!Number.isFinite(weight)||weight<0)return msg.textContent='Enter a name, positive whole quantity and nonnegative weight.';
-    const def=pick&&catalog[pick.value],kind=def?.category||original?.notes||'';
-    const item={...original,_id:original?._id||newGid(),name:name.value.trim(),weight:Math.round(weight*100)/10,qty:count,notes:kind};
-    if(def)item.ref=def.id;
-    const slots=window.ADNDProtection;
-    if(original&&slots.worn(original)&&slots.slot(original)!==slots.slot(item))
-      return msg.textContent='Remove the item before changing its slot.';
-    if(slots.slot(item)&&count!==1)return msg.textContent='Keep wearable items separate.';
-    const weapon=['weapon','ranged'].includes(kind);
-    if((weapon||['armor','shield'].includes(kind)||isCont(item)||item.coins)&&count!==(original?.qty?+original.qty:1))
-      return msg.textContent='Keep equipped items and containers at their original quantity.';
-    const draft={...c,items:[...(c.items||[])]};
-    if(original)draft.items[index]=item;else draft.items.push(item);
-    if(weapon){
-      draft.weapons=(c.weapons||[]).map(w=>({...w}));
-      const w=original&&draft.weapons[ActorInventory.weaponIndex(c,original)];
-      if(w)Object.assign(w,{name:item.name,itemId:item._id});
-      else draft.weapons.push({name:item.name,itemId:item._id});
+  zone(win.querySelector('[data-personal-top]'),null);
+  win.querySelectorAll('[data-h-item]').forEach(el=>{
+    const r=c.items[+el.dataset.hItem];
+    if(!r||r.away||r._nocarry||henchLocked())return;
+    if(isCont(r)){zone(el,r);return;}
+    if(kitState(c,r)[0]==='e')return;
+    el.draggable=true;
+    el.ondragstart=e=>{dragging=r;e.dataTransfer.setData('application/x-personal-item','local');};
+    el.ondragend=()=>{dragging=null;};
+  });
+  bind('info',(b,r,i)=>gearInfo(H.m.ch,H.m.ch.items[i]));
+  bind('fold',(b,r)=>{
+    const d=JSON.parse(JSON.stringify(c));d._fold??={};d._fold[r._id]=!d._fold[r._id];commitKit(H,d);
+  });
+  bind('edit',()=>itemWin({_id:newGid(),_new:true,name:'New item',qty:1,weight:0,notes:''},null,H));
+  bind('menu',(b,r)=>{
+    if(henchLocked())return toast('Finish combat or travel first.');
+    const options=[{label:'Edit',go:()=>itemWin(r,null,H)}];
+    const change=fn=>{const d=JSON.parse(JSON.stringify(c));fn(rowById(d,r._id));commitKit(H,d);};
+    if(!r.away&&!r._nocarry&&kitState(c,r)[0]!=='e'){
+      if(r.in)options.push({label:'Remove from container',go:()=>change(x=>delete x.in)});
+      options.push({label:r.gearTop?'Unpin from top':'Move to top',go:()=>change(x=>{
+        delete x.in;if(x.gearTop)delete x.gearTop;else x.gearTop=Date.now();
+      })});
+      if(!isCont(r))for(const t of c.items.filter(t=>isCont(t)&&!t.away&&t._id!==r.in)){
+        options.push({label:'Move to '+ESC(gShown(t)),off:room(r,t),go:()=>change(x=>{delete x.gearTop;x.in=t._id;})});
+      }
     }
-    if(original&&(original.worn||isWorn(c,original))&&(['armor','shield'].includes(kind)||isProtRow(original))){
-      item.worn=true;henchArmour(draft);
-    }
-    if(saveHenchChange(H,draft,'inv'))d.close();else msg.textContent='Could not save. Check storage and reopen this sheet.';
-  };
-  document.body.append(d);d.showModal();
+    if(gm&&!r.treasure&&!r._nocarry)options.push({label:'Duplicate '+GM_TAG,go:()=>kitCopy(H,r)},
+      {label:'Delete '+GM_TAG,danger:true,go:async()=>{if(await GCCDialog.confirm('Delete '+ESC(gShown(r))+'?','Remove this item?',{okText:'Delete'}))kitRemove(H,r);}});
+    invMenu(b,[...options,{label:'Cancel',go:()=>{}}]);
+  });
+  bind('state',(b,r,i)=>{
+    if(henchLocked()||r.in||r.away)return toast('Unpack the item and finish combat or travel first.');
+    const d=JSON.parse(JSON.stringify(c)),x=d.items[i],equip=kitState(c,r)[0]!=='e';
+    const both=ADNDEquipment.isTwoHanded(ADNDEquipment.findWeapon(d.weapons[d.wieldIdx||0]?.name||''),d.str);
+    const wear=ADNDEquipment.wearAction(d,x,equip,{gm,classes:clsList(d),away:y=>awayOf(d,y),locked:henchLocked,
+      hand:()=>({k:both?'both':'free'}),commit:()=>commitKit(H,d)});
+    const options=[];
+    if(wear)options.push(wear);
+    else if(isProtRow(x))options.push({label:equip?'Equipped':'Carried',go:()=>{
+      const why=equip&&ADNDProtection.conflict(d,x);if(why)return toast(why);
+      x.worn=equip;commitKit(H,d);
+    }});
+    else if(isWeaponRow(x)&&equip)options.push({label:'Equipped · wield it',go:()=>{
+      if(ADNDEquipment.isTwoHanded(ADNDEquipment.findWeapon(x.name),d.str)&&d.items.some(y=>y.notes==='shield'&&y.worn))return toast('Remove the shield first.');
+      let j=ActorInventory.weaponIndex(d,x);
+      if(j<0){j=d.weapons.length;d.weapons.push({itemId:x._id});}
+      d.wieldIdx=j;commitKit(H,d);
+    }});
+    else return toast(equip?'This item is carried.':'Choose another weapon to change hands.');
+    invMenu(b,[...options,{label:'Cancel',go:()=>{}}]);
+  });
 }
 function holderBody(c,H){
   const m=H.m,plan=coinPlan(c),she=!H.mount&&m.sex==='female',w=holdW(H.id),here=holderHere(H);
@@ -1682,7 +1712,8 @@ function holderBody(c,H){
   const rs=holdRows(H.id),can=H.cap&&!here;
   let pk=G_HD+'<div'+(can?' data-drop="h:'+ESC(H.id)+'" data-top="1"':'')+' style="min-height:30px">'+gSort(rs).map(r=>isCont(r)?gCont(c,r,plan,0):gRow(c,r,0)).join('')+
     (rs.length?'':'<div class="cw-empty">'+(can?'Drop cargo here.':'No cargo.')+'</div>')+'</div>'+
-    (m.kind==='henchman'?own:own?'<div class="cat" style="margin-top:10px">Personal equipment</div>'+own:'');
+    (m.kind==='henchman'?'':own?'<div class="cat" style="margin-top:10px">Personal equipment</div>'+own:'');
+  if(m.kind==='henchman')pk=G_HD+own+'<div class="cat">Party cargo</div>'+pk.slice(G_HD.length);
   return gStrip(c)+summary+(here?'<small style="margin:0 16px">'+ESC(here)+'</small>':'')+gearTools(c,H.id)+
     gTickBar(c,plan,H.id)+'<div class="cw-pack" style="flex:1;min-height:0;padding:4px 16px 12px;overflow:auto">'+pk+'</div>';
 }
@@ -1957,9 +1988,9 @@ function gearInfo(c,r){
   close.onclick=()=>d.close();d.onclose=()=>d.remove();
   document.body.append(d);d.showModal();
 }
-function itemWin(r,library=null){
-  const gearBefore=library?null:JSON.stringify(CUR);
-  const c=CUR,gm=isGM()&&!CB,hid=!!r.unid&&!isGM(),d=gDef(r),known=!!(d||isWeaponRow(r)),cont=isCont(r),catCont=!!(d&&(d.capLb||d.accepts)),mg=isMagicCont(r),aw=awayOf(c,r),par=r.in?rowById(c,r.in):null,st=r._new?['c','Carried','']:gState(c,r);
+function itemWin(r,library=null,H=null){
+  const c=H?H.kit:CUR,gearBefore=library?null:JSON.stringify(c);
+  const gm=H?levelGM(H.m.ch)&&!henchLocked()&&!r.treasure&&!r._nocarry:isGM()&&!CB,hid=!!r.unid&&!isGM(),d=gDef(r),known=!!(d||isWeaponRow(r)),cont=isCont(r),catCont=!!(d&&(d.capLb||d.accepts)),mg=isMagicCont(r),aw=awayOf(c,r),par=r.in?rowById(c,r.in):null,st=r._new?['c','Carried','']:gState(c,r);
   const F=(id,label,val,w,g,extra)=>'<label class="gr-f" style="width:'+w+'px">'+'<span>'+label+(g?GM_TAG:'')+'</span><input id="'+id+'" value="'+ESC(val==null?'':String(val))+'"'+(g&&!gm?' disabled':'')+(extra||'')+'></label>';
   const where=aw?'Left at the '+ESC(aw.name):par?'In the '+ESC(par.unid&&!isGM()?par.unidName||'unidentified container':gName(par)):st[1]+(st[2]?' · '+ESC(st[2]):'');
   const title=hid?r.unidName||'Unidentified item':gShown(r);
@@ -2029,6 +2060,24 @@ function itemWin(r,library=null){
     v('iw-folder').value=library.folder;
     for(const name of library.folders)v('iw-folders').append(new Option(name,name));
     v('iw-save').textContent='Save template';
+  }
+  if(gm&&r._new&&!library){
+    const catalog=gmCatalog().filter(x=>!x.mount);
+    const pick=document.createElement('select');
+    pick.id='iw-catalog';pick.setAttribute('aria-label','Start from catalogue');
+    pick.add(new Option('Custom item',''));
+    for(const it of catalog)pick.add(new Option(it.group+' · '+it.name,it.id));
+    pick.value=r.ref||'';
+    pick.onchange=()=>{
+      const it=catalog.find(x=>x.id===pick.value);
+      const next={_id:r._id,_new:true,name:'New item',qty:1,weight:0,notes:''};
+      if(it)Object.assign(next,{name:it.name,ref:it.id,notes:it.category,qty:it.qty||1,
+        weight:it.perWeight??Math.round((it.weight||0)*1000/(it.qty||1))/100});
+      itemWin(next,null,H);
+    };
+    const label=document.createElement('label');label.className='gr-f';label.style.gridColumn='1/-1';
+    label.append('Start from catalogue',pick);
+    v('iw-name').closest('.iw-compact').prepend(label);
   }
   const saveRules=gm?window.ADNDItemRules.editor(v('iw-name').closest('.iw-compact'),r,v('iw-cont')):null;
   v('iw-cancel').onclick=back;
@@ -2135,12 +2184,23 @@ function itemWin(r,library=null){
       if(r._new){delete r._new;c.items.push(r);
       }
     }
+    if(H){
+      if((isWeaponRow(r)||isCont(r)||isProtRow(r)||['armor','shield'].includes(r.notes))&&+r.qty!==(+(rowById(H.kit,r._id)?.qty)||1))
+        return toast('Keep weapons, wearables and containers separate.');
+      if(gm&&!levelGM(H.m.ch))return toast('GM access changed. Reopen Gear.');
+      commitKit(H,c);return;
+    }
     if(!commitPCGear(c,gearBefore))return;
     if(adding)logl('GM: added '+ESC(r.name)+'.');
     hud();renderWield();back();
   };
-  if(v('iw-dup'))v('iw-dup').onclick=()=>{gearDuplicate(r);back();};
-  if(v('iw-del'))v('iw-del').onclick=async()=>{if(await GCCDialog.confirm('Delete '+ESC(gName(r))+'?','It is removed from the game, not left on the ground.',{okText:'Delete'})){gearDelete([r]);back();}else itemWin(r);};
+  if(v('iw-dup'))v('iw-dup').onclick=()=>{if(H)return kitCopy(H,r);gearDuplicate(r);back();};
+  if(v('iw-del'))v('iw-del').onclick=async()=>{
+    if(await GCCDialog.confirm('Delete '+ESC(gName(r))+'?','Remove this item?',{okText:'Delete'})){
+      if(H)return kitRemove(H,r);
+      gearDelete([r]);back();
+    }else itemWin(r,null,H);
+  };
 }
 // ── coins in and out of a magic container: they weigh nothing in it, and take up its room at ten to the pound ──
 function coinAccessible(r){

@@ -16,16 +16,16 @@ async def main():
      saveRet();GEAR.who='hal';charWin('inv');
      window.originalPC=JSON.stringify(CUR.items);
    }""")
-   assert 'Wielded' not in await q.inner_text('[data-h-item="0"]')
-   assert 'Wielded' in await q.inner_text('[data-h-item="1"]')
+   assert 'Equipped' not in await q.inner_text('[data-h-item="0"]')
+   assert 'Equipped' in await q.inner_text('[data-h-item="1"]')
    await q.click('[data-h-menu="1"]')
    await q.get_by_text('Edit',exact=True).last.click()
-   await q.locator('dialog[open] input').first.fill('Silver Dagger')
-   await q.locator('dialog[open] button',has_text='Save').click()
+   await q.locator('#iw-name').first.fill('Silver Dagger')
+   await q.click('#iw-save')
    assert await q.evaluate("""()=>{
      const ch=JSON.parse(localStorage.getItem(retKey(CUR))).members.find(m=>m.id==='hal').ch;
      return JSON.stringify(CUR.items)===originalPC&&ch.weapons[0].name==='Dagger'&&
-       ch.weapons[1].name==='Silver Dagger'&&ch.weapons[1].dmg==='1d4+1'&&
+       ch.ac===6&&ch.items[1].label==='Silver Dagger'&&ch.weapons[1].name==='Dagger'&&ch.weapons[1].dmg==='1d4+1'&&
        ch.items.every((r,i)=>r._id&&r._id===ch.weapons[i].itemId);
    }""")
    assert not errors,errors
