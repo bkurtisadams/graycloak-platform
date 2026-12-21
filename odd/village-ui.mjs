@@ -163,7 +163,7 @@ export function innPanelHtml(env, c, here, place, placeName) {
 }
 /**
  * The market (approved mockup 25 Nov 2026): one panel over the dimmed village. What the market sells at Book I's prices,
- * what the character carries (the traders give half; anything may be handed to a character standing with him), gold
+ * what the character carries (the gear at half price; anything may be handed to a character standing with him), gold
  * given the same way, and the names across the top to open another of the player's packs.
  */
 export function tradePanelHtml(env, c, here, placeName) {
@@ -174,12 +174,14 @@ export function tradePanelHtml(env, c, here, placeName) {
   const sells = env.rs.SHOP.map((e) => { const why = env.rs.buyProblem(c, e.key, { town: true }) ?? ""; return `<div class="tr-row${why ? " no" : ""}" title="${esc(why)}"><span class="tr-n">${esc(e.name)}</span><span class="tr-p">${e.cost} gp</span><button type="button" data-w-buy="${e.key}" ${why || env.busy ? "disabled" : ""}>Buy</button></div>`; }).join("");
   const giveTip = to ? `Hand it to ${to.name}` : "Nobody else is here to take it";
   const has = (c.items ?? []).map((it, i) => { const e = env.rs.EQUIPMENT_BY_KEY?.[it.key] ?? env.rs.SHOP.find((x) => x.key === it.key); if (!e) return ""; return `<div class="tr-row"><span class="tr-n">${esc(e.name)}${it.units != null ? ` (${it.units} left)` : ""}${it.qty > 1 ? ` \u00d7${it.qty}` : ""}</span><span class="tr-p">sells for ${env.rs.salePrice(it)} gp</span><button type="button" data-w-sell="${i}" ${busy}>Sell</button><button type="button" data-tr-give="${i}" title="${esc(giveTip)}" ${to ? busy : "disabled"}>Give</button></div>`; }).join("");
+  const valuables=(c.valuables ?? []).filter(i=>i.kind==="gem" || i.kind==="jewelry").map(i=>
+    `<div class="tr-row"><span class="tr-n">${esc(i.name)}</span><button type="button" data-sell-valuable="${esc(i.id)}" ${busy}>Sell · ${i.valueGp} gp</button></div>`).join("");
   const give = `<div class="tr-give"><label for="trGp">Give coins</label><input id="trGp" type="number" min="1" max="${gp}" value="${Math.min(10, Math.max(1, gp))}" ${to && gp > 0 ? "" : "disabled"}><span>gp to</span><label for="trTo" class="sr">Give to</label><select id="trTo" ${to ? "" : "disabled"}>${others.map((x) => `<option value="${esc(x.id)}" ${x.id === to?.id ? "selected" : ""}>${esc(x.name)}</option>`).join("") || "<option>nobody here</option>"}</select><button type="button" id="trGive" ${to && gp > 0 ? busy : "disabled"}>Give</button></div>`;
   return `<div class="tr-veil"></div><section class="tr-panel" aria-label="The market">
     <div class="tr-head"><h3>The market <small>${esc(placeName)}</small></h3><div class="tr-whos">${who}</div><span class="tr-purse">${gp} gp \u00b7 load ${sh.load} \u00b7 move ${sh.move}\u2033</span><button type="button" class="primary" id="wLeave">Done</button></div>
     <div class="tr-cols"><div class="tr-col"><div class="tr-cap">The market sells \u00b7 at Book I\u2019s prices</div><div class="tr-list">${sells}</div></div>
-      <div class="tr-col"><div class="tr-cap">${esc(c.name)} carries \u00b7 traders give half</div><div class="tr-list">${has || `<div class="note">Nothing.</div>`}</div>${give}</div></div>
-    <div class="note">Trading takes no time. Pick whose pack is open with the names above. Magic items are neither bought nor sold.</div></section>`;
+      <div class="tr-col"><div class="tr-cap">${esc(c.name)} carries \u00b7 gear at half price</div><div class="tr-list">${valuables}${has || (valuables ? "" : `<div class="note">Nothing.</div>`)}</div>${give}</div></div>
+    <div class="note">Gems and jewellery sell at full value. Proceeds too heavy to carry go to the local inn strongbox. Magic items are neither bought nor sold.</div></section>`;
 }
 
 /** The dock under the village (the mockup's): the company by rank, the hint, and the road out. */

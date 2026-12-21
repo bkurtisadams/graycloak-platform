@@ -281,6 +281,8 @@ export function toFigure(ch, { id, side = "A", name } = {}) {
     id, side, kind: "pc", name: name ?? ch.name, charId: ch.id ?? null, cls: ch.cls, level: ch.level ?? 1, race: ch.race, alignment: ch.alignment,
     armor: armour.id, ac: armour.ac, weaponId: weapon, missile: missile ?? "", spare,
     str: a.str, int: a.int, wis: a.wis, con: a.con, dex: a.dex, cha: a.cha, purse: 0,
+    cargoWeight: (ch.haul ?? []).reduce((n,b)=>n+inventoryWeight(b),0) +
+      (ch.valuables ?? []).reduce((n,it)=>n+it.weight,0),
     inv: { coins: { cp: ch.coins?.cp ?? 0, sp: ch.coins?.sp ?? 0, gp: ch.coins?.gp ?? 0 }, items }, invSet: true,
     hp: ch.hp, maxHp: ch.maxHp, hpSet: ch.hp != null, remembered: [...(ch.remembered ?? [])], stance: "attack", target: null, action: "melee"
   };

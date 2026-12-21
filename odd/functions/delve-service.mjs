@@ -82,13 +82,42 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     const say = (text, readers = null, kind = "event", extra = {}) => log(tx, p, camp, text, readers, { kind, ...extra });
     const owners = (list) => [...new Set(list.map((c) => c.owner).filter(Boolean))];
 
+    // Only expose discovered stock to a party standing in that room.
+    const roomHere = st => D.cellAt(L,st.x,st.y)==="r" ? D.roomAt(L,st.x,st.y)?.id : null;
+    const accessible = room => room && (!L.stock?.[room]?.monster || doc.cleared[room]);
+    const cache = st => {
+      const room = roomHere(st), t = L.stock?.[room]?.treasure;
+      if (!accessible(room) || !t?.revision) return null;
+      return { room, revision:t.revision, ...rules.recovery.inspect(t) };
+    };
+    const sequence = () => (doc.nextRecovery = (doc.nextRecovery ?? 0)+1);
+    const writeStock = (room, t) => {
+      L.stock[room].treasure = t;
+      // Undoing an unrelated map edit must never replenish a claimed cache.
+      for (const snap of L.undo ?? []) if (snap.stock?.[room]) snap.stock[room].treasure = t;
+      tx.set(dungeonPath(cid,lid),clean({...L, updatedAt:now()}));
+    };
+    const preview = (member,credit) => {
+      const { gained, level, up, limited } = rules.recovery.forecast(member,Math.floor(credit+1e-8),member.hp);
+      return { gained, level, up, limited };
+    };
+    const recoveryView = (pt,st) => {
+      const stock = cache(st), summary = rules.recovery.tally(pt.members);
+      if (!stock && !summary.bags.length) return {};
+      return { stock, haulValue:summary.value, carriers:pt.members.map(c=>({
+        projected:preview(c,summary.credit.get(c.id)),
+        id:c.id,name:c.name,load:roster.sheetFor(c).load,
+        hauled:(c.haul ?? []).reduce((n,b)=>n+rules.inventoryWeight(b),0)
+      })) };
+    };
+
     /** The level and its parties as this viewer may know them. */
     const view = () => {
       const mineHere = below().some((c) => owns(c, uid));
       const parties = P.partiesOf(below(), cellKey).map((pt) => {
         const st = stateOf(pt), rate = rateOf(pt), feet = D.turnFeet(rate), within = ref || pt.members.some((m) => owns(m, uid));
         const rest = rules.restDue({ turnsSinceRest: st.sinceRest, fledOrPursuedSinceRest: st.fled }), enc = pt.leader.encounter?.underground ? pt.leader.encounter : null;
-        return clean({ id: pt.id, at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
+        return clean({ ...(within ? recoveryView(pt,st) : {}), id: pt.id, at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
           restDue: rest.due, restTurns: rest.restTurns - (st.rested ?? 0), restIn: Math.max(0, 5 - st.sinceRest), walks: P.mayWalk(pt, uid, { referee: ref, owns }),
           stairs: D.stairsAt(L, st.x, st.y)?.dir ?? null, onDoor: D.DOOR.has(D.cellAt(L, st.x, st.y)),
           doors: D.doorsBeside(L, st.x, st.y).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
@@ -104,6 +133,16 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     const done = (out = {}) => ({ ok: true, ...out, delve: view() });
 
     if (op === "delve") return done();
+    if (op === "delveIdentify") {
+      if (!ref) return refuse("forbidden","Only the referee identifies items.");
+      const ch = byId(data.id), original = doc.relics?.[data.item];
+      const it = ch?.valuables?.find(i=>i.id===data.item && i.lid===lid && i.kind==="magic");
+      if (!it || !original || it.identified) return refuse("bad-request","That item is no longer unidentified.");
+      const valuables = ch.valuables.map(i=>i===it ? {...i, name:original.name, identified:true, details:original} : i);
+      put(ch.id,{...ch,valuables});
+      say(ch.name+" identifies "+original.name+".",owners([ch]));
+      return {ok:true,character:byId(ch.id)};
+    }
 
     /* ---------- going down ---------- */
     if (op === "delveEnter") {
@@ -312,13 +351,60 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     if (enc) return refuse("bad-request", `the ${enc.kind} must be answered first`);
     const rest = rules.restDue({ turnsSinceRest: st.sinceRest, fledOrPursuedSinceRest: st.fled });
 
+    if (op === "delveTake") {
+      if (rest.due || st.spent>0) return refuse("bad-request","Loading takes a full turn. Finish movement and any required rest first.");
+      const stock = cache(st);
+      if (!stock || data.room!==stock.room || data.revision!==stock.revision)
+        return refuse("stale","The treasure changed. Check the room again.");
+      const room = stock.room, t = L.stock[room].treasure;
+      const source = {id:lid+"-"+t.revision,lid,room,opposition:doc.opposition?.[room] ?? L.level};
+      const result = rules.recovery.pack(t,data,pt.members,source);
+      if (result.error) return refuse("bad-request",result.error);
+      const {bags,rest:remaining,secrets} = result;
+      const empty = !remaining.gp && !remaining.sp && !remaining.gems.length && !remaining.jewelry.length && !remaining.magic.length;
+      writeStock(room,empty ? null : {...remaining,revision:sequence()});
+      doc.relics = {...doc.relics,...secrets};
+      const end = endTurn(st);
+      const loads = [];
+      setParty(pt,end.state,m=>{
+        const bag=bags.get(m.id);
+        if (bag) loads.push(m.name+" took "+[bag.coins.gp && bag.coins.gp+" gp",bag.coins.sp && bag.coins.sp+" sp",...bag.items.map(i=>i.name)].filter(Boolean).join(", "));
+        return {...(bag ? {haul:[...(m.haul ?? []),bag]} : {}), ...(end.enc ? {encounter:end.enc} : {})};
+      });
+      save();
+      const text=loads.join(". ")+". "+(empty ? "Nothing remains." : "Treasure remains here.");
+      say(L.name+", turn "+st.turn+" · "+text,owners(pt.members));
+      if (Object.keys(secrets).length) say("Referee only · "+Object.entries(secrets).map(([k,i])=>k+" = "+i.name).join(", "),[],"ruling");
+      return done({text,wandering:!!end.enc});
+    }
+
     if (op === "delveLeave") {
       const s = D.stairsAt(L, at.x, at.y);
       if (!s) return refuse("bad-request", "the party isn't on the stairs");
       if (s.dir !== "up") return refuse("bad-request", "the level below isn't laid out yet");
-      for (const m of pt.members) put(m.id, { ...m, under: null, doing: "road", where: info.place, day: Math.max(m.day ?? 1, camp.day ?? 1) }); // actual time was counted off while he was below
-      say(`${who} climbed out of ${L.name} after ${st.turn - 1} turn${st.turn === 2 ? "" : "s"} below.`, null, "travel", { arrive: info.place, owners: owners(pt.members) });
-      return done({ left: true });
+      const {value,bags,credit} = rules.recovery.tally(pt.members);
+      const awards = [];
+      for (const m of pt.members) {
+        const day = Math.max(m.day ?? 1,camp.day ?? 1);
+        const next = {...m,under:null,doing:"road",where:info.place,day};
+        if (bags.length) {
+          const coins = {...m.coins}, valuables = [...(m.valuables ?? [])];
+          for (const b of m.haul ?? []) {
+            for (const k of ["gp","sp"]) coins[k]=(coins[k] ?? 0)+b.coins[k];
+            valuables.push(...b.items);
+          }
+          const award = rules.recovery.advance(m,Math.floor(credit.get(m.id)+1e-8),m.hp,d6);
+          const receipt = {day,lid,value,gained:award.gained,level:award.fields.level,up:award.up,
+            increase:award.increase,limited:award.limited,sources:[...new Set(bags.map(b=>b.id))]};
+          awards.push({...receipt,id:m.id,name:m.name});
+          Object.assign(next,award.fields,{coins,valuables,haul:[],lastRecovery:receipt});
+        }
+        put(m.id,next);
+      }
+      const text = awards.length ? "Recovered "+value+" gp in value. "+awards.map(a=>a.name+" +"+a.gained+" XP"+
+        (a.limited ? " (expedition cap)" : "")+(a.up ? ", level "+a.level+" (+"+a.increase+" HP)" : "")).join(" · ") : "";
+      say(`${who} climbed out of ${L.name} after ${st.turn - 1} turns below. ${text}`, null, "travel", { arrive: info.place, owners: owners(pt.members) });
+      return done({left:true,awards,text});
     }
 
     if (op === "delveMove") {
@@ -397,7 +483,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
         if (rest.due) return refuse("bad-request", "the party must rest before it goes on");
         const hits = D.secretsBeside(L, at.x, at.y, found).filter(() => pt.members.some((c) => U.secretDoorFound(c.race, d6())));
         for (const s of hits) { found.add(D.key(s.x, s.y)); events.push(`A secret door, to the ${D.sideOf(at, s)}.`); }
-        if (hits.length) doc.seen = D.reveal(L, doc.seen, at.x, at.y, found); else events.push("The search finds nothing.");
+        if (hits.length) doc.seen = D.reveal(L, doc.seen, at.x, at.y, found);
+        const room = roomHere(st), t = L.stock?.[room]?.treasure;
+        if (accessible(room) && t) {
+          if (!t.revision) writeStock(room,{...t,revision:sequence()});
+          events.push("Treasure found. Choose what to carry.");
+        }
+        if (!events.length) events.push("The search finds nothing.");
       }
       if (op === "delveRest") {
         const rested = (st.rested ?? 0) + 1, enough = rested >= rest.restTurns;

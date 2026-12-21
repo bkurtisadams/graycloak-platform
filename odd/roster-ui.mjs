@@ -169,11 +169,16 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
     const melee = ch.items.filter((i) => { const e = rs.SHOP.find((x) => x.key === i.key); return e?.type === "weapon" && !/bow/.test(i.key); });
     const bows = ch.items.filter((i) => /bow/.test(i.key));
     const name = (k) => rs.SHOP.find((x) => x.key === k)?.name ?? k;
+    const cargo = (ch.haul ?? []).map(b=>`<tr><td>${esc(b.room)} · ${[b.coins.gp && b.coins.gp+" gp",b.coins.sp && b.coins.sp+" sp",...b.items.map(i=>esc(i.name))].filter(Boolean).join(", ")}</td><td class="num">${b.coins.gp+b.coins.sp+b.items.reduce((a,i)=>a+i.weight,0)}</td></tr>`).join("");
+    const recovered = (ch.valuables ?? []).map(it=>`<tr><td>${esc(it.name)}${it.kind==="magic" && !it.identified ?
+      (ref ? ` <small>${esc(it.id)}</small> <button type="button" data-rs-identify="${esc(it.id)}" data-lid="${esc(it.lid)}">Reveal</button>` : " · unidentified") : ""}</td><td class="num">${it.weight}</td></tr>`).join("");
     const enc = sh.enc;
     return `${tabs}${err}<div class="rs-pad">
       ${canEdit && (melee.length || bows.length) ? `<div class="rs-kv"><span>In hand</span><span><select data-rs-ready="weapon">${opts([["", "Unarmed"], ...melee.map((i) => [i.key, name(i.key)])], ch.ready?.weapon ?? "")}</select></span>
         ${bows.length ? `<span>Bow</span><span><select data-rs-ready="missile">${opts([["", "none"], ...bows.map((i) => [i.key, name(i.key)])], ch.ready?.missile ?? "")}</select></span>` : ""}</div>` : ""}
       <table class="rs-table"><thead><tr><th>Carried</th><th class="num">Weight</th></tr></thead><tbody>${items || `<tr><td colspan="2" class="note">Nothing.</td></tr>`}</tbody></table>
+      ${cargo ? `<b>Dungeon haul · XP on exit</b><table class="rs-table"><tbody>${cargo}</tbody></table>` : ""}
+      ${recovered ? `<b>Recovered valuables</b><table class="rs-table"><tbody>${recovered}</tbody></table>` : ""}
       <div class="rs-kv"><span>Coins</span><span>${n(ch.coins?.gp)} gp${ch.coins?.sp ? ` \u00b7 ${n(ch.coins.sp)} sp` : ""}${ch.coins?.cp ? ` \u00b7 ${n(ch.coins.cp)} cp` : ""}</span>
       <span>Load</span><span><b>${n(sh.load)}</b> \u00b7 move ${sh.move}\u2033${enc.nextMove && enc.headroom != null ? `<br><span class="note">${n(enc.headroom)} more before ${enc.nextMove}\u2033</span>` : enc.over ? `<br><span class="rs-warn">over the 3,000 most a man can carry</span>` : ""}</span></div>
       <div class="rs-kv"><span>Heir</span><span>${ch.heir ? `${esc(ch.heir.name)}, ${esc(ch.heir.relation)} <span class="note">inherits his estate less 10%, and starts at first level</span>` : `None named. <span class="note">An heir is named at an inn.</span>`}</span>
@@ -204,6 +209,7 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
     <span>Fights as</span><span>${esc(sh.fc)}</span>
     <span>Saves</span><span class="mono rs-saves">${esc(saves)}${esc(hardy)}</span>
     <span>XP</span><span>${n(ch.xp ?? 0)} of ${n(sh.nextXp)} \u00b7 ${esc(sh.nextTitle)} next${sh.xpBonus ? ` \u00b7 ${signed(sh.xpBonus)}% (prime)` : ""}${sh.levelCap ? ` \u00b7 a ${ch.race} rises no higher than ${sh.levelCap}` : ""}</span>
+    ${ch.lastRecovery ? `<span>Last haul</span><span>Day ${ch.lastRecovery.day} · party recovered ${n(ch.lastRecovery.value)} gp in value · +${n(ch.lastRecovery.gained)} XP${ch.lastRecovery.limited ? " (expedition cap)" : ""}${ch.lastRecovery.up ? ` · advanced to level ${ch.lastRecovery.level} (+${ch.lastRecovery.increase} HP)` : ""}</span>` : ""}
     <span>Move</span><span>${sh.move}\u2033 (carrying ${n(sh.load)})</span>
     ${spellRow}
     <span>Languages</span><span>${esc(sh.languages.map(langName).join(", "))}</span>

@@ -63,7 +63,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.715.00";
+export const SERVER_BUILD = "v1.716.00";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -605,6 +605,24 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       if (op === "shop") {
         const ch = byId(ids[0]), id = ch.id; const h = hexOf(ch), place = placeAt(map.hexes, h);
         if (!place || !placeInfo(place)?.market) return refuse("bad-request", "no market here");
+        if (data.valuable != null) {
+          if (ch.doing!=="town" || ch.hp<=0) return refuse("bad-request","Visit the market in town first.");
+          const item = (ch.valuables ?? []).find(i=>i.id===data.valuable);
+          if (!item || !["gem","jewelry"].includes(item.kind) || !(item.valueGp>0)) return refuse("bad-request","That valuable cannot be sold.");
+          const gp = (ch.coins?.gp ?? 0)+item.valueGp;
+          const next = {...ch,coins:{...ch.coins,gp},valuables:ch.valuables.filter(i=>i!==item)};
+          const deposit = roster.sheetFor(next).move===0;
+          if (deposit) {
+            if (!placeInfo(place)?.inn) return refuse("bad-request","These proceeds need a market with an inn strongbox.");
+            const box = ch.strongbox?.[place] ?? {gp:0,items:[]};
+            next.coins = ch.coins;
+            next.strongbox = {...ch.strongbox,[place]:{...box,gp:(box.gp ?? 0)+item.valueGp}};
+          }
+          put(id,next);
+          const text = ch.name+" sold "+item.name+" at "+place+". "+item.valueGp+" gp "+(deposit ? "went into the inn strongbox." : "added to the purse.");
+          log(tx,p,camp,text,ch.owner ? [ch.owner] : null);
+          return done({ok:true,character:byId(id),text});
+        }
         const r = data.buy != null ? roster.buy(ch, String(data.buy), { town: true }) : data.sell != null ? roster.sell(ch, Number(data.sell), { town: true }) : null;
         if (!r) return refuse("bad-request", "buy or sell what?");
         if (!r.ok) return refuse("bad-request", r.error);

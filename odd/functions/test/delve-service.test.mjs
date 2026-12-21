@@ -414,3 +414,235 @@ test("a man met by his title fights as a character of his class and level; a Mag
     else { assert.equal(r.fid, null); assert.match(r.text, /Conjurers are Magic-Users, and their spells are the referee's to run/); }
   }
 });
+
+// Treasure recovery uses the same service and transaction fixture as movement and fights.
+const treasure = () => ({gp:100,sp:200,gems:[50],jewelry:[300],magic:[
+  {kind:"potion",name:"Potion of Healing",unidName:"a potion",weight:30,identified:false}
+]});
+async function recoveryGame(opts={}) {
+  const level = LEVEL();
+  level.stock.R1.treasure=opts.t ?? treasure();
+  if (opts.guarded) level.stock.R1.monster=level.stock.R2.monster;
+  const g=await game({level}), id=await g.make("bob","Brom",opts.ch ?? {});
+  const ids=[id];
+  if (opts.companion) ids.push(await g.make("ann","Ada",opts.companion));
+  const entry=await down(g,...ids);
+  const act=(op,data={},uid="bob")=>g.call(uid,{op,id,...data});
+  const search=()=>act("delveSearch");
+  const take=(extra={},uid="bob")=>act("delveTake",{room:"R1",revision:1,...extra},uid);
+  return {...g,id,ids,entry,act,search,take};
+}
+
+test("a hidden cache must be searched, guarded rooms require clearance",async()=>{
+  const g=await recoveryGame({guarded:true});
+  assert.ok(!g.entry.delve.parties[0].stock);
+  assert.ok(!(await g.search()).delve.parties[0].stock);
+  assert.equal((await g.take({gp:1})).ok,false);
+  g.store.docs.get(delvePath("c1","fosscraig-1")).cleared.R1=true;
+  const v=(await g.search()).delve.parties[0];
+  assert.equal(v.stock.coins.gp,100);
+  assert.equal(v.stock.items[2].name,"a potion");
+  assert.ok(!JSON.stringify(v).includes("Potion of Healing"));
+  assert.ok(!(await g.act("delve",{},"ann")).delve.parties[0].stock);
+  assert.equal((await g.take({gp:1},"ann")).code,"forbidden");
+});
+
+test("partial pickup consumes time, survives reload and cannot be replayed",async()=>{
+  const g=await recoveryGame({ch:{xp:1999}});
+  const start=g.ch(g.id), load=rules.roster.sheetFor(start).load;
+  await g.search();
+  const r=await g.take({gp:32,sp:20,items:[0,2]});
+  assert.ok(r.ok,r.error);
+  assert.equal(r.delve.parties[0].turn,3);
+  assert.equal(g.ch(g.id).xp,1999);
+  assert.deepEqual(g.ch(g.id).coins,start.coins);
+  assert.equal(rules.roster.sheetFor(g.ch(g.id)).load,load+83);
+  assert.equal((await g.take({gp:32})).code,"stale");
+  const left=(await g.act("delve")).delve.parties[0].stock;
+  assert.equal(left.coins.gp,68);
+  assert.equal(left.items[0].valueGp,300);
+  assert.equal(left.items.length,1);
+  g.setDice(4);
+  const out=await g.act("delveLeave"), c=g.ch(g.id);
+  assert.equal(out.awards[0].gained,84);
+  assert.equal(c.level,2);
+  assert.equal(c.hp,start.hp+3);
+  assert.equal(c.coins.gp,start.coins.gp+32);
+  assert.equal(c.coins.sp,20);
+  assert.equal(rules.roster.sheetFor(c).load,load+83);
+  assert.equal(c.valuables.length,2);
+  assert.ok(!JSON.stringify(c).includes("Potion of Healing"));
+  assert.equal((await g.act("delveLeave")).ok,false);
+  assert.equal(g.ch(g.id).xp,2083);
+  const back=await down(g,g.id);
+  assert.deepEqual(back.delve.parties[0].stock,left);
+  assert.ok((await g.take({revision:left.revision,gp:68,sp:180,items:[0]})).ok);
+  assert.equal(g.store.docs.get(dungeonPath("c1","fosscraig-1")).stock.R1.treasure,null);
+  assert.equal((await g.act("delveLeave")).awards[0].gained,193);
+  assert.ok(!(await down(g,g.id)).delve.parties[0].stock);
+});
+
+test("an overloaded or invalid request leaves the stock, turn and packs untouched",async()=>{
+  const g=await recoveryGame({ch:{coins:{gp:2860}}});
+  await g.search();
+  for (const req of [{gp:11},{gp:-1},{gp:0.1},{gp:101},{sp:201},{items:[0,0]},{items:[7]},{carrier:"absent",gp:2},{}]) {
+    const r=await g.take(req);
+    assert.equal(r.ok,false,JSON.stringify(req));
+  }
+  assert.equal(g.ch(g.id).under.turn,2);
+  assert.equal(g.ch(g.id).haul,undefined);
+  assert.ok((await g.take({gp:10})).ok);
+  assert.equal(rules.roster.sheetFor(g.ch(g.id)).load,3000);
+});
+
+test("carrier choice affects load, XP follows the exiting party with retainer half shares",async()=>{
+  const g=await recoveryGame({companion:{retainer:{of:"ch1"}}});
+  await g.search();
+  assert.ok((await g.take({gp:90,carrier:g.ids[1]})).ok);
+  assert.equal(g.ch(g.id).haul,undefined);
+  assert.equal(g.ch(g.ids[1]).haul[0].coins.gp,90);
+  const out=await g.act("delveLeave");
+  assert.deepEqual(out.awards.map(a=>a.gained).sort((a,b)=>a-b),[30,60]);
+});
+
+test("load split, party separation and two independent exits settle only what each carries",async()=>{
+  const g=await recoveryGame({companion:{}});
+  await g.search();
+  assert.ok((await g.take({gp:100})).ok);
+  for (const id of g.ids) assert.equal(g.ch(id).haul[0].coins.gp,50);
+  const split=await g.act("delveParty",{ids:[g.ids[1]]},"ann");
+  assert.ok(split.ok,split.error);
+  assert.equal((await g.act("delveLeave")).awards[0].gained,50);
+  assert.equal(g.ch(g.ids[1]).xp,0);
+  assert.equal((await g.act("delveLeave",{id:g.ids[1]},"ann")).awards[0].gained,50);
+});
+
+test("wandering encounter after loading interrupts departure, not the transfer",async()=>{
+  const g=await recoveryGame();
+  await g.search(); g.setDice(6,1,1,3,3,3,3);
+  const r=await g.take({gp:20});
+  assert.equal(r.wandering,true);
+  assert.equal(g.ch(g.id).haul[0].coins.gp,20);
+  assert.equal((await g.act("delveLeave")).ok,false);
+  assert.equal(g.ch(g.id).xp,0);
+});
+
+test("referee revelation and resale never create another XP award",async()=>{
+  const g=await recoveryGame();
+  await g.search(); await g.take({items:[0,2]}); await g.act("delveLeave");
+  const c=g.ch(g.id), [gem,magic]=c.valuables.sort((a,b)=>a.kind.localeCompare(b.kind));
+  assert.equal(c.xp,50);
+  assert.equal((await g.act("delveIdentify",{item:magic.id})).code,"forbidden");
+  const r=await g.act("delveIdentify",{item:magic.id},"kurt");
+  assert.ok(r.ok,r.error);
+  assert.equal(r.character.valuables.find(i=>i.kind==="magic").name,"Potion of Healing");
+  g.store.docs.set(g.p.character(g.id),{...g.ch(g.id),hex:{q:0,r:0},where:"Langstead",doing:"town"});
+  const sell=()=>g.act("shop",{valuable:gem.id});
+  assert.ok((await sell()).ok);
+  assert.equal((await sell()).ok,false);
+  assert.equal(g.ch(g.id).coins.gp,c.coins.gp+50);
+  assert.equal(g.ch(g.id).xp,50);
+});
+
+test("high value treasure respects the one-level ceiling over repeat descents",async()=>{
+  const g=await recoveryGame({t:{gp:0,sp:0,gems:[5000,5000],magic:[],jewelry:[]}});
+  await g.search(); await g.take({items:[0]}); await g.act("delveLeave");
+  assert.equal(g.ch(g.id).level,2);
+  assert.equal(g.ch(g.id).xp,3999);
+  const back=await down(g,g.id);
+  await g.take({items:[0],revision:back.delve.parties[0].stock.revision});
+  const out=await g.act("delveLeave");
+  assert.equal(out.awards[0].gained,0);
+  assert.ok(out.awards[0].limited);
+  assert.equal(g.ch(g.id).level,2);
+});
+
+test("the market deposits large jewellery proceeds in the local strongbox once",async()=>{
+  const g=await recoveryGame({t:{gp:0,sp:0,jewelry:[6000],gems:[],magic:[]}});
+  await g.search(); await g.take({items:[0]}); await g.act("delveLeave");
+  const c=g.ch(g.id);
+  g.store.docs.set(g.p.character(g.id),{...c,hex:{q:0,r:0},where:"Langstead",doing:"town"});
+  const sell=()=>g.act("shop",{valuable:c.valuables[0].id});
+  const r=await sell();
+  assert.ok(r.ok,r.error);
+  assert.equal(g.ch(g.id).strongbox.Langstead.gp,6000);
+  assert.equal(g.ch(g.id).coins.gp,c.coins.gp);
+  assert.equal((await sell()).ok,false);
+});
+
+test("prime bonus and opposition apply once and the staircase forecast matches the award",async()=>{
+  const g=await recoveryGame({ch:{level:2,xp:2000,abilities:{str:16,dex:12,int:12,wis:12,cha:12,con:12}}});
+  await g.search();
+  const r=await g.take({gp:100});
+  assert.equal(r.delve.parties[0].carriers[0].projected.gained,55);
+  assert.equal((await g.act("delveLeave")).awards[0].gained,55);
+});
+
+test("guarded room treasure is credited only after the return to the stairs",async()=>{
+  const level=LEVEL(); level.stock.R2.treasure=treasure();
+  const g=await game({level}), id=await g.make("bob","Brom");
+  await down(g,id);
+  const act=(op,extra={})=>g.call("bob",{op,id,...extra});
+  const step=async (x,y=1)=>{
+    const r=await act("delveMove",{to:{x,y}});
+    assert.ok(r.ok,r.error);
+  };
+  await step(4); await step(7);
+  g.setDice(2); await act("delveDoor",{act:"force",at:{x:8,y:1}});
+  g.setDice(4,4,4); await step(10,2);
+  assert.equal((await act("delveSearch")).ok,false);
+  const {fid}=await act("delveStand"), path=fightPaths("c1",fid);
+  const state=g.store.docs.get(path.state);
+  for (const f of state.figures) if(f.side==="B") f.hp=0;
+  Object.assign(state,{phase:"over",winner:"A"});
+  const result=await g.fights.act({uid:"bob",data:{cid:"c1",fid,rev:g.store.docs.get(path.fight).rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
+  assert.ok(result.ok,result.error);
+  const before=g.ch(id).xp;
+  await act("delveEnd");
+  const s=await act("delveSearch");
+  assert.equal(s.delve.parties[0].stock.room,"R2");
+  const pickup=await act("delveTake",{room:"R2",revision:s.delve.parties[0].stock.revision,gp:100});
+  assert.ok(pickup.ok,pickup.error);
+  assert.equal(g.ch(id).xp,before);
+  g.setDice(2,2,2,2);
+  await act("delveDoor",{act:"force",at:{x:8,y:1}});
+  await step(1);
+  const exit=await act("delveLeave");
+  assert.ok(exit.ok,exit.error);
+  assert.equal(g.ch(id).xp,before+100);
+});
+
+test("a loaded pack slows a fight figure, and selling between visits does not renew the XP cap",async()=>{
+  const g=await recoveryGame({t:{gp:750,sp:0,gems:[4000],jewelry:[],magic:[]}});
+  await g.search();
+  const r=await g.take({gp:750,items:[0]});
+  const c=g.ch(g.id), fig=rules.roster.toFigure(c,{id:1});
+  assert.equal(fig.cargoWeight,751);
+  assert.equal(rules.movement.moveInches(fig),rules.roster.sheetFor(c).move);
+  assert.equal(r.delve.parties[0].rate,9);
+  assert.equal(r.delve.parties[0].carriers[0].projected.gained,3999);
+  await g.act("delveLeave");
+  const back=g.ch(g.id);
+  g.store.docs.set(g.p.character(g.id),{...back,hex:{q:0,r:0},where:"Langstead",doing:"town"});
+  assert.ok((await g.act("shop",{valuable:back.valuables[0].id})).ok);
+  assert.equal(g.ch(g.id).expeditionLevel,1);
+  assert.equal(rules.recovery.forecast(g.ch(g.id),100,back.hp).gained,0);
+  assert.ok((await g.act("rest",{days:1})).ok);
+  assert.equal(rules.recovery.forecast(g.ch(g.id),100,back.hp).gained,100);
+});
+
+test("a room revision cannot be used at a distance or after a party member dies",async()=>{
+  const g=await recoveryGame({companion:{}});
+  await g.search();
+  await g.act("delveMove",{to:{x:4,y:1}});
+  await g.act("delveEnd");
+  assert.equal((await g.take({gp:1})).ok,false);
+  await g.act("delveMove",{to:{x:1,y:1}});
+  await g.act("delveEnd");
+  const companion=g.ids[1];
+  g.store.docs.set(g.p.character(companion),{...g.ch(companion),hp:0,doing:"dead"});
+  assert.equal((await g.take({gp:1,carrier:companion})).ok,false);
+  assert.ok((await g.take({gp:10})).ok);
+  assert.equal((await g.act("delveLeave")).awards[0].gained,10);
+  assert.equal(g.ch(companion).xp,0);
+});
