@@ -192,5 +192,8 @@ test("settle (pass 8): the fight's outcome goes back to the characters: hp, coin
   assert.equal((await fights.create({ uid: "kurt", name: "Kurt", data: { cid: "c1", fid: "f2", title: "The cellar", rules: fightStore.RULES_VERSION, fight: fightStore.toStored(st2), control: { 1: "bob", 2: "referee" } } })).ok, true);
   const p2 = fightPaths("c1", "f2"), s2 = fightStore.fromStored(store.docs.get(p2.state)); s2.figures[0].hp = -3; store.docs.set(p2.state, fightStore.toStored(s2));
   assert.equal((await fights.act({ uid: "kurt", data: { cid: "c1", fid: "f2", rev: 1, rules: fightStore.RULES_VERSION, action: { type: "settle" } } })).ok, true);
-  const w = store.docs.get(characterPaths("c1").character(wyn.id)); assert.equal(w.hp, 0); assert.equal(w.doing, "dead"); assert.equal(w.diedIn, "The cellar"); assert.equal(w.xp, 0, "no kills, no treasure");
+  const w = store.docs.get(characterPaths("c1").character(wyn.id)); assert.equal(w.hp, 0); assert.equal(w.doing, "dead"); assert.equal(w.diedIn, "The cellar");
+  assert.equal(w.death.day, w.lastBattle.day);
+  assert.equal(w.death.fid, "f2");
+  assert.ok(Number.isFinite(w.death.at)); assert.equal(w.xp, 0, "no kills, no treasure");
 });

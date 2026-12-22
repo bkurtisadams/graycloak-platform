@@ -125,11 +125,6 @@
  .od-compass {text-shadow:0 1px 2px #142234}
 }
 @media (min-width:1300px) {
- body.table.lobby:has(.walking) header.top #hereDots {max-width:32vw;overflow:auto;gap:20px;scrollbar-width:thin}
- body.table.lobby:has(.walking) #hereDots [data-person] {display:flex;align-items:center;gap:7px;width:auto;background:transparent!important;border:0;white-space:nowrap;font:13px system-ui;height:26px}
- #hereDots [data-person]:before {content:"";width:8px;height:8px;border:2px solid;border-color:inherit;border-radius:50%;background:currentColor}
- #hereDots .away[data-person]:before {background:none}
- #hereDots [data-person]:after {content:attr(data-person)}
  body.table.lobby:has(.walking) #sbPlayers {display:none}
 }
 @media (min-width:1001px) {
@@ -191,8 +186,6 @@
  body.od-battle #stage .map-col {background:var(--paper)}
  body.od-battle #stage #dragInfo:empty {display:none}
  body.od-battle #trackerWindow {max-height:calc(100dvh - 130px)}
- body.table.od-battle header.top #hereDots {max-width:32vw;overflow:auto;gap:20px;scrollbar-width:thin}
- body.table.od-battle #hereDots [data-person] {display:flex;align-items:center;gap:7px;width:auto;background:transparent!important;border:0;white-space:nowrap;font:13px system-ui;height:26px}
 }
 @media(min-width:1001px) {
  body.od-battle #actionbar.docked .ab-move {white-space:normal;max-width:100%;overflow-wrap:anywhere}
@@ -213,3 +206,45 @@ body.od-escaped #strip {background:#e4f4ea;color:#125440}
 body.od-escaped :is(#pills,#roundNote,#chips,.round,#actionbar,#stripNote) {display:none!important}
 body.od-escaped #battleResult {display:block;overflow-wrap:anywhere}
 body.table.online-fight #actionbar button[data-retreat] {display:inline-block;color:#843514;border:1px solid #a06645;background:#fff7e5}
+
+/* Campaign header and directory • 1.1000.13 */
+body.table header.top {flex-wrap:wrap;row-gap:6px;box-sizing:border-box}
+body.table header.top .crumb {min-width:0;overflow-wrap:anywhere}
+.people-wrap {position:relative;min-width:0}
+.people-wrap #hereDots {color:inherit;background:transparent;border:1px solid #8497a777;border-radius:20px;padding:6px 10px}
+.people-wrap #hereDots:empty {display:none}
+.people-wrap #hereDots span {width:10px;height:10px;box-shadow:0 0 0 1px #bbc5c9}
+.people-wrap #hereDots b {white-space:nowrap;font:600 12px system-ui;margin-left:3px}
+#presenceNames {position:absolute;right:0;top:calc(100% + 5px);width:max-content;max-width:min(260px,70vw);overflow-wrap:anywhere;max-height:40vh;overflow:auto;z-index:30;background:#fffdf5;color:#192e40;padding:12px;border:1px solid #adbac0;border-radius:8px;box-shadow:0 4px 14px #172f4322;font:14px/1.6 system-ui}
+#actorsList .successor {margin:12px;border:1px solid #c4cdd1;border-left:4px solid #b68b32;border-radius:6px;align-items:center;background:#fffdf5}
+#actorsList .successor strong,.ac-body {overflow-wrap:anywhere}
+#actorsList .successor button[data-new], #wRecover {background:#192e40;color:#fff;border-radius:5px;padding:8px 12px}
+#actorsList .successor .ac-kebab {margin-left:auto}
+.ac-group {margin:10px 12px;border-top:1px solid #cbd4d8}
+.ac-group summary {padding:12px 4px;cursor:pointer;font-weight:bold;color:#253f51}
+.ac-group .ac-row {padding:7px 0;border-top:1px solid #dbe2e6}
+.ac-group .ac-sub {line-height:1.45}
+.ac-flags {font:600 12px system-ui;color:#805718}
+.lobbystage .hexscene .road-tools {display:flex;align-items:center;gap:5px;max-width:calc(100% - 20px);box-sizing:border-box;padding:4px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin;border-radius:8px;box-shadow:0 2px 7px #14243424;font:13px system-ui}
+.road-tools>* {flex:none}
+.road-tools span,.road-tools label {padding:0 6px}
+.lobbystage .road-tools button {font:600 13px system-ui;min-width:32px;min-height:30px;border:1px solid #c0cbd0;border-radius:5px;padding:4px 8px}
+.lobbystage .road-tools button:is(:hover,[aria-pressed=true],[aria-expanded=true]) {background:#203748;color:white}
+.lobbystage .road-tools #wDay {border-color:#b68b32}
+.lobbystage .hexscene .w-key {top:60px}
+.lobbystage .hexscene .road-recovery {gap:12px;flex-wrap:wrap}
+@media(max-width:1000px) {
+ body.table header.top #hereDots span {display:none}
+ body.table header.top #hereDots {padding:5px;max-width:none}
+ #presenceNames {position:fixed;right:10px;top:64px}
+ .lobbystage .road-tools button {min-height:40px;min-width:40px}
+ .lobbystage .hexscene :is(.w-key,.w-ref-card) {top:68px}
+}
+#actorsList .pt-card.ac-current {border-left:4px solid #b68b32}
+.ac-current .pt-h b:before {content:"Current · ";color:#815a17}
+.ac-group .pt-else + .pt-else {margin-top:6px}
+body.table:has(#wRecover) #refReplacement:not([hidden]) {display:none}
+body.table #actorsList .successor button[data-new],body.table #wRecover {background:#192e40!important;color:white!important}
+@media(min-width:1001px) {
+ body.table #stage:not(.log-closed):has(.sb-pane.on .successor) #wRecover {display:none}
+}

@@ -349,7 +349,10 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         broken:!!f.weaponBroken,spent:Math.max(0,(ch.remembered?.length ?? 0)-(f.remembered?.length ?? 0)),
         casualties:party.filter(down).length,companions:party.map(x=>x.charId)};
       const next = { ...base, troops, ...award.fields, ...spells, ...pack, lastBattle, bodyRevision:(ch.bodyRevision ?? 0)+1, restDays: 0,
-        encounter: null, ...(cleared && ch.encounter?.underground && ch.encounter.room ? { roomSettled: { lid: ch.encounter.lid, room: ch.encounter.room } } : {}), doing: dead ? "dead" : ch.doing === "encounter" ? "road" : ch.doing ?? "road", ...(dead ? { diedIn: title } : {}), updatedAt: now() };
+        encounter: null, ...(cleared && ch.encounter?.underground && ch.encounter.room ? { roomSettled: { lid: ch.encounter.lid, room: ch.encounter.room } } : {}), doing: dead ? "dead" : ch.doing === "encounter" ? "road" : ch.doing ?? "road", ...(dead ? { diedIn: title, death: {
+          at: now(), day: lastBattle.day, where: ch.where ?? null, turn: ch.under?.turn ?? null,
+          encounter: ch.encounter?.kind ?? null, fid
+        } } : {}), updatedAt: now() };
       if(!dead && f.escapeAt && lid && ch.under?.lid===lid){
         const {x,y}=f.escapeAt, u=ch.under, trail=u.trail??[];
         const i=trail.findLastIndex(([a,b])=>a===x&&b===y);

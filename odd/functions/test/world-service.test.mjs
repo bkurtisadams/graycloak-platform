@@ -556,7 +556,8 @@ test("the referee's hand (6 Dec 2026): abilities, hit points, experience, coin, 
   const swordAt = ch().items.findIndex((i) => i.key === "sword");
   r = await g.call("kurt", { op: "gm", id, set: { take: swordAt } }); assert.ok(!ch().items.some((i) => i.key === "sword")); assert.equal(ch().ready?.weapon ?? null, null, "a weapon taken is no longer in hand");
   r = await g.call("kurt", { op: "gm", id, set: { alive: false } }); assert.equal(ch().doing, "dead"); assert.equal(ch().hp, 0);
-  r = await g.call("kurt", { op: "gm", id, set: { alive: true } }); assert.notEqual(ch().doing, "dead"); assert.equal(ch().hp, 12); assert.equal(ch().diedIn, undefined);
+  assert.ok(Number.isFinite(ch().death.at));
+  r = await g.call("kurt", { op: "gm", id, set: { alive: true } }); assert.notEqual(ch().doing, "dead"); assert.equal(ch().hp, 12); assert.equal(ch().diedIn, undefined); assert.equal(ch().death, undefined);
   r = await g.call("kurt", { op: "gm", id, set: { hex: { q: 2, r: -2 } } }); assert.equal(r.ok, true, r.error);
   assert.deepEqual(ch().hex, { q: 2, r: -2 }); assert.deepEqual(ch(ann).hex, { q: 2, r: -2 }, "his party goes with him"); assert.equal(ch().where, "Fosscraig"); assert.equal(ch().doing, "road", "a ruin is not a town");
   r = await g.call("kurt", { op: "gm", id: ann, set: { place: "Langstead", alone: true } }); assert.equal(r.ok, true, r.error);
