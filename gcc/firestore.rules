@@ -1,5 +1,6 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v34: campaign ships and private GM voyage checkpoints.
 // v33: campaign owner publishes private, read-only actor cards.
 // v32: joining a GCC campaign takes an invite — campaigns/{id}/players/{uid} is created by the player only with
 //   viaInvite naming an active invite to that campaign made by its owner (the owner still adds anyone). invites/{code}
@@ -434,6 +435,38 @@ service cloud.firestore {
       allow delete: if isAuthed()
         && (resource.data.ownerUid == request.auth.uid
             || !('ownerUid' in resource.data));
+
+      // V3 ships belong to the campaign. Ownership is in-game information,
+      // not permission to write or to read the GM's voyage and settlement.
+      match /ships/{shipId} {
+        function managesShips() {
+          return isAuthed() && exists(/databases/$(database)/documents/campaigns/$(campaignId))
+            && (isCampaignOwner(campaignId) || isGM());
+        }
+        function shipRecord(rev) {
+          let s = request.resource.data;
+          return s.keys().hasOnly(['version','campaignId','shipId','name','ownerIds','revision','updatedAt'])
+            && s.version == 1 && s.campaignId == campaignId && s.shipId == shipId
+            && s.name is string && s.name.size() > 0 && s.name.size() <= 120
+            && s.ownerIds is list && s.ownerIds.size() <= 50
+            && s.revision is int && s.revision == rev && s.updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/campaigns/$(campaignId)/ships/$(shipId)/private/current).data.revision == rev;
+        }
+        allow read: if isPartyViewer(campaignId);
+        allow create: if managesShips() && shipRecord(1);
+        allow update: if managesShips() && shipRecord(resource.data.revision + 1);
+        match /private/{slot} {
+          allow get: if managesShips() && slot == 'current';
+          allow create, update: if managesShips() && slot == 'current'
+            && request.resource.data.keys().hasOnly(['revision','savedBy','payload'])
+            && request.resource.data.savedBy == request.auth.uid
+            && request.resource.data.payload is string && request.resource.data.payload.size() <= 900000
+            && request.resource.data.revision is int
+            && request.resource.data.revision == (resource == null ? 1 : resource.data.revision + 1)
+            && getAfter(/databases/$(database)/documents/campaigns/$(campaignId)/ships/$(shipId)).data.revision
+              == request.resource.data.revision;
+        }
+      }
 
       // Published actor views are separate from player assignments and private sheets.
       match /actorAccess/{actorId} {

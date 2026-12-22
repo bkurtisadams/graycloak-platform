@@ -26,7 +26,7 @@
   if (typeof window === 'undefined') return;
 
   const VERSION = '0.2.3';
-  const STORAGE_KEY = 'gcc.voyage.cargo.v1';
+  let STORAGE_KEY = 'gcc.voyage.cargo.v1';
   const LOAD_CN = 10000;
   const $ = (sel, root=document) => root.querySelector(sel);
   const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
@@ -693,7 +693,14 @@
     console.log(`[voyage-cargo] gcc-voyage-cargo.js v${VERSION} loaded (localStorage only)`);
   }
 
+  function shipScope(scope,importing){
+    STORAGE_KEY = 'gcc.voyage.cargo.v1' + scope;
+    if (scope && importing && !localStorage.getItem(STORAGE_KEY)) saveStore();
+    else store=loadStore();
+    queueRender();
+  }
   window.GCCVoyageCargo = {
+    shipScope,
     VERSION,
     cargoTypes: clone(CARGO_TYPES),
     markets: clone(PORT_MARKETS),

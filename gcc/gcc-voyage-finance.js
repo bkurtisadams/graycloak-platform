@@ -10,7 +10,7 @@
   if (typeof window === 'undefined') return;
 
   const VERSION = '0.2.3';
-  const STORAGE_KEY = 'gcc.voyage.finance.v1';
+  let STORAGE_KEY = 'gcc.voyage.finance.v1';
   // Prefer the canonical 16-month table from gcc-weather.js. The old local
   // array was missing Growfest (shifting every date from month index 4 on)
   // and misspelled Ready'reat.
@@ -228,8 +228,8 @@
     return `
         <div class="vf-head"><b>💰 Finance Link</b><span class="vf-pill">localStorage only</span></div>
         <div class="vf-grid">
-          <label class="ve-lbl">Venture<select class="ve-select" data-vf-field="ventureId" ${activeVoyage()?.assetId ? 'disabled title="End this voyage to change ships"' : ''}>${ventureOptions(fs)}</select></label>
-          <label class="ve-lbl">Ship / Asset<select class="ve-select" data-vf-field="assetId" ${activeVoyage()?.assetId ? 'disabled title="End this voyage to change ships"' : ''}>${assetOptions(fs)}</select></label>
+          <label class="ve-lbl">Venture<select class="ve-select" data-vf-field="ventureId" ${(window.GCCFleet?.active || activeVoyage()?.assetId) ? 'disabled title="End this voyage to change ships"' : ''}>${ventureOptions(fs)}</select></label>
+          <label class="ve-lbl">Ship / Asset<select class="ve-select" data-vf-field="assetId" ${(window.GCCFleet?.active || activeVoyage()?.assetId) ? 'disabled title="End this voyage to change ships"' : ''}>${assetOptions(fs)}</select></label>
           <label class="ve-lbl">Ledger Account<select class="ve-select" data-vf-field="account">${accountOptions(fs)}</select></label>
         </div>
         <div class="vf-muted">Selected: ${esc(venture?.name || '—')} · ${esc(asset?.name || '—')} · ${esc(currentPort() || 'No port')}</div>`;
@@ -415,7 +415,7 @@
     const field = ev.target.closest?.('[data-vf-field]');
     if (!field) return;
     const key = field.dataset.vfField;
-    if (activeVoyage()?.assetId && ['ventureId','assetId'].includes(key)) return;
+    if ((window.GCCFleet?.active || activeVoyage()?.assetId) && ['ventureId','assetId'].includes(key)) return;
     link[key] = field.value;
 
     if (key === 'ventureId'){
@@ -629,7 +629,19 @@
     console.log(`[voyage-finance] gcc-voyage-finance.js v${VERSION} loaded (localStorage only)`);
   }
 
+  function shipScope(scope,asset){
+    STORAGE_KEY = 'gcc.voyage.finance.v1' + scope;
+    link=loadLink();
+    if (asset){
+      link.assetId=asset.id;
+      link.ventureId=asset.linkedVentureId || link.ventureId;
+      if (link.ventureId) link.account='venture:'+link.ventureId;
+    }
+    queueRender();
+  }
+
   window.GCCVoyageFinance = {
+    shipScope,
     VERSION,
     getLink: () => clone(link),
     departureLink: () => clone(normalizeLink()),

@@ -12,7 +12,7 @@
   if (typeof window === 'undefined') return;
 
   const VERSION = '0.3.1';
-  const STORAGE_KEY = 'gcc.finance.v1';
+  let STORAGE_KEY = 'gcc.finance.v1';
   const SCHEMA_VERSION = 2;
   const $ = (sel, root=document) => root.querySelector(sel);
   const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
@@ -895,7 +895,33 @@
     console.log(`[finance] gcc-finance.js v${VERSION} loaded`);
   }
 
+  // Each account and campaign gets its own local ledger. Only the ship
+  // travels through Firestore. Never replace the original V2 sandbox.
+  function shipScope(scope,asset,importing){
+    STORAGE_KEY = 'gcc.finance.v1' + scope;
+    const first = !localStorage.getItem(STORAGE_KEY);
+    if (scope && first && !importing){
+      // Loading on another device must not mint the sample venture's 10,000 gp again.
+      state=migrateState({characters:[],ventures:[],assets:[],transactions:[]});
+    } else if (!scope || !first) state=loadState();
+    if (asset){
+      const item = clone(asset);
+      const prior = findAsset(item.id);
+      if (prior) state.assets[state.assets.indexOf(prior)]=item;
+      else state.assets.push(item);
+      const venture=findVenture(item.linkedVentureId);
+      if (venture) venture.currentPort=item.location;
+      if (item.linkedVentureId && !venture){
+        state.ventures.push({id:item.linkedVentureId,name:item.name+' venture',owners:[],treasuryGp:0,
+          currentPort:item.location,assetIds:[item.id],type:'maritime_trade'});
+      }
+      saveState();
+    }
+    render();
+  }
+
   window.GCCFinance = {
+    shipScope,
     VERSION,
     getState,
     saveState,

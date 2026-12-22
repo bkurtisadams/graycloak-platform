@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.17.0 — Voyage V2, shared rules in gcc-seafaring.js
+// gcc-voyage.js v0.18.0 — Voyage V3, campaign ships
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.17.0 loaded');
+  LOG('gcc-voyage.js v0.18.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -369,7 +369,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.17.0';
+  const VOYAGE_VERSION = '0.18.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -582,6 +582,7 @@
   function formatDate(cal){ return `${cal.day} ${MONTHS[cal.month]} ${cal.year} CY`; }
 
   function saveVoyageState(){
+    if (window.GCCFleet?.active){ window.GCCFleet.save(); return; }
     try {
       const payload = {
         version: 1,
@@ -594,6 +595,7 @@
   }
 
   function loadVoyageState(){
+    if (window.GCCFleet?.active) return false;
     try {
       const raw = localStorage.getItem(VOYAGE_STORAGE_KEY);
       if (!raw) return false;
@@ -622,6 +624,7 @@
   }
 
   function clearSavedVoyageState(){
+    if (window.GCCFleet?.active) return;
     try { localStorage.removeItem(VOYAGE_STORAGE_KEY); } catch (err){ /* ignore */ }
   }
 
@@ -655,7 +658,7 @@
 
   function getArchivedVoyages(){
     try {
-      const raw = localStorage.getItem(VOYAGE_ARCHIVE_KEY);
+      const raw = localStorage.getItem(VOYAGE_ARCHIVE_KEY + (window.GCCFleet?.scope() || ''));
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
     } catch (err){ LOG('could not read voyage archive', err); return []; }
@@ -688,7 +691,7 @@
       };
       const arr = getArchivedVoyages();
       arr.unshift(record);
-      localStorage.setItem(VOYAGE_ARCHIVE_KEY, JSON.stringify(arr.slice(0, VOYAGE_ARCHIVE_MAX)));
+      localStorage.setItem(VOYAGE_ARCHIVE_KEY + (window.GCCFleet?.scope() || ''), JSON.stringify(arr.slice(0, VOYAGE_ARCHIVE_MAX)));
       return record;
     } catch (err){ LOG('could not archive voyage', err); return null; }
   }
@@ -1098,6 +1101,7 @@
 
   let advancing = false;
   function blocked(){
+    if (window.GCCFleet?.blocked()) return true;
     if (!advancing && !state.voyage?.pendingEncounter) return false;
     setStatus(advancing ? 'Day in progress.' : 'Record the battle result first.', 'warn');
     return true;
@@ -1106,7 +1110,11 @@
   async function simulateOneDay(){
     if (blocked()) return null;
     advancing = true;
-    try { return await runDay(); }
+    try {
+      const day = await runDay();
+      if (window.GCCFleet?.active) await window.GCCFleet.flush();
+      return day;
+    }
     catch (error){
       LOG('voyage day failed', error);
       setStatus('Unable to advance voyage: ' + error.message, 'err');
@@ -1531,6 +1539,7 @@
         <button class="ve-tab" data-tab="voyage">Voyage</button>
         <button class="ve-tab" data-tab="log">Archive</button>
       </div>
+      <div id="vs-status" role="status" style="font:12px Georgia,serif;color:#ebca81;padding:3px 12px;overflow-wrap:anywhere"></div>
       <div class="ve-position-dock" id="ve-position-dock"></div>
       <div class="ve-pane active" id="ve-pane-setup">${setupPaneHTML()}</div>
       <div class="ve-pane" id="ve-pane-route">${routePaneHTML()}</div>
@@ -1593,6 +1602,7 @@
     const monthOpts = MONTHS.map((m,i) => `<option value="${i}">${esc(m)}</option>`).join('');
 
     return `
+      ${window.GCCFleet?.html() || ''}
       <label class="ve-lbl">Captain Name</label>
       <input class="ve-input" id="ve-capt" type="text" value="Captain" maxlength="40">
 
@@ -1851,6 +1861,7 @@
   }
 
   function wireSetupPane(){
+    window.GCCFleet?.mount();
     const p = state.panelEl;
     const shipSel  = p.querySelector('#ve-ship');
     const speedInp = p.querySelector('#ve-speed');
@@ -2163,6 +2174,7 @@
   // ── ACTIONS: VOYAGE ──────────────────────────────────────────────────────
   async function startVoyage(){
     if (blocked()) return;
+    if (window.GCCFleet?.active && state.voyage) return setStatus('End the current campaign voyage first.', 'warn');
     if (!state.routeLegs.length){ setStatus('Plan an itinerary or add at least one stop first.', 'warn'); return; }
     if (state.voyage){
       const pending = unpostedSettlementItems(state.voyage);
@@ -2215,6 +2227,10 @@
     }
     const link = window.GCCVoyageFinance?.departureLink?.() || window.GCCVoyageFinance?.getLink?.() || {};
     const asset = window.GCCFinance?.getState?.().assets?.find(a => a.id === link.assetId && a.type === 'ship');
+    const fleet = window.GCCFleet?.active;
+    if (fleet && (!asset || asset.id!==fleet.asset.id || (asset.location && asset.location!==legs[0].from))){
+      return setStatus('Start this campaign ship at its current port, '+fleet.asset.location+'.', 'warn');
+    }
     const prior = asset?.voyageCondition;
     if (prior?.shipSank || asset?.conditionPct === 0) return setStatus('This vessel was lost. Select another ship.', 'warn');
     const required = Number(p.querySelector('#ve-complement')?.value || 0);
@@ -2274,6 +2290,7 @@
     setActiveTab('voyage');
     renderShip();
     renderRouteOverlay();
+    if (window.GCCFleet?.active) window.GCCFleet.captureSetup();
     emitVoyageChanged('voyage-started');
   }
 
@@ -2292,7 +2309,7 @@
   async function advanceMany(n){
     for (let i=0;i<n && state.voyage && !state.voyage.finished; i++){
       const entry = await simulateOneDay();
-      if (!entry || state.voyage.pendingEncounter || state.voyage.shipSank) break;
+      if (!entry || !state.voyage || state.voyage.pendingEncounter || state.voyage.shipSank) break;
       // Halt on port arrival — fees, customs, merchants, and settlement all
       // fire per port; sailing through a stopover skips the economic beat.
       const portEvt = entry.events.find(e => e.type === 'port');
@@ -2311,6 +2328,10 @@
     if (!state.voyage) return;
     const pending = unpostedSettlementItems(state.voyage);
     const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
+    if (window.GCCFleet?.active && !state.voyage.shipSank && state.voyage.location?.mode==='underway'){
+      setStatus('Make port before ending a campaign voyage.', 'warn');
+      return;
+    }
     const msg = pending.length
       ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendGp} gp) are still unposted — post them from the Voyage Ledger first, or they are archived unposted and never reach Finance. The voyage log and settlement are saved to the archive; the planned itinerary remains.`
       : 'The voyage log and settlement are saved to the archive; the planned itinerary remains.';
@@ -2842,6 +2863,31 @@
   }
 
   // ── LIFECYCLE ─────────────────────────────────────────────────────────────
+  let localSetup;
+  function restoreShip(data){
+    if (data && !localSetup) localSetup=Object.fromEntries([...state.panelEl.querySelectorAll('#ve-pane-setup [id^="ve-"]')]
+      .filter(n=>n.matches('input,select')).map(n=>[n.id,n.value]));
+    state.voyage=data?.voyage||null;
+    state.routeLegs=data?.routeLegs||[];
+    if (!data){
+      loadVoyageState();
+      for (const [id,value] of Object.entries(localSetup||{})){
+        const input=state.panelEl.querySelector('#'+id);
+        if (input) input.value=value;
+      }
+      localSetup=null;
+    }
+    if (state.voyage) normalizeVoyageState(state.voyage);
+    clearVoyageOverlays();
+    renderRouteOverlay();
+    if (state.voyage){ renderShip(); renderTrailOverlay(); }
+    renderLegsUI();
+    renderVoyagePane();
+    renderLog();
+    setActiveTab(state.voyage ? 'voyage' : 'setup');
+    document.dispatchEvent(new CustomEvent('gcc:voyage:changed',{detail:{reason:'ship-loaded',voyage:state.voyage}}));
+  }
+
   function enter(){
     if (state.active) return;
     state.active = true;
@@ -2918,7 +2964,8 @@
   else wire();
 
   window.GCCVoyage = {
-    enter, exit, toggle, state,
+    enter, exit, toggle, state, restoreShip, availablePortNames,
+    get advancing(){ return advancing; },
     startVoyage, advanceMany, resolveEncounter,
     advanceOneDay: simulateOneDay, // async as of v0.12.0 (encounter dialogs)
     getSummary: () => getVoyageSummary(),
