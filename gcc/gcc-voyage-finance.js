@@ -1,4 +1,5 @@
-// gcc-voyage-finance.js v0.2.2 — Local voyage settlement and finance bridge
+// gcc-voyage-finance.js v0.2.3 — Local voyage settlement and finance bridge
+// v0.2.3: Keep the selected ship fixed during a voyage. Ledger entries never move ships.
 // v0.2.2: fix Greyhawk month table (missing Growfest shifted all dates from
 //   month index 4 onward; Ready'reat was misspelled). Now prefers
 //   GCCWeather.MONTHS.
@@ -8,7 +9,7 @@
 (function(){
   if (typeof window === 'undefined') return;
 
-  const VERSION = '0.2.2';
+  const VERSION = '0.2.3';
   const STORAGE_KEY = 'gcc.voyage.finance.v1';
   // Prefer the canonical 16-month table from gcc-weather.js. The old local
   // array was missing Growfest (shifting every date from month index 4 on)
@@ -92,6 +93,11 @@
   function normalizeLink(){
     const fs = financeState();
     if (!fs) return link;
+    const v = activeVoyage();
+    if (v?.assetId){
+      link.assetId = v.assetId;
+      link.ventureId = v.ventureId;
+    }
     const ventures = Array.isArray(fs.ventures) ? fs.ventures : [];
     const assets = Array.isArray(fs.assets) ? fs.assets : [];
     const characters = Array.isArray(fs.characters) ? fs.characters : [];
@@ -222,8 +228,8 @@
     return `
         <div class="vf-head"><b>💰 Finance Link</b><span class="vf-pill">localStorage only</span></div>
         <div class="vf-grid">
-          <label class="ve-lbl">Venture<select class="ve-select" data-vf-field="ventureId">${ventureOptions(fs)}</select></label>
-          <label class="ve-lbl">Ship / Asset<select class="ve-select" data-vf-field="assetId">${assetOptions(fs)}</select></label>
+          <label class="ve-lbl">Venture<select class="ve-select" data-vf-field="ventureId" ${activeVoyage()?.assetId ? 'disabled title="End this voyage to change ships"' : ''}>${ventureOptions(fs)}</select></label>
+          <label class="ve-lbl">Ship / Asset<select class="ve-select" data-vf-field="assetId" ${activeVoyage()?.assetId ? 'disabled title="End this voyage to change ships"' : ''}>${assetOptions(fs)}</select></label>
           <label class="ve-lbl">Ledger Account<select class="ve-select" data-vf-field="account">${accountOptions(fs)}</select></label>
         </div>
         <div class="vf-muted">Selected: ${esc(venture?.name || '—')} · ${esc(asset?.name || '—')} · ${esc(currentPort() || 'No port')}</div>`;
@@ -409,6 +415,7 @@
     const field = ev.target.closest?.('[data-vf-field]');
     if (!field) return;
     const key = field.dataset.vfField;
+    if (activeVoyage()?.assetId && ['ventureId','assetId'].includes(key)) return;
     link[key] = field.value;
 
     if (key === 'ventureId'){
@@ -548,10 +555,6 @@
       }
     });
 
-    if (finance.applyVoyageResult && link.ventureId && port){
-      finance.applyVoyageResult({ ventureId:link.ventureId, assetId:link.assetId, port, voyageId:vf.voyageId || '' });
-    }
-
     const amount = amountGp >= 0 ? `+${gp(amountGp)}` : `-${gp(Math.abs(amountGp))}`;
     toast(`Posted ${amount} to Finance: ${preset.label || category}.`);
     const amountInput = $('[data-vf-form="post"] input[name="amountGp"]');
@@ -562,6 +565,7 @@
 
   function postPendingSettlement(id){
     const action = pendingFinanceActions().find(a => a.id === id && a.status === 'pending');
+    if (action?.category === 'repair' && activeVoyage()?.shipSank) throw new Error('A lost ship cannot be repaired.');
     if (!action) throw new Error('Pending settlement item not found.');
     const amountEl = document.querySelector(`[data-vf-pending-amount="${id}"]`);
     const repairEl = document.querySelector(`[data-vf-pending-repair="${id}"]`);
@@ -628,6 +632,7 @@
   window.GCCVoyageFinance = {
     VERSION,
     getLink: () => clone(link),
+    departureLink: () => clone(normalizeLink()),
     setLink: next => { link = Object.assign({}, link, next || {}); normalizeLink(); saveLink(); queueRender(); return clone(link); },
     render,
     postVoyageTransaction

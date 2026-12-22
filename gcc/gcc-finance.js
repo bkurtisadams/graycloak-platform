@@ -1,4 +1,4 @@
-// gcc-finance.js v0.3.0 — Campaign finance and AD&D venture ledger
+// gcc-finance.js v0.3.1 — Campaign finance and AD&D venture ledger
 // Drop-in browser module for Graycloak's Campaign Corner.
 //
 // Slice 2 goals:
@@ -11,7 +11,7 @@
 (function(){
   if (typeof window === 'undefined') return;
 
-  const VERSION = '0.3.0';
+  const VERSION = '0.3.1';
   const STORAGE_KEY = 'gcc.finance.v1';
   const SCHEMA_VERSION = 2;
   const $ = (sel, root=document) => root.querySelector(sel);
@@ -340,6 +340,22 @@
     saveState();
     render();
     return clone(asset);
+  }
+
+  // Movement owns location. A ledger memo or expense can never move a ship.
+  function recordVessel(v){
+    const asset = findAsset(v.assetId);
+    if (!asset || asset.type !== 'ship') return;
+    const { hullMax, hullCurrent, brokenMast, leaking, shipSank, crewRequired, crewAboard, crewLost } = v;
+    asset.voyageCondition = { hullMax, hullCurrent, brokenMast, leaking, shipSank, crewRequired, crewAboard, crewLost };
+    asset.conditionPct = shipSank ? 0 : Math.round(100 * hullCurrent / hullMax);
+    if (shipSank) asset.location = 'Lost at sea';
+    else if (v.location?.port){
+      asset.location = v.location.port;
+      const venture = findVenture(asset.linkedVentureId || v.ventureId);
+      if (venture) venture.currentPort = asset.location;
+    }
+    saveState();
   }
 
   // Useful bridge for gcc-voyage-trade.js / gcc-voyage.js.
@@ -889,6 +905,7 @@
     createVenture,
     createAsset,
     applyVoyageResult,
+    recordVessel,
     getBalance: accountBalance,
     findCharacter:(id)=>clone(findCharacter(id)),
     findVenture:(id)=>clone(findVenture(id)),

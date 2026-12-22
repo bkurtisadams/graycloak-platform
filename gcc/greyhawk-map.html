@@ -1143,7 +1143,8 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 #gh-field select{background:#151310;color:inherit;padding:7px;border:1px solid #725939}
 #gh-field .pair:last-child{position:sticky;bottom:0;background:#201d19;padding:5px 0}
 </style>
-<script src="gcc-voyage.js?v=72368540"></script>
+<script src="gcc-seafaring.js?v=2390cb32"></script>
+<script src="gcc-voyage.js?v=ad5a74eb"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
 <script src="gcc-subhex-edit.js?v=1890"></script>
 <script src="gcc-subhex-view.js?v=1888"></script>
@@ -1152,10 +1153,10 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-edge-flags.js?v=1ad72b5f"></script>
 <script src="gcc-edges.js?v=dcbccffb"></script>
 <script src="gcc-settings.js?v=4d923820"></script>
-<script src="gcc-finance.js?v=dafc72e1"></script>
+<script src="gcc-finance.js?v=1c743297"></script>
 <script src="gcc-voyage-trade.js?v=f8b97fb6"></script>
-<script src="gcc-voyage-finance.js?v=171d4930"></script>
-<script src="gcc-voyage-cargo.js?v=12ef5156"></script>
+<script src="gcc-voyage-finance.js?v=c13da830"></script>
+<script src="gcc-voyage-cargo.js?v=cf263309"></script>
 <script>
 // ── FIXED CANONICAL GRID ──────────────────────────────────────────────────────
 // Darlene World of Greyhawk map: 145 cols x 97 rows of flat-top hexes.
@@ -1432,90 +1433,8 @@ function emitMountRestEvent(j){
   });
 }
 
-// ── DMG WATER TRAVEL ─────────────────────────────────────────────────────────
-// DMG 1e (p.55) MOVEMENT AFLOAT tables, miles/day. Two propulsions per
-// vessel × five water types. `null` means the vessel cannot use that
-// water type (DMG "—"). Where DMG gave a range (e.g. small galley sail
-// lake = 70-80) we use the midpoint; the per-day table already factors
-// in typical sailing windows. The DMG 5–20% storm/wind reduction
-// rule is GM-applied flavor for now (Phase 2 polish).
-//
-// Vessel naming: per-day "boat, small" = per-hour "Rowboat" → small_boat.
-// Per-day "barge" was a single entry; per-hour split into small/large.
-// We carry both barges as distinct vessels; the per-day rate matches.
-const SHIP_VESSELS = {
-  raft:           { label: 'Raft' },
-  small_boat:     { label: 'Small Boat / Rowboat' },
-  barge_small:    { label: 'Barge, small' },
-  barge_large:    { label: 'Barge, large' },
-  galley_small:   { label: 'Galley, small' },
-  galley_large:   { label: 'Galley, large' },
-  merchant_small: { label: 'Merchant, small' },
-  merchant_large: { label: 'Merchant, large' },
-  warship:        { label: 'Warship' },
-};
-// Per-day mi/day. Rows: vessel. Columns: water type. Values for each
-// propulsion. null = "—" (unable). Order: lake, marsh, river, sea, stream.
-const SHIP_RATES = {
-  oared: {
-    raft:           { lake: 15, marsh:  5, river: 15, sea: null, stream: 10 },
-    small_boat:     { lake: 30, marsh: 15, river: 35, sea: null, stream: 25 },
-    barge_small:    { lake: 20, marsh:  5, river: 20, sea: null, stream: null },
-    barge_large:    { lake: 20, marsh:  5, river: 20, sea: null, stream: null },
-    galley_small:   { lake: 40, marsh:  5, river: 40, sea:   30, stream: null },
-    galley_large:   { lake: 30, marsh: null, river: 30, sea: 30, stream: null },
-    merchant_small: { lake: 10, marsh: null, river: 15, sea: 20, stream: null },
-    merchant_large: { lake: 10, marsh: null, river: 10, sea: 15, stream: null },
-    warship:        { lake: 10, marsh: null, river: 10, sea: 20, stream: null },
-  },
-  sailed: {
-    raft:           { lake: 30, marsh: 10, river: 30, sea: null, stream: 15 },
-    small_boat:     { lake: 80, marsh: 20, river: 60, sea: null, stream: 40 },
-    barge_small:    { lake: 50, marsh: 10, river: 40, sea: null, stream: null },
-    barge_large:    { lake: 50, marsh: 10, river: 40, sea: null, stream: null },
-    galley_small:   { lake: 75, marsh: null, river: 60, sea: 50, stream: null }, // 70–80 mid
-    galley_large:   { lake: 55, marsh: null, river: 50, sea: 50, stream: null }, // 50–60 mid
-    merchant_small: { lake: 55, marsh: null, river: 50, sea: 50, stream: null }, // 50–60 mid
-    merchant_large: { lake: 30, marsh: null, river: 35, sea: 35, stream: null }, // 25–35 mid
-    warship:        { lake: 45, marsh: null, river: 40, sea: 50, stream: null }, // 40–50 mid
-  },
-};
-// Per-hour speeds (mph) for tactical / voyage-sim use. Not consulted by
-// the journey planner v1 — baked here so the data is together. Per the
-// DMG: max-sail assumes Strong Breeze; max-oar is short-burst (10–20 min).
-// Raft has no per-hour DMG entry; voyage sim falls back to the per-day
-// rate / 12 if it ever needs hourly raft speeds.
-const SHIP_HOURLY_MPH = {
-  small_boat:     { sailNorm: 2,   sailMax: 3, oarNorm: 1,    oarMax: 2 },
-  barge_small:    { sailNorm: 2,   sailMax: 3, oarNorm: 1,    oarMax: 1 },
-  barge_large:    { sailNorm: 1,   sailMax: 2, oarNorm: 0.5,  oarMax: 1 },
-  galley_small:   { sailNorm: 6,   sailMax: 9, oarNorm: 5,    oarMax: 8 },
-  galley_large:   { sailNorm: 4,   sailMax: 7, oarNorm: 4,    oarMax: 8 },
-  merchant_small: { sailNorm: 5,   sailMax: 7, oarNorm: 0.5,  oarMax: 1 },
-  merchant_large: { sailNorm: 3,   sailMax: 5, oarNorm: 0.25, oarMax: 0.5 },
-  warship:        { sailNorm: 4,   sailMax: 6, oarNorm: 0.5,  oarMax: 1 },
-};
-// Default propulsion: prefer sailed where the vessel supports it on
-// that water type, fall back to oared if no sailed rate exists. Returns
-// either 'sailed' or 'oared', or null if neither propulsion works.
-function shipDefaultPropulsion(vessel, waterType){
-  if (!vessel || !waterType) return null;
-  if (SHIP_RATES.sailed[vessel]?.[waterType] != null) return 'sailed';
-  if (SHIP_RATES.oared [vessel]?.[waterType] != null) return 'oared';
-  return null;
-}
-// mi/day for vessel × water type × propulsion. Pass propulsion='auto'
-// (default) to apply the sailed-first/oared-fallback rule. Returns null
-// if the vessel cannot use that water type with that propulsion.
-function shipMilesPerDay(vessel, waterType, propulsion){
-  if (!vessel || !waterType) return null;
-  const prop = (propulsion === 'auto' || !propulsion)
-    ? shipDefaultPropulsion(vessel, waterType)
-    : propulsion;
-  if (!prop) return null;
-  const v = SHIP_RATES[prop]?.[vessel]?.[waterType];
-  return (v == null) ? null : v;
-}
+// Shared DMG ship rates and propulsion. The map owns terrain and journey time.
+const { SHIP_VESSELS, SHIP_RATES, SHIP_HOURLY_MPH, shipDefaultPropulsion, shipMilesPerDay } = GCCSeafaring;
 // Resolve the water type at a hex for ship-mode travel:
 //   river / great_river  → 'river'  (from gcc-paths)
 //   stream               → 'stream' (from gcc-paths; ships can use rafts/small boats here)
@@ -1578,34 +1497,8 @@ function waterTypeAtHex(col, row){
   if (String(terrain).startsWith('water')) return 'sea';
   return null;
 }
-// Current modifier for a river-edge crossing. Adds C×8 mi/day going
-// downstream, subtracts C×8 going upstream. Streams use the same rule
-// per DMG. Returns 0 if there's no river on the edge or the river has
-// no current/downstream marker.
-function shipCurrentModifier(prevCol, prevRow, hexCol, hexRow){
-  if (typeof GCCPaths === 'undefined') return 0;
-  const info = GCCPaths.edgeRiverInfo(prevCol, prevRow, hexCol, hexRow);
-  if (!info || !info.river) return 0;
-  const c = info.river.current;
-  if (!c || c <= 0) return 0;
-  // Each hex in a river chain owns its own segment with an entryEdge,
-  // exitEdge, and downstreamEdge. To decide direction of travel:
-  //   prev's segment.downstreamEdge points at hex  →  going downstream
-  //   hex's  segment.downstreamEdge points at prev →  going upstream
-  // (Both should be consistent; we check prev first.)
-  const ePrevToHex = GCCPaths.edgeBetween(prevCol, prevRow, hexCol, hexRow);
-  if (ePrevToHex >= 0){
-    for (const seg of GCCPaths.riversAt(prevCol, prevRow)){
-      if (seg.downstreamEdge === ePrevToHex) return c * 8;
-    }
-  }
-  const eHexToPrev = GCCPaths.edgeBetween(hexCol, hexRow, prevCol, prevRow);
-  if (eHexToPrev >= 0){
-    for (const seg of GCCPaths.riversAt(hexCol, hexRow)){
-      if (seg.downstreamEdge === eHexToPrev) return -(c * 8);
-    }
-  }
-  return 0;
+function shipStepAt(route, index, vessel){
+  return GCCSeafaring.shipStep(route, index, vessel, waterTypeAtHex, window.GCCPaths?.edgeRiverCurrentMph);
 }
 
 // ── REGIONS ───────────────────────────────────────────────────────────────────
@@ -1929,88 +1822,12 @@ function hexLine(c1, r1, c2, r2){
 }
 
 // ── SHIP-MODE WATER PATHFINDER ───────────────────────────────────────────────
-// A* over water-only neighbors for journey-planner ship mode. The
-// "navigable" predicate is richer than the voyage simulator's
-// isWaterHex: it accepts open water (lake/sea), navigable rivers
-// (river/great_river — streams allowed for vessels with stream rates),
-// and marsh (swamp terrain) for vessels that can navigate marsh.
-// Land allowed only at start/goal so a port on a land hex can launch.
-// Same flat-top odd-q neighbor convention as the voyage simulator
-// (gcc-voyage.js HEX_NB_EVEN/HEX_NB_ODD).
-const SHIP_PATH_NB_EVEN = [[-1,-1],[0,-1],[1,-1],[1,0],[0,1],[-1,0]];
-const SHIP_PATH_NB_ODD  = [[-1, 0],[0,-1],[1, 0],[1,1],[0,1],[-1,1]];
-function _shipPathNeighbors(col, row){
-  const d = (col & 1) ? SHIP_PATH_NB_ODD : SHIP_PATH_NB_EVEN;
-  return d.map(([dc, dr]) => ({ col: col + dc, row: row + dr }));
-}
-function _shipPathInGrid(col, row){
-  const gc = (typeof GRID_COLS !== 'undefined') ? GRID_COLS : 146;
-  const gr = (typeof GRID_ROWS !== 'undefined') ? GRID_ROWS : 97;
-  return col >= 0 && row >= 0 && col < gc && row < gr;
-}
-function _shipPathNavigable(col, row, vessel){
-  const water = waterTypeAtHex(col, row);
-  if (water == null) return false;
-  // Port hexes (onWater landmarks) are always traversable by any vessel —
-  // ports are by definition somewhere ships dock. The travel-cost calc
-  // resolves the actual water type from the adjacent water on either
-  // side of the port hex.
-  if (water === 'port') return true;
-  // Vessel must have a non-null rate for this water type in either
-  // propulsion. shipDefaultPropulsion returns null when no rate exists.
-  return shipDefaultPropulsion(vessel, water) != null;
-}
-// Returns array of {col,row} from start to goal inclusive, or null if
-// no path exists. Endpoints are allowed to be non-navigable so a party
-// at a land-side port can embark; intermediates must be navigable.
+// Preserve vessel-specific water restrictions and the planner's port policy.
 function findShipPath(start, goal, vessel, opts){
-  opts = opts || {};
-  const maxIter = opts.maxIter || 10000;
-  if (!start || !goal || !vessel) return null;
-  const startKey = `${start.col}-${start.row}`;
-  const goalKey  = `${goal.col}-${goal.row}`;
-  if (startKey === goalKey) return [{ col: start.col, row: start.row }];
-  const open = new Map();
-  const closed = new Set();
-  const came = new Map();
-  const gScore = new Map();
-  const h = (a, b) => hexDistance(a.col, a.row, b.col, b.row);
-  open.set(startKey, { col: start.col, row: start.row, f: h(start, goal) });
-  gScore.set(startKey, 0);
-  let iter = 0;
-  while (open.size && iter++ < maxIter){
-    let bestKey = null, bestNode = null, bestF = Infinity;
-    for (const [k, v] of open){
-      if (v.f < bestF){ bestF = v.f; bestKey = k; bestNode = v; }
-    }
-    if (bestKey === goalKey){
-      const path = [];
-      let k = bestKey;
-      while (k){
-        const [c, r] = k.split('-').map(Number);
-        path.unshift({ col: c, row: r });
-        k = came.get(k);
-      }
-      return path;
-    }
-    open.delete(bestKey);
-    closed.add(bestKey);
-    for (const nb of _shipPathNeighbors(bestNode.col, bestNode.row)){
-      if (!_shipPathInGrid(nb.col, nb.row)) continue;
-      const nbKey = `${nb.col}-${nb.row}`;
-      if (closed.has(nbKey)) continue;
-      const atEndpoint = (nbKey === startKey || nbKey === goalKey);
-      if (!atEndpoint && !_shipPathNavigable(nb.col, nb.row, vessel)) continue;
-      const tentativeG = (gScore.get(bestKey) || 0) + 1;
-      if (tentativeG < (gScore.get(nbKey) ?? Infinity)){
-        came.set(nbKey, bestKey);
-        gScore.set(nbKey, tentativeG);
-        const f = tentativeG + h(nb, goal);
-        open.set(nbKey, { col: nb.col, row: nb.row, f });
-      }
-    }
-  }
-  return null;
+  return GCCSeafaring.shipRoute(start, goal, vessel, {
+    inGrid:(col,row) => col >= 0 && row >= 0 && col < GRID_COLS && row < GRID_ROWS,
+    waterAt:waterTypeAtHex, riverAt:window.GCCPaths?.edgeRiverCurrentMph, maxIter:opts?.maxIter || 10000
+  });
 }
 
 // ── GREYHAWK COMMON CALENDAR ─────────────────────────────────────────────────
@@ -2120,63 +1937,26 @@ function computeJourneyDuration(route, profile){
       // current modifier (river/stream only). Impassable if the hex
       // has no water type for ships (party tried to sail across land)
       // or the vessel can't navigate that water type.
-      let water = waterTypeAtHex(hex.col, hex.row);
-      // Port hexes (onWater landmark on a land hex) are sentinel
-      // 'port' — substitute the water type from the previous hex so
-      // the day cost is whatever the ship was already sailing on.
-      // Falls back to scanning forward in the route if the journey
-      // starts at a port (i=1 with prev=origin port). Last-ditch
-      // fallback: 'lake' (conservative — admits all vessel types).
-      if (water === 'port'){
-        let sub = waterTypeAtHex(prev.col, prev.row);
-        if (sub === 'port' || sub == null){
-          // Look ahead for a non-port water type.
-          for (let j = i + 1; j < route.length; j++){
-            const w = waterTypeAtHex(route[j].col, route[j].row);
-            if (w && w !== 'port'){ sub = w; break; }
-          }
-        }
-        water = (sub && sub !== 'port') ? sub : 'lake';
-      }
+      const { water, base:baseMpd, miles:mpd, delta, riverName } = shipStepAt(route, i, profile.vessel);
       if (water == null){
         impassable = true;
         reason = `${hexIdStr(hex.col, hex.row)} (${TERRAIN[terrain]?.label || terrain}) is not navigable`;
         break;
       }
-      let mpd = shipMilesPerDay(profile.vessel, water, 'auto');
       if (mpd == null || mpd <= 0){
         const vlabel = SHIP_VESSELS[profile.vessel]?.label || profile.vessel;
         impassable = true;
         reason = `${hexIdStr(hex.col, hex.row)} (${water}) — ${vlabel} cannot navigate ${water}`;
         break;
       }
-      // Current modifier on rivers/streams. Capped at zero so a strong
-      // upstream current can't make the day count negative; a vessel
-      // unable to make headway against current is a stall (Phase 2 polish).
-      // Track the signed effect so the dialog can surface "Current:
-      // ±N day(s)" with a per-river breakdown.
-      if (water === 'river' || water === 'stream'){
-        const baseMpd = mpd;
-        const delta = shipCurrentModifier(prev.col, prev.row, hex.col, hex.row);
-        mpd = Math.max(1, mpd + delta);
-        if (delta !== 0){
-          // Time saved (delta>0) or lost (delta<0) on this hex vs. base.
-          // hexDays(base) − hexDays(actual) is signed: + when faster.
-          const hexDaysBase   = HEX_MILES / baseMpd;
-          const hexDaysActual = HEX_MILES / mpd;
-          currentEffectDays += (hexDaysBase - hexDaysActual);
-          // Per-river breakdown for the dialog.
-          const info = (typeof GCCPaths !== 'undefined' && GCCPaths.edgeRiverInfo)
-            ? GCCPaths.edgeRiverInfo(prev.col, prev.row, hex.col, hex.row)
-            : null;
-          const rname = info?.river?.name || 'river';
-          const cur = currentByRiver.get(rname) || { miles: 0, dir: null };
-          cur.miles += delta;
-          // Track direction; flips to 'mixed' on disagreement.
-          const thisDir = delta > 0 ? 'with' : 'against';
-          cur.dir = (cur.dir == null) ? thisDir : (cur.dir === thisDir ? thisDir : 'mixed');
-          currentByRiver.set(rname, cur);
-        }
+      if (delta !== 0){
+        currentEffectDays += HEX_MILES / baseMpd - HEX_MILES / mpd;
+        const rname = riverName || 'river';
+        const cur = currentByRiver.get(rname) || { miles:0, dir:null };
+        cur.miles += delta;
+        const dir = delta > 0 ? 'with' : 'against';
+        cur.dir = !cur.dir || cur.dir === dir ? dir : 'mixed';
+        currentByRiver.set(rname, cur);
       }
       totalDays += HEX_MILES / mpd;
     } else {
@@ -6174,21 +5954,7 @@ function buildJourneyTimeline(route, profile){
     if (profile.mode === 'flying'){
       mpd = flightMilesPerDay(profile.vehicle);
     } else if (profile.mode === 'ship'){
-      let water = waterTypeAtHex(h.col, h.row);
-      if (water === 'port'){
-        let sub = waterTypeAtHex(prev.col, prev.row);
-        if (sub === 'port' || sub == null){
-          for (let j = i + 1; j < route.length; j++){
-            const w = waterTypeAtHex(route[j].col, route[j].row);
-            if (w && w !== 'port'){ sub = w; break; }
-          }
-        }
-        water = (sub && sub !== 'port') ? sub : 'lake';
-      }
-      mpd = water ? shipMilesPerDay(profile.vessel, water, 'auto') : null;
-      if (mpd != null && (water === 'river' || water === 'stream')){
-        mpd = Math.max(1, mpd + shipCurrentModifier(prev.col, prev.row, h.col, h.row));
-      }
+      mpd = shipStepAt(route, i, profile.vessel).miles;
     } else {
       const t = TERRAIN[terrain];
       const hasRiver = (typeof GCCPaths !== 'undefined') &&
@@ -8783,7 +8549,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.41.0';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.41.2';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge[hidden],#topbar #btn-hex-edit{display:none!important}

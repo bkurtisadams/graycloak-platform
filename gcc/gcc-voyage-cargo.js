@@ -1,4 +1,4 @@
-// gcc-voyage-cargo.js v0.2.2 - Port Markets + Cargo Manifest for GCC Voyage
+// gcc-voyage-cargo.js v0.2.3 - Port Markets + Cargo Manifest for GCC Voyage
 // v0.2.2: per-sale customs uses the port call's rolled 2d10% rate
 //   (GCCVoyage.customsRatePct) when one is active at this port; the
 //   per-port customsPct is the fallback outside a voyage port call.
@@ -25,7 +25,7 @@
 (function(){
   if (typeof window === 'undefined') return;
 
-  const VERSION = '0.2.2';
+  const VERSION = '0.2.3';
   const STORAGE_KEY = 'gcc.voyage.cargo.v1';
   const LOAD_CN = 10000;
   const $ = (sel, root=document) => root.querySelector(sel);
@@ -221,6 +221,7 @@
     if (vloc?.port) return { port:vloc.port, label:vloc.label || vloc.port, underway:false };
     const asset = selectedAsset();
     const venture = selectedVenture();
+    if (asset?.voyageCondition?.shipSank) return { port:'', label:'Lost at sea', underway:true, reason:'Ship lost.' };
     const port = asset?.location || venture?.currentPort || DEFAULT_PORT;
     return { port, label:port, underway:false };
   }
@@ -244,12 +245,19 @@
     return Math.max(0, Math.round(Number(gross || 0) * rate / 100));
   }
 
+  // Keep sales separate. Selling a lot or changing the selected ship cannot
+  // replenish the same port's supply during the same game day.
+  function stockKey(port, cargoId){
+    return JSON.stringify([currentGameDate(), port, cargoId]);
+  }
+
   function availableLoads(port, cargoId){
     const market = marketFor(port);
     const size = Number(market.sizeMod || 0);
     const typeIndex = Object.keys(CARGO_TYPES).indexOf(cargoId) + 1;
     const seed = stableHash(`${port}:${cargoId}`);
-    return Math.max(1, ((seed % 12) + 4 + (size * 2)) - Math.max(0, typeIndex - 2));
+    const supply = Math.max(1, ((seed % 12) + 4 + (size * 2)) - Math.max(0, typeIndex - 2));
+    return Math.max(0, supply - (store.purchases?.[stockKey(port, cargoId)] || 0));
   }
 
   function stableHash(text){
@@ -325,9 +333,6 @@
         eventMeta:eventMeta || {}
       }
     });
-    if (finance.applyVoyageResult && link.ventureId && port){
-      finance.applyVoyageResult({ ventureId:link.ventureId, assetId:link.assetId, port, voyageId });
-    }
     return entry;
   }
 
@@ -345,6 +350,10 @@
     if (loads > avail) throw new Error(`Only ${avail} load(s) are available from this port market today.`);
     const unit = price(info.port, cargoId, 'buy');
     const total = unit * loads;
+    const account = selectedAccount();
+    const balance = financeApi()?.getBalance?.(account.type, account.id);
+    if (Number.isFinite(balance) && total > balance) throw new Error('Insufficient funds for this purchase.');
+    const key = stockKey(info.port, cargoId);
     const entry = postCargoTransaction({
       category:'cargo_purchase',
       direction:'expense',
@@ -355,6 +364,8 @@
       eventMeta:{ cargoId, cargoName:type.name, loads, unitGp:unit, grossGp:total, loadCn:LOAD_CN, manifestId:manifest.id }
     });
 
+    store.purchases ||= {};
+    store.purchases[key] = (store.purchases[key] || 0) + loads;
     manifest.cargo.unshift({
       id:uid('cargo'),
       cargoId,
@@ -454,7 +465,7 @@
         </div>
         <div class="vc-lot-act">
           <input class="ve-input vc-qty" data-vc-buy-qty="${esc(id)}" type="number" min="0" max="${esc(avail)}" value="1">
-          <button class="ve-btn vc-inline" data-vc-buy="${esc(id)}"${disabled}>Buy &amp; Post</button>
+          <button class="ve-btn vc-inline" data-vc-buy="${esc(id)}"${avail ? disabled : ' disabled'}>Buy &amp; Post</button>
         </div>
       </div>`;
     }).join('');

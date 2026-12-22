@@ -1,4 +1,4 @@
-// test-voyage-end.mjs — headless harness for gcc-voyage.js v0.11.0
+// Voyage V2 regression harness. Run with node from any working directory.
 // Covers the handoff test cases: end mid-leg with pending items, end after
 // arrival with pending items, start-over-finished, refresh mid-voyage,
 // make port early (mid-leg + at-a-stopover), archive integrity.
@@ -21,7 +21,7 @@ const noopEl = () => ({
 const documentShim = {
   readyState: 'complete',
   addEventListener(){}, removeEventListener(){}, dispatchEvent(){ return true; },
-  getElementById(){ return null; },
+  getElementById(id){ return id === 'btn-voyage' ? noopEl() : null; },
   querySelector(){ return null; }, querySelectorAll(){ return []; },
   createElement(){ return noopEl(); },
   createElementNS(){ return noopEl(); },
@@ -37,7 +37,7 @@ const ctx = {
   setTimeout, clearTimeout,
   // GCCDialog present → confirmDialog uses it; responses scripted per test
   GCCDialog: { confirm: async (title, msg, opts) => { confirmLog.push({ title, msg, opts }); return confirmResponses.length ? confirmResponses.shift() : true; } },
-  GCCLandmarks: { getByName: () => null, list: () => [], setOverride: () => false },
+  GCCLandmarks: { getByName: name => ({ id:{ col:2+2*['Gradsul','Seaton','Westkeep','Dyvers'].indexOf(name), row:5 } }), list: () => [], setOverride: () => false },
   GCCTerrain: { get: () => 'water' },
   GCCPaths: null,
   showToast: () => {},
@@ -49,7 +49,8 @@ const ctx = {
 ctx.window = ctx; ctx.globalThis = ctx;
 ctx.window.confirm = () => { throw new Error('window.confirm reached — GCCDialog path not used'); };
 vm.createContext(ctx);
-vm.runInContext(readFileSync('/home/claude/gcc/gcc-voyage.js', 'utf8'), ctx);
+loadModule('gcc-seafaring');
+vm.runInContext(readFileSync(new URL('./gcc-voyage.js', import.meta.url), 'utf8'), ctx);
 
 const V = ctx.window.GCCVoyage;
 if (!V) throw new Error('GCCVoyage did not load');
@@ -123,26 +124,26 @@ ok(arc[0].settlement.pending.some(a => a.status==='pending'), 'unposted arrival 
 // ── TEST 4: startVoyage over FINISHED voyage with pending → confirm fires ──
 section('startVoyage over finished voyage with unposted settlement');
 makeVoyage({ finished:true, pending:1 });
-// startVoyage needs routeLegs + panel; give it routeLegs and a fake panel that
-// aborts after the confirm+archive by having no querySelector results.
-V.state.routeLegs = [{ from:'Gradsul', to:'Seaton', distance:120, waterType:'coastal', distanceSource:'manual', path:null }];
-V.state.panelEl = null; // enter() not called; startVoyage reads state.panelEl → would throw after archive
-confirmLog = []; confirmResponses = [true];
-let threw = false;
-try { await ctx.window.GCCVoyage.state && await vmStart(); } catch (e){ threw = true; }
-async function vmStart(){ /* placeholder replaced below */ }
-// call through a fresh reference — startVoyage isn't exported, so exercise via
-// the exported path used by the UI: not available. Instead verify the guard
-// logic directly by re-running the exported archive + reading the confirm.
-// (The confirm-and-archive block runs before any panel access.)
-// Simulate: replicate guard by calling endVoyage-equivalent path is not
-// possible headless; assert via source inspection instead.
-const src = readFileSync('/home/claude/gcc/gcc-voyage.js', 'utf8');
-ok(/async function startVoyage/.test(src), 'startVoyage is async');
-ok(/else if \(pending\.length\)/.test(src), 'finished-voyage-with-pending branch exists');
-ok(/archiveVoyage\(state\.voyage, 'replaced'\)/.test(src), 'replaced voyages are archived');
-const svStart = src.indexOf('async function startVoyage');
-ok(src.indexOf("archiveVoyage(state.voyage, 'replaced')", svStart) < src.indexOf('const p = state.panelEl', svStart), 'archive happens before panel reads');
+const src = readFileSync(new URL('./gcc-voyage.js', import.meta.url), 'utf8');
+V.state.routeLegs = [{ from:'Gradsul', to:'Seaton', distance:120, waterType:'coastal', distanceSource:'manual' }];
+const controls = { 've-ship':'cog', 've-hull':'20', 've-speed':'60', 've-complement':'10' };
+const panel = { ...noopEl(), querySelector(sel){
+  if (sel.startsWith('#ve-') && !/pane|dock|body|helm|log/.test(sel)) return {style:{},value:controls[sel.slice(1)] || ''};
+  return null;
+}};
+V.state.panelEl = panel;
+const old = V.state.voyage;
+confirmLog = []; confirmResponses = [false,true,true];
+await V.startVoyage();
+ok(V.state.voyage === old && /Unsettled/.test(confirmLog[0].title), 'declining preserves existing voyage');
+ctx.GCCTerrain.get = () => 'land';
+await V.startVoyage();
+ok(V.state.voyage === old && V.getArchivedVoyages().length === 2, 'no dry shortcut or premature archive');
+ctx.GCCTerrain.get = () => 'water_fresh';
+await V.startVoyage();
+ok(V.state.voyage !== old && V.state.voyage.legs[0].path.length === 3, 'water path validated before replacement');
+ok(V.getArchivedVoyages()[0].endReason === 'replaced', 'valid replacement archives prior voyage');
+V.state.panelEl = null;
 
 // ── TEST 5: refresh mid-voyage then end ────────────────────────────────────
 section('Refresh mid-voyage (save → reload) then end');
@@ -229,7 +230,7 @@ vm.runInContext(`
   globalThis.__origRandom = Math.random;
   globalThis.__randQueue = [];
   Math.random = function(){
-    return globalThis.__randQueue.length ? globalThis.__randQueue.shift() : globalThis.__origRandom();
+    return globalThis.__randQueue.length ? globalThis.__randQueue.shift() : 0.97;
   };
 `, ctx);
 function seedRand(...vals){ vm.runInContext(`globalThis.__randQueue = ${JSON.stringify(vals)}`, ctx); }
@@ -241,11 +242,9 @@ ctx.GCCDialog.choose = async (title, choices, opts) => {
   chooseLog.push({ title, n: choices.length, opts });
   return chooseResponses.length ? chooseResponses.shift() : 0;
 };
-// Stub weather to a controllable fixed day
-let fixedWeather = null;
-ctx.GCCWeather = null; // force internal fallback? No — voyage uses generateWeather internal path when GCCWeather absent.
-
-function calmWeather(){ return null; } // marker; we drive via wind-speed seeds below
+const fair = { wind:{ speed:25, force:'Breeze' }, sky:'Clear', precipitation:{}, voyageEffects:{movementMultiplier:1} };
+let fixedWeather = fair;
+ctx.GCCWeather = {generateDailyWeather:()=>fixedWeather};
 
 section('shipConditionMods via voyage pane math — hull damage slows ship');
 makeVoyage({ legIdx:0, milesOnLeg:0, pending:0 });
@@ -302,18 +301,8 @@ section('Broken mast halves sailing; posting mast item clears it');
 makeVoyage({ legIdx:0, milesOnLeg:0, pending:0 });
 v12 = V.state.voyage;
 v12.brokenMast = true; v12.quality = 'average'; v12.hullCurrent = v12.hullMax = 20;
-// windSpeed 25 → good sailing (no modifier). Internal fallback generateWeather —
-// verify via a sailed day: miles should be ~half dailySail (60 → 30) when wind is fair.
-// Weather randomness makes exact assert flaky; assert miles ≤ 60% of dailySail across a fair-wind day by retry.
-let halvedSeen = false;
-for (let t=0; t<20 && !halvedSeen; t++){
-  v12.currentLegIdx = 0; v12.milesOnLeg = 0; v12.distanceCovered = 0; v12.hullCurrent = 20; v12.finished = false;
-  const e = await V.advanceOneDay();
-  const note = e.speedInfo?.note || '';
-  if (/broken mast/.test(note)){ halvedSeen = true; ok(true, 'condition note names broken mast on a sailed day'); }
-  if (v12.finished) break;
-}
-if (!halvedSeen){ fail++; console.log('  ✗ FAIL: broken-mast note never appeared in 20 days'); }
+const mastDay = await V.advanceOneDay();
+ok(mastDay.miles === 30 && /broken mast/.test(mastDay.speedInfo.note), 'mast halves sailing speed');
 const mastAction = V.addPendingFinanceAction({ category:'repair', amountGp:300, hullDamage:0, restoreHullAllowed:false, memo:'Step new mast', meta:{ brokenMast:true } });
 V.markPendingFinancePosted(mastAction.id, 'txn_test2', {});
 ok(V.state.voyage.brokenMast === false, 'posting the mast repair clears the flag');
@@ -322,21 +311,19 @@ V.state.voyage = null;
 section('Hostile encounter: fight = engaged day, no progress');
 makeVoyage({ legIdx:0, milesOnLeg:0, pending:0 });
 v12 = V.state.voyage; v12.hullCurrent = v12.hullMax = 20;
-// Force an encounter: encounter check is rollD(20) <= threshold(coastal 2).
-// rollD uses Math.random — first random draw in the day is weather. Too many
-// draws to count reliably; instead retry days until an encounter fires with
-// choose scripted to 1 (fight), asserting the engaged invariant when it does.
-let fought = false;
-chooseResponses = new Array(50).fill(1);
-for (let t=0; t<200 && !fought; t++){
-  v12.currentLegIdx = 0; v12.milesOnLeg = 0; v12.finished = false; v12.shipSank = false; v12.hullCurrent = 20;
-  const e = await V.advanceOneDay();
-  if (e.events.some(ev => /beats to quarters/.test(ev.text))){
-    fought = true;
-    ok(e.miles === 0, 'engaged day makes no progress');
-  }
-}
-ok(fought, 'fight choice reached within 200 simulated days');
+seedRand(0,0,0.8);
+chooseResponses = [1];
+await V.advanceMany(7);
+ok(v12.pendingEncounter && v12.dayNumber === 5 && !v12.log.at(-1).miles, 'fight pauses +7 without progress');
+V.state.voyage = null;
+V.loadState();
+v12 = V.state.voyage;
+ok(v12.pendingEncounter?.name.includes('Pirate') && await V.advanceOneDay() === null, 'fight survives reload and blocks travel');
+await V.makePortEarly();
+await V.endVoyage();
+ok(V.state.voyage === v12 && !v12.finished, 'fight blocks diversion and archive');
+ok(V.resolveEncounter('Won',2,1) && v12.hullCurrent === 18 && v12.crewLost === 1, 'battle result recorded');
+ok(!V.resolveEncounter('Won',2,1) && (await V.advanceOneDay()).miles === 54, 'one result only, 10% hull penalty');
 ok(chooseLog.length > 0 && chooseLog[0].n === 3, 'encounter dialog offered 3 choices');
 V.state.voyage = null;
 chooseResponses = [];
@@ -347,46 +334,44 @@ v12 = V.state.voyage;
 v12.hullCurrent = v12.hullMax = 40; v12.dailySail = 200; // reach Seaton (120 mi) fast
 v12.quality = 'average';
 chooseResponses = new Array(50).fill(0); // auto-evade any encounters
-// advanceMany not exported... check
-ok(typeof V.advanceOneDay === 'function', 'advanceOneDay exported');
-// emulate the +7 loop contract: run advanceMany via the internal path is not
-// exported; assert the source instead.
-const src2 = readFileSync('/home/claude/gcc/gcc-voyage.js', 'utf8');
-ok(/const portEvt = entry\.events\.find\(e => e\.type === 'port'\)/.test(src2) && /Halted: /.test(src2), 'advanceMany halts on port events (source)');
+await V.advanceMany(7);
+ok(v12.dayNumber === 5 && v12.location.port === 'Seaton' && v12.milesOnLeg === 0, 'stops at first port');
+ok(v12.distanceCovered === 120 && v12.log.at(-1).miles === 120, 'unused miles discarded');
+await V.advanceMany(7);
+ok(v12.finished && v12.distanceCovered === 210 && v12.log.at(-1).miles === 90, 'arrival miles bounded');
+const src2 = src;
 ok(/async function advanceMany/.test(src2) && /async function advanceDay/.test(src2), 'advance handlers are async');
 ok(/async function clearRoute/.test(src2) && /Clear route/.test(src2), 'clearRoute confirms via dialog');
 ok(/ve-quality/.test(src2) && /SHIP_QUALITY\[p\.querySelector\('#ve-quality'\)/.test(src2), 'quality selector wired into startVoyage');
-ok(/dailySail:45/.test(src2) && /Dromond \(Large Galley\)/.test(src2), 'template RAW fixes present');
-ok(/Math\.floor\(\(20-w\)\/10\)\*4/.test(src2) && /Math\.floor\(\(w-30\)\/10\)\*8/.test(src2), 'wind modifiers at RAW scale');
+const sea = ctx.GCCSeafaring;
+ok(sea.SHIP_TEMPLATES.find(x=>x.id==='dromond').hull === 16, 'Dromond template available');
+const speed = wind => sea.createRules().calculateSailingSpeed(60, {wind:{speed:wind}}).speed;
+ok(speed(10)===56 && speed(40)===68, 'actual wind modifiers at RAW scale');
 V.state.voyage = null;
 
 section('Wind Damage Table: capsize path (seeded)');
-// rollWindDamage draws Math.random()*100 per category in order:
-// capsize, mast, beams, sail, overboard. Storm base: 20/25/35/45/50 → ÷4 = 5/6.25/8.75/11.25/12.5.
-// Direct invocation isn't exported; verify via source that order + ÷4 + quality overrides exist.
-ok(/base \/ 4/.test(src2), 'wind damage rolls at RAW ÷ 4');
-ok(/capsizeOverride:\{ storm:5, hurricane:15 \}/.test(src2), 'excellent capsize override per RAW');
-ok(/hazardHullDice:\{ gale:\[1,2\], storm:\[1,3\], hurricane:\[1,6\] \}/.test(src2), 'unseaworthy hazard-day dice per RAW');
-ok(/if \(hzLvl\) rollWindDamage\(v, hzLvl, dateStr, events\)/.test(src2), 'wind damage fires on failed pilot check only');
-
+fixedWeather = { ...fair, voyageEffects:{ hazardLevel:'gale', movementMultiplier:1 } };
+for (const [exposure,rolls,sank] of [
+  ['reduced',[.005],false], ['watch',[.005],true],
+  ['watch',[.9,.9,.9,.9,.9,0],false], ['raw',[.9,.9,.9,.9,.9,0],true]
+]){
+  const vessel = makeVoyage();
+  vessel.windExposure = exposure;
+  seedRand(.9,...rolls);
+  await V.advanceOneDay();
+  ok(vessel.shipSank === sank, exposure+' gale check, expected sunk='+sank);
+}
+clearRand();
+fixedWeather = fair;
 section('v0.13.0 helm (source + behavior)');
-const src3 = readFileSync('/home/claude/gcc/gcc-voyage.js', 'utf8');
+const src3 = readFileSync(new URL('./gcc-voyage.js', import.meta.url), 'utf8');
 ok(/function renderHelmStrip/.test(src3) && /function renderHelmFeed/.test(src3) && /function renderHelmFooter/.test(src3), 'helm renderers present');
 ok(/id="ve-helm-footer"/.test(src3) && /data-tab="log">Archive</.test(src3), 'footer element + Archive tab');
 ok(/gcc:voyage:feed/.test(src3) && /GCCTableFeed\?\.postText\?\./.test(src3), 'table-feed mirror contract');
 ok(/VOYAGE_VERSION = '\d+\.\d+\.\d+'/.test(src3) && /ve-ver/.test(src3), 'panel shows module version');
-// behavior: alerts harvested on a mast-snap day
-makeVoyage({ legIdx:0, milesOnLeg:0, pending:0 });
-v12 = V.state.voyage; v12.hullCurrent = v12.hullMax = 20; v12.quality = 'average';
-let alerted = false;
-chooseResponses = new Array(400).fill(0);
-for (let t=0; t<400 && !alerted; t++){
-  v12.currentLegIdx = 0; v12.milesOnLeg = 0; v12.finished = false; v12.shipSank = false;
-  v12.hullCurrent = 20; v12.brokenMast = false; v12.leaking = false;
-  const e = await V.advanceOneDay();
-  if ((v12.alerts || []).some(a => ['mast','leak','arrival','dead','sank','capsize'].includes(a.kind))) alerted = true;
-}
-ok(alerted, 'critical events push v.alerts within 400 sim days');
+v12 = makeVoyage({milesOnLeg:110});
+await V.advanceOneDay();
+ok(v12.alerts.some(a=>a.kind==='arrival'), 'arrival alert');
 ok(V.state.voyage.alerts.every(a => a.id && a.kind && a.text && a.ack === false), 'alert shape sane');
 V.state.voyage = null;
 
@@ -399,9 +384,8 @@ makeVoyage({ legIdx:0, milesOnLeg:110, pending:0 });
 v12 = V.state.voyage;
 v12.hullCurrent = v12.hullMax = 21; v12.dailySail = 30; v12.smuggleSkill = 20; v12.quality = 'average';
 chooseResponses = new Array(20).fill(0);
-let e14 = await V.advanceOneDay(); // 110 + up to 200 crosses the 120-mi leg → arrival
-let guard = 0;
-while ((!v12.portCall) && guard++ < 10){ v12.milesOnLeg = Math.max(v12.milesOnLeg, 115); e14 = await V.advanceOneDay(); }
+const e14 = await V.advanceOneDay();
+ok(e14.miles === 10 && v12.location.mode === 'in_port', 'short stop permits trading');
 ok(!!v12.portCall && v12.portCall.port === 'Seaton', 'arrival creates a port call at the stopover');
 const f14 = v12.portCall.fees;
 ok(f14.entrance >= 11 && f14.entrance <= 20, 'entrance fee d10+10 in range');
@@ -413,7 +397,7 @@ ok(v12.portCall.customs.ratePct >= 2 && v12.portCall.customs.ratePct <= 20, 'cus
 const beforeN = v12.settlement.pending.length;
 V.state.voyage.portCall.fees.queued = false;
 // queuePortFees not exported; exercise via source + direct pending check by simulating what it adds:
-const src4 = readFileSync('/home/claude/gcc/gcc-voyage.js', 'utf8');
+const src4 = readFileSync(new URL('./gcc-voyage.js', import.meta.url), 'utf8');
 ok(/function queuePortFees/.test(src4) && /port_entrance/.test(src4) && /moorage/.test(src4) && /pilotage/.test(src4), 'fee queue posts entrance/moorage/pilot via pending pipe');
 // smuggling: skill 20, sizeMod 1 → target 19; force success then failure via seeded rolls
 seedRand(0.0); // rollD(20) → 1 ≤ 19 success
@@ -421,7 +405,7 @@ vm.runInContext("window.GCCVoyage.state.voyage.portCall.customs.state = 'due'", 
 // attemptSmuggle not exported — assert via customsStatus + source
 ok(V.customsStatus('Seaton') === 'due', 'customsStatus exposes port-call state to cargo module');
 ok(/attemptSmuggle/.test(src4) && /fine = due \* 10/.test(src4), 'caught smuggling fines at 10× customs (RAW)');
-ok(/GCCVoyage\?\.customsStatus\?\.\(port\) === 'waived'/.test(readFileSync('/home/claude/gcc/gcc-voyage-cargo.js','utf8')), 'cargo v0.2.1 waives per-sale customs when smuggled past');
+ok(/GCCVoyage\?\.customsStatus\?\.\(port\) === 'waived'/.test(readFileSync(new URL('./gcc-voyage-cargo.js',import.meta.url),'utf8')), 'cargo v0.2.1 waives per-sale customs when smuggled past');
 clearRand();
 // departure closes the call
 chooseResponses = new Array(10).fill(0);
@@ -432,5 +416,70 @@ ok(/class="ve-hud"/.test(src4) && /holdAppraisal/.test(src4), 'HUD tiles with ho
 V.state.voyage = null;
 delete ctx.GCCVoyageCargo;
 
-console.log(`\n${pass} passed, ${fail} failed (v0.12.0 suite)`);
+section('V1 terminal damage');
+const doomed = makeVoyage({milesOnLeg:119});
+doomed.hullCurrent = 1;
+seedRand(0,0,.8,.99,.9,0);
+const last = await V.advanceOneDay();
+ok(doomed.shipSank && doomed.hullCurrent === 0 && !last.miles && !doomed.portCall, 'evasion loss precedes repair and arrival');
+ok(!V.markPendingFinancePosted(doomed.settlement.pending[0].id,'txn',{repairHull:true}) && !doomed.hullCurrent, 'posting cannot revive wreck');
+ok(doomed.crewLost === 2 && !V.currentPort(), 'crew losses recorded, wreck has no port');
+const leaker = makeVoyage({milesOnLeg:119});
+leaker.leaking = true; leaker.hullCurrent = 1;
+await V.advanceOneDay();
+ok(leaker.shipSank && !leaker.arrivalDate, 'terminal leak prevents false arrival');
+
+section('V1 linked ship and daily markets');
+ctx.document.readyState = 'loading';
+function loadModule(name){ vm.runInContext(readFileSync(new URL('./'+name+'.js',import.meta.url),'utf8'),ctx); }
+for (const name of ['gcc-finance','gcc-voyage-finance','gcc-voyage-cargo']) loadModule(name);
+V.state.panelEl = panel;
+V.state.voyage = null;
+V.state.routeLegs = [{from:'Seaton', to:'Dyvers', distance:10, distanceSource:'manual',waterType:'lake'}];
+await V.startVoyage();
+const ship = () => ctx.GCCFinance.findAsset('asset_surprise');
+const balance = () => ctx.GCCFinance.getBalance('venture','venture_surprise');
+const linked = V.state.voyage;
+ok(linked.assetId === 'asset_surprise' && linked.crewAboard === 10, 'linked asset and crew complement');
+await V.advanceOneDay();
+ok(ship().location === 'Dyvers', 'arrival moves asset without transactions');
+ctx.GCCVoyageFinance.postVoyageTransaction({amountGp:1,category:'repair',direction:'expense',port:'Underway: test'});
+ok(ship().location === 'Dyvers', 'ledger cannot move ship');
+const cargo = ctx.GCCVoyageCargo;
+cargo.setHoldCapacity(100);
+cargo.buyCargo('consumer',10);
+const after = balance();
+loadModule('gcc-voyage-cargo');
+let rejected = '';
+try {ctx.GCCVoyageCargo.buyCargo('consumer',1)} catch(e){rejected=e.message;}
+ok(/Only 0/.test(rejected) && balance()===after, 'market depletion survives reload without extra charge');
+linked.calendar.day++; linked.currentDate = '3 Needfest 576 CY';
+ctx.GCCVoyageCargo.buyCargo('consumer',1);
+ok(balance()<after, 'market restocks on next date');
+linked.hullCurrent = 12; linked.brokenMast = true; linked.leaking = true; linked.crewAboard = 7; linked.crewLost = 3;
+V.addPendingFinanceAction({ hullDamage:8 });
+await V.endVoyage();
+loadModule('gcc-finance');
+await V.startVoyage();
+const next = V.state.voyage;
+ok(next.hullCurrent === 12 && next.brokenMast && next.leaking && next.crewAboard === 7, 'linked condition survives end, reload and restart');
+ok(next.settlement.pending.length === 3, 'outstanding repairs remain available');
+const shortCrew = makeVoyage();
+Object.assign(shortCrew,{crewRequired:10,crewAboard:7,hullCurrent:20});
+ok((await V.advanceOneDay()).miles === 40, 'short crew limits speed to two thirds');
+shortCrew.crewAboard = 4;
+ok(await V.advanceOneDay() === null && shortCrew.dayNumber === 5, 'below half crew stops sailing');
+const storm = makeVoyage({milesOnLeg:45});
+fixedWeather = { ...fair, voyageEffects:{hazardLevel:'storm',stormDriftMiles:30,movementMultiplier:0} };
+seedRand(.97,0,0);
+await V.advanceOneDay();
+ok(storm.distanceCovered === 15 && storm.milesOnLeg === 15, 'storm setback updates route and leg together');
+fixedWeather = fair;
+const concurrent = makeVoyage();
+seedRand(0,0,.8);
+chooseResponses = [1];
+const [first,second] = await Promise.all([V.advanceOneDay(),V.advanceOneDay()]);
+ok(first && !second && concurrent.dayNumber === 5, 'double advance cannot bypass encounter dialog');
+ok(V.resolveEncounter('Ship lost') && concurrent.shipSank && !concurrent.hullCurrent, 'battle loss is terminal');
+console.log(`\n${pass} passed, ${fail} failed (Voyage V2)`);
 process.exit(fail ? 1 : 0);

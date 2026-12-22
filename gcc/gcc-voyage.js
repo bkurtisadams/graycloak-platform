@@ -1,4 +1,5 @@
-// gcc-voyage.js v0.15.0 — 2026-10-05
+// gcc-voyage.js v0.17.0 — Voyage V2, shared rules in gcc-seafaring.js
+// Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
 //   - Storm/hurricane days: d6 storm Force, Ship Sailing at −1 (Force 5)
@@ -277,26 +278,12 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.15.0 loaded');
+  LOG('gcc-voyage.js v0.17.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
-  // Ship templates: dailySail in miles-per-10-hour-sailing-day, hull in HP.
-  // dailyOar: miles-per-day rowed (Seafaring ship table, rowed column).
-  // 0 = no meaningful oar power; ship is dead in the water when becalmed.
-  const SHIP_TEMPLATES = [
-    { id:'cog',           name:'Cog',                   dailySail:35, dailyOar:15, hull:21 },
-    { id:'caravel',       name:'Caravel',               dailySail:48, dailyOar:0,  hull:18 },
-    { id:'sailing_ship',  name:'Sailing Ship, Small',   dailySail:50, dailyOar:20, hull:25 },
-    { id:'galley_large',  name:'Large Galley',          dailySail:50, dailyOar:30, hull:10 },
-    { id:'galley_war',    name:'War Galley',            dailySail:36, dailyOar:12, hull:18 },
-    { id:'sailing_boat',  name:'Sailing Boat (Fishing)',dailySail:60, dailyOar:10, hull:14 },
-    { id:'keelboat',      name:'Keelboat',              dailySail:20, dailyOar:10, hull:9  },
-    { id:'longship',      name:'Longship',              dailySail:45, dailyOar:18, hull:7  },
-    { id:'merchantman',   name:'Merchantman',           dailySail:24, dailyOar:0,  hull:34 },
-    { id:'dromond',       name:'Dromond (Large Galley)',dailySail:50, dailyOar:30, hull:16 },
-    { id:'rowboat',       name:'Rowboat / Skiff',       dailySail:18, dailyOar:9,  hull:3  },
-    { id:'outrigger',     name:'Outrigger',             dailySail:24, dailyOar:18, hull:6  },
-  ];
+  const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
+    REPAIR_GP_PER_HULL, estimateRepairCost, shipConditionMods, checkLoss, hexDistance } = GCCSeafaring;
+  const rules = GCCSeafaring.createRules();
 
   const MONTHS = (window.GCCWeather && Array.isArray(window.GCCWeather.MONTHS))
     ? window.GCCWeather.MONTHS
@@ -306,33 +293,6 @@
       "Reaping","Goodmonth","Harvester","Brewfest",
       "Patchwall","Ready'reat","Sunsebb"
     ];
-
-  const CREW_QUALITY_MOD = { green:-2, average:0, experienced:1, veteran:2 };
-
-  // Seafaring ship quality (DRMG 107). speedMult applies to daily speed;
-  // windDmgMod shifts every Wind Damage Table row in percentage points;
-  // capsizeOverride replaces the capsize row outright (Excellent);
-  // hazardHullDice is the Unseaworthy per-hazard-day structural damage.
-  const SHIP_QUALITY = {
-    unseaworthy: { label:'Unseaworthy', speedMult:0.75, windDmgMod:0,   capsizeOverride:null, hazardHullDice:{ gale:[1,2], storm:[1,3], hurricane:[1,6] } },
-    average:     { label:'Average',     speedMult:1,    windDmgMod:0,   capsizeOverride:null },
-    good:        { label:'Good',        speedMult:1,    windDmgMod:-10, capsizeOverride:null },
-    excellent:   { label:'Excellent',   speedMult:1.1,  windDmgMod:-30, capsizeOverride:{ storm:5, hurricane:15 } },
-  };
-
-  // Seafaring/DMG Wind Damage Table (base %, before quality modifiers).
-  // RAW checks every 6 hours of gale or worse. WIND_EXPOSURE sets how many
-  // rolls a hazard day gets and at what fraction of the table.
-  const WIND_DAMAGE_TABLE = {
-    gale:      { capsize:1,  mast:5,  beams:10, sail:20, overboard:10 },
-    storm:     { capsize:20, mast:25, beams:35, sail:45, overboard:50 },
-    hurricane: { capsize:40, mast:45, beams:50, sail:65, overboard:70 },
-  };
-  const WIND_EXPOSURE = {
-    raw:     { label:'RAW — every 6-hour watch', rolls:4, scale:1 },
-    watch:   { label:'One watch per day',        rolls:1, scale:1 },
-    reduced: { label:'Reduced (house, ¼ watch)', rolls:1, scale:0.25 },
-  };
 
   // ── PORT RESOLUTION ───────────────────────────────────────────────────────
   // Ports are landmark-driven (gcc-landmarks.js reserved isPort for exactly
@@ -409,10 +369,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  // Seafaring: 1 hull point permanently repaired in port for 100 gp/day by
-  // trained workers. (Self-repair by crew is ~50 gp materials + a week.)
-  const REPAIR_GP_PER_HULL = 100;
-  const VOYAGE_VERSION = '0.15.0';
+  const VOYAGE_VERSION = '0.17.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -467,99 +424,21 @@
     catch (err){ LOG('setOverride failed', err); return false; }
   }
 
-  // ── HEX GEOMETRY + WATER PATHFINDING ──────────────────────────────────────
-  // Flat-top hex grid in odd-q offset (odd columns shifted DOWN — matches
-  // greyhawk-map.html hexCenter: y += rowStep*0.5 when col is odd).
-  // Neighbor deltas [NW, N, NE, SE, S, SW] depend on column parity.
-  const HEX_NB_EVEN = [[-1,-1],[0,-1],[1,-1],[1,0],[0,1],[-1,0]];
-  const HEX_NB_ODD  = [[-1, 0],[0,-1],[1, 0],[1,1],[0,1],[-1,1]];
-  function hexNeighbors(col, row){
-    const deltas = (col & 1) ? HEX_NB_ODD : HEX_NB_EVEN;
-    return deltas.map(([dc,dr]) => ({ col:col+dc, row:row+dr }));
-  }
-  // Axial conversion for admissible A* heuristic.
-  function hexDistance(a, b){
-    const aq = a.col, ar = a.row - ((a.col - (a.col & 1)) >> 1);
-    const bq = b.col, br = b.row - ((b.col - (b.col & 1)) >> 1);
-    const dq = aq - bq, dr = ar - br;
-    return (Math.abs(dq) + Math.abs(dq + dr) + Math.abs(dr)) / 2;
-  }
   function isWaterHex(col, row){
     if (typeof GCCTerrain === 'undefined') return false;
-    return GCCTerrain.get(col, row) === 'water';
+    return /^water(?:_|$)/.test(GCCTerrain.get(col, row));
   }
-  // A step a→b is navigable when b is painted water (lake/sea) OR the shared
-  // edge carries a river segment per GCCPaths — rivers are path data with
-  // entry/exit edges, NOT painted terrain, so without this check river legs
-  // ignore the actual river course and wander through stray water paint.
-  // 'with'/'against' = moving along the chain; 'cross' is accepted too
-  // (confluences, and subhex-canonical edges currently report 'cross').
-  function navigableStep(a, b){
-    if (isWaterHex(b.col, b.row)) return true;
-    if (window.GCCPaths && typeof window.GCCPaths.edgeRiverDirection === 'function'){
-      try { if (window.GCCPaths.edgeRiverDirection(a.col, a.row, b.col, b.row)) return true; }
-      catch (err){ /* resolver hiccup — treat as not navigable */ }
-    }
-    return false;
+  function riverEdge(a,b){
+    try { return !!window.GCCPaths?.edgeRiverDirection?.(a.col,a.row,b.col,b.row); }
+    catch { return false; }
   }
   function inGrid(col, row){
     const gc = (typeof GRID_COLS !== 'undefined') ? GRID_COLS : 146;
     const gr = (typeof GRID_ROWS !== 'undefined') ? GRID_ROWS : 97;
     return col >= 0 && row >= 0 && col < gc && row < gr;
   }
-  // A* water-hex search. Land allowed only at start and goal (so a port on
-  // a land hex can launch from / arrive at, but intermediates must be water).
-  // Returns array of {col,row} including both endpoints, or null if no path.
   function findWaterPath(start, goal, opts){
-    opts = opts || {};
-    const maxIter = opts.maxIter || 10000;
-    if (!start || !goal) return null;
-    const startKey = `${start.col}-${start.row}`;
-    const goalKey  = `${goal.col}-${goal.row}`;
-    if (startKey === goalKey) return [{ col:start.col, row:start.row }];
-    const open = new Map();   // key → node {col,row,f}
-    const closed = new Set();
-    const came = new Map();
-    const gScore = new Map();
-    open.set(startKey, { col:start.col, row:start.row, f: hexDistance(start, goal) });
-    gScore.set(startKey, 0);
-    let iter = 0;
-    while (open.size && iter++ < maxIter){
-      // Pick node with lowest f (linear scan — trivially fast for this grid).
-      let bestKey = null, bestNode = null, bestF = Infinity;
-      for (const [k, v] of open){
-        if (v.f < bestF){ bestF = v.f; bestKey = k; bestNode = v; }
-      }
-      if (bestKey === goalKey){
-        const path = [];
-        let k = bestKey;
-        while (k){
-          const [c, r] = k.split('-').map(Number);
-          path.unshift({ col:c, row:r });
-          k = came.get(k);
-        }
-        return path;
-      }
-      open.delete(bestKey);
-      closed.add(bestKey);
-      for (const nb of hexNeighbors(bestNode.col, bestNode.row)){
-        if (!inGrid(nb.col, nb.row)) continue;
-        const nbKey = `${nb.col}-${nb.row}`;
-        if (closed.has(nbKey)) continue;
-        // Navigable water or river edge, except allow start and goal
-        // (for land-side ports).
-        const atEndpoint = (nbKey === startKey || nbKey === goalKey);
-        if (!atEndpoint && !navigableStep(bestNode, nb)) continue;
-        const tentativeG = (gScore.get(bestKey) || 0) + 1;
-        if (tentativeG < (gScore.get(nbKey) ?? Infinity)){
-          came.set(nbKey, bestKey);
-          gScore.set(nbKey, tentativeG);
-          const f = tentativeG + hexDistance(nb, goal);
-          open.set(nbKey, { col:nb.col, row:nb.row, f });
-        }
-      }
-    }
-    return null;
+    return GCCSeafaring.voyageRoute(start, goal, {inGrid, isWater:isWaterHex, riverEdge, maxIter:opts?.maxIter});
   }
 
   // ── PORT PLACEMENT (click a map hex to locate a missing port) ────────────
@@ -672,216 +551,6 @@
       voyageEffects:{ movementMultiplier: windSpeed<=1 ? 0 : windSpeed<=7 ? 0.75 : windSpeed>=73 ? 2 : windSpeed>=55 ? 0.5 : windSpeed>=32 ? 0.75 : 1, navigationPenalty: windSpeed>=55 ? 4 : windSpeed>=32 ? 2 : 0, hazardLevel: windSpeed>=73 ? 'hurricane' : windSpeed>=55 ? 'storm' : windSpeed>=32 ? 'gale' : null, speedNote:'' }
     };
   }
-  // RAW: each full 10% of hull damage slows the ship 10%; at 75% damage
-  // she is dead in the water. Quality speed multiplier and a broken mast
-  // (sail halved) stack in. Returns the combined daily-speed multiplier.
-  function shipConditionMods(v = state.voyage){
-    if (!v) return { multiplier:1, deadInWater:false, note:'' };
-    const bits = [];
-    let mult = 1;
-    const q = SHIP_QUALITY[v.quality] || SHIP_QUALITY.average;
-    if (q.speedMult !== 1){
-      mult *= q.speedMult;
-      bits.push(`${q.label.toLowerCase()} ${q.speedMult > 1 ? '+' : ''}${Math.round((q.speedMult - 1) * 100)}%`);
-    }
-    if (v.brokenMast){ mult *= 0.5; bits.push('broken mast −50%'); }
-    const dmgPct = v.hullMax ? Math.max(0, 1 - Number(v.hullCurrent || 0) / Number(v.hullMax)) : 0;
-    if (dmgPct >= 0.75) return { multiplier:0, deadInWater:true, note:'Dead in the water.', dmgPct };
-    const steps = Math.floor(dmgPct * 10);
-    if (steps > 0){ mult *= (1 - steps / 10); bits.push(`hull damage −${steps * 10}%`); }
-    return { multiplier:mult, deadInWater:false, note: bits.length ? `(${bits.join(', ')})` : '', dmgPct };
-  }
-
-  // One pass over the Wind Damage Table for the hazard day the captain
-  // lost control. Rolls capsize first (and stops there); mast and beams
-  // set persistent flags cleared by posting their Voyage Ledger repair
-  // item; torn rigging is d6 hull with spares bent on by morning.
-  function rollWindDamage(v, hazardLevel, dateStr, events){
-    const exp = WIND_EXPOSURE[v.windExposure] || WIND_EXPOSURE.reduced;
-    for (let i = 0; i < exp.rolls && !v.shipSank; i++) rollWindDamageOnce(v, hazardLevel, dateStr, events, exp.scale);
-  }
-  function rollWindDamageOnce(v, hazardLevel, dateStr, events, scale){
-    const row = WIND_DAMAGE_TABLE[hazardLevel];
-    if (!row) return;
-    const q = SHIP_QUALITY[v.quality] || SHIP_QUALITY.average;
-    const pct = key => {
-      let base = row[key];
-      if (key === 'capsize' && q.capsizeOverride && q.capsizeOverride[hazardLevel] != null) base = q.capsizeOverride[hazardLevel];
-      else base = Math.max(0, base + q.windDmgMod);
-      return base * scale;
-    };
-    const hit = key => (Math.random() * 100) < pct(key);
-    if (hit('capsize')){
-      v.shipSank = true;
-      v.finished = true;
-      events.push({ type:'damage', text:`☠ The ship CAPSIZES in the ${hazardLevel}! She goes down at once — all hands Save vs. Death or be trapped in the wreck.` });
-      return;
-    }
-    if (hit('mast') && !v.brokenMast){
-      v.brokenMast = true;
-      addPendingFinanceAction({
-        category:'repair', direction:'expense', amountGp:300, hullDamage:0,
-        restoreHullAllowed:false, eventType:'broken_mast',
-        memo:`Step a new mast — snapped in the ${hazardLevel} on ${dateStr}.`,
-        day:v.dayNumber, date:dateStr, meta:{ brokenMast:true, hazardLevel }
-      }, v);
-      events.push({ type:'damage', text:'CRACK — the mast snaps! Sailing speed halved until a new mast is stepped in port (see Voyage Ledger).' });
-    }
-    if (hit('beams') && !v.leaking){
-      v.leaking = true;
-      addPendingFinanceAction({
-        category:'repair', direction:'expense', amountGp:200, hullDamage:0,
-        restoreHullAllowed:false, eventType:'sprung_beams',
-        memo:`Refit beams sprung in the ${hazardLevel} on ${dateStr}.`,
-        day:v.dayNumber, date:dateStr, meta:{ leaking:true, hazardLevel }
-      }, v);
-      events.push({ type:'damage', text:'Beams spring below the waterline — she is LEAKING (1 hull HP/day until repaired in port; see Voyage Ledger).' });
-    }
-    if (hit('sail')){
-      const dmg = rollD(6);
-      v.hullCurrent -= dmg;
-      v.hullDamageTaken = Number(v.hullDamageTaken || 0) + dmg;
-      const repairGp = estimateRepairCost(dmg, v);
-      addPendingFinanceAction({
-        category:'repair', direction:'expense', amountGp:repairGp, hullDamage:dmg,
-        eventType:'torn_rigging',
-        memo:`Repair rigging torn away in the ${hazardLevel} on ${dateStr}.`,
-        day:v.dayNumber, date:dateStr, meta:{ tornSail:true, hazardLevel }
-      }, v);
-      events.push({ type:'damage', text:`Sails and rigging tear away — hull −${dmg} HP. The crew bends on spares by morning.` });
-    }
-    if (hit('overboard')){
-      events.push({ type:'crew', text:'Man overboard! A crewman is swept into the sea.' });
-    }
-  }
-
-  // Seafaring optional wind rule (non-hazard wind): no sail under 5 mph,
-  // −1" (4 mi/day) per 10 mph under 20, +2" (8 mi/day) per 10 mph over 30.
-  // Gale/storm/hurricane days keep the weather module's force multipliers.
-  function calculateSailingSpeed(baseSpeed, weather){
-    const w = Number(weather?.wind?.speed || 0);
-    const fx = weather?.voyageEffects;
-    const hasPrecipMult = fx && Number.isFinite(fx.precipMultiplier);
-    if (fx && Number.isFinite(fx.movementMultiplier) && (fx.hazardLevel || !hasPrecipMult)){
-      const mult = fx.movementMultiplier;
-      const bonus = Number(fx.bonusMiles || 0);
-      const speed = Math.max(0, Math.round((baseSpeed * mult) + bonus));
-      const force = weather.wind?.force || 'Wind';
-      const bits = [`${force} (${w} mph).`];
-      if (mult === 0) bits.push('No planned-course progress.');
-      else if (mult !== 1) bits.push(`${Math.round(mult * 100)}% planned-course progress.`);
-      else bits.push('Normal planned-course progress.');
-      if (fx.speedNote) bits.push(fx.speedNote);
-      return { speed, note:bits.join(' '), becalmed:mult === 0 };
-    }
-
-    const precipKey = String(weather?.precipitation?.key || '').toLowerCase();
-    const precipType = weather?.precipitation?.type || '';
-    if (w < 5 || precipKey === 'becalmed') return { speed:0, note:`Becalmed — wind too light (${w} mph).`, becalmed:true };
-    let speed = baseSpeed, note = '';
-    if (w < 20){
-      const penalty = Math.floor((20-w)/10)*4;
-      speed = Math.max(1, baseSpeed-penalty);
-      note = penalty ? `Light winds (${w} mph). −${penalty} mi/day.` : `Moderate winds (${w} mph).`;
-    } else if (w <= 30){
-      note = `Good sailing winds (${w} mph).`;
-    } else {
-      const bonus = Math.floor((w-30)/10)*8;
-      speed += bonus;
-      note = `Strong winds (${w} mph). +${bonus} mi/day.`;
-    }
-    const pm = hasPrecipMult ? fx.precipMultiplier : 1;
-    if (pm !== 1){
-      speed = Math.max(1, Math.round(speed * pm));
-      note += ` ${precipType} — ${Math.round(pm * 100)}% speed.`;
-    }
-    const wet = ['rain','rain-storm','squall','drizzle','rainstorm-light','rainstorm-heavy','hailstorm'];
-    if (wet.includes(precipKey) || ['Rain','Rain Storm'].includes(precipType)){
-      const pct = Math.floor(Math.random()*6)+5;
-      const bonus = Math.floor(speed*pct/100);
-      speed += bonus;
-      if (bonus) note += ` Wet sails +${bonus} mi.`;
-    }
-    return { speed, note, becalmed:false };
-  }
-  // DMG p.47/Seafaring: encounters occur 1-in-20 per check. Salt water gets
-  // two checks/day in coastal/shallow water, one in deep water; fresh water
-  // (lake, river) gets three checks/day. Approximated as a single d20 per day against a
-  // per-check-count threshold.
-  function checkEncounter(waterType, weather){
-    const thresholds = { coastal:2, openWater:1, lake:3, river:3 };
-    const threshold = thresholds[waterType] || 2;
-    if (rollD(20) > threshold) return null;
-    const ENC = {
-      coastal:[
-        { n:'Pirate vessel (1d4+1 ships)', h:true }, { n:'Merchant convoy (2d6 ships)' },
-        { n:'Fishing fleet' }, { n:'Naval patrol' }, { n:'Sea serpent', h:true },
-        { n:'Giant shark', h:true }, { n:'Stranded sailors' }, { n:'Wreck (salvageable)' },
-        { n:'Storm-damaged vessel needing aid' }, { n:'Smugglers' },
-      ],
-      openWater:[
-        { n:'Pirate squadron', h:true }, { n:'Merchant vessel' }, { n:'Sea dragon', h:true },
-        { n:'School of sea horses' }, { n:'Giant squid', h:true }, { n:'Whale pod' },
-        { n:'Floating wreckage' }, { n:'Ghost ship', h:true }, { n:'Sea elves' },
-        { n:'Merfolk delegation' },
-      ],
-      lake:[
-        { n:'Fishermen' }, { n:'River traders' }, { n:'Lake monster', h:true },
-        { n:'Bandit raft', h:true }, { n:'Elvish vessel' }, { n:'Dwarven barge' },
-        { n:'Sunken ruins visible' }, { n:'Fog bank (navigation hazard)' },
-        { n:'Water weird', h:true }, { n:'Lake hermit' },
-      ],
-      river:[
-        { n:'River pirates', h:true }, { n:'Ferry barge' }, { n:'Crocodiles', h:true },
-        { n:'Giant catfish' }, { n:'Bandits on shore', h:true }, { n:'Sunken barge (obstacle)' },
-        { n:'River toll collectors' }, { n:'Nixies' }, { n:'River troll', h:true },
-        { n:'Log jam' },
-      ],
-    };
-    const list = ENC[waterType] || ENC.coastal;
-    const enc = list[Math.floor(Math.random()*list.length)];
-    // RAW encounter range: surface vessels are first spotted at maximum
-    // visibility (crow's nest: clear 9 mi, cloudy 3, gale 2, hurricane 1,
-    // fog 1 or less, heavy fog ¼ mi) — hours of sea room, which is what
-    // makes evasion meaningful. Only creatures that can approach submerged
-    // appear close: 6d4" = 60–240 yds. (Was a flat d6×10 yds — boarding
-    // range — for everything.)
-    const vessel = /pirate|vessel|squadron|ship|smuggler|bandit|patrol|raft|convoy|fleet|traders|barge|ferry|fishermen/i.test(enc.n);
-    let distance;
-    if (vessel){
-      const w = Number(weather?.wind?.speed || 0);
-      const p = String(weather?.precipitation?.key || '');
-      const maxVis = p === 'heavy-fog' ? 0.25
-        : (p === 'fog' || w >= 73) ? 1
-        : (w >= 32) ? 2
-        : String(weather?.sky || '').toLowerCase().includes('clear') ? 9
-        : 3;
-      distance = maxVis <= 0.25 ? `${rollDN(2,4)*50} yds`
-        : `${Math.max(1, rollD(Math.round(maxVis)))} mi`;
-    } else {
-      distance = `${rollDN(6,4)*10} yds`;
-    }
-    return { name:enc.n, hostile:!!enc.h, distance, vessel };
-  }
-
-  // Seafaring evasion table (abridged): base 80%, open water −50%,
-  // gale +20%, storm +30%, fog +50%; damaged ship −hull-damage%.
-  function rollEvasion(waterType, weather, v, penalty = 0){
-    let chance = 80;
-    if (waterType === 'openWater') chance -= 50;
-    const w = Number(weather?.wind?.speed || 0);
-    const p = String(weather?.precipitation?.key || '');
-    if (p === 'fog' || p === 'heavy-fog') chance += 50;
-    else if (w >= 55) chance += 30;
-    else if (w >= 32) chance += 20;
-    const dmgPct = v?.hullMax ? Math.round((1 - v.hullCurrent / v.hullMax) * 100) : 0;
-    chance -= Math.max(0, dmgPct);
-    chance -= Math.max(0, penalty);
-    chance = Math.max(5, Math.min(95, chance));
-    const roll = rollD(100);
-    return { success: roll <= chance, roll, chance };
-  }
-
   // Hostile contact: RAW gives the crew options (evade, fight, flaming
   // oil 75% vs unintelligent monsters, food 50%). Returns 0 evade /
   // 1 fight / 2 drive off. No dialog available → 0 (the old auto-evade).
@@ -897,116 +566,6 @@
     } catch (err){ LOG('encounter dialog unavailable; auto-evading', err); return 0; }
   }
 
-  function applyEncounterDamage(enc, v, dateStr, waterType, ev, events){
-    const crewLoss = rollD(3)-1, hullDmg = rollD(4);
-    v.hullCurrent -= hullDmg;
-    v.hullDamageTaken = Number(v.hullDamageTaken || 0) + hullDmg;
-    const repairGp = estimateRepairCost(hullDmg, v);
-    addPendingFinanceAction({
-      category:'repair',
-      direction:'expense',
-      amountGp:repairGp,
-      hullDamage:hullDmg,
-      eventType:'encounter_damage',
-      memo:`Repair ${hullDmg} hull HP after ${enc.name} on ${dateStr}.`,
-      day:v.dayNumber,
-      date:dateStr,
-      port:voyageCurrentLocationLabel(v),
-      meta:{ encounter:enc.name, encounterDistance:enc.distance, waterType, evasionRoll:ev?.roll, evasionChance:ev?.chance }
-    }, v);
-    if (crewLoss>0) events.push({ type:'crew', text:`${enc.name} at ${enc.distance}! ${crewLoss} crew lost.` });
-    events.push({ type:'encounter', text:`${enc.name} — evasion failed (${ev.roll} > ${ev.chance}%). Hull −${hullDmg} HP. Pending repair estimate: ${repairGp} gp.` });
-  }
-
-  function rollNavigationCheck(navSkill, crewMod, weather, waterType){
-    const mustCheck = waterType === 'openWater' || Number(weather?.voyageEffects?.navigationPenalty || 0) > 0;
-    if (!mustCheck) return null;
-    const roll = rollD(20);
-    const hazardMod = Number(weather?.voyageEffects?.navigationPenalty || 0)
-      || (weather.wind.speed>=50 ? 5 : weather.wind.speed>=30 ? 2 : 0);
-    const target = navSkill + crewMod - hazardMod;
-    if (roll <= target) return null;
-    const lostPct = Math.min(50, (roll-target)*5);
-    return { failed:true, roll, target, lostPct, hazardMod };
-  }
-  function assessFogHazard(weather){
-    const p = weather?.precipitation?.key || weather?.precipitation?.type || '';
-    const sky = String(weather?.sky || '').toLowerCase();
-    if (sky.includes('fog') || p === 'fog' || p === 'heavy-fog')
-      return { type:'Minor', mod:p === 'heavy-fog' ? 4 : 3, desc:p === 'heavy-fog' ? 'Heavy Fog' : 'Fog' };
-    return null;
-  }
-
-  function sailSkillOf(v){
-    const n = Number(v.sailSkill);
-    return Number.isFinite(n) && n > 0 ? n : Number(v.navSkill || 12);
-  }
-  function applyStormHull(v, dmg, desc, dateStr, weather, waterType){
-    v.hullCurrent -= dmg;
-    v.hullDamageTaken = Number(v.hullDamageTaken || 0) + dmg;
-    const repairGp = estimateRepairCost(dmg, v);
-    addPendingFinanceAction({
-      category:'repair', direction:'expense', amountGp:repairGp, hullDamage:dmg,
-      eventType:'weather_damage',
-      memo:`Repair ${dmg} hull HP after ${desc} on ${dateStr}.`,
-      day:v.dayNumber, date:dateStr, port:voyageCurrentLocationLabel(v),
-      meta:{ weatherHazard:desc, windForce:weather.wind?.force || '', windSpeed:weather.wind?.speed || 0, waterType }
-    }, v);
-    return repairGp;
-  }
-
-  // Seafaring Storm: d6 Force; Ship Sailing −1 at Force 5, −2 at Force 6;
-  // failure costs 1 hull (hurricane: storm damage doubled). Drift d10×10 mi
-  // every storm day. Gales: Wind Damage Table only. Waterspout: 5% strike.
-  function resolveHazardDay(v, weather, dateStr, events, waterType){
-    const lvl = weather?.voyageEffects?.hazardLevel;
-    const p = String(weather?.precipitation?.key || '');
-    const skill = sailSkillOf(v);
-
-    if (p === 'waterspout'){
-      if (rollD(100) <= 5){
-        let total = 0;
-        const rolls = [];
-        for (let i = 0; i < 4; i++){
-          const r = rollD(20);
-          rolls.push(r);
-          if (r > skill) total += 2;
-        }
-        events.push({ type:'damage', text:`A waterspout strikes the ship! Ship Sailing ${rolls.join(', ')} vs ${skill}. Everyone on deck takes 3d6 damage and is flung 1d10" away.` });
-        if (total > 0){
-          const gp = applyStormHull(v, total, 'Waterspout', dateStr, weather, waterType);
-          events.push({ type:'damage', text:`Waterspout damage: hull −${total} HP (${v.hullCurrent}/${v.hullMax}). Pending repair estimate: ${gp} gp.` });
-        }
-      } else {
-        events.push({ type:'weather', text:'A waterspout dances across the water but misses the ship.' });
-      }
-    }
-
-    if (!lvl) return null;
-    if (lvl === 'storm' || lvl === 'hurricane'){
-      const force = rollD(6);
-      const pen = force === 6 ? 2 : force === 5 ? 1 : 0;
-      const target = skill - pen;
-      const roll = rollD(20);
-      const desc = lvl === 'hurricane' ? 'Hurricane' : 'Storm';
-      if (roll > target){
-        const dmg = lvl === 'hurricane' ? 2 : 1;
-        const gp = applyStormHull(v, dmg, desc, dateStr, weather, waterType);
-        events.push({ type:'damage', text:`${desc} (Force ${force})! Ship Sailing failed (${roll} > ${target}). Hull −${dmg} HP (${v.hullCurrent}/${v.hullMax}). Pending repair estimate: ${gp} gp.` });
-      } else {
-        events.push({ type:'weather', text:`${desc} (Force ${force}): the captain sails her through (${roll} ≤ ${target}).` });
-      }
-      const drift = Number(weather?.voyageEffects?.stormDriftMiles || 0);
-      if (drift > 0){
-        v.milesOnLeg = Math.max(0, Number(v.milesOnLeg || 0) - drift);
-        events.push({ type:'navigation', text:`Blown ${drift} mi off course by the ${desc.toLowerCase()}.` });
-      }
-    } else if (lvl === 'gale'){
-      events.push({ type:'weather', text:'Gale force winds — all hands to the rigging.' });
-    }
-    rollWindDamage(v, lvl, dateStr, events);
-    return lvl;
-  }
   function calendarAdvance(cal, days=1){
     const DPM = (window.GCCWeather && window.GCCWeather.MONTH_LENGTHS)
       ? window.GCCWeather.MONTH_LENGTHS
@@ -1045,6 +604,17 @@
       state.routeLegs.forEach(l => { if (l && !l.distanceSource) l.distanceSource = 'manual'; });
       if (payload?.voyage && Array.isArray(payload.voyage.legs)){
         state.voyage = payload.voyage;
+        const v = state.voyage;
+        if (v.assetId == null && v.finance?.assetId){
+          v.assetId = v.finance.assetId;
+          v.ventureId = v.finance.ventureId;
+        }
+        if (v.shipSank || v.hullCurrent === 0) checkLoss(v, []);
+        v.crewLost ??= 0;
+        if (!v.shipSank && v.portCall && !v.portCall.departed && v.milesOnLeg > 0){
+          v.distanceCovered = Math.max(0, v.distanceCovered - v.milesOnLeg);
+          v.milesOnLeg = 0;
+        }
         normalizeVoyageState(state.voyage);
       }
       return true;
@@ -1177,31 +747,8 @@
       const lots = m.cargo || [];
       const loads = lots.reduce((s,l) => s + Number(l.loads || 0), 0);
       const valueGp = lots.reduce((s,l) => s + Number(l.loads || 0) * Number(l.purchaseUnitGp || l.unitGp || 0), 0);
-      return { loads, capacity: Number(m.holdLoads || 0), valueGp: Math.round(valueGp) };
+      return { loads, capacity: Number(m.holdCapacityLoads ?? m.holdLoads ?? 0), valueGp: Math.round(valueGp) };
     } catch (err){ return { loads:0, capacity:0, valueGp:0 }; }
-  }
-  function beginPortCall(v, port, opts = {}){
-    const hull = Number(v.hullMax || 0);
-    const berthAvailable = rollD(100) <= 80;
-    const largeShip = hull >= 20;
-    const appr = holdAppraisal();
-    v.portCall = {
-      port, day: v.dayNumber, date: v.currentDate || dateObjToText(v.calendar),
-      final: !!opts.final, departed: false,
-      fees: {
-        entrance: rollD(10) + 10,
-        berthAvailable,
-        moorage: berthAvailable ? hull : 5,
-        moorageNote: berthAvailable ? `berth, 1 gp/hull/day (${hull} gp)` : 'no berth — at anchor, 5 gp/day',
-        pilot: largeShip ? hull : 0,
-        queued: false
-      },
-      customs: {
-        state: appr.loads > 0 ? 'due' : 'none',   // due|none|declared|waived|caught
-        apprGp: appr.valueGp, loads: appr.loads,
-        ratePct: rollDN(2,10)
-      }
-    };
   }
   // Consulted by gcc-voyage-cargo v0.2.1 before charging per-sale customs.
   function customsStatus(port){
@@ -1303,7 +850,7 @@
       return { ...base, mode:'in_port', label:leg.from || 'In port', port:leg.from || '', lastPort:leg.from || '', nextPort:leg.to || '', milesOnLeg:0, milesRemainingOnLeg:Number(leg.distance || 0) };
     }
     const exactPort = (Number(v.milesOnLeg || 0) === 0 && v.currentLegIdx > 0) ? v.legs[v.currentLegIdx - 1]?.to : '';
-    if (exactPort && !v._forceUnderwayLocation){
+    if (exactPort && !v.portCall?.departed && !v._forceUnderwayLocation){
       return { ...base, mode:'in_port', label:exactPort, port:exactPort, lastPort:exactPort, nextPort:leg.to || '', milesOnLeg:0, milesRemainingOnLeg:Number(leg.distance || 0) };
     }
     const water = leg.waterType ? ` · ${leg.waterType}` : '';
@@ -1328,7 +875,7 @@
     state.voyage.location = buildVoyageLocation(state.voyage);
     state.voyage.currentDate = dateObjToText(state.voyage.calendar);
     state.voyage.updatedAt = new Date().toISOString();
-    if (state.voyage.finished && !state.voyage.arrivalDate) state.voyage.arrivalDate = state.voyage.currentDate;
+    if (state.voyage.finished && !state.voyage.shipSank && !state.voyage.arrivalDate) state.voyage.arrivalDate = state.voyage.currentDate;
     return state.voyage.location;
   }
 
@@ -1362,7 +909,13 @@
   }
 
   function emitVoyageChanged(reason='changed'){
-    if (state.voyage) updateVoyageLocation(reason);
+    if (state.voyage){
+      updateVoyageLocation(reason);
+      if (state.voyage.assetId){
+        try { window.GCCFinance?.recordVessel?.(state.voyage); }
+        catch (err){ setStatus('Ship condition could not be saved. Check browser storage.', 'err'); LOG(err); }
+      }
+    }
     renderPositionHeader();
     saveVoyageState();
     try {
@@ -1383,6 +936,7 @@
   function voyageCurrentPort(v=state.voyage){
     if (!v?.legs?.length) return '';
     const loc = v.location || buildVoyageLocation(v);
+    if (loc?.mode === 'sunk') return '';
     if (loc?.port) return loc.port;
     if (loc?.mode === 'underway') return loc.label || '';
     if (v.finished || v.currentLegIdx >= v.legs.length) return v.legs[v.legs.length - 1]?.to || '';
@@ -1396,11 +950,6 @@
     const start = v.legs[0]?.from || '';
     const end = v.legs[v.legs.length - 1]?.to || '';
     return start && end ? `${start} → ${end}` : '';
-  }
-
-  function estimateRepairCost(hullDamage=0, v=state.voyage){
-    const rate = Number(ensureSettlement(v)?.repairGpPerHull || REPAIR_GP_PER_HULL);
-    return Math.max(0, Math.round(Number(hullDamage || 0) * rate));
   }
 
   function addPendingFinanceAction(data={}, v=state.voyage){
@@ -1427,7 +976,7 @@
       meta: Object.assign({ location: voyageCurrentLocation(v) }, data.meta && typeof data.meta === 'object' ? data.meta : {})
     };
     s.pending.unshift(action);
-    emitVoyageChanged('pending-finance-added');
+    if (!advancing) emitVoyageChanged('pending-finance-added');
     return action;
   }
 
@@ -1436,7 +985,7 @@
     const s = ensureSettlement(v);
     if (!s) return null;
     const action = s.pending.find(a => a.id === id);
-    if (!action) return null;
+    if (!action || action.status !== 'pending' || (v.shipSank && action.category === 'repair')) return null;
     action.status = 'posted';
     action.postedAt = new Date().toISOString();
     action.transactionId = txnId || action.transactionId || '';
@@ -1501,6 +1050,7 @@
       totalDistance: v.totalDistance || 0,
       finished: !!v.finished,
       shipSank: !!v.shipSank,
+      crewLost: v.crewLost || 0, crewAboard:v.crewAboard, crewRequired:v.crewRequired,
       quality: v.quality || 'average',
       brokenMast: !!v.brokenMast,
       leaking: !!v.leaking,
@@ -1517,44 +1067,6 @@
     };
   }
 
-  function currentLegWaterType(){
-    if (!state.voyage) return 'coastal';
-    const leg = state.voyage.legs[state.voyage.currentLegIdx];
-    return leg ? leg.waterType : 'coastal';
-  }
-
-  // For a river leg, look up the current hex and the next hex on
-  // leg.path, then ask GCCPaths how that edge relates to the river:
-  // 'with' (downstream), 'against' (upstream), or 'cross'. Returns
-  //   null                       — not a river leg / no path / no
-  //                                GCCPaths / no river on that edge
-  //   { miles, direction, riverName, current }
-  //                              — daily mi adjustment (signed)
-  // Voyage planner adds `miles` to navMiles before final accounting.
-  function currentLegRiverModifier(){
-    if (!state.voyage) return null;
-    const v = state.voyage;
-    const leg = v.legs[v.currentLegIdx];
-    if (!leg || leg.waterType !== 'river') return null;
-    if (!leg.path || leg.path.length < 2) return null;
-    if (!window.GCCPaths || !window.GCCPaths.edgeRiverCurrentMph) return null;
-    // Find current path index. shipHexPosition returns the hex; we
-    // recompute index here so we can also see the next step.
-    const progress = leg.distance > 0 ? v.milesOnLeg / leg.distance : 0;
-    const idx = Math.min(leg.path.length - 2, Math.max(0, Math.floor(progress * (leg.path.length - 1))));
-    const a = leg.path[idx];
-    const b = leg.path[idx + 1];
-    if (!a || !b) return null;
-    const info = window.GCCPaths.edgeRiverCurrentMph(a.col, a.row, b.col, b.row);
-    if (!info) return null;
-    return {
-      miles: info.mph * 8,             // DMG: C × 8 mi/day
-      direction: info.direction,
-      riverName: info.riverName,
-      current: info.current,
-      tier: info.tier,
-    };
-  }
   function shipHexPosition(){
     const v = state.voyage; if (!v) return null;
     // A diverted voyage (Make Port) finished at endedAtPort, not at the
@@ -1584,212 +1096,74 @@
     };
   }
 
+  let advancing = false;
+  function blocked(){
+    if (!advancing && !state.voyage?.pendingEncounter) return false;
+    setStatus(advancing ? 'Day in progress.' : 'Record the battle result first.', 'warn');
+    return true;
+  }
+
   async function simulateOneDay(){
+    if (blocked()) return null;
+    advancing = true;
+    try { return await runDay(); }
+    catch (error){
+      LOG('voyage day failed', error);
+      setStatus('Unable to advance voyage: ' + error.message, 'err');
+      return null;
+    }
+    finally { advancing = false; }
+  }
+
+  async function runDay(){
     const v = state.voyage;
     if (!v || v.finished || v.shipSank) return null;
-    v.dayNumber++;
-    if (v.portCall && !v.portCall.departed){ v.portCall.departed = true; }  // sailing on — port call closes
-    v.calendar = calendarAdvance(v.calendar, 1);
-    v.currentDate = formatDate(v.calendar);
-    const dateStr = v.currentDate;
-    v._forceUnderwayLocation = true;
-    updateVoyageLocation('day-start');
-    const waterType = currentLegWaterType();
+    if (checkLoss(v, [])){ emitVoyageChanged('lost'); return null; }
+    const leg = v.legs[v.currentLegIdx];
+    if (!(leg?.path?.length >= 2)){
+      const path = leg && findWaterPath(portHex(leg.from), portHex(leg.to));
+      if (!path || path.length < 2){
+        setStatus('No water route. Check the port and river links.', 'warn');
+        return null;
+      }
+      leg.path = path;
+    }
+    if (v.crewRequired && v.crewAboard * 2 < v.crewRequired){
+      setStatus('Less than half crew. Restore the complement before sailing.', 'warn');
+      return null;
+    }
+    // Stage the day until weather and encounter decisions succeed. A failed
+    // provider must not depart a port or consume a second calendar day.
+    const calendar = calendarAdvance(v.calendar, 1);
+    const dateStr = formatDate(calendar);
+    const draft = { ...v, calendar, currentDate:dateStr, dayNumber:v.dayNumber+1,
+      portCall:v.portCall ? { ...v.portCall, departed:true } : v.portCall,
+      _forceUnderwayLocation:true };
+    const waterType = leg.waterType || 'coastal';
     const weather = generateWeather({
-      day: v.calendar.day,
-      month: v.calendar.month,
-      monthName: MONTHS[v.calendar.month],
-      year: v.calendar.year,
+      day: calendar.day,
+      month: calendar.month,
+      monthName: MONTHS[calendar.month],
+      year: calendar.year,
       waterType,
       shipId: v.shipId,
       shipType: v.shipType,
       captain: v.captain,
       previous: v.lastWeather || null,   // enables Dragon #68 day-to-day continuity
     });
-    v.lastWeather = weather;
-    let speedInfo = calculateSailingSpeed(v.dailySail, weather);
-    const events = [];
-    // Becalmed sail power, but the ship has oars → row instead. Only when
-    // there's no active weather hazard (rowing through a gale is not a plan).
-    const oar = Number(v.dailyOar || 0);
-    if (speedInfo.becalmed && oar > 0 && !weather?.voyageEffects?.hazardLevel){
-      speedInfo = { speed:oar, note:`Becalmed — crew rows ${oar} mi/day.`, becalmed:false, rowed:true };
-      events.push({ type:'weather', text:'Becalmed; the crew takes to the oars.' });
-    }
-    if (weather.source === 'GCCWeather'){
-      events.push({ type:'weather', text: window.GCCWeather.describeWeather(weather) });
-      if (weather.voyageEffects?.stormDriftMiles){
-        events.push({ type:'navigation', text:`Storm drift risk: ship may be blown ${weather.voyageEffects.stormDriftMiles} miles off course unless the captain keeps control.` });
-      }
-    }
-    let milesThisDay = 0;
-
-    // Encounters are checked whether or not the ship makes way — a becalmed
-    // ship is still on the water (DMG daily encounter checks).
-    let engaged = false;
-    const enc = checkEncounter(waterType, weather);
-    if (enc){
-      if (enc.hostile){
-        const choice = await promptEncounterAction(enc);
-        if (choice === 1){
-          engaged = true;
-          events.push({ type:'encounter', text:`${enc.name} at ${enc.distance} — the crew beats to quarters. Resolve the battle at the table; the day is spent engaged (no progress).` });
-        } else {
-          let evPenalty = 0;
-          let mustEvade = true;
-          if (choice === 2){
-            const crewed = !!enc.vessel;
-            const pct = crewed ? 50 : 75;
-            const roll = rollD(100);
-            if (roll <= pct){
-              mustEvade = false;
-              events.push({ type:'encounter', text:`${enc.name} at ${enc.distance} — driven off (${roll} ≤ ${pct}%).` });
-            } else {
-              evPenalty = 20;
-              events.push({ type:'encounter', text:`${enc.name} not deterred (${roll} > ${pct}%) — they close while the crew scrambles.` });
-            }
-          }
-          if (mustEvade){
-            const ev = rollEvasion(waterType, weather, v, evPenalty);
-            if (ev.success){
-              events.push({ type:'encounter', text:`${enc.name} sighted at ${enc.distance} — evaded (${ev.roll} ≤ ${ev.chance}%).` });
-            } else {
-              applyEncounterDamage(enc, v, dateStr, waterType, ev, events);
-            }
-          }
-        }
-      } else {
-        events.push({ type:'encounter', text:`${enc.name} at ${enc.distance}.` });
-      }
-    }
-
-    // RAW ship-condition effects on the day's speed: quality multiplier,
-    // broken mast (sail halved), hull damage (−10% per full 10%). At ≥75%
-    // damage the ship is dead in the water and the crew spends the day on
-    // makeshift repairs (RAW at-sea repairs, abstracted to +1d3 HP/day;
-    // hazard rolls are skipped — the crew is fighting the sea, not sailing).
-    const cond = shipConditionMods(v);
-    if (engaged){
-      speedInfo = { speed:0, note:'Engaged with hostile contact — no progress.', becalmed:false, held:true };
-    } else if (cond.deadInWater){
-      const fixed = rollDN(1,3);
-      v.hullCurrent = Math.min(Number(v.hullMax || 0), Number(v.hullCurrent || 0) + fixed);
-      events.push({ type:'damage', text:`Dead in the water — hull ≥75% damaged. The crew works makeshift repairs all day (+${fixed} hull HP; they will not survive the next port inspection).` });
-      speedInfo = { speed:0, note:'Dead in the water — makeshift repairs underway.', becalmed:false, held:true };
-    } else if (!speedInfo.becalmed && cond.multiplier !== 1 && speedInfo.speed > 0){
-      speedInfo = { ...speedInfo, speed: Math.max(0, Math.round(speedInfo.speed * cond.multiplier)), note: `${speedInfo.note} ${cond.note}`.trim() };
-    }
-
-    resolveHazardDay(v, weather, dateStr, events, waterType);
-    if (v.shipSank){
-      speedInfo = { speed:0, note:'Lost at sea.', becalmed:false, held:true };
-      v._forceUnderwayLocation = false;
-    }
-
-    if (speedInfo.becalmed){
-      events.push({ type:'becalmed', text:'Becalmed — no progress.' });
-    } else if (speedInfo.held){
-      // engaged or dead in the water — events already logged above
-    } else {
-      // Navigation
-      const nav = rollNavigationCheck(v.navSkill, v.crewMod, weather, waterType);
-      let navMiles = speedInfo.speed;
-      if (nav){
-        const lost = Math.floor(navMiles*nav.lostPct/100);
-        navMiles = Math.max(0, navMiles-lost);
-        events.push({ type:'navigation', text:`Navigation error — lost ${lost} mi (rolled ${nav.roll}, needed ≤${nav.target}).` });
-      }
-      // Fog: piloting hazard; losing the check gropes away a quarter of the day.
-      const hz = assessFogHazard(weather);
-      if (hz){
-        const pilot = rollD(20), target = v.navSkill + v.crewMod - hz.mod;
-        if (pilot > target){
-          const lost = Math.floor(navMiles * 0.25);
-          navMiles = Math.max(0, navMiles - lost);
-          events.push({ type:'navigation', text:`${hz.desc}: the ship gropes through it (${pilot} > ${target}) — ${lost} mi lost.` });
-        } else {
-          events.push({ type:'weather', text:`${hz.desc}: captain holds course (${pilot} ≤ ${target}).` });
-        }
-      }
-
-      // River current modifier (DMG C×8). Applies only to river legs.
-      // Adds positive mi/day downstream, negative upstream. Crossing
-      // legs (river perpendicular to travel) get zero. Logs an event
-      // so the player can see why progress is fast or slow.
-      const riverMod = currentLegRiverModifier();
-      if (riverMod && riverMod.miles !== 0){
-        navMiles = Math.max(0, navMiles + riverMod.miles);
-        const sign  = riverMod.miles > 0 ? '+' : '';
-        const verb  = riverMod.direction === 'with' ? 'downstream' : 'upstream';
-        const river = riverMod.riverName || 'river';
-        events.push({ type:'current', text:`${river} current (${verb}) ${sign}${riverMod.miles} mi/day.` });
-      }
-
-      milesThisDay = navMiles;
-      v.distanceCovered += milesThisDay;
-      v.milesOnLeg      += milesThisDay;
-
-      while (v.currentLegIdx < v.legs.length){
-        const leg = v.legs[v.currentLegIdx];
-        if (v.milesOnLeg >= leg.distance){
-          const overflow = v.milesOnLeg - leg.distance;
-          v.currentLegIdx++;
-          v.milesOnLeg = overflow;
-          if (v.currentLegIdx < v.legs.length){
-            ensureSettlement(v).notes.push({ day:v.dayNumber, date:dateStr, type:'arrival', text:`Arrived at ${leg.to}.` });
-            v._forceUnderwayLocation = false;
-            beginPortCall(v, leg.to, { final:false });
-            updateVoyageLocation('port-arrival');
-            events.push({ type:'port', text:`Arrived at ${leg.to}. Port settlement options are available in Voyage Ledger.` });
-          } else {
-            v.finished = true;
-            v._forceUnderwayLocation = false;
-            const dest = v.legs[v.legs.length-1].to;
-            v.arrivalDate = dateStr;
-            beginPortCall(v, dest, { final:true });
-            const s = ensureSettlement(v);
-            s.notes.push({ day:v.dayNumber, date:dateStr, type:'arrival', text:`Voyage complete at ${dest}. Review settlement before ending the voyage.` });
-            events.push({ type:'port', text:`Arrived at ${dest}. Voyage complete! Review Voyage Settlement for repair, port, and resupply posting.` });
-            break;
-          }
-        } else break;
-      }
-
-      if (v.hullCurrent <= 0){
-        v.shipSank = true;
-        v.finished = true;
-        v._forceUnderwayLocation = false;
-        events.push({ type:'damage', text:'☠ Ship sank!' });
-      }
-    }
-
-    // Damage that accrues whether or not the ship made way today:
-    // sprung beams leak 1 hull HP/day until the repair item is posted,
-    // and an Unseaworthy hull takes structural damage every hazard day
-    // (RAW: 1d2 gale / 1d3 storm / 1d6 hurricane).
-    if (!v.shipSank){
-      const dayHazard = weather?.voyageEffects?.hazardLevel;
-      if (v.leaking){
-        v.hullCurrent -= 1;
-        v.hullDamageTaken = Number(v.hullDamageTaken || 0) + 1;
-        events.push({ type:'damage', text:`Leaking — the sprung beams take on water. Hull −1 HP (${v.hullCurrent}/${v.hullMax}).` });
-      }
-      const q = SHIP_QUALITY[v.quality] || SHIP_QUALITY.average;
-      if (dayHazard && q.hazardHullDice && q.hazardHullDice[dayHazard]){
-        const [n, s] = q.hazardHullDice[dayHazard];
-        const dmg = rollDN(n, s);
-        v.hullCurrent -= dmg;
-        v.hullDamageTaken = Number(v.hullDamageTaken || 0) + dmg;
-        events.push({ type:'damage', text:`The unseaworthy hull works and groans in the ${dayHazard} — hull −${dmg} HP (${v.hullCurrent}/${v.hullMax}).` });
-      }
-      if (v.hullCurrent <= 0){
-        v.shipSank = true;
-        v.finished = true;
-        v._forceUnderwayLocation = false;
-        events.push({ type:'damage', text:'☠ Ship sank!' });
-      }
-    }
-
+    const result = await rules.sailDay(draft, {
+      weather, chooseEncounter:promptEncounterAction,
+      weatherText:weather.source === 'GCCWeather' ? window.GCCWeather?.describeWeather?.(weather) : '',
+      riverAt:(...edge) => window.GCCPaths?.edgeRiverCurrentMph?.(...edge),
+      appraisal:holdAppraisal()
+    });
+    if (!result || state.voyage !== v) return null;
+    const { speedInfo, events, miles:milesThisDay, repairs, arrival } = result;
+    const departure = buildVoyageLocation({ ...v, dayNumber:draft.dayNumber, calendar, _forceUnderwayLocation:true });
+    Object.assign(v, draft);
+    for (const item of repairs) addPendingFinanceAction({ ...item, port:departure?.label, location:departure?.label,
+      meta:{ ...item.meta, location:departure } }, v);
+    if (arrival) ensureSettlement(v).notes.push(arrival);
     updateVoyageLocation('day-end');
     const pos = shipHexPosition();
     if (pos) v.hexTrail.push(pos);
@@ -1951,7 +1325,9 @@
       #voyage-panel #ve-helm-footer {
         flex-shrink:0; border-top:1px solid #8b6e45; background:rgba(26,18,8,.98); padding:8px 12px;
       }
-      #voyage-panel #ve-helm-footer .btnrow { display:flex; gap:6px; }
+      #voyage-panel #ve-helm-footer .btnrow { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+      #voyage-panel #vh-result .ve-select { flex:1; min-width:120px; width:auto; }
+      #voyage-panel #vh-result label { font:12px Georgia,serif; }
       #voyage-panel #ve-helm-footer .btnrow .ve-btn { margin:0; }
       #voyage-panel #ve-helm-footer .btnrow #vh-advance { flex:2; }
       #voyage-panel #ve-helm-footer .btnrow button:not(#vh-advance) { flex:1; }
@@ -2236,6 +1612,7 @@
 
       <div class="ve-row">
         <div>
+          <label class="ve-lbl">Full crew (optional)<input class="ve-input" id="ve-complement" type="number" min="1" step="1" placeholder="Track losses only"></label>
           <label class="ve-lbl">Crew Quality</label>
           <select class="ve-select" id="ve-crew">
             <option value="green">Green (−2)</option>
@@ -2298,7 +1675,7 @@
     const waterOpts = WATER_TYPES.map(w => `<option value="${w.id}">${esc(w.label)}</option>`).join('');
 
     return `
-      <div class="ve-help">Legs are pathfound through painted water between any two ports; distance is measured along the route at ${MILES_PER_HEX} mi/hex. No water path yet → a straight-line estimate you can edit. All leg distances stay editable.</div>
+      <div class="ve-help">Legs are pathfound through painted water between any two ports; distance is measured along the route at ${MILES_PER_HEX} mi/hex. Estimates are for planning only. Sailing requires a continuous water or river route. All leg distances stay editable.</div>
 
       <div class="ve-row">
         <div>
@@ -2419,7 +1796,7 @@
       ? Math.max(1, Math.ceil(remaining / Number(v.dailySail || 1)))
       : 0;
     const total = Math.max(1, Number(v.totalDistance || 0));
-    const pct = v.finished ? 100 : Math.max(0, Math.min(100, Math.round(Number(v.distanceCovered || 0) / total * 100)));
+    const pct = v.finished && !v.shipSank ? 100 : Math.max(0, Math.min(100, Math.round(Number(v.distanceCovered || 0) / total * 100)));
     const status = v.shipSank ? 'Sunk' : v.finished ? 'Arrived' : loc.mode === 'underway' ? 'Underway' : 'Docked';
     const legMeta = leg ? `${Math.round(Number(v.milesOnLeg || 0))}/${Number(leg.distance || 0)} mi` : '—';
     return `<div class="ve-position-card ${esc(loc.mode || '')}">
@@ -2568,7 +1945,7 @@
     const routePane = p?.querySelector('#ve-pane-route');
     if (!setupPane || !routePane) return;
     const keep = {};
-    ['ve-capt','ve-ship','ve-speed','ve-hull','ve-crew','ve-quality','ve-nav','ve-sail','ve-windexp','ve-smuggle',
+    ['ve-capt','ve-ship','ve-speed','ve-hull','ve-complement','ve-crew','ve-quality','ve-nav','ve-sail','ve-windexp','ve-smuggle',
      've-sday','ve-smonth','ve-syear','ve-from','ve-to','ve-water','ve-newport-name']
       .forEach(id => { const el = p.querySelector('#'+id); if (el) keep[id] = el.value; });
     setupPane.innerHTML = setupPaneHTML();
@@ -2695,7 +2072,7 @@
               <span class="ve-tl-days">~${legDays} day${legDays===1?'':'s'}</span>
               <button class="ve-leg-x" data-i="${i}" title="Remove leg">✕</button>
             </span>
-            ${noPath ? `<span class="ve-tl-warn">⚠ no water path — using estimate; edit distance or paint water</span>` : `<span class="ve-tl-path">${leg.path.length} water hexes</span>`}
+            ${noPath ? `<span class="ve-tl-warn">⚠ no water path — connect the ports before sailing</span>` : `<span class="ve-tl-path">${leg.path.length} water hexes</span>`}
           </span>
         </div>`;
       const isLast = i === state.routeLegs.length - 1;
@@ -2729,6 +2106,7 @@
 
   function setStatus(msg, cls=''){
     const el = state.panelEl?.querySelector('#ve-status');
+    if (state.activeTab === 'voyage' && cls && typeof showToast === 'function') showToast(msg);
     if (el){ el.textContent = msg; el.style.color = cls==='warn' ? '#ff9944' : cls==='err' ? '#ff5544' : '#c8a96e'; }
   }
 
@@ -2752,7 +2130,7 @@
     if (leg.path && leg.path.length > 1){
       setStatus(`Added leg: ${from} → ${to} — ${leg.distance} mi measured along ${leg.path.length} water hexes.`);
     } else {
-      setStatus(`Added leg: ${from} → ${to} — no water path; using a ${leg.distance} mi straight-line estimate. Edit the distance in the itinerary or paint water via 🧰 Hex → Paint.`, 'warn');
+      setStatus(`Added leg: ${from} → ${to} — no water path; using a ${leg.distance} mi straight-line estimate. Connect the ports with water or a river before sailing.`, 'warn');
     }
   }
 
@@ -2784,6 +2162,7 @@
 
   // ── ACTIONS: VOYAGE ──────────────────────────────────────────────────────
   async function startVoyage(){
+    if (blocked()) return;
     if (!state.routeLegs.length){ setStatus('Plan an itinerary or add at least one stop first.', 'warn'); return; }
     if (state.voyage){
       const pending = unpostedSettlementItems(state.voyage);
@@ -2802,7 +2181,6 @@
           `The completed voyage (${voyageRouteLabel(state.voyage)}) still has unposted settlement.${pendTxt}`,
           { okText:'Start Anyway', danger:true }))) return;
       }
-      archiveVoyage(state.voyage, 'replaced');
     }
     const p = state.panelEl;
     const shipId = p.querySelector('#ve-ship').value;
@@ -2819,40 +2197,48 @@
     const sm = parseInt(p.querySelector('#ve-smonth').value,10)  || 0;
     const sy = parseInt(p.querySelector('#ve-syear').value,10)   || 576;
 
+    const legs = state.routeLegs.map(l => ({ ...l }));
     let cum = 0;
-    // Recompute water paths in case the user painted more water since adding
-    // legs. Measured/estimated distances refresh from the new path; manual
-    // distances are never touched.
-    state.routeLegs.forEach(leg => {
-      const fh = portHex(leg.from), th = portHex(leg.to);
-      if (fh && th){
-        leg.path = findWaterPath(fh, th);
-        if (leg.distanceSource !== 'manual'){
-          if (leg.path && leg.path.length > 1){
-            leg.distance = (leg.path.length - 1) * MILES_PER_HEX;
-            leg.distanceSource = 'path';
-          } else if (!Number(leg.distance)){
-            leg.distance = Math.max(MILES_PER_HEX, Math.round(hexDistance(fh, th) * MILES_PER_HEX));
-            leg.distanceSource = 'estimate';
-          }
-        }
+    for (const [i,leg] of legs.entries()){
+      const path = findWaterPath(portHex(leg.from), portHex(leg.to));
+      if (!path || path.length < 2 || (i && legs[i-1].to !== leg.from)){
+        return setStatus(`No connected water route from ${leg.from} to ${leg.to}. Check port placement and water or river links.`, 'warn');
       }
-    });
-    const legs = state.routeLegs.map(l => { cum += l.distance; return { ...l, cumDist:cum }; });
-
+      leg.path = path;
+      if (leg.distanceSource !== 'manual'){
+        leg.distance = (path.length - 1) * MILES_PER_HEX;
+        leg.distanceSource = 'path';
+      }
+      leg.distance = Number(leg.distance);
+      if (!Number.isFinite(leg.distance) || leg.distance <= 0) return setStatus('Invalid leg distance.', 'warn');
+      leg.cumDist = cum += leg.distance;
+    }
+    const link = window.GCCVoyageFinance?.departureLink?.() || window.GCCVoyageFinance?.getLink?.() || {};
+    const asset = window.GCCFinance?.getState?.().assets?.find(a => a.id === link.assetId && a.type === 'ship');
+    const prior = asset?.voyageCondition;
+    if (prior?.shipSank || asset?.conditionPct === 0) return setStatus('This vessel was lost. Select another ship.', 'warn');
+    const required = Number(p.querySelector('#ve-complement')?.value || 0);
+    if (!Number.isInteger(required) || required < 0 || hullMax < 1 || dailySail < 1) return setStatus('Check crew, hull and sailing speed.', 'warn');
+    if (state.voyage && !archiveVoyage(state.voyage, 'replaced')) return setStatus('Archive failed. Voyage retained.', 'err');
+    state.routeLegs = legs.map(l => ({ ...l }));
     const startCalendar = { day:sd, month:sm, year:sy };
     state.voyage = {
       captain: p.querySelector('#ve-capt').value || 'Captain',
       shipId,
       shipType: shipTpl.name,
-      hullMax, hullCurrent: hullMax,
+      assetId:asset?.id || '', ventureId:asset?.linkedVentureId || link.ventureId || '',
+      hullMax:prior?.hullMax ?? hullMax,
+      hullCurrent:prior?.hullCurrent ?? Math.max(1, Math.round(hullMax * (asset?.conditionPct ?? 100) / 100)),
+      crewRequired:prior?.crewRequired || required,
+      crewAboard:prior?.crewRequired ? prior.crewAboard : required,
+      crewLost:prior?.crewLost || 0,
       dailySail,
       dailyOar: Number(shipTpl.dailyOar || 0),
       crewQuality: crew,
       crewMod: CREW_QUALITY_MOD[crew] ?? 0,
       quality,
-      brokenMast: false,
-      leaking: false,
+      brokenMast: !!prior?.brokenMast,
+      leaking: !!prior?.leaking,
       alerts: [],
       navSkill,
       sailSkill,
@@ -2880,6 +2266,10 @@
       settlement: { pending:[], posted:[], notes:[], repairGpPerHull:REPAIR_GP_PER_HULL },
     };
     updateVoyageLocation('voyage-started');
+    const v = state.voyage;
+    if (v.hullCurrent < v.hullMax) addPendingFinanceAction({ hullDamage:v.hullMax-v.hullCurrent, memo:'Outstanding hull repairs' });
+    if (v.brokenMast) addPendingFinanceAction({ amountGp:300, memo:'Replace broken mast', meta:{ brokenMast:true } });
+    if (v.leaking) addPendingFinanceAction({ amountGp:200, memo:'Repair leaking beams', meta:{ leaking:true } });
     setStatus(`Voyage started — ${state.voyage.shipType} sailing ${legs[0].from} → ${legs[legs.length-1].to}.`);
     setActiveTab('voyage');
     renderShip();
@@ -2889,7 +2279,7 @@
 
   async function advanceDay(){
     const entry = await simulateOneDay();
-    if (!entry){ setStatus('Voyage is over.', 'warn'); return; }
+    if (!entry) return;
     renderShip();
     renderTrailOverlay();
     renderVoyagePane();
@@ -2902,7 +2292,7 @@
   async function advanceMany(n){
     for (let i=0;i<n && state.voyage && !state.voyage.finished; i++){
       const entry = await simulateOneDay();
-      if (!entry) break;
+      if (!entry || state.voyage.pendingEncounter || state.voyage.shipSank) break;
       // Halt on port arrival — fees, customs, merchants, and settlement all
       // fire per port; sailing through a stopover skips the economic beat.
       const portEvt = entry.events.find(e => e.type === 'port');
@@ -2917,6 +2307,7 @@
   }
 
   async function endVoyage(){
+    if (blocked()) return;
     if (!state.voyage) return;
     const pending = unpostedSettlementItems(state.voyage);
     const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
@@ -2924,7 +2315,7 @@
       ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendGp} gp) are still unposted — post them from the Voyage Ledger first, or they are archived unposted and never reach Finance. The voyage log and settlement are saved to the archive; the planned itinerary remains.`
       : 'The voyage log and settlement are saved to the archive; the planned itinerary remains.';
     if (!(await confirmDialog('End voyage', msg, { okText:'End Voyage', danger: pending.length > 0 }))) return;
-    archiveVoyage(state.voyage, 'ended');
+    if (!archiveVoyage(state.voyage, 'ended')) return setStatus('Archive failed. Voyage retained.', 'err');
     state.voyage = null;
     saveVoyageState();
     clearVoyageOverlays();
@@ -2942,6 +2333,7 @@
   // kept on the voyage for the record; pending settlement items survive so
   // the Voyage Ledger can post repairs/fees at that port before End Voyage.
   async function makePortEarly(){
+    if (blocked()) return;
     const v = state.voyage;
     if (!v || v.finished || v.shipSank) return;
     const inPortMidRoute = Number(v.milesOnLeg || 0) === 0 && v.currentLegIdx > 0;
@@ -2951,6 +2343,10 @@
     if (!port){ setStatus('No port to make for — the ship has no last visited port.', 'warn'); return; }
     const returnMiles = inPortMidRoute ? 0 : Math.round(Number(v.milesOnLeg || 0));
     const cond = shipConditionMods(v);
+    if (returnMiles > 0 && v.crewRequired && v.crewAboard * 2 < v.crewRequired){
+      setStatus('Too few crew to sail back. Resolve rescue at the table.', 'warn');
+      return;
+    }
     if (returnMiles > 0 && cond.deadInWater){
       setStatus('The ship is dead in the water — makeshift repairs must bring the hull above 25% before she can make way back to port.', 'warn');
       return;
@@ -2974,7 +2370,7 @@
     v.milesOnLeg = 0;
     v.endedAtPort = port;
     v.finished = true;
-    beginPortCall(v, port, { final:true });
+    rules.beginPortCall(v, port, { final:true }, holdAppraisal());
     v._forceUnderwayLocation = false;
     v.arrivalDate = dateStr;
 
@@ -3062,7 +2458,8 @@
     const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
     let purse = '—';
     try {
-      const bal = window.GCCFinance?.getAccountBalance?.(window.GCCVoyageFinance?.getLink?.()?.accountId);
+      const account = window.GCCVoyageFinance?.getLink?.()?.account;
+      const bal = account ? window.GCCFinance?.getBalance?.(...account.split(':')) : null;
       if (Number.isFinite(bal)) purse = `${Math.round(bal).toLocaleString()} gp`;
     } catch (err){ /* finance absent */ }
     const nextLeg = !v.finished ? v.legs[v.currentLegIdx] : null;
@@ -3074,7 +2471,7 @@
         <div class="tile"><div class="k">Purse</div><div class="v">${purse}${pending.length ? ` <small style="color:#ff9944">−${pendGp} due</small>` : ''}</div></div>
       </div>
       <div class="ve-strip-row" style="margin-top:5px">
-        <span style="color:#8b6e45;font-family:Georgia,serif">Crew ${esc(v.crewQuality)} · ${esc((SHIP_QUALITY[v.quality]||SHIP_QUALITY.average).label.toLowerCase())} ship · ${cond.deadInWater ? '<span style="color:#ff5544">no way on</span>' : eff + ' mi/day'}</span>
+        <span style="color:#8b6e45;font-family:Georgia,serif">Crew ${v.crewRequired ? v.crewAboard + "/" + v.crewRequired : (v.crewLost || 0) + " lost"} · ${esc(v.crewQuality)} · ${esc((SHIP_QUALITY[v.quality]||SHIP_QUALITY.average).label.toLowerCase())} ship · ${cond.deadInWater ? '<span style="color:#ff5544">no way on</span>' : eff + ' mi/day'}</span>
         <span>${badges}</span>
       </div>
       ${nextLeg && !inPort ? portStripHTML(v) : ''}
@@ -3091,7 +2488,7 @@
     for (const leg of v.legs){
       nodes += `<span class="node ${covered >= leg.cumDist - 0.5 ? 'done' : ''}" style="left:${pct(leg.cumDist)}%"></span>`;
     }
-    const shipPct = v.finished ? 100 : pct(covered);
+    const shipPct = v.finished && !v.shipSank ? 100 : pct(covered);
     const leg = v.legs[v.currentLegIdx];
     let mid = '';
     if (!v.finished && leg){
@@ -3102,7 +2499,7 @@
       const eta = etaDays == null ? 'ETA —' : `ETA ${esc(formatDate(calendarAdvance(v.calendar, etaDays)))}`;
       mid = `${esc(leg.to)} · ${Math.round(v.milesOnLeg)}/${leg.distance} mi · ${eta}`;
     } else if (v.finished){
-      mid = v.endedAtPort && v.endedAtPort !== v.legs[v.legs.length-1]?.to ? `made port: ${esc(v.endedAtPort)}` : 'arrived';
+      mid = v.shipSank ? 'lost at sea' : v.endedAtPort && v.endedAtPort !== v.legs[v.legs.length-1]?.to ? `made port: ${esc(v.endedAtPort)}` : 'arrived';
     }
     return `
       <div class="ve-portstrip">
@@ -3243,6 +2640,23 @@
     }
   }
 
+  // V1 keeps combat at the table. Store the original contact and require
+  // a recorded result before either day control or diversion can proceed.
+  function resolveEncounter(outcome, damage=0, losses=0){
+    const v = state.voyage;
+    if (advancing || !v?.pendingEncounter) return false;
+    const result = GCCSeafaring.resolveBattle(v, outcome, damage, losses);
+    if (!result) return false;
+    v.log[v.log.length-1].events.push(...result.events);
+    if (result.repair) addPendingFinanceAction(result.repair);
+    emitVoyageChanged('battle-resolved');
+    v.log[v.log.length-1].location = v.location;
+    saveVoyageState();
+    renderVoyagePane();
+    renderShip();
+    return true;
+  }
+
   function renderHelmFooter(){
     const f = state.panelEl?.querySelector('#ve-helm-footer');
     if (!f) return;
@@ -3250,6 +2664,21 @@
     const onVoyageTab = state.activeTab === 'voyage';
     if (!v || !onVoyageTab){ f.style.display = 'none'; return; }
     f.style.display = 'block';
+    if (v.pendingEncounter){
+      f.innerHTML = `<b>Battle paused · ${esc(v.pendingEncounter.name)}</b>
+        <form id="vh-result"><div class="btnrow">
+        <select class="ve-select" name="outcome" required><option value="">Table result…</option>
+        <option>Won</option><option>Escaped</option><option>Surrendered</option><option>Ship lost</option></select>
+        <label>Hull damage <input style="width:4em" type="number" min="0" name="damage" value="0" required></label>
+        <label>Crew lost <input style="width:4em" type="number" min="0" ${v.crewRequired ? 'max="'+v.crewAboard+'"' : ''} name="losses" value="0" required></label>
+        <button class="ve-btn primary">Record result</button></div></form>`;
+      f.querySelector('form').onsubmit = e => {
+        e.preventDefault();
+        const fields = e.currentTarget.elements;
+        resolveEncounter(fields.outcome.value, fields.damage.valueAsNumber, fields.losses.valueAsNumber);
+      };
+      return;
+    }
     const pending = unpostedSettlementItems(v);
     const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
     f.innerHTML = `
@@ -3257,6 +2686,7 @@
         <button class="ve-btn primary" id="vh-advance" ${v.finished?'disabled':''}>Advance 1 Day</button>
         <button class="ve-btn" id="vh-advance7" ${v.finished?'disabled':''}>+7</button>
         ${!v.finished && !v.shipSank ? '<button class="ve-btn" id="vh-makeport" title="End the voyage early at the last visited port. Pending settlement items are kept.">⚓ Port</button>' : ''}
+        ${!v.shipSank && (v.crewLost || v.crewAboard < v.crewRequired) ? '<button class="ve-btn" id="vh-crew">Restore crew</button>' : ''}
         <button class="ve-btn danger" id="vh-end">End</button>
       </div>
       ${pending.length ? `<span class="ve-chip" data-ve-jump="ledger">⚖ ${pending.length} pending · ${pendGp} gp</span>` : ''}
@@ -3264,6 +2694,14 @@
     f.querySelector('#vh-advance')?.addEventListener('click', advanceDay);
     f.querySelector('#vh-advance7')?.addEventListener('click', () => advanceMany(7));
     f.querySelector('#vh-makeport')?.addEventListener('click', makePortEarly);
+    f.querySelector('#vh-crew')?.addEventListener('click', async () => {
+      if (await confirmDialog('Restore crew', 'Confirm that the missing crew have been replaced or rescued at the table.') && v === state.voyage && !blocked()){
+        v.crewAboard = v.crewRequired || 0;
+        v.crewLost = 0;
+        emitVoyageChanged('crew-restored');
+        renderVoyagePane();
+      }
+    });
     f.querySelector('#vh-end')?.addEventListener('click', endVoyage);
     f.querySelector('.ve-chip')?.addEventListener('click', () => jumpToCard('ledger'));
   }
@@ -3416,7 +2854,12 @@
     }
     renderRouteOverlay();
     if (state.panelEl){ renderLegsUI(); renderVoyagePane(); }
-    if (state.voyage){ updateVoyageLocation('enter'); renderShip(); renderTrailOverlay(); }
+    if (state.voyage){
+      updateVoyageLocation('enter');
+      if (state.voyage.pendingEncounter) setActiveTab('voyage');
+      renderShip();
+      renderTrailOverlay();
+    }
     document.addEventListener('keydown', onKey, true);
     const btn = document.getElementById('btn-voyage');
     if (btn) btn.classList.add('active');
@@ -3476,6 +2919,7 @@
 
   window.GCCVoyage = {
     enter, exit, toggle, state,
+    startVoyage, advanceMany, resolveEncounter,
     advanceOneDay: simulateOneDay, // async as of v0.12.0 (encounter dialogs)
     getSummary: () => getVoyageSummary(),
     getPendingFinanceActions: () => (ensureSettlement(state.voyage)?.pending || []).map(a => ({ ...a })),
