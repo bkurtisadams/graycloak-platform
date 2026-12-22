@@ -3133,7 +3133,7 @@ function charWin(tab) {
     x.before(btn);
   }
   if (win.querySelector("[data-move-box]")) bindRide(c, WHO);
-  if(win.querySelector('[data-ability]'))window.ADNDAbilities.bind(win,WHO?.m?.ch||c,d,logl,ESC);
+  if(win.querySelector('[data-ability]'))window.ADNDAbilities.bind(win,WHO?.m?.ch||c,d,logl,ESC,protectionOf);
   win.querySelectorAll("[data-cwtab]").forEach((b) => b.onclick = () => charWin(b.dataset.cwtab));
   if (company) {
     company.bind();
@@ -4333,10 +4333,10 @@ function spellsBind(w) {
   };
   if ($("sp-tend")) $("sp-tend").onclick = () => tendWin();
 }
-function sheetAbil(c,L,m){
+function sheetAbil(c,L,m,fallback){
   const fighter=/fighter|paladin|ranger/i.test(c.characterClass||'');
   const [str,pct]=strEff(m||ME0,c.str,c.strPct,fighter);
-  return window.ADNDAbilities.render(c,L,RULES,str,pct);
+  return window.ADNDAbilities.render(c,L,RULES,str,pct,fallback);
 }
 function rideBox(c, L, sub, H) {
   const ride = H ? ADNDRiding.selected(c, RET, H.id, L.w) : ADNDRiding.selected({ ...c, _load: L.w }, RET);
@@ -4371,7 +4371,6 @@ function bindRide(c, H) {
 function sheetBody(c, H = null) {
   const m = H?.m, stats = m ? aStat(m) : null;
   const L = m ? loadInfo(holdW(H.id), c) : loadInfo();
-  const abil=sheetAbil(c,L,m);
   const hp = +(c.hpCurrent !== "" && c.hpCurrent != null ? c.hpCurrent : c.hpMax) || 0, mx = +c.hpMax || 0;
   const ac = m ? stats.ac : acNow();
   const acS = c.acShieldless !== "" && c.acShieldless != null ? c.acShieldless : ac, acR = c.acRear !== "" && c.acRear != null ? c.acRear : acS;
@@ -4401,6 +4400,7 @@ function sheetBody(c, H = null) {
       });
     });
   }
+  const abil=sheetAbil(c,L,m,fallback);
   const stalwart = ADNDChargen.stalwartBonus(c);
   const saves = '<div><div class="cat" style="padding-top:2px">SAVING THROWS</div><div class="cw-g5">' + sv.map(([f, l]) => '<div class="cw-ab" style="padding:4px"><div class="cw-v" style="font-size:16px">' + ESC(c[f] === "" || c[f] == null ? fallback[f] ?? "\u2014" : c[f]) + '</div><div class="cw-s">' + l + "</div></div>").join("") + "</div>" + (stalwart ? "<small>Stalwart +" + stalwart + " to rolls against poison, aimed magic items and spells.</small>" : "") + (window.ADNDProtection.note(protectionOf(c)) ? '<div style="font-size:12px;color:var(--tx3);padding-top:4px">' + ESC(window.ADNDProtection.note(protectionOf(c))) + "</div>" : "") + "</div>";
   let ca = "";

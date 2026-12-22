@@ -22,7 +22,12 @@ window.ADNDAbilities=(()=>{
   function checks(...buttons){
     return '<div class="ability-actions">'+buttons.join('')+'</div><output aria-live="polite"></output>';
   }
-  function render(c,L,R,str,pct){
+  function render(c,L,R,str,pct,fallback={}){
+    function saveButton(label,field,ability,mod){
+      const raw=c[field]==null||c[field]===''?fallback[field]:c[field];
+      if(!Number.isFinite(+raw)||+raw<=0)return '<small>'+label+' · save unavailable</small>';
+      return '<button type="button" data-save-ability="'+ability+'" data-mod="'+mod+'" data-need="'+Number(raw)+'">'+label+' · d20</button>';
+    }
     const cls=c.characterClass||'',fighter=/fighter|paladin|ranger/i.test(cls);
     const cards=[],panels=[];
     function card(key,title,build){
@@ -51,23 +56,27 @@ window.ADNDAbilities=(()=>{
     });
     card('int','Intelligence',n=>{
       const languages=n>=19?8:R.getIntelligenceDisplayProfile(n).additionalLanguages;
+      let action='';
       const rows=[['Additional languages',languages]];
       if((/magic[ -]?user/i.test(cls)&&n>=9)||(/illusionist/i.test(cls)&&n>=15)){
         const [,chance,max]=[[10,35,6],[12,45,7],[14,55,9],[16,65,11],[17,75,14],[18,85,18],[Infinity,90,22]].find(([limit])=>n<=limit);
+        action=checks(roll('Learn spell',100,chance));
         rows.push(['Learn spell',chance+'%'],['Spells known per level',max+' max']);
       }
       if(n>=19) rows.push(['Illusion immunity',n>=20?'Levels 1–2':'Level 1']);
-      return ['+'+languages+' languages',rows];
+      return ['+'+languages+' languages',rows,action?'A manual check leaves the spellbook unchanged.':'',action];
     });
     card('wis','Wisdom',n=>{
       const w=R.getWisdomDisplayProfile(n),save=sign(n>=19?5:w.magicalAttackAdjustment);
       const rows=[['Mental saves',save]];
       if(/cleric|druid/i.test(cls)) w.bonusSpells.forEach((count,i)=>{if(count)rows.push(['Level '+(i+1)+' bonus spells','+'+count]);});
-      return [save+' mental saves',rows,rows.length>1?'Bonus slots apply only at spell levels you can cast.':''];
+      return [save+' mental saves',rows,(rows.length>1?'Bonus slots apply only at spell levels you can cast. ':'')+'Use for charm, fear or similar effects. Includes worn protection and Stalwart. Apply situational effects separately.',
+        checks(saveButton('Mental spell','saveSpell','Wisdom',Number(save)))];
     });
     card('dex','Dexterity',n=>{
       const a=R.getDexterityDisplayProfile(n),missile=sign(a.missileAdjustment),ac=sign(a.defenseAdjustment);
-      return [missile+' missiles<br>AC '+ac,[['Surprise',sign(a.reactionAdjustment)],['Missile hit',missile],['Missile initiative segment',sign(-a.missileAdjustment)],['Descending AC',ac],['Agility saves',sign(a.agilitySaveAdjustment)]],'Initiative changes only for declared missile attacks.'];
+      return [missile+' missiles<br>AC '+ac,[['Surprise',sign(a.reactionAdjustment)],['Missile hit',missile],['Missile initiative segment',sign(-a.missileAdjustment)],['Descending AC',ac],['Agility saves',sign(a.agilitySaveAdjustment)]],'Initiative changes only for declared missile attacks. These saves include worn protection and Stalwart. Apply situational effects separately.',
+        checks(saveButton('Area spell','saveSpell','Dexterity',a.agilitySaveAdjustment),saveButton('Aimed magic item','saveRSW','Dexterity',a.agilitySaveAdjustment))];
     });
     card('con','Constitution',n=>{
       const a=constitution(R,n),warrior=sign(a.fighterHitPointAdjustment),other=sign(a.hitPointAdjustment);
@@ -86,13 +95,16 @@ window.ADNDAbilities=(()=>{
     return `<style>
       .ability-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:4px}
       .ability-grid button.cw-ab{white-space:normal;padding:5px 2px;height:auto;display:flex;flex-direction:column;align-items:center;cursor:pointer}
+      .ability-grid button.cw-ab .cw-v{color:#fff2ce;line-height:1.4;font-size:19px}
+      .ability-grid button.cw-ab .cw-l,.ability-grid button.cw-ab .cw-s{color:#e2cfaf}
+      .ability-grid button.cw-ab:focus-visible{outline:2px solid #efc16d;outline-offset:1px}
       .ability-grid [aria-expanded=true]{border-color:#dfb45b;background:#40301e}
       [data-breakdown]{background:#241b13;color:#ddcdb2;padding:10px;margin-top:5px;border:1px solid #715539;border-radius:5px;font-size:14px}
       [data-breakdown] dl,.ability-actions{display:flex;flex-wrap:wrap;gap:8px 18px;margin:8px 0}
       [data-breakdown] dd{margin:0;color:#efc16d;font-weight:bold}
       </style><div class="ability-grid">${cards.join('')}</div>${panels.join('')}`;
   }
-  function bind(win,c,d,log,escape){
+  function bind(win,c,d,log,escape,protectionOf){
     const buttons=win.querySelectorAll('[data-ability]');
     buttons.forEach(b=>b.onclick=()=>{
       const key=b.getAttribute('aria-expanded')==='true'?'':b.dataset.ability;
@@ -100,10 +112,22 @@ window.ADNDAbilities=(()=>{
       win.querySelectorAll('[data-breakdown]').forEach(p=>p.hidden=p.dataset.breakdown!==key);
     });
     win.querySelectorAll('.ability-actions button').forEach(b=>b.onclick=()=>{
-      const {die,threshold,extra}=b.dataset,r=d(+die);
+      const actor=c.characterName||c.name||'Character';
+      const output=b.closest('section').querySelector('output');
+      const {saveAbility,mod,need,die,threshold,extra}=b.dataset;
+      if(saveAbility){
+        const result=window.ADNDProtection.save(d(20),+need,protectionOf(c),{
+          [saveAbility]:+mod,Stalwart:window.ADNDChargen.stalwartBonus(c)
+        });
+        const text=actor+' · '+b.textContent.split(' · ')[0]+' · '+result.text.replace(/<[^>]+>/g,'')+' · '+(result.ok?'saved':'failed');
+        output.textContent=text;
+        log(escape(text));
+        return;
+      }
+      const r=d(+die);
       const result=r<=+extra?'extraordinary success':r<=+threshold?'success':'failure';
-      const msg=(c.characterName||c.name||'Character')+' · '+b.textContent+' rolled '+r+' (need ≤ '+threshold+') · '+result;
-      b.closest('section').querySelector('output').textContent=msg;
+      const msg=actor+' · '+b.textContent+' rolled '+r+' (need ≤ '+threshold+') · '+result;
+      output.textContent=msg;
       log(escape(msg));
     });
   }
