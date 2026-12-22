@@ -547,7 +547,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=199914"></script>
-<script src="adnd-retinue.js?v=1100104"></script>
+<script src="adnd-retinue.js?v=1100105"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
@@ -556,8 +556,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-abilities.js?v=1100104"></script>
-<script src="adnd-session.js?v=1100104" data-host="scene"></script>
+<script src="adnd-abilities.js?v=1100105"></script>
+<script src="adnd-session.js?v=1100105" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=199917"></script>
@@ -3083,7 +3083,7 @@ const fighting=f=>alive(f)&&!f.surrendered;
 const active=f=>fighting(f)&&!f.routing;
 function firstName(){return (CUR.characterName||'you').split(' ')[0];}
 function dexProf(){try{if(RULES)return RULES.getDexterityDisplayProfile(+CUR.dex||10);}catch(e){}return {reactionAdjustment:0,missileAdjustment:0,defenseAdjustment:0};}
-function conProf(c){c=c||CUR;try{if(RULES)return RULES.getConstitutionDisplayProfile(+c.con||10);}catch(e){}return {hitPointAdjustment:0,fighterHitPointAdjustment:0};}
+function conProf(c){c=c||CUR;try{if(RULES)return window.ADNDAbilities.constitution(RULES,+c.con||10);}catch(e){}return {hitPointAdjustment:0,fighterHitPointAdjustment:0};}
 const isWarrior=()=>/fighter|paladin|ranger/i.test(CUR.characterClass||'');
 function eqWeapon(id){const E=window.ADNDEquipment||{};return (E.WEAPONS||{})[id]||(E.RANGED_WEAPONS||{})[id]||null;}
 function foeWeapon(f){const a=f.M.attacks[0]||{};return a.weapon?eqWeapon(a.weapon):null;}     // null = natural attacks
@@ -5904,8 +5904,9 @@ function applyTraining(row,c){
   // hit points: the class's die (or its flat gain past name level) plus Constitution, shared across a multi-class's classes
   let hd=null,adj=0,roll=0,flat=0;
   try{const p=RULES.HIT_DIE_PROGRESSION[row.cls],before=RULES.getHitDiceAtLevel(row.cls,row.from),after=RULES.getHitDiceAtLevel(row.cls,row.from+1);hd=p.dieSize;
-    const dice=after.dice-before.dice;flat=after.flatBonus-before.flatBonus;for(let k=0;k<dice;k++)roll+=d(hd);
-    if(dice>0){const cp=conProf(c);adj=/fighter|paladin|ranger/.test(row.cls)?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment;adj*=dice;}}catch(e){roll=d(8);}
+    const dice=after.dice-before.dice;flat=after.flatBonus-before.flatBonus;if(!dice)hd=null;
+    for(let k=0;k<dice;k++)roll+=window.ADNDAbilities.hitDie(d(hd),+c.con);
+    if(dice>0){const cp=conProf(c);adj=/fighter|paladin|ranger/.test(row.cls)?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment;adj*=dice;}}catch(e){roll=window.ADNDAbilities.hitDie(d(8),+c.con);}
   // Campaign ruling: apply the one HP floor after the class split.
   const split=(roll+flat+adj)/cl.length,gain=ADNDChargen.classHpGain(roll+flat+adj,cl.length);
   const hpNow=+(c.hpCurrent!==''&&c.hpCurrent!=null?c.hpCurrent:c.hpMax||0);c.hpMax=(+(c.hpMax||0))+gain;c.hpCurrent=hpNow+gain;
@@ -8461,10 +8462,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=1100104"></script>
+<script src="adnd-charwin.js?v=1100105"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
-<script src="adnd-sheet-runtime.js?v=1100104"></script>
+<script src="adnd-sheet-runtime.js?v=1100105"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

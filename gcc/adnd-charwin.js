@@ -612,7 +612,7 @@ function classDetails(c,index){
   for(const {n,dice,adj,flat,e} of levels){
     const a=el('roll'+n);
     if(a)a.oninput=()=>{
-      el('gain'+n).value=a.value&&a.validity.valid?ADNDChargen.classHpGain(a.valueAsNumber+adj+flat,rows.length):e?.hp??'';
+      el('gain'+n).value=a.value&&a.validity.valid?ADNDChargen.classHpGain((dice===1&&!e?window.ADNDAbilities.hitDie(a.valueAsNumber,+c.con):a.valueAsNumber)+adj+flat,rows.length):e?.hp??'';
     };
   }
   win.querySelector('.cd-panel').oninput=()=>review(false);

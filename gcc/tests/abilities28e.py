@@ -21,16 +21,16 @@ async def main():
     assert await q.locator('[data-breakdown]:visible').count()==1
     assert 'undefined' not in await q.inner_text('[data-breakdown='+key+']')
    assert '+5' in await q.text_content('[data-breakdown=con]')
-   await q.click('[data-die="6"]')
-   assert 'Kris' in await q.inner_text('.ability-actions + output')
+   await q.click('[data-breakdown=str] [data-die="6"]')
+   assert 'Kris' in await q.inner_text('[data-breakdown=str] .ability-actions + output')
    await q.evaluate("ADNDWhere.setWorld(CUR._id,54,49,'N4-96','A','-158,68')")
    await q.goto('http://game.local/greyhawk-map.html?campaign=A&pc=add_test_f',wait_until='domcontentloaded')
    await q.wait_for_function("!!window.openTravelActor&&!!window.GraycloakOSRIC3")
    await q.evaluate("openTravelActor('add_test_f','hal','sheet')")
    await q.click('[data-ability=str]')
    assert '+2' in await q.text_content('[data-breakdown=con]')
-   await q.click('[data-die="100"]')
-   msg=await q.inner_text('.ability-actions + output')
+   await q.click('[data-breakdown=str] [data-die="100"]')
+   msg=await q.inner_text('[data-breakdown=str] .ability-actions + output')
    assert 'Hal' in msg and '≤ 4)' in msg,msg
    assert not errors,errors
   finally:

@@ -5022,10 +5022,12 @@ async def multiclass_hp_minimum(p):
             Math.random=()=>rolls.shift();
             if(ADNDChargen.rollMulticlassHp(['magic-user','thief'],10)!==3)throw Error('Combined starting HP');
             Math.random=()=>0.4;
-            trainOne({cls:'thief',from:1,cost:0},CUR);
+            if(trainOne({cls:'thief',from:1,cost:0},CUR)!==false||CUR.levelLog.length)throw Error('Invalid training accepted');
+            // Exercise the HP calculation independently of settlement and purse validation.
+            applyTraining({cls:'thief',from:1,cost:0},CUR);
             if(CUR.hpMax!==10||CUR.levelLog[0].hp!==2)throw Error('Half up');
             Math.random=()=>0.01;
-            trainOne({cls:'thief',from:2,cost:0},CUR);
+            applyTraining({cls:'thief',from:2,cost:0},CUR);
             return [CUR.hpCurrent,CUR.hpMax,CUR.levelLog[1].hp,CUR.levelLog[1].roll];
           }finally{Math.random=random}
         }""")

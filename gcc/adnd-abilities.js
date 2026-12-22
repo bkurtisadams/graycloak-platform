@@ -10,6 +10,18 @@ window.ADNDAbilities=(()=>{
   function charisma(R,n){
     return n>=19?{maximumHenchmen:20,loyaltyAdjustment:50,reactionAdjustment:40}:R.getCharismaDisplayProfile(n);
   }
+  function constitution(R,n){
+    const base=R.getConstitutionDisplayProfile(n);
+    return n>=19?{...base,fighterHitPointAdjustment:5,hitPointAdjustment:2,systemShockChance:99,resurrectionSurvivalChance:100}:base;
+  }
+  // Historical totals do not reveal individual dice. Apply only to a new single die.
+  function hitDie(raw,con){
+    return con>=19 && raw===1?2:raw;
+  }
+  const roll=(name,die,target,x=0)=>'<button type="button" data-die="'+die+'" data-threshold="'+target+'" data-extra="'+x+'">'+name+' · d'+die+'</button>';
+  function checks(...buttons){
+    return '<div class="ability-actions">'+buttons.join('')+'</div><output aria-live="polite"></output>';
+  }
   function render(c,L,R,str,pct){
     const cls=c.characterClass||'',fighter=/fighter|paladin|ranger/i.test(cls);
     const cards=[],panels=[];
@@ -32,10 +44,9 @@ window.ADNDAbilities=(()=>{
       for(const [key,label] of Object.entries({normal:'Unencumbered',heavy:'Heavy',loaded:'Loaded',maximum:'Maximum'})){
         if(Number.isFinite(L?.th?.[key])) rows.push([label,L.th[key]/10+' lb']);
       }
-      const roll=(name,die,target,x=0)=>'<button type="button" data-die="'+die+'" data-threshold="'+target+'" data-extra="'+x+'">'+name+' · d'+die+'</button>';
       return [sign(s.hitAdjustment)+' hit · '+sign(s.damageAdjustment)+' dmg<br>Doors '+doors+'/6 · Bars '+bars+'%',rows,
         'Roll low to force a stuck door.'+(extra?' A roll of '+(extra===1?'1':'1–2')+' also beats a locked, barred or magically held door.':'')+' These checks report to chat without changing the map or clock.',
-        '<div class="ability-actions">'+roll('Open doors',6,doors,extra)+roll('Bend bars / lift gates',100,bars)+'</div><output aria-live="polite"></output>',
+        checks(roll('Open doors',6,doors,extra),roll('Bend bars / lift gates',100,bars)),
         str===18&&pct>0?'18/'+(pct===100?'00':String(pct).padStart(2,'0')):str];
     });
     card('int','Intelligence',n=>{
@@ -59,10 +70,14 @@ window.ADNDAbilities=(()=>{
       return [missile+' missiles<br>AC '+ac,[['Surprise',sign(a.reactionAdjustment)],['Missile hit',missile],['Missile initiative segment',sign(-a.missileAdjustment)],['Descending AC',ac],['Agility saves',sign(a.agilitySaveAdjustment)]],'Initiative changes only for declared missile attacks.'];
     });
     card('con','Constitution',n=>{
-      const a=R.getConstitutionDisplayProfile(n);
-      const hp=sign(n>=19?(fighter?5:2):fighter?a.fighterHitPointAdjustment:a.hitPointAdjustment);
-      const shock=(n>=19?99:a.systemShockChance)+'%';
-      return [hp+' HP per die<br>Shock '+shock,[['HP per die',hp],['System shock',shock],['Resurrection survival',(n>=19?100:a.resurrectionSurvivalChance)+'%']],n>=19?'New hit dice count a roll of 1 as 2.':''];
+      const a=constitution(R,n),warrior=sign(a.fighterHitPointAdjustment),other=sign(a.hitPointAdjustment);
+      const mixed=fighter&&cls.split(/[/,]/).some(k=>! /fighter|paladin|ranger/i.test(k))&&warrior!==other;
+      const hp=mixed?warrior+' / '+other:fighter?warrior:other;
+      const rows=mixed?[['Warrior HP per die',warrior],['Other HP per die',other]]:[['HP per die',hp]];
+      rows.push(['System shock',a.systemShockChance+'%'],['Resurrection survival',a.resurrectionSurvivalChance+'%']);
+      return [hp+' HP per die<br>Shock '+a.systemShockChance+'%',rows,
+        (n>=19?'New hit dice count a roll of 1 as 2. ':'')+'Fixed HP gains receive no Constitution bonus. Roll at or below the percentage. These checks only report results and leave HP, Constitution and life status unchanged.',
+        checks(roll('System shock',100,a.systemShockChance),roll('Resurrection survival',100,a.resurrectionSurvivalChance))];
     });
     card('cha','Charisma',n=>{
       const h=charisma(R,n);
@@ -92,5 +107,5 @@ window.ADNDAbilities=(()=>{
       log(escape(msg));
     });
   }
-  return {strength,charisma,render,bind};
+  return {strength,charisma,constitution,hitDie,render,bind};
 })();
