@@ -1,0 +1,96 @@
+// Shared scene and travel sheets. OSRIC 3, Player's Guide §1.1.
+window.ADNDAbilities=(()=>{
+  const sign=n=>n>0?'+'+n:String(n);
+  function strength(score,pct=0){
+    if(score>=19 || (score===18 && pct>=100)) return {doors:5,bars:40,extra:2};
+    if(score===18 && pct>0) return {doors:pct<=50?3:4,bars:pct<=50?20:pct<=75?25:pct<=90?30:35,extra:pct>=91?1:0};
+    const [,doors,bars]=[[7,1,0],[9,2,1],[11,2,2],[13,2,4],[15,2,7],[16,3,10],[17,3,13],[18,3,16]].find(([max])=>score<=max);
+    return {doors,bars,extra:0};
+  }
+  function charisma(R,n){
+    return n>=19?{maximumHenchmen:20,loyaltyAdjustment:50,reactionAdjustment:40}:R.getCharismaDisplayProfile(n);
+  }
+  function render(c,L,R,str,pct){
+    const cls=c.characterClass||'',fighter=/fighter|paladin|ranger/i.test(cls);
+    const cards=[],panels=[];
+    function card(key,title,build){
+      const n=+c[key];
+      if(!n||!R){
+        cards.push('<div class="cw-ab">'+key.toUpperCase()+' · '+(n||'—')+'</div>');
+        return;
+      }
+      const [summary,rows,note='',actions='',score=n]=build(n);
+      cards.push('<button type="button" class="cw-ab" data-ability="'+key+'" aria-expanded="false" title="'+title+' details"><span class="cw-l">'+key.toUpperCase()+' ▾</span><span class="cw-v">'+score+'</span><span class="cw-s">'+summary+'</span></button>');
+      panels.push('<section hidden data-breakdown="'+key+'"><strong>'+title+'</strong><dl>'+
+        rows.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+
+        '</dl>'+note+actions+'</section>');
+    }
+    card('str','Strength',()=>{
+      const s=R.getStrengthCombatProfile(str,pct),{doors,bars,extra}=strength(str,pct);
+      const rows=[['Melee & thrown hit',sign(s.hitAdjustment)],['Damage',sign(s.damageAdjustment)],['Open doors',doors+' in 6'],['Bend bars / lift gates',bars+'%']];
+      if(extra) rows.push(['Extraordinary',extra+' in 6']);
+      for(const [key,label] of Object.entries({normal:'Unencumbered',heavy:'Heavy',loaded:'Loaded',maximum:'Maximum'})){
+        if(Number.isFinite(L?.th?.[key])) rows.push([label,L.th[key]/10+' lb']);
+      }
+      const roll=(name,die,target,x=0)=>'<button type="button" data-die="'+die+'" data-threshold="'+target+'" data-extra="'+x+'">'+name+' · d'+die+'</button>';
+      return [sign(s.hitAdjustment)+' hit · '+sign(s.damageAdjustment)+' dmg<br>Doors '+doors+'/6 · Bars '+bars+'%',rows,
+        'Roll low to force a stuck door.'+(extra?' A roll of '+(extra===1?'1':'1–2')+' also beats a locked, barred or magically held door.':'')+' These checks report to chat without changing the map or clock.',
+        '<div class="ability-actions">'+roll('Open doors',6,doors,extra)+roll('Bend bars / lift gates',100,bars)+'</div><output aria-live="polite"></output>',
+        str===18&&pct>0?'18/'+(pct===100?'00':String(pct).padStart(2,'0')):str];
+    });
+    card('int','Intelligence',n=>{
+      const languages=n>=19?8:R.getIntelligenceDisplayProfile(n).additionalLanguages;
+      const rows=[['Additional languages',languages]];
+      if((/magic[ -]?user/i.test(cls)&&n>=9)||(/illusionist/i.test(cls)&&n>=15)){
+        const [,chance,max]=[[10,35,6],[12,45,7],[14,55,9],[16,65,11],[17,75,14],[18,85,18],[Infinity,90,22]].find(([limit])=>n<=limit);
+        rows.push(['Learn spell',chance+'%'],['Spells known per level',max+' max']);
+      }
+      if(n>=19) rows.push(['Illusion immunity',n>=20?'Levels 1–2':'Level 1']);
+      return ['+'+languages+' languages',rows];
+    });
+    card('wis','Wisdom',n=>{
+      const w=R.getWisdomDisplayProfile(n),save=sign(n>=19?5:w.magicalAttackAdjustment);
+      const rows=[['Mental saves',save]];
+      if(/cleric|druid/i.test(cls)) w.bonusSpells.forEach((count,i)=>{if(count)rows.push(['Level '+(i+1)+' bonus spells','+'+count]);});
+      return [save+' mental saves',rows,rows.length>1?'Bonus slots apply only at spell levels you can cast.':''];
+    });
+    card('dex','Dexterity',n=>{
+      const a=R.getDexterityDisplayProfile(n),missile=sign(a.missileAdjustment),ac=sign(a.defenseAdjustment);
+      return [missile+' missiles<br>AC '+ac,[['Surprise',sign(a.reactionAdjustment)],['Missile hit',missile],['Missile initiative segment',sign(-a.missileAdjustment)],['Descending AC',ac],['Agility saves',sign(a.agilitySaveAdjustment)]],'Initiative changes only for declared missile attacks.'];
+    });
+    card('con','Constitution',n=>{
+      const a=R.getConstitutionDisplayProfile(n);
+      const hp=sign(n>=19?(fighter?5:2):fighter?a.fighterHitPointAdjustment:a.hitPointAdjustment);
+      const shock=(n>=19?99:a.systemShockChance)+'%';
+      return [hp+' HP per die<br>Shock '+shock,[['HP per die',hp],['System shock',shock],['Resurrection survival',(n>=19?100:a.resurrectionSurvivalChance)+'%']],n>=19?'New hit dice count a roll of 1 as 2.':''];
+    });
+    card('cha','Charisma',n=>{
+      const h=charisma(R,n);
+      return [h.maximumHenchmen+' henchmen',[['Maximum henchmen',h.maximumHenchmen],['Loyalty',sign(h.loyaltyAdjustment)],['NPC reaction',sign(h.reactionAdjustment)]]];
+    });
+    return `<style>
+      .ability-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:4px}
+      .ability-grid button.cw-ab{white-space:normal;padding:5px 2px;height:auto;display:flex;flex-direction:column;align-items:center;cursor:pointer}
+      .ability-grid [aria-expanded=true]{border-color:#dfb45b;background:#40301e}
+      [data-breakdown]{background:#241b13;color:#ddcdb2;padding:10px;margin-top:5px;border:1px solid #715539;border-radius:5px;font-size:14px}
+      [data-breakdown] dl,.ability-actions{display:flex;flex-wrap:wrap;gap:8px 18px;margin:8px 0}
+      [data-breakdown] dd{margin:0;color:#efc16d;font-weight:bold}
+      </style><div class="ability-grid">${cards.join('')}</div>${panels.join('')}`;
+  }
+  function bind(win,c,d,log,escape){
+    const buttons=win.querySelectorAll('[data-ability]');
+    buttons.forEach(b=>b.onclick=()=>{
+      const key=b.getAttribute('aria-expanded')==='true'?'':b.dataset.ability;
+      buttons.forEach(t=>t.setAttribute('aria-expanded',String(t.dataset.ability===key)));
+      win.querySelectorAll('[data-breakdown]').forEach(p=>p.hidden=p.dataset.breakdown!==key);
+    });
+    win.querySelectorAll('.ability-actions button').forEach(b=>b.onclick=()=>{
+      const {die,threshold,extra}=b.dataset,r=d(+die);
+      const result=r<=+extra?'extraordinary success':r<=+threshold?'success':'failure';
+      const msg=(c.characterName||c.name||'Character')+' · '+b.textContent+' rolled '+r+' (need ≤ '+threshold+') · '+result;
+      b.closest('section').querySelector('output').textContent=msg;
+      log(escape(msg));
+    });
+  }
+  return {strength,charisma,render,bind};
+})();

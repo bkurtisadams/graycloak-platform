@@ -122,7 +122,7 @@
   }
   function loyalty(pc, m, nowAbs) {
     const parts = [['Base', 50]];
-    let cha = 0; try { cha = R() ? R().getCharismaDisplayProfile(+pc.cha || 10).loyaltyAdjustment : 0; } catch (e) {}
+    let cha = 0; try { cha = R() ? (globalThis.ADNDAbilities?.charisma(R(),+pc.cha || 10) || R().getCharismaDisplayProfile(+pc.cha || 10)).loyaltyAdjustment : 0; } catch (e) {}
     if (cha) parts.push(['Your Charisma', cha]);
     parts.push([m.kind === 'henchman' ? 'Henchman' : 'Hireling', m.kind === 'henchman' ? 10 : -10]);
     const sv = serviceMod(Math.max(0, nowAbs - (m.hiredAbs || nowAbs))); if (sv[0]) parts.push(['Service ' + sv[1], sv[0]]);
@@ -258,7 +258,7 @@
     const min = 100 * app.level; if (gp < min) return { chance: 0, parts: [['Below the minimum of ' + min + ' gp', 0]] };
     const parts = [['Offer of ' + gp + ' gp', Math.min(60, 30 + Math.floor((gp - min) / 10))]];
     if (!room) parts.push(['No room and board', -25]);
-    let cha = 0; try { cha = R() ? R().getCharismaDisplayProfile(+pc.cha || 10).reactionAdjustment : 0; } catch (e) {}
+    let cha = 0; try { cha = R() ? (globalThis.ADNDAbilities?.charisma(R(),+pc.cha || 10) || R().getCharismaDisplayProfile(+pc.cha || 10)).reactionAdjustment : 0; } catch (e) {}
     if (cha) parts.push(['Your Charisma', cha]);
     return { chance: Math.max(0, parts.reduce((s, p) => s + p[1], 0)), parts };
   }

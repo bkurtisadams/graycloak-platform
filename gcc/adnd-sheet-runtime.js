@@ -1318,7 +1318,7 @@ function processArrivals() {
 }
 function maxHench() {
   try {
-    return RULES.getCharismaDisplayProfile(+CUR.cha || 10).maximumHenchmen;
+    return window.ADNDAbilities.charisma(RULES,+CUR.cha || 10).maximumHenchmen;
   } catch (e) {
     return 1;
   }
@@ -3133,6 +3133,7 @@ function charWin(tab) {
     x.before(btn);
   }
   if (win.querySelector("[data-move-box]")) bindRide(c, WHO);
+  if(win.querySelector('[data-ability]'))window.ADNDAbilities.bind(win,WHO?.m?.ch||c,d,logl,ESC);
   win.querySelectorAll("[data-cwtab]").forEach((b) => b.onclick = () => charWin(b.dataset.cwtab));
   if (company) {
     company.bind();
@@ -4332,49 +4333,10 @@ function spellsBind(w) {
   };
   if ($("sp-tend")) $("sp-tend").onclick = () => tendWin();
 }
-function sheetAbil(c, L) {
-  const R = RULES, o = {};
-  try {
-    const s = R.getStrengthCombatProfile(+c.str || 10, +c.strPct || 0), a = [];
-    if (s.hitAdjustment) a.push(sgn0(s.hitAdjustment) + " to hit");
-    if (s.damageAdjustment) a.push(sgn0(s.damageAdjustment) + " damage");
-    o.STR = (a.join(" \xB7 ") || "no adjustment") + "<br>" + lbText(L.th.normal) + " lb free";
-  } catch (e) {
-    o.STR = "";
-  }
-  try {
-    const i = R.getIntelligenceDisplayProfile(+c.int || 10);
-    o.INT = i.additionalLanguages ? i.additionalLanguages + " more language" + (i.additionalLanguages > 1 ? "s" : "") : "\u2014";
-  } catch (e) {
-    o.INT = "";
-  }
-  try {
-    const w = R.getWisdomDisplayProfile(+c.wis || 10);
-    o.WIS = w.magicalAttackAdjustment ? sgn0(w.magicalAttackAdjustment) + " mental saves" : "\u2014";
-  } catch (e) {
-    o.WIS = "";
-  }
-  try {
-    const d2 = R.getDexterityDisplayProfile(+c.dex || 10), a = [];
-    if (d2.missileAdjustment) a.push(sgn0(d2.missileAdjustment) + " missiles");
-    if (d2.defenseAdjustment) a.push("AC " + Math.abs(d2.defenseAdjustment) + (d2.defenseAdjustment < 0 ? " better" : " worse"));
-    o.DEX = (a.join(" \xB7 ") || "\u2014") + (d2.reactionAdjustment ? "<br>" + sgn0(d2.reactionAdjustment) + " surprise" : "");
-  } catch (e) {
-    o.DEX = "";
-  }
-  try {
-    const k = R.getConstitutionDisplayProfile(+c.con || 10), f = /fighter|paladin|ranger/i.test(c.characterClass || ""), hp = f ? k.fighterHitPointAdjustment : k.hitPointAdjustment;
-    o.CON = (hp ? sgn0(hp) + " hp a die" : "no hp adjustment") + "<br>shock " + k.systemShockChance + "%";
-  } catch (e) {
-    o.CON = "";
-  }
-  try {
-    const h = R.getCharismaDisplayProfile(+c.cha || 10);
-    o.CHA = h.maximumHenchmen + " henchmen" + (h.loyaltyAdjustment ? "<br>loyalty " + sgn0(h.loyaltyAdjustment) : "");
-  } catch (e) {
-    o.CHA = "";
-  }
-  return o;
+function sheetAbil(c,L,m){
+  const fighter=/fighter|paladin|ranger/i.test(c.characterClass||'');
+  const [str,pct]=strEff(m||ME0,c.str,c.strPct,fighter);
+  return window.ADNDAbilities.render(c,L,RULES,str,pct);
 }
 function rideBox(c, L, sub, H) {
   const ride = H ? ADNDRiding.selected(c, RET, H.id, L.w) : ADNDRiding.selected({ ...c, _load: L.w }, RET);
@@ -4409,8 +4371,7 @@ function bindRide(c, H) {
 function sheetBody(c, H = null) {
   const m = H?.m, stats = m ? aStat(m) : null;
   const L = m ? loadInfo(holdW(H.id), c) : loadInfo();
-  const ab = sheetAbil(c, L);
-  const abil = '<div class="cw-g6">' + [["STR", strText(c)], ["INT", c.int], ["WIS", c.wis], ["DEX", c.dex], ["CON", c.con], ["CHA", c.cha]].map(([l, v]) => '<div class="cw-ab"><div class="cw-l">' + l + '</div><div class="cw-v">' + ESC(v || "\u2014") + '</div><div class="cw-s">' + (ab[l] || "") + "</div></div>").join("") + "</div>";
+  const abil=sheetAbil(c,L,m);
   const hp = +(c.hpCurrent !== "" && c.hpCurrent != null ? c.hpCurrent : c.hpMax) || 0, mx = +c.hpMax || 0;
   const ac = m ? stats.ac : acNow();
   const acS = c.acShieldless !== "" && c.acShieldless != null ? c.acShieldless : ac, acR = c.acRear !== "" && c.acRear != null ? c.acRear : acS;
@@ -4451,7 +4412,7 @@ function sheetBody(c, H = null) {
   const hench = party().filter((m2) => m2.kind === "henchman").length;
   let hmax = 0;
   try {
-    hmax = RULES.getCharismaDisplayProfile(+c.cha || 10).maximumHenchmen;
+    hmax = window.ADNDAbilities.charisma(RULES,+c.cha || 10).maximumHenchmen;
   } catch (e) {
   }
   const pend = m ? 0 : pendingValue(), sex = c.sex === "F" ? "Female" : c.sex === "M" ? "Male" : c.sex || "";

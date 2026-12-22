@@ -547,7 +547,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-purse.js?v=8474f478"></script>
 <script src="adnd-monsters.js?v=ee0d4905"></script>
 <script src="adnd-treasure.js?v=199914"></script>
-<script src="adnd-retinue.js?v=190706"></script>
+<script src="adnd-retinue.js?v=1100104"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
@@ -556,7 +556,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
-<script src="adnd-session.js?v=1100103" data-host="scene"></script>
+<script src="adnd-abilities.js?v=1100104"></script>
+<script src="adnd-session.js?v=1100104" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=199917"></script>
@@ -5670,7 +5671,7 @@ function makeOffer(app,gp,room){
   nar(app.ch.characterName+' shakes your hand. You pay '+gp+' gp and outfit them ('+kit.cost+' gp): '+kit.text+'.');
   saveRet();saveChar(CUR);hud();draw();return true;
 }
-function maxHench(){try{return RULES.getCharismaDisplayProfile(+CUR.cha||10).maximumHenchmen;}catch(e){return 1;}}
+function maxHench(){try{return window.ADNDAbilities.charisma(RULES,+CUR.cha||10).maximumHenchmen;}catch(e){return 1;}}
 // Standard hirelings (2.2.1): easy to get for a few days nearby; for a lengthy term with travel only 1 in 6 agree, and
 // two or three days' extra pay raises that to 1 in 2.
 function hireStandard(kind,term){
@@ -8460,10 +8461,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=1100103"></script>
+<script src="adnd-charwin.js?v=1100104"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
-<script src="adnd-sheet-runtime.js?v=1100103"></script>
+<script src="adnd-sheet-runtime.js?v=1100104"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>
