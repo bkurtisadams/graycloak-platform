@@ -30,25 +30,32 @@ export function bindWalk(el,v,p,reach,ui,move) {
   const svg=el.querySelector("#dvSvg"), tip=el.querySelector("#dgTip"), stage=svg.parentElement;
   const controls=el.querySelector(".walk-tools"), prompt=el.querySelector(".walk-prompt");
   if (!p || !controls) return;
+  // One observer per view, including when the sidebar is dragged.
+  ui.boardResize?.disconnect();
   const board=boardFor(v), lit=new Map(reach.map(c=>[dl.key(c.x,c.y),c]));
   const center=c=>[(c.x+.5)*CELL,(c.y+.5)*CELL];
   const [cx,cy]=center(p.at);
-  const apply=()=>{const b=ui.vb;svg.setAttribute("viewBox",[b.x,b.y,b.w,b.h].join(" "));};
+  const apply=()=>{const b=ui.vb;svg.classList.toggle("zoomed-out",Math.min(stage.clientWidth/b.w,stage.clientHeight/b.h)*CELL<78);svg.setAttribute("viewBox",[b.x,b.y,b.w,b.h].join(" "));};
   const focus=(w=ui.vb?.w??10*CELL)=>{
     const width=Math.max(4*CELL,Math.min(w,Math.max(v.width,v.height,16)*CELL*2));
     const height=width*stage.clientHeight/Math.max(1,stage.clientWidth);
     ui.vb={x:cx-width/2,y:cy-height/2,w:width,h:height}; apply();
   };
+  const home=()=>Math.min(16,Math.max(7,stage.clientWidth/(stage.clientWidth>560?105:42)))*CELL;
   const b=ui.vb, id=v.lid+"/"+p.id;
-  if (!b || ui.followId!==id) focus(Math.min(16,Math.max(8,stage.clientWidth/42))*CELL);
+  if (!b || ui.followId!==id) focus(home());
   else if (ui.followAt!==cx+","+cy && (cx<b.x+2*CELL || cx>b.x+b.w-2*CELL || cy<b.y+2*CELL || cy>b.y+b.h-2*CELL)) focus();
   else apply();
+  if(typeof ResizeObserver==="function"){
+    ui.boardResize=new ResizeObserver((_,observer)=>{if(svg.isConnected)apply();else observer.disconnect();});
+    ui.boardResize.observe(stage);
+  }
   ui.followId=id; ui.followAt=cx+","+cy;
   controls.onclick=e=>{
     const op=e.target.closest("[data-view]")?.dataset.view;
     if (!op) return; clear();
     if (op==="all") { ui.vb=seenExtent(v,2); apply(); }
-    else focus(op==="party"?Math.min(16,Math.max(8,stage.clientWidth/42))*CELL:ui.vb.w*(op==="in"?.72:1.4));
+    else focus(op==="party"?home():ui.vb.w*(op==="in"?.72:1.4));
   };
   const layer=document.createElementNS(svg.namespaceURI,"g");
   layer.setAttribute("pointer-events","none");svg.append(layer);
@@ -91,7 +98,7 @@ export function bindWalk(el,v,p,reach,ui,move) {
       ui.vb={...b,x:b.x-dx*k,y:b.y-dy*k};apply();return;
     }
     if (pending || e.pointerType!=="mouse") return;
-    const c=cellAt(svg,e), hit=lit.get(dl.key(c.x,c.y));
+    const c=cellAt(svg,e), hit=!e.target.closest("[data-gate]") && lit.get(dl.key(c.x,c.y));
     svg.style.cursor=hit?"pointer":"";
     if (!hit) {hover=null;layer.replaceChildren();tip.hidden=true;return;}
     if (hover!==hit) {show(hit); hover=hit;}
@@ -106,10 +113,17 @@ export function bindWalk(el,v,p,reach,ui,move) {
     if (moved || ui.busy || p.meeting || e.target.closest("[data-dv-party]")) return;
     clear();
     if (!p.walks || p.restDue || p.left<10) return message(guidance(p));
+    const gate=e.target.closest("[data-gate]")?.dataset.gate;
     const {x,y}=cellAt(svg,e), to={x,y};
     if (p.at.x===x && p.at.y===y) return;
     const door=el.querySelector('[data-door="'+x+','+y+'"]');
-    if (door) {door.open=true;return;}
+    if (door) {
+      for(const panel of el.querySelectorAll(".dv-card details"))panel.open=panel===door;
+      const card=door.closest(".dv-card");
+      if(card)card.scrollTop+=door.getBoundingClientRect().top-card.getBoundingClientRect().top-8;
+      return;
+    }
+    if (gate && !lit.has(dl.key(x,y))) return message("Move next to the door first.");
     const r=show(to);
     if (!r) return message("No known path. Choose a gold square or approach a door first.");
     if (r.left<0) return message(r.cost+" ft needed · "+p.left+" ft available. Choose a nearer square.");

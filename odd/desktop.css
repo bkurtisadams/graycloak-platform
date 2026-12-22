@@ -1,0 +1,153 @@
+/* Shared history. Each entry remains in the original viewer's log. */
+.od-split,.zoomed-out .od-tag {display:none}
+.od-icon {width:20px;height:20px;flex:none;vertical-align:middle}
+#log[data-f="explore"] > :not(.explored) {display:none}
+#log:is([data-f="all"],[data-f="explore"],:not([data-f])) .chat.k-travel.explored {display:block}
+#log .chat {overflow-wrap:anywhere;line-height:1.43;margin:0;padding:8px 2px;font-size:15px}
+#log .chat[hidden] {display:none!important}
+#log .chat.k-say {background:#e3ecf3;padding:9px 12px;margin:6px 0;border-radius:6px}
+#log .chat.private {border-left:3px solid #886f9b;padding-left:8px}
+#log .turn-rule {display:flex;gap:9px;align-items:center;letter-spacing:.08em;color:#526473;text-transform:uppercase;font:700 11px/1.4 system-ui;margin:5px 0 12px}
+.turn-rule:after {content:"";height:1px;background:#c9ceca;flex:1}
+.od-event {--tone:#192e40;--tint:#e2e8eb;display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px}
+.od-event.won {--tone:#225f51;--tint:#deece5}
+.od-event.danger {--tone:#a33328;--tint:#f6e1da}
+.od-event .od-glyph {display:grid;place-items:center;border-radius:50%;height:30px;color:var(--tone);background:var(--tint)}
+.od-heading {display:flex;align-items:baseline;justify-content:space-between;gap:6px;line-height:1.22;margin:4px 0;color:var(--tone);font-size:16px}
+.od-heading small {color:#526473;white-space:nowrap;font:13px system-ui}
+#log .od-event.report {display:block;background:#fffdf7;border:1px solid #c6d3c7;border-left:4px solid var(--tone);border-radius:6px;padding:9px 13px}
+.report .od-glyph {float:left;width:26px;margin-right:8px;background:none}
+.report .od-heading {font-size:18px;padding:0 0 8px}
+.od-event table {width:100%;border-collapse:collapse;border-block:1px solid #d8d8ce;margin:4px 0 9px}
+.od-event :is(td,th) {padding:4px 0;text-align:right}
+.od-event :is(td,th):first-child {text-align:left}
+.od-event th {text-transform:uppercase;font:700 11px system-ui;color:#526473;letter-spacing:.08em}
+.od-event td:last-child {color:#225f51;font-weight:bold}
+.od-event .fallen {color:#a33328}
+#log .od-name {border:0;min-height:0;padding:0;background:none;color:inherit;font:inherit;font-weight:bold}
+#log .od-name:hover {text-decoration:underline}
+#log .od-event summary {cursor:pointer;color:#285f82;font:600 14px system-ui;padding:6px 0}
+#log .od-event details[open] {padding-bottom:6px}
+#log .od-event details[open] div {border-bottom:1px solid #ccd7d6;padding:4px 0}
+#odLatest:not([hidden]) {display:block;align-self:center;background:#192e40;color:white;min-height:32px;font:600 13px system-ui;margin:3px;padding:3px 12px}
+#logChips {gap:2px}
+#logChips button {font:500 12px system-ui;padding:5px;border-radius:5px}
+#dvSvg [data-gate]:hover rect:last-of-type {stroke:#ffb634;stroke-width:.55}
+@media (min-width:1001px) {
+ body.table {--od-ink:#192e40;--paper:#fbf9f3;--rule:#d8d8ce}
+ body.table #stage {position:relative}
+ body.table #stage:not(.log-closed) {grid-template-columns:minmax(0,1fr) var(--side-width,400px);gap:0}
+ body.table #stage:not(.log-closed) .od-split {position:absolute;display:grid;place-items:center;top:0;bottom:0;right:calc(var(--side-width) - 6px);width:12px;touch-action:none;cursor:col-resize;z-index:6}
+ .od-split:after {content:"⋮";display:grid;place-items:center;font:18px system-ui;height:52px;width:12px;border-radius:5px;color:#526473;border:1px solid #acb8ba;background:var(--paper)}
+ .od-split:hover:after,.od-split:focus:after {background:#f6dfa6}
+ body.table #logpanel {border-radius:0;background:var(--paper);min-width:0}
+ body.table #log {background:#f4f4ef;padding:5px 16px;scrollbar-width:thin}
+ body.table #log .chat {font-size:16px}
+ body.table #logpanel .sb-icons {background:#fffdf7}
+ body.table #stage:not(.log-closed) .sb-icon {font:600 13px system-ui;height:59px}
+ body.table #stage .sb-head {padding:7px 9px}
+ body.table #logChips {justify-content:space-between;flex:1}
+ body.table #logChips button {border:0;font:500 13px system-ui;min-height:28px;padding:4px 6px}
+ body.table #chatForm {padding:9px 14px;gap:6px;background:var(--paper);font:14px system-ui}
+ body.table #chatForm select {font-size:14px;background:transparent;border:0}
+ body.table #chatForm input {font:15px system-ui;min-height:39px}
+ body.table #chatForm button {background:var(--od-ink);color:white}
+ body.table.lobby:has(.walking) header.top {background:#192e40;color:#fffaf0;padding:10px 18px;gap:14px;min-height:52px;box-sizing:border-box}
+ body.table.lobby:has(.walking) header.top :is(h1,.ver,.crumb,.daychip,.atlasbtn) {color:#fffaf0;background:transparent;border:0}
+ body.table.lobby:has(.walking) header.top h1 {font:700 22px var(--serif)}
+ body.table.lobby:has(.walking) header.top h1:before {content:"⚔";color:#deb36b;margin-right:12px}
+ body.table.lobby:has(.walking) header.top .crumb {font:15px system-ui}
+ body.table.lobby:has(.walking) #ver {font-size:11px;color:#d8d6c7}
+ body.table.lobby:has(.walking) #stage {margin:0}
+ body.table.lobby:has(.walking) #stage :is(#wrap,#logpanel) {border-radius:0;height:max(510px,calc(100dvh - var(--col-top,64px)));box-sizing:border-box}
+ body.table.lobby:has(.walking) #wrap {border:0}
+ body.table.lobby #lobbyStage:has(.walking) {padding:0;background:#192e40;box-sizing:border-box}
+ #lobbyStage .lcard.world.dungeon.walking {margin:0;padding:0;border:0;border-radius:0;gap:0;height:100%;background:var(--paper);display:flex;flex-direction:column}
+ #lobbyStage .walking .dg-stage {border:0;border-radius:0;min-height:175px;background-color:#1a2530;background-image:linear-gradient(#293540 1px,transparent 1px),linear-gradient(90deg,#293540 1px,transparent 1px);background-size:68px 68px}
+ #lobbyStage .walking .od-bar {padding:8px 17px;flex:none;align-items:center;gap:12px;flex-wrap:nowrap;position:relative;z-index:7;border-bottom:1px solid var(--rule)}
+ #lobbyStage .od-bar .dg-chip {display:flex;gap:12px;align-items:center;color:var(--od-ink);background:none;padding:0;border:0;flex-wrap:wrap;font:14px system-ui}
+ .od-bar .dg-chip b {border-right:1px solid var(--rule);padding-right:12px}
+ .od-bar .dg-chip strong {color:#225f51;background:#dfece5;border-radius:5px;padding:6px 11px}
+ #lobbyStage .od-bar>.dg-pill {order:2;margin-left:auto;background:none;padding:0;white-space:nowrap;border:0;font:13px system-ui}
+ #lobbyStage .od-bar .delve-ref {order:3;margin-left:0}
+ #lobbyStage .od-bar summary {padding:6px 10px;font:600 14px system-ui;border:1px solid #c6d1ce}
+ .od-compass {position:absolute;right:26px;top:20px;pointer-events:none;text-align:center;color:#e1d8bf;font:700 14px var(--serif);filter:drop-shadow(0 1px 3px #101b26)}
+ .od-compass svg {display:block;width:64px}
+ #lobbyStage .walking .walk-tools {background:#111e2a;border:1px solid #57626a}
+ #lobbyStage .walking .walk-tools button {color:#fffdf6;background:none;min-height:36px;border:0;border-radius:0;font:600 14px system-ui}
+ #lobbyStage .walking .walk-tools button:hover {background:#42515d}
+ #lobbyStage .walking .walk-tools button+button {border-left:1px solid #546069}
+ .od-actions {display:flex;align-items:center;gap:12px;flex:none;border-bottom:1px solid var(--rule);padding:11px 18px}
+ .od-actions strong {display:block;font-size:18px}
+ .od-actions .dv-note {font:14px system-ui;color:#526473}
+ #lobbyStage .walking .od-rest {color:#804d12;background:#fff2d3}
+ #lobbyStage .walking .od-actions .dv-acts {display:flex;margin-left:auto;gap:7px;flex-wrap:wrap;justify-content:end}
+ #lobbyStage .od-actions button {border-radius:6px;font:600 14px system-ui;min-height:40px;padding:5px 15px}
+ #lobbyStage .od-actions .done {background:var(--od-ink);color:white}
+ #lobbyStage .walking .dv-dock {padding:8px 17px;gap:10px;flex-wrap:nowrap;align-items:center;overflow:visible;position:relative;min-width:0}
+ #lobbyStage .walking .od-ranks {display:flex;align-items:center;gap:12px;flex:1;overflow-x:auto;scrollbar-width:thin;min-width:0}
+ #lobbyStage .od-ranks .mo-rank {flex-direction:row;align-items:center}
+ #lobbyStage .od-ranks .mo-h {font:700 11px system-ui;width:64px;color:#526473}
+ #lobbyStage .od-ranks .ps-ch {display:flex;flex-direction:row;align-items:center;gap:9px;box-shadow:none;background:none;padding:4px 12px 5px 6px;border:0;border-radius:0;border-right:1px solid var(--rule);min-width:160px;cursor:pointer}
+ #lobbyStage .od-ranks .ps-ch:hover {background:#eee9dc}
+ #lobbyStage .od-ranks .ps-ch .dot,#lobbyStage .od-ranks .mo-grip {display:none}
+ #lobbyStage .od-ranks .n {font-size:16px}
+ #lobbyStage .od-ranks .n small {font:12px system-ui;color:#526473}
+ #lobbyStage .od-ranks .n svg {color:#9c6717;align-self:center;width:16px}
+ .od-badge {background:#253d57;box-shadow:0 0 0 1px #192e40;border:2px solid white;color:white;display:grid;place-items:center;width:37px;height:37px;border-radius:50%}
+ .od-badge svg {width:26px;height:26px}
+ .selected .od-badge {outline:3px solid #edb34f;outline-offset:2px}
+ #lobbyStage .walking .dv-dock>details {background:var(--paper);border:1px solid #bdc5c4;border-radius:6px;padding:5px 10px;flex:none;font:14px system-ui}
+ #lobbyStage .walking .dv-dock>details[open] {position:absolute;bottom:6px;right:12px;z-index:8;max-height:50vh;max-width:92%;overflow:auto;box-shadow:0 6px 22px #192e4066;padding:12px}
+ #lobbyStage .od-leave button {margin:4px}
+}
+@media (min-width:1001px) and (max-width:1270px) {
+ #lobbyStage .od-bar .dg-pill:first-child {display:none}
+ #lobbyStage .od-actions button {padding:5px 8px}
+ #lobbyStage .od-actions {gap:7px;padding:8px}
+}
+/* Override the old global !important button palette. */
+#logChips button,#log .od-name {background:transparent!important;color:inherit!important}
+#logChips button.on,#odLatest {background:#192e40!important;color:#fff!important}
+#log:not([data-f]),#log[data-f=all] {--repeat-turn:none}
+#log .turn-rule.repeat {display:var(--repeat-turn,flex)}
+@media (min-width:1001px) {
+ body.table #chatForm button {background:#192e40!important;color:white!important}
+ body.table #stage:not(.log-closed) #logpanel {min-width:0}
+ body.table.lobby:has(.walking) #stage #logpanel {align-self:stretch;height:auto;min-height:0;max-height:max(510px,calc(100dvh - var(--col-top,64px)))}
+ body.table.lobby:has(.walking) #stage #log {min-height:0}
+ body.table.lobby:has(.walking) header.top #ver.bad {background:#a33328;color:white}
+ body.table.lobby:has(.walking) header.top .atlasbtn {color:white!important;background:transparent!important;border:1px solid #71828b}
+ #lobbyStage .walking .walk-tools button {background:none!important;color:white!important}
+ #lobbyStage .walking .walk-tools button:hover {background:#42515d!important}
+ #lobbyStage .walking .dv-card[hidden] {display:none}
+ #lobbyStage .walking .od-ranks {position:relative}
+ .od-compass {text-shadow:0 1px 2px #142234}
+}
+@media (min-width:1300px) {
+ body.table.lobby:has(.walking) header.top #hereDots {max-width:32vw;overflow:auto;gap:20px;scrollbar-width:thin}
+ body.table.lobby:has(.walking) #hereDots [data-person] {display:flex;align-items:center;gap:7px;width:auto;background:transparent!important;border:0;white-space:nowrap;font:13px system-ui;height:26px}
+ #hereDots [data-person]:before {content:"";width:8px;height:8px;border:2px solid;border-color:inherit;border-radius:50%;background:currentColor}
+ #hereDots .away[data-person]:before {background:none}
+ #hereDots [data-person]:after {content:attr(data-person)}
+ body.table.lobby:has(.walking) #sbPlayers {display:none}
+}
+@media (min-width:1001px) {
+ body.table.lobby:has(.walking) #stage {min-width:0}
+ body.table.lobby:has(.walking) header.top {flex-wrap:wrap;row-gap:4px}
+ body.table #logpanel {container-type:inline-size}
+ body.table #logpanel .sb-icon {min-width:0}
+ #lobbyStage .walking .od-actions button {font-size:14px!important}
+ #lobbyStage .walking .od-actions .dv-note {overflow-wrap:anywhere}
+ #lobbyStage .walking .delve-ref .dg-acts {z-index:10}
+ #lobbyStage .walking .dv-dock[hidden] {display:none}
+ #lobbyStage .walking .od-actions strong {overflow-wrap:anywhere}
+ #lobbyStage .od-ranks .ps-ch {min-width:max-content}
+ #lobbyStage .od-ranks .ps-ch .n {min-width:97px}
+ .od-compass {opacity:.8}
+}
+@container (max-width:400px) {
+ body.table #logChips button {font-size:12px;padding:4px 3px}
+ body.table #logChips {gap:0}
+ body.table #logpanel .sb-icon {font-size:12px!important}
+}
