@@ -22,8 +22,71 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
+  odd:
+    name: Check OD&D and deploy changed Functions
+    if: github.repository == 'bkurtisadams/graycloak-platform' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: odd-production
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Reject stale reruns
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA" || {
+            echo "::error::Use Run workflow on current main instead of rerunning an older revision."
+            exit 1
+          }
+      - name: Check for changes since the previous release
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/odd/changes.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: steps.changes.outputs.mode != 'skip'
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test client, server and rules
+        if: steps.changes.outputs.mode != 'skip'
+        run: |
+          node .github/odd/check-version.mjs
+          node --test odd/test/*.mjs odd/functions/test/*.test.mjs packages/odd-chainmail-rules/test/*.js
+      - name: Build the existing OD&D codebase and install Firebase CLI
+        if: steps.changes.outputs.mode == 'server'
+        run: |
+          node odd/functions/scripts/build.mjs
+          npm install --prefix "$RUNNER_TEMP/odd-cli" --no-audit --no-fund firebase-tools@16.0.1
+          cd graycloak-adnd
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const functions = JSON.parse(fs.readFileSync('firebase.json','utf8')).functions.filter(f=>f.codebase==='odd');
+          if (functions.length!==1 || functions[0].source!=='odd-functions' || functions[0].runtime!=='nodejs22') throw Error("Check the OD&D codebase configuration");
+          fs.writeFileSync('firebase.odd-ci.json', JSON.stringify({functions}));
+          JS
+      - name: Get short-lived credentials for OD&D
+        if: steps.changes.outputs.mode == 'server'
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: graycloaks-campaign-corner
+          workload_identity_provider: projects/367365603870/locations/global/workloadIdentityPools/odd-actions/providers/github
+          service_account: odd-deployer@graycloaks-campaign-corner.iam.gserviceaccount.com
+      - name: Deploy only OD&D Functions before publishing the client
+        if: steps.changes.outputs.mode == 'server'
+        working-directory: graycloak-adnd
+        run: |
+          "$RUNNER_TEMP/odd-cli/node_modules/.bin/firebase" deploy --non-interactive \
+            --config firebase.odd-ci.json --project graycloaks-campaign-corner --only functions:odd
+
   deploy:
+    needs: odd
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url || steps.deployment3.outputs.page_url }}
