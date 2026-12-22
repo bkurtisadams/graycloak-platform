@@ -27,7 +27,7 @@ export { needsReady, isReady, unreadyIds, readyCount, waitingOn };
 const doneKey = stepKey;
 
 /** Actions that change a figure's move or orders, and so clear its Ready mark. */
-const CLEARS_READY = Object.freeze(["move", "split-fire", "charge-mode", "close-on", "group-move", "orders", "draw-weapon", "undo-move"]);
+const CLEARS_READY = Object.freeze(["force-door", "move", "split-fire", "charge-mode", "close-on", "group-move", "orders", "draw-weapon", "undo-move"]);
 const idsOf = (a) => [a.id, ...(a.ids ?? [])].filter((x) => x != null);
 const gameRunsSide = (state, side) => {
   const figs = state.figures.filter((f) => f.side === side && present(f));

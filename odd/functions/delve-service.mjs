@@ -271,7 +271,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       }));
       const fid = `delve-${now().toString(36)}-${rollDie(1000000).toString(36)}`;
       const r = openFightIn(tx, { cid, fid, title: `${e.kind} \u00b7 ${L.name} \u00b7 turn ${state.turn}`, uid, camp, control, extra: { delve: { lid, room: e.room ?? null } },
-        state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, chests: [] } });
+        state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, terrain: lay.terrain, chests: [] } });
       if (!r.ok) { why = r.error ?? "the fight couldn't be opened"; return null; }
       tx.set(`oddCampaigns/${cid}`, clean({ ...camp, live: { fid, at: now() } }));
       const armed = figures.filter((f) => f.npc && f.magic?.length);

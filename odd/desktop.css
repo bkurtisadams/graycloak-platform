@@ -151,3 +151,51 @@
  body.table #logChips {gap:0}
  body.table #logpanel .sb-icon {font-size:12px!important}
 }
+@media(min-width:1001px){
+ body.table.od-battle:not(.lobby) header.top {background:#192e40;color:#fffaf0;padding:10px 18px;gap:14px;min-height:52px;box-sizing:border-box}
+ body.table.od-battle:not(.lobby) header.top :is(h1,.ver,.crumb,.daychip,.atlasbtn) {color:#fffaf0;background:transparent;border:0}
+ body.table.od-battle:not(.lobby) header.top h1 {font:700 22px var(--serif)}
+ body.table.od-battle:not(.lobby) header.top h1:before {content:"⚔";color:#deb36b;margin-right:12px}
+ body.table.od-battle:not(.lobby) header.top .crumb {font:15px system-ui}
+ body.table.od-battle:not(.lobby) #ver {font-size:11px;color:#d8d6c7}
+ body.table.od-battle {--rock:#192633;--floor:#ebe7db;--card:#fbf9f3}
+ body.od-battle #hereDots {display:flex;gap:6px;align-items:center}
+ body.od-battle #strip {margin:0;border-radius:0;padding:6px 16px;background:var(--paper);font:14px system-ui}
+ body.od-battle #stage {margin:0}
+ body.od-battle #stage #wrap {border:0;border-radius:0}
+ body.od-battle #stage .mapbar {top:9px;right:9px;gap:3px;flex-wrap:wrap}
+ body.od-battle #stage .mapbar button {font:13px system-ui;min-width:30px;height:32px;padding:0 9px;color:#fff;background:#162737ed;border:1px solid #ffffff40}
+ body.od-battle #stage .mapbar button.primary {background:#8b541e}
+ body.od-battle #stage #mini {width:145px;height:82px;bottom:8px;right:8px}
+ body.od-battle #trackerWindow {background:var(--paper);border-radius:5px}
+ body.od-battle #trackerWindow .tk-row {padding:4px 7px;min-height:34px;font-size:14px}
+ body.od-battle #stage #actionbar.docked {margin:0;background:var(--paper);border:0;border-radius:0;padding:7px 12px;gap:7px}
+ body.od-battle #actionbar .ab-sub {font:13px system-ui}
+ body.od-battle #stage #stepText {margin:0;padding:5px 12px;font:13px system-ui;background:var(--paper)}
+ body.od-battle #stage #roundNote {margin:0;border-radius:0}
+ body.od-battle #stage #logpanel {height:calc(100dvh - var(--col-top,130px));max-height:none;box-sizing:border-box}
+ body.od-battle #stage .map-col {height:calc(100dvh - var(--col-top,130px))}
+ body.od-battle.od-loss #strip {background:#fbeae1;color:#832b24}
+ body.od-battle.od-loss :is(#pills,#roundNote,#stepText,#chips,.round,#actionbar,#stripNote) {display:none!important}
+}
+#battleDoor:not([hidden]) {position:absolute;bottom:12px;left:12px;max-width:calc(100% - 52px);z-index:6;background:#fff9e9;color:#192e40;padding:9px;border-radius:6px;box-shadow:0 3px 14px #0005;font:15px system-ui}
+#battleDoor button {min-height:36px}
+@media(max-width:1000px){#battleResult{display:none}}
+@media(min-width:1001px) {
+ body.table.od-battle #stage .map-col > #wrap {flex:1 1 0;min-height:230px}
+ body.od-battle #actionbar.docked .ab-who {flex-direction:row;align-items:center;flex-wrap:wrap;max-width:360px;gap:4px 10px}
+ body.od-battle #actionbar.docked .ab-actions button {min-height:34px;font-size:14px}
+ body.od-battle #actionbar.docked .ab-who .ab-sub:not(.ab-orders) {display:none}
+ body.od-battle #actionbar.docked .ab-who .ab-orders {flex-basis:100%}
+ body.od-battle #battleDoor:not([hidden]) {left:50%;transform:translateX(-50%);width:max-content}
+ body.od-battle #stage .map-col {background:var(--paper)}
+ body.od-battle #stage #dragInfo:empty {display:none}
+ body.od-battle #trackerWindow {max-height:calc(100dvh - 130px)}
+ body.table.od-battle header.top #hereDots {max-width:32vw;overflow:auto;gap:20px;scrollbar-width:thin}
+ body.table.od-battle #hereDots [data-person] {display:flex;align-items:center;gap:7px;width:auto;background:transparent!important;border:0;white-space:nowrap;font:13px system-ui;height:26px}
+}
+@media(min-width:1001px) {
+ body.od-battle #actionbar.docked .ab-move {white-space:normal;max-width:100%;overflow-wrap:anywhere}
+ body.od-battle #actionbar.docked .ab-who>* {min-width:0}
+ body.od-battle #battleResult {overflow-wrap:anywhere}
+}

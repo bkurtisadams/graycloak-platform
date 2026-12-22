@@ -1110,7 +1110,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
  #lobbyStage .walking .dg-stage {min-height:210px}
 }
 </style>
-<link rel="stylesheet" href="./desktop.css?v=1.1000.10">
+<link rel="stylesheet" href="./desktop.css?v=1.1000.11">
 </head>
 <body>
 <header class="top">
@@ -1140,6 +1140,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
   <div class="strip-row">
     <div class="round"><span class="round-k">ROUND</span><span class="round-n" id="roundN">0</span></div>
     <div class="round-phone"><span class="round-k" id="roundK">ROUND 0</span><span class="phase-now" id="phaseNow">Setup</span></div>
+    <strong id="battleResult" role="status" hidden></strong>
     <div class="pills" id="pills"></div>
     <div class="grow"></div>
     <span class="stripnote" id="stripNote"></span>
@@ -1160,6 +1161,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
   <div class="map-wrap" id="wrap"><svg class="map" id="map" role="img" aria-label="Dungeon map with figures"></svg>
     <div class="banner" id="banner" hidden><span class="banner-k" id="bannerK"></span><span id="bannerText"></span><a href="#log" id="bannerLog">Full log</a></div>
     <div class="mapbar"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="fit" title="Zoom to the figures in the fight (the whole map before a fight)">Fit fight</button><button id="measure" title="Measure a distance: click a start and an end (M)">Measure</button><button id="groupMode" title="Tap figures to add or remove them from the group">Select group</button><button id="showTargets" aria-pressed="false" title="Show every figure's target line (otherwise: the selected figure, the one under the pointer, and chargers)">Show targets</button><button id="miniToggle" aria-pressed="true">Minimap</button><button type="button" id="touchTracker" aria-controls="trackerWindow" aria-expanded="false">Tracker</button></div>
+    <div id="battleDoor" hidden></div>
     <details id="mercy" hidden></details>
     <div id="mini" title="Minimap: click to jump"><svg id="miniSvg" aria-label="Minimap"></svg></div>
     <div class="actionbar" id="actionbar"></div>
@@ -1290,12 +1292,12 @@ import {
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
-import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1000.10";
+import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1000.11";
 import { connectOnline } from "./online.mjs";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1000.10";
-import {arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1000.10";
+import * as dmap from "./dungeon-map.mjs?v=1.1000.11";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1000.11";
 import * as rui from "./roster-ui.mjs";
 import * as vg from "./village-ui.mjs?v=1.716.00";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
@@ -1713,6 +1715,7 @@ function renderEvents(events) {
     else if (e.type === "step-back") logAppend(`<div class="card note">${online.on ? "The referee went back" : "Back"} to ${e.to === "orders" ? "Orders" : `side ${e.to.slice(5)}'s move`}; nothing is reverted.</div>`);
     else if (e.type === "forced") logAppend(`<div class="card note">The referee moved on${e.notReady?.length ? `; not Ready, going in as they stood: ${e.notReady.map(esc).join(", ")}` : ""}.</div>`);
     else if (e.type === "undo") logAppend(`<div class="card note">The referee undid: ${esc(e.what)}.</div>`);
+    else if (e.type === "door-roll") logAppend(`<div class="card"><b>${esc(e.name)}</b> rolled ${e.roll}. The door ${e.open?"opens":"holds"}.</div>`);
     else if (e.type === "undo-move") logAppend(`<div class="card note">${esc(e.name)}'s move is undone.</div>`);
     else if (e.type === "ready") logAppend(`<div class="card note">${e.names.map(esc).join(", ")} ${e.names.length > 1 ? "are" : "is"} ready (${e.side ? `side ${e.side}: ` : ""}${e.readyCount} of ${e.of}).</div>`);
     else if (e.type === "unready") logAppend(`<div class="card note">${e.names.map(esc).join(", ")} ${e.changed ? "changed orders" : "took Ready back"} (${e.side ? `side ${e.side}: ` : ""}${e.readyCount} of ${e.of}).</div>`);
@@ -1864,6 +1867,7 @@ async function doAll(items, { auto = null } = {}) {
 function adoptView(v) {
   const skip = new Set(["schema", "rules", "referee"]);
   for (const [k, val] of Object.entries(v)) if (!skip.has(k)) state[k] = val;
+  state.terrain=v.terrain??null;
   state.walls = (v.walls ?? []).map((row) => [...row].map((c) => c === "#"));
   state.contacts = new Map(Object.entries(v.contacts ?? {}));
   state.encounter = new Map(Object.entries(v.encounter ?? {}));
@@ -2189,6 +2193,7 @@ function renderLobbyStage() {
   const el = $("#lobbyStage"); if (!el) return;
   const g = table.game, show = TABLE && !!g && !online.api?.fight && !table.setup;
   el.hidden = !show; document.body.classList.toggle("lobby", show);
+  if(show) document.body.classList.remove("od-battle","od-loss");
   showAftermath(show);
   renderRefereeReplacement(show && $("#afterBattle").hidden);
   if (sbTab === "scenes") renderScenes();
@@ -2487,9 +2492,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1000.10";
+const BUILD = "v1.1000.11";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1000.07";
+const SERVER_NEEDED = "v1.1000.11";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -4554,14 +4559,43 @@ function passThroughCounts(side) {
   const foes = state.figures.filter((f) => f.side !== side && f.action === "passthrough" && f.missile && f.placed);
   return { ready: foes.filter(holdsPassThrough).length, fired: foes.filter((f) => f.lastFired === state.round).length };
 }
+function dungeonFight() {return TABLE && online.on && online.header?.delve && state.phase!=="setup" && !document.body.classList.contains("lobby");}
+function showDoor(d) {
+  const box=$("#battleDoor"), f=byId(state.selected);
+  if(!d || !dungeonFight() || state.phase!=="fight"){box.hidden=true;return;}
+  const diff=(a,b)=>Math.max(0,b-a,a-b-2);
+  const i=d.x/3,j=d.y/3;
+  const known=(x,y)=>[".","s","r"].includes(state.terrain.rows[y]?.[x]);
+  const passage=known(i-1,j)&&known(i+1,j) || known(i,j-1)&&known(i,j+1);
+  const reason=d.kind==="o"?"One-way door. Unavailable in combat."
+    :!passage?"The far side is outside the known battlefield."
+    :!f || !canMoveNow(f) || f.side!=="A" || f.charging || helpless(f)?"Select a party member during movement."
+    :diff(f.x,d.x)+diff(f.y,d.y)!==1?"Move adjacent to this door."
+    :state.terrain.attempts?.[f.id]===state.round?"Already attempted this round.":"";
+  box.hidden=false;
+  box.innerHTML=`<b>Door</b> ${reason||`<button class="primary">Force as ${esc(f.name)}</button> <small>1 attempt per round</small>`} <button aria-label="Dismiss">×</button>`;
+  box.lastElementChild.onclick=()=>box.hidden=true;
+  const btn=box.querySelector(".primary");
+  if(btn) btn.onclick=()=>{box.hidden=true;runAction({type:"force-door",id:f.id,x:d.x,y:d.y});};
+}
 function renderMap() {
+  const dungeon=dungeonFight(), terrain=dungeon && state.terrain;
+  $("#battleDoor").hidden=true;
   const phoneActor=phoneTracker() && tableHandoff() ? currentTurn().actor?.id : null;
   const svg = $("#map");
   const parts = [`<defs><marker id="arr-T" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="2.8" markerHeight="2.8" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--target)"/></marker><marker id="arr-A" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--side-a)"/></marker><marker id="arr-B" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--side-b)"/></marker></defs>`];
   parts.push(`<rect width="${W * PX}" height="${H * PX}" fill="var(--rock)"/>`);
+  if(terrain) {
+    parts.push(dmap.combatFloor(terrain,PX));
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++) if(!state.walls[y][x])
+      parts.push(`<rect data-cell="${x},${y}" x="${x*PX}" y="${y*PX}" width="${PX}" height="${PX}" fill="transparent"/>`);
+  }
+  else {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!state.walls[y][x]) parts.push(`<rect data-cell="${x},${y}" x="${x * PX}" y="${y * PX}" width="${PX}" height="${PX}" fill="var(--floor)" stroke="#dde6ec" stroke-width="0.5"/>`);
   for (let x = 0; x <= W; x += 3) parts.push(`<line x1="${x * PX}" y1="0" x2="${x * PX}" y2="${H * PX}" stroke="#9fb4c4" stroke-width="0.8" pointer-events="none" opacity=".55"/>`);
   for (let y = 0; y <= H; y += 3) parts.push(`<line x1="0" y1="${y * PX}" x2="${W * PX}" y2="${y * PX}" stroke="#9fb4c4" stroke-width="0.8" pointer-events="none" opacity=".55"/>`);
+  }
+  if(terrain) parts.push(dmap.combatDoors(terrain,PX));
   const sel = state.selected != null ? byId(state.selected) : null;
   if (sel && canMoveNow(sel) && state.phase === "fight") for (const [k, n] of reachFor(sel)) { if (n.cost === 0 || n.passOnly) continue; const off = Math.floor((sz(sel) - 1) / 2); const [x0, y0] = k.split(",").map(Number); const x = x0 + off, y = y0 + off; parts.push(`<rect data-cell="${x},${y}" x="${x * PX + 1}" y="${y * PX + 1}" width="${PX - 2}" height="${PX - 2}" fill="${sel.side === "A" ? "#2f5c8a" : "#8a5a17"}" opacity=".16"/>`); }
   for (const c of state.chests) parts.push(`<g pointer-events="none"><rect x="${c.x * PX + 2.5}" y="${c.y * PX + 4}" width="${PX - 5}" height="${PX - 7}" rx="1.5" fill="#8a5a17" stroke="#3a2608" stroke-width=".8"/><text x="${c.x * PX + PX / 2}" y="${c.y * PX + PX / 2 + 2.4}" text-anchor="middle" font-size="6.5" font-weight="700" fill="#ffd666">${isEmpty(c.inv) ? "\u2205" : "$"}</text><title>${esc(c.label)}</title></g>`);
@@ -4606,14 +4640,15 @@ function renderMap() {
     const wedge = `${cx + ux * 6.2 * S},${cy + uy * 6.2 * S} ${cx + ux * 4.1 * S + px2 * 1.9 * S},${cy + uy * 4.1 * S + py2 * 1.9 * S} ${cx + ux * 4.1 * S - px2 * 1.9 * S},${cy + uy * 4.1 * S - py2 * 1.9 * S}`;
     const hpFrac = f.hp == null ? 1 : Math.max(0, f.hp) / f.maxHp;
     parts.push(`<g data-fig="${f.id}" role="img" aria-label="${esc(f.name)}${hpText(f) ? `: ${hpText(f)} hp` : f.hpScaled ? (alive(f) ? "" : ": down") : ""}" style="cursor:pointer"${f.status === "surrendered" ? ' opacity=".45"' : ""}>
-      ${ringOf(f) ? `<circle cx="${cx}" cy="${cy}" r="${6.4 * S + (S - 1) * 1.2 + 0.6}" fill="none" stroke="${ringOf(f)}" stroke-width="1.2" pointer-events="none"/>${PLAYER && f.mine ? `<g pointer-events="none"><rect x="${cx - 4.4}" y="${cy - 7.4 * S - 4.4}" width="8.8" height="3.6" rx=".6" fill="${ringOf(f)}"/><text x="${cx}" y="${cy - 7.4 * S - 1.8}" text-anchor="middle" font-size="2.8" font-family="var(--type)" font-weight="700" fill="#fbfdfe">YOU</text></g>` : ""}` : ""}
+      <title>${esc(f.name)}${hpText(f) ? " · "+hpText(f)+" HP":""}</title>
+    ${ringOf(f) ? `<circle cx="${cx}" cy="${cy}" r="${6.4 * S + (S - 1) * 1.2 + 0.6}" fill="none" stroke="${ringOf(f)}" stroke-width="1.2" pointer-events="none"/>${PLAYER && f.mine ? `<g pointer-events="none"><rect x="${cx - 4.4}" y="${cy - 7.4 * S - 4.4}" width="8.8" height="3.6" rx=".6" fill="${ringOf(f)}"/><text x="${cx}" y="${cy - 7.4 * S - 1.8}" text-anchor="middle" font-size="2.8" font-family="var(--type)" font-weight="700" fill="#fbfdfe">YOU</text></g>` : ""}` : ""}
       ${phoneActor===f.id ? `<circle data-acting cx="${cx}" cy="${cy}" r="${7.55*S}" fill="none" stroke="#08705b" stroke-width="1.4" pointer-events="none"/>` : ""}
       ${isSel && phoneActor!==f.id ? `<circle cx="${cx}" cy="${cy}" r="${7.4 * S}" fill="none" stroke="var(--red)" stroke-width="1.1"/>` : ""}
       ${state.ping === f.id ? `<circle cx="${cx}" cy="${cy}" r="${7.4 * S}" fill="none" stroke="var(--red)" stroke-width="1.4" pointer-events="none"><animate attributeName="r" from="${7.4 * S}" to="${18 * S}" dur="0.8s" fill="freeze"/><animate attributeName="opacity" from="1" to="0" dur="0.8s" fill="freeze"/></circle>` : ""}
       ${isTgt ? `<circle cx="${cx}" cy="${cy}" r="${7.4 * S}" fill="none" stroke="var(--target)" stroke-width="1" stroke-dasharray="2.4 1.6" pointer-events="none"/>` : ""}
       <circle cx="${cx}" cy="${cy}" r="${6.4 * S + (S - 1) * 1.2}" fill="${col}" stroke="#fff" stroke-width=".7"/>
       <polygon points="${wedge}" fill="#fff" pointer-events="none"/>
-      <text x="${cx}" y="${cy + 1.9 * Math.min(S, 2)}" text-anchor="middle" font-size="${5.2 * Math.min(S, 2)}" font-family="var(--serif)" font-weight="700" fill="#fff" pointer-events="none">${esc(tokenLabel(f))}</text>
+      ${dungeon && f.cls && f.side==="A" ? `<svg x="${cx-4.3}" y="${cy-4}" width="8.6" height="8.6" viewBox="0 0 24 24" color="white" pointer-events="none">${classBadge(f).replace('class="od-icon"','width="24" height="24"')}</svg>` : `<text x="${cx}" y="${cy + 1.9 * Math.min(S, 2)}" text-anchor="middle" font-size="${5.2 * Math.min(S, 2)}" font-family="var(--serif)" font-weight="700" fill="#fff" pointer-events="none">${esc(dungeon && f.side==="B" ? (f.name.match(/\d+$/)?.[0]??tokenLabel(f)) : tokenLabel(f))}</text>`}
       ${f.hp != null && f.hp < f.maxHp ? `<g pointer-events="none"><rect x="${cx - 3.6 * S}" y="${cy + 5.2 * S}" width="${7.2 * S}" height="${1.6 * Math.min(S, 2)}" fill="#000" opacity=".45"/><rect x="${cx - 3.6 * S}" y="${cy + 5.2 * S}" width="${7.2 * S * hpFrac}" height="${1.8 * Math.min(S, 2)}" fill="${hpFrac > 0.5 ? "#4caf50" : hpFrac > 0.25 ? "#e0a100" : "#e0453a"}"/></g>` : ""}
       ${badge ? `<g pointer-events="none"><circle cx="${cx - 5.4 * S}" cy="${cy - 5.4 * S}" r="2.7" fill="var(--red)" stroke="#fff" stroke-width=".5"/><text x="${cx - 5.4 * S}" y="${cy - 5.4 * S + 1.25}" text-anchor="middle" font-size="3.6" font-weight="700" fill="#fff">${badge}</text></g>` : ""}
       ${f.invulnerable ? `<circle cx="${cx - 5.4 * S}" cy="${cy + 5.4 * S}" r="2" fill="#ef9f27" stroke="#fff" stroke-width=".5" pointer-events="none"><title>Invulnerable (GM)</title></circle>` : ""}
@@ -4621,6 +4656,7 @@ function renderMap() {
       ${helpless(f) ? `<g pointer-events="none"><circle cx="${cx + 5.4 * S}" cy="${cy - 5.4 * S}" r="2.7" fill="#5b4fc4" stroke="#fff" stroke-width=".5"/><text x="${cx + 5.4 * S}" y="${cy - 5.4 * S + 1.25}" text-anchor="middle" font-size="3.6" font-weight="700" fill="#fff">${f.status === "asleep" ? "z" : f.status === "paralyzed" ? "P" : "H"}</text></g>` : ""}</g>`);
   }
   // name and hit points by each figure (approved mockup, Dec 2026): under it, or over it when someone stands just below; none when hemmed in
+  if(!dungeon) {
   const cellTaken = new Set(); for (const g of state.figures) if (g.placed && alive(g) && present(g)) for (let dx = 0; dx < sz(g); dx++) for (let dy = 0; dy < sz(g); dy++) cellTaken.add(`${g.x + dx},${g.y + dy}`);
   for (const f of state.figures) {
     if (!f.placed || !alive(f) || !present(f)) continue;
@@ -4631,6 +4667,7 @@ function renderMap() {
     const beside = Array.from({ length: S }, (_, dy) => [`${f.x - 1},${f.y + dy}`, `${f.x + S},${f.y + dy}`]).flat().some((k) => cellTaken.has(k));
     const words = beside ? (hpText(f) ?? "") : `${f.name}${hpText(f) ? ` \u00b7 ${hpText(f)} hp` : ""}`; if (!words) continue;
     parts.push(`<text class="tlabel" x="${cx}" y="${below ? cy - r - 2.6 : cy + r + 5.2}" text-anchor="middle" font-size="4" font-family="var(--serif)" font-weight="600" fill="#1f2b38" stroke="#fbfdfe" stroke-width="1.4" paint-order="stroke" pointer-events="none">${esc(words)}</text>`);
+  }
   }
   const nowMs = Date.now();
   for (const fx of state.fx ?? []) {
@@ -5108,7 +5145,7 @@ function fitTracker() {
     return;
   }
   const top = Math.max(8, map.top + 8);
-  layoutTracker({left:map.left + 8, top, height:Math.min(510, map.bottom - top - 8), ...trackerPrefs});
+  layoutTracker({width:dungeonFight()?244:286,left:map.left + 8, top, height:Math.min(510, map.bottom - top - 8), ...trackerPrefs});
 }
 function foldTracker(folded) {
   const button = $("#tkFold");
@@ -5139,6 +5176,7 @@ function setTrackerFloating(open, remember = true) {
     showTab("chat");
     renderTracker();
     foldTracker(false);
+    if(dungeonFight() && !phoneTracker()) requestAnimationFrame(fitFight);
   } else {
     document.querySelector('[data-sbpane="scenes"]').before(tracker);
     panel.hidden = true;
@@ -5496,7 +5534,7 @@ function drawActionBar() {
         ${probs.length ? `<span class="ab-warn">${probs.map(esc).join(" \u00b7 ")}</span>` : ""}
         <span class="ab-phone-line mono" style="font-size:.8rem">${hpTxt ? `${hpTxt} hp \u00b7 ` : ""}${alive(f) ? `AC ${f.ac} · ${leftIn}″ of ${total}″ left` : "Down"}</span>
         ${state.phase === "fight" && active(f) && (f.mine || !PLAYER) && (online.on || f.kind === "pc") ? `<span class="ab-sub ab-orders">${isOrders() ? "Order" : "Standing order"}: <b>${esc(orderText(f, p))}</b>${t && present(t) ? ` \u2192 ${esc(t.name)}, ${distIn(f, t)}\u2033` : " \u00b7 no target"}</span>` : ""}
-        ${fight && state.step === `move-${f.side}` && (f.moved ?? 0) > 0 && !isReadyFig(f) && !f.chargedRound ? `<button type="button" class="ab-undomove" data-undomove title="Put ${esc(f.name)} back where this move began, with his full move">Undo move</button>` : ""}
+        ${fight && state.step === `move-${f.side}` && (f.moved ?? 0) > 0 && !isReadyFig(f) && !f.chargedRound && state.terrain?.attempts?.[f.id]!==state.round ? `<button type="button" class="ab-undomove" data-undomove title="Put ${esc(f.name)} back where this move began, with his full move">Undo move</button>` : ""}
         ${abTip === "fc" ? `<span class="ab-tipline">${esc(fcTip(p))}</span>` : ""}
         <button type="button" class="ab-more" id="abDetails" title="Open ${esc(f.name)}'s ${f.charId ? "character sheet" : "details"}">${f.charId && TABLE && charOf(f.charId) ? "Sheet" : "Details"}</button></div>
       ${state.step === "orders" && state.phase === "fight" ? "" : tgt}
@@ -6227,12 +6265,21 @@ function render() {
   renderOnlineTable();
   refreshChatAs(); refreshChatTo();
   if (state.phase === "fight") refreshFacing();
+  document.body.classList.toggle("od-battle",!!dungeonFight());
   renderMap(); renderSide("A"); renderSide("B"); renderDetail(); renderStrip(); renderChips(); renderActionBar(); renderBanner(); fitOnOpen();
   sidebarTabs(); if (sbTab === "tracker" || trackerFloating()) renderTracker();
   const fight = state.phase === "fight";
   $("#start").disabled = state.phase !== "setup"; $("#reset").disabled = state.phase === "setup";
   $("#seed").disabled = !( state.phase === "setup"); $("#layout").disabled = state.phase !== "setup";
 
+  const defeat=dungeonFight() && state.phase==="over" && state.winner==="B";
+  document.body.classList.toggle("od-loss",!!defeat);
+  const summary=$("#battleResult");
+  summary.hidden=!defeat;
+  if(defeat) {
+    const fallen=state.figures.filter(f=>f.side==="A" && f.charId && !alive(f)).map(f=>f.name);
+    summary.textContent="Party defeated · Round "+state.round+(fallen.length?" · Down: "+fallen.join(", "):"");
+  }
   const partyWin = TABLE && online.header?.auto && state.phase==="over" && state.winner==="A";
   $("#stepText").classList.toggle("victory",!!partyWin);
   $("#stepText").innerHTML = partyWin ? `<b>${online.header.disposition==="leave" ? "Defenders left in place" : online.header.disposition==="bind" ? "Prisoners bound" : "Party victory"} · ${state.round} rounds</b>` : TABLE && online.header?.auto && state.phase==="over" && state.winner==="B" ? "<b>Party defeated</b>" : state.phase === "over"
@@ -6251,6 +6298,10 @@ const figAt = (el) => { const g = el.closest?.("[data-fig]"); return g ? byId(Nu
 $("#map").addEventListener("click", (e) => {
   hideCtx();
   if (state.dragged) return;
+  const gateClick=e.target.closest("[data-combat-door]");
+  if(gateClick && !state.cast && !state.measure.on) {
+    showDoor(state.terrain?.doors.find(d=>d.x+","+d.y===gateClick.dataset.combatDoor));return;
+  }
   if (state.cast) { castClick(cellAt(e.clientX, e.clientY), figAt(e.target)); return; }
   if (state.measure.on) {
     const c = cellAt(e.clientX, e.clientY), m = state.measure;
@@ -6485,6 +6536,12 @@ function fitFight() {
   const [x0, y0, x1, y1] = boxOf(figs); if (TABLE) {
     const room = trackerFloating() && !phoneTracker() ? Math.max(140,wrap.clientWidth-$("#trackerWindow").offsetWidth-40) : wrap.clientWidth;
     fitBox(x0-PX,y0-(phoneTracker()?1:2)*PX,x1+PX,y1+PX,Math.min(2.2,room/(BASE*(x1-x0+2*PX))));
+    if(dungeonFight() && trackerFloating() && !phoneTracker()) {
+      const map=wrap.getBoundingClientRect(), panel=$("#trackerWindow").getBoundingClientRect();
+      const shift=panel.left<=map.left+24 ? panel.right-map.left : panel.right>=map.right-24 ? panel.left-map.right : 0;
+      cam.x-=shift/(2*BASE*cam.z);
+      applyView();
+    }
   } else fitBox(x0, y0 - PX, x1, y1 + PX * 5, 2.2);
 }
 let fitSeen = null;
@@ -6852,13 +6909,14 @@ if(TABLE) {
 // The header and report can wrap after the dungeon renders or on rotation.
 if (window.ResizeObserver) {
   const measure=new ResizeObserver(()=>{
-    if (!document.body.classList.contains("lobby")) return;
+    if (!document.body.matches(".lobby,.od-battle")) return;
     const col=$("#wrap").parentElement;
     const offset=(col.getBoundingClientRect().top+window.scrollY)+"px";
     col.style.setProperty("--col-top",offset);
     $("#stage").style.setProperty("--col-top",offset);
   });
   measure.observe($("#afterBattle"));
+  measure.observe($("#strip"));
   measure.observe($("header.top"));
 }
 if (window.ResizeObserver) new ResizeObserver(() => applyView()).observe($("#wrap"));

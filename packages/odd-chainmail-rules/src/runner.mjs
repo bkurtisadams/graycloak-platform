@@ -39,7 +39,8 @@ import { monsterAttackProfile } from "./monster-attacks.mjs";
 import { TROOPS } from "./men-at-arms.mjs";
 import { troopLossLine, manToManMoraleDue, manToManLossCheck, commanderLost, CommanderBond } from "./morale.mjs";
 import { orcLairMoraleExempt } from "./reactions.mjs";
-import { moveFigure, closeOn, planGroupMove, commitGroupMove, mayCharge, chargeInches } from "./movement.mjs";
+import { doorForced } from "./underworld.mjs";
+import { canMoveNow, moveFigure, closeOn, planGroupMove, commitGroupMove, mayCharge, chargeInches } from "./movement.mjs";
 import { behave } from "./behaviour.mjs";
 import { passThroughFire, splitMoveFire, canShoot } from "./missiles.mjs";
 import { resolveMeleeRound } from "./melee.mjs";
@@ -142,6 +143,27 @@ function applyStep(state, action, rng) {
   const afterOk = ["loot", "reveal"].includes(action?.type) && state.phase === "over"; // searching goes on once the fight is won
   if (state.phase !== "fight" && !setupOk && !afterOk) return fail("the fight is not running");
   switch (action?.type) {
+    case "force-door": {
+      const f=byId(action.id);
+      const d=state.terrain?.doors.find(g=>g.x===action.x && g.y===action.y);
+      if(!f || !canMoveNow(state,f) || f.side!=="A" || f.charging || f.status==="paralyzed" || !f.placed)
+        return fail("Choose a moving party member who is not charging.");
+      if(!d || d.open || d.kind!=="+") return fail("No closed ordinary door here.");
+      const gap=(a,b)=>Math.max(0,b-a,a-b-2);
+      if(gap(f.x,d.x)+gap(f.y,d.y)!==1) return fail("Move next to the door first.");
+      const terrain=state.terrain, i=d.x/3,j=d.y/3;
+      const floor=(x,y)=>[".","r","s"].includes(terrain.rows[y]?.[x]);
+      if(!(floor(i-1,j)&&floor(i+1,j) || floor(i,j-1)&&floor(i,j+1)))
+        return fail("The other side is outside the known battlefield.");
+      if(terrain.attempts?.[f.id]===state.round) return fail("Already tried this round.");
+      const roll=1+Math.floor(rng()*6);
+      (terrain.attempts??={})[f.id]=state.round;
+      d.open=doorForced(roll,{small:f.race==="halfling"});
+      if(d.open) for(let y=d.y;y<d.y+3;y++) state.walls[y].fill(false,d.x,d.x+3);
+      const snap=state.moveStart?.[`${state.round}:${state.step}`];
+      if(snap) (snap.blocked??=[]).push(f.id);
+      return {ok:true,events:[{type:"door-roll",id:f.id,name:f.name,roll,open:d.open}]};
+    }
     case "move": {
       const r = moveFigure(state, byId(action.id), action.x, action.y);
       return r.ok ? { ok: true, events: withPassThrough(state, r.events, rng) } : fail(r.error);

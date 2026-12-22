@@ -179,6 +179,22 @@ export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = 
   const W = FIGHT_W / CELLS_PER_SQUARE, H = FIGHT_H / CELLS_PER_SQUARE;
   const fit = (a, b, size) => Math.min(Math.max(Math.floor((a + b) / 2) - Math.floor(size / 2) + 1, Math.max(a, b) - size + 1), Math.min(a, b));
   const ox = fit(at.x, from.x, W), oy = fit(at.y, from.y, H);
+  // Keep a masked, square-scale terrain layer. Never ship the referee map.
+  const terrain = { rows: [], doors: [], stairs: [] };
+  for (let j=0;j<H;j++) {
+    let row="";
+    for (let i=0;i<W;i++) {
+      const x=ox+i,y=oy+j,c=cellAt(L,x,y);
+      const known=(!seen || isSeen(seen,x,y) || inMeetRoom(x,y)) && (c!==SECRET || found.has(key(x,y)));
+      row+=known ? c : " ";
+      if (!known) continue;
+      if (DOOR.has(c) || c===SECRET)
+        terrain.doors.push({x:i*3,y:j*3,kind:c,open:open(x,y)});
+      const st=stairsAt(L,x,y);
+      if(st) terrain.stairs.push({x:i*3,y:j*3,dir:st.dir});
+    }
+    terrain.rows.push(row);
+  }
   const walls = Array.from({ length: FIGHT_H }, (_, cy) => Array.from({ length: FIGHT_W }, (_, cx) => !open(ox + Math.floor(cx / CELLS_PER_SQUARE), oy + Math.floor(cy / CELLS_PER_SQUARE))));
   const taken = new Set(), inWin = (c) => c.x >= ox && c.x < ox + W && c.y >= oy && c.y < oy + H;
   const free = (cx, cy, size) => { for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) { const x = cx + i, y = cy + j; if (x < 0 || y < 0 || x >= FIGHT_W || y >= FIGHT_H || walls[y][x] || taken.has(key(x, y))) return false; } return true; };
@@ -196,10 +212,32 @@ export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = 
   const order = (dist, avoid) => [...dist.entries()].map(([k, d]) => ({ ...xy(k), d })).filter(inWin).sort((a, b) => a.d - b.d || (avoid.get(key(b.x, b.y)) ?? 99) - (avoid.get(key(a.x, a.y)) ?? 99));
   // the party on its square, the overflow away from the monsters; the monsters on theirs, the overflow away from the party
   const partySquares = order(fromParty, fromMon).filter((c) => (fromMon.get(key(c.x, c.y)) ?? 99) >= Math.min(2, fromMon.get(key(at.x, at.y)) ?? 2) || (c.x === at.x && c.y === at.y));
-  const P = stand(party, partySquares, from);
+  // Match columnSpots: ranks every two tactical cells back along the trail.
+  // Half-cell offsets for a pair round outwards to avoid stacking.
+  const line=[at];
+  for (const p of [...trail].reverse()) {
+    const last=line.at(-1),dist=Math.abs(last.x-p.x)+Math.abs(last.y-p.y);
+    if(!dist && line.length===1) continue;
+    if(dist!==1 || !inWin(p) || !fromParty.has(key(p.x,p.y))) break;
+    line.push(p);
+  }
+  const rankPos=(index)=>{
+    const rank=Math.floor(index/3), count=Math.min(3,party.length-3*rank);
+    const offset=count===2 ? (index%3===0?-1:1) : index%3-(count-1)/2;
+    const back=rank*2-1, segment=Math.min(Math.max(0,Math.floor((back-1)/3)),line.length-2);
+    if(segment<0 && rank>1 || back>3*(line.length-1)+1) return null;
+    const a=line[Math.max(0,segment)],b=line[segment+1];
+    const dx=segment<0?1:a.x-b.x,dy=segment<0?0:a.y-b.y,t=back-3*Math.max(0,segment);
+    const x=(a.x-ox)*3+1-dx*t-dy*offset,y=(a.y-oy)*3+1-dy*t+dx*offset;
+    if(!free(x,y,1) || !partySquares.some(c=>c.x===ox+Math.floor(x/3) && c.y===oy+Math.floor(y/3))) return null;
+    taken.add(key(x,y));
+    return {x,y,facing:dir8(dx,dy)??0};
+  };
+  const preferred=party.map((size,i)=>!room && size===1 ? rankPos(i) : null);
+  const P=preferred.map((p,i)=>p??stand([party[i]],partySquares,from)[0]);
   const monSquares = order(fromMon, fromParty).filter((c) => (fromParty.get(key(c.x, c.y)) ?? 99) >= Math.min(2, fromParty.get(key(from.x, from.y)) ?? 2) || (c.x === from.x && c.y === from.y));
   const M = stand(monsters, monSquares, at);
-  return { ox, oy, walls, party: P, monsters: M, from: { x: from.x, y: from.y } };
+  return { ox, oy, walls, terrain, party: P, monsters: M, from: { x: from.x, y: from.y } };
 }
 
 function runSelfTests() {

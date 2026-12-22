@@ -150,23 +150,7 @@ function gate(cells,x,y,kind,open=false) {
 }
 /** The players' map (approved mockup, Nov 2026): the seen squares on plain black, the squares still in reach lit, the parties' counters. */
 export function delveSvg(V, { detailed=false,activeId,reach = [], sel = null, colourOfMember, id = "dvSvg" } = {}) {
-  const S = CELL, at = (x, y) => V.cells[y]?.[x] ?? " ", floor = (x, y) => { const c = at(x, y); return c !== " " && c !== "#"; };
-  // each ten-foot square is nine (3 1/3 feet a cell, the fight's own grid), drawn faintly under the squares' lines
-  const out = [`<defs><pattern id="${id}Grid" width="${S}" height="${S}" patternUnits="userSpaceOnUse"><path d="M${S} 0H0V${S}" fill="none" stroke="#9fb3c2" stroke-width="0.5"/></pattern><pattern id="${id}Sub" width="${S / 3}" height="${S / 3}" patternUnits="userSpaceOnUse"><path d="M${S / 3} 0H0V${S / 3}" fill="none" stroke="#e3eaef" stroke-width="0.25"/></pattern></defs>`];
-  for (const [x, y, n] of runsOf(floor, V.width, V.height)) out.push(`<rect x="${x * S}" y="${y * S}" width="${n * S}" height="${S}" fill="${detailed?"#ebe7db":DG.floor}"/><rect x="${x * S}" y="${y * S}" width="${n * S}" height="${S}" fill="url(#${id}Sub)"/><rect x="${x * S}" y="${y * S}" width="${n * S}" height="${S}" fill="url(#${id}Grid)"/>`);
-  if(detailed) {
-    out.push(`<defs><pattern id="${id}Hatch" patternUnits="userSpaceOnUse" width="1.8" height="1.8"><path d="M0 1.8L1.8 0" stroke="#56606a" stroke-width=".14"/></pattern></defs>`);
-    const edges=[];
-    V.cells.forEach((row,y)=>{for(let x=0;x<row.length;x++) if(floor(x,y)) {
-      for(const [u,v,deg] of [[0,-1,0],[1,0,90],[0,1,180],[-1,0,270]]) {
-        if(floor(x+u,y+v)) continue;
-        const X=(x+.5+u/2)*S,Y=(y+.5+v/2)*S;
-        out.push(`<rect x="${X+(u===0?-5.5:u<0?-4:0)}" y="${Y+(v===0?-5.5:v<0?-4:0)}" width="${u?4:S}" height="${v?4:S}" fill="url(#${id}Hatch)"/>`);
-        edges.push(`<path transform="translate(${X} ${Y}) rotate(${deg})" d="M-5.5 -.8H5.5V.7H-5.5Z M-1.82 -.8V.7M1.82 -.8V.7" fill="#a29e91" stroke="#263341" stroke-width=".27"/>`);
-      }
-    }});
-    out.push(edges.join(""));
-  }
+  const S=CELL, out=mapFloor(V,id,detailed);
   for (const c of reach) out.push(`<rect x="${c.x * S}" y="${c.y * S}" width="${S}" height="${S}" fill="#f5d78a" fill-opacity="${detailed ? .39 : .55}"/>`);
   const gates=[];
   const occupied=new Set((V.parties??[]).filter(pt=>pt.onDoor).map(pt=>pt.at.x+","+pt.at.y));
@@ -230,4 +214,43 @@ export function cellAt(svg, ev) {
   const gate=ev.target?.closest?.("[data-gate]")?.dataset.gate;
   const [cx,cy]=gate?gate.split(",").map(Number):[Math.floor(x/CELL),Math.floor(y/CELL)];
   return {x:cx,y:cy,px:x,py:y};
+}
+
+function mapFloor(V,id,detailed) {
+  const S = CELL, at = (x, y) => V.cells[y]?.[x] ?? " ", floor = (x, y) => { const c = at(x, y); return c !== " " && c !== "#"; };
+  // each ten-foot square is nine (3 1/3 feet a cell, the fight's own grid), drawn faintly under the squares' lines
+  const out = [`<defs><pattern id="${id}Grid" width="${S}" height="${S}" patternUnits="userSpaceOnUse"><path d="M${S} 0H0V${S}" fill="none" stroke="#9fb3c2" stroke-width="0.5"/></pattern><pattern id="${id}Sub" width="${S / 3}" height="${S / 3}" patternUnits="userSpaceOnUse"><path d="M${S / 3} 0H0V${S / 3}" fill="none" stroke="#e3eaef" stroke-width="0.25"/></pattern></defs>`];
+  for (const [x, y, n] of runsOf(floor, V.width, V.height)) out.push(`<rect x="${x * S}" y="${y * S}" width="${n * S}" height="${S}" fill="${detailed?"#ebe7db":DG.floor}"/><rect x="${x * S}" y="${y * S}" width="${n * S}" height="${S}" fill="url(#${id}Sub)"/><rect x="${x * S}" y="${y * S}" width="${n * S}" height="${S}" fill="url(#${id}Grid)"/>`);
+  if(detailed) {
+    out.push(`<defs><pattern id="${id}Hatch" patternUnits="userSpaceOnUse" width="1.8" height="1.8"><path d="M0 1.8L1.8 0" stroke="#56606a" stroke-width=".14"/></pattern></defs>`);
+    const edges=[];
+    V.cells.forEach((row,y)=>{for(let x=0;x<row.length;x++) if(floor(x,y)) {
+      for(const [u,v,deg] of [[0,-1,0],[1,0,90],[0,1,180],[-1,0,270]]) {
+        if(floor(x+u,y+v)) continue;
+        const X=(x+.5+u/2)*S,Y=(y+.5+v/2)*S;
+        out.push(`<rect x="${X+(u===0?-5.5:u<0?-4:0)}" y="${Y+(v===0?-5.5:v<0?-4:0)}" width="${u?4:S}" height="${v?4:S}" fill="url(#${id}Hatch)"/>`);
+        edges.push(`<path transform="translate(${X} ${Y}) rotate(${deg})" d="M-5.5 -.8H5.5V.7H-5.5Z M-1.82 -.8V.7M1.82 -.8V.7" fill="#a29e91" stroke="#263341" stroke-width=".27"/>`);
+      }
+    }});
+    out.push(edges.join(""));
+  }
+  return out;
+}
+
+// Use the same masked squares and stonework as exploration, at three cells per square.
+export function combatFloor(terrain,px) {
+  const cells=terrain.rows, scale=3*px/CELL;
+  const out=mapFloor({cells,width:cells[0].length,height:cells.length},"combat",true);
+  for(const s of terrain.stairs)
+    for(let i=0;i<4;i++) out.push(`<path d="M${s.x*CELL/3+2} ${s.y*CELL/3+2+i*2.3}h7" stroke="#344457"/>`);
+  return `<g transform="scale(${scale})" pointer-events="none">${out.join("")}</g>`;
+}
+export function combatDoors(terrain,px) {
+  return terrain.doors.map(d=>{
+    const x=d.x/3,y=d.y/3;
+    const hit=d.open?"none":"all";
+    return `<g data-combat-door="${d.x},${d.y}" transform="scale(${3*px/CELL})" pointer-events="${hit}">
+      ${d.open?"":`<rect x="${x*CELL}" y="${y*CELL}" width="11" height="11" fill="#6b4425" opacity=".16"/>`}
+      ${gate(terrain.rows,x,y,DOOR[d.kind],d.open)}</g>`;
+  }).join("");
 }
