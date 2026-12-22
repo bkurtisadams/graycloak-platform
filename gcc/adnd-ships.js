@@ -4,7 +4,8 @@
   const fleet=root.GCCFleet;
   const templates=GCCSeafaring.SHIP_TEMPLATES;
   const vessel=id=>templates.find(t=>t.id===id);
-  const ports=['Verbobonc','Dyvers','City of Greyhawk','Leukish','Hardby','Safeton','Fax','Rel Mord','Gradsul'];
+  const ports=()=>root.GCCVoyage?.ports?.()||GCCPorts.list();
+  const waterName=id=>({river:'River',lake:'Lake',openWater:'Open water',coastal:'Coastal'})[id]||'Coastal';
   const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const opt=(v,label,selected)=>'<option value="'+esc(v)+'"'+(selected?' selected':'')+'>'+esc(label)+'</option>';
   const btn=(key,label,primary=false)=>'<button type="button" data-ship-action="'+key+'" class="'+(primary?'ship-primary':'ship-secondary')+'">'+label+'</button>';
@@ -35,12 +36,50 @@
     });
     const surprise=ships.some(s=>s.shipId==='asset_surprise'||s.name.trim().toLowerCase()==='surprise');
     show('<div class="ship-line"><section>Campaign ships</section>'+btn('refresh','Refresh')+'</div>'+
-      (rows.join('')||'<p>No ships registered yet.</p>')+
+      (rows.join('')||'<p>No ships registered yet.</p>')+btn('ports','Browse ports')+
       (manager?(!surprise?btn('surprise','Set up Surprise',true):'')+btn('new','New ship')+
         '<small>Fresh registration leaves local voyages untouched. Use Voyage Simulator → Setup to import an existing voyage.</small>':
         '<small>Ask the campaign owner or GM to register or change a ship.</small>'));
   }
   const line=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>';
+  function docked(name){
+    return ships.map((s,index)=>({s,index})).filter(({s})=>s.card?.port===name && s.card.status!=='Lost');
+  }
+  function portDirectory(){
+    selected=null;
+    const rows=ports().map(p=>{
+      const n=docked(p.name).length;
+      return '<button type="button" class="port-row" data-ship-action="port" data-port="'+esc(p.name)+'"><b>'+esc(p.name)+'</b>'+
+        '<small>'+esc(p.hex)+' · '+waterName(p.water)+(n?' · '+n+' docked':'')+'</small></button>';
+    });
+    show('<div data-port-view>'+btn('back','‹ All ships')+'<section>Mapped ports</section>'+
+      (rows.join('')||'<small>No mapped ports on this device.</small>')+'</div>');
+  }
+  function portSheet(name){
+    const p=ports().find(row=>row.name===name);
+    if(!p)return portDirectory();
+    selected=null;
+    const m=p.market;
+    const rows=docked(name).map(({s,index})=>'<button type="button" class="port-row" data-ship-action="view" data-index="'+index+'"><b>⚓ '+esc(s.name)+'</b><small>'+esc(s.card.captain)+' · '+esc(s.card.status)+'</small></button>');
+    show('<div data-port-view="'+esc(name)+'">'+btn('ports','‹ All ports')+'<h3>'+esc(name)+'</h3><dl>'+
+      line('World hex',p.hex)+line('Waters',waterName(p.water))+line('Market',m?.rank||'No market data')+
+      (m?line('Base customs',m.customsPct+'%'):'')+'</dl>'+
+      (m?'<p>'+esc(m.moorageNote)+'</p><small>The rate rolled on arrival takes precedence.</small>':'')+
+      (p.source==='placed'?'<small>Placed on this device.</small>':'')+
+      '<section>Campaign ships here</section>'+(rows.join('')||'<small>No reported arrivals.</small>')+'</div>');
+  }
+  function routePicker(data){
+    if(!data||data.voyage||data.asset.voyageCondition?.shipSank||data.asset.conditionPct===0)return '';
+    if(data.routeLegs?.length && data.routeLegs[0].from!==data.asset.location)
+      return '<small>The saved plan starts at another port. Open Voyage → Route and clear the old plan to sail from '+esc(data.asset.location)+'.</small>';
+    const stops=ports(), from=data.routeLegs?.at(-1)?.to||data.asset.location;
+    if(!stops.some(p=>p.name===from))return '<small>Locate '+esc(from)+' in Voyage → Route → Port setup first.</small>';
+    const choices=stops.filter(p=>p.name!==from);
+    if(!choices.length)return '';
+    return '<div class="ship-stop"><label>Next stop from '+esc(from)+'<select aria-label="Next port">'+
+      choices.map(p=>opt(p.name,p.name,from==='Verbobonc'?p.name==='Dyvers':from==='Dyvers'&&p.name==='City of Greyhawk')).join('')+
+      '</select></label>'+btn('plan','Preview route',true)+'<small>Review the distance on the map before adding this leg.</small></div>';
+  }
   function sheet(s,data){
     selected={s,data};
     const c=data?fleet.card(data):s.card;
@@ -49,8 +88,10 @@
       '<dl>'+line('Owners',names)+(c?line('Status',c.status)+line('Location',c.port)+
       line('Vessel',vessel(c.vessel)?.name||c.vessel||'Unspecified')+line('Captain',c.captain)+
       line('Hull',c.hull)+line('Crew',c.crew)+line('Speed',c.speed?c.speed+' mi/day':'Unknown'):'')+'</dl>'+
+      (c&&ports().some(p=>p.name===c.port)?'<button type="button" class="ship-secondary" data-ship-action="port" data-port="'+esc(c.port)+'">View port · '+esc(c.port)+'</button>':'')+
+      routePicker(data)+
       (!c?'<small>A GM can publish the ship details by saving the sheet.</small>':'')+
-      (manager?btn('launch',data.voyage?'Resume voyage':'Open Voyage',true)+btn('edit','Edit ship & owners')+
+      (manager?btn('launch',data.voyage?'Resume voyage':'Open Voyage',!!data.voyage)+btn('edit','Edit ship & owners')+
         (data.voyage&&!data.voyage.shipSank&&!data.previousPassage?btn('restart','Set a new starting port'):'')+
         (data.previousPassage&&!data.voyage?btn('undo','Restore previous voyage'):''):'')+
       '<small>Revision '+s.revision+'</small>');
@@ -62,9 +103,9 @@
     const options=pcs.slice();
     for(const id of ids) if(!pcs.some(p=>p.charId===id))options.push({charId:id,name:'Unavailable PC · '+id});
     const choices=options.map(p=>'<label class="ship-check"><input type="checkbox" name="owner" value="'+esc(p.charId)+'"'+(ids.includes(p.charId)?' checked':'')+'> '+esc(p.name)+'</label>').join('');
-    const list=[...(root.GCCVoyage?.availablePortNames()||ports)];
+    const list=ports().map(p=>p.name);
     const port=asset?.location||'Verbobonc';
-    if (!list.includes(port)) list.unshift(port);
+    if (asset && !restart && !list.includes(port)) list.unshift(port);
     show(btn('cancel','‹ Back')+'<section>'+(create?'Register ship':restart?'New starting port':'Edit ship')+'</section>'+
       '<form data-mode="'+mode+'">'+
       (restart?'<p>This stops the current voyage and clears its route. Hull damage and crew losses remain. Starting another voyage will discard this recovery copy.</p>':
@@ -78,15 +119,17 @@
       (create?'<small>Starts in port with a full hull. Any local voyage, cargo and accounts stay separate.</small>':'')+
       '<button class="ship-primary" type="submit">'+(create?'Register ship':restart?'Confirm new port':'Save ship')+'</button></form>');
   }
-  function launch(id){
-    if (GCCSession.map) return fleet.launch(id);
+  function launch(id,to){
+    if (GCCSession.map) return fleet.launch(id,to);
     const url=new URL(ADNDWhere.link('greyhawk-map.html',''),location.href);
-    url.searchParams.set('ship',id);url.hash='voyage';
+    url.searchParams.set('ship',id);if(to)url.searchParams.set('stop',to);url.hash='voyage';
     root.open(url.href,'_blank','noopener');
   }
   async function save(formEl){
     const f=new FormData(formEl),mode=formEl.dataset.mode;
     const ids=f.getAll('owner'),port=f.get('port'),name=f.get('shipName')?.trim(),capt=f.get('capt')?.trim();
+    if((!selected||mode==='restart'||(port&&port!==selected.data.asset.location))&&!ports().some(p=>p.name===port))
+      throw Error('Choose a mapped starting port.');
     if(mode!=='restart'&&(!name||!capt)) throw Error('Enter a name and captain.');
     let data;
     if(!selected){
@@ -149,6 +192,8 @@
     if(identity()!==key)return refresh();
     const a=b.dataset.shipAction;
     if(a==='refresh'||a==='back')return refresh();
+    if(a==='ports')return portDirectory();
+    if(a==='port')return portSheet(b.dataset.port);
     if(a==='view')return run(async token=>{
       const s=ships[Number(b.dataset.index)];
       const data=manager?await store.read(s.shipId):null;
@@ -156,6 +201,7 @@
     });
     if(!manager)return;
     if(a==='cancel')return selected?sheet(selected.s,selected.data):directory();
+    if(a==='plan')return launch(selected.s.shipId,host.querySelector('.ship-stop select').value);
     if(a==='launch')return launch(selected.s.shipId);
     if(a==='undo')return run(async()=>{
       const data=structuredClone(selected.data);
@@ -180,14 +226,28 @@
   // Refresh only visible read views, never replace an unfinished form.
   function update(){
     if(!host || !host.getClientRects().length || host.inert || host.querySelector('form') || key!==identity())return;
+    const portView=host.querySelector('[data-port-view]');
+    if(portView)return run(async token=>{
+      const list=await store.list();
+      if(token!==epoch)return;
+      ships=list;
+      const y=host.scrollTop;
+      if(portView.dataset.portView)portSheet(portView.dataset.portView);
+      else portDirectory();
+      host.scrollTop=y;
+    });
     if(!selected)return refresh();
-    const id=selected.s.shipId;
+    const id=selected.s.shipId,stop=host.querySelector('.ship-stop select')?.value;
     run(async token=>{
       const list=await store.list();
       const s=list.find(row=>row.shipId===id);
       if(token!==epoch||!s)return;
       const data=manager?await store.read(id):null;
-      if(token===epoch){ships=list;sheet(data?{...s,name:data.asset.name,ownerIds:data.ownerIds,revision:data.revision}:s,data);}
+      if(token===epoch){
+        ships=list;sheet(data?{...s,name:data.asset.name,ownerIds:data.ownerIds,revision:data.revision}:s,data);
+        const pick=host.querySelector('.ship-stop select');
+        if(pick&&[...pick.options].some(o=>o.value===stop))pick.value=stop;
+      }
     });
   }
   root.addEventListener?.('focus',update);

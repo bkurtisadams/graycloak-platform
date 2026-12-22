@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.18.0 — Voyage V3, campaign ships
+// gcc-voyage.js v0.19.0 — Voyage V5, shared ports
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.18.0 loaded');
+  LOG('gcc-voyage.js v0.19.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -305,26 +305,7 @@
   // from A* water paths at MILES_PER_HEX, with a manual override per leg.
   const MILES_PER_HEX = 30;   // Darlene World of Greyhawk map scale
 
-  const LEGACY_PORT_NAMES = [
-    "City of Greyhawk","Dyvers","Verbobonc","Leukish","Hardby","Safeton",
-    "Fax","Port Elredd","Nessermouth","Rel Mord","Gradsul",
-  ];
-  // Default per-leg water type by port; anything unlisted starts coastal.
-  const DEFAULT_WATER = {
-    "City of Greyhawk":'lake', "Dyvers":'lake', "Leukish":'lake',
-    "Verbobonc":'river', "Nessermouth":'river',
-    "Gradsul":'openWater',
-  };
-  function portDefaultWater(name){ return DEFAULT_WATER[name] || 'coastal'; }
-
-  function seaportLandmarks(){
-    if (typeof GCCLandmarks === 'undefined' || typeof GCCLandmarks.all !== 'function') return [];
-    try {
-      return GCCLandmarks.all()
-        .filter(([id, e]) => e && e.isPort === true && e.name)
-        .map(([id, e]) => ({ id, name:e.name, kind:e.kind || 'feature' }));
-    } catch (err){ return []; }
-  }
+  const portDefaultWater=GCCPorts.water;
 
   // onWater landmarks not yet tagged isPort — candidates for promotion.
   function promotablePortLandmarks(){
@@ -337,13 +318,8 @@
     } catch (err){ return []; }
   }
 
-  function portNames(){
-    const names = new Set();
-    seaportLandmarks().forEach(p => names.add(p.name));
-    LEGACY_PORT_NAMES.forEach(n => { if (portFromLandmark(n)) names.add(n); });
-    Object.keys(portHexOverrides).forEach(n => names.add(n));
-    return [...names].sort((a, b) => a.localeCompare(b));
-  }
+  function ports(){return GCCPorts.list(portHexOverrides);}
+  function portNames(){return ports().map(p=>p.name);}
 
   const WATER_TYPES = [
     { id:'coastal',   label:'Coastal'    },
@@ -369,25 +345,14 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.18.0';
+  const VOYAGE_VERSION = '0.19.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
   const VOYAGE_ARCHIVE_KEY = 'gcc.voyage.archive.v1';
   const VOYAGE_ARCHIVE_MAX = 10;
-  const PORT_HEX_KEY = 'gcc.voyage.portHexes.v1';
-
-  // Manually placed port hexes (user clicked the map). Landmarks stay
-  // canonical: a GCCLandmarks entry always wins; these overrides only fill
-  // in ports that have no landmark yet. { "Rel Mord": {col,row}, ... }
-  let portHexOverrides = loadPortHexOverrides();
-  function loadPortHexOverrides(){
-    try {
-      const raw = localStorage.getItem(PORT_HEX_KEY);
-      const obj = raw ? JSON.parse(raw) : {};
-      return (obj && typeof obj === 'object') ? obj : {};
-    } catch (err){ return {}; }
-  }
+  const PORT_HEX_KEY=GCCPorts.key;
+  let portHexOverrides=GCCPorts.placements();
   function savePortHexOverrides(){
     try { localStorage.setItem(PORT_HEX_KEY, JSON.stringify(portHexOverrides)); }
     catch (err){ LOG('could not save port hex overrides', err); }
@@ -1708,6 +1673,7 @@
         </div>
       </div>
 
+      <div class="ve-help" id="ve-preview" role="status"></div>
       <label class="ve-lbl">Sailing Plan</label>
       <div class="ve-legs" id="ve-legs"></div>
       <div class="ve-row">
@@ -1890,7 +1856,9 @@
         const lbl = p.querySelector('#ve-from-lbl');
         if (lbl) lbl.textContent = 'Continues From';
       } else {
-        fromSel.disabled = false;
+        const home=window.GCCFleet?.active?.asset?.location;
+        fromSel.disabled = !!home;
+        if(home)fromSel.value=home;
         const lbl = p.querySelector('#ve-from-lbl');
         if (lbl) lbl.textContent = 'Start Port';
       }
@@ -1900,8 +1868,10 @@
       const dests = availablePortNames().filter(n => n !== from);
       toSel.innerHTML = dests.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
       if ([...toSel.options].some(o => o.value === prev)) toSel.value = prev;
-      if (!chained) waterSel.value = portDefaultWater(from);
+      waterSel.value = portDefaultWater(from);
+      previewLeg();
     };
+    p.querySelector('#ve-to').onchange=previewLeg;
     fromSel.onchange = () => { refreshDest(); renderPositionHeader(); };
     refreshDest();
 
@@ -2122,6 +2092,27 @@
   }
 
   // ── ACTIONS: ROUTE ────────────────────────────────────────────────────────
+  function previewLeg(){
+    const p=state.panelEl, out=p?.querySelector('#ve-preview');
+    if(!out)return;
+    const from=p.querySelector('#ve-from').value,to=p.querySelector('#ve-to').value;
+    const leg=from&&to&&makeLeg(from,to);
+    out.textContent=!from?'Current port is missing. Check Port setup.':!to?'Choose another mapped port.':
+      leg?.distanceSource==='path' ? from+' → '+to+' · '+leg.distance+' mi by water' :
+      'No connected water route. Check river links or port placement before departure.';
+  }
+  // A ship link may preselect the next stop. No itinerary or clock changes until confirmed.
+  function planStop(to){
+    const p=state.panelEl;
+    if(!p||!window.GCCFleet?.active||state.voyage)return;
+    setActiveTab('route');
+    p.querySelector('#ve-from').dispatchEvent(new Event('change'));
+    const target=p.querySelector('#ve-to');
+    target.value=to;
+    previewLeg();
+    setStatus(target.value?'Review the route and choose Add Leg.':'Stop unavailable. Review the current itinerary and port list.',target.value?'':'warn');
+  }
+
   function addLeg(){
     const p = state.panelEl;
     // Legs always chain from the itinerary end when one exists.
@@ -2332,12 +2323,19 @@
       setStatus('Make port before ending a campaign voyage.', 'warn');
       return;
     }
+    const campaignShip=!!window.GCCFleet?.active;
+    const plan=campaignShip?'The next route starts at the arrival port.':'The planned itinerary remains.';
     const msg = pending.length
-      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendGp} gp) are still unposted — post them from the Voyage Ledger first, or they are archived unposted and never reach Finance. The voyage log and settlement are saved to the archive; the planned itinerary remains.`
-      : 'The voyage log and settlement are saved to the archive; the planned itinerary remains.';
+      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendGp} gp) are still unposted — post them from the Voyage Ledger first, or they are archived unposted and never reach Finance. The voyage log and settlement are saved to the archive. ${plan}`
+      : 'The voyage log and settlement are saved to the archive. '+plan;
     if (!(await confirmDialog('End voyage', msg, { okText:'End Voyage', danger: pending.length > 0 }))) return;
     if (!archiveVoyage(state.voyage, 'ended')) return setStatus('Archive failed. Voyage retained.', 'err');
     state.voyage = null;
+    if(campaignShip){
+      state.routeLegs=[];
+      state.panelEl?.querySelector('#ve-from')?.dispatchEvent(new Event('change'));
+      renderLegsUI();
+    }
     saveVoyageState();
     clearVoyageOverlays();
     renderRouteOverlay();
@@ -2964,7 +2962,7 @@
   else wire();
 
   window.GCCVoyage = {
-    enter, exit, toggle, state, restoreShip, availablePortNames,
+    enter, exit, toggle, state, restoreShip, availablePortNames, ports, planStop,
     get advancing(){ return advancing; },
     startVoyage, advanceMany, resolveEncounter,
     advanceOneDay: simulateOneDay, // async as of v0.12.0 (encounter dialogs)

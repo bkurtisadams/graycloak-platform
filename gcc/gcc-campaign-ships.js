@@ -316,10 +316,11 @@
       status('Only a campaign owner or GM can operate a registered voyage.');
     }
     if (requested && manager){
-      const id=requested;
+      const {id,to}=requested;
       requested=null;
       if (!list.some(x=>x.shipId===id)) throw Error('Ship not found in this campaign.');
-      await open(id,valid);
+      const loaded=await open(id,valid);
+      if(loaded&&to&&valid())root.GCCVoyage.planStop(to);
       return;
     }
     if (restore && manager){
@@ -346,6 +347,7 @@
     }
     storage(recoveryKey,null);
     bind(data);
+    return true;
   }
   function mount(){
     if (!el('vs-ship')) return;
@@ -389,10 +391,10 @@
     if (typeof GCCAuth!=='undefined') GCCAuth.onAuthChange(reset);
     reset();
   }
-  function launch(id){
+  function launch(id,to){
     if (!validId(id)) return;
     if (busy || root.GCCVoyage.advancing){status('Please wait for the current action to finish.');return;}
-    requested=id;
+    requested={id,to};
     const mounted=attached;
     root.GCCVoyage.enter();
     if (mounted) action(valid=>refresh(valid));

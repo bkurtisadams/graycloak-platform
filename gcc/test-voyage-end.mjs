@@ -50,6 +50,7 @@ ctx.window = ctx; ctx.globalThis = ctx;
 ctx.window.confirm = () => { throw new Error('window.confirm reached — GCCDialog path not used'); };
 vm.createContext(ctx);
 loadModule('gcc-seafaring');
+loadModule('gcc-ports');
 vm.runInContext(readFileSync(new URL('./gcc-voyage.js', import.meta.url), 'utf8'), ctx);
 
 const V = ctx.window.GCCVoyage;
