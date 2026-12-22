@@ -331,7 +331,7 @@ const norm = (s) => String(s || '').toLowerCase().replace(/\b(chain|plate)mail\b
 const namedWeapons = new Map([['frost brand','Long Sword'],['trollbane','Long Sword'],['nine lives stealer','Long Sword'],['dagger of venom','Dagger'],['hammer of the dwarfs','Light Warhammer'],['giantbane','Long Sword'],['axe of hurling','Hand Axe']]);
 function findByName(name, tables) {
   name = namedWeapons.get(norm(name)) || name;
-  const n = norm(name), full = String(name || '').toLowerCase().trim();
+  const n = norm(name).replace(/\bcross[ -]?bow,?\s+(light|heavy)\b/g,'$1 crossbow').replace(/\bcross[ -]bow\b/g,'crossbow'), full = String(name || '').toLowerCase().trim();
   if (!n) return null;
   const list = [];
   for (const [t, cat] of CATS) if (!tables || tables.includes(t)) for (const [id, it] of Object.entries(TABLES[t])) list.push({ id, cat, it });
@@ -454,6 +454,27 @@ function calculateWeight(player) {
   for (const id of player.inventory || []) { const d = getItemDef(id); if (d) weight += d.weight || 0; }
   return weight + (player.gold || 0) / 10;
 }
+// Item forms store catalogue IDs. Learned proficiencies retain their canonical names.
+function weaponOptions(select,choices,byName=false){
+  const groups=new Map();
+  for(const entry of choices){
+    const def=typeof entry==='string'?findWeapon(entry):entry;
+    if(!def)continue;
+    const {id,name}=def;
+    const group=RANGED_WEAPONS[id]?'Missile weapons':WEAPONS[id]?.thrown?'Melee and hurled':'Melee weapons';
+    if(!groups.has(group)){
+      const el=document.createElement('optgroup');
+      el.label=group;
+      groups.set(group,el);
+    }
+    const option=new Option(name,byName?name:id);
+    option.title=getItemDef(id).osric||name;
+    groups.get(group).append(option);
+  }
+  for(const group of ['Melee weapons','Melee and hurled','Missile weapons']){
+    if(groups.has(group))select.append(groups.get(group));
+  }
+}
 function getAllWeapons() {
   return Object.entries(WEAPONS).concat(Object.entries(RANGED_WEAPONS)).map(([id, w]) => ({ id, name: w.name, classes: w.classes }));
 }
@@ -515,7 +536,7 @@ const ADNDEquipment = {
   CLASS_USE, canUseItem, getItemDef, getItemCategory, findByName, findWeapon, isTwoHanded, priceText, weightText, armourMoveCap, armourProfile,
   calculateAC, dexAcBonus, getWeaponInfo, getRangedWeaponInfo,
   dexMissileBonus, getRangeModifier,
-  getShopListing, calculateWeight, getAllWeapons,
+  getShopListing, calculateWeight, getAllWeapons, weaponOptions,
   isValidOffhand, getOffhandType, getOffhandWeaponInfo, dualWieldPenalties, isWeaponTwoHanded,
   VALID_OFFHAND_WEAPONS,
 };

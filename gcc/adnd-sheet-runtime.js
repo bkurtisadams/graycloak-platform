@@ -3453,7 +3453,14 @@ function proficiencyEditor(c) {
         ${select ? '<select aria-label="Training for ' + spAttr(n) + '" data-wp-rank="' + i + '">' + option(0, gratis ? "Free" : "Proficient \xB7 1") + option(1, "Specialized \xB7 " + (ADNDChargen.specialisationCost(def, false) - Number(gratis))) + (specDoubleOK(n) ? option(2, "Double \xB7 " + (3 - Number(gratis))) : "") + "</select>" : active ? "Specialized" : ""}
         ${!gratis && (gm || i >= start.names.length) ? '<button data-wp-remove="' + i + '">Remove</button>' : ""}</div>`;
     }).join("");
-    body.innerHTML = '<div class="adv-block"><div class="adv-band">' + used + " / " + total + " slots used</div>" + (gm ? '<label class="wp-budget adv-note">Total slots (base ' + start.base + ') <input type="number" id="wp-total" min="0" max="99" style="width:5em" value="' + total + '"></label>' : "") + list + (choices.length && available > 0 ? '<div class="wp-budget adv-note"><select id="wp-choice" aria-label="Weapon">' + choices.map((n) => "<option>" + ESC(n) + "</option>").join("") + '</select><button id="wp-add">Add</button></div>' : "") + "</div>" + (gm ? "GM corrections can override class restrictions and release unused slots. Specialization is normally chosen at creation." : "Once saved, only the GM can change these choices.");
+    body.innerHTML = '<div class="adv-block"><div class="adv-band">' + used + " / " + total + " slots used</div>" + (gm ? '<label class="wp-budget adv-note">Total slots (base ' + start.base + ') <input type="number" id="wp-total" min="0" max="99" style="width:5em" value="' + total + '"></label>' : "") + list + (choices.length && available > 0 ? '<div class="wp-budget adv-note"><select id="wp-choice" aria-label="Weapon"></select><button id="wp-add">Add</button></div>' : "") + "</div>" + (gm ? "GM corrections can override class restrictions and release unused slots. Specialization is normally chosen at creation." : "Once saved, only the GM can change these choices.");
+    const picker=$('wp-choice');
+    if(picker)E.weaponOptions(picker,choices,true);
+    const hint=document.createElement('small');
+    hint.textContent=!available?'No unused proficiency slots.':!choices.length?'All eligible weapons are already learned.':
+      gm?'Learned weapons appear above. Crossbows are under Missile weapons.':
+      'Only unlearned weapons allowed by your classes are listed.';
+    body.append(hint);
     error.textContent = used > total ? "Remove " + (used - total) + " excess slot(s) before saving." : "";
     save.disabled = used > total || !gm && names.length === start.names.length;
     if (gm) $("wp-total").onchange = (e) => {

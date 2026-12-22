@@ -490,7 +490,7 @@ function formEditor(host,r,type,choices){
   box.className='iw-grid';box.style.gridColumn='1/-1';
   const select=document.createElement('select');select.id='iw-alternate';
   select.add(new Option('None',''));
-  for(const w of choices)select.add(new Option(w.name,w.id));
+  window.ADNDEquipment.weaponOptions(select,choices);
   select.value=other?.baseWeapon||'';
   const plus=document.createElement('input');
   plus.id='iw-alt-plus';plus.type='number';plus.min=0;plus.max=20;plus.step=1;
@@ -554,7 +554,8 @@ function editor(host,r,container){
   const type=field('type','Type',Object.fromEntries(types.map(t=>[t,t])));
   const E=window.ADNDEquipment;
   const choices=E.getAllWeapons().sort((a,b)=>a.name.localeCompare(b.name));
-  const base=field('base-weapon','OSRIC base weapon',{'':'Automatic · match name',...Object.fromEntries(choices.map(w=>[w.id,w.name]))});
+  const base=field('base-weapon','OSRIC base weapon',{'':'Automatic · match name',});
+  E.weaponOptions(base,choices);
   base.value=r.itemRules?.baseWeapon||'';
   base.title='Determines proficiency, specialization and standard combat statistics. The item keeps its own name.';
   const mat=field('material','Material',materials),plus=field('enhancement','Magic plus'),adj=field('adjustment','Save adjustment');
@@ -567,6 +568,14 @@ function editor(host,r,container){
     const baseLabel=base.closest('label');
     baseLabel.style.gridColumn='1/-1';
     identity.append(baseLabel);
+    const hint=document.createElement('small');
+    baseLabel.append(hint);
+    base.addEventListener('change',()=>{
+      if(base.value&&type.value!=='weapon'){
+        type.value='weapon';
+        type.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+    });
     plus.previousSibling.textContent='Magic + (saves)';
     plus.title='Applies to item saving throws only. Combat uses the catalogue and weapon name.';
     const preview=document.createElement('div');
@@ -579,7 +588,11 @@ function editor(host,r,container){
         if(!touched.has(plus))plus.value=guess.enhancement;
         if(!container.checked&&!touched.has(type))type.value=guess.type;
       }
-      baseLabel.hidden=type.value!=='weapon'||container.checked;
+      baseLabel.hidden=!['weapon','equipment','magic item'].includes(type.value)||container.checked;
+      if(type.value!=='weapon'&&event?.target===type)base.value='';
+      const def=base.value?E.getItemDef(base.value):null;
+      hint.textContent=def?'Proficiency · '+def.name+(def.inc?' · '+def.inc+' ft increment':''):
+        type.value==='weapon'?'Crossbows and bows are under Missile weapons.':'Choosing a weapon sets Type to weapon.';
       const magic=host.querySelector('#iw-magic').checked;
       const draft={magic,itemRules:{...r.itemRules,version:1,material:mat.value,enhancement:+plus.value,adjustment:+adj.value,artifact:+art.value}};
       preview.replaceChildren();
