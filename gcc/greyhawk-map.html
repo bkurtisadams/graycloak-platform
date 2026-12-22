@@ -1144,7 +1144,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 #gh-field .pair:last-child{position:sticky;bottom:0;background:#201d19;padding:5px 0}
 </style>
 <script src="gcc-seafaring.js?v=2390cb32"></script>
-<script src="gcc-campaign-ships.js?v=6bd50c98"></script>
+<script src="gcc-campaign-ships.js?v=ccb2c187"></script>
 <script src="gcc-voyage.js?v=52c92d60"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
 <script src="gcc-subhex-edit.js?v=1890"></script>
@@ -8460,7 +8460,8 @@ function init(){
     // Auto-open a tool panel if the URL hash asks for it
     // (dropdown link: greyhawk-map.html#voyage → opens Voyage Simulator)
     if (location.hash === '#voyage' && window.GCCVoyage){
-      setTimeout(()=>window.GCCVoyage.enter(), 250);
+      const ship=new URLSearchParams(location.search).get('ship');
+      setTimeout(()=>ship ? window.GCCFleet.launch(ship) : window.GCCVoyage.enter(), 250);
     }
   };
   if(img.complete&&img.naturalWidth>0) start();
@@ -8550,7 +8551,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.41.3';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.41.4';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge[hidden],#topbar #btn-hex-edit{display:none!important}
@@ -8839,7 +8840,9 @@ else document.write('<script src="gcc-sync.js?v=196400"><\/script>');
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
 <script src="adnd-directory.js?v=199913"></script>
-<script src="adnd-travel-panel.js?v=1100102"></script>
+<link rel="stylesheet" href="adnd-ships.css?v=c3f2d074">
+<script src="adnd-ships.js?v=5d23571a"></script>
+<script src="adnd-travel-panel.js?v=d20a5572"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');

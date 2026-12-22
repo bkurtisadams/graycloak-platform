@@ -10,7 +10,7 @@
   const host=window.GHTravel||{chat:()=>null,here:()=>SC};
   const runtime=GCCSheetRuntime(null,null,{}),{roster,ESC,lj,sj,clsLine,retKey,isEmptyLoot}=runtime;
   const panel=document.createElement('div');panel.id='travel-dock';
-  const names={chat:'Chat',combat:'Combat',actors:'Actors',items:'Items',monsters:'Monsters',journal:'Journal',settings:'Settings'};
+  const names={chat:'Chat',combat:'Combat',actors:'Actors',ships:'Ships',items:'Items',monsters:'Monsters',journal:'Journal',settings:'Settings'};
   const panes=new Map(),byId=id=>document.getElementById(id);
   const key=()=>GCCSession.scoped('gcc-sidebar');
   const prefs=()=>lj(key())||{};
@@ -51,7 +51,7 @@
     b.title=mini?'Expand sidebar':'Collapse sidebar';b.setAttribute('aria-label',b.title);
   }
   for(const [i,b] of [...nav.querySelectorAll('[data-page]')].entries()){
-    b.dataset.mark=['✉','⚔','♟','⚒','♞','✎','⚙'][i];b.setAttribute('aria-label',b.textContent);
+    b.dataset.mark=['✉','⚔','♟','⚓','⚒','♞','✎','⚙'][i];b.setAttribute('aria-label',b.textContent);
   }
   const layout=lj(layoutKey)||{};size(layout.width);fold(layout.mini??(innerWidth<1100));
   grip.onpointerdown=e=>{if(!e.button)grip.setPointerCapture(e.pointerId)};
@@ -330,6 +330,7 @@
       let html='';
       if(id==='monsters'){refreshMonsters();continue}
       if(id==='items'){refreshBook();continue}
+      if(id==='ships'){GCCShips.mount(body(id));continue}
       if(id==='actors')html=actors();
       if(id==='journal')html=journal();
       if(id==='settings')html=settings();
@@ -555,7 +556,7 @@
   GCCLifecycle.listen(document,'keydown',e=>{if(e.key==='Escape')menu.hidden=true});
   nav.onclick=e=>{
     const id=e.target.dataset.page;
-    if(id){select(id);persist()}
+    if(id){select(id);persist();if(id==='ships')GCCShips.update()}
     if(e.target.id==='fold'){fold(!dock.classList.contains('mini'));persist();render()}
   };
   nav.oncontextmenu=e=>{if(e.target.dataset.page){e.preventDefault();toggle(e.target.dataset.page)}};

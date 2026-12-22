@@ -1,9 +1,49 @@
-// Voyage V3. One durable identity per campaign and Finance ship ID.
+// Voyage V4. One durable identity per campaign and Finance ship ID.
 // The public registry and the GM-only checkpoint always advance together.
 (function(root){
   'use strict';
   const clone = x => JSON.parse(JSON.stringify(x));
   const validId = id => typeof id === 'string' && !!id && !id.includes('/') && id !== '.' && id !== '..';
+  // A player's sheet is projected from an explicit allowlist, never the private log.
+  function card({asset,setup={},voyage:v}){
+    const c=v||asset.voyageCondition||{};
+    const hull=c.hullMax??setup.hull;
+    const port=c.shipSank?'Lost at sea':v?.location?.port||(v?'Underway':asset.location);
+    const aboard=c.crewAboard??setup.complement;
+    return {port:String(port||'Unknown'),captain:String(v?.captain||setup.capt||asset.captain||'Unassigned'),
+      vessel:String(v?.shipId||setup.ship||''),speed:String(v?.dailySail||setup.speed||''),
+      hull:hull?String(c.hullCurrent??Math.round(hull*(asset.conditionPct??100)/100))+' / '+hull:'Unknown',
+      crew:aboard!=='' && aboard!=null?aboard+' / '+(c.crewRequired||setup.complement||'—'):'Untracked',
+      status:c.shipSank?'Lost':v?.pendingEncounter?'Encounter':v?.finished?'Arrived':v?'On voyage':'In port'};
+  }
+  // Property owners may be on reserve or outside the adventuring party.
+  function candidates(records,assigned=[]){
+    const pcs=new Map(),excluded=new Set();
+    for (const record of records||[]){
+      if (!record) continue;
+      const pc={...record._ref,...record},id=String(pc._id||'');
+      if (!validId(id)) continue;
+      if (pc.isTeam||pc.henchman||pc.henchmanOf||pc.pendingService||pc.role==='npc'||pc.actorType==='npc'||pc.isMount){
+        excluded.add(id); continue;
+      }
+      pcs.set(id,{charId:id,name:pc.characterName||pc.name||id});
+    }
+    for (const pc of assigned) if (!excluded.has(pc.charId)&&(!pcs.has(pc.charId)||pc.name!=='Unnamed')) pcs.set(pc.charId,pc);
+    return [...pcs.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  }
+  async function ownersFor(db,c,manager){
+    const snap=await db.collection('campaigns').doc(c).get();
+    const records=[...(snap.data()?.characters||[])];
+    if(manager){
+      const players=await db.collection('campaigns').doc(c).collection('players').get();
+      const known=new Set(records.map(r=>String(r?._id||r?._ref?._id||'')));
+      players.forEach(doc=>{
+        const {charId,charSnapshot:pc}=doc.data();
+        if(charId&&!known.has(String(charId)))records.push({...pc,_id:charId});
+      });
+    }
+    return candidates(records);
+  }
   function repository(db, campaign, uid, stamp, current){
     if (!validId(campaign) || !uid) throw Error('Select a campaign and sign in.');
     const ships = db.collection('campaigns').doc(campaign).collection('ships');
@@ -49,7 +89,7 @@
         check();
         if (revision===0 ? prior.exists : !prior.exists || prior.data().revision!==revision)
           throw Object.assign(Error(revision ? 'Another session saved this ship. Reload the server copy.' : 'Already registered. Load the existing ship.'),{code:'ship-conflict'});
-        tx.set(ship,{version:1,campaignId:campaign,shipId:id,name,ownerIds:[...new Set(ownerIds)],revision:next,updatedAt:stamp()});
+        tx.set(ship,{version:1,campaignId:campaign,shipId:id,name,card:card(body),ownerIds:[...new Set(ownerIds)],revision:next,updatedAt:stamp()});
         tx.set(saved,{revision:next,savedBy:uid,payload});
       });
       check();
@@ -96,7 +136,7 @@
   const identity=()=>JSON.stringify([campaign(),user()]);
   const status=text=>{const node=el('vs-status'); if(node) node.textContent=text;};
   const storage=(key,value)=>{try{if(value==null) sessionStorage.removeItem(key);else sessionStorage.setItem(key,value);}catch{}};
-  let key,repo,ships=[],roster=[],active,queue,busy=false,attached=false,admin=false,seq=0;
+  let requested, key,repo,ships=[],roster=[],active,queue,busy=false,attached=false,admin=false,seq=0;
   const sessionKey=()=> 'gcc.ship.selection:'+key;
   const scope=()=>active ? ':'+key : '';
   const recovery=()=> 'gcc.ship.recovery:'+key+':'+active.asset.id;
@@ -112,9 +152,10 @@
       <select aria-label="Campaign ship" class="ve-select" id="vs-ship"></select>
       <div id="vs-gm" hidden>
         <label id="vs-start">Starting port<select class="ve-select" id="vs-port"></select></label>
-        <details><summary>PC owners</summary><div id="vs-owners" style="max-height:115px;overflow:auto"></div></details>
+        <label id="vs-import-row"><input id="vs-import" type="checkbox"> Import underway local voyage instead of starting fresh</label>
+        <details open><summary>PC owners</summary><div id="vs-owners" style="max-height:115px;overflow:auto"></div></details>
         <button class="ve-btn" id="vs-open">Load ship</button>
-        <button class="ve-btn" id="vs-register">Register local ship</button>
+        <button class="ve-btn" id="vs-register">Register ship</button>
         <button class="ve-btn" id="vs-save">Save setup & owners</button>
         <button class="ve-btn" id="vs-local">Return to local</button>
         <button class="ve-btn" id="vs-retry" hidden>Retry save</button>
@@ -126,7 +167,10 @@
     if (!el('vs-gm')) return;
     el('vs-gm').hidden=!admin;
     el('vs-register').hidden=!!active;
-    el('vs-start').hidden=!!active || !!root.GCCVoyage.state.voyage;
+    const local=!!root.GCCVoyage.state.voyage;
+    el('vs-import-row').hidden=!!active || !local;
+    el('vs-start').hidden=!!active || (local && el('vs-import').checked);
+    el('vs-register').textContent=local && !el('vs-import').checked?'Register fresh ship':'Register ship';
     el('vs-save').hidden=el('vs-local').hidden=!active;
     el('vs-retry').hidden=!queue?.failed || queue.conflict;
     el('vs-save').disabled=busy || !!queue?.failed;
@@ -149,6 +193,7 @@
     const previous=port.value;
     port.replaceChildren(new Option('Use Finance location',''),...root.GCCVoyage.availablePortNames().map(n=>new Option(n,n)));
     if (previous) port.value=previous;
+    else if (root.GCCVoyage.state.voyage && [...port.options].some(o=>o.value==='Verbobonc')) port.value='Verbobonc';
     const owners=el('vs-owners');
     owners.replaceChildren();
     const rows=roster.slice();
@@ -170,10 +215,12 @@
     const asset=root.GCCFinance.getState().assets.find(a=>a.id===link.assetId);
     if (!asset || asset.type!=='ship') throw Error('Select a ship in Finance Link.');
     const state=root.GCCVoyage.state;
-    if(state.voyage && state.voyage.assetId!==asset.id) throw Error('The active voyage belongs to another vessel.');
+    const fresh=state.voyage && !el('vs-import').checked;
+    if (fresh) {delete asset.voyageCondition; asset.conditionPct=100;}
+    if(!fresh && state.voyage && state.voyage.assetId!==asset.id) throw Error('The active voyage belongs to another vessel.');
     const setup=inputs();
     if (!setup.capt || setup.capt==='Captain') setup.capt=asset.captain||'Captain';
-    const voyage=state.voyage;
+    const voyage=fresh?null:state.voyage;
     if (!voyage){
       asset.location=el('vs-port').value || asset.location;
       if (!root.GCCVoyage.availablePortNames().includes(asset.location)) throw Error('Choose a mapped starting port.');
@@ -182,7 +229,7 @@
       complement:voyage.crewRequired||'',crew:voyage.crewQuality,quality:voyage.quality,nav:voyage.navSkill,sail:voyage.sailSkill,
       windexp:voyage.windExposure,smuggle:voyage.smuggleSkill});
     asset.captain=setup.capt;
-    return clone({asset,setup,ownerIds:owners(),revision:0,voyage,routeLegs:state.routeLegs});
+    return clone({asset,setup,ownerIds:owners(),revision:0,voyage,routeLegs:fresh?[]:state.routeLegs});
   }
   function bind(data,importing=false){
     const api=root.GCCVoyage;
@@ -196,7 +243,10 @@
         Object.assign(entry,{revision,name:data.asset.name,ownerIds:data.ownerIds});
         if (option) option.textContent=entry.name+' · r'+revision;
       }
-      if (!pending) storage(recovery(),null);
+      if (!pending){
+        storage(recovery(),null);
+        root.dispatchEvent(new CustomEvent('gcc:ship-saved'));
+      }
       else storage(recovery(),JSON.stringify(data));
       const label=error ? 'Unsaved · '+message(error) : pending ? 'Saving…' : 'Saved · r'+revision;
       status(data.asset.name+' · '+label);
@@ -207,6 +257,11 @@
     root.GCCVoyageCargo.shipScope(scope(),importing);
     storage(sessionKey(),data?.asset.id);
     api.restoreShip(data);
+    const from=el('ve-from');
+    if(from){
+      if(data && !data.voyage && !data.routeLegs?.length) from.value=data.asset.location;
+      from.dispatchEvent(new Event('change'));
+    }
     if (data){
       fill(data.setup);
       status(data.asset.name+' · Saved · r'+data.revision);
@@ -219,6 +274,7 @@
     const {voyage,routeLegs}=root.GCCVoyage.state;
     if (voyage && voyage.assetId!==active.asset.id) throw Error('Wrong campaign ship.');
     active.asset=root.GCCFinance.findAsset(active.asset.id);
+    if(voyage && !active.voyage) delete active.previousPassage;
     active.voyage=voyage;
     active.routeLegs=routeLegs;
     if (voyage){
@@ -251,10 +307,21 @@
     if (!valid()) return;
     const store=repository(db,c,uid,()=>firebase.firestore.FieldValue.serverTimestamp(),()=>identity()===pinned);
     const list=await store.list();
-    const pcs=manager ? await ADNDParty.roster(c) : [];
+    const pcs=manager ? await ownersFor(db,c,true) : [];
     if (!valid()) return;
     repo=store; ships=list; roster=pcs; admin=manager; render();
     if (!active) status(manager ? 'Local simulator · choose a campaign ship or register one.' : 'Campaign ship list · read only');
+    if (requested && !manager){
+      requested=null;
+      status('Only a campaign owner or GM can operate a registered voyage.');
+    }
+    if (requested && manager){
+      const id=requested;
+      requested=null;
+      if (!list.some(x=>x.shipId===id)) throw Error('Ship not found in this campaign.');
+      await open(id,valid);
+      return;
+    }
     if (restore && manager){
       let id;
       try {id=sessionStorage.getItem(sessionKey());}catch{}
@@ -282,17 +349,20 @@
   }
   function mount(){
     if (!el('vs-ship')) return;
+    el('vs-import').onchange=controls;
     el('vs-ship').onchange=controls;
     document.addEventListener('gcc:voyage:changed',controls);
     el('vs-refresh').onclick=()=>action(refresh);
     el('vs-open').onclick=()=>action(valid=>open(el('vs-ship').value,valid));
     el('vs-register').onclick=()=>action(async valid=>{
       const data=localShip();
-      if (!root.confirm('Register '+data.asset.name+' in campaign '+campaign()+'? The GM checkpoint includes the route, voyage log and settlement. The original local copy stays separate.')) return;
+      const fresh=!!root.GCCVoyage.state.voyage && !data.voyage;
+      const detail=fresh?'Start at '+data.asset.location+' with a sound hull and no itinerary.': 'Include the current ship, route and any voyage log and settlement.';
+      if (!root.confirm('Register '+data.asset.name+' in campaign '+campaign()+'? '+detail+' Your local voyage stays separate.')) return;
       data.revision=await repo.write(data);
       if (!valid()) return;
       ships.push({shipId:data.asset.id,name:data.asset.name,revision:1});
-      bind(data,true);
+      bind(data,!fresh);
     });
     el('vs-local').onclick=()=>action(async valid=>{
       if ((!queue || await queue.flush() || root.confirm('Leave this unsaved ship and return to local mode?')) && valid()) bind(null);
@@ -319,7 +389,19 @@
     if (typeof GCCAuth!=='undefined') GCCAuth.onAuthChange(reset);
     reset();
   }
-  root.GCCFleet={captureSetup:()=>{ if(active) active.setup=inputs(); },repository,writer,html,mount,save,scope,
+  function launch(id){
+    if (!validId(id)) return;
+    if (busy || root.GCCVoyage.advancing){status('Please wait for the current action to finish.');return;}
+    requested=id;
+    const mounted=attached;
+    root.GCCVoyage.enter();
+    if (mounted) action(valid=>refresh(valid));
+  }
+  function syncSheet(data){
+    if(active?.asset.id===data.asset.id && !busy && !queue?.pending && !root.GCCVoyage.state.active && identity()===key)
+      bind(clone(data));
+  }
+  root.GCCFleet={syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active) active.setup=inputs(); },repository,writer,html,mount,save,scope,
     get active(){return active;},
     blocked:()=>busy || !!(active && (queue?.failed || identity()!==key)),
     flush:()=>queue?.flush()||Promise.resolve(true)};

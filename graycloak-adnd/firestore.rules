@@ -1,5 +1,6 @@
 // Firestore Security Rules for GCC / Graycloak AD&D / Traveller v20
 // v22 update the rules
+// v35: optional campaign-visible ship sheet, separate from GM checkpoint.
 // v34: campaign ships and private GM voyage checkpoints.
 // v33: campaign owner publishes private, read-only actor cards.
 // v32: joining a GCC campaign takes an invite — campaigns/{id}/players/{uid} is created by the player only with
@@ -445,7 +446,13 @@ service cloud.firestore {
         }
         function shipRecord(rev) {
           let s = request.resource.data;
-          return s.keys().hasOnly(['version','campaignId','shipId','name','ownerIds','revision','updatedAt'])
+          return s.keys().hasOnly(['version','campaignId','shipId','name','ownerIds','revision','updatedAt','card'])
+            && (!('card' in s) || (s.card is map
+              && s.card.keys().hasOnly(['port','captain','vessel','crew','speed','hull','status'])
+              && s.card.port is string && s.card.captain is string && s.card.vessel is string
+              && s.card.crew is string && s.card.speed is string && s.card.hull is string && s.card.status is string
+              && s.card.port.size() <= 160 && s.card.captain.size() <= 120 && s.card.vessel.size() <= 80
+              && s.card.crew.size() <= 50 && s.card.speed.size() <= 30 && s.card.hull.size() <= 50 && s.card.status.size() <= 30))
             && s.version == 1 && s.campaignId == campaignId && s.shipId == shipId
             && s.name is string && s.name.size() > 0 && s.name.size() <= 120
             && s.ownerIds is list && s.ownerIds.size() <= 50

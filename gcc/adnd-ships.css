@@ -1,0 +1,15 @@
+.gcc-pane .ship-index {line-height:1.45;padding:0 3px 12px}
+.gcc-pane .ship-index .ship-line {display:flex;align-items:center;justify-content:space-between}
+.gcc-pane .ship-index h3 {font: bold 22px Georgia,serif;color:#ffdc99;margin:12px 0}
+.gcc-pane .ship-index dl {display:grid;grid-template-columns:auto 1fr;gap:6px 15px;margin-bottom:18px}
+.gcc-pane .ship-index dt {color:#c5af8d}
+.gcc-pane .ship-index dd {margin:0;min-width:0}
+.gcc-pane .ship-index form {display:grid;grid-template-columns:minmax(0,1fr);border:0;padding:0;gap:10px}
+.gcc-pane .ship-index :is(input:not([type=checkbox]),select) {display:block;width:100%;margin-top:3px;padding:7px;box-sizing:border-box;background:#15100d;border:1px solid #785e39;color:#fff1d7;font:inherit}
+.gcc-pane .ship-index fieldset {min-width:0;margin:0;border:1px solid #695335;max-height:220px;overflow:auto}
+.gcc-pane .ship-index .ship-check {display:block;padding:4px 0;cursor:pointer}
+.gcc-pane .ship-index .ship-check input {accent-color:#eac984}
+.gcc-pane .ship-index button.ship-primary {background:#e1b76f;color:#1e150a;font-weight:bold;display:block;width:100%;border-radius:3px;margin:10px 0}
+.gcc-pane .ship-index button.ship-primary:hover {background:#ffdc99}
+.gcc-pane .ship-index button.ship-secondary {color:#edc27b;text-align:left;padding-left:3px}
+.gcc-pane .ship-index small[role=status] {color:#ffe2a8;margin:10px 0}
