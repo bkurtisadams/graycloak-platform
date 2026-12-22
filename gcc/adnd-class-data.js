@@ -768,7 +768,7 @@ function applyKernelAbilityProfiles(root, force = false) {
 
   const charisma = _kernelScore(root, 'cha');
   if (charisma !== null && typeof kernel.getCharismaDisplayProfile === 'function') {
-    const profile = kernel.getCharismaDisplayProfile(charisma);
+    const profile = globalThis.ADNDChargen?.charismaProfile?.(kernel,charisma) ?? kernel.getCharismaDisplayProfile(charisma);
     applied = _kernelWrite(root, 'chaMaxHench', profile.maximumHenchmen, force) || applied;
     applied = _kernelWrite(root, 'chaLoyalty', _kernelSigned(profile.loyaltyAdjustment), force) || applied;
     applied = _kernelWrite(root, 'chaReactAdj', _kernelSigned(profile.reactionAdjustment), force) || applied;

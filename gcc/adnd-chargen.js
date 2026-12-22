@@ -153,15 +153,19 @@ const WEAPON_PROFICIENCY = {
   monk:         { initial: 1, penalty: -3, at: [3, 5, 7, 9, 11, 13] },
 };
 
-// PHB Table I — CHA NPC Reaction Adjustment (used for parley, henchmen, etc.)
+// OSRIC 3 Tables 1.1.7a and 1.6.2.8a. Also available before the rules module loads.
+const CHA_REACTIONS = [-25,-20,-15,-10,-5,0,0,0,0,0,5,10,15,25,30,35,40];
 function getChaReactionAdj(cha) {
-  if (cha <= 3)  return -25;
-  if (cha <= 5)  return -20;
-  if (cha <= 8)  return -10;
-  if (cha <= 12) return 0;
-  if (cha <= 15) return 10;
-  if (cha <= 17) return 20;
-  return 25; // 18+
+  const score = Math.max(3,Math.min(19,parseInt(cha,10)||10));
+  return CHA_REACTIONS[score-3];
+}
+function charismaProfile(kernel,score) {
+  if (+score>=19) return {maximumHenchmen:20,loyaltyAdjustment:50,reactionAdjustment:40};
+  return kernel.getCharismaDisplayProfile(+score);
+}
+function reactionBand(score) {
+  return score<=5?'Very hostile':score<=25?'Hostile':score<=45?'Unfavourable':
+    score<=55?'Neutral':score<=75?'Favourable':score<=95?'Friendly':'Very friendly';
 }
 // How many proficiency slots a character has at a given level
 function getProficiencySlots(charClass, level) {
@@ -1065,7 +1069,7 @@ const ADNDChargen = {
   rollStartingAge, rollMaxAge, applyUnnaturalAging,
   getValidClasses, validateAndBuild,
   rollStartingGold, conHpBonus, rollHp, rollPercentileStr,
-  classXPBonus, getChaReactionAdj,
+  classXPBonus, getChaReactionAdj, charismaProfile, reactionBand,
   MULTICLASS_COMBOS, RACE_LEVEL_CAPS,
   getRaceLevelCap, canPlayClass, getValidMulticlasses, rollMulticlassHp,
 };

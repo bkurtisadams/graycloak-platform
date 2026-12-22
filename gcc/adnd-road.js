@@ -353,10 +353,7 @@
   }
   // Same percentile bands as parley (PG 1.6.2.8a). The behaviour and
   // circumstance adjustments below are campaign rulings.
-  function band(score) {
-    return score<=5?'Very hostile':score<=25?'Hostile':score<=45?'Unfavourable':
-      score<=55?'Neutral':score<=75?'Favourable':score<=95?'Friendly':'Very friendly';
-  }
+  const band = score => window.ADNDChargen.reactionBand(score);
   function disposition(P,M) {
     const name=[P.osricId,P.monster,M.name].join(' ');
     const fixed=M.mindless||M.construct||/\b(skeletons?|zombies?)\b/i.test(name);
@@ -517,8 +514,7 @@
   }
   // OSRIC PG Table 1.1.7a: Charisma reaction modifier; Table 1.6.2.8a: NPC and monster reaction (d100 + modifier).
   // GM-ruling placeholders (Dec 2026, to confirm): "obviously outmatched" / "obviously going to win" = outnumbered 3 to 1.
-  const CHA_REACTION = { 3: -25, 4: -20, 5: -15, 6: -10, 7: -5, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0, 13: 5, 14: 10, 15: 15, 16: 25, 17: 30, 18: 35, 19: 40 };
-  function chaReaction() { const c = Math.max(3, Math.min(19, parseInt(CUR.cha, 10) || 10)); return CHA_REACTION[c]; }
+  function chaReaction() { return window.ADNDChargen.getChaReactionAdj(CUR.cha); }
   function parley(yieldWay=false) {
     const { M } = window.ROAD, n = FOES.filter(fighting).length, us = 1 + party().filter(m => aHp(m) > 0).length;
     // Speaking applies Charisma once to the existing roll. Talking to a

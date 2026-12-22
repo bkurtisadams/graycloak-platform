@@ -8,7 +8,7 @@ window.ADNDAbilities=(()=>{
     return {doors,bars,extra:0};
   }
   function charisma(R,n){
-    return n>=19?{maximumHenchmen:20,loyaltyAdjustment:50,reactionAdjustment:40}:R.getCharismaDisplayProfile(n);
+    return window.ADNDChargen.charismaProfile(R,n);
   }
   function constitution(R,n){
     const base=R.getConstitutionDisplayProfile(n);
@@ -22,7 +22,7 @@ window.ADNDAbilities=(()=>{
   function checks(...buttons){
     return '<div class="ability-actions">'+buttons.join('')+'</div><output aria-live="polite"></output>';
   }
-  function render(c,L,R,str,pct,fallback={}){
+  function render(c,L,R,str,pct,fallback={},count=null){
     function saveButton(label,field,ability,mod){
       const raw=c[field]==null||c[field]===''?fallback[field]:c[field];
       if(!Number.isFinite(+raw)||+raw<=0)return '<small>'+label+' · save unavailable</small>';
@@ -90,7 +90,12 @@ window.ADNDAbilities=(()=>{
     });
     card('cha','Charisma',n=>{
       const h=charisma(R,n);
-      return [h.maximumHenchmen+' henchmen',[['Maximum henchmen',h.maximumHenchmen],['Loyalty',sign(h.loyaltyAdjustment)],['NPC reaction',sign(h.reactionAdjustment)]]];
+      const max=h.maximumHenchmen,remaining=max-count;
+      const rows=[['Maximum henchmen',max],['Follower loyalty',sign(h.loyaltyAdjustment)],['NPC reaction',sign(h.reactionAdjustment)]];
+      if(count!==null)rows.push(['Serving now',count],[remaining<0?'Over limit':'Places open',Math.abs(remaining)]);
+      return [max+' henchmen<br>Reaction '+sign(h.reactionAdjustment),rows,
+        'Loyalty affects follower morale. For a new NPC reaction, roll high. This roll leaves current encounters unchanged.',
+        checks('<button type="button" data-reaction>NPC reaction · d100</button>')];
     });
     return `<style>
       .ability-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:4px}
@@ -115,6 +120,13 @@ window.ADNDAbilities=(()=>{
       const actor=c.characterName||c.name||'Character';
       const output=b.closest('section').querySelector('output');
       const {saveAbility,mod,need,die,threshold,extra}=b.dataset;
+      if(b.hasAttribute('data-reaction')){
+        const roll=d(100),adj=window.ADNDChargen.getChaReactionAdj(c.cha),score=roll+adj;
+        const text=actor+' · NPC reaction · d100 '+roll+' '+sign(adj)+' CHA = '+score+' · '+window.ADNDChargen.reactionBand(score);
+        output.textContent=text;
+        log(escape(text));
+        return;
+      }
       if(saveAbility){
         const result=window.ADNDProtection.save(d(20),+need,protectionOf(c),{
           [saveAbility]:+mod,Stalwart:window.ADNDChargen.stalwartBonus(c)

@@ -4343,7 +4343,8 @@ function spellsBind(w) {
 function sheetAbil(c,L,m,fallback){
   const fighter=/fighter|paladin|ranger/i.test(c.characterClass||'');
   const [str,pct]=strEff(m||ME0,c.str,c.strPct,fighter);
-  return window.ADNDAbilities.render(c,L,RULES,str,pct,fallback);
+  return window.ADNDAbilities.render(c,L,RULES,str,pct,fallback,
+    m?null:party().filter(member=>member.kind==='henchman').length);
 }
 function rideBox(c, L, sub, H) {
   const ride = H ? ADNDRiding.selected(c, RET, H.id, L.w) : ADNDRiding.selected({ ...c, _load: L.w }, RET);
