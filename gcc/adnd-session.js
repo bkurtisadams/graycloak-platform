@@ -83,5 +83,5 @@ window.GCCSession=(()=>{
       pending.stagedAt!=null&&pending.stagedAt===result.stagedAt&&
       pending.encounterId===result.encounterId&&pending.rootId===result.rootId);
   }
-  return {version:'1.1001.08',roadMatches,map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
+  return {version:'1.1001.09',roadMatches,map,active,mode,campaign,scoped,minute,weather,chat,party:{lookup,watch},windows:{save,restore}};
 })();

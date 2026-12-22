@@ -1205,7 +1205,7 @@ function sheetBody(c,H=null){
   const plus=(d,n)=>d.replace(/^1d/,'d')+(n?sgn0(n).replace('−','−'):'');
   const wrows=wl.map((w,i)=>{const W=m?hWeapon(m,i):curWeapon(i),D=weaponDef(w,c)||{},np=nonProf(c,w),sx=specOf(c,w),racial=ADNDChargen.ancestryHit(c,w);
     const mod=(W.ranged?dxm:sp.hitAdjustment)+(W.magic||0)+np+racial+SPEC_HIT[sx],dm=(W.ranged&&!W.hurledOnly?0:sp.damageAdjustment)+(W.magic||0)+SPEC_DMG[sx];
-    const ammo=m?((c.items||[]).filter(r=>!awayOf(c,r)&&AMMO_RE[W.ammo]?.test(r.name||'')).reduce((n,r)=>n+(+r.qty||0),0)):W.ammo?ammoCount(W.ammo):0;
+    const ammo=W.ammo?ammoFor(c,W.ammo).count:0;
     const name=m&&i!==wi&&!henchLocked()?'<button type="button" class="btn" style="padding:2px 7px" data-h-wield="'+i+'" title="Wield">'+ESC(w.name)+'</button>':ESC(w.name);
     const rng=W.ranged?rangeInc(W.range)+' ft, '+specRofText(c,D):'melee'+(W.thrown&&W.thrown.inc?', or thrown '+W.thrown.inc+' ft':'');
     return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">'+(i===wi?'<span style="color:var(--gold)">●</span> ':'')+name+(racial?'<small style="color:var(--gold)"> +'+racial+' ancestry</small>':'')+(W.ranged&&W.ammo?' <span '+CW_SM+'>· '+ammo+' '+(AMMO_WORD[W.ammo]||'shots')+'</span>':'')+(sx?' <span style="color:var(--gold);font-size:12px">'+(sx>1?'doubly ':'')+'specialised</span>':'')+(np?' <span style="color:#e59a7c;font-size:12px">not proficient '+sgn0(np)+'</span>':'')+'</td><td '+td+'><b>'+(th-mod)+'</b></td><td '+td+'>'+plus(W.dmg,dm)+' / '+plus(W.dmgL,dm)+'</td><td '+td+'>'+(D.speedFactor!=null&&!W.ranged?D.speedFactor:'—')+'</td><td '+td+'>'+(W.twoHand?2:1)+'</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">'+rng+'</td></tr>';}).join('');

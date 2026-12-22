@@ -111,6 +111,38 @@ const AMMO = {
   sling_stone:  { name: 'Sling Stones',         osric: 'Sling stone',        qty: 12, weight: 2, cost: 0, ammoType: 'sling_bullet', notSold: 'found' },
 };
 
+// Keep the actual stack references so display, selection and spending agree.
+function ammunition(c,type,isContainer,awayOf) {
+  let count=0,item=null,stone=false;
+  for(const row of c?.items||[]){
+    if(!row||row.treasure||row.capQty||row._nocarry||row.itemRules?.baseWeapon)continue;
+    const qty=Number(row.qty??1);
+    if(!Number.isSafeInteger(qty)||qty<1)continue;
+    const name=String(row.name||'').trim();
+    const ref=Object.hasOwn(AMMO,row.ref)?row.ref:null;
+    let kind=ref;
+    if(!kind){
+      if(/^(weapon|ranged|armor|shield|supply)$/.test(row.notes)||/\b(quiver|case|pouch|bag)\b/i.test(name))continue;
+      if(/\barrows?\b/i.test(name))kind='arrow';
+      else if(/\b(bolts?|quarrels?)\b/i.test(name))kind=/\bheavy\b/i.test(name)?'heavy_bolt':/\blight\b/i.test(name)?'light_bolt':'bolt';
+      else if(/\bbullets?\b/i.test(name))kind='sling_bullet';
+      else if(/^(?:sling )?stones?\b/i.test(name)&&!/\bof\b/i.test(name))kind='sling_stone';
+    }
+    if(!kind)continue;
+    // Unlabelled legacy bolts remain usable in either crossbow.
+    const matches=type==='bolt'||type==='heavy_bolt'||type==='light_bolt'
+      ? kind===type||kind==='bolt'||(type==='bolt'&&kind.endsWith('_bolt'))
+      : type===AMMO[kind]?.ammoType;
+    if(!matches||isContainer(row)||awayOf(c,row))continue;
+    count+=qty;
+    if(!item||(stone&&kind==='sling_bullet')){
+      item=row;
+      stone=kind==='sling_stone';
+    }
+  }
+  return {count,item,stone};
+}
+
 // --- Everything else (Tables 1.4.2.3A, A.1, A.2; container weights from the DMG): group is the shop heading; shop 'smith' marks metal goods ---
 const G = (group, name, cost, weight, extra) => Object.assign({ name, group, cost, weight }, extra || {});
 const SUPPLIES = {
@@ -536,7 +568,7 @@ const ADNDEquipment = {
   CLASS_USE, canUseItem, getItemDef, getItemCategory, findByName, findWeapon, isTwoHanded, priceText, weightText, armourMoveCap, armourProfile,
   calculateAC, dexAcBonus, getWeaponInfo, getRangedWeaponInfo,
   dexMissileBonus, getRangeModifier,
-  getShopListing, calculateWeight, getAllWeapons, weaponOptions,
+  getShopListing, calculateWeight, ammunition, getAllWeapons, weaponOptions,
   isValidOffhand, getOffhandType, getOffhandWeaponInfo, dualWieldPenalties, isWeaponTwoHanded,
   VALID_OFFHAND_WEAPONS,
 };

@@ -794,9 +794,7 @@ function twoH(D, str) {
 function rangeInc(r) {
   return typeof r === "number" && r > 0 ? r : Array.isArray(r) ? r[0] * 10 : 70;
 }
-function slingStones(items) {
-  return !(items || []).some((i) => /bullet/i.test(i.name || "") && +(i.qty || 1) > 0) && (items || []).some((i) => /stone/i.test(i.name || "") && +(i.qty || 1) > 0);
-}
+function ammoFor(c,type){return window.ADNDEquipment.ammunition(c,type,isCont,awayOf);}
 function dmgExpr(arr) {
   return arr ? arr[0] + "d" + arr[1] + (arr[2] ? "+" + arr[2] : "") : null;
 }
@@ -810,18 +808,12 @@ function curWeapon(i) {
     const r = monkRow();
     return { name: "Open hand", twoHand: false, ranged: false, dmg: r.dmg, dmgL: r.dmg, range: null, ammo: null, rof: 1, verb: "strikes", magic: 0 };
   }
-  const st = D.stoneDamage && slingStones((CUR.items||[]).filter(r=>!awayOf(CUR,r))), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
+  const st = D.stoneDamage && ammoFor(CUR,'sling_bullet').stone, dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
   const powers=weaponBonuses(CUR,w);
   const cast=D.thrown||(D.id==='heavy_warhammer'&&powers.throwPowers?.returning?{inc:10,rof:1}:null);
   return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, CUR.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(CUR, D), spec: specOf(CUR, w), verb: D.verb || "attacks", ...powers, thrown: window.ADNDItemRules.throwProfile(cast,window.ADNDItemRules.powered(row,nowAbs())?x:null) || (D.hurled ? { inc: D.inc, rof: D.rof } : null), hurledOnly: !!D.hurled };
 }
-function ammoRe(type) {
-  return { arrow: /arrow/i, bolt: /bolt/i, heavy_bolt: /^(?!.*light).*bolt/i, light_bolt: /^(?!.*heavy).*bolt/i, sling_bullet: /bullet|stone/i }[type] || null;
-}
-function ammoCount(type) {
-  const re = ammoRe(type);
-  return re ? (CUR.items || []).filter((i) => re.test(i.name || "") && !isCont(i) && !awayOf(CUR, i)).reduce((a, i) => a + +(i.qty || 0), 0) : 0;
-}
+function ammoCount(type){return ammoFor(CUR,type).count;}
 var AMMO_WORD = { arrow: "arrows", bolt: "bolts", heavy_bolt: "heavy bolts", light_bolt: "light bolts", sling_bullet: "sling bullets and stones" };
 function setWield(i) {
   toggleWpick(false);
@@ -1160,16 +1152,15 @@ function hWieldIdx(m) {
 }
 function hWeapon(m, i) {
   const w = hWeapons(m)[i == null ? hWieldIdx(m) : i], D = weaponDef(w, m.ch) || {}, row = window.ADNDItemRules.owned(m.ch, w), x = row?.itemRules?.combat || {};
-  const st = D.stoneDamage && slingStones((m.ch.items||[]).filter(r=>!awayOf(m.ch,r))), dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
+  const st = D.stoneDamage && ammoFor(m.ch,'sling_bullet').stone, dm = st ? D.stoneDamage : D.damage, dmL = st ? D.stoneDamageL : D.damageL;
   const powers=weaponBonuses(m.ch,w);
   const cast=D.thrown||(D.id==='heavy_warhammer'&&powers.throwPowers?.returning?{inc:10,rof:1}:null);
   return { itemId: row?._id || "", name: w.name, twoHand: twoH(D, m.ch.str), ranged: !!D.ranged, dmg: x.damage || dmgExpr(dm) || w.dmg || "1d6", dmgL: x.large || x.damage || dmgExpr(dmL) || dmgExpr(dm) || w.dmg || "1d6", range: D.inc || D.range || null, ammo: D.ammoType || null, rof: specRof(m.ch, D), spec: specOf(m.ch, w), ...powers, thrown: window.ADNDItemRules.throwProfile(cast,window.ADNDItemRules.powered(row,nowAbs())?x:null) || (D.hurled ? { inc: D.inc, rof: D.rof } : null) };
 }
-var AMMO_RE = { arrow: ammoRe("arrow"), bolt: ammoRe("bolt"), heavy_bolt: ammoRe("heavy_bolt"), light_bolt: ammoRe("light_bolt"), sling_bullet: ammoRe("sling_bullet") };
-function aAmmo(a) {
-  if (a.kind !== "henchman") return +a.ammo || 0;
-  const st = aStat(a), re = st.ranged && AMMO_RE[st.ranged.ammo];
-  return re ? (a.ch.items || []).filter((i) => !awayOf(a.ch,i)&&re.test(i.name || "")).reduce((s, i) => s + +(i.qty || 0), 0) : st.ranged ? 99 : 0;
+function aAmmo(a){
+  if(a.kind!=='henchman')return +a.ammo||0;
+  const w=aStat(a).ranged;
+  return w?.ammo?ammoFor(a.ch,w.ammo).count:w?99:0;
 }
 function porterCap() {
   return party().filter((m) => m.kind === "porter" && aHp(m) > 0).reduce((n, m) => n + Math.max(0, porterCarry(m) - holdW(String(m.id))), 0);
@@ -4391,7 +4382,7 @@ function sheetBody(c, H = null) {
   const wrows = wl.map((w, i) => {
     const W = m ? hWeapon(m, i) : curWeapon(i), D = weaponDef(w,c) || {}, np = nonProf(c, w), sx = specOf(c, w), racial = ADNDChargen.ancestryHit(c, w);
     const mod = (W.ranged ? dxm : sp.hitAdjustment) + (W.magic || 0) + np + racial + SPEC_HIT[sx], dm = (W.ranged && !W.hurledOnly ? 0 : sp.damageAdjustment) + (W.magic || 0) + SPEC_DMG[sx];
-    const ammo = m ? (c.items || []).filter((r) => !awayOf(c,r)&&AMMO_RE[W.ammo]?.test(r.name || "")).reduce((n, r) => n + (+r.qty || 0), 0) : W.ammo ? ammoCount(W.ammo) : 0;
+    const ammo=W.ammo?ammoFor(c,W.ammo).count:0;
     const name = m && i !== wi && !henchLocked() ? '<button type="button" class="btn" style="padding:2px 7px" data-h-wield="' + i + '" title="Wield">' + ESC(w.name) + "</button>" : ESC(w.name);
     const rng = W.ranged ? rangeInc(W.range) + " ft, " + specRofText(c, D) : "melee" + (W.thrown && W.thrown.inc ? ", or thrown " + W.thrown.inc + " ft" : "");
     return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">' + (i === wi ? '<span style="color:var(--gold)">\u25CF</span> ' : "") + name + (racial ? '<small style="color:var(--gold)"> +' + racial + " ancestry</small>" : "") + (W.ranged && W.ammo ? " <span " + CW_SM + ">\xB7 " + ammo + " " + (AMMO_WORD[W.ammo] || "shots") + "</span>" : "") + (sx ? ' <span style="color:var(--gold);font-size:12px">' + (sx > 1 ? "doubly " : "") + "specialised</span>" : "") + (np ? ' <span style="color:#e59a7c;font-size:12px">not proficient ' + sgn0(np) + "</span>" : "") + "</td><td " + td + "><b>" + (th - mod) + "</b></td><td " + td + ">" + plus(W.dmg, dm) + " / " + plus(W.dmgL, dm) + "</td><td " + td + ">" + (D.speedFactor != null && !W.ranged ? D.speedFactor : "\u2014") + "</td><td " + td + ">" + (W.twoHand ? 2 : 1) + '</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">' + rng + "</td></tr>";
