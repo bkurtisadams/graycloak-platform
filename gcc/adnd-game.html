@@ -556,8 +556,9 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=192801"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
+<script src="adnd-weapon-breakdown.js?v=1100201"></script>
 <script src="adnd-abilities.js?v=1100108"></script>
-<script src="adnd-session.js?v=1100109" data-host="scene"></script>
+<script src="adnd-session.js?v=1100201" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=198602"></script>
 <script src="adnd-inventories.js?v=199917"></script>
@@ -3050,25 +3051,27 @@ function nonProf(c,w){
   if(ADNDChargen.innateWeapon(c,w.name)||specOf(c,w)||c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
   return Math.max(...clsList(c).map(x=>ADNDChargen.getNonProfPenalty(x)));
 }
+function attackProfile(actor,w,stats,target,ranged=w.ranged,hurl=w.hurl){
+  const pc=actor===ME0,c=pc?CUR:actor.ch;
+  const str=pc?strProf():{hitAdjustment:stats.hitAdj||0,damageAdjustment:stats.dmgAdj||0};
+  const dex=pc?+window.ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:stats.missAdj||0;
+  return window.ADNDWeaponBreakdown.calculate({w,str,dex,ranged,hurl,
+    boost:!!fxOn(actor,'str'),bless:!!fxOn(actor,'bless'),prayer:prayerAt(actor)?1:0,
+    specHit:SPEC_HIT[w.spec||0],specDamage:SPEC_DMG[w.spec||0],
+    penalty:nonProf(c,w),ancestry:ADNDChargen.ancestryHit(c||actor,w,target)});
+}
 function pcToHit(f,w,o={}){
   w=window.ADNDItemRules.against(w,f);
-  const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
-  const parts=[];let mod=0;
-  if(w.ranged){if(dx){mod+=dx;parts.push([dx,'Dex']);}const rm=rangeMod(w.range,f,ME());if(rm){mod+=rm;parts.push([rm,'range']);}}
-  if((!w.ranged||w.hurl)&&sp.hitAdjustment){mod+=sp.hitAdjustment;parts.push([sp.hitAdjustment,'Str']);}
-  if(w.magic){mod+=w.magic;parts.push([w.magic,w.magicLabel||'magic']);}
-  if(w.spec){mod+=SPEC_HIT[w.spec];parts.push([SPEC_HIT[w.spec],w.spec>1?'doubly specialised':'specialised']);}
-  const racial=ADNDChargen.ancestryHit(CUR,w,f);if(racial){mod+=racial;parts.push([racial,'ancestry']);}
-  {const np=nonProf(CUR,w);if(np){mod+=np;parts.push([np,'not proficient']);}}
-  if(CUR&&fxOn(ME0,'bless')){mod+=1;parts.push([1,'bless']);}
-  {const pm=prayMod(ME0);if(pm){mod+=pm;parts.push([pm,'prayer']);}}
+  const profile=attackProfile(ME0,w,null,f),parts=profile.parts;
+  let mod=profile.hit;
+  if(w.ranged){const rm=rangeMod(w.range,f,ME());if(rm){mod+=rm;parts.push([rm,'range']);}}
   if(litFoe(f)){mod+=2;parts.push([2,'faerie fire']);}
   if(f.prone||(helpless(f)&&w.ranged)){mod+=4;parts.push([4,helpless(f)?helplessWord(f):'on the ground']);}
   else{const s=stuck(f);if(s&&s.hit){mod+=s.hit;parts.push([s.hit,s.k]);}}
   if(o.charge){mod+=2;parts.push([2,'charge']);}
   if(o.flee){mod+=4;parts.push([4,'fleeing foe']);}
   else if(behind(ME0,f)){mod+=2;parts.push([2,'from behind']);}
-  return {...campaignTarget(classThac0(),foeAC(f)),mod,parts};
+  return {...campaignTarget(classThac0(),foeAC(f)),mod,parts,profile};
 }
 const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
 // ── combat flow (OSRIC 3.0 Player Guide ch. 6) ──
@@ -3793,10 +3796,11 @@ function shotAt(f,w,o){
   sys('Into the melee: the '+(w.hurl?'throw':'shot')+' goes where the press of bodies takes it.');
   if(t.gid!=null){const r=strikeOnce(t,w,o);if(t.gid!==f.gid)moraleCheck(t.gid);return r;}
   if(!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
-  const sp=strProf(),dx=window.ADNDEquipment&&ADNDEquipment.dexMissileBonus?+ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:0;
   if(!w.hurl)w=window.ADNDItemRules.attack(CUR,w,nowAbs());
-  const mod=ADNDChargen.ancestryHit(CUR,w,t.ch||t)+dx+(w.hurl?sp.hitAdjustment||0:0)+rangeMod(w.range,t,ME0)+w.magic+(fxOn(ME0,'bless')?1:0),gate=campaignTarget(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
-  if(attackHits(gate,r,r+mod)){const n=window.ADNDItemRules.throwFactor(w,t)*Math.max(1,ADNDMonsters.rollDice(w.dmg)+(w.hurl?sp.damageAdjustment:0)+w.magic);setAHp(t,h-n);
+  w=window.ADNDItemRules.against(w,t);
+  const profile=attackProfile(ME0,w,null,t.ch||t,true,!!w.hurl);
+  const mod=profile.hit+rangeMod(w.range,t,ME0),gate=campaignTarget(classThac0(),shieldAC(t,aAC(t),w.hurl?'hurled':'missile')),r=d(20),h=aHp(t);
+  if(attackHits(gate,r,r+mod)){const n=Math.max(1,window.ADNDItemRules.throwFactor(w,t)*ADNDMonsters.rollDice(w.dmg)+profile.damage);setAHp(t,h-n);
     line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' hits '+allyName(t)+': <b>'+n+'</b> damage. ('+h+' → '+aHp(t)+') <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+rollRequirement(gate)+'</span>');if(aHp(t)<=0)allyDown(t);}
   else line('<b style="color:var(--gold)">'+ESC(firstName())+'</b>’s '+ESC(w.name.toLowerCase())+' flies past '+allyName(t)+'. <span class="sys">d20 '+r+(mod?sgn(mod):'')+', needs '+rollRequirement(gate)+'</span>');
   saveRet();return r;
@@ -4449,7 +4453,7 @@ function strikeOnce(f,w,o){const sp=strProf();
   w=window.ADNDItemRules.against(w,f);
     if(helpless(f)&&!w.ranged){
       if(!threatNear(ME0,f)){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
-      const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)*window.ADNDItemRules.damageFactor(w,f)+sp.damageAdjustment+w.magic+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
+      const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)*window.ADNDItemRules.damageFactor(w,f)+attackProfile(ME0,w,null,f).damage);f.hp-=dm;tot+=dm;}
       const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
       card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;useAmmo(it);}
@@ -4460,7 +4464,7 @@ function strikeOnce(f,w,o){const sp=strProf();
     let html='<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> '+ESC(w.hurl?'throws at':w.ranged?'shoots at':o.charge?'charges':'attacks')+' <b class="foe">'+ESC(f.name)+'</b> with '+ESC(w.name.toLowerCase())+'</div>'+
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+rollRequirement(th)+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
-      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),factor=window.ADNDItemRules.damageFactor(w,f),tot2=Math.max(1,base*(o.set?2:1)*factor+sd+w.magic+sx+mb+pr);
+      const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),factor=window.ADNDItemRules.damageFactor(w,f),tot2=Math.max(1,base*(o.set?2:1)*factor+th.profile.damage+mb);
       f.hp-=tot2;naturalWeaponHit(CUR,w,f,r);const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
       html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(factor>1?' × '+factor+(w.hurl?' thrown':' melee'):'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+(pr?sgn(pr)+' prayer':'')+((factor>1||sd||w.magic||sx||mb||pr||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
@@ -5186,28 +5190,23 @@ function allyStrike(a,f,o){o=o||{};allyStrike1(a,f,o);
   if(CB&&!o.flee&&!o.set&&!o.ranged&&!o.noHaste&&!(CB.macA&&CB.macA.has(a))&&hasteF(a)>1&&allyUp(a)&&fighting(f)&&canReach(a,f)){sys(ESC(aFirst(a))+' is hasted — a second blow.');allyStrike1(a,f,Object.assign({},o,{charge:false}));}}
 function allyToHit(a,f,st,w,o){
   w=window.ADNDItemRules.against(w,f);
-  const mods=[];let mod=0;if(o.ranged){if(st.missAdj){mod+=st.missAdj;mods.push([st.missAdj,'Dex']);}const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
-  if((!o.ranged||o.hurl)&&st.hitAdj){mod+=st.hitAdj;mods.push([st.hitAdj,'Str']);}
-  if(w.magic){mod+=w.magic;mods.push([w.magic,w.magicLabel||'magic']);}
-  const racial=ADNDChargen.ancestryHit(a.ch||a,w,f);if(racial){mod+=racial;mods.push([racial,'ancestry']);}
-  const np=nonProf(a.ch,w);if(np){mod+=np;mods.push([np,'not proficient']);}
-  if(w.spec){mod+=SPEC_HIT[w.spec];mods.push([SPEC_HIT[w.spec],'specialised']);}
+  const profile=attackProfile(a,w,st,f,!!o.ranged,!!o.hurl),mods=profile.parts;
+  let mod=profile.hit;
+  if(o.ranged){const rm=rangeMod(w.range,a,f);if(rm){mod+=rm;mods.push([rm,'range']);}}
   if(o.charge){mod+=2;mods.push([2,'charge']);}
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
   if(!o.flee&&behind(a,f)){mod+=2;mods.push([2,'from behind']);}
-  if(fxOn(a,'bless')){mod+=1;mods.push([1,'bless']);}
-  {const pm=prayMod(a);if(pm){mod+=pm;mods.push([pm,'prayer']);}}
   if(litFoe(f)){mod+=2;mods.push([2,'faerie fire']);}
   if(f.prone||(helpless(f)&&o.ranged)){mod+=4;mods.push([4,helpless(f)?helplessWord(f):'on the ground']);}
   else{const s=stuck(f);if(s&&s.hit){mod+=s.hit;mods.push([s.hit,s.k]);}}
-  return {...campaignTarget(st.thac0,foeAC(f)),mod,mods};
+  return {...campaignTarget(st.thac0,foeAC(f)),mod,mods,profile};
 }
 function allyStrike1(a,f,o){
   o=o||{};breakInvis(a);const st=aStat(a);let w=o.w||(o.ranged?st.ranged:st.melee);
   w=window.ADNDItemRules.against(w,f);
   if(helpless(f)&&!o.ranged){
     if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
-    const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)*window.ADNDItemRules.damageFactor(w,f)+st.dmgAdj+(w.magic||0)+SPEC_DMG[w.spec||0]);f.hp-=dm;tot+=dm;}
+    const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=Math.max(1,maxDice(ex)*window.ADNDItemRules.damageFactor(w,f)+attackProfile(a,w,st,f).damage);f.hp-=dm;tot+=dm;}
     const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
     line(allyName(a)+' strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
   if(a.ch&&!o.hurl&&window.ADNDItemRules.owned(a.ch,w)?.itemRules?.combat?.perAttack){
@@ -5218,7 +5217,7 @@ function allyStrike1(a,f,o){
   if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
   if(!o.ranged&&CB){a.struckRound=CB.round;a.lastStruck=f;}
   const mb=!o.ranged&&aMightyOK(a)&&need-mod<0?mod-need:0;     // Mighty Blow (8th level on): the margin below zero adds to the damage
-  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.damageFactor(w,f),n=Math.max(1,base*(o.set?2:1)*factor+(o.ranged&&!o.hurl?0:st.dmgAdj)+(w.magic||0)+SPEC_DMG[w.spec||0]+prayMod(a)+mb);f.hp-=n;if(a.ch)naturalWeaponHit(a.ch,w,f,r);const slain=f.hp<=0;
+  if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.damageFactor(w,f),n=Math.max(1,base*(o.set?2:1)*factor+gate.profile.damage+mb);f.hp-=n;if(a.ch)naturalWeaponHit(a.ch,w,f,r);const slain=f.hp<=0;
     if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
     line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(factor>1?' ('+base+(o.set?' × 2 set':'')+' × '+factor+(w.hurl?' thrown':' melee')+' '+sgn(n-base*(o.set?2:1)*factor)+' net)':'')+(mb?' (mighty blow +'+mb+')':'')+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
@@ -5233,8 +5232,10 @@ function allyShot(a,f,W,hurl){
     W=window.ADNDItemRules.attack(a.ch,W,nowAbs());
     saveRet();
   }
-  const gate=campaignTarget(st.thac0,shieldAC(pk,pk===ME0?pcAC():aAC(pk),hurl?'hurled':'missile')),die=d(20),r=die+(st.missAdj||0)+(hurl?st.hitAdj||0:0)+(W.magic||0),shotRoll='d20 '+die+' = '+r+', needs '+rollRequirement(gate);
-  if(attackHits(gate,die,r)){const n=window.ADNDItemRules.throwFactor(W,pk)*Math.max(1,ADNDMonsters.rollDice(W.dmg)+(hurl?st.dmgAdj:0)+(W.magic||0));
+  W=window.ADNDItemRules.against(W,pk);
+  const profile=attackProfile(a,W,st,pk===ME0?CUR:pk.ch||pk,true,hurl);
+  const gate=campaignTarget(st.thac0,shieldAC(pk,pk===ME0?pcAC():aAC(pk),hurl?'hurled':'missile')),die=d(20),r=die+profile.hit+rangeMod(W.range,a,pk===ME0?ME():pk),shotRoll='d20 '+die+' = '+r+', needs '+rollRequirement(gate);
+  if(attackHits(gate,die,r)){const n=Math.max(1,window.ADNDItemRules.throwFactor(W,pk)*ADNDMonsters.rollDice(W.dmg)+profile.damage);
     if(pk===ME0){const h=curHp();setHp(h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits <b>'+ESC(firstName())+'</b>: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')'+' <span class="sys">'+shotRoll+'</span>');}
     else{const h=aHp(pk);setAHp(pk,h-n);line(allyName(a)+(hurl?' throws':' fires')+' into the melee and hits '+allyName(pk)+': <b>'+n+'</b> damage.'+' <span class="sys">'+shotRoll+'</span>');if(aHp(pk)<=0)allyDown(pk);}}
   else line(allyName(a)+(hurl?' throws':' fires')+' into the melee and misses everyone.'+' <span class="sys">'+shotRoll+'</span>');
@@ -8468,10 +8469,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=195501"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=1100109"></script>
+<script src="adnd-charwin.js?v=1100201"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
-<script src="adnd-sheet-runtime.js?v=1100109"></script>
+<script src="adnd-sheet-runtime.js?v=1100201"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

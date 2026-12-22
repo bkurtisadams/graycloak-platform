@@ -3124,6 +3124,7 @@ function charWin(tab) {
     x.before(btn);
   }
   if (win.querySelector("[data-move-box]")) bindRide(c, WHO);
+  window.ADNDWeaponBreakdown.bind(win);
   if(win.querySelector('[data-ability]'))window.ADNDAbilities.bind(win,WHO?.m?.ch||c,d,logl,ESC,protectionOf);
   win.querySelectorAll("[data-cwtab]").forEach((b) => b.onclick = () => charWin(b.dataset.cwtab));
   if (company) {
@@ -4331,6 +4332,15 @@ function spellsBind(w) {
   };
   if ($("sp-tend")) $("sp-tend").onclick = () => tendWin();
 }
+function attackProfile(actor,w,stats,target,ranged=w.ranged,hurl=w.hurl){
+  const pc=actor===ME0,c=pc?CUR:actor.ch;
+  const str=pc?strProf():{hitAdjustment:stats.hitAdj||0,damageAdjustment:stats.dmgAdj||0};
+  const dex=pc?+window.ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:stats.missAdj||0;
+  return window.ADNDWeaponBreakdown.calculate({w,str,dex,ranged,hurl,
+    boost:!!fxOn(actor,'str'),bless:!!fxOn(actor,'bless'),prayer:prayerAt(actor)?1:0,
+    specHit:SPEC_HIT[w.spec||0],specDamage:SPEC_DMG[w.spec||0],
+    penalty:nonProf(c,w),ancestry:ADNDChargen.ancestryHit(c||actor,w,target)});
+}
 function sheetAbil(c,L,m,fallback){
   const fighter=/fighter|paladin|ranger/i.test(c.characterClass||'');
   const [str,pct]=strEff(m||ME0,c.str,c.strPct,fighter);
@@ -4377,17 +4387,25 @@ function sheetBody(c, H = null) {
   const hd = (window.ADNDClassData && ADNDClassData.HD_INFO || {})[clsKey(c)], capd = armourCap(c);
   const mvSub = L.cat === "overloaded" ? "too heavy to move" : lbText(L.w, "0") + " lb \xB7 " + (L.capped ? "armour holds you to " + capd + "\u2033" : { normal: "full move", heavy: "\xBE move", loaded: "\xBD move", maximum: "\xBC move" }[L.cat] || "");
   const combat = '<div class="cw-g4">' + cwBox("HIT POINTS", hp + ' <span style="font-size:13px;color:var(--tx3);font-weight:400">of ' + mx + "</span>", hd ? "d" + hd.hdType + " a level" : "") + cwBox("ARMOUR CLASS", ESC(ac), ESC(acS) + " shieldless \xB7 " + ESC(acR) + " rear") + cwBox("TO HIT AC 0", th, "before weapon and ability") + rideBox(m ? CUR : c, L, mvSub, H) + '</div><div data-ride-panel hidden style="padding:8px;font-size:14px"></div>';
-  const wi = m ? hWieldIdx(m) : wieldIdx(), wl = m ? hWeapons(m) : weaponList(), td = 'style="border-top:1px solid var(--brd3)"';
-  const plus = (d2, n) => d2.replace(/^1d/, "d") + (n ? sgn0(n).replace("\u2212", "\u2212") : "");
-  const wrows = wl.map((w, i) => {
-    const W = m ? hWeapon(m, i) : curWeapon(i), D = weaponDef(w,c) || {}, np = nonProf(c, w), sx = specOf(c, w), racial = ADNDChargen.ancestryHit(c, w);
-    const mod = (W.ranged ? dxm : sp.hitAdjustment) + (W.magic || 0) + np + racial + SPEC_HIT[sx], dm = (W.ranged && !W.hurledOnly ? 0 : sp.damageAdjustment) + (W.magic || 0) + SPEC_DMG[sx];
-    const ammo=W.ammo?ammoFor(c,W.ammo).count:0;
-    const name = m && i !== wi && !henchLocked() ? '<button type="button" class="btn" style="padding:2px 7px" data-h-wield="' + i + '" title="Wield">' + ESC(w.name) + "</button>" : ESC(w.name);
-    const rng = W.ranged ? rangeInc(W.range) + " ft, " + specRofText(c, D) : "melee" + (W.thrown && W.thrown.inc ? ", or thrown " + W.thrown.inc + " ft" : "");
-    return '<tr><td style="padding:5px 0;border-top:1px solid var(--brd3)">' + (i === wi ? '<span style="color:var(--gold)">\u25CF</span> ' : "") + name + (racial ? '<small style="color:var(--gold)"> +' + racial + " ancestry</small>" : "") + (W.ranged && W.ammo ? " <span " + CW_SM + ">\xB7 " + ammo + " " + (AMMO_WORD[W.ammo] || "shots") + "</span>" : "") + (sx ? ' <span style="color:var(--gold);font-size:12px">' + (sx > 1 ? "doubly " : "") + "specialised</span>" : "") + (np ? ' <span style="color:#e59a7c;font-size:12px">not proficient ' + sgn0(np) + "</span>" : "") + "</td><td " + td + "><b>" + (th - mod) + "</b></td><td " + td + ">" + plus(W.dmg, dm) + " / " + plus(W.dmgL, dm) + "</td><td " + td + ">" + (D.speedFactor != null && !W.ranged ? D.speedFactor : "\u2014") + "</td><td " + td + ">" + (W.twoHand ? 2 : 1) + '</td><td style="border-top:1px solid var(--brd3);text-align:right;color:var(--tx3)">' + rng + "</td></tr>";
-  }).join("");
-  const weapons = '<div><div class="cat" style="padding-top:2px">WEAPONS</div><table class="cw-t" style="font-size:14px"><thead><tr><th>Weapon</th><th>To hit AC 0</th><th>Damage S-M / L</th><th>Speed</th><th>Hands</th><th style="text-align:right">Range</th></tr></thead><tbody>' + wrows + "</tbody></table></div>";
+  const wi=m?hWieldIdx(m):wieldIdx(),wl=m?hWeapons(m):weaponList();
+  const wrows=wl.map((w,i)=>{
+    const W=m?hWeapon(m,i):curWeapon(i),D=weaponDef(w,c)||{};
+    const ammo=W.ammo?'<small>· '+ammoFor(c,W.ammo).count+' '+(AMMO_WORD[W.ammo]||'shots')+'</small>':'';
+    const name=(i===wi?'<span style="color:var(--gold)">●</span> ':'')+
+      (m&&i!==wi&&!henchLocked()?'<button type="button" class="btn" style="padding:2px 7px" data-h-wield="'+i+'">'+ESC(w.name)+'</button>':ESC(w.name));
+    const modes=[];
+    if(!D.hurled)modes.push({label:W.ranged?'Missile':'Melee',calc:attackProfile(m||ME0,W,stats)});
+    if(W.thrown){
+      const shot={...W,hurl:true,ranged:true,thrownBase:D.id};
+      modes.push({label:'Hurled',hurl:true,calc:attackProfile(m||ME0,shot,stats)});
+    }
+    const range=W.ranged?rangeInc(W.range)+' ft, '+specRofText(c,D):
+      (D.hurled?'':'melee')+(W.thrown?(D.hurled?'':', ')+'throw '+W.thrown.inc+' ft':'');
+    return window.ADNDWeaponBreakdown.row({w:W,def:D,name,ammo,modes,range,target:campaignTarget(th,0),
+      trained:ADNDChargen.innateWeapon(c,D.name||w.name)?'Innate':c.proficienciesSet||c.proficiencies?.length?'Proficient':'Unrecorded',
+      hidden:!!window.ADNDItemRules.owned(c,w)?.unid,escape:ESC});
+  }).join('');
+  const weapons='<div style="overflow-x:auto"><div class="cat" style="padding-top:2px">WEAPONS</div><table class="cw-t" style="font-size:14px"><thead><tr><th>Weapon</th><th>To hit</th><th>Damage S-M / L</th><th>Speed</th><th>Hands</th><th>Range</th></tr></thead><tbody>'+wrows+'</tbody></table></div>';
   const sv = [["saveRSW", "Aimed magic items"], ["saveBW", "Breath weapons"], ["savePPD", "Death, paralysis, poison"], ["savePP", "Petrifaction, polymorph"], ["saveSpell", "Spells and the rest"]];
   const fallback = {};
   if (m && window.ADNDClassData?.getSavingThrows) {
