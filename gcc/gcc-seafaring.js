@@ -667,22 +667,22 @@
     // Resolve one day on the caller's draft. No state is retained between
     // calls. The host supplies the date and observed weather and commits
     // the returned events and repair estimates only after a successful step.
-    async function sailDay(v, { weather, weatherText, riverAt, appraisal, chooseEncounter=()=>1 }){
+    async function sailDay(v, { weather, weatherText, riverAt, travel, appraisal, chooseEncounter=()=>1 }){
       if (v.finished || v.shipSank || v.pendingEncounter || v.hullCurrent <= 0 ||
           (v.crewRequired && v.crewAboard * 2 < v.crewRequired)) return null;
       const leg = v.legs[v.currentLegIdx];
       if (!leg || !(leg.distance > 0) || !weather?.wind) throw new Error('Invalid sailing leg or weather');
       v.hullDamageTaken ??= 0;
-      const waterType = leg.waterType || 'coastal';
+      const waterType = travel?.waterType || leg.waterType || 'coastal';
       const dateStr = v.currentDate;
       const repairs = [];
       let arrival = null;
       v.lastWeather = weather;
-      let speedInfo = calculateSailingSpeed(v.dailySail, weather);
+      let speedInfo = calculateSailingSpeed(travel?.base ?? v.dailySail, weather);
       const events = [];
       // Becalmed sail power, but the ship has oars → row instead. Only when
       // there's no active weather hazard (rowing through a gale is not a plan).
-      const oar = Number(v.dailyOar || 0);
+      const oar = Number(travel?.oar ?? v.dailyOar ?? 0);
       if (speedInfo.becalmed && oar > 0 && !weather?.voyageEffects?.hazardLevel){
         speedInfo = { speed:oar, note:`Becalmed — crew rows ${oar} mi/day.`, becalmed:false, rowed:true };
         events.push({ type:'weather', text:'Becalmed; the crew takes to the oars.' });
@@ -791,7 +791,11 @@
         // Adds positive mi/day downstream, negative upstream. Crossing
         // legs (river perpendicular to travel) get zero. Logs an event
         // so the player can see why progress is fast or slow.
-        const riverMod = currentLegRiverModifier(v, riverAt);
+        const riverMod = travel ? null : currentLegRiverModifier(v, riverAt);
+        if(travel){
+          navMiles=travel.progress(v.milesOnLeg,navMiles,speedInfo.rowed,events);
+          speedInfo.note+=` MMO ${travel.water} · ${Number(travel.base.toFixed(2))} mi/day before current and conditions.`;
+        }
         if (riverMod && riverMod.miles !== 0){
           navMiles = Math.max(0, navMiles + riverMod.miles);
           const sign  = riverMod.miles > 0 ? '+' : '';
@@ -802,6 +806,7 @@
 
         // One sailing day ends at the first scheduled port, even on a short leg.
         milesThisDay = Math.min(navMiles, Math.max(0, leg.distance - v.milesOnLeg));
+        if(travel && leg.distance-v.milesOnLeg-milesThisDay<1e-7)milesThisDay=leg.distance-v.milesOnLeg;
         v.milesOnLeg += milesThisDay;
         v.distanceCovered = Math.min(v.totalDistance, v.distanceCovered + milesThisDay);
         if (v.milesOnLeg >= leg.distance){

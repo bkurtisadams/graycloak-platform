@@ -12,11 +12,19 @@
   function fresh(id,name,kind,port,capt,complement,ownerIds){
     const t=vessel(kind);
     if (!t||!name.trim()||!port||!id) throw Error('Choose a ship name, type and starting port.');
+    const clock={sday:1,smonth:0,syear:576,stime:'08:00'};
+    const at=root.GCCSession?.minute?.();
+    if(Number.isSafeInteger(at)&&at>=0&&root.GHWeatherTables){
+      let day=Math.floor(at/1440)%364,month=0;
+      while(day>=GHWeatherTables.months[month].days)day-=GHWeatherTables.months[month++].days;
+      Object.assign(clock,{sday:day+1,smonth:month,syear:Math.floor(at/(364*1440)),
+        stime:[Math.floor(at%1440/60),at%60].map(n=>String(n).padStart(2,'0')).join(':')});
+    }
     return {revision:0,ownerIds,routeLegs:[],voyage:null,
       asset:{type:'ship',id,name:name.trim(),captain:capt,location:port,conditionPct:100,
         linkedVentureId:id==='asset_surprise'?'venture_surprise':'venture_'+id},
       setup:{capt,ship:kind,hull:t.hull,speed:t.dailySail,complement,crew:'average',quality:'average',
-        nav:12,sail:12,smuggle:4,windexp:'reduced',sday:1,smonth:0,syear:576}};
+        nav:12,sail:12,smuggle:4,windexp:'reduced',...clock}};
   }
   let host,key,store,manager,ships,pcs,selected,epoch=0;
   const identity=()=>JSON.stringify([fleet.identity(),GCCSession.active()]);
@@ -87,7 +95,7 @@
     show(btn('back','‹ All ships')+'<h3>'+esc(s.name)+'</h3>'+
       '<dl>'+line('Owners',names)+(c?line('Status',c.status)+line('Location',c.port)+
       line('Vessel',vessel(c.vessel)?.name||c.vessel||'Unspecified')+line('Captain',c.captain)+
-      line('Hull',c.hull)+line('Crew',c.crew)+line('Speed',c.speed?c.speed+' mi/day':'Unknown'):'')+'</dl>'+
+      line('Hull',c.hull)+line('Crew',c.crew)+line('Sail rating',c.speed?c.speed+' mi/day':'Unknown'):'')+'</dl>'+
       (c&&ports().some(p=>p.name===c.port)?'<button type="button" class="ship-secondary" data-ship-action="port" data-port="'+esc(c.port)+'">View port · '+esc(c.port)+'</button>':'')+
       routePicker(data)+
       (!c?'<small>A GM can publish the ship details by saving the sheet.</small>':'')+
@@ -123,6 +131,8 @@
     if (GCCSession.map) return fleet.launch(id,to);
     const url=new URL(ADNDWhere.link('greyhawk-map.html',''),location.href);
     url.searchParams.set('ship',id);if(to)url.searchParams.set('stop',to);url.hash='voyage';
+    const at=GCCSession.minute?.();
+    if(Number.isSafeInteger(at))url.searchParams.set('voyageAt',String(at));
     root.open(url.href,'_blank','noopener');
   }
   async function save(formEl){

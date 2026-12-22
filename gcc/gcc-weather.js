@@ -478,6 +478,7 @@
     MONTH_LENGTHS,
     BASELINE,
     WATER_MODS,
+    deriveVoyageEffects,
     generateDailyWeather,
     describeWeather,
     monthLength,

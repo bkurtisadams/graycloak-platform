@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.19.0 — Voyage V5, shared ports
+// gcc-voyage.js v0.20.0 — Voyage V6, MMO navigation and weather
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,12 +278,38 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.19.0 loaded');
+  LOG('gcc-voyage.js v0.20.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
     REPAIR_GP_PER_HULL, estimateRepairCost, shipConditionMods, checkLoss, hexDistance } = GCCSeafaring;
   const rules = GCCSeafaring.createRules();
+  const mmo=window.GCCVoyageMMO;
+  function profile(v){
+    const p=state.panelEl;
+    return mmo.profile(v?.shipId||p?.querySelector('#ve-ship')?.value||'cog',
+      v?.dailySail||p?.querySelector('#ve-speed')?.value);
+  }
+  function passage(leg,v){return mmo.passage(leg,profile(v));}
+  function daysFor(leg,v,at=0){
+    if(mmo && leg?.path?.length>1){
+      try{return passage(leg,v).estimate(at,v?shipConditionMods(v).multiplier:1);}
+      catch{return null;}
+    }
+    return estimateDaysForDistance(leg.distance-at);
+  }
+  function minuteInput(){
+    const raw=state.panelEl?.querySelector('#ve-stime')?.value||'08:00';
+    const [h,m]=raw.split(':').map(Number);
+    return h*60+m;
+  }
+  function weatherLine(h,c,minute){
+    if(!mmo||!h)return '';
+    try{
+      const w=mmo.observe(h,c,minute);
+      return w.hex+' · '+w.region+' · '+formatDate(c)+' · '+GHTime.format(minute)+' · '+w.summary;
+    }catch{return 'MMO weather unavailable. Check the date and map.';}
+  }
 
   const MONTHS = (window.GCCWeather && Array.isArray(window.GCCWeather.MONTHS))
     ? window.GCCWeather.MONTHS
@@ -345,7 +371,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.19.0';
+  const VOYAGE_VERSION = '0.20.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -403,6 +429,7 @@
     return col >= 0 && row >= 0 && col < gc && row < gr;
   }
   function findWaterPath(start, goal, opts){
+    if(mmo)return mmo.route(start,goal,profile(opts?.voyage));
     return GCCSeafaring.voyageRoute(start, goal, {inGrid, isWater:isWaterHex, riverEdge, maxIter:opts?.maxIter});
   }
 
@@ -532,6 +559,7 @@
   }
 
   function calendarAdvance(cal, days=1){
+    if(mmo)return mmo.advance(cal,days);
     const DPM = (window.GCCWeather && window.GCCWeather.MONTH_LENGTHS)
       ? window.GCCWeather.MONTH_LENGTHS
       : { Needfest:7, Growfest:7, Richfest:7, Brewfest:7 };
@@ -809,7 +837,7 @@
     }
     if (v.finished || v.currentLegIdx >= v.legs.length){
       const dest = v.endedAtPort || v.legs[v.legs.length - 1]?.to || '';
-      const diverted = !!(v.endedAtPort && v.endedAtPort !== v.legs[v.legs.length - 1]?.to);
+      const diverted = !!v.returning || !!(v.endedAtPort && v.endedAtPort !== v.legs[v.legs.length - 1]?.to);
       return { ...base, mode:'arrived', diverted, label:dest ? `${diverted ? 'Made port' : 'Arrived'}: ${dest}` : 'Arrived', port:dest, lastPort:dest, nextPort:'', milesOnLeg:0, milesRemainingOnLeg:0 };
     }
     const p = currentLegProgress(v);
@@ -825,9 +853,9 @@
     return {
       ...base,
       mode:'underway',
-      label:`Underway: ${leg.from} → ${leg.to}`,
+      label:v.returning?'Returning to '+leg.to:`Underway: ${leg.from} → ${leg.to}`,
       port:'',
-      lastPort:leg.from || '',
+      lastPort:v.returning?leg.to:leg.from || '',
       nextPort:leg.to || '',
       milesOnLeg:p.milesOnLeg,
       milesRemainingOnLeg:p.milesRemainingOnLeg,
@@ -915,6 +943,7 @@
 
   function voyageRouteLabel(v=state.voyage){
     if (!v?.legs?.length) return '';
+    if(v.returning)return 'Return to '+v.legs.at(-1).to;
     const start = v.legs[0]?.from || '';
     const end = v.legs[v.legs.length - 1]?.to || '';
     return start && end ? `${start} → ${end}` : '';
@@ -1053,6 +1082,11 @@
     // hex-count so the ship follows coastlines/rivers. Otherwise fall back
     // to straight-line port-to-port interpolation.
     if (leg.path && leg.path.length > 1){
+      if(mmo&&leg.span){
+        const i=mmo.edgeIndex(leg,v.milesOnLeg);
+        const partial=leg.distance<leg.span*(leg.path.length-1)-1e-9;
+        return {...leg.path[i+(partial&&!v.milesOnLeg?1:0)]};
+      }
       const idx = Math.min(leg.path.length - 1, Math.max(0, Math.floor(progress * (leg.path.length - 1))));
       return { ...leg.path[idx] };
     }
@@ -1094,7 +1128,7 @@
     if (checkLoss(v, [])){ emitVoyageChanged('lost'); return null; }
     const leg = v.legs[v.currentLegIdx];
     if (!(leg?.path?.length >= 2)){
-      const path = leg && findWaterPath(portHex(leg.from), portHex(leg.to));
+      const path = leg && findWaterPath(portHex(leg.from), portHex(leg.to),{voyage:v});
       if (!path || path.length < 2){
         setStatus('No water route. Check the port and river links.', 'warn');
         return null;
@@ -1113,7 +1147,8 @@
       portCall:v.portCall ? { ...v.portCall, departed:true } : v.portCall,
       _forceUnderwayLocation:true };
     const waterType = leg.waterType || 'coastal';
-    const weather = generateWeather({
+    const travel=mmo ? passage(leg,v).at(v.milesOnLeg) : null;
+    const weather = mmo ? mmo.sailingWeather(travel.hex,v.calendar,v.minute??480) : generateWeather({
       day: calendar.day,
       month: calendar.month,
       monthName: MONTHS[calendar.month],
@@ -1125,8 +1160,8 @@
       previous: v.lastWeather || null,   // enables Dragon #68 day-to-day continuity
     });
     const result = await rules.sailDay(draft, {
-      weather, chooseEncounter:promptEncounterAction,
-      weatherText:weather.source === 'GCCWeather' ? window.GCCWeather?.describeWeather?.(weather) : '',
+      weather, travel, chooseEncounter:promptEncounterAction,
+      weatherText:travel ? weather.hex+' · '+weather.region+' · '+formatDate(v.calendar)+' · '+GHTime.format(weather.at)+' · '+weather.summary : weather.source === 'GCCWeather' ? window.GCCWeather?.describeWeather?.(weather) : '',
       riverAt:(...edge) => window.GCCPaths?.edgeRiverCurrentMph?.(...edge),
       appraisal:holdAppraisal()
     });
@@ -1136,6 +1171,7 @@
     Object.assign(v, draft);
     for (const item of repairs) addPendingFinanceAction({ ...item, port:departure?.label, location:departure?.label,
       meta:{ ...item.meta, location:departure } }, v);
+    if (arrival && v.returning) v.endedAtPort=leg.to;
     if (arrival) ensureSettlement(v).notes.push(arrival);
     updateVoyageLocation('day-end');
     const pos = shipHexPosition();
@@ -1573,11 +1609,12 @@
 
       <label class="ve-lbl">Ship</label>
       <select class="ve-select" id="ve-ship">${shipOpts}</select>
+      ${mmo?'<div class="ve-help" id="ve-mmo-rate"></div>':''}
 
       <div class="ve-row">
         <div>
-          <label class="ve-lbl">Daily Sail (mi)</label>
-          <input class="ve-input" id="ve-speed" type="number" min="1" max="120" value="36">
+          <label class="ve-lbl">Sail rating (mi)</label>
+          <input class="ve-input" id="ve-speed" type="number" min="1" max="120" value="35">
         </div>
         <div>
           <label class="ve-lbl">Hull HP</label>
@@ -1634,6 +1671,9 @@
         </div>
       </div>
 
+      ${mmo?`<label class="ve-lbl">Departure time<input type="time" class="ve-input" id="ve-stime" value="08:00"></label>
+      <button class="ve-btn" id="ve-clock">Use MMO date &amp; time</button>
+      <div class="ve-help" id="ve-clock-note">The ship keeps its own clock. Sailing never advances the party.</div>`:''}
       <label class="ve-lbl">Wind Damage Exposure</label>
       <select class="ve-select" id="ve-windexp" title="Wind Damage Table rolls per gale/storm/hurricane day">${Object.entries(WIND_EXPOSURE).map(([k,e]) => `<option value="${k}"${k==='reduced'?' selected':''}>${esc(e.label)}</option>`).join('')}</select>
 
@@ -1769,7 +1809,7 @@
     const pos = loc.currentHex || shipHexPosition();
     const remaining = remainingVoyageMiles(v);
     const eta = (!v.finished && !v.shipSank && Number(v.dailySail || 0) > 0)
-      ? Math.max(1, Math.ceil(remaining / Number(v.dailySail || 1)))
+      ? v.legs.slice(v.currentLegIdx).reduce((n,l,i)=>n+(daysFor(l,v,i?0:v.milesOnLeg)||0),0)
       : 0;
     const total = Math.max(1, Number(v.totalDistance || 0));
     const pct = v.finished && !v.shipSank ? 100 : Math.max(0, Math.min(100, Math.round(Number(v.distanceCovered || 0) / total * 100)));
@@ -1826,6 +1866,19 @@
     `;
   }
 
+  function refreshTravel(){
+    if(!mmo||!state.panelEl)return;
+    const p=state.panelEl,info=p.querySelector('#ve-mmo-rate');
+    if(info){
+      const model=profile();
+      info.textContent='MMO class · '+GCCSeafaring.SHIP_VESSELS[model.vessel].label+
+        '. Each hex uses its water and current. Editing sail rating scales the base rates ('+Math.round(model.scale*100)+'%).';
+    }
+    const day=p.querySelector('#ve-sday');
+    if(day)day.max=GCCWeather.monthLength(Number(p.querySelector('#ve-smonth').value));
+    previewLeg();
+    renderLegsUI();
+  }
   function wireSetupPane(){
     window.GCCFleet?.mount();
     const p = state.panelEl;
@@ -1835,8 +1888,31 @@
     if (shipSel) shipSel.onchange = () => {
       const s = SHIP_TEMPLATES.find(x => x.id === shipSel.value);
       if (s){ speedInp.value = s.dailySail; hullInp.value = s.hull; }
+      if(mmo){
+        for(const leg of state.routeLegs){
+          const next=makeLeg(leg.from,leg.to,leg.waterType);
+          leg.path=next?.path||null;
+          if(next&&leg.distanceSource!=='manual')Object.assign(leg,next);
+        }
+        refreshTravel(); renderRouteOverlay();
+      }
     };
-    if (speedInp) speedInp.oninput = renderLegsUI;   // route ETAs track ship speed
+    const clock=p.querySelector('#ve-clock');
+    if(clock)clock.onclick=()=>{
+      const note=p.querySelector('#ve-clock-note');
+      if(state.voyage){note.textContent='End this voyage before setting the departure time.';return;}
+      try{
+        const c=mmo.sessionTime();
+        for(const [id,val] of Object.entries(c))p.querySelector('#ve-s'+id).value=val;
+        note.textContent='Copied MMO time · '+formatDate(c)+' · '+GHTime.format(minuteInput());
+        refreshTravel();
+      }catch(e){note.textContent=e.message;}
+    };
+    if(mmo){
+      for(const id of ['sday','smonth','syear','stime'])p.querySelector('#ve-'+id).onchange=refreshTravel;
+      refreshTravel();
+    }
+    if (speedInp) speedInp.oninput = mmo?refreshTravel:renderLegsUI;   // route ETAs track ship speed
   }
 
   function wireRoutePane(){
@@ -1927,7 +2003,7 @@
     if (!setupPane || !routePane) return;
     const keep = {};
     ['ve-capt','ve-ship','ve-speed','ve-hull','ve-complement','ve-crew','ve-quality','ve-nav','ve-sail','ve-windexp','ve-smuggle',
-     've-sday','ve-smonth','ve-syear','ve-from','ve-to','ve-water','ve-newport-name']
+     've-sday','ve-smonth','ve-syear','ve-stime','ve-from','ve-to','ve-water','ve-newport-name']
       .forEach(id => { const el = p.querySelector('#'+id); if (el) keep[id] = el.value; });
     setupPane.innerHTML = setupPaneHTML();
     routePane.innerHTML = routePaneHTML();
@@ -1969,7 +2045,7 @@
 
   function routeTotals(legs=state.routeLegs){
     const miles = legs.reduce((sum,l) => sum + Number(l.distance || 0), 0);
-    return { miles, days: estimateDaysForDistance(miles) };
+    return { miles, days: legs.reduce((n,l)=>n+(daysFor(l)||estimateDaysForDistance(l.distance)),0) };
   }
 
   function availablePortNames(){ return portNames().filter(portAvailable); }
@@ -2020,7 +2096,6 @@
       list.innerHTML = '<div style="color:#8b6e45;font-style:italic;font-size:11px;padding:6px">No sailing plan yet. Pick a start port and next stop, then Add Leg. Add more legs to chain stopovers.</div>';
       return;
     }
-    const speed = Math.max(1, Number(state.panelEl?.querySelector('#ve-speed')?.value || 36));
     const startCal = plannedStartCalendar();
     const totals = routeTotals();
 
@@ -2032,12 +2107,12 @@
         <span class="ve-tl-meta">${meta}</span>
       </div>`;
 
-    let html = `<div class="ve-route-summary">${state.routeLegs.length} leg${state.routeLegs.length===1?'':'s'} · ${totals.miles} mi · ~${totals.days} sailing day${totals.days===1?'':'s'} at ${speed} mi/day</div>`;
+    let html = `<div class="ve-route-summary">${state.routeLegs.length} leg${state.routeLegs.length===1?'':'s'} · ${totals.miles} mi · ~${totals.days} sailing day${totals.days===1?'':'s'} · fair weather</div>`;
     html += stopHtml(state.routeLegs[0].from, '⚓', `depart ${esc(formatDate(startCal))}`);
 
     state.routeLegs.forEach((leg, i) => {
       const badge = distanceBadge(leg);
-      const legDays = Math.max(1, Math.ceil(Number(leg.distance || 0) / speed));
+      const legDays = daysFor(leg)||estimateDaysForDistance(leg.distance);
       const noPath = !(leg.path && leg.path.length > 1);
       cumMiles += Number(leg.distance || 0);
       cumDays  += legDays;
@@ -2100,6 +2175,10 @@
     out.textContent=!from?'Current port is missing. Check Port setup.':!to?'Choose another mapped port.':
       leg?.distanceSource==='path' ? from+' → '+to+' · '+leg.distance+' mi by water' :
       'No connected water route. Check river links or port placement before departure.';
+    if(mmo&&leg?.distanceSource==='path'){
+      out.textContent+=' · ~'+daysFor(leg)+' days in fair weather';
+      if(!state.routeLegs.length)out.textContent+=' · '+weatherLine(leg.path[0],plannedStartCalendar(),minuteInput());
+    }
   }
   // A ship link may preselect the next stop. No itinerary or clock changes until confirmed.
   function planStop(to){
@@ -2200,6 +2279,10 @@
     const sm = parseInt(p.querySelector('#ve-smonth').value,10)  || 0;
     const sy = parseInt(p.querySelector('#ve-syear').value,10)   || 576;
 
+    if(mmo){
+      try{mmo.stamp({day:sd,month:sm,year:sy},minuteInput());}
+      catch{return setStatus('Invalid Greyhawk date. Festival weeks have seven days.', 'warn');}
+    }
     const legs = state.routeLegs.map(l => ({ ...l }));
     let cum = 0;
     for (const [i,leg] of legs.entries()){
@@ -2251,6 +2334,7 @@
       sailSkill,
       windExposure,
       smuggleSkill,
+      minute:minuteInput(),
       calendar: { ...startCalendar },
       startCalendar,
       startDate: formatDate(startCalendar),
@@ -2360,7 +2444,7 @@
     if (!leg && !inPortMidRoute) return;
     const port = inPortMidRoute ? (v.legs[v.currentLegIdx - 1]?.to || '') : (leg?.from || '');
     if (!port){ setStatus('No port to make for — the ship has no last visited port.', 'warn'); return; }
-    const returnMiles = inPortMidRoute ? 0 : Math.round(Number(v.milesOnLeg || 0));
+    const returnMiles = inPortMidRoute ? 0 : Number(v.milesOnLeg || 0);
     const cond = shipConditionMods(v);
     if (returnMiles > 0 && v.crewRequired && v.crewAboard * 2 < v.crewRequired){
       setStatus('Too few crew to sail back. Resolve rescue at the table.', 'warn');
@@ -2368,6 +2452,23 @@
     }
     if (returnMiles > 0 && cond.deadInWater){
       setStatus('The ship is dead in the water — makeshift repairs must bring the hull above 25% before she can make way back to port.', 'warn');
+      return;
+    }
+    if(mmo && returnMiles>0){
+      if(v.returning)return setStatus('Already returning to port.', 'warn');
+      const course=mmo.returnCourse(v);
+      if(!course)return setStatus('Unable to trace the return course.', 'warn');
+      let days;
+      try{days=passage(course.back,v).estimate(0,cond.multiplier);}
+      catch(e){return setStatus(e.message,'warn');}
+      if(!await confirmDialog('Return to port',`Turn back toward ${port} (${returnMiles} mi, about ${days} days in fair weather)? This replaces the remaining itinerary. Advance each day as usual for weather and encounters.`,{okText:'Turn back'}))return;
+      if(state.voyage!==v || blocked() || v.milesOnLeg!==returnMiles)return;
+      v.legs.splice(v.currentLegIdx,Infinity,course.out,course.back);
+      v.currentLegIdx++;v.milesOnLeg=0;v.totalDistance=course.back.cumDist;
+      v.returning=true;v._forceUnderwayLocation=true;
+      ensureSettlement(v).notes.push({type:'return',day:v.dayNumber,date:v.currentDate,text:'Returning to '+port});
+      emitVoyageChanged('return-course');
+      renderRouteOverlay();renderShip();renderVoyagePane();
       return;
     }
     const effSpeed = Math.max(1, Math.round(Number(v.dailySail || 1) * (cond.multiplier || 1)));
@@ -2490,9 +2591,10 @@
         <div class="tile"><div class="k">Purse</div><div class="v">${purse}${pending.length ? ` <small style="color:#ff9944">−${pendGp} due</small>` : ''}</div></div>
       </div>
       <div class="ve-strip-row" style="margin-top:5px">
-        <span style="color:#8b6e45;font-family:Georgia,serif">Crew ${v.crewRequired ? v.crewAboard + "/" + v.crewRequired : (v.crewLost || 0) + " lost"} · ${esc(v.crewQuality)} · ${esc((SHIP_QUALITY[v.quality]||SHIP_QUALITY.average).label.toLowerCase())} ship · ${cond.deadInWater ? '<span style="color:#ff5544">no way on</span>' : eff + ' mi/day'}</span>
+        <span style="color:#8b6e45;font-family:Georgia,serif">Crew ${v.crewRequired ? v.crewAboard + "/" + v.crewRequired : (v.crewLost || 0) + " lost"} · ${esc(v.crewQuality)} · ${esc((SHIP_QUALITY[v.quality]||SHIP_QUALITY.average).label.toLowerCase())} ship · ${cond.deadInWater ? '<span style="color:#ff5544">no way on</span>' : eff + ' sail rating'}</span>
         <span>${badges}</span>
       </div>
+      ${mmo&&!v.shipSank?'<div class="ve-help">Ship weather · '+esc(weatherLine(shipHexPosition(),v.calendar,v.minute??480))+'</div>':''}
       ${nextLeg && !inPort ? portStripHTML(v) : ''}
     `;
   }
@@ -2514,7 +2616,7 @@
       const cond = shipConditionMods(v);
       const eff = cond.deadInWater ? 0 : Math.max(1, Math.round(Number(v.dailySail||1)*cond.multiplier));
       const remain = Math.max(0, leg.distance - Number(v.milesOnLeg||0));
-      const etaDays = cond.deadInWater ? null : Math.max(1, Math.ceil(remain/eff));
+      const etaDays = cond.deadInWater ? null : daysFor(leg,v,v.milesOnLeg);
       const eta = etaDays == null ? 'ETA —' : `ETA ${esc(formatDate(calendarAdvance(v.calendar, etaDays)))}`;
       mid = `${esc(leg.to)} · ${Math.round(v.milesOnLeg)}/${leg.distance} mi · ${eta}`;
     } else if (v.finished){
@@ -2704,7 +2806,7 @@
       <div class="btnrow">
         <button class="ve-btn primary" id="vh-advance" ${v.finished?'disabled':''}>Advance 1 Day</button>
         <button class="ve-btn" id="vh-advance7" ${v.finished?'disabled':''}>+7</button>
-        ${!v.finished && !v.shipSank ? '<button class="ve-btn" id="vh-makeport" title="End the voyage early at the last visited port. Pending settlement items are kept.">⚓ Port</button>' : ''}
+        ${!v.finished && !v.shipSank && !v.returning ? '<button class="ve-btn" id="vh-makeport" title="End the voyage early at the last visited port. Pending settlement items are kept.">⚓ Port</button>' : ''}
         ${!v.shipSank && (v.crewLost || v.crewAboard < v.crewRequired) ? '<button class="ve-btn" id="vh-crew">Restore crew</button>' : ''}
         <button class="ve-btn danger" id="vh-end">End</button>
       </div>
@@ -2962,7 +3064,7 @@
   else wire();
 
   window.GCCVoyage = {
-    enter, exit, toggle, state, restoreShip, availablePortNames, ports, planStop,
+    enter, exit, toggle, state, restoreShip, availablePortNames, ports, planStop, refreshTravel,
     get advancing(){ return advancing; },
     startVoyage, advanceMany, resolveEncounter,
     advanceOneDay: simulateOneDay, // async as of v0.12.0 (encounter dialogs)

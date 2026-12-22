@@ -128,7 +128,7 @@
     };
   }
 
-  const fields=['capt','ship','speed','hull','complement','crew','quality','nav','sail','windexp','smuggle','sday','smonth','syear'];
+  const fields=['capt','ship','speed','hull','complement','crew','quality','nav','sail','windexp','smuggle','sday','smonth','syear','stime'];
   const panel=()=>root.GCCVoyage.state.panelEl;
   const el=id=>panel()?.querySelector('#'+id);
   const campaign=()=>root.GCCSession?.campaign?.()||'';
@@ -263,7 +263,8 @@
       from.dispatchEvent(new Event('change'));
     }
     if (data){
-      fill(data.setup);
+      fill({stime:'08:00',...data.setup});
+      api.refreshTravel?.();
       status(data.asset.name+' · Saved · r'+data.revision);
     }else status('Local simulator');
     render();
@@ -279,8 +280,9 @@
     active.routeLegs=routeLegs;
     if (voyage){
       const {day,month,year}=voyage.calendar;
-      Object.assign(active.setup,{sday:day,smonth:month,syear:year});
-      fill({sday:day,smonth:month,syear:year});
+      const clock={sday:day,smonth:month,syear:year,stime:root.GCCVoyageMMO?.timeValue(voyage.minute??480)||'08:00'};
+      Object.assign(active.setup,clock);
+      fill(clock);
       active.asset.captain=voyage.captain;
     }else active.asset.captain=active.setup.capt;
     queue.push(active);
