@@ -39,6 +39,7 @@ import { monsterAttackProfile } from "./monster-attacks.mjs";
 import { TROOPS } from "./men-at-arms.mjs";
 import { troopLossLine, manToManMoraleDue, manToManLossCheck, commanderLost, CommanderBond } from "./morale.mjs";
 import { orcLairMoraleExempt } from "./reactions.mjs";
+import {flightAction, checkSeparation, tactical, pursueDoors} from "./flight.mjs";
 import { doorForced } from "./underworld.mjs";
 import { canMoveNow, moveFigure, closeOn, planGroupMove, commitGroupMove, mayCharge, chargeInches } from "./movement.mjs";
 import { behave } from "./behaviour.mjs";
@@ -128,6 +129,11 @@ function snapMoveStart(state) {
 const MOVE_ACTIONS = Object.freeze(["move", "close-on", "group-move", "split-fire"]);
 export function apply(state, action, rng) {
   const r = applyStep(state, action, rng);
+  if(r.ok && state.terrain?.route && state.phase==="fight" && MOVE_ACTIONS.includes(action.type)){
+    tactical(state,r.events,rng);
+    checkSeparation(state,r.events);
+    checkOver(state,r.events);
+  }
   // Dice rolled during a figure's move (its own split-move fire, or pass-through fire it walked into) fix it in place.
   if (r.ok && MOVE_ACTIONS.includes(action?.type) && (action.type === "split-fire" || r.events.some((e) => e.type === "volley"))) {
     const snap = state.moveStart?.[`${state.round}:${state.step}`];
@@ -143,12 +149,20 @@ function applyStep(state, action, rng) {
   const afterOk = ["loot", "reveal"].includes(action?.type) && state.phase === "over"; // searching goes on once the fight is won
   if (state.phase !== "fight" && !setupOk && !afterOk) return fail("the fight is not running");
   switch (action?.type) {
+    case "retreat":
+    case "secure-door": {
+      const error=flightAction(state,action,events,rng);
+      if(error) return fail(error);
+      checkSeparation(state,events);
+      checkOver(state,events);
+      return {ok:true,events};
+    }
     case "force-door": {
       const f=byId(action.id);
       const d=state.terrain?.doors.find(g=>g.x===action.x && g.y===action.y);
       if(!f || !canMoveNow(state,f) || f.side!=="A" || f.charging || f.status==="paralyzed" || !f.placed)
         return fail("Choose a moving party member who is not charging.");
-      if(!d || d.open || d.kind!=="+") return fail("No closed ordinary door here.");
+      if(!d || d.spiked || d.open || d.kind!=="+") return fail("No closed ordinary door here.");
       const gap=(a,b)=>Math.max(0,b-a,a-b-2);
       if(gap(f.x,d.x)+gap(f.y,d.y)!==1) return fail("Move next to the door first.");
       const terrain=state.terrain, i=d.x/3,j=d.y/3;
@@ -200,7 +214,8 @@ function applyStep(state, action, rng) {
     }
     case "behave": {
       if (moverOf(state.step) !== action.side) return fail(`side ${action.side} is not moving`);
-      return { ok: true, events: withPassThrough(state, behave(state, action.side), rng) };
+      if(action.side==="B") pursueDoors(state,events);
+      return { ok: true, events: [...events,...withPassThrough(state, behave(state, action.side), rng)] };
     }
     case "begin-round": {
       if (state.step !== Step.INIT) return fail(`not at the start of a round (step ${state.step})`);
@@ -228,6 +243,8 @@ function applyStep(state, action, rng) {
       const side = moverOf(state.step);
       if (!side) return fail("no side is moving");
       if (action.side && action.side !== side) return fail(`side ${side} is moving, not ${action.side}`);
+      checkSeparation(state,events);
+      if(events.length){checkOver(state,events);if(state.phase==="over")return {ok:true,events};}
       if (side === state.firstSide) { state.step = moveStep(opponent(side)); snapMoveStart(state); return { ok: true, events }; }
       state.step = Step.ORDERS;
       events.push({ type: "orders-open", round: state.round });
@@ -254,6 +271,7 @@ function applyStep(state, action, rng) {
       return { ok: true, events };
     }
     case "undo-move": {
+      if(byId(action.id)?.escapeAt) return fail("Already escaped.");
       // Undo move: put a figure back where its side's move step began, full move restored,
       // unless dice were rolled during its move (split-move or pass-through fire).
       const f = byId(action.id);
@@ -390,7 +408,8 @@ export function checkOver(state, events = []) {
   const up = (s) => state.figures.some((f) => f.side === s && (present(f) || trollDown(f)));
   const aUp = up("A"), bUp = up("B");
   if (state.phase === "fight" && (!aUp || !bUp)) {
-    state.phase = "over"; state.winner = aUp ? "A" : bUp ? "B" : "none";
+    const gotAway=!aUp && state.figures.some(f=>f.charId && f.escapeAt && alive(f));
+    state.phase = "over"; state.winner = gotAway ? "escape" : aUp ? "A" : bUp ? "B" : "none";
     events.push({ type: "over", winner: state.winner, round: state.round });
   }
   return events;

@@ -42,7 +42,7 @@ export const figuresOf = (state, who) => state.figures.filter((f) => controls(st
 
 /* ------------------------------------------------------------------ figures */
 
-export const PUBLIC_FIGURE_KEYS = Object.freeze(["id", "name", "kind", "monsterKey", "side", "origSide", "x", "y", "size", "facing", "placed", "elevation", "movementAction", "status", "target", "charging", "moved", "weaponId", "weaponBroken", "missile", "armor", "ac", "cls", "race", "retainer", "charmed", "serviceTries", "serviceClosed", "averted", "mirror", "burned", "charId", "hiredBy", "troop"]);
+export const PUBLIC_FIGURE_KEYS = Object.freeze(["withdrawing","escapeAt","flightRound","id", "name", "kind", "monsterKey", "side", "origSide", "x", "y", "size", "facing", "placed", "elevation", "movementAction", "status", "target", "charging", "moved", "weaponId", "weaponBroken", "missile", "armor", "ac", "cls", "race", "retainer", "charmed", "serviceTries", "serviceClosed", "averted", "mirror", "burned", "charId", "hiredBy", "troop"]);
 export const ALLY_FIGURE_KEYS = Object.freeze(["hp", "maxHp", "level", "action", "stance"]);
 /** What a player knows of a monster group: its tongues and how talks have gone. */
 export const ENCOUNTER_PUBLIC_KEYS = Object.freeze(["key", "side", "monsterKey", "talks", "languages", "reaction", "holdRound"]);
@@ -92,7 +92,7 @@ export function viewFor(state, who) {
 /* ------------------------------------------------------------------ authority */
 
 const STAFF_ONLY = Object.freeze(["caller", "reveal", "begin-round", "missiles", "melee", "missiles-resolved", "melee-resolved", "behave", "gm", "leader", "orders-end", "force-next", "step-back", "undo"]);
-const FIGURE_ACTIONS = Object.freeze(["force-door", "move", "split-fire", "charge-mode", "close-on", "group-move", "parley", "offer-service", "orders", "draw-weapon", "undo-move", "loot"]);
+const FIGURE_ACTIONS = Object.freeze(["retreat", "secure-door", "force-door", "move", "split-fire", "charge-mode", "close-on", "group-move", "parley", "offer-service", "orders", "draw-weapon", "undo-move", "loot"]);
 const actorIds = (a) => [a.id, a.pcId, ...(a.ids ?? [])].filter((x) => x != null);
 
 /** May this viewer send this action? { ok, why }. The runner still checks the rules. */
@@ -102,6 +102,7 @@ export function mayAct(state, who, action) {
   if (who?.uid == null) return no("not signed in");
   const t = action?.type;
   if (STAFF_ONLY.includes(t)) return no("only the referee does that");
+  if (t==="retreat" && !Array.isArray(action.ids)) return no("Select your figures.");
   if (FIGURE_ACTIONS.includes(t)) {
     const ids = actorIds(action);
     if (!ids.length) return no("no figure named");
@@ -127,7 +128,7 @@ export function mayAct(state, who, action) {
 
 /* ------------------------------------------------------------------ events */
 
-export const PUBLIC_EVENTS = Object.freeze(["door-roll", "round", "initiative", "election", "step-skipped", "moved", "charge", "volley", "down", "over", "missiles", "melee", "talk", "draw-weapon", "ready", "unready", "orders-open", "step-back", "forced", "undo", "undo-move", "loot", "caller", "colour"]);
+export const PUBLIC_EVENTS = Object.freeze(["pursuit", "door-roll", "round", "initiative", "election", "step-skipped", "moved", "charge", "volley", "down", "over", "missiles", "melee", "talk", "draw-weapon", "ready", "unready", "orders-open", "step-back", "forced", "undo", "undo-move", "loot", "caller", "colour"]);
 export const OWNER_EVENTS = Object.freeze(["charge-mode", "orders", "order-lapsed"]);
 export const REFEREE_EVENTS = Object.freeze(["opened", "behaviour", "morale-exempt", "gm", "leader"]);
 export const REDACTED_EVENTS = Object.freeze(["morale"]);

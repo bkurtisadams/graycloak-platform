@@ -491,3 +491,42 @@ for (const choice of ["dispatch","bind","leave"]) test("Fosscraig helpless defen
   for (const id of [bren,fingol]) assert.equal(g.ch(id).lastBattle.xp,choice==="dispatch"?200:50);
   assert.equal((await act("bob",{type:"settle"})).code,"settled");
 });
+
+test("escape settlement keeps different destinations, no victory XP and wounded room occupants",async()=>{
+  const {g,ch,ann,act}=await outcome("B",false,0,({raw})=>{
+    raw.winner="escape";
+    for(const f of raw.figures){
+      if(f.side==="A")Object.assign(f,{hp:2,status:"withdrew",escapeAt:{x:f.id===1?7:6,y:1}});
+      else f.hp=f.id===3?0:1;
+    }
+  });
+  assert.equal(ch.under.x,7);assert.equal(g.ch(ann).under.x,6);
+  assert.deepEqual(ch.under.trail.at(-1),[7,1]);assert.ok(ch.under.fled);
+  assert.equal(ch.lastBattle.result,"Retreat");assert.equal(ch.lastBattle.xp,0);
+  assert.equal(ch.hp,2);assert.equal(ch.xp,1999);
+  const doc=g.store.docs.get(delvePath("c1","fosscraig-1"));
+  assert.equal(doc.cleared.R2,false);assert.equal(doc.wounds.R2[0].hp,1);
+  assert.equal((await act("bob",{type:"settle"})).ok,false);
+});
+
+test("wounded wanderers return on their square with the survivor count and actual HP",async()=>{
+  const g=await game(),id=await g.make("bob","Brod");await down(g,id);
+  const lid="fosscraig-1",path=delvePath("c1",lid);
+  await g.call("bob",{op:"delveMove",id,to:{x:4,y:1}});
+  const ch=g.ch(id);
+  ch.encounter={underground:true,lid,kind:"Goblins",monsterKey:"goblin",room:null,type:"wandering",number:3,feet:20};
+  const r=await g.call("bob",{op:"delveStand",id});
+  assert.ok(r.fid,r.error);
+  const p=fightPaths("c1",r.fid),state=g.store.docs.get(p.state);
+  state.phase="over";state.winner="escape";
+  const [pc,first,second]=state.figures;
+  Object.assign(pc,{status:"withdrew",escapeAt:{x:2,y:1}});
+  first.hp=0;second.hp=1;second.maxHp=6;
+  const out=await g.fights.act({uid:"bob",data:{cid:"c1",fid:r.fid,rev:g.store.docs.get(p.fight).rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
+  assert.ok(out.ok,out.error);assert.equal(g.store.docs.get(path).roam["4,1"].number,2);
+  const back=await g.call("bob",{op:"delveMove",id,to:{x:4,y:1}});
+  assert.ok(back.ok,back.error);assert.equal(g.ch(id).encounter.number,2);
+  const again=await g.call("bob",{op:"delveStand",id});assert.ok(again.fid,again.error);
+  const foes=g.store.docs.get(fightPaths("c1",again.fid).state).figures.filter(f=>f.side==="B");
+  assert.equal(foes.length,2);assert.equal(foes[0].hp,1);assert.equal(foes[0].maxHp,6);
+});

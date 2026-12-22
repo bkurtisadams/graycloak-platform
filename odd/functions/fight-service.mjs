@@ -294,6 +294,23 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         opposition: { ...doc.opposition, [room]: Math.max(doc.opposition?.[room] ?? 1, rules.encounterOpposition(monsters)) },
         cleared: { ...doc.cleared, [room]: cleared }, numbers: { ...doc.numbers, [room]: left }, updatedAt: now() }));
     }
+    // Wounded wandering bands can be met again at the encounter square.
+    if(lid && !room && header.delve.origin && (header.delve.returning || party.some(f=>f.escapeAt))){
+      const path=`oddCampaigns/${cid}/delves/${lid}`, doc=await tx.get(path);
+      if(doc){
+        const roam={...doc.roam}, h=header.delve;
+        const enemies=state.figures.filter(f=>(f.origSide??f.side)==="B");
+        const old=roam[h.returning];
+        const removed=f=>down(f)||f.bound;
+        const number=Math.max(enemies.length,h.number??0)-enemies.filter(removed).length;
+        if(h.returning) delete roam[h.returning];
+        if(number && (h.returning || party.some(f=>f.escapeAt))){
+          const wounds=defendRoom({wounds:{band:old?.wounds??[]}},"band",enemies,removed);
+          roam[h.origin]={fid,number,wounds,kind:h.kind,monsterKey:h.monsterKey};
+        }
+        tx.set(path,clean({...doc,roam,updatedAt:now()}));
+      }
+    }
     const gpOf = (coins) => rules.coinsToGp(coins ?? {});
     const treasureValue = Math.max(0, chars.reduce((s, { f, ch }) => s + gpOf(f.remains?.coins ?? f.inv?.coins ?? ch.coins) - gpOf(ch.coins), 0));
     const survivors = chars.filter(({f})=>!down(f));
@@ -302,7 +319,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const result = !survivors.length && chars.length ? "Party lost" : escaped ? "Retreat" :
       surrendered ? "Surrender" : state.phase !== "over" ? "Withdrawn" :
       state.disposition==="leave" ? "Left defenders in place" : state.disposition==="bind" ? "Prisoners bound" : state.winner === "A" ? "Victory" : state.winner === "B" ? "Defeat" : "Draw";
-    const settled = rules.settleEncounter({ monsters, treasureValue, members: survivors.map(({ f, ch }) => ({ id: f.charId, level: drainedRecord(rules,ch,f).level ?? 1, fought: true, lootCut: 1, hireling: !!ch.retainer })), mode: "individual" });
+    const settled = rules.settleEncounter({ monsters, treasureValue, members: survivors.filter(({f})=>!f.escapeAt).map(({ f, ch }) => ({ id: f.charId, level: drainedRecord(rules,ch,f).level ?? 1, fought: true, lootCut: 1, hireling: !!ch.retainer })), mode: "individual" });
     const title = header.title || "the fight", out = [], lines = [];
     // hired men who stood in the fight (v1.575.00): the dead come off their master's roll; if he fell, the rest leave his service
     const M = rules.menAtArms ?? null, stood = {};
@@ -328,11 +345,20 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       const dead = hp <= 0;
       const mine = M && ch.troops ? stood[f.charId] ?? null : null, fell = mine ? Object.values(mine).reduce((s, t) => s + t.fell, 0) : 0;
       const troops = !M || !ch.troops ? ch.troops ?? null : dead ? null : mine ? M.afterFight(ch.troops, Object.fromEntries(Object.entries(mine).map(([k, t]) => [k, t.alive]))) : ch.troops;
-      const lastBattle = {fid,title,result,status:f.status ?? null,day:ch.day ?? camp.day ?? 1,hp,maxHp,level,lost,xp:gained,dead,remaining,
+      const lastBattle = {fid,title,result:f.escapeAt?"Retreat":result,status:f.status ?? null,day:ch.day ?? camp.day ?? 1,hp,maxHp,level,lost,xp:gained,dead,remaining,
         broken:!!f.weaponBroken,spent:Math.max(0,(ch.remembered?.length ?? 0)-(f.remembered?.length ?? 0)),
         casualties:party.filter(down).length,companions:party.map(x=>x.charId)};
       const next = { ...base, troops, ...award.fields, ...spells, ...pack, lastBattle, bodyRevision:(ch.bodyRevision ?? 0)+1, restDays: 0,
         encounter: null, ...(cleared && ch.encounter?.underground && ch.encounter.room ? { roomSettled: { lid: ch.encounter.lid, room: ch.encounter.room } } : {}), doing: dead ? "dead" : ch.doing === "encounter" ? "road" : ch.doing ?? "road", ...(dead ? { diedIn: title } : {}), updatedAt: now() };
+      if(!dead && f.escapeAt && lid && ch.under?.lid===lid){
+        const {x,y}=f.escapeAt, u=ch.under, trail=u.trail??[];
+        const i=trail.findLastIndex(([a,b])=>a===x&&b===y);
+        // Never invent a connection across rock when a tactical route left the old trail.
+        next.under={...u,x,y,trail:i<0?[[x,y]]:trail.slice(0,i+1),spent:0,
+          turn:(u.turn??1)+1,sinceRest:(u.sinceRest??0)+1,fled:true,rested:0,viaDoor:false,
+          forced:null,forcers:[],listened:[]};
+        lastBattle.escapeAt={x,y};
+      }
       tx.set(`oddCampaigns/${cid}/characters/${f.charId}`, clean(next));
       out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, lost, ...(advance || lost ? { level } : {}) });
       lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${maxHp}`}${!dead && ["fled","withdrew","surrendered"].includes(f.status) ? ", "+f.status : ""}${advance ? `, advanced to level ${level}` : ""}${lost ? `, lost ${lost} level(s)` : ""}${f.weaponBroken ? ", weapon broken" : ""}${lastBattle.spent ? `, ${lastBattle.spent} spell(s) spent` : ""}${gained ? `, +${gained} xp` : ""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);

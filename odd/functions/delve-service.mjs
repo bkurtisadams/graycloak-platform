@@ -224,7 +224,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     const meet = (state, monster, source, room = null) => {
       const m = monsterOf(monster), key = room ? room.id : null;
       const man = npcOf(monster);
-      const number = key && doc.numbers[key] != null ? doc.numbers[key] : man ? 1 : D.wanderingNumber({ hd: m?.hd?.count ?? 1, partySize: pt.members.length }, rollDie);
+      const number = source==="returning" ? monster.number : key && doc.numbers[key] != null ? doc.numbers[key] : man ? 1 : D.wanderingNumber({ hd: m?.hd?.count ?? 1, partySize: pt.members.length }, rollDie);
       if (key) doc.numbers[key] = number;
       // Kurt (25 Nov 2026), Book III's "this will disallow them rapid reaction": those who forced the door get nothing from
       // surprise. What is behind it can still be surprised (coming through a door), and the rest of the party gains by it;
@@ -261,6 +261,11 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       else lay.monsters.forEach((at, i) => { if (at) figures.push({ id: id++, side: "B", kind: "monster", monsterKey: m.key, name: `${m.name} ${i + 1}`, ac: m.ac, size: m.size ?? 1, stance: "attack", target: null, action: "melee", x: at.x, y: at.y, facing: at.facing, placed: true }); });
       if (!figures.some((f) => f.side === "B") || !figures.some((f) => f.side === "A" && f.placed)) { why = "there is no room to stand them on the map here"; return null; }
       restoreDefenders(doc,e.room,figures);
+      if(e.returning){
+        const old=doc.roam?.[e.returning];
+        if(!old || old.fid!==e.bandId){why="the band has moved on";return null;}
+        restoreDefenders({wounds:{band:old.wounds}},"band",figures);
+      }
       const stood = figures.filter((f) => f.side === "B").length, left = fighters.filter((_, i) => !lay.party[i]).map((c) => c.name), back = men.filter((_, i) => !lay.party[fighters.length + i]).length;
       crowd = `${stood < n ? ` Only ${stood} of the ${n} ${e.kind} have room to come at the party; the other ${n - stood} hang back, and the referee may bring them on.` : ""}${left.length ? ` ${left.join(", ")} had no room to stand and must be placed.` : ""}${back ? ` ${back} of the ${men.length} men-at-arms had no room to stand and wait to be placed.` : ""}`;
       const ownerByCharacter = new Map(fighters.map((c) => [c.id, c.owner]));
@@ -270,7 +275,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
         return [f.id, owner && !isReferee(camp, owner) ? owner : "referee"];
       }));
       const fid = `delve-${now().toString(36)}-${rollDie(1000000).toString(36)}`;
-      const r = openFightIn(tx, { cid, fid, title: `${e.kind} \u00b7 ${L.name} \u00b7 turn ${state.turn}`, uid, camp, control, extra: { delve: { lid, room: e.room ?? null } },
+      const r = openFightIn(tx, { cid, fid, title: `${e.kind} \u00b7 ${L.name} \u00b7 turn ${state.turn}`, uid, camp, control, extra: { delve: { lid, room: e.room ?? null, ...(e.room?{}:{origin:D.key(state.x,state.y),
+          returning:e.returning??null, kind:e.kind, monsterKey:e.monsterKey??null, number:n }) } },
         state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, terrain: lay.terrain, chests: [] } });
       if (!r.ok) { why = r.error ?? "the fight couldn't be opened"; return null; }
       tx.set(`oddCampaigns/${cid}`, clean({ ...camp, live: { fid, at: now() } }));
@@ -299,6 +305,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       }
       if (op === "delveResolve") {
         if (!ref) return refuse("forbidden", "only the referee settles a meeting");
+        if (enc.returning && data.cleared && doc.roam?.[enc.returning]?.fid===enc.bandId) delete doc.roam[enc.returning];
         if (enc.room && data.cleared) doc.cleared[enc.room] = true;
         every(() => ({ encounter: null, lastEncounter: { ...enc, outcome: enc.outcome ?? "passed" } })); save();
         say(data.cleared ? `The ${enc.kind} are dealt with.` : `The referee let ${who} go on.`, [], "ruling");
@@ -448,6 +455,12 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
         if (t && !doc.sprung.some((s) => s.x === t.x && s.y === t.y) && U.trapSprings(d6())) { doc.sprung.push({ x: t.x, y: t.y, text: t.text, turn: next.turn }); events.push(`A trap springs: ${t.text}.`); stop = true; }
         const room = D.cellAt(L, c.x, c.y) === "r" ? D.roomAt(L, c.x, c.y) : null, mon = room ? L.stock?.[room.id]?.monster : null;
         if (mon && !doc.cleared[room.id] && !doc.peace?.[room.id]) { met = meet(next, mon, "room", room); stop = true; }
+        const location=D.key(c.x,c.y), band=doc.roam?.[location];
+        if(!met && band?.number>0) {
+          met={...meet(next,{name:band.kind,key:band.monsterKey,number:band.number},"returning"),
+            returning:location,bandId:band.fid};
+          stop=true;
+        }
         if (stop) break;
       }
       setParty(pt, next, () => (met ? { encounter: met } : {})); save();

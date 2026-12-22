@@ -248,9 +248,10 @@ export function combatFloor(terrain,px) {
 export function combatDoors(terrain,px) {
   return terrain.doors.map(d=>{
     const x=d.x/3,y=d.y/3;
-    const hit=d.open?"none":"all";
+    const hit="all";
     return `<g data-combat-door="${d.x},${d.y}" transform="scale(${3*px/CELL})" pointer-events="${hit}">
       ${d.open?"":`<rect x="${x*CELL}" y="${y*CELL}" width="11" height="11" fill="#6b4425" opacity=".16"/>`}
-      ${gate(terrain.rows,x,y,DOOR[d.kind],d.open)}</g>`;
+      ${gate(terrain.rows,x,y,DOOR[d.kind],d.open)}
+      ${d.spiked?`<path d="M${x*CELL+4} ${y*CELL+4}l3 3m-3 0l3 -3" stroke="#97301e" stroke-width=".65"/>`:""}</g>`;
   }).join("");
 }

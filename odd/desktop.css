@@ -199,3 +199,17 @@
  body.od-battle #actionbar.docked .ab-who>* {min-width:0}
  body.od-battle #battleResult {overflow-wrap:anywhere}
 }
+#flightPanel {box-sizing:border-box;width:min(460px,94vw);max-height:90dvh;overflow:auto;border:1px solid #31465a;padding:18px;background:#fcfaf3;color:#192e40;border-radius:9px;font:15px/1.4 system-ui;box-shadow:0 12px 60px #0005}
+#flightPanel::backdrop {background:#14223380}
+#flightPanel h2 {margin:0 0 10px;font:700 24px Georgia,serif}
+#flightPanel fieldset {border:1px solid #cecabc;display:flex;flex-wrap:wrap;gap:8px 16px}
+#flightPanel label {display:block}
+#flightPanel button,#flightPanel select {min-height:42px;margin:3px 0;font:600 14px system-ui}
+#flightPanel select {width:100%}
+#flightPanel p {margin:9px 0}
+#flightPanel .primary {background:#1a574c;color:white;width:100%}
+#routePreview {margin:12px 0;background:#ede8d9;padding:10px;font-weight:600}
+body.od-escaped #strip {background:#e4f4ea;color:#125440}
+body.od-escaped :is(#pills,#roundNote,#chips,.round,#actionbar,#stripNote) {display:none!important}
+body.od-escaped #battleResult {display:block;overflow-wrap:anywhere}
+body.table.online-fight #actionbar button[data-retreat] {display:inline-block;color:#843514;border:1px solid #a06645;background:#fff7e5}

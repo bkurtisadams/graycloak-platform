@@ -180,7 +180,17 @@ export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = 
   const fit = (a, b, size) => Math.min(Math.max(Math.floor((a + b) / 2) - Math.floor(size / 2) + 1, Math.max(a, b) - size + 1), Math.min(a, b));
   const ox = fit(at.x, from.x, W), oy = fit(at.y, from.y, H);
   // Keep a masked, square-scale terrain layer. Never ship the referee map.
-  const terrain = { rows: [], doors: [], stairs: [] };
+  const terrain = { rows: [], doors: [], stairs: [],ox,oy,route:[] };
+  // Never accept a client path or expose the map outside the walked trail.
+  let last=at;
+  for(const p of [at,...[...trail].reverse()]){
+    const n=Math.abs(last.x-p.x)+Math.abs(last.y-p.y);
+    if(!n && terrain.route.length)continue;
+    const kind=cellAt(L,p.x,p.y);
+    if(n>1 || kind==="#" || seen && !isSeen(seen,p.x,p.y) || kind===SECRET && !found.has(key(p.x,p.y)))break;
+    terrain.route.push({x:p.x-ox,y:p.y-oy,kind,stairs:!!stairsAt(L,p.x,p.y)});
+    last=p;
+  }
   for (let j=0;j<H;j++) {
     let row="";
     for (let i=0;i<W;i++) {

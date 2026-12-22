@@ -48,7 +48,7 @@ export const allowanceOf = (f) => (f.charging ? chargeInches(f) : moveInches(f))
 
 /** In setup anything may be placed; in the fight only the moving side's active figures move. */
 export function canMoveNow(state, f) {
-  return state.phase === "setup" || (state.phase === "fight" && state.step === `move-${f.side}` && active(f));
+  return state.phase === "setup" || (state.phase === "fight" && state.step === `move-${f.side}` && (f.flightRound==null || f.flightRound!==state.round) && active(f));
 }
 /** May this figure charge now? Not two turns running, and only if the charge adds distance. */
 export function mayCharge(state, f) {
@@ -78,6 +78,12 @@ export const inchesLeft = (f) => halfCellsToInches(Math.max(0, moveBudget(allowa
  * the figure's move step and a reachable cell. If it is charging, the move
  * must end in contact, which records the charge.
  */
+function flightPath(f,reach,node) {
+  if(!f.withdrawing) return {};
+  const path=[];
+  while(node && node.cost>0){path.push({x:node.x,y:node.y});node=reach.get(node.prev);}
+  return {path:path.reverse()};
+}
 export function moveFigure(state, f, x, y) {
   const events = [];
   if (!f) return { ok: false, events, error: "no such figure" };
@@ -102,7 +108,7 @@ export function moveFigure(state, f, x, y) {
   let halfway = { x, y }, walk = node;
   while (walk && walk.cost > node.cost / 2) { halfway = { x: walk.x, y: walk.y }; walk = r.get(walk.prev); }
   if (walk) halfway = { x: walk.x, y: walk.y };
-  events.push({ type: "moved", id: f.id, from: { x: f.x, y: f.y }, to: { x, y }, halfway });
+  events.push({ type: "moved", id: f.id, from: { x: f.x, y: f.y }, to: { x, y }, ...flightPath(f,r,node), halfway });
   f.facing = dir8(x - stepNode.x, y - stepNode.y) ?? f.facing;
   f.moved = (f.moved ?? 0) + node.cost; state.moveSeq = (state.moveSeq ?? 0) + 1; f.moveSeq = state.moveSeq;
   f.x = x; f.y = y;
@@ -144,11 +150,12 @@ export function planGroupMove(state, members, lead, cx, cy) {
     const blockedDest = wallDest || footCells(tx, ty, sz(m)).some(([x, y]) => otherAt(x, y));
     if (state.phase === "setup") return { id: m.id, tx, ty, ok: !blockedDest, why: wallDest ? "wall" : blockedDest ? "occupied" : "" };
     if (!canMoveNow(state, m)) return { id: m.id, tx, ty, ok: false, why: "can't move now" };
-    const node = (dx === 0 && dy === 0) ? { cost: 0 } : reachFor(state, m).get(`${tx},${ty}`);
+    const reach=reachFor(state,m);
+    const node = (dx === 0 && dy === 0) ? { cost: 0 } : reach.get(`${tx},${ty}`);
     if (blockedDest) return { id: m.id, tx, ty, ok: false, why: wallDest ? "wall" : "occupied" };
     if (!node) return { id: m.id, tx, ty, ok: false, why: `too far (${inchesLeft(m)}\u2033 left)` };
     if (m.charging && (m.moved ?? 0) + node.cost > moveBudget(moveInches(m)) && !enemyAdjacentAt(state, m, tx, ty)) return { id: m.id, tx, ty, ok: false, why: "a charge must end in contact" };
-    return { id: m.id, tx, ty, ok: true, cost: node.cost, left: moveBudget(allowanceOf(m)) - (m.moved ?? 0) - node.cost };
+    return { id: m.id, tx, ty, ok: true, ...flightPath(m,reach,node), cost: node.cost, left: moveBudget(allowanceOf(m)) - (m.moved ?? 0) - node.cost };
   });
   return { rows, ok: rows.every((r) => r.ok), bad: rows.filter((r) => !r.ok) };
 }
@@ -157,7 +164,7 @@ export function commitGroupMove(state, plan) {
   const events = [];
   for (const r of plan.rows) {
     const m = state.figures.find((e) => e.id === r.id);
-    if (state.phase === "fight" && r.cost) events.push({ type: "moved", id: m.id, from: { x: m.x, y: m.y }, to: { x: r.tx, y: r.ty }, halfway: { x: Math.round((m.x + r.tx) / 2), y: Math.round((m.y + r.ty) / 2) } });
+    if (state.phase === "fight" && r.cost) events.push({ type: "moved", id: m.id, from: { x: m.x, y: m.y }, to: { x: r.tx, y: r.ty }, ...(r.path?{path:r.path}:{}), halfway: { x: Math.round((m.x + r.tx) / 2), y: Math.round((m.y + r.ty) / 2) } });
     if (state.phase === "fight" && r.cost) { m.moved = (m.moved ?? 0) + r.cost; state.moveSeq = (state.moveSeq ?? 0) + 1; m.moveSeq = state.moveSeq; }
     const d = dir8(r.tx - m.x, r.ty - m.y); if (d != null && state.phase === "fight") m.facing = d;
     m.x = r.tx; m.y = r.ty;
