@@ -1,15 +1,15 @@
-// gcc-voyage-finance.js v0.2.3 — Local voyage settlement and finance bridge
+// gcc-voyage-finance.js v0.3.0 — Campaign voyage settlement and finance bridge
 // v0.2.3: Keep the selected ship fixed during a voyage. Ledger entries never move ships.
 // v0.2.2: fix Greyhawk month table (missing Growfest shifted all dates from
 //   month index 4 onward; Ready'reat was misspelled). Now prefers
 //   GCCWeather.MONTHS.
 // Adds explicit voyage ledger posting controls to the GCC Voyage Simulator.
-// LocalStorage-only. No Firestore sync or schema writes.
+// Only UI preferences remain browser-local for campaign ships.
 
 (function(){
   if (typeof window === 'undefined') return;
 
-  const VERSION = '0.2.3';
+  const VERSION = '0.3.0';
   let STORAGE_KEY = 'gcc.voyage.finance.v1';
   // Prefer the canonical 16-month table from gcc-weather.js. The old local
   // array was missing Growfest (shifting every date from month index 4 on)
@@ -35,6 +35,8 @@
   };
 
   const CATEGORY_PRESETS = {
+    capital:         { direction:'income', label:'Capital contribution', memo:'Capital contributed to ship treasury.' },
+    distribution:    { direction:'expense', label:'Owner distribution', memo:'Distribution from ship treasury.' },
     repair:          { direction:'expense', label:'Repair Expense', memo:'Ship repairs.' },
     port_fee:        { direction:'expense', label:'Port / Harbor Fee', memo:'Port fees and harbor charges.' },
     resupply:        { direction:'expense', label:'Resupply Expense', memo:'Voyage resupply.' },
@@ -61,7 +63,7 @@
   }
 
   function saveLink(){
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(link));
+    if(!window.GCCFleet?.active)localStorage.setItem(STORAGE_KEY, JSON.stringify(link));
   }
 
   function financeApi(){ return window.GCCFinance || null; }
@@ -91,6 +93,13 @@
   }
 
   function normalizeLink(){
+    const ship=window.GCCFleet?.active;
+    if(ship){
+      link.assetId=ship.asset.id;
+      link.ventureId=ship.asset.linkedVentureId;
+      link.account='venture:'+link.ventureId;
+      return link;
+    }
     const fs = financeState();
     if (!fs) return link;
     const v = activeVoyage();
@@ -184,7 +193,8 @@
   }
 
   function categoryOptions(selected=link.lastCategory){
-    return Object.entries(CATEGORY_PRESETS).map(([value,p]) =>
+    const automatic=['cargo_purchase','cargo_sale','voyage_profit','trade_profit'];
+    return Object.entries(CATEGORY_PRESETS).filter(([k])=>!window.GCCFleet?.active||!automatic.includes(k)).map(([value,p]) =>
       `<option value="${esc(value)}"${value===selected?' selected':''}>${esc(p.label)}</option>`
     ).join('');
   }
@@ -226,11 +236,12 @@
     const venture = selectedVenture();
     const asset = selectedAsset();
     return `
-        <div class="vf-head"><b>💰 Finance Link</b><span class="vf-pill">localStorage only</span></div>
+        ${window.GCCFleet?.active?'':'<button class="ve-btn" data-vf-legacy>Open old local Trade records</button>'}
+        <div class="vf-head"><b>💰 Finance Link</b><span class="vf-pill">${window.GCCFleet?.active?'Campaign':'Local'}</span></div>
         <div class="vf-grid">
           <label class="ve-lbl">Venture<select class="ve-select" data-vf-field="ventureId" ${(window.GCCFleet?.active || activeVoyage()?.assetId) ? 'disabled title="End this voyage to change ships"' : ''}>${ventureOptions(fs)}</select></label>
           <label class="ve-lbl">Ship / Asset<select class="ve-select" data-vf-field="assetId" ${(window.GCCFleet?.active || activeVoyage()?.assetId) ? 'disabled title="End this voyage to change ships"' : ''}>${assetOptions(fs)}</select></label>
-          <label class="ve-lbl">Ledger Account<select class="ve-select" data-vf-field="account">${accountOptions(fs)}</select></label>
+          <label class="ve-lbl">Ledger Account<select class="ve-select" data-vf-field="account" ${window.GCCFleet?.active?"disabled":""}>${accountOptions(fs)}</select></label>
         </div>
         <div class="vf-muted">Selected: ${esc(venture?.name || '—')} · ${esc(asset?.name || '—')} · ${esc(currentPort() || 'No port')}</div>`;
   }
@@ -247,7 +258,12 @@
     const disabled = !link.account || !link.ventureId ? ' disabled' : '';
     return `
         <div class="vf-head"><b>💰 Voyage Ledger</b><span class="vf-pill">${esc(vf?.voyageId || 'no active voyage')}</span></div>
+        <div role="status" class="vf-muted"></div>
         <div class="vf-muted">Account balance: <b>${gp(balance)}</b> · Port: <b>${esc(currentPort() || '—')}</b> · Date: ${esc(currentGameDate())}</div>
+        ${window.GCCFleet?.active?`<div class="vf-muted">Use the market for cargo. Contributions and distributions record money moved at the table. PC purses stay separate.</div>
+        <div class="vf-actions"><button class="ve-btn" data-vf-preset="capital">Add capital</button>
+        <button class="ve-btn" data-vf-preset="distribution">Distribute</button>
+        <button class="ve-btn" data-vf-books>View ledger</button></div>`:''}
         <div class="vf-grid vf-post-grid" data-vf-form="post">
           <label class="ve-lbl">Category<select class="ve-select" data-vf-field="lastCategory" name="category">${categoryOptions()}</select></label>
           <label class="ve-lbl">Type<select class="ve-select" data-vf-field="lastDirection" name="direction">${directionOptions(link.lastDirection || preset.direction)}</select></label>
@@ -259,9 +275,7 @@
           <button class="ve-btn" data-vf-preset="repair">Repair</button>
           <button class="ve-btn" data-vf-preset="port_fee">Port Fee</button>
           <button class="ve-btn" data-vf-preset="resupply">Resupply</button>
-          <button class="ve-btn" data-vf-preset="cargo_purchase">Buy Cargo</button>
-          <button class="ve-btn" data-vf-preset="cargo_sale">Sell Cargo</button>
-          <button class="ve-btn" data-vf-preset="voyage_profit">Profit</button>
+          <button class="ve-btn" data-vf-market>Market &amp; hold</button>
           <button class="ve-btn primary" data-vf-post${disabled}>Post to Finance</button>
         </div>`;
   }
@@ -315,12 +329,12 @@
       ${summary?.stormDays ? `<div class="vf-muted">Storm/gale days logged: <b>${summary.stormDays}</b>${summary.weatherDelayDays ? ` · Delay days: <b>${summary.weatherDelayDays}</b>` : ''}</div>` : ''}
       ${activePending.length ? `<div class="vf-pending-list">${activePending.map(pendingActionHtml).join('')}</div>` : `<div class="vf-muted">No pending repair or settlement items. Use the quick settlement buttons below for port fees, wages, resupply, cargo, or profit.</div>`}
       <div class="vf-actions vf-quick">
-        ${repairEstimate ? `<button class="ve-btn" data-vf-quick="repair" data-vf-amount="${esc(repairEstimate)}" data-vf-memo="Repair ${esc(summary.currentHullLoss)} hull HP at ${esc(summary.currentPort || currentPort() || 'port')}.">Load Repair Estimate (${gp(repairEstimate)})</button>` : ''}
+        ${repairEstimate&&!window.GCCFleet?.active ? `<button class="ve-btn" data-vf-quick="repair" data-vf-amount="${esc(repairEstimate)}" data-vf-memo="Repair ${esc(summary.currentHullLoss)} hull HP at ${esc(summary.currentPort || currentPort() || 'port')}.">Load Repair Estimate (${gp(repairEstimate)})</button>` : ''}
         <button class="ve-btn" data-vf-quick="port_fee">Port Fee</button>
         ${v.stores?'':'<button class="ve-btn" data-vf-quick="wages">Crew Wages</button>'}
         <button class="ve-btn" data-vf-quick="resupply">Resupply</button>
         <button class="ve-btn" data-vf-quick="cargo_loss">Cargo Loss</button>
-        <button class="ve-btn" data-vf-quick="voyage_profit">Profit</button>
+        ${window.GCCFleet?.active?'':'<button class="ve-btn" data-vf-quick="voyage_profit">Profit</button>'}
       </div>
       <div class="vf-muted">Posted items stay in the Finance ledger. Pending items are suggestions only until you press Post.</div>`;
   }
@@ -446,6 +460,13 @@
   }
 
   function handleClick(ev){
+    if(ev.target.closest?.('[data-vf-books]'))return financeApi().openPanel();
+    if(ev.target.closest?.('[data-vf-treasury]')){
+      document.getElementById('gcc-voyage-finance-voyage')?.scrollIntoView({block:'start'});
+      return;
+    }
+    if(ev.target.closest?.('[data-vf-legacy]')&&!window.GCCFleet?.active)return window.GCCVoyageTrade?.open();
+    if(ev.target.closest?.('[data-vf-market]'))return voyageApi().openTrade();
     const pendingPost = ev.target.closest?.('[data-vf-pending-post]');
     if (pendingPost){
       ev.preventDefault();
@@ -485,7 +506,7 @@
     const postBtn = ev.target.closest?.('[data-vf-post]');
     if (postBtn){
       ev.preventDefault();
-      postVoyageTransaction();
+      try{postVoyageTransaction();}catch(err){toast(err.message);}
       return;
     }
 
@@ -512,10 +533,14 @@
 
     const data = Object.assign({}, formData(), overrides || {});
     const category = data.category || link.lastCategory || 'repair';
+    if(window.GCCFleet?.active && ['cargo_purchase','cargo_sale'].includes(category) && data.settlementType!=='cargo_manifest')
+      throw Error('Buy and sell through Market & hold.');
     const preset = CATEGORY_PRESETS[category] || CATEGORY_PRESETS.repair;
     const direction = data.direction || link.lastDirection || preset.direction;
     const rawAmount = Math.abs(Number(data.amountGp || 0));
     if (!rawAmount) throw new Error('Enter an amount greater than zero.');
+    if(window.GCCFleet?.active && ['capital','distribution'].includes(category) && direction!==preset.direction)
+      throw Error('Check the direction of this transfer.');
     const amountGp = direction === 'expense' ? -rawAmount : rawAmount;
     const v = activeVoyage();
     const vf = ensureVoyageFinance(v) || { voyageId: uid('voyage') };
@@ -623,7 +648,11 @@
 
   function toast(msg){
     if (typeof window.showToast === 'function') window.showToast(msg);
-    else console.log('[voyage-finance]', msg);
+    else {
+      const node=document.querySelector('#gcc-voyage-finance-voyage [role=status]');
+      if(node)node.textContent=msg;
+      else console.log('[voyage-finance]',msg);
+    }
   }
 
   function init(){
@@ -635,12 +664,12 @@
     observer = new MutationObserver(queueRender);
     observer.observe(document.body, { childList:true, subtree:true });
     queueRender();
-    console.log(`[voyage-finance] gcc-voyage-finance.js v${VERSION} loaded (localStorage only)`);
+    console.log(`[voyage-finance] gcc-voyage-finance.js v${VERSION} loaded`);
   }
 
   function shipScope(scope,asset){
     STORAGE_KEY = 'gcc.voyage.finance.v1' + scope;
-    link=loadLink();
+    link=scope?{...DEFAULT_LINK,lastCategory:"capital",lastDirection:"income"}:loadLink();
     if (asset){
       link.assetId=asset.id;
       link.ventureId=asset.linkedVentureId || link.ventureId;

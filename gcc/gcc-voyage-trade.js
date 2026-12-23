@@ -379,7 +379,11 @@
     btn.dataset.label = 'Merchant Trade';
     btn.textContent = '📦 Trade';
     btn.title = 'Open Merchant Trade (ship ventures, cargo, port markets)';
-    btn.onclick = openPanel;
+    // Keep the old prototype accessible only from local setup.
+    btn.onclick = () => window.GCCVoyage.openTrade();
+    document.addEventListener('gcc:voyage:changed',()=>{
+      if(window.GCCFleet?.active)closePanel();
+    });
   }
 
   async function init(){

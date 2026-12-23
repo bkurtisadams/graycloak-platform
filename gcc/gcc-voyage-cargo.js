@@ -1,4 +1,4 @@
-// gcc-voyage-cargo.js v0.2.3 - Port Markets + Cargo Manifest for GCC Voyage
+// gcc-voyage-cargo.js v0.3.0 - Port Markets + Cargo Manifest for GCC Voyage
 // v0.2.2: per-sale customs uses the port call's rolled 2d10% rate
 //   (GCCVoyage.customsRatePct) when one is active at this port; the
 //   per-port customsPct is the fallback outside a voyage port call.
@@ -9,7 +9,7 @@
 //   default width without horizontal scrolling. Summary tiles and the hold
 //   row respond to panel width via container queries (2x2 tiles narrow,
 //   4-across when the panel is resized wider).
-// LocalStorage-only. Do not convert to Firestore until the Finance model is final.
+// Campaign stock is checked in the ship transaction.
 //
 // Rules model notes from Oops, I'm at Sea / 1e AD&D seafaring trade:
 // - One cargo load is 10,000 cn.
@@ -20,12 +20,12 @@
 //
 // This slice keeps the bookkeeping practical: buy and sell are explicit
 // actions, each posts to Finance, and the manifest is keyed to the selected
-// Finance ship/asset in localStorage.
+// Finance ship/asset.
 
 (function(){
   if (typeof window === 'undefined') return;
 
-  const VERSION = '0.2.3';
+  const VERSION = '0.3.0';
   let STORAGE_KEY = 'gcc.voyage.cargo.v1';
   const LOAD_CN = 10000;
   const $ = (sel, root=document) => root.querySelector(sel);
@@ -82,7 +82,7 @@
   }
 
   function saveStore(){
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); }
+    try { if(!window.GCCFleet?.active)localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); }
     catch (err){ console.warn('[voyage-cargo] failed to save cargo store', err); }
     try { document.dispatchEvent(new CustomEvent('gcc:voyage-cargo:changed', { detail:{ state:clone(store) } })); }
     catch (err){ /* ignore */ }
@@ -90,7 +90,7 @@
 
   function migrateManifest(m){
     if (!m) return m;
-    m.holdCapacityLoads = Math.max(0, Math.round(Number(m.holdCapacityLoads || DEFAULT_HOLD_LOADS)));
+    m.holdCapacityLoads = Math.max(0, Math.round(Number(m.holdCapacityLoads ?? DEFAULT_HOLD_LOADS)));
     m.cargo = Array.isArray(m.cargo) ? m.cargo : [];
     m.cargo.forEach(lot => {
       lot.id = lot.id || uid('cargo');
@@ -153,7 +153,7 @@
   function defaultHoldLoads(){
     const v = activeVoyage();
     const asset = selectedAsset();
-    const shipId = v?.shipId || '';
+    const shipId = v?.shipId || window.GCCFleet?.active?.setup.ship || '';
     if (SHIP_HOLD_LOADS[shipId] != null) return SHIP_HOLD_LOADS[shipId];
     const name = `${asset?.name || ''} ${asset?.type || ''} ${asset?.notes || ''}`.toLowerCase();
     if (name.includes('old pirate')) return SHIP_HOLD_LOADS.old_pirate_ship;
@@ -236,13 +236,18 @@
     return JSON.stringify([currentGameDate(), port, cargoId]);
   }
 
-  function availableLoads(port, cargoId){
+  function supply(port,cargoId){
+    if(!knownPort(port)||!Object.hasOwn(CARGO_TYPES,cargoId))return 0;
     const market = marketFor(port);
     const size = Number(market.sizeMod || 0);
     const typeIndex = Object.keys(CARGO_TYPES).indexOf(cargoId) + 1;
     const seed = stableHash(`${port}:${cargoId}`);
     const supply = Math.max(1, ((seed % 12) + 4 + (size * 2)) - Math.max(0, typeIndex - 2));
-    return Math.max(0, supply - (store.purchases?.[stockKey(port, cargoId)] || 0));
+    return supply;
+  }
+  function availableLoads(port,cargoId){
+    const key=stockKey(port,cargoId);
+    return Math.max(0,supply(port,cargoId)-(store.purchases?.[key]||0)-(window.GCCFleet?.otherPurchases?.(key)||0));
   }
 
   function stableHash(text){
@@ -325,9 +330,10 @@
     const info = tradePortInfo();
     if (info.underway || !info.port) throw new Error('Cargo can only be bought in port.');
     if (!knownPort(info.port)) throw new Error(`No market data for ${info.port}.`);
-    const type = CARGO_TYPES[cargoId];
+    const type = Object.hasOwn(CARGO_TYPES,cargoId)&&CARGO_TYPES[cargoId];
     if (!type) throw new Error('Unknown cargo type.');
-    const loads = Math.max(0, Math.floor(Number(qty || 0)));
+    const loads=Number(qty);
+    if(!Number.isSafeInteger(loads)||loads<1)throw Error('Buy whole loads.');
     if (!loads) throw new Error('Enter cargo loads to buy.');
     const manifest = currentManifest();
     if (loads > freeLoads(manifest)) throw new Error(`Not enough hold space. Free space: ${freeLoads(manifest)} load(s).`);
@@ -352,7 +358,7 @@
     store.purchases ||= {};
     store.purchases[key] = (store.purchases[key] || 0) + loads;
     manifest.cargo.unshift({
-      id:uid('cargo'),
+      id:window.crypto?.randomUUID?.()??uid('cargo'),
       cargoId,
       loads,
       purchasePort:info.port,
@@ -367,6 +373,7 @@
     });
     manifest.updatedAt = new Date().toISOString();
     saveStore();
+    if(window.GCCFleet?.active) GCCFleet.economyChanged();
     toast(`Bought ${loads} load(s) ${type.name} and posted ${gp(total)} to Finance.`);
     queueRender();
   }
@@ -379,7 +386,8 @@
     const lot = (manifest.cargo || []).find(c => c.id === lotId);
     if (!lot) throw new Error('Cargo lot not found.');
     const type = CARGO_TYPES[lot.cargoId] || CARGO_TYPES.consumer;
-    const loads = Math.max(0, Math.min(Math.floor(Number(qty || lot.loads)), Number(lot.loads || 0)));
+    const loads=Number(qty??lot.loads);
+    if(!Number.isSafeInteger(loads)||loads<1||loads>lot.loads)throw Error('Choose whole loads within the remaining lot.');
     if (!loads) throw new Error('Enter cargo loads to sell.');
     const unit = price(info.port, lot.cargoId, 'sell');
     const gross = unit * loads;
@@ -412,6 +420,7 @@
     });
 
     lot.loads -= loads;
+    lot.purchaseTotalGp=lot.purchaseUnitGp*lot.loads;
     lot.lastSaleTxnId = entry?.id || lot.lastSaleTxnId || '';
     lot.lastSalePort = info.port;
     lot.lastSaleDate = new Date().toISOString();
@@ -420,17 +429,21 @@
     }
     manifest.updatedAt = new Date().toISOString();
     saveStore();
+    if(window.GCCFleet?.active) GCCFleet.economyChanged();
     toast(`Sold ${loads} load(s) ${type.name} and posted ${gp(net)} to Finance.`);
     queueRender();
   }
 
   function setHoldCapacity(loads){
     const m = currentManifest();
-    const next = Math.max(0, Math.round(Number(loads || 0)));
+    window.GCCShipEconomy?.ready();
+    const next=Number(loads);
+    if(!Number.isSafeInteger(next)||next<0||loads==='')throw Error('Use a whole number of loads.');
     if (next < usedLoads(m)) throw new Error(`Hold capacity cannot be below current cargo (${usedLoads(m)} load(s)).`);
     m.holdCapacityLoads = next;
     m.updatedAt = new Date().toISOString();
     saveStore();
+    if(window.GCCFleet?.active) GCCFleet.economyChanged();
     toast(`Cargo hold capacity saved: ${next} load(s).`);
     queueRender();
   }
@@ -501,7 +514,7 @@
     const asset = selectedAsset();
     const venture = selectedVenture();
     if (!link.ventureId || !link.assetId){
-      return `<div class="vc-head"><b>📦 Port Markets + Cargo Manifest</b><span class="vc-pill">localStorage only</span></div><p class="vc-muted">Choose a Venture and Ship / Asset in the Finance Link card before managing cargo.</p>`;
+      return `<div class="vc-head"><b>📦 Port Markets + Cargo Manifest</b><span class="vc-pill">${window.GCCFleet?.active?'Campaign':'Local'}</span></div><p class="vc-muted">Choose a Venture and Ship / Asset in the Finance Link card before managing cargo.</p>`;
     }
 
     const info = tradePortInfo();
@@ -521,7 +534,7 @@
           : '';
 
     return `
-      <div class="vc-head"><b>📦 Port Markets + Cargo Manifest</b><span class="vc-pill">localStorage only</span></div>
+      <div class="vc-head"><b>📦 Port Markets + Cargo Manifest</b><span class="vc-pill">${window.GCCFleet?.active?'Campaign':'Local'}</span></div>
       <div class="vc-muted">Rules baseline: 1 cargo load = ${LOAD_CN.toLocaleString()} cn. Purchases and sales post explicitly to Finance.</div>
       <div class="vc-summary-grid">
         <div><b>${esc(asset?.name || 'Ship')}</b><span>asset</span></div>
@@ -530,12 +543,15 @@
         <div><b>${gp(values.netValue)}</b><span>est. net cargo</span></div>
       </div>
       <div class="vc-muted">Venture: <b>${esc(venture?.name || '-')}</b> · Ledger: <b>${esc(accountLabel)}</b>${market ? ` · Customs on sale: <b>${pct(market.customsPct)}</b>` : ''}</div>
+      ${window.GCCFleet?.active?`<div class="vc-muted">Treasury · ${gp(venture.treasuryGp)} · ${esc(currentGameDate())}</div>`:''}
+      ${window.GCCFleet?.active?'<div class="ve-row"><button class="ve-btn" data-vf-treasury>Manage treasury</button><button class="ve-btn" data-vf-books>View ledger</button></div>':''}
+      <div class="vc-warning" role="status" hidden></div>
       ${blocked}
       <details class="vc-section" open>
         <summary>Cargo hold</summary>
         <div class="vc-hold-row">
           <label class="ve-lbl">Hold Capacity (loads)<input class="ve-input" id="vc-hold-capacity" type="number" min="${holdUsed}" value="${Number(manifest.holdCapacityLoads || 0)}"></label>
-          <div class="vc-muted vc-hold-note">Used ${holdUsed}, free ${holdFree}. One load is ${LOAD_CN.toLocaleString()} cn. The Surprise defaults to 20 loads until its exact ship class is set.</div>
+          <div class="vc-muted vc-hold-note">Used ${holdUsed}, free ${holdFree}. One load is ${LOAD_CN.toLocaleString()} cn. Capacity defaults to the vessel type.</div>
           <button class="ve-btn vc-inline" data-vc-save-hold>Save Hold</button>
         </div>
       </details>
@@ -663,7 +679,11 @@
 
   function toast(msg){
     if (typeof window.showToast === 'function') window.showToast(msg);
-    else console.log('[voyage-cargo]', msg);
+    else {
+      const node=document.querySelector('#gcc-voyage-cargo-card [role=status]');
+      if(node){node.hidden=false;node.textContent=msg;}
+      else console.log('[voyage-cargo]',msg);
+    }
   }
 
   function init(){
@@ -675,17 +695,17 @@
     observer = new MutationObserver(queueRender);
     observer.observe(document.body, { childList:true, subtree:true });
     queueRender();
-    console.log(`[voyage-cargo] gcc-voyage-cargo.js v${VERSION} loaded (localStorage only)`);
+    console.log(`[voyage-cargo] gcc-voyage-cargo.js v${VERSION} loaded`);
   }
 
-  function shipScope(scope,importing){
-    STORAGE_KEY = 'gcc.voyage.cargo.v1' + scope;
-    if (scope && importing && !localStorage.getItem(STORAGE_KEY)) saveStore();
-    else store=loadStore();
+  function shipScope(scope,economy){
+    STORAGE_KEY='gcc.voyage.cargo.v1';
+    store=scope?{version:1,manifests:{},purchases:clone(economy?.purchases||{})}:loadStore();
+    if(scope&&economy?.manifest)store.manifests[economy.manifest.id]=clone(economy.manifest);
     queueRender();
   }
   window.GCCVoyageCargo = {
-    shipScope,
+    shipScope,supply,availableLoads,
     VERSION,
     cargoTypes: clone(CARGO_TYPES),
     markets: clone(PORT_MARKETS),

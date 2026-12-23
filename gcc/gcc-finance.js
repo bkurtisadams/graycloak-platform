@@ -1,9 +1,9 @@
-// gcc-finance.js v0.3.1 — Campaign finance and AD&D venture ledger
+// gcc-finance.js v0.4.0 — Campaign finance and AD&D venture ledger
 // Drop-in browser module for Graycloak's Campaign Corner.
 //
 // Slice 2 goals:
 // - Provide a real Finance dashboard shell for characters, ventures, assets, and ledgers.
-// - Keep data localStorage-only until the campaign economy model is finalized.
+// - Campaign ships save their private accounts with the vessel.
 // - Track income, expenses, transfers, and running balances.
 // - Expose a small API seam for voyage/trade integration later.
 // - Slice 3: accept voyage metadata on ledger entries for the voyage-finance bridge.
@@ -11,7 +11,7 @@
 (function(){
   if (typeof window === 'undefined') return;
 
-  const VERSION = '0.3.1';
+  const VERSION = '0.4.0';
   let STORAGE_KEY = 'gcc.finance.v1';
   const SCHEMA_VERSION = 2;
   const $ = (sel, root=document) => root.querySelector(sel);
@@ -155,7 +155,7 @@
   }
 
   function saveState(){
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if(!window.GCCFleet?.active) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     document.dispatchEvent(new CustomEvent('gcc:finance:changed', { detail:{ state: clone(state) }}));
   }
 
@@ -172,6 +172,7 @@
   }
 
   function currentGameDate(sourceState=state){
+    if(window.GCCFleet?.active)return GCCShipEconomy.date(GCCFleet.active);
     const c = sourceState.campaign?.calendar;
     if (!c) return '';
     return `${c.day || 1} ${c.month || 'Needfest'} ${c.year || 576} CY`;
@@ -226,6 +227,19 @@
     const accountId = txn.accountId;
     if (!getAccount(accountType, accountId)) throw new Error('Account not found.');
 
+    const ship=window.GCCFleet?.active;
+    if(ship){
+      GCCShipEconomy.ready();
+      if(accountType!=='venture'||accountId!==ship.asset.linkedVentureId||opts.silent)
+        throw Error('Select this ship’s treasury.');
+      const total=accountBalance(accountType,accountId)+amount;
+      if(!amount||!Number.isSafeInteger(amount)||!Number.isSafeInteger(total))throw Error('Use whole gp.');
+      if(amount<0 && total<0)throw Error('Insufficient treasury funds. Record a contribution first.');
+      if(['cargo_purchase','cargo_sale','voyage_profit','trade_profit'].includes(txn.category) && txn.meta?.settlementType!=='cargo_manifest')
+        throw Error('Use the ship market. Sales already include trading proceeds.');
+      if(txn.meta?.pendingId && state.transactions.some(t=>t.meta?.pendingId===txn.meta.pendingId))
+        throw Error('Already settled.');
+    }
     const entry = {
       id: txn.id || uid('txn'),
       createdAt: txn.createdAt || nowIso(),
@@ -242,6 +256,8 @@
 
     adjustAccountBalance(entry.accountType, entry.accountId, entry.amountGp);
     state.transactions.unshift(entry);
+    // Cargo completes its lot mutation before it publishes the checkpoint.
+    if(ship && entry.meta.settlementType!=='cargo_manifest') GCCFleet.economyChanged();
     if (!opts.silent){
       saveState();
       render();
@@ -250,6 +266,7 @@
   }
 
   function transferGp({ fromType, fromId, toType, toId, amountGp, memo, category='transfer', source='manual', gameDate='', meta=null }){
+    if(window.GCCFleet?.active)throw Error('Return to local mode to manage other accounts.');
     const amount = Math.abs(Number(amountGp || 0));
     if (!amount) throw new Error('Transfer amount must be greater than zero.');
     if (!getAccount(fromType, fromId)) throw new Error('Transfer source account not found.');
@@ -278,6 +295,7 @@
   }
 
   function createCharacter(data){
+    if(window.GCCFleet?.active)throw Error('Return to local mode to manage other accounts.');
     const character = {
       id: data.id || uid('char'),
       name: data.name || 'New Character',
@@ -293,6 +311,7 @@
   }
 
   function createVenture(data){
+    if(window.GCCFleet?.active)throw Error('Return to local mode to manage other accounts.');
     const startingGp = Number(data.treasuryGp || 0);
     const venture = {
       id: data.id || uid('venture'),
@@ -322,6 +341,7 @@
   }
 
   function createAsset(data){
+    if(window.GCCFleet?.active)throw Error('Return to local mode to manage other accounts.');
     const asset = {
       id: data.id || uid('asset'),
       name: data.name || 'New Asset',
@@ -361,6 +381,7 @@
 
   // Useful bridge for gcc-voyage-trade.js / gcc-voyage.js.
   function applyVoyageResult({ ventureId, assetId, port, profitGp=0, expensesGp=0, repairsGp=0, cargoMemo='', voyageId='' }){
+    if(window.GCCFleet?.active)throw Error('Return to local mode to manage other accounts.');
     const v = findVenture(ventureId);
     if (!v) throw new Error('Venture not found.');
     const links = [{ type:'venture', id:ventureId }];
@@ -434,7 +455,7 @@
     return map;
   }
 
-  function transactionsWithRunningBalance(list){
+  function transactionsWithRunningBalance(list=state.transactions){
     const balances = currentBalancesMap();
     return sortedTransactions(list).map(t => {
       const key = accountKey(t.accountType, t.accountId);
@@ -575,8 +596,24 @@
     $$('.gcc-finance-tabs button', ui.panel).forEach(b => b.classList.toggle('active', b.dataset.financeTab === ui.activeTab));
     const body = $('[data-finance-body]', ui.panel);
     if (!body) return;
+    const ship=window.GCCFleet?.active;
+    for(const b of $$('.gcc-finance-tabs button',ui.panel))b.hidden=!!ship&&!['overview','ledger','tools'].includes(b.dataset.financeTab);
+    if(ship && ui.activeTab==='overview'){
+      const margin=state.transactions.reduce((n,t)=>n+(t.category==='cargo_sale'?Number(t.meta?.eventMeta?.profitGp||0):0),0);
+      body.innerHTML=`<div class="gcc-card"><h3>${esc(ship.asset.name)} · Ship treasury</h3>
+        <div class="gcc-big">${gp(totalVentureTreasuries())}</div>
+        <p>Realized trading profit · ${gp(margin)} after customs, before operating expenses</p>
+        <p>Campaign account · ${esc(currentGameDate())}. Record contributions in the ledger. PC purses are separate.</p>
+        <h3>Recent entries</h3>${ledgerMiniTable(transactionsWithRunningBalance().slice(0,8))}</div>`;
+      return;
+    }
     const renderers = { overview:renderOverview, characters:renderCharacters, ventures:renderVentures, assets:renderAssets, ledger:renderLedger, tools:renderTools };
     body.innerHTML = (renderers[ui.activeTab] || renderOverview)();
+    if(ship){
+      body.querySelector('[data-form="transfer"]')?.closest('.gcc-card')?.remove();
+      body.querySelector('[data-finance-action="reset-demo"]')?.closest('.gcc-card')?.remove();
+      body.querySelector('.gcc-code')?.closest('.gcc-card')?.remove();
+    }
   }
 
   function renderOverview(){
@@ -599,9 +636,8 @@
         </div>
       </div>
       <div class="gcc-card" style="margin-top:12px">
-        <h3>Design Direction</h3>
-        <p>Finance is the campaign economy hub. Characters own ventures; ventures own assets; the voyage simulator should eventually read venture orders and write ledger entries back here.</p>
-        <div class="gcc-actions-row"><span class="gcc-pill">localStorage only</span><span class="gcc-pill">Firestore deferred</span><span class="gcc-pill">Voyage API exposed</span></div>
+        <h3>Local simulator</h3>
+        <p>These accounts stay on this device. Open a registered ship from Ships to use its campaign treasury.</p>
       </div>
     `;
   }
@@ -811,6 +847,8 @@
 
   function handleAction(action){
     try {
+      if(window.GCCFleet?.active&&!['add-transaction','download-json','export-json'].includes(action))
+        throw Error('Return to local mode to manage other accounts.');
       if (action === 'add-character'){
         const d = formData('character');
         createCharacter(d);
@@ -896,28 +934,19 @@
     console.log(`[finance] gcc-finance.js v${VERSION} loaded`);
   }
 
-  // Each account and campaign gets its own local ledger. Only the ship
-  // travels through Firestore. Never replace the original V2 sandbox.
-  function shipScope(scope,asset,importing){
-    STORAGE_KEY = 'gcc.finance.v1' + scope;
-    const first = !localStorage.getItem(STORAGE_KEY);
-    if (scope && first && !importing){
-      // Loading on another device must not mint the sample venture's 10,000 gp again.
-      state=migrateState({characters:[],ventures:[],assets:[],transactions:[]});
-    } else if (!scope || !first) state=loadState();
-    if (asset){
-      const item = clone(asset);
-      const prior = findAsset(item.id);
-      if (prior) state.assets[state.assets.indexOf(prior)]=item;
-      else state.assets.push(item);
-      const venture=findVenture(item.linkedVentureId);
-      if (venture) venture.currentPort=item.location;
-      if (item.linkedVentureId && !venture){
-        state.ventures.push({id:item.linkedVentureId,name:item.name+' venture',owners:[],treasuryGp:0,
-          currentPort:item.location,assetIds:[item.id],type:'maritime_trade'});
-      }
-      saveState();
+  // Campaign accounts live in memory until the ship writer saves them.
+  // The standalone demo always has a separate local store.
+  function shipScope(scope,asset,economy){
+    STORAGE_KEY = 'gcc.finance.v1';
+    if(!asset) state=loadState();
+    else {
+      const id=asset.linkedVentureId;
+      state=migrateState({characters:[],assets:[clone(asset)],transactions:clone(economy?.transactions||[]),
+        ventures:[{id,name:asset.name+' venture',owners:[],treasuryGp:economy?.treasuryGp??0,
+          currentPort:asset.location,assetIds:[asset.id],type:'maritime_trade'}]});
     }
+    ui.activeTab='overview';
+    ui.ledgerFilter='all';
     render();
   }
 

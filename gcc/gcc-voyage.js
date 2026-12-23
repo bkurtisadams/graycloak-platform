@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.21.0 — Voyage V7, crew and stores
+// gcc-voyage.js v0.22.0 — Voyage V8, campaign trade
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.21.0 loaded');
+  LOG('gcc-voyage.js v0.22.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.21.0';
+  const VOYAGE_VERSION = '0.22.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -2551,7 +2551,9 @@
     const v = state.voyage;
     if (!v){
       pane?.classList.remove('helm');
-      body.innerHTML = '<div class="ve-status">No active voyage. Build a sailing plan on the Route tab.</div>';
+      body.innerHTML = window.GCCFleet?.active
+        ? '<div class="ve-status">'+esc(GCCFleet.active.asset.name)+' · '+esc(GCCFleet.active.asset.location)+' · Trade here or plan a sailing on Route.</div>'
+        : '<div class="ve-status">No active voyage. Build a sailing plan on the Route tab.</div>';
       state.feedKey = null;
       renderHelmFooter();
       return;
@@ -2677,6 +2679,13 @@
     slot.querySelector('[data-ve-jump]')?.addEventListener('click', () => jumpToCard('ledger'));
   }
 
+  function openTrade(){
+    enter();
+    setActiveTab('voyage');
+    window.GCCVoyageFinance?.render();
+    window.GCCVoyageCargo?.render();
+    jumpToCard('market');
+  }
   function jumpToCard(which){
     const pane = state.panelEl?.querySelector('#ve-pane-voyage');
     const target = which === 'market'
@@ -3132,6 +3141,7 @@
   else wire();
 
   window.GCCVoyage = {
+    openTrade, refreshAccounts(){if(state.voyage&&state.panelEl)renderHelmStrip(state.voyage);},
     enter, exit, toggle, state, restoreShip, availablePortNames, ports, planStop, refreshTravel,
     get advancing(){ return advancing; },
     startVoyage, advanceMany, resolveEncounter,

@@ -59,6 +59,23 @@
       check();
       return snap.docs.map(d=>d.data()).sort((a,b)=>a.name.localeCompare(b.name));
     }
+    // Read other ships only on market load or when a purchase changes.
+    // Every buying ship already exists before trading, so concurrent buyers
+    // contend on the same private records in the Firestore transaction.
+    const known=new Map();
+    async function stock(id,ids,tx){
+      const counts={};
+      for(const other of ids){
+        if(other===id)continue;
+        const ref=refs(other)[1];
+        const doc=await (tx?tx.get(ref):ref.get({source:'server'}));
+        check();
+        if(!doc.exists)throw Error('Missing ship inventory.');
+        const bought=JSON.parse(doc.data().payload).economy?.purchases||{};
+        for(const [k,n] of Object.entries(bought))counts[k]=(counts[k]||0)+n;
+      }
+      return counts;
+    }
     async function read(id){
       const [ship,saved]=refs(id);
       check();
@@ -72,6 +89,8 @@
         return { ...body, revision:info.revision, ownerIds:info.ownerIds };
       });
       check();
+      root.GCCShipEconomy?.validate(data.asset,data.economy);
+      known.set(id,JSON.stringify(data.economy?.purchases||{}));
       return data;
     }
     async function write(snapshot){
@@ -84,18 +103,29 @@
       const [ship,saved]=refs(id), next=revision+1, payload=JSON.stringify(body);
       if (new TextEncoder().encode(payload).length>900000) throw Error('Ship checkpoint too large. Local recovery copy retained.');
       check();
+      const purchases=body.economy?.purchases||{};
+      const buying=Object.keys(purchases).length && known.get(id)!==JSON.stringify(purchases);
+      const ids=buying?(await list()).map(s=>s.shipId):[];
+      root.GCCShipEconomy?.validate(body.asset,body.economy);
       await db.runTransaction(async tx=>{
         const prior=await tx.get(ship);
         check();
         if (revision===0 ? prior.exists : !prior.exists || prior.data().revision!==revision)
           throw Object.assign(Error(revision ? 'Another session saved this ship. Reload the server copy.' : 'Already registered. Load the existing ship.'),{code:'ship-conflict'});
+        if(buying){
+          const old=await tx.get(saved);
+          const before=old.exists?JSON.parse(old.data().payload).economy?.purchases||{}:{};
+          root.GCCShipEconomy.checkSupply(before,purchases,await stock(id,ids,tx));
+          check();
+        }
         tx.set(ship,{version:1,campaignId:campaign,shipId:id,name,card:card(body),ownerIds:[...new Set(ownerIds)],revision:next,updatedAt:stamp()});
         tx.set(saved,{revision:next,savedBy:uid,payload});
       });
       check();
+      known.set(id,JSON.stringify(purchases));
       return next;
     }
-    return {list,read,write};
+    return {list,read,write,stock};
   }
 
   // Coalesce synchronous changes (e.g. several repair estimates) but never
@@ -161,7 +191,7 @@
         <button class="ve-btn" id="vs-retry" hidden>Retry save</button>
       </div>
       <button class="ve-btn" id="vs-refresh">Refresh ships</button>
-      <div style="font-size:12px;margin-top:5px">Cargo and accounts stay on this device.</div></div>`;
+      <div style="font-size:12px;margin-top:5px">Registered ships share cargo and accounts with campaign GMs. Local play stays on this device.</div></div>`;
   }
   function controls(){
     if (!el('vs-gm')) return;
@@ -231,7 +261,10 @@
     asset.captain=setup.capt;
     return clone({asset,setup,ownerIds:owners(),revision:0,voyage,routeLegs:fresh?[]:state.routeLegs});
   }
-  function bind(data,importing=false){
+  let otherStock={};
+  function bind(data,stock={}){
+    otherStock=stock;
+    if(data) data.asset.linkedVentureId ||= 'venture_'+data.asset.id;
     const api=root.GCCVoyage;
     active=data;
     queue=data && writer(repo,data.revision,({revision,error,pending})=>{
@@ -252,9 +285,10 @@
       status(data.asset.name+' · '+label);
       controls();
     });
-    root.GCCFinance.shipScope(scope(),data?.asset,importing);
+    if(data)document.querySelector('.vt-panel .vt-close')?.click();
+    root.GCCFinance.shipScope(scope(),data?.asset,data?.economy);
     root.GCCVoyageFinance.shipScope(scope(),data?.asset);
-    root.GCCVoyageCargo.shipScope(scope(),importing);
+    root.GCCVoyageCargo.shipScope(scope(),data?.economy);
     storage(sessionKey(),data?.asset.id);
     api.restoreShip(data);
     const from=el('ve-from');
@@ -268,6 +302,12 @@
       status(data.asset.name+' · Saved · r'+data.revision);
     }else status('Local simulator');
     render();
+  }
+  function economyChanged(){
+    if(!active)return;
+    active.economy=root.GCCShipEconomy.snapshot(active.asset,root.GCCFinance.getState(),root.GCCVoyageCargo.getStore());
+    save();
+    root.GCCVoyage.refreshAccounts?.();
   }
   function save(){
     if (!active) return;
@@ -318,10 +358,11 @@
       status('Only a campaign owner or GM can operate a registered voyage.');
     }
     if (requested && manager){
-      const {id,to}=requested;
+      const {id,to,trade}=requested;
       requested=null;
       if (!list.some(x=>x.shipId===id)) throw Error('Ship not found in this campaign.');
       const loaded=await open(id,valid);
+      if(loaded&&trade&&valid())root.GCCVoyage.openTrade();
       if(loaded&&to&&valid())root.GCCVoyage.planStop(to);
       return;
     }
@@ -338,17 +379,32 @@
     if (queue?.failed && !root.confirm('Discard unsaved ship changes and load the server copy?')) return;
     const data=await repo.read(id);
     if (!valid()) return;
+    const stock=await repo.stock(id,ships.map(s=>s.shipId));
+    if(!valid())return;
     const recoveryKey='gcc.ship.recovery:'+key+':'+id;
     if (restore){
       let pending;
       try{pending=JSON.parse(sessionStorage.getItem(recoveryKey));}catch{}
       if (pending?.asset?.id===id && pending.revision===data.revision &&
           root.confirm('Restore unsaved changes for '+data.asset.name+' and retry saving?')){
-        bind(pending); save(); return;
+        bind(pending,stock); save(); return;
       }
     }
     storage(recoveryKey,null);
-    bind(data);
+    if(!data.economy){
+      const old=root.GCCShipEconomy.legacy(data.asset,':'+key);
+      if(old){
+        const description=old.treasuryGp+' gp, '+old.transactions.length+' entries, '+(old.manifest?.cargo.length||0)+' cargo lots';
+        if(!root.confirm('Import V7 accounts for '+data.asset.name+' from this browser? '+description+'. Cancel to leave this ship closed.')){
+          status('V7 import cancelled. No accounts changed.');
+          return;
+        }
+        data.economy=old;
+        data.revision=await repo.write(data);
+        if(!valid())return;
+      }
+    }
+    bind(data,stock);
     return true;
   }
   function mount(){
@@ -362,11 +418,12 @@
       const data=localShip();
       const fresh=!!root.GCCVoyage.state.voyage && !data.voyage;
       const detail=fresh?'Start at '+data.asset.location+' with a sound hull and no itinerary.': 'Include the current ship, route and any voyage log and settlement.';
-      if (!root.confirm('Register '+data.asset.name+' in campaign '+campaign()+'? '+detail+' Your local voyage stays separate.')) return;
+      if (!root.confirm('Register '+data.asset.name+' in campaign '+campaign()+'? '+detail+' Your local accounts and cargo stay separate. The campaign treasury starts at 0 gp.')) return;
       data.revision=await repo.write(data);
       if (!valid()) return;
       ships.push({shipId:data.asset.id,name:data.asset.name,revision:1});
-      bind(data,!fresh);
+      const stock=await repo.stock(data.asset.id,ships.map(s=>s.shipId));
+      if(valid())bind(data,stock);
     });
     el('vs-local').onclick=()=>action(async valid=>{
       if ((!queue || await queue.flush() || root.confirm('Leave this unsaved ship and return to local mode?')) && valid()) bind(null);
@@ -393,19 +450,19 @@
     if (typeof GCCAuth!=='undefined') GCCAuth.onAuthChange(reset);
     reset();
   }
-  function launch(id,to){
+  function launch(id,to,trade=false){
     if (!validId(id)) return;
     if (busy || root.GCCVoyage.advancing){status('Please wait for the current action to finish.');return;}
-    requested={id,to};
+    requested={id,to,trade};
     const mounted=attached;
     root.GCCVoyage.enter();
     if (mounted) action(valid=>refresh(valid));
   }
   function syncSheet(data){
     if(active?.asset.id===data.asset.id && !busy && !queue?.pending && !root.GCCVoyage.state.active && identity()===key)
-      bind(clone(data));
+      bind(clone(data),otherStock);
   }
-  root.GCCFleet={syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active) active.setup=inputs(); },repository,writer,html,mount,save,scope,
+  root.GCCFleet={economyChanged,otherPurchases:k=>otherStock[k]||0,syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active) active.setup=inputs(); },repository,writer,html,mount,save,scope,
     get active(){return active;},
     blocked:()=>busy || !!(active && (queue?.failed || identity()!==key)),
     flush:()=>queue?.flush()||Promise.resolve(true)};

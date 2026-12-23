@@ -91,6 +91,9 @@
   function sheet(s,data){
     selected={s,data};
     const c=data?fleet.card(data):s.card;
+    const books=data?.economy;
+    const lots=books?.manifest?.cargo||[];
+    const loads=lots.reduce((sum,l)=>sum+l.loads,0);
     const condition=data?.voyage||data?.asset.voyageCondition;
     const stores=condition?.stores;
     const names=s.ownerIds.map(ownerName).join(', ')||'Campaign';
@@ -104,6 +107,9 @@
       (condition?.brokenMast?line('Mast','Broken'):'')+(condition?.leaking?line('Beams','Leaking'):'')+
       line('Sail rating',c.speed?c.speed+' mi/day':'Unknown'):'')+'</dl>'+
       (c&&ports().some(p=>p.name===c.port)?'<button type="button" class="ship-secondary" data-ship-action="port" data-port="'+esc(c.port)+'">View port · '+esc(c.port)+'</button>':'')+
+      (data?'<dl>'+line('Treasury',books?books.treasuryGp.toLocaleString()+' gp':'Open trade to set up')+
+        line('Hold',books?loads+' loads':'—')+line('Ledger',books?books.transactions.length+' entries':'—')+'</dl>'+
+        btn('trade','Trade &amp; ledger'):'')+
       routePicker(data)+
       (!c?'<small>A GM can publish the ship details by saving the sheet.</small>':'')+
       (manager?btn('launch',data.voyage?'Resume voyage':'Open Voyage',!!data.voyage)+btn('edit','Edit ship & owners')+
@@ -134,9 +140,10 @@
       (create?'<small>Starts in port with a full hull. Any local voyage, cargo and accounts stay separate.</small>':'')+
       '<button class="ship-primary" type="submit">'+(create?'Register ship':restart?'Confirm new port':'Save ship')+'</button></form>');
   }
-  function launch(id,to){
-    if (GCCSession.map) return fleet.launch(id,to);
+  function launch(id,to,trade=false){
+    if (GCCSession.map) return fleet.launch(id,to,trade);
     const url=new URL(ADNDWhere.link('greyhawk-map.html',''),location.href);
+    if(trade)url.searchParams.set('trade','1');
     url.searchParams.set('ship',id);if(to)url.searchParams.set('stop',to);url.hash='voyage';
     const at=GCCSession.minute?.();
     if(Number.isSafeInteger(at))url.searchParams.set('voyageAt',String(at));
@@ -219,6 +226,7 @@
     if(!manager)return;
     if(a==='cancel')return selected?sheet(selected.s,selected.data):directory();
     if(a==='plan')return launch(selected.s.shipId,host.querySelector('.ship-stop select').value);
+    if(a==='trade')return launch(selected.s.shipId,null,true);
     if(a==='launch')return launch(selected.s.shipId);
     if(a==='undo')return run(async()=>{
       const data=structuredClone(selected.data);
